@@ -73,6 +73,18 @@ Figure 的 PDF / SVG 配对原来是「同一命令里 PDF 画一遍、SVG 再�
 * 新增 `engine/teedraw.py`，进 `worker._ENGINE_MODULES` / `bridge_runner._PHASE2` / `packaging/tavotto.spec` 的清单与 import 架构基线。
 * 风险档 `risk:high`（导出核心路径）。
 
+## 2026-12-20 补充，先判定配对资格，再临时分开贴图
+
+一个子图里既有数据底图又有可拖贴图时，两张位图合成后，SVG 里没有单独平移贴图的目标。
+曾经在登记元素时给贴图安装 `draw` 和 `can_composite`。资格检查会误判后者是用户方法，
+脚本原来的同名属性也会被遮住。按属性名、函数名或标记放行会漏掉用户的同名改写。
+
+`manifest.output_layers` 在资格检查完成后，按本次登记的可拖图片临时分组并阻止合成。
+在绘制、配对或保存失败时也归还原方法和 gid。资格检查仍能看到用户原始方法，单次和
+二次绘制都要检查。浏览器预览、桌面预览、独立导出、同次绘制和二次绘制共用该作用域。
+图片层以 [LayerPairing](../../scripts/dev/startup_models/LayerPairing.tla) 和
+[实际分组与拖动测试](../../tests/test_axes_layout_collections_drag.py) 对照验证。
+
 ## 看护
 
 `tests/test_teedraw.py`（三档 matplotlib：PDF 字节同、SVG 结构同、文字落位同、计数器回调同一串、`draw_event` 只一次、SVG 失败不拖累 PDF、tight 探测无残片、自检）；

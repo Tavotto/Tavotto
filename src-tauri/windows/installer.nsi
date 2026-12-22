@@ -99,6 +99,7 @@ Var OldMainBinaryName
 ; TAVOTTO PATCH: 这台机器上**现在**有没有一份安装（卸载注册表项的
 ; UninstallString）。目录页只在它为空时出现，见「5. Choose install directory」。
 Var ExistingInstall
+Var InstallGuard
 
 Name "${PRODUCTNAME}"
 ; TAVOTTO PATCH: 左下角不放角标文字，界面更安静
@@ -784,6 +785,12 @@ Section Install
 
   !insertmacro CheckIfAppIsRunning "${MAINBINARYNAME}.exe" "${PRODUCTNAME}"
 
+  ; TAVOTTO PATCH: an immediate reopen can see the shell before its resources.
+  ; Exclusive CREATE_NEW. Never truncate or remove an existing path. Windows
+  ; drops our temporary file on handle close, also if setup exits prematurely.
+  System::Call 'kernel32::CreateFileW(w "$INSTDIR\.tavotto-installing", i 0x40000000, i 0, p 0, i 1, i 0x04200100, p 0) p .s'
+  Pop $InstallGuard
+
   ; Copy main executable
   File "${MAINBINARYSRCPATH}"
 
@@ -807,6 +814,12 @@ Section Install
   {{#each binaries}}
     File /a "/oname={{this}}" "{{no-escape @key}}"
   {{/each}}
+
+  ${If} $InstallGuard != -1
+    Push $InstallGuard
+    System::Call 'kernel32::CloseHandle(p s)'
+  ${EndIf}
+  ; TAVOTTO PATCH END
 
   ; TAVOTTO PATCH: 文件展开完毕，状态行交还给后面的 DetailPrint
   SetDetailsPrint both

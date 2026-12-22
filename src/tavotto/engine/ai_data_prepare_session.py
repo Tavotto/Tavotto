@@ -85,6 +85,7 @@ PHASE_OF = {
     "list_dir": "reading",
     "read_file": "reading",
     "sample_file": "reading",
+    "look_table": "reading",
     "create_file": "writing",
     "append_file": "writing",
     "edit_file": "writing",

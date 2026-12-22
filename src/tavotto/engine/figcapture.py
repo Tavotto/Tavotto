@@ -172,9 +172,10 @@ import unicodedata
 import weakref
 
 if __package__:
-    from . import axestraversal, patchspec
+    from . import axestraversal, facemetadata, patchspec
 else:
     import axestraversal
+    import facemetadata
     import patchspec
 
 __all__ = [
@@ -206,6 +207,7 @@ __all__ = [
     "install_unused_import_placeholders",
     "SIDE_EFFECT_FREE_IMPORTS",
     "InputObserver",
+    "local_module_files",
     "observed_local_modules",
     "observed_external_modules",
     "INPUT_OBSERVER_MAX_FILES",
@@ -235,6 +237,8 @@ __all__ = [
     "DATA_MEANING_SUFFIX",
     "open_preview_pair",
     "PreviewLedgerUnreadable",
+    "PreviewStage",
+    "PreviewSuperseded",
     "published_preview_stems",
     "CapturedFigureDescriptor",
     "build_descriptor",
@@ -599,10 +603,14 @@ def _dm_patch_pandas(pandas_module) -> None:
             setattr(pandas_module, name, _dm_wrap_reader(original))
 
 
+_PANDAS_FINDER = None
+
+
 def install_pandas_read_capture() -> None:
     """包 `pandas.read_csv` / `read_excel` / `read_table`（记每一列的摘要）。pandas 已载入就立即包（幂等）；
     还没载入就挂一个一次性的 import 钩子，等脚本自己 import 它的那一刻才包——`from pandas import read_csv` 也在包完之后才绑定，
     且不替脚本 import pandas（白付几百毫秒）。钩子用完即摘。"""
+    global _PANDAS_FINDER
     existing = sys.modules.get("pandas")
     if existing is not None:
         try:
@@ -637,7 +645,9 @@ def install_pandas_read_capture() -> None:
             loader.exec_module = exec_module
             return spec
 
-    sys.meta_path.insert(0, _PandasFinder())
+    if _PANDAS_FINDER is None or not any(f is _PANDAS_FINDER for f in sys.meta_path):
+        _PANDAS_FINDER = _PandasFinder()
+        sys.meta_path.insert(0, _PANDAS_FINDER)
 
 
 def _dm_is_series(obj) -> bool:
@@ -1006,8 +1016,8 @@ DESCRIPTOR_VERSION = 2
 #: `runcli`；两边都 import 这一个模块，不各写一份格式。
 #:
 #: **文件名不能撞用户 stem**：stem 来自 `savefig("published.png")` 这类脚本自己起的名字
-#: （可以以点开头），引擎写进同一目录的名字只有 `<stem>.svg` / `<stem>.json` /
-#: `.<stem>.svg.part` / `.<stem>.json.part` / `.<stem>.<ext>.prev.part`。账本取一个
+#: （可以以点开头）。临时目录用 `.pv-<摘要>`，准备凭据用 `.pv-<stem 摘要>.claim.part`。
+#: SVG、清单和数据说明在私有目录中写好，再移入代目录。账本取一个
 #: **不带任何扩展名**的点名——它不以 `.svg` / `.json` / `.part` 结尾，上面任何一个
 #: 形态都不可能等于它（`published.json` 就曾被 stem=`published` 的 manifest 撞上）。
 #: 它也不是图：任何按 `.svg` / `.json` 后缀枚举目录的人都看不见它。
@@ -1033,8 +1043,12 @@ def _load_preview_ledger(out_dir) -> dict | None:
         raise PreviewLedgerUnreadable(f"preview ledger cannot be read: {exc}") from exc
     stems = data.get("stems") if isinstance(data, dict) else None
     seq = data.get("seq") if isinstance(data, dict) else None
-    if not isinstance(stems, dict) or type(seq) is not int:
+    if not isinstance(stems, dict) or type(seq) is not int or seq < 0:
         raise PreviewLedgerUnreadable("preview ledger is malformed")
+    for rec in stems.values():
+        current = rec.get("seq") if isinstance(rec, dict) else None
+        if type(current) is not int or not 0 < current <= seq:
+            raise PreviewLedgerUnreadable("preview generation is outside the ledger sequence")
     return {"seq": seq, "stems": stems}
 
 
@@ -1066,16 +1080,18 @@ def preview_generation_dir(out_dir, seq: int) -> str:
 
 
 def _replace_with_retry(src: str, dst: str, attempts: int = 12) -> None:
-    """`os.replace`，Windows 上目标正被读方短时打开时会被拒（`PermissionError`，共享冲突）：有界退避重试，
-    总时长不超过约 1 秒，仍失败就把最后的错误抛出去（发布失败，不无限等）。读方（`_load_preview_ledger`）
-    读完立刻关，所以冲突是瞬时的。"""
+    """Windows 上源临时文件或目标账本都可能被短暂占用。
+
+    持账本锁只重试这一次移动，退避总计不到 1 秒。和 atomicio.retry_windows_replace
+    一样只认 Windows 占用相关错误码，其他错误和用尽预算时的最后一次错误原样抛出。
+    """
     delay = 0.005
     for attempt in range(attempts):
         try:
             os.replace(src, dst)
             return
-        except PermissionError:
-            if os.name != "nt" or attempt == attempts - 1:
+        except PermissionError as exc:
+            if getattr(exc, "winerror", None) not in (5, 32, 33) or attempt == attempts - 1:
                 raise
             time.sleep(delay)
             delay = min(delay * 1.6, 0.15)
@@ -1096,8 +1112,232 @@ def _write_preview_ledger(out_dir: str, ledger: dict) -> None:
         raise
 
 
+def _generation_number(name: str) -> int | None:
+    """Only names produced by preview_generation_dir belong to this cache."""
+    if not name.startswith(GENERATION_DIR_PREFIX):
+        return None
+    digits = name[len(GENERATION_DIR_PREFIX) :]
+    if digits.isascii() and digits.isdecimal() and not digits.startswith("0"):
+        return int(digits)
+    return None
+
+
+def _reserve_generation(out_dir: str, previous: int) -> tuple[int, str]:
+    """Hold the ledger lock. Never clear a name before claiming it."""
+    if previous:
+        gen = preview_generation_dir(out_dir, previous + 1)
+        try:
+            os.mkdir(gen)
+        except FileExistsError:
+            pass
+        else:
+            return previous + 1, gen
+    # Missing ledger or interrupted writer. Skip old directories even when
+    # they're still open on Windows. One scan, one exclusive creation attempt.
+    for name in os.listdir(out_dir):
+        n = _generation_number(name)
+        if n is not None and n > previous:
+            previous = n
+    gen = preview_generation_dir(out_dir, previous + 1)
+    os.mkdir(gen)
+    return previous + 1, gen
+
+
+def _rollback_generation(out_dir: str, seq: int, gen: str) -> None:
+    # An interrupt can arrive after the ledger replace but before the caller
+    # sees it return. Keep ambiguous files for normal pruning. A successor
+    # can reuse this sequence as soon as we release the ledger lock.
+    try:
+        current = _load_preview_ledger(out_dir)
+    except PreviewLedgerUnreadable:
+        return
+    if current is None or current["seq"] < seq:
+        shutil.rmtree(gen, ignore_errors=True)
+
+
+class PreviewSuperseded(RuntimeError):
+    """Another request owns this preview. Never retry by publishing its files."""
+
+    protocol_code = "preview_superseded"
+
+    def __init__(self):
+        super().__init__("这次预览已失效，结果未应用。")
+
+
+_STAGE_TOKEN_BYTES = 12
+
+
+def _preview_claim(out_dir, stem: str) -> pathlib.Path:
+    # The ledger keys are exact strings even on a case-insensitive volume.
+    key = hashlib.sha256(os.fsencode(stem)).hexdigest()[:24]
+    return pathlib.Path(out_dir) / f".pv-{key}.claim.part"
+
+
+@dataclasses.dataclass(frozen=True)
+class PreviewStage:
+    """Private files for one draw. The short-lived claim orders writers across processes."""
+
+    folder: pathlib.Path
+    stem: str
+    token: bytes
+
+    @property
+    def directory(self) -> pathlib.Path:
+        # Never recreate this directory during drawing. A superseded process
+        # that resumes after cleanup can no longer leave new orphan files.
+        key = hashlib.sha256(os.fsencode(self.stem) + self.token).hexdigest()[:24]
+        return self.folder / f".pv-{key}"
+
+    @property
+    def parts(self) -> tuple[pathlib.Path, pathlib.Path, pathlib.Path]:
+        root = self.directory
+        return root / "f.svg.part", root / "f.json.part", root / f"f{DATA_MEANING_SUFFIX}.part"
+
+    @classmethod
+    def begin(cls, out_dir, stem: str):
+        stage = cls(pathlib.Path(out_dir), stem, os.urandom(_STAGE_TOKEN_BYTES))
+        claim = _preview_claim(out_dir, stem)
+        try:
+            with _ledger_lock(out_dir):
+                _retire_preview_stage(out_dir, stem)
+                handle = claim.open("xb")
+                try:
+                    with handle as fh:
+                        if fh.write(stage.token) != len(stage.token):
+                            raise OSError("incomplete preview claim")
+                    stage.directory.mkdir(mode=0o700)
+                except BaseException:
+                    with contextlib.suppress(OSError):
+                        claim.unlink()
+                    raise
+        except OSError as exc:
+            # Even a lock timeout without a filename is a session storage error.
+            raise OSError(exc.errno, "cannot reserve preview", os.fspath(claim)) from exc
+        return stage
+
+    def check_owner(self) -> None:
+        """Must hold the ledger lock through the subsequent publication."""
+        try:
+            with _preview_claim(self.folder, self.stem).open("rb") as fh:
+                if fh.read(_STAGE_TOKEN_BYTES + 1) != self.token:
+                    raise PreviewSuperseded()
+        except FileNotFoundError as exc:
+            raise PreviewSuperseded() from exc
+
+    def _remove_directory(self) -> bool:
+        try:
+            self.directory.rmdir()
+        except FileNotFoundError:
+            pass
+        except OSError:
+            return False
+        return True
+
+    def _discard_parts(self) -> bool:
+        # A stored claim is not authority to follow a link or recursively
+        # remove an unknown directory. Only our three filenames are ours.
+        root = self.directory
+        try:
+            info = root.lstat()
+        except FileNotFoundError:
+            return True
+        except OSError:
+            return False
+        if (
+            not stat.S_ISDIR(info.st_mode)
+            or getattr(info, "st_file_attributes", 0) & stat.FILE_ATTRIBUTE_REPARSE_POINT
+        ):
+            return True  # Leave a replacement alone.
+        for part in self.parts:
+            with contextlib.suppress(OSError):
+                part.unlink()
+        return self._remove_directory()
+
+    @property
+    def retired(self) -> pathlib.Path:
+        return self.directory.with_suffix(".retired")
+
+    def _release_claim(self, removed: bool) -> None:
+        """Caller holds the ledger lock and has verified this claim."""
+        claim = _preview_claim(self.folder, self.stem)
+        if removed:
+            claim.unlink()
+        else:
+            # Windows may still have an open handle. Retain the token for the
+            # next sweep, without giving the old process permission to publish.
+            if os.path.lexists(self.retired):
+                raise FileExistsError("retired preview claim already exists")
+            claim.rename(self.retired)
+
+    def discard(self) -> bool:
+        """Release only this attempt. Return False if another writer took over."""
+        removed = self._discard_parts()
+        try:
+            with _ledger_lock(self.folder, timeout=0):
+                self.check_owner()
+                self._release_claim(removed)
+        except PreviewSuperseded:
+            return False
+        except OSError:
+            # No second wait on a busy lock. The next writer retires the claim.
+            # Ownership is still decided from the claim itself: a newer begin() that
+            # replaced our token means this attempt is superseded, lock or no lock.
+            try:
+                self.check_owner()
+            except PreviewSuperseded:
+                return False
+            except OSError:
+                pass
+        return True
+
+
+def _read_stage_token(claim: pathlib.Path) -> bytes:
+    if not stat.S_ISREG(claim.lstat().st_mode):
+        raise OSError("unexpected preview claim")
+    with claim.open("rb") as fh:
+        return fh.read(_STAGE_TOKEN_BYTES + 1)
+
+
+def _retire_preview_stage(out_dir, stem: str) -> None:
+    """Called under the ledger lock. Recover abandoned parts even after process death."""
+    claim = _preview_claim(out_dir, stem)
+    try:
+        token = _read_stage_token(claim)
+    except FileNotFoundError:
+        return
+    if len(token) != _STAGE_TOKEN_BYTES:
+        claim.unlink()
+        return
+    stage = PreviewStage(pathlib.Path(out_dir), stem, token)
+    stage._release_claim(stage._discard_parts())
+
+
+def _reap_retired_preview(path: pathlib.Path, stem: str) -> None:
+    # A filename alone is insufficient. Recompute ownership before touching a directory.
+    with contextlib.suppress(OSError):
+        token = _read_stage_token(path)
+        if len(token) != _STAGE_TOKEN_BYTES:
+            return
+        stage = PreviewStage(path.parent, stem, token)
+        if stage.retired.name != path.name:
+            return
+        try:
+            stage.check_owner()
+        except PreviewSuperseded:
+            if stage._discard_parts():
+                path.unlink()
+
+
 def publish_preview(
-    out_dir, stem: str, svg_part, man_part, svg_bytes: int, capabilities=(), extra_parts=None
+    out_dir,
+    stem: str,
+    svg_part,
+    man_part,
+    svg_bytes: int,
+    capabilities=(),
+    extra_parts=None,
+    *,
+    stage: PreviewStage | None = None,
 ) -> int:
     """把已写完的临时 SVG / manifest 发布成 `stem` 的新一代，返回发布序号（单调递增）。
 
@@ -1110,19 +1350,29 @@ def publish_preview(
     `DATA_MEANING_SUFFIX`，ADR 0219 §九）——它们不进 manifest，随代际轮换与清理。
     """
     out_dir = os.fspath(out_dir)
-    committed = False
-    gen = None
-    try:
-        with _ledger_lock(out_dir):  # 与摘指针 / 审计的读-改-写串行：谁也不会把对方刚写的记录盖掉
-            ledger = _load_preview_ledger(out_dir) or {"seq": 0, "stems": {}}
-            seq = ledger["seq"] + 1
-            gen = preview_generation_dir(out_dir, seq)
-            shutil.rmtree(gen, ignore_errors=True)  # 账本丢过时留下的同序号孤儿
-            os.makedirs(gen)
-            os.replace(os.fspath(svg_part), os.path.join(gen, f"{stem}.svg"))
-            os.replace(os.fspath(man_part), os.path.join(gen, f"{stem}.json"))
+    with _ledger_lock(out_dir):
+        if stage is not None:
+            if (
+                stage.folder != pathlib.Path(out_dir)
+                or stage.stem != stem
+                or stage.parts[:2] != (svg_part, man_part)
+                or (extra_parts and extra_parts != {DATA_MEANING_SUFFIX: stage.parts[2]})
+            ):
+                raise ValueError("mismatched preview stage")
+            stage.check_owner()
+        else:
+            # Immediate publishers (e.g. a prepared R result) take their turn here.
+            _retire_preview_stage(out_dir, stem)
+        ledger = _load_preview_ledger(out_dir) or {"seq": 0, "stems": {}}
+        seq, gen = _reserve_generation(out_dir, ledger["seq"])
+        try:
+            _replace_with_retry(os.fspath(svg_part), os.path.join(gen, f"{stem}.svg"))
+            _replace_with_retry(os.fspath(man_part), os.path.join(gen, f"{stem}.json"))
             for suffix, part in (extra_parts or {}).items():
-                os.replace(os.fspath(part), os.path.join(gen, f"{stem}{suffix}"))
+                _replace_with_retry(os.fspath(part), os.path.join(gen, f"{stem}{suffix}"))
+            if stage is not None:
+                # Until the last part has moved, a crash must leave the claim for cleanup.
+                stage._release_claim(stage._remove_directory())
             stems = dict(ledger["stems"])
             # 完成描述符：指针所在的这条记录就是这一代的完成事实，能力只按实际完成的工作声明；
             # `at` 是发布时刻（作废审计在序号下限未知时靠它判新旧）
@@ -1133,23 +1383,22 @@ def publish_preview(
                 "at": time.time(),
             }
             _write_preview_ledger(out_dir, {"seq": seq, "stems": stems})
-            committed = True
-    finally:
-        if not committed and gen is not None:
-            shutil.rmtree(gen, ignore_errors=True)
-    # 旧的失效标记必须撤掉：撤不掉时读方仍判这个 stem 无预览，此时报发布成功就是谎话（画布 404、CLI 少计一张）。
-    # 新一代已提交但对读方不可见，如实抛出让调用方走失败 / 重试（重试会再发布并再撤标记）（Codex #978）
-    try:
-        clear_preview_invalid(out_dir, stem)
-    except OSError as exc:
-        raise OSError(
-            f"preview of {stem!r} was published but the stale invalid marker could not be removed: {exc}"
-        ) from exc
-    _prune_generations(out_dir, {"seq": seq, "stems": stems})
+        except BaseException:
+            _rollback_generation(out_dir, seq, gen)
+            raise
+        # 旧的失效标记必须撤掉：撤不掉时读方仍判这个 stem 无预览，此时报发布成功就是谎话（画布 404、CLI 少计一张）。
+        # 新一代已提交但对读方不可见，如实抛出让调用方走失败 / 重试（重试会再发布并再撤标记）（Codex #978）
+        try:
+            clear_preview_invalid(out_dir, stem)
+        except OSError as exc:
+            raise OSError(
+                f"preview of {stem!r} was published but the stale invalid marker could not be removed: {exc}"
+            ) from exc
+    _prune_generations(out_dir, {"seq": seq, "stems": stems}, stem)
     return seq
 
 
-def _prune_generations(out_dir: str, ledger: dict) -> None:
+def _prune_generations(out_dir: str, ledger: dict, stem: str) -> None:
     referenced = {
         int(rec["seq"])
         for rec in ledger["stems"].values()
@@ -1160,11 +1409,11 @@ def _prune_generations(out_dir: str, ledger: dict) -> None:
     except OSError:
         return
     for name in names:
-        if not name.startswith(GENERATION_DIR_PREFIX):
+        if name.startswith(".pv-") and name.endswith(".retired"):
+            _reap_retired_preview(pathlib.Path(out_dir) / name, stem)
             continue
-        try:
-            n = int(name[len(GENERATION_DIR_PREFIX) :])
-        except ValueError:
+        n = _generation_number(name)
+        if n is None:
             continue
         if n in referenced or n > ledger["seq"] - GENERATION_GRACE:
             continue
@@ -1190,18 +1439,89 @@ def preview_invalid(out_dir, stem: str) -> bool:
 #: worker 直出位图（`figsession.do_export` → `Figure.savefig`）的像素预算——**唯一出处**。
 #:
 #: 判据的主语是「即将分配的那块 Agg 栅格」的像素数（宽×高，bbox_inches 生效后的真实尺寸），
-#: 不是 figsize×dpi 的名义值。Agg 整幅 RGBA（4 B/px）一次分配，PNG / TIFF / JPEG 的编码器再各拷一份，
-#: 峰值约 3 倍：1 亿像素 ≈ 400 MB 栅格、峰值约 1.2 GB——worker 在这个量级仍能正常收尾，再往上
-#: 被系统 OOM 杀掉的风险就由「说不清的 session_dead」变成真实概率。
-#: 这与 RenderCore 最终导出的预算（`rendercore/renderchild.py` 的 `DEFAULT_MAX_PIXELS` /
-#: `DEFAULT_MAX_TOTAL_PIXELS`）是**两条路径、两种内存模型**：那边 PDFium 条带栅格、整页不落内存，
-#: 所以上限更高；这边没有条带，互不替代。超预算一律报错，**不降 dpi、不缩尺寸、不写文件**。
+#: 不是 figsize×dpi 的名义值。预算**不是一个写死的像素数**（2026-12-21 维护者：不能规定一亿像素上限），
+#: 而是两条真实约束取小：
+#:
+#: * **本机内存**：栅格峰值 = 像素 × 每像素峰值字节（`_PEAK_BYTES_PER_PIXEL`，matplotlib 3.11 实测：
+#:   png / tiff 由 Agg 缓冲直接编码，约 4 B/px——1.04 亿像素峰值 0.46 GiB、2 亿 0.82 GiB、4 亿 1.55 GiB；
+#:   jpeg 经 Pillow 转 RGB 再编码，约 8 B/px），不超过物理内存总量的 `_MEMORY_SHARE`。
+#:   用总量不用可用量：同一台电脑、同一张图，导不导得出不随此刻开了几个别的程序而变。读不到总量按
+#:   `_FALLBACK_TOTAL_MEMORY` 算。
+#: * **格式本身的边长上限**（编码器硬限制，`_FORMAT_MAX_SIDE`）：WebP 16383、JPEG 65500。按边长折成
+#:   等效像素数，界面「改用 N dpi 导出」按像素平方缩放仍能落在限内。
+#:
+#: 与 RenderCore 最终导出的预算（`rendercore/renderchild.py` 的 `DEFAULT_MAX_PIXELS` /
+#: `DEFAULT_MAX_TOTAL_PIXELS`）是**两条路径、两种内存模型**：那边 PDFium 条带栅格、整页不落内存；
+#: 这边没有条带，互不替代。超预算一律报错，**不降 dpi、不缩尺寸、不写文件**。
 EXPORT_RASTER_TOO_LARGE_CODE = "export_raster_too_large"
-MAX_EXPORT_RASTER_PIXELS = 100_000_000
+#: 测试用的覆盖口：设成整数就用它当预算（所有位图格式同一值）；None = 按本机内存与格式上限算。
+#: 产品没有对外的调参入口。
+MAX_EXPORT_RASTER_PIXELS: int | None = None
 #: 走 Agg 整幅栅格的格式（`savefig` 的 `format`，小写）；pdf / svg / eps / ps / pgf 是矢量，不在此列。
 RASTER_EXPORT_FORMATS = frozenset(
     {"png", "tif", "tiff", "jpg", "jpeg", "webp", "bmp", "gif", "raw", "rgba"}
 )
+#: 每像素峰值字节：Agg 直接编码的 4，其余（经 Pillow 转换再编码）按 8 算。
+_PEAK_BYTES_PER_PIXEL = {"png": 4, "tif": 4, "tiff": 4, "raw": 4, "rgba": 4}
+_DEFAULT_PEAK_BYTES_PER_PIXEL = 8
+#: 一块栅格最多占物理内存总量的比例。
+_MEMORY_SHARE = 0.5
+_FALLBACK_TOTAL_MEMORY = 8 * 1024**3
+#: 编码器的边长硬上限（像素）。
+_FORMAT_MAX_SIDE = {"webp": 16383, "jpg": 65500, "jpeg": 65500}
+
+
+def _total_memory_bytes() -> int | None:
+    """物理内存总量；读不到回 None。纯标准库、不起子进程，就地写在这里：本模块在 worker / bridge /
+    浏览器里都当顶层模块平铺 import，多依赖一个引擎模块就要同步打包清单（可用量那份在 `sysmem`，给 pool 用）。
+    """
+    try:
+        if sys.platform == "win32":
+            import ctypes
+
+            class _Status(ctypes.Structure):
+                _fields_ = [
+                    ("dwLength", ctypes.c_ulong),
+                    ("dwMemoryLoad", ctypes.c_ulong),
+                    ("ullTotalPhys", ctypes.c_ulonglong),
+                    ("ullAvailPhys", ctypes.c_ulonglong),
+                    ("ullTotalPageFile", ctypes.c_ulonglong),
+                    ("ullAvailPageFile", ctypes.c_ulonglong),
+                    ("ullTotalVirtual", ctypes.c_ulonglong),
+                    ("ullAvailVirtual", ctypes.c_ulonglong),
+                    ("ullAvailExtendedVirtual", ctypes.c_ulonglong),
+                ]
+
+            status = _Status()
+            status.dwLength = ctypes.sizeof(_Status)
+            if not ctypes.windll.kernel32.GlobalMemoryStatusEx(ctypes.byref(status)):  # type: ignore[attr-defined]
+                return None
+            got = int(status.ullTotalPhys)
+        else:
+            got = int(os.sysconf("SC_PHYS_PAGES")) * int(os.sysconf("SC_PAGE_SIZE"))
+    except Exception:  # noqa: BLE001 - 读不到内存绝不能影响出图，调用方回落到默认值
+        return None
+    return got if got > 0 else None
+
+
+def _memory_pixel_budget(fmt: str) -> int:
+    total = _total_memory_bytes() or _FALLBACK_TOTAL_MEMORY
+    per_px = _PEAK_BYTES_PER_PIXEL.get(fmt, _DEFAULT_PEAK_BYTES_PER_PIXEL)
+    return int(total * _MEMORY_SHARE) // per_px
+
+
+def export_raster_budget(fmt: str, width_px: int, height_px: int) -> int:
+    """`fmt` 下宽×高这块栅格的像素预算（等效像素数）。矢量格式不调用它。"""
+    if MAX_EXPORT_RASTER_PIXELS is not None:
+        return int(MAX_EXPORT_RASTER_PIXELS)
+    fmt = str(fmt).lower()
+    budget = _memory_pixel_budget(fmt)
+    side = _FORMAT_MAX_SIDE.get(fmt)
+    longest = max(int(width_px), int(height_px))
+    if side is not None and longest > side:
+        # 边长超了：折成「按比例缩到最长边恰好等于上限」时的像素数，界面按像素平方缩 dpi 就能落进限内
+        budget = min(budget, (int(width_px) * int(height_px) * side * side) // (longest * longest))
+    return budget
 
 
 class EpsBackgroundUnsupported(ValueError):
@@ -1217,7 +1537,7 @@ class ExportRasterTooLarge(ValueError):
 
     def __init__(self, width: int, height: int, max_pixels: int):
         super().__init__(
-            f"位图导出 {width}×{height} 像素（{width * height} 个），超过上限 {max_pixels} 个像素；"
+            f"位图导出 {width}×{height} 像素（{width * height} 个），超过本机可导出的 {max_pixels} 个像素；"
             "请降低导出分辨率或缩小图幅"
         )
         self.params = {"width": width, "height": height, "max_pixels": max_pixels}
@@ -1226,12 +1546,14 @@ class ExportRasterTooLarge(ValueError):
 def check_export_raster(fmt: str, width_px: int, height_px: int) -> None:
     """位图格式且宽×高超预算 → `ExportRasterTooLarge`；其余原样放行。必须在分配栅格**之前**调用。
 
-    预算在调用时读模块常量（测试可调小；产品没有对外的调参入口）。
+    预算在调用时算（`export_raster_budget`；测试可设 `MAX_EXPORT_RASTER_PIXELS` 覆盖）。
     """
     if str(fmt).lower() not in RASTER_EXPORT_FORMATS:
         return
-    if int(width_px) * int(height_px) > MAX_EXPORT_RASTER_PIXELS:
-        raise ExportRasterTooLarge(int(width_px), int(height_px), MAX_EXPORT_RASTER_PIXELS)
+    width_px, height_px = int(width_px), int(height_px)
+    budget = export_raster_budget(fmt, width_px, height_px)
+    if width_px * height_px > budget:
+        raise ExportRasterTooLarge(width_px, height_px, budget)
 
 
 #: 失效标记都写不下去时的最后一道（`PREVIEW_POISONED_CODE`，规则 worker-protocol-and-lifecycle §预览失效四级）：
@@ -1386,42 +1708,76 @@ def usable_preview_path(out_dir, stem: str, suffix: str) -> str:
     )
 
 
-def mark_preview_invalid(out_dir, stem: str) -> bool:
-    """尽力把 `stem` 从账本里摘掉并落失效标记；返回**标记是否写成**（账本那步失败不抛）。
-
-    标记写不下去（缓存卷满 / 权限变了）不是可以吞掉的小事：它可能是读方唯一的防线，
-    调用方必须据返回值升级成 `PreviewPoisoned`（见 `PREVIEW_POISONED_CODE`）。
-    """
-    out_dir = os.fspath(out_dir)
-    marked = True
+def _write_invalid_marker(out_dir, stem: str) -> bool:
     try:
         with open(_invalid_marker(out_dir, stem), "w", encoding="utf-8") as fh:
             fh.write("invalid\n")
     except OSError:
-        marked = False
-    # 摘指针是尽力而为（标记才是读方的防线），但读-改-写仍走账本锁与 compare 语义：不盖掉别人刚发布的记录
-    _drop_ledger_stem(out_dir, stem)
-    return marked
+        return False
+    return True
+
+
+def mark_preview_invalid(out_dir, stem: str) -> bool:
+    """Explicit invalidation. The marker is mandatory, removing the pointer is best effort."""
+    try:
+        with _ledger_lock(out_dir):
+            marked = _write_invalid_marker(out_dir, stem)
+            try:
+                _remove_preview_pointer(out_dir, stem)
+            except OSError:
+                pass  # The mandatory marker is checked by every reader.
+            return marked
+    except OSError:
+        return False
+
+
+def _remove_preview_pointer(out_dir, stem: str, *, expected_seq=None, check=False) -> None:
+    """Must hold the ledger lock. Compare and remove only the observed generation."""
+    ledger = _load_preview_ledger(out_dir)
+    if ledger is None or stem not in ledger["stems"]:
+        return
+    if (check or expected_seq is not None) and ledger["stems"][stem]["seq"] != expected_seq:
+        return
+    del ledger["stems"][stem]
+    _write_preview_ledger(out_dir, ledger)
 
 
 def _drop_ledger_stem(out_dir, stem: str, expected_seq=None, *, check: bool = False) -> bool:
-    """把 `stem` 的指针从账本摘掉（读方从此看不到它）；返回是否成功。
-
-    `check=True`（或给了 `expected_seq`）时是 compare-and-delete：账本里该 stem 当前记录的 `seq` 不等于
-    `expected_seq` 就不删（别人已经为它发布了新一代），返回 True。读-改-写在账本锁里完成，与发布串行。
-    """
-    out_dir = os.fspath(out_dir)
+    """Remove a matching pointer during audit. Any storage failure leaves the audit pending."""
     try:
         with _ledger_lock(out_dir):
-            ledger = _load_preview_ledger(out_dir)
-            if ledger is None or stem not in ledger["stems"]:
-                return True
-            if check or expected_seq is not None:
-                rec = ledger["stems"][stem]
-                if (rec.get("seq") if isinstance(rec, dict) else None) != expected_seq:
-                    return True
-            del ledger["stems"][stem]
-            _write_preview_ledger(out_dir, ledger)
+            _remove_preview_pointer(out_dir, stem, expected_seq=expected_seq, check=check)
+    except OSError:
+        return False
+    return True
+
+
+def hide_failed_preview(out_dir, stem: str, expected_seq: int | None) -> bool:
+    """A late failure may hide its predecessor but must not hide a replacement.
+
+    Zero means there was no predecessor. None means the initial ledger was
+    unreadable. If a pointer has become readable in the meantime we cannot
+    prove ownership: poison the failed session instead of deleting that pointer.
+    """
+    if expected_seq == 0:
+        return True
+    try:
+        with _ledger_lock(out_dir):
+            try:
+                if expected_seq is None:
+                    ledger = _load_preview_ledger(out_dir)
+                    return ledger is None or stem not in ledger["stems"]
+                _remove_preview_pointer(out_dir, stem, expected_seq=expected_seq)
+            except PreviewLedgerUnreadable as exc:
+                # A transient I/O denial can mask a valid replacement, even if
+                # both reads failed. Only malformed ledgers forbid publication.
+                if expected_seq is not None or isinstance(exc.__cause__, OSError):
+                    return False
+                return _write_invalid_marker(out_dir, stem)
+            except OSError:
+                # Do not release the lock between the failed ledger write
+                # and its fallback. The next publisher removes this marker.
+                return _write_invalid_marker(out_dir, stem)
     except OSError:
         return False
     return True
@@ -2720,14 +3076,30 @@ def _font_entry_name(path) -> str | None:
     """`findfont` 给的字体文件对应的 matplotlib 族名（`fontManager` 里登记的那个，不是 FreeType 读的）。"""
     from matplotlib import font_manager
 
-    index = getattr(path, "face_index", 0) or 0
-    hit = None
-    for entry in font_manager.fontManager.ttflist:
-        if entry.fname == path:
-            hit = entry.name
-            if (getattr(entry.fname, "face_index", 0) or 0) == index:
-                break
-    return str(hit) if hit else None
+    index = facemetadata.font_face_index(path)
+    entries = font_manager.fontManager.ttflist
+    for entry in entries:
+        if entry.fname == path and facemetadata.entry_face_index(entry) == index:
+            return str(entry.name) if entry.name else None
+
+    # findfont 返回 realpath，注册表可能保留 venv 目录别名。先查同名，再查改了名的链接。
+    # 同名不能证明文件相同，同一文件也不能代替集合中另一张脸。
+    try:
+        target = os.stat(path)
+    except OSError:
+        return None
+    basename = os.path.normcase(os.path.basename(path))
+    for entry in sorted(
+        entries, key=lambda e: os.path.normcase(os.path.basename(e.fname)) != basename
+    ):
+        if facemetadata.entry_face_index(entry) != index:
+            continue
+        try:
+            if os.path.samestat(target, os.stat(entry.fname)):
+                return str(entry.name) if entry.name else None
+        except OSError:
+            continue
+    return None
 
 
 def pin_generic_font_families(fig) -> int:
@@ -3582,6 +3954,44 @@ class SaveMomentLedger:
         self._rows: dict[int, dict] = {}
         self._total = 0
 
+    @staticmethod
+    def _relink_snapshot_transforms(nodes) -> None:
+        """Repair the restored graph before anything draws it at a different DPI.
+
+        TransformNode stores weak parents under id(parent). Some Matplotlib versions
+        restore those references with the *original* IDs. An unrelated transform
+        allocated at a recycled address can then replace a live parent. A change of
+        DPI stops propagating to its cached positions (e.g. the title's point offset).
+        Work only on objects decoded by this trusted snapshot, including transforms
+        that are not artists. Let Matplotlib install its own weakref cleanup.
+        """
+        from matplotlib.transforms import TransformNode  # noqa: PLC0415
+
+        for node in nodes:
+            if not issubclass(type(node), TransformNode):
+                continue
+            parents = node._parents
+            if type(parents) is not dict:
+                raise ValueError("unknown transform graph")
+            links = []
+            stale = False
+            for key, ref in parents.items():
+                if type(key) is not int or type(ref) is not weakref.ReferenceType:
+                    raise ValueError("unknown transform link")
+                parent = ref()
+                if parent is None:
+                    stale = True
+                    continue
+                if not issubclass(type(parent), TransformNode):
+                    raise ValueError("unknown transform parent")
+                links.append(parent)
+                stale = stale or key != id(parent)
+            if not stale:
+                continue
+            node._parents = {}
+            for parent in links:
+                TransformNode.set_children(parent, node)
+
     def _drop(self, key: int) -> None:
         row = self._rows.pop(key, None)
         if row is not None and row["blob"] is not None:
@@ -3675,7 +4085,9 @@ class SaveMomentLedger:
         except Exception:  # noqa: BLE001 —— 比对本身出意外 = 不可信
             return None, "matplotlib_patched"
         try:
-            restored = _RestrictedUnpickler(io.BytesIO(row["blob"])).load()
+            reader = _RestrictedUnpickler(io.BytesIO(row["blob"]))
+            restored = reader.load()
+            self._relink_snapshot_transforms(reader.memo.copy().values())
             if _structure_signature(restored) != row["signature"]:
                 return None, "structure_mismatch"
         except Exception:  # noqa: BLE001
@@ -5065,6 +5477,11 @@ class InputObserver:
         except Exception:  # noqa: BLE001 —— 观察器绝不影响脚本
             self._interpreter_dirs = ()
 
+    def reset_for_build(self) -> None:
+        """Keep installed readers and thread-local pause scopes, discard the previous run's inputs."""
+        self._seen = {}
+        self.truncated = False
+
     # ---- 记账 ----
     def _note(self, file) -> None:
         if getattr(self._pause, "depth", 0):
@@ -5665,26 +6082,30 @@ class BlockedFileOps:
     MAX_COUNT = 9999
 
     def __init__(self) -> None:
-        self._events: list[dict] = []
-        self._spill: dict[tuple[str, str, bool], dict] = {}
-        self._active = True
         #: `_busy`（引擎自己在记账 / 自检）与 `_check_depth`（正在进行的探路调用）是**逐线程**的状态：
         #: 钩子是进程全局的，别的线程（脚本自己的线程、测试遗留的后台轮询）同时跑 `os.path.exists`
         #: 时，若共用一个计数，本线程的观察会被当成「已经在探路里」而漏记。见下面两个属性。
         self._tls = threading.local()
         self._uninstall = None
-        #: 脚本自己 `w` / `x` 重写成功的路径：目录级污点（`rmtree` 后重建）盖不到它们。后来的阻断会撤销。
-        self._rewritten: set[str] = set()
         #: 只读相对路径回退的解析函数（worker 装回退后挂上）：脚本交出的路径 → 回退实际会去读的路径。
         self.read_redirect = None
         #: 暂存覆盖层（`writetripwire.install_overlay`）自己探测项目文件时为真：那不是脚本的观察，不记账（#1813）。
         self.quiet_if = None
+        self.reset_for_build()
+
+    def reset_for_build(self) -> None:
+        """Rearm the same guarded entry points with a fresh ledger after a failed build."""
+        self._events: list[dict] = []
+        self._spill: dict[tuple[str, str, bool], dict] = {}
+        #: 脚本自己 `w` / `x` 重写成功的路径：目录级污点（`rmtree` 后重建）盖不到它们。后来的阻断会撤销。
+        self._rewritten: set[str] = set()
         #: 弱信号计数 {(kind, via): n}；拦下的操作计数 {(op, kind): n}（含没被回读的，只存次数）
         self._signals: dict[tuple[str, str], int] = {}
         self._counts: dict[tuple[str, str], int] = {}
         #: 「探路」调用（`exists` / `isfile` / `Path.exists`…）的深度见 `_check_depth`：它们本来就靠 stat 落空作答，不算 stat 失败
         #: 观察序号：每次脚本的 open / stat / 列目录 +1。`explain_exit` 要求"落空的 savefig 目标探测"是退出前最后一次观察。
         self._seq = 0
+        self._active = True
 
     @property
     def _busy(self) -> bool:
@@ -6541,17 +6962,12 @@ class BlockedFileOps:
             self._uninstall = None
 
 
-def observed_local_modules(
-    project_root: str, modules: dict, *, exclude_dir: str = ""
-) -> list[dict]:
-    """脚本跑完之后 `sys.modules` 里 `__file__` 落在项目根之内的模块（回执的「已观察的本地模块」）。
-    `exclude_dir` 是引擎自己平铺 import 的目录（worker 把 engine 目录放进了 sys.path，那些不是用户的）。
-    按名字排好序、有界（与文件同一个上限）。"""
+def local_module_files(project_root: str, modules: dict, *, exclude_dir: str = ""):
+    """Project modules and their real paths. Exclude the interpreter and engine on both reads."""
     root = os.path.realpath(os.path.abspath(project_root))
     excl = os.path.realpath(exclude_dir) if exclude_dir else ""
     # 项目 `.venv` 里 import 进来的第三方包（matplotlib / numpy…）不是用户的本地模块（PATH-B2，与文件观察同一份判据）
     interp = interpreter_dirs_within(root)
-    out: list[dict] = []
     for name in sorted(modules):
         mod = modules.get(name)
         file = getattr(mod, "__file__", None)
@@ -6568,6 +6984,18 @@ def observed_local_modules(
             continue
         if any(_within(real, d) for d in interp):
             continue
+        yield name, real
+
+
+def observed_local_modules(
+    project_root: str, modules: dict, *, exclude_dir: str = ""
+) -> list[dict]:
+    """脚本跑完之后 `sys.modules` 里 `__file__` 落在项目根之内的模块（回执的「已观察的本地模块」）。
+    `exclude_dir` 是引擎自己平铺 import 的目录（worker 把 engine 目录放进了 sys.path，那些不是用户的）。
+    按名字排好序、有界（与文件同一个上限）。"""
+    root = os.path.realpath(os.path.abspath(project_root))
+    out: list[dict] = []
+    for name, real in local_module_files(root, modules, exclude_dir=exclude_dir):
         entry: dict = {
             "name": name,
             "path": pathlib.PurePath(os.path.relpath(real, root)).as_posix(),
@@ -7068,6 +7496,10 @@ class InputMisses:
     """
 
     def __init__(self) -> None:
+        self.reset_for_build(None)
+
+    def reset_for_build(self, script_source: str | None) -> None:
+        self.literals = path_literals(script_source) if script_source is not None else None
         self.items: list[dict] = []
         #: 探路调用（`os.path.exists|isfile` / `Path.exists|is_file`）答「没有」的路径：同形 `{requested, cwd}`，
         #: 只保留最近 `MAX_INPUT_MISSES` 条（库自己的探路会刷，要的是脚本报错前最近问过的那几条）。只给
@@ -7246,9 +7678,10 @@ def install_input_remap(
     real_io_open = io.open
     real_path_open = pathlib.Path.open
     base = os.path.abspath(base_dir if base_dir is not None else os.getcwd())
-    literals = path_literals(script_source) if script_source is not None else None
+    misses.reset_for_build(script_source)
 
     def _proven_relative(name: str, rel: str) -> bool:
+        literals = misses.literals
         if literals is None:
             return True
         abs_lits, rel_lits = literals
@@ -7376,24 +7809,22 @@ def install_input_remap(
         def __exit__(self, *exc):
             busy.depth -= 1
 
-    def _probe_names(path) -> tuple[str | None, str | None]:
-        """`(原样那串, 记账 / 查表用的名字)`；不是路径（fd、文件对象）回 `(None, None)`。"""
+    def _probe_path(path) -> str | None:
+        """落空只记原串。需要查改指表时才做 realpath，避免为记一次 lstat 再逐段 lstat。"""
         if not isinstance(path, (str, os.PathLike)):
-            return None, None
+            return None
         try:
             raw = os.fspath(path)
         except TypeError:
-            return None, None
-        if not isinstance(raw, str) or not raw:
-            return None, None
-        return raw, _script_name(raw)
+            return None
+        return raw if isinstance(raw, str) and raw else None
 
     def _note_probe(path, kind: str, exc: BaseException | None = None) -> None:
         with _Busy():
             _note_probe_now(path, kind, exc)
 
     def _note_probe_now(path, kind: str, exc: BaseException | None) -> None:
-        raw, _ = _probe_names(path)
+        raw = _probe_path(path)
         if raw is None:
             return
         if not (os.path.isabs(raw) or ntpath.isabs(raw)):
@@ -7419,9 +7850,10 @@ def install_input_remap(
             return _probe_target_now(path, want)
 
     def _probe_target_now(path, want: str) -> str | None:
-        raw, shown = _probe_names(path)
+        raw = _probe_path(path)
         if raw is None:
             return None
+        shown = _script_name(raw)
         target = remap_target(rules, shown, whole=True)
         if target is None and shown != raw:
             target = remap_target(rules, raw, whole=True)

@@ -96,6 +96,8 @@ class FakeImage {
   }
 }
 
+let bitmapDraw: ((src: unknown, x: number, y: number, w: number, h: number) => void) | undefined
+
 function fakeCtx(el: HTMLCanvasElement): unknown {
   return {
     canvas: el,
@@ -120,7 +122,8 @@ function fakeCtx(el: HTMLCanvasElement): unknown {
     fillRect() {},
     strokeRect() {},
     // 画在面板层上的是图（记下是哪个面板）；层合成到主画布是 canvas
-    drawImage(src: unknown) {
+    drawImage(src: unknown, x: number, y: number, w: number, h: number) {
+      if (!(src instanceof FakeImage) && !(src instanceof HTMLCanvasElement)) bitmapDraw?.(src, x, y, w, h)
       if (src instanceof FakeImage) el.dataset.tag = src.tag
       // 最后「从主画布裁出内容区域」那一下（只拍内容，`contentBox`）不是叠放：主画布从不带 tag，不记
       else if (src instanceof HTMLCanvasElement && src.dataset.tag !== undefined) events.push(`draw:${src.dataset.tag}`)
@@ -188,6 +191,90 @@ async function compose(objects: CanvasObject[], sources: ThumbSources, bakedInto
   expect(out, '合成失败（fakeCtx / FakeImage 没顶上，看 getContext / toBlob 是否被跳过）').not.toBeNull()
   return fillTextCalls
 }
+
+describe('归档 PNG 的时间线缩略图', () => {
+  const input = () => {
+    const blob = new Blob(['<title>frozen</title>'], { type: 'image/png' })
+    const sources: ThumbSources = new Map([['p', { png: Promise.resolve(blob), url: 'test://other/live' }]])
+    return { blob, sources }
+  }
+  afterEach(() => {
+    vi.useRealTimers()
+    vi.unstubAllGlobals()
+    bitmapDraw = undefined
+  })
+
+  it('只画这一版的像素，按位图原尺寸裁剪，画完恰好释放一次', async () => {
+    const { blob, sources } = input()
+    const bmp = { width: 400, height: 312, close: vi.fn(() => events.push('release')) }
+    const decode = vi.fn().mockResolvedValue(bmp)
+    vi.stubGlobal('createImageBitmap', decode)
+    const draw = vi.fn(() => events.push('bitmap'))
+    bitmapDraw = draw
+    await compose([panel('p', 0)], sources)
+    expect(decode).toHaveBeenCalledExactlyOnceWith(blob)
+    expect(draw).toHaveBeenCalledWith(bmp, 0, 0, 400, 312)
+    expect(bmp.close).toHaveBeenCalledOnce()
+    expect(events).toEqual(['bitmap', 'release'])
+    expect(URL.createObjectURL).not.toHaveBeenCalled()
+  })
+
+  it('画布拒绝绘制时仍然释放', async () => {
+    const bmp = { width: 400, height: 312, close: vi.fn() }
+    vi.stubGlobal('createImageBitmap', vi.fn().mockResolvedValue(bmp))
+    bitmapDraw = () => { throw new Error('canvas unavailable') }
+    const doc = { ...emptyDocument(), objects: [panel('p', 0)] }
+    await composeTimelineThumb(doc, input().sources)
+    expect(bmp.close).toHaveBeenCalledOnce()
+    expect(events).not.toContain('draw:live')
+  })
+
+  it.each(['missing', 'rejected'] as const)('位图解码 %s 时只用冻结的原件重试并撤销网址', async (mode) => {
+    const { blob, sources } = input()
+    vi.stubGlobal('createImageBitmap', mode === 'missing' ? undefined : vi.fn().mockRejectedValue(new Error('decode')))
+    await compose([panel('p', 0)], sources)
+    expect(URL.createObjectURL).toHaveBeenCalledExactlyOnceWith(blob)
+    expect(events).toEqual(['draw:frozen'])
+    expect(URL.revokeObjectURL).toHaveBeenCalledExactlyOnceWith('blob:fake-0')
+  })
+
+  it('备用图片 onload 后解码无响应也会超时，释放冻结图源', async () => {
+    vi.useFakeTimers()
+    vi.stubGlobal('createImageBitmap', undefined)
+    const decode = vi.spyOn(FakeImage.prototype, 'decode').mockImplementationOnce(() => new Promise(() => {}))
+    try {
+      const doc = { ...emptyDocument(), objects: [panel('p', 0)] }
+      const result = composeTimelineThumb(doc, input().sources)
+      await vi.advanceTimersByTimeAsync(2600)
+      expect(decode).toHaveBeenCalledOnce()
+      expect(URL.revokeObjectURL).toHaveBeenCalledExactlyOnceWith('blob:fake-0')
+      expect(await result).not.toBeNull()
+      expect(events).toEqual([])
+    } finally {
+      decode.mockRestore()
+    }
+  })
+
+  it('超时后交回的位图直接释放，不重新画入时间线', async () => {
+    vi.useFakeTimers()
+    const bmp = { width: 400, height: 312, close: vi.fn() }
+    let deliver!: () => void
+    const decode = vi.fn(() => new Promise((resolve) => { deliver = () => resolve(bmp) }))
+    vi.stubGlobal('createImageBitmap', decode)
+    bitmapDraw = vi.fn()
+    const doc = { ...emptyDocument(), objects: [panel('p', 0)] }
+    const result = composeTimelineThumb(doc, input().sources)
+    await vi.advanceTimersByTimeAsync(2600)
+    expect(decode).toHaveBeenCalledOnce()
+    expect(await result).not.toBeNull()
+    expect(bmp.close).not.toHaveBeenCalled()
+    deliver()
+    await vi.advanceTimersByTimeAsync(1)
+    expect(bmp.close).toHaveBeenCalledOnce()
+    expect(bitmapDraw).not.toHaveBeenCalled()
+    expect(events).toEqual([])
+  })
+})
 
 describe('composeTimelineThumb：写回烙进面板的标注按面板实际选中的图源判定（Codex #679 P1）', () => {
   it('a) 面板 SVG 成功：标注画一次（叠在 SVG 上）；普通标注不受影响', async () => {

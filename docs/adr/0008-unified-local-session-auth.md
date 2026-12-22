@@ -122,3 +122,15 @@ guard 只在「`GET /api/handoff/render-status`」上认它，换不到 nonce / 
 源码 / pytest / wheel 放行；发行构建拒绝；CI 的 e2e 验收构建放行——Playwright 夹具（`web/e2e/fixtures.ts`）与 Windows Lab 的 e2e-exe 要在冻结 exe 上用这个旁路，
 所以 `ci.yml` 的 `windows-exe-smoke` 在 PyInstaller 步骤声明 `TAVOTTO_BUILD_CHANNEL=acceptance`（验收标记编进 PYZ，正式发行链拒绝它，看护 `tests/test_build_channel.py`）。
 桌面壳（`src-tauri`）、`scripts/smoke_app.py`、`scripts/ci/package_smoke.py`、安装后自检都不带这个旁路（后两者主动摘掉该变量）。
+
+## 修订（2026-12-20）端口复用时按会话撤销文件
+
+桌面和浏览器先独占实际监听端口，再发布该端口的凭据文件。文件名、字段、凭据范围及认证入口保持不变。
+同一数据目录的发布、旧记录清理、退出撤销共用一把跨进程写锁。先独占创建私有临时文件，改名成功后再清理旧记录。
+同一端口切换桌面与浏览器模式时，旧进程即使还在等待 worker 退出，也已不再拥有监听端口。
+退出时在锁内同时核对 PID 和本次会话的值，防止延迟收尾或重复的退出回调删掉新会话。
+Windows 通过已有的 `procalive` 查询进程状态。交接查询忽略已确认退出的实例，文件年龄不能单独淘汰仍在运行的会话。
+
+读者依旧直接读取原子发布的文件，请求权限始终由服务在内存中核验。锁或文件不可用时，
+桌面可继续启动并把外部交接报告为未验证。浏览器不会在正式凭据发布失败时绕过认证。
+跨进程串行化仅覆盖使用这把锁的版本，进程在文件操作中被强制终止或系统持续拒绝删除时仍可能留下文件。

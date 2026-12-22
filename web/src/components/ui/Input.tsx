@@ -172,9 +172,14 @@ export const TextArea = forwardRef<
   )
 })
 
+/** 停笔多久自动生效（`commitOnIdle`） */
+export const IDLE_COMMIT_MS = 600
+
 interface NumberFieldProps {
   value: number
   onChange: (v: number) => void
+  /** 手输后按回车或离开输入框是一次定稿；方向键和拖动仍可连续调值。 */
+  onSubmitValue?: (v: number) => void
   /** 拖动 / 方向键的步长 */
   step?: number
   min?: number
@@ -216,6 +221,14 @@ interface NumberFieldProps {
    * 在空框里按 Backspace / Delete 也算。不给时空框照旧还原（属性页：数不能「没有」）
    */
   onClear?: () => void
+  /**
+   * 停笔自动生效（新手夜跑 n7，2026-12-21 维护者批）：敲完数字不回车也不失焦时，停 `IDLE_COMMIT_MS`
+   * 后若数值合法（是数、落在 min / max 之内、与当前显示不同）就提交一次；敲到一半的中间值
+   * （要敲 18 先出现的 1，低于 min 时）不提交。Enter / 失焦仍然立即提交。
+   * 一轮编辑里的多次自动生效包在同一对 `onScrubStart` / `onScrubEnd` 里，撤销只算一步。
+   * 默认关：只给字号这类「数字 + 单位」的属性字段打开，几何 / 数组 / 设置里的数字框行为不变。
+   */
+  commitOnIdle?: boolean
   /** ⇧ 时步长乘几（方向键与拖标签同一个）；缺省 10 */
   shiftMult?: number
   className?: string
@@ -241,6 +254,7 @@ interface NumberFieldProps {
 export function NumberField({
   value,
   onChange,
+  onSubmitValue,
   step = 1,
   min = -100000,
   max = 100000,
@@ -263,6 +277,7 @@ export function NumberField({
   onScrubCancel,
   dataProp,
   onEscape,
+  commitOnIdle,
 }: NumberFieldProps) {
   const unitText = typeof unit === 'string' && unit ? unit : ''
   const derivedLabel =
@@ -280,6 +295,28 @@ export function NumberField({
   const skipBlurSubmit = useRef(false)
   const cancelScrub = useRef<(() => void) | null>(null)
   useEffect(() => () => cancelScrub.current?.(), [])
+  // 停笔自动生效：计时器与「这一轮编辑是否已开事务」。回调放 ref，计时器触发时读的是最新的一份
+  const idleTimer = useRef<number | undefined>(undefined)
+  const sessionOpen = useRef(false)
+  const live = useRef({ onChange, onScrubStart, onScrubEnd })
+  live.current = { onChange, onScrubStart, onScrubEnd }
+  const endSession = () => {
+    window.clearTimeout(idleTimer.current)
+    if (!sessionOpen.current) return
+    sessionOpen.current = false
+    if (inputRef.current) delete inputRef.current.dataset.idleSession
+    live.current.onScrubEnd?.()
+  }
+  useEffect(
+    () => () => {
+      window.clearTimeout(idleTimer.current)
+      if (sessionOpen.current) {
+        sessionOpen.current = false
+        live.current.onScrubEnd?.()
+      }
+    },
+    [],
+  )
 
   const display = mixed
     ? ''
@@ -300,15 +337,35 @@ export function NumberField({
   const [clamped, setClamped] = useState(false)
   const clampTimer = useRef<number | undefined>(undefined)
   useEffect(() => () => window.clearTimeout(clampTimer.current), [])
-  const commit = (v: number) => {
+  const commit = (v: number, write = onChange) => {
     const next = clampVal(v)
     if (next !== v) {
       setClamped(true)
       window.clearTimeout(clampTimer.current)
       clampTimer.current = window.setTimeout(() => setClamped(false), DURATION.slow * 2)
     }
-    onChange(next)
+    write(next)
     return next
+  }
+
+  const scheduleIdleCommit = (typed: string) => {
+    window.clearTimeout(idleTimer.current)
+    if (!commitOnIdle) return
+    idleTimer.current = window.setTimeout(() => {
+      // 读到点时框里**此刻**的字；和敲下时不一样（别的路径改过它）就作废，不把旧草稿写进文档
+      const raw = inputRef.current?.value ?? typed
+      if (raw !== typed) return
+      const parsed = Number(raw)
+      if (raw.trim() === '' || !Number.isFinite(parsed) || parsed < min || parsed > max) return
+      if (String(Number(parsed.toFixed(precision))) === display) return
+      if (!sessionOpen.current) {
+        sessionOpen.current = true
+        // 标记给手势的安静计时看：这轮编辑由输入框自己收尾（Enter / 失焦），不按 450 ms 切成几步
+        if (inputRef.current) inputRef.current.dataset.idleSession = 'open'
+        live.current.onScrubStart?.()
+      }
+      live.current.onChange(parsed)
+    }, IDLE_COMMIT_MS)
   }
 
   const submit = (raw: string) => {
@@ -321,13 +378,14 @@ export function NumberField({
     }
     if (raw === display) return
     const parsed = Number(raw)
-    if (raw.trim() !== '' && Number.isFinite(parsed)) commit(parsed)
+    if (raw.trim() !== '' && Number.isFinite(parsed)) commit(parsed, onSubmitValue)
     else setText(display)
   }
 
   const startScrub = (e: React.PointerEvent) => {
     if (disabled) return
     e.preventDefault()
+    window.clearTimeout(idleTimer.current) // 拖动改数接手：挂着的自动提交不再生效
     cancelScrub.current?.()
     const startX = e.clientX
     const startVal = value
@@ -438,31 +496,39 @@ export function NumberField({
           disabled={disabled}
           value={text}
           placeholder={mixed ? (mixedPlaceholder ?? t('mixed')) : undefined}
-          onChange={(e) => setText(e.target.value)}
+          onChange={(e) => {
+            setText(e.target.value)
+            scheduleIdleCommit(e.target.value)
+          }}
           onFocus={(e) => {
             setFocused(true)
             e.target.select()
           }}
           onBlur={() => {
             setFocused(false)
+            window.clearTimeout(idleTimer.current)
             if (skipBlurSubmit.current) skipBlurSubmit.current = false
             else submit(text)
+            endSession()
           }}
           onKeyDown={(e) => {
             e.stopPropagation()
             if (e.key === 'Enter') {
+              window.clearTimeout(idleTimer.current)
               submit(text)
               skipBlurSubmit.current = true
               ;(e.target as HTMLInputElement).blur()
             } else if (onClear && mixed && (e.key === 'Backspace' || e.key === 'Delete') && text === '') {
               onClear()
             } else if (e.key === 'Escape') {
+              window.clearTimeout(idleTimer.current)
               setText(display)
               skipBlurSubmit.current = true
               ;(e.target as HTMLInputElement).blur()
               onEscape?.()
             } else if (e.key === 'ArrowUp' || e.key === 'ArrowDown') {
               e.preventDefault()
+              window.clearTimeout(idleTimer.current) // 步进接手：挂着的旧草稿不再生效（框与文档必须同值）
               // 修饰键与拖动改数同一张表：Shift ×10、Alt ×0.1（2026-09-14 审计 S13：此前键盘缺 Alt）
               const mult = e.shiftKey ? shiftMult : e.altKey ? 0.1 : 1
               const next = commit(value + (e.key === 'ArrowUp' ? step : -step) * mult)

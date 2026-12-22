@@ -28,6 +28,7 @@ import urllib.request
 from pathlib import Path
 
 import pytest
+from werkzeug.serving import WSGIRequestHandler
 
 from tavotto import app as appmod, desktop, localserver
 
@@ -66,13 +67,86 @@ def test_the_server_never_resolves_a_hostname_between_bind_and_listen(monkeypatc
         srv.server_close()
 
 
+def test_request_reader_at_eof_does_not_reserve_a_full_drain_buffer():
+    """Measure the request handler's socket read in isolation, outside pytest's own allocations."""
+    probe = """
+import socket, tracemalloc
+from tavotto.localserver import LocalWSGIServer
+
+with LocalWSGIServer("127.0.0.1", 0, lambda *args: ()) as server:
+    handler = object.__new__(server.RequestHandlerClass)
+    client, peer = socket.socketpair()
+    with client, peer:
+        handler.request = peer
+        handler.setup()
+        try:
+            client.shutdown(socket.SHUT_WR)
+            tracemalloc.start()
+            tracemalloc.reset_peak()
+            start = tracemalloc.get_traced_memory()[0]
+            data = handler.rfile.read(10_000_000)
+            peak = tracemalloc.get_traced_memory()[1] - start
+            if data != b"" or peak > 1024 * 1024:
+                raise RuntimeError((len(data), peak))
+        finally:
+            handler.finish()
+"""
+    subprocess.run(
+        [sys.executable, "-c", probe],
+        env={**os.environ, "PYTHONPATH": str(REPO / "src")},
+        check=True,
+        timeout=20,
+    )
+
+
+def test_large_request_bodies_keep_their_content_and_limit():
+    import http.client
+
+    from flask import Flask, request
+
+    app = Flask(__name__)
+    body = bytes(range(256)) * 2048
+    app.config["MAX_CONTENT_LENGTH"] = len(body)
+
+    @app.post("/")
+    def echo():
+        return request.get_data()
+
+    with localserver.LocalWSGIServer("127.0.0.1", 0, app) as srv:
+        thread = threading.Thread(target=srv.serve_forever, daemon=True)
+        thread.start()
+        try:
+            # A length-prefixed body and chunked transfer exercise the two
+            # input paths used by Werkzeug. Both exceed the reader's buffer.
+            for payload, expected in (
+                (body, 200),
+                (iter([body[:9], body[9:]]), 200),
+                (body + b"x", 413),
+            ):
+                conn = http.client.HTTPConnection("127.0.0.1", srv.server_port, timeout=5)
+                try:
+                    conn.request("POST", "/", body=payload)
+                    with conn.getresponse() as response:
+                        assert response.status == expected
+                        if expected == 200:
+                            assert response.read() == body
+                finally:
+                    conn.close()
+        finally:
+            srv.shutdown()
+            thread.join(5)
+        assert not thread.is_alive()
+
+
 def test_the_server_keeps_werkzeug_threaded_semantics(monkeypatch):
-    """换的只是 server_bind：线程模型、HTTP/1.1、handler、错误直通都是父类的。"""
+    """线程模型、请求处理、HTTP/1.1 和错误直通都沿用父类。"""
     monkeypatch.setattr(socket, "getfqdn", _poisoned_getfqdn)
     srv = localserver.LocalWSGIServer("127.0.0.1", 0, appmod.app)
     try:
         assert srv.multithread and srv.daemon_threads
-        assert srv.RequestHandlerClass.__name__ == "WSGIRequestHandler"
+        assert issubclass(srv.RequestHandlerClass, WSGIRequestHandler)
+        assert srv.RequestHandlerClass.run_wsgi is WSGIRequestHandler.run_wsgi
+        assert srv.RequestHandlerClass.handle is WSGIRequestHandler.handle
         assert srv.RequestHandlerClass.protocol_version == "HTTP/1.1"
         assert srv.passthrough_errors is False
         assert srv.ssl_context is None
