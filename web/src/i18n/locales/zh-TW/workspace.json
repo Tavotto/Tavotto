@@ -1041,6 +1041,7 @@
   "status": {
     "dragSyncCancelled": "圖無法同步，因此未套用之後的拖移。請再試一次。",
     "chartFrameStale": "此計算圖表的配對繪製尚未就緒，因此未套用剛才的編輯。請在繪製完成後再試一次。",
+    "chartPositionInvalid": "這個位置無法換算成資料座標。這次修改未套用，請換個位置。",
     "alignAllLocked": "所選物件皆已鎖定；請先解鎖再排列",
     "alignLockedSkipped_other": "已略過 {{count}} 個鎖定的物件",
     "assetReplaced": "已替換為「{{name}}」，位置與大小維持不變",

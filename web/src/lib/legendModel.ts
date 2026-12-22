@@ -125,7 +125,6 @@ export function entryView(
 ): LegendEntryView {
   const info: LegendEntryInfo = el.legend_entry ?? { index: entryIndexOf(el) }
   const bindingField = el.editable.find((f) => f.prop === 'binding')
-  const binding = bindingField ? (entryBinding(panel, el) ?? null) : null
   const source = info.source_gid
     ? (manifest.elements.find((e) => e.gid === info.source_gid) ?? null)
     : null
@@ -133,7 +132,7 @@ export function entryView(
     element: el,
     info,
     text: String(currentValue(panel, el, 'text') ?? el.label),
-    binding,
+    binding: bindingField ? entryBinding(panel, el) : source ? info.binding_default ?? null : null,
     hidden: currentValue(panel, el, 'visible') === false,
     source,
   }
