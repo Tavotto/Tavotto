@@ -166,7 +166,7 @@ def confirmation_text(out: Outbound) -> str:
     hosts = " / ".join(t.host for t in contactsend.resolve_targets(out.locale))
     reply = f"发到 {out.reply_email}，并显示在" if out.reply_email else "显示在"
     lines = [
-        f"{brand.PRODUCT_NAME} 请求把下面这条反馈发给作者。只有你勾选并确认才会发送。",
+        f"{brand.PRODUCT_NAME} 请求把下面这条反馈发给作者。只有您勾选并确认才会发送。",
         "",
         f"收件方：{brand.PRODUCT_NAME} 作者（{brand.FEEDBACK_EMAIL}），经 {hosts}",
         f"保存多久：来信与回复在服务器上保存 {contactinbox.RETENTION_DAYS} 天",
@@ -183,13 +183,13 @@ def _bundle_confirmation_text(out: Outbound) -> str:
     target = diagsend.resolve_target()
     host = target.host if target else ""
     lines = [
-        f"{brand.PRODUCT_NAME} 请求把一份诊断包发给作者。只有你勾选并确认才会发送。",
+        f"{brand.PRODUCT_NAME} 请求把一份诊断包发给作者。只有您勾选并确认才会发送。",
         "",
         f"收件方：{brand.PRODUCT_NAME} 的诊断接收服务（{host}），包存放在腾讯云 COS（中国大陆）",
         f"保存多久：{diagsend.RETENTION_DAYS} 天后删除",
         "脱敏：严格脱敏（与「导出诊断包」相同）。不含图、脚本源码、数据文件、脚本打印的内容，也没有附件",
         f"随包发送：版本 {diagsend._version()}、系统 {telemetry._platform()}、架构 {telemetry._arch()}、"
-        f"安装方式 {telemetry._distribution()}、类别 {CATEGORY_LABELS[out.category]}；作者无法从这里回复你",
+        f"安装方式 {telemetry._distribution()}、类别 {CATEGORY_LABELS[out.category]}；作者无法从这里回复您",
         f"本机副本：{out.path}",
         f"大小：{out.size} 字节；sha256 {out.sha256}",
         "包内条目：",
