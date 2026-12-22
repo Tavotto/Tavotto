@@ -189,12 +189,26 @@ def test_v1_csv_behaviour_unchanged_for_unknown_suffix(tmp_path):
 
 
 def test_limits_are_one_number_in_both_modules():
-    # XLSX 与 v1 永远只认小表（`SMALL_*`）；`MAX_*` 是大表的硬上限（ADR 0178 修订·大表）
-    assert (xlsxread.MAX_BYTES, xlsxread.MAX_ROWS, xlsxread.MAX_COLUMNS) == (
-        adf.SMALL_BYTES,
-        adf.SMALL_ROWS,
-        adf.MAX_COLUMNS,
-    )
+    # 列数上限两处同一个数；XLSX 的大小 / 行数按本机内存算（`xlsxread.max_cells` / `max_unzipped`），不再对拍 `SMALL_*`
+    assert xlsxread.MAX_COLUMNS == adf.MAX_COLUMNS
+
+
+def test_xlsx_budget_follows_the_machine_memory(monkeypatch):
+    """预算 = 物理内存的四分之一：格子数按每格 220 字节折算；读不到内存按 8 GB 算（维护者 2026-12-21 Desk c-2848683918）。"""
+    monkeypatch.setattr(xlsxread, "total_memory", lambda: 16 * 1024**3)
+    assert xlsxread.max_unzipped() == 4 * 1024**3
+    assert xlsxread.max_cells() == 4 * 1024**3 // 220
+    monkeypatch.undo()
+    assert xlsxread.total_memory() > 0
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="POSIX 才走 sysconf")
+def test_unknown_memory_falls_back_to_8_gb(monkeypatch):
+    def boom(_key):
+        raise OSError
+
+    monkeypatch.setattr(xlsxread.os, "sysconf", boom)
+    assert xlsxread.total_memory() == xlsxread.FALLBACK_TOTAL_MEMORY == 8 * 1024**3
 
 
 # --------------------------------------------------------------------------- XLSX 取值
@@ -399,24 +413,36 @@ def test_xlsx_and_csv_give_the_same_summary(tmp_path):
     assert b.sha256 == hashlib.sha256(p.read_bytes()).hexdigest() and b.size == p.stat().st_size
 
 
-def test_xlsx_row_and_size_limits_reuse_codes(tmp_path, monkeypatch):
-    p = make_xlsx(tmp_path / "big.xlsx", {"S": [["a"]] + [[i] for i in range(10)]})
-    monkeypatch.setattr(xlsxread, "MAX_ROWS", 5)
+def test_xlsx_cell_and_size_budgets(tmp_path, monkeypatch):
+    """格子数（行 × 补齐后的列）或文件字节数超出按内存算的预算 → `data_xlsx_too_large`（提示另存为 CSV）；列数上限照旧 `data_too_wide`。"""
+    p = make_xlsx(tmp_path / "big.xlsx", {"S": [["a", "b"]] + [[i, i] for i in range(10)]})
+    monkeypatch.setattr(xlsxread, "MAX_CELLS", 22)
+    assert len(adf.inspect_data_source(p).rows) == 10  # 11 行 × 2 列 = 22 格，正好够
+    monkeypatch.setattr(xlsxread, "MAX_CELLS", 21)
     with pytest.raises(adf.DataSourceError) as e:
         adf.inspect_data_source(p)
-    assert e.value.code == "data_too_long"
-    monkeypatch.setattr(xlsxread, "MAX_ROWS", 100_000)
-    monkeypatch.setattr(xlsxread, "MAX_BYTES", 100)
+    assert e.value.code == "data_xlsx_too_large"
+    monkeypatch.setattr(xlsxread, "MAX_CELLS", None)
+    monkeypatch.setattr(xlsxread, "MAX_UNZIPPED", 100)
     with pytest.raises(adf.DataSourceError) as e:
         adf.inspect_data_source(p)
-    assert e.value.code == "data_too_large"
+    assert e.value.code == "data_xlsx_too_large"
+    monkeypatch.setattr(xlsxread, "MAX_UNZIPPED", None)
     wide = make_xlsx(
         tmp_path / "w.xlsx", {"S": [[f"c{i}" for i in range(adf.MAX_COLUMNS + 1)], list(range(65))]}
     )
-    monkeypatch.setattr(xlsxread, "MAX_BYTES", 5 * 1024 * 1024)
     with pytest.raises(adf.DataSourceError) as e:
         adf.inspect_data_source(wide)
     assert e.value.code == "data_too_wide"
+
+
+def test_xlsx_over_the_old_100k_rows_is_read(tmp_path):
+    """原来 10 万行就拒；现在只看格子预算。"""
+    p = make_xlsx(
+        tmp_path / "long.xlsx", {"S": [["x", "y"]] + [[i, 2 * i] for i in range(100_050)]}
+    )
+    s = adf.inspect_data_source(p, v2=True)
+    assert len(s.rows) == 100_050
 
 
 # --------------------------------------------------------------------------- XLSX 防护
@@ -487,20 +513,23 @@ def test_utf16_xml_cannot_hide_a_doctype(tmp_path):
     assert _code(p) == "data_xlsx_unsafe"
 
 
-def test_zip_bomb_by_declared_size(tmp_path):
+def test_zip_bomb_by_declared_size(tmp_path, monkeypatch):
     p = make_xlsx(tmp_path / "bomb.xlsx", {"S": [["a"], [1]]})
     with zipfile.ZipFile(p, "a", zipfile.ZIP_DEFLATED) as z:
-        z.writestr("xl/media/pad.bin", b"\0" * (xlsxread.MAX_UNZIPPED + 1024))
+        z.writestr("xl/media/pad.bin", b"\0" * (64 * 1024 * 1024))
+    monkeypatch.setattr(xlsxread, "MAX_UNZIPPED", 32 * 1024 * 1024)
     assert p.stat().st_size < adf.MAX_BYTES, "压缩后很小才是炸弹"
     assert _code(p) == "data_xlsx_too_large"
 
 
-def test_too_many_members(tmp_path):
-    p = make_xlsx(tmp_path / "many.xlsx", {"S": [["a"], [1]]})
+def test_many_members_are_still_read(tmp_path):
+    """带很多图表的工作簿成员很多（实例 1241 个）：成员数不设上限（维护者 2026-12-21 Desk c-65cd71fba6），表照常读出。"""
+    p = make_xlsx(tmp_path / "many.xlsx", {"S": [["a", "b"], [1, 2], [3, 4]]})
     with zipfile.ZipFile(p, "a") as z:
-        for i in range(xlsxread.MAX_MEMBERS + 1):
+        for i in range(3000):
             z.writestr(f"xl/m/{i}.txt", "")
-    assert _code(p) == "data_xlsx_too_large"
+    s = adf.inspect_data_source(p, "S", v2=True)
+    assert s.columns == ["a", "b"] and len(s.rows) == 2
 
 
 def test_duplicate_members_are_refused(tmp_path):
