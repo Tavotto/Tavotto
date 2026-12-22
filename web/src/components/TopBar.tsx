@@ -32,7 +32,7 @@ import { keyOf } from '@/lib/keymap'
 import { foreignProjectLabel } from '@/lib/projectLabel'
 import { apiUrlFor, currentProjectId } from '@/lib/session'
 import { focusLayoutPanel } from '@/store/workspace'
-import { ApiError, backendErrorMsg, engineRender, originCopyPageError, originAxesLayoutEdit, originGuideRotationResets, originSourceLayoutEdit, originLayerCaptionEdits, originSolidTextEdits, originLegendLayoutEdits, originLegendMetricEdit, originPositionEdits, originAxisStyleEdits, saveOriginCopy } from '@/lib/api'
+import { ApiError, backendErrorMsg, engineRender, originCopyPageError, originAxesLayoutEdit, originGuideRotationResets, originSourceLayoutEdit, originLayerCaptionEdits, originSolidTextEdits, originSectorLabelsEdit, originSectorSizeEdits, originLegendLayoutEdits, originLegendMetricEdit, originPositionEdits, originAxisStyleEdits, saveOriginCopy } from '@/lib/api'
 import { msg } from '@/i18n'
 import { useSelectionStore } from '@/store/selectionStore'
 import { showOriginPageReference } from '@/store/originPageReference'
@@ -261,15 +261,17 @@ function SaveOriginCopyItem() {
       const cause = failed?.cause ?? err
       const refreshed = originSourceLayoutEdit(cause, owner.fileId, owner.chart)
       const metricChart = originLegendMetricEdit(cause, owner.chart)
-      const chart = refreshed?.chart ?? metricChart ?? originAxesLayoutEdit(cause, owner.chart)
+      const sectorLabels = originSectorLabelsEdit(cause, owner.chart)
+      const sectorSizes = originSectorSizeEdits(cause)
+      const chart = refreshed?.chart ?? metricChart ?? sectorLabels ?? originAxesLayoutEdit(cause, owner.chart)
       const legend = originLegendLayoutEdits(cause)
       const captions = originLayerCaptionEdits(cause, owner.chart)
       const solid = originSolidTextEdits(cause)
-      const patches = refreshed?.patches ?? solid ?? captions ?? legend ?? originAxisStyleEdits(cause, owner.chart) ?? originPositionEdits(cause)
+      const patches = refreshed?.patches ?? solid ?? captions ?? legend ?? sectorSizes ?? originAxisStyleEdits(cause, owner.chart) ?? originPositionEdits(cause)
       const symbols = cause instanceof ApiError && cause.body.code === 'origin_copy_symbol_layout'
       const label = msg(refreshed?.resetAnnotations ? 'topbar.previewOriginAnnotations'
         : cause instanceof ApiError && cause.body.code === 'origin_copy_column_styles' ? 'topbar.previewOriginColumns'
-        : solid ? 'topbar.previewOriginSolidText' : refreshed && cause instanceof ApiError && cause.body.code === 'origin_copy_drawing_layout' ? 'topbar.previewOriginDrawings' : captions ? 'topbar.previewOriginCaptions' : (legend || metricChart) ? 'topbar.previewOriginLegend' : symbols ? 'topbar.previewOriginSymbols' : 'topbar.previewOriginAxes', undefined, 'workspace')
+        : solid ? 'topbar.previewOriginSolidText' : refreshed && cause instanceof ApiError && cause.body.code === 'origin_copy_drawing_layout' ? 'topbar.previewOriginDrawings' : (sectorLabels || sectorSizes) ? 'topbar.previewOriginSectorLabels' : captions ? 'topbar.previewOriginCaptions' : (legend || metricChart) ? 'topbar.previewOriginLegend' : symbols ? 'topbar.previewOriginSymbols' : 'topbar.previewOriginAxes', undefined, 'workspace')
       useUiStore.getState().setStatus(backendErrorMsg(err), 'error', {
         action: chart || patches ? { label, run: () => {
           const store = useDocumentStore.getState()

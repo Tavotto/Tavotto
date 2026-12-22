@@ -480,6 +480,8 @@
     "origin_copy_legend_size": "请先预览 Origin 图例能保存的最接近的字号或边框粗细，再保存工程副本。",
     "origin_copy_viewport": "Origin 按页面单位保存绘图区边界。请预览最接近的位置和尺寸，再保存工程副本。",
     "origin_copy_title_position": "请预览 Origin 能保存的轴标题位置，再保存工程副本。",
+    "origin_copy_sector_size": "请先预览 Origin 图层能保存的扇区标签字号，再保存工程副本。",
+    "origin_copy_sector_labels": "请预览饼图标签，再保存 Origin 工程副本。",
     "origin_copy_symbol_layout": "请先预览这张图的 Origin 标记样式，再保存工程副本。",
     "origin_copy_annotation_layout": "旧面板中的图例或表格有更新。请先预览，确认后再保存 Origin 副本。",
     "origin_copy_drawing_layout": "请在旧面板上预览新增的可编辑轮廓，再保存 Origin 工程副本。",

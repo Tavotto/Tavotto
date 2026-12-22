@@ -3498,7 +3498,7 @@ export function originSourceLayoutEdit(err: unknown, fileId: string, previous?: 
       if (!match) return false
       const ruler = rulers.get(p.gid)
       const axis = ruler ?? chart.model.axes[Number(match[1])]
-      if (!axis?.tick_marks || !axis.gridlines) return false
+      if (!axis?.tick_marks || !axis.gridlines || axis.polar) return false
       if (ruler) return p.prop === 'fontsize' ? p.value > 0 : /^(minor_)?(length|width)$/.test(p.prop)
       if (!match[2]) return /^spine_(top|bottom|left|right)_linewidth$/.test(p.prop)
       if (match[3] === 'ticks' && p.prop === 'minor_length') {
@@ -3509,6 +3509,7 @@ export function originSourceLayoutEdit(err: unknown, fileId: string, previous?: 
     })) {
       return withLegendSettings(new Set(chart.model.axes.filter(axis => axis.tick_marks).map(axis => axis.id)), legendSizes)
     }
+    const tickOwners = new Set(chart.model.axes.flatMap((ax, i) => ax.polar && 'radial_grid' in ax.polar ? [`axes_${i}.xticks`, `axes_${i}.yticks`] : []))
     const bottomText = new Set(chart.model.axes.flatMap((ax, i) =>
       ax.xlabel_tick_clearance?.offset_pt && !ax.xlabel_tick_clearance.alignment
         ? [`axes_${i}.xticks`, `axes_${i}.xlabel`] : []))
@@ -3519,7 +3520,12 @@ export function originSourceLayoutEdit(err: unknown, fileId: string, previous?: 
     const tickPens = chart.model.axes.some(ax => ax.tick_geometry !== undefined || ax.spine_fill_links !== undefined ||
       Object.values(ax.tick_marks ?? {}).some(mark => mark?.color !== undefined) ||
       Object.keys(ax.tick_label_spines ?? {}).length > 0)
-    if ((!(tickPens && !patches.length) && !patches.some(bottomFont)) || !patches.every(p => p && bottomFont(p))) return null
+    if ((!tickOwners.size && !(tickPens && !patches.length) && !patches.some(bottomFont)) || !patches.every(p => p && (bottomFont(p) || tickOwners.has(p.gid) && (
+      (p.prop === 'major_mode' && ['auto', 'step'].includes(String(p.value))) ||
+      (['major_step', 'fontsize', 'length'].includes(p.prop) && typeof p.value === 'number' && Number.isFinite(p.value) && p.value >= 0) ||
+      ((p.prop === 'visible' || (p.prop === 'bbox_visible' && p.gid.endsWith('.xticks'))) && typeof p.value === 'boolean') ||
+      (['fontfamily', 'color', 'weight', 'style'].includes(p.prop) && typeof p.value === 'string')
+    )))) return null
   } else if (chart.model.axes.some(ax => ax.direction_arrows?.some(line => line.space)) ||
     (patches.some(p => p?.prop === 'text') && chart.model.axes.some(ax => ax.series_order))) {
     if (!validOriginCaptions(patches, chart)) return null
@@ -3555,6 +3561,16 @@ export function originLegendMetricEdit(err: unknown, chart: PanelChartState | un
   const legend = legends.map(leg => ({ ...leg, ...samples.get(leg.id), ...(ids.includes(leg.id) ? { label_metrics: 'typographic' as const } : {}) }))
   const binding = { ...chart.binding, legend }
   return validateChartBinding(binding, chart.model).ok ? { ...chart, binding } : null
+}
+
+export function originSectorSizeEdits(err: unknown): PanelOverride[] | null {
+  if (!(err instanceof ApiError) || err.body.code !== 'origin_copy_sector_size') return null
+  const patches = (err.body.params as { patches?: unknown } | null)?.patches
+  if (!Array.isArray(patches) || !patches.length) return null
+  return patches.every(p => p && typeof p.gid === 'string' &&
+    /^axes_0\.(?:sector|ring_[1-9]\d?)_label_\d{1,7}$/.test(p.gid) &&
+    p.prop === 'fontsize' && Number.isFinite(p.value) && p.value > 0 && p.value <= 1000)
+    ? patches.map(({ gid, prop, value }) => ({ gid, prop, value })) : null
 }
 
 export function originAxisStyleEdits(err: unknown, chart?: PanelChartState): PanelOverride[] | null {
@@ -3700,6 +3716,21 @@ export function originLayerCaptionEdits(err: unknown, chart: PanelChartState | u
     ? patches.map(({ gid, prop, value }) => ({ gid, prop, value })) : null
 }
 
+export function originSectorLabelsEdit(err: unknown, chart: PanelChartState | undefined) {
+  if (!chart || !(err instanceof ApiError) || err.body.code !== 'origin_copy_sector_labels') return null
+  const changes = (err.body.params as { labels?: Record<string, unknown> } | null)?.labels
+  if (!changes || typeof changes !== 'object' || Array.isArray(changes) || !Object.keys(changes).length) return null
+  const series = [...chart.model.series]
+  for (const [id, labels] of Object.entries(changes)) {
+    const i = series.findIndex(s => s.id === id)
+    const pie = series[i]?.pie
+    if (!pie || pie.labels || !labels || typeof labels !== 'object' || Array.isArray(labels)) return null
+    series[i] = { ...series[i], pie: { ...pie, labels: labels as NonNullable<typeof pie.labels> } }
+  }
+  const model = { ...chart.model, series }
+  return validateChartModel(model).ok && validateChartBinding(chart.binding, model).ok ? { ...chart, model } : null
+}
+
 // Releasing a cached rotation is part of the same undoable axis upgrade.
 // Restrict it to captions just attached to a line, with the old angle intact.
 export function originGuideRotationResets(err: unknown, previous: PanelChartState | undefined, next: PanelChartState, overrides: PanelOverride[]) {
@@ -3785,7 +3816,7 @@ export function originAxesLayoutEdit(err: unknown, chart: PanelChartState | unde
       if (Object.keys(fields).length !== 2 + (precision ? Object.keys(precision).length : 0) + (cap ? 1 : 0)) return null
       const sr = series[index]
       const key = sr.image_spec ? 'image_spec' : sr.contour_scale ? 'contour_scale' : 'stroke_scale'
-      const spec = sr[key]
+      const spec = sr[key] ?? sr.pie?.scale
       if (!spec?.colorbar_rect || (precision && spec.colorbar_decimal_places !== undefined)) return null
       if (cap && spec.colorbar_extend !== 'neither') return null
       const upgraded = fields.colorbar_style as typeof spec.colorbar_style
@@ -3824,7 +3855,11 @@ export function originAxesLayoutEdit(err: unknown, chart: PanelChartState | unde
         colorbar_rect: fields.colorbar_rect as typeof spec.colorbar_rect, colorbar_style: style, ...precision,
         ...(cap && { colorbar_extend: cap as 'min' | 'max' | 'both' }),
       }
-      series[index] = { ...sr, [key]: { ...spec, ...updates } }
+      if (sr.pie?.scale) {
+        series[index] = { ...sr, pie: { ...sr.pie, scale: { ...sr.pie.scale, ...updates } } }
+      } else {
+        series[index] = { ...sr, [key]: { ...spec, ...updates } }
+      }
     }
   }
   const axes = [...chart.model.axes]
@@ -3886,7 +3921,7 @@ export function originAxesLayoutEdit(err: unknown, chart: PanelChartState | unde
         const label = (fields as Partial<ChartAxes>)[k]
         return typeof previous[k] === 'string' && typeof label === 'string' && label !== previous[k]
       }
-      return ['xlabel_tick_clearance', 'top_xlabel_layout', 'left_ylabel_layout', 'secondary_minor_tick_length_ratio', 'mean_lines', 'identity_line', 'power_guides', 'bound_guides', 'mean_markers', 'bar_frame', 'line_frame', 'tick_label_pad', 'date_tick_unit_pt', 'named_ticks'].includes(k) && !Object.hasOwn(previous, k)
+      return ['xlabel_tick_clearance', 'top_xlabel_layout', 'left_ylabel_layout', 'secondary_minor_tick_length_ratio', 'mean_lines', 'identity_line', 'power_guides', 'bound_guides', 'mean_markers', 'bar_frame', 'line_frame', 'inner_angular_axis', 'tick_label_pad', 'date_tick_unit_pt', 'named_ticks'].includes(k) && !Object.hasOwn(previous, k)
     })) return null
     axes[index] = { ...axes[index], ...fields }
   }

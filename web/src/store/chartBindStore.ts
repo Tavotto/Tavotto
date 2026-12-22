@@ -17,8 +17,8 @@ import { graphicRank } from '@/lib/chartSceneNodes'
 import type { FigureOrigin } from '@/types/document'
 
 export function hasBoundLayout(model: ChartModel): boolean {
-  return model.axes.length > 1 ||
-    model.series.some(series => series.raster_extent || series.histogram_normal || series.region?.shape === 'prediction_ellipses')
+  return model.axes.length > 1 || model.axes.some(axis => (axis.polar && !('angular_step_deg' in axis.polar))) ||
+    model.series.some(series => series.kind === 'pie' || series.raster_extent || series.histogram_normal || series.region?.shape === 'prediction_ellipses')
 }
 
 const NO_GUESS = { x: false, y: false } as const
@@ -77,6 +77,7 @@ export interface ChartBindForm {
   datasetText: string
   depthHeaders?: ChartModel['column_metadata']
   arrowheadFills?: Record<string, boolean>
+  ringLayouts?: Record<string, { hole_fraction: number; ring_gap?: number; radius?: number; sweep_angle?: number; min_label_percent?: number; colors?: string[] }>
   gridEdits?: Record<string, string>
   gridText: string
   gridLabels?: string
@@ -130,9 +131,18 @@ export function formFor(chart?: PanelChartState): ChartBindForm {
     }
   }
   if (Object.keys(depths).length) form.depthHeaders = depths
-  for (const { id, event_span } of chart.model.series) {
-    if (event_span?.head_pt && event_span.filled_head !== undefined) {
+  for (const { id, axes, pie, event_span } of chart.model.series) {
+    const polar = chart.model.axes.find(ax => ax.id === axes)?.polar
+    if (event_span?.head_pt && (event_span.filled_head !== undefined || (polar && 'angle_scale' in polar))) {
       (form.arrowheadFills ??= {})[id] = event_span.filled_head ?? true
+    }
+    if (pie) {
+      (form.ringLayouts ??= {})[id] = {
+        hole_fraction: pie.hole_fraction ?? 0,
+        ...(pie.subcategories ? { ring_gap: pie.ring_gap ?? 0 } : { radius: pie.radius, sweep_angle: pie.sweep_angle ?? 360 }),
+        ...(pie.min_label_percent != null ? { min_label_percent: pie.min_label_percent } : {}),
+        ...(pie.sibling_lightness && pie.colors ? { colors: [...pie.colors] } : {}),
+      }
     }
   }
   const columns = chart.model.dataset.columns
@@ -384,11 +394,36 @@ export const useChartBindStore = create<ChartBindState & ChartBindActions>()((se
         const f = s.form
         const originalForm = s.draftChart ? formFor(s.draftChart) : null
         const dataOnly = s.draftChart && originalForm &&
-          JSON.stringify({ ...f, datasetText: originalForm.datasetText, gridText: originalForm.gridText, gridEdits: originalForm.gridEdits, gridLabels: originalForm.gridLabels, depthHeaders: originalForm.depthHeaders, arrowheadFills: originalForm.arrowheadFills }) === JSON.stringify(originalForm)
+          JSON.stringify({ ...f, datasetText: originalForm.datasetText, gridText: originalForm.gridText, gridEdits: originalForm.gridEdits, gridLabels: originalForm.gridLabels, depthHeaders: originalForm.depthHeaders, ringLayouts: originalForm.ringLayouts, arrowheadFills: originalForm.arrowheadFills }) === JSON.stringify(originalForm)
           && (hasBoundLayout(s.draftChart.model) || s.draftChart.model.axes.some(ax => ax.category_column || ax.y_category_column || ax.row_tick_labels) ||
             s.draftChart.model.series.some(sr => sr.skip_missing || sr.missing_rows || sr.indexed_stack || sr.baseline_column || sr.row_groups || sr.image_spec?.cell_groups?.label_columns) || f.datasetText === originalForm.datasetText ||
             Object.values(s.draftChart.model.dataset.columns).every(col => col.every(v => typeof v === 'number')))
         let bound = s.draftChart
+        if (bound && JSON.stringify(f.ringLayouts) !== JSON.stringify(originalForm?.ringLayouts)) {
+          bound = structuredClone(bound)
+          const owner = useDocumentStore.getState().doc.objects.find(o => o.id === s.panelId)
+          for (const { id, pie } of bound.model.series) {
+            const dimensions = f.ringLayouts?.[id]
+            if (!pie || !dimensions) continue
+            if (dimensions.min_label_percent != null && dimensions.min_label_percent !== pie.min_label_percent) {
+              // The OPJU root plot stores this percentage as a 32-bit float.
+              // Preview the exact cutoff the user will reopen in the native file.
+              pie.min_label_percent = owner?.type === 'panel' && owner.originProject
+                ? Math.fround(dimensions.min_label_percent) : dimensions.min_label_percent
+            }
+            if (dimensions.colors && pie.sibling_lightness) pie.colors = [...dimensions.colors]
+            if (dimensions.radius !== undefined) pie.radius = dimensions.radius
+            if (dimensions.sweep_angle !== undefined && dimensions.sweep_angle !== (pie.sweep_angle ?? 360)) {
+              if (dimensions.sweep_angle === 360) delete pie.sweep_angle
+              else pie.sweep_angle = dimensions.sweep_angle
+            }
+            for (const key of ['hole_fraction', 'ring_gap'] as const) {
+              if (dimensions[key] === undefined || dimensions[key] === (pie[key] ?? 0)) continue
+              if (dimensions[key] === 0) delete pie[key]
+              else pie[key] = dimensions[key]
+            }
+          }
+        }
         if (bound && JSON.stringify(f.arrowheadFills) !== JSON.stringify(originalForm?.arrowheadFills)) {
           bound = structuredClone(bound)
           for (const { id, event_span } of bound.model.series) {

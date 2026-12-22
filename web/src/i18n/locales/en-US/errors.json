@@ -480,6 +480,8 @@
     "origin_copy_legend_size": "Preview the nearest font size or border width this Origin legend supports before saving a native copy.",
     "origin_copy_viewport": "Origin stores plot bounds in whole page units. Preview the nearest position and size before saving a native copy.",
     "origin_copy_title_position": "Preview the axis title position Origin can store before saving a native copy.",
+    "origin_copy_sector_size": "Preview the nearest sector label font size this Origin layer supports before saving a native copy.",
+    "origin_copy_sector_labels": "Preview the pie labels before saving the Origin project copy.",
     "origin_copy_symbol_layout": "Preview the updated Origin marker styles before saving the native copy.",
     "origin_copy_annotation_layout": "Preview the updated legend or table on this saved panel before saving the Origin copy.",
     "origin_copy_drawing_layout": "Preview the newly editable outlines on this saved panel, then save the Origin copy.",

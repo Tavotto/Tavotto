@@ -1,4 +1,4 @@
-"""Origin HTTP tests for ternary, contour and vector plots."""
+"""Origin HTTP tests for ternary, polar, contour and vector plots."""
 
 from __future__ import annotations
 
@@ -28,6 +28,163 @@ from test_chart_native_api import (
 )
 
 project = _native_project
+
+
+def test_polar_matrix_cells_and_horizontal_scale_reopen_from_native_copy(project):
+    import json
+
+    client, _ = project
+    fixtures = Path(__file__).parent / "fixtures/origin"
+    content = (fixtures / "originlab/PolarHeatmap.opju").read_bytes()
+    viewer = json.loads((fixtures / "polar-heatmap-viewer.json").read_text())
+
+    open_graph = partial(import_origin_page, client, "Polar.opju")
+
+    def cells(replay, names):
+        svg = ET.fromstring(replay["svg"])
+        assert svg.find(".//*[@id='axes_0.spine_inner']") is None
+        text = [t.text for t in svg.iter(NS + "text")]
+        assert text == [*names, *viewer["scale_labels"]]
+        paths = svg.find(".//*[@id='axes_0.fill_0']")
+        return [(p.get("d"), p.get("style")) for p in paths]
+
+    asset_id, page = open_graph(content)
+    chart = page["chart"]
+    before = _render(client, chart, page["overrides"], file=asset_id)
+    names = viewer["angular_labels"].copy()
+    unit = 72 / viewer["units_per_inch"]
+    assert list(map(float, ET.fromstring(before["svg"]).get("viewBox").split())) == pytest.approx(
+        [0, 0, *(v * unit for v in viewer["page"])]
+    )
+    for (path, style), (ix, iy, ox, oy, rgb) in zip(
+        cells(before, names), viewer["sectors"], strict=True
+    ):
+        # Viewer enumerates the two ends of the sector's leading radial edge.
+        assert [float(v) for v in NUMBER.findall(path)[:4]] == pytest.approx(
+            [v * unit for v in (ix, iy, ox, oy)], abs=0.14
+        )
+        assert "C" in path and f"fill: {rgb.lower()}" in style
+
+    grid = copy.deepcopy(chart["model"]["dataset"]["grids"]["grid1"]["values"])
+    grid[0][0], grid[3][6], grid[-1][-1] = None, 10.5, 7.0
+    names[2] = "Gene α"
+    label_key = chart["model"]["axes"][0]["polar"]["sector_column"]
+    response = post_origin_binding(
+        client,
+        asset_id,
+        chart,
+        dataset_text="\n".join([label_key, *names]),
+        grid_id="grid1",
+        grid_text="\n".join("\t".join("" if v is None else str(v) for v in row) for row in grid),
+    )
+    assert response.status_code == 200, response.get_json()
+    bound = response.get_json()
+    patches = [*page["overrides"], dict(gid="axes_1.colorbar", prop="cmap", value="viridis")]
+    hot = _render(client, bound, patches, file=asset_id)
+    painted = cells(hot, names)
+    assert "fill: #800000" in painted[0][1]
+    response = post_origin_copy(client, asset_id, page, chart=bound, patches=patches, render=hot)
+    assert response.status_code == 201, response.get_json()
+    receipt = response.get_json()
+    cold_id, cold = open_graph(read_origin_copy(receipt))
+    assert cold["chart"]["model"]["dataset"] == bound["model"]["dataset"]
+    assert cells(_render(client, cold["chart"], cold["overrides"], file=cold_id), names) == painted
+
+
+def test_polar_line_projects_worksheet_degrees_and_saves_a_native_copy(project):
+    from tavotto.engine import chartrecipe
+
+    client, _ = project
+    raw = (Path(__file__).parent / "fixtures/origin/originlab/pColormapLine.opju").read_bytes()
+
+    open_page = partial(import_origin_page, client, "polar.opju")
+
+    gid = "axes_0.collections_0"
+
+    def measure(result, chart, maximum=63.05):
+        root = ET.fromstring(result["svg"])
+        model = chart["model"]
+        axis = model["axes"][0]
+        assert axis["kind"] == "polar" and axis["polar"]["label_angle_deg"] == 30
+        axes = root.find(".//*[@id='axes_0']")
+        assert [t.text for t in axes.iter(NS + "text")] == [
+            *(f"{a}°" for a in range(0, 360, 30)),
+            *({63.05: ["0", "16", "32", "48", "63"], 80: ["0", "20", "40", "60", "80"]}[maximum]),
+        ]
+        scale = root.find(".//*[@id='axes_1']")
+        assert [t.text for t in scale.iter(NS + "text")] == [
+            "22.40",
+            "27.06",
+            "31.71",
+            "36.37",
+            "41.03",
+            "45.69",
+            "50.34",
+            "55.00",
+        ]
+        paths = list(root.find(f".//*[@id='{gid}']"))
+        xs = model["dataset"]["columns"]["Book1_A"]
+        ys = model["dataset"]["columns"]["Book1_B"]
+        assert len(paths) == len(xs) - 1 == 360
+        assert model["series"][0]["stroke_scale"]["column"] == "Book1_B"
+        left, top, width, height = axis["rect"]
+        xy = [
+            (
+                left + width / 2 * (1 + r / maximum * math.cos(math.radians(t))),
+                top + height / 2 * (1 - r / maximum * math.sin(math.radians(t))),
+            )
+            for t, r in zip(xs, ys, strict=True)
+        ]
+        for path, a, b in zip(paths, xy[:-1], xy[1:], strict=True):
+            assert list(map(float, NUMBER.findall(path.get("d")))) == pytest.approx(
+                (*a, *b), abs=1e-5
+            )
+        actual = _element(result, gid)["data_fingerprint"]["parts"]
+        expected = chartrecipe.chart_fingerprints(model, {"series:plot1": {"primary_gid": gid}})
+        assert {e["part"]: e["digest"] for e in expected} == actual
+        return [re.search(r"stroke: (#[0-9a-f]{6})", p.get("style"))[1] for p in paths]
+
+    file, panel = open_page(raw)
+    chart = panel["chart"]
+    initial = measure(_render(client, chart, panel["overrides"], file=file), chart)
+    cols = copy.deepcopy(chart["model"]["dataset"]["columns"])
+    cols["Book1_A"][90], cols["Book1_B"][90] = 114, -28
+    response = post_origin_binding(
+        client,
+        file,
+        chart,
+        dataset_text="\n".join(
+            "\t".join(map(str, row)) for row in (cols.keys(), *zip(*cols.values(), strict=True))
+        ),
+    )
+    assert response.status_code == 200, response.get_json()
+    edited = response.get_json()
+    patches = [*panel["overrides"], dict(gid=gid, prop="linewidth", value=3)]
+    hot = _render(client, edited, patches, file=file)
+    colors = measure(hot, edited)
+    assert [i for i, (a, b) in enumerate(zip(initial, colors, strict=True)) if a != b] == [90]
+    assert colors[90] == "#fef8bc"
+    patches.extend(
+        [
+            dict(gid="axes_0", prop="ylim", value=[0, 80]),
+            dict(gid="axes_1.colorbar", prop="cmap", value="viridis"),
+        ]
+    )
+    hot = _render(client, edited, patches, file=file)
+    colors = measure(hot, edited, 80)
+    response = post_origin_copy(client, file, panel, chart=edited, patches=patches, render=hot)
+    assert response.status_code == 201, response.get_json()
+    out = response.get_json()
+    cold_file, cold = open_page(read_origin_copy(out))
+    restored = cold["chart"]
+    assert restored["model"]["dataset"]["columns"] == cols
+    assert restored["model"]["series"][0]["style"]["linewidth"] == 3
+    assert restored["model"]["axes"][0]["ylim"] == [0, 80]
+    assert restored["model"]["series"][0]["stroke_scale"]["palette"] == "viridis"
+    assert (
+        measure(_render(client, restored, cold["overrides"], file=cold_file), restored, 80)
+        == colors
+    )
 
 
 def test_wind_vectors_replay_worksheet_edits_against_origin_viewer(project):

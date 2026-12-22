@@ -83,7 +83,11 @@ class ReadOptions(_Standalone):
     native_drawing_outlines: bool = True
     saved_segments: dict[str, int] | None = None
     native_palette: bool = True
+    native_cell_notes: bool = True
     saved_sample_notes: Collection[str] = ()
+    native_angular_ticks: bool = True
+    native_angular_rim: bool = True
+    native_radial_grid: bool = True
     legacy_caption_mode: str | None = None
 
     def for_composite(self):
@@ -104,6 +108,17 @@ def column_controls(saved, sid, layer):
     if saved is None:
         return True, True
     return layer_control(saved, sid, layer) or (False, False)
+
+
+def annotation_options(model):
+    """The fresh verification render keeps only the archived annotation bindings."""
+    polar = [ax["polar"] for ax in model["axes"] if "polar" in ax]
+    return dict(
+        native_cell_notes=any("cell_value" in t for t in model.get("texts", ())),
+        native_angular_ticks=any("angular_ticks" in p for p in polar),
+        native_angular_rim=any("rim" in p.get("angular_ticks", {}) or "rulers" in p for p in polar),
+        native_radial_grid=any("radial_grid" in p for p in polar),
+    )
 
 
 def annotation_records(scaffold, fields):
@@ -219,6 +234,7 @@ def _source_options(embedded):
     # Only restore the width record on a leader if a member used its pen.
     width_owners = {s.get("style_sources", {}).get("linewidth") for s in bars}
     return dict(
+        **annotation_options(model),
         # Old panels could expose a sample box as a note. Match it when
         # locating source fields, never when verifying a freshly opened copy.
         saved_sample_notes=frozenset(t["text"] for t in texts if r"\l(" in t.get("text", "")),
@@ -632,6 +648,7 @@ class ArchivedPage:
             "axis_label_sources",
             "collapse_hidden_columns",
             "line_frame",
+            "inner_angular_axis",
             "tick_label_pad",
             "date_tick_unit_pt",
             "named_ticks",
@@ -658,6 +675,7 @@ def _series(native, archived, live_series, layout, changes):
             sr = _without_inherited(sr, old, live, "style", "visible", keep_empty=True)
         elif sr["kind"] == "line" and "visible" in sr.get("style_sources", {}):
             sr = _without_inherited(sr, old, live, "style_sources", "visible")
+        sr = _without_inherited(sr, old, live, "pie", "labels", keep_empty=True)
         for prior in layout.get("previous_scale_layouts", {}).get(sr["id"], ()):
             current = chartmodel.series_color_scale(sr)
             if all(

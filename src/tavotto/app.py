@@ -1571,6 +1571,8 @@ def _plan_origin_page(body, project):
         originibox,
         originlayers,
         originmatrix,
+        originpie,
+        originpolar,
         originprofiles,
         originreplay,
         originscaleaxis,
@@ -1714,6 +1716,18 @@ def _plan_origin_page(body, project):
         },
     }
 
+    expected["model"]["series"], plot_header_changes, root_inks, ring_edits = (
+        originpie.layout_changes(
+            base["model"]["series"],
+            embedded.model["series"],
+            expected["model"]["series"],
+            layout,
+        )
+    )
+    expected["model"]["series"], head_changes = originpolar.head_changes(
+        expected["model"]["series"], embedded.model["series"], layout.get("vector_heads")
+    )
+    plot_header_changes.update(head_changes)
     new_metadata, header_edits = chartmodel.resolve_tick_captions(hot.chart["model"], hot.overrides)
     # On a restored layout the source reader also knows the formerly unbound
     # long-name cells. These are the original file's verified header records.
@@ -2126,6 +2140,64 @@ def _plan_origin_page(body, project):
                 extra,
             )
 
+    if any(
+        ("angle_scale" in policy and not replay_options["native_radial_grid"])
+        or ("spoke_column" in policy and not replay_options["native_angular_rim"])
+        for ax in embedded.model["axes"]
+        if (policy := ax.get("polar"))
+    ):
+        # Archived panels may lack the dial grid or the two worksheet rulers.
+        # Adopt the source paint order and newly bound pens together, preserving edits.
+        modern_page = render_original()
+        native_axes = {
+            ax["id"]: ax
+            for ax in modern_page[1]["model"]["axes"]
+            if {"radial_grid", "rulers"}.intersection(ax.get("polar", {}))
+        }
+        if native_axes:
+            axes = [
+                {
+                    **ax,
+                    **{
+                        key: native_axes[ax["id"]][key]
+                        for key in (
+                            "polar",
+                            "gridlines",
+                            "grid_dash_stroke",
+                            "tick_marks",
+                            "tick_label_spines",
+                        )
+                        if key in native_axes[ax["id"]]
+                    },
+                }
+                if ax["id"] in native_axes
+                else ax
+                for ax in hot.chart["model"]["axes"]
+            ]
+            existing = {(p["gid"], p["prop"]) for p in (*defaults, *hot.overrides)}
+            owners = {
+                f"axes_{i}.{dim}ticks"
+                for i, ax in enumerate(axes)
+                if ax["id"] in native_axes
+                for dim in ("x", "y")
+            }
+            samples = set()
+            for i, ax in enumerate(axes):
+                if ax["id"] in native_axes and "rulers" in ax.get("polar", {}):
+                    owners.add(f"axes_{i}")
+                    samples.add(f"axes_{i}.legend")
+            extra = [
+                p
+                for p in modern_page[2]
+                if p["gid"] in owners and (p["gid"], p["prop"]) not in existing
+            ]
+            return preview_source(
+                "origin_copy_axis_layout",
+                modern_page,
+                {**hot.chart["model"], "axes": axes},
+                extra,
+                sample_owners=samples,
+            )
     captions = originreplay.caption_preview(defaults, embedded.overrides, hot.overrides)
     if drawing_present("archived_row_positions") or drawing_present("archived_scale_layout"):
         # Re-project the same live worksheet. Only the row positions and scale
@@ -2227,7 +2299,7 @@ def _plan_origin_page(body, project):
     axis_fonts.extend(
         originscaleaxis.missing_label_edits(fields, defaults, embedded.overrides, native_edits)
     )
-    sizes, positions, tick_lengths, tick_widths = [], [], [], []
+    sizes, positions, tick_lengths, tick_widths, sector_sizes = [], [], [], [], []
     size_context = originwrite.legend_size_context(fields)
     legend_scales = size_context.get("legend_scales", {})
     viewports = {}
@@ -2256,6 +2328,10 @@ def _plan_origin_page(body, project):
         return preview_required("origin_copy_scale_ticks", {"patches": tick_selection})
     for (gid, prop), value in requested.items():
         field = fields.get((gid, prop))
+        if prop == "fontsize":
+            nearest = originwrite.sector_size_preview(fields, gid, value)
+            if nearest is not None:
+                sector_sizes.append(dict(gid=gid, prop=prop, value=nearest))
         if field and field[2] in ("viewport", "scale_position"):
             viewports[gid] = value
         if field and field[2] in ("axis_title_offset", "scale_title_position"):
@@ -2303,6 +2379,8 @@ def _plan_origin_page(body, project):
                 sizes.append(dict(gid=gid, prop=prop, value=native_size))
     if axis_fonts:
         return preview_required("origin_copy_axis_font", {"patches": axis_fonts})
+    if sector_sizes:
+        return preview_required("origin_copy_sector_size", {"patches": sector_sizes})
     if cartesian_scales and (
         points := originwrite.cartesian_pen_preview(
             cartesian_scales, hot.chart["model"]["axes"], hot.facts, requested, fields, scaffold
@@ -2322,6 +2400,10 @@ def _plan_origin_page(body, project):
         metric_owners={boxes[key][0] for key in metric_ids},
         sample_owners={boxes[key][0] for key in sample_layouts},
     )
+    if not legend_updates and not sizes:
+        legend_updates = originchart.radial_legend_preview(
+            boxes, fields, hot.manifest, defaults, hot.overrides
+        )
     if not legend_updates and not sizes:
         legend_updates = originwrite.legend_column_preview(fields, requested)
     metrics_changed = False
@@ -2420,6 +2502,19 @@ def _plan_origin_page(body, project):
     record_source = layout.get("record_source", original)
     if depth_cells:
         originworksheet.refresh_caption_fields(fields, layout, new_metadata)
+    new_ring_labels = {}
+    if "radial_anchors" in layout:
+        viewport = viewports.get("axes_0")
+        anchors, new_ring_labels = originpie.anchor_changes(
+            base["model"]["series"][0],
+            embedded.model["dataset"]["columns"],
+            new_dataset["columns"],
+            layout,
+            viewport=originwrite.viewport_bounds(fields["axes_0", "position"][1], viewport)
+            if viewport
+            else None,
+        )
+        plot_header_changes.update(anchors)
     worksheet_plan = originworksheet.plan(
         record_source, base["model"]["dataset"], new_dataset, layout, depth_cells=depth_cells
     )
@@ -2437,6 +2532,10 @@ def _plan_origin_page(body, project):
         isolated_layer_span=layout.get("isolated_layer_span"),
         fixed_page_edit=layout.get("fixed_page_edit"),
         plot_order=layout.get("plot_order"),
+        plot_header_changes=plot_header_changes,
+        ring_setting_edits=ring_edits,
+        new_ring_labels=new_ring_labels,
+        root_inks=root_inks,
         legend_box=layout.get("legend"),
         masked_objects=layout.get("masked_objects"),
         grid_frames=layout.get("grid_frames"),
@@ -2498,6 +2597,7 @@ def _plan_origin_page(body, project):
             page,
             fields=candidate_fields,
             layout=cold_layout,
+            **originreplay.annotation_options(embedded.model),
         )
         if (
             originibox.archived_positions(cold["model"], hot.chart["model"])["dataset"]
@@ -2630,6 +2730,19 @@ def _plan_origin_page(body, project):
                 # Older panels may omit native axes objects. Offer a reversible preview
                 # only when it reproduces the freshly opened copy with all current edits.
                 updated = {**hot.chart, "model": layout_model()}
+                # Preserved label formulas acquire visible objects in a pre-label panel.
+                # Preview the original policy with the user's current data and edits.
+                source_labels = {
+                    s["id"]: s["pie"]["labels"]
+                    for s in base["model"]["series"]
+                    if "labels" in s.get("pie", {})
+                }
+                added_labels = {}
+                for s in updated["model"]["series"]:
+                    if s["id"] in source_labels and "labels" not in s["pie"]:
+                        added_labels[s["id"]] = s["pie"]["labels"] = source_labels[s["id"]]
+                if added_labels and matches_preview(updated, overrides=hot.overrides):
+                    return preview_required("origin_copy_sector_labels", {"labels": added_labels})
                 old_axes = {ax["id"]: ax for ax in embedded.model["axes"]}
                 native_axes = {ax["id"]: ax for ax in cold["model"]["axes"]}
                 additions = {}
@@ -2649,6 +2762,7 @@ def _plan_origin_page(body, project):
                             "mean_markers",
                             "bar_frame",
                             "line_frame",
+                            "inner_angular_axis",
                             "tick_label_pad",
                             "date_tick_unit_pt",
                             "named_ticks",
