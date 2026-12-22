@@ -532,6 +532,13 @@ def _plan(lay: Layout, canvas: dict, items: list, measure: Measure, fingerprint,
     by_real = {real: local for local, real in checked["id_map"].items()}
     for obj in checked["objects"]:
         a = _persisted_anchor(by_real.get(obj["id"], ""), solved, refs)
+        for e in (a or {}).get("anchors") or []:
+            spec = e.get(
+                "item"
+            )  # 同批目标：补记它落成的对象 id（引线跟随靠它，与矢量编辑的 `add` 同一个字段）
+            if isinstance(spec, dict) and "id" not in spec and "group" not in spec:
+                if tid := checked["id_map"].get(spec.get("name")):
+                    spec["local_id"] = tid
         objects.append({**obj, **({"anchor": a} if a else {})})
     failed = [f for f in verdict["facts"] if f["status"] == "fail"]
     return {
