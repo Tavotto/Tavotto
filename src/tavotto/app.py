@@ -22854,7 +22854,7 @@ def _script_edit_binding() -> str:
     state = app.config.get(security.STATE_KEY)
     if state is None:
         return ""
-    cookie = request.cookies.get(security.COOKIE_NAME) or ""
+    cookie = security.session_cookie(state, request) or ""
     if not state.valid_cookie(cookie):
         raise engine_scriptbackup.ScriptEditError(
             engine_scriptedit.ERROR_NEEDS_UI, "改写脚本只能在 Tavotto 窗口里确认"
@@ -23872,7 +23872,7 @@ def _desktop_initiated() -> bool:
     state = app.config.get(security.STATE_KEY)
     if state is None or state.api_secret:
         return False
-    return state.valid_cookie(request.cookies.get(security.COOKIE_NAME))
+    return state.valid_cookie(security.session_cookie(state, request))
 
 
 def _page_authenticated() -> bool:
@@ -23891,7 +23891,7 @@ def _page_authenticated() -> bool:
         return False
     if request.headers.get(engine_session_client.AUTH_HEADER):
         return False
-    return state.valid_cookie(request.cookies.get(security.COOKIE_NAME))
+    return state.valid_cookie(security.session_cookie(state, request))
 
 
 def _card_login() -> str | None:
@@ -23902,7 +23902,7 @@ def _card_login() -> str | None:
         return ""
     if not _page_authenticated():
         return None
-    return state.login_of(request.cookies.get(security.COOKIE_NAME))
+    return state.login_of(security.session_cookie(state, request))
 
 
 def _card_answer_allowed(owner: str | None, *, refusal: bool) -> bool:
