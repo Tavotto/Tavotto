@@ -153,3 +153,5 @@ Tavotto Agent 看图实测已做（2026-12-21，维护者 Desk 卡 c-e04a60a5f2 
 2. 宿主工具数：**同类合并成一个工具**，旧名字保留一个版本。
 3. 对外动作：**给内置 Agent，每次先弹确认卡**。
 4. 不对齐清单：`health` / `guide`、`refresh_project`（内置不给）；`pick_file`、`propose_fix`（宿主改 `ask_user`）——四项都同意。
+
+同样：`bridge._legacy_run_settings_*` 与 `_stdin_*`（第 13 期 C 把运行设置搬进 `engine/runsettings`，插件先于应用更新时仍走插件里的冻结实现）。插件支持的最低引擎版本包含 `runsettings` 时整段删掉，连同 `tests/test_runsettings.py` 里的对拍。

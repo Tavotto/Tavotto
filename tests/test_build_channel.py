@@ -133,7 +133,7 @@ def test_self_signed_token_on_loopback_only_in_a_non_frozen_process(lic_env, mon
     monkeypatch.setattr(bc, "is_frozen", lambda: frozen)
     _install_self_signed_token(monkeypatch)
     got = _all_features()
-    assert len(got) == 6
+    assert len(got) == 7
     assert all(got.values()) is (not frozen)
     assert any(got.values()) is (not frozen)
 
