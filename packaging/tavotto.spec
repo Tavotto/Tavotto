@@ -126,7 +126,7 @@ datas = [
 for name in ("worker.py", "executionfact.py", "inputdeclaration.py", "manifest.py", "manifest_fields.py", "overrides.py", "patchspec.py",
              "pathgeom.py", "axestraversal.py", "spinemodel.py", "tickmodel.py", "colorbarmodel.py", "colorscale.py", "legendmodel.py", "glyphbox.py", "figrelations.py", "seriesrole.py", "mixedtext.py",
              "figcapture.py", "teedraw.py", "figsession.py", "wireproto.py", "scriptinput.py", "runtime.py", "writetripwire.py", "texdiag.py", "cmddiag.py",
-             "previewbudget.py", "preview_complexity.py", "preview_hybrid.py",
+             "facemetadata.py", "previewbudget.py", "preview_complexity.py", "preview_hybrid.py",
              # chart 子进程（`worker.py` 的 chart 任务 `from tavotto.engine import chartwire, svgchart`）：
              # 内置 runtime 用真解释器按路径读这批 .py 源文件，**不进 PYZ**，所以 hiddenimports 对它无效。
              # 漏一个的表现是 chart worker 一起来就死、`POST /api/svg/chart/bind` 回 503，而源码模式完全正常。
@@ -162,6 +162,8 @@ for chart_source in (
 from build_worker_runtime import (  # noqa: E402
     BuildError,
     check_runtime_dir,
+    engine_bytecode,
+    interpreter,
     runtime_source_dir,
     runtime_toc_problems,
 )
@@ -463,6 +465,10 @@ a = Analysis(
     module_collection_mode={name: "pyz+py" for name in RUNTIME_SOURCE_MODULES},
 )
 if _RUNTIME_AFTER_ANALYSIS is not None:
+    # 编译实际随包的引擎源码，缓存只在本次构建的 workpath 里生成，不进入 runtime。
+    a.datas += engine_bytecode(
+        interpreter(_RUNTIME_AFTER_ANALYSIS, _info), Path(workpath) / "engine-cache", a.datas,
+    )
     a.datas += Tree(str(_RUNTIME_AFTER_ANALYSIS), prefix="runtime")  # noqa: F821 — spec 作用域里的 PyInstaller 内置
 
 # 构建期闸门：来源在 runtime 下的 TOC 条目只许以 DATA 原样落进 runtime/——被依赖分析复制到 `_internal/`

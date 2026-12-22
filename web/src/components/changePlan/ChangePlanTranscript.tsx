@@ -109,7 +109,7 @@ export function ChangePlanTurn({
       ) : entry.status === 'answered' ? (
         reply ? (
           <div className="animate-settle-in flex flex-col items-start gap-1" data-change-plan-reply>
-            {answer ? <AnswerBlocks answer={answer} onSay={onSay} interactive={!!onSay} /> : <Markdown text={reply} />}
+            {answer ? <AnswerBlocks answer={answer} onSay={onSay} interactive={!!onSay} panelId={panelOf(entry)?.id} /> : <Markdown text={reply} />}
             {/* 两个下一步同一排：写成待办 / 选期刊（agy 审后的同一款安静按钮），都没有就不占行 */}
             {(!entry.todosKey || (noJournal && journalCatalogUi() && JOURNAL_ASK.test(entry.instruction ?? ''))) && (
               <div className="-ml-2.5 flex flex-wrap items-center gap-1" data-change-plan-reply-actions>

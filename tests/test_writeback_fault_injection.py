@@ -17,6 +17,7 @@ import pytest
 
 from support.faultkit import FaultInjector, Outcome, enospc, run_fault_case
 from tavotto import app as m
+from tavotto.engine import atomicio, layoutdir
 from tavotto.engine.pool import WorkerError
 from test_write_back import (  # noqa: F401 — client 是 pytest 夹具
     _figs,
@@ -244,9 +245,27 @@ def test_layout_save_fault_at_every_stage(layout_client, tmp_path, monkeypatch, 
 
 
 # ========================== 项目内排版保存（?target=project） ==========================
-@pytest.mark.parametrize(("stage", "expect"), _LAYOUT_CASES)
+_PROJECT_CASES = [*_LAYOUT_CASES]
+if sys.platform != "win32":  # 只有 POSIX 在交换前先把临时文件挪到保留名
+    _PROJECT_CASES.append(pytest.param("prepare", "rolled_back", id="prepare-exchange"))
+
+
+@pytest.mark.parametrize(
+    ("stage", "expect"),
+    [*_PROJECT_CASES, pytest.param("manifest", "committed_ok", id="replace-manifest-hint")],
+)
 def test_project_layout_save_fault_at_every_stage(tmp_path, monkeypatch, stage, expect):
+    _check_project_save(tmp_path, monkeypatch, stage, expect, directory=True)
+
+
+@pytest.mark.parametrize(("stage", "expect"), _PROJECT_CASES)
+def test_single_file_project_save_fault_at_every_stage(tmp_path, monkeypatch, stage, expect):
+    _check_project_save(tmp_path, monkeypatch, stage, expect, directory=False)
+
+
+def _check_project_save(tmp_path, monkeypatch, stage, expect, *, directory):
     m.reset_projects()
+    monkeypatch.setenv(layoutdir.WRITER_ENV, "1" if directory else "0")
     monkeypatch.setattr(m, "LAYOUT_DIR", tmp_path / "data_layouts")
     monkeypatch.setattr(m, "AUTOSAVE_DIR", tmp_path / "data_layouts" / "_autosave")
     monkeypatch.setenv("TAVOTTO_DATA_DIR", str(tmp_path / "userdata"))
@@ -261,7 +280,24 @@ def test_project_layout_save_fault_at_every_stage(tmp_path, monkeypatch, stage, 
         first = client.post(url + "&base_revision=" + m.REVISION_ABSENT, json=_DOC_OLD, headers=hdr)
         assert first.status_code == 200, first.get_json()
         rev = first.get_json()["revision"]
+        logical = project / first.get_json()["file"]
+        loc = layoutdir.locate(logical.parent, logical.stem)
+        target = loc.layout_file if directory else logical
+        assert loc.read_path == target
+        if stage == "manifest":
+            manifest = loc.directory / layoutdir.MANIFEST_FILE
+            manifest_before = manifest.read_bytes()
         inj = FaultInjector(monkeypatch)
+        if stage == "replace":
+            # 正文交换不经过 os.replace。只拦 os.replace 在 Windows 上会误击
+            # 后写的清单提示，在 POSIX 上会误击交换前暂存。
+            def exchange_key(src, dest):
+                assert dest == target
+                assert json.loads(src.read_bytes()) == _DOC_NEW
+                assert json.loads(dest.read_bytes()) == _DOC_OLD
+                return dest.name
+
+            inj.hook("replace", atomicio, "_exchange_document", key=exchange_key)
 
         def save() -> Outcome:
             r = client.post(url + f"&base_revision={rev}", json=_DOC_NEW, headers=hdr)
@@ -273,12 +309,19 @@ def test_project_layout_save_fault_at_every_stage(tmp_path, monkeypatch, stage, 
             return r.get_json()
 
         def report(outcome: Outcome) -> None:
+            if stage == "manifest":
+                assert outcome.body["revision"] == atomicio.revision_of(target.read_bytes())
+                assert manifest.read_bytes() == manifest_before
+                return
             assert outcome.body.get("ok") is not True
             assert str(tmp_path) not in json.dumps(outcome.body, ensure_ascii=False)
 
         def reopen(phase: str) -> None:
             doc = loaded()
-            if phase == "after_retry":
+            if phase == "after_retry" and stage == "manifest":
+                current = json.loads(manifest.read_bytes())
+                assert current["layout_revision"] == atomicio.revision_of(target.read_bytes())
+            if phase == "after_retry" or stage == "manifest":
                 assert doc == _DOC_NEW
             elif expect == "rolled_back":
                 assert doc == _DOC_OLD
@@ -286,15 +329,18 @@ def test_project_layout_save_fault_at_every_stage(tmp_path, monkeypatch, stage, 
                 assert doc in (_DOC_OLD, _DOC_NEW)
 
         def new_is_on_disk() -> bool:
-            return any(
-                _DOC_NEW["project"]["name"] in p.read_text(encoding="utf-8", errors="ignore")
-                for p in project.rglob("*.json")
-                if p.is_file()
-            )
+            return json.loads(target.read_bytes()) == _DOC_NEW
 
+        match = {
+            "tmp_write": target.name,
+            "replace": target.name,
+            "manifest": layoutdir.MANIFEST_FILE,
+            "prepare": "recover-",
+        }
         run_fault_case(
             inj,
-            stage=stage,
+            stage="replace" if stage in ("manifest", "prepare") else stage,
+            match=match.get(stage),
             root=project,
             attempt=save,
             retry=lambda: _retry_fresh(client, url, hdr, loaded),

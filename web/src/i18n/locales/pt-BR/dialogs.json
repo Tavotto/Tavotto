@@ -361,6 +361,7 @@
     "transparent": "Fundo transparente (somente PNG / TIFF)",
     "transparentNotForRaster": "Esta figura é exportada como está, por isso o fundo dela é mantido.",
     "transparentPageOnly": "Nas figuras sem script, só o fundo da prancheta é removido; o preenchimento próprio delas é mantido.",
+    "svgOutlineText": "Converter o texto do SVG em contornos",
     "transparentFigureUnavailable": "{{figure}}: não foi possível remover o preenchimento próprio da figura com o script dela; apenas o fundo da prancheta foi removido.",
     "warningsIntro": "Estas alterações não puderam ser aplicadas às figuras renderizadas novamente, por isso o resultado pode ser diferente da prancheta:",
     "advancedLabel": "Avançado",

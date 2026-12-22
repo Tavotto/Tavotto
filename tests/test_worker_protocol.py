@@ -389,11 +389,18 @@ def test_cold_render_folds_in_the_build_timings(tmp_path):
     不并过来的话响应里只剩几毫秒的 apply/draw，而用户刚等了半分钟。
     """
 
+    build = {
+        "script_build_ms": 4200.0,
+        "script_exec_ms": 4100.0,
+        "build_prepare_ms": 10.0,
+        "build_capture_ms": 20.0,
+        "build_instrument_ms": 60.0,
+        "build_record_ms": 10.0,
+    }
+
     def responder(env):
         if env["cmd"] == "build":
-            return _echo(
-                env, stems={}, timings={"script_build_ms": 4200.0, "script_exec_ms": 4100.0}
-            )
+            return _echo(env, stems={}, timings={**build, "unreported": 22.0})
         return _echo(
             env, manifest={}, warnings=[], timings={"patch_apply_ms": 0.4, "canvas_draw_ms": 8.0}
         )
@@ -401,11 +408,12 @@ def test_cold_render_folds_in_the_build_timings(tmp_path):
     w = _worker(responder, tmp_path)
     w.built = False
     t = w.override("Fig1", [])["timings"]
-    assert t["script_build_ms"] == 4200.0 and t["script_exec_ms"] == 4100.0
+    assert {k: t[k] for k in build} == build
+    assert "unreported" not in t
     assert t["build_total_ms"] >= 0  # build 那次往返，与 render 的分开
     assert t["canvas_draw_ms"] == 8.0  # render 自己那份没被盖掉
     # 已经 built 的会话不再折叠（第二次渲染不该凭空冒出 script_build_ms）
-    assert "script_build_ms" not in w.override("Fig1", [])["timings"]
+    assert build.keys().isdisjoint(w.override("Fig1", [])["timings"])
 
 
 def test_preview_dpi_is_only_sent_when_asked(tmp_path):

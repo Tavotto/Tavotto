@@ -60,6 +60,14 @@ export interface PreviewMetadata {
   /** 收完之后还要交给 DOM 的 SVG 元素数（≈ DOM 节点）。前端只显示/诊断，不做判据。 */
   estimated_nodes?: number
   rasterized_artist_count: number
+  /** 仅后端能排除重排时才有。仅供当前 SVG 做临时字号预览。 */
+  fixed_title?: {
+    gid: string
+    size_pt: number
+    max_pt: number
+    /** 以 PDF 定义的标题。键为百分之一 pt，值为居中所需的水平修正量（pt）。只用实测项。 */
+    pdf_dx_pt?: Record<string, number>
+  }
 }
 
 /** 后端没给 `preview` 时的默认解读：就是今天的行为。 */
