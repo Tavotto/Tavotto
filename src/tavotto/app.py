@@ -1935,6 +1935,7 @@ def _chart_scaffold_via_worker(
     outline_text: bool = False,
     include_series_points: bool = True,
     archive_order=None,
+    simplify_paths: bool = False,
 ) -> dict:
     """用项目 worker 解释器跑一次脚手架子进程（无脚本、无会话、用完即弃）。
 
@@ -1951,6 +1952,8 @@ def _chart_scaffold_via_worker(
     req = {"model": model, "frame": frame, "salt": "tavotto"}
     if archive_order is not None:
         req["archive_order"] = archive_order
+    if simplify_paths:
+        req["simplify_paths"] = True
     if render_profile is not None:
         req.update(render_profile=render_profile, patches=patches or [])
     if not include_series_points:
@@ -2010,6 +2013,7 @@ def _compose_declared_chart(
     outline_text=False,
     archive=None,
     include_series_points=False,
+    simplify_paths=False,
 ):
     """Render every declarative source using the same worker, ownership and engine checks."""
     from . import chartbundle, svgcompose
@@ -2063,7 +2067,7 @@ def _compose_declared_chart(
             )
         return combined
 
-    def draw(order=None):
+    def draw(order=None, simplify=simplify_paths):
         result = _chart_scaffold_via_worker(
             model,
             frame,
@@ -2072,6 +2076,7 @@ def _compose_declared_chart(
             outline_text=outline_text,
             include_series_points=include_series_points,
             **({"archive_order": order} if order else {}),
+            **({"simplify_paths": True} if simplify else {}),
             # N4：legend 合同随 binding 走——脚手架据此创建真图例。
             **({"legend": binding["legend"]} if binding.get("legend") else {}),
         )
@@ -2096,16 +2101,25 @@ def _compose_declared_chart(
             "composition": scene["composition"],
         }
 
-    # Only a renderer that actually encountered 3.8 path effects or twins
-    # can propose an older draw order. Require a full replay for each one.
+    # Archives drawn before path simplification was turned off, or by a renderer
+    # that actually encountered 3.8 path effects or twins, may need that older
+    # drawing again. Require a full replay for each candidate.
     result = draw()
     orders = [None, *result.pop("archive_orders", ())]
-    for order in orders:
+    candidates = [(order, simplify_paths) for order in orders]
+    if archive is not None:
+        candidates += [(order, True) for order in orders]
+    for order, simplify in candidates:
+        if (order, simplify) != candidates[0]:
+            result = draw(order, simplify)
+            result.pop("archive_orders", None)
         try:
-            return verified(result if order is None else draw(order))
+            svg, verified_result = verified(result)
         except chartbundle.ChartBundleError as exc:
-            if exc.code != "chart_source_mismatch" or order == orders[-1]:
+            if exc.code != "chart_source_mismatch" or (order, simplify) == candidates[-1]:
                 raise
+        else:
+            return svg, {**verified_result, "simplify_paths": simplify}
 
 
 def _chart_engine_identity() -> dict:
@@ -2409,7 +2423,13 @@ def _render_chart_snapshot(
             return revision
 
         def replay(
-            state: dict, requested_profile, requested_edits, *, outline_text=False, archive=None
+            state: dict,
+            requested_profile,
+            requested_edits,
+            *,
+            outline_text=False,
+            archive=None,
+            simplify_paths=False,
         ):
             # extract_chart validates the archived model and binding. The request
             # is validated above even if the archive supplies the final render.
@@ -2426,6 +2446,7 @@ def _render_chart_snapshot(
                     outline_text=outline_text,
                     archive=archive,
                     include_series_points=include_series_points,
+                    simplify_paths=simplify_paths,
                 )
             finally:
                 # A scaffold failure can also race a source replacement. Report the stale input.
@@ -2437,14 +2458,20 @@ def _render_chart_snapshot(
                 bundle.chart, bundle.render_profile, bundle.overrides, archive=bundle
             )
         revision = state_identity(chart, profile, edits)
-        if (
-            bundle is not None
-            and not outline_text
-            and revision == state_identity(bundle.chart, bundle.render_profile, bundle.overrides)
-        ):
+        archived = bundle is not None and revision == state_identity(
+            bundle.chart, bundle.render_profile, bundle.overrides
+        )
+        if archived and not outline_text:
             composed, scaffold = verified_svg, verified_result
         else:
-            composed, scaffold = replay(chart, profile, edits, outline_text=outline_text)
+            # Glyph outlines of the unchanged archive must follow its verified drawing.
+            composed, scaffold = replay(
+                chart,
+                profile,
+                edits,
+                outline_text=outline_text,
+                simplify_paths=archived and verified_result.get("simplify_paths", False),
+            )
     except (
         chartbundle.ChartBundleError,
         svgscene.SceneError,
