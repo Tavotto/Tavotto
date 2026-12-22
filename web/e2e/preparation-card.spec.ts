@@ -343,7 +343,14 @@ test('脚本出错卡：标题、原因句、复制修复说明（剪贴板内�
     await expect(card(page)).not.toContainText('NameError')
     const details = await openDetails(page)
     await expect(details.locator('[data-prep-error]')).toContainText("NameError: name 'x' is not defined")
-    await expect(details.locator('[data-prep-excerpt-line="error"]')).toHaveText('6 | ax.plot(x, y)')
+    // 详情只留一行异常 + 一行位置：不再放出错代码片段与整段 traceback（维护者定），完整原文收在「技术信息」折叠里
+    await expect(details).toContainText('第 6 行')
+    await expect(details.locator('[data-prep-excerpt]')).toHaveCount(0)
+    const full = details.locator('[data-prep-traceback] pre')
+    await expect(full).toBeHidden() // 折叠默认关
+    await details.locator('[data-prep-traceback] > summary').click()
+    await expect(full).toBeVisible()
+    await expect(full).toContainText('Traceback (most recent call last)')
 
     await primary(page).click() // 复制修复说明
     await expect(card(page).locator('[data-prep-fix-copied]')).toBeVisible()

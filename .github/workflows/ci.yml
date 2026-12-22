@@ -2110,6 +2110,14 @@ jobs:
       - run: cargo test --locked
       - name: 校验 vecops.wasm 与源码逐字节一致
         run: ./build.sh --check
+      # 样式刷的套用规则内核（ADR 0250）：同一套做法、零依赖，跟在同一个 job 里省一次装工具链。Kani 证明在 styleops-proofs.yml
+      - name: 校验样式刷内核：fmt / clippy / 用例 / wasm 与源码一致
+        working-directory: styleops
+        run: |
+          cargo fmt --check
+          cargo clippy --locked --all-targets --no-deps -- -D warnings
+          cargo test --locked
+          ./build.sh --check
 
   desktop-shell:
     if: (github.event_name == 'pull_request' || github.event_name == 'merge_group') && needs.docs-scope.outputs.docs_only != 'true'

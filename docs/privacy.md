@@ -288,6 +288,9 @@ not kept at all. At most 50 notes are kept, and
 a note not used for 90 days is deleted. Settings → Figure assistants → *Remember what fixed it* lists
 every note, deletes one or all, and turns the feature off. The notes never leave the computer except
 as described above and in a diagnostics bundle you choose to send.
+When the assistant works on layout, review or journal tasks, the layout content, review comments
+and reference images it reads are sent to the AI you connected.
+
 Tavotto itself does not upload AI prompts, responses or diffs anywhere, except
 the relay of Tavotto Agent when you choose it or when it is used by default (see "Data
 Tavotto does not upload" and [Tavotto Agent](#tavotto-agent)). The AI service, or the command-line tool in the first

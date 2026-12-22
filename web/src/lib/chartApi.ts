@@ -69,6 +69,7 @@ interface ChartBindBaseRequest {
     y2_col?: string
     y_offset?: number
     yerr_col?: string
+    indexed_stack?: ChartSeries['indexed_stack']
     cbar_node?: string
     kind?: string
     style?: ChartSeries['style']
