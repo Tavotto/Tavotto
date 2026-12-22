@@ -110,6 +110,32 @@ def test_confirmed_message_is_sent_exactly_as_shown(sent, person):
     assert "回复邮箱" not in shown[0]
 
 
+@pytest.mark.parametrize(
+    ("email", "tail"),
+    [
+        ("me@example.org", "回信将发到您的邮箱。"),
+        ("", "这台电脑存不下回信；想收到回复，请留邮箱再发一次。"),
+    ],
+)
+def test_delivered_but_reply_record_not_saved(sent, person, monkeypatch, email, tail):
+    """送达了但回信令牌没存进本机：结果如实说，不再承诺「我的来信」里能看到回复。"""
+    monkeypatch.setattr(
+        contactsend,
+        "start",
+        lambda meta, files: {
+            "state": "done",
+            "message_id": "TVM-TEST",
+            "gen": 1,
+            "inbox_saved": False,
+        },
+    )
+    reply = _call(_host(_accept), NAME, {"body": BODY, "reply_email": email})
+    out = _body(reply)["feedback"]
+    assert out["sent"] is True and out["inbox_saved"] is False
+    text = reply["content"][0]["text"]
+    assert tail in text and "我的来信" not in text
+
+
 def test_secrets_are_scrubbed_before_showing_and_sending(sent, person):
     shown: list[str] = []
     raw = "密钥 sk-ABCDEFGHIJKLMNOP 邮箱 someone@example.org\u202e 结束"

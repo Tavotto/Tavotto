@@ -252,7 +252,15 @@ def _feedback_lines(out: dict) -> list[str]:
         ident = f"，编号 {out['id']}" if out.get("id") else ""
         if bundle:
             return [f"诊断包已发送{ident}。本机副本：{out['path']}"]
-        return [f"已发送{ident}。回复会出现在 Tavotto 应用的「我的来信」。"]
+        if out.get("inbox_saved", True):
+            return [f"已发送{ident}。回复会出现在 Tavotto 应用的「我的来信」。"]
+        # 送达了但回信记录没存下：不能再说「我的来信」（句子同应用里「联系作者」的发完页）
+        tail = (
+            "回信将发到您的邮箱。"
+            if out.get("has_reply_email")
+            else "这台电脑存不下回信；想收到回复，请留邮箱再发一次。"
+        )
+        return [f"已发送{ident}。{tail}"]
     if out["reason"] == "sending":
         return ["已确认，还在发送中；不要再发一次。"]
     if out["reason"] == "unknown":
@@ -5938,6 +5946,9 @@ class Server:
         for key in ("id", "code"):
             if outcome.get(key):
                 out[key] = outcome[key]
+        if outcome.get("inbox_saved") is False:
+            out["inbox_saved"] = False
+            out["has_reply_email"] = bool(pending.reply_email)
         return _feedback_result(out)
 
     def _ask_outbound(self, pending) -> str | None:

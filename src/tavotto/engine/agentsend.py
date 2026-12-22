@@ -217,6 +217,8 @@ def send(out: Outbound) -> dict:
     result: dict = {"state": final["state"]}
     if final.get("message_id"):
         result["id"] = final["message_id"]
+    if final.get("inbox_saved") is False:  # 已送达但回信记录没存下：应用里收不到回信（M-27）
+        result["inbox_saved"] = False
     if final["state"] == "failed":
         result["code"] = final.get("code")
     return result

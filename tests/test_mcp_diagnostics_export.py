@@ -10,6 +10,7 @@ import socket
 import sys
 import zipfile
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
@@ -133,6 +134,20 @@ def test_without_project_and_bad_arguments(project, tmp_path):
     ):
         out = _call("tavotto_health", args)
         assert out["isError"] and _body(out)["code"] == code
+
+
+def test_inferred_project_is_checked_against_current_roots(project, tmp_path, monkeypatch):
+    monkeypatch.setitem(bridge._SESSIONS, "s1", SimpleNamespace(project=str(project)))
+    _, diag = _diag("summary")
+    assert diag["project_included"] and "Traceback (most recent call last)" in diag["text"]
+
+    other = tmp_path / "other_workspace"
+    other.mkdir()
+    monkeypatch.setenv(bridge.ROOTS_ENV, str(other))  # 宿主换了工作区根，会话还在账本里
+    bridge.reset_root_authority()
+    _, diag = _diag("summary")
+    assert diag["project_included"] is False
+    assert "project.open: False" in diag["text"]
 
 
 def test_old_engine_keeps_health_without_the_params(monkeypatch):
