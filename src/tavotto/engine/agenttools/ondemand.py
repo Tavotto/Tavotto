@@ -18,6 +18,7 @@ runner 发来的名字、组、参数一律当不可信输入，在这里核一�
 from __future__ import annotations
 
 import json
+import logging
 import re
 import threading
 from collections.abc import Callable
@@ -26,6 +27,7 @@ from dataclasses import dataclass, field
 from ..agent_runner import media
 from . import catalog as C
 
+LOG = logging.getLogger(__name__)
 META_TOOL = "more_tools"
 
 #: 这三档的动作每次都要用户点头（与 `fixtools` 的 `listed` / `user_env` / `outward` 同义）
@@ -45,6 +47,8 @@ _GROUP = re.compile(r"[a-z][a-z0-9_]{0,31}")
 GROUP_BLURBS: dict[str, str] = {
     "journal": "Journal figure requirements: look up journals and read sourced facts (read-only).",
     "layout": "The project's multi-panel layout: read it, annotate or edit canvas objects (plan, then apply), arrange panels, screenshot, check.",
+    "suggest": 'Extra optional changes you noticed, as a card after the task. "What can be improved" or "apply your suggestions" is the app\'s own card, not this.',
+    "run_settings": "This script's run arguments and stdin answers: plan, apply, undo. Environment variables are read-only here.",
 }
 
 #: 一句话说明的上限（字符）：`more_tools` 的列表要便宜
@@ -65,6 +69,16 @@ class Context:
     closed: bool = False
     #: 本任务写进排版文件、且没撤掉的次数（终态据此说「改了排版」）
     layout_writes: int = 0
+    #: 本任务的脚本（相对项目根）与发起时的那张图 `{id, fileId, overrides}`；没有 = 运行设置 / 建议两组不列
+    script: str = ""
+    project_id: str = ""
+    figure: dict = field(default_factory=dict)
+    #: 任务里改过运行设置（终态要刷新一次）
+    run_settings_dirty: bool = False
+    retire: Callable[[], object] | None = None
+    #: 记下、等脚本改动落定后再做的事（建议卡）
+    suggestions: list = field(default_factory=list)
+    on_finish: list = field(default_factory=list)
     _host: object = None
     _lock: threading.Lock = field(default_factory=threading.Lock)
 
@@ -75,6 +89,24 @@ class Context:
             if self._host is None:
                 self._host = self.open_layout_host()
             return self._host
+
+    def run_settings_written(self) -> None:
+        """运行设置写过：退役这个脚本的热会话，下一次渲染按新设置跑。"""
+        self.run_settings_dirty = True
+        if self.retire is not None:
+            try:
+                self.retire()
+            except Exception:  # noqa: BLE001 —— 退役不了不回滚写入：会话按运行配置分键，下次仍按新设置
+                LOG.warning("运行设置写入后退役会话失败", exc_info=True)
+
+    def finish(self) -> None:
+        """任务成功收尾时做记下的事；哪一件失败都不影响任务结局。"""
+        pending, self.on_finish = self.on_finish, []
+        for action in pending:
+            try:
+                action()
+            except Exception:  # noqa: BLE001
+                LOG.warning("按需取工具的收尾动作失败", exc_info=True)
 
     def close(self) -> None:
         with self._lock:

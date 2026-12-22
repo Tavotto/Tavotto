@@ -5574,7 +5574,7 @@ export async function getChangePlan(planId: string): Promise<ChangePlanView> {
 }
 
 /** 出方案的宿主（后端闭集；其它 / 缺省都当 `other`） */
-export type AgentHost = 'codex' | 'claude_code' | 'other'
+export type AgentHost = 'codex' | 'claude_code' | 'other' | 'builtin'
 
 /** 桌面发现的 Agent 建议（`GET /api/change-plans?agent=1` 的一行，最小字段） */
 export interface AgentPlanRef {
@@ -6896,6 +6896,8 @@ export interface AiRunRequest {
   gid?: string | null
   label?: string | null
   overrides?: unknown[]
+  /** 发起时那张图的对象 id；内置助手的建议卡出给它 */
+  panel?: string
   model?: string | null
   effort?: string | null
   scope?: string

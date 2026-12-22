@@ -128,6 +128,17 @@ def spawn_started() -> bool:
     return bool(getattr(_SPAWN_MARK, "started", False))
 
 
+def _finish_on_demand(sess: dict, on_changed, script: str) -> None:
+    """脚本改动落定之后、`ai.done` 之前：按需取工具记下的事（建议卡）与运行设置改过后的刷新。"""
+    od_context = sess.get("od_context")
+    if od_context is None:
+        return
+    if od_context.run_settings_dirty and not sess["changed"]:
+        refresh_outcome(on_changed, script, True)
+    if sess["status"] == "done":
+        od_context.finish()
+
+
 def _finish_session(
     sess: dict, *, error: str | None = None, task_result: dict | None = None
 ) -> None:
@@ -2286,6 +2297,10 @@ def _run(
             open_layout_host=(task_hooks or {}).get("layout_host"),
             writable=not plan_only,
             vision=not ai_attachments.known_text_only(model or (endpoint or {}).get("model")),
+            script=script,
+            project_id=str((context or {}).get("project_id") or ""),
+            figure=dict((context or {}).get("figure") or {}),
+            retire=(task_hooks or {}).get("retire"),
         )
         od_state: dict = {"session": agenttools_ondemand.Session(od_task, context=od_context)}
 
@@ -2844,6 +2859,7 @@ def _run(
                 sess["refresh"] = cand.refresh or {"status": REFRESH_NOT_WIRED}
             else:
                 sess["refresh"] = refresh_outcome(on_changed, script, sess["changed"])
+            _finish_on_demand(sess, on_changed, script)
             LOG.info(
                 "AI 会话结束: %s %s status=%s changed=%s refresh=%s exit=%s runner=%s runner_detail=%s "
                 "unmet=%s unmet_reasons=%s stderr_bytes=%s stderr_codes=%s "

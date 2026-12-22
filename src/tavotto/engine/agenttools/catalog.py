@@ -274,9 +274,23 @@ _HOST: tuple[ToolSpec, ...] = (
     _h("reference_outline", "reference", "observe", "_reference_tools", "reference"),
     _h("reference_finish", "reference", "tavotto", "_reference_tools", "reference"),
     # 建议待办
-    _h("suggest_plan", "suggest", "observe", "_suggest_tools", "suggest"),
+    _h(
+        "suggest_plan",
+        "suggest",
+        "observe",
+        "_suggest_tools",
+        "suggest",
+        pair=f"{BUILTIN}:figure_edit:suggest_plan",
+    ),
     _h("suggest_apply", "suggest", "tavotto", "_suggest_tools", "suggest"),
-    _h("suggest_status", "suggest", "observe", "_suggest_tools", "suggest"),
+    _h(
+        "suggest_status",
+        "suggest",
+        "observe",
+        "_suggest_tools",
+        "suggest",
+        pair=f"{BUILTIN}:figure_edit:suggest_status",
+    ),
     _h(
         "mechanism_catalog",
         "layout",
@@ -287,9 +301,30 @@ _HOST: tuple[ToolSpec, ...] = (
         pair=f"{BUILTIN}:figure_edit:mechanism_catalog",
     ),
     # 运行参数
-    _h("run_settings_plan", "run_settings", "observe", "_run_settings_tools", "run_settings"),
-    _h("run_settings_apply", "run_settings", "tavotto", "_run_settings_tools", "run_settings"),
-    _h("run_settings_undo", "run_settings", "tavotto", "_run_settings_tools", "run_settings"),
+    _h(
+        "run_settings_plan",
+        "run_settings",
+        "observe",
+        "_run_settings_tools",
+        "run_settings",
+        pair=f"{BUILTIN}:figure_edit:run_settings_plan",
+    ),
+    _h(
+        "run_settings_apply",
+        "run_settings",
+        "tavotto",
+        "_run_settings_tools",
+        "run_settings",
+        pair=f"{BUILTIN}:figure_edit:run_settings_apply",
+    ),
+    _h(
+        "run_settings_undo",
+        "run_settings",
+        "tavotto",
+        "_run_settings_tools",
+        "run_settings",
+        pair=f"{BUILTIN}:figure_edit:run_settings_undo",
+    ),
     # 数据出图（与内置 data_figure_chat 的 inspect_data / propose_figures 同一能力）
     _h(
         "data_inspect",
@@ -371,6 +406,8 @@ def _b(
 
 
 _FE = f"{_RUNNER}/tools.py::FigureEditToolset.tools"
+_SG = "src/tavotto/engine/agenttools/suggesttools.py::register_all"
+_RS = "src/tavotto/engine/agenttools/runsettingstools.py::register_all"
 _CV = f"{_RUNNER}/tools.py::ConvertToEditableToolset.tools"
 _DF = f"{_RUNNER}/data_figure_tools.py::DataFigureToolset.tools"
 _PR = f"{_RUNNER}/prepare_tools.py::DataPrepareToolset.tools"
@@ -448,6 +485,25 @@ _BUILTIN_RUNNER: tuple[ToolSpec, ...] = (
         _LY,
         on_demand=True,
         note="排版补丁完整词汇的只读取回；宿主侧同一份词汇直接写在 tavotto_layout_edit_plan 的说明里",
+    ),
+    # 建议两件与运行参数三件（第 13 期 C）；宿主的 suggest_apply 见 EXCLUDED
+    *(
+        _b(
+            "figure_edit",
+            name,
+            group,
+            tier,
+            impl,
+            pair=f"{HOST}:{HOST_PREFIX}{name}",
+            on_demand=True,
+        )
+        for name, group, tier, impl in (
+            ("suggest_plan", "suggest", "observe", _SG),
+            ("suggest_status", "suggest", "observe", _SG),
+            ("run_settings_plan", "run_settings", "observe", _RS),
+            ("run_settings_apply", "run_settings", "tavotto", _RS),
+            ("run_settings_undo", "run_settings", "tavotto", _RS),
+        )
     ),
     # convert_to_editable（8）
     _b("convert_to_editable", "read_image", "convert", "observe", _CV),
@@ -629,6 +685,7 @@ def specs(route: str | None = None, task: str | None = None) -> list[ToolSpec]:
 # --------------------------------------------------------------------------- 不对齐 / 缺口
 #: ADR 0248 §五：明确不对齐的项（key → 原因）。
 EXCLUDED: dict[str, str] = {
+    "host:tavotto_suggest_apply": "内置不给：应用建议由用户在窗口里的待办卡上点「改这 N 项」完成，不让模型替用户勾选。",
     "host:tavotto_health": "内置不给：引擎就在本进程里，没有「插件连不上引擎」这回事；说明写进提示词。",
     "host:tavotto_guide": "内置不给：引擎就在本进程里；使用说明写进内置提示词，不再经工具取回。",
     "host:tavotto_refresh_project": "内置不给：界面自己会刷新。",
@@ -706,6 +763,14 @@ _GAPS = _gaps()
 #: 只在一条路线有、要补的工具：key → 期号（ADR 0248 §分期）；每补一项删一行。缺在哪条路线由 `GAP_MISSING_ROUTE` 给出。
 KNOWN_GAPS: dict[str, str] = {k: v[0] for k, v in _GAPS.items()}
 GAP_MISSING_ROUTE: dict[str, str] = {k: v[1] for k, v in _GAPS.items()}
+
+#: 两条路线都有、但内置这边少一部分能力的：key → (期号, 少了什么)。补上就删一行。
+PARTIAL_GAPS: dict[str, tuple[str, str]] = {
+    "builtin:figure_edit:run_settings_apply": (
+        _P13,
+        "环境变量只出对照、不写（回 confirmation_required）：改用户脚本的运行环境要确认卡，卡接上后补写入。",
+    ),
+}
 
 #: ADR §分期 里还没有对应现有工具的新工具（只给读者对照；不进目录、不参与对拍，但不许与现有名字重名）。
 PLANNED_TOOLS: dict[str, tuple[str, ...]] = {

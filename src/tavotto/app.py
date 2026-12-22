@@ -18965,6 +18965,14 @@ class _AgentLayoutHost:
             raise engine_layoutannotate.PanelUnavailable("export_failed") from None
         return fid, overrides, worker, stem
 
+    def figure(self, panel: dict):
+        """建议卡要渲染的那张图：一次性 worker（不碰画布在用的热会话）。"""
+        with bound_project(self._ctx):
+            _fid, _overrides, worker, stem = self._worker(panel)
+        return SimpleNamespace(
+            worker=worker, stem=stem, root=str(self._ctx.path), project_id=self._ctx.id
+        )
+
     def measure(self, panel: dict, requests: list) -> dict:
         with bound_project(self._ctx):
             fid, overrides, worker, stem = self._worker(panel)
@@ -26242,6 +26250,14 @@ def _ai_run_impl():
         "journal": body.get("journal"),
     }
     ctx = current_ctx()
+    # 内置助手按需取的建议组（ADR 0248 第 13 期）要知道发起时是哪张图：建议卡出给这张图
+    context["project_id"] = ctx.id
+    if isinstance(body.get("panel"), str) and isinstance(body.get("overrides") or [], list):
+        context["figure"] = {
+            "id": body["panel"],
+            "fileId": panel_id,
+            "overrides": body.get("overrides") or [],
+        }
     agent, model, endpoint_id, refused = _apply_connection(
         body, agent, body.get("model") or None, body.get("endpoint")
     )

@@ -2560,8 +2560,15 @@ def test_builtin_outward_tool_is_not_run_without_a_confirmation_even_when_loaded
 
 def test_builtin_without_on_demand_groups_has_no_more_tools(edit_check_chain, monkeypatch):
     from tavotto.engine import journals
+    from tavotto.engine.agenttools import ondemand
 
-    monkeypatch.setattr(journals, "JOURNAL_CATALOG_AGENTS", False)  # 今天唯一的组就关着了
+    monkeypatch.setattr(journals, "JOURNAL_CATALOG_AGENTS", False)
+    # 运行设置组对能写的改图任务总在；这里要的是「一组都没有」
+    monkeypatch.setattr(
+        ondemand,
+        "_REGISTRY",
+        {k: v for k, v in ondemand.registered().items() if ":run_settings_" not in k},
+    )
     box = edit_check_chain
     server = box["serve"]([READ_TURN, END_TURN])
     sid, _ = _edit_check_run(box)

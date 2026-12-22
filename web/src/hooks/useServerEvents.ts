@@ -9,6 +9,7 @@ import {
   type ServerEvent,
 } from '@/lib/api'
 import { checkAgentAdditions } from '@/lib/agentMerge'
+import { discoverAgentPlans } from '@/store/agentPlanDiscovery'
 import { hintAiRev, setAiRenameRebinder, setAiSettledNotifier, useAiStore, type DonePayload } from '@/store/aiStore'
 import { rebindRenamedIdentities } from '@/store/aiRenameRebind'
 import { parseRenames } from '@/lib/overrideIdentity'
@@ -317,6 +318,8 @@ export function handleServerEvent(ev: ServerEvent) {
       hintAiRev(ev.rev)
       if (!handled) break
       announceAiDone(ev)
+      // 任务收尾时内置助手可能刚存了一张建议卡：立刻问一次，不等下一轮
+      void discoverAgentPlans()
       // 助手改了排版：不等回到前台 / 定时那一轮，现在就并进画布
       if (ev.task?.layout_written) void checkAgentAdditions()
       break
