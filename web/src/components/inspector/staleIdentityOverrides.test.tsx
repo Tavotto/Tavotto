@@ -71,12 +71,12 @@ function Harness() {
   )
 }
 
-async function mount(overrides: PanelOverride[]) {
+async function mount(overrides: PanelOverride[], exact: Manifest = manifest) {
   await useDocumentStore.getState().switchDocument(oldProject(), 'd_stale_identity')
   useDocumentStore.getState().commit(literal('加面板'), (d) => {
     d.objects.push(panelOf(overrides))
   })
-  seedExactRender(panelOf(overrides), manifest)
+  seedExactRender(panelOf(overrides), exact)
   useUiStore.setState({ elementPanelId: 'p1', selectedGids: [] })
   const host = document.createElement('div')
   document.body.appendChild(host)
@@ -86,8 +86,11 @@ async function mount(overrides: PanelOverride[]) {
   })
 }
 
-const clearButton = () =>
-  [...document.querySelectorAll('button')].find((b) => b.textContent?.includes('清除失效修改'))
+const clearButton = () => {
+  const buttons = document.querySelectorAll<HTMLButtonElement>('[data-clear-orphans]')
+  expect(buttons.length).toBeLessThanOrEqual(1)
+  return buttons[0]
+}
 
 beforeEach(() => {
   localStorage.clear()
@@ -111,6 +114,25 @@ describe('目标身份对不上的 override = 失效修改', () => {
       btn!.click()
     })
     expect((useDocumentStore.getState().doc.objects[0] as PanelObject).overrides).toEqual([])
+  })
+
+  it('清理已消失的对象时保留仍生效的隐藏刻度和同一属性最后一次有效编辑', async () => {
+    const keep: PanelOverride[] = [
+      { gid: 'axes_0.xticks', prop: 'fontsize', value: 15 },
+      { gid: 'axes_0.xticks', prop: 'visible', value: false },
+      { gid: 'axes_0.lines_0', prop: 'color', value: '#ff00ff', identity: ALPHA },
+      { gid: 'axes_0.lines_0', prop: 'color', value: '#2ca02c', identity: BETA },
+    ]
+    await mount(
+      [...keep, { gid: 'axes_0.xticklabels_7', prop: 'text', value: '7' }],
+      { ...manifest, unlisted_override_gids: ['axes_0.xticks'] },
+    )
+    const btn = clearButton()
+    expect(btn).toBeTruthy()
+    await act(async () => {
+      btn!.click()
+    })
+    expect((useDocumentStore.getState().doc.objects[0] as PanelObject).overrides).toEqual(keep)
   })
 
   it('对照：身份对得上 / 不带身份（旧文档）都不算失效', async () => {

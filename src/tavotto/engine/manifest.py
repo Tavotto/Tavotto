@@ -1094,7 +1094,8 @@ def instrument(state: FigState) -> None:
                     grp = SeriesGroup(
                         "errorbar", {"line": line, "caps": list(caps), "bars": list(bars)}, cont
                     )
-                    _register(state, f"axes_{i}.errorbar_{j}", grp, "errorbar", f"误差棒 {j + 1}")
+                    name = "误差带" if getattr(cont, "_tavotto_error_band", False) else "误差棒"
+                    _register(state, f"axes_{i}.errorbar_{j}", grp, "errorbar", f"{name} {j + 1}")
                     for m in grp.members():
                         skip_ids.add(id(m))
                 elif isinstance(cont, StemContainer):
@@ -1304,8 +1305,12 @@ def instrument(state: FigState) -> None:
             # 边框模型的「脚本原样」也在这里采（与刻度模型同一时机：build 之后、
             # 任何 override 之前）
             spine_cfg(ax)
-        tick_axes = (("x", "X"), ("y", "Y"), ("z", "Z")) if is3d else (("x", "X"), ("y", "Y"))
-        for which, cn in tick_axes:
+        for which, cn in (
+            ("x", "X"),
+            ("y", "Y"),
+            ("z", "Z"),
+            *getattr(ax, "_tavotto_extra_tick_axes", ()),
+        ):
             if getattr(ax, f"{which}axis", None) is None:
                 continue
             # 刻度模型的「脚本原样」在这里采：build 之后、任何 override 之前，
@@ -2619,7 +2624,13 @@ def _marker_original(state: FigState, gid: str, prop: str, to_shape) -> dict | N
 
 def _line_fields(ln, state: FigState, gid: str) -> list[dict]:
     lab = str(ln.get_label())
-    marker = str(ln.get_marker())
+    current = ln.get_marker()
+    choice = getattr(ln, "_tavotto_marker_choice", None)
+    marker = (
+        choice[1]
+        if isinstance(choice, tuple) and len(choice) == 2 and current is choice[0]
+        else str(current)
+    )
     m_opts = list(_LINE_MARKER_OPTS)
     if marker not in m_opts:
         m_opts = [marker] + m_opts
@@ -3187,6 +3198,7 @@ def _bar_series_fields(grp) -> list[dict]:
         return []
     lab = str(grp.container.get_label() or "") if grp.container is not None else ""
     horizontal = getattr(grp.container, "orientation", None) == "horizontal"
+    shapes = getattr(r0, "_tavotto_bar_shapes", ())
     return [
         {"prop": "label", "type": "text", "value": "" if lab.startswith("_") else lab},
         *bar_paint_fields(
@@ -3198,6 +3210,18 @@ def _bar_series_fields(grp) -> list[dict]:
         ),
         _hatch_field(r0),
         *_hatch_style_fields(r0),
+        *(
+            [
+                {
+                    "prop": "bar_shape",
+                    "type": "enum",
+                    "value": r0.get_bar_shape(),
+                    "options": list(shapes),
+                }
+            ]
+            if shapes
+            else []
+        ),
         bar_width_field(r0.get_width()),
         *([bar_width_field(r0.get_height(), horizontal=True)] if horizontal else []),
         opacity_field(1.0 if r0.get_alpha() is None else round(float(r0.get_alpha()), 2)),
@@ -3856,6 +3880,8 @@ def _tick_family_field(ts: TickSet) -> dict:
 def _tick_fields(ts: TickSet) -> list[dict]:
     t0 = _tick0(ts)
     is3d = getattr(ts.ax, "name", "") == "3d"
+    axis = getattr(ts.ax, ts.which + "axis")
+    line = getattr(axis, "_tavotto_projected_line", None)
     fields = [
         {
             "prop": "fontsize",
@@ -4010,6 +4036,17 @@ def _tick_fields(ts: TickSet) -> list[dict]:
             "group": "刻度定位",
         },
     ]
+    if line is not None:
+        fields.extend(_axis_line_fields(line))
+    if hasattr(axis, "_tavotto_tick_background_visible"):
+        fields.append(
+            {
+                "prop": "bbox_visible",
+                "type": "bool",
+                "value": axis._tavotto_tick_background_visible,
+                "group": "背景",
+            }
+        )
     if is3d:
         # mplot3d 的刻度朝向由投影决定；label 显隐的 tick_params 键也不含 z；
         # 次刻度的长度 / 线宽会被 axis3d.draw 每帧用 _axinfo 盖回去，不出
@@ -4327,8 +4364,11 @@ def _axes_fields(ax, el: dict | None = None) -> list[dict]:
         ),
         *axis_grid_fields(
             {
-                "grid_x": _grid_visible(ax, "x"),
-                "grid_y": _grid_visible(ax, "y"),
+                **(
+                    {"grid_visible": _grid_visible(ax, "x")}
+                    if getattr(ax, "shared_major_grid", False)
+                    else {"grid_x": _grid_visible(ax, "x"), "grid_y": _grid_visible(ax, "y")}
+                ),
                 "grid_color": to_hex(_grid_prop(lambda g: g.get_color(), "#b0b0b0")(ax)),
                 "grid_linestyle": _grid_prop(lambda g: g.get_linestyle(), ":")(ax),
                 "grid_linewidth": _grid_prop(lambda g: g.get_linewidth(), 0.5)(ax),
@@ -4355,6 +4395,8 @@ def _axes_fields(ax, el: dict | None = None) -> list[dict]:
         ),
         axis_facecolor_field(to_hex(ax.get_facecolor())),
     ]
+    if getattr(ax, "_tavotto_view_angles", False):
+        fields.extend(_view_angle_fields(ax))
     return [f for f in fields if _axes_prop_drawn(ax, f["prop"])]
 
 
@@ -4377,6 +4419,9 @@ def _axes_prop_drawn(ax, prop: str) -> bool:
     按了也一个像素不动；`set_frame_on(False)` 只摘边框与背景、刻度照画。
     判据只问 `axestraversal.axis_drawn` / `frame_drawn`，与 `spine_geometry`
     同源。"""
+    if prop.startswith("grid_") and getattr(ax, "shared_major_grid", False):
+        # The projected guide draws this pen even when the flat axis is off.
+        return True
     which = _AXIS_OF_PROP.get(prop)
     if which is not None:
         return axis_drawn(ax, which)
@@ -4387,14 +4432,8 @@ def _axes_prop_drawn(ax, prop: str) -> bool:
     return True
 
 
-def _axes3d_fields(ax) -> list[dict]:
-    """3D 轴：整体几何/可见性 + 视角（elev/azim/roll）+ 轴线与背景面板样式。
-    盒内数据属性（spines/lim/scale）在 mplot3d 里语义不同，继续禁用。
-    注意 Axes3D.set_position 之后 matplotlib 会按三维盒比例微调实际落位——
-    manifest 重建返回真实 bbox，前端以它为准。"""
+def _view_angle_fields(ax):
     fields = [
-        axes_position_field(pathgeom.axes_rect_to_frame(ax.figure, ax.get_position().bounds)),
-        {"prop": "visible", "type": "bool", "value": bool(ax.get_visible())},
         {
             "prop": "elev",
             "type": "number",
@@ -4429,8 +4468,11 @@ def _axes3d_fields(ax) -> list[dict]:
                 "group": "视角",
             }
         )
-    line0, pane0 = ax.xaxis.line, ax.xaxis.pane
-    fields += [
+    return fields
+
+
+def _axis_line_fields(line0):
+    return [
         {
             "prop": "axline_color",
             "type": "color",
@@ -4447,6 +4489,22 @@ def _axes3d_fields(ax) -> list[dict]:
             "unit": "pt",
             "group": "坐标轴",
         },
+    ]
+
+
+def _axes3d_fields(ax) -> list[dict]:
+    """3D 轴：整体几何/可见性 + 视角（elev/azim/roll）+ 轴线与背景面板样式。
+    盒内数据属性（spines/lim/scale）在 mplot3d 里语义不同，继续禁用。
+    注意 Axes3D.set_position 之后 matplotlib 会按三维盒比例微调实际落位——
+    manifest 重建返回真实 bbox，前端以它为准。"""
+    fields = [
+        axes_position_field(pathgeom.axes_rect_to_frame(ax.figure, ax.get_position().bounds)),
+        {"prop": "visible", "type": "bool", "value": bool(ax.get_visible())},
+        *_view_angle_fields(ax),
+    ]
+    line0, pane0 = ax.xaxis.line, ax.xaxis.pane
+    fields += [
+        *_axis_line_fields(line0),
         {
             "prop": "pane_visible",
             "type": "bool",
@@ -4754,9 +4812,16 @@ def _fingerprint_parts(artist) -> list[tuple[str, object]] | None:
 
     if isinstance(artist, SeriesGroup):
         if artist.kind == "bar_series":
+            if artist.artists and hasattr(artist.artists[0], "worksheet_interval"):
+                return [("bars", [bar.worksheet_interval() for bar in artist.artists])]
             horizontal = getattr(artist.container, "orientation", "vertical") == "horizontal"
             rows = [
-                (r.get_x(), r.get_width()) if horizontal else (r.get_y(), r.get_height())
+                (r.get_x(), r.get_width())
+                if horizontal
+                else (
+                    r.get_y(),
+                    np.nan if getattr(r, "_tavotto_missing_height", False) else r.get_height(),
+                )
                 for r in artist.artists
             ]
             return [("bars", np.asarray(rows, dtype=float).reshape(-1, 2))]
@@ -4793,10 +4858,26 @@ def _fingerprint_parts(artist) -> list[tuple[str, object]] | None:
                 and not (len(offsets) == 1 and not np.any(offsets))
             ):
                 parts.append(("offsets", offsets))
-        array = artist.get_array()
+        if isinstance(artist, PolyCollection) and hasattr(artist, "_tavotto_contour_samples"):
+            mesh, heights = artist._tavotto_contour_samples
+            parts.append(("xyz", np.column_stack((mesh.x, mesh.y, heights))))
+        if isinstance(artist, PolyCollection) and hasattr(artist, "_tavotto_vector_data"):
+            directions, magnitudes = artist._tavotto_vector_data
+            # A lone anchored vector at (0, 0) still carries a real observation.
+            parts = [
+                ("offsets", artist.get_offsets()),
+                ("direction", directions),
+                ("magnitude", magnitudes),
+            ]
+        if isinstance(artist, PathCollection) and hasattr(artist, "_tavotto_size_unit"):
+            parts.append(("sizes", artist.get_sizes() * artist._tavotto_size_unit**2))
+        # Interval colours are presentation. A grid edit is checked against
+        # the original row-major samples, just as for an ordinary image.
+        array = getattr(artist, "_tavotto_contour_grid", artist.get_array())
         if array is not None:
             parts.append(("array", array))
-        if not parts:
+        if not parts or (isinstance(artist, LineCollection) and array is not None):
+            # A mapped line carries two observations: its vertices and its stroke scalars.
             # 没有 offsets、没有映射值（fill_between 的 PolyCollection、LineCollection）：数据就是路径顶点
             verts = [np.asarray(p.vertices, dtype=float) for p in artist.get_paths()]
             parts.append(("paths", np.concatenate(verts) if verts else np.zeros((0, 2))))
@@ -6293,6 +6374,8 @@ def _owner_axis_drawn(el: dict) -> bool:
     role = el["role"]
     if role in ("ticks", "ticklabel"):
         art = el["artist"]
+        if role == "ticks" and art.projected_labels:
+            return True
         return axis_drawn(art.ax, art.which)
     if role == "axis_label":
         t = el["artist"]
@@ -6634,6 +6717,48 @@ def _ink_bbox(fig, renderer, W: float, H: float) -> list[float] | None:
     return [round(v, 5) for v in vals]
 
 
+def _text_data_coordinates(text, axes, width, height):
+    """Measure the native text transform, including its physical offset, in the output frame."""
+    xlim, ylim = axes.get_xlim(), axes.get_ylim()
+    p0, p1 = text.get_transform().transform(list(zip(xlim, ylim, strict=True)))
+    result = {
+        "x": [*xlim, p0[0] / width, p1[0] / width],
+        "y": [*ylim, 1 - p0[1] / height, 1 - p1[1] / height],
+    }
+    for dim, axis, value in zip(
+        ("x", "y"), (axes.xaxis, axes.yaxis), text.get_position(), strict=True
+    ):
+        name = axis.get_scale()
+        lo, hi, start, end = result[dim]
+        if (
+            not all(math.isfinite(v) for v in (lo, hi, start, end))
+            or start == end
+            or lo == hi
+            or not all(_in_scale_domain(name, v) for v in (lo, hi, value))
+        ):
+            raise ValueError("Invalid text coordinate range")
+        transform = axis.get_transform()
+        if limits := getattr(transform, "_tavotto_linear_break", None):
+            result[dim + "scale"] = limits
+        elif isinstance(transform, mpl.scale.SymmetricalLogTransform):
+            threshold = transform.linthresh
+            # Normalize the inner linear segment to unit slope. Measure one
+            # natural log unit on the outer branch from the actual axis transform.
+            edge, outer = transform.transform([threshold, math.e * threshold])
+            step = threshold * (outer / edge - 1)
+            if not math.isfinite(step) or step <= 0:
+                raise ValueError("Invalid symmetric log text coordinate range")
+            result[dim + "scale"] = {"linthresh": threshold, "logstep": step}
+            # Origin's log scale can have a linear inner region but still requires positive data.
+            if name == "log":
+                result[dim + "scale"]["positive_only"] = True
+        elif name in ("linear", "log", "logit"):
+            result[dim + "scale"] = name
+        else:
+            raise ValueError("Unsupported text coordinate scale")
+    return result
+
+
 def _measure_manifest(
     state: FigState, stem: str, arm, fig, renderer, min_hit=_MIN_HIT_PX, vector_metrics=True
 ) -> dict:
@@ -6719,6 +6844,7 @@ def _measure_manifest(
     empty_key_boxes = {}
     for el in state.elements:
         artist = el["artist"]
+        paint_artist = artist
         if not _owner_axis_drawn(el):
             _drop(el, "not_drawn")
             continue
@@ -6944,23 +7070,86 @@ def _measure_manifest(
         elif el["role"] == "ticks":
             host = gid_by_artist_id.get(id(artist.ax))
             if host:
-                entry["tick_host"] = {"axes_gid": host, "axis": artist.which}
+                axis = getattr(artist.ax, artist.which + "axis")
+                entry["tick_host"] = {
+                    "axes_gid": host,
+                    "axis": getattr(axis, "_tavotto_tick_dimension", artist.which),
+                }
+            projected = artist.projected_labels
             boxes = []
-            for t in artist.labels:
+            for t in () if projected else artist.labels:
                 try:
                     bb = t.get_window_extent(renderer)
                     if bb.width > 0 and bb.height > 0:
                         boxes.append(bb)
                 except Exception:
                     pass
-            if not boxes:
+            if projected:
+                paint_artist, label_boxes, has_locators, projected_props = projected
+                if label_boxes:
+                    box = Bbox.union(label_boxes)
+                    entry["bbox"] = [box.x0, 1 - box.y1, box.width, box.height]
+                else:
+                    entry["bbox"] = [0.0, 0.0, 0.0, 0.0]
+                entry["geometry"] = {
+                    "kind": "multi_path",
+                    "paths": [
+                        {
+                            "closed": True,
+                            "points": [
+                                [b.x0, 1 - b.y0],
+                                [b.x1, 1 - b.y0],
+                                [b.x1, 1 - b.y1],
+                                [b.x0, 1 - b.y1],
+                            ],
+                        }
+                        for b in label_boxes
+                    ],
+                    "fill": True,
+                    "stroke": False,
+                }
+                props = set(projected_props)
+                if has_locators:
+                    props.update(("major_mode", "major_step"))
+                # Category labels keep their worksheet positions but the
+                # intervening marks still use the regular XY locators.
+                if has_locators or (artist.which in ("x", "y") and "minor_length" in props):
+                    props.add("minor_visible")
+                    if tick_minor_visible(artist.ax, artist.which):
+                        props.update(("minor_mode", "minor_step"))
+                entry["editable"] = [f for f in entry["editable"] if f["prop"] in props]
+                for f in entry["editable"]:
+                    if f["prop"] in ("major_mode", "minor_mode"):
+                        f["options"] = list(dict.fromkeys([f["value"], "step"]))
+                    elif f["prop"] == "format":
+                        f["options"] = [v for v in f["options"] if v == "auto" or v.endswith("f")]
+            elif boxes:
+                x0 = min(b.x0 for b in boxes)
+                y0 = min(b.y0 for b in boxes)
+                x1 = max(b.x1 for b in boxes)
+                y1 = max(b.y1 for b in boxes)
+                entry["bbox"] = [x0 / W, 1.0 - y1 / H, (x1 - x0) / W, (y1 - y0) / H]
+            elif properties := getattr(
+                getattr(artist.ax, artist.which + "axis"), "_tavotto_grid_locator_fields", None
+            ):
+                # A bound grid or colour scale has a real locator even with its labels
+                # hidden. Keep its inspector without giving it a canvas hit target.
+                entry["bbox"] = [0.0, 0.0, 0.0, 0.0]
+                entry["geometry"] = {
+                    "kind": "multi_path",
+                    "paths": [],
+                    "fill": False,
+                    "stroke": False,
+                }
+                entry["editable"] = [f for f in entry["editable"] if f["prop"] in properties]
+                for field in entry["editable"]:
+                    if field["prop"] == "major_mode":
+                        field["options"] = ["auto", "step"]
+                    elif field["prop"] == "visible":
+                        field.update(visibility_field(state.applied[el["gid"], "visible"]))
+            else:
                 _drop(el, "no_geometry")
                 continue
-            x0 = min(b.x0 for b in boxes)
-            y0 = min(b.y0 for b in boxes)
-            x1 = max(b.x1 for b in boxes)
-            y1 = max(b.y1 for b in boxes)
-            entry["bbox"] = [x0 / W, 1.0 - y1 / H, (x1 - x0) / W, (y1 - y0) / H]
         elif isinstance(artist, SeriesGroup):
             boxes = []
             # 完全被裁到框外的 Patch 成员：子元素自己的 bbox 保留数据位置（可选），但
@@ -7158,6 +7347,19 @@ def _measure_manifest(
                 ends = pathgeom.series_endpoints(artist, W, H)
                 if ends is not None:
                     entry["endpoints"] = ends
+        elif el["role"] == "artist" and id(artist) in state.stroke_sources:
+            lines = state.stroke_sources[id(artist)]
+            if lines.get_paths():
+                geom = pathgeom.element_geometry(lines, W, H, budget)
+                if geom is not None:
+                    entry["geometry"] = geom
+            else:
+                entry["geometry"] = {
+                    "kind": "multi_path",
+                    "paths": [],
+                    "fill": False,
+                    "stroke": False,
+                }
         elif el["role"] == "bar_series":
             # 柱形系列是伪元素（SVG 里没有它的节点），并集 bbox 会把柱与柱之间的
             # 空白一起罩住——选中一组柱画出来的是一个大矩形，认不出选中的是
@@ -7256,7 +7458,7 @@ def _measure_manifest(
         # 绘制事实：命中评分要知道「谁画在谁上面」与「上面那块填充盖不盖得住」
         # （ADR 0086）。在所有 geometry 分支之后统一盖章，包括不出端点的箭头。
         if "geometry" in entry:
-            pathgeom.stamp_paint(entry["geometry"], artist, paint_ranks)
+            pathgeom.stamp_paint(entry["geometry"], paint_artist, paint_ranks)
         # 裁剪框（figure 分数、top-origin）：matplotlib 会在这个框处把这个元素
         # 切掉，框外的部分一笔都不会画。**bbox 不含这一维**——数据远超坐标轴
         # 范围的散点 / 曲线，`get_window_extent` / `get_datalim` 给的是**未裁剪的
@@ -7305,6 +7507,10 @@ def _measure_manifest(
                 if isinstance(artist, Text):
                     dx, dy = artist.get_transform().transform(artist.get_position())
                     drag_prop = "pos_frac"
+                    data_axes = getattr(artist, "_tavotto_data_axes", None)
+                    if data_axes is not None:
+                        entry["data_coordinates"] = _text_data_coordinates(artist, data_axes, W, H)
+                        drag_prop = "pos_data"
                 elif isinstance(artist, (AnchoredOffsetbox, AnnotationBbox)):
                     # 锚定框 / 插框：锚点 = 框的左下角，与 setter 同一把尺（`offsetbox_frame`：
                     # AnnotationBbox 不含箭头）

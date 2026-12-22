@@ -100,7 +100,7 @@ order: 244
   （`runreport.REPLAY`），`fixmemory` 不 import `fixtools`。设置接口 `GET/PUT/DELETE /api/ai/fix-memory[/<id>]`。看护 `tests/test_fixmemory.py`。
 - **修复经过进诊断包**（ADR 0197 第 4 条）：`run_tool` 把脱敏后的工具返回尾部记进内存（每条 2 000 字符、最多 60 条），
   `FixSessions.diagnostics_for` 交给 `diagdetail.Sources.fix_sessions`；模型只带厂商 id 与模型名。看护：`tests/test_diag_fix_sessions.py`。
-- **读取范围**（`readscope.py`，判据只有 `ReadScope.check`）：主目录 + 项目根 + 环境前缀内可读，其余 `outside_scope`；`DENY_HOME_RELATIVE` / `DENY_NAME_PATTERNS` 命中
+- **读取范围**（`readscope.py`，判据只有 `ReadScope.check`）：默认主目录 + 项目根 + 环境前缀内可读，其余 `outside_scope`；**桌面修复会话（`/api/ai/fix`、`/api/ai/fix/r`）与宿主修复会话传 `read_unrestricted=True`，不限可读根**（维护者 Desk 卡 c-f13704c3c3 `scope=c` / c-72ead3ca20），CLI 会话与诊断包仍是默认范围；`DENY_HOME_RELATIVE` / `DENY_NAME_PATTERNS` 命中
   `denied`（**文件名表只列明确的凭据文件形状**：整名或固定后缀，不用 `*token*` / `*secret*` 子串通配；**目录不按名拦**，`ReadScope._path_denied` 对目录只比固定位置表）（词法与 `realpath` 后各判一次；大小写不敏感于 macOS / Windows；Tavotto 自己的 `config.json` 在内）。单次读 ≤ 256 KiB（**按 64 KiB 块读、自己切行，当前行只留前 256 KiB**，所以任何文件大小下内存都有界；单行超限就截断该行并说明；截断给说明，`start_line` / `max_lines` 续读），
   二进制只给类型与大小。项目外的读取进 `ctx.reads`；**跟随的文件符号链接按解析后的目标记**（`_walk` 与 `resolve_or_error` 都用 `ReadScope.check` 的结果：目标在项目外就记目标路径，在项目内不记）。
   **所有给模型的文本过 `readscope.scrub`**（`run_tool` 对返回内容再过一遍）；「键 + 值」类密钥只有**一条规则**（`_SECRET_ASSIGN`），由**键名后缀族**（`_SUFFIX_KEY`：键名以 key / token(s) / secret(s) / password(s) / passwd / pwd / credential(s) / auth / signature / sig 结尾，驼峰 / 下划线 / 连字符 / 点分、大小写不敏感）加旧表 `SENSITIVE_KEYS`（前缀形，如 `password_hint`）
