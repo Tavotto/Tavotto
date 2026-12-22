@@ -141,7 +141,7 @@
     "originDensityEstimate": "{{names}} 的点色根据三元数据重新估算。修改数据后会重新计算，颜色可能与 Origin 有差异。",
     "originColorbarStyleDefaults": "{{names}} 的色条宽度、刻度样式和标题字体使用近似值。",
     "originSurfaceAppearances": "{{names}} 已读取工程中的高程矩阵、视角和配色。曲面明暗和投影刻度文字大小与 Origin 可能有差异。",
-    "originRasterDisplays": "{{names}} 已按工程中的灰度范围显示。与 Origin 图像窗口的外观仍待核对。",
+    "originRasterDisplays": "{{names}} 已按工程灰度范围显示。",
     "originAxisBreaks": "{{names}} 的原图有断轴。当前画布按连续坐标绘制，请对照原图核对数据点的位置。",
     "originAxisFormatDefaults": "已放上画布。{{names}} 的部分坐标轴外观使用了默认样式。",
     "originStoredBoxStatistics": "「{{names}}」的箱线沿用原统计值，改数据仅更新散点。",

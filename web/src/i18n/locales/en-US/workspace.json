@@ -146,7 +146,7 @@
     "originDensityEstimate": "Point colors in {{names}} are estimated from the ternary data and update after edits. Colors may differ from Origin.",
     "originColorbarStyleDefaults": "Color scale width, tick styling and title typography in {{names}} are approximate.",
     "originSurfaceAppearances": "{{names}} uses the stored elevation grid, camera and colors. Surface shading and the size of projected labels can differ from Origin.",
-    "originRasterDisplays": "{{names}} uses the grayscale range stored in the project. Its appearance in the Origin image window still needs verification.",
+    "originRasterDisplays": "{{names}} uses the project's gray range.",
     "originAxisBreaks": "The original graph in {{names}} has an axis break. The canvas shows a continuous axis. Check data point positions against the original.",
     "originAxisFormatDefaults": "Added to the canvas. Some axis styles in {{names}} use the defaults.",
     "originStoredBoxStatistics": "Boxes in “{{names}}” keep their saved statistics; editing data only moves the points.",
