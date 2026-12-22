@@ -3,24 +3,40 @@
 
 这里只管「往报告里放哪些事实」；脱敏、换形与 ZIP 结构仍只在 `diagnostics`。发送包多出的 `detail-…` / `optional-…`
 在 `diagdetail`，**这里不调它**。
+
+插件那一侧（`export_summary` / `export_bundle`）只出严格导出那一份、只写数据目录、不联网：不走发送包那条路
+（`diagsend` / `diagdetail`，后者带脚本打印内容与单元格值、还做 DNS 解析），也不起编码 Agent 的 CLI 探测。
 """
 
 from __future__ import annotations
 
+import hashlib
+import io
 import logging
+import os
+import secrets
+import time
+import zipfile
 from pathlib import Path
 
 from . import (
+    config,
     deprepair,
+    diagnostics,
     envdiag,
     exectrace,
     exectrace_diag,
     pool,
     projectenv,
+    registry,
     taskdiag,
+    tutorial,
 )
 
 LOG = logging.getLogger("tavotto")
+
+#: 插件存诊断包的目录（数据目录下，不进项目）
+BUNDLE_DIR = "diagnostics"
 
 
 def add_project_facts(status: dict, root: str, project_id) -> None:
@@ -109,3 +125,59 @@ def bundle_inputs(
         # 本项目最近几次任务的执行追踪（失败在前），出门前经独立的白名单投影（ADR 0151 PR4，bundle schema 9）
         exec_traces=exec_trace_section(project_id, root),
     )
+
+
+def disk_status(root: str, project_id) -> dict:
+    """没有 Flask 项目上下文时的 project 段：只读磁盘、不起 worker。备份 / 排版目录的规则只在桌面，这里不抄。"""
+    path = Path(root)
+    reg = registry.Registry()
+    try:
+        reg.load(path)
+    except (OSError, ValueError, RuntimeError):
+        LOG.debug("诊断: 项目注册表读不出来", exc_info=True)
+    status = {
+        "open": True,
+        "id": project_id,
+        "figures_dir": str(path),
+        "name": path.name,
+        "exists": path.is_dir(),
+        "writable": os.access(path, os.W_OK),
+        "scripts": len(reg.all_scripts()),
+        "settings": config.project_settings(str(path)),
+        "export_dir": str(config.project_export_location(path)),
+        "home_dir": str(Path.home()),
+        "tutorial": tutorial.is_tutorial_path(path),
+    }
+    add_project_facts(status, str(path), project_id)
+    return status
+
+
+def _disk_report(root: str | None, project_id) -> tuple[dict, dict]:
+    status = disk_status(root, project_id) if root else {"open": False}
+    return status, diagnostics.build_report(status, None, probe_ai=False)
+
+
+def export_summary(root: str | None, project_id) -> str:
+    """与设置里「复制诊断」同一种纯文本（严格脱敏）。"""
+    return diagnostics.render_text(_disk_report(root, project_id)[1])
+
+
+def export_bundle(root: str | None, project_id) -> dict:
+    """严格诊断包（与「导出诊断包」同一种）写进数据目录；从不覆盖旧包。回位置与条目清单，不回内容。"""
+    status, report = _disk_report(root, project_id)
+    inputs = bundle_inputs(status, port=None, project_id=project_id if root else None, root=root)
+    data = diagnostics.build_bundle(**inputs, report=report)
+    folder = config.data_dir() / BUNDLE_DIR
+    folder.mkdir(parents=True, exist_ok=True, mode=0o700)
+    stamp = time.strftime("%Y%m%d-%H%M%S")
+    dest = folder / f"tavotto-diagnostics-{stamp}-{secrets.token_hex(4)}.zip"
+    with open(dest, "xb") as fh:
+        fh.write(data)
+    with zipfile.ZipFile(io.BytesIO(data)) as z:
+        entries = [{"name": i.filename, "bytes": i.file_size} for i in z.infolist()]
+    return {
+        "path": str(dest),
+        "entries": entries,
+        "size": len(data),
+        "sha256": hashlib.sha256(data).hexdigest(),
+    }

@@ -3,7 +3,7 @@
   {
    "name": "tavotto_health",
    "title": "Tavotto 健康检查",
-   "description": "确认 Tavotto 图形能力就绪：引擎版本、内嵌画布资源在不在、允许的项目根。**不必开工前先调**——直接 tavotto_open_figure（第一次成功的回包带 engine 摘要）；只有 Tavotto 工具缺失、或调用报引擎错误时才用它定位缺口。可选 probe_worker=true 顺带探测渲染解释器（要花几秒）。",
+   "description": "确认 Tavotto 图形能力就绪：引擎版本、内嵌画布资源在不在、允许的项目根。**不必开工前先调**——直接 tavotto_open_figure（第一次成功的回包带 engine 摘要）；只有 Tavotto 工具缺失、或调用报引擎错误时才用它定位缺口。可选 probe_worker=true 顺带探测渲染解释器（要花几秒）。用户要排障或反馈时带 diagnostics：脱敏，只在本机，不发送。",
    "inputSchema": {
     "type": "object",
     "properties": {
@@ -14,6 +14,18 @@
      "probe_kernel": {
       "type": "boolean",
       "description": "顺带探测矢量几何内核（布尔 / 偏移 / 轮廓化 / 简化）能不能加载"
+     },
+     "diagnostics": {
+      "type": "string",
+      "enum": [
+       "summary",
+       "bundle"
+      ],
+      "description": "summary 回可粘贴的文字；bundle 存诊断包 zip"
+     },
+     "project_path": {
+      "type": "string",
+      "description": "诊断哪个项目（目录）"
      }
     },
     "additionalProperties": false

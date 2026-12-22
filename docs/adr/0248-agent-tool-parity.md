@@ -151,3 +151,5 @@
 2. 宿主工具数：**同类合并成一个工具**，旧名字保留一个版本。
 3. 对外动作：**给内置 Agent，每次先弹确认卡**。
 4. 不对齐清单：`health` / `guide`、`refresh_project`（内置不给）；`pick_file`、`propose_fix`（宿主改 `ask_user`）——四项都同意。
+
+第 11 期第一步（2026-12-22）：`tavotto_health` 加 `diagnostics = summary | bundle`（严格脱敏、只在本机，`engine/diagreport`）。外发与内置助手的部分未做。

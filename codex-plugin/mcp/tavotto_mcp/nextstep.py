@@ -760,6 +760,9 @@ NO_NEXT: dict[str, str] = {
     "project_overview_unavailable": "装着的 Tavotto 还没有项目概览，要用户升级后新开会话。",
     # 项目包（ADR 0248 第 10 期）
     "project_package_unavailable": "装着的 Tavotto 还不能在宿主里导出项目包，要用户升级后新开会话。",
+    # 诊断信息（ADR 0248 第 11 期）
+    "diagnostics_export_unavailable": "装着的 Tavotto 还不能在宿主里出诊断信息，要用户升级后新开会话。",
+    "diagnostics_write_failed": "诊断包写不进数据目录（磁盘或权限），原因在本机，没有可代调的下一步。",
     "package_failed": "装不出项目包，原因在 error 与 reason，各因各办，没有统一下一步。",
     # 转成可编辑开放给宿主（ADR 0248 第 3 期）
     "convert_unavailable": "装着的 Tavotto 还不能在宿主里转成可编辑（或被关了），要用户升级后新开会话。",
