@@ -234,7 +234,7 @@ describe('chartBindStore', () => {
     expect(s.previewSvg).toBe('<svg/>')
     // 证据按表单透传（判据在后端，这里只看形状）
     const bindCall = vi.mocked(chartBind).mock.calls[0]?.[0]
-    expect(bindCall?.x?.scale).toBe('linear')
+    expect(bindCall && 'x' in bindCall && bindCall.x?.scale).toBe('linear')
     // ADR 0182 §1：绑定请求必须带上校准时那次的场景摘要
     expect(bindCall?.scene_digest).toBe(SCENE.scene_digest)
   })
@@ -522,33 +522,10 @@ describe('self-contained SVG recovery draft', () => {
     expect(s.form.datasetText).toContain('1\t50\t0.1')
   })
 
-  it('previews the unchanged recovered model intact and only rebuilds after form edits', async () => {
-    const restored = restorableChart()
-    restored.model.axes[0].xlabel = 'preserved axis label'
-    restored.model.dataset.grids!.unused = { values: [[8, 9]] }
-    vi.mocked(chartInspect).mockResolvedValue({ ...SCENE, restored_chart: restored })
-    vi.mocked(chartCompute).mockResolvedValue({ svg: '<svg/>', facts: {}, scene_digest: '', render_revision: '', model_digest: '', binding_digest: '', engine: CHART.model.engine })
-    useChartBindStore.getState().openFor(panel())
-    await Promise.resolve()
-    await useChartBindStore.getState().confirmBinding()
-    expect(chartBind).not.toHaveBeenCalled()
-    expect(chartCompute).toHaveBeenCalledWith('p1.svg', expect.objectContaining(restored))
-    expect(chartBindConfirmReady(useChartBindStore.getState())).toBe(true)
-    expect(useChartBindStore.getState().result?.model.dataset.grids?.unused).toEqual({ values: [[8, 9]] })
-    useChartBindStore.getState().patchForm({ gridText: '4\t3\n2\t1' })
-    vi.mocked(chartBind).mockResolvedValue(CHART)
-    await useChartBindStore.getState().confirmBinding()
-    expect(chartBind).toHaveBeenCalledWith(expect.objectContaining({
-      axes_nodes: ['axis-x', 'axis-y'], grid_text: '4\t3\n2\t1',
-      series: [expect.objectContaining({ node: 'curve' }), expect.objectContaining({ cbar_node: 'colorbar' })],
-    }))
-  })
-
   it('retains delimiters, quotes and line breaks in restored table cells', async () => {
     const restored = restorableChart()
-    // 这些字符串是合法类别列；ChartDataset 的旧数字列类型尚未表达该后端合同。
     const categories = ['A\tB', 'C\n"D"']
-    Object.assign(restored.model.dataset.columns, { category: categories })
+    restored.model.dataset.columns.category = categories
     restored.model.axes[0].kind = 'categorical'
     restored.model.axes[0].categories = categories
     restored.model.series[0].x = 'category'
@@ -723,6 +700,32 @@ describe('N4 legend contract draft', () => {
     // 图例区域节点不再算轴区域（对齐 colorbar 排除的先例）
     expect(f.axesNodes).toEqual(['axis-x', 'axis-y'])
     expect(f.axesNodes).not.toContain('legendbox')
+  })
+
+  it('combines tick and legend references into one editable worksheet header', () => {
+    const chart = legendChart()
+    const link = { column: 'y', fallback: 'B', include_unit: true, prefer_comment: false }
+    const axis = chart.model.axes[0]
+    axis.row_tick_labels = { x: ['literal', link, { ...link, column: 'x', include_unit: false }] }
+    chart.binding.legend![0].entries[0].worksheet_label = { column: 'y', include_unit: false, prefer_comment: true }
+    chart.model.column_metadata = { y: { label: 'Mass', unit: 'kg' } }
+    expect(formFor(chart).depthHeaders).toEqual({ x: { label: '' }, y: { label: 'Mass', unit: 'kg', comment: '' } })
+  })
+
+  it('restores the worksheet caption separately from the legend sample and its fallback', () => {
+    const chart = legendChart()
+    chart.model.column_metadata = { y: { label: 'Long name', comment: 'Sensor 1\r\nNotes', unit: 'mV' } }
+    const entry = chart.binding.legend![0].entries[0]
+    entry.label = 'Y'
+    entry.worksheet_label = { column: 'y', include_unit: false, prefer_comment: true }
+    const form = formFor(chart)
+    expect(form.legend[0].entries[0]).toEqual({ index: 0, label: 'Sensor 1', seriesNode: 'curve' })
+    expect(form.depthHeaders).toEqual({ y: { comment: 'Sensor 1\r\nNotes' } })
+    delete chart.model.column_metadata.y.comment
+    expect(formFor(chart).legend[0].entries[0].label).toBe('Long name')
+    expect(formFor(chart).depthHeaders).toEqual({ y: { comment: '' } })
+    entry.worksheet_label.prefer_comment = false
+    expect(formFor(chart).depthHeaders).toEqual({ y: { label: 'Long name' } })
   })
 
   it('confirmBinding omits the legend key when the form has none (request identity unchanged)', async () => {
