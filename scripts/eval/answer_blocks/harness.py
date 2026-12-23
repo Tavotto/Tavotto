@@ -52,7 +52,7 @@ MAX_INFRA_SHARE = 0.10
 
 
 def _tasks(split: str | None, ids: set[str] | None) -> list[dict]:
-    ts = json.loads((HERE / "tasks.json").read_text())["tasks"]
+    ts = json.loads((HERE / "tasks.json").read_text(encoding="utf-8"))["tasks"]
     return [t for t in ts if (not split or t["split"] == split) and (not ids or t["id"] in ids)]
 
 
@@ -93,7 +93,12 @@ def run(args: argparse.Namespace) -> None:
             feats[f] = True
     config.set_ai_settings({"answer_blocks": feats})
 
-    key = Path("~/.config/tavotto-eval/opencode-go.key").expanduser().read_text().strip()
+    key = (
+        Path("~/.config/tavotto-eval/opencode-go.key")
+        .expanduser()
+        .read_text(encoding="utf-8")
+        .strip()
+    )
     cid, err, _ = ai_connections.add_connection(
         {"vendor": "opencode-go", "api_key": key, "model": "deepseek-v4.1-flash"}
     )
@@ -101,7 +106,9 @@ def run(args: argparse.Namespace) -> None:
         sys.exit(f"connection: {err}")
     proj = tmp / "proj"
     proj.mkdir()
-    (proj / "figs.py").write_text((HERE / "corpus" / "figs.py").read_text())
+    (proj / "figs.py").write_text(
+        (HERE / "corpus" / "figs.py").read_text(encoding="utf-8"), encoding="utf-8"
+    )
     w = pool.one_shot("figs.py", str(proj), "main")
     w.ensure_built()
     tasks = _tasks(args.split, set(args.ids.split(",")) if args.ids else None)
@@ -131,7 +138,7 @@ def run(args: argparse.Namespace) -> None:
     changeplan._CALL = spy
     path = HERE / "results" / f"{args.mode}-{time.strftime('%Y%m%d-%H%M%S')}.jsonl"
     path.parent.mkdir(exist_ok=True)
-    with path.open("a") as out:
+    with path.open("a", encoding="utf-8") as out:
         for rep in range(args.reps):
             for t in tasks:
                 last.clear()
@@ -259,9 +266,17 @@ def _option_pairs(r: dict) -> list[tuple[dict, dict]]:
 
 def report(args: argparse.Namespace) -> None:
     tasks = {t["id"]: t for t in _tasks(None, None)}
-    rows = [json.loads(line) for line in Path(args.file).read_text().splitlines() if line.strip()]
+    rows = [
+        json.loads(line)
+        for line in Path(args.file).read_text(encoding="utf-8").splitlines()
+        if line.strip()
+    ]
     plain = (
-        [json.loads(line) for line in Path(args.plain).read_text().splitlines() if line.strip()]
+        [
+            json.loads(line)
+            for line in Path(args.plain).read_text(encoding="utf-8").splitlines()
+            if line.strip()
+        ]
         if args.plain
         else []
     )
@@ -460,7 +475,7 @@ def report(args: argparse.Namespace) -> None:
     text = json.dumps(res, ensure_ascii=False, indent=1)
     print(text)
     if args.out:
-        Path(args.out).write_text(text + "\n")
+        Path(args.out).write_text(text + "\n", encoding="utf-8")
 
 
 def guard_verdict(cur: dict, prev: dict | None) -> dict:
@@ -489,12 +504,12 @@ def guard_verdict(cur: dict, prev: dict | None) -> dict:
 
 
 def guard(args: argparse.Namespace) -> None:
-    cur = json.loads(Path(args.report).read_text())
-    prev = json.loads(Path(args.prev).read_text()) if args.prev else None
+    cur = json.loads(Path(args.report).read_text(encoding="utf-8"))
+    prev = json.loads(Path(args.prev).read_text(encoding="utf-8")) if args.prev else None
     text = json.dumps(guard_verdict(cur, prev), ensure_ascii=False, indent=1)
     print(text)
     if args.out:
-        Path(args.out).write_text(text + "\n")
+        Path(args.out).write_text(text + "\n", encoding="utf-8")
 
 
 def _ctx_from(answer: dict | None):
@@ -510,7 +525,11 @@ def rescore(args: argparse.Namespace) -> None:
     """规整改了之后：拿存下的模型原样输出（`raw.answer`）重新过一遍 `answerblocks.clean`，写一份新结果——不再调模型。"""
     from tavotto.engine import answerblocks as ab
 
-    rows = [json.loads(line) for line in Path(args.file).read_text().splitlines() if line.strip()]
+    rows = [
+        json.loads(line)
+        for line in Path(args.file).read_text(encoding="utf-8").splitlines()
+        if line.strip()
+    ]
     for r in rows:
         raw = _raw_answer(r)
         if r.get("ok") and isinstance(raw, dict):
@@ -539,7 +558,9 @@ def rescore(args: argparse.Namespace) -> None:
             if answer:
                 r["reply"] = md
     out = Path(args.out or str(args.file).replace(".jsonl", "-rescored.jsonl"))
-    out.write_text("".join(json.dumps(r, ensure_ascii=False) + "\n" for r in rows))
+    out.write_text(
+        "".join(json.dumps(r, ensure_ascii=False) + "\n" for r in rows), encoding="utf-8"
+    )
     print(out)
 
 
