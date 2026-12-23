@@ -6268,7 +6268,7 @@ export async function getChangePlan(planId: string): Promise<ChangePlanView> {
 }
 
 /** 出方案的宿主（后端闭集；其它 / 缺省都当 `other`） */
-export type AgentHost = 'codex' | 'claude_code' | 'other'
+export type AgentHost = 'codex' | 'claude_code' | 'other' | 'builtin'
 
 /** 桌面发现的 Agent 建议（`GET /api/change-plans?agent=1` 的一行，最小字段） */
 export interface AgentPlanRef {
@@ -7516,6 +7516,8 @@ export interface AiHistoryEntry {
   changed: boolean
   /** 这一轮写过排版文件（脚本可以没动）；老后端没有 */
   layout_written?: boolean
+  /** 脚本没动，但这一轮改了它的运行参数且没撤掉 */
+  run_settings_written?: boolean
   /** 这一轮导出过的文件；老后端没有 */
   exports?: AiExport[]
   status: string
@@ -7592,6 +7594,8 @@ export interface AiRunRequest {
   gid?: string | null
   label?: string | null
   overrides?: unknown[]
+  /** 发起时那张图的对象 id；内置助手的建议卡出给它 */
+  panel?: string
   model?: string | null
   effort?: string | null
   scope?: string
@@ -7766,6 +7770,8 @@ export interface AiTaskSummary {
   stage?: { step: 'read' | 'write' | 'verify'; round: number } | null
   /** 这一轮助手写过项目里的排版文件（脚本可以一行没动）；没有写过时没有这个键 */
   layout_written?: boolean
+  /** 脚本没动，但这一轮改了它的运行参数且没撤掉 */
+  run_settings_written?: boolean
   /** 这一轮导出过的文件；老后端没有 */
   exports?: AiExport[]
   /** 收尾时：自动修正了几轮（0 = 一次就过了检查）；老后端没有 */

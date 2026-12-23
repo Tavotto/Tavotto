@@ -3531,6 +3531,15 @@ def agent_plan_settled(plan: dict) -> bool:
     return bool(plan.get("applied") or plan.get("agent_applied"))
 
 
+def recent_plans(project: str) -> list[dict]:
+    """这个项目里没过期的方案（不论谁出的）。"""
+    try:
+        children = [c for c in _project_dir(project).iterdir() if c.is_dir() and not c.is_symlink()]
+    except (OSError, ValueError):
+        return []
+    return [p for p in (load(project, c.name) for c in children if PLAN_ID.match(c.name)) if p]
+
+
 def list_agent_plans(project: str) -> list[dict]:
     """这个项目里桌面该出卡的 Agent 方案（ADR 0217 §五）：绑定会话出的（带 `agent.panel`）、没过期、没落定；最新的在前，最多 `MAX_PLANS_PER_PROJECT` 份。
     只给最小字段——卡片的内容再按 id 读完整方案。"""
@@ -3561,7 +3570,7 @@ def list_agent_plans(project: str) -> list[dict]:
                 "panel": agent["panel"],
                 "layout": agent.get("layout"),
                 "host": agent.get("host")
-                if agent.get("host") in ("codex", "claude_code")
+                if agent.get("host") in ("codex", "claude_code", "builtin")
                 else "other",
                 "created": agent.get("at") if isinstance(agent.get("at"), (int, float)) else 0,
                 "todos": len(todos) if isinstance(todos, list) else 0,
