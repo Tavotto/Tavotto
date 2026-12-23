@@ -66,10 +66,10 @@ def pro_required_result(locale: str | None = "zh") -> dict:
             f"Drawing a whole diagram from scratch is a {brand.PRO_NAME} feature; "
             "adding arrows, text, shapes and frames, and editing existing objects remain free."
             if en
-            else f"从零绘制整张机理图是{brand.PRO_NAME}功能；添加箭头、文字、形状与示意图框，以及修改已有对象仍然免费。"
+            else f"从零绘制整张机理图是 {brand.PRO_NAME} 功能；添加箭头、文字、形状与示意图框，以及修改已有对象仍然免费。"
         ),
         "learn_more": {
-            "label": f"Learn about {brand.PRO_NAME}" if en else f"了解{brand.PRO_NAME}",
+            "label": f"Learn about {brand.PRO_NAME}" if en else f"了解 {brand.PRO_NAME}",
             "url": brand.premium_page_url(locale),
         },
     }
