@@ -1042,7 +1042,7 @@
       "linewidth": "線寬"
     },
     "canvasFollows": "此畫布跟隨",
-    "canvasUnbound": "此畫布未跟隨任何樣式",
+    "canvasUnbound": "未跟隨樣式",
     "modeLabel": "樣式範圍",
     "modeCanvas": "畫布",
     "modeFigure": "單張圖",
@@ -1617,7 +1617,7 @@
         "invalid_value": "有引數的值無效",
         "unknown": "指令碼的引數剖析器不接受這些引數"
       },
-      "errorFull": "完整錯誤輸出",
+      "errorFull": "技術資訊",
       "errorTruncated": "內容過長，僅保留最後一部分。",
       "noFigureWhy": "執行結束時沒有開啟的 Figure。",
       "failedFigures": "未能產生的圖：{{names}}。其餘的圖可照常編輯。",
@@ -2341,8 +2341,7 @@
     "scheme": "配色方案",
     "search": "搜尋配色方案",
     "noMatch": "沒有相符的配色方案",
-    "notChosen": "尚未選擇配色方案",
-    "intro": "選擇配色方案後，同名的組別在每張圖中都會使用相同的顏色；之後切換方案，各組別與顏色的對應關係維持不變。",
+    "original": "原圖配色",
     "groupFits": "適合此畫布",
     "groupMore": "更多",
     "styleBadge": "樣式",

@@ -2307,6 +2307,50 @@
     ],
     "additionalProperties": false
    }
+  },
+  {
+   "name": "tavotto_project_journal",
+   "title": "项目目标期刊（查 / 设）",
+   "description": "查或设整页排版的目标期刊（同桌面「选期刊」）：status 只读；set 写入并把页宽跟到该刊栏宽，可撤销。不改图里的字号线宽字体；改单张图用 tavotto_make_journal_ready 或 tavotto_fix_to_journal。",
+   "inputSchema": {
+    "type": "object",
+    "properties": {
+     "project_path": {
+      "type": "string",
+      "description": "项目目录（排版在它的 tavottofile/ 里）。"
+     },
+     "layout": {
+      "type": "string",
+      "description": "排版名（tavottofile/<名>.json 的 <名>）。"
+     },
+     "canvas_id": {
+      "type": "string",
+      "description": "多页排版里的哪一页；不给 = 当前页。"
+     },
+     "mode": {
+      "type": "string",
+      "enum": [
+       "status",
+       "set"
+      ],
+      "description": "status 看现在按哪本刊；set 设目标期刊。"
+     },
+     "journal_id": {
+      "type": "string",
+      "description": "内置期刊库的期刊：直接写 id、全名或常见缩写即可（如 Nature、Nat Commun；不分大小写与标点），唯一命中就用，回包写出解析到的 journal_resolved.id；多个命中回 journal_ambiguous + 候选。等于中性底规范 + 该期刊的覆盖，不能与 profile_id / journal 同时给。"
+     },
+     "base_revision": {
+      "type": "string",
+      "description": "set 用（可选）：status 回的值；排版变了就不写。"
+     }
+    },
+    "required": [
+     "mode",
+     "project_path",
+     "layout"
+    ],
+    "additionalProperties": false
+   }
   }
  ]
 }

@@ -410,3 +410,73 @@ test('canvas PDF export adds an annotation layer and a text attachment', {
     rmSync(project, { recursive: true, force: true })
   }
 })
+
+test('opens an Origin project from the document menu and reopens its editable panel', {
+  tag: '@feature:assets.origin-opju',
+}, async ({ app, page }) => {
+  test.setTimeout(180_000)
+  const project = mkdtempSync(path.join(os.tmpdir(), 'tavotto-origin-open-'))
+  let instance: Awaited<ReturnType<typeof app>> | undefined
+  try {
+    instance = await app({ figures: project })
+    await page.goto(instance.baseURL)
+    await waitForDocumentReady(page)
+    const addCanvas = page.locator('[data-new-canvas-tab]')
+    await expect(addCanvas).toHaveCount(1)
+    await addCanvas.click()
+    const tabs = page.locator('[data-canvas-tab]')
+    await expect(tabs).toHaveCount(2)
+    const canvases = await tabs.evaluateAll(nodes => nodes.map(node => ({ id: node.getAttribute('data-canvas-tab'), objects: [] })))
+    const activeCanvasId = await page.locator('[data-canvas-tab][data-active]').getAttribute('data-canvas-tab')
+    const checkpoint = page.waitForResponse(r => {
+      if (r.request().method() !== 'POST' || !new URL(r.url()).pathname.startsWith('/api/versions/')) return false
+      const body = r.request().postDataJSON()
+      return body?.auto === true && Boolean(body.name) && !body.moment && body.doc?.schema === 3
+    })
+    await page.locator('[data-document-menu]').click()
+    const choosing = page.waitForEvent('filechooser')
+    await page.getByRole('menuitem', { name: /打开 Origin 图|Open Origin graph/ }).click()
+    const chooser = await choosing
+    const imported = page.waitForResponse(r =>
+      new URL(r.url()).pathname === '/api/assets/import' && r.request().method() === 'POST', { timeout: 90_000 })
+    const rendering = page.waitForRequest(r =>
+      new URL(r.url()).pathname === '/api/engine/render' && r.method() === 'POST' &&
+      r.postDataJSON()?.id === 'iris.svg', { timeout: 90_000 })
+    await chooser.setFiles(path.join(import.meta.dirname, '..', '..', 'tests', 'fixtures', 'origin', 'iris.opju'))
+    const reply = await imported
+    expect(reply.status()).toBe(201)
+    expect(existsSync(path.join(project, 'iris.svg'))).toBe(true)
+    const before = await checkpoint
+    expect(before.ok()).toBe(true)
+    const versionId = (await before.json()).version?.id
+    expect(versionId).toMatch(/\S/)
+    const backup = new URL(before.url())
+    backup.pathname += `/${encodeURIComponent(versionId)}`
+    const model = (await rendering).postDataJSON().chart.model
+    expect(model.series.filter((s: { kind: string }) => s.kind === 'band')).toHaveLength(1)
+    expect(model.texts[0].text).toBe('r = 0.87')
+    const drawn = page.locator('[data-canvas-stage] [data-object-id] [data-display="exact"]')
+    await expect(drawn).toBeVisible({ timeout: 60_000 })
+    const object = page.locator('[data-canvas-stage] [data-object-id]:visible')
+    await expect(object).toHaveCount(1)
+    await object.dblclick()
+    const note = page.getByRole('treeitem').filter({ hasText: 'r = 0.87' })
+    await note.click({ timeout: 30_000 })
+    const input = page.locator('[data-gid="fig.texts_0"][data-prop="text"] [data-rich-text="field"]')
+    await input.fill('Pearson correlation for 150 observations: r = 0.87')
+    await input.press('Enter')
+    await expect.poll(async () => (await object.textContent())?.includes('Pearson correlation for 150 observations: r = 0.87'), { timeout: 60_000 }).toBe(true)
+    await page.keyboard.press('Escape')
+    await flushProjectLayout(page)
+    await page.reload()
+    await waitForDocumentReady(page)
+    await expect(drawn).toBeVisible({ timeout: 60_000 })
+    // Read the durable version after saving and reloading the upgraded project.
+    const saved = await page.request.get(backup.toString())
+    expect(saved.ok()).toBe(true)
+    expect((await saved.json()).doc).toMatchObject({ schema: 3, canvases, activeCanvasId })
+  } finally {
+    await instance?.stop()
+    rmSync(project, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 })
+  }
+})

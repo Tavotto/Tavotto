@@ -61,6 +61,7 @@ describe('复原脚本时换了项目', () => {
     const status = useUiStore.getState().status as { key?: string } | null
     expect(status?.key).toBe('engine.scriptEditNotDurable')
     expect(useUiStore.getState().statusTone, '没确认落盘是提醒，不打 ✓').toBe('info')
+    expect(useUiStore.getState().statusSticky, '没确认落盘的提醒不自己走').toBe(true)
     expect(useRenderStore.getState().byKey['b.py']?.stale).toBe(true)
   })
 

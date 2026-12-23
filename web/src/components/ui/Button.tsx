@@ -35,6 +35,10 @@ const SPINNER: Record<Size, IconSizeStep> = {
   'icon-xs': 'sm',
 }
 
+// 文字用 `-webkit-text-fill-color` 藏（不动 `color`，转圈照旧跟按钮字色）、元素子节点用透明度藏；
+// 两种都不把内容移出无障碍树，按钮的可读名称不变
+const BUSY_OVERLAY = '[-webkit-text-fill-color:transparent] [text-shadow:none] [&>:not([data-busy-spinner])]:opacity-0'
+
 export const Button = forwardRef<HTMLButtonElement, ButtonProps>(function Button(
   {
     className,
@@ -74,6 +78,8 @@ export const Button = forwardRef<HTMLButtonElement, ButtonProps>(function Button
 
   // 有 loadingLabel 时把两份文案叠在同一个网格单元里：
   // 宽度取两者较大值，切换忙碌态不会让按钮（以及它旁边的东西）跳一下
+  // 没给 loadingLabel 的忙碌态：原内容原地留着占位、只是看不见（仍是可读名称），转圈叠在正中——按钮宽度不变
+  const overlay = busy && !loadingLabel
   const content = loadingLabel ? (
     <span className="grid place-items-center">
       <span
@@ -99,8 +105,12 @@ export const Button = forwardRef<HTMLButtonElement, ButtonProps>(function Button
     </span>
   ) : (
     <>
-      {busy && <Spinner size={ICON_SIZE[SPINNER[size]]} />}
       {children}
+      {overlay && (
+        <span data-busy-spinner className="absolute inset-0 grid place-items-center">
+          <Spinner size={ICON_SIZE[SPINNER[size]]} />
+        </span>
+      )}
     </>
   )
 
@@ -118,7 +128,8 @@ export const Button = forwardRef<HTMLButtonElement, ButtonProps>(function Button
       // 层级的稳定判据（「这一屏有几颗主按钮」之类的用例认它，不认类名）
       data-variant={variant}
       onClick={handleClick}
-      className={buttonClass({ variant, size, active, className })}
+      data-busy-overlay={overlay || undefined}
+      className={buttonClass({ variant, size, active, className: overlay ? cn('relative', BUSY_OVERLAY, className) : className })}
       {...props}
       {...(disabled && !busy && disabledReason ? { title: disabledReason, 'aria-description': disabledReason } : {})}
     >

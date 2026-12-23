@@ -7,7 +7,7 @@ import { cn } from '@/lib/utils'
 import type { LicenseStatus } from '@/lib/api'
 import { licenseHas } from '@/store/licenseStore'
 import { ICON_SIZE, IconSlot } from '../ui/Icon'
-import { LayoutGrid, ListChecks, MessageSquare, Sparkles, Upload } from '../ui/icons'
+import { LayoutGrid, ListChecks, MessageSquare, Paintbrush, Sparkles, Upload } from '../ui/icons'
 import { FieldGroup, FormSection } from '../ui/FormSection'
 import * as RT from '@radix-ui/react-tooltip'
 import { SCENE_H, SCENE_W } from '@/lib/quickLayoutDemo'
@@ -30,6 +30,7 @@ const FEATURES: { key: string; id: string; Icon: typeof Sparkles; scene?: Scene 
   { key: 'hosted-ai', id: 'agent', Icon: Sparkles },
   { key: 'quick-layout', id: 'quickLayout', Icon: LayoutGrid, scene: { Comp: QuickLayoutScene, w: SCENE_W, h: SCENE_H } },
   { key: 'change-plan-rerun', id: 'annotate', Icon: MessageSquare },
+  { key: 'style-brush', id: 'brush', Icon: Paintbrush },
   { key: 'submission-pack', id: 'submission', Icon: ListChecks },
   { key: 'review-plus', id: 'review', Icon: Upload },
 ]

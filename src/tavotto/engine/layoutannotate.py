@@ -67,6 +67,19 @@ ERROR_CODES = (
 )
 
 
+#: 标注条目的写法说明（给内置助手看；插件 `server._LAYOUT_ITEMS` 是另一份字面量，`test_agent_layout_tools` 钉两份一致）
+ITEMS_DOC = (
+    "要加的元素（场景描述，不是坐标）。每项 {kind, name, …}：kind ∈ arrow / text / shape / bracket / connector / box；"
+    "位置一律写锚点 {anchor: {data|element|panel|item: …}, offset_mm?}——"
+    "data = {panel, axes, x, y}（数据坐标，引擎从这次导出实测）、element = {panel, gid, point}（场景里的元素）、"
+    "panel = {id, point}（子图框的方位点 nw/n/ne/w/center/e/sw/s/se）、item = {name, point}（本批里另一个元素）。"
+    "box 例：{kind: box, name: frame, fit: [{panel: {id: P1}}], padding_mm: 1.5}（fit 是目标列表，每个目标是单键对象）。"
+    'shape 例：{kind: shape, name: star1, shape: star, at: {anchor: {panel: {id: P1, point: nw}}, offset_mm: [8, 8]}, size_mm: [6, 6], fill: "#FFDE00", stroke: false, rotationDeg: 20}'
+    "（shape 取 rect / ellipse / triangle / diamond / polygon / star；polygon、star 的 sides 3–12，star 的 starRatio 0.05–0.95，rotationDeg −360–360）。"
+    "显著性星号 / n.s. / p 值 / n 必须写 provenance: user（用户说的）或 data（数据里算出来的），否则整批要用户确认。"
+)
+
+
 class LayoutError(Exception):
     def __init__(self, code: str, **detail: object) -> None:
         assert code in ERROR_CODES, code
@@ -477,6 +490,9 @@ def _persisted_anchor(name: str, solved: dict, refs: dict) -> dict | None:
         entry = {"role": rec.get("role"), kind: spec}
         if rec.get("offset_mm") not in (None, [0.0, 0.0], [0, 0]):
             entry["offset_mm"] = rec["offset_mm"]
+        # 单落点的要记贴锚点的是哪个方位点：引线跟随缩放子图时按它反推原来指着哪
+        if rec.get("role") == "at" and isinstance(rec.get("attach"), str):
+            entry["attach"] = rec["attach"]
         if isinstance(rec.get("identity"), str):
             entry["identity"] = rec["identity"]
         roles.append(entry)
@@ -600,6 +616,7 @@ def commit(
     fingerprint: str | None = None,
     canvas_id: str | None = None,
     profile: dict | None = None,
+    before_write: Callable[[], None] | None = None,
 ) -> dict:
     """服务端重新求解、重新核对，复述摘要对得上才写；只追加对象。回 `{revision, added, undo_token, plan}`。"""
     lay = open_layout(project, name)
@@ -615,7 +632,7 @@ def commit(
     def append(target: dict) -> None:
         target.setdefault("objects", []).extend(plan["objects"])
 
-    after, token = write_canvas(project, name, lay, canvas.get("id"), append)
+    after, token = write_canvas(project, name, lay, canvas.get("id"), append, before_write)
     return {
         "written": True,
         "revision": after,
@@ -625,18 +642,32 @@ def commit(
     }
 
 
-def write_canvas(project: str | Path, name: str, lay: Layout, canvas_id, mutate) -> tuple[str, str]:
+def write_canvas(
+    project: str | Path,
+    name: str,
+    lay: Layout,
+    canvas_id,
+    mutate,
+    before_write: Callable[[], None] | None = None,
+) -> tuple[str, str]:
     """在文档锁里改一张画布并落盘：再核修订号 → 读正文 → `mutate(画布)` → 校验 → **先**存撤销副本 → 原子替换排版。
-    回 `(新修订号, undo_token)`。追加（`commit`）与补丁（`vectoredit.commit`）共用这一段，锁 / 撤销 / 冲突判据只有一份。"""
+    回 `(新修订号, undo_token)`。追加（`commit`）与补丁（`vectoredit.commit`）共用这一段，锁 / 撤销 / 冲突判据只有一份。
+
+    `before_write` 在锁里、落任何盘之前调一次，抛异常就什么都不写：`commit` 要重量子图（可能很久），期间用户停了任务的
+    调用方在这里再查一次。"""
 
     def build(doc: dict) -> None:
         mutate(_canvas(doc, canvas_id))  # 只原地改；mutate 的返回值（如列表推导）一律不当作替换文档
 
-    return write_document(project, name, lay, build)
+    return write_document(project, name, lay, build, before_write)
 
 
 def write_document(
-    project: str | Path, name: str, lay: Layout, build: Callable[[dict], dict | None]
+    project: str | Path,
+    name: str,
+    lay: Layout,
+    build: Callable[[dict], dict | None],
+    before_write: Callable[[], None] | None = None,
 ) -> tuple[str, str]:
     """`write_canvas` 的整份文档版本（版本时间线「恢复」要换整份项目 / 盖一张画布，ADR 0248 第 4 期）：
 
@@ -659,6 +690,8 @@ def write_document(
         documents.validate_document(doc)
         data = atomicio.dumps_json(doc, indent=1)
         after = atomicio.revision_of(data)
+        if before_write is not None:
+            before_write()
         # 撤销副本**先**落盘，再换排版文件：副本存不下（数据目录只读、磁盘满）就不写——不交出一次没有撤销的写入
         try:
             token = _save_undo(Path(project), name, before, lay.revision, after)

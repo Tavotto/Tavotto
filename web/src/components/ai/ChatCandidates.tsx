@@ -1,4 +1,5 @@
 import { useEffect, type ReactNode } from 'react'
+import { MiddleEllipsis } from '@/components/ui/MiddleEllipsis'
 import { useTranslation } from 'react-i18next'
 import { Button } from '@/components/ui/Button'
 import { CandidateStage } from '@/components/datastudio/CandidateStage'
@@ -90,8 +91,8 @@ export function ChatCandidates({ item, chatKey, active, fallback }: { item: Hand
 
   return (
     <div data-ai-data-chat-item="handoff" data-ai-data-chat-cards className="flex flex-col gap-2.5 rounded-lg border border-border bg-surface p-2.5 text-base">
-      <p className="truncate text-sm text-ink-3" title={item.file.path}>
-        {item.file.sheet ? t('dataChat.fileSheet', { path: item.file.path, sheet: item.file.sheet }) : item.file.path}
+      <p className="min-w-0 text-sm text-ink-3" title={item.file.path}>
+        <MiddleEllipsis text={item.file.sheet ? t('dataChat.fileSheet', { path: item.file.path, sheet: item.file.sheet }) : item.file.path} kind="path" title={false} />
       </p>
       {pending || ready ? (
         <CandidateStage
