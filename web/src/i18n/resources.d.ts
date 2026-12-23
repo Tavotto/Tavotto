@@ -93,6 +93,7 @@ export default interface Resources {
         },
         "tuneDown": "减小",
         "tuneSample": "字",
+        "tuneStop": "取消预览",
         "tuneUp": "增大",
         "useColormap": "把色条的色带换成 {{name}}",
         "usePalette": "把配色换成 {{name}}（{{colors}}）",
@@ -789,6 +790,10 @@ export default interface Resources {
         "showDone": "查看素材",
         "stop": "停止"
       },
+      "blocks": {
+        "lead_other": "这张工作表里有 {{count}} 块数据可以绘图，请选择一块。",
+        "row": "数据块"
+      },
       "candidate": {
         "bar_err": {
           "title": "柱 + 误差棒",
@@ -1000,6 +1005,7 @@ export default interface Resources {
         "reconnect": "重新连接"
       },
       "list": {
+        "blocks_other": "{{count}} 块数据",
         "connect": "连接数据文件夹",
         "empty": "项目里还没有数据文件",
         "fileMeta": "{{rows}} 行 · {{columns}} 列",
@@ -1132,6 +1138,11 @@ export default interface Resources {
         "label": "目的",
         "relationship": "看关系",
         "trend": "看趋势"
+      },
+      "reading": {
+        "columns": "恢复初始选列",
+        "first_result": "以「{{column}}」为纵轴",
+        "groups": "每列是一组"
       },
       "reason": {
         "all_candidates_rejected": "备选都没通过检查。",
@@ -8847,6 +8858,7 @@ export default interface Resources {
         "removeEntry": "移除条目",
         "title": "图例区域（重算后的条目跟随各自的系列）"
       },
+      "manualBinning": "柱高对应下方矩阵数值，修改单元格即可调整。",
       "matrixCells": "矩阵（{{rows}} 行 × {{cols}} 列）",
       "matrixColumn": "列",
       "matrixRow": "行",
@@ -9501,7 +9513,8 @@ export default interface Resources {
       "stale": "脚本已更新",
       "stop": "停止",
       "stopHint": "停止本次构建，之后可重新运行。",
-      "stopped": "已停止"
+      "stopped": "已停止",
+      "tunePreview": "预览，尚未应用"
     },
     "pathfinder": {
       "blockedEmbedded": "在这里用不了，请在 Tavotto 桌面版或浏览器里打开",

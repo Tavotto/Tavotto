@@ -5,7 +5,7 @@ from xml.etree import ElementTree as ET
 
 import pytest
 
-from support.origin_http import read_origin_copy
+from support.origin_http import post_origin_copy, read_origin_copy
 from tavotto.engine import opju, originaxisstyle, originchart, originwrite
 from test_chart_native_api import NS, project as native_project
 
@@ -112,6 +112,7 @@ def _save(client, body, hot):
         ("HorBox", "Graph2", "y", (5, 0)),
         ("BoxHist", "Graph2", "y", (7, 0)),
         ("Gantt", "Graph1", "x", (6, 5)),
+        ("gpyramid", "Graph2", "y", (16, 17)),
         ("RngLabelsHisto", "Graph1", "y", (5, 5)),
         ("TriContourNoLine", "Graph1", "y", (5, 5)),
     ],
@@ -124,7 +125,7 @@ def test_shared_tick_edits_match_native_visible_marks_and_replay(project, name, 
     gid = "axes_0." + dim + "ticks"
     axis = body["chart"]["model"]["axes"][0]
     assert axis["tick_marks"][dim + "_major"]["color"] == "spine"
-    if name in ("HorBox", "BoxHist", "Gantt"):
+    if name in ("HorBox", "BoxHist", "Gantt", "gpyramid"):
         # Gantt's lower bound maps to the top edge. The first population
         # panel has a reversed X scale, putting the upper bound on the left.
         side = "bottom" if name == "Gantt" else "left"
@@ -190,7 +191,9 @@ def test_archived_tick_controls_upgrade_only_on_preview_and_retain_user_edits(
     assert (root / body["id"]).read_bytes() == original
 
 
-@pytest.mark.parametrize("name,page,side", [("Gantt", "Graph1", "top")])
+@pytest.mark.parametrize(
+    "name,page,side", [("Gantt", "Graph1", "top"), ("gpyramid", "Graph2", "bottom")]
+)
 def test_bound_tick_inks_follow_the_displayed_spine_after_axis_reversal(project, name, page, side):
     client, _ = project
     raw = (FIXTURES / (name + ".opju")).read_bytes()
@@ -211,3 +214,124 @@ def test_bound_tick_inks_follow_the_displayed_spine_after_axis_reversal(project,
     marks = cold["chart"]["model"]["axes"][0]["tick_marks"]
     assert marks["x_major"]["color"] == marks["x_minor"]["color"] == "spine"
     assert _render(client, cold)["svg"] == hot["svg"]
+
+
+def _waterfall_open(client, name, raw):
+    response = client.post(f"/api/assets/import?name={name}.opju", data=raw)
+    assert response.status_code == 201, response.get_json()
+    asset = response.get_json()
+    return asset["id"], asset["imported_chart"]
+
+
+def _waterfall_save(client, file, panel, patches):
+    from test_chart_native_api import _render
+
+    hot = _render(client, panel["chart"], patches, file=file)
+    response = post_origin_copy(
+        client, file, panel, chart=panel["chart"], patches=patches, render=hot
+    )
+    return hot, response
+
+
+@pytest.mark.parametrize(
+    "name,counts,centres,rulings",
+    [
+        ("3DXRD", [6], [(198.8, 472.1)], [(328.87, 453.70)]),
+        (
+            "3DXRDBW",
+            [6, 6, 3],
+            [(192.5, 455.6), (123.9, 361.1), (523.9, 471.9)],
+            [(272.23, 468.02), (476.21, 377.46), (141.09, 254.19), (493.64, 463.40)],
+        ),
+        (
+            "glStackedLineSymb",
+            [13, 5, 5],
+            [(117.2, 391.0), (696.7, 265.2), (369.4, 427.2)],
+            [(186.52, 390.93), (664.74, 229.27), (467.84, 375.71)],
+        ),
+    ],
+)
+def test_waterfall_scales_reopen_on_viewer_rulings(project, name, counts, centres, rulings):
+    import numpy as np
+
+    from test_chart_native_api import NUMBER, _render
+
+    client, _ = project
+    raw = (FIXTURES / (name + ".opju")).read_bytes()
+    file, panel = _waterfall_open(client, name, raw)
+    patches = panel["overrides"].copy()
+    colors = ("#E30016", "#00A02A", "#1333EC")
+    owners = [f"axes_0.{dim}ticks" for dim in "xyz"[: len(counts)]]
+    for i, gid in enumerate(owners):
+        changes = dict(
+            color=colors[i],
+            axline_color=colors[i],
+            fontsize=16 + 2 * i,
+            length=9 + i,
+            minor_length=4 + i,
+            width=1.5,
+            axline_width=1.5,
+        )
+        patches.extend(dict(gid=gid, prop=k, value=v) for k, v in changes.items())
+    hot, response = _waterfall_save(client, file, panel, patches)
+    assert response.status_code == 201, response.get_json()
+    info = response.get_json()
+    saved = read_origin_copy(info)
+    assert saved.count(b"=j-1") == raw.count(b"=j-1")
+    other, cold = _waterfall_open(client, name + "Copy", saved)
+    for key in ("dataset", "column_metadata"):
+        assert cold["chart"]["model"][key] == panel["chart"]["model"][key]
+    replay = _render(client, cold["chart"], cold["overrides"], file=other)
+    assert replay["svg"] == hot["svg"]
+
+    # Origin Viewer 10.4 Copy Page of these edited files, measured in page
+    # points. Sample the coloured centreline and the second label's ink box
+    # independently of Tavotto's projected tick hit paths.
+    svg = ET.fromstring(hot["svg"])
+    size = np.array(list(map(float, svg.get("viewBox").split()[2:])))
+    paths = svg.find(".//*[@id='axes_0.artists_0-axes']")
+    painted = [p for p in paths if any(c in p.get("style").upper() for c in colors)]
+    for path, expected in zip(painted, rulings, strict=True):
+        line = np.array(list(map(float, NUMBER.findall(path.get("d"))))).reshape(2, 2)
+        assert np.linalg.norm(line.mean(0) - expected) < 1
+    elements = {e["gid"]: e for e in hot["manifest"]["elements"]}
+    assert {g for g in elements if g.endswith("ticks")} == set(owners)
+    for gid, count, expected in zip(owners, counts, centres, strict=True):
+        labels = elements[gid]["geometry"]["paths"]
+        assert len(labels) == count
+        points = np.array(labels[1]["points"]) * size
+        assert np.linalg.norm((points.min(0) + points.max(0)) / 2 - expected) < 1.5
+    if name == "3DXRD":
+        # Seven extra points of outward tick length move the title too.
+        assert (elements["axes_0.texts_0"]["anchor"][1] * size[1]) == pytest.approx(502.28, abs=2)
+
+
+def test_archived_waterfall_accepts_native_lengths_without_replacing_a_title_edit(
+    project, monkeypatch
+):
+    client, root = project
+    name = "3DXRD"
+    raw = (FIXTURES / (name + ".opju")).read_bytes()
+    reader = originchart.import_selected_page
+    with monkeypatch.context() as old:
+        old.setattr(
+            originchart,
+            "import_selected_page",
+            lambda *args, **kw: reader(*args, **{**kw, "native_spatial_ticks": False}),
+        )
+        file, panel = _waterfall_open(client, name, raw)
+    source = (root / file).read_bytes()
+    patches = [*panel["overrides"], dict(gid="axes_0.texts_0", prop="fontsize", value=20)]
+    _, response = _waterfall_save(client, file, panel, patches)
+    assert response.status_code == 409, response.get_json()
+    assert response.get_json()["code"] == "origin_copy_axis_layout", response.get_json()
+    delta = response.get_json()["params"]["floor_layout"]
+    assert dict(gid="axes_0.xticks", prop="length", value=2) in delta["patches"]
+    assert all(p["gid"] != "axes_0.texts_0" or p["prop"] != "fontsize" for p in delta["patches"])
+    (axis,) = panel["chart"]["model"]["axes"]
+    update = delta["axes"][axis["id"]].copy()
+    axis["depth_projection"]["camera"].update(update.pop("camera"))
+    axis.update(update)
+    _, saved = _waterfall_save(client, file, panel, patches + delta["patches"])
+    assert saved.status_code == 201, saved.get_json()
+    assert (root / file).read_bytes() == source

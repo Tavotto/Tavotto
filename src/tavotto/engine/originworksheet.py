@@ -615,6 +615,17 @@ def plan(raw, before, after, layout, *, depth_cells=None):
                     source, source_rows = upstream[alias]
                     set_cell(source, source_rows[row], value)
 
+    bubble_edits = {
+        views[key][0]: updates[views[key][0]]
+        for key in layout.get("bubble_weights", ())
+        if old[key] != new[key]
+    }
+    if bubble_edits:
+        from . import originxyz
+
+        for record, row, value in originxyz.source_edits(raw, bubble_edits):
+            set_cell(record, row, value)
+
     old_grids, new_grids = before.get("grids", {}), after.get("grids", {})
     if old_grids.keys() != new_grids.keys():
         raise OriginFormatError("Matrix membership has changed")

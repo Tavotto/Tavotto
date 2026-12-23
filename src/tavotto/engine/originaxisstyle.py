@@ -83,8 +83,20 @@ def scaled_font_preview(fields, defaults, archived, edits):
         if p["prop"] == "fontfamily" and p["value"] == origintext.INHERITED_FAMILY
     }
     updates = []
+    # Old projects used the Y size for depth labels as well. When the
+    # displayed value differs from the native Z size, offer that same size
+    # as an independent Z edit before saving the copy.
+    for gid in native.keys() - requested.keys():
+        if not gid.endswith(".zticks"):
+            continue
+        field = fields.get((gid, "fontsize"))
+        y_size = requested.get(gid.removesuffix(".zticks") + ".yticks")
+        if field and field[2] == "spatial_tick" and y_size is not None and y_size != native[gid]:
+            updates.append(make_patch(gid, "fontsize", field[1].nearest(y_size)))
     for gid, value in requested.items():
-        if gid not in native or not gid.endswith((".xticks", ".yticks", ".xlabel", ".ylabel")):
+        if gid not in native or not gid.endswith(
+            (".xticks", ".yticks", ".zticks", ".xlabel", ".ylabel")
+        ):
             continue
         field = fields.get((gid, "fontsize"))
         if field is None:
@@ -92,6 +104,11 @@ def scaled_font_preview(fields, defaults, archived, edits):
         _, control, encoding = field
         if encoding == "paired_tick":
             _, control, encoding = control
+        if encoding == "spatial_tick":
+            nearest = control.nearest(value)
+            if value != nearest:
+                updates.append(make_patch(gid, "fontsize", nearest))
+            continue
         if encoding == "scaled_points" and control[2] == "integer_points":
             scale, units = control[1], 1
         elif encoding == "text_format" and control is not None:

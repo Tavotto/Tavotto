@@ -15,7 +15,7 @@ import { dataFigureEpoch, overviewKeyOf, useDataFigureStore, type ConfirmKey, ty
 import { useDocumentStore } from '@/store/documentStore'
 import { useJournalCatalogStore } from '@/store/journalCatalogStore'
 import { useJournalV2Store } from '@/store/journalV2Store'
-import type { CellMode } from '@/lib/dataFigure'
+import { blockName, sheetRefOf, type CellMode } from '@/lib/dataFigure'
 import type { AiDataWide } from '@/lib/api'
 import { diffSuggestion } from '@/lib/dataUnderstanding'
 import { GroupSubsetSelect, groupSubsetOf } from './GroupSubsetSelect'
@@ -98,6 +98,8 @@ export function DataPanel() {
   const hasSubset = useDataFigureStore((s) => groupSubsetOf(s) != null)
   if (!selected) return null
   const ov = overviews[overviewKeyOf(selected, headerRows)]?.data ?? null
+  // 挑过一块：几块的清单在整张工作表那份概览里
+  const blocks = !group && selected.region ? overviews[overviewKeyOf(sheetRefOf(selected), headerRows)]?.data?.blocks : undefined
   // 合画：概览只有第一份的，行列数不代表整组，不显示
   const rows = !group && ov?.status === 'ok' ? ov.rows : null
   const cols = !group && ov?.status === 'ok' ? ov.columns : null
@@ -196,6 +198,19 @@ export function DataPanel() {
       </header>
       <UnderstandingNotice />
       <PrepareThread />
+      {blocks && selected.region && (
+        <div data-data-role="block" className="mb-1">
+          <Row label={rowLabel(t('dataFigureV2.blocks.row'))} labelWidth={LABEL_W}>
+            <Select
+              value={selected.region}
+              disabled={busy}
+              ariaLabel={t('dataFigureV2.blocks.row')}
+              onChange={(region) => useDataFigureStore.getState().select({ ...selected, region })}
+              options={blocks.map((b) => ({ value: b.region, label: blockName(b) }))}
+            />
+          </Row>
+        </div>
+      )}
       {journalCatalogUi() && (
         <div data-data-role="journal" className="mb-3 flex flex-col gap-1">
           <Row label={rowLabel(t('journal.title', { ns: 'dialogs' }))} labelWidth={LABEL_W}>

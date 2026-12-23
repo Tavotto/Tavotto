@@ -649,6 +649,16 @@
       "skip_other": "Don’t plot these {{count}} rows",
       "extract": "Use only the numbers inside"
     },
+    "blocks": {
+      "lead_one": "{{count}} table in this sheet can be plotted. Choose it to start.",
+      "lead_other": "{{count}} tables in this sheet can be plotted. Choose one to start.",
+      "row": "Table"
+    },
+    "reading": {
+      "groups": "Each column is a group",
+      "first_result": "“{{column}}” as the y-axis",
+      "columns": "Restore initial columns"
+    },
     "variant": {
       "split": "Grouped by file + “{{column}}”",
       "by_file": "Grouped by file only"
@@ -849,6 +859,8 @@
       "fileMeta": "{{rows}} rows · {{columns}} columns",
       "sheets_one": "{{count}} sheet",
       "sheets_other": "{{count}} sheets",
+      "blocks_one": "{{count}} table",
+      "blocks_other": "{{count}} tables",
       "unsure": "Not sure",
       "unreadable": "Can’t read",
       "unread": "Not read",
@@ -1252,6 +1264,7 @@
       "confirm": "Confirm",
       "usePalette": "Switch the colors to {{name}} ({{colors}})",
       "useColormap": "Switch the colorbar colormap to {{name}}",
+      "tuneStop": "Stop preview",
       "tuneSample": "Aa",
       "tuneDown": "Decrease",
       "tuneUp": "Increase",

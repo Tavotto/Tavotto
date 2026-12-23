@@ -797,6 +797,7 @@ def compose_native_scene(
     roles = scaffold.get("roles", {})
     axes_roles = [f"axes:{cfg['id']}" for cfg in model["axes"]]
     role_axes = {f"series:{sr['id']}": f"axes:{sr['axes']}" for sr in model["series"]}
+    role_axes.update({f"table:{item['id']}": axes_roles[0] for item in model.get("tables", [])})
     if not set(axes_roles).issubset(roles) or not all(r.get("primary_gid") for r in roles.values()):
         raise ComposeError("compose_fragment_invalid", "native ownership roles")
     # N4 legend 合同（R1 防线）：绑定声明了 legend role 而脚手架没产出它时，
@@ -842,8 +843,18 @@ def compose_native_scene(
         for item in binding.get("legend", []) or []
     ]
     targets.extend(legend_targets)
+    projected_axes = {ax["id"] for ax in model["axes"] if "depth_projection" in ax}
+    # Both ordinate scales project onto the same camera. Their silhouettes
+    # must interleave across the two sets of source slots when the view rotates.
+    projected_hosts = {
+        ax["id"]: ax.get("right_y_of", ax["id"])
+        for ax in model["axes"]
+        if ax.get("right_y_of", ax["id"]) in projected_axes
+    }
     ordered = {
-        f"series:{sr['id']}" for sr in model["series"] if "zorder" in sr.get("row_groups", {})
+        f"series:{sr['id']}"
+        for sr in model["series"]
+        if sr["axes"] in projected_hosts or "zorder" in sr.get("row_groups", {})
     }
     # Only unstyled, empty source slots on this axis can follow a declared
     # plane of independently ordered data plots. Real SVG content stays put.
@@ -854,8 +865,16 @@ def compose_native_scene(
         for sid in group
     )
     if ordered:
+        paint_axes = {
+            **role_axes,
+            **{
+                f"series:{sr['id']}": f"axes:{projected_hosts[sr['axes']]}"
+                for sr in model["series"]
+                if sr["axes"] in projected_hosts
+            },
+        }
         _order_empty_series_slots(
-            targets, parents, role_axes, _native_series_sequence(fragment, roles), ordered
+            targets, parents, paint_axes, _native_series_sequence(fragment, roles), ordered
         )
     scene_order = {node: i for i, node in enumerate(scene.iter())}
     targets.sort(key=lambda item: scene_order[item[1]])

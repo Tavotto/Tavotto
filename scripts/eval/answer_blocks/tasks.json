@@ -545,6 +545,10 @@
   {"id": "hr3", "split": "holdout", "cat": "relations", "fig": "RelPanels", "q": "两个子图的颜色统一吗？", "expect": ["relations"]},
   {"id": "hr4", "split": "holdout", "cat": "relations", "fig": "RelTwin", "q": "右边的纵轴看着有点怪，是哪里不对？", "expect": ["relations"]},
   {"id": "hr5", "split": "holdout", "cat": "relctl", "fig": "RelLegend", "q": "按 Nature 的要求逐项检查一下这张图", "expect": ["checks"], "standard": "nature"},
-  {"id": "hr6", "split": "holdout", "cat": "relctl", "fig": "RelPanels", "q": "这两个子图的坐标轴字号多大合适？", "expect": ["tune", "options", "checks", "text", "none"]}
+  {"id": "hr6", "split": "holdout", "cat": "relctl", "fig": "RelPanels", "q": "这两个子图的坐标轴字号多大合适？", "expect": ["tune", "options", "checks", "text", "none"]},
+  {"id": "hu1", "split": "holdout", "cat": "tune", "fig": "Growth", "q": "坐标轴标题和刻度的字号都想调一下，多大合适？", "expect": ["tune", "options"]},
+  {"id": "hu2", "split": "holdout", "cat": "tune", "fig": "Growth", "q": "图例的字想调小一点，多大比较好？", "expect": ["tune", "options"]},
+  {"id": "hu3", "split": "holdout", "cat": "tune", "fig": "RelPanels", "q": "两个子图的刻度字号想统一，多大合适？", "expect": ["tune", "options"]},
+  {"id": "hu4", "split": "holdout", "cat": "tunectl", "fig": "Growth", "q": "导出分辨率设多少 dpi 合适？", "expect": ["tune", "options", "checks", "text", "none", "fields", "journals"]}
 ]
 }

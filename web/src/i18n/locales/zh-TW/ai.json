@@ -618,6 +618,15 @@
       "skip_other": "不繪製這 {{count}} 列",
       "extract": "只使用其中的數字"
     },
+    "blocks": {
+      "lead_other": "這個工作表裡有 {{count}} 塊資料可以繪圖，請選擇一塊。",
+      "row": "資料塊"
+    },
+    "reading": {
+      "groups": "每一欄為一組",
+      "first_result": "以「{{column}}」為縱軸",
+      "columns": "恢復初始選欄"
+    },
     "variant": {
       "split": "依檔案 +「{{column}}」分組",
       "by_file": "僅依檔案分組"
@@ -817,6 +826,7 @@
       "heading": "資料",
       "fileMeta": "{{rows}} 列 · {{columns}} 欄",
       "sheets_other": "{{count}} 個工作表",
+      "blocks_other": "{{count}} 塊資料",
       "unsure": "不確定",
       "unreadable": "無法讀取",
       "unread": "未讀取",
@@ -1212,6 +1222,7 @@
       "confirm": "確認",
       "usePalette": "將配色改為 {{name}}（{{colors}}）",
       "useColormap": "把色條的色帶換成 {{name}}",
+      "tuneStop": "取消預覽",
       "tuneSample": "字",
       "tuneDown": "減小",
       "tuneUp": "增大",

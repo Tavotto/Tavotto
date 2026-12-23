@@ -644,6 +644,17 @@
       "skip_other": "Não desenhar estas {{count}} linhas",
       "extract": "Usar apenas os números contidos"
     },
+    "blocks": {
+      "lead_one": "{{count}} tabela desta planilha pode ser representada. Selecione-a para começar.",
+      "lead_many": "{{count}} tabelas desta planilha podem ser representadas. Selecione uma para começar.",
+      "lead_other": "{{count}} tabelas desta planilha podem ser representadas. Selecione uma para começar.",
+      "row": "Tabela"
+    },
+    "reading": {
+      "groups": "Cada coluna é um grupo",
+      "first_result": "“{{column}}” como eixo y",
+      "columns": "Colunas iniciais"
+    },
     "variant": {
       "split": "Agrupado por arquivo + “{{column}}”",
       "by_file": "Agrupado apenas por arquivo"
@@ -845,6 +856,9 @@
       "sheets_one": "{{count}} planilha",
       "sheets_many": "{{count}} planilhas",
       "sheets_other": "{{count}} planilhas",
+      "blocks_one": "{{count}} tabela",
+      "blocks_many": "{{count}} tabelas",
+      "blocks_other": "{{count}} tabelas",
       "unsure": "Não confirmado",
       "unreadable": "Ilegível",
       "unread": "Não lido",
@@ -1254,6 +1268,7 @@
       "confirm": "Confirmar",
       "usePalette": "Trocar as cores para {{name}} ({{colors}})",
       "useColormap": "Mudar o mapa de cores da barra de cores para {{name}}",
+      "tuneStop": "Parar prévia",
       "tuneSample": "Aa",
       "tuneDown": "Diminuir",
       "tuneUp": "Aumentar",

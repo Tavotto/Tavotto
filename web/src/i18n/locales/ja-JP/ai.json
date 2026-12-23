@@ -618,6 +618,15 @@
       "skip_other": "この {{count}} 行は描画しない",
       "extract": "含まれる数値のみを使用"
     },
+    "blocks": {
+      "lead_other": "このシートには作図できる表が {{count}} 個あります。1 つ選択してください。",
+      "row": "表"
+    },
+    "reading": {
+      "groups": "各列を 1 グループとする",
+      "first_result": "“{{column}}”を縦軸にする",
+      "columns": "最初の列に戻す"
+    },
     "variant": {
       "split": "ファイルと“{{column}}”でグループ分け",
       "by_file": "ファイルのみでグループ分け"
@@ -817,6 +826,7 @@
       "heading": "データ",
       "fileMeta": "{{rows}} 行 · {{columns}} 列",
       "sheets_other": "{{count}} 枚のシート",
+      "blocks_other": "{{count}} 個の表",
       "unsure": "未確定",
       "unreadable": "読み込み不可",
       "unread": "未読み込み",
@@ -1212,6 +1222,7 @@
       "confirm": "確定",
       "usePalette": "配色を {{name}}（{{colors}}）に変更",
       "useColormap": "カラーバーのカラーマップを {{name}} に変更",
+      "tuneStop": "プレビューをやめる",
       "tuneSample": "字",
       "tuneDown": "小さく",
       "tuneUp": "大きく",
