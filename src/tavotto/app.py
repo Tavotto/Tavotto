@@ -36,10 +36,12 @@ import urllib.parse
 import urllib.request
 import uuid
 import webbrowser
+from collections.abc import Callable
 from contextlib import contextmanager
 from logging.handlers import RotatingFileHandler
 from pathlib import Path
 from types import SimpleNamespace
+from typing import TYPE_CHECKING
 
 from flask import (
     Flask,
@@ -100,6 +102,7 @@ from .engine import (
     contactinbox as engine_contactinbox,
     contactsend as engine_contactsend,
     convertdeps as engine_convertdeps,
+    convertrun as engine_convertrun,
     convertwrite as engine_convertwrite,
     databinding as engine_databinding,
     datafigattach as engine_datafigattach,
@@ -198,6 +201,7 @@ from .engine import (
     projectroot as engine_projectroot,
     projscan as engine_projscan,
     protelemetry as engine_protelemetry,
+    prousage as engine_prousage,
     quicklayout as engine_quicklayout,
     rasterhint as engine_rasterhint,
     rasterkind as engine_rasterkind,
@@ -226,6 +230,7 @@ from .engine import (
     sourcelang as engine_sourcelang,
     specfix as engine_specfix,
     startupphase as engine_startupphase,
+    stylebrush as engine_stylebrush,
     submissioncheck as engine_submissioncheck,
     submissionreport as engine_submissionreport,
     svgexecution as engine_svgexecution,
@@ -237,11 +242,20 @@ from .engine import (
     vectormeasure as engine_vectormeasure,
     vectorplan as engine_vectorplan,
     versionstore as engine_versionstore,
+    versiontimeline as engine_versiontimeline,
     workdir as engine_workdir,
     writetripwire as engine_writetripwire,
 )
 from .engine.agent_runner import media as engine_media
+
+# 内置改图助手按需取的各组工具在这里登记（只由装配层引，见该模块说明）
+from .engine.agenttools import builtin_groups as _agent_builtin_groups  # noqa: F401
 from .rendercore.epscontainer import SceneEPSError as _SceneEPSError
+
+if TYPE_CHECKING:
+    from .engine.originchart import ProjectPages
+    from .engine.originwrite import ProjectEdits
+
 
 PKG_ROOT = Path(__file__).resolve().parent  # 只读：包自带资源（前端构建产物）
 DATA_ROOT = engine_config.data_dir()  # 可写：运行时产物（装成包后 site-packages 不可写）
@@ -1408,11 +1422,1570 @@ def _import_write_error(exc: BaseException):
     return _import_error("asset_import_write_failed", 500)
 
 
+def _origin_archive(digest, *, create=False):
+    from .engine import documentassets
+
+    return documentassets.origin_source_path(project_layout_dir(), digest, create=create)
+
+
+def _read_origin_archive(path, digest):
+    if not path.is_file() or path.is_symlink():
+        raise ValueError("Original project unavailable")
+    with path.open("rb") as file:
+        data = file.read(engine_assetimport.MAX_BYTES + 1)
+    if len(data) > engine_assetimport.MAX_BYTES or hashlib.sha256(data).hexdigest() != digest:
+        raise ValueError("Stored Origin source differs")
+    return data
+
+
+def _origin_render(
+    raw,
+    engine,
+    page,
+    *,
+    selected=None,
+    suggest_layers=False,
+    fields=None,
+    layout=None,
+    **page_options,
+):
+    """Keep compatibility defaults on the Origin importer, including for archived pages."""
+    from . import chartbundle, svgscene
+    from .engine import chartprofile, originchart, originlayers
+
+    if layout is None:
+        layout = {}
+    view = page if isinstance(page, originlayers.LayerView) else None
+    if selected is None:
+        selected = originchart.select_page(raw, view.page if view else page)
+    if engine is None:
+        engine = _chart_engine_identity()
+    source, chart, edits, omissions = originchart.import_view(
+        raw,
+        selected,
+        engine,
+        view=view,
+        suggest_layers=suggest_layers,
+        check_state=lambda chart, edits: chartbundle.validate_render_state(
+            chart, chartprofile.NATIVE_PROFILE, edits
+        ),
+        fields=fields,
+        layout=layout,
+        **page_options,
+    )
+    frame = _chart_source_frame(source, svgscene.scene_inventory(source))
+
+    def render(patches, binding):
+        return _compose_declared_chart(
+            source, chart["model"], binding, frame, chartprofile.NATIVE_PROFILE, patches
+        )
+
+    if legends := chart["binding"].get("legend"):
+        boxes = originchart.legend_boxes(layout)
+
+        @functools.cache
+        def measure_legends():
+            # Only free layouts need a second draw. Measure all authored rows
+            # together, before hidden series or a hidden legend collapse them.
+            visibility = {(gid, "visible") for gid, _ in boxes.values()}
+            measurement = [e for e in edits if (e["gid"], e["prop"]) not in visibility]
+            complete = [dict(leg, follow_visibility=False) for leg in legends]
+            _, scaffold = render(measurement, {**chart["binding"], "legend": complete})
+            return {el["gid"]: el for el in scaffold["manifest"]["elements"]}
+
+        for legend in legends:
+            gid, box = boxes[legend["id"]]
+            edits = originchart.fit_legend(legend, edits, measure_legends, frame, box, gid)
+    svg, scaffold = render(edits, chart["binding"])
+    return source, chart, edits, omissions, svg, scaffold
+
+
+def _origin_local_thumbnail(before, after, native, width, omissions):
+    from . import svgasset
+    from .engine import originpreview
+
+    _, chart, edits, _, svg, scaffold = before
+    model, new_edits, new_svg, manifest = after
+
+    def effective(patches):
+        return {(e["gid"], e["prop"]): e["value"] for e in patches}
+
+    old, new = effective(edits), effective(new_edits)
+    missing = object()
+    changed = {
+        gid
+        for gid, key in old.keys() | new.keys()
+        if old.get((gid, key), missing) != new.get((gid, key), missing)
+    }
+    if changed:
+        if chart["model"] != model:
+            return None
+        return originpreview.update_scale(
+            native, scaffold["roles"], changed, svg, new_svg, _chart_thumbnail
+        )
+    if omissions != ["colorbar_style"]:
+        return None
+
+    def render_pair():
+        _, size = svgasset.inspect_bytes(svg)
+        frame = size["w_pt"], size["h_pt"]
+        return _chart_thumbnail(svg, frame, width), _chart_thumbnail(new_svg, frame, width)
+
+    return originpreview.update_cells(
+        native, chart["model"], model, scaffold, manifest, render_pair
+    )
+
+
+def _origin_sibling_cell_thumbnail(original, prepared, engine, page, native, width, omissions):
+    if omissions != ["colorbar_style"]:
+        return None
+    before = _origin_render(original.raw, engine, page, selected=original.select(page))
+    _, chart, edits, _, svg, scaffold = _origin_render(
+        prepared.raw, engine, page, selected=prepared.select(page)
+    )
+    after = chart["model"], edits, svg, scaffold["manifest"]
+    return _origin_local_thumbnail(before, after, native, width, omissions)
+
+
+def _origin_page_thumbnail(project, engine, page, width):
+    from . import svgasset
+
+    _, _, _, _, svg, _ = _origin_render(project.raw, engine, page, selected=project.select(page))
+    _, size = svgasset.inspect_bytes(svg)
+    return _chart_thumbnail(svg, (size["w_pt"], size["h_pt"]), width)
+
+
+@dataclasses.dataclass
+class _OriginPagePlan:
+    name: str | None
+    whole: bool
+    edits: ProjectEdits
+    hot: _ChartSnapshot
+    widened: list[str]
+    worksheet_changed: bool
+    refresh_preview: Callable[[ProjectPages], tuple[bytes, str]]
+    verify: Callable[[bytes], Response | None]
+
+
+def _plan_origin_page(body, project):
+    """Resolve one displayed snapshot on the archived bytes and retain its final-file checks."""
+    from . import chartbundle
+    from .engine import (
+        chartmodel,
+        chartprofile,
+        originaxisstyle,
+        originchart,
+        originibox,
+        originlayers,
+        originmatrix,
+        originprofiles,
+        originreplay,
+        originscaleaxis,
+        originworksheet,
+        originwrite,
+    )
+
+    original = project.raw
+    ref = body["origin_source"]
+    name = ref.get("page")
+    if name is not None and not isinstance(name, str):
+        return _import_error("origin_copy_unavailable", 409, {"detail": "Invalid graph page"})
+    view = None
+    if "layer" in ref:
+        if not name or type(ref["layer"]) is not int:
+            return _import_error("origin_copy_unavailable", 409, {"detail": "Invalid graph layer"})
+        view = originlayers.LayerView(name, ref["layer"])
+    page = view or name
+    file_id = body.get("id")
+    if (
+        not isinstance(file_id, str)
+        or not file_id
+        or not isinstance(body.get("chart_revision"), str)
+    ):
+        return _import_error(
+            "origin_copy_unavailable", 409, {"detail": "Missing displayed chart revision"}
+        )
+    source_ref = {"chart_source": body["chart_source"]} if "chart_source" in body else {}
+    hot = _render_chart_snapshot(
+        file_id,
+        body.get("chart"),
+        render_profile=body.get("render_profile", chartprofile.NATIVE_PROFILE),
+        overrides=body.get("patches", []),
+        **source_ref,
+    )
+    if hot.render_revision != body["chart_revision"]:
+        raise ValueError("The displayed chart revision has changed")
+    embedded = chartbundle.extract_chart(hot.input_svg)
+    if embedded is None:
+        raise ValueError("Missing original worksheet binding")
+    # Same-source previews must use the displayed profile and source reference.
+    # A replacement source has its own explicit render in preview_source below.
+    render_preview = functools.partial(
+        _render_chart_snapshot, file_id, render_profile=hot.render_profile, **source_ref
+    )
+
+    def preview_required(code, params):
+        # A proposed edit is only valid for the exact file the user saw.
+        _assert_chart_source(hot.path, hot.source_sha256)
+        return _import_error(code, 409, params)
+
+    def layout_model():
+        # Layout upgrades only mutate axes and series. Keep the worksheet read-only.
+        model = hot.chart["model"]
+        return {
+            **model,
+            "axes": copy.deepcopy(model["axes"]),
+            "series": copy.deepcopy(model["series"]),
+        }
+
+    fields, layout = {}, {}
+    engine = hot.chart["model"]["engine"]
+    # Only the immutable source can share a page selection. Verification
+    # must parse the actual candidate bytes and use a fresh reader.
+    selected = project.select(name)
+    render_original = functools.partial(_origin_render, original, engine, page, selected=selected)
+    replay_options = originreplay.archive_options(embedded.chart, hot.chart["model"])
+
+    def read_base(**options):
+        # A previous caption/axis probe may have bound fields that the
+        # matching reader did not expose. Only its own records can be edited.
+        fields.clear()
+        layout.clear()
+        source, state, initial, *output = render_original(
+            fields=fields, layout=layout, **(replay_options | options)
+        )
+        model = originibox.archived_positions(state["model"], hot.chart["model"])
+        model = originreplay.archived_curve_styles(fields, layout, model, embedded.model["series"])
+        model = originreplay.archived_axis_labels(
+            original, fields, layout, model, embedded.model, hot.chart["model"]
+        )
+        return source, {**state, "model": model}, initial, *output
+
+    def drawing_present(key):
+        return layout.get(key) or any(
+            layer["layout"].get(key) for layer in layout.get("layers", ())
+        )
+
+    baseline = read_base()
+    # Static palette strips live in the source SVG, not in editable series.
+    # Match the old source exactly before offering to refresh those drawings.
+    old_palette = baseline[0] != hot.source_svg and drawing_present("page_palette")
+    if old_palette:
+        replay_options["native_palette"] = False
+        baseline = read_base()
+    source, base, defaults, source_omissions, _, scaffold = baseline
+    # Older panels have no semantic object for a dormant native title.
+    # Keep its complete header and linked payload intact when saving their other edits.
+    omitted = {
+        e["gid"]
+        for e in defaults
+        if e["prop"] == "visible"
+        and e["value"] is False
+        and e["gid"] in ("axes_0.xlabel", "axes_0.ylabel")
+        and e["gid"].split(".")[1] not in hot.chart["model"]["axes"][0]
+    }
+
+    def dormant_records(data, bindings):
+        records = []
+        for gid in sorted(omitted):
+            for prop in ("visible", "text"):
+                field = bindings.get((gid, prop))
+                if field is None:
+                    raise ValueError("Missing dormant native title after replay")
+                (a, z), _, _ = field
+                records.append(data[a:z])
+        return records
+
+    kept = dormant_records(layout.get("record_source", original), fields)
+    if omitted:
+        source, base, defaults, _, _, scaffold = read_base(omit_hidden_titles=omitted)
+    original_manifest = scaffold["manifest"]
+    legacy_text = source != hot.source_svg and bool(base["model"].get("texts"))
+    if legacy_text:
+        # Match old annotation nodes, including their palette and literal font escapes.
+        source, base, defaults, _, _, scaffold = read_base(
+            legacy_text=True, omit_hidden_titles=omitted
+        )
+    # Data edits must originate from the chart embedded on import. The
+    # editable panel can change its table; the archived page must still
+    # reproduce that original table and all of its bindings.
+    new_dataset = originworksheet.native_dataset(
+        base["model"]["dataset"], hot.chart["model"]["dataset"]
+    )
+    expected = {
+        **hot.chart,
+        "model": {
+            **hot.chart["model"],
+            "dataset": embedded.model["dataset"],
+            "data_digest": embedded.model["data_digest"],
+        },
+    }
+
+    new_metadata, header_edits = chartmodel.resolve_tick_captions(hot.chart["model"], hot.overrides)
+    # On a restored layout the source reader also knows the formerly unbound
+    # long-name cells. These are the original file's verified header records.
+    header_model = embedded.model
+    depth_cells = originworksheet.depth_header_cells(
+        header_model, new_metadata, layout, embedded.binding
+    )
+    if depth_cells:
+        if "column_metadata" in header_model:
+            expected["model"]["column_metadata"] = header_model["column_metadata"]
+        else:
+            expected["model"].pop("column_metadata", None)
+
+    legends = base["binding"].get("legend", ())
+    boxes = originchart.legend_boxes(layout) if legends else {}
+
+    def archived_page(legends, boxes):
+        return originreplay.ArchivedPage(
+            embedded.chart,
+            expected,
+            axes=baseline[1]["model"]["axes"],
+            edits=hot.overrides,
+            legends=legends,
+            boxes=boxes,
+        )
+
+    archive = archived_page(legends, boxes)
+    metric_ids, sample_layouts = archive.metric_ids, archive.sample_layouts
+    matched = archive.matches(base, layout)
+    # Authenticate the former scatter reader before trying literal captions.
+    # A literal %(1) may have been a failed worksheet link, not user text.
+    archived_scatter = False
+    legend_context = originwrite.legend_size_context(fields) if boxes else {}
+    scaled_keys = legend_context.get("legend_scales", {})
+    if (
+        source == hot.source_svg
+        and expected == embedded.chart
+        and any(
+            s["kind"] in ("scatter", "line") or "error_anchor" in s
+            for s in embedded.model["series"]
+        )
+        and (
+            not matched
+            or scaled_keys
+            and (
+                sample_layouts
+                or originchart.legend_layout_upgrade(
+                    embedded.overrides, hot.overrides, defaults, sample_owners=scaled_keys
+                )
+            )
+        )
+    ):
+        prior_svg, prior, *_ = render_original(archived_scatter_defaults=True)
+        if prior_svg == source and prior == embedded.chart:
+            archived_scatter = matched = True
+
+    def retry(**options):
+        nonlocal source, base, defaults, scaffold, original_manifest, matched
+        source, base, defaults, _, _, scaffold = read_base(omit_hidden_titles=omitted, **options)
+        original_manifest = scaffold["manifest"]
+        matched = source == hot.source_svg and archive.matches(base, layout)
+
+    cartesian_scales = originaxisstyle.cartesian_scales(base["model"]["axes"], layout)
+    if cartesian_scales and not matched:
+        # Reproduce the complete former import, including nominal grid and
+        # tick defaults. The same binding and source checks still apply.
+        replay_options["native_cartesian_scale"] = False
+        retry(legacy_text=legacy_text)
+
+    def linked_legends(binding):
+        return {
+            (legend["id"], entry["index"]): entry["worksheet_label"]
+            for legend in binding.get("legend", ())
+            for entry in legend["entries"]
+            if "worksheet_label" in entry
+        }
+
+    # Archived pages can already have XY links in another layer. Recreate
+    # their original group tick overrides and projected title bindings together.
+    # The full archived chart must match and the saved copy still reopens with
+    # the current reader, including the live worksheet references.
+    def caption_sources(chart):
+        return (
+            list(chartmodel.worksheet_caption_parts(chart["model"])),
+            linked_legends(chart["binding"]),
+        )
+
+    previous_sources = caption_sources(embedded.chart)
+    archived_titles = (
+        caption_sources(base) != previous_sources and caption_sources(expected) == previous_sources
+    )
+    if archived_titles and source == hot.source_svg and not matched:
+        retry(native_worksheet_titles=False)
+
+    # Old panels can present precisely the same text as a frozen caption.
+    # A current panel must retain the worksheet links in its archived INPUT.
+    if (
+        source == hot.source_svg
+        and not matched
+        and not any("axis_label_links" in ax for ax in embedded.model["axes"])
+        and linked_legends(embedded.binding) == linked_legends(expected["binding"])
+        and (
+            layout.get("cartesian_captions")
+            or any(child["layout"].get("cartesian_captions") for child in layout.get("layers", ()))
+        )
+    ):
+        retry(native_cartesian_captions=False)
+
+    older_captions = {}
+    for mode in ("flat_templates", "numbered_columns", "local_layers"):
+        if source == hot.source_svg and matched:
+            break
+        choices = originlayers.previous_captions(layout, scaffold, mode)
+        if choices and choices != older_captions:
+            older_captions = choices
+            # A layer title also owns a text node in the immutable SVG. Recover
+            # both the old source and its caption binding before comparing them.
+            retry(legacy_caption_mode=mode)
+            if legacy_text and source != hot.source_svg:
+                retry(legacy_caption_mode=mode, legacy_text=True)
+
+    # Old layouts kept native formulas as their base labels. Match that entire
+    # original model before applying their edits. Verify the copy with a fresh import.
+    if (
+        source == hot.source_svg
+        and not matched
+        and (
+            any(encoding == "linked_text" for _, _, encoding in fields.values())
+            or any("anchor" in leg for leg in base["binding"].get("legend", []))
+        )
+    ):
+        retry(
+            legacy_captions=True,
+            legacy_text=legacy_text,
+        )
+
+    if source != hot.source_svg or not matched:
+        raise ValueError(
+            "The current chart binding or dataset differs from the imported Origin page"
+        )
+
+    def preview_source(
+        code, native_page, model, extra, *, sample_owners=(), metric_owners=(), **context
+    ):
+        from .engine import documentassets
+
+        source, modern, new_defaults, _, svg, _ = native_page
+        native = chartbundle.embed_chart(
+            svg,
+            source,
+            modern,
+            render_profile=chartprofile.NATIVE_PROFILE,
+            overrides=new_defaults,
+        )
+        chart_source = documentassets.freeze_source(
+            project_layout_dir(), file_id, native, scene_digest=modern["model"]["scene_digest"]
+        )
+        if code == "origin_copy_axis_layout" and drawing_present("archived_scale_layout"):
+            # Apply both changes in one preview when the same page also needs
+            # new page units. The live dataset and explicit overrides stay put.
+            model = {**model, "axes": copy.deepcopy(model["axes"])}
+            for axis, fresh in zip(model["axes"], modern["model"]["axes"], strict=True):
+                for dim, policy in fresh.get("log_ticks", {}).items():
+                    for key in ("linear_region", "linear_break"):
+                        if key in policy:
+                            axis.setdefault("log_ticks", {}).setdefault(dim, policy)[key] = policy[
+                                key
+                            ]
+        chart = {
+            "model": {**model, "scene_digest": modern["model"]["scene_digest"]},
+            "binding": modern["binding"],
+        }
+        retained = hot.overrides
+        if reset := context.get("reset_annotations"):
+            retained = [p for p in retained if p["gid"] not in reset]
+        if sample_owners:
+            # Adopting a native corner drops the old computed position, never a drag.
+            old, live, native_positions = (
+                {p["gid"]: p["value"] for p in patches if p["prop"] == "loc_frac"}
+                for patches in (embedded.overrides, retained, new_defaults)
+            )
+            reset = {
+                gid
+                for gid in (sample_owners & old.keys()) - native_positions.keys()
+                if live.get(gid) == old[gid]
+            }
+            if reset:
+                context["reset_legend_anchors"] = sorted(reset)
+                retained = [p for p in retained if p["prop"] != "loc_frac" or p["gid"] not in reset]
+        # Replacing the embedded source also replaces its inherited legend
+        # metrics. Preview their changes now, while the old defaults can still
+        # be distinguished from an explicit gap or a dragged position.
+        extra = [
+            *extra,
+            *originchart.legend_layout_upgrade(
+                embedded.overrides,
+                [*retained, *extra],
+                new_defaults,
+                metric_owners=metric_owners,
+                sample_owners=sample_owners,
+            ),
+        ]
+        _render_chart_snapshot(
+            file_id,
+            chart,
+            chart_source=chart_source,
+            render_profile=hot.render_profile,
+            overrides=[*retained, *extra],
+        )
+        return preview_required(
+            code, {"chart": chart, "source": chart_source, "patches": extra, **context}
+        )
+
+    if archived_scatter:
+        native_page = render_original()
+        model = native_page[1]["model"]
+
+        def plots(state):
+            return [
+                (s["id"], s["axes"], s["kind"], s.get("x"), s.get("y")) for s in state["series"]
+            ]
+
+        if model["dataset"] != embedded.model["dataset"] or plots(model) != plots(embedded.model):
+            raise ValueError("The scatter worksheet or plot order differs from the archived chart")
+        symbols = model["series"] != embedded.model["series"]
+        # Caption length can change the measured symbol gap. Only
+        # replace inherited spacing, never a drag or an explicit edit.
+        captions = linked_legends(native_page[1]["binding"]) != previous_sources[1]
+        return preview_source(
+            "origin_copy_symbol_layout" if symbols else "origin_copy_annotation_layout",
+            native_page,
+            {
+                **model,
+                "dataset": new_dataset,
+                "data_digest": hot.chart["model"]["data_digest"],
+            },
+            [],
+            sample_owners={gid for gid, _ in boxes.values()} if captions else set(scaled_keys),
+            **legend_context,
+            **({} if symbols else {"reset_annotations": []}),
+        )
+
+    if (labels := layout.get("axis_label_updates")) and not drawing_present(
+        "archived_scatter_groups"
+    ):
+        updated = layout_model()
+        for axis in updated["axes"]:
+            axis.update(labels.get(axis["id"], {}))
+        render_preview({**hot.chart, "model": updated}, overrides=hot.overrides)
+        return preview_required("origin_copy_axis_layout", {"axes": labels})
+
+    if drawing_present("archived_annotations"):
+        new_fields = {}
+        native_page = render_original(fields=new_fields)
+        model, patches, reset = originreplay.annotation_preview(
+            embedded,
+            hot,
+            native_page[1],
+            native_page[2],
+            originreplay.annotation_records(scaffold, fields),
+            originreplay.annotation_records(native_page[5], new_fields),
+        )
+        return preview_source(
+            "origin_copy_annotation_layout", native_page, model, patches, reset_annotations=reset
+        )
+
+    def restored_ticks(native_page):
+        return originaxisstyle.restore_page_points(
+            hot.chart["model"]["axes"],
+            native_page[1]["model"]["axes"],
+            cartesian_scales,
+            embedded.overrides,
+            hot.overrides,
+            native_page[2],
+        )
+
+    if drawing_present("archived_scatter_groups"):
+        # A previously independent symbol or nominal size can affect an
+        # entire pen group. Refresh its source without replacing edited cells.
+        native_layout, new_fields = {}, {}
+        native_page = render_original(
+            fields=new_fields,
+            layout=native_layout,
+            **(
+                replay_options
+                | {
+                    "native_group_pens": True,
+                    "native_cartesian_scale": True,
+                    "native_axis_breaks": True,
+                }
+            ),
+        )
+        modern = native_page[1]
+        model = modern["model"]
+        # A group can also own the legend sample. Only its inherited
+        # spacing and positioning can change when the pen is restored.
+        keys = modern["binding"].get("legend", ())
+        owners = originchart.legend_boxes(native_layout) if keys else {}
+        previous = archived_page(keys, owners)
+        if (
+            expected != embedded.chart
+            or not previous.matches({**base, "binding": modern["binding"]}, native_layout)
+            or model["dataset"] != embedded.model["dataset"]
+            or [s["id"] for s in model["series"]] != [s["id"] for s in embedded.model["series"]]
+        ):
+            raise ValueError("The scatter group does not match the archived chart")
+        updated = {
+            **model,
+            "dataset": new_dataset,
+            "data_digest": hot.chart["model"]["data_digest"],
+        }
+        _, extra = restored_ticks(native_page)
+        return preview_source(
+            "origin_copy_axis_layout" if cartesian_scales else "origin_copy_symbol_layout",
+            native_page,
+            updated,
+            extra,
+            sample_owners={owners[key][0] for key in previous.sample_layouts},
+            **originwrite.legend_size_context(new_fields),
+        )
+
+    if cartesian_scales:
+        # Secondary tick defaults live in the patches. Their old nominal
+        # sizes can coexist with an already scaled primary axis and model.
+        scaled = replay_options["native_cartesian_scale"]
+        new_fields = fields if scaled else {}
+        native_page = baseline if scaled else render_original(fields=new_fields)
+        updated, extra = restored_ticks(native_page)
+        # Font-only previews belong to scaled_font_preview, which also
+        # restores the inherited face and preserves explicit font edits.
+        if not scaled or any(p["prop"] != "fontsize" for p in extra):
+            return preview_source(
+                "origin_copy_axis_layout",
+                native_page,
+                {**hot.chart["model"], "axes": updated},
+                extra,
+                sample_owners={boxes[key][0] for key in sample_layouts},
+                metric_owners={boxes[key][0] for key in metric_ids},
+                **originwrite.legend_size_context(new_fields),
+            )
+
+    if layout.get("legacy_matrix_guide") or layout.get("legacy_matrix_frame"):
+        # Older matrix pages estimated the scale from the bin count and
+        # ignored linked strokes. Keep edited cells, captions and axis bounds.
+        new_fields = {}
+        native_page = render_original(fields=new_fields)
+        updated = layout_model()
+        extra = []
+        if layout.get("legacy_matrix_guide"):
+            [modern] = native_page[1]["model"]["series"]
+            [current] = updated["series"]
+            current["image_spec"].update(
+                (k, v) for k, v in modern["image_spec"].items() if k.startswith("colorbar_")
+            )
+            extra = originscaleaxis.missing_label_edits(
+                new_fields, native_page[2], embedded.overrides, hot.overrides, include_size=True
+            )
+        if layout.get("legacy_matrix_frame"):
+            extra.extend(
+                originmatrix.restore_matrix_frame(
+                    updated["axes"][0],
+                    native_page[1]["model"]["axes"][0],
+                    embedded.overrides,
+                    hot.overrides,
+                    native_page[2],
+                )
+            )
+        return preview_source("origin_copy_axis_layout", native_page, updated, extra)
+
+    missing_tick_styles = any(
+        originaxisstyle.needs_tick_preview(native, live, layout)
+        for live, native in zip(hot.chart["model"]["axes"], base["model"]["axes"], strict=True)
+    )
+    bottom_text = {
+        f"axes_{i}.{role}"
+        for i, ax in enumerate(base["model"]["axes"])
+        if "offset_pt" in (clearance := ax.get("xlabel_tick_clearance", {}))
+        and "alignment" not in clearance
+        for role in ("xticks", "xlabel")
+    }
+    selected_fonts = {
+        p["gid"] for p in (*embedded.overrides, *hot.overrides) if p["prop"] == "fontfamily"
+    }
+    missing_fonts = bottom_text - selected_fonts
+    inherited_fonts = [
+        p for p in defaults if p["prop"] == "fontfamily" and p["gid"] in missing_fonts
+    ]
+    # Panels predating tick groups drew matplotlib's fixed minor arms in
+    # page points. Recreate the native unit conversion in a reversible
+    # preview. Preserve the displayed length, including an explicit zero.
+    missing_groups = originaxisstyle.missing_tick_groups(hot.chart["model"]["axes"], layout)
+    if missing_tick_styles or inherited_fonts or missing_groups:
+        # The compatibility reader may have suppressed widths throughout
+        # an older panel. Restore from the current import, retaining edits.
+        native_page = render_original()
+        restored_styles = [
+            originaxisstyle.restore_tick_styles(live, native)
+            for live, native in zip(
+                hot.chart["model"]["axes"], native_page[1]["model"]["axes"], strict=True
+            )
+        ]
+        extra = inherited_fonts + originaxisstyle.restore_tick_groups(
+            restored_styles, native_page[1]["model"]["axes"], missing_groups, hot.manifest
+        )
+        if extra or restored_styles != hot.chart["model"]["axes"]:
+            return preview_source(
+                "origin_copy_axis_layout",
+                native_page,
+                {**hot.chart["model"], "axes": restored_styles},
+                extra,
+            )
+
+    captions = originreplay.caption_preview(defaults, embedded.overrides, hot.overrides)
+    if drawing_present("archived_row_positions") or drawing_present("archived_scale_layout"):
+        # Re-project the same live worksheet. Only the row positions and scale
+        # change, so data edits, manual pens and unrelated layer layouts survive.
+        modern_page = render_original()
+        native = modern_page[1]["model"]
+        live = hot.chart["model"]
+        model = {
+            **live,
+            "axes": copy.deepcopy(live["axes"]),
+            "series": copy.deepcopy(live["series"]),
+        }
+        for axis, fresh in zip(model["axes"], native["axes"], strict=True):
+            if "row_tick_labels" in fresh:
+                axis.setdefault("row_tick_labels", fresh["row_tick_labels"])
+        for series, fresh in zip(model["series"], native["series"], strict=True):
+            if "row_x_start" in fresh and "row_x_start" not in series:
+                series["row_x_start"] = fresh["row_x_start"]
+                if fresh["kind"] == "bar":
+                    series["style"].pop("bar_width_fraction", None)
+                    series["style"]["bar_width"] = fresh["style"]["bar_width"]
+        return preview_source("origin_copy_axis_layout", modern_page, model, captions)
+
+    if old_palette or drawing_present("archived_segments"):
+        modern_page = render_original()
+        axes = [
+            {**old, "direction_arrows": fresh["direction_arrows"]}
+            if any("space" in a for a in fresh.get("direction_arrows", ()))
+            else old
+            for old, fresh in zip(
+                hot.chart["model"]["axes"], modern_page[1]["model"]["axes"], strict=True
+            )
+        ]
+        return preview_source(
+            "origin_copy_drawing_layout",
+            modern_page,
+            {**hot.chart["model"], "axes": axes},
+            captions,
+        )
+    if captions:
+        return preview_required("origin_copy_layer_captions", {"patches": captions})
+    if layout.get("archived_drawing_polygons"):
+        # The old SVG has no node to bind these drawings to.
+        modern_page = render_original()
+        _, modern, new_defaults, _, _, _ = modern_page
+        previous_series = {sr["id"] for sr in base["model"]["series"]}
+        polygons = [
+            sr
+            for sr in modern["model"]["series"]
+            if sr["id"] not in previous_series
+            and (
+                sr.get("region", {}).get("shape") == "polygon" or sr.get("missing_rows") == "close"
+            )
+        ]
+        columns = modern["model"]["dataset"]["columns"]
+        vertices = {s[dim]: columns[s[dim]] for s in polygons for dim in ("x", "y")}
+        if not polygons or vertices.keys() & new_dataset["columns"].keys():
+            raise ValueError("Unresolved archived drawing data")
+        dataset = {**new_dataset, "columns": {**new_dataset["columns"], **vertices}}
+        model = {
+            **hot.chart["model"],
+            "series": [*hot.chart["model"]["series"], *polygons],
+            "dataset": dataset,
+            "data_digest": chartmodel.digest_of(dataset),
+        }
+        extra = [
+            p
+            for p in new_defaults
+            if p["gid"].startswith(("axes_0.fill_", "axes_0.lines_"))
+            and p["prop"] == "visible"
+            and p not in defaults
+        ]
+        return preview_source("origin_copy_drawing_layout", modern_page, model, extra)
+    source_axes = base["model"]["axes"]
+    original_axes = []
+    for axis, old, live in zip(
+        source_axes, embedded.model["axes"], expected["model"]["axes"], strict=True
+    ):
+        blank = {
+            title: ""
+            for title, (previous, _) in originreplay.unbound_titles(layout, old["id"]).items()
+            if old.get(title) == live.get(title) == "" and "" in previous
+        }
+        original_axes.append({**axis, **blank} if blank else axis)
+    if original_axes != source_axes:
+        # An empty archived label has no typography in the inspector. Take
+        # its original pens from that layout, retaining all other native defaults.
+        archived_snapshot = render_preview(
+            {**base, "model": {**base["model"], "axes": original_axes}}, overrides=defaults
+        )
+        original_manifest = archived_snapshot.manifest
+    native_edits = originscaleaxis.resolved_font_edits(
+        fields, defaults, header_edits, hot.facts.get("scale_font_sizes")
+    )
+    axis_fonts = originaxisstyle.scaled_font_preview(
+        fields, defaults, embedded.overrides, native_edits
+    )
+    axis_fonts.extend(originwrite.panel_font_preview(hot.facts, native_edits))
+    axis_fonts.extend(
+        originscaleaxis.missing_label_edits(fields, defaults, embedded.overrides, native_edits)
+    )
+    sizes, positions, tick_lengths, tick_widths = [], [], [], []
+    size_context = originwrite.legend_size_context(fields)
+    legend_scales = size_context.get("legend_scales", {})
+    viewports = {}
+    title_offsets = {}
+    requested = {(e["gid"], e["prop"]): e["value"] for e in native_edits}
+    # Older panels had only the series brush. Preview missing point colours
+    # and hidden bars together, preserving manual edits and deliberate resets.
+    archived = {(p["gid"], p["prop"]) for p in embedded.overrides}
+    missing = [
+        p
+        for p in defaults
+        if (key := (p["gid"], p["prop"])) not in requested
+        and key not in archived
+        and (field := fields.get(key))
+        and field[2] == "bar_point"
+    ]
+    if missing:
+        return preview_required("origin_copy_column_styles", {"patches": missing})
+    major_intervals = hot.facts.get("major_intervals")
+    if intervals := originwrite.subdivision_preview(fields, defaults, requested, major_intervals):
+        return preview_required("origin_copy_minor_step", {"patches": intervals})
+    tick_selection = originscaleaxis.tick_selection_preview(
+        fields, requested, hot.facts.get("image_palettes", {})
+    )
+    if tick_selection:
+        return preview_required("origin_copy_scale_ticks", {"patches": tick_selection})
+    for (gid, prop), value in requested.items():
+        field = fields.get((gid, prop))
+        if field and field[2] in ("viewport", "scale_position"):
+            viewports[gid] = value
+        if field and field[2] in ("axis_title_offset", "scale_title_position"):
+            counts, point = originwrite.axis_title_placement(
+                original,
+                field,
+                hot.facts.get("title_anchors", {}).get(gid),
+                value,
+                fixed_y=gid in hot.facts.get("fixed_title_y", ()),
+            )
+            if field[2] == "scale_title_position":
+                # Do not offer a rounded preview outside the native title's range.
+                size = requested.get((gid, "fontsize"), field[1].style["fontsize"])
+                counts = field[1].counts(counts, size)
+            title_offsets[field[0]] = counts
+            if any(
+                not math.isclose(a, b, abs_tol=1e-12, rel_tol=0)
+                for a, b in zip(point, value, strict=True)
+            ):
+                positions.append(dict(gid=gid, prop=prop, value=point))
+        if field and field[2] == "scale_fontsize":
+            nearest, _ = originscaleaxis.font_sizes(value, field[1])
+            if not math.isclose(value, nearest, rel_tol=1e-12):
+                axis_fonts.append(dict(gid=gid, prop=prop, value=nearest))
+        if field and field[2] == "scale_tick_pen" and prop == "width":
+            nearest, _ = originscaleaxis.tick_widths(value, field[1]["right"].scale)
+            if not math.isclose(value, nearest, rel_tol=1e-12):
+                tick_widths.append(dict(gid=gid, prop=prop, value=nearest))
+        if (
+            field
+            and field[2] == "scale_tick_pen"
+            and (prop == "length" or (prop == "direction" and (gid, "length") not in requested))
+        ):
+            nearest = originscaleaxis.tick_length_preview(
+                field[1].values(), requested.get((gid, "direction")), requested.get((gid, "length"))
+            )
+            if nearest is not None:
+                tick_lengths.append(dict(gid=gid, prop="length", value=nearest))
+        if field and (
+            field[2] in originwrite.LEGEND_SIZE_STEPS
+            or (field[2] == "legend_pen_width" and gid in legend_scales)
+        ):
+            native_size, _ = originwrite.legend_sizes(value, field[2], field[1])
+            if value != native_size:
+                sizes.append(dict(gid=gid, prop=prop, value=native_size))
+    if axis_fonts:
+        return preview_required("origin_copy_axis_font", {"patches": axis_fonts})
+    if cartesian_scales and (
+        points := originwrite.cartesian_pen_preview(
+            cartesian_scales, hot.chart["model"]["axes"], hot.facts, requested, fields, scaffold
+        )
+    ):
+        return preview_required("origin_copy_axis_points", {"patches": points})
+    if tick_widths:
+        return preview_required("origin_copy_scale_tick_width", {"patches": tick_widths})
+    if tick_lengths:
+        return preview_required("origin_copy_scale_tick_length", {"patches": tick_lengths})
+    if positions:
+        return preview_required("origin_copy_title_position", {"patches": positions})
+    legend_updates = originchart.legend_layout_upgrade(
+        embedded.overrides,
+        hot.overrides,
+        defaults,
+        metric_owners={boxes[key][0] for key in metric_ids},
+        sample_owners={boxes[key][0] for key in sample_layouts},
+    )
+    if not legend_updates and not sizes:
+        legend_updates = originwrite.legend_column_preview(fields, requested)
+    metrics_changed = False
+    if metric_ids:
+        upgraded = {**hot.chart, "binding": copy.deepcopy(hot.chart["binding"])}
+        for leg in upgraded["binding"]["legend"]:
+            if leg["id"] in metric_ids:
+                leg["label_metrics"] = "typographic"
+        preview = render_preview(upgraded, overrides=[*hot.overrides, *legend_updates])
+        metrics_changed = preview.svg != hot.svg
+    if legend_updates or metrics_changed or sample_layouts:
+        return preview_required(
+            "origin_copy_legend_layout",
+            {
+                "patches": legend_updates,
+                **size_context,
+                **({"typographic_legends": metric_ids} if metric_ids else {}),
+                **({"sample_layouts": sample_layouts} if sample_layouts else {}),
+            },
+        )
+    if solid := originwrite.opaque_text_preview(fields, scaffold, requested, hot.manifest):
+        return preview_required("origin_copy_text_opacity", {"patches": solid})
+    if resets := originwrite.removed_heading_sizes(fields, defaults, requested):
+        return preview_required("origin_copy_legend_title", {"patches": resets})
+    if resets := originwrite.hidden_legend_paints(fields, defaults, requested):
+        return preview_required("origin_copy_legend_frame", {"patches": resets})
+    # Old panels can still be displaying the unscaled nominal default.
+    # Restore its effective size before snapping any explicit page-size edit.
+    if sizes:
+        return preview_required("origin_copy_legend_size", {"patches": sizes, **size_context})
+    patches = [
+        {"gid": gid, "prop": "pos_frac", "value": point}
+        for gid, point in layout.get("cached_note_positions", {}).items()
+    ] + native_edits
+    # Earlier panels used fixed widths estimated from all the columns on the axis.
+    # Carry their displayed width into each newly understood native spacing field.
+    legacy_widths = []
+    for series in base["model"]["series"]:
+        owner = "series:" + series["id"]
+        field = fields.get((owner, "bar_width"))
+        style = series.get("style", {})
+        if field and field[2] == "relative_column_width" and "bar_width_fraction" not in style:
+            legacy_widths.append(
+                dict(
+                    gid=scaffold["roles"][owner]["primary_gid"],
+                    prop="bar_width",
+                    value=style.get("bar_width", 0.8),
+                )
+            )
+    patches = legacy_widths + patches
+    data_positions = hot.facts.get("text_data_positions")
+    if legacy_notes := layout.get("cached_data_notes"):
+        # Measure the old canvas's visible positions through the native data
+        # transform, including any range, scale and direction edits in this panel.
+        from . import svgscene
+
+        projected_model = {
+            **base["model"],
+            "texts": [
+                {**note, **legacy_notes[note["id"]][1]} if note["id"] in legacy_notes else note
+                for note in base["model"]["texts"]
+            ],
+        }
+        # Apply axis edits before converting old page coordinates to data
+        # values. In the old panel these figure texts did not move with axes.
+        legacy_gids = {gid for gid, _ in legacy_notes.values()}
+        projection_edits = sorted(
+            patches, key=lambda edit: edit["gid"] in legacy_gids and edit["prop"] == "pos_frac"
+        )
+        frame = _chart_source_frame(source, svgscene.scene_inventory(source))
+        _, projected = _compose_declared_chart(
+            source,
+            projected_model,
+            base["binding"],
+            frame,
+            chartprofile.NATIVE_PROFILE,
+            projection_edits,
+        )
+        data_positions = projected["facts"]["text_data_positions"]
+    if not replay_options["hidden_grids"] and len(layout.get("grid_frames", {})) == 4:
+        # Older layouts displayed matplotlib's grid styles. Carry those
+        # actual inspector values into the copy so an ordinary new import
+        # reproduces the legacy canvas, including after enabling a grid.
+        axes = next(e for e in scaffold["manifest"]["elements"] if e["gid"] == "axes_0")
+        legacy_styles = [
+            {"gid": "axes_0", "prop": f["prop"], "value": f["value"]}
+            for f in axes["editable"]
+            if f["prop"] in ("grid_color", "grid_linewidth", "grid_linestyle")
+        ]
+        patches = legacy_styles + patches
+    patches = [
+        *patches,
+        *hot.facts.get("range_view_edits", ()),
+        *hot.facts.get("cluster_width_edits", ()),
+    ]
+    record_source = layout.get("record_source", original)
+    if depth_cells:
+        originworksheet.refresh_caption_fields(fields, layout, new_metadata)
+    worksheet_plan = originworksheet.plan(
+        record_source, base["model"]["dataset"], new_dataset, layout, depth_cells=depth_cells
+    )
+    edits = originwrite.plan_records(
+        record_source,
+        fields,
+        scaffold,
+        defaults,
+        patches,
+        columns=new_dataset["columns"],
+        column_metadata=new_metadata,
+        y_stack=layout.get("y_stack"),
+        title_offsets=title_offsets,
+        worksheet_plan=worksheet_plan,
+        isolated_layer_span=layout.get("isolated_layer_span"),
+        fixed_page_edit=layout.get("fixed_page_edit"),
+        plot_order=layout.get("plot_order"),
+        legend_box=layout.get("legend"),
+        masked_objects=layout.get("masked_objects"),
+        grid_frames=layout.get("grid_frames"),
+        grid_scale=layout.get("grid_scale", 1),
+        axis_frames=layout.get("axis_frames", ()),
+        divisor_records=layout.get("divisor_records"),
+        layers=layout.get("layers"),
+        hot_axes=hot.facts.get("axes"),
+        panel_strip_gids=hot.facts.get("panel_strip_gids"),
+        grouped_series_gids=hot.facts.get(
+            "grouped_series_gids", hot.facts.get("grouped_line_gids")
+        ),
+        tick_mark_frames=layout.get("tick_mark_frames"),
+        cartesian=layout.get("cartesian"),
+        unshared_tick_styles=layout.get("unshared_tick_styles", ()),
+        auto_minor_ticks=hot.chart["model"]["axes"][0].get("minor_tick_length_ratio", {}),
+        hot_tick_marks=hot.facts.get("tick_marks"),
+        major_intervals=major_intervals,
+        x_at_y_min=base["model"]["axes"][0].get("x_axis_at_y_min", False),
+        y_at_x_min=base["model"]["axes"][0].get("y_axis_at_x_min", False),
+        legacy_frame=layout.get("legacy_frame"),
+        source_spine_styles=layout.get("source_spine_styles"),
+        hot_manifest=hot.manifest,
+        original_manifest=original_manifest,
+        image_palettes=hot.facts.get("image_palettes"),
+        text_data_positions=data_positions,
+        decimal_axes=hot.chart["model"]["axes"][0].get("decimal_exponents", {}),
+    )
+    if sheet_graph := layout.get("worksheet_graph"):
+        edits = edits.from_sheet(original, record_source, sheet_graph)
+
+    def refresh_preview(candidate):
+        # Showing a previously hidden object can expose an unsupported native
+        # layout. Preserve its stored thumbnail when the edited scene is partial.
+        current = candidate.select(name)
+        _, _, _, edited_omissions = originchart.import_view(
+            candidate.raw, current, engine, view=view
+        )
+        if view:
+            edited_omissions = [*edited_omissions, "other_layers"]
+        return originwrite.refresh_page_preview(
+            candidate,
+            name,
+            sorted(set(source_omissions).union(edited_omissions)),
+            lambda width: _chart_thumbnail(hot.svg, _chart_frame_pt(hot), width),
+            render_local=functools.partial(
+                _origin_local_thumbnail,
+                baseline,
+                (hot.chart["model"], hot.overrides, hot.svg, hot.manifest),
+            ),
+        )
+
+    def verify(candidate):
+        candidate_fields = {} if omitted else None
+        cold_layout = {}
+        _, cold, _, _, svg, replay = _origin_render(
+            candidate,
+            engine,
+            page,
+            fields=candidate_fields,
+            layout=cold_layout,
+        )
+        if (
+            originibox.archived_positions(cold["model"], hot.chart["model"])["dataset"]
+            != new_dataset
+        ):
+            raise ValueError("Source data differs after replay")
+        # A shifted break or a recoloured bin need not affect a single pixel
+        # until a later worksheet edit brings a sample into that interval.
+        if any(
+            p["prop"] in ("vmin", "vmax")
+            or fields.get((p["gid"], p["prop"]), (None, None, None))[2] == "scale_ticks"
+            for p in hot.overrides
+        ) and hot.facts.get("image_palettes") != replay["facts"].get("image_palettes"):
+            raise ValueError("Colour intervals differ after replay")
+        if depth_cells and cold["model"].get("column_metadata", {}) != new_metadata:
+            raise ValueError("Worksheet depth headers differ after replay")
+        if omitted:
+            if kept != dormant_records(
+                cold_layout.get("record_source", candidate), candidate_fields
+            ):
+                raise ValueError("Dormant native title changed after replay")
+            # Compare the complete inspector in the panel's original schema.
+            # The pixel gate below still uses the ordinary new import, including the titles.
+        # A hidden axis title still has a measurable anchor in the inspector.
+        # Compare it in the archived schema while checking pixels against the
+        # current import above, including the native layer visibility switches.
+        # Older charts expose floating artist zorders. The current reader
+        # reports list positions for a discrete plot stack. Preserve the full
+        # fresh-import pixel comparison and compare controls in the old schema.
+        archived_plot_order = any("series_order" in ax for ax in cold["model"]["axes"]) and not any(
+            "series_order" in ax for ax in hot.chart["model"]["axes"]
+        )
+        if (
+            omitted
+            or archived_plot_order
+            or replay_options["legacy_group_rows"]
+            or layout.get("legacy_frame")
+            or archived_titles
+        ):
+            _, _, _, _, _, replay = _origin_render(
+                candidate,
+                engine,
+                page,
+                omit_hidden_titles=omitted,
+                legacy_group_rows=replay_options["legacy_group_rows"],
+                native_frame="legacy_frame" not in layout,
+                native_worksheet_titles=not archived_titles,
+                native_plot_order=not archived_plot_order,
+            )
+
+        def editable_objects(manifest):
+            return [
+                (
+                    el["gid"],
+                    el.get("geometry"),
+                    {f["prop"]: f["value"] for f in el["editable"] if "value" in f},
+                )
+                for el in manifest["elements"]
+            ]
+
+        replay_objects = editable_objects(replay["manifest"])
+
+        def mismatch(snapshot, temp):
+            if (
+                _compare_manifests(snapshot.manifest, replay["manifest"])[0]
+                or editable_objects(snapshot.manifest) != replay_objects
+            ):
+                return "Object geometry or editable properties differ after replay"
+            if not pdfbackend.compare_svg_preview_pixels(
+                snapshot.svg, svg, REPLAY_PIXEL_WIDTH, temp
+            ):
+                return "Pixels differ after replay"
+            return None
+
+        CACHE_DIR.mkdir(parents=True, exist_ok=True)
+        with tempfile.TemporaryDirectory(prefix="origin-verify-", dir=CACHE_DIR) as temp:
+            failure = mismatch(hot, Path(temp))
+            if failure:
+
+                def matches_preview(chart, *, overrides):
+                    preview = render_preview(chart, overrides=overrides)
+                    return mismatch(preview, Path(temp)) is None
+
+                displayed_objects = editable_objects(hot.manifest)
+                if viewports:
+                    displayed = {
+                        gid: props.get("position")
+                        for gid, _, props in displayed_objects
+                        if gid in viewports
+                    }
+                    patches = [
+                        dict(gid=gid, prop="position", value=props["position"])
+                        for gid, _, props in replay_objects
+                        if gid in viewports
+                        and "position" in props
+                        and props["position"] != displayed.get(gid)
+                        and props["position"] != viewports[gid]
+                    ]
+                    if patches:
+                        return preview_required("origin_copy_viewport", {"patches": patches})
+                lengths = {
+                    (gid, prop): value
+                    for gid, _, values in displayed_objects
+                    for prop, value in values.items()
+                    if fields.get((gid, prop), (None, None, None))[2]
+                    in ("edge_major_length", "edge_minor_length")
+                }
+                if lengths:
+                    patches = [
+                        dict(gid=gid, prop=prop, value=value)
+                        for gid, _, values in replay_objects
+                        for prop, value in values.items()
+                        if (gid, prop) in lengths and value != lengths[gid, prop]
+                    ]
+                    if patches and matches_preview(hot.chart, overrides=[*hot.overrides, *patches]):
+                        return preview_required(
+                            "origin_copy_scale_tick_length", {"patches": patches}
+                        )
+
+                if older_captions:
+                    edited = {p["gid"] for p in hot.overrides if p["prop"] == "text"}
+                    patches = [
+                        {"gid": gid, "prop": "text", "value": displayed}
+                        for gid, (_, displayed) in older_captions.items()
+                        if gid not in edited
+                    ]
+                    if patches and matches_preview(hot.chart, overrides=[*hot.overrides, *patches]):
+                        return preview_required("origin_copy_layer_captions", {"patches": patches})
+
+                # Older panels may omit native axes objects. Offer a reversible preview
+                # only when it reproduces the freshly opened copy with all current edits.
+                updated = {**hot.chart, "model": layout_model()}
+                old_axes = {ax["id"]: ax for ax in embedded.model["axes"]}
+                native_axes = {ax["id"]: ax for ax in cold["model"]["axes"]}
+                additions = {}
+                for ax in updated["model"]["axes"]:
+                    key = ax["id"]
+                    extra = {
+                        prop: native_axes[key][prop]
+                        for prop in (
+                            "xlabel_tick_clearance",
+                            "top_xlabel_layout",
+                            "left_ylabel_layout",
+                            "secondary_minor_tick_length_ratio",
+                            "mean_lines",
+                            "identity_line",
+                            "power_guides",
+                            "bound_guides",
+                            "mean_markers",
+                            "bar_frame",
+                            "line_frame",
+                            "tick_label_pad",
+                            "date_tick_unit_pt",
+                            "named_ticks",
+                        )
+                        if prop not in ax and prop not in old_axes[key] and prop in native_axes[key]
+                    }
+                    # Preserve the archived locator and reveal only the omitted
+                    # labels on its existing subdivisions.
+                    prior = old_axes[key].get("log_ticks")
+                    if prior and ax.get("log_ticks") == prior:
+                        native = native_axes[key].get("log_ticks", {})
+                        restored = {
+                            dim: {**policy, "label_subs": native[dim]["label_subs"]}
+                            if "label_subs" not in policy
+                            and "label_subs" in native.get(dim, {})
+                            and policy.get("decade_subs") == native[dim].get("decade_subs")
+                            else policy
+                            for dim, policy in prior.items()
+                        }
+                        if restored != prior:
+                            extra["log_ticks"] = restored
+                    # The group strip used to hide the independent X tick row.
+                    # Extend only unchanged maps. Preserve every user-owned Y pen.
+                    if any(
+                        s["axes"] == key and "panel_header" in s.get("bridge", {})
+                        for s in updated["model"]["series"]
+                    ):
+                        for prop in ("tick_marks", "tick_label_spines", "minor_tick_length_ratio"):
+                            before = old_axes[key].get(prop, {})
+                            complete = native_axes[key].get(prop, {})
+                            if (
+                                before == ax.get(prop, {})
+                                and before.keys() < complete.keys()
+                                and all(complete[k] == v for k, v in before.items())
+                            ):
+                                extra[prop] = complete
+                    # Archived abscissa titles already measured tick clearance but
+                    # had no attachment on the text cell. Keep their distances.
+                    for prop in ("xlabel_tick_clearance", "tick_label_pad"):
+                        previous = old_axes[key].get(prop)
+                        complete = native_axes[key].get(prop, {})
+                        if (
+                            previous
+                            and previous == ax.get(prop)
+                            and previous.keys() < complete.keys()
+                            and all(complete[k] == v for k, v in previous.items())
+                            and (
+                                prop == "tick_label_pad"
+                                or ("alignment" not in previous and "alignment" in complete)
+                            )
+                        ):
+                            extra[prop] = complete
+                    for title, (previous, displayed) in originreplay.unbound_titles(
+                        layout, key
+                    ).items():
+                        if (
+                            old_axes[key].get(title) == ax.get(title) in previous
+                            and native_axes[key].get(title) == displayed
+                        ):
+                            extra[title] = displayed
+                    if extra:
+                        additions[key] = extra
+                        ax.update(extra)
+                scales = layout.get("source_scale_layouts", {})
+                for sr in updated["model"]["series"]:
+                    if sr["id"] in scales:
+                        spec = chartmodel.series_color_scale(sr)
+                        spec.update(scales[sr["id"]])
+                marker_updates = originprofiles.archived_marker_updates(
+                    base["model"]["series"], embedded.model["series"]
+                )
+                changed_markers = {}
+                for sr in updated["model"]["series"]:
+                    changes = marker_updates.get(sr["id"])
+                    if changes and any(sr.get(k) != v for k, v in changes.items()):
+                        sr.update(changes)
+                        changed_markers[sr["id"]] = changes
+                if additions or scales or changed_markers:
+                    # Earlier imports stored the cached text angle as an override.
+                    # Release just the inherited angles when previewing the new
+                    # attachment. An actual edit must still pass the replay gate.
+                    labels = {
+                        scaffold["roles"]["text:" + g["caption"]]["primary_gid"]
+                        for extra in additions.values()
+                        for g in extra.get("power_guides", ())
+                        if "caption" in g
+                    }
+                    inherited = {
+                        p["gid"]: p["value"]
+                        for p in embedded.overrides
+                        if p["prop"] == "rotation" and p["gid"] in labels
+                    }
+                    angles = {
+                        p["gid"]: p["value"] for p in hot.overrides if p["prop"] == "rotation"
+                    }
+                    reset = {
+                        gid: value for gid, value in inherited.items() if angles.get(gid) == value
+                    }
+                    if matches_preview(
+                        updated,
+                        overrides=[
+                            p
+                            for p in hot.overrides
+                            if p["prop"] != "rotation" or p["gid"] not in reset
+                        ],
+                    ):
+                        context = {"reset_guide_rotations": reset} if reset else {}
+                        if changed_markers:
+                            return preview_required(
+                                "origin_copy_symbol_layout",
+                                {
+                                    "axes": additions,
+                                    **({"scales": scales} if scales else {}),
+                                    "symbols": changed_markers,
+                                    **context,
+                                },
+                            )
+                        if scales:
+                            return preview_required(
+                                "origin_copy_axis_layout",
+                                {"axes": additions, "scales": scales, **context},
+                            )
+                        if any(
+                            extra.keys() - {"xlabel_tick_clearance"} for extra in additions.values()
+                        ):
+                            return preview_required(
+                                "origin_copy_axis_layout", {"axes": additions, **context}
+                            )
+                        gaps = {
+                            key: extra["xlabel_tick_clearance"] for key, extra in additions.items()
+                        }
+                        return preview_required("origin_copy_title_layout", {"axes": gaps})
+                raise ValueError(failure)
+
+    return _OriginPagePlan(
+        name=name,
+        whole=view is None,
+        edits=edits,
+        hot=hot,
+        widened=worksheet_plan.widened_columns,
+        worksheet_changed=new_dataset != embedded.model["dataset"] or bool(depth_cells),
+        refresh_preview=refresh_preview,
+        verify=verify,
+    )
+
+
+@app.get("/api/assets/origin-preview/<digest>")
+def api_origin_page_preview(digest):
+    """Read the page thumbnail from the immutable project retained at import."""
+    from .engine import originchart
+
+    require_project()
+    if not re.fullmatch(r"[0-9a-f]{64}", digest):
+        abort(400)
+    try:
+        raw = _read_origin_archive(_origin_archive(digest), digest)
+        selected = originchart.select_page(raw, request.args.get("page"))
+        preview = originchart.selected_page_preview(raw, selected)
+    except (OSError, ValueError, OverflowError):
+        abort(404)
+    if preview is None:
+        abort(404)
+    start, end = preview[1]
+    response = Response(raw[start:end], mimetype="image/png")
+    response.headers["Cache-Control"] = "private, no-store"
+    return response
+
+
+@app.post("/api/assets/origin-copy")
+def api_origin_copy():
+    """Verify every submitted panel against the same final native file, then publish one copy."""
+    from .engine import originchart, originwrite
+    from .rendercore.renderhost import RenderChildError
+
+    require_project()
+    body = request.get_json(silent=True)
+    batch = isinstance(body, dict) and "pages" in body
+    pages = body["pages"] if batch else [body]
+    if not isinstance(pages, list) or not pages or (batch and len(body) != 1):
+        return _import_error("origin_copy_unavailable", 409, {"detail": "Invalid graph page list"})
+    digest = None
+    for item in pages:
+        ref = item.get("origin_source") if isinstance(item, dict) else None
+        if (
+            not isinstance(ref, dict)
+            or not isinstance(ref.get("sha256"), str)
+            or not re.fullmatch(r"[0-9a-f]{64}", ref["sha256"])
+        ):
+            return _import_error(
+                "origin_copy_unavailable", 409, {"detail": "Missing original project reference"}
+            )
+        if digest is not None and digest != ref["sha256"]:
+            return _import_error(
+                "origin_copy_unavailable",
+                409,
+                {"detail": "Pages belong to different source projects"},
+            )
+        digest = ref["sha256"]
+        if batch:
+            page, layer = ref.get("page"), ref.get("layer")
+            if (
+                not isinstance(page, str)
+                or not page
+                or (layer is not None and type(layer) is not int)
+            ):
+                return _import_error(
+                    "origin_copy_unavailable", 409, {"detail": "Invalid graph page or layer"}
+                )
+
+    name = None
+
+    def page_error(response):
+        # Suggestions from one panel must never be applied to another panel by the UI.
+        if batch and name:
+            reason = response.get_json()
+            return _import_error(
+                "origin_copy_page_failed",
+                409,
+                {
+                    "page": name,
+                    "reason": reason["code"],
+                    "cause": reason["params"],
+                },
+            )
+        return response
+
+    try:
+        original = _read_origin_archive(_origin_archive(digest), digest)
+        project = originchart.ProjectPages(original)
+        combined = originwrite.ProjectEdits()
+        plans = []
+        for item in pages:
+            name = item["origin_source"].get("page")
+            plan = _plan_origin_page(item, project)
+            if not isinstance(plan, _OriginPagePlan):
+                return page_error(plan)
+            combined.include(plan.edits)
+            plans.append(plan)
+        name = None
+        candidate = combined.apply(original)
+        previews = dict.fromkeys((p.name for p in plans), "unchanged")
+        sibling_previews = {}
+        if candidate != original:
+            prepared = current = originchart.ProjectPages(candidate)
+            owners = {}
+            for plan in plans:
+                if plan.whole or plan.name not in owners:
+                    owners[plan.name] = plan
+            changed = {p.name for p in plans if p.edits.records or p.edits.slots}
+            data_owner = next((p for p in plans if p.worksheet_changed), None)
+            if data_owner:
+                engine = data_owner.hot.chart["model"]["engine"]
+                for name, omissions in originchart.changed_sibling_pages(
+                    project, prepared, data_owner.name, engine
+                ):
+                    if name in owners:
+                        changed.add(name)
+                    else:
+                        current = current.for_bytes(candidate)
+                        candidate, sibling_previews[name] = originwrite.refresh_page_preview(
+                            current,
+                            name,
+                            omissions,
+                            functools.partial(_origin_page_thumbnail, prepared, engine, name),
+                            render_local=functools.partial(
+                                _origin_sibling_cell_thumbnail, project, prepared, engine, name
+                            ),
+                        )
+            for name, plan in owners.items():
+                if name in changed:
+                    current = current.for_bytes(candidate)
+                    candidate, previews[name] = plan.refresh_preview(current)
+        name = None
+        if len(candidate) > engine_assetimport.MAX_BYTES:
+            raise ValueError("Edited project exceeds the Origin import size limit")
+        for plan in plans:
+            name = plan.name
+            failure = plan.verify(candidate)
+            if failure is not None:
+                return page_error(failure)
+        for plan in plans:
+            name = plan.name
+            _assert_chart_source(plan.hot.path, plan.hot.source_sha256)
+    except originwrite.SharedRecordConflict:
+        return page_error(_import_error("origin_copy_shared_conflict", 409))
+    except originwrite.LayerScopeError:
+        return page_error(_import_error("origin_copy_layer_scope", 409))
+    except (ValueError, OverflowError, OSError, RuntimeError, RenderChildError) as exc:
+        return page_error(_import_error("origin_copy_unavailable", 409, {"detail": str(exc)}))
+    preview_status = previews[plans[0].name]
+    sibling_previews.update({k: v for k, v in previews.items() if k != plans[0].name})
+    widened = list(dict.fromkeys(column for plan in plans for column in plan.widened))
+    # The export directory is the user's configured destination. Never overwrite an existing project.
+    out = project_export_dir()
+    stem, _ = engine_assetimport.clean_name(Path(pages[0]["id"]).name)
+    if batch:
+        ref = pages[0]["origin_source"]
+        suffix = " - " + ref["page"]
+        if "layer" in ref:
+            suffix += f" - L{ref['layer']}"
+        stem = stem.removesuffix(suffix) or stem
+    try:
+        out.mkdir(parents=True, exist_ok=True)
+        for n in range(1, 10001):
+            name = f"{stem}-edited" + (f" ({n})" if n > 1 else "") + ".opju"
+            try:
+                engine_atomicio.write_bytes_if_absent(out / name, candidate)
+                return jsonify(
+                    {
+                        "file": name,
+                        "export_dir": str(out),
+                        "preview": preview_status,
+                        "sibling_previews": sibling_previews,
+                        "widened_columns": widened,
+                        **({"pages": list(previews)} if batch else {}),
+                    }
+                ), 201
+            except FileExistsError:
+                continue
+        return _import_error("asset_import_name_exhausted", 409)
+    except (OSError, engine_atomicio.AtomicWriteError) as exc:
+        return _import_write_error(exc)
+
+
 @app.post("/api/assets/import")
 def api_assets_import():
     """把上传的一个文件作为素材放进**当前项目文件夹**（ADR 0176）。
 
     请求：`POST /api/assets/import?name=<文件名>`，body 是文件的原始字节（`application/octet-stream`）。
+    继续打开同一 Origin 工程的图页时，空 body 加 `page` 和 `origin_sha256` 会读当前项目中已校验的原件。
     `name` 只取 basename 并清洗，客户端不能指定目录；类型按**内容**判，后缀只是名字。
     响应：`{id, name, file, kind, reused, renamed, bytes}`——`id` 与 `/api/panels` 的素材 id 同一个值，
     `reused`：已有内容相同的文件、没有写第二份；`renamed`：同名异内容、自动改成了 `名 (2).ext`。
@@ -1431,15 +3004,151 @@ def api_assets_import():
         return _import_error("asset_import_empty", 400)
     if len(data) > limit:
         return _import_error("asset_import_too_large", 413, too_large)
+    archived_source = request.args.get("origin_sha256")
+    if archived_source is not None:
+        if (
+            data
+            or not request.args.get("page")
+            or not re.fullmatch(r"[0-9a-f]{64}", archived_source)
+        ):
+            return _import_error("origin_import_source_invalid", 400)
+        try:
+            data = _read_origin_archive(_origin_archive(archived_source), archived_source)
+            if not data.startswith(b"CPYUA "):
+                raise ValueError("Stored source is not an Origin project")
+        except (OSError, ValueError):
+            return _import_error("origin_import_source_unavailable", 409)
     if not data:
         return _import_error("asset_import_empty", 400)
+    from . import chartbundle
+
+    requested_name = request.args.get("name", "")
+    imported_chart = None
+    if data.startswith(b"CPYUA "):
+        from .engine import chartprofile, originchart, originlayers
+
+        selected = None
+        try:
+            original = data
+            page = request.args.get("page")
+            number = request.args.get("layer")
+            view = page
+            if number is not None:
+                if not page or not re.fullmatch(r"[1-9][0-9]{0,6}", number):
+                    raise ValueError("Invalid graph layer selection")
+                view = originlayers.LayerView(page, int(number))
+            selected = originchart.select_page(original, page)
+            source, chart, edits, omissions, svg, _ = _origin_render(
+                original, None, view, selected=selected, suggest_layers=number is None
+            )
+            data = chartbundle.embed_chart(
+                svg,
+                source,
+                chart,
+                render_profile=chartprofile.NATIVE_PROFILE,
+                overrides=edits,
+            )
+            source_sha = archived_source or hashlib.sha256(original).hexdigest()
+            if archived_source is None:
+                try:
+                    archive = _origin_archive(source_sha, create=True)
+                    try:
+                        engine_atomicio.write_bytes_if_absent(archive, original, mode=0o600)
+                    except FileExistsError:
+                        if _read_origin_archive(archive, source_sha) != original:
+                            raise ValueError("Stored Origin source differs")
+                except (OSError, engine_atomicio.AtomicWriteError) as exc:
+                    return _import_write_error(exc)
+            imported_chart = {
+                "chart": chart,
+                "overrides": edits,
+                "omissions": omissions,
+                "origin_source": {
+                    "sha256": source_sha,
+                    "page": page,
+                    **({"layer": int(number)} if number is not None else {}),
+                },
+            }
+            if requested_name.lower().endswith(".opju"):
+                stem = requested_name[:-5]
+                selected_page = f"{page} - L{number}" if number is not None else page
+                requested_name = (f"{stem} - {selected_page}" if selected_page else stem) + ".svg"
+        except originchart.PageSelectionRequired as exc:
+            params = {"pages": exc.pages}
+            if exc.previews:
+                params["previews"] = exc.previews
+            return _import_error("origin_page_required", 422, params)
+        except originchart.LayerSelectionRequired as exc:
+            return _import_error(
+                "origin_layer_required",
+                422,
+                {
+                    "page": exc.page,
+                    "layers": exc.numbers,
+                    "total": exc.total,
+                    "detail": str(exc),
+                },
+            )
+        except engine_pool.WorkerError as exc:
+            return jsonify({"code": exc.code, "error": str(exc)}), 503
+        except engine_exportreq.ExportRequestError as exc:
+            return _import_error(exc.code, 422, {"detail": exc.message})
+        except (ValueError, OverflowError) as exc:
+            params = {"detail": str(exc)}
+            if selected is not None:
+                preview = originchart.selected_page_preview(original, selected)
+                if preview is not None:
+                    params["page"], params["preview"] = preview
+            return _import_error("origin_import_unsupported", 422, params)
     content = engine_assetimport.sniff(data)
     if content is None:
         return _import_error("asset_import_unsupported_type", 415)
-    stem, given_ext = engine_assetimport.clean_name(request.args.get("name", ""))
+    if (
+        content == "svg"
+        and imported_chart is None
+        and chartbundle.BUNDLE_ATTRIBUTE.encode() in data
+    ):
+        from . import svgscene
+        from .engine import chartprofile
+
+        try:
+            bundle = chartbundle.extract_chart(data)
+            if bundle is not None and bundle.render_profile in chartprofile.NATIVE_PROFILES:
+                frame = _chart_source_frame(
+                    bundle.source_svg, svgscene.scene_inventory(bundle.source_svg)
+                )
+                _, scaffold = _compose_declared_chart(
+                    bundle.source_svg,
+                    bundle.model,
+                    bundle.binding,
+                    frame,
+                    bundle.render_profile,
+                    bundle.overrides,
+                    archive=bundle,
+                )
+                imported_chart = {
+                    "chart": bundle.chart,
+                    "overrides": bundle.overrides,
+                    "omissions": [],
+                }
+                if bundle.presentation is not None:
+                    imported_chart["presentation"] = bundle.presentation
+                if bundle.render_profile == chartprofile.COMPLETE_PROFILE:
+                    imported_chart["computed_frame"] = scaffold["manifest"]["render_frame"]
+        except (ValueError, engine_exportreq.ExportRequestError, engine_pool.WorkerError):
+            # A valid portable SVG may have been created with a different engine.
+            # Its original artwork is still importable; inspect reports the precise replay error.
+            pass
+    stem, given_ext = engine_assetimport.clean_name(requested_name)
     ext = engine_assetimport.extension_for(content, given_ext)
     kind = "pdf" if content == "pdf" else "svg" if content == "svg" else "raster"
     digest = hashlib.sha256(data).hexdigest()
+
+    def imported(path: Path, *, reused: bool, renamed: bool) -> dict:
+        result = _import_result(path, kind, reused=reused, renamed=renamed)
+        if imported_chart is not None:
+            result["imported_chart"] = imported_chart
+        return result
 
     def visible(path: Path) -> bool:
         return any(p == path for p, _ in engine_refresh.iter_assets(root, reg=current_registry()))
@@ -1468,11 +3177,27 @@ def api_assets_import():
                     )
                 except engine_assetimport.ImportRefused as exc:
                     return _import_error(exc.code, exc.status, exc.params)
+                dest = plan.reuse or root / plan.name
+                if plan.reuse is not None and not visible(dest):
+                    continue  # Existing asset was hidden by another format with the same stem.
+                if imported_chart is not None and "origin_source" in imported_chart:
+                    # The panel must start with the immutable input it will use on
+                    # autosave, even when a data-edit dialog is already open.
+                    from .engine import documentassets
+
+                    try:
+                        imported_chart["chart_source"] = documentassets.freeze_source(
+                            project_layout_dir(),
+                            str(dest.relative_to(root)),
+                            data,
+                            scene_digest=imported_chart["chart"]["model"]["scene_digest"],
+                        )
+                    except documentassets.DocumentAssetError as exc:
+                        return _import_error(exc.code, 422, {"detail": exc.detail})
+                    except OSError as exc:
+                        return _import_write_error(exc)
                 if plan.reuse is not None:
-                    if visible(plan.reuse):
-                        return jsonify(_import_result(plan.reuse, kind, reused=True, renamed=False))
-                    continue  # 已有那份被「同 stem 的 PDF」让位藏起来了：改走新名字
-                dest = root / plan.name
+                    return jsonify(imported(dest, reused=True, renamed=False))
                 try:
                     engine_assetimport.place_exclusive(tmp, dest)
                 except FileExistsError:
@@ -1482,7 +3207,7 @@ def api_assets_import():
                 if not visible(dest):
                     engine_assetimport.discard(dest)
                     return _import_error("asset_import_not_visible", 409)
-                resp = jsonify(_import_result(dest, kind, reused=False, renamed=dest.stem != stem))
+                resp = jsonify(imported(dest, reused=False, renamed=dest.stem != stem))
                 resp.status_code = 201
                 return resp
             return _import_error("asset_import_not_visible", 409)
@@ -1887,6 +3612,9 @@ def _chart_scaffold_via_worker(
     patches: list | None = None,
     legend: list | None = None,
     outline_text: bool = False,
+    include_series_points: bool = True,
+    archive_order=None,
+    simplify_paths: bool = False,
 ) -> dict:
     """用项目 worker 解释器跑一次脚手架子进程（无脚本、无会话、用完即弃）。
 
@@ -1901,8 +3629,14 @@ def _chart_scaffold_via_worker(
 
     root = require_project()
     req = {"model": model, "frame": frame, "salt": "tavotto"}
+    if archive_order is not None:
+        req["archive_order"] = archive_order
+    if simplify_paths:
+        req["simplify_paths"] = True
     if render_profile is not None:
         req.update(render_profile=render_profile, patches=patches or [])
+    if not include_series_points:
+        req["include_series_points"] = False
     if legend:
         req["legend"] = legend
     if outline_text:
@@ -1923,6 +3657,7 @@ def _chart_scaffold_via_worker(
         "gid_roles",
         "coordinates",
         "svg_members",
+        "archive_orders",
         "paint_order_overrides",
         "warnings",
         "unrestored",
@@ -1930,6 +3665,140 @@ def _chart_scaffold_via_worker(
         if key in payload:
             result[key] = payload[key]
     return result
+
+
+def _chart_source_frame(source, scene, root=None):
+    from .rendercore.svgcheck import parse_svg, strip_matplotlib_doctype
+
+    if root is None:
+        root = parse_svg(strip_matplotlib_doctype(source))
+    view_box = scene["view_box"] or [0.0, 0.0, scene["w_pt"] * 96 / 72, scene["h_pt"] * 96 / 72]
+    return {
+        "view_box": view_box,
+        "w_pt": scene["w_pt"],
+        "h_pt": scene["h_pt"],
+        "preserve": root.get("preserveAspectRatio"),
+    }
+
+
+def _compose_declared_chart(
+    source,
+    model,
+    binding,
+    frame,
+    requested_profile,
+    requested_edits,
+    *,
+    outline_text=False,
+    archive=None,
+    include_series_points=False,
+    simplify_paths=False,
+):
+    """Render every declarative source using the same worker, ownership and engine checks."""
+    from . import chartbundle, svgcompose
+    from .engine import chartprofile
+
+    def check_engine(result):
+        actual = result.get("engine") or {}
+        for key in ("matplotlib", "numpy"):
+            if model["engine"].get(key) and actual.get(key) != model["engine"][key]:
+                raise engine_exportreq.ExportRequestError(
+                    "chart_engine_mismatch", f"engine {key} does not match the model", {}
+                )
+
+    if requested_profile == chartprofile.LEGACY_PROFILE:
+        if binding.get("legend"):
+            # legacy 组合器没有真图例能力（不创建 Legend、不放置 legend
+            # role）：带着 legend 合同静默忽略它 = 图例凭空消失的半接，
+            # 不许发生。native 组合的半接由下面的 composed 闸兜住。
+            raise engine_exportreq.ExportRequestError(
+                "chart_render_unsupported",
+                "the legacy render profile cannot honor a legend binding",
+                {},
+            )
+        # 保留既有两参调用及历史renderer：v1可见图摘要依赖其精确输出。
+        result = _chart_scaffold_via_worker(model, frame)
+        check_engine(result)
+        svg = svgcompose.compose_scene(
+            source, binding, result["fragment"], model, origin=tuple(frame["view_box"][:2])
+        )
+        if archive is not None:
+            chartbundle.verify_replay(archive, svg)
+        return svg, result
+
+    def compose(result, *, key_order=False):
+        combined = svgcompose.compose_native_scene(
+            source, binding, result, model, outline_text=outline_text, key_order=key_order
+        )
+        composition = combined.get("composition") or {}
+        if (
+            composition.get("composed") is not True
+            or not isinstance(combined.get("manifest"), dict)
+            or result.get("warnings")
+            or result.get("unrestored")
+            or combined.get("warnings")
+            or combined.get("unrestored")
+        ):
+            raise engine_exportreq.ExportRequestError(
+                "chart_render_unsupported",
+                "chart scene has no verified final editable representation",
+                {},
+            )
+        return combined
+
+    def draw(order=None, simplify=simplify_paths):
+        result = _chart_scaffold_via_worker(
+            model,
+            frame,
+            render_profile=requested_profile,
+            patches=requested_edits,
+            outline_text=outline_text,
+            include_series_points=include_series_points,
+            **({"archive_order": order} if order else {}),
+            **({"simplify_paths": True} if simplify else {}),
+            # N4：legend 合同随 binding 走——脚手架据此创建真图例。
+            **({"legend": binding["legend"]} if binding.get("legend") else {}),
+        )
+        check_engine(result)
+        return result
+
+    def verified(result):
+        scene = compose(result)
+        if archive is not None:
+            try:
+                chartbundle.verify_replay(archive, scene["svg"])
+            except chartbundle.ChartBundleError as exc:
+                if exc.code != "chart_source_mismatch" or not scene["alternate_hidden_order"]:
+                    raise
+                # Older desktop SVGs appended hidden groups in key order. Recompose the
+                # same worker output and require the full archived digest in that order.
+                scene = compose(result, key_order=True)
+                chartbundle.verify_replay(archive, scene["svg"])
+        return scene["svg"], {
+            **result,
+            "manifest": scene["manifest"],
+            "composition": scene["composition"],
+        }
+
+    # Archives drawn before path simplification was turned off, or by a renderer
+    # that actually encountered 3.8 path effects or twins, may need that older
+    # drawing again. Require a full replay for each candidate.
+    result = draw()
+    orders = [None, *result.pop("archive_orders", ())]
+    candidates = [(order, simplify_paths) for order in orders]
+    if archive is not None:
+        candidates += [(order, True) for order in orders]
+    for order, simplify in candidates:
+        if (order, simplify) != candidates[0]:
+            result = draw(order, simplify)
+            result.pop("archive_orders", None)
+        try:
+            svg, verified_result = verified(result)
+        except chartbundle.ChartBundleError as exc:
+            if exc.code != "chart_source_mismatch" or (order, simplify) == candidates[-1]:
+                raise
+        else:
+            return svg, {**verified_result, "simplify_paths": simplify}
 
 
 def _chart_engine_identity() -> dict:
@@ -1965,7 +3834,10 @@ def api_svg_chart_table():
         text = data.decode("utf-8")
     except UnicodeDecodeError:
         return jsonify({"code": "data_decode_error", "error": "Chart table must be UTF-8"}), 422
-    return jsonify(chartdata.table_summary(text))
+    # This hint only affects the picker. Binding takes its width from the verified model.
+    return jsonify(
+        chartdata.table_summary(text, bound_width=request.args.get("bound_width", type=int))
+    )
 
 
 @app.post("/api/svg/chart/bind")
@@ -2003,6 +3875,19 @@ def api_svg_chart_bind():
             {"code": "chart_source_changed", "error": "chart source changed since inspection"}
         ), 409
     try:
+        if "existing_chart" in body:
+            result = chartbind.edit_bound_data(
+                body["existing_chart"],
+                inspected_digest,
+                scene["nodes"],
+                dataset_text=body.get("dataset_text"),
+                grid_id=body.get("grid_id"),
+                grid_text=body.get("grid_text"),
+                grid_edits=body.get("grid_edits"),
+                grid_labels=body.get("grid_labels"),
+                depth_headers=body.get("depth_headers"),
+            )
+            return jsonify(result)
         engine = _chart_engine_identity()
         result = chartbind.build_model_and_binding(
             {
@@ -2010,6 +3895,7 @@ def api_svg_chart_bind():
                 "nodes": scene["nodes"],
             },
             engine_identity=engine,
+            texts=(_restored or {}).get("model", {}).get("texts", []),
         )
     except engine_pool.WorkerError as exc:
         return jsonify({"code": exc.code, "error": str(exc)}), 503
@@ -2164,6 +4050,7 @@ def _render_chart_snapshot(
     chart_source: object = _CHART_SOURCE_UNSET,
     source_storage: Path | None = None,
     outline_text: bool = False,
+    include_series_points: bool = False,
 ) -> _ChartSnapshot:
     """预览/导出唯一计算入口：源字节、模型、绑定、环境与组合属于同一版本。"""
     from . import chartbundle, svgcompose, svgscene
@@ -2202,13 +4089,7 @@ def _render_chart_snapshot(
         chartmodel.validate_binding(chart["binding"], chart["model"])
         root = parse_svg(strip_matplotlib_doctype(source))
         scene_node_ids = set(svgscene.build_node_index(root))
-        view_box = scene["view_box"] or [0.0, 0.0, scene["w_pt"] * 96 / 72, scene["h_pt"] * 96 / 72]
-        frame = {
-            "view_box": view_box,
-            "w_pt": scene["w_pt"],
-            "h_pt": scene["h_pt"],
-            "preserve": root.get("preserveAspectRatio"),
-        }
+        frame = _chart_source_frame(source, scene, root)
 
         def state_identity(state, requested_profile, requested_edits):
             base = chartmodel.panel_identity(
@@ -2224,80 +4105,56 @@ def _render_chart_snapshot(
                 )
             return revision
 
-        def replay(state: dict, requested_profile, requested_edits, *, outline_text=False):
+        def replay(
+            state: dict,
+            requested_profile,
+            requested_edits,
+            *,
+            outline_text=False,
+            archive=None,
+            simplify_paths=False,
+        ):
+            # extract_chart validates the archived model and binding. The request
+            # is validated above even if the archive supplies the final render.
             model, binding = state["model"], state["binding"]
-            chartmodel.validate_model(model)
-            chartmodel.validate_binding(binding, model)
             chartmodel.verify_scene(binding, scene["scene_digest"], scene_node_ids)
-            if requested_profile == chartprofile.LEGACY_PROFILE:
-                if binding.get("legend"):
-                    # legacy 组合器没有真图例能力（不创建 Legend、不放置 legend
-                    # role）：带着 legend 合同静默忽略它 = 图例凭空消失的半接，
-                    # 不许发生。native 组合的半接由下面的 composed 闸兜住。
-                    raise engine_exportreq.ExportRequestError(
-                        "chart_render_unsupported",
-                        "the legacy render profile cannot honor a legend binding",
-                        {},
-                    )
-                # 保留既有两参调用及历史renderer：v1可见图摘要依赖其精确输出。
-                result = _chart_scaffold_via_worker(model, frame)
-            else:
-                result = _chart_scaffold_via_worker(
+            try:
+                return _compose_declared_chart(
+                    source,
                     model,
+                    binding,
                     frame,
-                    render_profile=requested_profile,
-                    patches=requested_edits,
+                    requested_profile,
+                    requested_edits,
                     outline_text=outline_text,
-                    # N4：legend 合同随 binding 走——脚手架据此创建真图例。
-                    **({"legend": binding["legend"]} if binding.get("legend") else {}),
+                    archive=archive,
+                    include_series_points=include_series_points,
+                    simplify_paths=simplify_paths,
                 )
-            actual = result.get("engine") or {}
-            for key in ("matplotlib", "numpy"):
-                if model["engine"].get(key) and actual.get(key) != model["engine"][key]:
-                    raise engine_exportreq.ExportRequestError(
-                        "chart_engine_mismatch", f"engine {key} does not match the model", {}
-                    )
-            _assert_chart_source(path, source_sha)
-            if requested_profile in chartprofile.NATIVE_PROFILES:
-                combined = svgcompose.compose_native_scene(
-                    source, binding, result, model, outline_text=outline_text
-                )
-                composition = combined.get("composition") or {}
-                if (
-                    composition.get("composed") is not True
-                    or not isinstance(combined.get("manifest"), dict)
-                    or result.get("warnings")
-                    or result.get("unrestored")
-                    or combined.get("warnings")
-                    or combined.get("unrestored")
-                ):
-                    raise engine_exportreq.ExportRequestError(
-                        "chart_render_unsupported",
-                        "chart scene has no verified final editable representation",
-                        {},
-                    )
-                svg = combined["svg"]
-                result = {**result, "manifest": combined["manifest"], "composition": composition}
-            else:
-                svg = svgcompose.compose_scene(
-                    source, binding, result["fragment"], model, origin=(view_box[0], view_box[1])
-                )
-            return svg, result
+            finally:
+                # A scaffold failure can also race a source replacement. Report the stale input.
+                _assert_chart_source(path, source_sha)
 
         # 先用包内保存的 SVG 表示验证冷重放；PNG 才用 worker 的字形轮廓。
         if bundle is not None:
             verified_svg, verified_result = replay(
-                bundle.chart, bundle.render_profile, bundle.overrides
+                bundle.chart, bundle.render_profile, bundle.overrides, archive=bundle
             )
-            chartbundle.verify_replay(bundle, verified_svg)
-            if not outline_text and state_identity(chart, profile, edits) == state_identity(
-                bundle.chart, bundle.render_profile, bundle.overrides
-            ):
-                composed, scaffold = verified_svg, verified_result
-            else:
-                composed, scaffold = replay(chart, profile, edits, outline_text=outline_text)
+        revision = state_identity(chart, profile, edits)
+        archived = bundle is not None and revision == state_identity(
+            bundle.chart, bundle.render_profile, bundle.overrides
+        )
+        if archived and not outline_text:
+            composed, scaffold = verified_svg, verified_result
         else:
-            composed, scaffold = replay(chart, profile, edits, outline_text=outline_text)
+            # Glyph outlines of the unchanged archive must follow its verified drawing.
+            composed, scaffold = replay(
+                chart,
+                profile,
+                edits,
+                outline_text=outline_text,
+                simplify_paths=archived and verified_result.get("simplify_paths", False),
+            )
     except (
         chartbundle.ChartBundleError,
         svgscene.SceneError,
@@ -2307,7 +4164,6 @@ def _render_chart_snapshot(
     ) as exc:
         raise engine_exportreq.ExportRequestError(exc.code, exc.detail, {}) from exc
     _assert_chart_source(path, source_sha)
-    revision = state_identity(chart, profile, edits)
     return _ChartSnapshot(
         file_id,
         path,
@@ -2368,6 +4224,8 @@ def api_svg_chart_compute():
             {"model": model, "binding": binding},
             render_profile=body.get("render_profile"),
             overrides=body.get("overrides", ()),
+            # Only chart/compute publishes the per-sample coordinate list.
+            include_series_points=True,
             **({"chart_source": body["chart_source"]} if "chart_source" in body else {}),
         )
     except engine_exportreq.ExportRequestError as exc:
@@ -3163,13 +5021,29 @@ def _serialize_figure_with_worker(
             companion_args.update(_supported_export_kwargs(worker, svg_fonttype="none"))
         elif text_svg is not None:
             companion_args.update(_supported_export_kwargs(worker, svg_text_path=str(text_svg)))
-    native_receipt = (
+    pinned_receipt = (
         origin_session.receipt
         if origin_session is not None
         else (
             _execution_receipt(worker, script) if engine_enginesession.is_native(worker) else None
         )
     )
+    if (
+        snapshot_only
+        and include_svg
+        and pinned_receipt is None
+        and engine_executionfact.valid_id(getattr(worker, "last_build_execution_id", None))
+    ):
+        # A document can follow a normal disk-figure edit without an explicit
+        # registry run. Pin the pair to this build in the child as well as the
+        # parent. A transparent restart is not evidence of the same execution.
+        pinned_receipt = _execution_receipt(worker, script)
+        if (
+            pinned_receipt.runtime_rejected
+            or pinned_receipt.instance != worker.last_build_execution_id
+        ):
+            raise FigureIdentityChanged(rel_id)
+        companion_args["expected_execution_id"] = pinned_receipt.instance
 
     def dispatch(args: dict) -> dict:
         nonlocal worker, stem
@@ -3222,8 +5096,8 @@ def _serialize_figure_with_worker(
     ):
         raise FigureIdentityChanged(rel_id)
     if (
-        native_receipt is not None
-        and _execution_receipt(worker, script).receipt_id != native_receipt.receipt_id
+        pinned_receipt is not None
+        and _execution_receipt(worker, script).receipt_id != pinned_receipt.receipt_id
     ):
         raise engine_exportreq.ExportRequestError(
             "export_render_failed",
@@ -3285,8 +5159,8 @@ def _serialize_figure_with_worker(
             msg = f"{rel_id}: {w}"
             if msg not in sink:
                 sink.append(msg)
-    if native_receipt is not None:
-        return _FigureSerialization(tmp, worker, script, native_receipt)
+    if pinned_receipt is not None:
+        return _FigureSerialization(tmp, worker, script, pinned_receipt)
     return tmp, worker, script
 
 
@@ -3409,6 +5283,7 @@ def _execution_source(
     with_text_svg: bool = False,
     execution_profile: str | None = None,
     existing_only: bool = False,
+    document_ref: dict | None = None,
 ):
     """候选后端的执行侧源：带 override / runtime 素材的面板 → 当次权威 worker 现画的 PDF +
     **回执**（`origin=execution`，`receipt_id` / `receipt_identity` / `patch_hash` 进 RenderPlan 的
@@ -3419,6 +5294,7 @@ def _execution_source(
 
     `execution_profile` 只由归档出处的冷回放传：重放后的第二次取会话（`include_svg` 那条）
     也必须按回执的档位解析，不能退回磁盘面板默认的 safe。
+    文档冻结传入空的 `document_ref`。只有本次成功归档的配对才能填入这个引用。
     """
     from .rendercore import sources as rc_sources
 
@@ -3563,14 +5439,44 @@ def _execution_source(
             raise engine_artifactcontext.ArtifactContextError(
                 "capture_incomplete", "The admitted Figure is no longer current."
             )
+        archive_only = False
+        if (
+            document_ref is not None
+            and snapshot_only
+            and origin is None
+            and artifact_source is None
+            and _real_edits(overrides)
+            and not engine_runtimeasset.is_runtime_id(rel_id)
+            and not engine_enginesession.is_native(worker)
+            and getattr(rendered, "receipt", None) is not None
+        ):
+            ctx = _request_ctx()
+            if ctx is not None and ctx.svg_snapshot_receipts.get(rel_id) != rcpt.receipt_id:
+                # The editor, unlike an explicit script run, has not activated
+                # a current source. Admit only the execution actually observed
+                # for this worker. A document save may archive this exact pair,
+                # never advance or revoke another run's current marker.
+                if (
+                    owner is None
+                    or _svg_worker_ctx(worker) is not ctx
+                    or ctx.svg_executions.get(owner) is None
+                    or not _admit_svg_receipt(ctx, owner, worker, rcpt)
+                ):
+                    raise FigureIdentityChanged(rel_id)
+                archive_only = True
         try:
-            _save_svg_snapshot(
+            saved = _save_svg_snapshot(
                 frozen,
                 execution_owner=owner,
                 **redraw,
+                **({"archive_only": True} if archive_only else {}),
                 **_svg_input_archive_kwargs(getattr(rcpt, "captured_input_archive", None)),
             )
+            if document_ref is not None and saved is not None and saved.get("snapshot_ref"):
+                document_ref.update(saved["snapshot_ref"])
         except (ValueError, OSError):
+            if document_ref is not None:
+                raise  # The document writer preserves edits and reports the missing pair.
             LOG.info("Cannot persist export-grade SVG snapshot", exc_info=True)
     return frozen
 
@@ -3601,6 +5507,7 @@ def _save_svg_snapshot(
     execution_owner=None,
     captured_input_archive=None,
     activate: bool = False,
+    archive_only: bool = False,
 ):
     """Persist a full-quality, verified pair separately from preview caches."""
     from .engine import svgstore
@@ -3629,6 +5536,7 @@ def _save_svg_snapshot(
             storage_root=_svg_storage_root(root),
             # 缺省调用形状逐字不变（看护：test_svg_input_capture_handoff 的精确 kwargs）
             **({"activate": True} if activate else {}),
+            **({"archive_only": True} if archive_only else {}),
             **_svg_input_archive_kwargs(captured_input_archive),
         )
 
@@ -4772,19 +6680,49 @@ def _freeze_document_svg_sources_best_effort(document: dict) -> list[str]:
                             },
                             patches,
                         )
-                    _execution_source(
+                    # Without a prior explicit run the canvas default FRAME is
+                    # not an edited source. Strict selected PNGs must keep using
+                    # their original-byte guard: an ordinary archive has no
+                    # binding for it. Preserve warnings for missing edited pairs.
+                    if (
+                        reference is None
+                        and not selection
+                        and not engine_runtimeasset.is_runtime_id(source_id)
+                        and _svg_expected_receipt(root, source_id) is None
+                    ):
+                        if not _real_edits(patches):
+                            continue
+                        if guard is not None:
+                            warnings.add(source_id)
+                            continue
+                    # Only the immutable reference returned by this write can
+                    # identify the new pair. A concurrent current marker may
+                    # name another execution, or survive a failed save.
+                    document_ref = {}
+                    frozen = _execution_source(
                         {"id": source_id, "overrides": patches},
                         engine_exportreq.PPI_DEFAULT,
                         [],
                         Path(temporary),
                         include_svg=True,
                         snapshot_only=True,
+                        document_ref=document_ref,
                         **_artifact_kwargs(context),
                     )
-                    saved = svgstore.load(root, source_id, patch_hash, **kwargs)
+                    if document_ref and document_ref.get("receiptId") == frozen.receipt.get(
+                        "receipt_id"
+                    ):
+                        saved = svgstore.load_document_snapshot(
+                            root,
+                            document_ref,
+                            source_id=source_id,
+                            patch_hash=patch_hash,
+                            remap_fingerprint=kwargs["remap_fingerprint"],
+                            storage_root=kwargs["storage_root"],
+                        )
                     if not _snapshot_matches_redraw(
                         saved, **redraw
-                    ) or not _svg_snapshot_matches_current(root, source_id, saved):
+                    ) or not _svg_snapshot_matches_current(root, source_id, saved, exporting=True):
                         saved = None
                 if saved is not None and saved.get("snapshot_ref"):
                     obj["figureSnapshot"] = saved["snapshot_ref"]
@@ -5372,24 +7310,40 @@ def _chart_frame_pt(snapshot: _ChartSnapshot) -> tuple[float, float]:
     return snapshot.scene["w_pt"], snapshot.scene["h_pt"]
 
 
-def _chart_canonical(snapshot: _ChartSnapshot, tmp_dir: Path):
-    """预览与导出共用同一冻结场景→RenderCore Canonical配对适配。"""
-    from .rendercore import facade as rc_facade, sources as rc_sources
+def _chart_scene_pdf(svg, frame_pt, pdf_path):
+    from .rendercore import facade as rc_facade
     from .rendercore.pdfwriter import write_pdf
     from .rendercore.svgir import svg_to_ir
 
     provider = rc_facade.provider()
     files = {}
     page, notes = svg_to_ir(
-        snapshot.svg,
-        *_chart_frame_pt(snapshot),
+        svg,
+        *frame_pt,
         provider,
         files=files,
         compact_path_instances=True,
     )
+    write_pdf(page, pdf_path, provider, files=files)
+    return notes
+
+
+def _chart_thumbnail(svg, frame_pt, width):
+    CACHE_DIR.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(prefix="origin-thumbnail-", dir=CACHE_DIR) as temp:
+        pdf, png = Path(temp) / "thumbnail.pdf", Path(temp) / "thumbnail.png"
+        _chart_scene_pdf(svg, frame_pt, pdf)
+        pdfbackend.render_preview_png(pdf, width, png)
+        return png.read_bytes()
+
+
+def _chart_canonical(snapshot: _ChartSnapshot, tmp_dir: Path):
+    """预览与导出共用同一冻结场景→RenderCore Canonical配对适配。"""
+    from .rendercore import sources as rc_sources
+
     stem = "chart-" + snapshot.render_revision
     pdf_path, svg_path = tmp_dir / (stem + ".pdf"), tmp_dir / (stem + ".svg")
-    write_pdf(page, pdf_path, provider, files=files)
+    notes = _chart_scene_pdf(snapshot.svg, _chart_frame_pt(snapshot), pdf_path)
     svg_path.write_bytes(snapshot.svg)
 
     def frozen(path):
@@ -5776,7 +7730,8 @@ def _export_produce_original(
                 job.warnings,
                 tmp_dir,
                 existing_only=True,
-                svg_text=True,
+                # 「文字转为轮廓」（ADR 0144 修订）：不要文字版，交 worker 默认的 path 版
+                svg_text=not req.svg_outline_text,
                 **_artifact_kwargs((artifact_sources or {}).get(src.figure_id)),
                 **({"figure_origin": src.figure_origin} if src.figure_origin is not None else {}),
             )
@@ -5839,7 +7794,7 @@ def _export_produce_original(
                 job.warnings,
                 tmp_dir,
                 include_svg=wants_svg,
-                with_text_svg=wants_svg,
+                with_text_svg=wants_svg and not req.svg_outline_text,
                 # 既有编辑/runtime 导出保留惰性重建与来源准入；SVG 配对和
                 # 仅为 EPS 寻找现成 Figure 的路径仍不启动冷会话。
                 existing_only=wants_svg or (not execution_source and not _TRANSPARENT_FIGURE.get()),
@@ -6023,7 +7978,10 @@ def _export_produce_original(
 
                     # 同一次命令的「保留文字」成品优先（ADR 0144）；没有（已存快照 / 旧 worker / 它写失败）
                     # 就交 path 基准那份，text_policy 由文件里有没有 <text> 如实记。
-                    delivered = svg_text_source or svg_source
+                    # 用户选了「文字转为轮廓」就只交 path 基准。
+                    delivered = (
+                        svg_source if req.svg_outline_text else (svg_text_source or svg_source)
+                    )
                     tmp.write_bytes(read_frozen(delivered))
                     produced.append(
                         _original_svg_result(tmp, delivered.artifact, delivered.receipt)
@@ -6740,7 +8698,8 @@ def _export_produce_rendercore(
             tmp_dir,
             include_svg=engine_exportreq.FORMAT_SVG in job.request.formats,
             # 画布里的 live Figure 面板也要 matplotlib 自己的 <text>（ADR 0144）；旧 worker / 已存快照回退 path 版
-            with_text_svg=engine_exportreq.FORMAT_SVG in job.request.formats,
+            with_text_svg=engine_exportreq.FORMAT_SVG in job.request.formats
+            and not job.request.svg_outline_text,
             existing_only=engine_exportreq.FORMAT_SVG in job.request.formats
             or (
                 not _TRANSPARENT_FIGURE.get()
@@ -8027,14 +9986,7 @@ def _export_route_field(req, *, script_offer: dict | None = None) -> dict:
 
 
 def _panel_file_kind(rel_id: str) -> str:
-    if engine_runtimeasset.is_runtime_id(rel_id):
-        return engine_exportroute.KIND_RUNTIME
-    suffix = Path(rel_id).suffix.lower()
-    if suffix == ".pdf":
-        return engine_exportroute.KIND_PDF
-    if suffix in SVG_EXT:
-        return engine_exportroute.KIND_SVG
-    return engine_exportroute.KIND_RASTER
+    return engine_exportroute.panel_file_kind(rel_id)
 
 
 def _export_route(req) -> dict:
@@ -8486,6 +10438,8 @@ def api_package():
     return jsonify(
         {
             "name": out.name,
+            # 实际写入的文件夹：前端回执据此显示与定位（设置可能在打包途中被改）
+            "dir": str(out.parent),
             "url": f"/exports/{out.name}",
             "assets": len(assets),
             "missing": missing_now,
@@ -8508,6 +10462,9 @@ def _api_chart_package(body):
     root = require_project()
     if not isinstance(body, dict) or not isinstance(body.get("settings", {}), dict):
         raise engine_documents.DocumentError("invalid_document", "无效的项目包请求")
+    include_origin_projects = body.get("include_origin_projects", False)
+    if type(include_origin_projects) is not bool:
+        raise engine_documents.DocumentError("invalid_document", "Invalid Origin package option")
     doc = _validate_storage_document(body.get("doc"))
     raw_stem = body.get("stem") or (doc.get("project") or {}).get("name") or "package"
     if not isinstance(raw_stem, str):
@@ -8680,12 +10637,15 @@ def _api_chart_package(body):
                 overwrite=False,
                 resources=resources,
                 metadata=metadata,
+                include_origin_projects=include_origin_projects,
             )
         except chartpackage.PackageError as exc:
             return jsonify({"error": exc.detail, "code": exc.code, "params": exc.params}), 422
     return jsonify(
         {
             "name": out.name,
+            # 实际写入的文件夹：前端回执据此显示与定位（设置可能在打包途中被改）
+            "dir": str(out.parent),
             "url": f"/exports/{out.name}",
             "assets": asset_count,
             "missing": sorted(missing),
@@ -9448,6 +11408,8 @@ def _ai_task_hooks(ctx: "ProjectCtx", script: str, entry: str, selection=None) -
         ),
         "dependency_plan": engine_convertdeps.ensure,
         "check_before": check_before,
+        # 内置改图助手按需取的排版工具（ADR 0248 第 13 期）量子图用；第一次用到才建
+        "layout_host": lambda: _AgentLayoutHost(ctx),
     }
 
 
@@ -9573,17 +11535,26 @@ def _open_project(path: Path, make_default: bool) -> dict:
         try:
             if not os.access(path, os.W_OK):
                 raise PermissionError(errno.EACCES, "项目文件夹没有写入权限")
-            engine_discover.write_config(path, cfg, static_discovery=True)
+            engine_discover.write_config(path, cfg, static_discovery=True, create_only=True)
+        except FileExistsError:
+            # 首次扫描期间另一个入口已登记。按现在的文件校验和打开，不能用老草稿遮掉它。
             reg = engine_registry.open_registry(path)
-        except (OSError, engine_atomicio.AtomicWriteError) as exc:
-            cause = exc if isinstance(exc, OSError) else exc.__cause__
+        except OSError as exc:
+            cause = exc.__cause__ if isinstance(exc, engine_atomicio.AtomicWriteError) else exc
             if not (isinstance(cause, OSError) and cause.errno in _READ_ONLY_ERRNOS):
                 raise
-            # 从没打开过、又没有写入权限的文件夹（共享盘 / 只读卷）：照样打开，静态扫描的草稿只留在内存里，
-            # 一个字节都不写进去。前端据 `writable=false` 问一次要不要另存一份；另存出来的副本里注册表照常落盘
-            reg = engine_registry.Registry()
-            reg.load_data(cfg, source="<memory>")
-        drafted, conflicts = True, sorted(rep["conflicts"])
+            # 只有确认仍无注册表的只读文件夹才用内存草稿。读不出已有文件要照常报错。
+            try:
+                reg = engine_registry.open_registry(path)
+            except FileNotFoundError:
+                reg = engine_registry.Registry()
+                reg.load_data(cfg, source="<memory>")
+                drafted = True
+        else:
+            reg = engine_registry.open_registry(path)
+            drafted = True
+        if drafted:
+            conflicts = sorted(rep["conflicts"])
     ctx = ProjectCtx(path, pid, reg)
     # 记下根目录的身份与顶层名字：之后每次往项目里写都先核对它仍在、仍是同一个目录（B4，`engine/projectroot.py`）
     engine_projectroot.register(
@@ -11161,6 +13132,12 @@ def _review_project() -> str:
     return str(getattr(ctx, "id", "") or "") if ctx is not None else ""
 
 
+def _review_project_root() -> str:
+    """发起时所在项目的目录：只给匿名统计认引导副本用（`prousage`），不出本机。"""
+    ctx = _request_ctx()
+    return str(ctx.path) if ctx is not None else ""
+
+
 def _review_body() -> dict:
     body = request.get_json(silent=True)
     return body if isinstance(body, dict) else {}
@@ -11216,7 +13193,10 @@ def api_review_share():
     try:
         return _review_json(
             engine_reviewshare.start_share(
-                _review_body(), scope=_review_scope(), project=_review_project()
+                _review_body(),
+                scope=_review_scope(),
+                project=_review_project(),
+                project_root=_review_project_root(),
             )
         )
     except engine_reviewshare.ReviewError as exc:
@@ -11424,9 +13404,12 @@ def api_shutdown():
 @app.get("/api/projects")
 def api_projects_open_list():
     """进程里打开着的全部项目——快速切换菜单据此标出「已打开」。"""
+    # 成员和默认项目取同一时刻的快照。project_status 会查磁盘，慢盘不能挡住其他项目的切换。
     with _PROJECT_LOCK:
-        items = [project_status(c) for c in PROJECTS.values()]
-    resp = jsonify({"projects": items, "default": DEFAULT_PROJECT})
+        opened = tuple(PROJECTS.values())
+        default = DEFAULT_PROJECT
+    items = [project_status(c) for c in opened]
+    resp = jsonify({"projects": items, "default": default})
     resp.headers["Cache-Control"] = "no-store"
     return resp
 
@@ -16869,6 +18852,8 @@ def api_change_plans_revise(plan_id: str):
         )
     except engine_changeplan.PlanFailure as exc:
         return _change_plan_error(exc.code)
+    if created and not resume:  # 「继续完成」不是付费功能，不算一次批注重改
+        task.on_finish = engine_prousage.task_recorder("change_plan_revise", ctx.path)
     if created and script_plan:
         comments = resume_comments or engine_changeplan.script_revise_comments(
             prev, notes, engine_changeplan.manifest_of(ctx.id, plan_id), plan_standard
@@ -18291,13 +20276,10 @@ def _change_plan_compute(
         # 方案缩略图（ADR 0245，Desk c-9ae105af32）：回答里每个方案都附了能整组做到的改动时，按这张图画缩略图；
         # 状态中立的快照（不碰热态），总时长有上限，超了或画坏一张就一张都不要（回答照常出）
         if proposal.get("answer") and prev is None:
-            task.extra_images = _option_thumbnails(proposal["answer"], base, start_man, call)
-        # 改成对数轴而下限 ≤ 0：候选里一并把下限改成正数（卡片再问用户要不要），免得出一张坍掉的图
-        proposal = ec.require_log_lower_limits(proposal, start_man)
-        # 改一个系列的颜色 / 标记 / 线型：图例示意、误差线、同名系列作为联动行并进同一组（ADR 0219 §五）
-        proposal = ec.link_changes(proposal, start_man)
-        # 图内覆盖改不全这个系列（点层 / 代理图例没跟着改）：整条意见改走脚本，不交一张半截的方案（ADR 0219 修订 2026-12-14）
-        proposal = ec.route_partial_series(proposal, start_man)
+            task.extra_images = _option_thumbnails(
+                proposal["answer"], base, start_man, call, standard
+            )
+        proposal = ec.adjust_proposal(proposal, start_man)
         cand, proposal = ec.candidate_patches(start, proposal, start_man)
         # 上一版没被批注改掉的组带进来，再与批注的组一起相对 B0 现算（`realize` 里合并：批注的改动因 warning 被拿掉时，被它顶掉的上一版那条要回来）
         carry = (lambda p: ec.carried_groups(prev, p)) if prev is not None else None
@@ -18409,32 +20391,58 @@ def _change_plan_compute(
     return plan, before_png, after_png
 
 
-def _option_thumbnails(answer: dict, base: list, manifest: dict, call) -> dict:
-    """结构块方案的缩略图 → `{option-1: PNG 字节, …}`，并在回答的方案上标 `preview: true`；要么每个方案都有，要么一张都没有。"""
+def _option_thumbnails(
+    answer: dict, base: list, manifest: dict, call, standard: dict | None
+) -> dict:
+    """结构块方案的缩略图 → `{option-1: PNG 字节, …}`，并在回答的方案上标 `preview: true`；要么每个方案都有，要么一张都没有。
+    圈选框与宽高比（`box` / `aspect`）跟着缩略图一起给，取自画出那张图的同一次渲染。
+
+    渲染请求自己的超时是分钟级的、超了还会杀掉热 worker，所以总时长上限靠另起一个线程、只等到点来卡：到点没画完就丢掉，
+    线程里已发出的那次渲染自己跑完，之后的不再发。"""
     ec = engine_changeplan
     main = answer.get("main")
     items = main.get("items") if isinstance(main, dict) and main.get("kind") == "options" else None
     if not items or not all(it.get("changes") for it in items):
         return {}
+    ctx = current_ctx()
+    deadline = time.monotonic() + ec.OPTION_THUMB_BUDGET_S
     out: dict = {}
     marks: dict[int, dict] = {}
-    t0 = time.monotonic()
-    try:
-        for i, it in enumerate(items):
-            if time.monotonic() - t0 > ec.OPTION_THUMB_BUDGET_S:
-                return {}
-            proposal = {"groups": [{"comment_id": "a1", "changes": it["changes"]}], "unhandled": []}
-            patches, _ = ec.candidate_patches(base, proposal, manifest)
-            resp = call(lambda w, s, p=patches: w.preview_png_snapshot(s, p, ec.OPTION_THUMB_WIDTH))
-            png, man = _change_plan_snapshot(resp)
-            out[ec.option_image(i)] = png
-            marks[i] = ec.option_marks(man, it["changes"])
-    except (engine_pool.WorkerError, ec.PlanFailure, KeyError, TypeError, ValueError):
-        LOG.info("方案缩略图没画成", exc_info=True)
+
+    def snapshot(patches: list):
+        if time.monotonic() >= deadline:
+            raise TimeoutError
+        resp = call(lambda w, s: w.preview_png_snapshot(s, patches, ec.OPTION_THUMB_WIDTH))
+        return _change_plan_snapshot(resp)
+
+    def render() -> None:
+        try:
+            with bound_project(ctx):
+                for i, it in enumerate(items):
+                    got = ec.option_render(
+                        base,
+                        it["changes"],
+                        manifest,
+                        snapshot,
+                        # 与点这个方案时一样：用户的话就是它的 `say`
+                        instruction=it.get("say"),
+                        column_widths=ec.standard_column_widths(standard),
+                        aspect_ratios=ec.standard_aspect_ratios(standard),
+                    )
+                    if got is None:
+                        return
+                    out[ec.option_image(i)], marks[i] = got
+        except Exception:  # noqa: BLE001 - 缩略图可有可无：任何失败都退回纯文字
+            LOG.info("方案缩略图没画成", exc_info=True)
+
+    worker_thread = threading.Thread(target=render, name="change-plan-thumbs", daemon=True)
+    worker_thread.start()
+    worker_thread.join(ec.OPTION_THUMB_BUDGET_S)
+    if worker_thread.is_alive() or time.monotonic() > deadline or len(out) != len(items):
         return {}
     for i, it in enumerate(items):
         it["preview"] = True
-        it.update(marks.get(i) or {})
+        it.update(marks[i])
     return out
 
 
@@ -18960,6 +20968,68 @@ def _vector_measure_key(root: str, panel: dict, requests: list, inputs: str | No
     )
 
 
+class _AgentLayoutHost:
+    """内置改图助手的排版工具用的量子图（`engine/agenttools/layouttools.py`）：量法与 `_vector_measure_for` 同一个
+    （一次性 worker、读此刻的数据、不碰画布在用的热会话），多一样——导出的 PDF 留在私有临时目录里，看图 / 预检要合成它们。
+    任务结束时 `close()` 收掉 worker 与目录。"""
+
+    def __init__(self, ctx) -> None:
+        self._ctx = ctx
+        self._fresh = _VectorFresh()
+        self._dir = Path(tempfile.mkdtemp(prefix="agent-layout-", dir=_review_tmp_root()))
+        #: 子图对象 id → 这次量出来的 PDF
+        self.pdfs: dict[str, str] = {}
+
+    def _worker(self, panel: dict):
+        fid, overrides = _vector_measure_precheck(panel)
+        try:
+            worker, stem = self._fresh.worker_for(fid, _vector_project_digest(str(self._ctx.path)))
+        except (NotFound, HTTPException):
+            raise engine_layoutannotate.PanelUnavailable("no_script") from None
+        except engine_pool.WorkerError:
+            raise engine_layoutannotate.PanelUnavailable("export_failed") from None
+        return fid, overrides, worker, stem
+
+    def measure(self, panel: dict, requests: list) -> dict:
+        # 任务里同一张子图会量很多次：这次量不出来就不能让看图 / 预检继续用上一次的 PDF
+        self.pdfs.pop(str(panel.get("id") or panel.get("fileId")), None)
+        with bound_project(self._ctx):
+            fid, overrides, worker, stem = self._worker(panel)
+            key = str(panel.get("id") or fid)
+            name = hashlib.sha256(
+                json.dumps([key, overrides, requests], sort_keys=True, default=str).encode("utf-8")
+            ).hexdigest()[:24]
+            out = self._dir / f"{name}.pdf"
+            try:
+                resp = worker.export(
+                    stem, overrides, str(out), "pdf", 600, data_points=list(requests)
+                )
+            except engine_pool.WorkerError:
+                raise engine_layoutannotate.PanelUnavailable("export_failed") from None
+        self.pdfs[key] = str(out)
+        return {
+            "draw_manifest": resp.get("draw_manifest"),
+            "data_points": resp.get("data_points") or [],
+        }
+
+    def render_for(self, panel: dict):
+        """多图直接排的求解要反复渲同一张图：`(fileId, render(patches))`；渲不了 = None（当固定盒子）。"""
+        try:
+            with bound_project(self._ctx):
+                fid, _overrides, worker, stem = self._worker(panel)
+        except engine_layoutannotate.PanelUnavailable:
+            return None
+
+        def render(patches: list) -> dict:
+            return worker.override(stem, patches, None)
+
+        return fid, render
+
+    def close(self) -> None:
+        self._fresh.close()
+        shutil.rmtree(self._dir, ignore_errors=True)
+
+
 def _vector_measure_for(ctx):
     """一次方案用的 `measure`：桌面量法（一次性 worker）+ 进程内缓存 + 每图 20 s / 总共 60 s 的时限（超了退外框，码 `measure_timeout` / `measure_budget`）。
 
@@ -19254,11 +21324,18 @@ def _vector_edit_thread(
                     reference_unseen  # unsupported / rejected / too_large / unreadable：卡上说一句这次没能参照
                 )
             if ref_seen:
-                result["reference"] = engine_drawingreview.delivery(
-                    outline, coverage, ops, licensed=engine_mechanism.licensed()
-                )
+                result["reference"] = engine_drawingreview.delivery(outline, coverage)
             if not task.cancelled:
                 engine_vectorplan.keep_result(ctx.id, task.id, result)
+                if result.get("ok") and engine_prousage.has_paid_mechanism(
+                    ops, engine_mechanism.RETIRED_KINDS
+                ):
+                    engine_prousage.note(
+                        "mechanism_diagram",
+                        ok=True,
+                        seconds=time.time() - task.created,
+                        project=ctx.path,
+                    )
     except engine_changeplan.PlanFailure as exc:
         code, detail = exc.code, exc.detail
         LOG.info("矢量编辑方案没有生成: %s %s", exc.code, exc.detail)
@@ -20049,7 +22126,7 @@ class FileLockedError(RuntimeError):
     ):
         self.rolled_back = list(rolled_back or [])
         self.rollback_failed = list(rollback_failed or [])
-        #: 替换之后又被外部改过、因此没有回滚的目标（保留的是外部版本）
+        #: 替换之后又被外部改过、或读不出身份，因此没有回滚的目标（保留现状）
         self.kept_external = list(kept_external or [])
         tail = ""
         if self.rolled_back and not self.rollback_failed:
@@ -20057,7 +22134,7 @@ class FileLockedError(RuntimeError):
         elif self.rollback_failed:
             tail = f"（{'、'.join(self.rollback_failed)} 回滚失败，仍是新内容）"
         if self.kept_external:
-            tail += f"（{'、'.join(self.kept_external)} 在替换之后又被外部修改，已保留外部版本、未回滚）"
+            tail += f"（{'、'.join(self.kept_external)} 在替换之后被外部修改或无法核验，已保留现状、未回滚）"
         super().__init__(f"{name} 正被其它程序占用，无法覆盖：{detail}{tail}")
         self.name = name
         #: 仍处于「已被换掉」状态的文件（回滚成功后为空）
@@ -20484,21 +22561,28 @@ def _hot_manifest(worker, stem: str, patches: list) -> dict | None:
 def _rollback(
     done: list[Path],
     backup_dir: Path,
-    published: dict[Path, tuple[int, int, str] | None] | None = None,
+    published: dict[Path, tuple[int, int, str] | None],
 ) -> tuple[list[str], list[str], list[str]]:
-    """把已经替换掉的目标从本次备份恢复回去，返回 (成功, 失败, 外部改过未回滚) 三份文件名。
+    """把已经替换掉的目标从本次备份恢复回去，返回 (成功, 失败, 保留未回滚) 三份文件名。
 
     恢复前先核目标仍是**我们发布的那一版**（`published` 里记的 `(mtime_ns, size, sha1)`，
     与 `_source_fingerprint` 同一判据）：替换之后又被外部改过的目标，备份是更早的原件，
     盖上去就吞掉外部那份新改动——保留外部版本、不回滚、如实报告（Codex #1697 P1）。
+    发布身份与当前身份**都已知且相等**才许恢复：读不出来是「不知道」，两个不知道不算相等。
     """
     rolled, failed, kept = [], [], []
     for target in done:
-        if published is not None and target in published:
-            if _source_fingerprint([target])[target] != published[target]:
-                LOG.warning("写回回滚跳过: %s 在替换之后被外部修改，保留外部版本", target.name)
-                kept.append(target.name)
-                continue
+        ours = published.get(target)
+        now = _source_fingerprint([target])[target]
+        if ours is None or now is None or now != ours:
+            LOG.warning(
+                "写回回滚跳过: %s %s，保留现状（备份在 %s）",
+                target.name,
+                "无法核验" if ours is None or now is None else "在替换之后被外部修改",
+                backup_dir,
+            )
+            kept.append(target.name)
+            continue
         try:
             shutil.copy2(backup_dir / target.name, target)
             rolled.append(target.name)
@@ -20760,7 +22844,7 @@ def _write_source_files(
     done: list[Path] = []
     published: dict[
         Path, tuple[int, int, str] | None
-    ] = {}  # 各目标发布的那一版的身份（暂存文件替换前）
+    ] = {}  # 各目标发布的那一版的身份（取自 `sealed`）
     try:
         with remap_guard:
             if figure_origin_session is not None:
@@ -20771,6 +22855,13 @@ def _write_source_files(
             except (SourceChangedError, WriteBackPersistError):
                 _discard_updating(tmps)
                 raise
+            # 发布身份在**第一次替换之前**对全部暂存文件一次封存（rename 保留 mtime / size）。替换之后再量
+            # 目标，中间若有外部写入，记下的就是外部那一版，回滚会拿备份盖掉它（Codex #1697 P1）；
+            # 有一份读不出来就整件事不做——发布了一个说不清身份的文件，之后既不能回滚也不能认领
+            sealed = _source_fingerprint([tmp for _target, tmp in tmps])
+            if unknown := [target.name for target, tmp in tmps if sealed[tmp] is None]:
+                _discard_updating(tmps)
+                raise WriteBackPersistError(f"无法核验待写入的文件: {'、'.join(unknown)}")
             backup_dir = _backup_targets(tmps, project_backup_dir(), stem)
             for i, (target, tmp) in enumerate(tmps):
                 # 备份之后、每次替换之前再核尚未替换的目标：备份必须就是将被覆盖的那一版；
@@ -20796,9 +22887,6 @@ def _write_source_files(
                         ) from exc
                     exc.kept_external = kept
                     raise
-                # 发布身份取自 replace **之前**的暂存文件：rename 保留 mtime / size，而 replace 之后再 stat
-                # 目标，中间若有外部写入，记下的就是外部那一版，回滚核对会放行、拿备份盖掉它（Codex #1697 P1）
-                staged = _source_fingerprint([tmp])[tmp]
                 try:
                     tmp.replace(target)
                 except OSError as exc:
@@ -20809,7 +22897,7 @@ def _write_source_files(
                         target.name, str(exc), failed + kept, rolled, failed, kept
                     ) from exc
                 done.append(target)
-                published[target] = staged
+                published[target] = sealed[tmp]
                 updated.append(target.name)
     except (
         engine_inputremap.RemapChanged,
@@ -20848,17 +22936,23 @@ def _write_source_files(
         # 能走到这儿 = 几何与像素两道门都过了（任一分歧早已抛出）；
         # "hot_rebuilt" = 像素门没比成（热会话中途被重开），如实报告
         verification["pixels"] = pixel_state
-    # commit 之后各目标的身份，随基线一起入账（`_baked_matches_file` 的依据）。
-    # sha1 与响应里的 `source_sha1` 是同一次计算，绝不各算一份。
-    source_sha1 = {t.name: _sha1_of(t) for t in done}
+    # 回执与基线只认**本次发布的那一版**（`published`，首个 replace 前封存的身份），不从目标路径重读：
+    # 替换之后外部若又改了它，重读会把别人的文件连同本次的 patches 一起记成基线，画面与文件从此静默
+    # 分叉。按发布身份入账，外部那份自然被 `_baked_matches_file` 判成失效。
+    source_sha1 = {}
     file_identity = {}
     for t in done:
-        st = t.stat()
-        file_identity[t.name] = {
-            "sha1": source_sha1[t.name],
-            "mtime_ns": st.st_mtime_ns,
-            "size": st.st_size,
-        }
+        mtime_ns, size, sha1 = published[t]
+        source_sha1[t.name] = sha1
+        file_identity[t.name] = {"sha1": sha1, "mtime_ns": mtime_ns, "size": size}
+    # 此刻磁盘上还是不是我们写的，是另一件事：不是（或读不出）就留痕，尺寸自检也不去量别人的文件
+    seen = _source_fingerprint(done)
+    still_ours = [t for t in done if seen[t] is not None and seen[t][1:] == published[t][1:]]
+    if len(still_ours) != len(done):
+        LOG.warning(
+            "写回完成后目标已被外部改动或读不出: %s",
+            [t.name for t in done if t not in still_ours],
+        )
     return {
         "updated": updated,
         "backup_dir": backup_dir,
@@ -20867,7 +22961,7 @@ def _write_source_files(
         "file_identity": file_identity,
         "manifest_hash": _manifest_hash(man_fresh),
         "verification": verification,
-        "post_check": _post_check_size(done, man_fresh),
+        "post_check": _post_check_size(still_ours, man_fresh),
     }
 
 
@@ -20933,8 +23027,8 @@ def _write_back_error_response(exc):
         if exc.kept_external:
             body["error"] = (
                 f"{exc.name} 已被外部修改（本工具之外），写回已取消。"
-                f"{'、'.join(exc.kept_external)} 在本次替换之后也被外部修改过，"
-                "已保留外部那一版、没有用备份覆盖。请刷新素材面板后重新确认再写回。"
+                f"{'、'.join(exc.kept_external)} 在本次替换之后也被外部修改过或无法核验，"
+                "已保留现状、没有用备份覆盖。请刷新素材面板后重新确认再写回。"
             )
             body["kept_external"] = exc.kept_external
         return jsonify(body), 409
@@ -21792,6 +23886,7 @@ def api_ai_fix():
         )
     try:
         fx = engine_fixsession.SESSIONS.start(
+            owner=_card_login(),
             scope=ctx.id,
             prep_session_id=body["session_id"],
             script=script,
@@ -21813,6 +23908,8 @@ def api_ai_fix():
                 **_fix_session_env(sess),
                 **_fix_application_verification(ctx, fix_box, desktop=_desktop_initiated()),
                 "on_input_remap_changed": _fix_remap_notifier(ctx),
+                # 读取范围不限（只留凭据硬拦），与宿主修复一致：维护者 Desk 卡 c-f13704c3c3 `scope=c`
+                "read_unrestricted": True,
             },
         )
     except BaseException as exc:
@@ -21834,24 +23931,6 @@ def api_ai_fix():
     )
 
 
-#: R 修复会话的报告里认的失败码（ADR 0221 修订 §十二-1）→ 允许带的参数：只有 R 环境类的失败（与界面的「让 AI 修复」同一批，
-#: `nativeggplot_setup.R_ENVIRONMENT_FAILURES`）；别的码不透给模型，只留原文
-def _r_fix_codes() -> dict[str, tuple[str, ...]]:
-    from .engine import nativeggplot_setup
-
-    return dict(nativeggplot_setup.R_ENVIRONMENT_FAILURES)
-
-
-def _r_failure_packages(params: dict) -> list[str]:
-    """失败点名的包（`packages` 逗号分隔 / `package`）：进 R 修复会话的自检名单，名字过 CRAN 名正则。"""
-    from .engine import nativeggplot_setup
-
-    raw = ",".join(params[k] for k in ("packages", "package") if isinstance(params.get(k), str))
-    names = [n.strip() for n in raw.split(",")]
-    good = [n for n in names if nativeggplot_setup.PACKAGE_NAME.fullmatch(n)]
-    return list(dict.fromkeys(good))[: nativeggplot_setup.MAX_PACKAGES]
-
-
 @app.post("/api/ai/fix/r")
 def api_ai_fix_r():
     """「用 R 运行」失败后的「让 AI 修复」（ADR 0221 修订 §十二-1）。body：`{script, rscript?, library?, error?, locale?}`——
@@ -21859,8 +23938,6 @@ def api_ai_fix_r():
 
     起一个 **R 修复会话**：工具只有 `R_SESSION_TOOLS`（看 R 环境、R 自检、读文件、问与报），不跑用户脚本、不装、不删。
     只认桌面发起（与 ggplot2 端点同一道门：它会起用户选的 Rscript）。返回形状同 `/api/ai/fix`。"""
-    from .engine import nativeggplot
-
     refused, body = _ggplot_setup_gate({"script", "rscript", "library", "error", "locale"})
     if refused is not None:
         return refused
@@ -21876,43 +23953,12 @@ def api_ai_fix_r():
     raw_rscript = body.get("rscript")
     if raw_rscript is not None and not isinstance(raw_rscript, str):
         return jsonify({"code": "bad_request", "error": "Invalid Rscript path."}), 400
-    try:
-        rscript = nativeggplot.resolve_rscript(raw_rscript or None)
-    except engine_runcodes.RunError:
-        # 找不到 / 不是 Rscript：照样起会话（多半就是要修这个），工具调用时如实报 `interpreter_not_executable`
-        rscript = raw_rscript if raw_rscript and os.path.isabs(raw_rscript) else None
-    library = body.get("library") or None
-    facts: dict = {}
-    try:
-        nativeggplot.check_library(library)
-    except ValueError:
-        # 选的包库没了 / 不是目录：多半正是这次失败的原因；不带进会话（不让工具碰它），只告诉模型
-        library, facts["chosen_library_unusable"] = None, True
-    error = body.get("error") if isinstance(body.get("error"), dict) else {}
-    allowed = _r_fix_codes()
-    code = error.get("code") if error.get("code") in allowed else None
-    params = error.get("params") if isinstance(error.get("params"), dict) else {}
-    message = error.get("message") if isinstance(error.get("message"), str) else ""
-    report_error = {
-        **({"code": code} if code else {}),
-        **({"message": message[:2000]} if message else {}),
-        **(
-            {
-                "params": {
-                    k: params[k][:200] for k in allowed[code] if isinstance(params.get(k), str)
-                }
-            }
-            if code
-            else {}
-        ),
-    }
-    report = {
-        "phase": "failed",
-        "kind": "native_r",
-        **({"outcome": {"code": code}} if code else {}),
-        **({"error": report_error} if report_error else {}),
-        **({"facts": facts} if facts else {}),
-    }
+    from .engine import fixhost as engine_fixhost
+
+    # 与插件里的 R 修复会话同一份拼装
+    r_runtime, report = engine_fixhost.r_session_inputs(
+        raw_rscript, body.get("library") or None, body.get("error")
+    )
     # 与 `_ggplot_project_script` 同一把尺子（解析过的真实路径），符号链接的项目也得到项目相对路径
     script = Path(os.path.relpath(script_abs, os.path.realpath(root))).as_posix()
     if conn is not None:
@@ -21927,6 +23973,7 @@ def api_ai_fix_r():
         )
     try:
         fx = engine_fixsession.SESSIONS.start(
+            owner=_card_login(),
             scope=ctx.id,
             prep_session_id=f"r:{script}",
             script=script,
@@ -21943,11 +23990,9 @@ def api_ai_fix_r():
             script_path=Path(script_abs),
             locale=body.get("locale"),
             ctx_kwargs={
-                "r_runtime": {
-                    "rscript": rscript,
-                    "library": library,
-                    "packages": _r_failure_packages(report_error.get("params") or {}),
-                }
+                "r_runtime": r_runtime,
+                # 同 /api/ai/fix：读取范围不限、只留凭据硬拦（Desk 卡 c-f13704c3c3）
+                "read_unrestricted": True,
             },
         )
     except engine_fixsession.FixError as exc:
@@ -21977,6 +24022,14 @@ def api_ai_fix_answer(fix_id):
     if not isinstance(body, dict):
         abort(400)
     try:
+        owner = engine_fixsession.SESSIONS.owner_of(fix_id, current_ctx().id)
+        refusal = body.get("answer") in ("no", "skip")
+        if not _card_answer_allowed(owner, refusal=refusal):
+            raise engine_fixsession.FixError("fix_confirm_other_page", 403)
+        # 别的登录点「取消 / 跳过」= 结束整个会话：只拒这一步的话会话仍归原来那个登录，下一张卡照样批不了，
+        # 也没法重新发起（同一时间只有一个修复会话）
+        if refusal and _card_login() != owner:
+            return jsonify(engine_fixsession.SESSIONS.cancel(fix_id, current_ctx().id))
         out = engine_fixsession.SESSIONS.answer(
             fix_id, current_ctx().id, body.get("card_id"), body.get("answer"), body.get("text")
         )
@@ -22169,7 +24222,7 @@ def api_engine_environment():
     `?probe=1` 会**真去 import** 一遍内置科学栈并报各自版本（最长几十秒）。
     平时不做：普通刷新不该为了贴个版本号卡住界面；排障与冒烟才用得上。
     """
-    st = engine_bootstrap.status()
+    st, resolution = engine_bootstrap.status_with_resolution()
     probe = request.args.get("probe")
     if probe:
         # `?probe=1` 用 manifest 里声明的那批；`?probe=numpy,scipy` 指定要问哪些
@@ -22188,16 +24241,18 @@ def api_engine_environment():
                 if py
                 else {}
             )
-        except engine_runtime.ActivationUnavailable as exc:  # 含 `launcher.LauncherUnavailable`
-            # Conda 激活取环境失败：瞬时，不是“包都 import 不到”——不给 `imports`，给稳定码
+        except engine_runtime.ActivationUnavailable as exc:
+            # 探测超时和激活失败只回各自的错误码与说明，保留已取得的环境信息。
             st["imports_error"] = {"code": exc.code, "detail": str(exc)[:400]}
-    st["project"] = _project_environment_state()
+    st["project"] = _project_environment_state(default=resolution)
     resp = jsonify(st)
     resp.headers["Cache-Control"] = "no-store"
     return resp
 
 
-def _project_environment_state() -> dict:
+def _project_environment_state(
+    *, default: tuple[str, str] | engine_pool.WorkerError | None = None
+) -> dict:
     """当前项目的渲染环境（ADR 0018）——**不做任何体检**。
 
     界面刷新不该为了贴个版本号去起一个 Python（体检最长 60s）。这里只把
@@ -22211,22 +24266,29 @@ def _project_environment_state() -> dict:
         root = str(require_project())
     except NoProjectError:
         return {"open": False}
-    state = engine_projectenv.state(root)
+    snapshot = engine_projectenv.DecisionSnapshot(root)
+    state = engine_projectenv.state(root, snapshot=snapshot)
     try:
         # **只读线索，不起解释器**（T05，ADR 0114 §三）：项目记住的解释器只 stat（路径在不在、环境代变没变），
         # 不 `import matplotlib` 复检——打开项目就调的状态读取不该为它背一次子进程。能不能用是真正解析 / 明确
         # 核验（`?probe=1` / 检查动作）的事。用户挑的那条不在 / 被重建 → 如实带出 code，不降级。
-        got = engine_pool.peek_project_resolution(root)
-        python, source = got if got is not None else engine_pool.select_worker_python()
-        resolution_error = None
+        got = engine_pool.peek_project_resolution(root, snapshot=snapshot)
+        # 一份环境报告只问一次默认链条。失败也复用本次结论，下一次刷新才重新探测。
+        if got is None:
+            got = default if default is not None else engine_pool.select_worker_python()
     except engine_pool.WorkerError as exc:
+        got = exc
+    resolution_error = None
+    if isinstance(got, engine_pool.WorkerError):
         python, source = "", ""
-        resolution_error = {"code": exc.code, "message": str(exc)}
-        explicit = getattr(exc, "explicit", None)
+        resolution_error = {"code": got.code, "message": str(got)}
+        explicit = getattr(got, "explicit", None)
         if isinstance(explicit, dict):
             resolution_error["explicit"] = {
                 k: v for k, v in explicit.items() if k in ("source", "reason", "trigger")
             }
+    else:
+        python, source = got
     out = {
         "open": True,
         "source": source,
@@ -22238,7 +24300,7 @@ def _project_environment_state() -> dict:
         "module": state.get("module", ""),
         # 授权来源（confirmed / legacy_auto / none）与环境建议（纯读线索，每个候选 `unchecked` 直到被明确检查）
         "consent": state.get("consent", "none"),
-        "recommendation": engine_envadvice.recommend(root),
+        "recommendation": engine_envadvice.recommend(root, snapshot=snapshot),
         "can_use_project_venv": [_project_relative(v) for v in engine_projectenv.discover(root)],
         # Tavotto 替这个项目建过的隔离环境（ADR 0019）。**不做任何体检**，
         # 只把 `environment.json` 里记的事实交出去：界面据此显示「Tavotto
@@ -22683,7 +24745,7 @@ def _script_edit_binding() -> str:
     state = app.config.get(security.STATE_KEY)
     if state is None:
         return ""
-    cookie = request.cookies.get(security.COOKIE_NAME) or ""
+    cookie = security.session_cookie(state, request) or ""
     if not state.valid_cookie(cookie):
         raise engine_scriptbackup.ScriptEditError(
             engine_scriptedit.ERROR_NEEDS_UI, "改写脚本只能在 Tavotto 窗口里确认"
@@ -23701,7 +25763,7 @@ def _desktop_initiated() -> bool:
     state = app.config.get(security.STATE_KEY)
     if state is None or state.api_secret:
         return False
-    return state.valid_cookie(request.cookies.get(security.COOKIE_NAME))
+    return state.valid_cookie(security.session_cookie(state, request))
 
 
 def _page_authenticated() -> bool:
@@ -23720,7 +25782,25 @@ def _page_authenticated() -> bool:
         return False
     if request.headers.get(engine_session_client.AUTH_HEADER):
         return False
-    return state.valid_cookie(request.cookies.get(security.COOKIE_NAME))
+    return state.valid_cookie(security.session_cookie(state, request))
+
+
+def _card_login() -> str | None:
+    """这个请求能代表哪个浏览器登录去回答确认卡；不能代表任何一个 → None（本机凭据头、没有有效 cookie）。
+    没有会话认证（测试 / `--insecure-no-auth`）时一律是 ""：那里本来就没有可区分的身份。发起任务时记下它，回答时比。"""
+    state = app.config.get(security.STATE_KEY)
+    if state is None:
+        return ""
+    if not _page_authenticated():
+        return None
+    return state.login_of(security.session_cookie(state, request))
+
+
+def _card_answer_allowed(owner: str | None, *, refusal: bool) -> bool:
+    """确认卡能不能由这个请求回答（ADR 0008 修订 2026-12-22）。拒绝 / 跳过任何页面登录都行（换了浏览器的人有出路：
+    别的登录的拒绝由调用处结束整个会话）；其余回答只认发起任务的那个登录。"""
+    login = _card_login()
+    return login is not None and (refusal or login == owner)
 
 
 def _launch_session_attempt(ctx: "ProjectCtx", plan, on_done=None) -> None:
@@ -24404,7 +26484,8 @@ def api_engine_environment_install():
     if st.get("runtime", {}).get("expected"):
         # 桌面版自带渲染环境，缺了就是安装文件不完整——现场联网建 venv 只会
         # 把一个包装问题伪装成用户的环境问题
-        return jsonify({"error": engine_runtime.repair_hint(), "code": st.get("code")}), 400
+        # 用户指定的环境或 Conda 激活失败时沿用状态页的原因，别让用户重装完好的应用。
+        return jsonify({"error": st["error"], "code": st["code"]}), 400
     if not st.get("can_install"):
         return jsonify(
             {
@@ -24412,8 +26493,8 @@ def api_engine_environment_install():
                 "code": "python_missing",
             }
         ), 400
-    engine_bootstrap.install_async(lambda p: sse_publish("engine.bootstrap", p))
-    return jsonify({"started": True, **engine_bootstrap.progress()})
+    started = engine_bootstrap.install_async(lambda p: sse_publish("engine.bootstrap", p))
+    return jsonify({"started": started, **engine_bootstrap.progress()})
 
 
 @app.post("/api/engine/environment/check")
@@ -24496,6 +26577,7 @@ def api_engine_environment_set():
             candidate=str(body.get("candidate") or "").strip(),
             expected_generation=str(body.get("expected_generation") or "").strip(),
         )
+    selection = engine_envadvice.ExplicitSelection()
     if raw:
         # 绝对化但**不 resolve**：`.venv/bin/python` 是指向基解释器的软链接，落到真身
         # 就丢了 venv；相对路径不绝对化则 `is_file()` 按 Flask 的 cwd 判得过、体检在空的
@@ -24515,6 +26597,10 @@ def api_engine_environment_set():
         # 的环境都能被存下来，第一次渲染 worker 起到一半就死，用户看到的是一句
         # 「渲染进程崩溃」而不是「这个环境不能用，因为……」（issue #435 那一族）。
         # 「选了但用不了」比「没选」更难查：体检不过一律 400 + 稳定 code，绝不先存。
+        try:
+            selection.bind(str(p))
+        except engine_envadvice.AdoptionRefused as exc:
+            return _adoption_refused(exc)
         health = engine_projectenv.probe_environment(str(p))
         if not health.get("ok"):
             # 与项目路径同一份体检、不同一套 code：那边的文案说的是「项目环境」，
@@ -24572,14 +26658,25 @@ def api_engine_environment_set():
     # 被钉上」，这里的改动必须要么发生在租约之前（复查看得见）、要么被拒——
     # 否则 pip 照样不可逆地写进一个渲染不会再用的环境。
     try:
-        engine_envlease.unless_mutating(lambda: engine_config.set_worker_python(target))
+        engine_envlease.unless_mutating(
+            lambda: selection.commit(lambda: engine_config.set_worker_python(target))
+        )
+    except engine_envadvice.AdoptionRefused as exc:
+        return _adoption_refused(exc)
+    except OSError:
+        return jsonify(
+            {
+                "error": "没能保存全局 Python 设置，请检查设置文件是否可写和磁盘空间。",
+                "code": "interpreter_save_failed",
+            }
+        ), 500
     except engine_envlease.EnvironmentBusy as exc:
         return jsonify({"error": str(exc), "code": exc.code}), 409
     engine_pool.reset_worker_python()
     # 与 GET 同一形状（带 `project`）：前端拿这份整体替换 `env`，少了项目那半边
     # 就会把受管环境 / 工作目录那几行藏到下一次无关刷新（Codex 评审 #469 P2）
-    st = engine_bootstrap.status()
-    st["project"] = _project_environment_state()
+    st, resolution = engine_bootstrap.status_with_resolution()
+    st["project"] = _project_environment_state(default=resolution)
     return jsonify(st)
 
 
@@ -24633,17 +26730,11 @@ def _set_project_environment(
         except engine_envadvice.AdoptionRefused as exc:
             return _adoption_refused(exc)
         return jsonify({"ok": True, "health": health, "project": _project_environment_state()})
-    if raw or user_environment:
-        pinned = engine_pool.explicit_worker_python()
-        if pinned:
-            # 全局显式选择压过一切项目级决定（`resolve_worker_python` 第 1、2 档）：这里写下去的记录永远不会被用到，
-            # 让用户以为采用了。说清楚是谁锁的——解开它才是出路（环境变量 / 设置）
-            return jsonify(
-                {
-                    "error": "全局指定的解释器正在生效，项目级的选择不会被使用；请先解除全局指定",
-                    "code": "environment_locked",
-                }
-            ), 409
+    selection = engine_envadvice.ExplicitSelection(root, default=not (raw or user_environment))
+    try:
+        selection.check_pin()
+    except engine_envadvice.AdoptionRefused as exc:
+        return _adoption_refused(exc)
     health: dict | None = None
     if user_environment:
         # 依赖弹窗里点的「改用这个环境」（ADR 0079）：界面只拿得到 id，路径由后端自己的发现结果换回。
@@ -24662,11 +26753,15 @@ def _set_project_environment(
         # 清掉 = 用户明确选回默认链条（U03，FO-013）：记成一条决定，而不是「忘了」——
         # 忘了的话下一次首开又会把项目 venv 发现出来、盖掉这次的选择。
         try:
-            engine_deprepair.unless_installing(
-                root, lambda: engine_projectenv.remember_default(root)
+            saved = engine_deprepair.unless_installing(
+                root, lambda: selection.commit(lambda: engine_projectenv.remember_default(root))
             )
+        except engine_envadvice.AdoptionRefused as exc:
+            return _adoption_refused(exc)
         except engine_envlease.EnvironmentBusy as exc:
             return _environment_busy(exc)
+        if not saved:
+            return _environment_save_failed()
         engine_pool.reset_unreadable_installs(root)
         engine_pool.reset_worker_python()
         engine_pool.shutdown_all(root)
@@ -24700,6 +26795,7 @@ def _set_project_environment(
     # （`envlease.inspecting`），与 `envadvice.adopt_candidate` 同一条（Codex 评 #915 补审 P2）
     try:
         with engine_envlease.inspecting(str(candidate)):
+            selection.bind(str(candidate))
             if user_environment:
                 try:
                     entry = engine_deprepair.recheck_user_environment(
@@ -24741,34 +26837,43 @@ def _set_project_environment(
                 ), 400
             saved = engine_deprepair.unless_installing(
                 root,
-                lambda: engine_projectenv.remember(
-                    root,
-                    str(candidate),
-                    automatic=False,
-                    trigger=(
-                        engine_deprepair.TRIGGER_USER_ENVIRONMENT
-                        if user_environment
-                        else "missing_dependency"
-                        if module
-                        else "user_selected"
-                    ),
-                    module=module,
-                    health=health,
+                lambda: selection.commit(
+                    lambda: engine_projectenv.remember(
+                        root,
+                        str(candidate),
+                        automatic=False,
+                        checked_generation=selection.generation,
+                        trigger=(
+                            engine_deprepair.TRIGGER_USER_ENVIRONMENT
+                            if user_environment
+                            else "missing_dependency"
+                            if module
+                            else "user_selected"
+                        ),
+                        module=module,
+                        health=health,
+                    )
                 ),
             )
+    except engine_envadvice.AdoptionRefused as exc:
+        return _adoption_refused(exc)
     except engine_envlease.EnvironmentBusy as exc:
         return _environment_busy(exc)
     if not saved:
         # 项目设置写不进去（只读 / 满）：解析器没变，不重置池、不报成功（Codex #818 r4220889695）
-        return jsonify(
-            {
-                "error": "没能把这个环境保存到项目设置里（设置文件只读或磁盘已满），本次没有采用",
-                "code": engine_envadvice.ERROR_SAVE_FAILED,
-            }
-        ), 500
+        return _environment_save_failed()
     engine_pool.reset_worker_python()
     engine_pool.shutdown_all(root)
     return jsonify({"ok": True, "health": health, "project": _project_environment_state()})
+
+
+def _environment_save_failed():
+    return jsonify(
+        {
+            "error": "没能把这个环境保存到项目设置里（设置文件只读或磁盘已满），本次没有采用",
+            "code": engine_envadvice.ERROR_SAVE_FAILED,
+        }
+    ), 500
 
 
 def _environment_busy(exc: "engine_envlease.EnvironmentBusy"):
@@ -26261,202 +28366,15 @@ def _convert_runner(
     selection=None,
     snapshot: tuple[list, int, str] | None = None,
 ):
-    """校验运行（注入 `ai_convert`）：走现有 probe 路径，**用户同一解释器 / 同一路由**；返回前退役它起的 worker。
-
-    `selection` 同 `_ai_task_hooks`：给了就用它（runtime 面板当初那份运行配置），不给按项目默认配置。"""
-
-    def current_run():
-        if selection is not None:
-            return selection()
-        try:
-            return engine_runconfig.default_selection(ctx.path, source_script)
-        except Exception:  # noqa: BLE001 —— 配置读不出来就按不带参数跑
-            return None
-
-    def runner(
-        figures_dir: str,
-        rel: str,
-        write_roots: tuple[str, ...] | None = None,
-        *,
-        with_images: bool = False,
-    ) -> dict:
-        # `write_roots`：写入根绊线（ADR 0141 / 0143）——候选只许写候选目录（与 worker 基础设施目录），写项目文件在事件发生时失败
-        roots_kw = {"write_roots": tuple(write_roots)} if write_roots else {}
-        run = current_run()
-        run_kw = {"run": run} if run is not None else {}
-        # Validate the primary entry used by discovery/reopening. Generic probing
-        # may try a helper after main fails; a helper's figure cannot certify the
-        # complete converted script or hide its original execution error.
-        entries = (
-            [entry]
-            if entry
-            else engine_probe.entry_candidates(
-                figures_dir,
-                rel,
-                # 影子脚本（ADR 0143 修订）：候选字节在候选目录、项目里没有这个文件
-                source=engine_shadowscript.lookup(
-                    figures_dir, rel, engine_execspec.write_roots_key(write_roots)
-                )
-                if write_roots
-                else None,
-            )[:1]
-        )
-        result = engine_probe.probe(figures_dir, rel, entries=entries, **run_kw, **roots_kw)
-        try:
-            if result.get("error"):
-                err = result["error"]
-                cause = (err.get("params") or {}).get("worker_code")
-                module = (err.get("params") or {}).get("module")
-                return {
-                    "error": {
-                        "code": err.get("code"),
-                        "message": err.get("message"),
-                        **({"cause": cause} if cause else {}),
-                        # 缺依赖点名的模块（结构化字段）：转换的依赖决定据此并入计划，不解析文案
-                        **({"module": module} if isinstance(module, str) and module else {}),
-                        **(
-                            {"write_violation": err["params"]["write_violation"]}
-                            if isinstance((err.get("params") or {}).get("write_violation"), dict)
-                            else {}
-                        ),
-                    }
-                }
-            stems = list(result.get("stems") or [])
-            # An edit retains its source-owned outputs; a conversion owns new ones.
-            owner = source_script if with_manifests else rel
-            conflicts = engine_probe._live_stem_conflicts(figures_dir, owner, stems)
-            if conflicts:
-                return {
-                    "error": {
-                        "code": engine_probe.ERROR_STEM_CONFLICT,
-                        "message": "Converted outputs still belong to another script; choose independent output names.",
-                    }
-                }
-            descs = result.get("descriptors") or []
-            size = descs[0].get("size_mm") if descs and isinstance(descs[0], dict) else None
-            svg = None
-            images = []
-            worker = engine_pool.peek(rel, figures_dir, **run_kw, **roots_kw) if stems else None
-            if worker is not None:
-                try:
-                    p = Path(
-                        engine_figcapture.usable_preview_path(worker.out_dir, stems[0], ".svg")
-                    )
-                    if p.is_file() and p.stat().st_size <= engine_ai_convert.PREVIEW_MAX_BYTES:
-                        svg = p.read_text(encoding="utf-8", errors="replace")
-                except OSError:
-                    svg = None
-            if worker is not None and with_images:
-                from .engine.agent_runner import media
-
-                total = 0
-                for index, stem in enumerate(stems[: media.MAX_CHECK_IMAGES]):
-                    try:
-                        p = Path(worker.render_png(stem, 1000))
-                        if (
-                            not p.is_file()
-                            or p.is_symlink()
-                            or p.stat().st_size > media.MAX_IMAGE_BYTES
-                        ):
-                            continue
-                        with p.open("rb") as handle:
-                            raw = handle.read(media.MAX_IMAGE_BYTES + 1)
-                        if total + len(raw) > media.MAX_CHECK_BYTES:
-                            break
-                        img = media.from_bytes(raw, f"Captured figure {index + 1}: {stem}")
-                        if img is not None:
-                            images.append(img.as_dict())
-                            total += len(raw)
-                    except Exception:  # noqa: BLE001 - failed live rendering cannot pass a visual check
-                        return {
-                            "error": {
-                                "code": "preview_render_failed",
-                                "message": f"Captured figure {index + 1} could not be rendered as an image.",
-                            }
-                        }
-            out = {
-                "stems": stems,
-                "size_mm": size,
-                "svg": svg,
-                "images": images,
-                "partial": result.get("partial", False),
-                "failed_figures": result.get("failed_figures") or [],
-                "dropped_figures": result.get("dropped_figures", 0),
-                # Only the conversion runner consumes these project-relative
-                # attempts; an older worker or absent ledger stays unknown.
-                "redirected_write_attempts": getattr(
-                    worker, "last_build_redirected_write_attempts", None
-                ),
-                "sandbox_files": getattr(worker, "last_build_sandbox_files", None),
-                "inputs_read": getattr(worker, "last_build_inputs_read", None),
-            }
-            if with_manifests and worker is not None:
-                out["source_sha256"] = getattr(worker, "last_build_source_sha256", None)
-                mans = {}
-                for stem in stems:
-                    try:
-                        mans[stem] = json.loads(
-                            Path(
-                                engine_figcapture.usable_preview_path(worker.out_dir, stem, ".json")
-                            ).read_text(encoding="utf-8")
-                        )
-                    except (OSError, ValueError):
-                        continue
-                out["manifests"] = mans
-            if snapshot is not None and worker is not None and stems:
-                # 修改方案（ADR 0206 PR 6）：在这个候选的 worker 上先套用户的 override（B0）再出图，与「改前」同口径同宽度；
-                # 出不来就整条校验算失败（卡上不能缺「改后」的图）
-                patches, width, want = snapshot
-                try:
-                    out["snapshot"] = worker.preview_png_snapshot(
-                        want if want in stems else stems[0], patches, width
-                    )
-                except Exception:  # noqa: BLE001
-                    return {
-                        "error": {
-                            "code": "preview_render_failed",
-                            "message": "The candidate could not be rendered with the current overrides.",
-                        }
-                    }
-            return out
-        finally:
-            try:
-                engine_pool.invalidate(
-                    rel, figures_dir, run or None, only_run=True, force=True, **roots_kw
-                )
-            except Exception:  # noqa: BLE001 —— 退役失败不改变校验结论；池会按 LRU 淘汰
-                LOG.warning("转换校验后的 worker 退役失败", exc_info=True)
-
-    def force_cancel(
-        figures_dir: str, rel: str, write_roots: tuple[str, ...] | None = None
-    ) -> bool:
-        """运行中取消：同键（同一份 run / write_roots）硬杀在跑的探测 worker，`runner` 里阻塞的 probe 随即读到 EOF 返回。"""
-        run = current_run()
-        run_kw = {"run": run} if run is not None else {}
-        roots_kw = {"write_roots": tuple(write_roots)} if write_roots else {}
-        return engine_pool.force_cancel(rel, figures_dir, **run_kw, **roots_kw)
-
-    runner.force_cancel = force_cancel  # type: ignore[attr-defined]
-    runner.requires_source_identity = with_manifests  # type: ignore[attr-defined]
-
-    def with_images(figures_dir, rel, write_roots):
-        return runner(figures_dir, rel, write_roots, with_images=True)
-
-    with_images.force_cancel = force_cancel
-    runner.with_images = with_images
-
-    def runtime_hint():
-        # Planning evidence only: do not launch Python, adopt an environment or
-        # confuse the CLI's ambient `python` with the project's validation worker.
-        selected = engine_pool.peek_worker_python(ctx.path)
-        return (
-            {"python": selected[0], "source": selected[1], "verified": False}
-            if selected is not None
-            else {"status": "not_selected", "verified": False}
-        )
-
-    runner.runtime_hint = runtime_hint
-    return runner
+    """校验运行（注入 `ai_convert`）：实现搬到了 `engine/convertrun.make_runner`（宿主插件的 `tavotto_convert` 共用同一份）。"""
+    return engine_convertrun.make_runner(
+        ctx.path,
+        source_script,
+        with_manifests=with_manifests,
+        entry=entry,
+        selection=selection,
+        snapshot=snapshot,
+    )
 
 
 @app.post("/api/ai/convert")
@@ -28356,6 +30274,7 @@ def api_layout_save(name):
         # 项目里的排版可能是目录形态（ADR 0211 第二期）：锁与身份是逻辑路径 `<名>.json`，
         # 「当前正文」与它的修订号以 `engine_layoutdir` 为准（占位不是正文）
         located = engine_layoutdir.locate(path.parent, path.stem) if ctx is not None else None
+        current = None
         if base_revision:
             try:
                 current = (
@@ -28379,19 +30298,18 @@ def api_layout_save(name):
                     path.stem,
                     body,
                     doc_id=working_doc_id if has_binding else None,
+                    expected=engine_atomicio.ExpectedRevision(current) if base_revision else None,
                 )
+            elif base_revision:
+                revision = _write_checked_document(path, body, current, indent=1)
             else:
-                engine_atomicio.write_json(path, body, indent=1)
+                revision = engine_atomicio.write_json(path, body, indent=1)
         except engine_layoutdir.LayoutDirError as exc:
             return _layout_dir_refused(exc.code)
         except engine_atomicio.AtomicWriteError as exc:
             if ctx is not None and _is_read_only_failure(exc):
                 return _layout_read_only()
             raise
-        # **在锁里读**：放到锁外读的话，交回去的可能是另一个窗口刚写下的那份
-        # 内容的 hash，于是下一次写会带着一个「不是我写的」基线过来。
-        if ctx is None:
-            revision = engine_atomicio.content_revision(path)
         project_file = None
         if has_binding:
             project_file = pending
@@ -28457,7 +30375,8 @@ def _layout_read_only():
     return jsonify({"error": "项目文件夹是只读的，排版没有写进去", "code": "layout_read_only"}), 403
 
 
-def _revision_unreadable():
+@app.errorhandler(engine_atomicio.RevisionUnreadable)
+def _revision_unreadable(_exc=None):
     """目标文件在，但读不出来（没有读权限 / 被别的程序独占）：核对不了它是不是我上次那份，
     就不写——`_revision_conflict` 会把读不出当成「被删了」放行，那等于闭着眼整份覆盖。"""
     return jsonify(
@@ -28639,8 +30558,11 @@ def document_summary(path: Path) -> dict | None:
     # 响应的一部分（抛出去会把 409 变成 400，用户看到的是另一件事），一个是
     # `/api/autosave/<id>/summary`（None → 404）。**原因由 GET 那条路负责说清**。
     try:
-        raw = engine_documents.loads_document(path.read_bytes())
-        mtime = int(path.stat().st_mtime * 1000)
+        # 摘要是用户「明确覆盖」的依据。路径可能在解析时被换掉，三项都取同一份文件。
+        with path.open("rb") as stream:
+            data = stream.read()
+            mtime = int(os.fstat(stream.fileno()).st_mtime * 1000)
+        raw = engine_documents.loads_document(data)
     except (OSError, ValueError):
         return None
     if not isinstance(raw, dict):
@@ -28655,8 +30577,29 @@ def document_summary(path: Path) -> dict | None:
         "name": (raw.get("project") or {}).get("name")
         if isinstance(raw.get("project"), dict)
         else None,
-        "revision": engine_atomicio.content_revision(path),
+        "revision": engine_atomicio.revision_of(data),
     }
+
+
+@app.errorhandler(engine_atomicio.DocumentRecoveryRequired)
+def _document_recovery_required(_exc):
+    return jsonify(
+        {
+            "error": "未能确认文件是否保存成功。请先另存当前编辑，再检查原目录的 recover-*.bak 文件。",
+            "code": "document_recovery_required",
+        }
+    ), 409
+
+
+@app.errorhandler(engine_atomicio.RevisionChanged)
+def _revision_changed(exc: engine_atomicio.RevisionChanged):
+    return _external_change(exc.observed, exc.path)
+
+
+def _conflict_evidence(current: str | None, path: Path | None) -> dict:
+    """用户看到的摘要和随后可用于确认覆盖的修订号必须来自同一份内容。"""
+    summary = document_summary(path) if path is not None else None
+    return {"revision": summary["revision"] if summary is not None else current, "summary": summary}
 
 
 def _external_change(current: str | None, path: Path | None):
@@ -28671,8 +30614,7 @@ def _external_change(current: str | None, path: Path | None):
         {
             "error": "磁盘上的这份排版已被 Tavotto 之外的改动覆盖过",
             "code": "external_change",
-            "revision": current,
-            "summary": document_summary(path) if path is not None else None,
+            **_conflict_evidence(current, path),
         }
     ), 409
 
@@ -28706,6 +30648,32 @@ def _requires_newer_refusal():
 #: `base_revision` 的哨兵与判据：唯一出处 `engine/doclock.py`（两侧故意不对称，说明在那里）
 REVISION_ABSENT = engine_doclock.REVISION_ABSENT
 _revision_conflict = engine_doclock.revision_conflict
+
+
+def _write_checked_document(
+    path: Path, body: dict, current: str | None, *, indent: int | None = None
+) -> str:
+    """来源冻结、临时文件同步、退避期间外部程序仍可写，逐次复核原先看到的修订号。
+
+    ADR 0140：只有带基线的单文件保存可在文档锁内重试未发布的占用失败。已有文件的
+    最后一次检查与系统替换之间仍可写，原子交换后还要核对被换下来的文件。
+    回执只认本次写入的字节，绝不读回路径。
+    """
+    expected = engine_atomicio.ExpectedRevision(current)
+    for attempt in range(5):
+        try:
+            return engine_atomicio.write_json(path, body, indent=indent, expected=expected)
+        except engine_atomicio.AtomicWriteError as exc:
+            if (
+                current is None
+                or attempt == 4
+                or exc.code != "replace_failed"
+                or exc.public_code != "file_locked"
+                or not isinstance(exc.__cause__, PermissionError)
+            ):
+                raise
+            time.sleep(0.05)
+    raise AssertionError("unreachable")
 
 
 @app.put("/api/autosave/<doc_id>")
@@ -28817,12 +30785,10 @@ def api_autosave_put(doc_id):
             # 冻结来源要往**项目里**写；项目文件夹被改名 / 挪走（B4）时这一步做不了，但本机槽位这一笔
             # 才是用户最新编辑的主副本，必须照写。项目那一份由 `_autosave_into_project` 报 `folder_missing`
             snapshot_warnings = []
-        engine_atomicio.write_json(p, body)
-        # revision = 落盘后的内容 hash。外部修改检测拿它当下一次写入的基线：
-        # 「我上次写的就是这一份」比「文件的 mtime 是多少」结实得多。
-        # **在锁里读**：放到锁外读的话，返回给 A 的可能是 B 刚写下的那份内容的
-        # hash，于是 A 的下一次写会带着一个「不是我写的」基线过来。
-        revision = engine_atomicio.content_revision(p)
+        if base_revision:
+            revision = _write_checked_document(p, body, current)
+        else:
+            revision = engine_atomicio.write_json(p, body)
         # 槽位归属 + 晋升 pending 的 last 与正文在**同一把文档锁**里提交（文档恢复可靠性 R6）：
         # 以前归属在锁外记，F/G 两个项目同 docId 交错保存时，旧请求的归属回调能晚于新正文落地、把归属
         # 改回旧项目。锁顺序全局固定：文档锁 → 会话锁。
@@ -28947,6 +30913,14 @@ def _autosave_into_project(
     if target is None:
         return {"state": "refused"}
 
+    def conflict(current: str | None, path: Path | None) -> dict:
+        return {
+            "state": "external_change",
+            "name": stem,
+            "base": base,
+            **_conflict_evidence(current, path),
+        }
+
     def saved(revision: str) -> dict:
         result = {
             "state": "saved",
@@ -28982,17 +30956,16 @@ def _autosave_into_project(
                     # 对得上才算「这份还是我上次写的」
                     known = located.manifest.get("layout_revision")
                 if known is None or _revision_conflict(known, current):
-                    return {
-                        "state": "external_change",
-                        "name": stem,
-                        "revision": current,
-                        "summary": document_summary(located.read_path),
-                    }
+                    return conflict(current, located.read_path)
             if current is not None and located.read_path is not None:
                 # 内容没变（只有编辑时刻 `updatedAt` 在动：手动保存 / 离开页面 / 切文档的冲刷都会重发同一份）：不重写——
                 # 同步盘与 git 不该为没有变化的排版看到文件在动；修订号也就不被无谓地推进（否则刚读到修订号的另一处会撞上假冲突）
                 try:
-                    on_disk = engine_documents.loads_document(located.read_path.read_bytes())
+                    data = located.read_path.read_bytes()
+                    observed = engine_atomicio.revision_of(data)
+                    if observed != current:
+                        return conflict(observed, located.read_path)
+                    on_disk = engine_documents.loads_document(data)
                 except (OSError, ValueError):
                     on_disk = None
                 if engine_documents.requires_unsupported(on_disk):
@@ -29000,8 +30973,17 @@ def _autosave_into_project(
                 if isinstance(on_disk, dict) and _same_layout_content(on_disk, body):
                     return saved(current)
             _named_layout_dir(ctx, create=True)
-            revision = engine_layoutdir.write_retrying(store, stem, body, doc_id=doc_id)
+            revision = engine_layoutdir.write_retrying(
+                store, stem, body, doc_id=doc_id, expected=engine_atomicio.ExpectedRevision(current)
+            )
             return saved(revision)
+    except engine_atomicio.RevisionChanged as exc:
+        return conflict(exc.observed, exc.path)
+    except engine_atomicio.RevisionUnreadable:
+        return {"state": "failed"}
+    except engine_atomicio.DocumentRecoveryRequired:
+        # 本机槽位已成功，这条回执只属于项目里的副本。
+        return {"state": "recovery_required", "name": stem, "base": base}
     except engine_layoutsession.SessionStateUnavailable:
         return {"state": "busy"}
     except engine_layoutdir.LayoutDirError:
@@ -30346,28 +32328,20 @@ VERSION_KEEP_BYTES = engine_versionstore.KEEP_BYTES
 
 
 _version_seq = 0
-#: 本进程的区分段（6 位十六进制随机数，定长）：两个后端进程共用数据目录时，毫秒时间戳 + 进程内序号会撞 id，
-#: 撞了之后缩略图 / 重命名 / 删除按 id 找节点会认错人。定长所以 `(区分段, 序号)` 拼起来不会有歧义。
-_VERSION_PROC_TAG = secrets.token_hex(3)
+#: 本进程的区分段（定长随机数）：两个后端进程共用数据目录时避免撞 id。格式在 `engine/versiontimeline.format_version_id`。
+_VERSION_PROC_TAG = engine_versiontimeline.PROC_TAG
 
 
 def _new_version_id() -> str:
-    """毫秒时间戳 + 进程区分段 + 进程内序号：同毫秒内连续创建（复制紧跟保存）、两个进程同毫秒创建都不碰撞。
-
-    形状仍是 `_VERSION_ID_RE`（`v<hex>-<hex>`）。调用方在版本锁内还要对已有 id 核一遍（`_fresh_version_id`）。
-    """
+    """毫秒时间戳 + 进程区分段 + 进程内序号（格式的唯一出处：`engine/versiontimeline.format_version_id`）。"""
     global _version_seq
     _version_seq += 1
-    return f"v{int(time.time() * 1000):x}-{_VERSION_PROC_TAG}{_version_seq:x}"
+    return engine_versiontimeline.format_version_id(_VERSION_PROC_TAG, _version_seq)
 
 
 def _fresh_version_id(existing: list[dict]) -> str:
     """锁内取一个不与现有节点重名的 id（理论上很少撞；撞了就重取，绝不覆盖别人的节点）。"""
-    taken = {v.get("id") for v in existing}
-    while True:
-        vid = _new_version_id()
-        if vid not in taken:
-            return vid
+    return engine_versiontimeline.fresh_version_id(existing, lambda: _new_version_id())
 
 
 def _versions_path(doc_id: str) -> Path:
@@ -30383,18 +32357,9 @@ def _versions_directory(*, create: bool = False) -> Path:
 
 
 def _versions_source_path(doc_id: str) -> Path | None:
-    """时间线**此刻实际会读哪个文件**；两个候选都不在就是 `None`。
-
-    旧单文件的读（`_LegacyTimeline`）与迁移（`_timeline_for_write`）共用这一份，
-    **不许各写一份**：两处对「读的是哪个文件」答得不一样的话，迁走的就不是用户看到的那份。
-    """
+    """时间线**此刻实际会读哪个文件**；两个候选都不在就是 `None`（判据在 `engine/versiontimeline.legacy_source`）。"""
     p = _versions_path(doc_id)
-    if p.is_file():
-        return p
-    # 升级前的历史在数据目录 layouts/_versions/：项目里还没有这份文档的
-    # 版本文件时继续可见；一旦保存过新版本，就以项目里的为准
-    legacy = VERSIONS_DIR / p.name
-    return legacy if legacy.is_file() else None
+    return engine_versiontimeline.legacy_source(p.parent, p.stem, VERSIONS_DIR)
 
 
 # 旧单文件的读写器 `_load_versions` / `_save_versions`：D2 起**产品代码不再调用**——读走
@@ -30483,10 +32448,8 @@ def _save_versions(doc_id: str, versions: list[dict], keep: dict | None = None) 
 #: 那样一个拼错的 moment 会在时间线上没有标记、还跟普通自动节点一起先被裁。
 VERSION_MOMENTS = engine_versionstore.MOMENTS
 
-#: 内容没变就不记的关键时刻（用户 2026-10-31 裁定）：打开 / 关闭 / 恢复前只说明「这时候长这样」，
-#: 与上一条相同时上一条就是它，不记也丢不了任何能恢复的东西。导出 / 保存 / 写回照记：
-#: 「投稿前导出过的那一版」这类标记即使内容没变也是用户要找的东西（ADR 0101）。
-_MOMENTS_SKIPPED_WHEN_UNCHANGED = frozenset({"open", "close", "before_restore"})
+#: 内容没变就不记的关键时刻（用户 2026-10-31 裁定）：判据与说明在 `engine/versiontimeline`（桌面与宿主插件共用）。
+_MOMENTS_SKIPPED_WHEN_UNCHANGED = engine_versiontimeline.MOMENTS_SKIPPED_WHEN_UNCHANGED
 
 #: 后端给未命名节点起的名字（`api_versions_create` 的 `strftime`）。只在读**旧**
 #: 条目时用：`named` 字段出现之前，手动存的那一版名字要么是用户敲的、要么是这个
@@ -30501,67 +32464,42 @@ _version_kind = engine_versionstore.kind
 
 
 def _versions_budget(versions: list[dict], file_size: int | None = None) -> dict:
-    """这份时间线里**命名节点**占了多少字节——超限提示与拒绝再命名的事实来源。
+    """这份时间线里**命名节点**占了多少字节——超限提示与拒绝再命名的事实来源（旧单文件的口径在 `LegacyTimeline.budget`）。
 
-    量的是 `_save_versions` 会写出的同一种字节（逐条 `dumps_json`），不另估。
-
-    `file_size` 是列表端点的捷径：整个文件都没超上限，命名节点就不可能超，
-    不必把它们再序列化一遍（实测 24 MB、百来个命名节点时这一遍约 150 ms，
-    而列表每打开一次抽屉就调一次）。此时 `namedBytes` 缺席——「没量」不冒充「0」。
-    """
+    量的是 `_save_versions` 会写出的同一种字节（逐条 `dumps_json`），不另估。`file_size` 是列表端点的捷径。"""
     if file_size is not None and file_size <= VERSION_KEEP_BYTES:
         return {"limit": VERSION_KEEP_BYTES, "namedOver": False}
     return _budget_dict(sum(len(engine_atomicio.dumps_json(v)) for v in versions if _is_named(v)))
 
 
 def _budget_dict(named_bytes: int) -> dict:
-    return {
-        "namedBytes": named_bytes,
-        "limit": VERSION_KEEP_BYTES,
-        "namedOver": named_bytes > VERSION_KEEP_BYTES,
-    }
+    return engine_versiontimeline.budget_dict(named_bytes, VERSION_KEEP_BYTES)
 
 
-#: 节点名字的长度上限（字符）。与前端 `VERSION_NAME_MAX`（`web/src/lib/api.ts`）严格同源，
-#: 看护在 `tests/test_layout_timeline.py`。没有上限的话，命名节点之间反复改名能把受保护的
-#: 字节一直撑大（Codex #679）；上限之内的增长由 `_named_budget_refusal` 管。
-VERSION_NAME_MAX = 100
+#: 节点名字的长度上限（字符）。与前端 `VERSION_NAME_MAX`（`web/src/lib/api.ts`）严格同源，看护在 `tests/test_layout_timeline.py`；
+#: 唯一出处在 `engine/versiontimeline.VERSION_NAME_MAX`。
+VERSION_NAME_MAX = engine_versiontimeline.VERSION_NAME_MAX
+
+
+def _timeline_error_response(exc: "engine_versiontimeline.TimelineError"):
+    """时间线操作被拒（`TimelineError`，写之前、磁盘零改动）→ 与改造前逐字节相同的 JSON 回包。"""
+    body: dict = {"error": exc.message, "code": exc.code}
+    if exc.params:
+        body["params"] = exc.params
+    body.update(exc.extra)
+    return jsonify(body), exc.status
 
 
 def _version_name_refusal(name: str):
     """名字超长回 400（写之前判、磁盘零改动）；放行回 `None`。"""
-    if len(name) <= VERSION_NAME_MAX:
-        return None
-    return jsonify(
-        {
-            "error": f"节点名字最长 {VERSION_NAME_MAX} 个字",
-            "code": "version_name_too_long",
-            "params": {"max": VERSION_NAME_MAX},
-        }
-    ), 400
+    refusal = engine_versiontimeline.name_refusal(name)
+    return None if refusal is None else _timeline_error_response(refusal)
 
 
 def _named_budget_refusal(named_bytes: int):
-    """假如这次操作成功，命名节点（共 `named_bytes` 字节）会不会超出字节上限；超了回 409，放行回 `None`。
-
-    只在操作会**新增**命名节点时调用（命名 / 存为命名 / 复制一个命名节点）；删名字、
-    删节点永远放行——那正是用户腾地方的出口。拒绝发生在写之前：磁盘零改动。
-    """
-    budget = _budget_dict(named_bytes)
-    if not budget["namedOver"]:
-        return None
-    return jsonify(
-        {
-            "error": "命名节点已经占满了这份排版的时间线空间，这次没有命名——"
-            "先删掉几个用不到的命名节点。",
-            "code": "named_budget_exceeded",
-            "params": {
-                "used": f"{budget['namedBytes'] / 1048576:.1f}",
-                "limit": f"{budget['limit'] / 1048576:.0f}",
-            },
-            "budget": budget,
-        }
-    ), 409
+    """假如这次操作成功，命名节点（共 `named_bytes` 字节）会不会超出字节上限；超了回 409，放行回 `None`（规则在 `engine/versiontimeline`）。"""
+    refusal = engine_versiontimeline.named_budget_refusal(named_bytes, VERSION_KEEP_BYTES)
+    return None if refusal is None else _timeline_error_response(refusal)
 
 
 # ---- 节点缩略图（ADR 0101）：一个节点一张小图，单独存，随节点一起裁剪 ----
@@ -30671,90 +32609,10 @@ def _sweep_version_thumbs(doc_id: str, kept_ids: set) -> None:
             LOG.warning("版本缩略图删不掉（下次再试）: %s: %s", f, exc)
 
 
-#: 一条版本的 `figures` 最多列几张图（传输侧封顶，与「画几个」无关）
-VERSION_FIGURES_MAX = 64
-
-
-def _version_figures(v: dict) -> list[str]:
-    """这一版拍的那张画布上有哪些图（面板的 `fileId`，去重、保持文档顺序）。
-
-    **读时派生，不落盘**（ADR 0101 2026-10-24 修订）：版本里本来就存着整份文档，
-    `fileId` 就是「哪张图」的唯一身份（`findFigurePanel` 同一把尺子；runtime 图是
-    `runtime:<script>#<stem>`），所以旧节点也有，存储格式一个字节不变。隐藏的图也算在场
-    （单图编辑 / 多图排版的模式判据同样把隐藏图计入）。画布取不出来 → 空列表（不知道）。
-    """
-    doc = v.get("doc")
-    if not isinstance(doc, dict):
-        return []
-    if doc.get("schema") in (
-        engine_documents.SCHEMA_PROJECT,
-        engine_documents.SCHEMA_CHART_PROJECT,
-    ):
-        canvases = [c for c in doc.get("canvases", []) if isinstance(c, dict)]
-        wanted = v.get("canvasId") or doc.get("activeCanvasId")
-        source = next(
-            (c for c in canvases if c.get("id") == wanted), canvases[0] if canvases else {}
-        )
-    else:
-        source = doc
-    objects = source.get("objects")
-    out: list[str] = []
-    for o in objects if isinstance(objects, list) else []:
-        if not isinstance(o, dict) or o.get("type") != "panel":
-            continue
-        fid = o.get("fileId")
-        if isinstance(fid, str) and fid and fid not in out:
-            out.append(fid)
-            if len(out) >= VERSION_FIGURES_MAX:
-                break
-    return out
-
-
-def _version_meta(v: dict) -> dict:
-    doc = v.get("doc") or {}
-    meta = {
-        "id": v["id"],
-        "name": v.get("name", ""),
-        "ts": v.get("ts", 0),
-        "auto": bool(v.get("auto")),
-        # 时间线的类型标记（ADR 0101）：named / moment / auto / manual，判据只在
-        # `_version_kind`；前端不再从 auto + name 自己猜。
-        "kind": _version_kind(v),
-        "named": _is_named(v),
-        "description": v.get("description", ""),
-        "objects": len(_doc_objects(doc)),
-        "page": doc.get("page"),
-    }
-    if v.get("moment") in VERSION_MOMENTS:
-        meta["moment"] = v["moment"]
-    # 节点正文的 schema：2 = 单画布检查点；3 / 4 = 整份项目节点（版本链按它分派
-    # 「只盖当前画布」还是「换整份项目」）。**可读的正文一律发这个键**：schema 号不是
-    # 整数时按正文骨架补 2（`objects`）或 3（`canvases`），否则前端的入口确认会
-    # 把整份项目节点当成单画布节点问错后果。真正读不出来的节点（`doc` 为空 /
-    # `_damaged`）不发这个键——它恢复时会在取正文那一步明确失败，不会写到磁盘。
-    schema = doc.get("schema") if isinstance(doc, dict) else None
-    if type(schema) is int:
-        meta["schema"] = schema
-    elif isinstance(doc.get("canvases"), list):
-        meta["schema"] = engine_documents.SCHEMA_PROJECT
-    elif isinstance(doc.get("objects"), list):
-        meta["schema"] = engine_documents.SCHEMA_FIGURE
-    if v.get("_damaged"):  # 新存储里这一版的信封读不出来：只赔掉这一条（其余照常）
-        meta["damaged"] = True
-    # 检查点存的是**某一张画布**的内容，却按 documentId（= 整个项目）归档。
-    # 不记下是哪一张，恢复时就只能往「当前激活的那张」上盖——在画布 B 上产生
-    # 的检查点会把 B 的内容和名字盖到 A 头上（R-03）。
-    # 旧检查点没有这两个字段：**不填默认值**。`canvasId` 缺席的含义是
-    # 「不知道它来自哪张画布」，填一个 "" 或当前画布 id 都是在替它编一个身份。
-    if v.get("canvasId"):
-        meta["canvasId"] = v["canvasId"]
-    if v.get("canvasName"):
-        meta["canvasName"] = v["canvasName"]
-    # 这一版画布上有哪些图（读时派生）：时间线按「当前这张图」分开靠它。没有图就不带这个键
-    figures = _version_figures(v)
-    if figures:
-        meta["figures"] = figures
-    return meta
+#: 一条版本的 `figures` 最多列几张图 / 节点元信息：实现在 `engine/versiontimeline`（桌面与宿主插件共用）
+VERSION_FIGURES_MAX = engine_versiontimeline.VERSION_FIGURES_MAX
+_version_figures = engine_versiontimeline.version_figures
+_version_meta = engine_versiontimeline.version_meta
 
 
 #: 一条版本草图最多带几个对象 / 一段文字最多带几个字，**上限而不是取值**。
@@ -30963,219 +32821,39 @@ def _versionstore_unreadable(exc):
     ), 409
 
 
-class _Timeline:
-    """一份文档的版本时间线（端点用的统一接口；写方法只在版本锁内调用）。"""
-
-    def __init__(self, doc_id: str):
-        path = _versions_path(doc_id)
-        self.doc_id = doc_id
-        self.vdir = path.parent
-        self.sid = path.stem  # 清洗过的文档名：旧文件 `<sid>.json`、新存储 `<sid>.vx/`
-
-
-class _LegacyTimeline(_Timeline):
-    """尚未迁移的旧单文件：**只读**（读与迁移用同一套校验，迁移前后看到的历史一致）。"""
-
-    store = False
-
-    def __init__(self, doc_id: str):
-        super().__init__(doc_id)
-        self.source = _versions_source_path(doc_id)
-        self.versions: list[dict] = []
-        self.unreadable: dict | None = None
-        if self.source is not None:
-            try:
-                self.versions = engine_versionstore.read_legacy_versions(self.source)
-            except engine_versionstore.LegacyUnreadable:
-                # 旧文件在而读不出来（#264）：列表是空的，但告诉调用方「旧历史还在、可恢复」
-                self.unreadable = _legacy_unreadable_mark(self.source)
-
-    def entries(self) -> list[dict]:
-        return self.versions
-
-    def full_list(self) -> list[dict]:
-        return self.versions
-
-    def get(self, vid: str) -> dict | None:
-        return next((v for v in self.versions if v["id"] == vid), None)
-
-    def legacy_unreadable(self) -> dict | None:
-        return self.unreadable
-
-    def budget(self) -> dict:
-        try:
-            size = self.source.stat().st_size if self.source is not None else 0
-        except OSError:
-            size = None
-        return _versions_budget(self.versions, size)
+def _version_knobs(doc_id: str) -> "engine_versiontimeline.Knobs":
+    """这份文档的时间线旋钮，**每次调用时现取**：测试 monkeypatch 的 `VERSION_KEEP_*` / `_version_policy` / `_new_version_id`
+    与缩略图清理都按调用时刻生效（与改造前同一个行为）。时间线本身（读写编排）在 `engine/versiontimeline`，
+    桌面端点与宿主插件 `tavotto_versions` 共用。"""
+    return engine_versiontimeline.Knobs(
+        policy=lambda metas, keep_id=None: _version_policy(metas, keep_id),
+        keep_bytes=lambda: VERSION_KEEP_BYTES,
+        new_id=lambda: _new_version_id(),
+        sweep=lambda kept: _sweep_version_thumbs(doc_id, kept),
+        clock=lambda: time,
+        skippable=lambda v: _skippable_when_unchanged(v),
+    )
 
 
-def _legacy_unreadable_mark(src: Path) -> dict:
-    """列表响应里「旧历史读不出来但还在」的标记：只有文件名与大小，**不暴露绝对路径**。"""
-    try:
-        size = src.stat().st_size
-    except OSError:
-        size = None
-    return {"name": src.name, "size": size}
+_Timeline = engine_versiontimeline.Timeline
+_LegacyTimeline = engine_versiontimeline.LegacyTimeline
+_StoreTimeline = engine_versiontimeline.StoreTimeline
 
 
-class _StoreTimeline(_Timeline):
-    """新存储 `<sid>.vx/`：每版一个信封 + 小索引；追加只写一个信封 + 索引。"""
-
-    store = True
-
-    def __init__(self, doc_id: str):
-        super().__init__(doc_id)
-        self._idx: dict | None = None  # 带正文的读（`full_list`）顺手留下的索引
-        idx = engine_versionstore.list_index(self.vdir, self.sid)
-        if idx is None:  # `has_store` 与这里之间被别人清掉：当作空历史
-            idx = {"entries": []}
-        self.idx = idx
-
-    def entries(self) -> list[dict]:
-        return [engine_versionstore.public_entry(m) for m in self.idx["entries"]]
-
-    def full_list(self) -> list[dict]:
-        got = engine_versionstore.read_all(self.vdir, self.sid)
-        if got is None:
-            return []
-        self.idx, versions = got
-        return versions
-
-    def get(self, vid: str) -> dict | None:
-        return engine_versionstore.read(self.vdir, self.sid, vid)
-
-    def last(self) -> dict | None:
-        if not self.idx["entries"]:
-            return None
-        try:
-            return self.get(self.idx["entries"][-1]["id"])
-        except engine_versionstore.EnvelopeCorrupt:
-            return None  # 最近一版读不出来：不拿它去重，照常建新的
-
-    def legacy_unreadable(self) -> dict | None:
-        """索引里记着「迁移时旧文件读不出来」→ 给列表一个可恢复的标记（只有文件名与大小）。"""
-        mark = self.idx.get("legacy_unreadable")
-        if not isinstance(mark, dict):
-            return None
-        return {"name": mark.get("name"), "size": mark.get("size")}
-
-    def budget(self) -> dict:
-        metas = self.idx["entries"]
-        if engine_versionstore.legacy_file_size(metas) <= VERSION_KEEP_BYTES:
-            return {"limit": VERSION_KEEP_BYTES, "namedOver": False}
-        return _budget_dict(sum(m["_legacy_bytes"] for m in metas if _is_named(m)))
-
-    def _meta(self, vid: str) -> dict | None:
-        return next((m for m in self.idx["entries"] if m.get("id") == vid), None)
-
-    def entry_bytes(self, vid: str, changes: dict | None = None) -> int:
-        meta = self._meta(vid)
-        if not changes:
-            return meta["_legacy_bytes"]
-        new_entry = {**engine_versionstore.public_entry(meta), **changes}
-        return engine_versionstore.legacy_size_with_entry(meta, new_entry)
-
-    def named_bytes(self, *, replace: tuple[str, dict] | None = None, extra: dict | None = None):
-        total = 0
-        for meta in self.idx["entries"]:
-            if replace is not None and meta.get("id") == replace[0]:
-                entry = {**engine_versionstore.public_entry(meta), **replace[1]}
-                size = engine_versionstore.legacy_size_with_entry(meta, entry)
-            else:
-                entry, size = meta, meta["_legacy_bytes"]
-            if _is_named(entry):
-                total += size
-        if extra is not None and _is_named(extra):
-            total += len(engine_atomicio.dumps_json(extra))
-        return total
-
-    def _settle(self, committed: dict) -> None:
-        """写完之后（写已经持久化）：用写操作交回的索引刷新，缩略图只留还在时间线上的节点。
-
-        **不再读盘**：这一步在提交之后，额外读取失败（瞬时 I/O 错误）不能让请求报错——
-        写已经落了，客户端一重试就多一个检查点。缩略图清理本身也只记日志。"""
-        if "entries" in committed:
-            self.idx = committed
-        try:
-            _sweep_version_thumbs(self.doc_id, {m.get("id") for m in self.idx["entries"]})
-        except Exception:  # noqa: BLE001 —— 提交之后的收尾，失败只记日志
-            LOG.warning("版本缩略图收尾失败（下次写入再清）", exc_info=True)
-
-    def append(self, ver: dict) -> None:
-        committed: dict = {}
-        engine_versionstore.append(
-            self.vdir,
-            self.sid,
-            ver,
-            now=int(time.time()),
-            policy=_version_policy,
-            out_index=committed,
-        )
-        self._settle(committed)
-
-    def update(self, vid: str, changes: dict) -> dict | None:
-        before = self.get(vid)  # 提交之前取正文：改名不动正文，提交之后不必再读盘
-        if before is None:
-            return None
-        committed: dict = {}
-        entry = engine_versionstore.update(
-            self.vdir,
-            self.sid,
-            vid,
-            changes,
-            now=int(time.time()),
-            policy=_version_policy,
-            out_index=committed,
-        )
-        if entry is None:
-            return None
-        self._settle(committed)
-        return {**entry, "doc": before["doc"]}
-
-    def delete(self, vid: str) -> bool:
-        now = int(time.time())
-        committed: dict = {}
-        if not engine_versionstore.delete(self.vdir, self.sid, vid, now=now, out_index=committed):
-            return False
-        # 旧实现每次写入都过一遍策略；删除之后也过（最新一条换人、护着的一条变了）。
-        # 删除已经提交：这一步失败只记日志，下一次写入会再过一遍策略
-        try:
-            engine_versionstore.prune(
-                self.vdir, self.sid, _version_policy, now=now, out_index=committed
-            )
-        except (OSError, engine_versionstore.VersionStoreError, engine_atomicio.AtomicWriteError):
-            LOG.warning("删除之后的策略收尾失败（下次写入再过）", exc_info=True)
-        self._settle(committed)
-        return True
-
-
-def _open_timeline(doc_id: str) -> _Timeline:
+def _open_timeline(doc_id: str) -> "engine_versiontimeline.Timeline":
     """读：新存储在 → 它是权威；否则旧单文件（含升级前 `layouts/_versions/` 里的那份）。不写盘。"""
     path = _versions_path(doc_id)
-    if engine_versionstore.has_store(path.parent, path.stem):
-        return _StoreTimeline(doc_id)
-    return _LegacyTimeline(doc_id)
+    return engine_versiontimeline.open_timeline(
+        path.parent, path.stem, _version_knobs(doc_id), legacy_dir=VERSIONS_DIR
+    )
 
 
-def _timeline_for_write(doc_id: str) -> _StoreTimeline:
-    """写：**版本锁内**调用。旧文件迁进新存储（冻结，从不改）后返回新存储。
-
-    * 没有新存储：整份迁移（崩在中途下次写入重跑，读侧在索引提交前一直以旧文件为权威）；
-    * 已迁移而旧文件被回滚后的旧程序追加过：把迁移点之后新增的条目按 id 去重导入；
-    * 旧文件读不出来（#264）：开一份空历史，旧文件原样留着，索引记着 `legacy_unreadable`。
-      已有新存储时旧文件再坏也不动新存储。"""
+def _timeline_for_write(doc_id: str) -> "engine_versiontimeline.StoreTimeline":
+    """写：**版本锁内**调用。旧文件迁进新存储（冻结，从不改）后返回新存储（规则全文在 `engine/versiontimeline.timeline_for_write`）。"""
     path = _versions_path(doc_id)
-    src = _versions_source_path(doc_id)
-    if src is not None:
-        now = int(time.time())
-        try:
-            engine_versionstore.migrate_legacy(
-                path.parent, path.stem, src, now=now, policy=_version_policy
-            )
-        except engine_versionstore.LegacyUnreadable:
-            engine_versionstore.init_empty(path.parent, path.stem, now=now, legacy_path=src)
-    return _StoreTimeline(doc_id)
+    return engine_versiontimeline.timeline_for_write(
+        path.parent, path.stem, _version_knobs(doc_id), legacy_dir=VERSIONS_DIR
+    )
 
 
 @app.get("/api/versions/<doc_id>")
@@ -31261,9 +32939,6 @@ def api_versions_create(doc_id):
     body = request.get_json(force=True)
     doc = _validate_storage_document(body.get("doc"), require_sources=False)
     given = str(body.get("name") or "").strip()
-    # 命名节点（ADR 0101）= 调用方明确说 `named` 且真给了名字。只给名字不说
-    # named 的（「恢复前 10:32」这类程序起的名字）不算：名字是谁起的才是判据。
-    named = bool(body.get("named")) and bool(given)
     refusal = _version_name_refusal(given)
     if refusal is not None:
         return refusal
@@ -31280,72 +32955,42 @@ def api_versions_create(doc_id):
         # 空白排版的「打开」「离开」不是值得留下的事（ADR 0211 第一期 4）：以前每次加载新路径、离开项目都在用户项目里
         # 留一个只有空节点的 `.vx` 目录。不建目录、不写任何东西；前端那一侧同样不发（纵深）。「恢复前」等别的时刻照旧
         return jsonify({"skipped": True, **_document_save_extras(doc)})
-    ver = {
-        "id": "",  # 在版本锁内取（`_fresh_version_id`）：要对着锁内读到的现有节点核重名
-        "name": given or time.strftime("%m-%d %H:%M"),
-        "ts": int(time.time() * 1000),
-        "auto": bool(body.get("auto")),
-        "named": named,
-        "description": str(body.get("description") or ""),
-        "doc": doc,
-    }
-    if moment is not None:
-        ver["moment"] = moment
-    # 画布身份（R-03）：只在调用方真的给了的时候记；给了空串等于没给。
-    if body.get("canvasId"):
-        ver["canvasId"] = str(body["canvasId"])
-    if body.get("canvasName"):
-        ver["canvasName"] = str(body["canvasName"])
+    path = _versions_path(doc_id)
     with _versions_lock(doc_id):
-        # schema 4 的版本节点在这一步冻结来源附件（chartSource 必须随节点落盘）；
-        # schema 2 / 3 的节点不碰附件层。
-        if doc.get("schema") == engine_documents.SCHEMA_CHART_PROJECT:
-            _versions_directory(create=True)
-            _freeze_document_sources(doc)
-        tl = _timeline_for_write(doc_id)
-        ver["id"] = _fresh_version_id(tl.entries())
-        # 自动检查点与打开 / 关闭 / 恢复前若与最近一版内容相同则跳过（刷新 / 空转 / 反复开关
-        # 不该刷版本）。导出 / 保存 / 写回**不跳过**：「导出成功」那一刻内容没变也是一件发生过的事，
-        # 它的标记正是用户要找的东西（ADR 0101；判据与列表的 `unchanged` 同一个 `_same_as`）。
-        last = tl.last() if _skippable_when_unchanged(ver) else None
-        if last is not None and _same_as(last, ver) and _covers(last, ver):
-            return jsonify(
-                {"skipped": True, "version": _version_meta(last), **_document_save_extras(doc)}
+
+        def prepare(document: dict) -> None:
+            # schema 4 的版本节点在这一步冻结来源附件（chartSource 必须随节点落盘）；
+            # schema 2 / 3 的节点不碰附件层。
+            if document.get("schema") == engine_documents.SCHEMA_CHART_PROJECT:
+                _versions_directory(create=True)
+                _freeze_document_sources(document)
+
+        # 整段「建节点」事务（命名 / 关键时刻 / 画布身份 / 内容相同就跳过 / 命名预算）在 `engine/versiontimeline.create_version`，
+        # 与宿主插件的 `tavotto_versions` 是同一份
+        try:
+            out = engine_versiontimeline.create_version(
+                path.parent,
+                path.stem,
+                doc,
+                _version_knobs(doc_id),
+                name=given,
+                named=bool(body.get("named")),
+                auto=bool(body.get("auto")),
+                description=str(body.get("description") or ""),
+                moment=moment,
+                canvas_id=body.get("canvasId"),
+                canvas_name=body.get("canvasName"),
+                legacy_dir=VERSIONS_DIR,
+                prepare=prepare,
             )
-        if named:
-            refusal = _named_budget_refusal(tl.named_bytes(extra=ver))
-            if refusal is not None:
-                return refusal
-        tl.append(ver)
-    return jsonify({"version": _version_meta(ver), **_document_save_extras(doc)})
+        except engine_versiontimeline.TimelineError as exc:
+            return _timeline_error_response(exc)
+    return jsonify({**out, **_document_save_extras(doc)})
 
 
-def _skippable_when_unchanged(v: dict) -> bool:
-    """这一条与上一条内容相同时可以不记：普通自动检查点，或打开 / 关闭 / 恢复前。命名的永远记。"""
-    if not v.get("auto") or _is_named(v):
-        return False
-    moment = v.get("moment")
-    return moment is None or moment in _MOMENTS_SKIPPED_WHEN_UNCHANGED
-
-
-def _covers(prev: dict, v: dict) -> bool:
-    """内容相同的上一条能不能顶替这一条。打开 / 关闭 / 恢复前是关键时刻：在「命名」视图里
-    看得见、容量不够时比普通自动检查点后牺牲。上一条只是普通自动检查点时顶替不了——
-    「恢复前」就会只剩一条最先被清掉、命名视图里也找不到的自动节点，回不去恢复前。"""
-    if v.get("moment") is None:
-        return True
-    return _version_kind(prev) in ("named", "moment")
-
-
-def _same_as(prev: dict, v: dict) -> bool:
-    """同一张画布、同一份内容。画布身份也参与判据：两张画布内容恰好相同（复制一张画布之后
-    很常见）时，只比 doc 会把**另一张画布**的检查点判成重复而跳过，于是那张画布在时间线上
-    一个检查点都没有。"""
-    if prev.get("_damaged") or v.get("_damaged") or prev.get("doc") is None:
-        return False  # 读不出内容的一条不拿来比：不知道就不算相同
-    return prev.get("canvasId") == v.get("canvasId") and json.dumps(
-        prev.get("doc"), sort_keys=True
-    ) == json.dumps(v.get("doc"), sort_keys=True)
+_skippable_when_unchanged = engine_versiontimeline.skippable_when_unchanged
+_covers = engine_versiontimeline.covers
+_same_as = engine_versiontimeline.same_as
 
 
 @app.patch("/api/versions/<doc_id>/<vid>")
@@ -31535,6 +33180,7 @@ def api_profiles_create(kind):
     if not isinstance(name, str) or not name.strip():
         return jsonify({"error": "配置需要一个名称", "code": "name_missing"}), 400
     try:
+        engine_stylebrush.require_write(kind)
         engine_profilestore.migrate_legacy_styles()
         rec = engine_profilestore.create_profile(
             kind,
@@ -31552,6 +33198,7 @@ def api_profiles_duplicate(kind, pid):
     body = request.get_json(force=True, silent=True) or {}
     name = body.get("display_name") if isinstance(body, dict) else None
     try:
+        engine_stylebrush.require_write(kind)
         engine_profilestore.migrate_legacy_styles()
         rec = engine_profilestore.duplicate_profile(
             kind, pid, name if isinstance(name, str) and name.strip() else None
@@ -31573,6 +33220,7 @@ def api_profiles_update(kind, pid):
         return jsonify({"error": "缺少 expected_revision", "code": "profile_revision_missing"}), 400
     patch = {k: body[k] for k in ("display_name", "data") if k in body}
     try:
+        engine_stylebrush.require_write(kind)
         rec = engine_profilestore.update_profile(kind, pid, patch, rev)
         return jsonify({"profile": rec})
     except engine_profilestore.ProfileStoreError as exc:
@@ -31613,6 +33261,7 @@ def api_profiles_import(kind):
     if len(raw) > engine_profilestore.MAX_IMPORT_BYTES:
         return jsonify({"error": "导入文件过大", "code": "profile_too_large"}), 413
     try:
+        engine_stylebrush.require_write(kind)
         engine_profilestore.migrate_legacy_styles()
         rec = engine_profilestore.import_profile(raw, kind=kind)
         return jsonify({"profile": rec})
@@ -31695,6 +33344,20 @@ def claim_port(preferred: int, tries: int = 20) -> tuple[int, socket.socket | No
         except OSError:
             LOG.info("端口 %d 探测后被占，重新判定", port)
     return port, None
+
+
+def _preload_open_stem(args, safe_start: bool) -> None:
+    """An optional import must never turn a successful open into a startup error."""
+    if not args.figures or not args.open_stem or args.open_pick or safe_start:
+        return
+    try:
+        if engine_runtime.is_frozen():
+            ctx = current_ctx()
+            info = ctx.registry.for_stem(args.open_stem)
+            if info:
+                engine_pool.preload_bundled_worker(str(ctx.path), info["script"])
+    except Exception as exc:
+        LOG.debug("跳过启动预加载 (%s)", type(exc).__name__)
 
 
 def main():
@@ -31874,6 +33537,7 @@ def main():
     if candidate:
         try:
             st = open_project(candidate)
+            _preload_open_stem(args, safe_start)
             print(f"* 项目: {st['figures_dir']}（{st['scripts']} 个脚本）")
             if st.get("drafted"):
                 print("* 未找到注册表，已静态扫描生成草稿（cost 默认 medium，请按需修正）")
@@ -31923,7 +33587,7 @@ def main():
         url += "#dnonce=" + nonce
         import atexit
 
-        atexit.register(engine_session_client.remove_secret, port)
+        atexit.register(engine_session_client.remove_secret, port, expected=state.api_secret)
     if port != args.port:
         print(f"* 端口 {args.port} 被占用，改用 {port}")
     # 没有图形会话（经 SSH / 纯终端）时不开：webbrowser 会退到 lynx / w3m，占满终端还跑不了 JS
@@ -31950,7 +33614,7 @@ def main():
         )
     finally:
         if not insecure:
-            engine_session_client.remove_secret(port)
+            engine_session_client.remove_secret(port, expected=state.api_secret)
 
 
 if __name__ == "__main__":

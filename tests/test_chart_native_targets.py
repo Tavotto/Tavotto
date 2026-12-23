@@ -8,7 +8,7 @@ import xml.etree.ElementTree as ET
 
 import pytest
 
-from tavotto.engine import chartmodel
+from tavotto.engine import chartmodel, chartprofile, preflight, svgchart
 from tavotto.svgcompose import compose_native_scene
 from test_chart_native import chromium as chromium, element, native, setup_chart
 
@@ -111,13 +111,43 @@ def test_final_targets_are_real_ordered_antichains_and_mirror_the_manifest(kind)
 def test_each_split_role_uses_its_own_actual_ancestor_clip_and_opacity():
     source, model, binding, frame = case("split")
     model["series"][0]["kind"] = "bar"
-    result = compose_native_scene(source, binding, native(model, frame), model)
+    scaffold = native(model, frame)
+    result = compose_native_scene(source, binding, scaffold, model)
+    label = "axes_0.xticklabels_0"
+    # The transformed mask restricts X but reaches twice as far as the page in Y.
+    # The first tick runs below the page. The last is fully masked horizontally.
+    size = result["manifest"]["size_mm"]
+    tick = element(result, label)
+    assert preflight.element_overflow(tick, *size) == preflight.element_overflow(
+        element(scaffold, label), *size
+    )
+    assert preflight.element_overflow(element(result, "axes_0.xticklabels_2"), *size) is None
+    assert tick["clip_bbox"] == pytest.approx([0.05, 0, 0.6, 2])
+    assert "clip_bbox" not in element(scaffold, label)
     bar = next(el for el in result["manifest"]["elements"] if el["role"] == "bar_series")
     assert bar["geometry"]["clip"] == pytest.approx([0.1, 0.1, 0.55, 0.8])
     assert bar["geometry"]["fill_alpha"] == 0.5
+    assert element(scaffold, bar["gid"])["geometry"]["fill_alpha"] == 1
     assert element(result, "axes_0.lines_0")["geometry"]["clip"] == pytest.approx(
         [0.1, 0.1, 0.8, 0.8]
     )
+
+
+@pytest.mark.parametrize("profile", [chartprofile.NATIVE_PROFILE, chartprofile.COMPLETE_PROFILE])
+def test_export_preflight_sees_unmasked_tick_bounds_after_composition(profile):
+    source, model, binding, frame = case("interleaved")
+    drawn = svgchart.scaffold_fragment(model, frame, render_profile=profile)
+    result = compose_native_scene(source, binding, drawn, model)
+    label = "axes_0.xticklabels_0"
+    size = result["manifest"]["size_mm"]
+    expected = preflight.element_overflow(element(drawn, label), *size)
+    if profile == chartprofile.NATIVE_PROFILE:
+        assert expected and expected[0] == "bottom"
+    else:
+        assert expected is None
+    tick = element(result, label)
+    assert preflight.element_overflow(tick, *size) == expected
+    assert "clip_bbox" not in tick
 
 
 def test_source_ids_and_forged_target_mirrors_do_not_claim_native_targets():
@@ -284,6 +314,31 @@ def test_native_interleaved_members_and_unbound_decor_have_no_invented_member_sl
     keep = result["composition"]["source_id_map"]["keep"]
     members = result["manifest"]["svg_targets"]["axes_0.errorbar_0"]["transform"]
     assert max(map(order.index, members)) < order.index(keep) < order.index("axes_0.lines_3")
+
+
+def test_native_order_only_rearranges_empty_adjacent_slots_on_one_axis():
+    from tavotto.svgcompose import _order_empty_series_slots
+
+    root = ET.fromstring(
+        '<svg xmlns="http://www.w3.org/2000/svg">'
+        '<g id="a"/><g id="hidden_tips"/><g id="b"/><path id="decoration"/><g id="c"/>'
+        '<g id="d" opacity=".5"/><g id="e"/><g id="other_axis"/></svg>'
+    )
+    ordered = ["other_axis", "e", "d", "c", "b", "a"]
+    roles = {name: ("right" if name == "other_axis" else "left") for name in ordered}
+    roles["hidden_tips"] = "left"
+    targets = [({"object": node.get("id")}, node) for node in root if node.get("id") in roles]
+    _order_empty_series_slots(targets, dict.fromkeys(root, root), roles, ordered, set(roles))
+    assert [node.get("id") for node in root] == [
+        "b",
+        "hidden_tips",
+        "a",
+        "decoration",
+        "c",
+        "d",
+        "e",
+        "other_axis",
+    ]
 
 
 def test_applied_zorder_conflicting_with_source_slots_is_explicitly_unqualified():

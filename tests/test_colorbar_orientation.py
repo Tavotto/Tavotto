@@ -17,6 +17,8 @@
 本进程不 import matplotlib：worker 经 `pool.one_shot()` 起在科学栈解释器里。
 """
 
+from xml.etree import ElementTree
+
 import pytest
 
 from tavotto.engine import pool
@@ -59,6 +61,8 @@ def _draw(stem, *, reverse=False, **kw):
     fig, ax = plt.subplots(figsize=(4.0, 3.0))
     im = ax.imshow(np.arange(64).reshape(8, 8), cmap="viridis")
     cb = fig.colorbar(im, ax=ax, **kw)
+    if reverse:
+        cb.outline.set_edgecolor((.2, .4, .6, .5))
     if reverse:
         cb.ax.invert_yaxis()
     cb.set_label("intensity")
@@ -169,6 +173,7 @@ def test_existing_colorbar_properties_survive_the_flip(library):
             {"gid": CB, "prop": "vmax", "value": 50.0},
             {"gid": CB, "prop": "tick_fontsize", "value": 6.0},
             {"gid": CB, "prop": "tick_color", "value": "#B34700"},
+            {"gid": CB, "prop": "outline_color", "value": "#b33f65"},
             {"gid": CB, "prop": "outline_width", "value": 1.4},
             {"gid": CB, "prop": "label", "value": "counts"},
         ],
@@ -179,8 +184,40 @@ def test_existing_colorbar_properties_survive_the_flip(library):
     assert _field(man, CB, "vmax") == pytest.approx(50.0)
     assert _field(man, CB, "tick_fontsize") == pytest.approx(6.0)
     assert _field(man, CB, "tick_color").lower() == "#b34700"
+    assert _field(man, CB, "outline_color").lower() == "#b33f65"
     assert _field(man, CB, "outline_width") == pytest.approx(1.4)
     assert _field(man, CB, "label") == "counts"
+
+
+def test_outline_rgb_preserves_native_opacity_and_undo(library):
+    worker = _worker(library)
+
+    def outline(patches):
+        response = worker.override("CbarReversed", patches, inline_svg=True)
+        assert not response["warnings"]
+        field = next(
+            f for f in _el(response["manifest"], CB)["editable"] if f["prop"] == "outline_color"
+        )
+        ink = field["value"].lower()
+        strokes = [
+            node.get("style", "")
+            for node in ElementTree.fromstring(response["svg"]).iter()
+            if f"stroke: {ink}" in node.get("style", "")
+        ]
+        assert len(strokes) == 1 and "stroke-opacity: 0.5;" in strokes[0]
+        return ink
+
+    try:
+        edit = {"gid": CB, "prop": "outline_color", "value": "#B33F65"}
+        assert outline([]) == "#336699"
+        assert outline([edit]) == "#b33f65"
+        hidden = worker.override("CbarReversed", [{**edit, "value": "none"}])
+        assert not hidden["warnings"]
+        assert _field(hidden["manifest"], CB, "outline_color") == "none"
+        assert outline([{**edit, "value": "#165E79"}]) == "#165e79"
+        assert outline([]) == "#336699"
+    finally:
+        pool.discard(worker)
 
 
 def test_label_does_not_stay_behind_on_the_old_long_axis(library):

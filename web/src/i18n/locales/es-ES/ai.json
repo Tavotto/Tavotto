@@ -916,8 +916,8 @@
       "useSub": "Analizar con {{name}}"
     },
     "ai": {
-      "thinking": "La IA está analizando los datos y en breve sugerirá un gráfico más adecuado",
-      "scripting": "La IA está escribiendo y ejecutando un script de análisis; el gráfico aparecerá aquí cuando termine",
+      "thinking": "La IA está analizando los datos…",
+      "scripting": "La IA está escribiendo y ejecutando un script de análisis…",
       "applied": "Se ajustó el gráfico según el análisis de la IA",
       "confirmed": "La IA comprobó los datos; este gráfico es adecuado"
     },
@@ -1705,8 +1705,6 @@
         "anchor_unresolvable": "No se pudo determinar dónde va esta anotación, por lo que no se modificó nada",
         "panel_transformed": "Esta figura está girada o volteada, así que las anotaciones solo pueden colocarse según su marco exterior; no se modificó nada",
         "bad_point": "La posición de esta anotación no es válida, por lo que no se modificó nada",
-        "pro_required": "Los pictogramas y los diagramas de vías requieren {{pro}} y no se dibujaron. Los marcos, las flechas y las anotaciones de texto no se ven afectados.",
-        "pro_unavailable": "El componente de pictogramas de {{pro}} no está instalado o está desactualizado, por lo que no se dibujó nada. Los marcos, las flechas y las anotaciones de texto siguen funcionando.",
         "not_editable": "Este diagrama sería difícil de editar una vez dibujado (quedaría fragmentado o con nombres incoherentes), por lo que no se hizo ningún cambio.",
         "kernel_unavailable": "Falta un componente en este equipo, por lo que este tipo de cambio no se puede hacer aquí. No se modificó nada",
         "too_many_steps": "Un plan admite como máximo {{max}} pasos; los otros {{count}} no se aplicaron"

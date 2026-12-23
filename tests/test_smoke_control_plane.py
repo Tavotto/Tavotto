@@ -61,6 +61,22 @@ def test_control_plane_expectations(monkeypatch, expect, selected, sessions, ok)
             mod._check_control_plane("http://x", expect)
 
 
+@pytest.mark.parametrize("ok", [True, False])
+def test_inconclusive_import_probe_keeps_code_but_never_prints_detail(monkeypatch, capsys, ok):
+    mod = _load()
+    env = {
+        "ok": ok,
+        "source": "bundled",
+        "imports_error": {"code": "probe_timeout", "detail": "private-probe-output"},
+    }
+    monkeypatch.setattr(mod, "_get", lambda url, timeout: env)
+    with pytest.raises(mod.SmokeError, match="probe_timeout") as error:
+        mod._check_environment("http://x", "bundled", ["numpy"])
+    out, err = capsys.readouterr()
+    assert "private-probe-output" not in out + err + str(error.value)
+    assert env["imports_error"]["detail"] == "private-probe-output"
+
+
 def test_conda_leg_of_nightly_uses_conda_fallback():
     wf = (ROOT / ".github" / "workflows" / "nightly.yml").read_text(encoding="utf-8")
     assert '{ "conda-fallback" } else { "workerd" }' in wf

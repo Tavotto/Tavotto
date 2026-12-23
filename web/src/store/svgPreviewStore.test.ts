@@ -27,6 +27,7 @@ import {
   previewScale,
   setHistoryMode,
   settleFailedAuthority,
+  settleUnbackedCommit,
   queuedTranslation,
   updateQueuedTranslation,
   flushQueuedTranslation,
@@ -668,6 +669,41 @@ describe('historyMode', () => {
 /* ------------------------------ 渲染失败收尾 ------------------------------ */
 
 describe('权威渲染失败', () => {
+  it('已收尾的预览只跟最后写下的值绑定，交班给其他面板后仍能撤销', () => {
+    const g = 'axes_0.lines_0'
+    const base = tf(g)
+    const patch = { gid: g, prop: 'pos_frac', value: [0.4, 0.3] }
+    begin()
+    previewTransform(g, 0.1, 0)
+    flushPreviewFrame()
+    commitPreview([{ ...patch, value: [0.3, 0.3] }], 'first')
+    begin()
+    previewTransform(g, 0.2, 0)
+    flushPreviewFrame()
+    commitPreview([patch], 'second')
+    settleFailedAuthority(PANEL)
+    const moved = tf(g)
+    expect(moved).not.toBe(base)
+    const other = beginPreview({ panelId: 'other', renderKey: KEY })
+    settleUnbackedCommit(PANEL, [patch, { gid: g, prop: 'color', value: 'red' }])
+    expect(tf(g)).toBe(moved)
+    settleUnbackedCommit(PANEL, [{ ...patch, value: [0.3, 0.3] }])
+    expect(tf(g)).toBe(base)
+    expect(previewSession()?.id).toBe(other)
+  })
+
+  it('损坏的响应到达后，下一帧不许把旧位移贴到新手势上', () => {
+    const g = 'axes_0.lines_0'
+    const before = tf(g)
+    begin()
+    previewTransform(g, 0.1, 0)
+    commitPreview([{ gid: g, prop: 'pos_frac', value: [0.3, 0.3] }], 'first')
+    settleFailedAuthority(PANEL, 'render_preview_invalid')
+    begin()
+    flushPreviewFrame()
+    expect(tf(g)).toBe(before)
+  })
+
   it('会话就地收尾，但预览留在画布上（文档里已经是用户要的值）', () => {
     begin()
     previewTransform('axes_0.lines_0', 0.2, 0)

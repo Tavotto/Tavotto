@@ -27,6 +27,7 @@ import {
 } from '@/lib/api'
 import { currentStandard, standardKeyOf } from '@/lib/changePlanStandard'
 import { refuseArtifactOperation } from '@/lib/artifactValidation'
+import { isRedrawFrameOverride } from '@/lib/scriptedBitmaps'
 import { applyGroups, canonicalPatches, checkedKeys, effectiveStatus, initialUnchecked, isDefaultSelection, seedUnchecked, samePatches, toOverrides, type PlanSource } from '@/lib/changePlanApply'
 import { effectiveOverride } from '@/lib/effectiveOverride'
 import { changePlanEnabled, writeChangePlanCache } from '@/lib/changePlanSwitch'
@@ -1857,10 +1858,13 @@ export function canUndoApplied(e: Pick<PlanEntry, 'appliedPatches' | 'appliedEnt
 
 /** 一次 commit 把这张图的 override 换成 `patches`（⌘Z 一步回；与一键修复同一套「样式写的」登记注销） */
 function writeOverrides(panelId: string, patches: readonly ChangePlanPatch[], label: ReturnType<typeof hist>): void {
-  const next = toOverrides(patches)
+  const planned = toOverrides(patches)
   useDocumentStore.getState().commit(label, (d) => {
     const obj = d.objects.find((o) => o.id === panelId)
     if (obj?.type !== 'panel') return
+    // 「用脚本重画」记号不是方案的内容（比较时也不算，`samePatches`）：方案没带、图上原有就留着，应用不把重画悄悄撤掉
+    const marker = obj.overrides.find(isRedrawFrameOverride)
+    const next = marker && !planned.some((x) => x.gid === marker.gid && x.prop === marker.prop) ? [marker, ...planned] : planned
     // 按生效那条比（重复条目 last-wins）：值变了、有了、没了的都算写过
     const eff = (list: PanelOverride[], x: PanelOverride) => effectiveOverride(list, x.gid, x.prop)
     const written = [...obj.overrides, ...next].filter((x) => {

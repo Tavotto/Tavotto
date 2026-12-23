@@ -170,8 +170,10 @@ Flask 父进程与 worker 都已加载它）：
 
 * **目标事实** `target_facts(python)`：在目标解释器里量 PEP 508 marker 环境（与 `packaging.markers.default_environment()`
   同一套字段与取法，脚本不依赖 packaging——目标解释器不一定有它）、标准库名字表、已装 distribution 及版本。
-  启动条件与 worker / `probe_environment` 对齐（不带 `-I`、env 原样继承、cwd 换空目录）：`pip install --user` 装的包
-  worker 看得见，事实表就得看得见。**marker 按目标环境求值**，不按 Flask 进程的 `sys.platform`（判据的主语）。
+  启动条件与 worker / `probe_environment` 对齐（不带 `-I`、cwd 换空目录）。用户环境继承 env，
+  保留 worker 能看到的 `pip install --user` 包。内置解释器走 `runtime.probe_env(bundled=True)`，
+  同样排除用户 site 和外部 `PYTHONPATH`。即使路径相同，内置与显式选择也分开缓存。
+  **marker 按目标环境求值**，不按 Flask 进程的 `sys.platform`（判据的主语）。
   **两份事实**（Codex #461 P1）：缺什么按**此刻会跑脚本的**解释器量（门的主语：现在起会话缺不缺）；装什么、marker、
   stdlib 按**装到哪**量（`deprepair._facts_for`：用户 venv 是同一个；受管 = active 那一代，没有就是从 base 新建的一代——
   `fresh_venv_facts(base)`：marker 环境与 stdlib 是 base 的、已装为空）。选中项目 venv 而目标受管时，新的一代要装全

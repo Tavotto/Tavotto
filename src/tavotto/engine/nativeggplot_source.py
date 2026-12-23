@@ -1157,6 +1157,56 @@ def _r_colour_mapping_block(name: str, scales: dict[tuple[str, ...], dict]) -> s
     )
 
 
+def _native_tick_mark_writes(
+    hot: dict | None, patches: list[dict], tick_themes: dict[str, str]
+) -> tuple[list[str], set[tuple[str, str]]]:
+    """Serialize one resolved guide at a time, keeping inherited minor values with it."""
+    changes = defaultdict(dict)
+    for patch in patches:
+        changes[patch["gid"]][patch["prop"]] = patch["value"]
+    options = []
+    written = set()
+    for element in (hot or {}).get("elements", ()):
+        gid = element["gid"]
+        source = element.get("source_tick_marks")
+        if element["role"] != "ticks" or not source or gid not in tick_themes:
+            continue
+        suffix = tick_themes[gid].removeprefix("axis.text.")
+        cells = {
+            "length": f"axis.ticks.length.{suffix}",
+            "width": f"axis.ticks.{suffix}",
+            "minor_length": f"axis.minor.ticks.length.{suffix}",
+            "minor_width": f"axis.minor.ticks.{suffix}",
+        }
+        edited = {
+            prop: value
+            for prop, value in changes[gid].items()
+            if prop in cells or prop == "direction"
+        }
+        values = source["values"]
+        expected = {cells["length" if key == "direction" else key] for key in edited}
+        if (
+            not edited
+            or edited != source["edited"]
+            or not expected <= values.keys() <= set(cells.values())
+            or edited.get("direction", "out") not in ("in", "out")
+            or any(type(v) not in (int, float) or not math.isfinite(v) for v in values.values())
+        ):
+            continue
+        for prop, cell in cells.items():
+            if cell not in values:
+                continue
+            value = _r_literal(values[cell])
+            arg = (
+                f'grid::unit({value}, "bigpts")'
+                if prop.endswith("length")
+                else f"ggplot2::element_line(linewidth = {value})"
+            )
+            options.append(f"    {cell} = {arg}")
+        written.update((gid, key) for key in edited)
+    return options, written
+
+
 def _r_tick_locator_style(style: dict) -> str | None:
     fields = []
     for prop, value in sorted(style.items()):
@@ -1389,7 +1439,8 @@ def _native_colourbar_layout_writes(
     hot: dict | None, patches: list[dict]
 ) -> tuple[list[str], set[tuple[str, str]]]:
     valid = {"orientation": COLORBAR_ORIENTATIONS, "extend": COLORBAR_EXTENSIONS}
-    placement_props = {*valid, "position"}
+    outline_props = {"outline_visible", "outline_width", "outline_color"}
+    placement_props = {*valid, *outline_props, "position"}
     locator_props = {"format", "major_mode", "major_values"}
     properties = placement_props | locator_props
     edits = defaultdict(dict)
@@ -1433,6 +1484,18 @@ def _native_colourbar_layout_writes(
         layout = {prop: value for prop, value in edits[gid].items() if prop in valid}
         if any(value not in valid[prop] for prop, value in layout.items()):
             continue
+        frame = {prop: value for prop, value in edits[gid].items() if prop in outline_props}
+        if "outline_visible" in frame and type(frame["outline_visible"]) is not bool:
+            continue
+        width = frame.get("outline_width")
+        if "outline_width" in frame and (type(width) not in (int, float) or not 0 <= width <= 10):
+            continue
+        ink = frame.get("outline_color")
+        if "outline_color" in frame and (
+            not isinstance(ink, str) or (ink != "none" and not _RGB.fullmatch(ink))
+        ):
+            continue
+        layout.update(frame)
         placement = edits[gid].get("position")
         if "position" in edits[gid] and (
             not isinstance(placement, list)
@@ -1637,17 +1700,22 @@ def _r_legend_position_block(name: str, recipes: list[str]) -> str:
 def _native_legend_layout_writes(
     hot: dict | None, patches: list[dict]
 ) -> tuple[list[str], set[tuple[str, str]]]:
+    elements = {element["gid"]: element for element in (hot or {}).get("elements", ())}
     edits = defaultdict(dict)
+    entry_inks = defaultdict(dict)
     for patch in patches:
-        prop = patch["prop"]
+        gid, prop, value = patch["gid"], patch["prop"], patch["value"]
         if prop in {"ncol", "entry_order"} or prop in LEGEND_SPACING_LIMITS:
-            edits[patch["gid"]][prop] = patch["value"]
+            edits[gid][prop] = value
+        elif prop == "color":
+            entry = elements.get(gid, {})
+            if entry.get("role") == "legend_text" and entry.get("legend_entry"):
+                entry_inks[entry.get("parent_gid")][gid] = value
     recipes = []
     written = set()
-    for element in (hot or {}).get("elements", ()):
-        gid = element["gid"]
+    for gid, element in elements.items():
         plan = element.get("source_legend_layout")
-        if element["role"] != "legend" or not plan or gid not in edits:
+        if element["role"] != "legend" or not plan or (gid not in edits and gid not in entry_inks):
             continue
         count = plan.get("ncol")
         order = plan.get("entry_order")
@@ -1683,6 +1751,7 @@ def _native_legend_layout_writes(
             or len(labels) < (2 if count is not None or order is not None else 1)
             or len(labels) != len(cells)
             or not all(isinstance(label, str) and _r_literal(label) for label in labels)
+            or len(set(labels)) != len(labels)
             or not all(
                 isinstance(cell, str) and re.fullmatch(r"label-\d+-\d+", cell) for cell in cells
             )
@@ -1704,6 +1773,26 @@ def _native_legend_layout_writes(
         if spacing:
             values = ", ".join(f"{prop} = {_r_literal(value)}" for prop, value in spacing.items())
             props.append(f"spacing = list({values})")
+        inks = []
+        for entry_gid, ink in entry_inks[gid].items():
+            entry = elements[entry_gid]
+            index = entry["legend_entry"].get("index")
+            displayed = next((f["value"] for f in entry["editable"] if f["prop"] == "color"), None)
+            if (
+                type(index) is int
+                and 0 <= index < len(labels)
+                and labels[index] == entry["label"]
+                and isinstance(ink, str)
+                and re.fullmatch(r"#[0-9a-fA-F]{6}(?:[0-9a-fA-F]{2})?", ink)
+                and isinstance(displayed, str)
+                and displayed.lower() == ink.lower()
+            ):
+                inks.append(f"{_r_literal(labels[index])} = {_r_literal(ink)}")
+                written.add((entry_gid, "color"))
+        if inks:
+            props.append("entry_inks = c(" + ", ".join(inks) + ")")
+        if not inks and not planned:
+            continue
         recipes.append("list(" + ", ".join(props) + ")")
         written.update((gid, prop) for prop in planned)
     return recipes, written
@@ -1726,7 +1815,12 @@ def _r_colourbar_layout_block(name: str, recipes: list[str]) -> str:
     return "\n".join(
         [
             f"base::assign({name}, (function(plot) {{",
-            *_r_helpers("ggplot_objects.R", "ggplot_tick_locators.R", "ggplot_colourbar_layout.R"),
+            *_r_helpers(
+                "ggplot_objects.R",
+                "ggplot_pigment.R",
+                "ggplot_tick_locators.R",
+                "ggplot_colourbar_layout.R",
+            ),
             "  ggplot_with_colourbar_layout(plot, list(",
             ",\n".join(f"    {recipe}" for recipe in recipes),
             "  ))",
@@ -1979,6 +2073,8 @@ def build(
     coordinates, coordinate_writes = _native_coordinate_writes(axes, patches)
     facet_views, facet_view_writes = _native_facet_coordinate_writes(axes, patches)
     theme_options, theme_writes = _native_theme_writes(axes, patches)
+    mark_options, mark_writes = _native_tick_mark_writes(hot, patches, tick_themes or {})
+    theme_options.extend(mark_options)
     panel_themes, panel_writes = _native_panel_theme_writes(axes, patches, theme_writes)
     frames, frame_writes = _native_frame_writes(axes, patches, theme_writes)
     source_layers, layer_writes = _native_layer_writes(hot, patches)
@@ -2007,7 +2103,9 @@ def build(
         | bar_writes
         | legend_writes
     )
-    written.update(title_writes | locator_writes | minor_writes | legend_layout_writes)
+    written.update(
+        title_writes | locator_writes | minor_writes | legend_layout_writes | mark_writes
+    )
     residual = []
     skipped = []
     for patch in patches:

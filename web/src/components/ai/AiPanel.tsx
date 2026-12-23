@@ -31,7 +31,7 @@ import {
   type AiAgentId,
   type ManifestElement,
 } from '@/lib/api'
-import { cn, modKey } from '@/lib/utils'
+import { cn } from '@/lib/utils'
 import { formatMessage, msg, t as translate } from '@/i18n'
 import { DURATION, usePresence } from '@/lib/motion'
 import { engineLabel } from '@/components/inspector/roles/registry'
@@ -717,6 +717,11 @@ function AssistantPanelBody() {
   const latestSend = useRef<{ send: (req: SendRequest) => Promise<void>; sendData: (said?: string) => void }>({ send: async () => {}, sendData: () => {} })
   const named = useMemo(() => (dataEntry && !dmode ? namedDataFiles(composerText, dataPaths) : []), [dataEntry, dmode, composerText, dataPaths])
   const hasText = !!composerText.trim()
+  const setAssistantDraft = useUiStore((s) => s.setAssistantDraft)
+  useEffect(() => {
+    setAssistantDraft(hasText)
+    return () => setAssistantDraft(false)
+  }, [hasText, setAssistantDraft])
   // 改当前的此刻发得出去：发不出去时说不清的也不必问模型（只剩从数据出图一处能去）；从数据出图忙着时反过来
   const editReady = cmode ? !noAgent && !arrangeBusy && !!canvasTarget : vmode ? !noAgent && !planBusy : canSend && !tooLarge
   // 附了参考图 / 文件：那是给改图的，说不清时按改当前的
@@ -1583,7 +1588,8 @@ function AssistantPanelBody() {
             {mentionOpen && (
               <div
                 data-ai-data-mention
-                className="absolute inset-x-0 bottom-full z-popover mb-1.5 overflow-hidden rounded-lg border border-border bg-surface py-1 shadow-pop"
+                data-side="top"
+                className="absolute inset-x-0 bottom-full z-popover mb-1.5 origin-bottom animate-pop-in overflow-hidden rounded-lg border border-border bg-surface py-1 shadow-pop"
               >
                 {mentionList.length > 0 ? (
                   <ul id="ai-data-mention-list" role="listbox" aria-label={ai('dataChat.mentionLabel')} className="max-h-56 overflow-y-auto">
@@ -1652,7 +1658,10 @@ function AssistantPanelBody() {
               }}
               onKeyDown={(e) => {
                 e.stopPropagation()
-                if (mentionOpen && !e.nativeEvent.isComposing) {
+                // 输入法组字中的按键归输入法。WebKit 先发 compositionend 再发那一下回车的 keydown，
+                // 此时 isComposing 已经是 false，只剩 keyCode 229 认得出
+                if (e.nativeEvent.isComposing || e.keyCode === 229) return
+                if (mentionOpen) {
                   const n = mentionList.length
                   if (e.key === 'Escape') {
                     e.preventDefault()
@@ -1671,7 +1680,8 @@ function AssistantPanelBody() {
                     return
                   }
                 }
-                if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) {
+                // 回车发送（⌘ / Ctrl+回车照旧可发）；Shift / Alt+回车换行
+                if (e.key === 'Enter' && !e.shiftKey && !e.altKey) {
                   e.preventDefault()
                   void send({ source: 'composer' })
                 }
@@ -1691,8 +1701,8 @@ function AssistantPanelBody() {
               <AgentPills panel={panel} modelOnly={cmode || vmode} element={element} axes={axes} scope={scope} scopes={scopes} />
             </div>
             <div className="relative flex items-center self-end [grid-area:end]">
-              {/* 快捷键只说一次：发送钮的气泡里已经有「⌘↵」，输入框上不再常驻一枚键帽（打磨 A5） */}
-              <Tip label={stopShown ? ai('panel.abort') : finishingHere ? ai('panel.finishing') : ai('panel.send', { key: modKey('↵') })}>
+              {/* 快捷键只说一次：发送钮的气泡里已经有「↵」，输入框上不再常驻一枚键帽（打磨 A5） */}
+              <Tip label={stopShown ? ai('panel.abort') : finishingHere ? ai('panel.finishing') : ai('panel.send', { key: '↵' })}>
                 <Button
                   variant="primary"
                   size="icon-sm"

@@ -1,0 +1,69 @@
+/*
+ * 修改方案对比舞台的玻璃（宪法第二十二节「对比舞台玻璃」）。玻璃压在纸上：颜色只用纸与纸上的墨，两套主题同值。
+ * 图面中间不加任何底色 / 光泽——那里的颜色必须就是图的颜色；材质只落在边上。
+ */
+[data-glass-slab] {
+  --edge: color-mix(in srgb, var(--color-paper-ink) 14%, transparent);
+  position: absolute;
+  inset: 0;
+  border-radius: var(--glass-r) 0 0 var(--glass-r);
+  box-shadow:
+    inset 1.5px 0 1px -0.5px var(--color-paper),
+    inset 0 0 0 0.5px var(--edge),
+    inset 7px 0 9px -8px color-mix(in srgb, var(--color-paper-ink) 12%, transparent),
+    -1px 0 0 color-mix(in srgb, var(--color-paper-ink) 10%, transparent),
+    -3px 0 7px color-mix(in srgb, var(--color-paper-ink) 10%, transparent),
+    -10px 0 26px -6px color-mix(in srgb, var(--color-paper-ink) 14%, transparent);
+}
+[data-glass-knob] {
+  position: relative;
+  color: var(--color-paper-ink);
+}
+[data-glass-knob] > canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+[data-glass-knob]::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background: linear-gradient(
+    160deg,
+    color-mix(in srgb, var(--color-paper) 62%, transparent),
+    color-mix(in srgb, var(--color-paper) 32%, transparent) 55%,
+    color-mix(in srgb, var(--color-paper) 52%, transparent)
+  );
+  box-shadow:
+    inset 1.5px 1.5px 1px -1px var(--color-paper),
+    inset -1.5px -1.5px 1px -1px color-mix(in srgb, var(--color-paper) 80%, transparent),
+    inset 0 0 0 0.5px color-mix(in srgb, var(--color-paper-ink) 26%, transparent),
+    0 1px 2px color-mix(in srgb, var(--color-paper-ink) 18%, transparent),
+    0 6px 16px color-mix(in srgb, var(--color-paper-ink) 18%, transparent);
+}
+[data-glass-knob] > svg {
+  position: relative;
+  z-index: var(--z-sticky);
+}
+/* 没改动的地方：轻磨砂 + 降饱和，坐标与走势仍认得出 */
+[data-glass-frost] img {
+  filter: blur(1.3px) saturate(0.5);
+  opacity: 0.46;
+}
+[data-glass-window] {
+  border-radius: var(--glass-r);
+}
+[data-glass-window]::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  box-shadow:
+    inset 1.5px 1.5px 1px -1px var(--color-paper),
+    inset -1.5px -1.5px 1px -1px color-mix(in srgb, var(--color-paper) 70%, transparent),
+    inset 0 0 0 0.5px color-mix(in srgb, var(--color-paper-ink) 26%, transparent),
+    0 1px 2px color-mix(in srgb, var(--color-paper-ink) 8%, transparent),
+    0 4px 12px color-mix(in srgb, var(--color-paper-ink) 8%, transparent);
+}

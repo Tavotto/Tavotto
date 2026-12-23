@@ -46,6 +46,17 @@ def _unsupported(operation, node):
     )
 
 
+def _visible_paint(paint, node):
+    if not ir.paint_translucent(paint):
+        return paint is not None
+    if ir.is_gradient(paint):
+        if all(stop.alpha == 0 for stop in paint.stops):
+            return False
+    elif paint.alpha == 0:
+        return False
+    _unsupported("object_alpha", node)
+
+
 def _opaque_node(node):
     """终态 IR 的精确零贡献消去；部分 alpha 不乘到子节点冒充组 alpha。"""
     if isinstance(node, ir.Group):
@@ -58,14 +69,12 @@ def _opaque_node(node):
             _unsupported("group_opacity", node)
         return replace(node, children=children)
     if isinstance(node, ir.Path):
-        fill = node.fill if node.fill is not None and node.fill.alpha != 0 else None
-        stroke = node.stroke if node.stroke is not None and node.stroke.paint.alpha != 0 else None
+        fill = node.fill if _visible_paint(node.fill, node) else None
+        stroke = node.stroke
+        if stroke is not None and not _visible_paint(stroke.paint, node):
+            stroke = None
         if fill is None and stroke is None:
             return None
-        if (fill is not None and fill.alpha != 1) or (
-            stroke is not None and stroke.paint.alpha != 1
-        ):
-            _unsupported("object_alpha", node)
         return replace(node, fill=fill, stroke=stroke)
     if isinstance(node, ir.ShapedText):
         if node.paint.alpha == 0 or all(r.invisible or not r.glyphs for r in node.runs):
@@ -88,6 +97,9 @@ def _cost(node):
         result = sum(1 + (len(c.segments) if c else 0) + children for c in clips)
     elif isinstance(node, ir.Path):
         result = 1 + len(node.segments)
+        for paint in (node.fill, node.stroke.paint if node.stroke else None):
+            if ir.is_gradient(paint):
+                result += len(paint.stops)
     else:
         result = 1 + sum(len(r.glyphs) for r in node.runs)
     if result > MAX_EXPANDED_COST:
@@ -124,6 +136,11 @@ class _PSParts(list):
     def extend(self, values):
         for value in values:
             self.append(value)
+
+    def __iadd__(self, values):
+        # list.__iadd__ bypasses extend() when the shared writer emits shfill.
+        self.extend(values)
+        return self
 
 
 def prepare_scene_ps(

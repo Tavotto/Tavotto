@@ -92,7 +92,10 @@ order: 270
   闭集外一律 `other`。**与诊断包那份内存记录（`datafigfeedback`，开关 `ai.data_figure.feedback` 缺省关）互相独立**：事件只受遥测同意与
   `TAVOTTO_NO_TELEMETRY` 管，C 的「每表第一次」用 `datafigsettle` 自己的有界内存表，不读那份记录的 `nothing_counted`——开关关着事件照发、诊断包照样没有那一节。
   加稳定码要同步 `datafigtelemetry.REASONS` 与代理契约；**代理未部署就不得发带它的客户端**（新事件会被静默 400）。
-- **`pro_feature_result`（CONSENT_VERSION 7，2026-12-11）出处只有一个：`/api/pro/…/plan` 路由的视图边界**——`app._pro_recorded` 装饰器（Flask 与发送在 app.py，`engine/protelemetry.py` 只有词表与纯函数、不 import `telemetry`）
+- **`pro_feature_result` 的另外三项（CONSENT_VERSION 9，2026-12-22）只经 `engine/prousage.py`**：批注重改（`changeplan.finish` → `Task.on_finish`；被替代的交给接手的一代，放弃的与「继续完成」不记）、
+  机理图（含付费 `glyph` / `graph` 的方案算成：桌面矢量编辑线程 / MCP 的 `vectoredit.commit`；**只记成功**）、外部审阅（带 Pro 加量凭证**新建**链接的会话落定；更新、取消、免费额度不记）。
+  失败原因一律 `other`，不加字段；看护 `tests/test_prousage.py`。
+- **`pro_feature_result`（CONSENT_VERSION 7，2026-12-11）一键排版与投稿核对的出处只有一个：`/api/pro/…/plan` 路由的视图边界**——`app._pro_recorded` 装饰器（Flask 与发送在 app.py，`engine/protelemetry.py` 只有词表与纯函数、不 import `telemetry`）
   （`app.api_pro_quick_layout_plan` / `api_pro_submission_check_plan`），**不在各个 return 上逐个埋点**：装饰器只读响应的 `ok` 与 `code`，
   所以路由以后多出的出口自动覆盖。**不算一次运行、不记**：`not_licensed`（路由门与引擎抛的都一样）、被 4xx 拒绝的请求、`HTTPException`；未捕获异常记
   `failed` / `other` 后原样再抛。路由里只有两处一行补记（`_pro_note`：实际排几张图 / 走哪条路；`_pro_note_error`：只供闭表读 `not_converged` 的指标清单）。
@@ -112,7 +115,7 @@ order: 270
   pointermove；预览平面不 commit，因此天然不产生事件。`edit_kind` 由**历史
   标签的 key**（开发者写死的稳定标识）经闭表映射，查不到落 `other`——
   标签**文案**绝不能用，它被翻译过、还插值了用户的文件名与属性名。
-- **CONSENT_VERSION 现在是 8**（2026-12-14：新事件 `script_run_result`，8 里只有这一项；重新同意的说明按用户上次同意的版本分支：`saved_consent_version >= 7` 用 `reconsentDeltaOne`（只多这一项），否则用 `reconsentDelta`（从 4 升上来的四项：AI 修复记录 5、数据出图结果 6、Pro 功能结果 7、运行脚本的结果 8））。
+- **CONSENT_VERSION 现在是 9**（2026-12-22：`pro_feature_result` 多三项功能；重新同意时 `saved_consent_version >= 8` 用 `reconsentDeltaOne`，否则用 `reconsentDelta`）。上一版 8（2026-12-14：新事件 `script_run_result`，8 里只有这一项；重新同意的说明按用户上次同意的版本分支：`saved_consent_version >= 7` 用 `reconsentDeltaOne`（只多这一项），否则用 `reconsentDelta`（从 4 升上来的四项：AI 修复记录 5、数据出图结果 6、Pro 功能结果 7、运行脚本的结果 8））。
   版本史：7 = `pro_feature_result`（2026-12-11）；6 = `data_figure_result`（ADR 0231 三期，2026-12-04）；5 = `ai_fix_session`（2026-12，ADR 0221 修订 §十三-7）；4 = `mcp_tool_call` 的工具名闭集加 `tavotto_list_journals`
   （2026-11-04，ADR 0155 §11，两侧 `EVENTS` + 代理 `contract.py` + 插件 `usage.TOOLS` 一起登记）。以 `telemetry.py` 的版本史注释为准。
   以下是 3 的来历：

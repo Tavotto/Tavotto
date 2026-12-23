@@ -589,6 +589,23 @@ describe('selection routing keeps the active drawer workflow', () => {
     expect(useUiStore.getState().leftOpen).toBe(false)
   })
 
+  it('看时间线时在几张图之间来回切换、进图内选元素、清空选择，都留在时间线', () => {
+    act(() => useUiStore.setState({ layout: 'wide', rightPinned: true }))
+    act(() => useSelectionStore.getState().set([panel.id]))
+    expect(useUiStore.getState().rightTab).toBe('properties')
+    act(() => useUiStore.getState().setRightTab('timeline'))
+    act(() => useSelectionStore.getState().set(['p2']))
+    expect(useUiStore.getState().rightTab).toBe('timeline')
+    pointer('[data-canvas-hit]')
+    expect(useUiStore.getState().selectedGids).toEqual([gids[0]])
+    expect(useUiStore.getState().rightTab).toBe('timeline')
+    act(() => {
+      useSelectionStore.getState().clear()
+      useUiStore.getState().setElementPanel(null)
+    })
+    expect(useUiStore.getState().rightTab).toBe('timeline')
+  })
+
   it('clearing selection hides unpinned properties', () => {
     pointer('[data-canvas-hit]')
     expect(useUiStore.getState().rightOpen).toBe(true)

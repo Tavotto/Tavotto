@@ -19,8 +19,9 @@ export function fullCanvasNode(objects: TextObject[]): FigureDocument {
     framePadTight: ['l', 'b'] as FigureDocument['framePadTight'],
     quickLayout: { cols: 2, rows: 1, gap: 3 } as unknown as FigureDocument['quickLayout'],
     colorKeys: { series_a: '#1f77b4' } as unknown as FigureDocument['colorKeys'],
+    paletteOwned: [{ panel: 'p1', gid: 'axes_0.lines_0', prop: 'color', value: '#e69f00' }],
   }
 }
 
 /** 节点里存下的可选字段（逐字比对用） */
-export const OPTIONAL_FIELDS = ['layoutGroups', 'profile', 'style', 'framePad', 'framePadTight', 'quickLayout', 'colorKeys'] as const
+export const OPTIONAL_FIELDS = ['layoutGroups', 'profile', 'style', 'framePad', 'framePadTight', 'quickLayout', 'colorKeys', 'paletteOwned'] as const

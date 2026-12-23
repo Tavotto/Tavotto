@@ -474,6 +474,7 @@ def environment_evidence(
     budget: scanbudget.Budget | None = None,
     *,
     private: bool = False,
+    snapshot: projectenv.DecisionSnapshot | None = None,
 ) -> dict:
     """环境**候选线索**（只读磁盘记录）：项目 venv、记住的决策、`.vscode` / `.python-version` /
     `environment.yml` / shebang、Conda / pyenv 的落盘记录。
@@ -526,7 +527,7 @@ def environment_evidence(
         if python:
             add(python, SOURCE_PROJECT_VENV, Path(venv).name)
 
-    record = projectenv.remembered_record(root, no_follow=True)
+    record = projectenv.remembered_record(root, no_follow=True, snapshot=snapshot)
     if record is not None and record.get("redirected") and budget is not None:
         budget.note(scanbudget.ISSUE_SYMLINK_DIR, scope="file", path=record["redirected"])
     remembered = None

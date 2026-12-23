@@ -194,7 +194,12 @@ def _write_entries(root: Path):
         "svgstore._root": lambda: svgstore._root(
             create=True, storage_root=store / "figure_snapshots"
         ),
-        "documentassets._root": lambda: documentassets._root(store, create=True),
+        "documentassets.source_directory": lambda: documentassets.source_directory(
+            store, create=True
+        ),
+        "documentassets.origin_source_path": lambda: documentassets.origin_source_path(
+            store, "a" * 64, create=True
+        ),
         "projectroot.mkdirs": lambda: projectroot.mkdirs(store / "export" / "x"),
         "registry.write_config": lambda: _write_registry(root),
     }

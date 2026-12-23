@@ -11,6 +11,7 @@ import {
   __resetDesktopUpdate,
   BOOT_REQUEST_TIMEOUT_MS,
   bootstrapDesktopSession,
+  restoreUnspentCredential,
   canRevealInFileManager,
   dragRegionProps,
   checkDesktopUpdate,
@@ -302,6 +303,84 @@ describe('bootstrapDesktopSession', () => {
     history.replaceState(null, '', '/#dnonce=x')
     vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new Error('boom')))
     expect(await bootstrapDesktopSession()).toBe('failed')
+  })
+
+  describe('登录请求没送到：凭据还没用掉，不能就此丢失', () => {
+    const lost = () => new TypeError('Failed to fetch')
+    const reply = (status: number) => ({ ok: status === 200, status }) as Response
+    const nonces = (spy: ReturnType<typeof vi.fn>) =>
+      spy.mock.calls
+        .filter(([url]) => url === '/api/session/bootstrap')
+        .map(([, init]) => JSON.parse((init as RequestInit).body as string).nonce as string)
+
+    beforeEach(() => {
+      vi.useFakeTimers()
+      history.replaceState(null, '', '/?open=Fig1#dnonce=keep-me')
+    })
+    afterEach(() => vi.useRealTimers())
+
+    it('连接断开后用同一枚凭据再试，成功就进应用', async () => {
+      const fetchSpy = vi.fn().mockRejectedValueOnce(lost()).mockResolvedValueOnce(reply(200))
+      vi.stubGlobal('fetch', fetchSpy)
+      const r = bootstrapDesktopSession()
+      await vi.runAllTimersAsync()
+      expect(await r).toBe('ok')
+      expect(nonces(fetchSpy)).toEqual(['keep-me', 'keep-me'])
+      // 已经用掉：不许再放回地址栏
+      expect(restoreUnspentCredential()).toBe(false)
+      expect(window.location.hash).toBe('')
+    })
+
+    it('一直连不上：有限次后 failed；「重新加载」之前凭据放回地址栏，其余参数不变', async () => {
+      const fetchSpy = vi.fn().mockRejectedValue(lost())
+      vi.stubGlobal('fetch', fetchSpy)
+      const r = bootstrapDesktopSession()
+      await vi.runAllTimersAsync()
+      expect(await r).toBe('failed')
+      expect(nonces(fetchSpy)).toHaveLength(4)
+      expect(window.location.hash).toBe('')
+      expect(restoreUnspentCredential()).toBe(true)
+      expect(window.location.search + window.location.hash).toBe('?open=Fig1#dnonce=keep-me')
+    })
+
+    it('首个响应丢失、凭据其实已兑换：403 就停；cookie 已落地则进应用', async () => {
+      const fetchSpy = vi
+        .fn()
+        .mockRejectedValueOnce(lost())
+        .mockResolvedValueOnce(reply(403))
+        .mockResolvedValueOnce(reply(200))
+      vi.stubGlobal('fetch', fetchSpy)
+      const r = bootstrapDesktopSession()
+      await vi.runAllTimersAsync()
+      expect(await r).toBe('ok')
+      expect(nonces(fetchSpy)).toHaveLength(2)
+    })
+
+    it('服务端明确拒绝：不重试，也不把用过的凭据放回去', async () => {
+      const fetchSpy = vi.fn().mockResolvedValueOnce(reply(403)).mockResolvedValueOnce(reply(401))
+      vi.stubGlobal('fetch', fetchSpy)
+      const r = bootstrapDesktopSession()
+      await vi.runAllTimersAsync()
+      expect(await r).toBe('failed')
+      expect(nonces(fetchSpy)).toHaveLength(1)
+      expect(restoreUnspentCredential()).toBe(false)
+      expect(window.location.hash).toBe('')
+    })
+
+    it('一直没有回应：不自动重发（服务端可能正在处理），到时限后仍可带着凭据重新加载', async () => {
+      const fetchSpy = vi.fn(
+        (_url: string, init?: RequestInit) =>
+          new Promise<Response>((_resolve, reject) => {
+            init?.signal?.addEventListener('abort', () => reject(new DOMException('aborted', 'AbortError')))
+          }),
+      )
+      vi.stubGlobal('fetch', fetchSpy)
+      const r = bootstrapDesktopSession()
+      await vi.advanceTimersByTimeAsync(BOOT_REQUEST_TIMEOUT_MS)
+      expect(await r).toBe('failed')
+      expect(fetchSpy).toHaveBeenCalledTimes(1)
+      expect(restoreUnspentCredential()).toBe(true)
+    })
   })
 
   describe('请求一直没有回应：到时限按网络失败处理，不无限等待（Windows 整窗白屏）', () => {

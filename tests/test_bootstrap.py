@@ -23,8 +23,88 @@ def _clean(monkeypatch, tmp_path):
 
 
 # ---------------- 状态 --------------------------------------------------------
+def test_status_reuses_only_its_own_import_probe(tmp_path, monkeypatch):
+    """真实解释器先探可用性，再问状态，不要为同一次状态读取连起两次 Python。"""
+    import os
+    import sys
+
+    marker = tmp_path / "imports"
+    (tmp_path / "matplotlib.py").write_text(
+        "import os\n"
+        f"with open({str(marker)!r}, 'a') as out: out.write('i')\n"
+        "__version__ = os.environ['PROBE_VERSION']\n",
+        encoding="utf-8",
+    )
+    py = sys.executable
+    monkeypatch.setattr(pool, "_prioritized_candidates", lambda: [(py, pool.SOURCE_CURRENT)])
+    monkeypatch.setattr(
+        pool.runtime, "probe_env", lambda *a, **kw: dict(os.environ, PYTHONPATH=str(tmp_path))
+    )
+    monkeypatch.setattr(pool.launcher_mod, "activate_env", lambda _, base, **kw: base)
+    monkeypatch.setenv("PROBE_VERSION", "3.9.1")
+    st = bootstrap.status()
+    assert st["ok"] and st["python"] == py and st["matplotlib"] == "3.9.1"
+    assert marker.read_text() == "i"
+
+    # 已选解释器命中池缓存时，这次没有做过体检。不能跨调用沿用旧版本。
+    monkeypatch.setenv("PROBE_VERSION", "3.10.2")
+    assert bootstrap.status()["matplotlib"] == "3.10.2"
+    assert marker.read_text() == "ii"
+
+    # 激活后与状态探针的环境不同，不能把另一套环境的版本塞给状态页。
+    pool.reset_worker_python()
+    monkeypatch.setattr(
+        pool.launcher_mod, "activate_env", lambda _, base, **kw: dict(base, PROBE_VERSION="3.8.0")
+    )
+    assert bootstrap.status()["matplotlib"] == "3.10.2"
+    assert marker.read_text() == "iiii"
+
+
+def test_status_retry_cannot_report_a_version_from_before_the_reset(tmp_path, monkeypatch):
+    python = tmp_path / "python"
+    python.touch()
+    checked = []
+    monkeypatch.setattr(
+        pool, "_prioritized_candidates", lambda: [(str(python), pool.SOURCE_CURRENT)]
+    )
+
+    def probe(path):
+        checked.append(path)
+        if len(checked) == 1:
+            pool._STATUS_VERSIONS.get()[path, False] = "3.9.1"
+            pool.reset_worker_python()
+        return True
+
+    monkeypatch.setattr(pool, "_has_matplotlib", probe)
+    monkeypatch.setattr(bootstrap, "matplotlib_version", lambda *a, **kw: "3.11.1")
+    status = bootstrap.status()
+    assert status["ok"] and status["matplotlib"] == "3.11.1"
+    assert checked == [str(python), str(python)]
+
+
+def test_status_version_error_does_not_reject_importable_worker(tmp_path, monkeypatch):
+    import os
+    import sys
+
+    (tmp_path / "matplotlib.py").write_text(
+        "print('loading scientific packages')\n"
+        "def __getattr__(name): raise RuntimeError('unavailable version')\n",
+        encoding="utf-8",
+    )
+    py = sys.executable
+    monkeypatch.setattr(pool, "_prioritized_candidates", lambda: [(py, pool.SOURCE_CURRENT)])
+    monkeypatch.setattr(
+        pool.runtime, "probe_env", lambda *a, **kw: dict(os.environ, PYTHONPATH=str(tmp_path))
+    )
+    monkeypatch.setattr(pool.launcher_mod, "activate_env", lambda _, base, **kw: base)
+    st = bootstrap.status()
+    assert st["ok"] and st["python"] == py and st["matplotlib"] is None
+
+
 def test_status_ok_when_interpreter_found(monkeypatch):
-    monkeypatch.setattr(pool, "find_worker_python", lambda: "/usr/bin/python3")
+    monkeypatch.setattr(
+        pool, "select_worker_python", lambda: ("/usr/bin/python3", pool.SOURCE_SYSTEM)
+    )
     monkeypatch.setattr(bootstrap, "matplotlib_version", lambda p, **_kw: "3.11.1")
     st = bootstrap.status()
     assert st["ok"] is True and st["matplotlib"] == "3.11.1"
@@ -35,7 +115,7 @@ def test_status_offers_install_when_base_python_exists(monkeypatch):
     def boom():
         raise pool.WorkerError("no", code="no_worker_python")
 
-    monkeypatch.setattr(pool, "find_worker_python", boom)
+    monkeypatch.setattr(pool, "select_worker_python", boom)
     monkeypatch.setattr(bootstrap, "find_base_python", lambda: "/usr/bin/python3")
     st = bootstrap.status()
     assert st["ok"] is False and st["can_install"] is True
@@ -47,7 +127,7 @@ def test_status_admits_it_cannot_help_without_any_python(monkeypatch):
     def boom():
         raise pool.WorkerError("no", code="no_worker_python")
 
-    monkeypatch.setattr(pool, "find_worker_python", boom)
+    monkeypatch.setattr(pool, "select_worker_python", boom)
     monkeypatch.setattr(bootstrap, "find_base_python", lambda: None)
     st = bootstrap.status()
     assert st["ok"] is False and st["can_install"] is False
@@ -65,7 +145,7 @@ def test_status_blames_the_users_environment_not_the_install_when_runtime_is_fin
     def boom():
         raise pool.WorkerError("你指定的解释器用不了（X）", code=code)
 
-    monkeypatch.setattr(pool, "find_worker_python", boom)
+    monkeypatch.setattr(pool, "select_worker_python", boom)
     monkeypatch.setattr(bootstrap, "find_base_python", lambda: None)
     monkeypatch.setattr(bootstrap.runtime, "ships_bundled_runtime", lambda: True)
     st = bootstrap.status()
@@ -79,7 +159,7 @@ def test_status_still_says_incomplete_install_when_the_bundled_runtime_is_broken
     def boom():
         raise pool.WorkerError("x", code="bundled_runtime_missing")
 
-    monkeypatch.setattr(pool, "find_worker_python", boom)
+    monkeypatch.setattr(pool, "select_worker_python", boom)
     monkeypatch.setattr(bootstrap, "find_base_python", lambda: None)
     monkeypatch.setattr(bootstrap.runtime, "ships_bundled_runtime", lambda: True)
     st = bootstrap.status()
@@ -134,7 +214,7 @@ def test_install_records_choice_so_next_launch_uses_it(monkeypatch):
     bootstrap.install()
     assert config.worker_python() == str(bootstrap.venv_python())
     # 缓存要被清掉，否则本次进程仍认为「找不到」
-    assert pool._worker_python is None
+    assert pool._worker_choice is None
 
 
 # ---------------- 失败路径 ----------------------------------------------------
@@ -409,12 +489,17 @@ def test_install_without_any_python_is_honest(monkeypatch):
 
 
 def test_only_one_install_at_a_time(monkeypatch):
-    bootstrap._lock.acquire()
-    try:
-        out = bootstrap.install()
-        assert out["ok"] is False and "进行中" in out["error"]
-    finally:
-        bootstrap._lock.release()
+    nested = []
+
+    def find():
+        nested.append(bootstrap.install())
+        return None
+
+    monkeypatch.setattr(bootstrap, "find_base_python", find)
+    before = bootstrap.progress()["attempt"]
+    assert not bootstrap.install()["ok"]
+    assert len(nested) == 1 and not nested[0]["ok"] and "进行中" in nested[0]["error"]
+    assert bootstrap.progress()["attempt"] == before + 1
 
 
 # ---------------- 真实安装（默认跳过） ----------------------------------------
@@ -441,7 +526,9 @@ def client():
 
 
 def test_environment_endpoint_reports_status(client, monkeypatch):
-    monkeypatch.setattr(pool, "find_worker_python", lambda: "/usr/bin/python3")
+    monkeypatch.setattr(
+        pool, "select_worker_python", lambda: ("/usr/bin/python3", pool.SOURCE_SYSTEM)
+    )
     monkeypatch.setattr(bootstrap, "matplotlib_version", lambda p, **_kw: "3.11.1")
     body = client.get("/api/engine/environment").get_json()
     assert body["ok"] is True and body["matplotlib"] == "3.11.1"
@@ -451,7 +538,7 @@ def test_install_endpoint_refuses_without_any_python(client, monkeypatch):
     def boom():
         raise pool.WorkerError("no", code="no_worker_python")
 
-    monkeypatch.setattr(pool, "find_worker_python", boom)
+    monkeypatch.setattr(pool, "select_worker_python", boom)
     monkeypatch.setattr(bootstrap, "find_base_python", lambda: None)
     resp = client.post("/api/engine/environment/install")
     assert resp.status_code == 400
@@ -478,7 +565,7 @@ def test_set_python_accepts_and_persists(client, monkeypatch, tmp_path):
     fake.write_text("#!/bin/sh\n")
     monkeypatch.setattr(projectenv, "probe_environment", lambda p, module=None: {"ok": True})
     monkeypatch.setattr(bootstrap, "matplotlib_version", lambda p, **_kw: "3.11.1")
-    monkeypatch.setattr(pool, "find_worker_python", lambda: str(fake))
+    monkeypatch.setattr(pool, "select_worker_python", lambda: (str(fake), pool.SOURCE_CONFIGURED))
     resp = client.patch("/api/engine/environment", json={"python": str(fake)})
     assert resp.status_code == 200
     assert config.worker_python() == str(fake)
@@ -486,7 +573,9 @@ def test_set_python_accepts_and_persists(client, monkeypatch, tmp_path):
 
 def test_set_python_empty_clears_back_to_autodetect(client, monkeypatch, tmp_path):
     config.set_worker_python(str(tmp_path / "old"))
-    monkeypatch.setattr(pool, "find_worker_python", lambda: "/usr/bin/python3")
+    monkeypatch.setattr(
+        pool, "select_worker_python", lambda: ("/usr/bin/python3", pool.SOURCE_SYSTEM)
+    )
     monkeypatch.setattr(bootstrap, "matplotlib_version", lambda p, **_kw: "3.11.1")
     client.patch("/api/engine/environment", json={"python": ""})
     assert config.worker_python() is None
@@ -516,23 +605,164 @@ def test_render_failure_carries_machine_readable_code(client, monkeypatch, tmp_p
     assert resp.get_json()["code"] == "no_worker_python"
 
 
-def test_install_async_marks_running_before_returning(monkeypatch):
-    """POST 接口调完 `install_async` 就返回：状态必须已经是 running（不等线程被调度起来），
-    否则紧随其后的读取读到上一轮的 idle，前端会以为安装已经结束。"""
-    import threading
+@pytest.fixture
+def queued_installs(monkeypatch):
+    pending = []
 
-    gate = threading.Event()
-    monkeypatch.setattr(bootstrap, "install", lambda on_event=None: gate.wait(5))
-    try:
-        bootstrap.install_async()
-        assert bootstrap.progress()["state"] == "running"
-    finally:
-        gate.set()
+    class DelayedThread:
+        def __init__(self, *, target, **_):
+            self.target = target
+
+        def start(self):
+            pending.append(self.target)
+
+    monkeypatch.setattr(bootstrap.threading, "Thread", DelayedThread)
+    return pending
+
+
+def test_async_install_reserves_a_single_worker_before_any_thread_runs(
+    monkeypatch, queued_installs
+):
+    """同一轮里的两次请求都已返回，第二个线程可能在第一个线程退出后才开始执行。"""
+    events = []
+    bases = []
+    monkeypatch.setattr(bootstrap, "find_base_python", lambda: bases.append("probe"))
+    start = bootstrap.progress()["attempt"]
+    assert bootstrap.install_async(events.append)
+    assert not bootstrap.install_async(events.append)
+    assert bootstrap.progress()["state"] == "running"
+    for run in queued_installs:
+        run()
+    assert len(queued_installs) == 1 and bases == ["probe"]
+    assert [(p["attempt"], p["state"]) for p in events] == [
+        (start + 1, "running"),
+        (start + 1, "failed"),
+    ]
+    assert bootstrap.progress() == events[-1]
+
+
+def test_synchronous_install_cannot_enter_after_async_reservation(monkeypatch, queued_installs):
+    monkeypatch.setattr(bootstrap, "find_base_python", lambda: None)
+    assert bootstrap.install_async()
+    result = bootstrap.install()
+    assert not result["ok"] and "进行中" in result["error"]
+    assert bootstrap.progress()["state"] == "running"
+    queued_installs.pop()()
+    assert bootstrap.progress()["state"] == "failed"
+
+
+def test_two_install_posts_get_the_same_attempt_and_one_start(client, monkeypatch, queued_installs):
+    def missing():
+        raise pool.WorkerError("missing", code="no_worker_python")
+
+    monkeypatch.setattr(pool, "select_worker_python", missing)
+    monkeypatch.setattr(bootstrap, "find_base_python", lambda: "/base")
+    before = bootstrap.progress()["attempt"]
+    first, second = [client.post("/api/engine/environment/install").get_json() for _ in range(2)]
+    assert first["started"] and not second["started"]
+    assert first["attempt"] == second["attempt"] == before + 1
+    assert first["boot"] == second["boot"] == bootstrap.progress()["boot"]
+    assert first["state"] == second["state"] == "running"
+    assert len(queued_installs) == 1
+    monkeypatch.setattr(bootstrap, "find_base_python", lambda: None)
+    queued_installs.pop()()
+    assert bootstrap.progress()["state"] == "failed"
+
+
+@pytest.mark.parametrize("step", ["create", "start", "probe", "save"])
+def test_install_failure_releases_the_attempt_and_keeps_exception_text_private(monkeypatch, step):
+    events = []
+    before = bootstrap.progress()["attempt"]
+    secret = "not-for-progress-7843"
+
+    def fail(*args, **kwargs):
+        if step in ("create", "start"):
+            raise RuntimeError(secret)
+        raise OSError(secret)
+
+    with monkeypatch.context() as patch:
+        if step in ("create", "start"):
+            if step == "create":
+                patch.setattr(bootstrap.threading, "Thread", fail)
+            else:
+                patch.setattr(bootstrap.threading.Thread, "start", fail)
+            bootstrap.install_async(events.append)
+        else:
+            if step == "probe":
+                patch.setattr(bootstrap, "find_base_python", fail)
+            else:
+                patch.setattr(bootstrap, "find_base_python", lambda: "/base")
+                patch.setattr(bootstrap, "_run", lambda *_: (0, ""))
+                patch.setattr(bootstrap, "matplotlib_version", lambda *a, **kw: "3.10.9")
+                bootstrap.venv_python().parent.mkdir(parents=True, exist_ok=True)
+                bootstrap.venv_python().touch()
+                patch.setattr(config, "save", fail)
+            result = bootstrap.install(events.append)
+            assert not result["ok"] and secret not in str(result)
+    assert events and events[-1] == bootstrap.progress()
+    assert events[-1]["state"] == "failed" and events[-1]["error"]
+    assert events[-1]["attempt"] == before + 1 and secret not in str(events)
+    assert config.worker_python() is None
+    monkeypatch.setattr(bootstrap, "find_base_python", lambda: None)
+    assert not bootstrap.install(events.append)["ok"]
+    assert bootstrap.progress()["attempt"] == before + 2
+
+
+def test_lost_status_event_cannot_change_a_completed_install(monkeypatch):
+    received = []
+
+    def disconnected(event):
+        received.append(event)
+        raise BrokenPipeError("private event error")
+
+    target = bootstrap.venv_python()
+    target.parent.mkdir(parents=True, exist_ok=True)
+    target.touch()
+    monkeypatch.setattr(bootstrap, "find_base_python", lambda: "/base")
+    monkeypatch.setattr(bootstrap, "_run", lambda *_: (0, ""))
+    monkeypatch.setattr(bootstrap, "matplotlib_version", lambda *a, **kw: "3.9.1")
+    result = bootstrap.install(disconnected)
+    assert result["ok"] and config.worker_python() == str(target)
+    assert received[-1] == bootstrap.progress() and received[-1]["state"] == "done"
+    assert "private event error" not in str(received)
+
+
+def test_install_keeps_an_interpreter_selected_while_pip_was_running(tmp_path, monkeypatch):
+    target = bootstrap.venv_python()
+    target.parent.mkdir(parents=True, exist_ok=True)
+    target.touch()
+    selected = tmp_path / "chosen"
+    selected.touch()
+    monkeypatch.setattr(bootstrap, "find_base_python", lambda: "/base")
+    monkeypatch.setattr(bootstrap, "matplotlib_version", lambda *a, **kw: "3.9.1")
+
+    def choose_during_pip(cmd):
+        assert cmd[0] == str(target) and cmd[1:3] == ["-m", "pip"]
+        config.set_worker_python(str(selected))
+        return 0, ""
+
+    monkeypatch.setattr(bootstrap, "_run", choose_during_pip)
+    result = bootstrap.install()
+    assert result["ok"] and result["python"] == str(target)
+    assert config.worker_python() == str(selected)
+    assert bootstrap.progress()["state"] == "done"
+    assert str(selected) not in bootstrap.progress()["log"]
+
+
+def test_install_async_marks_running_before_returning(monkeypatch, queued_installs):
+    """线程还没得到调度，POST 返回时也必须已经能读到 running。"""
+    monkeypatch.setattr(bootstrap, "find_base_python", lambda: None)
+    bootstrap.install_async()
+    assert bootstrap.progress()["state"] == "running"
+    queued_installs.pop()()
+    assert bootstrap.progress()["state"] == "failed"
 
 
 def test_every_new_install_gets_the_next_attempt_and_events_carry_it(monkeypatch):
     """尝试身份：新安装 attempt +1；同一次的事件、`progress()`、`status()` 带同一个 attempt。"""
-    monkeypatch.setattr(pool, "find_worker_python", lambda: "/usr/bin/python3")
+    monkeypatch.setattr(
+        pool, "select_worker_python", lambda: ("/usr/bin/python3", pool.SOURCE_SYSTEM)
+    )
     monkeypatch.setattr(bootstrap, "matplotlib_version", lambda p, **_kw: "3.11.1")
     monkeypatch.setattr(bootstrap, "find_base_python", lambda: None)
     base = bootstrap.progress()["attempt"]
@@ -548,7 +778,9 @@ def test_every_new_install_gets_the_next_attempt_and_events_carry_it(monkeypatch
 
 
 def test_boot_identity_is_stable_within_the_process_and_carried_everywhere(monkeypatch):
-    monkeypatch.setattr(pool, "find_worker_python", lambda: "/usr/bin/python3")
+    monkeypatch.setattr(
+        pool, "select_worker_python", lambda: ("/usr/bin/python3", pool.SOURCE_SYSTEM)
+    )
     monkeypatch.setattr(bootstrap, "matplotlib_version", lambda p, **_kw: "3.11.1")
     boot = bootstrap.progress()["boot"]
     assert boot and bootstrap.status()["boot"] == boot
@@ -559,20 +791,81 @@ def test_boot_identity_is_stable_within_the_process_and_carried_everywhere(monke
 
 
 def test_a_second_install_request_while_running_keeps_the_current_attempt(monkeypatch):
+    """真实安装线程已开始探测，另一条同步和异步请求都不能另开一次。"""
     import threading
 
-    gate = threading.Event()
-    monkeypatch.setattr(bootstrap, "install", lambda on_event=None: gate.wait(5))
+    entered, release, finished = threading.Event(), threading.Event(), threading.Event()
+    events = []
+
+    def waiting():
+        entered.set()
+        release.wait(10)
+        return None
+
+    def record(event):
+        events.append(event)
+        if event["state"] == "failed":
+            finished.set()
+
+    monkeypatch.setattr(bootstrap, "find_base_python", waiting)
+    before = bootstrap.progress()["attempt"]
     try:
-        before = bootstrap.progress()["attempt"]
-        bootstrap.install_async()
-        first = bootstrap.progress()["attempt"]
-        assert first == before + 1  # 新安装：POST 响应与之后的事件 / GET 带的就是这个新身份
-        bootstrap.install_async()
-        assert bootstrap.progress()["attempt"] == first
+        assert bootstrap.install_async(record)
+        assert entered.wait(5)
+        assert not bootstrap.install_async(record)
+        assert "进行中" in bootstrap.install()["error"]
+        assert bootstrap.progress()["attempt"] == before + 1
         assert bootstrap.progress()["state"] == "running"
     finally:
-        gate.set()
+        release.set()
+        assert finished.wait(5)
+    assert {e["attempt"] for e in events} == {before + 1}
+    assert [e["state"] for e in events] == ["running", "failed"]
+
+
+@pytest.mark.parametrize("initial_ok", [True, False])
+def test_report_rechecks_a_selection_when_install_completed_during_probe(monkeypatch, initial_ok):
+    """GET 开始后安装才完成。状态不能写 done 同时还报安装前的解释器或缺环境。"""
+    calls = []
+    start = bootstrap.progress()["attempt"]
+
+    def select():
+        calls.append("select")
+        if len(calls) == 1:
+            if initial_ok:
+                return "/before", pool.SOURCE_CURRENT
+            raise pool.WorkerError("missing", code="no_worker_python")
+        return "/after", pool.SOURCE_MANAGED
+
+    def finish(*args, **kwargs):
+        with bootstrap._attempt_lock:
+            bootstrap._progress.update(state="done", attempt=start + 1)
+        return "3.10.9" if args and args[0] == "/after" else "3.8.4"
+
+    monkeypatch.setattr(pool, "select_worker_python", select)
+    monkeypatch.setattr(bootstrap, "find_base_python", finish)
+    monkeypatch.setattr(bootstrap, "matplotlib_version", finish)
+    report, choice = bootstrap.status_with_resolution()
+    assert report["state"] == "done" and report["attempt"] == start + 1
+    assert report["ok"] and report["python"] == "/after" and report["matplotlib"] == "3.10.9"
+    assert choice == ("/after", pool.SOURCE_MANAGED)
+    assert len(calls) == 2
+
+
+def test_report_does_not_retry_a_completed_attempt_forever(monkeypatch):
+    calls = []
+
+    def change():
+        calls.append("select")
+        assert len(calls) <= 2
+        with bootstrap._attempt_lock:
+            bootstrap._progress.update(state="done", attempt=bootstrap._progress["attempt"] + 1)
+        raise pool.WorkerError("missing", code="no_worker_python")
+
+    monkeypatch.setattr(pool, "select_worker_python", change)
+    monkeypatch.setattr(bootstrap, "find_base_python", lambda: None)
+    status = bootstrap.status()
+    assert not status["ok"] and len(calls) == 2
 
 
 def test_status_and_progress_read_one_consistent_snapshot(monkeypatch):
@@ -580,7 +873,9 @@ def test_status_and_progress_read_one_consistent_snapshot(monkeypatch):
     上一次的终态」——那个组合会被前端当成「这一次已结束」，真正的 running 反而被丢掉（#1097 评审）。"""
     snap = {"state": "running", "log": "", "error": None, "attempt": 7}
     monkeypatch.setattr(bootstrap, "_snapshot", lambda: dict(snap))
-    monkeypatch.setattr(pool, "find_worker_python", lambda: "/usr/bin/python3")
+    monkeypatch.setattr(
+        pool, "select_worker_python", lambda: ("/usr/bin/python3", pool.SOURCE_SYSTEM)
+    )
     monkeypatch.setattr(bootstrap, "matplotlib_version", lambda p, **_kw: "3.11.1")
     st = bootstrap.status()
     assert (st["state"], st["attempt"]) == ("running", 7)
@@ -602,14 +897,16 @@ def test_status_snapshots_after_slow_probing(monkeypatch, ok):
         return "3.11.1" if ok else None
 
     if ok:
-        monkeypatch.setattr(pool, "find_worker_python", lambda: "/usr/bin/python3")
+        monkeypatch.setattr(
+            pool, "select_worker_python", lambda: ("/usr/bin/python3", pool.SOURCE_SYSTEM)
+        )
         monkeypatch.setattr(bootstrap, "matplotlib_version", finish)
     else:
 
         def missing():
             raise pool.WorkerError("no", code="no_worker_python")
 
-        monkeypatch.setattr(pool, "find_worker_python", missing)
+        monkeypatch.setattr(pool, "select_worker_python", missing)
         monkeypatch.setattr(bootstrap, "find_base_python", finish)
     st = bootstrap.status()
     assert (st["state"], st["attempt"]) == ("done", 3)

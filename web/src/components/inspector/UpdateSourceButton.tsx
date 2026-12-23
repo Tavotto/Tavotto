@@ -29,7 +29,7 @@ import { SendReportButton } from '../SendReportButton'
 import { Dialog } from '../ui/Dialog'
 import { CopyButton } from '../settings/CopyButton'
 import { Tab, TabList, TabPanel } from '../ui/Tabs'
-import { Toggle } from '../ui/Toggle'
+import { Checkbox } from '../ui/Checkbox'
 import { MenuItem } from '../ui/Menu'
 import { captureMoment, markMoment, momentWithDoc } from '@/lib/timelineCheckpoint'
 import { fileIdsWithRecords, useWriteBackRecords, WriteBackRecordsPage } from './WriteBackRecords'
@@ -321,7 +321,7 @@ export function WriteBackDialog({
   const [error, setError] = useState<WriteBackFailure | null>(null)
   const [withAnnotations, setWithAnnotations] = useState(false)
   const backupDir = useProjectStore((s) => s.project?.backup_dir) ?? 'tavottofile/original_backups'
-  const objects = useDocumentStore((s) => s.doc.objects)
+  const objects = useDocumentStore((s) => (open && !detached ? s.doc.objects : null))
   const stems = panels.map((p) => stemOf(p.fileId))
   const readOnly = useProjectStore((s) => s.project?.settings?.allow_write_back === false)
   const fileIds = [...new Set(panels.map((p) => p.fileId))]
@@ -359,15 +359,15 @@ export function WriteBackDialog({
   // 与写回目标重叠的画布标注（按重叠面积归属，一条只进一张图）
   const annMap = useMemo(
     () =>
-      open && !detached
+      objects
         ? collectPanelAnnotations(panels, objects)
         : new Map<string, PanelAnnotations>(),
-    [open, detached, panels, objects],
+    [panels, objects],
   )
   const annCount = [...annMap.values()].reduce((n, a) => n + a.objectIds.length, 0)
   // 「有标注压着面板却带不走」才值得说一句；面板上本来就没标注不用提
   const blockedReason = useMemo(() => {
-    if (detached || panels.length !== 1) return null
+    if (!objects || panels.length !== 1) return null
     const reason = annotationsBlocked(panels[0])
     if (!reason) return null
     const p = panels[0]
@@ -378,7 +378,7 @@ export function WriteBackDialog({
         o.x < p.x + p.w && o.x + o.w > p.x && o.y < p.y + p.h && o.y + o.h > p.y,
     )
     return touching ? reason : null
-  }, [detached, panels, objects])
+  }, [panels, objects])
 
   const run = async () => {
     // 只读窗口里的内容可能是旧的：写回会把旧 override 写进原图。记住、先选，选完再做（ADR 0181）
@@ -524,10 +524,10 @@ result ? (
               className="flex items-center gap-2 text-xs text-ink-2"
               title={wb('annotationsTitle')}
             >
-              <Toggle
+              <Checkbox
                 aria-label={wb('withAnnotations', { count: annCount })}
                 checked={withAnnotations}
-                onChange={setWithAnnotations}
+                onChange={(e) => setWithAnnotations(e.target.checked)}
               />
               {wb('withAnnotations', { count: annCount })}
             </label>
@@ -707,8 +707,10 @@ export function WriteBackRecordsButton({ panel }: { panel: PanelObject }) {
  * 写回基线的面板磁盘上已是那个样子，再写一遍毫无意义。
  * 同一素材被多个面板引用时只写一次（按画布次序取第一个）。
  */
-export function useWriteBackTargets(): PanelObject[] {
-  const objects = useDocumentStore((s) => s.doc.objects)
+export function useWriteBackTargets(active = true): PanelObject[] {
+  const live = useDocumentStore((s) => (active ? s.doc.objects : null))
+  // 退场仍要画最后一帧。关闭时不追踪拖动，重新打开即订阅当前文档。
+  const objects = live ?? useDocumentStore.getState().doc.objects
   const selectedIds = useSelectionStore((s) => s.ids)
   const elementPanelId = useUiStore((s) => s.elementPanelId)
   // baked_overrides 变化（写回完成后 load()）要让候选立即重算，否则按钮不熄灭
@@ -745,25 +747,35 @@ export function useWriteBackTargets(): PanelObject[] {
  * `item` 放进菜单，`dialog` 放在菜单外面。
  */
 export function useWriteBackMenuEntry() {
-  useTranslation('inspector')
   const [open, setOpen] = useState(false)
+  // 订阅写回目标的只有菜单项和窗口，拖动已编辑的图不必连同顶栏一起重绘。
+  return {
+    item: <WriteBackMenuItem onOpen={() => setOpen(true)} />,
+    dialog: <WriteBackMenuDialog open={open} onOpenChange={setOpen} />,
+  }
+}
+
+function WriteBackMenuItem({ onOpen }: { onOpen: () => void }) {
+  useTranslation('inspector')
   const targets = useWriteBackTargets()
   const readOnly = useProjectStore((s) => s.project?.settings?.allow_write_back === false)
-  const disabled = !targets.length || readOnly
-  const item = (
+  return (
     <MenuItem
       data-write-back="open"
       data-write-back-entry="menu"
-      disabled={disabled}
+      disabled={readOnly || !targets.length}
       tip={readOnly ? wb('topBarReadOnly') : !targets.length ? wb('noOverridesTitle') : undefined}
       shortcut={targets.length > 1 ? String(targets.length) : undefined}
       onSelect={() => {
-        if (!deferWhileWindowHeld(() => setOpen(true))) setOpen(true)
+        if (!deferWhileWindowHeld(onOpen)) onOpen()
       }}
     >
       {wb('menuItem')}
     </MenuItem>
   )
-  const dialog = <WriteBackDialog panels={targets} open={open} onOpenChange={setOpen} />
-  return { item, dialog }
+}
+
+function WriteBackMenuDialog({ open, onOpenChange }: { open: boolean; onOpenChange: (open: boolean) => void }) {
+  const targets = useWriteBackTargets(open)
+  return <WriteBackDialog panels={targets} open={open} onOpenChange={onOpenChange} />
 }

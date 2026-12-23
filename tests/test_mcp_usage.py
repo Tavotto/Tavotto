@@ -49,44 +49,54 @@ def _server(client_name: str | None = "codex-mcp-client") -> srv.Server:
 def test_tool_names_mirror_handlers_and_engine_enum():
     # 例外：tavotto_guide（ADR 0170）暂不进遥测闭集——进了要升 CONSENT_VERSION，等维护者决定；现在走 `other` 桶
     # 例外同上：tavotto_fix_to_journal（ADR 0180）同样暂不进闭集，走 `other` 桶
-    assert set(usage.TOOLS) == set(srv.HANDLERS) - {
-        "tavotto_guide",
-        "tavotto_fix_to_journal",
-        "tavotto_make_journal_ready",  # ADR 0192 §1：同上，走 `other` 桶
-        "tavotto_share_review",  # ADR 0205：同上，走 `other` 桶，不升同意版本
-        "tavotto_report_journal_issue",  # ADR 0213 三期：同上，走 `other` 桶
-        "tavotto_review_feedback",  # ADR 0205 二期：同上
-        "tavotto_reply_review",
-        "tavotto_resolve_review",
-        "tavotto_get_journal_facts",
-        # ADR 0208 第 2 期：排版标注四个工具同上，走 `other` 桶，不升同意版本
-        "tavotto_layout_scene",
-        "tavotto_layout_annotate_plan",
-        "tavotto_layout_annotate_apply",
-        "tavotto_layout_annotate_undo",
-        "tavotto_layout_story",  # ADR 0235 第 2 期：同上，走 `other` 桶，不升同意版本
-        "tavotto_layout_arrange_plan",  # ADR 0235 第 4 期：同上
-        "tavotto_layout_arrange_apply",
-        "tavotto_layout_edit_plan",  # ADR 0212 第 5 期：同上
-        "tavotto_layout_edit_apply",
-        "tavotto_layout_render",  # ADR 0223 §3.2：同上，走 `other` 桶
-        "tavotto_layout_preflight",  # ADR 0248 第 1 期：同上，走 `other` 桶，不升同意版本
-        "tavotto_layout_export",
-        "tavotto_reference_attach",  # ADR 0223 §四：同上，走 `other` 桶
-        "tavotto_reference_outline",
-        "tavotto_reference_finish",
-        "tavotto_suggest_plan",  # ADR 0214 第 3 期：同上
-        "tavotto_suggest_apply",
-        "tavotto_suggest_status",
-        "tavotto_mechanism_catalog",  # ADR 0220 6.D：同上，走 `other` 桶
-        "tavotto_run_settings_plan",  # ADR 0221 §十三-6：同上
-        "tavotto_run_settings_apply",
-        "tavotto_run_settings_undo",
-        "tavotto_data_inspect",  # ADR 0236 §二：从数据到图三个工具同上，走 `other` 桶，不升同意版本
-        "tavotto_data_propose",
-        "tavotto_data_commit",
-        "tavotto_fix",  # ADR 0248 第 2 期：AI 修复开放给宿主，同上，走 `other` 桶，不升同意版本
-    }
+    assert (
+        set(usage.TOOLS)
+        == set(srv.HANDLERS)
+        - {
+            "tavotto_guide",
+            "tavotto_fix_to_journal",
+            "tavotto_make_journal_ready",  # ADR 0192 §1：同上，走 `other` 桶
+            "tavotto_share_review",  # ADR 0205：同上，走 `other` 桶，不升同意版本
+            "tavotto_report_journal_issue",  # ADR 0213 三期：同上，走 `other` 桶
+            "tavotto_review_feedback",  # ADR 0205 二期：同上
+            "tavotto_reply_review",
+            "tavotto_resolve_review",
+            "tavotto_get_journal_facts",
+            # ADR 0208 第 2 期：排版标注四个工具同上，走 `other` 桶，不升同意版本
+            "tavotto_layout_scene",
+            "tavotto_layout_annotate_plan",
+            "tavotto_layout_annotate_apply",
+            "tavotto_layout_annotate_undo",
+            "tavotto_layout_story",  # ADR 0235 第 2 期：同上，走 `other` 桶，不升同意版本
+            "tavotto_layout_arrange_plan",  # ADR 0235 第 4 期：同上
+            "tavotto_layout_arrange_apply",
+            "tavotto_layout_edit_plan",  # ADR 0212 第 5 期：同上
+            "tavotto_layout_edit_apply",
+            "tavotto_layout_render",  # ADR 0223 §3.2：同上，走 `other` 桶
+            "tavotto_layout_preflight",  # ADR 0248 第 1 期：同上，走 `other` 桶，不升同意版本
+            "tavotto_layout_export",
+            "tavotto_reference_attach",  # ADR 0223 §四：同上，走 `other` 桶
+            "tavotto_reference_outline",
+            "tavotto_reference_finish",
+            "tavotto_suggest_plan",  # ADR 0214 第 3 期：同上
+            "tavotto_suggest_apply",
+            "tavotto_suggest_status",
+            "tavotto_run_settings_plan",  # ADR 0221 §十三-6：同上
+            "tavotto_run_settings_apply",
+            "tavotto_run_settings_undo",
+            "tavotto_data_inspect",  # ADR 0236 §二：从数据到图三个工具同上，走 `other` 桶，不升同意版本
+            "tavotto_data_layout",  # ADR 0249 第 3 期：同上
+            "tavotto_data_propose",
+            "tavotto_data_commit",
+            "tavotto_fix",  # ADR 0248 第 2 期：AI 修复开放给宿主，同上，走 `other` 桶，不升同意版本
+            "tavotto_convert",  # ADR 0248 第 3 期：转成可编辑开放给宿主，同上
+            "tavotto_palette",  # ADR 0248 第 5 期：推荐配色开放给宿主，同上，走 `other` 桶，不升同意版本
+            "tavotto_versions",  # ADR 0248 第 4 期：版本时间线开放给宿主，同上，走 `other` 桶，不升同意版本
+            "tavotto_project_journal",  # ADR 0248 第 6 期：项目目标期刊开放给宿主，同上
+            "tavotto_data_prepare",  # ADR 0248 第 7 期：整理数据开放给宿主，同上
+            "tavotto_project",  # ADR 0248 第 9 期：项目概览（只读），同上
+        }
+    )
     assert set(tel.EVENTS["mcp_tool_call"]["tool"]["values"]) == set(usage.TOOLS) | {"other"}
     assert usage.properties("tavotto_guide", "ok", seconds=0.1, client_name=None)["tool"] == "other"
     assert (

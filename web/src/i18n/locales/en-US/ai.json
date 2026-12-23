@@ -1,4 +1,13 @@
 {
+  "exported": {
+    "listSep": ", ",
+    "files": "Exported {{files}}",
+    "location": "Saved in",
+    "failed": "{{formats}} could not be exported",
+    "issues": "The check before export found {{count}} kinds of problem",
+    "unsaved": "This export is the saved version; unsaved changes are not in it",
+    "revealFailed": "Could not show it in the file manager; the file is at {{path}}"
+  },
   "chip": {
     "adjustFontSize": "Adjust font size",
     "adjustMarkerSize": "Adjust marker size",
@@ -99,7 +108,9 @@
     "snapshotClearedShort": "Cleared",
     "state": {
       "changed": "Changed",
-      "unchanged": "No change"
+      "unchanged": "No change",
+      "layoutChanged": "Layout changed",
+      "exported": "Exported files"
     },
     "title": "Task history",
     "unpin": "Unpin",
@@ -266,6 +277,8 @@
   "session": {
     "doneChanged": "Changes written to the script.",
     "doneNoChange": "Finished; the script is unchanged",
+    "doneLayout": "Finished; the layout was changed",
+    "doneExported": "Finished; files were exported",
     "restoredNote": "Reconnected to a task that is still running. Earlier output isn’t shown; the result appears when it finishes.",
     "reverted": "Reverted. The script is back to its previous state.",
     "revertedStatus": "Reverted the assistant’s change. Rebuilding the figure…",
@@ -298,6 +311,8 @@
     "aiChangedRefreshFailed": "The assistant edited the script, but the project couldn’t refresh: {{reason}}. Your edit is saved, and Tavotto will retry automatically.",
     "aiFailed": "The assistant failed",
     "aiNoChange": "The assistant finished; the script is unchanged",
+    "aiLayoutChanged": "The assistant finished; the layout was changed",
+    "aiExported": "The assistant exported to {{dir}}",
     "aiSuperseded": "This instruction was replaced by the rewritten one and will not run.",
     "aiTaskFailedChanged": "The assistant edited the script, but the checks didn’t pass. You can revert it.",
     "aiTaskPartial": "The assistant edited the script; some checks couldn’t be completed",
@@ -819,6 +834,7 @@
         "label": "Data file actions",
         "open": "Open",
         "add": "Add to selection",
+        "addAll": "Add all to selection",
         "remove": "Remove from selection"
       }
     },
@@ -901,8 +917,8 @@
       "useSub": "Analyze with {{name}}"
     },
     "ai": {
-      "thinking": "The AI is analyzing the data and will suggest a better chart shortly",
-      "scripting": "The AI is writing and running an analysis script; the chart will appear here when it finishes",
+      "thinking": "The AI is analyzing the data…",
+      "scripting": "The AI is writing and running an analysis script…",
       "applied": "Chart adjusted based on the AI’s analysis",
       "confirmed": "The AI checked the data; this chart fits"
     },
@@ -1525,8 +1541,6 @@
         "anchor_unresolvable": "Could not determine where to place this annotation, so nothing changed",
         "panel_transformed": "This figure is rotated or flipped, so marks can only go by its outline, and nothing changed",
         "bad_point": "The position of this mark isn’t valid, so nothing changed",
-        "pro_required": "Glyphs and pathway diagrams require {{pro}} and were not drawn. Frames, arrows and text marks are unaffected.",
-        "pro_unavailable": "The {{pro}} glyph component is not installed or is out of date, so nothing was drawn. Frames, arrows and text marks still work.",
         "not_editable": "This diagram would be difficult to edit once drawn (split apart or inconsistently named), so no changes were made.",
         "kernel_unavailable": "This computer is missing a component, so this kind of change can’t be done here. Nothing was changed",
         "too_many_steps": "At most {{max}} steps per plan; the other {{count}} were left unchanged"

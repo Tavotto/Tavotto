@@ -157,6 +157,33 @@ describe('样式里的数字 = 页面上读者量到的 pt', () => {
   })
 })
 
+it('在不同来源的色条之间复用外框样式，保留各自的数据映射', () => {
+  const withScale = (gid: string, color: string): Manifest => ({
+    ...manifest(),
+    elements: [el(gid, 'colorbar', [
+      field('outline_color', color, 'color'),
+      field('outline_width', 2),
+      field('outline_visible', true, 'bool'),
+      field('cmap', 'viridis'),
+      field('vmin', 0),
+      field('vmax', 100),
+    ]) as unknown as Manifest['elements'][number]],
+  })
+  const source = withScale('legend.left.1.colourbar', '#B33F65')
+  const element = extractFromManifest(source, 0.5)
+  expect(element.colorbar).toEqual({ outline_color: '#B33F65', outline_width: 1 })
+  const gid = 'axes_1.colorbar'
+  const target = withScale(gid, '#000000')
+  const preset: StylePreset = { name: '外框', pt_basis: 'page', element }
+  const updates = plan(preset, panelAt(80), target).patches
+  expect(updates).toEqual([
+    { gid, prop: 'outline_width', value: 1 },
+    { gid, prop: 'outline_color', value: '#B33F65' },
+  ])
+  const panel = panelAt(80, [...updates, { gid, prop: 'cmap', value: 'plasma' }])
+  expect(styleOverrideTargets(panel, target)).toEqual(updates.map(({ gid, prop }) => ({ gid, prop })))
+})
+
 describe('「恢复原样」清的范围 = 样式能写的范围', () => {
   it('只挑样式管得到的 role × prop（含配色那一格），别的修改原样留着', () => {
     const panel = panelAt(80, [
@@ -300,5 +327,39 @@ describe('原生 R 图：字体族接受具体字体名（ADR 0224 修订，#290
   it('没有 installed_family 的旧引擎仍按封闭枚举判，具体名进 unmappable', () => {
     const p = plan(preset('Times New Roman'), panelAt(80), rManifest(false))
     expect(p.patches).toHaveLength(0)
+  })
+})
+
+describe('原生 R 图：图例标题与条目带字体族和字号入口（ADR 0224 修订第 4 期）', () => {
+  const family = { ...field('fontfamily', 'sans-serif'), options: ['sans-serif', 'serif'], strict_options: true, installed_family: true }
+  const legendText = (gid: string) => el(gid, 'legend_text', [field('fontsize', 7), family, field('color', '#000000', 'color')])
+  const manifest = {
+    stem: 'Fig1',
+    size_mm: [80, 57.6],
+    elements: [
+      el('legend.right', 'legend', [field('ncol', 1)]),
+      legendText('legend.right.1.title'),
+      legendText('legend.right.1.entry.1.2'),
+      legendText('legend.right.1.entry.3.2'),
+    ],
+  } as unknown as Manifest
+  const preset = { element: { legend: { fontsize: 9 }, legend_text: { fontfamily: 'Times New Roman' } } } as unknown as StylePreset
+
+  it('图例字号落到标题与每个条目上各一次，字体族照写，没有未能应用的项', () => {
+    const p = plan(preset, panelAt(80), manifest)
+    expect(p.patches.map((x) => [x.gid, x.prop, x.value])).toEqual([
+      ['legend.right.1.title', 'fontsize', 9],
+      ['legend.right.1.entry.1.2', 'fontsize', 9],
+      ['legend.right.1.entry.3.2', 'fontsize', 9],
+      ['legend.right.1.title', 'fontfamily', 'Times New Roman'],
+      ['legend.right.1.entry.1.2', 'fontfamily', 'Times New Roman'],
+      ['legend.right.1.entry.3.2', 'fontfamily', 'Times New Roman'],
+    ])
+    expect(p.unmappable).toHaveLength(0)
+  })
+
+  it('图例字号按这张面板的缩放换回脚本坐标系', () => {
+    const p = plan({ ...preset, pt_basis: 'page' } as unknown as StylePreset, panelAt(160), manifest)
+    expect(p.patches.filter((x) => x.prop === 'fontsize').map((x) => x.value)).toEqual([4.5, 4.5, 4.5])
   })
 })

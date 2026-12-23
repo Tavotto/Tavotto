@@ -1,0 +1,544 @@
+"""Whole-label Origin font escapes shared by project import and native writeback."""
+
+from __future__ import annotations
+
+import math
+import re
+from dataclasses import dataclass
+from fractions import Fraction
+
+from .. import richtext
+from .chartmodel import windows_font_metrics as windows_font_metrics
+from .opju import CLASSIC_COLORS, OriginFormatError
+
+_WRAPPER = re.compile(r"\\(?:f:([^()\\]+)|([bi])|[pP]([1-9][0-9]{0,4})|c([1-9][0-9]{0,7}))\(")
+# Origin's text-tool defaults are application preferences. Viewer renders the
+# inherited-size control at 10 pt. Keep that fallback visible on import.
+INHERITED_SIZE_PT = 10
+# Family used by the Windows Viewer when the project inherits the application font.
+INHERITED_FAMILY = "Arial"
+
+# The text style stores the integer size at 4 and a further half point in
+# bit 2 at 9. Neighbouring flags are independent of that size.
+HALF_POINT_BYTE = 9
+HALF_POINT_MASK = 0x04
+
+
+def literal_label(value):
+    return (
+        isinstance(value, str)
+        and 0 < len(value) <= 8192
+        and not re.search(r"[\x00\r\\]|[$%]\(|%[A-Za-z]", value)
+    )
+
+
+def page_points(nominal, scale):
+    """Keep decimal edits stable across JSON, e.g. 22 pt at 83% is 18.26 pt."""
+    if scale == 1:
+        return nominal
+    return float(Fraction(str(nominal)) * Fraction(str(scale)))
+
+
+# The low and high words of an Origin font DWORD straddle rotation and size.
+# These two identities were checked against the generating project and a
+# Windows Viewer control switching only the two words on the same title.
+FONT_FAMILIES = {bytes.fromhex("e96c2022"): "Arial", bytes.fromhex("696eb345"): "Times New Roman"}
+
+
+# The nine native values attach a horizontal/vertical point on the unrotated
+# text cell. The page rotates that entire cell for an ordinate title.
+_TITLE_HA = {"left": 0, "right": 2, "center": 6}
+_TITLE_VA = {"top": 0, "bottom": 8, "center": 32}
+_TITLE_ALIGNMENT = {x + y: (ha, va) for ha, x in _TITLE_HA.items() for va, y in _TITLE_VA.items()}
+
+
+def worksheet_columns(records):
+    """Resolve both a physical column number and its short name within the owning sheet."""
+    addresses = {}
+    for key, source in records.items():
+        col = source.labels
+        if col is None:
+            continue
+        sheet = (col.book, col.sheet, col.sheet_uid)
+        for selector in (col.short.casefold(), col.column_index):
+            if selector is not None:
+                address = (*sheet, selector)
+                addresses[address] = None if address in addresses else key
+    return addresses
+
+
+def worksheet_column(addresses, owner, selector):
+    if owner is None or owner.sheet is None:
+        raise OriginFormatError("Missing worksheet for a column label")
+    if selector.isdigit():
+        if selector.startswith("0") or len(selector) > 5:
+            raise OriginFormatError("Unsupported worksheet column number")
+        selector = int(selector) - 1
+    else:
+        selector = selector.casefold()
+    key = addresses.get((owner.book, owner.sheet, owner.sheet_uid, selector))
+    if key is None:
+        raise OriginFormatError("Unresolved worksheet column label")
+    return key
+
+
+def is_button(header):
+    """Button Up objects are controls, even if their action is empty."""
+    return header[57] == 1
+
+
+def title_alignment(style):
+    pair = _TITLE_ALIGNMENT.get(style[8]) if len(style) > 8 else None
+    return dict(zip(("ha", "va"), pair, strict=True)) if pair else None
+
+
+def set_title_alignment(style, edits):
+    current = title_alignment(style)
+    if current is None:
+        raise OriginFormatError("Unknown native axis title alignment")
+    current.update(edits)
+    if current["ha"] not in _TITLE_HA or current["va"] not in _TITLE_VA:
+        raise OriginFormatError("Unsupported native axis title alignment")
+    style[8] = _TITLE_HA[current["ha"]] | _TITLE_VA[current["va"]]
+
+
+# Origin's Greek run uses the Adobe Symbol keyboard layout.
+_GREEK = dict(
+    zip(
+        "abgdezhqiklmnxoprstufcywABGDEZHQIKLMNXOPRSTUFCYW",
+        "αβγδεζηθικλμνξοπρστυφχψωΑΒΓΔΕΖΗΘΙΚΛΜΝΞΟΠΡΣΤΥΦΧΨΩ",
+        strict=True,
+    )
+)
+_RAISED = dict(zip("0123456789+-o", "⁰¹²³⁴⁵⁶⁷⁸⁹⁺⁻ᵒ", strict=True))
+_MIXED_SUBSCRIPT = {v: k for k, v in richtext.SUBSCRIPT_BASE.items()} | dict(
+    zip("ijruv", "ᵢⱼᵣᵤᵥ", strict=True)
+)
+_LOWERED = {c: g for c, g in _MIXED_SUBSCRIPT.items() if c in "0123456789+-x"}
+_INLINE = re.compile(r"\\(?:([g+=-])\(|\((40|41|a176)\)|l\(([1-9]\d{0,4})\))")
+
+
+def _script(op, value, *, stacked=False):
+    """Use Unicode if possible. A missing glyph must not change a species or index."""
+    table = _LOWERED if op == "-" else _RAISED
+    # Plain words already have an archived preview (e.g. T_s). Changing that
+    # default can turn a colour-only edit into a replacement of the native text.
+    if op == "-" and (stacked or not value.isalnum()):
+        table = _MIXED_SUBSCRIPT
+    if all(c in table or c in ". " for c in value) or re.fullmatch(
+        r"\[[0-9]+(?:(?:\],\[|,)[0-9]+)*\]", value
+    ):
+        return "".join(table.get(c, c) for c in value)
+    if value.isalnum():
+        return ("_" if op == "-" else "^") + (value if len(value) == 1 else f"({value})")
+    raise ValueError
+
+
+def inline_caption(text, plots, script=None):
+    """Build a plain preview for a mixed label. Never rewrite the source runs."""
+    if len(text) > 8192 or re.search(r"[$%]\(|%[A-Za-z]|[\x00-\x09\x0b\x0c\x0e-\x1f]", text):
+        return None
+
+    # A literal parenthesis inside a run must close before the enclosing font.
+    # Unknown commands, fonts and live legend references keep the entire label.
+    scales, inks = set(), set()
+    # Whole-label emphasis must apply to every glyph, regardless of nesting.
+    emphasis = {"b", "i"}
+    glyphs = []
+    # An escaped parenthesis can stand alone in panel labels such as "c)".
+    # It can also pair with a literal one across styled runs.
+    parentheses = []
+
+    def visible(char, *, escaped=False):
+        if char == "(":
+            parentheses.append(escaped)
+        elif char == ")":
+            if parentheses:
+                parentheses.pop()
+            elif not escaped:
+                raise ValueError
+        return char
+
+    def read(pos, depth, symbol, percentages, ink=None, stacked=False, faces=""):
+        if depth > 32:
+            raise ValueError
+        out = []
+        while pos < len(text):
+            char = text[pos]
+            # Outside a run, literal parentheses can pair with \(40) or \(41).
+            if depth and char == ")":
+                return "".join(out), pos + 1
+            if depth and char == "(":
+                emphasis.intersection_update(faces)
+                inner, pos = read(pos + 1, depth + 1, symbol, percentages, ink, faces=faces)
+                out.extend(("(", inner, ")"))
+            elif char != "\\":
+                if symbol and char.isascii() and char.isalpha():
+                    char = _GREEK[char]
+                if not char.isspace() and not (stacked and char == ","):
+                    if script:
+                        glyphs.append((pos, faces))
+                    scales.add(percentages)
+                    emphasis.intersection_update(faces)
+                    inks.add(ink)
+                out.append(char if depth else visible(char))
+                pos += 1
+            elif match := _WRAPPER.match(text, pos):
+                face = match[1]
+                if face:
+                    face = face.removeprefix("Default: ").removeprefix("默认: ")
+                    if face not in (*FONT_FAMILIES.values(), "宋体", "SimSun", "Symbol", "g"):
+                        raise ValueError
+                size = percentages + (int(match[3]),) if match[3] else percentages
+                inner, pos = read(
+                    match.end(),
+                    depth + 1,
+                    symbol if not face else face == "Symbol",
+                    size,
+                    int(match[4]) if match[4] else ink,
+                    faces=faces + (match[2] or ""),
+                )
+                if face == "g" and not all(c in _GREEK.values() for c in inner):
+                    raise ValueError
+                out.append(inner)
+            elif match := _INLINE.match(text, pos):
+                pos = match.end()
+                if match[2]:
+                    emphasis.intersection_update(faces)
+                    inks.add(ink)
+                    if match[2] == "a176":
+                        if not symbol:
+                            raise ValueError
+                        out.append("°")
+                    else:
+                        out.append(visible(chr(int(match[2])), escaped=True))
+                elif match[3]:
+                    if int(match[3]) <= plots:
+                        raise ValueError
+                    # An absent sample reserves a blank, as on the printed page.
+                    out.append("\u2003\u2003")
+                else:
+                    op = match[1]
+                    start = len(glyphs)
+                    inner, pos = read(
+                        pos, depth + 1, symbol or op == "g", percentages, ink, op == "=", faces
+                    )
+                    if op == "=":
+                        lower, upper = inner.split(",")
+                        inner = _script("-", lower, stacked=True) + _script("+", upper)
+                    elif op != "g":
+                        inner = script(op, inner, glyphs[start:]) if script else _script(op, inner)
+                    out.append(inner)
+            else:
+                raise ValueError
+        if depth:
+            raise ValueError
+        return "".join(out), pos
+
+    try:
+        result, _ = read(0, 0, False, ())
+        if not all(parentheses):
+            return None
+    except (ValueError, KeyError):
+        return None
+    if result.strip() and result != text:
+        style = {}
+        if "b" in emphasis:
+            style["weight"] = "bold"
+        if "i" in emphasis:
+            style["style"] = "italic"
+        if len(inks) == 1 and (selector := inks.pop()):
+            try:
+                style["color"] = _run_color(selector)
+            except OriginFormatError:
+                pass  # Still show the text with a partial-formatting notice.
+        return Label(
+            result.replace("\r\n", "\n"),
+            (0, len(text.encode())),
+            style,
+            scales.pop() if len(scales) == 1 else (),
+        )
+    return None
+
+
+# The editor uses these MathText faces for both letter and numeric scripts.
+_SCRIPT_FACES = {"mathbf": "b", "mathit": "i", "mathbfit": "bi"}
+_NOTE_SCRIPT = re.compile(r"\$([_^])\{(?:\\([a-z]+)\{([-+a-zA-Z0-9.]+)\}|([0-9.+-]+))\}\$")
+
+
+def scripted_caption(text, spans=None):
+    """Build only the script runs that can be displayed as bounded math text."""
+    if "$" in text or "\\=(" in text or not re.search(r"\\[+-]\(", text):
+        return None
+
+    def run(op, value, glyphs):
+        match = re.fullmatch(r"([a-zA-Z0-9]+|[+-]?[0-9]+(?:\.[0-9]+)?)( *)", value)
+        if not match:
+            raise ValueError
+        mark = "_" if op == "-" else "^"
+        body, space = match.groups()
+        # One contiguous operand, possibly inside nested font runs. Keep its
+        # exact source range so equal text elsewhere cannot steal an edit.
+        left, faces = glyphs[0]
+        if len(glyphs) != len(body) or text[left : left + len(body)] != body:
+            raise ValueError
+        if spans is not None:
+            spans.append((left, left + len(body)))
+        face = next((name for name, keys in _SCRIPT_FACES.items() if set(keys) == set(faces)), None)
+        if face or re.search("[a-zA-Z]", body):
+            body = "\\" + (face or "mathrm") + "{" + body + "}"
+        return "$" + mark + "{" + body + "}$" + space
+
+    # Use one representation throughout a note. Mixing Unicode indices and math
+    # runs can lose glyphs (e.g. the 4 in PO4). Keep other labels literal.
+    label = inline_caption(text, 0, run)
+    if (
+        label
+        and "$" in label.text
+        and len(label.text) <= 8192
+        and all(c.isascii() or c in _GREEK.values() for c in label.text)
+    ):
+        return label
+    return None
+
+
+def script_operand_edits(source, text):
+    """Return UTF-8 spans only if replacing the operands explains the entire change."""
+    spans = []
+    matches = list(_NOTE_SCRIPT.finditer(text))
+    if not scripted_caption(source, spans) or len(spans) != len(matches):
+        return None
+    edits = {}
+    candidate = source
+    for (a, b), match in zip(reversed(spans), reversed(matches), strict=True):
+        body = match[3] or match[4]
+        if source[a:b] != body:
+            left = len(source[:a].encode())
+            edits[left, left + b - a] = body.encode()
+            candidate = candidate[:a] + body + candidate[b:]
+    preview = scripted_caption(candidate)
+    return edits if preview and preview.text == text else None
+
+
+def native_script_edit(text):
+    """Only encode edits which reproduce exactly through the same note reader."""
+    if not isinstance(text, str) or len(text) > 8192 or "$" not in text:
+        return None
+
+    def run(match):
+        marker = r"\-(" if match[1] == "_" else r"\+("
+        body = match[3] or match[4]
+        for face in _SCRIPT_FACES.get(match[2], ""):
+            body = "\\" + face + "(" + body + ")"
+        return marker + body + ")"
+
+    native = _NOTE_SCRIPT.sub(run, text)
+    preview = scripted_caption(native)
+    return native if preview and preview.text == text else None
+
+
+def scientific_text(text):
+    """Turn representable Origin symbol and raised-character runs into Unicode text."""
+
+    def substitute(match):
+        if match[1] == "f:g":
+            return match[2] if all(c in _GREEK.values() for c in match[2]) else match[0]
+        table = _GREEK if match[1] == "g" else _RAISED
+        return (
+            "".join(table[c] for c in match[2]) if all(c in table for c in match[2]) else match[0]
+        )
+
+    return re.sub(r"\\(g|f:g|\+)\(([^()]+)\)", substitute, text)
+
+
+def display_caption(text, diagnostics):
+    """Show Origin's missing glyph without putting invalid XML in the chart."""
+    safe = re.sub(r"[\x00-\x08\x0b\x0c\x0e-\x1f\ufffe\uffff]", "▫", text)
+    if safe == text:
+        return text
+    diagnostics.append("text_appearance")
+    # Viewer can nest raised and lowered runs around an unprintable glyph.
+    # Only flatten the glyph's own wrappers. Keep unsupported markup visible.
+    for _ in range(2):
+        safe = re.sub(r"\\[+-]\((▫+)\)", r"\1", safe)
+    return scientific_text(safe)
+
+
+def native_family(record, pos=0):
+    if len(record) < pos + 8:
+        return None
+    code = bytes(record[pos : pos + 2] + record[pos + 6 : pos + 8])
+    # A zero ID inherits the application font. Its slot can still hold an
+    # explicit face. An unrecognized nonzero ID has different semantics.
+    return FONT_FAMILIES.get(code) if any(code) else ""
+
+
+def _run_color(selector):
+    value = selector - 1
+    if 0 <= value < len(CLASSIC_COLORS):
+        return "#" + CLASSIC_COLORS[value]
+    if 0x1000000 <= value <= 0x1FFFFFF:
+        return "#" + (value - 0x1000000).to_bytes(3, "little").hex().upper()
+    raise OriginFormatError("Unresolved native text colour selector")
+
+
+@dataclass(frozen=True)
+class Label:
+    text: str
+    span: tuple[int, int]
+    style: dict[str, str]
+    percentages: tuple[int, ...]
+
+    def fontsize(self, base):
+        size = base
+        for percent in self.percentages:
+            size = size * percent / 100
+        if not 0 < size <= 32767:
+            raise OriginFormatError("Unsupported native text size")
+        return size
+
+
+def parse(text):
+    """Unwrap whole-label runs. The byte span still addresses the original UTF-8 object."""
+    left, right = 0, len(text)
+    style, percentages = {}, []
+    while left < right and text[left] == "\\":
+        match = _WRAPPER.match(text, left, right)
+        if not match or text[right - 1] != ")":
+            raise OriginFormatError("Unsupported inline text formatting")
+        left, right = match.end(), right - 1
+        if match[1]:
+            style["fontfamily"] = match[1]
+        elif match[2] == "b":
+            style["weight"] = "bold"
+        elif match[2] == "i":
+            style["style"] = "italic"
+        elif match[3]:
+            percentages.append(int(match[3]))
+        else:
+            style["color"] = _run_color(int(match[4]))
+    if left:
+        depth = 0
+        for char in text[left:right]:
+            depth += (char == "(") - (char == ")")
+            if depth < 0 or char == "\\":
+                raise OriginFormatError("Mixed native text formatting")
+        if depth:
+            raise OriginFormatError("Unbalanced native text formatting")
+    elif re.search(r"\\[^()\\\s]*\(", text):
+        raise OriginFormatError("Mixed native text formatting")
+    return Label(
+        text[left:right],
+        (len(text[:left].encode()), len(text[:right].encode())),
+        style,
+        tuple(percentages),
+    )
+
+
+def _point_size(size):
+    """Use an integer point size and, when needed, a native whole-label percentage."""
+    if type(size) not in (int, float) or not math.isfinite(size) or not 0 < size <= 32767:
+        raise OriginFormatError("Unsupported native font size")
+    if size == int(size):
+        return int(size), ()
+    # Keep the nominal font close to the visible size. E.g. 10.5 pt is 105% of 10 pt.
+    hundredths = Fraction(str(size)) * 100
+    if hundredths.denominator != 1:
+        raise OriginFormatError("This font size needs finer than a native percentage")
+    n = int(hundredths)
+    candidates = []
+    for i in range(1, math.isqrt(n) + 1):
+        if n % i == 0:
+            for base, percent in ((i, n // i), (n // i, i)):
+                if base <= 32767 and percent <= 99999:
+                    candidates.append((base, percent))
+    if not candidates:
+        raise OriginFormatError("Unrepresentable native font size")
+    base, percent = min(candidates, key=lambda pair: abs(pair[0] - size))
+    return base, (percent,)
+
+
+# The plain Origin text legend stores no fill or edge RGB when unpainted.
+# Use the same initial paints for a new frame and the reversible preview.
+LEGEND_FRAME_DEFAULTS = {"frame_linewidth": 1, "facecolor": "#FFFFFF", "edgecolor": "#333333"}
+
+
+def legend_caption_run(caption):
+    """Locate a whole styled caption, including a worksheet reference inside it."""
+    try:
+        label = parse(caption)
+    except OriginFormatError:
+        return None
+    if label.percentages or label.style.keys() - {"color", "weight", "style"}:
+        return None
+    return label
+
+
+def _color_prefix(color):
+    if not isinstance(color, str) or not re.fullmatch(r"#[a-fA-F0-9]{6}", color):
+        raise OriginFormatError("Unsupported native text colour")
+    rgb = color[1:].upper()
+    selector = (
+        CLASSIC_COLORS.index(rgb) + 1
+        if rgb in CLASSIC_COLORS
+        else (0x1000001 + int.from_bytes(bytes.fromhex(rgb), "little"))
+    )
+    return f"\\c{selector}("
+
+
+def sized_run(text, percentages):
+    """Keep each percentage separate so nested runs retain their exact scale."""
+    for percent in reversed(percentages):
+        text = f"\\p{percent}({text})"
+    return text
+
+
+def edited(text, base, changes):
+    """Return the text packet and nominal size; retain formulas inside any font escapes."""
+    source = text.decode()
+    try:
+        label = parse(source)
+    except OriginFormatError:
+        # Only a shared explicit ink can be changed without flattening
+        # independent runs. Keep the scripts and font escapes byte for byte.
+        preview = inline_caption(source, 0)
+        if changes.keys() != {"color"} or not preview or "color" not in preview.style:
+            raise
+        prefix = _color_prefix(changes["color"])
+        return _WRAPPER.sub(lambda m: prefix if m[4] else m[0], source).encode(), base
+    percentages = label.percentages
+    if (
+        "fontsize" in changes
+        and label.fontsize(base if base > 0 else INHERITED_SIZE_PT) != changes["fontsize"]
+    ):
+        base, percentages = _point_size(changes["fontsize"])
+    style = label.style.copy()
+    for prop in ("fontfamily", "style", "weight"):
+        if prop in changes:
+            if prop != "fontfamily" and changes[prop] == "normal":
+                style.pop(prop, None)
+            else:
+                style[prop] = changes[prop]
+    if "color" in changes:
+        style["color"] = changes["color"]
+    if style == label.style and percentages == label.percentages:
+        return text, base
+    if style.get("weight", "bold") != "bold" or style.get("style", "italic") != "italic":
+        raise OriginFormatError("Unsupported native font weight or style")
+    return formatted(label.text, style, percentages), base
+
+
+def formatted(text, style, percentages):
+    result = sized_run(text, percentages)
+    if "weight" in style:
+        result = "\\b(" + result + ")"
+    if "style" in style:
+        result = "\\i(" + result + ")"
+    if "color" in style:
+        result = _color_prefix(style["color"]) + result + ")"
+    if "fontfamily" in style:
+        font = style["fontfamily"]
+        if not isinstance(font, str) or not font or any(c in "()\\\0\r\n" for c in font):
+            raise OriginFormatError("Invalid native font family")
+        result = "\\f:" + font + "(" + result + ")"
+    return result.encode()

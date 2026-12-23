@@ -15,6 +15,7 @@ from pathlib import Path
 import pytest
 
 from tavotto.engine import artifactinspect, pool
+from tavotto.rendercore import fonts
 
 try:
     WORKER_PY = pool.find_worker_python()
@@ -23,9 +24,8 @@ except pool.WorkerError:
 
 pytestmark = pytest.mark.skipif(WORKER_PY is None, reason="找不到装有 matplotlib 的解释器")
 
-NOTO = (
-    Path(__file__).resolve().parents[1] / "src/tavotto/resources/fonts/noto/NotoSansSC-Regular.otf"
-)
+# Windows Lab 把校验过的批准字体放在工作树外。和渲染进程遵守同一份排他目录设置。
+NOTO = fonts.fonts_dir().resolve() / "noto" / "NotoSansSC-Regular.otf"
 SCRIPT = f"""\
 import os
 import matplotlib.pyplot as plt

@@ -118,6 +118,24 @@ codex-plugin/mcp/launch.cmd text eol=lf
 # 评测集外来风格参考图：provenance 里记了 svg 原始字节的 sha256，Windows 检出转 CRLF 会让哈希对不上（#2427 合并组 windows-latest 14）
 scripts/eval/harness/foreign/*.svg -text
 
+# 「让 AI 整理数据」追问评测的语料：tests/test_data_prepare_ask_harness.py 拿 make_corpus.py 重新生成的（LF）
+# 与检出的逐字节比，Windows 检出转 CRLF 必红（#3209 合并组 windows-latest 15）。
+# 逐个列出不写 glob：看护用例按精确路径匹配，新增语料必须来这里加一行。
+scripts/eval/data_prepare_ask/corpus/m1_two_plates.csv text eol=lf
+scripts/eval/data_prepare_ask/corpus/m2_two_probes.csv text eol=lf
+scripts/eval/data_prepare_ask/corpus/m3_two_runs.txt text eol=lf
+scripts/eval/data_prepare_ask/corpus/m4_corrosion.tsv text eol=lf
+scripts/eval/data_prepare_ask/corpus/m5_tensile.csv text eol=lf
+scripts/eval/data_prepare_ask/corpus/m6_two_stations.csv text eol=lf
+scripts/eval/data_prepare_ask/corpus/m7_calibration.csv text eol=lf
+scripts/eval/data_prepare_ask/corpus/m8_cycling.csv text eol=lf
+scripts/eval/data_prepare_ask/corpus/n1_clean_log.csv text eol=lf
+scripts/eval/data_prepare_ask/corpus/n2_raman.txt text eol=lf
+scripts/eval/data_prepare_ask/corpus/n3_replicates.csv text eol=lf
+scripts/eval/data_prepare_ask/corpus/s1_two_samples.txt text eol=lf
+scripts/eval/data_prepare_ask/corpus/s2_growth.csv text eol=lf
+scripts/eval/data_prepare_ask/corpus/s3_particle_size.csv text eol=lf
+
 # 引导舞台模板（src/tavotto/resources/onboarding_stage/）随包发出，旁边的记录逐字节核对它们：
 #   · figure_snapshots/ 里 svg / pdf 快照 blob 的 size_bytes 与 bytes_sha256（svgstore._durable_bytes
 #     量的是磁盘字节，对不上就抛 ValueError「unsafe or changed durable Figure snapshot blob」）；

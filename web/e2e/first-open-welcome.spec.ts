@@ -11,7 +11,7 @@ import { card, primary } from './prepCard'
  * 判据的主语是页面上的稳定 `data-*`（欢迎状态标题 / 主按钮 / 画布对象）与状态行的句子，不是 toast 的样式：
  *   1. 打开文件夹：空画布中央是「此文件夹包含 9 张图」，右下角「准备」卡不自动弹出；
  *   2. 点一次「全部添加到画布」：已有的 3 张立即出现，其余在后台逐张出现在**同一张画布**（只有一张画布标签、没有进入图内编辑、
- *      不弹卡）；出错的那个不挡别的，状态行说「已添加 8 张图，1 张未能生成」，「查看」打开它的卡片；
+ *      不弹卡）；出错的那个不挡别的，状态行说「已添加 8 张图，1 张未能生成」，只有一张没成时按钮是「去处理」、打开它的卡片；
  *   3. 撤销一次：本批加入的图一次回到点击之前；
  *   4. 只有 1 张图的文件夹：主按钮是「打开」，点它直接进单图编辑。
  */
@@ -108,8 +108,8 @@ test(
     await expect(page.locator('[data-canvas-stage] [data-handle]')).toHaveCount(0)
     await expect(page.getByText('双击进入图内编辑。')).toHaveCount(0)
 
-    // 「查看」打开出错脚本的卡片
-    await page.getByRole('button', { name: '查看' }).click()
+    // 「去处理」打开出错脚本的卡片（只有一张没成时按钮是「去处理」，不止一张才是「查看」）
+    await page.getByRole('button', { name: '去处理' }).click()
     await expect(card(page)).toBeVisible()
     await expect(card(page)).toHaveAttribute('aria-label', /fig8_broken\.py/)
 
@@ -177,8 +177,8 @@ test(
     expect(taken.size).toBe(8)
     const empty = [0, 1, 2, 3, 4, 5, 6, 7, 8].find((i) => !taken.has(i))!
 
-    // 「查看」打开出错的卡；用户改好脚本，从这张出错的卡里重新运行（先复制修复说明，再「重新运行」）
-    await page.getByRole('button', { name: '查看' }).click()
+    // 「去处理」打开出错的卡；用户改好脚本，从这张出错的卡里重新运行（先复制修复说明，再「重新运行」）
+    await page.getByRole('button', { name: '去处理' }).click()
     await expect(card(page)).toHaveAttribute('aria-label', /fig8_broken\.py/)
     await expect(card(page)).toHaveAttribute('data-prep-state', 'failed', { timeout: 60_000 })
     writeFileSync(path.join(project, 'fig8_broken.py'), plot('fig8_broken'), 'utf-8')
@@ -251,10 +251,10 @@ test(
     await expect(page.locator('[data-welcome-title]')).toBeVisible({ timeout: 60_000 })
     await page.locator('[data-welcome-primary="add-all"]').click()
     await expect(objects(page)).toHaveCount(2, { timeout: 240_000 })
-    await expect(toast(page, '已添加 2 张图，1 张需要处理')).toBeVisible({ timeout: 60_000 })
+    await expect(toast(page, '已添加 2 张图；1 张需要先确认数据位置')).toBeVisible({ timeout: 60_000 })
     const before = await figureBoxes(page)
 
-    await page.getByRole('button', { name: '查看' }).click()
+    await page.getByRole('button', { name: '去处理' }).click()
     await expect(card(page)).toHaveAttribute('data-prep-state', 'workdir', { timeout: 60_000 })
     await primary(page).click() // 用项目根目录
     await expect(card(page)).toHaveAttribute('data-prep-state', 'ready', { timeout: 60_000 })

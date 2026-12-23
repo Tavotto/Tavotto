@@ -916,8 +916,8 @@
       "useSub": "Analizza con {{name}}"
     },
     "ai": {
-      "thinking": "L’IA sta analizzando i dati e a breve suggerirà un grafico più adatto",
-      "scripting": "L’IA sta scrivendo ed eseguendo uno script di analisi; il grafico apparirà qui al termine",
+      "thinking": "L’IA sta analizzando i dati…",
+      "scripting": "L’IA sta scrivendo ed eseguendo uno script di analisi…",
       "applied": "Grafico adattato in base all’analisi dell’IA",
       "confirmed": "L’IA ha verificato i dati: questo grafico è adatto"
     },
@@ -1705,8 +1705,6 @@
         "anchor_unresolvable": "Impossibile determinare la posizione di questa annotazione: nessuna modifica apportata",
         "panel_transformed": "La figura è ruotata o capovolta, quindi le annotazioni possono basarsi solo sul suo contorno esterno: nessuna modifica apportata",
         "bad_point": "La posizione di questa annotazione non è valida: nessuna modifica apportata",
-        "pro_required": "I simboli grafici e i diagrammi di pathway richiedono {{pro}} e non sono stati disegnati. Riquadri, frecce e annotazioni di testo non sono interessati.",
-        "pro_unavailable": "Il componente dei simboli grafici di {{pro}} non è installato o non è aggiornato, quindi non è stato disegnato nulla. Riquadri, frecce e annotazioni di testo funzionano normalmente.",
         "not_editable": "Una volta disegnato, questo diagramma sarebbe difficile da modificare (scomposto o con nomi incoerenti), quindi non è stata apportata alcuna modifica.",
         "kernel_unavailable": "Su questo computer manca un componente, quindi questo tipo di modifica non è disponibile qui. Nessuna modifica apportata",
         "too_many_steps": "Massimo {{max}} passaggi per piano; gli altri {{count}} non sono stati eseguiti"

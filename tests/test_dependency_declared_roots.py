@@ -715,6 +715,37 @@ class TestVersionGap:
         (gap,) = plan.declared_gaps
         assert gap["action"] == "recorded"
 
+    @pytest.mark.parametrize(
+        ("target", "version", "ours", "checks", "expected"),
+        [
+            (MANAGED, "2.1", True, 0, depplan.STATUS_NOTHING_NEEDED),
+            (VENV, "1.0", True, 0, depplan.STATUS_NOTHING_NEEDED),
+            (MANAGED, "1.0", False, 1, depplan.STATUS_NOTHING_NEEDED),
+            (MANAGED, "1.0", True, 1, depplan.STATUS_READY),
+        ],
+    )
+    def test_check_runtime_ownership_only_for_actionable_gaps(
+        self, tmp_path, monkeypatch, target, version, ours, checks, expected
+    ):
+        proj = _project(tmp_path, self.SCRIPT, "auditroot>=2.0\n")
+        facts = _facts({"auditroot": version})
+        monkeypatch.setattr(deprepair, "private_python_target", lambda *args: None)
+        monkeypatch.setattr(deprepair, "joint_target_for", lambda *args: (target, "py", "system"))
+        monkeypatch.setattr(deprepair, "_facts_for", lambda *a, **kw: (facts, None, "py"))
+        calls = []
+
+        def owner(root, measured):
+            calls.append((root, measured))
+            return ours
+
+        monkeypatch.setattr(deprepair, "_run_env_ours", owner)
+        plan, *_ = deprepair.joint_plan_for(proj, "plot.py")
+        assert plan.status == expected
+        assert calls == [(str(proj), facts)] * checks
+        assert (
+            plan.to_payload() == _plan(proj, facts, target, run_env_replaceable=ours).to_payload()
+        )
+
     def test_the_payload_carries_the_gaps_only_when_there_are_some(self, tmp_path):
         proj = _project(tmp_path, self.SCRIPT, "auditroot>=2.0\n")
         with_gap = _plan(proj, _facts({"auditroot": "1.0"})).to_payload()
