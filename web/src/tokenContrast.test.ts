@@ -652,12 +652,12 @@ describe('按钮材质：字对底色 ≥4.5:1（三态 × 浅 / 深 / 纸上）
 
   it('哑光：实体按钮的规则里没有渐变（背景只有一层纯色，上面的对比度才算得准）', () => {
     for (const name of ['btn-primary', 'btn-key', 'btn-danger-key']) {
-      for (const state of ['', 'active'] as const) expect(rule(name, state), `${name} ${state}`).not.toMatch(/background/)
+      for (const state of ['', 'active'] as const) expect(rule(name, state), `${name} ${state}`).not.toMatch(/background|gradient/)
     }
   })
 
   it('纸上回到浅色那一份材质：暗色表改过的按钮 token 在 [data-on-paper] 里逐个写回浅色值（墨换成纸墨）', () => {
-    const names = Object.keys(DARK_VARS).filter((n) => n.startsWith('btn-') || n.startsWith('color-key'))
+    const names = Object.keys(DARK_VARS).filter((n) => n.startsWith('btn-') || n.startsWith('color-key') || n === 'field-well')
     expect(names.length, '暗色表里一个按钮 token 都没解析到：判据恒真').toBeGreaterThanOrEqual(7)
     const paper = cssVars(ON_PAPER_BLOCK)
     for (const n of names) {
