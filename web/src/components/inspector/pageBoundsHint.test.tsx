@@ -57,13 +57,13 @@ describe('PageBoundsHint', () => {
     act(() => void showHint('layout_page_bounds'))
     expect(container.querySelectorAll('[data-onboarding-hint]').length).toBe(1)
     expect(note()).not.toBeNull()
-    expect(note()!.textContent).toContain('Figure')
+    expect(note()!.textContent).toContain('纸面即导出尺寸')
   })
 
   it('通知轨的 polite live region 照样播报这条提示（可见 toast 不画），且只播一遍（#1220 评审 P2）', () => {
     act(() => void showHint('layout_page_bounds'))
     const live = [...container.querySelectorAll<HTMLElement>('[aria-live="polite"]')].filter((el) =>
-      el.textContent?.includes('Figure'),
+      el.textContent?.includes('纸面即导出尺寸'),
     )
     expect(live).toHaveLength(1)
     expect(live[0].classList.contains('sr-only')).toBe(true)

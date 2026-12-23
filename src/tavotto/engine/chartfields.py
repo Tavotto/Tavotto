@@ -78,9 +78,12 @@ AXES_KEYS = (
     "tick_label_pad",
     "y_axis_side",
     "linear_ticks",
+    "direction_arrows",
     "named_ticks",
     "hidden_bound_labels",
     "zero_lines",
+    "identity_line",
+    "power_guides",
     "bound_guides",
     "decimal_exponents",
     "tick_divisors",
@@ -98,7 +101,9 @@ AXES_KEYS = (
     "right_ylabel_layout",
     "top_xlabel_layout",
     "frame_stroke",
+    "x_spans",
     "background",
+    "mean_lines",
     "y_stack",
 )
 SERIES_KEYS = (
@@ -117,6 +122,7 @@ SERIES_KEYS = (
     "baseline_column",
     "dash_stroke",
     "event_span",
+    "region",
     "y_offset",
     "yerr",
     "grid",
@@ -204,6 +210,7 @@ TICK_LABEL_CLEARANCE_KEYS = ("outward", "inward", "anchor")
 ANCHORED_AXIS_KEYS = ("lower", "upper")
 AXIS_PEN_KEYS = ("visible", "linewidth", "color", "labels")
 NAMED_TICK_KEYS = ("value", "label")
+DIRECTION_ARROW_KEYS = ("start", "end", "head_pt", "pen", "space", "dash_stroke")
 LINEAR_INTERVAL_POLICY_KEYS = ("max_intervals", "minor_count")
 LINEAR_BREAK_KEYS = ("low", "high", "near_arm_pt", "far_arm_pt")
 LOG_TICK_POLICY_KEYS = (
@@ -224,6 +231,15 @@ MIRRORED_PEN_KEYS = ("source", "tick_widths")
 SECONDARY_TICK_MARKS_KEYS = ("major", "minor")
 TICK_MARKS_KEYS = ("near", "far", "direction", "width", "length", "color")
 AXES_BACKGROUND_KEYS = ("color", "alpha")
+AXES_X_SPANS_KEYS = (
+    "left",
+    "right",
+    "facecolor",
+    "edgecolor",
+    "fill_alpha",
+    "linewidth",
+    "visible",
+)
 LINKED_FRAME_KEYS = ("follow_spine", "visible")
 FRAME_STROKE_KEYS = ("color", "linewidth")
 
@@ -258,6 +274,9 @@ TEXT_DATA_ANCHOR_KEYS = ("axes", "x", "y", "space")
 TOP_X_TITLE_KEYS = ("text", "fontfamily", "inward", "outward")
 COLUMN_METADATA_KEYS = ("label", "unit", "comment", "parameter")
 AXIS_BOUNDARY_GUIDES_KEYS = ("x_start", "x_end", "y_start", "y_end")
+POWER_GUIDE_KEYS = ("factor", "exponent", "pen", "caption", "caption_x")
+IDENTITY_LINE_KEYS = ("color", "linestyle", "linewidth")
+MEAN_LINE_KEYS = ("columns", "color", "linewidth", "linestyle")
 NUMERIC_WORKSHEET_TICK_LABELS_KEYS = ("column", "mode", "digits")
 TICK_COLUMN_KEYS = ("column", "ordinal_count", "include_min", "unlabelled_step")
 COLUMN_VIEW_KEYS = ("column", "start")
@@ -275,7 +294,7 @@ MISSING_ROWS_SERIES_KEYS = (
 )
 LINE_ALPHA_STYLE_KEYS = ("alpha", "linewidth")
 EVENT_SERIES_KEYS = (*BASE_SERIES_KEYS, "marker_geometry", "event_span", "missing_rows")
-EVENT_SPAN_KEYS = ("axis", "length", "baseline", "head_pt", "filled_head")
+EVENT_SPAN_KEYS = ("axis", "length", "baseline", "end_column", "head_pt", "filled_head")
 HORIZONTAL_BAR_SERIES_KEYS = (
     *BASE_SERIES_KEYS,
     "orientation",
@@ -300,7 +319,7 @@ ROW_GROUPS_KEYS = (
 GROUP_SPOKES_KEYS = ("center", "linewidth")
 SCATTER_GROUP_STYLE_KEYS = (*ALPHA_STYLE_KEYS, "markersize")
 LINE_GROUP_STYLE_KEYS = (*LINE_ALPHA_STYLE_KEYS, "markersize")
-SCATTER_SYMBOLS_KEYS = ("markers", "fixed_shape")
+SCATTER_SYMBOLS_KEYS = ("markers", "fixed_shape", "sequence_length")
 PROFILE_SYMBOLS_KEYS = ("markers", "fixed_shape", "legend_marker_only")
 LINE_SYMBOLS_KEYS = ("markers", "gap", "legend_gap")
 ROW_GROUP_SERIES_KEYS = (*LINKED_SERIES_KEYS, "row_groups")
@@ -333,6 +352,10 @@ ANCHORED_COLUMN_STYLE_KEYS = (
     "label",
 )
 INDEXED_COLUMN_STACK_KEYS = ("group", "span", "span_steps", "x_mode", "paint_order")
+PREDICTION_ELLIPSES_KEYS = ("shape", "source", "level", "tint")
+POLYGON_KEYS = ("shape",)
+CENTERED_REGION_KEYS = ("shape", "radius_x", "radius_y", "center_series")
+PREDICTION_STYLE_KEYS = ("linewidth", "fill_opacity")
 
 # Axis links and legend entries
 CURVE_INK_KEYS = ("left", "right", "ylabel")

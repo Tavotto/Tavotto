@@ -532,9 +532,28 @@ app 层按会话取（`ai_data_prepare_figure.resolve`）：不在 / 别的项�
 工具集加 `look_table`：对 `source/<标签>` 返回工作表清单、≤40 行×26 列的格子窗口（A1 坐标、每格 ≤40 字）、合并单元格、Tavotto 认出的几块与规则读法（`engine/ai_data_layout.py`）。
 外发清单第 3 条补上它：返回的内容按 UTF-8 字节数计进同一个原文累计上限 `SOURCE_TOTAL_MAX`，同样过 `scrub_secret_shapes`；属于已批准隐私说明里「这份文件的内容」，文字不改（维护者 2026-12-21 Desk c-048ec56e03 / c-67018f696d）。
 
+## 修订（2026-12-22）：宿主里的整理数据（ADR 0248 第 7 期、ADR 0236 §二）
+
+Codex / Claude Code 等经插件工具 `tavotto_data_prepare` 整理数据。与上文的区别只有两处：**脚本由宿主自己的模型写**（Tavotto 不调任何模型、
+不需要 AI 连接）；进程、会话在 MCP 进程内（桌面看不见，重启即丢）。候选、试跑、校验、采用是同一份代码，边界不放宽
+（维护者 Desk 卡 c-90653a5f2c：本机运行，与桌面同级）。交给宿主 AI 的内容见 `engine/preparehost` 模块说明，范围不超过本 ADR 发给模型的内容。
+隐私一句（维护者定稿原文，Desk 卡 c-000c55b711，逐字）：「整理数据时，数据文件的列名、开头几行和脚本的运行结果，会交给你在编辑器里使用的 AI。」
+
 ## 修订（2026-12-22）：整理脚本可以 import Tavotto 的读表模块（ADR 0249 第 2 期）
 
 「不许 import tavotto」留一个例外：公共运行时模块 `tavotto_plot_<8 位>.py`（`ai_data_template.runtime_module`，只用标准库、不含数据；`read_xlsx` / `read_delimited` 与规则读表、生成的画图脚本同一份源码）。
 * **试跑**：`run_trial` 把当前这一版模块写进试跑目录的 `work/`，与 `prepare.py` 同级（守卫把脚本目录放回 `sys.path` 最前）；它不算多余产物。首条消息多一行模块名（`PrepareHooks.runtime_module`），系统提示加「Reading a table」一节。
 * **采用**：`plan_adopt` 按 AST 找脚本 import 的 `tavotto_plot_*`；不是当前这一版（检查之后升级过）= `prepare_candidate_changed`。只采用表时模块随脚本落进 `tavotto_figures/`（不存在就建、字节相同就复用、被改过 / 是链接 = `prepare_target_exists`，本次已建的一起撤回）；采用并出图时由出图提交那份公共模块一并落下（`_build` 核同一目录、同一版本）。
 * 「采用只带一个脚本」的契约不变：模块是 Tavotto 生成的公共文件，不是模型写的第二个脚本。发给模型的内容不变（模块名是 Tavotto 自己的文件名）。
+
+## 修订（2026-12-22）：`finish(reading)`——表本身已经整齐时，脚本由 Tavotto 写（ADR 0249 第 3 期）
+
+`finish` 多一个可选的 `reading`（`sheet` / `region` / `header_row`，只认 XLSX）：某一块本身就是要的表、不用计算也不用改形状时，模型只说读哪一块，不写脚本。
+* **谁写脚本**：`ai_data_prepare_reading.build` 先用规则读表按这一块读一遍，读得成才按固定模板生成 `prepare.py`（读表那一句与生成的画图脚本同一个 `_xlsx_reader_expr`；行列原样，单位行写回第二行），替换候选里已有的那份。
+* **契约不变**：之后的检查（跑两遍、报告行、输出表）、暂存、采用、来源证明与模型自己写的脚本是同一条路，`finish` 照占一次检查次数。另核输出表读回来的列名与行数和规则读到的相同，不同 = `reading_changed`；模型改过脚本之后这一条不再适用。
+* **读不成**（范围是空的、表头行在块外、不是 XLSX、参数形状不对）：回稳定码，脚本不动、不占检查次数。
+* 没有选「直接带着 `region` 去出图、不落脚本」：那要改采用契约与界面；现在这样采用后仍是「脚本 + 表」，重跑照旧。
+* 发给模型的内容不变：错误里只有稳定码，脚本读回属于已有的第 4 条。
+* 来源证明第一行仍写「made by an AI-written script」：对这种脚本偏保守（读哪一块是 AI 定的，脚本是 Tavotto 写的），文字未改。
+
+看护 `tests/test_ai_data_prepare_reading.py`。

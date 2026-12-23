@@ -3083,8 +3083,8 @@ describe('T33 · 检查摘要按导出目标取范围', () => {
     expect(ok!.textContent).toContain(`按「${specName}」未发现问题`)
     expect(ok!.textContent).toContain('仅查原图「Fig1」')
     expect(ok!.textContent).not.toContain('检查通过')
-    // 覆盖范围说在明处：识别不出的内容不在检查之内
-    expect(ok!.querySelector('[data-export-check-coverage]')?.textContent).toContain('不在检查之内')
+    // 覆盖范围说在明处：只查识别得出的内容
+    expect(ok!.querySelector('[data-export-check-coverage]')?.textContent).toContain('仅检查可识别的')
     expect(button('开始导出')!.hasAttribute('disabled')).toBe(false)
 
     await click(radios()[1])
@@ -4643,13 +4643,13 @@ describe('预览信息完善（PR3）：缩略图说真话', () => {
     expect(preview).toHaveBeenCalledTimes(2)
   })
 
-  it('透明背景（QA 1207 P1-5）：范围里有没有脚本的图时，开关下面说一句只去画布背景；全有脚本就不说', async () => {
+  it('透明背景（QA 1207 P1-5）：范围里有没有脚本的图时，悬停那一行说只去画布背景；全有脚本就不说', async () => {
     await setup(9)
     const toggle = document.body.querySelector<HTMLElement>('[aria-label="透明背景（仅 PNG / TIFF）"]')!
     const caption = () => document.body.querySelector('[data-export-transparent-page-only]')
     expect(caption(), '没勾透明背景时不说').toBeNull()
     await click(toggle)
-    expect(caption()?.textContent).toBe('没有脚本的图仅去掉画布背景，图自身的底色保留。')
+    expect(caption()?.getAttribute('title')).toBe('没有脚本的图仅去除画布背景。')
     // 这张图有可运行脚本：底色由脚本重画去掉，不再有这句
     await act(async () => {
       useAssetStore.setState({ byId: { 'Fig1.pdf': { id: 'Fig1.pdf', mtime: 1, script: 'fig1.py' } } } as never)

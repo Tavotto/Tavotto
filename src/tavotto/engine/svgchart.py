@@ -155,6 +155,107 @@ def scaffold_fragment(
     return result
 
 
+def _power_segment(ax, guide):
+    """Clip the positive branch of y = factor * x**exponent in log space."""
+    import numpy as np
+
+    x0, x1 = sorted(ax.get_xlim())
+    y0, y1 = sorted(ax.get_ylim())
+    if x1 <= 0 or y1 <= 0:
+        return (), ()
+    tiny = math.nextafter(0, 1)
+    factor = math.log(guide["factor"])
+    exponent = guide["exponent"]
+    left, right = sorted((math.log(max(y, tiny)) - factor) * exponent for y in (y0, y1))
+    low = max(left, math.log(max(x0, tiny)))
+    high = min(right, math.log(x1))
+    if low >= high:
+        return (), ()
+    # Two endpoints are exact for log-log axes. Keep the curve through a
+    # scale edit, including when the limits themselves haven't changed.
+    both_log = ax.get_xscale() == ax.get_yscale() == "log"
+    logs = np.linspace(low, high, 2 if both_log else 257)
+    return np.exp(logs), np.exp(factor + exponent * logs)
+
+
+def _place_guide_caption(line, label, guide, applied):
+    """Lay out the label against the clipped line in physical display space."""
+    line.refresh()
+    points = line.get_xydata()
+    gid = label.get_gid()
+    if (gid, "pos_frac") in applied:
+        return
+    if not len(points):
+        label.set_visible(False)
+        return
+    # Follow the authored abscissa when it lies on the visible segment.
+    # Otherwise keep the caption centered until its anchor returns to view.
+    low, high = points[0, 0], points[-1, 0]
+    at = guide.get("caption_x")
+    if at is None or not low <= at <= high:
+        at = math.exp((math.log(low) + math.log(high)) / 2)
+    y_data = guide["factor"] * at if guide["exponent"] == 1 else guide["factor"] / at
+    transform = line.get_transform()
+    x, y = transform.transform((at, y_data))
+    i = max(1, min(len(points) - 1, points[:, 0].searchsorted(at)))
+    (x0, y0), (x1, y1) = transform.transform(points[i - 1 : i + 1])
+    angle = math.atan2(y1 - y0, x1 - x0)
+    if abs(angle) > math.pi / 2:
+        angle -= math.copysign(math.pi, angle)
+    if (gid, "rotation") not in applied:
+        label.set_rotation(math.degrees(angle))
+    # Anchor the text above the path rather than its rotated bounding box.
+    gap = label.get_figure().dpi / 72
+    label.set_position(
+        label.get_transform()
+        .inverted()
+        .transform((x - gap * math.sin(angle), y + gap * math.cos(angle)))
+    )
+
+
+def _reference_line(ax, style, render_scale, *, power=None):
+    """Keep a stable editable artist even outside the visible data ranges."""
+    import numpy as np
+    from matplotlib.lines import Line2D
+
+    class ReferenceLine(Line2D):
+        def refresh(self):
+            if power is not None:
+                self.set_data(*_power_segment(ax, power))
+                return
+            x0, x1 = sorted(ax.get_xlim())
+            y0, y1 = sorted(ax.get_ylim())
+            low, high = max(x0, y0), min(x1, y1)
+            values = ()
+            if low < high:
+                values = (low, high)
+                if ax.get_xscale() != ax.get_yscale() and low > 0:
+                    values = np.geomspace(low, high, 257)
+            self.set_data(values, values)
+
+        def place_caption(self, label, applied):
+            _place_guide_caption(self, label, power, applied)
+
+        def draw(self, renderer):
+            # A scale edit can keep both limits and emit no limit-change event.
+            self.refresh()
+            super().draw(renderer)
+
+    line = ReferenceLine(
+        [],
+        [],
+        visible=style.get("visible", True),
+        color=style["color"],
+        linewidth=style["linewidth"] / render_scale,
+        linestyle=style["linestyle"],
+        label="_nolegend_",
+        zorder=1.9,
+    )
+    ax.add_line(line)
+    line.refresh()
+    return line
+
+
 def _bound_lines(ax, guides, count, render_scale):
     """One editable pen per bound, reused across all live facets."""
     from matplotlib.lines import Line2D
@@ -537,7 +638,63 @@ def _add_chart_axes(
         )
         ax.add_patch(outline)
         ownership[f"axes:{ax_cfg['id']}"] = [ax, outline]
+    if "direction_arrows" in ax_cfg:
+        _direction_arrows(ax, ax_cfg, ownership, render_scale, overlays=False)
     return ax, linked_frame
+
+
+def _direction_arrows(ax, ax_cfg, ownership, render_scale, *, overlays):
+    arrows = [spec for spec in ax_cfg["direction_arrows"] if ("space" in spec) == overlays]
+    if arrows:
+        from matplotlib.lines import Line2D
+
+        from .chartconnections import apply_dash_stroke, draw_endpoint_heads
+
+        role = "axes:" + ax_cfg["id"]
+        owned = ownership[role]
+        ownership[role] = list(owned) if isinstance(owned, list) else [owned]
+        for spec in arrows:
+            # Keep the saved anchor when the page, the axes rectangle or the
+            # limits change. Pen and head sizes always use physical points.
+            transform = {"data": ax.transData, "figure": ax.figure.transFigure}.get(
+                spec.get("space"), ax.transAxes
+            )
+            # The native dash phase starts at the first endpoint. Solid
+            # arrows place the head on the first point of a reversed stroke.
+            stroke = spec.get("dash_stroke")
+            ends = (spec["start"], spec["end"])
+            xs, ys = zip(*(ends if stroke else reversed(ends)), strict=True)
+            pen = dict(spec["pen"])
+            pen["linewidth"] /= render_scale
+            shaft = Line2D(
+                xs,
+                ys,
+                transform=transform,
+                clip_on=False,
+                zorder=ax.spines["bottom"].get_zorder(),
+                **pen,
+            )
+            ax.add_line(shaft)
+            width, length = spec["head_pt"]
+            if stroke:
+                apply_dash_stroke(
+                    shaft, stroke, unit=stroke.get("unit_pt", 0) / render_scale, drawing=True
+                )
+            if overlays and width == length == 0:
+                if not stroke:
+                    shaft.set_solid_capstyle("round")
+            else:
+                draw_endpoint_heads(
+                    shaft,
+                    None,
+                    width / render_scale,
+                    length / render_scale,
+                    at_start=not stroke,
+                    filled_head=True,
+                    # Drawing arrows grow with the pen above 2 pt.
+                    scale_above=2 / render_scale if overlays else None,
+                )
+            ownership[role].append(shaft)
 
 
 def _scaffold_fragment(
@@ -695,6 +852,7 @@ def _scaffold_fragment(
             ownership["text:" + item["id"]] = artist
     series_styles = {}
     series_by_id = {sr["id"]: sr for sr in model["series"]}
+    region_ids = {s["id"] for s in model["series"] if s["kind"] == "region"}
     shared_ink = {}
     columns = model["dataset"]["columns"]
     grouped_lines = {}
@@ -761,8 +919,9 @@ def _scaffold_fragment(
         kind = sr["kind"]
         style = dict(sr.get("style") or {})
         for prop, source in sr.get("style_sources", {}).items():
-            style[prop] = series_styles[source][prop]
-            owner = (source, prop)
+            source_prop = chartmodel.linked_style_property(prop, source in region_ids)
+            style[prop] = series_styles[source][source_prop]
+            owner = (source, source_prop)
             shared_ink.setdefault(owner, [owner]).append((sr["id"], prop))
         series_styles[sr["id"]] = style
         role = f"tv-series-{sr['id']}"
@@ -1050,6 +1209,28 @@ def _scaffold_fragment(
                             empty_bars.add(bar)
                         else:
                             bar.set_visible(False)
+        elif kind == "region":
+            from . import chartregions
+
+            if sr.get("region", {}).get("shape") == "prediction_ellipses":
+                source_id = sr["region"]["source"]
+                source = series_by_id[source_id]
+                artists = [
+                    chartregions.add_predictions(
+                        ax,
+                        sr,
+                        model["dataset"]["columns"],
+                        source,
+                        ownership["series:" + source_id],
+                        render_scale,
+                    )
+                ]
+            else:
+                artists = [
+                    chartregions.add(
+                        ax, {**sr, "style": style}, model["dataset"]["columns"], render_scale
+                    )
+                ]
         elif kind == "band":
             kwargs = _safe_style(
                 {
@@ -1145,9 +1326,14 @@ def _scaffold_fragment(
                 artists[0].set_transform(data_transform)
             if "event_span" in sr:
                 span = sr["event_span"]
-                strokes = chartconnections.event_strokes(
-                    span["axis"], span.get("length"), baseline=span.get("baseline")
-                )
+                if "end_column" in span:
+                    strokes = chartconnections.event_strokes(
+                        span["axis"], endpoints=columns[span["end_column"]]
+                    )
+                else:
+                    strokes = chartconnections.event_strokes(
+                        span["axis"], span.get("length"), baseline=span.get("baseline")
+                    )
                 if head := span.get("head_pt"):
                     chartconnections.draw_endpoint_heads(
                         artists[0],
@@ -1171,6 +1357,16 @@ def _scaffold_fragment(
             if (kind in ("line", "scatter") or "boundary_series" in sr) and cfg.get("line_frame"):
                 artist.set(**_frame_options(ax, cfg["line_frame"]))
             artist.set_gid(f"{role}-{j + 1}" if j else role)
+    span_artists = {}
+    for key, ax in axes.items():
+        if spans := configs[key].get("x_spans"):
+            from tavotto.engine import chartregions
+
+            group = [chartregions.add_span(ax, span, render_scale) for span in spans]
+            role = "axes:" + key
+            previous = ownership[role]
+            ownership[role] = [*(previous if isinstance(previous, list) else [previous]), *group]
+            span_artists[key] = group
     if native:
         for item in model.get("texts", []):
             if "series_end" in item:
@@ -1178,8 +1374,12 @@ def _scaffold_fragment(
                 ownership["text:" + item["id"]] = _line_end_label(
                     line.axes, item, line, displacements[item["series_end"]]
                 )
+    mean_artists = {}
+    identity_artists = {}
+    power_artists = {}
     panel_strips = {}
     bound_artists = {}
+    guide_labels = []
     top_titles = []
     edge_length_ratios = {}
     tick_geometries = {}
@@ -1198,6 +1398,9 @@ def _scaffold_fragment(
         chartbars.apply_axis_inks(axis_inks)
     for key, ax_cfg in configs.items():
         ax = axes[key]
+        # Keep the existing plot gids when a chart gains drawing objects.
+        if "direction_arrows" in ax_cfg:
+            _direction_arrows(ax, ax_cfg, ownership, render_scale, overlays=True)
         if bounds := ax_cfg.get("bound_guides"):
             count = len(panel_groups[key][0]) if key in panel_groups else 1
             lines = _bound_lines(ax, bounds, count, render_scale)
@@ -1219,6 +1422,43 @@ def _scaffold_fragment(
                 ownership[role] = (
                     [*members, *strip] if isinstance(members, list) else [members, *strip]
                 )
+        if guide := ax_cfg.get("identity_line"):
+            line = _reference_line(ax, guide, render_scale)
+            line.set_gid("tv-identity-" + key)
+            role = "axes:" + key
+            members = ownership[role]
+            ownership[role] = [*members, line] if isinstance(members, list) else [members, line]
+            identity_artists[key] = line
+        if guides := ax_cfg.get("power_guides"):
+            lines = []
+            for index, guide in enumerate(guides):
+                line = _reference_line(ax, guide["pen"], render_scale, power=guide)
+                line.set_gid(f"tv-guide-{key}-{index}")
+                lines.append(line)
+                if native and "caption" in guide:
+                    label = ownership["text:" + guide["caption"]]
+                    label.set(ha="center", va="bottom", rotation_mode="anchor")
+                    guide_labels.append((line, label))
+            role = "axes:" + key
+            members = ownership[role]
+            ownership[role] = [*members, *lines] if isinstance(members, list) else [members, *lines]
+            power_artists[key] = lines
+        for dim, guide in ax_cfg.get("mean_lines", {}).items():
+            location = _pooled_mean(model["dataset"]["columns"], guide["columns"])
+            draw = ax.axvline if dim == "x" else ax.axhline
+            artist = draw(
+                location,
+                color=guide["color"],
+                linewidth=guide["linewidth"] / render_scale,
+                linestyle=guide["linestyle"],
+                label="_nolegend_",
+                zorder=1.9,
+            )
+            artist.set_gid(f"tv-mean-{key}-{dim}")
+            role = "axes:" + key
+            members = ownership[role]
+            ownership[role] = [*members, artist] if isinstance(members, list) else [members, artist]
+            mean_artists.setdefault(key, {})[dim] = artist
         cats = ax_cfg.get("categories")
         if cats:
             ax.set_xticks(list(range(len(cats))))
@@ -1365,6 +1605,20 @@ def _scaffold_fragment(
                     if sr["kind"] == "line" and (symbols := sr.get("row_groups", {}).get("symbols"))
                     if "legend_gap" in symbols or symbols.get("legend_marker_only")
                     for line in ownership["series:" + sr["id"]]
+                }
+                | {
+                    ownership["series:" + sr["id"]][0]: None
+                    for sr in model["series"]
+                    if "end_column" in sr.get("event_span", {})
+                },
+                region_handles={
+                    ownership["series:" + sr["id"]][0]: (
+                        ownership["series:" + sr["region"]["center_series"]][0]
+                        if "center_series" in sr["region"]
+                        else None
+                    )
+                    for sr in model["series"]
+                    if "region" in sr
                 },
                 u2pt=u2pt,
                 w_pt=w_pt,
@@ -1459,6 +1713,7 @@ def _scaffold_fragment(
                 if "unlabelled_step" in binding
             ],
             top_xlabels=top_titles,
+            guide_labels=guide_labels,
             ylabels={
                 axes[key]: policy
                 for key, cfg in configs.items()
@@ -1616,6 +1871,14 @@ def _scaffold_fragment(
             if derived := paired.pop(prop, None):
                 facts[prop] = derived
         paired["facts"] = facts
+        for key, group in span_artists.items():
+            axes_facts[key]["x_span_gids"] = [p.get_gid() for p in group]
+        if first["id"] in span_artists:
+            facts["x_span_gids"] = axes_facts[first["id"]]["x_span_gids"]
+        for key, line in identity_artists.items():
+            axes_facts[key]["identity_line_gid"] = line.get_gid()
+            if key == first["id"]:
+                facts["identity_line_gid"] = line.get_gid()
         for key, lines in bound_artists.items():
             gids = {name: line.get_gid() for name, line in lines.items()}
             axes_facts[key]["bound_guide_gids"] = gids
@@ -1626,6 +1889,16 @@ def _scaffold_fragment(
             axes_facts[key]["panel_strip_gids"] = gids
             if key == first["id"]:
                 facts["panel_strip_gids"] = gids
+        for key, lines in power_artists.items():
+            gids = [line.get_gid() for line in lines]
+            axes_facts[key]["power_guide_gids"] = gids
+            if key == first["id"]:
+                facts["power_guide_gids"] = gids
+        for key, artists in mean_artists.items():
+            gids = {dim: line.get_gid() for dim, line in artists.items()}
+            axes_facts[key]["mean_line_gids"] = gids
+            if key == first["id"]:
+                facts["mean_line_gids"] = gids
         for key, stroke in linked_frames.items():
             axes_facts[key]["linked_frame_gid"] = stroke.get_gid()
         if first["id"] in linked_frames:
@@ -1746,6 +2019,7 @@ def _scaffold_legends(
     axes,
     series_axes,
     metadata,
+    region_handles,
     marker_gaps,
     u2pt,
     w_pt,
@@ -1843,6 +2117,13 @@ def _scaffold_legends(
         kwargs = {"fontsize": 10.0 / render_scale}
         if "handle_height" in item:
             kwargs["handleheight"] = item["handle_height"]
+        if region_handles:
+            from . import chartregions
+
+            kwargs["handler_map"] = {
+                artist: chartregions.legend_handler(center)
+                for artist, center in region_handles.items()
+            }
         if marker_gaps:
             from . import chartconnections
 

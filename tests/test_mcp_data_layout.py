@@ -21,6 +21,7 @@ from tests.test_mcp_data_figure import (  # noqa: F401 - 夹具
     _srv,
     gate,
     needs_worker,
+    server,
 )
 
 GROUPS = ("ctrl", "drugA", "drugB")
@@ -245,3 +246,40 @@ def test_a_valid_region_with_header_row_is_not_rejected_by_the_whole_sheet_profi
     got = prop.with_explicit_table(folder_profile, folder, "t.xlsx", "Raw", hrows, "D1:E4")
     mine = [t for t in got.tables if t.path == "t.xlsx"]
     assert len(mine) == 1 and list(mine[0].summary.columns) == ["g", "v"]
+
+
+# --------------------------------------------------------------------------- 回执预算
+def test_layout_of_a_sheet_with_many_blocks_stays_inside_the_budget(tmp_path):
+    """条数随文件增长的字段有上限、省掉多少说得出；翻窗口能看到后面的块。"""
+    proj = tmp_path / "work" / "proj"
+    (proj / "data").mkdir(parents=True)
+    name = "长" * 30
+    rows = []
+    for _ in range(1000):
+        rows += [[name + str(j) for j in range(6)], [1, 2, 3, 4, 5, 6], []]
+    make_xlsx(proj / "data" / "many.xlsx", {"Raw": rows})
+    srv = _srv()
+    args = {"project_path": str(proj), "folder": "data", "table": "many.xlsx"}
+
+    res = _call(srv, "tavotto_data_layout", args)
+    assert not res.get("isError"), res
+    assert server._inspection_result_size(res) <= server.DATA_RESULT_BUDGET_BYTES
+    out = res["structuredContent"]
+    keep = server._LAYOUT_LIST_MAX["blocks"]
+    assert len(out["blocks"]) == keep and out["more_blocks"] == 1000 - keep
+    assert "elided" not in out, "收过之后不该再落到文字截断那一档"
+    assert f"另有 {1000 - keep} 块" in res["content"][0]["text"]
+
+    later = _call(srv, "tavotto_data_layout", {**args, "window": "A2701"})["structuredContent"]
+    assert any(b["range"].startswith("A2701:") for b in later["blocks"])
+
+
+def test_layout_trims_long_column_names_and_many_sheets():
+    out = server._trim_layout(
+        {
+            "sheets": [{"name": f"s{i}", "hidden": False} for i in range(500)],
+            "reading": {"ok": True, "columns": ["x" * 30000, "y"]},
+        }
+    )
+    assert len(out["sheets"]) == server._LAYOUT_LIST_MAX["sheets"] and out["more_sheets"] == 400
+    assert [len(c) for c in out["reading"]["columns"]] == [server._LAYOUT_NAME_CHARS, 1]
