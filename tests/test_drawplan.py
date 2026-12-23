@@ -891,3 +891,64 @@ def test_the_same_direction_is_not_drawn_twice():
 )
 def test_plain_subscripts_are_typeset(raw, want):
     assert dp._scripts(raw) == want
+
+
+def test_a_triangle_that_is_the_thing_itself_is_not_taken_for_an_arrowhead():
+    plan = _scene([{"name": "支座", "box": [20, 56, 16, 12], "role": "color1"}])
+    ground = _rect_item(20, 65, 16, 3, hatch={"angle_deg": 45, "gap_mm": 2})
+    body = _curve([[28, 56], [35, 65], [21, 65]], closed=True, smooth=False)
+    drawn, _ = _drawn(plan, {"支座": [ground, body]})
+    assert any(it.get("closed") for it in drawn["支座"])
+    assert not any("headEnd" in it for it in drawn["支座"])
+
+
+def test_two_balls_in_one_part_keep_their_distance():
+    plan = _scene([{"name": "珠", "box": [74, 23, 12, 54], "role": "accent"}])
+    balls = [
+        {"kind": "shape", "shape": "ellipse", "at": [80, y], "size_mm": [12, 12]} for y in (29, 71)
+    ]
+    drawn, _ = _drawn(plan, {"珠": balls})
+    assert [it["at"] for it in drawn["珠"]] == [pytest.approx([80, 29]), pytest.approx([80, 71])]
+
+
+def test_borderless_white_shapes_stay_visible():
+    plan = _scene([{"name": "纹", "box": [20, 20, 10, 30], "role": "color4"}])
+    drawn, _ = _drawn(plan, {"纹": [_rect_item(20, 20, 10, 30, stroke=False)]})
+    assert drawn["纹"][0]["style"]["fill"] == {"ref": "nucleic.line"}
+
+
+def test_a_link_named_like_its_own_end_is_still_drawn():
+    parts = [
+        {"name": "罐", "box": [10, 20, 20, 20], "role": "color1", "label": "原料"},
+        {"name": "泵", "box": [60, 20, 20, 20], "role": "color2", "label": "泵"},
+    ]
+    links = [{"from": "罐", "to": "泵", "meaning": "flow", "label": "原料"}]
+    assert len(dp._drawn_links(_scene(parts, links=links))) == 1
+
+
+def test_the_frame_grows_to_hold_text_that_sticks_out():
+    parts = [
+        {"name": "屏", "box": [100, 20, 6, 40], "role": "color1", "label": "明暗相间的干涉条纹示意"}
+    ]
+    plan = _scene(parts)
+    plan["size"] = [112, 80]
+    drawn, _ = _drawn(plan, {"屏": [_rect_item(100, 20, 6, 40)]})
+    made = dp.assemble(plan, drawn, _bench())
+    assert not any("figure__box" in f["item"] for f in made["found"])
+
+
+def test_an_array_drawn_whole_with_its_own_repeat_is_kept_too():
+    part = {
+        "name": "柱",
+        "box": [32, 22, 100, 30],
+        "role": "color1",
+        "array": {"cols": 10, "rows": 1},
+    }
+    plan = _scene([part])
+    cell = [[78, 22], [86, 22], [86, 52], [78, 52]]
+    rows = [
+        _rect_item(82, 22, 100, 30, at=[82, 37]),
+        _curve(cell, closed=True, smooth=False, repeat={"cols": 10, "rows": 1, "gap_mm": [2, 0]}),
+    ]
+    drawn, bad = _drawn(plan, {"柱": rows})
+    assert bad == {} and len(dp.realized(plan, drawn)["柱"]) == 2

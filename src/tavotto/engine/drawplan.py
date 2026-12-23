@@ -295,6 +295,7 @@ def check_plan(raw: object, page: dict | None) -> dict:
         "title": _text(raw.get("title"), 80),
         "at": at,
         "size": size,
+        "page": [pw, ph],
         "blocks": blocks,
         "parts": parts,
         "links": links,
@@ -739,11 +740,15 @@ def _on_leg(a: list[float], b: list[float], way: str, s: str, t: str, other: boo
     return {"offset_mm": [round(z, 3) for z in off], "attach": side}
 
 
+#: 填充是白色的角色：不描边就什么也看不见
+_PALE = ("nucleic",)
+
+
 def _part_items(part: dict, raw: list) -> list[dict]:
     """模型给一个部件写的条目 → 本批条目：名字加上部件前缀，第一条就叫部件名。位置仍是图内毫米（`_place` 再换）。"""
     out: list[dict] = []
     local: dict[str, str] = {}
-    for it in raw:
+    for it in _headed([r for r in raw if isinstance(r, dict)]):
         if not isinstance(it, dict) or it.get("kind") not in ("shape", "curve"):
             continue
         it = {k: copy.deepcopy(v) for k, v in it.items() if v is not None}
@@ -758,6 +763,9 @@ def _part_items(part: dict, raw: list) -> list[dict]:
         it["role"] = _swatch(it.get("role", part["role"]))
         if it.get("stroke") is False and it["kind"] == "shape" and _small(it):
             del it["stroke"]
+        solid = it["kind"] == "shape" or it.get("closed")
+        if it.get("stroke") is False and it["role"] in _PALE and solid and not it.get("style"):
+            it["style"] = {"fill": {"ref": f"{it['role']}.line"}}
         if it["role"] == "container" and it["kind"] == "curve":
             # 容器角色只有形状认得：曲线轮廓写成同一组样式引用
             del it["role"]
@@ -942,9 +950,7 @@ def check_block(raw: object, plan: dict, names: list[str], bench: Bench) -> tupl
     for name in names:
         part = {**by_name[name], "box": draw_box(by_name[name])}
         rows = got.get(name)
-        items = _headed(
-            _part_items(part, rows if isinstance(rows, list) else [rows] if rows else [])
-        )
+        items = _part_items(part, rows if isinstance(rows, list) else [rows] if rows else [])
         if items and "array" in part and _is_whole(by_name[name], items):
             part["box"] = by_name[name]["box"]
         if not items:
@@ -1013,7 +1019,10 @@ def _extent(items: list[dict]) -> list[float] | None:
                     ]
                 )
         elif half := _grid_half(it):
-            c = _nums(it.get("at"), 2)
+            line = _outline(_one(it)) if it.get("kind") == "curve" else []
+            c = _nums(it.get("at"), 2) or [
+                (min(p[k] for p in line) + max(p[k] for p in line)) / 2 for k in (0, 1)
+            ]
             boxes.append([c[0] - half[0], c[1] - half[1], 2 * half[0], 2 * half[1]])
         else:
             return None
@@ -1028,13 +1037,21 @@ def _span(it: dict) -> float:
     return size if _num(size) else max(_nums(size, 2) or [0.0])
 
 
+def _one(it: dict) -> dict:
+    """成片重复的条目里的一个单元。"""
+    return {k: v for k, v in it.items() if k != "repeat"}
+
+
 def _grid_half(it: dict) -> list[float] | None:
     rep, size, at = it["repeat"], it.get("size_mm"), _nums(it.get("at"), 2)
     size = [size, size] if _num(size) else _nums(size, 2)
+    if it.get("kind") == "curve" and (line := _outline(_one(it))):
+        size = [max(p[k] for p in line) - min(p[k] for p in line) for k in (0, 1)]
+        at = [min(p[k] for p in line) + size[k] / 2 for k in (0, 1)]
     gap = rep.get("gap_mm", 0.5)
     gap = [gap, gap] if _num(gap) else _nums(gap, 2)
     n = [rep.get(k, 1) for k in ("cols", "rows")]
-    if it.get("kind") != "shape" or not at or not size or not gap or not all(map(_num, n)):
+    if not at or not size or not gap or not all(map(_num, n)):
         return None
     half = [(n[k] * size[k] + (n[k] - 1) * gap[k]) / 2 for k in (0, 1)]
     if rep.get("stagger"):
@@ -1058,8 +1075,10 @@ def _filled(items: list[dict], box: list[float]) -> list[dict]:
     dst = list(box)
     size = items[0].get("size_mm")
     size = _nums(size, 2) if isinstance(size, list) else [size, size] if _num(size) else None
+    alone = src == got[0] and (len(got) == 1 or src != got[1] or len(items) == 1)
     if (
-        items[0].get("kind") == "shape"
+        alone
+        and items[0].get("kind") == "shape"
         and size
         and abs(size[0] - size[1]) < 1e-6
         and items[0].get("shape", "ellipse") != "rect"
@@ -1080,12 +1099,22 @@ def _headed(items: list[dict]) -> list[dict]:
     out = list(items)
     for tip in items:
         pts = _outline(tip) if tip.get("kind") == "curve" and tip.get("closed") else []
-        if len(tip.get("points") or []) != 3 or len(pts) < 3 or "repeat" in tip:
+        if (
+            len(tip.get("points") or []) != 3
+            or len(pts) < 3
+            or {"repeat", "name", "hatch"} & set(tip)
+        ):
             continue
         pts = [[float(v) for v in p[:2]] for p in tip["points"]]
         for i, it in enumerate(out):
-            ends = it.get("points") or []
-            if it.get("kind") != "curve" or it.get("closed") or len(ends) < 2 or "repeat" in it:
+            ends = [p for p in it.get("points") or [] if isinstance(p, list) and len(p) >= 2]
+            if (
+                len(ends) != len(it.get("points") or [])
+                or it.get("kind") != "curve"
+                or it.get("closed")
+                or len(ends) < 2
+                or "repeat" in it
+            ):
                 continue
             for at, prev, key in ((-1, -2, "headEnd"), (0, 1, "headStart")):
                 if key in it:
@@ -1096,12 +1125,10 @@ def _headed(items: list[dict]) -> list[dict]:
                 mid = [(base[0][k] + base[1][k]) / 2 for k in (0, 1)]
                 tall = math.dist(mid, apex)
                 run = math.dist(back, apex)
-                # 线头落在三角里、三角顺着线的方向
-                if (
-                    tall < 0.5
-                    or run < tall
-                    or min(math.dist(e, mid), math.dist(e, apex)) > tall * 0.4
-                ):
+                # 三角比线短、不太宽，线头落在三角里、三角顺着线的方向；大三角是东西本身（支座、棱镜），不动
+                if tall < 0.5 or run < tall * 2 or math.dist(*base) > tall * 1.6:
+                    continue
+                if min(math.dist(e, mid), math.dist(e, apex)) > tall * 0.4:
                     continue
                 ahead = sum((apex[k] - mid[k]) * (apex[k] - back[k]) for k in (0, 1)) / tall / run
                 if ahead < 0.95:
@@ -1275,6 +1302,8 @@ def _misfit(got: list[float], box: list[float]) -> str:
 def _frame(plan: dict, box: list[float]) -> dict:
     """图框条目；`box` 是图内毫米（收紧过的范围），在原来的图框位置里居中。"""
     at = [plan["at"][k] + (plan["size"][k] - box[2 + k]) / 2 for k in (0, 1)]
+    if box[2] > plan["size"][0] or box[3] > plan["size"][1]:  # 为了装下文字放大过的
+        at = [max(0.0, min(at[k], plan["page"][k] - box[2 + k])) for k in (0, 1)]
     out = {
         "kind": "frame",
         "name": FRAME,
@@ -1467,10 +1496,20 @@ def _shown_by_place(plan: dict, ln: dict) -> bool:
 
 def _drawn_links(plan: dict) -> list[dict]:
     # 有个部件标着同样的字：它画的就是这个去向，不再画一遍
-    said = {p["label"] for p in plan["parts"] if "label" in p}
-    return [
-        ln for ln in plan["links"] if ln.get("label") not in said and not _shown_by_place(plan, ln)
-    ]
+    boxes = {p["name"]: p["box"] for p in plan["parts"]}
+
+    def said(ln: dict) -> bool:
+        if ln["blocks"] or "label" not in ln:
+            return False
+        a, b = boxes[ln["from"]], boxes[ln["to"]]
+        return any(
+            p.get("label") == ln["label"]
+            and p["name"] not in (ln["from"], ln["to"])
+            and _inside(tuple(_centre(p["box"])), _union([a, b]))
+            for p in plan["parts"]
+        )
+
+    return [ln for ln in plan["links"] if not said(ln) and not _shown_by_place(plan, ln)]
 
 
 def _across(a: list[float], b: list[float]) -> tuple[list[float], list[float]]:
@@ -1531,13 +1570,21 @@ def _label_sides(part: dict, rows: list, busy: set[str], stacked: bool = False) 
 
 
 def build(
-    plan: dict, full: dict[str, list], auto: dict[str, int] | None = None
+    plan: dict,
+    full: dict[str, list],
+    auto: dict[str, int] | None = None,
+    room: tuple = (0.0, 0.0, 0.0, 0.0),
 ) -> tuple[dict, list[dict]]:
     """清单 + 画好的部件 → `(图框条目, 其余条目)`。叠放：部件照清单顺序，连线在部件之上，文字最上。
     斜的直箭头，说明文字贴着它的中点放；`auto` 记着它压到过几次东西：
     一次换到线的另一侧，两次改由引擎让位。"""
     drawn, order = sealed(plan, _kept_inside(plan, full))
     area = _tight(plan, drawn)
+    for k in (0, 1):  # `room`：左、上、右、下各再放宽多少；页面装不下就到页面为止
+        more = min(room[k] + room[k + 2], max(0.0, plan["page"][k] - area[k + 2]))
+        if more > 0:
+            area[k] -= more * room[k] / (room[k] + room[k + 2])
+            area[k + 2] += more
     origin = area[:2]
     items: list[dict] = []
     by_name = {p["name"]: p for p in plan["parts"]}
@@ -1688,14 +1735,29 @@ def build(
     return _frame(plan, area), items + texts
 
 
+def _overhang(kept: list[dict], res: dict) -> tuple:
+    """文字伸出图框多少（左、上、右、下，含 2 mm 留白）；都在里面回四个 0。"""
+    boxes = _local_boxes(kept, res)
+    edge = [
+        _doc_box(o) for o in res["changed"] if o["id"] in res["item_ids"].get(f"{FRAME}__box", [])
+    ]
+    texts = [boxes[it["name"]] for it in kept if it["kind"] == "text" and it["name"] in boxes]
+    if not edge or not texts:
+        return (0.0, 0.0, 0.0, 0.0)
+    (x, y, w, h), (tx, ty, tw, th) = _union(edge), _union(texts)
+    out = (x - tx, y - ty, tx + tw - x - w, ty + th - y - h)
+    return tuple(v + 2.0 if v > 0.1 else 0.0 for v in out)
+
+
 def assemble(plan: dict, drawn: dict[str, list], bench: Bench) -> dict | None:
     """拼成一份补丁并在真画布上干跑 → `{ops, lost, found}`；连最后的兜底都落不下回 None。
 
     个别部件和别的凑在一起过不了的，整个部件换成简单形状再试，不拖垮整张图。"""
     drawn, full = dict(drawn), realized(plan, drawn)
     auto: dict[str, int] = {}
-    for _ in range(len(plan["parts"]) + 2 * len(plan["links"]) + 1):
-        frame, items = build(plan, full, auto)
+    room = (0.0, 0.0, 0.0, 0.0)
+    for _ in range(len(plan["parts"]) + 2 * len(plan["links"]) + 2):
+        frame, items = build(plan, full, auto, room)
         kept, res, lost = bench.settle(frame, items)
         if res is None:
             return None
@@ -1711,6 +1773,8 @@ def assemble(plan: dict, drawn: dict[str, list], bench: Bench) -> dict | None:
         hit = {n for n in hit if auto.get(n, 0) < 2}  # 两边都试过、也让引擎让过了：就这样
         if hit:
             auto = {**auto, **{n: auto.get(n, 0) + 1 for n in hit}}
+            continue
+        if not any(room) and any(room := _overhang(kept, res)):
             continue
         return {
             "ops": add_ops(frame, kept),
