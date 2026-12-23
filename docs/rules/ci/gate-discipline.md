@@ -88,3 +88,14 @@ order: 20
   为什么：pip 26.3 把 `kinds` 换成 `Kind`，测试注入的 sitecustomize 启动即挂，15 个后端分片同时红、合并组连踢，本地 pip 25.3 全绿（#1639、#1658）；
   2026-11-21 pytest 9.2 的 approx 不收字典套列表，CI 红、本地 9.1.1 绿（#2032）；9.2 自动缩短超长参数 id，id 长度守卫在 CI 恒绿、本地红（#2091）；
   2026-12-10 本地 `uvx ruff` 取最新版全过，CI 按锁文件用的旧版 isort 判据要求把超长 import 折成括号多行，Ruff 那一格红（#2695）——本地用 `uvx ruff@<uv.lock 里的版本>`。看护：只靠人记。
+
+## 夜跑「显示一致性排查」只报告（2026-12-23）
+
+`nightly.yml` 的 `display-audit` 每晚把约 185 张图三方对拍：图上画的（`scripts/dev/display_audit/truth.py` 从 matplotlib 图元独立读，
+**不许 import manifest / overrides 的取值函数**，否则两边会一起错）、引擎说的、界面显示的（真组件取样）。
+
+- 查出不一致**不判失败**，只写运行摘要与 `findings.json`；红 = 工具自己坏了。
+  「坏了」含：脚本 / 取证 / 界面渲染抛错（只有语料清单里 `environment_dependency` 的脚本自己跑挂除外）——否则语料悄悄少扫一截，校准照样绿。
+- 界面取样不许拿图上的事实替界面作证：空框算不算对，看它自己标没标「多个值」；单例预览图用 `queryAtMostOne`。
+- 校准靠**把界面取样逐类改坏**再看报不报（`compare.spoiled`），不靠产品里的真错：真错修掉后就没有东西可报，工具瞎了也看不出来。
+- 判不了的单独计数（`unjudged`），不当作通过。新增一类检查时，`EXPECTED` 与 `figs/cal_bad.py` 要各加一个代表。
