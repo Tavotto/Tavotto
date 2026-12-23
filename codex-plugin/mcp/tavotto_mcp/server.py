@@ -2850,9 +2850,10 @@ def _call_preflight(args: dict) -> dict:
         journal_id=args.get("journal_id"),
     )
     # 每条问题的 `fix`（ADR 0180 §三）只在这一层加：会话缓存与 `preflight.run()` 的输出不带
+    r_source = bridge.is_r_session(str(args.get("session_id") or ""))
     return {
         "content": _text(out["report"]),
-        "structuredContent": bridge.annotate_preflight_fix(out),
+        "structuredContent": bridge.annotate_preflight_fix(out, r_source=r_source),
     }
 
 
@@ -4547,7 +4548,7 @@ def _call_make_journal_ready(args: dict) -> dict:
     out["remaining"] = _mjr_remaining(issues.get("remaining") or [])
     if fix.get("skipped"):
         out["skipped"] = fix["skipped"][:MJR_SKIPPED_SHOWN]
-    for key in ("rolled_back", "worker_retired", "contract_released"):
+    for key in ("rolled_back", "worker_retired", "contract_released", "unmet"):
         if fix.get(key):
             out[key] = fix[key]
     out["fix_exit"] = fix.get("exit")
@@ -4569,6 +4570,16 @@ def _call_make_journal_ready(args: dict) -> dict:
     elif out["dry_run"]:
         out["ok"] = True
         content = _text(*fix_report_lines(fix), "dry_run：没有导出，会话已回到修改前。")
+    elif fix.get("unmet"):
+        # 图幅没达标就不是「期刊合规的文件」：改动留在会话里，停在这一步，导不导由用户定
+        out["next"] = nextstep.ask_user(
+            fix["unmet"][0]["how"] + " 您希望先这样重新运行，还是按当前尺寸导出？",
+            [
+                "按上述图幅在 Tavotto 中重新运行，然后再次调用 tavotto_make_journal_ready",
+                f"按当前尺寸导出（随后调用 tavotto_export，session_id={sid}；预检有阻断项时会再次确认）",
+            ],
+        )
+        content = _text(*fix_report_lines(fix), "未导出任何文件，修改保留在会话中。")
     if content is not None:
         return _mjr_result(out, content, previews)
 
@@ -4702,6 +4713,18 @@ def _fix_failure_lines(out: dict) -> list[str]:
     return lines
 
 
+def _unmet_lines(out: dict) -> list[str]:
+    """图幅没达标的话（R 图，`bridge._split_r_size`）：逐项列现值与目标，做法只说一次。"""
+    unmet = out.get("unmet") or []
+    if not unmet:
+        return []
+    names = {"width_mm": "宽", "height_mm": "高"}
+    items = "；".join(
+        f"{names[u['dimension']]} {u['current_mm']:g} mm，要求 {u['target_mm']:g} mm" for u in unmet
+    )
+    return [f"未达标（图幅）：{items}。{unmet[0]['how']}"]
+
+
 def fix_report_lines(out: dict) -> list[str]:
     """念给用户听的那一份：结局、图幅、改了什么、还剩什么、没修的与原因、导出。"""
     exit_code = out.get("exit")
@@ -4729,10 +4752,15 @@ def fix_report_lines(out: dict) -> list[str]:
             lines.append(
                 f"  ⚔ {c.get('rule') or '渲染'}{where}：{' ↔ '.join(c.get('constraints') or [])}{prop}"
             )
+    elif out.get("unmet"):
+        lines.append("其余可修改项已处理，但图幅未达标，这张图**尚未合规**。" + dry)
     elif exit_code == "nothing_to_do":
         lines.append("没有需要改的地方；会话未变。" + dry)
     else:
         lines.append("已改到合规（会话已更新）。" + dry)
+    lines.extend(_unmet_lines(out))
+    if out.get("export_skipped") == "size_unmet":
+        lines.append("图幅未达标，未导出。如需按当前尺寸导出，请使用 tavotto_export。")
     frm, to = size.get("from_mm"), size.get("to_mm")
     if frm and to and frm != to:
         picked = f"，取{size['column']}" + ("（按现宽自动选）" if size.get("auto_picked") else "")
@@ -4866,6 +4894,9 @@ def normalize_report_lines(out: dict) -> list[str]:
     exit_code = out.get("exit")
     targets = (out.get("contract") or {}).get("targets") or {}
     want = "、".join(f"{k}={v}" for k, v in targets.items())
+    unmet = _unmet_lines(out)
+    if unmet and exit_code == bridge.engine_normalize.EXIT_UNSUPPORTED and not want:
+        return ["规范化**未完成**：未达到要求的图幅，会话未改动，未写出任何文件。", *unmet]
     if exit_code == bridge.engine_normalize.EXIT_NOTHING_TO_DO:
         lines.append(f"规范化：目标（{want}）与当前状态一致，没有需要改的地方；会话未变。")
     elif out.get("ok"):
@@ -4876,6 +4907,7 @@ def normalize_report_lines(out: dict) -> list[str]:
         )
     else:
         lines.append(f"规范化**未完成**（{exit_code}）：会话已回到基准 B0，没有写出任何文件。")
+    lines.extend(unmet)
     for note in (out.get("plan") or {}).get("notes") or []:
         lines.append("· " + note)
     for u in (out.get("plan") or {}).get("unsupported") or []:
