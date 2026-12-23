@@ -5436,9 +5436,18 @@ def _with_agreement(
     values: adf.DataSummary | None,
     picks: dict,
 ) -> Candidates:
-    """Bland-Altman 的表（`agreement_columns`）：只给「差值对均值的散点 + 三条水平线」。右栏选了别的列、或过不了校验 = 原样返回。"""
+    """Bland-Altman 的表（`agreement_columns`）：只给「差值对均值的散点 + 三条水平线」。右栏选了别的列 / 不要横轴 / 别的数据排布、
+    或过不了校验 = 原样返回。"""
     found = agreement_columns(values)
     if found is None or confirmed.design in ("paired", "repeated"):
+        return cands
+    # 「数据排布」成立才算数（不成立当没点，与 `_default_candidates_core` 同一口径）
+    wide = picks.get("wide")
+    if (wide == "groups" and wide_groups(values)) or (
+        wide == "xy_pairs" and (cands.roles or {}).get("wide") == "xy_pairs"
+    ):
+        return cands
+    if picks.get("x") == "none":  # `_heatmap_picks_ok` 把它当不冲突，这里横轴就是均值列
         return cands
     x, y, refs = found
     if picks.get("y") == y:
