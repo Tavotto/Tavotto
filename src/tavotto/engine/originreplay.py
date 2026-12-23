@@ -7,6 +7,7 @@ re-read and checked against the complete binding before writing a copy.
 
 from __future__ import annotations
 
+import copy
 import re
 from collections.abc import Collection
 from dataclasses import asdict, dataclass, replace
@@ -33,6 +34,7 @@ class _Standalone:
     legacy_text: bool = False
     omit_hidden_titles: Collection[str] = ()
     saved_note_positions: dict[str, tuple[float, float]] | None = None
+    legacy_group_rows: bool = False
     decimal_axes: dict | None = None
     log_tick_axes: dict | None = None
     native_tick_marks: bool = True
@@ -69,14 +71,18 @@ class ReadOptions(_Standalone):
     native_column_bodies: bool = True
     native_far_axes: bool = True
     native_axis_lines: bool = True
+    native_box_summaries: bool = True
+    native_mean_markers: bool = True
     native_calendar: bool = True
     native_y_stack: bool = True
     native_worksheet_legends: bool = True
     native_ylabel_layout: bool = True
+    native_colorbar_style: bool = True
     native_curve_gaps: bool = True
     native_drawing_polygons: bool = True
     native_drawing_outlines: bool = True
     saved_segments: dict[str, int] | None = None
+    native_palette: bool = True
     saved_sample_notes: Collection[str] = ()
     legacy_caption_mode: str | None = None
 
@@ -262,6 +268,7 @@ def _axis_options(axes, texts):
         native_ylabel_layout=bool(keys & {"left_ylabel_layout", "right_ylabel_layout"}),
         native_y_stack="y_stack" in keys,
         native_calendar="calendar_ticks" in keys,
+        native_mean_markers="mean_markers" in keys,
         native_axis_lines="zero_lines" in keys,
         native_far_axes=bool(
             keys & {"mirrored_tick_labels", "secondary_ticks", "right_y_of", "y_axis_side"}
@@ -305,6 +312,12 @@ def archive_options(embedded, displayed):
             for t in texts
             if "x" in t and "y" in t and "data_anchor" not in t
         },
+        # Prior grouped matrices placed row one at the high end of the shared Y axis.
+        legacy_group_rows=any(
+            spec.get("cell_groups") and spec["extent"][2] > spec["extent"][3]
+            for s in series
+            if (spec := s.get("image_spec"))
+        ),
         native_row_positions=any("row_x_start" in s for s in series),
         native_column_widths=any("bar_width_fraction" in s.get("style", {}) for s in series),
         native_column_bodies=any(
@@ -312,6 +325,12 @@ def archive_options(embedded, displayed):
         ),
         native_curve_gaps=any(
             "missing_rows" in s for group in (embedded["model"]["series"], series) for s in group
+        ),
+        native_colorbar_style=any(
+            "colorbar_style" in chartmodel.series_color_scale(s) for s in series
+        ),
+        native_box_summaries=any(
+            "box_summary" in s or "calculation" in s.get("stored_box_summary", {}) for s in series
         ),
         native_group_pens=any(
             "linewidth" in s.get("style_sources", {}) and "bar_anchor" not in s for s in series
@@ -538,6 +557,8 @@ class ArchivedPage:
         )
         if restored != self.expected:
             return False
+        if scales := changes.pop("source_scale_layouts", None):
+            layout.setdefault("source_scale_layouts", {}).update(scales)
         layout.update(changes)
         return True
 
@@ -576,6 +597,14 @@ class ArchivedPage:
             other = {k: v for k, v in axis.pop("tick_label_pad").items() if k != "x"}
             if other:
                 axis["tick_label_pad"] = other
+        if (
+            layout.get("matrix_frame")
+            and "mirrored_axis_pens" in axis
+            and "mirrored_axis_pens" not in old_ax
+            and "mirrored_axis_pens" not in live_ax
+        ):
+            axis = {key: v for key, v in axis.items() if key != "mirrored_axis_pens"}
+            changes["legacy_matrix_frame"] = True
         if missing_marks:
             axis = {
                 **axis,
@@ -629,7 +658,29 @@ def _series(native, archived, live_series, layout, changes):
             sr = _without_inherited(sr, old, live, "style", "visible", keep_empty=True)
         elif sr["kind"] == "line" and "visible" in sr.get("style_sources", {}):
             sr = _without_inherited(sr, old, live, "style_sources", "visible")
-        result.append(sr)
+        for prior in layout.get("previous_scale_layouts", {}).get(sr["id"], ()):
+            current = chartmodel.series_color_scale(sr)
+            if all(
+                all(chartmodel.series_color_scale(s).get(k) == v for k, v in prior.items())
+                for s in (old, live)
+            ):
+                changes.setdefault("source_scale_layouts", {})[sr["id"]] = {
+                    k: current[k] for k in prior
+                }
+                # Some scales belong to a nested matrix or ring definition.
+                sr = copy.deepcopy(sr)
+                archived_scale = chartmodel.series_color_scale(sr)
+                for key, value in prior.items():
+                    if value is None:
+                        archived_scale.pop(key, None)
+                    else:
+                        archived_scale[key] = value
+                break
+
+        # Earlier finite-only grids omitted the colour of missing cells.
+        result.append(
+            _without_inherited(sr, old, live, "image_spec", "missing_color", keep_empty=True)
+        )
     return result
 
 

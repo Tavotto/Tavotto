@@ -161,6 +161,7 @@ test('edit an axes-only Origin page and reopen its native copy', async ({ page, 
 
 for (const { figure, source, plots, absent, remaining } of [
   { figure: 'iris', source: 'iris.opju', plots: ['axes_0.lines_0', 'axes_0.fill_0', 'axes_0.lines_5'], absent: ['Setosa', 'Linear fit'], remaining: 'Versicolor' },
+  { figure: 'scale', source: 'flights.opju', plots: ['axes_1.yticks'], absent: ['104.0', '622.0'], remaining: 'Passengers' },
   { figure: 'column', source: 'originlab/BarStyle.opju', plots: ['axes_0.barseries_0'], absent: ['Male'], remaining: 'Female' },
 ]) {
   test('hide ' + figure + ' plots and show them again from a reopened Origin copy', async ({ page, app }, info) => {

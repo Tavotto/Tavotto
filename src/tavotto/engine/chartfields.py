@@ -7,6 +7,8 @@ Run scripts/gen_chart_model_vectors.py --write after changing these tuples.
 from tavotto.rendercore.svgcheck import SVGBudget
 
 MAX_JSON_NODES = SVGBudget().max_expanded_elements
+# Each interval requires another pass over the grid, even for a uniform field.
+MAX_CONTOUR_CELLS = 4 * MAX_JSON_NODES
 
 # Model, series and binding
 MODEL_KEYS = (
@@ -22,6 +24,7 @@ MODEL_KEYS = (
     "column_differences",
     "range_views",
     "shared_x_ranges",
+    "translated_range",
     "scene_digest",
     "data_digest",
     "engine",
@@ -95,6 +98,7 @@ AXES_KEYS = (
     "minor_tick_length_ratio",
     "tick_geometry",
     "secondary_minor_tick_length_ratio",
+    "tick_label_table",
     "row_tick_labels",
     "tick_columns",
     "axis_label_links",
@@ -107,6 +111,7 @@ AXES_KEYS = (
     "x_spans",
     "background",
     "mean_lines",
+    "mean_markers",
     "y_stack",
 )
 SERIES_KEYS = (
@@ -133,6 +138,8 @@ SERIES_KEYS = (
     "yerr",
     "grid",
     "cbar_node",
+    "image_spec",
+    "raster_extent",
     "band_gradient",
     "indexed_stack",
     "anchored_stack",
@@ -140,10 +147,21 @@ SERIES_KEYS = (
     "error_anchor",
     "style_sources",
     "width_column",
+    "fill_scale",
+    "stroke_scale",
+    "contour_scale",
     "signed_fill",
     "bridge",
     "marker_geometry",
     "row_groups",
+    "box_summary",
+    "stored_box_summary",
+    "sample_histogram",
+    "histogram_normal",
+    "percentile_guide",
+    "notched_box",
+    "quartile_box",
+    "sample_means",
     "style",
 )
 DATASET_KEYS = ("columns", "grids")
@@ -177,6 +195,7 @@ LEGEND_ITEM_KEYS = (
     "when_hidden",
     "worksheet_label",
 )
+PALETTE_KEYS = ("levels", "colors", "under", "over", "palette")
 XY_KEYS = ("x", "y")
 TICK_DIVISOR_KEYS = (*XY_KEYS, "top", "right")
 VERTICAL_SIDES_KEYS = ("left", "right")
@@ -191,6 +210,30 @@ PAGE_DASH_STROKE_KEYS = (*DASH_STROKE_KEYS, "unit_pt")
 TICK_GROUP_KEYS = ("x_major", "x_minor", "y_major", "y_minor")
 DASH_STYLES_KEYS = ("--", ":", "-.")
 GRID_PEN_KEYS = ("visible", "color", "linestyle", "linewidth")
+COLOR_SCALE_KEYS = (
+    *PALETTE_KEYS,
+    "colorbar_rect",
+    "colorbar_ticks",
+    "colorbar_title",
+    "colorbar_style",
+    "colorbar_extend",
+    "colorbar_decimal_places",
+    "colorbar_trim_zeros",
+    "colorbar_significant_digits",
+)
+_SCALE_WITH_ENDCAP = (*COLOR_SCALE_KEYS, "horizontal_endcap_pt")
+IMAGE_SPEC_KEYS = (
+    *_SCALE_WITH_ENDCAP,
+    "extent",
+    "missing_color",
+    "masked_value",
+    "colorbar_tick_count",
+    "cell_groups",
+    "cell_gaps",
+    "contour_axes",
+)
+CONTOUR_SCALE_KEYS = (*_SCALE_WITH_ENDCAP, "column")
+STROKE_SCALE_KEYS = (*CONTOUR_SCALE_KEYS, "vectors", "links")
 GROUP_MARKER_KEYS = (
     "shape",
     "width",
@@ -202,6 +245,33 @@ GROUP_MARKER_KEYS = (
     "stem_bounds",
 )
 ALPHA_STYLE_KEYS = ("alpha",)
+COLOUR_SCALE_STYLE_KEYS = (
+    "label_fontfamily",
+    "label_cell",
+    "layer_anchor",
+    "title",
+    "minus_sign",
+    "label_pad",
+    "outline_color",
+    "outline_visible",
+    "outline_width",
+    "edges",
+)
+COLOUR_SCALE_CELL_KEYS = (
+    "unit_pt",
+    "strip_percent",
+    "pad_percent",
+    "top_pt",
+    "left_tick_scale",
+    "include_leading",
+    "center_end_labels",
+    "em_scale",
+)
+COLOUR_SCALE_ATTACHMENT_KEYS = ("x", "y", "width", "height", "unit_pt")
+COLOUR_SCALE_TITLE_KEYS = ("fontfamily", "fontsize", "color", "gap", "side", "cell")
+COLOUR_SCALE_TITLE_CELL_KEYS = ("unit_pt", "em_scale", "offset")
+COLOUR_SCALE_EDGE_KEYS = ("visible", "labels", "direction", "color", "width", "length")
+CELL_GROUPS_KEYS = ("x", "y", "gap_fraction", "label_columns", "triangle", "value_label_decimals")
 
 
 PLOT_FRAME_KEYS = ("clip_to_frame", "above_axes")
@@ -287,23 +357,46 @@ BAR_VALUE_LABEL_KEYS = (
     "page_unit_pt",
 )
 BAR_VALUE_FORMAT_KEYS = ("mode", "digits", "minus_sign")
+SAMPLE_PERCENTILE_LABEL_KEYS = (
+    "axes",
+    "sample",
+    "percentile",
+    "y",
+    "axis_fraction",
+    "decimal_places",
+)
 WORKSHEET_TEXT_ANCHOR_KEYS = ("axes", "row", "x_column", "y_column", "text_column")
 TEXT_DATA_ANCHOR_KEYS = ("axes", "x", "y", "space")
 TOP_X_TITLE_KEYS = ("text", "fontfamily", "inward", "outward")
+TRANSLATED_RANGE_KEYS = ("parent", "child", "dimension", "offset")
 RANGE_VIEW_KEYS = ("overview", "span", "detail", "date_caption", "resize_label")
 RANGE_PRESET_LABEL_KEYS = ("id", "text")
 COLUMN_METADATA_KEYS = ("label", "unit", "comment", "parameter")
+MEAN_MARKERS_KEYS = (
+    "samples",
+    "visible",
+    "marker",
+    "markersize",
+    "edge_width_ratio",
+    "markeredgewidth",
+    "markeredgecolor",
+    "markerfacecolor",
+)
+MEAN_MARKER_KEYS = ("x", "column", "edge_series", "cache")
+CACHED_MEAN_KEYS = ("value", "digest")
 AXIS_BOUNDARY_GUIDES_KEYS = ("x_start", "x_end", "y_start", "y_end")
 POWER_GUIDE_KEYS = ("factor", "exponent", "pen", "caption", "caption_x")
 IDENTITY_LINE_KEYS = ("color", "linestyle", "linewidth")
 MEAN_LINE_KEYS = ("columns", "color", "linewidth", "linestyle")
+TICK_LABEL_TABLE_KEYS = ("labels", "columns", "text", "prefix", "suffix", "padding_em")
 NUMERIC_WORKSHEET_TICK_LABELS_KEYS = ("column", "mode", "digits")
 TICK_COLUMN_KEYS = ("column", "ordinal_count", "include_min", "unlabelled_step")
 COLUMN_VIEW_KEYS = ("column", "start")
-GRID_KEYS = ("values",)
+GRID_KEYS = ("values", "labels", "encoding")
 
 # Series variants and styles
 LINKED_SERIES_KEYS = (*BASE_SERIES_KEYS, "style_sources")
+MAPPED_SERIES_KEYS = (*BASE_SERIES_KEYS, "cbar_node")
 ROW_POSITION_SERIES_KEYS = (*LINKED_SERIES_KEYS, "row_x_start", "marker_geometry", "signed_fill")
 MISSING_ROWS_SERIES_KEYS = (
     *LINKED_SERIES_KEYS,
@@ -321,6 +414,7 @@ HORIZONTAL_BAR_SERIES_KEYS = (
     *BASE_SERIES_KEYS,
     "orientation",
     "bar_gradient",
+    "fill_scale",
     "baseline_column",
     "grouped_intervals",
 )
@@ -338,6 +432,47 @@ FLOATING_BAR_SERIES_KEYS = (
     "baseline_column",
     "grouped_intervals",
 )
+SAMPLE_MEANS_KEYS = ("columns", "marker_gap")
+HISTOGRAM_NORMAL_KEYS = ("start", "step")
+_HISTOGRAM = (*HISTOGRAM_NORMAL_KEYS, "bins", "baseline")
+SAMPLE_HISTOGRAM_KEYS = (*_HISTOGRAM, "height")
+GROUPED_HISTOGRAM_KEYS = (
+    *_HISTOGRAM,
+    "normalization",
+    "group_column",
+    "group_index",
+    "group_count",
+    "cache",
+)
+BOX_SUMMARY_SIZES = {"q1": 2, "q3": 2, "lower": 4, "upper": 4}
+STORED_BOX_SUMMARY_SIZES = {
+    "whiskers": 2,
+    "quartiles": 3,
+    "mean": 1,
+    "extrema": 2,
+    "percentiles": 2,
+}
+BOX_SUMMARY_KEYS = (*BOX_SUMMARY_SIZES, "median", "whisker_iqr", "quantile_method")
+STORED_BOX_SUMMARY_KEYS = (*STORED_BOX_SUMMARY_SIZES, "positions", "calculation")
+BOX_CALCULATION = {"quantiles": "averaged_inverted_cdf", "whiskers": "min_max"}
+SAMPLE_MEANS_SERIES_KEYS = (*BASE_SERIES_KEYS, "sample_means")
+PERCENTILE_GUIDE_SERIES_KEYS = (*BASE_SERIES_KEYS, "percentile_guide")
+STORED_GROUP_COUNTS_KEYS = ("digest", "counts")
+BOX_COMPONENT_KEYS = (
+    "part",
+    "width",
+    "neck_fraction",
+    "edge_width_ratio",
+    "markers",
+    "orientation",
+    "cache",
+    "binning",
+    "width_samples",
+    "whiskers",
+)
+STORED_BOX_COMPONENT_KEYS = ("digest", "values")
+DOT_BINS_KEYS = ("start", "step", "height", "cache", "placement")
+STORED_DOT_BINS_KEYS = ("digest", "peak", "occupied")
 ROW_GROUPS_KEYS = (
     "column",
     "colors",
@@ -361,6 +496,8 @@ BRIDGE_SERIES_KEYS = (*BASE_SERIES_KEYS, "bridge")
 BRIDGE_KEYS = ("subtotal_rows", "colors", "group_column", "panel_header")
 PANEL_HEADER_KEYS = ("label", "fontsize", "fontfamily", "color", "fill", "weight", "style")
 SIGNED_FILLS_KEYS = ("positive", "negative")
+VECTORS_KEYS = ("direction", "magnitude", "factor", "head_length_pt", "head_angle", "page_unit_pt")
+BAR_FILL_SCALE_KEYS = (*PALETTE_KEYS, "column")
 ERROR_SYMBOL_SERIES_KEYS = (
     *LINKED_SERIES_KEYS,
     "missing_rows",
@@ -386,6 +523,7 @@ ANCHORED_COLUMN_STYLE_KEYS = (
     "label",
 )
 INDEXED_COLUMN_STACK_KEYS = ("group", "span", "span_steps", "x_mode", "paint_order")
+VIOLIN_KEYS = ("shape", "side", "position", "width", "sample_bandwidth_sd")
 PREDICTION_ELLIPSES_KEYS = ("shape", "source", "level", "tint")
 POLYGON_KEYS = ("shape",)
 CENTERED_REGION_KEYS = ("shape", "radius_x", "radius_y", "center_series")

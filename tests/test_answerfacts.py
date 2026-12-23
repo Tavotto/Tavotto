@@ -333,6 +333,47 @@ def test_legend_corner_looks_and_concept_triptych_follow_the_looks_switch():
     assert ab.clean(raw, **on)[0]["sketch"] == "err-styles"
 
 
+def test_option_changes_are_shape_checked_and_only_kept_with_the_previews_switch():
+    good = [{"gid": "l1", "prop": "linewidth", "value": 2}]
+    items = [
+        {"title": "粗", "changes": good},
+        {"title": "太多", "changes": good * 7},
+        {"title": "缺值", "changes": [{"gid": "l1", "prop": "linewidth"}]},
+    ]
+    on = _all_on()
+    on["previews"] = True
+    rows = ab.clean({"lead": "x", "main": {"kind": "options", "items": items}}, **on)[0]["main"][
+        "items"
+    ]
+    assert [r.get("changes") for r in rows] == [good, None, None]
+    rows = ab.clean({"lead": "x", "main": {"kind": "options", "items": items}}, **_all_on())[0][
+        "main"
+    ]["items"]
+    assert all("changes" not in r for r in rows)
+
+
+def test_previews_rule_only_with_its_switch(monkeypatch):
+    monkeypatch.setattr(ab.config, "load", lambda: {})
+    assert ab.PREVIEWS_RULE not in ab.prompt_rules()
+    monkeypatch.setattr(ab.config, "load", lambda: {"ai": {"answer_blocks": {"previews": True}}})
+    assert ab.PREVIEWS_RULE in ab.prompt_rules()
+
+
+def test_option_marks_box_the_changed_element_and_skip_whole_figure_boxes():
+    from tavotto.engine import changeplan as cp
+
+    man = {
+        "size_mm": [90, 60],
+        "elements": [
+            {"gid": "lg", "bbox": [0.1, 0.1, 0.2, 0.2], "editable": []},
+            {"gid": "ax", "bbox": [0, 0, 1, 1], "editable": []},
+        ],
+    }
+    assert cp.option_marks(man, [{"gid": "lg"}]) == {"aspect": 1.5, "box": [0.1, 0.1, 0.2, 0.2]}
+    assert cp.option_marks(man, [{"gid": "ax"}]) == {"aspect": 1.5}
+    assert cp.option_marks({}, [{"gid": "lg"}]) == {}
+
+
 def test_min_font_measures_drawn_text_not_legend_container():
     m = {
         "elements": [

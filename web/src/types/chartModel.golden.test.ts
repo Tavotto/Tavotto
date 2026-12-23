@@ -3,7 +3,7 @@
 import { createHash } from 'node:crypto'
 import { describe, expect, it } from 'vitest'
 import vectors from '../../../tests/golden/chart_model_vectors.json'
-import { digestOf, identityBytes, validateChartBinding, validateChartModel } from './chartModel'
+import { digestOf, floatGridRow, identityBytes, validateChartBinding, validateChartModel, type ChartModel } from './chartModel'
 
 const caseList = vectors.vectors as {
   name: string
@@ -11,6 +11,15 @@ const caseList = vectors.vectors as {
   binding: unknown
   expect: string
 }[]
+
+it('keeps worksheet doubles in the contour grid cell editor', () => {
+  const model = caseList.find(v => v.name === 'contour-grid-packed')!.model as ChartModel
+  const grid = model.dataset.grids!.g1
+  if (!grid.encoding) throw new Error('Expected packed worksheet grid')
+  const encoding = grid.encoding
+  expect(floatGridRow(grid.values[0], encoding)).toEqual([0.04, 0.3, 0.8])
+  expect(() => floatGridRow(grid.values[0], encoding, 2)).toThrow(RangeError)
+})
 
 describe('chart model golden vectors', () => {
   for (const v of caseList) {

@@ -5,6 +5,7 @@ from __future__ import annotations
 import csv
 import math
 import struct
+from functools import partial
 from pathlib import Path
 from statistics import linear_regression, mean, stdev
 
@@ -16,10 +17,14 @@ from tavotto.engine import (
     chartstacks,
     opju,
     originaxisstyle,
+    originboxstorage,
     origincategories,
     originchart,
     origincolumns,
+    originembedded,
+    origingroupmatrix,
     origingroupstyle,
+    originmatrix,
     originpack,
     originpolygon,
     originreplay,
@@ -46,7 +51,7 @@ def test_imported_pages_bind_existing_scene_nodes_and_replay(path):
     assert pages
     for name, selected in pages.items():
         if (path.name, name) in {
-            ("Climate.opju", "Graph4"),
+            ("3DMap.opju", "Graph1"),
             ("TerDensity.opju", "Graph1"),
             ("pColormapLine.opju", "Graph1"),
             ("PolarHeatmap.opju", "Graph1"),
@@ -67,7 +72,7 @@ def test_imported_pages_bind_existing_scene_nodes_and_replay(path):
         assert replay == imported, name
 
 
-@pytest.mark.parametrize("name", ["Gantt", "arrow"])
+@pytest.mark.parametrize("name", ["Gantt", "arrow", "raincloud"])
 def test_exchanged_axes_keep_both_bound_pens_without_a_layer_frame(name):
     raw = (FIXTURES / "originlab" / f"{name}.opju").read_bytes()
     _, current, _, _ = originchart.import_page(raw, ENGINE)
@@ -147,6 +152,49 @@ def test_new_origin_page_hashes_its_dataset_once(monkeypatch):
     assert len(datasets) == 1 and datasets[0] is model["dataset"]["columns"]
     chartmodel.validate_model(model)
     assert len(datasets) == 2  # A subsequent read must independently verify the stored digest.
+
+
+def test_distribution_box_overlay_owns_two_layers_bound_to_the_same_worksheet():
+    raw = (FIXTURES / "originlab/DistBoxData.opju").read_bytes()
+    (page, _, starts, stop), ids, records, _ = originchart.select_page(raw, None)
+    assert page == "Graph1" and len(starts) == 2
+    for index, (start, end) in enumerate(zip(starts, [starts[1], stop], strict=True)):
+        layer = opju.sparse(raw[start : opju.record_end(raw, start)], 0, 173)
+        assert opju.layer_bounds(layer) == (921, 421, 5667, 4304)
+        assert (layer[103], opju.uint16(layer, 171)) == [(0, 0), (6, 1)][index]
+        assert struct.unpack_from("<2d", layer, 15) == [(0.0, 4.5), (0.3, 4.8)][index]
+        series = [
+            opju.plot_columns(header, ids)[2:]
+            for header, _, _ in opju.plot_headers(raw, start, end)
+        ]
+        assert series == [(f"Book1_{c}", 0, 87) for c in "ABCD"]
+        assert all(records[key].labels.book == "Book1" for key, _, _ in series)
+        settings = [
+            obj
+            for obj, _, _ in opju.framed_prefixes(raw, start, end, 77)
+            if obj[70:77] == b"__BCO2\0"
+        ]
+        assert len(settings) == 1
+
+    # A string in an unrelated record, or a property tree cut off at the
+    # next page, cannot establish ownership for an unfamiliar header flag.
+    start = starts[1]
+    end = opju.record_end(raw, start)
+    size, body = opju.varint(raw, end + 3)
+    assert list(opju._layer_headers(raw, start, body + size)) == []
+    damaged = bytearray(raw)
+    damaged[body] = 0
+    assert start not in opju._layer_headers(damaged, start, stop)
+
+
+@pytest.mark.parametrize(("flag", "hidden_dim"), [(0x4F, "x"), (0x57, "y")])
+def test_exchanged_layer_masks_the_dimension_shown_in_viewer(flag, hidden_dim):
+    raw = bytearray((FIXTURES / "originlab/HorBox.opju").read_bytes())
+    start = originchart.select_page(raw, "Graph2")[0][2][0]
+    raw[start + 3] = flag
+    _, state, _, _ = originchart.import_page(raw, ENGINE, page="Graph2")
+    # 0x4F draws group labels A–E on the left. 0x57 draws 0–10 at the bottom.
+    assert state["model"]["axes"][0]["hidden_scales"] == [hidden_dim]
 
 
 def test_native_layer_bounds_preserve_large_positive_and_negative_coordinates():
@@ -1676,6 +1724,333 @@ def test_one_sided_native_errors_draw_only_the_referenced_half(monkeypatch):
             )
 
 
+def test_literal_tick_frames_from_native_matrix_roundtrip_in_a_column_graph():
+
+    matrix = (FIXTURES / "flights.opju").read_bytes()
+    graphs, _, _ = opju.read_graphs(matrix)
+    _, _, (start,), stop = graphs[0]
+    ticks = {}
+    originchart._texts(matrix, start, stop, {}, ticks)
+    assert ticks["y"][0].split() == "Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec".split()
+    assert ticks["x"][0].split() == [str(n) for n in range(1949, 1961)]
+    # Transfer the literal encoding (including its two newlines) to the matching
+    # real chart, then edit through its same native field and reopen the copy.
+    raw = (FIXTURES / "tips.opju").read_bytes()
+    fields = {}
+    originchart.import_page(raw, ENGINE, fields=fields)
+    span, _, _ = fields["axes_0.xticklabels_0", "text"]
+    source, padding, end = opju.indexed_text_frame(raw, span[0], span[1])
+    assert end == span[1]
+    token = source + padding
+    a, z = ticks["x"][1]
+    template = matrix[a:z]
+    assert template[:1] == b"\0" and template[5:6] == template[-1:] == b"\n"
+    literal = template[:1] + struct.pack("<I", len(token)) + template[5:6] + token + template[-1:]
+    copy = originwrite._assemble(raw, {span: literal})
+    _, _, base, _ = originchart.import_page(copy, ENGINE, fields=fields)
+    saved = originwrite.prepare(
+        copy,
+        fields,
+        {},
+        base,
+        base + [{"gid": "axes_0.xticklabels_0", "prop": "text", "value": "Thursday"}],
+    )
+    _, _, reopened, _ = originchart.import_page(saved, ENGINE, fields=fields)
+    assert [p["value"] for p in reopened if p["gid"].startswith("axes_0.xticklabels_")] == [
+        "Thursday",
+        "Fri",
+        "Sat",
+        "Sun",
+    ]
+    span, _, _ = fields["axes_0.xticklabels_0", "text"]
+    assert saved[span[0]] == 0
+
+
+def test_flights_matrix_keeps_the_data_coordinates_labels_and_native_fill_levels():
+    raw = (FIXTURES / "flights.opju").read_bytes()
+    _, chart, patches, omissions = originchart.import_page(raw, ENGINE)
+    # A saved date formatter precedes the two pens. Each major pen is explicit
+    # and each minor pen takes the 2.2-pt width of its own spine.
+    assert omissions == ["colorbar_style"]
+    axis = chart["model"]["axes"][0]
+    assert axis["minor_tick_length_ratio"] == {"x": 0.5, "y": 0.5}
+    assert {key: mark["width"] for key, mark in axis["tick_marks"].items()} == {
+        "x_major": 2.0,
+        "x_minor": 2.2,
+        "y_major": 2.0,
+        "y_minor": 2.2,
+    }
+    (image,) = chart["model"]["series"]
+    spec = image["image_spec"]
+    assert image["kind"] == "image" and spec["colorbar_title"] == "Passengers"
+    assert spec["extent"] == [0.5, 12.5, 0.5, 12.5]
+    assert spec["levels"] == pytest.approx([104 + i * (622 - 104) / 12 for i in range(13)])
+    assert spec["colors"] == [
+        "#440154",
+        "#482172",
+        "#423D84",
+        "#37588C",
+        "#2D6F8E",
+        "#24858D",
+        "#1E9A89",
+        "#2AB07E",
+        "#4FC369",
+        "#86D449",
+        "#C2DF22",
+        "#FDE724",
+    ]
+    grid = chart["model"]["dataset"]["grids"][image["grid"]]["values"]
+    labels = {(p["gid"], p["prop"]): p["value"] for p in patches}
+    assert labels["axes_0.xticks", "rotation"] == 90
+    with (FIXTURES / "flights.csv").open(newline="") as stream:
+        records = list(csv.DictReader(stream))
+    assert len(records) == 144
+    observed = {
+        (labels[f"axes_0.xticklabels_{x}", "text"], labels[f"axes_0.yticklabels_{y}", "text"]): v
+        for y, row in enumerate(grid)
+        for x, v in enumerate(row)
+    }
+    assert observed == {(r["year"], r["month"][:3]): int(r["passengers"]) for r in records}
+
+
+def test_heatmap_needs_the_referenced_matrix_object_and_an_enabled_fill():
+
+    raw = (FIXTURES / "flights.opju").read_bytes()
+    graphs, _, _ = opju.read_graphs(raw)
+    _, _, (start,), stop = graphs[0]
+    [(_, at, end)] = opju.plot_headers(raw, start, stop)
+    for offset, value in ((4, bytes([9, 0])), (19, bytes(1))):
+        copy = bytearray(raw)
+        record = copy[at:end]
+        originwrite._replace_sparse(record, offset, value)
+        copy[at:end] = record
+        with pytest.raises(opju.OriginFormatError, match="matrix plot"):
+            originchart.import_page(bytes(copy), ENGINE)
+
+
+def test_native_palette_respects_the_table_and_enclosing_record_lengths():
+
+    raw = (FIXTURES / "flights.opju").read_bytes()
+    fields = {}
+    _, chart, _, _ = originchart.import_page(raw, ENGINE, fields=fields)
+    span, table, _ = fields["series:plot1", "cmap"]
+    assert fields["colorbar:plot1", "cmap"] == fields["series:plot1", "cmap"]
+    _, start = opju.varint(raw, span[0])
+    body = opju.sparse(raw[start : span[1]], 0, table.expanded_size)
+    tag_size = table.length_fields[-1]
+    spec = chart["model"]["series"][0]["image_spec"]
+
+    def colors(raw):
+        return originmatrix.palette(opju.plot_settings(raw, 0, len(raw)))
+
+    def extension(buf):
+        packet = originwrite._literal_runs(buf)
+        return b"\0" + originwrite._varbytes(len(packet)) + packet
+
+    # The property list from OriginLab's Heatmap with Group stores a separate
+    # worksheet reference. Even a length-changing palette edit must leave it alone.
+    properties = (
+        bytes.fromhex("010b53595354454d0300ce0201d0020603")
+        + b"\x0b175|Book1_B\x0653|VM1\x0633|VM1\0\0\0\0"
+    )
+    prefix = originwrite._varbytes(len(properties)) + properties + b"\n"
+    separate = prefix + raw[slice(*span)]
+    initial, located = colors(separate)
+    assert located.span == (len(prefix), len(separate))
+    rewritten = originwrite._rewrite_palette(
+        separate,
+        located,
+        dict(
+            name="plasma",
+            colors=initial["colors"],
+            under="#112233",
+            over="#445566",
+        ),
+    )
+    replaced = separate[: located.span[0]] + rewritten
+    changed, _ = colors(replaced)
+    assert changed == {**initial, "palette": "plasma", "under": "#112233", "over": "#445566"}
+    assert replaced.startswith(prefix)
+    with pytest.raises(opju.OriginFormatError, match="property list"):
+        colors(prefix[:-1])
+
+    # The v118 child in a grouped heatmap follows a counted list of dataset
+    # bindings. Verify a relocation without relying on the v114 child's offset.
+    parent = table.length_fields[2] + 4
+    child = table.length_fields[3] + 4
+    bound = bytearray(body)
+    struct.pack_into("<H", bound, child + 4, 118)
+    bindings = struct.pack("<6I", 175, 4, 53, 2, 33, 2)
+    struct.pack_into("<II", bound, parent + 8, 4 + len(bindings), 3)
+    for pos in table.length_fields[:3]:
+        size = struct.unpack_from("<I", bound, pos)[0]
+        struct.pack_into("<I", bound, pos, size + len(bindings))
+    bound[parent + 16 : parent + 16] = bindings
+    packet = extension(bound)
+    _, table118 = colors(packet)
+    rewrite = originwrite._rewrite_palette(
+        packet,
+        table118,
+        dict(name="plasma", colors=initial["colors"], under="#112233", over="#445566"),
+    )
+    assert colors(b"\0" + rewrite)[0] == changed
+    struct.pack_into("<I", bound, parent + 12, 4)
+    packet = extension(bound)
+    _, inconsistent = colors(packet)
+    assert not inconsistent.length_fields
+
+    # A damaged parent still allows reading the palette. Changing the filename
+    # length would invalidate that parent, so the native copy must fail.
+    corrupt = bytearray(body)
+    struct.pack_into("<I", corrupt, table.length_fields[1], 0)
+    packet = extension(corrupt)
+    values, actual = colors(packet)
+    assert values["colors"] == spec["colors"]
+    with pytest.raises(opju.OriginFormatError, match="palette container"):
+        originwrite._rewrite_palette(
+            packet, actual, dict(name="plasma", colors=values["colors"], under="none", over="none")
+        )
+    # Unrelated bytes beyond the tagged object cannot supply missing colour rows.
+    corrupt = bytearray(body)
+    struct.pack_into("<I", corrupt, tag_size, 64)
+    packet = extension(corrupt)
+    with pytest.raises(opju.OriginFormatError, match="colour intervals"):
+        colors(packet)
+
+
+def test_box_statistics_and_raw_points_match_the_saved_page():
+    from PIL import Image
+
+    raw = (FIXTURES / "penguins_box.opju").read_bytes()
+    _, chart, patches, omissions = originchart.import_page(raw, ENGINE)
+    model = chart["model"]
+    by_id = {s["id"]: s for s in model["series"]}
+    columns = model["dataset"]["columns"]
+    axis = model["axes"][0]
+    assert axis["ylabel"] == "Body mass (g)" and omissions == ["box_layout"]
+    labels = {(e["gid"], e["prop"]): e["value"] for e in patches}
+    assert labels["axes_0.ylabel", "weight"] == "bold"
+    assert labels["axes_0.ylabel", "fontfamily"] == "Arial"
+    with (FIXTURES / "penguins.csv").open(newline="") as f:
+        observations = list(csv.DictReader(f))
+    # Compare the actual encoded coordinates with a separate OriginPro PNG.
+    # Sampling all five horizontal lines catches a misplaced edge or whisker.
+    with Image.open(FIXTURES / "penguins_box.png") as picture:
+        image = picture.convert("RGB")
+    ((_, page, _, _),), _, _ = opju.read_graphs(raw)
+    scale = image.width / (opju.uint16(page, 35) * 72 / opju.uint16(page, 87))
+    left, top, width, height = axis["rect"]
+    for i, group in enumerate(("Adelie", "Chinstrap", "Gentoo"), 1):
+        sid = f"plot{i}"
+        assert labels[f"axes_0.xticklabels_{i - 1}", "text"] == group
+        scatter = by_id[sid + "_observations"]
+        ys, xs = columns[scatter["y"]], columns[scatter["x"]]
+        actual = [
+            float(row["body_mass_g"])
+            for row in observations
+            if row["species"] == group and row["body_mass_g"] not in ("NA", "")
+        ]
+        assert ys == actual
+        assert len(xs) == len(ys) and min(xs) < i < max(xs)
+        box, median = by_id[sid], by_id[sid + "_median"]
+        lower, upper = by_id[sid + "_lower"], by_id[sid + "_upper"]
+        positions = [columns[s["y"]][1] for s in (upper, box, median)]
+        positions.extend((columns[box["y2"]][0], columns[lower["y"]][1]))
+        cx = round(scale * (left + (i - 0.5) * width / 3))
+        for value in positions:
+            cy = round(scale * (top + (6500 - value) * height / 4000))
+            assert (
+                max(
+                    sum(max(image.getpixel((x, row))) < 64 for x in range(cx - 95, cx + 96))
+                    for row in range(cy - 2, cy + 3)
+                )
+                >= 50
+            )
+        assert columns[box["x"]] == [i - 0.25, i + 0.25]
+        assert scatter["style"]["markeredgewidth"] == 0
+
+
+def test_box_observation_edits_update_only_the_owning_native_statistics():
+
+    raw = (FIXTURES / "penguins_box.opju").read_bytes()
+
+    def open_bins(project):
+        layout = {}
+        _, state, _, _ = originchart.import_page(project, ENGINE, fields={}, layout=layout)
+        return state["model"]["dataset"], layout, dict(layout["box_histograms"])
+
+    before, layout, original = open_bins(raw)
+    columns = before["columns"]
+    edits = {"Book2_A": [6450, 2510, *columns["Book2_A"][2:]]}
+    after = {"columns": {**columns, **edits, "plot1_lower": [3350, 2510, 2510, 2510]}}
+    # Previously the Viewer displayed 341/342 observations after just the
+    # first edit. One edit is above the stored bins and one is below them.
+    copy = originwrite._assemble(raw, originworksheet.changes(raw, before, after, layout))
+    restored, _, bins = open_bins(copy)
+    assert restored == after
+    lo, hi, step, count = struct.unpack_from("<3dI", bins["Book2_A"].histogram)
+    assert (lo, hi, step, count) == (2400, 6600, 200, 21)
+    stats = bins["Book2_A"].stats
+    descriptive_length = struct.unpack_from("<I", stats, 8)[0]
+    count_pos = 12 + descriptive_length
+    assert struct.unpack_from("<I", stats, count_pos)[0] == count * 4
+    counts = struct.unpack_from(f"<{count}I", stats, count_pos + 4)
+    assert counts == tuple(
+        sum(edge <= x < edge + step for x in edits["Book2_A"])
+        for edge in range(int(lo), int(hi), int(step))
+    )
+    for key in ("Book2_B", "Book2_C"):
+        assert bins[key].root == original[key].root
+
+    # An older copy already contains the edited cell but still has the old
+    # bins. The next edit to its observations repairs its stored counts too.
+    rec, _ = layout["worksheet_views"]["Book2_A"]
+    span, data = originworksheet._rewrite_column(raw, rec, {0: 6450})
+    stale = originwrite._assemble(raw, {span: data})
+    prior, old_layout, _ = open_bins(stale)
+    fixed = originwrite._assemble(stale, originworksheet.changes(stale, prior, after, old_layout))
+    assert open_bins(fixed)[2]["Book2_A"].root == bins["Book2_A"].root
+    with pytest.raises(opju.OriginFormatError, match="bin budget"):
+        original["Book2_A"].update_bins(columns["Book2_A"], [1e300, *columns["Book2_A"][1:]])
+
+
+def test_box_uses_the_displayed_median_and_honours_its_visibility():
+
+    raw = (FIXTURES / "penguins_box.opju").read_bytes()
+    ((_, _, (start,), stop),), _, _ = opju.read_graphs(raw)
+    _, _, end = next(opju.plot_headers(raw, start, stop))
+    n, pos = opju.varint(raw, end)
+    settings = pos + n + 1
+    n, pos = opju.varint(raw, settings)
+    limit = pos + n
+    _, body = opju.varint(raw, limit + 1)
+    # This independent field probe used the free Viewer's median-only control.
+    changed = bytearray(raw)
+    assert struct.unpack_from("<d", changed, body + 336)[0] == 3700
+    struct.pack_into("<d", changed, body + 336, 3850)
+    _, chart, _, _ = originchart.import_page(bytes(changed), ENGINE)
+    cols = chart["model"]["dataset"]["columns"]
+    assert cols["plot1_median"] == [3850, 3850] and cols["plot1_q3"] == [4000, 4000]
+    assert not any("box_summary" in sr for sr in chart["model"]["series"])
+
+    packet = raw[pos:limit]
+    buf = opju.sparse(packet, 0, list(opju.sparse_tokens(packet))[-1][3])
+    buf[244] &= ~16
+    encoded = originwrite._literal_runs(buf)
+    changed = originwrite._assemble(
+        raw, {(settings, limit): originwrite._varbytes(len(encoded)) + encoded}
+    )
+    _, chart, _, _ = originchart.import_page(changed, ENGINE)
+    ids = {s["id"] for s in chart["model"]["series"]}
+    assert "plot1_median" not in ids and "plot2_median" in ids and "plot1_observations" in ids
+
+    # An incomplete statistics section must not read from the next DataPlot.
+    changed = bytearray(raw)
+    struct.pack_into("<I", changed, body + 124, 0xFFFFFF00)
+    with pytest.raises(opju.OriginFormatError, match="statistics length"):
+        originchart.import_page(bytes(changed), ENGINE)
+
+
 def _box_layer_settings(raw):
 
     ((_, _, (start,), stop),), _, _ = opju.read_graphs(raw)
@@ -1696,6 +2071,42 @@ def _box_layer_settings(raw):
         return originwrite._assemble(raw, {(frame, at + packed): new})
 
     return cfg, change
+
+
+def test_box_layer_settings_are_read_from_the_selected_graph():
+    raw = (FIXTURES / "penguins_box.opju").read_bytes()
+    cfg, change = _box_layer_settings(raw)
+    assert (
+        originchart.import_page(change(cfg), ENGINE)[1] == originchart.import_page(raw, ENGINE)[1]
+    )
+    cfg[13] = 0
+    with pytest.raises(opju.OriginFormatError, match="box layer drawing mode"):
+        originchart.import_page(change(cfg), ENGINE)
+
+
+def test_horizontal_box_stroke_length_is_independent_of_group_box_height():
+
+    raw = (FIXTURES / "originlab/BarStick.opju").read_bytes()
+    cfg, change = _box_layer_settings(raw)
+    struct.pack_into("<I", cfg, 88, 25)
+    shorter = change(cfg)
+    ((_, _, (start,), stop),), _, _ = opju.read_graphs(raw)
+    _, at, end = next(opju.plot_headers(raw, start, stop))
+    header = bytearray(raw[at:end])
+    originwrite._replace_sparse(header, 20, bytes([25]), allow_resize=True)
+    frame, _ = opju.record_frame(raw, at)
+    narrower = originwrite._assemble(
+        raw, {(frame, end): b"\x80" + opju.encode_varint(len(header)) + header}
+    )
+    for source, stroke, half_box in ((raw, 0.4, 0.2), (shorter, 0.2, 0.2), (narrower, 0.4, 0.1)):
+        _, chart, _, _ = originchart.import_page(source, ENGINE)
+        model = chart["model"]
+        boxes, *events = model["series"]
+        assert model["dataset"]["columns"][boxes["region"]["radius_y"]] == [half_box] * 5
+        assert [sr["event_span"] for sr in events] == [{"axis": "y", "length": stroke}] * 5
+    struct.pack_into("<I", cfg, 88, 257)
+    with pytest.raises(opju.OriginFormatError, match="horizontal box spacing"):
+        originchart.import_page(change(cfg), ENGINE)
 
 
 def test_lz4_object_bounds_overlapping_matches_and_invalid_offsets():
@@ -1824,9 +2235,26 @@ def test_automatic_title_keeps_first_plots_worksheet_column_when_other_header_ch
         assert "caption_defaults" not in notes
 
 
+def test_implicit_x_title_in_a_mixed_layer_keeps_its_first_plots_row_source():
+    raw = (FIXTURES / "originlab/BeAfBar.opju").read_bytes()
+    _, chart, _, notes = originchart.import_page(raw, ENGINE)
+    first, second, inset = chart["model"]["axes"]
+    assert first["ylabel"] == second["ylabel"] == "Student"
+    # The first two plots in the inset use implicit row positions. The two
+    # later scatter overlays have worksheet X columns of their own.
+    assert inset["xlabel"] == "% (?X)"
+    assert inset["axis_label_links"] == {
+        "y": dict(column="Book1_E@2", fallback="E", include_unit=True, prefer_comment=False)
+    }
+    assert not {"unresolved_caption", "caption_defaults"}.intersection(notes)
+
+
 @pytest.mark.parametrize(
     ("name", "page", "columns"),
     [
+        ("HorBox", "Graph2", [{"x": "Book1_A"}]),
+        ("IShape", "Graph1", [{"y": "Book1_A"}]),
+        ("ViolinSplitConf", "Graph1", [{"y": "Book1_A@2"}, {"y": "Book1_B@2"}]),
         ("StackedColMultiP", "Graph1", [{"x": "Book1_A@2", "y": "Book1_B@2"}]),
     ],
 )
@@ -1845,6 +2273,10 @@ def test_automatic_titles_keep_their_plotted_header_in_each_layer(name, page, co
 @pytest.mark.parametrize(
     ("name", "page", "index", "dim", "column", "baseline"),
     [
+        ("HorBox", "Graph2", 0, "x", "A", 4625),
+        ("BeAfBar", "Graph1", 2, "y", "E", 2391),
+        ("ViolinSplitConf", "Graph1", 0, "y", "A", 767),
+        ("ViolinSplitConf", "Graph1", 1, "y", "B", 933),
         ("StackedColMultiP", "Graph1", 0, "y", "B", 961),
     ],
 )
@@ -1876,6 +2308,24 @@ def test_shown_worksheet_title_baseline_matches_viewer(name, page, index, dim, c
     # to the baseline, independent of the width of the substituted typeface.
     normal = "y" if dim == "x" else "x"
     assert float(title.get(normal)) == pytest.approx(baseline * 72 / 600, abs=0.6)
+
+
+def test_tick_caption_edits_require_the_original_locator_and_consistent_owners():
+    raw = (FIXTURES / "originlab/DistBoxData.opju").read_bytes()
+    _, chart, defaults, _ = originchart.import_page(raw, ENGINE)
+    model = chart["model"]
+    edit = dict(gid="axes_0.yticklabels_0", prop="text", value="Batch A")
+    metadata, rest = chartmodel.resolve_tick_captions(model, [*defaults, edit])
+    assert metadata["Book1_A"]["label"] == "Batch A" and rest == defaults
+    assert "column_metadata" not in model
+    for axis in model["axes"]:
+        assert chartmodel.axis_label(axis, "x", metadata) == "Batch A"
+    changed = [*defaults, edit, dict(gid="axes_0.yticks", prop="major_values", value=[2, 3, 4])]
+    assert chartmodel.resolve_tick_captions(model, changed) == ({}, changed)
+    with pytest.raises(chartmodel.ChartModelError, match="conflicting names"):
+        chartmodel.resolve_tick_captions(
+            model, [*defaults, edit, dict(edit, gid="axes_1.yticklabels_0", value="Other")]
+        )
 
 
 def test_qualified_legend_reads_the_second_plot_in_the_other_layer():
@@ -2261,6 +2711,285 @@ def test_native_inherited_point_size_is_disclosed_and_can_be_replaced():
     assert "text_appearance" not in notices
 
 
+def _virtual_matrix_packets(selection, version=0x10004):
+
+    uid, sheet = 246, 83
+    group = bytearray(258)
+    struct.pack_into("<7I", group, 0, 0x11111127, 0x10000, uid, 12, sheet, sheet, sheet)
+    struct.pack_into("<II", group, 52, 0x11111133, 0x10005)
+    struct.pack_into("<I", group, 65, 3)
+    for offset, bounds, role in zip((69, 132, 195), selection, b"XYZ", strict=True):
+        struct.pack_into("<II4iIBB", group, offset, 0x11111134, 0x10005, *bounds, 2, role, 0)
+    native_range = b"\x01\x27\xc0\x11\x09" + group[4:13] + originwrite._literal_runs(group[13:])
+    identity = struct.pack("<5I", 0x11111150, version, 1, 0, uid)
+    compressed = b"\xf0\x05" + identity
+    payload = (
+        origingroupmatrix._VIRTUAL
+        + struct.pack("<HI", len(compressed) + 4, len(identity))
+        + compressed
+        + b"\0"
+    )
+    vm = b"\x05\x01" + bytes(8) + opju.encode_varint(len(payload)) + payload + b"\n\0\0\0"
+    return vm, native_range
+
+
+def test_virtual_matrix_range_identity_and_named_dataset_links():
+
+    selection = [(-4, 2, -4, 5), (0, 0, 3, 0), (0, 2, 3, 5)]
+    vm, native_range = _virtual_matrix_packets(selection)
+    rec = opju.ColumnRecord(0, len(vm), 16, 16, 0, 0, False, None)
+    assert origingroupmatrix._ranges(vm + native_range, rec) == (83, selection)
+    with pytest.raises(opju.OriginFormatError, match="identity"):
+        origingroupmatrix._ranges(vm + native_range * 2, rec)
+    with pytest.raises(opju.OriginFormatError):
+        origingroupmatrix._ranges(vm + native_range[:-127], rec)
+    with pytest.raises(opju.OriginFormatError, match="identity"):
+        origingroupmatrix._ranges(
+            vm.replace(struct.pack("<I", 246), struct.pack("<I", 247)) + native_range, rec
+        )
+
+    links = {33: "VM", 53: "VM", 175: "Data_B"}
+    props = origingroupmatrix._LINK_LIST + b"\x03\x0533|VM\x0553|VM\x0a175|Data_B" + bytes(4)
+    good = bytes([len(props)]) + props + b"\n"
+    origingroupmatrix._check_link_names(good, 0, len(good), links)
+    with pytest.raises(opju.OriginFormatError, match="dataset IDs"):
+        origingroupmatrix._check_link_names(good.replace(b"Data_B", b"Data_A"), 0, len(good), links)
+
+
+def test_group_gap_tracks_both_zoom_dimensions_and_frame_size():
+    from matplotlib.figure import Figure
+
+    from tavotto.engine import chartcells
+
+    ax = Figure(figsize=(6, 4)).add_axes([0.1, 0.1, 0.8, 0.8])
+    ax.set(xlim=(0, 4), ylim=(0, 2))
+    cells = chartcells.draw(
+        ax,
+        [[1, 2, 3, 4], [5, 6, 7, 8]],
+        [0, 4, 2, 0],
+        {"x": ["A", "A", "B", "B"], "y": [1, 2], "gap_fraction": 0.10},
+        None,
+        None,
+        {},
+    )
+    for xlim, ylim, width in [
+        ((0, 4), (0, 2), 0.8),
+        ((1, 3), (2, 0), 0.8),
+        ((4, 0), (0.5, 1.5), 0.65),
+    ]:
+        ax.set_xlim(*xlim)
+        ax.set_ylim(*ylim)
+        ax.set_position([0.1, 0.1, width, 0.8])
+        vertices = [p.vertices for p in cells.get_paths()]
+        assert vertices[0][2, 0] == vertices[1][0, 0]
+        left, right = ax.transData.transform([vertices[1][2], vertices[2][0]])
+        upper, lower = ax.transData.transform([vertices[0][1], vertices[4][0]])
+        assert abs(right[0] - left[0]) == pytest.approx(abs(upper[1] - lower[1]))
+        assert sorted((v[0, 1] + v[1, 1]) / 2 for v in vertices[::4]) == pytest.approx(
+            ax.get_yticks()
+        )
+    assert list(cells.get_array()) == list(range(1, 9))
+
+
+def test_named_grouped_heatmap_follows_its_active_virtual_matrix():
+    raw = (FIXTURES / "originlab/HeatmapGroup.opju").read_bytes()
+    # The unused VM2 also has coordinate series in this project.
+    for data in (raw, raw.replace(b"VM2.sub(x)", b"VM9.sub(x)")):
+        layout = {}
+        _, chart, defaults, _ = originchart.import_page(data, ENGINE, fields={}, layout=layout)
+        model = chart["model"]
+        spec = model["series"][0]["image_spec"]
+        groups = spec["cell_groups"]
+        cols = model["dataset"]["columns"]
+        assert cols[groups["label_columns"]["x"]] == [
+            "ki_1",
+            "ki_2",
+            "ki_3",
+            "col_1",
+            "col_2",
+            "col_3",
+            "hip_1",
+            "hip_2",
+        ]
+        assert cols[groups["label_columns"]["y"]] == [
+            "ss_1",
+            "ss_2",
+            "bc_1",
+            "bc_2",
+            "ch_1",
+            "ch_2",
+        ]
+        assert cols[groups["x"]] == ["ki"] * 3 + ["col"] * 3 + ["hip"] * 2
+        assert cols[groups["y"]] == ["ss", "ss", "bc", "bc", "ch", "ch"]
+        assert [rec.labels.short for rec, _, _ in layout["grid_sources"]["grid1"]] == list(
+            "CDEFGHIJ"
+        )
+        assert spec["colorbar_ticks"] == spec["levels"][::10]
+        # Origin Viewer's Graph1 metafile places the 100-swatch scale here, in points.
+        assert spec["colorbar_rect"] == pytest.approx([561.24, 35.4, 29.76, 352.92])
+        assert spec["colorbar_extend"] == "neither"
+        props = {(p["gid"], p["prop"]): p["value"] for p in defaults}
+        assert props["axes_1.colorbar", "tick_fontsize"] == 14
+        assert props.get(("axes_0.xticks", "rotation"), 0) == 0
+    with pytest.raises(opju.OriginFormatError, match="virtual matrix coordinate series"):
+        originchart.import_page(raw.replace(b"VM1.sub(x)", b"VM2.sub(x)"), ENGINE)
+
+
+@pytest.mark.parametrize("edge, lengths", [(3, (8, 24)), (5, (24, 8))])
+def test_named_matrix_tick_lengths_follow_the_visible_edge(edge, lengths):
+
+    raw = (FIXTURES / "originlab/HeatmapGroup.opju").read_bytes()
+    fields, layout = {}, {}
+    originchart.import_page(raw, ENGINE, fields=fields, layout=layout)
+    frames = layout["axis_frames"]
+    # The Viewer moves only the Y labels for the near perturbation and only
+    # the X labels for the far perturbation. Both source lengths start at 8 pt.
+    assert fields["axes_0.xticks", "length"][0] == frames[5][1:]
+    assert fields["axes_0.yticks", "length"][0] == frames[9][1:]
+    changes = {}
+    for dim in (0, 6):
+        _, start, end = frames[dim + edge]
+        record = bytearray(raw[start:end])
+        originwrite._replace_sparse(record, 74, struct.pack("<H", 240), allow_resize=True)
+        changes[start, end] = record
+    _, _, defaults, _ = originchart.import_page(originwrite._assemble(raw, changes), ENGINE)
+    props = {(p["gid"], p["prop"]): p["value"] for p in defaults}
+    assert tuple(props["axes_0." + dim + "ticks", "length"] for dim in "xy") == lengths
+
+
+@pytest.mark.parametrize("contour", [False, True])
+def test_virtual_matrix_resolves_the_selected_worksheet_and_row_range(monkeypatch, contour):
+    from dataclasses import replace
+
+    # Build a virtual plot over rows 2..5. Column and record order differ and
+    # another sheet has a column in the same slot. Only the native links identify Z.
+    rows, headers = (1, 0, 4, 0), (-4, 2, -4, 3)
+    selection = [rows, headers] if contour else [headers, rows]
+    vm, ranges = _virtual_matrix_packets(
+        [*selection, (1, 2, 4, 3)], 0x10003 if contour else 0x10004
+    )
+    raw = bytearray(vm + ranges)
+    records = {"VM": opju.ColumnRecord(0, len(vm), 8, 8, 0, 0, False, None)}
+
+    def add_column(key, sheet, slot, values, labels):
+        start = len(raw)
+        raw.extend(b"\x05\x05")
+        for val in values:
+            raw.extend(b"\x01\x50" + struct.pack("<d", val))
+        raw.extend(bytes(4))
+        end = len(raw)
+        packet = originwrite._literal_runs(labels.encode() + b"\0")
+        raw.extend(b"\0" + originwrite._varbytes(len(packet)) + packet + b"\n")
+        header = opju.WorksheetHeader("Data", f"Sheet{sheet}", key, end, len(raw), sheet, slot)
+        records[key] = opju.ColumnRecord(start, end, 5, 5, 8, 0, False, None, header)
+
+    add_column("Data_B", 83, 1, [9, 1, 1, 2, 2], "")
+    add_column("Data_D", 83, 3, [0, 1, 2, 3, 4], "2\r\n\r\nright")
+    add_column("Other", 84, 2, [0, 6, 6, 6, 6], "1\r\n\r\nwrong")
+    add_column("Data_A", 83, 0, [0, 1, 2, 4, 8] if contour else [0, 1, 2, 3, 4], "")
+    add_column("Data_C", 83, 2, [0, 11, 12, 13, 14], "1\r\n\r\nleft")
+    start = len(raw)
+    props = origingroupmatrix._LINK_LIST + b"\x03\x0533|VM\x0553|VM\x0a175|Data_B" + bytes(4)
+    raw.extend(bytes([len(props)]) + props + b"\n")
+
+    flights = (FIXTURES / "flights.opju").read_bytes()
+    [(_, _, [layer], stop)] = opju.read_graphs(flights)[0]
+    [(_, _, end)] = opju.plot_headers(flights, layer, stop)
+    settings = opju.plot_settings(flights, end, stop)
+    _, table = originmatrix.palette(settings)
+    _, body = settings
+    parent, child = (v + 4 for v in table.length_fields[2:4])
+    links = struct.pack("<6I", 33, 1, 53, 1, 175, 2)
+    struct.pack_into("<II", body, parent + 8, 4 + len(links), 3)
+    struct.pack_into("<I", body, child + 4, 0x10076)
+    body[child + 92 : child + 103] = bytes.fromhex("08030f0014002004010311")
+    for pos in table.length_fields[:3]:
+        size = struct.unpack_from("<I", body, pos)[0]
+        struct.pack_into("<I", body, pos, size + len(links))
+    body[parent + 16 : parent + 16] = links
+    encoded = originwrite._literal_runs(body)
+    raw.extend(originwrite._varbytes(len(encoded)) + encoded)
+    plot = bytearray(519)
+    struct.pack_into("<H", plot, 4, 1)
+    struct.pack_into("<II", plot, 7, 0, 8)
+    plot[38], plot[76] = 0x60, 226 if contour else 105
+    if contour:
+        plot[17:21] = bytes.fromhex("8100c000")
+
+    def decode(data, sources=None):
+        data = bytes(data)
+        return origingroupmatrix.read_virtual(
+            data,
+            start,
+            len(data),
+            (plot, 0, start),
+            {2: "Data_B"},
+            records,
+            read_colorbar=partial(originmatrix.read_colorbar, data, start, len(data), None),
+            grid_sources=sources,
+        )
+
+    sources = []
+    (values, spec, table, scale), y_column = decode(raw, sources)
+    if contour:
+        assert y_column is None
+        assert values == [[11, 12, 13, 14], [1, 2, 3, 4]]
+        assert spec["contour_axes"] == [[1, 2, 4, 8], [1, 2]]
+        assert spec["extent"] == [1, 8, 1, 2]
+    else:
+        assert y_column == "Data_A"
+        assert values == [[11, 1], [12, 2], [13, 3], [14, 4]]
+
+    # Two grid cells in different worksheet columns; row one is outside this range.
+    def dataset(rows):
+        return {"columns": {}, "grids": {"g": {"values": rows}}}
+
+    changed = [row[:] for row in values]
+    changed[0][0], changed[-1][-2 if contour else -1] = 91, 92
+    replacements = originworksheet.changes(
+        bytes(raw), dataset(values), dataset(changed), {"grid_sources": {"g": sources}}
+    )
+    for key, expected in [
+        ("Data_C", [0, 91, 12, 13, 14]),
+        ("Data_D", [0, 1, 2, 92, 4] if contour else [0, 1, 2, 3, 92]),
+    ]:
+        record = records[key]
+        (begin, end), data = next((k, v) for k, v in replacements.items() if k[0] == record.start)
+        column = bytes(raw[record.start : begin]) + data + bytes(raw[end : record.end])
+        new_record = replace(record, start=0, end=len(column))
+        assert opju._column(column, new_record, 5) == expected
+    assert len(replacements) == 2
+    with pytest.raises(opju.OriginFormatError, match="original cell grid"):
+        originworksheet.changes(
+            bytes(raw), dataset(values), dataset(changed[1:]), {"grid_sources": {"g": sources}}
+        )
+    assert scale is None
+    assert table.count == len(spec["colors"])
+    if contour:
+        plot[17] = 0
+        with pytest.raises(opju.OriginFormatError, match="virtual contour"):
+            decode(raw)
+        plot[17] = 0x81
+    else:
+        assert spec["extent"] == [0.5, 2.5, 0.5, 4.5]
+        assert spec["cell_groups"] == {
+            "x": ["left", "right"],
+            "y": [1, 1, 2, 2],
+            "gap_fraction": 0.15,
+        }
+        with pytest.raises(opju.OriginFormatError, match="dataset IDs"):
+            decode(raw.replace(b"175|Data_B", b"175|Data_C"))
+        with monkeypatch.context() as limits:
+            limits.setattr(opju, "MAX_JSON_NODES", 16)
+            with pytest.raises(opju.OriginFormatError, match="budget"):
+                decode(raw)
+    records["Data_C"] = replace(
+        records["Data_C"], labels=replace(records["Data_C"].labels, sheet_uid=85)
+    )
+    with pytest.raises(opju.OriginFormatError, match="worksheet columns"):
+        decode(raw)
+
+
 def test_native_end_label_rename_preserves_selector_and_nested_extent():
     from tavotto.engine import originplotlabel, originwrite
 
@@ -2641,6 +3370,17 @@ def test_incomplete_native_column_layout_fails_during_import():
         originchart.import_page(changed, ENGINE)
 
 
+def test_variable_column_binding_requires_agreement_between_worksheet_name_and_id():
+    raw = (FIXTURES / "originlab/VarHist.opju").read_bytes()
+    (name, _, (layer,), stop), _, _, _ = originchart.select_page(raw, None)
+    _, _, end = next(opju.plot_headers(raw, layer, stop))
+    length, begin = opju.varint(raw, end)
+    pos = raw.index(b"39|Book1_F@2", begin, begin + length)
+    changed = raw[:pos] + b"39|Book1_A@2" + raw[pos + 12 :]
+    with pytest.raises(opju.OriginFormatError, match="differs from its worksheet reference"):
+        originchart.import_page(changed, ENGINE, page=name)
+
+
 def test_category_column_capacity_can_match_a_numeric_storage_width():
 
     data = (FIXTURES / "originlab/RngLabelsHisto.opju").read_bytes()
@@ -2835,6 +3575,91 @@ def test_signed_column_palette_requires_an_active_well_framed_fill_list(field, v
         originbarcolors.signed_fill(changed, begin, end + len(changed) - len(raw))
 
 
+def test_box_summary_rebuilds_even_if_every_observation_stays_in_its_previous_bin():
+
+    raw = (FIXTURES / "penguins_box.opju").read_bytes()
+    for shift in (0, 1):
+        layout = {}
+        _, chart, _, _ = originchart.import_page(raw, ENGINE, fields={}, layout=layout)
+        before = chart["model"]["dataset"]
+        old = before["columns"]
+        # The 68 observations make p25/p50/p75 fall exactly on empirical
+        # steps. Each expected midpoint separates averaging from nearest rank.
+        values = [3601 + shift + i for i in range(68)]
+        q1, median, q3 = (k + shift for k in (3617.5, 3634.5, 3651.5))
+        new = {
+            **old,
+            "Book2_B": values,
+            "plot2_q1": [q1] * 2,
+            "plot2_q3": [q3] * 2,
+            "plot2_median": [median] * 2,
+            "plot2_lower": [q1] + [values[0]] * 3,
+            "plot2_upper": [q3] + [values[-1]] * 3,
+        }
+        after = {"columns": new}
+        if shift:
+            with pytest.raises(opju.OriginFormatError, match="summary does not match"):
+                originworksheet.changes(
+                    raw, before, {"columns": {**new, "plot2_median": [999, 999]}}, layout
+                )
+        raw = originwrite._assemble(raw, originworksheet.changes(raw, before, after, layout))
+        updated = {}
+        _, restored, _, _ = originchart.import_page(raw, ENGINE, fields={}, layout=updated)
+        assert restored["model"]["dataset"] == after
+        previous = dict(layout["box_histograms"])["Book2_B"]
+        current = dict(updated["box_histograms"])["Book2_B"]
+        assert previous.stats != current.stats
+        if shift:
+            assert previous.histogram == current.histogram
+        count, low, high, total, mean, sd, se, left, right = struct.unpack_from(
+            "<Q8d", current.stats, 12
+        )
+        assert (count, low, high, total, mean) == (68, values[0], values[-1], sum(values), median)
+        assert sd == pytest.approx((68 * 69 / 12) ** 0.5)
+        assert se == pytest.approx(sd / 68**0.5)
+        assert (left, right) == pytest.approx(
+            (mean - 1.9960083540253 * se, mean + 1.9960083540253 * se)
+        )
+
+
+def test_box_mean_uses_the_native_result_until_its_worksheet_is_edited():
+    import statistics
+
+    from matplotlib.figure import Figure
+
+    from tavotto.engine import chartmeanmarkers, originbox
+
+    raw = (FIXTURES / "penguins_box.opju").read_bytes()
+    ((_, _, (start,), stop),), _, _ = opju.read_graphs(raw)
+    _, _, curve_end = next(opju.plot_headers(raw, start, stop))
+    _, result = originbox._results(raw, curve_end, stop, 0x72)
+    description, _ = originbox.originboxstorage.section(result.stats, 8)
+    offset = raw.index(bytes(description), result.frame, result.end)
+    edited = bytearray(raw)
+    # Independently changing only this double moves the first square in the
+    # official Viewer, while all 151 observations stay at their original Y.
+    struct.pack_into("<d", edited, offset + 32, 3400)
+    _, chart, _, _ = originchart.import_page(bytes(edited), ENGINE)
+    model = chart["model"]
+    guide = model["axes"][0]["mean_markers"]
+    columns = model["dataset"]["columns"]
+    ax = Figure().subplots()
+    owners = {
+        "series:" + s["edge_series"]: [ax.fill_between([0, 1], [0, 0], [1, 1], edgecolor="black")]
+        for s in guide["samples"]
+    }
+
+    def centres():
+        return [
+            line.get_ydata()[0] for line, _ in chartmeanmarkers.draw(ax, guide, columns, owners, 1)
+        ]
+
+    original = centres()
+    assert original[0] == 3400 and statistics.mean(columns["Book2_A"]) != 3400
+    columns["Book2_A"][0] += 75
+    assert centres() == [statistics.mean(columns["Book2_A"]), *original[1:]]
+
+
 def test_secondary_x_title_follows_unplotted_worksheet_column_long_name():
     raw = (FIXTURES / "originlab/YSharedDoubleX.opju").read_bytes()
     column = originchart.select_page(raw, None)[2]["Book1_B"]
@@ -2922,6 +3747,149 @@ def _group_ticks(model, patches):
         chartmodel.caption_part(item, model.get("column_metadata", {}))
         for item in model["axes"][0]["row_tick_labels"]["x"]
     ]
+
+
+def test_i_shaped_boxes_bind_the_observations_and_saved_marks_separately():
+
+    raw = (FIXTURES / "originlab/IShape.opju").read_bytes()
+    _, chart, overrides, omissions = originchart.import_page(raw, ENGINE)
+    model = chart["model"]
+    columns = model["dataset"]["columns"]
+    samples = [sr for sr in model["series"] if "stored_box_summary" in sr]
+    assert [sr["y"] for sr in samples] == [f"Book1_{key}" for key in "ABCDE"]
+    assert [len(columns[sr["y"]]) for sr in samples] == [93] * 5
+    assert "stored_box_statistics" not in omissions
+    assert all(
+        s["stored_box_summary"]["calculation"]
+        == {"quantiles": "averaged_inverted_cdf", "whiskers": "min_max"}
+        for s in samples
+    )
+    assert _group_ticks(model, overrides) == list("ABCDE")
+    saved = {
+        role: columns[key]
+        for role, key in samples[0]["stored_box_summary"].items()
+        if role not in ("positions", "calculation")
+    }
+    # The independent Viewer emits the spine from Y=33 to 76 and separate
+    # horizontal strokes at 46, 54 and 63. The mean is a distinct square.
+    assert saved["quartiles"] == [46, 54, 63]
+    assert saved["whiskers"] == saved["extrema"] == saved["percentiles"] == [33, 76]
+    assert saved["mean"] == pytest.approx([54.5268817])
+    assert [columns[sr["x"]] for sr in samples] == [[index] for index in range(1, 6)]
+    assert all(len(chartmodel.series_coordinates(sr, columns)[0]) == 93 for sr in samples)
+    assert samples[1]["style"]["markerfacecolor"] == "#F89A9A"
+
+
+def test_i_shape_does_not_infer_live_statistics_from_a_stale_mean():
+
+    raw = (FIXTURES / "originlab/IShape.opju").read_bytes()
+    layout = {}
+    originchart.import_page(raw, ENGINE, fields={}, layout=layout)
+    _, result = layout["box_histograms"][0]
+    stats = bytearray(result.stats)
+    description, end = originboxstorage.section(stats, 8)
+    # Keep rows, count, total and all percentiles intact; replace only the stored mean.
+    struct.pack_into("<d", stats, end - len(description) + 32, 61.5)
+    edited = originwrite._assemble(raw, result._replace(result.histogram, stats))
+    _, chart, _, omissions = originchart.import_page(edited, ENGINE)
+    samples = [
+        s["stored_box_summary"] for s in chart["model"]["series"] if "stored_box_summary" in s
+    ]
+    assert [("calculation" in s) for s in samples] == [False, True, True, True, True]
+    assert chart["model"]["dataset"]["columns"][samples[0]["mean"]] == [61.5]
+    assert "stored_box_statistics" in omissions
+
+
+def test_notched_box_preserves_the_sample_and_resolves_actual_range_marks():
+
+    raw = (FIXTURES / "originlab/Notch.opju").read_bytes()
+    _, chart, edits, _ = originchart.import_page(raw, ENGINE)
+    model = chart["model"]
+    cols = model["dataset"]["columns"]
+    bodies = [s for s in model["series"] if s["notched_box"]["part"] == "body"]
+    assert [s["y"] for s in bodies] == ["Book1_A", "Book1_B", "Book1_C"]
+    assert [len(cols[s["y"]]) for s in bodies] == [87] * 3
+    assert _group_ticks(model, edits) == list("ABC")
+    x, y = chartmodel.series_coordinates(bodies[0], cols)
+    # Origin Viewer draws a ten-corner polygon, narrowing to 25% at the median.
+    assert x == pytest.approx([0.84, 1.16, 1.16, 1.04, 1.16, 1.16, 0.84, 0.84, 0.96, 0.84])
+    assert y == pytest.approx(
+        [
+            3.409,
+            3.409,
+            3.51140034768,
+            3.559,
+            3.60659965232,
+            3.69,
+            3.69,
+            3.60659965232,
+            3.559,
+            3.51140034768,
+        ]
+    )
+    fliers = [s for s in model["series"] if s["notched_box"]["part"] == "outliers"]
+    groups = [chartmodel.series_coordinates(s, cols)[1] for s in fliers]
+    assert sorted(groups[0]) == sorted(v for v in cols["Book1_A"] if v < 3.003)
+    assert list(map(len, groups)) == [4, 0, 0]
+    assert [s["style"]["facecolor"] for s in bodies] == ["#8CB4EC", "#2053AB", "#2B2A40"]
+
+
+def test_notched_box_rejects_mismatched_stored_notch():
+
+    raw = (FIXTURES / "originlab/Notch.opju").read_bytes()
+    layout = {}
+    originchart.import_page(raw, ENGINE, fields={}, layout=layout)
+    _, result = layout["box_histograms"][0]
+    stats = bytearray(result.stats)
+    offset = 8
+    for _ in range(4):
+        _, offset = originboxstorage.section(stats, offset)
+    struct.pack_into("<d", stats, offset + 4 + 16, 3.66)
+    edited = originwrite._assemble(raw, result._replace(result.histogram, stats))
+    with pytest.raises(opju.OriginFormatError, match="limits differ"):
+        originchart.import_page(edited, ENGINE)
+
+
+def test_notched_box_separates_outliers_and_omits_zero_length_whiskers():
+    from tavotto.engine.boxstats import notched_coordinates
+
+    sample = [3.5 + 0.01 * (i % 7) for i in range(87)]
+    sample[:2] = [3.64, 3.9]
+    assert notched_coordinates({"part": "outliers"}, 1, sample) == ([1, 1], [3.64, 3.9])
+    constant = [3.5] * len(sample)
+    for part in ("outliers", "upper", "lower"):
+        assert notched_coordinates({"part": part}, 1, constant) == ([], [])
+    for part in ("median", "low_cap", "high_cap"):
+        assert notched_coordinates({"part": part, "width": 0.1}, 1, constant)[1] == [3.5, 3.5]
+    assert (
+        notched_coordinates({"part": "body", "width": 0.3, "neck_fraction": 0.25}, 1, constant)[1]
+        == [3.5] * 10
+    )
+
+
+def test_shared_legend_follows_the_notched_box_fill_and_edited_caption():
+    from xml.etree import ElementTree
+
+    from tavotto.engine import chartprofile, svgchart
+
+    _, chart, _, _ = originchart.import_page(
+        (FIXTURES / "originlab/Notch.opju").read_bytes(), ENGINE
+    )
+    entries = [dict(index=i, label=label, series=f"plot{i + 1}") for i, label in enumerate("ABC")]
+    result = svgchart.scaffold_fragment(
+        chart["model"],
+        dict(view_box=[0, 0, 772, 591], w_pt=772, h_pt=591),
+        render_profile=chartprofile.COMPLETE_PROFILE,
+        legend=[dict(id="boxes", node="legend", rect=[370, 25, 75, 40], entries=entries)],
+        patches=[
+            dict(gid="axes_0.fill_1", prop="facecolor", value="#19AC65"),
+            dict(gid="axes_0.legend.texts_1", prop="text", value="Middle group"),
+        ],
+    )
+    legend = ElementTree.fromstring(result["fragment"]).find(".//*[@id='axes_0.legend']")
+    fills = [path.get("style", "").split(";")[0] for path in legend.findall(".//{*}path")]
+    assert fills[-3:] == ["fill: #8cb4ec", "fill: #19ac65", "fill: #2b2a40"]
+    assert "Middle group" in legend.itertext()
 
 
 def test_automatic_spectra_follow_worksheet_when_native_height_cache_is_stale():
@@ -3089,6 +4057,65 @@ def test_bspline_trims_only_large_monotone_control_polygons_and_keeps_symbols():
         )
 
 
+def test_native_thumbnail_updates_only_its_graph_and_moves_sibling_pointers():
+    import io
+
+    from PIL import Image
+
+    raw = (FIXTURES / "originlab/HeatmapGroup_Preview.opju").read_bytes()
+
+    def inventory(blob):
+        pages = opju.read_graphs(blob)[0]
+        directory = opju.preview_directory(blob)[2]
+        all_images = [blob[start:end] for start, end in directory]
+        owned = {
+            name: next(i for i, (a, z) in enumerate(directory) if layers[-1] < a < z <= stop)
+            for name, _, layers, stop in pages
+        }
+        return owned, all_images
+
+    owners, before = inventory(raw)
+    assert len(owners) == len(set(owners.values())) == 6
+    idx = owners["Graph4"]
+    small = io.BytesIO()
+    with Image.open(io.BytesIO(before[idx])) as proper_image:
+        Image.new("RGB", proper_image.size, "purple").save(small, format="PNG")
+    assert len(small.getvalue()) < len(before[idx])
+    for thumbnail in (small.getvalue(), before[idx]):
+        saved, status = originwrite.refresh_page_preview(raw, "Graph4", [], lambda _: thumbnail)
+        assert status == "updated"
+        new_owners, images = inventory(saved)
+        assert new_owners == owners
+        assert images == before[:idx] + [thumbnail] + before[idx + 1 :]
+        raw = saved
+
+
+def test_dark_preview_and_other_indexed_buffers_survive_primary_thumbnail_refresh():
+
+    raw = (FIXTURES / "originlab/VarHist.opju").read_bytes()
+
+    def buffers(blob):
+        pointers = []
+        _, _, previews = opju.preview_directory(blob, pointers=pointers)
+        return [blob[a:z] for _, a, z in pointers], previews
+
+    images, [(start, end), *_] = buffers(raw)
+    assert len(images) >= 3 and images[0] == raw[start:end]
+    # This larger real RGB preview has the same width but a different height.
+    other = (FIXTURES / "originlab/Delaunay.opju").read_bytes()
+    a, z = opju.preview_directory(other)[2][0]
+    saved, status = originwrite.refresh_page_preview(raw, "Graph1", [], lambda _: other[a:z])
+    updated, [(start, end), *_] = buffers(saved)
+    assert status == "updated_with_secondary"
+    assert updated == [other[a:z], *images[1:]]
+    assert struct.unpack_from("<II", saved, start - 28) == (150, 200)
+    assert opju.varint(saved, start - 64 - len(opju.encode_varint(end - start + 64))) == (
+        end - start + 64,
+        start - 64,
+    )
+    assert opju.uint16(saved, opju.preview_directory_header(saved)[2] + 16 + 14) == 40
+
+
 def test_source_thumbnail_retained_when_graph_objects_or_packet_are_unresolved():
 
     def unexpected_render(_):
@@ -3109,6 +4136,34 @@ def test_source_thumbnail_retained_when_graph_objects_or_packet_are_unresolved()
     assert originwrite.refresh_page_preview(iris, None, [], unexpected_render) == (iris, "absent")
     with pytest.raises(opju.OriginFormatError, match="rendered graph thumbnail"):
         originwrite.refresh_page_preview(raw, None, [], lambda _: b"")
+
+
+def test_unsupported_sibling_is_retained_but_losing_a_readable_sibling_is_rejected():
+
+    raw = (FIXTURES / "originlab/HeatmapGroup_Preview.opju").read_bytes()
+    (_, _, [layer], _), *_ = originchart.select_page(raw, "Graph3")
+    start, end = opju.record_frame(raw, layer)
+    record = bytearray(raw[layer:end])
+    originwrite._replace_sparse(record, 170, b"\x01", allow_resize=True)
+    unknown = originwrite._assemble(
+        raw, {(start, end): b"\x80" + opju.encode_varint(len(record)) + record}
+    )
+    edited = originchart.ProjectPages(unknown)
+    [(page, omissions)] = originchart.changed_sibling_pages(edited, edited, "Graph4", ENGINE)
+    assert page == "Graph3"
+
+    def unexpected_render(*_):
+        pytest.fail("An unreadable sibling must keep its original preview")
+
+    assert originwrite.refresh_page_preview(
+        unknown, page, omissions, unexpected_render, render_local=unexpected_render
+    ) == (unknown, "retained")
+    with pytest.raises(opju.OriginFormatError, match="coordinate system"):
+        list(
+            originchart.changed_sibling_pages(
+                originchart.ProjectPages(raw), edited, "Graph4", ENGINE
+            )
+        )
 
 
 def test_axis_settings_identify_a_layer_without_reserving_a_graph_name():
@@ -3170,6 +4225,346 @@ def test_embedded_layer_does_not_take_ownership_of_the_enclosing_worksheet():
     assert [name for _, _, name in opju._windows(modified)] == ["Book1", "Graph1"]
     _, reopened_ids, reopened_records = opju.read_graphs(modified)
     assert reopened_ids == ids and reopened_records.keys() == records.keys()
+
+
+def test_connected_box_maps_actual_samples_and_five_distinct_whisker_parts():
+
+    raw = (FIXTURES / "originlab/MeanConnBox.opju").read_bytes()
+    _, chart, edits, _ = originchart.import_page(raw, ENGINE)
+    model = chart["model"]
+    data = model["dataset"]["columns"]
+    series = {item["id"]: item for item in model["series"]}
+    means = series["means"]
+    samples = means["sample_means"]["columns"]
+    assert samples == ["Book1_" + letter for letter in "ABCDEF"]
+    assert [len(data[key]) for key in samples] == [22] * 6
+    assert chartmodel.series_coordinates(means, data)[1] == pytest.approx(
+        [91.59454545, 77.09772727, 31.25545455, 19.88772727, 13.40909091, 13.01590909]
+    )
+    assert _group_ticks(model, edits) == [f"g{i}" for i in range(1, 7)]
+    assert len(series) == 37
+    for i, (q1, q3, low, high) in enumerate(
+        (
+            (79.17, 102.06, 64.9, 119.21),
+            (49.69, 107.56, 27.69, 122.28),
+            (17.3, 43.06, 8.27, 60.18),
+            (15.62, 24, 13.97, 30.12),
+            (12.6, 16.16, 7.82, 18.92),
+            (9.03, 16.32, 5.24, 26.12),
+        ),
+        1,
+    ):
+
+        def coords(suffix):
+            return chartmodel.series_coordinates(series[f"plot{i}" + suffix], data)
+
+        assert coords("")[0] == pytest.approx([i - 0.275, i + 0.275, i + 0.275, i - 0.275])
+        assert coords("")[1] == pytest.approx([q1, q1, q3, q3])
+        assert coords("_lower")[1] == pytest.approx([q1, low])
+        assert coords("_upper")[1] == pytest.approx([q3, high])
+        assert coords("_low_cap")[0] == pytest.approx([i - 0.1375, i + 0.1375])
+        assert coords("_high_cap")[1] == pytest.approx([high, high])
+    assert [
+        len(chartmodel.series_coordinates(series[f"plot{i}_outliers"], data)[1])
+        for i in range(1, 7)
+    ] == [0, 0, 0, 0, 2, 1]
+
+
+def test_mapped_line_resolves_both_native_colour_references_and_interval_table():
+    raw = (FIXTURES / "originlab/ColormapLine.opju").read_bytes()
+    _, chart, _, _ = originchart.import_page(raw, ENGINE)
+    model = chart["model"]
+    (series,) = model["series"]
+    scale = series["stroke_scale"]
+    assert (series["x"], series["y"], scale["column"]) == ("Book1_A", "Book1_B", "Book1_C")
+    assert all(len(c) == 500 for c in model["dataset"]["columns"].values())
+    assert series["style"]["linewidth"] == 1.5
+    assert len(scale["levels"]) == 73 and len(scale["colors"]) == 72
+    assert (scale["colors"][0], scale["colors"][-1]) == ("#FF0000", "#0000FF")
+    assert (scale["under"], scale["over"]) == ("#000000", "#C0C0C0")
+    assert scale["colorbar_ticks"] == pytest.approx([i / 4 for i in range(-4, 5)])
+    assert series["cbar_node"] == "color_scale"
+    assert b"10|Book1_C" in raw
+    # A stale textual reference must never silently bind the pen to a different column.
+    for bad in (b"10|Book1_B", b"17|Book1_C"):
+        with pytest.raises(opju.OriginFormatError):
+            originchart.import_page(raw.replace(b"10|Book1_C", bad), ENGINE)
+
+
+def test_labelled_heatmap_requires_the_referenced_sheet_and_a_literal_cell_reference():
+
+    raw = (FIXTURES / "originlab/HeatmapLabel.opju").read_bytes()
+    page, _, _, _ = originchart.select_page(raw, "Graph2")
+    _, _, at = next(opju.plot_headers(raw, page[2][0], page[3]))
+    frame, body = opju.plot_settings(raw, at, page[3])
+    link = b"%([]$(page.active+1),ix+1,iy,.2)"
+    assert body.count(link) == 1
+    for reference, reason in (
+        (link.replace(b"active+1", b"active+2"), "label worksheet range|text worksheet range"),
+        (link.replace(b"ix+1", b"ix*1"), "label formula"),
+    ):
+        packet = originwrite._literal_runs(body.replace(link, reference))
+        controlled = originwrite._assemble(raw, {frame: opju.encode_varint(len(packet)) + packet})
+        with pytest.raises(opju.OriginFormatError, match=reason):
+            originchart.import_page(controlled, ENGINE)
+
+    # A file can contain the text bytes but still hide the last row in its
+    # worksheet window. Reimport must inspect both headers, as the Viewer does.
+    _, _, records, _ = originchart.select_page(raw, "Graph2")
+    rec = records["Book1_H@2"]
+    start = rec.labels.header_start
+    tag, stop = opju.record_frame(raw, start)
+    payload = bytearray(raw[start:stop])
+    originwrite._replace_sparse(payload, 11, struct.pack("<I", 4), allow_resize=True)
+    mismatched = originwrite._assemble(
+        raw, {(tag, stop): b"\x80" + opju.encode_varint(len(payload)) + payload}
+    )
+    with pytest.raises(opju.OriginFormatError, match="row bounds"):
+        originchart.import_page(mismatched, ENGINE)
+
+
+def test_reusing_a_pooled_heatmap_label_extends_its_native_text_row_extent():
+    from copy import deepcopy
+
+    raw = (FIXTURES / "originlab/HeatmapLabel.opju").read_bytes()
+    layout = {}
+    _, chart, _, _ = originchart.import_page(raw, ENGINE, layout=layout)
+    before = chart["model"]["dataset"]
+    after = deepcopy(before)
+    after["grids"]["grid1"]["labels"][5][6] = "***"
+    rec = layout["grid_label_sources"]["grid1"][6]
+    original_pool = originstrings.read(raw, rec, limit=100)
+    assert (rec.used, original_pool.last_row) == (5, 4)
+    changes = originworksheet.changes(raw, before, after, layout)
+    saved = originwrite._assemble(raw, changes)
+    _, _, records, _ = originchart.select_page(saved, "Graph2")
+    reopened = records["Book1_H@2"]
+    pool = originstrings.read(saved, reopened, limit=100)
+    assert (reopened.used, pool.last_row, pool.words) == (6, 5, original_pool.words)
+    assert originchart.import_page(saved, ENGINE)[1]["model"]["dataset"] == after
+
+    # With only the two worksheet counts updated, the Viewer hides the last
+    # cell even though the string and its row reference are both present.
+    del changes[rec.end, original_pool.bounds[1]]
+    with pytest.raises(opju.OriginFormatError, match="native text row bounds"):
+        originchart.import_page(originwrite._assemble(raw, changes), ENGINE)
+
+
+def test_triangle_uses_the_plot_range_and_both_linked_axes_before_trusting_a_stale_allocation():
+
+    raw = (FIXTURES / "originlab/triHeatmap.opju").read_bytes()
+    page, _, records, _ = originchart.select_page(raw, "Graph1")
+    plot, begin, end = next(opju.plot_headers(raw, page[2][0], page[3]))
+    assert records["VM2"].used == 48 and struct.unpack_from("<II", plot, 7) == (0, 64)
+    # The other virtual matrix still has a 64-cell allocation. Its shorter
+    # Y coordinate series cannot identify the rows selected by this plot.
+    assert records["VM1"].used == 64 and records["VM1__1"].used == 6
+    for wrong in (b"VM1.sub(y)", b"VM2.sub(z)"):
+        key = b"VM2.sub(y)"
+        assert raw.count(key) == 1
+        with pytest.raises(opju.OriginFormatError, match="coordinate series"):
+            originchart.import_page(raw.replace(key, wrong), ENGINE)
+
+    span, body = opju.plot_settings(raw, end, page[3])
+    token = b"\x04\x00\x00\x00.2*\x00"
+    assert body.count(token) == 1
+    bad = _replace_plot_settings(raw, span, body.replace(token, token.replace(b".2*", b"*2*")))
+    with pytest.raises(opju.OriginFormatError, match="numeric label format"):
+        originchart.import_page(bad, ENGINE)
+
+
+def test_quartile_components_follow_three_samples_and_six_native_legend_keys():
+    from tavotto.engine import chartmodel, originquartiles
+
+    raw = (FIXTURES / "originlab/BoxStyle.opju").read_bytes()
+    _, chart, patches, omissions = originchart.import_page(raw, ENGINE)
+    assert omissions == []
+    model = chart["model"]
+    series = {s["id"]: s for s in model["series"]}
+    data = model["dataset"]["columns"]
+    assert len(series) == 27
+    assert _group_ticks(model, patches) == [
+        "Samsung",
+        "Nokia/Microsoft",
+        "Apple",
+    ]
+    for i, (key, q1, q3, low, high) in enumerate(
+        (
+            ("Book1_A", 79.17, 102.06, 64.9, 119.21),
+            ("Book1_B", 49.69, 107.56, 27.69, 122.28),
+            ("Book1_C", 17.3, 43.06, 8.27, 60.18),
+        ),
+        1,
+    ):
+        assert len(data[key]) == 22
+
+        def ys(suffix):
+            s = series[f"plot{i}{suffix}"]
+            assert s["y"] == key
+            return chartmodel.series_coordinates(s, data)[1]
+
+        assert ys("") == pytest.approx([q1, q1, q3, q3])
+        assert ys("_mean") == pytest.approx([mean(data[key])])
+        assert ys("_lower") == pytest.approx([q1, low])
+        assert ys("_upper") == pytest.approx([q3, high])
+        assert ys("_inner_outliers") == []
+        assert ys("_extreme_outliers") == ([146.06] if i == 3 else [])
+    assert [
+        (entry["series"], entry["label"]) for entry in chart["binding"]["legend"][0]["entries"]
+    ] == [
+        ("plot1", "25%~75%"),
+        ("plot1_upper", "Range within 1.5IQR"),
+        ("plot1_median", "Median Line"),
+        ("plot1_mean", "Mean"),
+        ("plot1_inner_outliers", "Outliers"),
+        ("plot1_extreme_outliers", "Extreme Values"),
+    ]
+    assert originquartiles.legend_entry(r"\l(3,OE) Apple", 3) == (
+        "plot3_extreme_outliers",
+        "Apple",
+        "Apple",
+    )
+    with pytest.raises(opju.OriginFormatError):
+        originquartiles.legend_entry(r"\l(4,OE) Apple", 3)
+    with pytest.raises(opju.OriginFormatError):
+        originquartiles.legend_entry(r'\l(1,O) %(1,@V"Box_OE")', 3)
+
+
+def test_quartile_outlier_classes_at_the_exact_inner_and_outer_fences():
+    from tavotto.engine.boxstats import box_coordinates
+
+    sample = [
+        29,
+        30,
+        44,
+        45,
+        60,
+        60,
+        60,
+        61,
+        62,
+        63,
+        64,
+        65,
+        66,
+        67,
+        68,
+        69,
+        70,
+        70,
+        71,
+        85,
+        100,
+        101,
+    ]
+
+    def values(part):
+        return box_coordinates({"part": part}, 1, sample, notched=False)[1]
+
+    # Q1=60, Q3=70. Independent Viewer output shows triangles at 30, 44 and 100.
+    assert values("inner_outliers") == [30, 44, 100]
+    assert values("extreme_outliers") == [29, 101]
+    assert values("lower") == [60, 45]
+    assert values("upper") == [70, 85]
+
+
+def test_category_rename_keeps_the_active_table_and_dormant_worksheet_cells():
+
+    raw = (FIXTURES / "originlab/Schoeller.opju").read_bytes()
+
+    def locate(content):
+        _, _, columns, _ = originchart.select_page(content, "Graph3")
+        return columns["Book1_A"]
+
+    src = locate(raw)
+    assert (src.used, src.rows) == (9, 30)
+    (cells, *_), native = origincategories._read(raw, src, 30)
+    assert len(set(cells) - set(native) - {""}) == 17
+    assert native == cells[:9]
+    edits = {4: "Well α", 8: cells[0]}
+    saved = originwrite._assemble(raw, origincategories.rewrite(raw, src, edits))
+    dst = locate(saved)
+    (updated, *_), active = origincategories._read(saved, dst, 30)
+    assert updated == [edits.get(i, value) for i, value in enumerate(cells)]
+    assert active == list(dict.fromkeys(updated[:9]))
+    assert (dst.used, dst.rows) == (9, 30)
+    with pytest.raises(opju.OriginFormatError, match="active worksheet"):
+        origincategories.rewrite(raw, src, {9: "outside"})
+
+
+def test_renaming_one_schoeller_well_preserves_an_explicit_category_order():
+
+    raw = (FIXTURES / "originlab/Schoeller.opju").read_bytes()
+    _, _, records, _ = originchart.select_page(raw, "Graph3")
+    rec = records["Book1_A"]
+    (cells, _, frame, end, prefix, buckets), active = origincategories._read(raw, rec, 30)
+    # A saved category list can contain a manually ordered level with no active sample.
+    declared = [active[8], "reserved", *active[:8]]
+
+    def entry(i, label):
+        word = label.encode()
+        return opju.encode_varint(len(word)) + word + opju.encode_varint(2 * (i + 1))
+
+    table = (
+        prefix
+        + opju.encode_varint(len(declared))
+        + opju.encode_varint(buckets)
+        + b"".join(entry(i, label) for i, label in enumerate(declared))
+        + bytes(2)
+    )
+    source = originwrite._assemble(
+        raw, {(rec.start + frame, rec.start + end): opju.encode_varint(len(table)) + table}
+    )
+    _, _, records, _ = originchart.select_page(source, "Graph3")
+    saved = originwrite._assemble(
+        source, origincategories.rewrite(source, records["Book1_A"], {4: "renamed"})
+    )
+    _, _, records, _ = originchart.select_page(saved, "Graph3")
+    (after, *_), names = origincategories._read(saved, records["Book1_A"], 30)
+    assert names == ["renamed" if name == active[4] else name for name in declared]
+    assert after[9:] == cells[9:]
+
+
+def test_schoeller_profiles_bind_their_sample_names_by_worksheet_reference_and_id():
+    raw = (FIXTURES / "originlab/Schoeller.opju").read_bytes()
+    (_, _, [a], z), ids, columns, _ = originchart.select_page(raw, None)
+    plots = list(opju.plot_headers(raw, a, z))
+    version = 0x55
+    assert len(plots) == 7
+    for i, (h, _, end) in enumerate(plots):
+        role = 18 if i == 0 else 16
+        plot = opju.plot_column_bindings(raw, end, z, ids, version, roles={role})
+        names = plot.columns
+        assert names == {role: "Book1_A"}
+        assert opju.worksheet_labels(raw, columns[names[role]].labels)[1] == "well_name"
+        data = ids[opju.uint16(h, 4)]
+        assert (
+            opju.worksheet_labels(raw, columns[data].labels)[1]
+            == ["Ca", "Mg", "Na", "K", "HCO3", "Cl", "SO4"][i]
+        )
+    _, _, end = plots[0]
+    # Both the worksheet role and the style version are mandatory, even when
+    # every stored name and column ID is consistent.
+    for expected, roles in [(version, {16, 18}), (version + 1, {18})]:
+        with pytest.raises(opju.OriginFormatError):
+            opju.plot_column_bindings(raw, end, z, ids, expected, roles=roles)
+    n, begin = opju.varint(raw, end)
+    props = raw[begin : begin + n]
+    for at in (props.index(b"18|Book1_A") + 9, props.index(b"S_HISTOGRAM") + len(b"S_HISTOGRAM")):
+        wrong = raw[: begin + at] + b"Z" + raw[begin + at + 1 :]
+        with pytest.raises(opju.OriginFormatError):
+            opju.plot_column_bindings(wrong, end, z, ids, version, roles={18})
+
+
+def test_profile_import_detects_stale_bins_that_hide_native_connectors():
+
+    raw = (FIXTURES / "originlab/Schoeller.opju").read_bytes()
+    _, _, records, _ = originchart.select_page(raw, None)
+    # Changing just the sodium cell hides this well's two adjacent segments in Origin Viewer.
+    frame, payload = originworksheet._rewrite_column(raw, records["Book1_D"], {4: 3.21})
+    stale = originwrite._assemble(raw, {frame: payload})
+    with pytest.raises(opju.OriginFormatError, match="bin counts differ"):
+        originchart.import_page(stale, ENGINE)
 
 
 def test_floating_column_worksheet_ticks_are_independent_of_label_and_connector_visibility():
@@ -3301,6 +4696,233 @@ def test_next_plot_arrows_respect_direction_target_and_active_head_record():
     assert chart["model"]["series"][0]["event_span"] == {"axis": "x", "end_column": "Book1_C"}
 
 
+def test_zero_wind_speed_and_an_offset_baseline_match_native_page_units():
+    import numpy as np
+    from matplotlib import colormaps
+    from matplotlib.backends.backend_agg import FigureCanvasAgg
+    from matplotlib.colors import Normalize
+    from matplotlib.figure import Figure
+
+    from tavotto.engine.chartvectors import VectorCollection
+
+    raw = (FIXTURES / "originlab/WindVectorStick.opju").read_bytes()
+    _, chart, _, _ = originchart.import_page(raw, ENGINE)
+    model = chart["model"]
+    series, axis = model["series"][0], model["axes"][0]
+    scale = series["stroke_scale"]
+    columns = {key: values[7:10] for key, values in model["dataset"]["columns"].items()}
+    columns[series["y"]][0] = 1.37
+    columns[scale["vectors"]["magnitude"]][1:] = [0.001, 0]
+    xy = np.column_stack((columns[series["x"]], columns[series["y"]]))
+    width, height = 725.88, 329.88
+    fig = Figure(figsize=(width / 72, height / 72), dpi=72)
+    left, top, w, h = axis["rect"]
+    ax = fig.add_axes((left / width, 1 - (top + h) / height, w / width, h / height))
+    ax.set(xlim=axis["xlim"], ylim=axis["ylim"])
+    vectors = VectorCollection(ax, xy, columns, scale, {}, colormaps["viridis"], Normalize(), 1)
+    ax.add_collection(vectors)
+    FigureCanvasAgg(fig).draw()
+    paths = [
+        path.vertices + anchor
+        for path, anchor in zip(vectors.get_paths(), ax.transData.transform(xy), strict=True)
+    ]
+    # Viewer skips both the zero and the positive speed that quantises to zero.
+    assert len(vectors.get_array()) == 3
+    assert all(np.ptp(path, axis=0).max() == 0 for path in paths[1:])
+    polygon = paths[0]
+    tip_and_corners = np.column_stack((polygon[5:8, 0], height - polygon[5:8, 1])) / 0.12
+    assert [tuple(np.rint(row)) for row in tip_and_corners[:1]] == [(1146, 1085)]
+    assert sorted(tuple(np.rint(row)) for row in tip_and_corners[1:]) == [
+        (1082, 1053),
+        (1097, 1033),
+    ]
+
+
+def test_worksheet_report_projects_only_its_graph_and_binds_widths_to_samples():
+    from dataclasses import replace
+
+    raw = (FIXTURES / "originlab/BoxNWidth.opju").read_bytes()
+    (sheet,) = originembedded.sheet_graphs(raw)
+    assert sheet.name == "[Book2]GBoxGraph1"
+    assert list(originchart._project_pages(raw)) == [sheet.name]
+    projected = sheet.project(raw)
+    assert sheet.repack(projected) == raw
+    with pytest.raises(originchart.PageSelectionRequired) as selection:
+        originchart.select_page(projected, None)
+    assert selection.value.pages == ["Graph1", sheet.name]
+    with pytest.raises(opju.OriginFormatError, match="edited worksheet graph"):
+        sheet.repack(raw)
+    # An ordinary worksheet object in the same counted property is not a graph.
+
+    desc = bytearray(sheet.prefix)
+    struct.pack_into("<I", desc, 20, 1025)
+
+    body = desc + sheet.graph
+    encoded = struct.pack("<I", len(body)) + opju.lz4_literal_prefix(len(body)) + body
+    payload = b"\x01\x09_SEPD\x05\x01" + opju.encode_varint(len(encoded)) + b"\0" + encoded + b"\0"
+    cell_object = originwrite._assemble(
+        raw, {sheet.span: opju.encode_varint(len(payload)) + payload}
+    )
+    assert originembedded.sheet_graphs(cell_object) == []
+    with pytest.raises(opju.OriginFormatError, match="owner changed"):
+        replace(sheet, sheet="Other").repack(sheet.project(raw))
+
+    _, chart, edits, omissions = originchart.import_page(raw, ENGINE, page=sheet.name)
+    model = chart["model"]
+    assert omissions == []
+    assert model["texts"][0]["text"] == "Sales" and model["axes"][0]["xlabel"] == "Product"
+    table = model["axes"][0]["tick_label_table"]
+    assert (table["prefix"], table["suffix"]) == ("N=", "")
+    assert table["labels"] == ["Ground beef", "Ham", "Bacon", "Sirloin", "Round Steak"]
+    columns = model["dataset"]["columns"]
+    bodies = [s for s in model["series"] if s.get("quartile_box", {}).get("part") == "body"]
+    assert len(bodies) == 5 and len(model["series"]) == 35
+    assert table["columns"] == [series["y"] for series in bodies]
+    widths = []
+    for series, count in zip(bodies, [264, 124, 415, 283, 408], strict=True):
+        assert len(columns[series["y"]]) == count
+        x, _ = chartmodel.series_coordinates(series, columns)
+        widths.append(max(x) - min(x))
+    # Actual Viewer fill spans in the original 1028 px worksheet window.
+    # Stroke and raster rounding leave a one-to-two pixel difference.
+    assert [w * 108.2 for w in widths] == pytest.approx([54, 24, 85, 58, 84], abs=2)
+    shorter = {**columns, bodies[2]["y"]: columns[bodies[2]["y"]][:200]}
+    x, _ = chartmodel.series_coordinates(bodies[0], shorter)
+    assert max(x) - min(x) == pytest.approx(0.8 * 264 / 408)
+
+
+def test_worksheet_tick_table_preserves_unknown_formula_and_decodes_literal():
+
+    raw = (FIXTURES / "originlab/BoxNWidth.opju").read_bytes()
+    (sheet,) = originembedded.sheet_graphs(raw)
+    projected = sheet.project(raw)
+    (page,), _, _ = opju.read_graphs(projected)
+    cartesian = originaxisstyle.read(projected, page[2][0], page[3])
+    for text, understood in ((b"Trials=777", True), (b'%(?, @F"count(this,1)")', False)):
+        span, value = cartesian.write(
+            projected, {("x", "near"): {"row_format": text}}, opju.encode_varint
+        )
+        control = sheet.repack(originwrite._assemble(projected, {span: value}))
+        _, panel, _, omissions = originchart.import_page(control, ENGINE, page=sheet.name)
+        axis = panel["model"]["axes"][0]
+        if understood:
+            assert not omissions and axis["tick_label_table"]["text"] == "Trials=777"
+        else:
+            assert "axis_format" in omissions and "tick_label_table" not in axis
+
+
+def test_resized_samples_keep_unused_cells_and_statistics_in_the_native_worksheet():
+    import statistics
+
+    raw = (FIXTURES / "originlab/HorBox.opju").read_bytes()
+
+    def load(project):
+        layout = {}
+        _, chart, _, _ = originchart.import_page(project, ENGINE, fields={}, layout=layout)
+        return chart["model"]["dataset"], layout
+
+    before, layout = load(raw)
+    source = "Book1_A"
+    record, rows = layout["worksheet_views"][source]
+    assert len(rows) == 264 and record.rows == record.used == 415
+    new = {**before["columns"], source: [*before["columns"][source], 7.5]}
+    after = {"columns": new}
+    changes = originworksheet.changes(raw, before, after, layout)
+    updated = originwrite._assemble(raw, changes)
+    actual, metadata = load(updated)
+    assert actual == after
+    rec, _ = metadata["worksheet_views"][source]
+    assert (rec.rows, rec.used) == (415, 415)
+    physical = opju._column(updated, rec, 415, include_unused=True)
+    assert physical[:265] == new[source] and all(map(opju.is_missing, physical[265:]))
+    result = dict(metadata["box_histograms"])[source]
+    desc, pos = originboxstorage.section(result.stats, 8)
+    bins, _ = originboxstorage.section(result.stats, pos)
+    assert (
+        struct.unpack_from("<Q", desc)[0]
+        == sum(x for (x,) in struct.iter_unpack("<I", bins))
+        == 265
+    )
+    assert struct.unpack_from("<d", desc, 32)[0] == pytest.approx(statistics.mean(new[source]))
+    result.check_profile_bins(new[source])
+
+    # Removing the same observation again restores the physical gap without
+    # shifting any adjacent series or changing the original sheet's 415 rows.
+    restored = originwrite._assemble(
+        updated, originworksheet.changes(updated, after, before, metadata)
+    )
+    restored_data, restored_meta = load(restored)
+    assert restored_data == before
+    restored_column, _ = restored_meta["worksheet_views"][source]
+    assert opju.is_missing(opju._column(restored, restored_column, 415)[264])
+
+
+def test_partial_box_range_cannot_resize_away_an_unplotted_observation():
+
+    raw = (FIXTURES / "originlab/HorBox.opju").read_bytes()
+    layout = {}
+    _, panel, _, _ = originchart.import_page(raw, ENGINE, fields={}, layout=layout)
+    source = "Book1_A"
+    # This full column already has 151 trailing blanks. A plot ending at
+    # physical row 264 still has the same 264 points, but owns a selected range.
+    ((span, last),) = layout["sample_ranges"][source]
+    frame = opju.record_frame(raw, span[0])
+    changes = {}
+    originworksheet._set_header_counts(raw, changes, frame, [(11, last, 264)])
+    partial = originwrite._assemble(raw, changes)
+    scoped = {}
+    _, chart, _, _ = originchart.import_page(partial, ENGINE, fields={}, layout=scoped)
+    before = chart["model"]["dataset"]
+    alias = source + "[0:264]"
+    assert before["columns"][alias] == panel["model"]["dataset"]["columns"][source]
+    after = {"columns": {**before["columns"], alias: before["columns"][alias][:-1]}}
+    with pytest.raises(opju.OriginFormatError, match="original plotted rows"):
+        originworksheet.changes(partial, before, after, scoped)
+
+
+def test_marginal_box_guides_match_the_original_project_preview():
+    from io import BytesIO
+    from xml.etree import ElementTree
+
+    from PIL import Image
+
+    raw = (FIXTURES / "originlab/BoxHist.opju").read_bytes()
+    scaffold, state, _, _ = originchart.import_page(raw, ENGINE)
+    model = state["model"]
+    (_, _, (layer,), stop), *_ = originchart.select_page(raw, "Graph2")
+    ((a, b),) = [(a, b) for a, b in opju.preview_directory(raw)[2] if layer < a < b < stop]
+    original = Image.open(BytesIO(raw[a:b])).convert("RGB")
+    _, _, page_width, _ = map(float, ElementTree.fromstring(scaffold).attrib["viewBox"].split())
+    ax = model["axes"][0]
+    left, _, width, _ = ax["rect"]
+    lo, hi = ax["xlim"]
+    columns = model["dataset"]["columns"]
+    guides = [sr for sr in model["series"] if "percentile_guide" in sr]
+    assert {s["percentile_guide"] for s in guides} == {0, 25, 50, 75, 100}
+    # In the clear strip between the box and bars, each full-height stroke
+    # must coincide with its projected worksheet statistic in the saved preview.
+    for series in guides:
+        (value, end), y = chartmodel.series_coordinates(series, columns)
+        assert value == end and y == [0, 1]
+        x = round((left + width * (value - lo) / (hi - lo)) * original.width / page_width)
+        red = series["style"]["color"] == "#F14040"
+
+        def matches(column):
+            for row in range(68, 95):
+                r, g, b = original.getpixel((column, row))
+                if not (r - g > 25 and g == b if red else r == g == b and r < 245):
+                    return False
+            return True
+
+        assert any(matches(pixel) for pixel in range(x - 1, x + 2))
+
+    # The formula owns the line. A different expression may have the same saved result.
+    altered = raw.replace(b"Min(plotdata", b"Sum(plotdata")
+    assert altered != raw
+    with pytest.raises(opju.OriginFormatError, match="expression"):
+        originchart.import_page(altered, ENGINE)
+
+
 def test_named_ticks_leave_regular_grid_subdivisions_and_coincident_coordinates_intact():
     from matplotlib import ticker
     from matplotlib.figure import Figure
@@ -3325,6 +4947,325 @@ def test_named_ticks_leave_regular_grid_subdivisions_and_coincident_coordinates_
     assert (
         actual.xaxis.get_major_formatter().format_ticks(positions)[positions.index(4500)] == "peak"
     )
+
+
+def test_two_native_named_tick_captions_resize_independently_and_keep_the_trailing_pen_settings():
+    from dataclasses import replace
+
+    raw = (FIXTURES / "originlab/BoxHist.opju").read_bytes()
+    layout = {}
+    originchart.import_page(raw, ENGINE, layout=layout)
+    cart = layout["cartesian"]
+    edge = cart.edges["x", "near"]
+    original = edge.scalars[91]
+    (slot,) = edge.named_ticks
+    # One confirmed literal slot. Add a second using the independent Viewer
+    # control encoding, leaving the regular formatter and both pens untouched.
+    second = b"\x23" + struct.pack("<d", 3200) + b"\x03Low"
+    scalars = {**edge.scalars, 91: b"\x02" + original[1 : slot.end] + second + original[slot.end :]}
+    extra = replace(edge, scalars=scalars)
+    body = cart.body[: edge.start] + extra.replace({}, opju.encode_varint) + cart.body[edge.end :]
+    span, data = replace(cart, body=body).write(raw, {}, opju.encode_varint)
+    two = originwrite._assemble(raw, {span: data})
+    layout = {}
+    _, chart, _, omissions = originchart.import_page(two, ENGINE, layout=layout)
+    assert not omissions
+    named = chart["model"]["axes"][0]["named_ticks"]["x"]
+    assert named == [{"value": 5019, "label": "5019"}, {"value": 3200, "label": "Low"}]
+    cart = layout["cartesian"]
+    span, data = cart.write(
+        two, {("x", "near"): {"named_labels": {0: "峰值 μ", 1: ""}}}, opju.encode_varint
+    )
+    saved = originwrite._assemble(two, {span: data})
+    cold = {}
+    _, chart, _, omissions = originchart.import_page(saved, ENGINE, layout=cold)
+    assert chart["model"]["axes"][0]["named_ticks"]["x"] == [
+        {"value": 5019, "label": "峰值 μ"},
+        {"value": 3200, "label": ""},
+    ]
+    after = cold["cartesian"].edges["x", "near"]
+    assert (after.value("major"), after.value("minor"), after.suffix) == (
+        edge.value("major"),
+        edge.value("minor"),
+        edge.suffix,
+    )
+    assert not omissions
+
+
+def test_split_violin_pending_native_statistics_follow_the_edited_sample():
+
+    raw = (FIXTURES / "originlab/ViolinSplitConf.opju").read_bytes()
+    records = opju.read_graphs(raw)[2]
+    # This worksheet-only control was independently reopened in Origin Viewer.
+    # It changes the KDE, but the saved percentile interval and mean stay put.
+    column = "Book1_A@2"
+    packets = dict([originworksheet._rewrite_column(raw, records[column], {0: 78.0})])
+    pending = originwrite._assemble(raw, packets)
+    layout = {}
+    _, state, _, _ = originchart.import_page(pending, ENGINE, fields={}, layout=layout)
+    model = state["model"]
+    columns = model["dataset"]["columns"]
+    parts = {
+        s["quartile_box"]["part"]: s
+        for s in model["series"]
+        if s["y"] == column and "quartile_box" in s
+    }
+    before = opju._column(raw, records[column], opju.MAX_JSON_NODES)
+    assert columns[column][0] == 78
+    for part, expected in (
+        ("mean", [mean(before)]),
+        ("percentile_interval", [min(before), max(before)]),
+    ):
+        assert chartmodel.series_coordinates(parts[part], columns)[1] == pytest.approx(expected)
+    new = {**columns, column: [76.0, *columns[column][1:]]}
+    assert chartmodel.series_coordinates(parts["mean"], new)[1] == pytest.approx(
+        [mean(new[column])]
+    )
+    assert chartmodel.series_coordinates(parts["percentile_interval"], new)[1] == [
+        min(before),
+        76.0,
+    ]
+    with pytest.raises(opju.OriginFormatError, match="differ from their original observations"):
+        originworksheet.changes(pending, model["dataset"], {"columns": new}, layout)
+
+
+def test_split_violin_writes_observations_back_by_month_and_group():
+
+    raw = (FIXTURES / "originlab/ViolinSplitConf.opju").read_bytes()
+    layout = {}
+    _, state, _, _ = originchart.import_page(raw, ENGINE, fields={}, layout=layout)
+    before = state["model"]["dataset"]
+    after = {"columns": {k: v.copy() for k, v in before["columns"].items()}}
+    for key, value in (("Book1_D@2", 83), ("Book1_E@2", 54)):
+        after["columns"][key][3] = value
+    packets = originworksheet.changes(raw, before, after, layout)
+    saved = originwrite._assemble(raw, packets)
+    original, copied = (opju.read_graphs(data)[2] for data in (raw, saved))
+    group = original["Book1_D"]
+    states = origincategories.read(raw, group, opju.MAX_JSON_NODES)[0][: group.used]
+    florida, california = (
+        [i for i, state in enumerate(states) if state == name][3] for name in ("FL", "CA")
+    )
+    for key, row, value in (
+        ("Book1_B", florida, 83),
+        ("Book1_C", california, 54),
+        ("Book1_D@2", 3, 83),
+        ("Book1_E@2", 3, 54),
+    ):
+        baseline = opju._column(raw, original[key], opju.MAX_JSON_NODES)
+        assert baseline[row] != value
+        baseline[row] = value
+        assert baseline == opju._column(saved, copied[key], opju.MAX_JSON_NODES)
+    _, reopened, _, _ = originchart.import_page(saved, ENGINE)
+    assert reopened["model"]["dataset"] == after
+
+
+def test_direct_matrix_cell_edits_update_the_owning_worksheet_and_reject_stale_inputs():
+
+    raw = (FIXTURES / "originlab/PolarHeatmap.opju").read_bytes()
+
+    def read(data):
+        (_, _, [start], stop), _, records, _ = originchart.select_page(data, "Graph1")
+        sources = []
+        grid, _, _, _ = originmatrix.read_heatmap(
+            data,
+            start,
+            stop,
+            records,
+            lambda r: (0, 0, 10, 20),
+            plots=opju.plot_headers(data, start, stop),
+            grid_sources=sources,
+        )
+        return grid, records, {"grid_sources": {"g": sources}}
+
+    def dataset(values):
+        return {"columns": {}, "grids": {"g": {"values": values}}}
+
+    grid, records, layout = read(raw)
+    assert (len(grid), len(grid[0])) == (7, 15)
+    values = [row[:] for row in grid]
+    values[0][0], values[3][6], values[-1][-1] = 5.25, 10.5, 7.0
+    packets = originworksheet.changes(raw, dataset(grid), dataset(values), layout)
+    copied = originwrite._assemble(raw, packets)
+    again, saved, next_layout = read(copied)
+    assert again == values
+    for col in range(15):
+        record = saved[f"Book1_{chr(ord('B') + col)}"]
+        assert opju._column(copied, record, 100) == [row[col] for row in values]
+    assert len(packets) == 4
+    assert not originworksheet.changes(copied, dataset(values), dataset(again), next_layout)
+
+    # A later edit starts from the saved copy, including a missing cell in both tables.
+    cleared = [row[:] for row in values]
+    cleared[0][0] = None
+    cleared[6][7] = 9.5
+    cleared_copy = originwrite._assemble(
+        copied, originworksheet.changes(copied, dataset(values), dataset(cleared), next_layout)
+    )
+    result, final_records, _ = read(cleared_copy)
+    assert result == cleared
+    assert opju.is_missing(opju._column(cleared_copy, final_records["Book1_B"], 100)[0])
+    assert opju._column(cleared_copy, final_records["Book1_I"], 100)[6] == 9.5
+
+    span, payload = originworksheet._rewrite_column(raw, records["Book1_F"], {2: 6.0})
+    stale = originwrite._assemble(raw, {span: payload})
+    current, _, stale_layout = read(stale)
+    with pytest.raises(opju.OriginFormatError, match="differs from its source worksheet"):
+        originworksheet.changes(stale, dataset(current), dataset(values), stale_layout)
+
+    for axis in ("row", "column"):
+        blank = [row[:] for row in grid]
+        if axis == "row":
+            blank[0] = [None] * len(grid[0])
+        else:
+            for row in blank:
+                row[0] = None
+        with pytest.raises(opju.OriginFormatError, match="trim"):
+            originworksheet.changes(raw, dataset(grid), dataset(blank), layout)
+
+
+def test_direct_matrix_declared_output_and_recalculation_identify_its_source(monkeypatch):
+    from copy import deepcopy
+
+    from tavotto.engine import originmatrixinput, originoperation
+
+    raw = (FIXTURES / "originlab/PolarHeatmap.opju").read_bytes()
+    _, _, records, _ = originchart.select_page(raw, "Graph1")
+    target = records["PolarHeatmap"]
+    cells = opju._column(raw, target, opju.MAX_JSON_NODES)
+    source = [cells[i : i + 15] for i in range(0, len(cells), 15)]
+    edited = [row[:] for row in source]
+    edited[-1][0] = 7
+    op = next(root for root in originoperation.worksheets(raw) if root.findtext("xfName") == "w2m")
+
+    def edited_cells(*ops):
+        monkeypatch.setattr(originoperation, "worksheets", lambda _: iter(ops))
+        return list(originmatrixinput.source_edits(raw, target, source, edited))
+
+    snapshot = deepcopy(op)
+    snapshot.find("Operation/AutoUpdate").text = snapshot.find("xfGetN/AutoUpdate").text = "0"
+    assert edited_cells(snapshot) == []
+    assert edited_cells(op, snapshot) == [(records["Book1_B"], 6, 7)]
+    with pytest.raises(opju.OriginFormatError, match="Ambiguous"):
+        edited_cells(op, op)
+    other = deepcopy(op)
+    other.find("xfGetN/om").text = "Unrelated>"
+    assert edited_cells(other) == []
+    with pytest.raises(opju.OriginFormatError, match="Multiple matrix outputs"):
+        edited_cells(op, other)
+    other.find("xfGetN/om").text = "<new>"
+    with pytest.raises(opju.OriginFormatError, match="output range"):
+        edited_cells(other)
+    monkeypatch.setattr(opju, "worksheet_annotations", lambda *_: [(b"B", 0)])
+    with pytest.raises(opju.OriginFormatError, match="worksheet formula"):
+        edited_cells(op)
+
+
+def test_float_matrix_declares_first_missing_cell_without_reclassifying_other_values():
+
+    raw = (Path(__file__).parent / "fixtures/origin/originlab/Climate.opju").read_bytes()
+
+    def source(raw):
+        return originchart._project_pages(raw)["Graph4"][2]["MBook1"]
+
+    record = source(raw)
+    packets = {}
+    originwrite.replace_header_fields(raw, packets, record.storage_header, [(131, b"\x01", b"\0")])
+    # Occupy the default candidate so replacement must also preserve this value.
+    lowest = struct.unpack("<f", bytes.fromhex("ffff7fff"))[0]
+    packets.update([originworksheet._rewrite_column(raw, record, {2: lowest})])
+    control = originwrite._assemble(raw, packets)
+    unmarked = source(control)
+    assert unmarked.missing_float is None
+    physical = opju._column(control, unmarked, opju.MAX_JSON_NODES)
+    rows = [physical[begin : begin + 720] for begin in range(0, len(physical), 720)]
+    assert len(rows) == 360
+    before = {"columns": {}, "grids": {"grid1": {"values": rows}}}
+    after = {"columns": {}, "grids": {"grid1": {"values": [[None, *rows[0][1:]], *rows[1:]]}}}
+    raw2 = originwrite._assemble(
+        control,
+        originworksheet.changes(
+            control,
+            before,
+            after,
+            {"grid_sources": {"grid1": [(unmarked, 0, range(unmarked.used))]}},
+        ),
+    )
+    declared = source(raw2)
+    result = opju._column(raw2, declared, opju.MAX_JSON_NODES)
+    assert declared.missing_float not in physical
+    assert result == [declared.missing_float, *physical[1:]]
+
+
+def test_limit_only_rewrite_preserves_the_entire_palette_outside_the_level_fields():
+
+    raw = (FIXTURES / "originlab/HeatmapGroup.opju").read_bytes()
+    fields = {}
+    originchart.import_page(raw, ENGINE, fields=fields)
+    span, table, _ = fields["series:plot1", "cmap"]
+
+    def unpack(frame):
+        size, at = opju.varint(frame, 0)
+        assert size == len(frame) - at
+        return opju.sparse(frame[at:], 0, table.expanded_size)
+
+    before = unpack(raw[slice(*span)])
+    tag = table.first - 426
+    major, minor = struct.unpack_from("<II", before, tag + 146)
+    assert major * (minor + 1) == table.count == 100
+    expected = bytearray(before)
+    struct.pack_into("<dd", expected, tag + 114, -2, 2)
+    struct.pack_into("<d", expected, tag + 138, 4 / major)
+    levels = [-2 + i * 4 / 100 for i in range(101)]
+    for i, value in enumerate(levels):
+        struct.pack_into("<d", expected, table.first + i * 64 + 8, value)
+    written = originwrite._rewrite_palette(raw, table, {"levels": levels}, {"vmin", "vmax"})
+    assert unpack(written) == expected
+    for offset in [114, 122, 138, 146, 150]:
+        bad = bytearray(before)
+        struct.pack_into("<I" if offset >= 146 else "<d", bad, tag + offset, 51)
+        with pytest.raises(opju.OriginFormatError, match="generator"):
+            table.set_levels(bad, levels)
+    for invalid in (
+        None,
+        levels[:-1],
+        [False, *levels[1:]],
+        [math.nan, *levels[1:]],
+        [*levels[:-1], -2],
+    ):
+        with pytest.raises(opju.OriginFormatError, match="limits"):
+            table.set_levels(before, invalid)
+    with pytest.raises(opju.OriginFormatError, match="disagree"):
+        table.set_levels(before, [levels[0], -1.98, *levels[2:]])
+    with pytest.raises(ValueError, match="resolve"):
+        chartmodel.scaled_boundaries(levels, 1, math.nextafter(1, 2))
+    assert chartmodel.scaled_boundaries([1, 2, 4, 9], -2, 2) == [-2, -1.5, -0.5, 2]
+
+
+def test_scale_tick_selection_changes_only_the_boundary_flags():
+    raw = (FIXTURES / "originlab/HeatmapGroup.opju").read_bytes()
+    fields = {}
+    originchart.import_page(raw, ENGINE, fields=fields)
+    span, table, _ = fields["series:plot1", "cmap"]
+    _, at = opju.varint(raw, span[0])
+    body = opju.sparse(raw[at : span[1]], 0, table.expanded_size)
+    tag = table.first - 426
+    capacity = struct.unpack_from("<I", body, tag + 12)[0]
+    flags = tag + 170 + 64 * capacity
+    assert struct.unpack_from("<I", body, flags)[0] == table.count + 1 == 101
+    # Simulate other attributes sharing those bytes, including both endpoints.
+    for i in range(101):
+        body[flags + 4 + i] |= i + 1
+    expected = bytearray(body)
+    for i in range(101):
+        expected[flags + 4 + i] = (i + 1) | (128 if i in (8, 10, 100) else 0)
+    table.set_ticks(body, {8, 10, 100})
+    assert body == expected
+    struct.pack_into("<I", body, flags, 100)
+    before = bytes(body)
+    with pytest.raises(opju.OriginFormatError, match="tick selection"):
+        table.set_ticks(body, {1})
+    assert before == body
 
 
 def test_axis_break_requires_a_counted_scale_entry():
@@ -3353,36 +5294,3 @@ def test_axis_break_requires_a_counted_scale_entry():
     assert originaxisstyle._scale_breaks(prefix + b"\2" + auto + entry)
     assert not originaxisstyle._scale_breaks(formula + b"\0\xfe\x7f" + auto)
     assert not originaxisstyle._scale_breaks(simple + b"\1\1\0" + auto)
-
-
-def test_origin_polygon_unfilled_triangle_and_visibility_share_the_resized_record():
-    from tavotto.engine import opju, originchart, originpolygon, originwrite
-
-    raw = (Path(__file__).parent / "fixtures/origin/originlab/Climate.opju").read_bytes()
-
-    def read(blob):
-        (page, ids, records, props) = originchart.select_page(blob, "Graph4")
-        _, _, (start,), stop = page
-        _, at, _ = next(opju.plot_headers(blob, start, stop))
-        drawings, incomplete = originpolygon.read(blob, start, at, layer=1, reserved=records)
-        assert not incomplete
-        return drawings[0]
-
-    lake, _, _, _, _ = read(raw)
-    cols = dict(zip(lake.columns, ([20, 65, 30], [30, 20, 62]), strict=True))
-    changes = {}
-    originwrite.replace_header_fields(
-        raw, changes, opju.record_frame(raw, lake.header[0]), [(40, b"\xca", b"\xda")]
-    )
-    lake.write(
-        raw,
-        changes,
-        cols,
-        {"facecolor": "none"},
-        originwrite._encode,
-        originwrite.replace_header_fields,
-    )
-    copy = originwrite._assemble(raw, changes)
-    _, xs, ys, style, visible = read(copy)
-    assert len(xs) == 3 and xs == cols[lake.columns[0]] and ys == cols[lake.columns[1]]
-    assert not visible and style["facecolor"] == "none"

@@ -65,8 +65,11 @@ fig.savefig(OUT / "Fig1_removal_rate.pdf")
 
 * **新写的脚本只用 Matplotlib 画图**。Tavotto 只捕获 Matplotlib figure；Pillow / OpenCV /
   plotly / ROOT 画布直接画出的图片只能当位图导入排版，不能逐元素编辑。
+* **用户已有的 R ggplot2 脚本（`.R`）**：先请他在 Tavotto 里对这个脚本点「用 R 运行」，再点「允许 MCP 编辑」，
+  然后 `tavotto_open_figure` 打开；不要先另建 Matplotlib 版本。只有这条走不通时（不是 ggplot2、装不了 R、
+  用户不想用 R）才按下一条处理。
 * **用户已有的非 Matplotlib 脚本**（Python 里用 Pillow / OpenCV / plotly / ROOT 画布出图，
-  或 R 的 `.R`、MATLAB 的 `.m` 脚本）：**原脚本一个字都不改**，在它旁边**另建一个新文件**
+  MATLAB 的 `.m` 脚本，或上一条走不通的 R 脚本）：**原脚本一个字都不改**，在它旁边**另建一个新文件**
   `<原名>_matplotlib.py`（重名就 `_matplotlib_2.py` 依次加序号，不覆盖任何已有文件）。新脚本
   照本契约写：保留原脚本的数据读取与计算（R / MATLAB 的数据文件照原路径读；ROOT / RooFit
   拟合仍用 ROOT，只把绘图换成 Matplotlib；Pillow 热图用 `imshow` / `pcolormesh` 复现色标、
