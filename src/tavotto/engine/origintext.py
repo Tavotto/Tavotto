@@ -8,6 +8,7 @@ from dataclasses import dataclass
 from fractions import Fraction
 
 from .. import richtext
+from . import opju, origincolumns
 from .chartmodel import windows_font_metrics as windows_font_metrics
 from .opju import CLASSIC_COLORS, OriginFormatError
 
@@ -82,9 +83,128 @@ def worksheet_column(addresses, owner, selector):
     return key
 
 
+_CELL = re.compile(
+    r"%\(\s*([1-9][0-9]{0,4})\s*,\s*@WT\s*,\s*([^\s,()]+)\s*,\s*([1-9][0-9]{0,5})\s*,\s*W\s*\)",
+    re.I,
+)
+
+
+def numeric_cell(text, raw, curves, records, addresses, columns, layout):
+    match = _CELL.fullmatch(text)
+    if not match:
+        return None
+    plot, selector, index = match.groups()
+    if int(plot) > len(curves) or curves[int(plot) - 1][2] not in records:
+        return None
+    owner = records[curves[int(plot) - 1][2]].labels
+    key = worksheet_column(addresses, owner, selector)
+    rec = records[key]
+    row = int(index) - 1
+    fmt = origincolumns.worksheet_number_format(raw, rec)
+    if key not in columns:
+        # Trailing empty cells can be allocated even on a one-value worksheet.
+        # Only expose the contiguous numeric extent. Writeback preserves the remaining cells.
+        values = opju._column(raw, rec, opju.MAX_JSON_NODES - sum(map(len, columns.values())))
+        while values and type(values[-1]) in (int, float) and opju.is_missing(values[-1]):
+            values.pop()
+        if row >= len(values) or not all(
+            type(v) in (float, int) and math.isfinite(v) and not opju.is_missing(v) for v in values
+        ):
+            return None
+        columns[key] = values
+        if layout is not None:
+            layout.setdefault("worksheet_views", {})[key] = rec, range(len(values))
+    if row >= len(columns[key]) or type(columns[key][row]) not in (float, int):
+        return None
+    return dict(column=key, row=row, number_format=fmt)
+
+
 def is_button(header):
     """Button Up objects are controls, even if their action is empty."""
     return header[57] == 1
+
+
+def cell_notes(
+    raw,
+    curves,
+    records,
+    columns,
+    layout,
+    notes,
+    locations,
+    anchors_by_name,
+    families,
+    rotations,
+    note_colors,
+    unit,
+    page_size,
+    frame_rect,
+    fields,
+):
+    """Build figure text from a live worksheet value and its native page or layer anchor."""
+    w, h = page_size
+    number = 1
+    addresses = worksheet_columns(records)
+    for key, (native, box, size, _, color) in notes.items():
+        anchor = anchors_by_name.get(key)
+        if not anchor or anchor[0] or anchor[2] not in (0, 1) or "@WT" not in native.upper():
+            continue
+        try:
+            label = parse(native)
+            if label.style.get("color", color) is None:
+                continue
+            source = numeric_cell(label.text, raw, curves, records, addresses, columns, layout)
+        except OriginFormatError:
+            continue
+        if source is None:
+            continue
+        sid = f"note{number}"
+        owner = "text:" + sid
+        payload, head = locations[key]
+        hdr = opju.sparse(raw[slice(*head)], 0, 58)
+        reference = (0, 0, w, h) if anchor[2] == 1 else frame_rect
+        fx, fy = anchor[1]
+        x, top, width, height = reference
+        baseline = (box[3] - box[1]) * unit * 0.8
+        appearance = dict(label.style)
+        if key in families:
+            appearance.setdefault("fontfamily", families[key] or INHERITED_FAMILY)
+        if rotations.get(key):
+            appearance["rotation"] = rotations[key]
+        if hdr[40] & 16 or is_button(hdr):
+            appearance["visible"] = False
+        ink = appearance.pop("color", color)
+        item = dict(
+            id=sid,
+            node=sid,
+            text="",
+            fontsize=label.fontsize(size or INHERITED_SIZE_PT),
+            color=ink,
+            cell_value=source,
+        )
+        if anchor[2] == 1:
+            item.update(x=x + fx * width, y=top + fy * height + baseline)
+        else:
+            item.update(
+                x=0.0, y=-baseline, data_anchor=dict(axes="axis", x=fx, y=1 - fy, space="axes")
+            )
+        if fields is not None:
+            for prop in ("fontsize", "weight", "style", "fontfamily", "rotation"):
+                fields[owner, prop] = payload, None, "text_format"
+            fields[owner, "color"] = (
+                (payload, None, "text_format")
+                if "color" in label.style
+                else (head, note_colors[key], "text_color")
+            )
+            if not is_button(hdr):
+                fields[owner, "visible"] = head, 40, "object_visible"
+            fields[owner, "pos_frac"] = (
+                (head, (w, h, reference, baseline), "note_anchor")
+                if anchor[2] == 1
+                else (head, sid, "layer_note_anchor")
+            )
+        yield key, item, appearance
+        number += 1
 
 
 def title_alignment(style):

@@ -101,6 +101,8 @@ order: 200
   含计算图表的便携包在清单中带 `documentpackage.CHART_PACKAGE_FORMAT`。`/api/package/open`
   按内容分流，`/api/package/inspect` 只核验，`/api/package/install` 校验成员、重放计算图表并独占发布新目录。
   `packagebudget` 定义全部预算。安装仅发布资源，打开已安装的项目时由原文档 writer 提交正文。
+  **装什么、写成什么只在 `engine/projectpackage` 定**：桌面 `POST /api/package` 与宿主插件 `tavotto_project`
+  （`mode = package`，ADR 0248 第 10 期）同一份，`app.py` 只把项目上下文接成 `Hooks`。改装包内容改那里，不在任一端另写。
 - **文档显式引用全质量 Figure 配对（X03，2026-10-15）**：面板 `figureSnapshot` 是版本 1 的闭集
   `{version, sourceId, patchHash, receiptId, snapshotId}`，可选 `executionOwner={script, run_config}`；
   owner 只从已验归档派生、纳入内容 ID，不信客户端自报。导出 wire 字段为 `figure_snapshot`。
@@ -373,7 +375,7 @@ order: 200
     ④ 候选发现里它对每个项目都只出现在 `scope=unknown`（用户可「恢复副本」）、绝不在 `scope=project`。
     **没有 `owner_revisions` 的旧记录（含 scalar owners）按现状信任**——兼容边界，不是保证。比较 revision 在会话锁外读文件。
   - **槽位文档锁也是跨进程的**（2026-10-11）：`_document_lock(path)` = 64 个条带，每个条带 = 进程内线程锁 +
-    `state/doclocks/<条带>.lock` 上的文件锁（与会话锁共用 `layoutsession.acquire_file_lock`）。两个后端进程共用一个数据目录、
+    `state/doclocks/<条带>.lock` 上的文件锁（与会话锁共用 `filelock.acquire_file_lock`，实现在叶子模块 `engine/filelock.py`）。两个后端进程共用一个数据目录、
     从同一个 `base_revision` 保存同一个 doc id 时，「判冲突 → 写正文 → 读 revision → `commit_slot`」是同一个原子段，
     恰好一个成功、另一个 409，归属与 `owner_revisions` 对着最终正文（否则 F 会把 G 的正文 revision 记成自己的）。
     **等锁要排队**（2026-12-19，#2795）：`acquire_file_lock` 先占住 `<锁名>.queue.lock` 再轮询锁本身，拿到后让出；
