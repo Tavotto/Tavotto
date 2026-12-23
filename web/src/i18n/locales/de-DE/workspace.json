@@ -793,7 +793,7 @@
   },
   "runtimePanel": {
     "placeholder": "Vom Skript erzeugte Abbildung",
-    "placeholderHint": "Zum Bearbeiten doppelklicken – dabei wird {{script}} ausgeführt, um die Abbildung neu zu erzeugen"
+    "placeholderHint": "Zum Bearbeiten doppelklicken"
   },
   "scan": {
     "line": {
@@ -891,7 +891,6 @@
     "scriptErrorAt": "{{error}} (Zeile {{line}})",
     "syntaxError": "Das Skript enthält einen Syntaxfehler",
     "syntaxErrorAt": "Das Skript enthält einen Syntaxfehler",
-    "runtimeNamesNote": "Die Namen der Ausgaben stehen erst nach der Ausführung fest.",
     "starting": "Renderumgebung wird gestartet …",
     "viewResults": "Erfasste Abbildungen anzeigen",
     "groupInfraName": "Werkzeug- und Konfigurationsskripte",

@@ -858,7 +858,7 @@ function PanelPlaceholder({ obj, layout, archive }: {
               <MiddleEllipsis text={script} kind="path" title={false} className="text-center" />
             </span>
           )}
-          <span className="text-xs text-paper-ink-3">{rp('placeholderHint', { script })}</span>
+          <span className="text-xs text-paper-ink-3">{rp('placeholderHint')}</span>
         </>
       )}
     </div>

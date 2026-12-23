@@ -199,7 +199,7 @@ export function CandidateStage({
 
   if (pending) {
     return (
-      <div data-candidate-stage className="mx-auto flex max-w-[860px] flex-col gap-3">
+      <div data-candidate-stage className="mx-auto flex w-full min-w-0 max-w-[860px] flex-col gap-3">
         <div data-candidate-skeleton className="flex flex-col">
           <span aria-hidden className="block h-5 w-1/4 rounded-sm bg-surface-active" />
           <FigureThumb src={null} alt="" className="mt-3 aspect-16/10" />
@@ -248,7 +248,7 @@ export function CandidateStage({
   )
 
   return (
-    <div data-candidate-stage className="mx-auto flex max-w-[860px] flex-col gap-3">
+    <div data-candidate-stage className="mx-auto flex w-full min-w-0 max-w-[860px] flex-col gap-3">
       <div>
         <div className="flex items-center gap-2">
           <span data-candidate-title className="min-w-0 text-base font-medium text-ink">{title(sel.title_code)}</span>

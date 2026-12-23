@@ -2004,7 +2004,7 @@ function AgentPills({ panel, modelOnly, ...rest }: Omit<TargetProps, 'panel'> & 
 }
 
 /**
- * 推理强度菜单：每档一行「名称 + 一句说明」，当前档左侧一枚蓝色 ✓，默认档挂灰色「默认」小标。
+ * 推理强度菜单：每档一行、只写名称（2026-12-23 用户：每行下面不要说明），当前档左侧一枚 ✓，默认档挂灰色「默认」小标。
  * 档位来自 caps 的真实数组，一格一个值——选中写的就是 `efforts[i]`，绝不生成数组里没有的值。
  * 只有一档时菜单照开（一行，已选中），不装成能选的样子；一档都没有时胶囊整颗不出现。
  */
@@ -2019,7 +2019,7 @@ export function EffortPill() {
     <Menu
       align="start"
       side="top"
-      width={248}
+      width={168}
       fixedWidth
       trigger={
         <button type="button" data-ai-pill="effort" aria-label={ai('panel.effort')} className={COMPOSER_PILL_CLASS}>
@@ -2038,7 +2038,6 @@ export function EffortPill() {
             key={e}
             value={e}
             data-ai-effort-item={e}
-            description={effortDescription(e)}
             tag={e === defaultEffort ? ai('panel.effortDefault') : undefined}
           >
             {effortLabel(e)}
@@ -2161,12 +2160,6 @@ function AgentModelSection() {
 function effortLabel(value: string | undefined): string {
   if (!value) return ''
   return translate(`effortLabel.${value}`, { ns: 'ai', defaultValue: value })
-}
-
-/** 档位的一句说明；开集，表里没有的档位不编说明（菜单里只显示名称） */
-function effortDescription(value: string): string | undefined {
-  const text = translate(`effortDesc.${value}`, { ns: 'ai', defaultValue: '' })
-  return text || undefined
 }
 
 /** 旧名保留：右栏 tab 仍按 AiPanel 引用这个面板 */

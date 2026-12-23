@@ -54,15 +54,6 @@
     "minutes": "{{m}} min {{s}} s",
     "seconds": "{{value}} s"
   },
-  "effortDesc": {
-    "high": "Modifications en plusieurs étapes et mises en page réfléchies",
-    "low": "Retouches simples, en quelques secondes",
-    "max": "Le plus minutieux ; nettement plus de temps et de quota",
-    "medium": "Équilibre entre rapidité et qualité",
-    "minimal": "Uniquement la modification la plus directe ; le plus rapide",
-    "xhigh": "Plus approfondi qu’« Élevé » ; plus de temps et de quota",
-    "ultra": "Au-delà de « Très élevé » ; le plus de temps et de quota"
-  },
   "effortLabel": {
     "high": "Élevé",
     "low": "Faible",

@@ -1495,7 +1495,11 @@ class CodexAgent(AgentDefinition):
                 # 404 只在走 CLI 自己的登录时才是「这份 CLI 不认识这个型号」；第三方接口的 404 多半是地址填错，不归这一类
                 if not (cls == "agent_model_unavailable" and state.get("endpoint_backed")):
                     state["runner_error"] = cls
-            return [("message", str(ev.get("error") or ev.get("message") or "出错"))]
+            # `turn.failed` 的 error 是 {"message": …}：只取那句话，不把整个字典的 Python 写法露给用户
+            err = ev.get("error")
+            if isinstance(err, dict):
+                err = err.get("message")
+            return [("message", str(err or ev.get("message") or "出错"))]
         return []
 
 

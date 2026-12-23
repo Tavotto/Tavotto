@@ -763,7 +763,7 @@
   },
   "runtimePanel": {
     "placeholder": "由指令碼產生的圖",
-    "placeholderHint": "按兩下即可編輯；這會執行 {{script}} 以重新產生圖"
+    "placeholderHint": "按兩下即可編輯"
   },
   "scan": {
     "line": {
@@ -855,7 +855,6 @@
     "scriptErrorAt": "{{error}}（第 {{line}} 行）",
     "syntaxError": "指令碼含有語法錯誤",
     "syntaxErrorAt": "指令碼含有語法錯誤",
-    "runtimeNamesNote": "輸出名稱要在執行後才會顯示。",
     "starting": "正在啟動繪圖環境…",
     "viewResults": "檢視擷取的圖",
     "groupInfraName": "工具與設定指令碼",
