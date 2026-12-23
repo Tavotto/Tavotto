@@ -669,6 +669,7 @@
     "widthPrefix": "W "
   },
   "panelBadge": {
+    "tunePreview": "Preview, not applied",
     "approxPreview": "Approximate preview",
     "approxPreviewHint": "Showing the on-disk original for now — your figure edits aren’t reflected yet.",
     "error": "Render failed",
@@ -1390,6 +1391,7 @@
     "previewOriginDrawings": "Preview in Origin",
     "previewOriginColumns": "Preview in Origin",
     "previewOriginAxes": "Preview in Origin",
+    "previewOriginSectorLabels": "Preview in Origin",
     "previewOriginCaptions": "Preview in Origin",
     "openOriginGraph": "Open Origin graph…",
     "exportCanvasPackage": "Package current canvas only",
@@ -2089,6 +2091,8 @@
       }
     },
     "aiFix": {
+      "envClearTitle": "Clear the environment variables for this project's scripts? This applies to every later run, and you can undo this.",
+      "envTitle": "Set environment variables for this project's scripts? They apply to every later run, and you can undo this.",
       "taskTitle": "AI fix",
       "round": "Round {{n}}",
       "steps": {
@@ -2335,6 +2339,7 @@
     "notWrittenBack": "Margins apply to Tavotto exports only and are not written back to the script"
   },
   "chartBind": {
+    "manualBinning": "Bar heights follow the matrix below; edit a cell to change one.",
     "columnDifference": "{{result}} = {{left}} − {{right}}. Edit either input column to recalculate the difference.",
     "savedBoxStatistics": "Some groups keep their saved box statistics; editing data only moves the points.",
     "title": "Recompute this chart from data",
@@ -2393,7 +2398,15 @@
     "matrixValue": "Value (NA for missing)",
     "invalidCell": "Enter a finite number or NA for a missing cell.",
     "gridLabels": "Cell labels (tab-separated)",
+    "ringLayout": "Rings in panel {{panel}}",
+    "rootPalette": "Root category colors",
+    "paletteSlot": "Palette color {{index}}",
+    "sectorRadius": "Outer radius (% of inscribed circle)",
+    "sectorSweep": "Total sector angle (°)",
     "fillVectorHead": "Fill arrowhead for series {{index}}",
+    "ringHole": "Center hole (% of outer radius)",
+    "minSectorLabelPercent": "Hide labels below (% of total)",
+    "ringGap": "Ring spacing (% of ring width)",
     "gridData": "Grid data (one numeric row per line)",
     "original": "Original",
     "computed": "Recomputed",
@@ -2582,7 +2595,11 @@
     "groups": "Groups",
     "groupCount_one": "{{count}} group",
     "groupCount_other": "{{count}} groups",
-    "verdictFitsDetail": "Distinguishable under all four color vision types; smallest difference ΔE {{de}}"
+    "verdictFitsDetail": "Distinguishable under all four color vision types; smallest difference ΔE {{de}}",
+    "copyPalette": "Copy palette colors",
+    "copyColor": "Copy {{color}}",
+    "copyColorHint": "{{color}} · Click to copy",
+    "copyAll": "Copy all"
   },
   "buildList": {
     "title": "Preparing figures",

@@ -668,6 +668,7 @@
     "widthPrefix": "Ancho "
   },
   "panelBadge": {
+    "tunePreview": "Vista previa, sin aplicar",
     "approxPreview": "Vista previa aproximada",
     "approxPreviewHint": "Por ahora se muestra el original del disco; los cambios en la figura aún no se reflejan.",
     "error": "Error de renderizado",
@@ -2086,6 +2087,8 @@
       }
     },
     "aiFix": {
+      "envClearTitle": "¿Borrar las variables de entorno de los scripts de este proyecto? Se aplica a todas las ejecuciones posteriores y se puede deshacer.",
+      "envTitle": "¿Definir variables de entorno para los scripts de este proyecto? Se aplican a todas las ejecuciones posteriores y se puede deshacer.",
       "taskTitle": "Corrección con IA",
       "round": "Ronda {{n}}",
       "steps": {

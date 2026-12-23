@@ -1637,15 +1637,20 @@ def _apply_mathtext_custom_set(fam: str) -> bool:
 
 
 def _get_ticks_fontfamily(ts: "TickSet"):
-    """脚本原样 = (第一条刻度标签的族链, 它的 mathtext 字体集)——与 text 同一形状。
+    """脚本原样 = (第一条刻度标签的族链, 它的 mathtext 字体集, 逐条的原样)。
+
+    前两项与 text 同一形状，供 `_apply_family_selection` 接后备字体；还原只认第三项——脚本可能
+    给某一条刻度单独设过字体，拿第一条的写回去会把它们刷成一样。
 
     没有一条标签时按 rcParams 的族链算（`ensure_rcparams_fallback` 之后那份），
     还原时写回去的仍是这条链，所以「没标签 → 改 → 撤销」不会留下第二种状态。
     """
     labs = ts.labels
     if labs:
-        return (list(labs[0].get_fontfamily() or []), labs[0].get_math_fontfamily())
-    return (list(mpl.rcParams["font.family"]), str(mpl.rcParams["mathtext.fontset"]))
+        first = (list(labs[0].get_fontfamily() or []), labs[0].get_math_fontfamily())
+    else:
+        first = (list(mpl.rcParams["font.family"]), str(mpl.rcParams["mathtext.fontset"]))
+    return (*first, tickmodel.label_family_snapshot(ts))
 
 
 def _set_ticks_fontfamily(ts: "TickSet", v) -> None:
@@ -1687,7 +1692,7 @@ def _apply_family_selection(artist, value: dict, original) -> None:
         raise ValueError("invalid primary font family")
     if not isinstance(fallback, str) or not fallback:
         raise ValueError("invalid fallback font family")
-    families, math = original
+    families, math = original[:2]
     labels = artist.labels if isinstance(artist, TickSet) else [artist]
     if any(t.get_usetex() or t.get_fontproperties().get_file() is not None for t in labels):
         raise ValueError("font fallback is unavailable for TeX or a locked font file")
@@ -1715,10 +1720,7 @@ def _apply_family_selection(artist, value: dict, original) -> None:
 
 
 def _restore_ticks_fontfamily(ts: "TickSet", orig) -> None:
-    fam, math = orig
-    ts.tick_params(labelfontfamily=list(fam))
-    for t in ts.labels:
-        t.set_math_fontfamily(math)
+    tickmodel.restore_label_family(ts, orig[2])
 
 
 # ---------------------------------------------------------------------------
@@ -3806,6 +3808,37 @@ def _eb_color_handler():
             c.set_color(color)
             c.set_markeredgecolor(edge)
         for b, color in zip(grp.artists["bars"], orig.get("bars", [])):
+            b.set_color(color)
+
+    return (g, s), r
+
+
+def _eb_ecolor_handler():
+    """带数据线的误差棒单独改误差线（竖线组 + 横杠）的颜色，数据线不动。
+
+    与整条的 `color` 写的是同一批成员：`color` 是广播、这条是窄的（`ALIAS_GROUPS`），两条都设过时这条说了算。"""
+
+    def g(grp):
+        return {
+            "caps": [
+                (c.get_color(), getattr(c, "_markeredgecolor", c.get_markeredgecolor()))
+                for c in grp.artists["caps"]
+            ],
+            "bars": [b.get_color() for b in grp.artists["bars"]],
+        }
+
+    def s(grp, v):
+        for c in grp.artists["caps"]:
+            c.set_color(v)
+            c.set_markeredgecolor(v)
+        for b in grp.artists["bars"]:
+            b.set_color(v)
+
+    def r(grp, orig):
+        for c, (color, edge) in zip(grp.artists["caps"], orig["caps"]):
+            c.set_color(color)
+            c.set_markeredgecolor(edge)
+        for b, color in zip(grp.artists["bars"], orig["bars"]):
             b.set_color(color)
 
     return (g, s), r
@@ -6080,6 +6113,10 @@ HANDLERS: dict[tuple[str, str], tuple] = {
     # 边框显隐 + 颜色 / 线宽的「全部」档（模型在 spinemodel，应用顺序不影响结果）
     **spinemodel.HANDLERS_VISIBILITY,
     # ---- axes3d: 视角 / 网格（manifest 只对 3D 轴放出这些字段）----
+    ("axes", "angular_axis_position"): (
+        lambda a: a.angular_axis_position,
+        lambda a, v: a.set_angular_axis_position(v),
+    ),
     ("axes", "elev"): (_view3d_get("elev"), _view3d_set("elev")),
     ("axes", "azim"): (_view3d_get("azim"), _view3d_set("azim")),
     ("axes", "roll"): (_view3d_get("roll"), _view3d_set("roll")),
@@ -6207,6 +6244,7 @@ HANDLERS[("bar_series", "label")] = (
 
 for _prop, _pair in [
     ("color", _eb_color_handler()),
+    ("ecolor", _eb_ecolor_handler()),
     (
         "linewidth",
         _eb_handler(
@@ -6931,6 +6969,7 @@ def _alias_colorbar_ticks(narrow_prop: str):
             if isinstance(el["artist"], TickSet) and el["artist"].ax is cb_ax
         ]
 
+    resolve._tick_aligned = True  # 原样 = 逐轴的刻度组原样（见 `colorbarmodel._cb_tick_original`）
     return resolve
 
 
@@ -6960,8 +6999,8 @@ def _alias_same_element(narrow_prop: str):
 #: **不在表里的，各有各的理由**（往里加之前先确认narrow 端真的是登记元素）：
 #:   * `spine_*` 与 `ticks` 的模型类 prop —— 它们是「写进 cfg 再整体重建」的
 #:     路数，撤销一条 = 退回未表态，天然没有快照问题；
-#:   * `errorbar.*` —— 它写的成员（line / caps / bars）**没有单独登记**，
-#:     不存在能和它打架的窄 gid；
+#:   * `errorbar.*`（`color` 除外，见下面同元素那一组）—— 它写的成员（line / caps / bars）
+#:     **没有单独登记**，不存在能和它打架的窄 gid；
 #:   * 3D 的 `axline_* / pane_*` —— 同上，x/y/z 轴对象不是登记元素；
 #:   * `ticks.*` → `ticklabel.text` —— 刻度文字只暴露 `text` 一个 prop，与
 #:     刻度模型不同名，而且它俩的先后已经由 `_RANK_TICK_TEXT` + `_must_replay`
@@ -7051,6 +7090,9 @@ for _mkey in ("collection", "image"):
 # ---------------------------------------------------------------------------
 for _fkey in ("patch", "bar"):
     ALIAS_GROUPS[(_fkey, "fill")] = _alias_same_element("facecolor")
+# 误差棒整条的 `color` 连误差线一起写，`ecolor` 只写误差线
+ALIAS_GROUPS[("errorbar", "color")] = _alias_same_element("ecolor")
+ALIAS_GROUPS[("errorbar", "color")]._part_of_original = True  # 见 apply() 里代采原样那段
 for _axis in ("x", "y"):
     ALIAS_GROUPS[("axes", f"{_axis}scale")] = _alias_same_element(f"{_axis}lim")
     ALIAS_GROUPS[("axes", f"invert_{_axis}")] = _alias_same_element(f"{_axis}lim")
@@ -7699,6 +7741,26 @@ def _apply(state: FigState, patches: list[dict]) -> list[str]:
                                 # （Codex #972 r4251097939）
                                 if _mem and _mem[0] in state.original_values:
                                     state.original_values[key] = state.original_values[_mem[0]]
+                        # 色条的刻度字号 / 颜色同理：刻度组若已先被改过，那条轴的原样借它采下的那一份
+                        if getattr(
+                            ALIAS_GROUPS.get((_cls_key(artist), key[1])), "_tick_aligned", False
+                        ):
+                            for m in _alias_members(key, artist):
+                                if m in state.originals:
+                                    axis = "xy".index(state.resolve(m[0]).which)
+                                    state.originals[key][axis] = state.originals[m]
+                                    if m in state.original_values:
+                                        state.original_values[key] = state.original_values[m]
+                        # 误差棒：整条的原样里含着误差线那一份。`ecolor` 先改过的话，此刻读到的误差线已是改后的
+                        # 颜色，要换成它记下的脚本原样，否则两条都撤时误差线停在改后的颜色
+                        if getattr(
+                            ALIAS_GROUPS.get((_cls_key(artist), key[1])), "_part_of_original", False
+                        ):
+                            for m in _alias_members(key, artist):
+                                state.originals[key] = {
+                                    **state.originals[key],
+                                    **state.originals.get(m, {}),
+                                }
                     else:
                         # 借来的原样（对等广播端 / 组员采的，同名 prop、指着同一个值）：`value_original`
                         # 也借它那一份——此刻自己的实况已经被对方改过，读不得。不借的话热会话（先改了对方）

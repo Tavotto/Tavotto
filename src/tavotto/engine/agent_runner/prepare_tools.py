@@ -103,7 +103,7 @@ ASK_FIELDS_SCHEMA = {
 def parse_ask_fields(raw: object, redact) -> tuple[list[dict] | None, str]:
     """`ask_user` 的 `fields` → `[{label, options, initial}]`（过密钥过滤、去重、截断，`initial` 不在选项里就取第一个）；
     不合要求回 `(None, 错误说明)`，是工具错误、模型可改了再问（同 `options`）。没给 = `([], "")`。"""
-    if raw is None:
+    if raw is None or raw == []:
         return [], ""
     if not isinstance(raw, list) or not 1 <= len(raw) <= ASK_FIELDS_MAX:
         return None, f"`fields` must be a list of 1-{ASK_FIELDS_MAX} items."
@@ -284,13 +284,20 @@ when two readings would give a different scientific answer.
 LOOK_UNREAD_HINT = (
     "No rule reading covers the whole sheet. The cells are fine: go on and write prepare.py; this alone is no reason to "
     "ask the user. A block that has its own `reading` is read by copying its `read_with`. For any other block read the "
-    "cells and write the header yourself: `with tp.XlsxBook(path) as book: cells = book.read(sheet); numbers = "
+    "cells and write the header yourself: `with tp.XlsxBook(path, tp.WIDE_COLUMNS) as book: cells = book.read(sheet); numbers = "
     "book.row_numbers`. `cells` is a list of rows of cell texts from column A on, rows that are all empty are left out, "
     "`numbers` holds the sheet row number of each entry. Never count columns: `tp._col_index('Q1')` is the list index of "
     'column Q. A merged cell has its text in its top-left cell only, the others are "" (see `merges`).'
 )
 
 #: 规则读得成时附的一句（同样只给整理 agent）：2026-12-23 复测里模型见到合并表头仍停下来征求同意
+LOOK_WIDE_HINT = (
+    "This table has more columns than a plot table may have (64), so `reading` in finish cannot be used. Go on in this "
+    "same turn: choose the columns the request needs by their names in `columns` (without a specific request: the "
+    "ones that show the main comparison), create_file a prepare.py that starts from `read_with`, takes each column "
+    "with `header.index(name)` and writes only those. Say in the finish summary which columns you kept. Ask the user "
+    "only when the names do not tell what the columns mean."
+)
 LOOK_READ_HINT = (
     "This table can be read. `read_with` already flattens merged and grouped headings into the names in `columns` "
     "(`col1` is a first column without a name). Go on in this same turn: call finish with `reading` when these columns "
@@ -648,7 +655,8 @@ class PrepareSession(ConvertSession):
         src = self.hooks.sources.get(got[1])
         if src is None:
             return self._source_err(name, call_id)
-        sheet, window = args.get("sheet"), args.get("window")
+        # 空串 = 没给：有的模型会把可选参数也填上
+        sheet, window = (None if args.get(k) == "" else args.get(k) for k in ("sheet", "window"))
         if (sheet is not None and type(sheet) is not str) or (
             window is not None and type(window) is not str
         ):
@@ -667,7 +675,14 @@ class PrepareSession(ConvertSession):
                 name,
                 call_id,
                 "bad_arguments",
-                f"{exc.code}: use a sheet name from `sheets` and a window like 'B7' or 'B7:F40'.",
+                readscope.scrub_secret_shapes(
+                    f"{exc.code}: use a window like 'B7' or 'B7:F40'"
+                    + (
+                        f" and one of these sheets: {json.dumps(exc.sheets, ensure_ascii=False)}."
+                        if exc.sheets
+                        else "."
+                    )
+                ),
             )
         except Exception:  # noqa: BLE001 - 看结构失败绝不能打断整理，告诉模型改用原文窗口
             return _err(
@@ -681,7 +696,8 @@ class PrepareSession(ConvertSession):
             # 规则读不成 ≠ 数据用不了：只回一个码时模型会停下来问用户（2026-12-23 真模型评测），所以这里把下一步写明
             reading["next_step"] = LOOK_UNREAD_HINT
         elif out.get("kind") == "xlsx" and isinstance(reading, dict) and "read_with" in reading:
-            reading["next_step"] = LOOK_READ_HINT
+            wide = len(reading["columns"]) > ai_data_layout.adf.MAX_COLUMNS
+            reading["next_step"] = LOOK_WIDE_HINT if wide else LOOK_READ_HINT
         text = readscope.scrub_secret_shapes(json.dumps(out, ensure_ascii=False))
         refused = self._take_budget(name, call_id, len(text.encode("utf-8")))
         if refused is not None:
@@ -909,7 +925,7 @@ class PrepareSession(ConvertSession):
             )
         # 先过这次连接的密钥过滤器、再截断：截断会把密钥切成前缀，过滤器（只认完整密钥）就认不出了
         question = self.redactor.redact(question).strip()[:ASK_MAX_CHARS]
-        raw = args.get("options")
+        raw = args.get("options") or None  # 空表 = 没给（同 `fields`）
         if raw is not None and (
             not isinstance(raw, list) or not all(isinstance(o, str) for o in raw)
         ):

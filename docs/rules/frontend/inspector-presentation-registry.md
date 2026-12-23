@@ -151,7 +151,7 @@ order: 90
 
 - 散点的各个点、柱组的各根柱、线组的各段、一条轴的各个刻度文字取值不同时，引擎给字段加只读事实 `mixed: true`；缺席 = 全体一致。
   `value` 仍是第一个成员（点大小是平均）的值，只当取色盘与拖动的起点，**不许拿它当全体的值显示**。
-- 前端只经 `textStyleModel.fieldMixed` 读：刚写了新值、渲染没回来时以新值为准。新增显示字段值的地方（控件、折叠行摘要）都要过它。
+- 前端只经 `textStyleModel.fieldMixed` 读：刚写了新值、渲染没回来时以新值为准；清单过没过期看它带着哪条修改画出来的（`renderStore.patchesBehindElement`），不比数值——组值之后成员又单独改过时，清单的 `value` 本来就不等于组上的 override。新增显示字段值的地方（控件、折叠行摘要）都要过它。
 - 没有这一笔颜色（空心散点的填充、`fill_between` 默认的描边）报 `NO_COLOR`，不报黑色。
 - 看护 `tests/test_field_mixed_and_no_color.py`、`web/src/components/inspector/fieldMixedFact.test.tsx`。
 

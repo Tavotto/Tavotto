@@ -50,11 +50,16 @@ SUB_DEFAULTS = {
     # 方案缩略图（12-22 Desk c-9ae105af32 选 A）：方案附一组图内改动，桌面端按这张图渲染缩略图、点了直接套用；
     # 评测后 12-22 默认开（Desk c-f0ea981ae2），只有显式 `False` 才关
     "previews": True,
+    # 对应关系核对（12-22 Desk c-d3514b44f1 定样子）：评测后 12-22 默认开（c-331bfcea6e），只有显式 `False` 才关
+    "relations": True,
+    # 可调数值的画布即时预览（12-22 Desk c-675aae202d 选 A）：每个数值附它管到的元素；评测达标前默认关，只认显式 `True`
+    "tune_live": False,
 }
 #: 每个方案至多附几条改动（超了整组不要：方案该是一处小改动，不是一整张方案卡）
 MAX_OPTION_CHANGES = 6
 #: 第三期里由程序算数的三种主体（`answerfacts`）：模型只写 `{"kind": …}`，数据取本轮算好的 `AnswerContext`
 VISION_KIND, FIT_KIND, JOURNALS_KIND = "vision", "fit", "journals"
+RELATIONS_KIND = "relations"
 FIT_TARGETS = ("single", "double")
 STEPS_KIND = "steps"
 MAX_STEPS = 6
@@ -76,6 +81,8 @@ LOOKS = (
     "err-points",
 )
 TUNE_KIND = "tune"
+#: 一个数值至多管到几个元素（超了整项不带目标：照旧点「确定」交给模型）
+MAX_TUNE_TARGETS = 16
 TUNE_UNITS = ("pt", "mm", "")
 TUNE_SAMPLES = ("text", "line")
 MAX_TUNE = 4
@@ -142,7 +149,32 @@ def _num(v: object) -> float | None:
     return round(f, 3) if f == f and abs(f) < 1e6 else None
 
 
-def _tune(raw: object) -> dict | None:
+def _tune_targets(raw: object, gids: frozenset[str] | None, dropped: list[str]) -> list[dict]:
+    """一个数值管到的元素 `[{gid, prop}]`：只核形状与 gid 在不在表里，**一个不对整项不要**（只画一半会骗人）；
+    属性与取值由 `changeplan.option_changes` 按这张图再核。"""
+    if not isinstance(raw, list) or not 0 < len(raw) <= MAX_TUNE_TARGETS:
+        return []
+    out: list[dict] = []
+    for t in raw:
+        if not (
+            isinstance(t, dict) and isinstance(t.get("gid"), str) and isinstance(t.get("prop"), str)
+        ):
+            return []
+        if gids is not None and t["gid"] not in gids:
+            dropped.append(_s("gid:" + t["gid"], 64))
+            return []
+        row = {"gid": t["gid"], "prop": t["prop"]}
+        if row not in out:
+            out.append(row)
+    return out
+
+
+def _tune(
+    raw: object,
+    live: bool = False,
+    gids: frozenset[str] | None = None,
+    dropped: list[str] | None = None,
+) -> dict | None:
     """可调数值：每项一个数（`to`，建议值）+ 可选现值 `from`；单位 / 样字只认已知的，不认识的去掉不丢行。"""
     if not isinstance(raw, dict):
         return None
@@ -166,6 +198,14 @@ def _tune(raw: object) -> dict | None:
             row["from"] = frm
         if it.get("sample") in TUNE_SAMPLES:
             row["sample"] = it["sample"]
+        if live:
+            got = it.get("targets")
+            # 只有一个数值时模型常把 targets 写到外面一层（评测 10/31），归属没有歧义，照样认；两个以上不猜
+            if got is None and len(_list(raw.get("items"))) == 1:
+                got = raw.get("targets")
+            targets = _tune_targets(got, gids, dropped if dropped is not None else [])
+            if targets:
+                row["targets"] = targets
         items.append(row)
     if not items:
         return None
@@ -408,6 +448,8 @@ def clean(
     steps: bool | None = None,
     looks: bool | None = None,
     previews: bool | None = None,
+    relations: bool | None = None,
+    tune_live: bool | None = None,
 ) -> tuple[dict | None, str, list[str]]:
     """模型的 `answer` → `(结构块或 None, 等价的 Markdown, 去掉的配色 / 色图 id 与编造的 gid)`。各开关缺省 = 现读配置；
     `gids` = 当前元素表（指向元素只认这里面的；None = 不知道，一律不带 gid）。
@@ -432,8 +474,13 @@ def clean(
     steps = sub_enabled("steps") if steps is None else steps
     looks = sub_enabled("looks") if looks is None else looks
     previews = sub_enabled("previews") if previews is None else previews
+    relations = sub_enabled("relations") if relations is None else relations
+    tune_live = sub_enabled("tune_live") if tune_live is None else tune_live
     ctx = ctx or AnswerContext()
     mk = main.get("kind") if isinstance(main, dict) else None
+    if mk == "sketch" and _s(main.get("text"), 1):
+        # 模型偶尔把示意图当成主体种类（12-22 评测）：解释文字在，按概念解释画
+        mk, main = "text", {**main, "kind": "text"}
     pd = dropped if point else None  # 指向关着：gid 一律不带，也不计编造
     gset = frozenset(gids) if gids is not None else None
     if mk == VISION_KIND:
@@ -454,13 +501,16 @@ def clean(
     elif mk == JOURNALS_KIND:
         if journals and ctx.journals:
             out["main"] = {"kind": JOURNALS_KIND, **ctx.journals}
+    elif mk == RELATIONS_KIND:
+        if relations and ctx.relations:
+            out["main"] = {"kind": RELATIONS_KIND, **ctx.relations}
     elif mk == STEPS_KIND:
         if steps:
             items = _steps(main.get("items"))
             if items:
                 out["main"] = {"kind": STEPS_KIND, "items": items}
     elif tune and isinstance(main, dict) and main.get("kind") == TUNE_KIND:
-        t = _tune(main)
+        t = _tune(main, tune_live, gset, dropped)
         if t:
             out["main"] = {"kind": TUNE_KIND, **t}
     elif colormaps and isinstance(main, dict) and main.get("kind") == COLORMAPS_KIND:
@@ -599,6 +649,11 @@ def to_markdown(a: dict) -> str:
             lines.append(f"- **{word}**：{_fmt(c['mm'])} mm（{round(c['scale'] * 100)}%{font}）")
         if "limit_pt" in main:
             lines.append(f"- **规范最小字号**：{_fmt(main['limit_pt'])} pt")
+    elif kind == RELATIONS_KIND:
+        lines += [f"- {answerfacts.relation_text(r)}" for r in main["rows"]]
+        if main.get("more"):
+            lines.append(f"- 另有 {main['more']} 处")
+        lines += [f"- {answerfacts._REL_OK_WORD[o['type']]}" for o in main["ok"]]
     elif kind == JOURNALS_KIND:
         heads = [j["label"] for j in main["journals"]]
         lines.append("| | " + " | ".join(heads) + " |")
@@ -700,6 +755,31 @@ PREVIEWS_RULE = (
 )
 
 
+TUNE_LIVE_RULE = (
+    "- "
+    + '可调数值对应的元素：`tune` 的一项能用 `<elements>` 里的属性直接做到时，加 `"targets": [{"gid": 元素gid, "prop": 属性}]`，列全这个数值管到的每一个元素（gid 与属性名逐字照抄，至多 16 个），用户调数时画布会照着重画，点「确定」直接套用；要改脚本的、对不上元素的不加。'
+    + "\n"
+)
+RELATIONS_RULE = (
+    "- "
+    + '对应关系：`<figure_facts>` 里有「对应关系核对」那一句、用户问图有什么问题、图例 / 误差棒 / 颜色对不对得上时，`main` 写 `{"kind": "relations"}`（只写这一个键），界面按那句事实一行一处列出来，两端的样式由界面画，用户点一行就让你出修正。`lead` 说有几处、最要紧的是哪一处；图里还有别的问题时用一句「另外，……」写进 `note`。逐项对照期刊或规范的检查仍用 `checks`；没有那句事实时不用这种。'
+    + "\n"
+)
+
+
+def answer_of(obj: dict) -> object:
+    """模型输出里的回答对象。偶尔漏写外层 `answer`、把 `lead` / `main` 直接放在最外层（12-22 评测 1/40）：一样认。"""
+    if isinstance(obj.get("answer"), dict):
+        return obj["answer"]
+    if isinstance(obj.get("lead"), str) and not obj.get("reply"):
+        return {k: obj[k] for k in ("lead", "main", "next", "note", "sketch") if k in obj}
+    return obj.get("answer")
+
+
+_NO_NEXT = "主体已经是 `options` / `palettes` / `ask` 时不写"
+assert _NO_NEXT in PROMPT_RULES_HEAD
+
+
 def prompt_rules(colormaps: bool | None = None) -> str:
     """开关开着时追加到改图助手系统提示的一节（配色目录 id 现取，目录变了提示跟着变）。`colormaps`（缺省现读开关）关着时这一节与第一期逐字节相同。"""
     if colormaps is None:
@@ -722,6 +802,12 @@ def prompt_rules(colormaps: bool | None = None) -> str:
         ("steps", STEPS_RULE),
         ("looks", LOOKS_RULE),
         ("previews", PREVIEWS_RULE),
+        ("relations", RELATIONS_RULE),
+        ("tune_live", TUNE_LIVE_RULE),
     ):
         extra += rule if sub_enabled(name) else ""
-    return PROMPT_RULES_HEAD + extra + "- 配色目录 id：" + "、".join(palette_ids()) + "\n"
+    head = PROMPT_RULES_HEAD
+    # 对应关系的每一行本身就是可点的修正，不再另给按钮（12-22 Desk c-34186a8ba8）
+    if sub_enabled("relations"):
+        head = head.replace(_NO_NEXT, _NO_NEXT.replace("`ask`", "`ask` / `relations`"))
+    return head + extra + "- 配色目录 id：" + "、".join(palette_ids()) + "\n"

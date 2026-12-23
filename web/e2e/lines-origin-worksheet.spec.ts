@@ -29,12 +29,31 @@ for (const { title, run } of originWorksheets([
     cell: { column: 'Book1_C', row: 4, value: 'Extra group', linkedColumns: ['Book1_C'] },
   },
   {
+    file: 'originlab/glStackedLineSymb', field: 'data-chart-data', title: 'a 3D error bar and its worksheet depth',
+    depthHeader: { column: 'Book1_B', field: 'comment', before: '100', after: '250', count: 12 },
+    cell: { column: 'Book1_C', row: 5, value: 150, linkedColumns: ['Book1_C'] },
+  },
+  {
+    file: 'originlab/waterfallcolorfill', field: 'data-chart-data', title: 'a colormapped waterfall peak with a shared colour scale',
+    depthHeader: { column: 'Book1_C', field: 'label', before: '602', after: '603', count: 6 },
+    cell: { column: 'Book1_C', row: 250, value: 940, linkedColumns: ['Book1_C'] },
+  },
+  {
+    file: 'originlab/waterfallinset', field: 'data-chart-data', title: 'a worksheet peak on its depth plane with an independent inset',
+    depthHeader: { column: 'Book1_C', field: 'label', before: '0.01', after: '0.030', count: 13 },
+    cell: { column: 'Book1_C', row: 1100, value: 48000, linkedColumns: ['Book1_C'] },
+  },
+  {
     file: 'originlab/OffsetStackArea', field: 'data-chart-data', title: 'filled spectra moving together after a worksheet peak edit',
     cell: { column: 'Book3_C', row: 15, value: 180, linkedColumns: ['Book3_C'] },
   },
   {
     file: 'originlab/gStackedLines', field: 'data-chart-data', title: 'stacked spectra moving after a peak edit',
     cell: { column: 'Book1_B', row: 270, value: 1470.37, linkedColumns: ['Book1_B'] },
+  },
+  {
+    file: 'originlab/pColormapLine', field: 'data-chart-data', title: 'polar line with radius-bound colours',
+    cell: { column: 'Book1_B', row: 90, value: 28, linkedColumns: ['Book1_B'] },
   },
   {
     file: 'originlab/Schoeller', field: 'data-chart-data', title: 'worksheet-linked well profiles',

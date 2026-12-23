@@ -280,8 +280,10 @@ MODEL_MAX_OUTPUT_TOKENS = 4_000
 #: 批注重改「按期刊标准改字号」也撞过（2026-11-28）——思考 token 算在输出里，8 处改动的回答实测 500–1,100 token 里大半是思考
 MODEL_MAX_OUTPUT_TOKENS_ASSISTANT = 12_000
 MODEL_MAX_INPUT_CHARS = 48_000
-#: 矢量编辑补丁一条条列出来，比图内属性改动长：输出上限放宽一些
-VECTOR_MAX_OUTPUT_TOKENS = 6_000
+#: 矢量编辑：思考也算在输出里，从零画一张示意图时 6,000 还没写完就截断（真模型 2026-12-23，三道题各两次，六次全部
+#: `over_budget output`，用时 54–62 s）。上限放宽后按那时的速度（约 100 token/s）90 s 写不完，时限跟着放宽；小改动照旧写完就回
+VECTOR_MAX_OUTPUT_TOKENS = 16_000
+VECTOR_TIMEOUT_S = 240.0
 #: 框的最大条数（每个方案、每侧）
 MAX_BOXES = 200
 
@@ -1622,7 +1624,7 @@ def validate_proposal(
                 # ADR 0245：结构块合格就用它，`reply` 换成由它生成的 Markdown（插件 / 上一轮对话 / 退回显示都读 `reply`）；
                 # 不合格（没有结论也没有主体）就退回模型自己写的 `reply`
                 answer, md, dropped = answerblocks.clean(
-                    obj.get("answer"), gids=frozenset(by_gid), ctx=answer_ctx
+                    answerblocks.answer_of(obj), gids=frozenset(by_gid), ctx=answer_ctx
                 )
                 if answer:
                     option_changes(
@@ -1712,6 +1714,9 @@ def option_changes(
     """结构块方案附的改动（`answerblocks._option_changes` 只核了形状）逐条过改图方案同一份守卫：**一条不过整组不要**
     （缩略图只画能整组做到的方案，免得画出来的与文字对不上）；就地改 `answer`。图幅的「用户提没提尺寸」按用户原话加这个方案自己的话判。"""
     main = answer.get("main")
+    if isinstance(main, dict) and main.get("kind") == "tune":
+        _tune_targets(main, manifest, instruction)
+        return
     if not isinstance(main, dict) or main.get("kind") != "options":
         return
     for row in main.get("items") or []:
@@ -1766,6 +1771,68 @@ def option_render(
         if room is not None:
             png, after = snapshot(room.candidate)
     return png, option_marks(after, [c for g in got["groups"] for c in g["changes"]])
+
+
+def _tune_targets(main: dict, manifest: object, instruction: str | None) -> None:
+    """可调数值附的目标元素（`answerblocks._tune_targets` 只核了形状）：建议值要逐个过改图方案同一份守卫、属性要是数字，
+    且说的「现值」真是其中某个元素此刻的值（对错了属性就对不上）；不过就去掉这一项的目标。过了的带上这些属性共同的取值范围。"""
+    by_gid = _by_gid(manifest)
+    taken: set[tuple[str, str]] = set()
+    accepted: list[dict] = []
+    for row in main.get("items") or []:
+        targets = row.pop("targets", None)
+        # 两个数值管同一处：后一个不认（点「确定」时不能一处写两个值）
+        if not targets or any((t["gid"], t["prop"]) in taken for t in targets):
+            continue
+        fields = [_fields(by_gid.get(t["gid"]) or {}).get(t["prop"]) for t in targets]
+        now = [f.get("value") if isinstance(f, dict) else None for f in fields]
+        if not all(_finite(v) and not isinstance(v, bool) for v in now):
+            continue
+        if "from" in row and not any(abs(v - row["from"]) <= 0.05 for v in now):
+            continue
+        changes = [{"gid": t["gid"], "prop": t["prop"], "value": row["to"]} for t in targets]
+        try:
+            got = preset_proposal(changes, manifest, instruction=instruction)
+        except ValueError:
+            continue
+        kept = got["groups"][0]["changes"] if got["groups"] else []
+        if got["unhandled"] or kept != changes:
+            continue
+        row["targets"] = targets
+        taken.update((t["gid"], t["prop"]) for t in targets)
+        lows = [f["min"] for f in fields if _finite(f.get("min"))]
+        highs = [f["max"] for f in fields if _finite(f.get("max"))]
+        if lows:
+            row["min"] = max(lows)
+        if highs:
+            row["max"] = min(highs)
+        accepted += changes
+    if not accepted:
+        return
+    # 点「确定」是把几项并成一组过守卫：单项能过、合起来超条数上限时只会改一部分，与预览对不上 → 整张卡不给目标
+    try:
+        got = preset_proposal(accepted, manifest, instruction=instruction)
+    except ValueError:
+        got = {"groups": [], "unhandled": []}
+    if got["unhandled"] or not got["groups"] or got["groups"][0]["changes"] != accepted:
+        for row in main.get("items") or []:
+            for key in ("targets", "min", "max"):
+                row.pop(key, None)
+
+
+def tune_preset(plan: object, values: list) -> list[dict] | None:
+    """已存的「可调数值」回答 + 用户调好的数 → 改动（目标元素取后端存档，请求里只有数）；有一项没有目标 / 数目不对 → None（交给模型）。"""
+    main = ((plan.get("answer") if isinstance(plan, dict) else None) or {}).get("main")
+    items = main.get("items") if isinstance(main, dict) and main.get("kind") == "tune" else None
+    if not isinstance(items, list) or len(items) != len(values):
+        return None
+    if not all(isinstance(it, dict) and it.get("targets") for it in items):
+        return None
+    return [
+        {"gid": t["gid"], "prop": t["prop"], "value": v}
+        for it, v in zip(items, values, strict=True)
+        for t in it["targets"]
+    ]
 
 
 def option_preset(plan: object, index: object) -> list[dict] | None:
@@ -3725,6 +3792,7 @@ def _structured(
     selection: dict | None,
     *,
     max_output_tokens: int = MODEL_MAX_OUTPUT_TOKENS,
+    timeout_s: float = MODEL_TIMEOUT_S,
     images: list | None = None,
     images_sent: list | None = None,
     images_unseen: list | None = None,
@@ -3759,7 +3827,7 @@ def _structured(
             limits=ai_structured.Limits(
                 max_input_chars=MODEL_MAX_INPUT_CHARS,
                 max_output_tokens=max_output_tokens,
-                timeout_s=ai_structured.CLI_TIMEOUT_S if cli else MODEL_TIMEOUT_S,
+                timeout_s=max(ai_structured.CLI_TIMEOUT_S, timeout_s) if cli else timeout_s,
             ),
             conn=conn,
             kind="figure_edit",  # 内置 AI 的任务类型：按图改（上限与改图助手同档），不是 data_roles 那档（输出上限 2,000 会截断方案）
@@ -3869,6 +3937,7 @@ def ask_model(
                 vision_on=answerblocks.sub_enabled("vision"),
                 fit_on=answerblocks.sub_enabled("fit"),
                 journals_on=answerblocks.sub_enabled("journals"),
+                relations_on=answerblocks.sub_enabled("relations"),
             )
         except Exception:  # noqa: BLE001  只是辅助，算不出就不带
             LOG.warning("answerfacts failed", exc_info=True)
@@ -3988,6 +4057,7 @@ def ask_vector_edits(
         validate,
         selection,
         max_output_tokens=VECTOR_MAX_OUTPUT_TOKENS,
+        timeout_s=VECTOR_TIMEOUT_S,
         images=images,
         images_sent=images_sent,
         images_unseen=images_unseen,
@@ -4005,6 +4075,7 @@ def ask_vector_edits(
                 validate,
                 selection,
                 max_output_tokens=VECTOR_MAX_OUTPUT_TOKENS,
+                timeout_s=VECTOR_TIMEOUT_S,
             )
         except PlanFailure as exc:
             LOG.info("改图助手改正写法那次没有回来，用第一版: %s", exc.code)

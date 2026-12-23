@@ -53,6 +53,7 @@ _HOST_GATE_FUNCS = {
     "project_overview": "project_overview_available",
     "palette": "palette_available",
     "convert_host": "convert_host_available",
+    "feedback": "feedback_available",
     "data_prepare": "data_prepare_available",
 }
 
@@ -69,6 +70,7 @@ HOST_TOOLS = (
     "tavotto_data_prepare",  # 第 7 期
     "tavotto_data_propose",
     "tavotto_export",
+    "tavotto_feedback",  # 第 11 期
     "tavotto_fix",  # 第 2 期
     "tavotto_fix_to_journal",
     "tavotto_get_journal_facts",
@@ -219,7 +221,7 @@ def test_catalog_inventory_is_the_documented_one():
     _assert_same("宿主清单", list(HOST_TOOLS), [s.wire_name for s in C.specs(C.HOST)])
     by_task = {t: len(C.specs(C.BUILTIN, t)) for t in C.TASKS}
     assert by_task == {
-        "figure_edit": 29,
+        "figure_edit": 34,
         "convert_to_editable": 8,
         "data_figure_chat": 3,
         "data_prepare": 11,

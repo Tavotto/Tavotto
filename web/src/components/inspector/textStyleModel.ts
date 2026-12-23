@@ -2,6 +2,7 @@ import type { EditableField, ManifestElement } from '@/lib/api'
 import type { PanelObject } from '@/types/document'
 import { effectiveOverride } from '@/lib/effectiveOverride'
 import { figurePrimaryValue } from '@/lib/figureFontChoice'
+import { patchesBehindElement, useRenderStore } from '@/store/renderStore'
 
 /**
  * 一个控件当前该显示什么。**三态必须分开**：
@@ -124,7 +125,7 @@ export function currentOf(panel: PanelObject, el: ManifestElement, prop: string)
 }
 
 /** 决定这条字段此刻取值的 override：自己的优先；没有、而它跟着另一条属性走（`field.follows`）就看那一条的 */
-export function fieldOverride(panel: PanelObject, gid: string, prop: string, field: Pick<EditableField, 'follows'> | undefined) {
+export function fieldOverride(panel: Pick<PanelObject, 'overrides'>, gid: string, prop: string, field: Pick<EditableField, 'follows'> | undefined) {
   return effectiveOverride(panel.overrides, gid, prop)
     ?? (field?.follows ? effectiveOverride(panel.overrides, gid, field.follows) : undefined)
 }
@@ -133,13 +134,17 @@ export function fieldOverride(panel: PanelObject, gid: string, prop: string, fie
  * **一个**元素内部这条属性是不是「多个值」（引擎的只读事实 `field.mixed`）。
  *
  * 用户刚写了一个新值、渲染还没回来时，清单里的 `mixed` 说的是改之前：以 override 为准，算统一。
- * 渲染回来后清单的 `value` 就是这个 override，此时仍 `mixed` = 有成员另外单独改过，照实说。
+ * 清单是否过期看它**带着哪条修改画出来的**，不比数值：组值写完后某个成员又单独改过，
+ * 清单的 `value` 是那个成员的值、不等于组上的 override，但它是新的、`mixed` 照实说。
  */
 export function fieldMixed(panel: PanelObject, el: ManifestElement, prop: string): boolean {
   const field = el.editable.find((f) => f.prop === prop)
   if (!field?.mixed) return false
   const ov = fieldOverride(panel, el.gid, prop, field)
-  return !ov || JSON.stringify(ov.value) === JSON.stringify(field.value)
+  if (!ov) return true
+  const drawn = patchesBehindElement(useRenderStore.getState(), el)
+  const was = drawn && fieldOverride({ overrides: drawn }, el.gid, prop, field)
+  return !!was && JSON.stringify(ov.value) === JSON.stringify(was.value)
 }
 
 /**

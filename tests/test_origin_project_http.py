@@ -1017,6 +1017,75 @@ def test_origin_picker_uses_each_graphs_own_png_and_excludes_workbook_previews(p
     assert set(retried["params"]["previews"]) == expected.keys() - {"Graph1"}
 
 
+def test_unsupported_density_dots_can_show_the_saved_graph_without_creating_a_chart(project):
+    import hashlib
+
+    client, root = project
+    raw = (Path(__file__).parent / "fixtures/origin/originlab/TerDensity.opju").read_bytes()
+    # A different coordinate layout still offers the original page preview.
+    root_mode = bytes.fromhex("080d04048a02404008")
+    assert raw.count(root_mode) == 1
+    raw = raw.replace(root_mode, root_mode[:-1] + b"\x09")
+    response = client.post("/api/assets/import?name=TerDensity.opju", data=raw)
+    assert response.status_code == 422
+    body = response.get_json()
+    assert body["code"] == "origin_import_unsupported"
+    assert body["params"]["page"] == "Graph1"
+    start, end = body["params"]["preview"]
+    assert hashlib.sha256(raw[start:end]).hexdigest().startswith("54b40cd0dc9df7b9")
+    assert not (root / "TerDensity.svg").exists()
+
+
+def test_import_sibling_page_from_its_archived_origin_project(project):
+    import hashlib
+
+    client, root = project
+    original = (Path(__file__).parent / "fixtures/origin/originlab/3DMap.opju").read_bytes()
+    endpoint = "/api/assets/import"
+    params = {"name": "World.opju", "page": "Graph1"}
+    digest = hashlib.sha256(original).hexdigest()
+    ref = {"origin_sha256": digest, **params}
+    assert client.post(endpoint, query_string=ref).status_code == 409
+    image = client.post(endpoint, query_string={**params, "page": "Image1"}, data=original)
+    assert image.status_code == 201, image.get_json()
+    surface = client.post(endpoint, query_string=ref)
+    assert surface.status_code == 201, surface.get_json()
+    panel = surface.get_json()["imported_chart"]
+    assert panel["origin_source"] == {"sha256": digest, "page": "Graph1"}
+    assert image.get_json()["imported_chart"]["origin_source"] == {
+        "sha256": digest,
+        "page": "Image1",
+    }
+    uploaded = client.post(endpoint, query_string=params, data=original)
+    assert uploaded.status_code == 200 and uploaded.get_json()["reused"]
+    assert uploaded.get_json()["imported_chart"] == panel
+    assert surface.get_json()["id"] != image.get_json()["id"]
+    thumbnail = f"/api/assets/origin-preview/{digest}"
+    graph = client.get(thumbnail, query_string={"page": "Graph1"})
+    assert graph.status_code == 200 and graph.mimetype == "image/png"
+    assert hashlib.sha256(graph.data).hexdigest().startswith("67759f179bfd")
+    for page in (None, "Image1", "Unknown"):
+        assert client.get(thumbnail, query_string={"page": page}).status_code == 404
+    for query, data in (
+        (ref, original),
+        ({**ref, "origin_sha256": "../project"}, b""),
+        ({**ref, "page": ""}, b""),
+    ):
+        response = client.post(endpoint, query_string=query, data=data)
+        assert (
+            response.status_code == 400
+            and response.get_json()["code"] == "origin_import_source_invalid"
+        )
+
+    other = root.parent / "other-project"
+    other.mkdir()
+    m.open_project(str(other))
+    other_ref = client.post(endpoint, query_string=ref)
+    assert other_ref.status_code == 409
+    assert other_ref.get_json()["code"] == "origin_import_source_unavailable"
+    assert client.get(thumbnail, query_string={"page": "Graph1"}).status_code == 404
+
+
 @pytest.mark.parametrize(
     ("fixture", "flags", "x_ticks", "y_ticks", "labels", "data"),
     [

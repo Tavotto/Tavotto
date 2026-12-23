@@ -10,6 +10,9 @@ const isColor = (v: unknown): v is string => typeof v === 'string' && /^#[0-9a-f
 const first = (v: unknown) => (Array.isArray(v) ? String(v[0]) : String(v))
 const isBold = (v: unknown) => /^(bold|semibold|heavy|black)$/.test(String(v)) || Number(v) >= 600
 
+/** 只有描边的标记：按取值画时颜色得给到边上，否则整颗看不见 */
+const strokeOnly = (name: string) => name === 'x' || name === '+'
+
 /** 样张没有底色：近黑 / 近白换成随主题的墨色，深浅两种界面都看得见 */
 function legible(c: string): string {
   const h = c.length < 7 ? c.slice(1, 4).split('').map((x) => x + x).join('') : c.slice(1, 7)
@@ -50,7 +53,7 @@ export function ElementSample({ role, v, glyph }: { role: string; v: (p: string)
     const name = first(v('marker') ?? '')
     const marker = glyph
       ? glyph.marker
-      : /^(none|)$/i.test(name) ? undefined : { shape: { kind: 'named' as const, name }, paints: [[col('color'), 'none']] as [string, string][] }
+      : /^(none|)$/i.test(name) ? undefined : { shape: { kind: 'named' as const, name }, paints: [strokeOnly(name) ? ['none', col('color')] : [col('color'), 'none']] as [string, string][] }
     const line = glyph
       ? glyph.line && { color: ink(glyph.line.color), style: glyph.line.style, w: Math.min(4, Math.max(0.6, glyph.line.width * 1.3)) }
       : hasStroke(v('linestyle')) ? { color: col('color'), style: first(v('linestyle')), w: w('linewidth', 1.2) } : undefined
@@ -64,7 +67,7 @@ export function ElementSample({ role, v, glyph }: { role: string; v: (p: string)
     const name = first(v('marker') ?? 'original')
     const marker = glyph?.marker ?? {
       shape: { kind: 'named' as const, name: /^(original|none|)$/i.test(name) ? 'o' : name },
-      paints: [v('facecolor') === 'none' ? ['none', col('edgecolor')] : [at('facecolor', 0), 'none']] as [string, string][],
+      paints: [v('facecolor') === 'none' || strokeOnly(name) ? ['none', col('edgecolor', at('facecolor', 0))] : [at('facecolor', 0), 'none']] as [string, string][],
     }
     body = svg(<g opacity={glyph?.alpha}>
       {DOTS.map(([x, y], k) => (
