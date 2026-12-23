@@ -620,6 +620,11 @@
       "skip_other": "Não desenhar estas {{count}} linhas",
       "extract": "Usar apenas os números contidos"
     },
+    "reading": {
+      "groups": "Cada coluna é um grupo",
+      "first_result": "“{{column}}” como eixo y",
+      "columns": "Colunas padrão"
+    },
     "variant": {
       "split": "Agrupado por arquivo + “{{column}}”",
       "by_file": "Agrupado apenas por arquivo"

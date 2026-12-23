@@ -1053,6 +1053,11 @@ export default interface Resources {
         "relationship": "看关系",
         "trend": "看趋势"
       },
+      "reading": {
+        "columns": "按默认选列",
+        "first_result": "以「{{column}}」为纵轴",
+        "groups": "每列是一组"
+      },
       "reason": {
         "all_candidates_rejected": "备选都没通过检查。",
         "candidate_fingerprint_mismatch": "画出来的数据和文件对不上，这个备选已去掉。",

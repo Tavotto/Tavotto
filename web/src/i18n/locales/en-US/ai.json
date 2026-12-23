@@ -622,6 +622,11 @@
       "skip_other": "Don’t plot these {{count}} rows",
       "extract": "Use only the numbers inside"
     },
+    "reading": {
+      "groups": "Each column is a group",
+      "first_result": "“{{column}}” as the y-axis",
+      "columns": "Default columns"
+    },
     "variant": {
       "split": "Grouped by file + “{{column}}”",
       "by_file": "Grouped by file only"

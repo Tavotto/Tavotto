@@ -620,6 +620,11 @@
       "skip_other": "Ne pas tracer ces {{count}} lignes",
       "extract": "Utiliser uniquement les nombres qu’elles contiennent"
     },
+    "reading": {
+      "groups": "Chaque colonne est un groupe",
+      "first_result": "« {{column}} » en ordonnée",
+      "columns": "Colonnes par défaut"
+    },
     "variant": {
       "split": "Groupé par fichier + « {{column}} »",
       "by_file": "Groupé par fichier uniquement"

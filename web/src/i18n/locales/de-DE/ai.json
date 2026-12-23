@@ -607,6 +607,11 @@
       "skip_other": "Diese {{count}} Zeilen nicht darstellen",
       "extract": "Nur die enthaltenen Zahlen verwenden"
     },
+    "reading": {
+      "groups": "Jede Spalte ist eine Gruppe",
+      "first_result": "„{{column}}“ als y-Achse",
+      "columns": "Standardspalten"
+    },
     "variant": {
       "split": "Nach Datei und „{{column}}“ gruppiert",
       "by_file": "Nur nach Datei gruppiert"

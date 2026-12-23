@@ -29,6 +29,7 @@ import {
   type AiDataUnderstanding,
   type AiDataUnderstandingChoice,
   type AiDataWide,
+  type AiDataReading,
 } from '@/lib/api'
 import { setCanvasCovered } from '@/store/canvasCover'
 import { runExclusive } from '@/lib/dataCommitQueue'
@@ -304,6 +305,8 @@ interface DataFigureStore {
   setWide: (wide: AiDataWide) => void
   /** 依据行上的「改为手动选列」：去掉「读懂数据」自动套用的排布（ADR 0178 修订 2026-12-13）；同一份建议不再自动套用 */
   revertWide: () => void
+  /** 点了备选里按另一种理解画的那一张：换成那种理解重新出图，右栏与依据跟着变；等同用户在右栏自己改选 */
+  takeReading: (reading: AiDataReading) => void
   /** 一张缩略图取到了 / 取不到（422）：就绪状态 + 全部都画不出来时走「没画出来」 */
   thumbSettled: (session: string, id: string, ok: boolean) => void
   draw: (id: string) => Promise<void>
@@ -1619,6 +1622,16 @@ export const useDataFigureStore = create<DataFigureStore>((set, get) => {
       // 依据行上的「改为手动选列」：去掉自动套用的排布；`autoPicks.wide` 留着，同一份建议不会再自动套一次
       reask((a) => {
         const { wide: _w, ...rest } = a
+        return rest
+      })
+    },
+
+    takeReading: (reading) => {
+      if (reading.code === 'groups') return get().setWide('groups')
+      if (reading.code === 'first_result') return get().setRole('y', reading.answers.y)
+      if (get().drawingId) return
+      reask((a) => {
+        const { wide: _w, x: _x, y: _y, group: _g, axes: _a, ...rest } = a
         return rest
       })
     },

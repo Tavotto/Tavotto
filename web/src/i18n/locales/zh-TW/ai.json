@@ -594,6 +594,11 @@
       "skip_other": "不繪製這 {{count}} 列",
       "extract": "只使用其中的數字"
     },
+    "reading": {
+      "groups": "每一欄為一組",
+      "first_result": "以「{{column}}」為縱軸",
+      "columns": "依預設選欄"
+    },
     "variant": {
       "split": "依檔案 +「{{column}}」分組",
       "by_file": "僅依檔案分組"

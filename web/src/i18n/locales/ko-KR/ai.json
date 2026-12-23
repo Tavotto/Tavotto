@@ -594,6 +594,11 @@
       "skip_other": "이 {{count}}개 행은 그리지 않음",
       "extract": "안에 있는 숫자만 사용"
     },
+    "reading": {
+      "groups": "열마다 하나의 그룹",
+      "first_result": "“{{column}}”을(를) 세로축으로",
+      "columns": "기본 열 사용"
+    },
     "variant": {
       "split": "파일 + “{{column}}” 기준으로 그룹화",
       "by_file": "파일 기준으로만 그룹화"
