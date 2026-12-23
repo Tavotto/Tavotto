@@ -1,6 +1,6 @@
 """评测集（ADR 0223 第 1 期）的入口。**不叫任何模型**：Aref / Mut 都是模拟与接线，记 `simulated: true`。
 
-    TAVOTTO_FONTS_DIR=<批准字体目录> EVAL_PRO_SRC=<高级版组件源码> EVAL_RESULTS=results/<日期-标签> \\
+    TAVOTTO_FONTS_DIR=<批准字体目录> EVAL_RESULTS=results/<日期-标签> \\
     python scripts/eval/harness/hx_run.py list
     python scripts/eval/harness/hx_run.py run Aref [--no-perturb] [--only 题号]   # 标准答案走一遍评分：核对门过、组成 F1 / 轮廓 IoU / SSIM 满分，并量参数扰动与配方占比
     python scripts/eval/harness/hx_run.py run Mut  [--only 参考图号]               # 评分自检：故意写坏的变形必须被判低分（拦不下 = 评分有洞）
@@ -117,10 +117,8 @@ def score(corpus: dict, task: dict, items: list[dict], *, perturb: bool = True) 
     rec["audit"] = S.audit(objs, canvas["page"])
     rec["glyph_share"] = S.glyph_share(objs)  # 中性记录，不是加分项
     if perturb:
-        # 没有图元的批不去取图元清单：原生评测不依赖闭源组件（没装高级版也能跑）
-        cat = C.catalog() if any(it.get("kind") == "glyph" for it in items) else {}
         rec["perturbation"] = S.perturbation(
-            items, cat, lambda it: (lambda g: (g["ok"], g.get("why", "")))(_gate(canvas, it)[0])
+            items, {}, lambda it: (lambda g: (g["ok"], g.get("why", "")))(_gate(canvas, it)[0])
         )
     rec["recognisable"] = S.NOT_APPLICABLE_RECOG
     hard = rec["audit"]["hard_fail"]
@@ -623,9 +621,6 @@ def _replicate_one(proj: Path, corpus: dict, task: dict, ds) -> dict:
         len(fsc.get("not_replicated") or []) == len(outline["parts"])
         and "只能近似" in fsc.get("honesty_note", "")
     )
-    rec["edition_free_wording"] = "免费版" in (fsc.get("edition") or {}).get("scope", "") or bool(
-        (fsc.get("edition") or {}).get("licensed")
-    )
     # 评分：同一份条目批过原有评分（核对门 / 硬失败 / 易编辑…），证明复刻流程没有绕开任何核对
     sc = score(corpus, task, items, perturb=False)
     rec["gate_ok"] = bool(sc["gate"]["ok"])
@@ -681,7 +676,6 @@ def cmd_replicate(a) -> int:
                 "render_has_outline",
                 "finish_ok",
                 "honest_when_foreign",
-                "edition_free_wording",
                 "gate_ok",
                 "success",
             )

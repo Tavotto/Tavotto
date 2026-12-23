@@ -88,7 +88,7 @@
       "send_in_progress": "A mensagem anterior ainda está sendo enviada."
     },
     "failure": {
-      "network": "Não foi possível acessar o servidor. Verifique a conexão de rede e tente novamente.",
+      "network": "Não foi possível acessar o servidor. Verifique a conexão de rede.",
       "timeout": "O servidor não respondeu a tempo. Tente novamente mais tarde.",
       "tls": "Não foi possível estabelecer uma conexão segura com o servidor (falha na verificação do certificado). Verifique o relógio do sistema e o proxy de rede.",
       "bad_response": "O serviço enviou uma resposta inesperada. Tente novamente mais tarde.",
@@ -182,9 +182,9 @@
     "resultInspectionFailed_one": "{{count}} arquivo não passou na verificação; veja os detalhes",
     "resultInspectionFailed_many": "{{count}} arquivos não passaram na verificação; veja os detalhes",
     "resultInspectionFailed_other": "{{count}} arquivos não passaram na verificação; veja os detalhes",
-    "resultAdvisories_one": "{{count}} arquivo tem pontos a revisar; veja os detalhes",
-    "resultAdvisories_many": "{{count}} arquivos têm pontos a revisar; veja os detalhes",
-    "resultAdvisories_other": "{{count}} arquivos têm pontos a revisar; veja os detalhes",
+    "resultAdvisories_one": "{{count}} a revisar",
+    "resultAdvisories_many": "{{count}} a revisar",
+    "resultAdvisories_other": "{{count}} a revisar",
     "resultScriptSkipped_one": "{{count}} alteração fora do .py",
     "resultScriptSkipped_many": "{{count}} alterações fora do .py",
     "resultScriptSkipped_other": "{{count}} alterações fora do .py",
@@ -270,7 +270,7 @@
     "chipWarn_other": "a revisar",
     "checkScopeCanvasNamed": "verifica toda a prancheta “{{name}}”",
     "checkScopeFigureNamed": "verifica apenas a figura original “{{name}}”",
-    "checkScopeOffCanvas": "“{{name}}” não está na prancheta, por isso esta exportação não passa pela verificação pré-submissão",
+    "checkScopeOffCanvas": "Não está na tela; não verificada",
     "needsRerun": "Esta figura precisa ser executada novamente para ser exportada no tamanho original. Você também pode exportá-la a partir da prancheta (com menor fidelidade).",
     "exportAsCanvas": "Exportar a partir da prancheta",
     "checkingFigure": "Verificando esta figura…",
@@ -304,7 +304,7 @@
     "jobLost": "Esta exportação foi interrompida. Alguns arquivos talvez já tenham sido salvos — verifique a pasta de exportação ou exporte novamente.",
     "mmSize": "{{w}} × {{h}} mm",
     "canvasScaleNote": "Dimensionada para {{percent}}% na prancheta; exportada no tamanho original",
-    "openProblems": "Abrir painel Problemas",
+    "openProblems": "Ver",
     "operationFailed": "Não foi possível concluir: {{error}}",
     "outputFailed": "Não foi possível gerar o {{format}}: {{reason}}",
     "pdfHint": "Vetorial",
@@ -325,10 +325,10 @@
     "pngHint": "Bitmap",
     "ppiLabel": "Resolução",
     "ppiSelectLabel": "Resolução do bitmap",
-    "preflightFailed": "Não foi possível executar a verificação pré-submissão. Confira a figura antes de exportar.",
-    "preflightFailedKept": "Não foi possível executar a verificação pré-submissão. Os resultados abaixo são de uma verificação anterior e podem estar desatualizados.",
+    "preflightFailed": "Verificação não concluída",
+    "preflightFailedKept": "Verificação não concluída; exibindo resultados anteriores",
     "preflightCoverage": "Apenas textos, linhas e layout reconhecidos são verificados.",
-    "preflightOk": "Nenhum problema encontrado com base em {{spec}}",
+    "preflightOk": "Nenhum problema encontrado",
     "profileAria": "Perfil de publicação",
     "profileLabel": "Perfil",
     "profileMissing": "Este perfil não está neste computador. Por enquanto, a verificação usa o perfil padrão.",
@@ -370,8 +370,8 @@
     "inspection": {
       "failedItems": "Verificação reprovada: {{items}}",
       "advisory": {
-        "type3_fonts": "A revisar: usa fontes Type 3 ({{fonts}}), que periódicos como IEEE e Elsevier devolvem. Se a figura tiver script, redesenhá-la a partir dele elimina essas fontes.",
-        "scripted_raster": "A revisar: {{panels}} está incorporada como um único bitmap. Como tem script, ela pode ser redesenhada como vetor."
+        "type3_fonts": "Contém fontes Type 3, que periódicos como IEEE e Elsevier devolvem.",
+        "scripted_raster": "{{panels}} está incorporada como um único bitmap. Como tem script, ela pode ser redesenhada como vetor."
       },
       "check": {
         "integrity": "integridade",
@@ -408,7 +408,7 @@
     "missingSourceNote": "Uma figura não foi encontrada: {{name}}.",
     "changeLocationExport": "Exportar para outra pasta",
     "lowerDpiExport": "Exportar a {{dpi}} dpi",
-    "redrawFontsExport": "Redesenhar com o script e exportar novamente",
+    "redrawFontsExport": "Redesenhar e exportar",
     "toast": {
       "conflict": "A exportação aguarda sua decisão sobre os arquivos com o mesmo nome.",
       "failed": "A exportação falhou. Nenhum arquivo foi gravado.",

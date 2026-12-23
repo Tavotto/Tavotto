@@ -20,9 +20,11 @@ U01-S1（`tests/test_foundation_harness.py`）把这套装置写在用例里；U
 from __future__ import annotations
 
 import contextlib
+import functools
 import importlib.util
 import json
 import os
+import shutil
 import socket
 import subprocess
 import sys
@@ -179,6 +181,27 @@ class RunningApp:
             return ""
 
 
+@functools.cache
+def _r_user_library() -> str | None:
+    """换 HOME 之前这台机器上的 R 用户包库：R 按 HOME 展开它，换掉之后本机装在那里的包就「缺了」。
+
+    只在变量没设、装了 R、目录确实存在时给（CI 的包装在 site 库或已设变量，不受影响）。"""
+    rscript = shutil.which("Rscript")
+    if os.environ.get("R_LIBS_USER") or not rscript:
+        return None
+    probe = subprocess.run(
+        [rscript, "--vanilla", "-e", 'cat(path.expand(Sys.getenv("R_LIBS_USER")))'],
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+        timeout=60,
+        check=False,
+    )
+    path = probe.stdout.strip()
+    return path if probe.returncode == 0 and path and os.path.isdir(path) else None
+
+
 @contextlib.contextmanager
 def running_app(
     project: Path, work: Path, *, env_overrides: dict | None = None, ready_timeout: float = 120.0
@@ -205,6 +228,9 @@ def running_app(
     }
     for name in ("TAVOTTO_INSECURE_NO_AUTH", "TAVOTTO_WORKER_PYTHON", "MM_WORKER_PYTHON"):
         env.pop(name, None)
+    r_libs = _r_user_library()
+    if r_libs:
+        env["R_LIBS_USER"] = r_libs
     env.update(env_overrides or {})
     log_path = work / "server.log"
     log = log_path.open("w", encoding="utf-8")
@@ -280,6 +306,7 @@ def sidecar_app(
         "TAVOTTO_NO_UPDATE_CHECK": "1",
         "TAVOTTO_NO_TELEMETRY": "1",
         "TAVOTTO_DESKTOP_HANDSHAKE": str(handshake),
+        **({"R_LIBS_USER": r_libs} if (r_libs := _r_user_library()) else {}),
         **(env_overrides or {}),
     }
     for name in ("TAVOTTO_INSECURE_NO_AUTH", "TAVOTTO_WORKER_PYTHON", "MM_WORKER_PYTHON"):

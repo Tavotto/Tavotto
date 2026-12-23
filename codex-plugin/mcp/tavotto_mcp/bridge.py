@@ -191,12 +191,12 @@ OPTIONAL_ENGINE_MODULES = (
     "layoutarrangeapply",
     "layoutdigest",
     "layoutexport",
-    "mechanism",
     "nativeedit",
     "nativefallback",
     "pkgentry",
     "preparehost",
     "projectjournal",
+    "projectoverview",
     "referenceimage",
     "reviewinbox",
     "reviewshare",
@@ -2402,6 +2402,11 @@ class _ProjectCtx:
 
 def _is_r_source(path: str) -> bool:
     return os.path.splitext(path)[1].lower() == ".r"
+
+
+def is_r_session(session_id: str) -> bool:
+    session = _SESSIONS.get(session_id)
+    return session is not None and _is_r_source(session.script)
 
 
 def _resolve_project(target: str, stem: str | None) -> _ProjectCtx:
@@ -4951,6 +4956,48 @@ def _better(new: dict, old: dict) -> bool:
     return engine_normalize.better_candidate(new, old)
 
 
+#: 图幅「已经一致」的容差（mm）：与规范化尺寸判据同一个量级
+R_SIZE_TOL_MM = 0.05
+
+
+def _split_r_size(session: Session, targets: dict) -> tuple[dict, list[dict]]:
+    """R 图的图幅在「用 R 运行」时就定了（R 适配器不收 `figure.size_mm`，桌面同样改不了）：把图幅目标摘出来记成 `unmet`，
+    其余目标照做。已经一致的尺寸不算未达标。非 R 会话原样返回。"""
+    if not _is_r_source(session.script):
+        return targets, []
+    size = (session.manifest or {}).get("size_mm") or [0.0, 0.0]
+    unmet = []
+    given = {k: float(targets[k]) for k in ("width_mm", "height_mm") if k in targets}
+    wanted = list(size)
+    if given and min(size) > 0:
+        # 只给了一边时另一边按原图长宽比推，与非 R 图同一份推导（`normalize.plan_patches`）
+        wanted = engine_normalize.plan_patches({"targets": given}, {"size_mm": size})["size_mm"]
+    for axis, key, rule in ((0, "width_mm", "page-width"), (1, "height_mm", "page-aspect")):
+        if key in targets and abs(float(targets[key]) - float(size[axis])) > R_SIZE_TOL_MM:
+            unmet.append(
+                {
+                    "rule": rule,
+                    "dimension": key,
+                    "current_mm": round(float(size[axis]), 2),
+                    "target_mm": round(float(targets[key]), 2),
+                    "reason": "r_figure_size_fixed",
+                }
+            )
+    if unmet:
+        how = r_size_how(session, wanted)
+        for item in unmet:
+            item["how"] = how
+    return {k: v for k, v in targets.items() if k not in ("width_mm", "height_mm")}, unmet
+
+
+def r_size_how(session: Session, wanted: list) -> str:
+    return (
+        f"R 图的图幅在运行脚本时确定，此处无法修改。请在 Tavotto 中对 {session.script} 重新「用 R 运行」，"
+        f"将「宽度（mm）」设为 {float(wanted[0]):g}、「高度（mm）」设为 {float(wanted[1]):g}，"
+        "运行后点「允许 MCP 编辑」，再重新打开这张图。"
+    )
+
+
 @_synced
 def normalize_figure(session_id: str, **kwargs) -> dict:
     """`_normalize_figure` 的提交点：无论提交、回退还是异常回退，事务收尾后会话
@@ -5021,6 +5068,18 @@ def _normalize_figure(
         want = engine_normalize.normalize_targets(targets)
     except engine_normalize.NormalizeError as exc:
         raise BridgeError(str(exc), code=exc.code, **exc.extra) from exc
+    want, unmet = _split_r_size(session, want)
+    if unmet and not want:
+        # 只要了图幅：什么都没改，也不算做成
+        return {
+            "ok": False,
+            "exit": engine_normalize.EXIT_UNSUPPORTED,
+            "session_id": session.id,
+            "stem": session.stem,
+            "patch_hash": session.patch_hash(),
+            "unmet": unmet,
+            "files": [],
+        }
     profile = resolve_profile(session, profile_id, journal, journal_id)
     fmts = [f.lower().strip() for f in (formats or []) if str(f).strip()]
     bad = [f for f in fmts if f not in EXPORT_FORMATS]
@@ -5082,6 +5141,8 @@ def _normalize_figure(
         "rounds": [],
         "files": [],
     }
+    if unmet:
+        result["unmet"] = unmet
     if not plan["patches"]:
         result.update(
             {"ok": True, "exit": engine_normalize.EXIT_NOTHING_TO_DO, "patch_hash": b0_hash}
@@ -5521,7 +5582,11 @@ def _column_target(col: dict, w0: float) -> float:
     return col["width_mm"]
 
 
-def issue_fix(issue: dict, columns: list[dict] | None = None) -> dict:
+#: R 图上图幅类问题的处置提示（图幅只能在「用 R 运行」时定，`_split_r_size`）
+R_SIZE_HINT = "R 图的图幅在运行脚本时确定。请在 Tavotto 中按所需尺寸重新「用 R 运行」。"
+
+
+def issue_fix(issue: dict, columns: list[dict] | None = None, *, r_source: bool = False) -> dict:
     """一条预检问题「能不能自动修」（ADR 0180 §三）。**只在 MCP 整形层用**，不进 `preflight.run()` 的输出。
 
     `auto` 的集合就是 `specfix.FIXABLE_RULES`（唯一出处，不在这里抄第二份）。
@@ -5530,6 +5595,8 @@ def issue_fix(issue: dict, columns: list[dict] | None = None) -> dict:
     if issue.get("severity") == "not_verifiable":
         return {"kind": "verify"}
     if rid in FIX_SIZE_RULES:
+        if r_source:
+            return {"kind": "manual", "hint": R_SIZE_HINT}
         return {"kind": "size", **({"columns": columns} if columns else {})}
     engine = _fix_engine()
     if engine is not None and rid in engine.FIXABLE_RULES:
@@ -5540,7 +5607,7 @@ def issue_fix(issue: dict, columns: list[dict] | None = None) -> dict:
 _PREFLIGHT_ISSUE_LISTS = ("errors", "warnings", "not_verifiable", "suggestions")
 
 
-def annotate_preflight_fix(out: dict) -> dict:
+def annotate_preflight_fix(out: dict, *, r_source: bool = False) -> dict:
     """`tavotto_preflight` 结果每条问题加 `fix`；返回**副本**（会话上缓存的那份不带）。
     期刊库总开关关着 / 引擎没有事务时原样返回（ADR 0180 §一裁决 4：关着时不带 `fix`）。"""
     if not fix_to_journal_available():
@@ -5553,7 +5620,9 @@ def annotate_preflight_fix(out: dict) -> dict:
     shaped = dict(out)
     for key in _PREFLIGHT_ISSUE_LISTS:
         if isinstance(out.get(key), list):
-            shaped[key] = [{**item, "fix": issue_fix(item, columns)} for item in out[key]]
+            shaped[key] = [
+                {**item, "fix": issue_fix(item, columns, r_source=r_source)} for item in out[key]
+            ]
     return shaped
 
 
@@ -5573,13 +5642,13 @@ def _issue_index(issues: list[dict]) -> dict[tuple[str, str], dict]:
     return index
 
 
-def _issue_row(item: dict, columns: list[dict]) -> dict:
+def _issue_row(item: dict, columns: list[dict], *, r_source: bool = False) -> dict:
     return {
         "id": item["id"],
         "severity": item["severity"],
         "gids": list(item.get("gids") or [])[:6],
         "text": str(item.get("text") or "")[:200],
-        "fix": issue_fix(item, columns),
+        "fix": issue_fix(item, columns, r_source=r_source),
     }
 
 
@@ -5990,6 +6059,7 @@ def _fix_run(
     """两段事务的本体；回「是否可以提交」。不通过时**不回滚**（收尾统一在 `fix_to_journal`），
     但每个出口都把 `ok / exit` 写进 `result`。"""
     b0_manifest = session.manifest
+    r_source = _is_r_source(session.script)
     w0, h0 = (float(v) for v in b0_manifest["size_mm"][:2])
     columns = _fix_columns(profile)
     b0_issues = _journal_issues(session, profile)
@@ -6059,6 +6129,9 @@ def _fix_run(
         h_target = _aspect_height(profile, w0, h0, w_final)
         if h_target is not None and abs(h_target - h0 * w_final / w0) > 0.01:
             targets["height_mm"] = h_target
+    targets, unmet = _split_r_size(session, targets)
+    if unmet:
+        result["unmet"] = unmet
     size_changed = False
     if targets:
         norm = _normalize_figure(session.id, targets=targets, stage_only=True, **journal_args)
@@ -6140,9 +6213,11 @@ def _fix_run(
     remaining = [v for k, v in after_index.items() if k in b0_index]
     result["issues"] = {
         "fixed": sum(1 for k in b0_index if k not in after_index),
-        "remaining": [_issue_row(i, columns) for i in remaining[:FIX_LIST_CAP]],
+        "remaining": [_issue_row(i, columns, r_source=r_source) for i in remaining[:FIX_LIST_CAP]],
         "remaining_total": len(remaining),
-        "introduced": [_issue_row(i, columns) for i in introduced[:FIX_LIST_CAP]],
+        "introduced": [
+            _issue_row(i, columns, r_source=r_source) for i in introduced[:FIX_LIST_CAP]
+        ],
     }
     if any(i.get("severity") in engine.STRICT_SEVERITIES for i in introduced):
         return fail("constraint_conflict", stage="recheck")
@@ -6155,7 +6230,10 @@ def _fix_run(
     result["size"]["to_mm"] = list(session.manifest["size_mm"])
 
     # ---- 4. 导出（dry_run 不出文件）----
-    if formats and not dry_run:
+    if formats and unmet and not dry_run:
+        # 图幅没达标：不出「合规导出」，也不因此撤掉已经做好的修改；要不要照现在的尺寸导由用户定
+        result["export_skipped"] = "size_unmet"
+    elif formats and not dry_run:
         try:
             exported = export(
                 session.id,
@@ -6236,6 +6314,11 @@ def verify_replay(session_id: str) -> dict:
     session = get_session(session_id)
     if session.manifest is None:
         raise BridgeError("会话还没有 manifest", code="no_manifest")
+    if _is_r_source(session.script):
+        raise BridgeError(
+            "这张图来自 Tavotto 中正在运行的 R 会话。从零重放需要重新运行脚本，编辑器插件暂不支持。",
+            code=NATIVE_UNSUPPORTED,
+        )
     if session.native is not None:
         raise BridgeError(
             "这张图改用真实 Python 运行，从零重放要再执行一遍脚本，MCP 里不做这件事",
@@ -7839,7 +7922,7 @@ def _layout_profile(profile_id, journal, journal_id) -> dict | None:
     return resolve_profile(profile_id, journal, journal_id)
 
 
-#: 整幅示意图的条目种类：属于 `tavotto_layout_edit_plan` 的 `add`，标注类工具（annotate_plan / annotate_apply）不收
+#: 整幅示意图的条目种类（`glyph` / `graph` 已撤掉，照样指到编辑工具，由引擎说明改用什么）：属于 `tavotto_layout_edit_plan` 的 `add`，标注类工具（annotate_plan / annotate_apply）不收
 SCENE_ITEM_KINDS = ("frame", "glyph", "graph")
 
 
@@ -7859,7 +7942,7 @@ def _refuse_scene_items(items: object) -> None:
         raise BridgeError(
             f"这个工具只收箭头、文字等标注条目；{'、'.join(kinds)} 属于整幅示意图，请改用 tavotto_layout_edit_plan，"
             '在 ops 里写 {"op": "add", "items": [...]}，条目原样搬过去。 '
-            "Use tavotto_layout_edit_plan with an add op for whole diagrams (frame / glyph / graph items); "
+            "Use tavotto_layout_edit_plan with an add op for whole diagrams (a frame and its items); "
             "this tool only takes annotations such as arrows and text.",
             code="scene_needs_edit_plan",
             kinds=kinds,
@@ -7975,9 +8058,7 @@ def layout_commit(
     out["opened_sessions"] = opened
     if ds is not None and out.get("undo_token"):
         ds.charge(dkey, "writes")  # 真写进去才算一次写入
-        ds.record_write(
-            dkey, out["undo_token"], out.get("revision"), base_revision, **_pro_kw(ds, items)
-        )
+        ds.record_write(dkey, out["undo_token"], out.get("revision"), base_revision)
         _note_touched(ds, dkey, out)
     out["drawing"] = _drawing_status(ds, dkey)
     _attach_reference(out, ds, dkey)
@@ -8173,9 +8254,7 @@ def layout_edit_commit(
     out["opened_sessions"] = opened
     if ds is not None and out.get("undo_token"):
         ds.charge(dkey, "writes")
-        ds.record_write(
-            dkey, out["undo_token"], out.get("revision"), base_revision, **_pro_kw(ds, ops)
-        )
+        ds.record_write(dkey, out["undo_token"], out.get("revision"), base_revision)
         _note_touched(ds, dkey, out)
     out["drawing"] = _drawing_status(ds, dkey)
     _attach_reference(out, ds, dkey)
@@ -8800,7 +8879,6 @@ REFERENCE_IMAGE_API = (
     "compose_sheet",
     "validate_outline",
     "finish",
-    "edition",
     "ReferenceImageError",
 )
 REFERENCE_SESSION_API = (
@@ -8809,7 +8887,6 @@ REFERENCE_SESSION_API = (
     "set_outline",
     "get_outline",
     "reference_view",
-    "used_pro",
 )
 
 
@@ -8837,31 +8914,6 @@ def _require_reference():
             code="reference_unavailable",
         )
     return ri
-
-
-def _uses_paid(payload: object) -> bool:
-    """这份输入（标注 `items` 或编辑 `ops`）里有没有高级版条目（`glyph` / `graph`，recipe 与 embed 都在 glyph 里）：与引擎的权益判定同一份常量。"""
-    mech = _optional_engine("mechanism")
-    paid = (
-        getattr(mech, "PAID_KINDS", ("glyph", "graph")) if mech is not None else ("glyph", "graph")
-    )
-    if isinstance(payload, list):
-        return any(_uses_paid(x) for x in payload)
-    if isinstance(payload, dict):
-        return payload.get("kind") in paid or _uses_paid(payload.get("items"))
-    return False
-
-
-def _pro_kw(ds, payload: object) -> dict:
-    """只在真用到高级版条目、**且**引擎的 `record_write` 认 `used_pro` 时才传（新插件配旧引擎：旧签名没有这个参数，传了会在写盘、扣额度之后抛 TypeError，
-    结果报失败而文件已改、撤销令牌也没进链）。探测按签名，和本文件里其它版本差的写法一致。"""
-    if ds is None or not _uses_paid(payload):
-        return {}
-    try:
-        params = inspect.signature(ds.record_write).parameters
-    except (TypeError, ValueError):
-        return {}
-    return {"used_pro": True} if "used_pro" in params else {}
 
 
 def _note_touched(ds, dkey, out: dict) -> None:
@@ -8969,8 +9021,6 @@ def reference_attach(
         _raise_reference(exc)
     png = got.pop("png")
     view = ds.set_reference(dkey, {**got, "png": png})
-    mech = _optional_engine("mechanism")
-    licensed = bool(mech is not None and hasattr(mech, "licensed") and mech.licensed())
     out = {
         "reference": view,
         "source": {
@@ -8978,7 +9028,6 @@ def reference_attach(
             for k in ("source_kind", "source_bytes", "downscaled", "gradient_flattened")
         },
         "metadata_removed": {"exif": got["exif_removed"], "gps": got["gps_removed"]},
-        "edition": ri.edition(licensed=licensed, used_pro=False),
         "drawing": _drawing_status(ds, dkey),
         "preview": {"png_base64": base64.b64encode(png).decode("ascii")},
     }
@@ -9050,20 +9099,20 @@ def reference_finish(
             "还没有结构清单：先看参考图写清单，调 tavotto_reference_outline。",
             code="reference_not_attached",
         )
-    mech = _optional_engine("mechanism")
-    licensed = bool(mech is not None and hasattr(mech, "licensed") and mech.licensed())
     st = ds.status(dkey)
     try:
         out = ri.finish(
             outline,
             coverage,
             written=bool(st["written"]),
-            licensed=licensed,
-            used_pro=ds.used_pro(dkey),
+            # 旧引擎这两个是必填；新引擎忽略（没有收费条目了）
+            licensed=False,
+            used_pro=False,
             style_gaps=style_gaps,
         )
     except ri.ReferenceImageError as exc:
         _raise_reference(exc)
+    out.pop("edition", None)  # 旧引擎的口径还在推荐图元
     out["outline"] = outline
     out["drawing"] = st
     if hasattr(ri, "style_report"):
@@ -9187,6 +9236,12 @@ def suggest_plan(session_id: str, todos: object, *, user_request: object = None)
             f"todos 要是 1..{cp.MAX_TODOS} 条 {{label, why?, kind, changes?}} 的列表。",
             code="bad_todos",
         ) from None
+    if _is_r_source(session.script):
+        raise BridgeError(
+            "这张图来自 Tavotto 中正在运行的 R 会话，暂不支持先试渲染建议。"
+            "请逐条征得用户同意后，用 tavotto_apply_overrides 修改。",
+            code="suggest_native_unsupported",
+        )
     if session.native is not None:
         # 与桌面同一处置（`safe_only=True`）：真实 Python 进程里的图不拿来试渲染候选
         raise BridgeError(
@@ -9347,17 +9402,6 @@ def suggest_apply(
         {"by": "agent", "keys": [t["key"] for t in chosen], "at": time.time()},
     )
     return out
-
-
-def mechanism_catalog(family: object = None, search: object = None) -> dict:
-    """机理图图元清单（只读、免费，`engine/mechanism.catalog_view`）：旧引擎没有这个模块 → 说清要升级。"""
-    m = _optional_engine("mechanism")
-    if m is None or not hasattr(m, "catalog_view"):
-        raise BridgeError(
-            "这个 Tavotto 版本还不能画机理图；升级 Tavotto 后新开会话再试。",
-            code="layout_annotate_unavailable",
-        )
-    return m.catalog_view(family, search=search)
 
 
 @_synced
@@ -10040,6 +10084,11 @@ def _fix_error(exc) -> BridgeError:
             "这个修复会话已经结束（完成、取消或超时）；要继续就重新 mode=start。",
             code="fix_session_ended",
         )
+    if code == "fix_r_unsupported":
+        return BridgeError(
+            "AI 修复暂不支持 R 脚本，本次未开启修复会话。",
+            code="fix_r_unsupported",
+        )
     if code == "fix_script_outside_project":
         return BridgeError(
             "script 要写相对项目目录的路径，而且必须落在项目目录里。",
@@ -10441,6 +10490,41 @@ def project_journal(
             },
         }
     return out
+
+
+# ------------------------------- 项目概览（ADR 0248 第 9 期，只读） ---------------------------------
+# 只翻译：图的可编辑状态、归组、排版读取与上限全在 `engine/projectoverview`。
+PROJECT_MODES = ("overview",)
+
+
+def project_overview_available() -> bool:
+    """`tavotto_project` 出现在 tools/list 的条件：引擎带 `projectoverview`（旧引擎没有 = 不出现）。"""
+    mod = _optional_engine("projectoverview")
+    return mod is not None and hasattr(mod, "overview") and hasattr(mod, "ProjectOverviewError")
+
+
+def project(
+    *, mode: object, project_path: object, offset: object = None, limit: object = None
+) -> dict:
+    """`tavotto_project`：`mode = overview`。"""
+    if not project_overview_available():
+        raise BridgeError(
+            "这个 Tavotto 版本还不能在这里看项目概览；升级 Tavotto 后新开会话再试。",
+            code="project_overview_unavailable",
+        )
+    if mode not in PROJECT_MODES:
+        raise BridgeError("mode 只能是 overview。", code="bad_arguments")
+    if not isinstance(project_path, str) or not project_path:
+        raise BridgeError("需要 project_path（项目目录）。", code="bad_arguments")
+    real = check_scope(project_path)
+    if not os.path.isdir(real):
+        raise BridgeError(f"不是一个项目目录: {real}", code="not_found")
+    mod = _optional_engine("projectoverview")
+    try:
+        out = mod.overview(real, offset=offset, limit=limit)
+    except mod.ProjectOverviewError as exc:
+        raise BridgeError("参数不对。", code="bad_arguments", **exc.detail) from exc
+    return {"ok": True, "mode": mode, **out}
 
 
 # ------------------------------- 转成可编辑开放给宿主（ADR 0248 第 3 期） ---------------------------------

@@ -88,7 +88,7 @@
       "send_in_progress": "The previous message is still being sent."
     },
     "failure": {
-      "network": "Can't reach the server. Check your network and try again.",
+      "network": "Can't reach the server. Check your network.",
       "timeout": "The server didn't answer in time. Try again later.",
       "tls": "The secure connection to the server couldn't be set up (certificate check failed). Check your system clock and network proxy.",
       "bad_response": "Received an unexpected response from the service. Please try again later.",
@@ -179,8 +179,8 @@
     "exportedCount_other": "Exported {{count}} files",
     "resultInspectionFailed_one": "{{count}} file failed its check; see details",
     "resultInspectionFailed_other": "{{count}} files failed their checks; see details",
-    "resultAdvisories_one": "{{count}} file has something to review; see details",
-    "resultAdvisories_other": "{{count}} files have something to review; see details",
+    "resultAdvisories_one": "{{count}} to review",
+    "resultAdvisories_other": "{{count}} to review",
     "resultScriptSkipped_one": "{{count}} edit not in the .py",
     "resultScriptSkipped_other": "{{count}} edits not in the .py",
     "resultWarnings_one": "{{count}} note; see details",
@@ -256,7 +256,7 @@
     "chipWarn_other": "to review",
     "checkScopeCanvasNamed": "checks the whole canvas “{{name}}”",
     "checkScopeFigureNamed": "checks only the original “{{name}}”",
-    "checkScopeOffCanvas": "“{{name}}” is not on the canvas, so this export gets no pre-submission check",
+    "checkScopeOffCanvas": "Not on the canvas, so not checked",
     "needsRerun": "This figure has to be re-run before it can be exported at its original size. You can also export it as the canvas (lower fidelity).",
     "exportAsCanvas": "Export as canvas instead",
     "checkingFigure": "Checking this figure…",
@@ -290,7 +290,7 @@
     "jobLost": "This export was interrupted. Some files may already be saved — check the export folder or export again.",
     "mmSize": "{{w}} × {{h}} mm",
     "canvasScaleNote": "Scaled to {{percent}}% on the canvas; exported at original size",
-    "openProblems": "Open problems panel",
+    "openProblems": "View",
     "operationFailed": "Couldn’t finish: {{error}}",
     "outputFailed": "{{format}} couldn’t be produced: {{reason}}",
     "pdfHint": "Vector",
@@ -311,10 +311,10 @@
     "pngHint": "Raster",
     "ppiLabel": "Resolution",
     "ppiSelectLabel": "Raster resolution",
-    "preflightFailed": "Couldn’t run the pre-submission check. Verify before exporting.",
-    "preflightFailedKept": "Couldn’t run the pre-submission check. The findings below are from an earlier run and may be out of date.",
+    "preflightFailed": "Check not completed",
+    "preflightFailedKept": "Check not completed; showing previous results",
     "preflightCoverage": "Only recognized text, lines and layout are checked.",
-    "preflightOk": "No problems found against {{spec}}",
+    "preflightOk": "No problems found",
     "profileAria": "Publication profile",
     "profileLabel": "Profile",
     "profileMissing": "This spec isn’t on this computer. Checking against the default for now.",
@@ -356,8 +356,8 @@
     "inspection": {
       "failedItems": "Check failed: {{items}}",
       "advisory": {
-        "type3_fonts": "To review: uses Type 3 fonts ({{fonts}}), which journals such as IEEE and Elsevier send back. Redrawing a scripted figure from its script removes them.",
-        "scripted_raster": "To review: {{panels}} is embedded as a whole bitmap. It has a script, so it can be redrawn as vectors."
+        "type3_fonts": "Contains Type 3 fonts, which journals such as IEEE and Elsevier send back.",
+        "scripted_raster": "{{panels}} is embedded as a whole bitmap. It has a script, so it can be redrawn as vectors."
       },
       "check": {
         "integrity": "integrity",
@@ -394,7 +394,7 @@
     "missingSourceNote": "One figure can’t be found: {{name}}.",
     "changeLocationExport": "Export to another folder",
     "lowerDpiExport": "Export at {{dpi}} dpi",
-    "redrawFontsExport": "Redraw with its script and export again",
+    "redrawFontsExport": "Redraw and export",
     "toast": {
       "conflict": "Export is waiting for you to decide what to do with same-name files.",
       "failed": "Export failed. No files were written.",

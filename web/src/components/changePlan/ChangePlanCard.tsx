@@ -9,7 +9,6 @@ import { Card } from '../ui/Card'
 import { Button } from '../ui/Button'
 import { Check, CircleDashed, Lock, Pencil, RefreshCw } from '../ui/icons'
 import { PremiumLock } from '../license/PremiumLock'
-import { LearnPremiumLink } from './LearnPremiumLink'
 import { ICON_SIZE } from '../ui/Icon'
 import { StatusPill } from '../ui/StatusPill'
 import { SUBTLE_LINK_CLASS } from '../ui/subtleLink'
@@ -433,12 +432,6 @@ function FailedCard({ entry }: { entry: PlanEntry }) {
               <li key={u.id} className="flex flex-col" data-change-plan-unhandled={u.id}>
                 <span className="text-sm text-ink-3">
                   {u.text}
-                  {u.learn && (
-                    <>
-                      {' '}
-                      <LearnPremiumLink />
-                    </>
-                  )}
                 </span>
                 {(u.reviewer || u.reason) && <span className="type-meta text-pretty">{[u.reviewer, u.reason].filter(Boolean).join(' · ')}</span>}
                 {u.action && (

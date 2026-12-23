@@ -245,8 +245,7 @@
     "frameCornerUniformDetail": "text size unchanged · hold {{alt}} for free ratio"
   },
   "unexpectedError": {
-    "text": "Tavotto ran into an unexpected issue",
-    "body": "Sending redacted diagnostics helps us track down the cause."
+    "text": "Tavotto ran into an unexpected issue"
   },
   "exitNotice": {
     "engine": {
@@ -611,7 +610,7 @@
     "allowMcpEditing": "Allow MCP editing",
     "mcpEditingReady": "MCP can open this R figure for one hour or until you return to R.",
     "mcpEditingFailed": "Could not enable MCP editing. Check that the R figure is still open in Tavotto.",
-    "assetConflict": "These figures are bound to another running session. This run didn’t take them over: {{stems}}",
+    "assetConflict": "{{stems}}: in use by another session, not taken over.",
     "cardAria": "Tavotto Run session: {{target}}",
     "detach": "Detach",
     "resume": "Continue the script",

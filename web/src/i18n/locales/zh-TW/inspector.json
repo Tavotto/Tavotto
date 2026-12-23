@@ -116,11 +116,11 @@
       "usageNone": "沒有物件使用",
       "hint": "使用此變數的物件會隨之更新；您手動編輯過的物件則維持不變。",
       "roles": {
-        "membrane": "膜",
-        "membrane_protein": "膜蛋白",
-        "soluble": "可溶性分子",
-        "nucleic": "核酸",
-        "organelle": "胞器",
+        "membrane": "顏色 1",
+        "membrane_protein": "顏色 2",
+        "soluble": "顏色 3",
+        "nucleic": "顏色 4",
+        "organelle": "顏色 5",
         "accent": "強調"
       },
       "neutral": {

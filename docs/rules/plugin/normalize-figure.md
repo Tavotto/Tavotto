@@ -34,3 +34,6 @@ order: 50
 - 看护：`tests/test_normalize.py`（逻辑）、`tests/test_mcp_normalize.py`（真链路，含一条
   真 stdio server 的工具级集成——**不是**经 Codex 宿主的端到端）、`tests/test_codex_plugin.py`
   末节（技能文字：路由、禁止的绕路、按退出码说话）。
+- **R 图的图幅改不了**（ADR 0248 第 8 期）：R 适配器不收 `figure.size_mm`，桌面同样改不了，图幅只在「用 R 运行」时定。
+  `bridge._split_r_size` 把与现状不同的宽 / 高摘出来记进 `unmet`（带现值、目标与做法），其余目标照做；只要了图幅时 `ok:false`、什么都不改。只给了一边时，做法里的另一边按原图长宽比推（`normalize.plan_patches`，与非 R 图同一份），`unmet` 只列点名的那一边。
+  `fix_to_journal` 同一处置，且有 `unmet` 时不导出（`export_skipped`）；R 会话上 `page-width` / `page-aspect` 的 `fix.kind` 报 `manual`（`R_SIZE_HINT`）；`make_journal_ready` 停在 `stage:"fix"`、`ok:false`，不报合规。

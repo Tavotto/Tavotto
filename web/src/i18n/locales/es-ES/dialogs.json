@@ -88,7 +88,7 @@
       "send_in_progress": "El mensaje anterior aún se está enviando."
     },
     "failure": {
-      "network": "No se puede conectar con el servidor. Compruebe la conexión de red y vuelva a intentarlo.",
+      "network": "No se puede conectar con el servidor. Compruebe la conexión de red.",
       "timeout": "El servidor no respondió a tiempo. Vuelva a intentarlo más tarde.",
       "tls": "No se pudo establecer una conexión segura con el servidor (falló la verificación del certificado). Compruebe la hora del sistema y el proxy de red.",
       "bad_response": "Se recibió una respuesta inesperada del servicio. Vuelva a intentarlo más tarde.",
@@ -182,9 +182,9 @@
     "resultInspectionFailed_one": "{{count}} archivo no superó la comprobación; consulte los detalles",
     "resultInspectionFailed_many": "{{count}} archivos no superaron la comprobación; consulte los detalles",
     "resultInspectionFailed_other": "{{count}} archivos no superaron la comprobación; consulte los detalles",
-    "resultAdvisories_one": "{{count}} archivo tiene algo que revisar; consulte los detalles",
-    "resultAdvisories_many": "{{count}} archivos tienen algo que revisar; consulte los detalles",
-    "resultAdvisories_other": "{{count}} archivos tienen algo que revisar; consulte los detalles",
+    "resultAdvisories_one": "{{count}} por revisar",
+    "resultAdvisories_many": "{{count}} por revisar",
+    "resultAdvisories_other": "{{count}} por revisar",
     "resultScriptSkipped_one": "{{count}} cambio no está en el .py",
     "resultScriptSkipped_many": "{{count}} cambios no están en el .py",
     "resultScriptSkipped_other": "{{count}} cambios no están en el .py",
@@ -270,7 +270,7 @@
     "chipWarn_other": "por revisar",
     "checkScopeCanvasNamed": "se revisa todo el lienzo “{{name}}”",
     "checkScopeFigureNamed": "solo se revisa el original “{{name}}”",
-    "checkScopeOffCanvas": "“{{name}}” no está en el lienzo, por lo que esta exportación no tendrá revisión previa al envío",
+    "checkScopeOffCanvas": "No está en el lienzo; sin comprobar",
     "needsRerun": "Hay que volver a ejecutar esta figura para poder exportarla a su tamaño original. También puede exportarla como lienzo (con menor fidelidad).",
     "exportAsCanvas": "Exportar como lienzo",
     "checkingFigure": "Comprobando esta figura…",
@@ -304,7 +304,7 @@
     "jobLost": "Esta exportación se interrumpió. Puede que algunos archivos ya se hayan guardado; revise la carpeta de exportación o vuelva a exportar.",
     "mmSize": "{{w}} × {{h}} mm",
     "canvasScaleNote": "Escalado al {{percent}} % en el lienzo; se exporta a tamaño original",
-    "openProblems": "Abrir el panel de problemas",
+    "openProblems": "Ver",
     "operationFailed": "No se pudo completar: {{error}}",
     "outputFailed": "No se pudo generar {{format}}: {{reason}}",
     "pdfHint": "Vectorial",
@@ -325,10 +325,10 @@
     "pngHint": "Mapa de bits",
     "ppiLabel": "Resolución",
     "ppiSelectLabel": "Resolución del mapa de bits",
-    "preflightFailed": "No se pudo ejecutar la revisión previa al envío. Compruebe la figura antes de exportarla.",
-    "preflightFailedKept": "No se pudo ejecutar la revisión previa al envío. Los resultados siguientes son de una revisión anterior y pueden estar desactualizados.",
+    "preflightFailed": "Comprobación sin completar",
+    "preflightFailedKept": "Comprobación sin completar; se muestran los resultados anteriores",
     "preflightCoverage": "Solo se comprueban el texto, las líneas y la disposición reconocidos.",
-    "preflightOk": "No se encontraron problemas según {{spec}}",
+    "preflightOk": "No se encontraron problemas",
     "profileAria": "Perfil de publicación",
     "profileLabel": "Perfil",
     "profileMissing": "Este perfil no está en este equipo. Por ahora se comprueba con el perfil predeterminado.",
@@ -370,8 +370,8 @@
     "inspection": {
       "failedItems": "No se superó la comprobación: {{items}}",
       "advisory": {
-        "type3_fonts": "Por revisar: se usan fuentes Type 3 ({{fonts}}), que revistas como IEEE y Elsevier rechazan. Si se vuelve a dibujar una figura con script desde su script, desaparecen.",
-        "scripted_raster": "Por revisar: {{panels}} está incrustado como un único mapa de bits. Tiene script, por lo que puede volver a dibujarse como vectores."
+        "type3_fonts": "Contiene fuentes Type 3, que revistas como IEEE y Elsevier rechazan.",
+        "scripted_raster": "{{panels}} está incrustado como un único mapa de bits. Tiene script, por lo que puede volver a dibujarse como vectores."
       },
       "check": {
         "integrity": "integridad",
@@ -408,7 +408,7 @@
     "missingSourceNote": "No se encuentra una figura: {{name}}.",
     "changeLocationExport": "Exportar a otra carpeta",
     "lowerDpiExport": "Exportar a {{dpi}} dpi",
-    "redrawFontsExport": "Volver a dibujar con su script y exportar de nuevo",
+    "redrawFontsExport": "Redibujar y exportar",
     "toast": {
       "conflict": "La exportación está esperando a que decida qué hacer con los archivos del mismo nombre.",
       "failed": "No se pudo exportar. No se escribió ningún archivo.",

@@ -13,7 +13,7 @@ import { Markdown } from '@/components/ai/Markdown'
 import { Badge } from '@/components/ui/Badge'
 import { Button, IconButton } from '@/components/ui/Button'
 import { NumberField } from '@/components/ui/Input'
-import { ICON_SIZE } from '@/components/ui/Icon'
+import { ICON_SIZE, IconSlot } from '@/components/ui/Icon'
 import { Segmented } from '@/components/ui/Segmented'
 import { Select } from '@/components/ui/Select'
 import { Check as CheckIcon, ChevronRight, Minus, Plus, TriangleAlert, X } from '@/components/ui/icons'
@@ -238,7 +238,9 @@ function Vision({ data }: { data: ChangePlanAnswerVision }) {
         const hint = r.pairs.map(([i, j]) => cp('answer.vision.pair', { a: names[i], b: names[j] })).join(cp('answer.vision.sep'))
         return (
           <div key={r.mode} className="flex items-start gap-2 py-1.5" data-answer-vision-row={r.mode}>
-            <st.Icon size={ICON_SIZE.sm} className={cn('mt-[2px] shrink-0', st.cls)} />
+            <IconSlot className="text-sm">
+              <st.Icon size={ICON_SIZE.sm} className={st.cls} />
+            </IconSlot>
             <div className="min-w-0 flex-1">
               <div className="flex items-center gap-2">
                 <span className="type-body text-ink">{cp(`answer.vision.${r.mode}`)}</span>
@@ -336,9 +338,11 @@ function Steps({ items }: { items: { text: string; done?: boolean }[] }) {
     <ol className="flex flex-col" data-answer-steps>
       {items.map((st, i) => (
         <li key={i} className="flex items-start gap-2.5 py-1.5" data-answer-step={st.done ? 'done' : 'todo'}>
-          <span className={cn('type-meta mt-[1px] flex size-5 shrink-0 items-center justify-center rounded-full inset-ring', st.done ? 'text-ink-3 inset-ring-border' : 'text-ink-2 inset-ring-border-strong')}>
-            {st.done ? <CheckIcon size={ICON_SIZE.xs} /> : i + 1}
-          </span>
+          <IconSlot className="type-reading">
+            <span className={cn('type-meta flex size-5 items-center justify-center rounded-full inset-ring', st.done ? 'text-ink-3 inset-ring-border' : 'text-ink-2 inset-ring-border-strong')}>
+              {st.done ? <CheckIcon size={ICON_SIZE.xs} /> : i + 1}
+            </span>
+          </IconSlot>
           <span className={cn('type-reading min-w-0 flex-1', st.done ? 'text-ink-3' : 'text-ink')}>{st.text}</span>
         </li>
       ))}
@@ -362,7 +366,13 @@ export function AnswerBlocks({ answer, onSay, interactive, panelId }: { answer: 
             const pt = point(c.gid)
             return (
               <div key={i} className={cn('flex items-start gap-2 py-1.5', pt && 'rounded-sm outline-none focus-visible:focus-ring')} data-answer-check={c.status ?? 'none'} tabIndex={pt ? 0 : undefined} {...pt}>
-                {st ? <st.Icon size={ICON_SIZE.sm} className={cn('mt-[2px] shrink-0', st.cls)} /> : <span className="size-4 shrink-0" />}
+                {st ? (
+                  <IconSlot className="text-sm">
+                    <st.Icon size={ICON_SIZE.sm} className={st.cls} />
+                  </IconSlot>
+                ) : (
+                  <span className="size-4 shrink-0" />
+                )}
                 <div className="min-w-0 flex-1">
                   <div className="flex items-baseline gap-2">
                     <span className="type-body text-ink">{c.label}</span>

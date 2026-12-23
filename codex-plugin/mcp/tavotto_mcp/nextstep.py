@@ -382,7 +382,7 @@ def _reference_attach_step(ctx: Ctx) -> dict | None:
 
 
 def _scene_to_edit_plan(ctx: Ctx) -> dict | None:
-    """标注类工具收到整幅示意图条目（frame / glyph / graph）：下一步是 `tavotto_layout_edit_plan` 的 add，条目原样搬过去。"""
+    """标注类工具收到整幅示意图条目（frame）：下一步是 `tavotto_layout_edit_plan` 的 add，条目原样搬过去。"""
     project, layout = ctx.arg("project_path"), ctx.arg("layout")
     if not project or not layout:
         return None
@@ -396,7 +396,7 @@ def _scene_to_edit_plan(ctx: Ctx) -> dict | None:
     return tool_step(
         "tavotto_layout_edit_plan",
         args,
-        "整幅示意图（示意图框 frame / 图元）用 edit_plan 的 add；annotate_plan 只收箭头、文字等标注。"
+        "整幅示意图（示意图框 frame 与框里的条目）用 edit_plan 的 add；annotate_plan 只收箭头、文字等标注。"
         " Whole diagrams go through edit_plan's add; annotate_plan only takes annotations.",
     )
 
@@ -542,6 +542,10 @@ BUILDERS: dict[str, Callable[[Ctx], dict | None]] = {
     "native_session_ended": _reopen,
     "native_edit_connection_required": _ask(
         "请在 Tavotto 打开对应的 R 图，在会话卡上点「允许 MCP 编辑」，完成后再重新打开这张图。"
+    ),
+    "fix_r_unsupported": _ask(
+        "AI 修复暂不支持 R 脚本。请在 Tavotto 中打开该项目，对 .R 脚本点「用 R 运行」"
+        "（.Rmd、.Rnw 请先将绘图代码另存为 .R 文件）。如因 R 环境问题运行失败，可在失败提示中点「让 AI 修复」。"
     ),
     "no_project": _reopen,
     "reference_not_attached": _reference_attach_step,
@@ -704,7 +708,7 @@ NO_NEXT: dict[str, str] = {
     "suggest_plan_unknown": "方案不是这个会话的、过期或被清掉了，重新调 tavotto_suggest_plan 出一份。",
     "suggest_plan_stale": "出方案之后图被改过，重新调 tavotto_suggest_plan，按此刻的图出一份再问用户。",
     "suggest_plan_applied": "这份方案已经应用过，要再改就重新出一份方案。",
-    "suggest_native_unsupported": "这张图跑在真实 Python 里，不能先试渲染建议；逐条问过用户后直接 tavotto_apply_overrides。",
+    "suggest_native_unsupported": "这张图的画面来自一个正在运行的脚本进程，不能先试渲染建议；逐条问过用户后直接 tavotto_apply_overrides。",
     "suggest_unavailable": "装着的 Tavotto 还没有建议待办能力，要用户升级后新开会话。",
     # 参考图复刻（ADR 0223 §四）
     "reference_unavailable": "装着的 Tavotto 还没有参考图复刻能力，要用户升级后新开会话。",
@@ -745,7 +749,7 @@ NO_NEXT: dict[str, str] = {
     "journal_quota_exceeded": "期刊库的额度用完了，只能等额度恢复。",
     "journal_verification_failed": "这本刊的数据验签没过，已整份弃用，不能采用其中任何数值。",
     "remote_open_failed": "运行中的 Tavotto 打不开这个项目，error 里是对方的原因。",
-    "native_session_unsupported": "这张图改用真实 Python 运行，这项操作在 MCP 里不做。",
+    "native_session_unsupported": "这张图的画面来自一个正在运行的脚本进程，这项操作在 MCP 里不做。",
     "svg_source_unsupported": "引擎没能产出经过核验的 PDF/SVG 配对，换格式导出是调用方的取舍。",
     "preview_unreadable": "预览位图读不出来，重试也不会变，请用户在 Tavotto 窗口里看。",
     "normalize_internal": "规范化内部不变量被破坏（bug），没有任何用户或 Agent 可做的修补。",
@@ -790,6 +794,8 @@ NO_NEXT: dict[str, str] = {
     "restore_unrestorable": "这个版本换不进当前排版（通不过校验）；换一个版本。",
     "version_name_too_long": "版本名字超长（上限见 error），缩短后再调。",
     "named_budget_exceeded": "命名版本占满了时间线空间，只能由用户在桌面里删旧的命名版本。",
+    # 项目概览（ADR 0248 第 9 期）
+    "project_overview_unavailable": "装着的 Tavotto 还没有项目概览，要用户升级后新开会话。",
     # 转成可编辑开放给宿主（ADR 0248 第 3 期）
     # 整理数据开放给宿主（ADR 0248 第 7 期）
     "data_prepare_unavailable": "装着的 Tavotto 还不能在宿主里整理数据（或被关了），要用户升级或在设置里打开。",
