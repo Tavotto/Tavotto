@@ -257,6 +257,7 @@ def test_colormaps_only_with_its_own_switch_and_only_whitelisted_names(monkeypat
                         "journals",
                         "steps",
                         "previews",
+                        "relations",
                     )
                 }
             }

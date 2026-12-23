@@ -7785,6 +7785,7 @@ export default interface Resources {
       "color": "颜色",
       "columnspacing": "列间距",
       "direction": "刻度朝向",
+      "ecolor": "误差棒颜色",
       "edgecolor": "描边色",
       "elev": "俯仰角",
       "endpoints_frac": "位置",

@@ -250,7 +250,10 @@ def test_prompt_unchanged_when_third_phase_switches_are_off(monkeypatch):
         "load",
         lambda: {
             "ai": {
-                "answer_blocks": {k: True for k in ("vision", "fit", "journals", "steps", "looks")}
+                "answer_blocks": {
+                    **{k: True for k in ("vision", "fit", "journals", "steps", "looks")},
+                    "relations": False,  # 它按批准的写法改前文一处（不另给按钮），另有自己的测试
+                }
             }
         },
     )
@@ -453,12 +456,13 @@ def test_relations_card_needs_the_switch_and_a_mismatch(monkeypatch):
     fine["relations"]["findings"] = []
     assert af.build(fine, None, "有什么问题", relations_on=True).relations is None
     assert not af.build(WORKER["RelLegend"], None, "有什么问题").facts[1:]
+    # 12-22 评测后默认开（Desk c-331bfcea6e）：只有显式 False 才关，关着时提示与没有这种卡时一样
     monkeypatch.setattr(ab.config, "load", lambda: {})
-    assert ab.RELATIONS_RULE not in ab.prompt_rules(), "评测达标前默认关"
-    assert ab.PROMPT_RULES_HEAD in ab.prompt_rules(), "关着时逐字节不变"
-    monkeypatch.setattr(ab.config, "load", lambda: {"ai": {"answer_blocks": {"relations": True}}})
     assert ab.RELATIONS_RULE in ab.prompt_rules()
     assert "`ask` / `relations` 时不写" in ab.prompt_rules()
+    monkeypatch.setattr(ab.config, "load", lambda: {"ai": {"answer_blocks": {"relations": False}}})
+    assert ab.RELATIONS_RULE not in ab.prompt_rules()
+    assert ab.PROMPT_RULES_HEAD in ab.prompt_rules()
 
 
 def test_misplaced_fields_still_reach_the_user():
