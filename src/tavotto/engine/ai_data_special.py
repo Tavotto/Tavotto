@@ -454,10 +454,15 @@ def volcano_shapes(header, rows, cols):
         "无差异",
         "无变化",
     )
-    names = sorted(shapes, key=lambda n: n.strip().lower() not in quiet)
+
+    def dull(n):  # 「q > 0.01」也是不显著
+        t = n.strip().lower()
+        return t in quiet or (t[:1] in ("p", "q", "f") and (">" in t or "≥" in t) and "<" not in t)
+
+    names = sorted(shapes, key=lambda n: not dull(n))
     out, k = [], 0
     for n in names:
-        grey = n.strip().lower() in quiet
+        grey = dull(n)
         out.append({"k": "points", "name": n, "color": None if grey else k, "xy": shapes[n]})
         k += not grey
     return {"shapes": out, "names": names}
@@ -1188,11 +1193,13 @@ def render(entry, recipe, data_rel, stem, style) -> str:
         y = axis(p) if "log" in p.lower() else f"−log10({p})"
         L += [
             *one,
+            "    size = 7 if sum(len(s['xy']) for s in d['shapes']) <= 500 else 4  # 点多时画小一些",
             each[0],
             "        color = '0.72' if s['color'] is None else PALETTE[s['color'] % len(PALETTE)]",
-            f"        ax.scatter(*zip(*s['xy']), color=color, s=7, alpha=0.75, linewidths=0, label={label})",
+            f"        ax.scatter(*zip(*s['xy']), color=color, s=size, alpha=0.65, linewidths=0, label={label})",
             f"    ax.axvline(0, color='0.6', linewidth={lw[0]!r}, linestyle='--', zorder=0, label='_zero')",
-            "    ax.set_ylim(bottom=0)",
+            "    top = max(y for s in d['shapes'] for _x, y in s['xy'])",
+            "    ax.set_ylim(-0.03 * top, 1.05 * top)  # 贴着 0 的点不被下框切掉",
             f"    ax.set_xlabel({axis(cols[0])!r})",
             f"    ax.set_ylabel({y!r})",
             "    if len(d['names']) > 1:",
@@ -1200,7 +1207,7 @@ def render(entry, recipe, data_rel, stem, style) -> str:
             "            plt.Line2D([], [], linestyle='', marker='o', markersize=3, label=s['name'],",
             "                       color='0.72' if s['color'] is None else PALETTE[s['color'] % len(PALETTE)])",
             "            for s in d['shapes']",
-            "        ], loc='center left', bbox_to_anchor=(1.02, 0.5))",
+            "        ], loc='lower center', bbox_to_anchor=(0.5, 1.01), ncols=3, columnspacing=1.2, handletextpad=0.2)",
         ]
     elif kind == "radar":
         L += [
