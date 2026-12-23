@@ -742,6 +742,10 @@ export default interface Resources {
           "title": "平面分布图",
           "why": "按数值为每个位置着色，直观呈现该量在平面上的分布。"
         },
+        "forest": {
+          "title": "森林图",
+          "why": "每行表示一个对象，方块为估计值，横线为表中给出的置信区间。"
+        },
         "grouped_bar": {
           "title": "分组柱",
           "why": "将同一整体的各组成部分并列绘制，便于比较各部分的数值大小。"
@@ -757,10 +761,6 @@ export default interface Resources {
         "heatmap_square": {
           "title": "热图",
           "why": "行与列是同一组对象，每格以颜色表示两者之间的数值。"
-        },
-        "forest": {
-          "title": "森林图",
-          "why": "每行表示一个对象，方块为估计值，横线为表中给出的置信区间。"
         },
         "hist": {
           "title": "直方图",
