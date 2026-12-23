@@ -100,8 +100,14 @@
     "snapshotAvailableShort": "Reversível",
     "snapshotClearedShort": "Removido",
     "state": {
+      "layoutRunSettingsChanged": "Layout e argumentos alterados",
+      "runSettingsChangedExported": "Argumentos alterados, arquivos exportados",
       "changed": "Alterado",
-      "unchanged": "Sem alterações"
+      "unchanged": "Sem alterações",
+      "reviewShared": "Link de revisão criado",
+      "reviewUpdated": "Link de revisão atualizado",
+      "replySent": "Resposta enviada",
+      "envSet": "Variáveis de ambiente definidas"
     },
     "title": "Histórico de tarefas",
     "unpin": "Desafixar",
@@ -264,6 +270,7 @@
     "kindSubscription": "Assinatura"
   },
   "process": {
+    "notCompleted": "não concluído",
     "thought": "Pensou por {{duration}}",
     "thoughtNoTime": "Pensou"
   },
@@ -273,6 +280,8 @@
     "figure": "Figura inteira"
   },
   "session": {
+    "doneLayoutRunSettings": "Concluído; layout e argumentos de execução alterados",
+    "doneRunSettingsExported": "Concluído; argumentos de execução alterados e arquivos exportados",
     "doneChanged": "Alterações gravadas no script.",
     "doneNoChange": "Concluído; o script não foi alterado",
     "restoredNote": "Reconectado a uma tarefa ainda em execução. A saída anterior não é exibida; o resultado aparecerá quando ela terminar.",
@@ -300,7 +309,22 @@
       "edit": "Editar o script",
       "verify": "Renderizar e verificar"
     },
-    "round": "Rodada {{n}}"
+    "round": "Rodada {{n}}",
+    "actionSep": ", ",
+    "doneWith": "Concluído; {{items}}",
+    "andDid": "{{head}}, {{items}}",
+    "did": {
+      "reviewShared": "link de revisão criado",
+      "reviewUpdated": "link de revisão atualizado",
+      "replySent": "resposta enviada",
+      "envSet": "variáveis de ambiente definidas"
+    },
+    "sentButFailed": {
+      "replySent": "A resposta foi enviada, mas a tarefa não foi totalmente concluída. Não é preciso enviar de novo.",
+      "reviewShared": "O link de revisão foi criado, mas a tarefa não foi totalmente concluída. Não é preciso criar de novo.",
+      "reviewUpdated": "O link de revisão foi atualizado, mas a tarefa não foi totalmente concluída. Não é preciso atualizar de novo.",
+      "envSet": "As variáveis de ambiente foram definidas, mas a tarefa não foi totalmente concluída. Não é preciso definir de novo."
+    }
   },
   "status": {
     "aiAlreadyRan": "Este pedido já foi executado (o registro da tarefa foi excluído), por isso não será enviado novamente.",
@@ -1174,6 +1198,58 @@
   },
   "changePlan": {
     "answer": {
+      "changed": {
+        "again": "Responder novamente",
+        "figure": "A figura foi alterada. Esta resposta descreve a versão anterior.",
+        "figureData": "A figura foi alterada. Os dados abaixo estão atualizados; a conclusão descreve a versão anterior.",
+        "standard": "A norma de publicação foi alterada. Esta resposta segue a norma anterior.",
+        "standardData": "A norma de publicação foi alterada. Os dados abaixo estão atualizados; a conclusão segue a norma anterior."
+      },
+      "relations": {
+        "axis": {
+          "fix": "usar a cor de “{{name}}”",
+          "say": "{{side}}: mude o rótulo e as marcações para a cor de “{{name}}”",
+          "title": "{{side}}: usa a cor de “{{with}}”, mas seus dados são “{{name}}”"
+        },
+        "condition": {
+          "fix": "igualar ao painel {{from}}",
+          "say": "No painel {{to}}, iguale “{{name}}” ao painel {{from}} ({{props}})",
+          "title": "“{{name}}” difere entre os painéis {{from}} e {{to}}: {{props}}"
+        },
+        "dataSide": "Dados",
+        "errorbar": {
+          "fix": "usar a cor de “{{name}}”",
+          "say": "Mude as barras de erro de “{{name}}” para a cor de “{{name}}”",
+          "title": "As barras de erro de “{{name}}” usam a cor de “{{with}}”"
+        },
+        "errorbarSide": "Barra de erro",
+        "legend": {
+          "fix": "igualar aos dados",
+          "say": "Faça a entrada de legenda “{{name}}” corresponder aos seus dados",
+          "title": "A legenda “{{name}}” difere dos seus dados: {{props}}"
+        },
+        "legendSide": "Legenda",
+        "more": "Mais {{n}}",
+        "ok": {
+          "colorbar": "A barra de cores cobre todos os dados",
+          "errorbar": "As barras de erro têm a cor dos seus dados",
+          "legend": "A legenda corresponde aos dados"
+        },
+        "panel": "Painel {{n}}",
+        "props": {
+          "color": "cor",
+          "linestyle": "estilo de linha",
+          "marker": "marcador",
+          "style": "estilo"
+        },
+        "seePlan": "Ver a proposta: {{fix}}",
+        "side": {
+          "bottom": "Eixo inferior",
+          "left": "Eixo esquerdo",
+          "right": "Eixo direito",
+          "top": "Eixo superior"
+        }
+      },
       "recommended": "Recomendado",
       "confirm": "Confirmar",
       "usePalette": "Trocar as cores para {{name}} ({{colors}})",
@@ -1742,5 +1818,77 @@
       },
       "many": "Estes {{count}} itens"
     }
+  },
+  "toolName": {
+    "read_file": "Ler arquivo",
+    "list_dir": "Ver pasta",
+    "read_image": "Ver imagem",
+    "create_file": "Criar script",
+    "write_file": "Gravar script",
+    "append_file": "Continuar script",
+    "edit_file": "Editar script",
+    "check": "Verificar resultado",
+    "run_python": "Executar código",
+    "inspect_data": "Inspecionar dados",
+    "sample_file": "Amostrar dados",
+    "look_table": "Ver tabela",
+    "propose_figures": "Propor figuras",
+    "ask_user": "Fazer uma pergunta",
+    "finish": "Concluir",
+    "list_journals": "Listar periódicos",
+    "get_journal_facts": "Consultar requisitos do periódico",
+    "layout_scene": "Ler layout",
+    "layout_story": "Resumir página",
+    "layout_render": "Visualizar página",
+    "layout_preflight": "Verificar layout",
+    "layout_export": "Exportar layout",
+    "layout_edit_reference": "Consultar opções de layout",
+    "mechanism_catalog": "Ver formas de mecanismo",
+    "layout_edit_plan": "Planejar alterações",
+    "layout_edit_apply": "Aplicar alterações",
+    "layout_annotate_plan": "Planejar anotações",
+    "layout_annotate_apply": "Adicionar anotações",
+    "layout_annotate_undo": "Desfazer anotações",
+    "layout_arrange_plan": "Planejar organização",
+    "layout_arrange_apply": "Aplicar organização",
+    "reference_attach": "Carregar imagem de referência",
+    "reference_outline": "Estruturar referência",
+    "reference_finish": "Comparar com a referência",
+    "suggest_plan": "Sugerir melhorias",
+    "suggest_status": "Ver sugestões",
+    "run_settings_plan": "Planejar argumentos",
+    "run_settings_apply": "Aplicar argumentos",
+    "run_settings_undo": "Desfazer argumentos",
+    "share_review": "Criar link de revisão",
+    "review_feedback": "Ler comentários de revisão",
+    "reply_review": "Responder à revisão",
+    "resolve_review": "Marcar comentário como resolvido",
+    "report_journal_issue": "Abrir feedback do periódico"
+  },
+  "confirm": {
+    "canvasChanged": "A tela mudou antes da confirmação, por isso nada foi enviado. Se ainda precisar, peça novamente ao assistente.",
+    "previewFailed": "Não foi possível gerar a imagem a enviar, por isso nada foi enviado. Peça novamente ao assistente para tentar outra vez.",
+    "openCanvas": "Esta figura não está na tela atual. Abra primeiro a tela dela e depois confirme.",
+    "shareTitle": "Criar um link de revisão para esta figura?",
+    "updateTitle": "Atualizar o link de revisão “{{title}}” com a imagem atual?",
+    "titleNote": "Título: {{title}}",
+    "uploadNote": "Somente a imagem é enviada; scripts e dados ficam neste computador. Qualquer pessoa com o link pode vê-la.",
+    "replyTitle": "Enviar esta resposta para {{author}}?",
+    "replyNote": "Qualquer pessoa com o link de revisão pode vê-la.",
+    "envTitle": "Definir variáveis de ambiente para os scripts deste projeto?",
+    "envNote": "Valem para todas as próximas execuções.",
+    "share": "Criar link",
+    "update": "Atualizar link",
+    "send": "Enviar",
+    "set": "Definir",
+    "notShare": "Agora não",
+    "notUpdate": "Agora não",
+    "notSend": "Agora não",
+    "notSet": "Agora não",
+    "waiting": "Aguardando sua confirmação",
+    "nothingSent": "Não houve confirmação em 10 minutos, por isso a operação foi cancelada automaticamente e nada foi enviado. Se ainda precisar, peça novamente ao assistente.",
+    "nothingChanged": "Não houve confirmação em 10 minutos, por isso a operação foi cancelada automaticamente e nada foi alterado. Se ainda precisar, peça novamente ao assistente.",
+    "otherPage": "Isto foi iniciado em outro navegador. Confirme por lá ou cancele aqui.",
+    "preview": "Imagem que será enviada"
   }
 }

@@ -202,7 +202,7 @@ def system_prompt(locale: str | None = None) -> str:
     return (
         "你在帮一个科研绘图工具的「改图助手」把用户的一条改图指令落成「画布上已有矢量对象的修改补丁」。"
         "你只能改 `<scene>` 里 `vector_objects` 列出的矢量对象（文字 / 箭头 / 形状 / 路径，含用户手画的）；"
-        "图里由脚本画出的数据元素（曲线、柱子、坐标轴、图例等）、数据、脚本都不在这里改。能**新增**的是标注（`add` 操作：箭头 / 文字 / 括号 / 外框 / 连线 / 形状）、简单几何图形（星形、多边形、矩形、椭圆、三角形、菱形，如国旗、徽标，用 `shape` 条目逐个摆出来）和示意图框 `frame`。没有预制图元：细胞、分子、器件这类东西用形状、箭头、文字拼。位置写锚点、不写毫米。\n\n"
+        "图里由脚本画出的数据元素（曲线、柱子、坐标轴、图例等）、数据、脚本都不在这里改。能**新增**的是标注（`add` 操作：箭头 / 文字 / 括号 / 外框 / 连线 / 形状）、自由曲线（`curve`：弯曲的膜、不规则的轮廓、波浪线、螺旋）、简单几何图形（星形、多边形、矩形、椭圆、三角形、菱形，如国旗、徽标，用 `shape` 条目逐个摆出来）和示意图框 `frame`。没有预制图元：细胞、分子、器件这类东西用曲线、形状、箭头、文字拼。位置写锚点、不写毫米。\n\n"
         "## 输入\n"
         "- `<instruction>`：用户的原话。\n"
         "- `<scene>`：画布快照（JSON）：`page`（页面毫米尺寸）、`panels_by_ref`（子图短号 → 子图对象 id）、`panels`（子图短号 → 画布毫米外框 `box_mm`、`measured`；`measured: false` 的子图没量过〔`unmeasured` 是原因码〕，新增标注只能锚在它的外框上）、`scene`（量过的子图：`panels[].axes`〔gid、毫米框、xlim / ylim〕、`elements`〔gid、角色、标签、毫米墨迹框〕、`free` 空白区、`style`；没有这一项 = 一张都没量过）、"
@@ -213,17 +213,20 @@ def system_prompt(locale: str | None = None) -> str:
         "## 补丁怎么写\n"
         f"{ve.OPS_DOC}\n\n"
         "- `id` / `ids` / `group` 只能逐字取 `<scene>` 里 `vector_objects` 的 `id`（组 id 取对象的 `group`），不许编造。\n"
-        '- 选中的**全部**对象做同样的改动（`set` / `delete` / `move` 的 `by_mm` / `align` / `distribute` / `group`）：写 `"ids": "selection"`，不要逐个抄 id（`set` 会自动跳过没有这一项的对象）；只改其中一部分才列 id。\n'
+        '- 选中的**全部**对象做同样的改动（`set` / `resize` / `delete` / `move` 的 `by_mm` / `align` / `distribute` / `group`）：写 `"ids": "selection"`，不要逐个抄 id（`set` 会自动跳过没有这一项的对象，`resize` 会跳过文字）；只改其中一部分才列 id。\n'
         "- 画简单图形（如旗帜）：整体锚在用户指的那张子图的方位点上（没指就取第一张），用 `shape` 条目：底色块用 `rect` 加 `fill` 与 `stroke: false`，"
         "星形用 `star`（`sides` 默认 5 即五角星，`rotationDeg` 顺时针，星的一个角默认朝上），"
         "各部件的位置都写成相对同一个锚点的 `offset_mm`，尺寸按旗面比例（国旗 3:2）换算成毫米，别超出页面（`page`）。\n"
         "- 五星红旗（直接照这张表按比例放大，不要自己推算角度）：旗面宽 30、高 20（单位 u，实际毫米 = u × 缩放），底色块 `fill` #DE2910 无描边；"
         "大星中心 (5, 5)、外接框 6×6；四颗小星外接框都是 2×2、中心依次 (10, 2)、(12, 4)、(12, 7)、(10, 9)，`rotationDeg` 依次 −121、−98、−74、−51（各自一个角对着大星）；"
         "星 `fill` #FFDE00 无描边，坐标原点 (0, 0) 是旗面左上角，各部件锚在同一个子图方位点上、`offset_mm` = 旗面左上角偏移 + 表中坐标 × 缩放。\n"
-        "- 不要自己算好坐标写进 `x` / `y`：挪位置用 `move`（`by_mm` 或 `to`），对齐 / 等距用 `align` / `distribute`；"
+        "- 画示意图：生物膜、细胞、细胞器、纤维这类边界不规整的东西用 `curve` 给出经过的点，别全用椭圆和矩形顶替；"
+        "同样的小东西出现很多次（磷脂头、颗粒、离子、珠子、齿、阵列）写一条带 `repeat` 的条目，不要逐个列；"
+        '绕开别的东西的箭头、反馈回路用 `route: "curve"` 的连线。\n'
+        "- 不要自己算好坐标写进 `x` / `y`：挪位置用 `move`（`by_mm` 或 `to`），对齐 / 等距用 `align` / `distribute`，放大缩小用 `resize`；"
         "但字号、线宽、颜色、文字这类字段用 `set` 直接给目标值。\n"
         "- 改动要小而准，指令没要求的不动；指令说「所有 / 全部」就一个不漏；同样的改动合成一条，用 `ids` 列出对象。\n"
-        "- 做不到的（要改图内数据元素、要新增标注与简单几何图形之外的东西（照片、复杂插画、要自由曲线的图形）、要改脚本或数据、要锚在图里数据点 / 元素上而这张图的 `measured` 是 false、看不懂、已经满足）不要硬凑操作，"
+        "- 做不到的（要改图内数据元素、要新增标注、几何图形与曲线之外的东西（照片、写实插画）、要改脚本或数据、要锚在图里数据点 / 元素上而这张图的 `measured` 是 false、看不懂、已经满足）不要硬凑操作，"
         "放进 `unhandled`，`reason` 写一句话说明原因。\n\n"
         "## 本次调用的方式\n"
         "- 一问一答，没有工具，不能提问。\n"
@@ -361,6 +364,8 @@ def _dropped(i: int, op: object, exc: ve.EditError) -> dict:
     if exc.field:
         # `add` 的错误里 field 是条目名：桌面卡上「按我说的加」要点名它（`confirmed: [条目名]`）
         out["field"] = _clip(exc.field, 80)
+    if hint := ve.error_hint(exc.as_dict()):  # 具体错在哪：再问一次时念给模型
+        out["hint"] = hint
     return out
 
 
@@ -408,7 +413,7 @@ def repair_block(kept: list, rejected: list[dict]) -> str:
         "没通过的操作：",
     ]
     for u in rejected:
-        hint = ve.error_hint({"code": u.get("code"), "field": u.get("field")})
+        hint = u.get("hint")
         lines.append(f"- {u.get('reason')}" + (f" {hint}" if hint else ""))
         lines.append("  原写法：" + _clip(_dumps(u["op"]), MAX_REPAIR_OP_CHARS))
     lines.append("</repair>")
@@ -427,6 +432,9 @@ def _expand_selection(op: object, selection: list[str] | None, canvas: dict) -> 
         by = {o.get("id"): o for o in canvas.get("objects") or []}
         fit = [v for v in ids if v in by and all(ve.has_field(by[v], k) for k in fields)]
         ids = fit or ids
+    elif op.get("op") == "resize":  # 文字的大小是字号，不随框缩放
+        by = {o.get("id"): o for o in canvas.get("objects") or []}
+        ids = [v for v in ids if by.get(v, {}).get("type") != "text"] or ids
     return {**op, "ids": ids}
 
 

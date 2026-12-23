@@ -330,6 +330,11 @@ def errorbar_stroke_fields(color: str | None, width: float | None) -> list[dict]
     return fields
 
 
+def errorbar_ecolor_field(color: str) -> dict:
+    """误差线自己的颜色：只有还带一条数据线（它的颜色是 `color`）的误差棒才分得出来。"""
+    return {"prop": "ecolor", "type": "color", "value": color}
+
+
 def errorbar_cap_fields(length: float, width: float) -> list[dict]:
     return [
         {

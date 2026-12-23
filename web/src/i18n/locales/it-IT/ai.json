@@ -100,8 +100,14 @@
     "snapshotAvailableShort": "Annullabile",
     "snapshotClearedShort": "Eliminata",
     "state": {
+      "layoutRunSettingsChanged": "Impaginazione e argomenti modificati",
+      "runSettingsChangedExported": "Argomenti modificati, file esportati",
       "changed": "Modificato",
-      "unchanged": "Nessuna modifica"
+      "unchanged": "Nessuna modifica",
+      "reviewShared": "Link di revisione creato",
+      "reviewUpdated": "Link di revisione aggiornato",
+      "replySent": "Risposta inviata",
+      "envSet": "Variabili d’ambiente impostate"
     },
     "title": "Cronologia attività",
     "unpin": "Non fissare più",
@@ -264,6 +270,7 @@
     "kindSubscription": "Abbonamento"
   },
   "process": {
+    "notCompleted": "non completato",
     "thought": "Ragionamento: {{duration}}",
     "thoughtNoTime": "Ragionamento"
   },
@@ -273,6 +280,8 @@
     "figure": "Intera figura"
   },
   "session": {
+    "doneLayoutRunSettings": "Completato; impaginazione e argomenti di esecuzione modificati",
+    "doneRunSettingsExported": "Completato; argomenti di esecuzione modificati e file esportati",
     "doneChanged": "Modifiche scritte nello script.",
     "doneNoChange": "Completato; lo script non è cambiato",
     "restoredNote": "Ricollegato a un’attività ancora in esecuzione. L’output precedente non viene mostrato; il risultato apparirà al termine.",
@@ -300,7 +309,22 @@
       "edit": "Modifica dello script",
       "verify": "Generazione e verifica"
     },
-    "round": "Ciclo {{n}}"
+    "round": "Ciclo {{n}}",
+    "actionSep": ", ",
+    "doneWith": "Completato; {{items}}",
+    "andDid": "{{head}}, {{items}}",
+    "did": {
+      "reviewShared": "link di revisione creato",
+      "reviewUpdated": "link di revisione aggiornato",
+      "replySent": "risposta inviata",
+      "envSet": "variabili d’ambiente impostate"
+    },
+    "sentButFailed": {
+      "replySent": "La risposta è stata inviata, ma l’attività non è stata completata del tutto. Non serve inviarla di nuovo.",
+      "reviewShared": "Il link di revisione è stato creato, ma l’attività non è stata completata del tutto. Non serve crearlo di nuovo.",
+      "reviewUpdated": "Il link di revisione è stato aggiornato, ma l’attività non è stata completata del tutto. Non serve aggiornarlo di nuovo.",
+      "envSet": "Le variabili d’ambiente sono state impostate, ma l’attività non è stata completata del tutto. Non serve impostarle di nuovo."
+    }
   },
   "status": {
     "aiAlreadyRan": "Questa richiesta è già stata eseguita (il relativo record è stato eliminato), quindi non verrà inviata di nuovo.",
@@ -1174,6 +1198,58 @@
   },
   "changePlan": {
     "answer": {
+      "changed": {
+        "again": "Rispondi di nuovo",
+        "figure": "La figura è stata modificata. Questa risposta descrive la versione precedente.",
+        "figureData": "La figura è stata modificata. I dati qui sotto sono aggiornati; la conclusione descrive la versione precedente.",
+        "standard": "Lo standard di pubblicazione è cambiato. Questa risposta segue lo standard precedente.",
+        "standardData": "Lo standard di pubblicazione è cambiato. I dati qui sotto sono aggiornati; la conclusione segue lo standard precedente."
+      },
+      "relations": {
+        "axis": {
+          "fix": "usare il colore di «{{name}}»",
+          "say": "{{side}}: cambia etichetta e tacche nel colore di «{{name}}»",
+          "title": "{{side}}: usa il colore di «{{with}}», ma i suoi dati sono «{{name}}»"
+        },
+        "condition": {
+          "fix": "allineare al pannello {{from}}",
+          "say": "Nel pannello {{to}}, allinea «{{name}}» al pannello {{from}} ({{props}})",
+          "title": "«{{name}}» è diverso tra i pannelli {{from}} e {{to}}: {{props}}"
+        },
+        "dataSide": "Dati",
+        "errorbar": {
+          "fix": "usare il colore di «{{name}}»",
+          "say": "Cambia le barre di errore di «{{name}}» nel colore di «{{name}}»",
+          "title": "Le barre di errore di «{{name}}» usano il colore di «{{with}}»"
+        },
+        "errorbarSide": "Barra di errore",
+        "legend": {
+          "fix": "allineare ai dati",
+          "say": "Allinea la voce di legenda «{{name}}» ai suoi dati",
+          "title": "La legenda «{{name}}» non corrisponde ai dati: {{props}}"
+        },
+        "legendSide": "Legenda",
+        "more": "Altri {{n}}",
+        "ok": {
+          "colorbar": "La barra dei colori copre tutti i dati",
+          "errorbar": "Le barre di errore hanno il colore dei loro dati",
+          "legend": "La legenda corrisponde ai dati"
+        },
+        "panel": "Pannello {{n}}",
+        "props": {
+          "color": "colore",
+          "linestyle": "stile di linea",
+          "marker": "marcatore",
+          "style": "stile"
+        },
+        "seePlan": "Vedi la proposta: {{fix}}",
+        "side": {
+          "bottom": "Asse inferiore",
+          "left": "Asse sinistro",
+          "right": "Asse destro",
+          "top": "Asse superiore"
+        }
+      },
       "recommended": "Consigliata",
       "confirm": "Conferma",
       "usePalette": "Cambia i colori in {{name}} ({{colors}})",
@@ -1742,5 +1818,77 @@
       },
       "many": "Questi {{count}} elementi"
     }
+  },
+  "toolName": {
+    "read_file": "Leggi file",
+    "list_dir": "Mostra cartella",
+    "read_image": "Mostra immagine",
+    "create_file": "Crea script",
+    "write_file": "Scrivi script",
+    "append_file": "Continua script",
+    "edit_file": "Modifica script",
+    "check": "Controlla risultato",
+    "run_python": "Esegui codice",
+    "inspect_data": "Ispeziona dati",
+    "sample_file": "Campiona dati",
+    "look_table": "Mostra tabella",
+    "propose_figures": "Proponi figure",
+    "ask_user": "Fai una domanda",
+    "finish": "Concludi",
+    "list_journals": "Elenca le riviste",
+    "get_journal_facts": "Consulta i requisiti della rivista",
+    "layout_scene": "Leggi l’impaginazione",
+    "layout_story": "Riassumi la pagina",
+    "layout_render": "Anteprima pagina",
+    "layout_preflight": "Controlla l’impaginazione",
+    "layout_export": "Esporta l’impaginazione",
+    "layout_edit_reference": "Consulta le opzioni di impaginazione",
+    "mechanism_catalog": "Sfoglia le forme di meccanismo",
+    "layout_edit_plan": "Prepara le modifiche",
+    "layout_edit_apply": "Applica le modifiche",
+    "layout_annotate_plan": "Prepara le annotazioni",
+    "layout_annotate_apply": "Aggiungi annotazioni",
+    "layout_annotate_undo": "Annulla annotazioni",
+    "layout_arrange_plan": "Prepara la disposizione",
+    "layout_arrange_apply": "Applica la disposizione",
+    "reference_attach": "Carica l’immagine di riferimento",
+    "reference_outline": "Descrivi il riferimento",
+    "reference_finish": "Confronta con il riferimento",
+    "suggest_plan": "Proponi miglioramenti",
+    "suggest_status": "Controlla i suggerimenti",
+    "run_settings_plan": "Prepara gli argomenti",
+    "run_settings_apply": "Applica gli argomenti",
+    "run_settings_undo": "Annulla gli argomenti",
+    "share_review": "Crea link di revisione",
+    "review_feedback": "Leggi i commenti",
+    "reply_review": "Rispondi alla revisione",
+    "resolve_review": "Segna il commento come risolto",
+    "report_journal_issue": "Apri il feedback sulla rivista"
+  },
+  "confirm": {
+    "canvasChanged": "La tela è cambiata prima della conferma, quindi non è stato caricato nulla. Se serve ancora, lo chieda di nuovo all’assistente.",
+    "previewFailed": "Non è stato possibile generare l’immagine da caricare, quindi non è stato caricato nulla. Lo chieda di nuovo all’assistente per riprovare.",
+    "openCanvas": "Questa figura non è sulla tela corrente. Apra prima la sua tela, poi confermi.",
+    "shareTitle": "Creare un link di revisione per questa figura?",
+    "updateTitle": "Aggiornare il link di revisione “{{title}}” con l’immagine attuale?",
+    "titleNote": "Titolo: {{title}}",
+    "uploadNote": "Viene caricata solo l’immagine; script e dati restano su questo computer. Chiunque abbia il link può vederla.",
+    "replyTitle": "Inviare questa risposta a {{author}}?",
+    "replyNote": "Chiunque abbia il link di revisione può vederla.",
+    "envTitle": "Impostare variabili d’ambiente per gli script di questo progetto?",
+    "envNote": "Valgono per tutte le esecuzioni successive.",
+    "share": "Crea link",
+    "update": "Aggiorna link",
+    "send": "Invia",
+    "set": "Imposta",
+    "notShare": "Non ora",
+    "notUpdate": "Non ora",
+    "notSend": "Non ora",
+    "notSet": "Non ora",
+    "waiting": "In attesa della sua conferma",
+    "nothingSent": "Nessuna conferma entro 10 minuti: l’operazione è stata annullata automaticamente e non è stato inviato nulla. Se serve ancora, lo chieda di nuovo all’assistente.",
+    "nothingChanged": "Nessuna conferma entro 10 minuti: l’operazione è stata annullata automaticamente e non è stato modificato nulla. Se serve ancora, lo chieda di nuovo all’assistente.",
+    "otherPage": "L’operazione è stata avviata in un altro browser. La confermi lì, oppure la annulli qui.",
+    "preview": "Immagine da caricare"
   }
 }

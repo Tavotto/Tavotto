@@ -189,7 +189,7 @@ export const ROLE_PROFILES: Record<string, RoleProfile> = {
     },
   },
   errorbar: {
-    primary: ['color', 'linewidth', 'capsize', 'cap_thickness', 'alpha'],
+    primary: ['color', 'ecolor', 'linewidth', 'capsize', 'cap_thickness', 'alpha'],
     more: ['visible'],
   },
   arrow: {
@@ -240,7 +240,7 @@ export const ROLE_PROFILES: Record<string, RoleProfile> = {
     // 这里点名的顺序只对**没被卡承接**的场合生效（卡不渲染时字段仍不丢）。
     // 尺寸（mm）由 AxesSizeMm 组件承接；裸 position rect 是 figure 分数
     // 坐标的诊断视图，进 advanced（manifest-first 泄漏，见审计 P6）。
-    primary: ['elev', 'azim', 'roll', 'xlim', 'ylim', 'xscale', 'yscale', 'invert_x', 'invert_y', 'aspect'],
+    primary: ['elev', 'azim', 'roll', 'angular_axis_position', 'xlim', 'ylim', 'xscale', 'yscale', 'invert_x', 'invert_y', 'aspect'],
     more: [
       'grid_color', 'grid_linestyle', 'grid_linewidth', 'grid_alpha',
       'spine_color', 'spine_linewidth', 'facecolor', 'visible',

@@ -93,12 +93,15 @@ describe('一个元素内部的「多个值」', () => {
     expect(host.querySelector('[aria-checked="mixed"]')).toBeNull()
   })
 
-  it('刚写的新值先算统一；渲染回来仍标 mixed（有成员单独改过）就照实说', () => {
+  it('刚写的新值先算统一；带着它画出来仍标 mixed（有成员单独改过）就照实说', () => {
+    const at = (value: unknown) => panelWith([{ gid: GID, prop: 'alpha', value }])
+    // 组上写 0.5、第一个成员又单独改成 0.2：清单的 value 是成员的 0.2，不等于组上的 override
     const el = scatter(true)
-    const at = (value: unknown) => panelWith([{ gid: GID, prop: 'facecolor', value }])
-    expect(fieldMixed(at('#00ff00'), el, 'facecolor')).toBe(false)
-    expect(fieldMixed(at('#ff0000'), el, 'facecolor')).toBe(true)
-    expect(fieldMixed(panelWith([]), el, 'facecolor')).toBe(true)
+    seedExactRender(at(0.5), { stem: 'F', size_mm: [80, 60], elements: [el] } as unknown as Manifest)
+    expect(fieldMixed(at(0.5), el, 'alpha')).toBe(true)
+    // 新写的值还没画出来：这份清单说的是改之前
+    expect(fieldMixed(at(0.8), el, 'alpha')).toBe(false)
+    expect(fieldMixed(panelWith([]), el, 'alpha')).toBe(true)
   })
 
   it('收起的「字体与颜色」摘要不写第一个刻度的字体', () => {

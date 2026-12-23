@@ -1626,8 +1626,14 @@ def _render_pool_summary() -> dict:
         return {"error": type(exc).__name__}
 
 
-def build_report(project: dict | None = None, port: int | None = None) -> dict:
-    """结构化诊断报告（已脱敏）。project 由 app 层传入，避免这里反向依赖。"""
+def build_report(
+    project: dict | None = None, port: int | None = None, *, probe_ai: bool = True
+) -> dict:
+    """结构化诊断报告（已脱敏）。project 由 app 层传入，避免这里反向依赖。
+
+    `probe_ai=False`（宿主插件）：不起编码 Agent 的 CLI 探测——那些第三方命令联不联网不归我们管；
+    `ai` 段留空、`ai_probe` 记 `skipped`。
+    """
     from .. import __version__
 
     worker_python, worker_error = None, None
@@ -1644,7 +1650,7 @@ def build_report(project: dict | None = None, port: int | None = None) -> dict:
         else None
     )
     roots = project_roots(project)
-    caps, ai_probe = _fresh_ai_capabilities()
+    caps, ai_probe = _fresh_ai_capabilities() if probe_ai else ({}, "skipped")
     lines = _export_log_lines(roots)
     errors = recent_errors(lines)
 

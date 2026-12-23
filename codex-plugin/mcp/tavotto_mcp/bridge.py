@@ -169,12 +169,14 @@ WRITE_OUTSIDE_ROOTS = "write_outside_roots"
 #: `_optional_engine()` 取；用到它们的路径先过能力协商（`_require_feature`），或在缺席时退回旧行为。
 #: `tests/test_mcp_compat.py` 钉住：可选集与必需集不相交、桥里取可选模块只有这一个入口。
 OPTIONAL_ENGINE_MODULES = (
+    "agentsend",
     "ai_data_gate",
     "ai_data_service",
     "capabilities",
     "changeplan",
     "contactsend",
     "converthost",
+    "diagreport",
     "drawingsession",
     "envadvice",
     "envlease",
@@ -10895,6 +10897,179 @@ def project_journal(
 # ------------------------------- 项目概览（ADR 0248 第 9 期，只读） ---------------------------------
 # 只翻译：图的可编辑状态、归组、排版读取与上限全在 `engine/projectoverview`。
 PROJECT_MODES = ("overview", "package")
+
+
+DIAGNOSTICS_MODES = ("summary", "bundle")
+#: `tavotto_feedback` 发诊断包的问题类别；与 `engine/diagsend.CATEGORIES` 同一个闭集（用例钉住）
+DIAGNOSTICS_CATEGORIES = (
+    "render_failure",
+    "export_failure",
+    "environment",
+    "editing",
+    "install_update",
+    "performance",
+    "crash",
+    "other",
+)
+#: 摘要回给宿主的字数上限；整份在诊断包的 report.json 里
+DIAGNOSTICS_SUMMARY_MAX = 12000
+
+
+def diagnostics_export_available() -> bool:
+    """引擎有严格诊断报告的组装服务（`diagreport`）；旧引擎没有时 `tavotto_health` 不出现那两个参数。"""
+    return _optional_engine("diagreport") is not None
+
+
+def _diagnostics_root(project_path: object) -> str | None:
+    if project_path:
+        root = check_scope(project_path)
+        if not os.path.isdir(root):
+            raise BridgeError(f"不是一个项目目录: {root}", code="not_found")
+        return root
+    # 没点名：这个进程里开着的图只属于一个项目时就带它（worker 日志按项目认领）
+    # 会话账本不随工作区根变化清空：推断来的项目一样过当前的范围校验，过不了的不带
+    opened = set()
+    for s in list(_SESSIONS.values()):
+        try:
+            real = check_scope(s.project)
+        except (BridgeError, OSError, ValueError):
+            continue
+        if os.path.isdir(real):
+            opened.add(real)
+    return next(iter(opened)) if len(opened) == 1 else None
+
+
+def diagnostics_export(mode: object, project_path: object = None) -> dict:
+    """`tavotto_health(diagnostics=…)`：严格脱敏的诊断摘要 / 诊断包，只在本机，不发送（ADR 0248 第 11 期）。"""
+    mod = _optional_engine("diagreport")
+    if mod is None:
+        raise BridgeError(
+            "这个 Tavotto 版本还不能在这里出诊断信息；升级 Tavotto 后新开会话再试。",
+            code="diagnostics_export_unavailable",
+        )
+    if mode not in DIAGNOSTICS_MODES:
+        raise BridgeError("diagnostics 只能是 summary / bundle。", code="bad_arguments")
+    if project_path is not None and (not isinstance(project_path, str) or not project_path):
+        raise BridgeError("project_path 是项目目录。", code="bad_arguments")
+    root = _diagnostics_root(project_path)
+    pid = project_id(root) if root else None
+    out: dict = {"mode": mode, "project_included": root is not None, "sent": False}
+    if mode == "summary":
+        text = mod.export_summary(root, pid)
+        out["truncated"] = len(text) > DIAGNOSTICS_SUMMARY_MAX
+        out["text"] = text[:DIAGNOSTICS_SUMMARY_MAX]
+        return out
+    try:
+        out.update(mod.export_bundle(root, pid))
+    except OSError as exc:
+        raise BridgeError(
+            "诊断包没能写进 Tavotto 的数据目录（磁盘或权限问题）。",
+            code="diagnostics_write_failed",
+        ) from exc
+    return out
+
+
+# ------------------------------- 发给作者（ADR 0248 第 11 期） ---------------------------------
+# 这里只冻结、不发送：发送函数只由 MCP 服务端在用户本人确认后调（`Server._confirm_outbound`）。
+# 工具参数里没有任何一项能代替那次确认。
+_PENDING_OUTBOUND: list = []
+
+
+def feedback_available() -> bool:
+    """`tavotto_feedback` 出现在 tools/list 的条件：引擎带 `agentsend`。"""
+    return _optional_engine("agentsend") is not None
+
+
+def _outbound_engine():
+    mod = _optional_engine("agentsend")
+    if mod is None:
+        raise BridgeError(
+            "这个 Tavotto 版本还不能在这里发反馈；请用户在 Tavotto 应用的「联系作者」里发。",
+            code="feedback_unavailable",
+        )
+    return mod
+
+
+def feedback_prepare(args: dict) -> dict:
+    """冻结一份待确认的反馈（零网络）。回给宿主的是草稿，状态固定为没有发送。"""
+    mod = _outbound_engine()
+    _PENDING_OUTBOUND.clear()
+    kind = args.get("kind") or "message"
+    if kind == "diagnostics":
+        return _bundle_prepare(mod, args)
+    if kind != "message":
+        raise BridgeError("kind 只能是 message / diagnostics。", code="bad_arguments")
+    try:
+        out = mod.prepare_message(args.get("body"), args.get("subject"), args.get("reply_email"))
+    except mod.SendRefused as exc:
+        if exc.code == "send_disabled":
+            return {
+                "kind": kind,
+                "sent": False,
+                "reason": "disabled",
+                "body": args.get("body") or "",
+            }
+        raise BridgeError(
+            f"反馈没能备好（{exc.code}）：body 必填、至多 {mod.BODY_MAX} 字，subject 至多 "
+            f"{mod.SUBJECT_MAX} 字，reply_email 要是完整地址。",
+            code="bad_arguments",
+        ) from exc
+    _PENDING_OUTBOUND.append(out)
+    return {
+        "kind": kind,
+        "sent": False,
+        "reason": "not_confirmed",
+        "subject": out.subject,
+        "body": out.text,
+    }
+
+
+def _bundle_prepare(mod, args: dict) -> dict:
+    project_path = args.get("project_path")
+    if project_path is not None and (not isinstance(project_path, str) or not project_path):
+        raise BridgeError("project_path 是项目目录。", code="bad_arguments")
+    root = _diagnostics_root(project_path)
+    try:
+        out, blocked = mod.prepare_diagnostics(
+            root,
+            project_id(root) if root else None,
+            category=args.get("category"),
+            note=args.get("body"),
+        )
+    except mod.SendRefused as exc:
+        raise BridgeError(
+            f"诊断包没能备好（{exc.code}）：body 是附言、可省、至多 1000 字；category 用说明里列的值。",
+            code="bad_arguments",
+        ) from exc
+    except OSError as exc:
+        raise BridgeError(
+            "诊断包没能写进 Tavotto 的数据目录（磁盘或权限问题）。",
+            code="diagnostics_write_failed",
+        ) from exc
+    if not blocked:
+        _PENDING_OUTBOUND.append(out)
+    return {
+        "kind": "diagnostics",
+        "sent": False,
+        "reason": blocked or "not_confirmed",
+        "body": out.text,
+        "path": out.path,
+        "size": out.size,
+        "sha256": out.sha256,
+    }
+
+
+def take_pending_outbound():
+    """取走刚冻结的那一份（只取一次）：下一次调用不会拿到上一次的。"""
+    return _PENDING_OUTBOUND.pop() if _PENDING_OUTBOUND else None
+
+
+def outbound_confirmation_text(out) -> str:
+    return _outbound_engine().confirmation_text(out)
+
+
+def outbound_send(out) -> dict:
+    return _outbound_engine().send(out)
 
 
 def project_overview_available() -> bool:

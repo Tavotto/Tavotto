@@ -67,6 +67,8 @@ AXES_KEYS = (
     "y_category_column",
     "gridlines",
     "grid_dash_stroke",
+    "polar",
+    "inner_angular_axis",
     "tick_marks",
     "tick_label_spines",
     "spine_fill_links",
@@ -129,11 +131,13 @@ SERIES_KEYS = (
     "orientation",
     "bar_gradient",
     "baseline_column",
+    "radial_bars",
     "grouped_intervals",
     "dash_stroke",
     "connection",
     "event_span",
     "region",
+    "pie",
     "y_offset",
     "yerr",
     "grid",
@@ -245,6 +249,7 @@ GROUP_MARKER_KEYS = (
     "stem_bounds",
 )
 ALPHA_STYLE_KEYS = ("alpha",)
+SECTOR_LABEL_STYLE_KEYS = ("text", "fontsize", "color", "visible", "bold", "italic", "fontfamily")
 COLOUR_SCALE_STYLE_KEYS = (
     "label_fontfamily",
     "label_cell",
@@ -328,6 +333,62 @@ AXES_X_SPANS_KEYS = (
 )
 LINKED_FRAME_KEYS = ("follow_spine", "visible")
 FRAME_STROKE_KEYS = ("color", "linewidth")
+INNER_ANGULAR_AXIS_KEYS = ("units", "position", "color", "linewidth", "visible")
+POLAR_AXES_KEYS = (
+    "id",
+    "rect",
+    "kind",
+    "polar",
+    "inner_angular_axis",
+    "xlim",
+    "ylim",
+    "xscale",
+    "yscale",
+    "invert_x",
+    "invert_y",
+    "background",
+    "gridlines",
+    "grid_dash_stroke",
+    "tick_marks",
+    "tick_label_spines",
+)
+CALIBRATED_POLAR_AXES_KEYS = ("angle_scale", "angular_ticks", "radial_grid")
+RADIAL_GRID_KEYS = ("step", "minor_count", "count")
+ANGULAR_SCALE_KEYS = ("period", "zero_deg", "clockwise")
+ANGULAR_TICKS_KEYS = (
+    "end",
+    "step",
+    "max_intervals",
+    "count",
+    "automatic_step",
+    "inset_em",
+    "mark_offset",
+    "label_background",
+    "rim",
+)
+ANGULAR_RIM_KEYS = (
+    "visible",
+    "color",
+    "linewidth",
+    "major",
+    "minor",
+    "minor_count",
+    "length_scale",
+    "outside_label_offset",
+    "minor_ratio",
+)
+RADIAL_BAR_AXES_KEYS = ("bar_inner_ratio",)
+MATRIX_POLAR_AXES_KEYS = ("sector_column", "rim_color")
+CATEGORICAL_POLAR_KEYS = (
+    "angular_category",
+    "radial_category",
+    "angular_period",
+    "inner_ratio",
+    "radial_step",
+)
+RADAR_KEYS = ("spoke_column", "radial_step", "label_angle_deg", "rulers")
+POLAR_RULERS_KEYS = ("length_scale", "unit_pt", "inward", "outward", "x_offset_em", "y_offset_em")
+POLAR_INTERVALS_KEYS = ("angular_step_deg", "radial_intervals", "label_angle_deg")
 
 # Page objects and worksheet references
 PAGE_TEXT_KEYS = (
@@ -397,6 +458,8 @@ GRID_KEYS = ("values", "labels", "encoding")
 # Series variants and styles
 LINKED_SERIES_KEYS = (*BASE_SERIES_KEYS, "style_sources")
 MAPPED_SERIES_KEYS = (*BASE_SERIES_KEYS, "cbar_node")
+POLAR_SERIES_KEYS = (*MAPPED_SERIES_KEYS, "stroke_scale")
+CALIBRATED_POLAR_SERIES_KEYS = (*POLAR_SERIES_KEYS, "event_span")
 ROW_POSITION_SERIES_KEYS = (*LINKED_SERIES_KEYS, "row_x_start", "marker_geometry", "signed_fill")
 MISSING_ROWS_SERIES_KEYS = (
     *LINKED_SERIES_KEYS,
@@ -410,6 +473,39 @@ LINE_ALPHA_STYLE_KEYS = ("alpha", "linewidth")
 EVENT_SERIES_KEYS = (*BASE_SERIES_KEYS, "marker_geometry", "event_span", "missing_rows")
 EVENT_SPAN_KEYS = ("axis", "length", "baseline", "end_column", "head_pt", "filled_head")
 BAND_GRADIENT_KEYS = ("vector", "end_color", "blend")
+PIE_SECTORS_KEYS = (
+    "radius",
+    "hole_fraction",
+    "ring_gap",
+    "min_label_percent",
+    "start_angle",
+    "sweep_angle",
+    "color_by_row",
+    "clockwise",
+    "colors",
+    "labels",
+    "subcategories",
+    "sector_order",
+    "global_categories",
+    "sibling_lightness",
+    "continue_final_ramp",
+    "scale",
+    "ring_labels",
+)
+_SECTOR_LABEL = ("fontsize", "fontfamily", "rows", "line_box")
+CENTERED_SECTOR_LABEL_KEYS = (*_SECTOR_LABEL, "content", "radial_offset", "bold")
+SECTOR_LABEL_KEYS = (*_SECTOR_LABEL, "distance", "decimals")
+PIE_SERIES_KEYS = (*BASE_SERIES_KEYS, "pie", "cbar_node")
+SECTOR_PEN_KEYS = ("edgecolor", "linewidth")
+RING_LABELS_KEYS = (
+    "content",
+    "decimals",
+    "fontsize",
+    "bold",
+    "rows",
+    "fontfamily",
+    "radial_offset",
+)
 HORIZONTAL_BAR_SERIES_KEYS = (
     *BASE_SERIES_KEYS,
     "orientation",
@@ -432,6 +528,10 @@ FLOATING_BAR_SERIES_KEYS = (
     "baseline_column",
     "grouped_intervals",
 )
+RADAR_SERIES_KEYS = (*LINKED_SERIES_KEYS, "region")
+RADAR_POLYGON_KEYS = ("shape",)
+RADIAL_BAR_SERIES_KEYS = (*BASE_SERIES_KEYS, "radial_bars")
+RADIAL_BAR_GROUPS_KEYS = ("group_column", "gap_fraction", "colors")
 SAMPLE_MEANS_KEYS = ("columns", "marker_gap")
 HISTOGRAM_NORMAL_KEYS = ("start", "step")
 _HISTOGRAM = (*HISTOGRAM_NORMAL_KEYS, "bins", "baseline")
