@@ -1742,6 +1742,12 @@ def cli_launcher(
 
 def _wire_for(name: str, conn: dict):
     """协议名 → Wire 对象（账号登录的 anthropic 只发 Bearer；chat 带探测 / 目录给的长度字段）。"""
+    if name == "anthropic" and conn.get("long"):  # 调用方说这一问要写很久
+        from . import ai_catalog
+        from .agent_runner import messages_stream
+
+        if ai_catalog.needs_stream(str(conn.get("base_url") or ""), name):
+            return messages_stream.AnthropicStreamWire(bearer_only=conn.get("auth") == "bearer")
     if name == "anthropic" and conn.get("auth") == "bearer":
         return AnthropicWire(bearer_only=True)
     if name == "openai-chat":

@@ -1465,3 +1465,20 @@ def test_text_is_serif_on_a_blank_page_only():
     made = dp.assemble(plan, _all_drawn(plan), _bench())
     texts = [it for it in made["ops"][0]["items"] if it["kind"] == "text"]
     assert texts and {it.get("fontFamily") for it in texts} == {"serif"}
+
+
+def test_a_heading_stays_close_to_what_it_names():
+    raw = _staged()
+    raw["blocks"][0]["box"] = raw["blocks"][1]["box"] = [5, 0, 60, 70]
+    raw["blocks"][1]["box"] = [90, 0, 60, 70]
+    for p in raw["parts"]:
+        p["box"] = [p["box"][0], p["box"][1] + 20, *p["box"][2:]]
+    plan = dp.check_plan(raw, PAGE)
+    tops = [dp._heading_box(plan, b)[1] for b in plan["blocks"]]
+    assert tops[0] == tops[1] and min(p["box"][1] for p in plan["parts"]) - tops[0] <= 14.1
+
+
+def test_a_bent_line_does_not_run_through_a_third_thing():
+    a, b = [10, 10, 10, 10], [80, 60, 10, 10]
+    assert dp._elbow(a, b, []) is not None
+    assert dp._elbow(a, b, [[45, 5, 10, 70]]) is None

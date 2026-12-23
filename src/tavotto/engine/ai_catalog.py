@@ -188,6 +188,18 @@ def can_skip_thinking(base_url: str, wire: str, model: str) -> bool:
     )
 
 
+def needs_stream(base_url: str, wire: str) -> bool:
+    """这个端点上写得久的回答要边写边收，不然等着等着就断线（`long_stream` 登记的行）。没登记 = 照旧整份收。"""
+    try:
+        raw = json.loads(CATALOG_PATH.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return False
+    return any(
+        row.get("wire") == wire and _norm_url(row.get("origin", "")) == _norm_url(base_url)
+        for row in (raw.get("long_stream") if isinstance(raw, dict) else None) or []
+    )
+
+
 def structured_small(base_url: str, wire: str) -> dict | None:
     """一问一答的结构化调用（`ai_structured`）在这个官方端点 + 协议上用的「小型号 + 最低档」→ `{"model", "effort"}`；没登记 = None。
 

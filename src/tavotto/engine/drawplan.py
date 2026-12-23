@@ -389,8 +389,33 @@ def check_plan(raw: object, page: dict | None) -> dict:
     }
     _one_arrow_per_step(out)
     _named(out)
+    _room_for_headings(out)
     _leave_room(out)
     return arranged(out)
+
+
+def _room_for_headings(plan: dict) -> None:
+    """块里的东西顶着块的上沿、标题只能写到上面那块的图形上：把这块的内容往下让出一行标题。"""
+    for b in plan["blocks"]:
+        if "heading" not in b:
+            continue
+        x, y, w, h = _heading_box(plan, b)
+        mine = parts_of(plan, b["name"])
+        above = [q["box"] for q in plan["parts"] if q["block"] != b["name"]]
+        if not any(
+            x < r[0] + r[2] and r[0] < x + w and y < r[1] + r[3] - 0.5 and r[1] < y + h - 0.5
+            for r in above
+        ):
+            continue
+        top, end = b["box"][1], b["box"][1] + b["box"][3]
+        k = (b["box"][3] - HEADING_MM) / b["box"][3] if b["box"][3] > 2 * HEADING_MM else 0.0
+        if k <= 0.0 or any(
+            p["box"][1] < top - 0.5 or sum(p["box"][1::2]) > end + 0.5 for p in mine
+        ):
+            continue
+        for p in mine:
+            q = p["box"]
+            p["box"] = [q[0], top + HEADING_MM + (q[1] - top) * k, q[2], q[3] * k]
 
 
 def _from_corner(box: list[float], parts: list[dict]) -> None:
@@ -935,7 +960,8 @@ def _elbow(
             for n in range(25)
         )
         ways.append((hit, way, s, t))
-    return min(ways)[1:] if ways else None
+    best = min(ways, default=None)
+    return best[1:] if best and best[0] <= 1 else None  # 两种走法都要穿过别的东西：不走折线
 
 
 def _on_leg(a: list[float], b: list[float], way: str, s: str, t: str, other: bool) -> dict:
@@ -1904,17 +1930,10 @@ def _tight(plan: dict, drawn: dict[str, list]) -> list[float]:
     for n in plan["notes"]:
         boxes.append([n["at"][0] - 8, n["at"][1] - 3, 16, 6])
     boxes += [panel_box(plan, b) for b in plan["blocks"] if "panel" in b]
-    top = {b["name"]: min(p["box"][1] for p in parts_of(plan, b["name"])) for b in plan["blocks"]}
+    {b["name"]: min(p["box"][1] for p in parts_of(plan, b["name"])) for b in plan["blocks"]}
     for b in plan["blocks"]:
         if "heading" in b:
-            boxes.append(
-                [
-                    b["box"][0],
-                    min(b["box"][1], top[b["name"]] - HEADING_MM),
-                    b["box"][2],
-                    HEADING_MM,
-                ]
-            )
+            boxes.append(_heading_box(plan, b))
     x, y, w, h = _union(boxes)
     x0, y0 = max(0.0, x - PAD_MM), max(0.0, y - PAD_MM)
     x1, y1 = min(plan["size"][0], x + w + PAD_MM), min(plan["size"][1], y + h + PAD_MM)
@@ -2153,6 +2172,13 @@ def _heading_box(plan: dict, block: dict) -> list[float]:
     """块标题占的地方。"""
     x, y, w, _h = block["box"]
     top = min(p["box"][1] for p in parts_of(plan, block["name"]))
+    # 离内容不超过一行标签的距离；同一排的几块标题仍对齐
+    row = [
+        min(p["box"][1] for p in parts_of(plan, b["name"]))
+        for b in plan["blocks"]
+        if abs(b["box"][1] - y) < 2.0
+    ]
+    y = max(y, min([top, *row]) - HEADING_MM - LABEL_MM)
     wide = _wide(block["heading"], _heading_pt(plan))
     return [x + (w - wide) / 2, min(y, top - HEADING_MM), wide, HEADING_MM]
 
@@ -2414,6 +2440,8 @@ def build(
             bend = None
             if ln.get("route") == "elbow":
                 bend = _elbow(boxes[ln["from"]], boxes[ln["to"]], rest)
+                if bend is None:
+                    ln = {k: v for k, v in ln.items() if k != "route"}
             s, t = bend[1:] if bend else _route(boxes[ln["from"]], boxes[ln["to"]], rest)
             lean = 0.25
             here = boxes[ln["from"]], boxes[ln["to"]]

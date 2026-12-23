@@ -276,6 +276,13 @@
       "source": "2026-12-23 实测 deepseek-v4.1-flash：thinking:{type:disabled} 生效（同一请求 186 token / 2.3 s，不带时 1235 token / 12.5 s）；budget_tokens 与 output_config.effort 不生效"
     }
   ],
+  "long_stream": [
+    {
+      "origin": "https://opencode.ai/inference/go/anthropic",
+      "wire": "anthropic",
+      "source": "2026-12-23 实测：非流式的长回答等 90–180 秒后被断开（RemoteDisconnected，两轮试画 14 次）；事件形状见 https://platform.claude.com/docs/en/build-with-claude/streaming"
+    }
+  ],
   "structured_small": [
     {
       "origin": "https://api.openai.com",

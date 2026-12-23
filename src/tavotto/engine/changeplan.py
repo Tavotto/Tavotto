@@ -3725,6 +3725,8 @@ def _structured(
         raise PlanFailure(MODEL_FAILURE_CODES.get(reason, "change_plan_model_failed"), detail)
     if not think:
         conn = {**conn, "think": False}
+    if timeout_s > MODEL_TIMEOUT_S:
+        conn = {**conn, "long": True}
     cli = ai_structured.is_cli_conn(conn)
     if images and (cli or ai_attachments.known_text_only(conn.get("model"))):
         images = None
