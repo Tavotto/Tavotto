@@ -2421,17 +2421,41 @@
   },
   {
    "name": "tavotto_project",
-   "title": "项目概览",
-   "description": "一次看清项目里有什么：每张图的来源脚本、能否进图内编辑及原因，各排版、画布放了哪些图、是否设了目标期刊。只读，不运行脚本。要知道项目里有什么就用它，不必逐个试打开。",
+   "title": "项目概览与项目包",
+   "description": "一次看清项目里有什么：每张图的来源脚本、能否进图内编辑及原因，各排版、画布放了哪些图、是否设了目标期刊。只读，不运行脚本。要知道项目里有什么就用它，不必逐个试打开。package 把一份排版打成可带走的项目包：先预览装什么、含不含数据，用户同意后才写本地，不上传。",
    "inputSchema": {
     "type": "object",
     "properties": {
      "mode": {
       "type": "string",
       "enum": [
-       "overview"
+       "overview",
+       "package"
       ],
-      "description": "overview：项目概览。"
+      "description": "overview：项目概览；package：项目包。"
+     },
+     "layout": {
+      "type": "string",
+      "description": "package：排版名（overview 里列的 name）。"
+     },
+     "canvas_ids": {
+      "type": "array",
+      "items": {
+       "type": "string"
+      },
+      "description": "package：只装这些画布；不给 = 整份排版。"
+     },
+     "out_dir": {
+      "type": "string",
+      "description": "package：写到哪个目录（须在允许的根内）；不给 = 项目的导出目录。"
+     },
+     "preview_digest": {
+      "type": "string",
+      "description": "package：上一次预览回的 digest。"
+     },
+     "explicit_confirm": {
+      "type": "boolean",
+      "description": "package：用户看过预览并同意后才传 true。"
      },
      "project_path": {
       "type": "string",

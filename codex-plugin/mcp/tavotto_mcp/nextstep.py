@@ -815,6 +815,9 @@ NO_NEXT: dict[str, str] = {
     "named_budget_exceeded": "命名版本占满了时间线空间，只能由用户在桌面里删旧的命名版本。",
     # 项目概览（ADR 0248 第 9 期）
     "project_overview_unavailable": "装着的 Tavotto 还没有项目概览，要用户升级后新开会话。",
+    # 项目包（ADR 0248 第 10 期）
+    "project_package_unavailable": "装着的 Tavotto 还不能在宿主里导出项目包，要用户升级后新开会话。",
+    "package_failed": "装不出项目包，原因在 error 与 reason，各因各办，没有统一下一步。",
     # 转成可编辑开放给宿主（ADR 0248 第 3 期）
     # 整理数据开放给宿主（ADR 0248 第 7 期）
     "data_prepare_unavailable": "装着的 Tavotto 还不能在宿主里整理数据（或被关了），要用户升级或在设置里打开。",

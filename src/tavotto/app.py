@@ -197,6 +197,7 @@ from .engine import (
     projectenv as engine_projectenv,
     projecthistory as engine_projecthistory,
     projectmigrate as engine_projectmigrate,
+    projectpackage as engine_projectpackage,
     projectroot as engine_projectroot,
     projscan as engine_projscan,
     protelemetry as engine_protelemetry,
@@ -5481,15 +5482,7 @@ def _execution_source(
 
 
 def _svg_storage_root(project_root) -> Path:
-    """Export-grade project assets follow the existing project store convention."""
-    from .engine import svgstore
-
-    root = Path(project_root).resolve()
-    store = engine_config.project_store_dir(root)
-    target = store / svgstore.STORE_DIRNAME
-    if store.is_symlink() or target.is_symlink() or not target.resolve().is_relative_to(root):
-        raise ValueError("unsafe project Figure snapshot directory")
-    return target
+    return engine_projectpackage.storage_root(project_root)
 
 
 def _svg_input_archive_kwargs(archive):
@@ -6071,15 +6064,7 @@ def _png_redraw_kwargs(expected, confirmed):
     }
 
 
-def _snapshot_matches_redraw(record, *, explicit=False, png_redraw=None):
-    if record is None:
-        return False
-    saved = record.get("png_redraw")
-    # 旧文档的显式引用本身指定了唯一画面。没有明确引用时，绝不凭同名文件和
-    # 同一组 patches 把普通脚本的快照与核对过的 PNG 重画互换。
-    if explicit and (saved is None or png_redraw is None):
-        return True
-    return saved == png_redraw
+_snapshot_matches_redraw = engine_projectpackage.snapshot_matches_redraw
 
 
 def _load_svg_snapshot(
@@ -10082,147 +10067,31 @@ _sha1_of = engine_baked.sha1_of
 def _package_svg_assets(
     doc, root, archive, *, temporary_root: Path | None = None, strict_references: bool = False
 ) -> int:
-    """Bundle only referenced, verified project snapshots; never execute a script."""
-    from .engine import svgstore
-
-    snapshots, seen = set(), set()
-    references = {}
-    if temporary_root is None:
-        engine_config.data_dir().mkdir(parents=True, exist_ok=True)
-        temporary = tempfile.TemporaryDirectory(
-            prefix="tavotto-svg-package-", dir=engine_config.data_dir()
-        )
-    else:
-        temporary = contextlib.nullcontext(temporary_root)
-    with temporary as directory:
-        staging = Path(directory) / svgstore.STORE_DIRNAME
-        for obj in _doc_objects(doc):
-            if obj.get("type") != "panel" or not obj.get("fileId"):
-                continue
-            if strict_references and obj.get("chart") is not None:
-                continue
-            try:
-                selections = svgstore.panel_snapshot_inputs(obj)
-            except (ValueError, TypeError, RecursionError) as exc:
-                if strict_references:
-                    raise engine_documents.DocumentError(
-                        "figure_snapshot_unavailable", "项目包所引用的图表编辑来源不可核验", 422
-                    ) from exc
-                continue
-            # An origin-only panel has no current output. Never borrow a
-            # same-name current execution to manufacture one during packing.
-            if not selections:
-                selections = [("figureSnapshot", None, obj.get("overrides") or [])]
-            for role, reference, patches in selections:
-                destination = obj["figureOrigin"] if role == "figureOrigin" else obj
-                field = "snapshot" if role == "figureOrigin" else "figureSnapshot"
-                source_id = obj["fileId"]
-                if reference is None and "sourceBackedFigure" in obj:
-                    # 该面板要么显示磁盘原像素，要么在上一步没找到已核对的配对。
-                    continue
-                static_hash = None
-                if (
-                    reference is None
-                    and not patches
-                    and not engine_runtimeasset.is_runtime_id(source_id)
-                ):
-                    try:
-                        static_hash = engine_figcapture.hash_file(safe_resolve(source_id))[0]
-                    except Exception:
-                        continue
-                patch_hash = engine_patchspec.patch_hash(patches)
-                # Cache only the complete explicit selection. A second row with the
-                # same snapshotId but a different receipt/owner must still fail its
-                # own validation instead of inheriting the first row's good ref.
-                reference_key = (
-                    json.dumps(reference, sort_keys=True, separators=(",", ":"))
-                    if reference is not None
-                    else None
-                )
-                key = (role, source_id, patch_hash, static_hash, reference_key)
-                if key in seen:
-                    if strict_references and key in references:
-                        destination[field] = copy.deepcopy(references[key])
-                    continue
-                seen.add(key)
-                kwargs = dict(
-                    static_sha256=static_hash,
-                    remap_fingerprint=engine_inputremap.fingerprint(root),
-                    storage_root=_svg_storage_root(root),
-                )
-                if reference is not None:
-                    record = svgstore.load_document_snapshot(
-                        root,
-                        reference,
-                        source_id=source_id,
-                        patch_hash=patch_hash,
-                        remap_fingerprint=kwargs["remap_fingerprint"],
-                        storage_root=kwargs["storage_root"],
-                        include_identity=True,
-                    )
-                    if record is not None:
-                        static_hash = record["snapshot_identity"]["static_sha256"]
-                else:
-                    record = svgstore.load(root, source_id, patch_hash, **kwargs)
-                    if not _snapshot_matches_redraw(record):
-                        continue
-                if record is None or (
-                    role != "figureOrigin"
-                    and not _svg_snapshot_matches_current(
-                        root,
-                        source_id,
-                        record,
-                        explicit=reference is not None,
-                        static=static_hash is not None,
-                    )
-                ):
-                    if strict_references and reference is not None:
-                        raise engine_documents.DocumentError(
-                            "figure_snapshot_unavailable", "项目包所引用的 Figure 配对不可核验", 422
-                        )
-                    continue
-                saved = svgstore.save(
-                    root,
-                    source_id,
-                    patch_hash,
-                    pdf=record["pdf"],
-                    svg=record["svg"],
-                    artifact=record["pdf_artifact"],
-                    receipt=record["receipt"],
-                    execution_owner=record.get("execution_owner"),
-                    static_sha256=static_hash,
-                    **({"png_redraw": record["png_redraw"]} if "png_redraw" in record else {}),
-                    remap_fingerprint=engine_inputremap.fingerprint(root),
-                    storage_root=staging,
-                    **({"archive_only": True} if role == "figureOrigin" else {"activate": True}),
-                    **_svg_input_archive_kwargs(record.get("captured_input_archive")),
-                )
-                if strict_references:
-                    destination[field] = saved["snapshot_ref"]
-                    references[key] = saved["snapshot_ref"]
-                snapshots.add(saved["snapshot_ref"]["snapshotId"])
-        if snapshots:
-            relative = _svg_storage_root(root).relative_to(root).as_posix()
-            for file in sorted(staging.rglob("*")):
-                if file.is_file():
-                    archive.write(file, f"assets/{relative}/{file.relative_to(staging).as_posix()}")
-    return len(snapshots)
+    """装包用的 Figure 归档挑选在 `engine/projectpackage`；这里只接上本进程的项目上下文。"""
+    return engine_projectpackage.bundle_snapshots(
+        doc,
+        root,
+        archive,
+        temporary_root=temporary_root,
+        strict_references=strict_references,
+        storage=_svg_storage_root,
+        snapshot_current=_svg_snapshot_matches_current,
+        resolve_file=safe_resolve,
+    )
 
 
-class _PackageFilePlan:
-    """Keep approved sources alive; let ZipFile normalize its original archive names."""
+def _package_hooks() -> "engine_projectpackage.Hooks":
+    return engine_projectpackage.Hooks(
+        runtime_info=_resolve_runtime_asset,
+        panel_info=lambda rel: _disk_panel_rel(rel)[1],
+        registry=current_registry,
+        bundle_snapshots=lambda *args, **kwargs: _package_svg_assets(*args, **kwargs),
+        freeze=_freeze_document_svg_sources,
+        sha1_of=lambda path: _sha1_of(path),
+    )
 
-    def __init__(self) -> None:
-        self.members: dict[str, bytes | Path] = {}
 
-    def write(self, filename: Path, arcname: str) -> None:
-        import zipfile
-
-        source = Path(filename)
-        name = zipfile.ZipInfo.from_file(source, arcname).filename
-        if name in self.members and self.members[name] != source:
-            raise ValueError("Conflicting package members")
-        self.members[name] = source
+_PackageFilePlan = engine_projectpackage.FilePlan
 
 
 def _chart_source_entries(document: dict) -> list[dict]:
@@ -10262,8 +10131,7 @@ def _chart_source_entries(document: dict) -> list[dict]:
 def _project_package_output(stem: str) -> Path:
     """Publish a package under its configured export directory and exact name."""
     export_dir = project_export_dir().resolve()
-    suffix = f"{time.strftime('%m%d_%H%M%S')}_{secrets.token_hex(4)}{engine_brand.PACKAGE_EXT}"
-    name = f"{engine_exportreq.legacy_stem(stem)}_{suffix}"
+    name = engine_projectpackage.package_filename(stem, token=secrets.token_hex)
     approved = engine_projectenv.contained_path(export_dir, name)
     if approved is None or Path(approved) != export_dir / name:
         raise engine_documents.DocumentError(
@@ -10287,46 +10155,9 @@ def api_package():
     doc = body.get("doc") if isinstance(body, dict) else None
     if isinstance(body, dict) and ("canvas_id" in body or "canvas_ids" in body):
         canvas_ids = body["canvas_ids"] if "canvas_ids" in body else [body["canvas_id"]]
-        if (
-            ("canvas_id" in body and "canvas_ids" in body)
-            or not isinstance(canvas_ids, list)
-            or not canvas_ids
-            or any(not isinstance(cid, str) or not cid for cid in canvas_ids)
-            or not isinstance(doc, dict)
-            or doc.get("schema")
-            not in (
-                engine_documents.SCHEMA_PROJECT,
-                engine_documents.SCHEMA_CHART_PROJECT,
-            )
-            or not isinstance(doc.get("canvases"), list)
-        ):
+        if "canvas_id" in body and "canvas_ids" in body:
             raise engine_documents.DocumentError("invalid_document", "无效的项目包画布")
-        requested = set(canvas_ids)
-        selected = [
-            canvas
-            for canvas in doc["canvases"]
-            if isinstance(canvas, dict)
-            and isinstance(canvas.get("id"), str)
-            and canvas["id"] in requested
-        ]
-        selected_ids = {canvas["id"] for canvas in selected}
-        if (
-            len(canvas_ids) != len(requested)
-            or len(selected) != len(requested)
-            or selected_ids != requested
-        ):
-            raise engine_documents.DocumentError("invalid_document", "项目包画布必须存在且唯一")
-        active = doc.get("activeCanvasId")
-        if not isinstance(active, str) or active not in selected_ids:
-            active = selected[0]["id"]
-        # A selection is installable even when the sender uses schema 3.
-        # Collect files and execution dependencies only from the export copy.
-        doc = {
-            **doc,
-            "schema": engine_documents.SCHEMA_CHART_PROJECT,
-            "canvases": selected,
-            "activeCanvasId": active,
-        }
+        doc = engine_projectpackage.select_canvases(doc, canvas_ids)
         body = {**body, "doc": doc}
     if isinstance(doc, dict) and doc.get("schema") == engine_documents.SCHEMA_CHART_PROJECT:
         return _api_chart_package(body)
@@ -10346,94 +10177,12 @@ def api_package():
         raise engine_documents.DocumentError("invalid_document", "无效的项目包名称")
     out = _project_package_output(raw_stem)
 
-    panel_ids = sorted(
-        {o.get("fileId") for o in _doc_objects(doc) if o.get("type") == "panel" and o.get("fileId")}
-    )
-    assets, missing_now, scripts, runtime_assets = [], [], {}, []
-    asset_paths = {}
-    for rel_id in panel_ids:
-        # runtime 素材（ADR 0013）：包里带**描述符 + 源脚本**，不带 cache
-        # 副本——cache 是本机派生物不是原件，接收方跑一次脚本即可重建。
-        # 它没有磁盘文件这件事是设计而非缺失，绝不进 missing 清单。
-        if engine_runtimeasset.is_runtime_id(rel_id):
-            info = _resolve_runtime_asset(rel_id)
-            entry = {"id": rel_id, "kind": "runtime"}
-            if info is not None:
-                entry.update(script=info["script"], stem=info["stem"])
-                scripts[info["script"]] = root / info["script"]
-            runtime_assets.append(entry)
-            continue
-        p = (root / rel_id).resolve()
-        entry = {"id": rel_id}
-        if p.is_relative_to(root.resolve()) and p.is_file():
-            entry.update(sha1=_sha1_of(p), mtime=int(p.stat().st_mtime), bytes=p.stat().st_size)
-            _stem, info = _disk_panel_rel(rel_id.replace("\\", "/"))
-            if info is not None:
-                entry["script"] = info["script"]
-                scripts[info["script"]] = root / info["script"]
-            assets.append(entry)
-            asset_paths[rel_id] = p
-        else:
-            missing_now.append(rel_id)
-
-    manifest = {
-        "kind": engine_brand.PACKAGE_KIND,
-        "version": 1,
-        "created_at": time.strftime("%Y-%m-%d %H:%M:%S"),
-        "figures_dir": str(root),
-        "page": doc.get("page"),
-        "export_settings": body.get("settings") or {},
-        "assets": assets,
-        "missing_at_pack_time": missing_now,
-        "scripts": sorted(scripts),
-        # 旧读取端不认识这个键会原样忽略（package/open 本来就不校验 kind）
-        "runtime_assets": runtime_assets,
-    }
-    from .engine import documentpackage, packagebudget
-
-    snapshot_warnings = _freeze_document_svg_sources(doc)
-    if snapshot_warnings:
-        manifest["svg_snapshot_warnings"] = snapshot_warnings
-    engine_config.data_dir().mkdir(parents=True, exist_ok=True)
-    with tempfile.TemporaryDirectory(prefix="package-", dir=engine_config.data_dir()) as temporary:
-        plan = _PackageFilePlan()
-        snapshot_plan = _PackageFilePlan()
-        try:
-            manifest["figure_snapshots"] = _package_svg_assets(
-                doc, root, snapshot_plan, temporary_root=Path(temporary)
-            )
-        except Exception:
-            LOG.info("Project package could not include SVG snapshots", exc_info=True)
-            manifest["figure_snapshots"] = 0
-            manifest["svg_snapshot_warning"] = True
-        else:
-            plan.members.update(snapshot_plan.members)
-        plan.members[documentpackage.LAYOUT_MEMBER] = json.dumps(
-            doc, ensure_ascii=False, indent=1
-        ).encode("utf-8")
-        plan.members[documentpackage.MANIFEST_MEMBER] = json.dumps(
-            manifest, ensure_ascii=False, indent=1
-        ).encode("utf-8")
-        for entry in assets:
-            plan.write(asset_paths[entry["id"]], f"assets/{entry['id']}")
-        for rel, path in scripts.items():
-            canonical = path.resolve()
-            if canonical.is_relative_to(root.resolve()) and canonical.is_file():
-                plan.write(canonical, f"scripts/{rel}")
-        sizes = {
-            member: len(source) if isinstance(source, bytes) else source.stat().st_size
-            for member, source in plan.members.items()
-        }
-        budget = packagebudget.output_budget(sizes)
-        with documentpackage.staged_package(
-            out, budget=budget, overwrite=False, legacy_names=True
-        ) as archive:
-            for member, source in plan.members.items():
-                if isinstance(source, bytes):
-                    archive.writestr(member, source)
-                else:
-                    archive.write(source, member)
-    LOG.info("项目包: %s（%d 素材, %d 脚本）", out.name, len(assets), len(scripts))
+    with engine_projectpackage.legacy_plan(
+        doc, root, body.get("settings") or {}, _package_hooks()
+    ) as packed:
+        engine_projectpackage.write_legacy(out, packed.plan.members)
+    assets, missing_now = packed.assets, packed.missing
+    LOG.info("项目包: %s（%d 素材, %d 脚本）", out.name, len(assets), len(packed.scripts))
     return jsonify(
         {
             "name": out.name,
@@ -10448,15 +10197,7 @@ def api_package():
 
 def _api_chart_package(body):
     """显式v4导出：完整计算INPUT与已核项目资源，不执行用户脚本。"""
-    from .engine import (
-        chartpackage,
-        documentpackage,
-        packagebudget,
-        packageexecution,
-        packageexecution_export,
-        svgstore,
-        svgstore_inputs,
-    )
+    from .engine import chartpackage, documentpackage
 
     root = require_project()
     if not isinstance(body, dict) or not isinstance(body.get("settings", {}), dict):
@@ -10469,177 +10210,21 @@ def _api_chart_package(body):
     if not isinstance(raw_stem, str):
         raise engine_documents.DocumentError("invalid_document", "无效的项目包名称")
     out = _project_package_output(raw_stem)
-    # 只封存正文指定的修订。接收方安装时再对计算图表进行验证。
-    objects = _doc_objects(doc)
-    ordinary_ids = {
-        obj["fileId"] for obj in objects if obj.get("type") == "panel" and obj.get("chart") is None
-    }
-    panel_ids = sorted({obj["fileId"] for obj in objects if obj.get("type") == "panel"})
-    resources, missing, scripts, runtime_assets = [], set(), set(), []
-    resolved_sources = {}
-    asset_count = 0
-
-    def resource(kind: str, source_id: str):
-        approved = engine_projectenv.contained_path(root, source_id)
-        if approved is None:
-            raise engine_documents.DocumentError(
-                "package_source_outside_project", "项目包资源越出项目", 403
-            )
-        source = Path(approved)
-        if not source.is_file():
-            return None
-        sha256, size = engine_figcapture.hash_file(source)
-        prefix = "scripts/" if kind == "script" else "assets/"
-        return chartpackage.ResourceFile(
-            {
-                "kind": kind,
-                "id": source_id,
-                "path": prefix + source_id,
-                "sha256": sha256,
-                "bytes": size,
-            },
-            source,
-        )
-
-    for source_id in panel_ids:
-        if engine_runtimeasset.is_runtime_id(source_id):
-            info = engine_runtimeasset.resolve(source_id, current_registry())
-            descriptor = {"id": source_id, "kind": "runtime"}
-            if info is not None and Path(info["script"]).suffix.lower() != ".r":
-                descriptor.update(script=info["script"], stem=info["stem"])
-                scripts.add(info["script"])
-                resolved_sources[source_id] = {
-                    "script": info["script"],
-                    "run_config": info.get("run_config"),
-                    "run_config_known": True,
-                }
-            runtime_assets.append(descriptor)
-            continue
-        info = current_registry().for_artifact(source_id)
-        if info is not None:
-            scripts.add(info["script"])
-            resolved_sources[source_id] = {
-                "script": info["script"],
-                "run_config": None,
-                "run_config_known": False,
-            }
-        item = resource("file", source_id)
-        if item is None:
-            # 内容寻址INPUT本身就是计算面板的完整来源，原SVG可以已删除。
-            if source_id in ordinary_ids:
-                missing.add(source_id)
-            continue
-        resources.append(item)
-        asset_count += 1
-
-    engine_config.data_dir().mkdir(parents=True, exist_ok=True)
-    execution_coverage = None
-    with tempfile.TemporaryDirectory(
-        prefix="chart-package-export-", dir=engine_config.data_dir()
-    ) as temporary:
-        snapshots = _PackageFilePlan()
-        snapshot_count = _package_svg_assets(
-            doc, root, snapshots, temporary_root=Path(temporary), strict_references=True
-        )
-        capture_facts = None
-        captured_ids = set()
-        staging = Path(temporary) / svgstore.STORE_DIRNAME
-        if (staging / svgstore_inputs.DIRNAME).exists():
-            checked = svgstore.inspect_portable_store(storage_root=staging)
-            captures = packageexecution.captures_from_facts(checked)
-            if captures:
-                capture_facts = checked
-                captured_ids = {row["snapshot_ref"]["snapshotId"] for row in captures}
-        for name, source in snapshots.members.items():
-            sha256, size = engine_figcapture.hash_file(source)
-            resources.append(
-                chartpackage.ResourceFile(
-                    {"kind": "figure_snapshot", "path": name, "sha256": sha256, "bytes": size},
-                    source,
-                )
-            )
-        warnings = sorted(
-            {
-                obj["fileId"]
-                for obj in objects
-                if obj.get("type") == "panel"
-                and obj.get("chart") is None
-                and (obj.get("overrides") or engine_runtimeasset.is_runtime_id(obj["fileId"]))
-                and not obj.get("figureSnapshot")
-            }
-        )
-        missing.update(warnings)
-        metadata = {
-            "created_at": time.strftime("%Y-%m-%d %H:%M:%S"),
-            "export_settings": body.get("settings") or {},
-            "missing_at_pack_time": sorted(missing),
-            "scripts": sorted(scripts),
-            "runtime_assets": runtime_assets,
-            "figure_snapshots": snapshot_count,
-        }
-        if warnings:
-            metadata["svg_snapshot_warnings"] = warnings
-        try:
-            if scripts or capture_facts is not None:
-                source_uses = []
-                for obj in objects:
-                    if obj.get("type") != "panel" or obj["fileId"] not in resolved_sources:
-                        continue
-                    # Historical captures already carry their own script/input
-                    # bytes. Keep an uncaptured panel with the same script on
-                    # the original current-resource path.
-                    source_reference = (
-                        (obj.get("figureOrigin") or {}).get("snapshot")
-                        or obj.get("figureSnapshot")
-                        or {}
-                    )
-                    if source_reference.get("snapshotId") in captured_ids:
-                        continue
-                    use = dict(resolved_sources[obj["fileId"]])
-                    # Only the archive just verified by _package_svg_assets can
-                    # identify a disk Figure's historical arguments. Current
-                    # defaults are not evidence of how that Figure was produced.
-                    owner = source_reference.get("executionOwner")
-                    if owner is not None and owner["script"] == use["script"]:
-                        use.update(run_config=owner["run_config"], run_config_known=True)
-                    source_uses.append(use)
-                collected = packageexecution_export.collect_execution(
-                    root,
-                    current_registry(),
-                    source_uses,
-                    resource=resource,
-                    **({"capture_facts": capture_facts} if capture_facts is not None else {}),
-                )
-                by_resource = {
-                    (item.record["kind"], item.record.get("id", item.record["path"])): item
-                    for item in resources
-                }
-                for item in collected.resources:
-                    key = item.record["kind"], item.record["id"]
-                    previous = by_resource.get(key)
-                    if previous is not None and previous.record != item.record:
-                        raise chartpackage.PackageError(
-                            "execution_resource_mismatch", "Project resource changed during export"
-                        )
-                    by_resource[key] = item
-                resources = list(by_resource.values())
-                asset_count = sum(item.record["kind"] == "file" for item in resources)
-                missing.update(collected.missing)
-                metadata["missing_at_pack_time"] = sorted(missing)
-                metadata["execution"] = collected.execution
-                execution_coverage = collected.execution["coverage"]
-            result = chartpackage.write_chart_package(
+    try:
+        with engine_projectpackage.chart_plan(
+            doc, root, body.get("settings") or {}, _package_hooks()
+        ) as chart:
+            result = engine_projectpackage.write_chart(
                 out,
                 doc,
                 project_layout_dir(current_ctx()),
-                budget_factory=packagebudget.portable_output_budget,
-                overwrite=False,
-                resources=resources,
-                metadata=metadata,
+                chart,
                 include_origin_projects=include_origin_projects,
             )
-        except chartpackage.PackageError as exc:
-            return jsonify({"error": exc.detail, "code": exc.code, "params": exc.params}), 422
+    except chartpackage.PackageError as exc:
+        return jsonify({"error": exc.detail, "code": exc.code, "params": exc.params}), 422
+    asset_count, missing = chart.asset_count, chart.missing
+    execution_coverage = chart.execution_coverage
     return jsonify(
         {
             "name": out.name,

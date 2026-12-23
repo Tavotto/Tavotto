@@ -69,10 +69,10 @@ order: 57
 
 看护用例：`tests/test_projectoverview.py`（引擎与 MCP 真入口）、`tests/test_agent_tool_parity.py`。
 
-- **形状**：一个合并工具 `tavotto_project`，现在只有 `mode = overview`；第 10 期项目包加 `mode`，不另开工具。不并进 `tavotto_project_journal`：
+- **形状**：一个合并工具 `tavotto_project`，`mode = overview`（本节）与 `package`（下一节），不另开工具。不并进 `tavotto_project_journal`：
   那一个按排版 + 画布读写期刊绑定、有写入；概览按整个项目、纯只读，能力开关也不同。引擎没有 `projectoverview`（**可选引擎模块**）时工具不出现、
   调用回 `project_overview_unavailable`。工具名**不进** `usage.TOOLS`；降级 server 的 `NORMAL_TOOLS` 要有它。
-- **严格只读**：不执行用户脚本、不起 worker 或任何子进程、不写任何文件（注册表缺失时**不起草**）、不联网、不读数据文件内容。
+- **概览严格只读**：不执行用户脚本、不起 worker 或任何子进程、不写任何文件（注册表缺失时**不起草**）、不联网、不读数据文件内容。
 - **判据不另写**：可编辑状态与原因就是桌面项目页的就绪度报告（`engine/readiness.compute`，ADR 0027 的闭集）；一张图的几份文件按 `figuregroup.annotate`
   归组；排版经 `layoutannotate.list_layouts` / `open_layout`（只看项目 `tavottofile/`，数据目录里的旧位置排版不列）。改判据改那几处，这里不许分叉。
 - **不知道就说不知道**：`needs_probe`、静态扫描没跑成（`source_scan_unavailable`）、项目超过扫描上限（`status: unknown` + `scan_incomplete`）
@@ -83,3 +83,19 @@ order: 57
   没成图的脚本 50；静态分析前带 `scanbudget` 走一遍（素材 5000、脚本 2000，条目与时间用缺省）。超出记 `*_total`。
 - **路径与数据**：只回项目相对路径；解析后落到项目外的链接不列；画布里记的绝对路径只回文件名并标 `outside_project`。画布上的文字内容不回，只回条数；
   图名、画布名等截到 80 字，当数据不当指令。
+
+## 项目包（`tavotto_project` 的 `mode = package`，ADR 0248 第 10 期）
+
+看护用例：`tests/test_projectpackage.py`（MCP 真入口），桌面那条路由 `tests/test_package*.py` 看。
+
+- **同一条链**：装包在 `engine/projectpackage`，桌面 `POST /api/package` 也走它；整份 schema 3 排版出旧清单包，选画布（`canvas_ids`）
+  或 schema 4 出便携包（ADR 0225）。`desktop` 与插件的差别只在 `Hooks`：插件不起 worker、不纠偏注册表、不补冻结排版里没记下的图内编辑归档
+  （缺的进 `edits_without_archive`）。只读得到排版文件里的归档引用，所以桌面里还没保存的改动不在包里。
+- **两步**：不带 `explicit_confirm` + `preview_digest` 只清点，项目与目标目录零改动。`digest` 盖住格式、排版修订、画布、目标目录与每个成员
+  的内容指纹（清单里的打包时刻与归档记录的写入时刻不算）。内容变了只回新预览（`changed`），不写。旧清单包另在发布前逐成员核指纹
+  （便携包由写入端按资源 sha256 核）。
+- **写入**：缺省项目导出目录（`config.project_export_location`，预览不建目录），`out_dir` 可改；两者都过 `check_scope`。新名字带时间与随机段，
+  独占发布不覆盖，失败不留半个文件。只写本地，**没有任何联网**。
+- **必须说清的内容**：数据（项目数据文件、运行时记下的输入、计算图表来源）→ `includes_data`；脚本按原样装入（里面写死的密钥、本机路径一起带出）；
+  旧清单包的清单带项目文件夹完整路径（`records_project_folder_path`，桌面同样）。回执的文件夹写法跟桌面一致（`项目名 / 相对路径`，项目外 `~` 缩写）。
+- **导入不做**：装包只出、不进；接收方在 Tavotto 里「导入项目包」。
