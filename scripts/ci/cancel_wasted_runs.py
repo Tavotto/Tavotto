@@ -24,7 +24,7 @@ import urllib.parse
 import urllib.request
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
 for _stream in (sys.stdout, sys.stderr):
     if hasattr(_stream, "reconfigure"):
@@ -43,6 +43,8 @@ RUNNING = frozenset({"queued", "in_progress", "waiting", "requested"})
 
 #: 刚建立的组可能短暂查不到分支：太新的 run 一律不碰。
 MIN_GROUP_AGE_S = 300
+#: 只看这么久以内建立的合并组 run（关键路径不到 2 小时；更早的不会还在跑）。
+GROUP_WINDOW_H = 12
 #: 第一次发现分支不存在之后，隔这么久再单独确认一次。
 CONFIRM_WAIT_S = 45
 #: 排队的 run 要比这更老才判（让标签事件在时间线里落定）。
@@ -296,17 +298,21 @@ def paged(api, path: str, key: str | None, *, max_pages: int = 20) -> tuple[list
     for page in range(1, max_pages + 1):
         try:
             data = api.call(f"{path}{sep}per_page=100&page={page}")
-        except ApiError:
+        except ApiError as exc:
+            print(f"::notice::读不全 {path} 第 {page} 页：{exc}")
             return items, False
         batch = data.get(key, []) if key else data
         if not isinstance(batch, list):
+            print(f"::notice::读不全 {path} 第 {page} 页：回答不是列表")
             return items, False
         items.extend(batch)
         total = data.get("total_count") if key and isinstance(data, dict) else None
         if total is not None and len(items) >= total:
             return items, True
         if len(batch) < 100:
-            return items, total is None or len(items) >= total
+            if total is not None:
+                print(f"::notice::读不全 {path}：总数 {total}，只读到 {len(items)} 条")
+            return items, total is None
     return items, False
 
 
@@ -359,15 +365,16 @@ def run_stale_groups(
         runs = [dict(run, status="in_progress")] if run else []
         complete = bool(run)
     else:
-        runs, complete = [], True
-        for status in ACTIVE:
-            batch, ok = paged(
-                api,
-                f"/actions/workflows/{CI_WORKFLOW_FILE}/runs?event=merge_group&status={status}",
-                "workflow_runs",
-            )
-            runs.extend(batch)
-            complete = complete and ok
+        # 不按 `status=` 分五次查：2026-12-22 上线后四次真跑（合并组事件三次、定时一次）全部「没有列全」，
+        # 用个人令牌查同样五个地址却都列得全。一次列出近几小时的，状态在本地筛；读不全时 `paged` 会写明原因。
+        since = (now - timedelta(hours=GROUP_WINDOW_H)).strftime("%Y-%m-%dT%H:%M:%SZ")
+        runs, complete = paged(
+            api,
+            f"/actions/workflows/{CI_WORKFLOW_FILE}/runs?event=merge_group"
+            f"&created={urllib.parse.quote(f'>={since}', safe='')}",
+            "workflow_runs",
+        )
+        runs = [r for r in runs if r.get("status") in ACTIVE]
     results: list[tuple[int, Verdict]] = []
     if not complete:
         print("::warning::没有列全未结束的合并组 run，本轮不取消任何 run")

@@ -135,7 +135,7 @@ export function ChangePlanCard({ entry, latest = true }: { entry: PlanEntry; lat
                 src={beforeSrc}
                 alt=""
                 draggable={false}
-                className="absolute inset-0 size-full rounded-md bg-paper object-contain opacity-0 transition-opacity duration-base group-hover/thumb:opacity-100"
+                className="absolute inset-0 size-full rounded-sm bg-paper object-contain opacity-0 transition-opacity duration-base group-hover/thumb:opacity-100"
               />
               <StatusPill className="absolute left-1.5 top-1.5 bg-surface opacity-0 transition-opacity duration-base group-hover/thumb:opacity-100">
                 {cp('dialog.before')}
@@ -144,7 +144,7 @@ export function ChangePlanCard({ entry, latest = true }: { entry: PlanEntry; lat
           )}
           {/* 生成中：坐标纸上一幅正在作图的小画，跟着清单走到的那一步（用户 2026-11-26：传达品牌、不重复上面的思考小球） */}
           {generating && (
-            <span aria-hidden data-change-plan-frost className="absolute -inset-px overflow-hidden rounded-md bg-paper">
+            <span aria-hidden data-change-plan-frost className="absolute -inset-px overflow-hidden rounded-sm bg-paper">
               <GraphPaper />
               <PlotSketch stage={plotStage} />
             </span>

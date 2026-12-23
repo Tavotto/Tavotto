@@ -107,7 +107,7 @@ export function ScriptArgvEditor({ script, disabled }: { script: string; disable
         if ((e.currentTarget as HTMLDetailsElement).open) load()
       }}
     >
-      <Summary className="type-meta h-6 gap-1 rounded-sm hover:text-ink-2">
+      <Summary title={hasForm ? ra('listHint') : ra('hint')} className="type-meta h-6 gap-1 rounded-sm hover:text-ink-2">
         {ra('title')}
         <span className="tabular-nums">
           {tokens.length > 0 ? ra('count', { n: tokens.length }) : ra('none')}
@@ -115,7 +115,6 @@ export function ScriptArgvEditor({ script, disabled }: { script: string; disable
       </Summary>
       <div className="flex flex-col gap-1 py-1">
         {hasForm ? <ScriptArgsForm script={script} schema={schema} disabled={disabled} /> : null}
-        <p className="type-meta">{hasForm ? ra('listHint') : ra('hint')}</p>
         <ArgvTokens script={script} disabled={disabled} />
         <PasteCommand script={script} disabled={disabled} />
       </div>

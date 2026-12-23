@@ -1,6 +1,13 @@
 """Growing and clearing a native scatter range through the shared data editor."""
 
+from pathlib import Path
+
 from tavotto.engine import chartbind
+from test_chart_native_api import project as _native_project
+
+project = _native_project
+IRIS = Path(__file__).parent / "fixtures/origin/iris.opju"
+ENGINE = dict(tavotto="t", matplotlib="m", numpy="n")
 
 
 def test_sparse_coordinate_padding_preserves_partial_points_and_original_empty_tail():

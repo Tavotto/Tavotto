@@ -186,7 +186,7 @@ nucleic_acid / organelle / cytoskeleton / cell_structure）和几个常用示例
 
 **决定**（维护者）：不做图元。示意图用原生的形状、箭头、连接线、文字拼。
 
-- **撤掉**：`glyph` / `graph` 条目、现写配方、嵌膜、疏水底带、`mechanism.catalog / glyph` 两条 sidecar 命令的宿主一侧、插件工具 `tavotto_mechanism_catalog`、内置助手提示词里的 `<mechanism_catalog>`、`license.has("mechanism-diagram")`、图元命名词表、机理图评测 `scripts/eval/mechanism/`。上文 §二、§三、§四、§五之二、§七、§十一之二 由此作废，留作历史。
+- **撤掉**：`glyph` / `graph` 条目、现写配方、嵌膜、疏水底带、`mechanism.catalog / glyph` 两条 sidecar 命令的宿主一侧、插件工具 `tavotto_mechanism_catalog`、内置助手提示词里的 `<mechanism_catalog>`、内置改图助手按需取的 `mechanism_catalog` 工具（ADR 0248 第 13 期）、`license.has("mechanism-diagram")`、图元命名词表、机理图评测 `scripts/eval/mechanism/`。上文 §二、§三、§四、§五之二、§七、§十一之二 由此作废，留作历史。
 - **保留**：示意图框、块、命名分组、自动归框、`item` 锚点、五条可编辑性核对，全部免费。一个 `add` 仍是 80 条（带框）/ 12 条（纯标注）。
 - **旧文档**：带 `glyph` 字段的路径照常显示、编辑、导出，字段原样保留；`styleRefs` 里的派生色（疏水底带）继续随变量走。不迁移、不清洗。
 - **收到旧写法**：`bad_item`，点名条目并写明改用什么；不静默丢、不问授权。
