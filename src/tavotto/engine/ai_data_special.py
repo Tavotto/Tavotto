@@ -741,6 +741,10 @@ def _is_spectra(s, num) -> bool:
         return False
     if not _SPECTRUM.search(x) or conventions.shared_quantity(ys) is None:
         return False
+    if (
+        len({adf.column_unit(c, s) for c in ys}) != 1
+    ):  # 单位行里写的单位也算：mV 和 V 不能放在同一把比例尺下
+        return False
     if conventions.fit_pairs(ys) or conventions.not_curves(x, ys) or error_columns(s):
         return False
     if peak_fit_columns(s) is not None:
@@ -1062,7 +1066,9 @@ def render(entry, recipe, data_rel, stem, style) -> str:
 
         title, short = conventions.shared_quantity(cols[1:])
         written = re.search(r"\(([^()]+)\)\s*$", title)  # 比例尺旁边写幅值的单位
-        unit = written[1] if written else ""
+        unit = (
+            written[1] if written else adf.column_unit(cols[1], entry.summary) or ""
+        )  # 单位可能写在单位行里
         order = conventions.ordered_series(cols[1:])  # 同一个条件的几个水平：由深到浅
         shades = [conventions.ramp(len(order))[k] for k in order] if order else None
         L += [

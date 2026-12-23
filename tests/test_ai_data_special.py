@@ -210,6 +210,25 @@ def test_shifting_is_not_offered_otherwise(project, header, rows):
     assert "offset_lines" not in codes(ask(client, figs, header, rows))
 
 
+UNIT_ROW = ["Wavelength", "A Intensity", "B Intensity"]
+
+
+def test_units_row_must_match_before_shifting(project):
+    _m, client, figs, _s = project
+    out = ask(client, figs, UNIT_ROW, [("nm", "mV", "V"), *spectra(2)])
+    assert "offset_lines" not in codes(out)
+
+
+def test_units_row_unit_labels_the_scale_bar(project):
+    _m, client, figs, _s = project
+    out = ask(client, figs, UNIT_ROW, [("nm", "mV", "mV"), *spectra(2)])
+    assert codes(out)[-1] == "offset_lines"
+    done = commit(client, out["session"], out["items"][-1]["id"]).get_json()
+    assert done["data_check"] == "verified", done
+    script = (figs / done["script"]).read_text(encoding="utf-8")
+    assert "' + 'mV').strip()" in script
+
+
 def test_shifting_only_moves_the_lines():
     header, rows = XRD, spectra()
     out = S.offset_shapes(header, [[str(v) for v in r] for r in rows], tuple(header))
