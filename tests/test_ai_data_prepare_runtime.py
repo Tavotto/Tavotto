@@ -171,7 +171,9 @@ def test_the_prompt_teaches_the_reader_and_the_line_is_absent_without_a_module(x
     prompt = prepare_tools.PREPARE_SYSTEM_PROMPT
     assert "Reading a table" in prompt and "tp.read_xlsx(path, sheet" in prompt
     assert "region" in prompt and "tp.read_delimited(" in prompt
-    assert "tp.XlsxBook(path)" in prompt and "book.row_numbers" in prompt
+    assert "tp.XlsxBook" in prompt  # 具体写法只在用得到时由 `look_table` 给（提示有字数上限）
+    assert "tp.XlsxBook(path)" in prepare_tools.LOOK_UNREAD_HINT
+    assert "book.row_numbers" in prepare_tools.LOOK_UNREAD_HINT
     hooks = dp.make_hooks(xproj.cand, remaining=lambda: 600.0)
     ts = tools.TOOLSETS["data_prepare"]
     assert f"Table reader module: {MOD}" in ts.first_message(envelope(xproj, hooks))

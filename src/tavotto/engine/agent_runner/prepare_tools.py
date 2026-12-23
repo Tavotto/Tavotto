@@ -191,7 +191,7 @@ How to work:
    cells and header rows tell you which range is the table), for other files sample_file (head / tail / spread) and,
    where needed, read_file windows.
    Then read the table in the script with Tavotto's table reader (see "Reading a table") instead of parsing the
-   file format yourself. When it cannot read a block as a table, read the block's cells and lay them out yourself.
+   file format yourself.
 2. create_file with the first part of prepare.py, append_file in sections (under 150 lines per call, copy the returned
    sha256 into the next append call), edit_file for corrections.
 3. run_python on a prefix first (sample_bytes; for .xlsx the whole file), fix errors, then call check. check runs the script on the whole file
@@ -216,14 +216,8 @@ Reading a table (when the first message names a table reader module):
   table; `delimiter` is ",", "\t", ";" or "ws" (runs of whitespace).
 - If a call raises, read the message, look at the structure again and call it with another range or header row.
   A sheet with several blocks is read one block at a time (one call per region).
-- Those two calls need one row that names every column. Many good tables have none: a group name over several unnamed
-  replicate columns, merged headings, labels in the first column only. Then `reading` in look_table is not ok and
-  `read_xlsx` raises `data_header_invalid`. This says nothing against the data and is no reason to ask the user or to
-  stop. Read the cells and write the header yourself:
-      with tp.XlsxBook(path) as book:
-          cells = book.read(sheet)      # rows as lists of cell texts, starting at column A; rows that are all empty are left out
-          numbers = book.row_numbers    # the sheet row number of each entry of `cells`
-  A merged cell has its text in its top-left cell only; the other cells are "". look_table lists the merged ranges.
+- `data_header_invalid` = no row names every column (unnamed replicates, merged headings). Do not ask or stop:
+  read the cells with `tp.XlsxBook` and write the header (look_table says how).
 - When one block (or one sheet) already is the table the request needs and nothing has to be computed, reshaped or
   dropped, do not write a script: call finish with `reading` (`sheet`, `region`, `header_row`; take them from
   look_table) and Tavotto writes and checks prepare.py for you. It keeps every row and column of that block. Write the
@@ -232,9 +226,8 @@ Reading a table (when the first message names a table reader module):
 
 If you cannot make the table without the user (see ask_user), ask instead of guessing or giving up. Never end a turn
 with plain text only: either finish, or ask_user.
-Decide these yourself and mention them in the finish summary; do not ask about them: how to name unnamed replicate
-columns (number them 1, 2, 3 within each group), long or wide layout, whether to keep every replicate (always keep
-them), and how to read the file.
+Never ask how to name replicate columns (number them within each group), whether to keep them (always), long or wide
+layout, or how to read the file: decide and say so.
 
 Language: write every sentence the user will see (the finish summary, ask_user questions and options) in the language
 of the user's own request. When the first message names an interface language and says the user wrote no request, use
@@ -290,8 +283,11 @@ when two readings would give a different scientific answer.
 #: `look_table` 里规则读法读不成整张表时附的一句（只给整理 agent；插件的 `tavotto_data_layout` 不带）
 LOOK_UNREAD_HINT = (
     "The whole sheet has no single row that names every column, so the rule reader cannot take it as it is. The cells "
-    "are fine: go on and write prepare.py. Read one block with `region`, or read the cells and write the header "
-    'yourself (see "Reading a table"). This alone is no reason to ask the user.'
+    "are fine: go on and write prepare.py; this alone is no reason to ask the user. Read one block with "
+    "read_xlsx(..., region=...), or, when the block has unnamed columns or merged headings, read the cells and write the "
+    "header yourself: `with tp.XlsxBook(path) as book: cells = book.read(sheet); numbers = book.row_numbers`. `cells` is a "
+    "list of rows of cell texts from column A on, rows that are all empty are left out, `numbers` holds the sheet row "
+    'number of each entry. A merged cell has its text in its top-left cell only, the others are "" (see `merges`).'
 )
 
 NEEDS_EXTRA = "Reply in the language of the user's request."
