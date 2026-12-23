@@ -142,6 +142,10 @@ Tavotto Agent 看图实测已做（2026-12-21，维护者 Desk 卡 c-e04a60a5f2 
 
 第 6 期分两步：先做「查 / 设项目期刊」（`tavotto_project_journal` 的 `status` / `set`，与桌面「选期刊」同源，见 `docs/rules/plugin/versions-for-hosts.md`）；「整页按期刊调整」要移植样式绑定与样式库写入，单独做。
 
+第 9 期（2026-12-22）：宿主工具 `tavotto_project`（`mode = overview`，只读；第 10 期项目包加在同一个工具上），可编辑状态与桌面项目页同一份就绪度报告（`engine/projectoverview`，细则 `docs/rules/plugin/versions-for-hosts.md`）。
+
+第 6 期第二步（2026-12-22）：同一工具加 `adjust_plan` / `adjust_apply`，判据与写入按桌面「按期刊调整样式」移植（`engine/journaladjust`，同源向量两侧对拍）。维护者在 Desk 卡 c-ec90c64989 定方案 C：**每次新建一套专用样式再绑定，不改任何已有样式**——这是与桌面唯一的差别（桌面在画布已跟随样式时原地改那套样式）。撤销还原排版并删掉新建的样式；样式之后被改过或别处在用则保留。
+
 ## 不做的事
 
 - 不按宿主裁剪工具（`clientInfo.name` 只进统计）。

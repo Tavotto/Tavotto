@@ -193,9 +193,13 @@ OPTIONAL_ENGINE_MODULES = (
     "layoutexport",
     "nativeedit",
     "nativefallback",
+    "palettehost",
+    "paletteplan",
     "pkgentry",
     "preparehost",
     "projectjournal",
+    "journaladjust",
+    "projectoverview",
     "referenceimage",
     "reviewinbox",
     "reviewshare",
@@ -1335,6 +1339,16 @@ class Session:
     #: 排版修订号，`ovr` 是那时子图 overrides 的 patch_hash。None = 没绑定（照旧只有会话自己那份 patches）。
     #: 落盘，但记录不证明任何权限：恢复后每次调用前都重新核对（`_sync_binding`）。
     binding: dict | None = None
+    #: 推荐配色写过的值 `[{gid, prop, value}]`（ADR 0248 第 5 期）：当前值在其中 = 配色写的、换配色时可以接手；
+    #: 否则是手改的颜色，保留。落盘与草稿带着走；有界。
+    palette_owned: list = field(default_factory=list)
+    #: `palette` 正在写入的那几格：绑定排版时随子图修改一起记进画布色键表的 `owned`（不落盘，调用完清掉）。
+    pending_palette_owned: list = field(default_factory=list)
+    #: patches 哈希 → 那一版时子图的配色登记（撤销时照样还原，`_mark_canvas_palette`）
+    palette_marks: dict = field(default_factory=dict)
+    #: 画布叠加时盖掉的别处的值 `[{gid, prop, before, by, prev, narrow}]`：画布把这一格改回 `before`（撤销）时
+    #: 还原 `prev` / `narrow`，不当作删除（`_rebase_canvas_patches`）。落盘与草稿带着走。
+    canvas_displaced: list = field(default_factory=list)
     #: 绑定子图此刻的 `lockedGids`（每次 `_sync_binding` 现读，不落盘）。
     locked_gids: list = field(default_factory=list)
 
@@ -1975,6 +1989,12 @@ def _session_record(session: Session) -> dict:
         "created": session.created,
         "exported_hash": session.exported_hash,
     }
+    if getattr(session, "palette_owned", None):
+        record["palette_owned"] = list(session.palette_owned)
+    if getattr(session, "palette_marks", None):
+        record["palette_marks"] = dict(session.palette_marks)
+    if getattr(session, "canvas_displaced", None):
+        record["canvas_displaced"] = list(session.canvas_displaced)
     if getattr(session, "binding", None):
         record["binding"] = dict(session.binding)
     if getattr(session, "native", None) is not None and _is_r_source(session.script):
@@ -2045,6 +2065,40 @@ def _retire(session: Session) -> bool:
 def _forget(session_id: str) -> None:
     """明确释放（关闭 / 淘汰）的会话连记录一起删：它们不该在别的进程里复活。"""
     sessionjournal.delete(_journal_dir(), session_id)
+
+
+def _clean_palette_owned(raw: object) -> list:
+    """落盘记录里的「配色写过的值」只当线索：形状不对的逐条丢掉。"""
+    return [
+        {"gid": o["gid"], "prop": o["prop"], "value": o["value"]}
+        for o in (raw if isinstance(raw, list) else [])
+        if isinstance(o, dict) and all(isinstance(o.get(f), str) for f in ("gid", "prop", "value"))
+    ]
+
+
+def _clean_palette_marks(raw: object) -> dict:
+    return {
+        k: [o for o in v if isinstance(o, dict)]
+        for k, v in (raw.items() if isinstance(raw, dict) else ())
+        if isinstance(v, list)
+    }
+
+
+def _clean_canvas_displaced(raw: object) -> list:
+    """落盘记录里的「画布盖掉过的值」只当线索：形状不对的逐条丢掉。"""
+
+    def patch(v: object) -> bool:
+        return isinstance(v, dict) and "value" in v and all(f in v for f in ("gid", "prop"))
+
+    return [
+        o
+        for o in (raw if isinstance(raw, list) else [])
+        if isinstance(o, dict)
+        and all(isinstance(o.get(f), str) for f in ("gid", "prop"))
+        and all(f in o and (o[f] is None or patch(o[f])) for f in ("before", "by", "prev"))
+        and isinstance(o.get("narrow"), list)
+        and all(patch(v) for v in o["narrow"])
+    ]
 
 
 def _restore_session(session_id: str) -> Session | None:
@@ -2132,6 +2186,9 @@ def _restore_session(session_id: str) -> Session | None:
             code="session_restore_failed",
             reason="native_capture_changed",
         )
+    session.palette_owned = _clean_palette_owned(record.get("palette_owned"))
+    session.palette_marks = _clean_palette_marks(record.get("palette_marks"))
+    session.canvas_displaced = _clean_canvas_displaced(record.get("canvas_displaced"))
     # 绑定只当线索：形状不对就当没有；有效性（排版 / 子图还在、仍是这张图）在每次调用前由 `_sync_binding` 重新核
     session.binding = _clean_binding(record.get("binding"))
     # 先渲染成功，再登记（与 open 同一条纪律）；渲染失败时记录留着，下次还能再试
@@ -2566,6 +2623,7 @@ def _render_draft(make_session, draft: dict) -> tuple[Session, dict, dict]:
         # 没丢任何一条：规范化合同跟着带回（挡板不因为换了进程 / 重开而消失，ADR 0051）；丢过就不再对得上，不带
         session.contract = draft.get("contract")
         session.normalized = draft.get("normalized")
+    session.palette_owned = _clean_palette_owned(draft.get("palette_owned"))
     if isinstance(draft.get("created"), (int, float)):
         session.created = float(draft["created"])
     info = {"patches": len(canonical), "from_session": draft["id"]}
@@ -3752,6 +3810,53 @@ def _with_inherited_identity(patches: list, before: list) -> list:
     return out
 
 
+#: 撤销还原登记时记得住的版本数
+PALETTE_MARKS_LIMIT = 16
+
+
+def _mark_canvas_palette(
+    canvas: dict, panel_id: str, session: Session, before: list, canonical: list
+) -> None:
+    """绑定排版时记下「这几格是配色写的」，桌面换配色时认得、可以接手，不当作手改跳过。
+
+    画布已有色键表记进它的 `owned`；没建表记进画布的 `paletteOwned`（只有 gid / prop / 值）——建表会让桌面给这一页
+    别的图自动补色。表在但形状不认识就不动。写入前后的登记各按那一版 patches 记下：撤销（交回写入前的全量列表）
+    把登记一并还原。"""
+    pending = session.pending_palette_owned
+    if not pending and not session.palette_marks:
+        return
+    table = canvas.get("colorKeys")
+    if table is None:
+        holder, field_name = canvas, "paletteOwned"
+    elif isinstance(table, dict) and isinstance(table.get("owned"), list):
+        holder, field_name = table, "owned"
+    else:
+        return
+    entries = [o for o in holder.get(field_name) or [] if isinstance(o, dict)]
+    mine = [o for o in entries if o.get("panel") == panel_id]
+    now_hash = patchspec.patch_hash(canonical)
+    if pending:
+        have = {(p["gid"], p["prop"]): p["value"] for p in canonical}
+        new = {
+            (o["gid"], o["prop"]): {"panel": panel_id, **o}
+            for o in pending
+            if str(have.get((o["gid"], o["prop"]), "")).lower() == str(o["value"]).lower()
+        }
+        after = [o for o in mine if (o.get("gid"), o.get("prop")) not in new] + list(new.values())
+        for key, marks in ((patchspec.patch_hash(before), mine), (now_hash, after)):
+            session.palette_marks.pop(key, None)
+            session.palette_marks[key] = marks
+        while len(session.palette_marks) > PALETTE_MARKS_LIMIT:
+            session.palette_marks.pop(next(iter(session.palette_marks)))
+    elif now_hash in session.palette_marks:
+        after = session.palette_marks[now_hash]
+    else:
+        return
+    holder[field_name] = [o for o in entries if o.get("panel") != panel_id] + after
+    if field_name == "paletteOwned" and not holder[field_name]:
+        del holder[field_name]
+
+
 def _write_layout_back(session: Session, before: list) -> dict | None:
     """绑定会话的修改写回排版里那个子图的 `overrides`（ADR 0217 §四）：整份规范列表、不动子图的其它字段、不动脚本。
 
@@ -3785,6 +3890,7 @@ def _write_layout_back(session: Session, before: list) -> dict | None:
                 and obj.get("id") == binding["panel_id"]
             ):
                 obj["overrides"] = canonical
+                _mark_canvas_palette(target, binding["panel_id"], session, before, canonical)
                 # 改了输入，旧的输出归档收据就不是这张图现在的样子：与桌面 `clearChangedDocumentSources` 同一处置——摘掉，
                 # 桌面下一次保存按新输入重新挂一份（撤销还原整份文件，收据随之回来）。留着它 = 排版里一份对不上输入的收据
                 obj.pop("figureSnapshot", None)
@@ -3846,6 +3952,7 @@ _WRITE_SNAPSHOT_FIELDS = (
     "apply_receipt",
     "rev",
     "script_sha1",
+    "canvas_displaced",
 )
 
 
@@ -4018,6 +4125,7 @@ def apply_overrides(
     *,
     preview_dpi: int | None = None,
     user_authorized: bool = False,
+    base_patches: object = None,
 ) -> dict:
     """应用**全量** override 列表并重渲染。
 
@@ -4033,15 +4141,25 @@ def apply_overrides(
     那是「用户明确提出了新要求」的声明，合同随之解除、验收报告作废。没有它就回
     `requires_authorization`，列出差异，**不改任何东西**。这挡的是修复循环 / 模型
     自己扩权，也挡住画布账本没带着规范化 patch 时把它静默还原。
+
+    **`base_patches`（只有内嵌画布带）**：画布账本里上一次交上来 / 被种下的那份列表。会话在那之后被别处改过
+    （模型换配色、规范化、桌面改了子图……）时，`patches` 不再整份替换会话，只把画布自己改的那几条叠上去
+    （`_rebase_canvas_patches`），别处写的不丢。没带 = 原样全量语义。
     """
     session = get_session(session_id)
     canonical, dropped = patchspec.canonicalize_with_diagnostics(patches)
     if dropped and any(d["index"] == -1 for d in dropped):
         raise BridgeError("patches 必须是数组", code="bad_patches", rejected=dropped)
     bad = {d["index"] for d in dropped}
-    clean = _apply_lock(
-        session, [(i, p) for i, p in enumerate(patches or []) if i not in bad], dropped
-    )
+    indexed = [(i, p) for i, p in enumerate(patches or []) if i not in bad]
+    displaced: list = []  # 模型的全量列表是新的起点：画布早先盖掉过什么不再还原
+    if base_patches is not None:
+        if not isinstance(base_patches, list):
+            raise BridgeError("base_patches 必须是数组", code="bad_patches")
+        merged, displaced = _rebase_canvas_patches(session, base_patches, canonical)
+        if merged is not None:
+            indexed = list(enumerate(merged))
+    clean = _apply_lock(session, indexed, dropped)
 
     released = False
     if session.contract is not None:
@@ -4063,6 +4181,7 @@ def apply_overrides(
     before_patches = list(session.patches)
     snap = _session_snapshot(session)
     out = _render(session, clean, preview_dpi=preview_dpi)
+    session.canvas_displaced = displaced
     try:
         layout_written = _write_layout_back(session, before_patches)
     except BridgeError:
@@ -4094,6 +4213,97 @@ def apply_overrides(
         out["layout_written"] = layout_written
     session.apply_receipt = _bounded_apply_receipt(out)
     return out
+
+
+def _rebase_canvas_patches(session: Session, base: list, mine: list) -> tuple[list | None, list]:
+    """画布的全量列表叠到会话此刻的列表上：只应用画布相对 `base` 改了什么（新增 / 改值 / 删掉的 `(gid, prop)`）。
+
+    回 `(叠好的列表, 新的 canvas_displaced)`；列表为 None = 会话仍是 `base` 那份，原样走全量语义。同一条两边都改过时
+    画布赢（用户后改的那次）；画布改的是广播端时，它不知道的窄端（配色逐柱写的颜色）一并清掉，否则这次修改被盖住
+    看不见。画布账本不知道被它盖掉的别处的值，所以记在 `canvas_displaced`：画布把那一格改回原样（撤销）时还原，
+    不当作删除。那一格在这之间又被别处改过就不还原。"""
+    base_list = patchspec.canonicalize_with_diagnostics(base)[0]
+
+    def key(p: dict) -> tuple[str, str]:
+        return (str(p["gid"]), str(p["prop"]))
+
+    def same(a: dict | None, b: dict | None) -> bool:
+        if a is None or b is None:
+            return a is None and b is None
+        return engine_normalize._same(a["value"], b["value"])  # noqa: SLF001
+
+    was = {key(p): p for p in base_list}
+    now = {key(p): p for p in mine}
+    current = {key(p): p for p in session.patches}
+    removed = set(was) - set(now)
+    changed = {k: p for k, p in now.items() if not same(was.get(k), p)}
+
+    displaced = {key(e): dict(e) for e in session.canvas_displaced}
+    restore: dict[tuple[str, str], dict] = {}
+    for k in sorted(removed | set(changed)):
+        new, entry = now.get(k), displaced.pop(k, None)
+        if entry is not None and same(current.get(k), entry["by"]):
+            if same(new, entry["before"]):
+                restore[k] = entry
+            else:
+                displaced[k] = {**entry, "by": new}
+        elif not same(current.get(k), was.get(k)):
+            displaced[k] = {
+                "gid": k[0],
+                "prop": k[1],
+                "before": was.get(k),
+                "by": new,
+                "prev": current.get(k),
+                "narrow": [],
+            }
+    if not restore and patchspec.patch_hash(base_list) == session.patch_hash():
+        return None, list(displaced.values())
+
+    merged = []
+    for p in session.patches:
+        k = key(p)
+        if k in restore:
+            if restore[k]["prev"] is not None:
+                merged.append(restore[k]["prev"])
+        elif k not in removed:
+            merged.append(changed.get(k, p))
+    have = {key(p) for p in merged}
+
+    def add(p: dict | None) -> None:
+        if p is not None and key(p) not in have:
+            merged.append(p)
+            have.add(key(p))
+
+    for k, p in changed.items():
+        if k not in restore:
+            add(p)
+    for entry in restore.values():
+        add(entry["prev"])
+        for p in entry["narrow"]:
+            add(p)
+
+    pp = _optional_engine("paletteplan")
+    for k, p in changed.items() if pp is not None else ():
+        if k in restore:
+            continue
+        unseen = set(pp.alias_clear_plan(merged, session.manifest, [p])) - set(was)
+        hidden = [q for q in merged if key(q) in unseen]
+        if not hidden:
+            continue
+        entry = displaced.setdefault(
+            k,
+            {
+                "gid": k[0],
+                "prop": k[1],
+                "before": was.get(k),
+                "by": p,
+                "prev": current.get(k),
+                "narrow": [],
+            },
+        )
+        entry["narrow"] = entry["narrow"] + hidden
+        merged = [q for q in merged if key(q) not in unseen]
+    return merged, list(displaced.values())
 
 
 def _take_restored(session: Session) -> bool:
@@ -7735,8 +7945,33 @@ def _drawing_status(ds, key) -> dict | None:
     return ds.status(key) if ds is not None else None
 
 
+def _scene_pager():
+    """能翻页读 `vector_objects` 的引擎模块；旧引擎（没有 `SCENE_PAGING`）→ None。"""
+    ve = _optional_engine("vectoredit") if layout_edit_available() else None
+    return ve if getattr(ve, "SCENE_PAGING", False) else None
+
+
+def layout_scene_paged() -> bool:
+    return _scene_pager() is not None
+
+
+def _scene_revision_check(base_revision: str | None, current: str) -> None:
+    if base_revision is not None and base_revision != current:
+        raise BridgeError(
+            "排版在翻页期间被改过，接着翻会漏掉或重复对象：去掉 offset 与 base_revision，从第一页重新读。",
+            code="layout_changed",
+            revision=current,
+        )
+
+
 def layout_scene(
-    target: str, layout: str, *, canvas_id: str | None = None, select: dict | None = None
+    target: str,
+    layout: str,
+    *,
+    canvas_id: str | None = None,
+    select: dict | None = None,
+    offset: int = 0,
+    base_revision: str | None = None,
 ) -> dict:
     la = require_layout_annotate()
     project, registry = _layout_project(target)
@@ -7747,7 +7982,20 @@ def layout_scene(
     ve = _optional_engine("vectoredit") if layout_edit_available() else None
     reader = ve.read_scene if ve is not None and hasattr(ve, "read_scene") else la.read_scene
     kw = {"select": select} if select is not None else {}
+    if offset:
+        # 先问再发：旧引擎不认识 offset，不能悄悄回第一页冒充下一页
+        require_layout_edit()
+        if _scene_pager() is None:
+            raise BridgeError(
+                "这个 Tavotto 版本还不能分页读取矢量对象：去掉 offset，改用 select 缩小范围；升级 Tavotto 后新开会话即可分页。",
+                code=CAPABILITY_MISSING,
+                capability="layout-scene-paging",
+            )
+        kw["offset"] = offset
     try:
+        if base_revision is not None:
+            # 量子图要起 worker，修订号对不上就别量了；读完还要再核一次（量的期间也可能被改）
+            _scene_revision_check(base_revision, la.open_layout(project, layout).revision)
         out = reader(
             project,
             layout,
@@ -7755,8 +8003,20 @@ def layout_scene(
             canvas_id=canvas_id,
             **kw,
         )
+        if base_revision is not None:
+            # 回包里的修订号是量子图之前加载的那一版；量的期间被改过要看读完这一刻的磁盘
+            _scene_revision_check(base_revision, out["base_revision"])
+            _scene_revision_check(base_revision, la.open_layout(project, layout).revision)
     except la.LayoutError as exc:
         raise BridgeError(str(exc.code), code=exc.code, **exc.detail) from exc
+    total = out.get("vector_objects_total", 0)
+    if offset and offset >= total:
+        raise BridgeError(
+            f"offset={offset} 超出范围：符合条件的矢量对象共 {total} 个，offset 要小于这个数。",
+            code="bad_arguments",
+            field="offset",
+            total=total,
+        )
     out["opened_sessions"] = opened
     return out
 
@@ -10401,19 +10661,124 @@ def versions(
 
 
 # ------------------------------- 项目目标期刊（ADR 0248 第 6 期） ---------------------------------
-# 只翻译：绑定怎么组装、页宽跟哪一栏、写与撤销全在 `engine/projectjournal`（与桌面「选期刊」同源）。
-PROJECT_JOURNAL_MODES = ("status", "set")
+# 只翻译：绑定怎么组装、页宽跟哪一栏、写与撤销全在 `engine/projectjournal`（与桌面「选期刊」同源）；按期刊调整样式的
+# 判据、建样式、写入与撤销在 `engine/journaladjust`（与桌面「按期刊调整样式」同源；总是新建样式，Desk 卡 c-ec90c64989）。
+PROJECT_JOURNAL_MODES = ("status", "set", "adjust_plan", "adjust_apply")
 
 
 def project_journal_available() -> bool:
     """`tavotto_project_journal` 出现在 tools/list 的条件：引擎带 `projectjournal`、期刊库开着、排版读写能力齐全。"""
-    mod = _optional_engine("projectjournal")
+    mod, adjust = _optional_engine("projectjournal"), _optional_engine("journaladjust")
     return (
         layout_annotate_available()
         and journal_catalog_enabled()
         and mod is not None
         and all(hasattr(mod, n) for n in ("status", "set_journal"))
+        and adjust is not None
+        and all(hasattr(adjust, n) for n in ("preview", "apply"))
     )
+
+
+def _journal_manifest_for(project: str, registry, la, opened: list):
+    """`manifest_of(子图)`：带这张子图现有改动渲一次，回 `(manifest, None)` 或 `(None, 原因码)`。"""
+    render_for = _layout_render_for(project, registry, la, opened)
+
+    def manifest_of(panel: dict):
+        _info, why = _panel_script(panel, registry)
+        if why is not None:
+            return None, why
+        got = render_for(panel)
+        if got is None:
+            return None, "open_failed"
+        try:
+            manifest = got[1](panel.get("overrides") or []).get("manifest")
+        except (BridgeError, engine_pool.WorkerError):
+            return None, "render_failed"
+        return (manifest, None) if manifest else (None, "render_failed")
+
+    return manifest_of
+
+
+def _project_journal_adjust(
+    mode, project_path, project, registry, layout, canvas_id, base_revision, echo_digest
+) -> dict:
+    """按期刊调整样式的两步：`adjust_plan` 只读出预览；`adjust_apply` 在用户同意后写。"""
+    from . import nextstep
+
+    ja = _optional_engine("journaladjust")
+    la = require_layout_annotate()
+    replan = {
+        "mode": "adjust_plan",
+        "project_path": project_path,
+        "layout": layout,
+        **({"canvas_id": canvas_id} if canvas_id else {}),
+    }
+    opened: list = []
+    manifest_of = _journal_manifest_for(project, registry, la, opened)
+    try:
+        if mode == "adjust_plan":
+            out = ja.preview(
+                project,
+                layout,
+                manifest_of,
+                canvas_id=canvas_id,
+                base_revision=base_revision,
+            )
+        else:
+            out = ja.apply(
+                project,
+                layout,
+                manifest_of,
+                canvas_id=canvas_id,
+                base_revision=base_revision,
+                echo_digest=echo_digest,
+            )
+    except (la.LayoutError, ja.AdjustError) as exc:
+        extra: dict = {}
+        if exc.code in ("layout_changed", "echo_mismatch"):
+            extra["next"] = nextstep.tool_step(
+                "tavotto_project_journal",
+                replan,
+                "排版或预览已变化：重新出预览，让用户看过新的再确认。",
+            )
+        elif exc.code == "journal_not_set":
+            extra["next"] = nextstep.ask_user(
+                "这张画布还没有目标期刊。要按哪本期刊？（先用 mode=set 设上，再 adjust_plan）"
+            )
+        raise BridgeError(str(exc.code), code=exc.code, **exc.detail, **extra) from exc
+    except engine_profilestore.ProfileStoreError as exc:
+        extra = {}
+        if exc.code == "profile_limit_reached":
+            extra["next"] = nextstep.ask_user(
+                "自定义样式已经满了。请在 Tavotto 里删掉不用的样式后再试。"
+            )
+        raise BridgeError(str(exc), code=exc.code, **extra) from exc
+    out["opened_sessions"] = opened
+    if mode == "adjust_plan":
+        if not out.get("nothing_to_change"):
+            out["status"] = "needs_confirmation"
+            out["confirm_with"] = {
+                **replan,
+                "mode": "adjust_apply",
+                "canvas_id": out["canvas_id"],
+                "base_revision": out["base_revision"],
+                "echo_digest": out["echo_digest"],
+            }
+            out["next"] = nextstep.ask_user(
+                f"是否按「{out['journal']}」的要求调整？将为这张画布新建样式「{out['style_name']}」，可一步撤销。",
+                ["调整", "暂不调整"],
+            )
+    else:
+        _forget_written_bindings(project, layout)
+        out["undo"] = {
+            "tool": "tavotto_layout_annotate_undo",
+            "args": {
+                "project_path": project_path,
+                "layout": layout,
+                "undo_token": out["undo_token"],
+            },
+        }
+    return out
 
 
 def project_journal(
@@ -10424,8 +10789,10 @@ def project_journal(
     journal_id: object = None,
     canvas_id: object = None,
     base_revision: object = None,
+    echo_digest: object = None,
 ) -> dict:
-    """`tavotto_project_journal`：`mode = status`（只读）| `set`（把目标期刊写进排版画布，回 `undo_token`）。"""
+    """`tavotto_project_journal`：`status`（只读）| `set`（把目标期刊写进排版画布）| `adjust_plan` / `adjust_apply`
+    （按期刊调整样式：先出预览，用户同意后新建样式并写入）。写入都回 `undo_token`。"""
     if not project_journal_available():
         raise BridgeError(
             "这个 Tavotto 版本还不能在这里设置项目的目标期刊；升级 Tavotto 后新开会话再试。",
@@ -10440,12 +10807,25 @@ def project_journal(
     for key, val in (("project_path", project_path), ("layout", layout)):
         if not isinstance(val, str) or not val.strip():
             raise BridgeError(f"需要 {key}。", code="bad_arguments")
-    for key, val in (("canvas_id", canvas_id), ("base_revision", base_revision)):
+    for key, val in (
+        ("canvas_id", canvas_id),
+        ("base_revision", base_revision),
+        ("echo_digest", echo_digest),
+    ):
         if val is not None and not isinstance(val, str):
             raise BridgeError(f"{key} 必须是字符串。", code="bad_arguments")
+    if mode == "adjust_apply" and not (base_revision and echo_digest):
+        raise BridgeError(
+            "adjust_apply 要带 adjust_plan 回的 base_revision 与 echo_digest。",
+            code="bad_arguments",
+        )
     if mode == "set" and (not isinstance(journal_id, str) or not journal_id.strip()):
         raise BridgeError("set 需要 journal_id（期刊 id、全名或缩写）。", code="bad_arguments")
-    project, _registry = _layout_project(project_path)
+    project, registry = _layout_project(project_path)
+    if mode.startswith("adjust_"):
+        return _project_journal_adjust(
+            mode, project_path, project, registry, layout, canvas_id, base_revision, echo_digest
+        )
     try:
         if mode == "status":
             return pj.status(project, layout, canvas_id=canvas_id)
@@ -10488,6 +10868,213 @@ def project_journal(
                 "undo_token": out["undo_token"],
             },
         }
+    return out
+
+
+# ------------------------------- 项目概览（ADR 0248 第 9 期，只读） ---------------------------------
+# 只翻译：图的可编辑状态、归组、排版读取与上限全在 `engine/projectoverview`。
+PROJECT_MODES = ("overview",)
+
+
+def project_overview_available() -> bool:
+    """`tavotto_project` 出现在 tools/list 的条件：引擎带 `projectoverview`（旧引擎没有 = 不出现）。"""
+    mod = _optional_engine("projectoverview")
+    return mod is not None and hasattr(mod, "overview") and hasattr(mod, "ProjectOverviewError")
+
+
+def project(
+    *, mode: object, project_path: object, offset: object = None, limit: object = None
+) -> dict:
+    """`tavotto_project`：`mode = overview`。"""
+    if not project_overview_available():
+        raise BridgeError(
+            "这个 Tavotto 版本还不能在这里看项目概览；升级 Tavotto 后新开会话再试。",
+            code="project_overview_unavailable",
+        )
+    if mode not in PROJECT_MODES:
+        raise BridgeError("mode 只能是 overview。", code="bad_arguments")
+    if not isinstance(project_path, str) or not project_path:
+        raise BridgeError("需要 project_path（项目目录）。", code="bad_arguments")
+    real = check_scope(project_path)
+    if not os.path.isdir(real):
+        raise BridgeError(f"不是一个项目目录: {real}", code="not_found")
+    mod = _optional_engine("projectoverview")
+    try:
+        out = mod.overview(real, offset=offset, limit=limit)
+    except mod.ProjectOverviewError as exc:
+        raise BridgeError("参数不对。", code="bad_arguments", **exc.detail) from exc
+    return {"ok": True, "mode": mode, **out}
+
+
+# ------------------------------- 推荐配色开放给宿主（ADR 0248 第 5 期） ---------------------------------
+# 只翻译：目录是 `engine/palettes`，系列判定与计划是 `engine/paletteplan`（前端的同源对），编排在 `engine/palettehost`；
+# 写入就是 `apply_overrides`（锁定元素、修改约定、写回排版子图、落盘都走那一条），不另开一条写路径。
+PALETTE_MODES = ("list", "apply")
+
+
+def palette_available() -> bool:
+    """`tavotto_palette` 出现在 tools/list 的条件：引擎带 `palettehost`（旧引擎的 manifest 也没有配色事实）。"""
+    mod = _optional_engine("palettehost")
+    return mod is not None and all(
+        hasattr(mod, n)
+        for n in ("list_palettes", "plan_apply", "extend_history", "PaletteHostError")
+    )
+
+
+def _bound_canvas_palette(session: Session) -> tuple[object, dict | None, list]:
+    """绑定子图所在画布的 `(colorKeys, 这个面板的样式登记, 它在 paletteOwned 里的登记)`；没绑定 / 读不到就是空。"""
+    binding = getattr(session, "binding", None)
+    la = _optional_engine("layoutannotate") if binding and layout_annotate_available() else None
+    if la is None:
+        return None, None, []
+    try:
+        lay = la.open_layout(session.project, binding["layout"])
+    except la.LayoutError:
+        return None, None, []
+    for canvas, _ref, obj in _iter_panels(la, lay.doc, hidden=True):
+        if obj.get("id") == binding["panel_id"]:
+            style = canvas.get("style")
+            owned = style.get("owned") if isinstance(style, dict) else None
+            mine = (owned or {}).get(f"{obj.get('id')}@{obj.get('fileId')}")
+            marks = [
+                o
+                for o in canvas.get("paletteOwned") or []
+                if isinstance(o, dict) and o.get("panel") == binding["panel_id"]
+            ]
+            return (
+                canvas.get("colorKeys"),
+                mine if isinstance(mine, dict) else None,
+                _clean_palette_owned(marks),
+            )
+    return None, None, []
+
+
+def _palette_error(exc, session_id: str) -> BridgeError:
+    """`PaletteHostError` 的码 → 桥错误（每个码在这里字面出现，`next` 登记在 `nextstep`）。"""
+    code = str(getattr(exc, "code", "") or "")
+    detail = dict(getattr(exc, "detail", {}) or {})
+    if code == "palette_unknown":
+        return BridgeError(
+            "没有这套配色（id 不对，或被安装关掉了）；先用 mode=list 看可用的。",
+            code="palette_unknown",
+            **detail,
+        )
+    if code == "palette_no_series":
+        return BridgeError(
+            "这张图没有能自动上色的数据系列"
+            + ("（有数据型的面，但认不出哪些是系列）。" if detail.get("unidentified") else "。"),
+            code="palette_no_series",
+            **detail,
+        )
+    if code == "palette_too_few_colors":
+        return BridgeError(
+            f"这套配色只有 {detail.get('colors')} 个颜色，这张图要 {detail.get('colors_needed')} 个，"
+            "不循环复用颜色，什么都没改。",
+            code="palette_too_few_colors",
+            **detail,
+        )
+    return BridgeError(f"配色工具出错: {code or 'unknown'}", code="bridge_error")
+
+
+@_synced
+def palette(
+    session_id: str,
+    *,
+    mode: object,
+    palette_id: object = None,
+    user_authorized: object = False,
+) -> dict:
+    """`tavotto_palette`：`mode = list | apply`。
+
+    * `list`：可用配色（按桌面的推荐顺序、带色觉适用性）与这张图可上色的系列。只读。
+    * `apply`：按 `palette_id` 给会话写颜色 override——与手动改色同一条 `apply_overrides`：保留其它修改，
+      手改过的颜色跳过不覆盖，回 `undo`（照抄一次就退回选用前）。"""
+    if not palette_available():
+        raise BridgeError(
+            "这个 Tavotto 版本还不能在这里用推荐配色；升级 Tavotto 后新开会话再试。",
+            code="palette_unavailable",
+        )
+    ph = _optional_engine("palettehost")
+    if mode not in PALETTE_MODES:
+        raise BridgeError(f"mode 只能是 {' / '.join(PALETTE_MODES)}。", code="bad_arguments")
+    if not isinstance(user_authorized, bool):
+        raise BridgeError("user_authorized 必须是 true 或 false。", code="bad_arguments")
+    session = get_session(session_id)
+    if session.manifest is None:
+        raise BridgeError(
+            "会话还没有 manifest（先 apply 一次 override 或重新 open）", code="no_manifest"
+        )
+    table, style_owned, marks = _bound_canvas_palette(session)
+    panel_id = (session.binding or {}).get("panel_id") or ph.SESSION_PANEL
+    kwargs = {
+        "table": table,
+        "style_owned": style_owned,
+        "history": marks + session.palette_owned,
+        "panel_id": panel_id,
+    }
+    head = {"ok": True, "session_id": session.id, "stem": session.stem, "mode": mode}
+    if mode == "list":
+        return {**head, **ph.list_palettes(session.manifest, session.patches, **kwargs)}
+    if not isinstance(palette_id, str) or not palette_id:
+        raise BridgeError("apply 需要 palette_id（mode=list 回的 id）。", code="bad_arguments")
+    before = [dict(p) for p in session.patches]
+    try:
+        plan = ph.plan_apply(session.manifest, session.patches, palette_id, **kwargs)
+    except ph.PaletteHostError as exc:
+        raise _palette_error(exc, session.id) from exc
+    out = {
+        **head,
+        "palette": plan["palette"],
+        "skipped": plan["skipped"],
+        "status": "unchanged",
+        "applied": [],
+        "rejected": [],
+    }
+    if plan.get("canvas_scheme") and plan["canvas_scheme"] != palette_id:
+        out["canvas_scheme"] = plan["canvas_scheme"]
+    if plan["changes"] or plan["removals"]:
+        session.pending_palette_owned = plan["owned"]
+        try:
+            done = apply_overrides(session.id, plan["patches"], user_authorized=user_authorized)
+        finally:
+            session.pending_palette_owned = []
+        rejected = {
+            (r.get("entry") or {}).get("gid"): r
+            for r in done["rejected"]
+            if isinstance(r.get("entry"), dict)
+        }
+        now = {(str(p["gid"]), str(p["prop"])): p["value"] for p in session.patches}
+        changed = [
+            c
+            for c in plan["changes"]
+            if str(now.get((c["gid"], c["prop"]), "")).lower() == str(c["value"]).lower()
+        ]
+        out.update(
+            status="applied",
+            applied=changed,
+            rejected=[{**r["entry"], "reason": r["reason"]} for r in rejected.values()],
+            patch_hash=done["patch_hash"],
+            render_revision=done["render_revision"],
+            warnings=done["warnings"],
+            contract_released=done["contract_released"],
+            # 一次撤销：把这组全量列表原样交回 apply_overrides（全量语义，多写的条自动恢复原值）
+            undo={
+                "tool": "tavotto_apply_overrides",
+                "args": {"session_id": session.id, "patches": before, "summary": True},
+            },
+        )
+        if done.get("layout_written"):
+            out["layout_written"] = done["layout_written"]
+    live = {(str(p["gid"]), str(p["prop"])): p["value"] for p in session.patches}
+    session.palette_owned = ph.extend_history(
+        session.palette_owned,
+        [
+            o
+            for o in plan["owned"]
+            if str(live.get((o["gid"], o["prop"]), "")).lower() == str(o["value"]).lower()
+        ],
+    )
+    _persist(session)
     return out
 
 

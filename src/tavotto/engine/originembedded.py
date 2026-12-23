@@ -35,6 +35,39 @@ class SheetGraph:
             raise OriginFormatError("Ambiguous worksheet graph window")
         return windows[0][2]
 
+    def repack(self, projected):
+        """Move the edited page back into its sheet, preserving sibling sheets and project edits."""
+        directory = opju.preview_directory_header(projected)[2]
+        windows = opju._windows(projected)
+        start, _, name = windows[-1]
+        if (
+            name != self.graph_name()
+            or not start < directory
+            or projected[start : start + 2] != b"\n\x80"
+        ):
+            raise OriginFormatError("Missing edited worksheet graph window")
+        targets = [
+            g for g in sheet_graphs(projected) if (g.book, g.sheet) == (self.book, self.sheet)
+        ]
+        if (
+            len(targets) != 1
+            or targets[0].span[1] >= start
+            or targets[0].graph != self.graph
+            or targets[0].prefix != self.prefix
+        ):
+            raise OriginFormatError("Worksheet graph owner changed during editing")
+        changes = {(start, directory): b""}
+        graph = projected[start + 1 : directory]
+        if graph != self.graph:
+            prefix = bytearray(self.prefix)
+            struct.pack_into("<I", prefix, 40, len(graph))
+            unpacked = prefix + graph
+            if len(unpacked) > _LIMIT:
+                raise OriginFormatError("Edited worksheet graph exceeds the embedded page limit")
+            value = b"".join((_PROPERTY, opju.encode_lz4_property(unpacked), b"\0"))
+            changes[targets[0].span] = opju.encode_varint(len(value)) + value
+        return originpack.assemble(projected, changes)
+
 
 def sheet_graphs(raw, *, windows=None):
     """Resolve a sheet's named property. Ordinary sparklines have a different object descriptor."""

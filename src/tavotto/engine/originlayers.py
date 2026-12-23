@@ -128,6 +128,32 @@ def _remap_gid(gid, owners):
     return owners[axis] + sep + part
 
 
+def previous_captions(layout, scaffold, mode):
+    """Return the affected caption addresses for one generation of archived documents."""
+
+    def pairs(local):
+        changes = dict(local.get("page_template_captions", {}))
+        if mode == "local_layers":
+            changes.update(local.get("cross_layer_captions", {}))
+        if mode != "flat_templates":
+            changes.update(local.get("named_column_captions", {}))
+        return changes
+
+    changes = {}
+    for layer in layout.get("layers", ()):
+        for owner, pair in pairs(layer["layout"]).items():
+            if owner.startswith("text:"):
+                role = "text:" + layer["prefix"] + owner.removeprefix("text:")
+                gid = scaffold["roles"][role]["primary_gid"]
+            else:
+                gid = _remap_gid(owner, layer["owners"])
+            changes[gid] = pair
+    for owner, pair in pairs(layout).items():
+        gid = scaffold["roles"][owner]["primary_gid"] if owner.startswith("text:") else owner
+        changes[gid] = pair
+    return changes
+
+
 def _stored_x_link(raw, layers, endpoints, axes, series, records):
     """Both stored scales must describe the same horizontal projection."""
     parent, child = (layer["axis"] for layer in layers)
@@ -514,3 +540,126 @@ def bound_page(
         binding["legend"] = legends
     chartmodel.validate_binding(binding, model)
     return source, {"model": model, "binding": binding}, edits, sorted(set(diagnostics))
+
+
+def plan_edits(
+    raw,
+    layers,
+    scaffold,
+    baseline,
+    edits,
+    *,
+    hot_manifest,
+    original_manifest,
+    hot_axes,
+    grouped_series_gids=None,
+    text_data_positions=None,
+    title_offsets=None,
+    worksheet_changes,
+    columns,
+    plan,
+):
+    """Resolve every layer against the original offsets before assembling the file once."""
+    changes = dict(worksheet_changes or {})
+    slots = {}
+    remaining = {patch["gid"] for patch in edits}
+    for layer in layers:
+        prefix, layout = layer["prefix"], layer["layout"]
+        owners = {global_gid: local_gid for local_gid, global_gid in layer["owners"].items()}
+        axis_id = prefix + "axis"
+
+        def belongs(key):
+            return key in owners or key.partition(".")[0] in owners
+
+        def local(key):
+            return _remap_gid(key, owners)
+
+        def local_items(items):
+            return [{**item, "gid": local(item["gid"])} for item in items if belongs(item["gid"])]
+
+        def manifest(source):
+            return {"elements": local_items(source["elements"])} if source is not None else None
+
+        def local_role(role):
+            kind, name = role.split(":")
+            return kind + ":" + name.removeprefix(prefix)
+
+        roles = {
+            local_role(role): {"primary_gid": local(info["primary_gid"])}
+            for role, info in scaffold["roles"].items()
+            if belongs(info["primary_gid"])
+        }
+        gid_roles = {
+            local(key): local_role(role)
+            for key, role in scaffold["gid_roles"].items()
+            if belongs(key)
+        }
+        facts = dict(scaffold["facts"]["axes"][axis_id])
+        if "identity_line_gid" in facts:
+            facts["identity_line_gid"] = local(facts["identity_line_gid"])
+        if "power_guide_gids" in facts:
+            facts["power_guide_gids"] = [local(gid) for gid in facts["power_guide_gids"]]
+        if "panel_strip_gids" in hot_axes[axis_id]:
+            facts["panel_strip_gids"] = [
+                local(gid) for gid in hot_axes[axis_id]["panel_strip_gids"]
+            ]
+        for key in ("mean_line_gids", "bound_guide_gids"):
+            if key in facts:
+                facts[key] = {dim: local(gid) for dim, gid in facts[key].items()}
+        if "x_span_gids" in facts:
+            facts["x_span_gids"] = [local(gid) for gid in facts["x_span_gids"]]
+        if "linked_frame_gid" in facts:
+            facts["linked_frame_gid"] = local(facts["linked_frame_gid"])
+        current = local_items(edits)
+        remaining.difference_update(p["gid"] for p in edits if belongs(p["gid"]))
+        cfg = layer["axis"]
+        part, group_slots = plan(
+            raw,
+            layer["fields"],
+            {
+                "roles": roles,
+                "gid_roles": gid_roles,
+                "facts": facts,
+                "manifest": manifest(scaffold["manifest"]),
+            },
+            local_items(baseline),
+            current,
+            columns=columns,
+            title_offsets=title_offsets,
+            text_data_positions={
+                name.removeprefix(prefix): point
+                for name, point in (text_data_positions or {}).items()
+                if name.startswith(prefix)
+            },
+            grouped_series_gids={
+                local_role(role): [local(key) for key in keys]
+                for role, keys in (grouped_series_gids or {}).items()
+                if keys and all(belongs(key) for key in keys)
+            },
+            legend_box=layout.get("legend"),
+            masked_objects=layout.get("masked_objects"),
+            shared_worksheet_changed=bool(worksheet_changes),
+            y_stack=layout.get("y_stack"),
+            grid_frames=layout.get("grid_frames"),
+            grid_scale=layout.get("grid_scale", 1),
+            axis_frames=layout.get("axis_frames", ()),
+            divisor_records=layout.get("divisor_records"),
+            tick_mark_frames=layout.get("tick_mark_frames"),
+            cartesian=layout.get("cartesian"),
+            unshared_tick_styles=layout.get("unshared_tick_styles", ()),
+            auto_minor_ticks=cfg.get("minor_tick_length_ratio", {}),
+            hot_tick_marks=hot_axes[axis_id]["tick_marks"],
+            x_at_y_min=cfg.get("x_axis_at_y_min", False),
+            y_at_x_min=cfg.get("y_axis_at_x_min", False),
+            decimal_axes=cfg.get("decimal_exponents", {}),
+            original_manifest=manifest(original_manifest),
+            hot_manifest=manifest(hot_manifest),
+            source_spine_styles=layout.get("source_spine_styles"),
+        )
+        for mapping, additions in ((changes, part), (slots, group_slots)):
+            if any(key in mapping and mapping[key] != value for key, value in additions.items()):
+                raise opju.OriginFormatError("Conflicting edits to the same native record")
+            mapping.update(additions)
+    if remaining:
+        raise opju.OriginFormatError("Native save is not available for " + min(remaining))
+    return changes, slots

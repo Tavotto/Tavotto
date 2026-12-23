@@ -628,6 +628,13 @@ def _reference_flow(traj: list[dict]) -> dict:
     }
 
 
+def edit_start(corpus: dict, task: dict, project: Path) -> dict:
+    """C 题的起点存档：对象取**项目里已落盘的那份**。重铺一遍只有对象 id 相同，分组 id 是随机的，
+    拿它当起点比，什么都没做也会算成「写过」。"""
+    canvas, names = E.land(corpus, task)
+    return {"canvas": {**canvas, "objects": final_objects(project)}, "names": names}
+
+
 def score_edit(corpus: dict, task: dict, start: dict, final: list[dict], applied: int) -> dict:
     """C 题：从最终排版对象判。`start` = `{"canvas", "names"}`（本次运行落下的起点）。"""
     canvas = start["canvas"]
@@ -747,8 +754,7 @@ def run_task(corpus: dict, task: dict, timeout: int, commit: str) -> dict:
     project, orig_ids = make_project(corpus, task, scratch)
     start = None
     if task["type"] == "C":
-        canvas, names = E.land(corpus, task)  # 与 `make_project` 落的是同一批（对象 id 确定地铸）
-        start = {"canvas": canvas, "names": names}
+        start = edit_start(corpus, task, project)
         (art / "start.json").write_text(
             json.dumps(start, ensure_ascii=False, indent=1) + "\n", encoding="utf-8"
         )

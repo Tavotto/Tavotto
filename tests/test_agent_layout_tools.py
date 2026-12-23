@@ -323,7 +323,7 @@ def test_every_layout_tool_is_loadable_by_a_real_runner(project, agent):
     result = client._meta({"mode": "load", "group": "layout"})  # noqa: SLF001
     assert not result.is_error, result.content
     expected = [s.name for s in C.on_demand_specs("figure_edit") if s.group == "layout"]
-    assert sorted(t.name for t in client.drain()) == sorted(expected) and len(expected) == 12
+    assert sorted(t.name for t in client.drain()) == sorted(expected) and len(expected) == 13
 
 
 def test_the_edit_vocabulary_is_fetched_on_demand(agent):
@@ -435,6 +435,25 @@ def test_the_apps_layout_host_measures_with_a_real_worker(vector_project):  # no
     finally:
         host.close()
     assert not pdf.exists()
+
+
+@pytest.mark.parametrize("code", ["no_script", "export_failed"])
+def test_a_failed_remeasure_drops_the_earlier_pdf(vector_project, monkeypatch, code):  # noqa: F811
+    """同一任务里先量成功、改了脚本 / 数据后再量失败：留着旧 PDF 的话，导出会悄悄交出旧图（#3292）。"""
+    host = m._AgentLayoutHost(m.current_ctx())  # noqa: SLF001
+    panel = {"id": "o_panel001", "fileId": "FigM.pdf"}
+
+    def fail(_panel):
+        raise la.PanelUnavailable(code)
+
+    monkeypatch.setattr(host, "_worker", fail)
+    host.pdfs["o_panel001"] = "earlier.pdf"
+    try:
+        with pytest.raises(la.PanelUnavailable):
+            host.measure(panel, [])
+        assert "o_panel001" not in host.pdfs
+    finally:
+        host.close()
 
 
 def test_item_syntax_is_the_same_text_on_both_routes():
