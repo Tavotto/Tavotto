@@ -205,7 +205,7 @@ print(json.dumps({{"rows_in": len(rows), "rows_out": len(rows), "dropped": []}})
     res, events, *_ = drive(p, turns(script))
     assert res.ok, events[-1]
     got = p.cand.out.read_text(encoding="utf-8").splitlines()
-    assert got[:2] == ["group,m99", "a,99"] and len(got) == 9
+    assert got[:2] == ["group,m99", "a,99.0"] and len(got) == 9
     with pytest.raises(adf.DataSourceError) as exc:
         adf.inspect_data_source(p.raw, None, v2=True)
     assert exc.value.code == "data_too_wide"
