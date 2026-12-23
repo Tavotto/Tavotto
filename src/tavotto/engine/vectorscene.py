@@ -756,6 +756,21 @@ def _curve(it: dict, ctx: _Ctx, name: str, at: tuple | None = None) -> dict:
     return obj
 
 
+def curve_box(it: dict) -> list[float] | None:
+    """`curve` 条目的点按原样（不挪、不缩放）画出来占的框 `[x, y, w, h]`；点写得不对回 None（求解时自会点名）。"""
+    try:
+        pts, closed = scenecurves.clean_points(*_curve_points(it, str(it.get("name"))))
+    except SceneError:
+        return None
+    if len(pts) < 2:
+        return None
+    if len(pts) == 2:
+        (ax, ay, _), (bx, by, _) = pts
+        return [min(ax, bx), min(ay, by), abs(bx - ax), abs(by - ay)]
+    box = fit_path_box([scenecurves.lean(scenecurves.build(pts, closed))], 0.0, (0.0, 0.0))
+    return None if box is None else [box[k] for k in ("x", "y", "w", "h")]
+
+
 def _two_points(it: dict, ctx: _Ctx, name: str, at: tuple | None, pts: list) -> dict:
     """只有两个点的曲线就是一条直线：落成原生直线（箭头对象，缺省两头都没有箭头），好改。旋转直接算进两个端点。"""
     (ax, ay, _), (bx, by, _) = pts
@@ -935,6 +950,8 @@ def _shape(it: dict, ctx: _Ctx, name: str, at: tuple | None = None) -> dict:
             raise SceneError("bad_item", name, "stroke")
         if it["stroke"] is False:
             obj["stroke"] = False
+    # 原生形状本来就有的外观字段，值由字段表核
+    obj.update({k: it[k] for k in ("dash", "fillOpacity", "cornerRadius") if k in it})
     return obj
 
 
@@ -1175,6 +1192,9 @@ ITEM_KEYS = {
         "starRatio",
         "rotationDeg",
         "stroke",
+        "dash",
+        "fillOpacity",
+        "cornerRadius",
         "repeat",
     }
     | _STYLE,

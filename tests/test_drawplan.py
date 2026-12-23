@@ -1,0 +1,556 @@
+"""从零画图：先清单、再分块画、程序拼装、照清单核对（ADR 0223 修订 2026-12-23）。模型一律是桩。"""
+
+from __future__ import annotations
+
+import copy
+import json
+import re
+import threading
+import time
+
+import pytest
+
+from tavotto.engine import (
+    changeplan as cp,
+    drawingreview as dr,
+    drawplan as dp,
+    vectoredit as ve,
+    vectorplan as vp,
+)
+from test_vector_edit_plan import env  # noqa: F401
+
+PAGE = {"w": 180, "h": 120}
+ASK = "画一幅示意图：弯曲的膜上有受体，配体结合后激活胞内的下游蛋白"
+PLAN = {
+    "title": "受体激活",
+    "at_mm": [10, 10],
+    "size_mm": [160, 100],
+    "blocks": [{"name": "场景", "box": [0, 0, 160, 100]}],
+    "parts": [
+        {
+            "name": "膜",
+            "block": "场景",
+            "box": [10, 42, 140, 16],
+            "draw": "弯曲的双层膜",
+            "role": "membrane",
+            "label": "磷脂双分子层",
+        },
+        {
+            "name": "受体",
+            "block": "场景",
+            "box": [74, 36, 12, 28],
+            "draw": "穿过膜",
+            "role": "membrane_protein",
+            "label": "受体",
+        },
+        {
+            "name": "配体",
+            "block": "场景",
+            "box": [76, 14, 8, 8],
+            "draw": "小圆",
+            "role": "soluble",
+            "label": "配体",
+        },
+        {
+            "name": "下游蛋白",
+            "block": "场景",
+            "box": [70, 78, 20, 12],
+            "draw": "椭圆",
+            "role": "organelle",
+            "label": "下游蛋白",
+        },
+    ],
+    "links": [
+        {"from": "配体", "to": "受体", "meaning": "bind", "label": "结合"},
+        {"from": "受体", "to": "下游蛋白", "meaning": "activate", "label": "激活"},
+    ],
+    "notes": [{"text": "胞外", "at": [18, 20]}, {"text": "胞内", "at": [18, 80]}],
+}
+DRAWN = {
+    "膜": [
+        {
+            "kind": "curve",
+            "closed": True,
+            "points": [
+                [10, 46, "corner"], [45, 42], [80, 46], [115, 50], [150, 46, "corner"],
+                [150, 54, "corner"], [115, 58], [80, 54], [45, 50], [10, 54, "corner"],
+            ],
+        },
+        {
+            "kind": "curve",
+            "name": "中线",
+            "points": [[12, 49.7], [45, 46], [80, 50], [115, 54], [148, 50.3]],
+            "stroke": False,
+        },
+        {
+            "kind": "shape",
+            "shape": "ellipse",
+            "size_mm": 2.4,
+            "repeat": {"along": "中线", "count": 40, "side_mm": 4},
+        },
+        {
+            "kind": "shape",
+            "shape": "ellipse",
+            "size_mm": 2.4,
+            "repeat": {"along": "中线", "count": 40, "side_mm": -4},
+        },
+    ],
+    "受体": [{"kind": "shape", "shape": "ellipse", "at": [80, 50], "size_mm": [11, 27]}],
+    "配体": [{"kind": "shape", "shape": "ellipse", "at": [80, 18], "size_mm": 7}],
+    "下游蛋白": [{"kind": "shape", "shape": "ellipse", "at": [80, 84], "size_mm": [20, 12]}],
+}  # fmt: skip
+
+
+def _canvas(objects=()):
+    return {"id": "c_1", "page": PAGE, "objects": list(objects)}
+
+
+def _plan(**over):
+    return dp.check_plan({**copy.deepcopy(PLAN), **over}, PAGE)
+
+
+def _bench(canvas=None):
+    return dp.Bench(canvas or _canvas(), {"instruction": ASK, "confirmed": [], "locale": "zh"})
+
+
+def _drawn(plan, raw=DRAWN):
+    return dp.check_block({"parts": raw}, plan, [p["name"] for p in plan["parts"]], _bench())
+
+
+def _made(plan, drawn):
+    made = dp.assemble(plan, drawn, _bench())
+    return made, ve.propose_memory(_canvas(), made["ops"], context={"instruction": ASK})
+
+
+class Model:
+    """假的模型：第一问回清单，分块问回对应部件；`tamper(names, 第几次, 回包)` 可以改回包或回失败原因。"""
+
+    def __init__(self, monkeypatch, plan=PLAN, drawn=DRAWN, tamper=None):
+        self.asked: list[list[str]] = []
+        self.users: list[str] = []
+        self.plan, self.drawn, self.tamper = plan, drawn, tamper
+        self.lock = threading.Lock()
+        monkeypatch.setattr(
+            cp, "_RESOLVE", lambda *a, **k: ({"model": "m", "auth": "key"}, None, "")
+        )
+        monkeypatch.setattr(cp, "_CALL", self)
+
+    def __call__(self, *, system, user, validate, **kw):
+        m = re.search(r"<draw>\n(.*)\n</draw>", user)
+        with self.lock:
+            self.users.append(user)
+            if m is None:
+                reply = {"plan": self.plan, "ops": [], "unhandled": []}
+            else:
+                names = json.loads(m.group(1))
+                self.asked.append(names)
+                reply = {"parts": {n: self.drawn[n] for n in names if n in self.drawn}}
+                if self.tamper:
+                    reply = self.tamper(names, len(self.asked), reply)
+        if isinstance(reply, str):
+            return cp.ai_structured.StructuredResult(ok=False, reason=reply)
+        try:
+            return cp.ai_structured.StructuredResult(ok=True, value=validate(copy.deepcopy(reply)))
+        except ValueError:
+            return cp.ai_structured.StructuredResult(ok=False, reason="invalid_output")
+
+
+# ------------------------------------------------------------------ 清单
+def test_plan_is_cleaned_not_refused():
+    plan = dp.check_plan(
+        {
+            "size_mm": [999, 999],
+            "blocks": [
+                {"name": "A", "box": [0, 0, 60, 60]},
+                {"name": "空", "box": [0, 70, 50, 40]},
+            ],
+            "parts": [
+                {
+                    "name": "x",
+                    "block": "没有这块",
+                    "box": [5, 5, 10, 10],
+                    "role": "乱写",
+                    "count": 12,
+                },
+                {"name": "x", "box": [20, 5, 900, 10], "label": "第二个"},
+                {"name": "坏框", "box": [1, 2, 0, 4]},
+                "不是对象",
+            ],
+            "links": [
+                {"from": "x", "to": "第二个", "meaning": "没见过"},
+                {"from": "x", "to": "不存在"},
+                {"from": "x", "to": "x"},
+            ],
+        },
+        PAGE,
+    )
+    assert plan["size"] == [180, 120] and plan["at"] == [0, 0]
+    assert [p["name"] for p in plan["parts"]] == ["x", "x-2"]
+    assert {p["block"] for p in plan["parts"]} == {"A"} and [b["name"] for b in plan["blocks"]] == [
+        "A"
+    ]
+    assert plan["parts"][0]["role"] == "soluble" and plan["parts"][1]["box"][2] == 160  # 夹回图框
+    assert [(k["from"], k["to"], k["meaning"]) for k in plan["links"]] == [("x", "x-2", "move")]
+    assert {"from": "x", "to": "不存在"} in plan["lost_links"]
+
+
+@pytest.mark.parametrize("raw", [None, [], {}, {"parts": []}, {"parts": [{"name": "a"}]}])
+def test_plan_without_a_usable_part_is_refused(raw):
+    with pytest.raises(ValueError):
+        dp.check_plan(raw, PAGE)
+
+
+# ------------------------------------------------------------------ 拼装：标签、关系照清单来
+def test_everything_on_the_list_lands_and_reads_near_its_part():
+    plan = _plan()
+    drawn, bad = _drawn(plan)
+    assert bad == {}
+    made, res = _made(plan, drawn)
+    assert made["found"] == [] and made["lost"] == []
+    assert res["failed"] == []  # 没有字压在图形上
+    texts = {o["text"] for o in res["changed"] if o["type"] == "text"}
+    assert texts == {"磷脂双分子层", "受体", "配体", "下游蛋白", "结合", "激活", "胞外", "胞内"}
+    assert len(res["item_ids"]["膜·3"]) == 40
+
+
+def test_links_follow_the_part_when_it_moves():
+    plan = _plan()
+    made, res = _made(plan, _drawn(plan)[0])
+    after = {**_canvas(), "objects": res["objects"]}
+    ids = res["item_ids"]
+    [arrow] = ids["受体→下游蛋白·activate"]
+    was = next(o for o in res["objects"] if o["id"] == arrow)
+    moved = ve.propose_memory(after, [{"op": "move", "id": ids["下游蛋白"][0], "by_mm": [15, 0]}])
+    now = next(o for o in moved["objects"] if o["id"] == arrow)
+    assert now["w"] > was["w"] + 5
+
+
+def test_blank_space_is_trimmed():
+    plan = _plan(
+        parts=[{"name": "a", "box": [60, 40, 20, 10]}, {"name": "b", "box": [100, 40, 20, 10]}],
+        links=[],
+        notes=[],
+    )
+    frame, _items = dp.build(plan, {})
+    assert frame["size_mm"] == [70, 20]
+    # 收紧之后仍在原来那块地方的中间
+    assert frame["at_mm"] == [10 + 45, 10 + 40]
+
+
+def test_steps_are_joined_by_arrows_in_the_gap_between_blocks():
+    plan = _plan(
+        blocks=[
+            {"name": "一", "box": [0, 0, 60, 60], "heading": "① 内陷"},
+            {"name": "二", "box": [80, 0, 60, 60], "heading": "② 脱离"},
+        ],
+        parts=[
+            {"name": "a", "block": "一", "box": [10, 20, 40, 30]},
+            {"name": "b", "block": "二", "box": [90, 20, 40, 30]},
+        ],
+        links=[{"from": "一", "to": "二", "meaning": "become"}],
+        notes=[],
+    )
+    made, res = _made(plan, {})
+    by_id = {o["id"]: o for o in res["objects"]}
+    [arrow] = [by_id[i] for i in res["item_ids"]["一→二·become"]]
+    frame = by_id[res["item_ids"][f"{dp.FRAME}__box"][0]]
+    left = plan["at"][0] + 60 - (0 if frame["w"] else 0)
+    assert 6 <= arrow["w"] <= 14 and arrow["h"] < 0.1 and arrow["x"] >= left - 0.1
+    heads = {o["text"]: o for o in res["objects"] if o["type"] == "text"}
+    assert set(heads) == {"① 内陷", "② 脱离"}
+
+
+@pytest.mark.parametrize(
+    "a, b, want",
+    [
+        ([0, 0, 10, 10], [30, 0, 10, 10], ("e", "w")),
+        ([30, 0, 10, 10], [0, 0, 10, 10], ("w", "e")),
+        ([0, 0, 10, 10], [2, 40, 10, 10], ("s", "n")),
+        ([0, 0, 40, 40], [28, 15, 8, 8], ("e", "e")),  # 从外缘进到里面的东西
+        ([28, 15, 8, 8], [0, 0, 40, 40], ("e", "e")),
+    ],
+)
+def test_link_sides(a, b, want):
+    assert dp._sides(a, b) == want
+
+
+def test_a_link_takes_the_side_that_does_not_cross_other_parts():
+    receptor, membrane, target = [74, 36, 12, 28], [10, 42, 140, 16], [30, 78, 20, 12]
+    assert dp._sides(receptor, target) == ("w", "e")  # 只看相对位置会贴着膜走
+    assert dp._route(receptor, target, [membrane])[0] == "s"
+    assert dp._route(receptor, target, []) == ("w", "e")
+
+
+def test_a_crowded_figure_is_still_one_step():
+    parts = [
+        {"name": f"p{k}", "box": [2 + 9 * (k % 17), 2 + 9 * (k // 17), 6, 6]} for k in range(100)
+    ]
+    plan = _plan(parts=parts, notes=[], links=[{"from": "p0", "to": "p99", "meaning": "link"}])
+    made, res = _made(plan, {p["name"]: dp._stand_in(p) for p in plan["parts"]})
+    assert made["found"] == [] and res["failed"] == []
+    assert len(res["item_ids"]) == 102
+
+
+# ------------------------------------------------------------------ 写错的只丢那一条
+def test_one_bad_item_costs_only_itself():
+    plan = _plan()
+    raw = {
+        **DRAWN,
+        "受体": [
+            *DRAWN["受体"],
+            {"kind": "shape", "shape": "没有这种", "at": [80, 40], "size_mm": 3},
+        ],
+    }
+    drawn, bad = _drawn(plan, raw)
+    assert set(bad) == {"受体"} and len(drawn["受体"]) == 1
+    assert _made(plan, drawn)[0]["found"] == []
+
+
+def test_dropped_main_item_hands_its_name_to_the_next():
+    plan = _plan()
+    raw = {
+        **DRAWN,
+        "受体": [
+            {"kind": "shape", "shape": "没有这种", "at": [80, 40], "size_mm": 3},
+            *DRAWN["受体"],
+        ],
+    }
+    drawn, _bad = _drawn(plan, raw)
+    assert [it["name"] for it in drawn["受体"]] == ["受体"]
+    assert _made(plan, drawn)[0]["found"] == []  # 连线仍接得上
+
+
+def test_part_drawn_in_the_wrong_place_is_reported():
+    raw = {**DRAWN, "配体": [{"kind": "shape", "shape": "ellipse", "at": [20, 80], "size_mm": 7}]}
+    drawn, bad = _drawn(_plan(), raw)
+    assert "位置或大小不对" in bad["配体"][0] and "配体" in drawn
+
+
+def test_missing_part_is_held_by_a_simple_shape_and_said():
+    plan = _plan()
+    drawn, bad = _drawn(plan, {k: v for k, v in DRAWN.items() if k != "下游蛋白"})
+    assert bad == {"下游蛋白": ["没有画"]}
+    made, res = _made(plan, drawn)
+    assert [(f["kind"], f["item"]) for f in made["found"]] == [("part", "下游蛋白")]
+    assert res["item_ids"]["受体→下游蛋白·activate"]
+    assert dp.unhandled(plan, made["found"], "zh-CN") == [
+        {"reason": "「下游蛋白」暂以简单形状代替"}
+    ]
+    assert dp.unhandled(plan, made["found"], "ja")[0]["reason"].endswith("for now")
+
+
+def test_wrong_count_is_a_finding():
+    plan = _plan(parts=[{"name": "颗粒", "box": [10, 10, 60, 40], "count": 30}], links=[], notes=[])
+    dots = {"kind": "shape", "shape": "ellipse", "at": [40, 30], "size_mm": 2}
+    few, _bad = _drawn(plan, {"颗粒": [{**dots, "repeat": {"cols": 4, "rows": 2, "gap_mm": 10}}]})
+    assert [f["kind"] for f in _made(plan, few)[0]["found"]] == ["count"]
+    many, _bad = _drawn(plan, {"颗粒": [{**dots, "repeat": {"cols": 6, "rows": 5, "gap_mm": 6}}]})
+    assert _made(plan, many)[0]["found"] == []
+
+
+# ------------------------------------------------------------------ 与模型的往返
+def test_whole_figure_goes_plan_then_blocks(monkeypatch):
+    model = Model(monkeypatch)
+    out = cp.ask_vector_edits(ASK, _canvas())
+    assert model.asked == [["膜", "受体", "配体", "下游蛋白"]] and len(model.users) == 2
+    assert out["unhandled"] == [] and out["drawing"]["found"] == []
+    assert vp.plan(_canvas(), out["ops"], context={"instruction": ASK})["ok"]
+
+
+def test_small_edits_still_answer_with_ops_in_one_call(fake_ops):
+    out = cp.ask_vector_edits("把字号改成 10", vp.check_canvas(_canvas()))
+    assert out["ops"] == [] and "drawing" not in out and len(fake_ops) == 1
+
+
+@pytest.fixture
+def fake_ops(monkeypatch):
+    seen = []
+
+    def call(*, user, validate, **kw):
+        seen.append(user)
+        return cp.ai_structured.StructuredResult(
+            ok=True, value=validate({"ops": [], "unhandled": []})
+        )
+
+    monkeypatch.setattr(cp, "_RESOLVE", lambda *a, **k: ({"model": "m", "auth": "key"}, None, ""))
+    monkeypatch.setattr(cp, "_CALL", call)
+    return seen
+
+
+def test_too_long_for_one_answer_is_split_in_half(monkeypatch):
+    model = Model(monkeypatch, tamper=lambda who, n, r: "over_budget" if len(who) > 2 else r)
+    out = cp.ask_vector_edits(ASK, _canvas())
+    assert model.asked == [["膜", "受体", "配体", "下游蛋白"], ["膜", "受体"], ["配体", "下游蛋白"]]
+    assert out["drawing"]["found"] == []
+
+
+def test_a_dropped_connection_is_tried_again(monkeypatch):
+    model = Model(monkeypatch, tamper=lambda who, n, r: "transport" if n == 1 else r)
+    assert cp.ask_vector_edits(ASK, _canvas())["drawing"]["found"] == []
+    assert len(model.asked) == 2
+
+
+def test_out_of_quota_is_not_tried_again(monkeypatch):
+    model = Model(monkeypatch, tamper=lambda who, n, r: "quota")
+    with pytest.raises(cp.PlanFailure) as err:
+        cp.ask_vector_edits(ASK, _canvas())
+    assert err.value.code == "change_plan_model_quota" and len(model.asked) == 1
+
+
+def test_only_the_bad_part_is_asked_again(monkeypatch):
+    def tamper(who, n, reply):
+        if n == 1:
+            reply["parts"]["受体"] = [
+                {"kind": "shape", "shape": "没有这种", "at": [80, 50], "size_mm": 5}
+            ]
+        return reply
+
+    model = Model(monkeypatch, tamper=tamper)
+    out = cp.ask_vector_edits(ASK, _canvas())
+    assert model.asked[1] == ["受体"] and "原写法" not in model.users[1]
+    assert out["drawing"]["found"] == []
+
+
+def test_one_failed_block_does_not_sink_the_others(monkeypatch):
+    plan = copy.deepcopy(PLAN)
+    plan["blocks"] = [
+        {"name": "上", "box": [0, 0, 160, 65]},
+        {"name": "下", "box": [0, 66, 160, 34]},
+    ]
+    for p in plan["parts"]:
+        p["block"] = "下" if p["name"] == "下游蛋白" else "上"
+    Model(monkeypatch, plan=plan, tamper=lambda who, n, r: "timeout" if "下游蛋白" in who else r)
+    out = cp.ask_vector_edits(ASK, _canvas(), locale="zh-CN")
+    assert out["ops"] and out["unhandled"] == [{"reason": "「下游蛋白」暂以简单形状代替"}]
+
+
+def test_cancelled_run_stops_asking(monkeypatch):
+    model = Model(monkeypatch)
+    with pytest.raises(cp.PlanFailure):
+        cp.ask_vector_edits(ASK, _canvas(), stopped=lambda: len(model.users) >= 1)
+    assert model.asked == []
+
+
+# ------------------------------------------------------------------ 看图修正只重画点名的部件
+def _revised(monkeypatch, reply):
+    Model(monkeypatch)
+    first = cp.ask_vector_edits(ASK, _canvas())
+    monkeypatch.setattr(
+        cp,
+        "_CALL",
+        lambda *, validate, **kw: cp.ai_structured.StructuredResult(ok=True, value=validate(reply)),
+    )
+    return first, cp.revise_drawing(first["drawing"], first, ASK, _canvas())
+
+
+def test_revision_redraws_named_parts_and_relays_labels(monkeypatch):
+    new = [{"kind": "shape", "shape": "rect", "at": [40, 84], "size_mm": [20, 12]}]
+    first, got = _revised(
+        monkeypatch, {"parts": {"下游蛋白": new}, "boxes": {"下游蛋白": [30, 78, 20, 12]}}
+    )
+    assert got["ops"] != first["ops"] and got["drawing"]["found"] == []
+    assert got["drawing"]["drawn"]["膜"] == first["drawing"]["drawn"]["膜"]
+
+
+@pytest.mark.parametrize(
+    "reply",
+    [
+        {"parts": {}},
+        {"parts": {}, "boxes": {"受体": [0, 0, 12, 28]}},  # 只挪框、没重画
+        {"parts": {"受体": [{"kind": "shape", "shape": "没有这种", "at": [1, 1], "size_mm": 3}]}},
+    ],
+)
+def test_revision_with_nothing_usable_keeps_the_first_version(monkeypatch, reply):
+    first, got = _revised(monkeypatch, reply)
+    assert got is first
+
+
+# ------------------------------------------------------------------ 错误没点名条目时也只丢那一条
+@pytest.mark.parametrize(
+    "wrong",
+    [
+        {"role": "没有这个角色"},
+        {"fill": "不是颜色"},
+        {"style": {"fill": {"ref": "没有这个变量"}}},
+        {"strokePt": 900},
+        {"zz": 1},
+    ],
+)
+def test_unnamed_errors_are_traced_to_the_item(wrong):
+    plan = _plan()
+    spot = {"kind": "shape", "shape": "rect", "at": [80, 40], "size_mm": 3}
+    raw = {
+        **DRAWN,
+        "受体": [*DRAWN["受体"], {**spot, **wrong}, {**spot, "dash": "dashed", "fillOpacity": 0.5}],
+    }
+    drawn, bad = _drawn(plan, raw)
+    assert [it["name"] for it in drawn["受体"]] == ["受体", "受体·3"] and set(bad) == {"受体"}
+
+
+# ------------------------------------------------------------------ 从接口走一遍：清单 → 分块画 → 看图修正
+def test_endpoint_draws_looks_and_redraws_one_part(env, monkeypatch):  # noqa: F811
+    client = env[1]
+    calls: list[tuple[str, int]] = []
+    new = [{"kind": "shape", "shape": "rect", "at": [80, 84], "size_mm": [20, 12]}]
+
+    def call(*, user, validate, images=None, **kw):
+        if "<revise>" in user:
+            step, reply = "look", {"parts": {"下游蛋白": new}}
+        elif "<draw>" in user:
+            step, reply = "draw", {"parts": DRAWN}
+        else:
+            step, reply = "plan", {"plan": PLAN, "ops": []}
+        calls.append((step, len(images or [])))
+        return cp.ai_structured.StructuredResult(ok=True, value=validate(copy.deepcopy(reply)))
+
+    monkeypatch.setattr(cp, "_RESOLVE", lambda *a, **k: ({"model": "m", "auth": "key"}, None, ""))
+    monkeypatch.setattr(cp, "_CALL", call)
+    monkeypatch.setattr(dr, "unfaithful_reason", lambda _objs: None)
+    r = client.post("/api/vector-edit/plan", json={"canvas": _canvas(), "instruction": ASK})
+    pid = r.get_json()["plan_id"]
+    for _ in range(400):
+        out = client.get(f"/api/vector-edit/plan/{pid}").get_json()
+        if out["state"] != "running":
+            break
+        time.sleep(0.05)
+    assert out["state"] == "ready", out
+    plan = out["plan"]
+    assert [c[0] for c in calls] == ["plan", "draw", "look"] and plan["ok"]
+    assert plan["review"]["version"] == "revised" and plan["unhandled"] == []
+    assert "drawing" not in plan and "item_ids" not in plan  # 内部的清单不外传
+    assert any(o.get("shape") == "rect" and o["w"] == 20 for o in plan["objects"])
+    # 卡上重算用的是同一份补丁：原样发回去仍然落得下
+    again = client.post(
+        "/api/vector-edit/plan",
+        json={"canvas": _canvas(), "ops": plan["ops"], "instruction_text": ASK},
+    ).get_json()
+    assert again["ok"] and [o["id"] for o in again["objects"]] == [o["id"] for o in plan["objects"]]
+
+
+def test_a_label_for_a_batch_may_sit_inside_the_container_around_it():
+    plan = _plan(
+        parts=[
+            {"name": "溶酶体", "box": [40, 20, 60, 50], "role": "organelle"},
+            {"name": "酶", "box": [58, 36, 24, 16], "role": "accent", "label": "水解酶"},
+        ],
+        links=[],
+        notes=[],
+    )
+    dots = {"kind": "shape", "shape": "ellipse", "at": [70, 44], "size_mm": 3}
+    drawn, bad = _drawn(
+        plan,
+        {
+            "溶酶体": [{"kind": "shape", "shape": "ellipse", "at": [70, 45], "size_mm": [60, 50]}],
+            "酶": [{**dots, "repeat": {"cols": 4, "rows": 3, "gap_mm": 4}}],
+        },
+    )
+    made, res = _made(plan, drawn)
+    assert bad == {} and made["found"] == [] and res["failed"] == []
+
+
+def test_a_membrane_label_stays_next_to_the_line():
+    line = [{"kind": "curve", "points": [[10, 40], [40, 60], [70, 40]]}]
+    part = {"name": "膜", "box": [10, 40, 60, 20]}
+    assert dp._label_sides(part, line, set())[:3] == ["in", "n", "s"]
+    assert dp._label_sides(part, line, {"n"})[1] == "s"
+    assert dp._label_sides({"name": "a", "box": [0, 0, 10, 10]}, [], {"e"})[1] == "n"

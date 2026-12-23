@@ -5,6 +5,8 @@ from __future__ import annotations
 import copy
 from pathlib import Path
 
+import pytest
+
 from tavotto.engine import (
     agentobjects,
     layoutarrangeapply,
@@ -440,7 +442,9 @@ def test_add_size_caps_are_12_for_annotations_and_80_with_a_frame():
         text(i, _anc("egf", "nw", (1 + 3 * i, 1)), attach="nw", frame="egf") for i in range(80)
     ]
     assert "at most" not in str(_plan(FRAME, *inside[:79]).get("errors"))
-    assert _plan(FRAME, *inside)["errors"][0]["field"] == "items: at most 80 per add"
+    with pytest.raises(ve.EditError) as over:
+        ve.apply_ops([], [_add(FRAME, *inside)], page={"w": 180, "h": 120})
+    assert over.value.field == "items: at most 80 per add"
 
 
 def test_frame_names_may_not_end_with_the_host_suffix():

@@ -34,6 +34,7 @@ import shutil
 import threading
 import time
 from collections.abc import Callable
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -43,6 +44,7 @@ from . import (
     answerblocks,
     answerfacts,
     config,
+    drawplan,
     figure_facts as facts_mod,
     figureverify,
     interference,
@@ -284,6 +286,10 @@ MODEL_MAX_INPUT_CHARS = 48_000
 #: `over_budget output`，用时 54–62 s）。上限放宽后按那时的速度（约 100 token/s）90 s 写不完，时限跟着放宽；小改动照旧写完就回
 VECTOR_MAX_OUTPUT_TOKENS = 16_000
 VECTOR_TIMEOUT_S = 240.0
+#: 从零画图（`drawplan`）分块画时同时问几块：再多容易撞上服务商的并发限制
+DRAW_PARALLEL = 3
+#: 一块没画成时值得再问一次的失败（连不上、超时、答非所问）；没额度、没授权再问也一样
+DRAW_RETRY_CODES = frozenset({"change_plan_model_failed", "change_plan_model_timeout"})
 #: 框的最大条数（每个方案、每侧）
 MAX_BOXES = 200
 
@@ -3923,6 +3929,7 @@ def ask_vector_edits(
     images_sent: list | None = None,
     images_unseen: list | None = None,
     reference: bool = False,
+    stopped: Callable[[], bool] | None = None,
 ) -> dict:
     """改图助手改 / 加画布矢量对象（ADR 0212 第 6 期、0208 第 ③ 期）：问一次模型 → `{ops, unhandled, unmeasured, scene_fingerprint}`
     （ops 已逐条过 `apply_ops` 干跑，不合格的进 `unhandled`）；失败抛 `PlanFailure(稳定码)`。`canvas` 是前端给的内存画布，不读盘。
@@ -3930,23 +3937,32 @@ def ask_vector_edits(
     `review` / `images` / `images_sent`：画-看-改闭环的「看图修正」那一轮（`drawingreview`，ADR 0223 §3.6）：`review` 是接在用户内容后的一段
     （第一版补丁 + 核对事实）、`images` 是改后画布的截图；语义见 `_structured`。不给 = 与以前逐字相同。
     `reference`（ADR 0223 §四，参考图复刻）：这次附了参考图（`images` 里就是它；第二轮是「参考图 | 改后截图」对照图）——提示词多一段「先写结构清单 `outline`」的说明，
-    回包多 `outline` / `coverage`（形状核对过的；写得不对只丢掉那一项，不拖垮整个方案）。"""
+    回包多 `outline` / `coverage`（形状核对过的；写得不对只丢掉那一项，不拖垮整个方案）。
+    要从零画一整张图时（普通指令的第一轮），模型先只交清单，接着分块画再拼起来（`_draw_whole`），回包多 `drawing`（清单与画法，`revise_drawing` 用）；
+    `stopped`：用户取消了没有，分块画的几次请求之间看一眼，取消了就不再花用户的调用。"""
+    whole = review is None and not reference and not images
+    offer = drawplan.offer_block() if whole else ""
     if measured is None and measure is not None:
         measured = vectorplan.measure_scene(canvas, measure)
     system, user, unlisted = vectorplan.build_prompt(
         instruction,
         canvas,
         selected,
-        max_chars=MODEL_MAX_INPUT_CHARS,
+        max_chars=MODEL_MAX_INPUT_CHARS - len(offer),
         locale=locale,
         measured=measured,
     )
+    # 选中的对象太多、提示已经写满时不再加这一段：那是改图，不是从零画
+    if whole and len(system) + len(user) + len(offer) < MODEL_MAX_INPUT_CHARS:
+        user = f"{user}\n{offer}"
     if reference and not review:
         user = f"{user}\n{vectorplan.reference_block()}"
     if review:
         user = f"{user}\n{review}"
 
     def validate(obj):
+        if whole and isinstance(obj, dict) and obj.get("plan") and not obj.get("ops"):
+            return {"plan": drawplan.check_plan(obj["plan"], canvas.get("page"))}
         return _validate_vector_ops(
             obj, canvas, instruction, measure, locale, reference, selected, unlisted
         )
@@ -3962,6 +3978,8 @@ def ask_vector_edits(
         images_sent=images_sent,
         images_unseen=images_unseen,
     )
+    if "plan" in out:
+        return _draw_whole(out["plan"], canvas, instruction, selection, locale, stopped)
     # 补丁写错形状（字段名、值的写法、条目键、id）被丢掉的：把丢掉的原写法与原因发回去，请模型改正后重给一次（只在第一轮、
     # 不带图时；看图修正那轮与参考图复刻不再加问）。新的一版「改写法能过的错」更少、收下的操作不更少才换上；再问失败照用第一版
     rejected = vectorplan.repairable(out.get("unhandled") or [])
@@ -3986,6 +4004,178 @@ def ask_vector_edits(
             ):
                 out = again
     return out
+
+
+def _stop_if(stopped: Callable[[], bool] | None) -> None:
+    if stopped is not None and stopped():
+        raise PlanFailure("change_plan_failed", "cancelled")
+
+
+def _draw_parts(
+    plan: dict,
+    names: list[str],
+    instruction: str,
+    selection: dict | None,
+    bench: drawplan.Bench,
+    stopped: Callable[[], bool] | None,
+) -> dict[str, list]:
+    """画这几个部件 → `部件名 → 条目`。写不完就对半拆开各画各的；写法不对的带着原因再问一次，取更好的那版。"""
+
+    def ask(who: list[str], repair: str = "") -> tuple[dict, dict]:
+        _stop_if(stopped)
+        got = _structured(
+            drawplan.block_system(),
+            drawplan.block_prompt(plan, who, instruction, repair),
+            lambda obj: dict(zip(("drawn", "bad"), drawplan.check_block(obj, plan, who, bench))),
+            selection,
+            max_output_tokens=VECTOR_MAX_OUTPUT_TOKENS,
+            timeout_s=VECTOR_TIMEOUT_S,
+        )
+        return got["drawn"], got["bad"]
+
+    try:
+        try:
+            drawn, bad = ask(names)
+        except PlanFailure as exc:
+            if exc.code not in DRAW_RETRY_CODES:
+                raise
+            drawn, bad = ask(names)
+    except PlanFailure as exc:
+        if exc.code != "change_plan_too_large" or len(names) < 2:
+            raise
+        half = (len(names) + 1) // 2
+        return {
+            **_draw_parts(plan, names[:half], instruction, selection, bench, stopped),
+            **_draw_parts(plan, names[half:], instruction, selection, bench, stopped),
+        }
+    if bad:
+        try:
+            again, still = ask(list(bad), drawplan.repair_text(bad, drawn))
+        except PlanFailure as exc:
+            LOG.info("分块画图改正那次没有回来，用第一版: %s", exc.code)
+        else:
+            # 逐个部件比：新的一版问题更少才换
+            for name, why in bad.items():
+                if name in again and len(still.get(name, [])) < len(why):
+                    drawn[name] = again[name]
+    return drawn
+
+
+def _draw_whole(
+    plan: dict,
+    canvas: dict,
+    instruction: str,
+    selection: dict | None,
+    locale: str | None,
+    stopped: Callable[[], bool] | None,
+) -> dict:
+    """照清单分块画（几块并行）、拼成一份补丁 → 与 `ask_vector_edits` 同形的回包。
+
+    个别块没画成时用简单形状占位、在 `unhandled` 里说明；**一块都没画成**才抛出第一个失败原因。"""
+    bench = _draw_bench(canvas, instruction, locale)
+
+    def one(block: dict) -> dict[str, list] | PlanFailure:
+        names = [p["name"] for p in drawplan.parts_of(plan, block["name"])]
+        try:
+            return _draw_parts(
+                plan, names, instruction, selection, drawplan.Bench(None, None), stopped
+            )
+        except PlanFailure as exc:
+            LOG.info("分块画图：有一块没画成: %s %s", exc.code, exc.detail)
+            return exc
+
+    with ThreadPoolExecutor(max_workers=DRAW_PARALLEL, thread_name_prefix="draw") as pool:
+        got = list(pool.map(one, plan["blocks"]))
+    _stop_if(stopped)
+    drawn = {k: v for r in got if isinstance(r, dict) for k, v in r.items()}
+    if not drawn:
+        raise next((r for r in got if isinstance(r, PlanFailure)), None) or PlanFailure(
+            "change_plan_model_failed", "nothing drawn"
+        )
+    return _drawing_proposal(plan, drawn, bench, canvas, instruction, locale)
+
+
+def _draw_bench(canvas: dict, instruction: str, locale: str | None) -> drawplan.Bench:
+    return drawplan.Bench(canvas, vectorplan.plan_context(instruction, None, locale))
+
+
+def _drawing_proposal(
+    plan: dict,
+    drawn: dict[str, list],
+    bench: drawplan.Bench,
+    canvas: dict,
+    instruction: str,
+    locale: str | None,
+) -> dict:
+    made = drawplan.assemble(plan, drawn, bench)
+    if made is None:
+        raise PlanFailure("change_plan_model_failed", "drawing does not fit together")
+    return {
+        "ops": made["ops"],  # 拼装时已在真画布上干跑过
+        "unhandled": drawplan.unhandled(plan, made["found"], locale),
+        "unmeasured": {},
+        "scene_fingerprint": made["scene_fingerprint"],
+        "drawing": {"plan": plan, "drawn": made["drawn"], "found": made["found"]},
+    }
+
+
+def revise_drawing(
+    drawing: dict,
+    first: dict,
+    instruction: str,
+    canvas: dict,
+    selection: dict | None = None,
+    locale: str | None = None,
+    images: list | None = None,
+    images_sent: list | None = None,
+) -> dict:
+    """分块画出来的图的「看图修正」：只请模型重画点名的部件，再照（可能挪过框的）清单重新拼。
+
+    `first` 是第一版回包；模型觉得都合适、或改完清单核对反而更差，原样还回 `first`。失败抛 `PlanFailure`（调用方用第一版）。"""
+    plan, drawn = drawing["plan"], drawing["drawn"]
+    names = [p["name"] for p in plan["parts"]]
+
+    def validate(obj):
+        if not isinstance(obj, dict) or not isinstance(obj.get("parts", {}), dict):
+            raise ValueError("revise shape")
+        moved = drawplan.moved_plan(plan, obj.get("boxes"))
+        who = [n for n in names if n in (obj.get("parts") or {})]
+        redrawn, bad = drawplan.check_block(
+            {"parts": obj.get("parts") or {}}, moved, who, drawplan.Bench(None, None)
+        )
+        # 只挪了框却没有照新框重画的：不挪；有写错的部件留第一版
+        redrawn = {n: v for n, v in redrawn.items() if n not in bad}
+        for new, old in zip(moved["parts"], plan["parts"]):
+            if new["name"] not in redrawn:
+                new["box"] = old["box"]
+        return {"plan": moved, "redrawn": redrawn}
+
+    got = _structured(
+        drawplan.block_system(),
+        drawplan.block_prompt(
+            plan,
+            names,
+            instruction,
+            drawplan.revise_block(plan, drawn, drawing["found"], bool(images)),
+        ),
+        validate,
+        selection,
+        max_output_tokens=VECTOR_MAX_OUTPUT_TOKENS,
+        timeout_s=VECTOR_TIMEOUT_S,
+        images=images,
+        images_sent=images_sent,
+    )
+    if not got["redrawn"]:
+        return first
+    new = _drawing_proposal(
+        got["plan"],
+        {**drawn, **got["redrawn"]},
+        _draw_bench(canvas, instruction, locale),
+        canvas,
+        instruction,
+        locale,
+    )
+    return first if len(new["drawing"]["found"]) > len(drawing["found"]) else new
 
 
 def ask_layout_arrange(

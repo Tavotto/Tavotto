@@ -665,6 +665,8 @@ class _State:
         self.echo: list[str] = []
         self.budgets = agentobjects.table()["budgets"]
         self.minted: set[str] = set()
+        #: `add` 的条目名 → 落成的对象 id（批量重复是整批）：分块画图核对清单用（`drawplan`），只在内存路径给
+        self.item_ids: dict[str, list[str]] = {}
         #: 这次补丁拆掉的组 id（写入层按它清布局组约束，#2244）
         self.ungrouped: set[str] = set()
         self.reindex()
@@ -1788,6 +1790,8 @@ MAX_ADD_ITEMS = 12
 #: 用原生形状一个受体就要 3 条，复杂图过百；同一批里的条目互相锚定最稳，所以这种批放宽到 80（ADR 0223 第 2 期先决 ①，评测数据定）。
 #: 跨批引用靠 `item` 锚点指向画布上已落地的对象（按显示名 / 组名），不必挤在一批里
 MAX_MECH_ADD_ITEMS = 80
+#: 桌面内存路径上程序自己拼好的整张图（`drawplan`）：条目不是模型一口气写的，不受上一条限制；这里只挡失控的输入
+MAX_WHOLE_ADD_ITEMS = 1000
 _TYPE_PREFIX = {"text": "t", "arrow": "a", "shape": "s", "path": "p"}
 
 
@@ -2128,6 +2132,8 @@ def _anchor_links(objs: list[dict]) -> list[tuple[str, str]]:
             if not isinstance(spec, dict):
                 continue
             tid = spec.get("id") if isinstance(spec.get("id"), str) else spec.get("local_id")
+            if not isinstance(tid, str):
+                tid = spec.get("group")  # 锚在一批 / 一组上：目标是那个组
             if isinstance(tid, str):
                 out.append((o["id"], tid))
     return out
@@ -2147,7 +2153,8 @@ def _op_add(s: _State, i: int, op: dict) -> None:
     has_mech = any(
         isinstance(it, dict) and (it.get("kind") == "frame" or it.get("frame")) for it in items
     )
-    cap = MAX_MECH_ADD_ITEMS if has_mech else MAX_ADD_ITEMS
+    whole = MAX_WHOLE_ADD_ITEMS if s.memory else MAX_MECH_ADD_ITEMS
+    cap = whole if has_mech else MAX_ADD_ITEMS
     if len(items) > cap:
         raise EditError("bad_op", i, f"items: at most {cap} per add")
     for it in items:
@@ -2344,7 +2351,13 @@ def _op_add(s: _State, i: int, op: dict) -> None:
                 verdict[k] += part[k]
         if verdict["failed"]:
             f = verdict["failed"][0]
-            raise EditError("not_editable", i, f"{f['check']}:{f.get('item')}")
+            local = next((k for k, n in minted if n["id"] == f.get("item")), None)
+            raise EditError(
+                "not_editable",
+                i,
+                f"{f['check']}:{f.get('item')}",
+                {"item": member_of.get(local, local)} if local else None,
+            )
         for line in prep.echo:
             s.echo.append(f"新增 {line}")
         s.echo.extend(prep.auto_echo)
@@ -2356,6 +2369,7 @@ def _op_add(s: _State, i: int, op: dict) -> None:
         nid = new["id"]
         s.touched.add(nid)
         item = member_of.get(local, local)
+        s.item_ids.setdefault(item, []).append(nid)
         deps = sorted(
             {
                 real
@@ -2991,6 +3005,7 @@ def apply_ops(
         "order": order,
         "reordered": order != first,
         "ungrouped": sorted(s.ungrouped),
+        "item_ids": s.item_ids,
         #: 画布级样式变量：这批改过它（`set_tokens`）时给改后的整份（没有改动的值 = None，去掉字段），没改过不出现
         **(
             {"style_tokens": s.tokens or None, "tokens_kept": s.token_kept}
@@ -3237,6 +3252,19 @@ def _plan(
                     if t not in here and isinstance(by_id.get(t), dict):
                         bx, by_, bw, bh = vectorgeom.rotated_box(by_id[t])
                         boxes[t] = (bx, by_, bx + bw, by_ + bh)
+                    elif t not in here and t not in boxes:
+                        rs = [
+                            vectorgeom.rotated_box(o)
+                            for o in res["objects"]
+                            if isinstance(o, dict) and t in _gid_path(o)
+                        ]
+                        if rs:
+                            boxes[t] = (
+                                min(r[0] for r in rs),
+                                min(r[1] for r in rs),
+                                max(r[0] + r[2] for r in rs),
+                                max(r[1] + r[3] for r in rs),
+                            )
                 solved = {"objects": [{"id": o["id"]} for o in objs], "anchors": []}
                 return vectorcheck.check(
                     solved,
@@ -3307,6 +3335,7 @@ def _plan(
         "failed": failed,
         "unverified": [f for f in facts if f["status"] == "unknown"],
         "unmeasured": unmeasured,
+        **({"item_ids": res["item_ids"]} if memory else {}),
         **(
             {
                 "style_tokens": res["style_tokens"],

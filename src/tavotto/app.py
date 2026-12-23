@@ -21046,7 +21046,9 @@ def _vector_edit_thread(
                 images_sent=sent1,
                 images_unseen=unseen1,
                 reference=bool(ref),
+                stopped=lambda: bool(task.cancelled),
             )
+            drawing = proposal.get("drawing")  # 从零画的整张图：清单 + 分块画法
             ref_seen = bool(
                 ref and sent1
             )  # 参考图真的发给了模型（订阅登录 / 不收图的型号 / 被拒后无图重发都不算）
@@ -21074,6 +21076,20 @@ def _vector_edit_thread(
                     )
 
                 result = plan_fn(ops)
+
+                def revise_whole(_text, images, sent):
+                    # 整张图的补丁太长，不请模型整份重写：只重画点名的部件，再照清单重新拼
+                    return engine_changeplan.revise_drawing(
+                        drawing,
+                        proposal,
+                        instruction,
+                        canvas,
+                        selection,
+                        locale,
+                        images=images,
+                        images_sent=sent,
+                    )
+
                 # 画-看-改：核对没过 / 没能确认 / 含新增时，把改后画布的截图发给用户连的模型再修正一轮（最多 1 轮，失败用第一版）
                 task.phase = "model"  # 前端只认 measure / model / plan：看图修正那轮仍是「问模型」
                 looked = engine_drawingreview.run(
@@ -21082,7 +21098,9 @@ def _vector_edit_thread(
                     ops=ops,
                     unhandled=unhandled,
                     first_plan=result,
-                    ask=lambda text, images, sent: engine_changeplan.ask_vector_edits(
+                    ask=revise_whole
+                    if drawing
+                    else lambda text, images, sent: engine_changeplan.ask_vector_edits(
                         instruction,
                         canvas,
                         selected,

@@ -24,6 +24,10 @@ INSIDE = "in"  # `place` 里指「目标内部」
 INSET = 0.6  # 内侧候选离容器轮廓的距离（mm）
 DEFAULT_ORDER = ("e", "n", "s", "w")
 GAPS = (1.5, 3.0, 5.0)
+#: 正对着目标放不下时，沿目标的边往两头滑多远（边长的比例；±0.5 = 文字中心对着边的端点）：长条的膜、竖着的受体旁边多半还有空
+#: 只用在边长到文字的 `SLIDE_MIN` 倍以上的目标上：小东西旁边滑到角外就看不出是谁的标签了，不如引线
+SLIDE_MIN = 3.0
+SLIDES = (0.25, -0.25, 0.375, -0.375, 0.5, -0.5)
 LEADER_GAPS = (8.0, 12.0, 16.0, 20.0, 26.0, 32.0)
 #: 文字框上贴着目标的是哪个方位点：标签在目标的右边（`e`）= 文字框的左边中点（`w`）对上去
 CORNER_SIDES = {"nw": ("n", "w"), "ne": ("n", "e"), "sw": ("s", "w"), "se": ("s", "e")}
@@ -410,10 +414,19 @@ def place(
         order = lab.order
         if tob is not None and lab.inside_first and INSIDE not in order:
             order = (INSIDE, *order)  # 容器目标缺省先试内侧（教科书惯例：「细胞核」写在核里）
-        for sides, gaps, leader in ((order, lab.gaps or GAPS, False), (order, LEADER_GAPS, True)):
+        near = lab.gaps or GAPS
+        for sides, gaps, leader, slides in (
+            (order, near, False, ()),
+            (order, near, False, SLIDES),
+            (order, LEADER_GAPS, True, ()),
+        ):
             for side in sides:
+                if slides and side != INSIDE:
+                    along = 0 if side in ("n", "s") else 1
+                    if lab.target[2 + along] < SLIDE_MIN * lab.size[along]:
+                        continue
                 if side == INSIDE:
-                    if leader or tob is None:
+                    if leader or slides or tob is None:
                         continue
                     for box in _inside_candidates(lab, tob):
                         b = blocker_of(box, obs, lab.skip, lab.bounds, own=lab.name, lab=lab)
@@ -426,10 +439,22 @@ def place(
                         break
                     continue
                 variants = (
-                    (False, True) if (not leader and lab.point_name in CORNER_SIDES) else (False,)
+                    (False, True)
+                    if (not leader and not slides and lab.point_name in CORNER_SIDES)
+                    else (False,)
                 )
-                for gap, aligned in ((g, v) for g in gaps for v in variants):
+                for gap, aligned, slide in (
+                    (g, v, k) for g in gaps for v in variants for k in slides or (0.0,)
+                ):
                     box, p = _candidate(lab, side, gap, aligned)
+                    if slide:
+                        dx, dy = (
+                            (slide * lab.target[2], 0.0)
+                            if side in ("n", "s")
+                            else (0.0, slide * lab.target[3])
+                        )
+                        box = (box[0] + dx, box[1] + dy, box[2], box[3])
+                        p = (p[0] + dx, p[1] + dy)
                     b = blocker_of(box, obs, lab.skip, lab.bounds, own=lab.name, lab=lab)
                     if first_blocker is None and not leader:
                         first_blocker = b
