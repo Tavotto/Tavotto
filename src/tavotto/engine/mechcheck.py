@@ -196,6 +196,11 @@ _PATH_ONLY = ("subpaths", "lineCap", "lineJoin", "fillRule")
 def as_shape(o: dict, kind: str) -> dict:
     """封闭路径 → 原生形状。原生形状的描边缺省画在框里，路径的骑在边上：不写明就小了半个线宽，挨着的东西会露缝。"""
     out = {k: v for k, v in o.items() if k not in _PATH_ONLY and k != "strokeAlign"}
+    # 拐角与虚线的线头两种对象都认、缺省也相同：写明过的照带（椭圆没有角，实线闭合的没有头）
+    if kind != "ellipse" and o.get("lineJoin"):
+        out["lineJoin"] = o["lineJoin"]
+    if o.get("lineCap") and (o.get("dash") not in (None, "solid") or o.get("dashPattern")):
+        out["lineCap"] = o["lineCap"]
     align = o.get("strokeAlign") or "center"
     if o.get("stroke") is not False and align != "inside":
         out["strokeAlign"] = align

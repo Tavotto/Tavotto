@@ -292,8 +292,26 @@ def _reach(o: dict, which: str, tip, size: str) -> dict | None:
     return vectorgeom.path_from_mm(o, [sub])
 
 
+def _extent(o: dict) -> tuple[float, float, float, float]:
+    """画到的范围（mm，算上描边与已经接上的箭头头）。"""
+    pad = (
+        0.0
+        if o.get("type") == "text" or o.get("stroke") is False
+        else float(o.get("strokePt") or 0)
+    )
+    headed = any((o.get(f"head{w}") or "none") != "none" for w in ("Start", "End"))
+    pad *= PT * (2.5 if headed else 0.5)
+    return o["x"] - pad, o["y"] - pad, o["x"] + o["w"] + pad, o["y"] + o["h"] + pad
+
+
+def _covers(between: list[dict], head: dict) -> bool:
+    """中间画的东西有没有和三角叠在一起：叠着的话，把三角挪到线那一层会换掉谁盖住谁。"""
+    box = _extent(head)
+    return any(not _apart([box, _extent(o)], -0.01) for o in between)
+
+
 def _join_heads(objs: list[dict]) -> list[dict]:
-    """线端 + 实心三角 → 带箭头头的线。只在同一个组里、颜色相同、方向一致、紧挨着时。"""
+    """线端 + 实心三角 → 带箭头头的线。只在同一个组里、颜色相同、方向一致、紧挨着、合并不换遮挡时。"""
     lines: dict[tuple, list[int]] = {}
     for i, o in enumerate(objs):
         if o.get("strokeOpacity") in (None, 1) and _line_ends(o):
@@ -319,6 +337,8 @@ def _join_heads(objs: list[dict]) -> list[dict]:
             line = objs[k]
             size = _size(line, long, wide)
             if size is None or line.get("opacity") != o.get("opacity"):
+                continue
+            if _covers(objs[min(i, k) + 1 : max(i, k)], o):
                 continue
             for which, at, out in _line_ends(line):
                 if (line.get(f"head{which}") or "none") != "none":
@@ -382,7 +402,9 @@ def _rounded(o: dict) -> dict:
         radii += [rx, ry]
     if max(radii) - min(radii) > 0.05:
         return o
-    return {**mechcheck.as_shape(o, "rect"), "cornerRadius": round(sum(radii) / 8, 3)}
+    made = mechcheck.as_shape(o, "rect")
+    made.pop("lineJoin", None)  # 圆角处处相切，拐角样式画不出区别
+    return {**made, "cornerRadius": round(sum(radii) / 8, 3)}
 
 
 # ------------------------------------------------------------------ 总入口
