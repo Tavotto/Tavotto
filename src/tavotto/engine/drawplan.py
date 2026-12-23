@@ -14,6 +14,7 @@
 
 from __future__ import annotations
 
+import colorsys
 import copy
 import json
 import math
@@ -59,8 +60,37 @@ SWATCHES = {**styletokens.SWATCHES, "gray": "container", "container": "container
 MAX_HATCH = 60
 #: 不超过这个大小（mm）的小图形一律描边：浅色填充不描边就看不见
 SMALL_MM = 6.0
+SHAPES = ("rect", "ellipse", "triangle", "diamond", "polygon", "star")
+#: 看图修正时，超过这么多条的部件不把画法逐条给回去（几百个小单元，看图就够）
+MAX_SHOWN = 40
 #: 尺寸线离它标的部件多远（mm）：中间放得下一行部件标签
 DIM_MM = 8.0
+
+
+def _hue(role: str) -> str:
+    """这个颜色画成小球时看上去是什么颜色，说给模型听：指令点名了颜色时它才挑得对。跟着缺省配色算，配色改了不用改这里。"""
+    if role in ("container", "white"):
+        return "灰" if role == "container" else "白"
+    tokens = styletokens.defaults()
+    c = tokens[f"roles.{role}.{'line' if role in _PALE else 'fill'}"]
+    r, g, b = (int(c[i : i + 2], 16) / 255 for i in (1, 3, 5))
+    h, light, _s = colorsys.rgb_to_hls(r, g, b)
+    names = (
+        (20, "红"),
+        (50, "橙黄"),
+        (75, "黄"),
+        (170, "绿"),
+        (260, "蓝"),
+        (300, "紫"),
+        (345, "粉"),
+    )
+    word = next((w for top, w in names if h * 360 < top), "红")
+    return ("深" if light < 0.4 else "") + word
+
+
+def _palette() -> str:
+    seen = {k: v for k, v in SWATCHES.items() if k != "container"}
+    return "、".join(f"{k}（{_hue(v)}）" for k, v in seen.items()) + "、container（浅色底）"
 
 
 def _swatch(role: object) -> object:
@@ -136,7 +166,7 @@ def offer_block() -> str:
             '- `blocks`: [{"name", "box", "heading"?}]：图分成的几块（步骤或区域，1–6 块，每块不超过 6 个部件；只有一个场景但部件多，也按左右或上下分块）。`heading` 是印在块顶端的步骤名，有它时块内顶端留出 8 mm。'
             '`panel`: true = 给这块垫一片浅色底板；`zoom_of`: "别的块里的部件名" = 这一块是那个部件的局部放大（程序画底板和从原处张开的扇面，放大块摆在那个部件旁边，中间留 12 mm 以上）。',
             '- `parts`: [{"name", "block", "box", "draw", "role", "label"?, "count"?, "like"?, "mirror"?, "array"?}]：每个看得见的东西一条，名字唯一、简短。`draw` 一句话说清形状、姿态、与别的部件怎么接；'
-            f"`role` 取 {' / '.join(SWATCHES)}（只是五种颜色、一种强调色、灰色、白色和浅色底，没有学科含义），同一类东西同色、不同类不同色；`label` 是要标在图上的字（不要标的不写）；同样的小东西很多个合成一条，`count` 写个数。",
+            f"`role` 是颜色：{_palette()}，没有学科含义；指令点名了颜色的挑最接近的，同一类东西同色、不同类不同色；`label` 是要标在图上的字（不要标的不写）；同样的小东西很多个合成一条，`count` 写个数。",
             '  同样的东西只画一次：后面再出现的写 `like`: "先前那个部件名"（可加 `mirror`: "x" 左右翻 / "y" 上下翻 / "xy"），程序照样复制进它的 `box`，不用写 `draw`。'
             "一排或一片相同的**复杂**单元写成一个部件加 `array`: {cols, rows, gap_mm: [横, 纵]}，`box` 是整片，`draw` 只说一个单元。",
             '- `layout`: 部件之间的位置关系，程序照它把框算准，`box` 只要大致对。每条 {"rule", "parts": [部件名…], …}，**第一个是基准，其余迁就它**：'
@@ -160,7 +190,7 @@ def offer_block() -> str:
             "**画面要饱满、有层次**：像论文的示意图那样，把微观结构真的画出来（由成堆的小单元组成的东西，就画出那一堆），"
             "整体外观旁边配局部放大；过程有几个阶段就画几个阶段，每个阶段把变化的地方画清楚，不要只画几个方框；"
             "多个阶段可以排成两行，第二行从右往左接回来；"
-            "主体画大，读的顺序从左到右或从上到下；要连线的部件之间至少留 10 mm，相连的块之间至少留 12 mm；"
+            "主体画大，读的顺序从左到右或从上到下；要连线的部件之间至少留 10 mm、线上有字的留 25 mm，相连的块之间至少留 12 mm；"
             "带 `label` 的部件旁边留出写字的地方；背景性的大部件（容器、基底、外壳）排在前面，画在它上面、里面的排在后面。",
             "</whole_figure>",
         ]
@@ -430,9 +460,9 @@ def block_system() -> str:
         '- `{kind: "shape", shape, at: [cx, cy], size_mm: [w, h], rotationDeg?}`：shape 取 rect / ellipse / triangle / diamond / polygon（sides 3–12）/ star；`at` 是中心，`size_mm` 是转之前的大小。\n'
         '- `{kind: "curve", points: [[x, y], …], closed?, smooth?}`：依次经过这些点的平滑曲线，点直接写它在图里的位置，取在峰、谷和转弯处，一般 5–12 个；'
         '尖角写 [x, y, "corner"]；`smooth: false` = 直线段；`closed: true` = 封闭轮廓，才能填色；只有两个点 = 直线。\n'
-        '- `{kind: "net", nodes: [[x, y, 直径, 颜色], …], links: [[甲, 乙, 几根?], …], near?}`：**节点 + 连杆**的立体结构（许多球由杆连着的东西、骨架、网格、桁架）。'
-        "`links` 写节点序号（从 0 起），第三个数 = 并排几根杆；`near` = 相距不到这么多毫米的自动连上；"
-        '一圈正多边形写一个 {"ring": 几个, "at": [x, y], "r": 半径, "size": 直径, "role": 颜色}，占连续的几个序号、自动首尾相连。'
+        '- `{kind: "net", nodes: [{id, at: [x, y], size: 直径, role: 颜色}, …], links: [["甲的 id", "乙的 id", 几根?], …], near?}`：**节点 + 连杆**的立体结构（许多球由杆连着的东西、骨架、网格、桁架）。'
+        "`links` 写节点的 `id`，第三个数 = 并排几根杆；只连真正挨着的；`near` = 相距不到这么多毫米的自动连上；"
+        '一圈正多边形写一个 {"id": "a", "ring": 几个, "at": [x, y], "r": 半径, "size": 直径, "role": 颜色}，自动首尾相连，各点叫 a.0、a.1…，从正上方起顺时针。'
         "整体位置和比例由程序放进 `box`；直径 2–5，同一种节点在整张图里直径、颜色都一样。\n"
         "- 可选键：`name`（同一个部件里要被别的条目引用时才写）、`role`（缺省用清单里部件的角色）、`strokePt`（线宽 pt）、`stroke: false`（只填色不描边）、"
         '`fillOpacity`（0–1）、`dash`（dashed / dotted）、`cornerRadius`（矩形圆角 mm）、`hatch`: {angle_deg, gap_mm}（在这个封闭图形里画满平行的细斜线：剖面、不同材料、阴影区；相邻的两种材料用不同角度）、`style`（如 {"fill": {"ref": "canvas"}} = 填白）。不写具体色值。\n'
@@ -797,7 +827,7 @@ def _part_items(part: dict, raw: list) -> list[dict]:
     local: dict[str, str] = {}
     sits: dict[str, str] = {}
     rows: list[dict] = []
-    for one in _headed([r for r in raw if isinstance(r, dict)]):
+    for one in _headed([_kinded(r) for r in raw if isinstance(r, dict)]):
         rows += _net(one, part) if one.get("kind") == "net" else [one]
     for it in rows:
         if not isinstance(it, dict) or it.get("kind") not in ("shape", "curve"):
@@ -864,26 +894,40 @@ def _net(it: dict, part: dict) -> list[dict]:
     `nodes`: [[x, y, 直径?, 颜色?] 或 {ring: n, at, r, size?, role?}（正 n 边形的一圈，自动首尾相连）]；`links`: [[甲, 乙, 几根?]]（序号从 0 起）；
     `near`: 相距不到这么多毫米的都连上。位置等比放进部件的框，球的大小照写的来，不随框变。"""
     nodes: list[tuple] = []
+    named: dict[str, int] = {}
     pairs: dict[tuple[int, int], int] = {}
+
+    def index(v: object) -> int | None:
+        if isinstance(v, str):
+            return named.get(v)
+        return v if isinstance(v, int) and not isinstance(v, bool) else None
+
     for n in it.get("nodes") if isinstance(it.get("nodes"), list) else []:
         if isinstance(n, dict) and _num(n.get("ring")) and 3 <= n["ring"] <= 24:
             c, far = _nums(n.get("at"), 2), n.get("r")
             if not c or not _num(far):
                 continue
             first, count = len(nodes), int(n["ring"])
+            if isinstance(n.get("id"), str):
+                named.update({f"{n['id']}.{k}": first + k for k in range(count)})
             turn = math.radians(n["turn"]) if _num(n.get("turn")) else 0.0
             for k in range(count):
                 a = turn + 2 * math.pi * k / count - math.pi / 2
                 spot = (c[0] + far * math.cos(a), c[1] + far * math.sin(a))
                 nodes.append((*spot, n.get("size"), n.get("role")))
                 pairs[(first + k, first + (k + 1) % count)] = 1
+        elif isinstance(n, dict) and _nums(n.get("at"), 2):
+            if isinstance(n.get("id"), str):
+                named[n["id"]] = len(nodes)
+            nodes.append((*_nums(n["at"], 2), n.get("size"), n.get("role")))
         elif isinstance(n, list) and len(n) >= 2 and _num(n[0]) and _num(n[1]):
             nodes.append((n[0], n[1], *(n[2:4] + [None, None])[:2]))
         else:
             nodes.append(())  # 占住序号
     for ln in it.get("links") if isinstance(it.get("links"), list) else []:
-        if isinstance(ln, list) and len(ln) >= 2 and all(isinstance(v, int) for v in ln[:2]):
-            a, b = sorted(ln[:2])
+        ends = [index(v) for v in ln[:2]] if isinstance(ln, list) else []
+        if len(ends) == 2 and None not in ends:
+            a, b = sorted(ends)
             if 0 <= a < b < len(nodes):
                 pairs.pop((b, a), None)
                 pairs[(a, b)] = min(max(int(ln[2]), 1), 3) if len(ln) > 2 and _num(ln[2]) else 1
@@ -925,14 +969,31 @@ def _net(it: dict, part: dict) -> list[dict]:
         for i in range(count):
             d = (i - (count - 1) / 2) * min(size[a], size[b]) * 0.36
             ends = [[v[z] + off[z] * d for z in (0, 1)] for v in (p, q)]
-            thin = 1.0 if count == 1 else 0.7
-            for pt, ref in zip(ROD_PT, ("container.line", "container.fill")):
-                line = {"kind": "curve", "points": ends, "strokePt": round(pt * thin, 2)}
+            # 并排几根的画成实心细杆：再分内外两层就数不清是几根了
+            coats = list(zip(ROD_PT, ("container.line", "container.fill")))
+            for pt, ref in coats if count == 1 else [(1.3, "container.line")]:
+                line = {"kind": "curve", "points": ends, "strokePt": pt}
                 out.append({**line, "style": {"color": {"ref": ref}}, "role": "container"})
     for i in alive:
         ball = {"kind": "shape", "at": spot[i], "size_mm": round(size[i], 3), "shade": "ball"}
         out.append({**ball, "role": alive[i][3] or it.get("role") or part["role"]})
     return out
+
+
+def _kinded(it: dict) -> dict:
+    """漏写 `kind`、或把形状名当成 `kind` 的：从别的键认出来，不丢整条。"""
+    kind = it.get("kind")
+    if kind in ("shape", "curve", "net", "arrow"):
+        return it
+    if isinstance(it.get("nodes"), list):
+        return {**it, "kind": "net"}
+    if isinstance(it.get("points"), list):
+        return {**it, "kind": "curve"}
+    if kind in SHAPES:
+        return {**it, "kind": "shape", "shape": kind}
+    if it.get("shape") in SHAPES or "size_mm" in it:
+        return {**it, "kind": "shape", "shape": it.get("shape") or "ellipse"}
+    return it
 
 
 def _is_heap(it: dict) -> bool:
@@ -2378,6 +2439,14 @@ def _local_boxes(kept: list[dict], res: dict) -> dict[str, list[float]]:
 
 
 # ------------------------------------------------------------------ 五、看图修正：只重画点名的部件
+def _shown_drawn(names: list[str], drawn: dict[str, list]) -> dict:
+    return {
+        n: drawn[n] if len(drawn[n]) <= MAX_SHOWN else f"（{len(drawn[n])} 条，略；要改就整个重写）"
+        for n in names
+        if n in drawn
+    }
+
+
 def revise_block(plan: dict, drawn: dict[str, list], found: list[dict], with_image: bool) -> str:
     names = [p["name"] for p in plan["parts"]]
     return "\n".join(
@@ -2396,7 +2465,7 @@ def revise_block(plan: dict, drawn: dict[str, list], found: list[dict], with_ima
             '标签、连线由程序跟着重排。输出：`{"parts": {…}, "boxes": {…}, "layout": […]}`。',
             "核对结果：" + _dumps([{"item": f["item"], "why": f["why"]} for f in found]),
             "现在的位置关系：" + _dumps(plan["layout"]),
-            "现在的画法：" + _dumps({n: drawn[n] for n in names if n in drawn}),
+            "现在的画法：" + _dumps(_shown_drawn(names, drawn)),
             "</revise>",
         ]
     )

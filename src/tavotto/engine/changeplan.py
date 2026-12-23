@@ -3992,7 +3992,14 @@ def ask_vector_edits(
         if exc.code not in again or not whole or "<whole_figure>" not in user:
             raise
         _stop_if(stopped)
-        out = ask(again[exc.code])
+        try:
+            out = ask(again[exc.code])
+        except PlanFailure as second:
+            # 一次断线、一次写太长：两样各碰上一回，再给最后一次；同样的失败连着两次就停
+            if second.code not in again or second.code == exc.code:
+                raise
+            _stop_if(stopped)
+            out = ask(f"{user}\n{drawplan.BRIEFER}")
     if "plan" in out:
         return _draw_whole(out["plan"], canvas, instruction, selection, locale, stopped)
     # 补丁写错形状（字段名、值的写法、条目键、id）被丢掉的：把丢掉的原写法与原因发回去，请模型改正后重给一次（只在第一轮、

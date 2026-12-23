@@ -1080,7 +1080,9 @@ def test_nodes_and_rods_become_plain_shapes_inside_the_box():
     rods = [it for it in items if it["kind"] == "curve"]
     balls = [it for it in items if it.get("shade") == "ball"]
     assert bad == {} and len(balls) == 7
-    assert len(rods) == 2 * (6 + 2)  # 环自动首尾相连；双杆两根；每根外深内浅两层；指不到的不画
+    assert (
+        len(rods) == 2 * 6 + 2
+    )  # 环自动首尾相连、单根外深内浅两层；双杆是两根实心的；指不到的不画
     assert items.index(rods[-1]) < items.index(balls[0])  # 球压在杆上
     x, y, w, h = dp._extent(items)
     assert x >= 19.9 and y >= 19.9 and x + w <= 60.1 and y + h <= 40.1
@@ -1147,3 +1149,49 @@ def test_a_stray_key_or_zero_width_does_not_lose_the_item():
     drawn, bad = _drawn(plan, {"甲": [{**_rect_item(20, 20, 40, 20), "strokePt": 0, "zIndex": 3}]})
     [it] = drawn["甲"]
     assert bad == {} and it["stroke"] is False and "zIndex" not in it
+
+
+def test_nodes_are_joined_by_name():
+    plan = _scene([{"name": "架", "box": [20, 20, 40, 20], "role": "color2"}])
+    ring = {"id": "a", "ring": 5, "at": [0, 0], "r": 6, "size": 3}
+    net = {
+        "nodes": [ring, {"id": "x", "at": [14, 0], "size": 2, "role": "accent"}],
+        "links": [["a.1", "x"], ["a.1", "没有"]],
+    }
+    drawn, bad = _drawn(plan, {"架": [net]})  # 漏写 kind 也认得出来
+    assert bad == {} and sum(it["kind"] == "curve" for it in drawn["架"]) == 2 * (5 + 1)
+
+
+def test_a_missing_or_misnamed_kind_is_read_from_the_rest():
+    assert dp._kinded({"kind": "ellipse", "size_mm": 2})["shape"] == "ellipse"
+    assert dp._kinded({"size_mm": 2, "repeat": {"pack": 9, "heights": [3]}})["kind"] == "shape"
+    assert dp._kinded({"points": [[0, 0], [1, 1]]})["kind"] == "curve"
+
+
+def test_the_model_is_told_what_the_colours_look_like():
+    said = dp.offer_block()
+    for word in ("color2（蓝）", "accent（红）", "gray（灰）", "white（白）"):
+        assert word in said
+
+
+def test_big_parts_are_not_spelled_out_when_asking_for_corrections():
+    said = dp._shown_drawn(
+        ["甲", "乙"], {"甲": [{"kind": "shape"}] * 300, "乙": [{"kind": "shape"}]}
+    )
+    assert "300" in said["甲"] and said["乙"] == [{"kind": "shape"}]
+
+
+def test_a_drop_then_a_too_long_plan_gets_a_last_try(monkeypatch):
+    model = Model(monkeypatch)
+    calls = []
+
+    def call(**kw):
+        calls.append(kw["user"])
+        if len(calls) <= 2:
+            reason = ("transport", "over_budget")[len(calls) - 1]
+            return cp.ai_structured.StructuredResult(ok=False, reason=reason, detail="output")
+        return model(**kw)
+
+    monkeypatch.setattr(cp, "_CALL", call)
+    assert cp.ask_vector_edits(ASK, _canvas())["drawing"]["found"] == []
+    assert dp.BRIEFER in calls[2]
