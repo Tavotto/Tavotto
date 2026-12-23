@@ -1104,7 +1104,7 @@
     "journalMismatch": "Ajustements possibles d’après les données de {{journal}} : {{count}}",
     "journalAdjust": "Ajuster d’après les données",
     "journalAnnotation": "Texte du canevas",
-    "journalAdjusted": "Style ajusté d’après les données de {{journal}}. Vous pouvez annuler cette opération.",
+    "journalAdjusted": "Ajustement effectué d’après les données de {{journal}}. Vous pouvez annuler cette opération.",
     "journalRetry": "Réessayer",
     "journalProp": {
       "fontsize": "taille",

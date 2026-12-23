@@ -26,11 +26,14 @@ from . import (
     origindistribution,
     origindistributionbox,
     originembedded,
+    origingroupmatrix,
     origingroupstyle,
     originibox,
+    originimage,
     originlayers,
     originlegend,
     originmarks,
+    originmatrix,
     originmeanbox,
     originnotch,
     originplotlabel,
@@ -131,6 +134,9 @@ class LegendBox:
 def _title_style(raw, record):
     size, start = opju.varint(raw, record[0] + 1)
     return opju.sparse(memoryview(raw)[start : start + size], 0, 103, minimum=6)
+
+
+_AXIS_TITLES = frozenset({"XB", "XT", "YL", "YR"})
 
 
 def _automatic_title(raw, style, span):
@@ -458,10 +464,12 @@ def _caption(
     custom_format,
     diagnostics,
     *,
+    matrix_y=None,
     worksheet_cell=None,
     parameters=None,
     automatic_y_plot=None,
     automatic_x_column=None,
+    column_ids=None,
     caption_layer=1,
     caption_plots=None,
     worksheet_link=None,
@@ -495,7 +503,12 @@ def _caption(
                 plot = automatic_y_plot
             dimension = 1 if axis == "X" else 2
             key = None
-            if tick_abscissa:
+            if matrix_y is not None and index == "?" and option is None:
+                # The supported virtual matrix takes X from the Long Name row
+                # and Y from a physical worksheet column selected by its range.
+                header = None
+                values = ("Long Name", "", "", "") if axis == "X" else labels(matrix_y)[1]
+            elif tick_abscissa:
                 key = automatic_x_column
                 header, values = labels(key)
             else:
@@ -503,6 +516,8 @@ def _caption(
                     raise OriginFormatError("Unresolved Origin caption plot")
                 curve = plots[plot - 1]
                 key = curve[dimension]
+                if axis and column_ids is not None and curve[0][76] == 243:
+                    key = column_ids.get(opju.uint16(curve[0], 77)) if axis == "X" else curve[1]
                 if key is None:
                     raise OriginFormatError("Unresolved Origin caption dataset")
                 header, values = labels(key)
@@ -750,6 +765,7 @@ def _axis_format(
     remember,
     gridlines,
     grid_frames,
+    cell_axes,
     axis_frames,
     diagnostics,
     *,
@@ -792,6 +808,7 @@ def _axis_format(
             far_label[38] &= ~64
         both = (
             mirrored is not None
+            and cell_axes is None
             and label[38] & far_label[38] & 64
             and label[17:25] == far_label[17:25]
             and originaxisstyle.tick_face(label) == originaxisstyle.tick_face(far_label)
@@ -809,13 +826,13 @@ def _axis_format(
             diagnostics.append("calendar_ticks_" + axis)
         length_style = near
         if (
-            right_y
-            and axis == "y"
+            ((cell_axes and axis in cell_axes.get("tick_sources", {})) or right_y and axis == "y")
             and label_sides == (False, True)
             or axis in far_label_axes
             and not label_sides[0]
         ):
-            # Font, rotation and mark length belong to the far label edge.
+            # A reversed matrix can draw the far label record on its bottom
+            # edge. Font, rotation and mark length belong to that edge.
             label, label_record = far_label, far_record
             length_style, length_record = far, group[5][1:]
 
@@ -826,22 +843,23 @@ def _axis_format(
                 remember(gid, prop, label_record, offset, encoding)
 
         label_field("rotation", 19, "angle")
+        scale = cell_axes.get("layer_scale", 1) if cell_axes else layer_scale
         label_field("fontsize", *originaxisstyle.point_field(21, text_scale, "integer_points"))
         if both or not far_label[38] & 64 or label_record == far_record:
             for prop in originaxisstyle.TICK_FACE:
                 label_field(prop, originaxisstyle.TICK_FACE_OFFSET, "tick_" + prop)
         remember(
-            gid,
-            "length",
-            length_record,
-            *originaxisstyle.point_field(74, layer_scale, "tenth_points"),
+            gid, "length", length_record, *originaxisstyle.point_field(74, scale, "tenth_points")
         )
-        if (
-            not far_label[38] & 64
-            or (axis in far_label_axes or right_y and axis == "y")
-            and label_record == far_record
-        ):
-            remember(gid, "visible", label_record, 38, "tick_labels")
+        if cell_axes is None:
+            if (
+                not far_label[38] & 64
+                or (axis in far_label_axes or right_y and axis == "y")
+                and label_record == far_record
+            ):
+                remember(gid, "visible", label_record, 38, "tick_labels")
+        else:
+            origingroupmatrix.read_frame_axis(b, group, axis, cell_axes, remember)
         ink = None
         family = origintext.native_family(label, 17)
         if family is not None and (
@@ -1212,6 +1230,59 @@ def import_selected_page(
     )
 
 
+def _linear_frame(rect, xlim=(-1, 1), ylim=(-1, 1)):
+    return dict(
+        id="axis",
+        rect=rect,
+        xlim=list(xlim),
+        ylim=list(ylim),
+        xscale="linear",
+        yscale="linear",
+        invert_x=False,
+        invert_y=False,
+    )
+
+
+def _single_series_page(
+    root, engine, axis, series, dataset, diagnostics, *, patches=(), legend=None, labels=()
+):
+    """Emit each SVG node together with its binding, in the native drawing order."""
+    entries, texts, legends = [], [], []
+
+    def bind(owner, node):
+        ET.SubElement(root, "g", id=node)
+        entries.append(dict(object=owner, node=node))
+
+    bind("axes:" + axis["id"], "axis_frame")
+    bind("series:" + series["id"], series["node"])
+    edits = []
+    if legend:
+        key, defaults = legend
+        ET.SubElement(root, "g", id=key["node"])
+        legends.append(key)
+        edits.extend(defaults)
+    if "cbar_node" in series:
+        bind("axes:" + axis["id"], series["cbar_node"])
+    edits.extend(patches)
+    for item, appearance in labels:
+        gid = f"fig.texts_{len(texts)}"
+        bind("text:" + item["id"], item["node"])
+        texts.append(item)
+        edits.extend(make_patch(gid, k, v) for k, v in appearance.items())
+    return originlayers.bound_page(
+        root,
+        engine,
+        [axis],
+        [series],
+        dataset,
+        entries,
+        edits,
+        diagnostics,
+        texts=texts,
+        legends=legends,
+    )
+
+
 def _read_layer(
     raw: bytes,
     selected,
@@ -1265,6 +1336,12 @@ def _read_layer(
         reserved=records,
         prefixes=prefixes,
     )
+    read_colorbar = partial(originmatrix.read_colorbar, raw, start, stop, rect, prefixes=prefixes)
+    bind_colorbar = partial(
+        originmatrix.bind_colorbar,
+        page_size=page_size,
+        layer_box=layer_box,
+    )
     exchange_axes = bool(layer[104] & 64)
     root = ET.Element(
         "svg",
@@ -1276,6 +1353,7 @@ def _read_layer(
         },
     )
 
+    single_series = partial(_single_series_page, root, engine)
     layer_record = start, layer_end
 
     def node(id):
@@ -1287,6 +1365,45 @@ def _read_layer(
     empty_cartesian = (
         plot is None and not coordinate_system and opju.empty_cartesian_plots(raw, start, stop)
     )
+    if plot is None and not coordinate_system and (image := originimage.read(raw, start, stop)):
+        if (
+            exchange_axes
+            or header[66]
+            or layer[56]
+            or layer[99]
+            or any(opju.axis_reversed(layer, offset) for offset in (15, 58))
+            or layer_box != (0, 0, *page_size)
+        ):
+            raise OriginFormatError("Unsupported transformed image window")
+        plane, grid, (low, high) = image
+        xmin, xmax = struct.unpack_from("<dd", layer, 15)
+        ymin, ymax = struct.unpack_from("<dd", layer, 58)
+        ax = _linear_frame(frame_rect, (xmin, xmax), (ymin, ymax))
+        series = dict(
+            id="image1",
+            node="pixels",
+            axes="axis",
+            kind="image",
+            x="-",
+            y="-",
+            grid="grid1",
+            raster_extent=[xmin, xmax, ymin, ymax],
+            style=dict(cmap="gray", vmin=low, vmax=high),
+        )
+        if layout is not None:
+            layout["image_planes"] = {"grid1": plane}
+        if fields is not None:
+            for prop, offset in (("vmin", 20), ("vmax", 28)):
+                fields["series:image1", prop] = plane.span, (plane, offset), "image_display"
+        notes = read_texts({}, {})
+        diagnostics = ["raster_display"]
+        drawings, incomplete = read_drawings(stop)
+        if incomplete or any(drawing[-1] for drawing in drawings):
+            diagnostics.append("drawing_overlay")
+        if set(notes) - _AXIS_TITLES:
+            diagnostics.append("unresolved_caption")
+        return single_series(ax, series, dict(columns={}, grids={"grid1": grid}), diagnostics)
+    triangular_contour = plot_type == 243
     distribution = plot_type == 219
     box_spans = []
     horizontal_settings = vertical_box = box_kind = None
@@ -1315,6 +1432,26 @@ def _read_layer(
     quartiles = box_kind == "quartiles"
     grouped_box = notched or quartiles
     mean_connected = box_kind == "connected_mean"
+    cell_plot = plot_type == 105
+    grouped = cell_plot and origingroupmatrix.is_virtual_plot(raw, plot[0], records)
+    matrix_cells = cell_plot and not grouped
+    virtual_contour = (
+        plot_type == 226
+        and not coordinate_system
+        and not exchange_axes
+        and origingroupmatrix.is_virtual_plot(raw, plot[0], records)
+    )
+    if grouped:
+        if header[66] == 2 and len(header) >= 155:
+            ET.SubElement(
+                root,
+                "rect",
+                dict(
+                    id="page_background", width=str(w), height=str(h), fill=opju.color(header, 151)
+                ),
+            )
+        elif header[66] != 0:
+            raise OriginFormatError("Unsupported grouped heatmap page background")
     node("axis_frame")
     ax = {"id": "axis", "rect": frame_rect}
     if not coordinate_system and 377 < len(layer) < 385:
@@ -1362,9 +1499,79 @@ def _read_layer(
 
     curve_locations = []
     text_locations = {}
+    matrix = None
+    matrix_y = None
+    matrix_coordinates = {}
+    matrix_heatmap = False
+    grid_sources = [] if fields is not None and layout is not None else None
+    matrix_captions = {}
+    matrix_image = plot_type == 220 or virtual_contour
+    matrix_overlays = []
     drawings = []
-    if empty_cartesian:
-        drawings, incomplete_drawings = read_drawings(stop)
+    if matrix_cells:
+        second = next(plots, None)
+        matrix = originmatrix.read_matrix_cells(
+            raw,
+            plot,
+            second[1] if second else stop,
+            records,
+            grid_sources,
+            matrix_coordinates,
+            read_colorbar=read_colorbar,
+        )
+        curves, columns = [], {}
+        if second:
+            matrix_overlays, columns = origincolumns.read_curves(
+                raw, chain([second], plots), ids, records, locations=curve_locations
+            )
+    elif grouped or virtual_contour:
+        if next(plots, None) is not None:
+            raise OriginFormatError("Unsupported mixed virtual matrix layer")
+        matrix, matrix_y = origingroupmatrix.read_virtual(
+            raw,
+            start,
+            stop,
+            plot,
+            ids,
+            records,
+            grid_sources=grid_sources,
+            coordinates=matrix_coordinates,
+            read_colorbar=read_colorbar,
+        )
+        curves, columns = [], {}
+    elif matrix_image or header[69:77] == b"HeatMap\0":
+        matrix_heatmap = not matrix_image
+        matrix = originmatrix.read_heatmap(
+            raw,
+            start,
+            stop,
+            records,
+            rect,
+            plots=chain([plot], plots) if plot is not None else iter(()),
+            prefixes=prefixes,
+            grid_sources=grid_sources,
+            captions=matrix_captions if matrix_image else None,
+            coordinates=matrix_coordinates,
+        )
+        if matrix_image:
+            values, scale, table, _ = matrix
+            colorbar = read_colorbar(scale, table, matrix_coordinates)
+            matrix = values, scale, table, colorbar
+        elif matrix[3] is not None:
+            values, scale, table, _ = matrix
+            guide = read_colorbar(
+                scale if reader.native_colorbar_style else dict(scale),
+                table,
+                matrix_coordinates if reader.native_colorbar_style else {},
+                layer_rect=frame_rect,
+                mapped_title=scale["colorbar_title"],
+                matrix_guide=True,
+            )
+            if guide and not reader.native_colorbar_style and layout is not None:
+                layout["legacy_matrix_guide"] = True
+        curves, columns = [], {}
+    if matrix_image or empty_cartesian:
+        drawings, incomplete_drawings = read_drawings(plot[1] if matrix_image else stop)
         available = []
         for drawing in drawings:
             enabled = (
@@ -1553,6 +1760,7 @@ def _read_layer(
                 or y_category_key
                 or scale_owners
                 or centered_layer_title
+                or triangular_contour
                 or distribution
                 or bottom_axis
             )
@@ -1592,7 +1800,7 @@ def _read_layer(
             and bool(curves)
             and curves[0][1] is None
         )
-        if empty_cartesian and (gid, native) in (
+        if (matrix_cells or empty_cartesian) and (gid, native) in (
             ("axes_0.xlabel", "%(?X)"),
             ("axes_0.ylabel", "%(?Y)"),
         ):
@@ -1609,12 +1817,16 @@ def _read_layer(
                 diagnostics.append("caption_defaults")
         else:
             caption_curves = (
-                curves[:1] if row_profiles and not paired_profiles and native == "%(?Y)" else curves
+                curves[:1]
+                if row_profiles and not paired_profiles and native == "%(?Y)"
+                else ([(plot[0], None, None, 0, 0), *matrix_overlays] if matrix_cells else curves)
             )
             options = dict(
+                matrix_y=matrix_y,
                 worksheet_cell=worksheet_cell,
                 parameters=parameters,
                 automatic_y_plot=automatic_y_plot,
+                column_ids=ids,
                 automatic_x_column=interval_tick_key if gid == "axes_0.ylabel" else None,
             )
             axis_link = (
@@ -1711,6 +1923,11 @@ def _read_layer(
     viewport = page_size
     remember("axes_0", "position", layer_record, viewport, "viewport")
     gridlines, grid_frames = {}, {}
+    cell_axes = {} if grouped else None
+    if grouped and matrix_coordinates:
+        cell_axes["tick_sources"] = matrix_coordinates["tick_sources"]
+        cell_axes["plain_frame"] = matrix_coordinates.get("plain_frame", False)
+        cell_axes["layer_scale"] = matrix_coordinates.get("layer_scale", 1)
     axis_frames = []
     axis_breaks = {}
     bridge_axis = None
@@ -1736,7 +1953,9 @@ def _read_layer(
     column_text_scale = 1
     curve_scale = 1
     axis_scale = 1
-    if plot_type in (200, 201, 202, 203, 206) and not (coordinate_system or exchange_axes):
+    if plot_type in (200, 201, 202, 203, 206) and not (
+        coordinate_system or grouped or exchange_axes
+    ):
         if not math.isfinite(native_scale) or not 0 < native_scale <= 100:
             raise OriginFormatError("Invalid Cartesian layer scale")
         if plot_type == 203:
@@ -1747,7 +1966,9 @@ def _read_layer(
             axis_scale = native_scale
         if layout is not None and native_scale != 1:
             layout["cartesian_scale"] = native_scale
-    axis_text_scale = column_text_scale if column_text_scale != 1 else axis_scale
+    axis_text_scale = matrix_coordinates.get(
+        "layer_scale", column_text_scale if column_text_scale != 1 else axis_scale
+    )
     formats = _axis_format(
         raw,
         start,
@@ -1755,6 +1976,7 @@ def _read_layer(
         remember,
         gridlines,
         grid_frames,
+        cell_axes,
         axis_frames,
         diagnostics,
         exchange=exchange_axes,
@@ -1794,83 +2016,96 @@ def _read_layer(
             raise OriginFormatError("Unsupported grouped interval header")
         _, begin, end = axis_frames[8]
         interval_tick_key = ids.get(opju.uint16(opju.sparse(raw[begin:end], 0, 38), 35))
-    label_type = formats.get("x", (None,))[-1]
-    if label_type in (1, 10):
-        _, begin, end = axis_frames[2]
-        label = opju.sparse(memoryview(raw)[begin:end], 0, 38)
-        row_tick_source = opju.uint16(label, 35)
-        row_label_key = ids.get(row_tick_source)
-    if arrow_rows:
-        if label_type != 0 or formats.get("y", (None,))[-1] != 1 or tick_columns or tick_strings:
-            raise OriginFormatError("Unresolved next-plot worksheet row axis")
-        _, begin, end = axis_frames[8]
-        row_tick_source = opju.uint16(opju.sparse(raw, begin, 37), 35)
-        row_label_key = ids.get(row_tick_source)
-        if row_label_key not in records:
-            raise OriginFormatError("Unresolved next-plot row labels")
-    if label_type == 10:
-        category_key = row_label_key
-        if category_key is None or (layer[56]) or tick_columns.get("x") in records:
-            raise OriginFormatError("Unresolved categorical X axis")
-        # The category axis may retain a deleted custom-tick source from its template.
-        tick_columns.pop("x", None)
-    if formats.get("y", (None,))[-1] == 10:
-        _, begin, end = axis_frames[8]
-        y_category_key = ids.get(opju.uint16(opju.sparse(memoryview(raw)[begin:end], 0, 38), 35))
-        if (
-            not y_category_key
-            or not horizontal_bars
-            and (not category_key or (layer[98]) or tick_columns.get("y") in records)
-        ):
-            raise OriginFormatError("Unresolved categorical Y axis")
-        tick_columns.pop("y", None)
-    if horizontal_bars and (not y_category_key or formats.get("x", (None,))[-1] != 0):
-        raise OriginFormatError("Unresolved horizontal bar category or scale")
-    if empty_cartesian:
-        curves, columns = [], {}
-    else:
-        curves, columns = origincolumns.read_curves(
-            raw,
-            chain([plot], plots) if plot is not None else (),
-            ids,
-            records,
-            locations=curve_locations,
-            category_key=category_key,
-            row_label_key=row_label_key,
-            y_category_key=y_category_key,
-            implicit_floating_rows=grouped_intervals,
-            grouped_bars=grouped_bars,
-        )
-    if (
-        label_type == 1
-        and not (exchange_axes or layer[56])
-        and all(r[76] in (200, 201, 202, 203) and not r[6] & 48 for r, *_ in curves)
-    ):
-        row_plots = {
-            i
-            for i, (r, x, *_) in enumerate(curves, 1)
-            if origingroupstyle.uses_row_positions(r, x, row_label_key)
-        }
-        if not reader.native_row_positions and row_plots:
-            if layout is not None:
-                layout["archived_row_positions"] = True
-            row_plots.clear()
-    if row_label_key is not None and any(
-        isinstance(v, str) for v in columns.get(row_label_key, [])
-    ):
-        if not all(isinstance(v, str) and v for v in columns[row_label_key]):
-            raise OriginFormatError("Unresolved mixed numeric and text plot labels")
+    if matrix is None:
+        label_type = formats.get("x", (None,))[-1]
+        if label_type in (1, 10):
+            _, begin, end = axis_frames[2]
+            label = opju.sparse(memoryview(raw)[begin:end], 0, 38)
+            row_tick_source = opju.uint16(label, 35)
+            row_label_key = ids.get(row_tick_source)
+        if arrow_rows:
+            if (
+                label_type != 0
+                or formats.get("y", (None,))[-1] != 1
+                or tick_columns
+                or tick_strings
+            ):
+                raise OriginFormatError("Unresolved next-plot worksheet row axis")
+            _, begin, end = axis_frames[8]
+            row_tick_source = opju.uint16(opju.sparse(raw, begin, 37), 35)
+            row_label_key = ids.get(row_tick_source)
+            if row_label_key not in records:
+                raise OriginFormatError("Unresolved next-plot row labels")
+        if label_type == 10:
+            category_key = row_label_key
+            if category_key is None or (layer[56]) or tick_columns.get("x") in records:
+                raise OriginFormatError("Unresolved categorical X axis")
+            # The category axis may retain a deleted custom-tick source from its template.
+            tick_columns.pop("x", None)
+        if formats.get("y", (None,))[-1] == 10:
+            _, begin, end = axis_frames[8]
+            y_category_key = ids.get(
+                opju.uint16(opju.sparse(memoryview(raw)[begin:end], 0, 38), 35)
+            )
+            if (
+                not y_category_key
+                or not horizontal_bars
+                and (not category_key or (layer[98]) or tick_columns.get("y") in records)
+            ):
+                raise OriginFormatError("Unresolved categorical Y axis")
+            tick_columns.pop("y", None)
+        if horizontal_bars and (not y_category_key or formats.get("x", (None,))[-1] != 0):
+            raise OriginFormatError("Unresolved horizontal bar category or scale")
+        if empty_cartesian:
+            curves, columns = [], {}
+        else:
+            curves, columns = origincolumns.read_curves(
+                raw,
+                chain([plot], plots) if plot is not None else (),
+                ids,
+                records,
+                locations=curve_locations,
+                category_key=category_key,
+                row_label_key=row_label_key,
+                y_category_key=y_category_key,
+                implicit_floating_rows=grouped_intervals,
+                grouped_bars=grouped_bars,
+            )
         if (
             label_type == 1
-            and not row_plots
-            and not all(
-                r[76] in (203, 213) and x == row_label_key and y != x and r[6] & 48
-                for r, x, y, *_ in curves
-            )
+            and not (exchange_axes or layer[56])
+            and all(r[76] in (200, 201, 202, 203) and not r[6] & 48 for r, *_ in curves)
         ):
-            raise OriginFormatError("Unresolved row-indexed column placement")
-    else:
-        row_label_key = None
+            row_plots = {
+                i
+                for i, (r, x, *_) in enumerate(curves, 1)
+                if origingroupstyle.uses_row_positions(r, x, row_label_key)
+            }
+            if not reader.native_row_positions and row_plots:
+                if layout is not None:
+                    layout["archived_row_positions"] = True
+                row_plots.clear()
+        if row_label_key is not None and any(
+            isinstance(v, str) for v in columns.get(row_label_key, [])
+        ):
+            if not all(isinstance(v, str) and v for v in columns[row_label_key]):
+                raise OriginFormatError("Unresolved mixed numeric and text plot labels")
+            if (
+                label_type == 1
+                and not row_plots
+                and not all(
+                    r[76] in (203, 213) and x == row_label_key and y != x and r[6] & 48
+                    for r, x, y, *_ in curves
+                )
+            ):
+                raise OriginFormatError("Unresolved row-indexed column placement")
+        else:
+            row_label_key = None
+    if grouped:
+        if not formats:
+            raise OriginFormatError("Unresolved grouped heatmap axes")
+        if "outline" in cell_axes:
+            ax["frame_stroke"] = cell_axes["outline"]
     if gridlines and (reader.hidden_grids or any(g["visible"] for g in gridlines.values())):
         ax["gridlines"] = gridlines
         if horizontal_distributions:
@@ -1957,7 +2192,7 @@ def _read_layer(
                 "edge_tick_ink",
             )
 
-    if axis_frames:
+    if axis_frames and not grouped:
         # The layer frame fills only edges without a drawn axis. Origin uses
         # the bottom axis pen for every such edge, including top and right.
         if reader.native_frame:
@@ -1968,7 +2203,11 @@ def _read_layer(
             remember("axes:axis", "frame_visible", layer_record, 138, "frame_visible")
         if layout is not None and not reader.native_frame:
             layout["legacy_frame"] = (layer_record, bool(layer[138] & 8))
-        mirror_pens = horizontal_distributions
+        # A matrix frame still owns its mirrored strokes when the entire
+        # spectrum annotation has been removed from the page.
+        mirror_pens = (
+            triangular_contour or horizontal_distributions or matrix_image or matrix_heatmap
+        )
         for side, index in (("bottom", 3), ("top", 5), ("left", 9), ("right", 11)):
             _, begin, end = axis_frames[index]
             record = memoryview(raw)[begin:end]
@@ -2178,7 +2417,8 @@ def _read_layer(
     primary_titles = set()
     for axis, off, minor, near, far, label in cartesian_axes:
         lo, hi, step = struct.unpack_from("<3d", layer, off)
-        remember("axes:axis", "invert_" + axis, layer_record, (off, False), "axis_reverse")
+        reversed_rows = grouped and axis == "y" and reader.legacy_group_rows
+        remember("axes:axis", "invert_" + axis, layer_record, (off, reversed_rows), "axis_reverse")
         code = layer[minor + 1]
         if code not in (0, 1) or not all(map(math.isfinite, (lo, hi, step))) or lo == hi:
             raise OriginFormatError("Unsupported axis scale")
@@ -2194,18 +2434,20 @@ def _read_layer(
             {
                 axis + "lim": sorted((lo, hi)),
                 axis + "scale": "log" if code else "linear",
-                "invert_" + axis: opju.axis_reversed(layer, off),
+                "invert_" + axis: opju.axis_reversed(layer, off) ^ reversed_rows,
             }
         )
         number_format = None
-        if axis in formats:
+        if axis in formats and not grouped:
             frames = axis_frames[:6] if axis == "x" else axis_frames[6:]
             number_format = (
                 (secondary[axis], [frames[2][1:]])
                 if axis in secondary
                 else originaxisstyle.tick_format_fields(raw, frames, bool(code))
             )
-        measured_log = code and (reader.log_tick_axes is None or axis in reader.log_tick_axes)
+        measured_log = (
+            code and not grouped and (reader.log_tick_axes is None or axis in reader.log_tick_axes)
+        )
         # Retain the alternative tick policy for a numeric line/symbol axis.
         # Old panels without this declaration keep their original replay.
         switchable = bool(
@@ -2218,7 +2460,7 @@ def _read_layer(
                 )
             )
             and cartesian
-            and not (secondary or exchange_axes or tick_columns)
+            and not (secondary or grouped or exchange_axes or tick_columns)
             and curves
             and all(curve[0][76] in (200, 201, 202) for curve in curves)
             and axis in formats
@@ -2321,14 +2563,21 @@ def _read_layer(
             lower_xlabel = label == "XB" or (
                 label == "XT" and _opposite_title_on_primary_edge("XT", box, layer_box)
             )
-            if reader.native_title_spacing and lower_xlabel and axis_frames:
+            if grouped or (reader.native_title_spacing and lower_xlabel and axis_frames):
                 style = _title_style(raw, payload)
                 abscissa = (
                     _title_offsets(raw, style, span, box, unit, bottom=True)
-                    if label == "XB" and not exchange_axes
+                    if label == "XB" and not (grouped or exchange_axes)
                     else None
                 )
-                if abscissa:
+                if grouped and style[102:103] == b"\x80":
+                    left, top, width, height = rect(box)
+                    patch(gid, "pos_frac", [(left + width / 2) / w, (top + height / 2) / h])
+                    patch(gid, "ha", "center")
+                    patch(gid, "va", "center")
+                elif grouped:
+                    diagnostics.append("axis_format")
+                elif abscissa:
                     steps, counts = abscissa
                     ax["xlabel_tick_clearance"] = dict(
                         _XTITLE_ARMS, offset_pt=[s * n for s, n in zip(steps, counts, strict=True)]
@@ -2343,7 +2592,7 @@ def _read_layer(
             if (
                 reader.native_ylabel_layout
                 and (label == "YL" or (right_y and label == "YR"))
-                and not exchange_axes
+                and not (grouped or exchange_axes)
             ):
                 position = _title_offsets(
                     raw,
@@ -2373,6 +2622,7 @@ def _read_layer(
                     and aligned
                     and position
                     and rotations[label] == (0 if axis == "x" else 90)
+                    and not grouped
                 ):
                     steps, counts = position
                     policy = dict(
@@ -2416,7 +2666,7 @@ def _read_layer(
             family = display_family(family, bottom_axis=abscissa is not None)
             if family and "fontfamily" not in title.style:
                 patch(gid, "fontfamily", family)
-            if rotations[label] != (0 if axis == "x" else 90):
+            if grouped or rotations[label] != (0 if axis == "x" else 90):
                 patch(gid, "rotation", rotations[label])
             text_fields(gid, label, title.style)
             if curve_side and axis == "y" and "color" not in title.style:
@@ -2517,6 +2767,7 @@ def _read_layer(
         if date_diagnostic in diagnostics:
             if (
                 reader.native_calendar
+                and not grouped
                 and not code
                 and (not exchange_axes or grouped_intervals)
                 and formats[axis][6] == (True, False)
@@ -2540,7 +2791,18 @@ def _read_layer(
                     patch(gid, "major_mode", "step")
                     patch(gid, "major_step", step)
                     remember(gid, "major_step", layer_record, off + 16, "step")
-        if grouped_intervals and axis == "y":
+        if grouped:
+            # The grouped matrix lays out categories at their cell centres. Its
+            # major grid follows those centres and has no intervening minor ticks.
+            if code:
+                raise OriginFormatError("Unsupported grouped heatmap coordinate scale")
+            if cell_axes.get("plain_frame") and layer[minor]:
+                patch(gid, "minor_visible", True)
+                patch(gid, "minor_mode", "step")
+                patch(gid, "minor_step", chartmodel.subdivision_step(abs(step), layer[minor]))
+            else:
+                patch(gid, "minor_visible", False)
+        elif grouped_intervals and axis == "y":
             # The group boundaries and gaps between tasks own the major and minor grids.
             if not layer[minor]:
                 patch(gid, "minor_visible", False)
@@ -2627,6 +2889,7 @@ def _read_layer(
                 patch(gid, "color", ink)
             if rotation:
                 patch(gid, "rotation", rotation)
+            scale = matrix_coordinates.get("layer_scale", axis_scale)
             if table and axis == "x":
                 category_gid = category_axis + ".xticks"
                 patch(category_gid, "fontsize", table.category_size)
@@ -2642,7 +2905,7 @@ def _read_layer(
                     gid,
                     "fontsize",
                     axis_frames[2][1:],
-                    (21, axis_scale, font),
+                    (21, scale, font),
                     "table_row_fontsize",
                 )
             font_scale = table.font_scale if table and axis == "x" else 1
@@ -2651,79 +2914,141 @@ def _read_layer(
             patch(
                 gid,
                 "length",
-                origintext.page_points(mark_lengths.get(axis, length), axis_scale)
+                origintext.page_points(mark_lengths.get(axis, length), scale)
                 * chartmodel.tick_mark_arms(major_marks.get("direction")),
             )
-            far_only = (
-                (grouped_bars or horizontal_distributions) and axis == "x" and not label_sides[0]
-            )
-            if horizontal_distributions and axis == "x" and cartesian:
-                label_edge = cartesian.edges.get((axis, "far" if far_only else "near"))
-                if label_edge and (bounds := label_edge.hidden_bound_labels()):
-                    ax.setdefault("hidden_bound_labels", {})[axis] = list(bounds)
-            if far_only:
-                bound_sides[near]["labels"] = False
-                bound_sides[far]["labels"] = True
-            if not any(label_sides):
-                patch(gid, "visible", False)
-            elif (
-                label_sides[1]
-                and not far_only
-                and axis not in secondary
-                and not (right_y and axis == "y")
-            ):
-                mirror = axis in mirrored
-                if mirror:
-                    ax.setdefault("mirrored_tick_labels", []).append(axis)
-                else:
-                    diagnostics.append("axis_format")
-            for side, edge, enabled in ((near, "near", show_near), (far, "far", show_far)):
-                control = (axis, edge)
-                stroke = independent_edges.get(control) if reader.native_axis_lines else None
-                if stroke is not None and enabled:
-                    remember(
-                        "axes_0",
-                        "spine_" + side,
-                        (cartesian.start, cartesian.end),
-                        control,
-                        "edge_stroke",
-                    )
-                    enabled = stroke.visible
-                elif mirror_pens and not enabled and (show_near if edge == "far" else show_far):
-                    # This edge shares the opposite axis line; its tick marks remain independent.
-                    enabled = bool(layer[off + 30] & 64)
-                    source = "near" if edge == "far" else "far"
-                    native_pen = cartesian.edges.get((axis, source)) if cartesian else None
-                    ax.setdefault("mirrored_axis_pens", {})[axis] = {
-                        "source": source,
-                        "tick_widths": [
-                            level
-                            for level in ("major", "minor")
-                            if native_pen is None or native_pen.value(level) == originaxisstyle.AUTO
-                        ],
-                    }
-                    remember("axes_0", "spine_" + side, layer_record, off + 30, "mirror_axis")
-                patch("axes_0", "spine_" + side, enabled)
-            if not reader.native_frame and axis not in anchored:
-                patch("axes_0", "spine_" + near + "_linewidth", thick)
-            if ax.get("kind", "numeric") in ("numeric", "categorical") and axis not in secondary:
-                # The mark pens follow the physical edge even where a
-                # separate frame controls the position of the tick text.
-                if exchange_axes or axis in ax.get("mirrored_axis_pens", {}) or axis in anchored:
-                    bind_tick_inks(ax, axis, gid)
+            if grouped:
+                if matrix_coordinates:
+                    # The two native label records follow the perpendicular scale.
+                    # A single top/right edge still needs a distinct label-side control.
+                    perpendicular = 58 if axis == "x" else 15
+                    opposite = 0 if opju.axis_reversed(layer, perpendicular) else 1
+                    if label_sides[opposite]:
+                        diagnostics.append("axis_format")
+                patch(gid, "visible", bool(matrix_coordinates) and any(label_sides))
+                if cell_axes.get("plain_frame"):
+                    frames = axis_frames[:6] if axis == "x" else axis_frames[6:]
+                    owners = [frames[3], frames[5]]
+                    if opju.axis_reversed(layer, perpendicular):
+                        owners.reverse()
+                    edges = [originmarks.read_frame(raw, f) for f in owners]
+                    marks = originmarks.read(*edges)
+                    if marks is None:
+                        raise OriginFormatError("Unsupported independent heatmap tick lengths")
+                    for level, values in marks[0].items():
+                        ax.setdefault("tick_marks", {})[axis + "_" + level] = dict(
+                            values, width=thick * scale
+                        )
+                    for i, side in enumerate((near, far)):
+                        patch("axes_0", "ticks_" + side, marks[0]["major"][("near", "far")[i]])
+                        # Origin can mirror a drawn axis onto its opposite
+                        # edge without drawing the opposite ticks.
+                        stroke = "spine_" + side
+                        visible = bool(edges[i][38])
+                        mirrored_edge = not visible and bool(edges[1 - i][38])
+                        if mirrored_edge:
+                            visible = bool(layer[off + 30] & 64)
+                            remember("axes_0", stroke, layer_record, off + 30, "mirror_axis")
+                        else:
+                            remember("axes_0", stroke, owners[i][1:], 38, "axis_edge_visible")
+                        patch("axes_0", stroke, visible)
+                        patch(
+                            "axes_0",
+                            "spine_" + side + "_linewidth",
+                            opju.uint16(edges[i], 21) / 500 * scale,
+                        )
                     continue
-                label_slot = None
-                # With both rows hidden the near label record still owns
-                # Show and its pen. Keep its spine link across a cold import.
-                if not label_sides[1]:
-                    label_slot = "near", frames[2]
-                elif label_sides == (False, True) and (far_only or right_y and axis == "y"):
-                    label_slot = "far", frames[4]
-                bind_tick_inks(ax, axis, gid, label_slot)
-                # Keep the physical bottom anchor even if the user hides
-                # the labels and shows them again. A table owns its own rows.
-                if axis == "x" and not label_sides[1] and not table and not ax.get("rotation"):
-                    ax.setdefault("tick_label_pad", {})["x"] = dict(_TICK_LABEL_ARMS, anchor="auto")
+                for side in (near, far):
+                    patch("axes_0", "ticks_" + side, False)
+                    patch("axes_0", "spine_" + side, axis == "x" and "horizontal" in cell_axes)
+                    if axis == "x" and "horizontal" in cell_axes:
+                        for prop, value in cell_axes["horizontal"].items():
+                            patch("axes_0", "spine_" + side + "_" + prop, value)
+            else:
+                far_only = (
+                    (grouped_bars or horizontal_distributions)
+                    and axis == "x"
+                    and not label_sides[0]
+                )
+                if horizontal_distributions and axis == "x" and cartesian:
+                    label_edge = cartesian.edges.get((axis, "far" if far_only else "near"))
+                    if label_edge and (bounds := label_edge.hidden_bound_labels()):
+                        ax.setdefault("hidden_bound_labels", {})[axis] = list(bounds)
+                if far_only:
+                    bound_sides[near]["labels"] = False
+                    bound_sides[far]["labels"] = True
+                if not any(label_sides):
+                    patch(gid, "visible", False)
+                elif (
+                    label_sides[1]
+                    and not far_only
+                    and axis not in secondary
+                    and not (right_y and axis == "y")
+                ):
+                    mirror = axis in mirrored
+                    if mirror:
+                        ax.setdefault("mirrored_tick_labels", []).append(axis)
+                    else:
+                        diagnostics.append("axis_format")
+                for side, edge, enabled in ((near, "near", show_near), (far, "far", show_far)):
+                    control = (axis, edge)
+                    stroke = independent_edges.get(control) if reader.native_axis_lines else None
+                    if stroke is not None and enabled:
+                        remember(
+                            "axes_0",
+                            "spine_" + side,
+                            (cartesian.start, cartesian.end),
+                            control,
+                            "edge_stroke",
+                        )
+                        enabled = stroke.visible
+                    elif mirror_pens and not enabled and (show_near if edge == "far" else show_far):
+                        # This edge shares the opposite axis line; its tick marks remain independent.
+                        enabled = bool(layer[off + 30] & 64)
+                        source = "near" if edge == "far" else "far"
+                        native_pen = cartesian.edges.get((axis, source)) if cartesian else None
+                        if matrix_heatmap and layout is not None:
+                            layout["matrix_frame"] = True
+                        ax.setdefault("mirrored_axis_pens", {})[axis] = {
+                            "source": source,
+                            "tick_widths": [
+                                level
+                                for level in ("major", "minor")
+                                if native_pen is None
+                                or native_pen.value(level) == originaxisstyle.AUTO
+                            ],
+                        }
+                        remember("axes_0", "spine_" + side, layer_record, off + 30, "mirror_axis")
+                    patch("axes_0", "spine_" + side, enabled)
+                if not reader.native_frame and axis not in anchored:
+                    patch("axes_0", "spine_" + near + "_linewidth", thick)
+                if (
+                    ax.get("kind", "numeric") in ("numeric", "categorical")
+                    and axis not in secondary
+                ):
+                    # The mark pens follow the physical edge even where a
+                    # separate frame controls the position of the tick text.
+                    if (
+                        exchange_axes
+                        or (not matrix_heatmap and axis in ax.get("mirrored_axis_pens", {}))
+                        or axis in anchored
+                    ):
+                        bind_tick_inks(ax, axis, gid)
+                        continue
+                    label_slot = None
+                    # With both rows hidden the near label record still owns
+                    # Show and its pen. Keep its spine link across a cold import.
+                    if not label_sides[1]:
+                        label_slot = "near", frames[2]
+                    elif label_sides == (False, True) and (far_only or right_y and axis == "y"):
+                        label_slot = "far", frames[4]
+                    bind_tick_inks(ax, axis, gid, label_slot)
+                    # Keep the physical bottom anchor even if the user hides
+                    # the labels and shows them again. A table owns its own rows.
+                    if axis == "x" and not label_sides[1] and not table and not ax.get("rotation"):
+                        ax.setdefault("tick_label_pad", {})["x"] = dict(
+                            _TICK_LABEL_ARMS, anchor="auto"
+                        )
         else:
             diagnostics.append("axis_format")
     if axis_breaks:
@@ -2895,6 +3220,95 @@ def _read_layer(
         series.append(dict(id=sid, kind=kind, axes=axes, node=sid, x=x, y=y, style=style, **extra))
         entries.append(dict(object="series:" + sid, node=sid))
 
+    def bind_color_scale(sid, table, colorbar, coordinates):
+        scale_series = next(sr for sr in series if sr["id"] == sid)
+        remember("series:" + sid, "cmap", table.span, table, "palette")
+        if colorbar is not None:
+            span, visible = colorbar
+            for owner in ("colorbar:" + sid, "axes:colorbar_" + sid):
+                remember(owner, "visible", span, 40, "object_visible")
+            if not visible:
+                patch("axes_1.colorbar", "visible", False)
+            scale = chartmodel.series_color_scale(scale_series)
+            # page.longminus is stored on the graph page, independently of
+            # the colour scale's axis format and the file's save version.
+            if len(header) > 176:
+                long_minus = bool(header[176] & 32)
+                if "colorbar_significant_digits" in scale and not long_minus:
+                    scale["colorbar_style"]["minus_sign"] = "-"
+                elif "colorbar_decimal_places" in scale and long_minus:
+                    scale["colorbar_style"]["minus_sign"] = "−"
+            bind_colorbar(scale, coordinates, sid, fields, layout, patches)
+            if not reader.native_colorbar_style and "legacy_scale_width" in coordinates:
+                style = scale.pop("colorbar_style")
+                precision = coordinates.get("restored_precision", {})
+                for key in precision:
+                    del scale[key]
+                restored = dict(precision)
+                if "restored_caps" in coordinates:
+                    restored["colorbar_extend"] = coordinates["restored_caps"]
+                    scale["colorbar_extend"] = "neither"
+                if layout is not None:
+                    layout.setdefault("source_scale_layouts", {})[sid] = {
+                        "colorbar_style": style,
+                        "colorbar_rect": list(scale["colorbar_rect"]),
+                        **restored,
+                    }
+                scale["colorbar_rect"][2] = coordinates["legacy_scale_width"]
+            if "scale_fontsize" in coordinates:
+                patch("axes_1.colorbar", "tick_fontsize", coordinates["scale_fontsize"])
+            remember("colorbar:" + sid, "cmap", table.span, table, "palette")
+            node("color_scale")
+            scale_series["cbar_node"] = "color_scale"
+            entries.append(dict(object="axes:axis", node="color_scale"))
+            diagnostics.append("colorbar_style")
+
+    if matrix is not None:
+        values, spec, table, colorbar = matrix
+        if grouped and reader.legacy_group_rows:
+            spec["extent"][2:] = reversed(spec["extent"][2:])
+        style = {}
+        if matrix_cells or grouped and not matrix_coordinates.get("plain_frame"):
+            native, at, end = plot
+            style.update(
+                edgecolor=opju.color(native, 210), linewidth=opju.uint16(native, 208) / 500
+            )
+            remember("series:plot1", "edgecolor", (at, end), 210, "color")
+            remember("series:plot1", "linewidth", (at, end), 208, "points")
+        add("plot1", "image", "-", "-", style, grid="grid1", image_spec=spec)
+    for index, ((r, xcol, ycol, first, last), span) in enumerate(
+        zip(matrix_overlays, curve_locations if matrix_cells else (), strict=True), 2
+    ):
+        if (
+            r[76] != 200
+            or r[17:19] != b"\x01\0"
+            or r[28] != 2
+            or r[30] != 0x12
+            or r[FILL_FLAGS]
+            or r[LINE_TRANSPARENCY]
+            or r[FILL_TRANSPARENCY]
+        ):
+            raise OriginFormatError("Unsupported matrix overlay fill or pen")
+        sid = f"plot{index}"
+        style = dict(
+            facecolor=opju.color(r, FILL_ABOVE_CURVE),
+            edgecolor=opju.color(r, 362),
+            linewidth=opju.uint16(r, 21) / 500,
+        )
+        add(
+            sid,
+            "region",
+            use(xcol, first, last),
+            use(ycol, first, last),
+            style,
+            region={"shape": "polygon_exterior"},
+        )
+        for prop, off, encoding in (
+            ("facecolor", FILL_ABOVE_CURVE, "color"),
+            ("edgecolor", 362, "color"),
+            ("linewidth", 21, "points"),
+        ):
+            remember("series:" + sid, prop, span, off, encoding)
     drawing_count = {"outline": 0, "drawing": 0}
     for drawing, xs, ys, style, visible in drawings:
         family = "outline" if drawing.multipart else "drawing"
@@ -2915,6 +3329,9 @@ def _read_layer(
             remember("series:" + sid, prop, drawing.frame, drawing, "drawing_style")
         if layout is not None:
             layout.setdefault("drawing_columns", set()).update(drawing.columns)
+    if matrix is not None:
+        # The guide is drawn after every DataPlot in the primary layer.
+        bind_color_scale("plot1", table, colorbar, matrix_coordinates)
     mean_samples = []
     mean_style = None
     # The saved template name is user-defined. The DataPlots, their column
@@ -3029,7 +3446,7 @@ def _read_layer(
     # ticks can share live pens, including archived panels without style_sources.
     pen_heads = (
         {}
-        if auto_y
+        if auto_y or grouped
         else origingroupstyle.flat_pens(
             raw, curves, group_styles, symbols=reader.native_group_pens, layout=layout
         )
@@ -3614,6 +4031,25 @@ def _read_layer(
             continue
         if typ == 201 and r[28] == 1:
             raise OriginFormatError("Unresolved native drop-line baseline")
+        if typ == 243:
+            if len(curves) != 1 or exchange_axes:
+                raise OriginFormatError("Unsupported triangulated contour coordinates")
+            packet = opju.plot_settings(raw, record[1], stop)
+            scale, table = originmatrix.palette(packet, contour=True)
+            coordinates = {}
+            title = _column_caption("LM", labels(ycol)[1])
+            bar = read_colorbar(
+                scale,
+                table,
+                coordinates,
+                mapped_title=title,
+                layer_rect=frame_rect,
+            )
+            scale["column"] = y
+            horizontal = use_bound_column(ids.get(opju.uint16(r, 77)), first, last)
+            add(sid, "contour", horizontal, x, {}, contour_scale=scale)
+            bind_color_scale(sid, table, bar, coordinates)
+            continue
         if typ == 112:
             if ax["xscale"] != "linear" or ax["yscale"] != "linear":
                 raise OriginFormatError("Unsupported coordinate system for native regions")
@@ -3652,14 +4088,44 @@ def _read_layer(
                 bar_width=opju.uint16(r, opju.COLUMN_HALF_WIDTH) / opju.COLUMN_SPAN_STEPS,
             )
             if r[194:198] == bytes.fromhex("64004000") and r[FILL_FLAGS] == 12:
-                raise OriginFormatError("Unsupported horizontal bar grouping or brush")
-            from . import originbarcolors
+                binding = opju.plot_column_bindings(raw, record[1], stop, ids, 0x74, roles={40})
+                source = use_bound_column(binding.columns[40], first, last)
+                scale, _ = originmatrix.palette(binding.packet)
+                options = {"fill_scale": {"column": source, **scale}}
+                if r[372] & 16:
+                    if (
+                        r[372] != 18
+                        or r[130:134] != bytes.fromhex("01000300")
+                        or opju.uint16(r, 124)
+                    ):
+                        raise OriginFormatError("Unsupported horizontal bar value label placement")
+                    label_style, family = originplotlabel.row_label_style(r)
+                    number_format = origincolumns.worksheet_number_format(raw, records[ycol])
+                    label_ink = "auto" if r[134:138] == opju.AUTO_COLOR else opju.color(r, 134)
+                    for row in range(len(data[y])):
+                        name = f"{sid}_value{row + 1}"
+                        item = dict(
+                            id=name,
+                            node=name,
+                            text="",
+                            color=label_ink,
+                            **label_style,
+                            bar_value=dict(series=sid, row=row, number_format=number_format),
+                        )
+                        row_labels.append((item, {"fontfamily": family}))
+                style.update(
+                    alpha=(OPACITY_STEPS - r[FILL_TRANSPARENCY]) / OPACITY_STEPS,
+                    alpha_steps=OPACITY_STEPS,
+                )
+                remember(owner, "alpha", record, FILL_TRANSPARENCY, "bar_opacity")
+            else:
+                from . import originbarcolors
 
-            if r[FILL_TRANSPARENCY]:
-                raise OriginFormatError("Unsupported translucent gradient brush")
-            colors, palette, first_stop = originbarcolors.gradient(raw, record[1], stop, r)
-            options = {"bar_gradient": colors}
-            remember(owner, "facecolor", palette, first_stop, "gradient_start")
+                if r[FILL_TRANSPARENCY]:
+                    raise OriginFormatError("Unsupported translucent gradient brush")
+                colors, palette, first_stop = originbarcolors.gradient(raw, record[1], stop, r)
+                options = {"bar_gradient": colors}
+                remember(owner, "facecolor", palette, first_stop, "gradient_start")
             if not r[372] & 16:
                 bind_plot_display(sid, r, record, style)
             add(sid, "bar", y, x, style, orientation="horizontal", **options)
@@ -3850,7 +4316,8 @@ def _read_layer(
                 )
                 remember(owner, "alpha", record, FILL_TRANSPARENCY, "bar_opacity")
             if width_key is not None and r[194:198] == bytes.fromhex("64004000"):
-                raise OriginFormatError("Unsupported worksheet-bound column style")
+                scale, _ = originmatrix.palette(width_settings)
+                bar_bindings["fill_scale"] = {"column": y, **scale}
             elif r[194:198] == bytes.fromhex("64040008"):
                 from .originbarcolors import signed_fill
 
@@ -4043,8 +4510,74 @@ def _read_layer(
                 remember(owner, "markersize", record, 25, "shared_points")
             add(sid, "line", x, y, style, row_groups=spec)
             continue
+        if typ == 208:
+            if (
+                len(curves) != 1
+                or exchange_axes
+                or ax.get("kind", "numeric") != "numeric"
+                or ax["xscale"] != "linear"
+                or ax["yscale"] != "linear"
+                or r[83:86] != bytes.fromhex("ff0081")
+                or r[93] != 255
+                or r[105] != 0x3E
+            ):
+                raise OriginFormatError("Unsupported vector coordinates or arrow style")
+            refs = opju.plot_column_bindings(
+                raw, record[1], stop, ids, 0x74, roles={9, 11, 12, 17, 18}
+            )
+            if refs.columns[17] != refs.columns[11] or refs.columns[18] != refs.columns[12]:
+                raise OriginFormatError("Unresolved vector worksheet bindings")
+            columns = refs.columns
+            scale, table = originmatrix.palette(refs.packet)
+            coordinates = {}
+            source_header = records[columns[9]].labels
+            if source_header is None:
+                raise OriginFormatError("Unresolved vector colour column label")
+            title = _column_caption("LG", opju.worksheet_labels(raw, source_header))
+            colorbar = read_colorbar(scale, table, coordinates, mapped_title=title)
+            scale["column"] = use_bound_column(columns[9], first, last)
+            scale["vectors"] = dict(
+                direction=use_bound_column(columns[17], first, last),
+                magnitude=use_bound_column(columns[18], first, last),
+                factor=struct.unpack_from("<f", r, 86)[0],
+                # The stored side length is 1/420 inch per count. Viewer keeps
+                # its physical size across changes of page DPI and layer bounds.
+                head_length_pt=opju.uint16(r, 102) * 72 / 420,
+                head_angle=r[104],
+                page_unit_pt=unit,
+            )
+            add(sid, "line", x, y, {"linewidth": opju.uint16(r, 106) / 500}, stroke_scale=scale)
+            remember(owner, "linewidth", record, 106, "points")
+            bind_color_scale(sid, table, colorbar, coordinates)
+            continue
         if typ == 200 and r[363:366] == bytes.fromhex("004000"):
-            raise OriginFormatError("Unsupported mapped stroke configuration")
+            if (
+                len(curves) != 1
+                or r[17] != 1
+                or r[18]
+                or r[28]
+                or exchange_axes
+                or ax.get("kind", "numeric") != "numeric"
+            ):
+                raise OriginFormatError("Unsupported mapped stroke configuration")
+            binding = opju.plot_column_bindings(raw, record[1], stop, ids, 0x74, roles={10})
+            color_column = use_bound_column(binding.columns[10], first, last)
+            packet = binding.packet
+            scale, table = originmatrix.palette(packet)
+            coordinates = {}
+            colorbar = read_colorbar(scale, table, coordinates)
+            scale["column"] = color_column
+            add(
+                sid,
+                "line",
+                x,
+                y,
+                {"linewidth": opju.uint16(r, 21) / 500, "alpha": 1 - r[LINE_TRANSPARENCY] / 255},
+                stroke_scale=scale,
+            )
+            remember(owner, "linewidth", record, 21, "points")
+            bind_color_scale(sid, table, colorbar, coordinates)
+            continue
         mesh = typ == 126
         has_line = typ in (126, 200, 202)
         has_symbols = typ in (126, 201, 202)
@@ -4423,8 +4956,33 @@ def _read_layer(
             ax["direction_arrows"] = shown
         if len(shown) != len(lines) and layout is not None:
             layout["archived_segments"] = True
-        if any(bytes(h[70:]).split(b"\0", 1)[0].startswith(b"SPECTRUM") for h, _, _ in headers(85)):
+        try:
+            # Mapped scales already belong to their series.
+            strip = (
+                None
+                if any("cbar_node" in s for s in series)
+                else originmatrix.page_palette(raw, headers, stop, page_size)
+            )
+        except OriginFormatError:
             incomplete_drawing = True
+        else:
+            if strip and layout is not None:
+                layout["page_palette"] = True
+            if strip and reader.native_palette:
+                bounds, colors = strip
+                left, top, width, height = rect(bounds)
+                group = ET.SubElement(root, "g", id="page_palette")
+                for i, color in enumerate(colors):
+                    ET.SubElement(
+                        group,
+                        "rect",
+                        x=str(left),
+                        y=str(top + height * i / len(colors)),
+                        width=str(width),
+                        height=str(height / len(colors)),
+                        fill=color,
+                        **{"shape-rendering": "crispEdges"},
+                    )
         if incomplete_drawing:
             diagnostics.append("drawing_overlay")
     if (
@@ -4619,7 +5177,7 @@ def _read_layer(
                     remember(gid, "text", legend_payload, span, "text")
             else:
                 match = originlegend.ITEM.fullmatch(row)
-                plot_count = len(curves)
+                plot_count = 1 + len(matrix_overlays) if matrix_cells else len(curves)
                 owner, _, number = match[1].rpartition(".") if match else ("", "", "0")
                 if owner:
                     if not linked_pair or sample_count != 1 or layout is None:
@@ -5078,6 +5636,12 @@ def _read_layer(
                 text = caption(owner, text, text_locations[key][0], span)
                 left += width / 2
                 patch(gid, "ha", "center")
+            elif matrix_captions and "%(" in text:
+                tokens = re.findall(r"%\([^()]*\)", text)
+                if not tokens or any(token not in matrix_captions for token in tokens):
+                    diagnostics.append("unresolved_caption")
+                text = re.sub(r"%\([^()]*\)", lambda m: matrix_captions.get(m[0], m[0]), text)
+                remember(owner, "text", text_locations[key][0], (span, text), "linked_text")
             elif (key == "_TITLE" or (key == "_PTITLE" and sample_group)) and "%(" in text:
                 text = caption(owner, text, text_locations[key][0], span, automatic_y_plot=1)
             else:
@@ -5343,10 +5907,11 @@ def _read_layer(
         if axis.get("tick_marks") and axis.get("kind", "numeric") in ("numeric", "categorical"):
             axis["tick_geometry"] = {"length_scale": originmarks.LENGTH_SCALE}
             # Keep the native grid even when an edit fixes the last automatic
-            # minor length.
-            axis["tick_geometry"]["minor_arm_step"] = origintext.page_points(
-                originmarks.ARM_STEP, axis_scale
-            )
+            # minor length. Plain matrix frames have no relative mark sizes.
+            if not grouped:
+                axis["tick_geometry"]["minor_arm_step"] = origintext.page_points(
+                    originmarks.ARM_STEP, axis_scale
+                )
         if "named_ticks" in axis:
             for dim in tuple(axis["named_ticks"]):
                 if not chartmodel.supports_numeric_labels(axis, dim):
@@ -5355,6 +5920,29 @@ def _read_layer(
             if not axis["named_ticks"]:
                 del axis["named_ticks"]
     dataset = {"columns": data}
+    if matrix is not None:
+        if virtual_contour or (matrix_image and matrix_coordinates.get("float32_grid")):
+            # Virtual contours are backed by worksheet doubles, including
+            # samples outside the current axis view.
+            encoding = "float64le" if virtual_contour else "float32le"
+            grid = {
+                "encoding": encoding,
+                "values": [chartmodel.float_grid_row(row, encoding) for row in values],
+            }
+        else:
+            grid = {"values": values}
+        dataset["grids"] = {"grid1": grid}
+        if "cell_text" in matrix_coordinates:
+            dataset["grids"]["grid1"]["labels"] = matrix_coordinates["cell_text"]
+            if layout is not None:
+                layout["grid_label_sources"] = {"grid1": matrix_coordinates["text_sources"]}
+        if "columns" in matrix_coordinates:
+            data.update(matrix_coordinates["columns"])
+            if layout is not None:
+                layout.setdefault("worksheet_views", {}).update(matrix_coordinates["views"])
+                layout["worksheet_headers"] = matrix_coordinates["headers"]
+        if grid_sources is not None:
+            layout["grid_sources"] = {"grid1": grid_sources}
     if layout is not None and slices:
         layout["column_views"] = slices
     views = {name: view for name, view in slices.items() if view["column"] in data}
