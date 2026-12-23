@@ -31,7 +31,7 @@ from typing import Any
 PT_TO_MM = 25.4 / 72.0
 
 #: 画布对象名表里「这个名字指到了不止一个对象」的标记（`canvas_items`；锚点解析回 `ambiguous_ref`）
-from . import agentobjects, mechcheck, scenecurves  # noqa: E402
+from . import agentobjects, mechcheck, packing, scenecurves, styletokens  # noqa: E402
 from .vectorgeom import (  # noqa: E402 — 单一出处在 vectorgeom（避免 import 环）
     AMBIGUOUS,
     fit_path_box,
@@ -676,6 +676,7 @@ def _spot(it: dict, ctx: _Ctx, name: str, at: tuple | None) -> tuple[float, floa
 POINTS_FORM = (
     'points 应是曲线依次经过的点 [[x, y], …]（y 向下；尖角写 [x, y, "corner"]），闭合轮廓至少 3 个'
 )
+HEAP_FORM = "repeat 的立体堆叠是 {stack: [横几个, 纵几个, 几层], keep?: 0–1}，密排截面是 {pack: 横几个, heights: [从左到右各处几行…]}"
 REPEAT_FORM = (
     "repeat 应是成片 {cols, rows, gap_mm?, stagger?, jitter_mm?}（条目照写 at），"
     "或沿线 {along: 本批曲线 / 形状名或画布对象名, count 或 gap_mm, side_mm?, turn?}（条目不写 at）"
@@ -748,6 +749,7 @@ def _curve(it: dict, ctx: _Ctx, name: str, at: tuple | None = None) -> dict:
         deg := _range_arg(it["rotationDeg"], name, "rotationDeg", *ROTATION_RANGE)
     ):
         obj["rotationDeg"] = deg
+    _shaded(it, obj, name)
     native = mechcheck._fits_native(obj) if closed else None  # noqa: SLF001
     if native in ("rect", "ellipse"):
         for k in ("subpaths", "lineCap", "lineJoin"):
@@ -834,12 +836,43 @@ def _along_line(target: str, ctx: _Ctx, name: str) -> tuple[list, bool, tuple[fl
     return line, bool(subs[0]["closed"]), (box[0] + box[2] / 2, box[1] + box[3] / 2)
 
 
+def _heap(it: dict, ctx: _Ctx, name: str, make) -> tuple[list[dict], list[dict]]:
+    """立体堆叠 / 密排截面（`packing`）：`at` 说的是整块的外接框，画的先后就是前后遮挡。"""
+    rep = packing.clean(it["repeat"])
+    if rep is None or set(it["repeat"]) - {"stack", "keep", "pack", "heights", "seed"}:
+        raise SceneError("bad_item", name, HEAP_FORM)
+    base = {k: v for k, v in it.items() if k not in ("repeat", "at", "attach")}
+    one = rotated_box(make(base, ctx, name, (0.0, 0.0)))
+    seed = it["repeat"].get("seed", name)
+    pts = packing.spots(rep, one[2], seed if isinstance(seed, str) else name)
+    most = agentobjects.table()["budgets"]["max_objects"]
+    if not pts or len(pts) > most:
+        raise SceneError("bad_item", name, f"repeat 一共 {len(pts)} 个，要在 1 到 {most} 之间")
+    px, py = _position(it.get("at"), ctx, name)
+    attach = it.get("attach", "center")
+    if attach not in POINTS:
+        raise SceneError("bad_point", name, attach)
+    x, y, w, h = packing.extent(pts, one[2])
+    dx, dy = px - POINTS[attach][0] * w - x, py - POINTS[attach][1] * h - y
+    anchor = it["at"]["anchor"]
+    origin = resolve_anchor(anchor, ctx, name)
+    objs, recs = [], []
+    for k, p in enumerate(pts, 1):
+        c, local = (p[0] + dx, p[1] + dy), f"{name} {k}"
+        o = make(base, ctx, name, c)
+        objs.append({**o, "id": local, **({"groupPath": [name]} if len(pts) > 1 else {})})
+        recs += _spot_records(o, local, anchor, origin, "center", c)
+    return objs, recs
+
+
 def _repeat(it: dict, ctx: _Ctx, name: str, make) -> tuple[list[dict], list[dict]]:
     """一个形状 / 曲线重复成很多个：每个都是独立对象（局部 id = `名字 k`，k 从 1 起），外加各自的锚点记录。
     成片：`at` / `attach` 说的是**整片**的外接框；每个成员记自己到同一个锚点的位移，目标挪了整片跟着走。"""
     rep = it["repeat"]
     if not isinstance(rep, dict):
         raise SceneError("bad_item", name, REPEAT_FORM)
+    if "stack" in rep or "pack" in rep:
+        return _heap(it, ctx, name, make)
     line_mode = "along" in rep
     allowed = (
         {"along", "count", "gap_mm", "side_mm", "turn"}
@@ -952,7 +985,17 @@ def _shape(it: dict, ctx: _Ctx, name: str, at: tuple | None = None) -> dict:
             obj["stroke"] = False
     # 原生形状本来就有的外观字段，值由字段表核
     obj.update({k: it[k] for k in ("dash", "fillOpacity", "cornerRadius") if k in it})
+    _shaded(it, obj, name)
     return obj
+
+
+def _shaded(it: dict, obj: dict, name: str) -> None:
+    if "shade" not in it:
+        return
+    if it["shade"] not in styletokens.SHADES:
+        raise SceneError("bad_item", name, f"shade 只能是 {' / '.join(styletokens.SHADES)}")
+    if obj.get("fill") and (grad := styletokens.shaded(obj["fill"], it["shade"])):
+        obj["fillGradient"] = grad
 
 
 #: 与 `profiles/agent_objects.json` 的 shape.sides / shape.starRatio / common.rotationDeg 同一组范围（这里先拒，字段表再兜底）
@@ -1196,6 +1239,7 @@ ITEM_KEYS = {
         "fillOpacity",
         "cornerRadius",
         "repeat",
+        "shade",  # 明暗（`styletokens.SHADES`）：由填充色算出 `fillGradient`
     }
     | _STYLE,
     "curve": {
@@ -1216,6 +1260,7 @@ ITEM_KEYS = {
         "rotationDeg",
         "over_data",
         "repeat",
+        "shade",
     }
     | _STYLE,
     "bracket": {"kind", "name", "between", "side", "gap_mm", "tick_mm", "over_data"} | _STYLE,

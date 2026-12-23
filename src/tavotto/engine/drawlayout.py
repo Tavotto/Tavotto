@@ -176,6 +176,11 @@ def refit(items: list[dict], src: list[float], dst: list[float], mirror: str = "
     fx, fy = "x" in mirror, "y" in mirror
     if list(src) == list(dst) and not mirror:
         return items
+    heap = ("stack", "pack")  # 一颗颗挨着的不能压扁：等比缩放，放在正中
+    if any(isinstance(it.get("repeat"), dict) and set(heap) & set(it["repeat"]) for it in items):
+        k = min(dst[2] / max(src[2], 1e-6), dst[3] / max(src[3], 1e-6))
+        w, h = src[2] * k, src[3] * k
+        dst = [dst[0] + (dst[2] - w) / 2, dst[1] + (dst[3] - h) / 2, w, h]
     (sx, dx), (sy, dy) = _axis(src, dst, 0, fx), _axis(src, dst, 1, fy)
     ax, ay = abs(sx), abs(sy)
     u = min(ax, ay)

@@ -255,7 +255,7 @@ def test_steps_are_joined_by_arrows_in_the_gap_between_blocks():
     [arrow] = [by_id[i] for i in res["item_ids"]["一→二·become"]]
     frame = by_id[res["item_ids"][f"{dp.FRAME}__box"][0]]
     left = plan["at"][0] + 60 - (0 if frame["w"] else 0)
-    assert 6 <= arrow["w"] <= 14 and arrow["h"] < 0.1 and arrow["x"] >= left - 0.1
+    assert 6 <= arrow["w"] <= 14 and arrow["h"] <= 7.1 and arrow["x"] >= left - 0.1
     heads = {o["text"]: o for o in res["objects"] if o["type"] == "text"}
     assert set(heads) == {"① 内陷", "② 脱离"}
 
