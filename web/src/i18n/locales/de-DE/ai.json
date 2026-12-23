@@ -723,6 +723,14 @@
         "title": "Forest-Plot",
         "why": "Jede Zeile steht für ein Element; das Quadrat zeigt den Schätzwert, die Linie das in der Tabelle angegebene Konfidenzintervall."
       },
+      "peak_fit": {
+        "title": "Peakanpassung",
+        "why": "Punkte zeigen die Rohdaten, Linien den Untergrund, die Einhüllende und die einzelnen Peaks aus der Tabelle."
+      },
+      "peak_fit_raised": {
+        "title": "Peakanpassung",
+        "why": "Punkte zeigen die Rohdaten, Linien den Untergrund, die Einhüllende und die einzelnen Peaks aus der Tabelle. Die Peaks sind auf den Untergrund aufgesetzt."
+      },
       "hist": {
         "title": "Histogramm",
         "why": "Zeigt, wo sich die Werte häufen und wie weit sie streuen."

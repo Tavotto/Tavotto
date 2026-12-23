@@ -736,6 +736,14 @@
         "title": "Forest plot",
         "why": "Ogni riga è un elemento; il quadrato indica la stima e la linea l’intervallo di confidenza riportato nella tabella."
       },
+      "peak_fit": {
+        "title": "Fit dei picchi",
+        "why": "I punti sono i dati grezzi; le linee mostrano il fondo, l’inviluppo e i singoli picchi riportati nella tabella."
+      },
+      "peak_fit_raised": {
+        "title": "Fit dei picchi",
+        "why": "I punti sono i dati grezzi; le linee mostrano il fondo, l’inviluppo e i singoli picchi riportati nella tabella. I picchi sono disegnati sopra il fondo."
+      },
       "hist": {
         "title": "Istogramma",
         "why": "Mostra dove si concentrano i valori e quanto sono dispersi."

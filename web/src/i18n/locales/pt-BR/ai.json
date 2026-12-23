@@ -736,6 +736,14 @@
         "title": "Gráfico de floresta",
         "why": "Cada linha é um item; o quadrado indica a estimativa e o traço, o intervalo de confiança informado na tabela."
       },
+      "peak_fit": {
+        "title": "Ajuste de picos",
+        "why": "Os pontos são os dados brutos; as linhas mostram o fundo, a envoltória e os picos informados na tabela."
+      },
+      "peak_fit_raised": {
+        "title": "Ajuste de picos",
+        "why": "Os pontos são os dados brutos; as linhas mostram o fundo, a envoltória e os picos informados na tabela. Os picos são desenhados sobre o fundo."
+      },
       "hist": {
         "title": "Histograma",
         "why": "Mostra onde os valores se concentram e quão dispersos estão."

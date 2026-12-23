@@ -736,6 +736,14 @@
         "title": "Graphique en forêt",
         "why": "Chaque ligne correspond à un élément ; le carré indique l’estimation et le trait l’intervalle de confiance fourni dans le tableau."
       },
+      "peak_fit": {
+        "title": "Ajustement des pics",
+        "why": "Les points sont les données brutes ; les courbes, le fond, l’enveloppe et les pics fournis dans le tableau."
+      },
+      "peak_fit_raised": {
+        "title": "Ajustement des pics",
+        "why": "Les points sont les données brutes ; les courbes, le fond, l’enveloppe et les pics fournis dans le tableau. Les pics sont tracés au-dessus du fond."
+      },
       "hist": {
         "title": "Histogramme",
         "why": "Montre où les valeurs se concentrent et dans quelle mesure elles sont dispersées."
