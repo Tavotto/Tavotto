@@ -141,6 +141,8 @@ def offer_block() -> str:
             '- `notes`: [{"text", "at"}]：不属于某个部件的字（区域名、环境条件），`at` 是文字中心。',
             '- `dims`: [{"from", "to", "text"}]：尺寸线，两端各一个 [x, y]，画成两头带箭头的细线；标某个部件的宽或高就写 {"part", "axis": "w" 或 "h", "text"}，位置由程序定。只标指令里给出的尺寸，不要自己编数值。',
             "说得出名字的一样东西就是一个部件，不要拆成它的零件；两样东西贴着或一个在另一个里面的，位置已经说明关系，不写 `links`（有方向的除外，如热量从一层传到另一层）。"
+            "同一个去向只表达一次：写了 `links` 就不要再列一个画箭头的部件，反过来也一样；"
+            "两端之间不止一路（分成几束、几条并行的管线）时不写 `links`，单列一个部件把每一路都画出来。"
             "印在图上的字一律用指令的语言。",
             "坐标全部是图内毫米：原点在图框左上角，x 向右、y 向下；`box` 是 [x, y, w, h]。",
             "构图要求：先想清楚这张图要说明什么：过程就分步，结构就按真实的上下、内外、先后相接关系摆；指令提到的每样东西、每个关系都要进清单；"
@@ -148,6 +150,15 @@ def offer_block() -> str:
             "带 `label` 的部件旁边留出写字的地方；背景性的大部件（容器、基底、外壳）排在前面，画在它上面、里面的排在后面。",
             "</whole_figure>",
         ]
+    )
+
+
+def _scripts(text: str) -> str:
+    """`R_A`、`x^2` 这样的写法 → 引擎认得的下标、上标。文件名之类的长词不动。"""
+    return re.sub(
+        r"(?<![A-Za-z0-9_])([A-Za-zΑ-ω])([_^])([A-Za-z0-9+\-]{1,3})(?![A-Za-z0-9_])",
+        r"\1\2{\3}",
+        text,
     )
 
 
@@ -195,7 +206,7 @@ def check_plan(raw: object, page: dict | None) -> dict:
             else SWATCHES["color3"],
         }
         if label := _text(r.get("label"), 80):
-            part["label"] = label
+            part["label"] = _scripts(label)
         if _num(r.get("count")) and r["count"] >= 2:
             part["count"] = int(r["count"])
         if array := _array(r.get("array")):
@@ -253,7 +264,7 @@ def check_plan(raw: object, page: dict | None) -> dict:
         meaning = r.get("meaning") if r.get("meaning") in LINKS else "flow"
         link = {"from": ends[0], "to": ends[1], "meaning": meaning, "blocks": of_blocks}
         if label := _text(r.get("label"), 80):
-            link["label"] = label
+            link["label"] = _scripts(label)
         if r.get("route") in ("curve", "elbow"):
             link["route"] = r["route"]
         if not any((k["from"], k["to"], k["meaning"]) == (*ends, meaning) for k in links):
@@ -399,6 +410,7 @@ def block_system() -> str:
         "- 弯的带状物（有厚度的弯板、弯管、薄层）：主体是一条封闭轮廓，去程和回程两边逐点平行，四个端点写 corner。\n"
         "- 由几样小零件组成的重复单元（齿、鳍片、线圈、链、晶格）：先画基准线（不想看见就 `stroke: false`）并给 `name`，每样零件各写一条 `along` 它、`count` 相同的条目，"
         "用 `side_mm` 错开、`turn: true` 随线转向，不要逐个算坐标。\n"
+        '- 部件本身就是一个箭头（力、运动方向、光线）时，画一条 `curve` 加 `headEnd: "triangle"`，不要另拼三角形。\n'
         "- 嵌在、压在别的东西上的部件主体要填色，盖住后面的。\n"
         "- 要和别的部件相接、相嵌的，照对方的 `box` 与 `draw` 对准位置。\n\n"
         "## 输出\n"
@@ -930,7 +942,11 @@ def check_block(raw: object, plan: dict, names: list[str], bench: Bench) -> tupl
     for name in names:
         part = {**by_name[name], "box": draw_box(by_name[name])}
         rows = got.get(name)
-        items = _part_items(part, rows if isinstance(rows, list) else [rows] if rows else [])
+        items = _headed(
+            _part_items(part, rows if isinstance(rows, list) else [rows] if rows else [])
+        )
+        if items and "array" in part and _is_whole(by_name[name], items):
+            part["box"] = by_name[name]["box"]
         if not items:
             bad[name] = ["没有画"]
             continue
@@ -1059,6 +1075,60 @@ def _filled(items: list[dict], box: list[float]) -> list[dict]:
     return drawlayout.refit(items, src, dst)
 
 
+def _headed(items: list[dict]) -> list[dict]:
+    """用「一条直线 + 一个小三角」拼出来的箭头，换成一条自带箭头的线：颜色一致，也好改。"""
+    out = list(items)
+    for tip in items:
+        pts = _outline(tip) if tip.get("kind") == "curve" and tip.get("closed") else []
+        if len(tip.get("points") or []) != 3 or len(pts) < 3 or "repeat" in tip:
+            continue
+        pts = [[float(v) for v in p[:2]] for p in tip["points"]]
+        for i, it in enumerate(out):
+            ends = it.get("points") or []
+            if it.get("kind") != "curve" or it.get("closed") or len(ends) < 2 or "repeat" in it:
+                continue
+            for at, prev, key in ((-1, -2, "headEnd"), (0, 1, "headStart")):
+                if key in it:
+                    continue
+                e, back = ends[at][:2], ends[prev][:2]
+                apex = max(pts, key=lambda p: math.dist(p, back))
+                base = [p for p in pts if p is not apex]
+                mid = [(base[0][k] + base[1][k]) / 2 for k in (0, 1)]
+                tall = math.dist(mid, apex)
+                run = math.dist(back, apex)
+                # 线头落在三角里、三角顺着线的方向
+                if (
+                    tall < 0.5
+                    or run < tall
+                    or min(math.dist(e, mid), math.dist(e, apex)) > tall * 0.4
+                ):
+                    continue
+                ahead = sum((apex[k] - mid[k]) * (apex[k] - back[k]) for k in (0, 1)) / tall / run
+                if ahead < 0.95:
+                    continue
+                new = [list(p) for p in ends]
+                new[at] = [*apex, *new[at][2:]]
+                out[i] = {**it, "points": new, key: "triangle"}
+                out = [x for x in out if x is not tip]
+                break
+            else:
+                continue
+            break
+    return out
+
+
+def _is_whole(part: dict, items: list[dict]) -> bool:
+    """成片的部件，模型画的是整片而不是一个单元。"""
+    got = _extent(items)
+    if "array" not in part or not got:
+        return False
+    whole, cell = (
+        sum(abs(p - q) for p, q in zip(_corners(got), _corners(b)))
+        for b in (part["box"], draw_box(part))
+    )
+    return whole < cell
+
+
 def _corners(b: list[float]) -> list[float]:
     return [b[0], b[1], b[0] + b[2], b[1] + b[3]]
 
@@ -1072,11 +1142,15 @@ def realized(plan: dict, drawn: dict[str, list]) -> dict[str, list]:
         items = drawn.get(src["name"])
         if not items:
             continue
-        a = p.get("array")
-        spots = drawlayout.cells(p["box"], a["cols"], a["rows"], a["gap_mm"]) if a else [p["box"]]
+        a, whole = p.get("array"), _is_whole(src, items)
+        if a and not (whole and p is src):
+            spots = drawlayout.cells(p["box"], a["cols"], a["rows"], a["gap_mm"])
+        else:
+            spots = [p["box"]]
         mine: list[dict] = []
         for k, spot in enumerate(spots):
-            one = drawlayout.refit(items, draw_box(src), spot, p.get("mirror", ""))
+            home = src["box"] if whole else draw_box(src)
+            one = drawlayout.refit(items, home, spot, p.get("mirror", ""))
             mine += drawlayout.renamed(one, f"{p['name']} {k + 1}") if len(spots) > 1 else one
         if len(spots) > 1:
             mine = [{**it, "frame": FRAME, "block": p["name"]} for it in mine]
@@ -1137,10 +1211,21 @@ def sealed(plan: dict, full: dict[str, list]) -> tuple[dict[str, list], list[str
                 continue
             wavy = max((a, b), key=lambda n: max(edges[n]) - min(edges[n]))
             flat = b if wavy == a else a
-            if max(edges[wavy]) - min(edges[wavy]) < 0.2:
+            deep_mm = max(edges[wavy]) - min(edges[wavy])
+            # 圆、尖顶碰着一个面是相切，两侧本来就该空着；只有一小段挨着的也不是层与层的交界
+            if (
+                not 0.2 <= deep_mm <= boxes[wavy][k + 2] * 0.35
+                or hi - lo < boxes[flat][3 - k] * 0.8
+            ):
                 continue
             grow = side if flat == a else back[side]  # 平的那个往哪边伸
             deep = max(edges[wavy]) if grow in "se" else min(edges[wavy])
+            # 自己也起伏：拉长以后，最浅处也要够到对方最深处
+            own = min(edges[flat]) if grow in "se" else max(edges[flat])
+            still = boxes[flat][k] + (0 if grow in "se" else boxes[flat][k + 2])
+            if abs(own - still) > 0.5:
+                need = boxes[flat][k + 2] * abs(deep - still) / abs(own - still)
+                deep = still + (need if grow in "se" else -need)
             if (
                 abs(deep - (max(edges[flat]) if grow in "se" else min(edges[flat])))
                 > boxes[wavy][k + 2] * 0.8
@@ -1154,9 +1239,11 @@ def sealed(plan: dict, full: dict[str, list]) -> tuple[dict[str, list], list[str
                 new[k] = min(old[k], deep)
                 new[k + 2] = old[k] + old[k + 2] - new[k]
             full[flat] = drawlayout.refit(full[flat], old, new)
-            if order.index(flat) > order.index(wavy):
+            within = [n for n in order if n == flat or (n != wavy and _within(old, boxes[n]))]
+            last = max(order.index(n) for n in within)
+            if last > order.index(wavy):
+                order.insert(last + 1, wavy)
                 order.remove(wavy)
-                order.insert(order.index(flat) + 1, wavy)
     return full, order
 
 
@@ -1313,6 +1400,11 @@ def _crossed(
 def _route(a: list[float], b: list[float], others: list[list[float]]) -> tuple[str, str]:
     """两端各接哪一侧：先按相对位置取；那样会穿过别的部件时，换成穿得最少、最短的一对。"""
     best = _sides(a, b)
+    if any(
+        _touching(a, r) and _touching(r, b) and not _nested(a, r) and not _nested(r, b)
+        for r in others
+    ):
+        return best
     if best[0] == best[1] or _crossed(a, best[0], b, best[1], others)[0] == 0:
         return best
     return min(
@@ -1357,11 +1449,12 @@ def _stand_in(part: dict) -> list[dict]:
     ]
 
 
+def _within(a: list[float], b: list[float]) -> bool:
+    return all(a[k] - 0.5 <= b[k] and b[k] + b[k + 2] <= a[k] + a[k + 2] + 0.5 for k in (0, 1))
+
+
 def _nested(a: list[float], b: list[float]) -> bool:
-    return any(
-        all(p[k] - 0.5 <= q[k] and q[k] + q[k + 2] <= p[k] + p[k + 2] + 0.5 for k in (0, 1))
-        for p, q in ((a, b), (b, a))
-    )
+    return _within(a, b) or _within(b, a)
 
 
 def _shown_by_place(plan: dict, ln: dict) -> bool:
@@ -1373,7 +1466,11 @@ def _shown_by_place(plan: dict, ln: dict) -> bool:
 
 
 def _drawn_links(plan: dict) -> list[dict]:
-    return [ln for ln in plan["links"] if not _shown_by_place(plan, ln)]
+    # 有个部件标着同样的字：它画的就是这个去向，不再画一遍
+    said = {p["label"] for p in plan["parts"] if "label" in p}
+    return [
+        ln for ln in plan["links"] if ln.get("label") not in said and not _shown_by_place(plan, ln)
+    ]
 
 
 def _across(a: list[float], b: list[float]) -> tuple[list[float], list[float]]:
@@ -1767,12 +1864,14 @@ def moved_plan(plan: dict, boxes: object, layout: object = None) -> dict:
 
 def moved_items(old: dict, new: dict, drawn: dict[str, list]) -> dict[str, list]:
     """框变了、没有重画的部件：画好的条目搬进新的框。"""
-    was = {p["name"]: draw_box(p) for p in old["parts"]}
-    return {
-        p["name"]: drawlayout.refit(drawn[p["name"]], was[p["name"]], draw_box(p))
-        for p in new["parts"]
-        if p["name"] in drawn
-    }
+    was = {p["name"]: p for p in old["parts"]}
+    out = {}
+    for p in new["parts"]:
+        if items := drawn.get(p["name"]):
+            q = was[p["name"]]
+            a, b = (q["box"], p["box"]) if _is_whole(q, items) else (draw_box(q), draw_box(p))
+            out[p["name"]] = drawlayout.refit(items, a, b)
+    return out
 
 
 def unhandled(plan: dict, found: list[dict], locale: str | None) -> list[dict]:

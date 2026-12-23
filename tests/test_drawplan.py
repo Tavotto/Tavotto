@@ -793,3 +793,101 @@ def test_one_part_too_long_for_an_answer_is_asked_for_more_simply(monkeypatch):
     got = cp.ask_vector_edits(ASK, _canvas())
     assert "受体" in got["drawing"]["drawn"] or got["unhandled"]
     assert any(dp.SIMPLER in u for u in model.users)
+
+
+# ------------------------------------------------------------------ 七个领域第一次真模型试画暴露的问题
+def _curve(points, **over):
+    return {"kind": "curve", "points": points, **over}
+
+
+def test_a_round_part_touching_a_flat_one_does_not_stretch_it():
+    parts = [
+        {"name": "圈", "box": [20, 20, 70, 8], "role": "color1"},
+        {"name": "珠", "box": [50, 28, 10, 10], "role": "accent"},
+    ]
+    plan = _scene(parts, layout=[{"rule": "touch", "parts": ["圈", "珠"], "side": "s"}])
+    ball = {"kind": "shape", "shape": "ellipse", "at": [55, 33], "size_mm": [10, 10]}
+    drawn, _ = _drawn(plan, {"圈": [_rect_item(20, 20, 70, 8)], "珠": [ball]})
+    full, _ = dp.sealed(plan, dp.realized(plan, drawn))
+    assert dp._extent(full["圈"]) == pytest.approx([20, 20, 70, 8])
+
+
+def test_two_wavy_faces_leave_no_gap_and_what_is_inside_goes_under_too():
+    parts = [*LAYERS, {"name": "晶", "box": [30, 22, 70, 17], "role": "color1"}]
+    plan = _scene(parts, layout=STACK)
+    up = [
+        [23, 20, "corner"],
+        [113, 20, "corner"],
+        [113, 40, "corner"],
+        [90, 41],
+        [68, 39.5],
+        [45, 41],
+    ]
+    top = [[23, 42.5, "corner"], [45, 41], [68, 44], [90, 41], [113, 42.5, "corner"]]
+    drawn, _ = _drawn(
+        plan,
+        {
+            "上层": [_curve([*up, [23, 40, "corner"]], closed=True)],
+            "下层": [_curve([*top, [113, 53, "corner"], [23, 53, "corner"]], closed=True)],
+            "晶": [_rect_item(30, 22, 70, 17)],
+        },
+    )
+    full, order = dp.sealed(plan, dp.realized(plan, drawn))
+    assert order == ["上层", "晶", "下层"]
+    above, below = (dp._profile(full[n], s, 24, 112) for n, s in (("上层", "s"), ("下层", "n")))
+    assert min(above) >= max(below) - 0.3
+
+
+def test_an_array_drawn_whole_is_kept_as_it_is():
+    plan = _scene(
+        [
+            {
+                "name": "条纹",
+                "box": [40, 20, 6, 40],
+                "role": "accent",
+                "array": {"cols": 1, "rows": 5},
+            }
+        ]
+    )
+    rows = [_rect_item(40, 20 + 9 * k, 6, 4) for k in range(5)]
+    drawn, bad = _drawn(plan, {"条纹": rows})
+    assert bad == {} and len(dp.realized(plan, drawn)["条纹"]) == 5
+
+
+def test_a_line_with_a_little_triangle_becomes_an_arrow():
+    plan = _scene([{"name": "力", "box": [40, 20, 6, 20], "role": "accent"}])
+    tip = _curve([[40, 33], [46, 33], [43, 40]], closed=True, smooth=False, stroke=False)
+    drawn, _ = _drawn(plan, {"力": [_curve([[43, 20], [43, 34]]), tip]})
+    [arrow] = drawn["力"]
+    assert arrow["headEnd"] == "triangle" and arrow["points"][-1] == pytest.approx([43, 40])
+    side = _curve([[60, 20], [66, 20], [63, 40]], closed=True, smooth=False)  # 别处的三角不动
+    assert len(dp._headed([_curve([[43, 20], [43, 34]]), side])) == 2
+
+
+def test_an_arrow_goes_straight_through_what_is_sandwiched_between():
+    a, mid, b = [20, 10, 40, 10], [20, 20, 40, 6], [20, 26, 40, 10]
+    assert dp._route(a, b, [mid]) == ("s", "n")
+
+
+def test_the_same_direction_is_not_drawn_twice():
+    parts = [
+        {"name": "源", "box": [10, 20, 20, 10], "role": "color1"},
+        {"name": "漏", "box": [90, 20, 20, 10], "role": "color1"},
+        {"name": "流", "box": [40, 22, 40, 4], "role": "accent", "label": "电子流"},
+    ]
+    links = [{"from": "源", "to": "漏", "meaning": "flow", "label": "电子流"}]
+    assert dp._drawn_links(_scene(parts, links=links)) == []
+
+
+@pytest.mark.parametrize(
+    ("raw", "want"),
+    [
+        ("R_A", "R_{A}"),
+        ("支座反力 R_B", "支座反力 R_{B}"),
+        ("x^2", "x^{2}"),
+        ("my_file_v2", "my_file_v2"),
+        ("R_{A}", "R_{A}"),
+    ],
+)
+def test_plain_subscripts_are_typeset(raw, want):
+    assert dp._scripts(raw) == want
