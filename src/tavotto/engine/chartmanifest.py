@@ -529,6 +529,41 @@ def _anchor_bottom_ticks(axis, clearance):
         label.set_transform(spine + shift)
 
 
+def _anchor_date_ticks(axis, unit, scale):
+    """Place dates on the current lower bound, including after a Y reversal."""
+    from matplotlib.transforms import ScaledTranslation
+
+    from .chartmodel import device_font_em, tick_mark_arms
+
+    axis.get_majorticklabels()
+    ax = axis.axes
+    top = ax.yaxis.get_inverted()
+    spine = ax.get_xaxis_transform(which="tick2" if top else "tick1")
+    for tick in axis.get_major_ticks():
+        label = tick.label2 if top else tick.label1
+        if not label.get_visible() or not label.get_text() or label.get_rotation():
+            continue
+        # Viewer reserves 110% of one nominal arm even when the marks are
+        # hidden. Its device grid rounds the arm and the font cell separately.
+        length = tick.tick1line.get_markersize() / tick_mark_arms(tick.get_tickdir())
+        arm = round(1.1 * length * scale / unit)
+        size = label.get_fontsize()
+        ascent, descent = font_box(label)
+        if top:
+            # In Viewer 10.4 the top baseline also clears the internal
+            # leading and a measured 7.5% of the em beyond the fixed pad.
+            em = device_font_em(size, unit, scale)
+            leading = round(em * (ascent + descent - size) / size)
+            gap = round(tick.get_pad() / unit + 0.075 * em)
+            offset = arm + leading + gap
+        else:
+            offset = -(arm + math.floor((size - descent) / unit))
+        label.set_verticalalignment("baseline")
+        label.set_transform(
+            spine + ScaledTranslation(0, offset * unit / 72, ax.figure.dpi_scale_trans)
+        )
+
+
 def _place_top_xlabel(ax, axis, title, clearance, renderer):
     # The far-side labels have their own formatter but share the host locator.
     lo, hi = sorted(ax.xaxis.get_view_interval())
@@ -1021,6 +1056,7 @@ def render_scaffold(
     visibility_titles=(),
     visibility_legends=(),
     frames_over_keys=(),
+    gradient_bars=(),
     stroke_sources: dict | None = None,
     mirrored_axis_pens: dict | None = None,
     inherited_tick_inks=(),
@@ -1029,13 +1065,17 @@ def render_scaffold(
     tick_geometries: dict | None = None,
     xlabel_clearances: dict | None = None,
     tick_clearances=(),
+    date_tick_units=(),
     ylabels: dict | None = None,
     top_xlabels=(),
+    guide_labels=(),
     unlabelled_ticks=(),
+    row_tables=None,
     panel_ticks=None,
     anchored_edges=None,
     signed_fills=None,
     category_fills=None,
+    label_visibility_groups=(),
     alpha_steps: dict | None = None,
     series_orders=(),
     indexed_bars: dict | None = None,
@@ -1050,6 +1090,7 @@ def render_scaffold(
     grid_strokes=(),
     marker_geometry=(),
     column_symbols=(),
+    range_views=(),
     shared_x_ranges=(),
     hidden_data_artists=(),
     empty_bars=(),
@@ -1216,6 +1257,13 @@ def render_scaffold(
         range_edits = shared_x_edits(shared_x_ranges, edits)
         edits.extend(range_edits)
     warnings = runtime.overrides.apply(state, edits)
+    if range_views:
+        from .chartregions import constrain_range_heights, follow_range_views
+
+        # Axis layout can change in this same transaction. Use its settled frame.
+        if fixed := constrain_range_heights(range_views, edits, state):
+            warnings = runtime.overrides.apply(state, [*edits, *fixed])
+        range_edits = follow_range_views(range_views, state)
     for axis, defaults in scale_defaults.items():
         defaults.apply_break(axis, (tick_geometries or {}).get(axis, {}))
     for ax in ordered_axes(fig)[0]:
@@ -1225,6 +1273,21 @@ def render_scaffold(
             runtime.overrides.ensure_text_fallback(ax.title)
         if pens := getattr(ax, "_tavotto_tick_pens", None):
             _sync_tick_pens(ax, pens, state.applied)
+    if label_visibility_groups:
+        membership = {
+            label: index for index, group in enumerate(label_visibility_groups) for label in group
+        }
+        visibility = {}
+        for patch in edits:
+            gid = patch["gid"]
+            if patch["prop"] == "visible" and (gid, "visible") in state.applied:
+                group_index = membership.get(state.resolve(gid))
+                if group_index is not None:
+                    visibility[group_index] = patch["value"]
+        for index, group in enumerate(label_visibility_groups):
+            if index in visibility:
+                for label in group:
+                    label.set_visible(visibility[index])
     if category_fills:
         from . import chartbars
 
@@ -1382,6 +1445,11 @@ def render_scaffold(
             chartbars.panel_ticks(ax, ticks, levels)
             if strip:
                 chartbars.sync_panel_strip(ax, strip, state.applied, edits)
+    if row_tables:
+        from . import chartbars
+
+        for ax, table in row_tables.items():
+            chartbars.place_row_headers(ax, table)
     if bar_value_labels:
         from . import chartbars
 
@@ -1486,6 +1554,8 @@ def render_scaffold(
         )
     for axis, positions, step in unlabelled_ticks:
         _extend_unlabelled_ticks(axis, positions, step)
+    for axis, unit in date_tick_units:
+        _anchor_date_ticks(axis, unit, tick_geometries[axis]["length_scale"])
     for axis, clearance in tick_clearances:
         if clearance.get("anchor") == "auto":
             _anchor_bottom_ticks(axis, clearance)
@@ -1504,6 +1574,8 @@ def render_scaffold(
                 if (gid, "minor_length") not in state.applied:
                     axis = getattr(ax, dim + "axis")
                     apply_minor_tick_ratio(axis, ratio, (tick_geometries or {}).get(axis, {}))
+    for line, label in guide_labels:
+        line.place_caption(label, state.applied)
     fixed_title_y = []
     if xlabel_clearances or top_xlabels or ylabels:
         from matplotlib.backends.backend_svg import RendererSVG
@@ -1548,6 +1620,11 @@ def render_scaffold(
     if tick_geometries:
         scale_tick_marks(tick_geometries)
     gid_roles = _owners(state, claims, runtime)
+    if gradient_bars:
+        from . import chartgradient
+
+        for _, handle, gid in chartgradient.bar_swatches(ownership, gradient_bars):
+            handle.set_gid(gid)
     key_layers = {}
     for key in frames_over_keys:
         legend = ownership["legend:" + key]

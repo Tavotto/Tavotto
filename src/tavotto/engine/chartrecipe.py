@@ -139,6 +139,7 @@ def chart_fingerprints(model: dict, roles: dict) -> list[dict]:
     dataset = model.get("dataset") or {}
     columns = dataset.get("columns") or {}
     grids = dataset.get("grids") or {}
+    series_by_id = {sr["id"]: sr for sr in model.get("series", [])}
     baselines = {
         sr["id"]: bottom
         for groups in chartbars.indexed_clusters(model.get("series", []), axes_by_id).values()
@@ -173,6 +174,21 @@ def chart_fingerprints(model: dict, roles: dict) -> list[dict]:
             flat = [value for x, y in zip(xs, ys) for value in (float(x), float(y))]
             shape = (len(ys), 2)
             part = "xy"
+        elif kind == "region":
+            from . import chartregions
+
+            flat = [
+                value
+                for path in chartregions.paths(
+                    sr,
+                    columns,
+                    source=series_by_id.get(sr.get("region", {}).get("source")),
+                )
+                for point in path
+                for value in point
+            ]
+            shape = (len(flat) // 2, 2)
+            part = "paths"
         elif kind == "band" and "missing_rows" in sr:
             from itertools import groupby
 

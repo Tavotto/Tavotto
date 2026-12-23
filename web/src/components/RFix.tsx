@@ -66,6 +66,7 @@ export function RFixBody({ fix, ui, onClose }: { fix: AiFixEntry; ui: AiFixFlowU
           {ui.primary}
         </div>
       )}
+      {ui.note && <div className="mt-2 pl-[26px]">{ui.note}</div>}
     </div>
   )
 }

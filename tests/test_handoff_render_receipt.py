@@ -1393,7 +1393,7 @@ def test_ack_accepts_the_full_secret_and_the_session_cookie(acking):
     c = m.app.test_client()
     cookie = state.redeem("boot")
     assert cookie
-    c.set_cookie(security.COOKIE_NAME, cookie, domain="127.0.0.1")
+    c.set_cookie(security.cookie_name(state), cookie, domain="127.0.0.1")
     r = c.post(
         ACK_PATH,
         json={"id": "p1.pdf", "status": "displayed"},

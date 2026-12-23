@@ -54,6 +54,7 @@ def read_curves(
     category_key=None,
     row_label_key=None,
     y_category_key=None,
+    implicit_floating_rows=False,
     grouped_bars=False,
 ):
     curves = []
@@ -64,7 +65,9 @@ def read_curves(
     for r, at, stop in plots:
         curve = opju.plot_columns(r, ids)
         _, x, y, first, last = curve
-        implicit_row = opju.uint16(r, 35) == 0 and r[76] in (206, 219)
+        implicit_row = opju.uint16(r, 35) == 0 and (
+            r[76] in (206, 219) or implicit_floating_rows and r[76] == 207
+        )
         if (not implicit_row and x is None) or y is None:
             raise OriginFormatError("Unresolved plotted column")
         if y_category_key is not None and category_key is None:

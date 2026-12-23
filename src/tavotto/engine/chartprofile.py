@@ -184,7 +184,16 @@ def validate_rebound_edit_ownership(previous: object, current: dict, overrides: 
             # later artist on that axis can change positional GID as slots grow.
             group = item.get("row_groups", {})
             axis_index, axis = axes[item["axes"]]
-            has_later_artist = last_series[item["axes"]] != item["id"] or axis.get("bound_guides")
+            has_later_artist = (
+                last_series[item["axes"]] != item["id"]
+                or axis.get("mean_lines")
+                or axis.get("identity_line")
+                or axis.get("power_guides")
+                or axis.get("bound_guides")
+                # Page-drawing arrows (those with a coordinate space) are
+                # appended after every series; data arrows precede them.
+                or any("space" in arrow for arrow in axis.get("direction_arrows", ()))
+            )
             group_count = None
             if (
                 group

@@ -318,11 +318,35 @@ INSPECT_PREVIEW_ROWS = 3
 INSPECT_MAX_COLUMNS = 60
 
 
+def file_facts(root: Path, path: str) -> dict:
+    """单份数据文件给 Agent 看的结构事实：列名、类型、行数、开头至多 `INSPECT_PREVIEW_ROWS` 行。`inspect` 与宿主整理数据
+    （`preparehost.start`）给宿主 AI 看的数据内容以这一份为界。读不了 = `status: unreadable` + 稳定码。"""
+    from . import ai_data_overview
+
+    try:
+        ov = ai_data_overview.overview(root, path)
+    except (ai_data_figure.DataSourceError, ai_data_propose.ProposeError) as exc:
+        return {"path": path, "status": "unreadable", "code": exc.code}
+    fields = ov.get("fields") or []
+    return {
+        "path": ov["path"],
+        "sheet": ov.get("sheet"),
+        "status": ov["status"],
+        "code": ov.get("code"),
+        "rows": ov.get("rows"),
+        "columns": [{"name": f["name"], "kind": f["kind"]} for f in fields][:INSPECT_MAX_COLUMNS],
+        "more_columns": max(0, len(fields) - INSPECT_MAX_COLUMNS),
+        "preview_rows": [r["cells"][:INSPECT_MAX_COLUMNS] for r in (ov.get("preview_rows") or [])][
+            :INSPECT_PREVIEW_ROWS
+        ],
+    }
+
+
 def inspect(root: Path, folder: str | None = None) -> dict:
     """数据文件清单 + 每份的列名 / 类型 / 行数（读表就是 propose 那一份，`ai_data_overview.overview`）。只读、不调模型、不写文件。
 
     ``folder``：项目相对的文件夹，缺省项目根。返回里的路径都是**项目相对**的；超出 `INSPECT_MAX_FILES` 的只列路径（`more`）。"""
-    from . import ai_data_overview, datalink
+    from . import datalink
 
     adf = ai_data_figure
 
@@ -339,29 +363,7 @@ def inspect(root: Path, folder: str | None = None) -> dict:
         for p, _ in found
         if not Path(p).name.startswith("~$") and "tavotto_figures/" not in f"/{p}"
     )
-    files = []
-    for path in names[:INSPECT_MAX_FILES]:
-        try:
-            ov = ai_data_overview.overview(root, path)
-        except (adf.DataSourceError, ai_data_propose.ProposeError) as exc:
-            files.append({"path": path, "status": "unreadable", "code": exc.code})
-            continue
-        files.append(
-            {
-                "path": ov["path"],
-                "sheet": ov.get("sheet"),
-                "status": ov["status"],
-                "code": ov.get("code"),
-                "rows": ov.get("rows"),
-                "columns": [{"name": f["name"], "kind": f["kind"]} for f in ov.get("fields") or []][
-                    :INSPECT_MAX_COLUMNS
-                ],
-                "more_columns": max(0, len(ov.get("fields") or []) - INSPECT_MAX_COLUMNS),
-                "preview_rows": [
-                    r["cells"][:INSPECT_MAX_COLUMNS] for r in (ov.get("preview_rows") or [])
-                ][:INSPECT_PREVIEW_ROWS],
-            }
-        )
+    files = [file_facts(root, path) for path in names[:INSPECT_MAX_FILES]]
     return {
         "folder": rel,
         "files": files,

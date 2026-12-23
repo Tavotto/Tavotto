@@ -92,3 +92,20 @@ def parse_end_expression(packet):
         x_position == b"X2\0",
         1.32 if version == (36, 600) else 1.39,
     )
+
+
+def row_label_style(record):
+    """Position a side-aligned DataPlot label by its baseline, in typographic points."""
+    from . import origintext
+
+    size = opju.uint16(record, 122)
+    family = origintext.native_family(record, 118)
+    if not 0 < size <= 512 or opju.uint16(record, 120) or family is None:
+        raise OriginFormatError("Unsupported worksheet label typeface or rotation")
+    dx, dy = struct.unpack_from("<hh", record, 126)
+    # For these DataPlot labels the Viewer places the baseline one quarter
+    # line-height below the row centre. Offsets are percentages of line height.
+    height = 1.336 * size
+    return dict(
+        fontsize=size, x=height * dx / 100, y=height * (dy / 100 - 0.25)
+    ), family or origintext.INHERITED_FAMILY

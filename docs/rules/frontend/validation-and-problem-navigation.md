@@ -64,7 +64,7 @@ preflight.runSpec()      规则求值（两份求值器，golden vectors 对齐�
   「检查通过」。打开导出对话框时**当场同步跑一遍**，就是为了不让那 250ms 防抖
   窗口里说出一句假话。**查完且 0 条时也不说「检查通过」**（2026-10-19）：导出对话框的结论行
   （`data-export-check-ok`）说「按「规范名」未发现问题 · 范围」，下面一行小字说覆盖到哪
-  （`data-export-check-coverage`：只查识别出的文字、线条与版面，识别不出的内容如嵌入的图像不在其中）——
+  （`data-export-check-coverage`：仅检查可识别的文字、线条与版面）——
   「没查出」不等于「合规」，规范名的取法与问题面板的证据句（`NoneEvidence`）同一做法。
 * **逐条命中**（`PreflightOccurrence`）是 TS 侧的展开层，**不进跨语言合同**：
   golden vectors 比的仍是聚合投影。看护用例盯着两者一致（命中的 objectId /
