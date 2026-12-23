@@ -990,6 +990,26 @@ def _elbow(
     return best[1:] if best and best[0] <= 1 else None  # 两种走法都要穿过别的东西：不走折线
 
 
+def _on_arc(a: list[float], s: str, b: list[float], t: str, lean: float, other: bool) -> dict:
+    """弯线的说明文字：贴着弯得最高的那一点、写在外侧（`other` = 内侧），相对弯线外框的中心。"""
+    p, q = (
+        (r[0] + r[2] * _SIDE_AT[v][0], r[1] + r[3] * _SIDE_AT[v][1]) for r, v in ((a, s), (b, t))
+    )
+    line = scenecurves.flatten(scenecurves.bent(p, q, lean))
+    base = [(p[k] + q[k]) / 2 for k in (0, 1)]
+    top = max(
+        line, key=lambda v: abs((v[0] - p[0]) * (q[1] - p[1]) - (v[1] - p[1]) * (q[0] - p[0]))
+    )
+    out = [top[k] - base[k] for k in (0, 1)]
+    k = 0 if abs(out[0]) > abs(out[1]) else 1  # 往哪边鼓
+    away = (1.0 if out[k] >= 0 else -1.0) * (-1.0 if other else 1.0)
+    lo, hi = [min(v[i] for v in line) for i in (0, 1)], [max(v[i] for v in line) for i in (0, 1)]
+    off = [top[i] - (lo[i] + hi[i]) / 2 for i in (0, 1)]
+    off[k] += away
+    side = ("w" if away > 0 else "e") if k == 0 else ("n" if away > 0 else "s")
+    return {"offset_mm": [round(z, 3) for z in off], "attach": side}
+
+
 def _on_leg(a: list[float], b: list[float], way: str, s: str, t: str, other: bool) -> dict:
     """折线的说明文字：贴着较长那一段的中点，相对折线外框的中心。"""
     p, q = ([r[k] + r[k + 2] * _SIDE_AT[v][k] for k in (0, 1)] for r, v in ((a, s), (b, t)))
@@ -2519,6 +2539,9 @@ def build(
                 if abs(ends_mm[1][1] - ends_mm[0][1]) > abs(ends_mm[1][0] - ends_mm[0][0]):
                     tag["place"] = ["w", "e"]
                 tag["text"] = _wrapped(ln["label"], max(_gap(a, b) + 4.0, 16.0), 9)
+            elif it["kind"] == "connector" and it["route"] == "curve" and tried < 2:
+                spot = _on_arc(boxes[ln["from"]], s, boxes[ln["to"]], t, lean, tried == 1)
+                tag["at"]["offset_mm"], tag["attach"] = spot["offset_mm"], spot["attach"]
             elif bend and tried < 2:
                 spot = _on_leg(boxes[ln["from"]], boxes[ln["to"]], *bend, tried == 1)
                 tag["at"]["offset_mm"], tag["attach"] = spot["offset_mm"], spot["attach"]

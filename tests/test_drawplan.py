@@ -1502,3 +1502,14 @@ def test_a_step_over_a_block_in_between_goes_around_it():
     assert not dp.check_plan(raw, PAGE)["links"][0]["blocks"]
     raw["links"][0]["to"] = "中"
     assert dp.check_plan(raw, PAGE)["links"][0]["blocks"]
+
+
+def test_words_on_an_arc_sit_at_its_top_not_in_the_middle_below():
+    a, b = [0, 50, 10, 10], [100, 50, 10, 10]
+    for lean in (0.45, -0.45):
+        spot = dp._on_arc(a, "e", b, "w", lean, False)
+        line = dp.scenecurves.flatten(dp.scenecurves.bent((10, 55), (100, 55), lean))
+        ys = [v[1] for v in line]
+        y = (min(ys) + max(ys)) / 2 + spot["offset_mm"][1]
+        far = min(ys) if min(ys) < 54 else max(ys)
+        assert abs(abs(y - far) - 1.0) < 0.2 and spot["attach"] == ("s" if far < 55 else "n")
