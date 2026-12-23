@@ -850,7 +850,7 @@
     "color": "色",
     "columnspacing": "列の間隔",
     "direction": "目盛りの向き",
-    "ecolor": "誤差線の色",
+    "ecolor": "エラーバーの色",
     "edgecolor": "輪郭線の色",
     "elev": "仰角",
     "endpoints_frac": "位置",
