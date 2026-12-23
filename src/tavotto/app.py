@@ -18581,6 +18581,26 @@ def api_change_plans_create():
     plan_intent = None
     add_prev, add_start = None, None
     plan_standard = None
+    preset = None
+    if "from_option" in body:
+        # 点了带缩略图的方案（ADR 0245 方案缩略图）：`{plan_id, index}` 指向已存回答里的那个方案，改动取自后端存档（请求里不带改动）。
+        # 那份回答过期 / 没有这个方案时不报错，照常把这句话交给模型（用户不会卡住）
+        ref = body["from_option"]
+        if (
+            source != "assistant"
+            or script_mode
+            or "add_todo" in body
+            or "intent" in body
+            or not isinstance(ref, dict)
+            or set(ref) != {"plan_id", "index"}
+            or not isinstance(ref["plan_id"], str)
+            or engine_changeplan.PLAN_ID.match(ref["plan_id"]) is None
+        ):
+            return _change_plan_error("invalid_change_plan")
+        ref_plan = engine_changeplan.load(current_ctx().id, ref["plan_id"])
+        # 只认同一张图上的回答：gid 在别的图上可能同名，不能拿去改这张
+        if ref_plan is not None and (ref_plan.get("base") or {}).get("target") == rel_id:
+            preset = engine_changeplan.option_preset(ref_plan, ref["index"])
     if source == "assistant" and not script_mode:
         # 出版规范 + 预检结论（只给助手来源的图内方案；形状不对 / 超限 = 400）
         try:
@@ -18735,6 +18755,7 @@ def api_change_plans_create():
                     accept_drift,
                     # 桌面端要结构块（ADR 0245）：只认布尔 True；插件 / 其它调用方不带，回答永远是 Markdown
                     body.get("answer_blocks") is True,
+                    preset,
                 )
             ),
             name=f"change-plan-{task.id[:8]}",
@@ -19027,6 +19048,7 @@ def _change_plan_thread(
     standard=None,
     accept_drift=None,
     answer_blocks=False,
+    preset=None,
 ) -> None:
     """后台线程：钉在发起请求的项目上；任何结局都落成终态并放掉这张图的互斥。"""
     code, detail, params = "", "", None
@@ -19046,6 +19068,7 @@ def _change_plan_thread(
                 standard,
                 accept_drift,
                 answer_blocks,
+                preset,
             )
             engine_changeplan.publish(task, ctx.id, plan, before_png, after_png)
     except engine_changeplan.PlanFailure as exc:
@@ -20137,6 +20160,7 @@ def _change_plan_compute(
     standard: dict | None = None,
     accept_drift: str | None = None,
     answer_blocks: bool = False,
+    preset: list | None = None,
 ):
     """渲染 B0 → 问模型 → 候选渲染 → 现算有效改动 → 方案。→ `(plan, before_png, after_png)`；失败抛 `PlanFailure`。
 
@@ -20211,26 +20235,36 @@ def _change_plan_compute(
             data_meaning = engine_figcapture.read_data_meaning(
                 getattr(state["worker"], "out_dir", None), state["stem"]
             )
+        # 点了带缩略图的方案（ADR 0245 方案缩略图）：改动在回答时已定好，不再问模型，按此刻的元素表再核一遍
+        if preset is not None and prev is None and source == "assistant":
+            proposal = ec.preset_proposal(
+                preset,
+                start_man,
+                instruction="\n".join(c["text"] for c in comments),
+                column_widths=ec.standard_column_widths(standard),
+                aspect_ratios=ec.standard_aspect_ratios(standard),
+            )
         # 续改用审阅那份提示（它带续改说明）；助手来源的首版用助手提示
-        proposal = ec.ask_model(
-            comments,
-            start_man,
-            source if adding else ("review" if prev is not None else source),
-            previous,
-            selection,
-            previous_turn if prev is None else None,
-            "todos" if adding else intent,
-            add_start if adding else None,
-            standard,
-            data_meaning,
-            # 提问回答用结构块（ADR 0245）：只在首版助手方案上、桌面端请求带了、且开关开着时
-            blocks=answer_blocks
-            and prev is None
-            and source == "assistant"
-            and ec.answer_blocks_enabled()
-            # 每周看护连续两周超线、维护者批准后，内置 AI 网关下发暂停（ADR 0245「看护」）：这次走内置 AI 时退回 Markdown，用户的开关不动
-            and not (engine_hosted_ai.answer_blocks_paused() and ec.uses_hosted(selection)),
-        )
+        else:
+            proposal = ec.ask_model(
+                comments,
+                start_man,
+                source if adding else ("review" if prev is not None else source),
+                previous,
+                selection,
+                previous_turn if prev is None else None,
+                "todos" if adding else intent,
+                add_start if adding else None,
+                standard,
+                data_meaning,
+                # 提问回答用结构块（ADR 0245）：只在首版助手方案上、桌面端请求带了、且开关开着时
+                blocks=answer_blocks
+                and prev is None
+                and source == "assistant"
+                and ec.answer_blocks_enabled()
+                # 每周看护连续两周超线、维护者批准后，内置 AI 网关下发暂停（ADR 0245「看护」）：这次走内置 AI 时退回 Markdown，用户的开关不动
+                and not (engine_hosted_ai.answer_blocks_paused() and ec.uses_hosted(selection)),
+            )
         # 建议待办（ADR 0214）：回答与待办意图不经下面的候选 / 有效改动流水线（它们只重建组与未处理），单独留着给 `build_plan`；
         # 每条建议自己的意见 id（`a2`..）在意见里补一条原文，组标签与存档的意见都靠它
         reply, todos = proposal.get("reply"), proposal.get("todos")
@@ -20238,12 +20272,13 @@ def _change_plan_compute(
             comments = ec.with_todo_comments(comments, todos)
         if revision() != rev0:
             raise ec.PlanFailure("change_plan_figure_changed")
-        # 改成对数轴而下限 ≤ 0：候选里一并把下限改成正数（卡片再问用户要不要），免得出一张坍掉的图
-        proposal = ec.require_log_lower_limits(proposal, start_man)
-        # 改一个系列的颜色 / 标记 / 线型：图例示意、误差线、同名系列作为联动行并进同一组（ADR 0219 §五）
-        proposal = ec.link_changes(proposal, start_man)
-        # 图内覆盖改不全这个系列（点层 / 代理图例没跟着改）：整条意见改走脚本，不交一张半截的方案（ADR 0219 修订 2026-12-14）
-        proposal = ec.route_partial_series(proposal, start_man)
+        # 方案缩略图（ADR 0245，Desk c-9ae105af32）：回答里每个方案都附了能整组做到的改动时，按这张图画缩略图；
+        # 状态中立的快照（不碰热态），总时长有上限，超了或画坏一张就一张都不要（回答照常出）
+        if proposal.get("answer") and prev is None:
+            task.extra_images = _option_thumbnails(
+                proposal["answer"], base, start_man, call, standard
+            )
+        proposal = ec.adjust_proposal(proposal, start_man)
         cand, proposal = ec.candidate_patches(start, proposal, start_man)
         # 上一版没被批注改掉的组带进来，再与批注的组一起相对 B0 现算（`realize` 里合并：批注的改动因 warning 被拿掉时，被它顶掉的上一版那条要回来）
         carry = (lambda p: ec.carried_groups(prev, p)) if prev is not None else None
@@ -20355,6 +20390,79 @@ def _change_plan_compute(
     return plan, before_png, after_png
 
 
+def _option_thumbnails(
+    answer: dict, base: list, manifest: dict, call, standard: dict | None
+) -> dict:
+    """结构块方案的缩略图 → `{option-1: PNG 字节, …}`，并在回答的方案上标 `preview: true`；要么每个方案都有，要么一张都没有。
+
+    渲染请求自己的超时是分钟级的、超了还会杀掉热 worker，所以总时长上限靠另起一个线程、只等到点来卡：到点没画完就丢掉，
+    线程里已发出的那次渲染自己跑完，之后的不再发。"""
+    ec = engine_changeplan
+    main = answer.get("main")
+    items = main.get("items") if isinstance(main, dict) and main.get("kind") == "options" else None
+    if not items or not all(it.get("changes") for it in items):
+        return {}
+    ctx = current_ctx()
+    deadline = time.monotonic() + ec.OPTION_THUMB_BUDGET_S
+    out: dict = {}
+
+    def snapshot(patches: list):
+        if time.monotonic() >= deadline:
+            raise TimeoutError
+        resp = call(lambda w, s: w.preview_png_snapshot(s, patches, ec.OPTION_THUMB_WIDTH))
+        return _change_plan_snapshot(resp)
+
+    def render() -> None:
+        try:
+            with bound_project(ctx):
+                for i, it in enumerate(items):
+                    png = ec.option_render(
+                        base,
+                        it["changes"],
+                        manifest,
+                        snapshot,
+                        # 与点这个方案时一样：用户的话就是它的 `say`
+                        instruction=it.get("say"),
+                        column_widths=ec.standard_column_widths(standard),
+                        aspect_ratios=ec.standard_aspect_ratios(standard),
+                    )
+                    if png is None:
+                        return
+                    out[ec.option_image(i)] = png
+        except Exception:  # noqa: BLE001 - 缩略图可有可无：任何失败都退回纯文字
+            LOG.info("方案缩略图没画成", exc_info=True)
+
+    worker_thread = threading.Thread(target=render, name="change-plan-thumbs", daemon=True)
+    worker_thread.start()
+    worker_thread.join(ec.OPTION_THUMB_BUDGET_S)
+    if worker_thread.is_alive() or time.monotonic() > deadline or len(out) != len(items):
+        return {}
+    for it in items:
+        it["preview"] = True
+    return out
+
+
+def _option_preview_urls(plan: dict, plan_id: str) -> dict:
+    """存档里标了 `preview: true` 的方案 → 换成它那张缩略图的地址（与改前 / 改后两张图同一个路由）；没有就不动 `answer`。"""
+    answer = plan.get("answer")
+    main = answer.get("main") if isinstance(answer, dict) else None
+    items = main.get("items") if isinstance(main, dict) and main.get("kind") == "options" else None
+    if not isinstance(items, list) or not any(
+        isinstance(it, dict) and it.get("preview") is True for it in items
+    ):
+        return {}
+    rows = [
+        {
+            **it,
+            "preview": f"/api/change-plans/{plan_id}/{engine_changeplan.option_image(i)}.png",
+        }
+        if isinstance(it, dict) and it.get("preview") is True
+        else it
+        for i, it in enumerate(items)
+    ]
+    return {"answer": {**answer, "main": {**main, "items": rows}}}
+
+
 def _change_plan_view(ctx, plan_id: str):
     project = ctx.id
     if engine_changeplan.PLAN_ID.match(plan_id) is None:
@@ -20393,6 +20501,7 @@ def _change_plan_view(ctx, plan_id: str):
         "replay_required": plan.get("replay_required") is True,
         "plan": {
             **{k: v for k, v in plan.items() if k != "resume"},
+            **_option_preview_urls(plan, plan_id),
             "preview": {
                 **{
                     name: f"/api/change-plans/{plan_id}/{name}.png"
@@ -23791,24 +23900,6 @@ def api_ai_fix():
     )
 
 
-#: R 修复会话的报告里认的失败码（ADR 0221 修订 §十二-1）→ 允许带的参数：只有 R 环境类的失败（与界面的「让 AI 修复」同一批，
-#: `nativeggplot_setup.R_ENVIRONMENT_FAILURES`）；别的码不透给模型，只留原文
-def _r_fix_codes() -> dict[str, tuple[str, ...]]:
-    from .engine import nativeggplot_setup
-
-    return dict(nativeggplot_setup.R_ENVIRONMENT_FAILURES)
-
-
-def _r_failure_packages(params: dict) -> list[str]:
-    """失败点名的包（`packages` 逗号分隔 / `package`）：进 R 修复会话的自检名单，名字过 CRAN 名正则。"""
-    from .engine import nativeggplot_setup
-
-    raw = ",".join(params[k] for k in ("packages", "package") if isinstance(params.get(k), str))
-    names = [n.strip() for n in raw.split(",")]
-    good = [n for n in names if nativeggplot_setup.PACKAGE_NAME.fullmatch(n)]
-    return list(dict.fromkeys(good))[: nativeggplot_setup.MAX_PACKAGES]
-
-
 @app.post("/api/ai/fix/r")
 def api_ai_fix_r():
     """「用 R 运行」失败后的「让 AI 修复」（ADR 0221 修订 §十二-1）。body：`{script, rscript?, library?, error?, locale?}`——
@@ -23816,8 +23907,6 @@ def api_ai_fix_r():
 
     起一个 **R 修复会话**：工具只有 `R_SESSION_TOOLS`（看 R 环境、R 自检、读文件、问与报），不跑用户脚本、不装、不删。
     只认桌面发起（与 ggplot2 端点同一道门：它会起用户选的 Rscript）。返回形状同 `/api/ai/fix`。"""
-    from .engine import nativeggplot
-
     refused, body = _ggplot_setup_gate({"script", "rscript", "library", "error", "locale"})
     if refused is not None:
         return refused
@@ -23833,43 +23922,12 @@ def api_ai_fix_r():
     raw_rscript = body.get("rscript")
     if raw_rscript is not None and not isinstance(raw_rscript, str):
         return jsonify({"code": "bad_request", "error": "Invalid Rscript path."}), 400
-    try:
-        rscript = nativeggplot.resolve_rscript(raw_rscript or None)
-    except engine_runcodes.RunError:
-        # 找不到 / 不是 Rscript：照样起会话（多半就是要修这个），工具调用时如实报 `interpreter_not_executable`
-        rscript = raw_rscript if raw_rscript and os.path.isabs(raw_rscript) else None
-    library = body.get("library") or None
-    facts: dict = {}
-    try:
-        nativeggplot.check_library(library)
-    except ValueError:
-        # 选的包库没了 / 不是目录：多半正是这次失败的原因；不带进会话（不让工具碰它），只告诉模型
-        library, facts["chosen_library_unusable"] = None, True
-    error = body.get("error") if isinstance(body.get("error"), dict) else {}
-    allowed = _r_fix_codes()
-    code = error.get("code") if error.get("code") in allowed else None
-    params = error.get("params") if isinstance(error.get("params"), dict) else {}
-    message = error.get("message") if isinstance(error.get("message"), str) else ""
-    report_error = {
-        **({"code": code} if code else {}),
-        **({"message": message[:2000]} if message else {}),
-        **(
-            {
-                "params": {
-                    k: params[k][:200] for k in allowed[code] if isinstance(params.get(k), str)
-                }
-            }
-            if code
-            else {}
-        ),
-    }
-    report = {
-        "phase": "failed",
-        "kind": "native_r",
-        **({"outcome": {"code": code}} if code else {}),
-        **({"error": report_error} if report_error else {}),
-        **({"facts": facts} if facts else {}),
-    }
+    from .engine import fixhost as engine_fixhost
+
+    # 与插件里的 R 修复会话同一份拼装
+    r_runtime, report = engine_fixhost.r_session_inputs(
+        raw_rscript, body.get("library") or None, body.get("error")
+    )
     # 与 `_ggplot_project_script` 同一把尺子（解析过的真实路径），符号链接的项目也得到项目相对路径
     script = Path(os.path.relpath(script_abs, os.path.realpath(root))).as_posix()
     if conn is not None:
@@ -23901,11 +23959,7 @@ def api_ai_fix_r():
             script_path=Path(script_abs),
             locale=body.get("locale"),
             ctx_kwargs={
-                "r_runtime": {
-                    "rscript": rscript,
-                    "library": library,
-                    "packages": _r_failure_packages(report_error.get("params") or {}),
-                },
+                "r_runtime": r_runtime,
                 # 同 /api/ai/fix：读取范围不限、只留凭据硬拦（Desk 卡 c-f13704c3c3）
                 "read_unrestricted": True,
             },
