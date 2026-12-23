@@ -1637,15 +1637,20 @@ def _apply_mathtext_custom_set(fam: str) -> bool:
 
 
 def _get_ticks_fontfamily(ts: "TickSet"):
-    """脚本原样 = (第一条刻度标签的族链, 它的 mathtext 字体集)——与 text 同一形状。
+    """脚本原样 = (第一条刻度标签的族链, 它的 mathtext 字体集, 逐条的原样)。
+
+    前两项与 text 同一形状，供 `_apply_family_selection` 接后备字体；还原只认第三项——脚本可能
+    给某一条刻度单独设过字体，拿第一条的写回去会把它们刷成一样。
 
     没有一条标签时按 rcParams 的族链算（`ensure_rcparams_fallback` 之后那份），
     还原时写回去的仍是这条链，所以「没标签 → 改 → 撤销」不会留下第二种状态。
     """
     labs = ts.labels
     if labs:
-        return (list(labs[0].get_fontfamily() or []), labs[0].get_math_fontfamily())
-    return (list(mpl.rcParams["font.family"]), str(mpl.rcParams["mathtext.fontset"]))
+        first = (list(labs[0].get_fontfamily() or []), labs[0].get_math_fontfamily())
+    else:
+        first = (list(mpl.rcParams["font.family"]), str(mpl.rcParams["mathtext.fontset"]))
+    return (*first, tickmodel.label_family_snapshot(ts))
 
 
 def _set_ticks_fontfamily(ts: "TickSet", v) -> None:
@@ -1687,7 +1692,7 @@ def _apply_family_selection(artist, value: dict, original) -> None:
         raise ValueError("invalid primary font family")
     if not isinstance(fallback, str) or not fallback:
         raise ValueError("invalid fallback font family")
-    families, math = original
+    families, math = original[:2]
     labels = artist.labels if isinstance(artist, TickSet) else [artist]
     if any(t.get_usetex() or t.get_fontproperties().get_file() is not None for t in labels):
         raise ValueError("font fallback is unavailable for TeX or a locked font file")
@@ -1715,10 +1720,7 @@ def _apply_family_selection(artist, value: dict, original) -> None:
 
 
 def _restore_ticks_fontfamily(ts: "TickSet", orig) -> None:
-    fam, math = orig
-    ts.tick_params(labelfontfamily=list(fam))
-    for t in ts.labels:
-        t.set_math_fontfamily(math)
+    tickmodel.restore_label_family(ts, orig[2])
 
 
 # ---------------------------------------------------------------------------
@@ -6967,6 +6969,7 @@ def _alias_colorbar_ticks(narrow_prop: str):
             if isinstance(el["artist"], TickSet) and el["artist"].ax is cb_ax
         ]
 
+    resolve._tick_aligned = True  # 原样 = 逐轴的刻度组原样（见 `colorbarmodel._cb_tick_original`）
     return resolve
 
 
@@ -7738,6 +7741,16 @@ def _apply(state: FigState, patches: list[dict]) -> list[str]:
                                 # （Codex #972 r4251097939）
                                 if _mem and _mem[0] in state.original_values:
                                     state.original_values[key] = state.original_values[_mem[0]]
+                        # 色条的刻度字号 / 颜色同理：刻度组若已先被改过，那条轴的原样借它采下的那一份
+                        if getattr(
+                            ALIAS_GROUPS.get((_cls_key(artist), key[1])), "_tick_aligned", False
+                        ):
+                            for m in _alias_members(key, artist):
+                                if m in state.originals:
+                                    axis = "xy".index(state.resolve(m[0]).which)
+                                    state.originals[key][axis] = state.originals[m]
+                                    if m in state.original_values:
+                                        state.original_values[key] = state.original_values[m]
                         # 误差棒：整条的原样里含着误差线那一份。`ecolor` 先改过的话，此刻读到的误差线已是改后的
                         # 颜色，要换成它记下的脚本原样，否则两条都撤时误差线停在改后的颜色
                         if getattr(

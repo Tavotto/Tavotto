@@ -1,5 +1,8 @@
 import type { CSSProperties, ReactNode } from 'react'
 
+import type { GlyphFact } from '@/lib/api'
+import { GLYPH_DASH, GlyphMark, hasStroke } from './GlyphMark'
+
 /** 字体样张：画的是字形，不是文案 */
 const SPECIMEN = 'Aa'
 
@@ -7,7 +10,8 @@ const isColor = (v: unknown): v is string => typeof v === 'string' && /^#[0-9a-f
 const first = (v: unknown) => (Array.isArray(v) ? String(v[0]) : String(v))
 const isBold = (v: unknown) => /^(bold|semibold|heavy|black)$/.test(String(v)) || Number(v) >= 600
 
-const DASH: Record<string, string> = { '--': '5 3', dashed: '5 3', ':': '1.2 2.6', dotted: '1.2 2.6', '-.': '6 2.5 1.2 2.5', dashdot: '6 2.5 1.2 2.5' }
+/** 只有描边的标记：按取值画时颜色得给到边上，否则整颗看不见 */
+const strokeOnly = (name: string) => name === 'x' || name === '+'
 
 /** 样张没有底色：近黑 / 近白换成随主题的墨色，深浅两种界面都看得见 */
 function legible(c: string): string {
@@ -17,8 +21,17 @@ function legible(c: string): string {
   return y < 40 ? 'var(--color-ink)' : y > 235 ? 'var(--color-ink-4, var(--color-ink-3))' : c
 }
 
-/** 一个元素的小样张：按 `v(prop)` 给的值画。没有底色块；颜色数组 = 按次序的多种颜色 */
-export function ElementSample({ role, v }: { role: string; v: (p: string) => unknown }) {
+/** 已知的颜色才换算；`none` 与主题变量原样 */
+const ink = (c: string) => (isColor(c) ? legible(c) : c)
+/** 散点小样张的五个点、曲线小样张的三个标记落在哪儿 */
+const DOTS = [[10, 25], [17, 19], [23, 22], [28, 13], [36, 10]]
+const ON_LINE = [[5, 27], [19, 17.5], [39, 9]]
+
+/**
+ * 一个元素的小样张：按 `v(prop)` 给的值画。没有底色块；颜色数组 = 按次序的多种颜色。
+ * 曲线与散点有 `glyph`（引擎说的图上样子）时照它画；没有时（样式刷里只有几个取值）按取值画。
+ */
+export function ElementSample({ role, v, glyph }: { role: string; v: (p: string) => unknown; glyph?: GlyphFact }) {
   const num = (p: string, d: number) => (typeof v(p) === 'number' ? (v(p) as number) : d)
   const at = (p: string, k: number) => { const x = v(p); return Array.isArray(x) && isColor(x[k % x.length]) ? legible(x[k % x.length] as string) : col(p) }
   const col = (p: string, d = 'var(--color-ink-2)') => { const x = v(p), c = Array.isArray(x) ? x[0] : x; return isColor(c) ? legible(c) : d }
@@ -35,13 +48,30 @@ export function ElementSample({ role, v }: { role: string; v: (p: string) => unk
     }
     body = <span style={css} className="leading-none">{SPECIMEN}</span>
   } else if (role === 'line' || role === 'errorbar' || role === 'linecoll') {
-    const mk = v('marker') && !/^(none|)$/i.test(first(v('marker')))
-    body = svg(<>
-      <path d={role === 'errorbar' ? 'M22 7V29M16 7H28M16 29H28' : 'M5 27C14 26 16 11 39 9'} stroke={col('color')} strokeWidth={w('linewidth', 1.2)} strokeDasharray={DASH[first(v('linestyle'))]} strokeLinecap="round" />
-      {mk && [[5, 27], [19, 17.5], [39, 9]].map(([x, y]) => <circle key={x} cx={x} cy={y} r={2.4} fill={col('color')} />)}
-    </>)
+    const name = first(v('marker') ?? '')
+    const marker = glyph
+      ? glyph.marker
+      : /^(none|)$/i.test(name) ? undefined : { shape: { kind: 'named' as const, name }, paints: [strokeOnly(name) ? ['none', col('color')] : [col('color'), 'none']] as [string, string][] }
+    const line = glyph
+      ? glyph.line && { color: ink(glyph.line.color), style: glyph.line.style, w: Math.min(4, Math.max(0.6, glyph.line.width * 1.3)) }
+      : hasStroke(v('linestyle')) ? { color: col('color'), style: first(v('linestyle')), w: w('linewidth', 1.2) } : undefined
+    body = svg(<g opacity={glyph?.alpha}>
+      {line && <path d={role === 'errorbar' ? 'M22 7V29M16 7H28M16 29H28' : 'M5 27C14 26 16 11 39 9'} stroke={line.color} strokeWidth={line.w} strokeDasharray={GLYPH_DASH[line.style]} strokeLinecap="round" />}
+      {marker && ON_LINE.map(([x, y]) => (
+        <g key={x} data-glyph-marker transform={`translate(${x - 4.8} ${y - 4.8}) scale(.8)`}><GlyphMark marker={marker} ink={ink} fallback={<circle cx={6} cy={6} r={3} fill={col('color')} />} /></g>
+      ))}
+    </g>)
   } else if (role === 'scatter') {
-    body = svg([[10, 25], [17, 19], [23, 22], [28, 13], [36, 10]].map(([x, y]) => <circle key={x} cx={x} cy={y} r={2.8} fill={at('facecolor', 0)} />))
+    const name = first(v('marker') ?? 'original')
+    const marker = glyph?.marker ?? {
+      shape: { kind: 'named' as const, name: /^(original|none|)$/i.test(name) ? 'o' : name },
+      paints: [v('facecolor') === 'none' || strokeOnly(name) ? ['none', col('edgecolor', at('facecolor', 0))] : [at('facecolor', 0), 'none']] as [string, string][],
+    }
+    body = svg(<g opacity={glyph?.alpha}>
+      {DOTS.map(([x, y], k) => (
+        <g key={x} data-glyph-marker transform={`translate(${x - 5.1} ${y - 5.1}) scale(.85)`}><GlyphMark marker={marker} k={k} ink={ink} fallback={<circle cx={6} cy={6} r={3.2} fill={at('facecolor', 0)} />} /></g>
+      ))}
+    </g>)
   } else if (role === 'bar_series' || role === 'bar') {
     body = svg([[5, 18], [14, 9], [23, 21], [32, 13]].map(([x, y], k) => <rect key={x} x={x} y={y} width={7} height={30 - y} fill={at('facecolor', k)} stroke={col('edgecolor', 'none')} strokeWidth={w('linewidth', 0.6)} />))
   } else if (role === 'ticks') {

@@ -1276,6 +1276,7 @@
     "fontFromGeneric": "Según el ajuste de fuente “{{generic}}” del script",
     "fontNoMatch": "Ninguna fuente coincide",
     "fontSearch": "Buscar fuentes",
+    "fontMissingDrawn": "Esa fuente no está instalada, por lo que la figura usa {{face}}.",
     "fontMissingHint": "Esa fuente no está instalada, por lo que la figura usa otra.",
     "fontMissingTag": " (no instalada)",
     "size": "Tamaño"

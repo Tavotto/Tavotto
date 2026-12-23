@@ -176,6 +176,7 @@ async function run(panelId: string, origin: FigureOrigin, kind: ErrorKind, pj: s
   const body: AiDataProposeBody = {
     table: origin.file.path,
     ...(origin.file.sheet == null ? {} : { sheet: origin.file.sheet }),
+    ...(origin.file.region ? { region: origin.file.region } : {}),
     render: 'lazy',
     understand: false, // 这次重出不是用户在看数据：绝不为它多发一次「读懂数据」的模型出站
     answers: answersWithKind(origin, kind),
