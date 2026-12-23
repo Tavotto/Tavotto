@@ -3,7 +3,7 @@
   {
    "name": "tavotto_health",
    "title": "Tavotto 健康检查",
-   "description": "确认 Tavotto 图形能力就绪：引擎版本、内嵌画布资源在不在、允许的项目根。**不必开工前先调**——直接 tavotto_open_figure（第一次成功的回包带 engine 摘要）；只有 Tavotto 工具缺失、或调用报引擎错误时才用它定位缺口。可选 probe_worker=true 顺带探测渲染解释器（要花几秒）。",
+   "description": "确认 Tavotto 图形能力就绪：引擎版本、内嵌画布资源在不在、允许的项目根。**不必开工前先调**——直接 tavotto_open_figure（第一次成功的回包带 engine 摘要）；只有 Tavotto 工具缺失、或调用报引擎错误时才用它定位缺口。可选 probe_worker=true 顺带探测渲染解释器（要花几秒）。用户要排障或反馈时带 diagnostics：脱敏，只在本机，不发送。",
    "inputSchema": {
     "type": "object",
     "properties": {
@@ -14,6 +14,18 @@
      "probe_kernel": {
       "type": "boolean",
       "description": "顺带探测矢量几何内核（布尔 / 偏移 / 轮廓化 / 简化）能不能加载"
+     },
+     "diagnostics": {
+      "type": "string",
+      "enum": [
+       "summary",
+       "bundle"
+      ],
+      "description": "summary 回可粘贴的文字；bundle 存诊断包 zip"
+     },
+     "project_path": {
+      "type": "string",
+      "description": "诊断哪个项目（目录）"
      }
     },
     "additionalProperties": false
@@ -2327,7 +2339,7 @@
   {
    "name": "tavotto_project_journal",
    "title": "项目目标期刊（查 / 设 / 按刊调样式）",
-   "description": "整页排版的目标期刊（同桌面「选择期刊」）：status 只读；set 写入、页宽跟该刊栏宽；adjust_plan 预览按刊调整字号/线宽/字体，用户同意后 adjust_apply 新建样式写入。可撤销。改单张图用 tavotto_fix_to_journal。",
+   "description": "整页排版的目标期刊（同桌面「选择期刊」）：status 只读；set 写入、页宽跟该刊栏宽；adjust_plan 预览按刊调整不合要求的字号/线宽/字体，用户同意后 adjust_apply 写入。可撤销。改单张图用 tavotto_fix_to_journal。",
    "inputSchema": {
     "type": "object",
     "properties": {
@@ -2421,17 +2433,41 @@
   },
   {
    "name": "tavotto_project",
-   "title": "项目概览",
-   "description": "一次看清项目里有什么：每张图的来源脚本、能否进图内编辑及原因，各排版、画布放了哪些图、是否设了目标期刊。只读，不运行脚本。要知道项目里有什么就用它，不必逐个试打开。",
+   "title": "项目概览与项目包",
+   "description": "一次看清项目里有什么：每张图的来源脚本、能否进图内编辑及原因，各排版、画布放了哪些图、是否设了目标期刊。只读，不运行脚本。要知道项目里有什么就用它，不必逐个试打开。package 把一份排版打成可带走的项目包：先预览装什么、含不含数据，用户同意后才写本地，不上传。",
    "inputSchema": {
     "type": "object",
     "properties": {
      "mode": {
       "type": "string",
       "enum": [
-       "overview"
+       "overview",
+       "package"
       ],
-      "description": "overview：项目概览。"
+      "description": "overview：项目概览；package：项目包。"
+     },
+     "layout": {
+      "type": "string",
+      "description": "package：排版名（overview 里列的 name）。"
+     },
+     "canvas_ids": {
+      "type": "array",
+      "items": {
+       "type": "string"
+      },
+      "description": "package：只装这些画布；不给 = 整份排版。"
+     },
+     "out_dir": {
+      "type": "string",
+      "description": "package：写到哪个目录（须在允许的根内）；不给 = 项目的导出目录。"
+     },
+     "preview_digest": {
+      "type": "string",
+      "description": "package：上一次预览回的 digest。"
+     },
+     "explicit_confirm": {
+      "type": "boolean",
+      "description": "package：用户看过预览并同意后才传 true。"
      },
      "project_path": {
       "type": "string",

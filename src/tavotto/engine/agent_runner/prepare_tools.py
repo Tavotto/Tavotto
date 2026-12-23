@@ -19,7 +19,7 @@
    `zh` / `en` 两个之一，闭集外不发；加上一句「用户没写请求，下面这句只是默认」的说明；ADR 0215 修订 2026-12-11）。
 3. `read_file` / `sample_file` 对 `source/…` 返回的**数据原文窗口**，与 `look_table` 返回的表结构与格子窗口（ADR 0249：单次 ≤ 40 行 × 26 列、每格 ≤ 40 字，按返回的 UTF-8 字节数计进同一个累计上限）（开头 / 结尾 / 等距抽样，需要时更多；单次 ≤ `SOURCE_WINDOW_MAX`，整任务累计 ≤ `SOURCE_TOTAL_MAX`），只套密钥形状脱敏（`readscope.scrub_secret_shapes`）。
 4. 模型自己写的 `prepare.py` 的内容（它自己 `read_file` 读回时）。
-5. `run_python` / `check` 的结果：退出码、stdout / stderr 的尾部（路径换成标签、主目录换成 `~`，再过全套 `readscope.scrub`）、输出表的表头与前几行、行数与报告、检查的短码。单次与累计都有上限。
+5. `run_python` / `check` 的结果：退出码、stdout / stderr 的尾部（路径换成标签、主目录换成 `~`，再过全套 `readscope.scrub`）、输出表的表头与前几行、行数与报告、检查的短码；疑似漏数时原表的坐标与个数（不含数值）。单次与累计都有上限。
 6. 候选里 `out.csv`（脚本输出，由 `read_file` 窗口读）。
 7. 「接着说」（第二轮及以后，同一任务）：首条消息改为说明 `prepare.py` 已存在，并带上本任务里**之前的用户请求原文**（它们在之前的轮次里已发给同一个 AI，
    不是新增外发内容；界面语言代码同第 2 条，「接着说」沿用会话起头时记下的那一个）；累计上限（试跑次数、check 次数、数据原文总量、脚本输出总量）接着上一轮的用量算，不归零。
@@ -191,7 +191,7 @@ How to work:
    cells and header rows tell you which range is the table), for other files sample_file (head / tail / spread) and,
    where needed, read_file windows.
    Then read the table in the script with Tavotto's table reader (see "Reading a table") instead of parsing the
-   spreadsheet yourself.
+   file format yourself.
 2. create_file with the first part of prepare.py, append_file in sections (under 150 lines per call, copy the returned
    sha256 into the next append call), edit_file for corrections.
 3. run_python on a prefix first (sample_bytes; for .xlsx the whole file), fix errors, then call check. check runs the script on the whole file
@@ -214,8 +214,10 @@ Reading a table (when the first message names a table reader module):
   column names, `rows` the data rows as lists of cell texts: convert numbers yourself (float), empty cells are "".
 - `header, rows = tp.read_delimited(path, delimiter, header_row=None, units_row=False)` does the same for a text
   table; `delimiter` is ",", "\t", ";" or "ws" (runs of whitespace).
-- If a call raises, read the message, look at the structure again and call it with another range or header row.
-  A sheet with several blocks is read one block at a time (one call per region).
+- look_table gives this call ready to copy as `read_with` (per sheet or block): use it unchanged with
+  `path = sys.argv[1]`, then take columns by name from `header`, never by counting.
+- If a call raises, look again and use another range or header row. One call per block.
+- `data_header_invalid` = no row names every column. Do not ask or stop: read the cells with `tp.XlsxBook`.
 - When one block (or one sheet) already is the table the request needs and nothing has to be computed, reshaped or
   dropped, do not write a script: call finish with `reading` (`sheet`, `region`, `header_row`; take them from
   look_table) and Tavotto writes and checks prepare.py for you. It keeps every row and column of that block. Write the
@@ -224,6 +226,8 @@ Reading a table (when the first message names a table reader module):
 
 If you cannot make the table without the user (see ask_user), ask instead of guessing or giving up. Never end a turn
 with plain text only: either finish, or ask_user.
+Never ask how to name replicate columns (number them within each group), whether to keep them (always), long or wide
+layout, or how to read the file: decide and say so.
 
 Language: write every sentence the user will see (the finish summary, ask_user questions and options) in the language
 of the user's own request. When the first message names an interface language and says the user wrote no request, use
@@ -275,6 +279,24 @@ When a quantity needs a choice the data cannot settle (which atoms are the surfa
 which unit), prefer the reading that the file's own labels support, say which one you took, and use ask_user only
 when two readings would give a different scientific answer.
 """
+
+#: `look_table` 里规则读法读不成整张表时附的一句（只给整理 agent；插件的 `tavotto_data_layout` 不带）
+LOOK_UNREAD_HINT = (
+    "No rule reading covers the whole sheet. The cells are fine: go on and write prepare.py; this alone is no reason to "
+    "ask the user. A block that has its own `reading` is read by copying its `read_with`. For any other block read the "
+    "cells and write the header yourself: `with tp.XlsxBook(path) as book: cells = book.read(sheet); numbers = "
+    "book.row_numbers`. `cells` is a list of rows of cell texts from column A on, rows that are all empty are left out, "
+    "`numbers` holds the sheet row number of each entry. Never count columns: `tp._col_index('Q1')` is the list index of "
+    'column Q. A merged cell has its text in its top-left cell only, the others are "" (see `merges`).'
+)
+
+#: 规则读得成时附的一句（同样只给整理 agent）：2026-12-23 复测里模型见到合并表头仍停下来征求同意
+LOOK_READ_HINT = (
+    "This table can be read. `read_with` already flattens merged and grouped headings into the names in `columns` "
+    "(`col1` is a first column without a name). Go on in this same turn: call finish with `reading` when these columns "
+    "are the table, otherwise create_file a prepare.py that starts from `read_with` and reshapes it. Reshaping is your "
+    "decision: do not ask for permission and do not stop with a message."
+)
 
 NEEDS_EXTRA = "Reply in the language of the user's request."
 
@@ -637,7 +659,9 @@ class PrepareSession(ConvertSession):
         from .. import ai_data_layout  # 延后 import：只有整理任务用得到
 
         try:
-            out = ai_data_layout.table_layout(src.path, sheet, window)
+            out = ai_data_layout.table_layout(
+                src.path, sheet, window, "tp" if self.hooks.runtime_module else None
+            )
         except ai_data_layout.LayoutError as exc:
             return _err(
                 name,
@@ -652,6 +676,12 @@ class PrepareSession(ConvertSession):
                 "file_unavailable",
                 "The table structure could not be read; use sample_file.",
             )
+        reading = out.get("reading")
+        if out.get("kind") == "xlsx" and isinstance(reading, dict) and not reading.get("ok"):
+            # 规则读不成 ≠ 数据用不了：只回一个码时模型会停下来问用户（2026-12-23 真模型评测），所以这里把下一步写明
+            reading["next_step"] = LOOK_UNREAD_HINT
+        elif out.get("kind") == "xlsx" and isinstance(reading, dict) and "read_with" in reading:
+            reading["next_step"] = LOOK_READ_HINT
         text = readscope.scrub_secret_shapes(json.dumps(out, ensure_ascii=False))
         refused = self._take_budget(name, call_id, len(text.encode("utf-8")))
         if refused is not None:
@@ -850,6 +880,10 @@ class PrepareSession(ConvertSession):
             return _err(
                 name, call_id, "check_crashed", f"check failed to run ({type(exc).__name__})."
             )
+        if not ok and self.hooks.extras.pop("check_free", False):
+            self.checks_run -= (
+                1  # 疑似漏数只退回一次、不占次数：否则正常的「检查 → 改 → 检查 → 交」会用光
+            )
         result = ToolResult(
             call_id,
             name,
@@ -967,6 +1001,13 @@ class PrepareSession(ConvertSession):
                     f"\n{SCRIPT_NAME} now holds the script Tavotto wrote for this reading: call finish with another "
                     "`reading`, or change the script."
                 )
+        if result.completed and (missing := self.hooks.extras.get("missing")) is not None:
+            from .. import ai_data_prepare_omission  # 延后 import：只有真的漏了才用得到
+
+            note = ai_data_prepare_omission.user_note(
+                missing, result.completion_text, self.hooks.language
+            )
+            result.completion_text = f"{result.completion_text}\n\n{note}"
         if result.completed and plot and self.hooks.suggest is not None:
             # 建议只是给之后出图用的默认值：收不收、合不合法都不改变这次任务已经通过的事实
             with contextlib.suppress(Exception):

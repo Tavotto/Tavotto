@@ -65,6 +65,7 @@ def recipe_from_model(
         or "indexed_stack" in sr
         or "notched_box" in sr
         or "quartile_box" in sr
+        or "stroke_scale" in sr
         or "sample_means" in sr
         for sr in series
     ):
@@ -168,9 +169,65 @@ def chart_fingerprints(model: dict, roles: dict) -> list[dict]:
             if not isinstance(grid, dict) or not grid.get("values"):
                 raise ValueError(f"series {sr.get('id')!r} references unknown grid")
             rows = chartmodel.grid_values(grid)
-            flat = [float(value) for row in rows for value in row]
+            flat = [
+                float(value)
+                if value is not None and value != sr.get("image_spec", {}).get("masked_value")
+                else float("nan")
+                for row in rows
+                for value in row
+            ]
             shape = (len(rows), len(rows[0]))
+            spec = sr.get("image_spec", {})
+            if (
+                "cell_groups" in spec
+                or "cell_gaps" in spec
+                or "sector_column" in axes.get("polar", {})
+            ):
+                from .chartcells import visible_indices
+
+                triangle = spec.get("cell_groups", {}).get("triangle")
+                if triangle:
+                    flat = [flat[i] for i in visible_indices(*shape, triangle)]
+                shape = (len(flat),)
             part = "array"
+        elif kind == "contour":
+            coords = [columns[key] for key in (sr["x"], sr["y"], sr["contour_scale"]["column"])]
+            flat = [v for row in zip(*coords, strict=True) for v in row]
+            part, shape = "xyz", (len(coords[0]), 3)
+        elif "vectors" in sr.get("stroke_scale", {}):
+            scale = sr["stroke_scale"]
+            for part, key in (
+                ("array", scale["column"]),
+                ("direction", scale["vectors"]["direction"]),
+                ("magnitude", scale["vectors"]["magnitude"]),
+            ):
+                values = columns[key]
+                out.append(
+                    dict(
+                        label=sr["id"],
+                        gid=gid,
+                        part=part,
+                        digest=adf.digest(values, (len(values),)),
+                    )
+                )
+            xy = list(zip(*chartmodel.series_coordinates(sr, columns, axes), strict=True))
+            flat = [v for point in xy for v in point]
+            shape = (len(xy), 2)
+            part = "offsets"
+        elif "stroke_scale" in sr:
+            values = columns[sr["stroke_scale"]["column"]][:-1]
+            out.append(
+                {
+                    "label": str(sr["id"]),
+                    "gid": gid,
+                    "part": "array",
+                    "digest": adf.digest(values, (len(values),)),
+                }
+            )
+            xy = list(zip(*chartmodel.series_coordinates(sr, columns, axes), strict=True))
+            flat = [v for segment in zip(xy, xy[1:]) for point in segment for v in point]
+            shape = (len(flat) // 2, 2)
+            part = "paths"
         elif kind in ("line", "scatter"):
             xs, ys = chartmodel.series_coordinates(sr, columns, axes)
             if categorical:
@@ -180,6 +237,24 @@ def chart_fingerprints(model: dict, roles: dict) -> list[dict]:
             flat = [value for x, y in zip(xs, ys) for value in (float(x), float(y))]
             shape = (len(ys), 2)
             part = "xy"
+        elif kind == "pie":
+            from . import chartsectors
+
+            groups = (group for ring in chartsectors.partition_rows(sr, columns) for group in ring)
+            for (path, rows), member in zip(
+                groups, role.get("data_gids", role["gids"]), strict=True
+            ):
+                category = path[-1]
+                flat = [value for row in rows for value in row]
+                out.append(
+                    dict(
+                        label=category,
+                        gid=member,
+                        part="rows",
+                        digest=adf.digest(flat, (len(rows), 2)),
+                    )
+                )
+            continue
         elif kind == "region":
             from . import chartregions
 

@@ -2001,18 +2001,34 @@ def propose(*args, **kwargs) -> dict:
     return _unfold(out, rels) if rels else out
 
 
+class _SuggestionFailed(Exception):
+    """带着模型建议的画法（`prepared.roles`）一张也画不出。"""
+
+
+def _propose_once_more(*args, **kwargs) -> dict:
+    """模型建议只是默认值：照它画不出时去掉建议、按规则再出一次（用户自己选的照旧），不让有建议比没建议更糟。
+    第一次的「画不出」不缓存、不记尝试、不发统计。建议的横轴被拒（`x_not_usable`，如名叫 Sample 的列）时不退：去掉它会把
+    不同的样本并成一组来画，照旧如实说画不出。"""
+    try:
+        return _propose(*args, **kwargs)
+    except _SuggestionFailed:
+        return _propose(*args, **{**kwargs, "prepared": replace(kwargs["prepared"], roles={})})
+
+
 def _propose_folded(*args, **kwargs) -> dict:
     """出备选（说明见 `_propose`）。读**已采用的表**（`prepared.table_bytes`）时，先把核验过的那份字节写进一个临时目录（`CANDIDATE_ROOT` 下、用完即删），
     出备选只读 / 复制这份，不再按项目里的路径读（路径可能在核验之后被换成链接）。"""
     prepared = kwargs.get("prepared")
     if prepared is None or prepared.table_bytes is None:
-        return _propose(*args, **kwargs)
+        return _propose_once_more(*args, **kwargs)
     tmp = CANDIDATE_ROOT / f"_table_{secrets.token_hex(8)}"
     tmp.mkdir(parents=True, exist_ok=False)
     try:
         path = tmp / "table.csv"
         path.write_bytes(prepared.table_bytes)
-        return _propose(*args, **{**kwargs, "prepared": replace(prepared, table_path=path)})
+        return _propose_once_more(
+            *args, **{**kwargs, "prepared": replace(prepared, table_path=path)}
+        )
     finally:
         _rmtree(tmp)
 
@@ -2134,8 +2150,15 @@ def _propose(
 
     #: 「最近一次出图尝试记录」（ADR 0231）要的现场：读到的表与排第一的配方；循环里随读随记，`remember` 收口时一并交出
     seen: dict = {}
+    by_suggestion: dict = {}  # 这一次由模型建议补上的 `answers`
 
     def remember(response: dict, session_id: str | None = None) -> dict:
+        if (
+            response.get("kind") == "nothing"
+            and by_suggestion
+            and all(d.get("reason_code") != "x_not_usable" for d in response.get("dropped") or [])
+        ):
+            raise _SuggestionFailed
         _note_feedback(
             project, folder_rel_hint(), response, seen, prepared, tabs is not None, req_sig
         )
@@ -2199,7 +2222,10 @@ def _propose(
             False,
             None,
         )
-        ans.update(merge_suggested(ans, suggested_answers(prepared_values, prepared.roles)))
+        by_suggestion.update(
+            merge_suggested(ans, suggested_answers(prepared_values, prepared.roles))
+        )
+        ans.update(by_suggestion)
     elif tabs is not None:
         got = _read_merged(root, folder_path, folder_rel, tabs, hrows)
         if isinstance(got, str):

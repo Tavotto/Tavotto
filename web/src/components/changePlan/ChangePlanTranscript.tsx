@@ -5,6 +5,8 @@ import { useAssetStore } from '@/store/assetStore'
 import { useDocumentStore } from '@/store/documentStore'
 import { openJournalPicker } from '@/store/journalPickerRequest'
 import { journalCatalogUi } from '@/lib/journalUi'
+import { apiUrlFor } from '@/lib/session'
+import type { ChangePlanOptionRef } from '@/lib/api'
 import { Button } from '@/components/ui/Button'
 import { ICON_SIZE, IconSlot } from '@/components/ui/Icon'
 import { ThinkingOrb } from '@/components/ui/ThinkingOrb'
@@ -13,6 +15,7 @@ import { AssistantNoteBubble } from './AssistantNoteBubble'
 import { BatchGroup } from './BatchGroup'
 import { ChangePlanCard } from './ChangePlanCard'
 import { AnswerBlocks } from './AnswerBlocks'
+import { useLiveAnswer } from './useLiveAnswer'
 import { cp, effectiveStatus, planUndecided, todoScriptCardShown } from './changePlanModel'
 import { ReviewNoteCard } from './ReviewNoteCard'
 import { planShownFor, usePlanPanel, usePlanSource } from './usePlanFigure'
@@ -61,14 +64,18 @@ export function ChangePlanTurn({
   latest,
   panelId,
   onSay,
+  live = false,
 }: {
   entry: PlanEntry
   latest: boolean
+  /** 对话的最后一项：回答卡跟着图走（`useLiveAnswer`）；更早的回答是当时的记录，不改也不注明 */
+  live?: boolean
   /** 结构块里可点的东西（ADR 0245）：把一句话当作用户的下一句发出去；不给 = 结构块只显示不可点（调用方只给对话最后一项、且能发送时） */
-  onSay?: (text: string) => void
+  onSay?: (text: string, fromOption?: ChangePlanOptionRef) => void
   /** 助手此刻在看哪张图（与 `usePanelPlanEntries` 同一个）：选了图时只列这张图的卡，批里别的图不在——不成组，这张卡照单张画 */
   panelId?: string
 }) {
+  const { answer, changed } = useLiveAnswer(entry, entry.from === 'assistant' && entry.status === 'answered' ? entry.plan?.answer : undefined, live)
   // 「改脚本做剩下的」的脚本方案卡：同一条指令只画一次用户气泡——前一张卡还显示着它就不再画（前一张已收成一行灰字则由这张画）
   const prevShowsBubble = useChangePlanStore((s) => {
     const prev = entry.followsKey ? s.entries[entry.followsKey] : undefined
@@ -92,8 +99,7 @@ export function ChangePlanTurn({
   if (batch && keys.length >= 2) return keys[0] === entry.key ? <BatchGroup batch={batch} keys={keys} /> : null
   // 助手给建议：回答画成助手正文（与对话里的助手文字同一排版，不是气泡），待办卡在它下面
   const reply = entry.from === 'assistant' ? entry.plan?.reply : undefined
-  // 提问回答的结构块（ADR 0245）：后端只在开关开着时给；给了 `onSay` 才可点，否则照样显示、不可点
-  const answer = entry.from === 'assistant' ? entry.plan?.answer : undefined
+  const asked = entry.request.instruction ?? entry.instruction
   return (
     <div className="flex flex-col gap-(--item-gap)" data-change-plan-turn={entry.key}>
       {entry.from === 'assistant' ? (entry.status !== 'handoff' || canvasFollowerGone) && !prevShowsBubble && <AssistantNoteBubble entry={entry} /> : !(entry.followsKey && prevExists) && <ReviewNoteCard entry={entry} />}
@@ -109,7 +115,8 @@ export function ChangePlanTurn({
       ) : entry.status === 'answered' ? (
         reply ? (
           <div className="animate-settle-in flex flex-col items-start gap-1" data-change-plan-reply>
-            {answer ? <AnswerBlocks answer={answer} onSay={onSay} interactive={!!onSay} panelId={panelOf(entry)?.id} /> : <Markdown text={reply} />}
+            {/* 提问回答的结构块（ADR 0245）：后端只在开关开着时给；给了 `onSay` 才可点，否则照样显示、不可点 */}
+            {answer ? <AnswerBlocks answer={answer} changed={changed} onAgain={onSay && asked ? () => onSay(asked) : undefined} onSay={onSay} interactive={!!onSay} panelId={panelOf(entry)?.id} planId={entry.planId} imageSrc={(p) => apiUrlFor(p, entry.pj)} /> : <Markdown text={reply} />}
             {/* 两个下一步同一排：写成待办 / 选期刊（agy 审后的同一款安静按钮），都没有就不占行 */}
             {(!entry.todosKey || (noJournal && journalCatalogUi() && JOURNAL_ASK.test(entry.instruction ?? ''))) && (
               <div className="-ml-2.5 flex flex-wrap items-center gap-1" data-change-plan-reply-actions>

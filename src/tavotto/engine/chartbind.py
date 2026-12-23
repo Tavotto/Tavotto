@@ -102,6 +102,10 @@ def axis_limits_from_evidence(evidence: dict) -> tuple[float, float, str, bool]:
 def _series_columns(item):
     fields = ("x", "y", "y2", "yerr", "baseline_column", "width_column")
     names = [item[key] for key in fields if key in item]
+    if scale := item.get("fill_scale"):
+        names.append(scale["column"])
+    if scale := item.get("contour_scale"):
+        names.append(scale["column"])
     if "region" in item:
         names.extend(item["region"][k] for k in ("radius_x", "radius_y") if k in item["region"])
     if group := item.get("row_groups"):
@@ -175,6 +179,33 @@ def _trim_curve_padding(model, columns):
                 columns[key] = current[:end] + [""] * max(0, end - len(current))
 
 
+def _rename_linked_nodes(series, before, columns):
+    """A single renamed key keeps its unedited incoming and outgoing references."""
+    owners = {}
+    for item in series:
+        if links := item.get("stroke_scale", {}).get("links"):
+            for role in ("source", "target"):
+                owners.setdefault(links[role], set()).add(links["node_keys"])
+    renames = {}
+    for key in {key for keys in owners.values() for key in keys}:
+        old, new = before[key], columns.get(key, [])
+        if len(old) == len(new):
+            changed = [(a, b) for a, b in zip(old, new) if a != b]
+            if len(changed) == 1:
+                was, now = changed[0]
+                if isinstance(now, str) and now and now not in old:
+                    renames[key] = (was, now)
+    for column, keys in owners.items():
+        # A shared endpoint column must have the same meaning in every network.
+        proposals = {renames.get(key) for key in keys}
+        if len(proposals) != 1 or None in proposals or column not in columns:
+            continue
+        was, now = proposals.pop()
+        for i, (old, value) in enumerate(zip(before[column], columns[column])):
+            if value == old == was:
+                columns[column][i] = now
+
+
 def _edited_columns(model, text):
     literals = {ax["category_column"] for ax in model["axes"] if "category_column" in ax}
     literals.update(
@@ -188,6 +219,9 @@ def _edited_columns(model, text):
         for key in ax.get("row_tick_labels", {}).values()
         if isinstance(key, str)
     )
+    literals.update(
+        ax["polar"]["spoke_column"] for ax in model["axes"] if "spoke_column" in ax.get("polar", {})
+    )
     literals.update(ax["y_category_column"] for ax in model["axes"] if "y_category_column" in ax)
     literals.update(
         value["end_label_column"]
@@ -196,10 +230,31 @@ def _edited_columns(model, text):
     )
     sparse = {}
     mixed = {}
+    for axis in model["axes"]:
+        polar = axis.get("polar", {})
+        if "sector_column" in polar:
+            literals.add(polar["sector_column"])
+        if "angular_category" in polar:
+            literals.update((polar["angular_category"], polar["radial_category"]))
     for series in model["series"]:
+        if links := series.get("stroke_scale", {}).get("links"):
+            literals.update(links[k] for k in ("node_keys", "source", "target"))
+        if "radial_bars" in series:
+            literals.update((series["x"], series["radial_bars"]["group_column"]))
+        if series["kind"] == "pie":
+            literals.add(series["x"])
+            literals.update(series["pie"].get("subcategories", []))
         for field in ("grouped_intervals", "bridge", "sample_histogram"):
             if group := series.get(field, {}).get("group_column"):
                 literals.add(group)
+        cells = series.get("image_spec", {}).get("cell_groups", {})
+        literals.update(cells.get("label_columns", {}).values())
+        for dim in ("x", "y"):
+            column = cells.get(dim)
+            if isinstance(column, str) and all(
+                isinstance(v, str) for v in model["dataset"]["columns"][column]
+            ):
+                literals.add(column)
         if "column" in series.get("row_groups", {}):
             column = series["row_groups"]["column"]
             if all(isinstance(v, str) for v in model["dataset"]["columns"][column]):
@@ -231,6 +286,7 @@ def _edited_columns(model, text):
     if parsed["issues"]:
         raise BindError("bind_evidence_invalid", f"dataset has issues: {parsed['issues'][:3]}")
     columns = parsed["columns"] | {k: v for k, v in parsed["text_columns"].items() if k in literals}
+    _rename_linked_nodes(model["series"], before, columns)
     # Several curves may present different row ranges of one table column. Merge
     # edits by source row before refreshing every view, including sibling ranges.
     edits = {}
@@ -332,12 +388,77 @@ def _grid_values(text):
     return parsed["values"]
 
 
+def _stored_row(grid, values):
+    if "encoding" not in grid:
+        return values
+    try:
+        return chartmodel.float_grid_row(values, grid["encoding"])
+    except OverflowError as exc:
+        raise BindError("bind_evidence_invalid", "Value exceeds matrix precision") from exc
+
+
+def _edited_grid_rows(grid, edits):
+    # The chart has already been validated. Decode and replace only the touched rows.
+    from . import chartprofile
+
+    height = len(grid["values"])
+
+    def read_row(r):
+        row = grid["values"][r]
+        if "encoding" not in grid:
+            return list(row)
+        return chartmodel.decode_float_row(
+            row, chartprofile.MAX_JSON_NODES // height, grid["encoding"]
+        )
+
+    width = len(read_row(0))
+    if not isinstance(edits, list) or len(edits) > height * width:
+        raise BindError("bind_evidence_invalid", "Expected bounded matrix cell edits")
+    changed = {}
+    seen = set()
+    for cell in edits:
+        if not isinstance(cell, list) or len(cell) != 3:
+            raise BindError("bind_evidence_invalid", "Expected row, column and value")
+        r, c, value = cell
+        if (
+            type(r) is not int
+            or type(c) is not int
+            or not 0 <= r < height
+            or not 0 <= c < width
+            or (r, c) in seen
+        ):
+            raise BindError("bind_evidence_invalid", "Invalid or repeated matrix cell")
+        if value is not None:
+            try:
+                chartmodel._finite(value, "matrix cell")
+            except chartmodel.ChartModelError as exc:
+                raise BindError("bind_evidence_invalid", "Expected a finite matrix value") from exc
+        if r not in changed:
+            changed[r] = read_row(r)
+        changed[r][c] = value
+        seen.add((r, c))
+    rows = list(grid["values"])
+    for r, values in changed.items():
+        rows[r] = _stored_row(grid, values)
+    return rows
+
+
+def _grid_labels(text):
+    if not isinstance(text, str):
+        raise BindError("bind_evidence_invalid", "Expected a tab-separated grid of cell labels")
+    return [row.split("\t") for row in text.replace("\r\n", "\n").split("\n")]
+
+
 def edit_bound_data(
     chart,
     scene_digest,
     nodes,
     *,
     dataset_text=None,
+    grid_id=None,
+    grid_text=None,
+    grid_edits=None,
+    grid_labels=None,
     depth_headers=None,
 ):
     """Edit existing data while keeping the graph's calibration and artist identities."""
@@ -351,6 +472,28 @@ def edit_bound_data(
         if not isinstance(dataset_text, str):
             raise BindError("bind_evidence_invalid", "Expected a data table")
         dataset["columns"] = _edited_columns(model, dataset_text)
+    if any(v is not None for v in (grid_text, grid_id, grid_labels, grid_edits)):
+        grids = dataset.get("grids", {})
+        if (
+            not isinstance(grid_id, str)
+            or grid_id not in grids
+            or (grid_text is None and grid_labels is None and grid_edits is None)
+        ):
+            raise BindError("bind_evidence_invalid", "Expected an existing grid and its data")
+        grid = dict(grids[grid_id])
+        if grid_edits is not None:
+            if grid_text is not None:
+                raise BindError("bind_evidence_invalid", "Specify matrix cells or a whole grid")
+            grid["values"] = _edited_grid_rows(grid, grid_edits)
+        elif grid_text is not None:
+            if not isinstance(grid_text, str):
+                raise BindError("bind_evidence_invalid", "Expected a numeric grid")
+            grid["values"] = [_stored_row(grid, row) for row in _grid_values(grid_text)]
+        if grid_labels is not None:
+            if "labels" not in grid:
+                raise BindError("bind_evidence_invalid", "This grid has no cell label binding")
+            grid["labels"] = _grid_labels(grid_labels)
+        dataset["grids"] = {**grids, grid_id: grid}
     updated = {**model, "dataset": dataset, "data_digest": chartmodel.digest_of(dataset)}
     if depth_headers is not None:
         metadata = chartmodel.edited_depth_headers(model, depth_headers, binding)
@@ -480,6 +623,9 @@ def build_model_and_binding(
                 "x": sr.get("x_col", "-"),
                 "y": sr.get("y_col", "-"),
                 "style": dict(sr.get("style") or {}),
+                **({"contour_scale": sr["contour_scale"]} if "contour_scale" in sr else {}),
+                **({"stroke_scale": sr["stroke_scale"]} if "stroke_scale" in sr else {}),
+                **({"image_spec": sr["image_spec"]} if "image_spec" in sr else {}),
                 **({"indexed_stack": sr["indexed_stack"]} if "indexed_stack" in sr else {}),
                 **({"band_gradient": sr["band_gradient"]} if "band_gradient" in sr else {}),
                 **({"y_offset": sr["y_offset"]} if "y_offset" in sr else {}),
@@ -489,7 +635,9 @@ def build_model_and_binding(
     if any(sr.get("cbar_node") for sr in series_req):
         node_ids_pre = {n["id"] for n in (request.get("nodes") or []) if isinstance(n, dict)}
         for i, sr in enumerate(series_req):
-            if sr.get("kind") == "image" and sr.get("cbar_node"):
+            if (sr.get("kind") in ("image", "contour") or "stroke_scale" in sr) and sr.get(
+                "cbar_node"
+            ):
                 if sr["cbar_node"] not in node_ids_pre:
                     raise BindError(
                         "bind_node_not_graphic",
@@ -500,7 +648,19 @@ def build_model_and_binding(
     # 图像/网格系列（可选）：grid_text 是数值矩阵文本；样式带 cmap/vmin/vmax
     grids: dict = {}
     if any(sr.get("kind") == "image" for sr in series_req):
-        grids = {"g1": {"values": _grid_values(request.get("grid_text") or "")}}
+        if "grid" in request:
+            if (
+                "grid_text" in request
+                or not isinstance(request["grid"], dict)
+                or not isinstance(request["grid"].get("encoding"), str)
+                or request["grid"]["encoding"] not in chartmodel.GRID_CELL_BYTES
+            ):
+                raise BindError("bind_evidence_invalid", "Expected one matrix source")
+            grids = {"g1": dict(request["grid"])}
+        else:
+            grids = {"g1": {"values": _grid_values(request.get("grid_text") or "")}}
+        if "grid_labels" in request:
+            grids["g1"]["labels"] = _grid_labels(request["grid_labels"])
 
     # 误差列（可选）：yerr_col 命名数据列，进入模型事实（误差定义随模型走）
     for i, sr in enumerate(series_req):

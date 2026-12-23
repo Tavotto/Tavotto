@@ -181,6 +181,17 @@ def _preserve_tick_sides(cb, draw, *args):
         axis.set_tick_params(which=level, **params)
 
 
+def keep_tick_sides_on_update(cb):
+    """Keep both edge pens when the colour bar follows its mappable."""
+    mappable = cb.mappable
+
+    def update(changed):
+        _preserve_tick_sides(cb, cb.update_normal, changed)
+
+    mappable.callbacks.disconnect(mappable.colorbar_cid)
+    mappable.colorbar_cid = mappable.callbacks.connect("changed", update)
+
+
 def _set_cb_extend(p: "ColorbarProxy", v) -> None:
     """开/关色条两端的延伸三角（neither / both / min / max）。
 

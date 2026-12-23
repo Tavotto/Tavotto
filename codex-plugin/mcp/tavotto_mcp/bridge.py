@@ -175,6 +175,7 @@ OPTIONAL_ENGINE_MODULES = (
     "changeplan",
     "contactsend",
     "converthost",
+    "diagreport",
     "drawingsession",
     "envadvice",
     "envlease",
@@ -200,6 +201,7 @@ OPTIONAL_ENGINE_MODULES = (
     "projectjournal",
     "journaladjust",
     "projectoverview",
+    "projectpackage",
     "referenceimage",
     "reviewinbox",
     "reviewshare",
@@ -10781,8 +10783,11 @@ def _project_journal_adjust(
                 "base_revision": out["base_revision"],
                 "echo_digest": out["echo_digest"],
             }
+            style = (
+                f"将为这张画布新建样式「{out['style_name']}」，" if out.get("style_name") else ""
+            )
             out["next"] = nextstep.ask_user(
-                f"是否按「{out['journal']}」的要求调整？将为这张画布新建样式「{out['style_name']}」，可一步撤销。",
+                f"是否按「{out['journal']}」的要求调整？{style}可一步撤销。",
                 ["调整", "暂不调整"],
             )
     else:
@@ -10890,7 +10895,62 @@ def project_journal(
 
 # ------------------------------- 项目概览（ADR 0248 第 9 期，只读） ---------------------------------
 # 只翻译：图的可编辑状态、归组、排版读取与上限全在 `engine/projectoverview`。
-PROJECT_MODES = ("overview",)
+PROJECT_MODES = ("overview", "package")
+
+
+DIAGNOSTICS_MODES = ("summary", "bundle")
+#: 摘要回给宿主的字数上限；整份在诊断包的 report.json 里
+DIAGNOSTICS_SUMMARY_MAX = 12000
+
+
+def diagnostics_export_available() -> bool:
+    """引擎有严格诊断报告的组装服务（`diagreport`）；旧引擎没有时 `tavotto_health` 不出现那两个参数。"""
+    return _optional_engine("diagreport") is not None
+
+
+def diagnostics_export(mode: object, project_path: object = None) -> dict:
+    """`tavotto_health(diagnostics=…)`：严格脱敏的诊断摘要 / 诊断包，只在本机，不发送（ADR 0248 第 11 期）。"""
+    mod = _optional_engine("diagreport")
+    if mod is None:
+        raise BridgeError(
+            "这个 Tavotto 版本还不能在这里出诊断信息；升级 Tavotto 后新开会话再试。",
+            code="diagnostics_export_unavailable",
+        )
+    if mode not in DIAGNOSTICS_MODES:
+        raise BridgeError("diagnostics 只能是 summary / bundle。", code="bad_arguments")
+    if project_path is not None and (not isinstance(project_path, str) or not project_path):
+        raise BridgeError("project_path 是项目目录。", code="bad_arguments")
+    if project_path:
+        root = check_scope(project_path)
+        if not os.path.isdir(root):
+            raise BridgeError(f"不是一个项目目录: {root}", code="not_found")
+    else:
+        # 没点名：这个进程里开着的图只属于一个项目时就带它（worker 日志按项目认领）
+        # 会话账本不随工作区根变化清空：推断来的项目一样过当前的范围校验，过不了的不带
+        opened = set()
+        for s in list(_SESSIONS.values()):
+            try:
+                real = check_scope(s.project)
+            except (BridgeError, OSError, ValueError):
+                continue
+            if os.path.isdir(real):
+                opened.add(real)
+        root = next(iter(opened)) if len(opened) == 1 else None
+    pid = project_id(root) if root else None
+    out: dict = {"mode": mode, "project_included": root is not None, "sent": False}
+    if mode == "summary":
+        text = mod.export_summary(root, pid)
+        out["truncated"] = len(text) > DIAGNOSTICS_SUMMARY_MAX
+        out["text"] = text[:DIAGNOSTICS_SUMMARY_MAX]
+        return out
+    try:
+        out.update(mod.export_bundle(root, pid))
+    except OSError as exc:
+        raise BridgeError(
+            "诊断包没能写进 Tavotto 的数据目录（磁盘或权限问题）。",
+            code="diagnostics_write_failed",
+        ) from exc
+    return out
 
 
 def project_overview_available() -> bool:
@@ -10899,28 +10959,125 @@ def project_overview_available() -> bool:
     return mod is not None and hasattr(mod, "overview") and hasattr(mod, "ProjectOverviewError")
 
 
+def project_package_available() -> bool:
+    """引擎有项目包链（`projectpackage`）且能读排版；旧引擎没有时 `mode=package` 不出现。"""
+    return project_overview_available() and _optional_engine("projectpackage") is not None
+
+
 def project(
-    *, mode: object, project_path: object, offset: object = None, limit: object = None
+    *,
+    mode: object,
+    project_path: object,
+    offset: object = None,
+    limit: object = None,
+    layout: object = None,
+    canvas_ids: object = None,
+    out_dir: object = None,
+    preview_digest: object = None,
+    explicit_confirm: object = None,
 ) -> dict:
-    """`tavotto_project`：`mode = overview`。"""
+    """`tavotto_project`：`mode = overview`（只读）/ `package`（项目包：预览，同意后写本地文件）。"""
     if not project_overview_available():
         raise BridgeError(
             "这个 Tavotto 版本还不能在这里看项目概览；升级 Tavotto 后新开会话再试。",
             code="project_overview_unavailable",
         )
     if mode not in PROJECT_MODES:
-        raise BridgeError("mode 只能是 overview。", code="bad_arguments")
+        raise BridgeError("mode 只能是 overview / package。", code="bad_arguments")
     if not isinstance(project_path, str) or not project_path:
         raise BridgeError("需要 project_path（项目目录）。", code="bad_arguments")
     real = check_scope(project_path)
     if not os.path.isdir(real):
         raise BridgeError(f"不是一个项目目录: {real}", code="not_found")
+    if mode == "package":
+        return _project_package(
+            real,
+            layout=layout,
+            canvas_ids=canvas_ids,
+            out_dir=out_dir,
+            preview_digest=preview_digest,
+            explicit_confirm=explicit_confirm,
+        )
     mod = _optional_engine("projectoverview")
     try:
         out = mod.overview(real, offset=offset, limit=limit)
     except mod.ProjectOverviewError as exc:
         raise BridgeError("参数不对。", code="bad_arguments", **exc.detail) from exc
     return {"ok": True, "mode": mode, **out}
+
+
+#: 项目包装不出来时给宿主的一句话（引擎稳定码在 `reason`；没列的只回码）
+_PACKAGE_TEXT = {
+    "bad_registry": "项目的脚本注册表读不出来。",
+    "figure_snapshot_unavailable": "排版引用的图内编辑归档核验不过；请用户在 Tavotto 里打开这份排版、重新保存后再打包。",
+    "package_source_outside_project": "有素材落在项目文件夹之外，不能装进项目包。",
+    "source_changed": "装包期间项目文件被改过，什么都没写；重新预览。",
+    "output_budget": "内容超过了项目包能被导入的容量上限。",
+    "write_failed": "项目包没能写到目标目录（磁盘或权限问题）。",
+}
+
+
+def _project_package(
+    project: str,
+    *,
+    layout: object,
+    canvas_ids: object,
+    out_dir: object,
+    preview_digest: object,
+    explicit_confirm: object,
+) -> dict:
+    """两步：不带有效 `explicit_confirm` + `preview_digest` 只清点（什么都不写）；内容与预览不一致也只回新预览。
+
+    装什么、写成什么全在 `engine/projectpackage`（桌面「导出项目包」同一条链）；这里只管授权根与确认。只写本地，不上传。"""
+    pkg = _optional_engine("projectpackage") if project_package_available() else None
+    if pkg is None:
+        raise BridgeError(
+            "这个 Tavotto 版本还不能在这里导出项目包；升级 Tavotto 后新开会话再试。",
+            code="project_package_unavailable",
+        )
+    la = _optional_engine("layoutannotate")
+    if not isinstance(layout, str) or not layout:
+        raise BridgeError(
+            "需要 layout（排版名；mode=overview 能列出来）。",
+            code="bad_arguments",
+            argument="layout",
+        )
+    if canvas_ids is not None and (
+        not isinstance(canvas_ids, list) or not all(isinstance(c, str) and c for c in canvas_ids)
+    ):
+        raise BridgeError(
+            "canvas_ids 是画布 id 的数组。", code="bad_arguments", argument="canvas_ids"
+        )
+    if explicit_confirm is not None and not isinstance(explicit_confirm, bool):
+        raise BridgeError("explicit_confirm 必须是 true 或 false。", code="bad_arguments")
+    if out_dir:
+        target = Path(check_scope(str(out_dir)))
+    else:
+        target = Path(check_scope(str(engine_config.project_export_location(project))))
+    # 读的是盘上的排版：桌面里还没保存的改动不在包里，预览要说出来
+    base = {"ok": True, "mode": "package", "layout": layout, "saved_layout_only": True}
+    try:
+        if explicit_confirm and isinstance(preview_digest, str) and preview_digest:
+            done = pkg.export(
+                project,
+                layout,
+                canvas_ids=canvas_ids or None,
+                target_dir=target,
+                expect_digest=preview_digest,
+            )
+            if done["written"]:
+                return {**base, "status": "saved", **done}
+            return {**base, "status": "needs_confirmation", "changed": True, **done["preview"]}
+        found = pkg.preview(project, layout, canvas_ids=canvas_ids or None, target_dir=target)
+    except la.LayoutError as exc:
+        raise BridgeError(str(exc.code), code=exc.code, **exc.detail) from exc
+    except pkg.PackageFailed as exc:
+        raise BridgeError(
+            _PACKAGE_TEXT.get(exc.reason, f"项目包没能生成（{exc.reason}），什么都没写。"),
+            code="package_failed",
+            reason=exc.reason,
+        ) from exc
+    return {**base, "status": "needs_confirmation", **found}
 
 
 # ------------------------------- 推荐配色开放给宿主（ADR 0248 第 5 期） ---------------------------------

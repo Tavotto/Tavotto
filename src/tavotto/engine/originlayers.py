@@ -282,6 +282,7 @@ def read_page(
     columns, views, worksheet_views, column_metadata = {}, {}, {}, {}
     differences = {}
     root = None
+    color_axes = []
     secondary_axes = []
     default_patches = []
     links = []
@@ -324,15 +325,19 @@ def read_page(
             s.get("region", {}).get("shape") == "half_violin" for s in model["series"]
         ):
             raise opju.OriginFormatError("Unresolved independent layer binding")
+        if model["dataset"].get("grids"):
+            raise opju.OriginFormatError("Multi-layer page contains matrix objects")
         prefix = layer_prefix(index + 1)
         # The canvas creates all data axes (including paired ordinates) before
-        # child tick axes, which are registered after every figure axis.
+        # colorbars. Child tick axes are registered after every figure axis.
         count = len(model["axes"])
         owners = {f"axes_{n}": f"axes_{len(axes) + n}" for n in range(count)}
+        scales = sum("cbar_node" in sr for sr in model["series"])
+        color_axes.extend((owners, f"axes_{count + n}") for n in range(scales))
         child_count = len(model["axes"][0].get("secondary_ticks", ())) + int(
             "tick_label_table" in model["axes"][0]
         )
-        for n in range(count, count + child_count):
+        for n in range(count + scales, count + scales + child_count):
             secondary_axes.append((owners, f"axes_{n}"))
         local_figure_texts = 0
         for note in model.get("texts", ()):
@@ -398,6 +403,8 @@ def read_page(
                     **sr["row_groups"],
                     "profile_axes": [prefix + k for k in owners_by_column],
                 }
+            if "cbar_node" in sr:
+                item["cbar_node"] = prefix + sr["cbar_node"]
             if "center_series" in sr.get("region", {}):
                 item["region"] = {
                     **sr["region"],
@@ -466,8 +473,8 @@ def read_page(
                 "axis": model["axes"][0],
             }
         )
-    # The manifest numbers all figure axes before child tick axes.
-    for index, (owners, local_axis) in enumerate(secondary_axes, start=len(axes)):
+    # The manifest numbers all figure axes, including colour scales, before child tick axes.
+    for index, (owners, local_axis) in enumerate([*color_axes, *secondary_axes], start=len(axes)):
         owners[local_axis] = f"axes_{index}"
     for owners, patches in default_patches:
         edits.extend({**patch, "gid": _remap_gid(patch["gid"], owners)} for patch in patches)
@@ -480,6 +487,18 @@ def read_page(
         layout["nullable_columns"] = {
             record for item in layers for record in item["layout"].get("nullable_columns", ())
         }
+        for name in (
+            "source_scale_layouts",
+            "previous_scale_layouts",
+            "ring_frames",
+            "single_rings",
+            "vector_heads",
+        ):
+            layout[name] = {
+                item["prefix"] + key: value
+                for item in layers
+                for key, value in item["layout"].get(name, {}).items()
+            }
         layout["box_summaries"] = {
             name: spec
             for item in layers
@@ -489,7 +508,7 @@ def read_page(
             consumers = [
                 item["layout"] for item in layers if key in item["layout"]["worksheet_views"]
             ]
-            for kind in ("xy_row_ranges",):
+            for kind in ("xy_row_ranges", "radar_row_ranges", "spoke_axes"):
                 if all(key in child.get(kind, {}) for child in consumers):
                     layout.setdefault(kind, {})[key] = [
                         entry for child in consumers for entry in child[kind][key]
@@ -508,7 +527,10 @@ def read_page(
             for (owner, prop), field in item["fields"].items():
                 if ":" in owner:
                     kind, name = owner.split(":")
-                    name = item["prefix"] + name
+                    if kind == "axes" and name.startswith("colorbar_"):
+                        name = "colorbar_" + item["prefix"] + name.removeprefix("colorbar_")
+                    else:
+                        name = item["prefix"] + name
                     owner = kind + ":" + name
                 else:
                     owner = _remap_gid(owner, item["owners"])
@@ -558,6 +580,23 @@ def read_page(
             and set(tops) == child_bars
             and len(child_series) == len(tops) + len(child_bars)
         )
+        dial_overlay = (
+            endpoints == set()
+            and len(axes) == 2
+            and "angle_scale" in axes[1].get("polar", {})
+            and parent_bars
+            and all(s["kind"] == "pie" for s in parent_bars)
+        )
+        if dial_overlay and "radial_grid" in axes[1]["polar"]:
+            # Copy Page draws both axes before the sectors; the pointer stays above them.
+            owner = "axes:" + axes[1]["id"]
+            slot = next(entry["node"] for entry in entries if entry["object"] == owner)
+            frame = next(node for node in root if node.get("id") == slot)
+            sector_slots = {s["node"] for s in parent_bars}
+            root.remove(frame)
+            root.insert(
+                next(i for i, node in enumerate(root) if node.get("id") in sector_slots), frame
+            )
         if (
             not shared_x
             and translated is None
@@ -569,6 +608,7 @@ def read_page(
                     for s in child_series
                 )
             )
+            and not dial_overlay
             and not stacked_overlays
             and not (all("indexed_stack" in item for item in series) and endpoints == set())
         ):
@@ -627,6 +667,7 @@ def plan_edits(
     hot_manifest,
     original_manifest,
     hot_axes,
+    image_palettes=None,
     grouped_series_gids=None,
     text_data_positions=None,
     title_offsets=None,
@@ -657,6 +698,8 @@ def plan_edits(
 
         def local_role(role):
             kind, name = role.split(":")
+            if kind == "axes" and name.startswith("colorbar_" + prefix):
+                return "axes:colorbar_" + name.removeprefix("colorbar_" + prefix)
             return kind + ":" + name.removeprefix(prefix)
 
         roles = {
@@ -702,6 +745,11 @@ def plan_edits(
             local_items(baseline),
             current,
             columns=columns,
+            image_palettes={
+                name.removeprefix(prefix): spec
+                for name, spec in (image_palettes or {}).items()
+                if name.startswith(prefix)
+            },
             title_offsets=title_offsets,
             text_data_positions={
                 name.removeprefix(prefix): point

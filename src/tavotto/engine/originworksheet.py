@@ -53,6 +53,31 @@ def _packed(rec, value):
     raise OriginFormatError("The edited value cannot be represented by its worksheet column")
 
 
+def _declare_matrix_missing(raw, record, cells, packets):
+    # Viewer only paints a new blank reliably when the matrix has its own
+    # missing-value marker. Choose a float32 bit pattern absent from every cell.
+    if not record.float32_matrix or record.storage_header is None:
+        raise OriginFormatError("Unresolved matrix missing-value storage")
+    physical = opju._column(raw, record, opju.MAX_JSON_NODES)
+    if any(not math.isfinite(value) for value in physical):
+        raise OriginFormatError("Changing this matrix marker would reinterpret existing cells")
+    used = set(physical)
+    used.update(cells.values())
+    bits = 0xFF7FFFFF
+    while (marker := struct.unpack("<f", struct.pack("<I", bits))[0]) in used:
+        bits -= 1
+    start, end = record.storage_header
+    _, pos = opju.varint(raw, start + 1)
+    header = opju.sparse(raw[pos:end], 0, 136)
+    originpack.replace_header_fields(
+        raw,
+        packets,
+        record.storage_header,
+        [(131, b"\0" + header[132:136], b"\x01" + struct.pack("<f", marker))],
+    )
+    return {row: marker if value is None else value for row, value in cells.items()}
+
+
 def _mixed_cell(value, refs):
     if isinstance(value, str) and value:
         if refs is None or value not in refs:
@@ -139,9 +164,12 @@ def _set_header_counts(raw, packets, frame, updates):
 class WorksheetEdits:
     packets: dict = field(default_factory=dict)
     plot_ends: dict = field(default_factory=dict)
+    spoke_extents: list = field(default_factory=list)
     widened_columns: list[str] = field(default_factory=list)
 
     def apply_plot_ranges(self, raw, packets):
+        for axis, rows in self.spoke_extents:
+            axis.resize(raw, packets, rows)
         for (body, end), (previous, wanted) in self.plot_ends.items():
             frame = opju.record_frame(raw, body)
             if frame is None or frame[1] != end:
@@ -218,6 +246,35 @@ def _store_rows(raw, record, physical, used, packets, sheet_sizes, *, end=None, 
     )
 
 
+def _resize_spoke_labels(raw, record, rows, before, values, result, sheet_sizes, pool):
+    if (
+        not record.mixed_cells
+        or record.checksum is None
+        or pool is None
+        or rows != range(record.used)
+        or record.used != len(before)
+        or not 3 <= len(values) <= 360
+        or any(not isinstance(s, str) or not s or any(ord(c) < 32 for c in s) for s in values)
+    ):
+        raise OriginFormatError("Unresolved worksheet spoke label range")
+    physical = opju._column(
+        raw, record, opju.MAX_JSON_NODES, strings=pool.strings, include_unused=True
+    )
+    if physical[: record.used] != before or any(
+        isinstance(v, str) or not opju.is_missing(v) for v in physical[record.used : len(values)]
+    ):
+        raise OriginFormatError("The spoke edit would overwrite an unplotted worksheet value")
+    _, added, properties = originstrings.intern(
+        raw, record, dict(enumerate(values)), pool=pool, extend_rows=True
+    )
+    result.packets.update(properties)
+    refs = {word: ref for ref, word in pool.strings.items()}
+    refs.update((values[i], offset) for i, offset in added.items())
+    extent = max(len(values), record.used)
+    physical[:extent] = values + [math.nan] * (extent - len(values))
+    _store_rows(raw, record, physical, len(values), result.packets, sheet_sizes, refs=refs)
+
+
 def _needs_double(record, values):
     # Every value in a packed signed Long run denotes an integer, including zero.
     return (
@@ -275,7 +332,9 @@ def _store_packed_xy(
     packets[record.start, end] = body
 
 
-def _edit_xy_range(raw, record, rows, before, values, result, sheet_sizes, set_cell, *, widen):
+def _edit_xy_range(
+    raw, record, rows, before, values, result, sheet_sizes, set_cell, *, widen, full_column=False
+):
     """Replace the visible prefix without taking ownership of hidden worksheet values."""
     if (
         rows != range(len(before))
@@ -311,7 +370,7 @@ def _edit_xy_range(raw, record, rows, before, values, result, sheet_sizes, set_c
         )
         return
     requested = values + [""] * (extent - len(values))
-    if not grow:
+    if not grow and not full_column:
         # Only touch changed cells when the native worksheet already covers them.
         for row, value in enumerate(requested):
             old = physical[row]
@@ -397,19 +456,28 @@ def plan(raw, before, after, layout, *, depth_cells=None):
     updates = {}
     header_cells = {header: dict(rows) for header, rows in (depth_cells or {}).items()}
     category_records = set()
+    label_records = set()
 
     mixed_labels = layout.get("mixed_label_records", ())
 
-    def set_cell(record, row, value):
+    def set_cell(record, row, value, *, grid=False):
         if record in mixed_labels and isinstance(value, str):
             if any(ord(c) < 32 for c in value):
                 raise OriginFormatError("Invalid worksheet label text")
         elif record in category_records:
-            if not isinstance(value, str) or not value or any(ord(c) < 32 for c in value):
+            if (
+                not isinstance(value, str)
+                or (not value and record not in label_records)
+                or any(ord(c) < 32 for c in value)
+            ):
                 raise OriginFormatError("Native category cells require printable text")
-        elif value == "" and record in layout.get("nullable_columns", ()):
+        elif (value is None and grid) or (
+            value == "" and record in layout.get("nullable_columns", ())
+        ):
             value = ""
-            if not (record.mixed_cells or record.double_cells):
+            if grid and record.float32_matrix:
+                value = record.missing_float
+            elif not (record.mixed_cells or record.double_cells):
                 raise OriginFormatError("Unresolved missing value for this worksheet storage class")
         elif type(value) not in (int, float) or not math.isfinite(value) or opju.is_missing(value):
             raise OriginFormatError("The edited value is not a finite native worksheet number")
@@ -455,13 +523,29 @@ def plan(raw, before, after, layout, *, depth_cells=None):
                 pools[record] = pool
                 # Repair copies produced with the old uint16 length even when
                 # the user is only changing a plot style or another column.
-                if pool.legacy_length:
+                if pool.legacy_length and not (
+                    alias in layout.get("spoke_axes", {}) and len(values) != len(old[alias])
+                ):
                     updates.setdefault(record, {})
         if alias in derived:
             if values != derived[alias]:
                 raise OriginFormatError("Box summary does not match its worksheet observations")
             continue
         if values == old[alias] or alias in layout.get("drawing_columns", ()):
+            continue
+        if alias in layout.get("worksheet_headers", {}):
+            headers, index = layout["worksheet_headers"][alias]
+            if len(values) != len(headers):
+                raise OriginFormatError("Native matrix labels require the original columns")
+            for header, previous, value in zip(headers, old[alias], values, strict=True):
+                if previous == value:
+                    continue
+                if not isinstance(value, str) or not value or any(ch in value for ch in "\r\n\0"):
+                    raise OriginFormatError("Matrix worksheet labels must be nonempty single lines")
+                cells = header_cells.setdefault(header, {})
+                if index in cells and cells[index] != value:
+                    raise OriginFormatError("Conflicting edits to a worksheet header")
+                cells[index] = value
             continue
         if len(values) != len(old[alias]) and alias in layout.get("sample_ranges", {}):
             record, rows = views[alias]
@@ -474,7 +558,8 @@ def plan(raw, before, after, layout, *, depth_cells=None):
                 if previous and previous != used:
                     result.plot_ends[span] = previous, used
             continue
-        ranges = layout.get("xy_row_ranges", {}).get(alias)
+        radar_ranges = layout.get("radar_row_ranges", {}).get(alias)
+        ranges = radar_ranges or layout.get("xy_row_ranges", {}).get(alias)
         if ranges and uses[views[alias][0]] == 1:
             record, rows = views[alias]
             widen = _needs_double(record, values)
@@ -482,23 +567,42 @@ def plan(raw, before, after, layout, *, depth_cells=None):
                 len(values) < record.used and all(v == "" for v in values)
             )
             if resize or widen:
-                # A partial numeric XY view leaves any unplotted tail in place.
-                _edit_xy_range(
-                    raw,
-                    record,
-                    rows,
-                    old[alias],
-                    values,
-                    result,
-                    sheet_sizes,
-                    set_cell,
-                    widen=widen,
-                )
+                if alias in layout.get("spoke_axes", {}):
+                    _resize_spoke_labels(
+                        raw,
+                        record,
+                        rows,
+                        old[alias],
+                        values,
+                        result,
+                        sheet_sizes,
+                        pools.get(record),
+                    )
+                    result.spoke_extents.extend(
+                        (axis, len(values)) for axis in layout["spoke_axes"][alias]
+                    )
+                else:
+                    # A complete radar column owns its used extent. A partial
+                    # numeric XY view still leaves any unplotted tail in place.
+                    _edit_xy_range(
+                        raw,
+                        record,
+                        rows,
+                        old[alias],
+                        values,
+                        result,
+                        sheet_sizes,
+                        set_cell,
+                        widen=widen,
+                        full_column=bool(radar_ranges and len(old[alias]) == record.used),
+                    )
                 if widen:
                     result.widened_columns.append(alias)
                 for span, previous in ranges:
-                    # Keep automatic (zero) and preallocated row ranges.
-                    if previous and previous < len(values):
+                    # Keep automatic (zero) and preallocated row ranges. A
+                    # radar polygon ending at the old last spoke follows a shrink.
+                    follows_shrink = radar_ranges and previous == len(old[alias]) > len(values)
+                    if previous and (previous < len(values) or follows_shrink):
                         result.plot_ends[span] = previous, len(values)
                 continue
         if alias not in views or len(values) != len(old[alias]):
@@ -511,7 +615,58 @@ def plan(raw, before, after, layout, *, depth_cells=None):
                     source, source_rows = upstream[alias]
                     set_cell(source, source_rows[row], value)
 
+    old_grids, new_grids = before.get("grids", {}), after.get("grids", {})
+    if old_grids.keys() != new_grids.keys():
+        raise OriginFormatError("Matrix membership has changed")
     numeric_records = set(layout.get("nullable_columns", ()))
+    for name, grid in new_grids.items():
+        old_labels = old_grids[name].get("labels")
+        new_labels = grid.get("labels")
+        if old_labels != new_labels:
+            sources = layout.get("grid_label_sources", {}).get(name)
+            if (
+                not sources
+                or old_labels is None
+                or new_labels is None
+                or len(old_labels) != len(new_labels)
+            ):
+                raise OriginFormatError("Unresolved native grid label worksheet")
+            for row, (prev, new_row) in enumerate(zip(old_labels, new_labels, strict=True)):
+                if len(prev) != len(sources) or len(new_row) != len(sources):
+                    raise OriginFormatError("Heatmap labels require the original worksheet range")
+                for rec, before_text, after_text in zip(sources, prev, new_row, strict=True):
+                    if before_text != after_text:
+                        label_records.add(rec)
+                        category_records.add(rec)
+                        set_cell(rec, row, after_text)
+        if grid.get("encoding") != old_grids[name].get("encoding"):
+            raise OriginFormatError("The matrix storage representation changed")
+        original, edited = chartmodel.grid_values(old_grids[name]), chartmodel.grid_values(grid)
+        if original == edited:
+            continue
+        if plane := layout.get("image_planes", {}).get(name):
+            plane.update(raw, result.packets, rows=edited)
+            continue
+        sources = layout.get("grid_sources", {}).get(name)
+        if not sources or len(original) != len(edited) or len(original[0]) != len(edited[0]):
+            raise OriginFormatError("Native matrix edits require the original cell grid")
+        width = len(original[0])
+        if len(sources) == 1 and sources[0][0].labels is None:
+            from . import originmatrixinput
+
+            target, first, positions = sources[0]
+            if first == 0 and positions == range(target.used):
+                for record, row, value in originmatrixinput.source_edits(
+                    raw, target, original, edited
+                ):
+                    numeric_records.add(record)
+                    set_cell(record, row, value, grid=True)
+        for record, first, positions in sources:
+            numeric_records.add(record)
+            for source_row, index in enumerate(positions, first):
+                row, col = divmod(index, width)
+                if original[row][col] != edited[row][col]:
+                    set_cell(record, source_row, edited[row][col], grid=True)
     # A live column copy owns two physical ranges. Match its declared sheets
     # before resolving any input, then write both copies in this transaction.
     changed_records = {
@@ -579,6 +734,8 @@ def plan(raw, before, after, layout, *, depth_cells=None):
             )
             add_histogram(replacement)
     for rec, cells in updates.items():
+        if None in cells.values():
+            cells = _declare_matrix_missing(raw, rec, cells, changes)
         strings = None
         mixed_refs = None
         if rec in mixed_labels:
@@ -592,12 +749,28 @@ def plan(raw, before, after, layout, *, depth_cells=None):
             if rec.checksum is None and not rec.inline_pool(raw):
                 changes.update(origincategories.rewrite(raw, rec, cells))
                 continue
+            if rec in label_records:
+                # A blank label is a zero reference in the native mixed column.
+                # The allocated rows may extend past the last formerly used row.
+                wanted = max((row + 1 for row, word in cells.items() if word), default=0)
+                if wanted > rec.used:
+                    if wanted > rec.rows or rec.storage_header is None:
+                        raise OriginFormatError("Heatmap label exceeds allocated worksheet rows")
+                    # Storage and the worksheet view each count used rows.
+                    # The text pool also tracks its last referenced row.
+                    view = opju.record_frame(raw, rec.labels.header_start)
+                    if view is None:
+                        raise OriginFormatError("Unresolved worksheet label column header")
+                    for frame, offset in ((rec.storage_header, 33), (view, 11)):
+                        _set_header_counts(raw, changes, frame, [(offset, rec.used, wanted)])
+                pools[rec] = originstrings.read(raw, rec, limit=opju.MAX_JSON_NODES)
             blanks = {row: 0 for row, word in cells.items() if not word}
             strings, cells, properties = originstrings.intern(
                 raw,
                 rec,
                 {row: word for row, word in cells.items() if word},
                 pool=pools[rec],
+                extend_rows=rec in label_records,
             )
             cells.update(blanks)
             changes.update(properties)

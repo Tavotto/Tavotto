@@ -2293,6 +2293,7 @@ def _op_add(s: _State, i: int, op: dict) -> None:
         pid: (e.get("panel") or {}).get("id") for pid, e in s.panels.items() if isinstance(e, dict)
     }
     group_of = vectorscene.repeat_groups(solved, checked)
+    sole = vectorscene.sole_repeats(solved)
     new_ids: dict[str, str] = {}
     minted: list[tuple[str, dict]] = []
     for obj in checked["objects"]:
@@ -2308,7 +2309,8 @@ def _op_add(s: _State, i: int, op: dict) -> None:
             for entry in anchor["anchors"]:
                 spec = entry.get("item")
                 if isinstance(spec, dict) and "id" not in spec and "group" not in spec:
-                    tid = new_ids.get(prep.anchor_ids.get(spec.get("name"), spec.get("name")))
+                    target = sole.get(spec.get("name"), spec.get("name"))
+                    tid = new_ids.get(prep.anchor_ids.get(target, target))
                     if spec.get("name") in group_of:  # 锚在批量重复的整批上：目标是那个组
                         spec["group"] = group_of[spec["name"]]
                     elif tid:
@@ -2819,7 +2821,7 @@ def apply_ops(
             if k:
                 tag(k - 1)
                 # 改大小会连位置一起改：同一批里目标的移动要先 / 后各自跟完，否则标签被当成「自己放好了」而漏跟
-                if _resizes(whole) != _resizes(ops[k - 1]):
+                if _resizes(whole) or _resizes(ops[k - 1]):
                     settle()
             if not (isinstance(whole, dict) and whole.get("op") in _MANY_OPS and "ids" in whole):
                 yield k, whole

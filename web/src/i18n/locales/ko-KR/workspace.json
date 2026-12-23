@@ -1012,7 +1012,7 @@
     "journalMismatch": "{{journal}} 기록에 따른 조정 사항: {{count}}개",
     "journalAdjust": "기록을 참고하여 조정",
     "journalAnnotation": "캔버스 텍스트",
-    "journalAdjusted": "{{journal}} 기록을 참고하여 스타일을 조정했습니다. 실행 취소할 수 있습니다.",
+    "journalAdjusted": "{{journal}} 기록을 참고하여 조정했습니다. 실행 취소할 수 있습니다.",
     "journalRetry": "다시 시도",
     "journalProp": {
       "fontsize": "글꼴 크기",
@@ -1900,6 +1900,8 @@
       }
     },
     "aiFix": {
+      "envClearTitle": "이 프로젝트 스크립트의 환경 변수를 지울까요? 이후 모든 실행에 적용되며, 되돌릴 수 있습니다.",
+      "envTitle": "이 프로젝트의 스크립트에 환경 변수를 설정할까요? 이후 모든 실행에 적용되며, 되돌릴 수 있습니다.",
       "taskTitle": "AI 수정",
       "round": "{{n}}차",
       "steps": {

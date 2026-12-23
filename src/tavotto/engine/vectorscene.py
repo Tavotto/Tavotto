@@ -1392,6 +1392,15 @@ def repeat_groups(solved: dict, checked: dict) -> dict[str, str]:
     return out
 
 
+def sole_repeats(solved: dict) -> dict[str, str]:
+    """`{批量重复的条目名: 唯一成员的局部 id}`（只生成一个时不成组）：锚在整批名字上的跟着这一个对象走。"""
+    return {
+        name: rep["members"][0]
+        for name, rep in (solved.get("repeats") or {}).items()
+        if len(rep["members"]) == 1
+    }
+
+
 # ------------------------------------------------------------------ 读：图的几何场景（ADR 0208 §二）
 
 #: 空白区的网格步长与最小矩形（ADR 0208 §十一 暂定数）

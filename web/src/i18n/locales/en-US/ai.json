@@ -107,10 +107,17 @@
     "snapshotAvailableShort": "Can revert",
     "snapshotClearedShort": "Cleared",
     "state": {
+      "layoutRunSettingsChanged": "Layout and run arguments changed",
+      "runSettingsChangedExported": "Run arguments changed, files exported",
       "changed": "Changed",
       "unchanged": "No change",
       "layoutChanged": "Layout changed",
-      "exported": "Exported files"
+      "runSettingsChanged": "Run arguments changed",
+      "exported": "Exported files",
+      "reviewShared": "Review link created",
+      "reviewUpdated": "Review link updated",
+      "replySent": "Reply sent",
+      "envSet": "Environment variables set"
     },
     "title": "Task history",
     "unpin": "Unpin",
@@ -266,6 +273,7 @@
     "kindSubscription": "Plan"
   },
   "process": {
+    "notCompleted": "not completed",
     "thought": "Thought for {{duration}}",
     "thoughtNoTime": "Thought"
   },
@@ -275,9 +283,12 @@
     "figure": "Whole figure"
   },
   "session": {
+    "doneLayoutRunSettings": "Finished; layout and run arguments changed",
+    "doneRunSettingsExported": "Finished; run arguments changed and files exported",
     "doneChanged": "Changes written to the script.",
     "doneNoChange": "Finished; the script is unchanged",
     "doneLayout": "Finished; the layout was changed",
+    "doneRunSettings": "Finished; run arguments changed",
     "doneExported": "Finished; files were exported",
     "restoredNote": "Reconnected to a task that is still running. Earlier output isn’t shown; the result appears when it finishes.",
     "reverted": "Reverted. The script is back to its previous state.",
@@ -303,7 +314,22 @@
       "edit": "Edit the script",
       "verify": "Render and check"
     },
-    "round": "Round {{n}}"
+    "round": "Round {{n}}",
+    "actionSep": ", ",
+    "doneWith": "Finished; {{items}}",
+    "andDid": "{{head}}, {{items}}",
+    "did": {
+      "reviewShared": "review link created",
+      "reviewUpdated": "review link updated",
+      "replySent": "reply sent",
+      "envSet": "environment variables set"
+    },
+    "sentButFailed": {
+      "replySent": "The reply was sent, but the task did not finish completely. No need to send it again.",
+      "reviewShared": "The review link was created, but the task did not finish completely. No need to create it again.",
+      "reviewUpdated": "The review link was updated, but the task did not finish completely. No need to update it again.",
+      "envSet": "The environment variables were set, but the task did not finish completely. No need to set them again."
+    }
   },
   "status": {
     "aiAlreadyRan": "This request already ran (its task record was deleted), so it won’t be sent again.",
@@ -312,6 +338,7 @@
     "aiFailed": "The assistant failed",
     "aiNoChange": "The assistant finished; the script is unchanged",
     "aiLayoutChanged": "The assistant finished; the layout was changed",
+    "aiRunSettingsChanged": "Finished; run arguments changed",
     "aiExported": "The assistant exported to {{dir}}",
     "aiSuperseded": "This instruction was replaced by the rewritten one and will not run.",
     "aiTaskFailedChanged": "The assistant edited the script, but the checks didn’t pass. You can revert it.",
@@ -1169,6 +1196,13 @@
   },
   "changePlan": {
     "answer": {
+      "changed": {
+        "again": "Answer again",
+        "figure": "The figure has changed. This answer describes the earlier version.",
+        "figureData": "The figure has changed. The data below is up to date; the conclusion describes the earlier version.",
+        "standard": "The publication standard has changed. This answer follows the earlier standard.",
+        "standardData": "The publication standard has changed. The data below is up to date; the conclusion follows the earlier standard."
+      },
       "recommended": "Recommended",
       "confirm": "Confirm",
       "usePalette": "Switch the colors to {{name}} ({{colors}})",
@@ -1578,5 +1612,77 @@
       },
       "many": "these {{count}} items"
     }
+  },
+  "toolName": {
+    "read_file": "Read file",
+    "list_dir": "List folder",
+    "read_image": "View image",
+    "create_file": "Create script",
+    "write_file": "Write script",
+    "append_file": "Append to script",
+    "edit_file": "Edit script",
+    "check": "Check result",
+    "run_python": "Run code",
+    "inspect_data": "Inspect data",
+    "sample_file": "Sample data",
+    "look_table": "View table",
+    "propose_figures": "Propose figures",
+    "ask_user": "Ask a question",
+    "finish": "Finish",
+    "list_journals": "List journals",
+    "get_journal_facts": "Look up journal requirements",
+    "layout_scene": "Read layout",
+    "layout_story": "Summarize page",
+    "layout_render": "Preview page",
+    "layout_preflight": "Check layout",
+    "layout_export": "Export layout",
+    "layout_edit_reference": "Look up layout options",
+    "mechanism_catalog": "Browse mechanism shapes",
+    "layout_edit_plan": "Plan layout changes",
+    "layout_edit_apply": "Apply layout changes",
+    "layout_annotate_plan": "Plan annotations",
+    "layout_annotate_apply": "Add annotations",
+    "layout_annotate_undo": "Undo annotations",
+    "layout_arrange_plan": "Plan arrangement",
+    "layout_arrange_apply": "Apply arrangement",
+    "reference_attach": "Load reference image",
+    "reference_outline": "Outline reference",
+    "reference_finish": "Check against reference",
+    "suggest_plan": "Suggest improvements",
+    "suggest_status": "Check suggestions",
+    "run_settings_plan": "Plan run arguments",
+    "run_settings_apply": "Apply run arguments",
+    "run_settings_undo": "Undo run arguments",
+    "share_review": "Create review link",
+    "review_feedback": "Read review comments",
+    "reply_review": "Reply to review",
+    "resolve_review": "Mark comment resolved",
+    "report_journal_issue": "Open journal feedback"
+  },
+  "confirm": {
+    "canvasChanged": "The canvas changed before you confirmed, so nothing was uploaded. If you still need it, ask the assistant again.",
+    "previewFailed": "The image to upload could not be generated, so nothing was uploaded. Ask the assistant again to retry.",
+    "openCanvas": "This figure is not on the current canvas. Open its canvas first, then confirm.",
+    "shareTitle": "Create a review link for this figure?",
+    "updateTitle": "Update the review link “{{title}}” with the current image?",
+    "titleNote": "Title: {{title}}",
+    "uploadNote": "Only the image is uploaded; scripts and data stay on this computer. Anyone with the link can see it.",
+    "replyTitle": "Send this reply to {{author}}?",
+    "replyNote": "Anyone with the review link can see it.",
+    "envTitle": "Set environment variables for this project's scripts?",
+    "envNote": "They apply to every later run.",
+    "share": "Create link",
+    "update": "Update link",
+    "send": "Send",
+    "set": "Set",
+    "notShare": "Not now",
+    "notUpdate": "Not now",
+    "notSend": "Not now",
+    "notSet": "Not now",
+    "waiting": "Waiting for your confirmation",
+    "nothingSent": "No confirmation within 10 minutes, so this was cancelled automatically and nothing was sent. If you still need it, ask the assistant again.",
+    "nothingChanged": "No confirmation within 10 minutes, so this was cancelled automatically and nothing was changed. If you still need it, ask the assistant again.",
+    "otherPage": "This was started in another browser. Confirm it there, or cancel it here.",
+    "preview": "Image to be uploaded"
   }
 }

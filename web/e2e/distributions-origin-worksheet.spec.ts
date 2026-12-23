@@ -67,4 +67,8 @@ for (const { title, run } of originWorksheets([
     file: 'originlab/RngLabelsHisto', field: 'data-chart-data', title: 'histogram with literal range labels',
     cell: { column: 'Book1_A@2', row: 1, value: '粒径≤18', linkedColumns: ['Book1_A@2'] },
   },
+  {
+    file: 'originlab/VarHist', field: 'data-chart-data', title: 'histogram with worksheet-bound bin widths',
+    cell: { column: 'Book1_F@2', row: 0, value: 3, linkedColumns: ['Book1_F@2'] },
+  },
 ])) test(title, run)

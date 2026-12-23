@@ -280,8 +280,10 @@ MODEL_MAX_OUTPUT_TOKENS = 4_000
 #: 批注重改「按期刊标准改字号」也撞过（2026-11-28）——思考 token 算在输出里，8 处改动的回答实测 500–1,100 token 里大半是思考
 MODEL_MAX_OUTPUT_TOKENS_ASSISTANT = 12_000
 MODEL_MAX_INPUT_CHARS = 48_000
-#: 矢量编辑补丁一条条列出来，比图内属性改动长：输出上限放宽一些
-VECTOR_MAX_OUTPUT_TOKENS = 6_000
+#: 矢量编辑：思考也算在输出里，从零画一张示意图时 6,000 还没写完就截断（真模型 2026-12-23，三道题各两次，六次全部
+#: `over_budget output`，用时 54–62 s）。上限放宽后按那时的速度（约 100 token/s）90 s 写不完，时限跟着放宽；小改动照旧写完就回
+VECTOR_MAX_OUTPUT_TOKENS = 16_000
+VECTOR_TIMEOUT_S = 240.0
 #: 框的最大条数（每个方案、每侧）
 MAX_BOXES = 200
 
@@ -1736,8 +1738,8 @@ def option_render(
     manifest: object,
     snapshot: Callable[[list], tuple[bytes, dict]],
     **guard,
-) -> bytes | None:
-    """点这个方案会得到的那张图（缩略图用）：守卫 → `adjust_proposal` → 默认勾选的改动 → 腾边距，与点了之后出方案卡同一套；
+) -> tuple[bytes, dict] | None:
+    """点这个方案会得到的那张图（缩略图用）与要圈出的地方（`option_marks`，按最终那张图的 manifest 和实际画上的改动）：守卫 → `adjust_proposal` → 默认勾选的改动 → 腾边距，与点了之后出方案卡同一套；
     整组做不到（守卫不过、要改走脚本、有改动渲染出来没生效）→ None。`guard` 与点击时 `preset_proposal` 收到的同一组。"""
     got = _whole_preset(changes, manifest, **guard)
     if got is None:
@@ -1764,8 +1766,8 @@ def option_render(
         # 快照不回 warnings：腾边距只看出界有没有进步
         room = make_room(manifest, after, cand, base, lambda p: snapshot(p)[1])
         if room is not None:
-            png, _ = snapshot(room.candidate)
-    return png
+            png, after = snapshot(room.candidate)
+    return png, option_marks(after, [c for g in got["groups"] for c in g["changes"]])
 
 
 def option_preset(plan: object, index: object) -> list[dict] | None:
@@ -1778,6 +1780,31 @@ def option_preset(plan: object, index: object) -> list[dict] | None:
         return None
     changes = items[index].get("changes") if isinstance(items[index], dict) else None
     return changes if isinstance(changes, list) and changes else None
+
+
+def option_marks(manifest: object, changes: list[dict]) -> dict:
+    """缩略图上要圈出的地方：这个方案改到的元素在**改完那张图**里的框（并起来；整张图的分数坐标，原点左上）+ 图的宽高比。
+    缩略图只有 240 px，图例这类小东西缩下去只剩几个像素，圈出来才看得出几个方案的区别（agy 评审 12-22）。算不出就不带。"""
+    out: dict = {}
+    size = manifest.get("size_mm") if isinstance(manifest, dict) else None
+    if isinstance(size, list) and len(size) == 2 and all(_finite(v) and v > 0 for v in size):
+        out["aspect"] = round(size[0] / size[1], 4)
+    by_gid = _by_gid(manifest)
+    boxes = [
+        b
+        for g in dict.fromkeys(c["gid"] for c in changes)
+        if (b := _box_of(by_gid.get(g))) is not None
+    ]
+    if boxes:
+        x0 = min(b[0] for b in boxes)
+        y0 = min(b[1] for b in boxes)
+        x1 = max(b[0] + b[2] for b in boxes)
+        y1 = max(b[1] + b[3] for b in boxes)
+        box = [max(0.0, x0), max(0.0, y0), min(1.0, x1) - max(0.0, x0), min(1.0, y1) - max(0.0, y0)]
+        # 整张图那么大的框圈了等于没圈（改的是图幅、坐标轴范围这类）
+        if box[2] > 0 and box[3] > 0 and box[2] * box[3] < 0.5:
+            out["box"] = [round(v, 4) for v in box]
+    return out
 
 
 def option_image(index: int) -> str:
@@ -3531,6 +3558,15 @@ def agent_plan_settled(plan: dict) -> bool:
     return bool(plan.get("applied") or plan.get("agent_applied"))
 
 
+def recent_plans(project: str) -> list[dict]:
+    """这个项目里没过期的方案（不论谁出的）。"""
+    try:
+        children = [c for c in _project_dir(project).iterdir() if c.is_dir() and not c.is_symlink()]
+    except (OSError, ValueError):
+        return []
+    return [p for p in (load(project, c.name) for c in children if PLAN_ID.match(c.name)) if p]
+
+
 def list_agent_plans(project: str) -> list[dict]:
     """这个项目里桌面该出卡的 Agent 方案（ADR 0217 §五）：绑定会话出的（带 `agent.panel`）、没过期、没落定；最新的在前，最多 `MAX_PLANS_PER_PROJECT` 份。
     只给最小字段——卡片的内容再按 id 读完整方案。"""
@@ -3561,7 +3597,7 @@ def list_agent_plans(project: str) -> list[dict]:
                 "panel": agent["panel"],
                 "layout": agent.get("layout"),
                 "host": agent.get("host")
-                if agent.get("host") in ("codex", "claude_code")
+                if agent.get("host") in ("codex", "claude_code", "builtin")
                 else "other",
                 "created": agent.get("at") if isinstance(agent.get("at"), (int, float)) else 0,
                 "todos": len(todos) if isinstance(todos, list) else 0,
@@ -3691,6 +3727,7 @@ def _structured(
     selection: dict | None,
     *,
     max_output_tokens: int = MODEL_MAX_OUTPUT_TOKENS,
+    timeout_s: float = MODEL_TIMEOUT_S,
     images: list | None = None,
     images_sent: list | None = None,
     images_unseen: list | None = None,
@@ -3725,7 +3762,7 @@ def _structured(
             limits=ai_structured.Limits(
                 max_input_chars=MODEL_MAX_INPUT_CHARS,
                 max_output_tokens=max_output_tokens,
-                timeout_s=ai_structured.CLI_TIMEOUT_S if cli else MODEL_TIMEOUT_S,
+                timeout_s=max(ai_structured.CLI_TIMEOUT_S, timeout_s) if cli else timeout_s,
             ),
             conn=conn,
             kind="figure_edit",  # 内置 AI 的任务类型：按图改（上限与改图助手同档），不是 data_roles 那档（输出上限 2,000 会截断方案）
@@ -3954,6 +3991,7 @@ def ask_vector_edits(
         validate,
         selection,
         max_output_tokens=VECTOR_MAX_OUTPUT_TOKENS,
+        timeout_s=VECTOR_TIMEOUT_S,
         images=images,
         images_sent=images_sent,
         images_unseen=images_unseen,
@@ -3971,6 +4009,7 @@ def ask_vector_edits(
                 validate,
                 selection,
                 max_output_tokens=VECTOR_MAX_OUTPUT_TOKENS,
+                timeout_s=VECTOR_TIMEOUT_S,
             )
         except PlanFailure as exc:
             LOG.info("改图助手改正写法那次没有回来，用第一版: %s", exc.code)

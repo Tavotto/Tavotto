@@ -344,6 +344,34 @@ def test_curved_arrowhead_is_checked_along_the_curve_not_the_chord():
     assert which == "to" and sum(p[0] for p in pts) / len(pts) == pytest.approx(10, abs=0.05)
 
 
+@pytest.mark.parametrize(
+    "item",
+    [
+        {**DOT, "at": _at("f"), "repeat": {"cols": 1, "rows": 1}},
+        {**DOT, "repeat": {"along": "ring", "count": 1}},
+    ],
+)
+def test_anchor_on_the_batch_name_follows_a_repeat_of_one(item):
+    ring = {
+        "kind": "shape",
+        "name": "ring",
+        "shape": "ellipse",
+        "size_mm": [20, 20],
+        "at": _at("f"),
+    }
+    arrow = {
+        "kind": "arrow",
+        "name": "all",
+        "from": _at("dot", "n", (0, -12)),
+        "to": _at("dot", "n", (0, -1)),
+    }
+    _r, c = _run(_canvas(), _add(FRAME, ring, item, arrow))
+    (dot,), (a,) = _named(c, "dot"), _named(c, "all")
+    assert {e["item"]["local_id"] for e in a["anchor"]["anchors"]} == {dot["id"]}
+    _r, c2 = _run(c, {"op": "move", "ids": [dot["id"]], "by_mm": [0, 8]})
+    assert _named(c2, "all")[0]["y"] - a["y"] == pytest.approx(8, abs=1e-3)
+
+
 # ------------------------------------------------------------------ 意思清楚的写法照收（真模型 2026-12-23：一处小写法让整张图被丢掉）
 def test_two_point_curve_is_a_plain_line_that_follows():
     line = {"kind": "curve", "name": "m", "points": [[0, 0], [30, 0]], "role": "membrane"}
