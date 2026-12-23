@@ -626,10 +626,11 @@ describe('说给用户的那一句', () => {
     expect(say()).toContain('tips.opju')
     expect(say()).toContain('柱宽')
     reportImageResult({ placed: ['tips.svg', 'iris.svg'], problems: [], aborted: false,
-      approximateBoxLayouts: ['penguins.opju'], estimatedBarWidths: ['tips.opju'], axisFormatDefaults: ['iris.opju'],
+      approximateBoxLayouts: ['penguins.opju'], estimatedBarWidths: ['tips.opju'], axisFormatDefaults: ['iris.opju'], colorbarStyleDefaults: ['flights.opju'],
       missingReferenceLines: ['response.opju'] })
     expect(say()).toContain('response.opju')
     expect(say()).toContain('penguins.opju')
+    expect(say()).toContain('flights.opju')
     expect(say()).toContain('tips.opju')
     expect(say()).toContain('iris.opju')
   })
