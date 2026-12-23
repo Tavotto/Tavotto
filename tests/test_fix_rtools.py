@@ -364,7 +364,9 @@ def test_fix_r_starts_an_r_session_with_the_checked_runtime_and_failure(desktop)
     (kw,) = started
     # 失败点名的包进自检名单（第 14 期）：装了却不验，`finish(fixed)` 的判据就是空的
     assert kw["ctx_kwargs"] == {
-        "r_runtime": {"rscript": rscript, "library": str(library), "packages": ["svglite"]}
+        "r_runtime": {"rscript": rscript, "library": str(library), "packages": ["svglite"]},
+        # 读取范围不限、只留凭据硬拦（Desk 卡 c-f13704c3c3），与 /api/ai/fix 一致
+        "read_unrestricted": True,
     }
     assert kw["script"] == "plot.R" and kw["prep_session_id"] == "r:plot.R"
     report = kw["report"]()
@@ -834,6 +836,27 @@ def test_set_r_runtime_asks_every_time_remembers_and_rolls_back(tmp_path, monkey
     assert not back.is_error, back.content
     assert rruntime.remembered(ctx.project_root, "plot.R") is None
     assert ctx.r_runtime["rscript"] == first and "changed" not in ctx.r_runtime
+
+
+def test_set_r_runtime_without_file_locks_works_on_desktop_and_refuses_in_the_plugin(
+    tmp_path, monkeypatch
+):
+    from tavotto.engine import filelock, rruntime
+
+    def unavailable(path, deadline):
+        raise filelock.SessionStateUnavailable("no file locks here")
+
+    ctx = _r14_ctx(tmp_path, monkeypatch, ask=Asker())
+    monkeypatch.setattr(filelock, "acquire_file_lock", unavailable)
+    other = _other_rscript(tmp_path)
+    ctx.host = True
+    refused = run_tool(REGISTRY["set_r_runtime"], ctx, {"rscript": other})
+    assert refused.code == "settings_unwritable"
+    assert rruntime.remembered(ctx.project_root, "plot.R") is None
+    ctx.host = False
+    result = run_tool(REGISTRY["set_r_runtime"], ctx, {"rscript": other})
+    assert not result.is_error, result.content
+    assert rruntime.remembered(ctx.project_root, "plot.R") == {"rscript": other}
 
 
 def test_set_r_runtime_remembers_the_stable_link_not_the_cellar_path(tmp_path, monkeypatch):

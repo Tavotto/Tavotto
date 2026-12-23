@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent } from 'react'
+import { MiddleEllipsis } from '@/components/ui/MiddleEllipsis'
 import { useTranslation } from 'react-i18next'
 import { ChevronDown, LayoutGrid, Plus, X } from '@/components/ui/icons'
 import { ICON_SIZE } from '@/components/ui/Icon'
@@ -518,7 +519,7 @@ function DraftTabItem() {
     >
       <LayoutGrid size={ICON_SIZE.sm} aria-hidden className="shrink-0 text-ink-3" />
       <span className={cn('relative flex h-full min-w-0 items-center', active && cn(TAB_UNDERLINE, 'after:inset-x-0'))}>
-        <span className="truncate italic">{name}</span>
+        <MiddleEllipsis text={name} title={false} className="italic" />
       </span>
       <button
         type="button"

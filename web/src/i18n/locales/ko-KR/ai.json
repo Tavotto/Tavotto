@@ -886,8 +886,8 @@
       "useSub": "분석에 {{name}} 사용"
     },
     "ai": {
-      "thinking": "AI가 데이터를 분석하고 있으며, 곧 더 적합한 그래프를 제안합니다",
-      "scripting": "AI가 분석 스크립트를 작성하고 실행하는 중입니다. 완료되면 여기에 그래프가 표시됩니다",
+      "thinking": "AI가 데이터를 분석하고 있습니다…",
+      "scripting": "AI가 분석 스크립트를 작성하고 실행하는 중입니다…",
       "applied": "AI의 분석에 따라 그래프를 조정함",
       "confirmed": "AI가 데이터를 확인한 결과 이 그래프가 적합함"
     },
@@ -1139,7 +1139,39 @@
       "tuneSample": "가",
       "tuneDown": "줄이기",
       "tuneUp": "늘리기",
-      "sketch": { "linear": "선형", "log": "로그", "data": "원자료" }
+      "sketch": { "linear": "선형", "log": "로그", "data": "원자료", "errBar": "오차 막대", "errBand": "오차 띠", "errPoints": "원자료 점", "sigBracket": "괄호와 별표", "sigStars": "별표만", "sigP": "정확한 p 값" },
+      "vision": {
+        "normal": "일반 색각",
+        "deutan": "녹색약",
+        "protan": "적색약",
+        "gray": "흑백 인쇄",
+        "pair": "{{a}}와(과) {{b}}",
+        "sep": ", ",
+        "hint": "구분하기 어려움: {{pairs}}"
+      },
+      "fit": {
+        "now": "현재",
+        "single": "단일 단",
+        "double": "2단",
+        "sample": "Aa 0.5 1.0",
+        "nowPt": "현재 {{pt}} pt",
+        "shrunk": "{{col}}로 축소 {{pt}} pt",
+        "grown": "{{col}}로 확대 {{pt}} pt",
+        "limit": "규정 최소 {{pt}} pt",
+        "source": "견본 글자는 화면상의 대략적인 크기로 표시됩니다. 단 너비는 현재 출판 규정을 따릅니다.",
+        "sourceJournal": "견본 글자는 화면상의 대략적인 크기로 표시됩니다. 단 너비는 {{name}}을(를) 따릅니다."
+      },
+      "journals": {
+        "unset": "규정 없음",
+        "source": "Tavotto 저널 규정 라이브러리에서 가져왔습니다.",
+        "rows": {
+          "single_mm": "단일 단 너비",
+          "double_mm": "2단 너비",
+          "min_font_pt": "최소 글자 크기",
+          "fonts": "글꼴",
+          "min_dpi": "래스터 해상도"
+        }
+      }
     },
     "sourceDiffers": {
       "title": "그림 파일이 스크립트 출력과 다름",
@@ -1556,8 +1588,6 @@
         "anchor_unresolvable": "이 주석을 놓을 위치를 계산할 수 없어 변경하지 않았습니다",
         "panel_transformed": "이 그림은 회전되거나 뒤집혀 있어 주석을 외곽선 기준으로만 배치할 수 있으므로 변경하지 않았습니다",
         "bad_point": "이 주석의 위치가 올바르지 않아 변경하지 않았습니다",
-        "pro_required": "글리프와 경로 다이어그램은 {{pro}}에서만 사용할 수 있어 그리지 않았습니다. 프레임, 화살표, 텍스트 주석에는 영향이 없습니다.",
-        "pro_unavailable": "{{pro}} 글리프 구성 요소가 설치되지 않았거나 오래된 버전이라 그리지 않았습니다. 프레임, 화살표, 텍스트 주석은 계속 사용할 수 있습니다.",
         "not_editable": "이 다이어그램은 그린 후 편집하기 어려운 형태(분리되거나 이름이 일관되지 않음)라 변경하지 않았습니다.",
         "kernel_unavailable": "이 컴퓨터에 필요한 구성 요소가 없어 이 유형의 변경은 할 수 없습니다. 변경된 내용은 없습니다",
         "too_many_steps": "한 번에 최대 {{max}}단계까지 적용할 수 있어 나머지 {{count}}단계는 변경하지 않았습니다"

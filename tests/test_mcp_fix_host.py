@@ -22,8 +22,11 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "codex-plugin" / "mcp"))
 
-from tavotto.engine import fixhost, fixsession, pool  # noqa: E402
+from tavotto.engine import fixhost, fixsession, pool, rlocate, rruntime  # noqa: E402
+from tavotto.engine.fixtools import rtools  # noqa: E402
+from tavotto.engine.fixtools.base import R_HOST_SESSION_TOOLS  # noqa: E402
 from tavotto_mcp import bridge, nextstep, server  # noqa: E402
+from test_fix_rtools import FakeR, _out  # noqa: E402
 from test_mcp_server import _body, _call, _clean_sessions, project  # noqa: E402, F401
 
 
@@ -166,6 +169,136 @@ def test_start_refuses_scripts_that_are_not_inside_the_project(project, script):
     res = _call("tavotto_fix", {"mode": "start", "project_path": str(project), "script": script})
     assert res.get("isError") is True
     assert not fixhost._SCOPES
+
+
+@pytest.mark.parametrize("name", ["notes.Rmd", "page.Rnw"])
+def test_start_refuses_r_documents(project, name):
+    (project / name).write_text("x <- 1\n", encoding="utf-8")
+    res = _call("tavotto_fix", {"mode": "start", "project_path": str(project), "script": name})
+    assert _code(res) == "fix_r_unsupported"
+    text = (
+        f"AI 修复只支持 .R 脚本，这个文件是 {name[name.index('.') :]}。"
+        "请将其中的绘图代码另存为 .R 文件，再重新修复。"
+    )
+    step = _body(res)["next"]
+    assert step["action"] == "ask_user" and step["question"] == _body(res)["error"] == text
+    assert res["content"][0]["text"] == text
+    assert not fixhost._SCOPES and fixsession.SESSIONS.active() is None
+
+
+def test_start_refuses_r_scripts_when_the_engine_cannot_repair_them(project, monkeypatch):
+    """旧引擎没有 `R_REPAIR_SUFFIX`（更旧的会把 .R 开成 Python 修复会话）：桥自己拒。"""
+    monkeypatch.delattr(fixhost, "R_REPAIR_SUFFIX")
+    (project / "plot.R").write_text("x <- 1\n", encoding="utf-8")
+    res = _call("tavotto_fix", {"mode": "start", "project_path": str(project), "script": "plot.R"})
+    assert _code(res) == "fix_r_unsupported" and not fixhost._SCOPES
+    text = "当前版本的 Tavotto 还不能在 AI 编辑器中修复 R 脚本。请更新 Tavotto，然后重试。"
+    assert _body(res)["error"] == _body(res)["next"]["question"] == text
+    assert "tavotto_fix" in {t["name"] for t in server._tools()}
+
+
+# ------------------------------- R 修复会话（ADR 0248 第 8 期） ---------------------------------
+@pytest.fixture
+def r_repair(project, tmp_path, monkeypatch):
+    """假 Rscript + 假执行器的 R 修复会话；不起真 R。"""
+    exe = "Rscript.exe" if os.name == "nt" else "Rscript"
+    paths = []
+    for folder in ("r-one", "r-two"):
+        path = tmp_path / folder / exe
+        path.parent.mkdir()
+        path.write_text("", encoding="utf-8")
+        paths.append(str(path))
+    monkeypatch.setattr(rlocate, "find_rscript", lambda: paths[0])
+    runner = FakeR(_out("selftest", cairo="OK"))
+    monkeypatch.setattr(bridge, "_fix_ctx_extras", lambda _project: {"r_runner": runner})
+    (project / "plot.R").write_text("p <- ggplot2::ggplot()\n", encoding="utf-8")
+    res = _call("tavotto_fix", {"mode": "start", "project_path": str(project), "script": "plot.R"})
+    assert not res.get("isError"), res
+    return _body(res), paths, runner, res
+
+
+def test_r_session_offers_only_the_read_selftest_and_settings_tools(r_repair):
+    body, _paths, _runner, res = r_repair
+    assert body["r_repair"] is True and "插件不运行脚本" in body["how"]
+    assert "R 修复会话已开" in res["content"][0]["text"]
+    assert {t["name"] for t in body["tools"]} == set(R_HOST_SESSION_TOOLS)
+    for name in (
+        "install_r_packages",
+        "clear_r_install_lock",
+        "ask_user_to_install",
+        "propose_fix",
+    ):
+        refused = _tool(body["fix_id"], name)
+        assert _code(refused) == "tool_unavailable", name
+
+
+def test_r_session_report_says_there_is_no_desktop_failure_record(r_repair):
+    body, *_ = r_repair
+    report = _body(_tool(body["fix_id"], "read_run_report"))["result"]
+    assert "no_failure_report" in report and "has no record of a failed run" in report
+    assert '"error"' not in report
+
+
+def test_r_selftest_runs_without_confirmation(r_repair):
+    body, paths, runner, _ = r_repair
+    out = _body(_tool(body["fix_id"], "run_r_selftest"))
+    assert out["ok"] and json.loads(out["result"])["passed"] is True
+    ((command, timeout),) = runner.calls
+    assert command[:2] == [paths[0], "--vanilla"] and timeout == rtools.SELFTEST_TIMEOUT_SECONDS
+    done = _body(_tool(body["fix_id"], "finish", {"outcome": "fixed", "summary": "R works."}))
+    assert done["verified"] is False
+    assert done["result"] == (
+        "R 环境检查通过，但 plot.R 还没有重新运行。请在 Tavotto 中点「用 R 运行」；"
+        "成功后点「允许 MCP 编辑」，AI 编辑器就能继续修改这张图。"
+    )
+    assert done["after_user"] == {"tool": "tavotto_open_figure"} and "next_step" not in done
+
+
+@pytest.mark.parametrize("selftest_first", [False, True])
+def test_r_finish_says_passed_only_after_a_passing_selftest(r_repair, selftest_first):
+    """没做自检、或自检没通过：`fixed` 收不了尾；放弃收尾也不带「检查通过」那句。"""
+    body, _paths, runner, _ = r_repair
+    if selftest_first:
+        runner.text = _out("selftest", cairo="FAIL")
+        assert (
+            json.loads(_body(_tool(body["fix_id"], "run_r_selftest"))["result"])["passed"] is False
+        )
+    refused = _body(_tool(body["fix_id"], "finish", {"outcome": "fixed", "summary": "R works."}))
+    assert refused["ok"] is False and "检查通过" not in json.dumps(refused, ensure_ascii=False)
+    ended = _body(_tool(body["fix_id"], "finish", {"outcome": "not_fixed", "summary": "No."}))
+    assert ended["ok"] and "检查通过" not in json.dumps(ended, ensure_ascii=False)
+    assert "after_user" not in ended
+
+
+def test_set_r_runtime_is_two_step_and_says_it_needs_a_rerun_in_desktop(r_repair, project):
+    body, paths, _runner, _ = r_repair
+    args = {"rscript": paths[1]}
+    preview = _body(_tool(body["fix_id"], "set_r_runtime", args))
+    assert preview["status"] == "needs_confirmation" and preview["executed"] is False
+    lines = preview["next"]["question"].split("\n")
+    assert lines[0] == "为了让 plot.R 正常运行，建议更换 Tavotto 使用的 R。"
+    assert lines[1].startswith("换成：") and lines[1].endswith(os.path.basename(paths[1]))
+    assert lines[2:] == [
+        "R 包位置：R 的默认位置",
+        "只更改 Tavotto 的设置，不影响您电脑上的 R。更换后，请在 Tavotto 中重新点「用 R 运行」。",
+        "是否更换？",
+    ]
+    assert rruntime.remembered(project, "plot.R") is None
+    done = _body(_tool(body["fix_id"], "set_r_runtime", args, confirm=True))
+    assert done["ok"] and "takes effect only when they run the script again" in done["result"]
+    assert rruntime.remembered(project, "plot.R") == {"rscript": paths[1]}
+    assert (project / "plot.R").read_text(encoding="utf-8") == "p <- ggplot2::ggplot()\n"
+
+
+def test_set_r_runtime_refuses_when_another_process_changed_it_meanwhile(r_repair, project):
+    body, paths, _runner, _ = r_repair
+    args = {"rscript": paths[1]}
+    _tool(body["fix_id"], "set_r_runtime", args)
+    rruntime.remember(project, "plot.R", "/elsewhere/Rscript", None)  # 预览之后别处改了
+    res = _tool(body["fix_id"], "set_r_runtime", args, confirm=True)
+    assert _body(res)["code"] == "settings_unwritable", res
+    assert "changed the remembered R setting" in _body(res)["result"]
+    assert rruntime.remembered(project, "plot.R") == {"rscript": "/elsewhere/Rscript"}
 
 
 def test_bad_mode_and_missing_ids_are_refused(project):
@@ -569,3 +702,15 @@ def test_without_the_failed_open_payload_a_dynamic_path_stays_unknown(project):
     fix_id = _start(project)["fix_id"]
     res = _body(_tool(fix_id, "link_data_file", LINK_ARGS))
     assert res["ok"] is False and res["code"] == "requested_unknown"
+
+
+def test_r_finish_drops_the_passed_selftest_once_the_r_is_changed(r_repair):
+    """自检通过之后又换了 R：旧结论作废，「检查通过」那句不许出现。"""
+    body, paths, _runner, _ = r_repair
+    assert _body(_tool(body["fix_id"], "run_r_selftest"))["ok"]
+    args = {"rscript": paths[1]}
+    _tool(body["fix_id"], "set_r_runtime", args)
+    assert _body(_tool(body["fix_id"], "set_r_runtime", args, confirm=True))["ok"]
+    refused = _body(_tool(body["fix_id"], "finish", {"outcome": "fixed", "summary": "R works."}))
+    assert refused["ok"] is False and "检查通过" not in json.dumps(refused, ensure_ascii=False)
+    assert "after_user" not in refused

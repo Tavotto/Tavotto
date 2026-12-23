@@ -916,8 +916,8 @@
       "useSub": "Analyser avec {{name}}"
     },
     "ai": {
-      "thinking": "L’IA analyse les données et suggérera bientôt un graphique plus adapté",
-      "scripting": "L’IA rédige et exécute un script d’analyse ; le graphique apparaîtra ici une fois l’opération terminée",
+      "thinking": "L’IA analyse les données…",
+      "scripting": "L’IA rédige et exécute un script d’analyse…",
       "applied": "Graphique ajusté d’après l’analyse de l’IA",
       "confirmed": "L’IA a vérifié les données ; ce graphique est adapté"
     },
@@ -1181,7 +1181,39 @@
       "tuneSample": "Aa",
       "tuneDown": "Diminuer",
       "tuneUp": "Augmenter",
-      "sketch": { "linear": "Linéaire", "log": "Logarithmique", "data": "Données brutes" }
+      "sketch": { "linear": "Linéaire", "log": "Logarithmique", "data": "Données brutes", "errBar": "Barres d’erreur", "errBand": "Bande d’erreur", "errPoints": "Points de données brutes", "sigBracket": "Crochet avec étoiles", "sigStars": "Étoiles seules", "sigP": "Valeur p exacte" },
+      "vision": {
+        "normal": "Vision typique",
+        "deutan": "Deutéranomalie",
+        "protan": "Protanomalie",
+        "gray": "Impression en niveaux de gris",
+        "pair": "{{a}} et {{b}}",
+        "sep": " ; ",
+        "hint": "Difficiles à distinguer : {{pairs}}"
+      },
+      "fit": {
+        "now": "Actuel",
+        "single": "Une colonne",
+        "double": "Deux colonnes",
+        "sample": "Aa 0.5 1.0",
+        "nowPt": "Actuel {{pt}} pt",
+        "shrunk": "{{col}} : {{pt}} pt",
+        "grown": "{{col}} : {{pt}} pt",
+        "limit": "Minimum {{pt}} pt",
+        "source": "Le texte d’exemple est affiché à une taille approximative à l’écran ; les largeurs de colonne viennent de la norme de publication actuelle.",
+        "sourceJournal": "Le texte d’exemple est affiché à une taille approximative à l’écran ; les largeurs de colonne viennent de {{name}}."
+      },
+      "journals": {
+        "unset": "Non précisé",
+        "source": "Issu de la bibliothèque de normes de revues de Tavotto.",
+        "rows": {
+          "single_mm": "Une colonne",
+          "double_mm": "Deux colonnes",
+          "min_font_pt": "Taille de police minimale",
+          "fonts": "Polices",
+          "min_dpi": "Résolution matricielle"
+        }
+      }
     },
     "sourceDiffers": {
       "title": "Le fichier de la figure diffère de la sortie du script",
@@ -1666,8 +1698,6 @@
         "anchor_unresolvable": "Impossible de déterminer l’emplacement de cette annotation ; rien n’a été modifié",
         "panel_transformed": "Cette figure a été pivotée ou retournée : les annotations ne peuvent s’appuyer que sur son contour. Rien n’a été modifié",
         "bad_point": "La position de cette annotation n’est pas valide ; rien n’a été modifié",
-        "pro_required": "Les pictogrammes et les schémas de voies nécessitent {{pro}} et n’ont pas été dessinés. Les cadres, les flèches et les annotations textuelles ne sont pas concernés.",
-        "pro_unavailable": "Le composant de pictogrammes {{pro}} n’est pas installé ou n’est pas à jour ; rien n’a été dessiné. Les cadres, les flèches et les annotations textuelles restent disponibles.",
         "not_editable": "Ce schéma serait difficile à modifier une fois dessiné (fragmenté ou nommé de façon incohérente) ; aucune modification n’a été apportée.",
         "kernel_unavailable": "Il manque un composant sur cet ordinateur : ce type de modification est impossible ici. Aucune modification n’a été apportée",
         "too_many_steps": "{{max}} étapes au maximum par proposition ; les {{count}} autres n’ont pas été appliquées"

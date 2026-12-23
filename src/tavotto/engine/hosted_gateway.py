@@ -194,6 +194,8 @@ def _parse_grant(resp, base_url: str) -> hosted_ai.TaskGrant:
         base_url=base_url,
         expires_idle_ms=idle if _is_int(idle) and idle > 0 else 1_800_000,
         request_budget_micro=budget if _is_int(budget) and budget >= 0 else 0,
+        # 只认字面的 "off"（ADR 0245「看护」）；缺字段、旧网关、别的值一律不暂停
+        answer_blocks_off=obj.get("answer_blocks") == "off",
     )
 
 

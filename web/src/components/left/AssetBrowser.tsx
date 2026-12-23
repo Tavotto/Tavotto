@@ -51,6 +51,7 @@ import { useProjectReadinessStore } from '@/store/projectReadinessStore'
 import { useRuntimeAssetStore } from '@/store/runtimeAssetStore'
 import { useScriptLibraryStore } from '@/store/scriptLibraryStore'
 import { isBusyPhase, useScriptRunStore } from '@/store/scriptRunStore'
+import { batchLiveStateOf, useBatchPrepareStore } from '@/store/batchPrepareStore'
 import { useUiStore } from '@/store/uiStore'
 import { Button, IconButton } from '../ui/Button'
 import { Card } from '../ui/Card'
@@ -1151,8 +1152,11 @@ function RuntimeAssetCard({
   const nonce = useRuntimeAssetStore((s) => s.previewNonce[asset.id])
   const run = useScriptRunStore((s) => s.byScript[asset.script])
   const busy = !!run && isBusyPhase(run.phase)
+  // 「全部添加到画布」进行中：这张还没出图的卡与画布进度卡、脚本行同一来源同一组状态词，▷ 不可点
+  const batchLive = useBatchPrepareStore((s) => (asset.descriptor ? null : batchLiveStateOf(s, asset.script)))
 
   const primary = () => {
+    if (batchLive) return
     // 跑过的运行时图与磁盘素材同一条路：编辑原图 → 快速编辑。还没跑过的那一档
     // 主动作仍然是"运行并发现图"——尺寸与内容只有运行后才知道。
     if (asset.descriptor) openFastEdit(asset.id)
@@ -1160,6 +1164,7 @@ function RuntimeAssetCard({
   }
   const add = () => {
     // 没跑过的：运行它，出图后放进当前画布（`onAdd` 里分流）；已经在跑就不重入
+    if (batchLive) return
     if (asset.descriptor || !busy) onAdd()
   }
   const staleKey = runtimeStaleKey(asset)
@@ -1242,7 +1247,8 @@ function RuntimeAssetCard({
           // 与 CardAdd 同款非嵌套控件（span + stopPropagation），不可 Tab；键盘仍走 Enter
           <span
             data-card-run-placeholder
-            title={ab('runtimeRunAria', { script: asset.script })}
+            data-card-batch={batchLive ?? undefined}
+            title={batchLive ? undefined : ab('runtimeRunAria', { script: asset.script })}
             onClick={(e) => {
               e.stopPropagation()
               onSelect()
@@ -1250,8 +1256,8 @@ function RuntimeAssetCard({
             }}
             className="flex cursor-default select-none flex-col items-center gap-1 p-2 text-center type-meta"
           >
-            <Play size={ICON_SIZE.md} className="text-ink-faint" />
-            {ab('runtimeNeedsRun')}
+            <Play size={ICON_SIZE.md} className={batchLive ? 'text-ink-faint opacity-40' : 'text-ink-faint'} />
+            {batchLive ? translate(`stage.batchItem.${batchLive}`, { ns: 'workspace' }) : ab('runtimeNeedsRun')}
           </span>
         )}
 
@@ -1259,7 +1265,7 @@ function RuntimeAssetCard({
             画布；没有 = 只有「运行并发现图」 */}
         {asset.descriptor ? (
           <CardAdd icon={Plus} label={ab('addToCanvas')} title={ab('addAria', { name: runtimeAssetName(asset) })} onClick={add} />
-        ) : (
+        ) : batchLive ? null : (
           <CardAdd
             icon={Play}
             label={translate(busy ? 'scripts.running' : 'scripts.run', { ns: 'workspace' })}
@@ -1528,7 +1534,7 @@ function RuntimeZoom({ asset }: { asset: RuntimeAssetInfo }) {
         </div>
       ) : (
         <p className="rounded-sm bg-surface-2 p-3 text-center text-xs text-ink-3">
-          {ab('runtimeNeedsRun')}
+          {ab('runtimeZoomNeedsRun')}
         </p>
       )}
       <p className="text-xs leading-relaxed text-ink-3">{ab('runtimeNoFile')}</p>

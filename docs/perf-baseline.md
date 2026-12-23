@@ -56,7 +56,7 @@
 | `worker_get` 分段 | `pool.acquire` | `resolve_python_ms` / `env_decide_ms` / `launcher_prewarm_ms` / `watch_sync_ms` / `retire_wait_ms` / `pool_wait_ms` / `spawn_gate_ms` / `env_probe_ms` / `fingerprint_ms` / `spawn_ms`（Python 池）/ `handshake_ms`（workerd）/ `evict_ms`，只有进过那一段才有键；`worker_get_ms` 仍是总数，分段是加法 |
 | `build 往返` | `pool` | 整条 build 命令（含子解释器启动与 `import matplotlib`） |
 | `script_build` | worker | build 里 worker 自己那一段（跑脚本 + instrument + 首次预览） |
-| `queue_wait` | `pool` | 请求发出去之前排了多久（Python 池 = 抢 `w.lock`；workerd 侧口径见下） |
+| `queue_wait` | `pool` | 排队多久（Python 池 = 抢 `w.lock`；workerd = 在 Rust 合并队列里等的时间，2026-12-22 起由它自报，下面的旧数据不含，口径见 ADR 0004 §6） |
 | `patch_apply` / `canvas_draw` / `manifest` | worker | 应用 override / `savefig(svg)` / 重建 manifest |
 | `worker total` | `pool` | 那一次 render 的 worker 往返 |
 | `SVG` | bench 客户端 | `/api/engine/svg` 的响应体大小（前端每次渲染都要下载 + 解析） |

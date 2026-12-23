@@ -480,6 +480,16 @@ export async function addSecondFigure(page: Page, cardId = 'Fig2_correlation.pdf
 }
 
 /**
+ * 排版里拖图的边之前等「按下去会改图幅」。引擎位图挂上到 `onLoad` 之间拖边也按改大小处理（#3337），这里仍先等位图
+ * 不再待换（`data-engine-bitmap="pending"`），让用例从落定的画面起手，再等手柄上的 `data-edge-action`（与手势同一个判据）。
+ * 先点选了图再调。
+ */
+export async function waitForEdgeResize(page: Page): Promise<void> {
+  await expect(page.locator('[data-engine-bitmap="pending"]')).toHaveCount(0)
+  await expect(page.locator('[data-handle="e"]')).toHaveAttribute('data-edge-action', 'size')
+}
+
+/**
  * 刷新后（工作区把图恢复在画布上、没选中）点一下画布上唯一的图选中它。
  *
  * 点**画布对象容器** `[data-object-id]`，不要点里面的 `<img>`：预览刷新时同一个容器里新旧两张 `<img>` 会短暂叠放，

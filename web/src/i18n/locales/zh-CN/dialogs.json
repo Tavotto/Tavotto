@@ -88,7 +88,7 @@
       "send_in_progress": "上一封还在发送中。"
     },
     "failure": {
-      "network": "连不上服务器。请检查网络后再试。",
+      "network": "连不上服务器，请检查网络。",
       "timeout": "服务器没有及时回应。请稍后再试。",
       "tls": "和服务器的加密连接没建立起来（证书校验失败）。请检查系统时间与网络代理。",
       "bad_response": "收信服务响应异常，请稍后再试。",
@@ -176,7 +176,7 @@
     "contentEach": "每张图单独导出",
     "exportedCount_other": "已导出 {{count}} 个文件",
     "resultInspectionFailed_other": "{{count}} 个文件核验未通过，见详情",
-    "resultAdvisories_other": "{{count}} 个文件有需留意的地方，见详情",
+    "resultAdvisories_other": "{{count}} 个需留意",
     "resultScriptSkipped_other": "{{count}} 处修改未写入 .py",
     "resultWarnings_other": "有 {{count}} 条提示，见详情",
     "partialSummary": "{{ok}} 个成功，{{failed}} 个失败",
@@ -199,7 +199,7 @@
     "previewWhole": "整版",
     "previewFlagged": "有要改的项",
     "batchProgress": "第 {{k}}/{{n}} 张 · {{name}} · {{phase}}",
-    "scriptHint": "修改后的脚本，原脚本不动",
+    "scriptHint": "另存修改后的脚本",
     "scriptSkipped": "未写入：{{items}}",
     "sourceStyle": {
       "open": "将样式写入 R 脚本…",
@@ -242,7 +242,7 @@
     "chipWarn_other": "项需留意",
     "checkScopeCanvasNamed": "查整个画布「{{name}}」",
     "checkScopeFigureNamed": "仅查原图「{{name}}」",
-    "checkScopeOffCanvas": "「{{name}}」不在画布上，这次导出不做投稿前检查",
+    "checkScopeOffCanvas": "这张图不在画布上，未检查",
     "needsRerun": "这张图需要重新运行脚本才能按原图导出。也可以改按画布导出（排版按画布，保真度较低）。",
     "exportAsCanvas": "改按画布导出",
     "checkingFigure": "正在确认这张图……",
@@ -276,7 +276,7 @@
     "jobLost": "这次导出在中途中断。部分文件可能已写出，请检查导出文件夹或重新导出。",
     "mmSize": "{{w}} × {{h}} mm",
     "canvasScaleNote": "画布上已缩放至 {{percent}}%，导出仍保持原始尺寸",
-    "openProblems": "在问题面板中查看",
+    "openProblems": "查看",
     "operationFailed": "无法完成：{{error}}",
     "outputFailed": "无法导出 {{format}}：{{reason}}",
     "pdfHint": "矢量",
@@ -297,10 +297,10 @@
     "pngHint": "位图",
     "ppiLabel": "分辨率",
     "ppiSelectLabel": "位图分辨率",
-    "preflightFailed": "无法完成投稿前检查。导出前请自行确认。",
-    "preflightFailedKept": "无法完成投稿前检查。下面的结论来自更早一次，可能已过时。",
-    "preflightCoverage": "只查识别出的文字、线条与版面；图里没被识别的内容（如嵌入的图像）不在检查之内",
-    "preflightOk": "按「{{spec}}」未发现问题",
+    "preflightFailed": "检查未完成",
+    "preflightFailedKept": "检查未完成，沿用上次结果",
+    "preflightCoverage": "仅检查可识别的文字、线条与版面。",
+    "preflightOk": "未发现问题",
     "profileAria": "出版规范",
     "profileLabel": "规范",
     "profileMissing": "这套规范在这台电脑上找不到了，暂时按默认规范检查。",
@@ -331,8 +331,8 @@
     "tiffHint": "位图 · 无损压缩",
     "title": "导出",
     "transparent": "透明背景（仅 PNG / TIFF）",
-    "transparentNotForRaster": "这张图是照原样导出的，背景由它自己决定。",
-    "transparentPageOnly": "没有脚本的图仅去掉画布背景，图自身的底色保留。",
+    "transparentNotForRaster": "这张图按原样导出，不适用透明背景。",
+    "transparentPageOnly": "没有脚本的图仅去除画布背景。",
     "svgOutlineText": "SVG 文字转为轮廓",
     "transparentFigureUnavailable": "{{figure}}：无法通过脚本去掉图自身的底色，仅去掉了画布背景。",
     "warningsIntro": "以下修改未能应用到重渲染的图上，成图可能与画布不一致：",
@@ -342,8 +342,8 @@
     "inspection": {
       "failedItems": "核验未通过：{{items}}",
       "advisory": {
-        "type3_fonts": "需留意：用了 Type 3 字体（{{fonts}}），IEEE、Elsevier 等期刊会退回。有脚本的图用脚本重画就不再有 Type 3。",
-        "scripted_raster": "需留意：{{panels}} 是整张位图嵌进来的。它有脚本，可以重画成矢量。"
+        "type3_fonts": "含 Type 3 字体，IEEE、Elsevier 等期刊会退回。",
+        "scripted_raster": "{{panels}} 是整张位图嵌进来的。它有脚本，可以重画成矢量。"
       },
       "check": {
         "integrity": "完整性",
@@ -380,7 +380,7 @@
     "missingSourceNote": "有一张图找不到了：{{name}}。",
     "changeLocationExport": "换个位置导出",
     "lowerDpiExport": "改用 {{dpi}} dpi 导出",
-    "redrawFontsExport": "用脚本重画并重新导出",
+    "redrawFontsExport": "重画并导出",
     "toast": {
       "conflict": "导出停在这里，等你决定同名文件怎么处理。",
       "failed": "导出失败，没有写出文件。",
@@ -409,7 +409,7 @@
     "recoverCapped": "已显示 {{n}} 份，还有更多。",
     "recoverChanged": "这份排版在你查看之后被别处改过，没有打开。列表已刷新。",
     "recoverCopy": "恢复副本",
-    "recoverCopyHint": "会在这个项目里新建一份副本，原排版保持不动。",
+    "recoverCopyHint": "将在本项目中新建一份副本。",
     "recoverCounts": "{{canvases}} 张画布 · {{objects}} 个对象",
     "recoverDone": "已恢复为副本：{{name}}。原排版没有改动。",
     "recoverEmptyOther": "没有找到其他排版。",
@@ -424,7 +424,7 @@
     "recoverKeepLooking": "这一批里还没有找到，可以继续往后找。",
     "recoverLoading": "正在查找…",
     "recoverMore": "加载更多",
-    "recoverOtherHint": "不确定这些属于哪个项目。恢复副本会在这个项目里新建一份，原排版不会改动。",
+    "recoverOtherHint": "归属项目不确定；恢复会在本项目中新建副本。",
     "recoverOtherTitle": "本机上其他排版（归属待确认）",
     "recoverProjectTitle": "这个项目的本机排版",
     "recoverReopened": "这份副本之前已经恢复过，已打开：{{name}}",
@@ -1017,7 +1017,6 @@
     "restoreTitle": "把「{{name}}」恢复成默认值？",
     "save": "保存",
     "saved": "已保存「{{name}}」",
-    "snapshotHint": "项目保存选中时的规则快照。全局规范之后的修改不影响本项目，除非打开「跟随更新」。",
     "snapshotTitle": "本项目实际检查的规则",
     "unspecified": "未规定",
     "typicalHint": "约 {{pt}} pt",
@@ -1148,13 +1147,13 @@
       "title": "运行参数",
       "none": "无",
       "count": "{{n}} 项",
-      "hint": "每个参数单独一项，按顺序传给脚本。不填则不带参数运行。",
+      "hint": "每项一个参数，按顺序传给脚本。",
       "tokenAria": "{{script}} 的第 {{n}} 个参数",
       "upAria": "把 {{script}} 的第 {{n}} 个参数上移",
       "removeAria": "删除 {{script}} 的第 {{n}} 个参数",
       "add": "添加参数",
       "sensitive": "含密码或令牌（只保留在本次运行的内存里，重启后需重新输入）",
-      "listHint": "参数列表就是交给脚本的原样参数（表单改的也是它）：表单认不出的参数在这里填，一项一个。",
+      "listHint": "表单无法识别的参数在此填写，每项一个。",
       "paste": {
         "aria": "粘贴 {{script}} 的一条运行命令",
         "placeholder": "粘贴一条命令，例如 python plot.py --freq 3",
@@ -1321,6 +1320,7 @@
       },
       "privacySend": "诊断包只有在你于“发送问题反馈”里逐次确认后才会上传到 Tavotto 维护者的服务；导出诊断包只会保存在本机。",
       "privacyContact": "“联系作者”写的信只有在你点“发送”后才会发给 Tavotto 维护者的服务；不会自动发送，也不会打开你的邮件程序。",
+      "privacyAgentRead": "助手处理排版、审阅和期刊相关的任务时，读到的排版内容、审阅意见和参考图会发给你连接的 AI。",
       "creditsTitle": "致谢",
       "paletteCredits": "推荐配色选用了 Okabe–Ito、Paul Tol、ColorBrewer 与 Fabio Crameri 的科学色图，以及 ggsci 的期刊风格方案，谨向各位作者致谢；各方案的许可详见安装目录中的 THIRD_PARTY_NOTICES.txt。引用 Crameri 色图时，请使用如下文献："
     },
@@ -1345,10 +1345,10 @@
           "cli_not_found": "找不到本机的 Tavotto 命令行（tavotto-cli）。安装包可能不完整，重装桌面版即可。",
           "codex_cli_missing": "找不到 codex 命令。请先自行安装 Codex CLI，装好后再点一次。",
           "doctor": {
-            "interpreter_unusable": "插件的启动命令在这台机器上无法运行，Codex 里将没有工具。本次只是诊断，未做改动；安装时会改用已验证可用的解释器。",
-            "marketplace_add_failed": "还没有把 Tavotto 登记为 Codex 的插件市场。这次只是诊断，没有改动；装一次就会补上。",
-            "plugin_add_failed": "插件还没装上。这次只是诊断，没有改动；装一次就会补上。",
-            "provision_failed": "插件还没有匹配版本的 Tavotto 引擎。这次只是诊断，没有改动；装一次就会补上。"
+            "interpreter_unusable": "插件启动命令无法运行，安装时会改用可用的解释器。",
+            "marketplace_add_failed": "尚未登记插件市场，安装时会自动补上。",
+            "plugin_add_failed": "插件尚未安装。",
+            "provision_failed": "尚未准备匹配版本的引擎，安装时会自动补上。"
           },
           "engine_incompatible": "本机装着 Tavotto 引擎，但插件的桥接层无法驱动它：多半是引擎比插件旧，也可能装残了（这份插件说不出它要求的最低版本）。把引擎装成与插件同一版，下面详情里有可照抄的命令；pip 配了镜像时，详情里会提示镜像可能滞后，并给出绕开镜像的写法。",
           "engine_too_old": "本机 Tavotto 引擎低于插件要求的最低版本，桥接层无法驱动它。升级引擎（pipx upgrade tavotto，或升级桌面版），或把插件退回与引擎匹配的版本。pip 配了镜像时，镜像可能还没同步新版，详情里有绕开镜像的写法。",
@@ -1644,7 +1644,7 @@
       "answerBlocks": "回答用清单和选项呈现"
     },
     "canvas": {
-      "companionsExplain": "关联元素是手动摆过位置的标题、轴标签、图例，以及色条轴与 twinx 孪生轴。不带它们，挪动子图时会留在原地；关掉则只动子图本身。",
+      "companionsExplain": "包括手动摆放过的标题、轴标签、图例，以及色条轴与 twinx 轴。",
       "dragCompanions": "移动子图时，同步移动标题和图例"
     },
     "copied": "已复制",
@@ -2462,7 +2462,7 @@
     "neverTitle": "绝不发送",
     "policy": "隐私政策",
     "reconsentDelta": "新增四项：AI 修复、数据出图、{{pro}} 功能与脚本运行的结果；只含类别、代码、数量与分档，AI 修复另含常见公开软件包的名称和版本号；不含文件名、路径、图中文字和数据。",
-    "reconsentDeltaOne": "比上次多了一项：运行脚本的结果（执行了几次、是否改用了原样运行、是否询问过你、被拦下的是哪一类文件操作、原因代码与耗时分档）；只含次数与类别代码，不含文件名、路径、脚本和数据内容。",
+    "reconsentDeltaOne": "比上次多了一项：记录批注重改与外部审阅这两项 {{pro}} 功能的使用次数、是否完成与耗时分档；不含批注、链接、文件名、图中文字和数据。",
     "sendsErrorSummary": "你主动反馈问题时附带的错误摘要（不含内容）",
     "sendsFeatures": "你使用了哪些功能",
     "sendsOutcome": "投稿前检查和导出的结果",
@@ -2529,7 +2529,7 @@
     "listLabel": "时间线节点",
     "loadingSnapshot": "正在载入这一刻的排版…",
     "namePlaceholder": "给现在起个名字，如「投稿前」",
-    "nameHint": "给现在的排版起个名字，它就不会被自动清理。",
+    "nameHint": "命名后不会被自动清理。",
     "nameNow": "给现在存个名字…",
     "noDiff": "与当前画布没有差异",
     "enlarge": "放大查看",
@@ -2812,7 +2812,7 @@
     "answerLabel": "你的回答",
     "getpassNote": "这一项由 getpass 读取：输入会被遮住，Tavotto 不保存它、不写进日志，下次需要时会再问。",
     "suggestion": "上次答的是「{{answer}}」，这次的输出和上次不一样，确认后再答。",
-    "rememberNote": "答案会按项目记住，下次运行自动使用。",
+    "rememberNote": "下次运行将自动使用此答案。",
     "submit": "提交",
     "eof": "结束输入",
     "eofTip": "告诉脚本输入已结束（相当于 Ctrl-D）",
@@ -3166,6 +3166,7 @@
       "agent": { "name": "内置 {{product}} Agent", "line": "读懂数据出图，免配 API Key" },
       "quickLayout": { "name": "一键排版", "line": "几张图，排成一版" },
       "annotate": { "name": "批注重改", "line": "在图上留批注，接着改" },
+      "brush": { "name": "样式刷", "line": "一张图的样式，点一下套到其他图" },
       "submission": { "name": "投稿核对", "line": "对照期刊规范逐项核对" },
       "review": { "name": "外部审阅", "line": "每天 20 个链接" }
     },
@@ -3191,6 +3192,12 @@
       "expired": "续费后恢复",
       "unknown": "用量暂不可用",
       "nearEnd": "快用完了，用完后会改用你自己的连接",
+      "front": "一次性发放前 {{days}} 天额度，{{date}}起逐日补充",
+      "refill": "{{date}}起补充额度",
+      "daily": "每日补充 · 可累积",
+      "until": "可用至{{date}}",
+      "dayFull": "已达今日上限 · {{time}} 恢复",
+      "nearEndWhen": "即将用完 · {{when}}",
       "agentBar": "{{name}} 本期已用",
       "used": "已用 {{pct}}%"
     },
@@ -3200,7 +3207,7 @@
     },
     "pass": "通行证",
     "learn": {
-        "link": "了解 {{pro}}"
+      "link": "了解 {{pro}}"
     }
   },
   "submissionCheck": {

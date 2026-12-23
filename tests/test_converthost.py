@@ -201,6 +201,8 @@ def test_content_goes_through_convertwrite_only(box, monkeypatch):
         ("x" * (convertwrite.MAX_BYTES + 1), "too_large"),
         ("\ud800", "bad_content"),
     ],
+    # 不写 ids，超限正文会整个进用例编号（2 MB），撑爆 Windows 的环境变量上限
+    ids=["empty", "too_large", "bad_content"],
 )
 def test_bad_content_is_refused_by_the_write_tool_and_counts_as_a_submission(box, content, reason):
     sid = _start(box)["convert_id"]

@@ -181,6 +181,13 @@
        "canvas"
       ],
       "description": "只有 Tavotto 内嵌画布自己发起的调用才带它；模型调用不要传。"
+     },
+     "base_patches": {
+      "type": "array",
+      "items": {
+       "type": "object"
+      },
+      "description": "只有内嵌画布带；模型调用不要传。"
      }
     },
     "required": [
@@ -951,7 +958,7 @@
   {
    "name": "tavotto_layout_scene",
    "title": "读排版场景",
-   "description": "只读：读项目里一份排版，回每张子图、坐标轴、带名字的元素（脚本 label= 的名字与角色）、空白区、字体字号线宽，全部是画布毫米，外加 base_revision 与 fingerprint。每张子图带它在排版里的改动现跑一次导出来量；量不了的子图（unmeasured：冻结快照、没有脚本的素材、打不开）只给外框。另回 vector_objects：画布上能改的矢量对象（文字 / 箭头 / 形状 / 路径，含用户手画的）的 id、类型、名字、文字、毫米框、是否 Agent 加的、锁定 / 隐藏、所在组，可用 select 筛。用户说的「那条线 / 那根柱子 / 那支箭头」对应不到唯一一个时，**把候选（名字 + 子图）列给用户选，别自己挑**。",
+   "description": "只读：读项目里一份排版，回每张子图、坐标轴、带名字的元素（脚本 label= 的名字与角色）、空白区、字体字号线宽，全部是画布毫米，外加 base_revision 与 fingerprint。每张子图带它在排版里的改动现跑一次导出来量；量不了的子图（unmeasured：冻结快照、没有脚本的素材、打不开）只给外框。另回 vector_objects：画布上能改的矢量对象（文字 / 箭头 / 形状 / 路径，含用户手画的）的 id、类型、名字、文字、毫米框、是否 Agent 加的、锁定 / 隐藏、所在组，可用 select 筛。按叠放次序自下而上分页：回包有 vector_objects_next_offset 就还没读全，带 offset 与 base_revision 接着读。用户说的「那条线 / 那根柱子 / 那支箭头」对应不到唯一一个时，**把候选（名字 + 子图）列给用户选，别自己挑**。",
    "inputSchema": {
     "type": "object",
     "properties": {
@@ -970,6 +977,15 @@
      "select": {
       "type": "object",
       "description": "筛 vector_objects（条件之间是「且」）：ids、types（text/arrow/shape/path）、name（包含）、text（文字内容包含）、by_agent、within（画布毫米框 [x, y, w, h]，与对象框相交）、anchored_to（锚在哪张子图上，写短号 P1）。"
+     },
+     "offset": {
+      "type": "integer",
+      "minimum": 0,
+      "description": "vector_objects 从第几个起（上一页回的 vector_objects_next_offset）。"
+     },
+     "base_revision": {
+      "type": "string",
+      "description": "offset 大于 0 时必传：第一页回的 base_revision；排版改过会报 layout_changed。"
      }
     },
     "required": [
@@ -982,7 +998,7 @@
   {
    "name": "tavotto_layout_annotate_plan",
    "title": "出标注方案（不写入）",
-   "description": "不写盘：只收箭头 / 文字等**标注**条目，求解后逐项核对，回**复述**（每个锚点实际落到了哪个元素 / 数据点）与局部图。**先对照用户的原话看复述**：对不上就改描述再出方案；intent=unnamed 说明锚到的元素没有名字，要如实告诉用户。failed 非空不能写入；unverified 是量不了的项，照实告诉用户。整幅示意图（示意图框 frame、图元）不走这里，用 tavotto_layout_edit_plan 的 add。",
+   "description": "不写盘：只收箭头 / 文字等**标注**条目，求解后逐项核对，回**复述**（每个锚点实际落到了哪个元素 / 数据点）与局部图。**先对照用户的原话看复述**：对不上就改描述再出方案；intent=unnamed 说明锚到的元素没有名字，要如实告诉用户。failed 非空不能写入；unverified 是量不了的项，照实告诉用户。整幅示意图（示意图框 frame）不走这里，用 tavotto_layout_edit_plan 的 add。",
    "inputSchema": {
     "type": "object",
     "properties": {
@@ -1328,7 +1344,7 @@
   {
    "name": "tavotto_layout_edit_plan",
    "title": "出编辑方案（不写入）",
-   "description": "不写盘：在排版上跑一份补丁，回核对、**复述**与局部图。add 新增整幅示意图（示意图框 frame、形状 / 文字 / 箭头 / 图元），其余改已有矢量对象（含用户手画的）：样式、位置、对齐分布、层级、编组、旋转、删除、布尔 / 偏移 / 路径锚点编辑。**先对照用户的原话看复述**，对不上就改补丁再出方案。只核动到的对象；failed 非空不能写入。只给已有图加箭头 / 文字标注用 tavotto_layout_annotate_plan；脚本画出的数据元素走 tavotto_apply_overrides。",
+   "description": "不写盘：在排版上跑一份补丁，回核对、**复述**与局部图。add 新增整幅示意图（示意图框 frame、形状 / 文字 / 箭头），其余改已有矢量对象（含用户手画的）：样式、位置、对齐分布、层级、编组、旋转、删除、布尔 / 偏移 / 路径锚点编辑。**先对照用户的原话看复述**，对不上就改补丁再出方案。只核动到的对象；failed 非空不能写入。只给已有图加箭头 / 文字标注用 tavotto_layout_annotate_plan；脚本画出的数据元素走 tavotto_apply_overrides。",
    "inputSchema": {
     "type": "object",
     "properties": {
@@ -1346,7 +1362,7 @@
      },
      "ops": {
       "type": "array",
-      "description": "补丁：一列操作，按顺序执行，服务端重算（不收算好的坐标）。每条 {op, …}：set {id, set: {字段: 值}}（描边、填充、线宽 strokePt、颜色 color、线型 dash（solid / dashed / dotted / longdash / dashdot / longdashdot；「改成虚线」写 dashed）、自定义虚线 dashPattern（数组，如 [4, 2]）、字号、文字、x/y/w/h、rotationDeg、name、locked、hidden；字段名用驼峰，与场景 style 里的一致）；move {id, by_mm: [dx, dy]} 或 {id, to: 位置（同标注的锚点写法）, attach: 方位点 | from | to}；delete {id}；align {ids, mode: left/hcenter/right/top/vcenter/bottom, to?: \"selection\" | \"page\" | {key: id} | {panel: P1}}；distribute {ids, axis: h/v, gap_mm?}；order {id, to: front/back/forward/backward}；group {ids, name?}；ungroup {group}；rotate {id, deg}；pathfinder {ids, mode: unite/minus_front/minus_back/intersect/exclude/divide/trim/merge/crop}；offset {id, delta_mm, join?: miter/round/bevel}；outline_stroke {id}；simplify {id, tolerance_pt?}；convert_to_path {ids}（形状 / 箭头换成同 id 的路径）。布尔 / 偏移收路径与封闭形状，轮廓化另收直线 / 箭头，简化只收 path。rename_group {group, name}（改组名，写同组全部成员；name 空串 = 去掉名字；组 id 取场景 vector_objects 的 group）；add {items: [条目…]}（在画布上新增标注：箭头 / 文字 / 括号 / 外框 / 连线 / 形状；一个 add 是一步；item 锚点可以引用本批里先声明的条目，也可以引用画布上已落地的对象——用场景里给的名字（对象显示名或组名），不要求同批声明）。条目 {kind, name, …}：kind ∈ arrow {from, to, head?} / text {text, at, attach?, sizePt?, place?} / bracket {between: [位置, 位置], side?: above|below} / box {fit: [目标…], padding_mm?}（框住子图）/ connector {from, to, route?} / shape {shape, at, size_mm, fill?, strokePt?, color?, sides?, starRatio?, rotationDeg?, stroke?}；name 是本批内的局部名字。位置 = {anchor: …, offset_mm?}；anchor 只认 panel = {panel: {id: P1, point: nw|n|ne|w|center|e|sw|s|se}}、item = {item: {name, point}}（本批里先声明的条目；本批没有这个名字就找画布上已有对象的显示名或组名，用场景 annotations[].name / groups[].name 给的名字，重名的回 ambiguous_ref）；data = {data: {panel: P1, axes: 坐标轴的 gid, x, y}}（数据坐标上的点，如曲线的峰）、element = {element: {panel: P1, gid: 元素的 gid, point}}（图内元素的方位点：nw…se 是元素外框上的点、不是曲线的端点；曲线 / 散点序列的首个 / 末个数据点写 point: first / last，其余数据点用 data 锚点）——这两种只在场景里 `measured: true` 的子图上能用（gid 取场景 `scene`），没量过的会被拒。标签让位：文字锚在对象上（at 是 item 锚点）、没写 offset_mm / attach 的，引擎自动把它放在目标旁边不压叠的位置（上下左右各试几档间距，再不行加一根引线外移），放不下整批回 label_no_room 并点名「标签>被压的对象」；place: \"fixed\" 关掉让位（位置原样），place: [\"e\",\"n\",\"s\",\"w\",\"in\"] 的子集 = 指定优先序（右 / 上 / 下 / 左 / 目标内部）；目标是容器（椭圆 / 矩形，包着别的零件或比标签大得多，如细胞核）时标签默认先试写在里面（居中、贴内边、四角，不压里面的零件），不想要写 place: [\"e\",\"n\"] 之类；写了 offset_mm / attach 的位置不动。shape 的 shape 取 rect（矩形）/ ellipse（椭圆，缺省）/ triangle（三角形）/ diamond（菱形）/ polygon（正多边形，sides 3–12，缺省 6）/ star（星形，sides 为角数 3–12，缺省 5，starRatio 内径比 0.05–0.95，缺省 0.382 即正五角星）；fill 写 #RRGGBB（缺省不填充）、stroke: false = 无描边（只填色的色块用它）、rotationDeg 顺时针度数 −360–360、绕形状中心转，size_mm 是转之前的外框。旗帜、徽标这类简单图形用 shape 逐个摆（位置写锚点加 offset_mm），不要用 text 凑。box 的 fit 是目标列表，每个目标是单键对象，如 [{panel: {id: P1}}]。显著性星号 / n.s. / p 值 / n 的文字必须写 provenance: user，且这段文字必须原样出现在用户的话里，否则不收。例：外框 {kind: box, name: frame, fit: [{panel: {id: P1}}]}；子图标注 {kind: text, name: tag, text: \"(a)\", at: {anchor: {panel: {id: P1, point: nw}}, offset_mm: [2, -3]}, attach: sw}；括号 {kind: bracket, name: br, between: [{anchor: {panel: {id: P1, point: nw}}}, {anchor: {panel: {id: P1, point: ne}}}], side: above}。机理图条目（示意图框 frame 免费；glyph / graph 是高级版 `mechanism-diagram`，没有授权时含它们的整批回 pro_required、一条也不写）：frame {name, title?, at_mm: [x, y], size_mm: [w, h], fill?}（示意图框：一个带名字的组 + 一个外框形状；一个 add 最多一个）；glyph {name, glyph: 图元种类, at_mm, size_mm?, params?, version?, identity?, frame?, block?, style?: {color, strokePt, fill}}（语义图元，落成一个可编辑路径；glyph 字段由引擎写、不收；也可不写 glyph 而写 recipe: {…配方 JSON，recipe_format: 1…}（现写的图元配方，不含代码，由组件校验并执行，约束不满足回 bad_item 并点名）；frame 填同一个 add 里 frame 的 name，block = 框下的结构块名，如「细胞膜」）；跨膜蛋白可带 embed {membrane: 同一个 add 里膜条目的 name, at?: 0–1 沿膜弧长}（不给 at_mm、不给 at 就按各自实际宽度沿膜等空隙排，膜两端至少留 2 个脂质间距）；膜条目默认随膜落一个「疏水核心」底带对象（core: false 关掉）；样式预设（膜描边 0.6 pt、蛋白 0.85 pt）可被 style 覆盖：引擎把跨膜段中点对齐膜中线、沿膜法线旋转、跨膜段长取膜厚、给膜算 inserts 让位（窗口里的磷脂不画），蛋白都在膜的长度范围内且两两不重叠，否则 bad_item；图元种类很多，分八个家族：membrane 膜、membrane_protein 膜蛋白、soluble_molecule 可溶分子、molecular_machine 分子机器、nucleic_acid 核酸、organelle 细胞器、cytoskeleton 细胞骨架、cell_structure 细胞与结构。**挑图元先用 tavotto_mechanism_catalog 读清单**（只读、免费；可按 family 筛；每个图元的中英名、能不能嵌膜、端口、默认尺寸、参数规格都在里面），不要凭记忆写种类名与参数；常用的有 membrane（双层膜，length_mm 弦长 20–60、curvature −0.35–0.35）、receptor_rtk、gpcr、ion_channel（这几个能嵌膜）、nucleus、dna_helix、antibody。params 里没写的取缺省，超范围回 bad_item 并点名参数与范围。同一个 add 里的箭头 / 文字 / 形状可以用 `item` 锚点贴到示意图框或图元上（{anchor: {item: {name: 框或图元的 name, point: nw|n|ne|w|center|e|sw|s|se}}, offset_mm?}）；文字不能压在别的对象上，要贴着放；含示意图框 / 机理图条目的 add 最多 80 条（其余 12 条）。graph（通路图，尚未开放）。免费条目（箭头 / 文字 / 括号 / 外框…）也可带 frame / block 进同一个示意图框；位置全锚在框或框内条目上的，frame 可省，自动归入（frame: null = 不归）。名字由引擎按「角色 + 身份」生成并固化，同批重名自动加序号；落地后过可编辑性核对，不过整批不落地（not_editable）。路径锚点（只收 path，锚点地址 {sp, i} 取场景 vector_objects[].anchors，含义是这条操作执行时的状态）：move_anchors {id, anchors, by_mm}；move_handle {id, anchor, which: in/out, to_mm, break_smooth?}；add_anchors {id, anchors?} 或 {id, at: {sp, seg, t}}；delete_anchors / average_anchors {id, anchors}；convert_anchors {id, anchors, to?: smooth/corner}；cut_path {id, anchors}；join_paths {id, anchors: [端点, 端点]} 或 {ids: [甲, 乙]}（留最后一个）；reverse_path {id}；make_compound {ids}；release_compound {id}。样式变量（全局样式，按角色而不是逐对象写死颜色）：条目写 role（形状 / 图元：membrane、membrane_protein、soluble、nucleic、organelle、accent；文字另有 text / text.muted；箭头另有 arrow / arrow_accent）或 style: {fill | color | strokePt | sizePt: {ref: 变量路径}}，服务端解析成字面值并记下引用；直接写字面值永远压过 role；set 里字段值写 {ref: 路径} = 把它挂回样式变量，写字面值 = 断开。示意图框 frame 默认就是 container 角色（线色 container.line、线宽 container.stroke，不涂底；要涂底写 style: {fill: {ref: container.fill}}）；frame 可带 tokens: {preset?, values?}（框级覆盖：只对这个框和框里的条目生效，叠在画布级之上）。set_tokens {tokens?: {路径: 值}, preset?: color | gray, reset?: [路径], frame?: 示意图框名}（改画布级样式变量：引用它的对象全部跟着变，一次写入、一步撤销；被手动改过的对象保留原值并在复述里列出；带 frame = 只改这个示意图框的框级覆盖，框外不受影响，frame 写外框线显示名或框的组名）。id 取 tavotto_layout_scene 的 vector_objects。全文见 tavotto_guide section=layout-annotate。",
+      "description": "补丁：一列操作，按顺序执行，服务端重算（不收算好的坐标）。每条 {op, …}：set {id, set: {字段: 值}}（描边、填充、线宽 strokePt、颜色 color、线型 dash（solid / dashed / dotted / longdash / dashdot / longdashdot；「改成虚线」写 dashed）、自定义虚线 dashPattern（数组，如 [4, 2]）、字号、文字、x/y/w/h、rotationDeg、name、locked、hidden；字段名用驼峰，与场景 style 里的一致）；move {id, by_mm: [dx, dy]} 或 {id, to: 位置（同标注的锚点写法）, attach: 方位点 | from | to}（锚在它上面的箭头、连接线、标签会自动重新对准，不用另写 move）；delete {id}；align {ids, mode: left/hcenter/right/top/vcenter/bottom, to?: \"selection\" | \"page\" | {key: id} | {panel: P1}}；distribute {ids, axis: h/v, gap_mm?}；order {id, to: front/back/forward/backward}；group {ids, name?}；ungroup {group}；rotate {id, deg}；pathfinder {ids, mode: unite/minus_front/minus_back/intersect/exclude/divide/trim/merge/crop}；offset {id, delta_mm, join?: miter/round/bevel}；outline_stroke {id}；simplify {id, tolerance_pt?}；convert_to_path {ids}（形状 / 箭头换成同 id 的路径）。布尔 / 偏移收路径与封闭形状，轮廓化另收直线 / 箭头，简化只收 path。rename_group {group, name}（改组名，写同组全部成员；name 空串 = 去掉名字；组 id 取场景 vector_objects 的 group）；add {items: [条目…]}（在画布上新增标注：箭头 / 文字 / 括号 / 外框 / 连线 / 形状；一个 add 是一步；item 锚点可以引用本批里先声明的条目，也可以引用画布上已落地的对象——用场景里给的名字（对象显示名或组名），不要求同批声明）。条目 {kind, name, …}：kind ∈ arrow {from, to, head?} / text {text, at, attach?, sizePt?, place?} / bracket {between: [位置, 位置], side?: above|below} / box {fit: [目标…], padding_mm?}（框住子图）/ connector {from, to, route?} / shape {shape, at, size_mm, fill?, strokePt?, color?, sides?, starRatio?, rotationDeg?, stroke?}；name 是本批内的局部名字。位置 = {anchor: …, offset_mm?}；anchor 只认 panel = {panel: {id: P1, point: nw|n|ne|w|center|e|sw|s|se}}、item = {item: {name, point}}（本批里先声明的条目；本批没有这个名字就找画布上已有对象的显示名或组名，用场景 annotations[].name / groups[].name 给的名字，重名的回 ambiguous_ref）；data = {data: {panel: P1, axes: 坐标轴的 gid, x, y}}（数据坐标上的点，如曲线的峰）、element = {element: {panel: P1, gid: 元素的 gid, point}}（图内元素的方位点：nw…se 是元素外框上的点、不是曲线的端点；曲线 / 散点序列的首个 / 末个数据点写 point: first / last，其余数据点用 data 锚点）——这两种只在场景里 `measured: true` 的子图上能用（gid 取场景 `scene`），没量过的会被拒。标签让位：文字锚在对象上（at 是 item 锚点）、没写 offset_mm / attach 的，引擎自动把它放在目标旁边不压叠的位置（上下左右各试几档间距，再不行加一根引线外移），放不下整批回 label_no_room 并点名「标签>被压的对象」；place: \"fixed\" 关掉让位（位置原样），place: [\"e\",\"n\",\"s\",\"w\",\"in\"] 的子集 = 指定优先序（右 / 上 / 下 / 左 / 目标内部）；目标是容器（椭圆 / 矩形，包着别的零件或比标签大得多，如细胞核）时标签默认先试写在里面（居中、贴内边、四角，不压里面的零件），不想要写 place: [\"e\",\"n\"] 之类；写了 offset_mm / attach 的位置不动。shape 的 shape 取 rect（矩形）/ ellipse（椭圆，缺省）/ triangle（三角形）/ diamond（菱形）/ polygon（正多边形，sides 3–12，缺省 6）/ star（星形，sides 为角数 3–12，缺省 5，starRatio 内径比 0.05–0.95，缺省 0.382 即正五角星）；fill 写 #RRGGBB（缺省不填充）、stroke: false = 无描边（只填色的色块用它）、rotationDeg 顺时针度数 −360–360、绕形状中心转，size_mm 是转之前的外框。旗帜、徽标这类简单图形用 shape 逐个摆（位置写锚点加 offset_mm），不要用 text 凑。box 的 fit 是目标列表，每个目标是单键对象，如 [{panel: {id: P1}}]。显著性星号 / n.s. / p 值 / n 的文字必须写 provenance: user，且这段文字必须原样出现在用户的话里，否则不收。例：外框 {kind: box, name: frame, fit: [{panel: {id: P1}}]}；子图标注 {kind: text, name: tag, text: \"(a)\", at: {anchor: {panel: {id: P1, point: nw}}, offset_mm: [2, -3]}, attach: sw}；括号 {kind: bracket, name: br, between: [{anchor: {panel: {id: P1, point: nw}}}, {anchor: {panel: {id: P1, point: ne}}}], side: above}。示意图框：frame {name, title?, at_mm: [x, y], size_mm: [w, h], fill?}（一个带名字的组 + 一个外框形状；一个 add 最多一个）；示意图里的东西（细胞、分子、器件、仪器……）用 shape、arrow、text、connector 这些原生条目拼，没有预制图元。同一个 add 里的箭头 / 文字 / 形状可以用 `item` 锚点贴到示意图框或别的条目上（{anchor: {item: {name: 条目的 name, point: nw|n|ne|w|center|e|sw|s|se}}, offset_mm?}）；文字不能压在别的对象上，要贴着放；含示意图框的 add 最多 80 条（其余 12 条）。箭头 / 文字 / 形状 / 括号 / 外框可带 frame（框的 name）/ block（框下的结构块名）进同一个示意图框；位置全锚在框或框内条目上的，frame 可省，自动归入（frame: null = 不归）。名字由引擎按「角色 + 身份」生成并固化，同批重名自动加序号；落地后过可编辑性核对，不过整批不落地（not_editable）。路径锚点（只收 path，锚点地址 {sp, i} 取场景 vector_objects[].anchors，含义是这条操作执行时的状态）：move_anchors {id, anchors, by_mm}；move_handle {id, anchor, which: in/out, to_mm, break_smooth?}；add_anchors {id, anchors?} 或 {id, at: {sp, seg, t}}；delete_anchors / average_anchors {id, anchors}；convert_anchors {id, anchors, to?: smooth/corner}；cut_path {id, anchors}；join_paths {id, anchors: [端点, 端点]} 或 {ids: [甲, 乙]}（留最后一个）；reverse_path {id}；make_compound {ids}；release_compound {id}。样式变量（全局样式，按角色而不是逐对象写死颜色）：条目写 role（形状：membrane、membrane_protein、soluble、nucleic、organelle、accent；文字另有 text / text.muted；箭头另有 arrow / arrow_accent）或 style: {fill | color | strokePt | sizePt: {ref: 变量路径}}，服务端解析成字面值并记下引用；直接写字面值永远压过 role；set 里字段值写 {ref: 路径} = 把它挂回样式变量，写字面值 = 断开。示意图框 frame 默认就是 container 角色（线色 container.line、线宽 container.stroke，不涂底；要涂底写 style: {fill: {ref: container.fill}}）；frame 可带 tokens: {preset?, values?}（框级覆盖：只对这个框和框里的条目生效，叠在画布级之上）。set_tokens {tokens?: {路径: 值}, preset?: color | gray, reset?: [路径], frame?: 示意图框名}（改画布级样式变量：引用它的对象全部跟着变，一次写入、一步撤销；被手动改过的对象保留原值并在复述里列出；带 frame = 只改这个示意图框的框级覆盖，框外不受影响，frame 写外框线显示名或框的组名）。id 取 tavotto_layout_scene 的 vector_objects。全文见 tavotto_guide section=layout-annotate。",
       "items": {
        "type": "object"
       }
@@ -1386,7 +1402,7 @@
      },
      "ops": {
       "type": "array",
-      "description": "补丁：一列操作，按顺序执行，服务端重算（不收算好的坐标）。每条 {op, …}：set {id, set: {字段: 值}}（描边、填充、线宽 strokePt、颜色 color、线型 dash（solid / dashed / dotted / longdash / dashdot / longdashdot；「改成虚线」写 dashed）、自定义虚线 dashPattern（数组，如 [4, 2]）、字号、文字、x/y/w/h、rotationDeg、name、locked、hidden；字段名用驼峰，与场景 style 里的一致）；move {id, by_mm: [dx, dy]} 或 {id, to: 位置（同标注的锚点写法）, attach: 方位点 | from | to}；delete {id}；align {ids, mode: left/hcenter/right/top/vcenter/bottom, to?: \"selection\" | \"page\" | {key: id} | {panel: P1}}；distribute {ids, axis: h/v, gap_mm?}；order {id, to: front/back/forward/backward}；group {ids, name?}；ungroup {group}；rotate {id, deg}；pathfinder {ids, mode: unite/minus_front/minus_back/intersect/exclude/divide/trim/merge/crop}；offset {id, delta_mm, join?: miter/round/bevel}；outline_stroke {id}；simplify {id, tolerance_pt?}；convert_to_path {ids}（形状 / 箭头换成同 id 的路径）。布尔 / 偏移收路径与封闭形状，轮廓化另收直线 / 箭头，简化只收 path。rename_group {group, name}（改组名，写同组全部成员；name 空串 = 去掉名字；组 id 取场景 vector_objects 的 group）；add {items: [条目…]}（在画布上新增标注：箭头 / 文字 / 括号 / 外框 / 连线 / 形状；一个 add 是一步；item 锚点可以引用本批里先声明的条目，也可以引用画布上已落地的对象——用场景里给的名字（对象显示名或组名），不要求同批声明）。条目 {kind, name, …}：kind ∈ arrow {from, to, head?} / text {text, at, attach?, sizePt?, place?} / bracket {between: [位置, 位置], side?: above|below} / box {fit: [目标…], padding_mm?}（框住子图）/ connector {from, to, route?} / shape {shape, at, size_mm, fill?, strokePt?, color?, sides?, starRatio?, rotationDeg?, stroke?}；name 是本批内的局部名字。位置 = {anchor: …, offset_mm?}；anchor 只认 panel = {panel: {id: P1, point: nw|n|ne|w|center|e|sw|s|se}}、item = {item: {name, point}}（本批里先声明的条目；本批没有这个名字就找画布上已有对象的显示名或组名，用场景 annotations[].name / groups[].name 给的名字，重名的回 ambiguous_ref）；data = {data: {panel: P1, axes: 坐标轴的 gid, x, y}}（数据坐标上的点，如曲线的峰）、element = {element: {panel: P1, gid: 元素的 gid, point}}（图内元素的方位点：nw…se 是元素外框上的点、不是曲线的端点；曲线 / 散点序列的首个 / 末个数据点写 point: first / last，其余数据点用 data 锚点）——这两种只在场景里 `measured: true` 的子图上能用（gid 取场景 `scene`），没量过的会被拒。标签让位：文字锚在对象上（at 是 item 锚点）、没写 offset_mm / attach 的，引擎自动把它放在目标旁边不压叠的位置（上下左右各试几档间距，再不行加一根引线外移），放不下整批回 label_no_room 并点名「标签>被压的对象」；place: \"fixed\" 关掉让位（位置原样），place: [\"e\",\"n\",\"s\",\"w\",\"in\"] 的子集 = 指定优先序（右 / 上 / 下 / 左 / 目标内部）；目标是容器（椭圆 / 矩形，包着别的零件或比标签大得多，如细胞核）时标签默认先试写在里面（居中、贴内边、四角，不压里面的零件），不想要写 place: [\"e\",\"n\"] 之类；写了 offset_mm / attach 的位置不动。shape 的 shape 取 rect（矩形）/ ellipse（椭圆，缺省）/ triangle（三角形）/ diamond（菱形）/ polygon（正多边形，sides 3–12，缺省 6）/ star（星形，sides 为角数 3–12，缺省 5，starRatio 内径比 0.05–0.95，缺省 0.382 即正五角星）；fill 写 #RRGGBB（缺省不填充）、stroke: false = 无描边（只填色的色块用它）、rotationDeg 顺时针度数 −360–360、绕形状中心转，size_mm 是转之前的外框。旗帜、徽标这类简单图形用 shape 逐个摆（位置写锚点加 offset_mm），不要用 text 凑。box 的 fit 是目标列表，每个目标是单键对象，如 [{panel: {id: P1}}]。显著性星号 / n.s. / p 值 / n 的文字必须写 provenance: user，且这段文字必须原样出现在用户的话里，否则不收。例：外框 {kind: box, name: frame, fit: [{panel: {id: P1}}]}；子图标注 {kind: text, name: tag, text: \"(a)\", at: {anchor: {panel: {id: P1, point: nw}}, offset_mm: [2, -3]}, attach: sw}；括号 {kind: bracket, name: br, between: [{anchor: {panel: {id: P1, point: nw}}}, {anchor: {panel: {id: P1, point: ne}}}], side: above}。机理图条目（示意图框 frame 免费；glyph / graph 是高级版 `mechanism-diagram`，没有授权时含它们的整批回 pro_required、一条也不写）：frame {name, title?, at_mm: [x, y], size_mm: [w, h], fill?}（示意图框：一个带名字的组 + 一个外框形状；一个 add 最多一个）；glyph {name, glyph: 图元种类, at_mm, size_mm?, params?, version?, identity?, frame?, block?, style?: {color, strokePt, fill}}（语义图元，落成一个可编辑路径；glyph 字段由引擎写、不收；也可不写 glyph 而写 recipe: {…配方 JSON，recipe_format: 1…}（现写的图元配方，不含代码，由组件校验并执行，约束不满足回 bad_item 并点名）；frame 填同一个 add 里 frame 的 name，block = 框下的结构块名，如「细胞膜」）；跨膜蛋白可带 embed {membrane: 同一个 add 里膜条目的 name, at?: 0–1 沿膜弧长}（不给 at_mm、不给 at 就按各自实际宽度沿膜等空隙排，膜两端至少留 2 个脂质间距）；膜条目默认随膜落一个「疏水核心」底带对象（core: false 关掉）；样式预设（膜描边 0.6 pt、蛋白 0.85 pt）可被 style 覆盖：引擎把跨膜段中点对齐膜中线、沿膜法线旋转、跨膜段长取膜厚、给膜算 inserts 让位（窗口里的磷脂不画），蛋白都在膜的长度范围内且两两不重叠，否则 bad_item；图元种类很多，分八个家族：membrane 膜、membrane_protein 膜蛋白、soluble_molecule 可溶分子、molecular_machine 分子机器、nucleic_acid 核酸、organelle 细胞器、cytoskeleton 细胞骨架、cell_structure 细胞与结构。**挑图元先用 tavotto_mechanism_catalog 读清单**（只读、免费；可按 family 筛；每个图元的中英名、能不能嵌膜、端口、默认尺寸、参数规格都在里面），不要凭记忆写种类名与参数；常用的有 membrane（双层膜，length_mm 弦长 20–60、curvature −0.35–0.35）、receptor_rtk、gpcr、ion_channel（这几个能嵌膜）、nucleus、dna_helix、antibody。params 里没写的取缺省，超范围回 bad_item 并点名参数与范围。同一个 add 里的箭头 / 文字 / 形状可以用 `item` 锚点贴到示意图框或图元上（{anchor: {item: {name: 框或图元的 name, point: nw|n|ne|w|center|e|sw|s|se}}, offset_mm?}）；文字不能压在别的对象上，要贴着放；含示意图框 / 机理图条目的 add 最多 80 条（其余 12 条）。graph（通路图，尚未开放）。免费条目（箭头 / 文字 / 括号 / 外框…）也可带 frame / block 进同一个示意图框；位置全锚在框或框内条目上的，frame 可省，自动归入（frame: null = 不归）。名字由引擎按「角色 + 身份」生成并固化，同批重名自动加序号；落地后过可编辑性核对，不过整批不落地（not_editable）。路径锚点（只收 path，锚点地址 {sp, i} 取场景 vector_objects[].anchors，含义是这条操作执行时的状态）：move_anchors {id, anchors, by_mm}；move_handle {id, anchor, which: in/out, to_mm, break_smooth?}；add_anchors {id, anchors?} 或 {id, at: {sp, seg, t}}；delete_anchors / average_anchors {id, anchors}；convert_anchors {id, anchors, to?: smooth/corner}；cut_path {id, anchors}；join_paths {id, anchors: [端点, 端点]} 或 {ids: [甲, 乙]}（留最后一个）；reverse_path {id}；make_compound {ids}；release_compound {id}。样式变量（全局样式，按角色而不是逐对象写死颜色）：条目写 role（形状 / 图元：membrane、membrane_protein、soluble、nucleic、organelle、accent；文字另有 text / text.muted；箭头另有 arrow / arrow_accent）或 style: {fill | color | strokePt | sizePt: {ref: 变量路径}}，服务端解析成字面值并记下引用；直接写字面值永远压过 role；set 里字段值写 {ref: 路径} = 把它挂回样式变量，写字面值 = 断开。示意图框 frame 默认就是 container 角色（线色 container.line、线宽 container.stroke，不涂底；要涂底写 style: {fill: {ref: container.fill}}）；frame 可带 tokens: {preset?, values?}（框级覆盖：只对这个框和框里的条目生效，叠在画布级之上）。set_tokens {tokens?: {路径: 值}, preset?: color | gray, reset?: [路径], frame?: 示意图框名}（改画布级样式变量：引用它的对象全部跟着变，一次写入、一步撤销；被手动改过的对象保留原值并在复述里列出；带 frame = 只改这个示意图框的框级覆盖，框外不受影响，frame 写外框线显示名或框的组名）。id 取 tavotto_layout_scene 的 vector_objects。全文见 tavotto_guide section=layout-annotate。",
+      "description": "补丁：一列操作，按顺序执行，服务端重算（不收算好的坐标）。每条 {op, …}：set {id, set: {字段: 值}}（描边、填充、线宽 strokePt、颜色 color、线型 dash（solid / dashed / dotted / longdash / dashdot / longdashdot；「改成虚线」写 dashed）、自定义虚线 dashPattern（数组，如 [4, 2]）、字号、文字、x/y/w/h、rotationDeg、name、locked、hidden；字段名用驼峰，与场景 style 里的一致）；move {id, by_mm: [dx, dy]} 或 {id, to: 位置（同标注的锚点写法）, attach: 方位点 | from | to}（锚在它上面的箭头、连接线、标签会自动重新对准，不用另写 move）；delete {id}；align {ids, mode: left/hcenter/right/top/vcenter/bottom, to?: \"selection\" | \"page\" | {key: id} | {panel: P1}}；distribute {ids, axis: h/v, gap_mm?}；order {id, to: front/back/forward/backward}；group {ids, name?}；ungroup {group}；rotate {id, deg}；pathfinder {ids, mode: unite/minus_front/minus_back/intersect/exclude/divide/trim/merge/crop}；offset {id, delta_mm, join?: miter/round/bevel}；outline_stroke {id}；simplify {id, tolerance_pt?}；convert_to_path {ids}（形状 / 箭头换成同 id 的路径）。布尔 / 偏移收路径与封闭形状，轮廓化另收直线 / 箭头，简化只收 path。rename_group {group, name}（改组名，写同组全部成员；name 空串 = 去掉名字；组 id 取场景 vector_objects 的 group）；add {items: [条目…]}（在画布上新增标注：箭头 / 文字 / 括号 / 外框 / 连线 / 形状；一个 add 是一步；item 锚点可以引用本批里先声明的条目，也可以引用画布上已落地的对象——用场景里给的名字（对象显示名或组名），不要求同批声明）。条目 {kind, name, …}：kind ∈ arrow {from, to, head?} / text {text, at, attach?, sizePt?, place?} / bracket {between: [位置, 位置], side?: above|below} / box {fit: [目标…], padding_mm?}（框住子图）/ connector {from, to, route?} / shape {shape, at, size_mm, fill?, strokePt?, color?, sides?, starRatio?, rotationDeg?, stroke?}；name 是本批内的局部名字。位置 = {anchor: …, offset_mm?}；anchor 只认 panel = {panel: {id: P1, point: nw|n|ne|w|center|e|sw|s|se}}、item = {item: {name, point}}（本批里先声明的条目；本批没有这个名字就找画布上已有对象的显示名或组名，用场景 annotations[].name / groups[].name 给的名字，重名的回 ambiguous_ref）；data = {data: {panel: P1, axes: 坐标轴的 gid, x, y}}（数据坐标上的点，如曲线的峰）、element = {element: {panel: P1, gid: 元素的 gid, point}}（图内元素的方位点：nw…se 是元素外框上的点、不是曲线的端点；曲线 / 散点序列的首个 / 末个数据点写 point: first / last，其余数据点用 data 锚点）——这两种只在场景里 `measured: true` 的子图上能用（gid 取场景 `scene`），没量过的会被拒。标签让位：文字锚在对象上（at 是 item 锚点）、没写 offset_mm / attach 的，引擎自动把它放在目标旁边不压叠的位置（上下左右各试几档间距，再不行加一根引线外移），放不下整批回 label_no_room 并点名「标签>被压的对象」；place: \"fixed\" 关掉让位（位置原样），place: [\"e\",\"n\",\"s\",\"w\",\"in\"] 的子集 = 指定优先序（右 / 上 / 下 / 左 / 目标内部）；目标是容器（椭圆 / 矩形，包着别的零件或比标签大得多，如细胞核）时标签默认先试写在里面（居中、贴内边、四角，不压里面的零件），不想要写 place: [\"e\",\"n\"] 之类；写了 offset_mm / attach 的位置不动。shape 的 shape 取 rect（矩形）/ ellipse（椭圆，缺省）/ triangle（三角形）/ diamond（菱形）/ polygon（正多边形，sides 3–12，缺省 6）/ star（星形，sides 为角数 3–12，缺省 5，starRatio 内径比 0.05–0.95，缺省 0.382 即正五角星）；fill 写 #RRGGBB（缺省不填充）、stroke: false = 无描边（只填色的色块用它）、rotationDeg 顺时针度数 −360–360、绕形状中心转，size_mm 是转之前的外框。旗帜、徽标这类简单图形用 shape 逐个摆（位置写锚点加 offset_mm），不要用 text 凑。box 的 fit 是目标列表，每个目标是单键对象，如 [{panel: {id: P1}}]。显著性星号 / n.s. / p 值 / n 的文字必须写 provenance: user，且这段文字必须原样出现在用户的话里，否则不收。例：外框 {kind: box, name: frame, fit: [{panel: {id: P1}}]}；子图标注 {kind: text, name: tag, text: \"(a)\", at: {anchor: {panel: {id: P1, point: nw}}, offset_mm: [2, -3]}, attach: sw}；括号 {kind: bracket, name: br, between: [{anchor: {panel: {id: P1, point: nw}}}, {anchor: {panel: {id: P1, point: ne}}}], side: above}。示意图框：frame {name, title?, at_mm: [x, y], size_mm: [w, h], fill?}（一个带名字的组 + 一个外框形状；一个 add 最多一个）；示意图里的东西（细胞、分子、器件、仪器……）用 shape、arrow、text、connector 这些原生条目拼，没有预制图元。同一个 add 里的箭头 / 文字 / 形状可以用 `item` 锚点贴到示意图框或别的条目上（{anchor: {item: {name: 条目的 name, point: nw|n|ne|w|center|e|sw|s|se}}, offset_mm?}）；文字不能压在别的对象上，要贴着放；含示意图框的 add 最多 80 条（其余 12 条）。箭头 / 文字 / 形状 / 括号 / 外框可带 frame（框的 name）/ block（框下的结构块名）进同一个示意图框；位置全锚在框或框内条目上的，frame 可省，自动归入（frame: null = 不归）。名字由引擎按「角色 + 身份」生成并固化，同批重名自动加序号；落地后过可编辑性核对，不过整批不落地（not_editable）。路径锚点（只收 path，锚点地址 {sp, i} 取场景 vector_objects[].anchors，含义是这条操作执行时的状态）：move_anchors {id, anchors, by_mm}；move_handle {id, anchor, which: in/out, to_mm, break_smooth?}；add_anchors {id, anchors?} 或 {id, at: {sp, seg, t}}；delete_anchors / average_anchors {id, anchors}；convert_anchors {id, anchors, to?: smooth/corner}；cut_path {id, anchors}；join_paths {id, anchors: [端点, 端点]} 或 {ids: [甲, 乙]}（留最后一个）；reverse_path {id}；make_compound {ids}；release_compound {id}。样式变量（全局样式，按角色而不是逐对象写死颜色）：条目写 role（形状：membrane、membrane_protein、soluble、nucleic、organelle、accent；文字另有 text / text.muted；箭头另有 arrow / arrow_accent）或 style: {fill | color | strokePt | sizePt: {ref: 变量路径}}，服务端解析成字面值并记下引用；直接写字面值永远压过 role；set 里字段值写 {ref: 路径} = 把它挂回样式变量，写字面值 = 断开。示意图框 frame 默认就是 container 角色（线色 container.line、线宽 container.stroke，不涂底；要涂底写 style: {fill: {ref: container.fill}}）；frame 可带 tokens: {preset?, values?}（框级覆盖：只对这个框和框里的条目生效，叠在画布级之上）。set_tokens {tokens?: {路径: 值}, preset?: color | gray, reset?: [路径], frame?: 示意图框名}（改画布级样式变量：引用它的对象全部跟着变，一次写入、一步撤销；被手动改过的对象保留原值并在复述里列出；带 frame = 只改这个示意图框的框级覆盖，框外不受影响，frame 写外框线显示名或框的组名）。id 取 tavotto_layout_scene 的 vector_objects。全文见 tavotto_guide section=layout-annotate。",
       "items": {
        "type": "object"
       }
@@ -1688,7 +1704,7 @@
   {
    "name": "tavotto_reference_finish",
    "title": "交付参考图复刻（诚实说明）",
-   "description": "交付时调：每个组成部分交代 coverage [{part, status: replicated | approximated | missing, note?}]，近似 / 没画写原因。回包带 not_replicated、honesty_note（可润色、不能删没复刻的项）和 edition（免费 / 高级版口径，照实说）。",
+   "description": "交付时调：每个组成部分交代 coverage [{part, status: replicated | approximated | missing, note?}]，近似 / 没画写原因。回包带 not_replicated、honesty_note（可润色、不能删没复刻的项）。",
    "inputSchema": {
     "type": "object",
     "properties": {
@@ -1843,25 +1859,6 @@
    }
   },
   {
-   "name": "tavotto_mechanism_catalog",
-   "title": "读机理图图元清单",
-   "description": "只读、免费：列出能画的机理图图元（膜、受体、离子通道、细胞核、DNA、抗体……）——每个图元的 kind、中英名、家族、能不能嵌进膜、端口名、默认尺寸和参数规格（范围 / 缺省 / 枚举）。要往排版里加机理图条目（tavotto_layout_edit_plan 的 add）之前先读它，不要凭记忆写图元种类和参数。family 可按家族筛（membrane / membrane_protein / soluble_molecule / molecular_machine / nucleic_acid / organelle / cytoskeleton / cell_structure），或用 search 按用户说的名词找（每个图元带中英关键词 / 同义词，如 EGFR、钙离子）。高级版组件没装好时回 pro_unavailable（不是错误；免费的示意图框 / 箭头 / 文字照常可用）。",
-   "inputSchema": {
-    "type": "object",
-    "properties": {
-     "family": {
-      "type": "string",
-      "description": "只列这个家族；不写 = 全部。"
-     },
-     "search": {
-      "type": "string",
-      "description": "按用户说的名词找图元（kind、中英名、关键词的子串，不分大小写），如 EGFR、钙离子、Na+/K+ 泵。"
-     }
-    },
-    "additionalProperties": false
-   }
-  },
-  {
    "name": "tavotto_suggest_status",
    "title": "查建议方案的状态",
    "description": "只读：一份建议方案的待办、是否已应用（用了哪几条、谁应用的）、出方案之后图有没有被改过（stale）。",
@@ -1998,6 +1995,41 @@
    }
   },
   {
+   "name": "tavotto_data_layout",
+   "title": "查看数据表的结构",
+   "description": "看一份表格（XLSX / CSV…）的结构：工作表、格子窗口（A1 坐标，一次最多 40 行 × 26 列，用 window 翻页）、合并单元格、Tavotto 认出的几块数据与规则读法（reading）。规则读不成（一张表里有几块、表头有几层）时先看它，再用 tavotto_data_propose 的 reading 点名读哪一块。只读。",
+   "inputSchema": {
+    "type": "object",
+    "properties": {
+     "project_path": {
+      "type": "string",
+      "description": "项目目录（数据所在的工作区，绝对路径或已授权根下的相对路径）。"
+     },
+     "folder": {
+      "type": "string",
+      "description": "数据所在的项目相对文件夹；不给 = 项目根。"
+     },
+     "table": {
+      "type": "string",
+      "description": "要看的那份数据（相对 folder 的路径，取自 tavotto_data_inspect）。"
+     },
+     "sheet": {
+      "type": "string",
+      "description": "XLSX 的工作表名；不给 = 第一张可见的表。"
+     },
+     "window": {
+      "type": "string",
+      "description": "要看的范围（如 A1 或 B7:F40）；不给 = 从左上角起。结果里的 next 给出下一屏。"
+     }
+    },
+    "required": [
+     "project_path",
+     "table"
+    ],
+    "additionalProperties": false
+   }
+  },
+  {
    "name": "tavotto_data_propose",
    "title": "从数据出画法备选",
    "description": "从数据出 2–4 个画法备选（Tavotto 配方 + 选图准则，真数据渲染）。别自己写 matplotlib 画用户数据。kind=ask 时把问题与选项原样转问用户、不替用户选，所选 answer 并进 answers 再调。只读。",
@@ -2019,6 +2051,23 @@
      "sheet": {
       "type": "string",
       "description": "XLSX 的工作表名。"
+     },
+     "reading": {
+      "type": "object",
+      "description": "看过 tavotto_data_layout 之后点名读哪一块（要和 table 一起给）：sheet、region（如 A7:F40，取自 blocks）、header_row（列名所在的工作表行号）。Tavotto 按规则核过才照读，核不过当没给，结果的 reading.applied 说明用没用上。",
+      "properties": {
+       "sheet": {
+        "type": "string"
+       },
+       "region": {
+        "type": "string"
+       },
+       "header_row": {
+        "type": "integer",
+        "minimum": 1
+       }
+      },
+      "additionalProperties": false
      },
      "hint": {
       "type": "string",
@@ -2078,7 +2127,7 @@
   {
    "name": "tavotto_fix",
    "title": "修复打不开的图（诊断与修复）",
-   "description": "图打不开（缺包、数据找不到、环境不对）时用，桌面同一套修复；**别自己 pip install、别改用户脚本**。start → tool（先 read_run_report）；装包、换环境、跑命令、联网、propose_fix 第一次只回预览，把 next.question 原样问用户，同意后同参数带 explicit_confirm=true 再调。改完 open_figure 确认再 finish。开始前先告诉用户：修复时读到的日志和文件内容，会交给你在编辑器里使用的 AI。",
+   "description": "图打不开（缺包、数据找不到、环境不对）时用，桌面同一套修复；**别自己 pip install、别改用户脚本**。start → tool（先 read_run_report）；装包、换环境、跑命令、联网、propose_fix 第一次只回预览，把 next.question 原样问用户，同意后同参数带 explicit_confirm=true 再调。改完 open_figure 确认再 finish。.R 脚本只查 R 环境、改记住的 Rscript / 包库，不运行脚本。开始前先告诉用户：修复时读到的日志和文件内容，会交给你在编辑器里使用的 AI。",
    "inputSchema": {
     "type": "object",
     "properties": {
@@ -2098,7 +2147,7 @@
      },
      "script": {
       "type": "string",
-      "description": "start 用：出问题的脚本，相对项目目录的 .py 路径。"
+      "description": "start 用：出问题的脚本，相对项目目录的 .py / .R 路径。"
      },
      "fix_id": {
       "type": "string",
@@ -2195,6 +2244,244 @@
      }
     },
     "required": [
+     "mode"
+    ],
+    "additionalProperties": false
+   }
+  },
+  {
+   "name": "tavotto_versions",
+   "title": "排版版本（存 / 列 / 恢复）",
+   "description": "排版的版本时间线（与桌面同一份）：save 存命名版本，list 列版本，restore 恢复到某版。restore 会改项目：先只回预览，把 next.question 原样问用户，同意后带 explicit_confirm、echo_digest 再调；恢复前自动存一份「恢复前」。",
+   "inputSchema": {
+    "type": "object",
+    "properties": {
+     "project_path": {
+      "type": "string",
+      "description": "项目目录（排版在它的 tavottofile/ 里）。"
+     },
+     "layout": {
+      "type": "string",
+      "description": "排版名（tavottofile/<名>.json 的 <名>）。"
+     },
+     "canvas_id": {
+      "type": "string",
+      "description": "多页排版里的哪一页；不给 = 当前页。"
+     },
+     "mode": {
+      "type": "string",
+      "enum": [
+       "save",
+       "list",
+       "restore"
+      ],
+      "description": "save 存命名版本；list 列版本；restore 恢复（两步确认）。"
+     },
+     "name": {
+      "type": "string",
+      "description": "save 用：版本名（必填）。"
+     },
+     "description": {
+      "type": "string",
+      "description": "save 用：一句备注（可选）。"
+     },
+     "version_id": {
+      "type": "string",
+      "description": "restore 用：mode=list 回的版本 id。"
+     },
+     "limit": {
+      "type": "integer",
+      "description": "list 用：最多回几条（缺省 20，最多 100）。"
+     },
+     "kind": {
+      "type": "string",
+      "enum": [
+       "named",
+       "moment",
+       "auto",
+       "manual"
+      ],
+      "description": "list 用：只看这一类。"
+     },
+     "base_revision": {
+      "type": "string",
+      "description": "restore 确认用：预览回的 base_revision。"
+     },
+     "echo_digest": {
+      "type": "string",
+      "description": "restore 确认用：预览回的 echo_digest。"
+     },
+     "explicit_confirm": {
+      "type": "boolean",
+      "description": "restore 用：只在用户看过预览并同意之后带 true。"
+     }
+    },
+    "required": [
+     "mode",
+     "project_path",
+     "layout"
+    ],
+    "additionalProperties": false
+   }
+  },
+  {
+   "name": "tavotto_project_journal",
+   "title": "项目目标期刊（查 / 设 / 按刊调样式）",
+   "description": "整页排版的目标期刊（同桌面「选择期刊」）：status 只读；set 写入、页宽跟该刊栏宽；adjust_plan 预览按刊调整字号/线宽/字体，用户同意后 adjust_apply 新建样式写入。可撤销。改单张图用 tavotto_fix_to_journal。",
+   "inputSchema": {
+    "type": "object",
+    "properties": {
+     "project_path": {
+      "type": "string",
+      "description": "项目目录（排版在它的 tavottofile/ 里）。"
+     },
+     "layout": {
+      "type": "string",
+      "description": "排版名（tavottofile/<名>.json 的 <名>）。"
+     },
+     "canvas_id": {
+      "type": "string",
+      "description": "多页排版里的哪一页；不给 = 当前页。"
+     },
+     "mode": {
+      "type": "string",
+      "enum": [
+       "status",
+       "set",
+       "adjust_plan",
+       "adjust_apply"
+      ],
+      "description": "status 查；set 设期刊；adjust_plan / adjust_apply 按刊调样式。"
+     },
+     "journal_id": {
+      "type": "string",
+      "description": "内置期刊库的期刊：直接写 id、全名或常见缩写即可（如 Nature、Nat Commun；不分大小写与标点），唯一命中就用，回包写出解析到的 journal_resolved.id；多个命中回 journal_ambiguous + 候选。等于中性底规范 + 该期刊的覆盖，不能与 profile_id / journal 同时给。"
+     },
+     "base_revision": {
+      "type": "string",
+      "description": "status / adjust_plan 回的值；排版变了就不写。adjust_apply 必填。"
+     },
+     "echo_digest": {
+      "type": "string",
+      "description": "adjust_apply 必填：adjust_plan 回的值。"
+     }
+    },
+    "required": [
+     "mode",
+     "project_path",
+     "layout"
+    ],
+    "additionalProperties": false
+   }
+  },
+  {
+   "name": "tavotto_data_prepare",
+   "title": "整理数据（脚本 → 整齐的表）",
+   "description": "数据要先整理（多块表、轨迹、仪器导出）才能画时用；整齐的表直接 tavotto_data_inspect / propose / commit。start 回结构与做法；你写脚本以 content 交，continue 改稿，Tavotto 在用户电脑上试跑校验。adopt 新建脚本与表（先预览，用户同意后带 explicit_confirm），原文件不改。开始前转告用户：「整理数据时，数据文件的列名、开头几行和脚本的运行结果，会交给你在编辑器里使用的 AI。」",
+   "inputSchema": {
+    "type": "object",
+    "properties": {
+     "mode": {
+      "type": "string",
+      "enum": [
+       "start",
+       "status",
+       "continue",
+       "adopt",
+       "discard"
+      ],
+      "description": "start 开会话；continue 交一版脚本；status 看状态；adopt 采用；discard 丢弃。"
+     },
+     "project_path": {
+      "type": "string",
+      "description": "start 用：项目目录（要在已授权的工作区内）；其余模式可省。"
+     },
+     "data": {
+      "type": "string",
+      "description": "start 用：要整理的数据文件，相对项目目录。"
+     },
+     "content": {
+      "type": "string",
+      "description": "start / continue 用：整份 Python 整理脚本（UTF-8，≤ 200 KB）。"
+     },
+     "prepare_id": {
+      "type": "string",
+      "description": "mode=start 回的会话 id，其余模式都要。"
+     },
+     "explicit_confirm": {
+      "type": "boolean",
+      "description": "adopt 用：只在用户看过预览并同意之后带 true。"
+     }
+    },
+    "required": [
+     "mode"
+    ],
+    "additionalProperties": false
+   }
+  },
+  {
+   "name": "tavotto_project",
+   "title": "项目概览",
+   "description": "一次看清项目里有什么：每张图的来源脚本、能否进图内编辑及原因，各排版、画布放了哪些图、是否设了目标期刊。只读，不运行脚本。要知道项目里有什么就用它，不必逐个试打开。",
+   "inputSchema": {
+    "type": "object",
+    "properties": {
+     "mode": {
+      "type": "string",
+      "enum": [
+       "overview"
+      ],
+      "description": "overview：项目概览。"
+     },
+     "project_path": {
+      "type": "string",
+      "description": "项目目录。"
+     },
+     "offset": {
+      "type": "integer",
+      "description": "图清单从第几张起（缺省 0；接着看时传回包的 next_offset）。"
+     },
+     "limit": {
+      "type": "integer",
+      "description": "图清单一次最多几张（缺省 100，最多 200）。"
+     }
+    },
+    "required": [
+     "mode",
+     "project_path"
+    ],
+    "additionalProperties": false
+   }
+  },
+  {
+   "name": "tavotto_palette",
+   "title": "推荐配色（列 / 应用）",
+   "description": "给打开的图换一套推荐配色（与桌面同一份目录）。list 列配色（含色觉可分辨提示）和可上色的系列；apply 按 palette_id 写入当前会话。颜色不够或没有系列时不改；手改过的颜色保留；回包 undo 一步撤销。",
+   "inputSchema": {
+    "type": "object",
+    "properties": {
+     "session_id": {
+      "type": "string"
+     },
+     "mode": {
+      "type": "string",
+      "enum": [
+       "list",
+       "apply"
+      ],
+      "description": "list 只读；apply 写入。"
+     },
+     "palette_id": {
+      "type": "string",
+      "description": "apply 用：list 回的配色 id。"
+     },
+     "user_authorized": {
+      "type": "boolean",
+      "description": "会话已按修改约定规范化过时才需要（同 tavotto_apply_overrides）。"
+     }
+    },
+    "required": [
+     "session_id",
      "mode"
     ],
     "additionalProperties": false

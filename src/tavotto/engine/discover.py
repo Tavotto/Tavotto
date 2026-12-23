@@ -1332,12 +1332,16 @@ def iter_scripts(figures_dir: Path) -> list[Path]:
 FOREIGN_SUFFIXES = (".R", ".r", ".m")
 
 
-def iter_foreign_scripts(figures_dir: Path) -> list[Path]:
+def iter_foreign_scripts(
+    figures_dir: Path, *, budget: scanbudget.Budget | None = None
+) -> list[Path]:
     """项目内 `.R` / `.r` / `.m` 文件（语言还没判：内容复核归 `sourcelang.detect`）。
 
     walk 规则就是 `_iter_py` 那一个实现（PRUNE_DIRS / MAX_DEPTH / 隐藏项），只是后缀换了；
     这些文件**不是** `iter_scripts` / `iter_all_scripts` 的成员——不进静态起草、注册表、运行环境探测。"""
-    return _iter_py(Path(figures_dir), include_infrastructure=True, suffixes=FOREIGN_SUFFIXES)
+    return _iter_py(
+        Path(figures_dir), include_infrastructure=True, budget=budget, suffixes=FOREIGN_SUFFIXES
+    )
 
 
 #: Jupyter 笔记本后缀（区分大小写；↔ `notebookscript.SUFFIX`）

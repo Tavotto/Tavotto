@@ -51,6 +51,9 @@ const fields3d = (over: { arrows?: boolean; panes?: boolean } = {}): EditableFie
   f('elev', 'number', 30, { min: -90, max: 90, step: 5, unit: '°', group: '视角' }),
   f('azim', 'number', -60, { min: -180, max: 180, step: 5, unit: '°', group: '视角' }),
   f('roll', 'number', 0, { min: -180, max: 180, step: 5, unit: '°', group: '视角' }),
+  f('xlim', 'pair', [-0.3, 4.3], { group: '数据范围' }),
+  f('ylim', 'pair', [-0.6, 8.6], { group: '数据范围' }),
+  f('zlim', 'pair', [-0.8, 16.8], { group: '数据范围' }),
   f('axline_color', 'color', '#000000', { group: '坐标轴' }),
   f('axline_width', 'number', 0.8, { min: 0.1, max: 5, step: 0.1, unit: 'pt', group: '坐标轴' }),
   f('pane_visible', 'bool', over.panes ?? true, { group: '坐标轴' }),
@@ -272,5 +275,41 @@ describe('方向示意（审计 T24）', () => {
     expect(svg.getAttribute('role')).toBe('img')
     expect(svg.getAttribute('aria-label')).toContain('俯仰 30')
     expect(svg.querySelectorAll('animate, animateTransform, animateMotion')).toHaveLength(0)
+  })
+})
+
+describe('三维子图的数据范围', () => {
+  const box = (prop: string, i: number) =>
+    rowOf(prop)!.querySelectorAll('input')[i] as HTMLInputElement
+
+  it('X / Y / Z 三行范围在面上，各是一对最小 / 最大，且只出现一次', async () => {
+    await mount()
+    await openMore()
+    const card = host.querySelector('[data-axes-range-card]')!
+    for (const prop of ['xlim', 'ylim', 'zlim']) {
+      // 全页只有一份，且在范围卡里（不是掉进「更多」的通用列表）
+      expect(host.querySelectorAll(`[data-prop="${prop}"]`), prop).toHaveLength(1)
+      expect(card.querySelector(`[data-prop="${prop}"]`), prop).not.toBeNull()
+      expect(rowOf(prop)!.querySelectorAll('input'), prop).toHaveLength(2)
+    }
+    expect(rowOf('zlim')!.textContent).toContain('Z 范围')
+    // 3D 没有缩放 / 反转 / 纵横比：卡里不出摘要行
+    expect(host.querySelector('[data-fold="coords"]')).toBeNull()
+  })
+
+  it('改 Z 最大值只写 zlim：[min, 新 max]，别的两条不动', async () => {
+    await mount()
+    await typeInto(box('zlim', 1), '20')
+    expect(overrideOf('zlim')).toEqual([-0.8, 20])
+    expect(overrideOf('xlim')).toBeUndefined()
+    expect(overrideOf('ylim')).toBeUndefined()
+  })
+
+  it('X 与 Y 同样各写各的', async () => {
+    await mount()
+    await typeInto(box('xlim', 0), '-1')
+    await typeInto(box('ylim', 1), '10')
+    expect(overrideOf('xlim')).toEqual([-1, 4.3])
+    expect(overrideOf('ylim')).toEqual([-0.6, 10])
   })
 })
