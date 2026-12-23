@@ -2111,7 +2111,7 @@
   {
    "name": "tavotto_fix",
    "title": "修复打不开的图（诊断与修复）",
-   "description": "图打不开（缺包、数据找不到、环境不对）时用，桌面同一套修复；**别自己 pip install、别改用户脚本**。start → tool（先 read_run_report）；装包、换环境、跑命令、联网、propose_fix 第一次只回预览，把 next.question 原样问用户，同意后同参数带 explicit_confirm=true 再调。改完 open_figure 确认再 finish。开始前先告诉用户：修复时读到的日志和文件内容，会交给你在编辑器里使用的 AI。",
+   "description": "图打不开（缺包、数据找不到、环境不对）时用，桌面同一套修复；**别自己 pip install、别改用户脚本**。start → tool（先 read_run_report）；装包、换环境、跑命令、联网、propose_fix 第一次只回预览，把 next.question 原样问用户，同意后同参数带 explicit_confirm=true 再调。改完 open_figure 确认再 finish。.R 脚本只查 R 环境、改记住的 Rscript / 包库，不运行脚本。开始前先告诉用户：修复时读到的日志和文件内容，会交给你在编辑器里使用的 AI。",
    "inputSchema": {
     "type": "object",
     "properties": {
@@ -2131,7 +2131,7 @@
      },
      "script": {
       "type": "string",
-      "description": "start 用：出问题的脚本，相对项目目录的 .py 路径。"
+      "description": "start 用：出问题的脚本，相对项目目录的 .py / .R 路径。"
      },
      "fix_id": {
       "type": "string",

@@ -28,7 +28,7 @@ import time
 from collections.abc import Callable, Iterator
 from pathlib import Path
 
-from . import atomicio, projectroot
+from . import atomicio, filelock, projectroot
 
 RECENT_KEEP = 20
 #: 收藏的项目上限：收藏是用户手工挑的，远少于这个数；封顶只为挡住坏请求把配置撑大
@@ -37,6 +37,8 @@ PINNED_KEEP = 50
 
 #: 跨进程锁文件名（`config_dir()` 下）；`.lock` 后缀：诊断包与数据搬迁据此跳过它
 LOCK_FILENAME = "config.lock"
+#: 等跨进程锁的上限（秒）
+LOCK_TIMEOUT_S = 5.0
 
 
 class ConfigBusy(OSError):
@@ -60,13 +62,11 @@ class _ConfigLock:
         self.shared = False
 
     def __enter__(self) -> _ConfigLock:
-        from . import layoutsession  # 延迟导入：layoutsession 依赖本模块
-
         self._thread.acquire()
         try:
             path = config_dir().resolve() / LOCK_FILENAME
-            deadline = time.monotonic() + layoutsession.LOCK_TIMEOUT_S
-            self._fd = layoutsession.acquire_file_lock(path, deadline)
+            deadline = time.monotonic() + LOCK_TIMEOUT_S
+            self._fd = filelock.acquire_file_lock(path, deadline)
         except OSError:
             self._fd = None
         except BaseException:
@@ -76,13 +76,11 @@ class _ConfigLock:
         return self
 
     def __exit__(self, *exc: object) -> None:
-        from . import layoutsession
-
         fd, self._fd = self._fd, None
         self.shared = False
         try:
             if fd is not None:
-                layoutsession.release_file_lock(fd)
+                filelock.release_file_lock(fd)
         finally:
             self._thread.release()
 

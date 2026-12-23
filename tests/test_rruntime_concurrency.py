@@ -77,12 +77,12 @@ def test_without_file_locks_the_desktop_still_remembers_and_the_plugin_refuses(
     tmp_path, monkeypatch
 ):
     """配置目录在不支持文件锁的磁盘上：桌面（不给 `expected`）照旧记得住，插件（严格写）一个字节不写。"""
-    from tavotto.engine import layoutsession
+    from tavotto.engine import filelock
 
     def unavailable(path, deadline):
-        raise layoutsession.SessionStateUnavailable("no file locks here")
+        raise filelock.SessionStateUnavailable("no file locks here")
 
-    monkeypatch.setattr(layoutsession, "acquire_file_lock", unavailable)
+    monkeypatch.setattr(filelock, "acquire_file_lock", unavailable)
     project = tmp_path / "proj"
     with pytest.raises(config.ConfigBusy):
         rruntime.remember(project, "a.R", "/plugin/Rscript", None, expected=None)
@@ -104,7 +104,6 @@ layoutsession.release_file_lock(fd)
 
 def test_reads_do_not_wait_for_a_lock_held_by_another_process(tmp_path):
     """读不拿跨进程锁（`config.json` 是原子替换）：别的进程占着锁时，桌面的每次请求不能跟着等。"""
-    from tavotto.engine import layoutsession
 
     project = str(tmp_path / "proj")
     config.set_project_settings(project, {"k": 1})
@@ -116,6 +115,7 @@ def test_reads_do_not_wait_for_a_lock_held_by_another_process(tmp_path):
         stdin=subprocess.PIPE,
         stdout=subprocess.PIPE,
         text=True,
+        encoding="utf-8",
     )
     try:
         assert holder.stdout.readline().strip() == "held"
@@ -129,7 +129,7 @@ def test_reads_do_not_wait_for_a_lock_held_by_another_process(tmp_path):
         config.ai_settings()
         config.ai_agent_settings()
         rruntime.remembered(project, "a.R")
-        assert time.monotonic() - started < layoutsession.LOCK_TIMEOUT_S / 2
+        assert time.monotonic() - started < config.LOCK_TIMEOUT_S / 2
         assert holder.poll() is None  # 读的整个过程里锁确实被占着
     finally:
         holder.communicate("\n", timeout=30)

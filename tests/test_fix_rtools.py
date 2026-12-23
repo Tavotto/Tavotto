@@ -841,13 +841,13 @@ def test_set_r_runtime_asks_every_time_remembers_and_rolls_back(tmp_path, monkey
 def test_set_r_runtime_without_file_locks_works_on_desktop_and_refuses_in_the_plugin(
     tmp_path, monkeypatch
 ):
-    from tavotto.engine import layoutsession, rruntime
+    from tavotto.engine import filelock, rruntime
 
     def unavailable(path, deadline):
-        raise layoutsession.SessionStateUnavailable("no file locks here")
+        raise filelock.SessionStateUnavailable("no file locks here")
 
     ctx = _r14_ctx(tmp_path, monkeypatch, ask=Asker())
-    monkeypatch.setattr(layoutsession, "acquire_file_lock", unavailable)
+    monkeypatch.setattr(filelock, "acquire_file_lock", unavailable)
     other = _other_rscript(tmp_path)
     ctx.host = True
     refused = run_tool(REGISTRY["set_r_runtime"], ctx, {"rscript": other})
