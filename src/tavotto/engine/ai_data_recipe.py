@@ -5571,7 +5571,8 @@ def _with_agreement(
     x, y, refs = found
     if picks.get("y") == y:
         picks = {**picks, "y": None}
-    if not _heatmap_picks_ok(picks, x, (y,)):
+    # 横轴是数值轴：右栏明确「不要横轴」就不抢排第一（热图那类名字列作横轴的不受限）
+    if picks.get("x") == "none" or not _heatmap_picks_ok(picks, x, (y,)):
         return cands
     entry = next(
         (
@@ -5659,7 +5660,8 @@ def _with_peak_fit(
     if found is None or confirmed.design in ("paired", "repeated"):
         return cands
     x, ys, how = found
-    if not _heatmap_picks_ok(picks, x, ys):
+    # 同 `_with_agreement`：明确「不要横轴」不许被分峰图改回第一列
+    if picks.get("x") == "none" or not _heatmap_picks_ok(picks, x, ys):
         return cands
     entry = next(
         (
