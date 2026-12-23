@@ -12,7 +12,7 @@ import { FieldGroup } from '../ui/FormSection'
 import { TextArea, TextInput } from '../ui/Input'
 import { Popover } from '../ui/Popover'
 import { Trash2 } from '../ui/icons'
-import { ICON_SIZE } from '../ui/Icon'
+import { ICON_SIZE, IconSlot } from '../ui/Icon'
 import { WeComQrImage, useWeComContactVisible } from '../settings/WeComContact'
 import { ReplyPaper } from './ReplyPaper'
 import {
@@ -183,13 +183,14 @@ export function ContactDialog() {
       <FieldGroup>
         <div className="flex flex-col gap-1 px-3 py-2">
           <label className="flex items-start gap-2 text-sm text-ink">
-            <Checkbox
-              checked={draft.attachDiag}
-              disabled={!editable}
-              onChange={(e) => s.setAttachDiag(e.target.checked)}
-              data-contact-diag
-              className="mt-0.5"
-            />
+            <IconSlot>
+              <Checkbox
+                checked={draft.attachDiag}
+                disabled={!editable}
+                onChange={(e) => s.setAttachDiag(e.target.checked)}
+                data-contact-diag
+              />
+            </IconSlot>
             <span>{cs('diagLabel')}</span>
           </label>
           {draft.attachDiag && (
@@ -223,13 +224,14 @@ export function ContactDialog() {
               </p>
               {DIAG_EXTRA_KEYS.map((key) => (
                 <label key={key} className="flex items-start gap-2 text-sm text-ink">
-                  <Checkbox
-                    checked={draft.diagOptions[key]}
-                    disabled={!editable}
-                    onChange={(e) => s.setDiagOption(key, e.target.checked)}
-                    data-contact-diag-extra={key}
-                    className="mt-0.5"
-                  />
+                  <IconSlot>
+                    <Checkbox
+                      checked={draft.diagOptions[key]}
+                      disabled={!editable}
+                      onChange={(e) => s.setDiagOption(key, e.target.checked)}
+                      data-contact-diag-extra={key}
+                    />
+                  </IconSlot>
                   <span className="flex min-w-0 flex-col">
                     <span>{translate(`settings.diagnostics.send.extra.${key}`, { ns: 'dialogs' })}</span>
                     {key !== 'source' && draft.diagOptions[key] && (

@@ -1,6 +1,6 @@
 """由 `hx_refs.REFS` 画参考图 PNG（本地真组件 + `hx_render`）。用法：
 
-    TAVOTTO_FONTS_DIR=<批准字体目录> EVAL_PRO_SRC=<pro 源码> python scripts/eval/harness/hx_build_refs.py [--out DIR] [--only ID] [--sheet 合图.png]
+    TAVOTTO_FONTS_DIR=<批准字体目录> python scripts/eval/harness/hx_build_refs.py [--out DIR] [--only ID] [--sheet 合图.png]
 
 PNG 不画示意图框（参考图是「论文里的一张小图」的样子），只画图元与标签；长边 1000 px。
 """
@@ -74,7 +74,6 @@ def write_provenance(r: dict, png: Path) -> Path:
         if foreign
         else {
             "items_sha256": C.items_sha256(r["items"]),
-            "pro_commit": C.pro_commit(),
             "renderer": RENDERER,
         }
     )

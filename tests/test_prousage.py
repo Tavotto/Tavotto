@@ -84,7 +84,7 @@ def test_a_recording_error_never_escapes(got, monkeypatch):
 
 
 def test_paid_mechanism_items_are_told_apart_from_free_ones():
-    paid = mechanism.PAID_KINDS
+    paid = mechanism.RETIRED_KINDS
     for kind in paid:
         assert prousage.has_paid_mechanism([{"op": "add", "items": [{"kind": kind}]}], paid)
     for ops in (
@@ -180,5 +180,5 @@ def test_commit_records_only_batches_with_paid_items(project, got, monkeypatch, 
         base_revision=plan["base_revision"],
         echo_digest_seen=plan["echo_digest"],
     )
-    assert out["written"] and seen == [mechanism.PAID_KINDS]
+    assert out["written"] and seen == [mechanism.RETIRED_KINDS]
     assert _features(got, int(paid)) == ([("mechanism_diagram", "done", "none")] if paid else [])

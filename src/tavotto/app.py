@@ -19699,13 +19699,11 @@ def _vector_edit_thread(
                     reference_unseen  # unsupported / rejected / too_large / unreadable：卡上说一句这次没能参照
                 )
             if ref_seen:
-                result["reference"] = engine_drawingreview.delivery(
-                    outline, coverage, ops, licensed=engine_mechanism.licensed()
-                )
+                result["reference"] = engine_drawingreview.delivery(outline, coverage)
             if not task.cancelled:
                 engine_vectorplan.keep_result(ctx.id, task.id, result)
                 if result.get("ok") and engine_prousage.has_paid_mechanism(
-                    ops, engine_mechanism.PAID_KINDS
+                    ops, engine_mechanism.RETIRED_KINDS
                 ):
                     engine_prousage.note(
                         "mechanism_diagram",

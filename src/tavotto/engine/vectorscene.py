@@ -907,7 +907,7 @@ def solve(
     canvas_items: dict | None = None,
 ) -> dict:
     """场景描述 → 文档对象（局部 id = 元素名）+ 锚点记录。整批要么全解出、要么全拒（`ok` 为假时 `objects` 为空）。
-    `known_items`：同一批里**别处**（机理图的框 / 图元）已经落位的条目 `{名字: (x, y, w, h)}`，免费条目可以用 `item` 锚点贴上去；
+    `known_items`：同一批里**别处**（示意图框）已经落位的条目 `{名字: (x, y, w, h)}`，免费条目可以用 `item` 锚点贴上去；
     名字不许与本批免费条目重名。
     `canvas_items`：画布上**已落地**对象的可引用名 `{显示名 | 组名: (x, y, w, h) | AMBIGUOUS}`（`vectorgeom.canvas_name_table`）：
     `item` 锚点在本批里找不到名字时查它（同批优先；本批条目名可以与画布对象显示名相同，两个命名空间）。

@@ -88,7 +88,7 @@
       "send_in_progress": "前のメッセージを送信中です。"
     },
     "failure": {
-      "network": "サーバーに接続できません。ネットワークを確認して、もう一度お試しください。",
+      "network": "サーバーに接続できません。ネットワークを確認してください。",
       "timeout": "サーバーから時間内に応答がありませんでした。しばらくしてからもう一度お試しください。",
       "tls": "サーバーとの安全な接続を確立できませんでした（証明書の検証に失敗）。システムの日時とネットワークのプロキシ設定を確認してください。",
       "bad_response": "サービスから予期しない応答がありました。しばらくしてからもう一度お試しください。",
@@ -176,7 +176,7 @@
     "contentEach": "図ごとに個別",
     "exportedCount_other": "{{count}} 個のファイルをエクスポートしました",
     "resultInspectionFailed_other": "{{count}} 個のファイルが検証に合格しませんでした（詳細を参照）",
-    "resultAdvisories_other": "{{count}} 個のファイルに確認事項があります（詳細を参照）",
+    "resultAdvisories_other": "要確認 {{count}} 件",
     "resultScriptSkipped_other": "{{count}} 件の変更は .py に未反映",
     "resultWarnings_other": "{{count}} 件の注意事項（詳細を参照）",
     "partialSummary": "{{ok}} 件成功、{{failed}} 件失敗",
@@ -242,7 +242,7 @@
     "chipWarn_other": "件の確認事項",
     "checkScopeCanvasNamed": "キャンバス“{{name}}”全体をチェック",
     "checkScopeFigureNamed": "元の図“{{name}}”のみをチェック",
-    "checkScopeOffCanvas": "“{{name}}”はキャンバス上にないため、今回のエクスポートでは投稿前チェックを行いません",
+    "checkScopeOffCanvas": "キャンバス上にないため未チェック",
     "needsRerun": "元のサイズでエクスポートするには、この図を再実行する必要があります。キャンバスとしてエクスポートすることもできます（忠実度は下がります）。",
     "exportAsCanvas": "キャンバスとしてエクスポート",
     "checkingFigure": "この図を確認中…",
@@ -276,7 +276,7 @@
     "jobLost": "このエクスポートは中断されました。一部のファイルはすでに保存されている可能性があります。エクスポート先のフォルダーを確認するか、もう一度エクスポートしてください。",
     "mmSize": "{{w}} × {{h}} mm",
     "canvasScaleNote": "キャンバス上では {{percent}}% で表示。エクスポートは元のサイズで行われます",
-    "openProblems": "問題パネルを開く",
+    "openProblems": "表示",
     "operationFailed": "完了できませんでした：{{error}}",
     "outputFailed": "{{format}} を作成できませんでした：{{reason}}",
     "pdfHint": "ベクター",
@@ -297,10 +297,10 @@
     "pngHint": "ラスター",
     "ppiLabel": "解像度",
     "ppiSelectLabel": "ラスターの解像度",
-    "preflightFailed": "投稿前チェックを実行できませんでした。エクスポートする前に内容を確認してください。",
-    "preflightFailedKept": "投稿前チェックを実行できませんでした。以下の結果は以前のチェックによるもので、最新でない可能性があります。",
+    "preflightFailed": "チェック未完了",
+    "preflightFailedKept": "チェック未完了（前回の結果を表示）",
     "preflightCoverage": "認識されたテキスト、線、レイアウトのみをチェックします。",
-    "preflightOk": "{{spec}} の規定に照らして問題は見つかりませんでした",
+    "preflightOk": "問題は見つかりませんでした",
     "profileAria": "ジャーナル規定",
     "profileLabel": "規定",
     "profileMissing": "この規定はこのコンピューター上に見つかりません。当面はデフォルトの規定でチェックします。",
@@ -342,8 +342,8 @@
     "inspection": {
       "failedItems": "検証に不合格：{{items}}",
       "advisory": {
-        "type3_fonts": "要確認：Type 3 フォント（{{fonts}}）が使用されています。IEEE や Elsevier などのジャーナルでは差し戻しの対象になります。スクリプトのある図は、スクリプトから再描画すると Type 3 フォントが含まれなくなります。",
-        "scripted_raster": "要確認：{{panels}} は 1 枚のラスター画像として埋め込まれています。スクリプトがあるため、ベクターで再描画できます。"
+        "type3_fonts": "Type 3 フォントが含まれています。IEEE や Elsevier などのジャーナルでは差し戻されます。",
+        "scripted_raster": "{{panels}} は 1 枚のラスター画像として埋め込まれています。スクリプトがあるため、ベクターで再描画できます。"
       },
       "check": {
         "integrity": "整合性",
@@ -380,7 +380,7 @@
     "missingSourceNote": "1 枚の図が見つかりません：{{name}}。",
     "changeLocationExport": "別のフォルダーにエクスポート",
     "lowerDpiExport": "{{dpi}} dpi でエクスポート",
-    "redrawFontsExport": "スクリプトで再描画してもう一度エクスポート",
+    "redrawFontsExport": "再描画してエクスポート",
     "toast": {
       "conflict": "同じ名前のファイルの扱いが選択されるまで、エクスポートを待機しています。",
       "failed": "エクスポートできませんでした。ファイルは保存されていません。",

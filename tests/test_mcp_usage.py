@@ -81,7 +81,6 @@ def test_tool_names_mirror_handlers_and_engine_enum():
             "tavotto_suggest_plan",  # ADR 0214 第 3 期：同上
             "tavotto_suggest_apply",
             "tavotto_suggest_status",
-            "tavotto_mechanism_catalog",  # ADR 0220 6.D：同上，走 `other` 桶
             "tavotto_run_settings_plan",  # ADR 0221 §十三-6：同上
             "tavotto_run_settings_apply",
             "tavotto_run_settings_undo",
@@ -94,6 +93,7 @@ def test_tool_names_mirror_handlers_and_engine_enum():
             "tavotto_versions",  # ADR 0248 第 4 期：版本时间线开放给宿主，同上，走 `other` 桶，不升同意版本
             "tavotto_project_journal",  # ADR 0248 第 6 期：项目目标期刊开放给宿主，同上
             "tavotto_data_prepare",  # ADR 0248 第 7 期：整理数据开放给宿主，同上
+            "tavotto_project",  # ADR 0248 第 9 期：项目概览（只读），同上
         }
     )
     assert set(tel.EVENTS["mcp_tool_call"]["tool"]["values"]) == set(usage.TOOLS) | {"other"}

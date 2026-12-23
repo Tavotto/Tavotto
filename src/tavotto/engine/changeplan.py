@@ -48,7 +48,6 @@ from . import (
     interference,
     layoutarrange,
     license as engine_license,
-    mechanism,
     normalize,
     patchspec,
     projectroot,
@@ -3766,14 +3765,6 @@ def _validate_vector_ops(
     return vectorplan.validate_ops(obj, canvas, instruction, measure, locale, reference)
 
 
-def _mechanism_catalog() -> str | None:
-    """图元清单的文字版（只在已授权时有；任何失败都当没有——改图助手不因为高级版组件有问题而画不了免费的东西）。"""
-    try:
-        return mechanism.catalog_prompt()
-    except Exception:  # noqa: BLE001
-        return None
-
-
 def ask_vector_edits(
     instruction: str,
     canvas: dict,
@@ -3804,7 +3795,6 @@ def ask_vector_edits(
         max_chars=MODEL_MAX_INPUT_CHARS,
         locale=locale,
         measured=measured,
-        catalog=_mechanism_catalog(),
     )
     if reference and not review:
         user = f"{user}\n{vectorplan.reference_block()}"
