@@ -2741,6 +2741,24 @@ def _follows(raw, word: str, prop: str) -> dict:
     return {"follows": prop} if isinstance(raw, str) and raw == word else {}
 
 
+def _marker_follows(ln, part: str) -> dict:
+    """`_follows` 之于曲线标记：`"auto"` 还要 matplotlib 此刻真的拿曲线颜色去画才算跟随。"""
+    import matplotlib as mpl  # noqa: PLC0415
+
+    hollow = ln.get_fillstyle() == "none"
+    if part == "face":
+        # 空心标记的面色恒为 'none'，与曲线颜色无关
+        return {} if hollow else _follows(ln._markerfacecolor, "auto", "color")  # noqa: SLF001
+    # classic 样式下填充型标记的 "auto" 描边是写死的黑色
+    black = (
+        mpl.rcParams["_internal.classic_mode"]
+        and not hollow
+        and ln.get_marker() not in (".", ",")
+        and ln._marker.is_filled()  # noqa: SLF001
+    )
+    return {} if black else _follows(ln._markeredgecolor, "auto", "color")  # noqa: SLF001
+
+
 def _line_fields(ln, state: FigState, gid: str) -> list[dict]:
     lab = str(ln.get_label())
     current = ln.get_marker()
@@ -2802,14 +2820,14 @@ def _line_fields(ln, state: FigState, gid: str) -> list[dict]:
             "type": "color",
             "value": to_hex(ln.get_markerfacecolor()),
             "group": "线条与标记",
-            **_follows(ln._markerfacecolor, "auto", "color"),  # noqa: SLF001
+            **_marker_follows(ln, "face"),
         },
         {
             "prop": "markeredgecolor",
             "type": "color",
             "value": to_hex(ln.get_markeredgecolor()),
             "group": "线条与标记",
-            **_follows(ln._markeredgecolor, "auto", "color"),  # noqa: SLF001
+            **_marker_follows(ln, "edge"),
         },
         layer_order_field(round(float(ln.get_zorder()), 1)),
     ]
