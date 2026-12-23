@@ -242,6 +242,12 @@ def _effort_kwargs(conn: dict, effort: str | None) -> dict:
         "effort"
     ):  # 只有手动基准的临时连接带（存储里的连接没有这个键）；协议层仍按自己认的取值过滤
         return {"effort": conn["effort"]}
+    if conn.get("think") is False:  # 调用方说这一问照单办事、不用想：只对实测认得这个开关的发
+        from . import ai_catalog
+
+        where = str(conn.get("base_url") or ""), str(conn.get("wire") or "")
+        if ai_catalog.can_skip_thinking(*where, str(conn.get("model") or "")):
+            return {"thinking": "off"}
     if not effort:
         return {}
     try:

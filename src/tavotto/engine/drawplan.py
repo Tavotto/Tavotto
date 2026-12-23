@@ -164,10 +164,13 @@ def offer_block() -> str:
             "只交一份绘图清单，之后会逐块请你画；其余指令照旧只给 `ops`，不要写 `plan`。",
             '清单写成 {"plan": {…}, "ops": [], "unhandled": []}，`plan` 的键：',
             "- `title`：图名。`at_mm`: [x, y]、`size_mm`: [w, h]：图框在页面上的位置与大小，避开页面上已有的东西；大小按内容定，不要留大片空白。",
+            "- `story`: [一句话, …]：**先写它**。每个阶段或每条关系一句：从什么状态、因为什么、变成什么。后面的每样东西、每个箭头都要能在这里找到用处，找不到的不画；这里说到的都要画出来。",
             '- `blocks`: [{"name", "box", "heading"?}]：图分成的几块（步骤或区域，1–6 块，每块不超过 6 个部件；只有一个场景但部件多，也按左右或上下分块）。`heading` 是印在块顶端的步骤名，有它时块内顶端留出 8 mm。'
             '`panel`: true = 给这块垫一片浅色底板；`zoom_of`: "别的块里的部件名" = 这一块是那个部件的局部放大（程序画底板和从原处张开的扇面，放大块摆在那个部件旁边，中间留 12 mm 以上）。',
-            '- `parts`: [{"name", "block", "box", "draw", "role", "label"?, "count"?, "like"?, "mirror"?, "array"?}]：每个看得见的东西一条，名字唯一、简短。`draw` 一句话说清形状、姿态、与别的部件怎么接；'
-            f"`role` 是颜色：{_palette()}，没有学科含义；指令点名了颜色的挑最接近的，同一类东西同色、不同类不同色，同一样东西在每个阶段、每张放大图里颜色都一样；`label` 是要标在图上的字（不要标的不写）；同样的小东西很多个合成一条，`count` 写个数。",
+            '- `parts`: [{"name", "block", "box", "what", "draw", "role", "label"?, "count"?, "like"?, "mirror"?, "array"?}]：每个看得见的东西一条，名字唯一、简短。`draw` 一句话说清形状、姿态、与别的部件怎么接；'
+            f"`role` 是颜色：{_palette()}，没有学科含义；指令点名了颜色的挑最接近的，同一类东西同色、不同类不同色，同一样东西在每个阶段、每张放大图里颜色都一样；`what` = 它是什么，2–6 个字或 1–4 个词，用指令的语言（同样的东西写得一字不差）；"
+            "`label` 是印在图上的字：**读者没看过指令，每样东西都要叫得出名字**，头一次出现的都标，后面重复出现的不用再标；状态变了的标出变成了什么；"
+            f"同样的小东西很多个合成一条，`count` 写个数。",
             '  同样的东西只画一次：后面再出现的写 `like`: "先前那个部件名"（可加 `mirror`: "x" 左右翻 / "y" 上下翻 / "xy"），程序照样复制进它的 `box`，不用写 `draw`。'
             "一排或一片相同的**复杂**单元写成一个部件加 `array`: {cols, rows, gap_mm: [横, 纵]}，`box` 是整片，`draw` 只说一个单元。",
             '- `layout`: 部件之间的位置关系，程序照它把框算准，`box` 只要大致对。每条 {"rule", "parts": [部件名…], …}，**第一个是基准，其余迁就它**：'
@@ -176,9 +179,10 @@ def offer_block() -> str:
             "`same_size`（`axis`: w / h / both）、`spread`（三个以上等间距，`axis`: x / y）。"
             "凡是真实结构上相接、同轴、同高、等大、包含的都要写；拿不准的不写。",
             '- `links`: [{"from", "to", "meaning", "label"?, "route"?}]：部件之间的关系，两端写部件名；也可以两端都写块名，表示从一步到下一步。'
+            "箭头要让人看懂：从一步到下一步的，`label` 写做了什么操作或发生了什么（不要重复块的 `heading`）；促进、抑制的写出是什么作用；"
             "`meaning`：flow 物料、能量、信号或顺序的去向，drive 促进或驱动，block 抑制或阻断，become 变成，link 只相连、没有方向；"
             '`route`："elbow" = 直角折线（管线、导线、框图），"curve" = 弯的（反馈回路、绕开别的东西），不写 = 直的。',
-            '- `legend`: [{"text", "role"}]：图例，程序排在图的下方；同一种小单元（粒子、相、材料）反复出现时用它，不必在每处都标字。',
+            '- `legend`: [{"text", "role"}]：图例，程序排在图的下方；同一种小单元（粒子、相、材料）反复出现时用它；`text` 写全名，颜色与图里画的一致。',
             "- `border`: true = 整张图外面加一圈圆角线框（可省）。",
             '- `notes`: [{"text", "at"}]：不属于某个部件的字（区域名、环境条件；几样东西并列、合在一起时中间写一个 "+"），`at` 是文字中心。',
             '- `dims`: [{"from", "to", "text"}]：尺寸线，两端各一个 [x, y]，画成两头带箭头的细线；标某个部件的宽或高就写 {"part", "axis": "w" 或 "h", "text"}，位置由程序定。只标指令里给出的尺寸，不要自己编数值。',
@@ -248,6 +252,7 @@ def check_plan(raw: object, page: dict | None) -> dict:
             "block": _text(r.get("block"), 40),
             "box": box,
             "draw": _text(r.get("draw")),
+            "what": _text(r.get("what"), 40),
             "role": role
             if role in styletokens.ROLES or role == "container"
             else SWATCHES["color3"],
@@ -258,6 +263,8 @@ def check_plan(raw: object, page: dict | None) -> dict:
             part["count"] = int(r["count"])
         if array := _array(r.get("array")):
             part["array"] = array
+        if "role" not in r:
+            part["_plain_role"] = True
         if isinstance(r.get("like"), str):
             part["like"] = _text(r["like"], 40)
             mirror = r.get("mirror")
@@ -354,6 +361,11 @@ def check_plan(raw: object, page: dict | None) -> dict:
                 dims.append({"from": a, "to": b, "text": text})
     out = {
         "title": _text(raw.get("title"), 80),
+        "story": [
+            s
+            for v in (raw["story"] if isinstance(raw.get("story"), list) else [])[:12]
+            if (s := _text(v, 160))
+        ],
         "at": at,
         "size": size,
         "page": [pw, ph],
@@ -369,7 +381,39 @@ def check_plan(raw: object, page: dict | None) -> dict:
             raw.get("layout"), lambda n: renamed.get(_text(n, 40)) or by_label.get(_text(n, 40))
         ),
     }
+    _named(out)
     return arranged(out)
+
+
+def _same(text: str) -> str:
+    """比较两处的字是不是一回事：不看大小写、标点和开头的序号。"""
+    text = re.sub(r"^\s*(?:\(?\d+\s*[).、:：]|[（(]?[a-zA-Z][)）])\s*", "", text)
+    return re.sub(r"[\W_]+", "", text.lower())
+
+
+def _named(plan: dict) -> None:
+    """每样东西都叫得出名字：没写标签、别处也没标过、图例里也没有的，用它的 `what` 标上；与块标题重复的字去掉。"""
+    heads = {b["name"]: _same(b["heading"]) for b in plan["blocks"] if "heading" in b}
+    crowd = {b: sum(p["block"] == b for p in plan["parts"]) for b in heads}
+    legend = {_same(g["text"]) for g in plan["legend"]}
+    known: set[str] = set()
+    for p in plan["parts"]:
+        what, said = _same(p["what"]), _same(p.get("label", ""))
+        if said and heads.get(p["block"]) == said and crowd[p["block"]] == 1:
+            del p["label"]
+            known |= {what, said}
+        elif said:
+            known |= {what, said}
+        elif what and what not in known and what not in legend:
+            p["label"] = _scripts(p["what"])
+            known.add(what)
+    titles = set(heads.values()) - {""}
+    for ln in plan["links"]:
+        if ln["blocks"] and _same(ln.get("label", "")) in titles:
+            ln.pop("label", None)
+    plan["notes"] = [
+        n for n in plan["notes"] if n["text"] in _SIGNS or _same(n["text"]) not in titles | {""}
+    ]
 
 
 def _array(v: object) -> dict | None:
@@ -405,6 +449,10 @@ def _rooted(parts: list[dict], renamed: dict[str, str]) -> None:
         p.pop("mirror", None)
         if root:
             p["like"], p["mirror"] = root
+            if p.get("_plain_role"):  # 照着画的没另写颜色：就是同一样东西，颜色也一样
+                p["role"] = by_name[root[0]]["role"]
+            twin = by_name[root[0]]
+            p["what"] = p["what"] or twin["what"] or twin.get("label", "")
             if "array" in by_name[root[0]]:
                 p["array"] = by_name[root[0]]["array"]
 
@@ -499,11 +547,12 @@ def _shown_role(role: str) -> str:
 def _shown_plan(plan: dict) -> dict:
     return {
         "title": plan["title"],
+        "story": plan["story"],
         "size_mm": [round(v, 1) for v in plan["size"]],
         "blocks": plan["blocks"],
         "parts": [
             {
-                **{k: v for k, v in p.items() if k not in ("array", "mirror")},
+                **{k: v for k, v in p.items() if k not in ("array", "mirror", "_plain_role")},
                 "role": _shown_role(p["role"]),
                 "box": [round(v, 2) for v in draw_box(p)],
             }
@@ -548,8 +597,8 @@ def repair_text(bad: dict[str, list[str]], drawn: dict[str, list]) -> str:
 
 #: 一个部件都写不完时再问一次附的话
 BRIEFER = (
-    "<repair>\n上一次没有写完。不要细算坐标，直接写结果：要画一整张图就只列主要的部件（不超过 12 个）、"
-    "`draw` 每条不超过 20 个字、`layout` 只写最要紧的几条；小改动照旧只给 `ops`。\n</repair>"
+    "<repair>\n上一次没有写完。不要细算坐标，直接写结果：要画一整张图就合并次要的部件（一般不超过 14 个）、"
+    "`draw` 每条不超过 25 个字、`layout` 只写最要紧的几条；由小单元堆成的东西仍然照堆的画、`what` 和 `label` 仍要写全；小改动照旧只给 `ops`。\n</repair>"
 )
 
 #: 单个部件没写完时加的一句
@@ -990,6 +1039,10 @@ _REPEAT_KEYS = frozenset(
 
 def _kinded(it: dict) -> dict:
     """漏写 `kind`、或把形状名当成 `kind` 的：从别的键认出来，不丢整条。"""
+    if isinstance(unit := it.get("item"), dict):  # 单元写在 `item` 里的摊平，整片的位置优先
+        it = {**unit, **{k: v for k, v in it.items() if k != "item"}}
+        if unit.get("kind") in ("shape", "curve"):
+            it["kind"] = unit["kind"]
     kind = it.get("kind")
     # 把 `repeat` 当成 `kind`、排法写在外层的：收回 `repeat` 里；`pack` / `stack` 写成对象的摊平
     loose = {k: v for k, v in it.items() if k in _REPEAT_KEYS}
@@ -1948,12 +2001,51 @@ def _heading_box(plan: dict, block: dict) -> list[float]:
 LEGEND_ROW_MM = 6.0
 
 
-def _legend(plan: dict, area: list[float], origin: list[float]) -> tuple[list[dict], list[dict]]:
-    """图例：内容下方居中的一行，色样 + 名字。会把 `area` 往下放大。"""
-    rows = plan["legend"]
+def _ink(it: dict) -> tuple:
+    style = it.get("style") if isinstance(it.get("style"), dict) else {}
+    fill = style.get("fill")
+    return it.get("role"), fill.get("ref") if isinstance(fill, dict) else None
+
+
+def _swatches(plan: dict, drawn: dict[str, list]) -> list[tuple[dict, dict]]:
+    """图例的色样与画面上的一致：画成球的是球、画成面的是方块、只有线条的是一段线；画面上没有的颜色不列。"""
+    balls, areas, lines = set(), set(), set()
+    for rows in drawn.values():
+        for it in rows:
+            if it.get("shade") == "ball":
+                balls.add(_ink(it))
+            elif it["kind"] == "shape" and it.get("stroke") is not False or it.get("closed"):
+                areas.add(_ink(it))
+            elif it["kind"] == "curve":
+                lines.add(_ink(it)[0])
+    out = []
+    for g in plan["legend"]:
+        ball = {"kind": "shape", "size_mm": 4.0, "role": g["role"], "shade": "ball"}
+        area = {"kind": "shape", "shape": "rect", "size_mm": [5.0, 3.6], "role": g["role"]}
+        for it in (ball, area):
+            _whitened(it)
+            _looks(it, False)
+        line = {"kind": "curve", "points": [[0, 0], [5, 0]], "role": g["role"], "strokePt": 1.5}
+        if _ink(ball) in balls:
+            out.append((g, ball))
+        elif _ink(area) in areas:
+            out.append((g, area))
+        elif g["role"] in lines:
+            out.append((g, line))
+        elif not drawn:
+            out.append((g, ball))
+    return out
+
+
+def _legend(
+    plan: dict, area: list[float], origin: list[float], drawn: dict[str, list]
+) -> tuple[list[dict], list[dict]]:
+    """图例：内容下方居中，色样 + 名字，放不下就折行。会把 `area` 往下放大。"""
+    shown = _swatches(plan, drawn)
+    rows = [g for g, _it in shown]
     if not rows:
         return [], []
-    dot = 4.0
+    dot = 5.0
     wide = [dot + 2.0 + _wide(r["text"], 8.5) + 6.0 for r in rows]
     lines: list[list[int]] = [[]]
     for i, w in enumerate(wide):  # 一行放不下就折到下一行
@@ -1980,16 +2072,7 @@ def _legend(plan: dict, area: list[float], origin: list[float]) -> tuple[list[di
         x = mid - sum(wide[k] for k in line) / 2 + 3.0
         y = top + 1.0 + LEGEND_ROW_MM * (n + 0.5)
         for k in line:
-            it = {
-                "kind": "shape",
-                "name": f"legend {k + 1}",
-                "at": [x + dot / 2, y],
-                "size_mm": dot,
-                "role": rows[k]["role"],
-                "shade": rows[k]["shade"],
-            }
-            _whitened(it)
-            _looks(it, False)
+            it = {**shown[k][1], "name": f"legend {k + 1}", "at": [x + dot / 2, y]}
             items.append(_place(it, origin))
             texts.append(
                 {
@@ -2143,7 +2226,7 @@ def build(
             area[k] -= more * room[k] / (room[k] + room[k + 2])
             area[k + 2] += more
     origin = area[:2]
-    row = _legend(plan, area, origin)
+    row = _legend(plan, area, origin, drawn)
     items: list[dict] = _panels(plan, origin)
     by_name = {p["name"]: p for p in plan["parts"]}
     for p in (by_name[n] for n in order):
@@ -2526,6 +2609,23 @@ def problems(plan: dict, drawn: dict[str, list], kept: list[dict], res: dict) ->
                 out.append({"kind": "text", "item": p["label"], "why": "标签没有放下"})
             elif tag and box and _gap(tag, box) > LABEL_FAR_MM:
                 out.append({"kind": "far", "item": p["name"], "why": "标签离它太远，周围太挤"})
+    seen = {_same(p["what"]) for p in plan["parts"] if "label" in p}
+    seen |= {_same(p["label"]) for p in plan["parts"] if "label" in p}
+    seen |= {_same(g["text"]) for g in plan["legend"]}
+    heads = {b["name"] for b in plan["blocks"] if "heading" in b}
+    for p in plan["parts"]:
+        alone = p["block"] in heads and sum(q["block"] == p["block"] for q in plan["parts"]) == 1
+        if "label" not in p and not alone and (not p["what"] or _same(p["what"]) not in seen):
+            out.append({"kind": "unnamed", "item": p["name"], "why": "图上没有写它是什么"})
+    out += [
+        {
+            "kind": "unnamed",
+            "item": f"{ln['from']}→{ln['to']}",
+            "why": "这一步做了什么、发生了什么没有写",
+        }
+        for ln in plan["links"]
+        if ln["blocks"] and "label" not in ln
+    ]
     out += [
         {"kind": "link", "item": f"{ln['from']}→{ln['to']}", "why": "连线没有画成"}
         for ln in _drawn_links(plan)
@@ -2613,10 +2713,12 @@ def revise_block(plan: dict, drawn: dict[str, list], found: list[dict], with_ima
                 else "（这次没有截图，只凭下面的核对结果判断）。"
             ),
             "请对照用户的指令与清单检查：每样东西认不认得出来、大小和位置是否合适、该相接的有没有接上、有没有不该有的压叠、关系和相接对不对。"
+            "再**当一个没看过指令的读者**从头看一遍：每样东西叫不叫得出名字？每个箭头说不说得出是什么作用？只看图能不能讲出 `story` 里的每一句？"
+            '讲不出来的，缺字就给 `labels`: {"部件名" 或 "从→到": "要写的字"}（写空字符串 = 去掉多余、重复的字），缺画面就重画那个部件。',
             "**只重画需要改的部件**，每个写全；都合适就给空的 `parts`。",
             '只是位置、大小、对齐不对的**不要重画**：给 `boxes`: {"部件名": [x, y, w, h]}（图内毫米），或在 `layout` 里补位置关系'
             "（touch / align / inside / same_size / spread，写法同清单，第一个是基准），画好的内容由程序搬过去。"
-            '标签、连线由程序跟着重排。输出：`{"parts": {…}, "boxes": {…}, "layout": […]}`。',
+            '标签、连线由程序跟着重排。输出：`{"parts": {…}, "labels": {…}, "boxes": {…}, "layout": […]}`。',
             "核对结果：" + _dumps([{"item": f["item"], "why": f["why"]} for f in found]),
             "现在的位置关系：" + _dumps(plan["layout"]),
             "现在的画法：" + _dumps(_shown_drawn(names, drawn)),
@@ -2625,10 +2727,17 @@ def revise_block(plan: dict, drawn: dict[str, list], found: list[dict], with_ima
     )
 
 
-def moved_plan(plan: dict, boxes: object, layout: object = None) -> dict:
+def moved_plan(plan: dict, boxes: object, layout: object = None, labels: object = None) -> dict:
     """看图修正给的新框、新补的位置关系并进清单（只认已有的部件），重新算一遍位置。"""
     out = copy.deepcopy(plan)
     names = {p["name"] for p in out["parts"]}
+    if isinstance(labels, dict):
+        ends = {f"{ln['from']}→{ln['to']}": ln for ln in out["links"]}
+        for who, one in [*((p["name"], p) for p in out["parts"]), *ends.items()]:
+            if isinstance(labels.get(who), str):
+                one["label"] = _scripts(_text(labels[who], 80))
+                if not one["label"]:
+                    del one["label"]
     if isinstance(boxes, dict):
         for p in out["parts"]:
             box = _rect(boxes.get(p["name"]), plan["size"])

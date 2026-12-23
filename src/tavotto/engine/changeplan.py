@@ -3704,6 +3704,7 @@ def _structured(
     images: list | None = None,
     images_sent: list | None = None,
     images_unseen: list | None = None,
+    think: bool = True,
 ) -> dict:
     """方案类调用共用的一次无工具结构化调用 → 已过 `validate` 的 dict；失败抛 `PlanFailure(稳定码)`。
     连接与型号用用户在输入框选的那条（没选 = 旧的挑法）。
@@ -3721,6 +3722,8 @@ def _structured(
         conn, reason, detail = _RESOLVE(MODEL_TIMEOUT_S)
     if conn is None:
         raise PlanFailure(MODEL_FAILURE_CODES.get(reason, "change_plan_model_failed"), detail)
+    if not think:
+        conn = {**conn, "think": False}
     cli = ai_structured.is_cli_conn(conn)
     if images and (cli or ai_attachments.known_text_only(conn.get("model"))):
         images = None
@@ -4052,6 +4055,7 @@ def _draw_parts(
             selection,
             max_output_tokens=VECTOR_MAX_OUTPUT_TOKENS,
             timeout_s=VECTOR_TIMEOUT_S,
+            think=False,  # 画什么、怎么讲在清单那一问想好了；这里照单画，想得久反而写不完、断线
         )
         return got["drawn"], got["bad"]
 
@@ -4168,7 +4172,7 @@ def revise_drawing(
     def validate(obj):
         if not isinstance(obj, dict) or not isinstance(obj.get("parts", {}), dict):
             raise ValueError("revise shape")
-        moved = drawplan.moved_plan(plan, obj.get("boxes"), obj.get("layout"))
+        moved = drawplan.moved_plan(plan, obj.get("boxes"), obj.get("layout"), obj.get("labels"))
         who = [n for n in names if n in (obj.get("parts") or {})]
         redrawn, bad = drawplan.check_block(
             {"parts": obj.get("parts") or {}}, moved, who, drawplan.Bench(None, None)

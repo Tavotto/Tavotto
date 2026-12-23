@@ -113,6 +113,11 @@ def _bench(canvas=None):
     return dp.Bench(canvas or _canvas(), {"instruction": ASK, "confirmed": [], "locale": "zh"})
 
 
+def _flaws(found):
+    """画法上的毛病；「没写是什么」另有专门的测试，这里的小例子多半没写。"""
+    return [f for f in found if f["kind"] != "unnamed"]
+
+
 def _drawn(plan, raw=DRAWN):
     return dp.check_block({"parts": raw}, plan, [p["name"] for p in plan["parts"]], _bench())
 
@@ -206,7 +211,7 @@ def test_everything_on_the_list_lands_and_reads_near_its_part():
     drawn, bad = _drawn(plan)
     assert bad == {}
     made, res = _made(plan, drawn)
-    assert made["found"] == [] and made["lost"] == []
+    assert _flaws(made["found"]) == [] and made["lost"] == []
     assert res["failed"] == []  # 没有字压在图形上
     texts = {o["text"] for o in res["changed"] if o["type"] == "text"}
     assert texts == {"磷脂双分子层", "受体", "配体", "下游蛋白", "结合", "激活", "胞外", "胞内"}
@@ -287,7 +292,7 @@ def test_a_crowded_figure_is_still_one_step():
     ]
     plan = _plan(parts=parts, notes=[], links=[{"from": "p0", "to": "p99", "meaning": "link"}])
     made, res = _made(plan, {p["name"]: dp._stand_in(p) for p in plan["parts"]})
-    assert made["found"] == [] and res["failed"] == []
+    assert _flaws(made["found"]) == [] and res["failed"] == []
     assert len(res["item_ids"]) == 102
 
 
@@ -303,7 +308,7 @@ def test_one_bad_item_costs_only_itself():
     }
     drawn, bad = _drawn(plan, raw)
     assert set(bad) == {"受体"} and len(drawn["受体"]) == 1
-    assert _made(plan, drawn)[0]["found"] == []
+    assert _flaws(_made(plan, drawn)[0]["found"]) == []
 
 
 def test_dropped_main_item_hands_its_name_to_the_next():
@@ -317,7 +322,7 @@ def test_dropped_main_item_hands_its_name_to_the_next():
     }
     drawn, _bad = _drawn(plan, raw)
     assert [it["name"] for it in drawn["受体"]] == ["受体"]
-    assert _made(plan, drawn)[0]["found"] == []  # 连线仍接得上
+    assert _flaws(_made(plan, drawn)[0]["found"]) == []  # 连线仍接得上
 
 
 def test_part_drawn_in_the_wrong_place_is_reported():
@@ -331,7 +336,7 @@ def test_missing_part_is_held_by_a_simple_shape_and_said():
     drawn, bad = _drawn(plan, {k: v for k, v in DRAWN.items() if k != "下游蛋白"})
     assert bad == {"下游蛋白": ["没有画"]}
     made, res = _made(plan, drawn)
-    assert [(f["kind"], f["item"]) for f in made["found"]] == [("part", "下游蛋白")]
+    assert [(f["kind"], f["item"]) for f in _flaws(made["found"])] == [("part", "下游蛋白")]
     assert res["item_ids"]["受体→下游蛋白·drive"]
     assert dp.unhandled(plan, made["found"], "zh-CN") == [
         {"reason": "「下游蛋白」暂以简单形状代替"}
@@ -343,9 +348,9 @@ def test_wrong_count_is_a_finding():
     plan = _plan(parts=[{"name": "颗粒", "box": [10, 10, 60, 40], "count": 30}], links=[], notes=[])
     dots = {"kind": "shape", "shape": "ellipse", "at": [40, 30], "size_mm": 2}
     few, _bad = _drawn(plan, {"颗粒": [{**dots, "repeat": {"cols": 4, "rows": 2, "gap_mm": 10}}]})
-    assert [f["kind"] for f in _made(plan, few)[0]["found"]] == ["count"]
+    assert [f["kind"] for f in _flaws(_made(plan, few)[0]["found"])] == ["count"]
     many, _bad = _drawn(plan, {"颗粒": [{**dots, "repeat": {"cols": 6, "rows": 5, "gap_mm": 6}}]})
-    assert _made(plan, many)[0]["found"] == []
+    assert _flaws(_made(plan, many)[0]["found"]) == []
 
 
 # ------------------------------------------------------------------ 与模型的往返
@@ -353,7 +358,7 @@ def test_whole_figure_goes_plan_then_blocks(monkeypatch):
     model = Model(monkeypatch)
     out = cp.ask_vector_edits(ASK, _canvas())
     assert model.asked == [["膜", "受体", "配体", "下游蛋白"]] and len(model.users) == 2
-    assert out["unhandled"] == [] and out["drawing"]["found"] == []
+    assert out["unhandled"] == [] and _flaws(out["drawing"]["found"]) == []
     assert vp.plan(_canvas(), out["ops"], context={"instruction": ASK})["ok"]
 
 
@@ -381,12 +386,12 @@ def test_too_long_for_one_answer_is_split_in_half(monkeypatch):
     model = Model(monkeypatch, tamper=lambda who, n, r: "over_budget" if len(who) > 2 else r)
     out = cp.ask_vector_edits(ASK, _canvas())
     assert model.asked == [["膜", "受体", "配体", "下游蛋白"], ["膜", "受体"], ["配体", "下游蛋白"]]
-    assert out["drawing"]["found"] == []
+    assert _flaws(out["drawing"]["found"]) == []
 
 
 def test_a_dropped_connection_is_tried_again(monkeypatch):
     model = Model(monkeypatch, tamper=lambda who, n, r: "transport" if n == 1 else r)
-    assert cp.ask_vector_edits(ASK, _canvas())["drawing"]["found"] == []
+    assert _flaws(cp.ask_vector_edits(ASK, _canvas())["drawing"]["found"]) == []
     assert len(model.asked) == 2
 
 
@@ -408,7 +413,7 @@ def test_only_the_bad_part_is_asked_again(monkeypatch):
     model = Model(monkeypatch, tamper=tamper)
     out = cp.ask_vector_edits(ASK, _canvas())
     assert model.asked[1] == ["受体"] and "原写法" not in model.users[1]
-    assert out["drawing"]["found"] == []
+    assert _flaws(out["drawing"]["found"]) == []
 
 
 def test_one_failed_block_does_not_sink_the_others(monkeypatch):
@@ -448,7 +453,7 @@ def test_revision_redraws_named_parts_and_relays_labels(monkeypatch):
     first, got = _revised(
         monkeypatch, {"parts": {"下游蛋白": new}, "boxes": {"下游蛋白": [30, 78, 20, 12]}}
     )
-    assert got["ops"] != first["ops"] and got["drawing"]["found"] == []
+    assert got["ops"] != first["ops"] and _flaws(got["drawing"]["found"]) == []
     assert got["drawing"]["drawn"]["膜"] == first["drawing"]["drawn"]["膜"]
 
 
@@ -544,7 +549,7 @@ def test_a_label_for_a_batch_may_sit_inside_the_container_around_it():
         },
     )
     made, res = _made(plan, drawn)
-    assert bad == {} and made["found"] == [] and res["failed"] == []
+    assert bad == {} and _flaws(made["found"]) == [] and res["failed"] == []
 
 
 def test_a_membrane_label_stays_next_to_the_line():
@@ -568,7 +573,9 @@ def test_only_directed_links_between_touching_parts_are_drawn():
     ]
     plan = _plan(parts=parts, links=links, notes=[])
     made, res = _made(plan, {p["name"]: dp._stand_in(p) for p in plan["parts"]})
-    assert made["found"] == [] and not [o for o in res["objects"] if o["type"] in ("arrow", "text")]
+    assert _flaws(made["found"]) == [] and not [
+        o for o in res["objects"] if o["type"] in ("arrow", "text")
+    ]
     heat = {"from": "壳", "to": "板", "meaning": "flow", "label": "热"}
     plan = _plan(parts=parts, links=[*links[:1], heat], notes=[])
     _, res = _made(plan, {p["name"]: dp._stand_in(p) for p in plan["parts"]})
@@ -583,7 +590,7 @@ def test_a_note_written_inside_a_part_is_not_an_overlap():
         notes=[{"text": "胞内", "at": [90, 55]}],
     )
     made, res = _made(plan, {"细胞": dp._stand_in(plan["parts"][0])})
-    assert made["found"] == [] and res["failed"] == []
+    assert _flaws(made["found"]) == [] and res["failed"] == []
 
 
 def test_parts_that_fell_outside_the_parts_key_are_still_read():
@@ -661,7 +668,7 @@ def test_a_section_with_dimensions_lands_whole():
     }
     drawn, bad = _drawn(plan, raw)
     made, res = _made(plan, drawn)
-    assert bad == {} and made["lost"] == [] and made["found"] == [] and res["ok"]
+    assert bad == {} and made["lost"] == [] and _flaws(made["found"]) == [] and res["ok"]
     assert {"80 mm", "Ø16"} <= {o.get("text") for o in res["objects"]}
 
 
@@ -678,7 +685,7 @@ def test_elbow_links_turn_once_and_straight_ones_stay_straight():
         links=[{"from": "塔", "to": "机", "meaning": "flow", "label": "循环", "route": "elbow"}],
     )
     made, res = _made(plan, {p["name"]: dp._stand_in(p) for p in plan["parts"]})
-    assert made["found"] == [] and made["lost"] == [] and res["ok"]
+    assert _flaws(made["found"]) == [] and made["lost"] == [] and res["ok"]
 
 
 def test_arrows_start_at_the_drawn_outline_not_the_middle_of_a_line():
@@ -768,7 +775,7 @@ def test_a_part_that_is_like_another_is_copied_not_asked_for(monkeypatch):
     drawn = {"座": [seat], "簧": [_rect_item(*cell)]}
     model = Model(monkeypatch, plan, drawn)
     got = cp.ask_vector_edits(ASK, _canvas())
-    assert model.asked == [["座", "簧"]] and got["drawing"]["found"] == []
+    assert model.asked == [["座", "簧"]] and _flaws(got["drawing"]["found"]) == []
     full = dp.realized(got["drawing"]["plan"], got["drawing"]["drawn"])
     assert [p[0] for p in full["座2"][0]["points"]] == pytest.approx([114, 100, 114])
     assert len(full["簧"]) == 4 and len({it["name"] for it in full["簧"]}) == 4
@@ -776,7 +783,7 @@ def test_a_part_that_is_like_another_is_copied_not_asked_for(monkeypatch):
 
 def test_moving_a_part_does_not_need_a_redraw(monkeypatch):
     first, got = _revised(monkeypatch, {"parts": {}, "boxes": {"下游蛋白": [30, 78, 20, 12]}})
-    assert got is not first and got["drawing"]["found"] == []
+    assert got is not first and _flaws(got["drawing"]["found"]) == []
     [it] = got["drawing"]["drawn"]["下游蛋白"]
     assert it["at"] == pytest.approx([40, 84])
     rule = {"rule": "align", "parts": ["受体", "下游蛋白"], "edge": "centerX"}
@@ -978,7 +985,11 @@ def test_a_plan_that_ran_too_long_is_asked_for_once_more(monkeypatch):
 
     monkeypatch.setattr(cp, "_CALL", call)
     got = cp.ask_vector_edits(ASK, _canvas())
-    assert got["drawing"]["found"] == [] and dp.BRIEFER in calls[1] and dp.BRIEFER not in calls[2]
+    assert (
+        _flaws(got["drawing"]["found"]) == []
+        and dp.BRIEFER in calls[1]
+        and dp.BRIEFER not in calls[2]
+    )
 
 
 def test_a_feedback_curve_goes_around_what_is_in_between():
@@ -1040,7 +1051,7 @@ def test_close_up_panel_legend_and_broad_arrow():
             {"name": "乙", "block": "右", "box": [95, 20, 50, 30], "role": "color2"},
         ],
         "links": [{"from": "左", "to": "右", "meaning": "flow"}],
-        "legend": [{"text": "碳", "role": "gray"}, {"text": "x", "role": "没有"}],
+        "legend": [{"text": "碳", "role": "color1"}, {"text": "x", "role": "没有"}],
     }
     plan = dp.check_plan(raw, PAGE)
     assert len(plan["legend"]) == 1
@@ -1053,7 +1064,7 @@ def test_close_up_panel_legend_and_broad_arrow():
     assert {"右·zoom", "右·panel", "legend", "legend 1"} <= set(names)
     assert names.index("右·panel") < names.index("乙")  # 底板垫在下面
     assert next(it for it in items if it["name"] == "左→右")["closed"] is True
-    assert made["found"] == [] and made["lost"] == []
+    assert _flaws(made["found"]) == [] and made["lost"] == []
 
 
 def test_a_dropped_connection_on_the_plan_is_tried_once_more(monkeypatch):
@@ -1067,7 +1078,7 @@ def test_a_dropped_connection_on_the_plan_is_tried_once_more(monkeypatch):
         return real(**kw)
 
     monkeypatch.setattr(cp, "_CALL", call)
-    assert cp.ask_vector_edits(ASK, _canvas())["drawing"]["found"] == []
+    assert _flaws(cp.ask_vector_edits(ASK, _canvas())["drawing"]["found"]) == []
     assert calls[0] == calls[1]
 
 
@@ -1110,7 +1121,7 @@ def test_border_goes_under_everything_and_a_plus_sign_is_big():
     made = dp.assemble(plan, drawn, _bench())
     items = [it for op in made["ops"] for it in op.get("items", [])]
     names = [it["name"] for it in items]
-    assert names.index("border") < names.index("甲") and made["found"] == []
+    assert names.index("border") < names.index("甲") and _flaws(made["found"]) == []
     assert next(it for it in items if it.get("text") == "+")["sizePt"] == 14
 
 
@@ -1193,7 +1204,7 @@ def test_a_drop_then_a_too_long_plan_gets_a_last_try(monkeypatch):
         return model(**kw)
 
     monkeypatch.setattr(cp, "_CALL", call)
-    assert cp.ask_vector_edits(ASK, _canvas())["drawing"]["found"] == []
+    assert _flaws(cp.ask_vector_edits(ASK, _canvas())["drawing"]["found"]) == []
     assert dp.BRIEFER in calls[2]
 
 
@@ -1203,6 +1214,7 @@ def test_a_drop_then_a_too_long_plan_gets_a_last_try(monkeypatch):
         {"kind": "repeat", "size_mm": 3, "cols": 8, "rows": 3, "gap_mm": [1, 1]},
         {"kind": "repeat", "size_mm": 3, "pack": 8, "heights": [3, 5, 3]},
         {"kind": "repeat", "size_mm": 3, "pack": {"cols": 8, "heights": [3, 5, 3]}},
+        {"kind": "repeat", "cols": 8, "rows": 3, "item": {"kind": "shape", "size_mm": 3}},
         {"kind": "ellipse", "repeat": {"stack": {"cols": 6, "rows": 6, "layers": 2}}},
     ],
 )
@@ -1211,7 +1223,7 @@ def test_the_layout_words_may_be_written_one_level_up(said):
     said = {**said, "at": [50, 35]} if "cols" in said else said
     drawn, bad = _drawn(plan, {"堆": [said]})
     x, y, w, h = dp._extent(drawn["堆"])
-    assert bad == {} and w > 25 and h > 10
+    assert bad == {} and w > 25 and h > 9
 
 
 def test_labels_on_top_of_things_are_moved_to_a_free_place():
@@ -1234,7 +1246,7 @@ def test_a_long_legend_wraps_inside_the_frame():
     raw = {
         "size_mm": [100, 60],
         "parts": [{"name": "甲", "box": [10, 10, 80, 30]}],
-        "legend": [{"text": f"A rather long entry {k}", "role": "color2"} for k in range(6)],
+        "legend": [{"text": f"A rather long entry {k}", "role": "color3"} for k in range(6)],
     }
     plan = dp.check_plan(raw, PAGE)
     drawn, _ = _drawn(plan, {"甲": [_rect_item(10, 10, 80, 30)]})
@@ -1242,4 +1254,114 @@ def test_a_long_legend_wraps_inside_the_frame():
     items = [it for op in made["ops"] for it in op.get("items", [])]
     frame = next(it for it in items if it["kind"] == "frame")
     pill = next(it for it in items if it["name"] == "legend")
-    assert pill["size_mm"][0] <= frame["size_mm"][0] and made["found"] == []
+    assert pill["size_mm"][0] <= frame["size_mm"][0] and _flaws(made["found"]) == []
+
+
+# ------------------------------------------------------------------ 看得懂：叫得出名字、箭头说得出作用、图例对得上
+def _staged(**more):
+    return {
+        "size_mm": [160, 80],
+        "blocks": [
+            {"name": "一", "box": [5, 5, 60, 60], "heading": "1) Initial"},
+            {"name": "二", "box": [90, 5, 60, 60], "heading": "2) Loaded"},
+        ],
+        "parts": [
+            {
+                "name": "a1",
+                "block": "一",
+                "box": [10, 20, 40, 10],
+                "what": "Sleeper",
+                "role": "gray",
+            },
+            {
+                "name": "b1",
+                "block": "一",
+                "box": [10, 40, 40, 10],
+                "what": "Ballast",
+                "role": "color1",
+            },
+            {"name": "a2", "block": "二", "box": [95, 20, 40, 10], "like": "a1"},
+            {
+                "name": "b2",
+                "block": "二",
+                "box": [95, 40, 40, 10],
+                "what": "ballast",
+                "role": "color1",
+            },
+        ],
+        "links": [{"from": "一", "to": "二", "meaning": "flow"}],
+        **more,
+    }
+
+
+def test_everything_gets_a_name_the_first_time_it_appears():
+    plan = dp.check_plan(_staged(), PAGE)
+    assert [p.get("label") for p in plan["parts"]] == ["Sleeper", "Ballast", None, None]
+
+
+def test_a_repeated_thing_keeps_its_colour():
+    plan = dp.check_plan(_staged(), PAGE)
+    assert plan["parts"][2]["role"] == plan["parts"][0]["role"]
+
+
+def test_words_already_in_a_heading_are_not_said_twice():
+    raw = _staged(notes=[{"text": "Initial", "at": [30, 10]}, {"text": "+", "at": [30, 35]}])
+    raw["links"][0]["label"] = "Loaded"
+    plan = dp.check_plan(raw, PAGE)
+    assert [n["text"] for n in plan["notes"]] == ["+"] and "label" not in plan["links"][0]
+
+
+def _all_drawn(plan):
+    raw = {p["name"]: [_rect_item(*p["box"])] for p in plan["parts"] if "like" not in p}
+    return dp.check_block({"parts": raw}, plan, list(raw), _bench())[0]
+
+
+def test_an_unexplained_step_is_pointed_out_and_can_be_named_later():
+    plan = dp.check_plan(_staged(), PAGE)
+    found = dp.assemble(plan, _all_drawn(plan), _bench())["found"]
+    assert [(f["kind"], f["item"]) for f in found] == [("unnamed", "一→二")]
+    better = dp.moved_plan(plan, None, None, {"一→二": "Wheel load", "a1": ""})
+    assert better["links"][0]["label"] == "Wheel load" and "label" not in better["parts"][0]
+    assert dp.unhandled(plan, found, "zh-CN") == []  # 只请模型补，不去打扰用户
+
+
+def test_the_legend_shows_things_the_way_they_are_drawn():
+    legend = [
+        {"text": "Tie", "role": "gray"},
+        {"text": "Grains", "role": "color1"},
+        {"text": "Not there", "role": "color5"},
+    ]
+    plan = dp.check_plan(_staged(legend=legend), PAGE)
+    drawn = _all_drawn(plan)
+    drawn["b1"] = dp.check_block(
+        {"parts": {"b1": [_ball(3, "color1", pack=10, heights=[2])]}}, plan, ["b1"], _bench()
+    )[0]["b1"]
+    got = {g["text"]: it.get("shape", "ball") for g, it in dp._swatches(plan, drawn)}
+    assert got == {"Tie": "rect", "Grains": "ball"}
+
+
+def test_only_drawing_from_the_list_skips_thinking(monkeypatch):
+    model = Model(monkeypatch)
+    seen = []
+
+    def call(**kw):
+        seen.append(("<draw>" in kw["user"], kw["conn"].get("think")))
+        return model(**kw)
+
+    monkeypatch.setattr(cp, "_CALL", call)
+    cp.ask_vector_edits(ASK, _canvas())
+    assert seen[0] == (False, None) and set(seen[1:]) == {(True, False)}
+
+
+def test_the_switch_is_only_sent_where_it_is_known_to_work():
+    from tavotto.engine import ai_structured
+
+    go = {"base_url": "https://opencode.ai/inference/go/anthropic", "wire": "anthropic"}
+    known = {**go, "model": "deepseek-v4.1-flash", "think": False}
+    assert ai_structured._effort_kwargs(known, None) == {"thinking": "off"}
+    for other in (
+        {**known, "model": "glm-5"},
+        {**known, "base_url": "https://api.anthropic.com"},
+        {**known, "think": None},
+    ):
+        assert ai_structured._effort_kwargs(other, None) == {}
