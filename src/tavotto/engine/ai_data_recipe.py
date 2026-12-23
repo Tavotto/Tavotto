@@ -515,7 +515,7 @@ FAMILIES: dict[str, FamilySpec] = {
             y_types=("num",),
             y_min=3,
             y_max=3,
-            marks=("errorbar", "points", "hline_summary"),
+            marks=("errorbar", "points"),
             primary=("errorbar",),
             group=False,
             facet=False,
@@ -583,10 +583,11 @@ RENDERABLE: tuple[str, ...] = (
     "composition",
     "paired",
     "matrix",
+    "interval",
 )
 #: 只由规则写的族（ADR 0178 修订 2026-12-15）：热图只作规则给的备选，模型写的这一族的配方在解析时丢掉（`ai_data_model`），
 #: 告诉模型「哪些族能画」时也不列它（`family_eligibility` 的 `renderable`）
-RULE_ONLY_FAMILIES = frozenset({"matrix"})
+RULE_ONLY_FAMILIES = frozenset({"matrix", "interval"})
 
 
 def renderable(family: str) -> bool:
@@ -1461,6 +1462,32 @@ def heatmap_columns(values: adf.DataSummary | None) -> tuple[str, tuple[str, ...
     if len({u for u in (_unit_of(c, s) for c in nums) if u}) > 1:
         return None
     return text[0], tuple(nums)
+
+
+#: 森林图最多几行（再多一张图里看不清）
+MAX_INTERVAL_ROWS = 40
+
+
+def interval_columns(
+    values: adf.DataSummary | None,
+) -> tuple[str, tuple[str, str, str]] | None:
+    """每行一个对象、已有估计值与置信区间 → `(名字列, (估计值, 下限, 上限))`；认不准 = None。名字判据见 `conventions.interval_names`，
+    另要求：小表、第一个文字列每行一个不同的名字、2–`MAX_INTERVAL_ROWS` 行、三列每格都是有限的数且 下限 ≤ 估计值 ≤ 上限。"""
+    s = values
+    if s is None or s.large is not None or not 2 <= len(s.rows) <= MAX_INTERVAL_ROWS:
+        return None
+    text = [c for c in s.columns if s.per_column[c].kind == "text"]
+    found = conventions.interval_names([c for c in s.columns if s.per_column[c].kind == "numeric"])
+    if not text or found is None:
+        return None
+    v = _Values(s)
+    names = [c.strip() for c in v.cells(text[0])]
+    if any(not n for n in names) or len(set(names)) != len(names):
+        return None
+    for e, lo, hi in zip(*(v.nums(c) for c in found)):
+        if any(a is None or not math.isfinite(a) for a in (e, lo, hi)) or not lo <= e <= hi:
+            return None
+    return text[0], found
 
 
 #: 方阵热图的两种（`FigureRecipe.matrix_kind`）
@@ -3550,6 +3577,7 @@ CANDIDATE_CODES = (
     "heatmap",
     "heatmap_corr",  # 方阵热图（ADR 0178 修订 2026-12-17）：相关系数矩阵
     "heatmap_square",  # 其他方阵
+    "forest",  # 每行一个估计值 + 现成的置信区间（`interval_columns`）：森林图，排最前
 )
 #: 备选为空时的原因码（`Candidates.reasons`；备选被护栏剔除的原因另在 `dropped` 里，用 `REJECTIONS` 的码）
 NOTHING_REASONS = (
@@ -5241,6 +5269,15 @@ def _field_candidates(
 
 def convention_of(recipe: FigureRecipe, values: adf.DataSummary | None) -> str | None:
     """这份配方该按哪条领域惯例画（`ai_data_conventions`）；没有 = None。横轴、纵轴已经定下，这里只看它们的名字与取值。"""
+    if values is not None and recipe.family == "interval" and len(recipe.y) == 3:
+        v = _Values(values)
+        lows = v.nums(recipe.y[1])
+        own = [
+            conventions.null_column(c, v.nums(c), lows)
+            for c in values.columns
+            if c not in recipe.y and values.per_column[c].kind == "numeric"
+        ]
+        return next((k for k in own if k), None) or conventions.null_value(recipe.y[0], lows)
     if values is None or recipe.family != "trend" or recipe.stack or recipe.x is None:
         return None
     x, ys = recipe.x, recipe.y
@@ -5293,6 +5330,8 @@ def default_candidates(
         cells=cells,
     )
     if isinstance(out, Candidates) and out.items:
+        if not cells:
+            out = _with_forest(profile, out, confirmed, hint, values, dict(picks or {}))
         out = _with_conventions(out, values)
     if isinstance(out, Candidates) and out.items and not cells:
         return _with_heatmap(profile, out, confirmed, hint, values, dict(picks or {}))
@@ -5304,6 +5343,68 @@ def default_candidates(
     ):
         return _square_heatmap(profile, out, confirmed, values, dict(picks or {}))
     return out
+
+
+def _with_forest(
+    profile: adf.FolderProfile,
+    cands: Candidates,
+    confirmed: Confirmed,
+    hint: str | None,
+    values: adf.DataSummary | None,
+    picks: dict,
+) -> Candidates:
+    """表里已有估计值与置信区间（`interval_columns`）：森林图排第一，其余画法照旧在后。右栏选了或话里点名了别的列、或过不了校验 = 原样返回。"""
+    found = interval_columns(values)
+    if found is None or confirmed.design in ("paired", "repeated"):
+        return cands
+    name, cols = found
+    said = _hint_picks(values, hint, picks)
+    # 话里直接点名的数值列（`_hint_picks` 不一定落成横轴 / 纵轴）：点了森林图画不到的列 = 照他说的画
+    named = {
+        c
+        for c in adf._mentioned(hint or "", values.columns)
+        if numeric_like(values.per_column[c]) and not conventions.null_column(c, [0.0], [-1.0])
+    }
+    if named - set(cols):
+        return cands
+    y = said.get("y")
+    if "y" not in picks and isinstance(y, list) and set(y) <= set(cols):
+        said = {**said, "y": None}
+    # 话里说「估计值放横轴」正是森林图的画法
+    if "x" not in picks and said.get("x") == cols[0] and said.get("y") in (None, cols[0]):
+        said = {**said, "x": None}
+    picks, y = said, said.get("y")
+    if isinstance(y, list) and cols[0] in y and set(y) <= set(cols):
+        picks = {**picks, "y": None}
+    elif y == cols[0]:
+        picks = {**picks, "y": None}
+    if not _heatmap_picks_ok(picks, name, cols):
+        return cands
+    entry = next(
+        (
+            t
+            for t in profile.tables
+            if t.path == cands.table
+            and t.sheet == cands.sheet
+            and getattr(t, "merge", None) is None
+        ),
+        None,
+    )
+    if entry is None:
+        return cands
+    layers = [("errorbar", "none", "main"), ("points", "none", "overlay")]
+    rec = _recipe(entry, "forest", "interval", layers, list(cols), x=name)
+    if validate_recipe(
+        profile,
+        replace(rec, convention=convention_of(rec, values)),
+        confirmed=confirmed,
+        values=values,
+    ):
+        return cands
+    # 没画估计值的备选（拿权重、参考值这些附带的列画的）不留；右栏写的横轴 / 纵轴跟着森林图走
+    rest = [c for c in cands.items if cols[0] in c.recipe.y]
+    roles = cands.roles and {**cands.roles, "x": name, "y": [cols[0]], "group": None}
+    return replace(cands, items=(Candidate("forest", rec), *rest)[:MAX_CANDIDATES], roles=roles)
 
 
 def _square_heatmap(
@@ -5364,6 +5465,9 @@ def _with_heatmap(
     found = heatmap_columns(values)
     if (
         found is None
+        or any(
+            c.recipe.family == "interval" for c in cands.items
+        )  # 估计值与上下限不是同一种量的样本
         # 只有确认成配对 / 重复测量才不给（那是同一对象的前后，热图读不出配对）；确认「彼此独立」不影响（Codex #2963）
         or confirmed.design in ("paired", "repeated")
         or any(c.recipe.family == "matrix" for c in cands.items)

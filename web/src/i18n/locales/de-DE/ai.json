@@ -748,6 +748,10 @@
         "title": "Heatmap",
         "why": "Zeilen und Spalten sind dieselben Elemente; die Farbe jeder Zelle zeigt den Wert zwischen ihnen."
       },
+      "forest": {
+        "title": "Forest-Plot",
+        "why": "Jede Zeile steht für ein Element; das Quadrat zeigt den Schätzwert, die Linie das in der Tabelle angegebene Konfidenzintervall."
+      },
       "hist": {
         "title": "Histogramm",
         "why": "Zeigt, wo sich die Werte häufen und wie weit sie streuen."
