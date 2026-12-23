@@ -10,6 +10,7 @@ import {
 } from '@/lib/api'
 import { exportLocationDisplay } from '@/lib/exportLocation'
 import { checkAgentAdditions } from '@/lib/agentMerge'
+import { discoverAgentPlans } from '@/store/agentPlanDiscovery'
 import { markExportedWhileUnsaved } from '@/components/ai/exportNotes'
 import { hintAiRev, setAiRenameRebinder, setAiSettledNotifier, useAiStore, type DonePayload } from '@/store/aiStore'
 import { rebindRenamedIdentities } from '@/store/aiRenameRebind'
@@ -319,6 +320,8 @@ export function handleServerEvent(ev: ServerEvent) {
       hintAiRev(ev.rev)
       if (!handled) break
       announceAiDone(ev)
+      // 任务收尾时内置助手可能刚存了一张建议卡：立刻问一次，不等下一轮
+      void discoverAgentPlans()
       // 助手改了排版：不等回到前台 / 定时那一轮，现在就并进画布
       if (ev.task?.layout_written) void checkAgentAdditions()
       // 导出的是磁盘上那份：这一刻还有没保存的改动，就在结果下面说明
@@ -394,6 +397,11 @@ function announceAiDone(ev: DonePayload) {
     setStatus(msg('status.aiExported', { dir }, 'ai'), 'done')
     return
   }
+  // 只改了运行参数：同上，不能说成「没有改动」
+  if (!ev.changed && ev.task?.run_settings_written && ev.status === 'done' && outcome !== 'partial') {
+    setStatus(msg('status.aiRunSettingsChanged', undefined, 'ai'), 'done')
+    return
+  }
   const taskKey =
     ev.status === 'done' && ev.changed && outcome === 'completed'
       ? 'status.aiTaskVerified'
@@ -401,7 +409,7 @@ function announceAiDone(ev: DonePayload) {
         ? 'status.aiTaskPartial'
         : ev.status === 'done' && ev.changed && outcome === 'failed'
           ? 'status.aiTaskFailedChanged'
-          : ev.status === 'failed' && !ev.changed && outcome === 'failed' && !ev.task?.layout_written && !ev.task?.exports?.length
+          : ev.status === 'failed' && !ev.changed && outcome === 'failed' && !ev.task?.layout_written && !ev.task?.exports?.length && !ev.task?.run_settings_written
             ? 'status.aiTaskRejected'
             : null
   if (taskKey) {

@@ -1216,6 +1216,7 @@ export default interface Resources {
         "changed": "有改动",
         "exported": "导出了文件",
         "layoutChanged": "修改了排版",
+        "runSettingsChanged": "修改了运行参数",
         "unchanged": "没有改动"
       },
       "title": "任务历史",
@@ -1378,6 +1379,7 @@ export default interface Resources {
       "doneExported": "已完成，导出了文件",
       "doneLayout": "已完成，修改了排版",
       "doneNoChange": "已完成，脚本没有变化",
+      "doneRunSettings": "已完成，修改了运行参数",
       "restoredNote": "已接回仍在运行的任务；此前的输出不再显示，结束后会更新结果。",
       "reverted": "已回滚，脚本已恢复到修改前。",
       "revertedStatus": "已回滚助手的修改，正在重建图…",
@@ -1418,6 +1420,7 @@ export default interface Resources {
       "aiFailed": "AI 任务失败",
       "aiLayoutChanged": "助手已完成，排版已修改",
       "aiNoChange": "助手已完成，脚本没有改动",
+      "aiRunSettingsChanged": "已完成，修改了运行参数",
       "aiSuperseded": "这条指令已被改写后的新指令取代，不会再执行。",
       "aiTaskFailedChanged": "助手已修改脚本，但核对没通过，可以回滚",
       "aiTaskPartial": "助手已修改脚本，部分检查没能完成",
