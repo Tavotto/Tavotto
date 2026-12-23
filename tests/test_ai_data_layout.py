@@ -174,6 +174,7 @@ def test_a_title_above_a_single_column_is_not_its_name(tmp_path):
         [0.5, N, 0, 0.25, N, "ID", "Growth"],
     ]
     rows += [[i + 0.5, N, i, i + 0.25, N, i, i + 0.75] for i in range(1, 8)]
+    rows += [[i + 0.5] for i in range(8, 60)]  # 单列那块长得多，才是另一张表
     path = book(tmp_path, rows)
     out = L.table_layout(path, None, None, "tp")
     assert not out["reading"]["ok"]  # 整张表读不成，才逐块读
@@ -181,13 +182,12 @@ def test_a_title_above_a_single_column_is_not_its_name(tmp_path):
     assert (one["title"], one["reading"]["columns"], one["reading"]["rows"]) == (
         "Figure 6B",
         ["Density"],
-        8,
+        60,
     )
-    from tavotto.engine import ai_data_figure as adf  # noqa: PLC0415
+    from tests.test_ai_data_prepare_omission import run_call  # noqa: PLC0415
 
-    scope = {"tp": adf, "path": str(path)}
-    exec(one["reading"]["read_with"], scope)
-    assert scope["header"] == ["Density"] and scope["rows"][0] == ["0.5"]
+    header, got = run_call(path, one["reading"]["read_with"], tmp_path)
+    assert header == ["Density"] and got[0] == ["0.5"]
 
 
 def test_a_fragment_inside_a_table_is_not_a_second_table(tmp_path):
