@@ -352,7 +352,13 @@ def test_curved_arrowhead_is_checked_along_the_curve_not_the_chord():
     ],
 )
 def test_anchor_on_the_batch_name_follows_a_repeat_of_one(item):
-    ring = {"kind": "shape", "name": "ring", "shape": "ellipse", "size_mm": [20, 20], "at": _at("f")}
+    ring = {
+        "kind": "shape",
+        "name": "ring",
+        "shape": "ellipse",
+        "size_mm": [20, 20],
+        "at": _at("f"),
+    }
     arrow = {
         "kind": "arrow",
         "name": "all",
