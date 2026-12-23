@@ -6797,11 +6797,11 @@ export default interface Resources {
         "restore": "恢复缺省",
         "roles": {
           "accent": "强调",
-          "membrane": "膜",
-          "membrane_protein": "膜蛋白",
-          "nucleic": "核酸",
-          "organelle": "细胞器",
-          "soluble": "可溶分子"
+          "membrane": "颜色 1",
+          "membrane_protein": "颜色 2",
+          "nucleic": "颜色 4",
+          "organelle": "颜色 5",
+          "soluble": "颜色 3"
         },
         "sameAsArrow": "线宽与箭头相同",
         "strokeArrow": "箭头与强调箭头的线宽（pt）",
