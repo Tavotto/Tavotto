@@ -29,6 +29,9 @@ import { dragRegionProps, isDesktop, TRAFFIC_LIGHTS_INSET, WINDOW_CONTROLS_INSET
 import { keyOf } from '@/lib/keymap'
 import { foreignProjectLabel } from '@/lib/projectLabel'
 import { currentProjectId } from '@/lib/session'
+import { useSelectionStore } from '@/store/selectionStore'
+import { showOriginPageReference } from '@/store/originPageReference'
+import type { PanelObject } from '@/types/document'
 import { bindingForProject } from '@/lib/projectFile'
 import { useProjectStore } from '@/store/projectStore'
 import { useAssetStore } from '@/store/assetStore'
@@ -43,6 +46,7 @@ import { allEditable, pendingCount } from '@/lib/readinessText'
 import { scopeReadiness } from '@/lib/figureGroup'
 import {
   discardLocalCopy,
+  captureDocumentPreviewOwner,
   dismissDocNotice,
   isProjectConflictActive,
   isProjectNoticeActive,
@@ -55,7 +59,7 @@ import { KeepVersionButton, keepVersionFromMenu, useKeepVersionButtonShown } fro
 import { startRelocate } from '@/store/projectRelocate'
 import { useOnboardingStore } from '@/store/onboardingStore'
 import { checkNewerBuild } from '@/store/failureExit'
-import { feedbackAction } from '@/lib/canvasFileIntake'
+import { feedbackAction, importAndPlace, reportImageResult } from '@/lib/canvasFileIntake'
 import { useDiagSendStore } from '@/store/diagSendStore'
 import { exportPackage, openPackageWithRetry } from '@/store/packageActions'
 import { useUiStore } from '@/store/uiStore'
@@ -163,6 +167,41 @@ export function TopBar() {
       </header>
     </TopBarSqueezeContext.Provider>
   )
+}
+
+function CompareOriginPageItem() {
+  const { t } = useTranslation('workspace')
+  const objects = useDocumentStore(s => s.doc.objects)
+  const ids = useSelectionStore(s => s.ids)
+  const editingId = useUiStore(s => s.elementPanelId)
+  const candidates = objects.filter((o): o is PanelObject =>
+    o.type === 'panel' && !!o.originProject &&
+    (editingId ? o.id === editingId : !ids.length || ids.includes(o.id)))
+  const panel = candidates.length === 1 && (editingId || ids.length <= 1) ? candidates[0] : null
+  if (!panel) return null
+  return (
+    <MenuItem data-compare-origin-page onSelect={() => {
+      const owner = captureDocumentPreviewOwner()
+      if (owner.still() && panel.originProject) showOriginPageReference({
+        kind: 'comparison', panelId: panel.id, source: panel.originProject, owner,
+      })
+    }}>{t('topbar.compareOriginPage')}</MenuItem>
+  )
+}
+
+function openOriginGraph() {
+  const input = document.createElement('input')
+  input.type = 'file'
+  input.accept = '.opju'
+  const project = currentProjectId()
+  const canvasId = useDocumentStore.getState().activeCanvasId
+  input.onchange = async () => {
+    const file = input.files?.[0]
+    if (file && currentProjectId() === project && useDocumentStore.getState().activeCanvasId === canvasId) {
+      reportImageResult(await importAndPlace([file], { canvasId }))
+    }
+  }
+  input.click()
 }
 
 /**
@@ -856,6 +895,10 @@ export function DocumentMenu() {
   const documentId = useDocumentStore((s) => s.documentId)
   const recentDocs = useDocumentStore((s) => s.recentDocs)
   const hasMultipleCanvases = useDocumentStore((s) => s.canvases.length > 1)
+  const hasOriginProject = useDocumentStore((s) => s.canvases.some(canvas => {
+    const objects = canvas.id === s.activeCanvasId ? s.doc.objects : canvas.objects
+    return objects.some(o => o.type === 'panel' && !!o.originProject)
+  }))
   const projectFile = useActiveProjectFile()
   // 「始终保存」时文档名旁没有「项目里那份落后」的空心环（ADR 0211 第二期 PR 3）；只有应急回退才保留
   const alwaysSavedUi = useProjectStore((s) => !!s.project?.open && s.project.autosave_into_project === true)
@@ -967,7 +1010,14 @@ export function DocumentMenu() {
       <MenuItem data-open-document onSelect={() => useUiStore.getState().setLayoutOpen(true, 'load')}>
         {t('topbar.openDocument')}
       </MenuItem>
+      <MenuItem onSelect={openOriginGraph}>{t('topbar.openOriginGraph')}</MenuItem>
+      <CompareOriginPageItem />
       <MenuItem onSelect={() => void exportPackage()}>{t('topbar.exportPackage')}</MenuItem>
+      {hasOriginProject && (
+        <MenuItem data-export-origin-package onSelect={() => void exportPackage('origin-project')}>
+          {t('topbar.exportOriginPackage')}
+        </MenuItem>
+      )}
       {hasMultipleCanvases && (
         <>
           <MenuItem onSelect={() => void exportPackage('canvas')}>{t('topbar.exportCanvasPackage')}</MenuItem>

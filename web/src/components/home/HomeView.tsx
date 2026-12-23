@@ -93,6 +93,7 @@ export function HomeView({
   variant,
   error,
   busyPath,
+  dataOpening = false,
   openPath,
   onShowAll,
   onOpenData,
@@ -101,6 +102,8 @@ export function HomeView({
   variant: HomeVariant
   error: string | null
   busyPath: string | null
+  /** 数据入口选的文件夹正在打开 */
+  dataOpening?: boolean
   /** 打开一个项目目录；成功回 true（失败的话错误已经摆在这一屏上） */
   openPath: (path: string, entry?: ProjectEntry) => Promise<boolean>
   onShowAll: () => void
@@ -201,9 +204,15 @@ export function HomeView({
           {...dragRegionProps('self')}
         >
           {variant === 'newcomer' ? (
-            <Newcomer importer={importer} dragging={dragging} onOpenData={taf ? onOpenData : undefined} />
+            <Newcomer importer={importer} dragging={dragging} dataOpening={dataOpening} onOpenData={taf ? onOpenData : undefined} />
           ) : taf && onOpenData ? (
-            <ReturningWithData importer={importer} dragging={dragging} onOpenData={onOpenData} showSample={!hasRecent} />
+            <ReturningWithData
+              importer={importer}
+              dragging={dragging}
+              dataOpening={dataOpening}
+              onOpenData={onOpenData}
+              showSample={!hasRecent}
+            />
           ) : (
             <Returning importer={importer} dragging={dragging} openPath={openPath} />
           )}
@@ -248,8 +257,14 @@ type Importer = ReturnType<typeof useScriptImport>
  * 多拖了几个说一句只开了哪个。拿不到路径的宿主（浏览器、Linux、旧 WebView2）退回选择器并说清是
  * 哪个文件。同一次放下两条路都会到，谁先谁后不定，由 `createDropArbiter` 仲裁。
  */
-function useScriptImport(openPath: (path: string, entry?: ProjectEntry) => Promise<boolean>) {
+function useScriptImport(open: (path: string, entry?: ProjectEntry) => Promise<boolean>) {
   const { t } = useTranslation('project')
+  /** 这条导入路正在打开项目（主页只让导入入口说「打开中」，最近项目卡自己认 `busyPath`） */
+  const [opening, setOpening] = useState(false)
+  const openPath = (path: string, entry?: ProjectEntry) => {
+    setOpening(true)
+    return open(path, entry).finally(() => setOpening(false))
+  }
   const [browsing, setBrowsing] = useState(false)
   /**
    * 浏览器拖入 R / MATLAB 脚本拿不到路径：记下文件名与语言，等用户在目录浏览器里选好文件夹后走 `openForeign`。
@@ -477,7 +492,7 @@ function useScriptImport(openPath: (path: string, entry?: ProjectEntry) => Promi
       }}
     />
   )
-  return { start, drop, native: native === true, noticeView, dialogs }
+  return { start, drop, native: native === true, opening, noticeView, dialogs }
 }
 
 /** 页面的 drop 到了、壳的系统拖放事件还没到：最多等这么久再降级（IPC 通常几毫秒） */
@@ -544,11 +559,13 @@ function DropZone({ importer, dragging }: { importer: Importer; dragging: boolea
         data-home-import
         data-dragging={dragging || undefined}
         disabled={switching}
+        aria-busy={importer.opening || undefined}
         onClick={importer.start}
         aria-describedby="home-dropzone-hint"
         className={cn(
           'flex w-full flex-col items-center rounded-lg px-6 py-(--home-dz-pad)',
-          'disabled:cursor-not-allowed disabled:opacity-40',
+          // 正在打开的那张不变淡：变淡读起来像「被禁用了」
+          importer.opening ? 'disabled:cursor-progress' : 'disabled:cursor-not-allowed disabled:opacity-40',
           dropZoneClass(dragging),
         )}
       >
@@ -558,7 +575,7 @@ function DropZone({ importer, dragging }: { importer: Importer; dragging: boolea
           <Sketch name="drop" className="block" />
         </span>
         <span className="type-heading mt-4">
-          {dragging ? t('home.returning.dropRelease') : t('home.returning.dropTitle')}
+          {importer.opening ? t('picker.opening') : dragging ? t('home.returning.dropRelease') : t('home.returning.dropTitle')}
         </span>
         <span id="home-dropzone-hint" className="mt-2 flex flex-wrap items-center justify-center gap-x-1.5 text-base text-ink-2">
           {/* 拿得到真实路径（macOS 桌面壳）才说「点击选择 · 格式」；否则如实说还要再选一次 */}
@@ -575,7 +592,17 @@ function DropZone({ importer, dragging }: { importer: Importer; dragging: boolea
 
 /* --------------------------------- 新手版 ---------------------------------- */
 
-function Newcomer({ importer, dragging, onOpenData }: { importer: Importer; dragging: boolean; onOpenData?: () => void }) {
+function Newcomer({
+  importer,
+  dragging,
+  dataOpening,
+  onOpenData,
+}: {
+  importer: Importer
+  dragging: boolean
+  dataOpening: boolean
+  onOpenData?: () => void
+}) {
   const { t } = useTranslation('project')
   const entry = useOnboardingStore((s) => tutorialEntry(s.status))
   const switching = useProjectStore((s) => s.switching)
@@ -589,7 +616,7 @@ function Newcomer({ importer, dragging, onOpenData }: { importer: Importer; drag
               <Wordmark />
             </h1>
           </header>
-          <EntryCards importer={importer} dragging={dragging} onOpenData={onOpenData} />
+          <EntryCards importer={importer} dragging={dragging} dataOpening={dataOpening} onOpenData={onOpenData} />
         </>
       ) : (
         <>
@@ -691,11 +718,13 @@ function Returning({
 function ReturningWithData({
   importer,
   dragging,
+  dataOpening,
   onOpenData,
   showSample,
 }: {
   importer: Importer
   dragging: boolean
+  dataOpening: boolean
   onOpenData: () => void
   showSample: boolean
 }) {
@@ -706,7 +735,7 @@ function ReturningWithData({
           <Wordmark />
         </h1>
       </header>
-      <EntryCards importer={importer} dragging={dragging} onOpenData={onOpenData} />
+      <EntryCards importer={importer} dragging={dragging} dataOpening={dataOpening} onOpenData={onOpenData} />
       {importer.noticeView}
       {showSample && <SampleLink />}
     </>
@@ -717,21 +746,36 @@ function ReturningWithData({
  * 双入口：原来那张大拖放卡拆成并排两张，结构、内边距、线稿盒（96×72）完全一致，整卡可点，没有主按钮。
  * 左卡只做点击（选一个数据文件夹），**不收拖入**——整页的拖放处理照旧只认脚本 / 项目文件夹；右卡就是原来的拖放区（拖入态只画在右卡）。
  */
-function EntryCards({ importer, dragging, onOpenData }: { importer: Importer; dragging: boolean; onOpenData: () => void }) {
+function EntryCards({
+  importer,
+  dragging,
+  dataOpening,
+  onOpenData,
+}: {
+  importer: Importer
+  dragging: boolean
+  dataOpening: boolean
+  onOpenData: () => void
+}) {
   const { t } = useTranslation('project')
   const switching = useProjectStore((s) => s.switching)
-  const body = 'flex w-full flex-col items-center rounded-lg px-5 py-(--home-dz-pad) disabled:cursor-not-allowed disabled:opacity-40'
+  // 正在打开的那张不变淡、标题换成「打开中」；另一张照常变淡
+  const body = (opening: boolean) =>
+    cn(
+      'flex w-full flex-col items-center rounded-lg px-5 py-(--home-dz-pad)',
+      opening ? 'disabled:cursor-progress' : 'disabled:cursor-not-allowed disabled:opacity-40',
+    )
   const art = 'flex h-18 w-24 items-center justify-center'
   // 右卡是拖放区：拖着文件时的点阵聚拢层与单入口版（`DropZone`）同一个组件，左卡不收拖入、不挂
   const scriptRef = useRef<HTMLButtonElement>(null)
   return (
     <div className="mx-auto grid w-full max-w-[720px] grid-cols-1 gap-3 min-[560px]:grid-cols-2">
       <Card interactive={!switching} padding="none">
-        <button type="button" data-home-entry="data" disabled={switching} onClick={onOpenData} aria-describedby="home-entry-data-hint" className={cn(body, dropZoneClass(false))}>
+        <button type="button" data-home-entry="data" disabled={switching} aria-busy={dataOpening || undefined} onClick={onOpenData} aria-describedby="home-entry-data-hint" className={cn(body(dataOpening), dropZoneClass(false))}>
           <span aria-hidden className={cn(art, 'text-ink-faint')}>
             <Sketch name="sheet" className="block" />
           </span>
-          <span className="type-heading mt-4">{t('home.entry.dataTitle')}</span>
+          <span className="type-heading mt-4">{dataOpening ? t('picker.opening') : t('home.entry.dataTitle')}</span>
           <span id="home-entry-data-hint" className="mt-2 text-base text-ink-2">
             {t('home.entry.dataHint')}
           </span>
@@ -745,15 +789,18 @@ function EntryCards({ importer, dragging, onOpenData }: { importer: Importer; dr
           data-home-entry="script"
           data-dragging={dragging || undefined}
           disabled={switching}
+          aria-busy={importer.opening || undefined}
           onClick={importer.start}
           aria-describedby="home-entry-script-hint"
-          className={cn(body, dropZoneClass(dragging))}
+          className={cn(body(importer.opening), dropZoneClass(dragging))}
         >
           <DotDropField hostRef={scriptRef} dragging={dragging} />
           <span aria-hidden className={cn(art, dragging ? 'text-ink-3' : 'text-ink-faint')}>
             <Sketch name="drop" className="block" />
           </span>
-          <span className="type-heading mt-4">{dragging ? t('home.returning.dropRelease') : t('home.entry.scriptTitle')}</span>
+          <span className="type-heading mt-4">
+            {importer.opening ? t('picker.opening') : dragging ? t('home.returning.dropRelease') : t('home.entry.scriptTitle')}
+          </span>
           <span id="home-entry-script-hint" className="mt-2 text-base text-ink-2">
             {t(importer.native ? 'home.entry.scriptHint' : 'home.entry.scriptHintPicker')}
           </span>

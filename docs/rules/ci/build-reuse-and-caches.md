@@ -10,7 +10,7 @@ sheet: .github/AGENTS.md
 order: 90
 改到: 任何 `actions/cache` / setup-node / rust-cache、`cache-seed` job、artifact 传递、`scripts/ci/ci_baseline.py`
 主题: 构建复用与缓存（CI02）→ `build-reuse-and-caches.md`
-必守要点: 缓存是枚举（多一条就红）；字体仅归档、命中不跳校验；Tauri apt 只缓存 .deb；跨 job 数据边按 content_digest 核
+必守要点: 缓存是枚举（多一条就红）；字体仅归档、命中不跳校验；apt 只缓存 .deb；跨 job 数据边按 content_digest 核
 -->
 
 - **构建产物不跨 job 抽取、缓存按下载 / 编译分类（CI02，2026-09-16；字体归档补充见下）**：九种 recipe（web 应用 / MCP 画布 / 插件候选 / playground /
@@ -23,7 +23,7 @@ order: 90
   多一条 `actions/cache` 就红——先回文档改数字）。两条派工时的前提被日志推翻，改之前先读：Windows 腿「装浏览器」的 245s 里
   **203–226s 是 `--with-deps` 装 Media Foundation**，浏览器下载只 17–27s——所以 `windows-exe-smoke` 两片的
   `pnpm exec playwright install ${{ matrix.browsers }}` **不带 `--with-deps`**（实验，由 CI02 那个 PR 的 full-ci run 判，红则一行加回；
-  `posix-e2e` 的 `--with-deps chromium` 是 apt 真依赖，保留；两条整条命令都被合同钉着）。TypeScript 的类型检查只在
+  `posix-e2e` 的系统依赖是 apt 真依赖，保留（2026-12-22 起单独成步，见下面最后一条）；两条整条浏览器安装命令都被合同钉着）。TypeScript 的类型检查只在
   `frontend` 的 `pnpm build`（第一条命令 `tsc -b`）里，`web/tsconfig.json` 的 references **集合**（app / node / e2e）就是它的
   覆盖面——少一份没有红灯，只是那一类错误从此没有执行位置。数字、反证与下一步：
   `docs/implementation/ci-foundation/CI02_BUILD_REUSE.md`。
@@ -83,13 +83,28 @@ order: 90
   （由前一步写进 `APT_IMAGE_KEY`，runner 的这两个变量不在 `env` 上下文里）+ `hashFiles('scripts/ci/tauri-linux-apt-packages.txt')`；
   `restore-keys` 只回落到同一 `ImageOS`、`ImageVersion` 之前的前缀。包列表唯一出处是那个文本文件，ci.yml 不再点名包。
   三步（识别镜像 / 缓存 / 安装）两处逐字相同、只有 `if:` 不同；逻辑在 `scripts/ci/install_tauri_linux_deps.sh`：**精确命中**
-  （`cache-hit == 'true'`）→ `apt-get install --no-download ./*.deb`，不 update、不碰网络，装不上（镜像升级后版本冲突等）退回网络路径；
+  （`cache-hit == 'true'`）→ 把 apt 的索引目录指到一个空目录后 `apt-get install <缓存目录>/*.deb`，不 update、不碰网络（2026-12-22 前写的是 `--no-download`，apt 配本地 .deb 必报 `Pathname to install is not absolute`，命中路径从没成功过），装不上（镜像升级后版本冲突等）退回网络路径；
   **未命中** → 三个镜像（runner 默认 / archive.ubuntu.com / mirrors.edge.kernel.org）各给一份 180 s 总预算（update 与下载共用，3 × 180 s < 安装步的 12 分钟），`Acquire::Retries=3`、
   `Acquire::http(s)::Timeout=30`，先 `--download-only` 进缓存目录再 `--no-download` 安装，装完剪掉版本 != 已装版本的旧 .deb
   （restore-keys 带回的旧版本会让命中路径同包装两版）；安装步自己 `timeout-minutes: 12`，慢下载早失败，不吃满 job 的 20 分钟。
   **Tauri 镜像回退使用临时源配置副本**：runner 使用 `mirror+file:/etc/apt/apt-mirrors.txt` 时，将副本中的 URI 改为所选镜像；apt 更新、下载和安装均读同一副本，原 `/etc/apt` 和 `Signed-By` 不改，无法安全隔离则失败。
-  `posix-e2e` 的 `playwright install --with-deps` 自己 apt-get update，前面先跑 `scripts/ci/apt_use_reachable_mirror.sh`：依次探 InRelease，azure 不通时在 runner 全局源文件和 apt-mirrors.txt 中改主机到第一个可达镜像，保留签名；azure 通或全部不通时不改。
+  性能探针的 `playwright install --with-deps` 自己 apt-get update，前面先跑 `scripts/ci/apt_use_reachable_mirror.sh`：依次探 InRelease，azure 不通时在 runner 全局源文件和 apt-mirrors.txt 中改主机到第一个可达镜像，保留签名；azure 通或全部不通时不改。
   **缓存不是信任来源**：网络路径由 apt 按签名索引校验；PR / merge_group 读 push main 上 `cache-seed` 种的条目（默认分支作用域），
   精确键命中不再保存，所以不会像合并候选那样每个 ref 各 save 一份。合同：`tests/test_merge_queue_workflows.py::TestTauriAptCache`
   （两处逐字相同 / key / 超时 / 脚本桩跑三条路径）与 `TestBuildReuseAndCaches` 的枚举。**验法**：首次运行 miss 并保存；
   第二次起日志出现 `Cache restored from key: tauri-apt-debs-v1-…` 且安装步输出「已用缓存的 N 个 .deb 装好，未访问网络」。
+
+- **posix-e2e 的系统依赖与浏览器单独计时，.deb 同样缓存（2026-12-22）**：原先 `pnpm install`、`playwright install --with-deps`
+  和测试挤在一步的 35 分钟里；合并组 run 51063249771 的 `posix-e2e (5/5)` 从 Ubuntu 源以 18 kB/s 下 22.7 MB 花了 21 分钟，
+  测试跑了 10 分钟、81 条全过仍判超时，踢掉了无关 PR。抽 45 个 job 的日志：这一段中位约 32 秒，另有 2 次约 6 分钟。
+  现在是单独的几步：`装 web 依赖`（3 分钟）→ 列包（2）→ 缓存 → `装 Playwright 的系统依赖`（12）→
+  `装 Playwright 的浏览器`（7）→ 测试步（仍是 35，里面不许装任何东西）；job 级 45 → 65，只为装得下各步最坏和。
+  **依赖一个不少**：包清单由 `scripts/ci/playwright_linux_deps_list.sh` 现场向当前版本的 Playwright 要（桩 `sudo` 截下它本要执行的
+  `apt-get install`，认不出就红），仓库里不手抄。字体包（wqy-zenhei、ipafont、unifont、freefont、loma）在托管镜像上本来没有，
+  中文界面与 matplotlib 的字体回退都会用到，删了渲染会变。装包复用 `scripts/ci/install_tauri_linux_deps.sh`（第二个参数给清单），
+  限时换镜像同上；缓存命中后另用 `dpkg-query` 核清单里每个包都装上了，缺一个就退回网络路径。浏览器下载用
+  `scripts/ci/retry_download.sh`（每次 120 秒、3 次），只许包 `playwright install`，绝不包测试；装不成就红并写明是安装失败。
+  `actions/cache` 枚举再多 **2 个** step（`posix-e2e`、`cache-seed` 的 ubuntu·`workerd` 腿），path
+  `${{ runner.temp }}/playwright-apt-debs/*.deb`，key = `playwright-apt-debs-v1-` + `ImageOS-ImageVersion` + 清单哈希，
+  回落到同一镜像版本的前缀；由 push main 的 `cache-seed` 种。合同 `TestPosixE2EInstall` 与缓存枚举。
+  **验法**：合入后第一次 push main 种下之后，下一个 merge_group 的安装步应输出「已用缓存的 N 个 .deb 装好，未访问网络」。

@@ -12,11 +12,11 @@ python scripts/dev/startup_models/check.py /path/to/tla2tools.jar /tmp/tavotto-m
 
 每组条件写出 `case.cfg` 和 `result.log`。根目录 `results.json` 记录源码、配置和工具摘要，另有判定、退出码、生成状态数和去重状态数。在 PR 上，`sha` 是实际受检的合并提交，`pr_head` 是待合入的分支提交。单独运行时缺少的标识保留为空。用一个 TLC 线程检查全部可达状态，每组最多运行 120 秒。解析失败、超时、状态数为零、负对照没有找到指定违例或候选模型出现错误都不能通过。
 
-以下数字来自 2026-12-21（`WriteBack` 为 2026-12-22），macOS arm64，OpenJDK 21.0.8，TLC 1.8.0。各行仅列 `candidate` 配置。另有正常启动、失联、断连及故意去掉保护的对照。共 395 组，其中 44 组应通过，312 组应违反指定不变量，39 组应违反指定时序性质。
+以下数字来自 2026-12-21（`DesktopHandshake` 与 `WriteBack` 两行为 2026-12-22），macOS arm64，OpenJDK 21.0.8，TLC 1.8.0。各行仅列 `candidate` 配置。另有正常启动、失联、断连及故意去掉保护的对照。共 408 组，其中 47 组应通过，320 组应违反指定不变量，41 组应违反指定时序性质。
 
 | 模型 | 生成 / 去重 | 范围 | 产品侧的对照 |
 | --- | --- | --- | --- |
-| [DesktopHandshake](DesktopHandshake.tla) | 478 / 342 | 至多两次启动，第二次由用户发起。区分监听、HTTP 可用、首页替换、认证成功和进入编辑。失败时区分发出终止请求、退出、回收状态和清理文件。每次启动最多三次探测，一次凭据交换。 | [sidecar.rs](../../../src-tauri/src/sidecar.rs)、[桌面救援](../../../tests/test_desktop_rescue.py)、[启动页恢复](../../../web/e2e/boot-recovery.spec.ts) |
+| [DesktopHandshake](DesktopHandshake.tla) | 778 / 486 | 至多两次启动，第二次由用户发起。区分监听、HTTP 可用、首页替换、认证成功和进入编辑。失败时区分发出终止请求、退出、回收状态和清理文件。每次启动最多三次探测，凭据至多兑换一次，登录请求断开后用同一枚最多再发三次。 | [sidecar.rs](../../../src-tauri/src/sidecar.rs)、[桌面救援](../../../tests/test_desktop_rescue.py)、[启动页恢复](../../../web/e2e/boot-recovery.spec.ts) |
 | [PublishHandshake](PublishHandshake.tla) | 65 / 53 | 一次启动，调试变量、不可用的临时目录、创建失败、已有临时文件、策略拒绝、连续占用 1 至 5 次。检查监听、通知发布和退出清理。 | [桌面服务](../../../src/tavotto/desktop.py)、[真进程与 Windows 读句柄](../../../tests/test_desktop_sidecar.py)、[安装版](../../../tests/desktop_windows/test_render_edit.py) |
 | [EnvironmentSelection](EnvironmentSelection.tla) | 372 / 122 | 两次明确选择在同一范围或不同项目中交错。检查最新成功写入、探测对象与授权身份、项目切换、旧回包及旧图。 | [选择与提交](../../../src/tavotto/engine/envadvice.py)、[状态合并](../../../web/src/store/envStore.ts)、[并发保存](../../../tests/test_environment_order.py)、[旧图回写](../../../web/src/store/envMutationOrdering.test.ts) |
 | [BootstrapInstall](BootstrapInstall.tla) | 206 / 97 | 重复提交、安装任务启动失败、安装期间换解释器、事件与请求先后次序、第二次点击及进程重启。 | [安装](../../../src/tavotto/engine/bootstrap.py)、[状态合并](../../../web/src/store/envStore.ts)、[线程测试](../../../tests/test_bootstrap.py)、[迟到回包](../../../web/src/store/envBootstrapOrdering.test.ts) |
@@ -51,6 +51,7 @@ python scripts/dev/startup_models/check.py /path/to/tla2tools.jar /tmp/tavotto-m
 | [VectorMetrics](VectorMetrics.tla) | 65 / 36 | 两张以 PDF 定义的图。自动布局、矢量绘字、栅格化、命中框、混排段间的偏移、保存失败和退出后再调用。 | [预览与命中](../../../tests/test_preview_layout_geometry.py)、[混排落笔](../../../tests/test_mixed_math_cjk_runs.py)、[原生会话再次显示](../../../tests/bridge/test_bridge_svg_pair.py) |
 | [LayerPairing](LayerPairing.tla) | 44 / 28 | 数据底图和可拖贴图共存。区分脚本自定义方法、绘制期间临时方法以及导出中断。 | [拖动与撤销](../../../tests/test_axes_layout_collections_drag.py)、[用户方法与异常](../../../tests/test_worker_svg_pair.py) |
 | [SoakQualification](SoakQualification.tla) | 2291 / 1217 | 两个项目，五个读回时刻。一次延迟改写或过期显示，一次报告与记录交接，控制进程可能在写出摘要后退出失败或失联。 | [落盘与重算](../../../tests/test_browser_soak.py)、[收尾](../../ci/browser_soak_job.sh) |
+| [StyleBrush](StyleBrush.tla) | 1050461 / 271827 | 两张图、两份文档。点图后等待渲染，期间可以改图、撤销、按住拖动、切换文档或按 Esc；写入后再量一次并重排边距。 | [点图套用的次序](../../../web/src/store/brushStore.test.ts)、[套用规则](../../../styleops/src/proofs.rs) |
 
 ## 读反例
 
@@ -60,6 +61,7 @@ python scripts/dev/startup_models/check.py /path/to/tla2tools.jar /tmp/tavotto-m
 - `EnvironmentProbe/old-candidate` 把用户换环境放在读取候选与准许体检之间。`join-before-reset` 让同路径的新请求等到旧探测，`delete-after-check` 在判定失效后换掉项目选择，`split-status` 把两条不同记录的解释器路径和授权拼在一起。模型用不同编号代表同一进程可观察的不同选择，假设探测最终返回。它不判断磁盘上两次相同字节的写入、跨进程配置竞争或环境能否真正导入包。实现另测原地安装后重置、重建、磁盘写满，以及用实际绘图进程核对项目环境。
 - `EditAttempt/callback-leak` 中，进度投递报错后，任务已准备丢弃候选，运行进程还在。`skip-admission` 在准备环境时收到取消仍起新进程，`miss-inflight` 漏掉已经启动但尚未登记的子进程。假定系统最终完成进程启动和退出，取消由任务层接受。模型不证明进程号永不复用或退出需要多久。真实测试扣住登记前的窗口，并在删除候选时检查子进程已收回。
 - `SessionPublication/unlock-before-delete` 在核对和删除之间让下一实例发布，`pid-only` 会把同一进程的新会话误判成旧的。`old-mode` 留下另一个模式的过期文件，`trust-stale-status` 让读者采用已结束进程的状态。模型仅对共同遵守锁的写者和可判定进程存活的情况给出结论。未覆盖 PID 重用、系统永久拒绝删除、跨设备共享数据目录或外部进程直接改文件。
+- `DesktopHandshake/forget-credential` 在登录请求断开后丢掉凭据，服务恢复了也进不去。`endless-login` 不限次数地重发，`redeem-twice` 让服务端对同一枚凭据签发两次会话。模型同时覆盖「请求没送到」和「已兑换但答复丢失」，后者重发只会被拒绝，落到失败页。不包括失败页上由用户点击的「重新加载」，那一步由[启动页恢复](../../../web/e2e/boot-recovery.spec.ts)覆盖。
 - `DesktopHandshake/kill-without-wait` 模拟启动管道中断。只发终止请求就返回，父进程仍欠一次回收。`tmp-left-behind` 和 `parsed-only` 分别遗留临时文件和坏文件，`unlink-before-exit` 让子进程在清理后又写出临时文件。模型假定操作系统允许终止进程和删除文件。Unix 的产品测试用 `ps` 在测试自身执行 `wait` 前观察父子进程，并检查本次的两个文件和相邻的对照文件。
 - `ProjectStartup/id-only` 先发 A 的请求，切到 B 再回 A，旧请求的错误清空当前项目。还要检查发出时的认领代次。另一个反例 `fall-back-to-default` 说明临时读失败时再问默认项目会误开其它文档。
 - `SavedFrame/reused-key` 在重开时复用已撤销地址。`late-reply` 则让旧请求在重开后分配新地址。用户可停留在查看或编辑态，已存图像只能显示，命中和写几何仍需当前编辑帧。模型假定每次读取最终得到成功或失败的答复，像素、解码与编辑后实际移交由浏览器用例检查。
@@ -91,6 +93,7 @@ python scripts/dev/startup_models/check.py /path/to/tla2tools.jar /tmp/tavotto-m
 - `VectorMetrics/layout-probe` 在自动布局时提前换用 PDF 度量，影响下一次导出的轴位置。`split-label` 中首段原点相同，后面的公式因量法不同而偏移。`copied-context` 检查回调同时保留绘制函数和上下文的情形。模型区分各阶段的度量来源。实际点坐标要用真实渲染器检查。它不预言 Matplotlib 多次重跑布局会收敛到哪一个位置。
 - `LayerPairing/inspect-group` 先替换方法再判资格，普通图也会失去配对证据。跳过检查则误认脚本自定义的 `draw` 或 `can_composite`。检查器还分别验证漏掉可拖分组、把图片并入背景、成功或中断时未归还用户方法。是否确实能拖动由真实 SVG 的分组和坐标验证。
 - `SoakQualification/after-exit` 中，应用关闭时文件受损，前端最后一次读回仍正确。`retry-label` 中，本次收到的是上轮的原始记录，摘要中的重试次数却已经更新。`digest-only` 中，截短后的记录与重新计算的哈希一致。真实测试分别破坏磁盘文件、改写运行标识和删除最后一行。在模型里，执行器的超时事件能结束等待。模型不证明托管平台能调度执行器，也不防范同时伪造全部记录。
+- `StyleBrush/any-document` 在切换文档后仍写入等待中的图，`write-after-esc` 在取消后写入。`old-figure` 用改动之前的元素表计算，`ask-once` 在图被撤销后不再请求渲染，最后无故报失败，`write-in-drag` 在用户还按住拖动时写入，会并进那次拖动，`no-deadline` 遇到不回来的渲染无法结束。`fit-reached` 是见证例，确认收回边距的那一步确实走得到。模型不判断哪一处该写成什么值，那由 Rust 内核的证明看护。
 
 ## 结论边界
 
