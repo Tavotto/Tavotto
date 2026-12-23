@@ -205,8 +205,11 @@ def test_reference_flow_uses_only_the_attached_file_and_is_cleared_with_the_task
     monkeypatch.setattr(bridge, "_layout_project", lambda target: (str(project), None))
     monkeypatch.setattr(bridge, "require_layout_annotate", lambda: la)
     host = bridge.reference_finish(str(project), LAYOUT, COVERAGE)
-    for key in ("outline", "not_replicated", "honesty_note", "edition", "style"):
+    for key in ("outline", "not_replicated", "honesty_note", "style"):
         assert done["json"][key] == host[key], key
+    assert (
+        "edition" not in done["json"] and "edition" not in host
+    )  # 复刻全部免费，两边都不带版本说明
     assert (
         sorted(p.relative_to(project).as_posix() for p in project.rglob("*") if p.is_file())
         == snapshot

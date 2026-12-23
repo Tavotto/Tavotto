@@ -66,6 +66,7 @@ GATES = frozenset(
         "versions",
         "convert_host",
         "project_journal",
+        "data_prepare",
         "r_session",
     }
 )
@@ -307,15 +308,6 @@ _HOST: tuple[ToolSpec, ...] = (
     _h("suggest_plan", "suggest", "observe", "_suggest_tools", "suggest"),
     _h("suggest_apply", "suggest", "tavotto", "_suggest_tools", "suggest"),
     _h("suggest_status", "suggest", "observe", "_suggest_tools", "suggest"),
-    _h(
-        "mechanism_catalog",
-        "layout",
-        "observe",
-        "_suggest_tools",
-        "suggest",
-        note="机理图目录：layout_edit 添加机理图元素的前置只读目录（组归 layout；开关与出处仍在 suggest 那一组）",
-        pair=f"{BUILTIN}:figure_edit:mechanism_catalog",
-    ),
     # 运行参数
     _h("run_settings_plan", "run_settings", "observe", "_run_settings_tools", "run_settings"),
     _h("run_settings_apply", "run_settings", "tavotto", "_run_settings_tools", "run_settings"),
@@ -382,6 +374,15 @@ _HOST: tuple[ToolSpec, ...] = (
         "convert_host",
         note="adopt 先预览、用户同意后带 explicit_confirm 才新建进项目；不接依赖钩子（缺包交 tavotto_fix）；对应内置 convert_script / 转换循环见 VIA_MERGED、LOOP_NATIVE",
     ),
+    # 整理数据（第 7 期）：mode = start | status | continue | adopt | discard（ADR 0236 §二）；脚本由宿主模型写，Tavotto 试跑校验
+    _h(
+        "data_prepare",
+        "prepare",
+        "tavotto",
+        "_data_prepare_tool",
+        "data_prepare",
+        note="adopt 先预览、用户同意后带 explicit_confirm 才新建；对应内置整理数据循环的原语见 LOOP_NATIVE",
+    ),
 )
 
 
@@ -439,7 +440,6 @@ _LAYOUT_ROWS = (
     ("layout_render", "observe"),
     ("layout_preflight", "observe"),
     ("layout_export", "tavotto"),
-    ("mechanism_catalog", "observe"),
 )
 
 _BUILTIN_RUNNER: tuple[ToolSpec, ...] = (
@@ -731,6 +731,8 @@ FIX_MERGED_HOST = f"{HOST}:{HOST_PREFIX}fix"
 #: 第 3 期：转成可编辑的宿主工具。内置 fix 任务的 `convert_script`（修复会话里的「重建为可编辑图」入口）在宿主里由它覆盖
 #: （宿主修复会话仍不给 `convert_script` 本身——`fixhost.WITHHELD_ROUTES` 指向这个工具）；内置转换任务本身是它在内置路线上的对应，不是缺口。
 CONVERT_HOST = f"{HOST}:{HOST_PREFIX}convert"
+#: 第 7 期：整理数据的宿主工具。内置整理数据任务本身（`LOOP_NATIVE` 那一组）是它在内置路线上的对应，不是缺口。
+PREPARE_HOST = f"{HOST}:{HOST_PREFIX}data_prepare"
 #: 宿主修复会话里扣下的工具（`fixtools.base.HOST_WITHHELD`）→ 期号。`pick_file` 在 EXCLUDED，不在这里；
 #: `convert_script` 已由 `tavotto_convert` 覆盖（`VIA_MERGED`），不在这里。
 _FIX_HOST_WITHHELD: dict[str, str] = {"prepare_diagnostics": "11"}
@@ -762,7 +764,7 @@ def _gaps() -> dict[str, tuple[str, str]]:
             continue
         out[s.key] = (_FIX_HOST_WITHHELD.get(s.name, _P_FIX_R), HOST)
     for s in _HOST:
-        if s.pair or s.key in EXCLUDED or s.key in (FIX_MERGED_HOST, CONVERT_HOST):
+        if s.pair or s.key in EXCLUDED or s.key in (FIX_MERGED_HOST, CONVERT_HOST, PREPARE_HOST):
             continue
         out[s.key] = (_P13, BUILTIN)
     return out
@@ -776,5 +778,4 @@ GAP_MISSING_ROUTE: dict[str, str] = {k: v[1] for k, v in _GAPS.items()}
 #: ADR §分期 里还没有对应现有工具的新工具（只给读者对照；不进目录、不参与对拍，但不许与现有名字重名）。
 PLANNED_TOOLS: dict[str, tuple[str, ...]] = {
     "5": ("tavotto_palette",),
-    "7": ("tavotto_data_prepare",),
 }

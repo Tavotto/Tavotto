@@ -4,7 +4,7 @@ import xml.etree.ElementTree as ET
 from dataclasses import dataclass
 from functools import cache
 
-from tavotto.engine import chartmodel, opju, originaxisstyle
+from tavotto.engine import chartmodel, opju, originaxisstyle, originrangeview
 from tavotto.svgscene import scene_inventory
 
 from .patchspec import make_patch
@@ -305,6 +305,10 @@ def read_page(
                 }
             if title := cfg.get("top_xlabel_layout"):
                 axis["top_xlabel_layout"] = {**title, "text": prefix + title["text"]}
+            if guides := cfg.get("power_guides"):
+                axis["power_guides"] = [
+                    {**g, "caption": prefix + g["caption"]} if "caption" in g else g for g in guides
+                ]
             axes.append(axis)
         for sr in model["series"]:
             item = {
@@ -317,6 +321,11 @@ def read_page(
                 item["row_groups"] = {
                     **sr["row_groups"],
                     "profile_axes": [prefix + k for k in owners_by_column],
+                }
+            if "center_series" in sr.get("region", {}):
+                item["region"] = {
+                    **sr["region"],
+                    "center_series": prefix + sr["region"]["center_series"],
                 }
             if "error_anchor" in sr:
                 anchor = sr["error_anchor"]
@@ -432,8 +441,9 @@ def read_page(
     )
     if links and len(layers) != 2 and not paired_panels:
         raise opju.OriginFormatError("Linked graph layers require native axis-link semantics")
+    view = originrangeview.read(raw, layers, series, texts) if links and not paired_panels else None
     shared_x = False
-    if links and not paired_panels:
+    if links and view is None and not paired_panels:
         formulas = _axis_link_values(raw, layers[1]["start"], stop)
         endpoints = _axis_link_endpoints(formulas)
         shared_x = _stored_x_link(raw, layers, endpoints, axes, series, records)
@@ -463,6 +473,8 @@ def read_page(
             and not (all("indexed_stack" in item for item in series) and endpoints == set())
         ):
             raise opju.OriginFormatError("Linked graph layers require native axis-link semantics")
+    if view:
+        diagnostics.add("native_range_controls")
     return bound_page(
         root,
         engine,
@@ -477,6 +489,7 @@ def read_page(
         column_views={k: v for k, v in views.items() if v["column"] in columns},
         column_differences=differences,
         column_metadata=column_metadata,
+        range_views=[view] if view else None,
         shared_x_ranges=[[ax["id"] for ax in axes]] if shared_x else None,
     )
 

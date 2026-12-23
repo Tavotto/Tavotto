@@ -130,11 +130,6 @@ export function CanvasStyleLayer() {
             {gapLine}
           </p>
         )}
-        {detached && (
-          <p data-style-bind-hint className="type-caption mt-1.5">
-            {sp('detachedHint')}
-          </p>
-        )}
       </div>
       {bound && data && <CanvasRows data={data} />}
       {/* 推荐配色（ADR 0210）：与跟不跟随样式无关，画布级；入口默认关 */}

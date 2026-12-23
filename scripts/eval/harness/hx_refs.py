@@ -1,5 +1,5 @@
 """参考图定义（第 1 期 30 张）。**标准答案以原生元素为主**（ADR 0223 §一修订）：形状 / 箭头 / 文字，按语义命名、进同一个示意图框、全部锚点定位
-（根零件锚在框左上角，其余锚在已有零件上），颜色按角色取调色板 C；**不用内置图元**。内置图元只在少数题里作可选项（`items_glyph`，见 `hx_refs_glyph.py`）。
+（根零件锚在框左上角，其余锚在已有零件上），颜色按角色取调色板 C。
 
 两类参考图：`native`（我们用原生零件画的）与 `foreign`（手写 SVG，`hx_foreign_svgs.py`；`items` 是我们用原生零件对它做的最接近的近似，`expect` 是图里实际有的组成清单）。
 三档：simple 10 / medium 10 / complex 10；foreign 10 张（simple 4 / medium 3 / complex 3）。
@@ -7,7 +7,6 @@
 
 from __future__ import annotations
 
-import hx_refs_glyph
 from hx_common import A, frame as _frame
 from hx_native import (
     O,
@@ -29,7 +28,6 @@ from hx_native import (
 
 PAGE = {"w": 120, "h": 80}
 REFS: list[dict] = []
-_GLYPH = {r["id"]: r["items"] for r in hx_refs_glyph.REFS}
 
 
 def frame(title):
@@ -43,7 +41,7 @@ def flat(*parts):
     return out
 
 
-def ref(rid, tier, title, describe, items, *, glyph_from=None, **extra):
+def ref(rid, tier, title, describe, items, **extra):
     r = {
         "id": rid,
         "tier": tier,
@@ -53,8 +51,6 @@ def ref(rid, tier, title, describe, items, *, glyph_from=None, **extra):
         "items": items,
         **extra,
     }
-    if glyph_from:
-        r["items_glyph"] = _GLYPH[glyph_from]
     REFS.append(r)
 
 
@@ -277,7 +273,6 @@ ref(
     "单个受体",
     "画一个受体插在细胞膜上，标出「受体」和「细胞膜」。",
     sc_receptor("受体与细胞膜"),
-    glyph_from="s01-single-receptor",
 )
 ref(
     "s02-ion-channel",
@@ -382,7 +377,6 @@ ref(
         lab("t_p2", "P", A("p2", "e", (1.8, 0))),
         lab("t_phos", "胞内磷酸化", A("mem", "s", (0, 17)), "n"),
     ],
-    glyph_from="m01-egfr-three-step",
 )
 ref(
     "m02-gpcr-cascade",
@@ -411,7 +405,6 @@ ref(
         lab("t_out", "胞外", A("mem", "nw", (-2, -16)), "se"),
         lab("t_in", "胞内", A("mem", "sw", (-2, 16)), "ne"),
     ],
-    glyph_from="m03-ion-gradient",
 )
 ref(
     "n03-integrin-actin",
@@ -486,7 +479,6 @@ ref(
     "带细胞核与线粒体的细胞",
     "画一个细胞的剖面：细胞里有细胞核、线粒体、内质网，各标出名称。",
     sc_cell("细胞与细胞器"),
-    glyph_from="c01-cell-organelles",
 )
 ref(
     "c02-rtk-to-nucleus",
@@ -512,7 +504,6 @@ ref(
         lab("t_tf", "转录因子", A("nuc", "s", (0, 2)), "n"),
         arrow("p_tf", A("t_tf", "n", (0, -0.8)), A("tf", "s", (0, 0.8))),
     ],
-    glyph_from="c02-rtk-to-nucleus",
 )
 ref(
     "c03-secretory-pathway",

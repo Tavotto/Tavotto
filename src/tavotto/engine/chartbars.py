@@ -3,6 +3,7 @@
 import math
 from decimal import ROUND_HALF_UP, Decimal, localcontext
 from functools import partial
+from itertools import groupby
 
 from .patchspec import with_patch_value
 
@@ -174,6 +175,12 @@ def sync_panel_strip(ax, strip, applied, edits):
             label.set_y(height / 2)
 
 
+def category_slots(groups, count):
+    """The first occurrence owns a palette index, including across disjoint runs."""
+    slots = {}
+    return [slots.setdefault(name, len(slots) % count) for name in groups]
+
+
 def palette_targets(gid, primary, slots, count):
     if gid == primary:
         return range(count)
@@ -186,6 +193,97 @@ def palette_targets(gid, primary, slots, count):
     ):
         return (slots[int(row)],)
     return ()
+
+
+def grouped_category_positions(seats, groups, gap):
+    """Compress each run of observations about its category range, retaining duplicate seats."""
+    positions = []
+    for _, run in groupby(zip(groups, seats, strict=True), key=lambda pair: pair[0]):
+        values = [seat for _, seat in run]
+        middle = (min(values) + max(values)) / 2
+        positions.extend(middle + (v - middle) * (1 - gap) for v in values)
+    return positions
+
+
+def grouped_rows(groups, gap):
+    """One numbered row per observation, compressed around each consecutive run's centre."""
+    first = 1
+    positions, headers, between = [], {}, []
+    for label, members in groupby(groups):
+        count = sum(1 for _ in members)
+        centre = first + (count - 1) / 2
+        headers[first - 0.5] = (centre, label)
+        for row in range(first, first + count):
+            y = centre + (row - centre) * (1 - gap)
+            positions.append(y)
+            if row > first:
+                between.append(y - (1 - gap) / 2)
+        first += count
+    headers[first - 0.5] = (first - 0.5, "")
+    return positions, headers, between
+
+
+def place_row_headers(ax, table):
+    """Label the middle of each run. Its major grid and table rule stay on the boundary."""
+    from matplotlib.textpath import TextToPath
+    from matplotlib.ticker import FixedLocator
+    from matplotlib.transforms import Affine2D, ScaledTranslation
+
+    axis = ax.yaxis
+    locator = axis.get_major_locator()
+    if not isinstance(locator, FixedLocator) or list(locator.locs) != list(table):
+        return
+    ticks = axis.get_major_ticks(len(table))
+    measure = TextToPath()
+    widths = {}
+    padding = 1.0
+    for tick, (_, word) in zip(ticks, table.values(), strict=True):
+        props = tick.label1.get_fontproperties()
+        key = (word, props)
+        if key not in widths:
+            widths[key] = measure.get_text_width_height_descent(word, props, False)[0]
+    gutter = max(widths.values(), default=0) + 2 * padding
+    offset = ScaledTranslation(-padding / 72, 0, ax.figure.dpi_scale_trans)
+    boundaries = list(table)
+    for row, (tick, (start, (centre, word))) in enumerate(zip(ticks, table.items(), strict=True)):
+        label = tick.label1
+        label.set_transform(
+            Affine2D().translate(0, centre - start) + ax.get_yaxis_transform() + offset
+        )
+        if not word:
+            continue
+        edges = [start]
+        if row == len(table) - 2:
+            edges.append(boundaries[-1])
+        # Header separators are independent of the tick arm. The stored length
+        # displayed by the inspector remains available for native writeback.
+        label.set_bbox(
+            dict(
+                boxstyle=_row_rules(ax, label, edges, gutter),
+                facecolor="none",
+                edgecolor=ax.spines["left"].get_edgecolor(),
+                linewidth=ax.spines["left"].get_linewidth(),
+            )
+        )
+
+
+def _row_rules(ax, label, edges, width):
+    from matplotlib.path import Path
+
+    def outline(x0, y0, text_width, text_height, mutation_size):
+        left = ax.bbox.x0
+        gutter = width * ax.figure.dpi / 72
+        points = []
+        for bound in edges:
+            y = ax.transData.transform((0, bound))[1]
+            points.extend(((left - gutter, y), (left, y)))
+        patch = label.get_bbox_patch()
+        return Path(
+            patch.get_transform().inverted().transform(points),
+            [Path.MOVETO, Path.LINETO] * len(edges),
+        )
+
+    return outline
 
 
 def mean_x_interval(xs):
@@ -587,7 +685,9 @@ def position_value_label(label, note, bar, applied):
             pad_sign = 1
     if not any((gid, prop) in applied for prop in ("pos_frac", "pos_data")):
         x = bar.get_x()
-        if value.get("at_end"):
+        if "x_max_factor" in value:
+            x = max(ax.get_xlim()) * value["x_max_factor"]
+        elif "end_label_column" in value or value.get("at_end"):
             x += bar.get_width()
         label.set_position((x, bar.get_y() + bar.get_height() / 2))
         label.set_transform(
@@ -604,6 +704,10 @@ def position_value_label(label, note, bar, applied):
         and (gid, "color") not in applied
     ):
         label.set_color(bar.get_facecolor())
-    elif note["color"] == "auto" and (gid, "color") not in applied:
+    elif (
+        "x_max_factor" not in note["bar_value"]
+        and note["color"] == "auto"
+        and (gid, "color") not in applied
+    ):
         r, g, b, _ = bar.get_facecolor()
         label.set_color("black" if 0.299 * r + 0.587 * g + 0.114 * b >= 0.5 else "white")

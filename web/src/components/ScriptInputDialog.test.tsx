@@ -91,7 +91,7 @@ describe('ScriptInputDialog', () => {
   it('native 的问不暗示「会记住答案」（native 路径不写答案记忆）；safe 的问照旧提示', () => {
     useScriptInputStore.getState().onRequested(req({ id: 'safe1' }))
     render()
-    const rememberClaim = () => /记住|remember/i.test(dialog()?.textContent ?? '')
+    const rememberClaim = () => /记住|下次运行|remember/i.test(dialog()?.textContent ?? '')
     expect(rememberClaim()).toBe(true) // 正对照:safe 的提示还在
     act(() => useScriptInputStore.getState().clear())
     useScriptInputStore

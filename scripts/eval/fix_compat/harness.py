@@ -604,6 +604,7 @@ def run_fix(
 ) -> dict:
     """POST /api/ai/fix（R 题传 `start=("/api/ai/fix/r", payload)`），轮询、自动回答卡片，等 finished。"""
     t0 = time.time()
+    app = app.page()  # 发起与回答确认卡要用页面身份（ADR 0008 修订 2026-12-22）
     path, payload = start or (
         "/api/ai/fix",
         {"session_id": prep["session_id"], "script": item["script"]},

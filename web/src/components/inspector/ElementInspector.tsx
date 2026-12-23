@@ -1732,19 +1732,14 @@ function TextStyleBatchSection({
   elements: ManifestElement[]
 }) {
   const adapter = useFigureTypography(panel, elements, FIGURE_TEXT_BATCH_PROPS)
-  const roles = [...new Set(elements.map((e) => e.role))]
   const hasAny = FIGURE_TEXT_BATCH_PROPS.some((p) => adapter.fieldOf(p))
   return (
-    <Section plainTitle title={el('textBatchTitle', { count: elements.length })}>
+    // 选了几个由身份头说；这里只写分组名（2026-12-22 维护者：每张卡片去掉多余的文字）
+    <Section data-text-batch title={translate('group.text', { ns: 'inspector' })}>
       {!hasAny ? (
         <p className="text-xs text-ink-3">{el('batchNoCommon')}</p>
       ) : (
-        <>
-          {roles.length > 1 && (
-            <p className="mb-1.5 text-xs text-ink-3">{el('textBatchHintMixed', { count: elements.length })}</p>
-          )}
-          <TypographyControls adapter={adapter} labelWidth={LABEL_W} />
-        </>
+        <TypographyControls adapter={adapter} labelWidth={LABEL_W} />
       )}
     </Section>
   )
@@ -3166,13 +3161,14 @@ function AlignSection({
 
   return (
     <Section
-      plainTitle
-      title={el(hasAnnotations ? 'alignTitleObjects' : 'alignTitleElements', {
-        count: items.length,
-      })}
+      data-align-section
+      title={translate('arrange.align', { ns: 'inspector' })}
     >
-      <div className="grid grid-cols-6 gap-0.5">
-        {ALIGN_BUTTONS.map(({ mode, icon: Icon, tipKey, min }) => {
+      {/* 与「对齐到画布」同一条工具带：对齐六颗一条，分布与等宽等高一条 */}
+      <div className="flex flex-col gap-1.5">
+      {[ALIGN_BUTTONS.slice(0, 6), ALIGN_BUTTONS.slice(6)].map((row, i) => (
+      <div key={i} className={cn('grid items-center gap-1 rounded-md bg-surface-hover p-1', i === 0 ? 'grid-cols-6' : 'grid-cols-4')}>
+        {row.map(({ mode, icon: Icon, tipKey, min }) => {
           const sizeOnly = mode === 'samew' || mode === 'sameh'
           const disabled = syncing || items.length < min || (sizeOnly && !allResizable)
           const base = tipKey
@@ -3192,7 +3188,7 @@ function AlignSection({
             >
               <Button
                 size="icon"
-                className="w-full"
+                className="h-7 w-full rounded-sm hover:bg-surface"
                 disabled={disabled}
                 onClick={() => apply(mode)}
                 aria-label={base}
@@ -3203,26 +3199,18 @@ function AlignSection({
           )
         })}
       </div>
-      {group && <ScaleField panel={panel} group={group} />}
-      <p className="mt-2 text-xs leading-relaxed text-ink-3">
-        {syncing ? el('alignSyncing') : el(hasAnnotations ? 'alignHintAnnotations' : 'alignHint')}
-      </p>
-      <ul className="mt-2 flex flex-col gap-0.5">
-        {items.map((it, i) => (
-          <li key={it.key} className="flex items-center gap-1.5 text-xs text-ink-2">
-            <span className="truncate">{engineLabel(it.label)}</span>
-            {/*
-              「基准」只在它**真的是基准**时出现：等宽/等高拿末位当参照，
-              位置类对齐用的是选区边界，末位元素并不特殊。
-            */}
-            {i === items.length - 1 && allResizable && (
-              <span className="ml-auto shrink-0 text-xs tabular-nums text-ink-3">
-                {el('alignBaselineSize')}
-              </span>
-            )}
-          </li>
-        ))}
-      </ul>
+      ))}
+      </div>
+      {group && (
+        <div className="mt-2">
+          <ScaleField panel={panel} group={group} />
+        </div>
+      )}
+      {(syncing || hasAnnotations) && (
+        <p className="mt-2 text-xs leading-relaxed text-ink-3">
+          {syncing ? el('alignSyncing') : el('alignHintAnnotations')}
+        </p>
+      )}
     </Section>
   )
 }

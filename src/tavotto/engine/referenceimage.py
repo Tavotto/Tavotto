@@ -12,7 +12,7 @@
   长度有界），不判断「画得对不对」；清单存进账本，之后每个绘图工具的回包都带它作为对照基准。
 - **对照图**（`compose_sheet`）：参考图与渲染截图各自等比缩放、居中放进**同样大小**的框，左右并排，降低模型「比大小」的误差。
 - **交付说明**（`finish`）：清单里每个组成部分都要交代「复刻了 / 近似 / 没画」，近似与没画必须写一句原因；没交代全就拒绝（点名缺的）；
-  产出 `not_replicated` 与一句人话 `honesty_note`，另带免费 / 高级版口径（沿用 `mechanism.licensed()`，不新造判定）。
+  产出 `not_replicated` 与一句人话 `honesty_note`。
 - **不做位图描摹 / 自动矢量化**（§4.2）：这里没有任何把图转成路径的东西。
 
 **样式映射**（§4.1 第 6 步，接第 3 期样式变量，`style_plan` / `style_report`）：缺省**不改任何样式变量**——复刻产物按角色写（`role` / `{ref}`），颜色、线宽、圆角、字号都跟当前画布 / 示意图框的样式变量一致；
@@ -28,7 +28,7 @@ import re
 from pathlib import Path
 
 from ..rendercore import raster
-from . import brand, locales
+from . import locales
 
 MAX_BYTES = 10 * 1024 * 1024  # 参考图体积上限（ADR 0223 §4.1 缺省）
 REF_LONG_EDGE = 1000  # 参考图在会话里留的长边像素（与截图缺省同一量级）
@@ -737,14 +737,14 @@ def finish(
     coverage: object,
     *,
     written: bool,
-    licensed: bool,
-    used_pro: bool,
     style_gaps: object = None,
+    licensed: bool = False,
+    used_pro: bool = False,
 ) -> dict:
     """交付时的诚实说明：清单里每个组成部分都要交代「复刻了 / 近似 / 没画」，近似与没画必须写一句原因。
 
     回 `{coverage, not_replicated, replicated, total, style_gaps, honesty_note, edition, written, warning?}`；没交代全 / 写法不对抛 `ReferenceImageError(reference_coverage_invalid)`，
-    点名缺的与多的。`licensed` / `used_pro` 来自现有判定（`mechanism.licensed()` 与本幅图写入过的条目里有没有 glyph / graph），这里不新造。"""
+    点名缺的与多的。`licensed` / `used_pro` 不再起作用，只为旧插件留着（见 `edition`）。"""
     names = [p["name"] for p in outline["parts"]]
     problems: list[str] = []
     seen: dict[str, dict] = {}
@@ -801,7 +801,7 @@ def finish(
         "total": len(names),
         "style_gaps": gaps,
         "honesty_note": note,
-        "edition": edition(licensed=licensed, used_pro=used_pro),
+        "edition": edition(),
         "written": written,
     }
     if not written:
@@ -830,30 +830,15 @@ def honesty_note(not_replicated: list[dict], style_gaps: list[str], total: int) 
     return text + "其余按参考图的结构、比例和关系重画，不保证逐像素一致，每个对象都可以单独改。"
 
 
-def edition(*, licensed: bool, used_pro: bool, locale: str | None = "zh") -> dict:
-    """免费 / Pro 口径（ADR 0223 §七 方案 A）：示意图框 + 文字 + 箭头免费；用到图元（glyph / recipe / embed）算高级版。"""
-    pro = brand.PRO_NAME
-    # 只有简体中文界面给中文（文案只有中 / 英两份；繁体中文界面给英文，不给简体）
-    en = not locales.is_simplified_chinese(locale)
-    if used_pro:
-        scope = (
-            f"This figure uses component-grammar glyphs, which are a {pro} feature."
-            if en
-            else f"这幅图用到了部件语法图元，属于{pro}功能。"
-        )
-    elif licensed:
-        scope = (
-            f"This figure uses only the free frames, text and arrows; {pro} can draw it closer with component-grammar glyphs."
-            if en
-            else f"这幅图只用了免费的示意图框、文字和箭头；{pro}可以用部件语法图元画得更像。"
-        )
-    else:
-        scope = (
-            f"The free edition can only approximate frames, text and arrows; organelles and proteins in the reference need glyphs, which are a {pro} feature."
-            if en
-            else f"免费版只能得到示意图框、文字和箭头的近似；参考图里的细胞器、蛋白等要用图元才画得像，那是{pro}功能。"
-        )
-    return {"licensed": bool(licensed), "used_pro_parts": bool(used_pro), "scope": scope}
+def edition(*, licensed: bool = False, used_pro: bool = False, locale: str | None = "zh") -> dict:
+    """复刻用的条目全部免费（图元已撤掉，ADR 0220 修订）。`licensed` / `used_pro` 不再起作用，连同这个函数只为**旧插件配新引擎**留着：
+    旧插件按关键字传它们、并把 `scope` 念给 Agent，缺了就整条复刻不可用。"""
+    scope = (
+        "参考图用示意图框、形状、文字和箭头重画，全部免费。"
+        if locales.is_simplified_chinese(locale)
+        else "The reference is redrawn with frames, shapes, text and arrows, all of which are free."
+    )
+    return {"licensed": bool(licensed), "used_pro_parts": False, "scope": scope}
 
 
 # ------------------------------------------------------------------ 样式映射（ADR 0223 §4.1 第 6 步，接 3a / 3b 样式变量）

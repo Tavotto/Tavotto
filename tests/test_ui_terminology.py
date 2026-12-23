@@ -310,19 +310,12 @@ import json, sys
 sys.path.insert(0, sys.argv[2])
 from tavotto.engine import brand
 brand.PRO_NAME = sys.argv[1]  # 先换名字、再导入：模块级 f-string 在导入时取值
-from tavotto.engine import layoutarrangeapply, mechanism, referenceimage
+from tavotto.engine import layoutarrangeapply
 out = {}
 for loc in ("zh", "en"):
-    pr = mechanism.pro_required_result(loc)
-    out[f"mechanism.pro_required_result[{loc}].message"] = pr["message"]
-    out[f"mechanism.pro_required_result[{loc}].label"] = pr["learn_more"]["label"]
-    out[f"mechanism.LEARN_MORE[{loc}]"] = mechanism.LEARN_MORE[loc]
-    out[f"mechanism.pro_unavailable[{loc}]"] = mechanism._PRO_UNAVAILABLE_TEXT[loc]
     ar = layoutarrangeapply.pro_required_result(loc)
     out[f"layoutarrangeapply.pro_required_result[{loc}].message"] = ar["message"]
     out[f"layoutarrangeapply.pro_required_result[{loc}].label"] = ar["learn_more"]["label"]
-    for i, flag in enumerate(({"used_pro": True, "licensed": True}, {"used_pro": False, "licensed": True}, {"used_pro": False, "licensed": False})):
-        out[f"referenceimage.edition[{loc},{i}]"] = referenceimage.edition(locale=loc, **flag)["scope"]
 for code, text in layoutarrangeapply.FAILURE_TEXT.items():
     out[f"layoutarrangeapply.FAILURE_TEXT[{code}]"] = text
 print(json.dumps(out, ensure_ascii=False))
@@ -376,4 +369,4 @@ def test_pro_guard_catches_what_it_claims_to():
         assert _pro_hits(bad), bad
     for ok in ("了解{{pro}}", "{{pro}} members", "Progress", "Provide"):
         assert not _pro_hits(ok), ok
-    assert len(_engine_pro_strings()) >= 20  # 尺子是活的：引擎侧确实取到了字符串
+    assert len(_engine_pro_strings()) >= 12  # 尺子是活的：引擎侧确实取到了字符串

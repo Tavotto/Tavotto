@@ -51,6 +51,7 @@ _HOST_GATE_FUNCS = {
     "versions": "versions_available",
     "project_journal": "project_journal_available",
     "convert_host": "convert_host_available",
+    "data_prepare": "data_prepare_available",
 }
 
 
@@ -63,6 +64,7 @@ HOST_TOOLS = (
     "tavotto_data_commit",
     "tavotto_data_inspect",
     "tavotto_data_layout",  # ADR 0249 第 3 期
+    "tavotto_data_prepare",  # 第 7 期
     "tavotto_data_propose",
     "tavotto_export",
     "tavotto_fix",  # 第 2 期
@@ -84,7 +86,6 @@ HOST_TOOLS = (
     "tavotto_layout_story",
     "tavotto_list_journals",
     "tavotto_make_journal_ready",
-    "tavotto_mechanism_catalog",
     "tavotto_normalize_figure",
     "tavotto_open_figure",
     "tavotto_preflight",
@@ -214,7 +215,7 @@ def test_catalog_inventory_is_the_documented_one():
     _assert_same("宿主清单", list(HOST_TOOLS), [s.wire_name for s in C.specs(C.HOST)])
     by_task = {t: len(C.specs(C.BUILTIN, t)) for t in C.TASKS}
     assert by_task == {
-        "figure_edit": 25,
+        "figure_edit": 24,
         "convert_to_editable": 8,
         "data_figure_chat": 3,
         "data_prepare": 11,
@@ -253,7 +254,7 @@ def test_pairs_are_symmetric_and_cross_routes():
 
 # --------------------------------------------------------------------------- (b) 每个工具要么两条路线都有，要么有说法
 def test_every_tool_is_paired_or_accounted_for():
-    accounted = _all_accounted() | {C.FIX_MERGED_HOST, C.CONVERT_HOST}
+    accounted = _all_accounted() | {C.FIX_MERGED_HOST, C.CONVERT_HOST, C.PREPARE_HOST}
     loose = sorted(s.key for s in C.CATALOG if not s.pair and s.key not in accounted)
     assert not loose, (
         "这些工具只在一条路线有，却不在 EXCLUDED / LOOP_NATIVE / KNOWN_GAPS 里（要么补另一条路线并填 pair，要么登记原因）: "
@@ -398,3 +399,9 @@ def test_the_convert_host_tool_has_a_real_gate():
     assert spec.gate == "convert_host" and spec.group == "convert" and spec.tier == "tavotto"
     # 第 3 期的新工具名已从 PLANNED_TOOLS 移走（落地一个删一行）
     assert "3" not in C.PLANNED_TOOLS
+
+
+def test_the_data_prepare_host_tool_has_a_real_gate():
+    spec = C.BY_KEY[C.PREPARE_HOST]
+    assert spec.gate == "data_prepare" and spec.group == "prepare" and spec.tier == "tavotto"
+    assert "7" not in C.PLANNED_TOOLS  # 落地一个删一行
