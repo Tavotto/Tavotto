@@ -1632,3 +1632,27 @@ def test_a_downward_step_arrow_stops_above_the_next_heading():
     p, q = dp._block_arrow(*dp._facing(plan, dp._step_boxes(plan), ln))
     head = dp._heading_box(plan, plan["blocks"][1])
     assert p[1] < q[1] <= head[1]
+
+
+def test_names_and_steps_are_grouped_without_changing_the_picture(monkeypatch):
+    plan = _plan()
+    drawn, _ = _drawn(plan)
+    _, res = _made(plan, drawn)
+    monkeypatch.setattr(dp, "_grouped", lambda plan, full, frame, kept, res, bench: (kept, res))
+    _, flat = _made(plan, drawn)
+
+    def look(objs):
+        keep = ("type", "x", "y", "w", "h", "text", "align", "fill", "color")
+        return sorted(
+            repr([round(v, 2) if isinstance(v := o.get(k), float) else v for k in keep])
+            for o in objs
+        )
+
+    assert look(res["objects"]) == look(flat["objects"])
+    said = {p["label"]: p["name"] for p in plan["parts"] if "label" in p}
+    inner = [
+        (o["text"], list((o.get("groupNames") or {}).values())[-1])
+        for o in res["objects"]
+        if o["type"] == "text" and o["text"] in said
+    ]
+    assert inner and any(said[text] == group for text, group in inner)

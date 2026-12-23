@@ -414,15 +414,17 @@ def prepare(
         ):  # `frame: null`：明确不归框（框边上的图例 / 说明）
             out.free_items.append({k: v for k, v in it.items() if k != "frame"})
         elif isinstance(it, dict) and ("frame" in it or "block" in it):
+            # 一层组写名字；整图流程自己排好的几层组写成列表（外 → 内）
+            inner = block if isinstance(block, list) else [block] if block else []
             if (
                 ref != frame_name
                 or frame_group is None
-                or (block is not None and not isinstance(block, str))
+                or not all(isinstance(g, str) and g for g in inner)
             ):
                 raise MechanismError("bad_item", str(it.get("name")))
             clean = {k: v for k, v in it.items() if k not in ("frame", "block")}
             out.free_items.append(clean)
-            out.free_groups[str(it.get("name"))] = [frame_group, *([block] if block else [])]
+            out.free_groups[str(it.get("name"))] = [frame_group, *inner]
         else:
             out.free_items.append(it)
     out.frame_group = frame_group

@@ -21,6 +21,7 @@ import math
 import re
 
 from . import (
+    drawgroups,
     drawlabels,
     drawlayout,
     locales,
@@ -2805,6 +2806,8 @@ def assemble(plan: dict, drawn: dict[str, list], bench: Bench) -> dict | None:
             continue
         if not seats and (seats := _reseated(plan, kept, res, found)):
             continue
+        kept, res = _grouped(plan, full, frame, kept, res, bench)
+        found = problems(plan, full, kept, res)
         return {
             "ops": add_ops(frame, kept),
             "lost": lost,
@@ -2813,6 +2816,109 @@ def assemble(plan: dict, drawn: dict[str, list], bench: Bench) -> dict | None:
             "scene_fingerprint": res.get("scene_fingerprint"),
         }
     return None
+
+
+def _homes(plan: dict, full: dict[str, list], kept: list[dict]) -> dict[str, tuple]:
+    """条目名 → 它该进的组（外 → 内）：步骤 ▸ 部件。部件的名字、引线跟着部件；连线和它的说明自成一组。"""
+    owner = {it["name"]: p["name"] for p in plan["parts"] for it in full.get(p["name"]) or []}
+    owner |= {p["name"]: p["name"] for p in plan["parts"]}
+    owner |= {label_name(p): p["name"] for p in plan["parts"]}
+    titles: dict[str, str] = {}
+    for b in plan["blocks"]:
+        said, n = b.get("heading") or b["name"], 1
+        while (one := said if n == 1 else f"{said} {n}") in titles.values() or one in owner:
+            n += 1
+        titles[b["name"]] = one
+    several = len(plan["blocks"]) > 1
+
+    def block(name: str | None) -> tuple:
+        return (titles[name],) if several and name in titles else ()
+
+    home = {p["name"]: block(p["block"]) for p in plan["parts"]}
+    ties, used = {}, {*titles.values(), *owner}
+    for ln in plan["links"]:
+        ends = {home.get(ln["from"]), home.get(ln["to"])}
+        same = ends.pop() if len(ends) == 1 and not ln["blocks"] else ()
+        said = ln.get("label")
+        said = link_name(ln) if not said or said in used else said
+        used.add(said)
+        ties[link_name(ln)] = (*(same or ()), said)
+    out: dict[str, tuple] = {}
+    for it in kept:
+        name = it["name"].removesuffix("·lead")
+        stem = name.removesuffix(_LINK_LABEL)
+        on = next((n for n in _refs(it) if n in owner), None)
+        if name in owner or it.get("block") in home:
+            who = owner.get(name) or it["block"]
+            out[it["name"]] = (*home[who], who)
+        elif stem in ties:
+            out[it["name"]] = ties[stem]
+        elif name.split("·")[0].split(" ")[0] == "legend":
+            out[it["name"]] = ("legend",)
+        elif name.startswith("dim "):
+            out[it["name"]] = (name.removesuffix("·says"),)
+        elif name.rsplit("·", 1)[0] in titles:  # 标题、底板、扇面
+            out[it["name"]] = block(name.rsplit("·", 1)[0])
+        elif on:  # 写在部件里的说明
+            out[it["name"]] = (*home[owner[on]], owner[on])
+        else:
+            out[it["name"]] = ()
+    return out
+
+
+def _grouped(
+    plan: dict, full: dict[str, list], frame: dict, kept: list[dict], res: dict, bench: Bench
+) -> tuple[list[dict], dict]:
+    """同一步骤、同一部件的东西排到一起成组。画面有一点变化就不做。"""
+    by_id = {o["id"]: o for o in res["changed"]}
+    ids = res.get("item_ids") or {}
+    mine = {it["name"]: [by_id[i] for i in ids.get(it["name"], []) if i in by_id] for it in kept}
+    parts = {it["name"] for p in plan["parts"] for it in full.get(p["name"]) or []}
+    order, chains = drawgroups.arrange(
+        [it["name"] for it in kept],
+        _homes(plan, full, kept),
+        {n: [b for o in objs for b in drawlabels.solid(o)] for n, objs in mine.items()},
+        {it["name"]: _refs(it) for it in kept},
+        {it["name"] for it in kept} - parts - {p["name"] for p in plan["parts"]},
+        {n: len(objs) for n, objs in mine.items()},
+    )
+    by_name = {it["name"]: it for it in kept}
+    new = []
+    for n in order:
+        it = {k: v for k, v in by_name[n].items() if k not in ("frame", "block")}
+        new.append({**it, "frame": FRAME, "block": list(chains[n])} if chains[n] else it)
+    before = _local_boxes(kept, res)
+    for pin in (False, True):
+        if pin:  # 名字的位置是引擎按先后让出来的：顺序变了就钉在原处
+            new = [_held_still(it, before, _aligned(kept, res)) for it in new]
+        got, err = bench.try_ops(add_ops(frame, new))
+        if err is not None:
+            continue
+        now = _local_boxes(new, got)
+        same = _aligned(new, got) == _aligned(kept, res) and now.keys() == before.keys()
+        if same and all(abs(a - b) < 0.02 for n in now for a, b in zip(now[n], before[n])):
+            return new, got
+    return kept, res
+
+
+def _aligned(kept: list[dict], res: dict) -> dict[str, str]:
+    """文字条目 → 它靠哪边对齐。"""
+    by_id = {o["id"]: o for o in res["changed"]}
+    ids = res.get("item_ids") or {}
+    texts = [(it["name"], by_id.get(next(iter(ids.get(it["name"], [])), ""))) for it in kept]
+    return {n: o.get("align") or "left" for n, o in texts if o and o["type"] == "text"}
+
+
+def _held_still(it: dict, boxes: dict[str, list[float]], align: dict[str, str]) -> dict:
+    """引擎放好的名字钉在原处，照它对齐的那条边钉。"""
+    who = next(iter(_refs(it)), None)
+    if it["kind"] != "text" or "place" not in it or who not in boxes or it["name"] not in boxes:
+        return it
+    box, base = boxes[it["name"]], _centre(boxes[who])
+    side = {"left": "w", "right": "e"}.get(align.get(it["name"], ""), "center")
+    c = [{"w": box[0], "e": box[0] + box[2]}.get(side, _centre(box)[0]), _centre(box)[1]]
+    at = {**_on(who, "center"), "offset_mm": [round(c[k] - base[k], 3) for k in (0, 1)]}
+    return {**{k: v for k, v in it.items() if k != "place"}, "at": at, "attach": side}
 
 
 def _reseated(plan: dict, kept: list[dict], res: dict, found: list[dict]) -> dict[str, dict]:

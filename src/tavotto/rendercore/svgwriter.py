@@ -186,6 +186,7 @@ class SvgWriter:
         self._counter = 0
         self._ids: set[str] = set()
         self._group_clips: dict[tuple, str] = {}
+        self._gradients: dict = {}
         self._faces: dict = {}
         self._font_facts: dict[str, dict] = {}
         self._glyph_sets: dict = {}
@@ -228,8 +229,10 @@ class SvgWriter:
 
     def _gradient(self, g) -> str:
         """渐变（ADR 0186）→ `<defs>` 里的 `<linearGradient>` / `<radialGradient>`，`userSpaceOnUse`：坐标就是引用它的
-        路径所在的框空间（随外层 `<g transform>` 走）。色标的 alpha 走 `stop-opacity`。回 id。"""
-        name = self._name("grad")
+        路径所在的框空间（随外层 `<g transform>` 走）。色标的 alpha 走 `stop-opacity`。回 id；一模一样的只写一份。"""
+        if g in self._gradients:
+            return self._gradients[g]
+        name = self._gradients[g] = self._name("grad")
         if isinstance(g, ir.LinearGradient):
             el = _element(
                 self.defs,
