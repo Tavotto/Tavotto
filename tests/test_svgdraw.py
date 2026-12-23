@@ -20,6 +20,12 @@ PUMP = (
 )
 
 
+@pytest.fixture(autouse=True)
+def _pro(monkeypatch):
+    """从零画整张图是 Pro 功能；没有授权的情形在 `test_mcp_layout_draw` 里看护。"""
+    monkeypatch.setattr(cp.drawhost, "licensed", lambda: True)
+
+
 def _op(svg):
     return {"op": "draw_svg", "svg": svg}
 

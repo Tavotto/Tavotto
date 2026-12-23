@@ -1439,6 +1439,103 @@
    }
   },
   {
+   "name": "tavotto_layout_draw_plan",
+   "title": "画机理图：出方案（不写入，Pro）",
+   "description": "用户要**从零画一整张**机理图、流程图、装置或结构示意图时用（Pro 功能；没有授权会回 pro_required）。先只传 project_path 与 layout 调一次，拿写法说明、页面大小与已占的位置；再由你把整张图写成一段 SVG 传 svg。回预览图与量出的毛病：**自己看图**，有漏画、压字、错位、箭头指错就用 edits 逐处改，满意再写入。layout 可以是还没有的名字，写入时新建。只加几个标注用 tavotto_layout_annotate_plan；数据图不用这个画。",
+   "inputSchema": {
+    "type": "object",
+    "properties": {
+     "project_path": {
+      "type": "string",
+      "description": "项目目录（排版在它的 tavottofile/ 里）。"
+     },
+     "layout": {
+      "type": "string",
+      "description": "排版名（tavottofile/<名>.json 的 <名>）。"
+     },
+     "canvas_id": {
+      "type": "string",
+      "description": "多页排版里的哪一页；不给 = 当前页。"
+     },
+     "svg": {
+      "type": "string",
+      "description": "整张图的 SVG，1 个单位 = 页面上 1 毫米。"
+     },
+     "edits": {
+      "type": "array",
+      "description": "改上一版：old 从上一版 SVG 逐字抄、全文只出现一次，new 是换成的内容（空串 = 删掉）。",
+      "items": {
+       "type": "object",
+       "properties": {
+        "old": {
+         "type": "string"
+        },
+        "new": {
+         "type": "string"
+        }
+       },
+       "required": [
+        "old",
+        "new"
+       ],
+       "additionalProperties": false
+      }
+     },
+     "page_mm": {
+      "type": "array",
+      "items": {
+       "type": "number"
+      },
+      "minItems": 2,
+      "maxItems": 2,
+      "description": "新建排版时的页面 [宽, 高]，缺省 [180, 120]；已有的排版用它自己的页面。"
+     }
+    },
+    "required": [
+     "project_path",
+     "layout"
+    ],
+    "additionalProperties": false
+   }
+  },
+  {
+   "name": "tavotto_layout_draw_apply",
+   "title": "画机理图：写入（Pro）",
+   "description": "把看过、满意的那一版写进排版（没有就新建），每样东西都是可单独改的对象。带回方案的 base_revision 与 echo_digest，不用再传 SVG。写完告诉用户画了什么、存在哪份排版，并给出 undo_token（用 tavotto_layout_annotate_undo 一步撤销）。之后的小改动用 tavotto_layout_edit_plan；导出用 tavotto_layout_export。",
+   "inputSchema": {
+    "type": "object",
+    "properties": {
+     "project_path": {
+      "type": "string",
+      "description": "项目目录（排版在它的 tavottofile/ 里）。"
+     },
+     "layout": {
+      "type": "string",
+      "description": "排版名（tavottofile/<名>.json 的 <名>）。"
+     },
+     "canvas_id": {
+      "type": "string",
+      "description": "多页排版里的哪一页；不给 = 当前页。"
+     },
+     "base_revision": {
+      "type": "string",
+      "description": "tavotto_layout_draw_plan 回的 base_revision。"
+     },
+     "echo_digest": {
+      "type": "string",
+      "description": "tavotto_layout_draw_plan 回的 echo_digest。"
+     }
+    },
+    "required": [
+     "project_path",
+     "layout",
+     "base_revision",
+     "echo_digest"
+    ],
+    "additionalProperties": false
+   }
+  },
+  {
    "name": "tavotto_layout_render",
    "title": "看排版的一块（截图）",
    "description": "只读：把排版**此刻的样子**（写入之后的真画布，不是方案时的模拟）的一块渲染成 PNG 图给你看，不改文档、图只在这次会话里，不落盘。区域三选一：region=\"frame\"（缺省：最新的示意图框，可再用 frame 点名一个；画布上没有框就退回整页）、region=\"page\"（整页）、region_mm=[x, y, w, h]（画布毫米）。max_px 是长边像素，缺省 1000、最大 1600；图超过 1.5 MB 会自动降到 800 并在回包里写明。回包另带 facts（这一块里每个对象的类型 / 名字 / 毫米外接框 / 组 + 互相交叠的对）——看不了图的宿主靠它。**每张截图都会发给用户连接的 AI**，所以每幅图有次数上限（回包里的 drawing.renders_left），不占方案轮数；不要为了「再看一眼」反复截图：改完一处再看，别每改一个参数就看。",

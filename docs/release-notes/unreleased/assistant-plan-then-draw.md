@@ -2,10 +2,10 @@
 level: feature
 area: assistant
 ---
-## [en] The assistant draws complete schematics
+## [en] Draw complete schematics from scratch (Pro)
 
-When asked to draw a whole schematic from scratch, the built-in assistant now composes the figure in one piece, choosing a layout and visual style suited to the topic, then looks at the result and corrects what needs correcting. Shapes, lines and text arrive as editable objects in named groups, with anchors placed where a curve turns and arrows whose heads follow the line. Claude and ChatGPT subscription sign-ins can both review the drawing by sight.
+With Tavotto Pro and your own AI connection, the assistant can now draw a whole schematic from scratch. It composes the figure in one piece, choosing a layout and visual style suited to the topic, then looks at the result and corrects what needs correcting. The same ability is available to AI editors connected to Tavotto, such as Codex and Claude Code. Shapes, lines and text arrive as editable objects in named groups, with anchors placed where a curve turns and arrows whose heads follow the line. Editing and exporting the finished figure does not require Pro.
 
-## [zh] 改图助手可绘制完整的示意图
+## [zh] 从零绘制完整的机理图（专业版）
 
-让内置的改图助手从零绘制整张示意图时，它会按题目选择构图与风格，一次画完整张图，再查看画面并修正不妥之处。图形、线条与文字均为可编辑的对象，并按名称分组；曲线的锚点落在转折处，箭头随线条一同调整。使用 Claude 或 ChatGPT 订阅登录时，都可以由模型查看画面后修正。
+开通专业版并连接您自己的 AI 后，改图助手可以从零绘制整张机理图：按题目选择构图与风格，一次画完整张图，再查看画面并修正不妥之处。接入 Tavotto 的 AI 编辑器（如 Codex、Claude Code）也可以使用同一能力。图形、线条与文字均为可编辑的对象，并按名称分组；曲线的锚点落在转折处，箭头随线条一同调整。画好的图继续修改与导出，不需要专业版。

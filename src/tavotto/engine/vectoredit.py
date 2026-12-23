@@ -2695,8 +2695,8 @@ _OPS = (
 )
 
 
-#: 只给桌面改图助手的操作：说明在 `svgdraw.offer_block`，不在 `OPS_DOC` 里
-DESKTOP_ONLY_OPS = ("draw_svg",)
+#: 普通补丁不收的操作：只由桌面改图助手与 `drawhost`（宿主的整张图工具）发出，说明在 `svgdraw`，不在 `OPS_DOC` 里
+WHOLE_FIGURE_OPS = ("draw_svg",)
 
 #: 改到对象几何的字段：`set` 写了它们 = 调用方自己把这个对象放好了
 _PLACING_FIELDS = frozenset(anchorfollow.GEOMETRY)
@@ -3224,10 +3224,13 @@ def _plan(
     context: dict | None = None,
     *,
     memory: bool = False,
+    whole: bool = False,
 ) -> dict:
-    if not memory:  # 插件写排版文件的那条路没有整张图的说明与看图修正，不收
+    if not (
+        memory or whole
+    ):  # 从零画整张图只走 `drawhost`（判权限、给写法、看图修正），普通补丁里不收
         for k, op in enumerate(ops if isinstance(ops, list) else ()):
-            if isinstance(op, dict) and op.get("op") in DESKTOP_ONLY_OPS:
+            if isinstance(op, dict) and op.get("op") in WHOLE_FIGURE_OPS:
                 return {"ok": False, "errors": [EditError("bad_op", k).as_dict()], "unmeasured": {}}
     # 子图总要量：改后的对象要核「不遮数据」；锚点挪动另要数据点
     panels, _refs, unmeasured = la.measure_panels(
@@ -3413,6 +3416,11 @@ def propose_memory(
     return _plan(canvas, ops, measure or unmeasured_panel, profile, context, memory=True)
 
 
+def propose_drawing(canvas: dict, ops: list, measure) -> dict:
+    """`drawhost` 的整张图：同一个 `_plan`，画布由调用方给（可能是还没有文件的空白页）。权限在 `drawhost` 判过。"""
+    return _plan(canvas, ops, measure, None, whole=True)
+
+
 def commit(
     project: str | Path,
     name: str,
@@ -3424,6 +3432,7 @@ def commit(
     canvas_id: str | None = None,
     profile: dict | None = None,
     before_write=None,
+    whole: bool = False,
 ) -> dict:
     """服务端重算、重核，摘要对得上才写；只换掉被点名的对象、删掉要删的，其余逐字节不动。"""
     t0 = time.monotonic()
@@ -3431,7 +3440,7 @@ def commit(
     if doclock.revision_conflict(base_revision, lay.revision):
         raise la.LayoutError("layout_changed", revision=lay.revision)
     canvas = la._canvas(lay.doc, canvas_id)  # noqa: SLF001
-    plan = _plan(canvas, ops, measure, profile)
+    plan = _plan(canvas, ops, measure, profile, whole=whole)
     if not plan["ok"]:
         return {"written": False, "plan": plan}
     if plan["echo_digest"] != echo_digest_seen:

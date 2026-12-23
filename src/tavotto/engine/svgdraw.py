@@ -50,7 +50,7 @@ _WRITING = """## 先想清楚
 - 不用：filter、mask、clipPath、pattern、marker、image、foreignObject、style 标签、脚本、外部链接。边上被切掉一半的东西直接画成切好的形状；箭头的头自己画成小三角形（长是箭杆线宽的 4 倍、宽 3.4 倍，颜色相同），与箭杆放在同一个 g 里，箭杆只画到三角形的底边；一根箭杆配一个头，各写各的。
 - **方便别人接着改**：说得出名字的每样东西是一个 `<g id='它的名字'>`（名字用图上文字的语言，字词之间用下划线，不重复），它的标签和引线也放在里面；步骤或区域再包一层，最多三层。
 - 轮廓用尽量少的点：曲线的点落在最凸、最凹和转折的地方，中间交给曲线，不用一串短折线去凑；不相连的两样东西分开写，不塞进同一个 path。
-- 重复很多次的小东西先在 defs 里定义一次，再用 `<use>`；坐标最多两位小数。整段控制在 25000 个字符以内。
+- 重复很多次的小东西先在 defs 里定义一次，再用 `<use>`（defs 里的 id 会成为组名，同样写成看得懂的名字，不写缩写代号）；坐标最多两位小数。整段控制在 25000 个字符以内。
 - 字体写在最外层：font-family='Arial, Helvetica, sans-serif'（适合衬线体的题目写 'Times New Roman, serif'）。文字的换行用带 x 和 dy 的 tspan。
 - 属性一律用单引号。"""
 
@@ -62,7 +62,7 @@ def _page(page: dict | None) -> tuple[float, float]:
     return (float(w), float(h)) if ok else (180.0, 120.0)
 
 
-def _writing(page: dict | None) -> str:
+def writing_rules(page: dict | None) -> str:
     w, h = _page(page)
     return _WRITING.replace("{w}", f"{w:g}").replace("{h}", f"{h:g}")
 
@@ -75,7 +75,7 @@ def offer_block(page: dict | None) -> str:
             "指令是要**从零画一整张示意图**（要新增的东西在 5 个以上）时，不要用 `add` 逐条拼，也不受上面锚点、样式变量、条数那些写法的限制："
             '你就是一位资深科研插画师，直接写一整段 SVG，回 {"ops": [{"op": "draw_svg", "svg": "<svg …>…</svg>"}], "unhandled": []}。'
             "其余指令照旧，不要写 `draw_svg`。页面上已有的东西不用重画，也不要压在上面。",
-            _writing(page),
+            writing_rules(page),
             "</whole_figure>",
         ]
     )
@@ -109,7 +109,7 @@ def revise_system(page: dict | None) -> str:
     return "\n\n".join(
         [
             "你是一位资深科研插画师，正在检查自己为论文画的示意图。原来画图时的要求如下，修改时同样遵守。",
-            _writing(page),
+            writing_rules(page),
             "## 输出\n只输出一个 JSON 对象，不要解释，不要 Markdown 围栏：\n"
             '{"seen": [一句话, …], "edits": [{"old": "原文里的一段", "new": "换成的内容"}, …]}\n'
             "- `seen`：先当一个没看过指令的读者把图从头看一遍，写下真的看到的毛病（最多 8 条，按严重程度排）。\n"

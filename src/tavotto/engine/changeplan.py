@@ -43,6 +43,7 @@ from . import (
     answerblocks,
     answerfacts,
     config,
+    drawhost,
     figure_facts as facts_mod,
     figureverify,
     interference,
@@ -3954,6 +3955,11 @@ def _validate_vector_ops(
     )
 
 
+def whole_figure_allowed(selection) -> bool:
+    """从零画整张图是 Pro 功能，用用户自己连的模型（内置 AI 的额度不包含）；其余情形照旧用免费的 `add` 画。"""
+    return drawhost.licensed() and not uses_hosted(selection)
+
+
 def ask_vector_edits(
     instruction: str,
     canvas: dict,
@@ -3978,7 +3984,7 @@ def ask_vector_edits(
     回包多 `outline` / `coverage`（形状核对过的；写得不对只丢掉那一项，不拖垮整个方案）。
     要从零画一整张图时（普通指令的第一轮），模型直接写一段 SVG（`svgdraw`，补丁里是一条 `draw_svg`），回包多 `drawing`（那段 SVG，`revise_drawing` 用）；
     `stopped`：用户取消了没有，几次请求之间看一眼，取消了就不再花用户的调用。"""
-    whole = review is None and not reference and not images
+    whole = review is None and not reference and not images and whole_figure_allowed(selection)
     offer = svgdraw.offer_block(canvas.get("page")) if whole else ""
     if measured is None and measure is not None:
         measured = vectorplan.measure_scene(canvas, measure)

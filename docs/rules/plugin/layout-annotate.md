@@ -55,6 +55,15 @@ order: 135
   `layoutannotate`（旧引擎）时不出现在 tools/list，调用回 `layout_annotate_unavailable`；有它没有 `vectoredit` 时
   只缺两个编辑工具，`select` 参数同样回这个码。
 
+## 从零画整张机理图 `tavotto_layout_draw_plan` / `_apply`（ADR 0223 修订 2026-12-24，Pro）
+
+- 权限只在引擎 `drawhost.licensed()` 判；桥与 server 只转 `pro_required`。没有授权时不读排版、不扣轮数、不写盘。
+- 宿主的模型写 SVG，这里不调模型。写法说明只有一份（`svgdraw.writing_rules`），**不要**在工具描述或 references 里另抄。
+- 不带 `svg` / `edits` = 只要说明，不扣轮数；带了才扣一轮。SVG 只在 `drawhost` 的进程内存里（按项目 + 排版 + 画布，最多 16 组、每组 8 版）；写坏的那版也留着，下一次可以只传 `edits`。
+- `base_revision = "new"` 表示还没有这份排版：`commit` 在文档锁里核过没有同名文件才新建。撤销回到空白排版，不删文件。
+- 普通的 `tavotto_layout_edit_plan` 仍拒收 `draw_svg`。两个工具走遥测 `other` 桶；写入成功由引擎记一条 `mechanism_diagram`。
+- 看护 `tests/test_mcp_layout_draw.py`。
+
 ## 多图排版摘要 `tavotto_layout_story`（ADR 0235 第 2 期）
 
 - 只读、免费、不写盘、不读用户数据文件：`bridge.layout_story` 读排版 → 同一个 `layoutarrange.check_canvas`（面板白名单，名字 / 组名 / 脚本 / 画布文字出不来）→ `layoutdigest.build` + 量过的 `with_measured`，与桌面内置助手发给模型的是**同一份摘要**。回包：`digest`、`panels_by_ref`、`unmeasured`、`base_revision`。

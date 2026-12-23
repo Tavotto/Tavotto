@@ -85,7 +85,7 @@ def test_ops_doc_is_the_one_copy_the_plugin_and_the_prompt_share(monkeypatch):
     from tavotto.engine import svgdraw
 
     for op in ve._OPS:  # noqa: SLF001
-        if op in ve.DESKTOP_ONLY_OPS:
+        if op in ve.WHOLE_FIGURE_OPS:
             assert op in svgdraw.offer_block(None) and op not in ve.OPS_DOC + ve.OPS_DOC_TOKENS
             continue
         assert op in ve.OPS_DOC + ve.OPS_DOC_TOKENS, op

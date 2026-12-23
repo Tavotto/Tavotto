@@ -45,7 +45,7 @@ description: 画 matplotlib 论文级图表，并用 Tavotto 继续微调（拖�
 | 用户撞上 Tavotto 的缺陷 | `references/issue-reporting.md` |
 | 用户要改的东西鼠标改不了、大图 / 多图打开、改过脚本之后刷新 | `references/compatibility.md`（能改 / 必须回代码改） |
 | 排版加标注、改箭头 / 文字 / 形状、排成一页 | `references/layout-annotate.md` |
-| 画机理示意图 | `references/mechanism-diagram.md` |
+| 画机理图 / 示意图 | `references/mechanism-diagram.md`（从零画整张用 `tavotto_layout_draw_plan`，Pro） |
 | 给了参考图、要照着画 | `references/reference-replicate.md` |
 | 「看看能改进什么」「按你的建议改」 | `references/suggest-todos.md`（`tavotto_suggest_plan`） |
 | 位图库 / R / MATLAB 图转换 | `references/convert-to-editable.md` |
