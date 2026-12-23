@@ -11,7 +11,7 @@ import { Segmented } from '../ui/Segmented'
 import { Select } from '../ui/Select'
 import { DiffView } from '../ai/DiffView'
 import { ChangeList, NoteList, RevisingNoteList } from './ChangeList'
-import { CHANGE_PLAN_FEATURE, canRevise, cp, effectiveStatus, failureText, groupViews, isScriptPlan, markNoteHintSeen, noteHintSeen, noteResults, planSteps, scriptInfo, unhandledViews, useChangePlanAccess, type PlanBox } from './changePlanModel'
+import { CHANGE_PLAN_FEATURE, canRevise, cp, effectiveStatus, failureText, groupViews, isScriptPlan, markNoteHintSeen, noteHintSeen, noteResults, planSteps, scriptInfo, textBoxes, unhandledViews, useChangePlanAccess, type PlanBox } from './changePlanModel'
 import { CompareStage, type CompareMode, type NoteEditing, type NoteTarget } from './CompareStage'
 import { failedChecks } from '@/lib/vectorEdit'
 import { useImageAspect, usePlanManifest, usePlanPanel, usePlanSource, useSelectionPreview } from './usePlanFigure'
@@ -170,6 +170,7 @@ export function ChangePlanDialog() {
 
   const notes = notesOf(entry)
   const revising = entry.revising !== undefined
+  const texts = script ? [] : textBoxes(cmpPrev ? prevManifest : shownManifest, manifest)
   const sent = entry.revisingNotes ?? notes
   const results = revising ? null : noteResults(entry)
   const reviseError = entry.reviseError
@@ -355,6 +356,7 @@ export function ChangePlanDialog() {
             intro={annotating ? undefined : landing?.from}
             flash={!annotating && landing ? { keys: new Set(groups.filter((g) => g.fromNote).map((g) => g.key)), lit: landing.lit } : undefined}
             before={stageBefore}
+            texts={texts}
             labels={stageLabels}
             // 批注写在这一版完整的「修改后」上（重改从它出发），不按勾选的组合出图
             after={annotating ? entry.afterSrc : after}

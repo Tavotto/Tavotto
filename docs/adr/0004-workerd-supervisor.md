@@ -156,12 +156,17 @@ worker 原样回显。**读线程给它读到的每一行都打上自己那一�
   杀掉一次正在跑的渲染去插队并不划算。
 - **队列满立即拒绝**（`queue_full`，retryable），绝不把调用方挂在一条排不上的队上。
 
-**`queue_wait_ms` 的口径在两条控制面上不一样，如实标注**：Python 池里「排队」
-就是抢 `w.lock`，量得到；workerd 里真正的排队发生在 Rust 的合并队列中，Flask
-侧只能量到「发出请求前自己等了多久」（≈0）。workerd 若在响应里带自己的排队时长
-（顶层 `queue_wait_ms`）就**透传优先**，没带就用 Python 侧那个数——所以 workerd
-路径上的 0.0ms 只说明「Flask 没等」，**不说明没排队**。本阶段不为此改 Rust
-（`session.rs` 对 worker 的结果字段是整体透传的，worker 的 `timings` 自动到位）。
+**`queue_wait_ms` 各由真正排队的那一侧量**：Python 池里「排队」就是抢 `w.lock`；
+workerd 里排队发生在 Rust 的合并队列中，由它在**成功响应**的顶层带 `queue_wait_ms`
+（2026-12-22 起），`pool` 透传进 `timings`。口径：
+
+- 从**这条请求自己**进队起，到会话线程取出它为止，单调时钟；取出之后的 spawn、
+  写管道、执行都不算排队。
+- 顶替进来的新请求占旧请求的位置，但从自己到达时算起，不继承旧请求等过的时间。
+- 失败响应（含 `queue_superseded` / 排队中取消）不带这个字段。
+- 旧 workerd 没有这个字段，`pool` 退回「发出请求前自己等了多久」（≈0）；那时的
+  0.0ms 只说明「Flask 没等」，**不说明没排队**。
+
 基线与实测见 `docs/perf-baseline.md`。
 
 ### 7. 超时 / 取消 / 重启
@@ -225,6 +230,11 @@ worker 那五个（`bad_request` / `unknown_cmd` / `unknown_stem` / `script_erro
 
 `unknown_session` 是唯一被**透明重试**的一条：workerd 重启后 session_id 作废，
 `WorkerdWorker._call()` 重开一次会话再发一遍，对上层只表现为一次稍慢的渲染。
+
+**session_id 跨 workerd 进程不重复（2026-12-22 修订）**：形如 `s-<pid>-<启动时刻>-<序号>`，对调用方是
+不透明字符串，协议不升版。以前只有序号，每次启动都从 `s-1` 数起：workerd 重启后先重开的会话会拿到
+另一条会话还握着的旧号，上面这条透明重试于是不触发，旧句柄静默画进（同名图）或关掉别人的会话。
+同理，客户端的等待表按进程结清：旧进程的 reader 收尾只让**发给它的**请求失败，不碰新进程的。
 
 ### 9. patch 规范化在 Rust 侧的复刻
 

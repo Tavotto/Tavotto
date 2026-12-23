@@ -4,7 +4,7 @@ import os from 'node:os'
 import path from 'node:path'
 import type { Page } from '@playwright/test'
 import { expect, test, type RunningApp } from './fixtures'
-import { card, openDetails, openScanResultsFromPalette, pill, primary } from './prepCard'
+import { backToFiguresFromData, card, openDetails, openScanResultsFromPalette, pill, primary } from './prepCard'
 
 // 界面词取自语言包，不在用例里写死（S11 改过措辞）
 const ORIGIN_UNKNOWN_ONE = (
@@ -158,6 +158,7 @@ async function startToWorkdir(page: Page, a: RunningApp) {
   await page.setViewportSize({ width: 1400, height: 900 })
   await page.goto(a.baseURL)
   await expect(page.locator('[data-work-panel]')).toBeVisible({ timeout: 60_000 })
+  await backToFiguresFromData(page) // 项目里有 data/results.csv：先停在「数据」，从画布回到脚本
   // 欢迎状态列出项目里的脚本、卡不自动弹出：从命令面板「显示项目检查结果」打开选择卡（导入即扫描、零执行）
   await openScanResultsFromPalette(page)
   await expect(card(page)).toHaveAttribute('data-prep-state', 'choose', { timeout: 90_000 })
@@ -333,6 +334,9 @@ test(
       await expect(capsule).toBeVisible()
       await expect(capsule).toContainText('python-docx')
       // 撤销 = 切回安装之前的那一代；这是首次安装，之前没有受管环境 → 回到「没有受管环境」，胶囊随之收走
+      // 这时通知轨上可能同时有别的提示，它们叠成一叠、最前面那条盖住后面的按钮：先像用户那样把指针移上去展开
+      // first-ok: 收拢时只有最前面一条是 front；指针已在轨上时整叠展开、条条都是 front，悬停任一条都行
+      await page.locator('[data-toast-layout][data-stack="front"]').first().hover()
       await capsule.getByRole('button', { name: '撤销' }).click()
       await expect(capsule).toHaveCount(0, { timeout: 60_000 })
       expect((await environment(page, a)).project.managed.exists).toBe(false)
@@ -419,7 +423,7 @@ test(
       // 表外的名字：不猜 PyPI 名、不自动装——只给「需要确认」，一句话 + 一个主按钮
       await expect(card(page)).toHaveAttribute('data-prep-state', 'origin_confirm', { timeout: 120_000 })
       await expect(card(page)).toHaveAttribute('data-origin-view', 'needs_confirm')
-      await expect(card(page).locator('[data-prep-line]')).toHaveText('有 1 个库要你确认包名')
+      await expect(card(page).locator('[data-prep-line]')).toHaveText('运行前请确认 mystery_lib 的安装包名')
       await expect(primary(page)).toHaveText('确认包名')
       await expect(primary(page)).toHaveCount(1)
       expect((await environment(page, a)).project.managed.exists).toBe(false)
@@ -447,7 +451,7 @@ test(
       await expect(dialog).toHaveAttribute('data-origin-step', 'confirm', { timeout: 60_000 })
       // 确认页：说清「你指定的、未经可信来源核实；确认后才会安装」；每个包带「用户指定，未经核实」徽标；装到哪也说
       await expect(dialog.locator('[data-origin-sentence]')).toContainText('未经可信来源核实')
-      await expect(dialog.locator('[data-origin-confirmed="mystery_lib"]')).toHaveValue('other-lib')
+      await expect(dialog.locator('[data-origin-confirmed="mystery_lib"]')).toHaveText('other-lib')
       await dialog.locator('[data-origin-details] summary').click()
       await expect(dialog.locator('[data-origin-disclosed="mystery_lib"]')).toContainText('用户指定，未经核实')
       await expect(dialog.locator('[data-origin-place]')).toBeVisible()
@@ -475,7 +479,7 @@ test(
       await dialog.locator('[data-origin-input="mystery_lib"]').fill('mystery-lib==0.3')
       await page.locator('[data-origin-primary="review"]').click()
       await expect(dialog).toHaveAttribute('data-origin-step', 'confirm', { timeout: 60_000 })
-      await expect(dialog.locator('[data-origin-confirmed="mystery_lib"]')).toHaveValue('mystery-lib==0.3')
+      await expect(dialog.locator('[data-origin-confirmed="mystery_lib"]')).toHaveText('mystery-lib==0.3')
       await page.locator('[data-origin-primary="confirm"]').click()
       await expect(page.locator('[data-origin-step]')).toHaveCount(0, { timeout: LONG })
       // 装好了、核验通过：受管环境里有这个包（磁盘上的 .dist-info）；此后是否已开跑取决于自动续跑的时机，这里不断言执行数

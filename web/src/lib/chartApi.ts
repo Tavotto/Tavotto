@@ -3,7 +3,7 @@ import type { ChartPresentation } from '@/lib/chartPresentation'
 // svgcompose）；这里只做形状化的请求/响应与稳定错误码透传，不做第二份判定。
 import type { ApiError, Manifest } from './api'
 import { apiUrl, withProject } from '@/lib/session'
-import type { ChartBinding, ChartModel } from '../types/chartModel'
+import type { ChartBandGradient, ChartSeries, ChartBinding, ChartModel } from '../types/chartModel'
 import type { ChartSourceRef, PanelChartState, PanelOverride } from '../types/document'
 
 export interface ChartComputeOptions {
@@ -66,10 +66,14 @@ interface ChartBindBaseRequest {
     node: string
     x_col?: string
     y_col?: string
+    y2_col?: string
+    y_offset?: number
     yerr_col?: string
+    indexed_stack?: ChartSeries['indexed_stack']
+    band_gradient?: ChartBandGradient
     cbar_node?: string
     kind?: string
-    style?: Record<string, string | number>
+    style?: ChartSeries['style']
   }[]
   dataset_text?: string
   grid_text?: string
@@ -144,8 +148,9 @@ export interface ChartTableSummary {
 }
 
 /** 列名沿用绑定端点的表格解析规则。 */
-export async function chartTable(text: string, signal: AbortSignal): Promise<ChartTableSummary> {
-  const res = await fetch(apiUrl('/api/svg/chart/table'), withProject({
+export async function chartTable(text: string, signal: AbortSignal, boundWidth?: number): Promise<ChartTableSummary> {
+  const query = boundWidth ? `?bound_width=${boundWidth}` : ''
+  const res = await fetch(apiUrl(`/api/svg/chart/table${query}`), withProject({
     method: 'POST',
     headers: { 'Content-Type': 'text/plain; charset=utf-8' },
     body: text,
@@ -156,7 +161,16 @@ export async function chartTable(text: string, signal: AbortSignal): Promise<Cha
 }
 
 /** 显式建模确认：校准证据 + 系列选择 → 模型 + 绑定（后端判据，未落盘）。 */
-export function chartBind(request: ChartBindRequest): Promise<PanelChartState> {
+interface BoundTableRequest {
+  file: string
+  scene_digest: string
+  chart_source?: ChartSourceRef
+  existing_chart: PanelChartState
+  depth_headers?: ChartModel['column_metadata']
+  dataset_text?: string
+}
+
+export function chartBind(request: ChartBindRequest | BoundTableRequest): Promise<PanelChartState> {
   return postJson('/api/svg/chart/bind', request)
 }
 

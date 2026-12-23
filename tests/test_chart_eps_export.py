@@ -401,13 +401,21 @@ def test_original_look_on_a_chart_reopens_editable_and_reexports_the_same(projec
     first_size, first_pdf, *_ = pdf_pixels(paths["pdf"])
     assert first_size == pytest.approx(size_pt, abs=0.05)
 
-    (root / "reopened.svg").write_bytes(first_svg)
-    inspected = client.get("/api/svg/chart/inspect?id=reopened.svg")
+    opened = client.post("/api/assets/import?name=reopened.svg", data=first_svg)
+    assert opened.status_code == 201
+    panel = opened.get_json()["imported_chart"]
+    inspected = client.get("/api/svg/chart/inspect", query_string={"id": opened.get_json()["id"]})
     assert inspected.status_code == 200, inspected.get_json()
     scene = inspected.get_json()
     assert scene["restored_chart"] == chart
     assert scene["restored_render"]["overrides"] == patches
     presentation = scene["restored_presentation"]
+    assert panel == {
+        "chart": chart,
+        "overrides": patches,
+        "omissions": [],
+        "presentation": presentation,
+    }
     restored = {k: v for k, v in presentation.items() if k != "frame_mm"}
     assert restored.keys() == look.keys()
     for key, value in look.items():

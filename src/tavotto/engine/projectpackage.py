@@ -619,7 +619,14 @@ def chart_plan(doc: dict, root: Path, settings: dict, hooks: Hooks):
         )
 
 
-def write_chart(out: Path, doc: dict, store: Path, chart: Chart) -> dict:
+def write_chart(
+    out: Path,
+    doc: dict,
+    store: Path,
+    chart: Chart,
+    *,
+    include_origin_projects: bool = False,
+) -> dict:
     from . import chartpackage, packagebudget
 
     return chartpackage.write_chart_package(
@@ -630,6 +637,7 @@ def write_chart(out: Path, doc: dict, store: Path, chart: Chart) -> dict:
         overwrite=False,
         resources=chart.resources,
         metadata=chart.metadata,
+        include_origin_projects=include_origin_projects,
     )
 
 

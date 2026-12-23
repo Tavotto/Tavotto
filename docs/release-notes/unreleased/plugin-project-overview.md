@@ -2,10 +2,10 @@
 level: feature
 area: agents
 ---
-## [en] Editor assistants can see what is in a project at a glance
+## [en] A project overview for your AI editor
 
-The Tavotto plugin for Codex and other AI editors now has a `tavotto_project` tool. In one call the assistant sees the figures in a project and whether each one can be edited, the layouts and which figures are on each canvas, and whether a target journal is set. It only reads: no script is run and no file is changed.
+The assistant in your AI editor can now see a project's figures, layouts and target journals at once, so it no longer has to open figures one by one. Nothing is run or changed.
 
-## [zh] 编辑器里的助手可以一次看清项目里有什么
+## [zh] AI 编辑器更快了解您的项目
 
-Codex 等 AI 编辑器中的 Tavotto 插件新增 `tavotto_project` 工具。助手调用一次即可了解项目中有哪些图、每张图能否编辑、有哪些排版、每张画布上放了哪些图，以及是否设定了目标期刊。该工具只读取信息，不运行脚本，也不修改任何文件。
+AI 编辑器中的助手现在可以一次看到项目中的图、排版和目标期刊，不必逐张打开。查看时不会运行脚本，也不会修改文件。

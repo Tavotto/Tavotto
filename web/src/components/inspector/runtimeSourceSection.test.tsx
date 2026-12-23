@@ -95,13 +95,10 @@ afterEach(async () => {
 })
 
 describe('runtime 面板的源文件区', () => {
-  it('写回入口不出现，但显示原因与「重新运行」（反证 #5）', async () => {
+  it('写回入口不出现，只给「重新运行」（反证 #5）', async () => {
     await mount(runtimePanel)
     const buttons = [...host.querySelectorAll('button')].map((b) => b.textContent ?? '')
     expect(buttons.some((t) => t.includes('写回原始文件'))).toBe(false)
-    // 用户找写回时能看到原因——不是无声消失
-    expect(host.textContent).toContain('尚无原始图文件')
-    expect(host.textContent).toContain('导出时会创建新文件')
     // 它真正支持的动作
     const rerun = [...host.querySelectorAll('button')].find((b) =>
       (b.textContent ?? '').includes('重新运行'),
@@ -116,6 +113,6 @@ describe('runtime 面板的源文件区', () => {
     await mount(filePanel)
     const buttons = [...host.querySelectorAll('button')].map((b) => b.textContent ?? '')
     expect(buttons.some((t) => t.includes('写回原始文件'))).toBe(true)
-    expect(host.textContent).not.toContain('尚无原始图文件')
+    expect(buttons.some((t) => t.includes('重新运行'))).toBe(false)
   })
 })

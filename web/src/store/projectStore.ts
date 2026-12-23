@@ -3,6 +3,7 @@ import { confirmLoss, ProjectSwitchCancelled } from './documentDeparture'
 import { setProjectWriteCapability } from '@/lib/autosaveProject'
 import { create } from 'zustand'
 import { emitActivity } from '@/lib/activity'
+import { LOCKED_WRITE_OWNER_PREFIX, resetLockedWriteNotices } from '@/lib/lockedWriteNotice'
 import { newId } from '@/lib/id'
 import {
   ApiError,
@@ -331,7 +332,9 @@ async function resetForNewProject(pj: string | null): Promise<RestoreToken> {
   useUiStore.getState().setGuideCard('closed')
   // 通知轨上说旧项目的事的 toast 撤掉：错误 toast 不会自己消失，而它们的撤销事件（`render.done` 等）按 pj 过滤、
   // 新项目收不到。事件按项目过滤，此刻挂着的只可能是旧项目的
-  for (const prefix of ['project.error:', 'export.result', 'png.admit:', 'source.review:', 'workdir.hint:']) ui.clearStatusOwnedByPrefix(prefix)
+  for (const prefix of ['project.error:', 'export.result', 'png.admit:', 'source.review:', 'workdir.hint:', LOCKED_WRITE_OWNER_PREFIX]) ui.clearStatusOwnedByPrefix(prefix)
+  // 「本次未写入」是常驻提示：撤掉的同时清账，切回来再被拒时还能说
+  resetLockedWriteNotices()
   // 导出作业的**前端状态**跟着丢：结果里的 `/exports/<name>` 是裸路径，
   // 渲染时由 `apiUrl()` 补上**当前**项目的 pj——不清的话，切完项目再打开
   // 导出面板会看到旧项目的结果，而那些链接指向的是新项目的导出目录（不是

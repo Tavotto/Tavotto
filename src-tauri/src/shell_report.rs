@@ -572,7 +572,7 @@ struct Resp {
 
 /// reqwest 走 `rustls-no-provider`：没有人装过加密提供者时 `Client::build` 会 panic。updater 插件只在它自己建 client 时才装，
 /// 用户可能还没点过「检查修复版本」就点「发送」，所以这里自己确保一次（已装则不动）。
-fn ensure_crypto_provider() {
+pub(crate) fn ensure_crypto_provider() {
     if rustls::crypto::CryptoProvider::get_default().is_none() {
         let _ = rustls::crypto::ring::default_provider().install_default();
     }
@@ -1673,10 +1673,9 @@ mod tests {
 
     #[tokio::test]
     async fn unreachable_server_is_a_network_failure_that_can_be_retried() {
-        // 端口刚释放，连不上
-        let l = TcpListener::bind("127.0.0.1:0").await.unwrap();
-        let port = l.local_addr().unwrap().port();
-        drop(l);
+        // 1 号端口没人听，也不在系统随机分配的范围里。绑一个再放掉的话，并行的测试会捡到同一个端口，
+        // 收到这里发出的请求。
+        let port = 1;
         let e = send(&Endpoint::loopback(port), &prepared())
             .await
             .unwrap_err();

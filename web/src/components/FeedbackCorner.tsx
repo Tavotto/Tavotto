@@ -1,7 +1,8 @@
 import { useEffect, useId, useRef, useState, type RefObject } from 'react'
 import { useTranslation } from 'react-i18next'
-import { CircleAlert, X } from '@/components/ui/icons'
+import { CircleAlert } from '@/components/ui/icons'
 import { Button } from '@/components/ui/Button'
+import { CardClose } from '@/components/ui/CardClose'
 import { ICON_SIZE, IconSlot } from '@/components/ui/Icon'
 import { DURATION, usePresence } from '@/lib/motion'
 import { cornerLiftBottom, mergeCornerStyle } from '@/lib/cornerLift'
@@ -213,7 +214,8 @@ export function FeedbackCorner() {
 
   const title = (p: Prompt | null) =>
     p ? t(p.slot === 'unexpected' ? 'unexpectedError.text' : 'exitNotice.previous.text') : ''
-  const body = (p: Prompt) => t(p.slot === 'unexpected' ? 'unexpectedError.body' : 'exitNotice.previous.body')
+  // 意外状况：标题 + 「发送问题反馈」已经说完了，不再添一句
+  const body = (p: Prompt) => (p.slot === 'unexpected' ? null : t('exitNotice.previous.body'))
 
   return (
     <div
@@ -236,7 +238,7 @@ export function FeedbackCorner() {
           {...(shown.slot === 'unexpected'
             ? { 'data-unexpected-error-card': '' }
             : { 'data-previous-exit-card': shown.kind })}
-          className="pointer-events-auto relative flex w-full gap-3 rounded-lg bg-surface p-3.5 pr-10 shadow-pop data-[state=open]:animate-rise-in data-[state=closed]:animate-rise-out"
+          className="pointer-events-auto flex w-full gap-3 rounded-lg bg-surface p-3.5 shadow-pop data-[state=open]:animate-rise-in data-[state=closed]:animate-rise-out"
         >
           {/* 不画彩盘：语义色只留在图形上；实心孪生 + 与标题首行同高的图标槽（text-sm = 标题的行高） */}
           <IconSlot aria-hidden className="text-sm text-danger">
@@ -244,22 +246,14 @@ export function FeedbackCorner() {
           </IconSlot>
           <div className="flex min-w-0 flex-1 flex-col gap-1">
             <p className="text-sm font-medium text-ink">{title(shown)}</p>
-            <p className="text-sm leading-5 text-ink-2">{body(shown)}</p>
+            {body(shown) && <p className="text-sm leading-5 text-ink-2">{body(shown)}</p>}
             <div className="mt-2 flex">
               <Button variant="primary" size="sm" onClick={openSend} data-feedback-corner-send>
                 {t('settings.diagnostics.send.cardButton', { ns: 'dialogs' })}
               </Button>
             </div>
           </div>
-          <Button
-            size="icon-xs"
-            onClick={() => dismiss(shown)}
-            aria-label={t('actions.close', { ns: 'common' })}
-            data-feedback-corner-close
-            className="absolute right-2 top-2 text-ink-3 hover:text-ink"
-          >
-            <X size={ICON_SIZE.sm} />
-          </Button>
+          <CardClose onClick={() => dismiss(shown)} data-feedback-corner-close className="-ml-0.5" />
         </section>
       )}
     </div>

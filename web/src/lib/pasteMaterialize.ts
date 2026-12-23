@@ -4,6 +4,7 @@ import { msg, type UiMessage } from '@/i18n'
 import { newId } from '@/lib/id'
 import { migrateFigureFrames } from '@/lib/figureFrameMigration'
 import { clearAdoption } from '@/lib/artifactValidation'
+import { remapAnchors } from '@/lib/anchorFollow'
 import { remapLineIds } from '@/lib/pathText'
 import { CLIPBOARD_FORMAT } from '@/lib/brand'
 import { DUPLICATE_OFFSET_MM } from '@/lib/units'
@@ -183,6 +184,7 @@ export function materializePaste(
     clones.push(copy)
   }
   remapLineIds(clones, idMap)
+  remapAnchors(clones, idMap, groupMap)
 
   if (!clones.length) {
     useUiStore.getState().setStatus(note('pasteNothing'), 'error')

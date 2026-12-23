@@ -172,13 +172,30 @@ def test_over_the_byte_limit_is_refused_with_a_human_sentence_before_decoding(tm
         ri.intake(ok, max_bytes=n - 1)
 
 
-def test_too_many_pixels_is_refused(tmp_path):
+def test_too_many_pixels_is_refused(tmp_path, monkeypatch):
+    # 预算按本机内存算、随机器变（`hostmemory`）：本用例只看「超预算就拒」，把它钉回 6400 万
+    monkeypatch.setattr(ri, "MAX_PIXELS", 64_000_000)
     p = tmp_path / "px.png"
     p.write_bytes(_png_bytes((9000, 9000), color=(255, 255, 255)))  # 压缩后很小，像素 8100 万
     assert p.stat().st_size < ri.MAX_BYTES
     with pytest.raises(ri.ReferenceImageError) as e:
         ri.intake(p)
     assert e.value.code == "reference_too_large"
+
+
+def test_pillow_bomb_gate_is_raised_to_the_budget_for_intake(tmp_path, monkeypatch):
+    # 14000×14000 = 1.96 亿像素：超过 Pillow 默认闸（约 1.79 亿）但在放宽后的预算内，不该被 Pillow 先拒
+    from PIL import Image
+
+    from tavotto.rendercore import raster
+
+    monkeypatch.setattr(raster, "SOURCE_MAX_PIXELS", 400_000_000)
+    monkeypatch.setattr(ri, "MAX_PIXELS", 400_000_000)
+    p = tmp_path / "big.png"
+    p.write_bytes(_png_bytes((14000, 14000), color=(255, 255, 255)))
+    before = Image.MAX_IMAGE_PIXELS
+    assert ri.intake(p)["png"].startswith(PNG_MAGIC)
+    assert Image.MAX_IMAGE_PIXELS == before  # 闸用完还原
 
 
 def test_a_corrupt_image_is_unreadable_not_a_crash(tmp_path):
@@ -528,15 +545,6 @@ def test_the_honesty_note_lists_what_was_not_replicated_and_never_drops_it():
     assert "还没有写入" in unwritten["warning"]
 
 
-def test_edition_wording_follows_the_existing_licence_and_what_was_actually_used():
-    free = ri.edition(licensed=False, used_pro=False)
-    assert free["licensed"] is False and "示意图框、文字和箭头的近似" in free["scope"]
-    pro_idle = ri.edition(licensed=True, used_pro=False)
-    assert "只用了免费的" in pro_idle["scope"]
-    used = ri.edition(licensed=True, used_pro=True)
-    assert used["used_pro_parts"] is True and "Pro功能" in used["scope"]
-
-
 # ------------------------------------------------------------------ 账本：只在内存、随账本过期、换图作废清单
 
 
@@ -652,7 +660,7 @@ def _attach(tool, project):
     return out
 
 
-def test_attach_returns_the_picture_the_budget_untouched_and_the_free_pro_wording(tool, project):
+def test_attach_returns_the_picture_with_the_budget_untouched(tool, project):
     out = _attach(tool, project)
     assert [c["type"] for c in out["content"]][:2] == ["text", "image"]
     assert base64.b64decode(_images(out)[0]["data"]).startswith(PNG_MAGIC)
@@ -665,7 +673,7 @@ def test_attach_returns_the_picture_the_budget_untouched_and_the_free_pro_wordin
         ds.WRITES_MAX,
         ds.RENDERS_MAX,
     )
-    assert sc["edition"]["licensed"] is False and "示意图框、文字和箭头" in sc["edition"]["scope"]
+    assert "edition" not in sc  # 复刻全部免费，没有版本口径可说
     assert "不写进文档、项目目录或数据目录" in out["content"][0]["text"]
     assert sc["metadata_removed"] == {"exif": False, "gps": False}
 
@@ -865,7 +873,7 @@ def test_a_reference_without_an_outline_is_nagged_in_the_reply_text(tool, projec
 
 
 @needs_fonts
-def test_finish_reports_the_outline_the_honest_note_and_the_free_wording(tool, project):
+def test_finish_reports_the_outline_and_the_honest_note(tool, project):
     _attach(tool, project)
     tool("tavotto_reference_outline", outline=OUTLINE)
     _plan_apply(tool)
@@ -883,7 +891,7 @@ def test_finish_reports_the_outline_the_honest_note_and_the_free_wording(tool, p
     assert sc["written"] is True and "warning" not in sc
     assert [c["part"] for c in sc["not_replicated"]] == ["受体", "配体"]
     assert sc["outline"]["parts"][0]["name"] == "细胞膜"
-    assert sc["edition"]["licensed"] is False and sc["edition"]["used_pro_parts"] is False
+    assert "edition" not in sc
     text = out["content"][0]["text"]
     assert "Y 形用矩形近似" in text and "渐变没有复刻" in text
 
@@ -939,96 +947,24 @@ def test_the_write_spy_really_sees_pathlib_writes(tmp_path, monkeypatch):
     assert [Path(p).name for p in spy.paths] == ["x.bin", "y.txt"]
 
 
-# ------------------------------------------------------------------ 免费 / 高级版：沿用现有判定
+# ------------------------------------------------------------------ 旧插件配新引擎
 
 
-def test_paid_items_are_detected_with_the_same_constant_the_engine_gate_uses():
-    from tavotto.engine import mechanism
-    from tavotto_mcp import bridge
-
-    assert set(mechanism.PAID_KINDS) == {"glyph", "graph"}
-    glyph_ops = [{"op": "add", "items": [{"kind": "frame"}, {"kind": "glyph", "name": "g"}]}]
-    recipe_ops = [{"op": "add", "items": [{"kind": "glyph", "name": "g", "recipe": {}}]}]
-    assert bridge._uses_paid(glyph_ops) and bridge._uses_paid(recipe_ops)  # noqa: SLF001
-    assert bridge._uses_paid([{"kind": "glyph"}])  # noqa: SLF001 — 标注那条路（items 直接是列表）
-    assert not bridge._uses_paid(_items())  # noqa: SLF001
-    assert not bridge._uses_paid([{"op": "move", "ids": ["a"]}])  # noqa: SLF001
-
-
-@needs_fonts
-def test_a_free_account_asking_for_a_glyph_gets_the_existing_pro_required_not_a_new_rule(
-    tool, project, monkeypatch
-):
-    from tavotto.engine import mechanism
-
-    monkeypatch.setattr(mechanism, "licensed", lambda: False)
-    _attach(tool, project)
-    scene = tool("tavotto_layout_scene")["structuredContent"]
-    items = _items() + [
-        {
-            "kind": "glyph",
-            "name": "g",
-            "glyph": "membrane",
-            "at_mm": [10, 30],
-            "frame": "frm",
-            "params": {},
-        }
-    ]
-    plan = tool(
-        "tavotto_layout_edit_plan",
-        ops=[{"op": "add", "items": items}],
-        base_revision=scene["base_revision"],
+def test_what_an_already_installed_plugin_still_calls_keeps_working():
+    """旧插件按这些名字探测「能不能复刻」、按关键字传参、并念 `edition.scope`：少一个，它的参考图复刻就整条不可用。"""
+    assert ds.used_pro(("/p", "组图", "c1")) is False
+    assert ri.edition(licensed=True, used_pro=False)["used_pro_parts"] is False
+    outline, problems = ri.validate_outline({"parts": [{"name": "膜"}]})
+    assert not problems
+    out = ri.finish(
+        outline,
+        [{"part": "膜", "status": "replicated"}],
+        written=True,
+        licensed=True,
+        used_pro=True,
+        style_gaps=None,
     )
-    sc = plan["structuredContent"]
-    assert sc["code"] == "pro_required" and sc["feature"] == "mechanism-diagram"
-    assert ds.used_pro(next(iter(ds._ledgers))) is False  # noqa: SLF001 — 失败的方案没写入，不记高级版用量
-
-
-def test_a_write_with_a_paid_item_is_recorded_by_the_bridge_and_reaches_the_finish_edition(
-    tool, project, monkeypatch
-):
-    """桥的接线：apply 写入成功时按条目里有没有 glyph / graph 记 `used_pro`（不直接调账本）。"""
-    from tavotto.engine import mechanism
-
-    monkeypatch.setattr(mechanism, "licensed", lambda: True)
-    _attach(tool, project)
-    tool("tavotto_reference_outline", outline={"parts": [{"name": "膜"}]})
-    scene = tool("tavotto_layout_scene")["structuredContent"]
-    ops = [{"op": "add", "items": _items() + [{"kind": "glyph", "name": "g", "glyph": "membrane"}]}]
-    monkeypatch.setattr(
-        ve,
-        "commit",
-        lambda *a, **k: {"written": True, "undo_token": "tok1", "revision": "r2", "changed": []},
-    )
-    done = tool(
-        "tavotto_layout_edit_apply",
-        ops=ops,
-        base_revision=scene["base_revision"],
-        echo_digest="x",
-    )
-    assert "isError" not in done, done
-    assert ds.used_pro(next(iter(ds._ledgers))) is True  # noqa: SLF001
-    out = tool("tavotto_reference_finish", coverage=[{"part": "膜", "status": "replicated"}])
-    sc = out["structuredContent"]
-    assert sc["edition"]["licensed"] is True and sc["edition"]["used_pro_parts"] is True
-    assert "Pro功能" in sc["edition"]["scope"]
-
-
-def test_a_free_only_write_is_not_counted_as_pro(tool, project, monkeypatch):
-    _attach(tool, project)
-    scene = tool("tavotto_layout_scene")["structuredContent"]
-    monkeypatch.setattr(
-        ve,
-        "commit",
-        lambda *a, **k: {"written": True, "undo_token": "tok1", "revision": "r2", "changed": []},
-    )
-    tool(
-        "tavotto_layout_edit_apply",
-        ops=[{"op": "add", "items": _items()}],
-        base_revision=scene["base_revision"],
-        echo_digest="x",
-    )
-    assert ds.used_pro(next(iter(ds._ledgers))) is False  # noqa: SLF001
+    assert "免费" in out["edition"]["scope"] and "Pro" not in out["edition"]["scope"]
 
 
 # ------------------------------------------------------------------ 样式映射（接 3a / 3b 样式变量）
@@ -1533,61 +1469,26 @@ def test_without_the_strip_an_old_engine_would_reject_the_new_style_keys(
 # ------------------------------------------------------------------ 新插件 + 旧引擎（能力探测）
 
 
-def _old_record_write(key, undo_token, revision_after=None, revision_before=None):
-    """父提交那版 `drawingsession.record_write` 的签名：没有 `used_pro`。"""
-    return _REAL_RECORD_WRITE(key, undo_token, revision_after, revision_before)
+def test_an_old_engine_that_requires_the_paid_arguments_still_finishes(tool, project, monkeypatch):
+    """旧引擎的 `finish` 把 `licensed` / `used_pro` 列为必填，回包还带推荐图元的口径：照传，口径不转给 Agent。"""
+    real = ri.finish
 
+    def old_finish(outline, coverage, *, written, licensed, used_pro, style_gaps=None):
+        out = real(outline, coverage, written=written, style_gaps=style_gaps)
+        return {**out, "edition": {"scope": "要用图元才画得像"}}
 
-_REAL_RECORD_WRITE = ds.record_write
-
-
-def _paid_apply(tool, monkeypatch):
-    scene = tool("tavotto_layout_scene")["structuredContent"]
-    ops = [{"op": "add", "items": _items() + [{"kind": "glyph", "name": "g", "glyph": "membrane"}]}]
-    monkeypatch.setattr(
-        ve,
-        "commit",
-        lambda *a, **k: {"written": True, "undo_token": "tokOLD", "revision": "r2", "changed": []},
-    )
-    return tool(
-        "tavotto_layout_edit_apply", ops=ops, base_revision=scene["base_revision"], echo_digest="x"
-    )
-
-
-def test_an_old_engine_record_write_without_used_pro_still_records_a_paid_write(tool, monkeypatch):
-    monkeypatch.setattr(ds, "record_write", _old_record_write)
-    done = _paid_apply(tool, monkeypatch)
-    assert "isError" not in done, done  # 不能「文件已写、额度已扣，结果却报失败」
-    key = next(iter(ds._ledgers))  # noqa: SLF001
-    assert [c["undo_token"] for c in ds.undo_chain(key)] == ["tokOLD"]  # 撤销令牌进了链
-    assert done["structuredContent"]["drawing"]["writes_left"] == ds.WRITES_MAX - 1
-
-
-def test_without_the_probe_the_old_signature_would_blow_up_after_the_write(tool, monkeypatch):
-    """反证：把探测换成「照传」，旧签名上就是写盘后抛错（这条用例证明上一条的假引擎有牙齿）。"""
-    from tavotto_mcp import bridge
-
-    monkeypatch.setattr(ds, "record_write", _old_record_write)
-    monkeypatch.setattr(bridge, "_pro_kw", lambda _ds, payload: {"used_pro": True})
-    with pytest.raises(TypeError, match="used_pro"):
-        _paid_apply(tool, monkeypatch)
-
-
-def test_the_probe_passes_used_pro_when_the_engine_knows_it(tool, monkeypatch):
-    from tavotto_mcp import bridge
-
-    assert bridge._pro_kw(ds, [{"kind": "glyph"}]) == {"used_pro": True}  # noqa: SLF001
-    assert bridge._pro_kw(ds, [{"kind": "text"}]) == {}  # noqa: SLF001
-    monkeypatch.setattr(ds, "record_write", _old_record_write)
-    assert bridge._pro_kw(ds, [{"kind": "glyph"}]) == {}  # noqa: SLF001
-    assert bridge._pro_kw(None, [{"kind": "glyph"}]) == {}  # noqa: SLF001
+    monkeypatch.setattr(ri, "finish", old_finish)
+    _attach(tool, project)
+    tool("tavotto_reference_outline", outline={"parts": [{"name": "膜"}]})
+    out = tool("tavotto_reference_finish", coverage=[{"part": "膜", "status": "replicated"}])
+    assert "isError" not in out, out
+    assert "edition" not in out["structuredContent"] and "图元" not in out["content"][0]["text"]
 
 
 @pytest.mark.parametrize(
     "module,attr",
     [
         ("drawingsession", "set_reference"),
-        ("drawingsession", "used_pro"),
         ("referenceimage", "intake_bytes"),
         ("referenceimage", "sweep_stale"),
     ],

@@ -41,13 +41,13 @@ from . import (
     ai_attachments,
     ai_structured,
     answerblocks,
+    answerfacts,
     config,
     figure_facts as facts_mod,
     figureverify,
     interference,
     layoutarrange,
     license as engine_license,
-    mechanism,
     normalize,
     patchspec,
     projectroot,
@@ -1392,6 +1392,7 @@ def validate_proposal(
     column_widths: tuple[float, ...] = (),
     aspect_ratios: tuple[float, ...] = (),
     blocks: bool = False,
+    answer_ctx: answerfacts.AnswerContext | None = None,
 ) -> dict:
     """模型的 JSON → 规整后的提议 `{groups: [{comment_id, changes: [{gid, prop, value}]}], unhandled: [{comment_id, reason}]}`。
 
@@ -1614,7 +1615,9 @@ def validate_proposal(
             if blocks:
                 # ADR 0245：结构块合格就用它，`reply` 换成由它生成的 Markdown（插件 / 上一轮对话 / 退回显示都读 `reply`）；
                 # 不合格（没有结论也没有主体）就退回模型自己写的 `reply`
-                answer, md, dropped = answerblocks.clean(obj.get("answer"), gids=frozenset(by_gid))
+                answer, md, dropped = answerblocks.clean(
+                    obj.get("answer"), gids=frozenset(by_gid), ctx=answer_ctx
+                )
                 if answer:
                     out["answer"] = answer
                     reply = md
@@ -3683,6 +3686,21 @@ def ask_model(
     line = aspect_fact(manifest, standard)
     if line:
         facts = [*facts, line]
+    # 结构块第三期（ADR 0245 第七节）：色觉 / 印刷尺寸 / 期刊对照由程序算，事实句给模型、数据给卡片；开关全关时不算、提示不变
+    actx = answerfacts.AnswerContext()
+    if blocks and source == "assistant":
+        try:
+            actx = answerfacts.build(
+                manifest,
+                standard,
+                "\n".join(c["text"] for c in rows),
+                vision_on=answerblocks.sub_enabled("vision"),
+                fit_on=answerblocks.sub_enabled("fit"),
+                journals_on=answerblocks.sub_enabled("journals"),
+            )
+        except Exception:  # noqa: BLE001  只是辅助，算不出就不带
+            LOG.warning("answerfacts failed", exc_info=True)
+        facts = [*facts, *actx.facts]
     try:
         summary = figure_summary(manifest)
     except Exception:  # noqa: BLE001  摘要只是辅助，算不出就不带
@@ -3716,6 +3734,7 @@ def ask_model(
             column_widths=standard_column_widths(standard),
             aspect_ratios=standard_aspect_ratios(standard),
             blocks=blocks and source == "assistant",
+            answer_ctx=actx,
         ),
         selection,
         # 批注重改（`previous` 给了）同助手来源的上限：批注常是「按期刊标准改字号」这类一句话改一片，DeepSeek 的思考 token 也算在输出里，
@@ -3744,14 +3763,6 @@ def _validate_vector_ops(
 ) -> dict:
     vectormeasure.new_pass(measure)  # 模型答题期间数据可能变了：干跑重新取输入状态，不沿用答题前的
     return vectorplan.validate_ops(obj, canvas, instruction, measure, locale, reference)
-
-
-def _mechanism_catalog() -> str | None:
-    """图元清单的文字版（只在已授权时有；任何失败都当没有——改图助手不因为高级版组件有问题而画不了免费的东西）。"""
-    try:
-        return mechanism.catalog_prompt()
-    except Exception:  # noqa: BLE001
-        return None
 
 
 def ask_vector_edits(
@@ -3784,7 +3795,6 @@ def ask_vector_edits(
         max_chars=MODEL_MAX_INPUT_CHARS,
         locale=locale,
         measured=measured,
-        catalog=_mechanism_catalog(),
     )
     if reference and not review:
         user = f"{user}\n{vectorplan.reference_block()}"
@@ -3887,6 +3897,8 @@ class Task:
     budget: int | None = None
     spent_unknown: bool = False
     sid: str | None = None
+    #: 落定时回调一次（`finish`，锁外）：批注重改的匿名统计（`prousage`）。被替代时交给接手的那一代，放弃的不调
+    on_finish: Callable[["Task"], None] | None = field(default=None, repr=False)
 
 
 _TASKS: dict[str, Task] = {}
@@ -3931,6 +3943,7 @@ def begin(
                 pass  # 复制不成：新一代当没附（与来源没目录同一结果），不挡追加消息
             running.superseded = True
             task = Task(new_id, project, figure, rid, kind=kind)
+            task.on_finish, running.on_finish = running.on_finish, None
         else:
             task = Task(new_plan_id(), project, figure, rid, kind=kind)
             if supersede is not None and supersede.project == project:
@@ -3956,7 +3969,12 @@ def finish(task: Task, *, code: str = "", detail: str = "", params: dict | None 
             attach_remove(task.project, task.id)  # 新一代已经复制走了自己的一份
         if _BY_FIGURE.get((task.project, task.figure)) == task.id:
             _BY_FIGURE.pop((task.project, task.figure), None)
+        done, task.on_finish = task.on_finish, None
+        if task.cancelled:
+            done = None
         task.done.set()
+    if done is not None:
+        done(task)
 
 
 def stop(project: str, plan_id: str) -> Task | None:

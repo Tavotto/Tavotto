@@ -364,7 +364,7 @@ describe('恢复副本（A15 / A30）', () => {
     backend.state.candidates.push({ doc_id: 'd_old', scope: 'unknown', name: '旧排版' })
     await pick('d_old')
     const confirm = dialog().querySelector('[data-recover-confirm]')!
-    expect(confirm.textContent).toContain('原排版保持不动')
+    expect(confirm.textContent).toContain('将在本项目中新建一份副本')
     expect(confirm.querySelector('[data-recover-copy]')).not.toBeNull()
     await act(async () => [...confirm.querySelectorAll('button')].find((b) => b.textContent === '取消')!.click())
     expect(dialog().querySelector('[data-recover-confirm]')).toBeNull()

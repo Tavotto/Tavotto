@@ -335,7 +335,7 @@ describe('Button / Segmented：28px 工具栅格 md 圆角，lg 32 / 图标钮�
     expect(dt.getAttribute('data-variant')).toBe('danger-tinted')
     expect(dt.className).toMatch(/\bbg-danger-surface\b/)
     expect(dt.className).toMatch(/\btext-danger-content\b/)
-    expect(dt.className).toMatch(/\binset-ring-danger-border\b/)
+    expect(dt.className).toMatch(/\bbtn-danger-key\b/)
     expect(dt.className).toMatch(/\bfont-semibold\b/)
     expect(q('[data-b="ic"]')!.className).toMatch(/\brounded-full\b/)
     expect(q('[data-b="icl"]')!.className).toMatch(/\bh-8 w-8\b/)

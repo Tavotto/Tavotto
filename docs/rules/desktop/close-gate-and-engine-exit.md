@@ -20,7 +20,7 @@ order: 20
   **说取消**」（压成一个 bool 会让点了取消的窗口两秒后自己关掉）、
   **必须留看门狗**（没有它 = 一个关不掉的窗口；拦的唯一入口是 `hold_window()`，
   行为有 Rust 单测钉住，别退回「在源码里搜 token」那种空门禁）。
-  ⌘Q 与系统注销不走这条路。两侧同源由 `tests/test_desktop_close_guard.py` 看护。
+  主窗口的页面没了（`page-failure.md`）时闸回到没 arm，等新页面重新 arm。⌘Q 与系统注销不走这条路。两侧同源由 `tests/test_desktop_close_guard.py` 看护。
 - **退出冲刷闸**（2026-12-04，ADR 0002「已知限制」修订）：⌘Q / 「文件 → 退出」是壳自己的菜单项
   `shell-quit`（**不许**换回预定义退出角色：macOS 的 `terminate:`、Windows 的 `PostQuitMessage`
   都直达 `RunEvent::Exit`，拦不住），经 `request_app_exit()` → `RunEvent::ExitRequested` → `QuitGate`

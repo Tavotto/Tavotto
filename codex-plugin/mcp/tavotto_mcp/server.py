@@ -17,6 +17,7 @@ from __future__ import annotations
 import json
 import os
 import queue
+import re
 import sys
 import threading
 import time
@@ -720,6 +721,10 @@ def _tools() -> list[dict]:
         tools.append(_convert_tool())
     if bridge.versions_available():
         tools.append(_versions_tool())
+    if bridge.project_journal_available():
+        tools.append(_project_journal_tool())
+    if bridge.data_prepare_available():
+        tools.append(_data_prepare_tool())
     if bridge.project_overview_available():
         tools.append(_project_tool())
     return tools
@@ -919,7 +924,7 @@ def _layout_annotate_tools() -> list[dict]:
                 "不写盘：只收箭头 / 文字等**标注**条目，求解后逐项核对，回**复述**（每个锚点实际落到了哪个元素 / 数据点）与局部图。"
                 "**先对照用户的原话看复述**：对不上就改描述再出方案；intent=unnamed 说明锚到的元素没有名字，要如实告诉用户。"
                 "failed 非空不能写入；unverified 是量不了的项，照实告诉用户。"
-                "整幅示意图（示意图框 frame、图元）不走这里，用 tavotto_layout_edit_plan 的 add。"
+                "整幅示意图（示意图框 frame）不走这里，用 tavotto_layout_edit_plan 的 add。"
             ),
             "inputSchema": {
                 "type": "object",
@@ -1257,6 +1262,41 @@ def _versions_tool() -> dict:
     }
 
 
+def _project_journal_tool() -> dict:
+    """项目目标期刊（ADR 0248 第 6 期）：`mode = status | set`，与桌面「选期刊」同一份绑定。"""
+    return {
+        "name": "tavotto_project_journal",
+        "title": "项目目标期刊（查 / 设）",
+        "description": (
+            "查或设整页排版的目标期刊（同桌面「选期刊」）：status 只读；set 写入并把页宽跟到该刊栏宽，可撤销。"
+            "不改图里的字号线宽字体；改单张图用 tavotto_make_journal_ready 或 tavotto_fix_to_journal。"
+        ),
+        "inputSchema": {
+            "type": "object",
+            "properties": _layout_props(
+                (
+                    "mode",
+                    {
+                        "type": "string",
+                        "enum": ["status", "set"],
+                        "description": "status 看现在按哪本刊；set 设目标期刊。",
+                    },
+                ),
+                ("journal_id", _journal_id_prop()),
+                (
+                    "base_revision",
+                    {
+                        "type": "string",
+                        "description": "set 用（可选）：status 回的值；排版变了就不写。",
+                    },
+                ),
+            ),
+            "required": ["mode", "project_path", "layout"],
+            "additionalProperties": False,
+        },
+    }
+
+
 def _project_tool() -> dict:
     """项目概览（ADR 0248 第 9 期，`mode = overview`，只读）与项目包（第 10 期，`mode = package`，只写本地文件）。"""
     description = (
@@ -1373,6 +1413,54 @@ def _convert_tool() -> dict:
                 "content": {
                     "type": "string",
                     "description": "start 用：整份新 Matplotlib 脚本（UTF-8 文本）。校验没过时带同一个 convert_id 再交。",
+                },
+                "explicit_confirm": {
+                    "type": "boolean",
+                    "description": "adopt 用：只在用户看过预览并同意之后带 true。",
+                },
+            },
+            "required": ["mode"],
+            "additionalProperties": False,
+        },
+    }
+
+
+def _data_prepare_tool() -> dict:
+    """整理数据开放给宿主（ADR 0248 第 7 期，形状见 ADR 0236 §二）：`mode = start | status | continue | adopt | discard`。
+
+    整理脚本由宿主自己的模型写（`content`），Tavotto 在本机沙盒里试跑校验；用户同意后才新建进项目。"""
+    return {
+        "name": "tavotto_data_prepare",
+        "title": "整理数据（脚本 → 整齐的表）",
+        "description": (
+            "数据要先整理（多块表、轨迹、仪器导出）才能画时用；整齐的表直接 tavotto_data_inspect / propose / commit。"
+            "start 回结构与做法；你写脚本以 content 交，continue 改稿，Tavotto 在用户电脑上试跑校验。"
+            "adopt 新建脚本与表（先预览，用户同意后带 explicit_confirm），原文件不改。"
+            "开始前转告用户：「整理数据时，数据文件的列名、开头几行和脚本的运行结果，会交给你在编辑器里使用的 AI。」"
+        ),
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "mode": {
+                    "type": "string",
+                    "enum": ["start", "status", "continue", "adopt", "discard"],
+                    "description": "start 开会话；continue 交一版脚本；status 看状态；adopt 采用；discard 丢弃。",
+                },
+                "project_path": {
+                    "type": "string",
+                    "description": "start 用：项目目录（要在已授权的工作区内）；其余模式可省。",
+                },
+                "data": {
+                    "type": "string",
+                    "description": "start 用：要整理的数据文件，相对项目目录。",
+                },
+                "content": {
+                    "type": "string",
+                    "description": "start / continue 用：整份 Python 整理脚本（UTF-8，≤ 200 KB）。",
+                },
+                "prepare_id": {
+                    "type": "string",
+                    "description": "mode=start 回的会话 id，其余模式都要。",
                 },
                 "explicit_confirm": {
                     "type": "boolean",
@@ -1653,7 +1741,7 @@ def _reference_tools() -> list[dict]:
             "name": "tavotto_reference_finish",
             "title": "交付参考图复刻（诚实说明）",
             "description": (
-                "交付时调：每个组成部分交代 coverage [{part, status: replicated | approximated | missing, note?}]，近似 / 没画写原因。回包带 not_replicated、honesty_note（可润色、不能删没复刻的项）和 edition（免费 / 高级版口径，照实说）。"
+                "交付时调：每个组成部分交代 coverage [{part, status: replicated | approximated | missing, note?}]，近似 / 没画写原因。回包带 not_replicated、honesty_note（可润色、不能删没复刻的项）。"
             ),
             "inputSchema": {
                 "type": "object",
@@ -1694,7 +1782,7 @@ def _layout_edit_tools() -> list[dict]:
             "name": "tavotto_layout_edit_plan",
             "title": "出编辑方案（不写入）",
             "description": (
-                "不写盘：在排版上跑一份补丁，回核对、**复述**与局部图。add 新增整幅示意图（示意图框 frame、形状 / 文字 / 箭头 / 图元），"
+                "不写盘：在排版上跑一份补丁，回核对、**复述**与局部图。add 新增整幅示意图（示意图框 frame、形状 / 文字 / 箭头），"
                 "其余改已有矢量对象（含用户手画的）：样式、位置、对齐分布、层级、编组、旋转、删除、布尔 / 偏移 / 路径锚点编辑。"
                 "**先对照用户的原话看复述**，对不上就改补丁再出方案。只核动到的对象；failed 非空不能写入。"
                 "只给已有图加箭头 / 文字标注用 tavotto_layout_annotate_plan；脚本画出的数据元素走 tavotto_apply_overrides。"
@@ -1816,32 +1904,6 @@ def _suggest_tools() -> list[dict]:
                     },
                 },
                 "required": ["session_id", "plan_id", "keys"],
-                "additionalProperties": False,
-            },
-        },
-        {
-            "name": "tavotto_mechanism_catalog",
-            "title": "读机理图图元清单",
-            "description": (
-                "只读、免费：列出能画的机理图图元（膜、受体、离子通道、细胞核、DNA、抗体……）——每个图元的 kind、中英名、家族、"
-                "能不能嵌进膜、端口名、默认尺寸和参数规格（范围 / 缺省 / 枚举）。要往排版里加机理图条目（tavotto_layout_edit_plan 的 add）"
-                "之前先读它，不要凭记忆写图元种类和参数。family 可按家族筛（membrane / membrane_protein / soluble_molecule / "
-                "molecular_machine / nucleic_acid / organelle / cytoskeleton / cell_structure），或用 search 按用户说的名词找"
-                "（每个图元带中英关键词 / 同义词，如 EGFR、钙离子）。高级版组件没装好时回 "
-                "pro_unavailable（不是错误；免费的示意图框 / 箭头 / 文字照常可用）。"
-            ),
-            "inputSchema": {
-                "type": "object",
-                "properties": {
-                    "family": {
-                        "type": "string",
-                        "description": "只列这个家族；不写 = 全部。",
-                    },
-                    "search": {
-                        "type": "string",
-                        "description": "按用户说的名词找图元（kind、中英名、关键词的子串，不分大小写），如 EGFR、钙离子、Na+/K+ 泵。",
-                    },
-                },
                 "additionalProperties": False,
             },
         },
@@ -2858,9 +2920,10 @@ def _call_preflight(args: dict) -> dict:
         journal_id=args.get("journal_id"),
     )
     # 每条问题的 `fix`（ADR 0180 §三）只在这一层加：会话缓存与 `preflight.run()` 的输出不带
+    r_source = bridge.is_r_session(str(args.get("session_id") or ""))
     return {
         "content": _text(out["report"]),
-        "structuredContent": bridge.annotate_preflight_fix(out),
+        "structuredContent": bridge.annotate_preflight_fix(out, r_source=r_source),
     }
 
 
@@ -3452,34 +3515,8 @@ def _call_suggest_status(args: dict) -> dict:
     return {"content": _text(head), "structuredContent": out}
 
 
-def _call_mechanism_catalog(args: dict) -> dict:
-    out = bridge.mechanism_catalog(args.get("family"), args.get("search"))
-    if not out.get("ok"):
-        if out.get("code") == "bad_family":
-            return {
-                "content": _text("没有这个家族。可用的家族：" + "、".join(out["families"])),
-                "structuredContent": out,
-            }
-        return {"content": _text(out["message"]), "structuredContent": out}
-    if not out["kinds"]:
-        return {
-            "content": _text(
-                "清单里没有对得上的图元：换个说法再搜，或不带 search 看全部；确实没有就老实告诉用户现在没有这个图元。"
-            ),
-            "structuredContent": out,
-        }
-    lines = [f"能画的机理图图元 {out['count']} 个（家族：{'、'.join(out['families'])}）："]
-    for k in out["kinds"]:
-        tail = "，能嵌膜" if k["embeddable"] else ""
-        lines.append(f"· {k['kind']}（{k['name']['zh']} / {k['name']['en']}）[{k['family']}]{tail}")
-    lines.append(
-        "参数规格、端口、默认尺寸在 structuredContent.kinds 里；写条目时 glyph 填 kind，params 不写就取缺省。"
-    )
-    return {"content": _text(*lines), "structuredContent": out}
-
-
 def _pro_required(out: dict) -> dict | None:
-    """机理图（ADR 0220）等高级版条目没有授权时，引擎回结构化 `pro_required`：不是错误、一条也没写，这里只把一句话与「了解高级版」转给 Agent。
+    """直接排等高级版功能没有授权时，引擎回结构化 `pro_required`：不是错误、一条也没写，这里只把一句话与「了解高级版」转给 Agent。
     **工具层不判权益**（`license.has` 只在登记过的功能模块里）；一键排版的 MCP 工具（ADR 0199 §十三）以后复用这一处。"""
     if out.get("code") != "pro_required":
         return None
@@ -3745,7 +3782,6 @@ def _call_reference_attach(args: dict) -> dict:
     lines.append(
         "下一步：看图，把组成部分 / 数量 / 相对位置 / 包含 / 连接 / 文字 / 风格线索写成结构清单，调 tavotto_reference_outline；"
         "然后照常 tavotto_layout_edit_plan → tavotto_layout_edit_apply → tavotto_layout_render。"
-        + out["edition"]["scope"]
     )
     content = _text(*lines)
     content.append({"type": "image", "data": pv["png_base64"], "mimeType": "image/png"})
@@ -3785,7 +3821,7 @@ def _call_reference_finish(args: dict) -> dict:
         style_gaps=args.get("style_gaps"),
         canvas_id=canvas_id,
     )
-    lines = [out["honesty_note"], out["edition"]["scope"]]
+    lines = [out["honesty_note"]]
     if out.get("warning"):
         lines.append(out["warning"])
     return {"content": _text(*lines), "structuredContent": out}
@@ -3879,6 +3915,46 @@ def _fit_data_budget(result: dict) -> dict:
     return result
 
 
+#: `tavotto_data_layout` 里条数随文件增长的字段各回多少条（格子窗口本身由引擎限了单次大小）
+_LAYOUT_LIST_MAX = {"blocks": 60, "sheets": 100, "merges": 200}
+#: 规则读法里每个列名回多少字（引擎只限了个数）
+_LAYOUT_NAME_CHARS = 80
+
+
+def _trim_layout(out: dict) -> dict:
+    """条数 / 长度随文件增长的字段收到固定大小，省掉多少记在 `more_<字段>`。块优先留与当前窗口行相交的：翻 `window` 就能看到其余的块。"""
+    out = dict(out)
+
+    def rows(ref: str) -> tuple[int, int]:
+        n = [int(x) for x in re.findall(r"\d+", ref)]
+        return n[0], n[-1]
+
+    for key, keep in _LAYOUT_LIST_MAX.items():
+        items = out.get(key) or []
+        if len(items) <= keep:
+            continue
+        order = list(range(len(items)))
+        if key == "blocks" and out.get("window"):
+            top, bottom = rows(out["window"])
+            order.sort(
+                key=lambda i: (
+                    not (rows(items[i]["range"])[0] <= bottom and rows(items[i]["range"])[1] >= top)
+                )
+            )
+        out[key] = [items[i] for i in sorted(order[:keep])]
+        out[f"more_{key}"] = len(items) - keep
+    reading = out.get("reading") or {}
+    if reading.get("columns"):
+        out["reading"] = {
+            **reading,
+            "columns": [
+                c if len(c) <= _LAYOUT_NAME_CHARS else c[: _LAYOUT_NAME_CHARS - 1] + "…"
+                for c in reading["columns"]
+            ],
+        }
+    return out
+
+
 def _data_layout_lines(out: dict) -> list[str]:
     if not out.get("ok"):
         return [f"这份表读不了（{out.get('code')}）。"]
@@ -3889,6 +3965,10 @@ def _data_layout_lines(out: dict) -> list[str]:
     for b in out.get("blocks") or []:
         kind = "数据" if b.get("data") else "非数据"
         lines.append(f"- 块 {b.get('range')}（{kind}）")
+    if out.get("more_blocks"):
+        lines.append(
+            f"另有 {out['more_blocks']} 块没列出：把 window 翻到那几行，与窗口相交的块优先列出。"
+        )
     reading = out.get("reading") or {}
     if reading.get("ok"):
         lines.append(
@@ -3911,6 +3991,7 @@ def _call_data_layout(args: dict) -> dict:
         sheet=args.get("sheet"),
         window=args.get("window"),
     )
+    out = _trim_layout(out)
     return _fit_data_budget({"content": _text(*_data_layout_lines(out)), "structuredContent": out})
 
 
@@ -4090,6 +4171,45 @@ def _call_fix(args: dict) -> dict:
     return result
 
 
+def _call_project_journal(args: dict) -> dict:
+    out = bridge.project_journal(
+        mode=args.get("mode"),
+        project_path=args.get("project_path"),
+        layout=args.get("layout"),
+        journal_id=args.get("journal_id"),
+        canvas_id=args.get("canvas_id"),
+        base_revision=args.get("base_revision"),
+    )
+    layout = args.get("layout")
+    if args.get("mode") == "status":
+        canvas = out["canvas"]
+        journal = canvas["journal"]
+        now = f"按「{journal['label']}」" if journal else "没有设目标期刊"
+        lines = [
+            f"「{layout}」的画布 {canvas['name'] or canvas['id']}：{now}，页宽 {canvas['page_mm']['w']} mm。"
+        ]
+    elif not out["written"]:
+        lines = [f"「{layout}」已经按「{out['journal']['label']}」，没有改动。"]
+    else:
+        before, after = out["page_before_mm"]["w"], out["page_after_mm"]["w"]
+        width = (
+            f"页面宽度由 {before} mm 调整为 {after} mm"
+            if before != after
+            else f"页面宽度保持 {after} mm"
+        )
+        lines = [
+            f"「{layout}」的目标期刊已设为「{out['journal']['label']}」，{width}。"
+            "图内的字号、线宽和字体没有改变。",
+        ]
+        if out["objects_outside_page"]:
+            lines.append(f"有 {out['objects_outside_page']} 个对象超出页面，建议重新排版。")
+        lines.append(
+            "（给助手：要退回就照 structuredContent.undo 调一次；重新排版用 tavotto_layout_arrange_plan；"
+            "检查用 tavotto_layout_preflight 带 journal_id。桌面打开这份排版时会再叠上期刊库里较新的要求。）"
+        )
+    return {"content": _text(*lines), "structuredContent": out}
+
+
 def _call_versions(args: dict) -> dict:
     out = bridge.versions(
         mode=args.get("mode"),
@@ -4148,9 +4268,20 @@ _PROJECT_TEXT_FIGURES = 40
 
 def _project_lines(out: dict) -> list[str]:
     total = out["figures_total"]
-    lines = [f"项目里有 {total} 张图、{out['layouts_total']} 份排版。"]
-    if out.get("scan_incomplete"):
+    partial = bool(out.get("scan_incomplete"))
+    seen = "这次看到" if partial else "项目里有"
+    lines = [f"{seen} {total} 张图、{out['layouts_total']} 份排版。"]
+    if out.get("analysis_skipped"):
         lines.append("项目太大，这次没做脚本分析：图能不能改一律按「不确定」。")
+    if partial:
+        lines.append(
+            "项目没看全（超过扫描上限、目录读不动或层级太深）：图清单可能不全，"
+            "哪些脚本还没出图也没法判断。"
+        )
+    if out.get("source_scripts_incomplete"):
+        lines.append(
+            "R / MATLAB 脚本没查完：有些图的来源脚本可能没列出，同一张图的几份文件可能分开列了。"
+        )
     if out["registry"] == "invalid":
         lines.append("脚本注册表读不出来（文件损坏或格式不对）。")
     shown = out["figures"][:_PROJECT_TEXT_FIGURES]
@@ -4343,6 +4474,99 @@ def _convert_next(out: dict, args: dict) -> dict | None:
             "新脚本已建好：打开它确认图能编辑。",
         )
     return None
+
+
+def _prepare_next(out: dict, args: dict) -> dict | None:
+    """`tavotto_data_prepare` 各状态的下一步（只在引擎给的事实上拼，不编）。"""
+    status = out.get("status")
+    sid = out.get("prepare_id")
+    resubmit = {"mode": "continue", "prepare_id": sid, "content": "<整份整理脚本>"}
+    if status == "awaiting_script":
+        return nextstep.tool_step(
+            "tavotto_data_prepare",
+            resubmit,
+            "按 guidance 写好整份整理脚本，带这个 prepare_id 与 content 调 mode=continue。",
+        )
+    if status == "needs_fix":
+        if out.get("submissions_left"):
+            return nextstep.tool_step(
+                "tavotto_data_prepare",
+                resubmit,
+                "按 report_text 改好整份脚本，带同一个 prepare_id 再调 mode=continue。",
+            )
+        if out.get("previous_result_kept"):
+            return nextstep.tool_step(
+                "tavotto_data_prepare",
+                {"mode": "adopt", "prepare_id": sid},
+                "次数或时间用完了，之前通过的那一版还在：告诉用户这一点并给他看那一版，再用 mode=adopt 出预览。",
+            )
+        return nextstep.ask_user(nextstep.PREPARE_LIMIT_QUESTION, nextstep.PREPARE_LIMIT_OPTIONS)
+    if status == "ready":
+        return nextstep.tool_step(
+            "tavotto_data_prepare",
+            {"mode": "adopt", "prepare_id": sid},
+            "把表头、行数、丢掉的行和开头几行给用户看，再 mode=adopt 出预览（只看不写）；用户想改就 mode=continue。",
+        )
+    if status == "needs_confirmation":
+        return nextstep.ask_user(
+            f"整理结果将保存为项目中的新文件 {' 和 '.join(out.get('adds') or [])}，原始数据不变。是否采用？",
+            ["采用", "暂不采用"],
+        )
+    if status == "adopted" and out.get("table") and out.get("_project"):
+        return nextstep.tool_step(
+            "tavotto_data_propose",
+            {"project_path": out["_project"], "table": out["table"]},
+            "整理好的表已建好：用它出画法备选。",
+        )
+    return None
+
+
+def _call_data_prepare(args: dict) -> dict:
+    out = bridge.data_prepare(
+        mode=args.get("mode"),
+        project_path=args.get("project_path"),
+        data=args.get("data"),
+        content=args.get("content"),
+        prepare_id=args.get("prepare_id"),
+        explicit_confirm=args.get("explicit_confirm", False),
+    )
+    nxt = _prepare_next(out, args)
+    out.pop("_project", None)
+    if nxt is not None:
+        out["next"] = nxt
+    status = out.get("status")
+    if status == "awaiting_script":
+        data = out.get("data") or {}
+        lines = [
+            f"整理会话已开（prepare_id={out.get('prepare_id')}）。数据 {data.get('path')}，"
+            f"{data.get('bytes')} 字节；结构见 structuredContent.data。",
+            str(out.get("environment") or ""),
+            str(out.get("guidance") or ""),
+        ]
+    elif status == "needs_fix":
+        lines = [
+            f"脚本没有通过校验（还剩 {out.get('submissions_left')} 次提交）：",
+            str(out.get("report_text") or ""),
+        ]
+    elif status == "ready":
+        table = out.get("table") or {}
+        lines = [
+            f"通过校验：{table.get('rows_out')} 行、{len(table.get('columns') or [])} 列（原始数据没动，项目里还什么都没写）。",
+            "把 structuredContent.table 给用户看，再 mode=adopt 出预览。",
+        ]
+    elif status == "needs_confirmation":
+        lines = [
+            "这一步还没有写入，要先问用户：",
+            nxt["question"] if nxt else "",
+            "用户同意后，同一个 prepare_id 带 explicit_confirm=true 再调 mode=adopt；用户不同意就不要采用。",
+        ]
+    elif status == "adopted":
+        lines = [f"已新建 {out.get('script')} 与 {out.get('table')}（原始数据没动）。"]
+    elif status == "discarded":
+        lines = ["整理会话已丢弃，项目里什么都没写。"]
+    else:
+        lines = [f"整理会话状态：{status}。"]
+    return {"content": _text(*[ln for ln in lines if ln]), "structuredContent": out}
 
 
 def _call_convert(args: dict) -> dict:
@@ -4566,7 +4790,7 @@ def _call_make_journal_ready(args: dict) -> dict:
     out["remaining"] = _mjr_remaining(issues.get("remaining") or [])
     if fix.get("skipped"):
         out["skipped"] = fix["skipped"][:MJR_SKIPPED_SHOWN]
-    for key in ("rolled_back", "worker_retired", "contract_released"):
+    for key in ("rolled_back", "worker_retired", "contract_released", "unmet"):
         if fix.get(key):
             out[key] = fix[key]
     out["fix_exit"] = fix.get("exit")
@@ -4588,6 +4812,16 @@ def _call_make_journal_ready(args: dict) -> dict:
     elif out["dry_run"]:
         out["ok"] = True
         content = _text(*fix_report_lines(fix), "dry_run：没有导出，会话已回到修改前。")
+    elif fix.get("unmet"):
+        # 图幅没达标就不是「期刊合规的文件」：改动留在会话里，停在这一步，导不导由用户定
+        out["next"] = nextstep.ask_user(
+            fix["unmet"][0]["how"] + " 您希望先这样重新运行，还是按当前尺寸导出？",
+            [
+                "按上述图幅在 Tavotto 中重新运行，然后再次调用 tavotto_make_journal_ready",
+                f"按当前尺寸导出（随后调用 tavotto_export，session_id={sid}；预检有阻断项时会再次确认）",
+            ],
+        )
+        content = _text(*fix_report_lines(fix), "未导出任何文件，修改保留在会话中。")
     if content is not None:
         return _mjr_result(out, content, previews)
 
@@ -4721,6 +4955,18 @@ def _fix_failure_lines(out: dict) -> list[str]:
     return lines
 
 
+def _unmet_lines(out: dict) -> list[str]:
+    """图幅没达标的话（R 图，`bridge._split_r_size`）：逐项列现值与目标，做法只说一次。"""
+    unmet = out.get("unmet") or []
+    if not unmet:
+        return []
+    names = {"width_mm": "宽", "height_mm": "高"}
+    items = "；".join(
+        f"{names[u['dimension']]} {u['current_mm']:g} mm，要求 {u['target_mm']:g} mm" for u in unmet
+    )
+    return [f"未达标（图幅）：{items}。{unmet[0]['how']}"]
+
+
 def fix_report_lines(out: dict) -> list[str]:
     """念给用户听的那一份：结局、图幅、改了什么、还剩什么、没修的与原因、导出。"""
     exit_code = out.get("exit")
@@ -4748,10 +4994,15 @@ def fix_report_lines(out: dict) -> list[str]:
             lines.append(
                 f"  ⚔ {c.get('rule') or '渲染'}{where}：{' ↔ '.join(c.get('constraints') or [])}{prop}"
             )
+    elif out.get("unmet"):
+        lines.append("其余可修改项已处理，但图幅未达标，这张图**尚未合规**。" + dry)
     elif exit_code == "nothing_to_do":
         lines.append("没有需要改的地方；会话未变。" + dry)
     else:
         lines.append("已改到合规（会话已更新）。" + dry)
+    lines.extend(_unmet_lines(out))
+    if out.get("export_skipped") == "size_unmet":
+        lines.append("图幅未达标，未导出。如需按当前尺寸导出，请使用 tavotto_export。")
     frm, to = size.get("from_mm"), size.get("to_mm")
     if frm and to and frm != to:
         picked = f"，取{size['column']}" + ("（按现宽自动选）" if size.get("auto_picked") else "")
@@ -4885,6 +5136,9 @@ def normalize_report_lines(out: dict) -> list[str]:
     exit_code = out.get("exit")
     targets = (out.get("contract") or {}).get("targets") or {}
     want = "、".join(f"{k}={v}" for k, v in targets.items())
+    unmet = _unmet_lines(out)
+    if unmet and exit_code == bridge.engine_normalize.EXIT_UNSUPPORTED and not want:
+        return ["规范化**未完成**：未达到要求的图幅，会话未改动，未写出任何文件。", *unmet]
     if exit_code == bridge.engine_normalize.EXIT_NOTHING_TO_DO:
         lines.append(f"规范化：目标（{want}）与当前状态一致，没有需要改的地方；会话未变。")
     elif out.get("ok"):
@@ -4895,6 +5149,7 @@ def normalize_report_lines(out: dict) -> list[str]:
         )
     else:
         lines.append(f"规范化**未完成**（{exit_code}）：会话已回到基准 B0，没有写出任何文件。")
+    lines.extend(unmet)
     for note in (out.get("plan") or {}).get("notes") or []:
         lines.append("· " + note)
     for u in (out.get("plan") or {}).get("unsupported") or []:
@@ -5271,7 +5526,6 @@ HANDLERS = {
     "tavotto_suggest_plan": _call_suggest_plan,
     "tavotto_suggest_apply": _call_suggest_apply,
     "tavotto_suggest_status": _call_suggest_status,
-    "tavotto_mechanism_catalog": _call_mechanism_catalog,
     # 运行设置（ADR 0221 修订 §十三-6）：引擎没有 runconfig / runenv 的新接口时不出现、调用回 `run_settings_unavailable`；
     # 同样**不进** `usage.TOOLS`（走 `other` 桶）
     "tavotto_run_settings_plan": _call_run_settings_plan,
@@ -5289,12 +5543,16 @@ HANDLERS = {
     # 版本时间线开放给宿主（ADR 0248 第 4 期）：引擎没有 `versionhost` 时不出现、调用回 `versions_unavailable`；
     # 同样**不进** `usage.TOOLS`（走 `other` 桶，不升同意版本）
     "tavotto_versions": _call_versions,
+    "tavotto_project_journal": _call_project_journal,
     # 项目概览（ADR 0248 第 9 期，只读）：引擎没有 `projectoverview` 时不出现、调用回 `project_overview_unavailable`；
     # 同样**不进** `usage.TOOLS`（走 `other` 桶，不升同意版本）
     "tavotto_project": _call_project,
     # 转成可编辑开放给宿主（ADR 0248 第 3 期）：引擎没有 `converthost` 或开关关着时不出现、调用回 `convert_unavailable`；
     # 同样**不进** `usage.TOOLS`（走 `other` 桶，不升同意版本）
     "tavotto_convert": _call_convert,
+    # 整理数据开放给宿主（ADR 0248 第 7 期）：引擎没有 `preparehost` 或开关关着时不出现、调用回 `data_prepare_unavailable`；
+    # 同样**不进** `usage.TOOLS`（走 `other` 桶，不升同意版本）
+    "tavotto_data_prepare": _call_data_prepare,
 }
 
 #: 结果里挂 UI 的工具（与 `_tools()` 的 `_meta` 一致）
@@ -5424,7 +5682,12 @@ def _fit_error_budget(result: dict, budget: int = ERROR_RESULT_BUDGET_BYTES) -> 
 
 
 #: 接受 `journal_id` 的工具（宽松解析在分派前做一次，处理器与桥里一律只见精确 id）
-JOURNAL_RESOLVE_TOOLS = (*JOURNAL_ID_TOOLS, "tavotto_fix_to_journal", "tavotto_make_journal_ready")
+JOURNAL_RESOLVE_TOOLS = (
+    *JOURNAL_ID_TOOLS,
+    "tavotto_fix_to_journal",
+    "tavotto_make_journal_ready",
+    "tavotto_project_journal",
+)
 
 
 def _resolve_journal_arg(args: dict) -> tuple[dict, dict | None]:
