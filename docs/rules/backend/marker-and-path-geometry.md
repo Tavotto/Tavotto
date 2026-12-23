@@ -53,7 +53,12 @@ order: 90
     `overrides.HANDLERS` 那侧的 getter 决定（曲线 / 图例示意是 marker 规格、
     散点是 Path 列表、茎叶是按成员列表的一份规格），四个消费者各自对着写。
     也因此 `_fields_for` 收的是 `(el, state)`：原样不在 artist 上，只有 state 里有。
+  * **半填充**（`fillstyle="left"` 等，2026-12-23）：形状报整个标记，另带 `half` 说填的是哪一半；轮廓总是画全。
   * 看护 `tests/test_manifest_marker_shape.py`。
+- **画出来的样子 `element.glyph`（2026-12-23）**：曲线、散点与图例项带一份只读事实（`manifest._glyph_fact`）：有没有连线、标记形状、
+  成对的 `[填充色, 边色]`、不透明度。图例卡色样与小样张（`GlyphMark` / `ElementSample`）**都照它画，不各自拿字段值去猜**；缺席
+  （原生 R 图、老引擎、复合示意）才退回按字段值拼。颜色只数真正画出来的点：图例示意只有一个点，却带着整条系列的颜色数组。
+  看护 `tests/test_glyph_fact.py`、`web/src/components/inspector/glyphMark.test.tsx`。
 - **路径几何 `geometry`（2026-08-18）**：manifest 给曲线 / fill_between /
   `ax.fill()` 的 Polygon / PathPatch 带上**真正画出来的那条路径**（figure 分数、
   y 向下，与 bbox 同一套），前端据此沿路径描边与命中——bbox 里绝大部分是空白，
