@@ -636,6 +636,10 @@
       "skip_other": "不画这 {{count}} 行",
       "extract": "只用里面的数字"
     },
+    "blocks": {
+      "lead_other": "这张工作表里有 {{count}} 块数据可以绘图，请选择一块。",
+      "row": "数据块"
+    },
     "reading": {
       "groups": "每列是一组",
       "first_result": "以「{{column}}」为纵轴",
@@ -852,6 +856,7 @@
       "heading": "数据",
       "fileMeta": "{{rows}} 行 · {{columns}} 列",
       "sheets_other": "{{count}} 张工作表",
+      "blocks_other": "{{count}} 块数据",
       "unsure": "没认准",
       "unreadable": "读不了",
       "unread": "没读",
@@ -1248,6 +1253,7 @@
       "confirm": "确定",
       "usePalette": "把配色换成 {{name}}（{{colors}}）",
       "useColormap": "把色条的色带换成 {{name}}",
+      "tuneStop": "取消预览",
       "tuneSample": "字",
       "tuneDown": "减小",
       "tuneUp": "增大",
