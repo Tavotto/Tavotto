@@ -94,6 +94,31 @@ def parse_end_expression(packet):
     )
 
 
+def circular_mode(plot, expected):
+    """Validate which worksheet value supplies every radial label, including row selection."""
+    _, body = plot.packet
+    at = plot.child + 8
+    if body[at : at + 13] != struct.pack("<I", 1) + b"\0" + struct.pack("<II", 26, 280):
+        raise OriginFormatError("Unsupported radial label expression")
+    style = at + 5
+    if body[style + 46 : style + 47] != bytes([expected]):
+        raise OriginFormatError("Unsupported radial label source")
+    # The variable-length frame, source and colour table precede four pairs of
+    # position/selection records. A custom origin, row list or offset changes
+    # which points have labels and where those labels belong.
+    pos = style + 288
+    for i in range(12):
+        if pos + 4 > len(body):
+            raise OriginFormatError("Incomplete radial label settings")
+        size = struct.unpack_from("<I", body, pos)[0]
+        start = pos + 4
+        pos = start + size
+        if pos > len(body) or (
+            i >= 3 and (size != (4 if i in (3, 4, 6, 8, 10) else 1) or any(body[start:pos]))
+        ):
+            raise OriginFormatError("Unsupported radial label offset or row selector")
+
+
 def row_label_style(record):
     """Position a side-aligned DataPlot label by its baseline, in typographic points."""
     from . import origintext

@@ -218,6 +218,20 @@ def _final_check(spec: dict, s: dict, g: dict) -> tuple[bool, str]:
 
     t = spec["t"]
     names = spec.get("names") or [spec.get("name")]
+    if (
+        t == "run_kept"
+    ):  # 一串珠子缩短：剩下的是原来连着的一段，样子和位置都没变（从哪一端去掉都行）
+        left = [i for i, n in enumerate(names) if n in g]
+        if not left or left[-1] - left[0] + 1 != len(left):
+            return False, f"剩下的不是连着的一段：{[names[i] for i in left]}"
+        off = [
+            names[i]
+            for i in left
+            if _far(_center(s[names[i]]), _center(g[names[i]]))
+            or any(abs(s[names[i]][k] - g[names[i]][k]) > SIZE_TOL_MM for k in ("w", "h"))
+            or any(s[names[i]].get(k) != g[names[i]].get(k) for k in ("fill", "color", "strokePt"))
+        ]
+        return not off, f"剩下的被改过：{off}" if off else "剩下的是原来连着的一段"
     missing = [n for n in [*names, *([spec["ref"]] if "ref" in spec else [])] if n not in g]
     if missing:
         return False, f"找不到对象 {missing}"

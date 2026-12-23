@@ -201,7 +201,7 @@ def role_refs(role: object, item_kind: str) -> dict[str, str]:
     raise TokenError("unknown_role", str(role))
 
 
-EXPAND_KINDS = ("shape", "text", "arrow", "connector", "bracket", "frame")
+EXPAND_KINDS = ("shape", "curve", "text", "arrow", "connector", "bracket", "frame")
 
 
 def expand(item: dict, eff: dict, *, default_role: str | None = None) -> tuple[dict, dict]:
@@ -213,6 +213,9 @@ def expand(item: dict, eff: dict, *, default_role: str | None = None) -> tuple[d
     if kind not in EXPAND_KINDS:
         return item, {}
     it = copy.deepcopy(item)
+    # 自由曲线：闭合的与形状同一套（填充 + 线色 + 线宽），不闭合的只有线
+    open_curve = kind == "curve" and not (it.get("closed") is True or it.get("fill"))
+    kind = "connector" if open_curve else "shape" if kind == "curve" else kind
     style = it.get("style") if isinstance(it.get("style"), dict) else {}
     if "style" in it and not isinstance(it["style"], dict):
         raise TokenError("bad_ref", "style")
