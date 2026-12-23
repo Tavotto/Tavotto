@@ -85,6 +85,8 @@ export function basisOf(c: {
       // 排序点图画了几个数值列（同一行几个颜色的点）：「每行 K 个点」；别的照旧
       const ys = Array.isArray(c.values?.y) ? c.values.y.length : 0
       if (ys > 1 && (c.title_code === 'ranking_dots' || c.title_code === 'ranking_points')) main.push({ key: 'rowsMulti', values: { n: f.drawn, k: ys } })
+      // 几个系列各带误差列：每行是一个类别、并排 K 个点 / K 根柱
+      else if (ys > 1 && viaColumn) main.push({ key: c.title_code === 'bar_err' ? 'rowsBars' : 'rowsMulti', values: { n: f.drawn, k: ys } })
       // 柱不是「点」：`bar_err` / `ranking_bar` 写「每行一根柱」
       else main.push({ key: c.title_code === 'bar_err' || c.title_code === 'ranking_bar' ? 'rowsBar' : 'rowsErr', values: { drawn: f.drawn } })
     } else if (SCATTER.includes(c.title_code)) {

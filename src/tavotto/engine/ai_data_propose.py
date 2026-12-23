@@ -677,6 +677,16 @@ def error_stated_of(summary: adf.DataSummary, recipe: recipe_mod.FigureRecipe) -
 
 def error_columns_of(summary: adf.DataSummary, recipe: recipe_mod.FigureRecipe) -> list[dict]:
     """多个 y 各配各的现成误差列：逐列报告来源、种类与声明状态。"""
+    if recipe.stack_err:  # 每个系列自己的误差列：报表里真有的列名，不报转成长表后合成的那一列
+        return [
+            {
+                "y": y,
+                "column": c,
+                "kind": recipe.err_kind,
+                "stated": _stated(summary, c, recipe.err_kind),
+            }
+            for y, c in zip(recipe.stack, recipe.stack_err)
+        ]
     if recipe.err is None or isinstance(recipe.err, str):
         return []
     return [
@@ -769,6 +779,9 @@ def candidate_facts(values: adf.DataSummary, recipe: recipe_mod.FigureRecipe) ->
     if recipe.stack_labels and values.large is None:  # 重复测量：按转换后的长表数（每个条件几个值）
         flat = replace(recipe, stack=(), stack_labels=(), stack_x=None, stack_xs=())
         out = candidate_facts(recipe_mod.with_cells_applied(values, recipe), flat)
+        if recipe.stack_err and out is not None:  # 类别 × 系列：每行一个类别，按原表的行报
+            n = len(values.rows)
+            return {**out, "rows": n, "drawn": n, "groups": None, "n_min": None, "n_max": None}
         if (
             recipe.stack_xs and out is not None
         ):  # 每两列是一组 x / y：没画的按原表逐对数（与 `unplotted_rows` 同一份），长表里已经没有横轴不是数的那些点
@@ -1807,7 +1820,7 @@ def item_to_dict(sess: Session, item: Item, recommended: bool) -> dict:
             # 平面分布图：用颜色表示的数值列（`x` / `y[0]` 是两个坐标）；别的备选没有这一项
             **({"color": r.color} if r.color is not None else {}),
             **({"stack": list(r.stack)} if r.stack and not r.stack_labels else {}),
-            **({"replicates": True} if r.stack_labels else {}),
+            **({"replicates": True} if r.stack_labels and not r.stack_err else {}),
             # 坐标刻度：线性是缺省，不写（别的响应逐字不变）
             **({"scale": r.scale} if r.scale != "linear" else {}),
             # 只画分组列的几个水平（列名在响应的 `group_levels.column`）：这张图画的水平，按缺省顺序；没用到子集的备选没有这一项
@@ -1837,7 +1850,7 @@ def item_to_dict(sess: Session, item: Item, recommended: bool) -> dict:
         **({"error": error_of(r)} if error_of(r) is not None else {}),
         # 误差线从哪来（`column` 现成的误差列 / `computed` 用重复值算的）；取自列的另带列名与「列名自己说明了是哪一种」
         **({"error_source": error_source(r)} if error_source(r) is not None else {}),
-        **({"error_column": r.err} if isinstance(r.err, str) else {}),
+        **({"error_column": r.err} if isinstance(r.err, str) and not r.stack_err else {}),
         **({"error_columns": item.error_columns} if item.error_columns else {}),
         **({"error_stated": True} if item.error_stated else {}),
         # 算出来的误差线 / 带里 n < 2 因而没有误差线的位置（标签与图上一致）
