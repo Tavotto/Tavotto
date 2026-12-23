@@ -620,6 +620,12 @@
       "skip_other": "Ne pas tracer ces {{count}} lignes",
       "extract": "Utiliser uniquement les nombres qu’elles contiennent"
     },
+    "blocks": {
+      "lead_one": "{{count}} tableau de cette feuille peut être tracé. Sélectionnez-le pour commencer.",
+      "lead_many": "{{count}} tableaux de cette feuille peuvent être tracés. Sélectionnez-en un pour commencer.",
+      "lead_other": "{{count}} tableaux de cette feuille peuvent être tracés. Sélectionnez-en un pour commencer.",
+      "row": "Tableau"
+    },
     "reading": {
       "groups": "Chaque colonne est un groupe",
       "first_result": "« {{column}} » en ordonnée",
@@ -826,6 +832,9 @@
       "sheets_one": "{{count}} feuille",
       "sheets_many": "{{count}} feuilles",
       "sheets_other": "{{count}} feuilles",
+      "blocks_one": "{{count}} tableau",
+      "blocks_many": "{{count}} tableaux",
+      "blocks_other": "{{count}} tableaux",
       "unsure": "Incertain",
       "unreadable": "Illisible",
       "unread": "Non lu",

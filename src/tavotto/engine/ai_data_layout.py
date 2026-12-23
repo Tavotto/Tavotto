@@ -25,6 +25,8 @@ BLOCK_NAMES = 6
 TEXT_BLOCK_ROWS = 2000
 #: 整张表读不成时，最多给几块数据各带一份读法
 BLOCK_READINGS = 6
+#: 界面列给用户挑的几块最多读几块（给模型看的是 `BLOCK_READINGS`，那是为了少发字）
+PICK_BLOCKS = 40
 #: 规则读法里列名最多列几个
 READING_COLUMNS = 40
 
@@ -166,9 +168,11 @@ def _reading(
     return out
 
 
-def _block_readings(book, sheet: str, path: Path, blocks: list[dict], module: str | None) -> None:
+def _block_readings(
+    book, sheet: str, path: Path, blocks: list[dict], module: str | None, pick: bool
+) -> None:
     """整张表读不成时，每一块数据各按规则读一遍（ADR 0249 修订 2026-12-23）：读得成的块带上自己的 `reading`。就地改 `blocks`。"""
-    for b in [b for b in blocks if b["data"]][:BLOCK_READINGS]:
+    for b in [b for b in blocks if b["data"]][: PICK_BLOCKS if pick else BLOCK_READINGS]:
         titled = _titled_column(book, sheet, b["range"])
         got = _reading(path, sheet, module, book, b["range"], titled[0] if titled else None)
         if titled:
@@ -179,6 +183,21 @@ def _block_readings(book, sheet: str, path: Path, blocks: list[dict], module: st
                 for k in ("header_row", "rows", "columns", "more_columns", "read_with")
                 if k in got
             }
+            if pick:
+                b["labels"] = _labels_above(book, sheet, b["range"], got["header_row"])
+
+
+def _labels_above(book, sheet: str, region: str, header_row: int) -> list[str]:
+    """块里列名上面、整行只有一格有字的那几格（`Figure 6E`、`5 min`）：这一块自己的标题。"""
+    c0, r0, c1, _r1 = adf.region_bounds(region)
+    out = []
+    for n, row in zip(book.row_numbers, book.read(sheet)):
+        if n >= header_row:
+            break
+        cells = [c.strip() for c in row[c0 : c1 + 1] if c.strip()]
+        if n >= r0 and len(cells) == 1:
+            out.append(_cell(cells[0]))
+    return out
 
 
 def _grid(
@@ -250,6 +269,7 @@ def table_layout(
     sheet: str | None = None,
     window: str | None = None,
     module: str | None = None,
+    pick: bool = False,
 ) -> dict:
     """一张表的结构视图（见模块说明）。`module`（整理 agent 给，脚本里读表模块的名字）：读得成的读法多带一句能照抄的 `read_with`。读不了的文件 → `{"ok": False, "code": …}`；参数错 → `LayoutError`。"""
     p = Path(path)
@@ -273,7 +293,7 @@ def table_layout(
                     # 每列不到 `BLOCK_MIN_NUMBERS` 个数的小表：整张都读得成，就不能同时说这一块不是数据
                     out["blocks"][0]["data"] = True
                 if out["reading"].get("code") == "data_header_invalid":
-                    _block_readings(one, info.name, p, out["blocks"], module)
+                    _block_readings(one, info.name, p, out["blocks"], module, pick)
         except xlsxread.XlsxError as exc:
             return {"ok": False, "code": exc.code}
         return out
@@ -319,3 +339,45 @@ def table_layout(
     out.update(_grid(rows, numbers, (), None, window, p, None, used, fetch))
     out["reading"] = _reading(p, None, module)
     return out
+
+
+def data_blocks(path: str | Path, sheet: str | None = None) -> list[dict]:
+    """整张工作表读不成、因为里面放着几块数据时：读得成的那几块 `[{region, title, rows, columns, width}]`，给用户挑（ADR 0247 修订 2026-12-23）。
+
+    `title` 是列名上面单独成行的字（`Figure 6E · 5 min`），没有 = None；`columns` 是列名（最多 `READING_COLUMNS` 个）、`width` 是实际列数。不是工作簿、整张读得成、只有一块数据、读不了 = 空。"""
+    if adf.table_kind(Path(path)) != "xlsx":
+        return []
+    try:
+        lay = table_layout(path, sheet, pick=True)
+    except (LayoutError, adf.DataSourceError, xlsxread.XlsxError):
+        return []
+    if not lay.get("ok") or (lay.get("reading") or {}).get("code") != "data_header_invalid":
+        return []
+    found = [b for b in lay["blocks"] if b["data"]]
+    if len(found) < 2:
+        return []
+    out = []
+    for b in found:
+        got = b.get("reading")
+        if not got:
+            continue
+        out.append(
+            {
+                "region": b["range"],
+                "title": " · ".join(b["labels"]) or None,
+                "rows": got["rows"],
+                "columns": [_cell(c) for c in got["columns"]],
+                "width": len(got["columns"]) + got.get("more_columns", 0),
+            }
+        )
+    return out
+
+
+def titled_header(path: str | Path, sheet: str | None, region: str) -> int | None:
+    """点名的一块只有一列、第一格是图号时，列名所在的行号（`_titled_column`）；其余 None = 按常规找表头。"""
+    try:
+        with xlsxread.XlsxBook(Path(path)) as book:
+            got = _titled_column(_OneRead(book), book.resolve(sheet).name, region)
+    except xlsxread.XlsxError:
+        return None
+    return got[0] if got else None

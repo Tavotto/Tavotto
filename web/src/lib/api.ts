@@ -7869,6 +7869,19 @@ export interface AiDataSheet {
   columns: number | null
   status: 'ok' | 'unreadable' | null
   code: string | null
+  /** 读不成是因为里面放着几块数据：有几块可挑；其余没有这一项 */
+  blocks?: number
+}
+
+/** 工作表里可挑的一块（后端 `ai_data_layout.data_blocks`） */
+export interface AiDataBlock {
+  region: string
+  title: string | null
+  rows: number
+  /** 列名（很多列时只有前几十个） */
+  columns: string[]
+  /** 实际列数 */
+  width: number
 }
 
 /** `GET /api/ai/data-files?formats=all` 的一项。`table: null` = 超出读取预算没读；`sheets: null` = 整本没读 / 读不开 */
@@ -7955,11 +7968,13 @@ export interface AiDataOverview {
   truncated: boolean
   lead_lines: { line: number; text: string }[]
   raw_lines: { line: number; text: string }[]
+  /** 整张工作表读不成、里面放着几块数据：可挑的几块；其余没有这一项 */
+  blocks?: AiDataBlock[]
 }
 
 /** 一个数据文件（或 XLSX 的一张表）的概览；读不了不是 HTTP 错误（200 + `status: "unreadable"`） */
 export const aiDataOverview = (
-  q: { path: string; sheet?: string | null; headerRow?: number | null },
+  q: { path: string; sheet?: string | null; headerRow?: number | null; region?: string | null },
   pj?: string | null,
   signal?: AbortSignal,
   requestId?: string,
@@ -7967,6 +7982,7 @@ export const aiDataOverview = (
   const qs = new URLSearchParams({ path: q.path })
   if (requestId) qs.set('request_id', requestId)
   if (q.sheet) qs.set('sheet', q.sheet)
+  if (q.region) qs.set('region', q.region)
   if (q.headerRow != null) qs.set('header_row', String(q.headerRow))
   return jsonFetch<AiDataOverview>(`/api/ai/data-overview?${qs}`, signal ? { signal } : undefined, pj)
 }
@@ -8274,6 +8290,8 @@ export interface AiDataProposeBody {
   prepared?: string
   table?: string
   sheet?: string
+  /** 只读这张工作表里的一块（`"D1:H80"`） */
+  region?: string
   /** 合画一张：≥ 2 份表（每份文件是一组），与 `table` / `sheet` 二选一；其余字段同单份。几份列名不一致回 400 `tables_columns_differ`，份数超上限（最多 8 份）回 400 `tables_limit_exceeded` */
   tables?: { path: string; sheet?: string }[]
   answers?: Record<string, unknown>
