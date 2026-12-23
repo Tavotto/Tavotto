@@ -129,7 +129,8 @@ def read_xlsx(path, sheet, header_row=None, units_row=False, layers=None, region
     那一行是单位（`min | a.u.`），不是数据、切掉。`layers` = `(层数, 列名, 删掉的列下标)`：表头有两三层 / 夹着整列为空的分隔列（ADR 0246），
     照 Tavotto 定下的读（`layered_table`），只在这种表上写进脚本。`region`（`"B5:F11"`）= 只读工作表里的这一块（ADR 0247 P1：旁边是标题 /
     统计结论），先裁再找表头；只在这种表上写进脚本。"""
-    with XlsxBook(path) as book:  # noqa: F821 - 由内嵌的 xlsxread 源码提供
+    # 列数放到 `WIDE_COLUMNS`：整理脚本要从宽表里挑列；直接出图的脚本只会从 Tavotto 按 `MAX_COLUMNS` 读成的表生成
+    with XlsxBook(path, WIDE_COLUMNS) as book:  # noqa: F821 - 由内嵌的 xlsxread 源码提供
         cells = book.read(sheet, percent_cell=NumberCell)
         numbers = book.row_numbers  # 与 `cells` 逐项对应的工作表行号（全空行已丢掉）
     if region is not None:

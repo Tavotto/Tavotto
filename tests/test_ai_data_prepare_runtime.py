@@ -19,7 +19,7 @@ import sys
 
 import pytest
 
-from tavotto.engine import ai_data_template as tpl, ai_tasks
+from tavotto.engine import ai_data_figure as adf, ai_data_layout, ai_data_template as tpl, ai_tasks
 from tavotto.engine.agent_runner import prepare_tools, tools
 from tests.test_ai_data_prepare import (
     NOTE,
@@ -168,12 +168,61 @@ def test_a_readable_sheet_is_told_to_go_on(tmp_path, monkeypatch):
     assert out["reading"]["next_step"] == prepare_tools.LOOK_READ_HINT
 
 
+def _wide(tmp_path, monkeypatch, n):
+    monkeypatch.setattr(dp, "PREPARE_DIR", tmp_path / "cache" / "ai_prepare")
+    monkeypatch.setitem(dp._PROBE_CACHE, sys.executable, NOTE)
+    root = tmp_path / "project"
+    (root / "data").mkdir(parents=True)
+    rows = [["group", *(f"m{k}" for k in range(1, n))]]
+    rows += [["ab"[i % 2], *(round(k + i * 0.37, 2) for k in range(1, n))] for i in range(8)]
+    raw = book(root / "data", rows, (), name="wide.xlsx")
+    p = Proj(root, raw, dp.create_candidate(root, "data/wide.xlsx", sys.executable))
+    hooks = dp.make_hooks(p.cand, remaining=lambda: 600.0)
+    look = {t.name: t for t in tools.TOOLSETS["data_prepare"].tools(envelope(p, hooks))}
+    return p, json.loads(look["look_table"].handler({"path": "source/data/wide.xlsx"}).content)
+
+
+def test_a_wide_sheet_can_be_read_by_name_and_only_the_chosen_columns_are_written(
+    tmp_path, monkeypatch
+):
+    """超过 64 列的表（维护者 2026-12-23 Desk c-1f50648b2c）：整理 agent 看得到全部列名、照抄 `read_with` 挑列；直接读与宿主工具照旧拒绝。"""
+    p, out = _wide(tmp_path, monkeypatch, 100)
+    reading = out["reading"]
+    assert reading["ok"] and reading["next_step"] == prepare_tools.LOOK_WIDE_HINT
+    assert len(reading["columns"]) == 100 and reading["columns"][-1] == "m99"
+    script = f"""\
+import csv, json, sys
+import {MOD} as tp
+path = sys.argv[1]
+{reading["read_with"]}
+keep = [header.index(c) for c in ("group", "m99")]
+with open(sys.argv[2], "w", encoding="utf-8", newline="") as fh:
+    w = csv.writer(fh)
+    w.writerow([header[j] for j in keep])
+    w.writerows([[r[j] for j in keep] for r in rows])
+print(json.dumps({{"rows_in": len(rows), "rows_out": len(rows), "dropped": []}}))
+"""
+    res, events, *_ = drive(p, turns(script))
+    assert res.ok, events[-1]
+    got = p.cand.out.read_text(encoding="utf-8").splitlines()
+    assert got[:2] == ["group,m99", "a,99"] and len(got) == 9
+    with pytest.raises(adf.DataSourceError) as exc:
+        adf.inspect_data_source(p.raw, None, v2=True)
+    assert exc.value.code == "data_too_wide"
+    assert ai_data_layout.table_layout(p.raw) == {"ok": False, "code": "data_too_wide"}
+
+
+def test_the_wide_limit_still_exists(tmp_path, monkeypatch):
+    _p, out = _wide(tmp_path, monkeypatch, 257)
+    assert out == {"ok": False, "code": "data_too_wide"}
+
+
 def test_the_prompt_teaches_the_reader_and_the_line_is_absent_without_a_module(xproj):
     prompt = prepare_tools.PREPARE_SYSTEM_PROMPT
     assert "Reading a table" in prompt and "tp.read_xlsx(path, sheet" in prompt
     assert "region" in prompt and "tp.read_delimited(" in prompt
     assert "tp.XlsxBook" in prompt  # 具体写法只在用得到时由 `look_table` 给（提示有字数上限）
-    assert "tp.XlsxBook(path)" in prepare_tools.LOOK_UNREAD_HINT
+    assert "tp.XlsxBook(path, tp.WIDE_COLUMNS)" in prepare_tools.LOOK_UNREAD_HINT
     assert "book.row_numbers" in prepare_tools.LOOK_UNREAD_HINT
     hooks = dp.make_hooks(xproj.cand, remaining=lambda: 600.0)
     ts = tools.TOOLSETS["data_prepare"]

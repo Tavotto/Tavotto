@@ -2791,6 +2791,7 @@ def _summarize_book(
                 sheet=info.name,
                 keep_rows=keep_rows,
                 parse=parse,
+                max_columns=book.max_columns,
                 header_row=first,
                 header_line=first,
             ),
@@ -2819,6 +2820,7 @@ def _summarize_book(
                 sheet=info.name,
                 keep_rows=keep_rows,
                 parse=parse,
+                max_columns=book.max_columns,
                 header_row=hrow,
                 header_line=hrow,
                 units_row=bool(unit_cells),
@@ -2985,6 +2987,7 @@ def _summarize(
     units_row: bool = False,
     unit_cells: tuple[str, ...] = (),
     no_header: bool = False,
+    max_columns: int | None = None,
 ) -> DataSummary:
     #: 单元格规则：默认 v1 的（不认千分位）；v2 传 `parse_cell`
     v2 = parse is not None
@@ -3010,7 +3013,7 @@ def _summarize(
             rows = [r for _, r in body]
         except NamelessTailData:
             raise DataSourceError("data_header_invalid") from None
-    if len(header) > MAX_COLUMNS:
+    if len(header) > (max_columns or MAX_COLUMNS):
         raise DataSourceError("data_too_wide", str(len(header)))
     if any(not h for h in header) or len(set(header)) != len(header):
         raise DataSourceError("data_header_invalid")

@@ -148,7 +148,9 @@ def _reading(
         "rows": s.row_count if s.row_count is not None else len(s.rows),
         "columns": cols[:READING_COLUMNS],
     }
-    if len(cols) > READING_COLUMNS:
+    if len(cols) > adf.MAX_COLUMNS:  # 宽表要按名字挑列：列名全给
+        out["columns"] = cols
+    elif len(cols) > READING_COLUMNS:
         out["more_columns"] = len(cols) - READING_COLUMNS
     if module and (call := _call(s, path, module)):
         out["read_with"] = call
@@ -244,7 +246,8 @@ def table_layout(
     p = Path(path)
     if adf.table_kind(p) == "xlsx":
         try:
-            with xlsxread.XlsxBook(p) as book:
+            # 只有整理 agent 读得到宽表；宿主工具接着就要直接出图，照旧 `MAX_COLUMNS`
+            with xlsxread.XlsxBook(p, xlsxread.WIDE_COLUMNS if module else None) as book:
                 sheets = [{"name": s.name, "hidden": s.hidden} for s in book.sheets]
                 try:
                     info = book.resolve(sheet)
