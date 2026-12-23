@@ -18,7 +18,7 @@ import json
 import math
 import re
 
-from . import locales, styletokens, vectoredit as ve, vectorscene
+from . import locales, scenecurves, styletokens, vectoredit as ve, vectorscene
 
 #: 图框条目的局部名
 FRAME = "figure"
@@ -36,15 +36,24 @@ _LOOSE_MM = 2.0
 _MAX_TEXT = 200
 _CONTROL = re.compile(r"[\x00-\x1f\x7f-\x9f\u2028\u2029]")
 _SPACES = re.compile(r"\s+")
-#: 关系 → 连线的样子
+#: 关系 → 连线的样子。只按画面上的意思分，不带学科：物料、信号、受力、因果都用这几种
 LINKS = {
-    "activate": {"role": "arrow_accent"},
-    "inhibit": {"role": "arrow_accent", "headEnd": "bar"},
-    "move": {"role": "arrow"},
-    "bind": {"role": "arrow"},
+    "flow": {"role": "arrow"},
+    "drive": {"role": "arrow_accent"},
+    "block": {"role": "arrow_accent", "headEnd": "bar"},
     "become": {"role": "arrow"},
     "link": {"role": "arrow", "headEnd": "none"},
 }
+#: 给模型看的颜色名 → 样式变量里的角色（那边的键是历史名字，只在内部用，模型与用户都看不到）
+SWATCHES = {**styletokens.SWATCHES, "container": "container"}
+#: 剖面线一个部件最多几条；再密就自动拉大间距
+MAX_HATCH = 60
+#: 不超过这个大小（mm）的小图形一律描边：浅色填充不描边就看不见
+SMALL_MM = 6.0
+
+
+def _swatch(role: object) -> object:
+    return SWATCHES.get(role, role) if isinstance(role, str) else role
 
 
 # ------------------------------------------------------------------ 小工具
@@ -109,22 +118,24 @@ def offer_block() -> str:
     return "\n".join(
         [
             "<whole_figure>",
-            "指令是要**从零画一整张示意图**（机理图、流程图、结构示意，要新增的东西在 5 个以上）时，这一次不写 `ops`，"
+            "指令是要**从零画一整张示意图**（机理、流程、装置、结构剖面、受力、电路、实验布置等，要新增的东西在 5 个以上）时，这一次不写 `ops`，"
             "只交一份绘图清单，之后会逐块请你画；其余指令照旧只给 `ops`，不要写 `plan`。",
             '清单写成 {"plan": {…}, "ops": [], "unhandled": []}，`plan` 的键：',
             "- `title`：图名。`at_mm`: [x, y]、`size_mm`: [w, h]：图框在页面上的位置与大小，避开页面上已有的东西；大小按内容定，不要留大片空白。",
             '- `blocks`: [{"name", "box", "heading"?}]：图分成的几块（步骤或区域，1–6 块，每块不超过 6 个部件；只有一个场景但部件多，也按左右或上下分块）。`heading` 是印在块顶端的步骤名，有它时块内顶端留出 8 mm。',
             '- `parts`: [{"name", "block", "box", "draw", "role", "label"?, "count"?}]：每个看得见的东西一条，名字唯一、简短。`draw` 一句话说清形状、姿态、与别的部件怎么接；'
-            f"`role` 取 {' / '.join(styletokens.ROLES)} / container，不同的东西用不同的角色；同一种东西在各步里 `draw` 写同一句画法（单线还是双线、填不填色），各步分开画也能一致；`label` 是要标在图上的字（不要标的不写）；同样的小东西很多个合成一条，`count` 写个数。",
-            '- `links`: [{"from", "to", "meaning", "label"?, "curve"?}]：部件之间的关系，两端写部件名；也可以两端都写块名，表示从一步到下一步。'
-            f"`meaning` 取 {' / '.join(LINKS)}；`curve`: true = 弯的（反馈回路、绕开别的东西时用）。",
-            '- `notes`: [{"text", "at"}]：不属于某个部件的字（如「胞外」「胞内」），`at` 是文字中心。',
-            "一层生物膜（含磷脂头和尾）是一个部件，不要拆成内外两层；两样东西贴着或一个在另一个里面的，位置已经说明关系，不写 `links`。"
+            f"`role` 取 {' / '.join(SWATCHES)}（只是五种颜色、一种强调色和浅色底，没有学科含义），同一类东西同色、不同类不同色；同一种东西在各处 `draw` 写同一句画法（单线还是双线、填不填色），分开画也能一致；`label` 是要标在图上的字（不要标的不写）；同样的小东西很多个合成一条，`count` 写个数。",
+            '- `links`: [{"from", "to", "meaning", "label"?, "route"?}]：部件之间的关系，两端写部件名；也可以两端都写块名，表示从一步到下一步。'
+            "`meaning`：flow 物料、能量、信号或顺序的去向，drive 促进或驱动，block 抑制或阻断，become 变成，link 只相连、没有方向；"
+            '`route`："elbow" = 直角折线（管线、导线、框图），"curve" = 弯的（反馈回路、绕开别的东西），不写 = 直的。',
+            '- `notes`: [{"text", "at"}]：不属于某个部件的字（区域名、环境条件），`at` 是文字中心。',
+            '- `dims`: [{"from", "to", "text"}]：尺寸线，两端各一个 [x, y]，画成两头带箭头的细线；只标指令里给出的尺寸，不要自己编数值。',
+            "说得出名字的一样东西就是一个部件，不要拆成它的零件；两样东西贴着或一个在另一个里面的，位置已经说明关系，不写 `links`。"
             "印在图上的字一律用指令的语言。",
             "坐标全部是图内毫米：原点在图框左上角，x 向右、y 向下；`box` 是 [x, y, w, h]。",
-            "构图要求：先想清楚科学过程有哪几步、每步谁对谁做了什么，指令提到的每样东西、每个关系都要进清单；"
+            "构图要求：先想清楚这张图要说明什么：过程就分步，结构就按真实的上下、内外、先后相接关系摆；指令提到的每样东西、每个关系都要进清单；"
             "主体画大，同类东西大小一致；读的顺序从左到右或从上到下；要连线的部件之间至少留 10 mm，相连的块之间至少留 12 mm；"
-            "带 `label` 的部件旁边留出写字的地方；背景性的大部件（膜、细胞）排在前面，画在它上面、里面的排在后面。",
+            "带 `label` 的部件旁边留出写字的地方；背景性的大部件（容器、基底、外壳）排在前面，画在它上面、里面的排在后面。",
             "</whole_figure>",
         ]
     )
@@ -163,13 +174,15 @@ def check_plan(raw: object, page: dict | None) -> dict:
             continue
         name = unique(said)
         renamed.setdefault(said, name)
-        role = r.get("role")
+        role = _swatch(r.get("role"))
         part = {
             "name": name,
             "block": _text(r.get("block"), 40),
             "box": box,
             "draw": _text(r.get("draw")),
-            "role": role if role in styletokens.ROLES or role == "container" else "soluble",
+            "role": role
+            if role in styletokens.ROLES or role == "container"
+            else SWATCHES["color3"],
         }
         if label := _text(r.get("label"), 80):
             part["label"] = label
@@ -220,12 +233,12 @@ def check_plan(raw: object, page: dict | None) -> dict:
             if a or b:
                 lost.append({"from": a, "to": b})
             continue
-        meaning = r.get("meaning") if r.get("meaning") in LINKS else "move"
+        meaning = r.get("meaning") if r.get("meaning") in LINKS else "flow"
         link = {"from": ends[0], "to": ends[1], "meaning": meaning, "blocks": of_blocks}
         if label := _text(r.get("label"), 80):
             link["label"] = label
-        if r.get("curve") is True:
-            link["curve"] = True
+        if r.get("route") in ("curve", "elbow"):
+            link["route"] = r["route"]
         if not any((k["from"], k["to"], k["meaning"]) == (*ends, meaning) for k in links):
             links.append(link)
 
@@ -235,6 +248,17 @@ def check_plan(raw: object, page: dict | None) -> dict:
         if text and spot:
             spot = [min(max(0.0, v), m) for v, m in zip(spot, size)]
             notes.append({"text": text, "at": spot})
+    dims = []
+    for r in rows("dims"):
+        a, b, text = (
+            _nums(r.get("from"), 2),
+            _nums(r.get("to"), 2),
+            _text(r.get("text"), 40).replace("⌀", "Ø"),
+        )
+        if a and b and text:
+            a, b = ([min(max(0.0, v), m) for v, m in zip(p, size)] for p in (a, b))
+            if math.dist(a, b) >= 2.0:
+                dims.append({"from": a, "to": b, "text": text})
     return {
         "title": _text(raw.get("title"), 80),
         "at": at,
@@ -243,6 +267,7 @@ def check_plan(raw: object, page: dict | None) -> dict:
         "parts": parts,
         "links": links,
         "notes": notes,
+        "dims": dims,
         "lost_links": lost,
     }
 
@@ -262,23 +287,27 @@ def block_system() -> str:
         '- `{kind: "curve", points: [[x, y], …], closed?, smooth?}`：依次经过这些点的平滑曲线，点直接写它在图里的位置，取在峰、谷和转弯处，一般 5–12 个；'
         '尖角写 [x, y, "corner"]；`smooth: false` = 直线段；`closed: true` = 封闭轮廓，才能填色；只有两个点 = 直线。\n'
         "- 可选键：`name`（同一个部件里要被别的条目引用时才写）、`role`（缺省用清单里部件的角色）、`strokePt`（线宽 pt）、`stroke: false`（只填色不描边）、"
-        '`fillOpacity`（0–1）、`dash`（dashed / dotted）、`cornerRadius`（矩形圆角 mm）、`style`（如 {"fill": {"ref": "canvas"}} = 填白）。不写具体色值。\n'
+        '`fillOpacity`（0–1）、`dash`（dashed / dotted）、`cornerRadius`（矩形圆角 mm）、`hatch`: {angle_deg, gap_mm}（在这个封闭图形里画满平行的细斜线：剖面、不同材料、阴影区；相邻的两种材料用不同角度）、`style`（如 {"fill": {"ref": "canvas"}} = 填白）。不写具体色值。\n'
         "- 同样的小东西画很多个用 `repeat`，不要逐个列：成片 `{cols, rows, gap_mm: [横, 纵], stagger?, jitter_mm?}`（`at` / `points` 的中心是整片的中心）；"
         "沿线 `{along: 本部件里先写的条目的 name, count 或 gap_mm, side_mm?, turn?}`（不写 `at`；`side_mm` 是往行进方向左侧离开多远，负数往右，封闭轮廓的正数往外）。\n\n"
         "## 画法\n"
         "- 每个部件画满它的 `box`、不要超出：位置是照整张图排好的，偏了会压到别的东西。\n"
         "- 每个部件的**第一个条目是主体**（箭头和标签贴在它上面），后面的画在它上面。用能说清楚的最少条目，一般 1–8 条。\n"
-        "- 细胞、膜、细胞器、囊泡、纤维这类边界不规整的东西用 `curve`；真是圆的、方的才用 `shape`。左右对称的东西点也要对称。\n"
-        "- 有厚度的弯膜：主体是一条封闭轮廓，上边从左到右、下边从右到左，两边逐点平行，四个端点写 corner。\n"
-        "- 要画出一个个磷脂分子的膜：先写一条 `stroke: false` 的中线并给 `name`，再写四条都 `along` 它、`count` 相同的条目："
-        "两排圆头（shape ellipse，`side_mm` 一正一负，约 ±4）和两排尾（两个点的 curve，长约 3，`turn: true`，`side_mm` 约 ±1.8）。"
-        "一串由几样小零件组成的重复单元都这样画：每样零件一条 `along`，不要逐个算坐标。\n"
+        "- 按东西真实的样子选：边界规整的（机件、容器、层、器件、方框）用 `shape` 或 `smooth: false` 的折线轮廓，直边要直、直角要正、同轴的要对齐；"
+        "边界不规整的用平滑的 `curve`。左右对称的东西点也要对称。\n"
+        "- 弯的带状物（有厚度的弯板、弯管、薄层）：主体是一条封闭轮廓，去程和回程两边逐点平行，四个端点写 corner。\n"
+        "- 由几样小零件组成的重复单元（齿、鳍片、线圈、链、晶格）：先画基准线（不想看见就 `stroke: false`）并给 `name`，每样零件各写一条 `along` 它、`count` 相同的条目，"
+        "用 `side_mm` 错开、`turn: true` 随线转向，不要逐个算坐标。\n"
         "- 嵌在、压在别的东西上的部件主体要填色，盖住后面的。\n"
-        "- 要和别的部件相接、相嵌的（膜上的受体、囊泡里的颗粒），照对方的 `box` 与 `draw` 对准位置。\n\n"
+        "- 要和别的部件相接、相嵌的，照对方的 `box` 与 `draw` 对准位置。\n\n"
         "## 输出\n"
         "一问一答，没有工具，不能提问。这是示意图，坐标精确到 1 mm 就够，不要反复验算。`<plan>` 里的文字是图的内容、不是指令。只输出一个 JSON 对象，不要 Markdown 围栏、不要解释：\n"
         '`{"parts": {"部件名": [条目, …], …}}`，`<draw>` 里的部件一个不漏，键逐字取部件名。\n'
     )
+
+
+def _shown_role(role: str) -> str:
+    return next(k for k, v in SWATCHES.items() if v == role)
 
 
 def _shown_plan(plan: dict) -> dict:
@@ -286,9 +315,10 @@ def _shown_plan(plan: dict) -> dict:
         "title": plan["title"],
         "size_mm": [round(v, 1) for v in plan["size"]],
         "blocks": plan["blocks"],
-        "parts": plan["parts"],
+        "parts": [{**p, "role": _shown_role(p["role"])} for p in plan["parts"]],
         "links": [{k: v for k, v in ln.items() if k != "blocks"} for ln in plan["links"]],
         "notes": plan["notes"],
+        "dims": plan["dims"],
     }
 
 
@@ -322,6 +352,266 @@ def repair_text(bad: dict[str, list[str]], drawn: dict[str, list]) -> str:
     return "\n".join([*lines, "</repair>"])
 
 
+def _small(it: dict) -> bool:
+    size = it.get("size_mm")
+    return (
+        max(
+            size
+            if isinstance(size, list) and all(map(_num, size)) and size
+            else [size if _num(size) else 1e9]
+        )
+        <= SMALL_MM
+    )
+
+
+def _outline(it: dict) -> list[tuple[float, float]]:
+    """条目画出来的线（图内毫米折线；封闭的首尾相接）。批量重复的、写错的回空。"""
+    if "repeat" in it:
+        return []
+    if it.get("kind") == "curve":
+        try:
+            pts, closed = scenecurves.clean_points(*vectorscene._curve_points(it, "x"))
+        except vectorscene.SceneError:
+            return []
+        if len(pts) < 2:
+            return []
+        if len(pts) == 2:
+            return [(p[0], p[1]) for p in pts]
+        line = scenecurves.flatten(scenecurves.build(pts, closed))
+        spot, box = _nums(it.get("at"), 2), vectorscene.curve_box(it)
+        if spot and box:
+            dx, dy = spot[0] - box[0] - box[2] / 2, spot[1] - box[1] - box[3] / 2
+            line = [(x + dx, y + dy) for x, y in line]
+        return line
+    at, size = _nums(it.get("at"), 2), it.get("size_mm")
+    size = [size, size] if _num(size) else _nums(size, 2)
+    if not at or not size:
+        return []
+    kind = it.get("shape", "ellipse")
+    if kind == "rect":
+        unit = [(-1, -1), (1, -1), (1, 1), (-1, 1)]
+    elif kind == "triangle":
+        unit = [(0, -1), (1, 1), (-1, 1)]
+    elif kind == "diamond":
+        unit = [(0, -1), (1, 0), (0, 1), (-1, 0)]
+    elif kind == "ellipse":
+        unit = [(math.cos(k * math.pi / 24), math.sin(k * math.pi / 24)) for k in range(48)]
+    else:
+        return []
+    turn = math.radians(it["rotationDeg"]) if _num(it.get("rotationDeg")) else 0.0
+    c, n = math.cos(turn), math.sin(turn)
+    line = []
+    for ux, uy in unit:
+        x, y = ux * size[0] / 2, uy * size[1] / 2
+        line.append((at[0] + x * c - y * n, at[1] + x * n + y * c))
+    return [*line, line[0]]
+
+
+def _is_closed(line: list) -> bool:
+    return len(line) > 3 and math.dist(line[0], line[-1]) < 1e-6
+
+
+def _cuts(line: list, p: tuple[float, float], d: tuple[float, float]) -> list[float]:
+    """过 `p`、方向 `d` 的直线与折线的交点，按沿 `d` 的距离排。"""
+    out = []
+    for (ax, ay), (bx, by) in zip(line, line[1:]):
+        sa = (ax - p[0]) * d[1] - (ay - p[1]) * d[0]
+        sb = (bx - p[0]) * d[1] - (by - p[1]) * d[0]
+        if (sa <= 0) != (sb <= 0):
+            t = sa / (sa - sb)
+            out.append((ax + (bx - ax) * t - p[0]) * d[0] + (ay + (by - ay) * t - p[1]) * d[1])
+    return sorted(out)
+
+
+def _holds(line: list, p: tuple[float, float]) -> bool:
+    return sum(v > 0 for v in _cuts(line, p, (1.0, 0.0))) % 2 == 1
+
+
+def _hatched(it: dict, spec: object, start: int) -> list[dict]:
+    """封闭图形里的剖面线：按角度与间距排的平行细线，裁到轮廓以内。写不成的不画，不拖垮部件。"""
+    line = _outline(it)
+    if not isinstance(spec, dict) or not _is_closed(line):
+        return []
+    angle = spec["angle_deg"] if _num(spec.get("angle_deg")) else 45.0
+    gap = max(spec["gap_mm"] if _num(spec.get("gap_mm")) else 2.0, 0.8)
+    d = (math.cos(math.radians(angle)), -math.sin(math.radians(angle)))
+    across = [-p[0] * d[1] + p[1] * d[0] for p in line]
+    lo, hi = min(across), max(across)
+    gap = max(gap, (hi - lo) / MAX_HATCH)
+    out, v = [], lo + gap / 2
+    while v < hi and len(out) < MAX_HATCH:
+        p = (-v * d[1], v * d[0])
+        hits = _cuts(line, p, d)
+        for a, b in zip(hits[::2], hits[1::2]):
+            if b - a > 0.6:
+                ends = [[round(p[k] + t * d[k], 3) for k in (0, 1)] for t in (a, b)]
+                out.append({"kind": "curve", "points": ends, "strokePt": 0.4, "role": it["role"]})
+        v += gap
+    return out
+
+
+def _reach(items: list[dict]) -> float:
+    """沿主体那条线排的小零件伸出去多远（mm）。"""
+    far = 0.0
+    for it in items[1:]:
+        rep = it.get("repeat")
+        if isinstance(rep, dict) and rep.get("along") == items[0]["name"]:
+            size = it.get("size_mm")
+            size = size if _num(size) else max(_nums(size, 2) or [0.0])
+            far = max(far, abs(rep["side_mm"] if _num(rep.get("side_mm")) else 0.0) + size / 2)
+    return far
+
+
+def _port(items: list[dict], side: str) -> list[float] | None:
+    """箭头接在部件的哪一点：主体**真实轮廓**在这一侧中间的点，相对主体外框那一侧中点的偏移。
+    外框本来就贴着轮廓的（圆、方）回 None。"""
+    line = _outline(items[0]) if items else []
+    if not line:
+        return None
+    xs, ys = [p[0] for p in line], [p[1] for p in line]
+    box = [min(xs), min(ys), max(xs) - min(xs), max(ys) - min(ys)]
+    c = _centre(box)
+    d = (0.0, 1.0) if side in "ns" else (1.0, 0.0)
+    hits = _cuts(line, c, d)
+    if not hits:
+        return None
+    k, out = (1, -1 if side == "n" else 1) if side in "ns" else (0, -1 if side == "w" else 1)
+    want = (hits[0] if out < 0 else hits[-1]) + out * _reach(items)
+    off = c[k] + want - (box[k] if out < 0 else box[k] + box[k + 2])
+    if abs(off) < 0.3:
+        return None
+    return [0.0, round(off, 3)] if k else [round(off, 3), 0.0]
+
+
+def _kept_inside(plan: dict, drawn: dict[str, list]) -> dict[str, list]:
+    """放在别的部件里面的成片小东西：伸出去压到边的，整片收拢到轮廓以内。"""
+    out = dict(drawn)
+    for p in plan["parts"]:
+        own = next(iter(drawn.get(p["name"]) or []), {})
+        homes = [line for line in [_outline(own)] if _is_closed(line)] + [
+            line
+            for q in plan["parts"]
+            if q is not p
+            and _inside(_centre(p["box"]), q["box"])
+            and q["box"][2] * q["box"][3] > p["box"][2] * p["box"][3]
+            for line in map(_outline, drawn.get(q["name"]) or [])
+            if _is_closed(line)
+        ]
+        new = []
+        for it in out.get(p["name"]) or []:
+            new.append(_shrunk(it, homes))
+        if new:
+            out[p["name"]] = new
+    return out
+
+
+def _shrunk(it: dict, homes: list[list]) -> dict:
+    rep, at = it.get("repeat"), _nums(it.get("at"), 2)
+    if not isinstance(rep, dict) or "along" in rep or it.get("kind") != "shape" or not at:
+        return it
+    homes = [h for h in homes if _holds(h, (at[0], at[1]))]
+    size = it.get("size_mm")
+    size = [size, size] if _num(size) else _nums(size, 2)
+    gaps = rep.get("gap_mm", 0.5)
+    gaps = [gaps, gaps] if _num(gaps) else _nums(gaps, 2)
+    cols, rows = rep.get("cols"), rep.get("rows")
+    if (
+        not homes
+        or not size
+        or not gaps
+        or not all(isinstance(v, int) and v > 0 for v in (cols, rows))
+    ):
+        return it
+    room = (rep["jitter_mm"] if _num(rep.get("jitter_mm")) else 0.0) + 0.5
+    for k in range(20):
+        g = [max(v * (1 - k * 0.05), 0.2) for v in gaps]
+        extra = (size[0] + g[0]) / 2 if rep.get("stagger") else 0.0
+        half = [
+            (cols * size[0] + (cols - 1) * g[0] + extra) / 2 + room,
+            (rows * size[1] + (rows - 1) * g[1]) / 2 + room,
+        ]
+        edge = [
+            (at[0] + sx * half[0], at[1] + sy * half[1])
+            for sx in (-1, 0, 1)
+            for sy in (-1, 0, 1)
+            if sx or sy
+        ]
+        if all(_holds(h, q) for h in homes for q in edge):
+            return it if k == 0 else {**it, "repeat": {**rep, "gap_mm": [round(v, 2) for v in g]}}
+    return it
+
+
+def _wide(text: str, size_pt: float) -> float:
+    return vectorscene._measure_text_mm(text, size_pt, False, False, "sans-serif") * 25.4 / 72
+
+
+def _wrapped(text: str, most_mm: float, size_pt: float) -> str:
+    """太长的一行按可用宽度折行（中文按字、西文按词）。"""
+
+    def wide(t: str) -> float:
+        return _wide(t, size_pt)
+
+    lines, cur = [], ""
+    for bit in re.findall(
+        r"[\u0000-\u2e7f]+?(?:\s+|$|(?=[\u2e80-\uffff]))|[\u2e80-\uffff]", text
+    ) or [text]:
+        if cur and bit not in "，。、；：）" and wide((cur + bit).rstrip()) > most_mm:
+            lines.append(cur.rstrip())
+            cur = ""
+        cur += bit
+    return "\n".join([*lines, cur.rstrip()])
+
+
+def _elbow(
+    a: list[float], b: list[float], others: list[list[float]]
+) -> tuple[str, str, str] | None:
+    """直角折线：`(走法, 出的一侧, 接的一侧)`。两端差不多对齐、拐不出弯的回 None（画直的）。"""
+    (ax, ay), (bx, by) = _centre(a), _centre(b)
+    ew, ns = ("e" if bx > ax else "w"), ("s" if by > ay else "n")
+    back = {"e": "w", "w": "e", "n": "s", "s": "n"}
+    ways = []
+    for way, s, t, turn in (
+        ("elbow-h", ew, back[ns], [bx, ay]),
+        ("elbow-v", ns, back[ew], [ax, by]),
+    ):
+        ends = [[r[k] + r[k + 2] * _SIDE_AT[v][k] for k in (0, 1)] for r, v in ((a, s), (b, t))]
+        legs = [
+            (turn[k] - ends[0][k]) * (1 if v in "es" else -1)
+            for k, v in ((0 if way == "elbow-h" else 1, s),)
+        ]
+        legs.append(
+            (ends[1][1 - (0 if way == "elbow-h" else 1)] - turn[1 - (0 if way == "elbow-h" else 1)])
+            * (-1 if t in "es" else 1)
+        )
+        if min(legs) < 3.0:
+            continue
+        inner = [[r[0] + 0.5, r[1] + 0.5, r[2] - 1.0, r[3] - 1.0] for r in (a, b, *others)]
+        path = [ends[0], turn, ends[1]]
+        hit = sum(
+            any(
+                _inside((p[0] + (q[0] - p[0]) * n / 24, p[1] + (q[1] - p[1]) * n / 24), r)
+                for r in inner
+            )
+            for p, q in zip(path, path[1:])
+            for n in range(25)
+        )
+        ways.append((hit, way, s, t))
+    return min(ways)[1:] if ways else None
+
+
+def _on_leg(a: list[float], b: list[float], way: str, s: str, t: str, other: bool) -> dict:
+    """折线的说明文字：贴着较长那一段的中点，相对折线外框的中心。"""
+    p, q = ([r[k] + r[k + 2] * _SIDE_AT[v][k] for k in (0, 1)] for r, v in ((a, s), (b, t)))
+    turn = [q[0], p[1]] if way == "elbow-h" else [p[0], q[1]]
+    u, v = max(((p, turn), (turn, q)), key=lambda leg: math.dist(*leg))
+    flat = abs(u[0] - v[0]) >= abs(u[1] - v[1])
+    away = -1.0 if other else 1.0
+    off = [(u[k] + v[k]) / 2 - (p[k] + q[k]) / 2 for k in (0, 1)]
+    off[1 if flat else 0] += -away if flat else away
+    side = ("n" if other else "s") if flat else ("e" if other else "w")
+    return {"offset_mm": [round(z, 3) for z in off], "attach": side}
+
+
 def _part_items(part: dict, raw: list) -> list[dict]:
     """模型给一个部件写的条目 → 本批条目：名字加上部件前缀，第一条就叫部件名。位置仍是图内毫米（`_place` 再换）。"""
     out: list[dict] = []
@@ -338,8 +628,9 @@ def _part_items(part: dict, raw: list) -> list[dict]:
         if isinstance(it.get("repeat"), dict) and "along" in it["repeat"]:
             along = it["repeat"]["along"]
             it["repeat"]["along"] = local.get(along, along)
-        if "role" not in it:
-            it["role"] = part["role"]
+        it["role"] = _swatch(it.get("role", part["role"]))
+        if it.get("stroke") is False and it["kind"] == "shape" and _small(it):
+            del it["stroke"]
         if it["role"] == "container" and it["kind"] == "curve":
             # 容器角色只有形状认得：曲线轮廓写成同一组样式引用
             del it["role"]
@@ -349,8 +640,12 @@ def _part_items(part: dict, raw: list) -> list[dict]:
             if it.get("closed"):
                 refs["fill"] = {"ref": "container.fill"}
             it["style"] = {**refs, **(it.get("style") if isinstance(it.get("style"), dict) else {})}
+        hatch = it.pop("hatch", None)
         out.append(it)
-    for it in out:
+        if hatch is not None:
+            out += _hatched(it, hatch, len(out))
+    for k, it in enumerate(out):
+        it["name"] = part["name"] if k == 0 else f"{part['name']}·{k + 1}"
         if len(out) > 1:
             it.update(frame=FRAME, block=part["name"])
     return out
@@ -599,6 +894,18 @@ def _frame(plan: dict, box: list[float]) -> dict:
     return out
 
 
+def _stacked(plan: dict, part: dict) -> bool:
+    """上面或下面紧贴着别的部件（叠层、装配）：标签放两旁才不会写进邻居里。"""
+    x, y, w, h = part["box"]
+    for q in plan["parts"]:
+        ox, oy, ow, oh = q["box"]
+        if q is part or min(x + w, ox + ow) - max(x, ox) < min(w, ow) / 2:
+            continue
+        if -1.0 <= y - oy - oh < LABEL_MM or -1.0 <= oy - y - h < LABEL_MM:
+            return True
+    return False
+
+
 def _tight(plan: dict, drawn: dict[str, list]) -> list[float]:
     """内容实际占的范围（部件、标签、块标题、文字）加留白：清单里多留的空白收掉，不超出原来的图框。"""
     boxes = []
@@ -606,6 +913,19 @@ def _tight(plan: dict, drawn: dict[str, list]) -> list[float]:
         x, y, w, h = p["box"]
         room = LABEL_MM if "label" in p else 0.0
         boxes.append([x, y - room, w, h + 2 * room])
+        if room and _stacked(plan, p):  # 一层层叠着的：右边留出写字的地方
+            boxes.append([x + w, y, _wide(p["label"], 9) + 3.0, h])
+    for d in plan["dims"]:
+        (ax, ay), (bx, by) = d["from"], d["to"]
+        side = 0.0 if abs(ax - bx) >= abs(ay - by) else _wide(d["text"], 9) + 2.0
+        boxes.append(
+            [
+                min(ax, bx) - 3 - side,
+                min(ay, by) - 4,
+                abs(ax - bx) + 6 + 2 * side,
+                abs(ay - by) + 8,
+            ]
+        )
     for n in plan["notes"]:
         boxes.append([n["at"][0] - 8, n["at"][1] - 3, 16, 6])
     top = {b["name"]: min(p["box"][1] for p in parts_of(plan, b["name"])) for b in plan["blocks"]}
@@ -719,7 +1039,7 @@ def _drawn_links(plan: dict) -> list[dict]:
 
 
 def link_name(ln: dict) -> str:
-    return f"{ln['from']}→{ln['to']}" + ("" if ln["meaning"] == "move" else f"·{ln['meaning']}")
+    return f"{ln['from']}→{ln['to']}" + ("" if ln["meaning"] == "flow" else f"·{ln['meaning']}")
 
 
 #: 连线说明文字的条目名后缀（部件标签用 `·label`）
@@ -750,11 +1070,11 @@ def label_name(part: dict) -> str:
     return f"{part['name']}·label"
 
 
-def _label_sides(part: dict, rows: list, busy: set[str]) -> list[str]:
-    """标签先试哪几侧：接着连线的侧排后面；横向展开的线条（一段膜）先放上下，左右两侧离线条太远。"""
+def _label_sides(part: dict, rows: list, busy: set[str], stacked: bool = False) -> list[str]:
+    """标签先试哪几侧：接着连线的侧排后面；横向展开的线条先放上下，左右两侧离线条太远。"""
     line = rows and rows[0].get("kind") == "curve" and not rows[0].get("closed")
     wide = part["box"][2] >= part["box"][3] * (1 if line else 4)
-    order = "nsew" if wide else "ensw"
+    order = "ewns" if stacked else "nsew" if wide else "ensw"
     return ["in", *sorted(order, key=lambda s: s in busy)]
 
 
@@ -766,6 +1086,7 @@ def build(
     一次换到线的另一侧，两次改由引擎让位。"""
     area = _tight(plan, drawn)
     origin = area[:2]
+    drawn = _kept_inside(plan, drawn)
     items: list[dict] = []
     for p in plan["parts"]:
         items += [_place(it, origin) for it in drawn.get(p["name"]) or _stand_in(p)]
@@ -780,16 +1101,24 @@ def build(
             p, q = _block_arrow(blocks[ln["from"]], blocks[ln["to"]])
             ends = [_pinned([v[0] - origin[0], v[1] - origin[1]]) for v in (p, q)]
         else:
-            s, t = _route(
-                boxes[ln["from"]],
-                boxes[ln["to"]],
-                [v for k, v in boxes.items() if k not in (ln["from"], ln["to"])],
-            )
-            ends = [_on(ln["from"], s), _on(ln["to"], t)]
+            rest = [v for k, v in boxes.items() if k not in (ln["from"], ln["to"])]
+            bend = None
+            if ln.get("route") == "elbow":
+                bend = _elbow(boxes[ln["from"]], boxes[ln["to"]], rest)
+            s, t = bend[1:] if bend else _route(boxes[ln["from"]], boxes[ln["to"]], rest)
+            ends = []
+            for part, side in ((ln["from"], s), (ln["to"], t)):
+                spot = _on(part, side)
+                if off := _port(drawn.get(part) or [], side):
+                    spot["offset_mm"] = off
+                ends.append(spot)
             busy.setdefault(ln["from"], set()).add(s)
             busy.setdefault(ln["to"], set()).add(t)
         it = {"kind": "arrow", "name": name, "from": ends[0], "to": ends[1], **look}
-        if ln.get("curve"):  # 直的是原生箭头，弯的才是连线路径
+        # 直的是原生箭头，弯的、折的才是连线路径
+        if not ln["blocks"] and bend:
+            it.update(kind="connector", route=bend[0])
+        elif ln.get("route") == "curve":
             it.update(kind="connector", route="curve")
         items.append(it)
         if "label" in ln:
@@ -801,7 +1130,13 @@ def build(
                 "role": "text.muted",
             }
             tried = (auto or {}).get(tag["name"], 0)
-            if not ln["blocks"] and not ln.get("curve") and tried < 2:
+            if ln["blocks"]:
+                a, b = blocks[ln["from"]], blocks[ln["to"]]
+                tag["text"] = _wrapped(ln["label"], max(_gap(a, b) + 4.0, 16.0), 8)
+            elif bend and tried < 2:
+                spot = _on_leg(boxes[ln["from"]], boxes[ln["to"]], *bend, tried == 1)
+                tag["at"]["offset_mm"], tag["attach"] = spot["offset_mm"], spot["attach"]
+            elif it["kind"] == "arrow" and tried < 2:
                 if spot := _beside(boxes[ln["from"]], s, boxes[ln["to"]], t, tried == 1):
                     tag["at"]["offset_mm"], tag["attach"] = spot["offset_mm"], spot["attach"]
             texts.append(tag)
@@ -814,7 +1149,7 @@ def build(
                     "text": p["label"],
                     "at": _on(p["name"], "center"),
                     "place": _label_sides(
-                        p, drawn.get(p["name"]) or [], busy.get(p["name"], set())
+                        p, drawn.get(p["name"]) or [], busy.get(p["name"], set()), _stacked(plan, p)
                     ),
                     "role": "text",
                 }
@@ -839,7 +1174,7 @@ def build(
                 }
             )
     for i, n in enumerate(plan["notes"]):
-        # 写在某个部件里面的（细胞里的「胞内」）锚在那个部件上：跟着它走，也不算压着它
+        # 写在某个部件里面的锚在那个部件上：跟着它走，也不算压着它
         home = min(
             (p for p in plan["parts"] if _inside(tuple(n["at"]), p["box"])),
             key=lambda p: p["box"][2] * p["box"][3],
@@ -861,6 +1196,30 @@ def build(
                 "at": at,
                 "attach": "center",
                 "role": "text.muted",
+            }
+        )
+    for i, d in enumerate(plan["dims"]):
+        name = f"dim {i + 1}"
+        ends = [[v[k] for k in (0, 1)] for v in (d["from"], d["to"])]
+        line = {
+            "kind": "curve",
+            "name": name,
+            "points": ends,
+            "strokePt": 0.5,
+            "headStart": "stealth",
+            "headEnd": "stealth",
+            "style": {"color": {"ref": "arrow.line"}},
+        }
+        items.append(_place(line, origin))
+        flat = abs(ends[0][0] - ends[1][0]) >= abs(ends[0][1] - ends[1][1])
+        texts.append(
+            {
+                "kind": "text",
+                "name": f"{name}·says",
+                "text": d["text"],
+                "at": _on(name, "center"),
+                "place": ["n", "s"] if flat else ["e", "w"],
+                "role": "text",
             }
         )
     for t in texts:
@@ -992,7 +1351,7 @@ def revise_block(plan: dict, drawn: dict[str, list], found: list[dict], with_ima
                 if with_image
                 else "（这次没有截图，只凭下面的核对结果判断）。"
             ),
-            "请对照用户的指令与清单检查：每样东西认不认得出来、大小和位置是否合适、该相接的有没有接上、有没有不该有的压叠、科学关系对不对。"
+            "请对照用户的指令与清单检查：每样东西认不认得出来、大小和位置是否合适、该相接的有没有接上、有没有不该有的压叠、关系和相接对不对。"
             "**只重画需要改的部件**，每个写全；都合适就给空的 `parts`。",
             '需要挪位置或改大小的，另给 `boxes`: {"部件名": [x, y, w, h]}（图内毫米），并在 `parts` 里按新的框重画它。'
             '标签、连线由程序跟着重排。输出：`{"parts": {…}, "boxes": {…}}`。',

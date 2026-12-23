@@ -61,8 +61,8 @@ PLAN = {
         },
     ],
     "links": [
-        {"from": "配体", "to": "受体", "meaning": "bind", "label": "结合"},
-        {"from": "受体", "to": "下游蛋白", "meaning": "activate", "label": "激活"},
+        {"from": "配体", "to": "受体", "meaning": "flow", "label": "结合"},
+        {"from": "受体", "to": "下游蛋白", "meaning": "drive", "label": "激活"},
     ],
     "notes": [{"text": "胞外", "at": [18, 20]}, {"text": "胞内", "at": [18, 80]}],
 }
@@ -190,7 +190,7 @@ def test_plan_is_cleaned_not_refused():
         "A"
     ]
     assert plan["parts"][0]["role"] == "soluble" and plan["parts"][1]["box"][2] == 160  # 夹回图框
-    assert [(k["from"], k["to"], k["meaning"]) for k in plan["links"]] == [("x", "x-2", "move")]
+    assert [(k["from"], k["to"], k["meaning"]) for k in plan["links"]] == [("x", "x-2", "flow")]
     assert {"from": "x", "to": "不存在"} in plan["lost_links"]
 
 
@@ -218,7 +218,7 @@ def test_links_follow_the_part_when_it_moves():
     made, res = _made(plan, _drawn(plan)[0])
     after = {**_canvas(), "objects": res["objects"]}
     ids = res["item_ids"]
-    [arrow] = ids["受体→下游蛋白·activate"]
+    [arrow] = ids["受体→下游蛋白·drive"]
     was = next(o for o in res["objects"] if o["id"] == arrow)
     moved = ve.propose_memory(after, [{"op": "move", "id": ids["下游蛋白"][0], "by_mm": [15, 0]}])
     now = next(o for o in moved["objects"] if o["id"] == arrow)
@@ -332,7 +332,7 @@ def test_missing_part_is_held_by_a_simple_shape_and_said():
     assert bad == {"下游蛋白": ["没有画"]}
     made, res = _made(plan, drawn)
     assert [(f["kind"], f["item"]) for f in made["found"]] == [("part", "下游蛋白")]
-    assert res["item_ids"]["受体→下游蛋白·activate"]
+    assert res["item_ids"]["受体→下游蛋白·drive"]
     assert dp.unhandled(plan, made["found"], "zh-CN") == [
         {"reason": "「下游蛋白」暂以简单形状代替"}
     ]
@@ -565,8 +565,8 @@ def test_parts_that_touch_or_nest_get_no_arrow():
             {"name": "溶酶体", "box": [60, 40, 20, 20], "role": "organelle"},
         ],
         links=[
-            {"from": "囊泡", "to": "颗粒", "meaning": "bind", "label": "包裹"},
-            {"from": "囊泡", "to": "溶酶体", "meaning": "bind", "label": "融合"},
+            {"from": "囊泡", "to": "颗粒", "meaning": "flow", "label": "包裹"},
+            {"from": "囊泡", "to": "溶酶体", "meaning": "flow", "label": "融合"},
         ],
         notes=[],
     )
@@ -604,3 +604,104 @@ def test_revision_is_asked_again_after_a_dropped_connection(monkeypatch):
 
     monkeypatch.setattr(cp, "_CALL", call)
     assert cp.revise_drawing(first["drawing"], first, ASK, _canvas()) is first and len(n) == 2
+
+
+# ------------------------------------------------------------------ 通用绘图能力：不偏向任何一个学科（2026-12-23 维护者）
+def _scene(parts, **over):
+    raw = {"at_mm": [8, 8], "size_mm": [160, 100], "blocks": [], "parts": parts, **over}
+    return dp.check_plan(raw, PAGE)
+
+
+def _rect_item(x, y, w, h, **over):
+    at = [x + w / 2, y + h / 2]
+    return {"kind": "shape", "shape": "rect", "at": at, "size_mm": [w, h], **over}
+
+
+def test_the_prompts_do_not_teach_one_field():
+    said = dp.offer_block() + dp.block_system()
+    for word in ("膜", "磷脂", "受体", "细胞", "蛋白", "囊泡", "membrane", "organelle", "soluble"):
+        assert word not in said, word
+    plan = _plan()
+    assert "membrane" not in dp.block_prompt(plan, ["膜"], ASK)
+
+
+def test_hatching_stays_inside_the_outline():
+    part = {"name": "座", "box": [20, 20, 40, 20], "role": "membrane"}
+    [body, *lines] = dp._part_items(
+        part, [{**_rect_item(20, 20, 40, 20), "hatch": {"angle_deg": 45, "gap_mm": 2}}]
+    )
+    assert "hatch" not in body and len(lines) > 10
+    for it in lines:
+        (ax, ay), (bx, by) = it["points"]
+        assert all(19.99 <= x <= 60.01 for x in (ax, bx))
+        assert all(19.99 <= y <= 40.01 for y in (ay, by))
+        assert (bx - ax) == pytest.approx(ay - by, abs=0.01)  # 45°，往右上
+    dense = dp._hatched(body, {"gap_mm": 0.01}, 1)
+    assert len(dense) <= dp.MAX_HATCH
+    assert dp._hatched(body, "45", 1) == []
+
+
+def test_a_section_with_dimensions_lands_whole():
+    plan = _scene(
+        [
+            {"name": "座", "box": [40, 20, 60, 20], "role": "color1", "label": "轴承座"},
+            {"name": "轴", "box": [30, 40, 80, 16], "role": "color4", "label": "轴"},
+        ],
+        dims=[
+            {"from": [30, 64], "to": [110, 64], "text": "80 mm"},
+            {"from": [118, 40], "to": [118, 56], "text": "⌀16"},
+            {"from": [1, 1], "to": [1, 1], "text": "太短"},
+        ],
+    )
+    raw = {
+        "座": [_rect_item(40, 20, 60, 20, hatch={"angle_deg": 45, "gap_mm": 2.5})],
+        "轴": [_rect_item(30, 40, 80, 16)],
+    }
+    drawn, bad = _drawn(plan, raw)
+    made, res = _made(plan, drawn)
+    assert bad == {} and made["lost"] == [] and made["found"] == [] and res["ok"]
+    assert {"80 mm", "Ø16"} <= {o.get("text") for o in res["objects"]}
+
+
+def test_elbow_links_turn_once_and_straight_ones_stay_straight():
+    assert dp._elbow([0, 0, 10, 10], [50, 40, 10, 10], []) is not None
+    assert dp._elbow([0, 0, 10, 10], [50, 0, 10, 10], []) is None
+    way, s, t = dp._elbow([0, 0, 10, 10], [50, 40, 10, 10], [[50, 0, 10, 10]])
+    assert (way, s, t) == ("elbow-v", "s", "w")  # 横着先走会穿过右上角那个
+    plan = _scene(
+        [
+            {"name": "塔", "box": [120, 40, 14, 50], "role": "color4"},
+            {"name": "机", "box": [60, 10, 18, 12], "role": "accent"},
+        ],
+        links=[{"from": "塔", "to": "机", "meaning": "flow", "label": "循环", "route": "elbow"}],
+    )
+    made, res = _made(plan, {p["name"]: dp._stand_in(p) for p in plan["parts"]})
+    assert made["found"] == [] and made["lost"] == [] and res["ok"]
+
+
+def test_arrows_start_at_the_drawn_outline_not_the_middle_of_a_line():
+    row = {"kind": "shape", "size_mm": 2, "repeat": {"along": "轨", "count": 9, "side_mm": 4}}
+    items = [{"kind": "curve", "name": "轨", "points": [[10, 50], [90, 50]], "stroke": False}, row]
+    assert dp._port(items, "s") == [0.0, 5.0] and dp._port(items, "n") == [0.0, -5.0]
+    assert dp._port([_rect_item(0, 0, 10, 10)], "n") is None
+
+
+def test_a_grid_is_pulled_in_from_the_edge_of_its_container():
+    plan = _scene([{"name": "罐", "box": [20, 20, 30, 30], "role": "color1"}])
+    grid = {
+        "kind": "shape",
+        "at": [35, 35],
+        "size_mm": 2,
+        "repeat": {"cols": 6, "rows": 6, "gap_mm": 4},
+    }
+    items = dp._part_items(plan["parts"][0], [_rect_item(20, 20, 30, 30), grid])
+    gap = dp._kept_inside(plan, {"罐": items})["罐"][1]["repeat"]["gap_mm"]
+    assert 6 * 2 + 5 * gap[0] <= 30 and gap[0] < 4
+
+
+def test_long_link_text_wraps_and_small_pale_dots_keep_their_outline():
+    assert "\n" in dp._wrapped("经压缩后返回反应器入口继续参与反应", 16.0, 8)
+    assert dp._wrapped("heat", 16.0, 8) == "heat"
+    part = {"name": "粒", "box": [0, 0, 9, 9], "role": "soluble"}
+    [dot] = dp._part_items(part, [{"kind": "shape", "at": [4, 4], "size_mm": 2, "stroke": False}])
+    assert "stroke" not in dot

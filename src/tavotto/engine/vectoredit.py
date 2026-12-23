@@ -120,7 +120,7 @@ ERROR_WORDS = {
     "not_editable": "这批机理图对象落地后不够好改（一个东西被拆成几条、该用原生形状却画成路径、分组或命名不合规矩）：按 field 里的核对项修改后重来",
     # 全局样式变量（ADR 0223 §五）
     "unknown_token": "引用的样式变量不存在（路径见 field；可用的有 roles.<角色>.fill|line|stroke、stroke.thin|normal|bold、text.*、arrow.*、container.*、canvas 等）",
-    "unknown_role": "`role` 不认识（形状用 membrane、membrane_protein、soluble、nucleic、organelle、accent；文字另有 text / text.muted；箭头另有 arrow / arrow_accent）",
+    "unknown_role": "`role` 不认识（形状用 color1 – color5、accent；文字另有 text / text.muted；箭头另有 arrow / arrow_accent）",
     "bad_ref": '样式引用的写法不对（只能写 {"ref": 路径}；fill / color 引用颜色类变量、strokePt 引用线宽类、sizePt 引用 text.size_pt；同一字段不能既写字面值又写引用）',
     "kernel_unavailable": "这台机器上的几何内核没装上：布尔 / 偏移 / 轮廓化 / 简化用不了，其余操作照常；告诉用户可在桌面里做这一步",
 }
@@ -211,7 +211,7 @@ OPS_DOC = (
     "convert_anchors {id, anchors, to?: smooth/corner}；cut_path {id, anchors}；"
     "join_paths {id, anchors: [端点, 端点]} 或 {ids: [甲, 乙]}（留最后一个）；reverse_path {id}；"
     "make_compound {ids}；release_compound {id}。"
-    "样式变量（全局样式，按角色而不是逐对象写死颜色）：条目写 role（形状：membrane、membrane_protein、soluble、nucleic、organelle、accent；文字另有 text / text.muted；箭头另有 arrow / arrow_accent）"
+    "样式变量（全局样式，按角色而不是逐对象写死颜色）：条目写 role（形状：color1 – color5、accent；文字另有 text / text.muted；箭头另有 arrow / arrow_accent）"
     "或 style: {fill | color | strokePt | sizePt: {ref: 变量路径}}，服务端解析成字面值并记下引用；直接写字面值永远压过 role；"
     "set 里字段值写 {ref: 路径} = 把它挂回样式变量，写字面值 = 断开。"
     "示意图框 frame 默认就是 container 角色（线色 container.line、线宽 container.stroke，不涂底；要涂底写 style: {fill: {ref: container.fill}}）；"
