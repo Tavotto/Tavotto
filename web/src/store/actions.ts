@@ -3157,7 +3157,7 @@ export function setRedrawUndoRunner(run: () => void): void {
 }
 
 /**
- * PDF 原件（用了 Type 3 / 有缺字）改由脚本重画：画布角标与导出结果里「用脚本重画并重新导出」是同一步（T-005 补充）。
+ * PDF 原件（用了 Type 3 / 有缺字）改由脚本重画：画布角标与导出结果里「重画并导出」是同一步（T-005 补充）。
  *
  * 只换 `pdfRedrawCandidate` 且字体事实说有问题（`redrawOffered`）的那几张；每张落一条不改任何东西的
  * `figure.frame = "savefig"`，全部在**一次**可撤销的提交里——撤销一下就都回到原件。不跑脚本、不改导出默认行为：
