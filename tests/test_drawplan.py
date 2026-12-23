@@ -998,3 +998,60 @@ def test_a_literal_line_width_does_not_clash_with_the_neutral_colour():
     line = _curve([[20, 20], [50, 50], [80, 20]], strokePt=1.2)
     drawn, bad = _drawn(plan, {"膜": [line]})
     assert bad == {} and drawn["膜"][0]["strokePt"] == 1.2
+
+
+# ------------------------------------------------------------------ 明暗、堆叠、底板与图例（2026-12-23 参考图）
+def _ball(size, role="color2", **rep):
+    return {"kind": "shape", "shape": "ellipse", "size_mm": size, "role": role, "repeat": rep}
+
+
+def test_heaps_on_each_other_fill_the_box_and_keep_their_proportion():
+    plan = _scene([{"name": "块", "box": [20, 20, 60, 40], "role": "color2"}])
+    low = {**_ball(2, "gray", stack=[12, 12, 3]), "name": "底"}
+    drawn, bad = _drawn(plan, {"块": [low, _ball(4, stack=[6, 6, 1], on="底")]})
+    a, b = drawn["块"]
+    assert bad == {} and b["size_mm"] == pytest.approx(2 * a["size_mm"], rel=1e-3)
+    x, y, w, h = dp._extent(drawn["块"])
+    assert (
+        x >= 19.9
+        and y >= 19.9
+        and (w == pytest.approx(60, abs=0.1) or h == pytest.approx(40, abs=0.1))
+    )
+    assert b["at"][1] < a["at"][1] and a["shade"] == "ball"
+    # 灰色单元是有颜色的球，不是白的
+    assert a["style"]["fill"] == {"ref": "container.line"}
+
+
+def test_moving_a_heap_keeps_its_units_touching():
+    plan = _scene([{"name": "块", "box": [20, 20, 60, 40], "role": "color2"}])
+    drawn, _ = _drawn(plan, {"块": [_ball(2, stack=[8, 8, 2])]})
+    [got] = dp.drawlayout.refit(drawn["块"], [20, 20, 60, 40], [0, 0, 60, 20])
+    assert got["size_mm"] == pytest.approx(drawn["块"][0]["size_mm"] / 2)
+
+
+def test_close_up_panel_legend_and_broad_arrow():
+    raw = {
+        "size_mm": [160, 90],
+        "blocks": [
+            {"name": "左", "box": [5, 5, 50, 50]},
+            {"name": "右", "box": [90, 5, 60, 50], "heading": "放大", "zoom_of": "甲"},
+        ],
+        "parts": [
+            {"name": "甲", "block": "左", "box": [10, 15, 40, 30], "role": "color1"},
+            {"name": "乙", "block": "右", "box": [95, 20, 50, 30], "role": "color2"},
+        ],
+        "links": [{"from": "左", "to": "右", "meaning": "flow"}],
+        "legend": [{"text": "碳", "role": "gray"}, {"text": "x", "role": "没有"}],
+    }
+    plan = dp.check_plan(raw, PAGE)
+    assert len(plan["legend"]) == 1
+    drawn, _ = _drawn(
+        plan, {"甲": [_rect_item(10, 15, 40, 30)], "乙": [_rect_item(95, 20, 50, 30)]}
+    )
+    made = dp.assemble(plan, drawn, _bench())
+    items = [it for op in made["ops"] for it in op.get("items", [])]
+    names = [it["name"] for it in items]
+    assert {"右·zoom", "右·panel", "legend", "legend 1"} <= set(names)
+    assert names.index("右·panel") < names.index("乙")  # 底板垫在下面
+    assert next(it for it in items if it["name"] == "左→右")["closed"] is True
+    assert made["found"] == [] and made["lost"] == []
