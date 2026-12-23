@@ -128,6 +128,11 @@ export function formatDate(ts: number | Date): string {
   return new Intl.DateTimeFormat(currentLocale(), { dateStyle: 'medium' }).format(ts)
 }
 
+/** 只要月和日（一年之内的日子，不必写年份）。 */
+export function formatMonthDay(ts: number | Date): string {
+  return new Intl.DateTimeFormat(currentLocale(), { month: 'long', day: 'numeric' }).format(ts)
+}
+
 /**
  * 索引页上的「短日期」（「全部项目」的最近项目列，一列几个字）：今天 / 昨天 → 说出来；
  * 六天内 → 星期几（周二 / Tue）；更早 → 月/日（10/21，跨年才带两位年份）。按本地日历日算，不按 24 小时。

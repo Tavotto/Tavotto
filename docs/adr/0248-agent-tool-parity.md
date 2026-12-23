@@ -144,8 +144,14 @@
 进度（2026-12-21）：第 0 期 #3090、第 1 期 #3092、第 2 期的宿主部分 #3094 已合入，随 1.0.3 发布。第 2 期的内置部分（子进程 runner 的 `tool_request` 通道与 `more_tools`）已实现：
 通道与元工具搭好，**目录里今天没有 `on_demand` 条目**（`catalog.ToolSpec.on_demand`，第 13 期随隐私句定稿逐组登记），所以没有可取的组时 runner 不装 `more_tools`，
 默认工具说明逐字节不变；对外 / 写用户环境档（`listed` / `user_env` / `outward`）每次调用仍要确认回调点头（今天没接确认卡 = 一律不执行），没有「本会话不再问」。
-协议与看护见 `docs/rules/backend/agent-tool-catalog.md`「按需取工具」。第 13 期第一步（2026-12-22）：`figure_edit` 的 `journal` 与 `layout` 组已登记；整页导出与参考图、运行参数与建议待办另开分支补齐（维护者 Desk 卡 c-eb1057f3ab：建议三件也给内置，没有写进 EXCLUDED 的）。第 13 期 C：`suggest` 组给 `suggest_plan` / `suggest_status`（`suggest_apply` 由用户点卡完成，进 EXCLUDED）；`run_settings` 组三件，环境变量写入等确认卡（`catalog.PARTIAL_GAPS`）。运行参数里的路径三边不一样：宿主按授权根与响应文件前缀核对；内置助手取收紧的一侧（项目外绝对路径、`..`、`~`、`@`、`$VAR` 一律不收）；桌面修复工具 `set_run_arguments` 不核范围（既有行为，未改）。§六的隐私句（Desk 卡 c-3000eca686）进了设置页与 `docs/privacy.md`。
+协议与看护见 `docs/rules/backend/agent-tool-catalog.md`「按需取工具」。第 13 期第一步（2026-12-22）：`figure_edit` 的 `journal` 与 `layout` 组已登记（机理图图元清单 `mechanism_catalog` 已按 ADR 0220 的 2026-12-22 修订撤掉，宿主与内置都没有）；整页导出与参考图、运行参数与建议待办另开分支补齐（维护者 Desk 卡 c-eb1057f3ab：建议三件也给内置，没有写进 EXCLUDED 的）。第 13 期 C：`suggest` 组给 `suggest_plan` / `suggest_status`（`suggest_apply` 由用户点卡完成，进 EXCLUDED）；`run_settings` 组三件，环境变量写入等确认卡（`catalog.PARTIAL_GAPS`）。运行参数里的路径三边不一样：宿主按授权根与响应文件前缀核对；内置助手取收紧的一侧（项目外绝对路径、`..`、`~`、`@`、`$VAR` 一律不收）；桌面修复工具 `set_run_arguments` 不核范围（既有行为，未改）。§六的隐私句（Desk 卡 c-3000eca686）进了设置页与 `docs/privacy.md`。
 Tavotto Agent 看图实测已做（2026-12-21，维护者 Desk 卡 c-e04a60a5f2 批准，共 5 次调用）：上游 `deepseek-flash` 在 DeepSeek 的 OpenAI 与 Anthropic 兼容接口（网关 `UPSTREAM_BASE` 即后者）上，用户消息里的图与 `tool_result` 里的图都读对了标题、坐标轴标签、图例与线色，按「看得了图」处理；`ai_attachments` 据此不再把 `deepseek-flash` 判成只吃文字。
+
+第 6 期分两步：先做「查 / 设项目期刊」（`tavotto_project_journal` 的 `status` / `set`，与桌面「选期刊」同源，见 `docs/rules/plugin/versions-for-hosts.md`）；「整页按期刊调整」要移植样式绑定与样式库写入，单独做。
+
+第 9 期（2026-12-22）：宿主工具 `tavotto_project`（`mode = overview`，只读；第 10 期项目包加在同一个工具上），可编辑状态与桌面项目页同一份就绪度报告（`engine/projectoverview`，细则 `docs/rules/plugin/versions-for-hosts.md`）。
+
+第 6 期第二步（2026-12-22）：同一工具加 `adjust_plan` / `adjust_apply`，判据与写入按桌面「按期刊调整样式」移植（`engine/journaladjust`，同源向量两侧对拍）。维护者在 Desk 卡 c-ec90c64989 定方案 C：**每次新建一套专用样式再绑定，不改任何已有样式**——这是与桌面唯一的差别（桌面在画布已跟随样式时原地改那套样式）。撤销还原排版并删掉新建的样式；样式之后被改过或别处在用则保留。
 
 ## 不做的事
 

@@ -116,6 +116,7 @@ def _send(card, ctx: od.Context, title: str, seen: tuple | None):
                 project=ctx.project_id,
                 renderer=renderer,
                 frame=frame,
+                project_root=ctx.project,
             )
         else:
             reviewshare.start_update(

@@ -490,6 +490,9 @@ def _persisted_anchor(name: str, solved: dict, refs: dict) -> dict | None:
         entry = {"role": rec.get("role"), kind: spec}
         if rec.get("offset_mm") not in (None, [0.0, 0.0], [0, 0]):
             entry["offset_mm"] = rec["offset_mm"]
+        # 单落点的要记贴锚点的是哪个方位点：引线跟随缩放子图时按它反推原来指着哪
+        if rec.get("role") == "at" and isinstance(rec.get("attach"), str):
+            entry["attach"] = rec["attach"]
         if isinstance(rec.get("identity"), str):
             entry["identity"] = rec["identity"]
         roles.append(entry)
@@ -545,6 +548,13 @@ def _plan(lay: Layout, canvas: dict, items: list, measure: Measure, fingerprint,
     by_real = {real: local for local, real in checked["id_map"].items()}
     for obj in checked["objects"]:
         a = _persisted_anchor(by_real.get(obj["id"], ""), solved, refs)
+        for e in (a or {}).get("anchors") or []:
+            spec = e.get(
+                "item"
+            )  # 同批目标：补记它落成的对象 id（引线跟随靠它，与矢量编辑的 `add` 同一个字段）
+            if isinstance(spec, dict) and "id" not in spec and "group" not in spec:
+                if tid := checked["id_map"].get(spec.get("name")):
+                    spec["local_id"] = tid
         objects.append({**obj, **({"anchor": a} if a else {})})
     failed = [f for f in verdict["facts"] if f["status"] == "fail"]
     return {
@@ -639,6 +649,8 @@ def write_canvas(
     canvas_id,
     mutate,
     before_write: Callable[[], None] | None = None,
+    *,
+    undo_extra: dict | None = None,
 ) -> tuple[str, str]:
     """在文档锁里改一张画布并落盘：再核修订号 → 读正文 → `mutate(画布)` → 校验 → **先**存撤销副本 → 原子替换排版。
     回 `(新修订号, undo_token)`。追加（`commit`）与补丁（`vectoredit.commit`）共用这一段，锁 / 撤销 / 冲突判据只有一份。
@@ -649,7 +661,7 @@ def write_canvas(
     def build(doc: dict) -> None:
         mutate(_canvas(doc, canvas_id))  # 只原地改；mutate 的返回值（如列表推导）一律不当作替换文档
 
-    return write_document(project, name, lay, build, before_write)
+    return write_document(project, name, lay, build, before_write, undo_extra=undo_extra)
 
 
 def write_document(
@@ -658,6 +670,8 @@ def write_document(
     lay: Layout,
     build: Callable[[dict], dict | None],
     before_write: Callable[[], None] | None = None,
+    *,
+    undo_extra: dict | None = None,
 ) -> tuple[str, str]:
     """`write_canvas` 的整份文档版本（版本时间线「恢复」要换整份项目 / 盖一张画布，ADR 0248 第 4 期）：
 
@@ -684,7 +698,7 @@ def write_document(
             before_write()
         # 撤销副本**先**落盘，再换排版文件：副本存不下（数据目录只读、磁盘满）就不写——不交出一次没有撤销的写入
         try:
-            token = _save_undo(Path(project), name, before, lay.revision, after)
+            token = _save_undo(Path(project), name, before, lay.revision, after, undo_extra)
         except OSError as exc:
             raise LayoutError("undo_unavailable") from exc
         _write_current(lay.path, data)
@@ -704,13 +718,20 @@ def _write_current(path: Path, data: bytes) -> None:
 
 
 def _save_undo(
-    project: Path, name: str, before: bytes, before_rev: str, after_rev: str | None
+    project: Path,
+    name: str,
+    before: bytes,
+    before_rev: str,
+    after_rev: str | None,
+    extra: dict | None = None,
 ) -> str:
     d = _undo_dir(project, name)
     projectroot.mkdirs(d)
     token = f"u{int(time.time() * 1000):x}{os.urandom(3).hex()}"
     atomicio.write_bytes(d / f"{token}.json", before)
-    atomicio.write_json(d / f"{token}.meta", {"before": before_rev, "after": after_rev})
+    atomicio.write_json(
+        d / f"{token}.meta", {**(extra or {}), "before": before_rev, "after": after_rev}
+    )
     # 清理老副本只是省地方：失败了不影响这一次写入
     try:
         metas = sorted(d.glob("*.meta"), key=lambda p: p.stat().st_mtime)
@@ -743,7 +764,13 @@ def undo(project: str | Path, name: str, token: str) -> dict:
         restored = atomicio.revision_of(before)
     for p in (meta_p, body_p):
         p.unlink(missing_ok=True)
-    return {"revision": restored, "restored_to": meta.get("before")}
+    out = {"revision": restored, "restored_to": meta.get("before")}
+    if meta.get("created_style"):
+        # 那次写入还新建了一套样式（按期刊调整）：同一次撤销里删掉它（改过 / 别处在用则保留）
+        from . import stylerelease
+
+        out["style"] = stylerelease.release_style(project, meta["created_style"])
+    return out
 
 
 # ------------------------------------------------------------------ 局部图
@@ -1127,6 +1154,7 @@ def agent_additions(project: str | Path, name: str, base_revision: str) -> dict 
 
     是 → `{"revision": 磁盘修订号, "count": 动到的对象数, "canvases": [每张有改动的画布]}`，每张画布
     `{"id", "added": [新对象], "changed": [{"before", "after"}], "deleted": [删前的对象], "base_order": [基线 id 顺序],
+    "color_owned"? / "palette_owned"?: {"before", "after"}（配色写色的登记）,
     "order": [此刻 id 顺序], "reordered": bool, "layout_groups"?: {"before", "after"}, "style_tokens"?: {"before", "after"}}`。桌面按字段三方合并（只改 Agent
     改过的字段、且桌面这边那几个字段还是基线的值才并），把基线推到 `revision`；否 → None（照旧走覆盖 / 另存）。
 
@@ -1197,10 +1225,18 @@ def agent_additions(project: str | Path, name: str, base_revision: str) -> dict 
     for b, n in zip(bc, nc):
         if not isinstance(b, dict) or not isinstance(n, dict) or b.get("id") != n.get("id"):
             return None
-        fixed = ("objects", "layoutGroups", "styleTokens")
+        fixed = ("objects", "layoutGroups", "styleTokens", "paletteOwned", "colorKeys")
         if {k: v for k, v in b.items() if k not in fixed} != {
             k: v for k, v in n.items() if k not in fixed
         }:
+            return None
+        # 配色写色会顺手记登记：色键表只许 `owned` 变（方案 / 组是用户选的，Agent 不改）
+        bk, nk = b.get("colorKeys"), n.get("colorKeys")
+        if bk != nk and not (
+            isinstance(bk, dict)
+            and isinstance(nk, dict)
+            and {**bk, "owned": 0} == {**nk, "owned": 0}
+        ):
             return None
         diff = _objects_diff(b.get("objects") or [], n.get("objects") or [])
         if diff is None:
@@ -1214,8 +1250,16 @@ def agent_additions(project: str | Path, name: str, base_revision: str) -> dict 
             "styleTokens"
         ):  # `set_tokens`（ADR 0223 §五）：画布级样式变量也是 Agent 会改的
             diff["style_tokens"] = {"before": b.get("styleTokens"), "after": n.get("styleTokens")}
+        if bk != nk:
+            diff["color_owned"] = {"before": bk.get("owned"), "after": nk.get("owned")}
+        if b.get("paletteOwned") != n.get("paletteOwned"):
+            diff["palette_owned"] = {
+                "before": b.get("paletteOwned"),
+                "after": n.get("paletteOwned"),
+            }
         touched = len(diff["added"]) + len(diff["changed"]) + len(diff["deleted"])
-        if touched or diff["reordered"] or "layout_groups" in diff or "style_tokens" in diff:
+        extra = ("layout_groups", "style_tokens", "color_owned", "palette_owned")
+        if touched or diff["reordered"] or any(k in diff for k in extra):
             out.append({"id": n.get("id"), **diff})
             count += touched
     if not out:

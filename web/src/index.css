@@ -44,6 +44,10 @@
   --color-canvas: #f6f5f3;
   --color-surface: #ffffff;
   --color-surface-2: #f7f7f8;
+  /* 拟物按钮的实体面（次级按钮 = 暖灰键帽，2026-12-22 用户看原型批准全站一起换）：静止 / 悬停两档。
+     光泽、高光、暗边这些按钮材质值在下面 :root 的 --btn-* */
+  --color-key: #ebeae6;
+  --color-key-hover: #e0ded8;
   /* 纸（2026-10-07 暗色主题，审计 P2 #14）：画布上的页面、图的缩略图底——**文档内容的颜色**，不是界面色，
      所以两套主题同值（图是印刷品，暗色里也不反相）。paper-ink 是界面画在纸上的记号（网格、透明棋盘格、
      占位框的字）用的墨：纸不变，它也不变。 */
@@ -339,8 +343,6 @@
   /* 浮层：菜单 / popover / select / tooltip / dialog 主体 */
   --animate-pop-in: pop-in var(--duration-fast) var(--ease-pop);
   --animate-pop-out: pop-out var(--duration-exit) var(--ease-exit);
-  /* 向上展开的浮层（输入框底栏的菜单）：位移朝向与展开方向一致 */
-  --animate-pop-in-up: pop-in-up var(--duration-fast) var(--ease-pop);
   /* 遮罩、角标这类只需要「在与不在」的 */
   --animate-fade-in: fade-in var(--duration-fast) var(--ease-pop);
   --animate-fade-out: fade-out var(--duration-exit) var(--ease-exit);
@@ -407,6 +409,20 @@
      --card-lift-scale 上限 1.02（门禁 foundationPrimitives.test 读这里）；--lift-halo = accent 20% 的 1px 环（描边，不是外发光），
      是 --shadow-lift 阴影串里的最后一层，不要光晕就写 0 0 0 0 transparent */
   --card-lift-scale: 1.015;
+
+  /* 按钮材质（拟物键帽，2026-12-22 用户批准原型）：面的光泽（自上而下到透明）、上沿高光、下沿暗边、外圈细环、
+     按下时的内影与凹槽下沿的受光。浅深两套（暗色值表里重写）；`[data-on-paper]` 里回到浅色这一份。
+     接触影 / 悬停影 / 按下内影的浓度两套主题相同，写在下面 `.btn-*` 规则里、从 --color-shadow 派生。 */
+  --btn-primary-gloss: rgb(255 255 255 / 0.15);
+  --btn-primary-highlight: rgb(255 255 255 / 0.2);
+  --btn-primary-edge: rgb(0 0 0 / 0.34);
+  --btn-primary-pressed-shade: rgb(0 0 0 / 0.16);
+  --btn-primary-pressed-inner: rgb(0 0 0 / 0.42);
+  --btn-key-gloss: rgb(255 255 255 / 0.5);
+  --btn-key-highlight: rgb(255 255 255 / 0.95);
+  --btn-key-edge: color-mix(in srgb, var(--color-ink) 7%, transparent);
+  --btn-key-ring: color-mix(in srgb, var(--color-ink) 9%, transparent);
+  --btn-under: rgb(255 255 255 / 0.9);
 
   /* 首页（HomeView）的垂直节奏：随窗高在上下限之间平滑伸缩，没有断点跳变。
      --home-gap 各段之间（Logo 块 / 拖放区 / 示例 / 最近项目）、--home-gap-tight Logo 与下一句之间（下限 16px，不挤）、
@@ -497,21 +513,35 @@
    transform 顶掉，两者各走各的。别再「顺手」给关键帧补 translate(-50%,-50%)：
    那会跟 translate 属性叠加，播放期间弹窗往左上多偏半个身位（实测偏 250px，
    由 e2e 的真浏览器探针抓到）。 */
+/* 入场那 2px 永远从触发器一侧出来：浮层带 `data-side`（Radix 的 Popover / Select / Tooltip / 菜单 / 子菜单，
+   手写浮层照样标）时按展开方位取方向；没标的（对话框、胶囊）照旧从上往下。
+   `@property … inherits: false`：方向只属于正在入场的那一块，里面再开的浮层不跟着它。 */
+@property --pop-x {
+  syntax: '<length>';
+  inherits: false;
+  initial-value: 0px;
+}
+@property --pop-y {
+  syntax: '<length>';
+  inherits: false;
+  initial-value: -2px;
+}
+[data-side='top'] {
+  --pop-y: 2px;
+}
+[data-side='right'] {
+  --pop-x: -2px;
+  --pop-y: 0px;
+}
+[data-side='left'] {
+  --pop-x: 2px;
+  --pop-y: 0px;
+}
+
 @keyframes pop-in {
   from {
     opacity: 0;
-    transform: scale(0.97) translateY(-2px);
-  }
-  to {
-    opacity: 1;
-    transform: none;
-  }
-}
-
-@keyframes pop-in-up {
-  from {
-    opacity: 0;
-    transform: scale(0.97) translateY(4px);
+    transform: scale(0.97) translate(var(--pop-x, 0px), var(--pop-y, -2px));
   }
   to {
     opacity: 1;
@@ -1097,6 +1127,27 @@
    backdrop-filter 只取得到「背景根」以下的画面：祖先有 opacity < 1 / transform / filter 时取不到画布，
    所以淡入淡出只能做在带 glass-chrome 的元素自己身上。暗色底 90%（纸在暗色里仍是白，透得多了压在纸上会变成发浑的灰褐）；饱和度 1.15 不放大图的颜色。
    不支持背景模糊、或系统开了「减少透明度」：回到 surface 实底。 */
+/* 通知叠放（components/toastStack）：位置由 translate / scale 给，进退场动画用的是 transform，两者不冲突。
+   收在后面的那几条只露一道边：内容淡掉，越往后越模糊、越暗一点（几条都是白的，不压暗就分不出层）。 */
+@utility toast-stack {
+  grid-area: 1 / 1;
+  transform-origin: 50% 100%;
+  transition:
+    translate var(--duration-slow) var(--ease-snap),
+    scale var(--duration-slow) var(--ease-snap),
+    filter var(--duration-slow) var(--ease-standard);
+
+  & > * {
+    transition: opacity var(--duration-base) var(--ease-standard);
+  }
+  &[data-stack='back'] {
+    filter: blur(calc(var(--stack-depth) * 0.4px)) brightness(calc(1 - var(--stack-depth) * 0.035));
+  }
+  &[data-stack='back'] > * {
+    opacity: 0;
+  }
+}
+
 @utility glass-chrome {
   background-color: var(--color-glass-chrome);
   -webkit-backdrop-filter: blur(16px) saturate(1.15);
@@ -1112,6 +1163,14 @@
     backdrop-filter: none;
   }
 }
+/* 主按钮悬停 / 按下的底色：在元素上现算（`[data-on-paper]` 里换了墨也跟着走）。近黑不变，悬停掺一点面色、按下掺一点黑 */
+@utility bg-btn-primary-hover {
+  background-color: color-mix(in srgb, var(--color-ink) 91%, var(--color-surface));
+}
+@utility bg-btn-primary-active {
+  background-color: color-mix(in srgb, var(--color-ink) 86%, black);
+}
+
 @utility z-drawer {
   z-index: var(--z-drawer);
 }
@@ -1546,6 +1605,104 @@
     background: linear-gradient(var(--color-border), var(--color-border)) no-repeat 0 0 / 100% 1px;
   }
 
+  /* ---- 按钮材质（拟物键帽，2026-12-22 用户批准原型；宪法第五节 Button）----
+     放在 components 层是有意的：调用点的工具类（shadow-pop / shadow-none / inset-ring / translate）永远盖得过这里。
+     投影经 Tailwind 的槽位变量（--tw-inset-shadow / --tw-shadow）给，再按它的五槽顺序拼 box-shadow——
+     与 inset-ring、shadow-pop 叠在一起而不是互相顶掉。静止 / 悬停 / 按下三态的层数与内外逐层对应，过渡才是平滑的。
+     「活」状态 = 没禁用、不是选中、不是开着浮层的触发器：只有活的键会抬升和下沉。 */
+  :is(.btn-primary, .btn-key, .btn-danger-key, .btn-quiet, .seg-track, .seg-thumb) {
+    box-shadow:
+      var(--tw-inset-shadow, 0 0 #0000), var(--tw-inset-ring-shadow, 0 0 #0000), var(--tw-ring-offset-shadow, 0 0 #0000),
+      var(--tw-ring-shadow, 0 0 #0000), var(--tw-shadow, 0 0 #0000);
+  }
+  .btn-primary {
+    background-image: linear-gradient(var(--btn-primary-gloss), transparent);
+    --tw-inset-shadow: inset 0 1px 0 var(--btn-primary-highlight), inset 0 -1px 0 var(--btn-primary-edge);
+    --tw-shadow:
+      0 1px 2px color-mix(in srgb, var(--color-shadow) 22%, transparent),
+      0 3px 8px -2px color-mix(in srgb, var(--color-shadow) 26%, transparent);
+  }
+  .btn-primary:hover:not(:disabled, [aria-disabled='true']) {
+    --tw-shadow:
+      0 1px 2px color-mix(in srgb, var(--color-shadow) 22%, transparent),
+      0 6px 13px -4px color-mix(in srgb, var(--color-shadow) 34%, transparent);
+  }
+  .btn-primary:active:not(:disabled, [aria-disabled='true']) {
+    translate: 0 1px;
+    background-image: linear-gradient(var(--btn-primary-pressed-shade), transparent);
+    --tw-inset-shadow: inset 0 1px 2px var(--btn-primary-pressed-inner), inset 0 0 0 transparent;
+    --tw-shadow: 0 1px 1px color-mix(in srgb, var(--color-shadow) 12%, transparent), 0 0 0 0 transparent;
+  }
+  .btn-key {
+    background-image: linear-gradient(var(--btn-key-gloss), transparent);
+    --tw-inset-shadow: inset 0 1px 0 var(--btn-key-highlight), inset 0 -1px 0 var(--btn-key-edge);
+    --tw-shadow: 0 0 0 0.5px var(--btn-key-ring), 0 1px 2px color-mix(in srgb, var(--color-shadow) 10%, transparent);
+  }
+  .btn-key:hover:not(:disabled, [aria-disabled='true']) {
+    --tw-shadow: 0 0 0 0.5px var(--btn-key-ring), 0 3px 7px -2px color-mix(in srgb, var(--color-shadow) 18%, transparent);
+  }
+  .btn-key:active:not(:disabled, [aria-disabled='true']) {
+    translate: 0 1px;
+    background-image: linear-gradient(color-mix(in srgb, var(--color-shadow) 7%, transparent), transparent);
+    --tw-inset-shadow: inset 0 1px 2px color-mix(in srgb, var(--color-shadow) 18%, transparent), inset 0 0 0 transparent;
+    --tw-shadow: 0 0 0 0.5px var(--btn-key-ring), 0 1px 0 var(--btn-under);
+  }
+  .btn-danger-key {
+    background-image: linear-gradient(color-mix(in srgb, var(--btn-key-gloss) 70%, transparent), transparent);
+    --tw-inset-shadow:
+      inset 0 1px 0 color-mix(in srgb, var(--btn-key-highlight) 80%, transparent),
+      inset 0 -1px 0 color-mix(in srgb, var(--color-danger) 12%, transparent);
+    --tw-shadow:
+      0 0 0 0.5px color-mix(in srgb, var(--color-danger) 34%, transparent),
+      0 1px 2px color-mix(in srgb, var(--color-shadow) 8%, transparent);
+  }
+  .btn-danger-key:active:not(:disabled, [aria-disabled='true']) {
+    translate: 0 1px;
+    --tw-inset-shadow: inset 0 1px 2px color-mix(in srgb, var(--color-danger) 26%, transparent), inset 0 0 0 transparent;
+    --tw-shadow: 0 0 0 0.5px color-mix(in srgb, var(--color-danger) 34%, transparent), 0 1px 0 var(--btn-under);
+  }
+  /* ghost / 红字 ghost：静止与悬停是平的，按下只出一道凹槽（不下沉） */
+  .btn-quiet {
+    --tw-inset-shadow: inset 0 0 0 transparent;
+  }
+  .btn-quiet:active:not(:disabled, [aria-disabled='true']) {
+    --tw-inset-shadow: inset 0 1px 2px color-mix(in srgb, var(--color-shadow) 16%, transparent);
+  }
+  /* 选中（data-active / aria-pressed）与开着浮层的触发器（data-state=open）：压平，不许像一颗凸起的键 */
+  :is(.btn-primary, .btn-key, .btn-danger-key):is([data-active], [aria-pressed='true'], [data-state='open']) {
+    translate: none;
+    background-image: none;
+    --tw-inset-shadow: inset 0 0 0 transparent, inset 0 0 0 transparent;
+    --tw-shadow: 0 0 0 0 transparent, 0 0 0 0 transparent;
+  }
+  /* 下沉 1px 时补回键顶那一条命中区：否则点在最上沿，松手时指针已在键外，点击丢失。
+     translate 非 none 时元素本身就是绝对定位后代的包含块，不需要另给 position */
+  :is(.btn-primary, .btn-key, .btn-danger-key):active:not(:disabled, [aria-disabled='true'], [data-active], [aria-pressed='true'], [data-state='open'])::after {
+    content: '';
+    position: absolute;
+    inset: -1px 0 auto;
+    height: 1px;
+  }
+  /* 分段控件：浅凹槽里一块浮起的键帽 */
+  .seg-track {
+    --tw-inset-shadow: inset 0 1px 2px color-mix(in srgb, var(--color-shadow) 7%, transparent);
+  }
+  .seg-thumb {
+    --tw-inset-shadow:
+      inset 0 1px 0 var(--btn-key-highlight),
+      inset 0 -1px 0 color-mix(in srgb, var(--color-shadow) 5%, transparent);
+    --tw-shadow: 0 0 0 0.5px var(--btn-key-ring), 0 1px 3px color-mix(in srgb, var(--color-shadow) 14%, transparent);
+  }
+  /* 高对比（forced-colors）模式下投影与渐变都被抹掉：给实体键一圈系统色边框，仍看得出是按钮 */
+  @media (forced-colors: active) {
+    :is(.btn-primary, .btn-key, .btn-danger-key) {
+      border: 1px solid ButtonText;
+    }
+    :is(.btn-primary, .btn-key, .btn-danger-key):disabled {
+      border-color: GrayText;
+    }
+  }
+
   /* 字段组（ui/FieldGroup，2026-10-07 设计审计 §4.3；钩子带 ui- 前缀，不误中设置页里早有的 data-field-group="fonts" 等分组）：行内边距 12 / 16；相邻两行之间一条左右各内缩 16 的
      hairline，用背景画（border 会顶到组的圆角边缘）。行自己的 px / py 工具类（utilities 层）盖得过这里。 */
   [data-ui-field-group] > * {
@@ -1617,6 +1774,16 @@
     --color-canvas: #1c1b18;
     --color-surface: #23221f;
     --color-surface-2: #292824;
+    --color-key: #33312d;
+    --color-key-hover: #45433e;
+    --btn-primary-gloss: rgb(255 255 255 / 0.35);
+    --btn-primary-highlight: rgb(255 255 255 / 0.9);
+    --btn-primary-edge: rgb(0 0 0 / 0.14);
+    --btn-key-gloss: rgb(255 255 255 / 0.05);
+    --btn-key-highlight: rgb(255 255 255 / 0.1);
+    --btn-key-edge: rgb(0 0 0 / 0.28);
+    --btn-key-ring: rgb(255 255 255 / 0.07);
+    --btn-under: rgb(255 255 255 / 0.05);
     --color-field: #2e2c28;
     --color-field-hover: #34322d;
     --color-border-control: #7d7a72;
@@ -1665,6 +1832,16 @@
   --color-canvas: #1c1b18;
   --color-surface: #23221f;
   --color-surface-2: #292824;
+  --color-key: #33312d;
+  --color-key-hover: #45433e;
+  --btn-primary-gloss: rgb(255 255 255 / 0.35);
+  --btn-primary-highlight: rgb(255 255 255 / 0.9);
+  --btn-primary-edge: rgb(0 0 0 / 0.14);
+  --btn-key-gloss: rgb(255 255 255 / 0.05);
+  --btn-key-highlight: rgb(255 255 255 / 0.1);
+  --btn-key-edge: rgb(0 0 0 / 0.28);
+  --btn-key-ring: rgb(255 255 255 / 0.07);
+  --btn-under: rgb(255 255 255 / 0.05);
   --color-field: #2e2c28;
   --color-field-hover: #34322d;
   --color-border-control: #7d7a72;
@@ -1727,6 +1904,23 @@
   --color-border: color-mix(in srgb, var(--color-paper-ink) 12%, transparent);
   --color-border-strong: color-mix(in srgb, var(--color-paper-ink) 18%, transparent);
   --color-thumb: var(--color-paper);
+  /* 按钮材质：纸上一律浅色那一份（暗色主题里白纸上不许出现深色键帽） */
+  --color-key: #ebeae6;
+  --color-key-hover: #e0ded8;
+  --btn-primary-gloss: rgb(255 255 255 / 0.15);
+  --btn-primary-highlight: rgb(255 255 255 / 0.2);
+  --btn-primary-edge: rgb(0 0 0 / 0.34);
+  --btn-key-gloss: rgb(255 255 255 / 0.5);
+  --btn-key-highlight: rgb(255 255 255 / 0.95);
+  --btn-key-edge: color-mix(in srgb, var(--color-paper-ink) 7%, transparent);
+  --btn-key-ring: color-mix(in srgb, var(--color-paper-ink) 9%, transparent);
+  --btn-under: rgb(255 255 255 / 0.9);
+  /* 危险按钮同理：派生色在 :root 上按界面值算好才继承下来，纸上要按浅色锚点重算一遍 */
+  --color-danger: #c4442a;
+  --color-danger-surface: color-mix(in oklab, var(--color-danger) 10%, var(--color-surface));
+  --color-danger-surface-hover: color-mix(in oklab, var(--color-danger) 16%, var(--color-surface));
+  --color-danger-border: color-mix(in oklab, var(--color-danger) 30%, var(--color-surface));
+  --color-danger-content: color-mix(in oklab, var(--color-danger) 70%, black);
   --color-shadow: var(--color-paper-ink);
   --color-shadow-edge: var(--color-paper-ink);
 }
@@ -1766,6 +1960,35 @@ samp,
   :root:not([data-theme]) [data-journal-tip-credit] input[type='checkbox']:not(:checked):not(:hover) {
     border-color: #bdbab2;
   }
+}
+
+/* 说明条的单个动作：不是条里再放一颗钮，而是条的右侧一段（stacked = 底部一条）整段可点。
+   多于一颗时不走这里，照常排成普通按钮。圆角跟着说明条外沿走；详情展开后右下角接着内容，收成直角。 */
+.notice-action:has(> button:only-child) {
+  align-items: stretch;
+  padding: 0;
+}
+.notice-action[data-notice-action='end']:has(> button:only-child) {
+  min-width: 20%;
+}
+.notice-action > button:only-child {
+  flex: 1;
+  height: auto;
+  min-height: 30px;
+  padding-inline: 14px;
+  border-radius: 0 var(--radius-md) var(--radius-md) 0;
+  background-color: var(--color-surface-active);
+  color: var(--color-ink);
+  font-weight: 500;
+}
+.notice-action[data-open] > button:only-child {
+  border-bottom-right-radius: 0;
+}
+.notice-action[data-notice-action='bottom'] > button:only-child {
+  border-radius: 0 0 var(--radius-md) var(--radius-md);
+}
+.notice-action > button:only-child:hover:not(:disabled) {
+  background-color: var(--color-selected);
 }
 
 /* 取色面板的色块内描边（浅色 8% 墨、深色 14% 墨）：深色底上的黑色块、浅色底上的白色块都看得出边界 */

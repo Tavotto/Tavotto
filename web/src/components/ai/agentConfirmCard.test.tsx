@@ -115,6 +115,21 @@ describe('改图助手的确认卡', () => {
     })
   })
 
+  it('等确认时不收起：卡可见，不画三步清单，不扫光', async () => {
+    await mount(
+      session({
+        changed: true,
+        stage: { step: 'edit', round: 1 },
+        entries: [{ kind: 'action', text: '✎ edit_file fig1.py', at: 1 }],
+      } as Partial<AiSession>),
+    )
+    expect(q('[data-ai-confirm="share"]')).not.toBeNull()
+    expect(q('[data-ai-finished]')).toBeNull()
+    expect(q('[data-ai-edit-steps]')).toBeNull()
+    expect(q('[data-ai-status]')!.textContent).toBe('等您确认')
+    expect(host.querySelector('.text-shimmer')).toBeNull()
+  })
+
   it('画面没出好时不能同意：先按这张图交出图描述', async () => {
     vi.mocked(fetchAiConfirm)
       .mockResolvedValueOnce({ card: card({ preview: false, needs_preview: true }) })
@@ -182,7 +197,9 @@ describe('改图助手的确认卡', () => {
 
   it.each(['failed', 'timeout', 'cancelled'])('发出去之后任务 %s：说明已经发出，不当作完成', async (status) => {
     vi.mocked(fetchAiConfirm).mockResolvedValue({ card: null })
-    await mount(session({ status, task: { outward: ['reply_sent'] } } as never))
+    // 改过脚本的失败轮也一样：不收成一行，提示留在外面
+    await mount(session({ status, changed: true, task: { outward: ['reply_sent'] } } as never))
+    expect(q('[data-ai-finished]')).toBeNull()
     expect([...host.querySelectorAll('[data-ai-sent-but-failed]')].map((p) => p.textContent)).toEqual([
       '回复已经发出，但任务没有全部完成。无需重复发送。',
     ])

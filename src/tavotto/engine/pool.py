@@ -5332,10 +5332,9 @@ class WorkerdWorker:
                     resp.get("worker_patch_hash"),
                     self.script_name,
                 )
-            # queue_wait 的口径与 Python 池**不一样，这里如实标注**：真正的排队
-            # 发生在 workerd 的合并队列里（Rust 侧），workerd 自报就透传它；
-            # 没自报时只能给 Python 侧那段（≈0，本进程不排队），别把它当成
-            # 「没排队」。差异见 ADR 0004 §6。
+            # 真正的排队发生在 workerd 的合并队列里（Rust 侧），由它在成功响应里自报
+            # （进队到出队）。没自报的是旧 workerd：只能给 Python 侧那段（≈0，本进程
+            # 不排队），别把它当成「没排队」。口径见 ADR 0004 §6。
             reported = resp.get("queue_wait_ms")
             wait_ms = (
                 float(reported)

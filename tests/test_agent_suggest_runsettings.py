@@ -246,6 +246,17 @@ def test_stale_baseline_and_outside_paths_are_refused(settings):
     assert _argv(root) == ["--n", "9"]
 
 
+def test_rooted_paths_count_as_outside_where_isabs_says_no(monkeypatch, tmp_path):
+    """Windows 上 Python 3.13 起 `os.path.isabs("/etc/x")` 是 False，但它仍指到当前盘的根。"""
+    from tavotto.engine.agenttools import runsettingstools
+
+    monkeypatch.setattr(runsettingstools.os.path, "isabs", lambda _v: False)
+    assert runsettingstools._outside_project(["--out", "/etc/x"], str(tmp_path))
+    assert runsettingstools._outside_project(["--out=/etc/x"], str(tmp_path))
+    inside = (tmp_path / "out").as_posix()
+    assert not runsettingstools._outside_project(["--out", inside, "--n", "2"], str(tmp_path))
+
+
 def test_a_read_only_task_does_not_get_the_group():
     assert suggesttools and "run_settings" not in od.groups_for(
         "figure_edit", od.Context(project="p", script="a.py", writable=False)
@@ -265,9 +276,8 @@ def test_a_hung_card_render_is_given_up_after_the_limit_and_saves_nothing(monkey
 
     ctx.on_finish.append(hung)
     ctx.on_abandon.append(released.set)
-    start = time.monotonic()
     ctx.finish()
-    assert time.monotonic() - start < 5 and ctx.abandoned
+    assert ctx.abandoned, "没到时限就放弃等待：真等到 hung 返回的话，这里是 False"
     assert released.wait(5), "占着的 worker 要收掉"
     release.set()
     time.sleep(0.1)

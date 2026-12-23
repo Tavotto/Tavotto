@@ -4,6 +4,7 @@ import { boundsOf, visualBounds, type Rect } from './geometry'
 import { remapGroupPath } from './groupTree'
 import { newId } from './id'
 import { rotateObjectAbout } from './transform'
+import { remapAnchors } from '@/lib/anchorFollow'
 import { remapLineIds } from '@/lib/pathText'
 
 /**
@@ -74,6 +75,7 @@ export function makeArray(objs: readonly CanvasObject[], spec: ArraySpec): Canva
       batch.push(copy)
     }
     remapLineIds(batch, renamed)
+    remapAnchors(batch, renamed, groups)
     out.push(...batch)
   }
   return out

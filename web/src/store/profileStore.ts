@@ -56,6 +56,8 @@ function builtinSpecRecords(): ProfileRecord[] {
 interface ProfileState {
   styles: ProfileRecord[]
   specs: ProfileRecord[]
+  /** 样式刷（ADR 0250）；没有内置条目 */
+  brushes: ProfileRecord[]
   loaded: boolean
   loading: boolean
   /** 最近一次失败的原因（结构化 code + 后端原话），成功时清空 */
@@ -121,9 +123,12 @@ export function toCatalog(specs: ProfileRecord[]): SpecCatalogEntry[] {
   }))
 }
 
+const LIST = { style: 'styles', spec: 'specs', brush: 'brushes' } as const satisfies Record<ProfileKind, keyof ProfileState>
+
 export const useProfileStore = create<ProfileState>((set, get) => ({
   styles: [],
   specs: builtinSpecRecords(),
+  brushes: [],
   loaded: false,
   loading: false,
   error: null,
@@ -134,7 +139,12 @@ export const useProfileStore = create<ProfileState>((set, get) => ({
     latestLoad = mine
     set({ loading: true })
     try {
-      const [styles, specs] = await Promise.all([fetchProfiles('style'), fetchProfiles('spec')])
+      // 样式刷读不到不连累另外两份：保留手里那一份
+      const [styles, specs, brushes] = await Promise.all([
+        fetchProfiles('style'),
+        fetchProfiles('spec'),
+        fetchProfiles('brush').catch(() => null),
+      ])
       // **形状不对 = 没拿到，不是拿到了空的。** 一个 200 但没有 `profiles`
       // 的响应（代理、离线页、别的服务占了端口）会把内置规范一起抹掉，而
       // 界面上看起来只是"这台机器上没有规范"——最坏的那种静默。
@@ -142,7 +152,7 @@ export const useProfileStore = create<ProfileState>((set, get) => ({
       // 被写操作盖过、而且没有更新的请求在路上：这一份是写之前的，重拉一次（等它的人拿到的是新的）
       if (mine < applied) return mine === latestLoad ? get().load() : undefined
       applied = mine
-      set({ styles, specs, loaded: true, loading: false, error: null })
+      set({ styles, specs, ...(Array.isArray(brushes) ? { brushes } : {}), loaded: true, loading: false, error: null })
     } catch (err) {
       if (mine < applied) return mine === latestLoad ? get().load() : undefined
       applied = mine
@@ -158,7 +168,7 @@ export const useProfileStore = create<ProfileState>((set, get) => ({
     }
   },
 
-  list: (kind) => (kind === 'style' ? get().styles : get().specs),
+  list: (kind) => get()[LIST[kind]],
 
   get: (kind, id) => get().list(kind).find((r) => r.id === id) ?? null,
 
@@ -222,7 +232,7 @@ function errorOf(err: unknown): { code: string; message: string } {
 }
 
 function replace(kind: ProfileKind, next: ProfileRecord[]): Partial<ProfileState> {
-  return kind === 'style' ? { styles: next } : { specs: next }
+  return { [LIST[kind]]: next }
 }
 
 /**

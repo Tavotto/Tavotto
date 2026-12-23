@@ -63,7 +63,8 @@ def _outside_project(tokens: list, project: str) -> bool:
             return True
         if ".." in re.split(r"[\\/]+", value):
             return True
-        if os.path.isabs(value) or re.match(r"[A-Za-z]:|\\", value):
+        # `/` 单列：Windows 上 Python 3.13 起 isabs("/x") 是 False，它却指到当前盘的根
+        if os.path.isabs(value) or re.match(r"[A-Za-z]:|[\\/]", value):
             real = os.path.realpath(value)
             if real != root and not real.startswith(root + os.sep):
                 return True

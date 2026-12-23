@@ -36,8 +36,8 @@ ADR，再动手。看护用例在细则头部。下表是生成的：改细则�
 | `tavotto_refresh_project`、`bridge.refresh_project()` | 改脚本后的显式刷新 → `refresh-project.md` | 两条路都不复制 discover、不 probe、不跑脚本；项目只来自授权；结果里没有绝对路径；用例不真探 5089 |
 | `tavotto_normalize_figure`、`bridge.normalize_figure()`、`engine/normalize.py` | 保留式规范化 → `normalize-figure.md` | 桥只翻译；任何异常都回退；提交之后会话挂合同；用户目标直接决定的规则不挡事务 |
 | `tavotto_fix_to_journal`、`tavotto_make_journal_ready`、`bridge.issue_fix()` / `annotate_preflight_fix()`（preflight 结果的 `fix`） | Agent 一步改到期刊合规 → `fix-to-journal.md` | 只拼 normalize + `specfix.transaction`，不写第二份判据；整体提交或回 B0；`fix` 只在 MCP 整形层 |
-| `tavotto_(fix|convert)` | 宿主修复、转换 → fix-for-hosts.md convert-for-hosts.md | 两步确认 |
-| `tavotto_versions` | 版本时间线 → versions-for-hosts.md | 恢复两步确认 |
+| `tavotto_(fix|convert|palette)` | 修复、转换、配色 → fix-for-hosts.md convert-for-hosts.md palette.md | 两步确认 |
+| `tavotto_(versions|project*)` | 版本时间线 → versions-for-hosts.md | 恢复两步 |
 | 工具结果体积、`CANVAS_INLINE_BUDGET_BYTES`、`APPLY_SUMMARY_BUDGET_BYTES`、`tavotto_session_state`、`web/src/mcp/boot.ts` | 工具结果体积预算与画布取件 → `result-budget-and-session-state.md` | 单图 open 与显式 apply 摘要量紧凑 UTF-8；旧 apply 默认完整；取件只读不重渲染；画布启动三路都不自己发起 open |
 | `tavotto_share_review` / `tavotto_review_feedback` / `tavotto_reply_review` / `tavotto_resolve_review`、`reviewshare` 的 `renderer=` / `_Spec.renderer`、`reviewinbox.file_lock` | Agent 发审阅 → `review-share.md`；期刊线索 → `journal-report.md` | 未确认零网络；comment_id 只认本图链接；第三方文字标 source；出图回调随分享走；收件箱写在锁里；figure id = stem |
 | `tavotto_mcp/sessionjournal.py`、`_restore_session` | 会话跨进程恢复 → `session-journal.md` | 记录不能自证权限、越界拒在渲染之前；明确释放的不复活（草稿只经 open 带回）；落盘失败不致调用失败 |

@@ -32,7 +32,7 @@ import { revertSession } from './revertSession'
 import { SentButFailed } from './SentButFailed'
 import { TraceDetails } from './TraceDetails'
 import { manualHow, startCliUpdate, updatableInApp, useCliUpdateError, useCliUpdateRunning } from './cliUpdate'
-import { agentErrorKey, AGENT_ERROR_ACTION, fixedByConnection, formatDuration, groupEntries, spanOf, statusLabel, type Step } from './transcriptModel'
+import { agentErrorKey, AGENT_ERROR_ACTION, fixedByConnection, formatDuration, groupEntries, splitConclusion, spanOf, statusLabel, type Step } from './transcriptModel'
 
 /**
  * 改图助手的转录（2026-10-07 设计审计 §6.1 / §6.2，宪法第十八节「2026-10-07 重做」）：从「一轮一张卡」改成「一段对话」。
@@ -137,7 +137,7 @@ function onlySideTools(s: AiSession): boolean {
   return used.some((name) => name === 'more_tools' || NAMED_TOOLS.has(name)) && !used.some((name) => SCRIPT_TOOLS.has(name))
 }
 
-/** 改图会话的三步（后端 `ai_bridge._EditStage` 的事实）：进行中按 `stage` 勾；改成功收尾 = 全勾；其余（没改 / 失败 / 历史里的旧会话）不画 */
+/** 改图会话的三步（后端 `ai_bridge._EditStage` 的事实）：进行中按 `stage` 勾；改成功收尾 = 全勾（对话里改完后不再画它，见 `Turn` 的 `tidy`）；其余（没改 / 失败 / 历史里的旧会话）不画 */
 export function editSteps(s: AiSession): TaskStep[] | null {
   const ok = s.status === 'done' && s.changed && !!s.stage
   if (s.status !== 'running' && !ok) return null
@@ -299,9 +299,24 @@ export function Turn({
   const preview = session.task?.preview
   const previewY = preview?.y?.[0]
   // 任务清单（用户 2026-11-26）：改脚本那条路进行中画三步；改成功了留着「全部做完」（卡不缩短），没改 / 失败就不画
-  const steps = dataFigureTurn || waiting ? null : editSteps(session)
+  // 改完的一轮只留「一句结论 + 改动卡 + 一行状态」：清单、中间的话、思考与动作、执行记录都收进那一行（2026-12-22 用户）
+  const tidy = !dataFigureTurn && ((session.status === 'done' && session.changed) || session.status === 'reverted')
+  const steps = dataFigureTurn || waiting || tidy ? null : editSteps(session)
   const status = waiting ? ai('confirm.waiting') : statusText(session)
   const shimmer = running && !waiting
+  const lastMessage = tidy ? groups.findLastIndex((g) => g.type === 'message') : -1
+  const finalText = groups[lastMessage]
+  const conclusion = finalText?.type === 'message' ? splitConclusion(finalText.text) : null
+
+  const trace = (
+    <TraceDetails
+      taskRef={session.id}
+      pj={session.project}
+      running={running}
+      settledKey={session.finalized}
+      hidden={session.provisional}
+    />
+  )
 
   return (
     // 新的一轮落位：淡入 + 4px 上浮 + 0.985 缩放，弹簧收尾（settle-in，宪法第十八节）
@@ -325,28 +340,12 @@ export function Turn({
         </p>
       )}
 
-      {groups.map((g, i) =>
-        g.type === 'message' ? (
-          <Markdown key={i} text={g.text} streaming={!!g.streaming} />
-        ) : (
-          <ProcessGroup
-            key={i}
-            items={g.items}
-            live={shimmer && i === groups.length - 1}
-            // 失败的那一轮，最后一组过程自动展开：出错的多半就在那几步里
-            defaultOpen={failed && i === lastProcess}
-          />
-        ),
-      )}
+      {tidy
+        ? conclusion && <Markdown text={conclusion.lead} />
+        : groups.map((g, i) => <GroupView key={i} group={g} live={shimmer && i === groups.length - 1} defaultOpen={failed && i === lastProcess} />)}
 
       {/* 技术详情：完整执行追踪（ADR 0151），默认收起、展开才去取 */}
-      <TraceDetails
-        taskRef={session.id}
-        pj={session.project}
-        running={running}
-        settledKey={session.finalized}
-        hidden={session.provisional}
-      />
+      {!tidy && trace}
 
       {!!session.task?.exports?.length && <ExportedFiles sessionId={session.id} exports={session.task.exports} />}
 
@@ -482,9 +481,21 @@ export function Turn({
       {/* 不按 agent 名挑：走内置循环的任务在会话里记的是接口名（claude 等），不是 builtin */}
       <ConfirmCardSlot session={session} />
 
-      {/* 状态行是唯一的「还活着」信号：进行中一道亮带扫过文字，完成即停（宪法第十八节）。
+      {tidy ? (
+        <FinishedRow session={session} total={total} agentLabel={sessionAgentLabel(caps, session)}>
+          {groups.map((g, i) =>
+            i === lastMessage ? (
+              conclusion?.rest ? <Markdown key={i} text={conclusion.rest} /> : null
+            ) : (
+              <GroupView key={i} group={g} live={false} defaultOpen={false} />
+            ),
+          )}
+          {trace}
+        </FinishedRow>
+      ) : (
+        /* 状态行是唯一的「还活着」信号：进行中一道亮带扫过文字，完成即停（宪法第十八节）。
           换字原位换（第二十三节）：`data-ai-status` 跟着字走——用例与诊断认它。
-          执行器与总耗时是这一行的前后缀，不进 SwapText */}
+          执行器与总耗时是这一行的前后缀，不进 SwapText */
       <p data-ai-turn-meta className="flex min-w-0 items-baseline gap-1 text-sm text-ink-3">
         {/* 发出后到第一个字之间：状态行前面一颗 16px 的 connecting 小球（ADR 0165）；一有过程输出，小球交给过程行 */}
         {running && groups.length === 0 && (
@@ -520,6 +531,43 @@ export function Turn({
           </span>
         )}
       </p>
+      )}
+    </div>
+  )
+}
+
+function GroupView({ group, live, defaultOpen }: { group: ReturnType<typeof groupEntries>[number]; live: boolean; defaultOpen: boolean }) {
+  // 失败的那一轮，最后一组过程自动展开：出错的多半就在那几步里
+  return group.type === 'message' ? (
+    <Markdown text={group.text} streaming={!!group.streaming} />
+  ) : (
+    <ProcessGroup items={group.items} live={live} defaultOpen={defaultOpen} />
+  )
+}
+
+/** 改完后的唯一一行：「已改，数据核对一致 · 18s ›」；点开是这一轮的过程与执行记录，执行器写在悬停里 */
+function FinishedRow({ session, total, agentLabel, children }: { session: AiSession; total: number | null; agentLabel: string; children: ReactNode }) {
+  useTranslation('ai')
+  const [open, setOpen] = useState(false)
+  return (
+    <div data-ai-finished>
+      <button
+        type="button"
+        data-ai-finished-toggle
+        aria-expanded={open}
+        title={agentLabel}
+        onClick={() => setOpen((v) => !v)}
+        className={cn(ROW_BUTTON, 'h-7 text-sm text-ink-3 hover:text-ink-2')}
+      >
+        <span data-ai-turn-meta className="flex min-w-0 items-baseline gap-1">
+          <SwapText text={statusText(session)} textClassName="truncate" data-ai-status={session.status} />
+          {total != null && <span className="type-number shrink-0">· {formatDuration(total)}</span>}
+        </span>
+        <ChevronRight size={ICON_SIZE.sm} aria-hidden className={cn('shrink-0 transition-transform duration-fast', open && 'rotate-90')} />
+      </button>
+      <Reveal open={open}>
+        <div className="flex flex-col gap-(--item-gap) pt-1 text-ink-2">{children}</div>
+      </Reveal>
     </div>
   )
 }

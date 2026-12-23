@@ -12,12 +12,6 @@ from pathlib import Path
 from . import catalog as C, layouttools as lt, ondemand as od
 
 
-def _licensed() -> bool:
-    from .. import mechanism
-
-    return bool(mechanism.licensed())
-
-
 def _attach(args: dict, ctx: od.Context):
     from .. import layoutannotate as la, referenceimage as ri
 
@@ -56,7 +50,6 @@ def _attach(args: dict, ctx: od.Context):
             for k in ("source_kind", "source_bytes", "downscaled", "gradient_flattened")
         },
         "metadata_removed": {"exif": got["exif_removed"], "gps": got["gps_removed"]},
-        "edition": ri.edition(licensed=_licensed(), used_pro=False),
         "drawing": lt._budget(ds.status(key)),
     }, lt._image(png, "reference image")
 
@@ -92,12 +85,11 @@ def _finish(args: dict, ctx: od.Context):
             outline,
             args["coverage"],
             written=bool(status["written"]),
-            licensed=_licensed(),
-            used_pro=ds.used_pro(key),
             style_gaps=args.get("style_gaps"),
         )
     except ri.ReferenceImageError as exc:
         raise lt._Fail(exc.code, str(exc), **exc.detail) from exc
+    out.pop("edition", None)  # 与插件同口径：没有收费条目了，不让模型念版本说明
     out["outline"] = outline
     out["drawing"] = lt._budget(status)
     try:

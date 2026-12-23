@@ -77,3 +77,7 @@ agent 看完结构后，**整理脚本 `prepare.py` 直接 import 它**按范围
 
 1. 单次窗口：**40 行 × 26 列、每格 40 字符**（推荐项）。
 2. 外部 agent 经 `reading` 指定的块：**Tavotto 核过范围就照读，不再问用户**（推荐项）。
+
+## 实施记录（2026-12-22）：第 3 期的 `finish` 交 `reading`
+
+整理 agent 的 `finish(reading={sheet, region, header_row})` 由 Tavotto 按固定模板写出 `prepare.py`，再走原来的检查与采用；采用契约与界面不变（ADR 0215 同日修订）。没有 `layers` 参数：表头几层由规则读表自己定。

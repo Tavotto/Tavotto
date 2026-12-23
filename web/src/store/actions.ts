@@ -164,6 +164,7 @@ import { hasPendingStyleWork } from './styleWork'
 import { canConvertToPath, toPathObject } from '@/lib/convertToPath'
 import { styleFamilyOf } from '@/lib/markStyle'
 import { fitStageNow } from '@/store/zoomToSelection'
+import { remapAnchors } from '@/lib/anchorFollow'
 import { remapLineIds } from '@/lib/pathText'
 import {
   carriedStyleOverrides,
@@ -296,6 +297,7 @@ export function addPanel(info: PanelInfo, atX?: number, atY?: number, opts?: Add
     // 继承「写回原始文件」的基线，这样编辑态看到的就是文件当前的样子
     ...(imported ? { chart: structuredClone(imported.chart) } : {}),
     ...(imported?.chart_source ? { chartSource: structuredClone(imported.chart_source) } : {}),
+    ...(imported?.origin_source ? { originProject: structuredClone(imported.origin_source) } : {}),
     overrides: structuredClone(imported?.overrides ?? info.baked_overrides ?? []),
     name: info.name,
     figureFrame: FIGURE_FRAME_VERSION,
@@ -700,6 +702,7 @@ export function duplicateSelected() {
     })
   if (!clones.length) return
   remapLineIds(clones, renamed)
+  remapAnchors(clones, renamed, regroup)
   commit(hist('duplicateObjects'), (d) => {
     d.objects.push(...clones)
   })
@@ -1095,6 +1098,8 @@ async function runLegacyManualSave(): Promise<void> {
 
 /** 打开排版时间线 = 右栏切到「时间线」页签（顶栏、排版菜单、命令面板共用；ADR 0101 2026-10-21 修订） */
 export function openTimeline(): void {
+  // 「打开时间线」说的是历史版本：上次停在「修改」也回到版本
+  useTimelineStore.getState().setView('versions')
   useUiStore.getState().setRightTab('timeline')
 }
 
@@ -3152,7 +3157,7 @@ export function setRedrawUndoRunner(run: () => void): void {
 }
 
 /**
- * PDF 原件（用了 Type 3 / 有缺字）改由脚本重画：画布角标与导出结果里「用脚本重画并重新导出」是同一步（T-005 补充）。
+ * PDF 原件（用了 Type 3 / 有缺字）改由脚本重画：画布角标与导出结果里「重画并导出」是同一步（T-005 补充）。
  *
  * 只换 `pdfRedrawCandidate` 且字体事实说有问题（`redrawOffered`）的那几张；每张落一条不改任何东西的
  * `figure.frame = "savefig"`，全部在**一次**可撤销的提交里——撤销一下就都回到原件。不跑脚本、不改导出默认行为：

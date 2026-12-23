@@ -417,7 +417,7 @@
     "project_copy_failed": "Die Kopie wurde nicht abgeschlossen: {{reason}}",
     "output_folder_read_only": "Einige Ausgabedateien wurden nicht erstellt, weil {{product}} keine Schreibberechtigung für diesen Ordner hat.",
     "interpreter_cache_denied": "Diese Python-Umgebung kann im Cache von {{product}} keine Ordner anlegen, daher kann {{product}} sie nicht verwenden. Verwenden Sie stattdessen das integrierte Python von {{product}}.",
-    "export_raster_too_large": "Mit den aktuellen Einstellungen wäre für diese Abbildung eine Bitmap mit {{width}} × {{height}} Pixeln nötig. Das ist mehr, als dieser Computer verarbeiten kann, daher wurde sie nicht exportiert. Verringern Sie die Exportauflösung oder die Größe der Abbildung und versuchen Sie es erneut.",
+    "export_raster_too_large": "Die Bitmap ist zu groß ({{width}} × {{height}} Pixel). Verringern Sie die Auflösung oder die Größe der Abbildung.",
     "script_input_stream_gone": "Die Verbindung zum Ereignisstream wurde getrennt; sie wird wiederhergestellt.",
     "script_input_transcript_failed": "Die Aufzeichnung der Skripteingaben konnte nicht gelesen oder geschrieben werden, daher wurde diese Aktion nicht abgeschlossen (es wurde nichts geändert oder ausgeführt). Versuchen Sie es bitte erneut.",
     "missing_input": "Die Datendatei des Skripts wurde nicht gefunden: {{error}}",
@@ -1353,6 +1353,8 @@
       "pt": " pt"
     },
     "valueArrow": "{{current}} → {{expected}}",
+    "domainScience": "Wissenschaftliche Darstellung",
+    "domainSpec": "Abbildungsvorgaben",
     "scopeCountAria": "{{label}} ({{count}})",
     "tierUnverifiable": "Nicht automatisch prüfbar",
     "basisLabel": "Geprüft anhand",

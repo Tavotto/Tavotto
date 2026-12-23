@@ -6,8 +6,8 @@
 <!-- agents-route
 sheet: codex-plugin/AGENTS.md
 order: 56
-改到: `tavotto_(fix|convert)`
-主题: 宿主修复、转换 → fix-for-hosts.md convert-for-hosts.md
+改到: `tavotto_(fix|convert|palette)`
+主题: 修复、转换、配色 → fix-for-hosts.md convert-for-hosts.md palette.md
 必守要点: 两步确认
 -->
 
@@ -44,3 +44,4 @@ order: 56
   记下脱敏摘要（`note_fix_failure`，起会话后并进 `read_run_report`），`nextstep` 据此指向 `tavotto_fix(mode=start)`；缺 `fix_target` 时保持原来的
   `ask_user`。只改指向，判据（码）不动。
 - **遥测**：宿主会话收尾沿用 `ai_fix_session`（provider 取已有闭集值 `other`），不新增枚举；是否要把宿主会话计入该事件由维护者定。
+- **R 源不开 Python 修复会话**：`fixhost.start` 对 `R_SOURCE_SUFFIXES` 回 `fix_r_unsupported`，`next` 指向桌面的「用 R 运行」。
