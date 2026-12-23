@@ -19,6 +19,7 @@ vi.mock('@/lib/api', async (importOriginal) => ({ ...(await importOriginal<typeo
 
 import { TooltipProvider } from '../ui/Tooltip'
 import { ChangePlanTurn } from './ChangePlanTranscript'
+import { liveChecklistKeys } from './useLiveAnswer'
 
 ;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
 
@@ -171,4 +172,63 @@ it('更早的回答是当时的记录；与这张图无关的主体也不注明'
   expect(changed()).toBeNull()
   show(entry({ lead: '用对数轴。', main: { kind: 'text', text: '跨度大时用。' } }))
   expect(changed()).toBeNull()
+})
+
+const LIVE = { measure: 'font', roles: ['legend_text'], goal: { min: 8 } }
+const LIST = (over: object[] = []): ChangePlanAnswer => ({
+  lead: '三处要改。',
+  main: { kind: 'checks', items: [{ label: '图例字号', value: '6 pt', status: 'warn', hint: '提到 8 pt', live: LIVE }, { label: '刻度字号', value: '10 pt', status: 'ok', live: { measure: 'font', roles: ['ticks'] } }, ...(over as { label: string; value: string }[])] },
+})
+const rows = () => [...host.querySelectorAll('[data-answer-check]')].map((r) => ({ st: r.getAttribute('data-answer-check'), stale: r.hasAttribute('data-answer-check-stale'), text: r.textContent }))
+
+it('检查清单：改好的那行打勾、换成新数值并去掉旧提示；没认领的行变淡；撤回原样全部恢复', async () => {
+  refreshAnswerFacts.mockResolvedValue({ rows: [{ value: '8 pt', ok: true }, {}, null] })
+  show(entry(LIST([{ label: '图例位置', value: '右上', status: 'warn' }])))
+  edit(EDITED)
+  const man = drawn()
+  await settle()
+  expect(refreshAnswerFacts.mock.calls[0][0]).toMatchObject({ kind: 'checks', elements: man.elements, standard: currentStandard('p1'), rows: [{ live: LIVE, value: '6 pt', status: 'warn' }, { value: '10 pt' }, { value: '右上' }] })
+  expect(changed()).toBe('figureChecks')
+  expect(rows()).toEqual([
+    { st: 'ok', stale: false, text: '图例字号8 pt' },
+    { st: 'ok', stale: false, text: '刻度字号10 pt' },
+    { st: 'warn', stale: true, text: '图例位置右上' },
+  ])
+  edit(BASE)
+  expect(changed()).toBeNull()
+  expect(rows()[0]).toEqual({ st: 'warn', stale: false, text: '图例字号6 pt提到 8 pt' })
+})
+
+it('检查清单：全部核过就说数据已更新；没有判据的只换数值、不下判定；还没改到位的提示留着；改坏了标成不符合', async () => {
+  refreshAnswerFacts.mockResolvedValue({ rows: [{ value: '7 pt', ok: false }, { value: '5 pt', ok: false }, { value: '100 × 80 mm' }] })
+  show(entry(LIST([{ label: '图宽', value: '120 mm', status: 'warn', hint: '按目标期刊核对', live: { measure: 'width' } }])))
+  edit(EDITED)
+  drawn()
+  await settle()
+  expect(changed()).toBe('figureData')
+  expect(rows().map((r) => [r.st, r.text])).toEqual([['warn', '图例字号7 pt提到 8 pt'], ['fail', '刻度字号5 pt'], ['none', '图宽100 × 80 mm']])
+})
+
+it('检查清单：后面接了别的卡也继续跟；每张图只跟最近的一份，没有可核对行的不算', () => {
+  const a = entry(LIST(), { key: 'a' })
+  const plan = { ...entry(LIST(), { key: 'b' }), status: 'applied' } as PlanEntry
+  const broken = entry({ lead: '坏', main: { kind: 'checks', items: null } } as never, { key: 'c' })
+  expect([...liveChecklistKeys([a, plan, entry(CHECKS, { key: 'd' }), broken])]).toEqual(['a'])
+  expect([...liveChecklistKeys([a, entry(LIST(), { key: 'e' }), entry(LIST(), { key: 'f', panelId: 'p2' })])]).toEqual(['e', 'f'])
+})
+
+it('检查清单：只换规范——全部能核才换数据，有核不了的行就整份照旧、注明按原规范', async () => {
+  const judged = { label: '图例字号', value: '6 pt', status: 'fail', live: { measure: 'font', goal: { standard: true } } }
+  const list = (extra: object[]) => ({ lead: '低于要求。', main: { kind: 'checks', items: [judged, ...extra] } }) as ChangePlanAnswer
+  for (const [extra, rowsOut, want, st] of [
+    [[], [{ value: '6 pt', ok: true }], 'standardData', 'ok'],
+    [[{ label: '图例位置', value: '右上' }], [{ value: '6 pt', ok: true }, null], 'standard', 'fail'],
+  ] as const) {
+    refreshAnswerFacts.mockResolvedValue({ rows: rowsOut })
+    show(entry(list([...extra]), { standardKey: '别的规范' }))
+    drawn()
+    await settle()
+    expect(changed()).toBe(want)
+    expect(rows()[0]).toMatchObject({ st, stale: false })
+  }
 })

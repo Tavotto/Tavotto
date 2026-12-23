@@ -1156,6 +1156,7 @@
       "changed": {
         "again": "Answer again",
         "figure": "The figure has changed. This answer describes the earlier version.",
+        "figureChecks": "The figure has changed. The list has been rechecked, except items with a gray icon.",
         "figureData": "The figure has changed. The data below is up to date; the conclusion describes the earlier version.",
         "standard": "The publication standard has changed. This answer follows the earlier standard.",
         "standardData": "The publication standard has changed. The data below is up to date; the conclusion follows the earlier standard."

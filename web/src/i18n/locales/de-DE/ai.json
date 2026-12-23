@@ -1156,6 +1156,7 @@
       "changed": {
         "again": "Neu beantworten",
         "figure": "Die Abbildung wurde geändert. Diese Antwort beschreibt die frühere Version.",
+        "figureChecks": "Die Abbildung wurde geändert. Die Liste wurde neu geprüft, außer Punkten mit grauem Symbol.",
         "figureData": "Die Abbildung wurde geändert. Die Daten unten sind aktuell; das Fazit beschreibt die frühere Version.",
         "standard": "Der Publikationsstandard wurde geändert. Diese Antwort folgt dem früheren Standard.",
         "standardData": "Der Publikationsstandard wurde geändert. Die Daten unten sind aktuell; das Fazit folgt dem früheren Standard."

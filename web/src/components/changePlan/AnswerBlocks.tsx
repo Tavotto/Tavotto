@@ -45,7 +45,7 @@ import { renderKeyOf } from "@/store/renderStore";
 import { useDocumentStore } from "@/store/documentStore";
 import { canTunePreview, useTunePreviewStore } from "@/store/tunePreviewStore";
 import { AnswerRelations } from "./AnswerRelations";
-import type { AnswerChanged } from "./useLiveAnswer";
+import type { AnswerChanged, LiveCheck } from "./useLiveAnswer";
 import { cp } from "./changePlanModel";
 
 const STATUS = {
@@ -845,7 +845,7 @@ export function AnswerBlocks({
       )}
       {main?.kind === "checks" && (
         <div className="divide-y divide-border border-y border-border">
-          {main.items.map((c, i) => {
+          {main.items.map((c: LiveCheck, i) => {
             const st = c.status ? STATUS[c.status] : undefined;
             const pt = point(c.gid);
             return (
@@ -856,13 +856,17 @@ export function AnswerBlocks({
                   pt && "rounded-sm outline-none focus-visible:focus-ring",
                 )}
                 data-answer-check={c.status ?? "none"}
+                data-answer-check-stale={c.stale || undefined}
                 tabIndex={pt ? 0 : undefined}
                 {...pt}
               >
                 {st ? (
                   <st.Icon
                     size={ICON_SIZE.sm}
-                    className={cn("mt-[2px] shrink-0", st.cls)}
+                    className={cn(
+                      "mt-[2px] shrink-0",
+                      c.stale ? "text-ink-faint" : st.cls,
+                    )}
                   />
                 ) : (
                   <span className="size-4 shrink-0" />

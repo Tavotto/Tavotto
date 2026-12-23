@@ -774,6 +774,8 @@ class AnswerContext:
     journals: dict | None = None
     relations: dict | None = None
     facts: list[str] = field(default_factory=list)
+    #: 这一轮的出版规范：检查清单按它认领判据（`answerchecks.bind`）
+    standard: dict | None = None
 
 
 def build(
