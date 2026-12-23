@@ -12,6 +12,7 @@
 
 from __future__ import annotations
 
+import json
 import os
 import subprocess
 import sys
@@ -103,10 +104,76 @@ def test_a_script_reads_one_block_with_tavottos_reader(xproj):
     assert tree(xproj.root) == before, "试跑不碰项目"
 
 
+NAMELESS = f"""\
+import csv
+import json
+import sys
+
+import {MOD} as tp
+
+with tp.XlsxBook(sys.argv[1]) as book:
+    cells = book.read("Raw")
+    numbers = book.row_numbers
+assert numbers == [1, 3, 4], numbers
+out = []
+for r in cells[1:]:
+    group, k = "", 0
+    for name, v in zip(cells[0][1:], r[1:]):
+        group, k = (name, 1) if name else (group, k + 1)
+        if v:
+            out.append((r[0], group, k, float(v)))
+with open(sys.argv[2], "w", encoding="utf-8", newline="") as fh:
+    w = csv.writer(fh)
+    w.writerow(["genotype", "treatment", "replicate", "value"])
+    w.writerows(out)
+print(json.dumps({{"rows_in": 2, "rows_out": len(out), "dropped": []}}))
+"""
+
+
+def test_a_table_with_unnamed_replicate_columns_has_a_way_through(tmp_path, monkeypatch):
+    """合并的组名 + 没有列名的重复列：规则读法读不成，但提示里教的「读格子、自己写表头」走得通（2026-12-23 真模型评测：
+    此前模型看到 `data_header_invalid` 就停下来问用户）。"""
+    monkeypatch.setattr(dp, "PREPARE_DIR", tmp_path / "cache" / "ai_prepare")
+    monkeypatch.setitem(dp._PROBE_CACHE, sys.executable, NOTE)
+    root = tmp_path / "project"
+    (root / "data").mkdir(parents=True)
+    rows = [["", "Sham", "", "TAC", "", ""], [], ["WT", 1.5, 2.5, 3.5, 4.5], ["KO", 5, 6, 7, 8, 9]]
+    raw = book(root / "data", rows, ("B1:C1", "D1:F1"), name="fig2.xlsx")
+    p = Proj(root, raw, dp.create_candidate(root, "data/fig2.xlsx", sys.executable))
+    hooks = dp.make_hooks(p.cand, remaining=lambda: 600.0)
+    look = {t.name: t for t in tools.TOOLSETS["data_prepare"].tools(envelope(p, hooks))}
+    out = json.loads(look["look_table"].handler({"path": "source/data/fig2.xlsx"}).content)
+    assert out["reading"] == {
+        "ok": False,
+        "code": "data_header_invalid",
+        "next_step": prepare_tools.LOOK_UNREAD_HINT,
+    }
+    res, events, *_ = drive(p, turns(NAMELESS))
+    assert res.ok, events[-1]
+    got = p.cand.out.read_text(encoding="utf-8").splitlines()
+    assert got[0] == "genotype,treatment,replicate,value" and len(got) == 10
+    assert got[-1] == "KO,TAC,3,9.0"
+
+
+def test_a_readable_sheet_gets_no_next_step(tmp_path, monkeypatch):
+    monkeypatch.setattr(dp, "PREPARE_DIR", tmp_path / "cache" / "ai_prepare")
+    root = tmp_path / "project"
+    (root / "data").mkdir(parents=True)
+    raw = book(root / "data", [["t", "y"], [1, 2], [2, 3], [3, 5]], name="ok.xlsx")
+    p = Proj(root, raw, dp.create_candidate(root, "data/ok.xlsx", sys.executable))
+    hooks = dp.make_hooks(p.cand, remaining=lambda: 600.0)
+    look = {t.name: t for t in tools.TOOLSETS["data_prepare"].tools(envelope(p, hooks))}
+    out = json.loads(look["look_table"].handler({"path": "source/data/ok.xlsx"}).content)
+    assert out["reading"]["ok"] is True and "next_step" not in out["reading"]
+
+
 def test_the_prompt_teaches_the_reader_and_the_line_is_absent_without_a_module(xproj):
     prompt = prepare_tools.PREPARE_SYSTEM_PROMPT
     assert "Reading a table" in prompt and "tp.read_xlsx(path, sheet" in prompt
     assert "region" in prompt and "tp.read_delimited(" in prompt
+    assert "tp.XlsxBook" in prompt  # 具体写法只在用得到时由 `look_table` 给（提示有字数上限）
+    assert "tp.XlsxBook(path)" in prepare_tools.LOOK_UNREAD_HINT
+    assert "book.row_numbers" in prepare_tools.LOOK_UNREAD_HINT
     hooks = dp.make_hooks(xproj.cand, remaining=lambda: 600.0)
     ts = tools.TOOLSETS["data_prepare"]
     assert f"Table reader module: {MOD}" in ts.first_message(envelope(xproj, hooks))
