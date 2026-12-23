@@ -42,9 +42,9 @@ for _stream in (sys.stdout, sys.stderr):
 HERE = Path(__file__).resolve().parent
 FOUR = ("checks", "palettes", "ask", "options")
 #: 第三期的题类（ADR 0245 第七节）与它们对应的开关
-PHASE3 = ("vision", "fit", "journals", "steps", "looks")
+PHASE3 = ("vision", "fit", "journals", "steps", "looks", "relations")
 #: 由程序算数的主体：别的题里出现 = 用错（`answerfacts` 只在有数据时才让它们出卡，这里量的是模型挑错）
-COMPUTED = ("vision", "fit", "journals")
+COMPUTED = ("vision", "fit", "journals", "relations")
 #: 不怪结构块的失败（`call_structured` 的结局码）：连不上、超时、额度、认证
 INFRA_REASONS = ("transport", "timeout", "quota", "auth", "no_connection")
 #: 一周里这类失败超过这个比例 = 没跑完整，不判超线
