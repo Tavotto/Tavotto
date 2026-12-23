@@ -21,7 +21,7 @@ Tavotto 要有收入来抵持续的开销（模型调用、CloudBase、CDN），
 
 ### 一、付费只能拦新功能（不变量）
 
-- 权益是一个**闭集的功能键**：本 ADR 登记 `hosted-ai`（内置 AI 额度）和 `review-plus`（外部审阅加量；**修订 2026-12-03**：兑现为每天新建 20 个链接，经授权服务签的审阅加量凭证 `POST /v1/review/pass`，见 [ADR 0187](0187-external-review-share.md) §三之一）两个键；2026-11-20 加 `quick-layout`（一键排版，[ADR 0199](0199-quick-layout.md)，闭源组件经 [ADR 0198](0198-closed-source-pro-extension.md) 分发）；2026-11-24 加 `change-plan-rerun`（修改方案卡的批注重改，[ADR 0206](0206-change-plan-card.md) §五，纯本地逻辑、不涉闭源组件，调用点 `engine/changeplan.py`）。2026-11-27 加 `submission-pack`（投稿核对：跨画布一步核对、统一命名进投稿文件夹、带原文截图的核对报告，[ADR 0216](0216-submission-check.md)；开源调用点 `engine/submissioncheck.py`，闭源组件命令 `submission_check.plan` 见 0216 §九）。2026-11-28 加 `mechanism-diagram`（机理图（示意图框免费，语义图元与通路图算高级版）：[ADR 0220](0220-mechanism-diagram-protocol.md)，图元几何与通路布局在闭源组件，编排与核对在开源 `engine/mechanism.py`，调用点只此一处）。具体内容由各自的 ADR 定。以后加键要改本节。
+- 权益是一个**闭集的功能键**：本 ADR 登记 `hosted-ai`（内置 AI 额度）和 `review-plus`（外部审阅加量；**修订 2026-12-03**：兑现为每天新建 20 个链接，经授权服务签的审阅加量凭证 `POST /v1/review/pass`，见 [ADR 0187](0187-external-review-share.md) §三之一）两个键；2026-11-20 加 `quick-layout`（一键排版，[ADR 0199](0199-quick-layout.md)，闭源组件经 [ADR 0198](0198-closed-source-pro-extension.md) 分发）；2026-11-24 加 `change-plan-rerun`（修改方案卡的批注重改，[ADR 0206](0206-change-plan-card.md) §五，纯本地逻辑、不涉闭源组件，调用点 `engine/changeplan.py`）。2026-11-27 加 `submission-pack`（投稿核对：跨画布一步核对、统一命名进投稿文件夹、带原文截图的核对报告，[ADR 0216](0216-submission-check.md)；开源调用点 `engine/submissioncheck.py`，闭源组件命令 `submission_check.plan` 见 0216 §九）。2026-11-28 加 `mechanism-diagram`（机理图（示意图框免费，语义图元与通路图算高级版）：[ADR 0220](0220-mechanism-diagram-protocol.md)，图元几何与通路布局在闭源组件，编排与核对在开源 `engine/mechanism.py`，调用点只此一处）。2026-12-22 加 `style-brush`（样式刷：吸取、命名保存、点图套用；时间线的「修改」视图与逐项撤回免费，[ADR 0250](0250-style-brush.md)，纯本地逻辑，调用点 `engine/stylebrush.py`）。具体内容由各自的 ADR 定。以后加键要改本节。
 - **凡随任何一个正式版免费发布过的能力，代码里都不许出现权益判断**（不绑版本号：以后免费发布的能力同样一经发布即锁定）。外部审阅的免费额度（每台设备每天新建 1 个链接、更新不限、30 天顺延，ADR 0187 §三）随 0.21.3 发布即锁定，只能上调。
 - 期刊库全量免费，不进权益（维护者 2026-11-18：按期刊收费等于随机筛用户）。以后的权益只能按「用得多 / 要省事」切，不能按「覆盖了谁」切。
 - 看护：引擎里只有 `license.has(feature)` 一个入口；一个测试列出所有调用点，调用点只许出现在登记过的新功能模块里。
@@ -206,7 +206,7 @@ Tavotto 要有收入来抵持续的开销（模型调用、CloudBase、CDN），
 - **请求**：`POST /v1/founding/name`，设备签名（同 `/v1/me`），`op` 闭集加 `plate_name`（客户端 `license.OPS`、服务端 `devicesig.ts` 同步），负载 `{license_id, name}`，`name` 是字符串（公开 / 更新）或 `null`（撤下）。应答：200 `{state:"ok", shown}`、200 `{state:"revoked"}`、409「不是创始会员」、400 / 401。服务端清洗名字（≤ 24 字符）；取消勾选后官网约 10 分钟内撤下。
 - **本机状态**：`plate.json` 保持 `"v": 1`，新增 `public`（期望状态）与 `synced`（服务端是否已反映）；`synced` 不暴露给界面，`status().founding` 只多一个 `public`。
 - **同步时机**：勾选 / 取消（`POST /api/license/plate-public`，`{public: bool}`）时立刻一次；公开中改名同步新名字；公开中清空名字 = 撤下并取消勾选。失败（断网、`revoked`、服务端错误）不报错，只留 `synced = false`，由既有后台刷新线程每轮最多重试一次，不新增定时器 / 线程。409 = 不是创始会员：把「公开」关掉、记为已同步。
-- **隐私**：授权目录仍整个排除出诊断包与遥测；名字只在用户勾选后发给授权服务（措辞见 `docs/privacy.md`「Licence activation and Pro account」与 `docs/privacy.zh-CN.md` 对应节）。
+- **隐私**：授权目录仍整个排除出诊断包与遥测；名字只在用户勾选后发给授权服务（措辞见 `docs/privacy.md`「License activation and Pro account」与 `docs/privacy.zh-CN.md` 对应节）。
 
 ## 修订（2026-12-18）：冲刺月可选银行卡自动续费
 

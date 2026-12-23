@@ -490,6 +490,62 @@ describe('openSampleProject（示例项目，ADR 0039）', () => {
     localStorage.setItem('tavotto.docIndex', JSON.stringify(index))
   }
 
+  it.each(['replaced', 'unavailable', 'too new', 'invalid', 'late progress', 'late disk'])(
+    'preserves progress when a sample cannot be opened safely (%s)', async change => {
+      const slot = 'tavotto.autosave.tavotto-tutorial'
+      // beforeEach flushes the previously installed document when it switches away.
+      localStorage.removeItem(slot)
+      localStorage.removeItem('tavotto.recovery.tavotto-tutorial')
+      const later = JSON.stringify({ ...LAYOUT, updatedAt: 42 })
+      let changed = false
+      let probed = false
+      let templateRead = false
+      stubFetch({
+        '/api/tutorial/open': () => json({ project: PROJECT, tutorial: META, reset: false, created: false, repaired: [] }),
+        '/api/autosave/tavotto-tutorial': () => {
+          if (change === 'late disk' && templateRead) return json({ ...LAYOUT, updatedAt: 123 })
+          probed = true
+          if (change === 'too new') return json({ ...LAYOUT, schema: 999 })
+          if (change === 'unavailable') return json({ error: 'offline' }, 503)
+          if (change === 'invalid') return json({ error: 'corrupt' }, 422)
+          return json({ error: 'missing' }, 404)
+        },
+        '/api/layouts/Tutorial': () => {
+          templateRead = true
+          if (change === 'late progress') localStorage.setItem(slot, later)
+          return json(LAYOUT)
+        },
+      })
+      if (change === 'replaced') {
+        seedStaleLocalSlot()
+        const read = Storage.prototype.getItem
+        vi.spyOn(Storage.prototype, 'getItem').mockImplementation(function (this: Storage, key) {
+          const value = read.call(this, key)
+          if (probed && !changed && key === slot && value) {
+            changed = true
+            queueMicrotask(() => localStorage.setItem(slot, later))
+          }
+          return value
+        })
+      }
+      const outcome = await openSampleProject()
+      expect(outcome.ok).toBe(false)
+      if (outcome.ok) throw new Error('unexpected sample install')
+      const transient = change !== 'too new' && change !== 'invalid'
+      expect(outcome.reason).toBe(transient ? 'open_failed' : 'document_failed')
+      expect(outcome.message.key).toBe(transient
+        ? 'layout.recoverFailUnavailable'
+        : change === 'too new' ? 'status.recentTooNew' : 'layout.recoverFailInvalid')
+      expect(probed).toBe(true)
+      if (change === 'replaced') expect(changed).toBe(true)
+      expect.soft(useDocumentStore.getState().documentId).not.toBe(META.document_id)
+      if (change === 'late progress' || change === 'late disk') expect(templateRead).toBe(true)
+      else expect.soft(templateRead).toBe(false)
+      expect.soft(calls.filter(c => c.url === '/api/autosave/tavotto-tutorial' && c.method === 'PUT')).toHaveLength(0)
+      if (change === 'replaced' || change === 'late progress') expect.soft(localStorage.getItem(slot)).toBe(later)
+    },
+  )
+
   it('同一份副本再开（created=false）：本机那格进度照用', async () => {
     stubFetch({
       '/api/tutorial/open': () =>

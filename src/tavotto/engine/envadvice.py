@@ -32,6 +32,7 @@ from __future__ import annotations
 
 import threading
 import time
+import weakref
 from pathlib import Path
 from typing import Callable, Iterable
 
@@ -284,10 +285,14 @@ def _coverage_for(
 # ---------------------------------------------------------------- 候选（私有行 → 公开行）
 
 
-def _rows(root: Path, script: str | None) -> list[dict]:
+def _rows(
+    root: Path, script: str | None, *, snapshot: projectenv.DecisionSnapshot | None = None
+) -> list[dict]:
     """候选行（含私有 `_python`）。线索来自 `projscan.environment_evidence`——**同一个候选证据入口**，不另写
     onboarding resolver；登录 shell 的答案只在被明确问过时才有。"""
-    return projscan.environment_evidence(root, script, private=True)["candidates"]
+    return projscan.environment_evidence(root, script, private=True, snapshot=snapshot)[
+        "candidates"
+    ]
 
 
 def candidate_python(root: str | Path, script: str | None, candidate_id: str) -> str | None:
@@ -346,14 +351,6 @@ def _builtin_coverage(mods: tuple[str, ...], *, is_current: bool, pinned: str | 
     return _coverage_for(python, mods, role=role, bundled=True)
 
 
-def _locked_by() -> dict | None:
-    """全局显式解释器（环境变量 / 设置里指定的）压过一切项目级决定：采用不会生效，说清楚是谁锁的。"""
-    pinned = pool.explicit_worker_python()
-    if not pinned:
-        return None
-    return {"source": pinned[1]}
-
-
 def _role_of(python: str, *, is_current: bool, pinned: str | None) -> str:
     """覆盖度里这个候选的角色（#908）：`target` = worker 真正会用的那个环境。
 
@@ -366,7 +363,11 @@ def _role_of(python: str, *, is_current: bool, pinned: str | None) -> str:
 
 
 def recommend(
-    root: str | Path, script: str | None = None, *, modules: Iterable[str] | None = None
+    root: str | Path,
+    script: str | None = None,
+    *,
+    modules: Iterable[str] | None = None,
+    snapshot: projectenv.DecisionSnapshot | None = None,
 ) -> dict:
     """此刻的环境建议（公开投影）。**纯读：不起任何解释器、不问登录 shell、不写任何东西**。
 
@@ -376,14 +377,16 @@ def recommend(
     候选 = 线索（项目 venv / 编辑器 / `.python-version` / Conda / pyenv 的落盘记录）+ 项目记住的决定 + 用户
     明确检查过留下的结论。没检查过的候选如实写 `unchecked`，不冒充 verified。"""
     root = Path(root)
-    record = projectenv.remembered_record(root)
+    if snapshot is None:
+        snapshot = projectenv.DecisionSnapshot(root)
+    record = projectenv.remembered_record(root, snapshot=snapshot)
     consent = projectenv.consent_of(record)
     default_chain = bool(record and record.get("mode") == projectenv.MODE_DEFAULT_CHAIN)
-    locked = _locked_by()
     pin = pool.explicit_worker_python()
+    locked = {"source": pin[1]} if pin else None
     pinned_python = pin[0] if pin else None
     remembered_python = record["path"] if record and record.get("path") else ""
-    rows = _rows(root, script)
+    rows = _rows(root, script, snapshot=snapshot)
     mods, _dropped = normalize_modules(modules) if modules is not None else ((), 0)
     candidates: list[dict] = []
     current_id: str | None = None
@@ -645,14 +648,16 @@ def _python_requirement(rows: list[dict]) -> dict:
 ERROR_LOCKED = "environment_locked"
 ERROR_CANDIDATE_GONE = "environment_candidate_gone"
 ERROR_CHANGED = "environment_changed"
+ERROR_SELECTION_CHANGED = "environment_selection_changed"
 ERROR_GENERATION_REQUIRED = "environment_generation_required"
 ERROR_INTERPRETER_NOT_FOUND = "interpreter_not_found"
 #: 项目设置写不进去（只读 / 数据卷满）：`projectenv.remember()` 回 False，决定没落盘、解析器不变
-ERROR_SAVE_FAILED = "environment_save_failed"
+ERROR_SAVE_FAILED = projectenv.ERROR_SAVE_FAILED
 ERROR_CODES = (
     ERROR_LOCKED,
     ERROR_CANDIDATE_GONE,
     ERROR_CHANGED,
+    ERROR_SELECTION_CHANGED,
     ERROR_GENERATION_REQUIRED,
     ERROR_INTERPRETER_NOT_FOUND,
     ERROR_SAVE_FAILED,
@@ -679,6 +684,74 @@ class AdoptionRefused(Exception):
         self.python = python
 
 
+class _SelectionOrder:
+    def __init__(self):
+        self.started = 0
+        self.saved = 0
+
+
+# 只为尚有请求在途的选择保留顺序。慢探测不持锁，也不阻塞另一项目的体检。
+_selection_lock = threading.Lock()
+_selection_orders: weakref.WeakValueDictionary[str | None, _SelectionOrder] = (
+    weakref.WeakValueDictionary()
+)
+
+
+class ExplicitSelection:
+    """在枚举或体检之前取得本次选择的顺序，提交时在安装互斥内核对。
+
+    每个项目和全局分别计数。较晚请求只有真正保存成功才让较早的作废；
+    探测失败、忙或设置文件写不进去，都不能让本可保存的选择也丢失。
+    """
+
+    def __init__(self, root: str | Path | None = None, *, default: bool = False):
+        key = projectenv._key(root) if root is not None else None
+        self._check_pin = root is not None and not default
+        self._python: str | None = None
+        self.generation: str | None = None
+        with _selection_lock:
+            self._order = _selection_orders.setdefault(key, _SelectionOrder())
+            self._order.started += 1
+            self._position = self._order.started
+
+    def bind(self, python: str, expected: str | None = None) -> None:
+        """手填路径绑定体检开始时的环境。建议还必须匹配用户看到的那一代。"""
+        self._python = python
+        observed = projectenv.environment_generation(python)
+        if not observed or (expected is not None and observed != expected):
+            raise AdoptionRefused(
+                "这个环境在你确认之前被重建过，请重新查看再确认",
+                code=ERROR_CHANGED,
+                status=409,
+            )
+        self.generation = observed
+
+    def check_pin(self) -> None:
+        if self._check_pin and pool.explicit_worker_python():
+            raise AdoptionRefused(
+                "全局指定的解释器正在生效，项目级的选择不会被使用；请先解除全局指定",
+                code=ERROR_LOCKED,
+                status=409,
+            )
+
+    def commit(self, save: Callable[[], bool | None]) -> bool | None:
+        """仅包装短暂的最终核对与写盘。不能在这里取安装租约或启动解释器。"""
+        with _selection_lock:
+            if self._position <= self._order.saved:
+                raise AdoptionRefused(
+                    "已保存较新的解释器选择，请查看当前设置。",
+                    code=ERROR_SELECTION_CHANGED,
+                    status=409,
+                )
+            self.check_pin()
+            if self._python is not None:
+                self.bind(self._python, self.generation)
+            saved = save()
+            if saved:
+                self._order.saved = self._position
+            return saved
+
+
 def adopt_candidate(
     root: str | Path,
     script: str | None,
@@ -699,12 +772,8 @@ def adopt_candidate(
     from . import deprepair, envlease  # noqa: PLC0415
 
     root = str(root)
-    if pool.explicit_worker_python():
-        raise AdoptionRefused(
-            "全局指定的解释器正在生效，项目级的选择不会被使用；请先解除全局指定",
-            code=ERROR_LOCKED,
-            status=409,
-        )
+    selection = ExplicitSelection(root)
+    selection.check_pin()
     found = candidate_python(root, script or None, candidate_id)
     if found is None:
         raise AdoptionRefused("这个候选环境已经找不到了，请重新检查", code=ERROR_CANDIDATE_GONE)
@@ -714,12 +783,7 @@ def adopt_candidate(
             "采用候选环境需要带上你确认时看到的环境版本，请重新查看再确认",
             code=ERROR_GENERATION_REQUIRED,
         )
-    if projectenv.environment_generation(found) != expected_generation:
-        raise AdoptionRefused(
-            "这个环境在你确认之前被重建过，请重新查看再确认",
-            code=ERROR_CHANGED,
-            status=409,
-        )
+    selection.bind(found, expected_generation)
     if not Path(found).is_file():
         raise AdoptionRefused(
             "找不到这个环境的解释器", code=ERROR_INTERPRETER_NOT_FOUND, python=found
@@ -736,31 +800,19 @@ def adopt_candidate(
                 health=health,
                 python=found,
             )
-        stale = False
 
         def _commit():
-            nonlocal stale
-            # 最后一道：体检（可能数十秒）期间环境可能被重建，health 量的就不是用户确认的那一代。
-            # 紧贴写入再比一次，不符就什么都不记
-            if projectenv.environment_generation(found) != expected_generation:
-                stale = True
-                return None
             return projectenv.remember(
                 root,
                 found,
                 automatic=False,
                 trigger=projectenv.TRIGGER_RECOMMENDED,
+                checked_generation=selection.generation,
                 module=module,
                 health=health,
             )
 
-        saved = deprepair.unless_installing(root, _commit)
-    if stale:
-        raise AdoptionRefused(
-            "这个环境在你确认之前被重建过，请重新查看再确认",
-            code=ERROR_CHANGED,
-            status=409,
-        )
+        saved = deprepair.unless_installing(root, lambda: selection.commit(_commit))
     if not saved:
         # `remember()` 回 False = 决定没写进项目设置（只读 / 数据卷满）：解析器不变，后面的脚本仍在旧 / 默认
         # 解释器里跑。不重置池、不假装采用（Codex #818 r4220889695）

@@ -174,8 +174,8 @@ order: 180
 
 「智能应用控制」/ WDAC / AppLocker 拒绝装载没有签名的 `.pyd`：换 Python、装包、装 VC++ 运行库、改脚本都必败。
 - **识别**只有一处 `bridgeboot.os_policy_block_facts`（worker `_os_policy_fact` 与 bridge `_os_policy_extra` 共用；非 Windows 恒空）：沿异常链（≤16 层，下一环取法同 traceback：有 `__cause__` 走它，否则 `__suppress_context__` 为假才走 `__context__`；遇 `ModuleNotFoundError` 即停，缺依赖的装包诊断不被更早已处理的策略错误盖掉）找 `ImportError`，其 `.msg` 是
-  CPython 加载器的形状，系统文案等于**本进程** `ctypes.FormatError` 对闭集 `OS_POLICY_WINERRORS`（4551 / 1260）的结果（去首尾空白与结尾句点再比，与「找不到错误号」占位文案相同的不算），
-  或回退形状 `DLL load failed with error code <号>`。不匹配任何语言的字面量。`module` 取被拦文件相对 `sys.path` 目录的顶层段（`ImportError.name` 只是扩展最后一段）。
+  CPython 加载器的形状，系统文案等于**本进程** `ctypes.FormatError` 对闭集 `OS_POLICY_WINERRORS`（与壳共用 `tests/golden/windows_policy_blocks.json` 验证，ADR 0130）的结果（去首尾空白与结尾句点再比，与「找不到错误号」占位文案相同的不算），
+  或回退形状 `DLL load failed with error code <号> while importing <模块名>`。不匹配任何语言的字面量。`module` 取被拦文件相对 `sys.path` 目录的顶层段（`ImportError.name` 只是扩展最后一段）。
 - 事实 `os_policy_block = {winerror, policy, module?}` 不带路径与文案；敏感运行的白名单放行它，`module` 只按 `_module_attributable_to_script` 带出（bridge 带参数运行一律不带）。
   native 两个出口都带：屏障上的 `script_error` 与没到屏障时的 `exit` 帧（`nativesession.os_policy_block()` → `app._native_run_error`）。
 - `pool.os_policy_block_error` → 稳定码 `module_blocked_by_os_policy`（紧随 foreign ABI、先于缺依赖与读不了判）。

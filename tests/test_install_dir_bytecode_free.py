@@ -37,11 +37,12 @@ import os
 import shutil
 import subprocess
 import sys
+from collections.abc import Iterator
 from pathlib import Path
 
 import pytest
 
-from support import bridgekit
+from support import bridgekit, windows_temp
 from tavotto.engine import discover, execspec, pool, projectenv, runtime
 
 SRC_PKG = Path(projectenv.__file__).resolve().parents[1]  # …/src/tavotto
@@ -69,18 +70,67 @@ def _pycs(root: Path) -> list[str]:
     return sorted(str(p.relative_to(root)) for p in root.rglob("*.pyc"))
 
 
-@pytest.fixture
-def install(tmp_path) -> Path:
-    """模拟的安装目录：`<install>/tavotto/…`，拷完先证明里面一个 .pyc 都没有。"""
-    root = tmp_path / "Fake.app" / "Contents" / "Resources" / "_internal"
+def _copy_install(folder: Path) -> Path:
+    root = folder / "_internal"
     root.mkdir(parents=True)
     shutil.copytree(
         SRC_PKG,
         root / "tavotto",
         ignore=shutil.ignore_patterns("__pycache__", "*.pyc", "web"),
     )
-    assert _pycs(root) == [], "前提：拷出来的安装目录是干净的"
     return root
+
+
+@pytest.fixture(scope="module")
+def _windows_install() -> Iterator[Path | None]:
+    # WinLab 刚拷完的资源还可能被 Windows 占用。像真实安装一样只铺一次包，
+    # 各个入口用独立进程和项目，逐个检查安装目录，最后统一回收。
+    if os.name != "nt":
+        yield None
+        return
+    with windows_temp.python_tree("ti") as folder:
+        yield _copy_install(folder)
+
+
+@pytest.fixture
+def install(_windows_install, tmp_path) -> Path:
+    """每个用例都先检查模拟安装目录干净，子进程退出后仍然逐例验证。"""
+    root = _windows_install or _copy_install(tmp_path / "Fake.app" / "Contents" / "Resources")
+    assert _pycs(root) == [], "前提：启动子进程前安装目录是干净的"
+    return root
+
+
+def test_python_tree_cleanup_waits_only_for_transient_windows_sharing_locks(monkeypatch, tmp_path):
+    original = shutil.rmtree
+    calls = []
+    delays = []
+    failures = [32, 33]
+
+    def blocked(path):
+        calls.append(path)
+        if failures:
+            error = PermissionError("busy")
+            error.winerror = failures.pop(0)
+            raise error
+        original(path)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(windows_temp.tempfile, "tempdir", str(tmp_path))
+        patch.setattr(windows_temp.shutil, "rmtree", blocked)
+        patch.setattr(windows_temp.time, "sleep", delays.append)
+        with windows_temp.python_tree("ok") as first:
+            (first / "probe").touch()
+        assert not first.exists() and calls == [first] * 3
+        failures[:] = [5]
+        with pytest.raises(PermissionError), windows_temp.python_tree("denied") as denied:
+            pass
+        assert calls.count(denied) == 1
+        failures[:] = [32] * 20
+        with pytest.raises(PermissionError), windows_temp.python_tree("busy") as busy:
+            pass
+        assert calls.count(busy) == 11 and sum(delays[2:]) == pytest.approx(2.75)
+    original(denied)
+    original(busy)
 
 
 @pytest.fixture
@@ -232,16 +282,22 @@ def test_the_startup_marker_is_one_name_on_both_sides():
     import ast
 
     tree = ast.parse((SRC_PKG / "engine" / "worker.py").read_text(encoding="utf-8"))
-    values = [
-        node.value.value
-        for node in tree.body
-        if isinstance(node, ast.Assign)
-        and any(getattr(t, "id", None) == "_STARTUP_BYTECODE_XOPTION" for t in node.targets)
-        and isinstance(node.value, ast.Constant)
-    ]
-    assert values == [runtime.WORKER_BYTECODE_XOPTION]
+    for name, expected in (
+        ("_STARTUP_BYTECODE_XOPTION", runtime.WORKER_BYTECODE_XOPTION),
+        ("_CORETEXT_XOPTION", runtime.WORKER_CORETEXT_XOPTION),
+    ):
+        values = [
+            node.value.value
+            for node in tree.body
+            if isinstance(node, ast.Assign)
+            and any(getattr(t, "id", None) == name for t in node.targets)
+            and isinstance(node.value, ast.Constant)
+        ]
+        assert values == [expected]
     assert runtime.worker_args(bundled=False) == ["-B", "-X", runtime.WORKER_BYTECODE_XOPTION]
-    assert runtime.worker_args(bundled=True) == runtime.child_args()
+    extra = ["-X", runtime.WORKER_CORETEXT_XOPTION] if sys.platform == "darwin" else []
+    assert runtime.worker_args(bundled=True) == runtime.child_args() + extra
+    assert runtime.WORKER_CORETEXT_XOPTION not in runtime.child_args()
     assert runtime.WORKER_BYTECODE_XOPTION not in runtime.child_args()
 
 

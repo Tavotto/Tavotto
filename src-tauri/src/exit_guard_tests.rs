@@ -444,6 +444,7 @@ fn allowed_hits() -> Vec<Hit> {
         h("main.rs", "request_app_exit", "process::exit"),
         // 原生救援页「重新尝试」（ADR 0130）：mark_clean_exit 在 restart 之前，由 main.rs 的结构测试钉住
         h("rescue.rs", "rescue_retry", "restart"),
+        h("page_failure.rs", "page_failed_restart", "restart"),
         // MSIX 包身份兜底（#1574）：在 `main()` 里崩溃过滤器之后、任何窗口 / 退出标记 / sidecar 之前，
         // 新进程已在包外拉起，本进程什么都没启动过——没有 clean 可写，也没有东西要收；
         // 位置由 msix_breakaway.rs 的结构测试钉住

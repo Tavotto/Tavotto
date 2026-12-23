@@ -429,6 +429,71 @@ def test_endpoint_is_open_without_session_state_like_every_endpoint(project):
 
 
 # ------------------------- scoped 凭据文件与桌面发布 -----------------------
+@pytest.mark.parametrize("scoped", [True, False])
+@pytest.mark.parametrize("blocked", [1, 5])
+def test_private_file_retries_one_staged_rename_and_cleans_failure(
+    isolated_data_dir, monkeypatch, scoped, blocked
+):
+    port = 5741
+    publish, locate = (
+        (session_client.publish_status_token, session_client.status_file_path)
+        if scoped
+        else (session_client.publish_secret, session_client.session_file_path)
+    )
+    target = Path(locate(port))
+    publish(port, "previous")
+    previous = target.read_bytes()
+    fixed = target.with_name(target.name + ".tmp")
+    fixed.write_bytes(b"unrelated")
+    fixed.chmod(0o600)
+    original = os.replace
+    attempts = []
+
+    def replace(src, dest):
+        if Path(dest) == target:
+            staging = Path(src)
+            attempts.append(staging)
+            if os.name == "posix":
+                assert stat.S_IMODE(staging.stat().st_mode) == 0o600
+            assert target.read_bytes() == previous
+            if len(attempts) <= blocked:
+                error = PermissionError("held by reader")
+                error.winerror = 32
+                raise error
+        return original(src, dest)
+
+    monkeypatch.setattr(os, "replace", replace)
+    if blocked == 5:
+        with pytest.raises(PermissionError):
+            publish(port, "current")
+        assert target.read_bytes() == previous
+    else:
+        publish(port, "current")
+        assert json.loads(target.read_bytes())["token" if scoped else "secret"] == "current"
+    assert len(attempts) == min(blocked + 1, 5) and len(set(attempts)) == 1
+    assert fixed.read_bytes() == b"unrelated"
+    assert list(target.parent.glob("*.tmp")) == [fixed]
+
+
+@pytest.mark.parametrize("scoped", [True, False])
+def test_repeated_cleanup_after_port_reuse_only_removes_its_own_session(isolated_data_dir, scoped):
+    port = 5742
+    publish, remove = (
+        (session_client.publish_status_token, session_client.remove_status_token)
+        if scoped
+        else (session_client.publish_secret, session_client.remove_secret)
+    )
+    path = Path(publish(port, "old"))
+    remove(port, expected="old")
+    assert not path.exists()
+    publish(port, "new")
+    before = path.read_bytes()
+    remove(port, expected="old")
+    assert path.read_bytes() == before
+    remove(port, expected="new")
+    assert not path.exists()
+
+
 @posix_only
 def test_status_file_is_private_atomic_and_scoped(isolated_data_dir):
     path = session_client.publish_status_token(5700, "tok-abc")
@@ -439,7 +504,7 @@ def test_status_file_is_private_atomic_and_scoped(isolated_data_dir):
     assert set(data) == {"port", "pid", "token", "scope", "created"}
     assert data["scope"] == "handoff_render_status" and data["pid"] == os.getpid()
     assert session_client.status_credentials() == [(5700, "tok-abc")]
-    session_client.remove_status_token(5700)
+    session_client.remove_status_token(5700, expected="tok-abc")
     assert session_client.status_credentials() == []
 
 
@@ -463,11 +528,9 @@ def test_stale_and_foreign_status_files_are_not_used(isolated_data_dir):
         ),
         encoding="utf-8",
     )
-    if os.name == "posix":
-        assert session_client.status_credentials() == []
+    assert session_client.status_credentials() == []
 
 
-@posix_only
 def test_publishing_prunes_files_of_dead_processes(isolated_data_dir):
     d = Path(session_client.session_dir())
     d.mkdir(parents=True)
@@ -590,13 +653,154 @@ def test_the_credentialed_query_never_goes_through_a_proxy(sidecar, project, mon
         proxy.close()
 
 
+@pytest.mark.parametrize("browser_first", [True, False])
+def test_switching_mode_while_the_previous_process_drains_uses_the_new_session(
+    isolated_data_dir, browser_first
+):
+    # The old process can still be cleaning up workers after returning its port.
+    with desktop.claim_listener(None) as old:
+        port = old.getsockname()[1]
+        if browser_first:
+            session_client.publish_secret(port, "old-browser")
+        else:
+            session_client.publish_status_token(port, "old-desktop")
+    with desktop.claim_listener(port, retry_seconds=0) as new:
+        assert new.getsockname()[1] == port
+        if browser_first:
+            session_client.publish_status_token(port, "new-desktop")
+            assert session_client.read_secret(port) is None
+            assert receipt.candidates(port) == [(port, "new-desktop")]
+        else:
+            session_client.publish_secret(port, "new-browser")
+            assert session_client.status_credentials() == []
+            assert receipt.candidates(port) == [(port, "new-browser")]
+
+
+@pytest.mark.parametrize("winerror, calls", [(32, 2), (1260, 1)])
+def test_withdraw_retries_only_a_transient_lock(isolated_data_dir, monkeypatch, winerror, calls):
+    path = Path(session_client.publish_status_token(5796, "original"))
+    original = os.unlink
+    attempts = []
+
+    def unlink(name, *args, **kwargs):
+        if Path(name) == path:
+            attempts.append(path)
+            if len(attempts) == 1:
+                error = PermissionError("denied")
+                error.winerror = winerror
+                raise error
+        return original(name, *args, **kwargs)
+
+    monkeypatch.setattr(os, "unlink", unlink)
+    session_client.remove_status_token(5796, expected="original")
+    assert len(attempts) == calls
+    assert path.is_file() is (winerror == 1260)
+
+
+@pytest.mark.parametrize("action", ["remove", "publish"])
+def test_file_change_lock_covers_the_ownership_check_and_the_last_file_operation(
+    isolated_data_dir, monkeypatch, action
+):
+    port = 5797
+    target = Path(session_client.publish_status_token(port, "original"))
+    calls = []
+    operation = "unlink" if action == "remove" else "replace"
+    orig = getattr(os, operation)
+
+    def change(*args, **kwargs):
+        if Path(args[-1]) == target:
+            # Race a different process at exactly the unlink or replace. It must
+            # observe contention before attempting its own change at this port.
+            src = str(Path(session_client.__file__).resolve().parents[2])
+            script = f"""
+from tavotto.engine import layoutsession, session_client
+layoutsession.LOCK_TIMEOUT_S = 0
+try:
+    session_client.publish_status_token({port}, "second")
+except layoutsession.SessionStateUnavailable:
+    raise SystemExit(72)
+"""
+            other = subprocess.run(
+                [sys.executable, "-c", script],
+                cwd=isolated_data_dir.parent,
+                env={**os.environ, "PYTHONPATH": src, "PYTHONDONTWRITEBYTECODE": "1"},
+                timeout=20,
+            )
+            calls.append(other.returncode)
+        return orig(*args, **kwargs)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(os, operation, change)
+        if action == "remove":
+            session_client.remove_status_token(port, expected="original")
+        else:
+            session_client.publish_status_token(port, "new")
+    assert calls == [72]
+    assert session_client.status_credentials() == ([] if action == "remove" else [(port, "new")])
+    session_client.publish_status_token(port, "second")
+    assert session_client.status_credentials() == [(port, "second")]
+
+
+def test_dead_sidecar_cannot_mask_the_browser_now_on_that_port(isolated_data_dir):
+    port = 5817
+    src = str(Path(session_client.__file__).resolve().parents[2])
+    child = subprocess.run(
+        [
+            sys.executable,
+            "-c",
+            "import os; from tavotto.engine import session_client as sc; "
+            f"sc.publish_status_token({port}, 'from-old-session'); os._exit(31)",
+        ],
+        env={**os.environ, "PYTHONPATH": src, "PYTHONDONTWRITEBYTECODE": "1"},
+        cwd=isolated_data_dir.parent,
+        timeout=20,
+    )
+    assert child.returncode == 31
+    old = Path(session_client.status_file_path(port))
+    assert old.is_file()
+    assert session_client.status_credentials() == []
+    session_client.publish_secret(port, "browser-after-restart")
+    assert receipt.candidates(port) == [(port, "browser-after-restart")]
+    assert not old.exists()
+
+
+@pytest.mark.parametrize("bad_pid", [0, None, True, 2**80])
+def test_unreadable_session_owner_does_not_break_startup(isolated_data_dir, bad_pid):
+    d = Path(session_client.session_dir())
+    d.mkdir(parents=True)
+    bad = d / "handoff-status-5867.json"
+    data = {"port": 5867, "pid": bad_pid, "token": "wrong", "scope": session_client.STATUS_SCOPE}
+    bad.write_text(json.dumps(data), encoding="utf-8")
+    assert session_client.status_credentials() == []
+    session_client.publish_status_token(5868, "usable")
+    assert session_client.status_credentials() == [(5868, "usable")]
+
+
+@pytest.mark.parametrize("scoped", [True, False])
+def test_age_alone_does_not_erase_a_running_instance(isolated_data_dir, scoped):
+    publish = session_client.publish_status_token if scoped else session_client.publish_secret
+    path = Path(publish(5869, "working"))
+    before = path.read_bytes()
+    os.utime(path, (1, 1))
+    session_client.publish_status_token(5870, "current")
+    assert path.read_bytes() == before
+
+
+def test_corrupt_status_files_do_not_block_other_instances(isolated_data_dir):
+    d = Path(session_client.session_dir())
+    d.mkdir(parents=True)
+    (d / "handoff-status-5871.json").write_text("[" * 1800 + "]" * 1800, encoding="utf-8")
+    session_client.publish_status_token(5872, "current")
+    assert session_client.status_credentials() == [(5872, "current")]
+
+
 def test_browser_mode_falls_back_to_the_full_secret_for_the_known_port(project):
     session_client.publish_secret(5811, "browser-secret")
     try:
         assert receipt.candidates(5811) == [(5811, "browser-secret")]
         assert receipt.candidates(5812) == []
     finally:
-        session_client.remove_secret(5811)
+        session_client.remove_secret(5811, expected="browser-secret")
 
 
 # ------------------------ open_target：launch.render ----------------------
@@ -1189,7 +1393,7 @@ def test_ack_accepts_the_full_secret_and_the_session_cookie(acking):
     c = m.app.test_client()
     cookie = state.redeem("boot")
     assert cookie
-    c.set_cookie(security.COOKIE_NAME, cookie, domain="127.0.0.1")
+    c.set_cookie(security.cookie_name(state), cookie, domain="127.0.0.1")
     r = c.post(
         ACK_PATH,
         json={"id": "p1.pdf", "status": "displayed"},

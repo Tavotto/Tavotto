@@ -384,7 +384,10 @@ def test_exists_on_a_file_the_fallback_would_open_is_no_longer_default_ok(tmp_pa
     "files,expected",
     [
         ({"x-1.csv": "1"}, db.VERDICT_PROJECT_ROOT),  # 只有项目根有匹配
-        ({"x-1.csv": "1", "s/x-2.csv": "2"}, db.VERDICT_AMBIGUOUS),  # 两处都有：机器不挑
+        # 两处都有、命中的是不同文件：默认脚本目录、不问（ADR 0084 修订 2026-12-21）
+        ({"x-1.csv": "1", "s/x-2.csv": "2"}, db.VERDICT_SCRIPT_PARENT_PREFERRED),
+        # 两处都有、命中的是同一份文件（同名同内容）：说不清哪个才是要的，维持歧义（机器不挑）
+        ({"x-1.csv": "1", "s/x-1.csv": "1"}, db.VERDICT_AMBIGUOUS),
         ({}, db.VERDICT_NONE),  # 哪儿都没有：不说话，与没有探路调用时逐字相同
     ],
 )
@@ -826,3 +829,107 @@ def test_every_binding_form_marks_the_alias_as_rebound(binding):
     src = f"import glob as g\n{binding}\ng.glob('*.csv')\n"
     (probe,) = db.probe_literals(src)
     assert (probe["recursive"], probe["hidden"]) == (True, True)
+
+
+# ---------------------------------------------------------------- ADR 0084 修订：两处 glob 命中不同文件 → 脚本目录
+
+
+GROWTH = (
+    "import csv, glob\n"
+    "rows = []\n"
+    "for name in sorted(glob.glob('*.csv')):\n"
+    "    rows += list(csv.DictReader(open(name)))\n"
+)
+
+
+def test_novice_walk_data_elsewhere_shape_prefers_the_script_directory(tmp_path):
+    """夜跑 data-elsewhere 的形状（12-15 / 17 / 18 / 20 四晚）：脚本在 analysis/，旁边是它的生长曲线 csv，
+    项目根另有一份无关的 csv。`glob('*.csv')` 两处都命中、文件却不同 → 不问，默认脚本目录。"""
+    root = _project(
+        tmp_path,
+        "analysis/plot_growth.py",
+        GROWTH,
+        {"analysis/growth_od600.csv": "hour,od600\n0,0.05\n", "第三章 原始数据.csv": "t,v\n0,1\n"},
+    )
+    ev = db.evidence(root / "analysis/plot_growth.py", root)
+    assert ev["verdict"] == db.VERDICT_SCRIPT_PARENT_PREFERRED
+    # 候选里两处都「找得到」这一事实原样保留（载荷不变，诊断包照旧能看到）
+    assert ev["candidates"]["script.parent"]["probes"]["found"] == ["*.csv"]
+    assert ev["candidates"]["project.root"]["probes"]["found"] == ["*.csv"]
+
+
+def test_same_name_but_different_bytes_is_a_different_file_set(tmp_path):
+    root = _project(
+        tmp_path,
+        "s/fig.py",
+        "import glob\nglob.glob('x-*.csv')\n",
+        {"x-1.csv": "root", "s/x-1.csv": "script"},
+    )
+    assert db.evidence(root / "s/fig.py", root)["verdict"] == db.VERDICT_SCRIPT_PARENT_PREFERRED
+
+
+def test_one_identical_glob_among_several_keeps_the_ambiguity(tmp_path):
+    """两个 glob：一个命中不同文件、一个命中同一份文件——只要有一个说不清就不替用户挑。"""
+    src = "import glob\nglob.glob('a-*.csv')\nglob.glob('b-*.csv')\n"
+    root = _project(
+        tmp_path,
+        "s/fig.py",
+        src,
+        {"a-1.csv": "r", "s/a-2.csv": "s", "b-1.csv": "same", "s/b-1.csv": "same"},
+    )
+    assert db.evidence(root / "s/fig.py", root)["verdict"] == db.VERDICT_AMBIGUOUS
+
+
+def test_a_probe_found_only_in_the_project_root_keeps_the_ambiguity(tmp_path):
+    """#3175 评审：`x-*.csv` 两处命中不同文件，但 `cal-*.csv` 只在项目根——默认脚本目录会让校准文件落空，维持歧义。"""
+    src = "import glob\nglob.glob('x-*.csv')\nglob.glob('cal-*.csv')\n"
+    root = _project(
+        tmp_path,
+        "s/fig.py",
+        src,
+        {"x-1.csv": "1", "s/x-2.csv": "2", "cal-1.csv": "c"},
+    )
+    assert db.evidence(root / "s/fig.py", root)["verdict"] == db.VERDICT_AMBIGUOUS
+
+
+def test_a_probe_found_only_beside_the_script_still_prefers_it(tmp_path):
+    """反过来：额外的目标只在脚本目录——脚本目录两样都找得到，仍默认脚本目录。"""
+    src = "import glob\nglob.glob('x-*.csv')\nglob.glob('cal-*.csv')\n"
+    root = _project(
+        tmp_path,
+        "s/fig.py",
+        src,
+        {"x-1.csv": "1", "s/x-2.csv": "2", "s/cal-1.csv": "c"},
+    )
+    assert db.evidence(root / "s/fig.py", root)["verdict"] == db.VERDICT_SCRIPT_PARENT_PREFERRED
+
+
+def test_a_non_glob_probe_found_in_both_places_stays_ambiguous(tmp_path):
+    src = "import glob, os\nglob.glob('x-*.csv')\nos.listdir('data')\n"
+    root = _project(
+        tmp_path,
+        "s/fig.py",
+        src,
+        {"x-1.csv": "1", "s/x-2.csv": "2", "data/a.csv": "a", "s/data/b.csv": "b"},
+    )
+    assert db.evidence(root / "s/fig.py", root)["verdict"] == db.VERDICT_AMBIGUOUS
+
+
+def test_a_literal_conflict_still_beats_the_glob_tie_break(tmp_path):
+    src = "import glob\nglob.glob('x-*.csv')\nopen('d.csv')\n"
+    root = _project(
+        tmp_path,
+        "s/fig.py",
+        src,
+        {"x-1.csv": "1", "s/x-2.csv": "2", "d.csv": "root", "s/d.csv": "script"},
+    )
+    assert db.evidence(root / "s/fig.py", root)["verdict"] == db.VERDICT_AMBIGUOUS
+
+
+def test_glob_set_comparison_gives_up_on_huge_matches(tmp_path):
+    files = {f"x-{i}.csv": "r" for i in range(db.MAX_TIE_FILES + 5)}
+    files.update({"s/y-1.csv": "s"})
+    src = "import glob\nglob.glob('x-*.csv')\nglob.glob('y-*.csv')\n"
+    root = _project(tmp_path, "s/fig.py", src, {**files, "s/x-0.csv": "z", "y-9.csv": "y"})
+    # x-* 在根下命中太多、判不出集合 → 不替用户挑
+    assert db.evidence(root / "s/fig.py", root)["verdict"] == db.VERDICT_AMBIGUOUS

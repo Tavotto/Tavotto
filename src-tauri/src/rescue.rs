@@ -77,6 +77,7 @@ pub struct InstallFiles {
 pub const SPAWN_ERRORS: &[&str] = &[
     "access_denied",
     "virus_detected",
+    "signature_unverified",
     "blocked_by_policy",
     "bad_executable",
     "file_in_use",
@@ -90,8 +91,11 @@ pub fn spawn_error_kind(raw: Option<i32>, kind: std::io::ErrorKind, windows: boo
     let by_raw = match (windows, raw) {
         // ERROR_VIRUS_INFECTED / ERROR_VIRUS_DELETED：Defender 等杀软在 CreateProcess 时拦下
         (true, Some(225 | 226)) => Some("virus_detected"),
-        // ERROR_ACCESS_DISABLED_BY_POLICY（SRP / AppLocker）/ ERROR_SYSTEM_INTEGRITY_POLICY_VIOLATION（WDAC）
-        (true, Some(1260 | 4551)) => Some("blocked_by_policy"),
+        // ERROR_INVALID_IMAGE_HASH。签名无法核实，不能据此推断恶意软件或组策略。
+        (true, Some(577)) => Some("signature_unverified"),
+        // winerror.h 明确报告组策略或应用控制阻止文件。与 bridgeboot.OS_POLICY_WINERRORS
+        // 共同读取 tests/golden/windows_policy_blocks.json 做验证，不包含配置错误或保留号。
+        (true, Some(1260 | 4551 | 4556..=4559 | 4580..=4583)) => Some("blocked_by_policy"),
         // ERROR_BAD_FORMAT / ERROR_BAD_EXE_FORMAT / ERROR_EXE_MACHINE_TYPE_MISMATCH：文件损坏或下载不完整
         (true, Some(11 | 193 | 216)) => Some("bad_executable"),
         // ERROR_SHARING_VIOLATION / ERROR_LOCK_VIOLATION：杀软正在扫描或另一个进程占着
@@ -119,12 +123,15 @@ pub struct FailureInfo {
     pub install_files: Option<InstallFiles>,
     /// 只在 launch 阶段 spawn 失败时有值（[`SPAWN_ERRORS`] 之一）；其余为 `None`。
     pub spawn_error: Option<&'static str>,
-    /// 只在握手超时（`sidecar_timeout`）时有值：sidecar 卡在启动的哪一步（[`crate::sidecar::startup_phase`] 的
+    /// 只在握手超时或提前退出时有值：sidecar 最后到达哪一步（[`crate::sidecar::startup_phase`] 的
     /// 闭集阶段名，或 `none` = 本次启动没留下任何标记）；其余为 `None`。
     pub startup_phase: Option<&'static str>,
     /// 只在 [`install_check_applies`] 的失败码上有值：安装文件核对的结论（[`crate::sidecar::install_check::CHECKS`]）；
     /// 其余为 `None`。
     pub install_check: Option<&'static str>,
+    /// 占用细节只给本机救援页，诊断包的 install_check 仍为 unreadable。
+    #[serde(skip)]
+    install_file_in_use: bool,
     /// 只在 [`startup_error_applies`] 的失败码上、且本平台收集它时（[`crate::sidecar::startup_error::collected_here`]）有值：
     /// 未处理异常的类别（[`crate::sidecar::startup_error::KINDS`]，或 `none` = 没有 Python 层面的未处理异常）；其余为 `None`。
     pub startup_error: Option<&'static str>,
@@ -142,6 +149,7 @@ impl FailureInfo {
             spawn_error: None,
             startup_phase: None,
             install_check: None,
+            install_file_in_use: false,
             startup_error: None,
             startup_error_detail: None,
         }
@@ -162,8 +170,9 @@ impl FailureInfo {
         self
     }
 
-    pub fn with_install_check(mut self, verdict: &'static str) -> Self {
-        self.install_check = Some(verdict);
+    pub fn with_install_check(mut self, result: crate::sidecar::install_check::Inspection) -> Self {
+        self.install_check = Some(result.verdict);
+        self.install_file_in_use = result.in_use;
         self
     }
 
@@ -220,6 +229,11 @@ pub const DENY_EDITING_UNKNOWN: &str = "editing_state_unknown";
 /// 壳自带的失败页：`tauri://localhost/error.html`（macOS / Linux）或 `http://tauri.localhost/error.html`（Windows）。
 /// 主机名**整串相等**（`tauri.localhost.evil.com` 不算），路径只能是 `/error.html`；query / fragment 不看。
 pub fn trusted_page(label: &str, url: &url::Url) -> bool {
+    shell_page(label, url, "/error.html")
+}
+
+/// 主窗口此刻就在壳自带的 `path` 这一页上（`page_failure.rs` 的失败页共用同一套比对）。
+pub(crate) fn shell_page(label: &str, url: &url::Url, path: &str) -> bool {
     if label != crate::MAIN_WINDOW {
         return false;
     }
@@ -227,7 +241,7 @@ pub fn trusted_page(label: &str, url: &url::Url) -> bool {
         (url.scheme(), url.host_str()),
         ("tauri", Some("localhost")) | ("http" | "https", Some("tauri.localhost"))
     );
-    origin_ok && url.path() == "/error.html"
+    origin_ok && url.path() == path
 }
 
 /// 纯判据：谁在调、页面在哪、有没有进过编辑态。
@@ -253,20 +267,39 @@ fn gate(app: &tauri::AppHandle, window: &tauri::WebviewWindow) -> Result<(), &'s
 
 /// 「重新安装」（允许同版本）适用的失败：重启修不好、重装同一个版本最可能一下修好的那几种。
 /// - 文件丢失：`sidecar_not_found`；引擎起来了却没握手、且安装文件核对为 `missing`（TVD-MHQJ：杀软隔离了 `_internal` 里的文件）；
-/// - 系统拒绝运行 / 读取：`sidecar_spawn_failed`（TVD-JNZE）；没握手且核对为 `unreadable`（文件被锁 / 拒绝访问）。
+/// - 进程未创建且未能归因，或没握手且核对为 `unreadable`。已知占用、策略、安全软件标记和权限拒绝不走重装。
 ///
 /// 别的失败（安装文件完好的超时、启动崩溃……）重装同一个版本修不好，也就不放行同版本安装。
 pub const REINSTALL_DENY_NOT_APPLICABLE: &str = "reinstall_not_applicable";
 
-/// 重装理由：页面据此挑正文（文件丢失 / 被系统阻止）。
+/// 重装理由。blocked 也包括无法归因的创建失败，不能据此断言系统策略拦截。
 pub const REASON_MISSING: &str = "missing";
 pub const REASON_BLOCKED: &str = "blocked";
+pub const REASON_SIGNATURE: &str = "signature";
 /// 文件都在、可读，但引擎导入时缺模块 / 原生组件装载失败（TVD-3HE6）：内容坏了，重装同一个版本最可能修好。
 pub const REASON_DAMAGED: &str = "damaged";
 
 /// 不重装时页面正文换哪一句（[`startup_hint`]）。
 pub const HINT_POLICY: &str = "policy";
 pub const HINT_KILLED: &str = "killed";
+pub const HINT_BUSY: &str = "busy";
+pub const HINT_FLAGGED: &str = "flagged";
+pub const HINT_DENIED: &str = "denied";
+pub const HINT_HANDSHAKE_FILE: &str = "handshake_file";
+
+/// 已经明确知道重装无助的创建失败。只读创建进程时的错误，不从报错原文推断。
+fn spawn_hint(info: &FailureInfo) -> Option<&'static str> {
+    if info.code != code::SIDECAR_SPAWN_FAILED {
+        return None;
+    }
+    match info.spawn_error {
+        Some("blocked_by_policy") => Some(HINT_POLICY),
+        Some("virus_detected") => Some(HINT_FLAGGED),
+        Some("file_in_use") => Some(HINT_BUSY),
+        Some("access_denied") => Some(HINT_DENIED),
+        _ => None,
+    }
+}
 
 /// 安装文件核对（`sidecar::install_check`）适用的失败码：引擎起来了却没握手——握手前提前退出与握手超时。
 /// Windows Lab 实测：文件被隔离 / 锁住时 PyInstaller 在入口之前就导入失败，弹框挂住（= 超时）或被关掉后退出码 1（= 提前退出）。
@@ -279,18 +312,48 @@ pub fn reinstall_reason(info: &FailureInfo) -> Option<&'static str> {
     use crate::sidecar::install_check;
     match info.code {
         c if c == code::SIDECAR_NOT_FOUND => Some(REASON_MISSING),
-        c if c == code::SIDECAR_SPAWN_FAILED => Some(REASON_BLOCKED),
+        c if c == code::SIDECAR_SPAWN_FAILED => match info.spawn_error {
+            Some("not_found") => Some(REASON_MISSING),
+            Some("bad_executable") => Some(REASON_DAMAGED),
+            Some("signature_unverified") => Some(REASON_SIGNATURE),
+            _ if spawn_hint(info).is_some() => None,
+            _ => Some(REASON_BLOCKED),
+        },
+        // 系统策略拦截（os_policy，winerror 4551 / 1260：文件在、被拒绝装载）先于安装核对：重装同一个版本解除不了策略，
+        // 清单丢失 / 有文件缺都不能把「联系管理员」那句换成「重新安装」（#3163 评审）
+        c if install_check_applies(c) && blocked_by_policy(info) => None,
         c if install_check_applies(c) => match info.install_check {
             Some(v) if v == install_check::MISSING => Some(REASON_MISSING),
-            Some(v) if v == install_check::UNREADABLE => Some(REASON_BLOCKED),
+            Some(v) if v == install_check::UNREADABLE => {
+                (!info.install_file_in_use).then_some(REASON_BLOCKED)
+            }
             // 内容和构建时不一样（TVD-T56B）：不看出错类别，损坏已经直接核出来了
             Some(v) if v == install_check::CORRUPTED => Some(REASON_DAMAGED),
             // 文件齐全却缺模块 / 装载失败：只有握手前退出才有出错类别（TVD-3HE6）
             Some(v) if v == install_check::INTACT && damaged_files(info) => Some(REASON_DAMAGED),
+            // 核对不出（清单也丢了 / 超时），但引擎在导入期就因包内文件找不到退出（TVD-EDXB）
+            Some(v) if v == install_check::UNKNOWN && own_file_lost(info) => Some(REASON_MISSING),
             _ => None,
         },
         _ => None,
     }
+}
+
+fn blocked_by_policy(info: &FailureInfo) -> bool {
+    use crate::sidecar::startup_error::OS_POLICY;
+    startup_error_applies(info.code) && info.startup_error == Some(OS_POLICY)
+}
+
+/// 握手前退出、还在最早的 `interpreter` 阶段（只读包内文件），且是 Tavotto 自家模块抛的 `FileNotFoundError`：
+/// 安装里少了引擎要读的文件。阶段过了之后可能读的是用户的文件，不算。
+fn own_file_lost(info: &FailureInfo) -> bool {
+    use crate::sidecar::startup_phase::INTERPRETER;
+    startup_error_applies(info.code)
+        && info.startup_phase == Some(INTERPRETER)
+        && info
+            .startup_error_detail
+            .as_ref()
+            .is_some_and(|d| d.own_file_not_found())
 }
 
 /// 引擎以「缺模块」或「原生组件装载失败」退出（且不是系统策略拦截——那一类由 `os_policy` 先认走）。
@@ -301,16 +364,35 @@ fn damaged_files(info: &FailureInfo) -> bool {
 }
 
 /// 不重装时页面正文换哪一句（TVD-3HE6）。判据只有这一个出处，页面不按码自己猜：
+/// - 进程未创建时，只有系统明确报告的类别才给专门提示（见 `spawn_hint`）；
 /// - 系统的应用程序控制策略 / 组策略拒绝装载（`os_policy`）→ [`HINT_POLICY`]：重启、重装都修不好，说明原因与去向；
 /// - 握手前退出、退出码 1、安装文件完好、且没有任何 Python 层面的未处理异常（`none`）→ [`HINT_KILLED`]：
-///   多半是被外部结束（杀软），加入信任列表后重启。`none` 只在收集它的平台上有值（Windows），别处为 `None`，不给这句。
+///   只知道进程提前结束，无法确定原因。`none` 只在收集它的平台上有值（Windows），别处为 `None`，不给这句。
 pub fn startup_hint(info: &FailureInfo) -> Option<&'static str> {
     use crate::sidecar::{install_check, startup_error};
-    if !startup_error_applies(info.code) || reinstall_reason(info).is_some() {
+    if let Some(hint) = spawn_hint(info) {
+        return Some(hint);
+    }
+    if reinstall_reason(info).is_some() {
         return None;
     }
+    if startup_error_applies(info.code) && info.startup_error == Some(startup_error::OS_POLICY) {
+        return Some(HINT_POLICY);
+    }
+    if install_check_applies(info.code) && info.install_file_in_use {
+        return Some(HINT_BUSY);
+    }
+    if !startup_error_applies(info.code) {
+        return None;
+    }
+    if info.stage == stage::HANDSHAKE
+        && info.exit_code == Some(crate::sidecar::startup_phase::HANDSHAKE_WRITE_FAILED_EXIT)
+        && info.startup_phase == Some("serving")
+        && matches!(info.startup_error, None | Some(startup_error::NONE))
+    {
+        return Some(HINT_HANDSHAKE_FILE);
+    }
     match info.startup_error {
-        Some(k) if k == startup_error::OS_POLICY => Some(HINT_POLICY),
         Some(k)
             if k == startup_error::NONE
                 && info.exit_code == Some(1)
@@ -391,11 +473,11 @@ pub struct Status {
     /// 启动诊断可发送（环境变量只能关闭它，不能改地址）。
     upload: bool,
     /// 页面主按钮该是「重新安装」：可用 + 更新通道已配置 + 失败满足 [`reinstall_reason`]（文件丢失 /
-    /// 系统拒绝运行，重启修不好）。判据只有 [`reinstall_reason`] 这一个出处，页面不自己猜。
+    /// 损坏或无法读取等）。判据只有 [`reinstall_reason`] 这一个出处，页面不自己猜。
     reinstall: bool,
-    /// 重装时正文说哪一种（[`REASON_MISSING`] / [`REASON_BLOCKED`] / [`REASON_DAMAGED`]）；不重装为 `None`。
+    /// 是否存在可修复的安装问题（即使更新未配置，也可显示对应的说明）。
     reinstall_reason: Option<&'static str>,
-    /// 不重装时正文换哪一句（[`startup_hint`]：[`HINT_POLICY`] / [`HINT_KILLED`]）；其余为 `None`，页面用默认正文。
+    /// 其他启动问题的提示（[`startup_hint`]）；其余为 `None`，页面用默认正文。
     hint: Option<&'static str>,
 }
 
@@ -766,6 +848,89 @@ mod tests {
     }
 
     #[test]
+    fn handshake_write_hint_requires_the_serving_exit_and_respects_install_evidence() {
+        use crate::sidecar::install_check::{INTACT, MISSING};
+        use crate::sidecar::startup_error::{NONE, OS_POLICY};
+        let ready = |check, kind| exited(Some(check), kind, Some(73)).with_startup_phase("serving");
+        for kind in [None, Some(NONE)] {
+            let mut f = ready(INTACT, kind);
+            assert_eq!(startup_hint(&f), Some(HINT_HANDSHAKE_FILE));
+            assert_eq!(reinstall_reason(&f), None);
+            assert!(!safe_start_applies(f.code));
+            f.code = code::SIDECAR_TIMEOUT;
+            assert_eq!(startup_hint(&f), None);
+        }
+        assert_eq!(
+            startup_hint(&ready(INTACT, Some(OS_POLICY))),
+            Some(HINT_POLICY)
+        );
+        assert_eq!(startup_hint(&ready(INTACT, Some("permission"))), None);
+        assert_eq!(startup_hint(&ready(MISSING, Some(NONE))), None);
+    }
+
+    #[test]
+    fn an_own_file_not_found_at_import_with_an_unknown_check_is_reinstalled_as_missing() {
+        // TVD-EDXB：安装不完整，清单自己也不在（或核对超时）→ unknown；引擎在导入期因 Tavotto 自家模块找不到文件退出。
+        use crate::sidecar::install_check::{INTACT, UNKNOWN};
+        use crate::sidecar::startup_error::parse_detail;
+        let page = u("tauri://localhost/error.html");
+        let lost = |check, phase, detail: &str| {
+            let mut f = exited(Some(check), Some("other"), Some(1));
+            f.startup_phase = Some(phase);
+            f.startup_error_detail = parse_detail(detail);
+            f
+        };
+        let f = lost(
+            UNKNOWN,
+            "interpreter",
+            "FileNotFoundError,-,2,tavotto.engine.styletokens",
+        );
+        assert_eq!(reinstall_reason(&f), Some(REASON_MISSING));
+        assert_eq!(
+            decide_reinstall("main", Some(&page), false, Some(&f)),
+            Ok(())
+        );
+        assert_eq!(startup_hint(&f), None, "重装时不另换正文");
+        // 反面：阶段过了导入期（可能读的是用户文件）、不是 Tavotto 自家模块、别的异常、文件核对完好、握手超时
+        for (check, phase, detail) in [
+            (
+                UNKNOWN,
+                "imports_done",
+                "FileNotFoundError,-,2,tavotto.engine.styletokens",
+            ),
+            (UNKNOWN, "interpreter", "FileNotFoundError,-,2,-"),
+            (
+                UNKNOWN,
+                "interpreter",
+                "PermissionError,5,13,tavotto.engine.styletokens",
+            ),
+            (
+                INTACT,
+                "interpreter",
+                "FileNotFoundError,-,2,tavotto.engine.styletokens",
+            ),
+        ] {
+            assert_eq!(
+                reinstall_reason(&lost(check, phase, detail)),
+                None,
+                "{check} {phase} {detail}"
+            );
+        }
+        assert_eq!(
+            reinstall_reason(&exited(Some(UNKNOWN), Some("other"), Some(1))),
+            None,
+            "没有细节"
+        );
+        let mut t = lost(
+            UNKNOWN,
+            "interpreter",
+            "FileNotFoundError,-,2,tavotto.engine.styletokens",
+        );
+        t.code = code::SIDECAR_TIMEOUT;
+        assert_eq!(reinstall_reason(&t), None);
+    }
+
+    #[test]
     fn the_hint_is_policy_for_an_os_policy_block_and_killed_only_for_a_silent_exit_1_with_intact_files(
     ) {
         use crate::sidecar::install_check::{INTACT, MISSING, UNKNOWN};
@@ -778,6 +943,12 @@ mod tests {
             startup_hint(&exited(Some(UNKNOWN), Some(OS_POLICY), Some(1))),
             Some(HINT_POLICY)
         );
+        // 策略拦截先于安装核对：清单丢失（判 missing）或别的核对结论都不换成「重新安装」（#3163 评审）
+        for check in [MISSING, UNKNOWN, INTACT] {
+            let f = exited(Some(check), Some(OS_POLICY), Some(1));
+            assert_eq!(reinstall_reason(&f), None, "{check}");
+            assert_eq!(startup_hint(&f), Some(HINT_POLICY), "{check}");
+        }
         assert_eq!(
             startup_hint(&exited(Some(INTACT), Some(NONE), Some(1))),
             Some(HINT_KILLED)
@@ -815,6 +986,79 @@ mod tests {
             let mut f = exited(Some(INTACT), Some(OS_POLICY), Some(1));
             f.code = c;
             assert_eq!(startup_hint(&f), None, "{c}");
+        }
+    }
+
+    #[test]
+    fn spawn_install_sharing_violation_preserves_the_report_and_offers_restart() {
+        use crate::sidecar::install_check::{Inspection, UNREADABLE};
+        use crate::sidecar::startup_error::{DLL_LOAD, OS_POLICY};
+        let page = u("tauri://localhost/error.html");
+        for (windows, raw, busy) in [
+            (true, 32, true),
+            (true, 33, true),
+            (true, 5, false),
+            (false, 32, false),
+        ] {
+            let result =
+                Inspection::from_result(Err(std::io::Error::from_raw_os_error(raw)), windows);
+            for c in [code::SIDECAR_EXITED, code::SIDECAR_TIMEOUT] {
+                let mut f = failed(c, None).with_install_check(result);
+                if c == code::SIDECAR_EXITED {
+                    f = f.with_startup_error(DLL_LOAD, None);
+                }
+                assert_eq!(f.install_check, Some(UNREADABLE));
+                let mut ordinary = f.clone();
+                ordinary.install_file_in_use = false;
+                assert_eq!(
+                    serde_json::to_value(&f).unwrap(),
+                    serde_json::to_value(ordinary).unwrap()
+                );
+                assert_eq!(reinstall_reason(&f), (!busy).then_some(REASON_BLOCKED));
+                assert_eq!(startup_hint(&f), busy.then_some(HINT_BUSY));
+                assert_eq!(
+                    decide_reinstall("main", Some(&page), false, Some(&f)).is_ok(),
+                    !busy
+                );
+                if busy && c == code::SIDECAR_EXITED {
+                    let policy = f.with_startup_error(OS_POLICY, None);
+                    assert_eq!(startup_hint(&policy), Some(HINT_POLICY));
+                    assert_eq!(reinstall_reason(&policy), None);
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn spawn_failures_preserve_the_actual_cause_and_the_reinstall_gate() {
+        let page = u("tauri://localhost/error.html");
+        for (kind, reason, hint) in [
+            ("not_found", Some("missing"), None),
+            ("bad_executable", Some("damaged"), None),
+            ("signature_unverified", Some("signature"), None),
+            ("blocked_by_policy", None, Some("policy")),
+            ("virus_detected", None, Some("flagged")),
+            ("file_in_use", None, Some("busy")),
+            ("access_denied", None, Some("denied")),
+            ("other", Some("blocked"), None),
+        ] {
+            let mut info = failed(code::SIDECAR_SPAWN_FAILED, None);
+            info.spawn_error = Some(kind);
+            assert_eq!(reinstall_reason(&info), reason, "{kind}");
+            assert_eq!(startup_hint(&info), hint, "{kind}");
+            assert_eq!(
+                decide_reinstall("main", Some(&page), false, Some(&info)).is_ok(),
+                reason.is_some(),
+                "{kind}"
+            );
+            assert_eq!(
+                decide_reinstall("main", Some(&page), true, Some(&info)),
+                Err(DENY_EDITING_UNKNOWN),
+                "{kind}"
+            );
+            info.code = code::SIDECAR_TIMEOUT;
+            assert_eq!(startup_hint(&info), None);
+            assert_eq!(reinstall_reason(&info), None);
         }
     }
 
@@ -896,10 +1140,35 @@ mod tests {
     }
 
     #[test]
+    fn windows_policy_codes_match_the_loader_and_never_suggest_reinstall() {
+        use std::io::ErrorKind::Other;
+        let cases: std::collections::BTreeMap<String, Vec<i32>> = serde_json::from_str(
+            include_str!("../../tests/golden/windows_policy_blocks.json"),
+        )
+        .unwrap();
+        for &raw in cases["app_control"].iter().chain(&cases["group_policy"]) {
+            let kind = spawn_error_kind(Some(raw), Other, true);
+            assert_eq!(kind, "blocked_by_policy", "{raw}");
+            let info = failed(code::SIDECAR_SPAWN_FAILED, None).with_spawn_error(kind);
+            assert_eq!(startup_hint(&info), Some("policy"));
+            assert_eq!(reinstall_reason(&info), None);
+            assert_ne!(spawn_error_kind(Some(raw), Other, false), kind);
+        }
+        for &raw in &cases["not_policy"] {
+            assert_ne!(
+                spawn_error_kind(Some(raw), Other, true),
+                "blocked_by_policy"
+            );
+        }
+    }
+
+    #[test]
     fn spawn_errors_fall_into_the_closed_set_by_platform_error_number() {
         use std::io::ErrorKind::{NotFound, Other, PermissionDenied};
         for (raw, kind, windows, want) in [
             (Some(5), PermissionDenied, true, "access_denied"),
+            (Some(577), PermissionDenied, true, "signature_unverified"),
+            (Some(577), Other, false, "other"),
             (Some(225), Other, true, "virus_detected"),
             (Some(226), Other, true, "virus_detected"),
             (Some(1260), Other, true, "blocked_by_policy"),

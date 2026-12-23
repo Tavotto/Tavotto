@@ -24,7 +24,7 @@ export function UnderstandingNotice() {
       await useDataFigureStore.getState().setUnderstandingChoice({ mode: 'off' })
       ack()
     } catch (e) {
-      useUiStore.getState().setStatus(e instanceof ApiError ? backendErrorMsg(e) : msg('dataFigureV2.aiChoice.unavailable', undefined, 'ai'), 'info')
+      useUiStore.getState().setStatus(e instanceof ApiError ? backendErrorMsg(e) : msg('dataFigureV2.aiChoice.unavailable', undefined, 'ai'), 'error')
     }
   }
   return (

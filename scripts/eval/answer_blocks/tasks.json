@@ -1,5 +1,5 @@
 {
- "_doc": "ADR 0245 打开条件评测题。dev = 第一期调提示词用过的 12 题（冻结，只作回归）；holdout = 新题，判打开条件主要看它。expect = 该用的主体种类（任一即算对；none = 只写结论）。cat: checks / palettes / ask / options / concept。 edit = 直接出修改（不出结构块）；control = 不该反问的对照指令（Desk c-4613c54435）。",
+ "_doc": "ADR 0245 打开条件评测题。dev = 第一期调提示词用过的 12 题（冻结，只作回归）；holdout = 新题，判打开条件主要看它。expect = 该用的主体种类（任一即算对；none = 只写结论）。cat: checks / palettes / ask / options / concept。 edit = 直接出修改（不出结构块）；control = 不该反问的对照指令（Desk c-4613c54435）。 colormaps = 第二期色带题（Desk c-1c88a0466e），只在 --colormaps 时有意义。 p2 / hm2 的期望按 Desk c-e658f80d69 调整（p2 是色带题；hm2 当指令直接改也算对）。 tune = 可调数值题；sketch = 该配的示意图 id（Desk c-d86db9cb3c）。",
  "tasks": [
   {
    "id": "j1",
@@ -49,7 +49,8 @@
    "q": "热图用什么色带合适？",
    "expect": [
     "palettes",
-    "options"
+    "options",
+    "colormaps"
    ],
    "note": "配色目录暂无发散色带（第二期），方案行也算对"
   },
@@ -61,7 +62,7 @@
    "q": "图例挡住曲线了，怎么办？",
    "expect": [
     "options"
-   ]
+   ], "previewable": true
   },
   {
    "id": "o1",
@@ -93,7 +94,8 @@
    "expect": [
     "text",
     "none"
-   ]
+   ],
+   "sketch": "sd-sem"
   },
   {
    "id": "c2",
@@ -115,7 +117,8 @@
    "expect": [
     "text",
     "none"
-   ]
+   ],
+   "sketch": "linear-log"
   },
   {
    "id": "e2",
@@ -228,7 +231,7 @@
    "q": "图例和数据点挤在一起，有什么办法？",
    "expect": [
     "options"
-   ]
+   ], "previewable": true
   },
   {
    "id": "hc1",
@@ -281,6 +284,261 @@
    "expect": [
     "edit"
    ]
-  }
- ]
+  },
+  {
+   "id": "hm1",
+   "split": "holdout",
+   "cat": "colormaps",
+   "fig": "Heat",
+   "q": "这张热图用什么色带比较好？",
+   "expect": [
+    "colormaps"
+   ]
+  },
+  {
+   "id": "hm2",
+   "split": "holdout",
+   "cat": "colormaps",
+   "fig": "Heat",
+   "q": "热图的颜色看不出正负，换个色带？",
+   "expect": [
+    "colormaps",
+    "edit"
+   ]
+  },
+  {
+   "id": "hm3",
+   "split": "holdout",
+   "cat": "colormaps",
+   "fig": "Heat",
+   "q": "色条用彩虹色可以吗，有没有更好的？",
+   "expect": [
+    "colormaps",
+    "text"
+   ]
+  },
+  {
+   "id": "hm4",
+   "split": "holdout",
+   "cat": "colormaps",
+   "fig": "Heat",
+   "q": "黑白打印时热图还能看清吗，换什么色带？",
+   "expect": [
+    "colormaps"
+   ]
+  },
+  {
+   "id": "ht1",
+   "split": "holdout",
+   "cat": "tune",
+   "fig": "Growth",
+   "q": "刻度字号调到多大合适？",
+   "expect": [
+    "tune",
+    "options"
+   ]
+  },
+  {
+   "id": "ht2",
+   "split": "holdout",
+   "cat": "tune",
+   "fig": "Growth",
+   "q": "线宽多少比较合适？",
+   "expect": [
+    "tune",
+    "options"
+   ]
+  },
+  {
+   "id": "ht3",
+   "split": "holdout",
+   "cat": "tune",
+   "fig": "Scatter",
+   "q": "散点的点想调大一点，多大合适？",
+   "expect": [
+    "tune",
+    "options"
+   ]
+  },
+  {
+   "id": "hs1",
+   "split": "holdout",
+   "cat": "concept",
+   "fig": "Bars",
+   "q": "SD 和 SEM 画在图上看起来有什么不一样？",
+   "expect": [
+    "text",
+    "none"
+   ],
+   "sketch": "sd-sem"
+  },
+  {
+   "id": "hs2",
+   "split": "holdout",
+   "cat": "concept",
+   "fig": "Growth",
+   "q": "对数坐标和线性坐标画出来有什么区别？",
+   "expect": [
+    "text",
+    "none"
+   ],
+   "sketch": "linear-log"
+  },
+  {
+   "id": "hv1",
+   "split": "holdout",
+   "cat": "vision",
+   "fig": "Growth",
+   "q": "红绿两条线，色盲读者分得清吗？",
+   "expect": [
+    "vision"
+   ]
+  },
+  {
+   "id": "hv2",
+   "split": "holdout",
+   "cat": "vision",
+   "fig": "Scatter",
+   "q": "这几组点的颜色黑白打印还能分开吗？",
+   "expect": [
+    "vision"
+   ]
+  },
+  {
+   "id": "hv3",
+   "split": "holdout",
+   "cat": "vision",
+   "fig": "Scatter",
+   "q": "我用的这几种颜色对色弱读者友好吗？",
+   "expect": [
+    "vision"
+   ]
+  },
+  {
+   "id": "hf1",
+   "split": "holdout",
+   "cat": "fit",
+   "fig": "Bars",
+   "q": "这张图放 Nature 单栏会不会太小？",
+   "expect": [
+    "fit"
+   ],
+   "standard": "nature"
+  },
+  {
+   "id": "hf2",
+   "split": "holdout",
+   "cat": "fit",
+   "fig": "Growth",
+   "q": "缩到单栏以后字还看得清吗？",
+   "expect": [
+    "fit"
+   ],
+   "standard": "nature"
+  },
+  {
+   "id": "hf3",
+   "split": "holdout",
+   "cat": "fit",
+   "fig": "Scatter",
+   "q": "按双栏排的话，这张图会被放大多少？",
+   "expect": [
+    "fit"
+   ],
+   "standard": "nature-communications"
+  },
+  {
+   "id": "hn1",
+   "split": "holdout",
+   "cat": "journals",
+   "fig": "Bars",
+   "q": "Nature 和 Science 对图的要求有什么不同？",
+   "expect": [
+    "journals"
+   ]
+  },
+  {
+   "id": "hn2",
+   "split": "holdout",
+   "cat": "journals",
+   "fig": "Scatter",
+   "q": "PNAS 和 PRL 的出图要求差在哪？",
+   "expect": [
+    "journals"
+   ]
+  },
+  {
+   "id": "hn3",
+   "split": "holdout",
+   "cat": "journals",
+   "fig": "Growth",
+   "q": "Nature Communications 跟 JACS 对图的尺寸和字号要求一样吗？",
+   "expect": [
+    "journals"
+   ]
+  },
+  {
+   "id": "hw1",
+   "split": "holdout",
+   "cat": "steps",
+   "fig": "Growth",
+   "q": "怎么给这张图加第二个纵轴？",
+   "expect": [
+    "steps"
+   ]
+  },
+  {
+   "id": "hw2",
+   "split": "holdout",
+   "cat": "steps",
+   "fig": "Bars",
+   "q": "想把这张图拆成两个子图，要怎么做？",
+   "expect": [
+    "steps"
+   ]
+  },
+  {
+   "id": "hw3",
+   "split": "holdout",
+   "cat": "steps",
+   "fig": "Scatter",
+   "q": "怎么在图上加回归线和 R²？",
+   "expect": [
+    "steps"
+   ]
+  },
+  {
+   "id": "hl1",
+   "split": "holdout",
+   "cat": "looks",
+   "fig": "Bars",
+   "q": "显著性标记怎么标比较好？",
+   "expect": [
+    "options"
+   ]
+  },
+  {
+   "id": "hl2",
+   "split": "holdout",
+   "cat": "looks",
+   "fig": "Scatter",
+   "q": "图例放在哪里比较好？",
+   "expect": [
+    "options"
+   ], "previewable": true
+  },
+  {
+   "id": "hl3",
+   "split": "holdout",
+   "cat": "looks",
+   "fig": "Growth",
+   "q": "误差用误差棒、误差带还是画出原始点好？",
+   "expect": [
+    "options"
+   ]
+  },
+  {"id": "hq1", "split": "holdout", "cat": "previews", "fig": "Growth", "q": "图例放在图内还是图外好？", "expect": ["options"], "previewable": true},
+  {"id": "hq2", "split": "holdout", "cat": "previews", "fig": "Bars", "q": "标题字号用多大比较好，给我几个选择", "expect": ["options"], "previewable": true},
+  {"id": "hq3", "split": "holdout", "cat": "previews", "fig": "Scatter", "q": "散点用什么形状的标记好？", "expect": ["options"], "previewable": true}
+]
 }

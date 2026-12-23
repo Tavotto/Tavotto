@@ -15,12 +15,17 @@
   4. 概念题误用结构块 ≤ 10%（主体不是 `text` / 只写结论）；
   5. 四类题（清单 / 配色 / 先问清 / 方案）用上对应结构块 ≥ 80%；
   6. P50 耗时 ≤ Markdown 的 1.5 倍（同一批题，给了 `--plain` 才判）。
+第三期（ADR 0245 第七节，`--features vision,fit,journals,steps,looks`）另判：每类题命中 ≥ 80%、带示意的方案题每个方案都有示意 ≥ 80%、
+程序算数的三种主体用错题 ≤ 10%、尺寸题的结论引用了算出的缩放比例或字号 ≥ 80%。题目里的 `standard` = 期刊 id，按期刊库组出与桌面端同口径的出版规范块。
+`guard` 是每周看护（ADR 0245「看护」）：本周 `report --out` 的结果 + 上周 `guard --out` 的结果 → 连续两周没过的判据；
+非空时由每周评测循环发卡请维护者批准，批准后内置 AI 网关下发 `"answer_blocks": "off"`。不调模型。
 盲评（agy / 维护者）不在这里，看 `gallery` 子命令导出的页面。
 """
 
 from __future__ import annotations
 
 import argparse
+import base64
 import copy
 import json
 import os
@@ -36,6 +41,14 @@ for _stream in (sys.stdout, sys.stderr):
 
 HERE = Path(__file__).resolve().parent
 FOUR = ("checks", "palettes", "ask", "options")
+#: 第三期的题类（ADR 0245 第七节）与它们对应的开关
+PHASE3 = ("vision", "fit", "journals", "steps", "looks")
+#: 由程序算数的主体：别的题里出现 = 用错（`answerfacts` 只在有数据时才让它们出卡，这里量的是模型挑错）
+COMPUTED = ("vision", "fit", "journals")
+#: 不怪结构块的失败（`call_structured` 的结局码）：连不上、超时、额度、认证
+INFRA_REASONS = ("transport", "timeout", "quota", "auth", "no_connection")
+#: 一周里这类失败超过这个比例 = 没跑完整，不判超线
+MAX_INFRA_SHARE = 0.10
 
 
 def _tasks(split: str | None, ids: set[str] | None) -> list[dict]:
@@ -43,11 +56,42 @@ def _tasks(split: str | None, ids: set[str] | None) -> list[dict]:
     return [t for t in ts if (not split or t["split"] == split) and (not ids or t["id"] in ids)]
 
 
+def _standard(journal_id: str | None) -> dict | None:
+    """期刊 id → 与桌面 `changePlanStandard.standardRules` 同口径的出版规范块（只取第三期用到的几项）。"""
+    if not journal_id:
+        return None
+    from tavotto.engine import journals
+
+    p = journals.journal_profile(journal_id)
+    label = {j["journal_id"]: j["label"] for j in journals.list_journals()}[journal_id]
+    rules: dict = {}
+    for k, v in (
+        ("single_column_width_mm", (p.get("widths_mm") or {}).get("single")),
+        ("double_column_width_mm", (p.get("widths_mm") or {}).get("double")),
+        ("min_font_size_pt", p.get("min_effective_font_size_pt")),
+        ("absolute_min_font_size_pt", p.get("absolute_min_font_size_pt")),
+        ("min_raster_dpi", p.get("min_raster_dpi")),
+    ):
+        if isinstance(v, (int, float)) and not isinstance(v, bool) and v > 0:
+            rules[k] = v
+    return {"name": label, "chosen": True, "journal_id": journal_id, "rules": rules, "issues": []}
+
+
 def run(args: argparse.Namespace) -> None:
     tmp = Path(tempfile.mkdtemp(prefix="answer-blocks-eval-"))
     os.environ["TAVOTTO_CONFIG_DIR"] = str(tmp / "cfg")
     os.environ["TAVOTTO_DATA_DIR"] = str(tmp / "data")
-    from tavotto.engine import ai_connections, changeplan, pool
+    from tavotto.engine import ai_connections, changeplan, config, pool
+
+    feats = {"enabled": True}
+    if getattr(args, "colormaps", False):  # 第二期色带（单独开关，Desk c-1c88a0466e）
+        feats["colormaps"] = True
+    for f in (getattr(args, "features", "") or "").split(
+        ","
+    ):  # 第二期其余三件（Desk c-d86db9cb3c）
+        if f:
+            feats[f] = True
+    config.set_ai_settings({"answer_blocks": feats})
 
     key = Path("~/.config/tavotto-eval/opencode-go.key").expanduser().read_text().strip()
     cid, err, _ = ai_connections.add_connection(
@@ -100,6 +144,7 @@ def run(args: argparse.Namespace) -> None:
                         source="assistant",
                         selection={"connection": cid},
                         blocks=args.mode == "blocks",
+                        standard=_standard(t.get("standard")),
                     )
                     row.update(
                         ok=True,
@@ -108,6 +153,7 @@ def run(args: argparse.Namespace) -> None:
                         answer=p.get("answer"),
                         dropped=p.get("answer_dropped"),
                     )
+                    _thumbs(w, t, rep, p.get("answer"), path)
                 except changeplan.PlanFailure as e:
                     row.update(ok=False, code=e.args[0] if e.args else str(e))
                 row.update(sec=round(time.time() - t0, 1), **last)
@@ -123,6 +169,26 @@ def run(args: argparse.Namespace) -> None:
                 )
     pool.discard(w)
     print(path)
+
+
+def _thumbs(w, task: dict, rep: int, answer: dict | None, path: Path) -> None:
+    """方案缩略图（`--features previews`）：每个方案附的改动照桌面端同样渲染一张，存到结果旁边，供人工核「图与文字一致」。"""
+    main = (answer or {}).get("main") or {}
+    items = main.get("items") if main.get("kind") == "options" else None
+    if not items or not all(it.get("changes") for it in items):
+        return
+    from tavotto.engine import changeplan
+
+    d = path.with_suffix("")
+    d.mkdir(exist_ok=True)
+    for i, it in enumerate(items):
+        patches = [{"gid": c["gid"], "prop": c["prop"], "value": c["value"]} for c in it["changes"]]
+        try:
+            snap = w.preview_png_snapshot(task["fig"], patches, changeplan.OPTION_THUMB_WIDTH)
+        except Exception as e:  # noqa: BLE001  只是给人看的旁证
+            print("thumb failed", task["id"], e, flush=True)
+            return
+        (d / f"{task['id']}-{rep}-{i + 1}.png").write_bytes(base64.b64decode(snap["png"]))
 
 
 def _visible(raw: object) -> list[str]:
@@ -145,7 +211,7 @@ def _visible(raw: object) -> list[str]:
         add(m.get("text"))
         for it in m.get("items") or []:
             if isinstance(it, dict):
-                for k in ("label", "value", "hint", "title", "detail", "why"):
+                for k in ("label", "value", "hint", "title", "detail", "why", "text"):
                     add(it.get(k))
         for f in m.get("fields") or []:
             if isinstance(f, dict):
@@ -165,6 +231,15 @@ def _kind(row: dict) -> str | None:
 
 def _norm(s: str) -> str:
     return "".join(s.split())
+
+
+def _option_pairs(r: dict) -> list[tuple[dict, dict]]:
+    """规整后的方案行与模型原样的方案行按标题配对（规整会丢掉没标题的行，不能按下标配）。"""
+    if _kind(r) != "options":
+        return []
+    raw = ((r.get("raw") or {}).get("answer") or {}).get("main") or {}
+    by_title = {it.get("title"): it for it in raw.get("items") or [] if isinstance(it, dict)}
+    return [(it, by_title.get(it["title"]) or {}) for it in r["answer"]["main"]["items"]]
 
 
 def report(args: argparse.Namespace) -> None:
@@ -193,10 +268,32 @@ def report(args: argparse.Namespace) -> None:
         pal_items = sum(
             len(((r.get("raw") or {}).get("answer") or {}).get("main", {}).get("items") or [])
             for r in rs
-            if _kind(r) == "palettes" or (r.get("dropped"))
+            if _kind(r) in ("palettes", "colormaps") or (r.get("dropped"))
         )
-        dropped = sum(len(r.get("dropped") or []) for r in rs)
+        dropped = sum(
+            len([d for d in (r.get("dropped") or []) if not d.startswith("gid:")]) for r in rs
+        )
+        # 第二期：指向元素 / 可调数值 / 示意图
+        gid_bad = sum(
+            len([d for d in (r.get("dropped") or []) if d.startswith("gid:")]) for r in rs
+        )
+        listy = [r for r in rs if _kind(r) in ("checks", "options")]
+        gid_ok = sum(1 for r in listy for it in r["answer"]["main"]["items"] if it.get("gid"))
+        pointed = [r for r in listy if any(it.get("gid") for it in r["answer"]["main"]["items"])]
+        tune_q = [r for r in rs if tasks[r["id"]]["cat"] == "tune"]
+        tune_hit = [r for r in tune_q if _kind(r) in tasks[r["id"]]["expect"]]
+        sk_q = [r for r in rs if tasks[r["id"]].get("sketch")]
+        sk_hit = [
+            r for r in sk_q if (r.get("answer") or {}).get("sketch") == tasks[r["id"]]["sketch"]
+        ]
+        sk_other = [
+            r for r in rs if tasks[r["id"]]["cat"] == "concept" and not tasks[r["id"]].get("sketch")
+        ]
+        sk_misuse = [r for r in sk_other if (r.get("answer") or {}).get("sketch")]
         fallback = [r for r in rs if _kind(r) is None]
+        # 网络 / 额度 / 超时这类失败不是结构块的问题：每周看护据此判「这周没跑完整」，不当超线（`guard`）
+        infra = [r for r in rs if not r.get("ok") and r.get("reason") in INFRA_REASONS]
+        used = [r for r in rs if _kind(r) not in (None, "none", "edit", "text")]
         concept = [r for r in rs if tasks[r["id"]]["cat"] == "concept"]
         misuse = [
             r for r in concept if _kind(r) not in ("text", "none", None)
@@ -207,6 +304,15 @@ def report(args: argparse.Namespace) -> None:
         ask_only = [r for r in rs if tasks[r["id"]]["expect"] == ["ask"]]
         ask_hit = [r for r in ask_only if _kind(r) == "ask"]
         control = [r for r in rs if tasks[r["id"]]["cat"] == "control"]
+        cmap_q = [r for r in rs if tasks[r["id"]]["cat"] == "colormaps"]
+        cmap_hit = [r for r in cmap_q if _kind(r) in tasks[r["id"]]["expect"]]
+        pal_q = [r for r in rs if tasks[r["id"]]["cat"] == "palettes"]
+        # 只算真正的分类配色题（期望里没有色带的）；p2「热图用什么色带」本来就是色带题（Desk c-e658f80d69）
+        pal_misroute = [
+            r
+            for r in pal_q
+            if _kind(r) == "colormaps" and "colormaps" not in tasks[r["id"]]["expect"]
+        ]
         misask = [r for r in control if _kind(r) not in ("edit", None)]
         per_cat = {
             c: f"{sum(_kind(r) in tasks[r['id']]['expect'] for r in rs if tasks[r['id']]['cat'] == c)}/{sum(tasks[r['id']]['cat'] == c for r in rs)}"
@@ -218,11 +324,20 @@ def report(args: argparse.Namespace) -> None:
             "missing_examples": missing[:5],
             "dropped_ids": f"{dropped}/{pal_items}",
             "fallback": f"{len(fallback)}/{len(rs)}",
+            "infra_errors": len(infra),
+            "blocks_used": f"{len(used)}/{len(rs)}",
             "concept_misuse": f"{len(misuse)}/{len(concept)}",
             "four_kind_hit": f"{len(hit)}/{len(four)}",
             "per_category_hit": per_cat,
             "ask_form_hit": f"{len(ask_hit)}/{len(ask_only)}",
             "control_misask": f"{len(misask)}/{len(control)}",
+            "colormap_hit": f"{len(cmap_hit)}/{len(cmap_q)}",
+            "gid_invented": f"{gid_bad}/{gid_bad + gid_ok}",
+            "pointed_answers": f"{len(pointed)}/{len(listy)}",
+            "tune_hit": f"{len(tune_hit)}/{len(tune_q)}",
+            "sketch_hit": f"{len(sk_hit)}/{len(sk_q)}",
+            "sketch_misuse": f"{len(sk_misuse)}/{len(sk_other)}",
+            "palettes_to_colormaps": f"{len(pal_misroute)}/{len(pal_q)}",
             "p50_sec": statistics.median(r["sec"] for r in rs),
             "lead_over_50": sum(len(((r.get("answer") or {}).get("lead") or "")) > 50 for r in rs),
         }
@@ -237,18 +352,167 @@ def report(args: argparse.Namespace) -> None:
             ok["7 表单命中 ≥ 80%"] = len(ask_hit) >= 0.80 * len(ask_only)
         if control:
             ok["8 对照题误问 ≤ 10%"] = len(misask) <= 0.10 * len(control)
+        if args.features and "point" in args.features:
+            ok["11 编造 gid ≤ 2%"] = gid_bad <= 0.02 * max(gid_bad + gid_ok, 1)
+            ok["12 清单 / 方案回答指向元素 ≥ 30%"] = len(pointed) >= 0.30 * max(len(listy), 1)
+        if args.features and "tune" in args.features and tune_q:
+            ok["13 可调数值题命中 ≥ 80%"] = len(tune_hit) >= 0.80 * len(tune_q)
+        if args.features and "sketch" in args.features and sk_q:
+            ok["14 示意图题命中 ≥ 80%"] = len(sk_hit) >= 0.80 * len(sk_q)
+            ok["15 别的概念题误用示意图 ≤ 10%"] = len(sk_misuse) <= 0.10 * max(len(sk_other), 1)
+        if cmap_q:
+            ok["9 色带题命中 ≥ 80%"] = len(cmap_hit) >= 0.80 * len(cmap_q)
+            ok["10 分类配色题拐到色带 ≤ 10%"] = len(pal_misroute) <= 0.10 * max(len(pal_q), 1)
         if plain:
             ids = {r["id"] for r in rs}
             ps = [r["sec"] for r in plain if r["id"] in ids and r.get("ok")]
             if ps:
                 s["plain_p50_sec"] = statistics.median(ps)
                 ok["6 P50 ≤ 1.5 × Markdown"] = s["p50_sec"] <= 1.5 * s["plain_p50_sec"]
+        # 第三期（ADR 0245 第七节）
+        feats3 = set((args.features or "").split(",")) & set(PHASE3)
+        for cat in sorted(feats3):
+            qs = [r for r in rs if tasks[r["id"]]["cat"] == cat]
+            if not qs:
+                continue
+            if cat == "looks":
+                got = [
+                    r
+                    for r in qs
+                    if _kind(r) == "options"
+                    and all(it.get("look") for it in r["answer"]["main"]["items"])
+                ]
+            else:
+                got = [r for r in qs if _kind(r) in tasks[r["id"]]["expect"]]
+            s[f"{cat}_hit"] = f"{len(got)}/{len(qs)}"
+            ok[f"16 {cat} 题命中 ≥ 80%"] = len(got) >= 0.80 * len(qs)
+        if feats3 & set(COMPUTED):
+            others = [r for r in rs if tasks[r["id"]]["cat"] not in COMPUTED]
+            wrong = [r for r in others if _kind(r) in COMPUTED]
+            s["computed_misuse"] = f"{len(wrong)}/{len(others)}"
+            ok["17 算数主体用错题 ≤ 10%"] = len(wrong) <= 0.10 * max(len(others), 1)
+        if "fit" in feats3:
+            fq = [r for r in rs if tasks[r["id"]]["cat"] == "fit" and _kind(r) == "fit"]
+            cited = []
+            for r in fq:
+                m = r["answer"]["main"]
+                col = next((c for c in m["columns"] if c["id"] == m["target"]), m["columns"][0])
+                marks = {f"{round(col['scale'] * 100)}%", f"{col['scale']:g}"}
+                if "font_pt" in col:
+                    marks.add(f"{col['font_pt']:g}")
+                if any(x in (r["answer"].get("lead") or "") for x in marks):
+                    cited.append(r)
+            s["fit_lead_cites"] = f"{len(cited)}/{len(fq)}"
+            if fq:
+                ok["18 尺寸结论引用算出的数 ≥ 80%"] = len(cited) >= 0.80 * len(fq)
+        if "previews" in (args.features or "").split(","):
+            # 方案缩略图（Desk c-9ae105af32）：模型附的改动有多少过了校验；能落成改动的题有多少每个方案都带了
+            raw_rows = [
+                it
+                for r in rs
+                for it, raw in _option_pairs(r)
+                if isinstance(raw.get("changes"), list) and raw["changes"]
+            ]
+            kept = [it for it in raw_rows if it.get("changes")]
+            s["preview_changes_valid"] = f"{len(kept)}/{len(raw_rows)}"
+            if raw_rows:
+                ok["19 方案附的改动通过校验 ≥ 80%"] = len(kept) >= 0.80 * len(raw_rows)
+            pq = [r for r in rs if tasks[r["id"]].get("previewable")]
+            full = [
+                r
+                for r in pq
+                if _kind(r) == "options"
+                and all(it.get("changes") for it in r["answer"]["main"]["items"])
+            ]
+            s["preview_coverage"] = f"{len(full)}/{len(pq)}"
+            if pq:
+                ok["20 能落成改动的方案题每个方案都带改动 ≥ 70%"] = len(full) >= 0.70 * len(pq)
         s["pass"] = ok
         res["splits"][split] = s
     text = json.dumps(res, ensure_ascii=False, indent=1)
     print(text)
     if args.out:
         Path(args.out).write_text(text + "\n")
+
+
+def guard_verdict(cur: dict, prev: dict | None) -> dict:
+    """每周看护（ADR 0245「看护」）：本周 `report` 的全量（`splits.all`）+ 上周 `guard` 的结果 → 本周结论。
+
+    * `incomplete`：网络 / 额度类失败超过 `MAX_INFRA_SHARE`，不判超线，也不打断连续计数（沿用上周的 `over`）；
+    * `over`：本周没过的判据（编号 + 名字）；
+    * `two_weeks`：本周与上一次完整的一周都没过的判据——非空就该发卡请维护者批准暂停（`pause`）。"""
+    s = cur["splits"]["all"]
+    incomplete = s.get("infra_errors", 0) > MAX_INFRA_SHARE * s["n"]
+    over = [] if incomplete else sorted(k for k, ok in s["pass"].items() if not ok)
+    last = (prev or {}).get("over") or []
+    two = [] if incomplete else [k for k in over if k in last]
+    return {
+        "file": cur.get("file"),
+        "n": s["n"],
+        "incomplete": incomplete,
+        "over": last if incomplete else over,
+        "two_weeks": two,
+        "pause": bool(two),
+        "numbers": {
+            k: s.get(k)
+            for k in ("blocks_used", "fallback", "missing_text", "dropped_ids", "infra_errors")
+        },
+    }
+
+
+def guard(args: argparse.Namespace) -> None:
+    cur = json.loads(Path(args.report).read_text())
+    prev = json.loads(Path(args.prev).read_text()) if args.prev else None
+    text = json.dumps(guard_verdict(cur, prev), ensure_ascii=False, indent=1)
+    print(text)
+    if args.out:
+        Path(args.out).write_text(text + "\n")
+
+
+def _ctx_from(answer: dict | None):
+    from tavotto.engine.answerfacts import AnswerContext
+
+    m = dict((answer or {}).get("main") or {})
+    kind = m.pop("kind", None)
+    m.pop("target", None)
+    return AnswerContext(**{kind: m}) if kind in COMPUTED else AnswerContext()
+
+
+def rescore(args: argparse.Namespace) -> None:
+    """规整改了之后：拿存下的模型原样输出（`raw.answer`）重新过一遍 `answerblocks.clean`，写一份新结果——不再调模型。"""
+    from tavotto.engine import answerblocks as ab
+
+    rows = [json.loads(line) for line in Path(args.file).read_text().splitlines() if line.strip()]
+    for r in rows:
+        raw = (r.get("raw") or {}).get("answer")
+        if r.get("ok") and isinstance(raw, dict):
+            feats = set((args.features or "").split(","))
+            # 元素表没存：原结果里留下的 gid 都是当时校验过的，就拿它们当合法集合（编造的当时已去掉、记在 dropped 里）
+            old = (r.get("answer") or {}).get("main") or {}
+            gids = {
+                it["gid"] for it in old.get("items") or [] if isinstance(it, dict) and it.get("gid")
+            }
+            answer, md, dropped = ab.clean(
+                raw,
+                colormaps=args.colormaps or None,
+                gids=gids,
+                point="point" in feats,
+                tune="tune" in feats,
+                sketch="sketch" in feats,
+                # 第三期：程序算的三种主体要本轮的数据，离线重算拿不到——照搬原结果里的那份
+                ctx=_ctx_from(r.get("answer")),
+                **{k: k in feats for k in PHASE3},
+            )
+            dropped = dropped + [
+                d for d in (r.get("dropped") or []) if d.startswith("gid:") and d not in dropped
+            ]
+            r["answer"] = answer
+            r["dropped"] = dropped or None
+            if answer:
+                r["reply"] = md
+    out = Path(args.out or str(args.file).replace(".jsonl", "-rescored.jsonl"))
+    out.write_text("".join(json.dumps(r, ensure_ascii=False) + "\n" for r in rows))
+    print(out)
 
 
 def main() -> None:
@@ -261,12 +525,40 @@ def main() -> None:
     r.add_argument("--reps", type=int, default=5)
     r.add_argument("--split", choices=("dev", "holdout"))
     r.add_argument("--ids")
+    r.add_argument(
+        "--features",
+        help="打开第二 / 三期的几件：point,tune,sketch,vision,fit,journals,steps,looks",
+    )
+    r.add_argument(
+        "--colormaps",
+        action="store_true",
+        help="打开色带这一种结构块（ai.answer_blocks.colormaps）",
+    )
     r.set_defaults(fn=run)
     p = sub.add_parser("report")
+    rs = sub.add_parser("rescore", help="规整改了之后离线重算（不调模型）")
+    rs.add_argument("file")
+    rs.add_argument("--out")
+    rs.add_argument("--colormaps", action="store_true")
+    rs.add_argument(
+        "--features", help="开着的几件：point,tune,sketch,vision,fit,journals,steps,looks,previews"
+    )
+    rs.set_defaults(fn=rescore)
     p.add_argument("file")
     p.add_argument("--plain")
+    p.add_argument(
+        "--features",
+        help="按哪几件的判据报告：point,tune,sketch,vision,fit,journals,steps,looks,previews",
+    )
     p.add_argument("--out")
     p.set_defaults(fn=report)
+    g = sub.add_parser(
+        "guard", help="每周看护：本周 report + 上周 guard → 连续两周超线的判据（不调模型）"
+    )
+    g.add_argument("report")
+    g.add_argument("--prev", help="上周 guard 的输出")
+    g.add_argument("--out")
+    g.set_defaults(fn=guard)
     a = ap.parse_args()
     a.fn(a)
 

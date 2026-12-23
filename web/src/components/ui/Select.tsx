@@ -35,6 +35,8 @@ interface SelectProps<T extends string> {
   prefix?: ReactNode
   /** 菜单相对触发器的对齐（不给 = Radix 默认居中）；行尾的小下拉用 `end` 让菜单右缘对齐触发器 */
   contentAlign?: 'start' | 'center' | 'end'
+  /** 下拉收起、焦点即将还给触发器时：紧接着要开别的浮层的，在这里 `preventDefault` 并打开（早开会被这次归还当成焦点离开而关掉） */
+  onCloseAutoFocus?: (e: Event) => void
 }
 
 /** 收起时的触发器外观：`Select` 与 `SearchSelect` 同一副 */
@@ -83,6 +85,7 @@ export function Select<T extends string>({
   triggerLabel,
   prefix,
   contentAlign,
+  onCloseAutoFocus,
 }: SelectProps<T>) {
   return (
     <RS.Root value={value} onValueChange={(v) => onChange(v as T)} disabled={disabled}>
@@ -119,6 +122,7 @@ export function Select<T extends string>({
           position="popper"
           sideOffset={6}
           align={contentAlign}
+          onCloseAutoFocus={onCloseAutoFocus}
           className={cn(
             'z-popover min-w-[var(--radix-select-trigger-width)] overflow-hidden rounded-lg',
             'bg-surface p-1 shadow-pop',

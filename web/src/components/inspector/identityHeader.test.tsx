@@ -391,6 +391,17 @@ describe('图内修改数说清是修改数（T07）', () => {
  * 标题只显示可读文本（mathtext 源码留在名称框里）。
  */
 describe('归属与可读标题', () => {
+  it('图内多选写「已选 N 个元素」，不写最后点的那一个；混选了画布标注就数对象', async () => {
+    await seed([panel, textObj], ['p1'])
+    seedExactRender(panel, manifest as never)
+    useUiStore.getState().setElementPanel('p1')
+    useUiStore.setState({ selectedGids: ['axes_0.lines_0', 'axes_0.xticklabels_1'] })
+    await mount()
+    expect(title()).toBe('已选 2 个元素')
+    expect(kind()).toBeNull()
+    await act(async () => useSelectionStore.setState({ ids: ['p1', 't1'] }))
+    expect(title()).toBe(t('count.selectedObjects', { ns: 'common', count: 3 }))
+  })
 
   it('刻度文字：面包屑是「图 / 子图 / X 轴刻度」，标题是那一个刻度', async () => {
     await seed([panel], ['p1'])

@@ -758,6 +758,9 @@ def _run(model, toolset, envelope, emit, cancel, t0, res: RunResult) -> None:
         tools = toolset.tools(envelope)
     except ValueError as exc:
         return _finish(res, False, "internal", getattr(exc, "code", "bad_target"))
+    on_demand = getattr(envelope, "on_demand", None)
+    if on_demand is not None:
+        tools = [*tools, on_demand.meta_tool()]
     by_name = {t.name: t for t in tools}
     specs = [t.spec() for t in tools]
     system = toolset.system_prompt(envelope) + "\n\n" + RECOVERY_GUIDANCE
@@ -771,6 +774,14 @@ def _run(model, toolset, envelope, emit, cancel, t0, res: RunResult) -> None:
     pause_streak = 0
 
     while True:
+        if on_demand is not None:
+            # 上一轮 `more_tools(load)` 取到的工具：从这一轮的请求起可用；已有同名的不覆盖
+            for t in on_demand.drain():
+                if t.name not in by_name:
+                    by_name[t.name] = t
+                    specs.append(t.spec())
+        if on_demand is not None:
+            deadline += on_demand.take_waited()
         if cancel.is_set():
             return _finish(res, False, "cancelled")
         if res.turns >= limits.max_turns:
@@ -790,7 +801,7 @@ def _run(model, toolset, envelope, emit, cancel, t0, res: RunResult) -> None:
             spent = max(
                 used / limits.max_total_tokens,
                 res.turns / limits.max_turns,
-                (time.monotonic() - t0) / limits.max_seconds,
+                1 - (deadline - time.monotonic()) / limits.max_seconds,
             )
             level = 2 if spent >= 0.75 else 1 if spent >= 0.5 else 0
             # 上一轮同时调了服务端搜索（还没跑）和本地工具：下一条 user 消息只能含 tool_result，提醒挪到下一轮
@@ -943,6 +954,8 @@ def _run(model, toolset, envelope, emit, cancel, t0, res: RunResult) -> None:
             if cancel.is_set():  # 每个工具调用前都查：已取消就不再写文件
                 return _finish(res, False, "cancelled")
             r = _execute(by_name, call)
+            if on_demand is not None:
+                deadline += on_demand.take_waited()
             results.append(r)
             res.changed = res.changed or r.mutated
             emit(

@@ -57,8 +57,10 @@ const isTest = (path: string) => /\.test\.tsx?$/.test(path)
 const SVG_ALLOWLIST: Record<string, number> = {
   '/src/components/ui/icons/createIcon.tsx': 1, // 图标集本体：142 个图标都从这一个 <svg> 出来
   '/src/canvas/ShapeView.tsx': 1, // 画布形状本体
+  '/src/components/inspector/ElementSample.tsx': 1, // 元素小样张：按用户图里这个元素此刻的字体 / 颜色 / 线型 / 标记画出来，演的是用户的样式，不是图标
   '/src/components/changePlan/PlotSketch.tsx': 2, // 修改方案生成中的坐标纸与「正在作图」小画（坐标轴 + 测量点 + 衰减振荡曲线，演的是「一张科研图正在被画」）
   '/src/components/datastudio/DataSelectionPanel.tsx': 1, // 多选数据右栏的合并示意小图（几组各一色叠进同一副坐标轴，演的是「合并 = 画进同一张图」，不是图标）
+  '/src/components/changePlan/answerSketches.tsx': 3, // 改图助手回答里的示意图（ADR 0245）：SD 与 SEM 的误差棒对照、线性轴与对数轴的曲线对照、方案行左侧的小示意（显著性 / 图例位置 / 误差表示，第三期）；预画模板，不是图标
   '/src/components/hints/scenes.tsx': 2, // 提示动画里的迷你样本图（坐标轴 + 曲线，演的是「一张 matplotlib 图」被拖 / 被裁；另一张两条曲线的，演图内多选，ADR 0177）
   '/src/vendor/stageshow/cursor.tsx': 1, // 提示动画里的光标（圆点 / 箭头样式；vendored，ADR 0177）
   '/src/vendor/stageshow/cursors.tsx': 8, // 提示动画里的 macOS 光标图形（箭头 / 手 / 抓 / 四向缩放等 8 种；演的是鼠标本身，vendored）
@@ -115,11 +117,16 @@ const SVG_ALLOWLIST: Record<string, number> = {
  * 图标 margin-top 微调的豁免表：路径 → 允许的个数。每一条都得说清「为什么 IconSlot 不够」
  * （例如图标本来就不在文字行里，而是对着一个非文字的块）。目前没有。
  */
-const NUDGE_ALLOWLIST: Record<string, number> = {}
+const NUDGE_ALLOWLIST: Record<string, number> = {
+  '/src/components/ui/RichTextField.tsx': 1, // 富文本框里的行内代号片（20px 高的等宽文字片，不是图标也不是记号）：它自己就是行内内容，没有可对的首行槽
+}
 
 /** 图标（或图标式加载器）身上不许出现的 margin-top 微调：mt-px / mt-0.5 / mt-1 / mt-1.5 / mt-[Npx] */
 const ICON_NUDGE = /(^|\s)-?mt-(px|0\.5|1|1\.5|\[-?[\d.]+px\])(?=\s|$)/
-const ICON_LIKE_TAGS = new Set(['Icon', 'Spinner'])
+/** 图标之外、同样对着首行文字摆的记号：复选框 / 单选 / 待办与批注记号（以及投稿检查的状态图标） */
+const ICON_LIKE_TAGS = new Set(['Icon', 'Spinner', 'Checkbox', 'Radio', 'TodoMark', 'ReviewMark', 'StateMark', 'Mark'])
+/** 手搓的图标槽（定尺寸的居中盒子）：不管里面是什么，都不许靠 margin-top 往下挪 */
+const isIconBox = (classes: string) => /(^|\s)shrink-0(\s|$)/.test(classes) && /(^|\s)justify-center(\s|$)/.test(classes)
 
 function stringsIn(n: ts.Node, out: string[] = []): string[] {
   if (ts.isStringLiteral(n) || ts.isNoSubstitutionTemplateLiteral(n)) out.push(n.text)
@@ -225,8 +232,11 @@ export function audit(path: string, src: string): Finding[] {
         if (
           name === 'className' &&
           attr.initializer &&
-          (iconLocals.has(tag) || ICON_LIKE_TAGS.has(tag)) &&
-          stringsIn(attr.initializer).some((x) => ICON_NUDGE.test(x))
+          stringsIn(attr.initializer).some((x) => ICON_NUDGE.test(x)) &&
+          (iconLocals.has(tag) ||
+            ICON_LIKE_TAGS.has(tag) ||
+            /\.Icon$/.test(tag) ||
+            isIconBox(stringsIn(attr.initializer).join(' ')))
         ) {
           out.push({ kind: 'icon-nudge', line: lineOf(attr), detail: `<${tag} className=…mt-*>` })
         }
@@ -476,6 +486,15 @@ describe('自检：判据认得出每一种违规（不是空门禁）', () => {
     expect(kinds(head + 'const a = <Check className="shrink-0 text-ink-3" />')).not.toContain('icon-nudge')
     expect(kinds('const a = <p className="mt-0.5" />')).not.toContain('icon-nudge')
     expect(kinds('const a = <IconSlot><Check /></IconSlot>')).not.toContain('icon-nudge')
+    // 首行记号与手搓的图标槽同样抓：复选框 / 单选 / 待办记号、`st.Icon` 这类间接图标
+    for (const tag of ['Checkbox', 'Radio', 'TodoMark', 'ReviewMark', 'StateMark']) {
+      expect(kinds(`const a = <${tag} className="mt-0.5" />`), tag).toContain('icon-nudge')
+    }
+    expect(kinds("const a = <st.Icon className={cn('mt-[2px] shrink-0', c)} />")).toContain('icon-nudge')
+    expect(kinds('const a = <span className="mt-0.5 flex h-4 w-4 shrink-0 items-center justify-center" />')).toContain(
+      'icon-nudge',
+    )
+    expect(kinds('const a = <label className="mt-0.5 flex items-start gap-2" />')).not.toContain('icon-nudge')
   })
 
   it('原生 summary', () => {

@@ -371,12 +371,11 @@ test('C：排版里选单栏页宽 + 出版规范 → 导出检查摘要 → 定
   expect(singleMm).toBeGreaterThan(0)
   await expect(inspector.locator('[data-page-size-row] input').first()).toHaveValue(String(singleMm))
 
-  // 空画布：没有可查的内容，摘要是「按规范未发现问题」+ 覆盖说明；规范下拉在，且至少有一套可选
+  // 空画布：没有可查的内容，摘要是「未发现问题」（规范与覆盖说明在悬停里）；规范下拉在，且至少有一套可选
   await page.keyboard.press('ControlOrMeta+e')
   const dialog = page.getByRole('dialog')
   await expect(dialog).toBeVisible()
   await expect(dialog.locator('[data-export-check-ok]')).toBeVisible({ timeout: 60_000 })
-  await expect(dialog.locator('[data-export-check-coverage]')).toBeVisible()
   const profile = dialog.locator('[data-export-group="checks"]').getByRole('combobox')
   await expect(profile).toHaveCount(1)
   await profile.click()
@@ -403,11 +402,11 @@ test('C：排版里选单栏页宽 + 出版规范 → 导出检查摘要 → 定
   await expect(dialog.locator('[data-count-chip="warn"]')).toHaveCount(1, { timeout: 60_000 })
   await expect(dialog.locator('[data-count-chip="danger"]')).toHaveCount(0)
   await expect(dialog.locator('[data-export-check-ok]')).toHaveCount(0)
-  // 没有逐条阻断清单、没有警告句：芯片 + 「在问题面板中查看」；导出照样可点
+  // 没有逐条阻断清单、没有警告句：芯片 + 「查看」；导出照样可点
   await expect(dialog.locator('[data-blocking-issue]')).toHaveCount(0)
   await expect(dialog.locator('[data-export-start]')).toBeEnabled()
   // 去问题面板：对话框让开，左栏切到问题面板
-  await dialog.getByRole('button', { name: /在问题面板中查看|problems panel/i }).click()
+  await dialog.locator('[data-export-open-problems]').click()
   await expect(dialog).toHaveCount(0)
 
   // 导出（不用确认任何东西）：按画布导出，请求里的页宽就是规范的单栏宽，落盘位图像素与之一致

@@ -72,12 +72,25 @@
 
 ## 四个档位
 
+**当前耐久资格**由 [`_lab-qualification.yml`](../../.github/workflows/_lab-qualification.yml) 按输入档位执行。
+`main` 跑 100 轮，`nightly` 跑 500 轮。`weekly` 和 `release` 都跑 **1,000 轮**，
+另加至少 **8 小时**连续浏览器混合测试。同一作业内的两段都要成功，单独后端通过不能取得完整资格。
+具体派发方式看 [实验室入口](../../.github/workflows/lab-ci.yml) 与 [发行入口](../../.github/workflows/release.yml)。
+有资格定义也要有可用的受信执行机和实际成功的报告。手动派发、托管机短测和等待分配执行机均不能替代长测。
+
+### 原始档位表
+
+这张表保留供核对历史报告。表内的 800 轮和目标时长沿用旧口径，新报告按上面的耐久资格判定。
+
 | 档位 | 触发 | 内容 | 目标墙钟 |
 |---|---|---|---|
-| `main` | push 到 main | 常规套件 + slow + 小 golden + 100 轮 soak + 基础泄漏 + **CompatBench（must+expected，无保真度）** | ≤ 15~20 min |
-| `nightly` | 每日 19:00 UTC | 上面全部 + 前端/Rust + 完整 golden + 视觉回归 + 500 轮 soak + benchmark + **CompatBench 全量（保真度 + 浏览器对拍）** | ≤ 30~45 min |
+| `main` | 手动派发 | 常规套件 + slow + 小 golden + 100 轮 soak + 基础泄漏 + **CompatBench（must+expected，无保真度）** | ≤ 15~20 min |
+| `nightly` | 手动派发 | 上面全部 + 前端/Rust + 完整 golden + 视觉回归 + 500 轮 soak + benchmark + **CompatBench 全量（保真度 + 浏览器对拍）** | ≤ 30~45 min |
 | `release` | 打 tag / 演练 dispatch（`release.yml::dispatch_lab` 派发） | 候选包验收（取第一段 run 的 `dist`） + slow + 升级 + 完整 golden + 800 轮 soak + 性能（不写基线） + **CompatBench `--gate release`**；不跑前端/Rust（合并组已逐条跑过，`tests/test_lab_release_skips_frontend.py` 看护） | — |
-| `weekly` | 周日 20:00 UTC | 上面全部 + mutation | — |
+| `weekly` | 手动派发 | 上面全部 + mutation | — |
+
+**2026-12-20 起只有 `release` 档自动触发。** 常驻 Lab 机器已停用；普通 CI 没有的六项（slow、操作序列、打包与
+升级、golden、CompatBench 全量、500 轮 soak）改由 `nightly.yml::lab-checks` 每晚在托管机上跑。
 
 PR / 常规 CI（`ci.yml`）另跑 **CompatBench 的 smoke 子集**（`--gate pr`，
 2~4 分钟）——nightly 那份 150 case × 多运行时的东西绝不塞进每个 PR。
@@ -313,6 +326,39 @@ CI 绝不自动更新、`CI=true` 时 `--update-baseline` 被硬拒、任何更�
 
 产出 `soak-metrics.json`，含逐轮的 iteration / rss / fds / processes / latency。
 
+### 浏览器混合耐久测试 `browser_soak.py`
+
+`weekly` 和 `release` 档的 `qualify` 在常规检查通过后，从同一 SHA 的干净副本构建带测试入口的前端。
+只在独立测试进程中挂本地路由，沿用应用认证和常规渲染路径。Chromium 不接调试器。
+这个作业测 Linux 源码版在浏览器中的表现。安装包、原生窗口、拖拽和显示器的实测仍需单独验收。
+
+预热 8 轮后，每 4 分钟完成一轮，连续 120 轮。每轮在真实输入框改标题字号 10 次，
+检查图形语义、曲线、实际渲染请求和更新后的画面，再开关图形、保存项目、注入绘图进程退出、
+检查恢复结果与对照图一致，最后切到另一个项目核对上次保存的编辑。缺轮、时钟不足 8 小时、
+资源采样缺口、检查点进程数量越界、残留进程和证据版本不符都阻断资格验证。
+
+每个计入成绩的轮次都在保存后故障注入前、切换并稳定后、轮末读回两个项目。
+最后一个项目重开后再核对一次，浏览器与服务退出后由父进程独立核对一次，共 362 次。
+按项目清单中的文档 ID 找自动保存副本，排除各自的保存时间后与项目文件完整比对，
+核对标题字号、当前画布、面板、编辑哈希、PDF 与 SVG 快照，并与页面显示的引用交叉检查。
+切换和退出期间两个项目都必须保持一致，编辑期间另一个项目也不能变化。
+这能发现文件缺失、错配或损坏，图形本身的视觉正确性还需用图像对照验证。
+
+- 从派发输入到画布标题首次可见变化的 P95 上限为 50 ms，到精确图后下一帧的上限为 300 ms。
+  前后各 100 次操作分别计算 P95，比较前述两项、精确图、HTTP 和每次编辑的最大帧间隔，退化上限 10%。
+  这里用动画帧回调核对 DOM，长任务另记，不能据此推算拖拽帧率或屏幕扫描时刻。
+- 每轮末尾取 60 秒的稳定窗口，按轮取中位数。前后各 10 轮再取中位数，比较总 RSS、总 PSS、
+  宿主、应用子进程和浏览器各自的 PSS，以及文件描述符、线程和进程数，增长上限 10%。
+  PSS 每连续 10 轮取一组中位数，12 组始终递增同样失败。
+- 第一阶段 180 分钟内完成，整个作业上限 750 分钟。连续测试分两步等待，测试进程和时钟贯穿两步。第一步单独结束不能取得资格。
+  收尾时检查进程退出码、受测 SHA、运行编号、重试次数和档位，并重读事件和资源记录。
+  父进程退出检查记录中保留本次运行标识、清理结果和资源记录摘要。两份文件的哈希和重算结果
+  都必须与报告相符。它们用于发现缺失或串用，无法防范有权改写全部证据的进程。
+  短测 `--smoke` 只检查接线，不能取得资格。
+  作业退出或取消时按本轮独立目录请求停止，上传 `browser-soak-*` 中的报告和两份逐次记录。
+- GitHub 托管的 bundled 版本矩阵还会做两轮浏览器短测，检查编辑、恢复与保存，留存 `browser-recovery-*`。
+  只把短测的错误作为日常回归信号，报告中的 `qualified` 始终为假。执行机与回收边界见[受信 runner](self-hosted-runner.md#10-release-档的按需竞价机)。
+
 ### 性能回归 `benchmark.py`
 
 **测量本身复用 `scripts/bench_render.py`**——那份脚本已经解决过「怎么量才有
@@ -394,8 +440,9 @@ ci-infra lab-qualification.yml
       ├── 候选包验收（**下载第一段 build 的同一份 dist**）
       ├── slow 用例 / 升级 N-1 → 候选 / 完整 golden + 视觉回归
       ├── **CompatBench 全量（--gate release：任何 product_bug 都红）**
-      ├── 800 轮 soak + 泄漏检测
-      └── 性能回归（不写基线）
+      ├── 1,000 轮 soak + 稳定性与泄漏检测
+      ├── 性能回归（不写基线）
+      └── 浏览器耐久验证（同一受信作业、同一提交、独立目录，连续 8 小时）
     report（GitHub 托管）——给 SHA 打 commit status `lab/release`；
       **release 且绿** → gh workflow run release-publish.yml -R Tavotto/Tavotto -r main
                           -f sha -f source_run_id -f lab_run_id=<本 run> -f publish -f ack_open_blockers -f pypi_target
@@ -446,7 +493,7 @@ lab 侧只有 `contents: read`；签发能力（Release 写权限、PyPI OIDC、
 版本，就是没有这道门的代价。
 
 切两段之后 ack 随载荷经 ci-infra 原样传回第二段，`trust2` 对着**此刻** open 的
-清单再跑一次同一个脚本：lab 跑的那一两个小时里新开的 blocker 会让第二段停在
+清单再跑一次同一个脚本：lab 验证期间新开的 blocker 会让第二段停在
 trust2，而不是无声发出去。第二段**不新增签字入口**——要签新 blocker，从第一段
 用 `workflow_dispatch(ref=<同一 SHA>, ack_open_blockers=…)` 重来。
 
@@ -508,6 +555,7 @@ macOS 的同等验证（`.app.tar.gz` 通道）尚未自动化——后做，见
 | `reports/upgrade.json` | N-1 tag、逐条升级核对 |
 | `reports/visual.json` + `visual/*.png` | 每张的三个指标 + baseline/candidate/diff |
 | `reports/soak.json` / `soak-metrics.json` | 逐轮资源时间序列、孤儿清单 |
+| `browser-soak-*` 产物 | `report.json`、`events.jsonl`、`resources.jsonl`，`weekly` 与 `release` 档 |
 | `reports/benchmark.json` | 逐指标对比、基线元数据、环境状态 |
 | `reports/mutation.json` | 各类计数与 survived 清单 |
 

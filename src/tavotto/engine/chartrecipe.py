@@ -17,10 +17,14 @@ gid 只从 `chartmanifest.render_scaffold` 的 `roles[...]["primary_gid"]` 取�
 
 from __future__ import annotations
 
+import math
+
 from . import (
     ai_data_figure as adf,
     ai_data_recipe as recipe_mod,
     ai_data_template as template_mod,
+    chartbars,
+    chartmodel,
     figureverify,
 )
 
@@ -53,11 +57,22 @@ def recipe_from_model(
     多 x 列都不反推——调用方要把 None 记成 unchecked，不能当成合格。
     """
     series = [sr for sr in model.get("series") or [] if isinstance(sr, dict)]
-    if not series or any(sr.get("kind") == "image" for sr in series):
+    if any("y_stack" in ax for ax in model.get("axes", [])):
+        return None
+    if not series or any(
+        sr.get("kind") == "image"
+        or sr.get("y_offset")
+        or "indexed_stack" in sr
+        or "notched_box" in sr
+        or "quartile_box" in sr
+        or "stroke_scale" in sr
+        or "sample_means" in sr
+        for sr in series
+    ):
         return None
     kinds = {sr.get("kind") for sr in series}
     xs = {sr.get("x") for sr in series}
-    if len(kinds) != 1 or len(xs) != 1:
+    if len(kinds) != 1 or len(xs) != 1 or len(model.get("axes") or []) > 1:
         return None
     kind = next(iter(kinds))
     mark = _KIND_MARK.get(kind)
@@ -127,13 +142,21 @@ def chart_fingerprints(model: dict, roles: dict) -> list[dict]:
     不产出（误差棒 cap 线段父进程复现不了）。
     """
     out: list[dict] = []
-    axes = (model.get("axes") or [{}])[0]
-    categorical = axes.get("kind") == "categorical"
-    categories = axes.get("categories") or []
+    axes_by_id = {ax["id"]: ax for ax in model["axes"]}
     dataset = model.get("dataset") or {}
     columns = dataset.get("columns") or {}
     grids = dataset.get("grids") or {}
+    series_by_id = {sr["id"]: sr for sr in model.get("series", [])}
+    baselines = {
+        sr["id"]: bottom
+        for groups in chartbars.indexed_clusters(model.get("series", []), axes_by_id).values()
+        for stack in groups.values()
+        for sr, bottom in chartbars.stack_baselines(stack, columns, len(columns[stack[0]["x"]]))
+    }
     for sr in model.get("series") or []:
+        axes = axes_by_id[sr["axes"]]
+        categorical = axes.get("kind") == "categorical"
+        categories = axes.get("categories") or []
         kind = sr.get("kind")
         if kind == "errorbar":
             continue
@@ -145,15 +168,68 @@ def chart_fingerprints(model: dict, roles: dict) -> list[dict]:
             grid = grids.get(sr.get("grid", ""))
             if not isinstance(grid, dict) or not grid.get("values"):
                 raise ValueError(f"series {sr.get('id')!r} references unknown grid")
-            rows = grid["values"]
-            flat = [float(value) for row in rows for value in row]
+            rows = chartmodel.grid_values(grid)
+            flat = [
+                float(value)
+                if value is not None and value != sr.get("image_spec", {}).get("masked_value")
+                else float("nan")
+                for row in rows
+                for value in row
+            ]
             shape = (len(rows), len(rows[0]))
+            spec = sr.get("image_spec", {})
+            if (
+                "cell_groups" in spec
+                or "cell_gaps" in spec
+                or "sector_column" in axes.get("polar", {})
+            ):
+                from .chartcells import visible_indices
+
+                triangle = spec.get("cell_groups", {}).get("triangle")
+                if triangle:
+                    flat = [flat[i] for i in visible_indices(*shape, triangle)]
+                shape = (len(flat),)
             part = "array"
+        elif kind == "contour":
+            coords = [columns[key] for key in (sr["x"], sr["y"], sr["contour_scale"]["column"])]
+            flat = [v for row in zip(*coords, strict=True) for v in row]
+            part, shape = "xyz", (len(coords[0]), 3)
+        elif "vectors" in sr.get("stroke_scale", {}):
+            scale = sr["stroke_scale"]
+            for part, key in (
+                ("array", scale["column"]),
+                ("direction", scale["vectors"]["direction"]),
+                ("magnitude", scale["vectors"]["magnitude"]),
+            ):
+                values = columns[key]
+                out.append(
+                    dict(
+                        label=sr["id"],
+                        gid=gid,
+                        part=part,
+                        digest=adf.digest(values, (len(values),)),
+                    )
+                )
+            xy = list(zip(*chartmodel.series_coordinates(sr, columns, axes), strict=True))
+            flat = [v for point in xy for v in point]
+            shape = (len(xy), 2)
+            part = "offsets"
+        elif "stroke_scale" in sr:
+            values = columns[sr["stroke_scale"]["column"]][:-1]
+            out.append(
+                {
+                    "label": str(sr["id"]),
+                    "gid": gid,
+                    "part": "array",
+                    "digest": adf.digest(values, (len(values),)),
+                }
+            )
+            xy = list(zip(*chartmodel.series_coordinates(sr, columns, axes), strict=True))
+            flat = [v for segment in zip(xy, xy[1:]) for point in segment for v in point]
+            shape = (len(flat) // 2, 2)
+            part = "paths"
         elif kind in ("line", "scatter"):
-            xs = columns.get(sr.get("x"))
-            ys = columns.get(sr.get("y"))
-            if xs is None or ys is None:
-                raise ValueError(f"series {sr.get('id')!r} references unknown columns")
+            xs, ys = chartmodel.series_coordinates(sr, columns, axes)
             if categorical:
                 xs = list(range(len(categories)))
             if len(xs) != len(ys):
@@ -161,11 +237,88 @@ def chart_fingerprints(model: dict, roles: dict) -> list[dict]:
             flat = [value for x, y in zip(xs, ys) for value in (float(x), float(y))]
             shape = (len(ys), 2)
             part = "xy"
+        elif kind == "pie":
+            from . import chartsectors
+
+            groups = (group for ring in chartsectors.partition_rows(sr, columns) for group in ring)
+            for (path, rows), member in zip(
+                groups, role.get("data_gids", role["gids"]), strict=True
+            ):
+                category = path[-1]
+                flat = [value for row in rows for value in row]
+                out.append(
+                    dict(
+                        label=category,
+                        gid=member,
+                        part="rows",
+                        digest=adf.digest(flat, (len(rows), 2)),
+                    )
+                )
+            continue
+        elif kind == "region":
+            from . import chartregions
+
+            flat = [
+                value
+                for path in chartregions.paths(
+                    sr,
+                    columns,
+                    source=series_by_id.get(sr.get("region", {}).get("source")),
+                )
+                for point in path
+                for value in point
+            ]
+            shape = (len(flat) // 2, 2)
+            part = "paths"
+        elif kind == "band" and "missing_rows" in sr:
+            from itertools import groupby
+
+            xs, upper, lower = chartmodel.interval_coordinates(sr, columns, axes)
+            vertices = []
+            for valid, rows in groupby(
+                zip(xs, upper, lower, strict=True), lambda row: all(map(math.isfinite, row))
+            ):
+                if valid:
+                    run = list(rows)
+                    edge = [(x, b) for x, _, b in run]
+                    vertices.extend(
+                        [edge[0], *((x, a) for x, a, _ in run), edge[-1], *reversed(edge), edge[0]]
+                    )
+            flat = [value for point in vertices for value in point]
+            shape = (len(vertices), 2)
+            part = "paths"
+        elif kind == "band":
+            # fill_between forms a closed polygon in data coordinates, including
+            # both end caps. Compare the actual collection paths by ownership gid.
+            if "histogram_normal" in sr:
+                xs, ys = chartmodel.series_coordinates(sr, columns, axes)
+            else:
+                xs = list(range(len(categories))) if categorical else columns[sr["x"]]
+                ys = columns[sr["y"]]
+            first = list(zip(xs, ys))
+            other = [0] * len(xs) if "histogram_normal" in sr else columns[sr["y2"]]
+            second = list(zip(xs, other))
+            vertices = [second[0], *first, second[-1], *reversed(second), second[0]]
+            flat = [float(value) for xy in vertices for value in xy]
+            shape = (len(vertices), 2)
+            part = "paths"
         elif kind == "bar":
-            ys = columns.get(sr.get("y"))
+            ys = columns.get(sr.get("x" if sr.get("orientation") == "horizontal" else "y"))
             if ys is None:
                 raise ValueError(f"series {sr.get('id')!r} references unknown column")
-            flat = [value for y in ys for value in (0.0, float(y))]
+            starts = columns[sr["baseline_column"]] if "baseline_column" in sr else [0.0] * len(ys)
+            if sr["id"] in baselines:
+                flat = [
+                    value
+                    for base, height in zip(baselines[sr["id"]], ys, strict=True)
+                    for value in (base, math.nan if height == "" else height)
+                ]
+            else:
+                flat = [
+                    value
+                    for start, end in zip(starts, ys, strict=True)
+                    for value in (float(start), float(end - start))
+                ]
             shape = (len(ys), 2)
             part = "bars"
         else:

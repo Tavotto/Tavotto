@@ -1,7 +1,7 @@
 import { artifactValidationIssue, ArtifactValidationError, adoptionGuardOf } from '@/lib/artifactValidation'
 import { engineErrorMsg } from '@/lib/api'
 import { figureOriginFor } from '@/lib/figureSnapshot'
-import { captureProjectEpoch, type ProjectEpochGuard } from '@/lib/projectEpoch'
+import { captureProjectEpoch } from '@/lib/projectEpoch'
 /**
  * 引擎渲染的**调度器**：把「什么时候麻烦 matplotlib」这件事从 React 里拿出来。
  *
@@ -13,9 +13,22 @@ import { captureProjectEpoch, type ProjectEpochGuard } from '@/lib/projectEpoch'
  * 两节点环换成三节点环）。`hooks/useEngineSync` 只剩订阅与生命周期装配。
  */
 import { useDocumentStore } from '@/store/documentStore'
-import { hasRenderVariant, panelRender, renderEpoch, renderKeyOf, renderRequestIdentity, useRenderStore, type PanelRender } from '@/store/renderStore'
-import type { PanelChartState, PanelObject } from '@/types/document'
+import { hasRenderVariant, panelRender, renderEpoch, renderKeyOf, renderRequestIdentity, useRenderStore } from '@/store/renderStore'
+import type { CanvasObject, PanelChartState, PanelObject } from '@/types/document'
 import type { RenderPurpose } from '@/lib/renderPurpose'
+import { cancelPreviewTasks, cancelScheduledRender, deferPreview, previewGroup, sendVariant } from './previewQueue'
+
+export { cancelScheduledRender, hasScheduledRender } from './previewQueue'
+
+/** 当前画布的权威是 doc；canvases 中当前页的镜像可能仍是上一次保存时的值。 */
+export function renderCanvases(active?: readonly CanvasObject[]): readonly (readonly CanvasObject[])[] {
+  const { doc, canvases, activeCanvasId } = useDocumentStore.getState()
+  return [active ?? doc.objects, ...canvases.filter(c => c.id !== activeCanvasId).map(c => c.objects)]
+}
+
+function isLiveRenderVariant(fileId: string, key: string): boolean {
+  return renderCanvases().some(objects => hasRenderVariant(objects, fileId, key))
+}
 
 /** 文字/数值输入合并成一次渲染的窗口；颜色、开关、拖动结束走 immediate */
 export const DEBOUNCE_MS = 300
@@ -27,63 +40,6 @@ export const DEBOUNCE_MS = 300
  * 定稿（immediate / flushRender）永远用默认 dpi。
  */
 export const INTERACTIVE_PREVIEW_DPI = 100
-
-/**
- * 防抖计时器按**面板**索引，不按变体：连着改同一个值会走出一串变体键，
- * 按变体存的话每个中间值都会在 300ms 后各渲染一次（打十个字 = 十次渲染）。
- * 也不能按文件——同文件的两个副本各调各的，互相取消就会有一个永远渲染不出来。
- */
-const timers = new Map<string, number>()
-/** 面板 → 它的文件：「停止」要按文件取消该文件各面板已排的防抖计时器 */
-const timerFiles = new Map<string, string>()
-
-// workerd 会把同一 stem 排队中的 render 合并成最后一条（ADR 0004）。
-// 画布上不同副本却都要拿到自己的 SVG + manifest。按文件轮流发送，等候位按完整
-// 变体键去重；不同文件之间、独立的 chart 操作之间不互等。
-type RenderJob = { reservation: PanelRender; loadSeq: number; send: () => Promise<void> }
-const sending = new Map<string, { owner: ProjectEpochGuard; active: string; waiting: Map<string, RenderJob> }>()
-
-function liveVariant(fileId: string, key: string) {
-  return hasRenderVariant(useDocumentStore.getState().doc.objects, fileId, key)
-}
-
-async function sendVariant(fileId: string, key: string, owner: ProjectEpochGuard, job: RenderJob) {
-  const current = sending.get(fileId)
-  if (current?.owner.still()) {
-    // 同键的定稿仍交给 renderStore 的 busy/queued 合并，第一次调用等到整条链完成。
-    if (key === current.active) return job.send()
-    const { byKey } = useRenderStore.getState()
-    for (const [k, old] of current.waiting) if (old.reservation !== byKey[k]) current.waiting.delete(k)
-    // 同一面板连续拖动：旧值已经没人用时，立即送出新值，让 worker 合并过时请求。
-    if (current.waiting.size || liveVariant(fileId, current.active)) {
-      current.waiting.set(key, job)
-      return
-    }
-  }
-  const first = job.send()
-  if (useRenderStore.getState().byKey[key]?.status !== 'rendering') return first
-  const queue = { owner, active: key, waiting: new Map<string, RenderJob>() }
-  sending.set(fileId, queue)
-  try {
-    await first
-    for (const [nextKey, next] of queue.waiting) {
-      if (!owner.still() || sending.get(fileId) !== queue) break
-      queue.waiting.delete(nextKey)
-      const store = useRenderStore.getState()
-      // 占位已被撤销或替换（源失效、重建、prune 等），旧请求不能再发。
-      if (store.byKey[nextKey] !== next.reservation || store.stopped[fileId]) continue
-      // 等待期间副本可能被改动、删除或切到别的画布。只要仍有任一个副本用这一版就要画。
-      if (next.loadSeq !== useDocumentStore.getState().loadSeq || !liveVariant(fileId, nextKey)) {
-        store.patch(nextKey, { wantPatches: null })
-        continue
-      }
-      queue.active = nextKey
-      await next.send()
-    }
-  } finally {
-    if (sending.get(fileId) === queue) sending.delete(fileId)
-  }
-}
 
 /** 该面板的图里有没有位图元素（imshow / 图片）——降质预览只对它们有收益 */
 function hasImageElement(panel: PanelObject): boolean {
@@ -111,27 +67,14 @@ export type RenderPolicy = 'immediate' | 'defer' | 'none'
 const policyOf = (p: boolean | RenderPolicy | undefined): RenderPolicy =>
   p === true ? 'immediate' : p === false || p == null ? 'defer' : p
 
-/** 取消该面板挂起的防抖渲染（占位的 wantPatches 不动——那是同步器的跳过判据）。 */
-export function cancelScheduledRender(panelId: string): void {
-  window.clearTimeout(timers.get(panelId))
-  timers.delete(panelId)
-  timerFiles.delete(panelId)
-}
-
 /**
  * 用户点「停止」：先撤掉这个文件各面板已排的防抖渲染，再停构建（`renderStore.stopBuild`）。
  * 只停 store 的话，停止之后到点的计时器会调 `render()`、清掉「已停止」并把脚本重新跑起来。
  * 占位的 wantPatches 不动——同步器据此不会替用户重发。调度 / 取消归本模块，所以入口放在这里。
  */
 export function stopBuildOf(fileId: string): void {
-  for (const [panelId, file] of [...timerFiles]) if (file === fileId) cancelScheduledRender(panelId)
-  sending.delete(fileId)
+  cancelPreviewTasks(fileId)
   useRenderStore.getState().stopBuild(fileId)
-}
-
-/** 有没有面板还挂着防抖计时器（测试与诊断用；产品路径不读它）。 */
-export function hasScheduledRender(panelId: string): boolean {
-  return timers.has(panelId)
 }
 
 /**
@@ -145,12 +88,19 @@ export function requestRender(
   purpose: RenderPurpose = 'foreground',
 ) {
   const policy = policyOf(immediate)
-  const store = useRenderStore.getState()
   const key = renderKeyOf(panel)
+  const store = useRenderStore.getState()
   const origin = figureOriginFor(panel)
   const guard = origin === undefined ? adoptionGuardOf(panel) : undefined
   const want = renderRequestIdentity(panel.overrides, panel.chart, panel.chartSource, origin, panel.chartFrame?.renderProfile)
-  cancelScheduledRender(panel.id)
+  const cancelled = cancelScheduledRender(panel.id, policy === 'immediate' ? key : undefined)
+  // 防抖按面板取消，结果却按变体共享。另一个副本仍需旧版时让它能重新排期。
+  if (cancelled && cancelled.key !== key) {
+    const previous = store.byKey[cancelled.key]
+    if (previous && previous.status !== 'rendering' && !store.stopped[cancelled.fileId]) {
+      store.patch(cancelled.key, { wantPatches: null })
+    }
+  }
   const issue = origin === undefined ? artifactValidationIssue(panel) : null
   if (issue) {
     store.patch(key, { fileId: panel.fileId, status: 'error', code: 'artifact_source_unavailable',
@@ -175,20 +125,27 @@ export function requestRender(
   // 计算图表的坐标合同随面板走（/1 面板 undefined，身份与请求形状不变）
   const renderProfile = panel.chartFrame?.renderProfile
   // 项目代际在**排渲染这一刻**取：防抖窗口里切了项目的话，到点那一次整个作废
-  const epoch = renderEpoch()
   const owner = captureProjectEpoch(renderEpoch)
   const loadSeq = useDocumentStore.getState().loadSeq
   const reservation = store.get(key)
   const render = store.render
+  const ticket = { key, fileId, panelId: panel.id }
+  const live = () => isLiveRenderVariant(fileId, key)
+  const epoch = {
+    epoch: renderEpoch(),
+    sameDocument: () => loadSeq === useDocumentStore.getState().loadSeq,
+    live: live() ? live : undefined,
+    hasFile: () => renderCanvases().some(objects => objects.some(o => o.type === 'panel' && o.fileId === fileId)),
+  }
+  const release = () => {
+    const state = useRenderStore.getState()
+    if (state.byKey[key] === reservation && !state.stopped[fileId]) state.patch(key, { wantPatches: null })
+  }
+  const wanted = () => epoch.sameDocument() && (epoch.live?.() ?? true)
   const fire = () => {
-    timers.delete(panel.id)
-    timerFiles.delete(panel.id)
     if (!owner.still()) return
+    if (!wanted()) return release()
     const entry = useRenderStore.getState().byKey[key]
-    if (loadSeq !== useDocumentStore.getState().loadSeq) {
-      if (entry === reservation) useRenderStore.getState().patch(key, { wantPatches: null })
-      return
-    }
     if (!entry || (entry !== reservation && entry.code === 'artifact_source_unavailable')) return
     // 前台请求的调用形状一字不变（只有邻居补渲染多一个实参）
     const send = () => (origin !== undefined
@@ -200,14 +157,21 @@ export function requestRender(
       : purpose === 'foreground'
       ? render(fileId, patches, dpi, policy, epoch, guard)
       : render(fileId, patches, dpi, policy, epoch, guard, purpose))
-    if (chart) void send()
-    else void sendVariant(fileId, key, owner, { reservation: entry, loadSeq, send })
+    // 同一脚本按文件轮转；计算图表独立执行，但同一面板也只需最新一版。
+    void sendVariant(previewGroup(fileId, chart ? panel.id : undefined), {
+      ...ticket, owner, purpose, release, loadSeq,
+      needed: () => {
+        const state = useRenderStore.getState()
+        return state.byKey[key] === entry && !state.stopped[fileId] && wanted()
+      },
+      send: () => {
+        const pending = send()
+        if (useRenderStore.getState().byKey[key]?.status === 'rendering') return pending
+      },
+    })
   }
   if (policy === 'immediate') fire()
-  else {
-    timers.set(panel.id, window.setTimeout(fire, DEBOUNCE_MS))
-    timerFiles.set(panel.id, panel.fileId)
-  }
+  else deferPreview(ticket, fire, DEBOUNCE_MS)
 }
 
 /**

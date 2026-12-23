@@ -277,6 +277,20 @@ describe('没选图时说的话：进从数据出图', () => {
     expect(q('[data-ai-data-chat-item="handoff"]')).not.toBeNull()
   })
 
+  it('AI 一次问几件事（ADR 0245 第三期）：画「先问清」表单，点「确定」把选好的值拼成一句回答', async () => {
+    const fields = [{ label: '文件', options: ['a.csv', 'b.csv'], initial: 'b.csv' }, { label: '误差', options: ['SD', 'SEM'], initial: 'SD' }]
+    start.mockResolvedValue(session({ state: 'asking', items: [{ kind: 'user', text: '画一下' }, { kind: 'ai', text: '先定两件事', options: [], fields }] }))
+    reply.mockResolvedValue(HANDOFF)
+    await mount(true)
+    await type('画一下')
+    await send()
+    expect(host.querySelectorAll('[data-ai-data-chat-form] [data-answer-field]').length).toBe(2)
+    expect(q('[data-ai-data-chat-option]')).toBeNull()
+    await act(async () => q<HTMLButtonElement>('[data-ai-data-chat-form] [data-answer-submit]')!.click())
+    await flush()
+    expect(reply).toHaveBeenCalledWith('abcdef123456', expect.objectContaining({ text: '文件：b.csv；误差：SD' }), 'pa')
+  })
+
   it('失败按闭集码出一句话；订阅登录时隐私说明换成订阅那一句', async () => {
     start.mockResolvedValue(session({ state: 'failed', reason: 'quota', connection: 'cli' }))
     await mount(true)
@@ -298,6 +312,9 @@ describe('@ 选数据文件', () => {
     await type('比较 @pa')
     expect(opts()).toEqual(['data/patch_clamp.csv'])
     await type('比较 @')
+    // 浮在输入框上方：从下沿展开、带入场
+    expect(q('[data-ai-data-mention]')!.getAttribute('data-side')).toBe('top')
+    expect(q('[data-ai-data-mention]')!.classList.contains('animate-pop-in')).toBe(true)
     await key('ArrowDown')
     expect(input().getAttribute('aria-activedescendant')).toBe('ai-data-mention-1')
     await key('Enter')
@@ -621,6 +638,8 @@ describe('对话里的备选卡片（用户 2026-12-09：备选直接在对话�
     await mountHandoff()
     expect(q('[data-ai-data-chat-cards]')).not.toBeNull()
     expect(q('[data-ai-data-chat-open]')).toBeNull()
+    // 头一行的数据文件路径走中间省略
+    expect(q('[data-ai-data-chat-cards] [data-middle-ellipsis="path"]')).not.toBeNull()
     // 误差棒三种、重复测量只给明确的两种（没有「不确定」）；没有任何一项是预选的
     const opts = [...host.querySelectorAll<HTMLButtonElement>('[data-chat-confirm-option]')].map((b) => b.dataset.chatConfirmOption)
     expect(opts).toEqual(['error:sd', 'error:sem', 'error:ci95', 'design:independent', 'design:repeated'])

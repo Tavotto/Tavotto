@@ -31,14 +31,15 @@ import {
   type AiAgentId,
   type ManifestElement,
 } from '@/lib/api'
-import { cn, modKey } from '@/lib/utils'
+import { cn } from '@/lib/utils'
 import { formatMessage, msg, t as translate } from '@/i18n'
 import { DURATION, usePresence } from '@/lib/motion'
 import { engineLabel } from '@/components/inspector/roles/registry'
-import { ApiError, type AiVendor } from '@/lib/api'
+import { ApiError, type AiVendor, type ChangePlanOptionRef } from '@/lib/api'
 import { useSiwcLogin } from '@/components/settings/connectAi/useSiwcLogin'
 import { hostedFailureMessage, hostedFailureOfError, hostedOwnKeyLabel, isWaitReason, type HostedFailure } from '@/lib/hostedAi'
 import { refreshProjectNow } from '@/store/liveSync'
+import { useAgentConfirmStore } from '@/store/agentConfirmStore'
 import { AiLedgerError, connectionInfo, effortsForModel, isDataFigureSession, isOpenSession, isSessionOf, modelDetail, resolveEffort, ProjectChangedError, submissionBlocks, useAiStore, type AiScope, type AiSession } from '@/store/aiStore'
 import { deferWhileWindowHeld } from '@/store/documentRestore'
 import { useDocumentStore } from '@/store/documentStore'
@@ -126,7 +127,8 @@ type SendSource = 'composer' | 'history'
 type SendRequest =
   // `decided`：去处已经定了是改当前的（模型判过的），不再按规则分流
   | { source: 'composer'; pinned?: SendTarget; decided?: 'edit' }
-  | { source: 'history'; text: string; pinned?: SendTarget }
+  // `fromOption`：点了回答里带缩略图的方案（ADR 0245）——后端照那个方案存档的改动出方案卡，不再问模型
+  | { source: 'history'; text: string; pinned?: SendTarget; fromOption?: ChangePlanOptionRef }
 
 /** 一次发送钉住的目标：作用范围 + 元素上下文（整张图时 gid / label 为空） */
 type SendTarget = { scope: AiScope; gid: string | null; label: string | null; target: string }
@@ -558,9 +560,19 @@ function AssistantPanelBody() {
   // 生成中的**脚本方案**例外——输入框照常可发，话并入当前修改（ADR 0243 §六 24，`requestFromAssistant` → supersede）
   const planBusy = planEntries.some((e) => e.status === 'generating' && !canSupplement(e))
   const mine = panel ? sessions.filter((s) => isSessionOf(s, panel)) : []
-  const turns = dataTurns.length
-    ? [...mine, ...dataTurns].sort((a, b) => a.startedAt - b.startedAt)
+  // 停在确认卡上的任务：没选中它那张图（点了空白处、换了画布）也留在对话里，否则卡看不见、等满时限就作废
+  const cards = useAgentConfirmStore((s) => s.cards)
+  const waitingTurns = sessions.filter((s) => s.status === 'running' && !!cards[s.id] && !mine.includes(s))
+  const turns = dataTurns.length || waitingTurns.length
+    ? [...mine, ...dataTurns, ...waitingTurns].sort((a, b) => a.startedAt - b.startedAt)
     : mine
+  // 刷新后接回来的任务可能正等着确认，而此时没有挂出它的那一轮：这里读一次
+  const runningKey = sessions.filter((s) => s.status === 'running' && !isDataFigureSession(s)).map((s) => s.id).join(' ')
+  useEffect(() => {
+    for (const s of useAiStore.getState().sessions) {
+      if (runningKey.split(' ').includes(s.id)) void useAgentConfirmStore.getState().refresh(s.id, s.project)
+    }
+  }, [runningKey])
   // 方案卡与改脚本的会话按发起时间穿插（先出卡再续走改脚本时，次序就是用户看到的次序）
   type Item = { at: number; turn: AiSession } | { at: number; plan: (typeof planEntries)[number] } | { at: number; canvas: (typeof canvasTurns)[number] }
   const items: Item[] = [
@@ -716,6 +728,11 @@ function AssistantPanelBody() {
   const latestSend = useRef<{ send: (req: SendRequest) => Promise<void>; sendData: (said?: string) => void }>({ send: async () => {}, sendData: () => {} })
   const named = useMemo(() => (dataEntry && !dmode ? namedDataFiles(composerText, dataPaths) : []), [dataEntry, dmode, composerText, dataPaths])
   const hasText = !!composerText.trim()
+  const setAssistantDraft = useUiStore((s) => s.setAssistantDraft)
+  useEffect(() => {
+    setAssistantDraft(hasText)
+    return () => setAssistantDraft(false)
+  }, [hasText, setAssistantDraft])
   // 改当前的此刻发得出去：发不出去时说不清的也不必问模型（只剩从数据出图一处能去）；从数据出图忙着时反过来
   const editReady = cmode ? !noAgent && !arrangeBusy && !!canvasTarget : vmode ? !noAgent && !planBusy : canSend && !tooLarge
   // 附了参考图 / 文件：那是给改图的，说不清时按改当前的
@@ -919,6 +936,7 @@ function AssistantPanelBody() {
     const source = req.source
     const pinned = req.pinned
     const text = (req.source === 'history' ? req.text : prompt).trim()
+    const fromOption = req.source === 'history' ? req.fromOption : undefined
     if (!text || !canSend || !panel) return
     // 只读窗口里的内容可能是旧的：发出去的 override 会成为改图助手的上下文。记住、先选，选完再发（ADR 0181）
     if (deferWhileWindowHeld(() => void send(req))) return
@@ -983,11 +1001,12 @@ function AssistantPanelBody() {
       }
       // 只有输入框里发的才带参考图（历史里「重新发送 / 重试」的是那一轮的原话）；还在上传的图等它们落定
       // 先出修改方案卡（ADR 0206 PR 4）：判据在 `assistantUsesPlan`；后端同步说「这条路不适用」时落回下面照旧的改脚本路径
+      const hasRefs = source === 'composer' && refItems.length > 0
       const route = {
         enabled: changePlanEnabled(caps),
         source,
         pinned: !!pinned,
-        hasRefs: source === 'composer' && refItems.length > 0,
+        hasRefs,
         length: text.length,
         panel,
         embedded: !!engineTransport(),
@@ -997,11 +1016,21 @@ function AssistantPanelBody() {
       const viaPlan = assistantUsesPlan(route) || (assistantUsesPlan(route, { relay: true }) && (await relayOpenNow()))
       if (projectMoved()) return // 问接力状态的途中切了项目：作废
       if (viaPlan) {
+        // 带参考图（只有接力打开时才走到这里）：等上传落定，图随请求发给脚本方案；被拒落回直写时下面照旧再取一次（settle 不动槽里的东西）
+        const planTaken = hasRefs ? await useAiAttachStore.getState().settle(refKey) : []
+        if (projectMoved()) return
         const planned = await useChangePlanStore.getState().requestFromAssistant(
           panel.id,
           {
             instruction: text,
+            ...(planTaken.length
+              ? {
+                  attachments: planTaken.map((x) => x.serverId as string),
+                  refViews: planTaken.map((x) => ({ kind: x.kind, name: x.name, ext: x.ext, thumb: x.thumb })),
+                }
+              : {}),
             ...(ctx.gid ? { target: ctx.gid } : {}),
+            ...(fromOption ? { fromOption } : {}),
             // 本图对话的上一轮（用户原话 + 助手回答 / 上一张建议卡的待办）：「按你的建议改」靠它落成具体待办（ADR 0214 §二）
             ...(() => {
               // 核对行按卡片同一个有效状态写（还没应用 / 撤销过的不说成「已改好」）
@@ -1032,6 +1061,8 @@ function AssistantPanelBody() {
             void deleteAiDraftIf(panel.fileId, prompt, pinnedProject).catch(() => undefined)
             clearIfUnchanged(snap.seq, { project: pinnedProject, fileId: panel.fileId })
           }
+          // 参考图已经交给方案（后端把文件移进了方案的私有目录）：只拿掉这几个，途中新加的留着
+          if (typeof planned === 'string' && planTaken.length) useAiAttachStore.getState().release(refKey, planTaken.map((x) => x.key))
           return
         }
       }
@@ -1202,10 +1233,10 @@ function AssistantPanelBody() {
                 />
               </div>
             </div>
-          ) : !panel && !!vref && dataTurns.length === 0 && !hasPlans && !hasDataChat && !judgingText && !hintShown ? (
+          ) : !panel && !!vref && waitingTurns.length === 0 && dataTurns.length === 0 && !hasPlans && !hasDataChat && !judgingText && !hintShown ? (
             // 已附参考图、还没发：上方什么都不画（不再说「选中一张可编辑的图」）；去掉附件后又没选对象才回到那个空态
             <div data-ai-vector-ref-blank className="min-h-full" />
-          ) : !panel && dataTurns.length === 0 && !hasPlans && canvasTurns.length === 0 && !hasDataChat && !judgingText && !hintShown ? (
+          ) : !panel && waitingTurns.length === 0 && dataTurns.length === 0 && !hasPlans && canvasTurns.length === 0 && !hasDataChat && !judgingText && !hintShown ? (
             /* 「这里没有可干的活」是真正的空状态，留在中间；能从数据出图时多一句：直接在下面说 */
             <NoPanelState canvas={cmode} />
           ) : turns.length > 0 || hasPlans || canvasTurns.length > 0 || hasDataChat || !!judgingText || hintShown ? (
@@ -1236,7 +1267,7 @@ function AssistantPanelBody() {
                     latest={it.plan.key === latestPlanKey}
                     panelId={panel?.id}
                     // 结构块（ADR 0245）只在对话的最后一项、且现在能发送时可点——与「最新一张可应用的方案卡」无关（回答没有可应用的状态）
-                    onSay={canSend && it.plan.key === lastPlanKey ? (text) => void send({ source: 'history', text }) : undefined}
+                    onSay={canSend && it.plan.key === lastPlanKey ? (text, fromOption) => void send({ source: 'history', text, ...(fromOption ? { fromOption } : {}) }) : undefined}
                   />
                 ),
               )}
@@ -1567,7 +1598,8 @@ function AssistantPanelBody() {
             {mentionOpen && (
               <div
                 data-ai-data-mention
-                className="absolute inset-x-0 bottom-full z-popover mb-1.5 overflow-hidden rounded-lg border border-border bg-surface py-1 shadow-pop"
+                data-side="top"
+                className="absolute inset-x-0 bottom-full z-popover mb-1.5 origin-bottom animate-pop-in overflow-hidden rounded-lg border border-border bg-surface py-1 shadow-pop"
               >
                 {mentionList.length > 0 ? (
                   <ul id="ai-data-mention-list" role="listbox" aria-label={ai('dataChat.mentionLabel')} className="max-h-56 overflow-y-auto">
@@ -1636,7 +1668,10 @@ function AssistantPanelBody() {
               }}
               onKeyDown={(e) => {
                 e.stopPropagation()
-                if (mentionOpen && !e.nativeEvent.isComposing) {
+                // 输入法组字中的按键归输入法。WebKit 先发 compositionend 再发那一下回车的 keydown，
+                // 此时 isComposing 已经是 false，只剩 keyCode 229 认得出
+                if (e.nativeEvent.isComposing || e.keyCode === 229) return
+                if (mentionOpen) {
                   const n = mentionList.length
                   if (e.key === 'Escape') {
                     e.preventDefault()
@@ -1655,7 +1690,8 @@ function AssistantPanelBody() {
                     return
                   }
                 }
-                if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) {
+                // 回车发送（⌘ / Ctrl+回车照旧可发）；Shift / Alt+回车换行
+                if (e.key === 'Enter' && !e.shiftKey && !e.altKey) {
                   e.preventDefault()
                   void send({ source: 'composer' })
                 }
@@ -1675,8 +1711,8 @@ function AssistantPanelBody() {
               <AgentPills panel={panel} modelOnly={cmode || vmode} element={element} axes={axes} scope={scope} scopes={scopes} />
             </div>
             <div className="relative flex items-center self-end [grid-area:end]">
-              {/* 快捷键只说一次：发送钮的气泡里已经有「⌘↵」，输入框上不再常驻一枚键帽（打磨 A5） */}
-              <Tip label={stopShown ? ai('panel.abort') : finishingHere ? ai('panel.finishing') : ai('panel.send', { key: modKey('↵') })}>
+              {/* 快捷键只说一次：发送钮的气泡里已经有「↵」，输入框上不再常驻一枚键帽（打磨 A5） */}
+              <Tip label={stopShown ? ai('panel.abort') : finishingHere ? ai('panel.finishing') : ai('panel.send', { key: '↵' })}>
                 <Button
                   variant="primary"
                   size="icon-sm"

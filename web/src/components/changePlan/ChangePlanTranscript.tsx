@@ -5,6 +5,8 @@ import { useAssetStore } from '@/store/assetStore'
 import { useDocumentStore } from '@/store/documentStore'
 import { openJournalPicker } from '@/store/journalPickerRequest'
 import { journalCatalogUi } from '@/lib/journalUi'
+import { apiUrlFor } from '@/lib/session'
+import type { ChangePlanOptionRef } from '@/lib/api'
 import { Button } from '@/components/ui/Button'
 import { ICON_SIZE, IconSlot } from '@/components/ui/Icon'
 import { ThinkingOrb } from '@/components/ui/ThinkingOrb'
@@ -65,7 +67,7 @@ export function ChangePlanTurn({
   entry: PlanEntry
   latest: boolean
   /** 结构块里可点的东西（ADR 0245）：把一句话当作用户的下一句发出去；不给 = 结构块只显示不可点（调用方只给对话最后一项、且能发送时） */
-  onSay?: (text: string) => void
+  onSay?: (text: string, fromOption?: ChangePlanOptionRef) => void
   /** 助手此刻在看哪张图（与 `usePanelPlanEntries` 同一个）：选了图时只列这张图的卡，批里别的图不在——不成组，这张卡照单张画 */
   panelId?: string
 }) {
@@ -109,7 +111,7 @@ export function ChangePlanTurn({
       ) : entry.status === 'answered' ? (
         reply ? (
           <div className="animate-settle-in flex flex-col items-start gap-1" data-change-plan-reply>
-            {answer ? <AnswerBlocks answer={answer} onSay={onSay} interactive={!!onSay} /> : <Markdown text={reply} />}
+            {answer ? <AnswerBlocks answer={answer} onSay={onSay} interactive={!!onSay} panelId={panelOf(entry)?.id} planId={entry.planId} imageSrc={(p) => apiUrlFor(p, entry.pj)} /> : <Markdown text={reply} />}
             {/* 两个下一步同一排：写成待办 / 选期刊（agy 审后的同一款安静按钮），都没有就不占行 */}
             {(!entry.todosKey || (noJournal && journalCatalogUi() && JOURNAL_ASK.test(entry.instruction ?? ''))) && (
               <div className="-ml-2.5 flex flex-wrap items-center gap-1" data-change-plan-reply-actions>

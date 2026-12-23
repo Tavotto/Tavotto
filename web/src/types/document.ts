@@ -82,7 +82,7 @@ export interface ObjectBase {
   rotationDeg?: number
   /**
    * Agent 加的标注锚在哪里（ADR 0208 §六）：后端 `engine/layoutannotate.py` 写入，Agent 不能直接写（字段表里是保留字段）。
-   * 前端现在只原样保留它（载入 / 保存 / 撤销都不动）；第 4 期据它判「这个标注可能已经没对准」并「重新对准」。
+   * 目标移动 / 改尺寸时，端点跟着目标走（`lib/anchorFollow`，提交与拖动的每一帧都经过）；复制时改指副本（`remapAnchors`）。
    */
   anchor?: AgentAnchor
 }
@@ -93,8 +93,11 @@ export interface AgentAnchorRole {
   data?: { panel: string; axes?: string; x: number | string; y: number | string }
   element?: { panel: string; gid: string; point?: string }
   panel?: { id: string; point?: string }
-  item?: { name: string; point?: string }
+  /** 目标的稳定身份：画布已有对象 = `id` / 组 = `group`，同批新建的 = `local_id`；`name` 只是显示名 */
+  item?: { name: string; point?: string; id?: string; group?: string; local_id?: string }
   offset_mm?: [number, number]
+  /** `at` 角色：对象的哪个方位点贴在锚点上（锚点 + `offset_mm`） */
+  attach?: string
   /** 脚本 `label=` 的摘要：脚本重跑、gid 重新编号后据它认回同一个元素 */
   identity?: string
 }
@@ -345,6 +348,7 @@ export interface PanelObject extends ObjectBase {
    * 旧前端读到它会忽略——面板退化为静态 SVG 预览，不丢数据。
    */
   chart?: PanelChartState
+  originProject?: { sha256: string; page: string | null; layer?: number }
   chartSource?: ChartSourceRef
   /**
    * native-manifest/2 计算框的布局落位（见 `PanelChartFrame`）：只持久
@@ -1000,6 +1004,8 @@ export interface FigureDocument {
   quickLayout?: QuickLayoutMemo
   /** 推荐配色的色键表（ADR 0210）；缺省 = 这张画布没用过推荐配色，旧文档逐字不变 */
   colorKeys?: ColorKeyTable
+  /** 插件配色写过、而这张画布还没选过方案的格（ADR 0210 §七补充）：只有当前值仍等于登记值才算配色写的 */
+  paletteOwned?: ColorKeyOwned[]
   /** 画布级样式变量（ADR 0223 §五）：只存改过的值；缺省 = 全按缺省表，旧文档逐字不变 */
   styleTokens?: StyleTokens
 }
@@ -1042,6 +1048,8 @@ export interface CanvasData {
   quickLayout?: QuickLayoutMemo
   /** 每张画布各自的推荐配色色键表（ADR 0210）；缺省 = 没用过 */
   colorKeys?: ColorKeyTable
+  /** 插件配色写过、而这张画布还没选过方案的格（ADR 0210 §七补充）：只有当前值仍等于登记值才算配色写的 */
+  paletteOwned?: ColorKeyOwned[]
   /** 每张画布各自的样式变量（ADR 0223 §五）；缺省 = 没改过 */
   styleTokens?: StyleTokens
 }
@@ -1117,11 +1125,11 @@ export function futureSchemaOf(raw: unknown): number | null {
  */
 const CANVAS_KEYS = {
   id: true, name: true, page: true, objects: true, guides: true, layoutGroups: true, profile: true,
-  style: true, framePad: true, framePadTight: true, quickLayout: true, colorKeys: true, styleTokens: true,
+  style: true, framePad: true, framePadTight: true, quickLayout: true, colorKeys: true, paletteOwned: true, styleTokens: true,
 } as const satisfies Record<keyof CanvasData, true>
 const DOC_KEYS = {
   schema: true, name: true, page: true, objects: true, guides: true, layoutGroups: true, profile: true,
-  style: true, framePad: true, framePadTight: true, quickLayout: true, colorKeys: true, styleTokens: true,
+  style: true, framePad: true, framePadTight: true, quickLayout: true, colorKeys: true, paletteOwned: true, styleTokens: true,
 } as const satisfies Record<keyof FigureDocument, true>
 const PROJECT_KEYS = {
   schema: true, requires: true, project: true, canvases: true, activeCanvasId: true, textBoxCentering: true,
@@ -1195,6 +1203,7 @@ export function canvasToDoc(c: CanvasData): FigureDocument {
     ...(c.framePadTight?.length ? { framePadTight: c.framePadTight } : {}),
     ...(c.quickLayout ? { quickLayout: c.quickLayout } : {}),
     ...(c.colorKeys ? { colorKeys: c.colorKeys } : {}),
+    ...(c.paletteOwned?.length ? { paletteOwned: c.paletteOwned } : {}),
     ...(c.styleTokens ? { styleTokens: c.styleTokens } : {}),
   }
 }
@@ -1214,6 +1223,7 @@ export function docToCanvas(doc: FigureDocument, id: string): CanvasData {
     ...(doc.framePadTight?.length ? { framePadTight: doc.framePadTight } : {}),
     ...(doc.quickLayout ? { quickLayout: doc.quickLayout } : {}),
     ...(doc.colorKeys ? { colorKeys: doc.colorKeys } : {}),
+    ...(doc.paletteOwned?.length ? { paletteOwned: doc.paletteOwned } : {}),
     ...(doc.styleTokens ? { styleTokens: doc.styleTokens } : {}),
   }
 }

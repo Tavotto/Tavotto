@@ -116,11 +116,11 @@
       "usageNone": "사용 중인 객체 없음",
       "hint": "변수를 바꾸면 이 변수를 사용하는 객체도 함께 업데이트됩니다. 직접 편집한 객체는 그대로 유지됩니다.",
       "roles": {
-        "membrane": "막",
-        "membrane_protein": "막단백질",
-        "soluble": "가용성 분자",
-        "nucleic": "핵산",
-        "organelle": "세포소기관",
+        "membrane": "색상 1",
+        "membrane_protein": "색상 2",
+        "soluble": "색상 3",
+        "nucleic": "색상 4",
+        "organelle": "색상 5",
         "accent": "강조"
       },
       "neutral": {
@@ -172,7 +172,7 @@
     "rulers": "눈금자",
     "safeArea": "안전 여백",
     "safeAreaOff": "끔",
-    "safeAreaTip": "캔버스에 표시되는 참조용 테두리입니다. 그림을 자르지 않으며 내보내기에도 영향을 주지 않습니다.",
+    "safeAreaTip": "참조용이며 내보내기에 영향을 주지 않습니다",
     "show": "표시",
     "snap": "자동 정렬",
     "snapEnable": "스냅 사용",
@@ -266,12 +266,10 @@
     }
   },
   "element": {
-    "absentAppearance": "이 요소는 스크립트에서 생성되며, 현재 버전에서는 여기에서 편집할 수 없습니다.",
+    "absentAppearance": "이 요소의 모양은 아직 여기에서 편집할 수 없습니다.",
     "advanced": "고급",
     "alignBaseline": "기준",
-    "alignBaselineSize": "크기 기준",
     "alignHdist": "가로 균등 배치(3개 이상 필요)",
-    "alignHint": "그림 내부의 배치만 조정하며, 캔버스에서의 그림 크기는 바뀌지 않습니다.",
     "alignHintAnnotations": "선택한 캔버스 주석이 같은 기준선으로 이동하며, 캔버스에서의 위치가 바뀝니다.",
     "alignInvalid": "선택 항목에 형상이 올바르지 않은 요소가 있어 정렬을 취소했습니다.",
     "alignNoop": "요소가 이미 정렬되어 있습니다.",
@@ -281,8 +279,6 @@
     "alignSameW": "같은 너비(마지막으로 선택한 요소 기준)",
     "alignSyncing": "그림 내부 배치를 동기화하는 중입니다. 잠시 후 정렬할 수 있습니다.",
     "alignSyncingTip": "{{tip}} · 그림 내부 배치 동기화 중",
-    "alignTitleElements_other": "요소 {{count}}개 선택됨",
-    "alignTitleObjects_other": "객체 {{count}}개 선택됨",
     "alignVdist": "세로 균등 배치(3개 이상 필요)",
     "axesOnlySuffix": "{{tip}} · 서브플롯만 해당",
     "axis": {
@@ -333,7 +329,7 @@
     "hatchFollowEdge": "윤곽선 따르기",
     "hiddenElements_other": "숨긴 요소({{count}})",
     "hint": {
-      "scatterSize": "pt²는 지름이 아니라 면적입니다. 값을 2배로 늘리면 점의 지름은 약 1.4배가 됩니다."
+      "scatterSize": "값은 면적(pt²)이며, 2배로 늘리면 점의 지름은 약 1.4배가 됩니다."
     },
     "invert": "반전",
     "invertAria": "축 반전",
@@ -382,8 +378,6 @@
     "setAxesWidth": "서브플롯 너비 변경",
     "sourceAdvanced": "원본 파일",
     "techDetails": "기술 세부 정보",
-    "textBatchHintMixed_other": "요소 종류가 서로 달라 공통 텍스트 스타일만 표시합니다.",
-    "textBatchTitle_other": "텍스트 요소 {{count}}개의 공통 스타일",
     "traceback": "오류 세부 정보",
     "useAssistant": "도우미로 처리",
     "waiting": "엔진 렌더링 대기 중…",
@@ -721,18 +715,17 @@
   "lock": "잠금",
   "locked": "잠김",
   "modelGroup": {
-    "colorSourceFrom": "{{colorbar}}의 컬러맵과 범위는 “{{source}}”에서 가져옵니다. 그룹은 구조와 배치만 관리하므로 색상은 컬러바나 이미지에서 변경하세요.",
+    "colorSourceFrom": "컬러맵과 범위는 “{{source}}”에서 가져옵니다.",
     "colorSourceTitle": "색상 출처",
     "colorSourceUnknown": "{{colorbar}}의 색상 출처가 그림 요소로 등록되어 있지 않습니다. 그룹은 구조와 배치만 관리합니다.",
-    "layoutHint": "구성 요소 하나를 드래그하면 그룹 전체가 이동하고, 그룹 테두리의 핸들을 드래그하면 그룹 전체의 크기가 조절됩니다. 서브플롯과 컬러바의 상대 위치는 유지됩니다.",
     "layoutLocked": "일부 구성 요소의 위치를 matplotlib이 자동으로 정하므로 그룹 전체를 이동하거나 크기를 조절할 수 없습니다.",
     "layoutSyncing": "그림 내부 배치를 동기화하는 중입니다. 잠시 후 그룹 크기를 조절할 수 있습니다.",
     "memberSeparator": ", ",
-    "membersTitle_other": "구성 요소({{count}})",
     "selectColorSource": "“{{label}}” 선택",
     "sharedColorbar": "공유 컬러바 그룹({{members}})",
     "layoutMemberLocked": "그룹에 잠긴 구성 요소가 있어 그룹을 이동하거나 크기를 조절할 수 없습니다. 먼저 개요에서 잠금을 해제하세요.",
-    "layoutIncomplete": "일부 구성 요소의 위치를 이번 렌더링에서 가져오지 못해 지금은 그룹을 이동하거나 크기를 조절할 수 없습니다."
+    "layoutIncomplete": "일부 구성 요소의 위치를 이번 렌더링에서 가져오지 못해 지금은 그룹을 이동하거나 크기를 조절할 수 없습니다.",
+    "membersTitle": "구성 요소"
   },
   "objectActions": "객체 작업",
   "overlay": "오버레이",
@@ -969,6 +962,7 @@
     "xscale": "x축 척도",
     "ylim": "Y 범위",
     "yscale": "y축 척도",
+    "zlim": "Z 범위",
     "zorder": "쌓기 순서",
     "loc_anchor": "기준점",
     "title": "제목"

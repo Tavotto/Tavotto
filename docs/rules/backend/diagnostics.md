@@ -131,6 +131,10 @@ worker 回的是 `safe_file_operation_blocked` 时再带 `operations`（拦下�
     再改字段的形状或语义（删字段、把路径换成记号），同样要升号——读包的人靠 manifest 分辨格式，
     不靠 Tavotto 版本号猜。后端 `BUNDLE_SCHEMA_VERSION` ↔ `web/src/diagnostics/types.ts` 同名常量
     是严格同源对（`test_bundle_schema_is_one_number_on_both_sides`）。
+- **内置环境版本盘点超时（bundle schema 22）**。保留清单自己的 `valid` 和 `code`。
+  在 `render.bundled_runtime` 里保留空的 `imports` 对象，另记
+  `imports_error: {"code": "probe_timeout"}`。这个结果不能证明包缺失。报告不携带探测命令、
+  子进程输出或异常原文。`tests/test_bundled_runtime.py` 对打包后的 manifest 和 report 一起断言。
 - **缺依赖的现场要进包（2026-09-28 Windows 实测，bundle schema 4）**：渲染报 `missing_dependency` 时
   错误响应里有模块名、体检过的系统候选（3.7.6 装了但版本不支持、WindowsApps 占位起不来）与修复 offer，
   以前诊断包里一样都没有，只看得到「3.7.6 不在支持范围」的片段，读的人以为内置 Python 坏了。现在
@@ -285,6 +289,18 @@ worker 回的是 `safe_file_operation_blocked` 时再带 `operations`（拦下�
   **敏感参数的运行不带模块名**：worker 在源头就把 `module` 清空，`note_missing_dependency_of` 没有模块名就不记——
   报告里仍有 `recent_runs` 的 `missing_dependency` 计数，但没有包名。
 - 看护：`tests/test_diagnostics_run_failures.py`（失败运行进报告、敏感运行不泄露、金丝雀全文搜索包内每个文件）。
+
+## 宿主插件的诊断信息（`tavotto_health` 的 `diagnostics`，ADR 0248 第 11 期）
+
+看护用例：`tests/test_mcp_diagnostics_export.py`。
+
+- **组装同一份**：桌面端点与插件都经 `engine/diagreport`（放哪些事实）+ `diagnostics`（脱敏与 ZIP）。
+- **插件只出严格导出那一份**：`summary`（同「复制诊断」的纯文本）/ `bundle`（同「导出诊断包」）。**绝不调 `diagdetail`、不走 `diagsend`**——
+  发送包的日志尾巴带脚本打印内容与单元格值，交给助手就是把用户数据交给模型。不起编码 Agent 的 CLI 探测（`ai_probe: skipped`），不联网、不发送。
+- **包只进数据目录** `diagnostics/`（独占创建、不覆盖）；回包只有位置、条目名与大小、sha256，不放文件内容。
+- **插件那份比桌面少**：没有前端状态与交互轨迹；缺依赖现场、任务快照这类进程内记录只有 MCP 进程自己的；备份 / 排版目录字段不出
+  （规则只在桌面）。MCP 进程不装日志 handler，它自己的工具失败**不进** `app.log`。
+- 旧引擎没有 `diagreport`：两个参数不出现，`tavotto_health` 其余照常。
 
 ## 任务绑定诊断（T04，`engine/taskdiag.py`、`GET /api/diagnostics/task`、bundle schema 5）
 

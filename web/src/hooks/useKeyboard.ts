@@ -389,7 +389,7 @@ export function useKeyboard() {
         // 最上层浮层优先：时间线在预览就先退预览，再关抽屉
         if (isTimelineOpen(ui) && useTimelineStore.getState().preview) {
           useTimelineStore.getState().setPreview(null)
-        } else if (isTimelineOpen(ui)) closeTimeline()
+        } else if (isTimelineOpen(ui) && useTimelineStore.getState().view === 'versions') closeTimeline() // 「修改」跟着当前图走，不是浮层：Esc 留给下面各层
         else if (ui.editingTextId) ui.setEditingText(null)
         else if (ui.elementPanelId) {
           // 先退选中的图内元素，再退整个图内编辑态；

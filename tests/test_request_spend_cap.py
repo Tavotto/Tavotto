@@ -50,6 +50,23 @@ def test_grant_request_budget_is_a_non_negative_int_or_zero(extra, want):
     assert grant.request_budget_micro == want
 
 
+@pytest.mark.parametrize(
+    ("extra", "want"),
+    [
+        ({}, False),  # 旧网关 / 没配：不暂停
+        ({"answer_blocks": "off"}, True),
+        ({"answer_blocks": "on"}, False),
+        ({"answer_blocks": True}, False),  # 只认字面的 "off"
+        ({"answer_blocks": "OFF"}, False),
+        ({"answer_blocks": None}, False),
+    ],
+)
+def test_grant_answer_blocks_pause_is_only_the_literal_off(extra, want):
+    """ADR 0245「看护」：网关下发的结构块暂停。"""
+    grant = hosted_gateway._parse_grant(_Resp({**_GRANT, **extra}), "http://x")
+    assert grant.answer_blocks_off is want
+
+
 # --------------------------------------------------------------------------- 执行器循环
 class ChargedModel:
     """每轮回一个读文件的工具调用，结算值按 `charged` 依次给（None = 网关没回结算头）；记录被调用的次数。"""

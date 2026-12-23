@@ -94,14 +94,16 @@ def test_a_heatmap_request_stays_first_when_the_words_also_imply_a_purpose(proje
 @pytest.mark.parametrize(
     "text",
     [
-        GENES.replace("TP53,7.83", "TP53,"),  # 缺一格
+        GENES.replace(
+            "TP53,7.83,10.98,10.22,8.66,10.31,10.72", "TP53,,,,,,"
+        ),  # 一整行都空（缺一格留白，见下）
         GENES.replace("TNF,", "ACTB,"),  # 名字重复
         "\n".join(GENES.splitlines()[:5]) + "\n",  # 只有 4 行
         "gene,s1,s2,s3\nA,1,2,3\nB,2,3,4\nC,3,4,5\nD,4,5,6\nE,5,6,7\nF,6,7,8\n",  # 只有 3 列
         "gene,mass_g,len_cm,s3,s4\nA,1,2,3,4\nB,2,3,4,5\nC,3,4,5,6\nD,4,5,6,7\nE,5,6,7,8\nF,6,7,8,9\n",  # 单位不同
         "sample,a,b,c,d\nS1,40,30,20,10\nS2,25,25,25,25\nS3,10,20,30,40\nS4,50,20,20,10\nS5,30,30,30,10\nS6,20,20,20,40\n",  # 构成
     ],
-    ids=["missing", "duplicate", "few_rows", "few_cols", "units", "composition"],
+    ids=["empty_row", "duplicate", "few_rows", "few_cols", "units", "composition"],
 )
 def test_anything_unclear_gets_no_heatmap(project, text):
     _m, client, figs, _state = project
@@ -109,6 +111,12 @@ def test_anything_unclear_gets_no_heatmap(project, text):
     (figs / "data" / "t.csv").write_text(text, encoding="utf-8")
     out = propose(client, render="lazy", understand=False, hint="画个热图").get_json()
     assert "heatmap" not in [i["title_code"] for i in out.get("items") or []]
+
+
+def test_a_missing_cell_is_left_blank_and_the_heatmap_is_still_given(project):
+    """空格子留白（维护者 2026-12-21 Desk c-36d7fbfabc；原来缺一格就整张不给）：热图照样给、真画得出。"""
+    out = run(project, GENES.replace("TP53,7.83", "TP53,"), "画个热图")
+    assert codes(out)[0] == "heatmap"
 
 
 def test_the_model_cannot_write_a_heatmap(tmp_path: Path):

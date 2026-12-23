@@ -2,6 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState, type FormEvent } from 're
 import { useTranslation } from 'react-i18next'
 import { Markdown } from '@/components/ai/Markdown'
 import { Button } from '@/components/ui/Button'
+import { AskForm } from '@/components/changePlan/AnswerBlocks'
 import { ICON_SIZE } from '@/components/ui/Icon'
 import { ArrowUp, CircleAlert, CircleQuestionMark, CircleX, Square } from '@/components/ui/icons'
 import { fitTextAreaHeight } from '@/components/ui/Input'
@@ -12,7 +13,6 @@ import type { AiPrepareStepCode, AiPrepareTranscriptItem } from '@/lib/api'
 import { cn } from '@/lib/utils'
 import { useDataFigureStore } from '@/store/dataFigureStore'
 import { PREPARE_REASON_KNOWN, prepareKey, usePrepareStore, type PrepareSess } from '@/store/dataPrepareStore'
-import { usePrepareNoticeStore } from '@/store/prepareNoticeStore'
 import { DataFeedbackLink } from './DataFeedbackLink'
 import { PrivacyNote } from './PrivacyNote'
 import { requestConnectAi } from '@/store/connectAiStore'
@@ -193,7 +193,6 @@ export function PrepareThread() {
     const sent = text
     useDataFigureStore.getState().noteUserText(sentPath, sent)
     const ok = await usePrepareStore.getState().submit(sentPath, sent)
-    if (ok) usePrepareNoticeStore.getState().markSeen() // 发出过一次整理要求：隐私说明以后默认折叠
     // 请求在途时输入框可能又被改过、或已经切到别的文件：只在当前文件仍是发出去的那份、输入框仍是发出去的那段时才清空
     if (ok && pathRef.current === sentPath) setText((cur) => (cur === sent ? '' : cur))
   }
@@ -272,6 +271,16 @@ export function PrepareThread() {
             {m.role === 'note' ? <p className="whitespace-pre-wrap break-words">{m.text}</p> : <Markdown text={m.text} />}
           </div>
         ))}
+        {latest && kind === 'asked' && sess?.question && r.ai.filter((m) => m.role === 'question').at(-1)?.fields?.length ? (
+          <div data-prepare-ask className="px-3.5 pb-1 pt-1">
+            <AskForm
+              key={`${sess.sid}:${r.n}`}
+              fields={r.ai.filter((m) => m.role === 'question').at(-1)!.fields!}
+              say=""
+              onSay={choosing || !available || drawing || budgetOut ? undefined : (t) => void choose(t)}
+            />
+          </div>
+        ) : null}
         {latest && kind === 'asked' && sess?.question && r.ai.filter((m) => m.role === 'question').at(-1)?.options?.length ? (
           <div data-prepare-choices role="group" aria-label={t('dataFigureV2.prepare.choicesLabel')} className="flex flex-wrap gap-2 px-3.5">
             {r.ai.filter((m) => m.role === 'question').at(-1)!.options!.map((o) => (
@@ -353,7 +362,7 @@ export function PrepareThread() {
           )}
         </p>
       )}
-      <div className="mt-0.5"><PrivacyNote kind="send" auto={sess?.auto === true} /></div>
+      <div className="mt-0.5"><PrivacyNote kind="send" /></div>
     </div>
   )
 }

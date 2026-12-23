@@ -75,3 +75,23 @@ it('组拖动零位移写回原 S 锚点；竖直位移不动水平分量', () =
   expect(stored[0]).toBeCloseTo(0.25, 3)
   expect(stored[1]).toBeGreaterThan(0.4)
 })
+
+it('replaces a page pin with an editable data point in a single move', () => {
+  const p = useDocumentStore.getState().doc.objects[0] as PanelObject
+  const note = {
+    ...manifest().elements[0]!, gid: 'note', role: 'text', drag_prop: 'pos_data',
+    anchor: [0.4, 0.6] as [number, number],
+    data_coordinates: {
+      x: [0, 10, 0.1, 0.9], y: [-4, 4, 0.9, 0.1], xscale: 'linear', yscale: 'linear',
+    },
+  } as Manifest['elements'][number]
+  const old = {...p, overrides: [{ gid: 'note', prop: 'pos_frac', value: [0.4, 0.6] }]}
+  useDocumentStore.getState().commit(literal('准备'), (d) => { d.objects = [old] })
+  seedExactRender(old, {...manifest(), elements: [note]}, {chartRevision: 'data-note', renderFrame: FRAME})
+  expect(setOverrides(old.id, literal('移动'), [{gid: 'note', prop: 'pos_data', value: [0.42, 0.5]}])).toBe(true)
+  const edited = useDocumentStore.getState().doc.objects[0] as PanelObject
+  expect(edited.overrides.map(o => o.prop)).toEqual(['pos_data'])
+  const point = edited.overrides[0]!.value as number[]
+  expect(point[0]).toBeCloseTo(4, 10)
+  expect(point[1]).toBeCloseTo(0, 10)
+})

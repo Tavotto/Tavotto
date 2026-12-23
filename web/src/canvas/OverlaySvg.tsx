@@ -32,6 +32,9 @@ import {
   type ViewTransform,
 } from '@/store/viewportStore'
 import { useDisplayedExactManifest } from '@/store/mountedSvgStore'
+import { useMountedPngStore } from '@/store/mountedPngStore'
+import { useExactPanelManifest, useExactPanelRender } from '@/store/renderStore'
+import { figureFrameFacts } from '@/lib/figureEdgeFrame'
 import type { CanvasObject, LinearObject, PanelObject, PathObject } from '@/types/document'
 import { pathToMm } from '@/lib/pathEdit'
 import { isLinear, isSegmentPath, lineEndpoints, objectRotation } from '@/types/document'
@@ -49,7 +52,7 @@ import {
   startGuideDrag,
   DRAW_COLOR,
 } from './interactions'
-import { startPanelHandleDrag } from './panelEdgeCrop'
+import { edgeCropApplies, frameFactsManifest, startPanelHandleDrag } from './panelEdgeCrop'
 import { startRotateDrag } from './rotateDrag'
 import { contentDirOnPage, elementOverlayTransform } from './elementGeometry'
 import { openQuickEdit } from './quickEditStore'
@@ -210,6 +213,14 @@ export function OverlaySvg() {
   const fastEditFigure = single?.type === 'panel' && fastEdit && single.id === activePanelId
   // 锚点编辑（直接选择，ADR 0185 M1）里不画缩放手柄：拖的是锚点，不是框
   const anchorEditId = useActivePathEdit()?.path.id ?? null
+  // 按下某条边柄此刻会做什么：改图幅（'size'）还是裁剪（'crop'）——判据与 `startPanelEdgeCrop` 按下那一刻同一个。
+  // 只挂在手柄的 data 属性上给 e2e 等就绪
+  const edgePanel = single?.type === 'panel' && edgeCropApplies(single) ? single : null
+  const edgeManifest = useExactPanelManifest(edgePanel)
+  const edgeRender = useExactPanelRender(edgePanel)
+  const edgeMounted = useMountedPngStore((s) => (edgePanel ? s.byPanel[edgePanel.id] : undefined))
+  const edgeFacts = frameFactsManifest(edgeManifest, edgeRender, edgeMounted)
+  const edgeAction = edgePanel ? (figureFrameFacts(edgePanel, edgeFacts) ? 'size' : 'crop') : undefined
   // 剪切组按蒙版范围（ADR 0185 M4 第二批）：被裁的对象只算看得见的那一块
   const groupBounds = selected.length > 1 || clipSel ? (visibleBounds(selected, objects) ?? boundsOf(selected.map(visualBounds))) : null
   const hovered =
@@ -369,7 +380,7 @@ export function OverlaySvg() {
             <HandleMark
               key={dir}
               at={handlePos(toScreen(singleFrame ?? single, t), dir)}
-              hook={{ 'data-handle': dir }}
+              hook={{ 'data-handle': dir, 'data-edge-action': dir.length === 1 ? edgeAction : undefined }}
               cursor={cursorFor(dir, objectRotation(single))}
               onPointerDown={(e) => startPanelHandleDrag(e, single.id, dir)}
             />
@@ -583,6 +594,7 @@ function ObjectOutline({
     return (
       <rect
         {...anchor}
+        data-selected-panel-outline={obj.type === 'panel' && !hover ? obj.id : undefined}
         {...rectAttrs(box)}
         transform={spinOf(obj, box)}
         fill="none"

@@ -1547,10 +1547,11 @@ def test_layout_review_batch_payloads_for_two_figures_run_side_by_side(env):
 
 
 def test_the_answer_blocks_switch_is_stored_and_read_back(env, monkeypatch):
-    """ADR 0245 设置里的开关：默认关；PUT 存显式布尔值，能力与 /api/experiments 都读得回来。"""
+    """ADR 0245 设置里的开关：12-21 起默认开；PUT 存显式布尔值，能力与 /api/experiments 都读得回来；不冲掉同一项里的色带子开关。"""
     m, client, *_ = env
     monkeypatch.setattr(m.engine_ai, "capabilities", lambda refresh=False: {})
-    assert client.get("/api/ai/capabilities").get_json()["answer_blocks_enabled"] is False
+    assert client.get("/api/ai/capabilities").get_json()["answer_blocks_enabled"] is True
+    cp.config.set_ai_settings({"answer_blocks": {"colormaps": True}})
     resp = client.put("/api/ai/answer-blocks", json={"enabled": True})
     assert resp.status_code == 200 and resp.get_json() == {"answer_blocks_enabled": True}
     assert client.get("/api/ai/capabilities").get_json()["answer_blocks_enabled"] is True
@@ -1558,7 +1559,7 @@ def test_the_answer_blocks_switch_is_stored_and_read_back(env, monkeypatch):
     assert client.put("/api/ai/answer-blocks", json={"enabled": False}).get_json() == {
         "answer_blocks_enabled": False
     }
-    assert cp.config.load()["ai"]["answer_blocks"] == {"enabled": False}
+    assert cp.config.load()["ai"]["answer_blocks"] == {"colormaps": True, "enabled": False}
     assert client.get("/api/experiments").get_json()["answer_blocks"] is False
 
 
@@ -1568,3 +1569,279 @@ def test_the_answer_blocks_switch_is_stored_and_read_back(env, monkeypatch):
 def test_the_answer_blocks_switch_refuses_anything_but_a_boolean(env, body):
     _m, client, *_ = env
     assert client.put("/api/ai/answer-blocks", json=body).status_code == 400
+
+
+def test_a_gateway_pause_sends_the_question_without_answer_blocks(env, monkeypatch):
+    """每周看护连续两周超线、维护者批准后，内置 AI 网关在改图任务回包里下发 `"answer_blocks": "off"`（ADR 0245「看护」）：
+    之后的提问不再带结构块规则（退回 Markdown），用户自己的开关不动；网关改回去（缺字段）就恢复。"""
+    from tavotto.engine import hosted_ai
+
+    _m, client, _figs, _worker, model, _retired = env
+    seen: list[str] = []
+    real = model.__call__
+
+    def spy(**kw):
+        seen.append(kw["system"])
+        return real(**kw)
+
+    cp._CALL = spy
+    model.result = {
+        "intent": "question",
+        "groups": [],
+        "unhandled": [],
+        "answer": {"lead": "线宽 1.5 pt 合适。"},
+    }
+    monkeypatch.setattr(hosted_ai, "_answer_blocks_off", False)
+    hosted = {"kind": "fake", "hosted": True}
+    monkeypatch.setattr(cp, "_RESOLVE", lambda budget=None, **kw: (hosted, "", ""))
+    head = "## 回答提问时用结构块"
+    run_assistant(client, instruction="线宽多少合适？", answer_blocks=True)
+    assert head in seen[-1], "没收到暂停：照常带结构块"
+    hosted_ai.note_answer_blocks_off(True)
+    run_assistant(client, instruction="线宽多少合适？", answer_blocks=True)
+    assert head not in seen[-1]
+    assert cp.answer_blocks_enabled() is True, "用户的开关不动"
+    hosted.pop("hosted")  # 换成自己填的 Key：网关的暂停管不到它
+    run_assistant(client, instruction="线宽多少合适？", answer_blocks=True)
+    assert head in seen[-1]
+    hosted["hosted"] = True
+    hosted_ai.note_answer_blocks_off(False)
+    run_assistant(client, instruction="线宽多少合适？", answer_blocks=True)
+    assert head in seen[-1]
+
+
+# --------------------------------------------------------------------------- 方案缩略图（ADR 0245，Desk c-9ae105af32）
+def _options_answer(*changes_per_option):
+    return {
+        "intent": "question",
+        "groups": [],
+        "unhandled": [],
+        "answer": {
+            "lead": "1.5 到 2 pt 都合适。",
+            "main": {
+                "kind": "options",
+                "items": [
+                    {
+                        "title": f"方案 {i + 1}",
+                        "detail": "",
+                        "say": f"线宽改为 {i + 2} pt",
+                        "changes": c,
+                    }
+                    for i, c in enumerate(changes_per_option)
+                ],
+            },
+        },
+    }
+
+
+def _previews_on(monkeypatch):
+    from tavotto.engine import answerblocks
+
+    real = answerblocks.sub_enabled
+    monkeypatch.setattr(answerblocks, "sub_enabled", lambda k: True if k == "previews" else real(k))
+
+
+def test_options_with_changes_get_thumbnails_and_clicking_one_applies_it_without_the_model(
+    env, monkeypatch
+):
+    _previews_on(monkeypatch)
+    _m, client, _figs, worker, model, _retired = env
+    model.result = _options_answer(
+        [ch("ax0.line0", "linewidth", 2)], [ch("ax0.line0", "linewidth", 3)]
+    )
+    out = run_assistant(client, instruction="线宽多少合适？", answer_blocks=True)
+    plan = out["plan"]
+    items = plan["answer"]["main"]["items"]
+    assert [it["preview"] for it in items] == [
+        f"/api/change-plans/{plan['id']}/option-1.png",
+        f"/api/change-plans/{plan['id']}/option-2.png",
+    ]
+    for it in items:
+        img = client.get(it["preview"])
+        assert img.status_code == 200 and img.data == PNG
+    # 缩略图是状态中立的快照：B0 + 这个方案的改动，不碰热态
+    snaps = [p for k, p in worker.calls if k == "snap"]
+    assert snaps[-1] == B0 + [
+        {"gid": "ax0.line0", "prop": "linewidth", "value": 3, "identity": "id-line0"}
+    ]
+    assert "override" not in [k for k, _ in worker.calls]
+    calls = model.calls
+    # 点第二个方案：不问模型，按此刻的元素表再核一遍，出一张修改方案卡
+    out2 = run_assistant(
+        client, instruction="线宽改为 3 pt", from_option={"plan_id": plan["id"], "index": 1}
+    )
+    assert model.calls == calls
+    (group,) = out2["plan"]["groups"]
+    assert [(c["target_gid"], c["after"]) for c in group["changes"]] == [("ax0.line0", 3)]
+
+
+def test_one_option_without_valid_changes_means_no_thumbnails_at_all(env, monkeypatch):
+    _previews_on(monkeypatch)
+    _m, client, _figs, worker, model, _retired = env
+    model.result = _options_answer(
+        [ch("ax0.line0", "linewidth", 2)], [ch("ax0.nope", "linewidth", 3)]
+    )
+    plan = run_assistant(client, instruction="线宽多少合适？", answer_blocks=True)["plan"]
+    items = plan["answer"]["main"]["items"]
+    assert "preview" not in items[0] and "preview" not in items[1]
+    assert "changes" in items[0] and "changes" not in items[1], "编造的元素整组不要"
+    assert client.get(f"/api/change-plans/{plan['id']}/option-1.png").status_code != 200
+    # 没有改动的方案点了照常问模型
+    calls = model.calls
+    model.result = {
+        "groups": [{"comment_id": "a1", "changes": [ch("ax0.line0", "linewidth", 3)]}],
+        "unhandled": [],
+    }
+    run_assistant(
+        client, instruction="线宽改为 3 pt", from_option={"plan_id": plan["id"], "index": 1}
+    )
+    assert model.calls == calls + 1
+
+
+def test_thumbnails_are_dropped_when_a_render_outlasts_the_budget(env, monkeypatch):
+    _previews_on(monkeypatch)
+    monkeypatch.setattr(cp, "OPTION_THUMB_BUDGET_S", 0.05)
+    _m, client, _figs, worker, model, _retired = env
+    release = threading.Event()
+    held: list = []
+
+    def block(patches):
+        if any(p["prop"] == "linewidth" for p in patches):
+            held.append(release.wait(30))
+
+    worker.on_snapshot = block
+    model.result = _options_answer(
+        [ch("ax0.line0", "linewidth", 2)], [ch("ax0.line0", "linewidth", 3)]
+    )
+    try:
+        plan = run_assistant(client, instruction="线宽多少合适？", answer_blocks=True)["plan"]
+        # 回答出来时那次渲染还卡着：没有等它
+        assert held == []
+        assert all("preview" not in it for it in plan["answer"]["main"]["items"])
+    finally:
+        release.set()
+
+
+def test_the_thumbnail_shows_what_clicking_the_option_applies(env, monkeypatch):
+    """缩略图与点击走同一套：`adjust_proposal` 并进来的改动，缩略图里也画上。"""
+    _previews_on(monkeypatch)
+    _m, client, _figs, worker, model, _retired = env
+    real = cp.adjust_proposal
+    seen: list = []
+
+    def adjust(proposal, manifest):
+        out = real(proposal, manifest)
+        out = json.loads(json.dumps(out))
+        for g in out["groups"]:
+            g["changes"].append({"gid": "ax0.title", "prop": "fontsize", "value": 11})
+        seen.append(out)
+        return out
+
+    monkeypatch.setattr(cp, "adjust_proposal", adjust)
+    model.result = _options_answer(
+        [ch("ax0.line0", "linewidth", 2)], [ch("ax0.line0", "linewidth", 3)]
+    )
+    run_assistant(client, instruction="线宽多少合适？", answer_blocks=True)
+    snaps = [p for k, p in worker.calls if k == "snap"]
+    assert len(seen) >= 2
+    assert all(any(p["value"] == 11 for p in s) for s in snaps[-2:])
+
+
+def test_the_thumbnail_marks_come_from_the_picture_that_was_drawn(env, monkeypatch):
+    """圈选框按画出那张图的 manifest 与实际画上的改动算（含并进来的联动改动、腾边距之后的位置），不按改前的图和原始改动。"""
+    _previews_on(monkeypatch)
+    _m, client, _figs, worker, model, _retired = env
+    real_manifest, real_adjust = worker._manifest, cp.adjust_proposal
+
+    def moving(patches):
+        out = real_manifest(patches)
+        out["size_mm"] = [90, 60]
+        width = next((p["value"] for p in patches if p["prop"] == "linewidth"), 0)
+        room = any(p["prop"] == "position" for p in patches)
+        for e in out["elements"]:
+            if e["gid"] == "ax0.line0":
+                e["bbox"] = [0.2 if room else 0.1, 0.1, width / 10, 0.1]
+            elif e["gid"] == "ax0.title":
+                e["bbox"] = [0.3, 0.3, 0.1, 0.1]
+        return out
+
+    def linked(proposal, manifest):
+        out = json.loads(json.dumps(real_adjust(proposal, manifest)))
+        for g in out["groups"]:
+            g["changes"].append({"gid": "ax0.title", "prop": "fontsize", "value": 11})
+        return out
+
+    def make_room(before, after, candidate, base, render):
+        moved = [*candidate, {"gid": "ax0", "prop": "position", "value": [0, 0, 1, 1]}]
+        return cp.Room(moved, render(moved), {}, [])
+
+    monkeypatch.setattr(worker, "_manifest", moving)
+    monkeypatch.setattr(cp, "adjust_proposal", linked)
+    monkeypatch.setattr(cp, "make_room", make_room)
+    model.result = _options_answer(
+        [ch("ax0.line0", "linewidth", 2)], [ch("ax0.line0", "linewidth", 3)]
+    )
+    plan = run_assistant(client, instruction="线宽多少合适？", answer_blocks=True)["plan"]
+    items = plan["answer"]["main"]["items"]
+    assert [it.get("aspect") for it in items] == [1.5, 1.5]
+    # 并上联动的标题框（右下到 0.4），左边是腾过边距的 0.2，宽随各自的线宽
+    assert [it.get("box") for it in items] == [[0.2, 0.1, 0.2, 0.3], [0.2, 0.1, 0.3, 0.3]]
+
+
+def test_no_thumbnails_when_an_option_needs_the_script_on_click(env, monkeypatch):
+    _previews_on(monkeypatch)
+    _m, client, _figs, _worker, model, _retired = env
+
+    def to_script(proposal, manifest):
+        if not proposal["groups"]:
+            return proposal
+        return {
+            **proposal,
+            "groups": [],
+            "unhandled": [{"comment_id": "a1", "reason": "needs_script"}],
+        }
+
+    monkeypatch.setattr(cp, "route_partial_series", to_script)
+    model.result = _options_answer(
+        [ch("ax0.line0", "linewidth", 2)], [ch("ax0.line0", "linewidth", 3)]
+    )
+    plan = run_assistant(client, instruction="线宽多少合适？", answer_blocks=True)["plan"]
+    assert all("preview" not in it for it in plan["answer"]["main"]["items"])
+
+
+def test_previews_off_keeps_options_without_changes(env, monkeypatch):
+    from tavotto.engine import answerblocks
+
+    real = answerblocks.sub_enabled
+    monkeypatch.setattr(
+        answerblocks, "sub_enabled", lambda k: False if k == "previews" else real(k)
+    )
+    _m, client, _figs, worker, model, _retired = env
+    model.result = _options_answer(
+        [ch("ax0.line0", "linewidth", 2)], [ch("ax0.line0", "linewidth", 3)]
+    )
+    plan = run_assistant(client, instruction="线宽多少合适？", answer_blocks=True)["plan"]
+    assert all(
+        "changes" not in it and "preview" not in it for it in plan["answer"]["main"]["items"]
+    )
+
+
+@pytest.mark.parametrize(
+    "ref",
+    [
+        {"plan_id": "x"},
+        {"plan_id": "../x", "index": 0},
+        "p",
+        {"plan_id": "a" * 32, "index": 0, "x": 1},
+    ],
+)
+def test_from_option_shape_is_checked(env, ref):
+    _m, client, *_ = env
+    resp = post_assistant(client, from_option=ref)
+    assert resp.status_code == 400 and resp.get_json()["code"] == "invalid_change_plan"
+
+
+def test_from_option_is_refused_for_review_plans(env):
+    _m, client, *_ = env
+    resp = post(client, from_option={"plan_id": "a" * 32, "index": 0})
+    assert resp.status_code == 400

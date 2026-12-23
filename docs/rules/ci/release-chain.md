@@ -63,6 +63,11 @@ order: 140
   `brand.PRODUCT_NAME`（workflow 里经 `APP_NAME`）。macOS 更新包必须在签名/公证之后重做
   （见 `src-tauri/AGENTS.md`）。Intel 腿不在合并队列里，每个版本的第一次执行是
   `release.yml` 的 `publish=false` 演练——打 tag 前必须先跑。
+- **结构化更新日志（ADR 0232，1.0.4 起）**：`validate_artifacts` 跑 `scripts/build_release_notes.py release-assets`，把
+  `docs/release-notes/<tag>.notes.json` 拷成 `out/notes.json`、生成 `out/notes-index.json`（截至本版有结构化日志的版本，新的在前），
+  `github_release` 一起挂出；1.0.4 起缺 notes.json 当场红（`GENERATED_SINCE`，与 `docs_scope.py` 同源）。`desktop-tauri.yml`
+  合成 latest.json 时，这一版有 notes.json 才加 `--notes-url`（顶层 `notes_url` 指向 Release 附件；Tauri updater 忽略，镜像原样照抄）。
+  看护：`test_structured_notes_ride_along_with_the_release`、`tests/test_release_notes_build.py::TestReleaseAssets`。
 - 遥测部署顺序：先发代理 → 验 PostHog 收得到 → 配采集器 → 再发客户端
   （反过来新事件被静默 400 而且全绿）。发行量采集器失败必须让 workflow 红。
 - **不带版本号的安装包别名**（README「下载最新版」直链 `releases/latest/download/<固定名>`）：
@@ -88,9 +93,8 @@ order: 140
   （外部服务最终一致性、有上限；`test_no_sleep_polling_loops…` 只豁免这一个 job）。**手工兜底**：自动 job 起不来时，
   维护者仍可在 PyPI 发布成功后本人 `mcp-publisher login github --token <read:org 的 PAT>` → `publish`。
   看护：`tests/test_mcp_registry.py`。
-- **`lab/main` 定时派发 + 72 小时新鲜度（issue #287，2026-12-12）**：`lab-ci.yml` 的 main 档不再随 push
-  派发（12-02 至 12-11 的 200 个 main 提交里 198 个被更新的派发挤掉、0 个成功），改成每 6 小时一条 cron；
-  未知的 cron 在 `trust-check` 里直接红，不兜底成 nightly。`lab-freshness.yml`（cron + push main）跑
-  `scripts/check_lab_freshness.py`：main 最近 30 个提交上、按 status 的 `created_at` 算，72 小时内没有一次
-  `lab/main` == success 就红（NO_DATA 与 NO_SUCCESS 也红）。判据只数 `lab/main`，nightly / release 的绿不算。
-  看护：`tests/test_lab_freshness.py`。红了先到 `Tavotto/ci-infra` 的 Actions 看 main 档为什么没绿。
+- **Lab 独有的检查每晚在托管机上跑 + 72 小时新鲜度（issue #287，2026-12-20 改）**：常驻 Lab 机器停用，
+  `lab-ci.yml` 只剩手动派发。`nightly.yml::lab-checks` 每晚跑普通 CI 没有的六项（slow / 操作序列 / 打包与
+  N-1 升级 / golden / CompatBench 全量 / soak），六项全成功汇总 job `Lab checks` 才成功。`lab-freshness.yml`
+  （cron + push main）跑 `scripts/check_lab_freshness.py`：main 上 72 小时内没有一次 `Lab checks` 成功就红
+  （一次夜跑都没有也红），别的 job 不算。发行档不变。看护：`tests/test_lab_freshness.py`。

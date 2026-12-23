@@ -22,12 +22,10 @@ Tavotto 是**公开仓库**。self-hosted runner 是一台长期存在、有磁�
 「fork 的 PR 默认拿不到 secrets」**不构成安全依据**：攻击者要的是这台机器本身
 （它的磁盘、它的内网位置、它上面缓存的一切），不是仓库的 secret。
 
-因此 `lab-ci.yml` 的触发只有三种，全部只有维护者能造成：
+因此 `lab-ci.yml` 的触发只有一种，只有维护者能造成（2026-12-20 起没有定时派发）：
 
 | 触发 | 为什么可信 |
 |---|---|
-| `push` 到 `main` | 代码已经过 review 并合入 |
-| `schedule` | 跑的是 `main` 的当前状态 |
 | `workflow_dispatch` | 需要仓库写权限；且任意 ref **必须**先经 trust-check |
 
 ### 手动触发时的 SHA 校验
@@ -490,20 +488,28 @@ ci-infra 的实例 checkout `Tavotto/Tavotto` 也靠它（第 5 节）。
 
 ## 10. release 档的按需竞价机
 
-只有 `mode=release` 的 lab 不再排在常驻 VM 后面：`_lab-qualification.yml::qualify` 的 `runs-on`
-按档位选（`fromJSON(inputs.mode == 'release' && …)`）——release 用标签 `tavotto-lab-spot`，
-main / nightly / weekly 仍是 `tavotto-lab`（本文前 9 节那台常驻 VM，一个字没变）。
-合同：`tests/test_merge_queue_workflows.py::TestRunnerTrustZones`（真假两支各是哪组标签、
-`actionlint.yaml` 登记的标签 == 实际用到的）。
+发行档只使用一个 JIT runner 和一个 `qualify` 作业。公共标签 `tavotto-lab-spot` 与
+`tavotto-lab-spot-<run_id>-<run_attempt>` 都必须匹配。专属标签来自调用方的 GitHub 运行号与尝试号，
+不会把重跑派给旧的执行机。对应的注册和回收改动须先在私有调度仓库生效，再部署本工作流。
+仅更新公开仓库时，没有带专属标签的执行机可用。
+
+原有资格检查须在 180 分钟内通过。接下来从同一提交建立独立源码副本，仅复制本次核验过的字体，
+重新核对 SHA 和字体，连续运行至少 8 小时。每周与发行档整个作业上限 750 分钟。失败或被抢占后，
+重跑完整派发，不能只重跑后半段或拼接多次记录。两段都通过后，报告任务才可以派发发布验证。
+正式使用前应在获授权的演练中核验真实的注册、计时、归档与回收。
+
+其他档位仍匹配 `tavotto-lab`，不会申请竞价机。若常驻机停用，手工调用这些档位会排队。
+日常托管检查及浏览器短测见 [nightly.yml](../../.github/workflows/nightly.yml)，不授予发行长测资格。
+入口与路由合同见 `tests/test_merge_queue_workflows.py::TestRunnerTrustZones` 和 `tests/test_browser_soak.py`。
 
 **机器不在这个仓库里管。** 它由私有仓库 `Tavotto/ci-infra` 的 `lab-qualification.yml` 管：
 
 | 阶段 | 谁 | 做什么 |
 | --- | --- | --- |
-| 开机 | `machine-up`（托管机，仅 `mode=release` 真开机） | 腾讯云香港开一台竞价机（SPOTPAID，机型 × 可用区依次回退，全部售罄再按量计费），用 `generate-jitconfig` 注册 JIT runner（标签 `self-hosted,linux,x64,tavotto-lab-spot`），等它 online |
+| 开机 | `machine-up`（托管机，仅 `mode=release` 真开机） | 腾讯云香港开一台竞价机（SPOTPAID，机型 × 可用区依次回退，全部售罄再按量计费），用 `generate-jitconfig` 注册 JIT runner（同时带上面两项标签），等它 online |
 | 状态 | runner 的 `JOB_STARTED` / `JOB_COMPLETED` 钩子 | 开跑前从 COS 桶拉 `/srv/tavotto-ci` 的 `baselines/ upgrade/ reports/`（约 2 MB），跑完推回去；`tmp/ cache/ locks/` 不同步 |
-| 跑 | 本仓库的 `_lab-qualification.yml` | 步骤定义不变，只有 runner 不同；JIT runner 跑完一个 job 即自动注销 |
-| 释放 | `machine-down`（`if: always()`）+ `lab-reaper.yml`（每 30 分钟） | 按实例标签 `lab-run=<run_id>` 释放；兜底：开机超 4 小时、或对应 run 已结束的实例也释放 |
+| 跑 | 本仓库的 `_lab-qualification.yml` | 常规与长测阶段共用一个 JIT runner，作业结束即注销 |
+| 释放 | `machine-down`（`if: always()`）+ `lab-reaper.yml`（每 30 分钟） | 按运行号与尝试号释放。超过 4 小时须核对活跃任务，810 分钟起无条件回收，840 分钟本机兜底关机 |
 | 被回收 | `lab-retry.yml` | 竞价机被腾讯云回收导致 qualify 失败时，自动重跑**一次**（`run_attempt == 1`） |
 
 与常驻 VM 的差别（读 release 档 lab 结论时要知道）：

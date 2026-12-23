@@ -2,7 +2,7 @@
 
 用例在 `tests/fixtures/data_figure_cases/public_cases.json`，原始文件原样放在同目录 `public/`，出处与许可逐条记在 `public/SOURCES.md`。
 维护者 2026-12-17 在 Desk 上批的方案：只收 CC0 / CC BY；**答案先写定再跑**（作者原图的画法默认算对，违反 firm 级准则的除外）；
-一半开发集（`split = dev`，可以据它改规则）、一半留出集（`holdout`，只量不调）。与另两套的分工：`recommend_cases` 是自建的整洁表、带标准角色；
+开发集（`split = dev`，可以据它改规则：PX-01～PX-15）与留出集（`holdout`，只量不调：2026-12-21 Desk 定补到 60 张时新收的 45 张全进留出集）。与另两套的分工：`recommend_cases` 是自建的整洁表、带标准角色；
 `layout_cases` 是评审合成的版式；这里是**真实文件**——多级表头、标题行、空列分隔、一个 sheet 里几块、多 sheet……
 
 **用例字段**：`id`（`PX-`）/ `title` / `source`（`{doi, article, figure, file_url, license}`）/ `file`（`public/` 下的文件名）/
@@ -147,9 +147,13 @@ def _col_name(ref: str) -> str:
 
 
 def _same(drawn: object, answer: str) -> bool:
-    """画出来的列名对得上答案里的表头：整名相同，或多层表头拼成的名字（ADR 0246「组 · 子列」）最后一层相同。"""
+    """画出来的列名对得上答案里的表头：整名相同，或多层表头拼成的名字（ADR 0246「组 · 子列」）最后一层相同，
+    或重名列按原表列号另起的名字（ADR 0247 P1「Value (C)」）——答案写了列号时，只认同一列。"""
     d, a = _norm(drawn), _norm(_col_name(answer))
-    return d == a or d.rsplit(" · ", 1)[-1] == a
+    if d == a or d.rsplit(" · ", 1)[-1] == a:
+        return True
+    head, sep, _ = answer.partition(":")
+    return bool(sep and head.isalpha() and head.isupper()) and d == f"{a} ({head.casefold()})"
 
 
 def structure_misses(case: dict, got: dict) -> list[str]:

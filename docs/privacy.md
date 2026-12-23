@@ -58,7 +58,8 @@ request contains the public repository endpoint and standard network metadata
 handled by GitHub; it does not intentionally include the user's project files,
 figures, scripts, exports, or account credentials. In browser mode, the **Check
 daily** toggle controls automatic checks; a manual check can still be requested. `TAVOTTO_NO_UPDATE_CHECK=1` suppresses the Python
-backend's startup background check, not every update request. Update checks in the browser and pip versions, and error look-ups during repair, use `api.github.com`.
+backend's background startup check and the desktop app's automatic startup check.
+You can still request a manual check. Update checks in the browser and pip versions, and error look-ups during repair, use `api.github.com`.
 
 The MCP server that AI editors start also checks for a newer plugin at most once every
 24 hours, in the background, by reading a public version file from GitHub Releases, and
@@ -67,8 +68,8 @@ requests contain no project data. `TAVOTTO_NO_UPDATE_CHECK=1`,
 `TAVOTTO_DISABLE_UPDATE_CHECK=1` or turning off **Check daily** stops it.
 
 The desktop application uses a separate updater, checks at startup, and currently
-has no in-app switch to disable those checks. The browser preference and Python
-backend environment variable do not control this desktop channel. By default the
+has no in-app switch to disable those checks. It honors the environment variable
+above independently of the browser preference. By default the
 desktop app also downloads a newer version in the background as soon as a check
 finds one (**Settings → Updates → Download updates in the background**; turn it off
 and the installer is downloaded only after you accept the update prompt, as before).
@@ -287,6 +288,9 @@ not kept at all. At most 50 notes are kept, and
 a note not used for 90 days is deleted. Settings → Figure assistants → *Remember what fixed it* lists
 every note, deletes one or all, and turns the feature off. The notes never leave the computer except
 as described above and in a diagnostics bundle you choose to send.
+When the assistant works on layout, review or journal tasks, the layout content, review comments
+and reference images it reads are sent to the AI you connected.
+
 Tavotto itself does not upload AI prompts, responses or diffs anywhere, except
 the relay of Tavotto Agent when you choose it or when it is used by default (see "Data
 Tavotto does not upload" and [Tavotto Agent](#tavotto-agent)). The AI service, or the command-line tool in the first
@@ -357,7 +361,7 @@ explicitly opts in**, either in the one-time first-run prompt or under
   search text, which journal, or any result.
 * **AI repair record (consent version 5).** If you use AI repair, one repair record is also sent: what kind of problem it was, which repair tools were used and whether each succeeded and its error code, which approach fixed it, how many steps, and which AI provider was connected; if the problem was in a well-known public package, its name and version are included too. Never file names, paths, scripts, error text, or anything you or the AI wrote.
 * **Data-to-figure result record (consent version 6).** Data-to-figure results: file type and size bands, the kind of figure, whether it was drawn, and a reason code; never file names, column names or data values.
-* **Pro feature result record (consent version 7).** Results of Pro features: which one was used, whether it finished, a reason code if it did not, the number of figures and a duration range. File names, figure text and data are never included.
+* **Pro feature result record (consent version 7).** Results of Pro features: which one was used, whether it finished, a reason code if it did not, the number of figures and a duration range. File names, figure text and data are never included. Since consent version 9 this also covers two more features: revising a change plan from annotations, and external review links created with the Pro allowance. Annotations, links and review comments are never included.
 * **Script run result record (consent version 8).** Results of script runs you start: how many times the run executed, whether it switched to run as-is, whether you were asked, which kind of file operation the safe run blocked (saving a figure, writing, deleting, renaming, probing a path or listing a folder), a reason code, and a duration range. Counts and category codes only; never file names, paths, scripts or data.
 * **Consent version 2 (2026-09-02).** Adding those events widened the scope, so the
   consent version was raised: consent given for version 1 stopped being sufficient
@@ -384,6 +388,9 @@ explicitly opts in**, either in the one-time first-run prompt or under
   asked again, the existing identifier is kept, and anyone who had declined is not asked again.
 * **Consent version 8 (2026-12-14).** One item was added: the script run result record above (the `script_run_result` event).
   Consent given for version 7 stopped being sufficient at that moment: no event is transmitted until the user is
+  asked again, the existing identifier is kept, and anyone who had declined is not asked again.
+* **Consent version 9 (2026-12-22).** One item was widened: the Pro feature result record above now covers two more features (the same `pro_feature_result` event, no new fields).
+  Consent given for version 8 stopped being sufficient at that moment: no event is transmitted until the user is
   asked again, the existing identifier is kept, and anyone who had declined is not asked again.
 * **How to turn it off.** The toggle under *Settings → About & updates* takes effect immediately; already-queued events are dropped. Setting
   `TAVOTTO_NO_TELEMETRY=1` disables transmission entirely regardless of the saved
@@ -455,6 +462,9 @@ into a public issue does not link that issue to the anonymous analytics records.
 Whether telemetry is on or off is included — that is useful for troubleshooting
 and is not sensitive. Redaction is automatic and is not a guarantee that nothing
 identifying remains; inspect the file before sharing it publicly.
+
+You can ask the assistant in your AI editor to create redacted diagnostic information on
+this computer. What the assistant reads goes to the AI you use in the editor.
 
 **Send problem report (offered by default, sends only when you confirm).** The
 same page, and the failure cards that suggest it, offer *Send problem report*,
@@ -681,7 +691,8 @@ cancelled, closed or failed send is never resumed on its own.
   (365 days). A tip is not linked to the device token the journal catalog uses
   (replies come back through the letter's own reply token), so the catalog's
   read records and your tips cannot be joined. The links do not appear with
-  `TAVOTTO_NO_CONTACT=1` or `TAVOTTO_NO_JOURNAL_SYNC=1`.
+  `TAVOTTO_NO_CONTACT=1` or `TAVOTTO_NO_JOURNAL_SYNC=1`. The figure assistant can
+  also draft a report, which you check and submit yourself in the window.
 * **Crediting a tip.** On a wrong-entry or missing-journal tip you can tick
   *Credit my name on the cited entry* (unticked by default; not offered for editor
   wording, and agents cannot set it). If you do, the name you typed (1–32
@@ -709,7 +720,8 @@ without installing Tavotto or signing in. It uploads **only when you press
 cancelled or failed upload is never resumed on its own. An agent in the Tavotto
 plugin (Codex, Claude Code…) can also start the same upload, but only after it has
 asked you and you have said yes; without your approval it only shows a preview and
-sends nothing.
+sends nothing. The figure assistant can also start the same upload or reply to a
+reviewer, but nothing is sent until you click the confirmation button.
 
 * **What is uploaded.** A rendered picture of the current figure or layout (PNG,
   at most 3000 px on the long side), a list of the elements on that picture —
@@ -850,15 +862,15 @@ the plan step has said so.
 * **Drawing.** While drawing, a screenshot of this part of the canvas after each round is sent to the AI you connected, so it can look and revise. The screenshot is used only in this session; Tavotto does not save or upload it anywhere else.
 * **Reference replication.** “Reference replication” sends the reference image you pick, what you ask for, and a screenshot of this part of the canvas after each round to the AI you connected, so it can look at the image and draw to match. These images are used only in this session; Tavotto does not save or upload them anywhere else.
 
-## Licence activation and Pro account
+## License activation and Pro account
 
-When you activate Pro, Tavotto sends your activation code or licence number to `license.tavotto.cn`, together with a public key generated on this device and a signed timestamp. The device's private key never leaves your computer. The server returns a signed licence that Tavotto checks locally.
+When you activate Pro, Tavotto sends your activation code or license number to `license.tavotto.cn`, together with a public key generated on this device and a signed timestamp. The device's private key never leaves your computer. The server returns a signed license that Tavotto checks locally.
 
-While a licence is stored on this device, Tavotto refreshes it about 20 seconds after startup and then once every 24 hours. For 30 days after the licence expires it keeps refreshing, so that a renewal takes effect without activating again; after that it stops refreshing in the background and checks only when you open the Pro page. Refreshing also stops when the server reports that the licence has been revoked, or when you unbind this device. Each refresh sends the same identifiers as activation, but no figures, scripts, project content or usage details.
+While a license is stored on this device, Tavotto refreshes it about 20 seconds after startup and then once every 24 hours. For 30 days after the license expires it keeps refreshing, so that a renewal takes effect without activating again; after that it stops refreshing in the background and checks only when you open the Pro page. Refreshing also stops when the server reports that the license has been revoked, or when you unbind this device. Each refresh sends the same identifiers as activation, but no figures, scripts, project content or usage details.
 
-When you open the Pro page, Tavotto asks the same server for your account status and your remaining Tavotto Agent and review-link allowance. When you choose a plan, it sends the plan and your interface language to start checkout. When you choose to manage automatic renewal, it sends your licence number and interface language to open the payment provider's management page. Payment itself is handled by the payment provider, not by Tavotto.
+When you open the Pro page, Tavotto asks the same server for your account status and your remaining Tavotto Agent and review-link allowance. When you choose a plan, it sends the plan and your interface language to start checkout. When you choose to manage automatic renewal, it sends your license number and interface language to open the payment provider's management page. Payment itself is handled by the payment provider, not by Tavotto.
 
-After a licence is confirmed, Tavotto also checks which version of the paid edition components is current (see *Paid edition components*).
+After a license is confirmed, Tavotto also checks which version of the paid edition components is current (see *Paid edition components*).
 
 Founding member plate name: only after you tick "Show this name on the website's support page" does the app send the name on your plate to the license service, to be shown publicly on the website's support page; unticking it deletes the name from the server.
 
