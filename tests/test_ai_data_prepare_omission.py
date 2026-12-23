@@ -18,7 +18,11 @@ import sys
 
 import pytest
 
-from tavotto.engine import ai_data_layout as L, ai_data_prepare_omission as om
+from tavotto.engine import (
+    ai_data_layout as L,
+    ai_data_prepare_omission as om,
+    ai_data_propose as P,
+)
 from tavotto.engine.agent_runner import prepare_tools
 from tests.test_ai_data_prepare import call, dp, drive, turn
 from tests.test_ai_data_prepare_reading import project, session
@@ -260,3 +264,42 @@ def test_look_table_hands_the_call_to_the_agent(gproj):
     hooks.runtime_module = ""
     seen = json.loads(by["look_table"].handler({"path": "source/data/fig2.xlsx"}).content)
     assert "read_with" not in seen["reading"]
+
+
+# --------------------------------------------------------------------------- 建议的画法画不出来
+def _propose(tmp_path, rows, roles):
+    table = tmp_path / "out.csv"
+    with open(table, "w", encoding="utf-8", newline="") as fh:
+        csv.writer(fh).writerows(rows)
+    root = tmp_path / "p"
+    root.mkdir()
+    facts = {"source_sha256": "0" * 64, "source_bytes": 1, "out_sha256": "0" * 64}
+    src = P.PreparedSource(
+        session="s", cand_sid="a" * 12, table_path=table, roles=roles, folder_rel="",
+        source_rel="x.xlsx", facts={**facts, "script_sha256": "0" * 64}, rounds=1,
+    )  # fmt: skip
+    return P.propose(
+        root, project=str(root), folder=None, render="lazy", understand=False, prepared=src
+    )
+
+
+def test_a_suggestion_that_cannot_be_drawn_falls_back_to_the_rules(tmp_path):
+    wide = [["col1", *(f"{g} · {j}" for g in ("Sham", "TAC") for j in range(1, 7))]]
+    wide += [[g, *(round(b + 0.37 * j, 2) for j in range(12))] for g, b in (("WT", 9), ("KO", 21))]
+    out = _propose(tmp_path, wide, {"x": "col1", "y": wide[0][1:]})
+    assert out["kind"] == "candidates", out
+    top = next(i for i in out["items"] if i["recommended"])
+    assert top["values"]["x"] == "col1" and top["values"]["y"] == wide[0][1:]
+
+
+def test_a_refused_axis_is_reported_instead_of_pooling_the_samples(tmp_path):
+    rows = [["Sample", "Group", "Value"]]
+    rows += [
+        [s, g, round(b + 0.31 * j, 2)]
+        for s, b in (("WT-2d", 1), ("WT-14d", 7))
+        for g in ("Sham", "TAC")
+        for j in range(5)
+    ]
+    out = _propose(tmp_path, rows, {"x": "Sample", "y": ["Value"], "group": "Group"})
+    assert out["kind"] == "nothing"  # 退回去会把两个时间点并成一组来画
+    assert [d["reason_code"] for d in out["dropped"]] == ["x_not_usable"]
