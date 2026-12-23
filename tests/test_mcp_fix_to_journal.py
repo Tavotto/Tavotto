@@ -741,3 +741,81 @@ def test_failure_lines_cap_the_list_and_cover_panel_and_recheck():
     )
     assert any("新出了" in line for line in recheck)
     assert any("文字互相重叠［a］" in line for line in recheck)
+
+
+# ------------------------------ R 图：图幅改不了（ADR 0248 第 8 期） -----------------------------
+class _AsRCapture:
+    """把真 matplotlib worker 包成「R 捕获」的样子：只验桥里的分流，真 R 在 `test_native_ggplot_capture.py`。"""
+
+    capture_execution = "test-capture"
+
+    def __init__(self, worker):
+        self._worker = worker
+
+    def alive(self):
+        return True
+
+    def end(self):
+        pass
+
+    def __getattr__(self, name):
+        return getattr(self._worker, name)
+
+
+def _as_r(sid: str) -> None:
+    session = bridge.get_session(sid)
+    worker = session.acquire()
+    (Path(session.project) / "fig.R").write_text("plot <- 1\n", encoding="utf-8")
+    session.native, session.script = _AsRCapture(worker), "fig.R"
+
+
+def test_r_figure_width_is_reported_unmet_and_the_rest_is_still_fixed(sid, tmp_path):
+    _as_r(sid)
+    res = _fix(sid, journal=_journal(), formats=["pdf"], out_dir=str(tmp_path / "out"))
+    assert res["ok"], res
+    assert res["size"]["to_mm"] == res["size"]["from_mm"]
+    (unmet,) = res["unmet"]
+    assert unmet["rule"] == "page-width" and unmet["target_mm"] == 110.0
+    assert "用 R 运行" in unmet["how"]
+    assert res["changes_total"] > 0 and res["export_skipped"] == "size_unmet"
+    assert not list(tmp_path.glob("out/*"))
+    assert "page-width" in {i["id"] for i in res["issues"]["remaining"]}
+    text = "\n".join(server.fix_report_lines(res))
+    assert "尚未合规" in text and "已改到合规" not in text
+    (row,) = [i for i in res["issues"]["remaining"] if i["id"] == "page-width"]
+    assert row["fix"]["kind"] == "manual" and "用 R 运行" in row["fix"]["hint"]
+    shaped = bridge.annotate_preflight_fix(
+        bridge.run_preflight(sid, journal=_journal()), r_source=bridge.is_r_session(sid)
+    )
+    lists = shaped["errors"] + shaped["warnings"]
+    assert {i["fix"]["kind"] for i in lists if i["id"] == "page-width"} == {"manual"}
+
+
+def test_r_figure_width_only_normalize_changes_nothing_and_says_how(sid):
+    _as_r(sid)
+    before = _state(sid)
+    res = bridge.normalize_figure(sid, targets={"width_mm": 89})
+    assert res["ok"] is False and res["unmet"][0]["dimension"] == "width_mm"
+    assert _state(sid) == before
+    assert "89" in "\n".join(server.normalize_report_lines(res))
+
+
+def test_r_figure_normalize_keeps_font_target_and_lists_width_unmet(sid):
+    _as_r(sid)
+    res = bridge.normalize_figure(sid, targets={"width_mm": 89, "min_font_pt": 8})
+    assert res["ok"], res
+    assert not [p for p in res["plan"]["patches"] if p["prop"] == "size_mm"]
+    assert res["plan"]["patches"] and res["unmet"][0]["target_mm"] == 89.0
+    assert "未达标" in "\n".join(server.normalize_report_lines(res))
+
+
+@pytest.mark.parametrize("key,axis", [("width_mm", 0), ("height_mm", 1)])
+def test_r_figure_single_dimension_rerun_keeps_the_aspect_ratio(sid, key, axis):
+    _as_r(sid)
+    size = bridge.get_session(sid).manifest["size_mm"]
+    target = round(size[axis] - 10, 3)
+    res = bridge.normalize_figure(sid, targets={key: target})
+    (unmet,) = res["unmet"]
+    wanted = [round(v * target / size[axis], 3) for v in size]
+    wanted[axis] = target
+    assert f"「宽度（mm）」设为 {wanted[0]:g}、「高度（mm）」设为 {wanted[1]:g}" in unmet["how"]

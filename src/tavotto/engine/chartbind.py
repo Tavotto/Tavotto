@@ -184,11 +184,17 @@ def _edited_columns(model, text):
         if isinstance(key, str)
     )
     literals.update(ax["y_category_column"] for ax in model["axes"] if "y_category_column" in ax)
+    literals.update(
+        value["end_label_column"]
+        for note in model.get("texts", ())
+        if "end_label_column" in (value := note.get("bar_value", {}))
+    )
     sparse = {}
     mixed = {}
     for series in model["series"]:
-        if group := series.get("bridge", {}).get("group_column"):
-            literals.add(group)
+        for field in ("grouped_intervals", "bridge"):
+            if group := series.get(field, {}).get("group_column"):
+                literals.add(group)
         if "column" in series.get("row_groups", {}):
             column = series["row_groups"]["column"]
             if all(isinstance(v, str) for v in model["dataset"]["columns"][column]):
@@ -431,6 +437,7 @@ def build_model_and_binding(
                 "y": sr.get("y_col", "-"),
                 "style": dict(sr.get("style") or {}),
                 **({"indexed_stack": sr["indexed_stack"]} if "indexed_stack" in sr else {}),
+                **({"band_gradient": sr["band_gradient"]} if "band_gradient" in sr else {}),
                 **({"y_offset": sr["y_offset"]} if "y_offset" in sr else {}),
             }
         )

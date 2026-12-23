@@ -215,8 +215,7 @@
     "frameCornerUniformDetail": "字型大小不變 · 按住 {{alt}} 可自由調整比例"
   },
   "unexpectedError": {
-    "text": "Tavotto 發生非預期的問題",
-    "body": "傳送已去除個人資訊的診斷資訊，有助於我們找出原因。"
+    "text": "Tavotto 發生非預期的問題"
   },
   "exitNotice": {
     "engine": {
@@ -569,7 +568,7 @@
     "allowMcpEditing": "允許透過 MCP 編輯",
     "mcpEditingReady": "MCP 可開啟這張 R 圖，有效期為一小時，或直到您返回 R 為止。",
     "mcpEditingFailed": "無法啟用 MCP 編輯。請確認這張 R 圖仍在 Tavotto 中開啟。",
-    "assetConflict": "這些圖已綁定至另一個執行中的工作階段，本次執行未接管：{{stems}}",
+    "assetConflict": "{{stems}} 正由另一個工作階段使用，本次未接管。",
     "cardAria": "Tavotto Run 工作階段：{{target}}",
     "detach": "解除接管",
     "resume": "繼續執行指令碼",

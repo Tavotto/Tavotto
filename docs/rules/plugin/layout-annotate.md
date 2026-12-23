@@ -45,7 +45,7 @@ order: 135
   入参二选一：`path` 过 `check_scope`（越界照常拒，回包 `next` 指向 `data_base64`）、`data_base64`（同一个 10 MB 上限，编码前先按长度挡）；图经引擎重新生成一张**无元数据的 PNG**（EXIF / GPS / ICC 结构上带不出去）、SVG 只经 `svgcheck.parse_svg(tolerant=True)`（ADR 0189 受限解析，与导入同一个）再画、渐变压成纯色、PDF 只取首页；
   参考图与结构清单**只存在 `drawingsession` 账本的内存里**（随账本过期，不写进文档、项目目录或数据目录；SVG / 传内容的 PDF 的临时 PDF 用 `TemporaryDirectory`，出来就删；渲染子进程的 `render-*.rgba` 用完即删，崩溃遗留的由 `sweep_stale` 在下次接收 / 渲染时清掉，只清自己的前缀且超过 10 分钟）。回包里 `reference` 键**只在有参考图时才出现**
   （没有参考图的绘图会话，plan / apply / render 回包与以前逐字段一致）。接收不扣方案 / 写入 / 截图额度；有参考图时 `tavotto_layout_render` 缺省回对照图（同样占一张截图额度）。
-  免费 / 高级版不新造判定：`edition` 读 `mechanism.licensed()`、`used_pro` 读写入时 `mechanism.PAID_KINDS` 的命中；plan 阶段的 `pro_required` 照旧。样式变量的映射层等第 3 期合入后再接。
+  复刻用的条目全部免费（图元 2026-12-22 撤掉，ADR 0220 修订）；引擎留着 `edition` / `used_pro` 与 `mechanism.catalog_view` 三个空壳，只给旧插件配新引擎用，别当死代码删。样式变量的映射层等第 3 期合入后再接。
 - 六个工具同 `tavotto_share_review` 处置：**不进** `usage.TOOLS`（走 `other` 桶，不升同意版本）；引擎没有
   `layoutannotate`（旧引擎）时不出现在 tools/list，调用回 `layout_annotate_unavailable`；有它没有 `vectoredit` 时
   只缺两个编辑工具，`select` 参数同样回这个码。

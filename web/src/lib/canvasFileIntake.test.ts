@@ -181,7 +181,7 @@ describe('importAndPlace', () => {
 
   it('selects an Origin page and places its editable chart with its saved overrides', async () => {
     const vector = chartVectors.vectors.find(v => v.name === 'band-valid')!
-    const payload = { chart: { model: vector.model, binding: vector.binding }, omissions: ['calendar_ticks'],
+    const payload = { chart: { model: vector.model, binding: vector.binding }, omissions: ['calendar_ticks', 'native_range_controls'],
       overrides: [{ gid: 'axes_0.fill_0', prop: 'facecolor', value: '#007788' }] } as unknown as NonNullable<ImportedAsset['imported_chart']>
     imports.importAsset.mockRejectedValueOnce(new ApiError('page', 422, {
       code: 'origin_page_required', params: { pages: ['Graph1', 'Graph2'] },
@@ -197,6 +197,7 @@ describe('importAndPlace', () => {
     expect(result.numericDateAxes).toEqual(['graphs.opju'])
     reportImageResult(result)
     expect(say()).toContain('日期标签和日历刻度间距尚未还原')
+    expect(say()).toContain('播放、预设时段和自动切换刻度模式需要在 Origin 中操作')
     expect(objects()[0]).toMatchObject({ chart: payload.chart, overrides: payload.overrides })
   })
 

@@ -268,40 +268,22 @@ def review_block(
     )
 
 
-def uses_pro_parts(ops: list) -> bool:
-    """这些补丁里有没有用到高级版的部件语法图元（`glyph` 条目 / 现写配方 `recipe` / 嵌膜 `embed`）：交付说明的免费 / 高级版口径用。"""
-    for op in ops:
-        if not isinstance(op, dict):
-            continue
-        for it in op.get("items") or []:
-            if isinstance(it, dict) and (
-                it.get("kind") in ("glyph", "graph") or "recipe" in it or "embed" in it
-            ):
-                return True
-    return False
-
-
-def delivery(outline: dict | None, coverage: object, ops: list, *, licensed: bool) -> dict:
+def delivery(outline: dict | None, coverage: object) -> dict:
     """参考图复刻的交付说明（ADR 0223 §4.1 第 7 步）：**复用** `referenceimage.finish`（插件路径同一份，不另写）。
 
     模型逐项交代（`coverage`）对得上清单就照它；没交代全 / 写法不对 / 这一版没有对照轮（第二版没被采用、对照失败）→ 保守：每个组成部分都当「只能近似」、
     原因写明没有对照核对，`coverage_verified: False`——绝不把没核对过的说成「都画出来了」。没有结构清单（模型没写 / 写得不对）= `{"outline": None}`，没有说明可给。"""
     if not outline or not outline.get("parts"):
         return {"outline": None}
-    used_pro = uses_pro_parts(ops)
     try:
-        out = referenceimage.finish(
-            outline, coverage, written=True, licensed=licensed, used_pro=used_pro
-        )
+        out = referenceimage.finish(outline, coverage, written=True)
         verified = True
     except referenceimage.ReferenceImageError:
         guess = [
             {"part": p["name"], "status": "approximated", "note": "这一版没有对照参考图逐项核对"}
             for p in outline["parts"]
         ]
-        out = referenceimage.finish(
-            outline, guess, written=True, licensed=licensed, used_pro=used_pro
-        )
+        out = referenceimage.finish(outline, guess, written=True)
         verified = False
     return {**out, "outline": outline, "coverage_verified": verified}
 

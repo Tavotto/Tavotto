@@ -53,3 +53,19 @@ def test_arrow_row_labels_follow_the_tick_arm_across_directions_and_fonts(projec
         assert all(
             float(node.get("x")) == pytest.approx(native_end * 0.12, abs=0.061) for node in labels
         )
+
+
+def test_date_midpoints_follow_the_edited_interval_and_undo():
+    from matplotlib.figure import Figure
+
+    from tavotto.engine import chartcalendar, tickmodel
+
+    ax = Figure().subplots()
+    ax.set_xlim(0, 42)
+    policy = dict(unix_day=0, interval="days", label="mdy", step_days=21, midpoint=True)
+    chartcalendar.install(ax.xaxis, policy)
+    cfg = tickmodel.tick_cfg(ax, "x")
+    for step, expected in ((14, [7, 21, 35]), (None, [10.5, 31.5])):
+        cfg.update(major_mode="step" if step else None, major_step=step)
+        tickmodel.apply_tick_model(ax, "x")
+        assert list(ax.xaxis.get_minorticklocs()) == expected

@@ -88,7 +88,7 @@
       "send_in_progress": "上一封还在发送中。"
     },
     "failure": {
-      "network": "连不上服务器。请检查网络后再试。",
+      "network": "连不上服务器，请检查网络。",
       "timeout": "服务器没有及时回应。请稍后再试。",
       "tls": "和服务器的加密连接没建立起来（证书校验失败）。请检查系统时间与网络代理。",
       "bad_response": "收信服务响应异常，请稍后再试。",
@@ -176,7 +176,7 @@
     "contentEach": "每张图单独导出",
     "exportedCount_other": "已导出 {{count}} 个文件",
     "resultInspectionFailed_other": "{{count}} 个文件核验未通过，见详情",
-    "resultAdvisories_other": "{{count}} 个文件有需留意的地方，见详情",
+    "resultAdvisories_other": "{{count}} 个需留意",
     "resultScriptSkipped_other": "{{count}} 处修改未写入 .py",
     "resultWarnings_other": "有 {{count}} 条提示，见详情",
     "partialSummary": "{{ok}} 个成功，{{failed}} 个失败",
@@ -242,7 +242,7 @@
     "chipWarn_other": "项需留意",
     "checkScopeCanvasNamed": "查整个画布「{{name}}」",
     "checkScopeFigureNamed": "仅查原图「{{name}}」",
-    "checkScopeOffCanvas": "「{{name}}」不在画布上，这次导出不做投稿前检查",
+    "checkScopeOffCanvas": "这张图不在画布上，未检查",
     "needsRerun": "这张图需要重新运行脚本才能按原图导出。也可以改按画布导出（排版按画布，保真度较低）。",
     "exportAsCanvas": "改按画布导出",
     "checkingFigure": "正在确认这张图……",
@@ -276,7 +276,7 @@
     "jobLost": "这次导出在中途中断。部分文件可能已写出，请检查导出文件夹或重新导出。",
     "mmSize": "{{w}} × {{h}} mm",
     "canvasScaleNote": "画布上已缩放至 {{percent}}%，导出仍保持原始尺寸",
-    "openProblems": "在问题面板中查看",
+    "openProblems": "查看",
     "operationFailed": "无法完成：{{error}}",
     "outputFailed": "无法导出 {{format}}：{{reason}}",
     "pdfHint": "矢量",
@@ -297,10 +297,10 @@
     "pngHint": "位图",
     "ppiLabel": "分辨率",
     "ppiSelectLabel": "位图分辨率",
-    "preflightFailed": "无法完成投稿前检查。导出前请自行确认。",
-    "preflightFailedKept": "无法完成投稿前检查。下面的结论来自更早一次，可能已过时。",
+    "preflightFailed": "检查未完成",
+    "preflightFailedKept": "检查未完成，沿用上次结果",
     "preflightCoverage": "仅检查可识别的文字、线条与版面。",
-    "preflightOk": "按「{{spec}}」未发现问题",
+    "preflightOk": "未发现问题",
     "profileAria": "出版规范",
     "profileLabel": "规范",
     "profileMissing": "这套规范在这台电脑上找不到了，暂时按默认规范检查。",
@@ -342,8 +342,8 @@
     "inspection": {
       "failedItems": "核验未通过：{{items}}",
       "advisory": {
-        "type3_fonts": "需留意：用了 Type 3 字体（{{fonts}}），IEEE、Elsevier 等期刊会退回。有脚本的图用脚本重画就不再有 Type 3。",
-        "scripted_raster": "需留意：{{panels}} 是整张位图嵌进来的。它有脚本，可以重画成矢量。"
+        "type3_fonts": "含 Type 3 字体，IEEE、Elsevier 等期刊会退回。",
+        "scripted_raster": "{{panels}} 是整张位图嵌进来的。它有脚本，可以重画成矢量。"
       },
       "check": {
         "integrity": "完整性",
@@ -380,7 +380,7 @@
     "missingSourceNote": "有一张图找不到了：{{name}}。",
     "changeLocationExport": "换个位置导出",
     "lowerDpiExport": "改用 {{dpi}} dpi 导出",
-    "redrawFontsExport": "用脚本重画并重新导出",
+    "redrawFontsExport": "重画并导出",
     "toast": {
       "conflict": "导出停在这里，等你决定同名文件怎么处理。",
       "failed": "导出失败，没有写出文件。",

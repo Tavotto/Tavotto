@@ -1,6 +1,9 @@
 """Data-space regions and prediction ellipses derived from worksheet observations."""
 
 import math
+from dataclasses import dataclass
+
+from .patchspec import make_patch, with_patch_value
 
 
 def _unit_circle():
@@ -312,6 +315,60 @@ def legend_handler(center):
     return RegionHandler()
 
 
+@dataclass
+class RangeView:
+    selector: object
+    original: tuple
+    detail: object
+    caption: object
+    unix_day: int | None
+    resize_label: object
+    resize_text: str | None
+
+
+def bind_views(views, spans, configs, axes, ownership):
+    bound = []
+    for view in views:
+        parent, idx, target = view["overview"], view["span"], view["detail"]
+        span = configs[parent]["x_spans"][idx]
+        label = view.get("resize_label")
+        caption = view.get("date_caption")
+        bound.append(
+            RangeView(
+                spans[parent][idx],
+                (span["left"], span["right"]),
+                axes[target],
+                ownership["text:" + caption] if caption else None,
+                configs[target]["calendar_ticks"]["x"]["unix_day"] if caption else None,
+                ownership["text:" + label["id"]] if label else None,
+                label["text"] if label else None,
+            )
+        )
+    return bound
+
+
+def constrain_range_heights(views, edits, state):
+    """A horizontal selector follows the complete height of its current axes."""
+    by_gid = {v.selector.get_gid(): v.selector.axes for v in views}
+    corrected = []
+    for edit in edits:
+        gid, prop = edit["gid"], edit["prop"]
+        if (
+            gid not in by_gid
+            or prop not in ("pos_frac", "size_frac")
+            or (gid, prop) not in state.applied
+        ):
+            continue
+        frame = by_gid[gid].get_position()
+        vertical = 1 - frame.y0 if prop == "pos_frac" else frame.height
+        current = state.applied[gid, prop]
+        if current == edit["value"] and not math.isclose(
+            current[1], vertical, rel_tol=0, abs_tol=1e-12
+        ):
+            corrected.append(with_patch_value(edit, [current[0], vertical]))
+    return corrected
+
+
 def shared_x_edits(groups, edits):
     """Replay the last horizontal scale edit on every panel sharing that range."""
     updates = []
@@ -323,4 +380,51 @@ def shared_x_edits(groups, edits):
                 latest[edit["prop"]] = edit
         for edit in latest.values():
             updates.extend({**edit, "gid": gid} for gid in gids if gid != edit["gid"])
+    return updates
+
+
+def follow_range_views(views, state):
+    """Propagate a moved rectangle using its actual transform after ordinary shape edits."""
+    from .chartcalendar import calendar_day
+
+    updates = []
+    for view in views:
+        patch, original, detail = view.selector, view.original, view.detail
+        gid = patch.get_gid()
+        if not any((gid, prop) in state.applied for prop in ("pos_frac", "size_frac")):
+            continue
+        parent = patch.axes
+        box = patch.get_path().get_extents(patch.get_transform())
+        left, right = box.transformed(parent.transAxes.inverted()).intervalx
+        if all(
+            math.isclose(a, b, rel_tol=0, abs_tol=1e-12)
+            for a, b in zip((left, right), original, strict=True)
+        ):
+            continue
+        # An explicit edit of a dependent object's own property wins in this revision.
+        owner = detail.get_gid()
+        if (owner, "xlim") not in state.applied:
+            lo, hi = sorted(
+                float(v) for v in box.transformed(parent.transData.inverted()).intervalx
+            )
+            if not math.isfinite(lo) or not math.isfinite(hi) or lo >= hi:
+                raise ValueError("Invalid detail view limits")
+            limits = (hi, lo) if detail.xaxis_inverted() else (lo, hi)
+            detail.set_xlim(*limits)
+            updates.append(make_patch(owner, "xlim", [lo, hi]))
+        if (
+            view.resize_label is not None
+            and (view.resize_label.get_gid(), "text") not in state.applied
+            and not math.isclose(right - left, original[1] - original[0], rel_tol=0, abs_tol=1e-12)
+        ):
+            view.resize_label.set_text(view.resize_text)
+            updates.append(make_patch(view.resize_label.get_gid(), "text", view.resize_text))
+        caption = view.caption
+        if caption is not None and (caption.get_gid(), "text") not in state.applied:
+            dates = [calendar_day(v, view.unix_day) for v in detail.get_xlim()]
+            if any(day is None for day in dates):
+                raise ValueError("Date range is outside the supported Gregorian calendar")
+            text = " - ".join(f"{d.month:02d}/{d.day:02d}/{d.year:04d}" for d in dates)
+            caption.set_text(text)
+            updates.append(make_patch(caption.get_gid(), "text", text))
     return updates
