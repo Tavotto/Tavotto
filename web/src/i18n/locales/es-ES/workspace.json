@@ -210,7 +210,6 @@
     "frameFigureStaysSize": "la figura no se mueve · {{size}}",
     "layoutFitContent": "Ajustar al contenido",
     "layoutFitContentTip": "Recortar los cuatro lados hasta el borde del contenido y quitar el espacio en blanco que lo rodea",
-    "layoutFitContentNone": "Esta figura aún no tiene información sobre el borde del contenido (se necesita un servicio de renderizado más reciente), por lo que no se puede ajustar al contenido",
     "layoutFollow_one": "{{count}} anotación se escala con ella",
     "layoutFollow_many": "{{count}} anotaciones se escalan con ella",
     "layoutFollow_other": "{{count}} anotaciones se escalan con ella",

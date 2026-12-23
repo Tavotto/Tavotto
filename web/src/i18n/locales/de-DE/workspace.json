@@ -201,7 +201,6 @@
     "frameFigureStaysSize": "Abbildung bleibt unverändert · {{size}}",
     "layoutFitContent": "An Inhalt anpassen",
     "layoutFitContentTip": "Alle vier Seiten bis zum Inhaltsrand zuschneiden und den umgebenden Leerraum entfernen",
-    "layoutFitContentNone": "Für diese Abbildung liegen noch keine Angaben zum Inhaltsrand vor (erfordert einen neueren Renderdienst), daher ist „An Inhalt anpassen“ nicht verfügbar",
     "layoutFollow_one": "{{count}} Beschriftung wird mitskaliert",
     "layoutFollow_other": "{{count}} Beschriftungen werden mitskaliert",
     "layoutFollowNone": "Beschriftungen bleiben unverändert",

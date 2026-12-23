@@ -62,7 +62,7 @@ order: 150
 * **按任务触发的提示 `layout_page_bounds`（P04，2026-10-20）**：第一次因第二张图进来而**进入多图排版**
   （`store/workspace.startWorkspaceModeSync` 发唯一一枪 `workspace.entered_layout`，无 payload；换文档 / 切画布 / 删光 / 启动恢复
   的切换不发，所以「启动时恢复到 layout」不触发）→ 一条非模态说明「白色纸面就是导出的
-  Figure 尺寸，单栏 / 双栏宽按当前规范」，**锚在右栏页签条下**（`components/inspector/PageBoundsHint`，一颗「打开画布页」）。
+  Figure 尺寸，单栏 / 双栏宽按当前规范」，**落在右栏底部**，不盖住对象名（`components/inspector/PageBoundsHint`，一颗「调整」）；对话框开着、反馈卡 / 失败卡在场时不画也不走表。
   规则：① 带锚点的提示（`hints.ANCHORED_HINTS`）不进通知轨，仍占 `useHintStore.current` 这一个槽位，与轨上的提示互斥不叠；
   ② 锚点判据读 store（`hints.anchorAvailable` = `uiStore.rightOpen`），不读 DOM；锚点不在（右栏收起 / 窄屏抽屉互斥收掉）
   **不出现、也不记看过**，已出的随右栏收起一并收掉（`startHintEngine` 订阅 uiStore）；③ 看过记在 `onboardingStore.hintSeen`

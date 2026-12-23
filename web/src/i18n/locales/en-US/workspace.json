@@ -224,7 +224,6 @@
     "frameFigureStaysSize": "figure stays put · {{size}}",
     "layoutFitContent": "Fit content",
     "layoutFitContentTip": "Crop all four sides to the content edge and remove the surrounding whitespace",
-    "layoutFitContentNone": "This figure has no content-edge information yet (needs a newer render service), so Fit content is unavailable",
     "layoutFollow_one": "{{count}} annotation scales with it",
     "layoutFollow_other": "{{count}} annotations scale with it",
     "layoutFollowNone": "Annotations stay put",
