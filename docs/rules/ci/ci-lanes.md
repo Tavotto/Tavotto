@@ -119,9 +119,9 @@ workflow 只要带同一行过滤（叠栈分支上的 `foundation-u06-rendercor
 事实：旧写法按 PR 号分组、PR 事件取消在跑的 run，同一 SHA 上出现第二个事件（推提交后补打 `full-ci`；
 `gh pr create --label a --label b` 的 opened + labeled；连打两个标签）就把已起 job 的第一个 run 整套取消，
 被取消 run 里 `if: always()` 的 CI fast gate / CI integration gate 会以 FAILURE / CANCELLED 留在该 SHA
-上，check 列表里出现误导性的红，容易被当成真失败，进而触发误判、无谓的空提交与重跑。GitHub 最终按哪一次判定
-并未坐实（#1745 在 72b52b2c9 上第二个 run 的 gate 后完成、成功，PR 变 CLEAN；#1714 / #1748 当时卡住是在成功
-run 跑完前就动了手，不作证据）。实证：#1664 #1714 #1745 #1748 #1751 都出现过这种红；#1745 在 72b52b2c9 上
+上，check 列表里出现误导性的红，容易被当成真失败，进而触发误判、无谓的空提交与重跑。GitHub 按最新一轮判定
+（12-24 坐实，见下节 A：#3409 的 409d10d6 上较旧两轮 Gate 红、最新一轮绿，PR 解除 BLOCKED；#1745 在 72b52b2c9 上同形；
+#1714 / #1748 当时卡住是在成功 run 跑完前就动了手，不作证据）。实证：#1664 #1714 #1745 #1748 #1751 都出现过这种红；#1745 在 72b52b2c9 上
 13:44 的 run 41840570035（29 job cancelled、gate FAILURE）被 13:43:15 labeled 的 run 41840677929 取消。
 Gate 侧修法（#1666，已关）
 无效：被取消 run 里的 Gate 被记为 CANCELLED 而非 skipped。为什么现在的写法成立：同 SHA 的事件进同一个组，
@@ -154,7 +154,8 @@ PR 号 / SHA 经环境变量交给脚本，脚本再校验形状。判断是 `sc
   入队得到 `2 of 3 required status checks are expected`；#3289 fa925534、#3393 5742a300、#3395 b945a195、#3397 004cbb33 同形；
   最新一轮成功、较旧的被取消的 #3407（8c4c81cd）、#3403（f33edeb8）能入队。
   新规则：**最新一轮（id 最大）绝不取消**；它还活着（pending / queued / in_progress / waiting / requested）时，取消较旧的、没结束的
-  那些（已起 job 的也取消：它们的红 Gate 不在最新一轮里——#1745 head 72b52b2c9 上较旧一轮两个 Gate 红、最新一轮绿，该 head 照样入队合入）。两轮创建时间差 ≤ 5 分钟、被取消的 `run_attempt` 为 1、同 PR 同 SHA
+  那些（已起 job 的也取消：它们的红 Gate 不在最新一轮里，不挡合入——实证 #3409：较旧的 51427178719、51427180401 Gate 红，
+  最新的 51427180515 重跑到绿后 `mergeStateStatus` 由 BLOCKED 变 UNSTABLE；#1745 同形并已合入）。两轮创建时间差 ≤ 5 分钟、被取消的 `run_attempt` 为 1、同 PR 同 SHA
   的 CI `pull_request` run；列不全、读不到、PR 已关闭 / 有新提交 / 来自 fork 一律不取消；取消前重列并重读两轮，状态变了就不取消。
   同 SHA 的 concurrency 组不互相取消，最新一轮在旧的结束前是 `pending`，旧的一取消它就起跑。看护：`tests/test_cancel_wasted_runs.py`。
 
