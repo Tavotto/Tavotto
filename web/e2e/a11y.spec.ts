@@ -20,7 +20,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { expect, ONBOARDING_FLOW_VERSION, openElementsTab, openWorkspace, test, waitForFigureEdit, writeRuntimeNamedProject } from './fixtures'
 import { gotoHome } from './home-settle'
-import { contrastCoveredByOurOwnRuler, contrastOverKeyGradient, dialogBackgroundIsInert, expectAccessible, headingOrderCheckedByOurselves, waitForStillUi } from './a11yKit'
+import { contrastCoveredByOurOwnRuler, dialogBackgroundIsInert, expectAccessible, headingOrderCheckedByOurselves, waitForStillUi } from './a11yKit'
 import { indistinctFieldBoxes } from './contrast'
 import { chooseTheme, openGeneralSettings } from './theme'
 
@@ -35,7 +35,7 @@ test('项目选择器：axe 无违规、无未定性的「查不了」、自算�
   // 「全部项目」（新建 / 路径 / 完整最近列表）
   await page.locator('[data-home-all]').click()
   await expect(page.locator('[data-home-back]')).toBeVisible()
-  await expectAccessible(page, { allow: [contrastOverKeyGradient] })
+  await expectAccessible(page)
 })
 
 test('主页老手版：axe 无违规、无未定性的「查不了」、自算对比度达标', async ({ app, page }) => {

@@ -850,6 +850,7 @@
     "color": "색상",
     "columnspacing": "열 간격",
     "direction": "눈금 방향",
+    "ecolor": "오차 막대 색",
     "edgecolor": "윤곽선 색상",
     "elev": "고도각",
     "endpoints_frac": "위치",

@@ -53,6 +53,10 @@ INTERNAL: dict[str, tuple[str, list[str]]] = {
         "内置 Agent 的工具调用结果：作为 tool result 回给模型，不经 HTTP 错误体、不进界面",
         ["bad_arguments", "tool_crashed", "unknown_tool"],
     ),
+    "engine/agentsend.py": (
+        "`tavotto_feedback` 的发送结果字典：只回给 AI 编辑器里的模型（MCP 工具结果），不经 HTTP 错误体、不进应用界面",
+        ["bundle_changed"],
+    ),
     "engine/agenttools/suggesttools.py": (
         "内置助手建议组的工具结果：回给模型，不经 HTTP 错误体、不进界面",
         ["bad_todos"],
