@@ -116,7 +116,7 @@ def test_only_long_questions_to_known_endpoints_are_streamed():
         effort=None, max_output_tokens=9,
     )  # fmt: skip
     assert req.body["stream"] is True and req.reader is ms.fold_messages
-    for other in ({**conn, "long": False}, {**conn, "base_url": "https://api.anthropic.com"}):
+    for other in ({**conn, "long": False}, {**conn, "base_url": "https://gateway.example.com"}):
         assert not isinstance(fixsession._wire_for("anthropic", other), ms.AnthropicStreamWire)
     assert not ai_catalog.needs_stream(GO, "openai-chat")
 
