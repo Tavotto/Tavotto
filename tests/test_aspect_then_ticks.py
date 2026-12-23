@@ -69,7 +69,11 @@ TICKS = {
 def _run(steps):
     env = {**os.environ, "PYTHONPATH": str(pool.__file__).rsplit(os.sep, 1)[0]}
     done = subprocess.run(
-        [WORKER_PY, "-c", CODE, json.dumps(steps)], capture_output=True, text=True, env=env
+        [WORKER_PY, "-c", CODE, json.dumps(steps)],
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        env=env,
     )
     assert done.returncode == 0, done.stderr[-2000:]
     return json.loads(done.stdout.splitlines()[-1])
