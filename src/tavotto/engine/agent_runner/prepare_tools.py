@@ -991,6 +991,13 @@ class PrepareSession(ConvertSession):
                     f"\n{SCRIPT_NAME} now holds the script Tavotto wrote for this reading: call finish with another "
                     "`reading`, or change the script."
                 )
+        if result.completed and (missing := self.hooks.extras.get("missing")) is not None:
+            from .. import ai_data_prepare_omission  # 延后 import：只有真的漏了才用得到
+
+            note = ai_data_prepare_omission.user_note(
+                missing, result.completion_text, self.hooks.language
+            )
+            result.completion_text = f"{result.completion_text}\n\n{note}"
         if result.completed and plot and self.hooks.suggest is not None:
             # 建议只是给之后出图用的默认值：收不收、合不合法都不改变这次任务已经通过的事实
             with contextlib.suppress(Exception):

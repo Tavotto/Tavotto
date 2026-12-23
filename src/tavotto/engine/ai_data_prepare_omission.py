@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import csv
 import math
+import re
 from collections import Counter
 from dataclasses import dataclass
 
@@ -158,6 +159,28 @@ def _find(blocks, got: Counter, dropped: int) -> Missing | None:
         tuple(shown),
         tuple(adf.col_letter(c) for c in columns),
     )
+
+
+#: 改过一次仍有数没带过来时，接在总结后面给用户看的一句（维护者 2026-12-23 Desk c-280c486300 选 a，原文不改）
+_NOTE = {
+    "zh": "原表中有 {n} 个数未放入整理后的表（{at}），请核对是否需要。",
+    "zh-TW": "原表中有 {n} 個數未放入整理後的表（{at}），請核對是否需要。",
+    "en": "{n} numbers from the original table are not in the prepared table ({at}). "
+    "Please check whether you need them.",
+    "en1": "1 number from the original table is not in the prepared table ({at}). "
+    "Please check whether you need it.",
+}
+_CJK = re.compile(r"[\u4e00-\u9fff]")
+_KANA = re.compile(r"[\u3040-\u30ff]")
+
+
+def user_note(m: Missing, summary: str, language: str | None) -> str:
+    """语言跟着它接在后面的那段总结走：中文总结用中文，其余用英文。"""
+    if _CJK.search(summary) and not _KANA.search(summary):
+        at = "、".join(m.places).replace(" or ", " 或 ")
+        at = re.sub(r"、and (\d+) more$", r" 等", at)
+        return _NOTE["zh-TW" if language == "zh-TW" else "zh"].format(n=m.count, at=at)
+    return _NOTE["en1" if m.count == 1 else "en"].format(n=m.count, at=", ".join(m.places))
 
 
 class Watch:

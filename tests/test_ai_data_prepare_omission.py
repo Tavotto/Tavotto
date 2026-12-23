@@ -150,6 +150,10 @@ def test_a_lost_column_is_sent_back_once_without_using_up_a_check(gproj):
     again = by["finish"].handler({"summary": "KO 1 left out on purpose"})  # 有意不要：再交就过
     assert again.completed and hooks.extras["usage"]()["checks_run"] == 1
     assert gproj.cand.extras["missing"].places == ("F2:F7",)
+    assert again.completion_text == (
+        "KO 1 left out on purpose\n\n6 numbers from the original table are not in the prepared table (F2:F7). "
+        "Please check whether you need them."
+    )
 
 
 def test_fixing_the_script_leaves_nothing_to_report(gproj):
@@ -168,6 +172,7 @@ def test_fixing_the_script_leaves_nothing_to_report(gproj):
     assert res.ok, events[-1]
     assert gproj.cand.checked["columns"] == [f"c{j}" for j in (0, 1, 2, 3, 5, 6, 7)]
     assert gproj.cand.extras["missing"] is None
+    assert "original table" not in "".join(str(e.get("text", "")) for e in events)
 
 
 def test_when_time_is_short_the_result_is_kept(gproj):
@@ -176,6 +181,18 @@ def test_when_time_is_short_the_result_is_kept(gproj):
     ok, text = hooks.check()
     assert ok, text
     assert gproj.cand.extras["missing"].count == 6
+
+
+def test_the_note_follows_the_language_of_the_summary():
+    m = om.Missing("Raw", "A1:U27", 24, ("Q3:Q27",), ("Q",))
+    want = "原表中有 24 个数未放入整理后的表（Q3:Q27），请核对是否需要。"  # 维护者定稿，一字不改
+    assert om.user_note(m, "整理成 25 行。", "zh") == want
+    assert om.user_note(m, "整理成 25 列。", "zh-TW").startswith("原表中有 24 個數")
+    one = om.Missing("Raw", "A1:C9", 1, ("I2 or O3",), ())
+    assert "（I2 或 O3）" in om.user_note(one, "好了", None)
+    assert om.user_note(one, "Done.", "zh").startswith("1 number from")
+    many = om.Missing("Raw", "A1:C9", 11, ("A1", "B2", "and 9 more"), ())
+    assert "（A1、B2 等）" in om.user_note(many, "好了", "zh")
 
 
 # --------------------------------------------------------------------------- read_with

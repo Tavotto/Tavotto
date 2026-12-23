@@ -1062,7 +1062,7 @@ class Checker:
             "accounting": "reconciled" if reconciled(report) else "not_reconciled",
             "source_sha256": cand.extras["source_sha256"],
         }
-        cand.extras["missing"] = missing
+        cand.extras["missing"] = self.extras["missing"] = missing
         msg = (
             f"check passed: wrote {table['rows']} rows, {len(table['columns'])} columns "
             f"({len(table['numeric_columns'])} numeric); the script reported rows_in={report['rows_in']}, "
