@@ -191,24 +191,6 @@ class Driver:
             }
         )
 
-    def hover_at(self, x: float, y: float) -> None:
-        """指针移到视口坐标 (x, y) 停住，不按下。"""
-        move = {
-            "type": "pointerMove",
-            "duration": 0,
-            "origin": "viewport",
-            "x": round(x),
-            "y": round(y),
-        }
-        self.perform(
-            {
-                "type": "pointer",
-                "id": "mouse",
-                "parameters": {"pointerType": "mouse"},
-                "actions": [move],
-            }
-        )
-
     def click_at(self, x: float, y: float) -> None:
         self.perform(
             {

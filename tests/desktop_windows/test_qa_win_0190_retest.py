@@ -56,39 +56,6 @@ def type_text(d, text: str) -> None:
     d.perform({"type": "key", "id": "kbd", "actions": acts})
 
 
-#: 指针该停在哪（最前面那条提示的中心），以及动作钮的中心此刻是不是真露在最上面
-TOAST_ACTION_STATE = """
-const btn = document.querySelector('[data-toast-layout][data-state="open"] [data-toast-action]');
-const front = document.querySelector('[data-toast-layout][data-state="open"][data-stack="front"]');
-if (!btn || !front) return null;
-const mid = el => { const r = el.getBoundingClientRect(); return {x: r.x + r.width / 2, y: r.y + r.height / 2}; };
-const b = mid(btn);
-const top = document.elementFromPoint(b.x, b.y);
-return {front: mid(front), btn: b, hit: !!top && btn.contains(top)};
-"""
-
-
-def click_toast_action(d, timeout: float = 15.0) -> None:
-    """像用户那样点提示上的动作钮：指针先移到最前面那条提示上，等这一叠展开、按钮露出并停稳，再点。
-
-    多条提示会叠成一叠（`components/toastStack`），带动作的那条可能压在后面，直接点会点到前面那条上。
-    展开后仍被挡住就超时失败，不用脚本绕过去点。
-    """
-    deadline = time.monotonic() + timeout
-    last = None
-    while time.monotonic() < deadline:
-        state = d.js(TOAST_ACTION_STATE)
-        # 连着两次都露在最上面、位置没动 = 展开动画停了
-        if state and state["hit"] and last and last["hit"] and state["btn"] == last["btn"]:
-            d.click_at(state["btn"]["x"], state["btn"]["y"])
-            return
-        if state and not state["hit"]:
-            d.hover_at(state["front"]["x"], state["front"]["y"])
-        last = state
-        time.sleep(0.25)
-    raise TimeoutError(f"{timeout:.0f}s 内提示上的动作钮没有露出来；最后一次 {last!r}")
-
-
 def press(d, key: str, times: int = 1) -> None:
     for _ in range(times):
         d.chord(key)
@@ -728,7 +695,7 @@ def test_qa_win_22_png_rebuild_stays_on_the_current_canvas(desktop_app, png_rebu
         timeout=120,
         what="PNG 对不上来源时的提示及其「重建为可编辑图」键（[data-toast-action]）",
     )
-    click_toast_action(d)
+    d.click(d.find("[data-toast-action]"))
     # 重建结束的信号：成功提示；没有它也往下走——后面的断言会说清落在了哪（缺陷形态是「跳去别的画布」）
     try:
         d.wait_js(
