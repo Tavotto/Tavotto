@@ -47,7 +47,7 @@
     "runtimeFromScript": "來自指令碼 {{script}}",
     "runtimeNeedsRun": "點擊產生預覽",
     "runtimeZoomNeedsRun": "執行指令碼後即可預覽。",
-    "runtimeNoFile": "這張圖由執行指令碼產生，尚無原始檔案；匯出時會建立新檔案。",
+    "runtimeNoFile": "由指令碼產生，匯出時會建立新檔案。",
     "runtimeRunAria": "執行 {{script}} 並找出產生的圖",
     "runtimeSiblingOf": "與 {{name}} 同源",
     "scriptBadgeTitle": "可編輯",
@@ -1042,7 +1042,7 @@
       "linewidth": "線寬"
     },
     "canvasFollows": "此畫布跟隨",
-    "canvasUnbound": "此畫布未跟隨任何樣式",
+    "canvasUnbound": "未跟隨樣式",
     "modeLabel": "樣式範圍",
     "modeCanvas": "畫布",
     "modeFigure": "單張圖",
@@ -1349,10 +1349,10 @@
   "hints": {
     "panel_editable": "按兩下即可編輯圖內內容。",
     "panel_layout_only": "此圖可在版面上排列；連結來源指令碼後即可編輯圖內元素。",
-    "fast_edit_entered": "您的修改會儲存在此版面中，原始檔案保持不變。",
+    "fast_edit_entered": "修改會儲存在目前的版面中。",
     "multi_select": "使用所選項目旁的浮動列來對齊與均分。",
-    "problem_found": "在左側「問題」中選擇一項，即可前往相關的圖與設定。",
-    "layout_page_bounds": "白色頁面即匯出圖的尺寸。單欄、雙欄寬度依目前的規範而定，可在右側「畫布」分頁中調整。",
+    "problem_found": "在左側「問題」中選擇一項即可定位。",
+    "layout_page_bounds": "紙面即匯出尺寸",
     "fit_canvas": "按兩下空白處以符合畫布大小",
     "edge_crop": "拖移邊緣以調整大小；按住 {{alt}} 則改為裁切",
     "ruler_guides": "從尺標拖出參考線",
@@ -1366,7 +1366,7 @@
     "shift_multi": "按住 ⇧ 按一下以選取多個物件，再一次修改",
     "shortcut_help": "按 ? 檢視所有快速鍵",
     "shortcutHelpOpen": "開啟",
-    "pageBoundsOpen": "開啟「畫布」分頁",
+    "pageBoundsOpen": "調整",
     "quick_layout": "拖移圖之間的間距，即可調整各圖所佔的空間"
   },
   "renderFailure": {
@@ -1771,7 +1771,7 @@
       "stoppedLate": "轉換已經完成，停止的時機太晚。請比較後，視需要採用",
       "adopted": "已採用。正在開啟新版本…",
       "original": "原圖",
-      "redrawn": "重新繪製的版本",
+      "redrawn": "新版本",
       "noPreview": "無法預覽",
       "aspectDiffers": "長寬比與原圖相差約 {{pct}}%",
       "fail": {
@@ -1813,14 +1813,8 @@
         "r": "這是 R 指令碼；{{product}} 可另外撰寫一份可直接編輯的 Matplotlib 版本，原始指令碼保持不變。",
         "matlab": "這是 MATLAB 指令碼；{{product}} 可另外撰寫一份可直接編輯的 Matplotlib 版本，原始指令碼保持不變。"
       },
-      "unverified": "{{product}} 並未執行 R / MATLAB。請並排比較後再使用",
-      "outputEvidence": "成功擷取圖，並不代表原始指令碼的表格、記錄或其他輸出都已保留。請在採用前確認。",
-      "outputSourceReferences": "原始指令碼中提及的檔名（可能包含輸入檔）：{{files}}",
-      "outputWriteAttempts": "驗證期間已重新導向的寫入嘗試（不代表已寫入完成）：{{files}}",
-      "outputNoAttempts": "此次執行未記錄到重新導向的寫入嘗試。",
-      "outputAttemptsUnavailable": "此次執行沒有可用的寫入記錄。",
-      "outputEvidenceTruncated": "檔名過多，無法全部顯示。",
-      "outputEvidenceLimits": "這些線索可能不完整；動態路徑、暫存檔與外部程序的寫入可能未被記錄。",
+      "unverified": "未執行 R / MATLAB，請核對圖、表格與記錄",
+      "outputEvidence": "表格、記錄等輸出請自行核對",
       "files": {
         "state": {
           "match": "相同",
@@ -1849,8 +1843,6 @@
         "adoptAnyway": "仍要採用",
         "adoptAsIs": "直接採用"
       },
-      "adoptAdds": "採用後只會新增 {{files}}；原始指令碼不會變更",
-      "installed": "已為此專案安裝 {{names}}",
       "btn": {
         "start": "產生可編輯版本",
         "adopt": "使用新版本",
@@ -1890,6 +1882,13 @@
         "placeholder": "每行一個相對於專案的路徑",
         "disclosure": "重試時，這些檔案會作為參考提供給您選用的 AI。",
         "retry": "附上參考檔案並重試"
+      },
+      "info": {
+        "mentioned": "指令碼提到的檔案",
+        "written": "嘗試寫入的檔案",
+        "adds": "採用後新增",
+        "installed": "已安裝",
+        "partial": "記錄可能不完整，不含動態路徑與暫存檔。"
       }
     },
     "envNotUsed": {
@@ -2053,11 +2052,12 @@
         "network": "無法連線至 AI 服務；請稍後再試",
         "refused": "AI 服務拒絕了這次要求",
         "other": "AI 這次未能修正"
-      }
+      },
+      "otherPage": "這次修復是在別的瀏覽器裡發起的。請回到那裡確認，或取消後重新發起。"
     },
     "inputs": {
       "title": "擷取的輸入",
-      "hint": "選擇下次明確執行時要記錄的輸入。儲存只會重新檢查，不會執行指令碼。",
+      "hint": "選擇下次執行時要記錄的輸入。",
       "projectFiles": "專案檔案",
       "chooseFile": "選擇檔案…",
       "pathPlaceholder": "專案相對路徑或檔案路徑",
@@ -2341,8 +2341,7 @@
     "scheme": "配色方案",
     "search": "搜尋配色方案",
     "noMatch": "沒有相符的配色方案",
-    "notChosen": "尚未選擇配色方案",
-    "intro": "選擇配色方案後，同名的組別在每張圖中都會使用相同的顏色；之後切換方案，各組別與顏色的對應關係維持不變。",
+    "original": "原圖配色",
     "groupFits": "適合此畫布",
     "groupMore": "更多",
     "styleBadge": "樣式",
@@ -2369,7 +2368,7 @@
     "nameSep": "」「",
     "vision": "色覺",
     "visionPreview": "色覺預覽",
-    "visionHint": "僅供預覽：畫布會依此類色覺的視覺效果顯示，版面內容與匯出結果均不受影響。",
+    "visionHint": "僅供預覽，不影響匯出。",
     "groups": "組別",
     "groupCount_other": "{{count}} 個組別",
     "verdictFitsDetail": "四種色覺類型下皆可區分，最小色差 ΔE {{de}}"

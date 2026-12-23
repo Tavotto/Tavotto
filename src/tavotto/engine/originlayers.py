@@ -66,7 +66,7 @@ def isolated_layer(raw, selected, number):
     return child, _caption_plots(raw, bounds, ids), span
 
 
-def apply_display(flags, axes, notes, legends, patches):
+def apply_display(flags, exchanged, axes, notes, legends, patches):
     """Apply the enclosing Cartesian layer's switches to the shared artist properties."""
     if not flags & 2:
         for axis in axes:
@@ -84,7 +84,11 @@ def apply_display(flags, axes, notes, legends, patches):
 
     # A layer's scale switches leave the space for axis titles and the
     # underlying individual pen/label settings intact.
-    hidden_scales = [dim for dim, mask in (("x", 8), ("y", 16)) if not flags & mask]
+    hidden_scales = [
+        dim
+        for dim, mask in (("x", 16 if exchanged else 8), ("y", 8 if exchanged else 16))
+        if not flags & mask
+    ]
     if hidden_scales:
         axis["hidden_scales"] = hidden_scales
 
@@ -272,6 +276,8 @@ def read_page(
                 owners[f"fig.texts_{local_figure_texts}"] = f"fig.texts_{figure_text_count}"
                 local_figure_texts += 1
                 figure_text_count += 1
+            if value := note.get("bar_value"):
+                item["bar_value"] = {**value, "series": prefix + value["series"]}
             for field in ("data_anchor",):
                 if anchor := note.get(field):
                     item[field] = {**anchor, "axes": prefix + anchor["axes"]}
@@ -288,6 +294,8 @@ def read_page(
             root.append(node)
         for cfg in model["axes"]:
             axis = {**cfg, "id": prefix + cfg["id"]}
+            if host := cfg.get("right_y_of"):
+                axis["right_y_of"] = prefix + host
             if inks := cfg.get("curve_inks"):
                 axis["curve_inks"] = {target: prefix + source for target, source in inks.items()}
             if sources := cfg.get("axis_label_sources"):
@@ -297,6 +305,10 @@ def read_page(
                 }
             if title := cfg.get("top_xlabel_layout"):
                 axis["top_xlabel_layout"] = {**title, "text": prefix + title["text"]}
+            if guides := cfg.get("power_guides"):
+                axis["power_guides"] = [
+                    {**g, "caption": prefix + g["caption"]} if "caption" in g else g for g in guides
+                ]
             axes.append(axis)
         for sr in model["series"]:
             item = {
@@ -305,9 +317,24 @@ def read_page(
                 "axes": prefix + sr["axes"],
                 "node": prefix + sr["node"],
             }
+            if owners_by_column := sr.get("row_groups", {}).get("profile_axes"):
+                item["row_groups"] = {
+                    **sr["row_groups"],
+                    "profile_axes": [prefix + k for k in owners_by_column],
+                }
+            if "center_series" in sr.get("region", {}):
+                item["region"] = {
+                    **sr["region"],
+                    "center_series": prefix + sr["region"]["center_series"],
+                }
             if "error_anchor" in sr:
                 anchor = sr["error_anchor"]
                 item["error_anchor"] = {**anchor, "symbol": prefix + anchor["symbol"]}
+            if "bar_anchor" in sr:
+                item["bar_anchor"] = {
+                    key: prefix + target if key in ("series", "marker_edge") else target
+                    for key, target in sr["bar_anchor"].items()
+                }
             if "boundary_series" in sr:
                 item["boundary_series"] = [prefix + target for target in sr["boundary_series"]]
             if "style_sources" in sr:
@@ -397,14 +424,53 @@ def read_page(
                 else:
                     owner = _remap_gid(owner, item["owners"])
                 fields[owner, prop] = field
-    if links and len(layers) != 2:
+    paired_panels = (
+        len(layers) == len(axes) == 3
+        and len(links) == 2
+        and all(
+            any(s.get("orientation") == "horizontal" and s["axes"] == a["id"] for s in series)
+            for a in axes[:2]
+        )
+        and any(
+            s.get("row_groups", {}).get("profile_columns") and s["axes"] == axes[2]["id"]
+            for s in series
+        )
+        and _axis_link_values(raw, layers[1]["start"], layers[2]["start"])
+        == {b"X2": b"*", b"Y2": b"Y2"}
+        and _axis_link_values(raw, layers[2]["start"], stop) == {}
+    )
+    if links and len(layers) != 2 and not paired_panels:
         raise opju.OriginFormatError("Linked graph layers require native axis-link semantics")
     shared_x = False
-    if links:
+    if links and not paired_panels:
         formulas = _axis_link_values(raw, layers[1]["start"], stop)
         endpoints = _axis_link_endpoints(formulas)
         shared_x = _stored_x_link(raw, layers, endpoints, axes, series, records)
-        if not shared_x and (series or endpoints):
+        # The child column-top layer has its own worksheet and native X scale.
+        # In this group, the two wildcard endpoint objects are dormant. Editing
+        # either stored X limit in Viewer moves only that layer's marks.
+        parent_bars = [s for s in series if s["axes"] == axes[0]["id"]]
+        child_series = [s for s in series if s["axes"] == axes[-1]["id"]]
+        child_bars = {s["id"] for s in child_series if "indexed_stack" in s}
+        tops = [
+            s["bar_anchor"]["series"]
+            for s in child_series
+            if "bar_anchor" in s and s["kind"] == "line"
+        ]
+        stacked_overlays = (
+            endpoints == {b"X1", b"X2"}
+            and len(axes) == 2
+            and parent_bars
+            and all("indexed_stack" in s for s in parent_bars)
+            and child_bars
+            and set(tops) == child_bars
+            and len(child_series) == len(tops) + len(child_bars)
+        )
+        if (
+            not shared_x
+            and not stacked_overlays
+            and not (all("indexed_stack" in item for item in series) and endpoints == set())
+        ):
             raise opju.OriginFormatError("Linked graph layers require native axis-link semantics")
     return bound_page(
         root,

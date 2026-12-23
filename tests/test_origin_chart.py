@@ -11,12 +11,14 @@ from statistics import linear_regression, mean, stdev
 import pytest
 
 from tavotto.engine import (
+    chartbars,
     chartmodel,
     chartstacks,
     opju,
     originchart,
     origincolumns,
     origingroupstyle,
+    originpolygon,
     originstrings,
     origintext,
 )
@@ -43,25 +45,6 @@ def test_imported_pages_bind_existing_scene_nodes_and_replay(path):
             ("pColormapLine.opju", "Graph1"),
             ("PolarHeatmap.opju", "Graph1"),
             ("Speedometer.opju", "Graph1"),
-            ("2Ys_StackColLine.opju", "Graph1"),
-            ("2Ys_StackedCol.opju", "Graph3"),
-            ("BarStyle.opju", "Graph1"),
-            ("ColumnLine.opju", "Graph1"),
-            ("EnergyDiagram.opju", "Graph1"),
-            ("PStackedBarMap.opju", "Graph1"),
-            ("PosNegBar.opju", "Graph1"),
-            ("RngLabelsHisto.opju", "Graph1"),
-            ("StackedBarMap.opju", "Graph1"),
-            ("StackedColMultiP.opju", "Graph1"),
-            ("StackedColMultiP.opju", "Graph2"),
-            ("XOffsetSym.opju", "Graph3"),
-            ("gStackedCol.opju", "Graph2"),
-            ("multiBridge.opju", "Graph1"),
-            ("tips.opju", "Graph7"),
-            ("LogLog.opju", "Graph2"),
-            ("clusterscatters.opju", "Graph1"),
-            ("gLine.opju", "Graph1"),
-            ("gLineSymbol.opju", "Graph1"),
         }:
             # These pages are outside the supported chart types. Their projects stay for
             # the image-window, matrix-cell, project-parser and unsupported-page-preview tests.
@@ -73,6 +56,17 @@ def test_imported_pages_bind_existing_scene_nodes_and_replay(path):
         nodes = svgscene.build_node_index(ET.fromstring(source))
         chartmodel.verify_scene(state["binding"], hashlib.sha256(source).hexdigest(), set(nodes))
         chartmodel.validate_model(state["model"])
+
+
+@pytest.mark.parametrize("name", ["arrow"])
+def test_exchanged_axes_keep_both_bound_pens_without_a_layer_frame(name):
+    raw = (FIXTURES / "originlab" / f"{name}.opju").read_bytes()
+    _, current, _, _ = originchart.import_page(raw, ENGINE)
+    archived = originchart.import_page(raw, ENGINE, native_frame=False)
+    _, state, _, _ = archived
+    expected = current["model"]["axes"][0].copy()
+    del expected["frame_stroke"]
+    assert state["model"]["axes"] == [expected]
 
 
 @pytest.mark.parametrize(
@@ -347,6 +341,38 @@ def test_penguin_histogram_and_density_lines_keep_the_stored_samples_and_legend_
         assert columns[kde["y"]] == pytest.approx(density, abs=1e-12, rel=0)
 
 
+def test_tips_bar_heights_and_attached_errors_match_independent_group_statistics():
+    raw = (FIXTURES / "tips.opju").read_bytes()
+    _, chart, patches, omissions = originchart.import_page(raw, ENGINE)
+    assert omissions == []
+    with (FIXTURES / "tips.csv").open(newline="") as file:
+        rows = list(csv.DictReader(file))
+    columns = chart["model"]["dataset"]["columns"]
+    male, male_error, female, female_error = chart["model"]["series"]
+    for bar, error, sex, offset in (
+        (male, male_error, "Male", -0.22),
+        (female, female_error, "Female", 0.22),
+    ):
+        assert bar["kind"] == "bar" and error["kind"] == "errorbar"
+        assert bar["style"]["bar_width_fraction"] == 0.42
+        assert (bar["x"], bar["y"]) == (error["x"], error["y"])
+        for i, day in enumerate(("Thur", "Fri", "Sat", "Sun")):
+            tips = [float(row["tip"]) for row in rows if row["day"] == day and row["sex"] == sex]
+            assert columns[bar["x"]][i] == pytest.approx(i + 1 + offset)
+            assert columns[bar["y"]][i] == pytest.approx(mean(tips))
+            assert columns[error["yerr"]][i] == pytest.approx(stdev(tips) / math.sqrt(len(tips)))
+    assert [p["value"] for p in patches if p["gid"].startswith("axes_0.xticklabels_")] == [
+        "Thu",
+        "Fri",
+        "Sat",
+        "Sun",
+    ]
+    assert [(e["label"], e["series"]) for e in chart["binding"]["legend"][0]["entries"]] == [
+        ("Male", male["id"]),
+        ("Female", female["id"]),
+    ]
+
+
 def test_line_palette_sampling_preserves_the_native_colour_owners():
     indices = origingroupstyle._line_indices
     # In Viewer a two-ink list repeats for sequential lines. Sampling
@@ -492,6 +518,19 @@ def test_manual_y_offsets_keep_their_sign_and_exclude_ambiguous_stacks():
         holder[idx] = orig
 
 
+def test_visible_digitizer_marks_are_reported_on_an_empty_graph():
+    def drawings(kind, flags):
+        header = bytes([0, 0, kind]) + bytes(37) + bytes([flags, 1])
+        return originpolygon.read(
+            b"\0\x80", 0, 2, layer=1, reserved={}, prefixes=lambda *_: [(header, 0, 0)]
+        )
+
+    assert drawings(0x21, 0x0A) == ([], True)
+    assert drawings(0x22, 0x8A) == ([], True)
+    assert drawings(0x22, 0x5A) == ([], False)
+    assert drawings(0x21, 0x00) == ([], False)
+
+
 def test_lz4_object_bounds_overlapping_matches_and_invalid_offsets():
     def frame(payload):
         return bytes([129, 13, len(payload)]) + payload
@@ -501,6 +540,75 @@ def test_lz4_object_bounds_overlapping_matches_and_invalid_offsets():
     for bad in (frame(b"\x13a\0\0\x50vwxyz"), frame(b"\xf0\xff"), encoded[:-1]):
         with pytest.raises(opju.OriginFormatError):
             opju.lz4_object(bad, 0, len(bad), limit=13)
+
+
+def test_automatic_title_keeps_first_plots_worksheet_column_when_other_header_changes():
+    raw = (FIXTURES / "originlab/EnergyDiagram.opju").read_bytes()
+    # The two floating endpoints have independent worksheet columns named Energy.
+    records = originchart.select_page(raw, None)[2]
+    (start, end), label = opju.worksheet_label_packet(raw, records["Book1_C@2"].labels)
+    assert label == b"Energy\0"
+    renamed = raw[:start] + raw[start:end].replace(b"Energy", b"Height") + raw[end:]
+    for source in (raw, renamed):
+        _, chart, _, notes = originchart.import_page(source, ENGINE)
+        axis = chart["model"]["axes"][0]
+        assert axis["ylabel"] == "Energy"
+        assert axis["axis_label_links"]["y"]["column"] == "Book1_B@2"
+        assert "caption_defaults" not in notes
+
+
+@pytest.mark.parametrize(
+    ("name", "page", "columns"),
+    [
+        ("StackedColMultiP", "Graph1", [{"x": "Book1_A@2", "y": "Book1_B@2"}]),
+    ],
+)
+def test_automatic_titles_keep_their_plotted_header_in_each_layer(name, page, columns):
+    raw = (FIXTURES / "originlab" / (name + ".opju")).read_bytes()
+    _, chart, _, notes = originchart.import_page(raw, ENGINE, page=page)
+    assert "caption_defaults" not in notes
+    model = chart["model"]
+    for axis, owners in zip(model["axes"], columns, strict=True):
+        assert {dim: part["column"] for dim, part in axis["axis_label_links"].items()} == owners
+        for dim, key in owners.items():
+            values = chartmodel.edited_depth_headers(model, {key: {"label": "Field", "unit": "kg"}})
+            assert chartmodel.axis_label(axis, dim, values) == "Field (kg)"
+
+
+@pytest.mark.parametrize(
+    ("name", "page", "index", "dim", "column", "baseline"),
+    [
+        ("StackedColMultiP", "Graph1", 0, "y", "B", 961),
+    ],
+)
+def test_shown_worksheet_title_baseline_matches_viewer(name, page, index, dim, column, baseline):
+    from xml.etree import ElementTree
+
+    from tavotto import app, svgscene
+    from tavotto.engine import chartprofile, svgchart
+
+    raw = (FIXTURES / "originlab" / (name + ".opju")).read_bytes()
+    source, chart, patches, _ = originchart.import_page(raw, ENGINE, page=page)
+    model = chart["model"]
+    key = model["axes"][index]["axis_label_links"][dim]["column"]
+    label = "Ref" + column
+    model["column_metadata"] = chartmodel.edited_depth_headers(
+        model, {key: dict(label=label, unit="kg")}, chart["binding"]
+    )
+    gid = f"axes_{index}.{dim}label"
+    drawn = svgchart.scaffold_fragment(
+        model,
+        app._chart_source_frame(source, svgscene.scene_inventory(source)),
+        patches=[*patches, dict(gid=gid, prop="visible", value=True)],
+        render_profile=chartprofile.NATIVE_PROFILE,
+        legend=chart["binding"].get("legend", []),
+    )
+    title = ElementTree.fromstring(drawn["fragment"]).find(f".//*[@id='{gid}']/{{*}}text")
+    assert title.text == label + " (kg)"
+    # Viewer 10.4 Copy Page, EMR_EXTTEXTOUTW at 600 dpi. Measure perpendicular
+    # to the baseline, independent of the width of the substituted typeface.
+    normal = "y" if dim == "x" else "x"
+    assert float(title.get(normal)) == pytest.approx(baseline * 72 / 600, abs=0.6)
 
 
 def test_worksheet_label_packets_are_bounded_and_follow_the_formula():
@@ -763,6 +871,87 @@ def test_grouped_lines_keep_interior_missing_rows_distinct_from_unused_trailing_
     assert curve["missing_rows"] in ("break", "connect")
 
 
+def test_indexed_stacks_follow_sheet_comments_and_separate_positive_and_negative_heights():
+    from matplotlib.figure import Figure
+
+    raw = (FIXTURES / "originlab" / "gStackedCol.opju").read_bytes()
+    _, chart, _, _ = originchart.import_page(raw, ENGINE)
+    model = chart["model"]
+    cols = model["dataset"]["columns"]
+    assert [s["indexed_stack"]["group"] for s in model["series"]] == ["g1"] * 3 + ["g2"] * 3
+    assert [entry["label"] for entry in chart["binding"]["legend"][0]["entries"]] == [
+        "g1",
+        "g1",
+        "g1",
+        "g2",
+        "g2",
+        "g2",
+    ]
+    ax = Figure().subplots()
+
+    def positions(model):
+        return chartbars.indexed_positions(
+            chartbars.indexed_clusters(model["series"]), model["dataset"]["columns"], {"axis": ax}
+        )
+
+    geometry = positions(model)
+    assert [geometry[f"plot{i}"][1][0] for i in range(1, 7)] == [0, 25, 31, 0, 5, 7]
+    assert geometry["plot1"][0][0] == pytest.approx(0.8375)
+    assert geometry["plot4"][0][0] == pytest.approx(1.1625)
+    assert geometry["plot1"][2] == pytest.approx(0.325)
+
+    cols["Book1_B"][0], cols["Book1_D"][0] = -25, -10
+    cols["Book1_A"][1] = 1.25
+    changed = positions(model)
+    assert [changed[f"plot{i}"][1][0] for i in range(1, 7)] == [0, 0, -25, 0, 5, 7]
+    assert changed["plot1"][0] == geometry["plot1"][0]
+    assert ax.xaxis.get_major_formatter()(2) == "1.25"
+
+    # Replace only the worksheet comment. Viewer now assigns C its own stack
+    # between the two original groups, retaining the cluster's outer edges.
+    (_, _, _, _), _, records, _ = originchart.select_page(raw, None)
+    label = records["Book1_C"].labels
+    start = raw.index(b"g1", label.start, label.stop)
+    _, regrouped, _, _ = originchart.import_page(raw[:start] + b"g3" + raw[start + 2 :], ENGINE)
+    moved = positions(regrouped["model"])
+    assert [moved[f"plot{i}"][0][0] for i in (1, 2, 3, 4)] == pytest.approx(
+        [1 - 0.65 / 3, 1, 1 - 0.65 / 3, 1 + 0.65 / 3]
+    )
+    assert moved["plot3"][1][0] == 25
+
+
+def test_shared_mean_weights_each_plotted_observation_and_handles_finite_extremes():
+    from tavotto.engine.svgchart import _pooled_mean
+
+    columns = {"first": [1, 3, 8], "second": [30], "empty": []}
+    assert _pooled_mean(columns, ["first", "second", "second", "empty"]) == 72 / 5
+    assert math.isnan(_pooled_mean(columns, ["empty"]))
+    assert _pooled_mean({"large": [1.7e308, 1.7e308]}, ["large"]) == 1.7e308
+
+
+@pytest.mark.parametrize("name", ["ellipse", "ErrorRectangle"])
+def test_region_radii_require_agreement_between_named_and_numbered_plot_bindings(name):
+    raw = (FIXTURES / "originlab" / (name + ".opju")).read_bytes()
+    (graph, ids, _, _) = originchart.select_page(raw, None)
+    _, _, stop = next(opju.plot_headers(raw, graph[2][0], graph[3]))
+    _, chart, _, omissions = originchart.import_page(raw, ENGINE, page=graph[0])
+    region = chart["model"]["series"][0]
+    columns = chart["model"]["dataset"]["columns"]
+    assert not omissions
+    assert region["region"]["radius_x"] == ids[3] and region["region"]["radius_y"] == ids[4]
+    assert set(columns) == {ids[k] for k in (1, 2, 3, 4)}
+    assert ("center_series" in region["region"]) == (name == "ErrorRectangle")
+    # The fifth physical column in the ellipse sheet is unbound. A changed
+    # reference name cannot silently redirect either radius to another column.
+    n, pos = opju.varint(raw, stop)
+    packet = raw[pos : pos + n]
+    old = b"92|" + ids[3].encode()
+    other = packet.replace(old, b"92|" + ids[1].encode())
+    assert len(other) == n and other != packet
+    with pytest.raises(opju.OriginFormatError, match="differs from its worksheet reference"):
+        originchart.import_page(raw[:pos] + other + raw[pos + n :], ENGINE, page=graph[0])
+
+
 def test_secondary_x_title_follows_unplotted_worksheet_column_long_name():
     raw = (FIXTURES / "originlab/YSharedDoubleX.opju").read_bytes()
     column = originchart.select_page(raw, None)[2]["Book1_B"]
@@ -928,3 +1117,29 @@ def test_system_parameter_captions_read_the_plotted_sheet_and_ordered_label_rows
     assert caption("%(1,@LP3)") == ""
     with pytest.raises(opju.OriginFormatError):
         originstrings.parameters(raw[: start + size - 1], actual)
+
+
+def test_named_ticks_leave_regular_grid_subdivisions_and_coincident_coordinates_intact():
+    from matplotlib import ticker
+    from matplotlib.figure import Figure
+
+    from tavotto.engine import chartnamedticks, tickmodel
+
+    def regular_axis():
+        ax = Figure().subplots()
+        ax.set_xlim(4000, 5200)
+        ax.xaxis.set_major_locator(ticker.MultipleLocator(500))
+        ax.xaxis.set_minor_locator(ticker.AutoMinorLocator(5))
+        return ax
+
+    expected = regular_axis()
+    actual = regular_axis()
+    named = [{"value": 100, "label": "off page"}, {"value": 4500, "label": "peak"}]
+    chartnamedticks.install(actual.xaxis, named)
+    assert list(actual.xaxis.get_minorticklocs()) == list(expected.xaxis.get_minorticklocs())
+    assert tickmodel.tick_major_step(actual, "x") == 500
+    positions = list(actual.xaxis.get_majorticklocs())
+    assert positions.count(4500) == 1
+    assert (
+        actual.xaxis.get_major_formatter().format_ticks(positions)[positions.index(4500)] == "peak"
+    )

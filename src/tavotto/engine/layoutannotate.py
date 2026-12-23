@@ -490,6 +490,9 @@ def _persisted_anchor(name: str, solved: dict, refs: dict) -> dict | None:
         entry = {"role": rec.get("role"), kind: spec}
         if rec.get("offset_mm") not in (None, [0.0, 0.0], [0, 0]):
             entry["offset_mm"] = rec["offset_mm"]
+        # 单落点的要记贴锚点的是哪个方位点：引线跟随缩放子图时按它反推原来指着哪
+        if rec.get("role") == "at" and isinstance(rec.get("attach"), str):
+            entry["attach"] = rec["attach"]
         if isinstance(rec.get("identity"), str):
             entry["identity"] = rec["identity"]
         roles.append(entry)
@@ -545,6 +548,13 @@ def _plan(lay: Layout, canvas: dict, items: list, measure: Measure, fingerprint,
     by_real = {real: local for local, real in checked["id_map"].items()}
     for obj in checked["objects"]:
         a = _persisted_anchor(by_real.get(obj["id"], ""), solved, refs)
+        for e in (a or {}).get("anchors") or []:
+            spec = e.get(
+                "item"
+            )  # 同批目标：补记它落成的对象 id（引线跟随靠它，与矢量编辑的 `add` 同一个字段）
+            if isinstance(spec, dict) and "id" not in spec and "group" not in spec:
+                if tid := checked["id_map"].get(spec.get("name")):
+                    spec["local_id"] = tid
         objects.append({**obj, **({"anchor": a} if a else {})})
     failed = [f for f in verdict["facts"] if f["status"] == "fail"]
     return {

@@ -90,6 +90,28 @@ class RunningApp:
         self.work = work
         self.stall_reported = False
 
+    def page(self) -> "RunningApp":
+        """同一个服务，但以「页面」身份访问（会话 cookie、不带凭据头）：发起修复与回答确认卡要用它。桌面夹具本来就是。"""
+        secret = self.auth.get("X-Tavotto-Auth")
+        if secret is None:
+            return self
+
+        def post(path: str, payload: dict):
+            req = urllib.request.Request(
+                self.base + path,
+                data=json.dumps(payload).encode("utf-8"),
+                headers={"Content-Type": "application/json"},
+            )
+            return urllib.request.urlopen(req, timeout=30)
+
+        with post("/api/session/relaunch", {"secret": secret}) as r:
+            nonce = json.loads(r.read())["nonce"]
+        with post("/api/session/bootstrap", {"nonce": nonce}) as r:
+            cookie = r.headers["Set-Cookie"].split(";", 1)[0]
+        return RunningApp(
+            self.base, {"Cookie": cookie}, self.proc, self.log_path, self.work, self.env
+        )
+
     # ---- HTTP ----
     def call(
         self,

@@ -64,6 +64,7 @@ FEATURES: frozenset[str] = frozenset(
         "change-plan-rerun",
         "submission-pack",
         "mechanism-diagram",
+        "style-brush",
     }
 )
 #: 令牌公钥表 `kid -> 32 字节公钥`。换密钥 = 发版加新 kid，旧 kid 保留到它签出的令牌全部过期（ADR 0193 §七）。

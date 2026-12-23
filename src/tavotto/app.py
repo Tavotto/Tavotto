@@ -227,6 +227,7 @@ from .engine import (
     sourcelang as engine_sourcelang,
     specfix as engine_specfix,
     startupphase as engine_startupphase,
+    stylebrush as engine_stylebrush,
     submissioncheck as engine_submissioncheck,
     submissionreport as engine_submissionreport,
     svgexecution as engine_svgexecution,
@@ -22256,6 +22257,7 @@ def api_ai_fix():
         )
     try:
         fx = engine_fixsession.SESSIONS.start(
+            owner=_card_login(),
             scope=ctx.id,
             prep_session_id=body["session_id"],
             script=script,
@@ -22393,6 +22395,7 @@ def api_ai_fix_r():
         )
     try:
         fx = engine_fixsession.SESSIONS.start(
+            owner=_card_login(),
             scope=ctx.id,
             prep_session_id=f"r:{script}",
             script=script,
@@ -22445,6 +22448,14 @@ def api_ai_fix_answer(fix_id):
     if not isinstance(body, dict):
         abort(400)
     try:
+        owner = engine_fixsession.SESSIONS.owner_of(fix_id, current_ctx().id)
+        refusal = body.get("answer") in ("no", "skip")
+        if not _card_answer_allowed(owner, refusal=refusal):
+            raise engine_fixsession.FixError("fix_confirm_other_page", 403)
+        # 别的登录点「取消 / 跳过」= 结束整个会话：只拒这一步的话会话仍归原来那个登录，下一张卡照样批不了，
+        # 也没法重新发起（同一时间只有一个修复会话）
+        if refusal and _card_login() != owner:
+            return jsonify(engine_fixsession.SESSIONS.cancel(fix_id, current_ctx().id))
         out = engine_fixsession.SESSIONS.answer(
             fix_id, current_ctx().id, body.get("card_id"), body.get("answer"), body.get("text")
         )
@@ -23160,7 +23171,7 @@ def _script_edit_binding() -> str:
     state = app.config.get(security.STATE_KEY)
     if state is None:
         return ""
-    cookie = request.cookies.get(security.COOKIE_NAME) or ""
+    cookie = security.session_cookie(state, request) or ""
     if not state.valid_cookie(cookie):
         raise engine_scriptbackup.ScriptEditError(
             engine_scriptedit.ERROR_NEEDS_UI, "改写脚本只能在 Tavotto 窗口里确认"
@@ -24178,7 +24189,7 @@ def _desktop_initiated() -> bool:
     state = app.config.get(security.STATE_KEY)
     if state is None or state.api_secret:
         return False
-    return state.valid_cookie(request.cookies.get(security.COOKIE_NAME))
+    return state.valid_cookie(security.session_cookie(state, request))
 
 
 def _page_authenticated() -> bool:
@@ -24197,7 +24208,25 @@ def _page_authenticated() -> bool:
         return False
     if request.headers.get(engine_session_client.AUTH_HEADER):
         return False
-    return state.valid_cookie(request.cookies.get(security.COOKIE_NAME))
+    return state.valid_cookie(security.session_cookie(state, request))
+
+
+def _card_login() -> str | None:
+    """这个请求能代表哪个浏览器登录去回答确认卡；不能代表任何一个 → None（本机凭据头、没有有效 cookie）。
+    没有会话认证（测试 / `--insecure-no-auth`）时一律是 ""：那里本来就没有可区分的身份。发起任务时记下它，回答时比。"""
+    state = app.config.get(security.STATE_KEY)
+    if state is None:
+        return ""
+    if not _page_authenticated():
+        return None
+    return state.login_of(security.session_cookie(state, request))
+
+
+def _card_answer_allowed(owner: str | None, *, refusal: bool) -> bool:
+    """确认卡能不能由这个请求回答（ADR 0008 修订 2026-12-22）。拒绝 / 跳过任何页面登录都行（换了浏览器的人有出路：
+    别的登录的拒绝由调用处结束整个会话）；其余回答只认发起任务的那个登录。"""
+    login = _card_login()
+    return login is not None and (refusal or login == owner)
 
 
 def _launch_session_attempt(ctx: "ProjectCtx", plan, on_done=None) -> None:
@@ -31577,6 +31606,7 @@ def api_profiles_create(kind):
     if not isinstance(name, str) or not name.strip():
         return jsonify({"error": "配置需要一个名称", "code": "name_missing"}), 400
     try:
+        engine_stylebrush.require_write(kind)
         engine_profilestore.migrate_legacy_styles()
         rec = engine_profilestore.create_profile(
             kind,
@@ -31594,6 +31624,7 @@ def api_profiles_duplicate(kind, pid):
     body = request.get_json(force=True, silent=True) or {}
     name = body.get("display_name") if isinstance(body, dict) else None
     try:
+        engine_stylebrush.require_write(kind)
         engine_profilestore.migrate_legacy_styles()
         rec = engine_profilestore.duplicate_profile(
             kind, pid, name if isinstance(name, str) and name.strip() else None
@@ -31615,6 +31646,7 @@ def api_profiles_update(kind, pid):
         return jsonify({"error": "缺少 expected_revision", "code": "profile_revision_missing"}), 400
     patch = {k: body[k] for k in ("display_name", "data") if k in body}
     try:
+        engine_stylebrush.require_write(kind)
         rec = engine_profilestore.update_profile(kind, pid, patch, rev)
         return jsonify({"profile": rec})
     except engine_profilestore.ProfileStoreError as exc:
@@ -31655,6 +31687,7 @@ def api_profiles_import(kind):
     if len(raw) > engine_profilestore.MAX_IMPORT_BYTES:
         return jsonify({"error": "导入文件过大", "code": "profile_too_large"}), 413
     try:
+        engine_stylebrush.require_write(kind)
         engine_profilestore.migrate_legacy_styles()
         rec = engine_profilestore.import_profile(raw, kind=kind)
         return jsonify({"profile": rec})

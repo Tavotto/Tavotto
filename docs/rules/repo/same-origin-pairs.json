@@ -516,6 +516,26 @@
       "allowed_diff": null
     },
     {
+      "id": "styleops_lib",
+      "doc_row": "样式刷套用规则内核（ADR 0250，2026-12-22",
+      "authoritative": [
+        "styleops/src/plan.rs",
+        "styleops/src/lib.rs"
+      ],
+      "consumers": [
+        "web/src/lib/styleops/styleops.wasm",
+        "web/src/lib/styleops/kernel.ts",
+        "web/src/lib/styleBrush.ts"
+      ],
+      "entries": [],
+      "checks": [
+        "styleops/src/proofs.rs",
+        "styleops/tests/rules.rs",
+        "web/src/lib/styleBrush.test.ts"
+      ],
+      "allowed_diff": null
+    },
+    {
       "id": "converttopath",
       "doc_row": "「转为路径」（ADR 0185 §二 ↔ ADR 0212，2026-11-26）：前端 `we",
       "authoritative": [
@@ -2623,6 +2643,23 @@
         "tests/test_mcp_layout_export.py"
       ],
       "allowed_diff": "向量只比几何与事实类字段；manifest / 素材状态来自运行时，不在内"
+    },
+    {
+      "id": "anchor-follow",
+      "doc_row": "引线跟随（ADR 0208 §六）：`engine/anchorfollow.py` 的 `follow` ↔ `web/src/lib/anchorFollow.ts` 的 `anchorFollow`（目标上的锚点移动了多少，端点就移动多少）",
+      "authoritative": [
+        "src/tavotto/engine/anchorfollow.py"
+      ],
+      "consumers": [
+        "web/src/lib/anchorFollow.ts"
+      ],
+      "entries": [],
+      "checks": [
+        "tests/golden/anchor_follow_vectors.json",
+        "tests/test_anchor_follow.py",
+        "web/src/lib/anchorFollow.golden.test.ts"
+      ],
+      "allowed_diff": "去掉一个键：后端写 None，前端写 undefined；数字按 1e-5 比"
     },
     {
       "id": "palette_plan",

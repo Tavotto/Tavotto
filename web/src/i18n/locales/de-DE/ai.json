@@ -901,8 +901,8 @@
       "useSub": "Mit {{name}} analysieren"
     },
     "ai": {
-      "thinking": "Die KI analysiert die Daten und schlägt in Kürze eine besser geeignete Darstellung vor",
-      "scripting": "Die KI schreibt ein Analyseskript und führt es aus; die Abbildung erscheint hier, sobald sie fertig ist",
+      "thinking": "Die KI analysiert die Daten …",
+      "scripting": "Die KI schreibt ein Analyseskript und führt es aus …",
       "applied": "Darstellung anhand der KI-Analyse angepasst",
       "confirmed": "Die KI hat die Daten geprüft; diese Darstellung ist geeignet"
     },
