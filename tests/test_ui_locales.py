@@ -167,11 +167,9 @@ def test_mechanism_words_are_chinese_only_for_simplified_chinese(locale, want):
 
 
 def test_mechanism_names_for_traditional_chinese_are_english():
-    assert mechgroup.name_for("glyph:receptor_rtk", "EGFR", "zh-TW") == mechgroup.name_for(
-        "glyph:receptor_rtk", "EGFR", "en"
-    )
-    assert mechgroup.name_for("glyph:receptor_rtk", "EGFR", "zh-CN") != mechgroup.name_for(
-        "glyph:receptor_rtk", "EGFR", "zh-TW"
+    assert mechgroup.name_for("frame", "EGFR", "zh-TW") == mechgroup.name_for("frame", "EGFR", "en")
+    assert mechgroup.name_for("frame", "EGFR", "zh-CN") != mechgroup.name_for(
+        "frame", "EGFR", "zh-TW"
     )
 
 

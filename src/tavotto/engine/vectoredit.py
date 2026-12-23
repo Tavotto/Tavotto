@@ -36,10 +36,12 @@ import copy
 import hashlib
 import json
 import math
+import time
 from pathlib import Path
 
 from . import (
     agentobjects,
+    anchorfollow,
     doclock,
     labelavoid,
     layoutannotate as la,
@@ -47,6 +49,7 @@ from . import (
     mechcheck,
     mechgroup,
     pathedit as pedit,
+    prousage,
     styletokens,
     vecops,
     vectorcheck,
@@ -82,8 +85,7 @@ ERROR_CODES = (
     "anchor_unresolvable",
     "panel_transformed",
     "bad_point",
-    # 机理图（ADR 0220）：组件不可用 / 条目落地后过不了可编辑性核对。未授权不是错误码——整批折成结构化 `pro_required`（`_plan`）
-    "pro_unavailable",
+    # 示意图（ADR 0220）：条目落地后过不了可编辑性核对
     "not_editable",
     # 全局样式变量（ADR 0223 §五）
     "unknown_token",
@@ -113,11 +115,10 @@ ERROR_WORDS = {
     "anchor_unresolvable": "这个锚点解不出位置",
     "panel_transformed": "这张子图旋转或翻转过：这一版只给它的外框",
     "bad_point": "方位点的名字不认识（nw n ne w center e sw s se；图内曲线 / 散点序列的元素锚点另可写 first / last）",
-    "pro_unavailable": "机理图要用高级版组件，这台机器上的组件不在、太旧或回包不合规矩：需要用户更新高级版组件",
     "not_editable": "这批机理图对象落地后不够好改（一个东西被拆成几条、该用原生形状却画成路径、分组或命名不合规矩）：按 field 里的核对项修改后重来",
     # 全局样式变量（ADR 0223 §五）
     "unknown_token": "引用的样式变量不存在（路径见 field；可用的有 roles.<角色>.fill|line|stroke、stroke.thin|normal|bold、text.*、arrow.*、container.*、canvas 等）",
-    "unknown_role": "`role` 不认识（形状 / 图元用 membrane、membrane_protein、soluble、nucleic、organelle、accent；文字另有 text / text.muted；箭头另有 arrow / arrow_accent）",
+    "unknown_role": "`role` 不认识（形状用 membrane、membrane_protein、soluble、nucleic、organelle、accent；文字另有 text / text.muted；箭头另有 arrow / arrow_accent）",
     "bad_ref": '样式引用的写法不对（只能写 {"ref": 路径}；fill / color 引用颜色类变量、strokePt 引用线宽类、sizePt 引用 text.size_pt；同一字段不能既写字面值又写引用）',
     "kernel_unavailable": "这台机器上的几何内核没装上：布尔 / 偏移 / 轮廓化 / 简化用不了，其余操作照常；告诉用户可在桌面里做这一步",
 }
@@ -182,7 +183,7 @@ OPS_DOC = (
     "补丁：一列操作，按顺序执行，服务端重算（不收算好的坐标）。每条 {op, …}："
     "set {id, set: {字段: 值}}（描边、填充、线宽 strokePt、颜色 color、线型 dash（solid / dashed / dotted / longdash / dashdot / longdashdot；「改成虚线」写 dashed）、"
     "自定义虚线 dashPattern（数组，如 [4, 2]）、字号、文字、x/y/w/h、rotationDeg、name、locked、hidden；字段名用驼峰，与场景 style 里的一致）；"
-    "move {id, by_mm: [dx, dy]} 或 {id, to: 位置（同标注的锚点写法）, attach: 方位点 | from | to}；delete {id}；"
+    "move {id, by_mm: [dx, dy]} 或 {id, to: 位置（同标注的锚点写法）, attach: 方位点 | from | to}（锚在它上面的箭头、连接线、标签会自动重新对准，不用另写 move）；delete {id}；"
     'align {ids, mode: left/hcenter/right/top/vcenter/bottom, to?: "selection" | "page" | {key: id} | {panel: P1}}；'
     "distribute {ids, axis: h/v, gap_mm?}；order {id, to: front/back/forward/backward}；group {ids, name?}；"
     "ungroup {group}；rotate {id, deg}；pathfinder {ids, mode: unite/minus_front/minus_back/intersect/exclude/divide/"
@@ -199,7 +200,7 @@ OPS_DOC = (
     "convert_anchors {id, anchors, to?: smooth/corner}；cut_path {id, anchors}；"
     "join_paths {id, anchors: [端点, 端点]} 或 {ids: [甲, 乙]}（留最后一个）；reverse_path {id}；"
     "make_compound {ids}；release_compound {id}。"
-    "样式变量（全局样式，按角色而不是逐对象写死颜色）：条目写 role（形状 / 图元：membrane、membrane_protein、soluble、nucleic、organelle、accent；文字另有 text / text.muted；箭头另有 arrow / arrow_accent）"
+    "样式变量（全局样式，按角色而不是逐对象写死颜色）：条目写 role（形状：membrane、membrane_protein、soluble、nucleic、organelle、accent；文字另有 text / text.muted；箭头另有 arrow / arrow_accent）"
     "或 style: {fill | color | strokePt | sizePt: {ref: 变量路径}}，服务端解析成字面值并记下引用；直接写字面值永远压过 role；"
     "set 里字段值写 {ref: 路径} = 把它挂回样式变量，写字面值 = 断开。"
     "示意图框 frame 默认就是 container 角色（线色 container.line、线宽 container.stroke，不涂底；要涂底写 style: {fill: {ref: container.fill}}）；"
@@ -1673,7 +1674,7 @@ def _op_release_compound(s: _State, i: int, op: dict) -> None:
 
 #: 一个 `add` 最多多少个条目（体积；0208 的一批描述同量级）
 MAX_ADD_ITEMS = 12
-#: 含示意图框 / 机理图条目的 `add`（有 frame / glyph / graph 条目，或任一条目带 `frame` 字段）：一幅机理图（框 + 零件 + 箭头 + 文字标签）
+#: 含示意图框的 `add`（有 frame 条目，或任一条目带 `frame` 字段）：一幅机理图（框 + 零件 + 箭头 + 文字标签）
 #: 用原生形状一个受体就要 3 条，复杂图过百；同一批里的条目互相锚定最稳，所以这种批放宽到 80（ADR 0223 第 2 期先决 ①，评测数据定）。
 #: 跨批引用靠 `item` 锚点指向画布上已落地的对象（按显示名 / 组名），不必挤在一批里
 MAX_MECH_ADD_ITEMS = 80
@@ -2012,8 +2013,7 @@ def _op_add(s: _State, i: int, op: dict) -> None:
     if not isinstance(items, list) or not items:
         raise EditError("bad_op", i, "items")
     has_mech = any(
-        isinstance(it, dict) and (it.get("kind") in ("frame", "glyph", "graph") or it.get("frame"))
-        for it in items
+        isinstance(it, dict) and (it.get("kind") == "frame" or it.get("frame")) for it in items
     )
     cap = MAX_MECH_ADD_ITEMS if has_mech else MAX_ADD_ITEMS
     if len(items) > cap:
@@ -2067,22 +2067,15 @@ def _op_add(s: _State, i: int, op: dict) -> None:
         if refs:
             key = str(items[n].get("name"))
             s.refmap[f"{key}__box" if items[n].get("kind") == "frame" else key] = refs
-    # 机理图（ADR 0220）：frame / glyph / graph 三种条目在这里拆出来由 `mechanism` 处理（权益在那里判，整批拒），其余照旧
+    # 示意图框（ADR 0220）：frame 条目在这里拆出来由 `mechanism` 处理，其余照旧
     try:
         prep = mechanism.prepare(
             items,
             locale=(s.context or {}).get("locale") or "zh",
-            ask=(s.context or {}).get("mechanism_ask"),
-            tokens=s.eff,
-            frame_tokens=frame_eff,
             frame_overrides=frame_over,
             auto=auto,
         )
     except mechanism.MechanismError as exc:
-        if exc.code == "not_licensed":
-            raise  # 工具层（`_plan`）折成结构化 pro_required
-        if exc.code in ("unavailable", "pro_outdated", "unsupported_version", "bad_reply"):
-            raise EditError("pro_unavailable", i, exc.field) from None
         raise EditError("bad_item", i, exc.field) from None
     items = prep.free_items
     #: 每个条目依赖的子图（短号，P1…）：新对象的位置是按这些子图此刻的位置算出来的，方案里要回给前端核「出方案后子图没被挪过」
@@ -2131,7 +2124,7 @@ def _op_add(s: _State, i: int, op: dict) -> None:
             vectorgeom.stamp_canvas_refs(
                 solved, items, live
             )  # 重解后的锚点记录要重新补画布目标的稳定 id
-    else:  # 这一步只有机理图条目
+    else:  # 这一步只有示意图框
         solved = {"ok": True, "objects": [], "statistical": []}
     if not solved["ok"]:
         err = solved["errors"][0]
@@ -2143,7 +2136,7 @@ def _op_add(s: _State, i: int, op: dict) -> None:
             {k: err[k] for k in ("target", "forward") if k in err},
         )
     free_locals = {o.get("id") for o in solved["objects"]}
-    # 机理图对象在前（框 = 背景、图元 = 结构），免费条目的对象（箭头、文字）在后：叠放顺序 背景 → 结构 → 箭头 → 文字
+    # 机理图对象在前（框 = 背景），其余条目的对象（箭头、文字）在后：叠放顺序 背景 → 其余
     to_check = [
         *prep.objects,
         *mechanism.place_free_groups(
@@ -2191,7 +2184,7 @@ def _op_add(s: _State, i: int, op: dict) -> None:
         minted.append((local, made))
     if prep.active:
         # 可编辑性核对（ADR 0208 §七之二 / ADR 0220 §六）：fail 不落地，warn / unknown 如实写进复述。
-        # **只核机理图成员**：框、图元、被放进框里的免费条目；不在框里的普通标注照 0208 原规则走（它们没有「角色 + 身份」名字，不归这里管）
+        # **只核机理图成员**：框、被放进框里的免费条目；不在框里的普通标注照 0208 原规则走（它们没有「角色 + 身份」名字，不归这里管）
         # 归入画布上不同框的成员按框分开核（`group_tree` 只认一个顶层组；各框本来就是各自的顶层组）
         parts: dict = {}
         for local, n in minted:
@@ -2205,7 +2198,7 @@ def _op_add(s: _State, i: int, op: dict) -> None:
         everything = [*s.live(), *[n for _l, n in minted]]
         verdict: dict = {"failed": [], "warned": [], "unknown": []}
         for members in parts.values() or [[]]:
-            part = mechcheck.check(members, everything, catalog=prep.catalog)
+            part = mechcheck.check(members, everything)
             for k in verdict:
                 verdict[k] += part[k]
         if verdict["failed"]:
@@ -2520,6 +2513,59 @@ _OPS = (
 )
 
 
+#: 改到对象几何的字段：`set` 写了它们 = 调用方自己把这个对象放好了
+_PLACING_FIELDS = frozenset(anchorfollow.GEOMETRY)
+
+
+def _placed_ids(ops: list) -> set[str]:
+    """这一批里点名放好 / 改过形状的对象：引线跟随不碰它们（同一批里把目标和箭头各挪一次的写法，不会挪两次）。"""
+    out: set[str] = set()
+    for op in ops:
+        if not isinstance(op, dict):
+            continue
+        kind, fields = op.get("op"), op.get("set")
+        if (
+            kind in ("move", "rotate")
+            or kind in _ANCHOR_OPS
+            or (kind == "set" and isinstance(fields, dict) and _PLACING_FIELDS & set(fields))
+        ):
+            ids = op.get("ids")
+            out |= {
+                v
+                for v in [op.get("id"), *(ids if isinstance(ids, list) else [])]
+                if isinstance(v, str)
+            }
+    return out
+
+
+def _follow_anchors(s: _State, before: list[dict], placed: set[str]) -> None:
+    """锚在被动过的对象上的引线 / 标签重新对准（`anchorfollow`）；改动记在挪了目标的那一步名下，桌面按步取消时一起取消。"""
+    live = s.live()
+    was = {o["id"]: o for o in before if isinstance(o, dict) and o.get("id")}
+    own = {
+        o["id"]
+        for o in live
+        if o.get("id") in was
+        and any(o.get(k) != was[o["id"]].get(k) for k in anchorfollow.GEOMETRY)
+    }
+    if not own:
+        return
+    step = {c["id"]: c["op"] for c in s.changes if "op" in c and c.get("field") in _PLACING_FIELDS}
+    last = max(step.values(), default=0)
+    for oid, fields in anchorfollow.follow(before, live, own=own, fixed=placed).items():
+        o, n = s.out[s.index[oid]], len(s.changes)
+        for k, v in fields.items():
+            s.set_field(o, k, v)
+        if len(s.changes) == n:
+            continue
+        targets = {t for e in anchorfollow.entries_of(o) for t in anchorfollow.target_ids(e, live)}
+        moved_by = max((step[t] for t in targets if t in step), default=last)
+        step[oid] = moved_by
+        for c in s.changes[n:]:
+            c["op"] = moved_by
+        s.echo.append(f"{_label(o)}：随所指的对象重新对准")
+
+
 def apply_ops(
     objects: list[dict],
     ops: object,
@@ -2548,6 +2594,9 @@ def apply_ops(
             c["op"] = op_index
         tagged = len(changes)
 
+    placed = _placed_ids(ops)
+    since = [dict(o) for o in s.out if isinstance(o, dict)]
+
     for i, op in enumerate(ops):
         if i:
             tag(i - 1)
@@ -2559,7 +2608,11 @@ def apply_ops(
             _ANCHOR_OPS[op["op"]](s, i, op)
             continue
         if op["op"] == "add":
+            # 新加的引线按目标此刻的位置画，之后再动目标也要跟：以 `add` 为界分段算
+            _follow_anchors(s, since, placed)
+            tagged = len(changes)
             _op_add(s, i, op)
+            since = [dict(o) for o in s.live()]
             continue
         if op["op"] == "set_tokens":
             _op_set_tokens(s, i, op)
@@ -2691,6 +2744,7 @@ def apply_ops(
         touched.add(oid)
         echo.append(f"{label}：{how}")
     tag(len(ops) - 1)
+    _follow_anchors(s, since, placed)
     kept = [o for o in s.out if not (isinstance(o, dict) and o.get("id") in deleted)]
     changed = [o for o in kept if isinstance(o, dict) and o.get("id") in touched]
     first = [o.get("id") for o in objects if isinstance(o, dict) and o.get("id") not in deleted]
@@ -2906,15 +2960,6 @@ def _plan(
         )
     except EditError as exc:
         return {"ok": False, "errors": [exc.as_dict()], "unmeasured": unmeasured}
-    except mechanism.MechanismError as exc:
-        if exc.code != "not_licensed":
-            raise
-        # 机理图条目未授权：整批不写，回结构化 pro_required（不是错误，工具层原样转给 Agent / 桌面）
-        return {
-            **mechanism.pro_required_result((context or {}).get("locale") or "zh"),
-            "errors": [],
-            "unmeasured": unmeasured,
-        }
     changed = res["changed"]
     facts: list[dict] = []
     if changed:
@@ -3090,8 +3135,10 @@ def commit(
     echo_digest_seen: str,
     canvas_id: str | None = None,
     profile: dict | None = None,
+    before_write=None,
 ) -> dict:
     """服务端重算、重核，摘要对得上才写；只换掉被点名的对象、删掉要删的，其余逐字节不动。"""
+    t0 = time.monotonic()
     lay = la.open_layout(project, name)
     if doclock.revision_conflict(base_revision, lay.revision):
         raise la.LayoutError("layout_changed", revision=lay.revision)
@@ -3137,7 +3184,9 @@ def commit(
             else:
                 target.pop("layoutGroups", None)
 
-    after, token = la.write_canvas(project, name, lay, canvas.get("id"), patch)
+    after, token = la.write_canvas(project, name, lay, canvas.get("id"), patch, before_write)
+    if prousage.has_paid_mechanism(ops, mechanism.RETIRED_KINDS):
+        prousage.note("mechanism_diagram", ok=True, seconds=time.monotonic() - t0, project=project)
     return {
         "written": True,
         "revision": after,

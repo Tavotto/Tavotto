@@ -28,6 +28,9 @@ order: 135
 - **写入必须带方案的 `echo_digest`**：服务端重新求解、重新核对，描述变了（哪怕复述不变）就 `echo_mismatch`。
   工具说明要求 Agent 先拿复述对照用户原话、写完把复述念给用户；认不准指哪个元素时列候选给用户选。
 - 局部图（方案里的 PNG）走真合成（`layoutannotate.preview`），子图源是这次量时导出的 PDF；画不出来不让方案失败。
+- **引线跟随**（ADR 0208 §六，2026-12-22）：`apply_ops` 结束时与每个 `add` 之前各算一次 `anchorfollow.follow`——目标上的锚点移动了多少，端点就移动多少
+  （不按 `offset_mm` 重解，手动挪过的偏移保留）。这一批里点名 `move` / `rotate` / 改几何 / 改路径锚点的对象不碰，避免挪两次。改动记在挪了目标的那一步名下，
+  桌面按步取消时一起取消。目标身份只认 `item.id` / `item.group` / `item.local_id`，不按显示名找。单落点对象按持久锚点的 `attach`（贴锚点的方位点）反推原来指着哪；连接线框按曲线实际范围收（`fit_path_box`）。看护 `tests/test_anchor_follow.py`。
 - **编辑**（`tavotto_layout_edit_plan` / `_apply`）：补丁只点名对象 id（取场景的 `vector_objects`，`select` 筛；
   `anchored_to` 收子图短号，桥不翻译、引擎按 `panels_by_ref` 换成对象 id）。选择条件写错整次拒（`bad_select`），不当成全选。
   方案回包**不带**改后的整张对象表（`objects`），只带动到的；局部图（`vectoredit.preview_edit`）画改后的整张画布、框住改前与改后的位置。
@@ -42,7 +45,7 @@ order: 135
   入参二选一：`path` 过 `check_scope`（越界照常拒，回包 `next` 指向 `data_base64`）、`data_base64`（同一个 10 MB 上限，编码前先按长度挡）；图经引擎重新生成一张**无元数据的 PNG**（EXIF / GPS / ICC 结构上带不出去）、SVG 只经 `svgcheck.parse_svg(tolerant=True)`（ADR 0189 受限解析，与导入同一个）再画、渐变压成纯色、PDF 只取首页；
   参考图与结构清单**只存在 `drawingsession` 账本的内存里**（随账本过期，不写进文档、项目目录或数据目录；SVG / 传内容的 PDF 的临时 PDF 用 `TemporaryDirectory`，出来就删；渲染子进程的 `render-*.rgba` 用完即删，崩溃遗留的由 `sweep_stale` 在下次接收 / 渲染时清掉，只清自己的前缀且超过 10 分钟）。回包里 `reference` 键**只在有参考图时才出现**
   （没有参考图的绘图会话，plan / apply / render 回包与以前逐字段一致）。接收不扣方案 / 写入 / 截图额度；有参考图时 `tavotto_layout_render` 缺省回对照图（同样占一张截图额度）。
-  免费 / 高级版不新造判定：`edition` 读 `mechanism.licensed()`、`used_pro` 读写入时 `mechanism.PAID_KINDS` 的命中；plan 阶段的 `pro_required` 照旧。样式变量的映射层等第 3 期合入后再接。
+  复刻用的条目全部免费（图元 2026-12-22 撤掉，ADR 0220 修订）；引擎留着 `edition` / `used_pro` 与 `mechanism.catalog_view` 三个空壳，只给旧插件配新引擎用，别当死代码删。样式变量的映射层等第 3 期合入后再接。
 - 六个工具同 `tavotto_share_review` 处置：**不进** `usage.TOOLS`（走 `other` 桶，不升同意版本）；引擎没有
   `layoutannotate`（旧引擎）时不出现在 tools/list，调用回 `layout_annotate_unavailable`；有它没有 `vectoredit` 时
   只缺两个编辑工具，`select` 参数同样回这个码。

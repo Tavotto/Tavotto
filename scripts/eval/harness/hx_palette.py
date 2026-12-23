@@ -18,56 +18,6 @@ ROLES = {
     "accent": {"fill": "#DA7452", "line": "#752415", "stroke": "normal"},
 }
 
-#: 图元种类 → 角色（家族决定；强调色由题面里点名的关键对象用 `accent=True` 覆盖）
-KIND_ROLE = {
-    "membrane": "membrane",
-    **dict.fromkeys(
-        ["receptor_rtk", "receptor_single", "gpcr", "ion_channel", "transporter", "integrin"],
-        "membrane_protein",
-    ),
-    **dict.fromkeys(
-        [
-            "ligand",
-            "ion",
-            "small_molecule",
-            "phosphate",
-            "ubiquitin",
-            "antibody",
-            "enzyme",
-            "kinase",
-            "g_protein",
-            "ribosome",
-            "proteasome",
-            "complex",
-        ],
-        "soluble",
-    ),  # fmt: skip
-    **dict.fromkeys(
-        ["dna_helix", "mrna", "nucleosome", "chromosome", "transcription_factor"], "nucleic"
-    ),
-    **dict.fromkeys(
-        [
-            "nucleus",
-            "mitochondrion",
-            "er",
-            "golgi",
-            "vesicle",
-            "lysosome",
-            "cell",
-            "lipid_droplet",
-            "centrosome",
-            "synapse",
-            "actin_filament",
-            "microtubule",
-            "bacterium",
-            "virus",
-            "capsid",
-            "tight_junction",
-        ],
-        "organelle",
-    ),  # fmt: skip
-}
-
 
 def role_style(role: str) -> dict:
     r = ROLES[role]
@@ -75,19 +25,10 @@ def role_style(role: str) -> dict:
 
 
 def apply(items: list[dict]) -> list[dict]:
-    """给一份条目批上色（原地改并返回）：图元按角色，箭头 / 文字按中性槽。已经写了 `style` 的键不覆盖。"""
+    """给一份条目批上色（原地改并返回）：箭头 / 文字按中性槽。已经写了 `style` 的键不覆盖。"""
     for it in items:
         k = it.get("kind")
-        if k == "glyph":
-            role = (
-                "accent" if it.pop("accent", False) else KIND_ROLE.get(it.get("glyph"), "soluble")
-            )
-            it["style"] = {**role_style(role), **(it.get("style") or {})}
-            if it.get("glyph") == "cell":
-                it["style"].setdefault(
-                    "fill", "#E6F0EC"
-                )  # 细胞整块填满会盖住里面的细胞器，用同色相的极浅底
-        elif k == "arrow":
+        if k == "arrow":
             it.setdefault("color", ARROW)
             it.setdefault("strokePt", 1.0)
         elif k == "text":

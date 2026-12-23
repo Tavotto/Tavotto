@@ -159,7 +159,7 @@ export function StyleTokensRows() {
   )
   const divider = <div aria-hidden data-style-token-divider className="h-px bg-border/70" />
   /**
-   * 角色行（膜 / 膜蛋白 / 核酸…）只为文档里真有对象在用、或改过的那几个角色出现（2026-12-17 维护者：不是所有人都需要知道膜、核酸，
+   * 角色行（界面上叫「颜色 1–5」与「强调」，编号按 `ROLES` 固定，不随哪几行出现而变；键名 `membrane` 等是落盘协议，不改）只为文档里真有对象在用、或改过的那几个角色出现（2026-12-17 维护者：不是所有人都需要知道膜、核酸，
    * 预制图元已经不做了）。数据与协议不动（ADR 0220 修订），只是不在用的角色不占画布页。
    */
   const roles = ROLES.filter(

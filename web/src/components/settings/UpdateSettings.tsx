@@ -4,6 +4,8 @@ import { formatMessage, t as translate } from '@/i18n'
 import { formatDateTime } from '@/i18n/format'
 import type { UpdateStatus } from '@/lib/api'
 import { autoDownloadOn, useUpdateStore } from '@/store/updateStore'
+import { releaseNotesUrl } from '@/lib/releaseNotes'
+import { ReleaseNotes } from '../ReleaseNotes'
 import { UpdateRestartError } from '../UpdateRestartError'
 import { Button } from '../ui/Button'
 import { FieldGroup, FormSection } from '../ui/FormSection'
@@ -107,9 +109,9 @@ function UpdateAvailable({
       </GroupNotice>
       {notes && (
         <DiagnosticDisclosure variant="row" title={st('update.notesTitle')} data-update-notes>
-          <pre className="max-h-48 overflow-y-auto whitespace-pre-wrap break-words font-sans text-sm leading-relaxed text-ink-2">
-            {notes}
-          </pre>
+          <div className="max-h-48 overflow-y-auto text-sm">
+            <ReleaseNotes docs={null} text={notes} />
+          </div>
         </DiagnosticDisclosure>
       )}
     </>
@@ -302,7 +304,7 @@ function UpdatesGroup({ children }: { children: ReactNode }) {
  * 安装包的签名由壳里的公钥校验，校验不过当场失败——这里不做「忽略签名」的口子。
  */
 function DesktopUpdateSettings({ status }: { status: UpdateStatus }) {
-  useTranslation('dialogs')
+  const { i18n } = useTranslation('dialogs')
   const {
     desktopPhase,
     desktopUpdate,
@@ -322,7 +324,11 @@ function DesktopUpdateSettings({ status }: { status: UpdateStatus }) {
     setAutoDownload,
     autoDownloadSaving,
     autoDownloadFailure,
+    releaseNotes,
   } = useUpdateStore()
+  // 更新内容：与启动弹窗同一份数据、同样分组（ADR 0232 §四）；只认这一版的结构化日志
+  const structured = desktopUpdate && releaseNotes?.version === desktopUpdate.version ? releaseNotes : null
+  const notesUrl = releaseNotesUrl(structured?.docs ?? null, i18n.language, structured?.truncated) ?? status.releases_url
   useEffect(() => {
     if (!desktopChecked) void checkDesktop({ retry: true })
   }, [desktopChecked, checkDesktop])
@@ -382,7 +388,7 @@ function DesktopUpdateSettings({ status }: { status: UpdateStatus }) {
             <>
               {st('update.currentIs', { version: status.current })}
               {' · '}
-              <a href={status.releases_url} target="_blank" rel="noreferrer" className="underline underline-offset-2">
+              <a href={notesUrl} target="_blank" rel="noreferrer" className="underline underline-offset-2">
                 {st('update.releaseNotes')}
               </a>
             </>
@@ -398,6 +404,18 @@ function DesktopUpdateSettings({ status }: { status: UpdateStatus }) {
       >
         {action}
       </SettingRow>
+
+      {desktopUpdate && (structured || desktopUpdate.notes) && (
+        <DiagnosticDisclosure variant="row" title={st('update.notesTitle')} data-update-notes>
+          <div className="max-h-48 overflow-y-auto text-sm">
+            <ReleaseNotes
+              docs={structured?.docs ?? null}
+              truncated={structured?.truncated}
+              text={desktopUpdate.notes ?? null}
+            />
+          </div>
+        </DiagnosticDisclosure>
+      )}
 
       {desktopError && !relaunchFailed && (
         <GroupNotice tone="danger">

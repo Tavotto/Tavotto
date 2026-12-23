@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-page-failed-reload"
+description = "Enables the page_failed_reload command without any pre-configured scope."
+commands.allow = ["page_failed_reload"]
+
+[[permission]]
+identifier = "deny-page-failed-reload"
+description = "Denies the page_failed_reload command without any pre-configured scope."
+commands.deny = ["page_failed_reload"]

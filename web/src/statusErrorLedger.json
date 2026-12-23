@@ -38,6 +38,12 @@
       "reason": "导出本身已成功，只是「在文件夹中显示」没打开；句子把完整路径写出来了，用户自己去找即可。导出完成回执的「查看文件」失败时同理（2026-12-15）。"
     },
     {
+      "file": "store/packageActions.ts",
+      "key": "export.revealFailed",
+      "count": 1,
+      "reason": "项目包已导出成功，只是回执上「在文件夹中显示」没打开；句子把完整路径写出来了，用户自己去找即可（2026-12-21）。"
+    },
+    {
       "file": "components/LayoutDialog.tsx",
       "key": "layout.projectSwitched|backendErrorText()",
       "count": 1,
@@ -118,8 +124,8 @@
     {
       "file": "components/ai/TaskHistory.tsx",
       "key": "backendErrorMsg()",
-      "count": 1,
-      "reason": "回滚这次 AI 修改没成功，原因写在句子里（冲突类走行内冲突卡）；该行的回滚按钮仍在，再点一次就是原动作。"
+      "count": 2,
+      "reason": "回滚这次 AI 修改或删除这条历史没成功，原因写在句子里（回滚冲突走行内冲突卡）；该行的回滚 / 删除按钮仍在，再点一次就是原动作。"
     },
     {
       "file": "components/ai/revertSession.ts",
@@ -273,9 +279,9 @@
     },
     {
       "file": "store/actions.ts",
-      "key": "status.chartFrameStale",
+      "key": "status:$reason",
       "count": 1,
-      "reason": "/2 面板缺精确配对帧，刚松手的图内几何改动没有写入；用户重拖一次就是原动作，句子已说等渲染完成后重试。"
+      "reason": "图内修改未写入。配对渲染未就绪时提示等渲染完成后重试，位置无法换算成数据坐标时提示换个位置。两种情况都要由用户重新指定位置。"
     },
     {
       "file": "store/actions.ts",
@@ -372,6 +378,8 @@
       "key": "literal()",
       "count": 1,
       "reason": "受管安装的「撤销」被拒（窗口已过 / 环境正被脚本使用）：句子本身指向设置里的包管理，那里可以逐个卸载；脚本跑完后胶囊仍在时也可再点撤销，不是死胡同（ADR 0239 D4-3）。"
-    }
+    },
+    {"file": "components/datastudio/DataAiChoice.tsx", "key": "backendErrorMsg()|dataFigureV2.aiChoice.unavailable", "count": 2, "reason": "切换读表 AI 的选项没写成，句子说了原因；控件停在原值，用户再点一次同一项就是原动作。"},
+    {"file": "components/datastudio/UnderstandingNotice.tsx", "key": "backendErrorMsg()|dataFigureV2.aiChoice.unavailable", "count": 1, "reason": "「停用」没写成，说明行与两枚按钮原样留在原处，用户再点一次就是原动作。"}
   ]
 }

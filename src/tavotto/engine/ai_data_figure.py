@@ -748,6 +748,19 @@ def region_cells(numbers, cells, region):
     ]
 
 
+#: 调用方指定的范围（ADR 0249 第 3 期，外部 agent 看过结构后点名一块）：`"B7:F40"`，列 ≤3 个字母、行 1 起
+_REGION_RE = re.compile(r"([A-Z]{1,3})([1-9][0-9]{0,6}):([A-Z]{1,3})([1-9][0-9]{0,6})")
+
+
+def region_bounds(region: object) -> tuple[int, int, int, int] | None:
+    """`"B7:F40"` → `(首列下标, 首行, 末列下标, 末行)`（列 0 起、行 1 起）；写法不对、左上不在右下的左上方 = None。"""
+    m = _REGION_RE.fullmatch(region) if isinstance(region, str) else None
+    if m is None:
+        return None
+    c0, r0, c1, r1 = _col_index(m[1]), int(m[2]), _col_index(m[3]), int(m[4])
+    return (c0, r0, c1, r1) if c0 <= c1 and r0 <= r1 else None
+
+
 def _col_index(letters: str) -> int:
     """Excel 列号 → 0 起的下标（`A` → 0、`AB` → 27）。"""
     n = 0
@@ -2521,9 +2534,7 @@ def _sniff_uncached(path: Path, size: int) -> str | None:
     with os.fdopen(fd, "rb") as fh:
         head = fh.read(SNIFF_HEAD_BYTES)
     if head.startswith(b"PK\x03\x04"):
-        if size > xlsxread.MAX_BYTES:
-            return None
-        try:
+        try:  # 文件大小也由 XlsxBook 按本机内存的预算卡，不在这里另判一次
             with xlsxread.XlsxBook(
                 path
             ) as book:  # 成员数 / 解压大小 / 实体 / 路径穿越等防护一条不少，不绕过
@@ -2681,6 +2692,7 @@ def inspect_data_source(
     v2: bool = False,
     header_row: int | None = None,
     allow_large: bool = False,
+    region: str | None = None,
 ) -> DataSummary:
     """读一份表的受控摘要。后缀 `.tsv` / `.tab` 按制表符分隔、`.xlsx` 读 `sheet`（表名 / 序号 0 起 / `None` = 第一张可见表）、
     `.xls` / `.xlsb` 拒绝（`data_excel_unsupported`）；**其余一律按 CSV 读**（v1 行为不变：后缀的白名单由调用方
@@ -2689,8 +2701,13 @@ def inspect_data_source(
     `allow_large`：认大表（`read_text_table` 的流式读，摘要不带行数据，见 `DataSummary.large`）的调用方才传；不传时大表抛 `data_too_large`。
     `v2=True`（数据出图 v2 的读法，v1 不传）：文本格式走 `read_text_table`（嗅探分隔符、跳过说明行、找表头行，`.txt` / `.dat` / `.asc` 也认；
     `header_row` 是调用方指定的表头物理行号；编码认 UTF-8 / UTF-8 BOM / 有 BOM 的 UTF-16 / GB18030，见 `decode_text`），单元格规则认千分位（`1,000`）；读不了抛 `DataSourceError`（稳定码）。XLSX 的读法：`header_row`（工作表行号）给了就跳过它之前的行，没给时第一条非空行读不成表头才找标题行后面的列名行（`_summarize_book`）；
-    同样认千分位的文字格。"""
+    同样认千分位的文字格。
+
+    `region`（ADR 0249 第 3 期，只认 v2 的 XLSX）：调用方点名的一块（`"B7:F40"`）——只读这一块，`header_row` 给了必须落在块里，没给 = 块里第一条非空行是列名行；
+    写法不对 / 不是 XLSX / 块是空的 `data_header_invalid`，表头行在块外 `data_header_row_invalid`。不给 = 与此前逐字相同。"""
     p = Path(path)
+    if region is not None and (not v2 or region_bounds(region) is None):
+        raise DataSourceError("data_header_invalid")
     suffix = p.suffix.lower()
     if suffix in LEGACY_EXCEL_SUFFIXES:
         raise DataSourceError("data_excel_unsupported", suffix)
@@ -2703,9 +2720,12 @@ def inspect_data_source(
                     sheet,
                     parse=parse_cell if v2 else None,
                     header_row=header_row if v2 else None,
+                    region=region,
                 )
         except xlsxread.XlsxError as exc:
             raise _from_xlsx_error(exc) from None
+    if region is not None:  # 文本表没有「块」：只认 XLSX
+        raise DataSourceError("data_header_invalid")
     if v2:
         info = read_text_table(p, header_row=header_row)
         if info.summary is None:
@@ -2731,8 +2751,9 @@ def _summarize_book(
     keep_rows: bool = True,
     parse=None,
     header_row: int | None = None,
+    region: str | None = None,
 ) -> DataSummary:
-    """XLSX 一张表的摘要。`header_row`（工作表里的行号，与文本表同一口径）给了 = 它之前的行是说明、不读。v2（`parse` 给了）且没指定行时：第一条非空行
+    """XLSX 一张表的摘要。`region`：调用方点名的一块（见 `inspect_data_source`），只读它，不再自己认块。`header_row`（工作表里的行号，与文本表同一口径）给了 = 它之前的行是说明、不读。v2（`parse` 给了）且没指定行时：第一条非空行
     读不成表头（`data_header_invalid`）就用 `xlsx_header_guess` 找标题行后面的列名行（与文本表猜表头行同一套判据）；读不成就仍报原来的错。
     **真的跳过了行**才把行号记进摘要（`header_row` / `header_line`），其余（常态）两者都是 None，生成的脚本与此前逐字相同。v1（`parse` 没给）逐字不变。"""
     info = book.resolve(sheet)
@@ -2870,6 +2891,28 @@ def _summarize_book(
             return region if exc.code == "data_header_invalid" else None
         return None
 
+    if v2 and region is not None:
+        # 调用方点名的一块（ADR 0249 第 3 期）：与自己认出的块同一套读法（裁块、合并单元格裁到块内、表头行在块里），只是范围不由 `xlsx_region` 定
+        bounds = region_bounds(region)
+        if bounds is None or len(numbers) != len(table):
+            raise DataSourceError("data_header_invalid")
+        if header_row is not None and not bounds[1] <= header_row <= bounds[3]:
+            raise DataSourceError("data_header_row_invalid")
+        kept = [
+            (n, r)
+            for n, r in zip(*region_cells(numbers, table, region))
+            if any(c.strip() for c in r)
+        ]
+        if not kept:
+            raise DataSourceError("data_header_invalid")
+        return read(
+            [r for _, r in kept],
+            [n for n, _ in kept],
+            clip_merges(merges, region),
+            region,
+            bounds[0],
+            header_row,
+        )
     if v2 and header_row is not None:
         region = region_of_failing_sheet()
         if region is not None:
@@ -2956,7 +2999,8 @@ def _summarize(
         raise DataSourceError("data_too_wide", str(len(header)))
     if any(not h for h in header) or len(set(header)) != len(header):
         raise DataSourceError("data_header_invalid")
-    if len(rows) > SMALL_ROWS:
+    # XLSX（带 `sheet`）的行数不在这里卡：`xlsxread` 读的时候已按本机内存的格子预算卡过（维护者 2026-12-21 Desk c-2848683918）
+    if sheet is None and len(rows) > SMALL_ROWS:
         raise DataSourceError("data_too_long", str(len(rows)))
     if not rows:
         raise DataSourceError("data_empty")
@@ -3220,7 +3264,10 @@ def error_match(name: str, others: list[str]) -> tuple[str | None, list[str]]:
     word_kind: str | None = None
     for t in tokens:
         if t in _ERROR_WORDS:
+            # 误差列名里也可能带着均值词：分层表头拼出的「Mean volume (µm3) · STD」「…; average · Plpwt/y · SEM」（ADR 0246 / 0247 P1b）。
+            # 两边都去掉均值词再比，不然搭档列去掉了 mean、误差列没去，永远对不上。去掉后什么都不剩（`mean_sd`）时照旧：那可能是「SD 的均值」这个量
             rest = [x for x in tokens if x != t]
+            rest = [x for x in rest if x not in _MEAN_WORDS] or rest
             for other in others:
                 ot = _name_tokens(other)
                 core = [x for x in ot if x not in _MEAN_WORDS]
