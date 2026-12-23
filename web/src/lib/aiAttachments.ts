@@ -5,7 +5,9 @@
  * 当普通文件附上；只有单个文件超过上限才回 `tooLarge`（调用方给一句话、不卡住别的文件）。上限与后端 `engine/ai_attachments.py`
  * 对齐：个数 `ATTACH_MAX` = `MAX_FILES`，图片字节 `ATTACH_MAX_IMAGE_BYTES` = `MAX_IMAGE_BYTES`（= 内置执行器 `read_image` 的 4 MiB），
  * 文件 `ATTACH_MAX_FILE_BYTES` = `MAX_FILE_BYTES`，合计 `ATTACH_MAX_TOTAL_BYTES` = `MAX_TOTAL_BYTES`。
- * 前端把图缩得比后端的像素上限更狠（边长 ≤ 2048）：模型端本来就会把大图缩小，传大图只是白白占带宽与额度。
+ * 图片太大**从来不拒绝，只缩小**：像素超 `ATTACH_MAX_PIXELS` 或边长超 `ATTACH_MAX_PASS_SIDE` 就重编码到边长 ≤ `ATTACH_MAX_SIDE`、字节 ≤
+ * `ATTACH_TARGET_BYTES`（模型端本来就会把大图缩小，传大图只是白白占带宽与额度）。后端 `engine/ai_attachments.py` 对绕过这里的图
+ * （浏览器解不了、尺寸量不出）做同一套缩小，四个数与它的 `SHRINK_*` 严格同源（`tests/test_ai_attachments.py` 逐个对）。
  */
 
 export const ATTACH_MAX = 6
@@ -16,8 +18,10 @@ export const ATTACH_MAX_TOTAL_BYTES = 50 * 1024 * 1024
 export const ATTACH_TARGET_BYTES = Math.floor(3.5 * 1024 * 1024)
 /** 重编码后的最长边（像素） */
 export const ATTACH_MAX_SIDE = 2048
-/** 超过这个像素数就一定重编码（不管字节多小：几千万像素的纯色图字节很小、解码却很重） */
+/** 超过这个像素数就一定重编码（不管字节多小：几千万像素的纯色图字节很小、解码却很重）；是缩小的触发线，不是拒绝线 */
 export const ATTACH_MAX_PIXELS = 16_000_000
+/** 最长边超过这个像素数同样重编码（模型接口对单边也有上限，只看总像素数拦不住 2 万 × 2 千的长图） */
+export const ATTACH_MAX_PASS_SIDE = 4096
 const THUMB_SIDE = 96
 
 export type ImageMime = 'image/png' | 'image/jpeg' | 'image/gif' | 'image/webp'
@@ -42,7 +46,7 @@ export function fitWithin(w: number, h: number, maxSide = ATTACH_MAX_SIDE): { w:
 /** 这张图能不能原样交给后端：格式认得、字节不超、像素不多（量不出像素时按「多」处理不了，交给解码结果） */
 export function canPassThrough(mime: ImageMime | null, bytes: number, w: number | null, h: number | null): boolean {
   if (!mime || bytes > ATTACH_TARGET_BYTES) return false
-  if (w !== null && h !== null && (w * h > ATTACH_MAX_PIXELS || Math.max(w, h) > 4096)) return false
+  if (w !== null && h !== null && (w * h > ATTACH_MAX_PIXELS || Math.max(w, h) > ATTACH_MAX_PASS_SIDE)) return false
   return true
 }
 

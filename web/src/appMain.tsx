@@ -10,6 +10,7 @@ import { installIconMotion } from './components/ui/iconMotion'
 import {
   bootFailureView,
   bootstrapDesktopSession,
+  restoreUnspentCredential,
   dragRegionProps,
   hasDesktopShell,
   setDesktopMenuLocale,
@@ -110,7 +111,10 @@ void Promise.all([
       'align-self:flex-end;height:32px;padding:0 14px;border:0;border-radius:9999px;' +
         'font:13px var(--font-sans);background:var(--color-ink);color:var(--color-surface)',
     )
-    reload.addEventListener('click', () => location.reload())
+    reload.addEventListener('click', () => {
+      restoreUnspentCredential()
+      location.reload()
+    })
     if (view.reload) card.append(body, reload)
     else card.append(body)
     div.append(card)

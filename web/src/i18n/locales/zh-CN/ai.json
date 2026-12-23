@@ -905,8 +905,8 @@
       "useSub": "用 {{name}} 分析数据"
     },
     "ai": {
-      "thinking": "AI 正在分析数据，稍后将给出更合适的画法",
-      "scripting": "AI 正在编写并运行分析脚本，完成后将在此给出图",
+      "thinking": "AI 正在分析数据…",
+      "scripting": "AI 正在编写并运行分析脚本…",
       "applied": "已根据 AI 的分析调整画法",
       "confirmed": "AI 已核对，当前画法合适"
     },
@@ -1158,7 +1158,39 @@
       "tuneSample": "字",
       "tuneDown": "减小",
       "tuneUp": "增大",
-      "sketch": { "linear": "线性", "log": "对数", "data": "原始数据" }
+      "sketch": { "linear": "线性", "log": "对数", "data": "原始数据" },
+      "vision": {
+        "normal": "正常视觉",
+        "deutan": "绿色弱",
+        "protan": "红色弱",
+        "gray": "黑白打印",
+        "pair": "「{{a}}」与「{{b}}」",
+        "sep": "、",
+        "hint": "{{pairs}}几乎分不开"
+      },
+      "fit": {
+        "now": "现在",
+        "single": "单栏",
+        "double": "双栏",
+        "sample": "Aa 0.5 1.0",
+        "nowPt": "现在 {{pt}} pt",
+        "shrunk": "缩到{{col}} {{pt}} pt",
+        "grown": "放大到{{col}} {{pt}} pt",
+        "limit": "规范最小 {{pt}} pt",
+        "source": "样字按屏幕近似大小显示；栏宽取自当前出版规范。",
+        "sourceJournal": "样字按屏幕近似大小显示；栏宽取自 {{name}}。"
+      },
+      "journals": {
+        "unset": "未规定",
+        "source": "取自 Tavotto 期刊规范库。",
+        "rows": {
+          "single_mm": "单栏宽",
+          "double_mm": "双栏宽",
+          "min_font_pt": "最小字号",
+          "fonts": "字体",
+          "min_dpi": "位图分辨率"
+        }
+      }
     },
     "sourceDiffers": { "title": "图文件与脚本当前的输出不一致", "titleHint": "已保存的图文件与脚本此刻画出的图不是同一张", "file": "图文件", "script": "脚本输出", "useScript": "按脚本当前输出修改", "useScriptShare": "按脚本当前输出发送", "useScriptTitle": "以脚本此刻的输出为基础，之后不再就这一对提示", "recheck": "我已运行脚本，重新检查", "recheckTitle": "再次运行脚本以更新图文件比对" },
     "batch": { "show": "看第 {{n}} 张图的方案", "prev": "上一张", "next": "下一张", "title_other": "{{count}} 张图的修改方案", "applyAll": "全部应用", "waiting": "所有图的方案生成完毕后才能一并应用" },
@@ -1453,8 +1485,6 @@
         "anchor_unresolvable": "标注要放的位置算不出来，这次没动",
         "panel_transformed": "这张图旋转或翻转过，只能按外框放，这次没动",
         "bad_point": "标注的方位写得不对，这次没动",
-        "pro_required": "图元与通路图需要{{pro}}，本次未绘制；示意图框、箭头与文字标注不受影响。",
-        "pro_unavailable": "{{pro}}图元组件未安装或版本过旧，本次未绘制；示意图框、箭头与文字标注照常可用。",
         "not_editable": "该机理图绘制后不便编辑（被拆散或命名不规范），本次未作改动。",
         "kernel_unavailable": "这台电脑上缺一个组件，这类改动做不了，这次没动",
         "too_many_steps": "一次最多改 {{max}} 步，其余 {{count}} 步这次没动"

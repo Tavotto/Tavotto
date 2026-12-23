@@ -54,7 +54,7 @@ order: 345
 - **目录是唯一清单**：`ToolSpec.on_demand=True` 的内置条目 = 不在任务默认工具组里、模型经 `more_tools` 才取得到。
   引擎侧实现在 `agenttools/ondemand.py` 的 `register(OnDemandTool)`（key 必须是目录里 `on_demand` 的内置 key），每个可取的组还要在 `GROUP_BLURBS` 有一句话（≤160 字符）。
   组随第 13 期逐个登记，实现放 `agenttools/<组>tools.py`、由 `ondemand.py` 末尾 import；`OnDemandTool.available` 是功能开关。
-  已登记（都只给 `figure_edit`）：`journal`（`list_journals`、`get_journal_facts`，`journaltools.py`）；`layout`（场景、摘要、标注 / 编辑 / 直接排的 plan → apply、撤销、截图、整页预检、机理图目录，`layouttools.py`）。
+  已登记（都只给 `figure_edit`）：`journal`（`list_journals`、`get_journal_facts`，`journaltools.py`）；`layout`（场景、摘要、标注 / 编辑 / 直接排的 plan → apply、撤销、截图、整页预检，`layouttools.py`）。
   新组的实现模块登记在 `agenttools/builtin_groups.py`（只由 `app.py` import；`ondemand` / `ai_bridge` 引它会成 import 环）。
   `suggest`（`suggest_plan`、`suggest_status`，`suggesttools.py`）：只出做完指令后顺带发现的图内**可选**改动；「有什么能改进 / 按建议改」由应用的待办卡回答（组说明里写明，用例钉住）。任务里只记下，脚本改动落定后（`Context.finish`）才用一次性 worker 渲染存卡（`agent.host="builtin"`）；同图待办卡出过的改动不再出；改图前先出方案的开关关着整组不列。没有 `suggest_apply`：用户在卡上点。
   `run_settings`（plan / apply / undo，`runsettingstools.py`）：服务是 `engine/runsettings`（宿主同一份）。只管本任务的脚本；环境变量只出对照、不写（`confirmation_required`，记在 `catalog.PARTIAL_GAPS`）；变量值只说「已设置」，参数里的口令遮成 `***`；指到项目外的参数不收。

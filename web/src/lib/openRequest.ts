@@ -29,7 +29,7 @@ import { useProjectStore } from '@/store/projectStore'
 import { exactPanelRender, renderKeyOf, useRenderStore } from '@/store/renderStore'
 import { useRuntimeAssetStore } from '@/store/runtimeAssetStore'
 import { useScriptRunStore, whenScriptIdle } from '@/store/scriptRunStore'
-import { type StatusAction, useUiStore } from '@/store/uiStore'
+import { statusActionShown, type StatusAction, useUiStore } from '@/store/uiStore'
 import { backendErrorText, postHandoffDisplayAck } from '@/lib/api'
 import type { CapturedFigureDescriptor, HandoffDisplayAck, PanelInfo, PanelsResponse, RuntimeAssetInfo } from '@/lib/api'
 import { panelStemOf } from '@/lib/panelStem'
@@ -193,10 +193,14 @@ function assetReadFailed(): boolean {
 // 提示退场时旧按钮还留在 DOM，且下一次交接可能复用同一个 owner。
 function currentAction(still: () => boolean, action?: StatusAction): StatusAction | undefined {
   if (!action) return
-  const run = () => {
-    if (still() && useUiStore.getState().statusAction?.run === run) action.run()
+  // 提示可能被后来的状态挤到旁边那一槽，两槽都算「还在」（`statusActionShown`）
+  const guarded: StatusAction = {
+    ...action,
+    run: () => {
+      if (still() && statusActionShown(guarded)) action.run()
+    },
   }
-  return { ...action, run }
+  return guarded
 }
 
 function retryAssetRead(still: () => boolean, attempt: number, run: (next: number) => unknown) {

@@ -15,12 +15,14 @@ import type { Manifest } from '@/lib/api'
 import { syncPanelNativeSize } from '@/lib/panelNativeSize'
 import { useDocumentStore } from '@/store/documentStore'
 import { useInteractionStore } from '@/store/interactionStore'
+import { useMountedPngStore } from '@/store/mountedPngStore'
 import { renderKeyOf, useRenderStore } from '@/store/renderStore'
 import { useSelectionStore } from '@/store/selectionStore'
 import { useUiStore } from '@/store/uiStore'
 import { mmToWorld, useViewportStore } from '@/store/viewportStore'
 import { useWorkspaceStore } from '@/store/workspaceStore'
 import { emptyProject, type PanelObject } from '@/types/document'
+import { OverlaySvg } from './OverlaySvg'
 import { LayoutFramePreview } from './PageEdgeResize'
 import { startPanelHandleDrag } from './panelEdgeCrop'
 
@@ -505,5 +507,26 @@ describe('排版：没裁剪过的图从图边往外拖 = 改图幅（ADR 0161 �
     expect(status.detail && formatMessage(status.detail)).toBe('这张图现在改不了图幅')
     fire('pointerup', [20, 0])
     expect(sizeOverride()).toBeUndefined()
+  })
+})
+
+describe('边柄上的 data-edge-action 与按下去真做的事一致（e2e 靠它等就绪）', () => {
+  it('引擎位图挂上、还没 onLoad 时是 crop，落定后是 size', async () => {
+    await setup({}, INK, true)
+    useSelectionStore.getState().set(['pa'])
+    const host = document.createElement('div')
+    const root = createRoot(host)
+    act(() => root.render(<OverlaySvg />))
+    const action = () => host.querySelector('[data-handle="e"]')?.getAttribute('data-edge-action')
+    const key = renderKeyOf(get())
+    const source = useRenderStore.getState().byKey[key].manifest!
+    const png = useMountedPngStore.getState()
+    expect(action()).toBe('size')
+    act(() => png.show('pa', key, 1, source, 'data:image/png;base64,AA=='))
+    expect(action()).toBe('crop')
+    act(() => useMountedPngStore.getState().loaded('pa', { key, rev: 1, source, url: 'data:image/png;base64,AA==', manifest: source }))
+    expect(action()).toBe('size')
+    act(() => useMountedPngStore.getState().clear('pa'))
+    act(() => root.unmount())
   })
 })

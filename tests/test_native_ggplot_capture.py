@@ -8658,3 +8658,52 @@ writeLines(rlang::hash(ggplot2::ggplot_build(plot)$data), "built-data.txt")
         assert values(result, gid)["linewidth"] == 3.6
         keys = stroke_records(result["svg"], "line")
         assert sum("stroke-width: 2.10" in key["style"] for key in keys) == 1
+
+
+def test_mcp_on_an_r_capture_reports_width_as_unmet_and_names_r_in_refusals(tmp_path):
+    """ADR 0248 第 8 期：真 R 捕获上，图幅进 `unmet`（R 适配器不收 `figure.size_mm`）、不冒充合规；拒绝的话说的是 R。"""
+    from test_core_v02_release_candidate import _run_ggplot
+    from test_mcp_roundtrip import Client
+
+    rscript = _rscript_with_capture_packages()
+    project = tmp_path / "Width project"
+    project.mkdir()
+    source = project / "width.R"
+    source.write_text(
+        "d <- data.frame(x = 1:4, y = c(2, 4, 3, 6))\n"
+        "plot <- ggplot2::ggplot(d, ggplot2::aes(x, y)) + ggplot2::geom_line() + "
+        'ggplot2::labs(title = "Width")\n',
+        encoding="utf-8",
+    )
+    work = tmp_path / "desktop"
+    with sidecar_app(project, work) as app:
+        _run_ggplot(app, source.name, rscript)
+        _, sessions = app.call("/api/native/sessions")
+        (session,) = sessions["sessions"]
+        app.call(f"/api/native/sessions/{session['session_id']}/allow-mcp", {})
+        mcp = Client(str(project), str(work / "data"))
+        try:
+            mcp.call("initialize", {"protocolVersion": "2025-06-18", "capabilities": {}})
+            sid = mcp.tool("tavotto_open_figure", {"script_path": str(source)})["session_id"]
+
+            def raw(name, args):
+                return mcp.call("tools/call", {"name": name, "arguments": args})["result"]
+
+            only = mcp.tool("tavotto_normalize_figure", {"session_id": sid, "width_mm": 89})
+            assert only["ok"] is False and only["unmet"][0]["target_mm"] == 89
+            fixed = mcp.tool(
+                "tavotto_fix_to_journal",
+                {"session_id": sid, "journal_id": "nature", "width_mm": 89},
+            )
+            assert fixed["ok"] and fixed["unmet"][0]["rule"] == "page-width", fixed
+            ready = mcp.tool(
+                "tavotto_make_journal_ready",
+                {"script_path": str(source), "journal_id": "nature", "column": "single-column"},
+            )
+            assert ready["ok"] is False and ready["unmet"] and not ready.get("exported"), ready
+            assert ready["next"]["action"] == "ask_user"
+            replay = raw("tavotto_verify_replay", {"session_id": sid})
+            assert replay["structuredContent"]["code"] == "native_session_unsupported"
+            assert "R 会话" in replay["structuredContent"]["error"]
+        finally:
+            mcp.close()

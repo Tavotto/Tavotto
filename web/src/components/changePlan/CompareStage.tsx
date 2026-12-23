@@ -15,6 +15,7 @@ import { TaskChecklist, type TaskStep } from '../ui/TaskChecklist'
 import { cp, type GroupView, type PlanBox } from './changePlanModel'
 import { NoteEditor } from './NoteEditor'
 import { elementTarget, type NoteTarget } from './noteTarget'
+import { GlassMask, GlassSlab, KnobLens, maskWindows, slabClip, useGlass, useSlabEntrance, useSwell } from './GlassCompare'
 
 export type { NoteTarget }
 
@@ -58,6 +59,7 @@ export interface CompareNoting {
   onRemove: (id: string) => void
 }
 
+const NO_TEXTS: readonly PlanBox[] = []
 const ELEMENT_BOX_MIN = 0.004
 const DRAG_PX = 4
 
@@ -292,7 +294,9 @@ const Img = ({ src, className, style }: { src: string; className?: string; style
 
 /**
  * 修改方案弹窗的对比舞台：滑动对比（可拖的分隔线，把手 ‹ ›）· 并排 · 切换，按住空格看修改前（只在「切换」出现）。
- * 图按舞台可用空间等比放到最大；图面默认干净，改动处的细框只在右侧清单悬停 / 选中那一组时淡入（`activeId`）。
+ * 图按舞台可用空间等比放到最大。玻璃（ADR 0206 修订 2026-12-22）：滑动 = 一块与图等大的玻璃板盖在图上，板下是修改后；
+ * 切换 = 没改动的地方蒙一层轻磨砂、改动处开清晰的窗；清单悬停 / 选中某一组时只亮那几处。
+ * 画不了玻璃（无画布 / 减少透明度）、并排、或改动占大半张图时，退回分隔线与细框（`activeId`）。
  */
 export function CompareStage({
   before,
@@ -308,6 +312,7 @@ export function CompareStage({
   revising,
   intro,
   flash,
+  texts = NO_TEXTS,
 }: {
   before: string
   after: string
@@ -333,6 +338,8 @@ export function CompareStage({
    * 别的组（上一版原样带来的）不亮，悬停照旧
    */
   flash?: { keys: ReadonlySet<string>; lit: boolean }
+  /** 图里文字的框（修改前 / 后都行）：开窗时避开，不把旁边的字切成两半 */
+  texts?: readonly PlanBox[]
 }) {
   useTranslation('ai')
   // 批注框以图卡的边为界：靠近边沿向内翻转，不跨出图卡
@@ -343,6 +350,11 @@ export function CompareStage({
   const [dragging, setDragging] = useState(false)
   const [view, setView] = useState<'before' | 'after'>('after')
   const frameRef = useRef<HTMLDivElement>(null)
+  const [glassEl, setGlassEl] = useState<HTMLDivElement | null>(null)
+  const glass = useGlass(glassEl, before, after, mode === 'slide' || mode === 'toggle')
+  const { swell, push } = useSwell()
+  // 新版刚出来时已有旧图淡出，玻璃板不再另滑一次；不是从滑动模式打开的也不补播
+  const entrance = useSlabEntrance(glass.state, pos, mode !== 'slide' || !!intro)
 
   const fit = `calc((100cqh - 4.75rem) * ${aspect})`
   const one = `min(100%, ${fit})`
@@ -350,7 +362,11 @@ export function CompareStage({
 
   const place = (e: ReactPointerEvent) => {
     const r = frameRef.current?.getBoundingClientRect()
-    if (r && r.width > 0) setPos(Math.min(100, Math.max(0, ((e.clientX - r.left) / r.width) * 100)))
+    if (!r || r.width <= 0) return
+    entrance.stop()
+    const next = Math.min(100, Math.max(0, ((e.clientX - r.left) / r.width) * 100))
+    if (glass.state === 'ready') push(next - pos)
+    setPos(next)
   }
   const onKey = (e: KeyboardEvent<HTMLElement>) => {
     const step = e.shiftKey ? 10 : 2
@@ -359,6 +375,7 @@ export function CompareStage({
     else if (e.key === 'Home') setPos(0)
     else if (e.key === 'End') setPos(100)
     else return
+    entrance.stop()
     e.preventDefault()
   }
 
@@ -367,7 +384,7 @@ export function CompareStage({
    * 滑动对比里 `split`（分隔线位置，0–1）把框按分隔线裁开：左边只画 before 框在线左的部分，右边只画 after 框在线右的部分——
    * 一个元素跨过分隔线时两侧各画各自的那一段（clip-path 裁，不会在分隔线上多出一道边）。
    */
-  const boxes = (side: 'before' | 'after', split?: number) =>
+  const boxes = (side: 'before' | 'after', split?: number, masked = false) =>
     groups.flatMap((g) =>
       g.boxes.map((pair, i) => {
         const b = side === 'before' ? pair.before : pair.after
@@ -385,7 +402,7 @@ export function CompareStage({
           }
         }
         const landed = !!flash?.keys.has(g.key)
-        const on = g.key === activeId || (landed && flash!.lit)
+        const on = (g.key === activeId && !masked) || (landed && flash!.lit)
         return (
           <span
             key={`${g.key}-${i}`}
@@ -490,9 +507,20 @@ export function CompareStage({
   // 三种模式共用一条纵向骨架：上一行说明（占位等高）· 图面 · 下一行控制（占位等高），图面顶边与大小不随模式跳
   const row = 'flex h-5 items-center'
 
+  // 蒙版开的窗：滑动里只在清单点到某一组时出现，切换里默认就是全部改动
+  const focused = groups.filter((g) => g.key === activeId)
+  const lens = maskWindows(
+    glass,
+    (focused.length > 0 ? focused : mode === 'toggle' ? groups : []).flatMap((g) => g.boxes.flatMap((b) => (b.room ? [] : b.before ? [b.before, b.after] : [b.after]))),
+    texts,
+  )
+  const mask = (x: number) => lens && <GlassMask glass={glass} before={before} after={after} x={x} windows={lens} busy={afterBusy} />
+
   let body: React.ReactNode
   if (mode === 'slide') {
-    const p = pos
+    const p = entrance.at ?? pos
+    const ready = glass.state === 'ready'
+    const x = (p / 100) * glass.w
     body = (
       <div className="flex flex-col gap-1.5" style={{ width: one }}>
         <div className={cn(row, 'justify-between')}>
@@ -500,17 +528,20 @@ export function CompareStage({
           {cap(afterText)}
         </div>
         <div ref={frameRef} className="relative w-full">
-          <Frame width="100%" aspect={aspect}>
+          <Frame width="100%" aspect={aspect} innerRef={setGlassEl}>
             <Img src={before} />
-            <Img src={after} className={cn(!dragging && 'transition-[clip-path] duration-base', busyCls)} style={{ clipPath: `inset(0 0 0 ${p}%)` }} />
+            {/* 有玻璃时裁切与玻璃左缘同一条边、同一刻落位，不补间 */}
+            <Img src={after} className={cn(!dragging && glass.state === 'off' && 'transition-[clip-path] duration-base', busyCls)} style={{ clipPath: ready ? slabClip(x) : `inset(0 0 0 ${p}%)` }} />
             <div className="absolute inset-0">
-              {boxes('before', p / 100)}
-              {boxes('after', p / 100)}
+              {boxes('before', p / 100, !!lens)}
+              {boxes('after', p / 100, !!lens)}
             </div>
+            {mask(x)}
             {!hold && quickLayer(p)}
             {introLayer()}
+            {ready && <GlassSlab glass={glass} x={x} swell={swell} busy={afterBusy || !!lens} />}
             <div
-              className={cn('absolute inset-y-0 -ml-4 flex w-8 touch-none justify-center', dragging ? 'cursor-grabbing' : 'cursor-grab')}
+              className={cn('absolute inset-y-0 -ml-4 flex w-8 touch-none justify-center', dragging ? 'cursor-grabbing' : 'cursor-grab', glass.state === 'pending' && 'opacity-0')}
               style={{ left: `${p}%` }}
               onPointerDown={(e) => {
                 e.currentTarget.setPointerCapture(e.pointerId)
@@ -523,7 +554,7 @@ export function CompareStage({
               data-change-plan-divider
             >
               {/* 中轴线：深线 + 微白边，压在任何图上都读得出 */}
-              <span aria-hidden className="w-px bg-shadow/80 ring-1 ring-paper/60" />
+              {!ready && <span aria-hidden className="w-px bg-shadow/80 ring-1 ring-paper/60" />}
               {/* 把手：亮暖白圆钮（纸色，两套主题同值）+ 细描边 + 轻投影 */}
               <span
                 role="slider"
@@ -532,10 +563,16 @@ export function CompareStage({
                 aria-orientation="horizontal"
                 aria-valuemin={0}
                 aria-valuemax={100}
-                aria-valuenow={Math.round(p)}
+                aria-valuenow={Math.round(pos)}
                 onKeyDown={onKey}
-                className="absolute top-1/3 flex size-[26px] -translate-y-1/2 items-center justify-center rounded-full bg-paper text-paper-ink inset-ring inset-ring-paper-ink-2 shadow-pop outline-none focus-visible:focus-ring"
+                data-change-plan-knob
+                data-glass-knob={ready || undefined}
+                className={cn(
+                  'absolute top-1/3 flex -translate-y-1/2 items-center justify-center rounded-full outline-none focus-visible:focus-ring',
+                  ready ? 'h-12 w-[30px]' : 'size-[26px] bg-paper text-paper-ink inset-ring inset-ring-paper-ink-2 shadow-pop',
+                )}
               >
+                {ready && <KnobLens glass={glass} x={x} top={glass.h / 3} />}
                 <ChevronRight size={ICON_SIZE.xs} className="rotate-180" />
                 <ChevronRight size={ICON_SIZE.xs} />
               </span>
@@ -604,9 +641,10 @@ export function CompareStage({
     body = (
       <div className="flex flex-col gap-1.5" style={{ width: one }}>
         <div className={cn(row, 'justify-center')}>{cap(effectiveView === 'before' ? beforeText : afterText)}</div>
-        <Frame width="100%" aspect={aspect}>
+        <Frame width="100%" aspect={aspect} innerRef={setGlassEl}>
           <Img src={effectiveView === 'before' ? before : after} className={effectiveView === 'after' ? busyCls : undefined} />
-          {boxes(effectiveView)}
+          {boxes(effectiveView, undefined, !!lens)}
+          {mask(effectiveView === 'before' ? glass.w : 0)}
           {effectiveView === 'after' && quickLayer()}
           {introLayer()}
         </Frame>

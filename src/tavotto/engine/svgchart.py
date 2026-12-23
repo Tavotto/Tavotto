@@ -155,6 +155,159 @@ def scaffold_fragment(
     return result
 
 
+def _power_segment(ax, guide):
+    """Clip the positive branch of y = factor * x**exponent in log space."""
+    import numpy as np
+
+    x0, x1 = sorted(ax.get_xlim())
+    y0, y1 = sorted(ax.get_ylim())
+    if x1 <= 0 or y1 <= 0:
+        return (), ()
+    tiny = math.nextafter(0, 1)
+    factor = math.log(guide["factor"])
+    exponent = guide["exponent"]
+    left, right = sorted((math.log(max(y, tiny)) - factor) * exponent for y in (y0, y1))
+    low = max(left, math.log(max(x0, tiny)))
+    high = min(right, math.log(x1))
+    if low >= high:
+        return (), ()
+    # Two endpoints are exact for log-log axes. Keep the curve through a
+    # scale edit, including when the limits themselves haven't changed.
+    both_log = ax.get_xscale() == ax.get_yscale() == "log"
+    logs = np.linspace(low, high, 2 if both_log else 257)
+    return np.exp(logs), np.exp(factor + exponent * logs)
+
+
+def _place_guide_caption(line, label, guide, applied):
+    """Lay out the label against the clipped line in physical display space."""
+    line.refresh()
+    points = line.get_xydata()
+    gid = label.get_gid()
+    if (gid, "pos_frac") in applied:
+        return
+    if not len(points):
+        label.set_visible(False)
+        return
+    # Follow the authored abscissa when it lies on the visible segment.
+    # Otherwise keep the caption centered until its anchor returns to view.
+    low, high = points[0, 0], points[-1, 0]
+    at = guide.get("caption_x")
+    if at is None or not low <= at <= high:
+        at = math.exp((math.log(low) + math.log(high)) / 2)
+    y_data = guide["factor"] * at if guide["exponent"] == 1 else guide["factor"] / at
+    transform = line.get_transform()
+    x, y = transform.transform((at, y_data))
+    i = max(1, min(len(points) - 1, points[:, 0].searchsorted(at)))
+    (x0, y0), (x1, y1) = transform.transform(points[i - 1 : i + 1])
+    angle = math.atan2(y1 - y0, x1 - x0)
+    if abs(angle) > math.pi / 2:
+        angle -= math.copysign(math.pi, angle)
+    if (gid, "rotation") not in applied:
+        label.set_rotation(math.degrees(angle))
+    # Anchor the text above the path rather than its rotated bounding box.
+    gap = label.get_figure().dpi / 72
+    label.set_position(
+        label.get_transform()
+        .inverted()
+        .transform((x - gap * math.sin(angle), y + gap * math.cos(angle)))
+    )
+
+
+def _reference_line(ax, style, render_scale, *, power=None):
+    """Keep a stable editable artist even outside the visible data ranges."""
+    import numpy as np
+    from matplotlib.lines import Line2D
+
+    class ReferenceLine(Line2D):
+        def refresh(self):
+            if power is not None:
+                self.set_data(*_power_segment(ax, power))
+                return
+            x0, x1 = sorted(ax.get_xlim())
+            y0, y1 = sorted(ax.get_ylim())
+            low, high = max(x0, y0), min(x1, y1)
+            values = ()
+            if low < high:
+                values = (low, high)
+                if ax.get_xscale() != ax.get_yscale() and low > 0:
+                    values = np.geomspace(low, high, 257)
+            self.set_data(values, values)
+
+        def place_caption(self, label, applied):
+            _place_guide_caption(self, label, power, applied)
+
+        def draw(self, renderer):
+            # A scale edit can keep both limits and emit no limit-change event.
+            self.refresh()
+            super().draw(renderer)
+
+    line = ReferenceLine(
+        [],
+        [],
+        visible=style.get("visible", True),
+        color=style["color"],
+        linewidth=style["linewidth"] / render_scale,
+        linestyle=style["linestyle"],
+        label="_nolegend_",
+        zorder=1.9,
+    )
+    ax.add_line(line)
+    line.refresh()
+    return line
+
+
+def _bound_lines(ax, guides, count, render_scale):
+    """One editable pen per bound, reused across all live facets."""
+    from matplotlib.lines import Line2D
+
+    lines = {}
+    # Do not let the input JSON key order decide override identities.
+    for name in ("x_start", "x_end", "y_start", "y_end"):
+        if name not in guides:
+            continue
+        style = guides[name]
+        end = int(name.endswith("_end"))
+        if name.startswith("x"):
+            xs, ys = [], []
+            for i in range(count):
+                if i:
+                    xs.append(math.nan)
+                    ys.append(math.nan)
+                xs.extend([(i + end) / count] * 2)
+                ys.extend([0, 1])
+        else:
+            xs, ys = [0, 1], [end, end]
+        line = Line2D(
+            xs,
+            ys,
+            transform=ax.transAxes,
+            clip_on=False,
+            label="_nolegend_",
+            visible=style["visible"],
+            color=style["color"],
+            linestyle=style["linestyle"],
+            linewidth=style["linewidth"] / render_scale,
+            solid_capstyle="butt",
+            zorder=2.4,
+        )
+        ax.add_line(line)
+        lines[name] = line
+    return lines
+
+
+def _pooled_mean(columns, keys):
+    # Weight observations, including repeated bindings to a shared worksheet column.
+    from collections import Counter
+    from fractions import Fraction
+
+    total, count = Fraction(), 0
+    for key, uses in Counter(keys).items():
+        values = columns[key]
+        total += uses * sum(map(Fraction, values), Fraction())
+        count += uses * len(values)
+    return float(total / count) if count else math.nan
+
+
 def _draw_zero_line(ax, dim, levels):
     """Draw each visible spine's pen at zero as well as on the frame."""
     from matplotlib.path import Path
@@ -327,6 +480,7 @@ def _add_chart_axes(
     u2pt,
     render_scale,
     columns,
+    host=None,
 ):
     vb_x, vb_y = origin
     figure_w, figure_h = figure_size
@@ -341,17 +495,33 @@ def _add_chart_axes(
         left, top = apply(u2pt, ax_x, ax_y)
         right, bottom = apply(u2pt, ax_x + ax_w, ax_y + ax_h)
         width, height = right - left, bottom - top
-    ax = fig.add_axes(
-        [
-            left / figure_w,
-            1.0 - bottom / figure_h,  # matplotlib 是 y-up 的图分数
-            width / figure_w,
-            height / figure_h,
-        ]
+    axes_class = None
+    axes_options = {}
+    if ax_cfg.get("rotation"):
+        from . import chartrotated
+
+        axes_class = chartrotated.RotatedAxes
+        axes_options["frame_rotation"] = ax_cfg["rotation"]
+    ax = (
+        host.twinx()
+        if host is not None
+        else fig.add_axes(
+            [
+                left / figure_w,
+                1.0 - bottom / figure_h,  # matplotlib 是 y-up 的图分数
+                width / figure_w,
+                height / figure_h,
+            ],
+            axes_class=axes_class,
+            **axes_options,
+        )
     )
     if ax_cfg.get("y_axis_side") == "right":
         ax.yaxis.tick_right()
         ax.yaxis.set_label_position("right")
+    if host is not None:
+        for spine in ax.spines.values():
+            spine.set_visible(False)  # The host owns the shared frame.
     ax.set_gid(f"tv-axes-{ax_cfg['id']}")
     # 背景属于保留的原场景，不是刻度/网格等要嫁接的轴家具。
     # 显式角色让组合端无需按 patch 序号或白色填充猜测。
@@ -363,9 +533,10 @@ def _add_chart_axes(
         # Start transparent; an explicit native facecolor edit then paints the
         # same real patch without replacing an unowned source background.
         ax.patch.set_facecolor("none")
-    ax.set_xlim(*ax_cfg["xlim"])
+    if host is None:
+        ax.set_xlim(*ax_cfg["xlim"])
     ax.set_ylim(*ax_cfg["ylim"])
-    if ax_cfg["xscale"] != "linear":
+    if host is None and ax_cfg["xscale"] != "linear":
         ax.set_xscale(ax_cfg["xscale"])
     if ax_cfg["yscale"] != "linear":
         ax.set_yscale(ax_cfg["yscale"])
@@ -386,12 +557,30 @@ def _add_chart_axes(
     for dim, pad in ax_cfg.get("tick_label_pad", {}).items():
         if not isinstance(pad, dict):
             ax.tick_params(axis=dim, which="major", pad=pad)
+    if calendars := ax_cfg.get("calendar_ticks"):
+        from tavotto.engine import chartcalendar
+
+        for dim, policy in calendars.items():
+            chartcalendar.install(getattr(ax, dim + "axis"), policy)
+    named = ax_cfg.get("named_ticks", {})
+    hidden = ax_cfg.get("hidden_bound_labels", {})
+    if named or hidden:
+        from . import chartnamedticks
+
+        for dim in named.keys() | hidden.keys():
+            chartnamedticks.install(
+                getattr(ax, dim + "axis"), named.get(dim, []), hidden.get(dim, ())
+            )
     if policies := ax_cfg.get("linear_ticks"):
         from .chartlogticks import BoundedLinearIntervals
 
         for dim, policy in policies.items():
             axis = getattr(ax, dim + "axis")
             locator_class = BoundedLinearIntervals
+            if host is not None:
+                # Keep the source subdivision count as the major interval changes.
+                # The inspector exposes the effective gap and can pin it independently.
+                axis._tavotto_tick_defaults = {"minor_mode": "step"}
             locator = locator_class(1, policy["max_intervals"], policy["minor_count"])
             axis.set_major_locator(locator)
             axis.set_minor_locator(locator._tavotto_minor_locator(bool(policy["minor_count"])))
@@ -410,7 +599,7 @@ def _add_chart_axes(
                 defaults(axis)
             else:
                 chartlogticks.install(axis, policy)
-    if ax_cfg.get("invert_x"):
+    if host is None and ax_cfg.get("invert_x"):
         ax.invert_xaxis()
     if ax_cfg.get("invert_y"):
         ax.invert_yaxis()
@@ -454,7 +643,63 @@ def _add_chart_axes(
         )
         ax.add_patch(outline)
         ownership[f"axes:{ax_cfg['id']}"] = [ax, outline]
+    if "direction_arrows" in ax_cfg:
+        _direction_arrows(ax, ax_cfg, ownership, render_scale, overlays=False)
     return ax, linked_frame
+
+
+def _direction_arrows(ax, ax_cfg, ownership, render_scale, *, overlays):
+    arrows = [spec for spec in ax_cfg["direction_arrows"] if ("space" in spec) == overlays]
+    if arrows:
+        from matplotlib.lines import Line2D
+
+        from .chartconnections import apply_dash_stroke, draw_endpoint_heads
+
+        role = "axes:" + ax_cfg["id"]
+        owned = ownership[role]
+        ownership[role] = list(owned) if isinstance(owned, list) else [owned]
+        for spec in arrows:
+            # Keep the saved anchor when the page, the axes rectangle or the
+            # limits change. Pen and head sizes always use physical points.
+            transform = {"data": ax.transData, "figure": ax.figure.transFigure}.get(
+                spec.get("space"), ax.transAxes
+            )
+            # The native dash phase starts at the first endpoint. Solid
+            # arrows place the head on the first point of a reversed stroke.
+            stroke = spec.get("dash_stroke")
+            ends = (spec["start"], spec["end"])
+            xs, ys = zip(*(ends if stroke else reversed(ends)), strict=True)
+            pen = dict(spec["pen"])
+            pen["linewidth"] /= render_scale
+            shaft = Line2D(
+                xs,
+                ys,
+                transform=transform,
+                clip_on=False,
+                zorder=ax.spines["bottom"].get_zorder(),
+                **pen,
+            )
+            ax.add_line(shaft)
+            width, length = spec["head_pt"]
+            if stroke:
+                apply_dash_stroke(
+                    shaft, stroke, unit=stroke.get("unit_pt", 0) / render_scale, drawing=True
+                )
+            if overlays and width == length == 0:
+                if not stroke:
+                    shaft.set_solid_capstyle("round")
+            else:
+                draw_endpoint_heads(
+                    shaft,
+                    None,
+                    width / render_scale,
+                    length / render_scale,
+                    at_start=not stroke,
+                    filled_head=True,
+                    # Drawing arrows grow with the pen above 2 pt.
+                    scale_above=2 / render_scale if overlays else None,
+                )
+            ownership[role].append(shaft)
 
 
 def _scaffold_fragment(
@@ -540,6 +785,7 @@ def _scaffold_fragment(
             u2pt if native else None,
             render_scale,
             model["dataset"]["columns"],
+            host=axes.get(cfg.get("right_y_of")),
         )
         for dim, binding in cfg.get("tick_columns", {}).items():
             values = chartmodel.tick_positions(binding, model["dataset"]["columns"])
@@ -553,7 +799,17 @@ def _scaffold_fragment(
         if linked is not None:
             linked_frames[key] = linked
     first = model["axes"][0]
+    task_label_groups = {}
     if native:
+        bars_by_id = {s["id"]: s for s in model["series"] if s["kind"] == "bar"}
+        row_label_inks = {}
+        for key, sr in bars_by_id.items():
+            rows = sr.get("grouped_intervals", {})
+            if colors := rows.get("row_label_colors"):
+                groups = model["dataset"]["columns"][rows["group_column"]]
+                row_label_inks[key] = [
+                    colors[i] for i in chartbars.category_slots(groups, len(colors))
+                ]
         for item in model.get("texts", []):
             if "series_end" in item:
                 continue
@@ -566,6 +822,17 @@ def _scaffold_fragment(
             if cell := item.get("cell_value"):
                 number = model["dataset"]["columns"][cell["column"]][cell["row"]]
                 caption = chartbars.format_row_number(number, cell["number_format"])
+            if value := item.get("bar_value"):
+                sr = bars_by_id[value["series"]]
+                cell = model["dataset"]["columns"][sr["x"]][value["row"]]
+                if key := value.get("end_label_column"):
+                    caption = model["dataset"]["columns"][key][value["row"]]
+                elif fmt := value.get("number_format"):
+                    caption = chartbars.format_row_number(cell, fmt).replace(
+                        "-", fmt.get("minus_sign", "−")
+                    )
+                else:
+                    caption = format(cell, ".15g")
             if anchor := item.get("data_anchor"):
                 from matplotlib.transforms import ScaledTranslation
 
@@ -584,7 +851,10 @@ def _scaffold_fragment(
                 transform = base + ScaledTranslation(
                     item["x"] / 72, item["y"] / 72, fig.dpi_scale_trans
                 )
+            row_caption = value and "x_max_factor" in value
             ink = item["color"]
+            if row_caption:
+                ink = row_label_inks[value["series"]][value["row"]]
             artist = fig.text(
                 x,
                 y,
@@ -595,22 +865,41 @@ def _scaffold_fragment(
                 va="baseline",
                 parse_math=False,
             )
+            if value and "labels_visible" in (rows := sr.get("grouped_intervals", {})):
+                artist.set_visible(rows["row_labels_visible" if row_caption else "labels_visible"])
+                task_label_groups.setdefault((value["series"], bool(row_caption)), []).append(
+                    artist
+                )
             if anchor and anchor.get("space") != "axes":
                 artist._tavotto_data_axes = ax
             artist.set_gid("tv-text-" + item["id"])
             ownership["text:" + item["id"]] = artist
     series_styles = {}
     series_by_id = {sr["id"]: sr for sr in model["series"]}
+    region_ids = {s["id"] for s in model["series"] if s["kind"] == "region"}
     shared_ink = {}
     columns = model["dataset"]["columns"]
+    grouped_lines = {}
     shared_error_pens = set()
-    anchors = {sr["id"]: anchor for sr in model["series"] if (anchor := sr.get("error_anchor"))}
+    anchors = {
+        sr["id"]: anchor
+        for sr in model["series"]
+        if (anchor := sr.get("bar_anchor") or sr.get("error_anchor"))
+    }
     marker_profiles = {
         sr["id"]: sr["marker_geometry"] for sr in model["series"] if "marker_geometry" in sr
     }
     for sid, anchor in anchors.items():
         if anchor.get("symbol") in marker_profiles:
             anchors[sid] = {**anchor, "markers": marker_profiles[anchor["symbol"]]}
+    series_x = {}
+    category_ticks = {}
+    for axis_id, cfg in configs.items():
+        if "category_column" in cfg:
+            labels = model["dataset"]["columns"][cfg["category_column"]]
+            positions = chartmodel.category_positions(labels)
+            series_x[axis_id] = [positions[label] for label in labels]
+            category_ticks[axis_id] = {i: name for name, i in positions.items()}
     displacements = {sr["id"]: sr.get("y_offset", 0) for sr in model["series"]}
     for index, cfg in enumerate(configs.values()):
         levels = (0,)
@@ -629,6 +918,11 @@ def _scaffold_fragment(
         for dim in cfg.get("zero_lines", ()):
             _draw_zero_line(axes[cfg["id"]], dim, levels if dim == "x" else (0,))
     hidden_data_artists = []
+    empty_bars = set()
+    grouped_row_ticks, category_fills, panel_groups = {}, {}, {}
+    clusters = chartbars.indexed_clusters(model["series"], configs)
+    anchored_segments = {}
+    stacked = chartbars.indexed_positions(clusters, columns, axes, series_x)
     for key, cfg in configs.items():
         for dim, source in cfg.get("row_tick_labels", {}).items():
             column = source["column"] if isinstance(source, dict) else source
@@ -649,8 +943,9 @@ def _scaffold_fragment(
         kind = sr["kind"]
         style = dict(sr.get("style") or {})
         for prop, source in sr.get("style_sources", {}).items():
-            style[prop] = series_styles[source][prop]
-            owner = (source, prop)
+            source_prop = chartmodel.linked_style_property(prop, source in region_ids)
+            style[prop] = series_styles[source][source_prop]
+            owner = (source, source_prop)
             shared_ink.setdefault(owner, [owner]).append((sr["id"], prop))
         series_styles[sr["id"]] = style
         role = f"tv-series-{sr['id']}"
@@ -688,25 +983,290 @@ def _scaffold_fragment(
             if xs != cats:
                 raise ValueError("series categories do not match the axis categories")
             xs = list(range(len(cats)))
+        elif sr["axes"] in series_x:
+            xs = series_x[sr["axes"]]
+        anchor = sr.get("bar_anchor")
+        if anchor:
+            xs, ys = chartbars.bar_tops(ownership["series:" + anchor["series"]].patches, anchor)
+            if anchor.get("color") == "edge":
+                from matplotlib.colors import to_hex
+
+                style["color"] = to_hex(
+                    ownership["series:" + anchor["series"]].patches[0].get_edgecolor()
+                )
+            elif anchor.get("color") == "face":
+                from matplotlib.colors import to_hex
+
+                key = (anchor["series"], "facecolor")
+                shared_ink.setdefault(key, [key]).append((sr["id"], "color"))
+                style["color"] = to_hex(
+                    ownership["series:" + anchor["series"]].patches[0].get_facecolor()
+                )
         if (error := sr.get("error_anchor")) and error.get("color") == "edge":
             style["color"] = ownership["series:" + error["symbol"]][0].get_markeredgecolor()
         label = str(style.pop("label", "") or "")
         artists = []
-        if kind == "bar":
+        if group := sr.get("row_groups"):
+            symbols = group.get("symbols", {})
+            if "marker" in sr.get("style_sources", {}):
+                group = {**group, "symbols": {**symbols, "fixed_shape": style["marker"]}}
+            elif "fixed_shape" in symbols:
+                style["marker"] = symbols["fixed_shape"]
+            grouped_lines["series:" + sr["id"]] = group
+            columns = model["dataset"]["columns"]
+            levels = chartmodel.row_group_levels(sr, columns)
+            members = {}
+            names = group.get("profile_columns")
+            if names:
+                positions = columns[sr["x"]]
+                rows = zip(*(columns[k] for k in names), strict=True)
+                for level, row in zip(levels, rows, strict=True):
+                    px, py = members.setdefault(level, ([], []))
+                    if px:
+                        # Two worksheet rows of the same category share ink but are separate paths.
+                        px.append(math.nan)
+                        py.append(math.nan)
+                    px.extend(positions)
+                    py.extend(row)
+            else:
+                for x, y, level in zip(xs, ys, levels, strict=True):
+                    px, py = members.setdefault(level, ([], []))
+                    px.append(x)
+                    py.append(y)
+            ordinate_transform = None
+            if "profile_axes" in group:
+                owners = [axes[k] for k in group["profile_axes"]]
+                ordinate_transform = (
+                    chartconnections.profile_coordinates(ax, positions, owners) + ax.transData
+                )
+            for j, (level, (px, py)) in enumerate(members.items()):
+                linestyle = "none"
+                if kind == "line":
+                    pattern = group["dashes"][j % len(group["dashes"])]
+                    linestyle = (0, pattern) if pattern else "-"
+                width = style.get("linewidth", 2.0)
+                marked = None
+                if spokes := group.get("spokes"):
+                    # A missing vertex lifts the pen between observations. Only
+                    # the measured ends carry markers, including duplicate rows.
+                    cx = _pooled_mean({"x": px}, ["x"])
+                    cy = _pooled_mean({"y": py}, ["y"])
+                    marked = slice(1, None, 3)
+                    px = [v for x in px for v in (cx, x, math.nan)]
+                    py = [v for y in py for v in (cy, y, math.nan)]
+                    width, linestyle = spokes["linewidth"], "-"
+                # JSON integer group labels may return from a native worksheet
+                # as doubles. Both representations identify the same group.
+                label = (
+                    str(int(level))
+                    if isinstance(level, float) and level.is_integer()
+                    else str(level)
+                )
+                (line,) = ax.plot(
+                    px,
+                    py,
+                    markevery=marked,
+                    label=label,
+                    color=group["colors"][j % len(group["colors"])],
+                    linewidth=width / render_scale,
+                    linestyle=linestyle,
+                    dash_capstyle="round",
+                    alpha=style.get("alpha", 1),
+                )
+                if "zorder" in group:
+                    line.set_zorder(group["zorder"])
+                if ordinate_transform is not None:
+                    line.set_transform(ordinate_transform)
+                if "marker_gap" in group:
+                    line.set_markersize(style["markersize"] / render_scale)
+                    chartconnections.trim_marker_gaps(line, group["marker_gap"])
+                if symbols := group.get("symbols"):
+                    size = style["markersize"] / render_scale
+                    markers = symbols["markers"]
+                    if kind == "scatter" or names:
+                        marker = (
+                            next(m for m in markers if m["shape"] == symbols["fixed_shape"])
+                            if "fixed_shape" in symbols
+                            else markers[j % len(markers)]
+                        )
+                        chartconnections.set_group_marker(line, marker, size)
+                    else:
+                        chartconnections.group_symbol(line, markers[j], size, symbols["gap"])
+                artists.append(line)
+        elif kind == "bar":
             kwargs = _safe_style(
                 {
                     k: v
                     for k, v in style.items()
-                    if k in ("color", "facecolor", "edgecolor", "alpha", "bar_width")
+                    if k
+                    in (
+                        "color",
+                        "facecolor",
+                        "edgecolor",
+                        "alpha",
+                        "bar_width",
+                        "visible",
+                        "hatch",
+                        "linewidth",
+                        "capsize",
+                    )
                 }
             )
+            if "bar_width_fraction" in style:
+                positions = ys if sr.get("orientation") == "horizontal" else xs
+                kwargs["width"] = style["bar_width_fraction"] * chartbars.mean_x_interval(positions)
+                if not math.isfinite(kwargs["width"]):
+                    raise ValueError("Column width exceeds the coordinate range")
             if "bar_width" in kwargs:
                 kwargs["width"] = kwargs.pop("bar_width")
             if "color" in kwargs and "facecolor" not in kwargs:
                 kwargs["facecolor"] = kwargs.pop("color")
-            artists = ax.bar(
-                xs, ys, yerr=yerr, capsize=4.0 / render_scale, label=label or None, **kwargs
-            )
+            if "linewidth" in kwargs:
+                kwargs["linewidth"] /= render_scale
+            kwargs.update(_frame_options(ax, cfg.get("bar_frame")))
+            kwargs["capsize"] = kwargs.get("capsize", 4.0) / render_scale
+            missing_rows = []
+            if sr["id"] in stacked:
+                missing_rows = [i for i, value in enumerate(ys) if value == ""]
+                if missing_rows:
+                    ys = [0.0 if value == "" else value for value in ys]
+                xs, kwargs["bottom"], kwargs["width"] = stacked[sr["id"]]
+            if anchor_stack := sr.get("anchored_stack"):
+                members = tuple(anchor_stack["members"])
+                key = (members, anchor_stack["height_fraction"], anchor_stack["normalize"])
+                if key not in anchored_segments:
+                    anchored_segments[key] = chartbars.anchored_segments(columns, *key)
+                kwargs["bottom"], ys = anchored_segments[key][sr["y"]]
+                kwargs["width"] = anchor_stack["width_fraction"]
+                xs = [0] * len(ys)
+            if "width_column" in sr:
+                kwargs["width"] = model["dataset"]["columns"][sr["width_column"]]
+            if spec := sr.get("grouped_intervals"):
+                groups = columns[spec.get("group_column", sr["y"])]
+                palette = spec["colors"]
+                slots = chartbars.category_slots(groups, len(palette))
+                kwargs["facecolor"] = [palette[slot] for slot in slots]
+                category_fills["series:" + sr["id"]] = (slots, list(palette))
+                if "group_column" not in spec:
+                    _, headers, between = chartbars.grouped_rows(groups, spec["gap_fraction"])
+                    grouped_row_ticks[sr["axes"]] = headers
+                    ax.yaxis.set_minor_locator(matplotlib.ticker.FixedLocator(between))
+            if bridge := sr.get("bridge"):
+                groups = (
+                    columns[bridge["group_column"]]
+                    if "group_column" in bridge
+                    else [None] * len(ys)
+                )
+                kwargs["bottom"], slots = chartbars.bridge_rows(ys, groups, bridge["subtotal_rows"])
+                palette = bridge["colors"]
+                kwargs["facecolor"] = [palette[slot] for slot in slots]
+                category_fills["series:" + sr["id"]] = (slots, list(palette))
+            if inks := sr.get("signed_fill"):
+                kwargs["facecolor"] = [inks["positive" if y >= 0 else "negative"] for y in ys]
+            if "bar_gradient" in sr:
+                kwargs.setdefault("facecolor", sr["bar_gradient"][0])
+            # Before 3.10 bar/barh accept sequences via color only.
+            if "facecolor" in kwargs and not isinstance(kwargs["facecolor"], str):
+                kwargs["color"] = kwargs.pop("facecolor")
+            follows_fill = kwargs.get("edgecolor") == "face"
+            if follows_fill:
+                del kwargs["edgecolor"]
+            if key := sr.get("baseline_column"):
+                starts = model["dataset"]["columns"][key]
+                if sr.get("orientation") == "horizontal":
+                    kwargs["left"] = starts
+                    xs = [end - start for start, end in zip(starts, xs, strict=True)]
+                else:
+                    kwargs["bottom"] = starts
+                    ys = [end - start for start, end in zip(starts, ys, strict=True)]
+            if sr.get("orientation") == "horizontal":
+                if "width" in kwargs:
+                    kwargs["height"] = kwargs.pop("width")
+                artists = ax.barh(ys, xs, label=label or None, **kwargs)
+            elif bridge and "group_column" in bridge:
+                levels = list(dict.fromkeys(groups))
+                artists = chartbars.panel_bars(ax, xs, ys, groups, levels, label or None, kwargs)
+                header = bridge.get("panel_header")
+                if header:
+                    header = {
+                        **header,
+                        "fontfamily": layout_family(header["fontfamily"]),
+                        "fontsize": header["fontsize"] / render_scale,
+                    }
+                panel_groups[sr["axes"]] = (levels, header)
+            else:
+                artists = ax.bar(xs, ys, yerr=yerr, label=label or None, **kwargs)
+            if anchor_stack:
+                chartbars.position_anchored_bars(
+                    ax, artists.patches, columns[sr["x"]], columns[anchor_stack["anchor_y"]]
+                )
+            if "hatchcolor" in style:
+                for patch in artists.patches:
+                    if hasattr(patch, "set_hatchcolor"):
+                        patch.set_hatchcolor(style["hatchcolor"])
+                    else:
+                        patch._tavotto_hatchcolor = style["hatchcolor"]
+            if "hatch_linewidth" in style:
+                for patch in artists.patches:
+                    width = style["hatch_linewidth"] / render_scale
+                    if hasattr(patch, "set_hatch_linewidth"):
+                        patch.set_hatch_linewidth(width)
+                    else:
+                        # Pre-3.10 exposes only global hatch ink width. The vector
+                        # brush retains the per-rectangle width for the shared export.
+                        patch._tavotto_hatch_linewidth = width
+
+            if sr["id"] in stacked:
+                # Numeric worksheet heights already use axis units. Matplotlib's
+                # unit conversion may round (bottom + height) - bottom.
+                for row, (rect, height) in enumerate(zip(artists.patches, ys, strict=True)):
+                    rect.set_height(height)
+                    if sr["indexed_stack"].get("paint_order") == "row":
+                        # Later worksheet rows overpaint earlier ones at coincident X.
+                        order = rect.get_zorder()
+                        rect.set_zorder(order + row * math.ulp(order))
+            for row in missing_rows:
+                artists.patches[row]._tavotto_missing_height = True
+            if "fill_opacity" in style or "face_tint" in style:
+                for bar in artists.patches:
+                    chartbars.apply_fill(bar, style)
+            if follows_fill:
+                for bar in artists.patches:
+                    bar.set_edgecolor(bar.get_facecolor())
+            variable_pitch = sr["axes"] in series_x
+            skip_zero = sr["id"] in stacked or "signed_fill" in sr or variable_pitch
+            skip_narrow = sr["id"] in stacked or "width_column" in sr or variable_pitch
+            if skip_zero or skip_narrow:
+                for bar in artists.patches:
+                    if (skip_zero and bar.get_height() == 0) or (
+                        skip_narrow and bar.get_width() <= 0
+                    ):
+                        if native:
+                            empty_bars.add(bar)
+                        else:
+                            bar.set_visible(False)
+        elif kind == "region":
+            from . import chartregions
+
+            if sr.get("region", {}).get("shape") == "prediction_ellipses":
+                source_id = sr["region"]["source"]
+                source = series_by_id[source_id]
+                artists = [
+                    chartregions.add_predictions(
+                        ax,
+                        sr,
+                        model["dataset"]["columns"],
+                        source,
+                        ownership["series:" + source_id],
+                        render_scale,
+                    )
+                ]
+            else:
+                artists = [
+                    chartregions.add(
+                        ax, {**sr, "style": style}, model["dataset"]["columns"], render_scale
+                    )
+                ]
         elif kind == "band":
             kwargs = _safe_style(
                 {
@@ -802,9 +1362,14 @@ def _scaffold_fragment(
                 artists[0].set_transform(data_transform)
             if "event_span" in sr:
                 span = sr["event_span"]
-                strokes = chartconnections.event_strokes(
-                    span["axis"], span.get("length"), baseline=span.get("baseline")
-                )
+                if "end_column" in span:
+                    strokes = chartconnections.event_strokes(
+                        span["axis"], endpoints=columns[span["end_column"]]
+                    )
+                else:
+                    strokes = chartconnections.event_strokes(
+                        span["axis"], span.get("length"), baseline=span.get("baseline")
+                    )
                 if head := span.get("head_pt"):
                     chartconnections.draw_endpoint_heads(
                         artists[0],
@@ -814,6 +1379,14 @@ def _scaffold_fragment(
                         filled_head=span.get("filled_head"),
                     )
                 artists[0].set_transform(strokes + data_transform)
+            if anchor and anchor.get("gaps"):
+                bars = ownership["series:" + anchor["series"]].patches
+                artists[0].set_transform(chartconnections.gap_strokes(bars) + data_transform)
+            if sr.get("connection") == "delaunay":
+                artists[0].set_transform(chartconnections.delaunay() + data_transform)
+            elif sr.get("connection") in ("modified_bezier", "bspline"):
+                stroke = chartconnections.smooth(sr["connection"], ax)
+                artists[0].set_transform(artists[0].get_transform() + stroke)
         # 语义角色标记：完整产物（线/柱/marker/误差成员）都带角色 id（matplotlib gid → SVG id）
         ownership[f"series:{sr['id']}"] = artists
         for j, artist in enumerate(_iter_artists(artists)):
@@ -825,6 +1398,16 @@ def _scaffold_fragment(
             if (kind in ("line", "scatter") or "boundary_series" in sr) and cfg.get("line_frame"):
                 artist.set(**_frame_options(ax, cfg["line_frame"]))
             artist.set_gid(f"{role}-{j + 1}" if j else role)
+    span_artists = {}
+    for key, ax in axes.items():
+        if spans := configs[key].get("x_spans"):
+            from tavotto.engine import chartregions
+
+            group = [chartregions.add_span(ax, span, render_scale) for span in spans]
+            role = "axes:" + key
+            previous = ownership[role]
+            ownership[role] = [*(previous if isinstance(previous, list) else [previous]), *group]
+            span_artists[key] = group
     if native:
         for item in model.get("texts", []):
             if "series_end" in item:
@@ -832,12 +1415,22 @@ def _scaffold_fragment(
                 ownership["text:" + item["id"]] = _line_end_label(
                     line.axes, item, line, displacements[item["series_end"]]
                 )
+    mean_artists = {}
+    identity_artists = {}
+    power_artists = {}
+    panel_strips = {}
+    bound_artists = {}
+    guide_labels = []
     top_titles = []
     edge_length_ratios = {}
     tick_geometries = {}
     inherited_tick_inks = []
     axis_inks = [
-        (axes[key], target, ownership["series:" + sid][0])
+        (axes[key], side, ownership["series:" + link["series"]], link["shade"])
+        for key, cfg in configs.items()
+        for side, link in cfg.get("spine_fill_links", {}).items()
+    ] + [
+        (axes[key], target, ownership["series:" + sid][0], None)
         for key, cfg in configs.items()
         for target, sid in cfg.get("curve_inks", {}).items()
     ]
@@ -846,10 +1439,84 @@ def _scaffold_fragment(
         chartbars.apply_axis_inks(axis_inks)
     for key, ax_cfg in configs.items():
         ax = axes[key]
+        # Keep the existing plot gids when a chart gains drawing objects.
+        if "direction_arrows" in ax_cfg:
+            _direction_arrows(ax, ax_cfg, ownership, render_scale, overlays=True)
+        if bounds := ax_cfg.get("bound_guides"):
+            count = len(panel_groups[key][0]) if key in panel_groups else 1
+            lines = _bound_lines(ax, bounds, count, render_scale)
+            role = "axes:" + key
+            members = ownership[role]
+            ownership[role] = (
+                [*members, *lines.values()]
+                if isinstance(members, list)
+                else [members, *lines.values()]
+            )
+            bound_artists[key] = lines
+        if key in panel_groups:
+            levels, header = panel_groups[key]
+            if header:
+                strip = chartbars.panel_strip(ax, levels, header)
+                panel_strips[key] = strip
+                role = "axes:" + key
+                members = ownership[role]
+                ownership[role] = (
+                    [*members, *strip] if isinstance(members, list) else [members, *strip]
+                )
+        if guide := ax_cfg.get("identity_line"):
+            line = _reference_line(ax, guide, render_scale)
+            line.set_gid("tv-identity-" + key)
+            role = "axes:" + key
+            members = ownership[role]
+            ownership[role] = [*members, line] if isinstance(members, list) else [members, line]
+            identity_artists[key] = line
+        if guides := ax_cfg.get("power_guides"):
+            lines = []
+            for index, guide in enumerate(guides):
+                line = _reference_line(ax, guide["pen"], render_scale, power=guide)
+                line.set_gid(f"tv-guide-{key}-{index}")
+                lines.append(line)
+                if native and "caption" in guide:
+                    label = ownership["text:" + guide["caption"]]
+                    label.set(ha="center", va="bottom", rotation_mode="anchor")
+                    guide_labels.append((line, label))
+            role = "axes:" + key
+            members = ownership[role]
+            ownership[role] = [*members, *lines] if isinstance(members, list) else [members, *lines]
+            power_artists[key] = lines
+        for dim, guide in ax_cfg.get("mean_lines", {}).items():
+            location = _pooled_mean(model["dataset"]["columns"], guide["columns"])
+            draw = ax.axvline if dim == "x" else ax.axhline
+            artist = draw(
+                location,
+                color=guide["color"],
+                linewidth=guide["linewidth"] / render_scale,
+                linestyle=guide["linestyle"],
+                label="_nolegend_",
+                zorder=1.9,
+            )
+            artist.set_gid(f"tv-mean-{key}-{dim}")
+            role = "axes:" + key
+            members = ownership[role]
+            ownership[role] = [*members, artist] if isinstance(members, list) else [members, artist]
+            mean_artists.setdefault(key, {})[dim] = artist
         cats = ax_cfg.get("categories")
         if cats:
             ax.set_xticks(list(range(len(cats))))
             ax.set_xticklabels(cats)
+        elif key in category_ticks:
+            ticks = category_ticks[key]
+            ax.xaxis.set_major_locator(matplotlib.ticker.FixedLocator(list(ticks)))
+            ax.xaxis.set_major_formatter(lambda x, _, names=ticks: names.get(x, ""))
+        if column := ax_cfg.get("y_category_column"):
+            levels = chartmodel.category_positions(model["dataset"]["columns"][column])
+            ticks = (
+                {start: label for start, (_, label) in grouped_row_ticks[key].items()}
+                if key in grouped_row_ticks
+                else {i: name for name, i in levels.items()}
+            )
+            ax.yaxis.set_major_locator(matplotlib.ticker.FixedLocator(list(ticks)))
+            ax.yaxis.set_major_formatter(lambda y, _, names=ticks: names.get(y, ""))
         # 轴家具的 pt 量按用户单位换算（刻度字号/线长/线宽）
         ax.tick_params(
             labelsize=10.0 / render_scale, length=3.5 / render_scale, width=0.8 / render_scale
@@ -880,8 +1547,10 @@ def _scaffold_fragment(
             near, far = ("bottom", "top") if dimension in ("x", "z") else ("left", "right")
             style = {prop: marks[prop] for prop in ("width", "length", "color") if prop in marks}
             if style.get("color") == "spine":
-                host = axes[key]
-                right_ordinate = dimension == "y" and ax_cfg.get("y_axis_side") == "right"
+                host = axes[ax_cfg.get("right_y_of", key)]
+                right_ordinate = dimension == "y" and (
+                    "right_y_of" in ax_cfg or ax_cfg.get("y_axis_side") == "right"
+                )
                 spine = far if marks["far"] or (right_ordinate and not marks["near"]) else near
                 source = host.spines[spine]
                 style["color"] = source.get_edgecolor()
@@ -902,7 +1571,8 @@ def _scaffold_fragment(
                 if "color" not in ax_cfg.get("tick_marks", {}).get(f"{dimension}_{level}", {}):
                     inherited_tick_inks.append((ax, dimension, level, source, "color"))
         for dimension, side in ax_cfg.get("tick_label_spines", {}).items():
-            source = axes[key].spines[side]
+            host = axes[ax_cfg.get("right_y_of", key)]
+            source = host.spines[side]
             ax.tick_params(axis=dimension, which="both", labelcolor=source.get_edgecolor())
             inherited_tick_inks.append((ax, dimension, "both", source, "labelcolor"))
         for spine in ax.spines.values():
@@ -918,7 +1588,10 @@ def _scaffold_fragment(
                 ("y", "right_ylabel_layout"),
             ):
                 policy = ax_cfg.get(name, {})
-                if name == "left_ylabel_layout":
+                if anchor := policy.get("alignment"):
+                    title = getattr(ax, dim + "axis").label
+                    title.set(ha=anchor["ha"], va=anchor["va"], rotation_mode="anchor")
+                if name == "left_ylabel_layout" or anchor:
                     if "fontfamily" in policy:
                         getattr(ax, dim + "axis").label.set_fontfamily(
                             layout_family(policy["fontfamily"])
@@ -944,6 +1617,9 @@ def _scaffold_fragment(
     if column_symbols:
         for line, profiles in column_symbols:
             chartconnections.apply_marker_geometry(line, profiles, column_top=True)
+    if not native:
+        for key, panel in panel_groups.items():
+            chartbars.panel_ticks(axes[key], category_ticks[key], panel[0])
     grid_strokes = [
         (axes[key], stroke, stroke.get("unit_pt", 0) / render_scale)
         for key, cfg in configs.items()
@@ -964,7 +1640,31 @@ def _scaffold_fragment(
                 legend,
                 metadata=model.get("column_metadata", {}),
                 axes=axes,
-                series_axes={sr["id"]: axes[sr["axes"]] for sr in model["series"]},
+                series_axes={
+                    sr["id"]: axes[configs[sr["axes"]].get("right_y_of", sr["axes"])]
+                    for sr in model["series"]
+                },
+                marker_gaps={
+                    line: None if symbols.get("legend_marker_only") else symbols["legend_gap"]
+                    for sr in model["series"]
+                    if sr["kind"] == "line" and (symbols := sr.get("row_groups", {}).get("symbols"))
+                    if "legend_gap" in symbols or symbols.get("legend_marker_only")
+                    for line in ownership["series:" + sr["id"]]
+                }
+                | {
+                    ownership["series:" + sr["id"]][0]: None
+                    for sr in model["series"]
+                    if "end_column" in sr.get("event_span", {})
+                },
+                region_handles={
+                    ownership["series:" + sr["id"]][0]: (
+                        ownership["series:" + sr["region"]["center_series"]][0]
+                        if "center_series" in sr["region"]
+                        else None
+                    )
+                    for sr in model["series"]
+                    if "region" in sr
+                },
                 u2pt=u2pt,
                 w_pt=w_pt,
                 h_pt=h_pt,
@@ -974,6 +1674,14 @@ def _scaffold_fragment(
             if legend
             else None
         )
+        bar_value_labels = []
+        for note in model.get("texts", []):
+            if value := note.get("bar_value"):
+                bar = ownership["series:" + value["series"]].patches[value["row"]]
+                label = ownership["text:" + note["id"]]
+                label._tavotto_data_axes = bar.axes
+                chartbars.position_value_label(label, note, bar, ())
+                bar_value_labels.append((note, bar))
         paired = render_scaffold(
             fig,
             ownership,
@@ -1004,6 +1712,7 @@ def _scaffold_fragment(
                 for dim, rows in cfg.get("axis_label_sources", {}).items()
             ],
             visibility_legends=[item["id"] for item in legend if item.get("follow_visibility")],
+            frames_over_keys=[item["id"] for item in legend if item.get("frame_over_keys")],
             mirrored_axis_pens={
                 axes[key]: cfg["mirrored_axis_pens"]
                 for key, cfg in configs.items()
@@ -1011,12 +1720,41 @@ def _scaffold_fragment(
             },
             inherited_tick_inks=inherited_tick_inks,
             axis_inks=axis_inks,
+            gradient_bars=[sr["id"] for sr in model["series"] if "bar_gradient" in sr],
+            grouped_lines=grouped_lines,
+            row_tables={axes[key]: table for key, table in grouped_row_ticks.items()},
+            panel_ticks={
+                axes[key]: (category_ticks[key], panel[0], panel_strips.get(key))
+                for key, panel in panel_groups.items()
+            },
+            anchored_edges={
+                axes[key]: {
+                    dim: cfg[field]
+                    for dim, field in (("x", "x_axis_at_y_min"), ("y", "y_axis_at_x_min"))
+                    if field in cfg
+                }
+                for key, cfg in configs.items()
+                if "x_axis_at_y_min" in cfg or "y_axis_at_x_min" in cfg
+            },
+            range_views=chartregions.bind_views(
+                model["range_views"], span_artists, configs, axes, ownership
+            )
+            if model.get("range_views")
+            else (),
             hidden_data_artists=hidden_data_artists,
+            empty_bars=empty_bars,
             hidden_scales=hidden_scales,
             grid_strokes=grid_strokes,
             shared_x_ranges=[
                 [axes[key] for key in group] for group in model.get("shared_x_ranges", ())
             ],
+            category_fills=category_fills,
+            label_visibility_groups=task_label_groups.values(),
+            signed_fills={
+                "series:" + sr["id"]: (sr["signed_fill"], model["dataset"]["columns"][sr["y"]])
+                for sr in model["series"]
+                if "signed_fill" in sr
+            },
             unlabelled_ticks=[
                 (
                     getattr(axes[key], dim + "axis"),
@@ -1028,6 +1766,7 @@ def _scaffold_fragment(
                 if "unlabelled_step" in binding
             ],
             top_xlabels=top_titles,
+            guide_labels=guide_labels,
             ylabels={
                 axes[key]: policy
                 for key, cfg in configs.items()
@@ -1039,6 +1778,11 @@ def _scaffold_fragment(
                 for dim, pad in cfg.get("tick_label_pad", {}).items()
                 if isinstance(pad, dict)
             ],
+            date_tick_units=[
+                (axes[key].xaxis, cfg["date_tick_unit_pt"])
+                for key, cfg in configs.items()
+                if "date_tick_unit_pt" in cfg
+            ],
             xlabel_clearances={
                 axes[key]: cfg["xlabel_tick_clearance"]
                 for key, cfg in configs.items()
@@ -1047,8 +1791,14 @@ def _scaffold_fragment(
             stroke_sources={id(stroke): stroke.lines for stroke in linked_frames.values()},
             tick_length_ratios=tick_length_ratios,
             tick_geometries=tick_geometries,
+            indexed_bars=clusters,
+            collapse_hidden_columns={
+                key for key, cfg in configs.items() if cfg.get("collapse_hidden_columns")
+            },
+            bar_positions=stacked,
             series_anchors=anchors,
             linked_line_styles=shared_ink,
+            bar_value_labels=bar_value_labels,
             line_label_colors={
                 "text:" + note["id"]: ownership["series:" + note["series_end"]][0]
                 for note in model.get("texts", [])
@@ -1060,6 +1810,17 @@ def _scaffold_fragment(
                 (ownership["series:" + sr["id"]][0], geometry)
                 for sr in model["series"]
                 if (geometry := sr.get("marker_geometry"))
+            ],
+            bar_fills=[
+                (ownership["series:" + sr["id"]], sr["style"])
+                for sr in model["series"]
+                if sr["kind"] == "bar"
+                and ("fill_opacity" in sr.get("style", {}) or "face_tint" in sr.get("style", {}))
+            ],
+            face_edges=[
+                ownership["series:" + sr["id"]]
+                for sr in model["series"]
+                if sr["kind"] == "bar" and sr.get("style", {}).get("edgecolor") == "face"
             ],
             series_orders=[
                 cfg["series_order"] for cfg in configs.values() if "series_order" in cfg
@@ -1095,11 +1856,23 @@ def _scaffold_fragment(
         xs, ys = chartmodel.series_coordinates(sr, model["dataset"]["columns"], configs[sr["axes"]])
         if cats:
             xs = list(range(len(cats)))  # 类别位置 = 序号（与绘制同一映射）
+        elif sr["axes"] in series_x:
+            xs = series_x[sr["axes"]]
+        bar_id = sr.get("bar_anchor", {}).get("series", sr["id"])
+        if bar_id in stacked:
+            bars = ownership["series:" + bar_id].patches
+            xs, ys = chartbars.bar_tops(bars, sr.get("bar_anchor", {}))
         transform = ax.transData
         if sr["kind"] in ("line", "scatter"):
             artist = ownership[f"series:{sr['id']}"][0]
             transform = artist.get_transform()
-        disp = transform.transform(list(zip(xs, ys))) if len(xs) else []
+        if "bridge" in sr:
+            disp = [
+                bar.get_transform().transform((0.5, 1))
+                for bar in ownership["series:" + sr["id"]].patches
+            ]
+        else:
+            disp = transform.transform(list(zip(xs, ys))) if len(xs) else []
         points[sr["id"]] = [
             {"x": (p[0] - ax_disp_left) / ax_w_px, "y": (p[1] - ax_disp_bottom) / ax_h_px}
             for p in disp
@@ -1123,13 +1896,30 @@ def _scaffold_fragment(
             for sid, anchor in anchors.items()
             if "markers" in anchor
         }
-        if marker_choices:
+        hatch_choices = {
+            "series:" + sr["id"]: sorted(pitches)
+            for sr in model["series"]
+            if isinstance(pitches := sr.get("style", {}).get("hatch_spacing_pt"), dict)
+        }
+        if hatch_choices or marker_choices:
             for element in paired["manifest"]["elements"]:
                 role = paired["gid_roles"].get(element["gid"])
                 for field in element["editable"]:
-                    choices = marker_choices.get(role) if field["prop"] == "marker" else None
+                    choices = (
+                        hatch_choices.get(role)
+                        if field["prop"] == "hatch"
+                        else marker_choices.get(role)
+                        if field["prop"] == "marker"
+                        else None
+                    )
                     if choices:
                         field["options"] = list(dict.fromkeys([*field["options"], *choices]))
+        for sr in model["series"]:
+            if "row_groups" in sr:
+                role = "series:" + sr["id"]
+                members = ownership[role]
+                gids = [member.get_gid() for member in members]
+                facts.setdefault("grouped_series_gids", {})[role] = gids
         for prop in (
             "title_anchors",
             "fixed_title_y",
@@ -1139,6 +1929,34 @@ def _scaffold_fragment(
             if derived := paired.pop(prop, None):
                 facts[prop] = derived
         paired["facts"] = facts
+        for key, group in span_artists.items():
+            axes_facts[key]["x_span_gids"] = [p.get_gid() for p in group]
+        if first["id"] in span_artists:
+            facts["x_span_gids"] = axes_facts[first["id"]]["x_span_gids"]
+        for key, line in identity_artists.items():
+            axes_facts[key]["identity_line_gid"] = line.get_gid()
+            if key == first["id"]:
+                facts["identity_line_gid"] = line.get_gid()
+        for key, lines in bound_artists.items():
+            gids = {name: line.get_gid() for name, line in lines.items()}
+            axes_facts[key]["bound_guide_gids"] = gids
+            if key == first["id"]:
+                facts["bound_guide_gids"] = gids
+        for key, (band, labels) in panel_strips.items():
+            gids = [band.get_gid(), *(label.get_gid() for label in labels)]
+            axes_facts[key]["panel_strip_gids"] = gids
+            if key == first["id"]:
+                facts["panel_strip_gids"] = gids
+        for key, lines in power_artists.items():
+            gids = [line.get_gid() for line in lines]
+            axes_facts[key]["power_guide_gids"] = gids
+            if key == first["id"]:
+                facts["power_guide_gids"] = gids
+        for key, artists in mean_artists.items():
+            gids = {dim: line.get_gid() for dim, line in artists.items()}
+            axes_facts[key]["mean_line_gids"] = gids
+            if key == first["id"]:
+                facts["mean_line_gids"] = gids
         for key, stroke in linked_frames.items():
             axes_facts[key]["linked_frame_gid"] = stroke.get_gid()
         if first["id"] in linked_frames:
@@ -1168,6 +1986,13 @@ def _scaffold_fragment(
                         length=float(tick.tick1line.get_markersize()),
                         width=float(tick.tick1line.get_markeredgewidth()),
                     )
+                if named := configs[key].get("named_ticks", {}).get(dimension):
+                    locations = {tick["value"]: i for i, tick in enumerate(named)}
+                    marks[dimension + "_major"]["named_indices"] = {
+                        str(j): locations[value]
+                        for j, value in enumerate(axis.get_majorticklocs())
+                        if value in locations
+                    }
         facts["tick_marks"] = axes_facts[first["id"]]["tick_marks"]
         return paired
     if tick_length_ratios:
@@ -1252,6 +2077,8 @@ def _scaffold_legends(
     axes,
     series_axes,
     metadata,
+    region_handles,
+    marker_gaps,
     u2pt,
     w_pt,
     h_pt,
@@ -1295,6 +2122,29 @@ def _scaffold_legends(
         handles, labels, series_roles = [], [], []
         for entry in entries:
             sid = entry.get("series")
+            if "member" in entry:
+                members = ownership[f"series:{sid}"]
+                ordinal = entry["member"]
+                swatches = getattr(members[0], "_tavotto_category_labels", None)
+                if swatches is not None and ordinal < len(swatches):
+                    from matplotlib.patches import Patch
+
+                    points = members[0]
+                    name, code = swatches[ordinal]
+                    handles.append(Patch(facecolor=points.to_rgba(code)))
+                    labels.append(name if entry.get("group_label") else entry["label"])
+                    series_roles.append(entry)
+                    continue
+                if ordinal >= len(members):
+                    labels.append(entry["label"])
+                    handles.append(Line2D([], [], linestyle="none", marker="none"))
+                    series_roles.append(None)
+                    continue
+                line = members[ordinal]
+                labels.append(line.get_label() if entry.get("group_label") else entry["label"])
+                handles.append(line)
+                series_roles.append((f"series:{sid}", ordinal))
+                continue
             labels.append(chartmodel.legend_caption(entry, metadata))
             if sid is None:
                 style = (
@@ -1304,11 +2154,15 @@ def _scaffold_legends(
                 series_roles.append(None)
             else:
                 role = f"series:{sid}"
+                if "when_hidden" in entry:
+                    from .chartmanifest import column_legend_source
+
+                    role = column_legend_source(entry, ownership)
                 source = ownership[role]
                 handles.append(
                     source[0] if isinstance(source, list) and len(source) == 1 else source
                 )
-                series_roles.append(role)
+                series_roles.append(entry if "when_hidden" in entry else role)
         # 第一条挂 axes（instrument 登记 axes_0.legend）；同 axes 的第二条会被
         # matplotlib 顶掉，所以后续挂 figure 级（fig.legends，登记 fig.legend_i）
         owners = {series_axes[e["series"]] for e in entries if "series" in e}
@@ -1321,6 +2175,31 @@ def _scaffold_legends(
         kwargs = {"fontsize": 10.0 / render_scale}
         if "handle_height" in item:
             kwargs["handleheight"] = item["handle_height"]
+        if region_handles:
+            from . import chartregions
+
+            kwargs["handler_map"] = {
+                artist: chartregions.legend_handler(center)
+                for artist, center in region_handles.items()
+            }
+        if marker_gaps:
+            from . import chartconnections
+
+            kwargs.setdefault("handler_map", {}).update(
+                {
+                    line: chartconnections.marker_legend_handler(marker_gaps[line])
+                    for line in handles
+                    if line in marker_gaps
+                }
+            )
+        for entry in entries:
+            if "when_hidden" in entry:
+                from . import chartconnections
+
+                symbol = ownership["series:" + entry["when_hidden"]][0]
+                kwargs.setdefault("handler_map", {})[symbol] = (
+                    chartconnections.marker_legend_handler(None, center_in_box=True)
+                )
         x, y, width, height = item["rect"]
         corner = item.get("anchor")
         if corner:
@@ -1414,6 +2293,7 @@ def _safe_style(style: dict) -> dict:
         "edgecolor": str,
         "bar_width": float,
         "visible": bool,
+        "hatch": str,
         "capsize": float,
         "cmap": str,
         "vmin": float,

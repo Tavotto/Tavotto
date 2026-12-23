@@ -57,7 +57,7 @@ function FadeSwap({ src }: { src: string | null | undefined }) {
   const swapping = !!src && !!base && src !== base
   return (
     <>
-      {base && <img src={base} alt="" draggable={false} className="absolute inset-0 size-full rounded-md object-contain" />}
+      {base && <img src={base} alt="" draggable={false} className="absolute inset-0 size-full rounded-sm object-contain" />}
       {swapping && (
         <img
           key={src}
@@ -69,7 +69,7 @@ function FadeSwap({ src }: { src: string | null | undefined }) {
             window.clearTimeout(timer.current)
             timer.current = window.setTimeout(() => setBase(src), FADE_MS)
           }}
-          className={cn('absolute inset-0 size-full rounded-md object-contain opacity-0 transition-opacity duration-[180ms] ease-out motion-reduce:transition-none', shown && 'opacity-100')}
+          className={cn('absolute inset-0 size-full rounded-sm object-contain opacity-0 transition-opacity duration-[180ms] ease-out motion-reduce:transition-none', shown && 'opacity-100')}
         />
       )}
     </>
