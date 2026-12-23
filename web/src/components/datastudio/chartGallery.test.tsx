@@ -93,6 +93,39 @@ describe('图库', () => {
     expect(chosen()).toContain('peak_fit')
   })
 
+  it('只有另一种理解里有：走 takeReading 重新出图后再选中，不只换预览', async () => {
+    const real = useDataFigureStore.getState().takeReading
+    const take = vi.fn(() => useDataFigureStore.setState({ phase: 'loading', session: null, candidates: [], thumbs: {} }))
+    useDataFigureStore.setState({ takeReading: take })
+    const reading = { code: 'groups', answers: { wide: 'groups' } }
+    const withReading = (session: string) =>
+      act(async () => {
+        const candidates = [{ id: `${session}-0`, title_code: 'box_points', variant: null, reading }] as unknown as Candidate[]
+        useDataFigureStore.setState({ session, phase: 'ready', group: null, candidates, thumbs: { [`${session}-0`]: 'ready' as const }, previewKey: null })
+      })
+    try {
+      await wish('box_points')
+      await withReading('s1')
+      expect(take).toHaveBeenCalledExactlyOnceWith(reading)
+      expect(chosen()).toBeNull()
+      expect(said()).toBe('null')
+      await answer('s2', ['box_points'])
+      expect(chosen()).toContain('box_points')
+      expect(useChartGalleryStore.getState().wanted).toBeNull()
+
+      // 换过一次理解还是只有另一种理解里有：不来回换，说一句
+      take.mockClear()
+      await act(async () => useDataFigureStore.setState({ session: null, phase: 'idle', candidates: [], thumbs: {}, previewKey: null }))
+      await wish('box_points')
+      await withReading('s3')
+      await withReading('s4')
+      expect(take).toHaveBeenCalledOnce()
+      expect(said()).toContain('gallery.notFit')
+    } finally {
+      useDataFigureStore.setState({ takeReading: real })
+    }
+  })
+
   it('换了项目：作废，不选也不提示', async () => {
     await wish('forest')
     await act(async () => setCurrentProjectId('p2'))
