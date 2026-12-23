@@ -257,10 +257,11 @@ def network_shapes(header, rows, cols):
         at[n] = (math.cos(t), math.sin(t))
     panels = list(dict.fromkeys(panel_of)) if panel_of else [""]
     top = max(abs(w) for w in weights)
-    minus = [
-        w < 0 or (signs is not None and signs[i].lower().startswith(("neg", "-", "负")))
-        for i, w in enumerate(weights)
-    ]
+    minus = [w < 0 for w in weights]
+    for i, v in enumerate(signs or []):
+        minus[i] = minus[i] or (
+            v.lower().startswith(("neg", "-", "\u2212", "负")) if isinstance(v, str) else v < 0
+        )
     out = []
     for p in panels:
         lines = []
@@ -377,6 +378,7 @@ _SIGN = _named(r"sign|direction|正负|方向")
 _SOURCE_GROUP = _named(r"source[\s_]*(?:group|type)|源分组")
 _TARGET_GROUP = _named(r"target[\s_]*(?:group|type)|目标分组")
 _PANEL = _named(r"panel|period|network|分格|时期|网络")
+_EDGE_ROLES = (_PANEL, _SIGN, _SOURCE_GROUP, _TARGET_GROUP)
 #: 「画在哪个位置」的列：三维曲线只有这样的名字才给
 _POSITION = re.compile(r"position|condition|depth|distance|位置|深度|距离", re.I)
 
@@ -439,7 +441,7 @@ def readings(s: adf.DataSummary | None) -> list[tuple[str, tuple]]:
             ):
                 out.append(("sankey", (a, b, flow)))
         elif weight and n <= 100:
-            panel, sign = one(_PANEL, text), one(_SIGN, text)
+            panel, sign = one(_PANEL, text), one(_SIGN, [*text, *num])
             sg, tg = one(_SOURCE_GROUP, text), one(_TARGET_GROUP, text)
             nodes = {*col(a), *col(b)}
             edges = list(zip(col(panel) if panel else [""] * n, col(a), col(b)))
@@ -449,6 +451,10 @@ def readings(s: adf.DataSummary | None) -> list[tuple[str, tuple]]:
                 and all(p != q for _g, p, q in edges)
                 and (panel is None or len(set(col(panel))) <= 3)
                 and any(col(weight))
+                # 名字写明了分格 / 正负 / 分组的列必须真用上：缺格、重名都不能当它不存在
+                and {c for c in s.columns if any(r.match(c.strip()) for r in _EDGE_ROLES)}
+                <= {panel, sign, sg, tg, a, b, weight}
+                and (sign is None or _signs_read(col(sign), col(weight)))
             ):
                 out.append(("network", (panel, a, b, weight, sign, sg, tg)))
         return out
@@ -457,8 +463,10 @@ def readings(s: adf.DataSummary | None) -> list[tuple[str, tuple]]:
     feature, shap = one(_FEATURE, text), one(_SHAP, num)
     if feature and shap:
         names = col(feature)
-        if 2 <= len(set(names)) <= 30 and n >= 5 * len(set(names)) and n <= 6000:
-            return [("beeswarm", (feature, shap, one(_FEATURE_VALUE, num)))]
+        value = one(_FEATURE_VALUE, num)
+        dropped = any(_FEATURE_VALUE.match(c.strip()) and c != value for c in s.columns)
+        if 2 <= len(set(names)) <= 30 and n >= 5 * len(set(names)) and n <= 6000 and not dropped:
+            return [("beeswarm", (feature, shap, value))]
         return out
 
     # 事件栅格：除了时间没有别的数值列，而且多数试次里不止一个事件
@@ -488,11 +496,10 @@ def readings(s: adf.DataSummary | None) -> list[tuple[str, tuple]]:
             x, y = num
             if _rises(col(x), names) and all(_spread(col(y), names, k) for k in levels):
                 out.append(("signal_stack", (x, text[0], y)))
-        elif dense and 3 <= len(levels) <= 12:
-            fixed = [c for c in num if c not in dense and _fixed(col(c), names)]
-            xs = [c for c in num if c not in dense and c not in fixed]
-            if len(xs) == 1 and _rises(col(xs[0]), names) and min(col(dense[0])) >= 0:
-                out.append(("ridgeline", (xs[0], text[0], dense[0])))
+        elif len(dense) == 1 and len(s.columns) == 3 and 3 <= len(levels) <= 12:
+            (x,) = (c for c in num if c != dense[0])
+            if _rises(col(x), names) and min(col(dense[0])) >= 0:
+                out.append(("ridgeline", (x, text[0], dense[0])))
         elif len(num) == 3 and len(s.columns) == 4 and 2 <= len(levels) <= 8:
             fixed = [c for c in num if _POSITION.search(c) and _fixed(col(c), names)]
             if len(fixed) == 1 and n >= 10 * len(levels):
@@ -531,6 +538,22 @@ def readings(s: adf.DataSummary | None) -> list[tuple[str, tuple]]:
         if min(vals) > 0 and len(set(col(text[0]))) == n and _is_whole(num[0], vals):
             out.append(("pie", (text[0], num[0])))
     return out
+
+
+def _signs_read(signs, weights) -> bool:
+    """正负列每一格都读得懂（±1，或以正 / 负、pos / neg、+ / − 开头的字），且不与权重自己的负号打架。"""
+    for v, w in zip(signs, weights):
+        if isinstance(v, str):
+            positive = v.lower().startswith(("pos", "+", "正"))
+            if not positive and not v.lower().startswith(("neg", "-", "\u2212", "负")):
+                return False
+        elif v in (1, -1):
+            positive = v > 0
+        else:
+            return False
+        if positive and w < 0:
+            return False
+    return True
 
 
 def _is_whole(name: str, vals: list[float]) -> bool:
@@ -611,7 +634,9 @@ def expected(values, recipe) -> list[dict]:
         part = {"line": "xy", "points": "offsets", "line3": "xyz"}.get(sh["k"], "paths")
         label = tpl.make_label(recipe.special, sh["name"], sh.get("panel", ""))
         flat = [float(v) for p in xy for v in p]
-        entry = tpl._entry(label, part, flat, (len(xy), len(xy[0])))
+        entry = tpl._entry(
+            label, part, flat, (len(xy), len(xy[0]) if xy else 2)
+        )  # 整组都没有事件 = 0 段
         prefix = {"poly": "fill", "segs": "linecoll"}.get(sh["k"])
         if prefix:  # 填充与线组在清单里没有 label：按画的先后认（这几种图的坐标区里只有这一类集合）
             entry["gid"] = f"axes_0.{prefix}_{j}"

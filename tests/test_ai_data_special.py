@@ -128,6 +128,59 @@ def test_unclear_roles_keep_the_ordinary_figures(project, kind, header, rows):
     assert kind not in codes(ask(client, figs, header, rows))
 
 
+@pytest.mark.parametrize(
+    ("kind", "header", "rows"),
+    [
+        (
+            "ridgeline",
+            ["Score", "Visit", "Density A", "Density B"],
+            [(*r, r[2]) for r in ridges()],
+        ),
+        ("ridgeline", ["Score", "Visit", "Density", "Extra"], [(*r, r[0]) for r in ridges()]),
+        ("network", ["Source", "Target", "Weight", "Sign"], [(*e, 2) for e in EDGES]),
+        ("network", ["Source", "Target", "Weight", "Sign"], [(*e, "up") for e in EDGES]),
+        (
+            "network",
+            ["Source", "Target", "Weight", "Sign"],
+            [(*e, 1) for e in EDGES],
+        ),  # 与负权重打架
+        ("network", ["Source", "Target", "Weight", "Sign"], [(*e, "") for e in EDGES]),
+        ("beeswarm", ["Feature", "SHAP value", "Feature value"], [("age", 0.1, ""), *swarm()]),
+    ],
+)
+def test_role_columns_are_never_dropped(project, kind, header, rows):
+    _m, client, figs, _s = project
+    assert kind not in codes(ask(client, figs, header, rows))
+
+
+@pytest.mark.parametrize("signs", [(1, -1, 1, 1), ("+", "-", "positive", "正")])
+def test_network_sign_column_colors_the_edges(signs):
+    header = ["Source", "Target", "Weight", "Sign"]
+    rows = [[a, b, str(abs(w)), str(sign)] for (a, b, w), sign in zip(EDGES, signs)]
+    d = S.network_shapes(header, rows, (None, "Source", "Target", "Weight", "Sign", None, None))
+    assert [s["color"] for s in d["shapes"]] == [0, 1, 0, 0]
+
+
+@pytest.mark.parametrize("signs", [(1, -1, 1, 1), ("+", "-", "+", "+")])
+def test_network_with_a_sign_column_is_drawn_and_verified(project, signs):
+    _m, client, figs, _s = project
+    header = ["Source", "Target", "Weight", "Sign"]
+    out = ask(client, figs, header, [(a, b, abs(w), v) for (a, b, w), v in zip(EDGES, signs)])
+    assert codes(out)[0] == "network"
+    done = commit(client, out["session"], out["items"][0]["id"]).get_json()
+    assert done["data_check"] == "verified", done
+
+
+def test_raster_condition_without_any_event(project):
+    _m, client, figs, _s = project
+    header, rows = CASES["event_raster"]
+    rows = [*rows, ("", "Q1", "C"), ("", "Q2", "C")]
+    out = ask(client, figs, header, rows)
+    assert codes(out)[0] == "event_raster"
+    done = commit(client, out["session"], out["items"][0]["id"]).get_json()
+    assert done["data_check"] == "verified", done
+
+
 def test_picking_other_columns_leaves_the_special_figure(project):
     _m, client, figs, _s = project
     header, rows = CASES["bubble"]
