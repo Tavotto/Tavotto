@@ -6,6 +6,24 @@ on:
   # 也最早发现上游版本漂移（支持矩阵登记的是实测版本，见 docs/support-matrix.json）。
   schedule:
     - cron: "30 20 * * *"     # UTC 20:30 = 北京时间次日 04:30，错开 nightly / performance-agent
+  # Intel Mac 那一半合入后在 main 上跑，不随每次 PR 推送跑（维护者 2026-12-22 同意）：每推一次占 8 台、每台 13–37 分钟，
+  # 与合并队列抢 60 台的 macOS 并发上限。路径与下面 pull_request 的必须相同（tests/test_merge_queue_workflows.py 对拍）。
+  push:
+    branches: [main]
+    paths:
+      - ".github/workflows/native-ggplot.yml"
+      - "src/tavotto/app.py"
+      - "src/tavotto/engine/**"
+      - "src/tavotto/resources/native/**"
+      - "src/tavotto/resources/color_palettes.json"
+      - "scripts/fetch_fonts.py"
+      - "tests/test_native_ggplot_capture.py"
+      - "tests/test_native_ggplot_details.py"
+      - "tests/test_native_ggplot_hatching.py"
+      - "tests/test_core_v02_release_candidate.py"
+      - "tests/test_fix_rtools.py"
+      - "tests/support/foundation_app.py"
+      - "pyproject.toml"
   pull_request:
     branches: [main]
     paths:
@@ -46,6 +64,11 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
+        # PR 只跑 Windows，合入 main 后只补 Intel Mac（Windows 在 PR 上跑过了）；每晚与手动触发两个系统都跑。
+        # 不匹配的事件展开成不存在的 'none'，什么都不去掉。
+        exclude:
+          - { os: "${{ github.event_name == 'pull_request' && 'macos-26-intel' || 'none' }}" }
+          - { os: "${{ github.event_name == 'push' && 'windows-latest' || 'none' }}" }
         os: [windows-latest, macos-26-intel]
         suite:
           - id: layers

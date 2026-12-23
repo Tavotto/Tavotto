@@ -583,6 +583,8 @@ def test_major_step_produces_evenly_spaced_ticks(library):
         library,
         [
             {"gid": "axes_0", "prop": "xlim", "value": [0.0, 1.0]},
+            # Switching away from a previous fixed list must report the live step.
+            {"gid": "axes_0.xticks", "prop": "major_values", "value": [0.2, 0.3]},
             {"gid": "axes_0.xticks", "prop": "major_mode", "value": "step"},
             {"gid": "axes_0.xticks", "prop": "major_step", "value": 0.25},
         ],

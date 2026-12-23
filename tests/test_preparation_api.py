@@ -964,7 +964,7 @@ def test_the_dependency_door_projection_carries_no_machine_paths(
     _open(client, root)
     # 这组用例的解释器是隔离出来的假路径（conftest），目标事实由替身给：这里量的是投影的形状
     monkeypatch.setattr(
-        deprepair.depplan, "target_facts", lambda python, use_cache=True: _facts_of(python)
+        deprepair.depplan, "_probe_facts", lambda python, *, use_cache, base_only: _facts_of(python)
     )
     needles = {**_machine_paths(root), "tmp": str(tmp_path)}
     body = client.post("/api/engine/preparation", json={"id": "fig.pdf"}).get_json()
@@ -1198,7 +1198,7 @@ def test_auto_adopting_a_user_environment_does_not_stale_the_first_preparation(
 
     monkeypatch.setattr(engine_pool, "resolve_worker_python", resolve)
     monkeypatch.setattr(engine_pool, "same_python", lambda a, b: a == b)
-    monkeypatch.setattr(engine_pool, "explicit_worker_python", lambda: "")
+    monkeypatch.setattr(engine_pool, "explicit_worker_python", lambda: None)
     monkeypatch.setattr(engine_pool.config, "worker_python", lambda: "")
     adopted = []
     monkeypatch.setattr(deprepair, "_adoption_listeners", [lambda p, e: adopted.append(e["id"])])
@@ -1215,7 +1215,7 @@ def test_auto_adopting_a_user_environment_does_not_stale_the_first_preparation(
         "satisfies": True,
     }
 
-    def door(p, s):
+    def door(p, s, *, include_inactive_targets=False):
         missing = resolve(str(p))[0] == before
         plan = {
             "status": "ready" if missing else "nothing_needed",

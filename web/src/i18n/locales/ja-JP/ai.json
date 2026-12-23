@@ -96,8 +96,14 @@
     "snapshotAvailableShort": "元に戻せます",
     "snapshotClearedShort": "削除済み",
     "state": {
+      "layoutRunSettingsChanged": "レイアウトと実行引数を変更",
+      "runSettingsChangedExported": "実行引数を変更、ファイルを書き出し",
       "changed": "変更あり",
-      "unchanged": "変更なし"
+      "unchanged": "変更なし",
+      "reviewShared": "レビューリンクを作成",
+      "reviewUpdated": "レビューリンクを更新",
+      "replySent": "返信を送信",
+      "envSet": "環境変数を設定"
     },
     "title": "タスク履歴",
     "unpin": "固定を解除",
@@ -246,6 +252,7 @@
     "kindSubscription": "プラン"
   },
   "process": {
+    "notCompleted": "未完了",
     "thought": "{{duration}}思考",
     "thoughtNoTime": "思考済み"
   },
@@ -255,6 +262,8 @@
     "figure": "図全体"
   },
   "session": {
+    "doneLayoutRunSettings": "完了しました。レイアウトと実行引数を変更しました",
+    "doneRunSettingsExported": "完了しました。実行引数を変更し、ファイルを書き出しました",
     "doneChanged": "変更をスクリプトに書き込みました。",
     "doneNoChange": "完了しました。スクリプトは変更されていません",
     "restoredNote": "実行中のタスクに再接続しました。これまでの出力は表示されませんが、完了すると結果が表示されます。",
@@ -280,7 +289,22 @@
       "edit": "スクリプトを編集",
       "verify": "描画して確認"
     },
-    "round": "{{n}} 回目"
+    "round": "{{n}} 回目",
+    "actionSep": "、",
+    "doneWith": "完了しました。{{items}}",
+    "andDid": "{{head}}、{{items}}",
+    "did": {
+      "reviewShared": "レビューリンクを作成",
+      "reviewUpdated": "レビューリンクを更新",
+      "replySent": "返信を送信",
+      "envSet": "環境変数を設定"
+    },
+    "sentButFailed": {
+      "replySent": "返信は送信されましたが、タスクはすべて完了していません。再度送信する必要はありません。",
+      "reviewShared": "レビューリンクは作成されましたが、タスクはすべて完了していません。再度作成する必要はありません。",
+      "reviewUpdated": "レビューリンクは更新されましたが、タスクはすべて完了していません。再度更新する必要はありません。",
+      "envSet": "環境変数は設定されましたが、タスクはすべて完了していません。再度設定する必要はありません。"
+    }
   },
   "status": {
     "aiAlreadyRan": "このリクエストはすでに実行されているため（タスクの記録は削除済み）、再送信されません。",
@@ -886,8 +910,8 @@
       "useSub": "{{name}} で分析"
     },
     "ai": {
-      "thinking": "AI がデータを分析しています。まもなく、より適したグラフを提案します",
-      "scripting": "AI が分析スクリプトを作成して実行しています。完了するとここにグラフが表示されます",
+      "thinking": "AI がデータを分析しています…",
+      "scripting": "AI が分析スクリプトを作成して実行しています…",
       "applied": "AI の分析に基づいてグラフを調整しました",
       "confirmed": "AI がデータを確認しました。このグラフが適しています"
     },
@@ -1280,6 +1304,7 @@
       "on": "オン",
       "off": "オフ",
       "lineOf": "{{subject}}：{{label}}",
+      "subjectMany": "{{first}}など {{count}} 個のオブジェクト",
       "blocked": "前の手順に依存するため、あわせてチェックを外しました",
       "group": "グループ化",
       "ungroup": "グループ解除",
@@ -1640,11 +1665,10 @@
         "anchor_unresolvable": "この注釈を配置する位置を特定できなかったため、変更していません。",
         "panel_transformed": "この図は回転または反転されているため、注釈は外枠を基準にしか配置できません。変更していません。",
         "bad_point": "この注釈の位置指定が正しくないため、変更していません。",
-        "pro_required": "グリフとパスウェイ図には {{pro}} が必要なため、描画されませんでした。枠、矢印、テキストの注釈には影響ありません。",
-        "pro_unavailable": "{{pro}} のグリフコンポーネントがインストールされていないか古いため、描画されませんでした。枠、矢印、テキストの注釈は引き続き使用できます。",
         "not_editable": "この模式図は描画後に編集しにくくなる（分割される、または名前が統一されない）ため、変更していません。",
         "kernel_unavailable": "このコンピューターには必要なコンポーネントがないため、この種類の変更は実行できません。図は変更されていません。",
-        "too_many_steps": "1 つの変更案で実行できるのは {{max}} 手順までです。残りの {{count}} 手順は変更していません。"
+        "too_many_steps": "1 つの変更案で実行できるのは {{max}} 手順までです。残りの {{count}} 手順は変更していません。",
+        "selection_too_large": "未処理 {{count}} 個。分けて選択してください"
       }
     },
     "draft": {
@@ -1684,5 +1708,77 @@
       },
       "many": "これら {{count}} か所"
     }
+  },
+  "toolName": {
+    "read_file": "ファイルを読み取る",
+    "list_dir": "フォルダーを表示",
+    "read_image": "画像を表示",
+    "create_file": "スクリプトを作成",
+    "write_file": "スクリプトを書き込む",
+    "append_file": "スクリプトに追記",
+    "edit_file": "スクリプトを修正",
+    "check": "変更結果を確認",
+    "run_python": "コードを実行",
+    "inspect_data": "データ構造を確認",
+    "sample_file": "データの内容を抜粋",
+    "look_table": "表を表示",
+    "propose_figures": "作図案を提示",
+    "ask_user": "質問する",
+    "finish": "タスクを完了",
+    "list_journals": "雑誌一覧を表示",
+    "get_journal_facts": "投稿規定を確認",
+    "layout_scene": "レイアウトを読み取る",
+    "layout_story": "ページ概要を読み取る",
+    "layout_render": "ページをプレビュー",
+    "layout_preflight": "レイアウトを確認",
+    "layout_export": "レイアウトを書き出す",
+    "layout_edit_reference": "レイアウト指定の書き方を参照",
+    "mechanism_catalog": "機構図の素材を見る",
+    "layout_edit_plan": "レイアウト変更を計画",
+    "layout_edit_apply": "レイアウト変更を適用",
+    "layout_annotate_plan": "注釈を計画",
+    "layout_annotate_apply": "注釈を追加",
+    "layout_annotate_undo": "注釈を元に戻す",
+    "layout_arrange_plan": "配置を計画",
+    "layout_arrange_apply": "配置を適用",
+    "reference_attach": "参照画像を読み込む",
+    "reference_outline": "参照画像の構成を整理",
+    "reference_finish": "再現結果を照合",
+    "suggest_plan": "改善案を挙げる",
+    "suggest_status": "改善案の状況を確認",
+    "run_settings_plan": "実行引数を計画",
+    "run_settings_apply": "実行引数を適用",
+    "run_settings_undo": "実行引数を元に戻す",
+    "share_review": "レビューリンクを作成",
+    "review_feedback": "レビューコメントを読む",
+    "reply_review": "レビューに返信",
+    "resolve_review": "コメントを解決済みにする",
+    "report_journal_issue": "雑誌フィードバックを開く"
+  },
+  "confirm": {
+    "canvasChanged": "確認の前にキャンバスが変更されたため、アップロードしていません。必要な場合は、もう一度アシスタントにお申し付けください。",
+    "previewFailed": "アップロードする画像を生成できなかったため、アップロードしていません。もう一度アシスタントにお申し付けのうえ、お試しください。",
+    "openCanvas": "この図は現在のキャンバスにありません。図のあるキャンバスを開いてから確認してください。",
+    "shareTitle": "この図のレビューリンクを作成しますか？",
+    "updateTitle": "現在の画像でレビューリンク「{{title}}」を更新しますか？",
+    "titleNote": "タイトル：{{title}}",
+    "uploadNote": "アップロードするのは画像だけで、スクリプトとデータはこのコンピュータに残ります。リンクを知っている人は誰でも見られます。",
+    "replyTitle": "この返信を {{author}} さんに送りますか？",
+    "replyNote": "レビューリンクを知っている人は誰でも見られます。",
+    "envTitle": "このプロジェクトのスクリプトに環境変数を設定しますか？",
+    "envNote": "以降の実行すべてに適用されます。",
+    "share": "リンクを作成",
+    "update": "リンクを更新",
+    "send": "送信",
+    "set": "設定",
+    "notShare": "今は作成しない",
+    "notUpdate": "今は更新しない",
+    "notSend": "今は送信しない",
+    "notSet": "今は設定しない",
+    "waiting": "確認をお待ちしています",
+    "nothingSent": "10 分以内に確認がなかったため自動的に取り消し、何も送信していません。必要な場合は、もう一度アシスタントにお申し付けください。",
+    "nothingChanged": "10 分以内に確認がなかったため自動的に取り消し、何も変更していません。必要な場合は、もう一度アシスタントにお申し付けください。",
+    "otherPage": "この操作は別のブラウザで開始されました。そちらで確認してください。ここで取り消すこともできます。",
+    "preview": "アップロードする画像"
   }
 }

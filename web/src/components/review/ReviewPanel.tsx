@@ -13,6 +13,7 @@ import { startActiveInterval } from '@/lib/activeInterval'
 import { TAB_REFRESH_MS, useReviewStore } from '@/store/reviewStore'
 import { Button } from '../ui/Button'
 import { EmptyLine } from '../ui/EmptyLine'
+import { IconSlot } from '../ui/Icon'
 import { TextInput } from '../ui/Input'
 import { Segmented } from '../ui/Segmented'
 import { scrollFadeStyle, useScrollFade } from '../ui/scrollFade'
@@ -59,7 +60,11 @@ const actionClass =
 
 /** 左侧序号小圆（样式在 `ReviewMark`，助手里的审阅意见卡共用） */
 function Mark({ p, selected }: { p: PlacedComment; selected: boolean }) {
-  return <ReviewMark n={p.n} overall={p.placement === 'overall'} resolved={p.comment.resolved} selected={selected} className="mt-0.5" />
+  return (
+    <IconSlot>
+      <ReviewMark n={p.n} overall={p.placement === 'overall'} resolved={p.comment.resolved} selected={selected} />
+    </IconSlot>
+  )
 }
 
 function CommentCard({ p, detail, live }: { p: PlacedComment; detail: ReviewShareDetail; live: boolean }) {

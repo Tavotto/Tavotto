@@ -4,9 +4,7 @@
 提交前来源附件必须先落定（冻结失败时已存在的文件零改动）；升级前的 schema 3 版本
 节点与升级后的 schema 4 节点在同一条时间线上都读得回来。
 
-**不覆盖**前端「先 `takeProjectCheckpoint()` 再第一次把图表写进正文」的接线——那条
-入口属于 7/9，本层只有原语（`web/src/lib/timelineCheckpoint.ts`）；ADR 0182 §3 与
-前后端规则文档已如实标注接线状态，别把本文件读成那条行为的看护。
+升级前先备份整份文档的前端接线见 ChartBindDialog.test.tsx 和 canvasFileIntake.test.ts。
 """
 
 from __future__ import annotations
@@ -264,3 +262,32 @@ def test_local_only_save_checks_actual_bound_nodes(client, tmp_path, endpoint):
         assert path.read_bytes() == before
     else:
         assert client.get("/api/versions/d_bound").get_json()["versions"] == []
+
+
+@pytest.mark.parametrize("chosen", [None, True, "yes"])
+def test_package_route_hands_the_origin_project_choice_to_the_writer(
+    client, tmp_path, monkeypatch, chosen
+):
+    """`include_origin_projects` 默认关、原样交给写包函数；非布尔拒绝（装包代码在 engine，开关在路由）。"""
+    from tavotto.engine import chartpackage
+
+    seen = []
+
+    def write(out, *_args, **kwargs):
+        seen.append(kwargs["include_origin_projects"])
+        return {"chart_sources": 0}
+
+    monkeypatch.setattr(chartpackage, "write_chart_package", write)
+    project = tmp_path / "project"
+    project.mkdir()
+    m.open_project(str(project))
+    doc = _schema3_document()
+    doc["schema"] = documents.SCHEMA_CHART_PROJECT
+    body = {"doc": doc} if chosen is None else {"doc": doc, "include_origin_projects": chosen}
+    response = client.post("/api/package", json=body)
+    if chosen == "yes":
+        assert response.get_json()["code"] == "invalid_document"
+        assert seen == []
+    else:
+        assert response.status_code == 200, response.get_json()
+        assert seen == [chosen is True]

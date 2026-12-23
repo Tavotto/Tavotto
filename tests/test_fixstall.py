@@ -163,7 +163,7 @@ def test_tool_over_total_budget_is_visible_and_cancellation_reaches_it(
     box, monkeypatch, cli, custom_limit
 ):
     if custom_limit:
-        limits = replace(fixsession.FIX_LIMITS, max_seconds=0.4)
+        limits = replace(fixsession.FIX_LIMITS, max_seconds=60)
     else:
         monkeypatch.setattr(fixsession, "TOOL_TIMEOUT", 0.4)
         limits = fixsession.FIX_LIMITS
@@ -171,7 +171,7 @@ def test_tool_over_total_budget_is_visible_and_cancellation_reaches_it(
 
     def cooperative(ctx, _args):
         entered.set()
-        assert ctx.cancel.wait(8), "the watchdog never cancelled the tool"
+        assert ctx.cancel.wait(20), "the watchdog never cancelled the tool"
         exited.set()
         return ok("cancelled")
 
@@ -187,8 +187,13 @@ def test_tool_over_total_budget_is_visible_and_cancellation_reaches_it(
         thread.start()
     else:
         s = start_builtin(box, Scripted([("hung_install", {})]), limits=limits)
-    assert entered.wait(5)
-    assert exited.wait(8)
+    assert entered.wait(30)
+    if custom_limit:
+        # 上限确实进了会话；工具进去之后才让它到点——从建会话起算的零点几秒，慢机器上工具还没进去就用完了
+        assert s.tool_timeout == 60
+        assert 0 < s.deadline - time.monotonic() <= 60
+        s.deadline = time.monotonic()
+    assert exited.wait(20)
     wait_finished(s, 10)
     reason = "budget" if custom_limit else "stalled"
     assert (s.outcome, s.reason) == (fixsession.OUTCOME_FAILED, reason)

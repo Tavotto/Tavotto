@@ -249,7 +249,7 @@
     },
     {
       "file": "components/QuickLayoutButton.tsx",
-      "key": "QuickLayoutButton :: <MenuRadioItem disabled={inFigure}>",
+      "key": "ColumnOptions :: <MenuRadioItem disabled={inFigure}>",
       "count": 1,
       "reason": "TODO(silent): 置灰条件 `inFigure` 成立时，控件身边没有一句「为什么点不了、下一步做什么」；用 Button 的 disabledReason / 菜单项的 reason 补上（若旁边已有常驻小字，把它的 id 挂到 aria-describedby 并删掉本条）。"
     },
@@ -423,7 +423,7 @@
     },
     {
       "file": "components/ZoomControls.tsx",
-      "key": "ZoomControls :: <MenuItem disabled={!canZoomSelection}>",
+      "key": "ZoomSelectionItem :: <MenuItem disabled={!canZoomSelection}>",
       "count": 1,
       "reason": "TODO(silent): 置灰条件 `!canZoomSelection` 成立时，控件身边没有一句「为什么点不了、下一步做什么」；用 Button 的 disabledReason / 菜单项的 reason 补上（若旁边已有常驻小字，把它的 id 挂到 aria-describedby 并删掉本条）。"
     },
@@ -468,6 +468,12 @@
       "key": "UserBubble :: <IconButton disabled={!canResend}>",
       "count": 1,
       "reason": "TODO(silent): 置灰条件 `!canResend` 成立时，控件身边没有一句「为什么点不了、下一步做什么」；用 Button 的 disabledReason / 菜单项的 reason 补上（若旁边已有常驻小字，把它的 id 挂到 aria-describedby 并删掉本条）。"
+    },
+    {
+      "file": "components/brush/BrushPanel.tsx",
+      "key": "BrushEditor :: <Button disabled={!on && !cards.length}>",
+      "count": 1,
+      "reason": "样式刷里一张卡片都没有时才置灰：上方列表整片空着、只剩「＋ 名称」可点，用户当场看得见没有可套用的内容。"
     },
     {
       "file": "components/changePlan/ChangeList.tsx",
@@ -722,12 +728,6 @@
       "reason": "TODO(silent): 置灰条件 `editCount === 0 || readOnly` 成立时，控件身边没有一句「为什么点不了、下一步做什么」；用 Button 的 disabledReason / 菜单项的 reason 补上（若旁边已有常驻小字，把它的 id 挂到 aria-describedby 并删掉本条）。"
     },
     {
-      "file": "components/inspector/UpdateSourceButton.tsx",
-      "key": "useWriteBackMenuEntry :: <MenuItem disabled={disabled}>",
-      "count": 1,
-      "reason": "TODO(silent): 置灰条件 `disabled` 成立时，控件身边没有一句「为什么点不了、下一步做什么」；用 Button 的 disabledReason / 菜单项的 reason 补上（若旁边已有常驻小字，把它的 id 挂到 aria-describedby 并删掉本条）。"
-    },
-    {
       "file": "components/inspector/WriteBackRecords.tsx",
       "key": "VersionRow :: <Button disabled={true}>",
       "count": 1,
@@ -843,15 +843,15 @@
     },
     {
       "file": "components/left/ScriptLibrary.tsx",
-      "key": "ScriptRow :: <IconButton disabled={!!run?.cancelRequested}>",
+      "key": "ScriptRow :: <IconButton disabled={!!run?.cancelRequested || !!batchLive}>",
       "count": 1,
-      "reason": "TODO(silent): 置灰条件 `!!run?.cancelRequested` 成立时，控件身边没有一句「为什么点不了、下一步做什么」；用 Button 的 disabledReason / 菜单项的 reason 补上（若旁边已有常驻小字，把它的 id 挂到 aria-describedby 并删掉本条）。"
+      "reason": "TODO(silent): `!!batchLive` 那一半当场看得懂（同一行紧挨着的状态词显示「等待生成」/「生成中…」，与画布进度卡同一来源）；`!!run?.cancelRequested` 那一半身边仍没有一句「为什么点不了、下一步做什么」，待用 Button 的 disabledReason / 菜单项的 reason 补上。"
     },
     {
       "file": "components/left/ScriptLibrary.tsx",
-      "key": "ScriptRow :: <MenuItem disabled={!!run?.cancelRequested}>",
+      "key": "ScriptRow :: <MenuItem disabled={!!run?.cancelRequested || !!batchLive}>",
       "count": 1,
-      "reason": "TODO(silent): 置灰条件 `!!run?.cancelRequested` 成立时，控件身边没有一句「为什么点不了、下一步做什么」；用 Button 的 disabledReason / 菜单项的 reason 补上（若旁边已有常驻小字，把它的 id 挂到 aria-describedby 并删掉本条）。"
+      "reason": "TODO(silent): `!!batchLive` 那一半当场看得懂（同一行紧挨着的状态词显示「等待生成」/「生成中…」，与画布进度卡同一来源）；`!!run?.cancelRequested` 那一半身边仍没有一句「为什么点不了、下一步做什么」，待用 Button 的 disabledReason / 菜单项的 reason 补上。"
     },
     {
       "file": "components/left/styleRowParts.tsx",

@@ -923,3 +923,75 @@ def test_an_error_column_does_not_bring_back_a_line_across_independent_measureme
     assert "line_err" not in codes(res)
     assert not any(c.startswith("line_") for c in codes(res))
     assert codes(res)[0] in ("scatter", "scatter_fit")
+
+
+# =========================================================================== ADR 0247 P1b：分层表头与已汇总的「名字 × 几个量」表
+def test_layered_error_names_find_their_mean_column():
+    """分层表头拼出的误差列名里也带着均值词（「Mean volume (µm3) · STD」「…; average · g1 · SEM」）：两边都去掉均值词再比才配得上；
+    只靠均值词撑着的名字（`mean_sd`）照旧不算误差列——那可能是「SD 的均值」这个量。"""
+    assert adf.error_match(
+        "Mean volume (um3) · STD", ["Mean volume (um3)", "Mean density (mg/ml)"]
+    ) == (
+        "sd",
+        ["Mean volume (um3)"],
+    )
+    others = [
+        "CAP (uV); average · WT · mean",
+        "CAP (uV); average · KO · mean",
+        "CAP (uV); single · WT · n = 1",
+    ]
+    assert adf.error_match("CAP (uV); average · KO · SEM", others) == (
+        "sem",
+        ["CAP (uV); average · KO · mean"],
+    )
+    assert adf.error_match("mean_sd", ["mean_resp", "x"]) == (None, [])
+
+
+def test_each_layered_mean_draws_its_own_error_column(tmp_path):
+    rows = [
+        [
+            "cycle",
+            "Mean volume (um3)",
+            "Mean volume (um3) · STD",
+            "Mean density (mg/ml)",
+            "Mean density (mg/ml) · STD",
+        ]
+    ]
+    rows += [[i * 0.2, 10 + i, 0.5, 1.1 + i * 0.01, 0.02] for i in range(6)]
+    ys = ["Mean volume (um3)", "Mean density (mg/ml)"]
+    top = first(candidates(tmp_path, rows, picks={"y": ys}))
+    assert top.code == "line_err" and top.recipe.x == "cycle" and list(top.recipe.y) == ys
+    assert list(top.recipe.err) == ["Mean volume (um3) · STD", "Mean density (mg/ml) · STD"]
+
+
+STAGES = [
+    ["stage", "width · mean", "width · std", "height · mean", "height · std", "n"],
+    ["0-I", 23.3, 3.4, 5.3, 1.2, 13],
+    ["0-II", 26.3, 2.4, 11.9, 2.1, 14],
+    ["0-III", 28.0, 3.1, 22.5, 3.6, 8],
+    ["1-I", 26.9, 2.0, 29.9, 2.8, 6],
+    ["1-II", 27.8, 3.5, 39.0, 5.9, 8],
+]
+
+
+def test_a_measure_with_its_own_error_column_is_not_the_default_x_of_a_named_summary(tmp_path):
+    """一行一个名字、每个量都配着误差列的表：被测的量不当横轴，名字列是类别轴，误差线取自那一列。"""
+    res = candidates(tmp_path, STAGES, picks={"y": "unsure"})
+    top = first(res)
+    assert top.code == "points_err" and top.recipe.x == "stage"
+    assert top.recipe.y == ("height · mean",) and top.recipe.err == "height · std"
+    assert all(c.recipe.x not in ("width · mean", "height · mean") for c in res.items)
+    # 默认横轴排除不收窄 x 选择器：被测的量仍可点选当横轴
+    assert "width · mean" in res.roles["options"]["x"]
+
+
+def test_the_measure_stays_pickable_as_x_and_tables_without_a_name_column_are_unchanged(tmp_path):
+    picked = first(
+        candidates(tmp_path / "a", STAGES, picks={"y": "height · mean", "x": "width · mean"})
+    )
+    assert picked.recipe.x == "width · mean"
+    phys = [["temp", "temp_sd", "rate", "rate_sd"]] + [
+        [20 + 5 * i, 0.3, 1.0 + i * 0.7, 0.1] for i in range(6)
+    ]
+    top = first(candidates(tmp_path / "b", phys, picks={"y": "unsure"}))
+    assert (top.code, top.recipe.x, top.recipe.err) == ("line_err", "temp", "rate_sd")

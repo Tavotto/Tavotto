@@ -36,26 +36,34 @@ def figure(cls=Figure):
     return fig, ax
 
 def render(name, fig, owned, patches=(), **kw):
-    result = render_scaffold(fig, owned, FRAME, list(patches), **kw)
+    edits = list(patches)
+    before = json.dumps(edits)
+    result = render_scaffold(fig, owned, FRAME, edits, **kw)
+    assert json.dumps(edits) == before, "the renderer modified the supplied overrides"
     result["fragment"] = result["fragment"].decode("utf-8")
     for key in ("font_families", "font_latin_only_families", "font_family_names"):
         result["manifest"].pop(key, None)
     out[name] = result
     return result
 
-def line_case(name, patches=()):
+def line_case(name, patches=(), **kw):
     fig, ax = figure()
     line, = ax.plot([2,8],[5,15],gid="tv-series-s1")
-    return render(name,fig,{"axes:ax1":ax,"series:s1":line},patches)
+    return render(name,fig,{"axes:ax1":ax,"series:s1":line},patches,**kw)
 
 line_case("line")
 line_case("repeated")
+line_case("hidden_ticks", [
+    {"gid":"axes_0.xticks","prop":"fontsize","value":15},
+    {"gid":"axes_0.xticks","prop":"visible","value":False},
+])
 line_case("edited", [
     {"gid":"axes_0.lines_0","prop":"color","value":"#00ff00"},
     {"gid":"axes_0","prop":"xlim","value":[0,20]},
     {"gid":"axes_0.lines_0","prop":"linewidth","value":3},
     {"gid":"axes_0.lines_0","prop":"color","value":"#ff0000"},
-])
+    {"gid":"axes_0.lines_0","prop":"alpha","value":0.43},
+], alpha_steps={"series:s1":4})
 
 fig, ax = figure()
 scatter = ax.scatter([2,8],[5,15],s=[36,81],gid="tv-series-s1")
@@ -251,10 +259,12 @@ def test_style_range_and_last_wins_are_measured_from_final_svg(report):
     assert values(element(result, "axes_0"))["xlim"] == [0, 20]
     assert values(line)["color"] == "#ff0000"
     assert values(line)["linewidth"] == 3
+    assert values(line)["alpha"] == 0.5
     assert line["geometry"]["paths"][0]["points"][0] == pytest.approx([0.18, 0.675])
     path = next(svg_group(result, "axes_0.lines_0").iter(NS + "path"))
     assert "stroke: #ff0000" in path.get("style")
     assert "stroke-width: 3" in path.get("style")
+    assert "stroke-opacity: 0.5" in path.get("style")
     assert numbers(path.get("d"))[:2] == pytest.approx([0.18 * 360, 0.675 * 252])
     assert result["unrestored"] == 0 and result["warnings"] == []
 
@@ -299,6 +309,14 @@ def test_scatter_centres_and_marker_sizes_have_real_geometry(report):
         assert [(min(xs) + max(xs)) / 2, (min(ys) + max(ys)) / 2] == pytest.approx(centre)
         assert (max(xs) - min(xs)) * 360 == pytest.approx(diameter, abs=0.004)
         assert path["closed"] is True
+
+
+def test_hidden_tick_targets_still_own_their_edits_without_a_hit_box(report):
+    hidden = report["hidden_ticks"]
+    assert hidden["unrestored"] == 0 and not hidden["warnings"]
+    assert "axes_0.xticks" not in {e["gid"] for e in hidden["manifest"]["elements"]}
+    assert hidden["manifest"]["unlisted_override_gids"] == ["axes_0.xticks"]
+    assert "unlisted_override_gids" not in report["edited"]["manifest"]
 
 
 def test_bar_proxy_native_hierarchy_members_and_native_narrow_overrides(report):

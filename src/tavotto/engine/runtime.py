@@ -518,6 +518,17 @@ def probe_packages(
         "        out[n] = None\n"
         "sys.stdout.write(json.dumps(out))\n"
     )
+    if bundled and sys.platform == "darwin":
+        # seaborn 等包导入时就会触发字体清单。与内置 worker 共用同一份查询，
+        # 只读安装包内的标准库辅助模块，不向 sys.path 添加源码目录或采集字面信息。
+        import textwrap
+
+        helper = os.path.join(os.path.dirname(os.path.abspath(__file__)), "facemetadata.py")
+        expr = (
+            "import runpy\n"
+            f"with runpy.run_path({helper!r})['macos_font_probe']():\n"
+            + textwrap.indent(expr, "    ")
+        )
     # `env_for`（`launcher.activate_env`）由调用方注入：launcher 依赖本模块，本模块不能反过来 import 它。
     # 激活捕获与探测子进程共用一个预算；捕获把它用完就是瞬时的激活不可用（调用方报稳定码），不是“包都 import 不到”
     deadline = time.monotonic() + PROBE_TIMEOUT_S
@@ -606,6 +617,8 @@ def child_args() -> list[str]:
 
 #: 非内置解释器起 safe worker 时加的 `-X` 标记（`worker._STARTUP_BYTECODE_XOPTION` 的镜像）。
 WORKER_BYTECODE_XOPTION = "tavotto_project_bytecode"
+#: 只在 macOS 内置 safe worker 启动时用，与 worker._CORETEXT_XOPTION 一致。
+WORKER_CORETEXT_XOPTION = "tavotto_coretext"
 
 
 def worker_args(*, bundled: bool) -> list[str]:
@@ -613,6 +626,7 @@ def worker_args(*, bundled: bool) -> list[str]:
     三条 spawn 路径的唯一出处（再交给 `execspec.worker_argv` 的 `runtime_args`）。
 
     * 内置 runtime：`child_args()`（`-B`，整个进程都不写，安装目录一个字节都不动）。
+      macOS 另带 `-X tavotto_coretext`，用于首次建立字体缓存和空白预加载进程的导入顺序。
     * 其余解释器：`-B -X tavotto_project_bytecode`（#736）。`-B` 只管到 worker.py 的第一段：解释器启动、
       site 初始化阶段就 import 的项目代码（PYTHONPATH 上的 `sitecustomize.py`、`.pth` import 的项目模块）
       早于任何 Tavotto 代码，只有命令行参数挡得住；worker 看到标记就先装「项目目录不写字节码」的守卫、
@@ -622,7 +636,10 @@ def worker_args(*, bundled: bool) -> list[str]:
       用户脚本起的子进程（`child_args` 同一条理由）。
     """
     if bundled:
-        return child_args()
+        args = child_args()
+        if sys.platform == "darwin":
+            args.extend(["-X", WORKER_CORETEXT_XOPTION])
+        return args
     return ["-B", "-X", WORKER_BYTECODE_XOPTION]
 
 
@@ -641,6 +658,30 @@ _HOSTILE_ENV = (
     "PYTHONEXECUTABLE",
     "PYTHONPLATLIBDIR",
 )
+
+
+def can_preload_bundled() -> bool:
+    """Only speculate on a packaged, unmodified runtime. No user Python,
+    local matplotlibrc or supervisor override is eligible before a render.
+    """
+    return (
+        is_frozen()
+        and not any(
+            os.environ.get(key)
+            for key in (
+                *_HOSTILE_ENV,
+                "PYTHONPYCACHEPREFIX",
+                "PYTHONINSPECT",
+                "TAVOTTO_RUNTIME_DIR",
+                "TAVOTTO_WORKERD",
+                "TAVOTTO_ROOT_DLL_DIR",
+                "TAVOTTO_ROOT_CPPYY_DIR",
+                "MATPLOTLIBRC",
+                "MPLBACKEND",
+            )
+        )
+        and not os.path.lexists("matplotlibrc")
+    )
 
 
 def child_env(base: dict[str, str] | None = None) -> dict[str, str]:

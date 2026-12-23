@@ -36,7 +36,7 @@ export function MorphText({ value }: { value: string }) {
           <span
             key={`${pos}:${ch}`}
             aria-hidden
-            className={rolls[i] ? 'inline-block motion-safe:animate-pop-in-up' : 'inline-block'}
+            className={rolls[i] ? 'inline-block motion-safe:animate-pop-in [--pop-y:4px]' : 'inline-block'}
           >
             {ch === ' ' ? ' ' : ch}
           </span>

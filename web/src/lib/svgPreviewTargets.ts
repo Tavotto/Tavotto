@@ -51,20 +51,29 @@ export function svgPreviewTargets(
     }
     const map = targetMap(svg, raw)
     if (!map || !Object.hasOwn(map, gid)) return null
+    const entry = map[gid]
+    const wanted = new Set([...entry.transform, ...entry.style])
+    const nodes = new Map<string, Element>()
+    // A spatial curve can paint thousands of disjoint marker runs. Resolve
+    // both operations against the current DOM in one pass, including duplicate ids.
+    if (wanted.size) {
+      const selector = wanted.size === 1 ? `[id="${escaped(entry.transform[0] ?? entry.style[0])}"]` : '[id]'
+      for (const node of svg.querySelectorAll(selector)) {
+        if (!wanted.has(node.id)) continue
+        if (nodes.has(node.id) || node.hasAttribute('data-tavotto-native-viewport-pt')
+          || svgPreviewCoordinates(svg, node.parentElement)?.space !== 'native-pt') return null
+        nodes.set(node.id, node)
+      }
+    }
+    if (nodes.size !== wanted.size) return null
     const resolved: Record<'transform' | 'style', Element[]> = { transform: [], style: [] }
     for (const operation of ['transform', 'style'] as const) {
-      const ids = map[gid][operation]
-      if (new Set(ids).size !== ids.length) return null
-      for (const id of ids) {
-        const matches = svg.querySelectorAll(`[id="${escaped(id)}"]`)
-        if (matches.length !== 1) return null
-        const node = matches[0]
-        // wrapper 本身的父空间不是它声明的 pt 空间；只接受 wrapper 内的真实绘制节点。
-        if (node.hasAttribute('data-tavotto-native-viewport-pt')
-          || svgPreviewCoordinates(svg, node.parentElement)?.space !== 'native-pt') return null
-        if (resolved[operation].some(previous => previous.contains(node) || node.contains(previous))) return null
+      for (const id of entry[operation]) {
+        const node = nodes.get(id)!
         const previous = resolved[operation].at(-1)
-        if (previous && !(previous.compareDocumentPosition(node) & 4)) return null
+        // In document order, the first selected descendant of any selected
+        // ancestor immediately follows that ancestor. No pairwise scan is needed.
+        if (previous && (previous.contains(node) || !(previous.compareDocumentPosition(node) & 4))) return null
         resolved[operation].push(node)
       }
     }

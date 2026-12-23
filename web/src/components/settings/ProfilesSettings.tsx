@@ -670,7 +670,6 @@ export function ProfilesSettings({
             )}
             {/* 按期刊检查时全部规则就在下面的「按期刊」条目里（每项说清期刊写没写），这里不再摆第二份 */}
             {!journalRef && <DiagnosticDisclosure variant="row" title={st('snapshotTitle')}>
-              <p className="type-caption">{st('snapshotHint')}</p>
               {SPEC_FIELDS.map((f) => (
                 <DiagnosticItem
                   key={f.path}

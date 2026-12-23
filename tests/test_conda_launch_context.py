@@ -1219,7 +1219,13 @@ def real_prefix(tmp_path_factory):
     """真 conda 用例各用自己的克隆环境（`conda create --clone --offline`）：它们会写 activate.d 钩子 / `conda env config vars`，
     不能踩共享的 `TAVOTTO_TEST_CONDA_PREFIX`，也不能和别的进程并行跑时互相踩。"""
     exe = _real_conda()
-    dest = tmp_path_factory.mktemp("realclone") / "env"
+    # 激活仅限安装根自身或它的 envs/<名字>。临时根只借用真实可执行文件，
+    # 不在用户安装下建环境，也不向任何现有环境写入钩子。
+    root = tmp_path_factory.mktemp("realclone")
+    (root / "conda-meta").mkdir()
+    (root / "bin").mkdir()
+    (root / "bin" / "conda").symlink_to(exe)
+    dest = root / "envs" / "clone"
     done = subprocess.run(
         [exe, "create", "-p", str(dest), "--clone", REAL_SRC, "--offline", "-y", "-q"],
         capture_output=True,
@@ -1235,7 +1241,14 @@ def real_prefix(tmp_path_factory):
 def real_hooks(real_prefix, monkeypatch):
     """真 conda 环境里放 activate.d / deactivate.d 钩子（设变量、打印横幅，含 JSON 形状的），用完清掉。"""
     created: list[Path] = []
-    monkeypatch.setenv("CONDA_EXE", _real_conda())  # 克隆环境在 tmp 里，找 conda 靠它
+    exe = _real_conda()
+    monkeypatch.setenv("CONDA_EXE", exe)
+    py = Path(real_prefix) / "bin" / "python"
+    # 仅有 conda-meta、envs 目录和 CONDA_EXE 不能让任意克隆环境自动获得信任。
+    assert launcher.launcher_for_interpreter(py) is None
+    _FAKE_ROOTS.append(str(Path(real_prefix).parent.parent))
+    selected = launcher.launcher_for_interpreter(py)
+    assert selected is not None and Path(selected.conda_exe).samefile(exe)
     for d in ("activate.d", "deactivate.d"):
         folder = Path(real_prefix) / "etc" / "conda" / d
         folder.mkdir(parents=True, exist_ok=True)
@@ -1674,7 +1687,7 @@ def test_real_conda_env_config_vars_and_new_hooks_trigger_a_recapture(
     py = str(Path(real_prefix) / "bin" / "python")
     exe = _real_conda()
     lau = launcher.launcher_for_interpreter(py)
-    assert lau is not None and lau.conda_exe == exe
+    assert lau is not None and Path(lau.conda_exe).samefile(exe)
     base = launcher.activate_env(py, {})
     assert "P09_CFG_VAR" not in base
     state0 = launcher.prefix_state(real_prefix)
@@ -2269,10 +2282,15 @@ def test_the_environment_package_probe_reports_the_activation_code(monkeypatch):
         runtime.probe_packages(sys.executable, ["json"], env_for=boom)
     assert runtime.probe_packages(sys.executable, ["json"])["json"]  # 不注入：照常问到版本
     monkeypatch.setattr(
-        m.engine_bootstrap, "status", lambda: {"python": sys.executable, "bundled": False}
+        m.engine_bootstrap,
+        "status_with_resolution",
+        lambda: (
+            {"python": sys.executable, "bundled": False},
+            (sys.executable, m.engine_pool.SOURCE_CURRENT),
+        ),
     )
     monkeypatch.setattr(m.engine_launcher, "activate_env", boom)
-    monkeypatch.setattr(m, "_project_environment_state", lambda: {"open": False})
+    monkeypatch.setattr(m, "_project_environment_state", lambda **kw: {"open": False})
     body = m.app.test_client().get("/api/engine/environment?probe=json").get_json()
     assert "imports" not in body
     assert body["imports_error"]["code"] == "conda_launcher_unavailable"

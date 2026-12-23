@@ -3,7 +3,7 @@ import { useTranslation } from 'react-i18next'
 import { t as translate } from '@/i18n'
 import type { EditableField } from '@/lib/api'
 import { Row, type RowLabelWidth } from '../../ui/Field'
-import { NumberField } from '../../ui/Input'
+import { ColorField, NumberField } from '../../ui/Input'
 import { Segmented } from '../../ui/Segmented'
 import { Tab, TabList, TabPanel } from '../../ui/Tabs'
 import { Toggle } from '../../ui/Toggle'
@@ -78,8 +78,10 @@ export const TICK_CARD_PROPS = [
   'minor_visible',
   'length',
   'width',
+  'mark_color',
   'minor_length',
   'minor_width',
+  'minor_mark_color',
 ] as const
 
 const DIRECTIONS: TickDirection[] = ['in', 'out', 'inout']
@@ -215,6 +217,9 @@ export function TickTaskCard({
           labelWidth={labelWidth}
         />
       )}
+      {cur.has('mark_color') && (
+        <MarkColorRow axis={cur} prop="mark_color" label={tk('markColor')} labelWidth={labelWidth} />
+      )}
 
       {placement}
 
@@ -276,8 +281,36 @@ export function TickMinorBlock({
           labelWidth={labelWidth}
         />
       )}
+      {cur.has('minor_mark_color') && cur.visible('minor_mark_color') && (
+        <MarkColorRow axis={cur} prop="minor_mark_color" label={tk('minorMarkColor')} labelWidth={labelWidth} />
+      )}
       {extra}
     </>
+  )
+}
+
+function MarkColorRow({ axis, prop, label, labelWidth }: {
+  axis: TickAxisAdapter
+  prop: 'mark_color' | 'minor_mark_color'
+  label: string
+  labelWidth: RowLabelWidth
+}) {
+  const changed = axis.isOverridden(prop)
+  return (
+    <div data-prop={prop} data-gid={axis.gid}>
+      <Row label={labeledWithState(label, changed)} labelWidth={labelWidth}
+        status={changed ? <ResetChip label={label} onReset={() => axis.reset(prop)} /> : undefined}>
+        <ColorField
+          ariaLabel={label}
+          value={String(axis.read(prop))}
+          onChange={(value) => {
+            axis.beginGesture()
+            axis.write(prop, value)
+          }}
+          onGestureEnd={axis.endGesture}
+        />
+      </Row>
+    </div>
   )
 }
 

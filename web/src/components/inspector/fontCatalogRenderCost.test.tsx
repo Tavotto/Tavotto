@@ -58,10 +58,34 @@ describe('本机字体不走 i18n', () => {
   })
   it('几百个本机族排成下拉：一次 enum.fontfamily 查表都没有；通用族照旧查', () => {
     const names = Array.from({ length: N }, (_, i) => `Local Font ${i}`)
-    fontFamilySelectModel({ value: 'Local Font 3', options: names, labels: undefined, faces: undefined, onChange: () => {} })
+    const model = fontFamilySelectModel({ value: 'Local Font 3', options: names, labels: undefined, faces: undefined, onChange: () => {} })
+    // 主动读整张列表，避免延迟求值的实现让这个检查空转。
+    expect(model.options.map((o) => o.searchText)).toHaveLength(N)
     expect(fontKeys()).toEqual([])
     expect(fontFamilyOptionLabel('serif', undefined, ['serif'])).not.toBe('serif')
     expect(fontKeys()).toEqual(['enum.fontfamily.serif'])
+  })
+
+  it('收起时只建当前行，搜索其余字体时保留中英文名、无需创建未安装标记', () => {
+    const names = Array.from({ length: N }, (_, i) => `Local Font ${i}`)
+    const extra = vi.fn((o: string) => (o === names[5] ? 'missing' : null))
+    const labelOf = vi.fn((o: string) => `display ${o}`)
+    const model = fontFamilySelectModel({
+      value: names[3], options: names, labels: { [names[5]]: '中文字体' }, faces: undefined,
+      extra, labelOf, onChange: () => {},
+    })
+    const selected = model.options.find((o) => o.value === model.value)!
+    const shown = selected.label
+    expect(shown).toBeTruthy()
+    expect(selected.label).toBe(shown)
+    expect(labelOf.mock.calls).toEqual([[names[3]]])
+    expect(extra.mock.calls).toEqual([[names[3]]])
+    expect(model.options.map((o) => o.searchText)[5]).toBe('Local Font 5 中文字体 display Local Font 5')
+    expect(labelOf).toHaveBeenCalledTimes(N)
+    expect(extra).toHaveBeenCalledTimes(1)
+    expect(model.options[5].label).toBeTruthy()
+    expect(extra.mock.calls).toEqual([[names[3]], [names[5]]])
+    expect(labelOf).toHaveBeenCalledTimes(N)
   })
 })
 

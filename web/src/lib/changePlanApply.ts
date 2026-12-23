@@ -11,6 +11,7 @@
 import type { ChangePlanGroup, ChangePlanPatch } from '@/lib/api'
 import type { PanelOverride } from '@/types/document'
 import { isProjectCenteringOverride } from '@/lib/projectCenteringMarker'
+import { isRedrawFrameOverride } from '@/lib/scriptedBitmaps'
 
 type Json = null | boolean | number | string | Json[] | { [k: string]: Json }
 
@@ -138,9 +139,11 @@ export function samePatches(a: readonly unknown[], b: readonly unknown[]): boole
  * 比较「这张图的修改是不是那一份」时不算项目默认的文字居中（`figure.text_box_centering`，ADR 0241）：它是文档写入口按项目字段
  * 派生的标记，不是谁的修改——写下方案之后它会被自动补上，后端算 `base_patches` 时可能带着也可能没带。不改 `canonicalPatches`：
  * 那是与后端 `patchspec.canonicalize` 对拍的同源对，这里只在比较这一步去掉。
+ * 「用脚本重画」记号（`figure.frame = "savefig"`）同理：PDF 原件进单图编辑后后台自动落的一条、什么都不改（`isRedrawFrameOverride`），
+ * 慢机器上它会落在「发出指令」与「方案回来」之间，只比 override 就把没人动过的图判成「图已改过」。写入方案时由 `writeOverrides` 保留它。
  */
 const withoutMarkers = (patches: readonly unknown[]): ChangePlanPatch[] =>
-  canonicalPatches(patches).filter((p) => !isProjectCenteringOverride(p))
+  canonicalPatches(patches).filter((p) => !isProjectCenteringOverride(p) && !isRedrawFrameOverride(p))
 
 /** 方案的 patch → 文档里的 `PanelOverride`（形状相同，这里只是去掉多余字段、成为新对象） */
 export function toOverrides(patches: readonly ChangePlanPatch[]): PanelOverride[] {

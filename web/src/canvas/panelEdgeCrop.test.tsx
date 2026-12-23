@@ -11,16 +11,21 @@ import { act } from 'react'
 import { createRoot } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 
+import { onActivity } from '@/lib/activity'
 import type { Manifest } from '@/lib/api'
+import { startHintEngine } from '@/lib/onboarding/hints'
 import { syncPanelNativeSize } from '@/lib/panelNativeSize'
 import { useDocumentStore } from '@/store/documentStore'
 import { useInteractionStore } from '@/store/interactionStore'
+import { useMountedPngStore } from '@/store/mountedPngStore'
+import { useOnboardingStore } from '@/store/onboardingStore'
 import { renderKeyOf, useRenderStore } from '@/store/renderStore'
 import { useSelectionStore } from '@/store/selectionStore'
 import { useUiStore } from '@/store/uiStore'
 import { mmToWorld, useViewportStore } from '@/store/viewportStore'
 import { useWorkspaceStore } from '@/store/workspaceStore'
 import { emptyProject, type PanelObject } from '@/types/document'
+import { OverlaySvg } from './OverlaySvg'
 import { LayoutFramePreview } from './PageEdgeResize'
 import { startPanelHandleDrag } from './panelEdgeCrop'
 
@@ -505,5 +510,107 @@ describe('排版：没裁剪过的图从图边往外拖 = 改图幅（ADR 0161 �
     expect(status.detail && formatMessage(status.detail)).toBe('这张图现在改不了图幅')
     fire('pointerup', [20, 0])
     expect(sizeOverride()).toBeUndefined()
+  })
+})
+
+describe('引擎位图还没 onLoad 时拖边，与就绪后同一类结果（#3337）', () => {
+  const sizeOverride = () => get().overrides.find((o) => o.gid === 'figure' && o.prop === 'size_mm')?.value
+  const PNG = 'data:image/png;base64,AA=='
+  /** 位图挂账但还没 onLoad：`url` 为 null = 还在取图 */
+  const pending = (url: string | null = PNG) => {
+    const key = renderKeyOf(get())
+    useMountedPngStore.getState().show('pa', key, 1, useRenderStore.getState().byKey[key].manifest!, url)
+  }
+  let outcomes: string[] = []
+  let off: (() => void)[] = []
+
+  beforeEach(async () => {
+    await setup({}, INK, true)
+    outcomes = []
+    useOnboardingStore.setState({ hintStats: {} })
+    off = [
+      startHintEngine(),
+      onActivity((d) => {
+        if (d.kind === 'panel.edge_dragged') outcomes.push(d.outcome)
+      }),
+    ]
+  })
+  afterEach(() => {
+    off.forEach((f) => f())
+    useMountedPngStore.getState().clear('pa')
+  })
+
+  const learned = () => useOnboardingStore.getState().hintStats.edge_crop?.done === true
+
+  it.each([
+    ['已挂上、没 onLoad', PNG],
+    ['还在取图', null],
+  ])('%s：拖右边 = 改图幅，不裁剪、不记成学会了裁剪', (_, url) => {
+    pending(url)
+    const readout = drag('e', [-20, 0])
+    expect(readout).toMatchObject({ text: '改图幅 · 宽 100 → 80 mm' })
+    expect(sizeOverride()).toEqual([80, 75])
+    expect(get().crop).toBeUndefined()
+    expect(outcomes).toEqual(['resized'])
+    expect(learned()).toBe(false)
+  })
+
+  it('按住 ⌥ 仍是裁剪，往外停在图边时不说改不了图幅', () => {
+    pending()
+    drag('e', [-5, 0], { altKey: true })
+    expect(get().crop?.w).toBeCloseTo(0.95, 12)
+    expect(sizeOverride()).toBeUndefined()
+    expect(outcomes).toEqual(['cropped'])
+    expect(learned()).toBe(true)
+  })
+
+  it('缩小前本来就压边的文字不算这次缩小的账', () => {
+    mountWith([ylabelOut(2 / 100)])
+    pending()
+    drag('e', [-20, 0])
+    useMountedPngStore.getState().clear('pa')
+    settle([80, 75], [ylabelOut(2 / 80)])
+    expect(useUiStore.getState().status).toBeNull()
+  })
+
+  it('裁剪过的图拖边照旧只调裁剪框', () => {
+    useDocumentStore.getState().commit(literal('先裁一下'), (d) => {
+      const o = d.objects[0] as PanelObject
+      o.crop = { x: 0.05, y: 0, w: 0.95, h: 1 }
+      o.x = 15
+      o.w = 95
+    })
+    pending()
+    drag('e', [-5, 0])
+    expect(get().crop?.w).toBeCloseTo(0.9, 12)
+    expect(sizeOverride()).toBeUndefined()
+  })
+
+  it('没有挂位图的 raster 档（就绪后也改不了图幅）照旧裁剪', () => {
+    useRenderStore.getState().patch(renderKeyOf(get()), { preview: { mode: 'raster' } as never })
+    drag('e', [-5, 0])
+    expect(get().crop?.w).toBeCloseTo(0.95, 12)
+    expect(sizeOverride()).toBeUndefined()
+  })
+})
+
+describe('边柄上的 data-edge-action 与按下去真做的事一致（e2e 靠它等就绪）', () => {
+  it('引擎位图挂上、还没 onLoad 时与落定后一样是 size', async () => {
+    await setup({}, INK, true)
+    useSelectionStore.getState().set(['pa'])
+    const host = document.createElement('div')
+    const root = createRoot(host)
+    act(() => root.render(<OverlaySvg />))
+    const action = () => host.querySelector('[data-handle="e"]')?.getAttribute('data-edge-action')
+    const key = renderKeyOf(get())
+    const source = useRenderStore.getState().byKey[key].manifest!
+    const png = useMountedPngStore.getState()
+    expect(action()).toBe('size')
+    act(() => png.show('pa', key, 1, source, 'data:image/png;base64,AA=='))
+    expect(action()).toBe('size')
+    act(() => useMountedPngStore.getState().loaded('pa', { key, rev: 1, source, url: 'data:image/png;base64,AA==', manifest: source }))
+    expect(action()).toBe('size')
+    act(() => useMountedPngStore.getState().clear('pa'))
+    act(() => root.unmount())
   })
 })

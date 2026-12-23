@@ -100,8 +100,14 @@
     "snapshotAvailableShort": "Reversível",
     "snapshotClearedShort": "Removido",
     "state": {
+      "layoutRunSettingsChanged": "Layout e argumentos alterados",
+      "runSettingsChangedExported": "Argumentos alterados, arquivos exportados",
       "changed": "Alterado",
-      "unchanged": "Sem alterações"
+      "unchanged": "Sem alterações",
+      "reviewShared": "Link de revisão criado",
+      "reviewUpdated": "Link de revisão atualizado",
+      "replySent": "Resposta enviada",
+      "envSet": "Variáveis de ambiente definidas"
     },
     "title": "Histórico de tarefas",
     "unpin": "Desafixar",
@@ -264,6 +270,7 @@
     "kindSubscription": "Assinatura"
   },
   "process": {
+    "notCompleted": "não concluído",
     "thought": "Pensou por {{duration}}",
     "thoughtNoTime": "Pensou"
   },
@@ -273,6 +280,8 @@
     "figure": "Figura inteira"
   },
   "session": {
+    "doneLayoutRunSettings": "Concluído; layout e argumentos de execução alterados",
+    "doneRunSettingsExported": "Concluído; argumentos de execução alterados e arquivos exportados",
     "doneChanged": "Alterações gravadas no script.",
     "doneNoChange": "Concluído; o script não foi alterado",
     "restoredNote": "Reconectado a uma tarefa ainda em execução. A saída anterior não é exibida; o resultado aparecerá quando ela terminar.",
@@ -300,7 +309,22 @@
       "edit": "Editar o script",
       "verify": "Renderizar e verificar"
     },
-    "round": "Rodada {{n}}"
+    "round": "Rodada {{n}}",
+    "actionSep": ", ",
+    "doneWith": "Concluído; {{items}}",
+    "andDid": "{{head}}, {{items}}",
+    "did": {
+      "reviewShared": "link de revisão criado",
+      "reviewUpdated": "link de revisão atualizado",
+      "replySent": "resposta enviada",
+      "envSet": "variáveis de ambiente definidas"
+    },
+    "sentButFailed": {
+      "replySent": "A resposta foi enviada, mas a tarefa não foi totalmente concluída. Não é preciso enviar de novo.",
+      "reviewShared": "O link de revisão foi criado, mas a tarefa não foi totalmente concluída. Não é preciso criar de novo.",
+      "reviewUpdated": "O link de revisão foi atualizado, mas a tarefa não foi totalmente concluída. Não é preciso atualizar de novo.",
+      "envSet": "As variáveis de ambiente foram definidas, mas a tarefa não foi totalmente concluída. Não é preciso definir de novo."
+    }
   },
   "status": {
     "aiAlreadyRan": "Este pedido já foi executado (o registro da tarefa foi excluído), por isso não será enviado novamente.",
@@ -916,8 +940,8 @@
       "useSub": "Analisar com {{name}}"
     },
     "ai": {
-      "thinking": "A IA está analisando os dados e em breve sugerirá um gráfico mais adequado",
-      "scripting": "A IA está escrevendo e executando um script de análise; o gráfico aparecerá aqui quando ela terminar",
+      "thinking": "A IA está analisando os dados…",
+      "scripting": "A IA está escrevendo e executando um script de análise…",
       "applied": "Gráfico ajustado com base na análise da IA",
       "confirmed": "A IA verificou os dados; este gráfico é adequado"
     },
@@ -1328,6 +1352,7 @@
       "on": "ativado",
       "off": "desativado",
       "lineOf": "{{subject}}: {{label}}",
+      "subjectMany": "{{first}} e outros ({{count}} no total)",
       "blocked": "Depende da etapa anterior; desmarcado junto com ela",
       "group": "Agrupado",
       "ungroup": "Desagrupado",
@@ -1750,11 +1775,10 @@
         "anchor_unresolvable": "Não foi possível determinar onde posicionar esta anotação, por isso nada foi alterado",
         "panel_transformed": "Esta figura foi girada ou espelhada, por isso as anotações só podem se basear no quadro externo; nada foi alterado",
         "bad_point": "A posição desta anotação não é válida, por isso nada foi alterado",
-        "pro_required": "Glifos e diagramas de vias exigem o {{pro}} e não foram desenhados. Quadros, setas e anotações de texto não são afetados.",
-        "pro_unavailable": "O componente de glifos do {{pro}} não está instalado ou está desatualizado, por isso nada foi desenhado. Quadros, setas e anotações de texto continuam funcionando.",
         "not_editable": "Este diagrama seria difícil de editar depois de desenhado (fragmentado ou com nomes inconsistentes), por isso nenhuma alteração foi feita.",
         "kernel_unavailable": "Falta um componente neste computador, por isso esse tipo de alteração não pode ser feito aqui. Nada foi alterado",
-        "too_many_steps": "No máximo {{max}} etapas por plano; as outras {{count}} não foram aplicadas"
+        "too_many_steps": "No máximo {{max}} etapas por plano; as outras {{count}} não foram aplicadas",
+        "selection_too_large": "{{count}} objetos não processados; selecione menos"
       }
     },
     "draft": {
@@ -1794,5 +1818,77 @@
       },
       "many": "Estes {{count}} itens"
     }
+  },
+  "toolName": {
+    "read_file": "Ler arquivo",
+    "list_dir": "Ver pasta",
+    "read_image": "Ver imagem",
+    "create_file": "Criar script",
+    "write_file": "Gravar script",
+    "append_file": "Continuar script",
+    "edit_file": "Editar script",
+    "check": "Verificar resultado",
+    "run_python": "Executar código",
+    "inspect_data": "Inspecionar dados",
+    "sample_file": "Amostrar dados",
+    "look_table": "Ver tabela",
+    "propose_figures": "Propor figuras",
+    "ask_user": "Fazer uma pergunta",
+    "finish": "Concluir",
+    "list_journals": "Listar periódicos",
+    "get_journal_facts": "Consultar requisitos do periódico",
+    "layout_scene": "Ler layout",
+    "layout_story": "Resumir página",
+    "layout_render": "Visualizar página",
+    "layout_preflight": "Verificar layout",
+    "layout_export": "Exportar layout",
+    "layout_edit_reference": "Consultar opções de layout",
+    "mechanism_catalog": "Ver formas de mecanismo",
+    "layout_edit_plan": "Planejar alterações",
+    "layout_edit_apply": "Aplicar alterações",
+    "layout_annotate_plan": "Planejar anotações",
+    "layout_annotate_apply": "Adicionar anotações",
+    "layout_annotate_undo": "Desfazer anotações",
+    "layout_arrange_plan": "Planejar organização",
+    "layout_arrange_apply": "Aplicar organização",
+    "reference_attach": "Carregar imagem de referência",
+    "reference_outline": "Estruturar referência",
+    "reference_finish": "Comparar com a referência",
+    "suggest_plan": "Sugerir melhorias",
+    "suggest_status": "Ver sugestões",
+    "run_settings_plan": "Planejar argumentos",
+    "run_settings_apply": "Aplicar argumentos",
+    "run_settings_undo": "Desfazer argumentos",
+    "share_review": "Criar link de revisão",
+    "review_feedback": "Ler comentários de revisão",
+    "reply_review": "Responder à revisão",
+    "resolve_review": "Marcar comentário como resolvido",
+    "report_journal_issue": "Abrir feedback do periódico"
+  },
+  "confirm": {
+    "canvasChanged": "A tela mudou antes da confirmação, por isso nada foi enviado. Se ainda precisar, peça novamente ao assistente.",
+    "previewFailed": "Não foi possível gerar a imagem a enviar, por isso nada foi enviado. Peça novamente ao assistente para tentar outra vez.",
+    "openCanvas": "Esta figura não está na tela atual. Abra primeiro a tela dela e depois confirme.",
+    "shareTitle": "Criar um link de revisão para esta figura?",
+    "updateTitle": "Atualizar o link de revisão “{{title}}” com a imagem atual?",
+    "titleNote": "Título: {{title}}",
+    "uploadNote": "Somente a imagem é enviada; scripts e dados ficam neste computador. Qualquer pessoa com o link pode vê-la.",
+    "replyTitle": "Enviar esta resposta para {{author}}?",
+    "replyNote": "Qualquer pessoa com o link de revisão pode vê-la.",
+    "envTitle": "Definir variáveis de ambiente para os scripts deste projeto?",
+    "envNote": "Valem para todas as próximas execuções.",
+    "share": "Criar link",
+    "update": "Atualizar link",
+    "send": "Enviar",
+    "set": "Definir",
+    "notShare": "Agora não",
+    "notUpdate": "Agora não",
+    "notSend": "Agora não",
+    "notSet": "Agora não",
+    "waiting": "Aguardando sua confirmação",
+    "nothingSent": "Não houve confirmação em 10 minutos, por isso a operação foi cancelada automaticamente e nada foi enviado. Se ainda precisar, peça novamente ao assistente.",
+    "nothingChanged": "Não houve confirmação em 10 minutos, por isso a operação foi cancelada automaticamente e nada foi alterado. Se ainda precisar, peça novamente ao assistente.",
+    "otherPage": "Isto foi iniciado em outro navegador. Confirme por lá ou cancele aqui.",
+    "preview": "Imagem que será enviada"
   }
 }
