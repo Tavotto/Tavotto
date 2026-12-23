@@ -622,7 +622,6 @@
     "widthPrefix": "너비 "
   },
   "panelBadge": {
-    "tunePreview": "미리보기, 적용 전",
     "approxPreview": "근사 미리 보기",
     "approxPreviewHint": "현재 디스크의 원본을 표시하고 있으며, 그림 편집 내용은 아직 반영되지 않았습니다.",
     "error": "렌더링 실패",

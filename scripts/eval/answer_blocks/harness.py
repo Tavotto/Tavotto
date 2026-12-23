@@ -427,13 +427,6 @@ def report(args: argparse.Namespace) -> None:
             s["preview_coverage"] = f"{len(full)}/{len(pq)}"
             if pq:
                 ok["20 能落成改动的方案题每个方案都带改动 ≥ 70%"] = len(full) >= 0.70 * len(pq)
-        if "tune_live" in (args.features or "").split(","):
-            # 可调数值的画布预览（Desk c-675aae202d）：每个数值都对上了图里元素的回答占多少（对不上就照旧交给模型，不出错只是少了预览）
-            tq = [r for r in rs if _kind(r) == "tune"]
-            bound = [r for r in tq if all(it.get("targets") for it in r["answer"]["main"]["items"])]
-            s["tune_bound"] = f"{len(bound)}/{len(tq)}"
-            if tq:
-                ok["21 可调数值每项都对上图里的元素 ≥ 80%"] = len(bound) >= 0.80 * len(tq)
         s["pass"] = ok
         res["splits"][split] = s
     text = json.dumps(res, ensure_ascii=False, indent=1)

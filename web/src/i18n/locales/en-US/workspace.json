@@ -669,7 +669,6 @@
     "widthPrefix": "W "
   },
   "panelBadge": {
-    "tunePreview": "Preview, not applied",
     "approxPreview": "Approximate preview",
     "approxPreviewHint": "Showing the on-disk original for now — your figure edits aren’t reflected yet.",
     "error": "Render failed",

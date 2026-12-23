@@ -622,7 +622,6 @@
     "widthPrefix": "幅 "
   },
   "panelBadge": {
-    "tunePreview": "プレビュー（未適用）",
     "approxPreview": "簡易プレビュー",
     "approxPreviewHint": "現在はディスク上の元の図を表示しています。図内の変更はまだ反映されていません。",
     "error": "描画失敗",

@@ -645,7 +645,6 @@
     "widthPrefix": "B "
   },
   "panelBadge": {
-    "tunePreview": "Vorschau, nicht angewendet",
     "approxPreview": "Ungefähre Vorschau",
     "approxPreviewHint": "Vorerst wird das Original vom Datenträger angezeigt – Ihre Änderungen an der Abbildung sind darin noch nicht berücksichtigt.",
     "error": "Rendern fehlgeschlagen",
