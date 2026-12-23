@@ -140,16 +140,6 @@ describe('发起', () => {
     expect('standard' in createChangePlan.mock.calls[0][0]).toBe(false)
   })
 
-  it('点了带缩略图的方案（ADR 0245）：请求带 from_option，不带就没有', async () => {
-    getChangePlan.mockResolvedValue({ plan_id: 'p2', state: 'running', phase: 'render_before' })
-    await cps().requestFromAssistant('p1', { instruction: '图例移到左上角', fromOption: { plan_id: 'p0', index: 1 } }, FALLBACK)
-    expect(createChangePlan.mock.calls[0][0]).toMatchObject({ source: 'assistant', instruction: '图例移到左上角', from_option: { plan_id: 'p0', index: 1 } })
-    cps().clear()
-    createChangePlan.mockClear()
-    await cps().requestFromAssistant('p1', { instruction: '图例移到左上角' }, FALLBACK)
-    expect('from_option' in createChangePlan.mock.calls[0][0]).toBe(false)
-  })
-
   it('结构块（ADR 0245）：开关开着才带 answer_blocks；关着不带', async () => {
     getChangePlan.mockResolvedValue({ plan_id: 'p1', state: 'running', phase: 'model' })
     await ask()

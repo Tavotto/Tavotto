@@ -1104,7 +1104,7 @@
     "journalMismatch": "Regolazioni in base ai dati di {{journal}}: {{count}}",
     "journalAdjust": "Regola in base ai dati",
     "journalAnnotation": "Testo sulla tela",
-    "journalAdjusted": "Regolato in base ai dati di {{journal}}. Puoi annullare l’operazione.",
+    "journalAdjusted": "Stile regolato in base ai dati di {{journal}}. Puoi annullare l’operazione.",
     "journalRetry": "Riprova",
     "journalProp": {
       "fontsize": "dimensione",

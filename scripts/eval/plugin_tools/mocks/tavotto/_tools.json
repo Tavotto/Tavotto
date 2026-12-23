@@ -2327,7 +2327,7 @@
   {
    "name": "tavotto_project_journal",
    "title": "项目目标期刊（查 / 设 / 按刊调样式）",
-   "description": "整页排版的目标期刊（同桌面「选择期刊」）：status 只读；set 写入、页宽跟该刊栏宽；adjust_plan 预览按刊调整不合要求的字号/线宽/字体，用户同意后 adjust_apply 写入。可撤销。改单张图用 tavotto_fix_to_journal。",
+   "description": "整页排版的目标期刊（同桌面「选择期刊」）：status 只读；set 写入、页宽跟该刊栏宽；adjust_plan 预览按刊调整字号/线宽/字体，用户同意后 adjust_apply 新建样式写入。可撤销。改单张图用 tavotto_fix_to_journal。",
    "inputSchema": {
     "type": "object",
     "properties": {

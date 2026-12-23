@@ -9,14 +9,7 @@ vi.mock('@/lib/journalUi', async (orig) => ({ ...(await orig<object>()), journal
 vi.mock('@/lib/journalStyle', async (orig) => ({
   ...(await orig<object>()),
   journalStyleTargets: () => ({ journal: 'Fixture', minPt: 7, maxPt: null, latin: null, minLinePt: null }),
-  // 要换字体：只有这种改动需要新建样式
-  journalStyleEdits: () => ({
-    edits: [{ kind: 'element', role: 'ticks', prop: 'fontfamily', value: 'Arial', from: 'DejaVu Sans' }],
-    styleWrites: [{ kind: 'element', role: 'ticks', prop: 'fontfamily', value: 'Arial' }],
-    patches: [],
-    texts: [],
-    kept: [],
-  }),
+  journalStyleEdits: () => [{ kind: 'element', role: 'ticks', prop: 'fontsize', value: 7, from: 6 }],
 }))
 
 const { adjustStyleToJournal } = await import('./journalStyle')
@@ -50,6 +43,6 @@ describe('adjustStyleToJournal（画布没跟随样式）', () => {
     const bind = vi.spyOn(styleBinding, 'bindCanvasStyle').mockImplementation(() => {})
     vi.spyOn(useProfileStore.getState(), 'create').mockResolvedValue({ id: 'u_new' } as never)
     expect(await adjustStyleToJournal([])).toBe(true)
-    expect(bind).toHaveBeenCalledWith('u_new', expect.any(Function))
+    expect(bind).toHaveBeenCalledWith('u_new')
   })
 })

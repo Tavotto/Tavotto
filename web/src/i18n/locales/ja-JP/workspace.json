@@ -1012,7 +1012,7 @@
     "journalMismatch": "{{journal}} の記録に基づく調整：{{count}} 件",
     "journalAdjust": "記録を参考に調整",
     "journalAnnotation": "キャンバスのテキスト",
-    "journalAdjusted": "{{journal}} の記録を参考に調整しました。この操作は取り消せます。",
+    "journalAdjusted": "{{journal}} の記録を参考にスタイルを調整しました。この操作は取り消せます。",
     "journalRetry": "もう一度試す",
     "journalProp": {
       "fontsize": "フォントサイズ",

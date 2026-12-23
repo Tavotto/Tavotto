@@ -53,13 +53,11 @@ order: 57
 - **按期刊调整样式（`adjust_plan` / `adjust_apply`）**：与桌面「按期刊调整样式」严格同源，全在 `engine/journaladjust`：判据 `lib/journalStyle`、取数 `store/journalStyle.observe`、
   可用字体 `figureFamilyOptions`、页面 pt 透镜与 `planStyle` / `effectiveChanges`（`lib/stylePresets`）、绑定写入与 `style.owned`（`store/styleBinding`）。
   改任一侧的判据或写法必改另一侧，向量 `tests/golden/journal_adjust_vectors.json` 两侧各自对拍；不在这里加桌面没有的规则。
-  - **只改不合要求的**（维护者 Desk 卡 c-485b067c20，细节见 ADR 0155 §12 的 2026-12-22 修订）：字号 / 线宽逐个元素判页面 pt 值，改到最近的界限；合要求的、0 宽线不动。
-    样式只改它自己写着且出界的值与字体，样式没写的项不加。画布跟随样式时，手改过的不动（预览里列 `hand_edited`），写下的逐处值登记进 `style.owned`。
-  - **唯一的差别**（维护者 Desk 卡 c-ec90c64989，方案 C）：样式内容要变、画布又跟随着一套样式时，桌面原地改那套；这里**新建一套**（默认名 = 期刊名）再绑定，不改任何已有样式。
-    （维护者 Desk 卡 c-5f4436988c 确认「需要时才新建」，替代卡 c-ec90c64989 里「每次新建」的部分。）样式内容不用变（只有逐处的值要改）时两侧都只写画布：不建样式、绑定不动。没跟随样式时，只有要换字体才建样式（只含字体）。
+  - **唯一的差别**（维护者 Desk 卡 c-ec90c64989，方案 C）：画布已跟随一套样式时，桌面原地改那套样式；这里**总是新建**一套（默认名 = 期刊名）再绑定，不改任何已有样式。
+    新样式的内容 = 桌面原地改出来的那一份（手改过的项同样保留，预览里列为 `hand_edited`）。
   - **两步**：`adjust_plan` 只读，回每张图 / 每段画布文字从多少改到多少、改不了的项与原因、新样式名、`base_revision` 与 `echo_digest`；`adjust_apply` 重算并核这两个值，
     对不上回 `layout_changed` / `echo_mismatch`，`next` 指回 `adjust_plan`。没设目标期刊回 `journal_not_set`。
-  - **撤销**：仍是 `tavotto_layout_annotate_undo`。建了样式时撤销副本记着它，还原排版后删掉它；样式之后被改过（`revision` 变了）、或当前项目与最近项目里还有排版引用它，就保留并回 `kept_because`。
+  - **撤销**：仍是 `tavotto_layout_annotate_undo`。撤销副本记着新建的样式，还原排版后删掉它；样式之后被改过（`revision` 变了）、或当前项目与最近项目里还有排版引用它，就保留并回 `kept_because`。
     不在最近列表里的项目查不到，它们靠绑定里的快照继续成立（ADR 0081）。
   - **不留半份**：先建样式、后写排版；写排版抛错就删掉刚建的样式。进程在两步之间被杀会留下一套没人用的样式，不会有指向不存在样式的绑定。
   - **与桌面的环境差异**：量不了的图（没脚本、打不开）只列进「改不了」，不记欠账；可用字体按当前这张画布的图算（桌面按渲染缓存里的全部图）；

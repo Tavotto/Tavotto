@@ -1104,7 +1104,7 @@
     "journalMismatch": "Ajustes com base no registro de {{journal}}: {{count}}",
     "journalAdjust": "Ajustar com base no registro",
     "journalAnnotation": "Texto da prancheta",
-    "journalAdjusted": "Ajustado com base no registro de {{journal}}. É possível desfazer.",
+    "journalAdjusted": "Estilo ajustado com base no registro de {{journal}}. É possível desfazer.",
     "journalRetry": "Tentar novamente",
     "journalProp": {
       "fontsize": "tamanho",

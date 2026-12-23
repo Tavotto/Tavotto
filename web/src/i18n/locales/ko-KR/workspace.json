@@ -1012,7 +1012,7 @@
     "journalMismatch": "{{journal}} 기록에 따른 조정 사항: {{count}}개",
     "journalAdjust": "기록을 참고하여 조정",
     "journalAnnotation": "캔버스 텍스트",
-    "journalAdjusted": "{{journal}} 기록을 참고하여 조정했습니다. 실행 취소할 수 있습니다.",
+    "journalAdjusted": "{{journal}} 기록을 참고하여 스타일을 조정했습니다. 실행 취소할 수 있습니다.",
     "journalRetry": "다시 시도",
     "journalProp": {
       "fontsize": "글꼴 크기",

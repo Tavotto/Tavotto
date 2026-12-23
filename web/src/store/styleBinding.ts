@@ -50,7 +50,6 @@
  * 3. **队列非空时同步器不动手**；队列排空的那一刻统一补跑一次 `followLibrary` + `alignNewFigures`
  *    ——期间被挡下的触发不会丢。
  */
-import { writeCanvasText } from '@/lib/typography'
 import { msg, t, type UiMessage } from '@/i18n'
 import type { Manifest, ProfileRecord } from '@/lib/api'
 import { profileName } from '@/lib/profileText'
@@ -111,7 +110,7 @@ const docNow = () => useDocumentStore.getState().doc
  * override 写到已经不存在的 gid 上、还把这张图记成「看过了」（Codex #547 P1）。拿不到就当
  * 「还没有 manifest」，走欠账那条路。
  */
-export function manifestOf(p: PanelObject): Manifest | null {
+function manifestOf(p: PanelObject): Manifest | null {
   const renders = useRenderStore.getState()
   // 已结束或暂不可编辑的 native 图仍可以显示原来的预览，不能用它写新编辑。
   if (nativeStateOf(p)) return null
@@ -163,15 +162,6 @@ const panelsOf = (doc: FigureDocument): PanelObject[] =>
 function deltaFrom(prev: StyleProfileData | null, next: StyleProfileData): StylePreset {
   const reinterpreted = !!prev && isLegacyBasis(prev) && !isLegacyBasis(next)
   return presetDelta(reinterpreted ? null : prev, next)
-}
-
-/** 变化量里只留字体那几项（「按期刊调整」里要按角色铺到画布上的只有它） */
-function fontsOnly(delta: StylePreset): StylePreset {
-  const element: StylePreset['element'] = {}
-  for (const [role, props] of Object.entries(delta.element)) {
-    if (props.fontfamily !== undefined) element[role] = { fontfamily: props.fontfamily }
-  }
-  return { name: delta.name, element, ...(delta.pt_basis ? { pt_basis: delta.pt_basis } : {}) }
 }
 
 /** 一份（变化量）预设落到这些面板 / 这张画布上，只留真会变的部分 */
@@ -272,55 +262,6 @@ const styleWith = (id: string, snapshot: Record<string, unknown>, owned: OwnedMa
   snapshot: structuredClone(snapshot),
   ...(owned ? { owned } : {}),
 })
-
-/* ---------------------- 逐处写入（「按期刊调整」） ---------------------- */
-
-/** 样式之外、逐个元素 / 逐条标注要写的值（脚本坐标系） */
-export interface CanvasWrite {
-  patches: { panel: string; gid: string; prop: string; value: unknown }[]
-  texts: { id: string; sizePt: number }[]
-}
-
-/** 把逐处写入并进样式计划（同一个 (gid, prop) 以逐处的为准），之后登记、写入、重渲染都走同一条路 */
-function withCanvasWrite(plan: StylePlan, doc: FigureDocument, write: CanvasWrite | undefined): StylePlan {
-  if (!write?.patches.length) return plan
-  const panels = plan.panels.map((p) => ({ ...p, patches: [...p.patches] }))
-  for (const { panel, gid, prop, value } of write.patches) {
-    let entry = panels.find((p) => p.panel.id === panel)
-    if (!entry) {
-      const object = doc.objects.find((o): o is PanelObject => o.id === panel && o.type === 'panel')
-      if (!object) continue
-      entry = { panel: object, patches: [], overwrites: 0, unmappable: [], unmappableEls: [] }
-      panels.push(entry)
-    }
-    entry.patches = [...entry.patches.filter((p) => p.gid !== gid || p.prop !== prop), { gid, prop, value }]
-  }
-  return { ...plan, panels }
-}
-
-function writeTextSizes(d: FigureDocument, write: CanvasWrite | undefined) {
-  for (const { id, sizePt } of write?.texts ?? []) {
-    const o = d.objects.find((x) => x.id === id)
-    if (o?.type === 'text') writeCanvasText(o, 'sizePt', sizePt)
-  }
-}
-
-/** 只写画布、不动任何样式：一次 commit。画布跟随着样式时写下的 override 登记成样式写的（§十三） */
-export function commitCanvasWrite(label: UiMessage, write: CanvasWrite): void {
-  const doc = docNow()
-  const plan = withCanvasWrite({ panels: [], unrendered: [], annotationIds: [], subLabelIds: [] }, doc, write)
-  const following = !!canvasStyle(doc)
-  const owned = following ? nextOwned(doc, ownedWrites(doc, plan)) : undefined
-  commitWith(
-    label,
-    (d) => {
-      writeStylePlan(d, plan, { name: '', element: {} })
-      writeTextSizes(d, write)
-      if (following) setOwned(d, owned)
-    },
-    plan,
-  )
-}
 
 /* ------------------------------- 代次 -------------------------------------- */
 
@@ -649,13 +590,13 @@ function commitWith(
  * 当前画布绑定一套样式，并**立刻**把整份样式对齐到这张画布上（一次 commit）。
  * `null` = 不跟随样式：只解绑，图保持此刻的样子。
  */
-export function bindCanvasStyle(recordId: string | null, write?: () => CanvasWrite): void {
+export function bindCanvasStyle(recordId: string | null): void {
   // **明确的绑定也进库写队列**（排在已经在飞的写入后面）：绑定的意思是「以库里此刻那一份为准」，
   // 而一次还在飞的存库会在稍后改写库——先绑、后被改写的话，画布与库就分叉了。串进队列后，
   // 绑定读到的永远是前面所有写入落定之后的库，从结构上没有「在飞时改绑」这回事。
   // 队列空着时当场绑（界面上立刻看到结果）
   if (styleWork.inflight === 0) {
-    bindNow(recordId, write?.())
+    bindNow(recordId)
     return
   }
   const origin = generation()
@@ -663,7 +604,7 @@ export function bindCanvasStyle(recordId: string | null, write?: () => CanvasWri
   void enqueue(async () => {
     if (recordId) queuedBinds.delete(recordId)
     if (generation() === origin) {
-      bindNow(recordId, write?.())
+      bindNow(recordId)
       return
     }
     // 排队期间换了画布 / 文档 / 项目：发起的那张画布已经不在前台，绑不上它（文档写入只有激活画布
@@ -675,7 +616,7 @@ export function bindCanvasStyle(recordId: string | null, write?: () => CanvasWri
 /** 排在队列里、还没执行的绑定要绑的样式 id：前面的任务别把它们当成「没人要」删掉 */
 const queuedBinds = new Set<string>()
 
-function bindNow(recordId: string | null, write?: CanvasWrite): void {
+function bindNow(recordId: string | null): void {
   const doc = docNow()
   // 先认出要绑的那一条：排队期间它可能被删了。绑不上就**什么都不动**，并说出来（Codex #547 P1）
   if (recordId !== null && !recordOf(recordId)) {
@@ -698,7 +639,7 @@ function bindNow(recordId: string | null, write?: CanvasWrite): void {
   const data = rec.data as unknown as StyleProfileData
   const preset: StylePreset = { ...profileToDraft(rec), name: profileName(rec) }
   const delta = presetDelta(null, data)
-  const plan = withCanvasWrite(changesFor(delta, panelsOf(doc), doc, true), doc, write)
+  const plan = changesFor(delta, panelsOf(doc), doc, true)
   // 已经跟随着这一条、快照与库一样、图也都已经合样式（再点一次「用于当前画布」）：什么都不写——
   // 否则一次内容相同的快照赋值也会产生一条历史、把文档标脏（Codex #547 P2）。已脱离的要写：
   // 重新选一次就是恢复跟随
@@ -715,7 +656,6 @@ function bindNow(recordId: string | null, write?: CanvasWrite): void {
     (d) => {
       d.style = styleWith(rec.id, rec.data, owned)
       writeStylePlan(d, plan, { ...delta, name: preset.name })
-      writeTextSizes(d, write)
     },
     plan,
   )
@@ -762,12 +702,7 @@ export function editBoundStyle(edit: StyleEdit): Promise<boolean> {
  * 同上，一次改好几项（「按期刊调整」）：存库一次、画布一次 commit、撤销一步。`label` 换掉历史里的
  * 「改样式」那句（给出这次是按哪本期刊调的）。
  */
-export function editBoundStyleAll(
-  edits: StyleEdit[],
-  label?: (name: string) => UiMessage,
-  /** 「按期刊调整」：画布上只写这些逐处的值；样式里改了的字号 / 标注字号只进样式，不按角色铺到画布上 */
-  write?: () => CanvasWrite,
-): Promise<boolean> {
+export function editBoundStyleAll(edits: StyleEdit[], label?: (name: string) => UiMessage): Promise<boolean> {
   const origin = generation()
   // 发起时绑的是哪一条：排队期间用户改绑了别的，这一笔不能落到那一条上（Codex #547 P1）。
   // 排在前面的、我们自己的任务把内置样式复制成副本并改绑时记了 `redirects`，顺着它走
@@ -784,7 +719,6 @@ export function editBoundStyleAll(
       return false
     }
     const before = resolvedStyle(binding)
-    let extra = write?.()
     const next = edits.reduce(withEdit, before)
     const api = useProfileStore.getState()
     const rec = recordOf(binding.id)
@@ -825,7 +759,7 @@ export function editBoundStyleAll(
               label: msg('stylePanel.retry', undefined, 'workspace'),
               run: () => {
                 useUiStore.getState().clearStatusOwnedBy(STYLE_SAVE_FAILED_OWNER)
-                if (generation() === origin && canvasStyle()?.id === binding.id) void editBoundStyleAll(edits, label, write)
+                if (generation() === origin && canvasStyle()?.id === binding.id) void editBoundStyleAll(edits, label)
               },
             },
           },
@@ -845,16 +779,13 @@ export function editBoundStyleAll(
       return false
     }
     const doc = docNow()
-    // 逐处写入在上面存库的这段时间里可能已经过时（用户改了某个元素）：按此刻的文档重新量一遍，
-    // 不拿发起时算好的值覆盖用户刚改的（M-19）
-    if (write) extra = write()
     const name = profileName(stored)
     const data = stored.data as unknown as StyleProfileData
     // 升级了口径（旧样式第一次被编辑）：状态栏说一句；变化量的起点是画布快照（`deltaFrom`）
     const upgraded = isLegacyBasis(before)
     const current = canvasStyle()!
     const delta = deltaFrom(current.snapshot as unknown as StyleProfileData, data)
-    const plan = withCanvasWrite(changesFor(extra ? fontsOnly(delta) : delta, panelsOf(doc), doc, true, true), doc, extra)
+    const plan = changesFor(delta, panelsOf(doc), doc, true, true)
     const missing = missingNow(doc)
     const owned = nextOwned(doc, ownedWrites(doc, plan))
     // 这一笔要把画布改绑到副本上（复制内置 / 「库里没有这一条、按快照新建」两条路，Codex #547 P1）：
@@ -871,7 +802,6 @@ export function editBoundStyleAll(
           d.style = styleWith(stored.id, stored.data, owned)
           // 写的是**变化量**：标注只改了字号时，不把颜色 / 字体一起重新套一遍（Codex #547 P1）
           writeStylePlan(d, plan, { ...delta, name })
-          writeTextSizes(d, extra)
         },
         plan,
         detachOnUndo,

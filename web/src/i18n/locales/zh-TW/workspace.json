@@ -1033,7 +1033,7 @@
     "journalMismatch": "可依據 {{journal}} 的記錄調整：{{count}} 項",
     "journalAdjust": "依記錄調整",
     "journalAnnotation": "畫布文字",
-    "journalAdjusted": "已參考 {{journal}} 的記錄調整。您可以復原此動作。",
+    "journalAdjusted": "已參考 {{journal}} 的記錄調整樣式。您可以復原此動作。",
     "journalRetry": "再試一次",
     "journalProp": {
       "fontsize": "字型大小",

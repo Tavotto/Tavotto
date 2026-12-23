@@ -306,39 +306,3 @@ it('looks (c-109fbfd9e3): inside-legend corners are distinct sketches; a concept
   expect([...tri.querySelectorAll('[data-answer-look]')].map((e) => e.getAttribute('data-answer-look'))).toEqual(['err-bar', 'err-band', 'err-points'])
   expect([...tri.querySelectorAll('figcaption')].map((e) => e.textContent)).toEqual([t('ai:changePlan.answer.sketch.errBar'), t('ai:changePlan.answer.sketch.errBand'), t('ai:changePlan.answer.sketch.errPoints')])
 })
-
-it('option thumbnails (c-9ae105af32): rows with a preview show the figure thumbnail; picking one hands over the option reference, rows without changes just say', () => {
-  const onSay = vi.fn()
-  act(() =>
-    root.render(
-      <TooltipProvider>
-        <AnswerBlocks
-          answer={{
-            lead: '左上角空着。',
-            main: {
-              kind: 'options',
-              items: [
-                { title: '图内左上', detail: '', say: '图例移到左上角', preview: '/api/change-plans/p1/option-1.png', changes: [{ gid: 'lg', prop: 'loc', value: 'upper left' }], box: [0.1, 0.2, 0.3, 0.1], aspect: 1.5 },
-                { title: '图外右侧', detail: '', say: '图例移到图外右侧', preview: '/api/change-plans/p1/option-2.png' },
-              ],
-            },
-          }}
-          onSay={onSay}
-          interactive
-          planId="p1"
-          imageSrc={(p) => `http://x${p}`}
-        />
-      </TooltipProvider>,
-    ),
-  )
-  const thumbs = [...host.querySelectorAll('[data-answer-thumb] img')].map((e) => e.getAttribute('src'))
-  expect(thumbs).toEqual(['http://x/api/change-plans/p1/option-1.png', 'http://x/api/change-plans/p1/option-2.png'])
-  const box = host.querySelector<HTMLElement>('[data-answer-thumb-box]')!
-  expect([box.style.left, box.style.top, box.style.width, box.style.height]).toEqual(['10%', '20%', '30%', '10%'])
-  expect(host.querySelectorAll('[data-answer-thumb-box]').length).toBe(1)
-  const rows = host.querySelectorAll('[data-answer-option]')
-  click(rows[0])
-  expect(onSay).toHaveBeenLastCalledWith('图例移到左上角', { plan_id: 'p1', index: 0 })
-  click(rows[1])
-  expect(onSay).toHaveBeenLastCalledWith('图例移到图外右侧')
-})

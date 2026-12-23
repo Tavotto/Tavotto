@@ -5,14 +5,11 @@
 - 要改什么：`lib/journalStyle`（`journal_targets` / `journal_edits`）、取数 `store/journalStyle.observe`、
   本机画得出的字体 `figureFamilyOptions`（`renderable_families`）；
 - 页面 pt 换算：`lib/stylePresets` 的透镜（`to_page` / `to_script`）；
-- 怎么落到画布：字号 / 线宽逐处写；字体按角色（`planStyle` / `effectiveChanges` 的字体部分）；`store/styleBinding`
-  的写入与 `style.owned` 登记、`store/actions.writeStylePlan`。
+- 怎么落到画布：`lib/stylePresets.planStyle` / `effectiveChanges`、`store/styleBinding` 的绑定写入与
+  `style.owned` 登记、`store/actions.writeStylePlan`。
 
-**只改不合要求的**（Desk 卡 c-485b067c20）：字号 / 线宽逐个元素判页面上的值，不合的改到最近的界限，合要求的不动；
-样式只改它自己写着且出界的值与字体。
-
-**与桌面唯一的差别**（维护者 Desk 卡 c-ec90c64989，方案 C）：样式内容要变、画布又跟随着一套样式时，桌面原地改那套样式；
-这里**新建一套专用样式**再绑定，不改任何已有样式。样式内容不用变时两侧都只写画布。
+**与桌面唯一的差别**（维护者 Desk 卡 c-ec90c64989，方案 C）：画布已经跟随一套样式时，桌面原地改那套样式；
+这里**总是新建一套专用样式**再绑定，不改任何已有样式。新样式的内容 = 桌面原地改出来的那一份。
 
 先出方案（`preview`，只读），用户同意后 `apply`：同一份计算、核 `base_revision` 与 `echo_digest`，建样式 → 写排版；
 写排版失败就删掉刚建的样式。撤销走 `layoutannotate.undo`：还原排版后由 `stylerelease.release_style` 删掉那套样式（改过 / 别处在用则保留）。
@@ -30,7 +27,7 @@ from collections.abc import Callable
 from decimal import ROUND_HALF_UP, Decimal
 from pathlib import Path
 
-from . import doclock, layoutannotate as la, layoutexport, profilestore
+from . import doclock, layoutannotate as la, layoutexport, profiles, profilestore
 
 __all__ = ["AdjustError", "apply", "preview"]
 
@@ -86,6 +83,9 @@ PAGE_PT_PROPS = frozenset(
 )
 
 GENERIC_FAMILIES = ("serif", "sans-serif", "monospace")
+CANVAS_TEXT_FAMILIES = GENERIC_FAMILIES
+CANVAS_TEXT_DEFAULT_FAMILY = "serif"
+PALETTE_PROP = {"line": "color", "scatter": "facecolor", "bar_series": "facecolor"}
 
 #: `manifest_of(子图对象) -> (manifest, None) | (None, 原因码)`：带这张子图现有 override 渲出来的那份
 ManifestOf = Callable[[dict], tuple[dict | None, str | None]]
@@ -257,101 +257,88 @@ def journal_targets(binding: dict | None) -> dict | None:
     return t
 
 
-def _bound_of(v, lo, hi):
-    """出界的值该改到哪个界限；在界内 = None。"""
-    if lo is not None and v < lo - 1e-6:
-        return _round2(lo)
-    if hi is not None and v > hi + 1e-6:
-        return _round2(hi)
-    return None
+def _mode(values: list):
+    if not values:
+        return None
+    count: dict = {}
+    for v in values:
+        count[v] = count.get(v, 0) + 1
+    best = values[0]
+    for v in values:
+        if count[v] > count[best]:
+            best = v
+    return best
+
+
+def _nums(xs) -> list:
+    return [x for x in xs or [] if _number(x)]
+
+
+def _size_edit(style_value, seen: list, lo, hi) -> tuple | None:
+    """`(from, to)`；不用改 = None。样式值优先，没有就取图上最常见的；有任一值出界才改。"""
+    own = style_value if _number(style_value) else None
+    values = [own] if own is not None else seen
+    cur = own if own is not None else _mode(seen)
+    if cur is None:
+        return None
+
+    def out_of_range(v) -> bool:
+        return (lo is not None and v < lo - 1e-6) or (hi is not None and v > hi + 1e-6)
+
+    if not any(out_of_range(v) for v in values):
+        return None
+    to = cur
+    if lo is not None and to < lo:
+        to = lo
+    if hi is not None and to > hi:
+        to = hi
+    start = cur if to != cur else next(v for v in values if out_of_range(v))
+    return _round2(start), _round2(to)
 
 
 def journal_edits(
     style: dict | None,
-    elements: list[dict],
-    texts: list[dict],
+    observed: dict,
+    annotation_sizes: list,
     renderable: list[str],
     t: dict | None,
-) -> dict:
-    """`journalStyle.journalStyleEdits`：`{edits, styleWrites, patches, texts, kept}`。
-
-    `elements`：`{panel, gid, role, prop, value（脚本值）, scale, protected}`。"""
-    out: dict = {"edits": [], "styleWrites": [], "patches": [], "texts": [], "kept": []}
+) -> list[dict]:
     if not t:
-        return out
+        return []
+    out: list[dict] = []
     el = (style or {}).get("element") or {}
 
     def own_of(role: str, prop: str):
         return (el.get(role) or {}).get(prop)
 
-    def sizes(role: str, prop: str, lo, hi, positive_only: bool) -> None:
-        entries: dict = {}
+    def seen_of(role: str, prop: str) -> list:
+        return (observed.get(role) or {}).get(prop) or []
 
-        def note(to, start) -> None:
-            if to in entries:
-                return
-            entries[to] = {
-                "kind": "element",
-                "role": role,
-                "prop": prop,
-                "value": to,
-                "from": _round2(start),
-            }
-
-        for e in elements:
-            if e["role"] != role or e["prop"] != prop:
-                continue
-            value = e["value"]
-            if not _number(value) or (positive_only and value <= 0):
-                continue
-            page = to_page(prop, value, e["scale"])
-            to = _bound_of(page, lo, hi)
-            if to is None:
-                continue
-            script = to_script(prop, to, e["scale"])
-            # 两位小数的换算回来已经是此刻的值：再写一次什么都不变
-            if _same_reading(value, script):
-                continue
-            if e["protected"]:
-                out["kept"].append({"panel": e["panel"], "gid": e["gid"], "prop": prop})
-                continue
-            out["patches"].append(
-                {"panel": e["panel"], "gid": e["gid"], "prop": prop, "value": script}
-            )
-            note(to, page)
-        own = own_of(role, prop)
-        if _number(own) and not (positive_only and own <= 0):
-            to = _bound_of(own, lo, hi)
-            if to is not None:
-                out["styleWrites"].append(
-                    {"kind": "element", "role": role, "prop": prop, "value": to}
-                )
-                note(to, own)
-        out["edits"] += entries.values()
+    def element(role: str, prop: str, value, start) -> None:
+        out.append({"kind": "element", "role": role, "prop": prop, "value": value, "from": start})
 
     if t["minPt"] is not None or t["maxPt"] is not None:
         for role, prop in FONT_SIZE_SLOTS:
-            sizes(role, prop, t["minPt"], t["maxPt"], False)
-        # 画布标注只抬下限
+            e = _size_edit(own_of(role, prop), _nums(seen_of(role, prop)), t["minPt"], t["maxPt"])
+            if e:
+                element(role, prop, e[1], e[0])
         if t["minPt"] is not None:
-            to, start = _round2(t["minPt"]), None
-            for text in texts:
-                if _bound_of(text["sizePt"], t["minPt"], None) is None:
-                    continue
-                out["texts"].append({"id": text["id"], "sizePt": to})
-                start = text["sizePt"] if start is None else start
-            own = ((style or {}).get("annotation") or {}).get("sizePt")
-            if _number(own) and _bound_of(own, t["minPt"], None) is not None:
-                out["styleWrites"].append({"kind": "annotation", "prop": "sizePt", "value": to})
-                start = own if start is None else start
-            if start is not None:
-                out["edits"].append(
-                    {"kind": "annotation", "prop": "sizePt", "value": to, "from": _round2(start)}
-                )
+            annotation = (style or {}).get("annotation") or {}
+            e = _size_edit(annotation.get("sizePt"), annotation_sizes, t["minPt"], None)
+            if e:
+                out.append({"kind": "annotation", "prop": "sizePt", "value": e[1], "from": e[0]})
 
     if t["minLinePt"] is not None:
         for role, prop in LINE_WIDTH_SLOTS:
-            sizes(role, prop, t["minLinePt"], None, True)
+            values = _nums(seen_of(role, prop))
+            own = own_of(role, prop)
+            own_value = own if _number(own) and own > 0 else None
+            # 0 宽 = 有意藏起来的线：按角色整体写会把它抬成看得见的
+            if own_value is None and any(v == 0 for v in values):
+                continue
+            e = _size_edit(own_value, [v for v in values if v > 0], t["minLinePt"], None)
+            if e:
+                element(role, prop, e[1], e[0])
 
     if t["latin"]:
         accepted = {x.lower() for x in t["latin"]}
@@ -360,31 +347,12 @@ def journal_edits(
         if pick:
             for role in FONT_FAMILY_ROLES:
                 own = own_of(role, "fontfamily")
-                raw = (
-                    [own]
-                    if own is not None
-                    else [
-                        e["value"]
-                        for e in elements
-                        if e["role"] == role and e["prop"] == "fontfamily"
-                    ]
-                )
+                raw = [own] if own is not None else seen_of(role, "fontfamily")
                 known = [n for n in map(_family_name, raw) if n]
                 if not known or all(n.lower() in accepted for n in known):
                     continue
                 start = next(n for n in known if n.lower() not in accepted)
-                out["styleWrites"].append(
-                    {"kind": "element", "role": role, "prop": "fontfamily", "value": pick}
-                )
-                out["edits"].append(
-                    {
-                        "kind": "element",
-                        "role": role,
-                        "prop": "fontfamily",
-                        "value": pick,
-                        "from": start,
-                    }
-                )
+                element(role, "fontfamily", pick, start)
     return out
 
 
@@ -414,61 +382,30 @@ def _field(el: dict, prop: str) -> dict | None:
     return next((f for f in el.get("editable") or [] if f.get("prop") == prop), None)
 
 
-def observe(canvas: dict, manifests: dict, style: dict | None) -> list[dict]:
-    """图上看到的元素（`journalStyle.observe`）。`style`：画布跟随的样式内容（没跟随 = None）。"""
+def observe(canvas: dict, manifests: dict) -> dict:
+    """图上看到的值：role → prop → 各元素的值（数字是页面 pt）。`manifests`：子图对象 id → manifest。"""
     slots = [*FONT_SIZE_SLOTS, *LINE_WIDTH_SLOTS, *((r, "fontfamily") for r in FONT_FAMILY_ROLES)]
-    binding = canvas.get("style")
-    following = isinstance(binding, dict) and not binding.get("detached")
-    out: list[dict] = []
+    out: dict = {}
     for panel in _objects(canvas, "panel"):
         manifest = manifests.get(panel.get("id"))
         if panel.get("hidden") or not manifest:
             continue
         scale = layoutexport.panel_scale(panel)
-        overrides = panel.get("overrides") or []
-
-        def push(gid, role, prop, value, *, panel=panel, scale=scale, overrides=overrides):
-            out.append(
-                {
-                    "panel": panel.get("id"),
-                    "gid": gid,
-                    "role": role,
-                    "prop": prop,
-                    "value": value,
-                    "scale": scale,
-                    "protected": following
-                    and _effective(overrides, gid, prop) >= 0
-                    and _owned_live(binding, panel, gid, prop) is None,
-                }
-            )
-
-        elements = manifest.get("elements") or []
-        legend_without_size = False
-        for el in elements:
-            if el.get("role") == "legend" and _field(el, "fontsize") is None:
-                legend_without_size = True
+        for el in manifest.get("elements") or []:
             for role, prop in slots:
                 if el.get("role") != role:
                     continue
                 f = _field(el, prop)
-                if f is not None and f.get("value") is not None:
-                    push(el.get("gid"), role, prop, f["value"])
-        # 样式写了图例字号时，没有字号字段的图例看它的图例项（与样式的落点一致）
-        if (
-            legend_without_size
-            and (((style or {}).get("element") or {}).get("legend") or {}).get("fontsize")
-            is not None
-        ):
-            for el in elements:
-                f = _field(el, "fontsize") if el.get("role") == "legend_text" else None
-                if f is not None and f.get("value") is not None:
-                    push(el.get("gid"), "legend", "fontsize", f["value"])
+                if f is None or f.get("value") is None:
+                    continue
+                value = f["value"] if prop == "fontfamily" else to_page(prop, f["value"], scale)
+                out.setdefault(role, {}).setdefault(prop, []).append(value)
     return out
 
 
-def journal_texts(canvas: dict) -> list[dict]:
+def annotation_sizes(canvas: dict) -> list:
     return [
-        {"id": o.get("id"), "sizePt": o.get("sizePt")}
+        o.get("sizePt")
         for o in _objects(canvas, "text")
         if not o.get("hidden") and not _is_sub_label(o) and _number(o.get("sizePt"))
     ]
@@ -477,14 +414,15 @@ def journal_texts(canvas: dict) -> list[dict]:
 # ------------------------------------------------------------------ 新样式的内容
 
 
-def _font_style_data(writes: list[dict]) -> dict | None:
-    """没跟随样式时新建的那套：只含字体（字号 / 线宽逐个元素写，不进样式）。"""
-    element = {
-        e["role"]: {"fontfamily": e["value"]}
-        for e in writes
-        if e["kind"] == "element" and e["prop"] == "fontfamily"
-    }
-    return {"element": element, "pt_basis": "page"} if element else None
+def _style_data(edits: list[dict]) -> dict:
+    """没跟随样式时：一份只含这些改动的样式（`journalStyle.styleData`）。"""
+    data: dict = {"element": {}, "pt_basis": "page"}
+    for e in edits:
+        if e["kind"] == "element":
+            data["element"].setdefault(e["role"], {})[e["prop"]] = e["value"]
+        else:
+            data.setdefault("annotation", {})["sizePt"] = e["value"]
+    return data
 
 
 def _with_edit(data: dict, e: dict) -> dict:
@@ -505,18 +443,36 @@ def _with_edit(data: dict, e: dict) -> dict:
     return nxt
 
 
-def font_delta(prev: dict | None, nxt: dict) -> dict:
-    """样式里要按角色铺到画布上的只有字体：`role → 值`，相对 `prev` 变了的那些（`presetDelta` 的字体部分）。"""
-    before = (prev or {}).get("element") or {}
-    out: dict = {}
+def preset_delta(prev: dict | None, nxt: dict) -> dict:
+    """`stylePresets.presetDelta`：两份样式内容之间变了的那部分。"""
+
+    def same(a, b) -> bool:
+        return _canonical(a) == _canonical(b)
+
+    out: dict = {"element": {}}
+    before = prev or {}
     for role, props in (nxt.get("element") or {}).items():
-        if "fontfamily" not in props:
-            continue
-        old = before.get(role) or {}
-        if prev is not None and "fontfamily" in old:
-            if _canonical(old["fontfamily"]) == _canonical(props["fontfamily"]):
+        old = (before.get("element") or {}).get(role) or {}
+        for prop, value in props.items():
+            if prev is not None and prop in old and same(old[prop], value):
                 continue
-        out[role] = props["fontfamily"]
+            out["element"].setdefault(role, {})[prop] = value
+    if nxt.get("palette") and (prev is None or not same(before.get("palette"), nxt["palette"])):
+        out["palette"] = nxt["palette"]
+    for key in ("annotation", "subLabel"):
+        new = nxt.get(key)
+        if not new:
+            continue
+        old = before.get(key) or {}
+        d = {k: v for k, v in new.items() if prev is None or k not in old or not same(old[k], v)}
+        if d:
+            out[key] = d
+    if nxt.get("page") and (prev is None or not same(before.get("page"), nxt["page"])):
+        out["page"] = nxt["page"]
+    if nxt.get("background") and (prev is None or before.get("background") != nxt["background"]):
+        out["background"] = nxt["background"]
+    if nxt.get("pt_basis") == "page":
+        out["pt_basis"] = "page"
     return out
 
 
@@ -530,52 +486,115 @@ def _effective(overrides: list, gid: str, prop: str) -> int:
     return -1
 
 
-def _plan_panel(fonts: dict, manifest: dict) -> tuple:
-    """一张图上字体要写的 `(patches, unmappable)`（`planStyle` 的字体部分）。"""
+def _bar_groups(el: dict, has) -> list[list[str]] | None:
+    groups = el.get("palette_groups")
+    if el.get("role") != "bar_series" or not groups:
+        return None
+    out: dict[int, list[str]] = {}
+    for k, g in enumerate(groups):
+        gid = f"{el.get('gid')}.bar_{k}"
+        if g >= 0 and has(gid, "facecolor"):
+            out.setdefault(g, []).append(gid)
+    return [out[g] for g in sorted(out)] or None
+
+
+def _plan_panel(preset: dict, panel: dict, manifest: dict, *, color_keys: bool) -> tuple:
+    """一张图上样式要写的 `(patches, unmappable)`（`planStyle` 的单面板部分）。"""
     patches: list[dict] = []
     unmappable: list[dict] = []
+    scale = layoutexport.panel_scale(panel) if preset.get("pt_basis") == "page" else 1.0
     elements = manifest.get("elements") or []
+    legend_texts: set = set()
 
-    def cannot(el: dict, reason: str) -> None:
+    def patch(gid: str, prop: str, value) -> None:
+        patches.append({"gid": gid, "prop": prop, "value": value})
+
+    def cannot(el: dict, prop: str, reason: str) -> None:
         unmappable.append(
-            {
-                "gid": el.get("gid"),
-                "element": el.get("label"),
-                "prop": "fontfamily",
-                "reason": reason,
-            }
+            {"gid": el.get("gid"), "element": el.get("label"), "prop": prop, "reason": reason}
         )
 
-    for role, value in fonts.items():
+    for role, props in (preset.get("element") or {}).items():
         for el in [e for e in elements if e.get("role") == role]:
-            field = _field(el, "fontfamily")
-            if field is None:
-                cannot(el, "no_such_property")
-                continue
-            written = value
-            if field.get("installed_family"):
-                choice = _font_choice(value)
-                if choice:
-                    primary = choice["primary"]
-                    written = primary[0] if isinstance(primary, list) and primary else primary
-                elif isinstance(value, list):
-                    written = value[0] if value else None
-                if not isinstance(written, str) or not written:
-                    cannot(el, "value_not_supported")
+            for prop, value in props.items():
+                field = _field(el, prop)
+                if field is None and role == "legend" and prop == "fontsize" and _number(value):
+                    texts = [
+                        e
+                        for e in elements
+                        if e.get("role") == "legend_text" and _field(e, "fontsize")
+                    ]
+                    if texts:
+                        for text in texts:
+                            if text["gid"] not in legend_texts:
+                                legend_texts.add(text["gid"])
+                                patch(text["gid"], prop, to_script(prop, value, scale))
+                        continue
+                if field is None:
+                    cannot(el, prop, "no_such_property")
                     continue
-            elif (
-                field.get("strict_options")
-                and (not isinstance(value, str) or value not in (field.get("options") or []))
-            ) or (_font_choice(value) and not field.get("font_fallback_selection")):
-                cannot(el, "value_not_supported")
-                continue
-            patches.append({"gid": el["gid"], "prop": "fontfamily", "value": written})
+                named = prop == "fontfamily" and bool(field.get("installed_family"))
+                written = value
+                if named:
+                    choice = _font_choice(value)
+                    if choice:
+                        primary = choice["primary"]
+                        written = primary[0] if isinstance(primary, list) and primary else primary
+                    elif isinstance(value, list):
+                        written = value[0] if value else None
+                    if not isinstance(written, str) or not written:
+                        cannot(el, prop, "value_not_supported")
+                        continue
+                else:
+                    if field.get("strict_options") and (
+                        not isinstance(value, str) or value not in (field.get("options") or [])
+                    ):
+                        cannot(el, prop, "value_not_supported")
+                        continue
+                    if (
+                        prop == "fontfamily"
+                        and _font_choice(value)
+                        and not field.get("font_fallback_selection")
+                    ):
+                        cannot(el, prop, "value_not_supported")
+                        continue
+                patch(el["gid"], prop, to_script(prop, written, scale))
 
-    if fonts.get("legend_text") is not None:
+    if ((preset.get("element") or {}).get("legend_text") or {}).get("fontfamily") is not None:
         for el in elements:
             title = (_field(el, "title") or {}).get("value") if el.get("role") == "legend" else None
             if isinstance(title, str) and title.strip():
-                cannot(el, "legend_title_font")
+                unmappable.append(
+                    {
+                        "gid": el.get("gid"),
+                        "element": el.get("label"),
+                        "prop": "fontfamily",
+                        "reason": "legend_title_font",
+                    }
+                )
+
+    palette = preset.get("palette")
+    if palette and not color_keys:
+        i = 0
+        editable = {e.get("gid"): e for e in elements}
+
+        def has(gid: str, prop: str) -> bool:
+            return gid in editable and _field(editable[gid], prop) is not None
+
+        for el in elements:
+            prop = PALETTE_PROP.get(el.get("role"))
+            if not prop or not _field(el, prop) or el.get("palette_series") is False:
+                continue
+            overridden = _effective(panel.get("overrides") or [], el["gid"], prop) >= 0
+            bars = None if overridden else _bar_groups(el, has)
+            if bars:
+                for gids in bars:
+                    for gid in gids:
+                        patch(gid, prop, palette[i % len(palette)])
+                    i += 1
+                continue
+            patch(el["gid"], prop, palette[i % len(palette)])
+            i += 1
     return patches, unmappable
 
 
@@ -587,6 +606,24 @@ def _current(panel: dict, manifest: dict, gid: str, prop: str):
         return overrides[i].get("value")
     el = next((e for e in manifest.get("elements") or [] if e.get("gid") == gid), None)
     return (_field(el, prop) or {}).get("value") if el else None
+
+
+def _text_matches(o: dict, entry: dict) -> bool:
+    if entry.get("sizePt") is not None and not _same_reading(o.get("sizePt"), entry["sizePt"]):
+        return False
+    if entry.get("bold") is not None and bool(o.get("bold")) != entry["bold"]:
+        return False
+    if entry.get("italic") is not None and bool(o.get("italic")) != entry["italic"]:
+        return False
+    if entry.get("color") is not None and (o.get("color") or "").lower() != entry["color"].lower():
+        return False
+    if entry.get("fontFamily") is not None:
+        family = o.get("fontFamily")
+        if family not in CANVAS_TEXT_FAMILIES:
+            family = CANVAS_TEXT_DEFAULT_FAMILY
+        if family != entry["fontFamily"]:
+            return False
+    return True
 
 
 def _owned_live(style: dict | None, panel: dict, gid: str, prop: str) -> dict | None:
@@ -602,15 +639,17 @@ def _owned_live(style: dict | None, panel: dict, gid: str, prop: str) -> dict | 
     return entry
 
 
-def style_plan(canvas: dict, manifests: dict, fonts: dict, *, keep_user_owned: bool) -> dict:
-    """`changesFor(字体变化量, …)`：落到这张画布上，只留真会变的部分。"""
+def style_plan(canvas: dict, manifests: dict, delta: dict, *, keep_user_owned: bool) -> dict:
+    """`changesFor(delta, …)`：这份变化量落到这张画布上，只留真会变的部分。"""
     style = canvas.get("style")
     panels, unmappable, kept = [], [], []
     for panel in _script_panels(canvas):
         manifest = manifests.get(panel.get("id"))
         if not manifest:
             continue
-        patches, missed = _plan_panel(fonts, manifest)
+        patches, missed = _plan_panel(
+            delta, panel, manifest, color_keys=bool(canvas.get("colorKeys"))
+        )
         unmappable += [{"panel_id": panel.get("id"), **m} for m in missed]
         patches = [
             p
@@ -641,9 +680,27 @@ def style_plan(canvas: dict, manifests: dict, fonts: dict, *, keep_user_owned: b
         if patches:
             panels.append({"panel_id": panel.get("id"), "patches": patches})
 
+    texts = []
+    for o in _objects(canvas, "text"):
+        key = "subLabel" if _is_sub_label(o) else "annotation"
+        entry = delta.get(key)
+        if entry and not _text_matches(o, entry):
+            texts.append({"id": o.get("id"), "set": entry})
+
+    page = delta.get("page")
+    current = canvas.get("page") or {}
+    if page and not (
+        abs(page["w"] - current.get("w", 0)) > 1e-6 or abs(page["h"] - current.get("h", 0)) > 1e-6
+    ):
+        page = None
+    background = delta.get("background")
+    if background and (current.get("bg") or "").lower() == background.lower():
+        background = None
     return {
         "panels": panels,
-        "texts": [],
+        "texts": texts,
+        "page": page,
+        "background": background,
         "unmappable": unmappable,
         "kept": kept,
     }
@@ -748,36 +805,64 @@ def _upsert(panel: dict, patches: list, manifest: dict | None) -> None:
     panel["overrides"] = overrides
 
 
-def write_adjust(
-    canvas: dict, manifests: dict, plan: dict, style_id: str | None, data: dict | None
-) -> None:
-    """把计划写进画布（原地改）：桌面那一次 commit。`data` 给了 = 画布改绑到 `style_id`。"""
-    binding = canvas.get("style")
-    following = isinstance(binding, dict) and not binding.get("detached")
-    # 写 override 之前量基线
-    owned = next_owned(canvas, manifests, plan) if data is not None or following else None
-    by_id = {o.get("id"): o for o in canvas.get("objects") or [] if isinstance(o, dict)}
-    if data is not None:
-        style: dict = {"id": style_id, "snapshot": copy.deepcopy(data)}
-        if owned:
-            style["owned"] = owned
-        canvas["style"] = style
-    elif following:
-        if owned:
-            binding["owned"] = owned
+def _write_text(o: dict, entry: dict) -> None:
+    """`typography.writeCanvasText` 里样式写得到的那几项。"""
+
+    def face() -> tuple:
+        return o.get("bold") is True, o.get("italic") is True
+
+    if entry.get("sizePt") is not None:
+        o["sizePt"] = entry["sizePt"]
+    for key in ("bold", "italic"):
+        if entry.get(key) is None:
+            continue
+        before = face()
+        if key == "bold":
+            o["bold"] = entry[key]
+        elif entry[key]:
+            o["italic"] = True
         else:
-            binding.pop("owned", None)
+            o.pop("italic", None)
+        if face() != before:
+            o.pop("sourceFont", None)
+    if entry.get("color") is not None:
+        o["color"] = entry["color"]
+    family = entry.get("fontFamily")
+    if family is not None:
+        source = o.get("sourceFont")
+        if isinstance(source, dict) and family == source.get("family"):
+            return
+        o.pop("sourceFont", None)
+        if family in CANVAS_TEXT_FAMILIES and family != CANVAS_TEXT_DEFAULT_FAMILY:
+            o["fontFamily"] = family
+        else:
+            o.pop("fontFamily", None)
+
+
+def write_style(canvas: dict, manifests: dict, plan: dict, style_id: str, data: dict) -> None:
+    """把绑定与计划写进画布（原地改）：`bindNow` 的那一次 commit。"""
+    owned = next_owned(canvas, manifests, plan)  # 写 override 之前量基线
+    by_id = {o.get("id"): o for o in canvas.get("objects") or [] if isinstance(o, dict)}
+    style: dict = {"id": style_id, "snapshot": copy.deepcopy(data)}
+    if owned:
+        style["owned"] = owned
+    canvas["style"] = style
     for item in plan["panels"]:
         _upsert(by_id[item["panel_id"]], item["patches"], manifests.get(item["panel_id"]))
     for item in plan["texts"]:
-        by_id[item["id"]]["sizePt"] = item["set"]["sizePt"]
+        _write_text(by_id[item["id"]], item["set"])
+    if plan["page"]:
+        page = canvas.setdefault("page", {})
+        for k in ("w", "h"):
+            page[k] = min(profiles.PAGE_MM_MAX, max(profiles.PAGE_MM_MIN, plan["page"][k]))
+    if plan["background"]:
+        canvas.setdefault("page", {})["bg"] = plan["background"]
 
 
 def compute(canvas: dict, manifests: dict, library_data: dict | None) -> dict | None:
     """纯计算：这张画布按期刊要调什么。`library_data` = 样式库里画布跟随那条的现值（没有 = None）。
 
-    回 `{journal, edits, following, data, plan, style_writes}`；期刊没写相关要求 = None。`edits` 空 = 都合要求。
-    `data` = None 表示样式不用动，只写画布。"""
+    回 `{journal, edits, data, delta, plan}`；没按期刊 / 期刊没写相关要求 = None。`edits` 空 = 都合要求。"""
     targets = journal_targets(canvas.get("profile"))
     if not targets:
         return None
@@ -787,61 +872,32 @@ def compute(canvas: dict, manifests: dict, library_data: dict | None) -> dict | 
     if following:
         current = library_data if library_data is not None else following.get("snapshot") or {}
     rendered = [manifests[k] for k in sorted(manifests) if manifests[k]]
-    found = journal_edits(
+    edits = journal_edits(
         current,
-        observe(canvas, manifests, current),
-        journal_texts(canvas),
+        observe(canvas, manifests),
+        annotation_sizes(canvas),
         renderable_families(rendered),
         targets,
     )
-    data, fonts = None, {}
-    if following and found["styleWrites"]:
+    out: dict = {"journal": targets["journal"], "edits": edits, "following": following is not None}
+    if not edits:
+        return out
+    if following:
         data = current
-        for e in found["styleWrites"]:
+        for e in edits:
             data = _with_edit(data, e)
-        data = profilestore._validate_data("style", data)  # noqa: SLF001 — 与存进库的那一份同一次清洗
+    else:
+        data = _style_data(edits)
+    data = profilestore._validate_data("style", data)  # noqa: SLF001 — 与存进库的那一份同一次清洗
+    if following:
         snapshot = following.get("snapshot") or {}
         reinterpreted = snapshot.get("pt_basis") != "page" and data.get("pt_basis") == "page"
-        fonts = font_delta(None if reinterpreted else snapshot, data)
-    elif not following:
-        data = _font_style_data(found["styleWrites"])
-        if data is not None:
-            data = profilestore._validate_data("style", data)  # noqa: SLF001
-            fonts = font_delta(None, data)
-    plan = style_plan(canvas, manifests, fonts, keep_user_owned=following is not None)
-
-    # 逐处写入并进计划（同一个 (gid, prop) 以逐处的为准）
-    panels = {item["panel_id"]: list(item["patches"]) for item in plan["panels"]}
-    for p in found["patches"]:
-        rest = [
-            x for x in panels.get(p["panel"], []) if (x["gid"], x["prop"]) != (p["gid"], p["prop"])
-        ]
-        panels[p["panel"]] = [*rest, {k: p[k] for k in ("gid", "prop", "value")}]
-    plan["panels"] = [{"panel_id": pid, "patches": v} for pid, v in panels.items()]
-    plan["texts"] += [{"id": t["id"], "set": {"sizePt": t["sizePt"]}} for t in found["texts"]]
-    labels = {
-        (pid, e.get("gid")): e.get("label")
-        for pid, m in manifests.items()
-        for e in (m or {}).get("elements") or []
-    }
-    plan["kept"] += [
-        {
-            "panel_id": k["panel"],
-            "gid": k["gid"],
-            "element": labels.get((k["panel"], k["gid"])),
-            "prop": k["prop"],
-            "reason": "hand_edited",
-        }
-        for k in found["kept"]
-    ]
-    return {
-        "journal": targets["journal"],
-        "edits": found["edits"],
-        "following": following is not None,
-        "style_writes": found["styleWrites"],
-        "data": data,
-        "plan": plan,
-    }
+        delta = preset_delta(None if reinterpreted else snapshot, data)
+    else:
+        delta = preset_delta(None, data)
+    out["data"], out["delta"] = data, delta
+    out["plan"] = style_plan(canvas, manifests, delta, keep_user_owned=following is not None)
+    return out
 
 
 # ------------------------------------------------------------------ 服务：预览 / 应用 / 撤销时删样式
@@ -914,8 +970,6 @@ def _build(project, layout: str, manifest_of: ManifestOf, canvas_id, base_revisi
     if not result or not result["edits"]:
         out["nothing_to_change"] = True
         out["reason"] = "journal_has_no_requirements" if result is None else "already_meets"
-        if result:
-            cannot += [{**figure(k["panel_id"]), **k} for k in result["plan"]["kept"]]
         return lay, canvas, manifests, None, out
 
     plan = result["plan"]
@@ -958,16 +1012,10 @@ def _build(project, layout: str, manifest_of: ManifestOf, canvas_id, base_revisi
         )
     ]
     cannot += [{**figure(m["panel_id"]), **m} for m in [*missed, *plan["kept"]]]
-    data = result["data"]
-    name = _style_name(result["journal"]) if data is not None else None
+    name = _style_name(result["journal"])
     out.update(
         {
-            **({"style_name": name} if name else {}),
-            "style_values": [
-                {k: e[k] for k in ("kind", "role", "prop", "value") if k in e}
-                for e in result["style_writes"]
-                if data is not None
-            ],
+            "style_name": name,
             "figures": figures,
             "canvas_texts": [
                 {
@@ -981,10 +1029,12 @@ def _build(project, layout: str, manifest_of: ManifestOf, canvas_id, base_revisi
                 for t in plan["texts"]
             ],
             "cannot_change": cannot,
-            "replaces_style_binding": result["following"] and data is not None,
+            "replaces_style_binding": result["following"],
+            **({"page_mm": plan["page"]} if plan["page"] else {}),
+            **({"background": plan["background"]} if plan["background"] else {}),
         }
     )
-    digest_source = [canvas.get("id"), name, data, plan]
+    digest_source = [canvas.get("id"), name, result["data"], plan]
     out["echo_digest"] = hashlib.sha256(_canonical(digest_source).encode("utf-8")).hexdigest()[:16]
     return lay, canvas, manifests, result, out
 
@@ -1010,44 +1060,36 @@ def apply(
     echo_digest: str,
     canvas_id: str | None = None,
 ) -> dict:
-    """重算、核 `echo_digest`，（样式内容要变时）建一套新样式，写进排版：一次写入、一个撤销副本；写不进就删掉刚建的样式。"""
+    """重算、核 `echo_digest`，建一套新样式并写进排版（一次写入、一个撤销副本）。写不进就删掉刚建的样式。"""
     lay, canvas, manifests, result, out = _build(
         project, layout, manifest_of, canvas_id, base_revision
     )
     if result is None or out.get("echo_digest") != echo_digest:
         raise AdjustError("echo_mismatch")
-    data = result["data"]
-    record = (
-        profilestore.create_profile("style", data, out["style_name"]) if data is not None else None
-    )
-
-    def mutate(target: dict) -> None:
-        write_adjust(
-            target,
-            manifests,
-            result["plan"],
-            record["id"] if record else None,
-            record["data"] if record else None,
-        )
-
+    record = profilestore.create_profile("style", result["data"], out["style_name"])
+    created = {"id": record["id"], "revision": record["revision"]}
     try:
         after, token = la.write_canvas(
             project,
             layout,
             lay,
             canvas.get("id"),
-            mutate,
-            undo_extra={"created_style": {"id": record["id"], "revision": record["revision"]}}
-            if record
-            else None,
+            lambda target: write_style(
+                target, manifests, result["plan"], record["id"], record["data"]
+            ),
+            undo_extra={"created_style": created},
         )
     except BaseException:
-        if record:
-            profilestore.delete_profile("style", record["id"])
+        profilestore.delete_profile("style", record["id"])
         raise
-    out.update({"written": True, "revision": after, "undo_token": token})
-    if record:
-        out["style"] = {"id": record["id"], "name": record["display_name"]}
+    out.update(
+        {
+            "written": True,
+            "style": {"id": record["id"], "name": record["display_name"]},
+            "revision": after,
+            "undo_token": token,
+        }
+    )
     out.pop("echo_digest")
     out.pop("base_revision")
     return out

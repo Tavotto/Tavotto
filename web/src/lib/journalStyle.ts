@@ -4,9 +4,9 @@
  *
  * - 规范只检查、永远不改图（ADR 0029）：这里只算，不写；写是样式面板上用户点了那颗按钮，走样式绑定那条
  *   唯一的写路径（`styleBinding`），一次提交、可撤销。
- * - 字号与线宽**只改不合要求的**（维护者 2026-12-22，Desk 卡 c-485b067c20）：逐个元素判页面上的值，不合的改到最近的界限
- *   （低于下限改到下限、高于上限改到上限），合要求的一个不动。画布标注同理（只抬下限）。线宽只抬不压；0 宽 = 有意不画，不动。
- * - 样式只在它**自己写着的值**出界时改那一个值（夹到界限）：不改的话「对齐」与新加的图会把不合的值带回来。样式没写的项不往里加。
+ * - 样式按**角色**统一（刻度 / 图例 / 轴标签……），所以每个角色给一个值：样式里设了就以它为准，没设就取图上
+ *   这个角色最常见的那个值，再夹进期刊的 [下限, 上限]。已经在范围内的角色不动——不压低更大的、不抬高更小的。
+ * - 线宽只抬不压（期刊只给下限）；0 宽 = 有意不画，不算违规。
  * - 字体：当前拉丁字体不在期刊列的字体里时，换成列表里第一个本机画得出的；一个都画不出就不换（不换成画不出的字）。
  *
  * 只读文档绑定里存的精简出处（ADR 0155 §4）；期刊写的「推荐 / 通常 / 区间」也算（这是用户主动要的调整，
@@ -14,7 +14,7 @@
  */
 import type { JournalFieldSource } from './journals'
 import { figurePrimaryValue } from './figureFontChoice'
-import { sameReading, type pagePtLens, type StyleProfileData } from './stylePresets'
+import type { StyleProfileData } from './stylePresets'
 
 export interface JournalStyleTargets {
   journal: string
@@ -75,60 +75,51 @@ export const LINE_WIDTH_SLOTS: readonly [string, string][] = [
 /** 带字体的角色 */
 export const FONT_FAMILY_ROLES: readonly string[] = ['text', 'title', 'axis_label', 'ticks', 'legend_text']
 
-/** 一处改动的摘要（界面数几处、悬停列「从多少到多少」）；同一角色同一界限归成一条 */
 export type JournalStyleEdit =
   | { kind: 'element'; role: string; prop: string; value: unknown; from: unknown }
   | { kind: 'annotation'; prop: 'sizePt'; value: number; from: number }
 
-/** 样式本身要改的一个值（画布跟随着样式时改那套样式；没跟随时只有字体，用来新建一套） */
-export type JournalStyleWrite =
-  | { kind: 'element'; role: string; prop: string; value: unknown }
-  | { kind: 'annotation'; prop: 'sizePt'; value: number }
-
-/** 图上一个样式角色的一项 */
-export interface JournalElement {
-  panel: string
-  gid: string
-  role: string
-  prop: string
-  /** manifest 此刻的值（脚本坐标系；字体是原值） */
-  value: unknown
-  /** 这张子图的页面 pt 透镜（`stylePresets.pagePtLens`） */
-  lens: Pick<ReturnType<typeof pagePtLens>, 'toPage' | 'toScript'>
-  /** 画布跟随样式时用户手改过的：不动 */
-  protected: boolean
-}
-
 export interface JournalStyleInput {
   /** 画布此刻跟随的样式内容（没跟随 = null） */
   style: StyleProfileData | null
-  elements: JournalElement[]
-  /** 画布标注（不含子图序号） */
-  texts: { id: string; sizePt: number }[]
+  /** 图上看到的值（页面 pt；字体是原值）：`role` → `prop` → 各元素的值 */
+  observed: Record<string, Record<string, unknown[]>>
+  /** 画布标注（不含子图序号）的字号；样式里设了标注字号时以样式为准 */
+  annotationSizes: number[]
   /** 本机画得出的字体（`figureFamilyOptions` 的 options 减 unavailable） */
   renderable: readonly string[]
 }
 
-export interface JournalStyleResult {
-  edits: JournalStyleEdit[]
-  styleWrites: JournalStyleWrite[]
-  /** 逐个元素要写的字号 / 线宽（脚本坐标系） */
-  patches: { panel: string; gid: string; prop: string; value: number }[]
-  /** 要改字号的画布标注 */
-  texts: { id: string; sizePt: number }[]
-  /** 不合要求、但用户手改过所以保留的 */
-  kept: { panel: string; gid: string; prop: string }[]
-}
-
 const round2 = (v: number) => Math.round(v * 100) / 100
 
-const finite = (x: unknown): number | null => (typeof x === 'number' && Number.isFinite(x) ? x : null)
+/** 出现最多的那个数；并列取先出现的 */
+function mode(values: number[]): number | null {
+  if (!values.length) return null
+  const count = new Map<number, number>()
+  for (const v of values) count.set(v, (count.get(v) ?? 0) + 1)
+  let best = values[0]
+  for (const v of values) if ((count.get(v) ?? 0) > (count.get(best) ?? 0)) best = v
+  return best
+}
 
-/** 出界的值该改到哪个界限；在界内 = null */
-function boundOf(v: number, lo: number | null, hi: number | null): number | null {
-  if (lo !== null && v < lo - 1e-6) return round2(lo)
-  if (hi !== null && v > hi + 1e-6) return round2(hi)
-  return null
+const nums = (xs: unknown[] | undefined) =>
+  (xs ?? []).filter((x): x is number => typeof x === 'number' && Number.isFinite(x))
+
+/** 一个角色的一项要不要改、改成多少：样式值优先，没有就取图上最常见的；有任一值出界才改 */
+function sizeEdit(styleValue: unknown, seen: number[], lo: number | null, hi: number | null): { from: number; to: number } | null {
+  const own = typeof styleValue === 'number' && Number.isFinite(styleValue) ? styleValue : null
+  const all = own !== null ? [own] : seen
+  const cur = own ?? mode(seen)
+  if (cur === null) return null
+  const out = all.some((v) => (lo !== null && v < lo - 1e-6) || (hi !== null && v > hi + 1e-6))
+  if (!out) return null
+  let to = cur
+  if (lo !== null && to < lo) to = lo
+  if (hi !== null && to > hi) to = hi
+  // 最常见的值本身合要求、只有少数出界（如 [8, 8, 6] 下限 7）：仍要改——按角色写成这个值，出界的
+  // 那几个跟着对齐；「从」报出界那个，别显示成 8 → 8（Codex #1851 P2）
+  const from = to !== cur ? cur : all.find((v) => (lo !== null && v < lo - 1e-6) || (hi !== null && v > hi + 1e-6))!
+  return { from: round2(from), to: round2(to) }
 }
 
 const familyName = (v: unknown): string | null => {
@@ -137,65 +128,34 @@ const familyName = (v: unknown): string | null => {
   return typeof first === 'string' && first.trim() ? first.trim() : null
 }
 
-export function journalStyleEdits(input: JournalStyleInput, t: JournalStyleTargets | null): JournalStyleResult {
-  const out: JournalStyleResult = { edits: [], styleWrites: [], patches: [], texts: [], kept: [] }
-  if (!t) return out
+export function journalStyleEdits(input: JournalStyleInput, t: JournalStyleTargets | null): JournalStyleEdit[] {
+  if (!t) return []
+  const out: JournalStyleEdit[] = []
   const el = input.style?.element ?? {}
 
-  const sizes = (role: string, prop: string, lo: number | null, hi: number | null, positiveOnly: boolean) => {
-    const entries = new Map<number, JournalStyleEdit>()
-    const note = (to: number, from: number) => {
-      if (!entries.has(to)) entries.set(to, { kind: 'element', role, prop, value: to, from: round2(from) })
-    }
-    for (const e of input.elements) {
-      if (e.role !== role || e.prop !== prop) continue
-      const value = finite(e.value)
-      if (value === null || (positiveOnly && value <= 0)) continue
-      const page = e.lens.toPage(prop, value) as number
-      const to = boundOf(page, lo, hi)
-      if (to === null) continue
-      const script = e.lens.toScript(prop, to) as number
-      // 两位小数的换算回来已经是此刻的值：再写一次什么都不变
-      if (sameReading(value, script)) continue
-      if (e.protected) {
-        out.kept.push({ panel: e.panel, gid: e.gid, prop })
-        continue
-      }
-      out.patches.push({ panel: e.panel, gid: e.gid, prop, value: script })
-      note(to, page)
-    }
-    const own = finite(el[role]?.[prop])
-    if (own !== null && !(positiveOnly && own <= 0)) {
-      const to = boundOf(own, lo, hi)
-      if (to !== null) {
-        out.styleWrites.push({ kind: 'element', role, prop, value: to })
-        note(to, own)
-      }
-    }
-    out.edits.push(...entries.values())
-  }
-
   if (t.minPt !== null || t.maxPt !== null) {
-    for (const [role, prop] of FONT_SIZE_SLOTS) sizes(role, prop, t.minPt, t.maxPt, false)
+    for (const [role, prop] of FONT_SIZE_SLOTS) {
+      const e = sizeEdit(el[role]?.[prop], nums(input.observed[role]?.[prop]), t.minPt, t.maxPt)
+      if (e) out.push({ kind: 'element', role, prop, value: e.to, from: e.from })
+    }
     // 画布标注只抬下限：上限是给图内文字的，子图序号 / 大标题按期刊惯例常比它大
     if (t.minPt !== null) {
-      let from: number | null = null
-      for (const text of input.texts) {
-        if (boundOf(text.sizePt, t.minPt, null) === null) continue
-        out.texts.push({ id: text.id, sizePt: round2(t.minPt) })
-        from ??= text.sizePt
-      }
-      const own = finite(input.style?.annotation?.sizePt)
-      if (own !== null && boundOf(own, t.minPt, null) !== null) {
-        out.styleWrites.push({ kind: 'annotation', prop: 'sizePt', value: round2(t.minPt) })
-        from ??= own
-      }
-      if (from !== null) out.edits.push({ kind: 'annotation', prop: 'sizePt', value: round2(t.minPt), from: round2(from) })
+      const e = sizeEdit(input.style?.annotation?.sizePt, input.annotationSizes, t.minPt, null)
+      if (e) out.push({ kind: 'annotation', prop: 'sizePt', value: e.to, from: e.from })
     }
   }
 
   if (t.minLinePt !== null) {
-    for (const [role, prop] of LINE_WIDTH_SLOTS) sizes(role, prop, t.minLinePt, null, true)
+    for (const [role, prop] of LINE_WIDTH_SLOTS) {
+      const all = nums(input.observed[role]?.[prop])
+      const own = el[role]?.[prop]
+      const ownValue = typeof own === 'number' && own > 0 ? own : undefined
+      // 0 宽 = 有意藏起来的线。线宽按角色整体写，会把它一起抬成看得见的——这个角色里有 0 宽的
+      // （且样式没统一设过）就不动它，宁可少调也不让藏起来的线冒出来（Codex #1851 P2）
+      if (ownValue === undefined && all.some((v) => v === 0)) continue
+      const e = sizeEdit(ownValue, all.filter((v) => v > 0), t.minLinePt, null)
+      if (e) out.push({ kind: 'element', role, prop, value: e.to, from: e.from })
+    }
   }
 
   if (t.latin) {
@@ -205,14 +165,10 @@ export function journalStyleEdits(input: JournalStyleInput, t: JournalStyleTarge
     if (pick) {
       for (const role of FONT_FAMILY_ROLES) {
         const own = el[role]?.fontfamily
-        const names =
-          own !== undefined
-            ? [familyName(own)]
-            : input.elements.filter((e) => e.role === role && e.prop === 'fontfamily').map((e) => familyName(e.value))
+        const names = own !== undefined ? [familyName(own)] : (input.observed[role]?.fontfamily ?? []).map(familyName)
         const known = names.filter((n): n is string => !!n)
         if (!known.length || known.every((n) => accepted.has(n.toLowerCase()))) continue
-        out.styleWrites.push({ kind: 'element', role, prop: 'fontfamily', value: pick })
-        out.edits.push({ kind: 'element', role, prop: 'fontfamily', value: pick, from: known.find((n) => !accepted.has(n.toLowerCase())) })
+        out.push({ kind: 'element', role, prop: 'fontfamily', value: pick, from: known.find((n) => !accepted.has(n.toLowerCase())) })
       }
     }
   }

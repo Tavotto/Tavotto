@@ -4,8 +4,6 @@
 import { describe, expect, it } from 'vitest'
 import { journalStyleEdits, journalStyleTargets, type JournalStyleInput, type JournalStyleTargets } from './journalStyle'
 import type { JournalFieldSource } from './journals'
-import { pagePtLens } from './stylePresets'
-import type { PanelObject } from '@/types/document'
 
 const src = (value: unknown, extra: Partial<JournalFieldSource> = {}) => ({ value, unset: false, ...extra }) as JournalFieldSource
 const T = (over: Partial<JournalStyleTargets> = {}): JournalStyleTargets => ({
@@ -16,27 +14,13 @@ const T = (over: Partial<JournalStyleTargets> = {}): JournalStyleTargets => ({
   minLinePt: null,
   ...over,
 })
-const lensAt = (k: number) => pagePtLens({ nativeW: 80, nativeH: 60, w: 80 * k, h: 60 * k } as PanelObject)
-
-/** `observed`：role → prop → 各元素的值（缩放比 1），展开成逐元素的输入 */
-type Seen = Record<string, Record<string, unknown[]>>
-const elements = (observed: Seen, scale = 1) =>
-  Object.entries(observed).flatMap(([role, props]) =>
-    Object.entries(props).flatMap(([prop, values]) =>
-      values.map((value, i) => ({ panel: 'a', gid: `${role}_${i}`, role, prop, value, lens: lensAt(scale), protected: false })),
-    ),
-  )
-const input = (
-  over: Partial<JournalStyleInput> & { observed?: Seen; annotationSizes?: number[] } = {},
-): JournalStyleInput => ({
-  style: over.style ?? null,
-  elements: over.elements ?? elements(over.observed ?? {}),
-  texts: (over.annotationSizes ?? []).map((sizePt, i) => ({ id: `t${i}`, sizePt })),
-  renderable: over.renderable ?? ['DejaVu Sans', 'Arial', 'Times New Roman'],
+const input = (over: Partial<JournalStyleInput> = {}): JournalStyleInput => ({
+  style: null,
+  observed: {},
+  annotationSizes: [],
+  renderable: ['DejaVu Sans', 'Arial', 'Times New Roman'],
+  ...over,
 })
-const edits = (i: JournalStyleInput, t: JournalStyleTargets | null) => journalStyleEdits(i, t).edits
-const written = (i: JournalStyleInput, t: JournalStyleTargets) =>
-  journalStyleEdits(i, t).patches.map((p) => `${p.gid}=${p.value}`)
 
 describe('journalStyleTargets', () => {
   it('从绑定里的出处取数：推荐 / 区间也算，unset 不算；没有可调的 = null', () => {
@@ -64,67 +48,75 @@ describe('journalStyleTargets', () => {
 })
 
 describe('journalStyleEdits', () => {
-  it('字号：只改低于下限的那几个；合要求的一个不动', () => {
-    const i = input({ observed: { ticks: { fontsize: [8, 8, 6] }, axis_label: { fontsize: [9, 9] } } })
-    expect(edits(i, T({ minPt: 7 }))).toEqual([{ kind: 'element', role: 'ticks', prop: 'fontsize', value: 7, from: 6 }])
-    expect(written(i, T({ minPt: 7 }))).toEqual(['ticks_2=7'])
+  it('字号：图上最常见的值低于下限 → 抬到下限；已在范围内的角色不动', () => {
+    const edits = journalStyleEdits(
+      input({ observed: { ticks: { fontsize: [6, 6, 6] }, axis_label: { fontsize: [9, 9] } } }),
+      T({ minPt: 7 }),
+    )
+    expect(edits).toEqual([{ kind: 'element', role: 'ticks', prop: 'fontsize', value: 7, from: 6 }])
   })
 
-  it('低于下限改到下限，高于上限改到上限；同一角色两边都出界归成两条', () => {
-    const i = input({ observed: { title: { fontsize: [12, 6, 8] } } })
-    expect(written(i, T({ minPt: 7, maxPt: 9 }))).toEqual(['title_0=9', 'title_1=7'])
-    expect(edits(i, T({ minPt: 7, maxPt: 9 })).map((e) => [e.from, e.value])).toEqual([[12, 9], [6, 7]])
+  it('字号：样式里设了就以样式为准；高于上限的压下来（不压低更大的那一边以外的角色）', () => {
+    const edits = journalStyleEdits(
+      input({
+        style: { element: { title: { fontsize: 12 }, legend: { fontsize: 7 } } },
+        observed: { title: { fontsize: [9] }, legend: { fontsize: [5] } },
+      }),
+      T({ minPt: 5, maxPt: 7 }),
+    )
+    expect(edits).toEqual([{ kind: 'element', role: 'title', prop: 'fontsize', value: 7, from: 12 }])
   })
 
-  it('样式只改它自己写着且出界的值；没写的不往里加', () => {
-    const i = input({
-      style: { element: { title: { fontsize: 12 }, legend: { fontsize: 7 } }, annotation: { sizePt: 4 } },
-      observed: { title: { fontsize: [12] }, legend: { fontsize: [5] }, ticks: { fontsize: [4] } },
-    })
-    expect(journalStyleEdits(i, T({ minPt: 5, maxPt: 7 })).styleWrites).toEqual([
-      { kind: 'element', role: 'title', prop: 'fontsize', value: 7 },
-      { kind: 'annotation', prop: 'sizePt', value: 5 },
+  it('画布标注只抬下限，不压上限', () => {
+    const edits = journalStyleEdits(input({ annotationSizes: [6, 6, 14] }), T({ minPt: 7, maxPt: 8 }))
+    expect(edits).toEqual([{ kind: 'annotation', prop: 'sizePt', value: 7, from: 6 }])
+  })
+
+  it('线宽：只抬不压；0 宽不算违规', () => {
+    const edits = journalStyleEdits(
+      input({ observed: { line: { linewidth: [0.3, 0.3] }, axes: { spine_linewidth: [0, 0] }, ticks: { width: [1] } } }),
+      T({ minLinePt: 0.5 }),
+    )
+    expect(edits).toEqual([{ kind: 'element', role: 'line', prop: 'linewidth', value: 0.5, from: 0.3 }])
+  })
+
+  it('最常见的值合要求、少数出界：仍按角色对齐，「从」报出界的那个（Codex #1851 P2）', () => {
+    expect(journalStyleEdits(input({ observed: { ticks: { fontsize: [8, 8, 6] } } }), T({ minPt: 7 }))).toEqual([
+      { kind: 'element', role: 'ticks', prop: 'fontsize', value: 8, from: 6 },
+    ])
+    expect(journalStyleEdits(input({ annotationSizes: [9, 9, 5] }), T({ minPt: 7 }))).toEqual([
+      { kind: 'annotation', prop: 'sizePt', value: 9, from: 5 },
+    ])
+    expect(journalStyleEdits(input({ observed: { line: { linewidth: [1, 1, 0.2] } } }), T({ minLinePt: 0.5 }))).toEqual([
+      { kind: 'element', role: 'line', prop: 'linewidth', value: 1, from: 0.2 },
     ])
   })
 
-  it('画布标注逐条抬下限，不压上限', () => {
-    const r = journalStyleEdits(input({ annotationSizes: [5, 5, 14] }), T({ minPt: 7, maxPt: 8 }))
-    expect(r.texts).toEqual([{ id: 't0', sizePt: 7 }, { id: 't1', sizePt: 7 }])
-    expect(r.edits).toEqual([{ kind: 'annotation', prop: 'sizePt', value: 7, from: 5 }])
-  })
-
-  it('线宽：只抬不压；0 宽的那一条不动，同角色别的照样抬', () => {
-    const i = input({ observed: { line: { linewidth: [0, 0.3, 1.2] }, axes: { spine_linewidth: [0] } } })
-    expect(written(i, T({ minLinePt: 0.5 }))).toEqual(['line_1=0.5'])
-  })
-
-  it('缩放过的子图按页面上的值判，写回脚本值；用户手改过的保留', () => {
-    const i = input({ elements: elements({ ticks: { fontsize: [10, 20] } }, 0.5) })
-    expect(written(i, T({ minPt: 7 }))).toEqual(['ticks_0=14'])
-    i.elements[0].protected = true
-    const r = journalStyleEdits(i, T({ minPt: 7 }))
-    expect(r.edits).toEqual([])
-    expect(r.kept).toEqual([{ panel: 'a', gid: 'ticks_0', prop: 'fontsize' }])
-  })
-
-  it('换算舍入后已经是此刻的值：算改好了，不再报', () => {
-    // 缩放 2.5 下限 7：脚本值 2.8 → 页面 7
-    expect(edits(input({ elements: elements({ ticks: { fontsize: [2.8] } }, 2.5) }), T({ minPt: 7 }))).toEqual([])
+  it('线宽：角色里有 0 宽（藏起来的线）且样式没设过 → 整个角色不动，免得把它抬出来（Codex #1851 P2）', () => {
+    expect(journalStyleEdits(input({ observed: { line: { linewidth: [0, 0.3] } } }), T({ minLinePt: 0.5 }))).toEqual([])
+    // 样式统一设过线宽：图上不会有 0 宽的同角色元素，照样抬
+    expect(
+      journalStyleEdits(input({ style: { element: { line: { linewidth: 0.3 } } }, observed: { line: { linewidth: [0, 0.3] } } }), T({ minLinePt: 0.5 })),
+    ).toEqual([{ kind: 'element', role: 'line', prop: 'linewidth', value: 0.5, from: 0.3 }])
   })
 
   it('字体：不在期刊列表里的换成列表里第一个本机画得出的；大小写不敏感', () => {
-    const i = input({ observed: { ticks: { fontfamily: ['DejaVu Sans'] }, title: { fontfamily: [['arial', 'sans-serif']] } } })
-    expect(edits(i, T({ latin: ['Helvetica', 'Arial'] }))).toEqual([
-      { kind: 'element', role: 'ticks', prop: 'fontfamily', value: 'Arial', from: 'DejaVu Sans' },
-    ])
+    const edits = journalStyleEdits(
+      input({ observed: { ticks: { fontfamily: ['DejaVu Sans'] }, title: { fontfamily: [['arial', 'sans-serif']] } } }),
+      T({ latin: ['Helvetica', 'Arial'] }),
+    )
+    expect(edits).toEqual([{ kind: 'element', role: 'ticks', prop: 'fontfamily', value: 'Arial', from: 'DejaVu Sans' }])
   })
 
   it('字体：期刊列的一个都画不出 → 不换', () => {
-    const i = input({ observed: { ticks: { fontfamily: ['DejaVu Sans'] } }, renderable: ['DejaVu Sans'] })
-    expect(edits(i, T({ latin: ['Helvetica'] }))).toEqual([])
+    const edits = journalStyleEdits(
+      input({ observed: { ticks: { fontfamily: ['DejaVu Sans'] } }, renderable: ['DejaVu Sans'] }),
+      T({ latin: ['Helvetica'] }),
+    )
+    expect(edits).toEqual([])
   })
 
   it('没有期刊目标 = 空', () => {
-    expect(edits(input({ observed: { ticks: { fontsize: [4] } } }), null)).toEqual([])
+    expect(journalStyleEdits(input({ observed: { ticks: { fontsize: [4] } } }), null)).toEqual([])
   })
 })

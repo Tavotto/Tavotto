@@ -1736,8 +1736,8 @@ def option_render(
     manifest: object,
     snapshot: Callable[[list], tuple[bytes, dict]],
     **guard,
-) -> tuple[bytes, dict] | None:
-    """点这个方案会得到的那张图（缩略图用）与要圈出的地方（`option_marks`，按最终那张图的 manifest 和实际画上的改动）：守卫 → `adjust_proposal` → 默认勾选的改动 → 腾边距，与点了之后出方案卡同一套；
+) -> bytes | None:
+    """点这个方案会得到的那张图（缩略图用）：守卫 → `adjust_proposal` → 默认勾选的改动 → 腾边距，与点了之后出方案卡同一套；
     整组做不到（守卫不过、要改走脚本、有改动渲染出来没生效）→ None。`guard` 与点击时 `preset_proposal` 收到的同一组。"""
     got = _whole_preset(changes, manifest, **guard)
     if got is None:
@@ -1764,8 +1764,8 @@ def option_render(
         # 快照不回 warnings：腾边距只看出界有没有进步
         room = make_room(manifest, after, cand, base, lambda p: snapshot(p)[1])
         if room is not None:
-            png, after = snapshot(room.candidate)
-    return png, option_marks(after, [c for g in got["groups"] for c in g["changes"]])
+            png, _ = snapshot(room.candidate)
+    return png
 
 
 def option_preset(plan: object, index: object) -> list[dict] | None:
@@ -1778,31 +1778,6 @@ def option_preset(plan: object, index: object) -> list[dict] | None:
         return None
     changes = items[index].get("changes") if isinstance(items[index], dict) else None
     return changes if isinstance(changes, list) and changes else None
-
-
-def option_marks(manifest: object, changes: list[dict]) -> dict:
-    """缩略图上要圈出的地方：这个方案改到的元素在**改完那张图**里的框（并起来；整张图的分数坐标，原点左上）+ 图的宽高比。
-    缩略图只有 240 px，图例这类小东西缩下去只剩几个像素，圈出来才看得出几个方案的区别（agy 评审 12-22）。算不出就不带。"""
-    out: dict = {}
-    size = manifest.get("size_mm") if isinstance(manifest, dict) else None
-    if isinstance(size, list) and len(size) == 2 and all(_finite(v) and v > 0 for v in size):
-        out["aspect"] = round(size[0] / size[1], 4)
-    by_gid = _by_gid(manifest)
-    boxes = [
-        b
-        for g in dict.fromkeys(c["gid"] for c in changes)
-        if (b := _box_of(by_gid.get(g))) is not None
-    ]
-    if boxes:
-        x0 = min(b[0] for b in boxes)
-        y0 = min(b[1] for b in boxes)
-        x1 = max(b[0] + b[2] for b in boxes)
-        y1 = max(b[1] + b[3] for b in boxes)
-        box = [max(0.0, x0), max(0.0, y0), min(1.0, x1) - max(0.0, x0), min(1.0, y1) - max(0.0, y0)]
-        # 整张图那么大的框圈了等于没圈（改的是图幅、坐标轴范围这类）
-        if box[2] > 0 and box[3] > 0 and box[2] * box[3] < 0.5:
-            out["box"] = [round(v, 4) for v in box]
-    return out
 
 
 def option_image(index: int) -> str:
