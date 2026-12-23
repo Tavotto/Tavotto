@@ -1225,6 +1225,7 @@
       "on": "on",
       "off": "off",
       "lineOf": "{{subject}}: {{label}}",
+      "subjectMany": "{{first}} and others ({{count}} in total)",
       "blocked": "Depends on the previous step, unchecked with it",
       "group": "Grouped",
       "ungroup": "Ungrouped",
@@ -1539,7 +1540,8 @@
         "bad_point": "The position of this mark isn’t valid, so nothing changed",
         "not_editable": "This diagram would be difficult to edit once drawn (split apart or inconsistently named), so no changes were made.",
         "kernel_unavailable": "This computer is missing a component, so this kind of change can’t be done here. Nothing was changed",
-        "too_many_steps": "At most {{max}} steps per plan; the other {{count}} were left unchanged"
+        "too_many_steps": "At most {{max}} steps per plan; the other {{count}} were left unchanged",
+        "selection_too_large": "{{count}} objects not changed yet; try selecting fewer"
       }
     },
     "draft": {

@@ -392,6 +392,7 @@ export default interface Resources {
           "out_of_range": "值超出范围，这次没动",
           "panel_transformed": "这张图旋转或翻转过，只能按外框放，这次没动",
           "provenance_data": "这条统计标注要有数据才能核，这里没有，这次没动",
+          "selection_too_large": "其余 {{count}} 个对象暂未修改，可分批选中",
           "too_many_steps": "一次最多改 {{max}} 步，其余 {{count}} 步这次没动",
           "unknown_object": "找不到对应的对象，这次没动",
           "unknown_ref": "标注指向的图或元素不存在，这次没动"
@@ -505,6 +506,7 @@ export default interface Resources {
         "screenshotSent": "截图会发给你连接的 AI，Tavotto 不保存。",
         "screenshotSentTitle": "画图时，每一轮画好后这一块画布的截图会发给你连接的 AI，它才能看图修改；截图只在这次会话里使用，Tavotto 不会另外保存或上传。",
         "style": "样式",
+        "subjectMany": "{{first}}等 {{count}} 个对象",
         "toPath": "转为路径",
         "ungroup": "取消编组",
         "unmeasured": "{{panels}}这次没量成，标注先按图框放",
