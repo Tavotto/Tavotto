@@ -1139,7 +1139,7 @@
       "tuneSample": "字",
       "tuneDown": "減小",
       "tuneUp": "增大",
-      "sketch": { "linear": "線性", "log": "對數", "data": "原始資料" },
+      "sketch": { "linear": "線性", "log": "對數", "data": "原始資料", "errBar": "誤差棒", "errBand": "誤差帶", "errPoints": "原始資料點", "sigBracket": "括號加星號", "sigStars": "只標星號", "sigP": "精確 p 值" },
       "vision": {
         "normal": "一般視覺",
         "deutan": "綠色弱",

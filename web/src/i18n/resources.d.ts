@@ -30,8 +30,14 @@ export default interface Resources {
         "recommended": "推荐",
         "sketch": {
           "data": "原始数据",
+          "errBand": "误差带",
+          "errBar": "误差棒",
+          "errPoints": "原始数据点",
           "linear": "线性",
-          "log": "对数"
+          "log": "对数",
+          "sigBracket": "括号加星号",
+          "sigP": "精确 p 值",
+          "sigStars": "只标星号"
         },
         "tuneDown": "减小",
         "tuneSample": "字",

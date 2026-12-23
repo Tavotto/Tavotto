@@ -1160,7 +1160,7 @@
       "tuneSample": "Aa",
       "tuneDown": "Verringern",
       "tuneUp": "Erhöhen",
-      "sketch": { "linear": "Linear", "log": "Logarithmisch", "data": "Rohdaten" },
+      "sketch": { "linear": "Linear", "log": "Logarithmisch", "data": "Rohdaten", "errBar": "Fehlerbalken", "errBand": "Fehlerband", "errPoints": "Rohdatenpunkte", "sigBracket": "Klammer mit Sternen", "sigStars": "Nur Sterne", "sigP": "Exakter p-Wert" },
       "vision": {
         "normal": "Normalsichtigkeit",
         "deutan": "Grünschwäche",

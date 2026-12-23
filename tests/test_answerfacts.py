@@ -308,6 +308,31 @@ def test_vision_facts_only_when_the_question_is_about_color_print_or_a_check():
         assert ctx.vision is None and not any(f.startswith("色觉") for f in ctx.facts), q
 
 
+def test_legend_corner_looks_and_concept_triptych_follow_the_looks_switch():
+    """c-109fbfd9e3 A / B：图例图内四角各有一张示意；概念题的三联示意跟着 looks 开关（默认关）。"""
+    opts = {
+        "kind": "options",
+        "items": [
+            {"title": "左上角", "look": "legend-inside-tl"},
+            {"title": "右下角", "look": "legend-inside-br"},
+        ],
+    }
+    a, _, _ = ab.clean({"lead": "x", "main": opts}, **_all_on())
+    assert [o["look"] for o in a["main"]["items"]] == ["legend-inside-tl", "legend-inside-br"]
+    raw = {
+        "lead": "看数据量。",
+        "main": {"kind": "text", "text": "点少时画原始点。"},
+        "sketch": "err-styles",
+    }
+    assert ab.clean(raw, **_all_on())[0]["sketch"] == "err-styles"
+    off = _all_on()
+    off["looks"] = False
+    assert "sketch" not in ab.clean(raw, **off)[0]
+    on = _all_on()
+    on["sketch"] = False  # 第二期示意图开关管不着它
+    assert ab.clean(raw, **on)[0]["sketch"] == "err-styles"
+
+
 def test_min_font_measures_drawn_text_not_legend_container():
     m = {
         "elements": [
