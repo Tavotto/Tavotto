@@ -1070,3 +1070,44 @@ def test_a_dropped_connection_on_the_plan_is_tried_once_more(monkeypatch):
     monkeypatch.setattr(cp, "_CALL", call)
     assert cp.ask_vector_edits(ASK, _canvas())["drawing"]["found"] == []
     assert calls[0] == calls[1]
+
+
+def test_nodes_and_rods_become_plain_shapes_inside_the_box():
+    plan = _scene([{"name": "架", "box": [20, 20, 40, 20], "role": "color2"}])
+    ring = {"ring": 6, "at": [0, 0], "r": 6, "size": 3, "role": "gray"}
+    net = {"kind": "net", "nodes": [ring, [14, 0, 2, "white"]], "links": [[1, 6, 2], [0, 99]]}
+    drawn, bad = _drawn(plan, {"架": [net]})
+    items = drawn["架"]
+    rods = [it for it in items if it["kind"] == "curve"]
+    balls = [it for it in items if it.get("shade") == "ball"]
+    assert bad == {} and len(balls) == 7
+    assert len(rods) == 2 * (6 + 2)  # 环自动首尾相连；双杆两根；每根外深内浅两层；指不到的不画
+    assert items.index(rods[-1]) < items.index(balls[0])  # 球压在杆上
+    x, y, w, h = dp._extent(items)
+    assert x >= 19.9 and y >= 19.9 and x + w <= 60.1 and y + h <= 40.1
+    assert balls[-1]["style"]["fill"] == {"ref": "container.fill"}
+
+
+def test_near_nodes_are_joined_without_listing_links():
+    plan = _scene([{"name": "架", "box": [20, 20, 60, 20], "role": "color2"}])
+    nodes = [[x, 0, 2] for x in (0, 5, 10, 30)]
+    drawn, _ = _drawn(plan, {"架": [{"kind": "net", "nodes": nodes, "near": 6}]})
+    assert sum(it["kind"] == "curve" for it in drawn["架"]) == 2 * 2
+
+
+def test_border_goes_under_everything_and_a_plus_sign_is_big():
+    raw = {
+        "size_mm": [100, 60],
+        "border": True,
+        "parts": [{"name": "甲", "box": [10, 15, 20, 20]}, {"name": "乙", "box": [60, 15, 20, 20]}],
+        "notes": [{"text": "+", "at": [45, 25]}],
+    }
+    plan = dp.check_plan(raw, PAGE)
+    drawn, _ = _drawn(
+        plan, {"甲": [_rect_item(10, 15, 20, 20)], "乙": [_rect_item(60, 15, 20, 20)]}
+    )
+    made = dp.assemble(plan, drawn, _bench())
+    items = [it for op in made["ops"] for it in op.get("items", [])]
+    names = [it["name"] for it in items]
+    assert names.index("border") < names.index("甲") and made["found"] == []
+    assert next(it for it in items if it.get("text") == "+")["sizePt"] == 14
