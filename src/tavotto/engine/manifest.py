@@ -3266,7 +3266,15 @@ def _errorbar_fields(grp) -> list[dict]:
         probe = grp.artists["bars"][0]
     if probe is None:
         return []
-    color = probe.get_color()
+    # 没有数据线（柱图 `yerr`、`fmt="none"`）：颜色读误差线本身。横帽是 marker，画出来的是 marker 边色，
+    # 它的 `color` 是没人看得见的循环色（黑误差线会报成蓝色）——写入端早就这么分（`overrides._eb_color_handler`）
+    bars = grp.artists["bars"]
+    if line is not None:
+        color = line.get_color()
+    elif bars and len(bars[0].get_color()):
+        color = bars[0].get_color()
+    else:
+        color = caps[0].get_markeredgecolor() if caps else "none"
     if (
         hasattr(color, "__len__")
         and not isinstance(color, str)
