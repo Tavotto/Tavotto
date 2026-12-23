@@ -43,7 +43,7 @@ import type { PanelObject, SourceFace, TextObject } from '@/types/document'
 // 「一轮」有多长**只有一个数**（原生取色对话框不保证发 blur，只能靠
 // 「安静了这么久」判定一轮结束）。抄第二份的话，同一个动作在属性页与
 // 画布标注上的撤销粒度会不一样，而两处都「看起来对」。
-import { GESTURE_QUIET_MS } from './elementWrite'
+import { GESTURE_QUIET_MS, idleSessionOpen } from './elementWrite'
 import { useTextStyleAdapter } from './textStyleAdapter'
 import type { OverrideState } from './textStyleModel'
 
@@ -341,6 +341,8 @@ function useObjectGesture() {
   const touch = useCallback(() => {
     if (!open.current) return
     window.clearTimeout(timer.current)
+    // 数字框停笔自动生效的一轮编辑由输入框自己收尾（与 `useFieldGesture.touch` 同一条豁免），否则撤销被拆成几步
+    if (idleSessionOpen()) return
     timer.current = window.setTimeout(end, GESTURE_QUIET_MS)
   }, [end])
 

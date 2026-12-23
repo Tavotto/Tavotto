@@ -1,28 +1,29 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
+import { floatGridRow, worksheetCaptionParts, type GridEncoding } from '@/types/chartModel'
 import { MiddleEllipsis } from '@/components/ui/MiddleEllipsis'
 import { Dialog } from '@/components/ui/Dialog'
 import { Button } from '@/components/ui/Button'
+import { Checkbox } from '@/components/ui/Checkbox'
 import { ICON_SIZE } from '@/components/ui/Icon'
 import { Check, Plus, X } from '@/components/ui/icons'
-import { TextArea, TextInput } from '@/components/ui/Input'
+import { ColorField, TextArea, TextInput } from '@/components/ui/Input'
 import { Select } from '@/components/ui/Select'
 import { Details, Summary } from '@/components/ui/Details'
 import { Segmented } from '@/components/ui/Segmented'
 import { msg } from '@/i18n/message'
-import { formatTime } from '@/i18n/format'
-import { applyRestoredPresentation, restoreFramePad } from '@/lib/chartPresentation'
+import { applyRestoredPresentation } from '@/lib/chartPresentation'
 import { backendCodedErrorText, backendIssueText, fileUrl } from '@/lib/api'
 import { chartTable, type ChartTableSummary } from '@/lib/chartApi'
 import { cn } from '@/lib/utils'
 import { applyComputedFrameDraft } from '@/lib/chartFrame'
 import { graphicRank, inkOf } from '@/lib/chartSceneNodes'
-import { takeProjectCheckpoint } from '@/lib/timelineCheckpoint'
+import { checkpointChartUpgrade } from '@/lib/chartUpgrade'
 import { finishActiveGesture } from '@/store/gestureCoordinator'
-import { chartBindConfirmReady, chartBindPanelUnchanged, useChartBindStore } from '@/store/chartBindStore'
+import { chartBindConfirmReady, chartBindPanelUnchanged, hasBoundLayout, useChartBindStore } from '@/store/chartBindStore'
 import type { ChartSeriesForm } from '@/store/chartBindStore'
-import { useDocumentStore } from '@/store/documentStore'
+import { captureDocumentRevision, useDocumentStore } from '@/store/documentStore'
 
 export function ChartBindDialog() {
   const { t } = useTranslation('workspace')
@@ -46,12 +47,9 @@ export function ChartBindDialog() {
       // 首次写 chart = 这份排版原地升级 schema 3→4：升级前整份项目先落一份可退回的备份
       // 节点（规则与 ADR 0182 §3）；备份没落定就不得写图表。已有 chart 的重绑不升级、免备份。
       if (!panel.chart) {
-        await takeProjectCheckpoint({
-          auto: true,
-          name: t('chartBind.beforeUpgrade', { time: formatTime(Date.now()) }),
-          programName: true,
-          allowEmpty: true,
-        })
+        const currentRevision = captureDocumentRevision()
+        await checkpointChartUpgrade(useDocumentStore.getState().buildProject())
+        if (!currentRevision()) return
         // await 之后上下文可能已变（L-123）：对话框被取消 / 重新打开，或表单、预览已作废，
         // 都不能让备份回来之后继续提交——取消的绑定绝不能借备份完成落盘。
         const after = useChartBindStore.getState()
@@ -74,10 +72,7 @@ export function ChartBindDialog() {
         if (target?.type === 'panel' && target.fileId === current.file) {
           target.chart = chart
           if (overrides) target.overrides = overrides
-          if (presentation) {
-            applyRestoredPresentation(target, presentation, frame?.frame ?? null)
-            restoreFramePad(d, presentation)
-          }
+          if (presentation) applyRestoredPresentation(d, target, presentation, frame?.frame)
         }
         if (frame && index >= 0) applyComputedFrameDraft(d, index, panelId, frame, frame.inputIdentity)
       }, { overrides: 'restored' })
@@ -91,6 +86,7 @@ export function ChartBindDialog() {
     { value: 'line', label: t('chartBind.kind.line') },
     { value: 'scatter', label: t('chartBind.kind.scatter') },
     { value: 'bar', label: t('chartBind.kind.bar') },
+    { value: 'band', label: t('chartBind.kind.band') },
     { value: 'errorbar', label: t('chartBind.kind.errorbar') },
     { value: 'image', label: t('chartBind.kind.image') },
   ]
@@ -98,18 +94,20 @@ export function ChartBindDialog() {
     { value: 'linear' as const, label: t('chartBind.scaleLinear') },
     { value: 'log' as const, label: t('chartBind.scaleLog') },
   ]
+  const page = s.draftChart?.model
+  const boundWidth = page && Object.keys(page.dataset.columns).length
   const datasetText = s.form.datasetText
   const [table, setTable] = useState<{ text: string, summary?: ChartTableSummary, error?: unknown } | null>(null)
   useEffect(() => {
     if (!s.open || !datasetText.trim()) return
     const controller = new AbortController()
-    void chartTable(datasetText, controller.signal).then(summary => {
+    void chartTable(datasetText, controller.signal, boundWidth).then(summary => {
       if (!controller.signal.aborted) setTable({ text: datasetText, summary })
     }).catch(error => {
       if (!controller.signal.aborted) setTable({ text: datasetText, error })
     })
     return () => controller.abort()
-  }, [datasetText, s.open, s.openSeq])
+  }, [datasetText, boundWidth, s.open, s.openSeq])
   const currentTable = table?.text === datasetText ? table : null
   const columns = currentTable?.summary?.columns ?? []
   const rows = currentTable?.summary?.rows ?? 0
@@ -133,9 +131,24 @@ export function ChartBindDialog() {
       icon: color ? <span aria-hidden className="inline-block size-2.5 rounded-full" style={{ background: color }} /> : undefined,
     }
   })
+  const worksheetCaptions = (page && worksheetCaptionParts(page).length > 0) ||
+    s.draftChart?.binding.legend?.some(legend => legend.entries.some(entry => entry.worksheet_label))
+  const columnNames = new Map<string, string>()
+  for (const [key, info] of Object.entries(page?.column_metadata ?? {})) {
+    const owner = page?.column_views?.[key]?.column ?? key
+    const { label, unit } = { ...info, ...s.form.depthHeaders?.[owner] }
+    columnNames.set(key, [label, unit && `[${unit}]`].filter(Boolean).join(' '))
+  }
   const columnOptions = (current: string) => [...new Set([...columns, ...(current ? [current] : [])])]
-    .map(c => ({ value: c, label: c }))
-  const seriesDone = s.form.series.every(sr => sr.node && (sr.kind === 'image' || (sr.xCol && sr.yCol)))
+    .map(key => ({ value: key, label: columnNames.has(key) ? `${key} · ${columnNames.get(key)}` : key }))
+  const boundLayout = page && hasBoundLayout(page)
+  const gridId = page?.series.find(sr => sr.kind === 'image')?.grid
+  const packedGrid = gridId ? page?.dataset.grids?.[gridId] : undefined
+  const needsColumns = s.form.series.some(sr => sr.kind !== 'image')
+  const needsGrid = s.form.series.some(sr => sr.kind === 'image')
+  const dataReady = (!needsColumns || (rows > 0 && columns.length > 0)) && (!needsGrid || !!packedGrid?.encoding || !!s.form.gridText.trim())
+  const seriesDone = boundLayout || (s.form.series.length > 0 && s.form.series.every(sr => sr.node
+    && (sr.kind === 'image' || (sr.xCol && sr.yCol && (sr.kind !== 'band' || sr.y2Col)))))
   const axisReal = (axis: 'x' | 'y') => axesTouched || s.draftSource !== 'new' || s.axesGuessed[axis]
   const axesReal = axisReal('y') && (s.form.xKind !== 'numeric' || axisReal('x'))
   // 只有画面上每一条数值轴都读出来了才这么说；只读出一条时另一条仍是灰的默认值，提示照旧让用户填
@@ -143,12 +156,8 @@ export function ChartBindDialog() {
   // 只读出一条：点名哪条读出了、哪条还要填
   const axesReadOne = !axesTouched && s.draftSource === 'new' && !axesRead && s.form.xKind === 'numeric' && s.axesGuessed.x !== s.axesGuessed.y
     ? { read: s.axesGuessed.x ? 'X' : 'Y', todo: s.axesGuessed.x ? 'Y' : 'X' } : null
-  const hasGridSeries = s.form.series.some(sr => sr.kind === 'image')
-  const hasTableSeries = s.form.series.some(sr => sr.kind !== 'image')
-  const dataDone = (!hasTableSeries || (columns.length > 0 && rows > 0))
-    && (!hasGridSeries || s.form.gridText.trim().length > 0)
   // 数据和列都没选好时不让点「预览效果」；已有预览时改任何一步都会作废预览、按钮自动回到「预览效果」
-  const canPreview = !!s.scene && (ready || (dataDone && seriesDone))
+  const canPreview = !!s.scene && (ready || (dataReady && seriesDone))
   // quiet：自动读出、用户还没碰的那一步——打勾但不抢前面没做完的步骤
   const step = (n: number, title: string, done = false, quiet = false) => (
     <div className="flex items-baseline gap-2">
@@ -168,7 +177,7 @@ export function ChartBindDialog() {
       footer={{
         secondary: <Button onClick={s.close}>{t('chartBind.cancel')}</Button>,
         primary: <Button variant="primary" data-chart-bind-action={ready ? 'confirm' : 'preview'}
-          disabled={s.busy || !canPreview} title={!canPreview && hasTableSeries && !hasGridSeries ? t('chartBind.previewNeeds') : undefined}
+          disabled={s.busy || !canPreview} title={!canPreview && needsColumns && !needsGrid ? t('chartBind.previewNeeds') : undefined}
           onClick={ready ? () => { void confirm() } : () => { void s.confirmBinding() }}>
           {s.busy ? t('chartBind.generating') : ready ? t('chartBind.confirm') : t('chartBind.preview')}
         </Button>,
@@ -202,16 +211,109 @@ export function ChartBindDialog() {
           {!s.scene && s.error && <Button onClick={() => { void s.loadScene() }}>{t('chartBind.retryScene')}</Button>}
           <fieldset disabled={!s.scene} className="space-y-6">
             <section className="space-y-2">
-              {step(1, t('chartBind.stepData'), dataDone)}
-              <TextArea aria-label={t('chartBind.data')} data-chart-data rows={5} maxRows={10}
+              {step(1, t('chartBind.stepData'), dataReady)}
+              {(!page || needsColumns || columns.length > 0) && <TextArea aria-label={t('chartBind.data')} data-chart-data rows={5} maxRows={10}
                 className="font-mono text-xs" value={s.form.datasetText} placeholder={t('chartBind.dataPlaceholder')}
-                onChange={e => s.patchForm({ datasetText: e.target.value })} />
+                onChange={e => s.patchForm({ datasetText: e.target.value })} />}
+              {Object.entries(page?.column_differences ?? {}).map(([result, [left, right]]) =>
+                <p key={result} className="break-words text-xs text-ink-2">
+                  {t('chartBind.columnDifference', { result, left, right })}
+                </p>,
+              )}
+              {page?.series.some(series => series.stored_box_summary && !series.stored_box_summary.calculation) && <p data-saved-box-statistics className="text-xs text-ink-2">
+                {t('chartBind.savedBoxStatistics')}
+              </p>}
               {columns.length > 0 && <p className="truncate text-xs text-ink-3">{t('chartBind.columnsFound', { count: rows, columns: columns.join('、') })}</p>}
-              {hasGridSeries && <TextArea aria-label={t('chartBind.gridData')} data-chart-grid rows={4}
+              {s.form.depthHeaders && <fieldset className="space-y-2">
+                <legend className="type-title">{t(worksheetCaptions ? 'chartBind.worksheetHeaders' : 'chartBind.worksheetDepth')}</legend>
+                <div className="grid grid-cols-2 gap-2">
+                  {Object.entries(s.form.depthHeaders).flatMap(([column, fields]) =>
+                    Object.entries(fields).map(([field, value]) => {
+                      const Input = field === 'comment' ? TextArea : TextInput
+                      const name = t(field === 'parameter' ? 'chartBind.depthFromParameter' : field === 'comment' ? 'chartBind.depthFromComment' : field === 'unit' ? 'chartBind.depthFromUnit' : 'chartBind.depthFromLabel', { column })
+                      return <label key={JSON.stringify([column, field])} className="min-w-0 space-y-1 text-xs">
+                        <span className="break-all">{name}</span>
+                        <Input data-chart-depth={column} data-header-field={field} aria-label={name} value={value}
+                          onChange={e => s.patchForm({ depthHeaders: { ...s.form.depthHeaders,
+                            [column]: { ...fields, [field]: e.target.value } } })} />
+                      </label>
+                    }))}
+                </div>
+              </fieldset>}
+              {columns.some(key => columnNames.has(key)) && <Details>
+                <Summary className="cursor-default text-xs text-ink-2">{t('chartBind.worksheetColumns')}</Summary>
+                <dl data-chart-column-names className="mt-1.5 grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-1 text-xs">
+                  {columns.filter(key => columnNames.has(key)).map(key => <div key={key} className="contents">
+                    <dt className="break-all font-mono text-ink-3">{key}</dt>
+                    <dd className="break-words text-ink-2">{columnNames.get(key)}</dd>
+                  </div>)}
+                </dl>
+              </Details>}
+              {needsGrid && packedGrid?.encoding && <MatrixCellEditor key={s.openSeq} rows={packedGrid.values} encoding={packedGrid.encoding}
+                edits={s.form.gridEdits ?? {}} onChange={gridEdits => s.patchForm({ gridEdits })} />}
+              {needsGrid && !packedGrid?.encoding && <TextArea aria-label={t('chartBind.gridData')} data-chart-grid rows={4}
                 className="font-mono text-xs" placeholder={t('chartBind.gridData')}
                 value={s.form.gridText} onChange={e => s.patchForm({ gridText: e.target.value })} />}
+              {needsGrid && s.form.gridLabels !== undefined && <label className="block space-y-1">
+                <span>{t('chartBind.gridLabels')}</span>
+                <TextArea aria-label={t('chartBind.gridLabels')} data-chart-grid-labels rows={4} className="font-mono text-xs"
+                  value={s.form.gridLabels} onChange={e => s.patchForm({ gridLabels: e.target.value })} />
+              </label>}
             </section>
 
+            {boundLayout ? <section className="space-y-2">
+              <h3 className="type-title">{t('chartBind.panelBindings')}</h3>
+              <ol className="space-y-1 text-xs text-ink-2" data-chart-panel-bindings>
+                {page.axes.map((axis, index) => <li key={axis.id}>
+                  {t('chartBind.panelColumns', { panel: index + 1, columns: [...new Set(page.series
+                    .filter(sr => sr.axes === axis.id).map(sr => sr.histogram_normal ? sr.y : [sr.x, sr.y].join(' × ')))].join(', ') })}
+                </li>)}
+              </ol>
+              <p className="text-xs text-ink-3">{t('chartBind.panelInspector')}</p>
+              {Object.entries(s.form.arrowheadFills ?? {}).map(([id, filled]) =>
+                <label key={id} className="flex items-center gap-2 text-xs">
+                  <Checkbox data-vector-head-fill={id} checked={filled}
+                    onChange={e => s.patchForm({ arrowheadFills: { ...s.form.arrowheadFills, [id]: e.target.checked } })} />
+                  {t('chartBind.fillVectorHead', { index: page.series.findIndex(sr => sr.id === id) + 1 })}
+                </label>)}
+              {Object.entries(s.form.ringLayouts ?? {}).map(([id, dimensions]) =>
+                <fieldset key={id} className="grid grid-cols-2 gap-2">
+                  <legend className="text-xs">{t('chartBind.ringLayout', { panel: page.axes.findIndex(axis => page.series.some(sr => sr.id === id && sr.axes === axis.id)) + 1 })}</legend>
+                  {(['radius', 'hole_fraction', 'ring_gap'] as const).map(key => {
+                    const fraction = dimensions[key]
+                    if (fraction === undefined) return null
+                    const label = t(key === 'radius' ? 'chartBind.sectorRadius' : key === 'hole_fraction' ? 'chartBind.ringHole' : 'chartBind.ringGap')
+                    return <label key={key} className="space-y-1 text-xs"><span>{label}</span>
+                      {numberCell(label, Number((fraction * 100).toPrecision(12)), value =>
+                        s.patchForm({ ringLayouts: { ...s.form.ringLayouts, [id]: { ...dimensions, [key]: Number((value / 100).toPrecision(15)) } } }),
+                      { 'data-ring-layout': key, step: key === 'ring_gap' ? 'any' : '1' })}
+                    </label>
+                  })}
+                  {dimensions.sweep_angle != null && <label className="space-y-1 text-xs">
+                    <span>{t('chartBind.sectorSweep')}</span>
+                    {numberCell(t('chartBind.sectorSweep'), dimensions.sweep_angle, value =>
+                      s.patchForm({ ringLayouts: { ...s.form.ringLayouts, [id]: { ...dimensions, sweep_angle: value } } }),
+                    { 'data-ring-layout': 'sweep_angle', step: 'any', max: '360' })}
+                  </label>}
+                  {dimensions.min_label_percent != null && <label className="space-y-1 text-xs">
+                    <span>{t('chartBind.minSectorLabelPercent')}</span>
+                    {numberCell(t('chartBind.minSectorLabelPercent'), dimensions.min_label_percent, value =>
+                      s.patchForm({ ringLayouts: { ...s.form.ringLayouts, [id]: { ...dimensions, min_label_percent: value } } }),
+                    { 'data-ring-layout': 'min_label_percent', step: 'any', min: '0', max: '100' })}
+                  </label>}
+                  {dimensions.colors && <Details className="col-span-2">
+                    <Summary>{t('chartBind.rootPalette')}</Summary>
+                    <div className="flex flex-wrap gap-1.5 py-1">
+                      {dimensions.colors.map((color, index) =>
+                        <ColorField key={index} value={color} swatchOnly
+                          ariaLabel={t('chartBind.paletteSlot', { index: index + 1 })}
+                          onChange={ink => s.patchForm({ ringLayouts: { ...s.form.ringLayouts, [id]: {
+                            ...dimensions, colors: dimensions.colors?.map((v, i) => i === index ? ink : v),
+                          } } })} />)}
+                    </div>
+                  </Details>}
+                </fieldset>)}
+            </section> : <>
             <section className="space-y-2">
               {step(2, t('chartBind.stepSeries'), seriesDone)}
               {s.form.series.map((sr, i) => (
@@ -219,7 +321,8 @@ export function ChartBindDialog() {
                   <div className={cn('grid items-center gap-2', s.form.series.length > 1 ? 'grid-cols-[minmax(0,1fr)_7rem_auto]' : 'grid-cols-[minmax(0,1fr)_7rem]')}>
                     <div data-chart-series-field="node" className="min-w-0"><Select ariaLabel={t('chartBind.seriesNode')} value={sr.node} placeholder={t('chartBind.seriesNode')}
                       options={graphicOptions} onChange={node => s.patchSeries(i, { node })} /></div>
-                    <Select ariaLabel={t('chartBind.seriesType')} value={sr.kind} options={kinds}
+                    <Select ariaLabel={t('chartBind.seriesType')} value={sr.kind}
+                      options={sr.contourScale ? [...kinds, { value: 'contour', label: t('chartBind.kind.contour') }] : kinds}
                       onChange={kind => s.patchSeries(i, { kind })} />
                     {s.form.series.length > 1 ? <Button variant="ghost" size="sm" data-chart-series-remove={i}
                       aria-label={t('chartBind.removeSeries')} title={t('chartBind.removeSeries')} onClick={() => s.removeSeries(i)}><X size={ICON_SIZE.xs} aria-hidden /></Button>
@@ -235,6 +338,16 @@ export function ChartBindDialog() {
                       <div data-chart-series-field="y" className="min-w-0"><Select ariaLabel={t('chartBind.yColumn')} value={sr.yCol} options={columnOptions(sr.yCol)}
                         prefix="Y" placeholder={columns.length ? t('chartBind.pickColumn') : t('chartBind.pasteFirst')} disabled={columns.length === 0 && !sr.yCol}
                         onChange={yCol => s.patchSeries(i, { yCol })} /></div>
+                      {sr.kind === 'contour' && sr.contourScale && <div data-chart-series-field="z" className="min-w-0">
+                        <Select ariaLabel={t('chartBind.zColumn')} value={sr.contourScale.column} options={columnOptions(sr.contourScale.column)}
+                          prefix="Z" onChange={column => s.patchSeries(i, { contourScale: { ...sr.contourScale!, column } })} />
+                      </div>}
+                      {sr.kind === 'band' && <Select ariaLabel={t('chartBind.otherBoundary')}
+                        className="col-span-2" value={sr.y2Col ?? ''} options={columnOptions(sr.y2Col ?? '')}
+                        prefix={t('chartBind.otherBoundary')} disabled={!columns.length && !sr.y2Col}
+                        title={!columns.length && !sr.y2Col ? t('chartBind.pasteFirst') : undefined}
+                        placeholder={columns.length ? t('chartBind.pickColumn') : t('chartBind.pasteFirst')}
+                        onChange={y2Col => s.patchSeries(i, { y2Col })} />}
                       {(sr.kind === 'bar' || sr.kind === 'errorbar') && <Select ariaLabel={t('chartBind.errorColumn')}
                         className="col-span-2" value={sr.yerrCol ?? ''} options={columnOptions(sr.yerrCol ?? '')}
                         prefix={t('chartBind.errorColumn')} placeholder={columns.length ? t('chartBind.pickColumn') : t('chartBind.pasteFirst')}
@@ -246,7 +359,7 @@ export function ChartBindDialog() {
             </section>
 
             <section className="space-y-2">
-              {step(3, t('chartBind.stepAxes'), axesReal, axesRead && !(dataDone && seriesDone))}
+              {step(3, t('chartBind.stepAxes'), axesReal, axesRead && !(dataReady && seriesDone))}
               <p className="text-xs text-ink-3" data-chart-axes-read={axesRead ? 'all' : axesReadOne ? 'one' : undefined}>
                 {axesRead ? t('chartBind.axesRead') : axesReadOne ? t('chartBind.axesReadOne', axesReadOne) : t('chartBind.axesHint')}</p>
               {(['x', 'y'] as const).filter(axis => axis !== 'x' || s.form.xKind === 'numeric').map(axis => (
@@ -332,6 +445,7 @@ export function ChartBindDialog() {
                 </fieldset>
               </div>
             </Details>
+            </>}
             <datalist id="chart-bind-legend-texts">
               {s.scene?.nodes.filter(n => n.text).map(n => <option key={n.id} value={n.text!}>{n.id}</option>)}
             </datalist>
@@ -357,4 +471,31 @@ function tagLabel(n: { id: string, tag: string }, t: (key: string) => string): s
   if (tag === 'rect') return t('chartBind.tag.rect')
   if (tag === 'circle' || tag === 'ellipse' || tag === 'use') return t('chartBind.tag.marker')
   return t('chartBind.tag.line')
+}
+
+function MatrixCellEditor({ rows, encoding, edits, onChange }: {
+  rows: string[]; encoding: GridEncoding; edits: Record<string, string>; onChange: (edits: Record<string, string>) => void
+}) {
+  const { t } = useTranslation()
+  const [row, setRow] = useState('1')
+  const [column, setColumn] = useState('1')
+  const r = Number(row) - 1, c = Number(column) - 1
+  const width = useMemo(() => floatGridRow(rows[0], encoding).length, [rows, encoding])
+  const values = useMemo(() => Number.isInteger(r) && r >= 0 && r < rows.length ? floatGridRow(rows[r], encoding) : undefined, [rows, encoding, r])
+  const active = values && Number.isInteger(c) && c >= 0 && c < width
+  const cellDisabledReason = active ? undefined : !values
+    ? `${t('chartBind.matrixRow')} 1–${rows.length}`
+    : `${t('chartBind.matrixColumn')} 1–${width}`
+  const key = [r, c].join(',')
+  return <fieldset className="grid grid-cols-3 gap-2 text-xs">
+    <legend className="mb-1">{t('chartBind.matrixCells', { rows: rows.length, cols: width })}</legend>
+    <label>{t('chartBind.matrixRow')}<TextInput data-chart-grid-row type="number" min={1} max={rows.length}
+      value={row} onChange={e => setRow(e.target.value)} /></label>
+    <label>{t('chartBind.matrixColumn')}<TextInput data-chart-grid-column type="number" min={1} max={width}
+      value={column} onChange={e => setColumn(e.target.value)} /></label>
+    <label>{t('chartBind.matrixValue')}<TextInput data-chart-grid-cell disabled={!active}
+      title={cellDisabledReason} aria-description={cellDisabledReason} placeholder={cellDisabledReason}
+      value={active ? (edits[key] ?? String(values[c] ?? 'NA')) : ''}
+      onChange={e => onChange({ ...edits, [key]: e.target.value })} /></label>
+  </fieldset>
 }

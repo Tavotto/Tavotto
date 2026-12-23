@@ -468,7 +468,7 @@ export function LayoutDialog() {
                   )}
                 >
                   <FolderOpen size={ICON_SIZE.sm} className="shrink-0 text-ink-3" />
-                  <span className="min-w-0 flex-1 truncate">{n}</span>
+                  <MiddleEllipsis text={n} className="flex-1" />
                   {modified[n] !== undefined && (
                     <span className={cn(rowMetaClass(), 'shrink-0 group-hover:hidden group-focus-visible:hidden')}>
                       {formatRelativeTime(modified[n] * 1000)}

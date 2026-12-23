@@ -57,6 +57,15 @@ R_SESSION_TOOLS: frozenset[str] = frozenset(
         "finish",
     }
 )
+#: 插件（宿主）里的 R 修复会话（ADR 0248 第 8 期）：只看环境、自检、改 Tavotto 记住的 Rscript / 包库。装包、清锁、
+#: 请用户安装和只为它们服务的 `propose_fix` 都不给
+R_HOST_SESSION_TOOLS: frozenset[str] = R_SESSION_TOOLS - {
+    "install_r_packages",
+    "clear_r_install_lock",
+    "ask_user_to_install",
+    "propose_fix",
+    "prepare_diagnostics",
+}
 #: 只在 R 修复会话里出现的工具（`rtools.R_TOOLS` 的名字；`tests/test_fix_rtools.py` 对拍）
 R_ONLY_TOOLS: frozenset[str] = frozenset(
     {
@@ -80,7 +89,7 @@ def offered(name: str, ctx) -> bool:
     if getattr(ctx, "host", False) and name in HOST_WITHHELD:
         return False
     if getattr(ctx, "r_runtime", None) is not None:
-        return name in R_SESSION_TOOLS
+        return name in (R_HOST_SESSION_TOOLS if getattr(ctx, "host", False) else R_SESSION_TOOLS)
     return name not in R_ONLY_TOOLS
 
 
@@ -260,9 +269,9 @@ class FixContext:
     case_insensitive: bool | None = None
     extra_deny: list[Path] | None = None
     #: 宿主里的修复会话（ADR 0248）：`host=True` 时不给 `pick_file` / `prepare_diagnostics` / `convert_script`（`offered`）。
-    #: 读取范围：宿主会话 Tavotto 不限（`read_unrestricted`，Desk 卡 c-72ead3ca20），桌面 / CLI 会话保持原样
+    #: 读取范围：宿主会话（Desk 卡 c-72ead3ca20）与桌面修复会话（`/api/ai/fix`、`/api/ai/fix/r`，Desk 卡 c-f13704c3c3）不限，CLI 会话保持原样
     host: bool = False
-    #: 宿主会话：读取范围不限（只留凭据硬拦），见 `ReadScope(unrestricted=…)`；桌面 / CLI 不设
+    #: 读取范围不限（只留凭据硬拦），见 `ReadScope(unrestricted=…)`：宿主会话与桌面修复会话设，CLI 不设
     read_unrestricted: bool = False
     #: 宿主里这一次调用已被用户点过头（`fixhost` 的两步确认：预览过同一份工具 + 参数）；只在 `call_tool` 那一次调用里为真，
     #: `fixhost` 的 `ask` 据此对「批准」类卡片答 yes，其余一律不替用户答

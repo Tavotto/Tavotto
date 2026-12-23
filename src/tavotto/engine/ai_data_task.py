@@ -591,6 +591,8 @@ class Selection:
     title_code: str
     #: 出备选时用的表头物理行号（文本表格）：提交按同一读法重读
     header_line: int | None = None
+    #: 出备选时点名的那一块（ADR 0249 第 3 期）：提交按同一块重读；没点名 = None
+    region: str | None = None
     #: 合画：各份与合成列（`table` / `sheet` / `data_sha256` 此时是第一份的路径 / 工作表与拼后的数据身份，`folder_rel` 是落点目录）；单份 = None
     merge: ai_data_merge.MergeSpec | None = None
     #: 出备选时用的样式（`Session.style`）：落盘的脚本与选中的预览图同一份；None = 默认规范
@@ -649,7 +651,12 @@ def prepare_v2(root: Path, sel: Selection) -> PreparedV2:
     module_name, module_bytes = ai_data_template.runtime_module()
     pl = place_v2(root, sel.folder_rel, sel.table, module_name)
     values = ai_data_figure.inspect_data_source(
-        pl.data_path, sel.sheet, v2=True, header_row=sel.header_line, allow_large=True
+        pl.data_path,
+        sel.sheet,
+        v2=True,
+        header_row=sel.header_line,
+        allow_large=True,
+        region=sel.region,
     )
     if values.sha256 != sel.data_sha256:
         raise ai_data_propose.ProposeError("propose_data_changed")

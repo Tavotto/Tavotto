@@ -15,17 +15,21 @@ use std::path::Path;
 pub const MARKER_PREFIX: &str = "TAVOTTO_STARTUP_PHASE=";
 /// 按启动先后排列（Python 侧 `startupphase.PHASES`）。
 pub const PHASES: &[&str] = &[
-    "interpreter",
+    INTERPRETER,
     "imports_done",
     "housekeeping",
     "pdf_backend",
     "project_open",
     "serving",
 ];
+/// 最早的阶段：打包入口刚开始、`tavotto.app` 还没 import 完。此时引擎只读包内文件（TVD-T56B 审计）。
+pub const INTERPRETER: &str = "interpreter";
 /// 本次新增部分里没有任何合法标记。
 pub const NONE: &str = "none";
 /// 只读新增部分的末尾这么多字节。
 pub const TAIL_MAX: u64 = 64 * 1024;
+/// 仅本次日志到了 serving 且进程以此码退出，才可判定为就绪通知失败。
+pub const HANDSHAKE_WRITE_FAILED_EXIT: i32 = 73;
 
 /// 报告里允许出现的值：[`PHASES`] 加 [`NONE`]。
 pub fn is_known(value: &str) -> bool {
@@ -96,6 +100,10 @@ mod tests {
         assert_eq!(g["marker_prefix"], MARKER_PREFIX);
         assert_eq!(g["none_value"], NONE);
         assert_eq!(g["tail_max_bytes"], TAIL_MAX);
+        assert_eq!(
+            g["handshake_write_failed_exit"],
+            HANDSHAKE_WRITE_FAILED_EXIT
+        );
         let want: Vec<&str> = g["phases"]
             .as_array()
             .unwrap()

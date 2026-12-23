@@ -28,13 +28,64 @@ import time
 from collections.abc import Callable, Iterator
 from pathlib import Path
 
-from . import atomicio, projectroot
+from . import atomicio, filelock, projectroot
 
 RECENT_KEEP = 20
 #: 收藏的项目上限：收藏是用户手工挑的，远少于这个数；封顶只为挡住坏请求把配置撑大
 PINNED_KEEP = 50
 
-_LOCK = threading.Lock()
+
+#: 跨进程锁文件名（`config_dir()` 下）；`.lock` 后缀：诊断包与数据搬迁据此跳过它
+LOCK_FILENAME = "config.lock"
+#: 等跨进程锁的上限（秒）
+LOCK_TIMEOUT_S = 5.0
+
+
+class ConfigBusy(OSError):
+    """要求跨进程独占的写拿不到锁文件锁：什么都没写。"""
+
+
+class ConfigChanged(OSError):
+    """读与写之间 `config.json` 被别的进程改过：什么都没写。"""
+
+
+class _ConfigLock:
+    """`config.json` 读-改-写的锁：线程锁 + 跨进程文件锁（桌面与插件的 MCP 进程写的是同一份配置）。**不可重入**。
+
+    文件锁拿不到（文件系统不支持、等待超时）时普通写照旧只有进程内互斥——设置整体存不了比偶发丢更新更坏；
+    必须独占的写看 `shared`，为假就不写（`update_project_settings(exclusive=True)`）。"""
+
+    def __init__(self) -> None:
+        self._thread = threading.Lock()
+        self._fd: int | None = None
+        #: 此刻是否持着跨进程锁（只在持锁期间读）
+        self.shared = False
+
+    def __enter__(self) -> _ConfigLock:
+        self._thread.acquire()
+        try:
+            path = config_dir().resolve() / LOCK_FILENAME
+            deadline = time.monotonic() + LOCK_TIMEOUT_S
+            self._fd = filelock.acquire_file_lock(path, deadline)
+        except OSError:
+            self._fd = None
+        except BaseException:
+            self._thread.release()
+            raise
+        self.shared = self._fd is not None
+        return self
+
+    def __exit__(self, *exc: object) -> None:
+        fd, self._fd = self._fd, None
+        self.shared = False
+        try:
+            if fd is not None:
+                filelock.release_file_lock(fd)
+        finally:
+            self._thread.release()
+
+
+_LOCK = _ConfigLock()
 
 #: 「这个卷大小写敏感吗」的探测结果，按绝对路径缓存（探测要 stat，而问它的
 #: 那两个地方在热路径上）。
@@ -414,19 +465,36 @@ def set_project_settings(path: str, patch: dict) -> dict:
         return merged
 
 
-def update_project_settings(path: str, fn: Callable[[dict], dict]) -> dict:
+def _raw_config() -> bytes | None:
+    try:
+        return config_path().read_bytes()
+    except FileNotFoundError:
+        return None
+
+
+def update_project_settings(
+    path: str, fn: Callable[[dict], dict], *, exclusive: bool = False
+) -> dict:
     """某个项目设置的**事务式**读-改-写：在 `_LOCK` 里 load → `fn(该项目设置的拷贝)` 返回 patch → 合并 → 原子落盘。
 
     需要「先读再据此改」的写入（记住 / 撤销授权记录）必须走这里，不要 `project_settings()` 读一份再
     `set_project_settings()` 写回——两步之间的另一个写入（如 `set_mode` 清掉记录）会被盖回来。
-    `fn` 持锁运行：不许调 config 里会取 `_LOCK` 的函数；patch 里值为 None 的键被删掉。边界同 `update_ai_settings`（进程内锁）。"""
+    `fn` 持锁运行：不许调 config 里会取 `_LOCK` 的函数；patch 里值为 None 的键被删掉。
+
+    `exclusive=True`：拿不到跨进程锁抛 `ConfigBusy`；落盘前配置与读到的不是同一份字节（有不认这把锁的旧版本在写）
+    抛 `ConfigChanged`。两种都一个字节不写。"""
     with _LOCK:
+        if exclusive and not _LOCK.shared:
+            raise ConfigBusy("settings lock unavailable")
+        before = _raw_config() if exclusive else None
         cfg = load()
         key = str(Path(path))
         current = dict(cfg["projects"].get(key, {}))
         patch = fn(copy.deepcopy(current))
         merged = {k: v for k, v in {**current, **patch}.items() if v is not None}
         cfg["projects"][key] = merged
+        if exclusive and _raw_config() != before:
+            raise ConfigChanged("settings changed while writing")
         save(cfg)
         return merged
 
@@ -509,6 +577,14 @@ def project_store_dir(project: str | Path) -> Path:
     return Path(project) / PROJECT_STORE_DIRNAME
 
 
+def project_export_location(project: str | Path) -> Path:
+    """项目导出目录**应该**在哪（项目设置优先）。只算路径、不建目录：给「先预览、什么都不写」的入口用。"""
+    configured = project_settings(str(project)).get("export_dir")
+    if configured:
+        return Path(configured).expanduser()
+    return project_store_dir(project) / "export"
+
+
 def project_export_dir(project: str | Path | None, fallback: Path | None = None) -> Path:
     """项目的导出目录（项目设置可覆盖）。**规则的唯一出处**。
 
@@ -524,10 +600,9 @@ def project_export_dir(project: str | Path | None, fallback: Path | None = None)
     fallback = fallback if fallback is not None else data_path("exports")
     if project is None:
         return fallback
-    configured = project_settings(str(project)).get("export_dir")
-    if configured:
-        return Path(configured).expanduser()
-    store = project_store_dir(project) / "export"
+    store = project_export_location(project)
+    if project_settings(str(project)).get("export_dir"):
+        return store
     try:
         # 项目文件夹被改名 / 挪走时不能把它（连同 `tavottofile/export`）重建出来：守卫抛的是 OSError，退回兜底目录
         projectroot.mkdirs(store)
@@ -547,16 +622,20 @@ def environment_adoption() -> str:
     return str((load().get("worker") or {}).get("environment_adoption") or "")
 
 
-def set_worker_python(path: str | None) -> None:
+def set_worker_python(path: str | None, *, only_if_unset: bool = False) -> bool:
+    """保存选择。自动安装仅在同一写锁内确认没有其他选择时写入。"""
     with _LOCK:
         cfg = load()
         worker = dict(cfg.get("worker") or {})
+        if only_if_unset and worker.get("python"):
+            return worker["python"] == path
         if path:
             worker["python"] = str(path)
         else:
             worker.pop("python", None)
         cfg["worker"] = worker
         save(cfg)
+        return True
 
 
 def ai_settings() -> dict:

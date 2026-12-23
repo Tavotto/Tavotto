@@ -62,6 +62,20 @@ afterEach(async () => {
 const q = (sel: string, el: ParentNode = document) => el.querySelector<HTMLElement>(sel)
 
 describe('任务历史行', () => {
+  it('做成过对外动作的任务说出做了什么；改了脚本的不漏说', async () => {
+    await mount([
+      { id: 'a', changed: false, outward: ['review_shared'] },
+      { id: 'b', changed: true, outward: ['reply_sent'] },
+      { id: 'c', changed: false, status: 'failed', outward: ['reply_sent'] },
+    ])
+    const rows = [...document.querySelectorAll('[data-ai-history-row]')].map((r) => r.textContent)
+    expect(rows[0]).toContain('生成了审阅链接')
+    expect(rows[0]).not.toContain('没有改动')
+    expect(rows[1]).toContain('有改动，发送了回复')
+    expect(rows[2]).toContain('回复已经发出，但任务没有全部完成。无需重复发送。')
+    expect(rows[0]).not.toContain('无需重复')
+  })
+
   beforeEach(() => {
     vi.mocked(fetchAiHistory).mockReset()
   })

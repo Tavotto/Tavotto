@@ -33,6 +33,7 @@ import stat
 import struct
 import threading
 import unicodedata
+from collections import Counter
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 
@@ -392,6 +393,8 @@ class DataSummary:
     #: 大表与合画是空的。
     labels: dict[str, int] = field(default_factory=dict)
     id_like: list[str] = field(default_factory=list)
+    #: `id_like` 里也能当类别横轴的文字列（`id_axis_columns`）：只有被点名当横轴时才用；不进 `to_dict`。大表 / 合画是空的。
+    id_axis: list[str] = field(default_factory=list)
     #: 数值列取值结构的「像条件 / 顺序」线索（`design_kinds`）：列名 → `block`（连续块内按行不减、块间重置：重复测量里的时间）/ `monotone_levels`（少量取值且按行排好序）/
     #: `levels`（2–`DESIGN_MAX_LEVELS` 个取值、每个都重复出现：剂量）。没有的列是「像测量」。只看小表 v2 的行数据；大表 / 合画 / v1 是空（保持现有行为）；不进 `to_dict`。
     design: dict[str, str] = field(default_factory=dict)
@@ -746,6 +749,19 @@ def region_cells(numbers, cells, region):
     return [n for n, _ in keep], [
         [r[j] if j < len(r) else "" for j in range(c0, c1 + 1)] for _, r in keep
     ]
+
+
+#: 调用方指定的范围（ADR 0249 第 3 期，外部 agent 看过结构后点名一块）：`"B7:F40"`，列 ≤3 个字母、行 1 起
+_REGION_RE = re.compile(r"([A-Z]{1,3})([1-9][0-9]{0,6}):([A-Z]{1,3})([1-9][0-9]{0,6})")
+
+
+def region_bounds(region: object) -> tuple[int, int, int, int] | None:
+    """`"B7:F40"` → `(首列下标, 首行, 末列下标, 末行)`（列 0 起、行 1 起）；写法不对、左上不在右下的左上方 = None。"""
+    m = _REGION_RE.fullmatch(region) if isinstance(region, str) else None
+    if m is None:
+        return None
+    c0, r0, c1, r1 = _col_index(m[1]), int(m[2]), _col_index(m[3]), int(m[4])
+    return (c0, r0, c1, r1) if c0 <= c1 and r0 <= r1 else None
 
 
 def _col_index(letters: str) -> int:
@@ -1441,7 +1457,13 @@ def xlsx_layers(table, numbers, merges=(), *, start=None, col0=0):
     if len(head) > LAYERS_MAX:
         return None
     drop = tuple(j for j in range(width) if not any(r[j].strip() for _, r in head + recs[k:]))
-    if len(head) == 1 and not drop:
+    # 只有一层表头、组名横向合并盖住几列（`(空) | Sham（B1:G1）| (空) | TAC（I1:N1）`，下面直接是数据：每行一组、重复横排，ADR 0247 P2）
+    spread_one = len(head) == 1 and any(
+        c2 > c1 and c1 < width and head[0][1][c1].strip()
+        for row, c1, c2 in merges
+        if row == head[0][0]
+    )
+    if len(head) == 1 and not drop and not spread_one:
         cells = [c.strip() for c in head[0][1] if c.strip()]
         if len(set(cells)) == len(cells):
             return None  # 一层、没有分隔列、也没有写出来的重名：那是原来的读法管的事
@@ -1487,11 +1509,17 @@ def xlsx_layers(table, numbers, merges=(), *, start=None, col0=0):
         names[0] = "col1"
     if not all(names):
         return None
+    kept_cols = [j for j in range(width) if j not in drop]
     out: list[str] = []
     i = 0
     while i < len(names):
         j = i
-        while len(head) > 1 and j + 1 < len(names) and names[j + 1] == names[i]:
+        # 两层以上：同名相邻成串就是几次重复。只有一层时只认合并铺开的那几格（表头里没写字的格子），写出来的重名交给下面的 `_unique_names`
+        while (
+            j + 1 < len(names)
+            and names[j + 1] == names[i]
+            and (len(head) > 1 or (spread_one and not written[kept_cols[j + 1]]))
+        ):
             j += 1
         out += [f"{names[i]}{LAYER_SEP}{m}" for m in range(1, j - i + 2)] if j > i else [names[i]]
         i = j + 1
@@ -2521,9 +2549,7 @@ def _sniff_uncached(path: Path, size: int) -> str | None:
     with os.fdopen(fd, "rb") as fh:
         head = fh.read(SNIFF_HEAD_BYTES)
     if head.startswith(b"PK\x03\x04"):
-        if size > xlsxread.MAX_BYTES:
-            return None
-        try:
+        try:  # 文件大小也由 XlsxBook 按本机内存的预算卡，不在这里另判一次
             with xlsxread.XlsxBook(
                 path
             ) as book:  # 成员数 / 解压大小 / 实体 / 路径穿越等防护一条不少，不绕过
@@ -2681,6 +2707,7 @@ def inspect_data_source(
     v2: bool = False,
     header_row: int | None = None,
     allow_large: bool = False,
+    region: str | None = None,
 ) -> DataSummary:
     """读一份表的受控摘要。后缀 `.tsv` / `.tab` 按制表符分隔、`.xlsx` 读 `sheet`（表名 / 序号 0 起 / `None` = 第一张可见表）、
     `.xls` / `.xlsb` 拒绝（`data_excel_unsupported`）；**其余一律按 CSV 读**（v1 行为不变：后缀的白名单由调用方
@@ -2689,8 +2716,13 @@ def inspect_data_source(
     `allow_large`：认大表（`read_text_table` 的流式读，摘要不带行数据，见 `DataSummary.large`）的调用方才传；不传时大表抛 `data_too_large`。
     `v2=True`（数据出图 v2 的读法，v1 不传）：文本格式走 `read_text_table`（嗅探分隔符、跳过说明行、找表头行，`.txt` / `.dat` / `.asc` 也认；
     `header_row` 是调用方指定的表头物理行号；编码认 UTF-8 / UTF-8 BOM / 有 BOM 的 UTF-16 / GB18030，见 `decode_text`），单元格规则认千分位（`1,000`）；读不了抛 `DataSourceError`（稳定码）。XLSX 的读法：`header_row`（工作表行号）给了就跳过它之前的行，没给时第一条非空行读不成表头才找标题行后面的列名行（`_summarize_book`）；
-    同样认千分位的文字格。"""
+    同样认千分位的文字格。
+
+    `region`（ADR 0249 第 3 期，只认 v2 的 XLSX）：调用方点名的一块（`"B7:F40"`）——只读这一块，`header_row` 给了必须落在块里，没给 = 块里第一条非空行是列名行；
+    写法不对 / 不是 XLSX / 块是空的 `data_header_invalid`，表头行在块外 `data_header_row_invalid`。不给 = 与此前逐字相同。"""
     p = Path(path)
+    if region is not None and (not v2 or region_bounds(region) is None):
+        raise DataSourceError("data_header_invalid")
     suffix = p.suffix.lower()
     if suffix in LEGACY_EXCEL_SUFFIXES:
         raise DataSourceError("data_excel_unsupported", suffix)
@@ -2703,9 +2735,12 @@ def inspect_data_source(
                     sheet,
                     parse=parse_cell if v2 else None,
                     header_row=header_row if v2 else None,
+                    region=region,
                 )
         except xlsxread.XlsxError as exc:
             raise _from_xlsx_error(exc) from None
+    if region is not None:  # 文本表没有「块」：只认 XLSX
+        raise DataSourceError("data_header_invalid")
     if v2:
         info = read_text_table(p, header_row=header_row)
         if info.summary is None:
@@ -2731,8 +2766,9 @@ def _summarize_book(
     keep_rows: bool = True,
     parse=None,
     header_row: int | None = None,
+    region: str | None = None,
 ) -> DataSummary:
-    """XLSX 一张表的摘要。`header_row`（工作表里的行号，与文本表同一口径）给了 = 它之前的行是说明、不读。v2（`parse` 给了）且没指定行时：第一条非空行
+    """XLSX 一张表的摘要。`region`：调用方点名的一块（见 `inspect_data_source`），只读它，不再自己认块。`header_row`（工作表里的行号，与文本表同一口径）给了 = 它之前的行是说明、不读。v2（`parse` 给了）且没指定行时：第一条非空行
     读不成表头（`data_header_invalid`）就用 `xlsx_header_guess` 找标题行后面的列名行（与文本表猜表头行同一套判据）；读不成就仍报原来的错。
     **真的跳过了行**才把行号记进摘要（`header_row` / `header_line`），其余（常态）两者都是 None，生成的脚本与此前逐字相同。v1（`parse` 没给）逐字不变。"""
     info = book.resolve(sheet)
@@ -2755,6 +2791,7 @@ def _summarize_book(
                 sheet=info.name,
                 keep_rows=keep_rows,
                 parse=parse,
+                max_columns=book.max_columns,
                 header_row=first,
                 header_line=first,
             ),
@@ -2783,6 +2820,7 @@ def _summarize_book(
                 sheet=info.name,
                 keep_rows=keep_rows,
                 parse=parse,
+                max_columns=book.max_columns,
                 header_row=hrow,
                 header_line=hrow,
                 units_row=bool(unit_cells),
@@ -2870,6 +2908,28 @@ def _summarize_book(
             return region if exc.code == "data_header_invalid" else None
         return None
 
+    if v2 and region is not None:
+        # 调用方点名的一块（ADR 0249 第 3 期）：与自己认出的块同一套读法（裁块、合并单元格裁到块内、表头行在块里），只是范围不由 `xlsx_region` 定
+        bounds = region_bounds(region)
+        if bounds is None or len(numbers) != len(table):
+            raise DataSourceError("data_header_invalid")
+        if header_row is not None and not bounds[1] <= header_row <= bounds[3]:
+            raise DataSourceError("data_header_row_invalid")
+        kept = [
+            (n, r)
+            for n, r in zip(*region_cells(numbers, table, region))
+            if any(c.strip() for c in r)
+        ]
+        if not kept:
+            raise DataSourceError("data_header_invalid")
+        return read(
+            [r for _, r in kept],
+            [n for n, _ in kept],
+            clip_merges(merges, region),
+            region,
+            bounds[0],
+            header_row,
+        )
     if v2 and header_row is not None:
         region = region_of_failing_sheet()
         if region is not None:
@@ -2927,6 +2987,7 @@ def _summarize(
     units_row: bool = False,
     unit_cells: tuple[str, ...] = (),
     no_header: bool = False,
+    max_columns: int | None = None,
 ) -> DataSummary:
     #: 单元格规则：默认 v1 的（不认千分位）；v2 传 `parse_cell`
     v2 = parse is not None
@@ -2952,11 +3013,12 @@ def _summarize(
             rows = [r for _, r in body]
         except NamelessTailData:
             raise DataSourceError("data_header_invalid") from None
-    if len(header) > MAX_COLUMNS:
+    if len(header) > (max_columns or MAX_COLUMNS):
         raise DataSourceError("data_too_wide", str(len(header)))
     if any(not h for h in header) or len(set(header)) != len(header):
         raise DataSourceError("data_header_invalid")
-    if len(rows) > SMALL_ROWS:
+    # XLSX（带 `sheet`）的行数不在这里卡：`xlsxread` 读的时候已按本机内存的格子预算卡过（维护者 2026-12-21 Desk c-2848683918）
+    if sheet is None and len(rows) > SMALL_ROWS:
         raise DataSourceError("data_too_long", str(len(rows)))
     if not rows:
         raise DataSourceError("data_empty")
@@ -3003,6 +3065,7 @@ def _summarize(
         many=many_levels(header, rows, per, levels) if parse is parse_cell else {},
         labels=label_levels(header, rows, per) if parse is parse_cell else {},
         id_like=id_like,
+        id_axis=id_axis_columns(header, rows, groups, id_like),
         row_index=row_index,
         constant=constant_columns(header, rows, per, parse, date_of),
         design=design_kinds(header, rows, per, id_like, row_index) if parse is parse_cell else {},
@@ -3220,7 +3283,10 @@ def error_match(name: str, others: list[str]) -> tuple[str | None, list[str]]:
     word_kind: str | None = None
     for t in tokens:
         if t in _ERROR_WORDS:
+            # 误差列名里也可能带着均值词：分层表头拼出的「Mean volume (µm3) · STD」「…; average · Plpwt/y · SEM」（ADR 0246 / 0247 P1b）。
+            # 两边都去掉均值词再比，不然搭档列去掉了 mean、误差列没去，永远对不上。去掉后什么都不剩（`mean_sd`）时照旧：那可能是「SD 的均值」这个量
             rest = [x for x in tokens if x != t]
+            rest = [x for x in rest if x not in _MEAN_WORDS] or rest
             for other in others:
                 ot = _name_tokens(other)
                 core = [x for x in ot if x not in _MEAN_WORDS]
@@ -3903,6 +3969,23 @@ def apply_group_keep(header, rows, col, keep):
     i = list(header).index(col)
     wanted = set(keep)
     return [r for r in rows if r[i].strip() in wanted]
+
+
+#: 名字像编号的文字列当类别横轴：每个取值至少这么多行。2 行多半是配对（同一个体两个条件各一次），仍按编号处理。
+ID_AXIS_MIN_ROWS = 3
+
+
+def id_axis_columns(header, rows, groups, id_like) -> list[str]:
+    """名字像编号（`Sample`）、其实装着分组名的文字列：是分组列（`groups`：2–`MAX_GROUP_LEVELS` 个取值），且每个取值都出现至少
+    `ID_AXIS_MIN_ROWS` 行。只说明「被点名时可以当类别横轴」，规则自己从不拿它当横轴或分组。"""
+    out = []
+    for h in id_like:
+        if h in groups:
+            j = header.index(h)
+            seen = Counter(v for r in rows if (v := r[j].strip()))
+            if min(seen.values(), default=0) >= ID_AXIS_MIN_ROWS:
+                out.append(h)
+    return out
 
 
 # --------------------------------------------------------------------------- 整数编码的类别列

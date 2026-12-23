@@ -19,7 +19,9 @@ import type { ResizeDir } from '@/lib/geometry'
 import { setFigureFrame, setFigureFrameScaled } from '@/store/actions'
 import { setTxnAnchor, useDocumentStore } from '@/store/documentStore'
 import { useInteractionStore } from '@/store/interactionStore'
-import { exactPanelManifest, useRenderStore } from '@/store/renderStore'
+import type { Manifest } from '@/lib/api'
+import { useMountedPngStore, type MountedPng } from '@/store/mountedPngStore'
+import { exactPanelManifest, exactPanelRender, useRenderStore, type PanelRender } from '@/store/renderStore'
 import { useUiStore } from '@/store/uiStore'
 import { getTransform, pxToMm, snapTolMm } from '@/store/viewportStore'
 import { useWorkspaceStore } from '@/store/workspaceStore'
@@ -47,6 +49,19 @@ export function edgeCropApplies(panel: PanelObject): boolean {
     !panel.flipH &&
     !panel.flipV
   )
+}
+
+/**
+ * 改图幅要的事实（`size_mm` 的值与上下限）从哪份清单读。它们不是屏上的几何，所以引擎位图还在路上时
+ * （取图中 / 挂上了还没 `onLoad`，此时 `exact` 为 null）由当前变体的精确渲染给，拖边与就绪后一样是改图幅（#3337）。
+ * 没挂位图的（就绪后也拿不到精确清单的那几类）照旧是 null。内容边缘仍只认 `exact`。
+ */
+export function frameFactsManifest(
+  exact: Manifest | null,
+  render: PanelRender | null,
+  mounted: MountedPng | undefined,
+): Manifest | null {
+  return exact ?? (mounted ? (render?.manifest ?? null) : null)
 }
 
 /**
@@ -100,7 +115,12 @@ export function startPanelEdgeCrop(e: ReactPointerEvent, panel: PanelObject, sid
   const manifest = exactPanelManifest(useRenderStore.getState(), panel)
   const ink = inkDepths(manifest?.elements.find((el) => el.gid === 'figure')?.ink_bbox)
   const inkDepth = ink ? ink[side] : null
-  const frame = figureFrameFacts(panel, manifest)
+  const frameManifest = frameFactsManifest(
+    manifest,
+    exactPanelRender(useRenderStore.getState(), panel),
+    useMountedPngStore.getState().byPanel[panel.id],
+  )
+  const frame = figureFrameFacts(panel, frameManifest)
   const box0: PanelBox = { x: panel.x, y: panel.y, w: panel.w, h: panel.h }
   const growBlocked = frame ? null : panel.crop ? 'cropped' : 'unavailable'
   let lastGrow: EdgeGrowPlan | null = null
@@ -221,7 +241,7 @@ export function startPanelEdgeCrop(e: ReactPointerEvent, panel: PanelObject, sid
         const axis = horizontal ? 0 : 1
         const shrunk = grow.sizeMm[axis] < frame.sizeMm[axis]
         // 拖之前这一维已经探出去多少：老图本来就压边的那部分不算这次缩小的账
-        const overBefore = shrunk ? axisOverflowMm(manifest, horizontal) : 0
+        const overBefore = shrunk ? axisOverflowMm(frameManifest, horizontal) : 0
         setFigureFrame(objectId, grow.sizeMm, grow.pos)
         holdPlaceholder(
           objectId,

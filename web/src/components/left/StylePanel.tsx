@@ -31,6 +31,8 @@ import { EmptyState } from '../ui/EmptyState'
 import { Section } from '../ui/Field'
 import { Segmented } from '../ui/Segmented'
 import { Select } from '../ui/Select'
+import { BrushPanel } from '../brush/BrushPanel'
+import { licenseVisible, useLicenseStore } from '@/store/licenseStore'
 import { CanvasStyleLayer } from './CanvasStyleLayer'
 import { FigureStrip } from './FigureStrip'
 import { StyleCanvasActions } from './StyleCanvasActions'
@@ -61,6 +63,8 @@ import {
  * * **单图**：顶上一排小方块（每张图一个，`FigureStrip`），下面是选中那张图自己的值。**改一格只改这张图**，
  *   不论画布有没有跟随样式：写的是这张图自己的 override，与属性页手改同一条路（登记里注销，从此归用户，
  *   样式再改也不覆盖）。与画布样式不一样的行末有一颗「跟回画布」。
+ *
+ * * **样式刷**（ADR 0250，Pro）：从一张图吸取一套样式，点另一张图套用。
  *
  * 开关是**粘性**的（`styleScope`）：画布上换选中的图不翻它；面板第一次打开、从没选过时，有选中图 = 单图，否则 = 画布。
  *
@@ -105,7 +109,9 @@ function StylePanelBody() {
   // 粘性开关：只由用户点；从没选过时按面板打开那一刻有没有选中的图定起点
   const chosen = useStyleScopeStore((s) => s.scope)
   const [initial] = useState<StyleScope>(() => (panel ? 'figure' : 'canvas'))
-  const scope = chosen ?? initial
+  // 样式刷（ADR 0250）是 Pro 功能：授权入口不出现的地方（演练场、上线开关关着）这一档也不出现
+  const brushVisible = useLicenseStore((s) => licenseVisible(s.status))
+  const scope = chosen === 'brush' && !brushVisible ? initial : (chosen ?? initial)
   useEffect(() => {
     if (useStyleScopeStore.getState().scope === null) useStyleScopeStore.getState().setScope(initial)
   }, [initial])
@@ -120,15 +126,18 @@ function StylePanelBody() {
           items={[
             { value: 'canvas', label: sp('modeCanvas'), title: sp('modeCanvasTip') },
             { value: 'figure', label: sp('modeFigure'), title: sp('modeFigureTip') },
+            ...(brushVisible ? [{ value: 'brush' as const, label: sp('modeBrush'), title: sp('modeBrushTip') }] : []),
           ]}
         />
       </div>
-      {scope === 'canvas' ? (
+      {scope === 'brush' ? (
+        <BrushPanel />
+      ) : scope === 'canvas' ? (
         <div className="flex min-h-0 flex-1 flex-col" data-style-panel-canvas>
           <div data-style-scroll className={cn('min-h-0 flex-1 overflow-y-auto', STYLE_CONTAINER)}>
             <CanvasStyleLayer />
-            <StyleCanvasActions />
           </div>
+          <StyleCanvasActions />
         </div>
       ) : (
         <div className="flex min-h-0 flex-1 flex-col" data-style-panel>

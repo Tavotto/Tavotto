@@ -4,6 +4,32 @@ import type { Rect4 } from '@/lib/axesLayout'
 import type { Rect } from '@/lib/geometry'
 import type { UiMessage } from '@/i18n'
 
+// 可拖动元素在按下时先占住手势，到越过阈值或松手才知道是不是普通单击。
+// 只给同一面板的只读等待者看结果。拖动、取消和被新手势替代均使之前的试画失效。
+type ElementPress = { panelId: string; result: Promise<boolean>; settle: (tap: boolean) => void }
+let press: ElementPress | undefined
+let gestureEpoch = 0
+
+export const gestureVersion = () => gestureEpoch
+export const pendingElementTap = (panelId: string) => press?.panelId === panelId ? press.result : undefined
+
+function finishPress(tap: boolean) {
+  if (!press) return
+  if (!tap) gestureEpoch++
+  press.settle(tap)
+  press = undefined
+}
+
+export function beginElementPress(panelId: string) {
+  let settle!: (tap: boolean) => void
+  const result = new Promise<boolean>(resolve => { settle = resolve })
+  const own = { panelId, result, settle }
+  useInteractionStore.getState().begin('element', own)
+  return (tap: boolean) => {
+    if (own === press) finishPress(tap)
+  }
+}
+
 export type DragKind =
   | 'none' | 'move' | 'resize' | 'marquee' | 'pan'
   | 'guide' | 'draw' | 'crop' | 'endpoint' | 'element' | 'pageedge' | 'figureedge' | 'framepad'
@@ -138,7 +164,7 @@ interface InteractionState {
   /** 拖动中胶囊显示的状态；null = 没有 */
   dragStatus: DragStatus | null
 
-  begin: (kind: DragKind) => void
+  begin: (kind: DragKind, candidate?: ElementPress) => void
   end: () => void
   setMarquee: (r: Rect | null) => void
   setAnchorMarquee: (r: Rect | null) => void
@@ -182,11 +208,15 @@ export const useInteractionStore = create<InteractionState>((set) => ({
   figureFramePending: null,
 
   // 一次拖动 = 性能探针的一个片段（ADR 0075）；没在录制时两个调用都是空转
-  begin: (kind) => {
+  begin: (kind, candidate) => {
+    finishPress(false)
+    press = candidate
+    if (!candidate) gestureEpoch++
     perfSegmentBegin(kind)
     set({ kind })
   },
   end: () => {
+    finishPress(false)
     perfSegmentEnd()
     set({
       kind: 'none',

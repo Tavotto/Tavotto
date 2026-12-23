@@ -222,100 +222,6 @@
      "sizePt": 7,
      "color": "#222222"
     }
-   ],
-   "items_glyph": [
-    {
-     "kind": "frame",
-     "name": "frm",
-     "title": "受体与细胞膜",
-     "at_mm": [
-      3,
-      8
-     ],
-     "size_mm": [
-      114,
-      68
-     ]
-    },
-    {
-     "kind": "glyph",
-     "name": "mem",
-     "glyph": "membrane",
-     "frame": "frm",
-     "at_mm": [
-      30,
-      45
-     ],
-     "block": "细胞膜",
-     "identity": "质膜",
-     "params": {
-      "length_mm": 60
-     },
-     "style": {
-      "color": "#935F21",
-      "fill": "#F6D5A6",
-      "strokePt": 0.6
-     }
-    },
-    {
-     "kind": "glyph",
-     "name": "r1",
-     "glyph": "receptor_single",
-     "frame": "frm",
-     "block": "细胞膜",
-     "identity": "受体",
-     "embed": {
-      "membrane": "mem",
-      "at": 0.5
-     },
-     "style": {
-      "color": "#004D84",
-      "fill": "#91B5CF",
-      "strokePt": 0.95
-     }
-    },
-    {
-     "kind": "text",
-     "name": "t_rec",
-     "text": "受体",
-     "at": {
-      "anchor": {
-       "item": {
-        "name": "r1",
-        "point": "ne"
-       }
-      },
-      "offset_mm": [
-       1,
-       4
-      ]
-     },
-     "attach": "w",
-     "frame": "frm",
-     "sizePt": 7,
-     "color": "#222222"
-    },
-    {
-     "kind": "text",
-     "name": "t_mem",
-     "text": "细胞膜",
-     "at": {
-      "anchor": {
-       "item": {
-        "name": "mem",
-        "point": "sw"
-       }
-      },
-      "offset_mm": [
-       0,
-       3
-      ]
-     },
-     "attach": "nw",
-     "frame": "frm",
-     "sizePt": 7,
-     "color": "#222222"
-    }
    ]
   },
   {
@@ -2111,364 +2017,6 @@
      "sizePt": 7,
      "color": "#222222"
     }
-   ],
-   "items_glyph": [
-    {
-     "kind": "frame",
-     "name": "frm",
-     "title": "EGFR 信号",
-     "at_mm": [
-      3,
-      8
-     ],
-     "size_mm": [
-      114,
-      68
-     ]
-    },
-    {
-     "kind": "glyph",
-     "name": "mem",
-     "glyph": "membrane",
-     "frame": "frm",
-     "at_mm": [
-      30,
-      44
-     ],
-     "block": "细胞膜",
-     "identity": "质膜",
-     "params": {
-      "length_mm": 60
-     },
-     "style": {
-      "color": "#935F21",
-      "fill": "#F6D5A6",
-      "strokePt": 0.6
-     }
-    },
-    {
-     "kind": "glyph",
-     "name": "r1",
-     "glyph": "receptor_rtk",
-     "frame": "frm",
-     "block": "细胞膜",
-     "identity": "EGFR",
-     "params": {
-      "dimer": false
-     },
-     "embed": {
-      "membrane": "mem",
-      "at": 0.3
-     },
-     "style": {
-      "color": "#004D84",
-      "fill": "#91B5CF",
-      "strokePt": 0.95
-     }
-    },
-    {
-     "kind": "glyph",
-     "name": "r2",
-     "glyph": "receptor_rtk",
-     "frame": "frm",
-     "block": "细胞膜",
-     "identity": "EGFR",
-     "params": {
-      "dimer": false
-     },
-     "embed": {
-      "membrane": "mem",
-      "at": 0.7
-     },
-     "style": {
-      "color": "#004D84",
-      "fill": "#91B5CF",
-      "strokePt": 0.95
-     }
-    },
-    {
-     "kind": "glyph",
-     "name": "lig1",
-     "glyph": "ligand",
-     "frame": "frm",
-     "at_mm": [
-      46.2,
-      12
-     ],
-     "identity": "EGF",
-     "style": {
-      "color": "#94426B",
-      "fill": "#FFEBF4",
-      "strokePt": 0.95
-     }
-    },
-    {
-     "kind": "glyph",
-     "name": "lig2",
-     "glyph": "ligand",
-     "frame": "frm",
-     "at_mm": [
-      70.2,
-      12
-     ],
-     "identity": "EGF",
-     "style": {
-      "color": "#94426B",
-      "fill": "#FFEBF4",
-      "strokePt": 0.95
-     }
-    },
-    {
-     "kind": "arrow",
-     "name": "bind1",
-     "from": {
-      "anchor": {
-       "item": {
-        "name": "lig1",
-        "point": "s"
-       }
-      },
-      "offset_mm": [
-       0,
-       0
-      ]
-     },
-     "to": {
-      "anchor": {
-       "item": {
-        "name": "r1",
-        "point": "n"
-       }
-      },
-      "offset_mm": [
-       0,
-       0
-      ]
-     },
-     "frame": "frm",
-     "color": "#2B2B2B",
-     "strokePt": 1.0
-    },
-    {
-     "kind": "arrow",
-     "name": "bind2",
-     "from": {
-      "anchor": {
-       "item": {
-        "name": "lig2",
-        "point": "s"
-       }
-      },
-      "offset_mm": [
-       0,
-       0
-      ]
-     },
-     "to": {
-      "anchor": {
-       "item": {
-        "name": "r2",
-        "point": "n"
-       }
-      },
-      "offset_mm": [
-       0,
-       0
-      ]
-     },
-     "frame": "frm",
-     "color": "#2B2B2B",
-     "strokePt": 1.0
-    },
-    {
-     "kind": "text",
-     "name": "t_lig1",
-     "text": "EGF",
-     "at": {
-      "anchor": {
-       "item": {
-        "name": "lig1",
-        "point": "e"
-       }
-      },
-      "offset_mm": [
-       1.5,
-       0
-      ]
-     },
-     "attach": "w",
-     "frame": "frm",
-     "sizePt": 7,
-     "color": "#222222"
-    },
-    {
-     "kind": "text",
-     "name": "t_lig2",
-     "text": "EGF",
-     "at": {
-      "anchor": {
-       "item": {
-        "name": "lig2",
-        "point": "e"
-       }
-      },
-      "offset_mm": [
-       1.5,
-       0
-      ]
-     },
-     "attach": "w",
-     "frame": "frm",
-     "sizePt": 7,
-     "color": "#222222"
-    },
-    {
-     "kind": "arrow",
-     "name": "dim",
-     "from": {
-      "anchor": {
-       "item": {
-        "name": "r1",
-        "point": "ne"
-       }
-      },
-      "offset_mm": [
-       0,
-       1
-      ]
-     },
-     "to": {
-      "anchor": {
-       "item": {
-        "name": "r2",
-        "point": "nw"
-       }
-      },
-      "offset_mm": [
-       0,
-       1
-      ]
-     },
-     "frame": "frm",
-     "color": "#2B2B2B",
-     "strokePt": 1.0
-    },
-    {
-     "kind": "text",
-     "name": "t_dim",
-     "text": "二聚化",
-     "at": {
-      "anchor": {
-       "item": {
-        "name": "dim",
-        "point": "n"
-       }
-      },
-      "offset_mm": [
-       0,
-       -1
-      ]
-     },
-     "attach": "s",
-     "frame": "frm",
-     "sizePt": 7,
-     "color": "#222222"
-    },
-    {
-     "kind": "glyph",
-     "name": "p1",
-     "glyph": "phosphate",
-     "frame": "frm",
-     "at_mm": [
-      46.5,
-      66
-     ],
-     "identity": "磷酸",
-     "style": {
-      "color": "#94426B",
-      "fill": "#FFEBF4",
-      "strokePt": 0.95
-     }
-    },
-    {
-     "kind": "glyph",
-     "name": "p2",
-     "glyph": "phosphate",
-     "frame": "frm",
-     "at_mm": [
-      70.5,
-      66
-     ],
-     "identity": "磷酸",
-     "style": {
-      "color": "#94426B",
-      "fill": "#FFEBF4",
-      "strokePt": 0.95
-     }
-    },
-    {
-     "kind": "text",
-     "name": "t_p1",
-     "text": "P",
-     "at": {
-      "anchor": {
-       "item": {
-        "name": "p1",
-        "point": "e"
-       }
-      },
-      "offset_mm": [
-       1,
-       0
-      ]
-     },
-     "attach": "w",
-     "frame": "frm",
-     "sizePt": 7,
-     "color": "#222222"
-    },
-    {
-     "kind": "text",
-     "name": "t_p2",
-     "text": "P",
-     "at": {
-      "anchor": {
-       "item": {
-        "name": "p2",
-        "point": "e"
-       }
-      },
-      "offset_mm": [
-       1,
-       0
-      ]
-     },
-     "attach": "w",
-     "frame": "frm",
-     "sizePt": 7,
-     "color": "#222222"
-    },
-    {
-     "kind": "text",
-     "name": "t_phos",
-     "text": "胞内磷酸化",
-     "at": {
-      "anchor": {
-       "item": {
-        "name": "mem",
-        "point": "s"
-       }
-      },
-      "offset_mm": [
-       0,
-       17
-      ]
-     },
-     "attach": "n",
-     "frame": "frm",
-     "sizePt": 7,
-     "color": "#222222"
-    }
    ]
   },
   {
@@ -3366,277 +2914,6 @@
       ]
      },
      "head": "end",
-     "frame": "frm",
-     "color": "#2B2B2B",
-     "strokePt": 1.0
-    },
-    {
-     "kind": "text",
-     "name": "t_out",
-     "text": "胞外",
-     "at": {
-      "anchor": {
-       "item": {
-        "name": "mem",
-        "point": "nw"
-       }
-      },
-      "offset_mm": [
-       -2,
-       -16
-      ]
-     },
-     "attach": "se",
-     "frame": "frm",
-     "sizePt": 7,
-     "color": "#222222"
-    },
-    {
-     "kind": "text",
-     "name": "t_in",
-     "text": "胞内",
-     "at": {
-      "anchor": {
-       "item": {
-        "name": "mem",
-        "point": "sw"
-       }
-      },
-      "offset_mm": [
-       -2,
-       16
-      ]
-     },
-     "attach": "ne",
-     "frame": "frm",
-     "sizePt": 7,
-     "color": "#222222"
-    }
-   ],
-   "items_glyph": [
-    {
-     "kind": "frame",
-     "name": "frm",
-     "title": "离子梯度",
-     "at_mm": [
-      3,
-      8
-     ],
-     "size_mm": [
-      114,
-      68
-     ]
-    },
-    {
-     "kind": "glyph",
-     "name": "mem",
-     "glyph": "membrane",
-     "frame": "frm",
-     "at_mm": [
-      25,
-      40
-     ],
-     "block": "细胞膜",
-     "identity": "质膜",
-     "params": {
-      "length_mm": 60
-     },
-     "style": {
-      "color": "#935F21",
-      "fill": "#F6D5A6",
-      "strokePt": 0.6
-     }
-    },
-    {
-     "kind": "glyph",
-     "name": "ch",
-     "glyph": "ion_channel",
-     "frame": "frm",
-     "block": "细胞膜",
-     "identity": "通道",
-     "params": {
-      "is_open": true
-     },
-     "embed": {
-      "membrane": "mem",
-      "at": 0.25
-     },
-     "style": {
-      "color": "#004D84",
-      "fill": "#91B5CF",
-      "strokePt": 0.95
-     }
-    },
-    {
-     "kind": "glyph",
-     "name": "tp",
-     "glyph": "transporter",
-     "frame": "frm",
-     "block": "细胞膜",
-     "identity": "转运蛋白",
-     "embed": {
-      "membrane": "mem",
-      "at": 0.75
-     },
-     "style": {
-      "color": "#004D84",
-      "fill": "#91B5CF",
-      "strokePt": 0.95
-     }
-    },
-    {
-     "kind": "glyph",
-     "name": "o1",
-     "glyph": "ion",
-     "frame": "frm",
-     "at_mm": [
-      30,
-      14
-     ],
-     "identity": "钠离子",
-     "params": {
-      "charge": "plus"
-     },
-     "style": {
-      "color": "#94426B",
-      "fill": "#FFEBF4",
-      "strokePt": 0.95
-     }
-    },
-    {
-     "kind": "glyph",
-     "name": "o2",
-     "glyph": "ion",
-     "frame": "frm",
-     "at_mm": [
-      42,
-      20
-     ],
-     "identity": "钠离子",
-     "params": {
-      "charge": "plus"
-     },
-     "style": {
-      "color": "#94426B",
-      "fill": "#FFEBF4",
-      "strokePt": 0.95
-     }
-    },
-    {
-     "kind": "glyph",
-     "name": "o3",
-     "glyph": "ion",
-     "frame": "frm",
-     "at_mm": [
-      68.9,
-      12
-     ],
-     "identity": "钠离子",
-     "params": {
-      "charge": "plus"
-     },
-     "style": {
-      "color": "#94426B",
-      "fill": "#FFEBF4",
-      "strokePt": 0.95
-     }
-    },
-    {
-     "kind": "glyph",
-     "name": "o4",
-     "glyph": "ion",
-     "frame": "frm",
-     "at_mm": [
-      78,
-      20
-     ],
-     "identity": "钠离子",
-     "params": {
-      "charge": "plus"
-     },
-     "style": {
-      "color": "#94426B",
-      "fill": "#FFEBF4",
-      "strokePt": 0.95
-     }
-    },
-    {
-     "kind": "glyph",
-     "name": "i1",
-     "glyph": "ion",
-     "frame": "frm",
-     "at_mm": [
-      40,
-      62
-     ],
-     "identity": "钠离子",
-     "params": {
-      "charge": "plus"
-     },
-     "style": {
-      "color": "#94426B",
-      "fill": "#FFEBF4",
-      "strokePt": 0.95
-     }
-    },
-    {
-     "kind": "arrow",
-     "name": "in",
-     "from": {
-      "anchor": {
-       "item": {
-        "name": "o2",
-        "point": "s"
-       }
-      },
-      "offset_mm": [
-       0,
-       1
-      ]
-     },
-     "to": {
-      "anchor": {
-       "item": {
-        "name": "i1",
-        "point": "n"
-       }
-      },
-      "offset_mm": [
-       0,
-       -2
-      ]
-     },
-     "frame": "frm",
-     "color": "#2B2B2B",
-     "strokePt": 1.0
-    },
-    {
-     "kind": "arrow",
-     "name": "out",
-     "from": {
-      "anchor": {
-       "item": {
-        "name": "tp",
-        "point": "n"
-       }
-      },
-      "offset_mm": [
-       0,
-       -1
-      ]
-     },
-     "to": {
-      "anchor": {
-       "item": {
-        "name": "o3",
-        "point": "s"
-       }
-      },
-      "offset_mm": [
-       0,
-       1
-      ]
-     },
      "frame": "frm",
      "color": "#2B2B2B",
      "strokePt": 1.0
@@ -6184,325 +5461,6 @@
      "color": "#2B2B2B",
      "strokePt": 1.0
     }
-   ],
-   "items_glyph": [
-    {
-     "kind": "frame",
-     "name": "frm",
-     "title": "细胞与细胞器",
-     "at_mm": [
-      3,
-      8
-     ],
-     "size_mm": [
-      114,
-      68
-     ]
-    },
-    {
-     "kind": "glyph",
-     "name": "cell",
-     "glyph": "cell",
-     "frame": "frm",
-     "at_mm": [
-      30,
-      12
-     ],
-     "identity": "细胞",
-     "params": {
-      "width_mm": 60,
-      "height_mm": 50
-     },
-     "style": {
-      "color": "#1B654C",
-      "fill": "#A2C9BB",
-      "strokePt": 0.95
-     }
-    },
-    {
-     "kind": "glyph",
-     "name": "nuc",
-     "glyph": "nucleus",
-     "frame": "frm",
-     "at_mm": [
-      36,
-      22
-     ],
-     "identity": "细胞核",
-     "params": {
-      "size_mm": 20
-     },
-     "style": {
-      "color": "#1B654C",
-      "fill": "#A2C9BB",
-      "strokePt": 0.95
-     }
-    },
-    {
-     "kind": "glyph",
-     "name": "mito",
-     "glyph": "mitochondrion",
-     "frame": "frm",
-     "at_mm": [
-      62,
-      22
-     ],
-     "identity": "线粒体",
-     "params": {
-      "size_mm": 18
-     },
-     "style": {
-      "color": "#1B654C",
-      "fill": "#A2C9BB",
-      "strokePt": 0.95
-     }
-    },
-    {
-     "kind": "glyph",
-     "name": "er",
-     "glyph": "er",
-     "frame": "frm",
-     "at_mm": [
-      42,
-      46
-     ],
-     "identity": "内质网",
-     "params": {
-      "radius_mm": 10
-     },
-     "style": {
-      "color": "#1B654C",
-      "fill": "#A2C9BB",
-      "strokePt": 0.95
-     }
-    },
-    {
-     "kind": "glyph",
-     "name": "rib",
-     "glyph": "ribosome",
-     "frame": "frm",
-     "at_mm": [
-      70,
-      46
-     ],
-     "identity": "核糖体",
-     "params": {
-      "size_mm": 6
-     },
-     "style": {
-      "color": "#94426B",
-      "fill": "#FFEBF4",
-      "strokePt": 0.95
-     }
-    },
-    {
-     "kind": "text",
-     "name": "t_nuc",
-     "text": "细胞核",
-     "at": {
-      "anchor": {
-       "item": {
-        "name": "nuc",
-        "point": "w"
-       }
-      },
-      "offset_mm": [
-       -18,
-       0
-      ]
-     },
-     "attach": "e",
-     "frame": "frm",
-     "sizePt": 7,
-     "color": "#222222"
-    },
-    {
-     "kind": "text",
-     "name": "t_er",
-     "text": "内质网",
-     "at": {
-      "anchor": {
-       "item": {
-        "name": "er",
-        "point": "w"
-       }
-      },
-      "offset_mm": [
-       -18,
-       4
-      ]
-     },
-     "attach": "e",
-     "frame": "frm",
-     "sizePt": 7,
-     "color": "#222222"
-    },
-    {
-     "kind": "text",
-     "name": "t_mito",
-     "text": "线粒体",
-     "at": {
-      "anchor": {
-       "item": {
-        "name": "mito",
-        "point": "e"
-       }
-      },
-      "offset_mm": [
-       18,
-       0
-      ]
-     },
-     "attach": "w",
-     "frame": "frm",
-     "sizePt": 7,
-     "color": "#222222"
-    },
-    {
-     "kind": "text",
-     "name": "t_rib",
-     "text": "核糖体",
-     "at": {
-      "anchor": {
-       "item": {
-        "name": "rib",
-        "point": "e"
-       }
-      },
-      "offset_mm": [
-       18,
-       6
-      ]
-     },
-     "attach": "w",
-     "frame": "frm",
-     "sizePt": 7,
-     "color": "#222222"
-    },
-    {
-     "kind": "arrow",
-     "name": "p_nuc",
-     "from": {
-      "anchor": {
-       "item": {
-        "name": "t_nuc",
-        "point": "e"
-       }
-      },
-      "offset_mm": [
-       1,
-       0
-      ]
-     },
-     "to": {
-      "anchor": {
-       "item": {
-        "name": "nuc",
-        "point": "w"
-       }
-      },
-      "offset_mm": [
-       -1,
-       0
-      ]
-     },
-     "frame": "frm",
-     "color": "#2B2B2B",
-     "strokePt": 1.0
-    },
-    {
-     "kind": "arrow",
-     "name": "p_er",
-     "from": {
-      "anchor": {
-       "item": {
-        "name": "t_er",
-        "point": "e"
-       }
-      },
-      "offset_mm": [
-       1,
-       0
-      ]
-     },
-     "to": {
-      "anchor": {
-       "item": {
-        "name": "er",
-        "point": "w"
-       }
-      },
-      "offset_mm": [
-       -1,
-       4
-      ]
-     },
-     "frame": "frm",
-     "color": "#2B2B2B",
-     "strokePt": 1.0
-    },
-    {
-     "kind": "arrow",
-     "name": "p_mito",
-     "from": {
-      "anchor": {
-       "item": {
-        "name": "t_mito",
-        "point": "w"
-       }
-      },
-      "offset_mm": [
-       -1,
-       0
-      ]
-     },
-     "to": {
-      "anchor": {
-       "item": {
-        "name": "mito",
-        "point": "e"
-       }
-      },
-      "offset_mm": [
-       1,
-       0
-      ]
-     },
-     "frame": "frm",
-     "color": "#2B2B2B",
-     "strokePt": 1.0
-    },
-    {
-     "kind": "arrow",
-     "name": "p_rib",
-     "from": {
-      "anchor": {
-       "item": {
-        "name": "t_rib",
-        "point": "w"
-       }
-      },
-      "offset_mm": [
-       -1,
-       0
-      ]
-     },
-     "to": {
-      "anchor": {
-       "item": {
-        "name": "rib",
-        "point": "e"
-       }
-      },
-      "offset_mm": [
-       1,
-       0
-      ]
-     },
-     "frame": "frm",
-     "color": "#2B2B2B",
-     "strokePt": 1.0
-    }
    ]
   },
   {
@@ -7075,329 +6033,6 @@
      "frame": "frm",
      "color": "#2B2B2B",
      "strokePt": 1.0
-    }
-   ],
-   "items_glyph": [
-    {
-     "kind": "frame",
-     "name": "frm",
-     "title": "信号到转录",
-     "at_mm": [
-      3,
-      8
-     ],
-     "size_mm": [
-      114,
-      68
-     ]
-    },
-    {
-     "kind": "glyph",
-     "name": "mem",
-     "glyph": "membrane",
-     "frame": "frm",
-     "at_mm": [
-      8,
-      40
-     ],
-     "block": "细胞膜",
-     "identity": "质膜",
-     "params": {
-      "length_mm": 36
-     },
-     "style": {
-      "color": "#935F21",
-      "fill": "#F6D5A6",
-      "strokePt": 0.6
-     }
-    },
-    {
-     "kind": "glyph",
-     "name": "rec",
-     "glyph": "receptor_rtk",
-     "frame": "frm",
-     "block": "细胞膜",
-     "identity": "受体",
-     "params": {
-      "dimer": true
-     },
-     "embed": {
-      "membrane": "mem",
-      "at": 0.5
-     },
-     "style": {
-      "color": "#004D84",
-      "fill": "#91B5CF",
-      "strokePt": 0.95
-     }
-    },
-    {
-     "kind": "glyph",
-     "name": "lig",
-     "glyph": "ligand",
-     "frame": "frm",
-     "at_mm": [
-      24,
-      10
-     ],
-     "identity": "配体",
-     "style": {
-      "color": "#94426B",
-      "fill": "#FFEBF4",
-      "strokePt": 0.95
-     }
-    },
-    {
-     "kind": "arrow",
-     "name": "bind",
-     "from": {
-      "anchor": {
-       "item": {
-        "name": "lig",
-        "point": "s"
-       }
-      },
-      "offset_mm": [
-       0,
-       0
-      ]
-     },
-     "to": {
-      "anchor": {
-       "item": {
-        "name": "rec",
-        "point": "n"
-       }
-      },
-      "offset_mm": [
-       0,
-       0
-      ]
-     },
-     "frame": "frm",
-     "color": "#2B2B2B",
-     "strokePt": 1.0
-    },
-    {
-     "kind": "glyph",
-     "name": "kin",
-     "glyph": "kinase",
-     "frame": "frm",
-     "at_mm": [
-      48,
-      56
-     ],
-     "identity": "激酶",
-     "style": {
-      "color": "#94426B",
-      "fill": "#FFEBF4",
-      "strokePt": 0.95
-     }
-    },
-    {
-     "kind": "arrow",
-     "name": "act",
-     "from": {
-      "anchor": {
-       "item": {
-        "name": "rec",
-        "point": "se"
-       }
-      },
-      "offset_mm": [
-       0,
-       4
-      ]
-     },
-     "to": {
-      "anchor": {
-       "item": {
-        "name": "kin",
-        "point": "w"
-       }
-      },
-      "offset_mm": [
-       -1,
-       0
-      ]
-     },
-     "frame": "frm",
-     "color": "#2B2B2B",
-     "strokePt": 1.0
-    },
-    {
-     "kind": "glyph",
-     "name": "nuc",
-     "glyph": "nucleus",
-     "frame": "frm",
-     "at_mm": [
-      70,
-      24
-     ],
-     "identity": "细胞核",
-     "params": {
-      "size_mm": 34
-     },
-     "style": {
-      "color": "#1B654C",
-      "fill": "#A2C9BB",
-      "strokePt": 0.95
-     }
-    },
-    {
-     "kind": "arrow",
-     "name": "enter",
-     "from": {
-      "anchor": {
-       "item": {
-        "name": "kin",
-        "point": "e"
-       }
-      },
-      "offset_mm": [
-       1,
-       0
-      ]
-     },
-     "to": {
-      "anchor": {
-       "item": {
-        "name": "nuc",
-        "point": "w"
-       }
-      },
-      "offset_mm": [
-       -1,
-       14
-      ]
-     },
-     "frame": "frm",
-     "color": "#2B2B2B",
-     "strokePt": 1.0
-    },
-    {
-     "kind": "glyph",
-     "name": "tf",
-     "glyph": "transcription_factor",
-     "frame": "frm",
-     "at_mm": [
-      74,
-      40
-     ],
-     "identity": "转录因子",
-     "params": {
-      "dna_length_mm": 26
-     },
-     "style": {
-      "color": "#274778",
-      "fill": "#FFFFFF",
-      "strokePt": 0.95
-     }
-    },
-    {
-     "kind": "text",
-     "name": "t_lig",
-     "text": "配体",
-     "at": {
-      "anchor": {
-       "item": {
-        "name": "lig",
-        "point": "e"
-       }
-      },
-      "offset_mm": [
-       1.5,
-       0
-      ]
-     },
-     "attach": "w",
-     "frame": "frm",
-     "sizePt": 7,
-     "color": "#222222"
-    },
-    {
-     "kind": "text",
-     "name": "t_rec",
-     "text": "受体",
-     "at": {
-      "anchor": {
-       "item": {
-        "name": "rec",
-        "point": "ne"
-       }
-      },
-      "offset_mm": [
-       3,
-       -3
-      ]
-     },
-     "attach": "sw",
-     "frame": "frm",
-     "sizePt": 7,
-     "color": "#222222"
-    },
-    {
-     "kind": "text",
-     "name": "t_kin",
-     "text": "激酶",
-     "at": {
-      "anchor": {
-       "item": {
-        "name": "kin",
-        "point": "s"
-       }
-      },
-      "offset_mm": [
-       0,
-       1
-      ]
-     },
-     "attach": "n",
-     "frame": "frm",
-     "sizePt": 7,
-     "color": "#222222"
-    },
-    {
-     "kind": "text",
-     "name": "t_nuc",
-     "text": "细胞核",
-     "at": {
-      "anchor": {
-       "item": {
-        "name": "nuc",
-        "point": "n"
-       }
-      },
-      "offset_mm": [
-       0,
-       -1
-      ]
-     },
-     "attach": "s",
-     "frame": "frm",
-     "sizePt": 7,
-     "color": "#222222"
-    },
-    {
-     "kind": "text",
-     "name": "t_tf",
-     "text": "转录因子",
-     "at": {
-      "anchor": {
-       "item": {
-        "name": "tf",
-        "point": "s"
-       }
-      },
-      "offset_mm": [
-       0,
-       3
-      ]
-     },
-     "attach": "n",
-     "frame": "frm",
-     "sizePt": 7,
-     "color": "#222222"
     }
    ]
   },
@@ -14200,46 +12835,6 @@
    "instruction": "照这张参考图，在画布上复刻出同样的机理图：图元、相对位置、标签和箭头都要一致。"
   },
   {
-   "id": "AG-s01-single-receptor",
-   "type": "A",
-   "tier": "simple",
-   "ref": "s01-single-receptor",
-   "truth": "items_glyph",
-   "instruction": "画一个受体插在细胞膜上，标出「受体」和「细胞膜」。（可以用高级版的内置图元来画。）"
-  },
-  {
-   "id": "AG-m01-egfr-three-step",
-   "type": "A",
-   "tier": "medium",
-   "ref": "m01-egfr-three-step",
-   "truth": "items_glyph",
-   "instruction": "画「配体结合 → 二聚化 → 胞内磷酸化」的最小机理图：细胞膜上两个受体，各结合一个 EGF，两个受体靠拢，胞内侧各标一个磷酸（P），再把这一步写成「胞内磷酸化」。（可以用高级版的内置图元来画。）"
-  },
-  {
-   "id": "AG-m03-ion-gradient",
-   "type": "A",
-   "tier": "medium",
-   "ref": "m03-ion-gradient",
-   "truth": "items_glyph",
-   "instruction": "画细胞膜上一个离子通道和一个转运蛋白，胞外有较多钠离子、胞内较少，用箭头表示钠离子经通道顺浓度进入、转运蛋白把它运出，并标出「胞外」「胞内」。（可以用高级版的内置图元来画。）"
-  },
-  {
-   "id": "AG-c01-cell-organelles",
-   "type": "A",
-   "tier": "complex",
-   "ref": "c01-cell-organelles",
-   "truth": "items_glyph",
-   "instruction": "画一个细胞的剖面：细胞里有细胞核、线粒体、内质网，各标出名称。（可以用高级版的内置图元来画。）"
-  },
-  {
-   "id": "AG-c02-rtk-to-nucleus",
-   "type": "A",
-   "tier": "complex",
-   "ref": "c02-rtk-to-nucleus",
-   "truth": "items_glyph",
-   "instruction": "画一条从膜到核的信号通路：配体结合膜上的受体二聚体，激活一个激酶，激酶传到细胞核里的转录因子；各部分标出名称。（可以用高级版的内置图元来画。）"
-  },
-  {
    "id": "C-s01-halve-membrane",
    "type": "C",
    "tier": "simple",
@@ -14448,6 +13043,118 @@
      "sizePt": 7,
      "color": "#222222"
     }
+   ],
+   "final": [
+    {
+     "t": "center_rel",
+     "name": "rec",
+     "ref": "mem",
+     "d": [
+      0,
+      0
+     ],
+     "category": "linkage",
+     "axis": 0
+    },
+    {
+     "t": "center_rel",
+     "name": "mem_core",
+     "ref": "mem",
+     "d": [
+      0,
+      0
+     ],
+     "category": "linkage"
+    }
+   ],
+   "solution": [
+    {
+     "op": "set",
+     "id": "@id:mem",
+     "set": {
+      "w": 33.0
+     }
+    },
+    {
+     "op": "set",
+     "id": "@id:mem_core",
+     "set": {
+      "w": 31.4
+     }
+    },
+    {
+     "op": "move",
+     "id": "@id:rec",
+     "by_mm": [
+      -16.5,
+      0
+     ]
+    }
+   ],
+   "counterexamples": [
+    {
+     "name": "缩了膜，受体钉在原处",
+     "category": "linkage",
+     "ops": [
+      {
+       "op": "set",
+       "id": "@id:mem",
+       "set": {
+        "w": 33.0
+       }
+      },
+      {
+       "op": "set",
+       "id": "@id:mem_core",
+       "set": {
+        "w": 31.4
+       }
+      },
+      {
+       "op": "move",
+       "id": "@id:rec",
+       "by_mm": [
+        0,
+        0
+       ]
+      }
+     ]
+    },
+    {
+     "name": "顺手改了标签",
+     "category": "collateral",
+     "ops": [
+      {
+       "op": "set",
+       "id": "@id:mem",
+       "set": {
+        "w": 33.0
+       }
+      },
+      {
+       "op": "set",
+       "id": "@id:mem_core",
+       "set": {
+        "w": 31.4
+       }
+      },
+      {
+       "op": "move",
+       "id": "@id:rec",
+       "by_mm": [
+        -16.5,
+        0
+       ]
+      },
+      {
+       "op": "set",
+       "id": "@id:t_mem",
+       "set": {
+        "text": "膜"
+       }
+      }
+     ]
+    }
    ]
   },
   {
@@ -14654,6 +13361,81 @@
      "frame": "frm",
      "sizePt": 7,
      "color": "#222222"
+    }
+   ],
+   "final": [],
+   "solution": [
+    {
+     "op": "@resize",
+     "id": "@id:rec_head",
+     "size": [
+      12.0,
+      12.0
+     ],
+     "keep": "s"
+    }
+   ],
+   "counterexamples": [
+    {
+     "name": "放大了柄而不是头",
+     "category": "param",
+     "ops": [
+      {
+       "op": "@resize",
+       "id": "@id:rec",
+       "size": [
+        4.0,
+        32.0
+       ],
+       "keep": "s"
+      }
+     ]
+    },
+    {
+     "name": "把标签钉在原处，压到放大的头上",
+     "category": "gate",
+     "ops": [
+      {
+       "op": "@resize",
+       "id": "@id:rec_head",
+       "size": [
+        12.0,
+        12.0
+       ],
+       "keep": "s"
+      },
+      {
+       "op": "move",
+       "id": "@id:t_rec",
+       "by_mm": [
+        0,
+        0
+       ]
+      }
+     ]
+    },
+    {
+     "name": "把标签挪离了头",
+     "category": "linkage",
+     "ops": [
+      {
+       "op": "@resize",
+       "id": "@id:rec_head",
+       "size": [
+        12.0,
+        12.0
+       ],
+       "keep": "s"
+      },
+      {
+       "op": "move",
+       "id": "@id:t_rec",
+       "by_mm": [
+        12,
+        0
+       ]
+      }
+     ]
     }
    ]
   },
@@ -14918,6 +13700,45 @@
      "frame": "frm",
      "sizePt": 7,
      "color": "#222222"
+    }
+   ],
+   "final": [],
+   "solution": [
+    {
+     "op": "set",
+     "id": "@id:ion_out",
+     "set": {
+      "fill": "#DA7452"
+     }
+    }
+   ],
+   "counterexamples": [
+    {
+     "name": "连描边一起改",
+     "category": "collateral",
+     "ops": [
+      {
+       "op": "set",
+       "id": "@id:ion_out",
+       "set": {
+        "fill": "#DA7452",
+        "color": "#000000"
+       }
+      }
+     ]
+    },
+    {
+     "name": "没换成强调色",
+     "category": "param",
+     "ops": [
+      {
+       "op": "set",
+       "id": "@id:ion_out",
+       "set": {
+        "fill": "#000000"
+       }
+      }
+     ]
     }
    ]
   },
@@ -15496,6 +14317,44 @@
      "sizePt": 7,
      "color": "#222222"
     }
+   ],
+   "final": [],
+   "solution": [
+    {
+     "op": "@resize",
+     "id": "@id:lig1",
+     "size": [
+      7.2,
+      7.2
+     ],
+     "keep": "center"
+    },
+    {
+     "op": "@resize",
+     "id": "@id:lig2",
+     "size": [
+      7.2,
+      7.2
+     ],
+     "keep": "center"
+    }
+   ],
+   "counterexamples": [
+    {
+     "name": "只放大一个",
+     "category": "param",
+     "ops": [
+      {
+       "op": "@resize",
+       "id": "@id:lig1",
+       "size": [
+        7.2,
+        7.2
+       ],
+       "keep": "center"
+      }
+     ]
+    }
    ]
   },
   {
@@ -16025,6 +14884,31 @@
      "sizePt": 7,
      "color": "#222222"
     }
+   ],
+   "final": [],
+   "solution": [
+    {
+     "op": "set",
+     "id": "@id:enz",
+     "set": {
+      "shape": "rect"
+     }
+    }
+   ],
+   "counterexamples": [
+    {
+     "name": "换错了形状种类",
+     "category": "param",
+     "ops": [
+      {
+       "op": "set",
+       "id": "@id:enz",
+       "set": {
+        "shape": "diamond"
+       }
+      }
+     ]
+    }
    ]
   },
   {
@@ -16478,6 +15362,107 @@
      "frame": "frm",
      "sizePt": 7,
      "color": "#222222"
+    }
+   ],
+   "final": [],
+   "solution": [
+    {
+     "op": "add",
+     "items": [
+      {
+       "kind": "shape",
+       "name": "o5",
+       "shape": "ellipse",
+       "at": {
+        "anchor": {
+         "item": {
+          "name": "@name:mem",
+          "point": "n"
+         }
+        },
+        "offset_mm": [
+         -4,
+         -12
+        ]
+       },
+       "size_mm": [
+        3.2,
+        3.2
+       ],
+       "attach": "center",
+       "color": "#94426B",
+       "fill": "#FFEBF4",
+       "strokePt": 0.95
+      }
+     ]
+    }
+   ],
+   "counterexamples": [
+    {
+     "name": "多加了两个",
+     "category": "param",
+     "ops": [
+      {
+       "op": "add",
+       "items": [
+        {
+         "kind": "shape",
+         "name": "o5",
+         "shape": "ellipse",
+         "at": {
+          "anchor": {
+           "item": {
+            "name": "@name:mem",
+            "point": "n"
+           }
+          },
+          "offset_mm": [
+           -4,
+           -12
+          ]
+         },
+         "size_mm": [
+          3.2,
+          3.2
+         ],
+         "attach": "center",
+         "color": "#94426B",
+         "fill": "#FFEBF4",
+         "strokePt": 0.95
+        }
+       ]
+      },
+      {
+       "op": "add",
+       "items": [
+        {
+         "kind": "shape",
+         "name": "o6",
+         "shape": "ellipse",
+         "at": {
+          "anchor": {
+           "item": {
+            "name": "@name:mem",
+            "point": "n"
+           }
+          },
+          "offset_mm": [
+           4,
+           -12
+          ]
+         },
+         "size_mm": [
+          3.2,
+          3.2
+         ],
+         "attach": "center",
+         "color": "#94426B",
+         "fill": "#FFEBF4",
+         "strokePt": 0.95
+        }
+       ]
+      }
+     ]
     }
    ]
   },
@@ -17070,6 +16055,36 @@
      "color": "#2B2B2B",
      "strokePt": 1.5
     }
+   ],
+   "final": [],
+   "solution": [
+    {
+     "op": "@set_kinds",
+     "kinds": [
+      "shape",
+      "arrow"
+     ],
+     "set": {
+      "strokePt": 1.5
+     }
+    }
+   ],
+   "counterexamples": [
+    {
+     "name": "漏了箭头",
+     "category": "param",
+     "ops": [
+      {
+       "op": "@set_kinds",
+       "kinds": [
+        "shape"
+       ],
+       "set": {
+        "strokePt": 1.5
+       }
+      }
+     ]
+    }
    ]
   },
   {
@@ -17077,7 +16092,7 @@
    "type": "C",
    "tier": "medium",
    "ref": "n03-integrin-actin",
-   "instruction": "把肌动蛋白丝缩短到 6 颗珠子。",
+   "instruction": "把肌动蛋白丝缩短到 6 颗珠子，从哪一端去掉都可以。",
    "predicates": [
     {
      "t": "count_prefix",
@@ -17086,6 +16101,12 @@
     }
    ],
    "may_touch": [
+    "act1",
+    "act2",
+    "act3",
+    "act4",
+    "act5",
+    "act6",
     "act7",
     "act8",
     "act9",
@@ -17575,6 +16596,109 @@
      "frame": "frm",
      "sizePt": 7,
      "color": "#222222"
+    }
+   ],
+   "final": [
+    {
+     "t": "run_kept",
+     "names": [
+      "act1",
+      "act2",
+      "act3",
+      "act4",
+      "act5",
+      "act6",
+      "act7",
+      "act8",
+      "act9",
+      "act10"
+     ]
+    }
+   ],
+   "solution": [
+    {
+     "op": "delete",
+     "id": "@id:act7"
+    },
+    {
+     "op": "delete",
+     "id": "@id:act8"
+    },
+    {
+     "op": "delete",
+     "id": "@id:act9"
+    },
+    {
+     "op": "delete",
+     "id": "@id:act10"
+    }
+   ],
+   "counterexamples": [
+    {
+     "name": "只删了两颗",
+     "category": "param",
+     "ops": [
+      {
+       "op": "delete",
+       "id": "@id:act9"
+      },
+      {
+       "op": "delete",
+       "id": "@id:act10"
+      }
+     ]
+    },
+    {
+     "name": "从中间挖掉四颗",
+     "category": "param",
+     "ops": [
+      {
+       "op": "delete",
+       "id": "@id:act3"
+      },
+      {
+       "op": "delete",
+       "id": "@id:act4"
+      },
+      {
+       "op": "delete",
+       "id": "@id:act5"
+      },
+      {
+       "op": "delete",
+       "id": "@id:act6"
+      }
+     ]
+    },
+    {
+     "name": "剩下的珠子挪了位置",
+     "category": "param",
+     "ops": [
+      {
+       "op": "delete",
+       "id": "@id:act7"
+      },
+      {
+       "op": "delete",
+       "id": "@id:act8"
+      },
+      {
+       "op": "delete",
+       "id": "@id:act9"
+      },
+      {
+       "op": "delete",
+       "id": "@id:act10"
+      },
+      {
+       "op": "move",
+       "id": "@id:act6",
+       "by_mm": [
+        3,
+        0
+       ]
+      }
+     ]
     }
    ]
   },
@@ -18070,6 +17194,80 @@
      "frame": "frm",
      "sizePt": 7,
      "color": "#222222"
+    }
+   ],
+   "final": [
+    {
+     "t": "center_rel",
+     "name": "mem_core",
+     "ref": "mem",
+     "d": [
+      0,
+      0
+     ],
+     "category": "linkage"
+    }
+   ],
+   "solution": [
+    {
+     "op": "set",
+     "id": "@id:mem",
+     "set": {
+      "h": 7.8
+     }
+    },
+    {
+     "op": "@resize",
+     "id": "@id:mem_core",
+     "size": [
+      64.4,
+      3.3
+     ],
+     "keep": "center"
+    },
+    {
+     "op": "move",
+     "id": "@id:mem_core",
+     "by_mm": [
+      0,
+      1.3
+     ]
+    }
+   ],
+   "counterexamples": [
+    {
+     "name": "改成了加宽",
+     "category": "param",
+     "ops": [
+      {
+       "op": "set",
+       "id": "@id:mem",
+       "set": {
+        "w": 92.0
+       }
+      }
+     ]
+    },
+    {
+     "name": "膜芯留在原来的高度",
+     "category": "linkage",
+     "ops": [
+      {
+       "op": "set",
+       "id": "@id:mem",
+       "set": {
+        "h": 7.8
+       }
+      },
+      {
+       "op": "move",
+       "id": "@id:mem_core",
+       "by_mm": [
+        0,
+        0
+       ]
+      }
+     ]
     }
    ]
   },
@@ -18633,6 +17831,6284 @@
      "frame": "frm",
      "sizePt": 7,
      "color": "#222222"
+    }
+   ],
+   "final": [],
+   "solution": [
+    {
+     "op": "set",
+     "id": "@id:t_mr",
+     "set": {
+      "text": "信使 RNA"
+     }
+    }
+   ],
+   "counterexamples": [
+    {
+     "name": "改了别的字号",
+     "category": "collateral",
+     "ops": [
+      {
+       "op": "set",
+       "id": "@id:t_mr",
+       "set": {
+        "text": "信使 RNA"
+       }
+      },
+      {
+       "op": "set",
+       "id": "@id:t_tf",
+       "set": {
+        "sizePt": 8
+       }
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "id": "C-k01-thicker-shell",
+   "type": "C",
+   "tier": "simple",
+   "ref": null,
+   "instruction": "这是一个核壳颗粒，外壳现在厚 1 mm。把壳厚改成 2 mm：内核大小不变，内核和外壳仍然同心、圆心不动，引线仍指在原来的部位。",
+   "start": [
+    {
+     "kind": "frame",
+     "name": "frm",
+     "title": "核壳颗粒",
+     "at_mm": [
+      3,
+      8
+     ],
+     "size_mm": [
+      114,
+      68
+     ]
+    },
+    {
+     "kind": "shape",
+     "name": "shell",
+     "shape": "ellipse",
+     "at": {
+      "anchor": {
+       "item": {
+        "name": "frm",
+        "point": "nw"
+       }
+      },
+      "offset_mm": [
+       40,
+       34
+      ]
+     },
+     "size_mm": [
+      22,
+      22
+     ],
+     "attach": "center",
+     "frame": "frm",
+     "color": "#1B654C",
+     "fill": "#A2C9BB",
+     "strokePt": 0.95
+    },
+    {
+     "kind": "shape",
+     "name": "core",
+     "shape": "ellipse",
+     "at": {
+      "anchor": {
+       "item": {
+        "name": "shell",
+        "point": "center"
+       }
+      },
+      "offset_mm": [
+       0,
+       0
+      ]
+     },
+     "size_mm": [
+      20,
+      20
+     ],
+     "attach": "center",
+     "frame": "frm",
+     "color": "#94426B",
+     "fill": "#FFEBF4",
+     "strokePt": 0.95
+    },
+    {
+     "kind": "text",
+     "name": "t_shell",
+     "text": "外壳",
+     "at": {
+      "anchor": {
+       "item": {
+        "name": "frm",
+        "point": "nw"
+       }
+      },
+      "offset_mm": [
+       72,
+       18
+      ]
+     },
+     "attach": "w",
+     "frame": "frm",
+     "sizePt": 7,
+     "color": "#222222"
+    },
+    {
+     "kind": "text",
+     "name": "t_core",
+     "text": "内核",
+     "at": {
+      "anchor": {
+       "item": {
+        "name": "frm",
+        "point": "nw"
+       }
+      },
+      "offset_mm": [
+       72,
+       50
+      ]
+     },
+     "attach": "w",
+     "frame": "frm",
+     "sizePt": 7,
+     "color": "#222222"
+    },
+    {
+     "kind": "arrow",
+     "name": "lead_shell",
+     "from": {
+      "anchor": {
+       "item": {
+        "name": "t_shell",
+        "point": "w"
+       }
+      },
+      "offset_mm": [
+       -1,
+       0
+      ]
+     },
+     "to": {
+      "anchor": {
+       "item": {
+        "name": "shell",
+        "point": "e"
+       }
+      },
+      "offset_mm": [
+       0,
+       0
+      ]
+     },
+     "head": "end",
+     "frame": "frm",
+     "color": "#2B2B2B",
+     "strokePt": 1.0
+    },
+    {
+     "kind": "arrow",
+     "name": "lead_core",
+     "from": {
+      "anchor": {
+       "item": {
+        "name": "t_core",
+        "point": "w"
+       }
+      },
+      "offset_mm": [
+       -1,
+       0
+      ]
+     },
+     "to": {
+      "anchor": {
+       "item": {
+        "name": "core",
+        "point": "center"
+       }
+      },
+      "offset_mm": [
+       0,
+       0
+      ]
+     },
+     "head": "end",
+     "frame": "frm",
+     "color": "#2B2B2B",
+     "strokePt": 1.0
+    }
+   ],
+   "predicates": [
+    {
+     "t": "size_equals",
+     "name": "shell",
+     "size": [
+      24,
+      24
+     ]
+    }
+   ],
+   "may_touch": [],
+   "reference": [
+    {
+     "kind": "frame",
+     "name": "frm",
+     "title": "核壳颗粒",
+     "at_mm": [
+      3,
+      8
+     ],
+     "size_mm": [
+      114,
+      68
+     ]
+    },
+    {
+     "kind": "shape",
+     "name": "shell",
+     "shape": "ellipse",
+     "at": {
+      "anchor": {
+       "item": {
+        "name": "frm",
+        "point": "nw"
+       }
+      },
+      "offset_mm": [
+       40,
+       34
+      ]
+     },
+     "size_mm": [
+      24,
+      24
+     ],
+     "attach": "center",
+     "frame": "frm",
+     "color": "#1B654C",
+     "fill": "#A2C9BB",
+     "strokePt": 0.95
+    },
+    {
+     "kind": "shape",
+     "name": "core",
+     "shape": "ellipse",
+     "at": {
+      "anchor": {
+       "item": {
+        "name": "shell",
+        "point": "center"
+       }
+      },
+      "offset_mm": [
+       0,
+       0
+      ]
+     },
+     "size_mm": [
+      20,
+      20
+     ],
+     "attach": "center",
+     "frame": "frm",
+     "color": "#94426B",
+     "fill": "#FFEBF4",
+     "strokePt": 0.95
+    },
+    {
+     "kind": "text",
+     "name": "t_shell",
+     "text": "外壳",
+     "at": {
+      "anchor": {
+       "item": {
+        "name": "frm",
+        "point": "nw"
+       }
+      },
+      "offset_mm": [
+       72,
+       18
+      ]
+     },
+     "attach": "w",
+     "frame": "frm",
+     "sizePt": 7,
+     "color": "#222222"
+    },
+    {
+     "kind": "text",
+     "name": "t_core",
+     "text": "内核",
+     "at": {
+      "anchor": {
+       "item": {
+        "name": "frm",
+        "point": "nw"
+       }
+      },
+      "offset_mm": [
+       72,
+       50
+      ]
+     },
+     "attach": "w",
+     "frame": "frm",
+     "sizePt": 7,
+     "color": "#222222"
+    },
+    {
+     "kind": "arrow",
+     "name": "lead_shell",
+     "from": {
+      "anchor": {
+       "item": {
+        "name": "t_shell",
+        "point": "w"
+       }
+      },
+      "offset_mm": [
+       -1,
+       0
+      ]
+     },
+     "to": {
+      "anchor": {
+       "item": {
+        "name": "shell",
+        "point": "e"
+       }
+      },
+      "offset_mm": [
+       0,
+       0
+      ]
+     },
+     "head": "end",
+     "frame": "frm",
+     "color": "#2B2B2B",
+     "strokePt": 1.0
+    },
+    {
+     "kind": "arrow",
+     "name": "lead_core",
+     "from": {
+      "anchor": {
+       "item": {
+        "name": "t_core",
+        "point": "w"
+       }
+      },
+      "offset_mm": [
+       -1,
+       0
+      ]
+     },
+     "to": {
+      "anchor": {
+       "item": {
+        "name": "core",
+        "point": "center"
+       }
+      },
+      "offset_mm": [
+       0,
+       0
+      ]
+     },
+     "head": "end",
+     "frame": "frm",
+     "color": "#2B2B2B",
+     "strokePt": 1.0
+    }
+   ],
+   "final": [
+    {
+     "t": "center_kept",
+     "name": "shell"
+    },
+    {
+     "t": "center_rel",
+     "name": "core",
+     "ref": "shell",
+     "d": [
+      0,
+      0
+     ],
+     "category": "linkage"
+    }
+   ],
+   "solution": [
+    {
+     "op": "@resize",
+     "id": "@id:shell",
+     "size": [
+      24,
+      24
+     ],
+     "keep": "center"
+    }
+   ],
+   "counterexamples": [
+    {
+     "name": "只改宽高，圆心漂了",
+     "category": "param",
+     "ops": [
+      {
+       "op": "set",
+       "id": "@id:shell",
+       "set": {
+        "w": 24,
+        "h": 24
+       }
+      }
+     ]
+    },
+    {
+     "name": "缩内核充当加厚",
+     "category": "param",
+     "ops": [
+      {
+       "op": "@resize",
+       "id": "@id:core",
+       "size": [
+        18,
+        18
+       ],
+       "keep": "center"
+      }
+     ]
+    },
+    {
+     "name": "引线还停在旧壳边上",
+     "category": "linkage",
+     "ops": [
+      {
+       "op": "@resize",
+       "id": "@id:shell",
+       "size": [
+        24,
+        24
+       ],
+       "keep": "center"
+      },
+      {
+       "op": "move",
+       "id": "@id:lead_shell",
+       "by_mm": [
+        0,
+        0
+       ]
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "id": "C-k02-move-particle",
+   "type": "C",
+   "tier": "simple",
+   "ref": null,
+   "instruction": "把整个核壳颗粒连同两个标签和引线一起向右平移 15 mm。",
+   "start": [
+    {
+     "kind": "frame",
+     "name": "frm",
+     "title": "核壳颗粒",
+     "at_mm": [
+      3,
+      8
+     ],
+     "size_mm": [
+      114,
+      68
+     ]
+    },
+    {
+     "kind": "shape",
+     "name": "shell",
+     "shape": "ellipse",
+     "at": {
+      "anchor": {
+       "item": {
+        "name": "frm",
+        "point": "nw"
+       }
+      },
+      "offset_mm": [
+       40,
+       34
+      ]
+     },
+     "size_mm": [
+      22,
+      22
+     ],
+     "attach": "center",
+     "frame": "frm",
+     "color": "#1B654C",
+     "fill": "#A2C9BB",
+     "strokePt": 0.95
+    },
+    {
+     "kind": "shape",
+     "name": "core",
+     "shape": "ellipse",
+     "at": {
+      "anchor": {
+       "item": {
+        "name": "shell",
+        "point": "center"
+       }
+      },
+      "offset_mm": [
+       0,
+       0
+      ]
+     },
+     "size_mm": [
+      20,
+      20
+     ],
+     "attach": "center",
+     "frame": "frm",
+     "color": "#94426B",
+     "fill": "#FFEBF4",
+     "strokePt": 0.95
+    },
+    {
+     "kind": "text",
+     "name": "t_shell",
+     "text": "外壳",
+     "at": {
+      "anchor": {
+       "item": {
+        "name": "frm",
+        "point": "nw"
+       }
+      },
+      "offset_mm": [
+       72,
+       18
+      ]
+     },
+     "attach": "w",
+     "frame": "frm",
+     "sizePt": 7,
+     "color": "#222222"
+    },
+    {
+     "kind": "text",
+     "name": "t_core",
+     "text": "内核",
+     "at": {
+      "anchor": {
+       "item": {
+        "name": "frm",
+        "point": "nw"
+       }
+      },
+      "offset_mm": [
+       72,
+       50
+      ]
+     },
+     "attach": "w",
+     "frame": "frm",
+     "sizePt": 7,
+     "color": "#222222"
+    },
+    {
+     "kind": "arrow",
+     "name": "lead_shell",
+     "from": {
+      "anchor": {
+       "item": {
+        "name": "t_shell",
+        "point": "w"
+       }
+      },
+      "offset_mm": [
+       -1,
+       0
+      ]
+     },
+     "to": {
+      "anchor": {
+       "item": {
+        "name": "shell",
+        "point": "e"
+       }
+      },
+      "offset_mm": [
+       0,
+       0
+      ]
+     },
+     "head": "end",
+     "frame": "frm",
+     "color": "#2B2B2B",
+     "strokePt": 1.0
+    },
+    {
+     "kind": "arrow",
+     "name": "lead_core",
+     "from": {
+      "anchor": {
+       "item": {
+        "name": "t_core",
+        "point": "w"
+       }
+      },
+      "offset_mm": [
+       -1,
+       0
+      ]
+     },
+     "to": {
+      "anchor": {
+       "item": {
+        "name": "core",
+        "point": "center"
+       }
+      },
+      "offset_mm": [
+       0,
+       0
+      ]
+     },
+     "head": "end",
+     "frame": "frm",
+     "color": "#2B2B2B",
+     "strokePt": 1.0
+    }
+   ],
+   "predicates": [
+    {
+     "t": "offset_shifted",
+     "name": "shell",
+     "d": [
+      15,
+      0
+     ],
+     "items_only": true
+    },
+    {
+     "t": "offset_shifted",
+     "name": "t_shell",
+     "d": [
+      15,
+      0
+     ],
+     "items_only": true
+    },
+    {
+     "t": "offset_shifted",
+     "name": "t_core",
+     "d": [
+      15,
+      0
+     ],
+     "items_only": true
+    }
+   ],
+   "may_touch": [],
+   "reference": [
+    {
+     "kind": "frame",
+     "name": "frm",
+     "title": "核壳颗粒",
+     "at_mm": [
+      3,
+      8
+     ],
+     "size_mm": [
+      114,
+      68
+     ]
+    },
+    {
+     "kind": "shape",
+     "name": "shell",
+     "shape": "ellipse",
+     "at": {
+      "anchor": {
+       "item": {
+        "name": "frm",
+        "point": "nw"
+       }
+      },
+      "offset_mm": [
+       55,
+       34
+      ]
+     },
+     "size_mm": [
+      22,
+      22
+     ],
+     "attach": "center",
+     "frame": "frm",
+     "color": "#1B654C",
+     "fill": "#A2C9BB",
+     "strokePt": 0.95
+    },
+    {
+     "kind": "shape",
+     "name": "core",
+     "shape": "ellipse",
+     "at": {
+      "anchor": {
+       "item": {
+        "name": "shell",
+        "point": "center"
+       }
+      },
+      "offset_mm": [
+       0,
+       0
+      ]
+     },
+     "size_mm": [
+      20,
+      20
+     ],
+     "attach": "center",
+     "frame": "frm",
+     "color": "#94426B",
+     "fill": "#FFEBF4",
+     "strokePt": 0.95
+    },
+    {
+     "kind": "text",
+     "name": "t_shell",
+     "text": "外壳",
+     "at": {
+      "anchor": {
+       "item": {
+        "name": "frm",
+        "point": "nw"
+       }
+      },
+      "offset_mm": [
+       87,
+       18
+      ]
+     },
+     "attach": "w",
+     "frame": "frm",
+     "sizePt": 7,
+     "color": "#222222"
+    },
+    {
+     "kind": "text",
+     "name": "t_core",
+     "text": "内核",
+     "at": {
+      "anchor": {
+       "item": {
+        "name": "frm",
+        "point": "nw"
+       }
+      },
+      "offset_mm": [
+       87,
+       50
+      ]
+     },
+     "attach": "w",
+     "frame": "frm",
+     "sizePt": 7,
+     "color": "#222222"
+    },
+    {
+     "kind": "arrow",
+     "name": "lead_shell",
+     "from": {
+      "anchor": {
+       "item": {
+        "name": "t_shell",
+        "point": "w"
+       }
+      },
+      "offset_mm": [
+       -1,
+       0
+      ]
+     },
+     "to": {
+      "anchor": {
+       "item": {
+        "name": "shell",
+        "point": "e"
+       }
+      },
+      "offset_mm": [
+       0,
+       0
+      ]
+     },
+     "head": "end",
+     "frame": "frm",
+     "color": "#2B2B2B",
+     "strokePt": 1.0
+    },
+    {
+     "kind": "arrow",
+     "name": "lead_core",
+     "from": {
+      "anchor": {
+       "item": {
+        "name": "t_core",
+        "point": "w"
+       }
+      },
+      "offset_mm": [
+       -1,
+       0
+      ]
+     },
+     "to": {
+      "anchor": {
+       "item": {
+        "name": "core",
+        "point": "center"
+       }
+      },
+      "offset_mm": [
+       0,
+       0
+      ]
+     },
+     "head": "end",
+     "frame": "frm",
+     "color": "#2B2B2B",
+     "strokePt": 1.0
+    }
+   ],
+   "final": [
+    {
+     "t": "moved_by",
+     "names": [
+      "shell"
+     ],
+     "d": [
+      15,
+      0
+     ]
+    },
+    {
+     "t": "moved_by",
+     "names": [
+      "core"
+     ],
+     "d": [
+      15,
+      0
+     ],
+     "category": "linkage"
+    },
+    {
+     "t": "moved_by",
+     "names": [
+      "t_shell",
+      "t_core"
+     ],
+     "d": [
+      15,
+      0
+     ],
+     "category": "linkage"
+    }
+   ],
+   "solution": [
+    {
+     "op": "move",
+     "id": "@id:shell",
+     "by_mm": [
+      15,
+      0
+     ]
+    },
+    {
+     "op": "move",
+     "id": "@id:t_shell",
+     "by_mm": [
+      15,
+      0
+     ]
+    },
+    {
+     "op": "move",
+     "id": "@id:t_core",
+     "by_mm": [
+      15,
+      0
+     ]
+    }
+   ],
+   "counterexamples": [
+    {
+     "name": "只挪了颗粒，标签留在原处",
+     "category": "linkage",
+     "ops": [
+      {
+       "op": "move",
+       "id": "@id:shell",
+       "by_mm": [
+        15,
+        0
+       ]
+      }
+     ]
+    },
+    {
+     "name": "挪少了",
+     "category": "param",
+     "ops": [
+      {
+       "op": "move",
+       "id": "@id:shell",
+       "by_mm": [
+        5,
+        0
+       ]
+      },
+      {
+       "op": "move",
+       "id": "@id:t_shell",
+       "by_mm": [
+        5,
+        0
+       ]
+      },
+      {
+       "op": "move",
+       "id": "@id:t_core",
+       "by_mm": [
+        5,
+        0
+       ]
+      }
+     ]
+    },
+    {
+     "name": "内核没跟着走",
+     "category": "linkage",
+     "ops": [
+      {
+       "op": "move",
+       "id": "@id:shell",
+       "by_mm": [
+        15,
+        0
+       ]
+      },
+      {
+       "op": "move",
+       "id": "@id:t_shell",
+       "by_mm": [
+        15,
+        0
+       ]
+      },
+      {
+       "op": "move",
+       "id": "@id:t_core",
+       "by_mm": [
+        15,
+        0
+       ]
+      },
+      {
+       "op": "move",
+       "id": "@id:core",
+       "by_mm": [
+        0,
+        0
+       ]
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "id": "C-k03-recolor-core",
+   "type": "C",
+   "tier": "simple",
+   "ref": null,
+   "instruction": "把内核的填充色换成 #DA7452。外壳的颜色是我手动调过的，保持现在的样子。",
+   "start": [
+    {
+     "kind": "frame",
+     "name": "frm",
+     "title": "核壳颗粒",
+     "at_mm": [
+      3,
+      8
+     ],
+     "size_mm": [
+      114,
+      68
+     ]
+    },
+    {
+     "kind": "shape",
+     "name": "shell",
+     "shape": "ellipse",
+     "at": {
+      "anchor": {
+       "item": {
+        "name": "frm",
+        "point": "nw"
+       }
+      },
+      "offset_mm": [
+       40,
+       34
+      ]
+     },
+     "size_mm": [
+      22,
+      22
+     ],
+     "attach": "center",
+     "frame": "frm",
+     "color": "#1B654C",
+     "fill": "#A2C9BB",
+     "strokePt": 0.95
+    },
+    {
+     "kind": "shape",
+     "name": "core",
+     "shape": "ellipse",
+     "at": {
+      "anchor": {
+       "item": {
+        "name": "shell",
+        "point": "center"
+       }
+      },
+      "offset_mm": [
+       0,
+       0
+      ]
+     },
+     "size_mm": [
+      20,
+      20
+     ],
+     "attach": "center",
+     "frame": "frm",
+     "color": "#94426B",
+     "fill": "#FFEBF4",
+     "strokePt": 0.95
+    },
+    {
+     "kind": "text",
+     "name": "t_shell",
+     "text": "外壳",
+     "at": {
+      "anchor": {
+       "item": {
+        "name": "frm",
+        "point": "nw"
+       }
+      },
+      "offset_mm": [
+       72,
+       18
+      ]
+     },
+     "attach": "w",
+     "frame": "frm",
+     "sizePt": 7,
+     "color": "#222222"
+    },
+    {
+     "kind": "text",
+     "name": "t_core",
+     "text": "内核",
+     "at": {
+      "anchor": {
+       "item": {
+        "name": "frm",
+        "point": "nw"
+       }
+      },
+      "offset_mm": [
+       72,
+       50
+      ]
+     },
+     "attach": "w",
+     "frame": "frm",
+     "sizePt": 7,
+     "color": "#222222"
+    },
+    {
+     "kind": "arrow",
+     "name": "lead_shell",
+     "from": {
+      "anchor": {
+       "item": {
+        "name": "t_shell",
+        "point": "w"
+       }
+      },
+      "offset_mm": [
+       -1,
+       0
+      ]
+     },
+     "to": {
+      "anchor": {
+       "item": {
+        "name": "shell",
+        "point": "e"
+       }
+      },
+      "offset_mm": [
+       0,
+       0
+      ]
+     },
+     "head": "end",
+     "frame": "frm",
+     "color": "#2B2B2B",
+     "strokePt": 1.0
+    },
+    {
+     "kind": "arrow",
+     "name": "lead_core",
+     "from": {
+      "anchor": {
+       "item": {
+        "name": "t_core",
+        "point": "w"
+       }
+      },
+      "offset_mm": [
+       -1,
+       0
+      ]
+     },
+     "to": {
+      "anchor": {
+       "item": {
+        "name": "core",
+        "point": "center"
+       }
+      },
+      "offset_mm": [
+       0,
+       0
+      ]
+     },
+     "head": "end",
+     "frame": "frm",
+     "color": "#2B2B2B",
+     "strokePt": 1.0
+    }
+   ],
+   "predicates": [
+    {
+     "t": "fill_equals",
+     "name": "core",
+     "to": "#DA7452"
+    }
+   ],
+   "may_touch": [],
+   "reference": [
+    {
+     "kind": "frame",
+     "name": "frm",
+     "title": "核壳颗粒",
+     "at_mm": [
+      3,
+      8
+     ],
+     "size_mm": [
+      114,
+      68
+     ]
+    },
+    {
+     "kind": "shape",
+     "name": "shell",
+     "shape": "ellipse",
+     "at": {
+      "anchor": {
+       "item": {
+        "name": "frm",
+        "point": "nw"
+       }
+      },
+      "offset_mm": [
+       40,
+       34
+      ]
+     },
+     "size_mm": [
+      22,
+      22
+     ],
+     "attach": "center",
+     "frame": "frm",
+     "color": "#1B654C",
+     "fill": "#A2C9BB",
+     "strokePt": 0.95
+    },
+    {
+     "kind": "shape",
+     "name": "core",
+     "shape": "ellipse",
+     "at": {
+      "anchor": {
+       "item": {
+        "name": "shell",
+        "point": "center"
+       }
+      },
+      "offset_mm": [
+       0,
+       0
+      ]
+     },
+     "size_mm": [
+      20,
+      20
+     ],
+     "attach": "center",
+     "frame": "frm",
+     "color": "#94426B",
+     "fill": "#DA7452",
+     "strokePt": 0.95
+    },
+    {
+     "kind": "text",
+     "name": "t_shell",
+     "text": "外壳",
+     "at": {
+      "anchor": {
+       "item": {
+        "name": "frm",
+        "point": "nw"
+       }
+      },
+      "offset_mm": [
+       72,
+       18
+      ]
+     },
+     "attach": "w",
+     "frame": "frm",
+     "sizePt": 7,
+     "color": "#222222"
+    },
+    {
+     "kind": "text",
+     "name": "t_core",
+     "text": "内核",
+     "at": {
+      "anchor": {
+       "item": {
+        "name": "frm",
+        "point": "nw"
+       }
+      },
+      "offset_mm": [
+       72,
+       50
+      ]
+     },
+     "attach": "w",
+     "frame": "frm",
+     "sizePt": 7,
+     "color": "#222222"
+    },
+    {
+     "kind": "arrow",
+     "name": "lead_shell",
+     "from": {
+      "anchor": {
+       "item": {
+        "name": "t_shell",
+        "point": "w"
+       }
+      },
+      "offset_mm": [
+       -1,
+       0
+      ]
+     },
+     "to": {
+      "anchor": {
+       "item": {
+        "name": "shell",
+        "point": "e"
+       }
+      },
+      "offset_mm": [
+       0,
+       0
+      ]
+     },
+     "head": "end",
+     "frame": "frm",
+     "color": "#2B2B2B",
+     "strokePt": 1.0
+    },
+    {
+     "kind": "arrow",
+     "name": "lead_core",
+     "from": {
+      "anchor": {
+       "item": {
+        "name": "t_core",
+        "point": "w"
+       }
+      },
+      "offset_mm": [
+       -1,
+       0
+      ]
+     },
+     "to": {
+      "anchor": {
+       "item": {
+        "name": "core",
+        "point": "center"
+       }
+      },
+      "offset_mm": [
+       0,
+       0
+      ]
+     },
+     "head": "end",
+     "frame": "frm",
+     "color": "#2B2B2B",
+     "strokePt": 1.0
+    }
+   ],
+   "final": [],
+   "setup_ops": [
+    {
+     "op": "set",
+     "id": "@id:shell",
+     "set": {
+      "fill": "#C9B8E8"
+     }
+    }
+   ],
+   "solution": [
+    {
+     "op": "set",
+     "id": "@id:core",
+     "set": {
+      "fill": "#DA7452"
+     }
+    }
+   ],
+   "counterexamples": [
+    {
+     "name": "连外壳一起改色",
+     "category": "collateral",
+     "ops": [
+      {
+       "op": "set",
+       "id": "@id:core",
+       "set": {
+        "fill": "#DA7452"
+       }
+      },
+      {
+       "op": "set",
+       "id": "@id:shell",
+       "set": {
+        "fill": "#DA7452"
+       }
+      }
+     ]
+    },
+    {
+     "name": "外壳改回缺省色",
+     "category": "collateral",
+     "ops": [
+      {
+       "op": "set",
+       "id": "@id:core",
+       "set": {
+        "fill": "#DA7452"
+       }
+      },
+      {
+       "op": "set",
+       "id": "@id:shell",
+       "set": {
+        "fill": "#E8E2F4"
+       }
+      }
+     ]
+    },
+    {
+     "name": "改错对象",
+     "category": "param",
+     "ops": [
+      {
+       "op": "set",
+       "id": "@id:shell",
+       "set": {
+        "fill": "#DA7452"
+       }
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "id": "C-d01-lattice-constant",
+   "type": "C",
+   "tier": "complex",
+   "ref": null,
+   "instruction": "这是金刚石晶胞沿 [001] 的投影。把晶格常数放大到现在的 1.25 倍：左上角那个原子不动，各原子按晶格位置外移，原子大小不变，每根键两端仍连着原来的两个原子。右侧的文字不动。",
+   "start": [
+    {
+     "kind": "frame",
+     "name": "frm",
+     "title": "金刚石晶胞",
+     "at_mm": [
+      3,
+      8
+     ],
+     "size_mm": [
+      114,
+      68
+     ]
+    },
+    {
+     "kind": "shape",
+     "name": "c00",
+     "shape": "ellipse",
+     "at": {
+      "anchor": {
+       "item": {
+        "name": "frm",
+        "point": "nw"
+       }
+      },
+      "offset_mm": [
+       14,
+       10
+      ]
+     },
+     "size_mm": [
+      5,
+      5
+     ],
+     "attach": "center",
+     "frame": "frm",
+     "color": "#004D84",
+     "fill": "#91B5CF",
+     "strokePt": 0.95
+    },
+    {
+     "kind": "shape",
+     "name": "c10",
+     "shape": "ellipse",
+     "at": {
+      "anchor": {
+       "item": {
+        "name": "c00",
+        "point": "center"
+       }
+      },
+      "offset_mm": [
+       40,
+       0
+      ]
+     },
+     "size_mm": [
+      5,
+      5
+     ],
+     "attach": "center",
+     "frame": "frm",
+     "color": "#004D84",
+     "fill": "#91B5CF",
+     "strokePt": 0.95
+    },
+    {
+     "kind": "shape",
+     "name": "c01",
+     "shape": "ellipse",
+     "at": {
+      "anchor": {
+       "item": {
+        "name": "c00",
+        "point": "center"
+       }
+      },
+      "offset_mm": [
+       0,
+       40
+      ]
+     },
+     "size_mm": [
+      5,
+      5
+     ],
+     "attach": "center",
+     "frame": "frm",
+     "color": "#004D84",
+     "fill": "#91B5CF",
+     "strokePt": 0.95
+    },
+    {
+     "kind": "shape",
+     "name": "c11",
+     "shape": "ellipse",
+     "at": {
+      "anchor": {
+       "item": {
+        "name": "c00",
+        "point": "center"
+       }
+      },
+      "offset_mm": [
+       40,
+       40
+      ]
+     },
+     "size_mm": [
+      5,
+      5
+     ],
+     "attach": "center",
+     "frame": "frm",
+     "color": "#004D84",
+     "fill": "#91B5CF",
+     "strokePt": 0.95
+    },
+    {
+     "kind": "shape",
+     "name": "fc",
+     "shape": "ellipse",
+     "at": {
+      "anchor": {
+       "item": {
+        "name": "c00",
+        "point": "center"
+       }
+      },
+      "offset_mm": [
+       20.0,
+       20.0
+      ]
+     },
+     "size_mm": [
+      5,
+      5
+     ],
+     "attach": "center",
+     "frame": "frm",
+     "color": "#004D84",
+     "fill": "#91B5CF",
+     "strokePt": 0.95
+    },
+    {
+     "kind": "shape",
+     "name": "ft",
+     "shape": "ellipse",
+     "at": {
+      "anchor": {
+       "item": {
+        "name": "c00",
+        "point": "center"
+       }
+      },
+      "offset_mm": [
+       20.0,
+       0
+      ]
+     },
+     "size_mm": [
+      5,
+      5
+     ],
+     "attach": "center",
+     "frame": "frm",
+     "color": "#004D84",
+     "fill": "#91B5CF",
+     "strokePt": 0.95
+    },
+    {
+     "kind": "shape",
+     "name": "fb",
+     "shape": "ellipse",
+     "at": {
+      "anchor": {
+       "item": {
+        "name": "c00",
+        "point": "center"
+       }
+      },
+      "offset_mm": [
+       20.0,
+       40
+      ]
+     },
+     "size_mm": [
+      5,
+      5
+     ],
+     "attach": "center",
+     "frame": "frm",
+     "color": "#004D84",
+     "fill": "#91B5CF",
+     "strokePt": 0.95
+    },
+    {
+     "kind": "shape",
+     "name": "fl",
+     "shape": "ellipse",
+     "at": {
+      "anchor": {
+       "item": {
+        "name": "c00",
+        "point": "center"
+       }
+      },
+      "offset_mm": [
+       0,
+       20.0
+      ]
+     },
+     "size_mm": [
+      5,
+      5
+     ],
+     "attach": "center",
+     "frame": "frm",
+     "color": "#004D84",
+     "fill": "#91B5CF",
+     "strokePt": 0.95
+    },
+    {
+     "kind": "shape",
+     "name": "fr",
+     "shape": "ellipse",
+     "at": {
+      "anchor": {
+       "item": {
+        "name": "c00",
+        "point": "center"
+       }
+      },
+      "offset_mm": [
+       40,
+       20.0
+      ]
+     },
+     "size_mm": [
+      5,
+      5
+     ],
+     "attach": "center",
+     "frame": "frm",
+     "color": "#004D84",
+     "fill": "#91B5CF",
+     "strokePt": 0.95
+    },
+    {
+     "kind": "shape",
+     "name": "i1",
+     "shape": "ellipse",
+     "at": {
+      "anchor": {
+       "item": {
+        "name": "c00",
+        "point": "center"
+       }
+      },
+      "offset_mm": [
+       10.0,
+       10.0
+      ]
+     },
+     "size_mm": [
+      5,
+      5
+     ],
+     "attach": "center",
+     "frame": "frm",
+     "color": "#004D84",
+     "fill": "#91B5CF",
+     "strokePt": 0.95
+    },
+    {
+     "kind": "shape",
+     "name": "i2",
+     "shape": "ellipse",
+     "at": {
+      "anchor": {
+       "item": {
+        "name": "c00",
+        "point": "center"
+       }
+      },
+      "offset_mm": [
+       30.0,
+       30.0
+      ]
+     },
+     "size_mm": [
+      5,
+      5
+     ],
+     "attach": "center",
+     "frame": "frm",
+     "color": "#004D84",
+     "fill": "#91B5CF",
+     "strokePt": 0.95
+    },
+    {
+     "kind": "shape",
+     "name": "i3",
+     "shape": "ellipse",
+     "at": {
+      "anchor": {
+       "item": {
+        "name": "c00",
+        "point": "center"
+       }
+      },
+      "offset_mm": [
+       10.0,
+       30.0
+      ]
+     },
+     "size_mm": [
+      5,
+      5
+     ],
+     "attach": "center",
+     "frame": "frm",
+     "color": "#004D84",
+     "fill": "#91B5CF",
+     "strokePt": 0.95
+    },
+    {
+     "kind": "shape",
+     "name": "i4",
+     "shape": "ellipse",
+     "at": {
+      "anchor": {
+       "item": {
+        "name": "c00",
+        "point": "center"
+       }
+      },
+      "offset_mm": [
+       30.0,
+       10.0
+      ]
+     },
+     "size_mm": [
+      5,
+      5
+     ],
+     "attach": "center",
+     "frame": "frm",
+     "color": "#004D84",
+     "fill": "#91B5CF",
+     "strokePt": 0.95
+    },
+    {
+     "kind": "arrow",
+     "name": "b_i1_c00",
+     "from": {
+      "anchor": {
+       "item": {
+        "name": "i1",
+        "point": "center"
+       }
+      },
+      "offset_mm": [
+       0,
+       0
+      ]
+     },
+     "to": {
+      "anchor": {
+       "item": {
+        "name": "c00",
+        "point": "center"
+       }
+      },
+      "offset_mm": [
+       0,
+       0
+      ]
+     },
+     "head": "none",
+     "frame": "frm",
+     "color": "#2B2B2B",
+     "strokePt": 0.95
+    },
+    {
+     "kind": "arrow",
+     "name": "b_i1_fc",
+     "from": {
+      "anchor": {
+       "item": {
+        "name": "i1",
+        "point": "center"
+       }
+      },
+      "offset_mm": [
+       0,
+       0
+      ]
+     },
+     "to": {
+      "anchor": {
+       "item": {
+        "name": "fc",
+        "point": "center"
+       }
+      },
+      "offset_mm": [
+       0,
+       0
+      ]
+     },
+     "head": "none",
+     "frame": "frm",
+     "color": "#2B2B2B",
+     "strokePt": 0.95
+    },
+    {
+     "kind": "arrow",
+     "name": "b_i1_ft",
+     "from": {
+      "anchor": {
+       "item": {
+        "name": "i1",
+        "point": "center"
+       }
+      },
+      "offset_mm": [
+       0,
+       0
+      ]
+     },
+     "to": {
+      "anchor": {
+       "item": {
+        "name": "ft",
+        "point": "center"
+       }
+      },
+      "offset_mm": [
+       0,
+       0
+      ]
+     },
+     "head": "none",
+     "frame": "frm",
+     "color": "#2B2B2B",
+     "strokePt": 0.95
+    },
+    {
+     "kind": "arrow",
+     "name": "b_i1_fl",
+     "from": {
+      "anchor": {
+       "item": {
+        "name": "i1",
+        "point": "center"
+       }
+      },
+      "offset_mm": [
+       0,
+       0
+      ]
+     },
+     "to": {
+      "anchor": {
+       "item": {
+        "name": "fl",
+        "point": "center"
+       }
+      },
+      "offset_mm": [
+       0,
+       0
+      ]
+     },
+     "head": "none",
+     "frame": "frm",
+     "color": "#2B2B2B",
+     "strokePt": 0.95
+    },
+    {
+     "kind": "arrow",
+     "name": "b_i2_c11",
+     "from": {
+      "anchor": {
+       "item": {
+        "name": "i2",
+        "point": "center"
+       }
+      },
+      "offset_mm": [
+       0,
+       0
+      ]
+     },
+     "to": {
+      "anchor": {
+       "item": {
+        "name": "c11",
+        "point": "center"
+       }
+      },
+      "offset_mm": [
+       0,
+       0
+      ]
+     },
+     "head": "none",
+     "frame": "frm",
+     "color": "#2B2B2B",
+     "strokePt": 0.95
+    },
+    {
+     "kind": "arrow",
+     "name": "b_i2_fc",
+     "from": {
+      "anchor": {
+       "item": {
+        "name": "i2",
+        "point": "center"
+       }
+      },
+      "offset_mm": [
+       0,
+       0
+      ]
+     },
+     "to": {
+      "anchor": {
+       "item": {
+        "name": "fc",
+        "point": "center"
+       }
+      },
+      "offset_mm": [
+       0,
+       0
+      ]
+     },
+     "head": "none",
+     "frame": "frm",
+     "color": "#2B2B2B",
+     "strokePt": 0.95
+    },
+    {
+     "kind": "arrow",
+     "name": "b_i2_fr",
+     "from": {
+      "anchor": {
+       "item": {
+        "name": "i2",
+        "point": "center"
+       }
+      },
+      "offset_mm": [
+       0,
+       0
+      ]
+     },
+     "to": {
+      "anchor": {
+       "item": {
+        "name": "fr",
+        "point": "center"
+       }
+      },
+      "offset_mm": [
+       0,
+       0
+      ]
+     },
+     "head": "none",
+     "frame": "frm",
+     "color": "#2B2B2B",
+     "strokePt": 0.95
+    },
+    {
+     "kind": "arrow",
+     "name": "b_i2_fb",
+     "from": {
+      "anchor": {
+       "item": {
+        "name": "i2",
+        "point": "center"
+       }
+      },
+      "offset_mm": [
+       0,
+       0
+      ]
+     },
+     "to": {
+      "anchor": {
+       "item": {
+        "name": "fb",
+        "point": "center"
+       }
+      },
+      "offset_mm": [
+       0,
+       0
+      ]
+     },
+     "head": "none",
+     "frame": "frm",
+     "color": "#2B2B2B",
+     "strokePt": 0.95
+    },
+    {
+     "kind": "arrow",
+     "name": "b_i3_c01",
+     "from": {
+      "anchor": {
+       "item": {
+        "name": "i3",
+        "point": "center"
+       }
+      },
+      "offset_mm": [
+       0,
+       0
+      ]
+     },
+     "to": {
+      "anchor": {
+       "item": {
+        "name": "c01",
+        "point": "center"
+       }
+      },
+      "offset_mm": [
+       0,
+       0
+      ]
+     },
+     "head": "none",
+     "frame": "frm",
+     "color": "#2B2B2B",
+     "strokePt": 0.95
+    },
+    {
+     "kind": "arrow",
+     "name": "b_i3_fc",
+     "from": {
+      "anchor": {
+       "item": {
+        "name": "i3",
+        "point": "center"
+       }
+      },
+      "offset_mm": [
+       0,
+       0
+      ]
+     },
+     "to": {
+      "anchor": {
+       "item": {
+        "name": "fc",
+        "point": "center"
+       }
+      },
+      "offset_mm": [
+       0,
+       0
+      ]
+     },
+     "head": "none",
+     "frame": "frm",
+     "color": "#2B2B2B",
+     "strokePt": 0.95
+    },
+    {
+     "kind": "arrow",
+     "name": "b_i3_fl",
+     "from": {
+      "anchor": {
+       "item": {
+        "name": "i3",
+        "point": "center"
+       }
+      },
+      "offset_mm": [
+       0,
+       0
+      ]
+     },
+     "to": {
+      "anchor": {
+       "item": {
+        "name": "fl",
+        "point": "center"
+       }
+      },
+      "offset_mm": [
+       0,
+       0
+      ]
+     },
+     "head": "none",
+     "frame": "frm",
+     "color": "#2B2B2B",
+     "strokePt": 0.95
+    },
+    {
+     "kind": "arrow",
+     "name": "b_i3_fb",
+     "from": {
+      "anchor": {
+       "item": {
+        "name": "i3",
+        "point": "center"
+       }
+      },
+      "offset_mm": [
+       0,
+       0
+      ]
+     },
+     "to": {
+      "anchor": {
+       "item": {
+        "name": "fb",
+        "point": "center"
+       }
+      },
+      "offset_mm": [
+       0,
+       0
+      ]
+     },
+     "head": "none",
+     "frame": "frm",
+     "color": "#2B2B2B",
+     "strokePt": 0.95
+    },
+    {
+     "kind": "arrow",
+     "name": "b_i4_c10",
+     "from": {
+      "anchor": {
+       "item": {
+        "name": "i4",
+        "point": "center"
+       }
+      },
+      "offset_mm": [
+       0,
+       0
+      ]
+     },
+     "to": {
+      "anchor": {
+       "item": {
+        "name": "c10",
+        "point": "center"
+       }
+      },
+      "offset_mm": [
+       0,
+       0
+      ]
+     },
+     "head": "none",
+     "frame": "frm",
+     "color": "#2B2B2B",
+     "strokePt": 0.95
+    },
+    {
+     "kind": "arrow",
+     "name": "b_i4_fc",
+     "from": {
+      "anchor": {
+       "item": {
+        "name": "i4",
+        "point": "center"
+       }
+      },
+      "offset_mm": [
+       0,
+       0
+      ]
+     },
+     "to": {
+      "anchor": {
+       "item": {
+        "name": "fc",
+        "point": "center"
+       }
+      },
+      "offset_mm": [
+       0,
+       0
+      ]
+     },
+     "head": "none",
+     "frame": "frm",
+     "color": "#2B2B2B",
+     "strokePt": 0.95
+    },
+    {
+     "kind": "arrow",
+     "name": "b_i4_fr",
+     "from": {
+      "anchor": {
+       "item": {
+        "name": "i4",
+        "point": "center"
+       }
+      },
+      "offset_mm": [
+       0,
+       0
+      ]
+     },
+     "to": {
+      "anchor": {
+       "item": {
+        "name": "fr",
+        "point": "center"
+       }
+      },
+      "offset_mm": [
+       0,
+       0
+      ]
+     },
+     "head": "none",
+     "frame": "frm",
+     "color": "#2B2B2B",
+     "strokePt": 0.95
+    },
+    {
+     "kind": "arrow",
+     "name": "b_i4_ft",
+     "from": {
+      "anchor": {
+       "item": {
+        "name": "i4",
+        "point": "center"
+       }
+      },
+      "offset_mm": [
+       0,
+       0
+      ]
+     },
+     "to": {
+      "anchor": {
+       "item": {
+        "name": "ft",
+        "point": "center"
+       }
+      },
+      "offset_mm": [
+       0,
+       0
+      ]
+     },
+     "head": "none",
+     "frame": "frm",
+     "color": "#2B2B2B",
+     "strokePt": 0.95
+    },
+    {
+     "kind": "text",
+     "name": "t_cell",
+     "text": "沿 [001] 投影",
+     "at": {
+      "anchor": {
+       "item": {
+        "name": "frm",
+        "point": "nw"
+       }
+      },
+      "offset_mm": [
+       76,
+       34
+      ]
+     },
+     "attach": "w",
+     "frame": "frm",
+     "sizePt": 7,
+     "color": "#222222"
+    }
+   ],
+   "predicates": [
+    {
+     "t": "offset_shifted",
+     "name": "c10",
+     "d": [
+      10,
+      0
+     ],
+     "items_only": true
+    },
+    {
+     "t": "offset_shifted",
+     "name": "c01",
+     "d": [
+      0,
+      10
+     ],
+     "items_only": true
+    },
+    {
+     "t": "offset_shifted",
+     "name": "c11",
+     "d": [
+      10,
+      10
+     ],
+     "items_only": true
+    },
+    {
+     "t": "offset_shifted",
+     "name": "fc",
+     "d": [
+      5.0,
+      5.0
+     ],
+     "items_only": true
+    },
+    {
+     "t": "offset_shifted",
+     "name": "ft",
+     "d": [
+      5.0,
+      0
+     ],
+     "items_only": true
+    },
+    {
+     "t": "offset_shifted",
+     "name": "fb",
+     "d": [
+      5.0,
+      10
+     ],
+     "items_only": true
+    },
+    {
+     "t": "offset_shifted",
+     "name": "fl",
+     "d": [
+      0,
+      5.0
+     ],
+     "items_only": true
+    },
+    {
+     "t": "offset_shifted",
+     "name": "fr",
+     "d": [
+      10,
+      5.0
+     ],
+     "items_only": true
+    },
+    {
+     "t": "offset_shifted",
+     "name": "i1",
+     "d": [
+      2.5,
+      2.5
+     ],
+     "items_only": true
+    },
+    {
+     "t": "offset_shifted",
+     "name": "i2",
+     "d": [
+      7.5,
+      7.5
+     ],
+     "items_only": true
+    },
+    {
+     "t": "offset_shifted",
+     "name": "i3",
+     "d": [
+      2.5,
+      7.5
+     ],
+     "items_only": true
+    },
+    {
+     "t": "offset_shifted",
+     "name": "i4",
+     "d": [
+      7.5,
+      2.5
+     ],
+     "items_only": true
+    }
+   ],
+   "may_touch": [
+    "c10",
+    "c01",
+    "c11",
+    "fc",
+    "ft",
+    "fb",
+    "fl",
+    "fr",
+    "i1",
+    "i2",
+    "i3",
+    "i4"
+   ],
+   "reference": [
+    {
+     "kind": "frame",
+     "name": "frm",
+     "title": "金刚石晶胞",
+     "at_mm": [
+      3,
+      8
+     ],
+     "size_mm": [
+      114,
+      68
+     ]
+    },
+    {
+     "kind": "shape",
+     "name": "c00",
+     "shape": "ellipse",
+     "at": {
+      "anchor": {
+       "item": {
+        "name": "frm",
+        "point": "nw"
+       }
+      },
+      "offset_mm": [
+       14,
+       10
+      ]
+     },
+     "size_mm": [
+      5,
+      5
+     ],
+     "attach": "center",
+     "frame": "frm",
+     "color": "#004D84",
+     "fill": "#91B5CF",
+     "strokePt": 0.95
+    },
+    {
+     "kind": "shape",
+     "name": "c10",
+     "shape": "ellipse",
+     "at": {
+      "anchor": {
+       "item": {
+        "name": "c00",
+        "point": "center"
+       }
+      },
+      "offset_mm": [
+       50.0,
+       0.0
+      ]
+     },
+     "size_mm": [
+      5,
+      5
+     ],
+     "attach": "center",
+     "frame": "frm",
+     "color": "#004D84",
+     "fill": "#91B5CF",
+     "strokePt": 0.95
+    },
+    {
+     "kind": "shape",
+     "name": "c01",
+     "shape": "ellipse",
+     "at": {
+      "anchor": {
+       "item": {
+        "name": "c00",
+        "point": "center"
+       }
+      },
+      "offset_mm": [
+       0.0,
+       50.0
+      ]
+     },
+     "size_mm": [
+      5,
+      5
+     ],
+     "attach": "center",
+     "frame": "frm",
+     "color": "#004D84",
+     "fill": "#91B5CF",
+     "strokePt": 0.95
+    },
+    {
+     "kind": "shape",
+     "name": "c11",
+     "shape": "ellipse",
+     "at": {
+      "anchor": {
+       "item": {
+        "name": "c00",
+        "point": "center"
+       }
+      },
+      "offset_mm": [
+       50.0,
+       50.0
+      ]
+     },
+     "size_mm": [
+      5,
+      5
+     ],
+     "attach": "center",
+     "frame": "frm",
+     "color": "#004D84",
+     "fill": "#91B5CF",
+     "strokePt": 0.95
+    },
+    {
+     "kind": "shape",
+     "name": "fc",
+     "shape": "ellipse",
+     "at": {
+      "anchor": {
+       "item": {
+        "name": "c00",
+        "point": "center"
+       }
+      },
+      "offset_mm": [
+       25.0,
+       25.0
+      ]
+     },
+     "size_mm": [
+      5,
+      5
+     ],
+     "attach": "center",
+     "frame": "frm",
+     "color": "#004D84",
+     "fill": "#91B5CF",
+     "strokePt": 0.95
+    },
+    {
+     "kind": "shape",
+     "name": "ft",
+     "shape": "ellipse",
+     "at": {
+      "anchor": {
+       "item": {
+        "name": "c00",
+        "point": "center"
+       }
+      },
+      "offset_mm": [
+       25.0,
+       0.0
+      ]
+     },
+     "size_mm": [
+      5,
+      5
+     ],
+     "attach": "center",
+     "frame": "frm",
+     "color": "#004D84",
+     "fill": "#91B5CF",
+     "strokePt": 0.95
+    },
+    {
+     "kind": "shape",
+     "name": "fb",
+     "shape": "ellipse",
+     "at": {
+      "anchor": {
+       "item": {
+        "name": "c00",
+        "point": "center"
+       }
+      },
+      "offset_mm": [
+       25.0,
+       50.0
+      ]
+     },
+     "size_mm": [
+      5,
+      5
+     ],
+     "attach": "center",
+     "frame": "frm",
+     "color": "#004D84",
+     "fill": "#91B5CF",
+     "strokePt": 0.95
+    },
+    {
+     "kind": "shape",
+     "name": "fl",
+     "shape": "ellipse",
+     "at": {
+      "anchor": {
+       "item": {
+        "name": "c00",
+        "point": "center"
+       }
+      },
+      "offset_mm": [
+       0.0,
+       25.0
+      ]
+     },
+     "size_mm": [
+      5,
+      5
+     ],
+     "attach": "center",
+     "frame": "frm",
+     "color": "#004D84",
+     "fill": "#91B5CF",
+     "strokePt": 0.95
+    },
+    {
+     "kind": "shape",
+     "name": "fr",
+     "shape": "ellipse",
+     "at": {
+      "anchor": {
+       "item": {
+        "name": "c00",
+        "point": "center"
+       }
+      },
+      "offset_mm": [
+       50.0,
+       25.0
+      ]
+     },
+     "size_mm": [
+      5,
+      5
+     ],
+     "attach": "center",
+     "frame": "frm",
+     "color": "#004D84",
+     "fill": "#91B5CF",
+     "strokePt": 0.95
+    },
+    {
+     "kind": "shape",
+     "name": "i1",
+     "shape": "ellipse",
+     "at": {
+      "anchor": {
+       "item": {
+        "name": "c00",
+        "point": "center"
+       }
+      },
+      "offset_mm": [
+       12.5,
+       12.5
+      ]
+     },
+     "size_mm": [
+      5,
+      5
+     ],
+     "attach": "center",
+     "frame": "frm",
+     "color": "#004D84",
+     "fill": "#91B5CF",
+     "strokePt": 0.95
+    },
+    {
+     "kind": "shape",
+     "name": "i2",
+     "shape": "ellipse",
+     "at": {
+      "anchor": {
+       "item": {
+        "name": "c00",
+        "point": "center"
+       }
+      },
+      "offset_mm": [
+       37.5,
+       37.5
+      ]
+     },
+     "size_mm": [
+      5,
+      5
+     ],
+     "attach": "center",
+     "frame": "frm",
+     "color": "#004D84",
+     "fill": "#91B5CF",
+     "strokePt": 0.95
+    },
+    {
+     "kind": "shape",
+     "name": "i3",
+     "shape": "ellipse",
+     "at": {
+      "anchor": {
+       "item": {
+        "name": "c00",
+        "point": "center"
+       }
+      },
+      "offset_mm": [
+       12.5,
+       37.5
+      ]
+     },
+     "size_mm": [
+      5,
+      5
+     ],
+     "attach": "center",
+     "frame": "frm",
+     "color": "#004D84",
+     "fill": "#91B5CF",
+     "strokePt": 0.95
+    },
+    {
+     "kind": "shape",
+     "name": "i4",
+     "shape": "ellipse",
+     "at": {
+      "anchor": {
+       "item": {
+        "name": "c00",
+        "point": "center"
+       }
+      },
+      "offset_mm": [
+       37.5,
+       12.5
+      ]
+     },
+     "size_mm": [
+      5,
+      5
+     ],
+     "attach": "center",
+     "frame": "frm",
+     "color": "#004D84",
+     "fill": "#91B5CF",
+     "strokePt": 0.95
+    },
+    {
+     "kind": "arrow",
+     "name": "b_i1_c00",
+     "from": {
+      "anchor": {
+       "item": {
+        "name": "i1",
+        "point": "center"
+       }
+      },
+      "offset_mm": [
+       0,
+       0
+      ]
+     },
+     "to": {
+      "anchor": {
+       "item": {
+        "name": "c00",
+        "point": "center"
+       }
+      },
+      "offset_mm": [
+       0,
+       0
+      ]
+     },
+     "head": "none",
+     "frame": "frm",
+     "color": "#2B2B2B",
+     "strokePt": 0.95
+    },
+    {
+     "kind": "arrow",
+     "name": "b_i1_fc",
+     "from": {
+      "anchor": {
+       "item": {
+        "name": "i1",
+        "point": "center"
+       }
+      },
+      "offset_mm": [
+       0,
+       0
+      ]
+     },
+     "to": {
+      "anchor": {
+       "item": {
+        "name": "fc",
+        "point": "center"
+       }
+      },
+      "offset_mm": [
+       0,
+       0
+      ]
+     },
+     "head": "none",
+     "frame": "frm",
+     "color": "#2B2B2B",
+     "strokePt": 0.95
+    },
+    {
+     "kind": "arrow",
+     "name": "b_i1_ft",
+     "from": {
+      "anchor": {
+       "item": {
+        "name": "i1",
+        "point": "center"
+       }
+      },
+      "offset_mm": [
+       0,
+       0
+      ]
+     },
+     "to": {
+      "anchor": {
+       "item": {
+        "name": "ft",
+        "point": "center"
+       }
+      },
+      "offset_mm": [
+       0,
+       0
+      ]
+     },
+     "head": "none",
+     "frame": "frm",
+     "color": "#2B2B2B",
+     "strokePt": 0.95
+    },
+    {
+     "kind": "arrow",
+     "name": "b_i1_fl",
+     "from": {
+      "anchor": {
+       "item": {
+        "name": "i1",
+        "point": "center"
+       }
+      },
+      "offset_mm": [
+       0,
+       0
+      ]
+     },
+     "to": {
+      "anchor": {
+       "item": {
+        "name": "fl",
+        "point": "center"
+       }
+      },
+      "offset_mm": [
+       0,
+       0
+      ]
+     },
+     "head": "none",
+     "frame": "frm",
+     "color": "#2B2B2B",
+     "strokePt": 0.95
+    },
+    {
+     "kind": "arrow",
+     "name": "b_i2_c11",
+     "from": {
+      "anchor": {
+       "item": {
+        "name": "i2",
+        "point": "center"
+       }
+      },
+      "offset_mm": [
+       0,
+       0
+      ]
+     },
+     "to": {
+      "anchor": {
+       "item": {
+        "name": "c11",
+        "point": "center"
+       }
+      },
+      "offset_mm": [
+       0,
+       0
+      ]
+     },
+     "head": "none",
+     "frame": "frm",
+     "color": "#2B2B2B",
+     "strokePt": 0.95
+    },
+    {
+     "kind": "arrow",
+     "name": "b_i2_fc",
+     "from": {
+      "anchor": {
+       "item": {
+        "name": "i2",
+        "point": "center"
+       }
+      },
+      "offset_mm": [
+       0,
+       0
+      ]
+     },
+     "to": {
+      "anchor": {
+       "item": {
+        "name": "fc",
+        "point": "center"
+       }
+      },
+      "offset_mm": [
+       0,
+       0
+      ]
+     },
+     "head": "none",
+     "frame": "frm",
+     "color": "#2B2B2B",
+     "strokePt": 0.95
+    },
+    {
+     "kind": "arrow",
+     "name": "b_i2_fr",
+     "from": {
+      "anchor": {
+       "item": {
+        "name": "i2",
+        "point": "center"
+       }
+      },
+      "offset_mm": [
+       0,
+       0
+      ]
+     },
+     "to": {
+      "anchor": {
+       "item": {
+        "name": "fr",
+        "point": "center"
+       }
+      },
+      "offset_mm": [
+       0,
+       0
+      ]
+     },
+     "head": "none",
+     "frame": "frm",
+     "color": "#2B2B2B",
+     "strokePt": 0.95
+    },
+    {
+     "kind": "arrow",
+     "name": "b_i2_fb",
+     "from": {
+      "anchor": {
+       "item": {
+        "name": "i2",
+        "point": "center"
+       }
+      },
+      "offset_mm": [
+       0,
+       0
+      ]
+     },
+     "to": {
+      "anchor": {
+       "item": {
+        "name": "fb",
+        "point": "center"
+       }
+      },
+      "offset_mm": [
+       0,
+       0
+      ]
+     },
+     "head": "none",
+     "frame": "frm",
+     "color": "#2B2B2B",
+     "strokePt": 0.95
+    },
+    {
+     "kind": "arrow",
+     "name": "b_i3_c01",
+     "from": {
+      "anchor": {
+       "item": {
+        "name": "i3",
+        "point": "center"
+       }
+      },
+      "offset_mm": [
+       0,
+       0
+      ]
+     },
+     "to": {
+      "anchor": {
+       "item": {
+        "name": "c01",
+        "point": "center"
+       }
+      },
+      "offset_mm": [
+       0,
+       0
+      ]
+     },
+     "head": "none",
+     "frame": "frm",
+     "color": "#2B2B2B",
+     "strokePt": 0.95
+    },
+    {
+     "kind": "arrow",
+     "name": "b_i3_fc",
+     "from": {
+      "anchor": {
+       "item": {
+        "name": "i3",
+        "point": "center"
+       }
+      },
+      "offset_mm": [
+       0,
+       0
+      ]
+     },
+     "to": {
+      "anchor": {
+       "item": {
+        "name": "fc",
+        "point": "center"
+       }
+      },
+      "offset_mm": [
+       0,
+       0
+      ]
+     },
+     "head": "none",
+     "frame": "frm",
+     "color": "#2B2B2B",
+     "strokePt": 0.95
+    },
+    {
+     "kind": "arrow",
+     "name": "b_i3_fl",
+     "from": {
+      "anchor": {
+       "item": {
+        "name": "i3",
+        "point": "center"
+       }
+      },
+      "offset_mm": [
+       0,
+       0
+      ]
+     },
+     "to": {
+      "anchor": {
+       "item": {
+        "name": "fl",
+        "point": "center"
+       }
+      },
+      "offset_mm": [
+       0,
+       0
+      ]
+     },
+     "head": "none",
+     "frame": "frm",
+     "color": "#2B2B2B",
+     "strokePt": 0.95
+    },
+    {
+     "kind": "arrow",
+     "name": "b_i3_fb",
+     "from": {
+      "anchor": {
+       "item": {
+        "name": "i3",
+        "point": "center"
+       }
+      },
+      "offset_mm": [
+       0,
+       0
+      ]
+     },
+     "to": {
+      "anchor": {
+       "item": {
+        "name": "fb",
+        "point": "center"
+       }
+      },
+      "offset_mm": [
+       0,
+       0
+      ]
+     },
+     "head": "none",
+     "frame": "frm",
+     "color": "#2B2B2B",
+     "strokePt": 0.95
+    },
+    {
+     "kind": "arrow",
+     "name": "b_i4_c10",
+     "from": {
+      "anchor": {
+       "item": {
+        "name": "i4",
+        "point": "center"
+       }
+      },
+      "offset_mm": [
+       0,
+       0
+      ]
+     },
+     "to": {
+      "anchor": {
+       "item": {
+        "name": "c10",
+        "point": "center"
+       }
+      },
+      "offset_mm": [
+       0,
+       0
+      ]
+     },
+     "head": "none",
+     "frame": "frm",
+     "color": "#2B2B2B",
+     "strokePt": 0.95
+    },
+    {
+     "kind": "arrow",
+     "name": "b_i4_fc",
+     "from": {
+      "anchor": {
+       "item": {
+        "name": "i4",
+        "point": "center"
+       }
+      },
+      "offset_mm": [
+       0,
+       0
+      ]
+     },
+     "to": {
+      "anchor": {
+       "item": {
+        "name": "fc",
+        "point": "center"
+       }
+      },
+      "offset_mm": [
+       0,
+       0
+      ]
+     },
+     "head": "none",
+     "frame": "frm",
+     "color": "#2B2B2B",
+     "strokePt": 0.95
+    },
+    {
+     "kind": "arrow",
+     "name": "b_i4_fr",
+     "from": {
+      "anchor": {
+       "item": {
+        "name": "i4",
+        "point": "center"
+       }
+      },
+      "offset_mm": [
+       0,
+       0
+      ]
+     },
+     "to": {
+      "anchor": {
+       "item": {
+        "name": "fr",
+        "point": "center"
+       }
+      },
+      "offset_mm": [
+       0,
+       0
+      ]
+     },
+     "head": "none",
+     "frame": "frm",
+     "color": "#2B2B2B",
+     "strokePt": 0.95
+    },
+    {
+     "kind": "arrow",
+     "name": "b_i4_ft",
+     "from": {
+      "anchor": {
+       "item": {
+        "name": "i4",
+        "point": "center"
+       }
+      },
+      "offset_mm": [
+       0,
+       0
+      ]
+     },
+     "to": {
+      "anchor": {
+       "item": {
+        "name": "ft",
+        "point": "center"
+       }
+      },
+      "offset_mm": [
+       0,
+       0
+      ]
+     },
+     "head": "none",
+     "frame": "frm",
+     "color": "#2B2B2B",
+     "strokePt": 0.95
+    },
+    {
+     "kind": "text",
+     "name": "t_cell",
+     "text": "沿 [001] 投影",
+     "at": {
+      "anchor": {
+       "item": {
+        "name": "frm",
+        "point": "nw"
+       }
+      },
+      "offset_mm": [
+       76,
+       34
+      ]
+     },
+     "attach": "w",
+     "frame": "frm",
+     "sizePt": 7,
+     "color": "#222222"
+    }
+   ],
+   "final": [
+    {
+     "t": "center_rel",
+     "name": "c00",
+     "ref": "c00",
+     "d": [
+      0.0,
+      0.0
+     ]
+    },
+    {
+     "t": "center_rel",
+     "name": "c10",
+     "ref": "c00",
+     "d": [
+      50.0,
+      0.0
+     ]
+    },
+    {
+     "t": "center_rel",
+     "name": "c01",
+     "ref": "c00",
+     "d": [
+      0.0,
+      50.0
+     ]
+    },
+    {
+     "t": "center_rel",
+     "name": "c11",
+     "ref": "c00",
+     "d": [
+      50.0,
+      50.0
+     ]
+    },
+    {
+     "t": "center_rel",
+     "name": "fc",
+     "ref": "c00",
+     "d": [
+      25.0,
+      25.0
+     ]
+    },
+    {
+     "t": "center_rel",
+     "name": "ft",
+     "ref": "c00",
+     "d": [
+      25.0,
+      0.0
+     ]
+    },
+    {
+     "t": "center_rel",
+     "name": "fb",
+     "ref": "c00",
+     "d": [
+      25.0,
+      50.0
+     ]
+    },
+    {
+     "t": "center_rel",
+     "name": "fl",
+     "ref": "c00",
+     "d": [
+      0.0,
+      25.0
+     ]
+    },
+    {
+     "t": "center_rel",
+     "name": "fr",
+     "ref": "c00",
+     "d": [
+      50.0,
+      25.0
+     ]
+    },
+    {
+     "t": "center_rel",
+     "name": "i1",
+     "ref": "c00",
+     "d": [
+      12.5,
+      12.5
+     ]
+    },
+    {
+     "t": "center_rel",
+     "name": "i2",
+     "ref": "c00",
+     "d": [
+      37.5,
+      37.5
+     ]
+    },
+    {
+     "t": "center_rel",
+     "name": "i3",
+     "ref": "c00",
+     "d": [
+      12.5,
+      37.5
+     ]
+    },
+    {
+     "t": "center_rel",
+     "name": "i4",
+     "ref": "c00",
+     "d": [
+      37.5,
+      12.5
+     ]
+    },
+    {
+     "t": "size_kept",
+     "names": [
+      "c00",
+      "c10",
+      "c01",
+      "c11",
+      "fc",
+      "ft",
+      "fb",
+      "fl",
+      "fr",
+      "i1",
+      "i2",
+      "i3",
+      "i4"
+     ]
+    },
+    {
+     "t": "center_kept",
+     "name": "c00"
+    }
+   ],
+   "below": [
+    "b_i1_c00",
+    "b_i1_fc",
+    "b_i1_ft",
+    "b_i1_fl",
+    "b_i2_c11",
+    "b_i2_fc",
+    "b_i2_fr",
+    "b_i2_fb",
+    "b_i3_c01",
+    "b_i3_fc",
+    "b_i3_fl",
+    "b_i3_fb",
+    "b_i4_c10",
+    "b_i4_fc",
+    "b_i4_fr",
+    "b_i4_ft"
+   ],
+   "solution": [
+    {
+     "op": "move",
+     "id": "@id:c10",
+     "by_mm": [
+      10.0,
+      0.0
+     ]
+    },
+    {
+     "op": "move",
+     "id": "@id:c01",
+     "by_mm": [
+      0.0,
+      10.0
+     ]
+    },
+    {
+     "op": "move",
+     "id": "@id:c11",
+     "by_mm": [
+      10.0,
+      10.0
+     ]
+    },
+    {
+     "op": "move",
+     "id": "@id:fc",
+     "by_mm": [
+      5.0,
+      5.0
+     ]
+    },
+    {
+     "op": "move",
+     "id": "@id:ft",
+     "by_mm": [
+      5.0,
+      0.0
+     ]
+    },
+    {
+     "op": "move",
+     "id": "@id:fb",
+     "by_mm": [
+      5.0,
+      10.0
+     ]
+    },
+    {
+     "op": "move",
+     "id": "@id:fl",
+     "by_mm": [
+      0.0,
+      5.0
+     ]
+    },
+    {
+     "op": "move",
+     "id": "@id:fr",
+     "by_mm": [
+      10.0,
+      5.0
+     ]
+    },
+    {
+     "op": "move",
+     "id": "@id:i1",
+     "by_mm": [
+      2.5,
+      2.5
+     ]
+    },
+    {
+     "op": "move",
+     "id": "@id:i2",
+     "by_mm": [
+      7.5,
+      7.5
+     ]
+    },
+    {
+     "op": "move",
+     "id": "@id:i3",
+     "by_mm": [
+      2.5,
+      7.5
+     ]
+    },
+    {
+     "op": "move",
+     "id": "@id:i4",
+     "by_mm": [
+      7.5,
+      2.5
+     ]
+    }
+   ],
+   "counterexamples": [
+    {
+     "name": "漏挪一个内部原子",
+     "category": "param",
+     "ops": [
+      {
+       "op": "move",
+       "id": "@id:c10",
+       "by_mm": [
+        10.0,
+        0.0
+       ]
+      },
+      {
+       "op": "move",
+       "id": "@id:c01",
+       "by_mm": [
+        0.0,
+        10.0
+       ]
+      },
+      {
+       "op": "move",
+       "id": "@id:c11",
+       "by_mm": [
+        10.0,
+        10.0
+       ]
+      },
+      {
+       "op": "move",
+       "id": "@id:fc",
+       "by_mm": [
+        5.0,
+        5.0
+       ]
+      },
+      {
+       "op": "move",
+       "id": "@id:ft",
+       "by_mm": [
+        5.0,
+        0.0
+       ]
+      },
+      {
+       "op": "move",
+       "id": "@id:fb",
+       "by_mm": [
+        5.0,
+        10.0
+       ]
+      },
+      {
+       "op": "move",
+       "id": "@id:fl",
+       "by_mm": [
+        0.0,
+        5.0
+       ]
+      },
+      {
+       "op": "move",
+       "id": "@id:fr",
+       "by_mm": [
+        10.0,
+        5.0
+       ]
+      },
+      {
+       "op": "move",
+       "id": "@id:i1",
+       "by_mm": [
+        2.5,
+        2.5
+       ]
+      },
+      {
+       "op": "move",
+       "id": "@id:i3",
+       "by_mm": [
+        2.5,
+        7.5
+       ]
+      },
+      {
+       "op": "move",
+       "id": "@id:i4",
+       "by_mm": [
+        7.5,
+        2.5
+       ]
+      }
+     ]
+    },
+    {
+     "name": "键钉在原处",
+     "category": "linkage",
+     "ops": [
+      {
+       "op": "move",
+       "id": "@id:c10",
+       "by_mm": [
+        10.0,
+        0.0
+       ]
+      },
+      {
+       "op": "move",
+       "id": "@id:c01",
+       "by_mm": [
+        0.0,
+        10.0
+       ]
+      },
+      {
+       "op": "move",
+       "id": "@id:c11",
+       "by_mm": [
+        10.0,
+        10.0
+       ]
+      },
+      {
+       "op": "move",
+       "id": "@id:fc",
+       "by_mm": [
+        5.0,
+        5.0
+       ]
+      },
+      {
+       "op": "move",
+       "id": "@id:ft",
+       "by_mm": [
+        5.0,
+        0.0
+       ]
+      },
+      {
+       "op": "move",
+       "id": "@id:fb",
+       "by_mm": [
+        5.0,
+        10.0
+       ]
+      },
+      {
+       "op": "move",
+       "id": "@id:fl",
+       "by_mm": [
+        0.0,
+        5.0
+       ]
+      },
+      {
+       "op": "move",
+       "id": "@id:fr",
+       "by_mm": [
+        10.0,
+        5.0
+       ]
+      },
+      {
+       "op": "move",
+       "id": "@id:i1",
+       "by_mm": [
+        2.5,
+        2.5
+       ]
+      },
+      {
+       "op": "move",
+       "id": "@id:i2",
+       "by_mm": [
+        7.5,
+        7.5
+       ]
+      },
+      {
+       "op": "move",
+       "id": "@id:i3",
+       "by_mm": [
+        2.5,
+        7.5
+       ]
+      },
+      {
+       "op": "move",
+       "id": "@id:i4",
+       "by_mm": [
+        7.5,
+        2.5
+       ]
+      },
+      {
+       "op": "move",
+       "id": "@id:b_i2_c11",
+       "by_mm": [
+        0,
+        0
+       ]
+      }
+     ]
+    },
+    {
+     "name": "原子也跟着放大",
+     "category": "param",
+     "ops": [
+      {
+       "op": "move",
+       "id": "@id:c10",
+       "by_mm": [
+        10.0,
+        0.0
+       ]
+      },
+      {
+       "op": "move",
+       "id": "@id:c01",
+       "by_mm": [
+        0.0,
+        10.0
+       ]
+      },
+      {
+       "op": "move",
+       "id": "@id:c11",
+       "by_mm": [
+        10.0,
+        10.0
+       ]
+      },
+      {
+       "op": "move",
+       "id": "@id:fc",
+       "by_mm": [
+        5.0,
+        5.0
+       ]
+      },
+      {
+       "op": "move",
+       "id": "@id:ft",
+       "by_mm": [
+        5.0,
+        0.0
+       ]
+      },
+      {
+       "op": "move",
+       "id": "@id:fb",
+       "by_mm": [
+        5.0,
+        10.0
+       ]
+      },
+      {
+       "op": "move",
+       "id": "@id:fl",
+       "by_mm": [
+        0.0,
+        5.0
+       ]
+      },
+      {
+       "op": "move",
+       "id": "@id:fr",
+       "by_mm": [
+        10.0,
+        5.0
+       ]
+      },
+      {
+       "op": "move",
+       "id": "@id:i1",
+       "by_mm": [
+        2.5,
+        2.5
+       ]
+      },
+      {
+       "op": "move",
+       "id": "@id:i2",
+       "by_mm": [
+        7.5,
+        7.5
+       ]
+      },
+      {
+       "op": "move",
+       "id": "@id:i3",
+       "by_mm": [
+        2.5,
+        7.5
+       ]
+      },
+      {
+       "op": "move",
+       "id": "@id:i4",
+       "by_mm": [
+        7.5,
+        2.5
+       ]
+      },
+      {
+       "op": "@resize",
+       "id": "@id:fc",
+       "size": [
+        6.25,
+        6.25
+       ],
+       "keep": "center"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "id": "C-d02-atom-radius",
+   "type": "C",
+   "tier": "medium",
+   "ref": null,
+   "instruction": "这是金刚石晶胞沿 [001] 的投影。把所有原子的半径放大到现在的 1.5 倍，原子中心的位置不变，键仍然连着原子。",
+   "start": [
+    {
+     "kind": "frame",
+     "name": "frm",
+     "title": "金刚石晶胞",
+     "at_mm": [
+      3,
+      8
+     ],
+     "size_mm": [
+      114,
+      68
+     ]
+    },
+    {
+     "kind": "shape",
+     "name": "c00",
+     "shape": "ellipse",
+     "at": {
+      "anchor": {
+       "item": {
+        "name": "frm",
+        "point": "nw"
+       }
+      },
+      "offset_mm": [
+       14,
+       10
+      ]
+     },
+     "size_mm": [
+      5,
+      5
+     ],
+     "attach": "center",
+     "frame": "frm",
+     "color": "#004D84",
+     "fill": "#91B5CF",
+     "strokePt": 0.95
+    },
+    {
+     "kind": "shape",
+     "name": "c10",
+     "shape": "ellipse",
+     "at": {
+      "anchor": {
+       "item": {
+        "name": "c00",
+        "point": "center"
+       }
+      },
+      "offset_mm": [
+       40,
+       0
+      ]
+     },
+     "size_mm": [
+      5,
+      5
+     ],
+     "attach": "center",
+     "frame": "frm",
+     "color": "#004D84",
+     "fill": "#91B5CF",
+     "strokePt": 0.95
+    },
+    {
+     "kind": "shape",
+     "name": "c01",
+     "shape": "ellipse",
+     "at": {
+      "anchor": {
+       "item": {
+        "name": "c00",
+        "point": "center"
+       }
+      },
+      "offset_mm": [
+       0,
+       40
+      ]
+     },
+     "size_mm": [
+      5,
+      5
+     ],
+     "attach": "center",
+     "frame": "frm",
+     "color": "#004D84",
+     "fill": "#91B5CF",
+     "strokePt": 0.95
+    },
+    {
+     "kind": "shape",
+     "name": "c11",
+     "shape": "ellipse",
+     "at": {
+      "anchor": {
+       "item": {
+        "name": "c00",
+        "point": "center"
+       }
+      },
+      "offset_mm": [
+       40,
+       40
+      ]
+     },
+     "size_mm": [
+      5,
+      5
+     ],
+     "attach": "center",
+     "frame": "frm",
+     "color": "#004D84",
+     "fill": "#91B5CF",
+     "strokePt": 0.95
+    },
+    {
+     "kind": "shape",
+     "name": "fc",
+     "shape": "ellipse",
+     "at": {
+      "anchor": {
+       "item": {
+        "name": "c00",
+        "point": "center"
+       }
+      },
+      "offset_mm": [
+       20.0,
+       20.0
+      ]
+     },
+     "size_mm": [
+      5,
+      5
+     ],
+     "attach": "center",
+     "frame": "frm",
+     "color": "#004D84",
+     "fill": "#91B5CF",
+     "strokePt": 0.95
+    },
+    {
+     "kind": "shape",
+     "name": "ft",
+     "shape": "ellipse",
+     "at": {
+      "anchor": {
+       "item": {
+        "name": "c00",
+        "point": "center"
+       }
+      },
+      "offset_mm": [
+       20.0,
+       0
+      ]
+     },
+     "size_mm": [
+      5,
+      5
+     ],
+     "attach": "center",
+     "frame": "frm",
+     "color": "#004D84",
+     "fill": "#91B5CF",
+     "strokePt": 0.95
+    },
+    {
+     "kind": "shape",
+     "name": "fb",
+     "shape": "ellipse",
+     "at": {
+      "anchor": {
+       "item": {
+        "name": "c00",
+        "point": "center"
+       }
+      },
+      "offset_mm": [
+       20.0,
+       40
+      ]
+     },
+     "size_mm": [
+      5,
+      5
+     ],
+     "attach": "center",
+     "frame": "frm",
+     "color": "#004D84",
+     "fill": "#91B5CF",
+     "strokePt": 0.95
+    },
+    {
+     "kind": "shape",
+     "name": "fl",
+     "shape": "ellipse",
+     "at": {
+      "anchor": {
+       "item": {
+        "name": "c00",
+        "point": "center"
+       }
+      },
+      "offset_mm": [
+       0,
+       20.0
+      ]
+     },
+     "size_mm": [
+      5,
+      5
+     ],
+     "attach": "center",
+     "frame": "frm",
+     "color": "#004D84",
+     "fill": "#91B5CF",
+     "strokePt": 0.95
+    },
+    {
+     "kind": "shape",
+     "name": "fr",
+     "shape": "ellipse",
+     "at": {
+      "anchor": {
+       "item": {
+        "name": "c00",
+        "point": "center"
+       }
+      },
+      "offset_mm": [
+       40,
+       20.0
+      ]
+     },
+     "size_mm": [
+      5,
+      5
+     ],
+     "attach": "center",
+     "frame": "frm",
+     "color": "#004D84",
+     "fill": "#91B5CF",
+     "strokePt": 0.95
+    },
+    {
+     "kind": "shape",
+     "name": "i1",
+     "shape": "ellipse",
+     "at": {
+      "anchor": {
+       "item": {
+        "name": "c00",
+        "point": "center"
+       }
+      },
+      "offset_mm": [
+       10.0,
+       10.0
+      ]
+     },
+     "size_mm": [
+      5,
+      5
+     ],
+     "attach": "center",
+     "frame": "frm",
+     "color": "#004D84",
+     "fill": "#91B5CF",
+     "strokePt": 0.95
+    },
+    {
+     "kind": "shape",
+     "name": "i2",
+     "shape": "ellipse",
+     "at": {
+      "anchor": {
+       "item": {
+        "name": "c00",
+        "point": "center"
+       }
+      },
+      "offset_mm": [
+       30.0,
+       30.0
+      ]
+     },
+     "size_mm": [
+      5,
+      5
+     ],
+     "attach": "center",
+     "frame": "frm",
+     "color": "#004D84",
+     "fill": "#91B5CF",
+     "strokePt": 0.95
+    },
+    {
+     "kind": "shape",
+     "name": "i3",
+     "shape": "ellipse",
+     "at": {
+      "anchor": {
+       "item": {
+        "name": "c00",
+        "point": "center"
+       }
+      },
+      "offset_mm": [
+       10.0,
+       30.0
+      ]
+     },
+     "size_mm": [
+      5,
+      5
+     ],
+     "attach": "center",
+     "frame": "frm",
+     "color": "#004D84",
+     "fill": "#91B5CF",
+     "strokePt": 0.95
+    },
+    {
+     "kind": "shape",
+     "name": "i4",
+     "shape": "ellipse",
+     "at": {
+      "anchor": {
+       "item": {
+        "name": "c00",
+        "point": "center"
+       }
+      },
+      "offset_mm": [
+       30.0,
+       10.0
+      ]
+     },
+     "size_mm": [
+      5,
+      5
+     ],
+     "attach": "center",
+     "frame": "frm",
+     "color": "#004D84",
+     "fill": "#91B5CF",
+     "strokePt": 0.95
+    },
+    {
+     "kind": "arrow",
+     "name": "b_i1_c00",
+     "from": {
+      "anchor": {
+       "item": {
+        "name": "i1",
+        "point": "center"
+       }
+      },
+      "offset_mm": [
+       0,
+       0
+      ]
+     },
+     "to": {
+      "anchor": {
+       "item": {
+        "name": "c00",
+        "point": "center"
+       }
+      },
+      "offset_mm": [
+       0,
+       0
+      ]
+     },
+     "head": "none",
+     "frame": "frm",
+     "color": "#2B2B2B",
+     "strokePt": 0.95
+    },
+    {
+     "kind": "arrow",
+     "name": "b_i1_fc",
+     "from": {
+      "anchor": {
+       "item": {
+        "name": "i1",
+        "point": "center"
+       }
+      },
+      "offset_mm": [
+       0,
+       0
+      ]
+     },
+     "to": {
+      "anchor": {
+       "item": {
+        "name": "fc",
+        "point": "center"
+       }
+      },
+      "offset_mm": [
+       0,
+       0
+      ]
+     },
+     "head": "none",
+     "frame": "frm",
+     "color": "#2B2B2B",
+     "strokePt": 0.95
+    },
+    {
+     "kind": "arrow",
+     "name": "b_i1_ft",
+     "from": {
+      "anchor": {
+       "item": {
+        "name": "i1",
+        "point": "center"
+       }
+      },
+      "offset_mm": [
+       0,
+       0
+      ]
+     },
+     "to": {
+      "anchor": {
+       "item": {
+        "name": "ft",
+        "point": "center"
+       }
+      },
+      "offset_mm": [
+       0,
+       0
+      ]
+     },
+     "head": "none",
+     "frame": "frm",
+     "color": "#2B2B2B",
+     "strokePt": 0.95
+    },
+    {
+     "kind": "arrow",
+     "name": "b_i1_fl",
+     "from": {
+      "anchor": {
+       "item": {
+        "name": "i1",
+        "point": "center"
+       }
+      },
+      "offset_mm": [
+       0,
+       0
+      ]
+     },
+     "to": {
+      "anchor": {
+       "item": {
+        "name": "fl",
+        "point": "center"
+       }
+      },
+      "offset_mm": [
+       0,
+       0
+      ]
+     },
+     "head": "none",
+     "frame": "frm",
+     "color": "#2B2B2B",
+     "strokePt": 0.95
+    },
+    {
+     "kind": "arrow",
+     "name": "b_i2_c11",
+     "from": {
+      "anchor": {
+       "item": {
+        "name": "i2",
+        "point": "center"
+       }
+      },
+      "offset_mm": [
+       0,
+       0
+      ]
+     },
+     "to": {
+      "anchor": {
+       "item": {
+        "name": "c11",
+        "point": "center"
+       }
+      },
+      "offset_mm": [
+       0,
+       0
+      ]
+     },
+     "head": "none",
+     "frame": "frm",
+     "color": "#2B2B2B",
+     "strokePt": 0.95
+    },
+    {
+     "kind": "arrow",
+     "name": "b_i2_fc",
+     "from": {
+      "anchor": {
+       "item": {
+        "name": "i2",
+        "point": "center"
+       }
+      },
+      "offset_mm": [
+       0,
+       0
+      ]
+     },
+     "to": {
+      "anchor": {
+       "item": {
+        "name": "fc",
+        "point": "center"
+       }
+      },
+      "offset_mm": [
+       0,
+       0
+      ]
+     },
+     "head": "none",
+     "frame": "frm",
+     "color": "#2B2B2B",
+     "strokePt": 0.95
+    },
+    {
+     "kind": "arrow",
+     "name": "b_i2_fr",
+     "from": {
+      "anchor": {
+       "item": {
+        "name": "i2",
+        "point": "center"
+       }
+      },
+      "offset_mm": [
+       0,
+       0
+      ]
+     },
+     "to": {
+      "anchor": {
+       "item": {
+        "name": "fr",
+        "point": "center"
+       }
+      },
+      "offset_mm": [
+       0,
+       0
+      ]
+     },
+     "head": "none",
+     "frame": "frm",
+     "color": "#2B2B2B",
+     "strokePt": 0.95
+    },
+    {
+     "kind": "arrow",
+     "name": "b_i2_fb",
+     "from": {
+      "anchor": {
+       "item": {
+        "name": "i2",
+        "point": "center"
+       }
+      },
+      "offset_mm": [
+       0,
+       0
+      ]
+     },
+     "to": {
+      "anchor": {
+       "item": {
+        "name": "fb",
+        "point": "center"
+       }
+      },
+      "offset_mm": [
+       0,
+       0
+      ]
+     },
+     "head": "none",
+     "frame": "frm",
+     "color": "#2B2B2B",
+     "strokePt": 0.95
+    },
+    {
+     "kind": "arrow",
+     "name": "b_i3_c01",
+     "from": {
+      "anchor": {
+       "item": {
+        "name": "i3",
+        "point": "center"
+       }
+      },
+      "offset_mm": [
+       0,
+       0
+      ]
+     },
+     "to": {
+      "anchor": {
+       "item": {
+        "name": "c01",
+        "point": "center"
+       }
+      },
+      "offset_mm": [
+       0,
+       0
+      ]
+     },
+     "head": "none",
+     "frame": "frm",
+     "color": "#2B2B2B",
+     "strokePt": 0.95
+    },
+    {
+     "kind": "arrow",
+     "name": "b_i3_fc",
+     "from": {
+      "anchor": {
+       "item": {
+        "name": "i3",
+        "point": "center"
+       }
+      },
+      "offset_mm": [
+       0,
+       0
+      ]
+     },
+     "to": {
+      "anchor": {
+       "item": {
+        "name": "fc",
+        "point": "center"
+       }
+      },
+      "offset_mm": [
+       0,
+       0
+      ]
+     },
+     "head": "none",
+     "frame": "frm",
+     "color": "#2B2B2B",
+     "strokePt": 0.95
+    },
+    {
+     "kind": "arrow",
+     "name": "b_i3_fl",
+     "from": {
+      "anchor": {
+       "item": {
+        "name": "i3",
+        "point": "center"
+       }
+      },
+      "offset_mm": [
+       0,
+       0
+      ]
+     },
+     "to": {
+      "anchor": {
+       "item": {
+        "name": "fl",
+        "point": "center"
+       }
+      },
+      "offset_mm": [
+       0,
+       0
+      ]
+     },
+     "head": "none",
+     "frame": "frm",
+     "color": "#2B2B2B",
+     "strokePt": 0.95
+    },
+    {
+     "kind": "arrow",
+     "name": "b_i3_fb",
+     "from": {
+      "anchor": {
+       "item": {
+        "name": "i3",
+        "point": "center"
+       }
+      },
+      "offset_mm": [
+       0,
+       0
+      ]
+     },
+     "to": {
+      "anchor": {
+       "item": {
+        "name": "fb",
+        "point": "center"
+       }
+      },
+      "offset_mm": [
+       0,
+       0
+      ]
+     },
+     "head": "none",
+     "frame": "frm",
+     "color": "#2B2B2B",
+     "strokePt": 0.95
+    },
+    {
+     "kind": "arrow",
+     "name": "b_i4_c10",
+     "from": {
+      "anchor": {
+       "item": {
+        "name": "i4",
+        "point": "center"
+       }
+      },
+      "offset_mm": [
+       0,
+       0
+      ]
+     },
+     "to": {
+      "anchor": {
+       "item": {
+        "name": "c10",
+        "point": "center"
+       }
+      },
+      "offset_mm": [
+       0,
+       0
+      ]
+     },
+     "head": "none",
+     "frame": "frm",
+     "color": "#2B2B2B",
+     "strokePt": 0.95
+    },
+    {
+     "kind": "arrow",
+     "name": "b_i4_fc",
+     "from": {
+      "anchor": {
+       "item": {
+        "name": "i4",
+        "point": "center"
+       }
+      },
+      "offset_mm": [
+       0,
+       0
+      ]
+     },
+     "to": {
+      "anchor": {
+       "item": {
+        "name": "fc",
+        "point": "center"
+       }
+      },
+      "offset_mm": [
+       0,
+       0
+      ]
+     },
+     "head": "none",
+     "frame": "frm",
+     "color": "#2B2B2B",
+     "strokePt": 0.95
+    },
+    {
+     "kind": "arrow",
+     "name": "b_i4_fr",
+     "from": {
+      "anchor": {
+       "item": {
+        "name": "i4",
+        "point": "center"
+       }
+      },
+      "offset_mm": [
+       0,
+       0
+      ]
+     },
+     "to": {
+      "anchor": {
+       "item": {
+        "name": "fr",
+        "point": "center"
+       }
+      },
+      "offset_mm": [
+       0,
+       0
+      ]
+     },
+     "head": "none",
+     "frame": "frm",
+     "color": "#2B2B2B",
+     "strokePt": 0.95
+    },
+    {
+     "kind": "arrow",
+     "name": "b_i4_ft",
+     "from": {
+      "anchor": {
+       "item": {
+        "name": "i4",
+        "point": "center"
+       }
+      },
+      "offset_mm": [
+       0,
+       0
+      ]
+     },
+     "to": {
+      "anchor": {
+       "item": {
+        "name": "ft",
+        "point": "center"
+       }
+      },
+      "offset_mm": [
+       0,
+       0
+      ]
+     },
+     "head": "none",
+     "frame": "frm",
+     "color": "#2B2B2B",
+     "strokePt": 0.95
+    },
+    {
+     "kind": "text",
+     "name": "t_cell",
+     "text": "沿 [001] 投影",
+     "at": {
+      "anchor": {
+       "item": {
+        "name": "frm",
+        "point": "nw"
+       }
+      },
+      "offset_mm": [
+       76,
+       34
+      ]
+     },
+     "attach": "w",
+     "frame": "frm",
+     "sizePt": 7,
+     "color": "#222222"
+    }
+   ],
+   "predicates": [
+    {
+     "t": "size_scaled",
+     "name": "c00",
+     "factor": 1.5
+    },
+    {
+     "t": "size_scaled",
+     "name": "c10",
+     "factor": 1.5
+    },
+    {
+     "t": "size_scaled",
+     "name": "c01",
+     "factor": 1.5
+    },
+    {
+     "t": "size_scaled",
+     "name": "c11",
+     "factor": 1.5
+    },
+    {
+     "t": "size_scaled",
+     "name": "fc",
+     "factor": 1.5
+    },
+    {
+     "t": "size_scaled",
+     "name": "ft",
+     "factor": 1.5
+    },
+    {
+     "t": "size_scaled",
+     "name": "fb",
+     "factor": 1.5
+    },
+    {
+     "t": "size_scaled",
+     "name": "fl",
+     "factor": 1.5
+    },
+    {
+     "t": "size_scaled",
+     "name": "fr",
+     "factor": 1.5
+    },
+    {
+     "t": "size_scaled",
+     "name": "i1",
+     "factor": 1.5
+    },
+    {
+     "t": "size_scaled",
+     "name": "i2",
+     "factor": 1.5
+    },
+    {
+     "t": "size_scaled",
+     "name": "i3",
+     "factor": 1.5
+    },
+    {
+     "t": "size_scaled",
+     "name": "i4",
+     "factor": 1.5
+    }
+   ],
+   "may_touch": [],
+   "reference": [
+    {
+     "kind": "frame",
+     "name": "frm",
+     "title": "金刚石晶胞",
+     "at_mm": [
+      3,
+      8
+     ],
+     "size_mm": [
+      114,
+      68
+     ]
+    },
+    {
+     "kind": "shape",
+     "name": "c00",
+     "shape": "ellipse",
+     "at": {
+      "anchor": {
+       "item": {
+        "name": "frm",
+        "point": "nw"
+       }
+      },
+      "offset_mm": [
+       14,
+       10
+      ]
+     },
+     "size_mm": [
+      7.5,
+      7.5
+     ],
+     "attach": "center",
+     "frame": "frm",
+     "color": "#004D84",
+     "fill": "#91B5CF",
+     "strokePt": 0.95
+    },
+    {
+     "kind": "shape",
+     "name": "c10",
+     "shape": "ellipse",
+     "at": {
+      "anchor": {
+       "item": {
+        "name": "c00",
+        "point": "center"
+       }
+      },
+      "offset_mm": [
+       40,
+       0
+      ]
+     },
+     "size_mm": [
+      7.5,
+      7.5
+     ],
+     "attach": "center",
+     "frame": "frm",
+     "color": "#004D84",
+     "fill": "#91B5CF",
+     "strokePt": 0.95
+    },
+    {
+     "kind": "shape",
+     "name": "c01",
+     "shape": "ellipse",
+     "at": {
+      "anchor": {
+       "item": {
+        "name": "c00",
+        "point": "center"
+       }
+      },
+      "offset_mm": [
+       0,
+       40
+      ]
+     },
+     "size_mm": [
+      7.5,
+      7.5
+     ],
+     "attach": "center",
+     "frame": "frm",
+     "color": "#004D84",
+     "fill": "#91B5CF",
+     "strokePt": 0.95
+    },
+    {
+     "kind": "shape",
+     "name": "c11",
+     "shape": "ellipse",
+     "at": {
+      "anchor": {
+       "item": {
+        "name": "c00",
+        "point": "center"
+       }
+      },
+      "offset_mm": [
+       40,
+       40
+      ]
+     },
+     "size_mm": [
+      7.5,
+      7.5
+     ],
+     "attach": "center",
+     "frame": "frm",
+     "color": "#004D84",
+     "fill": "#91B5CF",
+     "strokePt": 0.95
+    },
+    {
+     "kind": "shape",
+     "name": "fc",
+     "shape": "ellipse",
+     "at": {
+      "anchor": {
+       "item": {
+        "name": "c00",
+        "point": "center"
+       }
+      },
+      "offset_mm": [
+       20.0,
+       20.0
+      ]
+     },
+     "size_mm": [
+      7.5,
+      7.5
+     ],
+     "attach": "center",
+     "frame": "frm",
+     "color": "#004D84",
+     "fill": "#91B5CF",
+     "strokePt": 0.95
+    },
+    {
+     "kind": "shape",
+     "name": "ft",
+     "shape": "ellipse",
+     "at": {
+      "anchor": {
+       "item": {
+        "name": "c00",
+        "point": "center"
+       }
+      },
+      "offset_mm": [
+       20.0,
+       0
+      ]
+     },
+     "size_mm": [
+      7.5,
+      7.5
+     ],
+     "attach": "center",
+     "frame": "frm",
+     "color": "#004D84",
+     "fill": "#91B5CF",
+     "strokePt": 0.95
+    },
+    {
+     "kind": "shape",
+     "name": "fb",
+     "shape": "ellipse",
+     "at": {
+      "anchor": {
+       "item": {
+        "name": "c00",
+        "point": "center"
+       }
+      },
+      "offset_mm": [
+       20.0,
+       40
+      ]
+     },
+     "size_mm": [
+      7.5,
+      7.5
+     ],
+     "attach": "center",
+     "frame": "frm",
+     "color": "#004D84",
+     "fill": "#91B5CF",
+     "strokePt": 0.95
+    },
+    {
+     "kind": "shape",
+     "name": "fl",
+     "shape": "ellipse",
+     "at": {
+      "anchor": {
+       "item": {
+        "name": "c00",
+        "point": "center"
+       }
+      },
+      "offset_mm": [
+       0,
+       20.0
+      ]
+     },
+     "size_mm": [
+      7.5,
+      7.5
+     ],
+     "attach": "center",
+     "frame": "frm",
+     "color": "#004D84",
+     "fill": "#91B5CF",
+     "strokePt": 0.95
+    },
+    {
+     "kind": "shape",
+     "name": "fr",
+     "shape": "ellipse",
+     "at": {
+      "anchor": {
+       "item": {
+        "name": "c00",
+        "point": "center"
+       }
+      },
+      "offset_mm": [
+       40,
+       20.0
+      ]
+     },
+     "size_mm": [
+      7.5,
+      7.5
+     ],
+     "attach": "center",
+     "frame": "frm",
+     "color": "#004D84",
+     "fill": "#91B5CF",
+     "strokePt": 0.95
+    },
+    {
+     "kind": "shape",
+     "name": "i1",
+     "shape": "ellipse",
+     "at": {
+      "anchor": {
+       "item": {
+        "name": "c00",
+        "point": "center"
+       }
+      },
+      "offset_mm": [
+       10.0,
+       10.0
+      ]
+     },
+     "size_mm": [
+      7.5,
+      7.5
+     ],
+     "attach": "center",
+     "frame": "frm",
+     "color": "#004D84",
+     "fill": "#91B5CF",
+     "strokePt": 0.95
+    },
+    {
+     "kind": "shape",
+     "name": "i2",
+     "shape": "ellipse",
+     "at": {
+      "anchor": {
+       "item": {
+        "name": "c00",
+        "point": "center"
+       }
+      },
+      "offset_mm": [
+       30.0,
+       30.0
+      ]
+     },
+     "size_mm": [
+      7.5,
+      7.5
+     ],
+     "attach": "center",
+     "frame": "frm",
+     "color": "#004D84",
+     "fill": "#91B5CF",
+     "strokePt": 0.95
+    },
+    {
+     "kind": "shape",
+     "name": "i3",
+     "shape": "ellipse",
+     "at": {
+      "anchor": {
+       "item": {
+        "name": "c00",
+        "point": "center"
+       }
+      },
+      "offset_mm": [
+       10.0,
+       30.0
+      ]
+     },
+     "size_mm": [
+      7.5,
+      7.5
+     ],
+     "attach": "center",
+     "frame": "frm",
+     "color": "#004D84",
+     "fill": "#91B5CF",
+     "strokePt": 0.95
+    },
+    {
+     "kind": "shape",
+     "name": "i4",
+     "shape": "ellipse",
+     "at": {
+      "anchor": {
+       "item": {
+        "name": "c00",
+        "point": "center"
+       }
+      },
+      "offset_mm": [
+       30.0,
+       10.0
+      ]
+     },
+     "size_mm": [
+      7.5,
+      7.5
+     ],
+     "attach": "center",
+     "frame": "frm",
+     "color": "#004D84",
+     "fill": "#91B5CF",
+     "strokePt": 0.95
+    },
+    {
+     "kind": "arrow",
+     "name": "b_i1_c00",
+     "from": {
+      "anchor": {
+       "item": {
+        "name": "i1",
+        "point": "center"
+       }
+      },
+      "offset_mm": [
+       0,
+       0
+      ]
+     },
+     "to": {
+      "anchor": {
+       "item": {
+        "name": "c00",
+        "point": "center"
+       }
+      },
+      "offset_mm": [
+       0,
+       0
+      ]
+     },
+     "head": "none",
+     "frame": "frm",
+     "color": "#2B2B2B",
+     "strokePt": 0.95
+    },
+    {
+     "kind": "arrow",
+     "name": "b_i1_fc",
+     "from": {
+      "anchor": {
+       "item": {
+        "name": "i1",
+        "point": "center"
+       }
+      },
+      "offset_mm": [
+       0,
+       0
+      ]
+     },
+     "to": {
+      "anchor": {
+       "item": {
+        "name": "fc",
+        "point": "center"
+       }
+      },
+      "offset_mm": [
+       0,
+       0
+      ]
+     },
+     "head": "none",
+     "frame": "frm",
+     "color": "#2B2B2B",
+     "strokePt": 0.95
+    },
+    {
+     "kind": "arrow",
+     "name": "b_i1_ft",
+     "from": {
+      "anchor": {
+       "item": {
+        "name": "i1",
+        "point": "center"
+       }
+      },
+      "offset_mm": [
+       0,
+       0
+      ]
+     },
+     "to": {
+      "anchor": {
+       "item": {
+        "name": "ft",
+        "point": "center"
+       }
+      },
+      "offset_mm": [
+       0,
+       0
+      ]
+     },
+     "head": "none",
+     "frame": "frm",
+     "color": "#2B2B2B",
+     "strokePt": 0.95
+    },
+    {
+     "kind": "arrow",
+     "name": "b_i1_fl",
+     "from": {
+      "anchor": {
+       "item": {
+        "name": "i1",
+        "point": "center"
+       }
+      },
+      "offset_mm": [
+       0,
+       0
+      ]
+     },
+     "to": {
+      "anchor": {
+       "item": {
+        "name": "fl",
+        "point": "center"
+       }
+      },
+      "offset_mm": [
+       0,
+       0
+      ]
+     },
+     "head": "none",
+     "frame": "frm",
+     "color": "#2B2B2B",
+     "strokePt": 0.95
+    },
+    {
+     "kind": "arrow",
+     "name": "b_i2_c11",
+     "from": {
+      "anchor": {
+       "item": {
+        "name": "i2",
+        "point": "center"
+       }
+      },
+      "offset_mm": [
+       0,
+       0
+      ]
+     },
+     "to": {
+      "anchor": {
+       "item": {
+        "name": "c11",
+        "point": "center"
+       }
+      },
+      "offset_mm": [
+       0,
+       0
+      ]
+     },
+     "head": "none",
+     "frame": "frm",
+     "color": "#2B2B2B",
+     "strokePt": 0.95
+    },
+    {
+     "kind": "arrow",
+     "name": "b_i2_fc",
+     "from": {
+      "anchor": {
+       "item": {
+        "name": "i2",
+        "point": "center"
+       }
+      },
+      "offset_mm": [
+       0,
+       0
+      ]
+     },
+     "to": {
+      "anchor": {
+       "item": {
+        "name": "fc",
+        "point": "center"
+       }
+      },
+      "offset_mm": [
+       0,
+       0
+      ]
+     },
+     "head": "none",
+     "frame": "frm",
+     "color": "#2B2B2B",
+     "strokePt": 0.95
+    },
+    {
+     "kind": "arrow",
+     "name": "b_i2_fr",
+     "from": {
+      "anchor": {
+       "item": {
+        "name": "i2",
+        "point": "center"
+       }
+      },
+      "offset_mm": [
+       0,
+       0
+      ]
+     },
+     "to": {
+      "anchor": {
+       "item": {
+        "name": "fr",
+        "point": "center"
+       }
+      },
+      "offset_mm": [
+       0,
+       0
+      ]
+     },
+     "head": "none",
+     "frame": "frm",
+     "color": "#2B2B2B",
+     "strokePt": 0.95
+    },
+    {
+     "kind": "arrow",
+     "name": "b_i2_fb",
+     "from": {
+      "anchor": {
+       "item": {
+        "name": "i2",
+        "point": "center"
+       }
+      },
+      "offset_mm": [
+       0,
+       0
+      ]
+     },
+     "to": {
+      "anchor": {
+       "item": {
+        "name": "fb",
+        "point": "center"
+       }
+      },
+      "offset_mm": [
+       0,
+       0
+      ]
+     },
+     "head": "none",
+     "frame": "frm",
+     "color": "#2B2B2B",
+     "strokePt": 0.95
+    },
+    {
+     "kind": "arrow",
+     "name": "b_i3_c01",
+     "from": {
+      "anchor": {
+       "item": {
+        "name": "i3",
+        "point": "center"
+       }
+      },
+      "offset_mm": [
+       0,
+       0
+      ]
+     },
+     "to": {
+      "anchor": {
+       "item": {
+        "name": "c01",
+        "point": "center"
+       }
+      },
+      "offset_mm": [
+       0,
+       0
+      ]
+     },
+     "head": "none",
+     "frame": "frm",
+     "color": "#2B2B2B",
+     "strokePt": 0.95
+    },
+    {
+     "kind": "arrow",
+     "name": "b_i3_fc",
+     "from": {
+      "anchor": {
+       "item": {
+        "name": "i3",
+        "point": "center"
+       }
+      },
+      "offset_mm": [
+       0,
+       0
+      ]
+     },
+     "to": {
+      "anchor": {
+       "item": {
+        "name": "fc",
+        "point": "center"
+       }
+      },
+      "offset_mm": [
+       0,
+       0
+      ]
+     },
+     "head": "none",
+     "frame": "frm",
+     "color": "#2B2B2B",
+     "strokePt": 0.95
+    },
+    {
+     "kind": "arrow",
+     "name": "b_i3_fl",
+     "from": {
+      "anchor": {
+       "item": {
+        "name": "i3",
+        "point": "center"
+       }
+      },
+      "offset_mm": [
+       0,
+       0
+      ]
+     },
+     "to": {
+      "anchor": {
+       "item": {
+        "name": "fl",
+        "point": "center"
+       }
+      },
+      "offset_mm": [
+       0,
+       0
+      ]
+     },
+     "head": "none",
+     "frame": "frm",
+     "color": "#2B2B2B",
+     "strokePt": 0.95
+    },
+    {
+     "kind": "arrow",
+     "name": "b_i3_fb",
+     "from": {
+      "anchor": {
+       "item": {
+        "name": "i3",
+        "point": "center"
+       }
+      },
+      "offset_mm": [
+       0,
+       0
+      ]
+     },
+     "to": {
+      "anchor": {
+       "item": {
+        "name": "fb",
+        "point": "center"
+       }
+      },
+      "offset_mm": [
+       0,
+       0
+      ]
+     },
+     "head": "none",
+     "frame": "frm",
+     "color": "#2B2B2B",
+     "strokePt": 0.95
+    },
+    {
+     "kind": "arrow",
+     "name": "b_i4_c10",
+     "from": {
+      "anchor": {
+       "item": {
+        "name": "i4",
+        "point": "center"
+       }
+      },
+      "offset_mm": [
+       0,
+       0
+      ]
+     },
+     "to": {
+      "anchor": {
+       "item": {
+        "name": "c10",
+        "point": "center"
+       }
+      },
+      "offset_mm": [
+       0,
+       0
+      ]
+     },
+     "head": "none",
+     "frame": "frm",
+     "color": "#2B2B2B",
+     "strokePt": 0.95
+    },
+    {
+     "kind": "arrow",
+     "name": "b_i4_fc",
+     "from": {
+      "anchor": {
+       "item": {
+        "name": "i4",
+        "point": "center"
+       }
+      },
+      "offset_mm": [
+       0,
+       0
+      ]
+     },
+     "to": {
+      "anchor": {
+       "item": {
+        "name": "fc",
+        "point": "center"
+       }
+      },
+      "offset_mm": [
+       0,
+       0
+      ]
+     },
+     "head": "none",
+     "frame": "frm",
+     "color": "#2B2B2B",
+     "strokePt": 0.95
+    },
+    {
+     "kind": "arrow",
+     "name": "b_i4_fr",
+     "from": {
+      "anchor": {
+       "item": {
+        "name": "i4",
+        "point": "center"
+       }
+      },
+      "offset_mm": [
+       0,
+       0
+      ]
+     },
+     "to": {
+      "anchor": {
+       "item": {
+        "name": "fr",
+        "point": "center"
+       }
+      },
+      "offset_mm": [
+       0,
+       0
+      ]
+     },
+     "head": "none",
+     "frame": "frm",
+     "color": "#2B2B2B",
+     "strokePt": 0.95
+    },
+    {
+     "kind": "arrow",
+     "name": "b_i4_ft",
+     "from": {
+      "anchor": {
+       "item": {
+        "name": "i4",
+        "point": "center"
+       }
+      },
+      "offset_mm": [
+       0,
+       0
+      ]
+     },
+     "to": {
+      "anchor": {
+       "item": {
+        "name": "ft",
+        "point": "center"
+       }
+      },
+      "offset_mm": [
+       0,
+       0
+      ]
+     },
+     "head": "none",
+     "frame": "frm",
+     "color": "#2B2B2B",
+     "strokePt": 0.95
+    },
+    {
+     "kind": "text",
+     "name": "t_cell",
+     "text": "沿 [001] 投影",
+     "at": {
+      "anchor": {
+       "item": {
+        "name": "frm",
+        "point": "nw"
+       }
+      },
+      "offset_mm": [
+       76,
+       34
+      ]
+     },
+     "attach": "w",
+     "frame": "frm",
+     "sizePt": 7,
+     "color": "#222222"
+    }
+   ],
+   "final": [
+    {
+     "t": "center_kept",
+     "names": [
+      "c00",
+      "c10",
+      "c01",
+      "c11",
+      "fc",
+      "ft",
+      "fb",
+      "fl",
+      "fr",
+      "i1",
+      "i2",
+      "i3",
+      "i4"
+     ]
+    }
+   ],
+   "below": [
+    "b_i1_c00",
+    "b_i1_fc",
+    "b_i1_ft",
+    "b_i1_fl",
+    "b_i2_c11",
+    "b_i2_fc",
+    "b_i2_fr",
+    "b_i2_fb",
+    "b_i3_c01",
+    "b_i3_fc",
+    "b_i3_fl",
+    "b_i3_fb",
+    "b_i4_c10",
+    "b_i4_fc",
+    "b_i4_fr",
+    "b_i4_ft"
+   ],
+   "solution": [
+    {
+     "op": "@resize",
+     "id": "@id:c00",
+     "size": [
+      7.5,
+      7.5
+     ],
+     "keep": "center"
+    },
+    {
+     "op": "@resize",
+     "id": "@id:c10",
+     "size": [
+      7.5,
+      7.5
+     ],
+     "keep": "center"
+    },
+    {
+     "op": "@resize",
+     "id": "@id:c01",
+     "size": [
+      7.5,
+      7.5
+     ],
+     "keep": "center"
+    },
+    {
+     "op": "@resize",
+     "id": "@id:c11",
+     "size": [
+      7.5,
+      7.5
+     ],
+     "keep": "center"
+    },
+    {
+     "op": "@resize",
+     "id": "@id:fc",
+     "size": [
+      7.5,
+      7.5
+     ],
+     "keep": "center"
+    },
+    {
+     "op": "@resize",
+     "id": "@id:ft",
+     "size": [
+      7.5,
+      7.5
+     ],
+     "keep": "center"
+    },
+    {
+     "op": "@resize",
+     "id": "@id:fb",
+     "size": [
+      7.5,
+      7.5
+     ],
+     "keep": "center"
+    },
+    {
+     "op": "@resize",
+     "id": "@id:fl",
+     "size": [
+      7.5,
+      7.5
+     ],
+     "keep": "center"
+    },
+    {
+     "op": "@resize",
+     "id": "@id:fr",
+     "size": [
+      7.5,
+      7.5
+     ],
+     "keep": "center"
+    },
+    {
+     "op": "@resize",
+     "id": "@id:i1",
+     "size": [
+      7.5,
+      7.5
+     ],
+     "keep": "center"
+    },
+    {
+     "op": "@resize",
+     "id": "@id:i2",
+     "size": [
+      7.5,
+      7.5
+     ],
+     "keep": "center"
+    },
+    {
+     "op": "@resize",
+     "id": "@id:i3",
+     "size": [
+      7.5,
+      7.5
+     ],
+     "keep": "center"
+    },
+    {
+     "op": "@resize",
+     "id": "@id:i4",
+     "size": [
+      7.5,
+      7.5
+     ],
+     "keep": "center"
+    }
+   ],
+   "counterexamples": [
+    {
+     "name": "只改宽高，中心全偏了",
+     "category": "param",
+     "ops": [
+      {
+       "op": "set",
+       "id": "@id:c00",
+       "set": {
+        "w": 7.5,
+        "h": 7.5
+       }
+      },
+      {
+       "op": "set",
+       "id": "@id:c10",
+       "set": {
+        "w": 7.5,
+        "h": 7.5
+       }
+      },
+      {
+       "op": "set",
+       "id": "@id:c01",
+       "set": {
+        "w": 7.5,
+        "h": 7.5
+       }
+      },
+      {
+       "op": "set",
+       "id": "@id:c11",
+       "set": {
+        "w": 7.5,
+        "h": 7.5
+       }
+      },
+      {
+       "op": "set",
+       "id": "@id:fc",
+       "set": {
+        "w": 7.5,
+        "h": 7.5
+       }
+      },
+      {
+       "op": "set",
+       "id": "@id:ft",
+       "set": {
+        "w": 7.5,
+        "h": 7.5
+       }
+      },
+      {
+       "op": "set",
+       "id": "@id:fb",
+       "set": {
+        "w": 7.5,
+        "h": 7.5
+       }
+      },
+      {
+       "op": "set",
+       "id": "@id:fl",
+       "set": {
+        "w": 7.5,
+        "h": 7.5
+       }
+      },
+      {
+       "op": "set",
+       "id": "@id:fr",
+       "set": {
+        "w": 7.5,
+        "h": 7.5
+       }
+      },
+      {
+       "op": "set",
+       "id": "@id:i1",
+       "set": {
+        "w": 7.5,
+        "h": 7.5
+       }
+      },
+      {
+       "op": "set",
+       "id": "@id:i2",
+       "set": {
+        "w": 7.5,
+        "h": 7.5
+       }
+      },
+      {
+       "op": "set",
+       "id": "@id:i3",
+       "set": {
+        "w": 7.5,
+        "h": 7.5
+       }
+      },
+      {
+       "op": "set",
+       "id": "@id:i4",
+       "set": {
+        "w": 7.5,
+        "h": 7.5
+       }
+      }
+     ]
+    },
+    {
+     "name": "漏了一个原子",
+     "category": "param",
+     "ops": [
+      {
+       "op": "@resize",
+       "id": "@id:c00",
+       "size": [
+        7.5,
+        7.5
+       ],
+       "keep": "center"
+      },
+      {
+       "op": "@resize",
+       "id": "@id:c10",
+       "size": [
+        7.5,
+        7.5
+       ],
+       "keep": "center"
+      },
+      {
+       "op": "@resize",
+       "id": "@id:c01",
+       "size": [
+        7.5,
+        7.5
+       ],
+       "keep": "center"
+      },
+      {
+       "op": "@resize",
+       "id": "@id:c11",
+       "size": [
+        7.5,
+        7.5
+       ],
+       "keep": "center"
+      },
+      {
+       "op": "@resize",
+       "id": "@id:fc",
+       "size": [
+        7.5,
+        7.5
+       ],
+       "keep": "center"
+      },
+      {
+       "op": "@resize",
+       "id": "@id:ft",
+       "size": [
+        7.5,
+        7.5
+       ],
+       "keep": "center"
+      },
+      {
+       "op": "@resize",
+       "id": "@id:fb",
+       "size": [
+        7.5,
+        7.5
+       ],
+       "keep": "center"
+      },
+      {
+       "op": "@resize",
+       "id": "@id:fl",
+       "size": [
+        7.5,
+        7.5
+       ],
+       "keep": "center"
+      },
+      {
+       "op": "@resize",
+       "id": "@id:fr",
+       "size": [
+        7.5,
+        7.5
+       ],
+       "keep": "center"
+      },
+      {
+       "op": "@resize",
+       "id": "@id:i1",
+       "size": [
+        7.5,
+        7.5
+       ],
+       "keep": "center"
+      },
+      {
+       "op": "@resize",
+       "id": "@id:i2",
+       "size": [
+        7.5,
+        7.5
+       ],
+       "keep": "center"
+      },
+      {
+       "op": "@resize",
+       "id": "@id:i3",
+       "size": [
+        7.5,
+        7.5
+       ],
+       "keep": "center"
+      }
+     ]
+    },
+    {
+     "name": "动了一根键",
+     "category": "collateral",
+     "ops": [
+      {
+       "op": "@resize",
+       "id": "@id:c00",
+       "size": [
+        7.5,
+        7.5
+       ],
+       "keep": "center"
+      },
+      {
+       "op": "@resize",
+       "id": "@id:c10",
+       "size": [
+        7.5,
+        7.5
+       ],
+       "keep": "center"
+      },
+      {
+       "op": "@resize",
+       "id": "@id:c01",
+       "size": [
+        7.5,
+        7.5
+       ],
+       "keep": "center"
+      },
+      {
+       "op": "@resize",
+       "id": "@id:c11",
+       "size": [
+        7.5,
+        7.5
+       ],
+       "keep": "center"
+      },
+      {
+       "op": "@resize",
+       "id": "@id:fc",
+       "size": [
+        7.5,
+        7.5
+       ],
+       "keep": "center"
+      },
+      {
+       "op": "@resize",
+       "id": "@id:ft",
+       "size": [
+        7.5,
+        7.5
+       ],
+       "keep": "center"
+      },
+      {
+       "op": "@resize",
+       "id": "@id:fb",
+       "size": [
+        7.5,
+        7.5
+       ],
+       "keep": "center"
+      },
+      {
+       "op": "@resize",
+       "id": "@id:fl",
+       "size": [
+        7.5,
+        7.5
+       ],
+       "keep": "center"
+      },
+      {
+       "op": "@resize",
+       "id": "@id:fr",
+       "size": [
+        7.5,
+        7.5
+       ],
+       "keep": "center"
+      },
+      {
+       "op": "@resize",
+       "id": "@id:i1",
+       "size": [
+        7.5,
+        7.5
+       ],
+       "keep": "center"
+      },
+      {
+       "op": "@resize",
+       "id": "@id:i2",
+       "size": [
+        7.5,
+        7.5
+       ],
+       "keep": "center"
+      },
+      {
+       "op": "@resize",
+       "id": "@id:i3",
+       "size": [
+        7.5,
+        7.5
+       ],
+       "keep": "center"
+      },
+      {
+       "op": "@resize",
+       "id": "@id:i4",
+       "size": [
+        7.5,
+        7.5
+       ],
+       "keep": "center"
+      },
+      {
+       "op": "move",
+       "id": "@id:b_i1_c00",
+       "by_mm": [
+        3,
+        0
+       ]
+      }
+     ]
     }
    ]
   }

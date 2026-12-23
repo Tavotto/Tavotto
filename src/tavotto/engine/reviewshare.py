@@ -42,7 +42,7 @@ from contextlib import AbstractContextManager, nullcontext
 from dataclasses import dataclass, field
 
 from ..rendercore.geometry import clip_polyline
-from . import atomicio, config, diagsend, logsafe, planbaseline, reviewinbox
+from . import atomicio, config, diagsend, logsafe, planbaseline, prousage, reviewinbox
 
 LOG = logging.getLogger("tavotto.reviewshare")
 
@@ -979,6 +979,10 @@ def _signing_key():
             raise _Failure("client_error") from None
 
 
+#: 本线程有没有带过 Pro 加量凭证（一次分享 = 一条自己的线程，见 `_begin`）：匿名统计据此分清 Pro 加量与免费额度
+_PASS_SENT = threading.local()
+
+
 def _review_pass(review_pub: str) -> str | None:
     """Pro 的外部审阅加量凭证（ADR 0187 修订 2026-12-03）：只在新建链接 / 新版本 / 查额度这三处带。
     拿不到（免费、没联网、授权关着）= None，照免费额度走。延后导入：授权模块不在审阅的导入链上。"""
@@ -1082,6 +1086,7 @@ def _call(
         p = _review_pass(signed["X-Tavotto-Device"])
         if p:
             headers["X-Tavotto-Review-Pass"] = p
+            _PASS_SENT.value = True
     req = urllib.request.Request(  # noqa: S310 — 地址由 Target 钉死为白名单主机的 https
         target.base + path,
         data=body if payload is not None else None,
@@ -1357,6 +1362,8 @@ class _Spec:
     renderer: Callable | None = field(default=None, repr=False, compare=False)
     #: 用户在「图文件与脚本当前输出不一致」的选择卡上选了「按脚本当前输出」的那一对（`planbaseline.pair_key`）；空 = 没选过
     accept: str = field(default="", compare=False)
+    #: 出图回调给的是一张已经定好的画面时，它的 sha256（改图助手的确认卡）：进指纹，重试绝不复用别的画面
+    frame: str = ""
 
     def fingerprint(self) -> str:
         blob = json.dumps(
@@ -1369,6 +1376,7 @@ class _Spec:
                 self.project,
                 self.render,
                 self.line,
+                *([self.frame] if self.frame else []),
             ],
             sort_keys=True,
             ensure_ascii=False,
@@ -1474,6 +1482,8 @@ def start_share(
     scope: Callable[[], AbstractContextManager] = nullcontext,
     project: str = "",
     renderer: Callable | None = None,
+    frame: str = "",
+    project_root: str = "",
 ) -> dict:
     """**用户点了「生成链接」**：render → init → 直传 → complete。已在进行中 → 409。`scope`：后台线程里包住出图的上下文
     （`app.bound_project(ctx)`——线程里没有 request context，不绑定会落到默认项目）。"""
@@ -1492,9 +1502,10 @@ def start_share(
         line=line,
         scope=scope,
         renderer=renderer,
+        frame=frame,
         accept=_clean_accept(body.get("accept_source_differs")),
     )
-    return _begin(spec)
+    return _begin(spec, project_root)
 
 
 def render_digest(render: object) -> str:
@@ -1526,6 +1537,7 @@ def start_update(
     scope: Callable[[], AbstractContextManager] = nullcontext,
     project: str = "",
     renderer: Callable | None = None,
+    frame: str = "",
 ) -> dict:
     """**用户点了「更新到同一链接」**：版本 +1。"""
     if not isinstance(body, dict):
@@ -1561,12 +1573,13 @@ def start_update(
         line=line,
         scope=scope,
         renderer=renderer,
+        frame=frame,
         accept=_clean_accept(body.get("accept_source_differs")),
     )
     return _begin(spec)
 
 
-def _begin(spec: _Spec) -> dict:
+def _begin(spec: _Spec, project_root: str = "") -> dict:
     global _SESSION, _GEN
     with _LOCK:
         if _SESSION is not None and _SESSION.state == "running":
@@ -1575,10 +1588,16 @@ def _begin(spec: _Spec) -> dict:
         sess = Session(spec, gen=_GEN, share_id=spec.share_id)
         _SESSION = sess
         sess.thread = threading.Thread(
-            target=_run, args=(sess,), name="tavotto-review", daemon=True
+            target=_run, args=(sess, project_root), name="tavotto-review", daemon=True
         )
         sess.thread.start()
     return {"ok": True}
+
+
+def current_session() -> "Session | None":
+    """此刻这一次分享（`start_*` 之后立刻取）：要等它结束的调用方拿着对象等，别按全局状态猜是不是自己那次。"""
+    with _LOCK:
+        return _SESSION
 
 
 def cancel() -> None:
@@ -1609,8 +1628,9 @@ def reset_for_tests() -> None:
     _LAST_POLL = 0.0
 
 
-def _run(sess: Session) -> None:
+def _run(sess: Session, project_root: str = "") -> None:
     code, cancelled, drift = "", False, None
+    t0 = time.monotonic()
     try:
         _flow(sess)
     except _Cancelled:
@@ -1641,6 +1661,11 @@ def _run(sess: Session) -> None:
             "complete"
             if sess.state == "done"
             else ("render" if sess.stage == "rendering" else "upload"),
+        )
+    # 匿名统计：只记带着 Pro 加量凭证**新建**链接的（更新不限次数、没带凭证是免费额度；取消不算一次运行）
+    if sess.spec.mode == "new" and not cancelled and getattr(_PASS_SENT, "value", False):
+        prousage.note(
+            "review_share", ok=not code, seconds=time.monotonic() - t0, project=project_root
         )
 
 

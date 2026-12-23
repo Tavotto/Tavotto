@@ -682,6 +682,209 @@ def _facts(installed: dict | None = None, **env) -> depplan.TargetFacts:
 
 
 class TestTargetFacts:
+    def test_probe_reads_one_metadata_snapshot_per_distribution(
+        self, tmp_path, monkeypatch, capsys
+    ):
+        """名称和版本取自同一份 METADATA；自定义发行包提供者仍有自己的 version 语义。"""
+        import importlib.metadata as metadata
+
+        class Provider(metadata.PathDistribution):
+            @property
+            def version(self):
+                return "7.1"
+
+        distributions = []
+        for i, name in enumerate(("My_Demo", "my-demo", "external")):
+            folder = tmp_path / f"demo{i}.dist-info"
+            folder.mkdir()
+            (folder / "METADATA").write_text(f"Name: {name}\nVersion: 1.{i}\n", encoding="utf-8")
+            cls = Provider if name == "external" else metadata.PathDistribution
+            distributions.append(cls(folder))
+        reads = []
+        read_text = metadata.PathDistribution.read_text
+
+        def counted(dist, filename):
+            if filename == "METADATA":
+                reads.append(dist)
+            return read_text(dist, filename)
+
+        monkeypatch.setattr(metadata.PathDistribution, "read_text", counted)
+        monkeypatch.setattr(metadata, "distributions", lambda: iter(distributions))
+        exec(depplan._FACTS_SRC, {})
+        assert json.loads(capsys.readouterr().out)["installed"] == {
+            "my-demo": "1.0",
+            "external": "7.1",
+        }
+        assert reads == distributions
+
+        # 精简分支不枚举 base 里装过的包，即使包元数据不可读也能得到解释器自身的事实。
+        def inaccessible():
+            pytest.fail("base package inventory should not be read for a fresh venv")
+
+        monkeypatch.setattr(metadata, "distributions", inaccessible)
+        exec(depplan._BASE_FACTS_SRC, {})
+        assert set(json.loads(capsys.readouterr().out)) == {
+            "marker_env",
+            "stdlib",
+            "builtin",
+            "ext_suffixes",
+        }
+
+    def test_fresh_venv_probe_preserves_interpreter_facts_without_indexing_the_base(
+        self, monkeypatch
+    ):
+        """新 venv 不继承 base 的包。冷启动时精简探测，随后仍能量到当前环境真实的包与路径。"""
+        python = sys.executable
+        real_index = depplan.static_index
+        indexed = []
+
+        def observe(facts):
+            indexed.append(facts)
+            return real_index(facts)
+
+        monkeypatch.setattr(depplan, "static_index", observe)
+        depplan.reset_cache(python)
+        try:
+            fresh = depplan.fresh_venv_facts(python, provided=("numpy",))
+            assert fresh is not None and fresh.installed == {"numpy": ""}
+            assert not depplan.facts_cached(python)
+            assert not indexed
+            full = depplan.target_facts(python)
+            assert full is not None and full.installed.get("packaging") and full.site_roots
+            assert indexed == [full] and depplan.facts_cached(python)
+            assert full.marker_env == fresh.marker_env
+            assert full.stdlib == fresh.stdlib and full.builtin == fresh.builtin
+            assert full.ext_suffixes == fresh.ext_suffixes
+            assert fresh == depplan.fresh_venv_facts(python, provided=("numpy",))
+            # 安装事务显式要求重算时仍整份重测，包括同一时刻的静态索引。
+            assert fresh == depplan.fresh_venv_facts(python, use_cache=False, provided=("numpy",))
+            assert len(indexed) == 2 and indexed[-1] is not full
+        finally:
+            depplan.reset_cache(python)
+
+    def test_fresh_venv_cache_respects_launcher_and_both_kinds_of_reset(self, monkeypatch):
+        python = sys.executable
+        context = "direct"
+        probes = []
+        original = depplan.subprocess.run
+
+        def record(argv, **kwargs):
+            if argv[-1] == depplan._BASE_FACTS_SRC:
+                probes.append(context)
+            return original(argv, **kwargs)
+
+        monkeypatch.setattr(depplan.launcher, "context_key", lambda _: context)
+        monkeypatch.setattr(depplan.subprocess, "run", record)
+        depplan.reset_cache(python)
+        try:
+            for context in ("direct", "direct", "activated", "direct"):
+                facts = depplan.fresh_venv_facts(python)
+                assert facts and facts.context == context and not depplan.facts_cached(python)
+            assert probes == ["direct", "activated"]
+            depplan.reset_cache(python)
+            for context in ("direct", "activated"):
+                assert depplan.fresh_venv_facts(python)
+            depplan.reset_cache()
+            assert depplan.fresh_venv_facts(python)
+            assert probes == ["direct", "activated", "direct", "activated", "activated"]
+        finally:
+            depplan.reset_cache(python)
+
+    def test_reset_during_a_base_probe_does_not_repopulate_the_cache(self, monkeypatch):
+        python = sys.executable
+        probes = []
+        original = depplan.subprocess.run
+
+        def invalidate(argv, **kwargs):
+            proc = original(argv, **kwargs)
+            if argv[-1] == depplan._BASE_FACTS_SRC:
+                probes.append(proc.returncode)
+                if len(probes) == 1:
+                    depplan.reset_cache(python)
+            return proc
+
+        monkeypatch.setattr(depplan.subprocess, "run", invalidate)
+        depplan.reset_cache(python)
+        try:
+            for _ in range(3):
+                assert depplan.fresh_venv_facts(python)
+            assert probes == [0, 0]
+        finally:
+            depplan.reset_cache(python)
+
+    def test_same_path_uses_the_selected_worker_environment(self, monkeypatch, tmp_path):
+        """同一解释器，内置启动不继承外部搜索路径。用户选定的环境仍按自己的路径探测。"""
+        from tavotto.engine import pool
+
+        python = sys.executable
+        external = tmp_path / "extra"
+        dist = external / "extra_tavotto_probe-2.0.dist-info"
+        dist.mkdir(parents=True)
+        (dist / "METADATA").write_text(
+            "Metadata-Version: 2.1\nName: extra-tavotto-probe\nVersion: 2.0\n\n", encoding="utf-8"
+        )
+        monkeypatch.setenv("PYTHONPATH", str(external))
+        source = pool.SOURCE_ENV
+        monkeypatch.setattr(pool, "source_of", lambda _: source)
+        monkeypatch.setattr(depplan.runtime, "bundled_python", lambda: python)
+        depplan.reset_cache(python)
+        try:
+            user = depplan.target_facts(python)
+            assert user and user.installed.get("extra-tavotto-probe") == "2.0"
+            source = pool.SOURCE_BUNDLED
+            assert not depplan.facts_cached(python)
+            bundled = depplan.target_facts(python)
+            assert bundled and "extra-tavotto-probe" not in bundled.installed
+            assert depplan.target_facts(python) is bundled
+            assert user.context != bundled.context
+            source = pool.SOURCE_ENV
+            assert depplan.target_facts(python) is user
+        finally:
+            depplan.reset_cache(python)
+
+    @pytest.mark.parametrize("during", ["probe", "index"])
+    def test_reset_during_a_full_probe_never_republishes_old_facts_or_metadata(
+        self, monkeypatch, during
+    ):
+        python = sys.executable
+        affected = []
+        run = depplan.subprocess.run
+        index_environment = depplan.distmeta.index_environment
+
+        def invalidate():
+            affected.append(during)
+            if len(affected) == 1:
+                depplan.reset_cache(python)
+
+        def probe(argv, **kwargs):
+            result = run(argv, **kwargs)
+            if during == "probe" and argv[-1] == depplan._FACTS_SRC:
+                invalidate()
+            return result
+
+        def index(*args, **kwargs):
+            result = index_environment(*args, **kwargs)
+            if during == "index":
+                assert result.checked
+                invalidate()
+            return result
+
+        monkeypatch.setattr(depplan.subprocess, "run", probe)
+        monkeypatch.setattr(depplan.distmeta, "index_environment", index)
+        depplan.reset_cache(python)
+        try:
+            first = depplan.target_facts(python)
+            assert first and affected == [during]
+            assert not depplan.facts_cached(python)
+            key = depplan._facts_key(python, first.context)
+            assert key not in depplan._index_cache
+            latest = depplan.target_facts(python)
+            assert latest and latest is not first
+            assert depplan.target_facts(python) is latest
+            assert affected == [during, during]
+        finally:
+            depplan.reset_cache(python)
+
     def test_real_interpreter_facts(self):
         depplan.reset_cache()
         facts = depplan.target_facts(sys.executable)
@@ -953,16 +1156,14 @@ class TestPlan:
 
     def test_fresh_venv_facts_provide_the_adapter_and_nothing_else(self, monkeypatch):
         assert depplan.adapter_distributions() == ("matplotlib", "numpy")
-        monkeypatch.setattr(
-            depplan, "target_facts", lambda python, use_cache=True: _facts({"six": "1"})
-        )
+        monkeypatch.setattr(depplan, "_probe_facts", lambda python, **kwargs: _facts({"six": "1"}))
         fresh = depplan.fresh_venv_facts("/base", provided=depplan.adapter_distributions())
         assert fresh.installed == {
             "matplotlib": "",
             "numpy": "",
         }  # base 里的 six 不算：新 venv 是空的
         assert fresh.marker_env == _facts().marker_env and fresh.prefix == ""
-        monkeypatch.setattr(depplan, "target_facts", lambda python, use_cache=True: None)
+        monkeypatch.setattr(depplan, "_probe_facts", lambda python, **kwargs: None)
         assert depplan.fresh_venv_facts("/base") is None
 
     def test_no_target_facts_is_blocked(self, tmp_path):

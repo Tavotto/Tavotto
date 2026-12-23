@@ -746,7 +746,9 @@ def _acquire_env(monkeypatch):
 
     def new_worker(*a, **kw):
         spawned.append(a)
-        return Fresh()
+        worker = Fresh()
+        worker.script_name = a[0]
+        return worker
 
     monkeypatch.setattr(pool, "ENVIRONMENT_DECIDERS", [])
     monkeypatch.setattr(
@@ -807,6 +809,72 @@ def test_explicit_invalidation_retains_a_fenced_worker_that_acquire_refuses(monk
     with pytest.raises(pool.WorkerError):
         pool.acquire("fig.py", str(tmp_path), "main")
     assert spawned == []
+
+
+def test_workerd_first_dispatch_releases_only_the_acquire_lease(monkeypatch, tmp_path):
+    """The same 30s lease as EngineWorker must end under hold, before the RPC."""
+    worker, client = _worker(monkeypatch, tmp_path, [{"ok": True, "session_id": "hot"}])
+    _acquire_env(monkeypatch)
+    monkeypatch.setattr(pool, "_workers", {})
+    monkeypatch.setattr(pool, "MAX_ALIVE", 1)
+    monkeypatch.setattr(pool, "_new_worker", lambda *a, **kw: worker)
+    assert pool.get("fig.py", str(tmp_path), "main") is worker
+    assert pool._is_leased(worker)
+
+    during = []
+
+    def record(op, **kw):
+        during.append((op, worker._lease_until, pool._is_leased(worker)))
+        return {"ok": True}
+
+    monkeypatch.setattr(client, "call", record)
+    worker._call("render", 3, stem="plot")
+    assert during == [("render", 0.0, True)]
+    assert not pool._is_leased(worker)
+
+
+def test_workerd_evicted_reference_never_reopens_a_script(monkeypatch, tmp_path):
+    worker, client = _worker(
+        monkeypatch,
+        tmp_path,
+        [
+            {"ok": True, "session_id": "retired"},
+            workerd_client.WorkerdError("gone", code="unknown_session", retryable=True),
+            {"ok": True, "session_id": "unexpected"},
+        ],
+    )
+    worker._evicted = True
+    with pytest.raises(pool.WorkerError) as err:
+        worker._call("build", 3)
+    assert err.value.code == "session_dead" and err.value.extra["evicted"]
+    assert [op for op, _ in client.calls] == ["open_session"]
+
+
+def test_lru_skips_a_busy_oldest_and_reclaims_the_next_idle_session(monkeypatch, tmp_path):
+    """Do not accumulate an arbitrary number of idle sessions behind one long build."""
+    _acquire_env(monkeypatch)
+    monkeypatch.setattr(pool, "_workers", {})
+    monkeypatch.setattr(pool, "MAX_ALIVE", 2)
+    monkeypatch.setattr(pool, "ACQUIRE_LEASE", 0.0)
+    first, idle = [pool.get(f"plot{i}.py", str(tmp_path), "main") for i in range(2)]
+    first.last_used, idle.last_used = 1.0, 2.0
+    with pool.hold(first):
+        fresh = pool.get("foreground.py", str(tmp_path), "main")
+        assert set(pool._workers.values()) == {first, fresh}
+        assert idle._evicted and pool.alive_count() == 2
+
+
+def test_hot_neighbour_does_not_reclaim_user_sessions_when_capacity_drops(monkeypatch, tmp_path):
+    _acquire_env(monkeypatch)
+    monkeypatch.setattr(pool, "_workers", {})
+    monkeypatch.setattr(pool, "MAX_ALIVE", 2)
+    monkeypatch.setattr(pool, "ACQUIRE_LEASE", 0.0)
+    first, other = [pool.get(f"plot{i}.py", str(tmp_path), "main") for i in range(2)]
+    first.last_used, other.last_used = 1.0, 2.0
+    monkeypatch.setattr(pool, "MAX_ALIVE", 1)
+    with pool.acquire_purpose(pool.PURPOSE_NEIGHBOUR):
+        assert pool.get("plot1.py", str(tmp_path), "main") is other
+    assert set(pool._workers.values()) == {first, other}
 
 
 def _force_cancel_blocked_on_close(monkeypatch, tmp_path, close_outcome):
@@ -1016,3 +1084,77 @@ def test_force_cancel_input_keeps_an_already_fenced_worker_in_the_table(monkeypa
         pool.acquire("fig.py", str(tmp_path), "main")
     assert caught.value.code == "session_dead"
     assert spawned == []
+
+
+@pytest.mark.parametrize(
+    "key", ["PYTHONPATH", "MPLBACKEND", "TAVOTTO_WORKERD", "TAVOTTO_RUNTIME_DIR", "MATPLOTLIBRC"]
+)
+def test_startup_rejects_external_import_contexts(monkeypatch, tmp_path, key):
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(runtime, "is_frozen", lambda: True)
+    monkeypatch.setattr("os.environ", {})
+    assert runtime.can_preload_bundled()
+    monkeypatch.setenv(key, "override")
+    assert not runtime.can_preload_bundled()
+    monkeypatch.delenv(key)
+    (tmp_path / "matplotlibrc").touch()
+    assert not runtime.can_preload_bundled()
+
+
+@pytest.mark.parametrize(
+    "skip", ["", "worker", "project", "gate", "capacity", "config", "rc", "missing"]
+)
+def test_startup_imports_never_resolve_user_environment_or_open_script(monkeypatch, tmp_path, skip):
+    from types import SimpleNamespace
+
+    calls = []
+    client = SimpleNamespace(session_cap=0, preload=lambda *a, **k: calls.append((a, k)))
+    python = str(tmp_path / "runtime" / "python")
+    env = {"MPLCONFIGDIR": str(tmp_path)}
+    monkeypatch.setattr(runtime, "can_preload_bundled", lambda: True)
+    monkeypatch.setattr(runtime, "bundled_python", lambda: None if skip == "missing" else python)
+    monkeypatch.setattr(pool, "worker_python_env", lambda: skip == "worker")
+    monkeypatch.setattr(pool.config, "worker_python", lambda: skip == "config")
+    monkeypatch.setattr(pool.projectenv, "remembered_record", lambda p: skip == "project")
+    monkeypatch.setattr(pool, "_workdir_needs_confirmation", lambda *_: skip == "gate")
+    monkeypatch.setattr(pool, "max_alive", lambda: 1 if skip == "capacity" else 2)
+    monkeypatch.setattr(
+        pool, "resolve_worker_python", lambda *a, **kw: pytest.fail("user interpreter probe")
+    )
+    monkeypatch.setattr(runtime, "child_env", lambda base: env)
+    if skip == "rc":
+        (tmp_path / "matplotlibrc").touch()
+    pool._prepare_bundled_imports(client, str(tmp_path / "figures"), "private.py")
+    if skip:
+        assert not calls
+        return
+    (((argv, passed), kwargs),) = calls
+    assert argv == [python, *runtime.worker_args(bundled=True), str(pool.WORKER_PY), "--wait-argv"]
+    assert "-B" in argv and passed == env
+    assert 0 < kwargs["ttl_ms"] < pool.HANDSHAKE_TIMEOUT * 1000
+    assert client.session_cap == pool.workerd_session_cap()
+
+
+@pytest.mark.parametrize(
+    "mode", ["direct", "miss", "old", "external", "shadow", "overlay", "neighbour", "prewarm"]
+)
+def test_startup_handoff_requires_foreground_bundled_open(monkeypatch, tmp_path, mode):
+    monkeypatch.setattr(pool._TRACE, "cur", {}, raising=False)
+    client = _FakeClient([{"ok": True, "session_id": "s-1", "preloaded": mode == "direct"}])
+    client.hello = {"capabilities": [] if mode == "old" else ["preload_once"]}
+    source = pool.SOURCE_SYSTEM if mode == "external" else pool.SOURCE_BUNDLED
+    monkeypatch.setattr(pool, "_resolve_for_worker", lambda *a: (sys.executable, source))
+    kwargs = {}
+    if mode == "shadow":
+        kwargs["base_dir"] = tmp_path / "shadow"
+    if mode == "overlay":
+        kwargs["extra_env"] = {"TEST": "yes"}
+    purpose = mode if mode in ("neighbour", "prewarm") else pool.PURPOSE_FOREGROUND
+    with pool.acquire_purpose(purpose):
+        pool.WorkerdWorker("fig.py", str(tmp_path), "main", client=client, **kwargs)
+    ((op, request),) = client.calls
+    assert op == "open_session"
+    assert request["payload"].get("accept_preload", False) is (mode in ("direct", "miss"))
+    assert ("preloaded_handshake_ms" in pool._TRACE.cur) is (mode == "direct")
+    if mode == "direct":
+        assert 0 <= pool._TRACE.cur["preloaded_handshake_ms"] <= pool._TRACE.cur["handshake_ms"]

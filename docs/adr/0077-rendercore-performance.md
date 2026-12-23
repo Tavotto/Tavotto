@@ -127,6 +127,20 @@ banded 不先判整页上限、预算内也切带、PNG / TIFF 各渲一遍、�
 而它真正的作用是**不在用户路径上留空文件**——判据补上「文件不存在」；「预算内也切带」在一带装得下整页的小页上是等价变异，
 判据改用比一带大、仍在预算内的页（A4 @ 600 ppi 正是这种）。
 
+## 修订（2026-12-21）：像素预算不再是写死的上限
+
+维护者定的方向：不能规定一亿像素这种上限，要减少可能影响用户体验的设置。P2 里的三个数据按实测重新分类（macOS arm64，PDFium，
+`scratchpad/pxcaps`）：
+
+| 数 | 它真正是什么 | 处置 |
+|---|---|---|
+| `DEFAULT_MAX_PIXELS`（64 M） | **整页一次 / 分带的分界**，不是拒绝线——导出管线都经 `banded.needs_bands` 先分流，只有按宽预览与直接 `host.render(dpi=…)` 会被它拒。分界随机器变，同一输入在两台电脑上就是两份像素（带渲染与整页渲染不逐字节相同） | **保持固定 64 M**，注释改说清；`test_the_banding_boundary_is_a_fixed_number_not_a_function_of_the_machine` 钉着 |
+| `DEFAULT_MAX_TOTAL_PIXELS`（512 M） | 条带路径的内存与整页无关：11 亿像素父进程峰值 252 MiB、child 166 MiB、8 s；整页一次则 4.1–4.6 B/px（64 M ≈ 300 MB）。TIFF 写入器自己在写过 4 GiB 压缩字节时结构化拒绝，PNG 流式写无此限。原来的 512 M 是按「RGBA 原始像素在经典 TIFF 的 4 GiB 之内」选的，而 strip 是压缩后才计偏移 | 改为**只防失控尺寸**的 25 亿（A0 按 `PPI_MAX` = 1200 是 2.23 G，A1 @ 1200 是 1.1 G 现在放行）。极端情形：不可压缩的照片级页面写 TIFF 过 4 GiB 仍会在写入时失败（PNG 与 TIFF 一起失败），从前是不分内容一律提前拒绝 |
+| child 的 `RLIMIT_AS`（2 GiB，Linux） | 页面里嵌的大位图 PDFium 解开 ≥ 4 B/px，位图源预算放宽后固定 2 GiB 会先杀合法的大图 | 物理内存总量的 75%，不低于 2 GiB（仍是失控分配的最后一道网；Linux 之外不强制） |
+
+位图源两级预算（`raster.SOURCE_MAX_PIXELS` / `DOCUMENT_MAX_PIXELS`）的修订见 `docs/rules/backend/rendercore.md`：它们挡的是「压缩得很小、
+解开几百 MB」的解压炸弹（Codex #463），这层不能丢，所以不是拿掉而是按本机物理内存总量算（`hostmemory`，下限是从前的值）。
+
 ## 跨平台字节
 
 写入器自己的流从「qpdf 压」改成「Python 的 `zlib` 压」之后，Canonical PDF 的字节依赖进程链接的 zlib 实现。三平台的 CI

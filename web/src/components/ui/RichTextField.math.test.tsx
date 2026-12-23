@@ -3,6 +3,7 @@
  *   A. 图内文字的公式块在所见即所得里排成真公式，族是 `face:<图上那张脸>`；宿主换了族就地重画（不重建编辑器）。
  *   B. LaTeX 源码模式下方的预览条：只画公式、停手 250 ms 后才排、错误显示原因、没有公式不出现。
  */
+import { TextSelection } from 'prosemirror-state'
 import { act } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -10,6 +11,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { TooltipProvider } from '@/components/ui/Tooltip'
 import { __resetMathForTests } from '@/lib/mathtext'
 import { annotationCodec, figureTextCodec } from '@/lib/richEditor'
+import { requireOne } from '@/test/requireOne'
 import { previewFormulas, PREVIEW_DEBOUNCE_MS } from './MathPreviewStrip'
 import { RichTextField, richViewOf } from './RichTextField'
 
@@ -77,6 +79,37 @@ const typeSource = (v: string) =>
     Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')!.set!.call(ta, v)
     ta.dispatchEvent(new Event('input', { bubbles: true }))
   })
+
+it('刚聚焦时改选下标中的一个字母，迟到的 selectionchange 也要保留新选区', async () => {
+  vi.useFakeTimers()
+  const onChange = vi.fn()
+  render({ value: 'P$_{\\mathrm{Nitrate}}$', onChange })
+  const field = requireOne(container, '[data-rich-text="field"]')
+  const view = richViewOf(field)!
+  const text = requireOne(field, '[data-rt="sub"]').firstChild!
+  const selection = document.getSelection()!
+  // 模拟浏览器已经选中 a，但 selectionchange 排在聚焦回调之后。
+  const defer = (event: Event) => event.stopImmediatePropagation()
+  document.addEventListener('selectionchange', defer, true)
+  try {
+    await act(async () => {
+      view.dispatch(view.state.tr.setSelection(TextSelection.atEnd(view.state.doc)))
+      field.focus()
+      selection.setBaseAndExtent(text, 5, text, 4)
+      expect(selection.toString()).toBe('a')
+      await vi.runOnlyPendingTimersAsync()
+    })
+  } finally {
+    document.removeEventListener('selectionchange', defer, true)
+  }
+  expect(selection.toString()).toBe('a')
+  act(() => {
+    document.dispatchEvent(new Event('selectionchange'))
+  })
+  expect(onChange).not.toHaveBeenCalled()
+  act(() => view.dispatch(view.state.tr.insertText('i')))
+  expect(onChange).toHaveBeenCalledExactlyOnceWith('P$_{\\mathrm{Nitrite}}$')
+})
 
 describe('A. 图内文字的公式块排成真公式', () => {
   it('公式块按 face: 族请求、排好后画轮廓，不再是源码', async () => {

@@ -68,6 +68,19 @@ let applied = 0
 let epoch = 0
 /** 最新清单请求与统一刷新各持有自己的忙碌态，旧请求不能替刷新收尾。 */
 let loadingRequest: number | null = null
+// 交接决定「放哪张图」之前，只等已发起的读取（包括补问 / 手动强制刷新）。
+// 不能再调 load() 等待，那会凭空排入下一次补问。
+let pending: Promise<PanelsResponse | null> | null = null
+export function pendingPanelLoad(): Promise<PanelsResponse | null> | null {
+  return pending
+}
+function trackPanelLoad(request: Promise<PanelsResponse | null>) {
+  pending = request
+  const release = () => { if (pending === request) pending = null }
+  void request.then(release, release)
+  return request
+}
+
 const refreshHolds = new Set<symbol>()
 /** 同项目可复用的在途请求；`force` 不看它，也不写它 */
 let inflight: {
@@ -85,12 +98,13 @@ let inflight: {
 } | null = null
 
 let sourceGeneration = 0
-const sourceRequests = new Map<string, Promise<PanelSourceFacts | null>>()
+const sourceRequests = new Map<string, { promise: Promise<PanelSourceFacts | null>; controller: AbortController }>()
 const archiveRequests = new Map<string, { promise: Promise<boolean>; controller: AbortController }>()
 // 归档读取核完整附件，但只保留可用性；串行检查避免同时常驻多份大 SVG。
 let archiveTail: Promise<unknown> = Promise.resolve()
 function clearSourceRequests(): void {
   sourceGeneration += 1
+  for (const request of sourceRequests.values()) request.controller.abort()
   sourceRequests.clear()
   for (const request of archiveRequests.values()) request.controller.abort()
   archiveRequests.clear()
@@ -160,12 +174,13 @@ export const useAssetStore = create<AssetState>((set, get) => ({
     if (get().byId[id] || id.startsWith('runtime:') || engineTransport()) return Promise.resolve(null)
     if (Object.hasOwn(get().originalSources, id)) return Promise.resolve(get().originalSources[id])
     const pending = sourceRequests.get(id)
-    if (pending) return pending
+    if (pending) return pending.promise
     const born = epoch
     const generation = sourceGeneration
     const pj = currentProjectId()
-    const current = () => born === epoch && generation === sourceGeneration && pj === currentProjectId()
-    const promise = fetchPanelSourceFacts(id, pj)
+    const controller = new AbortController()
+    const current = () => !controller.signal.aborted && born === epoch && generation === sourceGeneration && pj === currentProjectId()
+    const promise = fetchPanelSourceFacts(id, pj, controller.signal)
       .then((data) => {
         if (!current()) return null
         if (data.id !== id || !data.original_spec ||
@@ -180,8 +195,8 @@ export const useAssetStore = create<AssetState>((set, get) => ({
         if (current()) set((state) => ({ originalSources: { ...state.originalSources, [id]: null } }))
         return null
       })
-      .finally(() => { if (sourceRequests.get(id) === promise) sourceRequests.delete(id) })
-    sourceRequests.set(id, promise)
+      .finally(() => { if (sourceRequests.get(id)?.promise === promise) sourceRequests.delete(id) })
+    sourceRequests.set(id, { promise, controller })
     return promise
   },
 
@@ -221,10 +236,11 @@ export const useAssetStore = create<AssetState>((set, get) => ({
       // **不能直接把在途那份还给调用方**：它可能是在本次事件发生之前就读完
       // 目录的，那份数据里没有刚刚这一下改动。合并的是「请求」，不是「问题」
       // ——本次落地之后补问一遍，同一批里的多个调用共用这同一次补问。
-      cur.trailing ??= cur.promise.then(() =>
+      const started = epoch
+      cur.trailing ??= trackPanelLoad(cur.promise.then(() =>
         // 补问期间换了项目：那份清单属于别人的图库，一个字节都不许落地
-        currentProjectId() === cur.pj ? get().load() : null,
-      )
+        epoch === started && currentProjectId() === cur.pj ? get().load() : null,
+      ))
       return cur.trailing
     }
 
@@ -255,6 +271,9 @@ export const useAssetStore = create<AssetState>((set, get) => ({
       })
       .catch((err: unknown) => {
         if (pj !== currentProjectId() || born !== epoch || mine < applied) return null
+        // 失败也算这一轮的结论。失败前就开始的后台读取无权替用户的刷新报成功，
+        // 否则交接会把刷新前的同名旧图当成本次确认的图。
+        applied = mine
         // **panels / byId 一个都不清**：后台刷新失败时清空等于让画布上的
         // 面板集体变成「缺失素材」，而磁盘上它们好好的。首次加载失败时
         // `loaded` 仍是 false，界面照旧显示 EmptyState。
@@ -271,7 +290,7 @@ export const useAssetStore = create<AssetState>((set, get) => ({
       })
 
     if (!opts?.force) inflight = { pj, promise, trailing: null }
-    return promise
+    return trackPanelLoad(promise)
   },
 
   refresh: () => get().load(),
@@ -291,6 +310,7 @@ export const useAssetStore = create<AssetState>((set, get) => ({
     epoch += 1
     clearSourceRequests()
     inflight = null
+    pending = null
     loadingRequest = null
     refreshHolds.clear()
     set({
@@ -331,6 +351,7 @@ export function resetAssetLoadBookkeeping(): void {
   useAssetStore.setState({ originalSources: {}, figureSnapshots: {} })
   seq = 0
   applied = 0
+  pending = null
   inflight = null
   loadingRequest = null
   refreshHolds.clear()

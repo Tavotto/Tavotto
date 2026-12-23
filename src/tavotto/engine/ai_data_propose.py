@@ -316,6 +316,8 @@ class Session:
     touched: float = 0.0
     #: 出备选时实际用的「每列名字」所在的物理行号（文本表格；XLSX 是 None）。提交时按它重读，不重新嗅探
     header_line: int | None = None
+    #: 调用方点名的那一块（ADR 0249 第 3 期，`propose(region=…)`）：提交时按同一块重读；没点名 = None（自己认出的块不记这里，按表头行重读时照样认出）
+    region: str | None = None
     root: Path | None = None  # 项目目录（懒渲染取项目解释器用）
     #: 懒渲染：画哪些备选（`items` 的插入顺序就是推荐顺序）
     lazy: bool = False
@@ -1522,13 +1524,21 @@ def with_explicit_table(
     table: str | None,
     sheet: str | None,
     header_rows: dict[str, int] | None = None,
+    region: str | None = None,
 ) -> adf.FolderProfile:
     """用户**显式选中**的表（含指定工作表）不受发现预算（`MAX_PROFILE_TABLES`）限制：不在截断后的 profile 里就单独读一份摘要并补进去。
     只认发现遍历实际列得出的文件（所选数据文件夹内、链接不跟随、隐藏项与剪枝目录不读、表格后缀）、只读。
-    不满足就原样返回（随后 `pick_table` 报 `table_not_found`）；文件本身读不了抛 `DataSourceError`（稳定码）。"""
+    不满足就原样返回（随后 `pick_table` 报 `table_not_found`）；文件本身读不了抛 `DataSourceError`（稳定码）。
+    `region`（ADR 0249 第 3 期）：只读点名的那一块，**换掉** profile 里这份文件（这张工作表）原来的摘要（整表读法读出来的不是这一块）；
+    `header_rows` 点名了这张表的表头行同理：profile 里缓存的摘要（XLSX 读法不带表头行）不算数，按点名的行重读并替换。"""
     if not table:
         return profile
-    if any(t.path == table and (sheet is None or t.sheet == sheet) for t in profile.tables):
+    explicit_header = (header_rows or {}).get(table) is not None
+    if (
+        region is None
+        and not explicit_header
+        and any(t.path == table and (sheet is None or t.sheet == sheet) for t in profile.tables)
+    ):
         return profile
     # 不拿请求里的字符串拼路径：用发现时的同一次遍历（`discover.walk_files`：隐藏 / `PRUNE_DIRS` 剪枝、不进链接目录、
     # 不列链接文件）把文件夹里的表列出来，只认其中**逐字相等**的那一项，路径取自遍历结果。于是规则与发现天然一致，
@@ -1545,6 +1555,7 @@ def with_explicit_table(
         v2=True,
         header_row=(header_rows or {}).get(rel),
         allow_large=True,
+        region=region,
     )
     summary = replace(
         values,
@@ -1553,12 +1564,17 @@ def with_explicit_table(
         row_count=values.row_count if values.large is not None else len(values.rows),
     )
     entry = adf.TableEntry(rel, values.sheet, False, summary)
+    kept = profile.tables
+    if region is not None or explicit_header:
+        kept = tuple(t for t in kept if not (t.path == rel and t.sheet == values.sheet))
     return adf.FolderProfile(
-        (*profile.tables, entry), profile.skipped, profile.truncated, profile.truncated_reason
+        (*kept, entry), profile.skipped, profile.truncated, profile.truncated_reason
     )
 
 
-def _table_for_values(root_folder: Path, entry: adf.TableEntry) -> adf.DataSummary:
+def _table_for_values(
+    root_folder: Path, entry: adf.TableEntry, region: str | None = None
+) -> adf.DataSummary:
     # 同一读法：表头行取摘要里实际用的那一行（预览 / 资格判定 / 脚本读出来的是同一张表）
     if entry.summary.large is not None:
         return entry.summary  # 大表：概览那一遍扫描就是整表摘要（没有行数据），不再整份扫第二遍
@@ -1568,6 +1584,7 @@ def _table_for_values(root_folder: Path, entry: adf.TableEntry) -> adf.DataSumma
         v2=True,
         header_row=entry.summary.header_line,
         allow_large=True,
+        region=region,
     )
 
 
@@ -1984,18 +2001,34 @@ def propose(*args, **kwargs) -> dict:
     return _unfold(out, rels) if rels else out
 
 
+class _SuggestionFailed(Exception):
+    """带着模型建议的画法（`prepared.roles`）一张也画不出。"""
+
+
+def _propose_once_more(*args, **kwargs) -> dict:
+    """模型建议只是默认值：照它画不出时去掉建议、按规则再出一次（用户自己选的照旧），不让有建议比没建议更糟。
+    第一次的「画不出」不缓存、不记尝试、不发统计。建议的横轴被拒（`x_not_usable`，如名叫 Sample 的列）时不退：去掉它会把
+    不同的样本并成一组来画，照旧如实说画不出。"""
+    try:
+        return _propose(*args, **kwargs)
+    except _SuggestionFailed:
+        return _propose(*args, **{**kwargs, "prepared": replace(kwargs["prepared"], roles={})})
+
+
 def _propose_folded(*args, **kwargs) -> dict:
     """出备选（说明见 `_propose`）。读**已采用的表**（`prepared.table_bytes`）时，先把核验过的那份字节写进一个临时目录（`CANDIDATE_ROOT` 下、用完即删），
     出备选只读 / 复制这份，不再按项目里的路径读（路径可能在核验之后被换成链接）。"""
     prepared = kwargs.get("prepared")
     if prepared is None or prepared.table_bytes is None:
-        return _propose(*args, **kwargs)
+        return _propose_once_more(*args, **kwargs)
     tmp = CANDIDATE_ROOT / f"_table_{secrets.token_hex(8)}"
     tmp.mkdir(parents=True, exist_ok=False)
     try:
         path = tmp / "table.csv"
         path.write_bytes(prepared.table_bytes)
-        return _propose(*args, **{**kwargs, "prepared": replace(prepared, table_path=path)})
+        return _propose_once_more(
+            *args, **{**kwargs, "prepared": replace(prepared, table_path=path)}
+        )
     finally:
         _rmtree(tmp)
 
@@ -2018,6 +2051,7 @@ def _propose(
     font_range=None,
     understand=None,
     prepared: PreparedSource | None = None,
+    region: str | None = None,
 ) -> dict:
     """出备选。返回三选一：`{"kind": "ask", question_code, options, unsure}` / `{"kind": "candidates", session, items, dropped}` /
     `{"kind": "nothing", reasons}`。数据读不了（文件夹不存在 / 不在项目内）抛 `DataSourceError`（app 转 400 + 稳定码）。
@@ -2046,7 +2080,10 @@ def _propose(
     `prepared`（ADR 0215 接线第 2 期，由 app 层按会话取出）：读「让 AI 整理数据」整理好的表，与 `table` / `tables` / `sheet` / `header_rows` 互斥
     （给了 = `propose_input_invalid`）；`folder` 取原始数据所在的文件夹（请求里的 `folder` 忽略）。表是候选目录里的只读文件，**不起「读懂数据」**
     （不发任何模型请求）；模型在 `finish(plot=…)` 里建议的画法换算成默认 `answers`（用户显式给的优先）。响应多一块 `prepared`（核对档位 B 与来源证明事实）。
-    提交（`ai_data_prepare_figure`）把准备脚本、整理好的表、画图脚本三样一起新建。"""
+    提交（`ai_data_prepare_figure`）把准备脚本、整理好的表、画图脚本三样一起新建。
+
+    `region`（ADR 0249 第 3 期，外部 agent 看过表的结构后点名一块）：只对 `table` 点名的那份 XLSX、只读这一块（`"B7:F40"`），表头行仍由 `header_rows` 给或在块里找；
+    要有 `table`，与 `tables` / `prepared` 互斥，写法不对 `propose_input_invalid`；块读不成照常抛 `DataSourceError`。进幂等键；提交按同一块重读。不给 = 逐字不变。"""
     sweep()
     progress.check()
     if render is not None and render not in RENDER_MODES:
@@ -2077,6 +2114,10 @@ def _propose(
     style, spec_digest, spec_bad = parse_spec(spec, font_range)
     if tabs is not None and table is not None:  # `table` 与 `tables` 只能给一个
         raise ProposeError("propose_input_invalid", "tables")
+    if region is not None and (
+        adf.region_bounds(region) is None or table is None or prepared is not None
+    ):
+        raise ProposeError("propose_input_invalid", "region")
     if prepared is not None:
         # 整理好的表只有一张、没有工作表、表头由整理脚本定：与 `table` / `tables` / `sheet` / `header_rows` 互斥；文件夹取原始数据所在的那个
         if table is not None or tabs is not None or sheet is not None or header_rows:
@@ -2096,6 +2137,8 @@ def _propose(
         digest_parts.append(["prepared", prepared.session, prepared.cand_sid])
     if spec_digest is not None:
         digest_parts.append(["spec", spec_digest])
+    if region is not None:
+        digest_parts.append(["region", region])
     digest = hashlib.sha256(
         json.dumps(digest_parts, ensure_ascii=False, sort_keys=True).encode("utf-8")
     ).hexdigest()
@@ -2107,8 +2150,15 @@ def _propose(
 
     #: 「最近一次出图尝试记录」（ADR 0231）要的现场：读到的表与排第一的配方；循环里随读随记，`remember` 收口时一并交出
     seen: dict = {}
+    by_suggestion: dict = {}  # 这一次由模型建议补上的 `answers`
 
     def remember(response: dict, session_id: str | None = None) -> dict:
+        if (
+            response.get("kind") == "nothing"
+            and by_suggestion
+            and all(d.get("reason_code") != "x_not_usable" for d in response.get("dropped") or [])
+        ):
+            raise _SuggestionFailed
         _note_feedback(
             project, folder_rel_hint(), response, seen, prepared, tabs is not None, req_sig
         )
@@ -2172,7 +2222,10 @@ def _propose(
             False,
             None,
         )
-        ans.update(merge_suggested(ans, suggested_answers(prepared_values, prepared.roles)))
+        by_suggestion.update(
+            merge_suggested(ans, suggested_answers(prepared_values, prepared.roles))
+        )
+        ans.update(by_suggestion)
     elif tabs is not None:
         got = _read_merged(root, folder_path, folder_rel, tabs, hrows)
         if isinstance(got, str):
@@ -2191,8 +2244,10 @@ def _propose(
             # 用户指定了表头行、按它读不出来：直说原因（不是悄悄「没有可画的」）。只管这次要画的那一份——
             # 前端把所有文件的表头行号一并带来，别的文件按它的行号读不成，不该让这份读得好的也出不了备选
             if bad.path in hrows and (table is None or bad.path == table):
+                if region is not None and bad.path == table:
+                    continue  # 点名了一块：整张工作表读不成不算数，由下面按这一块读来判（读不成照样抛稳定码）
                 raise adf.DataSourceError(bad.code)
-        profile = with_explicit_table(folder_profile, folder_path, table, sheet, hrows)
+        profile = with_explicit_table(folder_profile, folder_path, table, sheet, hrows, region)
     rules: dict[str, recipe_mod.CellRule] = dict(ans.get("cells") or {})
     defaults: list[dict] = []
     mixed_auto: list[dict] = []
@@ -2260,7 +2315,9 @@ def _propose(
                 if merged is not None
                 else prepared_values
                 if prepared_values is not None
-                else _table_for_values(folder_path, chosen)
+                else _table_for_values(
+                    folder_path, chosen, region if chosen.path == table else None
+                )
             )
             values_key = (chosen.path, chosen.sheet)
             seen["chosen"], seen["values"], seen["folder_rel"] = chosen, values, folder_rel
@@ -2566,6 +2623,7 @@ def _propose(
         data_sha256=values.sha256,
         data_size=values.size,
         header_line=values.header_line,
+        region=region if region is not None and chosen.path == table else None,
         merge=merged.merge if merged is not None else None,
         confirmed=res.confirmed,
         items=items,

@@ -272,14 +272,16 @@ def test_an_unmeasurable_panel_falls_back_to_the_frame_with_its_reason():
 def test_the_prompt_carries_the_measured_scene_and_says_which_panels_are_not():
     measured = vp.measure_scene(_canvas(), stub_measure)
     assert measured["fingerprint"] and "annotations" not in measured["scene"]
-    _s, user = vp.build_prompt("指一下峰", _canvas(), [], max_chars=48_000, measured=measured)
+    _s, user, _left = vp.build_prompt(
+        "指一下峰", _canvas(), [], max_chars=48_000, measured=measured
+    )
     import json as _json
 
     scene = _json.loads(user.split("<scene>\n", 1)[1].split("\n</scene>", 1)[0])
     assert scene["panels"]["P1"]["measured"] is True
     assert scene["scene"]["panels"][0]["axes"][0]["gid"] == "axes_0"
     bad = vp.measure_scene(_canvas(), _unavailable("runtime_panel"))
-    _s, user = vp.build_prompt("指一下峰", _canvas(), [], max_chars=48_000, measured=bad)
+    _s, user, _left = vp.build_prompt("指一下峰", _canvas(), [], max_chars=48_000, measured=bad)
     scene = _json.loads(user.split("<scene>\n", 1)[1].split("\n</scene>", 1)[0])
     assert scene["panels"]["P1"] == {
         "box_mm": scene["panels"]["P1"]["box_mm"],

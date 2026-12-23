@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-page-failed-restart"
+description = "Enables the page_failed_restart command without any pre-configured scope."
+commands.allow = ["page_failed_restart"]
+
+[[permission]]
+identifier = "deny-page-failed-restart"
+description = "Denies the page_failed_restart command without any pre-configured scope."
+commands.deny = ["page_failed_restart"]

@@ -365,7 +365,7 @@ class BrowserSession:
         # 通用族名先钉成存盘那一刻的具体字体（#2396）：下面的 tight 稳定、图幅与缩略图都要真渲染
         for fig in self.capture.values():
             figcapture.pin_generic_font_families(fig)
-        pathgeom.stabilize_captured_tight_layouts(
+        pathgeom.stabilize_captured_layouts(
             self.capture, self.savefig_calls, self.passthrough_figures, ordered_axes=ordered_axes
         )
         # 图幅（ADR 0098）：与桌面同一段逻辑（`pathgeom.establish_frame`）；虚拟 FS 里没有
@@ -508,6 +508,8 @@ class BrowserSession:
             raise KeyError(stem)
         if stem not in self.states:
             state = overrides_mod.FigState(self.capture[stem])
+            call = figcapture.frame_call(self.savefig_calls.get(stem), None)
+            state.source_format = call.get("format") if call else None
             manifest_mod.instrument(state)
             self.states[stem] = state
         return self.states[stem]
@@ -572,9 +574,9 @@ class BrowserSession:
             return _err("bad_request", f"没有这个 figure: {stem}")
         except Exception:  # noqa: BLE001 - 首次 instrument 也可能栽
             return _err("render_error", "渲染失败", traceback=self._trim_tb())
-        prev = overrides_mod.snapshot(state)
+        prev = overrides_mod.PreviewSnapshot(state)
         try:
-            overrides_mod.apply(state, patches)
+            prev.apply(patches)
             w_in = pathgeom.frame_size_inches(state.fig)[0] or 1.0
             buf = io.BytesIO()
             capture = (
@@ -595,7 +597,7 @@ class BrowserSession:
             return _err("render_error", "位图预览失败", traceback=self._trim_tb())
         finally:
             with contextlib.suppress(Exception):
-                overrides_mod.apply(state, prev)
+                prev.restore()
         result = {"ok": True, "png": base64.b64encode(buf.getvalue()).decode("ascii")}
         if with_manifest:
             result["manifest"] = man
@@ -633,7 +635,10 @@ class BrowserSession:
                 )
             return buf.tell()
 
-        with manifest_mod.capture_preview_manifest(state, stem) as measured:
+        with (
+            manifest_mod.output_layers(state, "svg"),
+            manifest_mod.capture_preview_manifest(state, stem) as measured,
+        ):
             plan, svg_bytes = preview_hybrid.save_preview_svg(state, _save)
             man = measured()
         # manifest 走一遍 JSON 序列化再解回来：worker 是「落盘再读」，这里

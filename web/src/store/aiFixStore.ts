@@ -89,6 +89,8 @@ export interface AiFixEntry {
   repairToken?: string
   /** 「发送」卡：用户点过「查看并发送」那一刻的发送计数；之后计数增加 = 真的发出去了 */
   sendBase?: number
+  /** 这张卡在本页点过批准、被拒：它是别的浏览器里发起的。卡片按钮下方写一句，换卡即不再显示 */
+  otherPageCard?: string
   /** 回答请求在途（按钮置忙，防连点） */
   answering?: boolean
   /** 内置 AI 因额度没开成、这次用的是自己的 Key（卡片里一行灰字） */
@@ -340,7 +342,11 @@ export const useAiFixStore = create<AiFixStoreState>((set, get) => {
       put(key, (x) => ({ ...x, answering: true }))
       try {
         await answerAiFix(fixId, { card_id: card.id, answer, ...(text ? { text } : {}) }, e.pj)
-      } catch {
+      } catch (err) {
+        // 别的浏览器登录发起的修复：卡片不会变，不说一句就成了点了没反应
+        if (err instanceof ApiError && err.body.code === 'fix_confirm_other_page') {
+          put(key, (x) => ({ ...x, otherPageCard: card.id }))
+        }
         /* 卡片已过期 / 回答被拒：下面的重读会把真实状态摆出来 */
       }
       put(key, (x) => ({ ...x, answering: false }))

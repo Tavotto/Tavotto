@@ -789,6 +789,259 @@
      }
     ]
    }
+  },
+  {
+   "name": "panel-kind-by-source",
+   "doc": {
+    "page": {
+     "w": 180,
+     "h": 200,
+     "margin": 5
+    },
+    "objects": [
+     {
+      "id": "p0",
+      "type": "panel",
+      "x": 10,
+      "y": 10,
+      "w": 30,
+      "h": 20,
+      "fileId": "a.PNG",
+      "fileKind": "raster",
+      "nativeW": 30,
+      "nativeH": 20,
+      "overrides": []
+     },
+     {
+      "id": "p1",
+      "type": "panel",
+      "x": 10,
+      "y": 35,
+      "w": 30,
+      "h": 20,
+      "fileId": "b.Tiff",
+      "fileKind": "raster",
+      "nativeW": 30,
+      "nativeH": 20,
+      "overrides": []
+     },
+     {
+      "id": "p2",
+      "type": "panel",
+      "x": 10,
+      "y": 60,
+      "w": 30,
+      "h": 20,
+      "fileId": "c.pdf",
+      "fileKind": "pdf",
+      "nativeW": 30,
+      "nativeH": 20,
+      "overrides": []
+     },
+     {
+      "id": "p3",
+      "type": "panel",
+      "x": 10,
+      "y": 85,
+      "w": 30,
+      "h": 20,
+      "fileId": "d.svg",
+      "fileKind": "svg",
+      "nativeW": 30,
+      "nativeH": 20,
+      "overrides": []
+     },
+     {
+      "id": "p4",
+      "type": "panel",
+      "x": 10,
+      "y": 110,
+      "w": 30,
+      "h": 20,
+      "fileId": "e.webp",
+      "fileKind": "raster",
+      "nativeW": 30,
+      "nativeH": 20,
+      "overrides": []
+     },
+     {
+      "id": "p5",
+      "type": "panel",
+      "x": 10,
+      "y": 135,
+      "w": 30,
+      "h": 20,
+      "fileId": "S.png",
+      "fileKind": "raster",
+      "nativeW": 30,
+      "nativeH": 20,
+      "overrides": [],
+      "figureSnapshot": {
+       "version": 1,
+       "sourceId": "S.png",
+       "patchHash": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+       "receiptId": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+       "snapshotId": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+      }
+     }
+    ]
+   },
+   "expected": {
+    "page": {
+     "w_mm": 180.0,
+     "h_mm": 200.0,
+     "margin_mm": 5.0
+    },
+    "panels": [
+     {
+      "id": "p0",
+      "name": "a.PNG",
+      "kind": "raster",
+      "rect_mm": [
+       10.0,
+       10.0,
+       30.0,
+       20.0
+      ],
+      "scale": 1.0,
+      "hidden": false
+     },
+     {
+      "id": "p1",
+      "name": "b.Tiff",
+      "kind": "raster",
+      "rect_mm": [
+       10.0,
+       35.0,
+       30.0,
+       20.0
+      ],
+      "scale": 1.0,
+      "hidden": false
+     },
+     {
+      "id": "p2",
+      "name": "c.pdf",
+      "kind": "pdf",
+      "rect_mm": [
+       10.0,
+       60.0,
+       30.0,
+       20.0
+      ],
+      "scale": 1.0,
+      "hidden": false
+     },
+     {
+      "id": "p3",
+      "name": "d.svg",
+      "kind": "pdf",
+      "rect_mm": [
+       10.0,
+       85.0,
+       30.0,
+       20.0
+      ],
+      "scale": 1.0,
+      "hidden": false
+     },
+     {
+      "id": "p4",
+      "name": "e.webp",
+      "kind": "raster",
+      "rect_mm": [
+       10.0,
+       110.0,
+       30.0,
+       20.0
+      ],
+      "scale": 1.0,
+      "hidden": false
+     },
+     {
+      "id": "p5",
+      "name": "S.png",
+      "kind": "pdf",
+      "rect_mm": [
+       10.0,
+       135.0,
+       30.0,
+       20.0
+      ],
+      "scale": 1.0,
+      "hidden": false
+     }
+    ],
+    "texts": [],
+    "objects": [
+     {
+      "id": "p0",
+      "type": "panel",
+      "rect_mm": [
+       10.0,
+       10.0,
+       30.0,
+       20.0
+      ],
+      "hidden": false
+     },
+     {
+      "id": "p1",
+      "type": "panel",
+      "rect_mm": [
+       10.0,
+       35.0,
+       30.0,
+       20.0
+      ],
+      "hidden": false
+     },
+     {
+      "id": "p2",
+      "type": "panel",
+      "rect_mm": [
+       10.0,
+       60.0,
+       30.0,
+       20.0
+      ],
+      "hidden": false
+     },
+     {
+      "id": "p3",
+      "type": "panel",
+      "rect_mm": [
+       10.0,
+       85.0,
+       30.0,
+       20.0
+      ],
+      "hidden": false
+     },
+     {
+      "id": "p4",
+      "type": "panel",
+      "rect_mm": [
+       10.0,
+       110.0,
+       30.0,
+       20.0
+      ],
+      "hidden": false
+     },
+     {
+      "id": "p5",
+      "type": "panel",
+      "rect_mm": [
+       10.0,
+       135.0,
+       30.0,
+       20.0
+      ],
+      "hidden": false
+     }
+    ]
+   }
   }
  ]
 }

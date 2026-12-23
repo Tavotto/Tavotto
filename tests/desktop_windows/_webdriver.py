@@ -36,9 +36,16 @@ class WebDriverError(RuntimeError):
 class Driver:
     """一个附着会话。`close()` 只断开驱动，**不关应用**（附着模式下 DELETE /session 不杀目标）。"""
 
-    def __init__(self, base: str, debugger_address: str, timeout: float = 30.0):
+    def __init__(
+        self,
+        base: str,
+        debugger_address: str,
+        timeout: float = 30.0,
+        *,
+        attach_timeout: float | None = None,
+    ):
         self.base = base.rstrip("/")
-        self.timeout = timeout
+        self.timeout = timeout if attach_timeout is None else min(timeout, attach_timeout)
         caps = {
             "capabilities": {
                 "alwaysMatch": {"ms:edgeOptions": {"debuggerAddress": debugger_address}}
@@ -46,6 +53,7 @@ class Driver:
         }
         value = self._call("POST", "/session", caps, prefix="")
         self.sid = value["sessionId"]
+        self.timeout = timeout
 
     # -------------------------------------------------------------- 传输
 
@@ -180,6 +188,24 @@ class Driver:
                     {"type": "pause", "duration": 80},
                     {"type": "pointerUp", "button": 0},
                 ],
+            }
+        )
+
+    def hover_at(self, x: float, y: float) -> None:
+        """指针移到视口坐标 (x, y) 停住，不按下。"""
+        move = {
+            "type": "pointerMove",
+            "duration": 0,
+            "origin": "viewport",
+            "x": round(x),
+            "y": round(y),
+        }
+        self.perform(
+            {
+                "type": "pointer",
+                "id": "mouse",
+                "parameters": {"pointerType": "mouse"},
+                "actions": [move],
             }
         )
 

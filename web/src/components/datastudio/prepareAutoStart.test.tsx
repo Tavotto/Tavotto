@@ -16,7 +16,6 @@ import { controlledCall, drain, switchProject } from '@/test/asyncContext'
 import { useDataBatchStore } from '@/store/dataBatchStore'
 import { useDataFigureStore } from '@/store/dataFigureStore'
 import { prepareKey, resetAutoPrepareForTests, usePrepareStore } from '@/store/dataPrepareStore'
-import { usePrepareNoticeStore } from '@/store/prepareNoticeStore'
 import { DataDraft } from './DataDraft'
 import { DataPanel } from './DataPanel'
 
@@ -228,18 +227,16 @@ describe('界面', () => {
     await settle()
   }
 
-  it('自动起的会话：隐私说明即使这台机器上已看过也是展开的（手动发的不改变原行为）', async () => {
-    usePrepareNoticeStore.setState({ seen: true })
+  it('自动起的会话：隐私说明也默认收起，入口一直在（维护者 2026-12-23）', async () => {
     show('data/t.lammpstrj', { phase: 'pickrow', bindingCaptured: true })
     await mount()
     await auto('data/t.lammpstrj', 'pick')
-    expect(document.querySelector('[data-prepare-privacy]')?.getAttribute('aria-expanded')).toBe('true')
+    expect(document.querySelector('[data-prepare-privacy]')?.getAttribute('aria-expanded')).toBe('false')
     await act(async () => root.unmount())
     host.remove()
   })
 
-  it('自己发的整理（没有自动标记）+ 已看过：说明保持折叠', async () => {
-    usePrepareNoticeStore.setState({ seen: true })
+  it('自己发的整理（没有自动标记）：说明同样收起', async () => {
     show('data/t.csv', { phase: 'pickrow', bindingCaptured: true })
     await mount()
     await act(async () => { await usePrepareStore.getState().submit('data/t.csv', '') })

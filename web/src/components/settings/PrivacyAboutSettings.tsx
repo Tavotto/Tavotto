@@ -266,7 +266,7 @@ function TelemetryDataDisclosure() {
   const diagSend = useDiagSendStore((s) => s.capability !== null)
   const contact = useContactStore((s) => s.capability !== null)
   useTranslation('dialogs')
-  const networkLines = `${st('about.privacy', { product: PRODUCT_NAME, pro: PRO_NAME })}${diagSend ? ` ${st('about.privacySend')}` : ''}${contact ? ` ${st('about.privacyContact')}` : ''}`
+  const networkLines = `${st('about.privacy', { product: PRODUCT_NAME, pro: PRO_NAME })}${diagSend ? ` ${st('about.privacySend')}` : ''}${contact ? ` ${st('about.privacyContact')}` : ''} ${st('about.privacyAgentRead')}`
     .split(/(?<=[。])\s*|(?<=\.)\s+/)
     .map((s) => s.trim())
     .filter(Boolean)
