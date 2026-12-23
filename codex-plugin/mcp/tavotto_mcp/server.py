@@ -907,11 +907,29 @@ def _layout_annotate_tools() -> list[dict]:
                 "量不了的子图（unmeasured：冻结快照、没有脚本的素材、打不开）只给外框。"
                 "另回 vector_objects：画布上能改的矢量对象（文字 / 箭头 / 形状 / 路径，含用户手画的）的 id、类型、名字、"
                 "文字、毫米框、是否 Agent 加的、锁定 / 隐藏、所在组，可用 select 筛。"
+                "按叠放次序自下而上分页：回包有 vector_objects_next_offset 就还没读全，带 offset 与 base_revision 接着读。"
                 "用户说的「那条线 / 那根柱子 / 那支箭头」对应不到唯一一个时，**把候选（名字 + 子图）列给用户选，别自己挑**。"
             ),
             "inputSchema": {
                 "type": "object",
-                "properties": _layout_props(("select", _LAYOUT_SELECT)),
+                "properties": _layout_props(
+                    ("select", _LAYOUT_SELECT),
+                    (
+                        "offset",
+                        {
+                            "type": "integer",
+                            "minimum": 0,
+                            "description": "vector_objects 从第几个起（上一页回的 vector_objects_next_offset）。",
+                        },
+                    ),
+                    (
+                        "base_revision",
+                        {
+                            "type": "string",
+                            "description": "offset 大于 0 时必传：第一页回的 base_revision；排版改过会报 layout_changed。",
+                        },
+                    ),
+                ),
                 "required": ["project_path", "layout"],
                 "additionalProperties": False,
             },
@@ -3187,20 +3205,61 @@ def _layout_args(args: dict) -> tuple[str, str, str | None]:
     )
 
 
+def _page_vector_objects(out: dict, offset: int) -> str:
+    """这一页没列全（或本来就是后续页）时补进 `structuredContent` 的键，回那一句话。一次列全的回包不经过这里。
+    同一句也进 `vector_objects_note`：有的宿主只把 `structuredContent` 给模型。"""
+    total, end = out["vector_objects_total"], offset + len(out["vector_objects"])
+    note = f"能改的矢量对象 {total} 个，本页是第 {offset + 1}–{end} 个，"
+    if offset:
+        out["vector_objects_offset"] = offset
+    if end < total:
+        out["vector_objects_next_offset"] = end
+        note += (
+            f"还有 {total - end} 个没给：再调一次 tavotto_layout_scene，其余参数照旧，"
+            f'加 offset={end}、base_revision="{out["base_revision"]}"。'
+        )
+    else:
+        note += "已到末尾。"
+    out["vector_objects_note"] = note
+    return note
+
+
 def _call_layout_scene(args: dict) -> dict:
     bridge.require_layout_annotate()
     project, layout, canvas_id = _layout_args(args)
     select = args.get("select")
     if select is not None and not isinstance(select, dict):
         raise bridge.BridgeError("select 必须是对象", code="bad_arguments")
-    out = bridge.layout_scene(project, layout, canvas_id=canvas_id, select=select)
+    offset = args.get("offset", 0)
+    if type(offset) is not int or offset < 0:
+        raise bridge.BridgeError(
+            "offset 必须是不小于 0 的整数", code="bad_arguments", field="offset"
+        )
+    revision = args.get("base_revision")
+    if revision is not None and (not isinstance(revision, str) or not revision):
+        raise bridge.BridgeError(
+            "base_revision 必须是上一页回的那个字符串", code="bad_arguments", field="base_revision"
+        )
+    if offset and revision is None:
+        raise bridge.BridgeError(
+            "读后续页要带上第一页回的 base_revision（用它发现翻页期间排版被改过）。",
+            code="bad_arguments",
+            missing="base_revision",
+        )
+    out = bridge.layout_scene(
+        project, layout, canvas_id=canvas_id, select=select,
+        offset=offset, base_revision=revision,
+    )  # fmt: skip
     n = len(out.get("panels_by_ref") or {})
     miss = out.get("unmeasured") or {}
     lines = [f"排版「{layout}」：{n} 张子图。"]
     if "vector_objects_total" in out:
         total, shown = out["vector_objects_total"], len(out.get("vector_objects") or [])
-        more = f"（只列了前 {shown} 个，用 select 缩小）" if total > shown else ""
-        lines.append(f"能改的矢量对象 {total} 个{more}。")
+        if (offset or total > shown) and bridge.layout_scene_paged():
+            lines.append(_page_vector_objects(out, offset))
+        else:
+            more = f"（只列了前 {shown} 个，用 select 缩小）" if total > shown else ""
+            lines.append(f"能改的矢量对象 {total} 个{more}。")
     if miss:
         lines.append("量不了（只有外框）：" + "、".join(f"{k}（{v}）" for k, v in miss.items()))
     return {"content": _text(*lines), "structuredContent": out}

@@ -7736,8 +7736,33 @@ def _drawing_status(ds, key) -> dict | None:
     return ds.status(key) if ds is not None else None
 
 
+def _scene_pager():
+    """能翻页读 `vector_objects` 的引擎模块；旧引擎（没有 `SCENE_PAGING`）→ None。"""
+    ve = _optional_engine("vectoredit") if layout_edit_available() else None
+    return ve if getattr(ve, "SCENE_PAGING", False) else None
+
+
+def layout_scene_paged() -> bool:
+    return _scene_pager() is not None
+
+
+def _scene_revision_check(base_revision: str | None, current: str) -> None:
+    if base_revision is not None and base_revision != current:
+        raise BridgeError(
+            "排版在翻页期间被改过，接着翻会漏掉或重复对象：去掉 offset 与 base_revision，从第一页重新读。",
+            code="layout_changed",
+            revision=current,
+        )
+
+
 def layout_scene(
-    target: str, layout: str, *, canvas_id: str | None = None, select: dict | None = None
+    target: str,
+    layout: str,
+    *,
+    canvas_id: str | None = None,
+    select: dict | None = None,
+    offset: int = 0,
+    base_revision: str | None = None,
 ) -> dict:
     la = require_layout_annotate()
     project, registry = _layout_project(target)
@@ -7748,7 +7773,20 @@ def layout_scene(
     ve = _optional_engine("vectoredit") if layout_edit_available() else None
     reader = ve.read_scene if ve is not None and hasattr(ve, "read_scene") else la.read_scene
     kw = {"select": select} if select is not None else {}
+    if offset:
+        # 先问再发：旧引擎不认识 offset，不能悄悄回第一页冒充下一页
+        require_layout_edit()
+        if _scene_pager() is None:
+            raise BridgeError(
+                "这个 Tavotto 版本还不能分页读取矢量对象：去掉 offset，改用 select 缩小范围；升级 Tavotto 后新开会话即可分页。",
+                code=CAPABILITY_MISSING,
+                capability="layout-scene-paging",
+            )
+        kw["offset"] = offset
     try:
+        if base_revision is not None:
+            # 量子图要起 worker，修订号对不上就别量了；读完还要再核一次（量的期间也可能被改）
+            _scene_revision_check(base_revision, la.open_layout(project, layout).revision)
         out = reader(
             project,
             layout,
@@ -7756,8 +7794,20 @@ def layout_scene(
             canvas_id=canvas_id,
             **kw,
         )
+        if base_revision is not None:
+            # 回包里的修订号是量子图之前加载的那一版；量的期间被改过要看读完这一刻的磁盘
+            _scene_revision_check(base_revision, out["base_revision"])
+            _scene_revision_check(base_revision, la.open_layout(project, layout).revision)
     except la.LayoutError as exc:
         raise BridgeError(str(exc.code), code=exc.code, **exc.detail) from exc
+    total = out.get("vector_objects_total", 0)
+    if offset and offset >= total:
+        raise BridgeError(
+            f"offset={offset} 超出范围：符合条件的矢量对象共 {total} 个，offset 要小于这个数。",
+            code="bad_arguments",
+            field="offset",
+            total=total,
+        )
     out["opened_sessions"] = opened
     return out
 
