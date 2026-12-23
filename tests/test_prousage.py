@@ -182,3 +182,16 @@ def test_commit_records_only_batches_with_paid_items(project, got, monkeypatch, 
     )
     assert out["written"] and seen == [mechanism.RETIRED_KINDS]
     assert _features(got, int(paid)) == ([("mechanism_diagram", "done", "none")] if paid else [])
+
+
+@pytest.mark.parametrize("kind", mechanism.RETIRED_KINDS)
+def test_retired_mechanism_items_are_refused_so_nothing_is_recorded(project, got, kind):
+    """隐私说明只写两项（不再提机理图）：撤掉的条目必须真的拒收，这条统计才确实不会发出。"""
+    path = project / "tavottofile" / "组图.json"
+    before = path.read_bytes()
+    ops = [{"op": "add", "items": [{"kind": kind, "name": "m"}]}]
+    base = _base(project)
+    out = ve.commit(project, "组图", ops, measure, base_revision=base, echo_digest_seen="x")
+    assert not out.get("written") and mechanism.RETIRED_HINT in str(out)
+    assert path.read_bytes() == before
+    assert _features(got, 0) == []

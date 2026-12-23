@@ -110,3 +110,115 @@ _FACTS = od.OnDemandTool(
 
 od.register(_LIST)
 od.register(_FACTS)
+
+
+# --------------------------------------------------------------------------- 期刊线索：只把界面的反馈窗填好，从不发送
+def _report_available(context: object) -> bool:
+    from .. import contactsend, journalremote
+
+    if not isinstance(context, od.Context) or context.ui is None or not _available(context):
+        return False
+    cap = contactsend.capability(journal_tips=not journalremote.disabled())
+    return bool(cap.get("enabled") and cap.get("journal_tips"))
+
+
+def _current_rule(jid: str, rule_key: str) -> tuple[str, str] | None:
+    """目录里这一条此刻的 `(出处 id, 现值文字)`；只认本机目录与缓存，不让模型编。"""
+    from .. import journalfacts_fold, journalfacts_remote, journalremote, journals, profiles
+
+    cached = journalfacts_remote.cached_bundle(jid)
+    rule, sid = None, ""
+    if cached is not None:
+        try:
+            rule = journalfacts_fold.fold(cached[1])["rules"].get(rule_key)
+            sid = f"v2:{rule['fact_id']}" if rule and rule.get("fact_id") else ""
+        except Exception:  # noqa: BLE001 —— 折不出来就当没有 v2
+            rule = None
+    if not sid:
+        try:
+            rule = journals.journal_sources(jid, journalremote.agent_catalog()).get(rule_key)
+        except profiles.ProfileError:
+            rule = None
+        sid = str((rule or {}).get("src") or "")
+    if rule is None:
+        return None
+    value = rule.get("mark") or rule.get("value")
+    text = "(unset)" if rule.get("unset") else "" if value is None else value
+    if not isinstance(text, str):
+        text = json.dumps(text, ensure_ascii=False)
+    return sid, " ".join(text.split())[:200]
+
+
+def report_journal_issue(args: dict, ctx: od.Context) -> tuple[bool, str, str]:
+    from .. import contactsend, journalremote, journals, profiles
+
+    def fail(code: str, message: str) -> tuple[bool, str, str]:
+        return False, json.dumps({"code": code, "error": message}, ensure_ascii=False), code
+
+    if ctx.cancelled():
+        return fail("cancelled", "The task was cancelled; nothing was opened.")
+    head = {
+        k: v.replace("\x00", "").strip()
+        for k, v in args.items()
+        if k != "body" and v.replace("\x00", "").strip()
+    }
+    kind, jid = head.get("type"), head.get("journal_id")
+    body = str(args.get("body") or "").replace("\x00", "").strip()[:5000]
+    if kind == "editor" and not body:
+        return fail("bad_arguments", "editor needs the editorial office's words in body.")
+    if jid is not None:
+        try:
+            listed = journals.list_journals(journalremote.agent_catalog())
+        except profiles.ProfileError:
+            listed = []
+        label = next((j["label"] for j in listed if j["journal_id"] == jid), None)
+        if label is None:
+            return fail("journal_unknown", "Unknown journal_id; look it up with list_journals.")
+        head["journal_label"] = label
+    if kind == "wrong":
+        found = _current_rule(str(jid), head.get("rule_key", ""))
+        if found is None:
+            return fail("journal_rule_unknown", "Take rule_key from get_journal_facts.")
+        head["source_id"], head["current"] = found
+    try:
+        clean = contactsend.clean_journal(head, has_attachments=False)
+    except contactsend.ContactError as exc:
+        return fail("bad_arguments", f"Incomplete report ({exc.code}).")
+    for key in ("url", "query", "rule_key"):
+        if key in head and clean.get(key) != head[key]:
+            return fail("bad_arguments", f"{key} is not acceptable (url must be https).")
+    ctx.ui("ai.journal_tip", {"journal": clean, "body": body})
+    return _ok(
+        {
+            "status": "draft_opened",
+            "note": "The feedback window is open with this draft. Nothing is sent until the user submits it.",
+        }
+    )
+
+
+def _strings(*names: str) -> dict:
+    return {n: {"type": "string"} for n in names}
+
+
+od.register(
+    od.OnDemandTool(
+        key=f"{C.BUILTIN}:figure_edit:report_journal_issue",
+        description="Open the app's journal feedback window with a draft about a wrong / missing journal requirement "
+        "(editor = the editorial office told the user). Sends nothing; the user checks and submits.",
+        schema={
+            "type": "object",
+            "properties": {
+                "type": {"type": "string", "enum": ["wrong", "missing", "editor"]},
+                "issue": {
+                    "type": "string",
+                    "enum": ["wrong_value", "updated", "link_broken", "other"],
+                },
+                **_strings("journal_id", "rule_key", "url", "body", "query"),
+            },
+            "required": ["type"],
+        },
+        run=report_journal_issue,
+        available=_report_available,
+        needs_context=True,
+    )
+)

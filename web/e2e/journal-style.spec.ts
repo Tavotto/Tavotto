@@ -11,7 +11,10 @@ import { expect, test, waitForDocumentReady } from './fixtures'
  */
 const FIXTURE = JSON.parse(
   readFileSync(path.resolve(import.meta.dirname, '..', '..', 'tests', 'golden', 'journal_vectors.json'), 'utf8'),
-).catalog as unknown
+).catalog as { journals: Record<string, { rules: Record<string, unknown> }> }
+// 只考字号：夹具期刊还要求 Arial，装了 Arial 的机器（Windows / macOS）会因此新建一套字体样式，没装的（Linux）不会——
+// 去掉这条要求，结果就不看机器装了什么字体
+delete FIXTURE.journals['fx-zeta'].rules['font_family.latin_accepted']
 
 test.beforeEach(async ({ page }) => {
   await page.addInitScript((catalog) => {
@@ -53,9 +56,9 @@ test(
 
     await row.locator('[data-style-journal-adjust]').click()
     await expect(row).toHaveCount(0, { timeout: 30_000 })
-    // 跟随的是一份新样式（名字就是期刊名）：画布档顶上的「这张画布跟随〔样式〕」选择器写着它（ADR 0081 §十四）
+    // 这张图只有字号不合规：逐处改图上的值，不新建样式、画布仍不跟随任何样式（ADR 0155 §12 的 2026-12-22 修订）
     await page.locator('[data-style-scope-switch] [role="radio"][data-value="canvas"]').click()
-    await expect(page.locator('[data-style-apply] [role="combobox"]')).toContainText('Fixture Zeta')
+    await expect(page.locator('[data-style-apply] [role="combobox"]')).toContainText(/未跟随样式|No style followed/)
 
     await page.keyboard.press('ControlOrMeta+z')
     await expect(row).toBeVisible({ timeout: 30_000 })

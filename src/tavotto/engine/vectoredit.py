@@ -13,6 +13,7 @@
 * `{"op": "move", "id", "by_mm": [dx, dy]}`，或 `{"op": "move", "id", "to": 位置, "attach": 方位点 | "from" | "to"}`：
   位置写法与 0208 相同（锚点 + 偏移，数据点从导出实测）；箭头的 `attach: "to"` = 把箭头尖对到那里（整支平移，不改形）；
 * `{"op": "delete", "id"}`；
+* `{"op": "resize", "id" | "ids", "scale"}` 或 `{…, "w"?, "h"?}`，可带 `"keep": 方位点`（缺省 center）：改大小时那个点在页面上不动；
 * 第 2 期「排」（与前端同一语义，见各函数注释）：`align`（对齐到选区 / 关键对象 / 子图 / 页面，按看得见的框）、`distribute`
   （等间距 / 按间距排）、`order`（前后层级）、`group` / `ungroup`（编组一层）、`rotate`（设绝对角度，绕框中心）。
 * 第 3 期「几何」（内核是前端同一份 vecops.wasm，经 `engine/vecops.py`；语义在 `engine/vectorgeom.py`，照 `lib/pathfinder.ts`）：
@@ -181,11 +182,12 @@ def _new_object_error(e: dict, to_check: list, i: int) -> "EditError":
 #: （`engine/vectorplan.py`）都从这里取，加 / 改操作只改这里与 `apply_ops`。
 OPS_DOC = (
     "补丁：一列操作，按顺序执行，服务端重算（不收算好的坐标）。每条 {op, …}："
-    "set {id, set: {字段: 值}}（描边、填充、线宽 strokePt、颜色 color、线型 dash（solid / dashed / dotted / longdash / dashdot / longdashdot；「改成虚线」写 dashed）、"
+    "set {id, set: {字段: 值}}（多个对象改成同样的值写 ids: [id, …] 代替 id，一条就够；描边、填充、线宽 strokePt、颜色 color、线型 dash（solid / dashed / dotted / longdash / dashdot / longdashdot；「改成虚线」写 dashed）、"
     "自定义虚线 dashPattern（数组，如 [4, 2]）、字号、文字、x/y/w/h、rotationDeg、name、locked、hidden；字段名用驼峰，与场景 style 里的一致）；"
-    "move {id, by_mm: [dx, dy]} 或 {id, to: 位置（同标注的锚点写法）, attach: 方位点 | from | to}（锚在它上面的箭头、连接线、标签会自动重新对准，不用另写 move）；delete {id}；"
+    "move {id 或 ids, by_mm: [dx, dy]} 或 {id, to: 位置（同标注的锚点写法）, attach: 方位点 | from | to}（锚在它上面的箭头、连接线、标签会自动重新对准，不用另写 move）；delete {id 或 ids}；"
+    "resize {id 或 ids, scale: 倍数} 或 {id 或 ids, w?, h?}（毫米；形状 / 箭头 / 路径放大缩小，中心不动，不用自己算 x / y；要让某一边或角不动另写 keep: 方位点，如 s = 底边不动；锚在它上面的箭头、标签自动跟着；文字的大小用 set 的 sizePt）；"
     'align {ids, mode: left/hcenter/right/top/vcenter/bottom, to?: "selection" | "page" | {key: id} | {panel: P1}}；'
-    "distribute {ids, axis: h/v, gap_mm?}；order {id, to: front/back/forward/backward}；group {ids, name?}；"
+    "distribute {ids, axis: h/v, gap_mm?}；order {id, to: front/back/forward/backward, alone?: true}（对象在组 / 示意图里时默认整组一起动；alone: true = 只动它自己、不越出它所在的组），或 {id, to: {above | below: 另一个对象的 id}}（只动它自己，放到那个对象的紧上面 / 紧下面；「放到 X 前面」写 above）；group {ids, name?}；"
     "ungroup {group}；rotate {id, deg}；pathfinder {ids, mode: unite/minus_front/minus_back/intersect/exclude/divide/"
     "trim/merge/crop}；offset {id, delta_mm, join?: miter/round/bevel}；outline_stroke {id}；simplify {id, tolerance_pt?}；"
     "convert_to_path {ids}（形状 / 箭头换成同 id 的路径）。布尔 / 偏移收路径与封闭形状，轮廓化另收直线 / 箭头，简化只收 path。"
@@ -504,6 +506,11 @@ def _canonical_field(o: dict, field: str) -> str:
         head, *rest = field.split("_")
         alt = head + "".join(w[:1].upper() + w[1:] for w in rest)
     return alt if alt is not None and _spec_for(o, alt) is not None else field
+
+
+def has_field(o: dict, field: object) -> bool:
+    """这个对象能不能用 `set` 写这一项（认别名写法）。"""
+    return isinstance(field, str) and _spec_for(o, _canonical_field(o, field)) is not None
 
 
 def _point_of(o: dict, attach: str) -> tuple[float, float]:
@@ -839,17 +846,66 @@ def _op_distribute(s: _State, i: int, op: dict) -> None:
     s.echo.append(f"{aw}等间距分布 {len(ordered)} 个对象（间距 {gap:.1f} mm，{kn} 方向两端不动）")
 
 
+def _order_alone(s: _State, i: int, o: dict, to: object, live: list[dict]) -> tuple[list, str]:
+    """只动这一个对象（图层面板里拖一行，`actions.reorderObject`）→ `(新顺序, 复述)`。
+
+    `to` 是 `{above | below: id}`：放到那个对象的紧上面 / 紧下面；是四个词之一：在它最内层的组里动，不越出这个组的其他成员。
+    组里有示意图外框时最低只到外框线之上——框可能涂了底，再往下就被盖住、看不见了。"""
+    rest = [m for m in live if m is not o]
+    if isinstance(to, dict):
+        where, ref = next(iter(to.items())) if len(to) == 1 else (None, None)
+        if where not in ("above", "below") or not isinstance(ref, str) or ref == o["id"]:
+            raise EditError("bad_op", i, "to")
+        at = next((n for n, m in enumerate(rest) if m.get("id") == ref), None)
+        if at is None:
+            raise EditError("unknown_object", i, "to")
+        rest.insert(at + (where == "above"), o)
+        side = "上面" if where == "above" else "下面"
+        return rest, f"把 {_label(o)} 放到 {_label(s.out[s.index[ref]])} 的{side}"
+    path = _gpath(o)
+    mates = [n for n, m in enumerate(rest) if not path or path[-1] in _gpath(m)]
+    said = f"{'在组内' if path else ''}把 {_label(o)} {_ORDER_WORDS[to]}"
+    floors = {f["id"] for f in _frame_outlines(rest)} if path else set()
+    if not mates or o["id"] in {f["id"] for f in _frame_outlines([o])}:
+        return live, said
+    # `slot` = 插到 rest 里第几个之前；at = 它现在的位置
+    at = next(n for n, m in enumerate(live) if m is o)
+    low = max((n + 1 for n in mates if rest[n].get("id") in floors), default=mates[0])
+    if to == "front":
+        slot = mates[-1] + 1
+    elif to == "back":
+        slot = low
+    elif to == "forward":
+        slot = next((n + 1 for n in mates if n >= at), at)
+    else:
+        slot = max(next((n for n in reversed(mates) if n < at), at), min(low, at))
+    rest.insert(slot, o)
+    return rest, said
+
+
 def _op_order(s: _State, i: int, op: dict, o: dict) -> None:
-    """`actions.changeZOrder`：选中成组对象 = 整组一起动（组内非矢量成员也跟着，但不算「改了」）。"""
-    if set(op) - {"op", "id", "to"}:
+    """`actions.changeZOrder`：选中成组对象 = 整组一起动（组内非矢量成员也跟着，但不算「改了」）。
+    `alone: true` 或 `to: {above | below: id}` = 只动这一个（`_order_alone`）。"""
+    if set(op) - {"op", "id", "to", "alone"} or not isinstance(op.get("alone", False), bool):
         raise EditError("bad_op", i)
     to = op.get("to")
-    if to not in _ORDER_WORDS:
+    if not isinstance(to, dict) and (not isinstance(to, str) or to not in _ORDER_WORDS):
         raise EditError("bad_op", i, "to")
-    members = _pick(s, i, [o["id"]], "id", strict=False)
-    ids = {m["id"] for m in members}
     live = s.live()
     before = {m["id"]: n for n, m in enumerate(live)}
+    if op.get("alone") or isinstance(to, dict):
+        new, said = _order_alone(s, i, o, to, live)
+        s.set_order(new)
+        after = next(n for n, m in enumerate(new) if m is o)
+        if after != before[o["id"]]:  # 被它让位的那些不算「改了」
+            s.changes.append(
+                {"id": o["id"], "field": "z", "before": before[o["id"]], "after": after}
+            )
+            s.touched.add(o["id"])
+        s.echo.append(said)
+        return
+    members = _pick(s, i, [o["id"]], "id", strict=False)
+    ids = {m["id"] for m in members}
     picked = [m for m in live if m["id"] in ids]
     rest = [m for m in live if m["id"] not in ids]
     if to == "front":
@@ -989,6 +1045,42 @@ def _op_ungroup(s: _State, i: int, op: dict) -> None:
                 s.set_path(o, p[:-1])
     s.ungrouped.add(gid)
     s.echo.append(f"取消编组 {gid}（{len(members)} 个对象升到上一层）")
+
+
+def _op_resize(s: _State, i: int, op: dict, o: dict) -> None:
+    """放大 / 缩小而 `keep` 那个方位点（缺省中心）在页面上不动；转过的对象按画出来的位置算（`_point_of`）。
+    文字的框不决定字的大小，改字号走 `set sizePt`。"""
+    if set(op) - {"op", "id", "scale", "w", "h", "keep"} or ("scale" in op) == bool(
+        {"w", "h"} & set(op)
+    ):
+        raise EditError("bad_op", i)
+    if o.get("type") == "text":
+        raise EditError("bad_field", i, "text")
+    keep = op.get("keep", "center")
+    if not isinstance(keep, str) or keep not in vectorscene.POINTS:
+        raise EditError("bad_op", i, "keep")
+    scale = op.get("scale")
+    if "scale" in op and (not agentobjects._is_num(scale) or scale <= 0):  # noqa: SLF001
+        raise EditError("bad_value", i, "scale")
+    was = _point_of(o, keep)
+    for k in ("w", "h"):
+        if scale is None and k not in op:
+            continue
+        v = op[k] if scale is None else round(float(o.get(k, 0)) * scale, _NDIGITS)
+        err = agentobjects._check_value(  # noqa: SLF001
+            agentobjects.table()["common"][k], v, s.budgets
+        )
+        if err is not None:
+            raise EditError("out_of_range" if err == "out_of_range" else "bad_value", i, k)
+        s.set_field(o, k, v)
+    now = _point_of(o, keep)
+    s.shift(o, was[0] - now[0], was[1] - now[1], i)
+    size = (
+        f"{'放大' if scale > 1 else '缩小'}到 {scale:g} 倍"
+        if scale is not None
+        else "、".join(f"{w}改成 {op[k]:g} mm" for k, w in (("w", "宽"), ("h", "高")) if k in op)
+    )
+    s.echo.append(f"{_label(o)}：{size}，{'中心' if keep == 'center' else keep + ' 点'}不动")
 
 
 def _op_rotate(s: _State, i: int, op: dict, o: dict) -> None:
@@ -2495,6 +2587,7 @@ _OPS = (
     "set",
     "set_tokens",
     "move",
+    "resize",
     "delete",
     "align",
     "distribute",
@@ -2526,24 +2619,34 @@ _OPS = (
 _PLACING_FIELDS = frozenset(anchorfollow.GEOMETRY)
 
 
-def _placed_ids(ops: list) -> set[str]:
+def _one_spot(o: dict) -> bool:
+    """只有一个落点的对象（文字、形状）：只改它的宽高不算「放好」，目标动了照样跟。"""
+    return o.get("type") in ("text", "shape")
+
+
+def _placed_ids(ops: list, objects: list) -> set[str]:
     """这一批里点名放好 / 改过形状的对象：引线跟随不碰它们（同一批里把目标和箭头各挪一次的写法，不会挪两次）。"""
+    spots = {o.get("id") for o in objects if isinstance(o, dict) and _one_spot(o)}
     out: set[str] = set()
     for op in ops:
         if not isinstance(op, dict):
             continue
         kind, fields = op.get("op"), op.get("set")
         if (
-            kind in ("move", "rotate")
+            kind in ("move", "rotate", "resize")
             or kind in _ANCHOR_OPS
             or (kind == "set" and isinstance(fields, dict) and _PLACING_FIELDS & set(fields))
         ):
             ids = op.get("ids")
-            out |= {
+            named = {
                 v
                 for v in [op.get("id"), *(ids if isinstance(ids, list) else [])]
                 if isinstance(v, str)
             }
+            sized = kind == "resize" or (
+                kind == "set" and not (_PLACING_FIELDS & set(fields)) - {"w", "h"}
+            )
+            out |= named - spots if sized else named
     return out
 
 
@@ -2559,6 +2662,14 @@ def _follow_anchors(s: _State, before: list[dict], placed: set[str]) -> None:
     }
     if not own:
         return
+    # 只改了宽高的标签 / 形状：位置还没人定，照样跟目标
+    own -= {
+        oid
+        for oid in own
+        if oid not in placed
+        and _one_spot(o := s.out[s.index[oid]])
+        and all(o.get(k) == was[oid].get(k) for k in anchorfollow.GEOMETRY if k not in ("w", "h"))
+    }
     step = {c["id"]: c["op"] for c in s.changes if "op" in c and c.get("field") in _PLACING_FIELDS}
     last = max(step.values(), default=0)
     for oid, fields in anchorfollow.follow(before, live, own=own, fixed=placed).items():
@@ -2573,6 +2684,54 @@ def _follow_anchors(s: _State, before: list[dict], placed: set[str]) -> None:
         for c in s.changes[n:]:
             c["op"] = moved_by
         s.echo.append(f"{_label(o)}：随所指的对象重新对准")
+
+
+#: 一条可以点名多个对象（`ids` 代替 `id`）的操作：逐个对象各做一遍，仍算同一步
+_MANY_OPS = ("set", "move", "resize", "delete")
+#: 一条操作改了这么多个对象、说法又完全一样时，复述合成一句
+_ECHO_MERGE_FROM = 4
+
+
+def _resizes(op: object) -> bool:
+    return isinstance(op, dict) and op.get("op") == "resize"
+
+
+def _per_object(s: _State, i: int, op: dict) -> list[dict]:
+    """`{op, ids: […]}` → 每个对象一条 `{op, id}`；没写 `ids` 的原样一条。`move` 到一个位置（`to`）只对单个对象有意义，不收 `ids`。"""
+    if "ids" not in op:
+        return [op]
+    ids = op["ids"]
+    if (
+        "id" in op
+        or "to" in op
+        or not isinstance(ids, list)
+        or not ids
+        or not all(isinstance(v, str) for v in ids)
+        or len(set(ids)) != len(ids)
+    ):
+        raise EditError("bad_op", i, "ids")
+    for v in ids:
+        if v not in s.index or v in s.deleted:
+            raise EditError("unknown_object", i, "ids")
+    rest = {k: v for k, v in op.items() if k != "ids"}
+    return [{**rest, "id": v} for v in ids]
+
+
+def _merge_echo(lines: list[str], labels: list[str]) -> list[str]:
+    """一条操作改了许多对象：说法相同的合成「甲、乙、丙 等 N 个对象：…」，不同的各说各的。"""
+    if len(lines) < _ECHO_MERGE_FROM:
+        return lines
+    said: dict[tuple[str, str], list[str]] = {}
+    for line in lines:
+        name = max((x for x in labels if x in line), key=len, default="")
+        head, _, tail = line.partition(name) if name else (line, "", "")
+        said.setdefault((head, tail), []).append(name)
+    return [
+        f"{head}{'、'.join(names[:3])}"
+        + (f" 等 {len(names)} 个对象" if len(names) > 3 else "")
+        + tail
+        for (head, tail), names in said.items()
+    ]
 
 
 def apply_ops(
@@ -2603,12 +2762,34 @@ def apply_ops(
             c["op"] = op_index
         tagged = len(changes)
 
-    placed = _placed_ids(ops)
+    placed = _placed_ids(ops, objects)
     since = [dict(o) for o in s.out if isinstance(o, dict)]
 
-    for i, op in enumerate(ops):
-        if i:
-            tag(i - 1)
+    def settle() -> None:
+        """引线跟随分段：到此为止的改动先跟完，后面的从这一刻的样子算起。"""
+        nonlocal tagged, since
+        _follow_anchors(s, since, placed)
+        tagged = len(changes)
+        since = [dict(o) for o in s.live()]
+
+    def steps():
+        """`(第几步, 操作)`：点名多个对象的一条拆成每个对象一条，下标不变（桌面按步取消时整条一起取消）。"""
+        for k, whole in enumerate(ops):
+            if k:
+                tag(k - 1)
+                # 改大小会连位置一起改：同一批里目标的移动要先 / 后各自跟完，否则标签被当成「自己放好了」而漏跟
+                if _resizes(whole) or _resizes(ops[k - 1]):
+                    settle()
+            if not (isinstance(whole, dict) and whole.get("op") in _MANY_OPS and "ids" in whole):
+                yield k, whole
+                continue
+            said, parts = len(echo), _per_object(s, k, whole)
+            labels = [_label(s.out[s.index[p["id"]]]) for p in parts]
+            for part in parts:
+                yield k, part
+            echo[said:] = _merge_echo(echo[said:], labels)
+
+    for i, op in steps():
         if not isinstance(op, dict) or op.get("op") not in _OPS:
             raise EditError("bad_op", i)
         if (
@@ -2618,8 +2799,7 @@ def apply_ops(
             continue
         if op["op"] == "add":
             # 新加的引线按目标此刻的位置画，之后再动目标也要跟：以 `add` 为界分段算
-            _follow_anchors(s, since, placed)
-            tagged = len(changes)
+            settle()
             _op_add(s, i, op)
             since = [dict(o) for o in s.live()]
             continue
@@ -2657,6 +2837,9 @@ def apply_ops(
             continue
         if op["op"] == "rotate":
             _op_rotate(s, i, op, o)
+            continue
+        if op["op"] == "resize":
+            _op_resize(s, i, op, o)
             continue
         if op["op"] in ("offset", "outline_stroke", "simplify"):
             {"offset": _op_offset, "outline_stroke": _op_outline_stroke, "simplify": _op_simplify}[

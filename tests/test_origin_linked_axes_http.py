@@ -451,6 +451,7 @@ def test_origin_overview_span_moves_and_resizes_with_native_colours(project):
     "project_name, graph_page, archived",
     [
         ("2Ys_StackedCol", "Graph3", False),
+        ("BeAf2Ys", "Graph1", False),
         ("2Ys_StackedCol", "Graph3", True),
     ],
 )
@@ -582,6 +583,7 @@ def test_independent_right_tick_pens_roundtrip(
     "sample, page, has_stored_ink",
     [
         ("XOffsetSym", "Graph3", True),
+        ("BoxStyle", "Graph1", False),
         ("gStackedCol", "Graph2", True),
     ],
 )
@@ -697,7 +699,7 @@ def test_cartesian_tick_colours_keep_axis_links_and_native_pens(
 
 @pytest.mark.parametrize(
     "project_name, page, inherited",
-    [("2Ys_StackedCol", "Graph3", "#404040")],
+    [("2Ys_StackedCol", "Graph3", "#404040"), ("BeAf2Ys", "Graph1", "#000000")],
 )
 def test_independent_tick_colours_follow_their_axes_until_edited(
     project, project_name, page, inherited
@@ -804,3 +806,245 @@ def test_independent_tick_colours_follow_their_axes_until_edited(
         current = body(file_id, panel)
         cold = render(current)
         assert colors(cold) == expected_colors
+
+
+@pytest.mark.parametrize("archived", [False, True])
+def test_named_origin_tick_keeps_its_position_through_edits_zoom_and_native_reopen(
+    project, monkeypatch, archived
+):
+
+    client, _ = project
+    source = Path(__file__).parent / "fixtures/origin/originlab/BoxHist.opju"
+
+    upload = partial(import_origin_page, client, "BoxHist.opju")
+
+    with monkeypatch.context() as old:
+        if archived:
+            # Before literal named ticks were understood, this display packet
+            # hid the following pens and the absent worksheet X kept its token.
+            parse = originaxisstyle._tick_display_end
+            old.setattr(
+                originaxisstyle,
+                "_tick_display_end",
+                lambda bits, data, pos, version: (
+                    None if data[pos] else parse(bits, data, pos, version)
+                ),
+            )
+            import_page = originchart.import_selected_page
+
+            def archived_page(*args, **kwargs):
+                svg, state, patches, omissions = import_page(*args, **kwargs)
+                state["model"]["axes"][0]["ylabel"] = "%(?X)"
+                return svg, state, patches, omissions
+
+            old.setattr(originchart, "import_selected_page", archived_page)
+        asset, page = upload(source.read_bytes())
+
+    chart = page["chart"]
+    axis = chart["model"]["axes"][0]
+    patches = [*page["overrides"], dict(gid="axes_0.lines_2", prop="color", value="#9944CC")]
+
+    def save(hot):
+        return post_origin_copy(client, asset, page, chart=chart, patches=patches, render=hot)
+
+    if archived:
+        assert "named_ticks" not in axis and axis["ylabel"] == "%(?X)"
+        response = save(_render(client, chart, patches, file=asset))
+        assert response.status_code == 409, response.get_json()
+        upgrade = response.get_json()
+        assert upgrade["code"] == "origin_copy_axis_layout"
+        axis.update(upgrade["params"]["axes"][axis["id"]])
+    else:
+        assert page["omissions"] == []
+    assert axis["ylabel"] == "% (?X)"
+    assert axis["named_ticks"] == {"x": [{"value": 5019, "label": "5019"}]}
+    patches.extend(
+        dict(gid=gid, prop=prop, value=value)
+        for gid, prop, value in (
+            ("axes_0.xticks", "visible", True),
+            ("axes_0", "ticks_bottom", True),
+            ("axes_0.xticks", "width", 3),
+            ("axes_0.xticks", "major_step", 500),
+        )
+    )
+    opened = _render(client, chart, patches, file=asset)
+    gid = next(
+        e["gid"]
+        for e in opened["manifest"]["elements"]
+        if e["gid"].startswith("axes_0.xticklabels_") and _values(e)["text"] == "5019"
+    )
+    # Change the regular tick count twice after selecting the special tick.
+    patches.extend(
+        [
+            dict(gid=gid, prop="text", value="Peak μ"),
+            dict(gid="axes_0", prop="xlim", value=[4000, 5350]),
+            dict(gid="axes_0.xticks", prop="major_step", value=1000),
+        ]
+    )
+    hot = _render(client, chart, patches, file=asset)
+    assert _values(_element(hot, gid))["text"] == "Peak μ"
+    response = save(hot)
+    assert response.status_code == 201, response.get_json()
+    out = response.get_json()
+    cold_file, cold = upload(read_origin_copy(out))
+    reopened = cold["chart"]["model"]["axes"][0]
+    assert reopened["named_ticks"] == {"x": [{"value": 5019, "label": "Peak μ"}]}
+    assert reopened["xlim"] == [4000, 5350]
+    assert reopened["tick_marks"]["x_major"]["width"] == 3
+    assert reopened["ylabel"] == "% (?X)"
+    replay = _render(client, cold["chart"], cold["overrides"], file=cold_file)
+    assert _values(_element(replay, gid))["text"] == "Peak μ"
+    assert _values(_element(replay, "axes_0.lines_2"))["color"].lower() == "#9944cc"
+
+
+@pytest.mark.parametrize("supported", [True, False])
+def test_exchanged_title_preview_uses_the_edited_layout_and_preserves_the_linked_token(
+    project, supported
+):
+
+    client, _ = project
+    raw = (Path(__file__).parent / "fixtures/origin/originlab/BoxHist.opju").read_bytes()
+
+    upload = partial(import_origin_page, client, "Titles.opju")
+
+    if not supported:
+        fields = {}
+        originchart.import_page(
+            raw, {"tavotto": "t", "numpy": "n", "matplotlib": "m"}, fields=fields
+        )
+        (start, end), _, _ = fields["axes_0.xlabel", "fontsize"]
+        size, pos = opju.varint(raw, start + 1)
+        packet = bytearray(raw[pos : pos + size])
+        originwrite._replace_sparse(packet, 8, b"\x7f", allow_resize=True, prefix_size=2)
+        replacement = b"\x80" + opju.encode_varint(len(packet)) + packet + raw[pos + size : end]
+        raw = originwrite._assemble(raw, {(start, end): replacement})
+    asset, original = upload(raw)
+    assert not original["omissions"]
+    edits = original["overrides"] + [
+        dict(gid="axes_0.xlabel", prop="visible", value=True),
+        dict(gid="axes_0.ylabel", prop="visible", value=True),
+        dict(gid="axes_0.xlabel", prop="text", value="Observations"),
+    ]
+    chart = original["chart"]
+    hot = _render(client, chart, edits, file=asset)
+    result = post_origin_copy(client, asset, original, chart=chart, patches=edits, render=hot)
+    assert result.status_code == 201, result.get_json()
+    output = result.get_json()
+    assert output["preview"] == ("updated_with_secondary" if supported else "retained")
+    candidate = read_origin_copy(output)
+    _, after = upload(candidate)
+    axis = after["chart"]["model"]["axes"][0]
+    assert axis["xlabel"] == "Observations" and axis["ylabel"] == "% (?X)"
+    assert after["omissions"] == ([] if supported else ["axis_format"])
+
+    def thumbnails(contents):
+        return [contents[a:z] for a, z in opju.preview_directory(contents)[2]]
+
+    assert (thumbnails(raw) != thumbnails(candidate)) == supported
+
+    def ylabel_record(contents):
+        fields = {}
+        originchart.import_page(contents, chart["model"]["engine"], fields=fields)
+        span, _, encoding = fields["axes_0.ylabel", "text"]
+        assert encoding == "linked_text"
+        return contents[slice(*span)]
+
+    assert ylabel_record(raw) == ylabel_record(candidate)
+
+
+@pytest.mark.parametrize("archived", [False, True])
+def test_exchanged_axis_titles_reopen_with_their_alignment_and_native_drag_offsets(
+    project, monkeypatch, archived
+):
+    client, root = project
+    raw = (Path(__file__).parent / "fixtures/origin/originlab/BoxHist.opju").read_bytes()
+
+    def upload(name, data):
+        return import_origin_page(client, f"{name}.opju", data)
+
+    with monkeypatch.context() as previous:
+        if archived:
+            render = m._origin_render
+            previous.setattr(
+                m, "_origin_render", lambda *a, **kw: render(*a, **kw, native_title_alignment=False)
+            )
+        asset, page = upload("Titles", raw)
+    chart = page["chart"]
+    axis = chart["model"]["axes"][0]
+    edits = [*page["overrides"], dict(gid="axes_0.lines_2", prop="color", value="#675393")]
+
+    def save():
+        state = _render(client, chart, edits, file=asset)
+        response = post_origin_copy(client, asset, page, chart=chart, patches=edits, render=state)
+        return response, state
+
+    if archived:
+        assert "alignment" not in axis["xlabel_tick_clearance"] and "left_ylabel_layout" not in axis
+        response, _ = save()
+        assert response.status_code == 409, response.get_json()
+        assert response.get_json()["code"] == "origin_copy_axis_layout"
+        assert not list(root.rglob("*-edited.opju"))
+        axis.update(response.get_json()["params"]["axes"][axis["id"]])
+
+    for field in ("xlabel_tick_clearance", "left_ylabel_layout"):
+        assert axis[field]["alignment"] == {"ha": "left", "va": "top"}
+    edits.extend(
+        dict(gid=gid, prop=k, value=v)
+        for gid, k, v in (
+            ("axes_0.xlabel", "visible", True),
+            ("axes_0.ylabel", "visible", True),
+            ("axes_0.xlabel", "text", "Observations"),
+            ("axes_0.xticks", "visible", True),
+            ("axes_0", "ticks_bottom", True),
+        )
+    )
+    view = _render(client, chart, edits, file=asset)
+
+    def title(svg, gid):
+        el = ET.fromstring(svg).find(f".//*[@id='{gid}']/{NS}text")
+        assert el is not None
+        return [float(el.attrib[key]) for key in ("x", "y")]
+
+    # Text baseline starts in the official Viewer EMF at 600 dpi.
+    assert title(view["svg"], "axes_0.xlabel") == pytest.approx([301.68, 597.72], abs=0.8)
+    assert title(view["svg"], "axes_0.ylabel") == pytest.approx([33, 318.96], abs=0.8)
+    edits.extend(
+        dict(gid=gid, prop=k, value=v)
+        for gid, k, v in (
+            ("axes_0.xlabel", "ha", "right"),
+            ("axes_0.xlabel", "va", "bottom"),
+            ("axes_0.ylabel", "ha", "center"),
+            ("axes_0.ylabel", "va", "center"),
+            ("axes_0.xlabel", "fontsize", 18),
+            ("axes_0.ylabel", "fontsize", 16),
+            ("axes_0.xlabel", "pos_frac", [0.52, 0.91]),
+            ("axes_0.ylabel", "pos_frac", [0.12, 0.53]),
+        )
+    )
+    response, _ = save()
+    assert response.status_code == 409, response.get_json()
+    error = response.get_json()
+    assert error["code"] == "origin_copy_title_position"
+    snapped = error["params"]["patches"]
+    assert {p["gid"] for p in snapped} == {"axes_0.xlabel", "axes_0.ylabel"}
+    assert not list(root.rglob("*-edited.opju"))
+    edits.extend(snapped)
+    response, hot = save()
+    assert response.status_code == 201, response.get_json()
+    out = response.get_json()
+    assert out["preview"] == "updated_with_secondary"
+    cold_asset, cold = upload("Reopen", read_origin_copy(out))
+    assert not cold["omissions"]
+    model = cold["chart"]["model"]
+    assert model["dataset"] == chart["model"]["dataset"]
+    for field, align in (
+        ("xlabel_tick_clearance", {"ha": "right", "va": "bottom"}),
+        ("left_ylabel_layout", {"ha": "center", "va": "center"}),
+    ):
+        policy = model["axes"][0][field]
+        assert policy["alignment"] == align
+        assert all(policy["offset_pt"])
+    restored = _render(client, cold["chart"], cold["overrides"], file=cold_asset)
+    for gid in ("axes_0.xlabel", "axes_0.ylabel"):
+        assert title(hot["svg"], gid) == title(restored["svg"], gid)
+    assert _values(_element(restored, "axes_0.lines_2"))["color"].lower() == "#675393"

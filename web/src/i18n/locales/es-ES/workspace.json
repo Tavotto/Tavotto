@@ -1104,7 +1104,7 @@
     "journalMismatch": "Ajustes posibles según el registro de {{journal}}: {{count}}",
     "journalAdjust": "Ajustar según el registro",
     "journalAnnotation": "Texto del lienzo",
-    "journalAdjusted": "Se ajustó el estilo según el registro de {{journal}}. Puede deshacer este cambio.",
+    "journalAdjusted": "Se ajustó según el registro de {{journal}}. Puede deshacer este cambio.",
     "journalRetry": "Volver a intentarlo",
     "journalProp": {
       "fontsize": "tamaño",
@@ -2086,6 +2086,8 @@
       }
     },
     "aiFix": {
+      "envClearTitle": "¿Borrar las variables de entorno de los scripts de este proyecto? Se aplica a todas las ejecuciones posteriores y se puede deshacer.",
+      "envTitle": "¿Definir variables de entorno para los scripts de este proyecto? Se aplican a todas las ejecuciones posteriores y se puede deshacer.",
       "taskTitle": "Corrección con IA",
       "round": "Ronda {{n}}",
       "steps": {
