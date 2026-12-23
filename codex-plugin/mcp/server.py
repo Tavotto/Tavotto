@@ -1416,6 +1416,7 @@ NORMAL_TOOLS = (
     "tavotto_project",
     "tavotto_convert",
     "tavotto_data_prepare",
+    "tavotto_palette",
 )
 
 

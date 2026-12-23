@@ -26,7 +26,7 @@ import {
   type ColorKeyTable,
   type Reconciled,
 } from '@/lib/palette/colorKeys'
-import { planPalette } from '@/lib/palette/plan'
+import { mergeOwned, planPalette } from '@/lib/palette/plan'
 import { initialScheme } from '@/lib/palette/rank'
 import { ownedLive, releaseOwned } from '@/lib/styleOwned'
 import type { FigureDocument, PanelObject } from '@/types/document'
@@ -87,7 +87,9 @@ export interface PaletteApplyResult {
  */
 function planTable(doc: FigureDocument, edit: (t: ColorKeyTable) => ColorKeyTable) {
   const state = canvasPaletteState(doc)
-  const table = edit(state.table)
+  const edited = edit(state.table)
+  // 插件在没建表时写的那几格（`paletteOwned`）也是配色写的：只在写入计划里认，不让界面把画布当成选过方案
+  const table = { ...edited, owned: mergeOwned(edited.owned, doc.paletteOwned) }
   const palette: CatalogPalette | null = paletteById(table.scheme)
   if (!palette) return null
   // 编辑后的表重新对一遍组（合并 / 中性改了槽，组的颜色跟着变）
@@ -134,6 +136,7 @@ function commitTable(label: UiMessage, edit: (t: ColorKeyTable) => ColorKeyTable
       if (o?.type === 'panel') releaseOwned(d, o, keys)
     }
     d.colorKeys = { ...rec.table, owned: plan.owned }
+    delete d.paletteOwned
   })
   for (const { panel } of plan.panels) {
     const next = useDocumentStore.getState().doc.objects.find((x) => x.id === panel.id)
