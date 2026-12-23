@@ -603,6 +603,18 @@
       "split": "依檔案 +「{{column}}」分組",
       "by_file": "僅依檔案分組"
     },
+    "gallery": {
+      "browse": "瀏覽圖庫",
+      "title": "圖庫",
+      "useMine": "使用我的資料",
+      "back": "返回",
+      "sample": "範例資料",
+      "blandAltman": {
+        "title": "Bland-Altman 圖",
+        "why": "圓點為每對測量的差值，橫線為表中提供的偏差與一致性界限。"
+      },
+      "notFit": "這張表不適合畫成「{{name}}」，已顯示建議的畫法。"
+    },
     "candidate": {
       "points_mean": {
         "title": "資料點 + 平均值",

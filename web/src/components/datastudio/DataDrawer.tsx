@@ -5,7 +5,7 @@ import { DataAiChoice } from './DataAiChoice'
 import { requestConnectAi } from '@/store/connectAiStore'
 import { useCapsWatch } from '@/components/settings/connectAi/useCapsWatch'
 import { ICON_SIZE } from '@/components/ui/Icon'
-import { Ellipsis, FolderOpen, Sparkles, Unplug } from '@/components/ui/icons'
+import { ChartScatter, Ellipsis, FolderOpen, Sparkles, Unplug } from '@/components/ui/icons'
 import { useTranslation } from 'react-i18next'
 import { Button, IconButton } from '@/components/ui/Button'
 import { EmptyState } from '@/components/ui/EmptyState'
@@ -23,6 +23,8 @@ import { usePrepareStore } from '@/store/dataPrepareStore'
 import { DrawerHeaderActions } from '../left/DrawerHeader'
 import { withOverview } from '@/lib/dataFigure'
 import { DataList } from './DataList'
+import { ChartGallery } from './ChartGallery'
+import { useChartGalleryStore } from '@/store/chartGalleryStore'
 
 /**
  * 选一个数据文件夹并**关联到当前项目**（留在当前项目，不切换项目）：选文件夹的流程与主页「只有数据，还没有图」同一份
@@ -57,7 +59,9 @@ function NoDataFiles({ link }: { link: DataLinkStatus | null }) {
         art="sheet"
         title={t(linked ? 'dataFigureV2.link.emptyLinked' : 'dataFigureV2.list.empty')}
         action={{ label: t(linked ? 'dataFigureV2.link.change' : 'dataFigureV2.list.connect'), onClick: entry.startOpen, data: { 'data-studio-connect-folder': true } }}
+        secondary={{ label: t('dataFigureV2.gallery.browse'), onClick: () => useChartGalleryStore.getState().setOpen(true) }}
       />
+      <ChartGallery onUse={entry.startOpen} />
       {entry.dialogs}
     </div>
   )
@@ -224,6 +228,12 @@ function DataDrawerBody({ floatInset }: { floatInset: 'icon' | 'pill' | false })
   return (
     <div data-studio-data className="relative flex min-h-0 flex-1 flex-col">
       {linkInvalid && <LinkInvalid />}
+      <DrawerHeaderActions>
+        <IconButton label={t('dataFigureV2.gallery.browse')} data-studio-gallery onClick={() => useChartGalleryStore.getState().setOpen(true)}>
+          <ChartScatter size={ICON_SIZE.md} className="text-ink-2" />
+        </IconButton>
+      </DrawerHeaderActions>
+      <ChartGallery onUse={() => undefined} />
       {tableCount >= 2 && (
         <DrawerHeaderActions>
           {/* 与右侧图钉同高（28px）的次按钮：进入多选态后文字换成「取消」（点它退出并清掉选择，Esc 同） */}

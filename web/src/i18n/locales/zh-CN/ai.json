@@ -618,6 +618,18 @@
       "split": "按文件 +「{{column}}」分组",
       "by_file": "只按文件分组"
     },
+    "gallery": {
+      "browse": "浏览图库",
+      "title": "图库",
+      "useMine": "使用我的数据",
+      "back": "返回",
+      "sample": "示例数据",
+      "blandAltman": {
+        "title": "Bland-Altman 图",
+        "why": "圆点为每对测量的差值，横线为表中给出的偏倚与一致性界限。"
+      },
+      "notFit": "这张表不适合画成「{{name}}」，已显示推荐的画法。"
+    },
     "candidate": {
       "points_mean": {
         "title": "原始点 + 均值",

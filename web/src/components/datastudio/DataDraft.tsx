@@ -17,6 +17,7 @@ import { useUiStore } from '@/store/uiStore'
 import { AiLine, CandidateStage, useDrawingLine } from './CandidateStage'
 import { groupBasisOf } from '@/lib/dataBasis'
 import { useStageNotes } from './useStageNotes'
+import { useWantedChart } from './useWantedChart'
 import { useConnectAiWatch } from './useConnectAi'
 import { DataFeedbackLink, INLINE_TEXT_BUTTON } from './DataFeedbackLink'
 import { DataStrip } from './DataStrip'
@@ -118,6 +119,7 @@ export function DataDraft() {
   const nothingMax = useDataFigureStore((s) => s.nothingMax)
   const xNotes = useDataFigureStore((s) => s.xNotes)
   const notes = useStageNotes()
+  useWantedChart()
   const error = useDataFigureStore((s) => s.error)
   const errorCode = useDataFigureStore((s) => s.errorCode)
   const drawingId = useDataFigureStore((s) => s.drawingId)
