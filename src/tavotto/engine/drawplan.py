@@ -6,6 +6,7 @@
 1. **清单**（`offer_block` / `check_plan`）：第一问里小改动照旧给 `ops`；要画一整张图时只给 `plan`——分块、部件（各占一个框）、关系、文字。
 2. **分块画**（`block_prompt` / `check_block`）：每次只画一块里的部件，坐标是图内毫米。逐条干跑，写错的只丢那一条。
 3. **拼装**（`assemble`）：框、块标题、部件标签、关系连线都由程序照清单生成；没画成的部件用一个简单形状占住位置，关系不断。
+   部件之间的对齐、相接、包含、等大、等距由 `drawlayout` 求解；画过一次的东西（`like` / `array`）由程序复制，不再问模型。
 4. **核对**（`problems`）：清单里的部件、关系、标签落地没有、位置偏没偏；结果交给「看图修正」那一轮（`revise_block`），它只重画点名的部件。
 
 纯标准库（Flask 父进程 import）。坐标一律是**图内毫米**：原点在图框左上角、y 向下；落到画布时统一换成锚在图框上的偏移。
@@ -18,7 +19,7 @@ import json
 import math
 import re
 
-from . import locales, scenecurves, styletokens, vectoredit as ve, vectorscene
+from . import drawlayout, locales, scenecurves, styletokens, vectoredit as ve, vectorscene
 
 #: 图框条目的局部名
 FRAME = "figure"
@@ -50,6 +51,8 @@ SWATCHES = {**styletokens.SWATCHES, "container": "container"}
 MAX_HATCH = 60
 #: 不超过这个大小（mm）的小图形一律描边：浅色填充不描边就看不见
 SMALL_MM = 6.0
+#: 尺寸线离它标的部件多远（mm）：中间放得下一行部件标签
+DIM_MM = 8.0
 
 
 def _swatch(role: object) -> object:
@@ -123,18 +126,25 @@ def offer_block() -> str:
             '清单写成 {"plan": {…}, "ops": [], "unhandled": []}，`plan` 的键：',
             "- `title`：图名。`at_mm`: [x, y]、`size_mm`: [w, h]：图框在页面上的位置与大小，避开页面上已有的东西；大小按内容定，不要留大片空白。",
             '- `blocks`: [{"name", "box", "heading"?}]：图分成的几块（步骤或区域，1–6 块，每块不超过 6 个部件；只有一个场景但部件多，也按左右或上下分块）。`heading` 是印在块顶端的步骤名，有它时块内顶端留出 8 mm。',
-            '- `parts`: [{"name", "block", "box", "draw", "role", "label"?, "count"?}]：每个看得见的东西一条，名字唯一、简短。`draw` 一句话说清形状、姿态、与别的部件怎么接；'
-            f"`role` 取 {' / '.join(SWATCHES)}（只是五种颜色、一种强调色和浅色底，没有学科含义），同一类东西同色、不同类不同色；同一种东西在各处 `draw` 写同一句画法（单线还是双线、填不填色），分开画也能一致；`label` 是要标在图上的字（不要标的不写）；同样的小东西很多个合成一条，`count` 写个数。",
+            '- `parts`: [{"name", "block", "box", "draw", "role", "label"?, "count"?, "like"?, "mirror"?, "array"?}]：每个看得见的东西一条，名字唯一、简短。`draw` 一句话说清形状、姿态、与别的部件怎么接；'
+            f"`role` 取 {' / '.join(SWATCHES)}（只是五种颜色、一种强调色和浅色底，没有学科含义），同一类东西同色、不同类不同色；`label` 是要标在图上的字（不要标的不写）；同样的小东西很多个合成一条，`count` 写个数。",
+            '  同样的东西只画一次：后面再出现的写 `like`: "先前那个部件名"（可加 `mirror`: "x" 左右翻 / "y" 上下翻 / "xy"），程序照样复制进它的 `box`，不用写 `draw`。'
+            "一排或一片相同的**复杂**单元写成一个部件加 `array`: {cols, rows, gap_mm: [横, 纵]}，`box` 是整片，`draw` 只说一个单元。",
+            '- `layout`: 部件之间的位置关系，程序照它把框算准，`box` 只要大致对。每条 {"rule", "parts": [部件名…], …}，**第一个是基准，其余迁就它**：'
+            "`touch`（依次紧贴，`side`: n / s / e / w = 后一个在前一个的哪一侧，`gap_mm` 缺省 0；交界不平也会补严）、"
+            "`align`（`edge`: left / right / top / bottom / centerX / centerY）、`inside`（后面的在第一个里面，`margin_mm`）、"
+            "`same_size`（`axis`: w / h / both）、`spread`（三个以上等间距，`axis`: x / y）。"
+            "凡是真实结构上相接、同轴、同高、等大、包含的都要写；拿不准的不写。",
             '- `links`: [{"from", "to", "meaning", "label"?, "route"?}]：部件之间的关系，两端写部件名；也可以两端都写块名，表示从一步到下一步。'
             "`meaning`：flow 物料、能量、信号或顺序的去向，drive 促进或驱动，block 抑制或阻断，become 变成，link 只相连、没有方向；"
             '`route`："elbow" = 直角折线（管线、导线、框图），"curve" = 弯的（反馈回路、绕开别的东西），不写 = 直的。',
             '- `notes`: [{"text", "at"}]：不属于某个部件的字（区域名、环境条件），`at` 是文字中心。',
-            '- `dims`: [{"from", "to", "text"}]：尺寸线，两端各一个 [x, y]，画成两头带箭头的细线；只标指令里给出的尺寸，不要自己编数值。',
-            "说得出名字的一样东西就是一个部件，不要拆成它的零件；两样东西贴着或一个在另一个里面的，位置已经说明关系，不写 `links`。"
+            '- `dims`: [{"from", "to", "text"}]：尺寸线，两端各一个 [x, y]，画成两头带箭头的细线；标某个部件的宽或高就写 {"part", "axis": "w" 或 "h", "text"}，位置由程序定。只标指令里给出的尺寸，不要自己编数值。',
+            "说得出名字的一样东西就是一个部件，不要拆成它的零件；两样东西贴着或一个在另一个里面的，位置已经说明关系，不写 `links`（有方向的除外，如热量从一层传到另一层）。"
             "印在图上的字一律用指令的语言。",
             "坐标全部是图内毫米：原点在图框左上角，x 向右、y 向下；`box` 是 [x, y, w, h]。",
             "构图要求：先想清楚这张图要说明什么：过程就分步，结构就按真实的上下、内外、先后相接关系摆；指令提到的每样东西、每个关系都要进清单；"
-            "主体画大，同类东西大小一致；读的顺序从左到右或从上到下；要连线的部件之间至少留 10 mm，相连的块之间至少留 12 mm；"
+            "主体画大，读的顺序从左到右或从上到下；要连线的部件之间至少留 10 mm，相连的块之间至少留 12 mm；"
             "带 `label` 的部件旁边留出写字的地方；背景性的大部件（容器、基底、外壳）排在前面，画在它上面、里面的排在后面。",
             "</whole_figure>",
         ]
@@ -188,9 +198,16 @@ def check_plan(raw: object, page: dict | None) -> dict:
             part["label"] = label
         if _num(r.get("count")) and r["count"] >= 2:
             part["count"] = int(r["count"])
+        if array := _array(r.get("array")):
+            part["array"] = array
+        if isinstance(r.get("like"), str):
+            part["like"] = _text(r["like"], 40)
+            mirror = r.get("mirror")
+            part["mirror"] = "".join(k for k in "xy" if isinstance(mirror, str) and k in mirror)
         parts.append(part)
     if not parts:
         raise ValueError("plan has no parts")
+    _rooted(parts, renamed)
 
     blocks: list[dict] = []
     block_names: dict[str, str] = {}
@@ -250,6 +267,10 @@ def check_plan(raw: object, page: dict | None) -> dict:
             notes.append({"text": text, "at": spot})
     dims = []
     for r in rows("dims"):
+        said = _text(r.get("text"), 40).replace("⌀", "Ø")
+        if said and (who := renamed.get(_text(r.get("part"), 40))):
+            dims.append({"part": who, "axis": "h" if r.get("axis") == "h" else "w", "text": said})
+            continue
         a, b, text = (
             _nums(r.get("from"), 2),
             _nums(r.get("to"), 2),
@@ -259,7 +280,7 @@ def check_plan(raw: object, page: dict | None) -> dict:
             a, b = ([min(max(0.0, v), m) for v, m in zip(p, size)] for p in (a, b))
             if math.dist(a, b) >= 2.0:
                 dims.append({"from": a, "to": b, "text": text})
-    return {
+    out = {
         "title": _text(raw.get("title"), 80),
         "at": at,
         "size": size,
@@ -269,7 +290,87 @@ def check_plan(raw: object, page: dict | None) -> dict:
         "notes": notes,
         "dims": dims,
         "lost_links": lost,
+        "layout": drawlayout.clean(
+            raw.get("layout"), lambda n: renamed.get(_text(n, 40)) or by_label.get(_text(n, 40))
+        ),
     }
+    return arranged(out)
+
+
+def _array(v: object) -> dict | None:
+    if not isinstance(v, dict):
+        return None
+    cols, rows = (int(v[k]) if _num(v.get(k)) and v[k] >= 1 else 1 for k in ("cols", "rows"))
+    if cols * rows < 2 or cols * rows > ve.MAX_WHOLE_ADD_ITEMS:
+        return None
+    gap = v.get("gap_mm", 1.0)
+    gap = [gap, gap] if _num(gap) else _nums(gap, 2) or [1.0, 1.0]
+    return {"cols": cols, "rows": rows, "gap_mm": [max(0.0, g) for g in gap]}
+
+
+def _rooted(parts: list[dict], renamed: dict[str, str]) -> None:
+    """`like` 一路追到真正要画的那个部件；指不到、转圈的当普通部件自己画。"""
+    by_name = {p["name"]: p for p in parts}
+    for p in parts:
+        if "like" in p:
+            p["like"] = renamed.get(p["like"], p["like"])
+    for p in parts:
+        seen, flip, at = {p["name"]}, set(), p
+        while at is not None and "like" in at:
+            flip ^= set(at["mirror"])
+            at = by_name.get(at["like"])
+            if at is None or at["name"] in seen:
+                at = None
+                break
+            seen.add(at["name"])
+        p["_root"] = (at["name"], "".join(sorted(flip))) if at is not None and at is not p else None
+    for p in parts:
+        root = p.pop("_root")
+        p.pop("like", None)
+        p.pop("mirror", None)
+        if root:
+            p["like"], p["mirror"] = root
+            if "array" in by_name[root[0]]:
+                p["array"] = by_name[root[0]]["array"]
+
+
+def arranged(plan: dict) -> dict:
+    """照 `layout` 把部件的框算准；里面的字跟着走；挤出图框的整体挪回来、放不下再等比缩小。"""
+    before = {p["name"]: p["box"] for p in plan["parts"]}
+    after, unmet = drawlayout.solve(before, plan["layout"])
+    if after != before:
+        span = _union(list(after.values()))
+        size = plan["size"]
+        fit = min(1.0, size[0] / span[2], size[1] / span[3])
+        move = [0.0, 0.0]
+        for k in (0, 1):
+            lo, room = span[k] * fit, size[k] - span[k + 2] * fit
+            move[k] = min(max(lo, 0.0), room) - lo
+        after = {
+            n: [b[0] * fit + move[0], b[1] * fit + move[1], b[2] * fit, b[3] * fit]
+            for n, b in after.items()
+        }
+    notes = [
+        {**n, "at": drawlayout.carried([*n["at"], 0.0, 0.0], before, after)[:2]}
+        for n in plan["notes"]
+    ]
+    parts = [{**p, "box": [round(v, 3) for v in after[p["name"]]]} for p in plan["parts"]]
+    blocks = [
+        {**b, "box": _union([b["box"], *(p["box"] for p in parts if p["block"] == b["name"])])}
+        for b in plan["blocks"]
+    ]
+    return {**plan, "parts": parts, "notes": notes, "blocks": blocks, "unmet": unmet}
+
+
+def draw_box(part: dict) -> list[float]:
+    """模型要画满的那个框：成片的只画第一格。"""
+    a = part.get("array")
+    return drawlayout.cells(part["box"], a["cols"], a["rows"], a["gap_mm"])[0] if a else part["box"]
+
+
+def to_draw(plan: dict, block: str) -> list[str]:
+    """这一块里真要请模型画的部件（照抄别的部件的不用画）。"""
+    return [p["name"] for p in parts_of(plan, block) if "like" not in p]
 
 
 def parts_of(plan: dict, block: str) -> list[dict]:
@@ -315,7 +416,14 @@ def _shown_plan(plan: dict) -> dict:
         "title": plan["title"],
         "size_mm": [round(v, 1) for v in plan["size"]],
         "blocks": plan["blocks"],
-        "parts": [{**p, "role": _shown_role(p["role"])} for p in plan["parts"]],
+        "parts": [
+            {
+                **{k: v for k, v in p.items() if k not in ("array", "mirror")},
+                "role": _shown_role(p["role"]),
+                "box": [round(v, 2) for v in draw_box(p)],
+            }
+            for p in plan["parts"]
+        ],
         "links": [{k: v for k, v in ln.items() if k != "blocks"} for ln in plan["links"]],
         "notes": plan["notes"],
         "dims": plan["dims"],
@@ -350,6 +458,13 @@ def repair_text(bad: dict[str, list[str]], drawn: dict[str, list]) -> str:
         if drawn.get(name):
             lines.append("  原写法：" + _dumps(drawn[name])[:3000])
     return "\n".join([*lines, "</repair>"])
+
+
+#: 一个部件都写不完时再问一次附的话
+SIMPLER = (
+    "<repair>\n上一次没有写完。请不要细算，用最少的条目（不超过 4 条）画出能认出来的样子；"
+    "重复的小零件一律用 `repeat`。\n</repair>"
+)
 
 
 def _small(it: dict) -> bool:
@@ -813,7 +928,7 @@ def check_block(raw: object, plan: dict, names: list[str], bench: Bench) -> tupl
     drawn: dict[str, list] = {}
     bad: dict[str, list[str]] = {}
     for name in names:
-        part = by_name[name]
+        part = {**by_name[name], "box": draw_box(by_name[name])}
         rows = got.get(name)
         items = _part_items(part, rows if isinstance(rows, list) else [rows] if rows else [])
         if not items:
@@ -828,7 +943,7 @@ def check_block(raw: object, plan: dict, names: list[str], bench: Bench) -> tupl
         if res is not None:
             why += _off_box(res, plan, part)
         if items:
-            drawn[name] = items
+            drawn[name] = _filled(items, part["box"])
         if why:
             bad[name] = why
     return drawn, bad
@@ -853,6 +968,196 @@ def _rename_main(items: list[dict], name: str) -> list[dict]:
 def _doc_box(o: dict) -> list[float]:
     x, y, w, h = ve.vectorgeom.rotated_box(o)
     return [x, y, w, h]
+
+
+def _extent(items: list[dict]) -> list[float] | None:
+    """这些条目实际画到哪儿（成片的、沿线排的也算进去）；算不出来回 None。"""
+    boxes = []
+    for i, it in enumerate(items):
+        rep = it.get("repeat") if isinstance(it.get("repeat"), dict) else None
+        if rep is None:
+            line = _outline(it)
+            if line and (it.get("stroke") is not False or _is_closed(line)):
+                xs, ys = [p[0] for p in line], [p[1] for p in line]
+                boxes.append([min(xs), min(ys), max(xs) - min(xs), max(ys) - min(ys)])
+        elif "along" in rep:
+            home = next((x for x in items[:i] if x["name"] == rep["along"]), None)
+            line = _outline(home) if home else []
+            if line:
+                xs, ys, far = [p[0] for p in line], [p[1] for p in line], _span(it) / 2
+                off = far + abs(rep["side_mm"] if _num(rep.get("side_mm")) else 0.0)
+                wide = max(xs) - min(xs) >= max(ys) - min(ys)
+                ox, oy = (far, off) if wide else (off, far)
+                boxes.append(
+                    [
+                        min(xs) - ox,
+                        min(ys) - oy,
+                        max(xs) - min(xs) + 2 * ox,
+                        max(ys) - min(ys) + 2 * oy,
+                    ]
+                )
+        elif half := _grid_half(it):
+            c = _nums(it.get("at"), 2)
+            boxes.append([c[0] - half[0], c[1] - half[1], 2 * half[0], 2 * half[1]])
+        else:
+            return None
+    return _union(boxes) if boxes else None
+
+
+def _span(it: dict) -> float:
+    size = it.get("size_mm")
+    if it.get("kind") == "curve" and size is None:
+        box = vectorscene.curve_box(it)
+        return max(box[2:]) if box else 0.0
+    return size if _num(size) else max(_nums(size, 2) or [0.0])
+
+
+def _grid_half(it: dict) -> list[float] | None:
+    rep, size, at = it["repeat"], it.get("size_mm"), _nums(it.get("at"), 2)
+    size = [size, size] if _num(size) else _nums(size, 2)
+    gap = rep.get("gap_mm", 0.5)
+    gap = [gap, gap] if _num(gap) else _nums(gap, 2)
+    n = [rep.get(k, 1) for k in ("cols", "rows")]
+    if it.get("kind") != "shape" or not at or not size or not gap or not all(map(_num, n)):
+        return None
+    half = [(n[k] * size[k] + (n[k] - 1) * gap[k]) / 2 for k in (0, 1)]
+    if rep.get("stagger"):
+        half[0] += (size[0] + gap[0]) / 4
+    return half
+
+
+def _filled(items: list[dict], box: list[float]) -> list[dict]:
+    """画得差一点没占满（或稍微出了）框的，挪到正好占满：框是照相接、对齐关系算准的，差一点就会露缝。
+    差得多的不动，由 `_misfit` 点名重画。以主体或整个部件里更贴近框的那个为准（中心线、把手可以伸出去）。"""
+    got = [b for b in (_extent(items[:1]), _extent(items)) if b and b[2] > 0.5 and b[3] > 0.5]
+    if not got:
+        return items
+    src = min(got, key=lambda b: sum(abs(p - q) for p, q in zip(_corners(b), _corners(box))))
+    near = all(
+        abs(p - q) <= box[2 + k % 2] * _LOOSE + _LOOSE_MM
+        for k, (p, q) in enumerate(zip(_corners(src), _corners(box)))
+    )
+    if not near:
+        return items
+    dst = list(box)
+    size = items[0].get("size_mm")
+    size = _nums(size, 2) if isinstance(size, list) else [size, size] if _num(size) else None
+    if (
+        items[0].get("kind") == "shape"
+        and size
+        and abs(size[0] - size[1]) < 1e-6
+        and items[0].get("shape", "ellipse") != "rect"
+    ):
+        side = min(box[2], box[3])  # 圆仍是圆，放在框的正中
+        c = _centre(box)
+        dst = [
+            c[0] - side * src[2] / max(src[2:]) / 2,
+            c[1] - side * src[3] / max(src[2:]) / 2,
+            side * src[2] / max(src[2:]),
+            side * src[3] / max(src[2:]),
+        ]
+    return drawlayout.refit(items, src, dst)
+
+
+def _corners(b: list[float]) -> list[float]:
+    return [b[0], b[1], b[0] + b[2], b[1] + b[3]]
+
+
+def realized(plan: dict, drawn: dict[str, list]) -> dict[str, list]:
+    """模型画的 → 整张图真正要的条目：照抄的复制过来，成片的铺开，相接的补严。"""
+    by_name = {p["name"]: p for p in plan["parts"]}
+    out: dict[str, list] = {}
+    for p in plan["parts"]:
+        src = by_name[p.get("like", p["name"])]
+        items = drawn.get(src["name"])
+        if not items:
+            continue
+        a = p.get("array")
+        spots = drawlayout.cells(p["box"], a["cols"], a["rows"], a["gap_mm"]) if a else [p["box"]]
+        mine: list[dict] = []
+        for k, spot in enumerate(spots):
+            one = drawlayout.refit(items, draw_box(src), spot, p.get("mirror", ""))
+            mine += drawlayout.renamed(one, f"{p['name']} {k + 1}") if len(spots) > 1 else one
+        if len(spots) > 1:
+            mine = [{**it, "frame": FRAME, "block": p["name"]} for it in mine]
+        if len(spots) > 1 or "like" in p:
+            swap = {
+                it["name"]: p["name"] if k == 0 else f"{p['name']}·{k + 1}"
+                for k, it in enumerate(mine)
+            }
+            for it in mine:
+                it["name"] = swap[it["name"]]
+                if len(mine) > 1:
+                    it.update(frame=FRAME, block=p["name"])
+                if isinstance(it.get("repeat"), dict) and it["repeat"].get("along") in swap:
+                    it["repeat"]["along"] = swap[it["repeat"]["along"]]
+            if "like" in p and p["role"] != src["role"]:
+                for it in mine:
+                    if it.get("role") == src["role"]:
+                        it["role"] = p["role"]
+        out[p["name"]] = mine
+    return out
+
+
+def _profile(items: list[dict], side: str, lo: float, hi: float) -> list[float]:
+    """主体朝 `side` 那一侧的边：在 `lo`–`hi` 之间取样，每处伸到哪儿。"""
+    line = _outline(items[0]) if items else []
+    if not _is_closed(line):
+        return []
+    out = []
+    for n in range(1, 24):
+        v = lo + (hi - lo) * n / 24
+        hits = (
+            _cuts(line, (v, 0.0), (0.0, 1.0)) if side in "ns" else _cuts(line, (0.0, v), (1.0, 0.0))
+        )
+        if not hits:
+            return []
+        out.append(hits[0] if side in "nw" else hits[-1])
+    return out
+
+
+def sealed(plan: dict, full: dict[str, list]) -> tuple[dict[str, list], list[str]]:
+    """相接而交界不平的两个部件：较平的那个伸到对方凹处的最深处、垫在下面，交界就由不平的那条边说了算，不露缝。
+    → `(条目, 部件的叠放顺序)`。"""
+    full, order = dict(full), [p["name"] for p in plan["parts"]]
+    boxes = {p["name"]: p["box"] for p in plan["parts"]}
+    back = {"n": "s", "s": "n", "e": "w", "w": "e"}
+    for rule in plan["layout"]:
+        if rule["rule"] != "touch" or rule["gap_mm"] or rule in plan["unmet"]:
+            continue
+        side = rule["side"]
+        k = 1 if side in "ns" else 0
+        for a, b in zip(rule["parts"], rule["parts"][1:]):
+            lo = max(boxes[n][1 - k] for n in (a, b))
+            hi = min(boxes[n][1 - k] + boxes[n][3 - k] for n in (a, b))
+            if a not in full or b not in full or hi - lo < 1.0:
+                continue
+            edges = {a: _profile(full[a], side, lo, hi), b: _profile(full[b], back[side], lo, hi)}
+            if not all(edges.values()):
+                continue
+            wavy = max((a, b), key=lambda n: max(edges[n]) - min(edges[n]))
+            flat = b if wavy == a else a
+            if max(edges[wavy]) - min(edges[wavy]) < 0.2:
+                continue
+            grow = side if flat == a else back[side]  # 平的那个往哪边伸
+            deep = max(edges[wavy]) if grow in "se" else min(edges[wavy])
+            if (
+                abs(deep - (max(edges[flat]) if grow in "se" else min(edges[flat])))
+                > boxes[wavy][k + 2] * 0.8
+            ):
+                continue
+            old = boxes[flat]
+            new = list(old)
+            if grow in "se":
+                new[k + 2] = max(old[k + 2], deep - old[k])
+            else:
+                new[k] = min(old[k], deep)
+                new[k + 2] = old[k] + old[k + 2] - new[k]
+            full[flat] = drawlayout.refit(full[flat], old, new)
+            if order.index(flat) > order.index(wavy):
+                order.remove(wavy)
+                order.insert(order.index(flat) + 1, wavy)
+    return full, order
 
 
 def _off_box(res: dict, plan: dict, part: dict) -> list[str]:
@@ -906,6 +1211,29 @@ def _stacked(plan: dict, part: dict) -> bool:
     return False
 
 
+def dim_ends(plan: dict, d: dict) -> tuple[list[float], list[float]]:
+    """尺寸线的两端。标部件宽高的放在部件外侧、挡住别的东西较少的一边。"""
+    if "part" not in d:
+        return d["from"], d["to"]
+    box = next(p["box"] for p in plan["parts"] if p["name"] == d["part"])
+    k = 0 if d["axis"] == "w" else 1
+    o = 1 - k
+    ways = []
+    for step in range(8):  # 近处有东西就再往外挪
+        for sign in (1, -1):
+            far = DIM_MM + 4.0 * step
+            at = box[o] + box[o + 2] + far if sign > 0 else box[o] - far
+            ends = [[0.0, 0.0], [0.0, 0.0]]
+            for n in (0, 1):
+                ends[n][k], ends[n][o] = box[k] + n * box[k + 2], at
+            area = [0.0] * 4
+            area[k], area[k + 2], area[o], area[o + 2] = box[k], box[k + 2], at - 3.0, 6.0
+            hit = sum(_gap(area, q["box"]) == 0 for q in plan["parts"] if q["name"] != d["part"])
+            hit += 0 if 2.0 <= at <= plan["size"][o] - 2.0 else 100
+            ways.append((hit, step, -sign, ends))
+    return tuple(min(ways)[3])
+
+
 def _tight(plan: dict, drawn: dict[str, list]) -> list[float]:
     """内容实际占的范围（部件、标签、块标题、文字）加留白：清单里多留的空白收掉，不超出原来的图框。"""
     boxes = []
@@ -916,7 +1244,7 @@ def _tight(plan: dict, drawn: dict[str, list]) -> list[float]:
         if room and _stacked(plan, p):  # 一层层叠着的：右边留出写字的地方
             boxes.append([x + w, y, _wide(p["label"], 9) + 3.0, h])
     for d in plan["dims"]:
-        (ax, ay), (bx, by) = d["from"], d["to"]
+        (ax, ay), (bx, by) = dim_ends(plan, d)
         side = 0.0 if abs(ax - bx) >= abs(ay - by) else _wide(d["text"], 9) + 2.0
         boxes.append(
             [
@@ -1029,13 +1357,40 @@ def _stand_in(part: dict) -> list[dict]:
     ]
 
 
+def _nested(a: list[float], b: list[float]) -> bool:
+    return any(
+        all(p[k] - 0.5 <= q[k] and q[k] + q[k + 2] <= p[k] + p[k + 2] + 0.5 for k in (0, 1))
+        for p, q in ((a, b), (b, a))
+    )
+
+
+def _shown_by_place(plan: dict, ln: dict) -> bool:
+    """位置已经把关系说清楚、不另画线的：一个在另一个里面，或贴着而且没有方向。贴着但有方向的（传热、受力）照画。"""
+    if ln["blocks"]:
+        return False
+    a, b = (next(p["box"] for p in plan["parts"] if p["name"] == ln[k]) for k in ("from", "to"))
+    return _nested(a, b) or (_touching(a, b) and ln["meaning"] == "link")
+
+
 def _drawn_links(plan: dict) -> list[dict]:
-    boxes = {p["name"]: p["box"] for p in plan["parts"]}
-    return [
-        ln
-        for ln in plan["links"]
-        if ln["blocks"] or not _touching(boxes[ln["from"]], boxes[ln["to"]])
-    ]
+    return [ln for ln in plan["links"] if not _shown_by_place(plan, ln)]
+
+
+def _across(a: list[float], b: list[float]) -> tuple[list[float], list[float]]:
+    """贴着的两个部件之间的箭头：跨过交界，两头各伸进去一截。→ 相对各自中心的偏移。"""
+    s, _t = _sides(a, b)
+    k, sign = (0, 1 if s == "e" else -1) if s in "ew" else (1, 1 if s == "s" else -1)
+    o = 1 - k
+    face = a[k] + a[k + 2] if sign > 0 else a[k]
+    lo, hi = max(a[o], b[o]), min(a[o] + a[o + 2], b[o] + b[o + 2])
+    cross = lo + (hi - lo) * 0.3 if hi > lo else (_centre(a)[o] + _centre(b)[o]) / 2
+    out = []
+    for r, way in ((a, -1), (b, 1)):
+        p = [0.0, 0.0]
+        p[k] = face + way * sign * min(max(r[k + 2] * 0.45, 3.0), 9.0)
+        p[o] = cross
+        out.append([round(p[z] - _centre(r)[z], 3) for z in (0, 1)])
+    return out[0], out[1]
 
 
 def link_name(ln: dict) -> str:
@@ -1062,7 +1417,7 @@ def _beside(a: list[float], s: str, b: list[float], t: str, other: bool) -> dict
 
 
 def _touching(a: list[float], b: list[float]) -> bool:
-    """两个部件贴着或一个在另一个里面：关系画面上已经看得出来，中间塞不下箭头。"""
+    """两个部件贴着（或叠着）：中间塞不下箭头。"""
     return _gap(a, b) < TOUCH_MM
 
 
@@ -1079,16 +1434,17 @@ def _label_sides(part: dict, rows: list, busy: set[str], stacked: bool = False) 
 
 
 def build(
-    plan: dict, drawn: dict[str, list], auto: dict[str, int] | None = None
+    plan: dict, full: dict[str, list], auto: dict[str, int] | None = None
 ) -> tuple[dict, list[dict]]:
     """清单 + 画好的部件 → `(图框条目, 其余条目)`。叠放：部件照清单顺序，连线在部件之上，文字最上。
     斜的直箭头，说明文字贴着它的中点放；`auto` 记着它压到过几次东西：
     一次换到线的另一侧，两次改由引擎让位。"""
+    drawn, order = sealed(plan, _kept_inside(plan, full))
     area = _tight(plan, drawn)
     origin = area[:2]
-    drawn = _kept_inside(plan, drawn)
     items: list[dict] = []
-    for p in plan["parts"]:
+    by_name = {p["name"]: p for p in plan["parts"]}
+    for p in (by_name[n] for n in order):
         items += [_place(it, origin) for it in drawn.get(p["name"]) or _stand_in(p)]
     boxes = {p["name"]: p["box"] for p in plan["parts"]}
     blocks = {b["name"]: b["box"] for b in plan["blocks"]}
@@ -1107,11 +1463,18 @@ def build(
                 bend = _elbow(boxes[ln["from"]], boxes[ln["to"]], rest)
             s, t = bend[1:] if bend else _route(boxes[ln["from"]], boxes[ln["to"]], rest)
             ends = []
-            for part, side in ((ln["from"], s), (ln["to"], t)):
+            if _touching(boxes[ln["from"]], boxes[ln["to"]]):
+                bend = None
+                for part, off in zip(
+                    (ln["from"], ln["to"]), _across(boxes[ln["from"]], boxes[ln["to"]])
+                ):
+                    ends.append({**_on(part, "center"), "offset_mm": off})
+            for part, side in () if ends else ((ln["from"], s), (ln["to"], t)):
                 spot = _on(part, side)
                 if off := _port(drawn.get(part) or [], side):
                     spot["offset_mm"] = off
                 ends.append(spot)
+            crossing = "offset_mm" in ends[0] and ends[0]["anchor"]["item"]["point"] == "center"
             busy.setdefault(ln["from"], set()).add(s)
             busy.setdefault(ln["to"], set()).add(t)
         it = {"kind": "arrow", "name": name, "from": ends[0], "to": ends[1], **look}
@@ -1136,7 +1499,7 @@ def build(
             elif bend and tried < 2:
                 spot = _on_leg(boxes[ln["from"]], boxes[ln["to"]], *bend, tried == 1)
                 tag["at"]["offset_mm"], tag["attach"] = spot["offset_mm"], spot["attach"]
-            elif it["kind"] == "arrow" and tried < 2:
+            elif it["kind"] == "arrow" and not crossing and tried < 2:
                 if spot := _beside(boxes[ln["from"]], s, boxes[ln["to"]], t, tried == 1):
                     tag["at"]["offset_mm"], tag["attach"] = spot["offset_mm"], spot["attach"]
             texts.append(tag)
@@ -1200,7 +1563,7 @@ def build(
         )
     for i, d in enumerate(plan["dims"]):
         name = f"dim {i + 1}"
-        ends = [[v[k] for k in (0, 1)] for v in (d["from"], d["to"])]
+        ends = [[v[k] for k in (0, 1)] for v in dim_ends(plan, d)]
         line = {
             "kind": "curve",
             "name": name,
@@ -1232,21 +1595,23 @@ def assemble(plan: dict, drawn: dict[str, list], bench: Bench) -> dict | None:
     """拼成一份补丁并在真画布上干跑 → `{ops, lost, found}`；连最后的兜底都落不下回 None。
 
     个别部件和别的凑在一起过不了的，整个部件换成简单形状再试，不拖垮整张图。"""
-    drawn = dict(drawn)
+    drawn, full = dict(drawn), realized(plan, drawn)
     auto: dict[str, int] = {}
     for _ in range(len(plan["parts"]) + 2 * len(plan["links"]) + 1):
-        frame, items = build(plan, drawn, auto)
+        frame, items = build(plan, full, auto)
         kept, res, lost = bench.settle(frame, items)
         if res is None:
             return None
         stay = {it["name"] for it in kept}
-        broken = [p["name"] for p in plan["parts"] if p["name"] not in stay and p["name"] in drawn]
+        broken = [p["name"] for p in plan["parts"] if p["name"] not in stay and p["name"] in full]
         if broken:
-            drawn.pop(broken[0])
+            full.pop(broken[0])
+            drawn.pop(broken[0], None)
             continue
-        found = problems(plan, drawn, kept, res)
+        found = problems(plan, full, kept, res)
         pinned = {it["name"] for it in kept if it["name"].endswith(_LINK_LABEL) and "attach" in it}
         hit = pinned & {n for f in found if f["kind"] == "check" for n in (f["item"], *f["with"])}
+        hit = {n for n in hit if auto.get(n, 0) < 2}  # 两边都试过、也让引擎让过了：就这样
         if hit:
             auto = {**auto, **{n: auto.get(n, 0) + 1 for n in hit}}
             continue
@@ -1261,6 +1626,17 @@ def assemble(plan: dict, drawn: dict[str, list], bench: Bench) -> dict | None:
 
 
 # ------------------------------------------------------------------ 四、照清单核对
+def _says_across(plan: dict, name_of: dict, who: object, others: object) -> bool:
+    """跨过交界的箭头，说明文字只能写在两端的部件上：和这两个部件重叠不算压字。"""
+    met = {name_of.get(x) for x in [who, *(others or [])] if isinstance(x, str)}
+    boxes = {p["name"]: p["box"] for p in plan["parts"]}
+    return any(
+        met <= {f"{link_name(ln)}{_LINK_LABEL}", ln["from"], ln["to"]}
+        for ln in plan["links"]
+        if not ln["blocks"] and _touching(boxes[ln["from"]], boxes[ln["to"]])
+    )
+
+
 def problems(plan: dict, drawn: dict[str, list], kept: list[dict], res: dict) -> list[dict]:
     """清单逐项核对 → `[{kind, item, why}]`：`part`（没画成、用简单形状顶着）、`count`（个数不对）、`link` / `text`（没落下来）、`far`（标签离得远）。"""
     stay = {it["name"] for it in kept}
@@ -1269,7 +1645,7 @@ def problems(plan: dict, drawn: dict[str, list], kept: list[dict], res: dict) ->
     for p in plan["parts"]:
         if p["name"] not in drawn:
             out.append({"kind": "part", "item": p["name"], "why": "没有画成，现在是一个简单形状"})
-        elif "count" in p:
+        elif "count" in p and "array" not in p:
             n = _count(drawn[p["name"]])
             if n is not None and abs(n - p["count"]) > max(1, p["count"] * 0.3):
                 out.append(
@@ -1294,11 +1670,21 @@ def problems(plan: dict, drawn: dict[str, list], kept: list[dict], res: dict) ->
         {"kind": "link", "item": f"{ln['from']}→{ln['to']}", "why": "两端对不上清单里的部件"}
         for ln in plan["lost_links"]
     ]
+    out += [
+        {
+            "kind": "layout",
+            "item": "、".join(r["parts"]),
+            "why": f"位置关系 {r['rule']} 与别的关系矛盾，没有照做",
+        }
+        for r in plan["unmet"]
+    ]
     # 画布核对没过的（压字、箭头穿过东西……）：对象 id 换成条目名，模型才知道说的是谁
     name_of = {i: n for n, ids in (res.get("item_ids") or {}).items() for i in ids}
     for f in res.get("failed") or []:
         who = f.get("item")
         others = (f.get("detail") or {}).get("with") if isinstance(f.get("detail"), dict) else None
+        if f.get("check") == "text" and _says_across(plan, name_of, who, others):
+            continue
         met = sorted(
             {name_of.get(x, "页面上原有的内容") for x in others or [] if isinstance(x, str)}
         )
@@ -1353,25 +1739,40 @@ def revise_block(plan: dict, drawn: dict[str, list], found: list[dict], with_ima
             ),
             "请对照用户的指令与清单检查：每样东西认不认得出来、大小和位置是否合适、该相接的有没有接上、有没有不该有的压叠、关系和相接对不对。"
             "**只重画需要改的部件**，每个写全；都合适就给空的 `parts`。",
-            '需要挪位置或改大小的，另给 `boxes`: {"部件名": [x, y, w, h]}（图内毫米），并在 `parts` 里按新的框重画它。'
-            '标签、连线由程序跟着重排。输出：`{"parts": {…}, "boxes": {…}}`。',
+            '只是位置、大小、对齐不对的**不要重画**：给 `boxes`: {"部件名": [x, y, w, h]}（图内毫米），或在 `layout` 里补位置关系'
+            "（touch / align / inside / same_size / spread，写法同清单，第一个是基准），画好的内容由程序搬过去。"
+            '标签、连线由程序跟着重排。输出：`{"parts": {…}, "boxes": {…}, "layout": […]}`。',
             "核对结果：" + _dumps([{"item": f["item"], "why": f["why"]} for f in found]),
+            "现在的位置关系：" + _dumps(plan["layout"]),
             "现在的画法：" + _dumps({n: drawn[n] for n in names if n in drawn}),
             "</revise>",
         ]
     )
 
 
-def moved_plan(plan: dict, boxes: object) -> dict:
-    """看图修正给的新框并进清单（只认已有的部件）。"""
-    if not isinstance(boxes, dict):
-        return plan
+def moved_plan(plan: dict, boxes: object, layout: object = None) -> dict:
+    """看图修正给的新框、新补的位置关系并进清单（只认已有的部件），重新算一遍位置。"""
     out = copy.deepcopy(plan)
-    for p in out["parts"]:
-        box = _rect(boxes.get(p["name"]), plan["size"])
-        if box is not None:
-            p["box"] = box
-    return out
+    names = {p["name"] for p in out["parts"]}
+    if isinstance(boxes, dict):
+        for p in out["parts"]:
+            box = _rect(boxes.get(p["name"]), plan["size"])
+            if box is not None:
+                p["box"] = box
+    more = drawlayout.clean(layout, lambda n: n if isinstance(n, str) and n in names else None)
+    # 新说的压过旧的：同一条规则换掉原来那条
+    out["layout"] = more + [r for r in out["layout"] if r not in more]
+    return arranged(out)
+
+
+def moved_items(old: dict, new: dict, drawn: dict[str, list]) -> dict[str, list]:
+    """框变了、没有重画的部件：画好的条目搬进新的框。"""
+    was = {p["name"]: draw_box(p) for p in old["parts"]}
+    return {
+        p["name"]: drawlayout.refit(drawn[p["name"]], was[p["name"]], draw_box(p))
+        for p in new["parts"]
+        if p["name"] in drawn
+    }
 
 
 def unhandled(plan: dict, found: list[dict], locale: str | None) -> list[dict]:

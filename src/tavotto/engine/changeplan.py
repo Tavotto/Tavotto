@@ -287,6 +287,7 @@ MODEL_MAX_INPUT_CHARS = 48_000
 VECTOR_MAX_OUTPUT_TOKENS = 16_000
 VECTOR_TIMEOUT_S = 240.0
 #: 从零画图（`drawplan`）分块画时同时问几块：再多容易撞上服务商的并发限制
+DRAW_PARTS = 4  # 一次最多画几个部件
 DRAW_PARALLEL = 3
 #: 一块没画成时值得再问一次的失败（连不上、超时、答非所问）；没额度、没授权再问也一样
 DRAW_RETRY_CODES = frozenset({"change_plan_model_failed", "change_plan_model_timeout"})
@@ -4041,8 +4042,10 @@ def _draw_parts(
                 raise
             drawn, bad = ask(names)
     except PlanFailure as exc:
-        if exc.code != "change_plan_too_large" or len(names) < 2:
+        if exc.code != "change_plan_too_large":
             raise
+        if len(names) < 2:  # 一个部件都写不完：请它画简单些，再不行才用占位形状
+            return ask(names, drawplan.SIMPLER)[0]
         half = (len(names) + 1) // 2
         return {
             **_draw_parts(plan, names[:half], instruction, selection, bench, stopped),
@@ -4074,8 +4077,11 @@ def _draw_whole(
     个别块没画成时用简单形状占位、在 `unhandled` 里说明；**一块都没画成**才抛出第一个失败原因。"""
     bench = _draw_bench(canvas, instruction, locale)
 
-    def one(block: dict) -> dict[str, list] | PlanFailure:
-        names = [p["name"] for p in drawplan.parts_of(plan, block["name"])]
+    # 每次最多画几个，写得短才不容易截断；照抄别的部件的不用问
+    todo = [drawplan.to_draw(plan, b["name"]) for b in plan["blocks"]]
+    todo = [w[k::n] for w in todo if w for n in [math.ceil(len(w) / DRAW_PARTS)] for k in range(n)]
+
+    def one(names: list[str]) -> dict[str, list] | PlanFailure:
         try:
             return _draw_parts(
                 plan, names, instruction, selection, drawplan.Bench(None, None), stopped
@@ -4085,7 +4091,7 @@ def _draw_whole(
             return exc
 
     with ThreadPoolExecutor(max_workers=DRAW_PARALLEL, thread_name_prefix="draw") as pool:
-        got = list(pool.map(one, plan["blocks"]))
+        got = list(pool.map(one, todo))
     _stop_if(stopped)
     drawn = {k: v for r in got if isinstance(r, dict) for k, v in r.items()}
     if not drawn:
@@ -4138,16 +4144,13 @@ def revise_drawing(
     def validate(obj):
         if not isinstance(obj, dict) or not isinstance(obj.get("parts", {}), dict):
             raise ValueError("revise shape")
-        moved = drawplan.moved_plan(plan, obj.get("boxes"))
+        moved = drawplan.moved_plan(plan, obj.get("boxes"), obj.get("layout"))
         who = [n for n in names if n in (obj.get("parts") or {})]
         redrawn, bad = drawplan.check_block(
             {"parts": obj.get("parts") or {}}, moved, who, drawplan.Bench(None, None)
         )
-        # 只挪了框却没有照新框重画的：不挪；有写错的部件留第一版
+        # 有写错的部件留第一版；只挪了框的，画好的内容跟着搬过去
         redrawn = {n: v for n, v in redrawn.items() if n not in bad}
-        for new, old in zip(moved["parts"], plan["parts"]):
-            if new["name"] not in redrawn:
-                new["box"] = old["box"]
         return {"plan": moved, "redrawn": redrawn}
 
     def ask() -> dict:
@@ -4173,11 +4176,11 @@ def revise_drawing(
         if exc.code not in DRAW_RETRY_CODES:
             raise
         got = ask()
-    if not got["redrawn"]:
+    if not got["redrawn"] and got["plan"] == plan:
         return first
     new = _drawing_proposal(
         got["plan"],
-        {**drawn, **got["redrawn"]},
+        {**drawplan.moved_items(plan, got["plan"], drawn), **got["redrawn"]},
         _draw_bench(canvas, instruction, locale),
         canvas,
         instruction,

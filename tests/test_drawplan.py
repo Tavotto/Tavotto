@@ -456,7 +456,7 @@ def test_revision_redraws_named_parts_and_relays_labels(monkeypatch):
     "reply",
     [
         {"parts": {}},
-        {"parts": {}, "boxes": {"受体": [0, 0, 12, 28]}},  # 只挪框、没重画
+        {"parts": {}, "boxes": {"没有这个": [0, 0, 12, 28]}},
         {"parts": {"受体": [{"kind": "shape", "shape": "没有这种", "at": [1, 1], "size_mm": 3}]}},
     ],
 )
@@ -557,21 +557,24 @@ def test_a_membrane_label_stays_next_to_the_line():
 
 
 # ------------------------------------------------------------------ 真模型试画（2026-12-23）里看到的
-def test_parts_that_touch_or_nest_get_no_arrow():
-    plan = _plan(
-        parts=[
-            {"name": "囊泡", "box": [40, 40, 20, 20], "role": "membrane"},
-            {"name": "颗粒", "box": [46, 46, 8, 8], "role": "accent"},
-            {"name": "溶酶体", "box": [60, 40, 20, 20], "role": "organelle"},
-        ],
-        links=[
-            {"from": "囊泡", "to": "颗粒", "meaning": "flow", "label": "包裹"},
-            {"from": "囊泡", "to": "溶酶体", "meaning": "flow", "label": "融合"},
-        ],
-        notes=[],
-    )
+def test_only_directed_links_between_touching_parts_are_drawn():
+    parts = [
+        {"name": "壳", "box": [40, 40, 20, 20], "role": "color1"},
+        {"name": "芯", "box": [46, 46, 8, 8], "role": "accent"},
+        {"name": "板", "box": [60, 40, 20, 20], "role": "color3"},
+    ]
+    links = [
+        {"from": "壳", "to": "芯", "meaning": "flow", "label": "包着"},  # 在里面：位置已经说明
+        {"from": "壳", "to": "板", "meaning": "link"},  # 贴着、没有方向：同上
+    ]
+    plan = _plan(parts=parts, links=links, notes=[])
     made, res = _made(plan, {p["name"]: dp._stand_in(p) for p in plan["parts"]})
     assert made["found"] == [] and not [o for o in res["objects"] if o["type"] in ("arrow", "text")]
+    heat = {"from": "壳", "to": "板", "meaning": "flow", "label": "热"}
+    plan = _plan(parts=parts, links=[*links[:1], heat], notes=[])
+    _, res = _made(plan, {p["name"]: dp._stand_in(p) for p in plan["parts"]})
+    [arrow] = [o for o in res["objects"] if o["type"] == "arrow"]
+    assert arrow["w"] > 10  # 跨过交界，两头各伸进去一截
 
 
 def test_a_note_written_inside_a_part_is_not_an_overlap():
@@ -705,3 +708,88 @@ def test_long_link_text_wraps_and_small_pale_dots_keep_their_outline():
     part = {"name": "粒", "box": [0, 0, 9, 9], "role": "soluble"}
     [dot] = dp._part_items(part, [{"kind": "shape", "at": [4, 4], "size_mm": 2, "stroke": False}])
     assert "stroke" not in dot
+
+
+# ------------------------------------------------------------------ 模型说关系，程序算位置；画过一次的东西直接复用
+LAYERS = [
+    {"name": "上层", "box": [23, 20, 90, 21], "role": "color1", "label": "上层"},
+    {"name": "下层", "box": [19, 45, 104, 12], "role": "color2", "label": "下层"},
+]
+STACK = [
+    {"rule": "same_size", "parts": ["上层", "下层"], "axis": "w"},
+    {"rule": "align", "parts": ["上层", "下层"], "edge": "centerX"},
+    {"rule": "touch", "parts": ["上层", "下层"], "side": "bottom"},
+]
+
+
+def _boxes(plan):
+    return {p["name"]: p["box"] for p in plan["parts"]}
+
+
+def test_relations_correct_sloppy_boxes():
+    plan = _scene(LAYERS, layout=STACK, dims=[{"part": "上层", "axis": "w", "text": "2 cm"}])
+    boxes = _boxes(plan)
+    assert boxes["上层"] == [23, 20, 90, 21] and boxes["下层"] == [23, 41, 90, 12]
+    a, b = dp.dim_ends(plan, plan["dims"][0])
+    assert (a[0], b[0]) == (23, 113) and a[1] == b[1] and not 20 <= a[1] <= 53
+
+
+def test_a_wavy_boundary_between_touching_layers_leaves_no_gap():
+    plan = _scene(LAYERS, layout=STACK)
+    top = [[23, 42.5, "corner"], [45, 41], [68, 44], [90, 41], [113, 42.5, "corner"]]
+    wavy = {
+        "kind": "curve",
+        "closed": True,
+        "points": [*top, [113, 53, "corner"], [23, 53, "corner"]],
+    }
+    drawn, bad = _drawn(plan, {"上层": [_rect_item(23, 20, 90, 21)], "下层": [wavy]})
+    full, order = dp.sealed(plan, dp.realized(plan, drawn))
+    assert bad == {} and order == ["上层", "下层"]  # 起伏的那层压在上面
+    low = max(p[1] for p in dp._outline(full["上层"][0]))
+    assert low >= max(dp._profile(full["下层"], "n", 24, 112)) - 0.01
+    # 起伏的一层先声明时，叠放顺序换过来
+    flipped = _scene(LAYERS[::-1], layout=STACK)
+    assert dp.sealed(flipped, dp.realized(flipped, drawn))[1] == ["上层", "下层"]
+
+
+def test_a_part_that_is_like_another_is_copied_not_asked_for(monkeypatch):
+    parts = [
+        {"name": "座", "box": [20, 40, 14, 12], "role": "color1", "draw": "三角支座"},
+        {"name": "座2", "box": [100, 40, 14, 12], "role": "color1", "like": "座", "mirror": "x"},
+        {"name": "簧", "box": [50, 40, 40, 20], "role": "color3", "array": {"cols": 4, "rows": 1}},
+    ]
+    plan = {"at_mm": [8, 8], "size_mm": [160, 100], "blocks": [], "parts": parts}
+    cell = dp.draw_box(dp.check_plan(plan, PAGE)["parts"][2])
+    seat = {
+        "kind": "curve",
+        "closed": True,
+        "smooth": False,
+        "points": [[20, 40], [34, 52], [20, 52]],
+    }
+    drawn = {"座": [seat], "簧": [_rect_item(*cell)]}
+    model = Model(monkeypatch, plan, drawn)
+    got = cp.ask_vector_edits(ASK, _canvas())
+    assert model.asked == [["座", "簧"]] and got["drawing"]["found"] == []
+    full = dp.realized(got["drawing"]["plan"], got["drawing"]["drawn"])
+    assert [p[0] for p in full["座2"][0]["points"]] == pytest.approx([114, 100, 114])
+    assert len(full["簧"]) == 4 and len({it["name"] for it in full["簧"]}) == 4
+
+
+def test_moving_a_part_does_not_need_a_redraw(monkeypatch):
+    first, got = _revised(monkeypatch, {"parts": {}, "boxes": {"下游蛋白": [30, 78, 20, 12]}})
+    assert got is not first and got["drawing"]["found"] == []
+    [it] = got["drawing"]["drawn"]["下游蛋白"]
+    assert it["at"] == pytest.approx([40, 84])
+    rule = {"rule": "align", "parts": ["受体", "下游蛋白"], "edge": "centerX"}
+    _, got = _revised(monkeypatch, {"layout": [rule]})
+    assert rule in got["drawing"]["plan"]["layout"]
+
+
+def test_one_part_too_long_for_an_answer_is_asked_for_more_simply(monkeypatch):
+    def tamper(names, n, reply):
+        return "over_budget" if "受体" in names and n < 5 else reply
+
+    model = Model(monkeypatch, tamper=tamper)
+    got = cp.ask_vector_edits(ASK, _canvas())
+    assert "受体" in got["drawing"]["drawn"] or got["unhandled"]
+    assert any(dp.SIMPLER in u for u in model.users)
