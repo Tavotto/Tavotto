@@ -32,11 +32,12 @@ _RANGE = re.compile(r"^([A-Z]{1,3})(\d{1,7})(?::([A-Z]{1,3})(\d{1,7}))?$")
 
 
 class LayoutError(ValueError):
-    """参数不对（`window` 写错、工作表不存在）：稳定码在 `code`。"""
+    """参数不对（`window` 写错、工作表不存在）：稳定码在 `code`；工作表不存在时 `sheets` 是有哪几张（至多 20 张、每个名字 80 字）。"""
 
-    def __init__(self, code: str, detail: str = ""):
+    def __init__(self, code: str, detail: str = "", sheets: tuple[str, ...] = ()):
         super().__init__(f"{code}: {detail}" if detail else code)
         self.code = code
+        self.sheets = [s[:80] for s in sheets[:20]]
 
 
 def _ref(row: int, col: int) -> str:
@@ -215,7 +216,11 @@ def table_layout(
                 try:
                     info = book.resolve(sheet)
                 except xlsxread.XlsxError:
-                    raise LayoutError("layout_sheet_not_found", str(sheet)[:80]) from None
+                    raise LayoutError(
+                        "layout_sheet_not_found",
+                        str(sheet)[:80],
+                        tuple(s.name for s in book.sheets if not s.hidden),
+                    ) from None
                 rows = book.read(info.name)
                 numbers = list(book.row_numbers)
                 merges = list(book.merges)

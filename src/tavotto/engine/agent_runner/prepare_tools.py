@@ -103,7 +103,7 @@ ASK_FIELDS_SCHEMA = {
 def parse_ask_fields(raw: object, redact) -> tuple[list[dict] | None, str]:
     """`ask_user` 的 `fields` → `[{label, options, initial}]`（过密钥过滤、去重、截断，`initial` 不在选项里就取第一个）；
     不合要求回 `(None, 错误说明)`，是工具错误、模型可改了再问（同 `options`）。没给 = `([], "")`。"""
-    if raw is None:
+    if raw is None or raw == []:
         return [], ""
     if not isinstance(raw, list) or not 1 <= len(raw) <= ASK_FIELDS_MAX:
         return None, f"`fields` must be a list of 1-{ASK_FIELDS_MAX} items."
@@ -648,7 +648,8 @@ class PrepareSession(ConvertSession):
         src = self.hooks.sources.get(got[1])
         if src is None:
             return self._source_err(name, call_id)
-        sheet, window = args.get("sheet"), args.get("window")
+        # 空串 = 没给：有的模型会把可选参数也填上
+        sheet, window = (None if args.get(k) == "" else args.get(k) for k in ("sheet", "window"))
         if (sheet is not None and type(sheet) is not str) or (
             window is not None and type(window) is not str
         ):
@@ -667,7 +668,14 @@ class PrepareSession(ConvertSession):
                 name,
                 call_id,
                 "bad_arguments",
-                f"{exc.code}: use a sheet name from `sheets` and a window like 'B7' or 'B7:F40'.",
+                readscope.scrub_secret_shapes(
+                    f"{exc.code}: use a window like 'B7' or 'B7:F40'"
+                    + (
+                        f" and one of these sheets: {json.dumps(exc.sheets, ensure_ascii=False)}."
+                        if exc.sheets
+                        else "."
+                    )
+                ),
             )
         except Exception:  # noqa: BLE001 - 看结构失败绝不能打断整理，告诉模型改用原文窗口
             return _err(
@@ -909,7 +917,7 @@ class PrepareSession(ConvertSession):
             )
         # 先过这次连接的密钥过滤器、再截断：截断会把密钥切成前缀，过滤器（只认完整密钥）就认不出了
         question = self.redactor.redact(question).strip()[:ASK_MAX_CHARS]
-        raw = args.get("options")
+        raw = args.get("options") or None  # 空表 = 没给（同 `fields`）
         if raw is not None and (
             not isinstance(raw, list) or not all(isinstance(o, str) for o in raw)
         ):
