@@ -288,6 +288,9 @@ not kept at all. At most 50 notes are kept, and
 a note not used for 90 days is deleted. Settings → Figure assistants → *Remember what fixed it* lists
 every note, deletes one or all, and turns the feature off. The notes never leave the computer except
 as described above and in a diagnostics bundle you choose to send.
+When the assistant works on layout, review or journal tasks, the layout content, review comments
+and reference images it reads are sent to the AI you connected.
+
 Tavotto itself does not upload AI prompts, responses or diffs anywhere, except
 the relay of Tavotto Agent when you choose it or when it is used by default (see "Data
 Tavotto does not upload" and [Tavotto Agent](#tavotto-agent)). The AI service, or the command-line tool in the first
@@ -358,7 +361,7 @@ explicitly opts in**, either in the one-time first-run prompt or under
   search text, which journal, or any result.
 * **AI repair record (consent version 5).** If you use AI repair, one repair record is also sent: what kind of problem it was, which repair tools were used and whether each succeeded and its error code, which approach fixed it, how many steps, and which AI provider was connected; if the problem was in a well-known public package, its name and version are included too. Never file names, paths, scripts, error text, or anything you or the AI wrote.
 * **Data-to-figure result record (consent version 6).** Data-to-figure results: file type and size bands, the kind of figure, whether it was drawn, and a reason code; never file names, column names or data values.
-* **Pro feature result record (consent version 7).** Results of Pro features: which one was used, whether it finished, a reason code if it did not, the number of figures and a duration range. File names, figure text and data are never included.
+* **Pro feature result record (consent version 7).** Results of Pro features: which one was used, whether it finished, a reason code if it did not, the number of figures and a duration range. File names, figure text and data are never included. Since consent version 9 this also covers two more features: revising a change plan from annotations, and external review links created with the Pro allowance. Annotations, links and review comments are never included.
 * **Script run result record (consent version 8).** Results of script runs you start: how many times the run executed, whether it switched to run as-is, whether you were asked, which kind of file operation the safe run blocked (saving a figure, writing, deleting, renaming, probing a path or listing a folder), a reason code, and a duration range. Counts and category codes only; never file names, paths, scripts or data.
 * **Consent version 2 (2026-09-02).** Adding those events widened the scope, so the
   consent version was raised: consent given for version 1 stopped being sufficient
@@ -385,6 +388,9 @@ explicitly opts in**, either in the one-time first-run prompt or under
   asked again, the existing identifier is kept, and anyone who had declined is not asked again.
 * **Consent version 8 (2026-12-14).** One item was added: the script run result record above (the `script_run_result` event).
   Consent given for version 7 stopped being sufficient at that moment: no event is transmitted until the user is
+  asked again, the existing identifier is kept, and anyone who had declined is not asked again.
+* **Consent version 9 (2026-12-22).** One item was widened: the Pro feature result record above now covers two more features (the same `pro_feature_result` event, no new fields).
+  Consent given for version 8 stopped being sufficient at that moment: no event is transmitted until the user is
   asked again, the existing identifier is kept, and anyone who had declined is not asked again.
 * **How to turn it off.** The toggle under *Settings → About & updates* takes effect immediately; already-queued events are dropped. Setting
   `TAVOTTO_NO_TELEMETRY=1` disables transmission entirely regardless of the saved
@@ -456,6 +462,9 @@ into a public issue does not link that issue to the anonymous analytics records.
 Whether telemetry is on or off is included — that is useful for troubleshooting
 and is not sensitive. Redaction is automatic and is not a guarantee that nothing
 identifying remains; inspect the file before sharing it publicly.
+
+You can ask the assistant in your AI editor to create redacted diagnostic information on
+this computer. What the assistant reads goes to the AI you use in the editor.
 
 **Send problem report (offered by default, sends only when you confirm).** The
 same page, and the failure cards that suggest it, offer *Send problem report*,
@@ -682,7 +691,8 @@ cancelled, closed or failed send is never resumed on its own.
   (365 days). A tip is not linked to the device token the journal catalog uses
   (replies come back through the letter's own reply token), so the catalog's
   read records and your tips cannot be joined. The links do not appear with
-  `TAVOTTO_NO_CONTACT=1` or `TAVOTTO_NO_JOURNAL_SYNC=1`.
+  `TAVOTTO_NO_CONTACT=1` or `TAVOTTO_NO_JOURNAL_SYNC=1`. The figure assistant can
+  also draft a report, which you check and submit yourself in the window.
 * **Crediting a tip.** On a wrong-entry or missing-journal tip you can tick
   *Credit my name on the cited entry* (unticked by default; not offered for editor
   wording, and agents cannot set it). If you do, the name you typed (1–32
@@ -710,7 +720,8 @@ without installing Tavotto or signing in. It uploads **only when you press
 cancelled or failed upload is never resumed on its own. An agent in the Tavotto
 plugin (Codex, Claude Code…) can also start the same upload, but only after it has
 asked you and you have said yes; without your approval it only shows a preview and
-sends nothing.
+sends nothing. The figure assistant can also start the same upload or reply to a
+reviewer, but nothing is sent until you click the confirmation button.
 
 * **What is uploaded.** A rendered picture of the current figure or layout (PNG,
   at most 3000 px on the long side), a list of the elements on that picture —

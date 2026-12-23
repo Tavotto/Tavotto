@@ -13,7 +13,8 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 
 import { CanvasHud, HUD_NOTICE_GAP, hudLift, NotificationRail } from '@/components/StatusBar'
 import { TooltipProvider } from '@/components/ui/Tooltip'
-import { literal, setLocale } from '@/i18n'
+import { literal, msg, setLocale } from '@/i18n'
+import { requireOne } from '@/test/requireOne'
 import { useNoticeRailStore } from '@/store/noticeRailStore'
 import { useDocumentStore } from '@/store/documentStore'
 import { useInteractionStore } from '@/store/interactionStore'
@@ -189,3 +190,23 @@ describe('NotificationRail 让开右下角的准备卡 / 角标（QA 1207 P2-1�
   })
 })
 
+
+describe('回执胶囊第二行带路径（导出落在哪个文件夹）', () => {
+  it('「已保存到 {路径}」：句子原样、路径放进中间省略控件，路径完整留在 DOM（读屏）里', () => {
+    container = document.createElement('div')
+    document.body.appendChild(container)
+    root = createRoot(container)
+    act(() => root.render(<TooltipProvider><NotificationRail /></TooltipProvider>))
+    act(() =>
+      useUiStore.getState().setStatus(msg('export.exportedCount', { count: 2 }, 'dialogs'), 'done', {
+        subline: msg('export.savedTo', undefined, 'dialogs'),
+        sublinePath: 'C:\\Users\\王小明\\Desktop\\图',
+      }),
+    )
+    const sub = requireOne(container.ownerDocument.body, '[data-toast-subline]')
+    expect(sub.textContent).toContain('已保存到')
+    requireOne(sub, '[data-middle-ellipsis="path"]')
+    expect(sub.textContent).toContain('C:\\Users\\王小明\\Desktop\\图')
+    act(() => useUiStore.setState({ status: null }))
+  })
+})

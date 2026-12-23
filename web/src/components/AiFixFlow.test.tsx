@@ -21,6 +21,8 @@ import { useDiagSendStore } from '@/store/diagSendStore'
 import { visibleBlocks, visiblePrimaryButtons, visibleSentenceCount } from '@/test/visibleBlocks'
 
 let host: HTMLDivElement
+// 有些用例把 store 的 answer 换成桩；要走真实实现的用例用这一份
+const realAnswer = useAiFixStore.getState().answer
 let root: Root
 
 const REF = { session_id: 's', script: 'plot.py', attemptId: null }
@@ -37,6 +39,7 @@ function Harness({ e }: { e: AiFixEntry }) {
       {ui?.details ? <details data-details>{ui.details}</details> : null}
       {ui?.primary}
       {ui?.ghost}
+      {ui?.note}
     </section>
   )
 }
@@ -124,6 +127,8 @@ const CARDS: Record<string, Partial<AiFixEntry>> = {
   done: { phase: 'done', outcome: 'not_fixed', summary: '装不上这个包。' },
   failed: { phase: 'done', outcome: 'failed', reason: 'quota' },
 }
+
+const RUN_ENV_CARD: Parameters<typeof entry>[0] = { card: { id: 'c1', kind: 'approve', tool: 'set_run_environment', summary: "Set environment variables for this project's scripts?", details: 'Project: /p\n  A=1' } }
 
 describe.each(['zh-CN', 'en-US'] as const)('一句话读懂（%s）', (lang) => {
   it.each(Object.keys(CARDS))('%s：可见区至多一句话、至多一个主按钮，详情默认折叠', async (name) => {
@@ -272,6 +277,38 @@ describe('回答', () => {
     const ghost = Array.from(card.querySelectorAll('button')).find((b) => b.textContent === decline) as HTMLElement
     await act(async () => ghost.click())
     expect(answer).toHaveBeenLastCalledWith('script:plot.py', 'no')
+  })
+
+  it('设置环境变量卡：标题走 i18n（定稿中文），不用后端的英文句子', async () => {
+    await setLocale('zh-CN')
+    // 不进上面「一句话读懂」的清单：定稿标题是两句（问句 + 「可以撤销」），照维护者批的原文（Desk c-f5026eb4fa）
+    const card = await render(entry(RUN_ENV_CARD))
+    expect(card.querySelector('[data-title]')?.textContent).toBe('为这个项目的脚本设置环境变量？之后每次运行都会带上，可以撤销。')
+  })
+
+  it('清除环境变量的卡：标题说清除，不说设置', async () => {
+    await setLocale('zh-CN')
+    const card = await render(entry({ card: { ...RUN_ENV_CARD.card!, template: 'env_clear' } }))
+    expect(card.querySelector('[data-title]')?.textContent).toBe('要清除这个项目脚本的环境变量吗？之后每次运行都会生效，可以撤销。')
+  })
+
+  it('别的浏览器里发起的卡：被拒后按钮下方出一句灰字；换了卡就没了', async () => {
+    await setLocale('zh-CN')
+    const realFetch = globalThis.fetch
+    globalThis.fetch = (async () =>
+      new Response(JSON.stringify({ code: 'fix_confirm_other_page' }), { status: 403, headers: { 'Content-Type': 'application/json' } })) as typeof fetch
+    try {
+      const e = { ...entry(CARDS.approve), fixId: 'fx_1' }
+      useAiFixStore.setState({ answer: realAnswer, entries: { 'script:plot.py': e } })
+      await act(async () => useAiFixStore.getState().answer('script:plot.py', 'yes'))
+      const after = useAiFixStore.getState().entries['script:plot.py']
+      const card = await render(after)
+      expect(card.querySelector('[data-ai-fix-other-page]')?.textContent).toBe('这次修复是在别的浏览器里发起的。请回到那里确认，或取消后重新发起。')
+      const next = await render({ ...after, card: { ...after.card!, id: 'c2' } })
+      expect(next.querySelector('[data-ai-fix-other-page]')).toBeNull()
+    } finally {
+      globalThis.fetch = realFetch
+    }
   })
 
   it('修复 / 取消：回 yes / no；详情里有查看过哪些文件，没有「没读」固定行', async () => {

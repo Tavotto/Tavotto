@@ -1,3 +1,4 @@
+import { followsElsewhere } from '@/lib/anchorFollow'
 import { visualBounds, type Rect } from '@/lib/geometry'
 import type { CanvasObject, PanelObject } from '@/types/document'
 
@@ -57,6 +58,8 @@ export function annotationsInside(
   return objects.filter(
     (o) =>
       inside(o) &&
+      // 锚在图外对象上的引线 / 标签跟着那个对象走，不被这张图带走（ADR 0208 §六）
+      !(o.anchor && followsElsewhere(o, panel.id, objects, inside)) &&
       (!o.groupId || objects.every((m) => m.groupId !== o.groupId || inside(m))),
   )
 }

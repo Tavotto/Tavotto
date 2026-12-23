@@ -391,13 +391,18 @@ class WorkerdClient:
         except (OSError, ValueError):
             pass
         finally:
-            self._fail_all("workerd 进程已退出（渲染会话需要重建）")
+            self._fail_all(proc, "workerd 进程已退出（渲染会话需要重建）")
 
-    def _fail_all(self, message: str) -> None:
-        """workerd 没了：**所有等着的调用线程立刻失败**，一个都不许挂死。"""
+    def _fail_all(self, proc: subprocess.Popen, message: str) -> None:
+        """`proc` 没了：**发给它的、还在等的调用线程立刻失败**，一个都不许挂死。
+
+        只结清发给**这个进程**的请求：等待表跨重启共用，旧进程的 reader 收尾可能晚于新进程的
+        hello 登记，不分归属地清空会把活着的新进程误报成 `workerd_dead`。
+        """
         with self._lock:
-            pending, self._pending = self._pending, {}
-        for slot in pending.values():
+            pending = [rid for rid, slot in self._pending.items() if slot["proc"] is proc]
+            slots = [self._pending.pop(rid) for rid in pending]
+        for slot in slots:
             slot["resp"] = {
                 "ok": False,
                 "error": {
@@ -482,7 +487,7 @@ class WorkerdClient:
             # 连着这么久没长才判死。判据与 Python 池逐字相同。
             req["idle_timeout_ms"] = int(idle_timeout * 1000)
 
-        slot = {"event": threading.Event(), "resp": None}
+        slot = {"event": threading.Event(), "resp": None, "proc": proc}
         # 先登记再写：反过来的话响应可能先于登记到达，reader 找不到收件人就把
         # 它当成迟到响应丢了，调用线程于是白等到超时。
         with self._lock:

@@ -3270,7 +3270,15 @@ def _errorbar_fields(grp) -> list[dict]:
         probe = grp.artists["bars"][0]
     if probe is None:
         return []
-    color = probe.get_color()
+    # 没有数据线（柱图 `yerr`、`fmt="none"`）：颜色读误差线本身。横帽是 marker，画出来的是 marker 边色，
+    # 它的 `color` 是没人看得见的循环色（黑误差线会报成蓝色）——写入端早就这么分（`overrides._eb_color_handler`）
+    bars = grp.artists["bars"]
+    if line is not None:
+        color = line.get_color()
+    elif bars and len(bars[0].get_color()):
+        color = bars[0].get_color()
+    else:
+        color = caps[0].get_markeredgecolor() if caps else "none"
     if (
         hasattr(color, "__len__")
         and not isinstance(color, str)
@@ -4514,13 +4522,17 @@ def _axis_line_fields(line0):
 
 def _axes3d_fields(ax) -> list[dict]:
     """3D 轴：整体几何/可见性 + 视角（elev/azim/roll）+ 轴线与背景面板样式。
-    盒内数据属性（spines/lim/scale）在 mplot3d 里语义不同，继续禁用。
+    数据范围 xlim / ylim / zlim 照 2D 给（`get_[xyz]lim` 在 Axes3D 上就是 3D 版）；
+    spines / scale / invert 在 mplot3d 里语义不同，继续禁用。
     注意 Axes3D.set_position 之后 matplotlib 会按三维盒比例微调实际落位——
     manifest 重建返回真实 bbox，前端以它为准。"""
     fields = [
         axes_position_field(pathgeom.axes_rect_to_frame(ax.figure, ax.get_position().bounds)),
         {"prop": "visible", "type": "bool", "value": bool(ax.get_visible())},
         *_view_angle_fields(ax),
+        axis_limits_field("x", ax.get_xlim()),
+        axis_limits_field("y", ax.get_ylim()),
+        axis_limits_field("z", ax.get_zlim()),
     ]
     line0, pane0 = ax.xaxis.line, ax.xaxis.pane
     fields += [

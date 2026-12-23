@@ -12,7 +12,7 @@
 import { currentLocale, t } from '@/i18n'
 import { CodexShellError } from '@/lib/codexInstall'
 import { HostShellError } from '@/lib/hostConnect'
-import { BOOT_REQUEST_TIMEOUT_MS } from '@/lib/startupProbe'
+import { BOOT_REQUEST_TIMEOUT_MS, isConnectFailure, PROJECT_CONNECT_RETRY_DELAYS_MS } from '@/lib/startupProbe'
 
 /**
  * 运行在 Tavotto 桌面壳里（Tauri 2 注入的 IPC 标记在）——不管引擎在哪台机器上。
@@ -96,6 +96,11 @@ function bootFetch(url: string, init?: RequestInit): Promise<Response> {
   return fetch(url, { ...init, signal: ctl.signal }).finally(() => clearTimeout(timer))
 }
 
+const BOOTSTRAP_RETRY_DELAYS_MS = PROJECT_CONNECT_RETRY_DELAYS_MS.slice(0, 3)
+
+/** 已从地址栏取下、服务端还没有答复过的 nonce。只在内存里 */
+let unspentNonce: string | null = null
+
 export async function bootstrapDesktopSession(): Promise<BootstrapResult> {
   const m = /[#&]dnonce=([A-Za-z0-9_-]+)/.exec(window.location.hash)
   if (!m) {
@@ -108,18 +113,47 @@ export async function bootstrapDesktopSession(): Promise<BootstrapResult> {
     return 'skipped'
   }
   history.replaceState(null, '', window.location.pathname + window.location.search)
+  unspentNonce = m[1]
   try {
-    const res = await bootFetch('/api/session/bootstrap', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ nonce: m[1] }),
-    })
+    const res = await redeemNonce(m[1])
+    if (res.ok || res.status === 403) unspentNonce = null
     if (res.ok) return 'ok'
     const ping = await bootFetch('/api/session/ping')
     return ping.ok ? 'ok' : 'failed'
   } catch {
     return 'failed'
   }
+}
+
+/**
+ * 连接断开（没有收到任何响应）时用同一枚 nonce 再试几次。服务端在一把锁内核对并作废（`security.redeem`），
+ * 同一枚至多兑换一次：首个请求其实已送达时重试只会得到 403，由上面的 ping 判断 cookie 是否已经落地。
+ * 迟迟没有回应的不自动重发：服务端可能正在处理，中止它只会丢掉那份 cookie。
+ */
+async function redeemNonce(nonce: string): Promise<Response> {
+  for (let attempt = 0; ; attempt += 1) {
+    try {
+      return await bootFetch('/api/session/bootstrap', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ nonce }),
+      })
+    } catch (e) {
+      const delay = BOOTSTRAP_RETRY_DELAYS_MS[attempt]
+      if (!isConnectFailure(e) || delay === undefined) throw e
+      await new Promise((resolve) => setTimeout(resolve, delay))
+    }
+  }
+}
+
+/**
+ * 会话失败页的「重新加载」之前调：凭据没有得到服务端答复时放回 fragment，重新加载后再兑换一次；
+ * 否则地址里已经没有凭据，点多少次都只会回到失败页。已兑换或被拒绝的不放回。
+ */
+export function restoreUnspentCredential(): boolean {
+  if (unspentNonce === null) return false
+  history.replaceState(null, '', `${window.location.pathname}${window.location.search}#dnonce=${unspentNonce}`)
+  return true
 }
 
 /**
@@ -861,6 +895,8 @@ export interface DesktopUpdateInfo {
   date?: string
   /** 这一版是从哪个来源查到的（只放折叠详情里，不进主文案） */
   source?: UpdateSource
+  /** 清单带 `notes_url`：这一版有结构化更新日志，可用 `fetchDesktopUpdateNotes` 取（ADR 0232） */
+  hasNotes?: boolean
 }
 
 /** 壳回报的单个来源失败记录（只有闭集枚举，不带原始错误文本） */
@@ -929,10 +965,12 @@ export async function checkDesktopUpdate(readyVersion?: string | null): Promise<
   const prev = pendingUpdate
   pendingUpdate = null
   const { invoke } = await import('@tauri-apps/api/core')
-  let found: DesktopUpdateInfo | null
+  let found: (DesktopUpdateInfo & { has_notes?: boolean }) | null
   try {
     // 界面语言交给壳参与来源顺序（简体中文界面 → 镜像优先）
-    found = await invoke<DesktopUpdateInfo | null>('desktop_update_check', { uiLang: currentLocale() })
+    found = await invoke<(DesktopUpdateInfo & { has_notes?: boolean }) | null>('desktop_update_check', {
+      uiLang: currentLocale(),
+    })
   } catch (e) {
     const err = toUpdateError(e, 'update.desktopCheckFailed')
     updateOutcome = { ...updateOutcome, check: { at: Date.now(), ok: false, code: err.code, attempts: err.attempts } }
@@ -946,8 +984,31 @@ export async function checkDesktopUpdate(readyVersion?: string | null): Promise<
     notes: found.notes ?? undefined,
     date: found.date ?? undefined,
     source: found.source,
+    hasNotes: found.has_notes === true,
   }
   return pendingUpdate
+}
+
+/** 壳取回的结构化更新日志：几版的 notes.json 原文（新的在前），形状由 `lib/releaseNotes.ts` 判 */
+export interface DesktopUpdateNotes {
+  docs: unknown[]
+  truncated: boolean
+}
+
+/**
+ * 取本机版本（不含）到 `target`（含）之间的结构化更新日志（壳命令 `desktop_update_notes`，ADR 0232 §四）。
+ * 只是显示用的文字：**任何失败都回 null**（离线、老壳没有这个命令、镜像与 GitHub 都没有），
+ * 调用方退回显示 `notes` 双语摘要，不报错、不重试。
+ */
+export async function fetchDesktopUpdateNotes(target: string): Promise<DesktopUpdateNotes | null> {
+  if (!isDesktop()) return null
+  try {
+    const { invoke } = await import('@tauri-apps/api/core')
+    const r = await invoke<DesktopUpdateNotes>('desktop_update_notes', { uiLang: currentLocale(), target })
+    return r && Array.isArray(r.docs) ? { docs: r.docs, truncated: r.truncated === true } : null
+  } catch {
+    return null
+  }
 }
 
 /** 进度事件的节流阈值：比例变化不到 0.5% 且距上次不到 100 ms 的 Progress 不往上发（Started / Finished 永远发） */

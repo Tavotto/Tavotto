@@ -2469,3 +2469,214 @@ def test_edit_dependency_planning_does_not_attribute_external_edit(edit_check_ch
         ai_bridge.revert(sid)
     assert exc.value.code == "ai_revert_conflict"
     assert (box["figs"] / "fig1.py").read_bytes().decode("utf-8") == later
+
+
+# ---- ADR 0248 第 2 期：内置 runner 的 tool_request 通道与 more_tools（真 runner 子进程 + 假网关）
+@pytest.fixture
+def on_demand_catalog(monkeypatch):
+    from tavotto.engine.agenttools import catalog as agent_catalog, ondemand as agent_ondemand
+
+    def spec(name, group, tier):
+        return agent_catalog.ToolSpec(
+            key=f"builtin:figure_edit:{name}",
+            name=name,
+            wire_name=name,
+            route="builtin",
+            task="figure_edit",
+            group=group,
+            tier=tier,
+            gate="",
+            impl="tests",
+            on_demand=True,
+        )
+
+    extra = (spec("peek_journal", "journal", "observe"), spec("send_note", "review", "outward"))
+    monkeypatch.setattr(agent_catalog, "CATALOG", (*agent_catalog.CATALOG, *extra))
+    monkeypatch.setattr(
+        agent_catalog, "BY_KEY", {**agent_catalog.BY_KEY, **{s.key: s for s in extra}}
+    )
+    monkeypatch.setattr(agent_ondemand, "_REGISTRY", {})
+    monkeypatch.setattr(
+        agent_ondemand, "GROUP_BLURBS", {"journal": "Journal facts.", "review": "Review notes."}
+    )
+    ran: list[str] = []
+    schema = {"type": "object", "properties": {"q": {"type": "string"}}, "required": ["q"]}
+    for s in extra:
+        agent_ondemand.register(
+            agent_ondemand.OnDemandTool(
+                s.key,
+                f"Tool {s.name}.",
+                schema,
+                (lambda n: lambda args: ran.append(n) or (True, f"ran {n}", ""))(s.name),
+            )
+        )
+    return ran
+
+
+def _tool_names(body: str) -> set[str]:
+    return {t["name"] for t in json.loads(body).get("tools", [])}
+
+
+def test_builtin_more_tools_loads_a_group_and_the_tool_runs_in_the_parent(
+    edit_check_chain, on_demand_catalog
+):
+    box = edit_check_chain
+    server = box["serve"](
+        [
+            _tool_turn("m1", "more_tools", {"mode": "load", "group": "journal"}),
+            _tool_turn("p1", "peek_journal", {"q": "x"}),
+            END_TURN,
+        ]
+    )
+    sid, _ = _edit_check_run(box)
+    sess = _wait(sid)
+    assert sess["status"] == "done", sess.get("transcript")
+    assert on_demand_catalog == ["peek_journal"], "工具在父进程里跑了一次"
+    first, second, third = (_tool_names(b) for b in server.bodies[:3])
+    assert "more_tools" in first and "peek_journal" not in first and "send_note" not in first
+    assert "peek_journal" in second and "send_note" not in second, "只多加载的那一组，下一轮起可用"
+    assert first <= second == third
+    done = json.loads(server.bodies[2])["messages"][-1]["content"][0]
+    assert "ran peek_journal" in json.dumps(done)
+
+
+def test_builtin_outward_tool_is_not_run_without_a_confirmation_even_when_loaded(
+    edit_check_chain, on_demand_catalog
+):
+    box = edit_check_chain
+    server = box["serve"](
+        [
+            _tool_turn("m1", "more_tools", {"mode": "load", "group": "review"}),
+            _tool_turn("p1", "send_note", {"q": "hi"}),
+            END_TURN,
+        ]
+    )
+    sid, _ = _edit_check_run(box)
+    _wait(sid)
+    assert on_demand_catalog == [], "对外档加载后也不执行：没有确认卡就一律拒绝"
+    last = json.dumps(json.loads(server.bodies[2])["messages"][-1]["content"])
+    assert "confirmation_required" in last or "needs the user's confirmation" in last
+
+
+def test_builtin_without_on_demand_groups_has_no_more_tools(edit_check_chain, monkeypatch):
+    from tavotto.engine import journals
+    from tavotto.engine.agenttools import ondemand
+
+    monkeypatch.setattr(journals, "JOURNAL_CATALOG_AGENTS", False)
+    # 运行设置组对能写的改图任务总在；这里要的是「一组都没有」
+    monkeypatch.setattr(
+        ondemand,
+        "_REGISTRY",
+        {k: v for k, v in ondemand.registered().items() if ":run_settings_" not in k},
+    )
+    box = edit_check_chain
+    server = box["serve"]([READ_TURN, END_TURN])
+    sid, _ = _edit_check_run(box)
+    _wait(sid)
+    assert "more_tools" not in _tool_names(server.bodies[0])
+
+
+def test_builtin_edit_task_offers_the_layout_group_only_with_an_app_layout_host(edit_check_chain):
+    """经真 runner + 假网关：应用注入了 `layout_host` 才列得出排版组；加载后下一轮的请求里有它的工具；终态收掉上下文。"""
+    box = edit_check_chain
+    load = _tool_turn("toolu_l", "more_tools", {"mode": "load", "group": "layout"})
+    server = box["serve"]([load, END_TURN])
+    box["hooks"]["layout_host"] = lambda: None
+    sid, _ = _edit_check_run(box)
+    _wait(sid)
+    assert "layout_scene" not in _tool_names(server.bodies[0])
+    assert {"layout_scene", "layout_edit_apply"} <= _tool_names(server.bodies[1])
+    assert "od_context" not in ai_bridge.SESSIONS[sid], "终态要把上下文收掉"
+
+
+# --- 按需取工具的收尾（ADR 0248 第 13 期 C）：只改运行参数的终态事实；收尾时的停止与超时 ---
+@pytest.mark.parametrize("undone", [False, True])
+def test_a_run_settings_only_task_is_not_reported_as_no_change(edit_check_chain, undone):
+    from tavotto.engine import runconfig, runsettings
+
+    box = edit_check_chain
+    project = str(box["figs"])
+    view, _ = runsettings.plan(project, "fig1.py", argv=["--n", "2"])
+    turns = [
+        _tool_turn("l1", "more_tools", {"mode": "load", "group": "run_settings"}),
+        _tool_turn("p1", "run_settings_plan", {"argv": ["--n", "2"]}),
+        _tool_turn("a1", "run_settings_apply", {"echo_digest": view["echo_digest"]}),
+    ]
+    if undone:
+        turns.append(_tool_turn("u1", "run_settings_undo", {}))
+    box["serve"]([*turns, END_TURN])
+    notified = []
+    box["hooks"]["settings_changed"] = lambda: notified.append(True)
+    try:
+        sid, _ = _edit_check_run(box)
+        sess = _wait(sid)
+        assert sess["status"] == "done" and not sess["changed"], sess
+        assert notified == [True]  # 写过又撤掉也要重建：任务中途画布可能按新参数渲染过
+        assert bool((sess.get("task") or {}).get("run_settings_written")) is not undone
+        assert bool(ai_history.get(sid)["run_settings_written"]) is not undone
+        assert bool(runconfig.default_config(project, "fig1.py")) is not undone
+    finally:
+        runconfig.set_default(project, "fig1.py", None)
+
+
+def test_stop_while_the_card_is_rendering_ends_the_task_at_once(edit_check_chain, monkeypatch):
+    from tavotto.engine.agenttools import ondemand
+
+    started, release, saved = threading.Event(), threading.Event(), []
+    original = ondemand.Context.__init__
+
+    def with_slow_finish(self, *args, **kwargs):
+        original(self, *args, **kwargs)
+
+        def slow():
+            started.set()
+            release.wait(30)
+            with self.commit_lock:
+                if not self.abandoned:
+                    saved.append(1)
+
+        self.on_finish.append(slow)
+
+    monkeypatch.setattr(ondemand.Context, "__init__", with_slow_finish)
+    box = edit_check_chain
+    box["serve"]([END_TURN])
+    try:
+        sid, _ = _edit_check_run(box)
+        assert started.wait(30)
+        assert ai_bridge.cancel(sid) is True
+        sess = _wait(sid)
+        assert sess["status"] == "done", "停止只放弃收尾的事，不改已经定了的结局"
+        assert sess["final"]
+    finally:
+        release.set()
+    time.sleep(0.2)
+    assert saved == []
+
+
+def test_undoing_an_earlier_instructions_run_settings_counts_as_a_change(edit_check_chain):
+    from tavotto.engine import runconfig, runsettings
+
+    box = edit_check_chain
+    project = str(box["figs"])
+    view, _ = runsettings.plan(project, "fig1.py", argv=["--n", "2"])
+    load = _tool_turn("l1", "more_tools", {"mode": "load", "group": "run_settings"})
+    box["serve"](
+        [
+            load,
+            _tool_turn("p1", "run_settings_plan", {"argv": ["--n", "2"]}),
+            _tool_turn("a1", "run_settings_apply", {"echo_digest": view["echo_digest"]}),
+            END_TURN,
+            load,
+            _tool_turn("u1", "run_settings_undo", {}),
+            END_TURN,
+        ]
+    )
+    try:
+        for _ in range(2):
+            sid, _events = _edit_check_run(box)
+            sess = _wait(sid)
+            assert sess["status"] == "done" and not sess["changed"], sess
+            assert sess["task"]["run_settings_written"] is True
+        assert not runconfig.default_config(project, "fig1.py"), "第二条指令把第一条写的撤掉了"
+    finally:
+        runconfig.set_default(project, "fig1.py", None)

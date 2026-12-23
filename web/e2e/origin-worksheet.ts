@@ -1298,15 +1298,15 @@ async function editAndReopen(sample: WorksheetSample, page: Page, app: typeof st
     if (sample.file === 'iris') expect(receipt.preview).toBe('absent')
     if (sample.widenedColumn) {
       expect(receipt.widened_columns).toEqual([sample.widenedColumn])
-      await expect(page.locator('[data-toast-layout="pill"]').filter({ hasText: /Book2_A 已改用双精度|double precision for Book2_A/ })).toBeVisible()
+      await expect(page.locator('[data-toast-layout="pill"]').filter({ hasText: /Book2_A 已按高精度数值保存|Book2_A kept at full precision/ })).toBeVisible()
     }
     if (sample.file === 'originlab/VarHist' || cornerHistogram) {
       expect(receipt.preview).toBe('updated_with_secondary')
-      await expect(page.getByText(/深色缩略图仍显示原图|dark thumbnail still shows the original/)).toBeVisible()
+      await expect(page.getByText(/深色模式缩略图沿用原样|dark-mode thumbnail is unchanged/)).toBeVisible()
     }
     if (sample.file === 'originlab/clusterscatters') {
       expect(receipt.preview).toBe('retained')
-      await expect(page.getByText(/工程保留了原缩略图|project keeps its original thumbnail/)).toBeVisible()
+      await expect(page.getByText(/已保留原缩略图|original thumbnail is kept/)).toBeVisible()
     }
     const file = path.join(project, 'tavottofile', 'export', receipt.file)
     copyFileSync(file, info.outputPath('edited.opju'))

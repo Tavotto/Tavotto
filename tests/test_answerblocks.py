@@ -240,11 +240,27 @@ def test_over_long_fields_are_kept_whole_not_cut_at_the_prompt_word_counts():
 
 
 def test_colormaps_only_with_its_own_switch_and_only_whitelisted_names(monkeypatch):
-    # 其余第二期各件 12-21 起默认开：这里都关掉，才能比「与第一期逐字节相同」
+    # 其余第二期各件 12-21 起、第三期四种 12-22 起默认开：这里都关掉，才能比「与第一期逐字节相同」
     monkeypatch.setattr(
         ab.config,
         "load",
-        lambda: {"ai": {"answer_blocks": {"point": False, "tune": False, "sketch": False}}},
+        lambda: {
+            "ai": {
+                "answer_blocks": {
+                    k: False
+                    for k in (
+                        "point",
+                        "tune",
+                        "sketch",
+                        "vision",
+                        "fit",
+                        "journals",
+                        "steps",
+                        "previews",
+                    )
+                }
+            }
+        },
     )
     """第二期色带（ADR 0245）：单独开关；只认可推荐的白名单色图，编的 / 不推荐的（jet）整项去掉计入 dropped；关着时不出主体、提示逐字节同第一期。"""
     raw = {

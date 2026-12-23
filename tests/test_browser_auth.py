@@ -24,7 +24,7 @@ import pytest
 from werkzeug.serving import make_server
 
 from tavotto import app as appmod, security
-from tavotto.engine import session_client
+from tavotto.engine import fixsession, session_client
 
 NONCE_BYTES = 32
 
@@ -451,3 +451,71 @@ def test_the_unauthenticated_probe_does_not_follow_redirects():
 
     assert status == 302, "探针跟随了重定向——枚举用例会拿到别人的响应，形同虚设"
     assert headers.get("Location") == "/landed"
+
+
+# ---------------------------------------------------------------------------
+# 确认卡只认发起任务的那个浏览器登录（ADR 0008 修订 2026-12-22）
+# ---------------------------------------------------------------------------
+def _relaunch_cookie(srv: BrowserApp, previous: str | None = None) -> str:
+    status, _, body = http_post_json(
+        srv.url(security.RELAUNCH_PATH), {"secret": srv.state.api_secret}
+    )
+    assert status == 200
+    status, headers, _ = http_post_json(
+        srv.url(security.BOOTSTRAP_PATH),
+        {"nonce": json.loads(body)["nonce"]},
+        headers={"Cookie": previous} if previous else None,
+    )
+    assert status == 200
+    return headers["Set-Cookie"].split(";", 1)[0]
+
+
+def test_confirm_card_needs_the_browser_login_that_started_it(served, monkeypatch):
+    answered: list[str] = []
+    cookie = bootstrap_cookie(served)
+    owner = served.state.login_of(cookie.split("=", 1)[1])
+    assert owner
+    monkeypatch.setattr(fixsession.SESSIONS, "owner_of", lambda fix_id, scope: owner)
+    monkeypatch.setattr(
+        fixsession.SESSIONS, "answer", lambda *a: answered.append(a[3]) or {"ok": True}
+    )
+    monkeypatch.setattr(appmod, "current_ctx", lambda: type("Ctx", (), {"id": "p"})())
+    ended: list[str] = []
+    monkeypatch.setattr(
+        fixsession.SESSIONS, "cancel", lambda fix_id, scope: ended.append(fix_id) or {"ok": True}
+    )
+
+    def answer(value: str, headers: dict) -> int:
+        return http_post_json(
+            served.url("/api/ai/fix/fx_1/answer"), {"card_id": "c", "answer": value}, headers
+        )[0]
+
+    secret = {session_client.AUTH_HEADER: served.state.api_secret}
+    other = _relaunch_cookie(served)
+    # 凭据头不能回答（连带着 cookie 也不行、连拒绝也不行）
+    assert answer("yes", secret) == 403
+    assert answer("yes", {**secret, "Cookie": cookie}) == 403
+    assert answer("no", secret) == 403
+    # 另一个登录：不能批准；拒绝可以，但结束的是整个会话（不是只拒这一步）
+    assert answer("yes", {"Cookie": other}) == 403
+    assert ended == []
+    assert answer("no", {"Cookie": other}) == 200
+    assert answered == [] and ended == ["fx_1"]
+    # 发起的登录可以；同一浏览器重新打开（续签）之后仍然可以
+    assert answer("yes", {"Cookie": cookie}) == 200
+    assert answer("yes", {"Cookie": _relaunch_cookie(served, previous=cookie)}) == 200
+    assert answered == ["yes", "yes"]
+    # 发起的登录点取消：照旧只拒绝这一步
+    assert answer("no", {"Cookie": cookie}) == 200
+    assert answered == ["yes", "yes", "no"] and ended == ["fx_1"]
+
+
+def test_two_instances_do_not_share_the_cookie_name(served):
+    """cookie 不分端口：名字带端口，浏览器里两个实例的登录各存各的。"""
+    cookie = bootstrap_cookie(served)
+    name, token = cookie.split("=", 1)
+    assert name == f"{security.COOKIE_NAME}_{served.port}"
+    # 同一枚 token 挂在别的实例的名字下不被认
+    for wrong in (security.COOKIE_NAME, f"{security.COOKIE_NAME}_{served.port + 1}"):
+        status, _, _ = http_get(served.url("/api/panels"), headers={"Cookie": f"{wrong}={token}"})
+        assert status == 401

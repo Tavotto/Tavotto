@@ -50,6 +50,7 @@ BRAND_STRINGS = (
     "openTavotto",
     "registeringTavotto",
     "disconnectingEditors",
+    "editorUsingTavotto",
     "installDirText",
     "installDirNotWritable",
 )
@@ -787,6 +788,41 @@ def test_editors_are_disconnected_only_on_a_real_uninstall():
     assert "${EndIf}" not in code[guard:call]
     assert call < code.index("--remove-manifest")  # Codex 插件归谁，看清单
     assert "/TIMEOUT=" in code[code.rindex("nsExec", 0, call) : call]
+
+
+def test_editor_connections_are_closed_before_any_file_is_touched():
+    """AI 编辑器开着 tavotto-cli.exe 时，它占着 DLL / .pyd。
+
+    先删旧版、展开时才撞上占用，用户点「中止」就剩一份缺文件的安装（1.0.3，Lab 复现缺 5440 个文件）。
+    已装的旧卸载器不会查，所以新安装器必须在**调用它之前**查；覆盖安装与卸载各自在动文件之前查。
+    """
+    ask, quiet = ("!insertmacro CloseEditorConnections %d" % n for n in (1, 0))
+    assert CODE.count(ask) == 2 and CODE.count(quiet) == 1
+
+    leave = CODE[CODE.index("Function PageLeaveReinstall") :]
+    leave = leave[: leave.index("FunctionEnd")]
+    assert leave.index("reinst_uninstall:") < leave.index(ask) < leave.index("ExecWait")
+
+    install = CODE.split("Section Install\n")[1].split("SectionEnd")[0]
+    first_write = re.search(r"^\s*(File|Delete|CreateDirectory|System::Call)\b", install, re.M)
+    assert first_write and install.index(ask) < first_write.start()
+
+    uninstall = _uninstall_code()
+    assert uninstall.index(quiet) < uninstall.index("nsExec::") < uninstall.index("Delete ")
+
+
+def test_closing_editor_connections_asks_first_and_always_ends():
+    macro = CODE[CODE.index("!macro CloseEditorConnections") :]
+    macro = macro[: macro.index("!macroend")]
+    assert macro.count('"tavotto-cli.exe"') == 3  # 查、断开、复查是同一个程序
+    box, kill = macro.index("MessageBox"), macro.index("KillProcessCurrentUser")
+    # 静默 / 被动（应用内更新）不弹窗；取消 = Abort，排在断开之前
+    assert macro.index("IfSilent") < macro.index("$PassiveMode 1") < box
+    assert box < macro.index("Abort", box) < kill
+    # 编辑器会重新拉起：复查有上限，不会无限循环
+    assert "IntOp $CliTries $CliTries + 1" in macro and "IntCmp $CliTries 5" in macro
+    # 调用处的 $R0 / $R1 装着用户在重装页的选择，宏里不许用
+    assert not re.search(r"\$(R?[0-9])\b", macro)
 
 
 def test_the_installer_tells_the_old_uninstaller_to_keep_the_editors():

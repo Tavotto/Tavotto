@@ -7,7 +7,6 @@
 //! 磁盘上的应用 / 在 Windows 上起安装器）。
 
 use std::collections::HashMap;
-use std::io::Cursor;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
@@ -196,16 +195,16 @@ impl Keys {
         let s = self.kp.pk.to_box().unwrap().to_string();
         base64::engine::general_purpose::STANDARD.encode(s)
     }
+    /// 9.9.9 的 Windows 包签名（多数用例的版本）
     fn sign_b64(&self, data: &[u8]) -> String {
-        let sig = minisign::sign(
-            Some(&self.kp.pk),
-            &self.kp.sk,
-            Cursor::new(data),
-            Some("trusted"),
-            Some("untrusted"),
-        )
-        .unwrap();
-        base64::engine::general_purpose::STANDARD.encode(sig.to_string())
+        self.sign_as("9.9.9", data)
+    }
+    /// 像发版链那样签：受签名保护的文件名里带版本
+    fn sign_as(&self, version: &str, data: &[u8]) -> String {
+        self.sign_file(&format!("Tavotto_{version}_x64-setup.nsis.zip"), data)
+    }
+    fn sign_file(&self, file: &str, data: &[u8]) -> String {
+        crate::update_package::tests::sign(&self.kp, file, data)
     }
 }
 
@@ -406,7 +405,7 @@ async fn no_update_from_the_first_answering_source_is_final() {
     // 不再问 GitHub——否则大陆用户每次启动都要多等一个必超时的 GitHub，且多一次出网。
     let rig = Rig::new(
         Keys::new(),
-        |b, k| healthy(b, "0.0.0", &k.sign_b64(PKG), PKG),
+        |b, k| healthy(b, "0.0.0", &k.sign_as("0.0.0", PKG), PKG),
         |b, k| healthy(b, "9.9.9", &k.sign_b64(PKG), PKG),
     )
     .await;
@@ -674,7 +673,7 @@ async fn the_fallback_source_must_offer_the_same_version_the_user_saw() {
                     (PKG_PATH, Route::Status(502)),
                 ]
             },
-            move |b, k| healthy(b, gh_version, &k.sign_b64(PKG), PKG),
+            move |b, k| healthy(b, gh_version, &k.sign_as(gh_version, PKG), PKG),
         )
         .await;
         let p = rig.check(&CN).await.unwrap().unwrap();
@@ -690,6 +689,94 @@ async fn the_fallback_source_must_offer_the_same_version_the_user_saw() {
         );
         assert_eq!(rig.github.hits(PKG_PATH), 0, "{name}: 版本不符就不下载");
     }
+}
+
+/* ------------------- 包自己的版本必须就是清单说的那一版 ------------------ */
+
+/// 来源被攻破：清单声称 9.9.9，给的却是旧版本的真包 + 它的真签名（验签会过）。
+fn replayed_old_package(mac: bool, k: &Keys) -> (Vec<u8>, String) {
+    if mac {
+        let pkg = crate::update_package::tests::mac_package(&[(
+            "Tavotto.app/Contents/Info.plist",
+            "9.9.8",
+        )]);
+        let sig = k.sign_file("Tavotto.app.tar.gz", &pkg);
+        (pkg, sig)
+    } else {
+        (PKG.to_vec(), k.sign_as("9.9.8", PKG))
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_genuine_old_package_passed_off_as_the_new_version_is_refused() {
+    for mac in [false, true] {
+        let rig = Rig::new(
+            Keys::new(),
+            move |b, k| {
+                let (pkg, sig) = replayed_old_package(mac, k);
+                healthy(b, "9.9.9", &sig, &pkg)
+            },
+            |b, k| healthy(b, "9.9.9", &k.sign_b64(PKG), PKG),
+        )
+        .await;
+        let p = rig.check(&CN).await.unwrap().unwrap();
+        let (r, _) = rig.fetch(&p).await;
+        let f = r.unwrap_or_else(|e| panic!("mac={mac}: 该换到 GitHub：{e:?}"));
+        assert_eq!(f.source, Source::Github, "mac={mac}");
+        assert_eq!(
+            f.attempts
+                .iter()
+                .map(|a| (a.source, a.stage, a.kind))
+                .collect::<Vec<_>>(),
+            [(Source::Mirror, Stage::Download, Kind::VersionMismatch)],
+            "mac={mac}: 不是验签失败——签名是真的，是版本对不上"
+        );
+        assert!(rig.cool.active(), "mac={mac}: 镜像出了问题，进冷却");
+
+        // 没有别的来源可换时如实失败，绝不交出这个包
+        let (r, _) = rig
+            .fetch(&Pending {
+                order: vec![Source::Mirror],
+                ..p
+            })
+            .await;
+        assert_eq!(r.err().unwrap().code, "all_sources_failed", "mac={mac}");
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_mac_package_of_the_announced_version_is_accepted() {
+    let pkg =
+        crate::update_package::tests::mac_package(&[("Tavotto.app/Contents/Info.plist", "9.9.9")]);
+    let p1 = pkg.clone();
+    let rig = Rig::new(
+        Keys::new(),
+        move |b, k| healthy(b, "9.9.9", &k.sign_file("Tavotto.app.tar.gz", &p1), &p1),
+        |_, _| vec![],
+    )
+    .await;
+    let p = rig.check(&CN).await.unwrap().unwrap();
+    let (r, _) = rig.fetch(&p).await;
+    let f = r.unwrap_or_else(|e| panic!("版本一致该收下：{e:?}"));
+    assert_eq!((f.source, f.bytes), (Source::Mirror, pkg));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_probed_source_cannot_pass_off_an_old_package_either() {
+    // 试探那一路走的是另一条下载代码（`challenge`）：同样要核对
+    let pkg = big_pkg();
+    let (p1, p2) = (pkg.clone(), pkg.clone());
+    let rig = Rig::new(
+        Keys::new(),
+        move |b, k| source_with(b, "9.9.9", &k.sign_b64(&p1), slow_drip(&p1)),
+        move |b, k| source_with(b, "9.9.9", &k.sign_as("9.9.8", &p2), Route::Ok(p2.clone())),
+    )
+    .await;
+    let p = rig.check(&CN).await.unwrap().unwrap();
+    let (r, _) = rig.fetch_with(&p, &slow_limits()).await;
+    let f = r.unwrap_or_else(|e| panic!("该留在镜像下完：{e:?}"));
+    assert_eq!(f.source, Source::Mirror);
+    assert_eq!(rig.github.hits(PKG_PATH), 1, "确实试探过 GitHub");
 }
 
 /* ------------------------------- 命令层 ---------------------------------- */
@@ -794,7 +881,7 @@ async fn the_plain_check_refuses_the_installed_version_but_the_reinstall_check_t
     let cur = probe.package_info().version.to_string();
     drop(probe);
     let pkg_path: &'static str = Box::leak(format!("/releases/{cur}/pkg").into_boxed_str());
-    let mk = |cur: String| move |b: &str, k: &Keys| healthy(b, &cur, &k.sign_b64(PKG), PKG);
+    let mk = |cur: String| move |b: &str, k: &Keys| healthy(b, &cur, &k.sign_as(&cur, PKG), PKG);
     let rig = Rig::new(keys, mk(cur.clone()), mk(cur.clone())).await;
     let make = rig.make();
     let ep = rig.endpoints();
@@ -850,7 +937,7 @@ async fn a_newer_manifest_is_fine_for_reinstall_and_an_older_one_is_an_honest_fa
     let n2 = newer.clone();
     let rig = Rig::new(
         keys,
-        move |b, k| healthy(b, &n2, &k.sign_b64(PKG), PKG),
+        move |b, k| healthy(b, &n2, &k.sign_as(&n2, PKG), PKG),
         |_, _| vec![],
     )
     .await;
@@ -869,8 +956,8 @@ async fn a_newer_manifest_is_fine_for_reinstall_and_an_older_one_is_an_honest_fa
     let o2 = older.clone();
     let rig = Rig::new(
         keys,
-        move |b, k| healthy(b, &o2, &k.sign_b64(PKG), PKG),
-        |b, k| healthy(b, "99.0.0", &k.sign_b64(PKG), PKG),
+        move |b, k| healthy(b, &o2, &k.sign_as(&o2, PKG), PKG),
+        |b, k| healthy(b, "99.0.0", &k.sign_as("99.0.0", PKG), PKG),
     )
     .await;
     let state = UpdateState::default();
@@ -1179,7 +1266,14 @@ async fn a_slow_download_never_switches_to_a_source_offering_another_version() {
     let rig = Rig::new(
         Keys::new(),
         move |b, k| source_with(b, "9.9.9", &k.sign_b64(&p1), slow_drip(&p1)),
-        move |b, k| source_with(b, "9.9.10", &k.sign_b64(&p2), Route::Ok(p2.clone())),
+        move |b, k| {
+            source_with(
+                b,
+                "9.9.10",
+                &k.sign_as("9.9.10", &p2),
+                Route::Ok(p2.clone()),
+            )
+        },
     )
     .await;
     let p = rig.check(&CN).await.unwrap().unwrap();
@@ -1310,8 +1404,8 @@ async fn a_slot_holding_another_version_than_the_candidate_is_never_installed() 
     const PKG2: &[u8] = b"the-newer-installer";
     let newer = Rig::new(
         Keys::new(),
-        |b, k| healthy(b, "9.9.10", &k.sign_b64(PKG2), PKG2),
-        |b, k| healthy(b, "9.9.10", &k.sign_b64(PKG2), PKG2),
+        |b, k| healthy(b, "9.9.10", &k.sign_as("9.9.10", PKG2), PKG2),
+        |b, k| healthy(b, "9.9.10", &k.sign_as("9.9.10", PKG2), PKG2),
     )
     .await;
     let pending = newer.check(&CN).await.unwrap().unwrap();
@@ -1766,7 +1860,7 @@ async fn background_with_a_different_github_version_uses_the_mirror_without_coun
     let rig = Rig::new(
         Keys::new(),
         |b, k| healthy(b, "9.9.9", &k.sign_b64(PKG), PKG),
-        |b, k| healthy(b, "9.9.10", &k.sign_b64(PKG2), PKG2),
+        |b, k| healthy(b, "9.9.10", &k.sign_as("9.9.10", PKG2), PKG2),
     )
     .await;
     let state = UpdateState::default();
@@ -2033,7 +2127,7 @@ async fn manual_mainland_never_swaps_versions_when_github_reports_another_one() 
     let rig = Rig::new(
         Keys::new(),
         |b, k| healthy(b, "9.9.9", &k.sign_b64(PKG), PKG),
-        |b, k| healthy(b, "9.9.10", &k.sign_b64(PKG2), PKG2),
+        |b, k| healthy(b, "9.9.10", &k.sign_as("9.9.10", PKG2), PKG2),
     )
     .await;
     let state = UpdateState::default();
@@ -2275,7 +2369,7 @@ async fn a_closed_or_lagging_edge_is_skipped_and_the_mirror_finishes_the_job() {
         github_pkg_500,
     )
     .await
-    .with_edge(|b, k| healthy(b, "9.9.8", &k.sign_b64(PKG), PKG))
+    .with_edge(|b, k| healthy(b, "9.9.8", &k.sign_as("9.9.8", PKG), PKG))
     .await;
     let state = mainland_pending(&rig).await;
     let d = run_download(&rig.make(), &rig.endpoints(), &state, &limits(), &|_| {})
