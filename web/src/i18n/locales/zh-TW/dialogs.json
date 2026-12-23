@@ -776,6 +776,10 @@
         "keywords": "copy svg clipboard illustrator 複製 剪貼簿 向量 SVG",
         "label": "複製為 SVG"
       },
+      "draw-diagram": {
+        "keywords": "機理圖 示意圖 流程圖 繪製 diagram schematic draw",
+        "label": "繪製機理圖"
+      },
       "submission-check": {
         "keywords": "submission check journal submit guidelines 投稿檢查 期刊 投稿 規範",
         "label": "投稿檢查…"
@@ -3171,6 +3175,7 @@
         "name": "附註修改",
         "line": "在圖上加入附註，由 AI 修改"
       },
+      "diagram": { "name": "機理圖繪製", "line": "從零畫一整張，搶先體驗" },
       "submission": {
         "name": "投稿檢查",
         "line": "依期刊規範逐項檢查"

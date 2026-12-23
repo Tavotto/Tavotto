@@ -348,6 +348,18 @@
     "timeout": "超时"
   },
   "tabLabel": "助手",
+  "draw": {
+    "entry": "绘制机理图",
+    "back": "返回",
+    "early": "{{pro}} 抢先体验",
+    "title": "想画一张什么图？",
+    "hint": "写下主题与要点，画好后每个部分都可以继续修改。",
+    "placeholder": "例如：锂离子电池充放电时，离子与电子的流向",
+    "ownAi": "绘制机理图不使用内置 AI，请连接其他 AI 服务。",
+    "cardTitle": "机理图",
+    "cardSummary": "每个部分都可以继续修改",
+    "cardApplied": "已放入画布"
+  },
   "dataChat": {
     "cards": {
       "made": "已新建，并已在画布上打开。",

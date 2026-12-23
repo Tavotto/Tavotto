@@ -2,10 +2,12 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import { useTranslation } from 'react-i18next'
 import {
   ArrowDown,
+  ArrowLeft,
   ArrowUp,
   CaseSensitive,
   ChartLine,
   ChevronDown,
+  ChevronRight,
   FileCodeCorner,
   Image as ImageIcon,
   LayoutGrid,
@@ -13,6 +15,7 @@ import {
   Minus,
   MoveHorizontal,
   Paperclip,
+  Shapes,
   Square,
   Type,
   type IconComponent,
@@ -31,6 +34,7 @@ import {
   type AiAgentId,
   type ManifestElement,
 } from '@/lib/api'
+import { PRO_NAME } from '@/lib/brand'
 import { cn } from '@/lib/utils'
 import { formatMessage, msg, t as translate } from '@/i18n'
 import { DURATION, usePresence } from '@/lib/motion'
@@ -67,6 +71,7 @@ import { Tip } from '../ui/Tooltip'
 import { TaskHistory, TaskHistoryPopover } from './TaskHistory'
 import { BrandLogo } from '@/components/settings/BrandLogo'
 import { requestConnectAi } from '@/store/connectAiStore'
+import { openMechanismDraw, useMechanismAccess, useMechanismDrawStore } from '@/store/mechanismDrawStore'
 import { ConnectionModelList, FamilyIcon, ModelPicker, modelLabel } from './ModelPicker'
 import { INSTRUCTION_MAX_BYTES } from '@/lib/aiDraft'
 import { aiDataChatRoute, deleteAiDraftIf, importDataFile } from '@/lib/api'
@@ -353,11 +358,38 @@ function NoPanelState({ canvas = false }: { canvas?: boolean }) {
   )
 }
 
+const NO_TARGET: ReturnType<typeof useAssistantTarget> = { panel: null, element: null, axes: null }
+
+/** 助手面板顶行左侧：绘制机理图的常驻入口，画的时候原位换成「返回」。不另占一行 */
+function DrawEntry({ drawing, access }: { drawing: boolean; access: ReturnType<typeof useMechanismAccess> }) {
+  useTranslation('ai')
+  if (access === 'hidden') return null
+  if (drawing)
+    return (
+      <Button size="sm" variant="ghost" data-ai-draw-entry="back" className="-ml-1.5 text-ink-2" onClick={() => useMechanismDrawStore.getState().set(false)}>
+        <ArrowLeft size={ICON_SIZE.sm} aria-hidden />
+        {ai('draw.back')}
+      </Button>
+    )
+  return (
+    <Button size="sm" variant="ghost" data-ai-draw-entry={access} className="-ml-1.5 text-ink-2" onClick={openMechanismDraw}>
+      <Shapes size={ICON_SIZE.sm} aria-hidden />
+      {ai('draw.entry')}
+      {access !== 'open' && <span className="text-xs font-normal text-ink-3">{ai('draw.early', { pro: PRO_NAME })}</span>}
+      <ChevronRight size={ICON_SIZE.xs} aria-hidden className="text-ink-3" />
+    </Button>
+  )
+}
+
 function AssistantPanelBody() {
   useTranslation('ai')
   const sessions = useAiStore((s) => s.sessions)
   const storedScope = useAiStore((s) => s.scope)
-  const { panel, element, axes } = useAssistantTarget()
+  const target = useAssistantTarget()
+  // 正在绘制机理图：不对着任何一张图（画布上只有一张图时平常会自动对准它）；选中了别的东西 = 用户转去改它了，退出
+  const drawAccess = useMechanismAccess()
+  const drawing = useMechanismDrawStore((s) => s.active) && (drawAccess === 'early' || drawAccess === 'open')
+  const { panel, element, axes } = drawing ? NO_TARGET : target
   const caps = useAiStore((s) => s.caps)
   // 草稿绑定「项目 × 面板文件」，右栏切页签 / 刷新之后还在（ADR 0132；落盘只是缓存）
   const {
@@ -451,7 +483,10 @@ function AssistantPanelBody() {
   // 画布矢量对象（文字 / 箭头 / 形状 / 路径）：没有目标图、选区里有它们时，助手改的就是它们（ADR 0212 第 6 期）。
   // 有目标图（含图内编辑中）的指令照旧；开关关着 / 内嵌画布没有后端事务，这条路不开
   const selectedIds = useSelectionStore((s) => s.ids)
-  const vectorSel = useMemo(() => (panel ? [] : vectorSelectionOf(docObjects, selectedIds)), [panel, docObjects, selectedIds])
+  const vectorSel = useMemo(() => (panel || drawing ? [] : vectorSelectionOf(docObjects, selectedIds)), [panel, drawing, docObjects, selectedIds])
+  useEffect(() => {
+    if (selectedIds.length > 0) useMechanismDrawStore.getState().set(false)
+  }, [selectedIds])
   // 矢量助手可用（开关开着、不是内嵌画布）：空选区时也认「拖入 / 选一张图」——附上图就进矢量助手（参考图复刻，ADR 0223 §四）
   const vectorAssistantOn = !panel && changePlanEnabled(caps) && !engineTransport()
   const [vprompt, setVprompt] = useState('')
@@ -459,7 +494,7 @@ function AssistantPanelBody() {
   const [vref, setVref] = useState<{ b64: string; item: AttachItem } | null>(null)
   const [vrefNote, setVrefNote] = useState<'replaced' | 'unreadable' | null>(null)
   // 有目标图（含回落到画布上唯一的可编辑面板）时就是脚本改图：留着的参考图不让 `vmode` 为真——输入框显示的与 `send()` 走的必须是同一个分支
-  const vmode = (vectorSel.length > 0 || (!panel && !!vref)) && changePlanEnabled(caps) && !engineTransport()
+  const vmode = (vectorSel.length > 0 || drawing || (!panel && !!vref)) && changePlanEnabled(caps) && !engineTransport()
   // 整张画布（ADR 0235）：没有目标图、没选矢量对象、没附参考图，选中 ≥ 2 张可编辑的图（或没选而画布上有 ≥ 2 张）——判据在 `lib/layoutArrange.canvasTargetOf`
   const elementPanelId = useUiStore((s) => s.elementPanelId)
   const canvasTarget = useMemo(
@@ -472,9 +507,9 @@ function AssistantPanelBody() {
         panelResolved: !!panel,
         embedded: !!engineTransport(),
         enabled: changePlanEnabled(caps),
-        hasRef: !!vref,
+        hasRef: !!vref || drawing,
       }),
-    [docObjects, selectedIds, elementPanelId, vectorSel.length, panel, caps, vref],
+    [docObjects, selectedIds, elementPanelId, vectorSel.length, panel, caps, vref, drawing],
   )
   const cmode = !panel && !!canvasTarget
   const [cprompt, setCprompt] = useState('')
@@ -657,6 +692,9 @@ function AssistantPanelBody() {
   // 一个可用的编码 Agent 都没有：**探测出结果之后**才这么说
   // （caps 还是 null 时是「正在检测」，那时不该把输入区锁上）
   const noAgent = caps !== null && !hasUsableAi(caps)
+  // 从零画整张图用自己连的模型；当前选的是内置 AI（后端会静默退回免费画法）就先说清楚
+  const connectionId = useAiStore((s) => s.connection)
+  const drawNeedsOwnAi = hasConnectionView(caps) && effectiveConnection(connectionId, caps)?.hosted === true
   // 输入框收不收拖入 / 粘贴的文件：有目标图收参考附件；没有目标图时，矢量助手收参考图、「从数据出图」收数据文件（整张画布的输入框不收）
   const dropBlocked = noAgent || (!panel && (cmode || !(vectorAssistantOn || dataEntry)))
   const attachOff = dropBlocked || (!!panel && refItems.length >= ATTACH_MAX)
@@ -738,7 +776,7 @@ function AssistantPanelBody() {
   // 附了参考图 / 文件：那是给改图的，说不清时按改当前的
   const attached = (!!panel && refItems.length > 0) || (!panel && !!vref)
   const unclear = named.length > 0 || (dataAsking && hasText)
-  const route: 'edit' | 'data' | 'judge' = !dataEntry
+  const route: 'edit' | 'data' | 'judge' = !dataEntry || (drawing && !dataAsking)
     ? 'edit'
     : dmode || named.some((f) => f.at)
       ? 'data'
@@ -807,11 +845,11 @@ function AssistantPanelBody() {
   /** 矢量编辑入口（没有目标图、选区里有矢量对象）的发送：不进脚本提交账本与草稿，卡片自己管失败与重来 */
   const sendVector = () => {
     const text = vprompt.trim()
-    if (!text || noAgent || planBusy || text.length > MAX_ASSISTANT_INSTRUCTION) return
+    if (!text || noAgent || (drawing && drawNeedsOwnAi) || planBusy || text.length > MAX_ASSISTANT_INSTRUCTION) return
     jumpToBottom()
     // 卡片立刻出现在对话里（生成中），输入框随即清空；失败有失败卡与下一步，不丢这句话
     // 附了参考图而空选区：直接从空白画布照图画（`allowEmpty`）；图随这一次请求带过去
-    if (runVectorEdit(text, vectorSel, vref ? { allowEmpty: vectorSel.length === 0, reference: vref.b64 } : {})) {
+    if (runVectorEdit(text, vectorSel, { allowEmpty: drawing || (!!vref && vectorSel.length === 0), reference: vref?.b64, draw: drawing })) {
       setVprompt('')
       setVref(null) // 参考图用完即丢：只活在这一次请求里
       setVrefNote(null)
@@ -1210,8 +1248,11 @@ function AssistantPanelBody() {
     <div className="flex min-h-0 flex-1 flex-col">
       <ChangePlanDialog />
       {/* 面板顶部只剩历史：作用目标挪到了输入框上方的上下文带（§6.5） */}
-      <div className="flex shrink-0 items-center justify-end px-3 pb-1">
-        <TaskHistoryPopover />
+      <div className="flex shrink-0 items-center px-3 pb-1">
+        <DrawEntry drawing={drawing} access={drawAccess} />
+        <div className="ml-auto flex">
+          <TaskHistoryPopover />
+        </div>
       </div>
 
       <div ref={stageRef} className="relative min-h-0 flex-1">
@@ -1222,7 +1263,18 @@ function AssistantPanelBody() {
           className="h-full overflow-y-auto px-3 pt-2"
           style={{ paddingBottom: 'calc(var(--composer-h, 0px) + 8px)' }}
         >
-          {vmode && vectorSel.length > 0 && turns.length === 0 && !hasPlans && !hasDataChat && !judgingText && !hintShown ? (
+          {drawing && !vref && !hasPlans && !hasDataChat ? (
+            <div data-ai-empty="draw" className="flex min-h-full flex-col items-center justify-center pb-4">
+              <div className="w-full">
+                <EmptyState
+                  art="pencil"
+                  figure={<ThinkingOrb form="searching" size="hero" tone="settled" />}
+                  title={ai('draw.title')}
+                  hint={ai('draw.hint')}
+                />
+              </div>
+            </div>
+          ) : vmode && vectorSel.length > 0 && turns.length === 0 && !hasPlans && !hasDataChat && !judgingText && !hintShown ? (
             <div data-ai-empty="vector" className="flex min-h-full flex-col items-center justify-center pb-4">
               <div className="w-full">
                 <EmptyState
@@ -1516,6 +1568,18 @@ function AssistantPanelBody() {
               )}
             </p>
           )}
+          {drawing && drawNeedsOwnAi && (
+            <p data-ai-draw-own-ai className="mb-1.5 px-1 text-center text-xs text-ink-3">
+              {ai('draw.ownAi')}{' '}
+              <button
+                type="button"
+                onClick={() => requestConnectAi()}
+                className="rounded-sm text-accent outline-none hover:underline focus-visible:focus-ring"
+              >
+                {ai('panel.connectAi')}
+              </button>
+            </p>
+          )}
           {panel && refItems.some((x) => x.kind === 'image') && <NoVisionNote />}
           {!panel && vref && (
             <>
@@ -1636,7 +1700,7 @@ function AssistantPanelBody() {
               rows={1}
               disabled={dataEntry ? false : (!panel && !vmode && !cmode) || noAgent}
               readOnly={!!judgingText || (!!panel && !vmode && !cmode && draftLoading)}
-              placeholder={dataEntry && dataAsking ? ai('dataChat.answerPlaceholder') : cmode ? ai('panel.canvasPlaceholder', { count: canvasTarget?.scope.length ?? 0 }) : vmode ? (vectorSel.length > 0 ? ai('panel.vectorPlaceholder', { count: vectorSel.length }) : undefined) : panel ? (draftLoading ? ai('panel.draftLoading') : ai('panel.placeholder')) : dmode ? ai('dataChat.placeholder') : undefined}
+              placeholder={dataEntry && dataAsking ? ai('dataChat.answerPlaceholder') : cmode ? ai('panel.canvasPlaceholder', { count: canvasTarget?.scope.length ?? 0 }) : drawing ? ai('draw.placeholder') : vmode ? (vectorSel.length > 0 ? ai('panel.vectorPlaceholder', { count: vectorSel.length }) : undefined) : panel ? (draftLoading ? ai('panel.draftLoading') : ai('panel.placeholder')) : dmode ? ai('dataChat.placeholder') : undefined}
               aria-label={dmode ? ai('dataChat.inputLabel') : ai('panel.inputAria')}
               {...(dataEntry
                 ? {
@@ -1731,7 +1795,7 @@ function AssistantPanelBody() {
                       : cmode
                       ? noAgent || arrangeBusy || !cprompt.trim() || cprompt.length > MAX_ASSISTANT_INSTRUCTION
                       : vmode
-                      ? noAgent || planBusy || !vprompt.trim() || vprompt.length > MAX_ASSISTANT_INSTRUCTION
+                      ? noAgent || (drawing && drawNeedsOwnAi) || planBusy || !vprompt.trim() || vprompt.length > MAX_ASSISTANT_INSTRUCTION
                       : !panel ||
                     (runningHere
                       ? false

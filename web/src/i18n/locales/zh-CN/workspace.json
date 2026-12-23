@@ -960,6 +960,7 @@
     "pickNote": "点按一张图即可添加，也可以从左侧素材库拖入。",
     "pickTitle": "将图添加到画布",
     "exitTitle": "退出图内编辑，回到画布层（Esc）",
+    "drawDiagram": "绘制机理图",
     "tryTutorial": "试用示例",
     "rulerUnit": "mm",
     "rulerUnitTitle": "标尺单位：毫米",

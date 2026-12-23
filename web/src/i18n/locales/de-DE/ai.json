@@ -340,6 +340,18 @@
     "timeout": "Zeitüberschreitung"
   },
   "tabLabel": "KI",
+  "draw": {
+    "entry": "Schema zeichnen",
+    "back": "Zurück",
+    "early": "{{pro}} Vorabzugang",
+    "title": "Was möchten Sie zeichnen?",
+    "hint": "Beschreiben Sie Thema und Aussage. Danach bleibt jeder Teil bearbeitbar.",
+    "placeholder": "Zum Beispiel: Wege von Ionen und Elektronen beim Laden und Entladen einer Lithium-Ionen-Batterie",
+    "ownAi": "Zum Zeichnen eines Schemas wird Ihre eigene KI-Verbindung verwendet.",
+    "cardTitle": "Schema",
+    "cardSummary": "Jeder Teil bleibt bearbeitbar",
+    "cardApplied": "Auf der Leinwand platziert"
+  },
   "dataChat": {
     "cards": {
       "made": "Erstellt und auf der Zeichenfläche geöffnet.",

@@ -350,6 +350,18 @@
     "timeout": "Tempo esgotado"
   },
   "tabLabel": "IA",
+  "draw": {
+    "entry": "Desenhar um esquema",
+    "back": "Voltar",
+    "early": "Acesso antecipado {{pro}}",
+    "title": "O que você quer desenhar?",
+    "hint": "Descreva o tema e o que ele deve explicar. Depois, cada parte continua editável.",
+    "placeholder": "Por exemplo: o caminho de íons e elétrons na carga e descarga de uma bateria de íon-lítio",
+    "ownAi": "Para desenhar um esquema, é usada a sua própria conexão de IA.",
+    "cardTitle": "Esquema",
+    "cardSummary": "Cada parte continua editável",
+    "cardApplied": "Colocado na tela"
+  },
   "dataChat": {
     "cards": {
       "made": "Criada e aberta na prancheta.",

@@ -78,3 +78,5 @@ order: 135
 - 落位与桌面 `applyPlanToDoc` 是严格同源对（黄金向量 `tests/golden/layout_arrange_apply_vectors.json`，登记在 `docs/rules/repo/same-origin-pairs.md`）；只写一张画布的 `objects` / `page` / `layoutGroups`，**页面变了桌面就不能三方合并**，所以固定 `keep` 画布模式。
 - 遥测走 `other` 桶（`tests/test_mcp_usage.py` 例外清单），工具描述预算 9000 不抬：细则放 `references/layout-annotate.md`。
 
+
+**抢先体验（2026-12-24）**：从零画整张目前只给 Pro 用户，开关只有 `drawhost.EARLY_ACCESS` 一处；放开给所有人时改成 False，不另写判据（ADR 0223 修订 2026-12-24 第 6 条）。

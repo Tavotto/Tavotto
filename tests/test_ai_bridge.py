@@ -62,6 +62,8 @@ def test_capabilities_shape(client, monkeypatch):
         "ai_fix_available",
         # 「改图前先给我看修改方案」开关（ADR 0206 PR 4，只在 app 层并入；默认开）
         "change_plan_enabled",
+        # 从零绘制机理图：抢先体验 / 人人可用（ADR 0223 修订 2026-12-24，只在 app 层并入）
+        "mechanism_draw",
         # 提问回答用结构块（ADR 0245，只在 app 层并入；默认关）
         "answer_blocks_enabled",
         # 「转换时允许 AI 不受沙盒限制」（#1631）只在 Windows 并入

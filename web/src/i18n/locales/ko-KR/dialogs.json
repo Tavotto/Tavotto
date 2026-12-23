@@ -776,6 +776,10 @@
         "keywords": "copy svg clipboard illustrator 복사 클립보드 벡터",
         "label": "SVG로 복사"
       },
+      "draw-diagram": {
+        "keywords": "모식도 개념도 순서도 그리기 diagram schematic draw",
+        "label": "모식도 그리기"
+      },
       "submission-check": {
         "keywords": "submission check journal submit guidelines 투고 전 검사 학술지 투고 규정",
         "label": "투고 전 검사…"
@@ -3171,6 +3175,7 @@
         "name": "메모로 다시 수정",
         "line": "그림에 메모를 남기면 이어서 수정"
       },
+      "diagram": { "name": "모식도 그리기", "line": "그림 전체를 처음부터 작성, 미리 체험" },
       "submission": {
         "name": "투고 전 검사",
         "line": "학술지 규정에 맞춰 검사"

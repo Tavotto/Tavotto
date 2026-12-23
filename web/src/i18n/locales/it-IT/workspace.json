@@ -1008,6 +1008,7 @@
     "pickNote": "Fai clic su una figura per aggiungerla oppure trascinala dalla libreria.",
     "pickTitle": "Aggiungi figure alla tela",
     "exitTitle": "Esci dalla modifica della figura e torna al livello della tela (Esc)",
+    "drawDiagram": "Disegna uno schema",
     "tryTutorial": "Prova il progetto di esempio",
     "rulerUnit": "mm",
     "rulerUnitTitle": "Unità del righello: millimetri",

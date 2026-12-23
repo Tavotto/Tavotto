@@ -33,6 +33,8 @@ from . import (
 )
 
 FEATURE = "mechanism-diagram"
+#: 目前是 Pro 用户的抢先体验（维护者 2026-12-24）。以后放开给所有人：只把这里改成 False，界面标记与宿主工具的拦截一起消失
+EARLY_ACCESS = True
 #: 新建排版缺省的页面（mm）；调用方可另给
 NEW_PAGE = (180.0, 120.0)
 PAGE_MIN_MM, PAGE_MAX_MM = 20.0, 1000.0
@@ -52,7 +54,12 @@ class DrawError(Exception):
 
 
 def licensed() -> bool:
-    return engine_license.has(FEATURE)
+    return not EARLY_ACCESS or engine_license.has(FEATURE)
+
+
+def access() -> str:
+    """能力接口给界面的那一格：`early_access`（要 Pro、带标记）/ `open`（人人可用）。有没有授权由界面读授权状态。"""
+    return "early_access" if EARLY_ACCESS else "open"
 
 
 def pro_required_result(locale: str | None = "zh") -> dict:
@@ -63,10 +70,10 @@ def pro_required_result(locale: str | None = "zh") -> dict:
         "code": "pro_required",
         "feature": FEATURE,
         "message": (
-            f"Drawing a whole diagram from scratch is a {brand.PRO_NAME} feature; "
+            f"Drawing a whole diagram from scratch is in early access for {brand.PRO_NAME}; "
             "adding arrows, text, shapes and frames, and editing existing objects remain free."
             if en
-            else f"从零绘制整张机理图是 {brand.PRO_NAME} 功能；添加箭头、文字、形状与示意图框，以及修改已有对象仍然免费。"
+            else f"从零绘制整张机理图目前供 {brand.PRO_NAME} 用户抢先体验；添加箭头、文字、形状与示意图框，以及修改已有对象仍然免费。"
         ),
         "learn_more": {
             "label": f"Learn about {brand.PRO_NAME}" if en else f"了解 {brand.PRO_NAME}",

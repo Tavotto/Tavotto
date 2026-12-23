@@ -1441,7 +1441,7 @@
   {
    "name": "tavotto_layout_draw_plan",
    "title": "画机理图：出方案（不写入，Pro）",
-   "description": "用户要**从零画一整张**机理图、流程图、装置或结构示意图时用（Pro 功能；没有授权会回 pro_required）。先只传 project_path 与 layout 调一次，拿写法说明、页面大小与已占的位置；再由你把整张图写成一段 SVG 传 svg。回预览图与量出的毛病：**自己看图**，有漏画、压字、错位、箭头指错就用 edits 逐处改，满意再写入。layout 可以是还没有的名字，写入时新建。只加几个标注用 tavotto_layout_annotate_plan；数据图不用这个画。",
+   "description": "用户要**从零画一整张**机理图、流程图、装置或结构示意图时用（Pro 抢先体验；没有授权会回 pro_required）。先只传 project_path 与 layout 调一次，拿写法说明、页面大小与已占的位置；再由你把整张图写成一段 SVG 传 svg。回预览图与量出的毛病：**自己看图**，有漏画、压字、错位、箭头指错就用 edits 逐处改，满意再写入。layout 可以是还没有的名字，写入时新建。只加几个标注用 tavotto_layout_annotate_plan；数据图不用这个画。",
    "inputSchema": {
     "type": "object",
     "properties": {

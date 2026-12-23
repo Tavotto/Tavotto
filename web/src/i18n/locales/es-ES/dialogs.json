@@ -812,6 +812,10 @@
         "keywords": "copiar svg portapapeles illustrator copy clipboard",
         "label": "Copiar como SVG"
       },
+      "draw-diagram": {
+        "keywords": "dibujar esquema diagrama mecanismo flujo diagram",
+        "label": "Dibujar un esquema"
+      },
       "submission-check": {
         "keywords": "revisión previa envío revista enviar normas submission check journal",
         "label": "Revisión previa al envío…"
@@ -3247,6 +3251,7 @@
         "name": "Revisar con notas",
         "line": "Añada notas a la figura y se revisará"
       },
+      "diagram": { "name": "Dibujo de esquemas", "line": "Un esquema completo desde cero, acceso anticipado" },
       "submission": {
         "name": "Revisión previa al envío",
         "line": "Comprobación según las normas de la revista"

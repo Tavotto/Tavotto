@@ -3973,6 +3973,7 @@ def ask_vector_edits(
     images_sent: list | None = None,
     images_unseen: list | None = None,
     reference: bool = False,
+    draw: bool = False,
     stopped: Callable[[], bool] | None = None,
 ) -> dict:
     """改图助手改 / 加画布矢量对象（ADR 0212 第 6 期、0208 第 ③ 期）：问一次模型 → `{ops, unhandled, unmeasured, scene_fingerprint}`
@@ -3983,9 +3984,10 @@ def ask_vector_edits(
     `reference`（ADR 0223 §四，参考图复刻）：这次附了参考图（`images` 里就是它；第二轮是「参考图 | 改后截图」对照图）——提示词多一段「先写结构清单 `outline`」的说明，
     回包多 `outline` / `coverage`（形状核对过的；写得不对只丢掉那一项，不拖垮整个方案）。
     要从零画一整张图时（普通指令的第一轮），模型直接写一段 SVG（`svgdraw`，补丁里是一条 `draw_svg`），回包多 `drawing`（那段 SVG，`revise_drawing` 用）；
+    `draw`：用户点的就是「绘制机理图」，不用模型再判断；
     `stopped`：用户取消了没有，几次请求之间看一眼，取消了就不再花用户的调用。"""
     whole = review is None and not reference and not images and whole_figure_allowed(selection)
-    offer = svgdraw.offer_block(canvas.get("page")) if whole else ""
+    offer = svgdraw.offer_block(canvas.get("page"), sure=draw) if whole else ""
     if measured is None and measure is not None:
         measured = vectorplan.measure_scene(canvas, measure)
     system, user, unlisted = vectorplan.build_prompt(

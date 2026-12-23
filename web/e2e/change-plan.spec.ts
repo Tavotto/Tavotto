@@ -1,7 +1,7 @@
 import path from 'node:path'
 import type { Page } from '@playwright/test'
 import { fakeCodexDir } from './fakeCodex'
-import { expect, test, waitForFigureEdit, type RunningApp } from './fixtures'
+import { expect, test, waitForDocumentReady, waitForFigureEdit, type RunningApp } from './fixtures'
 
 // 假 codex 当订阅登录（sub:codex）：SIWC 默认开后 Codex 登录被隐藏，只有 `TAVOTTO_EXPERIMENTAL_SIWC=0` 时还在（ADR 0209 §六）
 /**
@@ -16,7 +16,7 @@ import { expect, test, waitForFigureEdit, type RunningApp } from './fixtures'
  *
  * 要一个「可用」的改图助手才能发：往 PATH 里放一个假的 `codex`（`fakeCodex.ts`）。只在源码形态下列出（`playwright.config.ts` 的 `SOURCE_ONLY`）。定位一律走 `data-*`，两个 locale 都跑。
  */
-async function start(app: (o?: Parameters<typeof import('./fixtures').startApp>[0]) => Promise<RunningApp>, planModel: 'ok' | 'answer' | 'log' | 'unsupported_sync' | 'unsupported_thread') {
+async function start(app: (o?: Parameters<typeof import('./fixtures').startApp>[0]) => Promise<RunningApp>, planModel: 'ok' | 'answer' | 'log' | 'unsupported_sync' | 'unsupported_thread' | 'draw') {
   return app({ planModel, env: { PATH: `${fakeCodexDir()}${path.delimiter}${process.env.PATH ?? ''}`, TAVOTTO_EXPERIMENTAL_SIWC: '0' } })
 }
 
@@ -169,3 +169,31 @@ for (const mode of ['unsupported_sync', 'unsupported_thread'] as const) {
     await expect(page.locator('[data-change-plan-card="ready"]')).toHaveCount(0)
   })
 }
+
+test('绘制机理图：助手里点入口 → 写主题 → 方案卡 → 应用后画布上是可编辑的对象', { tag: '@feature:assistant.change-plan' }, async ({ app, page }) => {
+  const a = await start(app, 'draw')
+  await page.route(/\/api\/license\/status/, (route) =>
+    route.fulfill({
+      json: { enabled: true, licensed: true, state: 'active', features: ['mechanism-diagram'], exp: Math.floor(Date.now() / 1000) + 200 * 86_400, email_hint: '', needs_refresh: false },
+    }),
+  )
+  let names: string[] = []
+  page.on('request', (r) => {
+    if (r.method() !== 'PUT' || !/\/api\/autosave\//.test(r.url())) return
+    const body = r.postDataJSON() as { canvases?: { objects?: { type?: string; text?: string }[] }[] }
+    names = (body.canvases ?? []).flatMap((c) => (c.objects ?? []).filter((o) => o.type === 'text').map((o) => o.text ?? ''))
+  })
+  await page.goto(a.baseURL)
+  await waitForDocumentReady(page)
+  await page.locator('[data-inspector-tab="assistant"]').click()
+  await page.locator('[data-ai-draw-entry="early"]').click()
+  await expect(page.locator('[data-ai-empty="draw"]')).toBeVisible()
+  await page.locator('[data-ai-input]').fill('泵与储罐')
+  await page.locator('[data-ai-send="send"]').click()
+  const card = page.locator('[data-change-plan-card]')
+  await expect(card).toHaveAttribute('data-change-plan-card', 'ready', { timeout: 60_000 })
+  await page.locator('[data-change-plan-view]').click()
+  await page.locator('[data-change-plan-confirm]').click()
+  await expect(card).toHaveAttribute('data-change-plan-card', 'applied')
+  await expect.poll(() => names.sort(), { timeout: 30_000 }).toEqual(['Pump', 'Tank'])
+})

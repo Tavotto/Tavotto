@@ -996,6 +996,7 @@
     "pickNote": "Click a figure to add it, or drag one in from the Library.",
     "pickTitle": "Add figures to the canvas",
     "exitTitle": "Leave figure editing and go back to the canvas layer (Esc)",
+    "drawDiagram": "Draw a diagram",
     "tryTutorial": "Try the sample project",
     "rulerUnit": "mm",
     "rulerUnitTitle": "Ruler unit: millimeters",

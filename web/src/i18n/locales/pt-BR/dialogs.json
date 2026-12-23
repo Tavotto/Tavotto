@@ -812,6 +812,10 @@
         "keywords": "copiar svg área de transferência illustrator copy clipboard vector",
         "label": "Copiar como SVG"
       },
+      "draw-diagram": {
+        "keywords": "desenhar esquema diagrama mecanismo fluxograma diagram",
+        "label": "Desenhar um esquema"
+      },
       "submission-check": {
         "keywords": "verificação pré-submissão periódico submeter diretrizes submission check journal submit guidelines",
         "label": "Verificação pré-submissão…"
@@ -3247,6 +3251,7 @@
         "name": "Revisão por comentários",
         "line": "Comente na figura e ela será revisada"
       },
+      "diagram": { "name": "Desenho de esquemas", "line": "Um esquema completo do zero, acesso antecipado" },
       "submission": {
         "name": "Verificação pré-submissão",
         "line": "Item por item, conforme o periódico"

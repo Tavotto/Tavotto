@@ -350,6 +350,18 @@
     "timeout": "Tiempo agotado"
   },
   "tabLabel": "IA",
+  "draw": {
+    "entry": "Dibujar un esquema",
+    "back": "Volver",
+    "early": "Acceso anticipado {{pro}}",
+    "title": "¿Qué quiere dibujar?",
+    "hint": "Describa el tema y lo que debe explicar. Después podrá editar cada parte.",
+    "placeholder": "Por ejemplo: el recorrido de iones y electrones al cargar y descargar una batería de iones de litio",
+    "ownAi": "Para dibujar un esquema se usa su propia conexión de IA.",
+    "cardTitle": "Esquema",
+    "cardSummary": "Cada parte se puede editar",
+    "cardApplied": "Colocado en el lienzo"
+  },
   "dataChat": {
     "cards": {
       "made": "Se creó y se abrió en el lienzo.",

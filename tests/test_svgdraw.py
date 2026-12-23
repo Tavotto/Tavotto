@@ -163,6 +163,23 @@ def test_a_whole_figure_takes_one_call(monkeypatch):
     assert "<whole_figure>" in asked[0]["user"] and "viewBox='0 0 180 120'" in asked[0]["user"]
 
 
+def test_asking_from_the_draw_entry_leaves_no_doubt(monkeypatch):
+    asked = _model(monkeypatch, {"ops": [_op(PUMP)]}, {"ops": [_op(PUMP)]})
+    cp.ask_vector_edits("泵", CANVAS, draw=True)
+    cp.ask_vector_edits("泵", CANVAS)
+    assert [svgdraw.SURE in a["user"] for a in asked] == [True, False]
+
+
+def test_early_access_is_one_switch(monkeypatch):
+    monkeypatch.undo()  # 本文件的 autouse 放行了授权，这里要看真判据
+    from tavotto.engine import drawhost
+
+    monkeypatch.setattr(drawhost.engine_license, "has", lambda key: False)
+    assert (drawhost.access(), drawhost.licensed()) == ("early_access", False)
+    monkeypatch.setattr(drawhost, "EARLY_ACCESS", False)
+    assert (drawhost.access(), drawhost.licensed()) == ("open", True)
+
+
 def test_svg_given_at_the_top_level_is_taken_too(monkeypatch):
     _model(monkeypatch, {"svg": PUMP})
     assert cp.ask_vector_edits("画一张泵的示意图", CANVAS)["ops"] == [_op(PUMP)]

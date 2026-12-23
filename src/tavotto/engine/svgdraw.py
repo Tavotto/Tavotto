@@ -67,7 +67,10 @@ def writing_rules(page: dict | None) -> str:
     return _WRITING.replace("{w}", f"{w:g}").replace("{h}", f"{h:g}")
 
 
-def offer_block(page: dict | None) -> str:
+SURE = "用户点的是「绘制机理图」：这次就是要从零画一整张，一定回 `draw_svg`；指令只有一个题目时，由你决定讲清它需要画哪些东西。"
+
+
+def offer_block(page: dict | None, sure: bool = False) -> str:
     """接在第一问的用户内容后：从零画一整张图时直接写 SVG。小改动不受影响。"""
     return "\n".join(
         [
@@ -75,6 +78,7 @@ def offer_block(page: dict | None) -> str:
             "指令是要**从零画一整张示意图**（要新增的东西在 5 个以上）时，不要用 `add` 逐条拼，也不受上面锚点、样式变量、条数那些写法的限制："
             '你就是一位资深科研插画师，直接写一整段 SVG，回 {"ops": [{"op": "draw_svg", "svg": "<svg …>…</svg>"}], "unhandled": []}。'
             "其余指令照旧，不要写 `draw_svg`。页面上已有的东西不用重画，也不要压在上面。",
+            *([SURE] if sure else []),
             writing_rules(page),
             "</whole_figure>",
         ]
