@@ -3492,7 +3492,7 @@ class _GridOriginal(dict):
 
 _GRID_READ = {
     "grid_color": lambda ln: ln.get_color(),
-    "grid_linestyle": lambda ln: ln.get_linestyle(),
+    "grid_linestyle": lambda ln: _get_line_ls(ln),
     "grid_linewidth": lambda ln: float(ln.get_linewidth()),
     "grid_alpha": lambda ln: ln.get_alpha(),
 }
@@ -4098,6 +4098,20 @@ def _linecoll_linestyle_name(coll) -> str:
         return "-"
     _offset, seq = us[0]
     return _LC_DASHES.get(tuple(seq) if seq else (), "-")
+
+
+def _get_line_ls(ln):
+    """`Line2D` 的线型，**可回灌**：自定义虚线回未按线宽缩放的 `(offset, seq)`，其余回名字。
+
+    `get_linestyle()` 对任何自定义虚线都只回 `'--'`，拿它当原样，撤销后脚本的虚线就成了标准虚线
+    （与 `_get_linecoll_ls` 同一个坑）。标准 `'--'` 的节奏从同一份 rc 下新建的线上读，不照抄数字。"""
+    name = ln.get_linestyle()
+    pattern = getattr(ln, "_unscaled_dash_pattern", None)
+    if name != "--" or pattern is None or pattern[1] is None:
+        return name
+    if pattern == getattr(Line2D([], [], linestyle="--"), "_unscaled_dash_pattern", None):
+        return name
+    return pattern[0], tuple(pattern[1])
 
 
 def _get_linecoll_ls(coll):
@@ -5987,7 +6001,7 @@ HANDLERS: dict[tuple[str, str], tuple] = {
     ("arrowpatch", "linestyle"): (lambda a: a.get_linestyle(), _set_arrow_linestyle),
     ("line", "color"): (lambda a: a.get_color(), lambda a, v: a.set_color(v)),
     ("line", "linewidth"): (lambda a: a.get_linewidth(), lambda a, v: a.set_linewidth(float(v))),
-    ("line", "linestyle"): (lambda a: a.get_linestyle(), lambda a, v: a.set_linestyle(v)),
+    ("line", "linestyle"): (_get_line_ls, lambda a, v: a.set_linestyle(v)),
     ("line", "marker"): (lambda a: a.get_marker(), lambda a, v: a.set_marker(v)),
     ("line", "markersize"): (lambda a: a.get_markersize(), lambda a, v: a.set_markersize(float(v))),
     ("line", "visible"): (lambda a: a.get_visible(), lambda a, v: a.set_visible(bool(v))),
