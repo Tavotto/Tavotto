@@ -1319,12 +1319,19 @@ def test_colorbar_edits_combine_like_the_editor(cbar_project, patches, residual)
             {"gid": f"{_BARS}.bar_1", "prop": "facecolor", "value": "#d62728"},
             {"gid": _BARS, "prop": "facecolor", "value": "#2ca02c"},
         ],
-        # 第一根柱是图例色块的来源：改它，图例里的色块跟着变
+        # 只改第一根柱：图例说的是整组，不跟着变；改整组的那条照旧跟
         [
             {"gid": f"{_BARS}.bar_0", "prop": "facecolor", "value": "#9467bd"},
             {"gid": f"{_BARS}.bar_0", "prop": "hatch", "value": "//"},
             {"gid": _BARS, "prop": "edgecolor", "value": "#222222"},
             {"gid": _BARS, "prop": "bar_width", "value": 0.5},
+        ],
+        # 每一根都单独改过：没有「没动过的」可代表整组，图例取第一根
+        [
+            {"gid": f"{_BARS}.bar_{k}", "prop": "facecolor", "value": c}
+            for k, c in enumerate(
+                ["#9467bd", "#d62728", "#2ca02c", "#8c564b", "#e377c2", "#17becf"]
+            )
         ],
         # 误差棒改色 / 横杠，图例里那一格跟着变（引擎从源重新派生；脚本里靠整份重排，不用图例自己改任何东西）
         [
@@ -1367,7 +1374,8 @@ def test_colorbar_edits_combine_like_the_editor(cbar_project, patches, residual)
     ids=[
         "series-then-bar",
         "bar-then-series",
-        "first-bar-feeds-the-legend",
+        "first-bar-leaves-the-legend",
+        "every-bar-restyled-feeds-the-legend",
         "errorbar-alone-legend-follows",
         "errorbar-then-legend",
         "legend-then-errorbar",

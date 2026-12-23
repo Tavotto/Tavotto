@@ -1191,7 +1191,7 @@ def _bars(ax, j):
 
 
 class _FirstBar:
-    # The first bar of a series is what the series' legend key is drawn from.
+    # A first bar that stands for its series: the legend key follows it.
     def __init__(self, bar, container):
         self._bar, self._container = bar, container
         self.axes = bar.axes
@@ -1203,10 +1203,27 @@ class _FirstBar:
         return getattr(self._bar, name)
 
 
-def _bar(ax, j, k):
+def _look(bar):
+    return (
+        bar.get_facecolor(), bar.get_edgecolor(), bar.get_linewidth(), bar.get_linestyle(),
+        bar.get_hatch(), bar.get_alpha(), bar.get_visible(),
+    )
+
+
+def _bar(ax, j, k, restyled=()):
+    # The legend key shows the whole series. It follows the first bar only when no other bar
+    # with the same look is left alone (`restyled`: the bars this file changes one by one).
     container = _at(ax.containers, j)
     bar = _at(container.patches, k)
-    return _FirstBar(bar, container) if k == 0 else bar
+    if k != 0:
+        return bar
+    if not hasattr(container, "_tavotto_first_leads"):
+        container._tavotto_first_leads = not any(
+            _look(other) == _look(bar)
+            for i, other in enumerate(container.patches)
+            if i != 0 and i not in restyled
+        )
+    return _FirstBar(bar, container) if container._tavotto_first_leads else bar
 
 
 class _Err:
@@ -2533,6 +2550,21 @@ def _insert(src: bytes, block: str, encoding: str, newline: str) -> bytes:
     return data
 
 
+def _first_bar_steps(steps: list, patches: list[dict]) -> list:
+    """第一根柱的语句带上「这一组里被逐根改过的柱」：图例跟不跟它，与引擎的 `LegendEntries._bar_source` 同一条规则。"""
+    restyled: dict[str, set[int]] = {}
+    for p in patches:
+        if mm := re.fullmatch(r"(.+\.barseries_\d+)\.bar_(\d+)", p["gid"]):
+            restyled.setdefault(mm.group(1), set()).add(int(mm.group(2)))
+    out = []
+    for where, code in steps:
+        if mm := re.match(r"(.+\.barseries_\d+)\.bar_0\.", where):
+            sel = _selector(f"{mm.group(1)}.bar_0", None)
+            code = code.replace(sel, f"{sel[:-1]}, {sorted(restyled[mm.group(1)])!r})")
+        out.append((where, code))
+    return out
+
+
 def build(
     src: bytes,
     stem: str,
@@ -2549,6 +2581,7 @@ def build(
     encoding, newline, indent = _detect(src)
     patches = _effective([p for p in patches if isinstance(p, dict)])
     steps, residual = _translate(patches, manifest, encoding)
+    steps = _first_bar_steps(steps, patches)
     labels = {e["gid"]: e.get("label") or "" for e in manifest.get("elements", [])}
     skipped = [
         {"gid": p["gid"], "prop": p["prop"], "label": labels.get(p["gid"], "")} for p in residual
