@@ -1205,6 +1205,51 @@
         "standard": "La norme de publication a changé. Cette réponse suit la norme précédente.",
         "standardData": "La norme de publication a changé. Les données ci-dessous sont à jour ; la conclusion suit la norme précédente."
       },
+      "relations": {
+        "axis": {
+          "fix": "utiliser la couleur de « {{name}} »",
+          "say": "{{side}} : donne au titre et aux graduations la couleur de « {{name}} »",
+          "title": "{{side}} : couleur de « {{with}} », mais ses données sont « {{name}} »"
+        },
+        "condition": {
+          "fix": "aligner sur le panneau {{from}}",
+          "say": "Dans le panneau {{to}}, aligne « {{name}} » sur le panneau {{from}} ({{props}})",
+          "title": "« {{name}} » diffère entre les panneaux {{from}} et {{to}} : {{props}}"
+        },
+        "dataSide": "Données",
+        "errorbar": {
+          "fix": "utiliser la couleur de « {{name}} »",
+          "say": "Donne aux barres d’erreur de « {{name}} » la couleur de « {{name}} »",
+          "title": "Les barres d’erreur de « {{name}} » ont la couleur de « {{with}} »"
+        },
+        "errorbarSide": "Barre d’erreur",
+        "legend": {
+          "fix": "aligner sur les données",
+          "say": "Aligne l’entrée de légende « {{name}} » sur ses données",
+          "title": "La légende « {{name}} » diffère de ses données : {{props}}"
+        },
+        "legendSide": "Légende",
+        "more": "{{n}} de plus",
+        "ok": {
+          "colorbar": "La barre de couleurs couvre toutes les données",
+          "errorbar": "Les barres d’erreur ont la couleur de leurs données",
+          "legend": "La légende correspond aux données"
+        },
+        "panel": "Panneau {{n}}",
+        "props": {
+          "color": "couleur",
+          "linestyle": "style de ligne",
+          "marker": "marqueur",
+          "style": "style"
+        },
+        "seePlan": "Voir la proposition : {{fix}}",
+        "side": {
+          "bottom": "Axe inférieur",
+          "left": "Axe gauche",
+          "right": "Axe droit",
+          "top": "Axe supérieur"
+        }
+      },
       "recommended": "Recommandé",
       "confirm": "Confirmer",
       "usePalette": "Passer à la palette {{name}} ({{colors}})",

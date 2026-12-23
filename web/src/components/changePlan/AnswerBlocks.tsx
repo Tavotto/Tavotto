@@ -24,6 +24,7 @@ import { useInteractionStore } from '@/store/interactionStore'
 import { useUiStore } from '@/store/uiStore'
 import { cn } from '@/lib/utils'
 import { AnswerLook, AnswerSketch } from './answerSketches'
+import { AnswerRelations } from './AnswerRelations'
 import type { AnswerChanged } from './useLiveAnswer'
 import { cp } from './changePlanModel'
 
@@ -483,6 +484,7 @@ export function AnswerBlocks({
       {main?.kind === 'vision' && <Vision data={main} />}
       {main?.kind === 'fit' && <Fit data={main} target={main.target} />}
       {main?.kind === 'journals' && <Journals data={main} />}
+      {main?.kind === 'relations' && <AnswerRelations data={main} onSay={off ? undefined : say} point={point} />}
       {main?.kind === 'steps' && <Steps items={main.items} />}
       {main?.kind === 'text' && (
         <div className="flex flex-col gap-2">

@@ -251,7 +251,7 @@ def test_the_reported_colour_is_the_one_drawn(tmp_path):
     try:
         manifest = w.override(stem, [])["manifest"]
         original = _reported(manifest)
-        # 最后一条带数据线：报的仍是线的颜色
+        # 最后一条带数据线：`color` 报线的颜色，误差线的另在 `ecolor`
         assert original == ["#000000", "#2ca02c", "#000000", "#9467bd", "#ff7f0e"]
         gid = min(e["gid"] for e in manifest["elements"] if e["role"] == "errorbar")
         red = w.override(stem, [{"gid": gid, "prop": "color", "value": "#d62728"}])["manifest"]
@@ -259,3 +259,74 @@ def test_the_reported_colour_is_the_one_drawn(tmp_path):
         assert _reported(w.override(stem, [])["manifest"]) == original
     finally:
         pool.discard(w)
+
+
+# ---- 带数据线的误差棒：误差线自己的颜色（`ecolor`） ----
+OWN_LIBRARY = """\
+import matplotlib.pyplot as plt
+
+
+def main():
+    fig, ax = plt.subplots(figsize=(3.0, 2.2))
+    ax.errorbar([0, 1, 2], [1, 2, 1], yerr=0.3, capsize=8, capthick=2, color="#1f77b4", ecolor="#000000", label="a")
+    ax.legend()
+    ax.set_axis_off()
+    fig.savefig("EbOwn.pdf")
+"""
+BLUE, BLACK, RED, GREEN = "#1f77b4", "#000000", "#d62728", "#2ca02c"
+COLOR = {"gid": EB, "prop": "color", "value": RED}
+ECOLOR = {"gid": EB, "prop": "ecolor", "value": GREEN}
+
+
+@pytest.fixture(scope="module")
+def own(tmp_path_factory):
+    figs = tmp_path_factory.mktemp("errorbar-own-color")
+    (figs / "fig_errorbar_own.py").write_text(OWN_LIBRARY, encoding="utf-8")
+    w = pool.one_shot("fig_errorbar_own.py", str(figs), "main")
+    w.ensure_built()
+    try:
+        yield w
+    finally:
+        pool.discard(w)
+
+
+def _pair(worker, patches):
+    el = next(
+        e for e in worker.override("EbOwn", patches)["manifest"]["elements"] if e["gid"] == EB
+    )
+    values = {f["prop"]: f["value"] for f in el["editable"]}
+    return values["color"], values["ecolor"]
+
+
+def _own_png(worker, patches, tag):
+    return worker.preview_png("EbOwn", patches, 380, tag).read_bytes()
+
+
+def test_the_error_lines_have_their_own_colour(own):
+    assert _pair(own, []) == (BLUE, BLACK)
+    assert _pair(own, [ECOLOR]) == (BLUE, GREEN), "只改误差线，连线不动"
+    assert _pair(own, [COLOR]) == (RED, RED), "整条改色照旧连误差线一起"
+    # 两条都设：误差线自己的那条说了算，与列表顺序无关
+    assert _pair(own, [COLOR, ECOLOR]) == _pair(own, [ECOLOR, COLOR]) == (RED, GREEN)
+
+
+def _settle(worker, *states):
+    """从脚本原样出发，一步步走到最后那份列表（像用户一条条改、再撤）。"""
+    for patches in ([], *states):
+        worker.override("EbOwn", patches)
+
+
+def test_undoing_either_colour_matches_a_fresh_replay(own):
+    fresh = []
+    for i, patches in enumerate(([], [COLOR], [ECOLOR])):
+        _settle(own, patches)
+        fresh.append(_own_png(own, patches, f"fresh{i}"))
+    script, only_color, only_ecolor = fresh
+    assert len({script, only_color, only_ecolor}) == 3
+    for order in ([COLOR, ECOLOR], [ECOLOR, COLOR]):
+        for left, want in (([COLOR], only_color), ([ECOLOR], only_ecolor), ([], script)):
+            # 截图编号不能重复：同一个编号会拿回上一张
+            tag = f"{order[0]['prop']}-{len(left)}-{left[0]['prop'] if left else 'none'}"
+            _settle(own, order[:1], order, left)
+            assert _own_png(own, left, f"left-{tag}") == want, tag
+    assert _pair(own, []) == (BLUE, BLACK)
