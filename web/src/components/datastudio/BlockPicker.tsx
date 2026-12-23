@@ -63,7 +63,7 @@ export function BlockPicker({ sheet, blocks }: { sheet: TableRef; blocks: AiData
             className="flex min-w-0 flex-col gap-1 rounded-lg bg-surface-hover p-2 text-left outline-none transition-colors duration-fast hover:bg-surface-active focus-visible:focus-ring"
           >
             <FigureThumb src={thumbs[b.region] ?? null} alt="" className="aspect-16/10" />
-            <span data-literal className="truncate px-0.5 pt-1 text-sm font-semibold text-ink">
+            <span data-literal className="truncate px-0.5 pt-1 type-section">
               {blockName(b)}
             </span>
             <span className="truncate px-0.5 text-xs text-ink-3 tabular-nums">{t('dataFigureV2.list.fileMeta', { rows: b.rows, columns: b.width })}</span>
