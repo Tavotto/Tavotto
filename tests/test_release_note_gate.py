@@ -22,9 +22,6 @@ sys.path.insert(0, str(CI_DIR))
 
 import release_note_gate as G  # noqa: E402
 
-UN = G.UNRELEASED_PATH
-ADD_SECTION = "@@ -10,0 +11,3 @@\n+## Fixed a thing\n+\n+Symptom: x."
-
 
 def f(name, status="modified", patch=None, **kw):
     d = {"filename": name, "status": status}
@@ -39,28 +36,108 @@ def run(files, labels=(), author="alice", event="pull_request"):
 
 
 FRAG = G.FRAGMENT_DIR + "/canvas-edge.md"
-ADD_FRAGMENT = "@@ -0,0 +1,3 @@\n+## Fixed a thing\n+\n+Symptom: x."
+V2 = """---
+level: fix
+area: canvas
+---
+## [en] Fixed a thing
+
+Symptom: x.
+
+## [zh] 修好了一件事
+
+症状：x。
+"""
+
+
+def added_patch(text):
+    lines = text.rstrip("\n").split("\n")
+    return f"@@ -0,0 +1,{len(lines)} @@\n" + "\n".join("+" + ln for ln in lines)
+
+
+ADD_FRAGMENT = added_patch(V2)
 
 
 class TestFragments:
-    """双轨（2026-11-03）：新增片段文件或 UNRELEASED.md 新增 `## `，任一种都通过。"""
+    """2026-12-21 起只认格式 v2（ADR 0232 §一）：新增的片段必须双语、带 level 与 area。"""
 
-    def test_new_fragment_passes(self):
+    def test_new_v2_fragment_passes(self):
         files = [f("web/src/App.tsx"), f(FRAG, status="added", patch=ADD_FRAGMENT)]
         assert run(files) == "success"
 
-    def test_old_style_still_passes(self):
-        assert run([f("web/src/App.tsx"), f(UN, patch=ADD_SECTION)]) == "success"
-
-    def test_neither_fails_and_message_names_both(self):
-        r = G.decide("pull_request", [f("web/src/App.tsx")], [], "alice")
-        assert r["status"] == "failure"
-        assert G.FRAGMENT_DIR in r["message"] and "UNRELEASED.md" in r["message"]
-
-    def test_fragment_without_heading_fails(self):
-        patch = "@@ -0,0 +1,2 @@\n+just text\n+### sub heading"
-        files = [f("web/src/App.tsx"), f(FRAG, status="added", patch=patch)]
+    def test_old_unreleased_md_style_no_longer_passes(self):
+        patch = "@@ -10,0 +11,3 @@\n+## Fixed a thing\n+\n+Symptom: x."
+        files = [f("web/src/App.tsx"), f("docs/release-notes/UNRELEASED.md", patch=patch)]
         assert run(files) == "failure"
+
+    def test_v1_fragment_fails_and_message_names_what_is_missing(self):
+        patch = added_patch("## Fixed a thing\n\nSymptom: x.")
+        r = G.decide(
+            "pull_request", [f("web/src/App.tsx"), f(FRAG, status="added", patch=patch)], [], "a"
+        )
+        assert r["status"] == "failure"
+        assert "frontmatter" in r["message"] and FRAG in r["message"]
+
+    @pytest.mark.parametrize(
+        ("old", "new", "needle"),
+        [
+            ("level: fix", "level: bugfix", "level: bugfix"),
+            ("area: canvas", "area: drawing", "area: drawing"),
+            ("area: canvas\n", "", "缺 `area`"),
+            ("## [zh] 修好了一件事\n\n症状：x。\n", "", "[zh]"),
+            ("Symptom: x.\n", "", "没有正文"),
+            ("## [zh] 修好了一件事\n\n症状：x。", "## [zh] Fixed\n\nSymptom: x.", "没有中文"),
+            ("## [zh]", "## [ja]", "[ja]"),
+            ("Symptom: x.", "### Sub\nSymptom: x.", "其它标题行"),
+            ("level: fix", "level: fix\nlevel: feature", "两次"),
+            ("level: fix", "level: fix\nowner: me", "未知的键"),
+            ("level: fix", "level: fix\nhighlight: maybe", "highlight"),
+        ],
+    )
+    def test_each_v2_rule_is_enforced(self, old, new, needle):
+        assert old in V2
+        item, problems = G.parse_fragment(V2.replace(old, new, 1))
+        assert item is None and any(needle in p for p in problems), problems
+        files = [
+            f("web/src/App.tsx"),
+            f(FRAG, status="added", patch=added_patch(V2.replace(old, new, 1))),
+        ]
+        assert run(files) == "failure"
+
+    def test_parse_result_shape(self):
+        item, problems = G.parse_fragment(
+            V2.replace("area: canvas", "area: canvas\nhighlight: true")
+        )
+        assert problems == []
+        assert item == {
+            "level": "fix",
+            "area": "canvas",
+            "highlight": True,
+            "title": {"en": "Fixed a thing", "zh-CN": "修好了一件事"},
+            "body": {"en": "Symptom: x.", "zh-CN": "症状：x。"},
+        }
+
+    def test_headings_inside_code_fences_are_body(self):
+        text = V2.replace("Symptom: x.", "```\n## [en] not a section\n# nor a heading\n```")
+        item, problems = G.parse_fragment(text)
+        assert problems == [] and "# nor a heading" in item["body"]["en"]
+
+    def test_crlf_and_bom_are_accepted(self):
+        item, problems = G.parse_fragment("\ufeff" + V2.replace("\n", "\r\n"))
+        assert problems == [] and item["title"]["zh-CN"] == "修好了一件事"
+
+    def test_one_broken_fragment_fails_even_next_to_a_good_one(self):
+        bad = added_patch("## Fixed a thing\n\nSymptom: x.")
+        files = [
+            f("web/src/App.tsx"),
+            f(FRAG, status="added", patch=ADD_FRAGMENT),
+            f(G.FRAGMENT_DIR + "/other.md", status="added", patch=bad),
+        ]
+        assert run(files) == "failure"
+
+    def test_modified_fragment_alone_does_not_count(self):
+        patch = "@@ -5,1 +5,1 @@\n-Symptom: x.\n+Symptom: y."
+        assert run([f("web/src/App.tsx"), f(FRAG, patch=patch)]) == "failure"
 
     def test_removed_fragment_does_not_count(self):
         patch = "@@ -1,3 +0,0 @@\n-## Old\n-\n-text"
@@ -83,12 +160,17 @@ class TestFragments:
     def test_fragment_only_pr_needs_no_note(self):
         assert run([f(FRAG, status="added", patch=ADD_FRAGMENT)]) == "success"
 
+    def test_patch_round_trip(self):
+        assert G.content_from_added_patch(
+            ADD_FRAGMENT + "\n\\ No newline at end of file"
+        ) == V2.rstrip("\n")
+
 
 class TestDecide:
     def test_user_visible_without_note_fails(self):
         r = G.decide("pull_request", [f("src/tavotto/engine/x.py")], [], "alice")
         assert r["status"] == "failure"
-        assert "no-release-note" in r["message"] and "## " in r["message"]
+        assert "no-release-note" in r["message"] and "## [zh]" in r["message"]
 
     @pytest.mark.parametrize(
         "path",
@@ -102,10 +184,6 @@ class TestDecide:
     )
     def test_each_visible_prefix_fails(self, path):
         assert run([f(path)]) == "failure"
-
-    def test_user_visible_with_new_section_passes(self):
-        files = [f("web/src/App.tsx"), f(UN, patch=ADD_SECTION)]
-        assert run(files) == "success"
 
     @pytest.mark.parametrize(
         "path",
@@ -138,31 +216,11 @@ class TestDecide:
         # 不是「带 [bot] 后缀就放行」
         assert run(files, author="other[bot]") == "failure"
 
-    def test_unreleased_comment_only_edit_fails(self):
-        patch = "@@ -1,3 +1,3 @@\n-<!--\n+<!-- 改了措辞\n 说明"
-        assert run([f("src/tavotto/a.py"), f(UN, patch=patch)]) == "failure"
-
-    def test_unreleased_removal_only_fails(self):
-        patch = "@@ -10,3 +10,0 @@\n-## Old\n-\n-text"
-        assert run([f("src/tavotto/a.py"), f(UN, patch=patch)]) == "failure"
-
-    def test_retitling_an_existing_entry_fails(self):
-        patch = "@@ -5,1 +5,1 @@\n-## Fix plot lables\n+## Fix plot labels"
-        assert run([f("web/src/App.tsx"), f(UN, patch=patch)]) == "failure"
-
-    def test_new_entry_alongside_a_retitle_passes(self):
-        patch = "@@ -5,1 +5,4 @@\n-## Fix plot lables\n+## Fix plot labels\n+\n+## New entry"
-        assert run([f("web/src/App.tsx"), f(UN, patch=patch)]) == "success"
-
-    def test_level3_heading_does_not_count(self):
-        patch = "@@ -1,0 +2,1 @@\n+### sub"
-        assert run([f("src/tavotto/a.py"), f(UN, patch=patch)]) == "failure"
-
     def test_release_pr_with_new_versioned_notes_passes(self):
         files = [
             f("src/tavotto/__init__.py"),
             f("docs/release-notes/v0.19.3.md", status="added"),
-            f(UN, patch="@@ -10,3 +10,0 @@\n-## Old"),
+            f(FRAG, status="removed", patch="@@ -1,3 +0,0 @@\n-## Old"),
         ]
         assert run(files) == "success"
 
@@ -173,10 +231,6 @@ class TestDecide:
     def test_rename_out_of_visible_path_counts(self):
         files = [f("docs/old.py", status="renamed", previous_filename="src/tavotto/a.py")]
         assert run(files) == "failure"
-
-    def test_missing_patch_on_unreleased_is_config_error(self):
-        with pytest.raises(G.ConfigError):
-            G.decide("pull_request", [f("src/tavotto/a.py"), f(UN)], [], "alice")
 
     def test_merge_group_is_success_not_skipped(self):
         assert run([], event="merge_group") == "not_applicable"

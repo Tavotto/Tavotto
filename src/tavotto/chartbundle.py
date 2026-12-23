@@ -189,7 +189,7 @@ def _validate_chart(source_svg: bytes, chart: dict) -> tuple[dict, dict]:
     return model, binding
 
 
-def _render_state(
+def validate_render_state(
     chart: dict, render_profile: str, overrides: object, *, version2: bool = False
 ) -> tuple[str, list[dict]]:
     try:
@@ -294,7 +294,7 @@ def embed_chart(
     """
     if len(source_svg) > MAX_SOURCE_BYTES:
         raise ChartBundleError("svg_resource_limit", "chart source budget exceeded")
-    profile, edits = _render_state(chart, render_profile, overrides)
+    profile, edits = validate_render_state(chart, render_profile, overrides)
     model, binding = _validate_chart(source_svg, chart)
     if (artwork_svg is None) != (presentation is None):
         _invalid("chart artwork and presentation must be given together")
@@ -368,7 +368,7 @@ def extract_chart(svg: bytes) -> ChartBundle | None:
     if schema not in (BUNDLE_SCHEMA, BUNDLE_SCHEMA_V2, BUNDLE_SCHEMA_V3):
         raise ChartBundleError("chart_model_unsupported", "unsupported chart bundle schema")
     versioned = schema in (BUNDLE_SCHEMA_V2, BUNDLE_SCHEMA_V3)
-    profile, edits = _render_state(
+    profile, edits = validate_render_state(
         {"model": payload["model"], "binding": payload["binding"]},
         payload["render_profile"] if versioned else chartprofile.LEGACY_PROFILE,
         payload["overrides"] if versioned else [],

@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-desktop-update-notes"
+description = "Enables the desktop_update_notes command without any pre-configured scope."
+commands.allow = ["desktop_update_notes"]
+
+[[permission]]
+identifier = "deny-desktop-update-notes"
+description = "Denies the desktop_update_notes command without any pre-configured scope."
+commands.deny = ["desktop_update_notes"]

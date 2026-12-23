@@ -44,6 +44,8 @@ import { useUiStore } from '@/store/uiStore'
 import { addFigureToLayout, openFastEdit } from '@/store/workspace'
 import { runScriptFromEntry } from '@/lib/runScriptEntry'
 import { useProjectPreparationStore } from '@/store/projectPreparationStore'
+import { useBatchPrepareStore, type BatchItemState } from '@/store/batchPrepareStore'
+import { t } from '@/i18n'
 
 declare global {
   // eslint-disable-next-line no-var
@@ -335,6 +337,63 @@ describe('由脚本生成卡', () => {
     expect(placeholder).not.toBeNull()
     await act(async () => placeholder.click())
     expect(mockRun).toHaveBeenCalledWith('fig.py')
+  })
+
+  describe('批量添加期间的占位卡（与画布进度卡、脚本行同一来源）', () => {
+    const setBatch = (state: BatchItemState | null) =>
+      useBatchPrepareStore.setState({
+        run: state && {
+          id: 1, canvasId: 'c', added: 0, entry: null, documentId: 'd', cells: {},
+          items: [{ script: 'fig.py', key: 'script:fig.py', state, baseKey: null, opened: true, landed: null, figures: 0, waitingToLand: null, limitedAt: null }],
+        },
+        active: !!state,
+      })
+    afterEach(() => setBatch(null))
+    const placeholderCard = async () => {
+      useRuntimeAssetStore.setState({
+        assets: [runtime('show', { cached: false, descriptor: null, size_mm: null, status: 'needs_rerun' })],
+      })
+      await mount()
+      return cardOf('runtime:fig.py#show')
+    }
+
+    it('排队 / 生成中：占位卡写同一组状态词，▶ 点不动，右上角「运行」不出现；结束后恢复', async () => {
+      mockRun.mockClear()
+      mockPrepOpen.mockClear()
+      setBatch('queued')
+      const card = await placeholderCard()
+      const ph = () => card.querySelector<HTMLElement>('[data-card-run-placeholder]')!
+      expect(ph().textContent).toBe(t('stage.batchItem.queued', { ns: 'workspace' }))
+      await act(async () => ph().click())
+      expect(mockRun).not.toHaveBeenCalled()
+      expect(card.querySelector('[data-card-add]')).toBeNull()
+      await key(card, 'Enter', true)
+      expect(mockPrepOpen).not.toHaveBeenCalled()
+      await act(async () => setBatch('running'))
+      expect(ph().textContent).toBe(t('stage.batchItem.running', { ns: 'workspace' }))
+      await act(async () => setBatch(null))
+      expect(ph().textContent).toBe('点击生成预览')
+      expect(card.querySelector('[data-card-add]')).not.toBeNull()
+      await act(async () => ph().click())
+      expect(mockRun).toHaveBeenCalledWith('fig.py')
+    })
+
+    it('需要处理 / 未能生成时占位卡回到原样、可点', async () => {
+      setBatch('attention')
+      const card = await placeholderCard()
+      expect(card.querySelector('[data-card-run-placeholder]')!.textContent).toBe('点击生成预览')
+    })
+
+    it('已经跑出图的卡（有描述符）不受影响：「添加到画布」照常', async () => {
+      mockAdd.mockClear()
+      setBatch('running')
+      useRuntimeAssetStore.setState({ assets: [runtime('show')] })
+      await mount()
+      const card = cardOf('runtime:fig.py#show')
+      expect(card.querySelector('[data-card-batch]')).toBeNull()
+      await key(card, 'Enter', true)
+      expect(mockAdd).toHaveBeenCalledWith('runtime:fig.py#show')
+    })
   })
 })
 

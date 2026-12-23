@@ -71,7 +71,7 @@ from matplotlib import (
 from matplotlib.axes import Axes
 from matplotlib.axis import Axis, XAxis, XTick, YAxis, YTick
 from matplotlib.backend_bases import FigureCanvasBase
-from matplotlib.backends.backend_agg import FigureCanvasAgg
+from matplotlib.backends.backend_agg import FigureCanvasAgg, RendererAgg
 from matplotlib.figure import Figure
 from matplotlib.layout_engine import PlaceHolderLayoutEngine
 from matplotlib.lines import Line2D
@@ -189,8 +189,132 @@ def _standard_methods(value, known, names):
     )
 
 
+@contextmanager
+def _disposable_layout(fig, renderer):
+    canvas = fig.canvas
+
+    def frame_paint():
+        # adjust_bbox can change the dimensions and replace the Agg renderer.
+        # Disable only that new scratch buffer, never nest on the same instance.
+        if fig.canvas is canvas and not canvas.callbacks.callbacks.get("draw_event"):
+            framed = canvas.get_renderer()
+            if framed is not renderer and type(framed) is RendererAgg:
+                return framed._draw_disabled()  # noqa: SLF001
+        return nullcontext()
+
+    with renderer._draw_disabled():  # noqa: SLF001
+        yield frame_paint
+
+
+def _layout_paint(fig):
+    """Keep the full Agg layout draw but omit writes to a disposable pixel buffer.
+
+    Only the isolated script worker opts in. Live canvases, draw observers,
+    custom artists and layout engines may consume pixels or depend on previous
+    draws. Use the existing fixed-layout checks and keep those paths intact.
+    """
+    if type(fig.canvas) is not FigureCanvasAgg:
+        return nullcontext()
+    try:
+        _require_artifact_figure(fig, _edit_artist_profile, layout_only=True)
+        renderer = fig.canvas.get_renderer()
+        if type(renderer) is RendererAgg:
+            # As in Figure.draw_without_rendering, still run every artist's draw().
+            return _disposable_layout(fig, renderer)
+    except Exception:  # noqa: BLE001 — introspection is optional, the real draw must still run
+        pass
+    return nullcontext()
+
+
+def _fixed_title_preview(state, manifest):
+    """Allow a temporary glyph scale only where resizing cannot reflow the axes.
+
+    The title is still rendered on every commit. Its SVG and manifest are never
+    synthesized here. The measured clearance bounds the automatic title lift
+    performed by Matplotlib when the descent would cross the axes.
+    """
+    fig = state.fig
+    if (
+        type(fig) is not Figure
+        or fig.subfigs
+        or not _standard_methods(fig, _ARTIFACT_ARTISTS, _ARTIST_METHODS)
+        or not _standard_methods(fig.canvas, _STATIC_CANVASES, _CANVAS_METHODS)
+        or type(fig.get_layout_engine()) not in (type(None), PlaceHolderLayoutEngine)
+        or fig.canvas.callbacks.callbacks.get("draw_event")
+    ):
+        return None
+    axes, children, parasites = ordered_axes(fig)
+    if len(axes) != 1 or children or parasites:
+        return None
+    ax = axes[0]
+    if (
+        type(ax) is not Axes
+        or ax.callbacks.callbacks
+        or not _standard_methods(ax, _ARTIFACT_ARTISTS, _ARTIST_METHODS)
+        or type(ax.xaxis) is not XAxis
+        or type(ax.yaxis) is not YAxis
+        or "outline" in ax.spines
+        or ax.get_axes_locator() is not None
+        or ax.xaxis.get_ticks_position() not in ("bottom", "none")
+        or ax.xaxis.get_label_position() != "bottom"
+        or ax.yaxis.offsetText.get_text()
+        or ax._left_title.get_text()
+        or ax._right_title.get_text()
+    ):
+        return None
+    title = ax.title
+    if type(title) is not Text or not _standard_methods(title, _ARTIFACT_ARTISTS, _ARTIST_METHODS):
+        return None
+    gid = title.get_gid()
+    if (
+        not isinstance(gid, str)
+        or not gid
+        or state.index.get(gid) is not title
+        or not title.get_visible()
+        or not title.get_text()
+        or title.get_ha() != "center"
+        or title.get_va() != "baseline"
+        or title.get_rotation()
+        or title.get_usetex()
+        or title.get_wrap()
+        or title.get_path_effects()
+        or title.get_clip_path() is not None
+        or title.get_clip_box() is not None
+        or not _static_transform(title.get_transform())
+        or title.get_bbox_patch() is not None
+        or any(c in title.get_text() for c in ("\n", "\r", "$"))
+    ):
+        return None
+    elements = {e["gid"]: e for e in manifest["elements"] if e["gid"] in (gid, ax.get_gid())}
+    axes = elements.get(ax.get_gid(), {}).get("bbox")
+    meta = elements.get(gid, {})
+    box = meta.get("bbox")
+    anchor = meta.get("anchor")
+    if not (axes and box and anchor):
+        return None
+    clearance = axes[1] - anchor[1]
+    descent = box[1] + box[3] - anchor[1]
+    size = float(title.get_fontsize())
+    if not (clearance > descent > 0 and size > 0):
+        return None
+    limit = float(size * clearance / descent)
+    if not (math.isfinite(limit) and math.isfinite(size)):
+        return None
+    proof = {"gid": gid, "size_pt": size, "max_pt": limit}
+    if state.pdf_text_metrics:
+        offsets = manifest_mod.pdf_title_offsets(state, title, limit)
+        if not offsets:
+            return None
+        proof["pdf_dx_pt"] = offsets
+    return proof
+
+
 def _static_transform(transform):
-    pending, seen = [transform], set()
+    return _static_transforms([transform])
+
+
+def _static_transforms(roots):
+    pending, seen = list(roots), set()
     while pending:
         item = pending.pop()
         if item is None or id(item) in seen:
@@ -306,7 +430,7 @@ def _require_editable_artifact_figure(fig):
     _require_artifact_figure(fig, _edit_artist_profile)
 
 
-def _require_artifact_figure(fig, artist_profile):
+def _require_artifact_figure(fig, artist_profile, *, layout_only=False):
     if type(fig) is not Figure or not _standard_methods(
         fig.canvas, _STATIC_CANVASES, _CANVAS_METHODS
     ):
@@ -342,6 +466,10 @@ def _require_artifact_figure(fig, artist_profile):
                     isinstance(item, ScalarFormatter) and item.get_useLocale()
                 ):
                     raise ArtifactSourceUnavailable("unsupported_render_state")
+    # Only the preliminary layout paint may batch this walk. Axes, ticks and
+    # labels share transform subgraphs. Hold ephemeral roots alive and inspect
+    # their final contents once, discarding all identities before the draw.
+    roots = []
     pending, seen, outside_profile = [fig], set(), False
     while pending:
         art = pending.pop()
@@ -353,18 +481,16 @@ def _require_artifact_figure(fig, artist_profile):
             raise ArtifactSourceUnavailable("unsupported_render_state")
         if not _standard_stale_callback(art.stale_callback) or art._callbacks.callbacks:
             raise ArtifactSourceUnavailable("unsupported_render_state")
-        if not all(
-            _static_transform(value)
-            for value in (
-                art.get_transform(),
-                art.get_clip_box(),
-                art.get_clip_path(),
-            )
-        ):
+        transforms_used = (art.get_transform(), art.get_clip_box(), art.get_clip_path())
+        if layout_only:
+            roots.extend(transforms_used)
+        elif not all(_static_transform(value) for value in transforms_used):
             raise ArtifactSourceUnavailable("unsupported_render_state")
         if isinstance(art, Text) and (art.get_usetex() or art.get_fontproperties().get_file()):
             raise ArtifactSourceUnavailable("unsupported_render_state")
         pending.extend(art.get_children())
+    if layout_only and not _static_transforms(roots):
+        raise ArtifactSourceUnavailable("unsupported_render_state")
     if outside_profile:
         raise ArtifactSourceUnavailable("artist_profile")
 
@@ -1131,6 +1257,8 @@ class LiveFigureSession:
     `preview_dpi` 只影响预览 SVG 里**嵌入位图**的分辨率。
     """
 
+    _discard_layout_pixels = False
+
     def __init__(self, out_dir: str | Path, preview_dpi: int = 200):
         self.out_dir = Path(out_dir)
         self.preview_dpi = int(preview_dpi)
@@ -1170,6 +1298,7 @@ class LiveFigureSession:
         #: stem -> FigState（`instrument()` 之后才有）
         self.states: dict[str, overrides_mod.FigState] = {}
         self._manifest_cache: dict[str, dict] = {}
+        self._preview_sequences: dict[str, int | None] = {}
         #: stem -> 这张图**没能进入可编辑会话**的事实（P08a 逐图隔离）。只记这张图自己的失败；
         #: 其它图照常 instrument / 发布。键不在 `states` 里：它不是活图，没有预览。
         self.failures: dict[str, dict] = {}
@@ -1459,12 +1588,12 @@ class LiveFigureSession:
             raise ArtifactSourceUnavailable("source_mismatch") from exc
         self.artifact_probe = {"initialized": str(path)}
 
-    def establish_frame(self, stem: str, fig) -> None:
+    def establish_frame(self, stem: str, fig) -> str | None:
         """给这张图挂上图幅（ADR 0098）：定义它的那次 savefig 会裁到的框。
 
         在脚本跑完之后、instrument 之前（一切 override 之前）调；热会话、写回的一次性
-        重放、native 屏障都走这一处，所以两边算出同一个框。没有调用 / 没观察到 /
-        `bbox_inches` 为 None → 不挂，一切与以前逐字节相同。算不出 → 不挂，原因挂在图上
+        重放、native 屏障都走这一处，所以两边算出同一个框。返回定义图幅的那次保存格式，
+        即使没要求裁切也能按它量文字。未观察到调用时返回 None。算不出框时原因挂在图上
         （`pathgeom.frame_unavailable`），manifest 报 `frame_unavailable`。
         """
         if not figcapture.defines_frame(
@@ -1496,6 +1625,7 @@ class LiveFigureSession:
                 f"[frame] {stem}: 算不出 savefig 的裁切框，按 figsize 显示（{error}）",
                 file=sys.stderr,
             )
+        return call.get("format") if call else None
 
     def instrument_all(
         self, *, suppressed_savefig: bool = False, raise_if_none_live: bool = False
@@ -1524,6 +1654,18 @@ class LiveFigureSession:
             for stem, fig in self.capture.items()
             if stem not in self.states and (retry or stem not in self.failures)
         ]
+        # Take one snapshot per fresh batch, before any figure can fail.
+        # Live rebases keep the generation actually committed by this session.
+        if fresh:
+            try:
+                ledger = figcapture._load_preview_ledger(self.out_dir)
+            except figcapture.PreviewLedgerUnreadable:
+                for stem, _fig in fresh:
+                    self._preview_sequences[stem] = None
+            else:
+                prior = ledger["stems"] if ledger else {}
+                for stem, _fig in fresh:
+                    self._preview_sequences[stem] = prior.get(stem, {}).get("seq", 0)
         first_error: BaseException | None = None
         # 通用族名先钉成存盘那一刻的具体字体（#2396），早于一切要真渲染的步骤（tight 稳定、图幅、预览）：
         # 量出来的框必须是脚本存盘时那套字体画的；回退尾巴之后再接在钉好的名字后面。永不抛
@@ -1532,7 +1674,7 @@ class LiveFigureSession:
         if suppressed_savefig:
             # 公式与中文混排的分段排（`mixedtext`）不参与：这里重放的是脚本 savefig 那一刻的布局
             with mixedtext.suspended():
-                pathgeom.stabilize_captured_tight_layouts(
+                pathgeom.stabilize_captured_layouts(
                     dict(fresh),
                     self.savefig_calls,
                     self.passthrough_figures,
@@ -1557,22 +1699,23 @@ class LiveFigureSession:
         framed = []
         for stem, fig in fresh:
             try:
-                self.establish_frame(stem, fig)
+                source_format = self.establish_frame(stem, fig)
             except Exception as exc:  # noqa: BLE001 — 逐图隔离：见 `_isolate`
                 first_error = first_error or exc
                 self._isolate(stem, None, exc)
                 continue
-            framed.append((stem, fig))
+            framed.append((stem, fig, source_format))
         if framed:
             # 从采 baseline 起由 Tavotto 渲染：`$…$` 外正文脸画不出的中日韩字分段交给回退链（ADR 0045 §7）。
             # 放在 FigState 之前，baseline、预览、导出、写回重放走同一条路
             mixedtext.arm()
         try:
-            for stem, fig in framed:
+            for stem, fig, source_format in framed:
                 state = None
                 try:
                     overrides_mod.ensure_figure_fallback(fig)
                     state = overrides_mod.FigState(fig)
+                    state.source_format = source_format
                     manifest_mod.instrument(state)
                     self.states[stem] = state
                     staged = self._stage_preview(stem)
@@ -1593,6 +1736,7 @@ class LiveFigureSession:
             for stem, _fig in fresh:
                 self.states.pop(stem, None)
                 self._manifest_cache.pop(stem, None)
+                self._preview_sequences.pop(stem, None)
                 self.capture.pop(stem, None)
                 self.capture_source.pop(stem, None)
                 self.savefig_calls.pop(stem, None)
@@ -1625,7 +1769,7 @@ class LiveFigureSession:
 
         否则账本读不出来、磁盘满这类错误会把每一张健康的图都逐张标成失败。
         """
-        if isinstance(exc, figcapture.PreviewLedgerUnreadable):
+        if isinstance(exc, (figcapture.PreviewLedgerUnreadable, figcapture.PreviewSuperseded)):
             raise exc
         if isinstance(exc, OSError) and getattr(exc, "filename", None) is not None:
             try:
@@ -1639,6 +1783,7 @@ class LiveFigureSession:
         for table in (
             self.states,
             self._manifest_cache,
+            self._preview_sequences,
             self.capture,
             self.capture_source,
             self.savefig_calls,
@@ -1681,15 +1826,8 @@ class LiveFigureSession:
         「失败 + 无预览」，与 `usable_preview_path` 的语义一致。摘掉账本指针；摘不掉退到失效标记
         （下一次成功发布会撤掉它）；两者都落空读方失去保证，升级为致命。
         """
-        try:
-            ledger = figcapture._load_preview_ledger(self.out_dir)
-        except figcapture.PreviewLedgerUnreadable:
-            ledger = False  # 读不出来 ≠ 没有指针：不知道有没有，按有处理（失败即关闭）
-        if ledger is None or (ledger and stem not in ledger["stems"]):
-            return
-        if ledger and figcapture._drop_ledger_stem(self.out_dir, stem):
-            return
-        if not figcapture.mark_preview_invalid(self.out_dir, stem):
+        observed = self._preview_sequences.pop(stem, None)
+        if not figcapture.hide_failed_preview(self.out_dir, stem, observed):
             raise PreviewPoisoned(
                 f"preview of {stem!r} failed this run and its previous preview could not be hidden"
             )
@@ -1865,18 +2003,41 @@ class LiveFigureSession:
         staged = self._stage_preview(stem, timings, preview_dpi, preview)
         return self._publish_staged(stem, staged)
 
+    @manifest_mod.preview_font_paths()
     def _stage_preview(self, stem, timings=None, preview_dpi=None, preview=None):
-        """渲染阶段：把这一版的 SVG / manifest 写成**临时文件**，返回 `(man, svg_part, man_part, svg_bytes)`。
+        """渲染阶段：把这一版的 SVG / manifest 写成**临时文件**，返回 `(man, stage, svg_bytes)`。
 
         与发布（`_publish_staged`）分成两段是 P08a 逐图隔离的边界：这一段抛出的是「这张图画不出来」
         （Agg-only 的 Artist、不支持的后端……），属于**这张图**的事实，`instrument_all` 把它隔离在这张图上；
         发布段抛出的是产物目录 / 账本的问题，不属于任何一张图，照旧整批失败。
         """
-        state = self.states[stem]
         self.out_dir.mkdir(parents=True, exist_ok=True)
+        with self.real_output():
+            stage = figcapture.PreviewStage.begin(self.out_dir, stem)
+        try:
+            return self._draw_preview(stage, timings, preview_dpi, preview)
+        except BaseException as exc:
+            with self.real_output():
+                owned = stage.discard()
+            if not owned and isinstance(exc, Exception):
+                raise figcapture.PreviewSuperseded() from exc
+            raise
+
+    def _draw_preview(self, stage, timings, preview_dpi, preview):
+        stem = stage.stem
+        state = self.states[stem]
         t0 = time.perf_counter()
-        manifest_mod.prepare_preview(state, timings=timings)
+        paint = _layout_paint(state.fig) if self._discard_layout_pixels else nullcontext()
+        with paint as frame_paint:
+            layout_entered = time.perf_counter()
+            manifest_mod.prepare_preview(state, timings=timings, frame_paint=frame_paint)
+            layout_leaving = time.perf_counter()
         t1 = time.perf_counter()
+        if timings is not None:
+            # 固定布局的逐对象资格检查和 Renderer 恢复都在 prepare_preview 外。
+            # 两端各自实测，保留中间 layout draw 与 measure 的独立计时。
+            guard_ms = ((layout_entered - t0) + (t1 - layout_leaving)) * 1000
+            timings["manifest_layout_ms"] = round(timings["manifest_layout_ms"] + guard_ms, 3)
         # **传文件对象、且 `newline=""`，不许传路径。** matplotlib 拿到路径时走
         # `cbook.to_filehandle` → `open(fname, "w", encoding=…)`——**没有
         # `newline` 参数**，于是 Windows 上每个 `\n` 被翻成 `\r\n`。
@@ -1897,9 +2058,7 @@ class LiveFigureSession:
         # **先写临时文件，成功了才发布**（P01b，EX12）：直接开正式 `<stem>.svg` 写，
         # 画到一半抛了就留下半份 XML——既被当成「这张图完成了」，也覆盖了上一版
         # 有效预览。临时名不以 `.svg` 结尾，任何按后缀找预览的人都看不到它。
-        svg_part = self.out_dir / f".{stem}.svg.part"
-        man_part = self.out_dir / f".{stem}.json.part"
-        meaning_part = self.out_dir / f".{stem}{figcapture.DATA_MEANING_SUFFIX}.part"
+        svg_part, man_part, meaning_part = stage.parts
         dpi = preview_dpi or self.preview_dpi
 
         def _save(_plan) -> int:
@@ -1915,15 +2074,14 @@ class LiveFigureSession:
 
         # `preview_plan_ms` / `canvas_draw_ms` 由 `save_preview_svg` 自己填——
         # 只有它知道那两段各自从哪到哪（升档时 savefig 跑两遍）。
-        try:
-            with manifest_mod.capture_preview_manifest(state, stem) as measured:
-                plan, svg_bytes = preview_hybrid.save_preview_svg(state, _save, timings)
-                # Rasterization has been restored before reading semantic fields.
-                t2 = time.perf_counter()
-                man = measured()
-        except BaseException:
-            self._discard_parts(svg_part, man_part)
-            raise
+        with (
+            manifest_mod.output_layers(state, "svg"),
+            manifest_mod.capture_preview_manifest(state, stem) as measured,
+        ):
+            plan, svg_bytes = preview_hybrid.save_preview_svg(state, _save, timings)
+            # Rasterization has been restored before reading semantic fields.
+            t2 = time.perf_counter()
+            man = measured()
         self._stage_data_meaning(state, man, meaning_part)
         if timings is not None:
             # 保留 manifest_ms 的既有语义（准备 + 最终 SVG 几何，包括作用域退出）；
@@ -1950,14 +2108,10 @@ class LiveFigureSession:
                     estimated_nodes=plan.estimated_nodes,
                 )
             )
-        try:
-            man_part.write_text(
-                json.dumps(man, ensure_ascii=False, default=_json_default), encoding="utf-8"
-            )
-            return man, svg_part, man_part, svg_part.stat().st_size
-        except BaseException:
-            self._discard_parts(svg_part, man_part, meaning_part)
-            raise
+        man_part.write_text(
+            json.dumps(man, ensure_ascii=False, default=_json_default), encoding="utf-8"
+        )
+        return man, stage, svg_part.stat().st_size
 
     @staticmethod
     def _stage_data_meaning(state, man, part: Path) -> None:
@@ -1985,12 +2139,14 @@ class LiveFigureSession:
         账本里的指针一次切换就是提交点；任何一步失败（含账本存在但读不出来）上一版预览与它的完成记录
         原封不动，这里只清掉自己的临时件。
         """
-        man, svg_part, man_part, svg_bytes = staged
-        meaning_part = self.out_dir / f".{stem}{figcapture.DATA_MEANING_SUFFIX}.part"
-        extra = {figcapture.DATA_MEANING_SUFFIX: meaning_part} if meaning_part.exists() else None
+        man, stage, svg_bytes = staged
+        svg_part, man_part, meaning_part = stage.parts
         try:
+            extra = (
+                {figcapture.DATA_MEANING_SUFFIX: meaning_part} if meaning_part.exists() else None
+            )
             with self.real_output():
-                figcapture.publish_preview(
+                seq = figcapture.publish_preview(
                     self.out_dir,
                     stem,
                     svg_part,
@@ -1998,20 +2154,15 @@ class LiveFigureSession:
                     svg_bytes,
                     capabilities=PREVIEW_CAPABILITIES,
                     extra_parts=extra,
+                    stage=stage,
                 )
         except BaseException:
-            self._discard_parts(svg_part, man_part, meaning_part)
+            with self.real_output():
+                stage.discard()
             raise
+        self._preview_sequences[stem] = seq
         self._manifest_cache[stem] = man
         return man
-
-    @staticmethod
-    def _discard_parts(*parts: Path) -> None:
-        for part in parts:
-            try:
-                part.unlink()
-            except OSError:
-                pass
 
     def manifest(self, stem: str) -> dict:
         return self._manifest_cache[stem]
@@ -2076,8 +2227,8 @@ class LiveFigureSession:
         `inline_svg=True` 时响应里**多带一份 SVG 文本**。为什么要它：SVG 与
         manifest 必须成对——另一个标签页（或同一文件的另一个变体）的渲染插进来
         之后，第二跳 GET 拿到的磁盘 SVG 已经是别人的了，而 manifest 是这次的，
-        画布上就出现「框选命中的元素和看到的图对不上」。会话串行执行，在这里
-        把刚写完的那份读回来天然原子。
+        画布上就出现「框选命中的元素和看到的图对不上」。同一会话串行执行，另一会话仍可能
+        抢先发布。只接受本次提交的序号，再按这一代的不可变路径读 SVG。
 
         **超过硬闸时不读**（ADR 0022 不变量 3）。判据吃的是 `stat().st_size`，
         因为「先 read 126 MB 再说太大」根本不算保护：实测那一读加上两次
@@ -2113,12 +2264,27 @@ class LiveFigureSession:
             result["future_props"] = list(self.states[stem].future_props)
         if preview is not None:
             preview.update(verdict)
+            preview.pop("fixed_title", None)
+            if inline_svg and verdict["mode"] == previewbudget.MODE_VECTOR:
+                try:
+                    title = _fixed_title_preview(self.states[stem], result["manifest"])
+                except Exception:  # noqa: BLE001 — optional hint only, a custom artist may refuse introspection
+                    title = None
+                if title is not None:
+                    preview["fixed_title"] = title
         if inline_svg and verdict["mode"] != previewbudget.MODE_RASTER:
             # 读回磁盘那一份而不是另存一个内存缓冲：调用方拿到的与刚发布的那一代
             # `<stem>.svg` 逐字节相同，排障时不必怀疑「是不是两份」
-            result["svg"] = Path(
-                figcapture.usable_preview_path(self.out_dir, stem, ".svg")
-            ).read_text(encoding="utf-8")
+            generation = figcapture.usable_preview_generation(self.out_dir, stem)
+            if generation is None:
+                raise FileNotFoundError("published preview is unavailable")
+            # A reentrant draw may also have replaced this session's own cache.
+            if (
+                generation[0] != self._preview_sequences.get(stem)
+                or self._manifest_cache.get(stem) is not result["manifest"]
+            ):
+                raise figcapture.PreviewSuperseded()
+            result["svg"] = Path(generation[1]).read_text(encoding="utf-8")
         return result
 
     def do_render_png(self, stem: str, width: int) -> dict:
@@ -2146,12 +2312,12 @@ class LiveFigureSession:
         if not isinstance(with_manifest, bool):
             raise ValueError("with_manifest must be a boolean")
         state = self.states[stem]
-        prev = self.snapshot(stem)
+        prev = overrides_mod.PreviewSnapshot(state)
         # `try` 必须从 apply 之前起：apply 自己会抛（属性不认、值越界），
         # 起晚了的话异常路径上还原就不执行，这次预览专用的 patches 留在常驻
         # figure 上，此后前端手里的 lastPatches 与会话真实状态错位。
         try:
-            overrides_mod.apply(state, patches)
+            prev.apply(patches)
             w_in = pathgeom.frame_size_inches(state.fig)[0]
             path = self.out_dir / f"{stem}__{tag}.png"
             self.out_dir.mkdir(parents=True, exist_ok=True)
@@ -2176,7 +2342,7 @@ class LiveFigureSession:
                         "manifest": measured(),
                     }
         finally:
-            overrides_mod.apply(state, prev)
+            prev.restore()
         return result if with_manifest else {"path": str(path)}
 
     def do_export(
@@ -2236,7 +2402,7 @@ class LiveFigureSession:
                 raise ValueError("PDF and SVG export paths must be different")
         self._require_background_choice(stem, patches)
         state = self.states[stem]
-        prev = self.snapshot(stem)
+        prev = overrides_mod.PreviewSnapshot(state)
         out = Path(path)
         companion = Path(svg_path) if svg_path is not None else None
         result = {"path": str(out)}
@@ -2259,7 +2425,7 @@ class LiveFigureSession:
         # 就把这一个面板的 overrides 留在了下一个面板的渲染上。
         try:
             t0 = time.perf_counter()
-            warnings = overrides_mod.apply(state, patches)
+            warnings = prev.apply(patches)
             if saved_background_from is not None and fmt == "eps":
                 _check_eps_background(state.fig, background)
             # 下面 finally 里还原那一次 apply 会把它清掉：现在取（写回据此拒绝，见 app.WriteBackFutureError）
@@ -2315,7 +2481,10 @@ class LiveFigureSession:
                 # Automatic capture witnesses the script's original output policy;
                 # forcing PDF Type 42 here would change a saved Type 3 source's pixels.
                 with (
-                    _NULL_CTX if snapshot_only else export_font_context(fmt, svg_fonttype or "path")
+                    _NULL_CTX
+                    if snapshot_only
+                    else export_font_context(fmt, svg_fonttype or "path"),
+                    manifest_mod.output_layers(state, fmt),
                 ):
                     # Matplotlib opens SVG paths in text mode with platform newline
                     # translation. Own the UTF-8 stream so Windows writes the same bytes.
@@ -2382,6 +2551,7 @@ class LiveFigureSession:
                         with (
                             self.real_output(),
                             export_font_context("svg"),
+                            manifest_mod.output_layers(state, "svg"),
                             layout_context(),
                             companion.open("w", encoding="utf-8", newline="") as fh,
                         ):
@@ -2416,6 +2586,7 @@ class LiveFigureSession:
                                 with (
                                     self.real_output(),
                                     export_font_context("svg", "none"),
+                                    manifest_mod.output_layers(state, "svg"),
                                     layout_context(),
                                     text_out.open("w", encoding="utf-8", newline="") as fh,
                                 ):
@@ -2454,7 +2625,7 @@ class LiveFigureSession:
         finally:
             # 还原那次的 warnings 丢弃：报给调用方的必须是「这组 patches
             # 有没有写不进去的」，混进还原噪音会让写回自检误判。
-            overrides_mod.apply(state, prev)
+            prev.restore()
         out = {**result, "warnings": warnings}
         if future_props:  # 有才带，响应形状与从前相同（同 override）
             out["future_props"] = future_props

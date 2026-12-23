@@ -2,8 +2,11 @@
  * 拖 / 粘贴文件进画布（ADR 0176）的前端判据。主语：**发给后端的上传（名字 / 项目）、放上画布的次数与落点、说给用户的那一句
  * （问题是否带「发送问题反馈」主按钮）**。上传与素材清单用桩，`addPanelToCanvas` 走真的（恢复门因此真的生效）。
  */
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
 import golden from '../../../tests/golden/asset_import_extensions.json'
+import { finishOriginPageChoice, useOriginPagePicker } from '@/store/originPagePicker'
+import { useOriginPageReference } from '@/store/originPageReference'
+import chartVectors from '../../../tests/golden/chart_model_vectors.json'
 import { formatMessage } from '@/i18n'
 import { ApiError, type ImportedAsset, type PanelInfo } from '@/lib/api'
 import { setCurrentProjectId } from '@/lib/session'
@@ -12,13 +15,19 @@ import { registerGesture } from '@/store/gestureCoordinator'
 import { useDiagSendStore } from '@/store/diagSendStore'
 import { useDocumentStore } from '@/store/documentStore'
 import { useUiStore } from '@/store/uiStore'
-import { controlledCall } from '@/test/asyncContext'
+import { controlledCall, deferred, switchProject, switchProjectBack } from '@/test/asyncContext'
 import { canvasToDoc, emptyProject } from '@/types/document'
 
-const imports = vi.hoisted(() => ({ importAsset: vi.fn() }))
+const imports = vi.hoisted(() => ({ importAsset: vi.fn(), checkpoint: vi.fn() }))
+vi.mock('@/lib/timelineCheckpoint', async orig => ({
+  ...(await orig<typeof import('@/lib/timelineCheckpoint')>()), takeProjectCheckpoint: imports.checkpoint,
+}))
 vi.mock('@/lib/api', async (orig) => ({ ...(await orig<typeof import('@/lib/api')>()), importAsset: imports.importAsset }))
-const gate = vi.hoisted(() => ({ deferUserEntry: vi.fn(() => 'run' as 'run' | 'deferred' | 'blocked') }))
-vi.mock('@/store/documentRestore', async (orig) => ({ ...(await orig<typeof import('@/store/documentRestore')>()), deferUserEntry: gate.deferUserEntry }))
+const gate = vi.hoisted(() => ({
+  deferUserEntry: vi.fn((_run: () => void) => 'run' as 'run' | 'deferred' | 'blocked'),
+  takeDeferredEntryOutcome: vi.fn(),
+}))
+vi.mock('@/store/documentRestore', async (orig) => ({ ...(await orig<typeof import('@/store/documentRestore')>()), ...gate }))
 
 import {
   ASSET_EXTENSIONS,
@@ -51,10 +60,13 @@ const say = () => formatMessage(useUiStore.getState().status)
 
 beforeEach(() => {
   vi.clearAllMocks()
+  imports.checkpoint.mockResolvedValue({ version: { id: 'v-1' } })
   gate.deferUserEntry.mockReturnValue('run')
   setCurrentProjectId('pj_a')
-  const base = canvasToDoc(emptyProject().canvases[0])
-  useDocumentStore.setState({ doc: { ...base, objects: [] }, past: [], future: [], txn: null })
+  const canvases = emptyProject().canvases
+  const first = canvases[0]
+  useDocumentStore.setState({ canvases, activeCanvasId: first.id, openTabs: [first.id], canvasSessions: {},
+    doc: canvasToDoc(first), past: [], future: [], txn: null })
   useUiStore.getState().setStatus(null)
   useDiagSendStore.setState({ capability: { enabled: true } as never, open: false })
   useAssetStore.setState({ panels: [], byId: {}, unsupported: [], loaded: true } as never)
@@ -87,6 +99,7 @@ describe('分类', () => {
 
   it.each([
     ['fig.png', '', 'asset'],
+    ['IRIS.OPJU', '', 'asset'],
     ['FIG.JPG', '', 'asset'],
     ['a.tiff', '', 'asset'],
     ['a.pdf', '', 'asset'],
@@ -124,14 +137,30 @@ describe('分类', () => {
 })
 
 describe('importAndPlace', () => {
-  const homeId = useDocumentStore.getState().activeCanvasId
-  afterEach(() => useDocumentStore.setState({ activeCanvasId: homeId }))
+  it('opens only the rejected graph thumbnail, with no panel or cross-project reuse', async () => {
+    const sample = new File(['0123456789'], 'Density.opju')
+    imports.importAsset.mockRejectedValueOnce(new ApiError('density', 422, {
+      code: 'origin_import_unsupported', params: { page: 'Graph1', preview: [3, 7] },
+    }))
+    const result = await importAndPlace([sample])
+    reportImageResult(result)
+    const action = useUiStore.getState().statusAction!
+    action.run()
+    const preview = useOriginPageReference.getState().reference
+    expect(preview).toMatchObject({ kind: 'thumbnail', name: 'Density.opju · Graph1' })
+    expect(preview?.kind === 'thumbnail' && preview.png.size).toBe(4)
+    expect(objects()).toHaveLength(0)
+    setCurrentProjectId('pj_b')
+    setCurrentProjectId('pj_a')
+    action.run()
+    expect(useOriginPageReference.getState().reference).toBeNull()
+  })
 
   it('一张图：按文件名上传、成为素材、放在落点；发起项目随请求带走', async () => {
     imports.importAsset.mockImplementation(async (_f: Blob, name: string) => asset(name))
     const canvasId = useDocumentStore.getState().activeCanvasId
     const res = await importAndPlace([file('fig.png')], { place: { canvasId, at: { x: 50, y: 40 } } })
-    expect(imports.importAsset).toHaveBeenCalledWith(expect.any(File), 'fig.png', 'pj_a')
+    expect(imports.importAsset).toHaveBeenCalledWith(expect.any(File), 'fig.png', 'pj_a', undefined, undefined)
     expect(res).toMatchObject({ placed: ['fig'], problems: [], aborted: false })
     expect(objects()).toHaveLength(1)
     const [p] = objects()
@@ -148,6 +177,241 @@ describe('importAndPlace', () => {
     expect(objects()).toHaveLength(3)
     const boxes = objects().map((o) => `${o.x},${o.y}`)
     expect(new Set(boxes).size).toBe(3)
+  })
+
+  it('selects an Origin page and places its editable chart with its saved overrides', async () => {
+    const vector = chartVectors.vectors.find(v => v.name === 'band-valid')!
+    const payload = { chart: { model: vector.model, binding: vector.binding }, omissions: ['calendar_ticks', 'native_range_controls'],
+      overrides: [{ gid: 'axes_0.fill_0', prop: 'facecolor', value: '#007788' }] } as unknown as NonNullable<ImportedAsset['imported_chart']>
+    imports.importAsset.mockRejectedValueOnce(new ApiError('page', 422, {
+      code: 'origin_page_required', params: { pages: ['Graph1', 'Graph2'] },
+    }))
+    imports.importAsset.mockResolvedValueOnce(asset('graphs - Graph2.svg', { imported_chart: payload, kind: 'svg' }))
+    const project = file('graphs.opju')
+    const pending = importAndPlace([project])
+    await vi.waitFor(() => expect(useOriginPagePicker.getState().request?.pages).toEqual(['Graph1', 'Graph2']))
+    finishOriginPageChoice('Graph2')
+    const result = await pending
+    expect(imports.importAsset).toHaveBeenLastCalledWith(project, project.name, 'pj_a', 'Graph2', undefined)
+    expect(result.problems).toEqual([])
+    expect(result.numericDateAxes).toEqual(['graphs.opju'])
+    reportImageResult(result)
+    expect(say()).toContain('日期标签和日历刻度间距尚未还原')
+    expect(say()).toContain('播放、预设时段和自动切换刻度模式需要在 Origin 中操作')
+    expect(objects()[0]).toMatchObject({ chart: payload.chart, overrides: payload.overrides })
+  })
+
+  const chartAsset = (id: string) => {
+    const { model, binding } = chartVectors.vectors.find(v => v.name === 'band-valid')!
+    return asset(id, { kind: 'svg', imported_chart: {
+      chart: { model, binding }, overrides: [], omissions: [],
+    } as unknown as NonNullable<ImportedAsset['imported_chart']> })
+  }
+
+  it('waits for a full schema 3 checkpoint before placing the first chart in a restored project', async () => {
+    const ready = deferred<'ran'>()
+    gate.deferUserEntry.mockReturnValueOnce('deferred')
+    gate.takeDeferredEntryOutcome.mockReturnValueOnce(ready.promise)
+    const saved = deferred<{ skipped: true; version: { id: string } }>()
+    imports.checkpoint.mockReturnValueOnce(saved.promise)
+    imports.importAsset.mockResolvedValueOnce(chartAsset('restored.svg'))
+    const pending = importAndPlace([file('restored.svg')])
+    await vi.waitFor(() => expect(gate.deferUserEntry).toHaveBeenCalled())
+    expect(imports.checkpoint).not.toHaveBeenCalled()
+    const state = useDocumentStore.getState
+    state().addCanvas('Second')
+    const before = state().buildProject()
+    gate.deferUserEntry.mock.calls[0][0]()
+    ready.resolve('ran')
+    await vi.waitFor(() => expect(imports.checkpoint).toHaveBeenCalledOnce())
+    expect(imports.checkpoint.mock.calls[0][0]).toMatchObject({ auto: true, programName: true, allowEmpty: true })
+    expect(imports.checkpoint.mock.calls[0][1]).toMatchObject({ schema: 3, canvases: before.canvases })
+    expect(objects()).toHaveLength(0)
+    saved.resolve({ skipped: true, version: { id: 'v-prev' } })
+    expect((await pending).placed).toEqual(['restored'])
+    expect(state().buildProject().schema).toBe(4)
+  })
+
+  it('does not upgrade a document after a queued import was discarded', async () => {
+    gate.deferUserEntry.mockReturnValueOnce('deferred')
+    gate.takeDeferredEntryOutcome.mockResolvedValueOnce('dropped')
+    imports.importAsset.mockResolvedValueOnce(chartAsset('discarded.svg'))
+    expect((await importAndPlace([file('discarded.svg')])).aborted).toBe(true)
+    expect(imports.checkpoint).not.toHaveBeenCalled()
+    expect(objects()).toHaveLength(0)
+  })
+
+  it.each(['offline', 'empty', 'skipped without a version'])('keeps only ordinary images when the backup is %s', async cause => {
+    imports.importAsset.mockResolvedValueOnce(chartAsset('a.svg')).mockResolvedValueOnce(asset('b.png'))
+    if (cause === 'offline') imports.checkpoint.mockRejectedValueOnce(new Error('timeline offline'))
+    else imports.checkpoint.mockResolvedValueOnce(cause === 'empty' ? null : { skipped: true })
+    const result = await importAndPlace([file('a.opju'), file('b.png')])
+    expect(result.placed).toEqual(['b'])
+    expect(result.problems).toMatchObject([{ name: 'a.opju' }])
+    expect(objects()).toMatchObject([{ fileId: 'b.png' }])
+    expect(useDocumentStore.getState().buildProject().schema).toBe(3)
+  })
+
+  it.each(['project', 'reload', 'canvas', 'edit'])('drops an obsolete chart checkpoint after a %s change', async change => {
+    const saved = deferred<{ version: { id: string } }>()
+    imports.checkpoint.mockReturnValueOnce(saved.promise)
+    imports.importAsset.mockResolvedValueOnce(chartAsset('late.svg'))
+    const pending = importAndPlace([file('late.opju')])
+    await vi.waitFor(() => expect(imports.checkpoint).toHaveBeenCalledOnce())
+    const state = useDocumentStore.getState
+    if (change === 'project') {
+      switchProject('pj_b')
+      switchProjectBack()
+    } else if (change === 'reload') useDocumentStore.setState({ loadSeq: state().loadSeq + 1 })
+    else if (change === 'canvas') state().addCanvas('Other')
+    else useDocumentStore.setState({ doc: { ...state().doc, name: 'Edited while saving' } })
+    const before = state().buildProject()
+    saved.resolve({ version: { id: 'v-old' } })
+    expect((await pending).aborted).toBe(true)
+    expect(state().buildProject().canvases).toEqual(before.canvases)
+  })
+
+  it.each([false, true])('导回完整显示框的 SVG，在同一条历史中恢复图与留白（带呈现 %s）', async (withLook) => {
+    const { model, binding } = chartVectors.vectors.find(v => v.name === 'band-valid')!
+    const crop = { x: 0.1, y: 0, w: 0.65, h: 1 }
+    // 文件 40 × 30。带呈现时，原图宽 40 裁成 26，转 90° 得 36 × 26，每边再加 2。
+    const imported_chart = {
+      chart: { model, binding }, omissions: [], overrides: [],
+      computed_frame: { version: 1, source: 'computed-svg', edit_basis: 'source-viewport-pt',
+        source_viewport_pt: [100, 80], rect_pt: [-1, -2, 40 * 72 / 25.4, (withLook ? 36 : 30) * 72 / 25.4] },
+      presentation: withLook ? { frame_mm: [40, 36], crop, rotation: 90, flip_v: true, opacity: 0.6, pad_mm: [2, 2, 2, 2] } : undefined,
+    } as unknown as NonNullable<ImportedAsset['imported_chart']>
+    imports.importAsset.mockResolvedValueOnce(asset('again.svg', { kind: 'svg', imported_chart }))
+    const state = useDocumentStore.getState
+    const before = state().doc
+    await importAndPlace([file('again.svg')])
+    const after = state().doc
+    expect(objects()[0]).toMatchObject({
+      chart: imported_chart.chart, chartFrame: { version: 1, renderProfile: 'native-manifest/2', originPt: [-1, -2] },
+      ...(withLook ? { nativeW: 40, nativeH: 36, w: 36, h: 26, crop, rotation: 90, flipV: true, opacity: 0.6 }
+        : { nativeW: 40, nativeH: 30, w: 40, h: 30 }),
+    })
+    expect(after.framePad).toEqual(withLook ? { l: 2, t: 2, r: 2, b: 2 } : before.framePad)
+    state().undo()
+    expect(state().doc).toEqual(before)
+    state().redo()
+    expect(state().doc).toEqual(after)
+  })
+
+  it('opens all chosen pages in order and retains successful pages around a failed page', async () => {
+    const pages = ['Image1', 'Missing', 'Graph1']
+    const digest = 'a'.repeat(64)
+    const chart = chartVectors.vectors.find(v => v.name === 'band-valid')!
+    const native = (page: string) => asset(`Atlas - ${page}.svg`, { kind: 'svg', imported_chart: {
+      chart: { model: chart.model, binding: chart.binding }, overrides: [],
+      omissions: page === 'Graph1' ? ['axis_format', 'axis_break', 'axis_break'] : ['axis_format'],
+      origin_source: { sha256: digest, page },
+    } as unknown as NonNullable<ImportedAsset['imported_chart']> })
+    imports.importAsset.mockRejectedValueOnce(new ApiError('choose', 422, { code: 'origin_page_required', params: { pages } }))
+      .mockResolvedValueOnce(native('Image1'))
+      .mockRejectedValueOnce(new ApiError('unsupported', 422, { code: 'origin_import_unsupported', params: { detail: 'plot' } }))
+      .mockResolvedValueOnce(native('Graph1'))
+    const input = file('Atlas.opju')
+    const pending = importAndPlace([input])
+    await vi.waitFor(() => expect(useOriginPagePicker.getState().request?.pages).toEqual(pages))
+    finishOriginPageChoice(pages)
+    const result = await pending
+    expect(result.placed).toEqual(['Atlas - Image1', 'Atlas - Graph1'])
+    expect(result.problems.map(p => p.name)).toEqual(['Atlas.opju · Missing'])
+    expect(result.axisBreaks).toEqual(['Atlas.opju · Graph1'])
+    reportImageResult(result)
+    expect(say()).toContain('Atlas.opju · Missing')
+    expect(say()).toContain('Atlas.opju · Graph1 的原图有断轴')
+    expect(result.axisFormatDefaults).toEqual(['Atlas.opju · Image1', 'Atlas.opju · Graph1'])
+    const state = useDocumentStore.getState()
+    expect(state.openTabs).toHaveLength(2)
+    expect(state.buildProject().canvases.map(c => c.objects.map(p => p.type === 'panel' && p.originProject?.page)))
+      .toEqual([['Image1'], ['Graph1']])
+    expect(imports.importAsset.mock.calls.slice(2).map(args => [args[0], args[3]])).toEqual([
+      [{ originSha256: digest }, 'Missing'], [{ originSha256: digest }, 'Graph1'],
+    ])
+  })
+
+  it('keeps other dropped files on their canvas and retries an unavailable page archive with the original file', async () => {
+    const pages = ['Left', 'Right']
+    let digest = 'b'.repeat(64)
+    const chart = chartVectors.vectors.find(v => v.name === 'band-valid')!
+    const input = file('Pair.opju')
+    const photo = file('photo.png')
+    const home = useDocumentStore.getState().activeCanvasId
+    imports.importAsset.mockImplementation(async (source: File | { originSha256: string }, name: string, _pj: string, page?: string) => {
+      if (name === photo.name) return asset(photo.name)
+      if (!page) throw new ApiError('choose', 422, { code: 'origin_page_required', params: { pages } })
+      if ('originSha256' in source) throw new ApiError('gone', 409, { code: 'origin_import_source_unavailable' })
+      return asset(`Pair - ${page}.svg`, { imported_chart: { origin_source: { sha256: digest, page }, omissions: [],
+        overrides: [], chart: { model: chart.model, binding: chart.binding } } as unknown as ImportedAsset['imported_chart'] })
+    })
+    const open = async (files: File[]) => {
+      const pending = importAndPlace(files)
+      await vi.waitFor(() => expect(useOriginPagePicker.getState().request?.pages).toEqual(pages))
+      finishOriginPageChoice(pages)
+      expect((await pending).problems).toEqual([])
+    }
+    await open([input, photo])
+    expect(imports.checkpoint).toHaveBeenCalledOnce()
+    expect(imports.checkpoint.mock.calls[0][1]).toMatchObject({ schema: 3, canvases: [{ objects: [] }] })
+    expect(imports.importAsset.mock.calls.slice(2, 4).map(call => [call[0], call[3]])).toEqual([
+      [{ originSha256: digest }, 'Right'], [input, 'Right'],
+    ])
+    const state = useDocumentStore.getState()
+    const original = state.buildProject().canvases
+    expect(original[0].id).toBe(home)
+    expect(original.map(c => c.objects.map(p => p.type === 'panel' && p.fileId)))
+      .toEqual([['photo.png'], ['Pair - Left.svg'], ['Pair - Right.svg']])
+    await open([input])
+    expect(useDocumentStore.getState().buildProject().canvases).toEqual(original)
+    // Two different OPJUs can supply identical page SVGs. Save each one back to its own native source.
+    digest = 'd'.repeat(64)
+    await open([input])
+    const reopened = useDocumentStore.getState().buildProject().canvases
+    expect(imports.checkpoint).toHaveBeenCalledOnce()
+    expect(reopened.slice(0, 3)).toEqual(original)
+    expect(reopened.slice(3).map(c => c.objects.map(p => p.type === 'panel' && p.originProject)))
+      .toEqual(pages.map(page => [{ page, sha256: digest }]))
+  })
+
+  it('defers opening the full set of graph pages as one action during document restore', async () => {
+    const pages = Array.from({ length: 10 }, (_, i) => `Graph${i + 1}`)
+    const held: (() => void)[] = []
+    gate.deferUserEntry.mockImplementation(run => { held.push(run); return 'deferred' })
+    imports.importAsset.mockImplementation(async (_file: File, _name: string, _pj: string, page?: string) => {
+      if (!page) throw new ApiError('choose', 422, { code: 'origin_page_required', params: { pages } })
+      return asset(page + '.svg')
+    })
+    const pending = importAndPlace([file('report.opju')])
+    await vi.waitFor(() => expect(useOriginPagePicker.getState().request?.pages).toEqual(pages))
+    finishOriginPageChoice(pages)
+    await pending
+    expect(held).toHaveLength(1)
+    expect(objects()).toHaveLength(0)
+    gate.deferUserEntry.mockReturnValue('run')
+    held[0]()
+    expect(useDocumentStore.getState().buildProject().canvases.map(c => c.objects[0]?.name)).toEqual(pages)
+  })
+
+  it('carries page and layer choices through the same file import', async () => {
+    imports.importAsset.mockRejectedValueOnce(new ApiError('page', 422, {
+      code: 'origin_page_required', params: { pages: ['Graph1', 'Graph2'] },
+    }))
+    imports.importAsset.mockRejectedValueOnce(new ApiError('layer', 422, {
+      code: 'origin_layer_required', params: { page: 'Graph2', total: 3, layers: [1, 3] },
+    }))
+    imports.importAsset.mockResolvedValueOnce(asset('graphs - Graph2 - L3.svg', { kind: 'svg' }))
+    const project = file('graphs.opju')
+    const pending = importAndPlace([project])
+    await vi.waitFor(() => expect(useOriginPagePicker.getState().request?.pages).toContain('Graph2'))
+    finishOriginPageChoice('Graph2')
+    await vi.waitFor(() => expect(useOriginPagePicker.getState().request).toMatchObject({
+      name: 'Graph2', pages: ['1', '3'], layerCount: 3,
+    }))
+    finishOriginPageChoice('3')
+    expect((await pending).problems).toEqual([])
+    expect(imports.importAsset).toHaveBeenLastCalledWith(project, project.name, 'pj_a', 'Graph2', 3)
   })
 
   it('没有项目（playground / MCP 画布）：不发请求，说清没有项目文件夹可放', async () => {
@@ -319,6 +583,46 @@ describe('importAndPlace', () => {
 })
 
 describe('说给用户的那一句', () => {
+  it('说明已经放上的 Origin 图使用了默认轴样式', () => {
+    reportImageResult({ placed: ['iris.svg'], problems: [], aborted: false, axisBreaks: ['iris.opju'] })
+    expect(say()).toContain('iris.opju 的原图有断轴')
+    reportImageResult({ placed: ['iris.svg'], problems: [], aborted: false, axisFormatDefaults: ['iris.opju'] })
+    expect(say()).toContain('iris.opju')
+    expect(say()).toContain('默认样式')
+  })
+
+  it('按文件说明自动标题的取列方式和仍待解析的图例引用', () => {
+    reportImageResult({ placed: ['a.svg', 'b.svg'], problems: [], aborted: false,
+      captionDefaults: ['auto.opju'], unresolvedCaptions: ['custom.opju'], approximateTextStyles: ['labels.opju'] })
+    expect(say()).toContain('auto.opju')
+    expect(say()).toContain('第一条曲线')
+    expect(say()).toContain('custom.opju')
+    expect(say()).toContain('引用表达式')
+    expect(say()).toContain('labels.opju')
+    expect(say()).toContain('格式代码')
+  })
+
+  it('分别提示已导入的报表外观与未解析的单元格', () => {
+    reportImageResult({ placed: ['fit', 'custom'], problems: [], aborted: false,
+      approximateTableStyles: ['fit.opju'], unresolvedTables: ['custom.opju'] })
+    expect(say()).toContain('「fit.opju」中的报表保留原结果')
+    expect(say()).toContain('改数据不会重算')
+    expect(say()).toContain('「custom.opju」中有工作表')
+  })
+
+  it('说明柱宽估算并保留同批次其他图的轴样式提示', () => {
+    reportImageResult({ placed: ['tips.svg'], problems: [], aborted: false, estimatedBarWidths: ['tips.opju'] })
+    expect(say()).toContain('tips.opju')
+    expect(say()).toContain('柱宽')
+    reportImageResult({ placed: ['tips.svg', 'iris.svg'], problems: [], aborted: false,
+      approximateBoxLayouts: ['penguins.opju'], estimatedBarWidths: ['tips.opju'], axisFormatDefaults: ['iris.opju'],
+      missingReferenceLines: ['response.opju'] })
+    expect(say()).toContain('response.opju')
+    expect(say()).toContain('penguins.opju')
+    expect(say()).toContain('tips.opju')
+    expect(say()).toContain('iris.opju')
+  })
+
   it('放成了：静默做完并说一句（单张说名字，多张说张数），没有按钮', () => {
     reportImageResult({ placed: ['fig'], problems: [], aborted: false })
     expect(say()).toContain('fig')

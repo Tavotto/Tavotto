@@ -108,7 +108,8 @@ cancelCurrentExport()  取消（清临时文件；最终目录一个字节没动
   `provenance`（源产物公开身份、回执公开事实 `ArtifactReceiptFacts`、节点表）、`ExportJob.trace`（有界阶段轨迹，
   `failed_phase` 是坏在哪一步）。界面**不画、不解读**它们（解读产物核验的仍只有 `inspectionState()`）；要显示时
   先定一份解读的唯一出处，别在组件里各自读字段。它们都是可选键：老服务端没有 = `undefined`，不是错误。
-- **`ArtifactManifestSummary.text_outlined`**（QA-WIN-08）：只在 `format==='svg'` 且为 `true` 时，`ResultBlock` 摘要行并入一句「文字已转成路径，不能再当文字编辑」（与警告等并列，`exportResultClean` 因此判为不干净、不只剩胶囊）；缺席 / false 什么都不画。后端同源在 `docs/rules/backend/export-pipeline.md`。
+- **「SVG 文字转为轮廓」开关**（ADR 0144 修订 2026-12-21）：只在勾着 SVG 时出现在透明背景下面，默认关、不进导出默认值；`ExportRequestInput.svgOutlineText` / `BatchShared.svgOutlineText` → 请求 `svg_outline_text: true`（没有 SVG 时不带，请求逐字节不变）。看护 `ExportDialog.test.tsx`「SVG「文字转为轮廓」」、`epsOpacity.test.ts`。
+- **`ArtifactManifestSummary.text_outlined`**（QA-WIN-08）：（用户选了开关时 `job.request.svg_outline_text` 为真，这句不说；批量汇总在每份都要轮廓时带上同一字段）只在 `format==='svg'` 且为 `true` 时，`ResultBlock` 摘要行并入一句「文字已转成路径，不能再当文字编辑」（与警告等并列，`exportResultClean` 因此判为不干净、不只剩胶囊）；缺席 / false 什么都不画。后端同源在 `docs/rules/backend/export-pipeline.md`。
 
 - **结果就是一句摘要**（2026-10-23）：成功 =「已导出 N 个文件」+ 一个「在文件夹中显示」（动作在摘要行上，脚部不再重复）；有失败 =
   「N 个成功，M 个失败」。逐个文件、每件的核验（已核验 / 未核验）、警告、失败原因、诊断都在默认折叠的「详情」里。**例外：核验未通过
@@ -198,7 +199,7 @@ cancelCurrentExport()  取消（清临时文件；最终目录一个字节没动
     记一笔失败继续；收尾后 `aggregateBatch` 合成一份汇总作业给 `ResultBlock`（部分失败走既有 `partialSummary`）。统一文件名输入在这一档隐藏
     （每张用各自的名字）。route 按每张各取一次，迟迟不来按退路发，不卡住整批。
 - **导出失败的出口**（2026-11-10，`lib/exportRecovery.ts` + `ResultBlock`）：`export_dir_unwritable` / `tmp_dir_failed` 的主按钮是「换个位置导出」（与「位置」行同一个 `useExportLocationPicker`，选完写项目导出文件夹再走同一个 `start()`；同目录「重试」必败，不给）；`export_raster_too_large` 的主按钮是「改用 N dpi 导出」（N = 候选里不超上限的最大一档，当前 dpi 取作业请求的 `ppi`，像素数按 dpi 平方缩、宽高向上取整；对话框把分辨率设成 N 后走同一个 `start()`，载荷仍只由 `buildExportRequest()` 构造），算不出档位退回「发送问题反馈」。作业级失败与「一件都没写出来」的逐项失败两处都带这个出口。看护 `exportFailureActions.test.tsx`、`lib/exportRecovery.test.ts`、`ExportDialog.test.tsx`「位图太大」。
-- **导出永远可点，没有知情确认勾选框**（2026-10-21）：阻断项 / 无法核验项 / 没查成不再拦「开始导出」。检查区只有摘要芯片（计数）与「在问题面板中查看」；**没有逐条阻断清单、没有任何警告句、不变红**（用户 10-21 裁决）。**原来记入 proof report 的确认，改成自动记「导出时未处理的项」**：有未处理项就强制生成样式检查报告
+- **导出永远可点，没有知情确认勾选框**（2026-10-21）：阻断项 / 无法核验项 / 没查成不再拦「开始导出」。检查区只有摘要芯片（计数）与「查看」（每种情况只占一行：未发现问题 / 芯片 / 检查未完成 / 不在画布上；规范、范围与覆盖说明进悬停，2026-12-22）；**没有逐条阻断清单、没有任何警告句、不变红**（用户 10-21 裁决）。**原来记入 proof report 的确认，改成自动记「导出时未处理的项」**：有未处理项就强制生成样式检查报告
   （`reportRequired`，开关置灰），`forced` / `acknowledged`（阻断与无法核验的规则码）/ `check_failed` / `acknowledged_check_failed`
   照旧写，语义变为「导出时仍未处理」而不是「用户点过头」；请求的 `validation` 有阻断项时恒为 `{policy:'acknowledged',
   acknowledged:[阻断规则码]}`（后端契约不变，`buildExportRequest` / `tests/test_export_request.py` 不动）。因此没有「确认只对这一批有效」

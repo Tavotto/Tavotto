@@ -43,7 +43,9 @@ order: 80
   `_get_coord_info`/`_get_axis_line_edge_points` 每帧现算落边，隐藏原生
   axis.line、箭头指向坐标增大端，视角旋转/换边自动跟随；matplotlib 升版
   破坏点由 test_axes3d_axis_arrows_roundtrip 看护）。
-  盒内数据属性（spines/lim/scale）仍禁用。
+  数据范围 `xlim` / `ylim` / `zlim`（分组「数据范围」，`get_[xyz]lim`，与 2D 同一对 handler 与同一份「撤销回自动缩放」哨兵，
+  `_orig_inverted` 对 3D 多记第三条轴）开放，写回走 `set_[xyz]lim`（`scriptadjust.WRITES`，整图扫描「lim」组在 `AdjGrid3D` 上验过）；
+  3D 没有对数轴语义，`_positive_log_range` 对它直接放行。盒内的 spines / scale / invert 仍禁用。看护 `tests/test_axes3d_limits.py`。
 - **3D 轴上的数据图元进元素表（2026-10-18，ADR 0135；用户的「三维连续场云图」曲面 / 底投影 / 色条一样也点不中）**：
   `Poly3DCollection`（surface / trisurf / bar3d）→ `axes_i.fill_j`、`Path3DCollection` → `scatter_j`、`Line3DCollection` →
   `linecoll_j`、`QuadContourSet3D` → `collections_j`、`Line3D` → `lines_j`——**与 2D 共用同一段登记**
@@ -161,6 +163,10 @@ order: 80
   `layout_ink_extent`；平移 `overrides._set_translated_pos_frac`；可拖的位图包 SVG 组、退出合成、不代理回宿主。
   看护：`tests/test_axes_layout_collections_drag.py`。
   `ax.table` 同一套（`artist` 角色，`("artist", "pos_frac")` 按类型分派到平移）；看护 `tests/test_axes_table_drag.py`。
+  标准 `Table` 的 `get_window_extent` 会改格子宽高，自动字号只会从当前值缩小。首次量框前记住各个标准 `Cell`
+  及文字的位置、格子宽高和字号，登记结束和每次重放前恢复。临时导出和缩略图先按当前图幅排一遍格子，结束时恢复
+  已显示的排版和编辑参数，失败也要恢复。撤销和 native 放行按原始输入重放，脚本继续运行后再登记时
+  重新读取输入，不给已替换的格子写回旧值。看护 `tests/test_table_layout_replay.py` 和 `tests/bridge/test_bridge_svg_pair.py`。
 - 散点 marker 可整体替换（set_paths，首改前缓存原始路径，"original" 还原）；
   散点/扁平线的 bbox 走 `_padded_bbox`（PathCollection 用 datalim 换算，零厚度边
   垫 4px，否则进不了 manifest）。

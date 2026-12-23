@@ -17,9 +17,12 @@
 from __future__ import annotations
 
 import argparse
+import base64
 import json
+import plistlib
 import re
 import sys
+import tarfile
 from pathlib import Path
 
 # Windows 上 stdout 一旦不是真控制台（被 CI 捕获 / 管道 / 重定向）就退回系统区域
@@ -49,6 +52,9 @@ PLATFORM_PATTERNS: list[tuple[str, re.Pattern[str]]] = [
 ]
 
 RELEASE_URL = "https://github.com/{owner}/{repo}/releases/download/{tag}/{name}"
+#: 这一版的结构化更新日志（ADR 0232 §三）：Release 附件 notes.json。Tauri updater 不认识
+#: 顶层的 `notes_url`、原样忽略；国内镜像同步时顶层字段也原样照抄（infra 契约）。
+NOTES_ASSET = "notes.json"
 
 
 def platform_of(name: str) -> str | None:
@@ -79,6 +85,50 @@ def collect(root: Path) -> dict[str, tuple[Path, Path]]:
     return found
 
 
+def packaged_version(pkg: Path, sig: Path) -> str | None:
+    """包自己是哪一版，只看签名覆盖到的内容；读不出 = None。
+
+    与客户端 `src-tauri/src/update_package.rs` 同一判据（ADR 0121 §十一）：Windows 读
+    minisign trusted comment 里签名时的文件名，macOS 读包内顶层 .app 的 Info.plist。
+    """
+    try:
+        lines = base64.b64decode(sig.read_text(encoding="utf-8")).decode("utf-8").splitlines()
+    except ValueError:
+        return None
+    prefix = "trusted comment: "
+    if len(lines) < 3 or not lines[2].startswith(prefix):
+        return None
+    fields = lines[2][len(prefix) :].split("\t")
+    name = next((f[len("file:") :] for f in fields if f.startswith("file:")), "")
+    if not name.endswith(".app.tar.gz"):
+        m = re.fullmatch(r".+_([^_]+)_x64-setup\.nsis\.zip", name)
+        return m.group(1) if m else None
+    try:
+        with tarfile.open(pkg, "r|gz") as tar:
+            for member in tar:
+                if re.fullmatch(r"(?:\./)?[^/]+\.app/Contents/Info\.plist", member.name):
+                    body = tar.extractfile(member)
+                    info = plistlib.loads(body.read()) if body else {}
+                    return info.get("CFBundleShortVersionString")
+    except (tarfile.TarError, OSError, EOFError, ValueError, plistlib.InvalidFileException):
+        return None
+    return None
+
+
+def check_packaged_versions(root: Path, version: str) -> None:
+    """清单声明的版本必须就是每个包自己的版本。
+
+    客户端对不上就拒装（防拿旧包冒充新版），所以这里漏过去 = 那个平台的用户全都更新不了。
+    """
+    for key, (pkg, sig) in sorted(collect(root).items()):
+        got = packaged_version(pkg, sig)
+        if got != version:
+            raise SystemExit(
+                f"{key} 的包 {pkg.name} 自己的版本是 {got}，清单要写 {version}"
+                "——客户端会拒装，那个平台的用户将无法更新"
+            )
+
+
 def build_manifest(
     root: Path,
     version: str,
@@ -87,6 +137,7 @@ def build_manifest(
     repo: str,
     notes: str,
     require: list[str] | None = None,
+    notes_url: bool = False,
 ) -> dict:
     found = collect(root)
     if not found:
@@ -102,9 +153,13 @@ def build_manifest(
                 "——那个平台的用户会永远收不到更新。检查该腿有没有把 out/ 传成"
                 " desktop-tauri-* artifact"
             )
+    manifest: dict = {"version": version, "notes": notes}
+    if notes_url:
+        manifest["notes_url"] = RELEASE_URL.format(
+            owner=owner, repo=repo, tag=tag, name=NOTES_ASSET
+        )
     return {
-        "version": version,
-        "notes": notes,
+        **manifest,
         "platforms": {
             key: {
                 # 签名文件里是 base64 的 minisign 签名，原样塞进去
@@ -124,14 +179,27 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--repo", default="tavotto")
     ap.add_argument("--notes", default="", help="更新说明（原样写进清单）")
     ap.add_argument("--require", default="", help="必须齐全的平台（逗号分隔），缺一个即失败")
+    ap.add_argument(
+        "--notes-url",
+        action="store_true",
+        help="这一版的 Release 挂了 notes.json：清单里写上 notes_url（ADR 0232）",
+    )
     ap.add_argument("--out", required=True, type=Path)
     args = ap.parse_args(argv)
 
     version = args.tag[1:] if args.tag.startswith("v") else args.tag
     require = [k.strip() for k in args.require.split(",") if k.strip()]
     manifest = build_manifest(
-        args.artifacts, version, args.tag, args.owner, args.repo, args.notes, require
+        args.artifacts,
+        version,
+        args.tag,
+        args.owner,
+        args.repo,
+        args.notes,
+        require,
+        notes_url=args.notes_url,
     )
+    check_packaged_versions(args.artifacts, version)
     args.out.parent.mkdir(parents=True, exist_ok=True)
     args.out.write_text(json.dumps(manifest, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
     print(f"✓ {args.out}（{', '.join(manifest['platforms'])}）")

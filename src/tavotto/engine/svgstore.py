@@ -205,7 +205,9 @@ def _read_file(path: Path, limit: int) -> bytes:
         opened = os.fstat(handle.fileno())
         if not stat.S_ISREG(opened.st_mode) or not os.path.samestat(before, opened):
             raise ValueError("Figure snapshot file changed during open")
-        data = handle.read(limit + 1)
+        # BufferedReader may reserve the entire request up front. Keep the
+        # extra byte to detect growth even if the file shrinks before fstat.
+        data = handle.read(before.st_size + 1)
         after = os.fstat(handle.fileno())
     if len(data) != before.st_size or len(data) > limit or after.st_size != before.st_size:
         raise ValueError("Figure snapshot file changed during read")
@@ -400,9 +402,34 @@ def _unique_object(pairs):
     return result
 
 
-def _read_record(path: Path, *, expected: dict | None = None) -> dict:
-    record = json.loads(_read_file(path, MAX_METADATA_BYTES), object_pairs_hook=_unique_object)
+def _read_payload(path: Path, *, expected: dict | None, verified: set[bytes] | None) -> dict:
+    # Always reopen the actual file with all size, symlink and replacement
+    # checks. Admission and cleanup may see different bytes at the same path.
+    data = _read_file(path, MAX_METADATA_BYTES)
+    if verified is not None and expected is None and data in verified:
+        # The *exact bytes* already passed duplicate-key, digest and schema
+        # validation in this transaction. Never share mutable decoded data.
+        return json.loads(data)["payload"]
+    record = json.loads(data, object_pairs_hook=_unique_object)
     payload = _validate_record(record, expected=expected)
+    if (
+        verified is not None
+        and expected is None
+        and len(verified) < MAX_SNAPSHOTS
+        and len(data) <= 16 * 1024
+        and payload["version"] == VERSION
+        and payload["identity"]["project"] == "."
+    ):
+        # At most 4 MiB, only portable v1 records. No resolved paths, captured
+        # input policies or bytes from previous operations can be reused.
+        verified.add(data)
+    return payload
+
+
+def _read_record(
+    path: Path, *, expected: dict | None = None, verified: set[bytes] | None = None
+) -> dict:
+    payload = _read_payload(path, expected=expected, verified=verified)
     if path.name != _key(payload["identity"]) + ".json":
         raise ValueError("Figure snapshot metadata filename mismatch")
     return payload
@@ -502,9 +529,10 @@ def panel_snapshot_inputs(panel: dict) -> list[tuple[str, dict, list]]:
     return result
 
 
-def _read_snapshot(path: Path, *, expected: dict | None = None) -> dict:
-    record = json.loads(_read_file(path, MAX_METADATA_BYTES), object_pairs_hook=_unique_object)
-    payload = _validate_record(record, expected=expected)
+def _read_snapshot(
+    path: Path, *, expected: dict | None = None, verified: set[bytes] | None = None
+) -> dict:
+    payload = _read_payload(path, expected=expected, verified=verified)
     if path.name != _snapshot_id(payload) + ".json":
         raise ValueError("immutable Figure snapshot filename mismatch")
     return payload
@@ -657,7 +685,7 @@ def _set_current(
     )
 
 
-def _durable_state(root: Path) -> tuple[dict, dict, dict]:
+def _durable_state(root: Path, *, verified: set[bytes] | None = None) -> tuple[dict, dict, dict]:
     """Read established records without turning a read failure into deletion."""
     markers = {}
     records = {}
@@ -667,10 +695,10 @@ def _durable_state(root: Path) -> tuple[dict, dict, dict]:
             markers[path.stem] = (path, _read_current(path))
     for path in _entries(root / "entries"):
         if _METADATA.fullmatch(path.name):
-            records[path.stem] = (path, _read_record(path))
+            records[path.stem] = (path, _read_record(path, verified=verified))
     for path in _entries(root / "snapshots"):
         if _METADATA.fullmatch(path.name):
-            snapshots[path.stem] = (path, _read_snapshot(path))
+            snapshots[path.stem] = (path, _read_snapshot(path, verified=verified))
     return markers, records, snapshots
 
 
@@ -718,13 +746,14 @@ def _durable_admission(
     captured_input_archive: InputArchive | None = None,
     input_budget: InputStoreBudget | None = None,
     archive_only: bool = False,
+    verified: set[bytes] | None = None,
 ) -> bytes | None:
     """Preflight the final state; capacity refusal changes no established bytes.
 
     Valid records are never sacrificed for space. Only obsolete generations
     and blobs no longer referenced by the final state may be reclaimed.
     """
-    markers, records, snapshots = _durable_state(root)
+    markers, records, snapshots = _durable_state(root, verified=verified)
     established_payloads = [record for _, record in (*records.values(), *snapshots.values())]
     group = _key(_source_identity(identity))
     wanted = _receipt_key(receipt)
@@ -797,9 +826,13 @@ def _durable_admission(
 
 
 def _durable_cleanup(
-    root: Path, *, input_budget: InputStoreBudget | None = None, archive_only: bool = False
+    root: Path,
+    *,
+    input_budget: InputStoreBudget | None = None,
+    archive_only: bool = False,
+    verified: set[bytes] | None = None,
 ) -> None:
-    markers, records, snapshots = _durable_state(root)
+    markers, records, snapshots = _durable_state(root, verified=verified)
     referenced = {
         _blob_path(root, record[name]).name
         for _, record in snapshots.values()
@@ -1069,14 +1102,17 @@ def activate(
     _receipt_key(receipt)
     root = _root(create=True, storage_root=storage_root)
     with _guard(root):
+        verified: set[bytes] = set()
         marker = (
-            _durable_admission(root, identity, receipt, advance=True, input_budget=input_budget)
+            _durable_admission(
+                root, identity, receipt, advance=True, input_budget=input_budget, verified=verified
+            )
             if storage_root is not None
             else None
         )
         _set_current(root, identity, receipt, advance=True, encoded=marker)
         if storage_root is not None:
-            _durable_cleanup(root, input_budget=input_budget)
+            _durable_cleanup(root, input_budget=input_budget, verified=verified)
         else:
             _prune(root, protected_source=_key(_source_identity(identity)))
 
@@ -1191,11 +1227,13 @@ def save(
                 # timestamp/provenance. Never rewrite a previously issued ref.
                 payload = _read_snapshot(snapshot_path, expected=identity)
                 encoded = _json({"payload": payload, "sha256": _digest(_json(payload))})
+        verified: set[bytes] = set()
         marker = (
             _durable_admission(
                 root,
                 identity,
                 payload["receipt"],
+                verified=verified,
                 advance=activate,
                 payload=payload,
                 encoded=encoded,
@@ -1236,6 +1274,7 @@ def save(
             if storage_root is not None:
                 _durable_cleanup(
                     root,
+                    verified=verified,
                     input_budget=input_budget,
                     **({"archive_only": True} if archive_only else {}),
                 )

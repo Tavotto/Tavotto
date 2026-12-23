@@ -8,12 +8,16 @@
 * 旧路径（外部 CLI 原地改）：`data_dir()/cache/ai_attachments/<sid>/`——**绝不写进用户项目目录**；会话收尾时删。
 
 图片（魔数认 PNG / JPEG / GIF / WebP、≤ 4 MiB）给模型「看」；其余文件原样放进去，由 AI 自己读（CSV / TXT / JSON 等文本最常见）。
+图片太大（像素多、边长长或字节超）**不拒绝，在本机缩小再暂存**（`_shrink`，规则与前端 `web/src/lib/aiAttachments.ts` 同源：最长边缩到
+`SHRINK_TO_SIDE`、字节压到 `SHRINK_TARGET_BYTES` 以内）；缩不了（没有 Pillow、像素多到解不起、文件坏了）：只是像素多就当普通文件附上
+（前端对浏览器解不了的图同样处理），字节也超才拒绝。
 不附文件时本模块一行都不执行，请求、提示词、工作区与原来逐字节相同。附件不进遥测、不进诊断包（诊断包只取白名单里的日志与报告，
-不读 `cache/` 下的这两个目录；`tests/test_ai_attachments.py` 钉住）。纯标准库。
+不读 `cache/` 下的这两个目录；`tests/test_ai_attachments.py` 钉住）。纯标准库（缩小图片时才按需 import Pillow）。
 """
 
 from __future__ import annotations
 
+import io
 import os
 import re
 import shutil
@@ -21,6 +25,7 @@ import time
 import uuid
 from pathlib import Path
 
+from ..rendercore import raster, rasterio
 from . import config
 from .agent_runner import media
 from .imageheader import image_dimensions
@@ -29,8 +34,14 @@ from .imageheader import image_dimensions
 MAX_FILES = 6
 #: 图片单张字节上限 = 内置执行器 `read_image` 的上限（`agent_runner.media.MAX_IMAGE_BYTES`），同一个数
 MAX_IMAGE_BYTES = media.MAX_IMAGE_BYTES
-#: 图片单张像素上限（宽 × 高）：4000 万像素约等于 8000 × 5000；再大的图模型端也会自行缩小，没有意义
-MAX_PIXELS = 40_000_000
+#: 图片太大就在本机缩小的触发线与目标——与前端 `web/src/lib/aiAttachments.ts` 的 `ATTACH_MAX_PIXELS` / `ATTACH_MAX_PASS_SIDE` /
+#: `ATTACH_MAX_SIDE` / `ATTACH_TARGET_BYTES` 严格同源（`tests/test_ai_attachments.py` 逐个对）。这是**缩小的触发线，不是拒绝线**：
+#: 原来这里是 4000 万像素的拒绝线（`MAX_PIXELS`），而前端从来只缩小不拒绝，走到后端拒绝时用户只看到一句「文件没传上，再试一次」，
+#: 重试也没用；而且它也不防真正的坑（2 万 × 2 千像素只有 4000 万，边长却超过模型接口的上限）。
+SHRINK_ABOVE_PIXELS = 16_000_000
+SHRINK_ABOVE_SIDE = 4096
+SHRINK_TO_SIDE = 2048
+SHRINK_TARGET_BYTES = int(3.5 * 1024 * 1024)
 #: 非图片文件的单个上限与一次发送的合计上限（合计口径同「联系作者」附件的 50 MiB）
 MAX_FILE_BYTES = 25 * 1024 * 1024
 MAX_TOTAL_BYTES = 50 * 1024 * 1024
@@ -103,27 +114,95 @@ def _prune(root: Path, ttl: float) -> None:
             continue
 
 
+def _needs_shrink(dims: tuple[int, int] | None) -> bool:
+    return bool(dims and (dims[0] * dims[1] > SHRINK_ABOVE_PIXELS or max(dims) > SHRINK_ABOVE_SIDE))
+
+
+def _shrink(raw: bytes, dims: tuple[int, int] | None) -> tuple[bytes, str] | None:
+    """把一张太大的图在本机缩到最长边 ≤ `SHRINK_TO_SIDE`、字节 ≤ `SHRINK_TARGET_BYTES` → `(字节, 扩展名)`；缩不了回 None。
+
+    与前端 `reencode` 同一套：原图是 PNG / GIF 或带透明先试 PNG，不行再 JPEG 逐级降质量（透明处铺白底），再不行把尺寸缩小
+    四分之一重来，最多五轮。方向标记按 EXIF 摆正（重编码后不再带标记）；GIF / WebP 只取第一帧。解码前先按头里的像素数过
+    `raster.SOURCE_MAX_PIXELS`（与导出的位图源同一份预算，按本机内存算）：解不起的图一个像素都不解，回 None 由调用方处置。"""
+    if dims is None or dims[0] * dims[1] > raster.SOURCE_MAX_PIXELS:
+        return None
+    try:
+        from PIL import Image, ImageOps
+    except ImportError:
+        return None
+    try:
+        with rasterio.pillow_bomb_gate_at_budget(Image):
+            im = Image.open(io.BytesIO(raw))
+        fmt = im.format
+        if fmt not in ("PNG", "JPEG", "GIF", "WEBP"):
+            return None
+        if fmt == "JPEG":
+            im.draft(
+                "RGB", (SHRINK_TO_SIDE, SHRINK_TO_SIDE)
+            )  # 解码时就缩（1/2 / 1/4 / 1/8），不先解出整幅
+        # 16 位灰度 / 低位深带透明键的 PNG：先按位深合同归一（直接 convert 会把超过 255 的值截成白色，M-03）
+        im = rasterio._normalize_depth(im, raw)
+        has_alpha = im.mode in ("RGBA", "LA", "PA") or "transparency" in im.info
+        im = ImageOps.exif_transpose(im)
+        im = im.convert("RGBA" if has_alpha else "RGB")
+        k = min(1.0, SHRINK_TO_SIDE / max(im.size))
+        w, h = max(1, round(im.width * k)), max(1, round(im.height * k))
+        prefer_png = fmt in ("PNG", "GIF") or has_alpha
+        for rounds in range(5):
+            small = im.resize((w, h), Image.Resampling.LANCZOS) if (w, h) != im.size else im
+            if prefer_png and rounds == 0:
+                buf = io.BytesIO()
+                small.save(buf, "PNG", optimize=True)
+                if buf.tell() <= SHRINK_TARGET_BYTES:
+                    return buf.getvalue(), "png"
+            flat = small
+            if has_alpha:  # JPEG 没有透明：先铺白底，别让透明处变黑
+                flat = Image.new("RGB", small.size, (255, 255, 255))
+                flat.paste(small, mask=small.getchannel("A"))
+            for quality in (90, 78, 62):
+                buf = io.BytesIO()
+                flat.convert("RGB").save(buf, "JPEG", quality=quality)
+                if buf.tell() <= SHRINK_TARGET_BYTES:
+                    return buf.getvalue(), "jpg"
+            w, h = max(1, round(w * 0.75)), max(1, round(h * 0.75))
+    except (OSError, ValueError, SyntaxError, EOFError, MemoryError, Image.DecompressionBombError):
+        return None
+    return None
+
+
 def stage(raw: bytes, name: str = "") -> dict:
-    """暂存一个文件 → `{id, kind, mime, bytes, width, height, name}`；`kind` 是 `image`（魔数认得、≤ 4 MiB、像素不超）或 `file`。
-    魔数是图片但超了图片上限 → 当图片拒绝（前端本该先缩小）；不是图片的按 `MAX_FILE_BYTES` 判。"""
+    """暂存一个文件 → `{id, kind, mime, bytes, width, height, name}`；`kind` 是 `image`（魔数认得、≤ 4 MiB）或 `file`。
+    图片太大（像素 / 边长超 `SHRINK_ABOVE_*`，或字节超图片上限）先在本机缩小（`_shrink`）再暂存，返回的字节数 / 宽高 / 扩展名是
+    缩小之后的。缩不了：魔数是图片且字节超限 → 当图片拒绝（前端本该先缩小）；只是像素多 → 当普通文件附上，不拒绝；
+    不是图片的按 `MAX_FILE_BYTES` 判。"""
     if not raw:
         raise AttachmentError("attachment_empty")
+    clean = safe_name(name, "attachment")
     mime = _sniff(raw) if len(raw) <= MAX_IMAGE_BYTES else None
     looks_image = mime is not None or raw.startswith(
         (b"\x89PNG\r\n\x1a\n", b"\xff\xd8\xff", b"GIF87a", b"GIF89a")
     )
-    dims = image_dimensions(raw) if mime else None
+    dims = image_dimensions(raw) if looks_image else None
+    too_big_bytes = looks_image and len(raw) > MAX_IMAGE_BYTES
+    if too_big_bytes or (mime and _needs_shrink(dims)):
+        shrunk = _shrink(raw, dims)
+        if shrunk is None:
+            if too_big_bytes:
+                raise AttachmentError("attachment_too_large")
+            mime, dims = None, None  # 只是像素多、缩不了：当普通文件附上
+        else:
+            raw, ext = shrunk
+            mime = _sniff(raw)
+            dims = image_dimensions(raw)
+            stem, dot, old_ext = clean.rpartition(".")
+            if dot and old_ext.lower() not in (("png",) if ext == "png" else ("jpg", "jpeg")):
+                clean = f"{stem}.{ext}"  # 重编码换了格式：扩展名跟着改，别让 .png 里装着 JPEG
     if mime:
-        if dims and dims[0] * dims[1] > MAX_PIXELS:
-            raise AttachmentError("attachment_too_large")
         kind = "image"
-    elif looks_image and len(raw) > MAX_IMAGE_BYTES:
-        raise AttachmentError("attachment_too_large")
     else:
         kind = "file"
         if len(raw) > MAX_FILE_BYTES:
             raise AttachmentError("attachment_too_large")
-    clean = safe_name(name, "attachment")
     root = staged_dir()
     root.mkdir(parents=True, exist_ok=True)
     _prune(root, STAGED_TTL_S)
@@ -192,7 +271,9 @@ def _deliver(srcs: list[tuple[Path, str]], dest: Path, *, move: bool) -> list[di
             if total + size > MAX_TOTAL_BYTES:
                 continue
             raw = src.read_bytes()
-            kind = "image" if (len(raw) <= MAX_IMAGE_BYTES and _sniff(raw)) else "file"
+            mime = _sniff(raw) if len(raw) <= MAX_IMAGE_BYTES else None
+            # 能缩的在暂存时都缩过了；到这里像素仍超限 = 缩不了、当普通文件附上的（M-02）。按尺寸判，移动与复制两条路都一致
+            kind = "image" if mime and not _needs_shrink(image_dimensions(raw)) else "file"
             dest.mkdir(parents=True, exist_ok=True)
             target = _contained(dest, name)
             n = 1
@@ -272,6 +353,11 @@ _TEXT_ONLY_PREFIXES = (
     "glm-4.7",
 )
 _VISION_WORDS = ("vl", "vision", "omni", "image", "multimodal")
+#: 实测能看图、但会被上面的前缀误判成「只吃文字」的型号（精确名，小写）。
+#: `deepseek-flash`：2026-12-21 真调 DeepSeek 官方 OpenAI 与 Anthropic 兼容接口（指纹 73542ed2…），用户消息里的图与
+#: `tool_result` 里的图都读对了标题、坐标轴标签、图例与线色（ADR 0248 第 2 期，维护者 Desk 卡 c-e04a60a5f2 批准实测）。
+#: 同一家的其他型号名（`deepseek-chat` / `deepseek-v4-pro` 等）没测过，仍按只吃文字。
+_VISION_EXACT = ("deepseek-flash",)
 
 
 def known_text_only(model: str | None) -> bool:
@@ -279,7 +365,11 @@ def known_text_only(model: str | None) -> bool:
     name = str(model or "").strip().lower().rsplit("/", 1)[-1]
     if not name:
         return False
-    if any(w in name for w in _VISION_WORDS) or re.search(r"glm-[0-9.]+v", name):
+    if (
+        name in _VISION_EXACT
+        or any(w in name for w in _VISION_WORDS)
+        or re.search(r"glm-[0-9.]+v", name)
+    ):
         return False
     return name == "kimi-k2" or name.startswith(_TEXT_ONLY_PREFIXES)
 

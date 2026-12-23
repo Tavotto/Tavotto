@@ -53,3 +53,40 @@ def test_user_confirmed_raster_kind_is_carried_into_the_spec():
     assert by["r3"]["raster_kind"] == {"status": "photo", "basis": "user"}
     assert "raster_kind" not in by["r4"] and "raster_kind" not in by["r5"]
     assert by["r1"]["kind"] == "raster"
+
+
+def test_panel_kind_follows_source_not_a_private_suffix_list():
+    """`kind` 的判法与前端 `legacyEmbedsDiskBitmap` 同源：文件种类走 `exportroute.panel_file_kind`（桌面 `app._panel_file_kind` 也是它）。
+    大小写后缀、未列出的位图后缀（webp）算位图；pdf / svg 算矢量；带有效 `figureSnapshot` 的由归档出图，不算位图。"""
+    by = {v["name"]: v["expected"] for v in VECTORS}
+    kinds = {p["id"]: p["kind"] for p in by["panel-kind-by-source"]["panels"]}
+    assert kinds == {
+        "p0": "raster",
+        "p1": "raster",
+        "p2": "pdf",
+        "p3": "pdf",
+        "p4": "raster",
+        "p5": "pdf",
+    }
+
+
+def test_python_kind_agrees_with_the_desktop_file_kind():
+    from tavotto import app
+    from tavotto.engine import layoutexport
+
+    for fid in ("a.png", "A.TIF", "b.jpeg", "c.pdf", "d.svg", "e.webp", "f.bmp"):
+        raster = app._panel_file_kind(fid) == "raster"
+        assert layoutexport.static_kind({"fileId": fid}) == ("raster" if raster else "pdf"), fid
+    assert layoutexport.static_kind({"fileId": "a.png", "figureOrigin": {"version": 1}}) == "pdf"
+
+
+def test_plugin_static_plan_classifies_the_delivered_disk_file(tmp_path):
+    """插件侧静态源只交付磁盘文件：带有效快照 / 历史出处的磁盘 PNG 仍按位图进预检（不绕过 DPI 判据）。"""
+    from tavotto.engine import layoutexport
+
+    (tmp_path / "a.png").write_bytes(b"\x89PNG\r\n\x1a\n")
+    canvas = {
+        "objects": [{"type": "panel", "id": "p", "fileId": "a.png", "figureOrigin": {"version": 1}}]
+    }
+    plan = layoutexport.classify_panels(canvas, tmp_path, {}, {"p": "no_script"})
+    assert [(x.how, x.kind) for x in plan] == [("static", "raster")]

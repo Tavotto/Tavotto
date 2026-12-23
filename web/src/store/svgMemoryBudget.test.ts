@@ -77,7 +77,7 @@ function declarePayload(bytes: number) {
     manifest: manifest(`${id}#${JSON.stringify(patches)}`),
     warnings: [],
     timings: { canvas_draw_ms: 42 },
-    svg: `<svg id="${JSON.stringify(patches)}"/>`,
+    svg: `<svg id="${encodeURIComponent(JSON.stringify(patches))}"/>`,
     preview: {
       mode: 'vector',
       reason: 'normal',
@@ -497,7 +497,7 @@ describe('乱序返回：晚到的旧变体不许赖在预算之上', () => {
         manifest: manifest(`${id}#${JSON.stringify(patches)}`),
         warnings: [],
         timings: { canvas_draw_ms: 42 },
-        svg: `<svg id="${JSON.stringify(patches)}"/>`,
+        svg: `<svg id="${encodeURIComponent(JSON.stringify(patches))}"/>`,
         preview: {
           mode: 'vector',
           reason: 'normal',

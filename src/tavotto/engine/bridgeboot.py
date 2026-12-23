@@ -92,6 +92,7 @@ __all__ = [
     "image_format_of_extension",
     "drop_script_dir_from_sys_path",
     "load_engine_modules",
+    "load_render_modules",
 ]
 
 #: 引擎模块在用户进程里的私有包名。**刻意长且带前缀**——它必须不可能与
@@ -142,6 +143,7 @@ _TOPLEVEL_TO_RESTORE = (
     "preview_complexity",
     "preview_hybrid",
     "teedraw",
+    "facemetadata",
     "mixedtext",
     "figrelations",
     "seriesrole",
@@ -203,6 +205,11 @@ def package_path_root(script: str, module: str) -> str | None:
             return None
         cur = os.path.dirname(cur)
     return cur
+
+
+def load_render_modules() -> types.ModuleType:
+    """图表 worker 按需装载本目录的渲染模块，沿用私有命名空间。"""
+    return load_engine_modules(os.path.dirname(os.path.realpath(__file__)), ENGINE_SIBLINGS)
 
 
 def load_engine_modules(engine_dir: str, names) -> types.ModuleType:
@@ -1000,7 +1007,14 @@ WINERROR_APP_CONTROL = 4551
 #: ERROR_ACCESS_DISABLED_BY_POLICY（winerror.h）：组策略（软件限制策略 / AppLocker）阻止了这个程序
 WINERROR_GROUP_POLICY = 1260
 #: 认的错误号闭集 → 公开事实里的 `policy`（闭集，父进程 `pool.os_policy_block_error` 核对）
-OS_POLICY_WINERRORS = {WINERROR_APP_CONTROL: "app_control", WINERROR_GROUP_POLICY: "group_policy"}
+#: winerror.h 的 SYSTEM_INTEGRITY_REPUTATION_* 和 WHQL_NOT_SATISFIED 也明确说明应用控制阻止了文件。
+#: 只认这些号。签名验证失败、无效策略、找不到说明的占位文案不属于这个判据。
+OS_POLICY_WINERRORS = {
+    WINERROR_GROUP_POLICY: "group_policy",
+    WINERROR_APP_CONTROL: "app_control",
+    **dict.fromkeys(range(4556, 4560), "app_control"),
+    **dict.fromkeys(range(4580, 4584), "app_control"),
+}
 #: 一定不是有效 Windows 错误号的值：FormatError 对它给出的是「找不到错误号」那种占位文案，与它相同的不算命中
 _INVALID_WINERROR = 0x3FFFFFFF
 _DLL_LOAD_PREFIX = "DLL load failed while importing "
@@ -1019,14 +1033,14 @@ def _os_policy_winerror(message: str, format_error) -> int | None:
     `format_error(号)` 对 `OS_POLICY_WINERRORS` 里某个号的结果相同）；`DLL load failed with error code <号> while importing <名字>`
     （FormatMessage 失败时的回退，号在闭集里）。"""
     if message.startswith(_DLL_LOAD_CODE_PREFIX):
-        digits = message[len(_DLL_LOAD_CODE_PREFIX) :].split(" ", 1)[0]
-        if digits.isascii() and digits.isdigit() and int(digits) in OS_POLICY_WINERRORS:
-            return int(digits)
-        return None
+        digits, sep, name = message[len(_DLL_LOAD_CODE_PREFIX) :].partition(" while importing ")
+        if not sep or not all(part.isidentifier() for part in name.split(".")):
+            return None
+        return next((code for code in OS_POLICY_WINERRORS if digits == str(code)), None)
     if not message.startswith(_DLL_LOAD_PREFIX):
         return None
     name, sep, text = message[len(_DLL_LOAD_PREFIX) :].partition(": ")
-    if not sep or not name.replace(".", "_").isidentifier():
+    if not sep or not all(part.isidentifier() for part in name.split(".")):
         return None
     said = _policy_text(text)
     if not said:

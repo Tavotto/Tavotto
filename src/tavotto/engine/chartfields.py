@@ -1,0 +1,401 @@
+"""Closed chart field sets shared by the engine and web validators (ADR 0182).
+
+Keep membership here, and value and cross-reference checks in chartmodel.
+Run scripts/gen_chart_model_vectors.py --write after changing these tuples.
+"""
+
+from tavotto.rendercore.svgcheck import SVGBudget
+
+MAX_JSON_NODES = SVGBudget().max_expanded_elements
+
+# Model, series and binding
+MODEL_KEYS = (
+    "schema",
+    "rev",
+    "metric_compatible_fonts",
+    "axes",
+    "series",
+    "texts",
+    "dataset",
+    "column_views",
+    "column_metadata",
+    "column_differences",
+    "range_views",
+    "shared_x_ranges",
+    "scene_digest",
+    "data_digest",
+    "engine",
+)
+STYLE_SOURCE_KEYS = (
+    "color",
+    "linewidth",
+    "linestyle",
+    "marker",
+    "markersize",
+    "markerfacecolor",
+    "markeredgecolor",
+    "edgecolor",
+    "alpha",
+    "visible",
+    "facecolor",
+    "hatch",
+    "hatch_linewidth",
+    "hatchcolor",
+)
+AXES_KEYS = (
+    "id",
+    "series_order",
+    "data_visible",
+    "collapse_hidden_columns",
+    "hidden_scales",
+    "rotation",
+    "rect",
+    "xlim",
+    "ylim",
+    "xscale",
+    "yscale",
+    "invert_x",
+    "invert_y",
+    "xlabel",
+    "ylabel",
+    "kind",
+    "categories",
+    "category_column",
+    "y_category_column",
+    "gridlines",
+    "grid_dash_stroke",
+    "tick_marks",
+    "tick_label_spines",
+    "spine_fill_links",
+    "curve_inks",
+    "mirrored_tick_labels",
+    "mirrored_axis_pens",
+    "secondary_ticks",
+    "right_y_of",
+    "bar_frame",
+    "line_frame",
+    "x_axis_at_y_min",
+    "y_axis_at_x_min",
+    "tick_label_pad",
+    "y_axis_side",
+    "linear_ticks",
+    "direction_arrows",
+    "named_ticks",
+    "hidden_bound_labels",
+    "zero_lines",
+    "identity_line",
+    "power_guides",
+    "bound_guides",
+    "decimal_exponents",
+    "tick_divisors",
+    "decimal_digits",
+    "calendar_ticks",
+    "date_tick_unit_pt",
+    "log_ticks",
+    "minor_tick_length_ratio",
+    "tick_geometry",
+    "secondary_minor_tick_length_ratio",
+    "row_tick_labels",
+    "tick_columns",
+    "axis_label_links",
+    "axis_label_sources",
+    "xlabel_tick_clearance",
+    "left_ylabel_layout",
+    "right_ylabel_layout",
+    "top_xlabel_layout",
+    "frame_stroke",
+    "x_spans",
+    "background",
+    "mean_lines",
+    "y_stack",
+)
+SERIES_KEYS = (
+    "id",
+    "kind",
+    "axes",
+    "node",
+    "x",
+    "y",
+    "y2",
+    "row_x_start",
+    "skip_missing",
+    "missing_rows",
+    "boundary_series",
+    "orientation",
+    "bar_gradient",
+    "baseline_column",
+    "grouped_intervals",
+    "dash_stroke",
+    "connection",
+    "event_span",
+    "region",
+    "y_offset",
+    "yerr",
+    "grid",
+    "cbar_node",
+    "band_gradient",
+    "indexed_stack",
+    "anchored_stack",
+    "bar_anchor",
+    "error_anchor",
+    "style_sources",
+    "width_column",
+    "signed_fill",
+    "bridge",
+    "marker_geometry",
+    "row_groups",
+    "style",
+)
+DATASET_KEYS = ("columns", "grids")
+BINDING_KEYS = ("model_rev", "scene_digest", "entries", "legend")
+ENTRY_KEYS = ("object", "node")
+#: 绑定可选 ``legend`` 合同的闭式字段集（N4）：图例区域 ↔ 模型系列的显式关系。
+#: 放 binding 不放 model——它是「场景区域 ↔ 模型对象」关系，与 binding 本职同构；
+#: ``panel_identity`` 已把 binding digest 算进面板身份，图例关系变化自动产生新版本。
+LEGEND_KEYS = (
+    "id",
+    "axes",
+    "node",
+    "rect",
+    "entries",
+    "anchor",
+    "handle_height",
+    "row_padding",
+    "frame_outset",
+    "follow_visibility",
+    "frame_over_keys",
+    "label_metrics",
+    "column_layout",
+)
+LEGEND_ITEM_KEYS = (
+    "index",
+    "sample",
+    "series",
+    "label",
+    "member",
+    "group_label",
+    "when_hidden",
+    "worksheet_label",
+)
+XY_KEYS = ("x", "y")
+TICK_DIVISOR_KEYS = (*XY_KEYS, "top", "right")
+VERTICAL_SIDES_KEYS = ("left", "right")
+HORIZONTAL_SIDES_KEYS = ("bottom", "top")
+SIDES_KEYS = (*VERTICAL_SIDES_KEYS, *HORIZONTAL_SIDES_KEYS)
+BASE_SERIES_KEYS = ("kind", "id", "axes", "node", "x", "y", "style")
+
+# Common fields, scales and labels
+CAPTION_FIELD_KEYS = ("column", "fallback", "include_unit", "prefer_comment")
+DASH_STROKE_KEYS = ("patterns", "capstyle")
+PAGE_DASH_STROKE_KEYS = (*DASH_STROKE_KEYS, "unit_pt")
+TICK_GROUP_KEYS = ("x_major", "x_minor", "y_major", "y_minor")
+DASH_STYLES_KEYS = ("--", ":", "-.")
+GRID_PEN_KEYS = ("visible", "color", "linestyle", "linewidth")
+GROUP_MARKER_KEYS = (
+    "shape",
+    "width",
+    "height",
+    "offset_y",
+    "offset_x",
+    "stroke_width",
+    "interior",
+    "stem_bounds",
+)
+ALPHA_STYLE_KEYS = ("alpha",)
+
+
+PLOT_FRAME_KEYS = ("clip_to_frame", "above_axes")
+TITLE_CLEARANCE_KEYS = ("outward", "inward", "offset_pt")
+ALIGNED_TITLE_CLEARANCE_KEYS = (
+    *TITLE_CLEARANCE_KEYS,
+    "fontfamily",
+    "tick_fontfamily",
+    "arm_gap_pt",
+    "alignment",
+)
+TICK_LABEL_CLEARANCE_KEYS = ("outward", "inward", "anchor")
+ANCHORED_AXIS_KEYS = ("lower", "upper")
+AXIS_PEN_KEYS = ("visible", "linewidth", "color", "labels")
+NAMED_TICK_KEYS = ("value", "label")
+DIRECTION_ARROW_KEYS = ("start", "end", "head_pt", "pen", "space", "dash_stroke")
+LINEAR_INTERVAL_POLICY_KEYS = ("max_intervals", "minor_count")
+DATE_TICKS_KEYS = (
+    "unix_day",
+    "interval",
+    "label",
+    "midpoint",
+    "step_days",
+    "week_start",
+    "include_end",
+)
+LINEAR_BREAK_KEYS = ("low", "high", "near_arm_pt", "far_arm_pt")
+LOG_TICK_POLICY_KEYS = (
+    "increment",
+    "linear_decades",
+    "linear_region",
+    "linear_break",
+    "max_ticks",
+    "minor_count",
+    "decade_subs",
+    "label_subs",
+    "label_from",
+    "switchable",
+)
+AXIS_TITLE_ALIGNMENT_KEYS = ("ha", "va")
+TICK_GEOMETRY_KEYS = ("length_scale", "minor_arm_step")
+MIRRORED_PEN_KEYS = ("source", "tick_widths")
+SECONDARY_TICK_MARKS_KEYS = ("major", "minor")
+TICK_MARKS_KEYS = ("near", "far", "direction", "width", "length", "color")
+AXES_BACKGROUND_KEYS = ("color", "alpha")
+AXES_X_SPANS_KEYS = (
+    "left",
+    "right",
+    "facecolor",
+    "edgecolor",
+    "fill_alpha",
+    "linewidth",
+    "visible",
+)
+LINKED_FRAME_KEYS = ("follow_spine", "visible")
+FRAME_STROKE_KEYS = ("color", "linewidth")
+
+# Page objects and worksheet references
+PAGE_TEXT_KEYS = (
+    "id",
+    "node",
+    "x",
+    "y",
+    "text",
+    "fontsize",
+    "color",
+    "series_end",
+    "end_at_right",
+    "caption_parts",
+    "cell_value",
+    "bar_value",
+    "data_anchor",
+)
+WORKSHEET_VALUE_LABEL_KEYS = ("column", "row", "number_format")
+WORKSHEET_VALUE_FORMAT_KEYS = ("mode", "digits")
+BAR_VALUE_LABEL_KEYS = (
+    "series",
+    "row",
+    "end_label_column",
+    "number_format",
+    "at_end",
+    "x_max_factor",
+    "page_unit_pt",
+)
+BAR_VALUE_FORMAT_KEYS = ("mode", "digits", "minus_sign")
+WORKSHEET_TEXT_ANCHOR_KEYS = ("axes", "row", "x_column", "y_column", "text_column")
+TEXT_DATA_ANCHOR_KEYS = ("axes", "x", "y", "space")
+TOP_X_TITLE_KEYS = ("text", "fontfamily", "inward", "outward")
+RANGE_VIEW_KEYS = ("overview", "span", "detail", "date_caption", "resize_label")
+RANGE_PRESET_LABEL_KEYS = ("id", "text")
+COLUMN_METADATA_KEYS = ("label", "unit", "comment", "parameter")
+AXIS_BOUNDARY_GUIDES_KEYS = ("x_start", "x_end", "y_start", "y_end")
+POWER_GUIDE_KEYS = ("factor", "exponent", "pen", "caption", "caption_x")
+IDENTITY_LINE_KEYS = ("color", "linestyle", "linewidth")
+MEAN_LINE_KEYS = ("columns", "color", "linewidth", "linestyle")
+NUMERIC_WORKSHEET_TICK_LABELS_KEYS = ("column", "mode", "digits")
+TICK_COLUMN_KEYS = ("column", "ordinal_count", "include_min", "unlabelled_step")
+COLUMN_VIEW_KEYS = ("column", "start")
+GRID_KEYS = ("values",)
+
+# Series variants and styles
+LINKED_SERIES_KEYS = (*BASE_SERIES_KEYS, "style_sources")
+ROW_POSITION_SERIES_KEYS = (*LINKED_SERIES_KEYS, "row_x_start", "marker_geometry", "signed_fill")
+MISSING_ROWS_SERIES_KEYS = (
+    *LINKED_SERIES_KEYS,
+    "connection",
+    "missing_rows",
+    "marker_geometry",
+    "dash_stroke",
+    "y2",
+)
+LINE_ALPHA_STYLE_KEYS = ("alpha", "linewidth")
+EVENT_SERIES_KEYS = (*BASE_SERIES_KEYS, "marker_geometry", "event_span", "missing_rows")
+EVENT_SPAN_KEYS = ("axis", "length", "baseline", "end_column", "head_pt", "filled_head")
+BAND_GRADIENT_KEYS = ("vector", "end_color", "blend")
+HORIZONTAL_BAR_SERIES_KEYS = (
+    *BASE_SERIES_KEYS,
+    "orientation",
+    "bar_gradient",
+    "baseline_column",
+    "grouped_intervals",
+)
+GROUPED_INTERVAL_BARS_KEYS = (
+    "gap_fraction",
+    "colors",
+    "labels_visible",
+    "group_column",
+    "row_label_colors",
+    "row_labels_visible",
+)
+FLOATING_BAR_SERIES_KEYS = (
+    *BASE_SERIES_KEYS,
+    "orientation",
+    "baseline_column",
+    "grouped_intervals",
+)
+ROW_GROUPS_KEYS = (
+    "column",
+    "colors",
+    "dashes",
+    "symbols",
+    "spokes",
+    "profile_columns",
+    "profile_axes",
+    "marker_gap",
+    "zorder",
+)
+GROUP_SPOKES_KEYS = ("center", "linewidth")
+SCATTER_GROUP_STYLE_KEYS = (*ALPHA_STYLE_KEYS, "markersize")
+LINE_GROUP_STYLE_KEYS = (*LINE_ALPHA_STYLE_KEYS, "markersize")
+SCATTER_SYMBOLS_KEYS = ("markers", "fixed_shape", "sequence_length")
+PROFILE_SYMBOLS_KEYS = ("markers", "fixed_shape", "legend_marker_only")
+LINE_SYMBOLS_KEYS = ("markers", "gap", "legend_gap")
+ROW_GROUP_SERIES_KEYS = (*LINKED_SERIES_KEYS, "row_groups")
+SYMBOL_SOURCES_KEYS = ("marker", "markersize")
+BRIDGE_SERIES_KEYS = (*BASE_SERIES_KEYS, "bridge")
+BRIDGE_KEYS = ("subtotal_rows", "colors", "group_column", "panel_header")
+PANEL_HEADER_KEYS = ("label", "fontsize", "fontfamily", "color", "fill", "weight", "style")
+SIGNED_FILLS_KEYS = ("positive", "negative")
+ERROR_SYMBOL_SERIES_KEYS = (
+    *LINKED_SERIES_KEYS,
+    "missing_rows",
+    "marker_geometry",
+    "connection",
+    "dash_stroke",
+)
+# Row positions can host measured markers, but an error anchor uses the original X column.
+MARKER_GEOMETRY_SERIES_KEYS = (*ERROR_SYMBOL_SERIES_KEYS, "row_x_start")
+ERROR_ANCHOR_KEYS = ("symbol", "color", "band_fill")
+ANCHORED_ERROR_SERIES_KEYS = (*LINKED_SERIES_KEYS, "yerr", "error_anchor")
+BAR_ANCHOR_KEYS = ("series", "color", "order", "marker_edge", "gaps", "markers", "stem_profiles")
+GAP_ANCHOR_KEYS = ("series", "gaps")
+ANCHORED_COLUMN_SERIES_KEYS = (*BASE_SERIES_KEYS, "anchored_stack")
+ANCHORED_STACK_KEYS = ("anchor_y", "members", "width_fraction", "height_fraction", "normalize")
+ANCHORED_COLUMN_STYLE_KEYS = (
+    "facecolor",
+    "edgecolor",
+    "color",
+    "linewidth",
+    "alpha",
+    "visible",
+    "label",
+)
+INDEXED_COLUMN_STACK_KEYS = ("group", "span", "span_steps", "x_mode", "paint_order")
+PREDICTION_ELLIPSES_KEYS = ("shape", "source", "level", "tint")
+POLYGON_KEYS = ("shape",)
+CENTERED_REGION_KEYS = ("shape", "radius_x", "radius_y", "center_series")
+PREDICTION_STYLE_KEYS = ("linewidth", "fill_opacity")
+
+# Axis links and legend entries
+CURVE_INK_KEYS = ("left", "right", "ylabel")
+SPINE_FILL_LINK_KEYS = ("series", "shade")
+Y_STACK_KEYS = ("group_starts", "gap_fraction")
+AXIS_TITLE_SOURCE_KEYS = ("series", "fallback")
+ENGINE_KEYS = ("matplotlib", "numpy", "tavotto")
+LEGEND_ROW_PADDING_KEYS = ("clear", "painted")
+WORKSHEET_LEGEND_CAPTION_KEYS = ("column", "include_unit", "prefer_comment", "comment_separator")

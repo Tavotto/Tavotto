@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import base64
+import errno
 import json
 import os
 import subprocess
@@ -35,14 +36,13 @@ def task(request, tmp_path, monkeypatch):
     monkeypatch.setattr(pool, "MAX_ALIVE", 2)
     monkeypatch.setenv("PYTHONPATH", str(ROOT / "src"))
     monkeypatch.setenv("TAVOTTO_DATA_DIR", str(tmp_path / "data"))
-    binary = (
-        ROOT
-        / "workerd"
-        / "target"
-        / "debug"
-        / ("tavotto-workerd.exe" if os.name == "nt" else "tavotto-workerd")
-    )
     if request.param == "workerd":
+        # Windows qualification supplies its just-built release supervisor. Ordinary
+        # pytest runs opt out of auto-discovery and use this checkout's debug build.
+        binary = Path(
+            workerd_client.find_workerd()
+            or ROOT / "workerd" / "target" / "debug" / workerd_client.EXE_NAME
+        )
         if not binary.is_file():
             pytest.skip(
                 "workerd not built (not-run); build this checkout to exercise this control plane"
@@ -128,7 +128,144 @@ def test_real_render_profiles_and_patches_preserve_results(task, profile):
     assert first["ok"] and base64.b64decode(first["fragment_b64"]).strip()
     assert first["facts"]
     assert task.run(payload) == first
+    # Preview needs all of the drawing, hit geometry and layout, without
+    # a second list of every sample in axes coordinates.
+    preview = task.run({**payload, "include_series_points": False})
+    assert first["facts"].pop("series_points")
+    assert preview == first
     assert not task.get().built
+
+
+def test_interrupted_draw_recovers_identical_chart_without_a_script(task, monkeypatch):
+    from test_chart_native import setup_chart
+
+    _, model, _, frame = setup_chart()
+    payload = {
+        "model": model,
+        "frame": frame,
+        "render_profile": chartprofile.NATIVE_PROFILE,
+        "patches": [],
+    }
+    (task.project / "plot.py").write_text("raise RuntimeError('USER CODE RAN')", encoding="utf-8")
+    expected = task.run(payload)
+    assert expected["ok"] and expected["facts"] and expected["fragment_b64"]
+    pool.shutdown_all(wait=True)
+    with monkeypatch.context() as fault:
+        fault.setattr(pool, "WORKER_PY", ROOT / "tests/support/interrupt_chart_worker.py")
+        interrupted = task.get()
+
+    try:
+        recovered = task.run(payload)
+    finally:
+        assert b"test interrupted chart draw " in interrupted.log_path.read_bytes()
+    assert recovered == expected
+    assert not interrupted.alive()
+    replacement = task.get()
+    assert replacement is not interrupted and replacement.last_build_execution_id is None
+    assert pool.alive_count() == 1
+
+
+def test_repeated_crash_never_starts_a_third_attempt(task):
+    task.fake("os.write(2,b'chart crash attempt\\n'); os._exit(87)")
+    with pytest.raises(pool.WorkerError) as error:
+        task.run()
+    assert error.value.code == "session_dead"
+    assert task.workers[0].log_path.read_bytes().count(b"chart crash attempt") == 2
+
+
+@pytest.mark.parametrize("task", ["workerd"], indirect=True)
+def test_worker_lost_then_supervisor_restart_shares_retry_budget(task, monkeypatch):
+    task.fake("os.write(2,b'chart crash attempt\\n'); os._exit(87)")
+    worker = task.get()
+    call = worker._client.call
+    attempts = []
+
+    def restart_after_first_crash(op, **kwargs):
+        if op == "chart":
+            attempts.append(kwargs["session_id"])
+            if len(attempts) == 2:
+                raise workerd_client.WorkerdError("lost session", code="unknown_session")
+        return call(op, **kwargs)
+
+    monkeypatch.setattr(worker._client, "call", restart_after_first_crash)
+    with pytest.raises(pool.WorkerError) as error:
+        task.run()
+    assert error.value.code == "unknown_session"
+    assert len(attempts) == 2
+
+
+@pytest.mark.parametrize("task", ["workerd"], indirect=True)
+def test_missing_supervisor_session_recovers_fixed_chart_once(task):
+    worker = task.get()
+    reply = worker._client.call(
+        "close_session", session_id=worker._session_id, payload={"force": True}, timeout=5
+    )
+    assert reply["closed"]
+    assert task.run()["ok"]
+
+
+def _fail_at_spawn(monkeypatch, reason, times):
+    popen = subprocess.Popen
+    logs = []
+
+    def launch(command, *args, **kwargs):
+        if str(pool.WORKER_PY) in command and len(logs) < times:
+            logs.append(kwargs["stderr"])
+            raise OSError(reason, "injected at spawn")
+        return popen(command, *args, **kwargs)
+
+    monkeypatch.setattr(subprocess, "Popen", launch)
+    return logs
+
+
+@pytest.mark.parametrize("task", ["python"], indirect=True)
+def test_transient_spawn_failure_closes_log_and_retries_once(task, monkeypatch):
+    logs = _fail_at_spawn(monkeypatch, errno.EAGAIN, 1)
+    assert chartprocess.run_request(task.project, {"probe": True}, timeout=20)["ok"]
+    assert len(logs) == 1 and logs[0].closed
+    assert pool.alive_count() == 1
+
+
+@pytest.mark.parametrize("task", ["python"], indirect=True)
+@pytest.mark.parametrize(("reason", "attempts"), [(errno.EAGAIN, 2), (errno.EACCES, 1)])
+def test_spawn_failure_is_diagnostic_and_bounded(task, monkeypatch, reason, attempts):
+    logs = _fail_at_spawn(monkeypatch, reason, 10)
+    with pytest.raises(pool.WorkerError) as error:
+        chartprocess.run_request(task.project, {"probe": True}, timeout=20)
+    assert error.value.code == "spawn_failed"
+    assert error.value.extra["errno"] == reason
+    assert error.value.extra["request_sent"] is False
+    assert len(logs) == attempts and all(log.closed for log in logs)
+    assert pool.alive_count() == 0
+
+
+@pytest.mark.parametrize("task", ["python"], indirect=True)
+def test_transient_spawn_failure_followed_by_crash_shares_budget(task, monkeypatch):
+    task.fake("os.write(2,b'chart crash attempt\\n'); os._exit(87)")
+    logs = _fail_at_spawn(monkeypatch, errno.EAGAIN, 1)
+    with pytest.raises(pool.WorkerError) as error:
+        chartprocess.run_request(task.project, {"probe": True}, timeout=20)
+    assert error.value.code == "session_dead"
+    assert len(logs) == 1 and logs[0].closed
+    assert Path(logs[0].name).read_bytes().count(b"chart crash attempt") == 1
+
+
+def test_replacement_must_use_the_same_environment(task, monkeypatch):
+    task.fake("os.write(2,b'chart crash attempt\\n'); os._exit(87)")
+    old = task.get()
+    acquire = pool.acquire_chart
+
+    def replace(directory):
+        worker = acquire(directory)
+        if worker is not old:
+            monkeypatch.setattr(worker, "env_overlay_key", "changed", raising=False)
+        return worker
+
+    monkeypatch.setattr(pool, "acquire_chart", replace)
+    with pytest.raises(pool.WorkerError) as error:
+        task.run()
+    assert error.value.code == pool.ENVIRONMENT_CHANGED
+    assert old.log_path.read_bytes().count(b"chart crash attempt") == 1
 
 
 def test_task_rejects_build_and_does_not_touch_a_real_script(task):
@@ -208,7 +345,7 @@ def test_deadline_covers_a_child_that_stops_reading_stdin(task):
 
 def test_explicit_cancel_retires_a_running_chart(task):
     marker = task.root / "running"
-    task.fake(f"open({str(marker)!r},'w').close(); time.sleep(15)")
+    task.fake(f"open({str(marker)!r},'a').write('1'); time.sleep(15)")
     w = task.get()
     errors = []
 
@@ -229,6 +366,7 @@ def test_explicit_cancel_retires_a_running_chart(task):
     finally:
         thread.join(15)
     assert not thread.is_alive() and errors and not w.alive()
+    assert marker.read_text() == "1"
 
 
 def test_domain_error_retains_old_result_shape_and_worker_remains_usable(task):
@@ -263,6 +401,14 @@ def test_request_budget_is_checked_before_acquisition(monkeypatch):
     "raw,probe",
     [
         (b"not json", True),
+        (
+            {
+                "ok": True,
+                "engine": {"numpy": "n", "matplotlib": "m", "tavotto": "t"},
+                "value": float("inf"),
+            },
+            True,
+        ),
         (b"[]", True),
         (b'{"ok":1}', True),
         (b'{"ok":true,"engine":{"matplotlib":"m","numpy":"n","tavotto":NaN}}', True),
@@ -346,6 +492,87 @@ def test_actual_task_installs_shared_file_guards_before_computation(task, monkey
     assert task.run()["ok"]
     assert protected.read_text(encoding="utf-8") == "KEEP"
     assert marker.read_text(encoding="utf-8") == str(task.get().sandbox)
+
+
+def test_decoded_chart_checks_do_not_reencode_small_valid_messages(monkeypatch):
+    result = {
+        "ok": True,
+        "engine": {"matplotlib": "m", "numpy": "n", "tavotto": "t"},
+        "facts": {"温度": [None, False, 1, -1.5, "🧪"]},
+        "fragment_b64": "PHN2Zy8+",
+    }
+    monkeypatch.setattr(chartwire, "_measure", lambda *args: pytest.fail("redundant encoding"))
+    chartwire.check_json(result, chartwire.MAX_STDOUT_BYTES)
+    assert chartwire.response(result, False) is result
+
+
+def test_chart_bounds_preserve_exact_compact_utf8_limits():
+    class Label(str):
+        def __len__(self):
+            return 0
+
+    for value in (
+        {"\0" * 64: "x"},
+        {"x": "\0" * 64},
+        [False] * 32,
+        (-sys.float_info.max,) * 16,
+        10**128,
+        Label("a" * 100),
+    ):
+        raw = json.dumps(value, ensure_ascii=False, separators=(",", ":")).encode()
+        assert chartwire.json_bytes(value, chartwire.MAX_REQUEST_BYTES) == raw
+        chartwire.check_json(value, len(raw))
+        with pytest.raises(chartwire.ChartWireError) as error:
+            chartwire.check_json(value, len(raw) - 1)
+        assert error.value.code == "svg_resource_limit"
+
+
+def test_chart_bounds_keep_invalid_values_and_keys_out():
+    for bad in ({"\ud800": None}, {"x": "\udfff"}, object(), float("nan")):
+        with pytest.raises(chartwire.ChartWireError) as error:
+            chartwire.check_json(bad, chartwire.MAX_REQUEST_BYTES)
+        assert error.value.code == "svg_scaffold_invalid"
+    with pytest.raises(chartwire.ChartWireError) as error:
+        chartwire.check_json([{0: "bad key"}, "large"], 1)
+    assert error.value.code == "chart_model_invalid"
+
+
+@pytest.mark.parametrize("probe", [True, False])
+def test_response_counts_metadata_and_envelope_utf8_bytes_separately(monkeypatch, probe):
+    def size(value):
+        return len(json.dumps(value, ensure_ascii=False, separators=(",", ":")).encode())
+
+    result = {
+        "ok": True,
+        "engine": {"matplotlib": "m", "numpy": "n", "tavotto": "t"},
+        "facts": {"label": '温度\n"🧪"'},
+    }
+    meta = size(result)
+    if not probe:
+        result["fragment_b64"] = "PHN2Zy8+"
+    total = size(result)
+    monkeypatch.setattr(chartwire, "MAX_METADATA_BYTES", meta)
+    monkeypatch.setattr(chartwire, "MAX_STDOUT_BYTES", total)
+    original = json.dumps(result).encode()
+    assert (
+        chartwire.response(result, probe)
+        == chartwire.response(original, probe)
+        == json.loads(original)
+    )
+    for limit, amount in (("MAX_METADATA_BYTES", meta), ("MAX_STDOUT_BYTES", total)):
+        with monkeypatch.context() as patch, pytest.raises(chartwire.ChartWireError) as error:
+            patch.setattr(chartwire, limit, amount - 1)
+            chartwire.response(result, probe)
+        assert error.value.code == "svg_resource_limit"
+
+
+def test_oversize_decoded_reply_retires_its_worker(task, monkeypatch):
+    worker = task.get()
+    monkeypatch.setattr(chartwire, "MAX_METADATA_BYTES", 8)
+    with pytest.raises(pool.WorkerError) as error:
+        task.run()
+    assert error.value.code == "svg_resource_limit"
+    assert not worker.alive()
 
 
 def test_response_preserves_structure_and_fragment_budgets(monkeypatch):

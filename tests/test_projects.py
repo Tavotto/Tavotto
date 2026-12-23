@@ -294,6 +294,98 @@ def test_open_missing_dir_keeps_current(client, tmp_path, monkeypatch):
     assert m.default_project_path() == figs  # 当前项目不变
 
 
+@pytest.mark.parametrize("arrival", ["manual", "legacy", "publish", "corrupt", "denied"])
+def test_first_open_keeps_a_registry_created_during_discovery(
+    client, tmp_path, monkeypatch, arrival
+):
+    """暂停在草稿完成或最后写入处，让另一方先发布。静态结果不能抢走用户的图。"""
+    figs = _make_figs(tmp_path)
+    (figs / "auto.py").write_text('fig.savefig("p1.pdf")\n', encoding="utf-8")
+    target = engine_registry.registry_path(figs)
+    winner = figs / engine_registry.LEGACY_REGISTRY_NAME if arrival == "legacy" else target
+    original = b'{"scripts":{"keep.py":{"stems":["p1","other"],"notes":"manual"}}}'
+    if arrival == "corrupt":
+        original = b'{"scripts":'
+    build = m.engine_discover.build_draft
+    publish = m.engine_atomicio._publish_if_absent
+    inserted = []
+
+    def inject():
+        if not inserted:
+            with winner.open("xb") as f:
+                f.write(original)
+            inserted.append(True)
+
+    def pause_after_scan(path, **kwargs):
+        result = build(path, **kwargs)
+        if path == figs:
+            assert result[0]["scripts"]["auto.py"]["stems"] == ["p1"]
+            if arrival != "publish":
+                inject()
+        return result
+
+    def pause_before_publish(src, dest, **kwargs):
+        if dest == target and arrival == "publish":
+            # 确认正要发布的是本次完整草稿，再让另一个写者抢先落盘。
+            assert json.loads(src.read_bytes())["scripts"]["auto.py"]["stems"] == ["p1"]
+            inject()
+        return publish(src, dest, **kwargs)
+
+    if arrival == "denied":
+        # 写入被拒后再次确认已有文件也读不了，不许把这当成没有注册表的只读目录。
+        access = m.os.access
+        read = Path.read_text
+
+        def denied_read(path, *args, **kwargs):
+            if path == winner:
+                raise PermissionError("locked")
+            return read(path, *args, **kwargs)
+
+        monkeypatch.setattr(Path, "read_text", denied_read)
+        monkeypatch.setattr(m.os, "access", lambda p, mode: p != figs and access(p, mode))
+
+    monkeypatch.setattr(m.engine_discover, "build_draft", pause_after_scan)
+    monkeypatch.setattr(m.engine_atomicio, "_publish_if_absent", pause_before_publish)
+    response = client.post("/api/projects/open", json={"path": str(figs)})
+    assert inserted
+    assert winner.read_bytes() == original
+    assert engine_registry.existing_registry_path(figs) == winner
+    assert not m.engine_discover.runconfig.discovered_stems(figs, "auto.py")
+    if arrival in {"corrupt", "denied"}:
+        assert response.status_code == 400
+        assert response.get_json()["code"] == "open_project_failed"
+        assert m.default_project_path() is None
+    else:
+        assert response.status_code == 200
+        assert response.get_json()["drafted"] is False
+        scripts = client.get("/api/registry").get_json()["scripts"]
+        assert set(scripts) == {"keep.py"}
+        assert scripts["keep.py"]["notes"] == "manual"
+        assert scripts["keep.py"]["stems"] == ["p1", "other"]
+
+
+def test_open_does_not_redraft_a_temporarily_unreadable_registry(client, tmp_path, monkeypatch):
+    current = _make_figs(tmp_path, "current")
+    m.open_project(str(current))
+    other = _make_figs(tmp_path, "other")
+    path = engine_registry.registry_path(other)
+    original = b'{"scripts":{"old.py":{"stems":["p1"],"notes":"manual"}}}'
+    path.write_bytes(original)
+    read = Path.read_text
+
+    def denied(p, *args, **kwargs):
+        if p == path:
+            raise PermissionError("denied")
+        return read(p, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "read_text", denied)
+    response = client.post("/api/projects/open", json={"path": str(other)})
+    assert path.read_bytes() == original
+    assert response.status_code == 400
+    assert response.get_json()["code"] == "open_project_failed"
+    assert m.default_project_path() == current
+
+
 def test_create_project(client, tmp_path):
     target = tmp_path / "new_proj"
     resp = client.post("/api/projects/open", json={"path": str(target), "create": True})
@@ -637,6 +729,45 @@ def test_reopening_same_project_reuses_context(client, tmp_path):
     first = client.post("/api/projects/open", json={"path": str(figs)}).get_json()
     again = client.post("/api/projects/open", json={"path": str(figs)}).get_json()
     assert again["id"] == first["id"] and again["reused"] is True
+
+
+def test_slow_status_of_an_open_project_does_not_block_switching(client, tmp_path, monkeypatch):
+    """Block a directory probe after list capture. Another client must still be able to switch."""
+    from concurrent.futures import ThreadPoolExecutor
+    from threading import Event
+
+    a, b = _make_figs(tmp_path, "slow"), _make_figs(tmp_path, "local")
+    second = m.open_project(str(b))
+    first = m.open_project(str(a))
+    probing, release = Event(), Event()
+    original = m.project_status
+
+    def slow_status(ctx):
+        if ctx is not None and ctx.id == first["id"]:
+            probing.set()
+            assert release.wait(10)
+        return original(ctx)
+
+    monkeypatch.setattr(m, "project_status", slow_status)
+
+    def listed():
+        return m.app.test_client().get("/api/projects").get_json()
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        pending = pool.submit(listed)
+        try:
+            assert probing.wait(5)
+            switched = pool.submit(m.open_project, str(b)).result(timeout=5)
+            assert switched["reused"] and switched["id"] == second["id"]
+            assert client.get("/api/project").get_json()["id"] == second["id"]
+        finally:
+            release.set()
+        snapshot = pending.result(timeout=5)
+
+    # The default belongs to the same point in time as the open project list.
+    assert snapshot["default"] == first["id"]
+    assert {p["id"] for p in snapshot["projects"]} == {first["id"], second["id"]}
+    assert listed()["default"] == second["id"]
 
 
 def test_close_project_leaves_others_alone(client, tmp_path):

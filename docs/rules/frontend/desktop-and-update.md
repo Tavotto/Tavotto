@@ -32,6 +32,9 @@ ADR 0121 §九；前端拿到的 `source` 仍是实际下载来源，只进「�
   `attempts`），**壳回的字符串不当句子显示**。来源（镜像 / GitHub）与失败记录**只进「技术详情」折叠区**
   （`updateStore.desktopSource` / `desktopAttempts`），不新增横幅、不进主文案。看护 `lib/desktop.test.ts`、
   `store/updateStore.test.ts`、`components/settings/updateStates.test.tsx`。
+- 桌面壳启动时，非空的 `TAVOTTO_NO_UPDATE_CHECK` 由主窗口注入为布尔值 `__TAVOTTO_NO_UPDATE_CHECK__`。
+  `checkUpdateOnStartup` 即使取不到偏好也遵守它，跳过启动时的查新、下载与插件联网更新。
+  本地技能同步照常，手动检查与偏好写入不受影响。没有标记的旧壳照常检查。
 - **手动检查失败先自动重查一次**：`checkDesktop({ retry: true })`（设置里的「检查更新」按钮、菜单、`fetchNewerDesktopBuild` 即版本过新横幅）失败后等 `MANUAL_CHECK_RETRY_MS` 静默重查一次，仍失败才写 `desktopError` / 报 `docBanner.updateCheckFailed`；后台检查（`checkUpdateOnStartup`）不传 `retry`、失败不弹提示。仍只查一条更新通道。看护 `store/updateBackground.test.ts`。
 - **后台自动下载 + 「新版已就绪」胶囊**（2026-11-04，ADR 0121 §八）：偏好 `status.auto_download`（后端用户配置，默认开；
   `autoDownloadOn()` 只认后端明确回报的 true，取不到按关）。开着时 `checkUpdateOnStartup()` 先取偏好、再 `checkDesktop()`、
@@ -50,6 +53,13 @@ ADR 0121 §九；前端拿到的 `source` 仍是实际下载来源，只进「�
   既有的 action 上，下载 / 升级中 `busy` 锁住关闭。**页脚不随进度撤掉**（2026-10-07 设计审计 §10.2）：
   进行中同一副按钮原位置灰，主按钮上写进度（「正在下载 42%」）；失败是一条危险 `Notice` + 收起的「日志」；
   发行说明（markdown）经助手同一份 `ai/Markdown` 渲染（不开裸 HTML）；Esc = 稍后。
+- **更新内容按语言分组（ADR 0232 §四，2026-12-21）**：`checkDesktop` 查到 `hasNotes` 的新版就不等待地调
+  `fetchDesktopUpdateNotes`，回来时**核对候选版本**再放进 `updateStore.releaseNotes`（换版本 / 无新版即清掉）。判据全在
+  `lib/releaseNotes.ts`（纯函数）：界面 `zh*` 读 `zh-CN`、其余读 `en`，单条缺语言只这一条回退；组序 升级前须知 → 新功能 →
+  改进 → 修复，安全修复置顶在修复组并标「安全」；多版合并时每条标版本。组名与「安全」取自日志 `labels`（与日志同语言）。
+  画面统一走 `components/ReleaseNotes.tsx`（弹窗与「设置 → 更新」共用，升级前须知默认展开、其余收起带条数，高度由外框
+  限定、不撑大卡片）；任何取不到 / 形状不对都**静默退回** `notes` 双语摘要。看护 `lib/releaseNotes.test.ts`、
+  `store/updateReleaseNotes.test.ts`、`components/UpdateNoticeDialog.test.tsx`。
 
 ## 速查表原要点（2026-09-25 迁入，#608）
 
