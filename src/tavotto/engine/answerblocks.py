@@ -40,11 +40,12 @@ SUB_DEFAULTS = {
     "point": True,
     "tune": True,
     "sketch": True,
-    # 第三期（ADR 0245 第七节）：评测通过前默认关，只认显式 `True`
-    "vision": False,
-    "fit": False,
-    "journals": False,
-    "steps": False,
+    # 第三期（ADR 0245 第七节）：评测通过的四种 12-22 默认开（Desk c-bc2ebb28b3），只有显式 `False` 才关；
+    # 带示意的方案没达标（9/15），仍默认关、只认显式 `True`
+    "vision": True,
+    "fit": True,
+    "journals": True,
+    "steps": True,
     "looks": False,
 }
 #: 第三期里由程序算数的三种主体（`answerfacts`）：模型只写 `{"kind": …}`，数据取本轮算好的 `AnswerContext`
@@ -262,8 +263,10 @@ def _options(
             row["look"] = it["look"]
         out.append(row)
     _first_true(out)
-    # 示意要么都有、要么都没有：只有一部分方案带图时版面参差，全部去掉（文字照常）
-    if any("look" in r for r in out) and not all("look" in r for r in out):
+    # 示意要么都有、要么都没有：只有一部分方案带图时版面参差，全部去掉（文字照常）。
+    # 两个方案用了同一张示意也全部去掉：图看不出区别反而误导（12-22 评测：「左上角」「右下角」都配了 legend-inside）
+    looked = [r.get("look") for r in out]
+    if any(looked) and (not all(looked) or len(set(looked)) < len(looked)):
         for r in out:
             r.pop("look", None)
     return out
@@ -643,7 +646,7 @@ STEPS_RULE = (
 )
 LOOKS_RULE = (
     "- "
-    + '`options` 的方案是下面这几种画法之一时，每个方案加 `"look": 示意 id`，界面在方案左边画一张小示意（要加就每个方案都加）：显著性标法 `sig-bracket`（括号加星号）/ `sig-stars`（只标星号）/ `sig-p`（写精确 p 值）；图例位置 `legend-inside`（图内）/ `legend-outside`（图外右侧）/ `legend-top`（图上方）；误差表示 `err-bar`（误差棒）/ `err-band`（误差带）/ `err-points`（叠加原始数据点）。'
+    + '`options` 的方案是下面这几种画法之一时，每个方案加 `"look": 示意 id`，界面在方案左边画一张小示意（要加就每个方案都加，且各方案的示意互不相同；几个方案只是同一种画法的不同位置时不加）：显著性标法 `sig-bracket`（括号加星号）/ `sig-stars`（只标星号）/ `sig-p`（写精确 p 值）；图例位置 `legend-inside`（图内）/ `legend-outside`（图外右侧）/ `legend-top`（图上方）；误差表示 `err-bar`（误差棒）/ `err-band`（误差带）/ `err-points`（叠加原始数据点）。'
     + "\n"
 )
 
