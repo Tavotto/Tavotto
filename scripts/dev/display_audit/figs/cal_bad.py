@@ -19,4 +19,5 @@ def main():
     bars = a2.bar([0, 1, 2], [1, 2, 3], label="bars")
     bars[1].set_alpha(0.2)
     bars[2].set_visible(False)
+    bars[1].set_linewidth(3)
     a2.plot([0, 1], [0, 1], alpha=0.3, marker="s", label="faint")

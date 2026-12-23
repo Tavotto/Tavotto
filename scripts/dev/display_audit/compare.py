@@ -231,9 +231,29 @@ NUMBER = {
 }
 
 
+def says_mixed(row: dict) -> bool:
+    """这一行**界面上**标没标「多个值」：色块 / 开关带 `data-mixed`，数值框只把它写在占位里。"""
+    return row["mixed"] or any(i["placeholder"] == "多个值" for i in row["inputs"])
+
+
+def judge_blank(rep, where, prop: str, row: dict, truth: list, engine: str | None) -> None:
+    """数值框空着：只看界面自己标了什么，不拿图上的事实替界面作证。"""
+    mixed = says_mixed(row)
+    if len(truth) > 1:
+        problem = None if mixed else f"图上有 {len(truth)} 种取值 {truth[:4]}，空框且没标「多个值」"
+    elif mixed:
+        problem = f"图上统一是 {truth[0]}，却标成多个值"
+    else:
+        rep.skip("这一行没有数值")
+        return
+    rep.check(where, "属性栏", prop, problem, engine)
+
+
 class Report:
     def __init__(self):
         self.findings: list[dict] = []
+        #: 该跑通却没跑通的地方。与「查出不一致」不同：这是排查本身缺了一块，要判失败
+        self.broken: list[str] = []
         self.count = collections.Counter()
 
     def check(
@@ -297,13 +317,10 @@ def compare_rows(rep: Report, where, el, t, ui, names):
             continue
         r = rows[prop]
         inp = [i["value"] for i in r["inputs"] if i["type"] != "color" and i["value"] != ""]
-        if not inp:
-            if len(t[key]) > 1 or r["mixed"]:
-                rep.check(where, "属性栏", prop, None)
-            else:
-                rep.skip("这一行没有数值")
-            continue
         same = lambda a, b: _close(a, b, 0.051)  # noqa: E731
+        if not inp:
+            judge_blank(rep, where, prop, r, t[key], engine_says(prop, t[key], same))
+            continue
         rep.check(
             where,
             "属性栏",
@@ -313,14 +330,17 @@ def compare_rows(rep: Report, where, el, t, ui, names):
         )
     if "alpha" in rows and "alpha" in t:
         inp = [i["value"] for i in rows["alpha"]["inputs"] if i["value"] != ""]
-        if inp:
+        engine = engine_says("alpha", t["alpha"], lambda a, b: _close(a, b, 0.011))
+        if not inp:
+            judge_blank(rep, where, "alpha", rows["alpha"], t["alpha"], engine)
+        else:
             same = lambda a, b: _close(float(a) / 100, b, 0.011)  # noqa: E731
             rep.check(
                 where,
                 "属性栏",
                 "alpha",
                 judge_single(inp[0], rows["alpha"]["mixed"], t["alpha"], same),
-                engine_says("alpha", t["alpha"], lambda a, b: _close(a, b, 0.011)),
+                engine,
             )
     if "visible" in rows and "visible" in t:
         states = [v for _, v in rows["visible"]["aria"] if v in ("true", "false", "mixed")]
@@ -493,6 +513,8 @@ def compare_dir(d: Path, pattern: str = "*.json", spoil=None) -> Report:
         rep.count["scripts"] += 1
         if data.get("error"):
             rep.count["script_errors"] += 1
+            if not data.get("expected_error"):
+                rep.broken.append(f"{f.stem}：{data['error'][:200]}")
         ui_file = f.with_name(f.stem + ".ui.json")
         ui_all = json.loads(ui_file.read_text(encoding="utf-8")) if ui_file.exists() else {}
         if spoil:
@@ -519,7 +541,10 @@ def compare_dir(d: Path, pattern: str = "*.json", spoil=None) -> Report:
             for gid, t in fig["truth"].items():
                 if "error" in t:
                     rep.skip("取证失败")
+                    rep.broken.append(f"{fig['stem']} {gid} 取证失败：{t['error'][:200]}")
                     continue
+                if ui.get(gid, {}).get("error"):
+                    rep.broken.append(f"{fig['stem']} {gid} 界面渲染抛错：{ui[gid]['error'][:200]}")
                 if gid not in ui or ui[gid].get("error"):
                     rep.skip("界面没取样")
                     continue
@@ -561,6 +586,7 @@ EXPECTED = {
     ("属性栏", "scatter", "size"),
     ("属性栏", "bar_series", "alpha"),
     ("属性栏", "bar_series", "visible"),
+    ("属性栏", "bar_series", "linewidth"),
     ("属性栏", "ticks", "fontfamily"),
     ("属性栏", "axis_label", "fontfamily"),
     ("图例卡", "legend_text", "marker"),
@@ -606,7 +632,11 @@ if __name__ == "__main__":
     d = Path(sys.argv[1])
     rep = compare_dir(d)
     (d / "findings.json").write_text(
-        json.dumps({"count": rep.count, "findings": rep.findings}, ensure_ascii=False, indent=1),
+        json.dumps(
+            {"count": rep.count, "findings": rep.findings, "broken": rep.broken},
+            ensure_ascii=False,
+            indent=1,
+        ),
         encoding="utf-8",
     )
     print(dict(rep.count))
@@ -625,5 +655,7 @@ if __name__ == "__main__":
     print(
         f"校准：{'漏检 ' + '；'.join(misses) if misses else f'{len(EXPECTED)} 类改坏的取样全部查出'}"
     )
-    # 发现不一致不算失败（只报告）；工具自己漏检才算
-    raise SystemExit(1 if misses else 0)
+    for why in rep.broken:
+        print(f"没跑通：{why}")
+    # 发现不一致不算失败（只报告）；工具自己漏检、或有该跑通的没跑通才算
+    raise SystemExit(1 if misses or rep.broken else 0)

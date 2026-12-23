@@ -80,8 +80,6 @@ def main() -> int:
     env = {
         **os.environ,
         "TAVOTTO_NO_TELEMETRY": "1",
-        "TAVOTTO_DATA_DIR": str(logs / "data"),
-        "TAVOTTO_CONFIG_DIR": str(logs / "cfg"),
     }
     codes = parallel(
         [([a.python, str(HERE / "collect.py"), str(out), *c], {"env": env}) for c in chunks], logs

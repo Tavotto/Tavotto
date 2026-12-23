@@ -20,6 +20,10 @@ HERE = Path(__file__).resolve().parent
 for _stream in (sys.stdout, sys.stderr):  # Windows 默认代码页写不出中文
     if hasattr(_stream, "reconfigure"):
         _stream.reconfigure(encoding="utf-8", errors="replace")
+# 引擎只写进用完即删的目录，不碰本机装着的那份 Tavotto 的数据
+_SCRATCH = tempfile.TemporaryDirectory(prefix="display-audit-", ignore_cleanup_errors=True)
+for _name, _sub in (("TAVOTTO_DATA_DIR", "data"), ("TAVOTTO_CONFIG_DIR", "cfg")):
+    os.environ[_name] = str(Path(_SCRATCH.name) / _sub)
 sys.path[:0] = [str(HERE), str(HERE.parents[2] / "src" / "tavotto" / "engine")]
 
 import matplotlib  # noqa: E402
@@ -35,8 +39,15 @@ from matplotlib.patches import Patch  # noqa: E402
 import manifest as M  # noqa: E402  仅用于取「引擎说的」与 gid 身份
 import overrides as O  # noqa: E402
 
+COMPAT = HERE.parents[2] / "tests" / "compat"
 #: CompatBench 脚本用的数据文件（它的 runner 也是拷到脚本旁边）
-REPO_ASSETS = HERE.parents[2] / "tests" / "compat" / "assets"
+REPO_ASSETS = COMPAT / "assets"
+
+
+def compat_case(src: Path) -> dict:
+    """这个脚本在语料清单里的那一条；不是语料脚本 = 空。"""
+    cases = json.loads((COMPAT / "manifest.json").read_text(encoding="utf-8"))["cases"]
+    return next((c for c in cases if (COMPAT / c["script"]).resolve() == src), {})
 
 
 def _drawn_tick_labels(axis) -> list:
@@ -161,6 +172,8 @@ def run_script(spec: str, out: Path) -> None:
     show, plt.show = plt.show, lambda *a, **k: None
     cwd = os.getcwd()
     result: dict = {"script": spec, "figures": []}
+    case = compat_case(src)
+    ran = False  # 脚本自己跑完了没有：之后抛的错都是本工具 / 引擎的
     try:
         with tempfile.TemporaryDirectory() as tmp, matplotlib.rc_context():
             near = [
@@ -174,6 +187,9 @@ def run_script(spec: str, out: Path) -> None:
             for f in near:  # 旁边的数据文件跟过去，产物不落回仓库
                 if f.is_file() and f.suffix != ".pyc":
                     (Path(tmp) / f.name).write_bytes(f.read_bytes())
+            for dest, extra in (case.get("extra_files") or {}).items():
+                (Path(tmp) / dest).parent.mkdir(parents=True, exist_ok=True)
+                (Path(tmp) / dest).write_bytes((COMPAT / extra).read_bytes())
             os.chdir(tmp)
             sys.argv = [src.name]  # 脚本只该看到自己的名字
             sys.path.insert(0, tmp)
@@ -184,11 +200,16 @@ def run_script(spec: str, out: Path) -> None:
                 if entry not in ("", "__main__"):
                     ns[entry]()
             sys.path.remove(tmp)
+            ran = True
             figs = [plt.figure(n) for n in plt.get_fignums()]
             for i, fig in enumerate(figs):
                 result["figures"].append(collect_figure(fig, f"{name}-{i}"))
     except BaseException as e:  # 语料里有故意失败的脚本：如实记，不算干净
         result["error"] = f"{type(e).__name__}: {e}"
+        # 只有清单声明依赖环境的脚本（如 usetex 要系统 TeX）自己跑挂才算意料之中
+        result["expected_error"] = (
+            not ran and case.get("classification") == "environment_dependency"
+        )
         result["trace"] = traceback.format_exc()[-1500:]
     finally:
         os.chdir(cwd)

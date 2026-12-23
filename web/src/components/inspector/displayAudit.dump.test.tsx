@@ -16,6 +16,7 @@ import { useRenderStore } from '@/store/renderStore'
 import { useSelectionStore } from '@/store/selectionStore'
 import { useUiStore } from '@/store/uiStore'
 import { seedExactRender } from '@/test/renderFixtures'
+import { queryAllOf, queryAtMostOne } from '@/test/requireOne'
 import { emptyProject, type PanelObject } from '@/types/document'
 import { sampleValues } from '@/components/timeline/editListModel'
 import { ElementInspector } from './ElementInspector'
@@ -51,8 +52,19 @@ function rowOf(row: Element) {
     // 取色盘本身只吃合法色号，「无」要看色块自己的标记（ColorField 的 data-none）
     none: !!row.querySelector('[data-none]'),
     mixed: row.matches('[data-mixed]') || !!row.querySelector('[data-mixed]'),
-    preview: row.querySelector('svg[data-marker-preview]')?.outerHTML ?? null,
+    preview: queryAtMostOne(row, 'svg[data-marker-preview]')?.outerHTML ?? null,
   }
+}
+
+/** 按属性值建索引；同一个值出现两次 = 多渲染了一份，不许后一份悄悄盖掉前一份 */
+function byAttr<T>(root: ParentNode, attr: string, read: (el: Element) => T): Record<string, T> {
+  const out: Record<string, T> = {}
+  for (const el of queryAllOf(root, `[${attr}]`)) {
+    const key = el.getAttribute(attr)!
+    if (key in out) throw new Error(`${attr}="${key}" 出现了不止一次`)
+    out[key] = read(el)
+  }
+  return out
 }
 
 const sharded = (names: string[]) => names.filter((_, i) => i % SHARD[1] === SHARD[0])
@@ -93,11 +105,11 @@ describe.skipIf(!DIR)('显示一致性排查：界面取样', () => {
           ui[el.gid] = {
             role: el.role,
             error,
-            rows: Object.fromEntries([...host.querySelectorAll('[data-prop]')].map((r) => [r.getAttribute('data-prop'), rowOf(r)])),
+            rows: byAttr(host, 'data-prop', rowOf),
             // 行下面的提示句（「本机未安装此字体……」）不在行里，单独记
             notes: [...host.querySelectorAll('p')].map(clean).join(' '),
-            swatches: Object.fromEntries([...host.querySelectorAll('[data-legend-swatch]')].map((s) => [s.getAttribute('data-legend-swatch'), s.outerHTML])),
-            sample: host.querySelector('[data-sample] svg')?.outerHTML ?? null,
+            swatches: byAttr(host, 'data-legend-swatch', (s) => s.outerHTML),
+            sample: queryAtMostOne(host, '[data-sample] svg')?.outerHTML ?? null,
           }
           seen += 1
           await act(async () => root.unmount())
