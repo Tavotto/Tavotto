@@ -2739,11 +2739,30 @@ def _reseated(plan: dict, kept: list[dict], res: dict, found: list[dict]) -> dic
         for p in plan["parts"]
         if any(f["kind"] == "far" and f["item"] == p["name"] for f in found)
     }
+    home = {p["name"]: p["block"] for p in plan["parts"]}
+    sheets = {b["name"]: boxes.get(f"{b['name']}·panel") for b in plan["blocks"]}
+
+    def strangers(who: str) -> list[list[float]]:
+        """别的块的底板：名字写上去就像是那一块里的东西。"""
+        return [v for k, v in sheets.items() if v and who in home and k != home[who]]
+
+    def others(who: str) -> list[list[float]]:
+        return [boxes[n] for n in home if n != who and n in boxes]
+
+    vague = {
+        n
+        for n, who in owner.items()
+        if who in home and n in boxes and who in boxes
+        and (
+            drawlabels.unclear(boxes[n], boxes[who], others(who))
+            or any(drawlabels.overlap(boxes[n], v) > 1.0 for v in strangers(who))
+        )
+    }  # fmt: skip
     move = []
     for name, who in owner.items():
         if name in boxes and who in boxes:
             far = name.endswith(_LINK_LABEL) and _gap(boxes[name], boxes[who]) > 6.0
-            if name in bad or far:
+            if name in bad or far or name in vague:
                 move.append(name)
     if not move or f"{FRAME}__box" not in (res.get("item_ids") or {}):
         return {}
@@ -2794,7 +2813,10 @@ def _reseated(plan: dict, kept: list[dict], res: dict, found: list[dict]) -> dic
         rivals = [boxes[p["name"]] for p in plan["parts"] if p["name"] in boxes]
         rivals = [b for b in rivals if not link and b != target and not _nested(b, target)]
         rivals = [b for b in rivals if name not in notes and not _nested(target, b)]
-        got, which, near, gap = drawlabels.seat(spots, sizes, taken, area, who in plain, rivals)
+        off = [(v, 0.5) for v in strangers(who)]
+        got, which, near, gap = drawlabels.seat(
+            spots, sizes, taken + off, area, who in plain, rivals
+        )
         taken.append((got, drawlabels.WORDS))
         c, base = _centre(got), _centre(target)
         if name in notes or link and by_name[who]["kind"] != "arrow":
@@ -2802,8 +2824,15 @@ def _reseated(plan: dict, kept: list[dict], res: dict, found: list[dict]) -> dic
         else:
             at = {**_on(who, "center"), "offset_mm": [round(c[k] - base[k], 3) for k in (0, 1)]}
         out[name] = {"text": texts[which], "at": at, "attach": "center", "place": None}
-        if gap > drawlabels.LEAD_MM:
+        # 离得远、或者读者可能认错主人的，都拉一条引线指到自己身上
+        doubt = who in home and drawlabels.unclear(got, target, others(who))
+        if gap > drawlabels.LEAD_MM or doubt:
             tail, tip = drawlabels.lead(got, near)
+            mid = _centre(near)
+            if doubt:  # 指进里面一点：贴着边的话，里外两层分不清说的是哪层
+                far = math.dist(tip, mid) or 1.0
+                step = min(1.2, far) / far
+                tip = [tip[k] + (mid[k] - tip[k]) * step for k in (0, 1)]
             line = {
                 "kind": "curve",
                 "name": f"{name}·lead",

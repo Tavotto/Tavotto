@@ -43,3 +43,12 @@ def test_a_leader_does_not_cross_other_words():
     tail, tip = dl.lead(got, near)
     crossed = any(dl.overlap(d, r) for d in dl._dots([tail, tip]) for r, _k in walls + sides)
     assert gap <= dl.LEAD_MM or not crossed
+
+
+def test_a_name_nearer_to_something_else_is_unclear():
+    shell, core = [0, 10, 60, 12], [2, 14, 56, 4]
+    above = [25, 5, 10, 4]
+    assert dl.unclear(above, core, [shell]) and not dl.unclear(above, shell, [core])
+    assert not dl.unclear([25, 14.5, 10, 3], core, [shell])  # 写在自己里面
+    ground = [0, 0, 100, 100]
+    assert not dl.unclear([10, 60, 8, 3], [20, 60, 8, 3], [ground])  # 都在大背景上

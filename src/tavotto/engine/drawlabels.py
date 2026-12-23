@@ -86,6 +86,25 @@ def _dots(line: list) -> list[Box]:
     return out
 
 
+def _holds(a: Box, b: Box) -> bool:
+    return (
+        a[0] <= b[0] + 0.1
+        and a[1] <= b[1] + 0.1
+        and a[0] + a[2] >= b[0] + b[2] - 0.1
+        and a[1] + a[3] >= b[1] + b[3] - 0.1
+    )
+
+
+def unclear(word: Box, own: Box, others: list[Box]) -> bool:
+    """这个名字读者会不会认错主人：离别的东西比离自己的还近（或一样近）。两者都在里面的大背景不算。"""
+    if _holds(own, word):
+        return False
+    d = apart(word, own)
+    return any(
+        apart(word, r) <= d + 0.3 for r in others if not (_holds(r, word) and _holds(r, own))
+    )
+
+
 def lead(box: Box, near: Box) -> tuple[list[float], list[float]]:
     """引线的两头：`(文字框上的一点, 目标上的一点)`。"""
     c = [box[k] + box[k + 2] / 2 for k in (0, 1)]

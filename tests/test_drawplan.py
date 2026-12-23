@@ -1530,3 +1530,34 @@ def test_layers_are_not_turned_upside_down_by_how_a_side_is_worded():
     assert unmet == [] and sorted(now, key=lambda n: now[n][1]) == ["上", "线", "中", "底"]
     mixed = [{"rule": "touch", "parts": ["上", "底", "中"], "side": "s", "gap_mm": 0}]
     assert dp.drawlayout.as_placed(mixed, boxes) == []
+
+
+def test_a_part_that_keeps_breaking_off_is_drawn_quickly_instead_of_left_out(monkeypatch):
+    plan = _scene([{"name": "甲", "box": [20, 20, 20, 20]}])
+    seen = []
+
+    def ask(_system, _user, check, *_a, think=True, **_k):
+        seen.append(think)
+        if think:
+            raise cp.PlanFailure("change_plan_model_failed")
+        return check({"parts": {"甲": [_rect_item(20, 20, 20, 20)]}})
+
+    monkeypatch.setattr(cp, "_structured", ask)
+    assert set(cp._draw_parts(plan, ["甲"], "x", None, _bench(), None)) == {"甲"}
+    assert seen == [True, True, False]
+
+
+def test_a_name_that_could_belong_to_the_shell_points_at_the_core():
+    raw = {
+        "size_mm": [120, 60],
+        "parts": [
+            {"name": "壳", "box": [20, 20, 70, 14], "what": "Shell", "label": "Shell", "role": "color2"},
+            {"name": "芯", "box": [22, 25, 66, 4], "what": "Core", "label": "Core", "role": "color1"},
+        ],
+    }  # fmt: skip
+    plan = dp.check_plan(raw, PAGE)
+    made = dp.assemble(plan, _all_drawn(plan), _bench())
+    names = {it["name"] for it in made["ops"][0]["items"]}
+    core = next(it for it in made["ops"][0]["items"] if it["name"] == "芯·label")
+    inside = core["at"].get("offset_mm", [0, 0])[1]
+    assert "芯·label·lead" in names or abs(inside) < 2

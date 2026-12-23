@@ -4071,9 +4071,10 @@ def _draw_parts(
             drawn, bad = ask(names)
     except PlanFailure as exc:
         # 连着两次断在半路（回答长、等得久时常见）：也拆小了各画各的；已经够小的不再拆
-        if exc.code != "change_plan_too_large" and not (
-            exc.code == "change_plan_model_failed" and len(names) > 2
-        ):
+        if exc.code == "change_plan_model_failed" and len(names) <= 2:
+            # 又断在半路、已经不能再拆：不思考地画一次（几秒就回来，不会断），比占位形状强得多
+            return ask(names, drawplan.SIMPLER, think=False)[0]
+        if exc.code not in ("change_plan_too_large", "change_plan_model_failed"):
             raise
         if len(names) < 2:  # 一个部件都写不完：请它画简单些，再不行才用占位形状
             # 不思考画得明显差（2026-12-23 三张图实测），只留给「否则就没有」的这一步
