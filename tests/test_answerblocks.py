@@ -258,6 +258,7 @@ def test_colormaps_only_with_its_own_switch_and_only_whitelisted_names(monkeypat
                         "steps",
                         "previews",
                         "relations",
+                        "tune_live",
                     )
                 }
             }
@@ -457,7 +458,9 @@ def test_tune_targets_are_all_or_nothing_and_need_their_switch(monkeypatch):
     assert one([good[0], {"gid": "zz", "prop": "fontsize"}]) == (None, ["gid:zz"])
     assert one(good * 9)[0] is None and one("a")[0] is None and one([{"gid": "a"}])[0] is None
     monkeypatch.setattr(ab.config, "load", lambda: {})
-    assert ab.TUNE_LIVE_RULE not in ab.prompt_rules(), "评测达标前默认关"
+    assert ab.TUNE_LIVE_RULE in ab.prompt_rules(), "评测后默认开"
+    monkeypatch.setattr(ab.config, "load", lambda: {"ai": {"answer_blocks": {"tune_live": False}}})
+    assert ab.TUNE_LIVE_RULE not in ab.prompt_rules()
 
 
 def test_tune_targets_one_level_up_count_only_for_a_single_value():
