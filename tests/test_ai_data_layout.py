@@ -196,3 +196,23 @@ def test_a_fragment_inside_a_table_is_not_a_second_table(tmp_path):
     rows += [[f"g{i}", i + 0.5, N, i + 0.1 if 6 <= i <= 12 else N] for i in range(1, 16)]
     path = book(tmp_path, rows)
     assert [b["range"] for b in L.table_layout(path)["blocks"]] == ["A1:D16"]
+
+
+@pytest.mark.parametrize(
+    ("first", "titled"),
+    [
+        ("Figure 6B", True),
+        ("Fig. S3a", True),
+        ("Supplementary Table 1", True),
+        ("图 2", True),
+        ("Value", False),
+        ("Table", False),
+        ("Figure of merit", False),
+    ],
+)
+def test_only_a_figure_label_makes_the_first_cell_a_title(tmp_path, first, titled):
+    """单列表第一个观测可能是文字（低于检出限的 `<0.1`）：第一格不是图号 / 表号就不能当标题、把观测当列名丢掉。"""
+    path = book(tmp_path, [[first], ["<0.1"], *([i + 0.5] for i in range(1, 8))])
+    with L.xlsxread.XlsxBook(path) as b:
+        sheet = b.resolve(None).name
+        assert L._titled_column(b, sheet, "A1:A9") == ((2, first) if titled else None)
