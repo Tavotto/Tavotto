@@ -103,6 +103,21 @@ def captions(r, x, y, label_key, rows):
     return labels
 
 
+def archived_captions(series, archived, requested):
+    """Earlier interval panels contained visible captions with individual visibility."""
+    spec = series.get("grouped_intervals", {})
+    if (
+        spec.get("labels_visible") is True
+        and "labels_visible" not in archived.get("grouped_intervals", {})
+        and "labels_visible" not in requested.get("grouped_intervals", {})
+    ):
+        return {
+            **series,
+            "grouped_intervals": {k: v for k, v in spec.items() if k != "labels_visible"},
+        }
+    return series
+
+
 def add_grouped_intervals(
     packet, r, spans, group, start, finish, labels, count, add, remember, notes
 ):

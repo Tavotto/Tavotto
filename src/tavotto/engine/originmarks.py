@@ -1,6 +1,7 @@
 """Map the two tick levels on each native axis edge to shared tick groups."""
 
 from . import opju
+from .opju import OriginFormatError
 
 # A nominal arm unit spans 1/70 inch on the page. Stroke widths use points.
 LENGTH_SCALE = 72 / 70
@@ -28,6 +29,17 @@ def directions(record):
     return {level: DIRECTIONS[(record[37] >> shift) & 3] for level, shift in _LEVELS}
 
 
+def with_direction(flags, direction):
+    """Change both enabled levels, retaining absent marks and native positioning bits."""
+    if direction not in DIRECTIONS[1:]:
+        raise OriginFormatError("Invalid native tick direction")
+    code = DIRECTIONS.index(direction)
+    for _, shift in _LEVELS:
+        if (flags >> shift) & 3:
+            flags = (flags & ~(3 << shift)) | (code << shift)
+    return flags
+
+
 def read(near, far):
     # Each edge has its own per-arm length, shared by its two tick levels.
     active = [record for record in (near, far) if record[38] and record[37] >> 4]
@@ -51,6 +63,21 @@ def length_sides(groups):
     return {side for side in ("near", "far") if any(group[side] for group in groups.values())} or {
         "near"
     }
+
+
+def native_flags(record, groups, side, *, axis_visible=None):
+    if axis_visible is None:
+        axis_visible = bool(record[38])
+    flags = record[37]
+    for level, shift in _LEVELS:
+        marks = groups[level]
+        if not axis_visible:
+            if marks[side]:
+                raise OriginFormatError("Native tick marks require a visible owning axis")
+            continue  # Retain this hidden edge's original directions.
+        code = DIRECTIONS.index(marks["direction"]) if marks[side] else 0
+        flags = (flags & ~(3 << shift)) | (code << shift)
+    return flags
 
 
 def read_frame(raw, frame):

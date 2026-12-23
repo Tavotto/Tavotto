@@ -1053,6 +1053,10 @@ class ProjectPages:
     def pages(self):
         return _project_pages(self.raw)
 
+    def for_bytes(self, raw):
+        # A resized thumbnail can move later records. Reuse only the same immutable object.
+        return self if raw is self.raw else ProjectPages(raw)
+
     def select(self, page):
         pages = self.pages
         if page is None:
@@ -1075,6 +1079,29 @@ def selected_page_preview(raw, selected):
     name = selected[0][0]
     span = _page_previews(raw, {name: selected}).get(name)
     return (name, span) if span else None
+
+
+def changed_sibling_pages(original, candidate, selected_page, engine):
+    """Find other graph pages displaying changed data, including shared cell ranges."""
+    if selected_page is None:  # An implicit selection requires a single graph.
+        return
+    before = original.pages
+    if len(before) == 1:
+        return
+    after = candidate.pages
+    if before.keys() != after.keys():
+        raise OriginFormatError("Graph pages changed after editing worksheet data")
+    for name in before:
+        if name == selected_page:
+            continue
+        try:
+            old = import_selected_page(original.raw, before[name], engine)
+        except (ValueError, OverflowError):
+            yield name, None  # The unknown page has no reliable list of omissions.
+            continue
+        new = import_selected_page(candidate.raw, after[name], engine)
+        if new != old:
+            yield name, sorted(set(old[3]).union(new[3]))
 
 
 def import_page(raw: bytes, engine: dict, *, page=None, **options):
@@ -4881,6 +4908,54 @@ def legend_boxes(layout):
         if "layers" in layout
         else {"main": ("axes_0.legend", layout["legend"])}
     )
+
+
+def legend_layout_upgrade(archived, displayed, defaults, *, metric_owners=(), sample_owners=()):
+    """Recover inherited legend settings while preserving explicit style and placement edits."""
+    old = {(e["gid"], e["prop"]): e["value"] for e in archived}
+    hot = {(e["gid"], e["prop"]): e["value"] for e in displayed}
+    gids = {
+        e["gid"]
+        for e in defaults
+        if e["gid"].endswith(".legend")
+        and e["prop"] == "handlelength"
+        and (e["gid"], "handlelength") not in old
+        and (e["gid"], "labelspacing") in old
+    }
+    # Decoding a previously literal caption changes the measured spacing.
+    # Refresh only inherited dimensions, even after the text preview was accepted.
+    gids.update(
+        e["gid"].partition(".texts_")[0]
+        for e in defaults
+        if ".legend.texts_" in e["gid"] and e["prop"] == "text" and (e["gid"], "text") not in old
+    )
+    dimensions = {"handlelength", "handletextpad", "labelspacing", "loc_frac"}
+    sample_style = {
+        "fontsize",
+        "frameon",
+        "handlelength",
+        "handletextpad",
+        "labelspacing",
+        "borderpad",
+        "frame_rounded",
+        "frame_linewidth",
+        "framealpha",
+        "facecolor",
+        "edgecolor",
+    }
+    updates = []
+    for edit in defaults:
+        gid, prop = key = (edit["gid"], edit["prop"])
+        if hot.get(key) != old.get(key) or hot.get(key) == edit["value"]:
+            continue
+        if (
+            (gid in gids and prop in dimensions)
+            or (gid in metric_owners and prop == "loc_frac" and key in old)
+            or (gid in sample_owners and prop in sample_style)
+            or (gid.partition(".texts_")[0] in sample_owners and prop == "fontfamily")
+        ):
+            updates.append(edit)
+    return updates
 
 
 def _data_frame(layer):

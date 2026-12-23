@@ -27,6 +27,16 @@ class ReferenceLine:
     pen: dict
     style: dict
 
+    def edited_record(self, body, edits):
+        first, start, end = self.record
+        record = bytearray(body[start:end])
+        for prop, value in sorted(
+            edits.items(), key=lambda pair: self.pen[pair[0]][0], reverse=True
+        ):
+            a, b = self.pen[prop]
+            record[a:b] = opju.encode_varint(value)
+        return first, end, opju.encode_varint(len(record)) + record
+
 
 def read(body, group, dimension, linestyles):
     """Resolve one whole-layer mean only when the record explicitly supplies its formula."""

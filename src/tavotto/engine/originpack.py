@@ -6,9 +6,161 @@ refer to the input bytes, even when earlier replacements change size.
 
 import struct
 from bisect import bisect_right
+from functools import reduce
 from heapq import merge
+from operator import or_
 
-from .opju import OriginFormatError, early_layout, preview_directory
+from .opju import (
+    OriginFormatError,
+    early_layout,
+    encode_varint,
+    preview_directory,
+    sparse,
+    sparse_tokens,
+    varint,
+)
+
+
+def pack_exact(data, size):
+    """Find an exact-size encoding or leave the bounded OPJU field untouched.
+
+    Bit b of costs[i] means the suffix at i fits in b bytes. A literal
+    ending at j adds j - i + 1 bytes. Keep the same bits shifted by j so
+    all possible literal ends share a single shift for the start at i.
+    """
+    n = len(data)
+    if not 0 < n <= 1024 or not 0 < size <= n * 2:
+        return None
+    costs = [0] * (n + 1)
+    literals = costs.copy()
+    costs[n], literals[n] = 1, 1 << n
+    repeats = bytearray(n)
+    mask = (1 << (size + 1)) - 1
+    for i in range(n - 1, -1, -1):
+        bits = (reduce(or_, literals[i + 1 : i + 128]) >> i) << 1
+        repeats[i] = min(66, repeats[i + 1] + 1) if i + 1 < n and data[i] == data[i + 1] else 1
+        if repeats[i] >= 3:
+            cost = 1 if data[i] == 0 else 2
+            bits |= reduce(or_, costs[i + 3 : i + repeats[i] + 1]) << cost
+        costs[i] = bits & mask
+        literals[i] = costs[i] << i
+    if not costs[0] >> size:
+        return None
+
+    # Keep the original tie-breaks: prefer repeats, then the longest run.
+    pos = 0
+    encoded = bytearray()
+    while pos < n:
+        remaining = size - len(encoded)
+        value = data[pos]
+        cost = 1 if value == 0 else 2
+        suffix = (1 << remaining) >> cost
+        for end in range(pos + repeats[pos], pos + 2, -1):
+            if costs[end] & suffix:
+                encoded.append((192 if value else 128) + end - pos - 3)
+                if value:
+                    encoded.append(value)
+                break
+        else:
+            target = 1 << (pos + remaining - 1)
+            limit = min(n, pos + 127, pos + remaining - 1)
+            end = next(j for j in range(limit, pos, -1) if literals[j] & target)
+            encoded.append(end - pos)
+            encoded.extend(data[pos:end])
+        pos = end
+    return bytes(encoded)
+
+
+def literal_runs(data):
+    encoded = bytearray()
+    for pos in range(0, len(data), 127):
+        chunk = data[pos : pos + 127]
+        encoded.append(len(chunk))
+        encoded.extend(chunk)
+    return bytes(encoded)
+
+
+def _repack_field(record, offset, value, *, allow_resize, prefix_size):
+    # Preserve the identifying prefix and all tokens outside the local field neighbourhood.
+    # Prefer the original byte length. Framed DataPlots can also be relocated.
+    tokens = []
+    for token in sparse_tokens(record):
+        if token[2] >= offset + len(value) + 96:
+            break
+        if token[2] >= prefix_size and token[3] > offset - 64:
+            tokens.append(token)
+    if tokens:
+        start, _, first, _ = tokens[0]
+        _, end, _, last = tokens[-1]
+        if first <= offset and last >= offset + len(value):
+            before = sparse(record[start:end], 0, last - first)
+            before[offset - first : offset - first + len(value)] = value
+            packed = pack_exact(before, end - start)
+            if packed is None and allow_resize:
+                packed = literal_runs(before)
+            if packed is not None:
+                record[start:end] = packed
+                return
+    raise OriginFormatError("This value needs a larger native record")
+
+
+def replace_sparse(record, offset, value, *, allow_resize=False, prefix_size=7):
+    """Preserve sibling fields and resize only when the caller owns the frame length."""
+    if not value:
+        return
+    limit = offset + len(value)
+    if offset < 0:
+        raise OriginFormatError("Invalid native record offset")
+    # Defer literal edits until all the affected runs are known. A later
+    # repeat run may require repacking the original, unmodified record.
+    edits = []
+    for pos, end, first, last in sparse_tokens(record):
+        if last <= offset:
+            continue
+        a, b = max(offset, first), min(limit, last)
+        chunk = value[a - offset : b - offset]
+        if record[pos] < 128:
+            edits.append((pos + 1 + a - first, chunk))
+        else:
+            stored = end == pos + 2
+            old = record[pos + 1] if stored else 0
+            if chunk != bytes([old]) * len(chunk):
+                if not stored or chunk != bytes([chunk[0]]) * (last - first):
+                    return _repack_field(
+                        record, offset, value, allow_resize=allow_resize, prefix_size=prefix_size
+                    )
+                edits.append((pos + 1, chunk[:1]))
+        if last >= limit:
+            break
+    else:
+        raise OriginFormatError("Truncated native record")
+    for pos, data in edits:
+        record[pos : pos + len(data)] = data
+
+
+def replace_header_fields(raw, packets, frame, updates):
+    """Compose checked field replacements with any edits already made to this sparse frame."""
+    if frame is None:
+        raise OriginFormatError("Unresolved native record header")
+    start, end = frame
+    _, body = varint(raw, start + 1)
+    if frame in packets:
+        packet = packets[frame]
+        size, at = varint(packet, 1)
+        if packet[0] != 128 or at + size != len(packet):
+            raise OriginFormatError("Invalid updated native frame")
+        header = bytearray(memoryview(packet)[at:])
+    else:
+        header = bytearray(packets.get((body, end), memoryview(raw)[body:end]))
+    for offset, previous, wanted in updates:
+        if sparse(header, 0, offset + len(previous))[offset:] != previous:
+            raise OriginFormatError("Native header differs from the displayed source")
+        if wanted != previous:
+            replace_sparse(header, offset, wanted, allow_resize=True)
+    updated = b"\x80" + encode_varint(len(header)) + header
+    if frame not in packets:
+        packets.pop((body, end), None)
+    packets[frame] = updated
 
 
 def _relocated_edits(raw, spans, changes, primary_preview, style_edit):
