@@ -1111,3 +1111,40 @@ def test_border_goes_under_everything_and_a_plus_sign_is_big():
     names = [it["name"] for it in items]
     assert names.index("border") < names.index("甲") and made["found"] == []
     assert next(it for it in items if it.get("text") == "+")["sizePt"] == 14
+
+
+def test_a_long_title_does_not_reject_every_part():
+    long = "Mechanism of coating-assisted polishing of a single crystal, " * 2
+    plan = _scene(
+        [{"name": "甲", "box": [20, 20, 40, 20]}, {"name": "乙", "box": [70, 20, 20, 20]}]
+    )
+    plan["title"] = dp._text(long, 80)
+    drawn, bad = _drawn(
+        plan, {n: [_rect_item(*p)] for n, p in (("甲", (20, 20, 40, 20)), ("乙", (70, 20, 20, 20)))}
+    )
+    assert bad == {} and set(drawn) == {"甲", "乙"}
+    assert dp.assemble(plan, drawn, _bench())["lost"] == []
+
+
+def test_a_block_that_keeps_dropping_is_drawn_in_halves(monkeypatch):
+    plan = _scene([{"name": n, "box": [10 + 25 * k, 20, 20, 20]} for k, n in enumerate("甲乙丙丁")])
+    asked = []
+
+    def ask(_system, user, check, *_a, **_k):
+        who = [n for n in "甲乙丙丁" if f'"{n}"' in user.split("<draw>")[1]]
+        asked.append(len(who))
+        if len(who) > 2:
+            raise cp.PlanFailure("change_plan_model_failed")
+        boxes = {p["name"]: p["box"] for p in plan["parts"]}
+        return check({"parts": {n: [_rect_item(*boxes[n])] for n in who}})
+
+    monkeypatch.setattr(cp, "_structured", ask)
+    got = cp._draw_parts(plan, list("甲乙丙丁"), "x", None, _bench(), None)
+    assert set(got) == set("甲乙丙丁") and asked == [4, 4, 2, 2]
+
+
+def test_a_stray_key_or_zero_width_does_not_lose_the_item():
+    plan = _scene([{"name": "甲", "box": [20, 20, 40, 20]}])
+    drawn, bad = _drawn(plan, {"甲": [{**_rect_item(20, 20, 40, 20), "strokePt": 0, "zIndex": 3}]})
+    [it] = drawn["甲"]
+    assert bad == {} and it["stroke"] is False and "zIndex" not in it

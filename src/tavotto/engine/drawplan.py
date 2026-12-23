@@ -19,7 +19,15 @@ import json
 import math
 import re
 
-from . import drawlayout, locales, packing, scenecurves, styletokens, vectoredit as ve, vectorscene
+from . import (
+    drawlayout,
+    locales,
+    packing,
+    scenecurves,
+    styletokens,
+    vectoredit as ve,
+    vectorscene,
+)
 
 #: 图框条目的局部名
 FRAME = "figure"
@@ -828,6 +836,11 @@ def _part_items(part: dict, raw: list) -> list[dict]:
         if on:
             sits[name] = on
         _looks(it, hatch is not None)
+        if _num(it.get("strokePt")) and it["strokePt"] <= 0:  # 线宽写 0 = 不描边
+            del it["strokePt"]
+            it["stroke"] = False
+        for k in set(it) - vectorscene.ITEM_KEYS[it["kind"]]:  # 多写的键不认：去掉它，不丢整条
+            del it[k]
         out.append(it)
         if hatch is not None:
             out += _hatched(it, hatch, len(out))

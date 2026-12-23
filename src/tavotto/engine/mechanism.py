@@ -375,7 +375,9 @@ def prepare(
             if key in fr and not ok:
                 raise MechanismError("bad_item", name)
         frame_name = name
-        frame_group = mechgroup.name_for("frame", title or name, loc)
+        # 组名有长度上限：标题长了只截组名，不让框里的每个条目都过不了校验
+        most = agentobjects.table()["budgets"]["max_local_id_chars"]
+        frame_group = mechgroup.name_for("frame", title or name, loc)[:most].strip()
         out.has_frame = True
         out.anchor_ids[name] = f"{name}__box"
         out.objects.append(
