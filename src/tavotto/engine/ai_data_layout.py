@@ -29,6 +29,11 @@ BLOCK_READINGS = 6
 READING_COLUMNS = 40
 
 _RANGE = re.compile(r"^([A-Z]{1,3})(\d{1,7})(?::([A-Z]{1,3})(\d{1,7}))?$")
+#: 图号 / 表号开头（`Figure 6B`、`Fig. S3a`、`Supplementary Table 1`、`图 2`）：单列块第一格是标题的凭据
+_FIGURE_LABEL = re.compile(
+    r"(?:(?:supplementary|supp\.?|extended data)\s+)?(?:(?:figure|fig|table)\b\.?|[图表])\s*S?\d",
+    re.I,
+)
 
 
 class LayoutError(ValueError):
@@ -106,7 +111,9 @@ def _call(s, path: Path, module: str) -> str | None:
 
 
 def _titled_column(book, sheet: str, region: str) -> tuple[int, str] | None:
-    """只有一列的块，头两格是文字、第三格起是数：第一格是标题（`Figure 6B`），第二格才是列名 → `(列名的行号, 标题)`。"""
+    """只有一列的块，第一格是图号 / 表号（`Figure 6B`）、第二格是文字、第三格起是数：第一格是标题，第二格才是列名 → `(列名的行号, 标题)`。
+
+    只凭「两格文字再接数」分不出标题和「列名 + 一条文字观测」（`Value` / `<0.1` / 3.2…），那样会把观测当列名丢掉。"""
     m = _RANGE.match(region)
     if m is None or (m[3] or m[1]) != m[1]:
         return None
@@ -118,7 +125,9 @@ def _titled_column(book, sheet: str, region: str) -> tuple[int, str] | None:
         if lo <= n <= hi and j < len(r) and r[j].strip()
     ][:3]
     kinds = [adf.parse_cell(c)[0] for _n, c in got]
-    return (got[1][0], _cell(got[0][1])) if kinds == ["text", "text", "numeric"] else None
+    if kinds != ["text", "text", "numeric"] or not _FIGURE_LABEL.match(got[0][1].strip()):
+        return None
+    return got[1][0], _cell(got[0][1])
 
 
 def _reading(
