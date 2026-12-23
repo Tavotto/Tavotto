@@ -3968,17 +3968,27 @@ def ask_vector_edits(
             obj, canvas, instruction, measure, locale, reference, selected, unlisted
         )
 
-    out = _structured(
-        system,
-        user,
-        validate,
-        selection,
-        max_output_tokens=VECTOR_MAX_OUTPUT_TOKENS,
-        timeout_s=VECTOR_TIMEOUT_S,
-        images=images,
-        images_sent=images_sent,
-        images_unseen=images_unseen,
-    )
+    def ask(said: str) -> dict:
+        return _structured(
+            system,
+            said,
+            validate,
+            selection,
+            max_output_tokens=VECTOR_MAX_OUTPUT_TOKENS,
+            timeout_s=VECTOR_TIMEOUT_S,
+            images=images,
+            images_sent=images_sent,
+            images_unseen=images_unseen,
+        )
+
+    try:
+        out = ask(user)
+    except PlanFailure as exc:
+        # 清单想得太细没写完：请它写简短些再给一次，不让整张图落空
+        if exc.code != "change_plan_too_large" or not whole or "<whole_figure>" not in user:
+            raise
+        _stop_if(stopped)
+        out = ask(f"{user}\n{drawplan.BRIEFER}")
     if "plan" in out:
         return _draw_whole(out["plan"], canvas, instruction, selection, locale, stopped)
     # 补丁写错形状（字段名、值的写法、条目键、id）被丢掉的：把丢掉的原写法与原因发回去，请模型改正后重给一次（只在第一轮、

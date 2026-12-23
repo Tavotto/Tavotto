@@ -952,3 +952,31 @@ def test_an_array_drawn_whole_with_its_own_repeat_is_kept_too():
     ]
     drawn, bad = _drawn(plan, {"柱": rows})
     assert bad == {} and len(dp.realized(plan, drawn)["柱"]) == 2
+
+
+def test_a_beam_between_two_things_needs_no_arrow_on_it():
+    parts = [
+        {"name": "源", "box": [10, 40, 20, 12], "role": "color1"},
+        {"name": "束", "box": [30, 44, 40, 4], "role": "accent"},
+        {"name": "板", "box": [70, 30, 6, 32], "role": "color2"},
+    ]
+    links = [
+        {"from": "源", "to": "束", "meaning": "flow"},
+        {"from": "束", "to": "板", "meaning": "flow"},
+    ]
+    assert dp._drawn_links(_scene(parts, links=links)) == []
+
+
+def test_a_plan_that_ran_too_long_is_asked_for_once_more(monkeypatch):
+    model = Model(monkeypatch)
+    real, calls = model.__call__, []
+
+    def call(**kw):
+        calls.append(kw["user"])
+        if len(calls) == 1:
+            return cp.ai_structured.StructuredResult(ok=False, reason="over_budget")
+        return real(**kw)
+
+    monkeypatch.setattr(cp, "_CALL", call)
+    got = cp.ask_vector_edits(ASK, _canvas())
+    assert got["drawing"]["found"] == [] and dp.BRIEFER in calls[1] and dp.BRIEFER not in calls[2]

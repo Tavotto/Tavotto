@@ -474,6 +474,12 @@ def repair_text(bad: dict[str, list[str]], drawn: dict[str, list]) -> str:
 
 
 #: 一个部件都写不完时再问一次附的话
+BRIEFER = (
+    "<repair>\n上一次没有写完。不要细算坐标，直接写结果：要画一整张图就只列主要的部件（不超过 12 个）、"
+    "`draw` 每条不超过 20 个字、`layout` 只写最要紧的几条；小改动照旧只给 `ops`。\n</repair>"
+)
+
+#: 单个部件没写完时加的一句
 SIMPLER = (
     "<repair>\n上一次没有写完。请不要细算，用最少的条目（不超过 4 条）画出能认出来的样子；"
     "重复的小零件一律用 `repeat`。\n</repair>"
@@ -1509,7 +1515,18 @@ def _drawn_links(plan: dict) -> list[dict]:
             for p in plan["parts"]
         )
 
-    return [ln for ln in plan["links"] if not said(ln) and not _shown_by_place(plan, ln)]
+    def carried(ln: dict) -> bool:
+        """一端本身就是顺着这个方向的细长东西（光束、管段、信号线）：它画的就是去向，贴着它不再叠一个箭头。"""
+        if ln["blocks"] or not _touching(boxes[ln["from"]], boxes[ln["to"]]):
+            return False
+        k = 0 if _sides(boxes[ln["from"]], boxes[ln["to"]])[0] in "ew" else 1
+        return any(boxes[ln[e]][k + 2] >= 3 * boxes[ln[e]][3 - k] for e in ("from", "to"))
+
+    return [
+        ln
+        for ln in plan["links"]
+        if not said(ln) and not carried(ln) and not _shown_by_place(plan, ln)
+    ]
 
 
 def _across(a: list[float], b: list[float]) -> tuple[list[float], list[float]]:
