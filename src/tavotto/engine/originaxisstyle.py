@@ -460,6 +460,14 @@ def tick_formats(logarithmic):
     return modes
 
 
+def fixed_tick_places(fmt):
+    """Decimal count shared by native label edges and projected numeric axes."""
+    places = next((n for (_, n), name in tick_formats(False).items() if name == fmt), None)
+    if places is None:
+        raise opju.OriginFormatError("Unsupported fixed decimal tick format")
+    return places
+
+
 def numeric_edge(raw, frame, *, include_hidden=False):
     """Read an independent decimal tick label record with no worksheet label source."""
     span = frame[1:]

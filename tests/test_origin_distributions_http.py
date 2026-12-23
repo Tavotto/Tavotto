@@ -120,6 +120,92 @@ def test_penguin_box_plot_edits_reopen_from_a_native_copy(project, custom_templa
     ]
 
 
+def test_origin_variable_histogram_worksheet_drives_width_fill_and_ticks(project):
+    client, _ = project
+    original = (Path(__file__).parent / "fixtures/origin/originlab/VarHist.opju").read_bytes()
+
+    open_project = partial(import_origin_page, client, "VarHist.opju")
+
+    def marks(view):
+        root = ET.fromstring(view["svg"])
+        result = []
+        for i in range(9):
+            path = root.find(f".//*[@id='axes_0.barseries_0.bar_{i}']/{{*}}path")
+            vertices = [
+                (float(x), float(y))
+                for x, y in re.findall(r"[ML] ([\d.-]+) ([\d.-]+)", path.get("d"))
+            ]
+            xs, ys = zip(*vertices, strict=True)
+            style = dict(field.strip().split(": ", 1) for field in path.get("style").split(";"))
+            result.append(
+                (
+                    min(xs),
+                    max(xs),
+                    min(ys),
+                    max(ys),
+                    style["fill"],
+                    round(float(style["opacity"]) * 255),
+                )
+            )
+        ticks = [t.text for t in root.findall(".//{*}text")]
+        return result, ticks
+
+    file, panel = open_project(original)
+    chart, edits = panel["chart"], panel["overrides"]
+    model = chart["model"]
+    (series,) = model["series"]
+    assert (series["width_column"], series["fill_scale"]["column"]) == ("Book1_F@2", series["y"])
+    assert model["axes"][0]["tick_columns"] == {"x": {"column": "Book1_C@2", "include_min": True}}
+    assert sum(model["dataset"]["columns"][series["y"]]) == 500
+    before, ticks = marks(_render(client, chart, edits, file=file))
+    # Filled paths from Origin Viewer 10.4's copy of the original graph page.
+    edges = [1152, 2092, 2405, 2719, 3032, 3659, 3972, 4286, 4912, 5539]
+    tops = [4002, 4020, 3772, 3224, 1173, 2428, 2588, 3118, 3807]
+    colors = "15572c 15572c 49762b b5b82a ff0025 eeb228 edbd28 c6bd29 3a6d2b".split()
+    for i, bar in enumerate(before):
+        assert bar[:4] == pytest.approx(
+            [v * 0.12 for v in (edges[i], edges[i + 1], tops[i], 4108)], abs=0.061
+        )
+        assert bar[4:] == ("#" + colors[i], 229)
+    assert sorted(ticks) == sorted(
+        "34 40 42 44 46 50 52 54 58 62 0 50 100 150 200 Data Count".split()
+    )
+
+    columns = copy.deepcopy(model["dataset"]["columns"])
+    for key, value in [(series["width_column"], 3), (series["y"], 70), ("Book1_C@2", 39)]:
+        columns[key][0] = value
+    table = worksheet_tsv(columns)
+    bound = post_origin_binding(client, file, chart, dataset_text=table)
+    assert bound.status_code == 200, bound.get_json()
+    chart = bound.get_json()
+    edits = [*edits, dict(gid="axes_0.xlabel", prop="text", value="Measurements")]
+    hot = _render(client, chart, edits, file=file)
+    bars, ticks = marks(hot)
+    assert bars[0][:4] == pytest.approx([v * 0.12 for v in (1387, 1857, 2870, 4108)], abs=0.061)
+    assert bars[0][4:] == ("#e9c529", 229) and bars[1:] == before[1:]
+    assert "39" in ticks and "40" not in ticks and "Measurements" in ticks
+    for styles in [
+        [],
+        [
+            dict(gid="axes_0.barseries_0", prop="facecolor", value="#2288bb"),
+            dict(gid="axes_0.barseries_0", prop="alpha", value=0.5),
+        ],
+    ]:
+        changed = [*edits, *styles]
+        hot = _render(client, chart, changed, file=file)
+        response = post_origin_copy(client, file, panel, chart=chart, patches=changed, render=hot)
+        assert response.status_code == 201, response.get_json()
+        saved = response.get_json()
+        cold_file, cold = open_project(read_origin_copy(saved))
+        reopened = cold["chart"]["model"]
+        assert reopened["dataset"]["columns"] == columns
+        assert ("fill_scale" in reopened["series"][0]) == (not styles)
+        restored = marks(_render(client, cold["chart"], cold["overrides"], file=cold_file))
+        assert restored == marks(hot)
+        if styles:
+            assert all(bar[4:] == ("#2288bb", 128) for bar in restored[0])
+
+
 def test_origin_range_histogram_tracks_worksheet_categories_through_native_copy(project):
     client, _ = project
     source = Path(__file__).parent / "fixtures/origin/originlab/RngLabelsHisto.opju"
