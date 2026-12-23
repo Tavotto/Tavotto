@@ -28,7 +28,7 @@ export function ReviewButton({ iconOnly = false }: { iconOnly?: boolean } = {}) 
         data-review-unread={unread > 0 ? unread : undefined}
         aria-label={unread > 0 ? translate('review.buttonUnread', { ns: 'dialogs' }) : label}
         onClick={() => useReviewStore.getState().openDialog()}
-        className="relative shrink-0"
+        className="relative shrink-0 rounded-full"
       >
         <Upload size={ICON_SIZE.sm} aria-hidden />
         <span className={iconOnly ? 'sr-only' : 'max-[899px]:sr-only'}>{label}</span>
