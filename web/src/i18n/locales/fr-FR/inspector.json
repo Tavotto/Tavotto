@@ -886,6 +886,7 @@
     "color": "Couleur",
     "columnspacing": "Espacement des colonnes",
     "direction": "Orientation des graduations",
+    "ecolor": "Couleur des barres d’erreur",
     "edgecolor": "Couleur du contour",
     "elev": "Élévation",
     "endpoints_frac": "Position",

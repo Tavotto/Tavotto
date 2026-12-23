@@ -6,8 +6,9 @@ colors:
   canvas: "#f6f5f3"
   surface: "#ffffff"
   surface-2: "#f7f7f8"
-  key: "#ebeae6"
-  key-hover: "#e0ded8"
+  key: "#ffffff"
+  key-hover: "#f8f7f4"
+  key-active: "#edebe6"
   paper: "#ffffff"
   paper-ink: "#1b1b18"
   paper-highlight: "#fff3a3"
@@ -222,8 +223,9 @@ Dialog 页脚三槽——全文在 **宪法第二十六节**。
 | `canvas` | `#1c1b18` |
 | `surface` | `#23221f` |
 | `surface-2` | `#292824` |
-| `key` | `#33312d` |
-| `key-hover` | `#45433e` |
+| `key` | `#35332e` |
+| `key-hover` | `#3e3c36` |
+| `key-active` | `#2c2b27` |
 | `field` | `#2e2c28` |
 | `field-hover` | `#34322d` |
 | `border-control` | `#7d7a72` |
@@ -286,7 +288,7 @@ Dialog 页脚三槽——全文在 **宪法第二十六节**。
 
 ## Elevation & Depth
 
-**The Flat-By-Default Rule.** 持久表面不用投影——**只有「真的是一张卡」的东西（只经 `ui/Card` 一处：`--shadow-card`）与画布上的白色纸面（`--shadow-page`，极轻漫射纸影）例外**；分区、列表行、输入框仍是平的。**按钮是另一回事**：primary / secondary / danger-tinted 是拟物键帽（面的光泽、上沿高光、下沿暗边、接触影；悬停抬升、按下下沉 1px 内凹），ghost 只在按下时出凹槽，分段控件是浅凹槽里浮起的键帽——材质值只在 `index.css` 的 `--btn-*` 与 `.btn-*` / `.seg-*` 规则（**宪法第五节**）。改图助手的输入框是浮在对话流上的玻璃（`--color-glass` field 90% + 16px 背景模糊 + `--shadow-composer`，参考 Codex）；画布上的浮条（工具条、选区浮栏、上下文条、缩放胶囊、画布通知、换画法胶囊、拖动状态条）是画布浮层玻璃（`glass-chrome`：`--color-glass-chrome` surface 86%、暗色 90% + 16px 背景模糊 + 上沿高光，投影仍是 `shadow-pop`；错误 toast 保持实底；宪法第二十二节）。浮层是「1px 半透明环 + 贴边接触阴影 + 一层大模糊」，不画实色边；所有投影都写成 `color-mix(var(--color-shadow) N%)`（1px 环读 `--color-shadow-edge`，浅色里它就是 shadow），暗色只换这两种颜色（模糊层纯黑、环换白——Tailwind 把投影串内联进工具类，只有 `var()` 是活的；**宪法第二十八节**）：
+**The Flat-By-Default Rule.** 持久表面不用投影——**只有「真的是一张卡」的东西（只经 `ui/Card` 一处：`--shadow-card`）与画布上的白色纸面（`--shadow-page`，极轻漫射纸影）例外**；分区、列表行仍是平的，输入框只有上沿一线极淡的微凹（`field-well`）。**按钮是另一回事**：primary / secondary / danger-tinted 是哑光纸面（没有渐变；上沿一线受光、下沿一线纸厚、柔和的短投影；悬停略深、按下下沉 1px 内凹），力度以「不打扰但精致」为准，ghost 只在按下时出凹槽，分段控件是浅凹槽里浮起的纸片——材质值只在 `index.css` 的 `--btn-*` 与 `.btn-*` / `.seg-*` 规则（**宪法第五节**）。改图助手的输入框是浮在对话流上的玻璃（`--color-glass` field 90% + 16px 背景模糊 + `--shadow-composer`，参考 Codex）；画布上的浮条（工具条、选区浮栏、上下文条、缩放胶囊、画布通知、换画法胶囊、拖动状态条）是画布浮层玻璃（`glass-chrome`：`--color-glass-chrome` surface 86%、暗色 90% + 16px 背景模糊 + 上沿高光，投影仍是 `shadow-pop`；错误 toast 保持实底；宪法第二十二节）。浮层是「1px 半透明环 + 贴边接触阴影 + 一层大模糊」，不画实色边；所有投影都写成 `color-mix(var(--color-shadow) N%)`（1px 环读 `--color-shadow-edge`，浅色里它就是 shadow），暗色只换这两种颜色（模糊层纯黑、环换白——Tailwind 把投影串内联进工具类，只有 `var()` 是活的；**宪法第二十八节**）：
 `--shadow-pop: 0 0 0 1px color-mix(in srgb, var(--color-shadow-edge) 8%, transparent), 0 2px 6px color-mix(in srgb, var(--color-shadow) 6%, transparent), 0 8px 24px color-mix(in srgb, var(--color-shadow) 8%, transparent)`（菜单 / popover / 浮条），对话框与命令面板用更深一档的 `--shadow-dialog`；Tooltip 是 ink 底白字，不带投影。
 
 ## Shapes

@@ -42,6 +42,9 @@ from pathlib import Path
 
 #: 列数上限：与 `ai_data_figure.MAX_COLUMNS` 同一个数（那边 import 这里，所以两处各写一份并由测试对拍相等）
 MAX_COLUMNS = 64
+#: 「由 AI 整理」读原表时的列数上限（维护者 2026-12-23 Desk c-1f50648b2c）：从宽表里挑列要先看得到它；整理好的表与直接出图仍是 `MAX_COLUMNS`。
+#: 开销只跟格子数走，格子数照旧由 `max_cells()` 卡
+WIDE_COLUMNS = 256
 #: 读表预算按本机内存算，不写死文件大小 / 行数（维护者 2026-12-21 Desk c-2848683918；原来是 5 MB / 10 万行，一张 10 万行×10 列的
 #: 普通 xlsx 有 8.3 MB 就被挡掉）。XLSX 只能整本读进内存：实测 100 万行×10 列峰值 2.1 GB，每格约 210 字节，取 220。
 #: 预算 = 物理内存的 `1 / MEMORY_SHARE`：格子数 ÷ `PEAK_BYTES_PER_CELL`；文件字节数与解压后总大小（防压缩炸弹）各占同一份内存。
@@ -290,7 +293,8 @@ def _text_of(si: ET.Element) -> str:
 class XlsxBook:
     """打开一个 xlsx：校验压缩包、读工作表清单；共享字符串 / 样式第一次取值时才读。`close()` 或 `with` 用完关。"""
 
-    def __init__(self, path: str | Path):
+    def __init__(self, path: str | Path, max_columns: int | None = None):
+        self.max_columns = MAX_COLUMNS if max_columns is None else max_columns
         p = Path(path)
         try:
             size = p.stat().st_size
@@ -456,7 +460,7 @@ class XlsxBook:
     # ---- 取值
     def read(self, sheet: str | int | None = None, *, percent_cell=None) -> list[list[str]]:
         """一张表的格子 → 行列表（全空行丢掉；每行补齐到「最右一个非空格」的宽度）。格子数（行数 × 已见到的最宽一行）超
-        `max_cells()` → `data_xlsx_too_large`；非空格子落在第 `MAX_COLUMNS` 列之后 → `data_too_wide`（**在补齐之前**判：稀疏表里一个远在
+        `max_cells()` → `data_xlsx_too_large`；非空格子落在第 `max_columns` 列（默认 `MAX_COLUMNS`）之后 → `data_too_wide`（**在补齐之前**判：稀疏表里一个远在
         XFD 列的格子会把每一行撑到 16384 列，几十 KB 的文件就能吃光内存）。"""
         info = self.resolve(sheet)
         data = self._read(self._sheet_member[info.index])
@@ -496,7 +500,7 @@ class XlsxBook:
                 next_col = col + 1
                 val = self._cell_text(el, sst, number_xf, percent_cell)
                 if val != "":
-                    if col >= MAX_COLUMNS:
+                    if col >= self.max_columns:
                         raise XlsxError("data_too_wide", str(col + 1))
                     cur[col] = val
                 el.clear()
