@@ -88,7 +88,7 @@
       "send_in_progress": "Le message précédent est encore en cours d’envoi."
     },
     "failure": {
-      "network": "Impossible de joindre le serveur. Vérifiez votre connexion réseau et réessayez.",
+      "network": "Impossible de joindre le serveur. Vérifiez votre connexion réseau.",
       "timeout": "Le serveur n’a pas répondu à temps. Réessayez plus tard.",
       "tls": "Impossible d’établir une connexion sécurisée avec le serveur (échec de la vérification du certificat). Vérifiez l’horloge du système et le proxy réseau.",
       "bad_response": "Le service a renvoyé une réponse inattendue. Réessayez plus tard.",
@@ -182,9 +182,9 @@
     "resultInspectionFailed_one": "{{count}} fichier n’a pas réussi la vérification ; voir les détails",
     "resultInspectionFailed_many": "{{count}} fichiers n’ont pas réussi la vérification ; voir les détails",
     "resultInspectionFailed_other": "{{count}} fichiers n’ont pas réussi la vérification ; voir les détails",
-    "resultAdvisories_one": "{{count}} fichier comporte un point à vérifier ; voir les détails",
-    "resultAdvisories_many": "{{count}} fichiers comportent des points à vérifier ; voir les détails",
-    "resultAdvisories_other": "{{count}} fichiers comportent des points à vérifier ; voir les détails",
+    "resultAdvisories_one": "{{count}} à vérifier",
+    "resultAdvisories_many": "{{count}} à vérifier",
+    "resultAdvisories_other": "{{count}} à vérifier",
     "resultScriptSkipped_one": "{{count}} modification absente du .py",
     "resultScriptSkipped_many": "{{count}} modifications absentes du .py",
     "resultScriptSkipped_other": "{{count}} modifications absentes du .py",
@@ -270,7 +270,7 @@
     "chipWarn_other": "à vérifier",
     "checkScopeCanvasNamed": "vérifie l’ensemble du canevas « {{name}} »",
     "checkScopeFigureNamed": "vérifie uniquement l’original « {{name}} »",
-    "checkScopeOffCanvas": "« {{name}} » ne figure pas sur le canevas ; cette exportation ne fait donc l’objet d’aucun contrôle avant soumission",
+    "checkScopeOffCanvas": "Absente du canevas, donc non vérifiée",
     "needsRerun": "Cette figure doit être réexécutée avant de pouvoir être exportée à sa taille d’origine. Vous pouvez aussi l’exporter telle qu’elle apparaît sur le canevas (fidélité moindre).",
     "exportAsCanvas": "Exporter plutôt depuis le canevas",
     "checkingFigure": "Vérification de cette figure…",
@@ -304,7 +304,7 @@
     "jobLost": "Cette exportation a été interrompue. Certains fichiers ont peut-être déjà été enregistrés — vérifiez le dossier d’exportation ou exportez à nouveau.",
     "mmSize": "{{w}} × {{h}} mm",
     "canvasScaleNote": "Mise à l’échelle à {{percent}} % sur le canevas ; exportation à la taille d’origine",
-    "openProblems": "Ouvrir le volet Problèmes",
+    "openProblems": "Afficher",
     "operationFailed": "Impossible de terminer l’opération : {{error}}",
     "outputFailed": "Impossible de produire le {{format}} : {{reason}}",
     "pdfHint": "Vectoriel",
@@ -325,10 +325,10 @@
     "pngHint": "Matriciel",
     "ppiLabel": "Résolution",
     "ppiSelectLabel": "Résolution matricielle",
-    "preflightFailed": "Impossible d’effectuer le contrôle avant soumission. Vérifiez la figure avant de l’exporter.",
-    "preflightFailedKept": "Impossible d’effectuer le contrôle avant soumission. Les résultats ci-dessous proviennent d’une vérification antérieure et ne sont peut-être plus à jour.",
+    "preflightFailed": "Vérification non terminée",
+    "preflightFailedKept": "Vérification non terminée ; résultats précédents affichés",
     "preflightCoverage": "Seuls le texte, les lignes et la mise en page reconnus sont vérifiés.",
-    "preflightOk": "Aucun problème détecté selon « {{spec}} »",
+    "preflightOk": "Aucun problème détecté",
     "profileAria": "Profil de publication",
     "profileLabel": "Profil",
     "profileMissing": "Ce profil est introuvable sur cet ordinateur. La vérification utilise pour l’instant le profil par défaut.",
@@ -370,8 +370,8 @@
     "inspection": {
       "failedItems": "Échec de la vérification : {{items}}",
       "advisory": {
-        "type3_fonts": "À vérifier : utilise des polices Type 3 ({{fonts}}), que des revues comme IEEE et Elsevier refusent. Redessiner une figure à partir de son script les supprime.",
-        "scripted_raster": "À vérifier : la figure {{panels}} est incorporée sous forme d’image matricielle entière. Comme elle dispose d’un script, elle peut être redessinée en vectoriel."
+        "type3_fonts": "Contient des polices Type 3, que des revues comme IEEE et Elsevier refusent.",
+        "scripted_raster": "La figure {{panels}} est incorporée sous forme d’image matricielle entière. Comme elle dispose d’un script, elle peut être redessinée en vectoriel."
       },
       "check": {
         "integrity": "intégrité",
@@ -408,7 +408,7 @@
     "missingSourceNote": "Une figure est introuvable : {{name}}.",
     "changeLocationExport": "Exporter dans un autre dossier",
     "lowerDpiExport": "Exporter à {{dpi}} dpi",
-    "redrawFontsExport": "Redessiner à partir du script et exporter à nouveau",
+    "redrawFontsExport": "Redessiner et exporter",
     "toast": {
       "conflict": "L’exportation attend votre décision concernant les fichiers portant le même nom.",
       "failed": "Échec de l’exportation. Aucun fichier n’a été écrit.",

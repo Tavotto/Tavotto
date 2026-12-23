@@ -327,6 +327,14 @@ def _restart_page(ctx: Ctx) -> dict:
     )
 
 
+def _restart_scene(ctx: Ctx) -> dict | None:
+    """只给翻页读场景这一路：写入工具的 `layout_changed` 照旧不带 next（要重出方案，不是照抄得了的一步）。"""
+    if ctx.tool != "tavotto_layout_scene":
+        return None
+    args = {k: v for k, v in ctx.args.items() if k not in ("offset", "base_revision")}
+    return tool_step("tavotto_layout_scene", args, "排版在翻页期间改过：从第一页重新读取。")
+
+
 def _forward(ctx: Ctx, *keys: str) -> dict:
     """原调用带了的规范参数原样转发（否则预检按会话自己的规范判，与导出那次不是同一份）。"""
     return {k: ctx.args[k] for k in keys if ctx.args.get(k) not in (None, "", {})}
@@ -579,6 +587,7 @@ BUILDERS: dict[str, Callable[[Ctx], dict | None]] = {
     "journal_ambiguous": _pick_journal,
     "unknown_profile": _find_journal,
     "journal_catalog_changed": _restart_page,
+    "layout_changed": _restart_scene,
     "journal_facts_page_too_large": _halve_limit,
     "unknown_column": _column_choice,
     "column_choice_required": _column_choice,
@@ -670,6 +679,17 @@ BUILDERS: dict[str, Callable[[Ctx], dict | None]] = {
     "version_timeline_missing": lambda ctx: ask_user(
         "这份排版还没有版本时间线（Tavotto 桌面从没保存过它）。请先在 Tavotto 里打开并保存一次这份排版，再来存 / 恢复版本。",
         ["我已在 Tavotto 里打开并保存了", "先不处理"],
+    ),
+    # 推荐配色（ADR 0248 第 5 期）
+    "palette_unknown": lambda ctx: tool_step(
+        "tavotto_palette",
+        {**ctx.session_args(), "mode": "list"},
+        "配色 id 不对：先列出可用的配色，用回来的 id。",
+    ),
+    "palette_no_series": _ask("无法为这张图自动配色。请告诉我要修改的元素和颜色。"),
+    "palette_too_few_colors": lambda ctx: ask_user(
+        "这套配色的颜色数量不够这张图使用，请选择另一套。",
+        [str(a) for a in (ctx.payload.get("alternatives") or [])] or ["先不换配色"],
     ),
     "version_not_found": lambda ctx: _versions_list(
         ctx, "版本 id 不对或已被清理：先列出现有的版本，让用户选。"
@@ -787,6 +807,7 @@ NO_NEXT: dict[str, str] = {
     "fix_script_outside_project": "script 必须是项目目录里的相对路径，没有固定值可抄。",
     "project_journal_unavailable": "装着的 Tavotto 还不能设项目期刊，要用户升级后新开会话。",
     # 版本时间线（ADR 0248 第 4 期）
+    "palette_unavailable": "装着的 Tavotto 还没有推荐配色能力，要用户升级后新开会话。",
     "versions_unavailable": "装着的 Tavotto 还没有版本时间线能力，要用户升级后新开会话。",
     "version_unsupported": "这个版本是更新的 Tavotto 写的格式，这里恢复不了；换一个版本。",
     "versions_unreadable": "版本历史读不出来（原件没动），只能请用户在 Tavotto 里处理。",
@@ -794,6 +815,8 @@ NO_NEXT: dict[str, str] = {
     "restore_unrestorable": "这个版本换不进当前排版（通不过校验）；换一个版本。",
     "version_name_too_long": "版本名字超长（上限见 error），缩短后再调。",
     "named_budget_exceeded": "命名版本占满了时间线空间，只能由用户在桌面里删旧的命名版本。",
+    # 项目概览（ADR 0248 第 9 期）
+    "project_overview_unavailable": "装着的 Tavotto 还没有项目概览，要用户升级后新开会话。",
     # 转成可编辑开放给宿主（ADR 0248 第 3 期）
     # 整理数据开放给宿主（ADR 0248 第 7 期）
     "data_prepare_unavailable": "装着的 Tavotto 还不能在宿主里整理数据（或被关了），要用户升级或在设置里打开。",

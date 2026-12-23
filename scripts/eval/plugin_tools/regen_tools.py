@@ -55,6 +55,8 @@ GATE_FUNCS = (
     "versions_available",
     "project_journal_available",
     "data_prepare_available",
+    "project_overview_available",
+    "palette_available",
 )
 
 

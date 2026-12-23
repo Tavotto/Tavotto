@@ -60,11 +60,11 @@ afterEach(async () => {
 })
 
 describe('意外错误卡', () => {
-  it('标题 + 一句为什么 + 一颗主按钮 + ×；不带错误原文', () => {
+  it('标题 + 一颗主按钮 + ×；不带错误原文，也不添说明句', () => {
     act(() => void useUnexpectedErrorStore.getState().show())
     const el = unexpectedCard()!
     expect(el.textContent).toContain(t('unexpectedError.text', { ns: 'workspace' }))
-    expect(el.textContent).toContain(t('unexpectedError.body', { ns: 'workspace' }))
+    expect(el.querySelectorAll('p')).toHaveLength(1)
     const buttons = el.querySelectorAll('button')
     expect(buttons).toHaveLength(2)
     const primary = el.querySelectorAll('[data-variant="primary"]')

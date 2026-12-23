@@ -1137,6 +1137,7 @@ def agent_additions(project: str | Path, name: str, base_revision: str) -> dict 
 
     是 → `{"revision": 磁盘修订号, "count": 动到的对象数, "canvases": [每张有改动的画布]}`，每张画布
     `{"id", "added": [新对象], "changed": [{"before", "after"}], "deleted": [删前的对象], "base_order": [基线 id 顺序],
+    "color_owned"? / "palette_owned"?: {"before", "after"}（配色写色的登记）,
     "order": [此刻 id 顺序], "reordered": bool, "layout_groups"?: {"before", "after"}, "style_tokens"?: {"before", "after"}}`。桌面按字段三方合并（只改 Agent
     改过的字段、且桌面这边那几个字段还是基线的值才并），把基线推到 `revision`；否 → None（照旧走覆盖 / 另存）。
 
@@ -1207,10 +1208,18 @@ def agent_additions(project: str | Path, name: str, base_revision: str) -> dict 
     for b, n in zip(bc, nc):
         if not isinstance(b, dict) or not isinstance(n, dict) or b.get("id") != n.get("id"):
             return None
-        fixed = ("objects", "layoutGroups", "styleTokens")
+        fixed = ("objects", "layoutGroups", "styleTokens", "paletteOwned", "colorKeys")
         if {k: v for k, v in b.items() if k not in fixed} != {
             k: v for k, v in n.items() if k not in fixed
         }:
+            return None
+        # 配色写色会顺手记登记：色键表只许 `owned` 变（方案 / 组是用户选的，Agent 不改）
+        bk, nk = b.get("colorKeys"), n.get("colorKeys")
+        if bk != nk and not (
+            isinstance(bk, dict)
+            and isinstance(nk, dict)
+            and {**bk, "owned": 0} == {**nk, "owned": 0}
+        ):
             return None
         diff = _objects_diff(b.get("objects") or [], n.get("objects") or [])
         if diff is None:
@@ -1224,8 +1233,16 @@ def agent_additions(project: str | Path, name: str, base_revision: str) -> dict 
             "styleTokens"
         ):  # `set_tokens`（ADR 0223 §五）：画布级样式变量也是 Agent 会改的
             diff["style_tokens"] = {"before": b.get("styleTokens"), "after": n.get("styleTokens")}
+        if bk != nk:
+            diff["color_owned"] = {"before": bk.get("owned"), "after": nk.get("owned")}
+        if b.get("paletteOwned") != n.get("paletteOwned"):
+            diff["palette_owned"] = {
+                "before": b.get("paletteOwned"),
+                "after": n.get("paletteOwned"),
+            }
         touched = len(diff["added"]) + len(diff["changed"]) + len(diff["deleted"])
-        if touched or diff["reordered"] or "layout_groups" in diff or "style_tokens" in diff:
+        extra = ("layout_groups", "style_tokens", "color_owned", "palette_owned")
+        if touched or diff["reordered"] or any(k in diff for k in extra):
             out.append({"id": n.get("id"), **diff})
             count += touched
     if not out:

@@ -117,11 +117,16 @@ const SVG_ALLOWLIST: Record<string, number> = {
  * 图标 margin-top 微调的豁免表：路径 → 允许的个数。每一条都得说清「为什么 IconSlot 不够」
  * （例如图标本来就不在文字行里，而是对着一个非文字的块）。目前没有。
  */
-const NUDGE_ALLOWLIST: Record<string, number> = {}
+const NUDGE_ALLOWLIST: Record<string, number> = {
+  '/src/components/ui/RichTextField.tsx': 1, // 富文本框里的行内代号片（20px 高的等宽文字片，不是图标也不是记号）：它自己就是行内内容，没有可对的首行槽
+}
 
 /** 图标（或图标式加载器）身上不许出现的 margin-top 微调：mt-px / mt-0.5 / mt-1 / mt-1.5 / mt-[Npx] */
 const ICON_NUDGE = /(^|\s)-?mt-(px|0\.5|1|1\.5|\[-?[\d.]+px\])(?=\s|$)/
-const ICON_LIKE_TAGS = new Set(['Icon', 'Spinner'])
+/** 图标之外、同样对着首行文字摆的记号：复选框 / 单选 / 待办与批注记号（以及投稿检查的状态图标） */
+const ICON_LIKE_TAGS = new Set(['Icon', 'Spinner', 'Checkbox', 'Radio', 'TodoMark', 'ReviewMark', 'StateMark', 'Mark'])
+/** 手搓的图标槽（定尺寸的居中盒子）：不管里面是什么，都不许靠 margin-top 往下挪 */
+const isIconBox = (classes: string) => /(^|\s)shrink-0(\s|$)/.test(classes) && /(^|\s)justify-center(\s|$)/.test(classes)
 
 function stringsIn(n: ts.Node, out: string[] = []): string[] {
   if (ts.isStringLiteral(n) || ts.isNoSubstitutionTemplateLiteral(n)) out.push(n.text)
@@ -227,8 +232,11 @@ export function audit(path: string, src: string): Finding[] {
         if (
           name === 'className' &&
           attr.initializer &&
-          (iconLocals.has(tag) || ICON_LIKE_TAGS.has(tag)) &&
-          stringsIn(attr.initializer).some((x) => ICON_NUDGE.test(x))
+          stringsIn(attr.initializer).some((x) => ICON_NUDGE.test(x)) &&
+          (iconLocals.has(tag) ||
+            ICON_LIKE_TAGS.has(tag) ||
+            /\.Icon$/.test(tag) ||
+            isIconBox(stringsIn(attr.initializer).join(' ')))
         ) {
           out.push({ kind: 'icon-nudge', line: lineOf(attr), detail: `<${tag} className=…mt-*>` })
         }
@@ -478,6 +486,15 @@ describe('自检：判据认得出每一种违规（不是空门禁）', () => {
     expect(kinds(head + 'const a = <Check className="shrink-0 text-ink-3" />')).not.toContain('icon-nudge')
     expect(kinds('const a = <p className="mt-0.5" />')).not.toContain('icon-nudge')
     expect(kinds('const a = <IconSlot><Check /></IconSlot>')).not.toContain('icon-nudge')
+    // 首行记号与手搓的图标槽同样抓：复选框 / 单选 / 待办记号、`st.Icon` 这类间接图标
+    for (const tag of ['Checkbox', 'Radio', 'TodoMark', 'ReviewMark', 'StateMark']) {
+      expect(kinds(`const a = <${tag} className="mt-0.5" />`), tag).toContain('icon-nudge')
+    }
+    expect(kinds("const a = <st.Icon className={cn('mt-[2px] shrink-0', c)} />")).toContain('icon-nudge')
+    expect(kinds('const a = <span className="mt-0.5 flex h-4 w-4 shrink-0 items-center justify-center" />')).toContain(
+      'icon-nudge',
+    )
+    expect(kinds('const a = <label className="mt-0.5 flex items-start gap-2" />')).not.toContain('icon-nudge')
   })
 
   it('原生 summary', () => {
