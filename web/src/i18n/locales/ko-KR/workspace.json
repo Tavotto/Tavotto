@@ -2220,7 +2220,6 @@
     "stepData": "데이터 붙여넣기",
     "stepSeries": "다시 계산할 선 선택",
     "stepAxes": "원본 축 맞추기",
-    "columnsFound_other": "{{count}}행 · {{columns}}",
     "to": "~",
     "more": "기타 설정",
     "tag": {
@@ -2232,14 +2231,10 @@
       "axis": "축"
     },
     "pickColumn": "열 선택",
-    "axesHint": "원본 각 축 양 끝의 눈금 값을 입력하세요",
-    "axesRead": "원본 차트에서 읽어 왔습니다. 확인만 하세요",
     "axesReadOne": "{{read}}축은 원본에서 읽어 왔습니다. {{todo}}축의 눈금 값을 입력하세요",
     "otherMarks": "기타 요소",
     "pasteFirst": "먼저 데이터를 붙여넣으세요",
-    "previewNeeds": "먼저 데이터를 붙여넣고 X 열과 Y 열을 선택하세요",
-    "previewHere": "오른쪽을 채운 후 ‘미리 보기’를 클릭하면 여기에서 비교할 수 있습니다",
-    "previewReady": "‘미리 보기’를 클릭하면 여기에서 비교할 수 있습니다"
+    "previewNeeds": "먼저 데이터를 붙여넣고 X 열과 Y 열을 선택하세요"
   },
   "dataDrawer": {
     "count_other": "데이터 파일 {{count}}개"
