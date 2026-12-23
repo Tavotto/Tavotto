@@ -665,6 +665,43 @@ def follow_series_anchors(anchors, ownership, explicit_colors):
             strokes.set_segments(segments)
 
 
+def _place_radial_label(label, note, bar, applied):
+    from matplotlib.transforms import ScaledTranslation
+
+    gid = label.get_gid()
+    ax = bar.axes
+    theta = bar.get_x() + bar.get_width() / 2
+    outer = "end_label_column" in note["bar_value"]
+    rotation = theta if outer else theta - math.pi / 2
+    flip = math.cos(rotation) < 0
+    if flip:
+        rotation += math.pi
+    # Native text uses a radial baseline outside the tip for the category,
+    # and a centred tangent inside the tip for the numeric value.
+    size = label.get_fontsize()
+    distance = note["x"] - (0 if outer else 0.565 * size)
+    tangent = note["y"]
+    dx = distance * math.cos(theta) - tangent * math.sin(theta)
+    dy = distance * math.sin(theta) + tangent * math.cos(theta)
+    if not any((gid, prop) in applied for prop in ("pos_frac", "pos_data")):
+        label.set_position((theta, bar.get_y() + bar.get_height()))
+        label.set_transform(
+            ax.transData
+            + ScaledTranslation(
+                (dx + 0.35 * size * math.sin(rotation)) / 72,
+                (dy - 0.35 * size * math.cos(rotation)) / 72,
+                ax.figure.dpi_scale_trans,
+            )
+        )
+    if (gid, "rotation") not in applied:
+        label.set_rotation(round(math.degrees(rotation), 1))
+    label.set_rotation_mode("anchor")
+    if (gid, "ha") not in applied:
+        label.set_ha(("right" if flip else "left") if outer else "center")
+    if (gid, "va") not in applied:
+        label.set_va("baseline")
+
+
 def position_value_label(label, note, bar, applied):
     """Place a worksheet value just inside the baseline, including reversed horizontal axes."""
     from matplotlib.transforms import ScaledTranslation
@@ -672,6 +709,9 @@ def position_value_label(label, note, bar, applied):
     gid = label.get_gid()
     ax = bar.axes
     value = note["bar_value"]
+    if ax.name == "polar":
+        _place_radial_label(label, note, bar, applied)
+        return
     positive = (bar.get_width() >= 0) != ax.xaxis_inverted()
     pad_sign = 1 if positive else -1
     if unit := value.get("page_unit_pt"):

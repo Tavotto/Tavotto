@@ -8,6 +8,7 @@ for (const { title, run } of originWorksheets([
     file: 'originlab/TriContourNoLine', field: 'data-chart-data', title: 'XYZ contours recalculated from their worksheet',
     cell: { column: 'Book1_A', row: 4996, value: 5.447, linkedColumns: ['Book1_A'] },
   },
+  { file: 'originlab/PolarHeatmap', field: 'data-chart-grid', title: 'annular matrix cells and angular worksheet labels' },
   { file: 'originlab/HeatmapLabel', field: 'data-chart-grid', title: 'measurements and independently bound heatmap cell labels' },
   { file: 'originlab/triHeatmap', field: 'data-chart-grid', title: 'visible and hidden data in a triangle heatmap' },
   { file: 'originlab/WaferMap', field: 'data-chart-grid', title: 'missing wafer dies and their worksheet boundary' },
