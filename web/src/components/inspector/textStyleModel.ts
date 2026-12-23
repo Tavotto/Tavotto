@@ -119,9 +119,15 @@ export function commonTextFields(
 
 /** 当前值：用户改过的 override 优先于渲染时的初值（与 ElementWriter 同一口径） */
 export function currentOf(panel: PanelObject, el: ManifestElement, prop: string): unknown {
-  const ov = effectiveOverride(panel.overrides, el.gid, prop)
-  if (ov) return prop === 'fontfamily' ? figurePrimaryValue(ov.value, el.editable.find((f) => f.prop === prop)?.value) : ov.value
-  return el.editable.find((f) => f.prop === prop)?.value
+  const field = el.editable.find((f) => f.prop === prop)
+  const ov = fieldOverride(panel, el.gid, prop, field)
+  return ov ? (prop === 'fontfamily' ? figurePrimaryValue(ov.value, field?.value) : ov.value) : field?.value
+}
+
+/** 决定这条字段此刻取值的 override：自己的优先；没有、而它跟着另一条属性走（`field.follows`）就看那一条的 */
+export function fieldOverride(panel: Pick<PanelObject, 'overrides'>, gid: string, prop: string, field: Pick<EditableField, 'follows'> | undefined) {
+  return effectiveOverride(panel.overrides, gid, prop)
+    ?? (field?.follows ? effectiveOverride(panel.overrides, gid, field.follows) : undefined)
 }
 
 /**
@@ -132,11 +138,12 @@ export function currentOf(panel: PanelObject, el: ManifestElement, prop: string)
  * 清单的 `value` 是那个成员的值、不等于组上的 override，但它是新的、`mixed` 照实说。
  */
 export function fieldMixed(panel: PanelObject, el: ManifestElement, prop: string): boolean {
-  if (!el.editable.find((f) => f.prop === prop)?.mixed) return false
-  const ov = effectiveOverride(panel.overrides, el.gid, prop)
+  const field = el.editable.find((f) => f.prop === prop)
+  if (!field?.mixed) return false
+  const ov = fieldOverride(panel, el.gid, prop, field)
   if (!ov) return true
   const drawn = patchesBehindElement(useRenderStore.getState(), el)
-  const was = drawn && effectiveOverride(drawn, el.gid, prop)
+  const was = drawn && fieldOverride({ overrides: drawn }, el.gid, prop, field)
   return !!was && JSON.stringify(ov.value) === JSON.stringify(was.value)
 }
 
