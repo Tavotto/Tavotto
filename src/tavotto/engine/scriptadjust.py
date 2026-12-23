@@ -1667,21 +1667,63 @@ def _legend_rebuild(ax, loc, anchor, spec):
 
 
 def _math_custom(family):
-    # Formulas use one font set per process, so the last font chosen wins.
+    # The math font set to give a text so that its formulas match the family.
     name = family
     if family in ("serif", "sans-serif", "cursive", "fantasy", "monospace"):
         names = _mpl.rcParams["font." + family]
         name = names[0] if names else None
     if not name:
-        return False
+        return None
     try:
         # A family is a literal name, not a Fontconfig program: Matplotlib
         # escapes it, so punctuation such as "-" or ":file=" stays in the name.
-        _mpl.rcParams["mathtext.rm"] = _math_pattern(name)
-        _mpl.rcParams["mathtext.it"] = _math_pattern(name, style="italic")
-        _mpl.rcParams["mathtext.bf"] = _math_pattern(name, weight="bold")
-        _mpl.rcParams["mathtext.sf"] = _math_pattern(name)
+        patterns = {
+            "rm": _math_pattern(name),
+            "it": _math_pattern(name, style="italic"),
+            "bf": _math_pattern(name, weight="bold"),
+            "sf": _math_pattern(name),
+        }
+        key = "tavotto-custom:" + patterns["rm"]
+        if _math_set(key, patterns):
+            return key
+        # Fallback: one font set per process, so the last font chosen wins.
+        for part, pattern in patterns.items():
+            _mpl.rcParams["mathtext." + part] = pattern
     except (ValueError, KeyError):
+        return None
+    return "custom"
+
+
+def _math_set(key, patterns):
+    # A math font set per family, so each text keeps its own formula font.
+    # It needs private Matplotlib hooks; without them, report False.
+    try:
+        from matplotlib._mathtext import UnicodeFonts
+        from matplotlib.font_manager import FontProperties, findfont
+        from matplotlib.mathtext import MathTextParser
+        from matplotlib.rcsetup import _validators
+
+        table = MathTextParser._font_type_mapping
+        valid = _validators["mathtext.fontset"].valid
+        if table["custom"] is not UnicodeFonts:
+            return False
+        if key not in table:
+
+            class Fonts(UnicodeFonts):
+                def __init__(self, *args, **kwargs):
+                    super().__init__(*args, **kwargs)
+                    for part, pattern in patterns.items():
+                        self.fontmap[part] = findfont(pattern)
+
+            try:
+                table[key] = Fonts
+                valid[key] = key
+                MathTextParser("path").parse("$a$", prop=FontProperties(math_fontfamily=key))
+            except Exception:
+                table.pop(key, None)
+                valid.pop(key, None)
+                raise
+    except Exception:
         return False
     return True
 
@@ -1700,8 +1742,9 @@ def _math_pattern(name, style=None, weight=None):
 def _font_to(t, chain, family):
     # The chain falls back glyph by glyph, so symbols and CJK text keep drawing.
     t.set_fontfamily(chain)
-    if _math_custom(family):
-        t.set_math_fontfamily("custom")
+    math_set = _math_custom(family)
+    if math_set:
+        t.set_math_fontfamily(math_set)
 
 
 def _tick_labels(ts):
@@ -1710,9 +1753,10 @@ def _tick_labels(ts):
 
 def _tick_font(ts, chain, family):
     ts.params(labelfontfamily=chain)
-    if _math_custom(family):
+    math_set = _math_custom(family)
+    if math_set:
         for t in _tick_labels(ts):
-            t.set_math_fontfamily("custom")
+            t.set_math_fontfamily(math_set)
 
 
 def _has_font(name):
@@ -1736,16 +1780,18 @@ def _picked(families, primary, fallback):
 
 def _font_pick(t, primary, fallback):
     t.set_fontfamily(_picked(t.get_fontfamily(), primary, fallback))
-    if primary is not None and _math_custom(primary):
-        t.set_math_fontfamily("custom")
+    math_set = None if primary is None else _math_custom(primary)
+    if math_set:
+        t.set_math_fontfamily(math_set)
 
 
 def _tick_font_pick(ts, primary, fallback):
     labels = _tick_labels(ts)
     ts.params(labelfontfamily=_picked(labels[0].get_fontfamily() if labels else [], primary, fallback))
-    if primary is not None and _math_custom(primary):
+    math_set = None if primary is None else _math_custom(primary)
+    if math_set:
         for t in labels:
-            t.set_math_fontfamily("custom")
+            t.set_math_fontfamily(math_set)
 
 
 def _stroke(t, enabled, color, width):

@@ -9,7 +9,7 @@ from pathlib import Path
 
 import pytest
 
-from tavotto.engine import pool
+from tavotto.engine import pool, scriptadjust
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -158,3 +158,86 @@ def test_two_texts_keep_their_own_formula_fonts(probe):
 def test_undo_and_fresh_replay_match(probe):
     for key in ("undo", "undo_other_dpi", "rc_untouched", "hot_equals_cold"):
         assert probe[key], key
+
+
+# matplotlib 私有接口缺失或换了形状：引擎与导出脚本都退回写 rcParams，照常改字体、画得出图
+FALLBACK = r"""
+import io, sys, types, warnings
+sys.path.insert(0, sys.argv[1])
+import matplotlib
+matplotlib.use("Agg")
+from matplotlib import _mathtext, mathtext, rcsetup
+from matplotlib.backends.backend_agg import FigureCanvasAgg
+from matplotlib.figure import Figure
+
+missing = sys.argv[2]
+if missing == "UnicodeFonts":
+    del _mathtext.UnicodeFonts
+elif missing == "_validators":
+    del rcsetup._validators
+else:
+    # 删掉它 matplotlib 自己就排不了公式；换成只读映射，模拟「形状不符」
+    mathtext.MathTextParser._font_type_mapping = types.MappingProxyType(
+        dict(mathtext.MathTextParser._font_type_mapping))
+import manifest, overrides
+
+def make():
+    fig = Figure(figsize=(4, 3), dpi=72)
+    FigureCanvasAgg(fig)
+    ax = fig.add_axes([.2, .2, .7, .65])
+    ax.set(xscale="log", xlim=(1, 100))
+    return fig, ax, ax.set_title(r"T$_1$"), ax.set_ylabel(r"Y$_2$")
+
+def draw(fig):
+    fig.savefig(io.BytesIO(), format="png")
+
+def check(texts, math_set):
+    assert math_set == "custom"
+    assert all(t.get_math_fontfamily() == "custom" for t in texts)
+    assert "DejaVu Serif" in matplotlib.rcParams["mathtext.rm"]
+
+fig, ax, title, ylabel = make()
+state = overrides.FigState(fig)
+manifest.instrument(state)
+patches = [{"gid": g, "prop": "fontfamily", "value": "DejaVu Serif"}
+           for g in ("axes_0.title", "axes_0.ylabel", "axes_0.xticks")]
+assert not overrides.apply(state, patches)
+draw(fig)
+check([title, ylabel, *state.index["axes_0.xticks"].labels], overrides._mathtext_font_set("DejaVu Serif"))
+manifest.build_manifest(state, "fig")
+assert not overrides.apply(state, [])
+draw(fig)
+
+for part in ("rm", "it", "bf", "sf"):
+    matplotlib.rcParams["mathtext." + part] = matplotlib.rcParamsDefault["mathtext." + part]
+runtime = {}
+exec(open(sys.argv[3], encoding="utf-8").read(), runtime)
+fig, ax, title, ylabel = make()
+runtime["_font_to"](title, ["DejaVu Serif"], "DejaVu Serif")
+runtime["_font_pick"](ylabel, "DejaVu Serif", "DejaVu Sans")
+draw(fig)
+check([title, ylabel], runtime["_math_custom"]("DejaVu Serif"))
+print("ok")
+"""
+
+
+@pytest.mark.parametrize("missing", ["UnicodeFonts", "_validators", "_font_type_mapping"])
+def test_missing_private_hooks_fall_back_to_rcparams(tmp_path, missing):
+    try:
+        worker = pool.find_worker_python()
+    except pool.WorkerError:
+        pytest.skip("no matplotlib worker")
+    runtime = tmp_path / "export_runtime.py"
+    runtime.write_text(scriptadjust._needed("_font_to _font_pick _math_custom"), encoding="utf-8")
+    proc = subprocess.run(
+        [worker, "-c", FALLBACK, str(ROOT / "src/tavotto/engine"), missing, str(runtime)],
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+        env={**os.environ, "MPLCONFIGDIR": str(tmp_path / "mpl"), "TAVOTTO_NO_TELEMETRY": "1"},
+        timeout=90,
+        check=False,
+    )
+    assert proc.returncode == 0, proc.stderr
+    assert proc.stdout.strip().endswith("ok")

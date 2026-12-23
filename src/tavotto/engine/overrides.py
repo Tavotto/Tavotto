@@ -27,7 +27,6 @@ import matplotlib as mpl
 import matplotlib.colors as mcolors
 import matplotlib.patheffects as mpatheffects
 import numpy as np
-from matplotlib._mathtext import UnicodeFonts
 from matplotlib.artist import Artist
 from matplotlib.axes import Axes
 from matplotlib.axes._base import _AxesBase
@@ -40,16 +39,13 @@ from matplotlib.collections import (
     TriMesh,
 )
 from matplotlib.figure import Figure
-from matplotlib.font_manager import findfont
 from matplotlib.image import AxesImage
 from matplotlib.layout_engine import ConstrainedLayoutEngine, TightLayoutEngine
 from matplotlib.legend import Legend
 from matplotlib.lines import Line2D
 from matplotlib.markers import MarkerStyle
-from matplotlib.mathtext import MathTextParser
 from matplotlib.offsetbox import AnchoredOffsetbox, AnnotationBbox
 from matplotlib.patches import BoxStyle, FancyArrowPatch, FancyBboxPatch, Patch, Rectangle
-from matplotlib.rcsetup import _validators
 from matplotlib.table import Cell, Table
 from matplotlib.text import Annotation, Text
 from matplotlib.transforms import ScaledTranslation
@@ -1624,36 +1620,72 @@ _MATH_SETS: dict[str, dict[str, str]] = {}
 
 
 def _mathtext_font_set(fam: str) -> str | None:
-    """指向 `fam` 的公式字体集名（给 `set_math_fontfamily` 用）；拼不出模式回 None。
+    """给 `set_math_fontfamily` 用的公式字体集名，指向 `fam`；指不过去回 None。
 
-    **不写 rcParams 的 `mathtext.*`**：那是进程级的，改一处会带动别处用 custom 集的
-    文字，撤销也还原不回来。每个字体登记一个 matplotlib 认得的字体集名：它就是
-    `custom` 集，只是 rm / it / bf / sf 固定指向这一个字体。名字进 `FontProperties`
-    的哈希，mathtext 的解析缓存因此按文字分得开。没有 artist 带这个名字时登记项不起
-    任何作用：撤销（含 native 放行前的 `apply([])`）写回原字体集即完全还原。
+    正常是这个字体专属的一套（`_register_math_set`），只影响设了它名字的 artist。用到的
+    matplotlib 私有接口缺失或形状不符时退回写进程级 `rcParams["mathtext.*"]` 并回 `"custom"`
+    （多处改成不同字体时最后一次赢），不报错、不少字。同源：`scriptadjust._math_set` /
+    `_math_custom`，两边同一套判据。
     """
     math_name = _mathtext_font_name(fam)
     if not math_name:
         return None
+    patterns = {
+        "rm": math_name,
+        "it": _mathtext_font_name(fam, style="italic"),
+        "bf": _mathtext_font_name(fam, weight="bold"),
+        "sf": math_name,
+    }
     key = f"tavotto-custom:{math_name}"
-    if key not in _MATH_SETS:
-        patterns = {
-            "rm": math_name,
-            "it": _mathtext_font_name(fam, style="italic"),
-            "bf": _mathtext_font_name(fam, weight="bold"),
-            "sf": math_name,
-        }
+    if _register_math_set(key, patterns):
+        return key
+    try:
+        for name, pattern in patterns.items():
+            mpl.rcParams[f"mathtext.{name}"] = pattern
+    except (ValueError, KeyError):
+        return None
+    return "custom"
 
-        class _FamilyFonts(UnicodeFonts):
-            def __init__(self, *args, **kwargs):
-                super().__init__(*args, **kwargs)
-                for name, pattern in patterns.items():
-                    self.fontmap[name] = findfont(pattern)
 
-        MathTextParser._font_type_mapping[key] = _FamilyFonts
-        _validators["mathtext.fontset"].valid[key] = key
-        _MATH_SETS[key] = patterns
-    return key
+def _register_math_set(key: str, patterns: dict[str, str]) -> bool:
+    """把 `key` 登记成 matplotlib 认得的公式字体集：`custom` 集，rm / it / bf / sf 固定。
+
+    **不写 rcParams 的 `mathtext.*`**：那是进程级的，改一处会带动别处用 custom 集的文字，
+    撤销也还原不回来。名字进 `FontProperties` 的哈希，mathtext 的解析缓存按文字分得开。
+    没有 artist 带这个名字时登记项不起任何作用：撤销（含 native 放行前的 `apply([])`）写回
+    原字体集即完全还原。私有接口在这里按需取用，排一次试算核对形状；任何一步不成回 False，
+    登记过的撤回。
+    """
+    try:
+        from matplotlib._mathtext import UnicodeFonts
+        from matplotlib.font_manager import FontProperties, findfont
+        from matplotlib.mathtext import MathTextParser
+        from matplotlib.rcsetup import _validators
+
+        table = MathTextParser._font_type_mapping
+        valid = _validators["mathtext.fontset"].valid
+        if table["custom"] is not UnicodeFonts:
+            return False
+        if key not in table:
+
+            class _FamilyFonts(UnicodeFonts):
+                def __init__(self, *args, **kwargs):
+                    super().__init__(*args, **kwargs)
+                    for name, pattern in patterns.items():
+                        self.fontmap[name] = findfont(pattern)
+
+            try:
+                table[key] = _FamilyFonts
+                valid[key] = key
+                MathTextParser("path").parse("$a$", prop=FontProperties(math_fontfamily=key))
+            except Exception:
+                table.pop(key, None)
+                valid.pop(key, None)
+                raise
+    except Exception:  # noqa: BLE001 — 私有接口换了形状的任何表现都退回 rcParams 做法
+        return False
+    _MATH_SETS[key] = patterns
+    return True
 
 
 def mathtext_roman_pattern(math_family: str) -> str | None:

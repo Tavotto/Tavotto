@@ -131,8 +131,11 @@ for family in families + [payload]:
     math_set = overrides._mathtext_font_set(family)
     editor_ok = math_set is not None
     editor = overrides._MATH_SETS[math_set]
-    export_ok = runtime["_math_custom"](family)
-    export = {k:matplotlib.rcParams["mathtext."+k] for k in ("rm","it","bf","sf")}
+    export = {}
+    register = runtime["_math_set"]
+    runtime["_math_set"] = lambda k, p: export.update(p) or register(k, p)
+    export_ok = runtime["_math_custom"](family) == math_set
+    runtime["_math_set"] = register
     out["export_patterns"].append({"family":family, "editor_ok":editor_ok, "export_ok":export_ok,
         "editor":editor, "export":export,
         "files":[font_manager.FontProperties(v).get_file() for v in export.values()]})

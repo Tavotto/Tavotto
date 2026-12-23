@@ -48,6 +48,10 @@ order: 70
   `FontProperties` 的哈希里，缓存按文字分开；多个文字可以各用各的字体；撤销写回原字体集
   即还原。登记项只在某个 artist 带它的名字时起作用，native 放行前的 `apply([])` 之后脚本
   的 `savefig` 与原来一致。看护 `tests/test_math_font_per_text.py`。
+  登记要用 matplotlib 私有接口（`_mathtext.UnicodeFonts`、`MathTextParser._font_type_mapping`、
+  `rcsetup._validators`），一律函数内按需取用并排一次试算；任一缺失或形状不符就退回写进程级
+  `rcParams["mathtext.*"]`（最后一次赢），不报错。导出脚本的 `scriptadjust._math_custom` /
+  `_math_set` 是同源对，两边判据必须一致，否则导出验证报 `script_export_diverged`。
 - `fontfamily` 是字面族名，不是 Fontconfig 文件选择表达式。文字与刻度共用的
   `_mathtext_font_name` 经 `FontProperties(family=[...]).get_fontconfig_pattern()`
   生成模式，斜体/粗体各自设置属性后生成，不拼接未经转义的族名或重复属性。
