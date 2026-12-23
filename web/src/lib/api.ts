@@ -4088,6 +4088,9 @@ export async function installProjectPackage(
 
 /* --------------------------- 参数化渲染引擎 -------------------------------- */
 
+/** 半填充标记（matplotlib `fillstyle='left'` 等）填的是哪一半，另一半只有轮廓 */
+export type MarkerHalf = 'left' | 'right' | 'top' | 'bottom'
+
 /**
  * 标记（marker）这一族 enum 字段上的**只读事实**：图上此刻画的是什么形状。
  *
@@ -4111,14 +4114,31 @@ export async function installProjectPackage(
  *   与 `none`（这个对象确实没有标记）是两个不同的答案。
  */
 export type MarkerShape =
-  | { kind: 'named'; name: string }
-  | { kind: 'path'; vertices: [number, number][]; codes: number[] | null }
+  | { kind: 'named'; name: string; half?: MarkerHalf }
+  | { kind: 'path'; vertices: [number, number][]; codes: number[] | null; half?: MarkerHalf }
   /** 一个 collection 里混着两种以上形状：说不出「那一个」是什么 */
   | { kind: 'multiple' }
   /** 这个对象此刻不画标记 */
   | { kind: 'none' }
   /** 有一个叫不出名字的形状，但顶点太多，几何不搬进 manifest */
   | { kind: 'too_complex' }
+
+/**
+ * 一个图元**画出来长什么样**（引擎 `manifest._glyph_fact`，只读、不是 override、不进文档）。
+ * 图例卡的色样与小样张照它画；缺席 = 引擎说不出（老引擎、复合示意），退回按字段值画。
+ * 颜色 `"none"` = 没有这一笔；`line` / `marker` / `patch` 缺席 = 图上没有这一样。
+ */
+export interface GlyphFact {
+  line?: { color: string; style: string; width: number }
+  marker?: {
+    shape: MarkerShape
+    /** 图上不同的 `[填充色, 边色]`，按出现次序（最多五种） */
+    paints: [face: string, edge: string][]
+  }
+  patch?: { face: string; edge: string }
+  /** 只在不为 1 时出现 */
+  alpha?: number
+}
 
 /** manifest 里一个可编辑字段；ElementInspector 完全由它驱动，前端不硬编码属性名 */
 export interface EditableField {
@@ -4388,6 +4408,8 @@ export interface ManifestElement {
   gid: string
   role: string
   label: string
+  /** 画出来的样子：只有曲线、散点与图例项有 */
+  glyph?: GlyphFact
   /**
    * 目标身份（ADR 0083）：脚本给这个对象显式起的 label 的摘要（`l1:` + 16 位十六进制），
    * 在 baseline 那一刻采、不随编辑变。没有显式 label 的元素缺席。产生者只有

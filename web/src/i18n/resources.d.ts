@@ -8037,6 +8037,7 @@ export default interface Resources {
       "color": "颜色",
       "font": "字体",
       "fontFromGeneric": "来自脚本里的「{{generic}}」字体设置",
+      "fontMissingDrawn": "本机未安装此字体，图中实际使用 {{face}}。",
       "fontMissingHint": "这台电脑没装这个字体，图上用的是别的字体。",
       "fontMissingTag": "（未安装）",
       "fontNoMatch": "没有匹配的字体",

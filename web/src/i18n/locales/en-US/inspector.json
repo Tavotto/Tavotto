@@ -1325,6 +1325,7 @@
     "fontFromGeneric": "From the script’s “{{generic}}” font setting",
     "fontNoMatch": "No matching fonts",
     "fontSearch": "Search fonts",
+    "fontMissingDrawn": "That font isn’t installed, so the figure uses {{face}}.",
     "fontMissingHint": "That font isn’t installed, so the figure uses another one.",
     "fontMissingTag": " (not installed)",
     "size": "Size"

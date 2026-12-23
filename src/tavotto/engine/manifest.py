@@ -2540,6 +2540,10 @@ def _marker_shape(verts, codes) -> dict:
     }
 
 
+#: 半填充的四种 fillstyle
+_HALF_FILLS = ("left", "right", "top", "bottom")
+
+
 def _marker_shape_of_spec(marker, fillstyle) -> dict | None:
     """一个 marker **规格**（`get_marker()` 回的那个值）→ 形状。
 
@@ -2547,18 +2551,22 @@ def _marker_shape_of_spec(marker, fillstyle) -> dict | None:
     也走这里——两条路必须是同一句 `MarkerStyle(...)`，否则「回到脚本原始」
     那一格画的形状，与真的回去之后画出来的会是两个东西。
 
-    `fillstyle` 得一起带上：半填充标记（`fillstyle="left"` …）的路径本来就
-    只有一半，丢了它画出来的是一个整圆，而图上是半个。**fillstyle 自己不是
-    override 的落点**，所以脚本原样那条路用的也是此刻这个 fillstyle。
+    `fillstyle` 得一起带上：半填充标记（`fillstyle="left"` …）图上是整个轮廓、只填一半。
+    形状仍是整个标记的形状，另带 `half` 说填的是哪一半；丢了它画出来是一个实心圆。
+    **fillstyle 自己不是 override 的落点**，所以脚本原样那条路用的也是此刻这个 fillstyle。
     """
-    try:
-        ms = MarkerStyle(marker, fillstyle=fillstyle)
-        p = ms.get_path().transformed(ms.get_transform())
-    except Exception:  # noqa: BLE001 — 认不出来就是「不知道」，不能让清单构建挂掉
-        return None
     import numpy as np  # noqa: PLC0415 — worker 侧有科学栈
 
-    return _marker_shape(np.asarray(p.vertices, dtype=float), _marker_codes(p.codes))
+    try:
+        half = fillstyle in _HALF_FILLS and MarkerStyle(marker, fillstyle=fillstyle).is_filled()
+        ms = MarkerStyle(marker, fillstyle="full" if half else fillstyle)
+        p = ms.get_path().transformed(ms.get_transform())
+    except Exception:  # noqa: BLE001 — 说不出就是「不知道」，不能让清单构建挂掉
+        return None
+    shape = _marker_shape(np.asarray(p.vertices, dtype=float), _marker_codes(p.codes))
+    if half and shape["kind"] in ("named", "path"):
+        shape["half"] = fillstyle
+    return shape
 
 
 def _marker_shape_of_line(ln) -> dict | None:
@@ -2592,6 +2600,106 @@ def _marker_shape_of_paths(paths) -> dict | None:
         ):
             return {"kind": "multiple"}
     return _marker_shape(first, first_codes)
+
+
+#: 一份小图示最多列几种填充色：小图示一共只画五个点
+_GLYPH_FACES_MAX = 5
+
+
+def _distinct_paints(faces, edges, drawn: int) -> list[list[str]]:
+    """`[[填充色, 边色], …]`：真正画出来的那 `drawn` 个点里不同的配对，按出现次序，最多 `_GLYPH_FACES_MAX` 种。
+
+    只看画出来的：图例示意只有一个点，却带着整条系列的颜色数组，后面的颜色图上并没有。填充与边成对取，
+    不然第二种填充会配上第一个点的边。先整列去重再转色号：几万个点只转几次。"""
+    import numpy as np  # noqa: PLC0415 — worker 侧有科学栈
+
+    clear = np.zeros((1, 4))
+    pair = [np.asarray(c, dtype=float) if len(c) else clear for c in (faces, edges)]
+    at = np.arange(max(1, min(drawn, max(len(c) for c in pair))))
+    both = np.hstack([c[at % len(c)] for c in pair])
+    _, first = np.unique(np.round(both * 255).astype(int), axis=0, return_index=True)
+    out: list[list[str]] = []
+    for i in sorted(first):
+        paint = [to_hex(both[i, :4]), to_hex(both[i, 4:])]
+        if paint not in out:
+            out.append(paint)
+        if len(out) == _GLYPH_FACES_MAX:
+            break
+    return out
+
+
+def _glyph_fact(h) -> dict | None:
+    """这个图元画出来长什么样：小图示（图例卡色样、修改记录里的小样张）照它画。
+
+    字段值回答「选中的是哪个取值」，拼不出图上的样子：空心、只有标记没有连线、半填充、边色与填充不同，
+    字段里要么没有、要么要猜。这里只读 artist，**只有一份**，两处小图示共用。
+
+    * `line` 缺席 = 图上没有连线；`marker` 缺席 = 没有标记（或形状说不出）；`patch` 是色块示意；
+    * 颜色是 `to_hex` 的口径，`"none"` = 没有这一笔；`paints` 按出现次序列出不同的 `[填充色, 边色]`；
+    * `alpha` 只在不为 1 时出现。
+
+    渲染态派生数据：不是 override、不进文档。说不出时回 None（字段整个缺席），前端退回按字段值画。"""
+    import numpy as np  # noqa: PLC0415 — worker 侧有科学栈
+
+    try:
+        out: dict = {}
+        if isinstance(h, Line2D):
+            style = str(h.get_linestyle())
+            width = float(h.get_linewidth())
+            if style not in ("None", "none", " ", "") and width > 0:
+                out["line"] = {
+                    "color": to_hex(h.get_color()),
+                    "style": style,
+                    "width": round(width, 2),
+                }
+            fill = h.get_fillstyle()
+            shape = _marker_shape_of_line(h)
+            if shape is not None and shape["kind"] != "none" and h.get_markersize() > 0:
+                filled = MarkerStyle(h.get_marker(), fillstyle=fill).is_filled()
+                edge_width = float(h.get_markeredgewidth())
+                out["marker"] = {
+                    "shape": shape,
+                    "paints": [
+                        [
+                            to_hex(h.get_markerfacecolor()) if filled else NO_COLOR,
+                            to_hex(h.get_markeredgecolor()) if edge_width > 0 else NO_COLOR,
+                        ]
+                    ],
+                }
+            # 透明度也可能写在颜色里（`color=(r, g, b, .3)`）；设了 alpha 就以它为准
+            alpha = h.get_alpha()
+            if alpha is None:
+                alpha = mcolors.to_rgba(h.get_color())[3]
+        elif isinstance(h, PathCollection):
+            shape = _marker_shape_of_paths(h.get_paths())
+            if shape is None or shape["kind"] == "none":
+                return None
+            faces, edges = collection_face_rgba(h), collection_edge_rgba(h)
+            widths = np.atleast_1d(h.get_linewidth())
+            points = max(len(h.get_offsets()), len(h.get_paths()))
+            stroked = len(edges) > 0 and len(widths) > 0 and float(widths[0]) > 0
+            out["marker"] = {
+                "shape": shape,
+                "paints": _distinct_paints(faces, edges if stroked else (), points),
+            }
+            inks = np.asarray(faces if len(faces) else edges, dtype=float)[:points]
+            alpha = float(np.mean(inks[:, 3])) if len(inks) else None
+        elif isinstance(h, Patch):
+            stroked = float(h.get_linewidth()) > 0
+            out["patch"] = {
+                "face": to_hex(h.get_facecolor()),
+                "edge": to_hex(h.get_edgecolor()) if stroked else NO_COLOR,
+            }
+            # `get_*color()` 回的是并进 alpha 之后的 RGBA；填充图例的示意块只在这里带着透明度
+            inks = [c[3] for c in (h.get_facecolor(), h.get_edgecolor()) if c[3] > 0]
+            alpha = inks[0] if inks else None
+        else:
+            return None
+        if alpha is not None and 0 < round(float(alpha), 2) < 1:
+            out["alpha"] = round(float(alpha), 2)
+        return out
+    except Exception:  # noqa: BLE001 — 说不出就是「不知道」，不能让清单构建挂掉
+        return None
 
 
 def _marker_original(state: FigState, gid: str, prop: str, to_shape) -> dict | None:
@@ -6948,6 +7056,10 @@ def _measure_manifest(
         ident = state.identity.get(el["gid"])
         if ident is not None:
             entry["identity"] = ident
+        if el["role"] in ("line", "scatter"):
+            glyph = _glyph_fact(artist)
+            if glyph is not None:
+                entry["glyph"] = glyph
         # 同一逻辑系列的其它部件（线层 + 点层）：只写有别的部件时；改样式的方案靠它判断图内改不全
         if el["role"] in ("line", "scatter"):
             key = series_label_key(getattr(artist, "get_label", lambda: None)())
@@ -7000,7 +7112,10 @@ def _measure_manifest(
             entry["label"] = _relabel(el["label"], live_text)
             if info is not None:
                 entry["legend_entry"] = info
-                owner, _ = artist._mm_legend_entry  # noqa: SLF001
+                owner, entry_j = artist._mm_legend_entry  # noqa: SLF001
+                glyph = _glyph_fact(legend_entries(owner).handle_of(entry_j))
+                if glyph is not None:
+                    entry["glyph"] = glyph
                 if (parent := gid_by_artist_id.get(id(owner))) is not None:
                     entry["parent_gid"] = parent
                 # 图例示意与它代表的曲线 / 柱看得见的样式对不上（`legend-style-mismatch`）：只读事实，

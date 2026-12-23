@@ -6,7 +6,7 @@ import { engineLabel } from './roles/registry'
 import { CornerUpLeft, Eye, EyeOff, MoveDown, MoveUp, MoveVertical } from '@/components/ui/icons'
 import { ICON_SIZE } from '@/components/ui/Icon'
 import { t as translate } from '@/i18n'
-import type { Manifest, ManifestElement } from '@/lib/api'
+import type { GlyphFact, Manifest, ManifestElement } from '@/lib/api'
 import { legendEntryViews, type LegendEntryView } from '@/lib/legendModel'
 import { cn } from '@/lib/utils'
 import { clearLegendFontSize, setOverride, setOverrides, unhideElement } from '@/store/actions'
@@ -20,7 +20,7 @@ import { RowMenu } from '../ui/RowMenu'
 import { useRowMenu } from '../ui/useRowMenu'
 import { GroupHead } from './GroupHead'
 import { INSPECTOR_LABEL_W } from './layout'
-import { MarkerGlyph } from './controls/MarkerPicker'
+import { GLYPH_DASH, GlyphMark, hasStroke } from './GlyphMark'
 import { TypographyControls } from './controls/TypographyControls'
 import { FIGURE_TEXT_BATCH_PROPS, useFigureTypography } from './typographyAdapter'
 import { useElementWriter } from './elementWrite'
@@ -367,34 +367,66 @@ export function BindingBadge({ binding }: { binding: LegendEntryView['binding'] 
   return <Badge tone={binding === 'custom' ? 'accent' : 'warn'}>{lg(`badge.${key}`)}</Badge>
 }
 
-const DASH: Record<string, string | undefined> = {
-  '-': undefined,
-  '--': '6 3',
-  ':': '1.5 2.5',
-  '-.': '6 2.5 1.5 2.5',
+/** 引擎没说图上样子时（原生 R 图、老引擎、复合示意）按 `handle_*` 字段值拼一份 */
+function glyphOfFields(el: LegendEntryView['element']): GlyphFact {
+  const field = (prop: string) => el.editable.find((f) => f.prop === prop)
+  const color = String(field('handle_color')?.value ?? '#000000')
+  const style = field('handle_linestyle')
+  const marker = field('handle_marker')
+  const line = style && hasStroke(style.value)
+    ? { color, style: String(style.value), width: Number(field('handle_linewidth')?.value ?? 1.5) }
+    : undefined
+  const named = marker && String(marker.value) !== '' && hasStroke(marker.value)
+  return {
+    line,
+    marker: named
+      ? { shape: marker.marker_current ?? { kind: 'named', name: String(marker.value) }, paints: [[color, color]] }
+      : undefined,
+    patch: style || named ? undefined : { face: color, edge: 'none' },
+  }
 }
 
 /**
- * 示意线的小预览：读 manifest 的 `handle_*` 字段（override 优先），画一条
- * 24×12 的线 + 一个标记。它是**读 manifest 的投影**，不是第二份样式判断——
- * 引擎给什么就画什么，没有 handle_linestyle 的项（柱 / 散点）只画一个色块。
+ * 图例项此刻的样子：引擎说的图上事实，再叠上刚改、还没渲染回来的 `handle_*`。
+ * 渲染回来后字段值就是那个 override，叠加自然变成空操作。
+ */
+function pendingGlyph(panel: PanelObject, el: LegendEntryView['element']): GlyphFact {
+  const g: GlyphFact = el.glyph ? structuredClone(el.glyph) : glyphOfFields(el)
+  /** 这条属性刚被写成了别的值才返回它 */
+  const fresh = (prop: string): unknown => {
+    const ov = effectiveOverride(panel.overrides, el.gid, prop)
+    return ov && ov.value !== el.editable.find((f) => f.prop === prop)?.value ? ov.value : undefined
+  }
+  const was = el.editable.find((f) => f.prop === 'handle_color')?.value
+  const color = fresh('handle_color')
+  if (typeof color === 'string') {
+    if (g.line) g.line.color = color
+    if (g.patch) g.patch.face = color
+    // 与示意线同色的那几笔跟着换（引擎 `_line_set_color` 同一条规则）；空心、另设了颜色的不动
+    if (g.marker) {
+      g.marker.paints = g.marker.paints.map(([face, edge]) => [face === was || !g.line ? color : face, edge === was ? color : edge])
+    }
+  }
+  const now = String(color ?? was ?? '#000000')
+  const style = fresh('handle_linestyle')
+  const width = fresh('handle_linewidth')
+  if (style !== undefined) g.line = hasStroke(style) ? { color: now, width: 1.5, ...g.line, style: String(style) } : undefined
+  if (width !== undefined && g.line) g.line.width = Number(width)
+  const name = fresh('handle_marker')
+  if (name !== undefined) {
+    g.marker = hasStroke(name) && name !== ''
+      ? { paints: [[now, now]], ...g.marker, shape: { kind: 'named', name: String(name) } }
+      : undefined
+  }
+  return g
+}
+
+/**
+ * 示意线的小预览：24×12 的线 + 一个标记，照引擎说的图上样子画（`element.glyph`），不是第二份样式判断。
  */
 function HandleSwatch({ panel, entry }: { panel: PanelObject; entry: LegendEntryView }) {
   const el = entry.element
-  const read = (prop: string): unknown => {
-    const ov = effectiveOverride(panel.overrides, el.gid, prop)
-    if (ov) return ov.value
-    return el.editable.find((f) => f.prop === prop)?.value
-  }
-  const color = String(read('handle_color') ?? '#000000')
-  const ls = read('handle_linestyle')
-  const lw = Number(read('handle_linewidth') ?? 1.5)
-  const marker = String(read('handle_marker') ?? 'None')
-  // 没被改过时，图上那个标记的真实几何由引擎给：自定义 / 元组 / 路径标记名字画不出，照它画
-  const markerFact = effectiveOverride(panel.overrides, el.gid, 'handle_marker')
-    ? undefined
-    : el.editable.find((f) => f.prop === 'handle_marker')?.marker_current
-  const hasLine = el.editable.some((f) => f.prop === 'handle_linestyle')
+  const g = pendingGlyph(panel, el)
   return (
     <svg
       width={24}
@@ -402,34 +434,27 @@ function HandleSwatch({ panel, entry }: { panel: PanelObject; entry: LegendEntry
       viewBox="0 0 24 12"
       aria-hidden
       data-legend-swatch={el.gid}
+      opacity={g.alpha}
       className={cn('shrink-0', entry.hidden && 'opacity-40')}
     >
-      {hasLine ? (
-        <>
-          <line
-            x1={1}
-            y1={6}
-            x2={23}
-            y2={6}
-            stroke={color}
-            strokeWidth={Math.max(0.75, Math.min(4, lw))}
-            strokeDasharray={DASH[String(ls)]}
-          />
-          {/* 标记按它真实的形状画（与标记选择器同一份图形），不再一律画成圆点 */}
-          {marker !== 'None' && marker !== '' && (
-            <g transform="translate(6 0)" style={{ color }}>
-              <MarkerGlyph code={marker} fact={markerFact} />
-            </g>
-          )}
-        </>
-      ) : marker !== 'None' && marker !== '' ? (
-        // 散点那种只有标记、没有线的项：画它的标记，不画一块色条
-        <g transform="translate(6 0)" style={{ color }}>
-          <MarkerGlyph code={marker} fact={markerFact} fallback={<rect x={2} y={2} width={8} height={8} fill="currentColor" />} />
-        </g>
-      ) : (
-        <rect x={2} y={2} width={20} height={8} fill={color} stroke="none" />
+      {g.line && (
+        <line
+          x1={1}
+          y1={6}
+          x2={23}
+          y2={6}
+          stroke={g.line.color}
+          strokeWidth={Math.max(0.75, Math.min(4, g.line.width))}
+          strokeDasharray={GLYPH_DASH[g.line.style]}
+        />
       )}
+      {/* 点有几种颜色时画两颗，一颗说不出「不止一种颜色」 */}
+      {g.marker && (g.marker.paints.length > 1 ? [0, 12] : [6]).map((x, k) => (
+        <g key={x} transform={`translate(${x} 0)`}>
+          <GlyphMark marker={g.marker!} k={k} fallback={<rect x={2} y={2} width={8} height={8} fill={g.marker!.paints[k][0]} />} />
+        </g>
+      ))}
+      {g.patch && <rect x={2} y={2} width={20} height={8} fill={g.patch.face} stroke={g.patch.edge} />}
     </svg>
   )
 }
