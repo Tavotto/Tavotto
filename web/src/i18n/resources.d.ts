@@ -578,7 +578,7 @@ export default interface Resources {
       "update": "更新链接",
       "updateTitle": "用当前画面更新审阅链接「{{title}}」？",
       "uploadNote": "只上传画面，脚本和数据不出本机。拿到链接的人都能看到。",
-      "waiting": "等您确认"
+      "waiting": "等待你确认"
     },
     "dataChat": {
       "answerPlaceholder": "回答上面的问题；点「结束」回到改图",

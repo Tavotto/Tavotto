@@ -103,7 +103,7 @@ describe('改图助手的确认卡', () => {
       expect(el.textContent).toContain(text)
     }
     expect(q('[data-ai-confirm-preview]')).not.toBeNull()
-    expect(host.textContent).toContain('等您确认')
+    expect(host.textContent).toContain('等待你确认')
     expect(host.querySelector('.text-shimmer')).toBeNull()
     expect(answerAiConfirm).not.toHaveBeenCalled()
     await click('[data-ai-confirm-yes]')
@@ -126,7 +126,7 @@ describe('改图助手的确认卡', () => {
     expect(q('[data-ai-confirm="share"]')).not.toBeNull()
     expect(q('[data-ai-finished]')).toBeNull()
     expect(q('[data-ai-edit-steps]')).toBeNull()
-    expect(q('[data-ai-status]')!.textContent).toBe('等您确认')
+    expect(q('[data-ai-status]')!.textContent).toBe('等待你确认')
     expect(host.querySelector('.text-shimmer')).toBeNull()
   })
 

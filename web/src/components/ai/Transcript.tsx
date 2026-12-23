@@ -235,7 +235,7 @@ export function Turn({
   useTranslation('ai')
   const caps = useAiStore((s) => s.caps)
   const running = session.status === 'running'
-  // 正停在确认卡上：清单收起、状态行说「等您确认」且不扫光（没有东西在跑）
+  // 正停在确认卡上：清单收起、状态行说「等待你确认」且不扫光（没有东西在跑）
   const waiting = useAgentConfirmStore((s) => running && !!s.cards[session.id])
   // 「取工具」那一步是内部动作，不给看
   const groups = groupEntries(
