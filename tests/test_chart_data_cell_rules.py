@@ -71,6 +71,21 @@ def test_other_text_is_not_numeric():
     assert codes(parsed) == [("data_not_numeric", 2, 1)]
 
 
+@pytest.mark.parametrize(
+    ("table", "expected"),
+    [
+        ("x\ty\n1\t3\n\t\n2\t4", {"x": [1, "", 2], "y": [3, "", 4]}),
+        ("x\n1\n\n2", {"x": [1, "", 2]}),
+    ],
+)
+def test_empty_native_worksheet_rows_keep_their_positions(table, expected):
+    parsed = chartdata.parse_table(
+        table, sparse_columns=dict.fromkeys(expected, 3), trim_column_padding=True
+    )
+    assert not parsed["issues"]
+    assert parsed["columns"] == expected
+
+
 def test_grid_uses_the_same_rules():
     assert chartdata.parse_grid("1_000 2\n")["values"] == [[1000.0, 2.0]]
     assert chartdata.parse_grid("NaN\n")["issues"] == [

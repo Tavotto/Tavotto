@@ -487,13 +487,16 @@ def test_installed_wheel_runs_tavotto_mcp_over_clean_stdio_without_the_source_tr
     # 不带依赖装的 wheel 里导入不了，工具如实不出现
     # `tavotto_versions` 跟着 `bridge.versions_available()` 走（第 4 期）：它要 `versionhost` + 排版读写能力，
     # 缺任一个（wheel 里排版模块导入不了）就如实不出现
+    # `tavotto_project_journal` 同理跟着 `bridge.project_journal_available()` 走（第 6 期）：同样要排版读写能力
+    # `tavotto_data_prepare` 跟着 `bridge.data_prepare_available()` 走（第 7 期）：`engine/preparehost` 经 `fixtools`
+    # 落在 `packaging` 上（裸 venv 实测 `import tavotto.engine.preparehost` 报 No module named 'packaging'）
     # `tavotto_project` 跟着 `bridge.project_overview_available()` 走（第 9 期）：`engine/projectoverview` 经就绪度 / 排版读取
     # 导入到 `packaging` 等依赖，不带依赖装的 wheel 里导入不了时如实不出现
-    data_on, fix_on, convert_on, versions_on, project_on = subprocess.run(
+    data_on, fix_on, convert_on, versions_on, journal_on, prepare_on, project_on = subprocess.run(
         [
             str(py),
             "-c",
-            "from tavotto_mcp import bridge; print(bridge.data_figure_available(), bridge.fix_host_available(), bridge.convert_host_available(), bridge.versions_available(), bridge.project_overview_available())",
+            "from tavotto_mcp import bridge; print(bridge.data_figure_available(), bridge.fix_host_available(), bridge.convert_host_available(), bridge.versions_available(), bridge.project_journal_available(), bridge.data_prepare_available(), bridge.project_overview_available())",
         ],
         capture_output=True,
         text=True,
@@ -503,9 +506,8 @@ def test_installed_wheel_runs_tavotto_mcp_over_clean_stdio_without_the_source_tr
         check=True,
         timeout=120,
     ).stdout.split()
-    assert all(
-        v in ("True", "False") for v in (data_on, fix_on, convert_on, versions_on, project_on)
-    ), (data_on, fix_on, convert_on, versions_on, project_on)
+    flags = (data_on, fix_on, convert_on, versions_on, journal_on, prepare_on, project_on)
+    assert all(v in ("True", "False") for v in flags), flags
     expected = set(mcp_server.HANDLERS) - (
         set() if data_on == "True" else set(mcp_server.DATA_FIGURE_TOOLS)
     )
@@ -515,6 +517,10 @@ def test_installed_wheel_runs_tavotto_mcp_over_clean_stdio_without_the_source_tr
         expected.discard("tavotto_convert")
     if versions_on != "True":
         expected.discard("tavotto_versions")
+    if journal_on != "True":
+        expected.discard("tavotto_project_journal")
+    if prepare_on != "True":
+        expected.discard("tavotto_data_prepare")
     if project_on != "True":
         expected.discard("tavotto_project")
     assert {t["name"] for t in by_id[2]["result"]["tools"]} == expected

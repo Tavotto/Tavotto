@@ -17,17 +17,19 @@ import type { ExportRoute } from '@/lib/exportRoute'
 import type { FontCatalog } from '@/lib/fontCatalog'
 import type { Remedy } from '@/lib/fixRemedy'
 import type { FigureExecutionProof } from '@/lib/figureExecutionProof'
-import type { CanvasObject, ChartSourceRef, FigureDocument, FigureOrigin, FigureSnapshot, LayoutGroup, PanelChartState, PanelOverride, ProjectDocument, SourceFont, StyleTokens } from '@/types/document'
+import type { CanvasObject, ChartSourceRef, ColorKeyOwned, FigureDocument, FigureOrigin, FigureSnapshot, LayoutGroup, PanelChartState, PanelObject, PanelOverride, ProjectDocument, SourceFont, StyleTokens } from '@/types/document'
 import { SCHEMA_CURRENT } from '@/types/document'
 import type { PublicationProfile } from '@/lib/profile'
 import type { ManifestFrame } from '@/lib/figureFrame'
 import type { ComputedRenderFrame } from '@/lib/chartFrame'
+import type { ChartPresentation } from '@/lib/chartPresentation'
 import type { IdentityRename } from '@/lib/overrideIdentity'
 import type { PreviewMetadata } from '@/lib/previewBudget'
 import type { ScriptArgsSchema } from '@/lib/scriptArgsForm'
 import type { ThumbObject, ThumbPage } from '@/types/thumb'
 
 export interface PanelInfo {
+  imported_chart?: ImportedChart
   id: string
   name: string
   /**
@@ -1136,6 +1138,9 @@ export interface AgentCanvasDiff {
   layout_groups?: { before: LayoutGroup[] | null; after: LayoutGroup[] | null }
   /** 画布级样式变量也被 Agent 改了（`set_tokens`，ADR 0223 §五）：改前 / 改后（没有 = 缺省） */
   style_tokens?: { before: StyleTokens | null | undefined; after: StyleTokens | null | undefined }
+  /** 插件配色写色的登记（`colorKeys.owned` / 画布的 `paletteOwned`）改前改后 */
+  color_owned?: { before: ColorKeyOwned[]; after: ColorKeyOwned[] }
+  palette_owned?: { before: ColorKeyOwned[] | null; after: ColorKeyOwned[] | null }
 }
 
 export interface AgentAdditions {
@@ -2406,7 +2411,7 @@ export const deleteVersion = (docId: string, vid: string) =>
  * 409 + 磁盘现值，界面据此告诉用户「这条已经被改过」。**不传 = 放弃这条
  * 保证**，而放弃它的表现是「我改的东西不见了」且没有任何报错。
  */
-export type ProfileKind = 'style' | 'spec'
+export type ProfileKind = 'style' | 'spec' | 'brush'
 
 export interface ProfileRecord {
   id: string
@@ -3133,6 +3138,8 @@ export const CHART_PACKAGE_FORMAT = 'v4'
 
 export interface PackageResult {
   name: string
+  /** 包实际写入的文件夹（后端选定的导出文件夹）；旧后端没有这一项 */
+  dir?: string
   url: string
   assets: number
   missing: string[]
@@ -3149,12 +3156,22 @@ export const createPackage = (
   stem: string,
   doc: FigureDocument | ProjectDocument,
   settings: Record<string, unknown>,
-  opts?: { pj?: string | null; canvasId?: string; canvasIds?: readonly string[] },
+  opts?: {
+    pj?: string | null
+    canvasId?: string
+    canvasIds?: readonly string[]
+    includeOriginProjects?: boolean
+  },
 ) =>
   jsonFetch<PackageResult>('/api/package', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ stem, doc, settings, canvas_id: opts?.canvasId, canvas_ids: opts?.canvasIds }),
+    body: JSON.stringify({
+      stem, doc, settings,
+      canvas_id: opts?.canvasId,
+      canvas_ids: opts?.canvasIds,
+      include_origin_projects: opts?.includeOriginProjects,
+    }),
   }, opts?.pj)
 
 export interface PackageOpenResult {
@@ -3185,7 +3202,19 @@ export interface PackageOpenResult {
  * 后端按**内容**判类型、清洗文件名、同名同内容复用 / 异内容改名、不覆盖；`id` 与 `/api/panels` 的素材 id 同一个值。
  * `pj` = 发起那一刻的项目（切项目的窗口里文件绝不写进别的项目）。
  */
+export interface ImportedChart {
+  /** 自包含 SVG 通过冷重放后才有。/2 的框来自这次重放，呈现来自 v3 包。 */
+  computed_frame?: ComputedRenderFrame
+  presentation?: ChartPresentation
+  chart_source?: ChartSourceRef
+  origin_source?: PanelObject['originProject']
+  chart: PanelChartState
+  overrides: PanelOverride[]
+  omissions: string[]
+}
+
 export interface ImportedAsset {
+  imported_chart?: ImportedChart
   id: string
   name: string
   file: string
@@ -3197,10 +3226,15 @@ export interface ImportedAsset {
   bytes: number
 }
 
-export function importAsset(file: Blob, name: string, pj?: string | null): Promise<ImportedAsset> {
+export function importAsset(file: Blob | { originSha256: string }, name: string, pj?: string | null, page?: string, layer?: number): Promise<ImportedAsset> {
+  const params = new URLSearchParams({ name })
+  if (page) params.set('page', page)
+  if (layer) params.set('layer', String(layer))
+  const archived = 'originSha256' in file
+  if (archived) params.set('origin_sha256', file.originSha256)
   return jsonFetch<ImportedAsset>(
-    `/api/assets/import?name=${encodeURIComponent(name)}`,
-    { method: 'POST', headers: { 'Content-Type': 'application/octet-stream' }, body: file },
+    `/api/assets/import?${params}`,
+    { method: 'POST', headers: { 'Content-Type': 'application/octet-stream' }, body: archived ? undefined : file },
     pj,
   )
 }
@@ -3408,6 +3442,8 @@ export interface EditableField {
     | 'number_list'
     | 'gradient'
   value: unknown
+  /** Current layout units per stored data unit, e.g. columns sharing a category. */
+  display_scale?: number
   min?: number
   max?: number
   step?: number
@@ -3639,6 +3675,10 @@ export interface LegendCoverFact {
   handles?: [number, number, number, number][]
 }
 
+export type TextCoordinateScale = 'linear' | 'log' | 'logit'
+  | { linthresh: number; logstep: number; positive_only?: true }
+  | { low: number; high: number; gap: number }
+
 export interface ManifestElement {
   gid: string
   role: string
@@ -3748,6 +3788,8 @@ export interface ManifestElement {
    * 消费者只有 `lib/interference.ts` 的 `legendCoverRects`。
    */
   legend_cover?: LegendCoverFact
+  /** 源系列被隐藏时，未收起图例行的宽、高，按画布分数计。 */
+  legend_full_size?: [number, number]
   /** 该 axes 其实是色条轴；属性页应改用它的色条元素 */
   is_colorbar?: boolean
   colorbar_gid?: string
@@ -3847,6 +3889,13 @@ export interface ManifestElement {
    */
   anchor?: [number, number]
   drag_prop?: string
+  /** Data limits followed by their displayed text-anchor fractions, in the measured output frame. */
+  data_coordinates?: {
+    x: [number, number, number, number]
+    y: [number, number, number, number]
+    xscale: TextCoordinateScale
+    yscale: TextCoordinateScale
+  }
   /**
    * 图内箭头的两个端点 [尾, 头]（figure 分数、y 向下）：脚本 add_patch 的独立
    * FancyArrowPatch，以及纯箭头注释 `annotate("", xy=…, xytext=…)`（引擎改的是注释的
@@ -4022,6 +4071,10 @@ export interface FigureRelations {
 }
 
 export interface Manifest {
+  /** 已应用且仍有目标的修改，没有独立元素行的 gid（例如隐藏了文字的刻度组）。 */
+  unlisted_override_gids?: string[]
+  /** Immutable source order, by axis, with inseparable group members sharing a position. */
+  series_orders?: string[][][]
   stem: string
   size_mm: [number, number]
   elements: ManifestElement[]
@@ -5113,7 +5166,8 @@ export interface ChangePlanAnswer {
   lead: string
   main?:
     | { kind: 'checks'; items: { label: string; value: string; status?: 'ok' | 'warn' | 'fail'; hint?: string; gid?: string }[] }
-    | { kind: 'options'; items: { title: string; detail: string; say: string; recommended?: boolean; gid?: string }[] }
+    /** `look`（第三期）：方案左侧的小示意（`answerSketches.tsx` 的 `AnswerLook`）；要么每个方案都有、要么都没有 */
+    | { kind: 'options'; items: { title: string; detail: string; say: string; recommended?: boolean; gid?: string; look?: ChangePlanAnswerLook }[] }
     | { kind: 'palettes'; series: number; items: { id: string; name: string; colors: string[]; why: string; recommended?: boolean }[] }
     /** 第二期色带（ADR 0245，单独开关）：只给色图名，色标前端从 cmap 白名单离线表取 */
     | { kind: 'colormaps'; items: { id: string; family: 'sequential' | 'diverging'; why: string; recommended?: boolean }[] }
@@ -5121,10 +5175,48 @@ export interface ChangePlanAnswer {
     /** 第二期可调数值：建议值可在步进框里再调，旁边是真实大小的样字 / 线 */
     | { kind: 'tune'; items: ChangePlanAnswerTune[]; say: string }
     | { kind: 'text'; text: string }
+    /** 第三期（ADR 0245 第七节）：下面三种的数据都是后端 `answerfacts` 算的，模型只挑了种类 */
+    | ({ kind: 'vision' } & ChangePlanAnswerVision)
+    | ({ kind: 'fit'; target: 'single' | 'double' } & ChangePlanAnswerFit)
+    | ({ kind: 'journals' } & ChangePlanAnswerJournals)
+    | { kind: 'steps'; items: { text: string; done?: boolean }[] }
   next?: { label: string; say: string }[]
   note?: string
   /** 第二期示意图：概念题解释下面的预画示意（`answerSketches.tsx`） */
   sketch?: 'sd-sem' | 'linear-log'
+}
+
+export type ChangePlanAnswerLook =
+  | 'sig-bracket'
+  | 'sig-stars'
+  | 'sig-p'
+  | 'legend-inside'
+  | 'legend-outside'
+  | 'legend-top'
+  | 'err-bar'
+  | 'err-band'
+  | 'err-points'
+
+/** 色觉对照：各系列在四种色觉下的色值；`pairs` = 几乎分不开的两两组合（下标指 `series`） */
+export interface ChangePlanAnswerVision {
+  series: { name: string; color: string }[]
+  rows: { mode: 'normal' | 'deutan' | 'protan' | 'gray'; colors: string[]; pairs: [number, number][] }[]
+}
+
+/** 印刷尺寸：图宽与规范栏宽；`font_pt` = 图里最小的字（各栏里是缩放后的） */
+export interface ChangePlanAnswerFit {
+  width_mm: number
+  columns: { id: 'single' | 'double'; mm: number; scale: number; font_pt?: number }[]
+  font_pt?: number
+  limit_pt?: number
+  journal?: string
+}
+
+/** 期刊对照：值取期刊规范库；`null` = 没规定 */
+export interface ChangePlanAnswerJournals {
+  journals: { id: string; label: string }[]
+  rows: { id: 'single_mm' | 'double_mm' | 'min_font_pt' | 'fonts' | 'min_dpi'; values: (number | string | null)[]; differs: boolean }[]
+  rev: number
 }
 
 export interface ChangePlanAnswerTune {
@@ -6818,6 +6910,8 @@ export interface AiHistoryEntry {
   prompt: string
   diff: string
   changed: boolean
+  /** 这一轮写过排版文件（脚本可以没动）；老后端没有 */
+  layout_written?: boolean
   status: string
   error: string | null
   started_ms: number
@@ -7052,6 +7146,8 @@ export interface AiTaskSummary {
    * 还没有 = read；`round` = 1 + 已自动修正的次数。只有进行中的转换会话有；老后端没有
    */
   stage?: { step: 'read' | 'write' | 'verify'; round: number } | null
+  /** 这一轮助手写过项目里的排版文件（脚本可以一行没动）；没有写过时没有这个键 */
+  layout_written?: boolean
   /** 收尾时：自动修正了几轮（0 = 一次就过了检查）；老后端没有 */
   corrections?: number
   /** 收尾时的跟进建议（后端闭集；老后端 / 没有可建议的时候没有这个字段）。只在改图任务成功时才可能有 */
@@ -12007,6 +12103,10 @@ export const fetchLicenseAccount = () => jsonFetch<LicenseAccount>('/api/license
  */
 export interface LicenseUsage {
   agent_used: number | null
+  /** 这是哪段时间的额度：`refill` = `at` 起补充（带 `front_days` = 前这么多天的已一次发放，之后按天补），`daily` = 已在每日补充，`until` = 不再补充、可用到 `at`。UTC 秒；老服务端没有 */
+  period?: { kind: 'refill'; at: number; front_days?: number } | { kind: 'until'; at: number } | { kind: 'daily' }
+  /** 今日上限已到时才有：恢复时刻，UTC 秒 */
+  day_reset_at?: number
 }
 export const fetchLicenseUsage = () => jsonFetch<LicenseUsage>('/api/license/usage')
 
@@ -12040,7 +12140,7 @@ export type AiPrepareStepCode = 'reading' | 'writing' | 'running' | 'checking'
 export type AiPrepareTranscriptItem =
   | { kind: 'user'; round: number; text: string; default: boolean }
   | { kind: 'step'; round: number; code: AiPrepareStepCode; ok: boolean; n: number }
-  | { kind: 'ai'; round: number; text: string; role: 'note' | 'question' | 'summary'; /** 选择题：2–4 个短语；没有 = 开放题 */ options?: string[] }
+  | { kind: 'ai'; round: number; text: string; role: 'note' | 'question' | 'summary'; /** 选择题：2–4 个短语；没有 = 开放题 */ options?: string[]; /** 一次问几件事：「先问清」表单（ADR 0245 第三期） */ fields?: ChangePlanAnswerField[] }
   /** `connection`：登录失败（`auth`）且知道是哪一个连接时，它的显示名 */
   | { kind: 'end'; round: number; ok: boolean; reason: string; connection?: string }
 export interface AiPrepareTranscript {
@@ -12077,7 +12177,7 @@ export interface AiDataChatAvailability {
 
 export type AiDataChatItem =
   | { kind: 'user'; text: string }
-  | { kind: 'ai'; text: string; options: string[] }
+  | { kind: 'ai'; text: string; options: string[]; /** 一次问几件事：「先问清」表单（ADR 0245 第三期） */ fields?: ChangePlanAnswerField[] }
   | { kind: 'handoff'; file: { path: string; sheet: string | null }; picks: Record<string, string | string[]> }
 
 export interface AiDataChatHandoff {

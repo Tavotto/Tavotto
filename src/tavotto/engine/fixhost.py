@@ -33,6 +33,8 @@ from pathlib import Path
 from . import envfilelock, fixsession, fixtools, prepsession
 from .fixtools.base import HOST_WITHHELD, offered
 
+#: 宿主修复会话不接的 R 源后缀（小写比较）
+R_SOURCE_SUFFIXES = frozenset({".r", ".rmd", ".rnw"})
 #: 预览（两步确认的第一步）最多留几份、留多久：宿主在等用户回话，久了作废重新预览
 MAX_PREVIEWS = 16
 PREVIEW_TTL = 1800.0
@@ -231,6 +233,9 @@ def start(
     script_path = _script_in_project(root, script)
     if script_path is None:
         raise fixsession.FixError("fix_script_outside_project", 400)
+    if script_path.suffix.lower() in R_SOURCE_SUFFIXES:
+        # R 源不能进 Python 修复会话（那套工具会把它当 Python 试跑、装 pip 包）
+        raise fixsession.FixError("fix_r_unsupported", 400)
     cur = fixsession.SESSIONS.active()
     if cur is not None and cur.host:
         # 上一次宿主修复没收尾（宿主放弃了它）：本进程只有一个宿主在驱动，新的取代旧的，别让旧的占着单槽

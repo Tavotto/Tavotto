@@ -259,12 +259,13 @@ export function useContactStatusNode() {
   if (phase === 'failed' && s.failure) {
     const wait = s.failure.retryable ? retryText(s.failure.retryAfter) : null
     return (
-      <Notice tone="danger" title={cs('failedTitle')} data-contact-status="failed">
-        <span className="flex flex-col gap-1.5">
-          <span data-contact-failure={s.failure.code}>
-            {failureText(s.failure)} {wait}
-          </span>
-          {/* 没有邮件协议链接、也不唤起邮件程序：只给「复制内容 / 复制地址」，由用户自己决定怎么发 */}
+      <Notice
+        tone="danger"
+        title={cs('failedTitle')}
+        data-contact-status="failed"
+        stacked
+        // 没有邮件协议链接、也不唤起邮件程序：只给「复制内容 / 复制地址」，由用户自己决定怎么发
+        action={
           <span className="flex flex-wrap items-center gap-1.5" data-contact-fallback>
             <CopyAction
               text={() => (s.journalTip ? journalTipText(s.journalTip, draft, (k) => translate(`journalTip.${k}`, { ns: 'dialogs' })) : draftText(draft))}
@@ -273,6 +274,10 @@ export function useContactStatusNode() {
             />
             <CopyAction text={recipient} label={cs('copyAddress')} toastKey="addressCopied" toastValues={{ address: recipient }} />
           </span>
+        }
+      >
+        <span data-contact-failure={s.failure.code}>
+          {failureText(s.failure)} {wait}
         </span>
       </Notice>
     )

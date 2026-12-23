@@ -168,6 +168,16 @@ def test_start_refuses_scripts_that_are_not_inside_the_project(project, script):
     assert not fixhost._SCOPES
 
 
+@pytest.mark.parametrize("name", ["plot.R", "plot.r", "notes.Rmd", "page.Rnw"])
+def test_start_refuses_r_sources_instead_of_opening_a_python_repair_session(project, name):
+    (project / name).write_text("x <- 1\n", encoding="utf-8")
+    res = _call("tavotto_fix", {"mode": "start", "project_path": str(project), "script": name})
+    assert _code(res) == "fix_r_unsupported"
+    step = _body(res)["next"]
+    assert step["action"] == "ask_user" and "用 R 运行" in step["question"]
+    assert not fixhost._SCOPES and fixsession.SESSIONS.active() is None
+
+
 def test_bad_mode_and_missing_ids_are_refused(project):
     assert _code(_call("tavotto_fix", {"mode": "nope"})) == "bad_arguments"
     assert _code(_call("tavotto_fix", {"mode": "tool", "tool": "read_file"})) == "bad_arguments"

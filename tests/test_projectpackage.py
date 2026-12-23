@@ -344,3 +344,20 @@ def test_missing_layout_and_bad_canvas_report_stable_codes(project):
         )
     )
     assert missing["code"] == "layout_not_found"
+
+
+@pytest.mark.parametrize("escape", ["../secret.png", "absolute"])
+def test_asset_outside_project_is_never_packed(project, escape):
+    secret = project.parent / "secret.png"
+    secret.write_bytes(b"\x89PNG-secret")
+    file_id = str(secret) if escape == "absolute" else escape
+    doc_path = project / "tavottofile" / "main.json"
+    doc = json.loads(doc_path.read_text(encoding="utf-8"))
+    doc["canvases"][0]["objects"] = [_panel("P1", file_id)]
+    doc_path.write_text(json.dumps(doc), encoding="utf-8")
+
+    with zipfile.ZipFile(_confirm(project, _package(project))["path"]) as archive:
+        manifest = json.loads(archive.read("package_manifest.json"))
+        payloads = [archive.read(name) for name in archive.namelist()]
+    assert manifest["missing_at_pack_time"] == [file_id]
+    assert secret.read_bytes() not in payloads

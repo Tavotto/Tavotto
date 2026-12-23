@@ -9,6 +9,7 @@
 
 # ruff: noqa: F811  — 夹具从别的测试模块导入后在用例形参里同名使用（pytest 的写法）
 import json
+import os
 import subprocess
 import sys
 from pathlib import Path
@@ -17,7 +18,15 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "codex-plugin" / "mcp"))
 
-from tavotto.engine import layoutdir, projectoverview, readiness, registry  # noqa: E402
+from tavotto.engine import (  # noqa: E402
+    foreignoutputs,
+    foreignsource,
+    layoutdir,
+    projectoverview,
+    readiness,
+    registry,
+    scanbudget,
+)
 from tavotto_mcp import bridge, server  # noqa: E402
 from test_mcp_server import _body, _call, _clean_sessions  # noqa: E402, F401
 
@@ -190,6 +199,61 @@ def test_an_oversized_project_is_listed_without_guessing(project, monkeypatch):
     out = projectoverview.overview(project)
     assert out["scan_incomplete"] == ["script_limit"]
     assert {r["status"] for r in out["figures"]} == {"unknown"}
+    assert out["scripts_without_output"] == []
+    assert out["analysis_skipped"] and out["source_scripts_incomplete"]
+
+
+def test_an_oversized_project_never_searches_foreign_sources(project, monkeypatch):
+    monkeypatch.setattr(projectoverview, "SCAN_MAX_ASSETS", 1)
+
+    def refuse(*_a, **_kw):
+        raise AssertionError("超限后不许再遍历 / 读 R、MATLAB 脚本")
+
+    monkeypatch.setattr(foreignoutputs, "output_map", refuse)
+    monkeypatch.setattr(foreignsource, "sibling_of", refuse)
+    out = projectoverview.overview(project)
+    assert "asset_limit" in out["scan_incomplete"] and out["source_scripts_incomplete"]
+
+
+def test_foreign_sources_are_grouped_only_when_the_search_completes(project, monkeypatch):
+    (project / "plot.R").write_text('library(ggplot2)\nggsave("scheme.png")\n', encoding="utf-8")
+    out = projectoverview.overview(project)
+    assert _by_file(out)["scheme.png"]["script"] == "plot.R"
+    assert "source_scripts_incomplete" not in out and "scan_incomplete" not in out
+
+    limits = scanbudget.Limits
+
+    def tight(**kw):
+        return limits(max_source_bytes=1, **kw)
+
+    monkeypatch.setattr(scanbudget, "Limits", tight)
+    out = projectoverview.overview(project)
+    assert out["source_scripts_incomplete"] is True and "scan_incomplete" not in out
+
+
+def test_a_figure_below_the_depth_limit_is_not_an_empty_project(tmp_path):
+    root = tmp_path / "deep"
+    deep = root.joinpath(*["d"] * (scanbudget.MAX_ASSET_DEPTH + 1))
+    deep.mkdir(parents=True)
+    (deep / "Fig.pdf").write_bytes(b"x")
+    out = projectoverview.overview(root)
+    assert out["figures_total"] == 0 and out["scan_incomplete"] == ["depth_limit"]
+    assert "analysis_skipped" not in out
+    assert "项目里有 0 张图" not in "\n".join(server._project_lines(out))
+
+
+@pytest.mark.skipif(
+    sys.platform == "win32" or getattr(os, "geteuid", lambda: 1)() == 0,
+    reason="靠 chmod 造读不动的目录",
+)
+def test_an_unreadable_directory_is_reported(project):
+    locked = project / "sub"
+    locked.chmod(0)
+    try:
+        out = projectoverview.overview(project)
+    finally:
+        locked.chmod(0o755)
+    assert out["scan_incomplete"] == ["unreadable_dir"]
     assert out["scripts_without_output"] == []
 
 

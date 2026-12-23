@@ -240,15 +240,6 @@ def test_review_block_has_the_reference_variant_only_when_asked():
     assert "没有改后画布的截图" in only
 
 
-def test_uses_pro_parts_and_delivery_edition():
-    assert dr.uses_pro_parts([{"op": "add", "items": [{"kind": "glyph", "name": "m"}]}]) is True
-    assert dr.uses_pro_parts([ADD1]) is False
-    free = dr.delivery(OUTLINE, COVERAGE, [ADD1], licensed=False)
-    assert free["edition"]["used_pro_parts"] is False and free["edition"]["licensed"] is False
-    pro = dr.delivery(OUTLINE, COVERAGE, [{"op": "add", "items": [{"recipe": {}}]}], licensed=True)
-    assert pro["edition"]["used_pro_parts"] is True
-
-
 def test_validate_ops_keeps_a_valid_outline_and_drops_a_broken_one_quietly():
     c = _canvas()
     ok = vp.validate_ops(
@@ -292,12 +283,8 @@ GLYPH_ADD = {
 ALL_DONE = [{"part": "膜", "status": "replicated"}, {"part": "受体", "status": "replicated"}]
 
 
-def test_a_dropped_op_in_the_review_round_voids_the_models_coverage(rig, monkeypatch):
-    from tavotto.engine import license as engine_license
-
-    monkeypatch.setattr(
-        engine_license, "has", lambda feature: False
-    )  # 未授权：glyph 那条会被丢进 unhandled（pro_required）
+def test_a_dropped_op_in_the_review_round_voids_the_models_coverage(rig):
+    # 撤掉的图元条目会被丢进 unhandled（bad_item）
     _m, client, _tmp, use = rig
     # A：过滤后与第一版相同——不是「模型确认没变」，不能带回它的逐项交代
     use(FIRST, {"ops": [ADD1, GLYPH_ADD], "coverage": ALL_DONE, "unhandled": []})
@@ -306,13 +293,13 @@ def test_a_dropped_op_in_the_review_round_voids_the_models_coverage(rig, monkeyp
     assert a["reference"]["coverage_verified"] is False
     assert a["reference"]["replicated"] == 0 and "都画出来了" not in a["reference"]["honesty_note"]
     assert (
-        any(u.get("code") == "pro_required" for u in a["unhandled"]) is False
+        any(u.get("code") == "bad_item" for u in a["unhandled"]) is False
     )  # 用的是第一版，第一版没有这条
     # B：部分修订（留下的那条与第一版不同）——同样不采信它说「全都复刻了」
     use(FIRST, {"ops": [ADD2, GLYPH_ADD], "coverage": ALL_DONE, "unhandled": []})
     b = _post(client)["plan"]
     assert b["reference"]["coverage_verified"] is False and b["reference"]["replicated"] == 0
-    assert any(u.get("code") == "pro_required" for u in b["unhandled"])
+    assert any(u.get("code") == "bad_item" for u in b["unhandled"])
 
 
 def test_the_models_own_unhandled_reasons_are_not_dropped_ops(rig):
@@ -359,10 +346,7 @@ def test_run_voids_coverage_when_fewer_ops_came_back_than_were_proposed_even_wit
         reference_sent_first=True,
     )
     assert "coverage" not in out  # 不采信：交付说明走保守口径
-    assert (
-        dr.delivery(OUTLINE, out.get("coverage"), out["ops"], licensed=False)["coverage_verified"]
-        is False
-    )
+    assert dr.delivery(OUTLINE, out.get("coverage"))["coverage_verified"] is False
 
     # 反证的另一面：条数对得上、也没有码，才采信
     class Whole(Dropping):

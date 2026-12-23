@@ -72,7 +72,7 @@ export function DataAiChoice({ choice }: { choice: AiDataUnderstandingChoice }) 
     try {
       await useDataFigureStore.getState().setUnderstandingChoice(v === 'auto' ? { mode: 'auto' } : v === 'off' ? { mode: 'off' } : { mode: 'connection', connection: v.slice(CONN.length) })
     } catch (e) {
-      if (mine === seq.current) useUiStore.getState().setStatus(e instanceof ApiError ? backendErrorMsg(e) : msg('dataFigureV2.aiChoice.unavailable', undefined, 'ai'), 'info')
+      if (mine === seq.current) useUiStore.getState().setStatus(e instanceof ApiError ? backendErrorMsg(e) : msg('dataFigureV2.aiChoice.unavailable', undefined, 'ai'), 'error')
     } finally {
       if (mine === seq.current) setPending(null)
     }
@@ -92,7 +92,7 @@ export function DataAiChoice({ choice }: { choice: AiDataUnderstandingChoice }) 
       if (mine === prepareSeq.current) usePrepareStore.getState().syncSwitch(next)
     } catch (e) {
       if (mine === prepareSeq.current) {
-        useUiStore.getState().setStatus(e instanceof ApiError ? backendErrorMsg(e) : msg('dataFigureV2.aiChoice.unavailable', undefined, 'ai'), 'info')
+        useUiStore.getState().setStatus(e instanceof ApiError ? backendErrorMsg(e) : msg('dataFigureV2.aiChoice.unavailable', undefined, 'ai'), 'error')
         // 以后端此刻的值为准：与点之前不同（连点时前一次其实写成功了）才同步，没变就什么都不动（不清会话）
         await useDataFigureStore.getState().refreshUnderstandingChoice()
         const now = useDataFigureStore.getState().understandingChoice?.prepare

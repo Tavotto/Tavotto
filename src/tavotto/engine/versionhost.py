@@ -81,6 +81,7 @@ CANVAS_VERSION_KEYS = (
     "framePadTight",
     "quickLayout",
     "colorKeys",
+    "paletteOwned",
     "styleTokens",
 )
 

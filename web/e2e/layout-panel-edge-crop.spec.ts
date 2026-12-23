@@ -1,4 +1,4 @@
-import { addSecondFigure, expect, test } from './fixtures'
+import { addSecondFigure, expect, test, waitForEdgeResize } from './fixtures'
 import type { Page } from '@playwright/test'
 
 /**
@@ -20,6 +20,7 @@ async function toLayout(page: Page, baseURL: string) {
   const first = page.locator('[data-object-id]').first()
   await first.click()
   await expect(page.locator('[data-handle="se"]')).toHaveCount(1)
+  await waitForEdgeResize(page)
   return first
 }
 

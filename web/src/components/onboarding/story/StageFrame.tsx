@@ -213,7 +213,9 @@ export function StageFrame({
   useLayoutEffect(() => {
     if (!cam) return
     if (!groupChanged) {
-      if (swap === 'none') shownVw.current = cam.vw
+      // 舞台还没报 ready 时不记「已显示的视口宽」：用户可能已经从出图站走到精修站，舞台才第一次就绪——
+      // 那一刻按换组处理（遮到这一刻落定或 `SWAP_MAX_MS`），不把刚就绪、还没摆好的半成品当场露出
+      if (swap === 'none' && (ready || shownVw.current == null)) shownVw.current = cam.vw
       return
     }
     // 上一次换组留下的计时（尤其是 `SWAP_MAX_MS` 的兜底露出）先清掉：出图站刚换进来就点「继续」时，上一次的兜底会在这一次的「等落定」

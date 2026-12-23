@@ -27,6 +27,9 @@ def cases():
         CleanTmp=True,
         CleanBad=True,
         CleanLast=True,
+        KeepCredential=True,
+        LoginLimit=True,
+        RedeemOnce=True,
     )
     inv = "NoPrematureNavigation SameLaunch Bound NoFailedChild NoLeftovers Authenticated Classified NoExchangeOnSplash"
     for tag, change, result in [
@@ -50,6 +53,11 @@ def cases():
             "Feedback",
         ),
         ("uncommitted-advice", dict(Mode='"html-stall"'), "pass"),
+        ("login-drop", dict(Mode='"login-drop"'), "pass"),
+        ("login-dead", dict(Mode='"login-dead"'), "pass"),
+        ("forget-credential", dict(Mode='"login-drop"', KeepCredential=False), "HealthyStarts"),
+        ("endless-login", dict(Mode='"login-dead"', LoginLimit=False), "Bound"),
+        ("redeem-twice", dict(RedeemOnce=False), "Bound"),
     ]:
         yield (
             "DesktopHandshake",
@@ -1011,6 +1019,81 @@ def cases():
         ("no-timeout", dict(Deadline=False), "Settles"),
     ]:
         yield "SoakQualification", tag, base | change, inv, "Settles", result
+
+    base = dict(
+        CheckDocument=True,
+        CheckCancel=True,
+        AskAgain=True,
+        RecheckFigure=True,
+        WaitRelease=True,
+        Deadline=True,
+    )
+    inv = "OwnDocument NoWriteAfterCancel ExactBasis OwnTransaction OncePerClick FailsOnlyForCause"
+    for tag, change, result in [
+        ("candidate", {}, "pass"),
+        ("any-document", dict(CheckDocument=False), "OwnDocument"),
+        ("write-after-esc", dict(CheckCancel=False), "NoWriteAfterCancel"),
+        ("ask-once", dict(AskAgain=False), "FailsOnlyForCause"),
+        ("old-figure", dict(RecheckFigure=False), "ExactBasis"),
+        ("write-in-drag", dict(WaitRelease=False), "OwnTransaction"),
+        ("no-deadline", dict(Deadline=False), "Settles"),
+    ]:
+        yield "StyleBrush", tag, base | change, inv, "Settles", result
+    yield "StyleBrush", "fit-reached", base, "NeverFits", "Settles", "NeverFits"
+
+    base = dict(
+        Crashes=2,
+        Tag='"process"',
+        OwnPending=True,
+        FailOld=True,
+        Reopen=True,
+        Draws=True,
+        Closes=True,
+    )
+    inv = "OwnFigure OwnClose LiveProcess DistinctIds"
+    for tag, change, result in [
+        ("candidate", {}, "pass"),
+        ("no-exit", dict(Crashes=0), "pass"),
+        ("sequence-only-draw", dict(Tag='"none"', Closes=False), "OwnFigure"),
+        ("sequence-only-close", dict(Tag='"none"', Draws=False), "OwnClose"),
+        ("reused-pid", dict(Tag='"pid"', Closes=False), "OwnFigure"),
+        ("clear-all-pending", dict(OwnPending=False), "LiveProcess"),
+        ("ignore-old-reader", dict(FailOld=False), "Recovers Answered"),
+        ("refuse-stale", dict(Reopen=False), "Recovers"),
+    ]:
+        yield "SupervisorEpoch", tag, base | change, inv, "Recovers Answered", result
+
+    base = dict(
+        Edits=2,
+        RefuseUnknown=True,
+        SealFirst=True,
+        BackupFirst=True,
+        Recheck=True,
+        Rollback=True,
+        CheckRestore=True,
+        FailClosed=True,
+        OwnIdentity=True,
+        SplitReplace=False,
+        SplitRestore=False,
+    )
+    inv = "ExternalKept OriginalKept HonestFailure OwnReceipt Normal"
+    for tag, change, result in [
+        ("candidate", {}, "pass"),
+        ("no-editor", dict(Edits=0), "pass"),
+        ("publish-unknown", dict(RefuseUnknown=False), "OwnReceipt"),
+        ("unknown-equals-unknown", dict(RefuseUnknown=False, FailClosed=False), "ExternalKept"),
+        ("measure-after-replace", dict(SealFirst=False), "ExternalKept"),
+        ("restore-without-check", dict(CheckRestore=False), "ExternalKept"),
+        ("replace-without-recheck", dict(Recheck=False), "ExternalKept"),
+        ("backup-one-at-a-time", dict(BackupFirst=False), "HonestFailure"),
+        ("no-rollback", dict(Rollback=False), "HonestFailure"),
+        ("adopt-external-receipt", dict(OwnIdentity=False), "OwnReceipt"),
+        ("edit-between-check-and-replace", dict(SplitReplace=True), "ExternalKept"),
+        ("edit-between-check-and-restore", dict(SplitRestore=True), "ExternalKept"),
+    ]:
+        # Other promises break first there and would hide the unsafe restore.
+        checks = "ExternalKept" if tag == "unknown-equals-unknown" else inv
+        yield "WriteBack", tag, base | change, checks, "Settles", result
 
 
 def validate_plan(plan):

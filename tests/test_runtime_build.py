@@ -11,12 +11,14 @@ macos-x86_64）。分层的意义只有一条：一个平台的 wheel 绝不能�
 """
 
 import ast
+import base64
 import json
 import os
 import re
 import shutil
 import subprocess
 import sys
+import xml.etree.ElementTree as ET
 from pathlib import Path
 from textwrap import dedent
 
@@ -1266,6 +1268,24 @@ def test_spec_ships_every_module_the_worker_imports():
     assert not missing, f"packaging/tavotto.spec 漏了 worker 要用的模块: {missing}"
 
 
+def test_fixed_chart_worker_ships_its_plot_specific_package_imports():
+    # Each axis or series kind can import additional helpers only when actually drawn.
+    sources = {Path(path) for path, _ in _engine_source_datas(include_chart=True)}
+    engine = REPO / "src/tavotto/engine"
+    required = set()
+    for path in sources:
+        if path.parent != engine or not (path.stem.startswith("chart") or path.stem == "svgchart"):
+            continue
+        for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
+            if not isinstance(node, ast.ImportFrom):
+                continue
+            if node.module == "tavotto.engine" or (node.level == 1 and not node.module):
+                required.update(engine / (alias.name + ".py") for alias in node.names)
+            elif node.level == 1 or (node.module or "").startswith("tavotto.engine."):
+                required.add(engine / (node.module.rsplit(".", 1)[-1] + ".py"))
+    assert required <= sources, sorted(str(p.relative_to(REPO)) for p in required - sources)
+
+
 @pytest.fixture(scope="module")
 def _scientific_interpreter():
     from support.bridgekit import USER_PYTHON
@@ -1423,9 +1443,18 @@ def test_packaged_engine_sources_execute_without_checkout_fallback(
         assert facts["owner_thread"] == facts["main_thread"]
 
 
-@pytest.mark.parametrize("omit_source", [None, "engine/chartwire.py", "__init__.py"])
+@pytest.mark.parametrize(
+    "case, omit_source",
+    [
+        ("computed", None),
+        ("missing-wire", "engine/chartwire.py"),
+        ("missing-fields", "engine/chartfields.py"),
+        ("missing-package", "__init__.py"),
+        ("origin-dual-x", None),
+    ],
+)
 def test_packaged_fixed_chart_renders_from_spec_sources(
-    tmp_path, _scientific_interpreter, omit_source
+    tmp_path, _scientific_interpreter, case, omit_source
 ):
     """chart 子进程是**另一个真解释器**按路径读 spec 的 datas，不是 PYZ。
 
@@ -1438,7 +1467,7 @@ def test_packaged_fixed_chart_renders_from_spec_sources(
     `tavotto/__init__.py` 都没进包。源码模式一切正常，所以只有真起一个外部解释器、
     真按 datas 铺树才抓得到。
 
-    `omit_source` 是反证侧：删掉 chartwire / 包骨架之后必须真红，且错误里点到它。
+    `omit_source` 是反证侧：删掉 chartwire / chartfields / 包骨架之后必须真红，且错误里点到它。
     """
     from tavotto.engine import chartprofile
     from test_chart_native import setup_chart
@@ -1462,6 +1491,26 @@ def test_packaged_fixed_chart_renders_from_spec_sources(
             "render_profile": chartprofile.COMPLETE_PROFILE,
         },
     }
+    if case.startswith("origin-"):
+        from tavotto import app, svgscene
+        from tavotto.engine import originchart
+
+        fixture = {
+            "origin-dual-x": "YSharedDoubleX",
+        }[case]
+        raw = (REPO / "tests/fixtures/origin/originlab" / (fixture + ".opju")).read_bytes()
+        source, chart, patches, _ = originchart.import_page(raw, model["engine"])
+        if case == "origin-dual-x":
+            # A scripted caption loads the native text parser inside the external worker.
+            chart["model"]["texts"][0]["text"] = r"X\-(2)"
+            patches = [*patches, dict(gid="fig.texts_0", prop="text", value=r"X$_{3}$")]
+        request["payload"].update(
+            model=chart["model"],
+            frame=app._chart_source_frame(source, svgscene.scene_inventory(source)),
+            render_profile=chartprofile.NATIVE_PROFILE,
+            patches=patches,
+            legend=chart["binding"].get("legend", []),
+        )
     python, dependencies = _scientific_interpreter
     sandbox = tmp_path / "sandbox"
     sandbox.mkdir()
@@ -1510,6 +1559,7 @@ def test_packaged_fixed_chart_renders_from_spec_sources(
         # 「`ok` 为假、且消息点到被删的那个名字」上，与冒烟腿看到的形态一致。
         expected = {
             "engine/chartwire.py": "chartwire",
+            "engine/chartfields.py": "chartfields",
             "__init__.py": "tavotto",
         }[omit_source]
         reply = json.loads(result.stdout)
@@ -1521,7 +1571,15 @@ def test_packaged_fixed_chart_renders_from_spec_sources(
     reply = json.loads(result.stdout)
     assert reply["ok"], reply
     assert reply["fragment_b64"]
-    assert reply["manifest"]["render_frame"]["edit_basis"] == "source-viewport-pt"
+    if case.startswith("origin-"):
+        gids = {e["gid"] for e in reply["manifest"]["elements"]}
+        if case == "origin-dual-x":
+            assert {"axes_0.lines_0", "axes_0.xticks", "axes_1.xticks", "fig.texts_0"} <= gids
+            svg = ET.fromstring(base64.b64decode(reply["fragment_b64"]))
+            spans = svg.findall(".//*[@id='fig.texts_0']//{*}tspan")
+            assert [t.text for t in spans] == ["X", "3"]
+    else:
+        assert reply["manifest"]["render_frame"]["edit_basis"] == "source-viewport-pt"
 
 
 def test_spec_ships_every_backend_the_contract_layer_can_select():

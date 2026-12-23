@@ -132,7 +132,15 @@
 
 第 1、2 期互不依赖，可并行；第 12 期在 1–11 都合入后做一次，避免每期都改两遍名字。
 
-进度（2026-12-21）：第 0 期 #3090、第 1 期 #3092、第 2 期的宿主部分 #3094 已合入，随 1.0.3 发布。第 2 期还剩内置子进程 runner 的 `tool_request` 通道与 `more_tools`。Tavotto Agent 看图实测已做（2026-12-21，维护者 Desk 卡 c-e04a60a5f2 批准，共 5 次调用）：上游 `deepseek-flash` 在 DeepSeek 的 OpenAI 与 Anthropic 兼容接口（网关 `UPSTREAM_BASE` 即后者）上，用户消息里的图与 `tool_result` 里的图都读对了标题、坐标轴标签、图例与线色，按「看得了图」处理；`ai_attachments` 据此不再把 `deepseek-flash` 判成只吃文字。
+第 12 期要一起看的兼容代码：`bridge._layout_checks_without_engine_report`（第 13 期把整页预检回包搬进 `layoutexport.preflight_report`，插件先于应用更新时仍走插件里的这份）。插件支持的最低引擎版本包含 `preflight_report` 时删掉它和它的对拍用例。
+
+进度（2026-12-21）：第 0 期 #3090、第 1 期 #3092、第 2 期的宿主部分 #3094 已合入，随 1.0.3 发布。第 2 期的内置部分（子进程 runner 的 `tool_request` 通道与 `more_tools`）已实现：
+通道与元工具搭好，**目录里今天没有 `on_demand` 条目**（`catalog.ToolSpec.on_demand`，第 13 期随隐私句定稿逐组登记），所以没有可取的组时 runner 不装 `more_tools`，
+默认工具说明逐字节不变；对外 / 写用户环境档（`listed` / `user_env` / `outward`）每次调用仍要确认回调点头（今天没接确认卡 = 一律不执行），没有「本会话不再问」。
+协议与看护见 `docs/rules/backend/agent-tool-catalog.md`「按需取工具」。第 13 期第一步（2026-12-22）：`figure_edit` 的 `journal` 与 `layout` 组已登记（机理图图元清单 `mechanism_catalog` 已按 ADR 0220 的 2026-12-22 修订撤掉，宿主与内置都没有）；整页导出与参考图、运行参数与建议待办另开分支补齐（维护者 Desk 卡 c-eb1057f3ab：建议三件也给内置，没有写进 EXCLUDED 的）。§六的隐私句（Desk 卡 c-3000eca686）进了设置页与 `docs/privacy.md`。
+Tavotto Agent 看图实测已做（2026-12-21，维护者 Desk 卡 c-e04a60a5f2 批准，共 5 次调用）：上游 `deepseek-flash` 在 DeepSeek 的 OpenAI 与 Anthropic 兼容接口（网关 `UPSTREAM_BASE` 即后者）上，用户消息里的图与 `tool_result` 里的图都读对了标题、坐标轴标签、图例与线色，按「看得了图」处理；`ai_attachments` 据此不再把 `deepseek-flash` 判成只吃文字。
+
+第 6 期分两步：先做「查 / 设项目期刊」（`tavotto_project_journal` 的 `status` / `set`，与桌面「选期刊」同源，见 `docs/rules/plugin/versions-for-hosts.md`）；「整页按期刊调整」要移植样式绑定与样式库写入，单独做。
 
 第 10 期（2026-12-22）：同一工具加 `mode = package`（先预览、同意后写本地文件，不上传；与桌面「导出项目包」同一条链 `engine/projectpackage`，导入不开放）。
 
@@ -153,3 +161,5 @@
 4. 不对齐清单：`health` / `guide`、`refresh_project`（内置不给）；`pick_file`、`propose_fix`（宿主改 `ask_user`）——四项都同意。
 
 第 11 期第一步（2026-12-22）：`tavotto_health` 加 `diagnostics = summary | bundle`（严格脱敏、只在本机，`engine/diagreport`）。外发与内置助手的部分未做。
+
+同样：`bridge._legacy_run_settings_*` 与 `_stdin_*`（第 13 期 C 把运行设置搬进 `engine/runsettings`，插件先于应用更新时仍走插件里的冻结实现）。插件支持的最低引擎版本包含 `runsettings` 时整段删掉，连同 `tests/test_runsettings.py` 里的对拍。

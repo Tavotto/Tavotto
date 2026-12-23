@@ -10,9 +10,12 @@ import { focusMovedOutside } from './focusOrigin'
 /** 浮层外壳样式：菜单本体与子菜单共用一份，别各抄一遍 */
 const CONTENT_CLASS = cn(
   'z-popover rounded-lg bg-surface p-1 shadow-pop',
+  // 项多过窗口能放下的高度时在自己里面滚（方向键移焦点时浏览器自己把那一项滚进来）
+  'max-h-[var(--radix-dropdown-menu-content-available-height)] overflow-y-auto overflow-x-hidden',
+  // 从触发器那个角展开，而不是从自己中心——菜单与按钮的因果关系才看得出来（右键菜单、子菜单同一条）
+  'origin-[var(--radix-dropdown-menu-content-transform-origin)]',
+  // 入场位移的方向由 `data-side` 定（index.css 的 pop-in）
   'data-[state=open]:animate-pop-in data-[state=closed]:animate-pop-out',
-  // 向上展开的菜单（输入框底栏）：入场的位移从下往上，与它离开触发器的方向一致
-  'data-[side=top]:data-[state=open]:animate-pop-in-up',
 )
 
 /** 一条菜单项的样式：`MenuItem` 与子菜单的触发项共用 */
@@ -85,11 +88,7 @@ export function Menu({
           sideOffset={6}
           collisionPadding={8}
           style={fixedWidth ? { width } : { minWidth: width }}
-          className={cn(
-            CONTENT_CLASS,
-            // 从触发器那个角展开，而不是从自己中心——菜单与按钮的因果关系才看得出来
-            'origin-[var(--radix-dropdown-menu-content-transform-origin)]',
-          )}
+          className={CONTENT_CLASS}
           onCloseAutoFocus={(e) => {
             // 行内改名等调用方先处理。FocusScope 卸载后才归还，此时下一张卡片可能已打开。
             onCloseAutoFocus?.(e)
@@ -176,7 +175,7 @@ export function PointMenu({
           collisionPadding={8}
           loop
           style={{ minWidth: width }}
-          className={cn(CONTENT_CLASS, 'origin-top-left')}
+          className={CONTENT_CLASS}
           onContextMenu={(e) => e.preventDefault()}
           onKeyDown={(e) => e.stopPropagation()}
           onEscapeKeyDown={(e) => e.stopPropagation()}

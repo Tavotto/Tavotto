@@ -10,7 +10,9 @@
 归成一张（`figuregroup.annotate`）与素材栏同一出处；排版读取经 `layoutannotate`（`layoutdir` 定位、符号链接拒读）。
 扫描没做全时状态回 `unknown`，不猜。
 
-**有界**：先带预算走一遍目录（`scanbudget`），超过上限就不做逐脚本静态分析，只列走到的图并说明；回包里的图按
+**有界**：先带预算走一遍目录（`scanbudget`），超过上限就不做逐脚本静态分析，只列走到的图并说明；有没看到的
+部分（超限、读不动、层级太深）一律记在 `scan_incomplete`。R / MATLAB 来源脚本的查找共用这份时间预算，没查完记
+`source_scripts_incomplete`、不用半张表。回包里的图按
 `offset` / `limit` 分页，排版、画布、每张画布上的图都有条数上限，超出记在 `truncated` / `*_total`。
 
 图名、画布名、脚本名等都是项目里的内容，一律当数据回，不当指令。
@@ -80,8 +82,31 @@ def _load_registry(root: Path) -> tuple[registry_mod.Registry, str]:
     return reg, "ok"
 
 
-def _walk(root: Path, reg) -> tuple[list[tuple[str, str]], list[str]]:
-    """有界遍历：`[(项目相对路径, kind)]` 与「没看全」的原因码（空 = 看全了）。带预算的遍历不跟进符号链接 / junction，指向项目外的不会被列出。"""
+#: 超限：这几种原因下不再做静态分析
+_OVER_BUDGET = frozenset(
+    {
+        scanbudget.ISSUE_ASSETS,
+        scanbudget.ISSUE_SCRIPTS,
+        scanbudget.ISSUE_ENTRIES,
+        scanbudget.ISSUE_TIME,
+        scanbudget.ISSUE_SOURCE_BYTES,
+    }
+)
+#: 账本里表示「这里有东西没看到」的原因。符号链接不在内：不跟进是设计（见模块头）。
+#: `more_issues` = 账本满了，后面记的是什么不知道，按没看全算
+_UNSEEN = _OVER_BUDGET | {
+    scanbudget.ISSUE_UNREADABLE_DIR,
+    scanbudget.ISSUE_UNREADABLE_FILE,
+    "more_issues",
+}
+
+
+def _unseen(budget: scanbudget.Budget) -> set[str]:
+    return {row["code"] for row in budget.issues() if row["code"] in _UNSEEN}
+
+
+def _walk(root: Path, reg) -> tuple[list[tuple[str, str]], list[str], bool, scanbudget.Budget]:
+    """有界遍历：`(素材, 没看全的原因码, 是否超限, 预算)`。带预算的遍历不跟进符号链接 / junction，指向项目外的不会被列出。"""
     budget = scanbudget.Budget(
         limits=scanbudget.Limits(max_assets=SCAN_MAX_ASSETS, max_scripts=SCAN_MAX_SCRIPTS)
     )
@@ -89,29 +114,58 @@ def _walk(root: Path, reg) -> tuple[list[tuple[str, str]], list[str]]:
         (p.relative_to(root).as_posix(), kind)
         for p, kind in project_refresh.iter_assets(root, budget=budget, reg=reg)
     ]
+    # 层级上限只在素材这一遍算「没看全」：脚本目录的层级上限是产品既定的扫描范围
+    depth = {r["code"] for r in budget.issues() if r["code"] == scanbudget.ISSUE_DEPTH}
     discover.iter_all_scripts(root, budget=budget)
-    blocking = {
-        scanbudget.ISSUE_ASSETS,
-        scanbudget.ISSUE_SCRIPTS,
-        scanbudget.ISSUE_ENTRIES,
-        scanbudget.ISSUE_TIME,
-    }
-    codes = sorted({row["code"] for row in budget.issues() if row["code"] in blocking})
-    return assets, codes
+    codes = depth | _unseen(budget)
+    over = bool(codes & _OVER_BUDGET) or (
+        # 账本满了时超限那一行可能没记上，看计数
+        "more_issues" in codes
+        and (budget.assets >= SCAN_MAX_ASSETS or budget.scripts >= SCAN_MAX_SCRIPTS)
+    )
+    return assets, sorted(codes), over, budget
 
 
-def _figures(root: Path, reg, assets: list[tuple[str, str]], capability: dict) -> list[dict]:
-    """素材文件 → 「图」（与素材栏同一套归组与主文件选择）。"""
+def _foreign_budget(spent: scanbudget.Budget) -> scanbudget.Budget:
+    """R / MATLAB 来源查找的预算：时间只给第一遍剩下的。"""
+    return scanbudget.Budget(
+        limits=scanbudget.Limits(
+            max_scripts=SCAN_MAX_SCRIPTS,
+            max_seconds=max(0.0, spent.limits.max_seconds - spent.elapsed()),
+        )
+    )
+
+
+def _figures(
+    root: Path,
+    reg,
+    assets: list[tuple[str, str]],
+    capability: dict,
+    budget: scanbudget.Budget | None,
+) -> tuple[list[dict], bool]:
+    """素材文件 → 「图」（与素材栏同一套归组与主文件选择），外加 R / MATLAB 来源是否查完。
+
+    `budget` 为 None = 项目已超限，不查 R / MATLAB 来源。
+    """
     cache = foreignsource.DirCache(root)
+    complete = budget is not None
 
     def sibling(rel: str) -> str | None:
+        nonlocal complete
+        if budget is None or budget.stop_reason() is not None:
+            complete = False
+            return None
         found = foreignsource.sibling_of(root, cache, rel)
         return found["script"] if found else None
 
-    try:
-        foreign = foreignoutputs.output_map(root)
-    except OSError:
-        foreign = {}
+    foreign: dict[str, str] = {}
+    if budget is not None:
+        try:
+            foreign = foreignoutputs.output_map(root, budget=budget)
+        except OSError:
+            complete = False
+        if _unseen(budget):
+            foreign, complete = {}, False  # 半张表会把两个脚本抢写的文件归给其中一个
     entries = [{"id": rel, "kind": kind} for rel, kind in assets]
     figuregroup.annotate(entries, reg, foreign, sibling)
     out = []
@@ -138,7 +192,7 @@ def _figures(root: Path, reg, assets: list[tuple[str, str]], capability: dict) -
             row["script"] = other["script"]
             row["script_language"] = other["language"]
         out.append(row)
-    return sorted(out, key=lambda r: r["file"])
+    return sorted(out, key=lambda r: r["file"]), complete
 
 
 def _unrendered(reg, assets: list[tuple[str, str]]) -> list[dict]:
@@ -234,14 +288,16 @@ def overview(project: str | Path, *, offset: object = None, limit: object = None
     size = min(limit or FIGURES_DEFAULT, FIGURES_MAX)
     root = Path(project).resolve()
     reg, registry_state = _load_registry(root)
-    assets, incomplete = _walk(root, reg)
+    assets, incomplete, over, budget = _walk(root, reg)
     capability: dict = {}
-    if not incomplete:
+    if not over:
         ctx = types.SimpleNamespace(path=root, id="overview", registry=reg)
         report = readiness.compute(ctx)
         # 就绪度的 id 在 Windows 上是反斜杠；这里统一成 `/`
         capability = {p["id"].replace("\\", "/"): p for p in report["panels"]}
-    figures = _figures(root, reg, assets, capability)
+    figures, sources_complete = _figures(
+        root, reg, assets, capability, None if over else _foreign_budget(budget)
+    )
     counts: dict[str, int] = {}
     for row in figures:
         counts[row["status"]] = counts.get(row["status"], 0) + 1
@@ -264,4 +320,8 @@ def overview(project: str | Path, *, offset: object = None, limit: object = None
         out["next_offset"] = start + len(page)
     if incomplete:
         out["scan_incomplete"] = incomplete
+    if over:
+        out["analysis_skipped"] = True
+    if not sources_complete:
+        out["source_scripts_incomplete"] = True
     return out
