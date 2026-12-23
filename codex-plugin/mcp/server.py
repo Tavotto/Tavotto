@@ -1413,8 +1413,10 @@ NORMAL_TOOLS = (
     "tavotto_fix",
     "tavotto_versions",
     "tavotto_project_journal",
+    "tavotto_project",
     "tavotto_convert",
     "tavotto_data_prepare",
+    "tavotto_palette",
 )
 
 

@@ -16,7 +16,7 @@
     {
       "id": "backend-fast",
       "label": "backend-fast",
-      "cells": 36,
+      "cells": 45,
       "macos_cells": 0
     },
     {
@@ -84,7 +84,7 @@
     {
       "id": "windows-exe-smoke",
       "label": "windows-exe-smoke",
-      "cells": 6,
+      "cells": 7,
       "macos_cells": 0
     },
     {
@@ -96,7 +96,7 @@
     {
       "id": "posix-e2e",
       "label": "posix-e2e",
-      "cells": 5,
+      "cells": 7,
       "macos_cells": 0
     }
   ]

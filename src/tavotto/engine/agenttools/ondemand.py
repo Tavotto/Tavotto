@@ -44,7 +44,8 @@ _GROUP = re.compile(r"[a-z][a-z0-9_]{0,31}")
 #: `tests/test_agent_ondemand.py` 核：目录里每个 on_demand 的组都有一句，且不长。
 GROUP_BLURBS: dict[str, str] = {
     "journal": "Journal figure requirements: look up journals and read sourced facts (read-only).",
-    "layout": "The project's multi-panel layout: read it, annotate or edit canvas objects (plan, then apply), arrange panels, screenshot, check.",
+    "layout": "The project's multi-panel layout: read it, annotate or edit canvas objects (plan, then apply), arrange panels, screenshot, check, export to files.",
+    "reference": "Replicate a reference image the user attached to this task, onto the layout.",
 }
 
 #: 一句话说明的上限（字符）：`more_tools` 的列表要便宜
@@ -65,6 +66,12 @@ class Context:
     closed: bool = False
     #: 本任务写进排版文件、且没撤掉的次数（终态据此说「改了排版」）
     layout_writes: int = 0
+    #: 用户在这次任务里附给助手的文件（参考图只能从这里取）
+    attachments: tuple = ()
+    #: 本任务导出过的文件事实（终态据此告诉用户导出了什么、在哪里）
+    exports: list = field(default_factory=list)
+    #: 本任务挂上的参考图 [(账本键, reference_id)]：任务结束清掉
+    references: list = field(default_factory=list)
     _host: object = None
     _lock: threading.Lock = field(default_factory=threading.Lock)
 
@@ -79,6 +86,15 @@ class Context:
     def close(self) -> None:
         with self._lock:
             host, self._host, self.closed = self._host, None, True
+            references, self.references = self.references, []
+            self.attachments = ()
+        if references:
+            from .. import drawingsession as ds
+
+            for key, reference_id in references:
+                # 别的任务换上了自己的参考图就不动它
+                if (ds.reference_view(key) or {}).get("reference_id") == reference_id:
+                    ds.clear_reference(key)
         if host is not None:
             host.close()
 

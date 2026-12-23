@@ -88,7 +88,7 @@
       "send_in_progress": "Die vorherige Nachricht wird noch gesendet."
     },
     "failure": {
-      "network": "Der Server ist nicht erreichbar. Prüfen Sie Ihre Netzwerkverbindung und versuchen Sie es erneut.",
+      "network": "Der Server ist nicht erreichbar. Prüfen Sie Ihre Netzwerkverbindung.",
       "timeout": "Der Server hat nicht rechtzeitig geantwortet. Versuchen Sie es später erneut.",
       "tls": "Die sichere Verbindung zum Server konnte nicht hergestellt werden (Zertifikatsprüfung fehlgeschlagen). Prüfen Sie die Systemzeit und den Netzwerk-Proxy.",
       "bad_response": "Der Dienst hat unerwartet geantwortet. Bitte versuchen Sie es später erneut.",
@@ -179,8 +179,8 @@
     "exportedCount_other": "{{count}} Dateien exportiert",
     "resultInspectionFailed_one": "{{count}} Datei hat die Prüfung nicht bestanden; siehe Details",
     "resultInspectionFailed_other": "{{count}} Dateien haben die Prüfung nicht bestanden; siehe Details",
-    "resultAdvisories_one": "{{count}} Datei sollte geprüft werden; siehe Details",
-    "resultAdvisories_other": "{{count}} Dateien sollten geprüft werden; siehe Details",
+    "resultAdvisories_one": "{{count}} zu prüfen",
+    "resultAdvisories_other": "{{count}} zu prüfen",
     "resultScriptSkipped_one": "{{count}} Änderung nicht in der .py-Datei",
     "resultScriptSkipped_other": "{{count}} Änderungen nicht in der .py-Datei",
     "resultWarnings_one": "{{count}} Hinweis; siehe Details",
@@ -256,7 +256,7 @@
     "chipWarn_other": "zu prüfen",
     "checkScopeCanvasNamed": "prüft die gesamte Zeichenfläche „{{name}}“",
     "checkScopeFigureNamed": "prüft nur das Original „{{name}}“",
-    "checkScopeOffCanvas": "„{{name}}“ befindet sich nicht auf der Zeichenfläche, daher wird bei diesem Export keine Einreichungsprüfung durchgeführt",
+    "checkScopeOffCanvas": "Nicht auf der Zeichenfläche, daher nicht geprüft",
     "needsRerun": "Diese Abbildung muss erneut ausgeführt werden, bevor sie in Originalgröße exportiert werden kann. Sie können sie auch als Zeichenfläche exportieren (geringere Detailtreue).",
     "exportAsCanvas": "Stattdessen als Zeichenfläche exportieren",
     "checkingFigure": "Abbildung wird geprüft …",
@@ -290,7 +290,7 @@
     "jobLost": "Dieser Export wurde unterbrochen. Einige Dateien wurden möglicherweise bereits gespeichert – prüfen Sie den Exportordner oder exportieren Sie erneut.",
     "mmSize": "{{w}} × {{h}} mm",
     "canvasScaleNote": "Auf der Zeichenfläche auf {{percent}} % skaliert; Export in Originalgröße",
-    "openProblems": "Probleme öffnen",
+    "openProblems": "Anzeigen",
     "operationFailed": "Der Vorgang konnte nicht abgeschlossen werden: {{error}}",
     "outputFailed": "{{format}} konnte nicht erzeugt werden: {{reason}}",
     "pdfHint": "Vektorgrafik",
@@ -311,10 +311,10 @@
     "pngHint": "Rastergrafik",
     "ppiLabel": "Auflösung",
     "ppiSelectLabel": "Rasterauflösung",
-    "preflightFailed": "Die Einreichungsprüfung konnte nicht ausgeführt werden. Prüfen Sie die Abbildung vor dem Export selbst.",
-    "preflightFailedKept": "Die Einreichungsprüfung konnte nicht ausgeführt werden. Die Ergebnisse unten stammen aus einer früheren Prüfung und sind möglicherweise veraltet.",
+    "preflightFailed": "Prüfung nicht abgeschlossen",
+    "preflightFailedKept": "Prüfung nicht abgeschlossen; letzte Ergebnisse",
     "preflightCoverage": "Geprüft werden nur erkannter Text, Linien und Layout.",
-    "preflightOk": "Keine Abweichungen von {{spec}} gefunden",
+    "preflightOk": "Keine Probleme gefunden",
     "profileAria": "Publikationsvorgaben",
     "profileLabel": "Vorgaben",
     "profileMissing": "Diese Vorgaben sind auf diesem Computer nicht vorhanden. Vorerst wird nach den Standardvorgaben geprüft.",
@@ -356,8 +356,8 @@
     "inspection": {
       "failedItems": "Prüfung nicht bestanden: {{items}}",
       "advisory": {
-        "type3_fonts": "Zu prüfen: Verwendet Type-3-Schriften ({{fonts}}), die Journals wie IEEE und Elsevier zurückweisen. Wird eine Abbildung mit Skript aus ihrem Skript neu gezeichnet, entfallen sie.",
-        "scripted_raster": "Zu prüfen: {{panels}} ist als vollständige Rastergrafik eingebettet. Da ein Skript vorhanden ist, kann die Abbildung als Vektorgrafik neu gezeichnet werden."
+        "type3_fonts": "Enthält Type-3-Schriften, die Journals wie IEEE und Elsevier zurückweisen.",
+        "scripted_raster": "{{panels}} ist als vollständige Rastergrafik eingebettet. Da ein Skript vorhanden ist, kann die Abbildung als Vektorgrafik neu gezeichnet werden."
       },
       "check": {
         "integrity": "Integrität",
@@ -394,7 +394,7 @@
     "missingSourceNote": "Eine Abbildung wurde nicht gefunden: {{name}}.",
     "changeLocationExport": "In anderen Ordner exportieren",
     "lowerDpiExport": "Mit {{dpi}} dpi exportieren",
-    "redrawFontsExport": "Mit Skript neu zeichnen und erneut exportieren",
+    "redrawFontsExport": "Neu zeichnen und exportieren",
     "toast": {
       "conflict": "Der Export wartet auf Ihre Entscheidung zu gleichnamigen Dateien.",
       "failed": "Export fehlgeschlagen. Es wurden keine Dateien geschrieben.",

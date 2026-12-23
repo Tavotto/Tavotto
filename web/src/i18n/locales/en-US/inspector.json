@@ -120,11 +120,11 @@
       "usageNone": "Not used by any object",
       "hint": "Objects that use a variable update with it; objects you edited by hand stay as they are.",
       "roles": {
-        "membrane": "Membrane",
-        "membrane_protein": "Membrane protein",
-        "soluble": "Soluble molecule",
-        "nucleic": "Nucleic acid",
-        "organelle": "Organelle",
+        "membrane": "Color 1",
+        "membrane_protein": "Color 2",
+        "soluble": "Color 3",
+        "nucleic": "Color 4",
+        "organelle": "Color 5",
         "accent": "Accent"
       },
       "neutral": {
@@ -1000,6 +1000,7 @@
     "ncol": "Columns",
     "orientation": "Orientation",
     "origin": "Origin",
+    "outline_color": "Outline color",
     "outline_visible": "Outline",
     "outline_width": "Outline width",
     "pane_color": "Pane color",

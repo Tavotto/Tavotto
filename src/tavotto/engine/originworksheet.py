@@ -1,0 +1,531 @@
+"""Replace cells in their owning Origin worksheet records."""
+
+import math
+import struct
+from collections import Counter
+from dataclasses import dataclass, field
+from decimal import Decimal
+
+from . import chartmodel, opju, origincategories, originpack, originstrings
+from .opju import OriginFormatError
+
+
+def native_dataset(before, after):
+    """Recover binary64 cells printed as integer tokens by JSON.stringify.
+
+    For instance 1.90866103416402e17 prints as 190866103416402000, while
+    the stored double is exactly 190866103416401984. Only accept the
+    shortest round-trip spelling. Other integers still face exact replay.
+    """
+    if before == after:
+        return after
+    if isinstance(after, dict):
+        previous = before if isinstance(before, dict) else {}
+        return {key: native_dataset(previous.get(key), value) for key, value in after.items()}
+    if isinstance(after, list):
+        return [native_dataset(None, cell) for cell in after]
+    # At 1e21 JSON.stringify switches to exponents, parsed as floats already.
+    if type(after) is int and 2**53 < abs(after) < 10**21:
+        number = float(after)
+        if number != after and Decimal(repr(number)) == after:
+            return number
+    return after
+
+
+def _packed(rec, value):
+    if not rec.flags & 8:
+        try:
+            data = struct.pack("<f", value)
+        except OverflowError as exc:
+            raise OriginFormatError("The edited value exceeds the worksheet float range") from exc
+        if math.isnan(value) or struct.unpack("<f", data)[0] == value:
+            return data
+    elif int(value) == value:
+        number = int(value)
+        bits = 8 * rec.width
+        lower = 0 if rec.unsigned else -(1 << (bits - 1))
+        if not lower <= number < lower + (1 << bits):
+            raise OriginFormatError("The edited value exceeds the worksheet integer range")
+        if rec.width != 4:
+            return number.to_bytes(rec.width, "little", signed=not rec.unsigned)
+        code = number if rec.unsigned else (number << 1) ^ (number >> 31)
+        return opju.encode_varint(code)
+    raise OriginFormatError("The edited value cannot be represented by its worksheet column")
+
+
+def _mixed_cell(value, refs):
+    if isinstance(value, str) and value:
+        if refs is None or value not in refs:
+            raise OriginFormatError("Unresolved worksheet string reference")
+        return b"\x01\x00" + opju.encode_varint(refs[value])
+    # A finite Origin missing marker is still a stored double. Keep its bits
+    # when a change elsewhere forces the whole run to be encoded again.
+    if value == "" or math.isnan(value):
+        return b"\x01\x00\x00"
+    return b"\x00\x00" + opju.encode_number(value)
+
+
+def _rewrite_column(raw, rec, edits, *, strings=None, numeric_mixed=False, mixed_refs=None):
+    body = memoryview(raw)[rec.start : rec.end]
+    pieces = []
+    copied = found = 0
+
+    def visit(kind, begin, end, first, values):
+        nonlocal copied, found
+        changed = [
+            (i, edits[row])
+            for i, row in enumerate(range(first, first + len(values)))
+            if row in edits
+        ]
+        if not changed:
+            return
+        pieces.append(body[copied:begin])
+        copied = end
+        found += len(changed)
+        for index, value in changed:
+            values[index] = value
+        if kind == "mixed":
+            pieces.extend(_mixed_cell(value, mixed_refs) for value in values)
+        elif kind == "number":
+            pieces.append(opju.encode_number(values[0]))
+        elif kind == "reference":
+            pieces.append(opju.encode_varint(values[0]))
+        elif kind == "references":
+            pieces.append(opju.encode_varint(2 * len(values) - 1))
+            pieces.extend(opju.encode_varint(ref) for ref in values)
+        elif kind == "packed":
+            pieces.append(opju.encode_varint(2 * len(values) - 1))
+            pieces.extend(_packed(rec, v) for v in values)
+        else:
+            # Literal segments do not rely on the original run's floating-point predictor.
+            pieces.append(
+                b"".join(
+                    b"\x01" + (b"\x65" if v == "" or math.isnan(v) else opju.encode_number(v))
+                    for v in values
+                )
+            )
+
+    mixed_run = numeric_mixed and rec.mixed_cells
+    opju._column(
+        raw,
+        rec,
+        opju.MAX_JSON_NODES,
+        strings=strings,
+        visit=None if mixed_run else visit,
+        visit_mixed_run=visit if mixed_run else None,
+    )
+    if found != len(edits):
+        raise OriginFormatError("An edited row does not own a worksheet cell")
+    if rec.checksum is None:
+        # The unframed column ends with its own terminator and may have adjacent
+        # records. Replace only the parsed prefix, preserving that complete suffix.
+        return (rec.start, rec.start + copied), b"".join(pieces)
+    pieces.append(body[copied:])
+    updated = b"".join(pieces)
+    header = struct.pack("<QII", len(updated), *opju.worksheet_checksum(updated))
+    return (rec.start - 17, rec.end), header + raw[rec.start - 1 : rec.start] + updated
+
+
+def _set_header_counts(raw, packets, frame, updates):
+    originpack.replace_header_fields(
+        raw,
+        packets,
+        frame,
+        [(offset, struct.pack("<I", old), struct.pack("<I", new)) for offset, old, new in updates],
+    )
+
+
+@dataclass
+class WorksheetEdits:
+    packets: dict = field(default_factory=dict)
+    plot_ends: dict = field(default_factory=dict)
+    widened_columns: list[str] = field(default_factory=list)
+
+    def apply_plot_ranges(self, raw, packets):
+        for (body, end), (previous, wanted) in self.plot_ends.items():
+            frame = opju.record_frame(raw, body)
+            if frame is None or frame[1] != end:
+                raise OriginFormatError("Unresolved plot range header")
+            _set_header_counts(raw, packets, frame, [(11, previous, wanted)])
+
+
+def _set_column_extent(raw, record, allocated, used, packets, sheet_sizes):
+    if record.storage_header is None or record.labels is None:
+        raise OriginFormatError("Unresolved worksheet storage")
+    _set_header_counts(
+        raw, packets, record.storage_header, [(25, record.rows, allocated), (33, record.used, used)]
+    )
+    if record.labels.header_start is None or record.labels.sheet_header_start is None:
+        raise OriginFormatError("Unresolved column or worksheet header")
+    _set_header_counts(
+        raw, packets, opju.record_frame(raw, record.labels.header_start), [(11, record.used, used)]
+    )
+    sheet = opju.record_frame(raw, record.labels.sheet_header_start)
+    if sheet is None or sheet[1] != record.labels.sheet_header_end:
+        raise OriginFormatError("Unresolved worksheet bounds")
+    sheet_sizes[sheet] = max(used, sheet_sizes.get(sheet, 0))
+
+
+def _store_rows(raw, record, physical, used, packets, sheet_sizes, *, end=None, refs=None):
+    mixed = record.mixed_cells
+    allocated = len(physical)
+    _set_column_extent(raw, record, allocated, used, packets, sheet_sizes)
+    # Literal cells keep the physical type and the column's own text references,
+    # independently of the original run compression.
+    body = bytearray(raw[record.start : record.start + 1] + opju.encode_varint(allocated))
+    for value in physical:
+        if mixed:
+            body.extend(_mixed_cell(value, refs))
+        else:
+            body.extend(b"\x01" + (b"\x65" if math.isnan(value) else opju.encode_number(value)))
+    if mixed:
+        body.extend(b"\xce\xfa")
+    packets[record.start - 17, end if end is not None else record.end] = (
+        struct.pack("<QII", len(body), *opju.worksheet_checksum(body))
+        + raw[record.start - 1 : record.start]
+        + body
+    )
+
+
+def _needs_double(record, values):
+    # Every value in a packed signed Long run denotes an integer, including zero.
+    return (
+        record.checksum is None
+        and record.storage_type == 1
+        and record.width == 4
+        and record.flags & 8
+        and not record.unsigned
+        and any(v == "" or not float(v).is_integer() or not -(2**31) <= v < 2**31 for v in values)
+    )
+
+
+def _store_packed_xy(
+    raw, record, physical, payload_end, before, values, packets, sheet_sizes, widen
+):
+    extent = max(len(before), len(values))
+    used = max(record.used, len(values)) if len(values) >= len(before) else len(values)
+    if used < record.used and any(not opju.is_missing(v) for v in physical[extent : record.used]):
+        raise OriginFormatError("The XY edit would hide an unplotted worksheet value")
+    end = record.start + payload_end
+    if widen:
+        physical[:extent] = [math.nan if v == "" else v for v in values] + [math.nan] * (
+            extent - len(values)
+        )
+        # Only unused integer reserve zeroes become empty double cells. A used
+        # zero (including time point zero) retains its exact value.
+        for i in range(used, len(physical)):
+            if physical[i] == 0:
+                physical[i] = math.nan
+        _store_rows(raw, record, physical, used, packets, sheet_sizes, end=end)
+        # The dataset records its integer flag and byte width. The worksheet
+        # column records the selected numeric type separately (Long=3, Double=0).
+        originpack.replace_header_fields(
+            raw,
+            packets,
+            record.storage_header,
+            [(23, bytes([record.flags]), bytes([record.flags & ~8])), (61, b"\x04", b"\x08")],
+        )
+        originpack.replace_header_fields(
+            raw,
+            packets,
+            opju.record_frame(raw, record.labels.header_start),
+            [(33, b"\x03", b"\x00")],
+        )
+        return
+    if any(v == "" for v in values):
+        raise OriginFormatError("The packed worksheet column requires representable numbers")
+    # The stored extent separates observed zeroes from unused row capacity.
+    physical[:extent] = values + [0] * (extent - len(values))
+    _set_column_extent(raw, record, len(physical), used, packets, sheet_sizes)
+    body = bytearray(b"\x05" + opju.encode_varint(len(physical)))
+    body.extend(opju.encode_varint(2 * len(physical) - 1))
+    for v in physical:
+        body.extend(_packed(record, v))
+    packets[record.start, end] = body
+
+
+def _edit_xy_range(raw, record, rows, before, values, result, sheet_sizes, set_cell, *, widen):
+    """Replace the visible prefix without taking ownership of hidden worksheet values."""
+    if (
+        rows != range(len(before))
+        or len(before) > record.used
+        or not 0 < len(values) <= opju.MAX_JSON_NODES
+    ):
+        raise OriginFormatError("Unresolved numeric XY worksheet range")
+    grow = len(values) > record.used
+    physical, payload_end = opju._column_payload(raw, record, opju.MAX_JSON_NODES)
+    packed = record.checksum is None and record.width in (1, 2, 4)
+    if any(type(v) not in (int, float) for v in physical):
+        raise OriginFormatError("Unresolved numeric XY worksheet cells")
+    displayed = ["" if opju.is_missing(v) else v for v in physical[: len(before)]]
+    visible_end = min(record.used, len(values))
+    if (
+        displayed != before
+        or any(not opju.is_missing(v) for v in physical[len(before) : visible_end])
+        or any(
+            not opju.is_missing(v) and not (packed and v == 0)
+            for v in physical[record.used : len(values)]
+        )
+    ):
+        raise OriginFormatError("The XY edit would overwrite an unplotted worksheet value")
+    if any(
+        v != "" and (type(v) not in (int, float) or not math.isfinite(v) or opju.is_missing(v))
+        for v in values
+    ):
+        raise OriginFormatError("The edited XY worksheet contains an invalid number")
+    extent = max(len(before), len(values))
+    if packed:
+        _store_packed_xy(
+            raw, record, physical, payload_end, before, values, result.packets, sheet_sizes, widen
+        )
+        return
+    requested = values + [""] * (extent - len(values))
+    if not grow:
+        # Only touch changed cells when the native worksheet already covers them.
+        for row, value in enumerate(requested):
+            old = physical[row]
+            if value != ("" if opju.is_missing(old) else old):
+                set_cell(record, row, value)
+        # When the last point is cleared, the graph can no longer derive the
+        # observed prefix from the cells. Keep that extent in the column header.
+        if (
+            len(values) < record.used
+            and all(value == "" for value in values)
+            and all(opju.is_missing(v) for v in physical[extent : record.used])
+        ):
+            _set_column_extent(raw, record, record.rows, len(values), result.packets, sheet_sizes)
+        return
+    if (
+        record.checksum is None
+        or record.storage_header is None
+        or record.labels is None
+        or not (record.mixed_cells or record.double_cells)
+    ):
+        raise OriginFormatError("Unresolved numeric XY worksheet storage")
+    if extent > len(physical):
+        physical.extend([math.nan] * (extent - len(physical)))
+    for row, value in enumerate(requested):
+        if value != "" or not opju.is_missing(physical[row]):
+            physical[row] = math.nan if value == "" else value
+    _store_rows(raw, record, physical, len(values), result.packets, sheet_sizes)
+
+
+def changes(raw, before, after, layout):
+    result = plan(raw, before, after, layout)
+    result.apply_plot_ranges(raw, result.packets)
+    return result.packets
+
+
+def refresh_caption_fields(fields, layout, metadata):
+    """Compare explicit text to the caption after the worksheet edits."""
+    for layer in layout.get("layers", ()):
+        refresh_caption_fields(layer["fields"], layer["layout"], metadata)
+    for gid, entry in layout.get("worksheet_captions", {}).items():
+        key = (gid, "text")
+        record, offset, encoding = fields[key]
+        if encoding == "linked_text":
+            fields[key] = record, (offset[0], chartmodel.legend_caption(entry, metadata)), encoding
+    for owner, parts in layout.get("page_caption_parts", {}).items():
+        key = (owner, "text")
+        record, (span, _), encoding = fields[key]
+        fields[key] = record, (span, chartmodel.page_caption(parts, metadata)), encoding
+
+
+def depth_header_cells(model, edited, layout, binding=None):
+    """Locate the real native label records and verify all other header fields."""
+    before = model.get("column_metadata", {})
+    if before == edited:
+        return {}
+    requested = {}
+    cells = {}
+    for (owner, key), aliases in chartmodel.depth_header_groups(model, binding).items():
+        alias = aliases[0]
+        value = edited.get(alias, {}).get(key, "")
+        if value == before.get(alias, {}).get(key, ""):
+            continue
+        requested.setdefault(owner, {})[key] = value
+        row = {"label": 0, "unit": 1, "comment": 2, "parameter": 0}[key]
+        for name in aliases:
+            view = layout.get("worksheet_views", {}).get(name)
+            if not view or not view[0].labels:
+                raise OriginFormatError("Missing worksheet header binding")
+            header = cells.setdefault(view[0] if key == "parameter" else view[0].labels, {})
+            if row in header and header[row] != value:
+                raise OriginFormatError("Conflicting depth edits to the same worksheet column")
+            header[row] = value
+    if chartmodel.edited_depth_headers(model, requested, binding) != edited:
+        raise OriginFormatError("The edited worksheet header differs from its binding")
+    return cells
+
+
+def plan(raw, before, after, layout, *, depth_cells=None):
+    if before.keys() != after.keys():
+        raise OriginFormatError("The edited dataset has different tables")
+    result = WorksheetEdits()
+    sheet_sizes = {}
+    updates = {}
+    header_cells = {header: dict(rows) for header, rows in (depth_cells or {}).items()}
+    category_records = set()
+
+    mixed_labels = layout.get("mixed_label_records", ())
+
+    def set_cell(record, row, value):
+        if record in mixed_labels and isinstance(value, str):
+            if any(ord(c) < 32 for c in value):
+                raise OriginFormatError("Invalid worksheet label text")
+        elif record in category_records:
+            if not isinstance(value, str) or not value or any(ord(c) < 32 for c in value):
+                raise OriginFormatError("Native category cells require printable text")
+        elif value == "" and record in layout.get("nullable_columns", ()):
+            value = ""
+            if not (record.mixed_cells or record.double_cells):
+                raise OriginFormatError("Unresolved missing value for this worksheet storage class")
+        elif type(value) not in (int, float) or not math.isfinite(value) or opju.is_missing(value):
+            raise OriginFormatError("The edited value is not a finite native worksheet number")
+        cells = updates.setdefault(record, {})
+        if row in cells and cells[row] != value:
+            raise OriginFormatError("Two plotted values conflict at the same worksheet cell")
+        cells[row] = value
+
+    old = before["columns"]
+    new = after["columns"]
+    if old.keys() != new.keys():
+        raise OriginFormatError("Worksheet column membership has changed")
+    views = layout.get("worksheet_views", {})
+    uses = Counter(record for record, _ in views.values())
+    pools = {}
+    for alias, values in new.items():
+        if (
+            alias in views
+            and old[alias]
+            and isinstance(old[alias][0], str)
+            and views[alias][0] not in mixed_labels
+            and views[alias][0] not in layout.get("nullable_columns", ())
+        ):
+            record, _ = views[alias]
+            category_records.add(record)
+            if (record.checksum is not None or record.inline_pool(raw)) and record not in pools:
+                pool = originstrings.read(raw, record, limit=opju.MAX_JSON_NODES)
+                pools[record] = pool
+                # Repair copies produced with the old uint16 length even when
+                # the user is only changing a plot style or another column.
+                if pool.legacy_length:
+                    updates.setdefault(record, {})
+        if values == old[alias] or alias in layout.get("drawing_columns", ()):
+            continue
+        ranges = layout.get("xy_row_ranges", {}).get(alias)
+        if ranges and uses[views[alias][0]] == 1:
+            record, rows = views[alias]
+            widen = _needs_double(record, values)
+            resize = len(values) != len(old[alias]) or (
+                len(values) < record.used and all(v == "" for v in values)
+            )
+            if resize or widen:
+                # A partial numeric XY view leaves any unplotted tail in place.
+                _edit_xy_range(
+                    raw,
+                    record,
+                    rows,
+                    old[alias],
+                    values,
+                    result,
+                    sheet_sizes,
+                    set_cell,
+                    widen=widen,
+                )
+                if widen:
+                    result.widened_columns.append(alias)
+                for span, previous in ranges:
+                    # Keep automatic (zero) and preallocated row ranges.
+                    if previous and previous < len(values):
+                        result.plot_ends[span] = previous, len(values)
+                continue
+        if alias not in views or len(values) != len(old[alias]):
+            raise OriginFormatError("Native cell edits require the original plotted rows")
+        record, rows = views[alias]
+        for row, previous, value in zip(rows, old[alias], values, strict=True):
+            if previous != value:
+                set_cell(record, row, value)
+
+    numeric_records = set(layout.get("nullable_columns", ()))
+    # A live column copy owns two physical ranges. Match its declared sheets
+    # before resolving any input, then write both copies in this transaction.
+    changed_records = {
+        views[key][0] for key in layout.get("column_copy_outputs", ()) if old[key] != new[key]
+    }
+    if changed_records:
+        from . import origincolcopy
+
+        copy_edits = {rec: updates.get(rec, {}) for rec in changed_records}
+        for key in layout["column_copy_outputs"]:
+            if len(old[key]) != len(new[key]) or key in result.widened_columns:
+                copy_edits[views[key][0]] = None
+        for record, row, value in origincolcopy.source_edits(raw, copy_edits):
+            if isinstance(value, str) and value:
+                category_records.add(record)
+                if not record.text_table and record not in pools:
+                    pools[record] = originstrings.read(raw, record, limit=opju.MAX_JSON_NODES)
+            set_cell(record, row, value)
+    changes = result.packets
+    for frame, wanted in sheet_sizes.items():
+        _, pos = opju.varint(raw, frame[0] + 1)
+        current = struct.unpack_from("<I", opju.sparse(raw[pos : frame[1]], 0, 86), 82)[0]
+        if current < wanted:
+            _set_header_counts(raw, changes, frame, [(82, current, wanted)])
+    for header, cells in header_cells.items():
+        if isinstance(header, opju.ColumnRecord):
+            parameter = originstrings.depth_parameter(raw, header)
+            changes[parameter.frame] = parameter.replace(raw, cells[0])
+            continue
+        frame, original = opju.worksheet_label_packet(raw, header)
+        # worksheet_labels validated the UTF-8 rows. Keep the native terminator
+        # and any additional empty packet attached to the same column.
+        label, terminator, suffix = original.partition(b"\0")
+        rows = label.split(b"\r\n", 2)
+        for i, value in cells.items():
+            if "\0" in value or (i < 2 and any(c in value for c in "\r\n")):
+                raise OriginFormatError("Invalid worksheet label separator")
+            rows.extend([b""] * (i + 1 - len(rows)))
+            rows[i] = value.encode()
+        payload = b"\r\n".join(rows) + (terminator or b"\0") + suffix
+        encoded = originpack.literal_runs(payload)
+        if len(payload) > 8192 or len(encoded) > 8192:
+            raise OriginFormatError("Worksheet column labels exceed the text budget")
+        changes[frame] = opju.encode_varint(len(encoded)) + encoded + b"\n"
+    for rec, cells in updates.items():
+        strings = None
+        mixed_refs = None
+        if rec in mixed_labels:
+            pool = originstrings.read(raw, rec, limit=opju.MAX_JSON_NODES)
+            words = {row: v for row, v in cells.items() if isinstance(v, str) and v}
+            strings, refs, properties = originstrings.intern(raw, rec, words, pool=pool)
+            changes.update(properties)
+            mixed_refs = {word: ref for ref, word in strings.items()}
+            mixed_refs.update({words[row]: ref for row, ref in refs.items()})
+        elif rec in category_records:
+            if rec.checksum is None and not rec.inline_pool(raw):
+                changes.update(origincategories.rewrite(raw, rec, cells))
+                continue
+            blanks = {row: 0 for row, word in cells.items() if not word}
+            strings, cells, properties = originstrings.intern(
+                raw,
+                rec,
+                {row: word for row, word in cells.items() if word},
+                pool=pools[rec],
+            )
+            cells.update(blanks)
+            changes.update(properties)
+            if not cells:
+                continue
+        elif rec.mixed_cells:
+            strings = originstrings.resolver(raw, rec)
+        span, data = _rewrite_column(
+            raw,
+            rec,
+            cells,
+            strings=strings,
+            numeric_mixed=rec in numeric_records or rec in mixed_labels,
+            mixed_refs=mixed_refs,
+        )
+        changes[span] = data
+    return result

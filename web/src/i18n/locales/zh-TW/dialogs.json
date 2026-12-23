@@ -88,7 +88,7 @@
       "send_in_progress": "上一封信件仍在傳送中。"
     },
     "failure": {
-      "network": "無法連接伺服器。請檢查網路連線後再試一次。",
+      "network": "無法連接伺服器，請檢查網路連線。",
       "timeout": "伺服器未及時回應。請稍後再試。",
       "tls": "無法與伺服器建立安全連線（憑證驗證失敗）。請檢查系統時間與網路代理伺服器設定。",
       "bad_response": "服務傳回非預期的回應。請稍後再試。",
@@ -176,7 +176,7 @@
     "contentEach": "每張圖分別匯出",
     "exportedCount_other": "已匯出 {{count}} 個檔案",
     "resultInspectionFailed_other": "{{count}} 個檔案未通過檢查，請參閱詳細資訊",
-    "resultAdvisories_other": "{{count}} 個檔案有需要檢閱的地方，請參閱詳細資訊",
+    "resultAdvisories_other": "{{count}} 個需留意",
     "resultScriptSkipped_other": "{{count}} 項修改未寫入 .py",
     "resultWarnings_other": "{{count}} 則提示，請參閱詳細資訊",
     "partialSummary": "{{ok}} 個成功，{{failed}} 個失敗",
@@ -242,7 +242,7 @@
     "chipWarn_other": "項需留意",
     "checkScopeCanvasNamed": "檢查整個畫布「{{name}}」",
     "checkScopeFigureNamed": "僅檢查原圖「{{name}}」",
-    "checkScopeOffCanvas": "「{{name}}」不在畫布上，因此這次匯出不會執行投稿前檢查",
+    "checkScopeOffCanvas": "這張圖不在畫布上，未檢查",
     "needsRerun": "這張圖需要重新執行，才能以原始尺寸匯出。您也可以改以畫布方式匯出（保真度較低）。",
     "exportAsCanvas": "改以畫布方式匯出",
     "checkingFigure": "正在檢查這張圖…",
@@ -276,7 +276,7 @@
     "jobLost": "此次匯出已中斷。部分檔案可能已儲存，請檢查匯出資料夾或重新匯出。",
     "mmSize": "{{w}} × {{h}} mm",
     "canvasScaleNote": "在畫布上縮放至 {{percent}}%；匯出時仍使用原始尺寸",
-    "openProblems": "開啟問題面板",
+    "openProblems": "檢視",
     "operationFailed": "無法完成：{{error}}",
     "outputFailed": "無法產生 {{format}}：{{reason}}",
     "pdfHint": "向量",
@@ -297,10 +297,10 @@
     "pngHint": "點陣圖",
     "ppiLabel": "解析度",
     "ppiSelectLabel": "點陣圖解析度",
-    "preflightFailed": "無法執行投稿前檢查。匯出前請自行確認。",
-    "preflightFailedKept": "無法執行投稿前檢查。以下結果來自先前的檢查，可能已過時。",
+    "preflightFailed": "檢查未完成",
+    "preflightFailedKept": "檢查未完成，沿用上次結果",
     "preflightCoverage": "僅檢查可辨識的文字、線條與版面。",
-    "preflightOk": "依 {{spec}} 檢查，未發現問題",
+    "preflightOk": "未發現問題",
     "profileAria": "出版規範",
     "profileLabel": "規範",
     "profileMissing": "這部電腦上找不到此規範，目前暫以預設規範檢查。",
@@ -342,8 +342,8 @@
     "inspection": {
       "failedItems": "未通過檢查：{{items}}",
       "advisory": {
-        "type3_fonts": "需留意：使用了 Type 3 字型（{{fonts}}），IEEE、Elsevier 等期刊會將其退回。以指令碼重新繪製附有指令碼的圖，即可移除這些字型。",
-        "scripted_raster": "需留意：{{panels}} 以整張點陣圖內嵌。由於它附有指令碼，可以重新繪製為向量圖。"
+        "type3_fonts": "含 Type 3 字型，IEEE、Elsevier 等期刊會退回。",
+        "scripted_raster": "{{panels}} 以整張點陣圖內嵌。由於它附有指令碼，可以重新繪製為向量圖。"
       },
       "check": {
         "integrity": "完整性",
@@ -380,7 +380,7 @@
     "missingSourceNote": "找不到一張圖：{{name}}。",
     "changeLocationExport": "匯出至其他資料夾",
     "lowerDpiExport": "以 {{dpi}} dpi 匯出",
-    "redrawFontsExport": "以指令碼重新繪製並再次匯出",
+    "redrawFontsExport": "重新繪製並匯出",
     "toast": {
       "conflict": "匯出已暫停，正在等候您決定如何處理同名檔案。",
       "failed": "無法匯出，未寫入任何檔案。",

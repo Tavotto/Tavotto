@@ -92,6 +92,16 @@ def title_alignment(style):
     return dict(zip(("ha", "va"), pair, strict=True)) if pair else None
 
 
+def set_title_alignment(style, edits):
+    current = title_alignment(style)
+    if current is None:
+        raise OriginFormatError("Unknown native axis title alignment")
+    current.update(edits)
+    if current["ha"] not in _TITLE_HA or current["va"] not in _TITLE_VA:
+        raise OriginFormatError("Unsupported native axis title alignment")
+    style[8] = _TITLE_HA[current["ha"]] | _TITLE_VA[current["va"]]
+
+
 # Origin's Greek run uses the Adobe Symbol keyboard layout.
 _GREEK = dict(
     zip(
@@ -290,6 +300,24 @@ def scripted_caption(text, spans=None):
     ):
         return label
     return None
+
+
+def script_operand_edits(source, text):
+    """Return UTF-8 spans only if replacing the operands explains the entire change."""
+    spans = []
+    matches = list(_NOTE_SCRIPT.finditer(text))
+    if not scripted_caption(source, spans) or len(spans) != len(matches):
+        return None
+    edits = {}
+    candidate = source
+    for (a, b), match in zip(reversed(spans), reversed(matches), strict=True):
+        body = match[3] or match[4]
+        if source[a:b] != body:
+            left = len(source[:a].encode())
+            edits[left, left + b - a] = body.encode()
+            candidate = candidate[:a] + body + candidate[b:]
+    preview = scripted_caption(candidate)
+    return edits if preview and preview.text == text else None
 
 
 def native_script_edit(text):

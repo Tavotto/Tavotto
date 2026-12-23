@@ -59,6 +59,11 @@ LOOKS = (
     "sig-stars",
     "sig-p",
     "legend-inside",
+    # 图内四角（12-22 c-109fbfd9e3 A：「左上角」「右下角」不再只能配同一张「图内」）
+    "legend-inside-tl",
+    "legend-inside-tr",
+    "legend-inside-bl",
+    "legend-inside-br",
     "legend-outside",
     "legend-top",
     "err-bar",
@@ -71,6 +76,8 @@ TUNE_SAMPLES = ("text", "line")
 MAX_TUNE = 4
 #: 预画好的示意图（前端 `answerSketches.tsx`）：模型只挑 id
 SKETCHES = ("sd-sem", "linear-log")
+#: 概念题里讲误差表示 / 显著性标法时的三联示意（c-109fbfd9e3 B）：跟着 `looks` 开关走（评测达标前默认关）
+LOOK_SKETCHES = ("err-styles", "sig-styles")
 STATUSES = ("ok", "warn", "fail")
 # 纠正不丢字（ADR 0245 第三节）：提示里的字数（≤ 10 / 24 / 50 字……）只是给模型的写法要求，规整**不按它截断**——
 # 超长照原样留着、界面换行。下面只是防失控输出的安全上限，正常回答碰不到。
@@ -471,7 +478,8 @@ def clean(
     sk = raw.get("sketch")
     if sk is None and isinstance(main, dict):
         sk = main.get("sketch")  # 模型常把 sketch 写进 main 里（12-21 评测 19/20 次）：一样认
-    if sketch and sk in SKETCHES and out.get("main", {}).get("kind", "text") == "text":
+    sk_ok = (sketch and sk in SKETCHES) or (looks and sk in LOOK_SKETCHES)
+    if sk_ok and out.get("main", {}).get("kind", "text") == "text":
         out["sketch"] = sk  # 只是插图：解释文字照常在 text 里，Markdown 不另写
     return out, to_markdown(out), dropped
 
@@ -646,7 +654,9 @@ STEPS_RULE = (
 )
 LOOKS_RULE = (
     "- "
-    + '`options` 的方案是下面这几种画法之一时，每个方案加 `"look": 示意 id`，界面在方案左边画一张小示意（要加就每个方案都加，且各方案的示意互不相同；几个方案只是同一种画法的不同位置时不加）：显著性标法 `sig-bracket`（括号加星号）/ `sig-stars`（只标星号）/ `sig-p`（写精确 p 值）；图例位置 `legend-inside`（图内）/ `legend-outside`（图外右侧）/ `legend-top`（图上方）；误差表示 `err-bar`（误差棒）/ `err-band`（误差带）/ `err-points`（叠加原始数据点）。'
+    + '`options` 的方案是下面这几种画法之一时，每个方案加 `"look": 示意 id`，界面在方案左边画一张小示意（要加就每个方案都加，且各方案的示意互不相同）：显著性标法 `sig-bracket`（括号加星号）/ `sig-stars`（只标星号）/ `sig-p`（写精确 p 值）；图例位置 `legend-inside-tl` / `legend-inside-tr` / `legend-inside-bl` / `legend-inside-br`（图内左上 / 右上 / 左下 / 右下）/ `legend-outside`（图外右侧）/ `legend-top`（图上方）；误差表示 `err-bar`（误差棒）/ `err-band`（误差带）/ `err-points`（叠加原始数据点）。'
+    + "\n- "
+    + '概念题（`main` 为 `text`）讲的是误差棒 / 误差带 / 原始数据点怎么选，或几种显著性标法的区别时，加 `"sketch": "err-styles"` 或 `"sig-styles"`，界面在解释下面画三联示意。'
     + "\n"
 )
 

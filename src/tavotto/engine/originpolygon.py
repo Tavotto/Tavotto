@@ -4,7 +4,7 @@ import math
 import struct
 from dataclasses import dataclass
 
-from . import opju
+from . import chartmodel, opju
 from .opju import OriginFormatError
 
 # Two column values per vertex count against the shared editable data budget.
@@ -24,6 +24,61 @@ class Drawing:
     frame: tuple[int, int]
     columns: tuple[str, str]
     multipart: bool
+
+    def write(self, raw, changes, columns, edits, encode, replace_header):
+        start, end = self.frame
+        original = opju.lz4_object(raw, start, end, limit=_BODY_LIMIT)
+        body = bytearray(original)
+        if columns is not None:
+            xs, ys = (columns[key] for key in self.columns)
+            if len(xs) != len(ys) or not 3 <= len(xs) <= opju.MAX_JSON_NODES // 2:
+                raise OriginFormatError("Invalid native polygon vertex count")
+            if self.multipart:
+                groups = [
+                    b"".join(struct.pack("<2d", x, y) for x, y in ring)
+                    for ring in chartmodel.closed_paths(xs, ys)
+                ]
+                sizes = [len(ring) // 16 for ring in groups]
+                body[152:-20] = (
+                    struct.pack("<I", len(groups))
+                    + struct.pack(f"<{len(groups)}I", *sizes)
+                    + b"".join(groups)
+                )
+                struct.pack_into("<I", body, 140, len(body) - 156)
+            else:
+                vertices = b"".join(struct.pack("<2d", x, y) for x, y in zip(xs, ys, strict=True))
+                body[164:-8] = vertices
+                struct.pack_into("<I", body, 140, len(body) - 148)
+                struct.pack_into("<I", body, 160, len(xs))
+        for prop, value in edits.items():
+            off, encoding = _STYLE[prop]
+            # Origin renders a zero-width pen as a device hairline.
+            if prop == "linewidth" and value == 0:
+                raise OriginFormatError("Origin polygon pens require a positive width")
+            ink = encode(encoding, value, body[off : off + 4])
+            body[off : off + len(ink)] = ink
+        if body == original:
+            return
+        if len(body) > _BODY_LIMIT:
+            raise OriginFormatError("Edited drawing exceeds the native vertex budget")
+        if len(body) != len(original):
+            for frame, off, fmt, mask in (
+                (opju.record_frame(raw, self.header[0]), 37, "<H", 0xFFFF),
+                (self.properties, 5, "<I", 0xFFFFFFFF),
+            ):
+                replace_header(
+                    raw,
+                    changes,
+                    frame,
+                    [
+                        (
+                            off,
+                            struct.pack(fmt, len(original) & mask),
+                            struct.pack(fmt, len(body) & mask),
+                        )
+                    ],
+                )
+        changes[self.frame] = opju.encode_lz4_object(body)
 
 
 def _read(raw, h, at, end, stop, *, layer, counts, reserved):

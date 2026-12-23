@@ -13,6 +13,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { formatMessage } from '@/i18n'
 import type { Manifest } from '@/lib/api'
 import { EngineError } from '@/lib/api'
+import { syncEngine } from '@/hooks/useEngineSync'
 import { engineTransport, setEngineTransport } from '@/lib/engineTransport'
 import { setOverride } from '@/store/actions'
 import { useAssetStore } from '@/store/assetStore'
@@ -356,5 +357,83 @@ describe('unwrap', () => {
       ok: true,
       session_id: 's-1',
     })
+  })
+})
+
+describe('画布账本基线（base_patches）', () => {
+  it('每次 apply 带上一次交上去的列表；被拒绝时退回', async () => {
+    const seeded = [{ gid: 'axes_0.xticks', prop: 'fontsize', value: 7 }]
+    let fail = false
+    const bridge = fakeBridge(() =>
+      fail
+        ? { content: [], structuredContent: { ok: false, code: 'bad_patches' }, isError: true }
+        : okResult({ manifest: manifest(), render_revision: 2 }),
+    )
+    restore = installMcpTransport(bridge)
+    const { fileId } = seedSession({ ...openResult(), patches: seeded })
+    const edited = [{ gid: 'axes_0.xticks', prop: 'fontsize', value: 8 }]
+    // 下面直接喂传输层、不经文档：先让种子那一轮的账本核对跑完
+    await Promise.resolve()
+
+    await engineTransport()!.render(fileId, edited)
+    fail = true
+    await expect(engineTransport()!.render(fileId, [])).rejects.toBeInstanceOf(EngineError)
+    fail = false
+    await engineTransport()!.render(fileId, seeded)
+
+    expect(bridge.calls.map((c) => c.args.base_patches)).toEqual([seeded, edited, edited])
+  })
+
+  it('撤销回到缓存过的版本也要发出去：不发的话会话停在撤销之前', async () => {
+    const bridge = fakeBridge(() =>
+      okResult({ manifest: manifest(), svg: '<svg width="1pt" height="1pt"><g/></svg>', render_revision: 2 }),
+    )
+    restore = installMcpTransport(bridge)
+    const { panelId } = seedSession(openResult())
+    const sync = () => syncEngine(useDocumentStore.getState().doc.objects, panelId)
+
+    setOverride(panelId, 'axes_0.xticks', 'fontsize', 8)
+    sync()
+    await vi.waitFor(() => expect(bridge.calls).toHaveLength(1))
+    await vi.waitFor(() =>
+      expect(Object.values(useRenderStore.getState().byKey).some((r) => r.status === 'rendering')).toBe(false),
+    )
+    useDocumentStore.getState().undo()
+    sync() // 这一版是打开时种下的缓存：同步器自己不会发
+
+    await vi.waitFor(() => expect(bridge.calls).toHaveLength(2))
+    expect(bridge.calls[1].args.patches).toEqual([])
+    expect(bridge.calls[1].args.base_patches).toEqual(bridge.calls[0].args.patches)
+  })
+
+  it('补发被拒后同一版不再补发：store 再通知多少次、缓存条目又变回 ready 都一样', async () => {
+    let fail = false
+    const bridge = fakeBridge(() =>
+      fail
+        ? { content: [], structuredContent: { ok: false, code: 'requires_authorization' }, isError: true }
+        : okResult({ manifest: manifest(), svg: '<svg width="1pt" height="1pt"><g/></svg>', render_revision: 2 }),
+    )
+    restore = installMcpTransport(bridge)
+    const { panelId, fileId } = seedSession(openResult())
+    const sync = () => syncEngine(useDocumentStore.getState().doc.objects, panelId)
+    const seeded = renderKey(fileId, [])
+
+    setOverride(panelId, 'axes_0.xticks', 'fontsize', 8)
+    sync()
+    await vi.waitFor(() => expect(bridge.calls).toHaveLength(1))
+    await vi.waitFor(() =>
+      expect(Object.values(useRenderStore.getState().byKey).some((r) => r.status === 'rendering')).toBe(false),
+    )
+    fail = true
+    useDocumentStore.getState().undo()
+    await vi.waitFor(() => expect(useRenderStore.getState().byKey[seeded]?.status).toBe('error'))
+    expect(bridge.calls).toHaveLength(2)
+
+    for (let i = 0; i < 5; i++) {
+      useRenderStore.getState().patch(seeded, { status: 'ready' })
+      sync()
+      await new Promise((resolve) => setTimeout(resolve, 0))
+    }
+    expect(bridge.calls).toHaveLength(2)
   })
 })

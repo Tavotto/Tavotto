@@ -2,7 +2,7 @@ ggplot_colourbar_directions <- c("vertical", "horizontal")
 ggplot_colourbar_extends <- c("neither", "both", "min", "max")
 ggplot_colourbar_tip_prefix <- "tavotto-colourbar-end-"
 ggplot_colourbar_tip_fraction <- .05
-ggplot_colourbar_outline_keys <- c("outline_visible", "outline_width")
+ggplot_colourbar_outline_keys <- c("outline_visible", "outline_width", "outline_color")
 
 ggplot_colourbar_endpoints <- function(params, inverse) {
   values <- params$decor$value
@@ -105,13 +105,18 @@ ggplot_extend_colourbar <- function(table, direction, extend, endpoints, colours
 
 ggplot_colourbar_frame <- function(frame) {
   if (inherits(frame, "zeroGrob")) {
-    width <- ggplot2::theme_grey()$rect$linewidth * ggplot2::.pt * ggplot_lwd_pt
-    return(list(outline_visible = FALSE, outline_width = width))
-  }
-  if (inherits(frame, "rect") && is.numeric(frame$gp$lwd) && length(frame$gp$lwd) == 1L &&
-      is.finite(frame$gp$lwd) && frame$gp$lwd >= 0) {
-    list(outline_visible = TRUE, outline_width = frame$gp$lwd * ggplot_lwd_pt)
-  }
+    defaults <- ggplot2::theme_grey()$rect
+    width <- defaults$linewidth * ggplot2::.pt * ggplot_lwd_pt
+    result <- list(outline_visible = FALSE, outline_width = width)
+    ink <- defaults$colour
+  } else if (inherits(frame, "rect") && is.numeric(frame$gp$lwd) && length(frame$gp$lwd) == 1L &&
+             is.finite(frame$gp$lwd) && frame$gp$lwd >= 0) {
+    result <- list(outline_visible = TRUE, outline_width = frame$gp$lwd * ggplot_lwd_pt)
+    ink <- frame$gp$col
+  } else return(NULL)
+  pigment <- ggplot_uniform_pigment(ink)
+  if (!is.null(pigment)) result$outline_color <- pigment$rgb
+  result
 }
 
 ggplot_draw_colourbar_frame <- function(table, slot, original, edit, horizontal) {
@@ -120,12 +125,16 @@ ggplot_draw_colourbar_frame <- function(table, slot, original, edit, horizontal)
     table$grobs[[slot]] <- ggplot2::zeroGrob()
     return(table)
   }
-  width <- if (is.null(edit$outline_width)) original$outline_width else edit$outline_width
   grob <- table$grobs[[slot]]
   if (inherits(grob, "zeroGrob")) {
-    grob <- grid::rectGrob(gp = grid::gpar(col = ggplot2::theme_grey()$rect$colour, fill = NA))
+    grob <- grid::rectGrob(gp = grid::gpar(col = ggplot2::theme_grey()$rect$colour, fill = NA,
+                                          lwd = original$outline_width / ggplot_lwd_pt))
   }
-  grob$gp$lwd <- width / ggplot_lwd_pt
+  if (!is.null(edit$outline_width)) grob$gp$lwd <- edit$outline_width / ggplot_lwd_pt
+  if (!is.null(edit$outline_color)) {
+    pigment <- ggplot_uniform_pigment(grob$gp$col)
+    grob$gp$col <- ggplot_edit_pigment(edit$outline_color, pigment, NULL, NULL)
+  }
   tips <- table$layout[startsWith(table$layout$name, ggplot_colourbar_tip_prefix), ]
   if (nrow(tips)) {
     bar <- table$layout[table$layout$name == "bar", ]
@@ -171,8 +180,14 @@ ggplot_capture_colourbar <- function(guide, key, scale, extend, outline) {
       colours <- steps$colours %||% params$decor$colour
       table <- ggplot_extend_colourbar(table, params$direction, extend, endpoints, colours)
     }
-    if (!is.null(original) && (length(outline) || (tips && original$outline_visible))) {
-      table <- ggplot_draw_colourbar_frame(table, frame, original, outline, params$direction == "horizontal")
+    # Source adjustments become the baseline on reopen. Canvas overrides
+    # remain separate, even for a hidden frame or a guide with extension tips.
+    saved <- params$tavotto_colourbar_outline
+    if (!is.null(original) && (length(saved) || length(outline) || (tips && original$outline_visible))) {
+      if (length(saved)) original[names(saved)] <- saved
+      paint <- saved
+      if (length(outline)) paint[names(outline)] <- outline
+      table <- ggplot_draw_colourbar_frame(table, frame, original, paint, params$direction == "horizontal")
     }
     attr(table, "tavotto_colourbar") <- list(
       index = key, orientation = params$direction, extend = extend, can_extend = !is.null(endpoints),
@@ -392,6 +407,8 @@ ggplot_with_colourbar_layout <- function(plot, recipes) {
         )
         params[[slot]]$tavotto_colourbar_locator <- recipe$locator
       }
+      frame <- recipe[intersect(names(recipe), ggplot_colourbar_outline_keys)]
+      if (length(frame)) params[[slot]]$tavotto_colourbar_outline[names(frame)] <- frame
       if (!is.null(recipe$orientation)) params[[slot]]$direction <- recipe$orientation
       if (!is.null(recipe$extend)) extensions[[slot]] <- recipe$extend
       if (!is.null(recipe$position)) positions[[slot]] <- recipe$position
