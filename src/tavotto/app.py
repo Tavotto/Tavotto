@@ -18443,8 +18443,10 @@ def _draw_option_thumbnails(answer: dict, base: list, manifest: dict, call) -> d
             if time.monotonic() - t0 > ec.OPTION_THUMB_BUDGET_S:
                 return {}
             proposal = {"groups": [{"comment_id": "a1", "changes": it["changes"]}], "unhandled": []}
-            # 图例示意、误差线这些联动行也画上：缩略图要与点了之后的方案一致
+            # 图例示意、误差线这些联动行也画上、默认不勾的（按名字对上的同名系列）不画：缩略图要与点了之后的方案一致
             proposal = ec.link_changes(proposal, manifest)
+            for g in proposal["groups"]:
+                g["changes"] = [c for c in g["changes"] if ec.default_on(c)]
             patches, _ = ec.candidate_patches(base, proposal, manifest)
             resp = call(lambda w, s, p=patches: w.preview_png_snapshot(s, p, ec.OPTION_THUMB_WIDTH))
             png, man = _change_plan_snapshot(resp)

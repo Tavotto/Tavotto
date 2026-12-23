@@ -1767,7 +1767,7 @@ def _swap_changes(main: dict, manifest: object) -> None:
             row["changes"] = [
                 {k: c[k] for k in ("gid", "prop", "value")}
                 for c in whole["groups"][0]["changes"]
-                if (c.get("link") or {}).get("certain", True)
+                if default_on(c)
             ]
     if not cmap and slots:
         main["series"] = len(slots)
@@ -2119,16 +2119,12 @@ def route_partial_series(proposal: dict, manifest: object) -> dict:
         if isinstance(el, dict) and isinstance(el.get("legend_proxy_source"), str):
             proxy_of.setdefault(el["legend_proxy_source"], []).append(str(el.get("gid")))
 
-    def _required(ch: dict) -> bool:
-        # 按名字推断的联动行（`link.certain` 为假）卡上默认不勾，不算「必须改」，也不算已覆盖
-        link = ch.get("link")
-        return not (isinstance(link, dict) and not link.get("certain"))
-
     # 不动点：拿掉一条意见会让它改的部件不再算「已覆盖」，别的意见可能因此变成半截，要重算到不再变化（M-02）
     live = list(proposal["groups"])
     partial: set[str] = set()
     while True:
-        touched = {(c["gid"], c["prop"]) for g in live for c in g["changes"] if _required(c)}
+        # 默认不勾的联动行不算「必须改」，也不算已覆盖
+        touched = {(c["gid"], c["prop"]) for g in live for c in g["changes"] if default_on(c)}
         newly: set[str] = set()
         for g in live:
             for ch in g["changes"]:
@@ -2136,7 +2132,7 @@ def route_partial_series(proposal: dict, manifest: object) -> dict:
                 el = by_gid.get(ch["gid"])
                 if spec is None or el is None or el.get("role") not in ("line", "scatter"):
                     continue
-                if not _required(ch):
+                if not default_on(ch):
                     continue
                 part_props, handle_prop = spec
                 siblings = [x for x in el.get("same_label_gids") or [] if isinstance(x, str)]
@@ -2159,6 +2155,12 @@ def route_partial_series(proposal: dict, manifest: object) -> dict:
         "groups": [g for g in proposal["groups"] if g["comment_id"] not in partial],
         "unhandled": unhandled,
     }
+
+
+def default_on(change: dict) -> bool:
+    """这一条改动默认会不会写：按名字推断的联动行（`link.certain` 为假）卡上默认不勾，其余都写。"""
+    link = change.get("link")
+    return not (isinstance(link, dict) and not link.get("certain"))
 
 
 def default_link_keys(groups: list[dict]) -> set[str]:
