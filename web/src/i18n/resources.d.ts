@@ -30,8 +30,14 @@ export default interface Resources {
         "recommended": "推荐",
         "sketch": {
           "data": "原始数据",
+          "errBand": "误差带",
+          "errBar": "误差棒",
+          "errPoints": "原始数据点",
           "linear": "线性",
-          "log": "对数"
+          "log": "对数",
+          "sigBracket": "括号加星号",
+          "sigP": "精确 p 值",
+          "sigStars": "只标星号"
         },
         "tuneDown": "减小",
         "tuneSample": "字",
@@ -1809,7 +1815,7 @@ export default interface Resources {
         "expired": "这次发送已过期，请再试一次。",
         "internal": "发送服务暂时出错，信件尚未发出。",
         "invalid_email": "回信邮箱的格式不对，请检查，或者留空。",
-        "network": "连不上服务器。请检查网络后再试。",
+        "network": "连不上服务器，请检查网络。",
         "not_found": "服务器里找不到这次发送，请再试一次。",
         "rate_limited": "发得太频繁了，请稍后再试。",
         "redirect_blocked": "服务器想把请求转到别处，已拒绝。",
@@ -1923,7 +1929,7 @@ export default interface Resources {
       "checkLabel": "检查",
       "checkScopeCanvasNamed": "查整个画布「{{name}}」",
       "checkScopeFigureNamed": "仅查原图「{{name}}」",
-      "checkScopeOffCanvas": "「{{name}}」不在画布上，这次导出不做投稿前检查",
+      "checkScopeOffCanvas": "这张图不在画布上，未检查",
       "checkingFigure": "正在确认这张图……",
       "chipError_other": "项要改",
       "chipNotVerifiable_other": "项无法核验",
@@ -1970,8 +1976,8 @@ export default interface Resources {
       "groupOutput": "输出",
       "inspection": {
         "advisory": {
-          "scripted_raster": "需留意：{{panels}} 是整张位图嵌进来的。它有脚本，可以重画成矢量。",
-          "type3_fonts": "需留意：用了 Type 3 字体（{{fonts}}），IEEE、Elsevier 等期刊会退回。有脚本的图用脚本重画就不再有 Type 3。"
+          "scripted_raster": "{{panels}} 是整张位图嵌进来的。它有脚本，可以重画成矢量。",
+          "type3_fonts": "含 Type 3 字体，IEEE、Elsevier 等期刊会退回。"
         },
         "check": {
           "carrier": "矢量构成",
@@ -2003,7 +2009,7 @@ export default interface Resources {
       "mmSize": "{{w}} × {{h}} mm",
       "needsRerun": "这张图需要重新运行脚本才能按原图导出。也可以改按画布导出（排版按画布，保真度较低）。",
       "newerObjects_other": "有 {{count}} 个对象来自更新的版本，更新后才能导出",
-      "openProblems": "在问题面板中查看",
+      "openProblems": "查看",
       "operationFailed": "无法完成：{{error}}",
       "outputFailed": "无法导出 {{format}}：{{reason}}",
       "partialSummary": "{{ok}} 个成功，{{failed}} 个失败",
@@ -2026,9 +2032,9 @@ export default interface Resources {
       "ppiLabel": "分辨率",
       "ppiSelectLabel": "位图分辨率",
       "preflightCoverage": "仅检查可识别的文字、线条与版面。",
-      "preflightFailed": "无法完成投稿前检查。导出前请自行确认。",
-      "preflightFailedKept": "无法完成投稿前检查。下面的结论来自更早一次，可能已过时。",
-      "preflightOk": "按「{{spec}}」未发现问题",
+      "preflightFailed": "检查未完成",
+      "preflightFailedKept": "检查未完成，沿用上次结果",
+      "preflightOk": "未发现问题",
       "previewFit": "适合大小",
       "previewFlagged": "有要改的项",
       "previewIncomplete": "预览不完整",
@@ -2057,13 +2063,13 @@ export default interface Resources {
       "redrawBitmapsKept": "{{files}} 重画后和原件对不上，这次照原文件导出。",
       "redrawBitmapsKeptHint": "{{files}} 重画后和原件对不上，这次照原文件导出。要改用重画：在画布上选中它，点角标「重新生成」对照确认。",
       "redrawBitmaps_other": "导出前把 {{count}} 张有脚本的位图重画成矢量图",
-      "redrawFontsExport": "用脚本重画并重新导出",
+      "redrawFontsExport": "重画并导出",
       "redrawOriginals_other": "导出前用脚本重画 {{count}} 张位图或字体不规范的原件",
       "redrawPdfKept": "{{files}} 无法用脚本重画，这次照原文件导出。",
       "redrawingBitmaps": "正在重画位图…",
       "reportTitle": "随导出生成一份 JSON 报告，供投稿留档。",
       "reportToggle": "生成投稿前检查报告",
-      "resultAdvisories_other": "{{count}} 个文件有需留意的地方，见详情",
+      "resultAdvisories_other": "{{count}} 个需留意",
       "resultInspectionFailed_other": "{{count}} 个文件核验未通过，见详情",
       "resultScriptSkipped_other": "{{count}} 处修改未写入 .py",
       "resultWarnings_other": "有 {{count}} 条提示，见详情",
@@ -5408,7 +5414,7 @@ export default interface Resources {
       "export_dir_unwritable": "无法写入导出目录。请检查磁盘空间和目录权限。",
       "export_failed": "导出未能完成，请稍后重试。",
       "export_problem_generic": "「{{object}}」在导出时有一处与画布不一致。",
-      "export_raster_too_large": "这张图按当前设置需生成 {{width}} × {{height}} 像素的位图，超出这台电脑能处理的大小，未能导出。请降低导出分辨率或缩小图幅后重试。",
+      "export_raster_too_large": "位图过大（{{width}} × {{height}} 像素），请降低分辨率或缩小图幅。",
       "export_render_failed": "{{name}} 没能重新画出：{{reason}}",
       "external_change": "排版在磁盘上被 Tavotto 之外的改动覆盖，本次保存未写入。",
       "facet_limit_exceeded": "分成的小图太多了（最多 6 个）。",
@@ -9160,7 +9166,7 @@ export default interface Resources {
     "nativeSession": {
       "aiFix": "让 AI 修复",
       "allowMcpEditing": "允许 MCP 编辑",
-      "assetConflict": "这些图属于另一条正在运行的会话，本次运行没有接管：{{stems}}",
+      "assetConflict": "{{stems}} 正由另一个会话使用，本次未接管。",
       "cardAria": "Tavotto Run 会话：{{target}}",
       "detach": "脱离接管",
       "mcpEditingFailed": "未能授权 MCP。请确认 R 图仍在 Tavotto 中打开。",
@@ -10842,7 +10848,6 @@ export default interface Resources {
       "label": "新手教程"
     },
     "unexpectedError": {
-      "body": "方便的话请发送一份脱敏诊断，协助我们尽快定位原因。",
       "text": "Tavotto 遇到了意外状况"
     },
     "update": {

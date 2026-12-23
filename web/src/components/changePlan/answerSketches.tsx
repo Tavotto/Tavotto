@@ -2,7 +2,7 @@
  * 结构块第二期「示意图」（ADR 0245）：概念题解释下面的预画示意。模型只挑 id，图由这里画——不让模型生成图形。
  * 颜色全走主题变量（浅 / 深色一致）；文字只有术语（SD、SEM）与两个轴名（走 i18n）。
  */
-import type { ChangePlanAnswerLook } from '@/lib/api'
+import type { ChangePlanAnswer, ChangePlanAnswerLook } from '@/lib/api'
 import { cp } from './changePlanModel'
 
 const INK = 'var(--color-ink-2)'
@@ -69,8 +69,36 @@ function LinearLog() {
   )
 }
 
-export function AnswerSketch({ id }: { id: 'sd-sem' | 'linear-log' }) {
+export function AnswerSketch({ id }: { id: NonNullable<ChangePlanAnswer['sketch']> }) {
+  if (id === 'err-styles' || id === 'sig-styles') return <StyleTriptych id={id} />
   return <div className="py-1">{id === 'sd-sem' ? <SdSem /> : <LinearLog />}</div>
+}
+
+// 三联示意（c-109fbfd9e3 B）：概念题讲几种画法怎么选时，解释下面并排三张小示意 + 名字；图与方案行的小示意是同一套
+const TRIPTYCH = {
+  'err-styles': [
+    ['err-bar', 'errBar'],
+    ['err-band', 'errBand'],
+    ['err-points', 'errPoints'],
+  ],
+  'sig-styles': [
+    ['sig-bracket', 'sigBracket'],
+    ['sig-stars', 'sigStars'],
+    ['sig-p', 'sigP'],
+  ],
+} as const
+
+function StyleTriptych({ id }: { id: 'err-styles' | 'sig-styles' }) {
+  return (
+    <div className="grid grid-cols-3 gap-2 py-1" data-answer-sketch={id}>
+      {TRIPTYCH[id].map(([look, word]) => (
+        <figure key={look} className="flex flex-col items-center gap-1">
+          <AnswerLook id={look} />
+          <figcaption className="type-caption text-center">{cp(`answer.sketch.${word}`)}</figcaption>
+        </figure>
+      ))}
+    </div>
+  )
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -91,8 +119,19 @@ function Bars({ mark }: { mark?: React.ReactNode }) {
   )
 }
 
-function Plot({ x0, x1, y0 = 6, y1 = 44 }: { x0: number; x1: number; y0?: number; y1?: number }) {
+// `flat`：两条线都压在中间一带、四个角都空着——图内图例按角落放时用
+function Plot({ x0, x1, y0 = 6, y1 = 44, flat }: { x0: number; x1: number; y0?: number; y1?: number; flat?: boolean }) {
   const w = x1 - x0
+  if (flat) {
+    // 两条线收在 21–29 一窄条：上面两个角的图例框（7–19）与下面两个角的（29–41）都碰不到
+    return (
+      <>
+        <path d={`M${x0} ${y0} V${y1} H${x1}`} fill="none" stroke={AXIS} />
+        <polyline points={`${x0 + 3},24 ${x0 + w * 0.3},21.5 ${x0 + w * 0.6},23.5 ${x1 - 3},21`} fill="none" stroke={BODY} strokeWidth={1.5} />
+        <polyline points={`${x0 + 3},28.5 ${x0 + w * 0.3},26.5 ${x0 + w * 0.6},28 ${x1 - 3},26`} fill="none" stroke={STRONG} strokeWidth={1.5} />
+      </>
+    )
+  }
   const h = y1 - y0
   return (
     <>
@@ -145,6 +184,9 @@ function ErrorLook({ id }: { id: 'err-bar' | 'err-band' | 'err-points' }) {
   )
 }
 
+type CornerLook = 'legend-inside-tl' | 'legend-inside-tr' | 'legend-inside-bl' | 'legend-inside-br'
+const isCorner = (id: ChangePlanAnswerLook): id is CornerLook => id.startsWith('legend-inside-')
+
 export function AnswerLook({ id }: { id: ChangePlanAnswerLook }) {
   let body: React.ReactNode
   if (id === 'sig-bracket')
@@ -152,14 +194,14 @@ export function AnswerLook({ id }: { id: ChangePlanAnswerLook }) {
       <Bars
         mark={
           <>
-            <path d="M18.5 20 V9 H41.5 V12" fill="none" stroke={ACCENT} />
-            <text x={30} y={7} textAnchor="middle" fontSize={10} fill={ACCENT}>**</text>
+            <path d="M18.5 20 V10 H41.5 V13" fill="none" stroke={ACCENT} strokeWidth={1.3} />
+            <text x={30} y={6} textAnchor="middle" fontSize={13} fontWeight={600} fill={ACCENT}>**</text>
           </>
         }
       />
     )
-  else if (id === 'sig-stars') body = <Bars mark={<text x={41.5} y={13} textAnchor="middle" fontSize={11} fill={ACCENT}>**</text>} />
-  else if (id === 'sig-p') body = <Bars mark={<text x={41.5} y={12} textAnchor="middle" fontSize={9} fill={ACCENT}>p=.003</text>} />
+  else if (id === 'sig-stars') body = <Bars mark={<text x={41.5} y={13} textAnchor="middle" fontSize={13} fontWeight={600} fill={ACCENT}>**</text>} />
+  else if (id === 'sig-p') body = <Bars mark={<text x={40} y={11} textAnchor="middle" fontSize={10.5} fontWeight={600} fill={ACCENT}>p=.003</text>} />
   else if (id === 'legend-inside')
     body = (
       <>
@@ -167,7 +209,15 @@ export function AnswerLook({ id }: { id: ChangePlanAnswerLook }) {
         <Legend x={8} y={7} />
       </>
     )
-  else if (id === 'legend-outside')
+  else if (isCorner(id)) {
+    const corner = id.slice(-2)
+    body = (
+      <>
+        <Plot x0={4} x1={58} flat />
+        <Legend x={corner[1] === 'l' ? 8 : 38} y={corner[0] === 't' ? 6 : 30} />
+      </>
+    )
+  } else if (id === 'legend-outside')
     body = (
       <>
         <Plot x0={4} x1={38} />

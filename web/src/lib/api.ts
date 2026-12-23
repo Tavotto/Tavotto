@@ -17,7 +17,7 @@ import type { ExportRoute } from '@/lib/exportRoute'
 import type { FontCatalog } from '@/lib/fontCatalog'
 import type { Remedy } from '@/lib/fixRemedy'
 import type { FigureExecutionProof } from '@/lib/figureExecutionProof'
-import type { CanvasObject, ChartSourceRef, FigureDocument, FigureOrigin, FigureSnapshot, LayoutGroup, PanelChartState, PanelObject, PanelOverride, ProjectDocument, SourceFont, StyleTokens } from '@/types/document'
+import type { CanvasObject, ChartSourceRef, ColorKeyOwned, FigureDocument, FigureOrigin, FigureSnapshot, LayoutGroup, PanelChartState, PanelObject, PanelOverride, ProjectDocument, SourceFont, StyleTokens } from '@/types/document'
 import { SCHEMA_CURRENT } from '@/types/document'
 import type { PublicationProfile } from '@/lib/profile'
 import type { ManifestFrame } from '@/lib/figureFrame'
@@ -1138,6 +1138,9 @@ export interface AgentCanvasDiff {
   layout_groups?: { before: LayoutGroup[] | null; after: LayoutGroup[] | null }
   /** 画布级样式变量也被 Agent 改了（`set_tokens`，ADR 0223 §五）：改前 / 改后（没有 = 缺省） */
   style_tokens?: { before: StyleTokens | null | undefined; after: StyleTokens | null | undefined }
+  /** 插件配色写色的登记（`colorKeys.owned` / 画布的 `paletteOwned`）改前改后 */
+  color_owned?: { before: ColorKeyOwned[]; after: ColorKeyOwned[] }
+  palette_owned?: { before: ColorKeyOwned[] | null; after: ColorKeyOwned[] | null }
 }
 
 export interface AgentAdditions {
@@ -5180,7 +5183,7 @@ export interface ChangePlanAnswer {
   next?: { label: string; say: string }[]
   note?: string
   /** 第二期示意图：概念题解释下面的预画示意（`answerSketches.tsx`） */
-  sketch?: 'sd-sem' | 'linear-log'
+  sketch?: 'sd-sem' | 'linear-log' | 'err-styles' | 'sig-styles'
 }
 
 export type ChangePlanAnswerLook =
@@ -5188,6 +5191,10 @@ export type ChangePlanAnswerLook =
   | 'sig-stars'
   | 'sig-p'
   | 'legend-inside'
+  | 'legend-inside-tl'
+  | 'legend-inside-tr'
+  | 'legend-inside-bl'
+  | 'legend-inside-br'
   | 'legend-outside'
   | 'legend-top'
   | 'err-bar'

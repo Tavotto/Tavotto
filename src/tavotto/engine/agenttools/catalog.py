@@ -64,9 +64,11 @@ GATES = frozenset(
         "data_figure",
         "fix_host",
         "versions",
+        "project_overview",
         "convert_host",
         "project_journal",
         "data_prepare",
+        "palette",
         "r_session",
     }
 )
@@ -391,14 +393,32 @@ _HOST: tuple[ToolSpec, ...] = (
         "versions",
         note="与桌面 ⌘S 命名版本、版本时间线同一份存储（engine/versiontimeline）；restore 两步确认，先存「恢复前」",
     ),
-    # 项目目标期刊（第 6 期）：mode = status | set；set 与桌面「选期刊」写同一份画布绑定，回撤销副本
+    # 项目目标期刊（第 6 期）：mode = status | set | adjust_plan | adjust_apply；set 与桌面「选期刊」写同一份画布绑定，写入回撤销副本
     _h(
         "project_journal",
         "journal",
         "tavotto",
         "_project_journal_tool",
         "project_journal",
-        note="绑定组装与页宽联动在 engine/projectjournal（与 journalPick 同源）；「按期刊调整样式」尚未开放",
+        note="绑定组装与页宽联动在 engine/projectjournal（与 journalPick 同源）；按期刊调样式在 engine/journaladjust（与 journalStyle 同源，总是新建样式）",
+    ),
+    # 项目概览（第 9 期，只读）：mode = overview；第 10 期项目包加在同一个工具上
+    _h(
+        "project",
+        "project",
+        "observe",
+        "_project_tool",
+        "project_overview",
+        note="图的可编辑状态与桌面项目页同一份就绪度报告（engine/readiness），排版读取经 engine/layoutannotate；只读",
+    ),
+    # 推荐配色（第 5 期）：mode = list | apply；写入走 apply_overrides 同一条链路，项目内可撤销，不另加确认
+    _h(
+        "palette",
+        "figure",
+        "tavotto",
+        "_palette_tool",
+        "palette",
+        note="与桌面「推荐配色」同一份目录（engine/palettes）与系列判定（engine/paletteplan，前端同源对）",
     ),
     # 转成可编辑（第 3 期）：mode = start | status | adopt | discard；改写由宿主模型做，content 经 convertwrite.write 进候选
     _h(
@@ -841,6 +861,4 @@ PARTIAL_GAPS: dict[str, tuple[str, str]] = {
 }
 
 #: ADR §分期 里还没有对应现有工具的新工具（只给读者对照；不进目录、不参与对拍，但不许与现有名字重名）。
-PLANNED_TOOLS: dict[str, tuple[str, ...]] = {
-    "5": ("tavotto_palette",),
-}
+PLANNED_TOOLS: dict[str, tuple[str, ...]] = {}

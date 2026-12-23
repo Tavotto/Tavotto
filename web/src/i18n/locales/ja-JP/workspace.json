@@ -215,8 +215,7 @@
     "frameCornerUniformDetail": "フォントサイズは維持 · {{alt}} キーで縦横比を自由に変更"
   },
   "unexpectedError": {
-    "text": "Tavotto で予期しない問題が発生しました",
-    "body": "個人情報を除いた診断情報を送信すると、原因の特定に役立ちます。"
+    "text": "Tavotto で予期しない問題が発生しました"
   },
   "exitNotice": {
     "engine": {
@@ -569,7 +568,7 @@
     "allowMcpEditing": "MCP による編集を許可",
     "mcpEditingReady": "MCP からこの R の図を開けます。1 時間後、または R に戻った時点で無効になります。",
     "mcpEditingFailed": "MCP による編集を有効にできませんでした。R の図が Tavotto で開いたままになっているか確認してください。",
-    "assetConflict": "これらの図は実行中の別のセッションに関連付けられているため、今回の実行では引き継がれませんでした：{{stems}}",
+    "assetConflict": "{{stems}} は別のセッションで使用中のため、引き継がれませんでした。",
     "cardAria": "Tavotto Run セッション：{{target}}",
     "detach": "切り離す",
     "resume": "スクリプトの実行を続ける",

@@ -159,8 +159,6 @@ def test_titles_and_a_leading_empty_column_read_like_the_recorded_row(tmp_path, 
     [
         # 表头空着、下面有数据：不替用户起名字
         [["dose", "WT", N, "KO"], *[[k, k * 1.5, k, k * 2.5] for k in range(1, 6)]],
-        # 只有一层组名、下面直接是数（每行是一组、重复横排）：本期不做
-        [[N, "Sham", N, N, "TAC", N, N], *[[f"g{k}", 1, 2, 3, 4, 5, 6] for k in range(3)]],
         # 并排的两张表（各有横轴、长短不同）：删掉分隔列会把它们拼成一张，不读
         [
             ["A", "time", "y", N, "B", "dose", "z"],
@@ -178,15 +176,14 @@ def test_titles_and_a_leading_empty_column_read_like_the_recorded_row(tmp_path, 
     ],
     ids=[
         "blank-name-over-data",
-        "one-group-layer",
         "side-by-side",
         "four-layers",
     ],
 )
 def test_anything_else_is_still_reported_as_an_invalid_header(tmp_path, rows):
-    merges = ("B1:D1", "E1:G1") if rows[0][:2] == [N, "Sham"] else ()
+    # 只有一层合并组名、下面直接是数的表 ADR 0247 P2 起读得成（`tests/test_ai_data_row_groups.py`）
     with pytest.raises(adf.DataSourceError) as e:
-        read(book(tmp_path, rows, merges=merges))
+        read(book(tmp_path, rows))
     assert e.value.code == "data_header_invalid"
 
 

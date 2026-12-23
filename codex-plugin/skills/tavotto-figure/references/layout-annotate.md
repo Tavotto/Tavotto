@@ -13,6 +13,16 @@
 4. `tavotto_layout_annotate_apply`：`items` 与第 2 步**一字不差**，带回 `echo_digest`。写完把复述原话告诉用户，并说明可以撤销。
    用户要撤销：`tavotto_layout_annotate_undo`（带 `undo_token`）。
 
+### 矢量对象很多时分页读
+
+`vector_objects` 一页最多 150 个，按画布叠放次序自下而上；`vector_objects_total` 是符合 `select` 的总数。回包带
+`vector_objects_next_offset` 就还没读全（`vector_objects_note` 写着还差多少）：同样的参数再调一次，加 `offset`（那个值）与
+`base_revision`（第一页回的），直到不再带 `next_offset`。要改的对象可能在后面的页里，没读全就别下「画布上没有」的结论。
+
+- `layout_changed`：翻页期间排版被改过，从第一页重读。
+- `bad_arguments`：`offset` 不是非负整数、超出总数，或 `offset > 0` 没带 `base_revision`。
+- `engine_capability_missing`：已装的 Tavotto 版本不能分页，改用 `select` 缩小。
+
 ## 描述怎么写
 
 每个元素 `{kind, name, …}`，`name` 在这一批里唯一（别的元素用 `item` 锚点引用它；本批里没有这个名字时，`item` 锚点也可以指画布上已有对象——用场景里给的 `name` / `groups[].name`，重名的 `referable: false` 会回 `ambiguous_ref`）。位置一律写锚点：

@@ -1,0 +1,2683 @@
+{
+ "cases": [
+  {
+   "name": "named_unlabeled_scatter",
+   "manifest": {
+    "elements": [
+     {
+      "gid": "axes_0.line_0",
+      "role": "line",
+      "label": "Control",
+      "editable": [
+       {
+        "prop": "color",
+        "value": "#1f77b4"
+       },
+       {
+        "prop": "label",
+        "value": "Control"
+       }
+      ],
+      "identity": "l1:a"
+     },
+     {
+      "gid": "axes_0.line_1",
+      "role": "line",
+      "label": "Drug A",
+      "editable": [
+       {
+        "prop": "color",
+        "value": "#1f77b4"
+       },
+       {
+        "prop": "label",
+        "value": "Drug A"
+       }
+      ],
+      "identity": "l1:b"
+     },
+     {
+      "gid": "axes_0.line_2",
+      "role": "line",
+      "label": "",
+      "editable": [
+       {
+        "prop": "color",
+        "value": "#1f77b4"
+       },
+       {
+        "prop": "label",
+        "value": ""
+       }
+      ]
+     },
+     {
+      "gid": "axes_0.scatter_0",
+      "role": "scatter",
+      "label": "",
+      "editable": [
+       {
+        "prop": "facecolor",
+        "value": "#d62728"
+       }
+      ]
+     }
+    ]
+   },
+   "overrides": [],
+   "table": {
+    "version": 1,
+    "scheme": "",
+    "keys": [],
+    "owned": []
+   },
+   "yields": [],
+   "canvasOwned": [],
+   "scheme": "okabe-ito",
+   "expect": {
+    "series": [
+     {
+      "panelId": "p1",
+      "gid": "axes_0.line_0",
+      "role": "line",
+      "prop": "color",
+      "identity": "l1:a",
+      "name": "Control"
+     },
+     {
+      "panelId": "p1",
+      "gid": "axes_0.line_1",
+      "role": "line",
+      "prop": "color",
+      "identity": "l1:b",
+      "name": "Drug A"
+     },
+     {
+      "panelId": "p1",
+      "gid": "axes_0.line_2",
+      "role": "line",
+      "prop": "color",
+      "name": ""
+     },
+     {
+      "panelId": "p1",
+      "gid": "axes_0.scatter_0",
+      "role": "scatter",
+      "prop": "facecolor",
+      "name": ""
+     }
+    ],
+    "unidentified": false,
+    "keys": [
+     {
+      "key": "k1",
+      "slot": 0,
+      "identities": [
+       "l1:a"
+      ]
+     },
+     {
+      "key": "k2",
+      "slot": 1,
+      "identities": [
+       "l1:b"
+      ]
+     }
+    ],
+    "slots": [
+     0,
+     1,
+     2,
+     3
+    ],
+    "plan": {
+     "panels": [
+      {
+       "id": "p1",
+       "patches": [
+        {
+         "gid": "axes_0.line_0",
+         "prop": "color",
+         "value": "#E69F00"
+        },
+        {
+         "gid": "axes_0.line_1",
+         "prop": "color",
+         "value": "#56B4E9"
+        },
+        {
+         "gid": "axes_0.line_2",
+         "prop": "color",
+         "value": "#009E73"
+        },
+        {
+         "gid": "axes_0.scatter_0",
+         "prop": "facecolor",
+         "value": "#F0E442"
+        }
+       ],
+       "removals": []
+      }
+     ],
+     "owned": [
+      {
+       "panel": "p1",
+       "gid": "axes_0.line_0",
+       "prop": "color",
+       "value": "#E69F00"
+      },
+      {
+       "panel": "p1",
+       "gid": "axes_0.line_1",
+       "prop": "color",
+       "value": "#56B4E9"
+      },
+      {
+       "panel": "p1",
+       "gid": "axes_0.line_2",
+       "prop": "color",
+       "value": "#009E73"
+      },
+      {
+       "panel": "p1",
+       "gid": "axes_0.scatter_0",
+       "prop": "facecolor",
+       "value": "#F0E442"
+      }
+     ],
+     "skipped": [],
+     "uncolored": []
+    },
+    "rank": [
+     "tol.muted",
+     "ggsci.jama",
+     "ggsci.jco",
+     "crameri.batlowKS",
+     "okabe-ito",
+     "crameri.naviaS",
+     "crameri.actonS",
+     "ggsci.npg",
+     "crameri.lipariS",
+     "tol.vibrant",
+     "crameri.tokyoS",
+     "crameri.batlowS",
+     "crameri.turkuS",
+     "crameri.osloS",
+     "crameri.lajollaS",
+     "crameri.glasgowS",
+     "crameri.batlowWS",
+     "colorbrewer.paired",
+     "tol.bright",
+     "ggsci.lancet",
+     "ggsci.nejm",
+     "ggsci.aaas",
+     "crameri.hawaiiS",
+     "colorbrewer.set1",
+     "crameri.imolaS",
+     "crameri.bamakoS",
+     "colorbrewer.dark2",
+     "colorbrewer.set2",
+     "tol.high-contrast",
+     "crameri.lapazS",
+     "crameri.davosS",
+     "crameri.devonS",
+     "crameri.bilbaoS",
+     "crameri.budaS",
+     "crameri.nuukS"
+    ],
+    "initialScheme": "crameri.batlowS"
+   }
+  },
+  {
+   "name": "existing_keys_and_neutral",
+   "manifest": {
+    "elements": [
+     {
+      "gid": "axes_0.line_0",
+      "role": "line",
+      "label": "Control",
+      "editable": [
+       {
+        "prop": "color",
+        "value": "#1f77b4"
+       },
+       {
+        "prop": "label",
+        "value": "Control"
+       }
+      ],
+      "identity": "l1:a"
+     },
+     {
+      "gid": "axes_0.line_1",
+      "role": "line",
+      "label": "Drug A",
+      "editable": [
+       {
+        "prop": "color",
+        "value": "#1f77b4"
+       },
+       {
+        "prop": "label",
+        "value": "Drug A"
+       }
+      ],
+      "identity": "l1:b"
+     },
+     {
+      "gid": "axes_0.line_2",
+      "role": "line",
+      "label": "",
+      "editable": [
+       {
+        "prop": "color",
+        "value": "#1f77b4"
+       },
+       {
+        "prop": "label",
+        "value": ""
+       }
+      ]
+     },
+     {
+      "gid": "axes_0.scatter_0",
+      "role": "scatter",
+      "label": "",
+      "editable": [
+       {
+        "prop": "facecolor",
+        "value": "#d62728"
+       }
+      ]
+     }
+    ]
+   },
+   "overrides": [],
+   "table": {
+    "version": 1,
+    "scheme": "",
+    "keys": [
+     {
+      "key": "k3",
+      "slot": "neutral",
+      "identities": [
+       "l1:a"
+      ]
+     },
+     {
+      "key": "k4",
+      "slot": 0,
+      "identities": [
+       "l1:z"
+      ]
+     },
+     {
+      "key": "k7",
+      "slot": 1,
+      "identities": [
+       "l1:b"
+      ]
+     }
+    ],
+    "owned": []
+   },
+   "yields": [],
+   "canvasOwned": [],
+   "scheme": "okabe-ito",
+   "expect": {
+    "series": [
+     {
+      "panelId": "p1",
+      "gid": "axes_0.line_0",
+      "role": "line",
+      "prop": "color",
+      "identity": "l1:a",
+      "name": "Control"
+     },
+     {
+      "panelId": "p1",
+      "gid": "axes_0.line_1",
+      "role": "line",
+      "prop": "color",
+      "identity": "l1:b",
+      "name": "Drug A"
+     },
+     {
+      "panelId": "p1",
+      "gid": "axes_0.line_2",
+      "role": "line",
+      "prop": "color",
+      "name": ""
+     },
+     {
+      "panelId": "p1",
+      "gid": "axes_0.scatter_0",
+      "role": "scatter",
+      "prop": "facecolor",
+      "name": ""
+     }
+    ],
+    "unidentified": false,
+    "keys": [
+     {
+      "key": "k3",
+      "slot": "neutral",
+      "identities": [
+       "l1:a"
+      ]
+     },
+     {
+      "key": "k4",
+      "slot": 0,
+      "identities": [
+       "l1:z"
+      ]
+     },
+     {
+      "key": "k7",
+      "slot": 1,
+      "identities": [
+       "l1:b"
+      ]
+     }
+    ],
+    "slots": [
+     "neutral",
+     1,
+     0,
+     2
+    ],
+    "plan": {
+     "panels": [
+      {
+       "id": "p1",
+       "patches": [
+        {
+         "gid": "axes_0.line_0",
+         "prop": "color",
+         "value": "#A6A6A6"
+        },
+        {
+         "gid": "axes_0.line_1",
+         "prop": "color",
+         "value": "#56B4E9"
+        },
+        {
+         "gid": "axes_0.line_2",
+         "prop": "color",
+         "value": "#E69F00"
+        },
+        {
+         "gid": "axes_0.scatter_0",
+         "prop": "facecolor",
+         "value": "#009E73"
+        }
+       ],
+       "removals": []
+      }
+     ],
+     "owned": [
+      {
+       "panel": "p1",
+       "gid": "axes_0.line_0",
+       "prop": "color",
+       "value": "#A6A6A6"
+      },
+      {
+       "panel": "p1",
+       "gid": "axes_0.line_1",
+       "prop": "color",
+       "value": "#56B4E9"
+      },
+      {
+       "panel": "p1",
+       "gid": "axes_0.line_2",
+       "prop": "color",
+       "value": "#E69F00"
+      },
+      {
+       "panel": "p1",
+       "gid": "axes_0.scatter_0",
+       "prop": "facecolor",
+       "value": "#009E73"
+      }
+     ],
+     "skipped": [],
+     "uncolored": []
+    },
+    "rank": [
+     "ggsci.jama",
+     "crameri.lajollaS",
+     "tol.vibrant",
+     "ggsci.nejm",
+     "tol.high-contrast",
+     "crameri.lipariS",
+     "crameri.batlowS",
+     "crameri.glasgowS",
+     "ggsci.aaas",
+     "crameri.batlowWS",
+     "okabe-ito",
+     "tol.muted",
+     "crameri.naviaS",
+     "colorbrewer.dark2",
+     "ggsci.jco",
+     "crameri.hawaiiS",
+     "colorbrewer.set1",
+     "crameri.tokyoS",
+     "ggsci.lancet",
+     "crameri.actonS",
+     "crameri.osloS",
+     "crameri.devonS",
+     "crameri.batlowKS",
+     "crameri.lapazS",
+     "crameri.bilbaoS",
+     "crameri.davosS",
+     "crameri.turkuS",
+     "crameri.imolaS",
+     "colorbrewer.paired",
+     "crameri.bamakoS",
+     "ggsci.npg",
+     "tol.bright",
+     "colorbrewer.set2",
+     "crameri.budaS",
+     "crameri.nuukS"
+    ],
+    "initialScheme": "crameri.batlowS"
+   }
+  },
+  {
+   "name": "hand_edit_skipped_owned_replaced",
+   "manifest": {
+    "elements": [
+     {
+      "gid": "axes_0.line_0",
+      "role": "line",
+      "label": "Control",
+      "editable": [
+       {
+        "prop": "color",
+        "value": "#1f77b4"
+       },
+       {
+        "prop": "label",
+        "value": "Control"
+       }
+      ],
+      "identity": "l1:a"
+     },
+     {
+      "gid": "axes_0.line_1",
+      "role": "line",
+      "label": "Drug A",
+      "editable": [
+       {
+        "prop": "color",
+        "value": "#1f77b4"
+       },
+       {
+        "prop": "label",
+        "value": "Drug A"
+       }
+      ],
+      "identity": "l1:b"
+     },
+     {
+      "gid": "axes_0.line_2",
+      "role": "line",
+      "label": "",
+      "editable": [
+       {
+        "prop": "color",
+        "value": "#1f77b4"
+       },
+       {
+        "prop": "label",
+        "value": ""
+       }
+      ]
+     },
+     {
+      "gid": "axes_0.scatter_0",
+      "role": "scatter",
+      "label": "",
+      "editable": [
+       {
+        "prop": "facecolor",
+        "value": "#d62728"
+       }
+      ]
+     }
+    ]
+   },
+   "overrides": [
+    {
+     "gid": "axes_0.line_0",
+     "prop": "color",
+     "value": "#123456"
+    },
+    {
+     "gid": "axes_0.line_1",
+     "prop": "color",
+     "value": "#AAAAAA"
+    }
+   ],
+   "table": {
+    "version": 1,
+    "scheme": "",
+    "keys": [],
+    "owned": [
+     {
+      "panel": "p1",
+      "gid": "axes_0.line_1",
+      "prop": "color",
+      "value": "#aaaaaa"
+     }
+    ]
+   },
+   "yields": [],
+   "canvasOwned": [],
+   "scheme": "okabe-ito",
+   "expect": {
+    "series": [
+     {
+      "panelId": "p1",
+      "gid": "axes_0.line_0",
+      "role": "line",
+      "prop": "color",
+      "identity": "l1:a",
+      "name": "Control"
+     },
+     {
+      "panelId": "p1",
+      "gid": "axes_0.line_1",
+      "role": "line",
+      "prop": "color",
+      "identity": "l1:b",
+      "name": "Drug A"
+     },
+     {
+      "panelId": "p1",
+      "gid": "axes_0.line_2",
+      "role": "line",
+      "prop": "color",
+      "name": ""
+     },
+     {
+      "panelId": "p1",
+      "gid": "axes_0.scatter_0",
+      "role": "scatter",
+      "prop": "facecolor",
+      "name": ""
+     }
+    ],
+    "unidentified": false,
+    "keys": [
+     {
+      "key": "k1",
+      "slot": 0,
+      "identities": [
+       "l1:a"
+      ]
+     },
+     {
+      "key": "k2",
+      "slot": 1,
+      "identities": [
+       "l1:b"
+      ]
+     }
+    ],
+    "slots": [
+     0,
+     1,
+     2,
+     3
+    ],
+    "plan": {
+     "panels": [
+      {
+       "id": "p1",
+       "patches": [
+        {
+         "gid": "axes_0.line_1",
+         "prop": "color",
+         "value": "#56B4E9"
+        },
+        {
+         "gid": "axes_0.line_2",
+         "prop": "color",
+         "value": "#009E73"
+        },
+        {
+         "gid": "axes_0.scatter_0",
+         "prop": "facecolor",
+         "value": "#F0E442"
+        }
+       ],
+       "removals": []
+      }
+     ],
+     "owned": [
+      {
+       "panel": "p1",
+       "gid": "axes_0.line_1",
+       "prop": "color",
+       "value": "#56B4E9"
+      },
+      {
+       "panel": "p1",
+       "gid": "axes_0.line_2",
+       "prop": "color",
+       "value": "#009E73"
+      },
+      {
+       "panel": "p1",
+       "gid": "axes_0.scatter_0",
+       "prop": "facecolor",
+       "value": "#F0E442"
+      }
+     ],
+     "skipped": [
+      {
+       "panelId": "p1",
+       "gid": "axes_0.line_0",
+       "role": "line",
+       "prop": "color",
+       "identity": "l1:a",
+       "name": "Control"
+      }
+     ],
+     "uncolored": []
+    },
+    "rank": [
+     "tol.muted",
+     "ggsci.jama",
+     "ggsci.jco",
+     "crameri.batlowKS",
+     "okabe-ito",
+     "crameri.naviaS",
+     "crameri.actonS",
+     "ggsci.npg",
+     "crameri.lipariS",
+     "tol.vibrant",
+     "crameri.tokyoS",
+     "crameri.batlowS",
+     "crameri.turkuS",
+     "crameri.osloS",
+     "crameri.lajollaS",
+     "crameri.glasgowS",
+     "crameri.batlowWS",
+     "colorbrewer.paired",
+     "tol.bright",
+     "ggsci.lancet",
+     "ggsci.nejm",
+     "ggsci.aaas",
+     "crameri.hawaiiS",
+     "colorbrewer.set1",
+     "crameri.imolaS",
+     "crameri.bamakoS",
+     "colorbrewer.dark2",
+     "colorbrewer.set2",
+     "tol.high-contrast",
+     "crameri.lapazS",
+     "crameri.davosS",
+     "crameri.devonS",
+     "crameri.bilbaoS",
+     "crameri.budaS",
+     "crameri.nuukS"
+    ],
+    "initialScheme": "crameri.batlowS"
+   }
+  },
+  {
+   "name": "style_yields",
+   "manifest": {
+    "elements": [
+     {
+      "gid": "axes_0.line_0",
+      "role": "line",
+      "label": "Control",
+      "editable": [
+       {
+        "prop": "color",
+        "value": "#1f77b4"
+       },
+       {
+        "prop": "label",
+        "value": "Control"
+       }
+      ],
+      "identity": "l1:a"
+     },
+     {
+      "gid": "axes_0.line_1",
+      "role": "line",
+      "label": "Drug A",
+      "editable": [
+       {
+        "prop": "color",
+        "value": "#1f77b4"
+       },
+       {
+        "prop": "label",
+        "value": "Drug A"
+       }
+      ],
+      "identity": "l1:b"
+     },
+     {
+      "gid": "axes_0.line_2",
+      "role": "line",
+      "label": "",
+      "editable": [
+       {
+        "prop": "color",
+        "value": "#1f77b4"
+       },
+       {
+        "prop": "label",
+        "value": ""
+       }
+      ]
+     },
+     {
+      "gid": "axes_0.scatter_0",
+      "role": "scatter",
+      "label": "",
+      "editable": [
+       {
+        "prop": "facecolor",
+        "value": "#d62728"
+       }
+      ]
+     }
+    ]
+   },
+   "overrides": [
+    {
+     "gid": "axes_0.line_0",
+     "prop": "color",
+     "value": "#123456"
+    }
+   ],
+   "table": {
+    "version": 1,
+    "scheme": "",
+    "keys": [],
+    "owned": []
+   },
+   "yields": [
+    [
+     "axes_0.line_0",
+     "color"
+    ]
+   ],
+   "canvasOwned": [],
+   "scheme": "okabe-ito",
+   "expect": {
+    "series": [
+     {
+      "panelId": "p1",
+      "gid": "axes_0.line_0",
+      "role": "line",
+      "prop": "color",
+      "identity": "l1:a",
+      "name": "Control"
+     },
+     {
+      "panelId": "p1",
+      "gid": "axes_0.line_1",
+      "role": "line",
+      "prop": "color",
+      "identity": "l1:b",
+      "name": "Drug A"
+     },
+     {
+      "panelId": "p1",
+      "gid": "axes_0.line_2",
+      "role": "line",
+      "prop": "color",
+      "name": ""
+     },
+     {
+      "panelId": "p1",
+      "gid": "axes_0.scatter_0",
+      "role": "scatter",
+      "prop": "facecolor",
+      "name": ""
+     }
+    ],
+    "unidentified": false,
+    "keys": [
+     {
+      "key": "k1",
+      "slot": 0,
+      "identities": [
+       "l1:a"
+      ]
+     },
+     {
+      "key": "k2",
+      "slot": 1,
+      "identities": [
+       "l1:b"
+      ]
+     }
+    ],
+    "slots": [
+     0,
+     1,
+     2,
+     3
+    ],
+    "plan": {
+     "panels": [
+      {
+       "id": "p1",
+       "patches": [
+        {
+         "gid": "axes_0.line_0",
+         "prop": "color",
+         "value": "#E69F00"
+        },
+        {
+         "gid": "axes_0.line_1",
+         "prop": "color",
+         "value": "#56B4E9"
+        },
+        {
+         "gid": "axes_0.line_2",
+         "prop": "color",
+         "value": "#009E73"
+        },
+        {
+         "gid": "axes_0.scatter_0",
+         "prop": "facecolor",
+         "value": "#F0E442"
+        }
+       ],
+       "removals": []
+      }
+     ],
+     "owned": [
+      {
+       "panel": "p1",
+       "gid": "axes_0.line_0",
+       "prop": "color",
+       "value": "#E69F00"
+      },
+      {
+       "panel": "p1",
+       "gid": "axes_0.line_1",
+       "prop": "color",
+       "value": "#56B4E9"
+      },
+      {
+       "panel": "p1",
+       "gid": "axes_0.line_2",
+       "prop": "color",
+       "value": "#009E73"
+      },
+      {
+       "panel": "p1",
+       "gid": "axes_0.scatter_0",
+       "prop": "facecolor",
+       "value": "#F0E442"
+      }
+     ],
+     "skipped": [],
+     "uncolored": []
+    },
+    "rank": [
+     "tol.muted",
+     "ggsci.jama",
+     "ggsci.jco",
+     "crameri.batlowKS",
+     "okabe-ito",
+     "crameri.naviaS",
+     "crameri.actonS",
+     "ggsci.npg",
+     "crameri.lipariS",
+     "tol.vibrant",
+     "crameri.tokyoS",
+     "crameri.batlowS",
+     "crameri.turkuS",
+     "crameri.osloS",
+     "crameri.lajollaS",
+     "crameri.glasgowS",
+     "crameri.batlowWS",
+     "colorbrewer.paired",
+     "tol.bright",
+     "ggsci.lancet",
+     "ggsci.nejm",
+     "ggsci.aaas",
+     "crameri.hawaiiS",
+     "colorbrewer.set1",
+     "crameri.imolaS",
+     "crameri.bamakoS",
+     "colorbrewer.dark2",
+     "colorbrewer.set2",
+     "tol.high-contrast",
+     "crameri.lapazS",
+     "crameri.davosS",
+     "crameri.devonS",
+     "crameri.bilbaoS",
+     "crameri.budaS",
+     "crameri.nuukS"
+    ],
+    "initialScheme": "crameri.batlowS"
+   }
+  },
+  {
+   "name": "canvas_registrations_without_a_table",
+   "manifest": {
+    "elements": [
+     {
+      "gid": "axes_0.line_0",
+      "role": "line",
+      "label": "Control",
+      "editable": [
+       {
+        "prop": "color",
+        "value": "#1f77b4"
+       },
+       {
+        "prop": "label",
+        "value": "Control"
+       }
+      ],
+      "identity": "l1:a"
+     },
+     {
+      "gid": "axes_0.line_1",
+      "role": "line",
+      "label": "Drug A",
+      "editable": [
+       {
+        "prop": "color",
+        "value": "#1f77b4"
+       },
+       {
+        "prop": "label",
+        "value": "Drug A"
+       }
+      ],
+      "identity": "l1:b"
+     },
+     {
+      "gid": "axes_0.line_2",
+      "role": "line",
+      "label": "",
+      "editable": [
+       {
+        "prop": "color",
+        "value": "#1f77b4"
+       },
+       {
+        "prop": "label",
+        "value": ""
+       }
+      ]
+     },
+     {
+      "gid": "axes_0.scatter_0",
+      "role": "scatter",
+      "label": "",
+      "editable": [
+       {
+        "prop": "facecolor",
+        "value": "#d62728"
+       }
+      ]
+     }
+    ]
+   },
+   "overrides": [
+    {
+     "gid": "axes_0.line_0",
+     "prop": "color",
+     "value": "#E69F00"
+    },
+    {
+     "gid": "axes_0.line_1",
+     "prop": "color",
+     "value": "#123456"
+    }
+   ],
+   "table": {
+    "version": 1,
+    "scheme": "",
+    "keys": [],
+    "owned": []
+   },
+   "yields": [],
+   "canvasOwned": [
+    {
+     "panel": "p1",
+     "gid": "axes_0.line_0",
+     "prop": "color",
+     "value": "#e69f00"
+    },
+    {
+     "panel": "p1",
+     "gid": "axes_0.line_1",
+     "prop": "color",
+     "value": "#56b4e9"
+    }
+   ],
+   "scheme": "tol.bright",
+   "expect": {
+    "series": [
+     {
+      "panelId": "p1",
+      "gid": "axes_0.line_0",
+      "role": "line",
+      "prop": "color",
+      "identity": "l1:a",
+      "name": "Control"
+     },
+     {
+      "panelId": "p1",
+      "gid": "axes_0.line_1",
+      "role": "line",
+      "prop": "color",
+      "identity": "l1:b",
+      "name": "Drug A"
+     },
+     {
+      "panelId": "p1",
+      "gid": "axes_0.line_2",
+      "role": "line",
+      "prop": "color",
+      "name": ""
+     },
+     {
+      "panelId": "p1",
+      "gid": "axes_0.scatter_0",
+      "role": "scatter",
+      "prop": "facecolor",
+      "name": ""
+     }
+    ],
+    "unidentified": false,
+    "keys": [
+     {
+      "key": "k1",
+      "slot": 0,
+      "identities": [
+       "l1:a"
+      ]
+     },
+     {
+      "key": "k2",
+      "slot": 1,
+      "identities": [
+       "l1:b"
+      ]
+     }
+    ],
+    "slots": [
+     0,
+     1,
+     2,
+     3
+    ],
+    "plan": {
+     "panels": [
+      {
+       "id": "p1",
+       "patches": [
+        {
+         "gid": "axes_0.line_0",
+         "prop": "color",
+         "value": "#4477AA"
+        },
+        {
+         "gid": "axes_0.line_2",
+         "prop": "color",
+         "value": "#228833"
+        },
+        {
+         "gid": "axes_0.scatter_0",
+         "prop": "facecolor",
+         "value": "#CCBB44"
+        }
+       ],
+       "removals": []
+      }
+     ],
+     "owned": [
+      {
+       "panel": "p1",
+       "gid": "axes_0.line_0",
+       "prop": "color",
+       "value": "#4477AA"
+      },
+      {
+       "panel": "p1",
+       "gid": "axes_0.line_2",
+       "prop": "color",
+       "value": "#228833"
+      },
+      {
+       "panel": "p1",
+       "gid": "axes_0.scatter_0",
+       "prop": "facecolor",
+       "value": "#CCBB44"
+      }
+     ],
+     "skipped": [
+      {
+       "panelId": "p1",
+       "gid": "axes_0.line_1",
+       "role": "line",
+       "prop": "color",
+       "identity": "l1:b",
+       "name": "Drug A"
+      }
+     ],
+     "uncolored": []
+    },
+    "rank": [
+     "tol.muted",
+     "ggsci.jama",
+     "ggsci.jco",
+     "crameri.batlowKS",
+     "okabe-ito",
+     "crameri.naviaS",
+     "crameri.actonS",
+     "ggsci.npg",
+     "crameri.lipariS",
+     "tol.vibrant",
+     "crameri.tokyoS",
+     "crameri.batlowS",
+     "crameri.turkuS",
+     "crameri.osloS",
+     "crameri.lajollaS",
+     "crameri.glasgowS",
+     "crameri.batlowWS",
+     "colorbrewer.paired",
+     "tol.bright",
+     "ggsci.lancet",
+     "ggsci.nejm",
+     "ggsci.aaas",
+     "crameri.hawaiiS",
+     "colorbrewer.set1",
+     "crameri.imolaS",
+     "crameri.bamakoS",
+     "colorbrewer.dark2",
+     "colorbrewer.set2",
+     "tol.high-contrast",
+     "crameri.lapazS",
+     "crameri.davosS",
+     "crameri.devonS",
+     "crameri.bilbaoS",
+     "crameri.budaS",
+     "crameri.nuukS"
+    ],
+    "initialScheme": "crameri.batlowS"
+   }
+  },
+  {
+   "name": "table_registration_wins_over_canvas",
+   "manifest": {
+    "elements": [
+     {
+      "gid": "axes_0.line_0",
+      "role": "line",
+      "label": "Control",
+      "editable": [
+       {
+        "prop": "color",
+        "value": "#1f77b4"
+       },
+       {
+        "prop": "label",
+        "value": "Control"
+       }
+      ],
+      "identity": "l1:a"
+     },
+     {
+      "gid": "axes_0.line_1",
+      "role": "line",
+      "label": "Drug A",
+      "editable": [
+       {
+        "prop": "color",
+        "value": "#1f77b4"
+       },
+       {
+        "prop": "label",
+        "value": "Drug A"
+       }
+      ],
+      "identity": "l1:b"
+     },
+     {
+      "gid": "axes_0.line_2",
+      "role": "line",
+      "label": "",
+      "editable": [
+       {
+        "prop": "color",
+        "value": "#1f77b4"
+       },
+       {
+        "prop": "label",
+        "value": ""
+       }
+      ]
+     },
+     {
+      "gid": "axes_0.scatter_0",
+      "role": "scatter",
+      "label": "",
+      "editable": [
+       {
+        "prop": "facecolor",
+        "value": "#d62728"
+       }
+      ]
+     }
+    ]
+   },
+   "overrides": [
+    {
+     "gid": "axes_0.line_0",
+     "prop": "color",
+     "value": "#111111"
+    }
+   ],
+   "table": {
+    "version": 1,
+    "scheme": "",
+    "keys": [],
+    "owned": [
+     {
+      "panel": "p1",
+      "gid": "axes_0.line_0",
+      "prop": "color",
+      "value": "#111111"
+     }
+    ]
+   },
+   "yields": [],
+   "canvasOwned": [
+    {
+     "panel": "p1",
+     "gid": "axes_0.line_0",
+     "prop": "color",
+     "value": "#222222"
+    }
+   ],
+   "scheme": "okabe-ito",
+   "expect": {
+    "series": [
+     {
+      "panelId": "p1",
+      "gid": "axes_0.line_0",
+      "role": "line",
+      "prop": "color",
+      "identity": "l1:a",
+      "name": "Control"
+     },
+     {
+      "panelId": "p1",
+      "gid": "axes_0.line_1",
+      "role": "line",
+      "prop": "color",
+      "identity": "l1:b",
+      "name": "Drug A"
+     },
+     {
+      "panelId": "p1",
+      "gid": "axes_0.line_2",
+      "role": "line",
+      "prop": "color",
+      "name": ""
+     },
+     {
+      "panelId": "p1",
+      "gid": "axes_0.scatter_0",
+      "role": "scatter",
+      "prop": "facecolor",
+      "name": ""
+     }
+    ],
+    "unidentified": false,
+    "keys": [
+     {
+      "key": "k1",
+      "slot": 0,
+      "identities": [
+       "l1:a"
+      ]
+     },
+     {
+      "key": "k2",
+      "slot": 1,
+      "identities": [
+       "l1:b"
+      ]
+     }
+    ],
+    "slots": [
+     0,
+     1,
+     2,
+     3
+    ],
+    "plan": {
+     "panels": [
+      {
+       "id": "p1",
+       "patches": [
+        {
+         "gid": "axes_0.line_0",
+         "prop": "color",
+         "value": "#E69F00"
+        },
+        {
+         "gid": "axes_0.line_1",
+         "prop": "color",
+         "value": "#56B4E9"
+        },
+        {
+         "gid": "axes_0.line_2",
+         "prop": "color",
+         "value": "#009E73"
+        },
+        {
+         "gid": "axes_0.scatter_0",
+         "prop": "facecolor",
+         "value": "#F0E442"
+        }
+       ],
+       "removals": []
+      }
+     ],
+     "owned": [
+      {
+       "panel": "p1",
+       "gid": "axes_0.line_0",
+       "prop": "color",
+       "value": "#E69F00"
+      },
+      {
+       "panel": "p1",
+       "gid": "axes_0.line_1",
+       "prop": "color",
+       "value": "#56B4E9"
+      },
+      {
+       "panel": "p1",
+       "gid": "axes_0.line_2",
+       "prop": "color",
+       "value": "#009E73"
+      },
+      {
+       "panel": "p1",
+       "gid": "axes_0.scatter_0",
+       "prop": "facecolor",
+       "value": "#F0E442"
+      }
+     ],
+     "skipped": [],
+     "uncolored": []
+    },
+    "rank": [
+     "tol.muted",
+     "ggsci.jama",
+     "ggsci.jco",
+     "crameri.batlowKS",
+     "okabe-ito",
+     "crameri.naviaS",
+     "crameri.actonS",
+     "ggsci.npg",
+     "crameri.lipariS",
+     "tol.vibrant",
+     "crameri.tokyoS",
+     "crameri.batlowS",
+     "crameri.turkuS",
+     "crameri.osloS",
+     "crameri.lajollaS",
+     "crameri.glasgowS",
+     "crameri.batlowWS",
+     "colorbrewer.paired",
+     "tol.bright",
+     "ggsci.lancet",
+     "ggsci.nejm",
+     "ggsci.aaas",
+     "crameri.hawaiiS",
+     "colorbrewer.set1",
+     "crameri.imolaS",
+     "crameri.bamakoS",
+     "colorbrewer.dark2",
+     "colorbrewer.set2",
+     "tol.high-contrast",
+     "crameri.lapazS",
+     "crameri.davosS",
+     "crameri.devonS",
+     "crameri.bilbaoS",
+     "crameri.budaS",
+     "crameri.nuukS"
+    ],
+    "initialScheme": "crameri.batlowS"
+   }
+  },
+  {
+   "name": "bar_groups",
+   "manifest": {
+    "elements": [
+     {
+      "gid": "axes_0.barseries_0",
+      "role": "bar_series",
+      "label": "",
+      "editable": [
+       {
+        "prop": "facecolor",
+        "value": "#888888"
+       }
+      ],
+      "palette_groups": [
+       0,
+       1,
+       0,
+       -1
+      ]
+     },
+     {
+      "gid": "axes_0.barseries_0.bar_0",
+      "role": "bar",
+      "label": "",
+      "editable": [
+       {
+        "prop": "facecolor",
+        "value": "#888888"
+       }
+      ]
+     },
+     {
+      "gid": "axes_0.barseries_0.bar_1",
+      "role": "bar",
+      "label": "",
+      "editable": [
+       {
+        "prop": "facecolor",
+        "value": "#888888"
+       }
+      ]
+     },
+     {
+      "gid": "axes_0.barseries_0.bar_2",
+      "role": "bar",
+      "label": "",
+      "editable": [
+       {
+        "prop": "facecolor",
+        "value": "#888888"
+       }
+      ]
+     },
+     {
+      "gid": "axes_0.barseries_0.bar_3",
+      "role": "bar",
+      "label": "",
+      "editable": [
+       {
+        "prop": "facecolor",
+        "value": "#888888"
+       }
+      ]
+     }
+    ]
+   },
+   "overrides": [],
+   "table": {
+    "version": 1,
+    "scheme": "",
+    "keys": [],
+    "owned": []
+   },
+   "yields": [],
+   "canvasOwned": [],
+   "scheme": "okabe-ito",
+   "expect": {
+    "series": [
+     {
+      "panelId": "p1",
+      "gid": "axes_0.barseries_0",
+      "role": "bar_series",
+      "prop": "facecolor",
+      "name": "",
+      "bars": [
+       "axes_0.barseries_0.bar_0",
+       "axes_0.barseries_0.bar_2"
+      ]
+     },
+     {
+      "panelId": "p1",
+      "gid": "axes_0.barseries_0",
+      "role": "bar_series",
+      "prop": "facecolor",
+      "name": "",
+      "bars": [
+       "axes_0.barseries_0.bar_1"
+      ]
+     }
+    ],
+    "unidentified": false,
+    "keys": [],
+    "slots": [
+     0,
+     1
+    ],
+    "plan": {
+     "panels": [
+      {
+       "id": "p1",
+       "patches": [
+        {
+         "gid": "axes_0.barseries_0.bar_0",
+         "prop": "facecolor",
+         "value": "#E69F00"
+        },
+        {
+         "gid": "axes_0.barseries_0.bar_2",
+         "prop": "facecolor",
+         "value": "#E69F00"
+        },
+        {
+         "gid": "axes_0.barseries_0.bar_1",
+         "prop": "facecolor",
+         "value": "#56B4E9"
+        }
+       ],
+       "removals": []
+      }
+     ],
+     "owned": [
+      {
+       "panel": "p1",
+       "gid": "axes_0.barseries_0.bar_0",
+       "prop": "facecolor",
+       "value": "#E69F00"
+      },
+      {
+       "panel": "p1",
+       "gid": "axes_0.barseries_0.bar_2",
+       "prop": "facecolor",
+       "value": "#E69F00"
+      },
+      {
+       "panel": "p1",
+       "gid": "axes_0.barseries_0.bar_1",
+       "prop": "facecolor",
+       "value": "#56B4E9"
+      }
+     ],
+     "skipped": [],
+     "uncolored": []
+    },
+    "rank": [
+     "ggsci.jco",
+     "okabe-ito",
+     "crameri.osloS",
+     "tol.vibrant",
+     "ggsci.lancet",
+     "ggsci.aaas",
+     "crameri.lajollaS",
+     "crameri.naviaS",
+     "colorbrewer.set1",
+     "crameri.batlowS",
+     "ggsci.npg",
+     "crameri.batlowWS",
+     "ggsci.nejm",
+     "ggsci.jama",
+     "crameri.lipariS",
+     "tol.muted",
+     "crameri.actonS",
+     "crameri.hawaiiS",
+     "crameri.glasgowS",
+     "tol.high-contrast",
+     "crameri.bamakoS",
+     "tol.bright",
+     "crameri.imolaS",
+     "colorbrewer.dark2",
+     "colorbrewer.set2",
+     "crameri.turkuS",
+     "crameri.tokyoS",
+     "crameri.batlowKS",
+     "crameri.davosS",
+     "crameri.devonS",
+     "crameri.bilbaoS",
+     "crameri.lapazS",
+     "colorbrewer.paired",
+     "crameri.nuukS",
+     "crameri.budaS"
+    ],
+    "initialScheme": "crameri.batlowS"
+   }
+  },
+  {
+   "name": "bar_groups_series_override_removed_and_one_bar_edited",
+   "manifest": {
+    "elements": [
+     {
+      "gid": "axes_0.barseries_0",
+      "role": "bar_series",
+      "label": "",
+      "editable": [
+       {
+        "prop": "facecolor",
+        "value": "#888888"
+       }
+      ],
+      "palette_groups": [
+       0,
+       1,
+       0,
+       -1
+      ]
+     },
+     {
+      "gid": "axes_0.barseries_0.bar_0",
+      "role": "bar",
+      "label": "",
+      "editable": [
+       {
+        "prop": "facecolor",
+        "value": "#888888"
+       }
+      ]
+     },
+     {
+      "gid": "axes_0.barseries_0.bar_1",
+      "role": "bar",
+      "label": "",
+      "editable": [
+       {
+        "prop": "facecolor",
+        "value": "#888888"
+       }
+      ]
+     },
+     {
+      "gid": "axes_0.barseries_0.bar_2",
+      "role": "bar",
+      "label": "",
+      "editable": [
+       {
+        "prop": "facecolor",
+        "value": "#888888"
+       }
+      ]
+     },
+     {
+      "gid": "axes_0.barseries_0.bar_3",
+      "role": "bar",
+      "label": "",
+      "editable": [
+       {
+        "prop": "facecolor",
+        "value": "#888888"
+       }
+      ]
+     }
+    ]
+   },
+   "overrides": [
+    {
+     "gid": "axes_0.barseries_0",
+     "prop": "facecolor",
+     "value": "#000000"
+    },
+    {
+     "gid": "axes_0.barseries_0.bar_2",
+     "prop": "facecolor",
+     "value": "#010101"
+    }
+   ],
+   "table": {
+    "version": 1,
+    "scheme": "",
+    "keys": [],
+    "owned": [
+     {
+      "panel": "p1",
+      "gid": "axes_0.barseries_0",
+      "prop": "facecolor",
+      "value": "#000000"
+     }
+    ]
+   },
+   "yields": [],
+   "canvasOwned": [],
+   "scheme": "okabe-ito",
+   "expect": {
+    "series": [
+     {
+      "panelId": "p1",
+      "gid": "axes_0.barseries_0",
+      "role": "bar_series",
+      "prop": "facecolor",
+      "name": "",
+      "bars": [
+       "axes_0.barseries_0.bar_0",
+       "axes_0.barseries_0.bar_2"
+      ]
+     },
+     {
+      "panelId": "p1",
+      "gid": "axes_0.barseries_0",
+      "role": "bar_series",
+      "prop": "facecolor",
+      "name": "",
+      "bars": [
+       "axes_0.barseries_0.bar_1"
+      ]
+     }
+    ],
+    "unidentified": false,
+    "keys": [],
+    "slots": [
+     0,
+     1
+    ],
+    "plan": {
+     "panels": [
+      {
+       "id": "p1",
+       "patches": [
+        {
+         "gid": "axes_0.barseries_0.bar_0",
+         "prop": "facecolor",
+         "value": "#E69F00"
+        },
+        {
+         "gid": "axes_0.barseries_0.bar_1",
+         "prop": "facecolor",
+         "value": "#56B4E9"
+        }
+       ],
+       "removals": [
+        {
+         "gid": "axes_0.barseries_0",
+         "prop": "facecolor"
+        }
+       ]
+      }
+     ],
+     "owned": [
+      {
+       "panel": "p1",
+       "gid": "axes_0.barseries_0.bar_0",
+       "prop": "facecolor",
+       "value": "#E69F00"
+      },
+      {
+       "panel": "p1",
+       "gid": "axes_0.barseries_0.bar_1",
+       "prop": "facecolor",
+       "value": "#56B4E9"
+      }
+     ],
+     "skipped": [
+      {
+       "panelId": "p1",
+       "gid": "axes_0.barseries_0",
+       "role": "bar_series",
+       "prop": "facecolor",
+       "name": "",
+       "bars": [
+        "axes_0.barseries_0.bar_0",
+        "axes_0.barseries_0.bar_2"
+       ]
+      }
+     ],
+     "uncolored": []
+    },
+    "rank": [
+     "ggsci.jco",
+     "okabe-ito",
+     "crameri.osloS",
+     "tol.vibrant",
+     "ggsci.lancet",
+     "ggsci.aaas",
+     "crameri.lajollaS",
+     "crameri.naviaS",
+     "colorbrewer.set1",
+     "crameri.batlowS",
+     "ggsci.npg",
+     "crameri.batlowWS",
+     "ggsci.nejm",
+     "ggsci.jama",
+     "crameri.lipariS",
+     "tol.muted",
+     "crameri.actonS",
+     "crameri.hawaiiS",
+     "crameri.glasgowS",
+     "tol.high-contrast",
+     "crameri.bamakoS",
+     "tol.bright",
+     "crameri.imolaS",
+     "colorbrewer.dark2",
+     "colorbrewer.set2",
+     "crameri.turkuS",
+     "crameri.tokyoS",
+     "crameri.batlowKS",
+     "crameri.davosS",
+     "crameri.devonS",
+     "crameri.bilbaoS",
+     "crameri.lapazS",
+     "colorbrewer.paired",
+     "crameri.nuukS",
+     "crameri.budaS"
+    ],
+    "initialScheme": "crameri.batlowS"
+   }
+  },
+  {
+   "name": "violin_bodies_followers_legend",
+   "manifest": {
+    "elements": [
+     {
+      "gid": "axes_0.fill_0",
+      "role": "fill",
+      "label": "",
+      "palette_body": true,
+      "editable": [
+       {
+        "prop": "facecolor",
+        "value": "#8EBAD9"
+       }
+      ]
+     },
+     {
+      "gid": "axes_0.fill_1",
+      "role": "fill",
+      "label": "",
+      "palette_body": true,
+      "editable": [
+       {
+        "prop": "facecolor",
+        "value": "#FFBE86"
+       }
+      ]
+     },
+     {
+      "gid": "axes_0.linecoll_0",
+      "role": "linecoll",
+      "label": "",
+      "palette_body_part": true,
+      "editable": [
+       {
+        "prop": "color",
+        "value": "#8ebad9"
+       }
+      ]
+     },
+     {
+      "gid": "axes_0.line_0",
+      "role": "line",
+      "label": "",
+      "editable": [
+       {
+        "prop": "color",
+        "value": "#ffbe86"
+       },
+       {
+        "prop": "label",
+        "value": ""
+       }
+      ],
+      "palette_series": false
+     },
+     {
+      "gid": "axes_0.line_1",
+      "role": "line",
+      "label": "",
+      "editable": [
+       {
+        "prop": "color",
+        "value": "#333333"
+       },
+       {
+        "prop": "label",
+        "value": ""
+       }
+      ],
+      "palette_series": false
+     },
+     {
+      "gid": "axes_0.legend.text_0",
+      "role": "legend_text",
+      "label": "",
+      "legend_entry": {},
+      "editable": [
+       {
+        "prop": "handle_color",
+        "value": "#8ebad9"
+       }
+      ]
+     },
+     {
+      "gid": "axes_0.legend.text_1",
+      "role": "legend_text",
+      "label": "",
+      "legend_entry": {},
+      "editable": [
+       {
+        "prop": "handle_color",
+        "value": "#ffbe86"
+       }
+      ]
+     }
+    ]
+   },
+   "overrides": [],
+   "table": {
+    "version": 1,
+    "scheme": "",
+    "keys": [],
+    "owned": []
+   },
+   "yields": [],
+   "canvasOwned": [],
+   "scheme": "okabe-ito",
+   "expect": {
+    "series": [
+     {
+      "panelId": "p1",
+      "gid": "axes_0.fill_0",
+      "role": "fill",
+      "prop": "facecolor",
+      "bodyClass": "#8ebad9",
+      "name": ""
+     },
+     {
+      "panelId": "p1",
+      "gid": "axes_0.fill_1",
+      "role": "fill",
+      "prop": "facecolor",
+      "bodyClass": "#ffbe86",
+      "name": ""
+     },
+     {
+      "panelId": "p1",
+      "gid": "axes_0.linecoll_0",
+      "role": "linecoll",
+      "prop": "color",
+      "followClass": "#8ebad9",
+      "name": ""
+     },
+     {
+      "panelId": "p1",
+      "gid": "axes_0.line_0",
+      "role": "line",
+      "prop": "color",
+      "followClass": "#ffbe86",
+      "name": ""
+     },
+     {
+      "panelId": "p1",
+      "gid": "axes_0.legend.text_0",
+      "role": "legend_text",
+      "prop": "handle_color",
+      "followClass": "#8ebad9",
+      "name": ""
+     },
+     {
+      "panelId": "p1",
+      "gid": "axes_0.legend.text_1",
+      "role": "legend_text",
+      "prop": "handle_color",
+      "followClass": "#ffbe86",
+      "name": ""
+     }
+    ],
+    "unidentified": false,
+    "keys": [],
+    "slots": [
+     0,
+     1
+    ],
+    "plan": {
+     "panels": [
+      {
+       "id": "p1",
+       "patches": [
+        {
+         "gid": "axes_0.fill_0",
+         "prop": "facecolor",
+         "value": "#E69F00"
+        },
+        {
+         "gid": "axes_0.fill_1",
+         "prop": "facecolor",
+         "value": "#56B4E9"
+        },
+        {
+         "gid": "axes_0.linecoll_0",
+         "prop": "color",
+         "value": "#E69F00"
+        },
+        {
+         "gid": "axes_0.line_0",
+         "prop": "color",
+         "value": "#56B4E9"
+        },
+        {
+         "gid": "axes_0.legend.text_0",
+         "prop": "handle_color",
+         "value": "#E69F00"
+        },
+        {
+         "gid": "axes_0.legend.text_1",
+         "prop": "handle_color",
+         "value": "#56B4E9"
+        }
+       ],
+       "removals": []
+      }
+     ],
+     "owned": [
+      {
+       "panel": "p1",
+       "gid": "axes_0.fill_0",
+       "prop": "facecolor",
+       "value": "#E69F00"
+      },
+      {
+       "panel": "p1",
+       "gid": "axes_0.fill_1",
+       "prop": "facecolor",
+       "value": "#56B4E9"
+      },
+      {
+       "panel": "p1",
+       "gid": "axes_0.linecoll_0",
+       "prop": "color",
+       "value": "#E69F00"
+      },
+      {
+       "panel": "p1",
+       "gid": "axes_0.line_0",
+       "prop": "color",
+       "value": "#56B4E9"
+      },
+      {
+       "panel": "p1",
+       "gid": "axes_0.legend.text_0",
+       "prop": "handle_color",
+       "value": "#E69F00"
+      },
+      {
+       "panel": "p1",
+       "gid": "axes_0.legend.text_1",
+       "prop": "handle_color",
+       "value": "#56B4E9"
+      }
+     ],
+     "skipped": [],
+     "uncolored": []
+    },
+    "rank": [
+     "ggsci.jco",
+     "okabe-ito",
+     "crameri.osloS",
+     "tol.vibrant",
+     "ggsci.lancet",
+     "ggsci.aaas",
+     "crameri.lajollaS",
+     "crameri.naviaS",
+     "colorbrewer.set1",
+     "crameri.batlowS",
+     "ggsci.npg",
+     "crameri.batlowWS",
+     "ggsci.nejm",
+     "ggsci.jama",
+     "crameri.lipariS",
+     "tol.muted",
+     "crameri.actonS",
+     "crameri.hawaiiS",
+     "crameri.glasgowS",
+     "tol.high-contrast",
+     "crameri.bamakoS",
+     "tol.bright",
+     "crameri.imolaS",
+     "colorbrewer.dark2",
+     "colorbrewer.set2",
+     "crameri.turkuS",
+     "crameri.tokyoS",
+     "crameri.batlowKS",
+     "crameri.davosS",
+     "crameri.devonS",
+     "crameri.bilbaoS",
+     "crameri.lapazS",
+     "colorbrewer.paired",
+     "crameri.nuukS",
+     "crameri.budaS"
+    ],
+    "initialScheme": "crameri.batlowS"
+   }
+  },
+  {
+   "name": "violin_legend_mismatch_blocked",
+   "manifest": {
+    "elements": [
+     {
+      "gid": "axes_0.fill_0",
+      "role": "fill",
+      "label": "",
+      "palette_body": true,
+      "editable": [
+       {
+        "prop": "facecolor",
+        "value": "#111111"
+       }
+      ]
+     },
+     {
+      "gid": "axes_0.fill_1",
+      "role": "fill",
+      "label": "",
+      "palette_body": true,
+      "editable": [
+       {
+        "prop": "facecolor",
+        "value": "#222222"
+       }
+      ]
+     },
+     {
+      "gid": "axes_0.legend.text_0",
+      "role": "legend_text",
+      "label": "",
+      "legend_entry": {},
+      "editable": [
+       {
+        "prop": "handle_color",
+        "value": "#999999"
+       }
+      ]
+     }
+    ],
+    "palette_unclaimed": 1
+   },
+   "overrides": [],
+   "table": {
+    "version": 1,
+    "scheme": "",
+    "keys": [],
+    "owned": []
+   },
+   "yields": [],
+   "canvasOwned": [],
+   "scheme": "okabe-ito",
+   "expect": {
+    "series": [],
+    "unidentified": true,
+    "keys": [],
+    "slots": [],
+    "plan": {
+     "panels": [],
+     "owned": [],
+     "skipped": [],
+     "uncolored": []
+    },
+    "rank": [
+     "okabe-ito",
+     "tol.bright",
+     "tol.vibrant",
+     "tol.muted",
+     "tol.high-contrast",
+     "colorbrewer.set1",
+     "colorbrewer.set2",
+     "colorbrewer.dark2",
+     "colorbrewer.paired",
+     "crameri.actonS",
+     "crameri.bamakoS",
+     "crameri.batlowKS",
+     "crameri.batlowS",
+     "crameri.batlowWS",
+     "crameri.bilbaoS",
+     "crameri.budaS",
+     "crameri.davosS",
+     "crameri.devonS",
+     "crameri.glasgowS",
+     "crameri.hawaiiS",
+     "crameri.imolaS",
+     "crameri.lajollaS",
+     "crameri.lapazS",
+     "crameri.lipariS",
+     "crameri.naviaS",
+     "crameri.nuukS",
+     "crameri.osloS",
+     "crameri.tokyoS",
+     "crameri.turkuS",
+     "ggsci.npg",
+     "ggsci.aaas",
+     "ggsci.nejm",
+     "ggsci.lancet",
+     "ggsci.jama",
+     "ggsci.jco"
+    ],
+    "initialScheme": "crameri.batlowS"
+   }
+  },
+  {
+   "name": "broadcast_covers_edited_narrow",
+   "manifest": {
+    "elements": [
+     {
+      "gid": "axes_0.legend",
+      "role": "line",
+      "label": "",
+      "alias_covers": {
+       "color": {
+        "color": [
+         "axes_0.line_9"
+        ]
+       }
+      },
+      "editable": [
+       {
+        "prop": "color",
+        "value": "#000000"
+       }
+      ]
+     },
+     {
+      "gid": "axes_0.line_9",
+      "role": "line",
+      "label": "",
+      "editable": [
+       {
+        "prop": "color",
+        "value": "#1f77b4"
+       },
+       {
+        "prop": "label",
+        "value": ""
+       }
+      ],
+      "palette_series": false
+     }
+    ]
+   },
+   "overrides": [
+    {
+     "gid": "axes_0.line_9",
+     "prop": "color",
+     "value": "#ff0000"
+    }
+   ],
+   "table": {
+    "version": 1,
+    "scheme": "",
+    "keys": [],
+    "owned": []
+   },
+   "yields": [],
+   "canvasOwned": [],
+   "scheme": "okabe-ito",
+   "expect": {
+    "series": [
+     {
+      "panelId": "p1",
+      "gid": "axes_0.legend",
+      "role": "line",
+      "prop": "color",
+      "name": ""
+     }
+    ],
+    "unidentified": false,
+    "keys": [],
+    "slots": [
+     0
+    ],
+    "plan": {
+     "panels": [],
+     "owned": [],
+     "skipped": [
+      {
+       "panelId": "p1",
+       "gid": "axes_0.legend",
+       "role": "line",
+       "prop": "color",
+       "name": ""
+      }
+     ],
+     "uncolored": []
+    },
+    "rank": [
+     "okabe-ito",
+     "tol.bright",
+     "tol.vibrant",
+     "tol.muted",
+     "tol.high-contrast",
+     "colorbrewer.set1",
+     "colorbrewer.set2",
+     "colorbrewer.dark2",
+     "colorbrewer.paired",
+     "crameri.actonS",
+     "crameri.bamakoS",
+     "crameri.batlowKS",
+     "crameri.batlowS",
+     "crameri.batlowWS",
+     "crameri.bilbaoS",
+     "crameri.budaS",
+     "crameri.davosS",
+     "crameri.devonS",
+     "crameri.glasgowS",
+     "crameri.hawaiiS",
+     "crameri.imolaS",
+     "crameri.lajollaS",
+     "crameri.lapazS",
+     "crameri.lipariS",
+     "crameri.naviaS",
+     "crameri.nuukS",
+     "crameri.osloS",
+     "crameri.tokyoS",
+     "crameri.turkuS",
+     "ggsci.npg",
+     "ggsci.aaas",
+     "ggsci.nejm",
+     "ggsci.lancet",
+     "ggsci.jama",
+     "ggsci.jco"
+    ],
+    "initialScheme": "crameri.batlowS"
+   }
+  },
+  {
+   "name": "too_few_colors",
+   "manifest": {
+    "elements": [
+     {
+      "gid": "axes_0.line_0",
+      "role": "line",
+      "label": "",
+      "editable": [
+       {
+        "prop": "color",
+        "value": "#1f77b4"
+       },
+       {
+        "prop": "label",
+        "value": ""
+       }
+      ]
+     },
+     {
+      "gid": "axes_0.line_1",
+      "role": "line",
+      "label": "",
+      "editable": [
+       {
+        "prop": "color",
+        "value": "#1f77b4"
+       },
+       {
+        "prop": "label",
+        "value": ""
+       }
+      ]
+     },
+     {
+      "gid": "axes_0.line_2",
+      "role": "line",
+      "label": "",
+      "editable": [
+       {
+        "prop": "color",
+        "value": "#1f77b4"
+       },
+       {
+        "prop": "label",
+        "value": ""
+       }
+      ]
+     },
+     {
+      "gid": "axes_0.line_3",
+      "role": "line",
+      "label": "",
+      "editable": [
+       {
+        "prop": "color",
+        "value": "#1f77b4"
+       },
+       {
+        "prop": "label",
+        "value": ""
+       }
+      ]
+     }
+    ]
+   },
+   "overrides": [],
+   "table": {
+    "version": 1,
+    "scheme": "",
+    "keys": [],
+    "owned": []
+   },
+   "yields": [],
+   "canvasOwned": [],
+   "scheme": "tol.high-contrast",
+   "expect": {
+    "series": [
+     {
+      "panelId": "p1",
+      "gid": "axes_0.line_0",
+      "role": "line",
+      "prop": "color",
+      "name": ""
+     },
+     {
+      "panelId": "p1",
+      "gid": "axes_0.line_1",
+      "role": "line",
+      "prop": "color",
+      "name": ""
+     },
+     {
+      "panelId": "p1",
+      "gid": "axes_0.line_2",
+      "role": "line",
+      "prop": "color",
+      "name": ""
+     },
+     {
+      "panelId": "p1",
+      "gid": "axes_0.line_3",
+      "role": "line",
+      "prop": "color",
+      "name": ""
+     }
+    ],
+    "unidentified": false,
+    "keys": [],
+    "slots": [
+     0,
+     1,
+     2,
+     3
+    ],
+    "plan": {
+     "panels": [
+      {
+       "id": "p1",
+       "patches": [
+        {
+         "gid": "axes_0.line_0",
+         "prop": "color",
+         "value": "#004488"
+        },
+        {
+         "gid": "axes_0.line_1",
+         "prop": "color",
+         "value": "#BB5566"
+        },
+        {
+         "gid": "axes_0.line_2",
+         "prop": "color",
+         "value": "#DDAA33"
+        }
+       ],
+       "removals": []
+      }
+     ],
+     "owned": [
+      {
+       "panel": "p1",
+       "gid": "axes_0.line_0",
+       "prop": "color",
+       "value": "#004488"
+      },
+      {
+       "panel": "p1",
+       "gid": "axes_0.line_1",
+       "prop": "color",
+       "value": "#BB5566"
+      },
+      {
+       "panel": "p1",
+       "gid": "axes_0.line_2",
+       "prop": "color",
+       "value": "#DDAA33"
+      }
+     ],
+     "skipped": [],
+     "uncolored": [
+      "unlabeled:p1:axes_0.line_3"
+     ]
+    },
+    "rank": [
+     "tol.muted",
+     "ggsci.jama",
+     "ggsci.jco",
+     "crameri.batlowKS",
+     "okabe-ito",
+     "crameri.naviaS",
+     "crameri.actonS",
+     "ggsci.npg",
+     "crameri.lipariS",
+     "tol.vibrant",
+     "crameri.tokyoS",
+     "crameri.batlowS",
+     "crameri.turkuS",
+     "crameri.osloS",
+     "crameri.lajollaS",
+     "crameri.glasgowS",
+     "crameri.batlowWS",
+     "colorbrewer.paired",
+     "tol.bright",
+     "ggsci.lancet",
+     "ggsci.nejm",
+     "ggsci.aaas",
+     "crameri.hawaiiS",
+     "colorbrewer.set1",
+     "crameri.imolaS",
+     "crameri.bamakoS",
+     "colorbrewer.dark2",
+     "colorbrewer.set2",
+     "tol.high-contrast",
+     "crameri.lapazS",
+     "crameri.davosS",
+     "crameri.devonS",
+     "crameri.bilbaoS",
+     "crameri.budaS",
+     "crameri.nuukS"
+    ],
+    "initialScheme": "crameri.batlowS"
+   }
+  },
+  {
+   "name": "no_series",
+   "manifest": {
+    "elements": [
+     {
+      "gid": "axes_0.line_0",
+      "role": "line",
+      "label": "",
+      "editable": [
+       {
+        "prop": "color",
+        "value": "#1f77b4"
+       },
+       {
+        "prop": "label",
+        "value": ""
+       }
+      ],
+      "palette_series": false
+     }
+    ]
+   },
+   "overrides": [],
+   "table": {
+    "version": 1,
+    "scheme": "",
+    "keys": [],
+    "owned": []
+   },
+   "yields": [],
+   "canvasOwned": [],
+   "scheme": "okabe-ito",
+   "expect": {
+    "series": [],
+    "unidentified": false,
+    "keys": [],
+    "slots": [],
+    "plan": {
+     "panels": [],
+     "owned": [],
+     "skipped": [],
+     "uncolored": []
+    },
+    "rank": [
+     "okabe-ito",
+     "tol.bright",
+     "tol.vibrant",
+     "tol.muted",
+     "tol.high-contrast",
+     "colorbrewer.set1",
+     "colorbrewer.set2",
+     "colorbrewer.dark2",
+     "colorbrewer.paired",
+     "crameri.actonS",
+     "crameri.bamakoS",
+     "crameri.batlowKS",
+     "crameri.batlowS",
+     "crameri.batlowWS",
+     "crameri.bilbaoS",
+     "crameri.budaS",
+     "crameri.davosS",
+     "crameri.devonS",
+     "crameri.glasgowS",
+     "crameri.hawaiiS",
+     "crameri.imolaS",
+     "crameri.lajollaS",
+     "crameri.lapazS",
+     "crameri.lipariS",
+     "crameri.naviaS",
+     "crameri.nuukS",
+     "crameri.osloS",
+     "crameri.tokyoS",
+     "crameri.turkuS",
+     "ggsci.npg",
+     "ggsci.aaas",
+     "ggsci.nejm",
+     "ggsci.lancet",
+     "ggsci.jama",
+     "ggsci.jco"
+    ],
+    "initialScheme": "crameri.batlowS"
+   }
+  }
+ ]
+}

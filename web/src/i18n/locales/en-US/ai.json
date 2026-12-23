@@ -1179,7 +1179,7 @@
       "tuneSample": "Aa",
       "tuneDown": "Decrease",
       "tuneUp": "Increase",
-      "sketch": { "linear": "Linear", "log": "Log", "data": "Raw data" },
+      "sketch": { "linear": "Linear", "log": "Log", "data": "Raw data", "errBar": "Error bars", "errBand": "Error band", "errPoints": "Raw data points", "sigBracket": "Bracket with stars", "sigStars": "Stars only", "sigP": "Exact p value" },
       "vision": {
         "normal": "Typical vision",
         "deutan": "Deuteranomaly",

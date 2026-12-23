@@ -20,11 +20,12 @@
 | `hx_foreign_svgs.py` → `foreign/*.svg` | 10 份外来风格 SVG（扁平图标、手绘线稿、渐变块面、深色线条各数份） |
 | `hx_build_refs.py` | 原生条目批 → 引擎铺对象 → `hx_render` 画 PNG；外来 SVG → `rsvg-convert` 转 PNG；都写 `refs/<id>.provenance.json` |
 | `refs/` | 参考图 PNG 与出处（来源 / 作者 / 许可 / 取得日期 / sha256 / `style` / 生成器与输入） |
-| `hx_build_corpus.py` → `corpus.json` | 70 题：A 按描述画 30 · B 按参考图复刻 30 · C 改参数 10 |
-| `hx_predicates.py` | C 类的成败判据（对条目批判；另有三条每题隐含：没点名的条目原样、没被删、没多出来） |
+| `hx_build_corpus.py` → `corpus.json` | 75 题：A 按描述画 30 · B 按参考图复刻 30 · C 改参数 15（其中 5 道自带起点：核壳颗粒 3、金刚石晶胞 2，不挂参考图） |
+| `hx_predicates.py` | C 类的判据谓词（条目批口径；另有三条每题隐含：没点名的条目原样、没被删、没多出来） |
 | `hx_score.py` | 评分指标（见下） |
+| `hx_edit.py` | C 类：起点落进排版、从**最终排版对象**判成败（容许引线跟随）、失败归因 |
 | `hx_render.py` | 评测用渲染器（matplotlib Agg）：画布对象 → PNG / 灰度。**不是产品渲染**（`tavotto_layout_render` 是第 2 期的事） |
-| `hx_run.py` | `list` / `run Aref` / `run Mut` / `judge <jsonl>` / `report` |
+| `hx_run.py` | `list` / `run Aref` / `run Mut` / `run Loop` / `run Replicate` / `run Edit` / `judge <jsonl>` / `report` |
 | `hx_agent.py` | **真模型试跑**（`opencode run` + Tavotto MCP）：`run` / `rescore` / `audit-reads` / `sheet` / `probe-image` / `list-tools`（见文末「2026-12-03 第一次真模型试跑」） |
 | `results/2026-11-30-local/` | 本次的 `Aref.jsonl`、`Mut.jsonl` |
 
@@ -32,7 +33,7 @@
 
 - **A 按描述画**：一句中文描述 → 画布上的示意图。（2026-12-22 撤掉图元时一并去掉 5 道 `AG-` 题；历史结果里的 75 题含它们。）
 - **B 按参考图复刻**：只给参考图 + 一句话（题面不含描述、不泄漏答案）。外来风格 10 张都有 B 题。
-- **C 改参数**：起点 = 某张参考图的标准答案批，一句修改要求（膜缩短一半、受体头放大一倍、离子换强调色、配体放大两倍、形状换矩形、多加一个离子、整体粗线条、珠串缩短、膜加厚、改标签文字）。**产出 = 修改后的完整条目批**（第 2 期有了改参数的工具再换成补丁）。
+- **C 改参数**：起点 = 某张参考图的标准答案批，一句修改要求（膜缩短一半、受体头放大一倍、离子换强调色、配体放大两倍、形状换矩形、多加一个离子、整体粗线条、珠串缩短、膜加厚、改标签文字；核壳颗粒改壳厚 / 整体平移 / 改内核颜色并保留手改过的外壳色；金刚石晶胞改晶格常数 / 改原子半径）。**真模型改的是排版里的对象**（见下「C 类：改参数」）；`Aref` / `judge` 仍吃条目批（`reference`）。
 - 入库的只有条目批、SVG 与 PNG。标准答案只用原生条目，不需要高级版组件。
 
 ## 评分（各项并列，不合总分——权重等拿到基线）
@@ -55,6 +56,7 @@ python scripts/eval/harness/hx_run.py list
 python scripts/eval/harness/hx_run.py run Aref          # 约 15 分钟（含 1500 次扰动重铺）；--no-perturb 约 1 分钟
 python scripts/eval/harness/hx_run.py run Mut
 python scripts/eval/harness/hx_run.py run Loop         # 闭环的工具层接线自检（不叫模型）：plan → apply → render + 额度，另有「额度用完」演练
+python scripts/eval/harness/hx_run.py run Edit         # C 类的工具层接线自检（不叫模型）：标准答案判成功、反例判失败且主类对得上
 python scripts/eval/harness/hx_run.py judge <模型产出.jsonl>   # 每行 {"task": 题号, "items": [...]}
 python scripts/eval/harness/hx_foreign_svgs.py && python scripts/eval/harness/hx_build_refs.py [--sheet 合图.png]   # 重画参考图（要 rsvg-convert）
 python scripts/eval/harness/hx_build_corpus.py [--check]
@@ -113,7 +115,7 @@ python scripts/eval/harness/hx_agent.py probe-image # 看图探测
 
 **原始日志入库**：`results/**/agent.log`（opencode 的事件流，含每步工具调用与结果）在 `.gitignore` 里单独放行，别处的 `*.log` 仍不入库；这样换一台机器也能 `rescore` / `audit-reads`。入库前扫过：没有密钥、令牌、本机 home 路径（日志里的 `AKIA…` 之类是渲染图的 base64 数据，不是凭据）；以后新增结果前同样扫一遍（`grep -E "/Users/|api[_-]?key|token"`）。
 
-**C 题这一版不支持**：`run` 遇到 C 题直接拒绝（退出码 2）。C 要「起点用对应参考图的原条目批」和「评分看被原地改动的已有对象」两条路径，`hx_predicates` 又只吃条目批，这两件都还没做；先明确不支持，不在口径不对时硬跑出数。
+（这一版当时不支持 C 题；现在支持，见下「C 类：改参数」。）
 
 每题一个临时项目 + `opencode run --standalone` + Tavotto MCP；agent 的 shell / 编辑 / 联网权限全关，只能走 MCP 工具（opencode 的 `read` 权限没关，和 `scripts/eval/vector_edit` 的 B 组一致，轨迹里记了每题读 `排版.json` 的次数）。独立进程组、不给 stdin、超时只结束自己起的进程；**额度 / 限流只认 opencode 的错误事件与 `Error:` 行**（第一版整份日志搜 `429` 误中了 token 计数，已改，`detect_limit`）。
 
@@ -137,3 +139,34 @@ python scripts/eval/harness/hx_agent.py probe-image # 看图探测
 3. **A-m02 的 F1 是 0.54（r1 0.68、r2 0.78）**：模型把 GPCR 画成了一个方块、膜画成两条细带，没有画成七次跨膜。这是模型画法的差异，不是评测或工具的问题；这次也不拿一次采样的 F1 说 #2569 / 隔离让它变好或变差。
 
 **本机路径占位符**：入库前 `agent.log` 与结果行里的本机绝对路径换成 `<TREE>`（被测仓库根）/ `<SCRATCH>`（暂存目录），`rescore` / `audit-reads` 读回时还原成当前机器的路径、写回时再换成占位符（`hx_agent.scrub` / `unscrub`）。第一、二轮的旧结果没有改。
+
+## C 类：改参数（真模型可跑）
+
+```sh
+python scripts/eval/harness/hx_agent.py run --type C          # 15 题各 1 次；要维护者批过模型与额度才能跑
+python scripts/eval/harness/hx_agent.py run --only C-k01-thicker-shell,C-k02-move-particle,C-k03-recolor-core,C-d01-lattice-constant,C-d02-atom-radius
+```
+
+**起点**：题目的条目批（旧题取参考图的标准答案，新题自带 `start`）经引擎落进临时项目的排版；`setup_ops` 模拟「用户手改过」，`below` 点名的条目画在下层（金刚石的键）。起点画布与「条目名 → 对象 id」存 `runs/<run_id>/start.json`，`rescore` 用它。模型用 `tavotto_layout_edit_*` 改它。
+
+**判成败只看最终排版对象**（`hx_edit.judge`），不看用了哪些工具：题目的 `predicates`（把对象读成条目样子后用同一套谓词）＋ `final`（圆心 / 相对位置 / 位移这类只有对象上量得出的）＋ 每题隐含：
+
+- 没点名的对象：样式、文字、尺寸不变，没被删，没多出来；样式谓词只豁免自己授权的字段（`stroke_min` 另容许示意图框跟着加粗）。删了按同名重画的按名认，记进 `rebuilt`。
+- **容许也要求的挪动**：锚在别的对象上的箭头 / 标签 / 零件，按引线跟随规则随目标挪（目标位置以最终排版为准；模型自己 `move` 到同一处也算对）。该挪没挪（或挪错）= 联动没跟上；不该挪却挪了 = 误改别的。没有锚点的对象位置不许变。点名的对象（含 `may_touch`）整条豁免，位置对不对由 `final` 量。
+- 新出现的硬失败（箭头穿标签、文字出页等；起点本来就有的不算）。
+
+**失败归因**：每条失败记录有 `success: false` 与 `failure: {category, all}`，计入分母；`report` 按类计数。
+
+| `category` | 含义 |
+| --- | --- |
+| `param` | 参数没改对（含什么都没做） |
+| `linkage` | 联动没跟上 |
+| `collateral` | 误改别的 |
+| `structure` | 画错结构（硬失败审计；A / B 什么都没画出来） |
+| `gate` | 核对门没过（引擎拒收，一个字没写进去） |
+| `tool` | 工具或额度错误（agent 错误事件、超时且没改对、usage limit、画图额度用完、基础设施错） |
+
+主类按 `tool > gate > structure > param > linkage > collateral` 取一个，`all` 保留全部。回包文字认原因（`hx_agent.text_codes`）。「要不要做多部件配方」看的是 `linkage`（以及 `param` 里多部件的那几题）占比。
+
+**接线自检**（`run Edit`，`results/2026-12-23-edit-wiring/`）：15 题的标准答案补丁经真工具层 `scene → edit_plan → edit_apply → render` 全部判成功，30 个反例全部判失败且主类对得上。记 `simulated: true`：证明题、判据与归因有牙齿，**不是模型成绩**。
+
