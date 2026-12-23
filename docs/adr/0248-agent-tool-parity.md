@@ -160,6 +160,6 @@ Tavotto Agent 看图实测已做（2026-12-21，维护者 Desk 卡 c-e04a60a5f2 
 3. 对外动作：**给内置 Agent，每次先弹确认卡**。
 4. 不对齐清单：`health` / `guide`、`refresh_project`（内置不给）；`pick_file`、`propose_fix`（宿主改 `ask_user`）——四项都同意。
 
-第 11 期第一步（2026-12-22）：`tavotto_health` 加 `diagnostics = summary | bundle`（严格脱敏、只在本机，`engine/diagreport`）。外发与内置助手的部分未做。
-
 同样：`bridge._legacy_run_settings_*` 与 `_stdin_*`（第 13 期 C 把运行设置搬进 `engine/runsettings`，插件先于应用更新时仍走插件里的冻结实现）。插件支持的最低引擎版本包含 `runsettings` 时整段删掉，连同 `tests/test_runsettings.py` 里的对拍。
+
+第 11 期第一步（2026-12-22）：`tavotto_health` 加 `diagnostics = summary | bundle`（严格脱敏、只在本机，`engine/diagreport`）。外发与内置助手的部分未做。
