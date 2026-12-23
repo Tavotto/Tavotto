@@ -131,14 +131,14 @@ print(json.dumps({{"rows_in": 2, "rows_out": len(out), "dropped": []}}))
 
 
 def test_a_table_with_unnamed_replicate_columns_has_a_way_through(tmp_path, monkeypatch):
-    """合并的组名 + 没有列名的重复列：规则读法读不成，但提示里教的「读格子、自己写表头」走得通（2026-12-23 真模型评测：
+    """组名只写在第一列（没合并单元格）+ 没有列名的重复列：规则读法读不成（合并了的一层组名读得成，#3203），但提示里教的「读格子、自己写表头」走得通（2026-12-23 真模型评测：
     此前模型看到 `data_header_invalid` 就停下来问用户）。"""
     monkeypatch.setattr(dp, "PREPARE_DIR", tmp_path / "cache" / "ai_prepare")
     monkeypatch.setitem(dp._PROBE_CACHE, sys.executable, NOTE)
     root = tmp_path / "project"
     (root / "data").mkdir(parents=True)
     rows = [["", "Sham", "", "TAC", "", ""], [], ["WT", 1.5, 2.5, 3.5, 4.5], ["KO", 5, 6, 7, 8, 9]]
-    raw = book(root / "data", rows, ("B1:C1", "D1:F1"), name="fig2.xlsx")
+    raw = book(root / "data", rows, (), name="fig2.xlsx")
     p = Proj(root, raw, dp.create_candidate(root, "data/fig2.xlsx", sys.executable))
     hooks = dp.make_hooks(p.cand, remaining=lambda: 600.0)
     look = {t.name: t for t in tools.TOOLSETS["data_prepare"].tools(envelope(p, hooks))}
