@@ -71,6 +71,7 @@ from .engine import (
     ai_data_chat as engine_ai_data_chat,
     ai_data_figure as engine_ai_data_figure,
     ai_data_gate as engine_ai_data_gate,
+    ai_data_layout as engine_ai_data_layout,
     ai_data_overview as engine_ai_data_overview,
     ai_data_prepare as engine_ai_data_prepare,
     ai_data_prepare_cli as engine_ai_data_prepare_cli,
@@ -28643,6 +28644,12 @@ def api_ai_data_files():
                     counted_books += 1
                     counted_bytes += size
                 row["sheets"] = engine_ai_data_figure.xlsx_sheets(abs_of(rel), counts=counted)
+                for sheet in row["sheets"] or []:
+                    # 读不成是因为里面放着几块数据：说有几块（点开后挑一块，见 `ai_data_overview.overview` 的 `blocks`）
+                    if sheet["code"] == "data_header_invalid":
+                        n = len(engine_ai_data_layout.data_blocks(abs_of(rel), sheet["name"]))
+                        if n:
+                            sheet["blocks"] = n
             else:
                 row["sheets"] = None
         files.append(row)
@@ -28816,6 +28823,7 @@ def api_ai_data_overview():
                 request.args.get("path"),
                 sheet=request.args.get("sheet"),
                 header_row=raw_row,
+                region=request.args.get("region"),
             )
     except engine_ai_data_progress.Cancelled:
         return _cancelled_response()
@@ -28957,6 +28965,7 @@ def api_ai_data_figure_propose():
                 font_range=body.get("font_range"),
                 understand=body.get("understand"),
                 prepared=prepared,
+                region=body.get("region"),
             )
     except engine_ai_data_progress.Cancelled:
         return _cancelled_response()

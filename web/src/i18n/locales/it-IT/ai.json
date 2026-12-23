@@ -644,6 +644,12 @@
       "skip_other": "Non tracciare queste {{count}} righe",
       "extract": "Usa solo i numeri contenuti"
     },
+    "blocks": {
+      "lead_one": "{{count}} tabella di questo foglio può essere rappresentata. Selezionala per iniziare.",
+      "lead_many": "{{count}} tabelle di questo foglio possono essere rappresentate. Selezionane una per iniziare.",
+      "lead_other": "{{count}} tabelle di questo foglio possono essere rappresentate. Selezionane una per iniziare.",
+      "row": "Tabella"
+    },
     "reading": {
       "groups": "Ogni colonna è un gruppo",
       "first_result": "“{{column}}” come asse y",
@@ -850,6 +856,9 @@
       "sheets_one": "{{count}} foglio",
       "sheets_many": "{{count}} fogli",
       "sheets_other": "{{count}} fogli",
+      "blocks_one": "{{count}} tabella",
+      "blocks_many": "{{count}} tabelle",
+      "blocks_other": "{{count}} tabelle",
       "unsure": "Da verificare",
       "unreadable": "Illeggibile",
       "unread": "Non letto",
