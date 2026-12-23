@@ -1235,12 +1235,11 @@ export default interface Resources {
       "zoomTip": "放大查看完整 diff"
     },
     "draw": {
-      "back": "返回",
       "cardApplied": "已放入画布",
       "cardSummary": "每个部分都可以继续修改",
       "cardTitle": "机理图",
-      "early": "{{pro}} 抢先体验",
       "entry": "绘制机理图",
+      "entryEarly": "绘制机理图 · {{pro}} 超前体验",
       "hint": "写下主题与要点，画好后每个部分都可以继续修改。",
       "ownAi": "绘制机理图不使用内置 AI，请连接其他 AI 服务。",
       "placeholder": "例如：锂离子电池充放电时，离子与电子的流向",
@@ -2826,10 +2825,6 @@ export default interface Resources {
           "keywords": "delete anchor scmd 删点",
           "label": "删除锚点"
         },
-        "draw-diagram": {
-          "keywords": "机理图 示意图 流程图 绘制 jlt huizhijilitu diagram schematic draw",
-          "label": "绘制机理图"
-        },
         "edit-anchors": {
           "keywords": "anchor direct bjmd 直接选择 锚点",
           "label": "编辑锚点"
@@ -3266,7 +3261,7 @@ export default interface Resources {
           "name": "样式刷"
         },
         "diagram": {
-          "line": "从零画一整张，抢先体验",
+          "line": "从零画一整张，超前体验",
           "name": "机理图绘制"
         },
         "quickLayout": {
@@ -10650,7 +10645,6 @@ export default interface Resources {
       },
       "contextBarLabel": "工作区位置",
       "crumbsLabel": "当前对象",
-      "drawDiagram": "绘制机理图",
       "editAlone": "单独编辑",
       "editAloneItem": "单独编辑这张图",
       "editAloneTip": "在单图编辑中打开这张图，可调整图幅与导出留白（按住 {{alt}} 拖边）",

@@ -776,10 +776,6 @@
         "keywords": "copy svg clipboard illustrator fzwsvg 复制为 SVG 矢量",
         "label": "复制为 SVG"
       },
-      "draw-diagram": {
-        "keywords": "机理图 示意图 流程图 绘制 jlt huizhijilitu diagram schematic draw",
-        "label": "绘制机理图"
-      },
       "submission-check": {
         "keywords": "投稿核对 tghd tougaohedui submission check journal 期刊 投稿",
         "label": "投稿核对…"
@@ -3171,7 +3167,7 @@
       "quickLayout": { "name": "一键排版", "line": "几张图，排成一版" },
       "annotate": { "name": "批注重改", "line": "在图上留批注，接着改" },
       "brush": { "name": "样式刷", "line": "一张图的样式，点一下套到其他图" },
-      "diagram": { "name": "机理图绘制", "line": "从零画一整张，抢先体验" },
+      "diagram": { "name": "机理图绘制", "line": "从零画一整张，超前体验" },
       "submission": { "name": "投稿核对", "line": "对照期刊规范逐项核对" },
       "review": { "name": "外部审阅", "line": "每天 20 个链接" }
     },

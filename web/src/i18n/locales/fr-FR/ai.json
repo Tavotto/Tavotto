@@ -352,8 +352,7 @@
   "tabLabel": "IA",
   "draw": {
     "entry": "Dessiner un schéma",
-    "back": "Retour",
-    "early": "Accès anticipé {{pro}}",
+    "entryEarly": "Dessiner un schéma · Accès anticipé {{pro}}",
     "title": "Que souhaitez-vous dessiner ?",
     "hint": "Décrivez le sujet et ce qu’il faut expliquer. Chaque élément reste ensuite modifiable.",
     "placeholder": "Par exemple : le trajet des ions et des électrons pendant la charge et la décharge d’une batterie lithium-ion",

@@ -812,10 +812,6 @@
         "keywords": "copiar svg portapapeles illustrator copy clipboard",
         "label": "Copiar como SVG"
       },
-      "draw-diagram": {
-        "keywords": "dibujar esquema diagrama mecanismo flujo diagram",
-        "label": "Dibujar un esquema"
-      },
       "submission-check": {
         "keywords": "revisión previa envío revista enviar normas submission check journal",
         "label": "Revisión previa al envío…"

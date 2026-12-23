@@ -794,10 +794,6 @@
         "keywords": "kopieren svg zwischenablage illustrator copy svg clipboard",
         "label": "Als SVG kopieren"
       },
-      "draw-diagram": {
-        "keywords": "schema zeichnen diagramm mechanismus flussdiagramm diagram",
-        "label": "Schema zeichnen"
-      },
       "submission-check": {
         "keywords": "einreichungsprüfung journal einreichen richtlinien submission check submit guidelines",
         "label": "Einreichungsprüfung …"

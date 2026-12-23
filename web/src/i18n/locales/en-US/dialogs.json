@@ -794,10 +794,6 @@
         "keywords": "copy svg clipboard illustrator",
         "label": "Copy as SVG"
       },
-      "draw-diagram": {
-        "keywords": "draw diagram schematic mechanism flowchart illustration",
-        "label": "Draw a diagram"
-      },
       "submission-check": {
         "keywords": "submission check journal submit guidelines",
         "label": "Submission check…"

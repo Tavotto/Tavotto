@@ -78,9 +78,9 @@ afterEach(async () => {
 })
 
 describe('谁看得见这个入口', () => {
-  it('抢先体验期间：Pro 能用，没有 Pro 的看得见但要去 Pro 页；放开之后人人可用、不带标记', () => {
+  it('超前体验期间只有 Pro 看得到；放开之后人人可用', () => {
     expect(mechanismAccess(caps(), PRO)).toBe('early')
-    expect(mechanismAccess(caps(), FREE)).toBe('locked')
+    expect(mechanismAccess(caps(), FREE)).toBe('hidden')
     expect(mechanismAccess(caps({ mechanism_draw: 'open' }), FREE)).toBe('open')
   })
   it('老后端没有这一格、方案卡开关关着、授权入口整个没开：不出现', () => {
@@ -91,28 +91,27 @@ describe('谁看得见这个入口', () => {
 })
 
 describe('助手面板里的绘制机理图', () => {
-  it('空画布：点入口 → 输入框可用 → 发出去的是整张图请求；返回就退出', async () => {
+  it('空画布：点输入框里的图标 → 输入框可用 → 发出去的是整张图请求；再点一下退出', async () => {
     await mount()
     expect(q<HTMLTextAreaElement>('[data-ai-input]')!.disabled).toBe(true)
-    await act(async () => q('[data-ai-draw-entry="early"]')!.click())
+    await act(async () => q('[data-ai-composer] [data-ai-draw-entry="early"]')!.click())
     await settle()
     expect(q('[data-ai-empty="draw"]')).not.toBeNull()
+    expect(document.activeElement).toBe(q('[data-ai-input]'))
     await typeText('锂离子电池充放电')
     await act(async () => q('[data-ai-send]')!.click())
     await settle()
     expect(createVectorEditPlan).toHaveBeenCalledTimes(1)
     expect(vi.mocked(createVectorEditPlan).mock.calls[0][0]).toMatchObject({ instruction: '锂离子电池充放电', selection: [], draw: true })
-    await act(async () => q('[data-ai-draw-entry="back"]')!.click())
-    expect(q('[data-ai-draw-entry="early"]')).not.toBeNull()
+    expect(q('[data-ai-draw-entry]')!.getAttribute('aria-pressed')).toBe('true')
+    await act(async () => q('[data-ai-draw-entry]')!.click())
+    expect(q('[data-ai-draw-entry]')!.getAttribute('aria-pressed')).toBe('false')
   })
 
-  it('没有 Pro：点了打开 Pro 页，不进绘制、不发请求', async () => {
+  it('没有 Pro：输入框里没有这个图标', async () => {
     useLicenseStore.setState({ status: FREE })
     await mount()
-    await act(async () => q('[data-ai-draw-entry="locked"]')!.click())
-    expect(useUiStore.getState().proOpen).toBe(true)
-    expect(useMechanismDrawStore.getState().active).toBe(false)
-    expect(createVectorEditPlan).not.toHaveBeenCalled()
+    expect(q('[data-ai-draw-entry]')).toBeNull()
   })
 
   it('画布上选中了别的东西 = 转去改它，退出绘制', async () => {

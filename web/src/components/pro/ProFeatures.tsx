@@ -23,7 +23,7 @@ type Scene = { Comp: ComponentType<{ theme: 'light' | 'dark' }>; w: number; h: n
 /**
  * Pro 包含的功能（2026-12-17 用户：Pro 页太单调，买了的人不知道自己买到了什么）。
  * 名字与一句话与官网 Pro 页的「核心能力」同一份说法（website `src/premium/copy.ts` 的 `caps`）；功能键是引擎 `license.FEATURES` 的闭集，
- * 只列界面上已经有入口的（`mechanism-diagram` = 从零绘制机理图，抢先体验）。有没有这项只问 `licenseHas`，前端不另写判据。
+ * 只列界面上已经有入口的（`mechanism-diagram` = 从零绘制机理图，超前体验）。有没有这项只问 `licenseHas`，前端不另写判据。
  * 有演示的行悬停 / 聚焦时浮出一段舞台动画（与「一键排版」预览浮层同一个场景，动作与真功能一致）。
  */
 const FEATURES: { key: string; id: string; Icon: typeof Sparkles; scene?: Scene }[] = [

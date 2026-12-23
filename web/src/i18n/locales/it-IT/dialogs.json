@@ -812,10 +812,6 @@
         "keywords": "copia svg appunti illustrator copy clipboard",
         "label": "Copia come SVG"
       },
-      "draw-diagram": {
-        "keywords": "disegna schema diagramma meccanismo flusso diagram",
-        "label": "Disegna uno schema"
-      },
       "submission-check": {
         "keywords": "verifica pre-invio rivista invio linee guida submission check journal submit guidelines",
         "label": "Verifica pre-invio…"

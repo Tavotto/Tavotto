@@ -830,10 +830,6 @@
         "keywords": "скопировать svg буфер обмена illustrator copy clipboard",
         "label": "Скопировать как SVG"
       },
-      "draw-diagram": {
-        "keywords": "нарисовать схема диаграмма механизм блок-схема diagram",
-        "label": "Нарисовать схему"
-      },
       "submission-check": {
         "keywords": "проверка перед подачей журнал подача требования submission check journal submit guidelines",
         "label": "Проверка перед подачей…"

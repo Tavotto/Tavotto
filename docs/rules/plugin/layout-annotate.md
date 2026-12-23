@@ -79,4 +79,4 @@ order: 135
 - 遥测走 `other` 桶（`tests/test_mcp_usage.py` 例外清单），工具描述预算 9000 不抬：细则放 `references/layout-annotate.md`。
 
 
-**抢先体验（2026-12-24）**：从零画整张目前只给 Pro 用户，开关只有 `drawhost.EARLY_ACCESS` 一处；放开给所有人时改成 False，不另写判据（ADR 0223 修订 2026-12-24 第 6 条）。
+**超前体验（2026-12-24）**：从零画整张目前只给 Pro 用户，开关只有 `drawhost.EARLY_ACCESS` 一处；放开给所有人时改成 False，不另写判据（ADR 0223 修订 2026-12-24 第 6 条）。

@@ -352,8 +352,7 @@
   "tabLabel": "IA",
   "draw": {
     "entry": "Disegna uno schema",
-    "back": "Indietro",
-    "early": "Accesso anticipato {{pro}}",
+    "entryEarly": "Disegna uno schema · Accesso anticipato {{pro}}",
     "title": "Che cosa vuole disegnare?",
     "hint": "Descriva l’argomento e ciò che deve spiegare. Ogni parte resterà modificabile.",
     "placeholder": "Per esempio: il percorso di ioni ed elettroni durante la carica e la scarica di una batteria agli ioni di litio",

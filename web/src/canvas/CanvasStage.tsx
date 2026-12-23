@@ -40,7 +40,6 @@ import {
 import { clipPathCss, maskOutline } from "@/lib/clipMask";
 import { useIsolationStore, validPath } from "@/store/isolationStore";
 import { useProjectStore } from "@/store/projectStore";
-import { openMechanismDraw, useMechanismAccess } from "@/store/mechanismDrawStore";
 import { useSelectionStore } from "@/store/selectionStore";
 import { useUiStore } from "@/store/uiStore";
 import {
@@ -825,7 +824,6 @@ function EmptyHint({
   const batching = useBatchPrepareStore((s) => s.active);
   const batchItems = useBatchPrepareStore((s) => s.run?.items);
   const inTutorial = useProjectStore((s) => s.project?.tutorial === true);
-  const drawAccess = useMechanismAccess();
   const fromData = useHasDataFiles();
   const openableData = useHasOpenableData();
   useDataFirstTab(openableData);
@@ -971,11 +969,6 @@ function EmptyHint({
                     onClick: () => setLeftTab("data"),
                   }
                 : undefined
-            }
-            secondaryAlt={
-              inTutorial || (drawAccess !== "early" && drawAccess !== "open")
-                ? undefined
-                : { label: sg("drawDiagram"), onClick: openMechanismDraw }
             }
             secondary={
               inTutorial

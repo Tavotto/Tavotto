@@ -342,8 +342,7 @@
   "tabLabel": "KI",
   "draw": {
     "entry": "Schema zeichnen",
-    "back": "Zurück",
-    "early": "{{pro}} Vorabzugang",
+    "entryEarly": "Schema zeichnen · {{pro}} Vorabzugang",
     "title": "Was möchten Sie zeichnen?",
     "hint": "Beschreiben Sie Thema und Aussage. Danach bleibt jeder Teil bearbeitbar.",
     "placeholder": "Zum Beispiel: Wege von Ionen und Elektronen beim Laden und Entladen einer Lithium-Ionen-Batterie",

@@ -352,8 +352,7 @@
   "tabLabel": "IA",
   "draw": {
     "entry": "Desenhar um esquema",
-    "back": "Voltar",
-    "early": "Acesso antecipado {{pro}}",
+    "entryEarly": "Desenhar um esquema · Acesso antecipado {{pro}}",
     "title": "O que você quer desenhar?",
     "hint": "Descreva o tema e o que ele deve explicar. Depois, cada parte continua editável.",
     "placeholder": "Por exemplo: o caminho de íons e elétrons na carga e descarga de uma bateria de íon-lítio",

@@ -2,12 +2,10 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import { useTranslation } from 'react-i18next'
 import {
   ArrowDown,
-  ArrowLeft,
   ArrowUp,
   CaseSensitive,
   ChartLine,
   ChevronDown,
-  ChevronRight,
   FileCodeCorner,
   Image as ImageIcon,
   LayoutGrid,
@@ -360,24 +358,27 @@ function NoPanelState({ canvas = false }: { canvas?: boolean }) {
 
 const NO_TARGET: ReturnType<typeof useAssistantTarget> = { panel: null, element: null, axes: null }
 
-/** 助手面板顶行左侧：绘制机理图的常驻入口，画的时候原位换成「返回」。不另占一行 */
-function DrawEntry({ drawing, access }: { drawing: boolean; access: ReturnType<typeof useMechanismAccess> }) {
+/** 输入框工具行里的「绘制机理图」：唯一的入口，只有能用的人看得到。点一下开始，再点一下退出 */
+function DrawButton({ drawing, access }: { drawing: boolean; access: ReturnType<typeof useMechanismAccess> }) {
   useTranslation('ai')
   if (access === 'hidden') return null
-  if (drawing)
-    return (
-      <Button size="sm" variant="ghost" data-ai-draw-entry="back" className="-ml-1.5 text-ink-2" onClick={() => useMechanismDrawStore.getState().set(false)}>
-        <ArrowLeft size={ICON_SIZE.sm} aria-hidden />
-        {ai('draw.back')}
-      </Button>
-    )
+  const label = access === 'early' ? ai('draw.entryEarly', { pro: PRO_NAME }) : ai('draw.entry')
   return (
-    <Button size="sm" variant="ghost" data-ai-draw-entry={access} className="-ml-1.5 text-ink-2" onClick={openMechanismDraw}>
-      <Shapes size={ICON_SIZE.sm} aria-hidden />
-      {ai('draw.entry')}
-      {access !== 'open' && <span className="text-xs font-normal text-ink-3">{ai('draw.early', { pro: PRO_NAME })}</span>}
-      <ChevronRight size={ICON_SIZE.xs} aria-hidden className="text-ink-3" />
-    </Button>
+    <Tip label={label}>
+      <button
+        type="button"
+        data-ai-draw-entry={access}
+        aria-label={label}
+        aria-pressed={drawing}
+        onClick={() => (drawing ? useMechanismDrawStore.getState().set(false) : openMechanismDraw())}
+        className={cn(
+          'grid size-[26px] shrink-0 place-items-center rounded-sm border-0 outline-none transition-colors duration-fast focus-visible:focus-ring',
+          drawing ? 'bg-accent-subtle text-accent' : 'bg-transparent text-ink-2 hover:bg-surface-hover hover:text-ink',
+        )}
+      >
+        <Shapes size={ICON_SIZE.sm} aria-hidden />
+      </button>
+    </Tip>
   )
 }
 
@@ -388,7 +389,7 @@ function AssistantPanelBody() {
   const target = useAssistantTarget()
   // 正在绘制机理图：不对着任何一张图（画布上只有一张图时平常会自动对准它）；选中了别的东西 = 用户转去改它了，退出
   const drawAccess = useMechanismAccess()
-  const drawing = useMechanismDrawStore((s) => s.active) && (drawAccess === 'early' || drawAccess === 'open')
+  const drawing = useMechanismDrawStore((s) => s.active) && drawAccess !== 'hidden'
   const { panel, element, axes } = drawing ? NO_TARGET : target
   const caps = useAiStore((s) => s.caps)
   // 草稿绑定「项目 × 面板文件」，右栏切页签 / 刷新之后还在（ADR 0132；落盘只是缓存）
@@ -537,6 +538,10 @@ function AssistantPanelBody() {
   useEffect(() => {
     if (vref) inputRef.current?.focus()
   }, [vref?.item.key]) // eslint-disable-line react-hooks/exhaustive-deps
+  // 点了「绘制机理图」：光标直接进输入框，接着写主题
+  useEffect(() => {
+    if (drawing) inputRef.current?.focus()
+  }, [drawing])
   // 贴底跟随（ChatGPT / Claude 的约定）：只在用户本来就看着底部时才跟着新内容滚（判据在下面的
   // syncStick）。pin 是唯一的「滚到底」出口——**盯的是内容尺寸，不只是 store**（2026-09-16，学 beUI
   // MessageScroller）：底边会长的来源有三个——新 delta（store）、过程 Reveal 展开（内容长高 180 ms）、
@@ -1248,11 +1253,8 @@ function AssistantPanelBody() {
     <div className="flex min-h-0 flex-1 flex-col">
       <ChangePlanDialog />
       {/* 面板顶部只剩历史：作用目标挪到了输入框上方的上下文带（§6.5） */}
-      <div className="flex shrink-0 items-center px-3 pb-1">
-        <DrawEntry drawing={drawing} access={drawAccess} />
-        <div className="ml-auto flex">
-          <TaskHistoryPopover />
-        </div>
+      <div className="flex shrink-0 items-center justify-end px-3 pb-1">
+        <TaskHistoryPopover />
       </div>
 
       <div ref={stageRef} className="relative min-h-0 flex-1">
@@ -1655,7 +1657,8 @@ function AssistantPanelBody() {
               // 弹性边挂着时（只在拖拽 / 回弹那一两秒）：底、投影、模糊与接收态都让给那层 SVG 画；停下就回到上面这套
               elastic.active && 'bg-transparent shadow-none backdrop-blur-none',
               // 能从数据出图时输入框总是可用（没有改图用的 AI 也能 `@` 数据文件来出新图；改图的话发不出去，发送钮照旧禁用）
-              !dataEntry && ((!panel && !vmode && !cmode) || noAgent) && 'opacity-40',
+              // 有「绘制机理图」图标时也不整块变淡：没选图时它就是能点的那一样
+              !dataEntry && ((!panel && !vmode && !cmode && drawAccess === 'hidden') || noAgent) && 'opacity-40',
             )}
           >
             {elastic.layer}
@@ -1773,6 +1776,7 @@ function AssistantPanelBody() {
                 title={attachOff ? (noAgent ? ai('panel.attachOffNoAgent') : panel ? ai('panel.attachOffFull', { max: ATTACH_MAX }) : ai('panel.attachOffNoTarget')) : undefined}
                 onFiles={panel ? addRefFiles : addLooseFiles}
               />
+              <DrawButton drawing={drawing} access={drawAccess} />
               <AgentPills panel={panel} modelOnly={cmode || vmode} element={element} axes={axes} scope={scope} scopes={scopes} />
             </div>
             <div className="relative flex items-center self-end [grid-area:end]">

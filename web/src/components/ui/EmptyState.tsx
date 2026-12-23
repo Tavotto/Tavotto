@@ -20,7 +20,6 @@ export function EmptyState({
   action,
   actionAlt,
   secondary,
-  secondaryAlt,
   ...rest
 }: {
   art: SketchName
@@ -39,8 +38,6 @@ export function EmptyState({
   actionAlt?: { label: string; onClick: () => void }
   /** 次级入口，画成文字链接而不是第二颗按钮：一屏只有一个主要行动 */
   secondary?: { label: string; onClick: () => void }
-  /** 与次级链接同一行、排在它前面的另一条链接：只给画布空态的「绘制机理图」 */
-  secondaryAlt?: { label: string; onClick: () => void }
 } & Record<`data-${string}`, string | number | boolean | undefined>) {
   const ref = useRef<HTMLDivElement>(null)
   const padTop = useDrawerAnchor(ref)
@@ -78,23 +75,14 @@ export function EmptyState({
           </Button>
         </div>
       )}
-      {(secondary || secondaryAlt) && (
-        <div className="mt-0.5 flex items-center gap-4">
-          {[secondaryAlt, secondary].map(
-            (link, i) =>
-              link && (
-                <button
-                  key={i}
-                  type="button"
-                  data-empty-alt-link={i === 0 || undefined}
-                  onClick={link.onClick}
-                  className="rounded-sm text-sm text-ink-3 underline-offset-2 outline-none hover:text-ink-2 hover:underline focus-visible:focus-ring"
-                >
-                  {link.label}
-                </button>
-              ),
-          )}
-        </div>
+      {secondary && (
+        <button
+          type="button"
+          onClick={secondary.onClick}
+          className="mt-0.5 rounded-sm text-sm text-ink-3 underline-offset-2 outline-none hover:text-ink-2 hover:underline focus-visible:focus-ring"
+        >
+          {secondary.label}
+        </button>
       )}
     </div>
   )

@@ -936,7 +936,6 @@
     "pickNote": "図をクリックすると追加されます。素材ライブラリからドラッグして追加することもできます。",
     "pickTitle": "キャンバスに図を追加",
     "exitTitle": "図内編集を終了してキャンバスに戻る（Esc）",
-    "drawDiagram": "模式図を描く",
     "tryTutorial": "サンプルプロジェクトを試す",
     "rulerUnit": "mm",
     "rulerUnitTitle": "定規の単位：ミリメートル",

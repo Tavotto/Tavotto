@@ -170,7 +170,7 @@ for (const mode of ['unsupported_sync', 'unsupported_thread'] as const) {
   })
 }
 
-test('绘制机理图：助手里点入口 → 写主题 → 方案卡 → 应用后画布上是可编辑的对象', { tag: '@feature:assistant.change-plan' }, async ({ app, page }) => {
+test('绘制机理图：点输入框里的图标 → 写主题 → 方案卡 → 应用后画布上是可编辑的对象', { tag: '@feature:assistant.change-plan' }, async ({ app, page }) => {
   const a = await start(app, 'draw')
   await page.route(/\/api\/license\/status/, (route) =>
     route.fulfill({

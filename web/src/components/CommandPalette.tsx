@@ -4,7 +4,7 @@ import { useTranslation } from 'react-i18next'
 import { create } from 'zustand'
 import { msg, t as translate } from '@/i18n'
 import { canEditPanel } from '@/lib/panelEditability'
-import { AlignHorizontalDistributeCenter, AlignVerticalDistributeCenter, Bookmark, CircleQuestionMark, ClipboardList, Download, FolderOpen, FolderPlus, Fullscreen, Group, Images, Layers, Layers2, LayoutGrid, LayoutList, Lightbulb, ListChecks, Paintbrush, Play, Plus, RefreshCw, RotateCcw, RotateCcwClock, Ruler, Scaling, Search, Shapes, SlidersHorizontal, SquareMousePointer, Tags, Type, Spline, ArrowLeftRight, Ban, Pipette, Ungroup, BookOpen } from '@/components/ui/icons'
+import { AlignHorizontalDistributeCenter, AlignVerticalDistributeCenter, Bookmark, CircleQuestionMark, ClipboardList, Download, FolderOpen, FolderPlus, Fullscreen, Group, Images, Layers, Layers2, LayoutGrid, LayoutList, Lightbulb, ListChecks, Paintbrush, Play, Plus, RefreshCw, RotateCcw, RotateCcwClock, Ruler, Scaling, Search, SlidersHorizontal, SquareMousePointer, Tags, Type, Spline, ArrowLeftRight, Ban, Pipette, Ungroup, BookOpen } from '@/components/ui/icons'
 import type { ComponentType } from 'react'
 import { ShortcutText } from '@/components/ui/Kbd'
 import { Dialog } from '@/components/ui/Dialog'
@@ -57,8 +57,6 @@ import { useDocumentStore } from '@/store/documentStore'
 import { refreshProjectNow } from '@/store/liveSync'
 import { useOnboardingStore } from '@/store/onboardingStore'
 import { useProjectReadinessStore } from '@/store/projectReadinessStore'
-import { useAiStore } from '@/store/aiStore'
-import { mechanismAccess, openMechanismDraw } from '@/store/mechanismDrawStore'
 import { useProjectPreparationStore } from '@/store/projectPreparationStore'
 import { useProjectScanStore } from '@/store/projectScanStore'
 import { useProjectStore } from '@/store/projectStore'
@@ -171,12 +169,6 @@ const COMMANDS: Command[] = [
       const { target, gapMm } = readQuickLayoutPrefs() // fixSpec 由 runQuickLayout 自己读同一份偏好
       void runQuickLayout(target, gapMm)
     },
-  },
-  // 绘制机理图：同上，没解锁不列（`openMechanismDraw` 与助手顶行、空白画布同一个入口）
-  {
-    id: 'draw-diagram',
-    available: () => ['early', 'open'].includes(mechanismAccess(useAiStore.getState().caps, useLicenseStore.getState().status)),
-    run: openMechanismDraw,
   },
   // 投稿核对（ADR 0216 §一）：同上，没解锁不列
   {
@@ -304,7 +296,6 @@ const COMMAND_ICONS: Record<string, ComponentType<{ size?: number; className?: s
   'add-text': Type,
   'sub-labels': Tags,
   'quick-layout': LayoutGrid,
-  'draw-diagram': Shapes,
   'submission-check': BookOpen,
   'select-all': ListChecks,
   group: Group,

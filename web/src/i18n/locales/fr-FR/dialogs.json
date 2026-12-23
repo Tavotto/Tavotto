@@ -812,10 +812,6 @@
         "keywords": "copier svg presse-papiers illustrator",
         "label": "Copier en SVG"
       },
-      "draw-diagram": {
-        "keywords": "dessiner schéma diagramme mécanisme organigramme diagram",
-        "label": "Dessiner un schéma"
-      },
       "submission-check": {
         "keywords": "contrôle avant soumission revue soumettre consignes",
         "label": "Contrôle avant soumission…"
