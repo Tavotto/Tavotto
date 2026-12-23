@@ -341,9 +341,10 @@ def legacy_plan(doc: dict, root: Path, settings: dict, hooks: Hooks):
                 scripts[info["script"]] = root / info["script"]
             runtime_assets.append(entry)
             continue
-        p = (root / rel_id).resolve()
+        inside = projectenv.contained_path(root, rel_id)
+        p = None if inside is None else Path(inside)
         entry = {"id": rel_id}
-        if p.is_relative_to(root.resolve()) and p.is_file():
+        if p is not None and p.is_file():
             stat = p.stat()
             entry.update(sha1=hooks.sha1_of(p), mtime=int(stat.st_mtime), bytes=stat.st_size)
             info = hooks.panel_info(rel_id.replace("\\", "/"))
