@@ -1075,6 +1075,8 @@ def _part_items(part: dict, raw: list) -> list[dict]:
             refs = {k: v for k, v in refs.items() if k not in it}  # 已写了具体值的不再引用
             it["style"] = {**refs, **(it.get("style") if isinstance(it.get("style"), dict) else {})}
         hatch = it.pop("hatch", None)
+        if part.get("count", MANY) >= MANY:
+            _snug(it)
         on = _heap_spec(it, local)
         if on:
             sits[name] = on
@@ -1251,6 +1253,9 @@ def _net(it: dict, cast: dict) -> list[dict]:
     return out
 
 
+MANY = 12  # 说好的个数到这么多，就是「一片」，不是要人去数的
+
+
 _REPEAT_KEYS = frozenset(
     ("cols", "rows", "gap_mm", "stagger", "jitter_mm", "stack", "pack", "heights", "keep", "on")
     + ("along", "count", "side_mm", "turn")
@@ -1291,6 +1296,34 @@ def _kinded(it: dict) -> dict:
 def _is_heap(it: dict) -> bool:
     rep = it.get("repeat")
     return isinstance(rep, dict) and ("stack" in rep or "pack" in rep)
+
+
+def _snug(it: dict) -> None:
+    """一粒粒随机摆、间隙又不大的一片（碎石、粉末、填料）本来就该挨着：收紧间隙，粒数补到占的范围不变。
+    没有抖动的是规则阵列（孔、柱），间隙是有意留的，不动。"""
+    rep, size = it.get("repeat"), it.get("size_mm")
+    if not isinstance(rep, dict) or it.get("kind") != "shape" or not _num(rep.get("jitter_mm")):
+        return
+    size = [size, size] if _num(size) else size
+    gap = rep.get("gap_mm")
+    gap = [gap, gap] if _num(gap) else gap
+    if not (isinstance(size, list) and len(size) == 2 and all(_num(v) and v > 0 for v in size)):
+        return
+    if not (isinstance(gap, list) and len(gap) == 2 and all(map(_num, gap))):
+        return
+    n = [rep.get("cols"), rep.get("rows")]
+    if not all(_num(v) and v >= 2 for v in n) or rep["jitter_mm"] <= 0:
+        return
+    if any(g > size[k] * 0.5 for k, g in enumerate(gap)):
+        return  # 隔得开：就是要稀疏
+    # 错开排的上下两行嵌进去一点
+    tight = [0.02 * size[0], (-0.08 if rep.get("stagger") else 0.02) * size[1]]
+    tight = [min(g, v) for g, v in zip(gap, tight)]
+    for k, key in enumerate(("cols", "rows")):
+        span = n[k] * size[k] + (n[k] - 1) * gap[k]
+        rep[key] = max(int(n[k]), round((span - size[k]) / (size[k] + tight[k])) + 1)
+    rep["gap_mm"] = [round(v, 3) for v in tight]
+    rep["jitter_mm"] = round(min(rep["jitter_mm"], 0.08 * min(size)), 3)
 
 
 def _heap_spec(it: dict, local: dict[str, str]) -> str:
@@ -2024,6 +2057,30 @@ def _crossed(
     return sum(any(_inside(z, r) for r in inner) for z in pts), math.dist(p, q)
 
 
+_BACK = {"n": "s", "s": "n", "e": "w", "w": "e"}
+
+
+def _abreast(ln: dict, links: list[dict], boxes: dict[str, list[float]]) -> float | None:
+    """同一个外壳里一来一回的两条：后一条与前一条并排，不绕到外壳外面去。→ 往旁边挪多少（mm）；不是这种情形回 None。"""
+    pair = ln["from"], ln["to"]
+    if ln["blocks"] or not any(
+        (o["to"], o["from"]) == pair and not o["blocks"] for o in links[: links.index(ln)]
+    ):
+        return None
+    a, b = boxes[pair[0]], boxes[pair[1]]
+    s, t = _sides(a, b)
+    if _BACK.get(s) != t or _touching(a, b):
+        return None
+    k = 1 if s in "ew" else 0  # 并排的方向
+    lap = min(a[k] + a[k + 2], b[k] + b[k + 2]) - max(a[k], b[k])
+    if abs(_centre(a)[k] - _centre(b)[k]) > 1.0 or lap < 6.0:
+        return None
+    others = [v for n, v in boxes.items() if n not in pair]
+    if not any(_gap(a, r) <= 0 and _gap(r, b) <= 0 for r in others):
+        return None  # 各自独立的两样东西，不在同一个外壳里
+    return round(lap * 0.38, 3)
+
+
 def _route(a: list[float], b: list[float], others: list[list[float]]) -> tuple[str, str]:
     """两端各接哪一侧：先按相对位置取；那样会穿过别的部件时，换成穿得最少、最短的一对。"""
     best = _sides(a, b)
@@ -2494,6 +2551,9 @@ def build(
         else:
             rest = [v for k, v in boxes.items() if k not in (ln["from"], ln["to"])] + titles
             bend = None
+            aside = _abreast(ln, plan["links"], boxes)
+            if aside is not None:
+                ln = {k: v for k, v in ln.items() if k != "route"}
             if ln.get("route") == "elbow":
                 bend = _elbow(boxes[ln["from"]], boxes[ln["to"]], rest)
                 if bend is None:
@@ -2501,7 +2561,13 @@ def build(
             s, t = bend[1:] if bend else _route(boxes[ln["from"]], boxes[ln["to"]], rest)
             lean = 0.25
             here = boxes[ln["from"]], boxes[ln["to"]]
-            blocked = "route" not in ln and _crossed(here[0], s, here[1], t, rest)[0] > 1
+            if aside is not None:
+                s, t = _sides(*here)
+            blocked = (
+                aside is None
+                and "route" not in ln
+                and _crossed(here[0], s, here[1], t, rest)[0] > 1
+            )
             if blocked and not _touching(*here) and not _nested(*here) and not _nested(*here[::-1]):
                 between = any(_touching(here[0], r) and _touching(r, here[1]) for r in rest)
                 if not between:
@@ -2517,7 +2583,9 @@ def build(
                     ends.append({**_on(part, "center"), "offset_mm": off})
             for part, side in () if ends else ((ln["from"], s), (ln["to"], t)):
                 spot = _on(part, side)
-                if off := _port(drawn.get(part) or [], side):
+                if aside is not None:
+                    spot["offset_mm"] = [0.0, aside] if side in "ew" else [aside, 0.0]
+                elif off := _port(drawn.get(part) or [], side):
                     spot["offset_mm"] = off
                 ends.append(spot)
             crossing = "offset_mm" in ends[0] and ends[0]["anchor"]["item"]["point"] == "center"
@@ -2881,7 +2949,8 @@ def problems(plan: dict, drawn: dict[str, list], kept: list[dict], res: dict) ->
             out.append({"kind": "part", "item": p["name"], "why": "没有画成，现在是一个简单形状"})
         elif "count" in p and "array" not in p:
             n = _count(drawn[p["name"]])
-            if n is not None and abs(n - p["count"]) > max(1, p["count"] * 0.3):
+            more = n is not None and n > p["count"] >= MANY  # 补满了的一片，多几粒不算错
+            if n is not None and not more and abs(n - p["count"]) > max(1, p["count"] * 0.3):
                 out.append(
                     {
                         "kind": "count",

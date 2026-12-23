@@ -1561,3 +1561,54 @@ def test_a_name_that_could_belong_to_the_shell_points_at_the_core():
     core = next(it for it in made["ops"][0]["items"] if it["name"] == "芯·label")
     inside = core["at"].get("offset_mm", [0, 0])[1]
     assert "芯·label·lead" in names or abs(inside) < 2
+
+
+def test_there_and_back_inside_one_shell_run_side_by_side():
+    raw = {
+        "size_mm": [170, 80],
+        "parts": [
+            {"name": "壳", "box": [10, 20, 150, 30]},
+            {"name": "热端", "box": [14, 22, 40, 26]},
+            {"name": "冷端", "box": [110, 22, 40, 26]},
+        ],
+        "links": [
+            {"from": "热端", "to": "冷端", "meaning": "flow", "label": "Vapor"},
+            {"from": "冷端", "to": "热端", "meaning": "flow", "label": "Liquid", "route": "curve"},
+        ],
+    }
+    plan = dp.check_plan(raw, PAGE)
+    made = dp.assemble(plan, _all_drawn(plan), _bench())
+    runs = [it for it in made["ops"][0]["items"] if "→" in it["name"] and it["kind"] != "text"]
+    assert [it["kind"] for it in runs] == ["arrow", "arrow"]
+    assert runs[1]["from"]["offset_mm"][1] == runs[1]["to"]["offset_mm"][1] > 5
+    raw["parts"].pop(0)  # 不在同一个外壳里：照它说的画弯的
+    plan = dp.check_plan(raw, PAGE)
+    made = dp.assemble(plan, _all_drawn(plan), _bench())
+    assert "connector" in {it["kind"] for it in made["ops"][0]["items"]}
+
+
+def test_loose_random_grains_are_closed_up_but_regular_arrays_are_not():
+    def rep(**k):
+        it = {"kind": "shape", "size_mm": [4.0, 4.0]}
+        it["repeat"] = {"cols": 8, "rows": 3, "gap_mm": [1.2, 1.6], "stagger": True, **k}
+        dp._snug(it)
+        return it["repeat"]
+
+    got = rep(jitter_mm=0.4)
+    assert got["cols"] > 8 and got["rows"] > 3 and got["gap_mm"][0] < 0.1
+    assert 0.9 < (got["cols"] * 4.08) / (8 * 4 + 7 * 1.2) < 1.1  # 占的范围不变
+    assert rep()["cols"] == 8 and rep(jitter_mm=0.4, gap_mm=[6, 6])["cols"] == 8
+
+
+def test_a_bed_said_to_have_many_grains_is_filled_but_a_few_stay_as_counted():
+    def drawn(count):
+        plan = _scene([{"name": "床", "box": [20, 20, 40, 14], "count": count}])
+        it = {"kind": "shape", "shape": "polygon", "sides": 5, "at": [40, 27]}
+        it["size_mm"] = [4.0, 4.0]
+        it["repeat"] = {"cols": 8, "rows": 2, "gap_mm": 1.5, "stagger": True, "jitter_mm": 0.3}
+        full, _bad = dp.check_block({"parts": {"床": [it]}}, plan, ["床"], _bench())
+        found = dp.problems(plan, full, [], {"changed": [], "objects": []})
+        return full["床"][0]["repeat"]["cols"], [f for f in found if f["kind"] == "count"]
+
+    assert drawn(16)[0] > 8 and drawn(16)[1] == []
+    assert drawn(6)[0] == 8
