@@ -3297,7 +3297,45 @@ def error_match(name: str, others: list[str]) -> tuple[str | None, list[str]]:
                     word_kind = word_kind or _ERROR_WORDS[t]
     if not partners:
         partners = _cjk_partners(name, others)
+    if kind is None and not partners:
+        kind, partners = _layer_error(name, others)
     return (kind or word_kind), partners
+
+
+#: 分层表头里同一组下「这是统计附带的数」的最后一层：样本量、P 值（不是测量值）
+_LAYER_STATS = frozenset({"n", "count", "p", "pvalue", "pval", "padj", "qvalue"})
+
+
+def layer_of(name: str) -> tuple[str, str] | None:
+    """分层表头拼出的列名 → `(前几层, 最后一层)`；没有分层 = None。"""
+    head, sep, leaf = name.rpartition(LAYER_SEP)
+    return (head, leaf.strip()) if sep and head and leaf.strip() else None
+
+
+def layer_stat_leaf(leaf: str) -> bool:
+    """最后一层是不是样本量 / P 值（`n`、`p-value`…）。"""
+    return re.sub(r"[\s_.\-]+", "", leaf.lower()) in _LAYER_STATS
+
+
+def _layer_error(name: str, others: list[str]) -> tuple[str | None, list[str]]:
+    """分层表头里最后一层**整个就是**误差词的列（「0-II · SE」）→ `(种类, 同一组里可能被它修饰的列)`；不是 = `(None, [])`。
+    `sem` / `se` / `std` / `ci` 有别的意思（扫描电镜、标准品），同一组里另有样本量 / P 值列才算；写成 `Se` 的是硒，不算。
+    搭档可能不止一个（「Class B」与「Plants」），由调用方看取值再定（`ai_data_recipe._owners`）。"""
+    here = layer_of(name)
+    if here is None:
+        return None, []
+    head, leaf = here
+    words = _name_tokens(leaf)
+    if leaf == "Se" or len(words) != 1 or words[0] not in _ERROR_WORDS:
+        return None, []
+    mates = [(o, at[1]) for o in others if (at := layer_of(o)) is not None and at[0] == head]
+    if words[0] not in _ERROR_ALONE and not any(layer_stat_leaf(x) for _o, x in mates):
+        return None, []
+    return _ERROR_WORDS[words[0]], [
+        o
+        for o, x in mates
+        if not layer_stat_leaf(x) and not (len(t := _name_tokens(x)) == 1 and t[0] in _ERROR_WORDS)
+    ]
 
 
 #: 列名末尾括号里的**单位 / 缩写**（`(kPa)`、`（%）`、`[mg/L]`、`(SD)`）：括号内没有汉字。它不是测量量的名字——

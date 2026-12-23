@@ -26,6 +26,7 @@ from tavotto.engine import (
     ai_data_model as model,
     ai_data_propose as P,
     ai_data_recipe as R,
+    ai_data_roles as roles,
     ai_data_template as tpl,
 )
 from tavotto.engine.agent_runner import wires
@@ -995,3 +996,60 @@ def test_the_measure_stays_pickable_as_x_and_tables_without_a_name_column_are_un
     ]
     top = first(candidates(tmp_path / "b", phys, picks={"y": "unsure"}))
     assert (top.code, top.recipe.x, top.recipe.err) == ("line_err", "temp", "rate_sd")
+
+
+# =========================================================================== 分层表头：每组「测量值、n、计数、SE、P 值」
+STATS_ROWS = [
+    ["Genotype"]
+    + [f"{g} · {c}" for g in ("0-II", "2-II") for c in ("Class B", "n", "Plants", "SE", "p-value")],
+    ["Col", 26.64, 289, 3, 1.1, 0.5, 9.25, 248, 3, 1.79, 0.4],
+    ["Ws.4", 28.22, 124, 2, 1.3, 0.2, 20.89, 137, 2, 2.75, 0.1],
+    ["lue1", 42.07, 202, 3, 6.21, 0.01, 36.89, 142, 3, 5.06, 0.02],
+    ["mad5", 32.76, 177, 2, 2.64, 0.17, 26.82, 97, 2, 6.36, 0.03],
+]
+
+
+def test_a_layered_se_column_is_an_error_column_only_with_statistics_beside_it():
+    mates = ["0-II · Class B", "0-II · n", "0-II · Plants", "0-III · Class B"]
+    assert adf.error_match("0-II · SE", mates) == ("sem", ["0-II · Class B", "0-II · Plants"])
+    # 硒、扫描电镜、标准品：同组没有样本量 / P 值，或写成 `Se`，都不算
+    assert adf.error_kind("Site 1 · Se", ["Site 1 · Fe", "Site 1 · n"]) is None
+    assert adf.error_kind("Site 1 · SE", ["Site 1 · FE", "Site 1 · CU"]) is None
+    assert adf.error_kind("A · SEM", ["A · TEM"]) is None
+    assert adf.error_kind("A · SEM depth", ["A · n", "A · mean"]) is None
+    assert adf.error_kind("A · SD", ["A · yield"]) == "sd"  # `sd` 单独写就够
+
+
+def test_layered_statistics_are_never_the_y_axis_and_the_error_is_drawn(tmp_path):
+    s = R.error_owners(read(tmp_path, STATS_ROWS)[2].summary)
+    assert s == {"0-II · SE": "0-II · Class B", "2-II · SE": "2-II · Class B"}
+    res = candidates(tmp_path, STATS_ROWS, picks={"y": "unsure"})
+    top = res.items[0]
+    assert (top.code, top.recipe.y, top.recipe.err) == (
+        "points_err",
+        ("2-II · Class B",),
+        "2-II · SE",
+    )
+    # 用户自己点了那一列：照他点的画
+    named = candidates(tmp_path, STATS_ROWS, picks={"y": "2-II · n", "x": "unsure"})
+    assert named.items[0].recipe.y == ("2-II · n",)
+
+
+def test_two_possible_measurements_in_a_group_are_not_paired(tmp_path):
+    rows = [["g", "A · width", "A · height", "A · n", "A · SE"]] + [
+        [k, 1.5 + i, 2.5 + i, 5 + i, 0.1] for i, k in enumerate("abcd")
+    ]
+    assert R.error_owners(read(tmp_path, rows)[2].summary) == {"A · SE": None}
+
+
+def test_model_picks_of_means_with_their_own_errors_are_not_stacked(tmp_path):
+    """几列均值各有误差列时，模型点名「这几列当纵轴、没有横轴」不采纳：摊开当分组会丢掉误差线（公开考卷 PX-10）。"""
+    rows = [["stage", "w · mean", "w · std", "h · mean", "h · std"]] + [
+        [k, 23.3 + i, 3.4, 5.3 + i, 1.2] for i, k in enumerate(("0-I", "0-II", "0-III", "1-I"))
+    ]
+    pick = {"y": ["w · mean", "h · mean"]}
+    entry = read(tmp_path, rows)[2]
+    assert roles._multi_y_without_x(entry, None, {"x": "none", "group": "none"}, "y", pick)
+    plain = [[c for j, c in enumerate(r) if j not in (2, 4)] for r in rows]
+    entry = read(tmp_path / "plain", plain)[2]
+    assert not roles._multi_y_without_x(entry, None, {"x": "none", "group": "none"}, "y", pick)

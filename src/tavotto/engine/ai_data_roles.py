@@ -717,6 +717,9 @@ def _multi_y_without_x(
         trial["x"] = valid.get("x", "unsure")
     res = recipe_mod.resolve_roles(entry, hint, trial)
     if isinstance(res, recipe_mod.Roles) and res.stack:
+        s = entry.summary
+        if s is not None and all(recipe_mod.paired_error(s, c) for c in valid["y"]):
+            return True  # 每列都是配着误差列的均值，不是可以摊开当分组的原始值：摊开会丢掉误差线
         return _stack_contradicts(roles or {}, valid["y"])
     return not (isinstance(res, recipe_mod.Roles) and res.x_ord is not None)
 

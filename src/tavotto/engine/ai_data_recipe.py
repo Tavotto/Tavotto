@@ -4344,6 +4344,26 @@ def error_columns(s: adf.DataSummary) -> dict[str, str]:
     return out
 
 
+def _layer_companions(s: adf.DataSummary) -> list[str]:
+    """分层表头里与误差列同组、只是附带统计的数值列：样本量、P 值；误差列配上了测量列时，同组其余的（计数）列也算。"""
+    errs = error_columns(s)
+    groups = {e: at[0] for e in errs if (at := adf.layer_of(e)) is not None}
+    if not groups:
+        return []
+    owners = _owners(s, set(s.id_like))
+    owned = {head: owners[e] for e, head in groups.items() if owners[e] is not None}
+    out = []
+    for c in s.columns:
+        at = adf.layer_of(c)
+        if at is None or c in errs or at[0] not in groups.values():
+            continue
+        if not numeric_like(s.per_column[c]) or c in owners.values():
+            continue
+        if adf.layer_stat_leaf(at[1]) or (at[0] in owned and c in s.numcat):
+            out.append(c)
+    return out
+
+
 def _owners(s: adf.DataSummary, skip: set[str]) -> dict[str, str | None]:
     """每个误差列 → 它修饰的测量列（认不准 = None）；测量列池 = 数值列去掉 `skip`。名字规则是 `adf.error_match`（与 `error_kind` 同一份）。"""
     errs = error_columns(s)
@@ -4351,6 +4371,9 @@ def _owners(s: adf.DataSummary, skip: set[str]) -> dict[str, str | None]:
     out: dict[str, str | None] = {}
     for e in errs:
         _kind, partners = adf.error_match(e, [o for o in s.columns if o != e])
+        if len(partners) > 1 and adf.layer_of(e) is not None:
+            # 同一组里还有计数列（「Class B、n、Plants、SE」）：去掉整数编码的列（`numcat`）后恰好剩一列，它就是测量值；否则照旧不猜
+            partners = [p for p in partners if p not in s.numcat] or partners
         if partners:
             out[e] = partners[0] if len(partners) == 1 and partners[0] in measures else None
         elif adf._cjk_error_core(e):
@@ -4369,19 +4392,21 @@ def _owners(s: adf.DataSummary, skip: set[str]) -> dict[str, str | None]:
 def sample_size_columns(s: adf.DataSummary) -> list[str]:
     """样本量列：名字恰好是 `n` / `count`（不分大小写）的数值列，**且表里有一个误差列明确配着另一列**（把它们也算进测量列池再配对）——已汇总的表
     `group, mean, sd, n` 里的 `n` 是每个均值背后的样本数，不是测量值也不是横轴。`n` / `count` 自己就是某个误差列的配对对象（`group, count, sd`）、
-    或配对有歧义（`group, value, sd, n`、`time, count, sd`）时它仍是普通数值列，规则不动它。"""
+    或配对有歧义（`group, value, sd, n`、`time, count, sd`）时它仍是普通数值列，规则不动它。分层表头里与误差列同组的样本量 / P 值 / 计数列
+    （`_layer_companions`）也在内。"""
+    layered = _layer_companions(s)
     cands = [
         c
         for c in s.columns
         if c.strip().lower() in SAMPLE_SIZE_NAMES and numeric_like(s.per_column[c])
     ]
     if not cands or not error_columns(s):
-        return []
+        return layered
     owners = _owners(s, set(s.id_like))
     if not any(o is not None and o not in cands for o in owners.values()):
-        return []
+        return layered
     taken = {o for o in owners.values() if o is not None}
-    return [c for c in cands if c not in taken]
+    return layered + [c for c in cands if c not in taken]
 
 
 def error_owners(s: adf.DataSummary, axes: tuple[str, ...] = ()) -> dict[str, str | None]:
