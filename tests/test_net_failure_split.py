@@ -6,6 +6,7 @@
 from __future__ import annotations
 
 import subprocess
+from types import SimpleNamespace
 
 import pytest
 
@@ -145,11 +146,14 @@ def test_lookup_does_not_retry_on_not_found_or_parse_failure(env, monkeypatch):
 
 
 def test_lookup_mirror_budget_is_bounded_by_the_total(env, monkeypatch):
-    ticks = iter([0.0, 13.5, 13.5, 13.5, 13.5])
-    monkeypatch.setattr(deprepair.time, "monotonic", lambda: next(ticks, 13.5))
     calls = _lookup_script(monkeypatch, [(1, "", True), (0, FOUND, False)])
-    with pytest.raises(deprepair.RepairError):
+    # 只替换查包模块的时钟。以第一次查找为分界，后台线程或额外读钟不消耗时间。
+    monkeypatch.setattr(
+        deprepair, "time", SimpleNamespace(monotonic=lambda: 13.5 if calls else 0.0)
+    )
+    with pytest.raises(deprepair.RepairError) as err:
         deprepair.lookup_package(env, "lmfit")
+    assert err.value.code == deprepair.ERROR_LOOKUP_TIMEOUT
     assert len(calls) == 1, "总预算只剩不到 1 s：不起镜像那次"
 
 
@@ -190,7 +194,7 @@ def test_lookup_honours_a_source_configured_only_for_the_index_command(env, monk
 
 def test_lookup_source_probe_cannot_blow_the_total_budget(env, monkeypatch):
     clock = [0.0]
-    monkeypatch.setattr(deprepair.time, "monotonic", lambda: clock[0])
+    monkeypatch.setattr(deprepair, "time", SimpleNamespace(monotonic=lambda: clock[0]))
     calls: list = []
 
     def _fake_lookup(argv, timeout=None):

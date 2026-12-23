@@ -155,7 +155,7 @@ export function createProjectFileCoordinator(ports: Ports) {
     }
   }
 
-  function accepted(write: BindingWrite, result?: ProjectFileResult): boolean {
+  function accepted(write: BindingWrite, result?: ProjectFileResult, publish = true): boolean {
     if (!current(write.session)) return false
     if (editor.support(write.session.address) === 'unsupported') return false
     if (!result || result.state === 'unavailable' || result.state === 'unconfirmed') {
@@ -163,7 +163,7 @@ export function createProjectFileCoordinator(ports: Ports) {
       return false
     }
     if (!editor.accepted(write.capture, result)) return false
-    if (result.state === 'accepted' || result.state === 'bound') apply(write.session, result)
+    if (publish && (result.state === 'accepted' || result.state === 'bound')) apply(write.session, result)
     if (result.state === 'bound' && pending.get(write.session)?.ticket.sequence === result.binding?.sequence) {
       pending.delete(write.session)
       confirmations.delete(write.session)

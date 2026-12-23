@@ -17,6 +17,7 @@ import {
   type PanelObject,
   type PanelOverride,
 } from '@/types/document'
+import { textAnchorPoint } from '@/lib/dataAnchor'
 import { effectiveOverride, isEffectiveOverrideAt } from '@/lib/effectiveOverride'
 import { chartFrameBaseline } from '@/lib/chartFrameAuthority'
 import { canvasPanelCrop, contentToPageVec, panelContentLayout, panelContentTransform } from '@/lib/panelTransform'
@@ -391,6 +392,7 @@ export function anchorOf(panel: PanelObject, el: ManifestElement): [number, numb
   if (!el.anchor || !el.drag_prop) return null
   const ov = effectiveOverride(panel.overrides, el.gid, el.drag_prop)
   if (ov && Array.isArray(ov.value)) {
+    if (el.drag_prop === 'pos_data') return textAnchorPoint(el.data_coordinates, ov.value, 'display') ?? el.anchor
     const v = ov.value as number[]
     return [v[0], v[1]]
   }
@@ -673,6 +675,7 @@ export const GEOMETRY_WRITE_PROPS: ReadonlySet<string> = new Set([
   'position',
   'size_mm',
   'size_frac',
+  'pos_data',
   ...FRAC_ANCHORED_PROPS,
 ])
 

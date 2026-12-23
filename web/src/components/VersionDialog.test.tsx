@@ -845,7 +845,7 @@ describe('按天分组、类型标记、只看命名', () => {
       meta({ id: 'y', ts: NOW - DAY }),
       meta({ id: 'a', ts: NOW - 2000 }),
       meta({ id: 'n', ts: NOW - 1000, kind: 'named', named: true, auto: false, name: '投稿前' }),
-    ])
+    ], undefined, false)
     // 「命名」是一颗开关（beta 0.19.3b3 起与范围并成一行）
     await act(async () => $<HTMLButtonElement>('[data-timeline-filter="all"]')!.click())
     expect([...document.querySelectorAll('[data-timeline-node]')].map((n) => n.getAttribute('data-timeline-node'))).toEqual(['n'])
@@ -867,7 +867,7 @@ describe('按天分组、类型标记、只看命名', () => {
 /* ------------------------------ 命名 -------------------------------------- */
 
 describe('命名与改名', () => {
-  it('抽屉刚打开：只有「给现在存个名字…」按钮，没有一直开着的输入框；点开才展开，并带说明', async () => {
+  it('抽屉刚打开：只有「给现在存个名字…」按钮，没有一直开着的输入框；点开才展开，说明在悬停里', async () => {
     await mount([meta()], undefined, false)
     expect($('[data-timeline-name-input]')).toBeNull()
     const open = $<HTMLButtonElement>('[data-timeline-name-open]')!
@@ -879,7 +879,8 @@ describe('命名与改名', () => {
     })
     expect($('[data-timeline-name-open]')).toBeNull()
     expect(document.activeElement).toBe($('[data-timeline-name-input]'))
-    expect(document.querySelector('[data-timeline-panel]')?.textContent).toContain('不会被自动清理')
+    expect($('[data-timeline-name-input]')?.getAttribute('title')).toContain('不会被自动清理')
+    expect(document.querySelector('[data-timeline-panel]')?.textContent).not.toContain('不会被自动清理')
   })
 
   it('Esc 只收起命名输入、不关抽屉', async () => {
@@ -1992,11 +1993,26 @@ describe('预览取正文失败：下一次预览把这句话作废（Codex #679
     const item = [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find(
       (m) => m.textContent === '复制节点',
     )!
-    await act(async () => item.click())
-    await flush()
-    await openModal('a')
-    await flush()
-    expect($('[data-timeline-error-kind="action"]')?.textContent).toContain('复制失败了')
+    // 菜单已经卸载，焦点归还还在排队。立即打开卡片后再交付这次归还。
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    try {
+      await act(async () => item.click())
+      await flush()
+      expect($('[data-timeline-error-kind="action"]')?.textContent).toContain('复制失败了')
+      await act(async () => node('a').querySelector<HTMLButtonElement>('[data-timeline-row]')!.click())
+      await flush()
+      const enlarge = $<HTMLButtonElement>('[data-timeline-card-enlarge]')
+      expect(enlarge).toBeTruthy()
+      expect(document.activeElement?.closest('[role="dialog"]')?.contains(enlarge)).toBe(true)
+      await act(async () => vi.advanceTimersByTimeAsync(0))
+      expect($('[data-timeline-card-enlarge]')).toBe(enlarge)
+      await act(async () => enlarge!.click())
+      await flush()
+      expect(useTimelineStore.getState().preview?.meta.id).toBe('a')
+      expect($('[data-timeline-error-kind="action"]')?.textContent).toContain('复制失败了')
+    } finally {
+      vi.useRealTimers()
+    }
   })
 })
 

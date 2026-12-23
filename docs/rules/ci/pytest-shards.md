@@ -52,9 +52,14 @@ order: 50
   **2026-11-24 按同一口径重算**（10 个合并组，旧表 687 个文件、当时 973 个，286 个走默认权重）：留一法模拟最慢片
   pytest 时间 backend-fast 6 片 p50 53→49、最坏 68→55 分钟；Windows 8 片 p50 58→51 分钟。同时 `weights_from_junit`
   认收集阶段条目（整模块 importorskip，junit 里 `classname=""`、模块在 `name`），否则 3.10 的 junit 喂不进来。
-  **2026-11-24 起 `backend-fast` 是 12 片**（`--shard=K/12`）：普通 PR 不跑 backend-platforms，PR 的 CI 墙钟就是这条腿；
+  **2026-11-24 `backend-fast` 由 6 片调到 12 片**：普通 PR 不跑 backend-platforms，PR 的 CI 墙钟就是这条腿；
   6 片实测 41–58 分钟 / 片（准备约 10 分钟）。同一权重表留一法模拟最慢片 pytest 时间 p50 49→27、最坏 55→28 分钟。
   合并组里仍被 backend-platforms 的 Windows 腿盖住，按系统拆片数另开 PR。
+  **2026-12-20 `backend-fast` 改为每个 Python 版本 15 片**（`--shard=K/15`）。#3156 的 run 50614791337 有 2 片
+  触及 50 分钟。补齐 21 个慢文件的权重后，run 50622924529 仍有 4 片超时，已经跑完各自的 77% 至 99%。
+  将这两轮与 50607583665 的逐文件耗时按现有权重重新分配。缺测文件优先取同版本其他轮次的中位数，
+  其次取其他 Linux 版本的中位数。超时片按至少 50 分钟等比摊回，仍可能低估。模拟 14、15、16 片的
+  最慢片分别约 41、39、37 分钟。选 15 片，保留 50 分钟会话上限和逐片覆盖检查，Windows 与 macOS 片数不变。
   **2026-11-24 起 `backend-platforms` 片数按系统分**：Windows 16、macOS 8，matrix 改成 `include`（每格 `{ os, shard, of }`，
   命令 `--shard=${{ matrix.shard }}/${{ matrix.of }}`，显示名用 `name:` 保持 `backend-platforms (<os>, <片号>)`）。Windows 8 片每片
   47–55 分钟、是合并组最长腿，留一法模拟 16 片最慢片 pytest p50 51→28 分钟；macOS 不加：每个合并组已占 11 个 macOS job、

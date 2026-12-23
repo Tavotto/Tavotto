@@ -22,6 +22,7 @@ from typing import NamedTuple, Protocol
 import matplotlib as mpl
 import matplotlib.ticker as mticker
 from matplotlib.axes import Axes
+from matplotlib.text import Text
 from matplotlib.ticker import FormatStrFormatter, ScalarFormatter
 
 #: 刻度标签的 gid 形状（`overrides.FigState.resolve` 按需现解、`_apply_rank` 按形状归档时用）
@@ -92,8 +93,8 @@ def _ticklabels(ax: Axes, which: str, *, minor: bool = False) -> list:
 
 
 def _is_axes3d(ax) -> bool:
-    """mplot3d 的 Axes3D——与 `manifest` 同一条判据：有 `zaxis` 的就是。"""
-    return getattr(ax, "zaxis", None) is not None
+    """Only mplot3d places tick labels in projected coordinates during draw."""
+    return getattr(ax, "name", "") == "3d"
 
 
 @contextlib.contextmanager
@@ -221,6 +222,20 @@ class TickSet:
         """伪元素不进 SVG；前端命中靠 manifest bbox。"""
 
     @property
+    def projected_labels(self):
+        painted = getattr(_tick_axis(self), "_tavotto_projected_tick_boxes", None)
+        # A large interval can leave no labels. Keep the inspector for
+        # the live locator so the user can change the interval again.
+        if (
+            painted
+            and (painted[1] or painted[2])
+            and self.ax.get_visible()
+            and painted[0].get_visible()
+        ):
+            return painted
+        return None
+
+    @property
     def labels(self):
         """当前这条轴上**画着字**的刻度标签：主刻度 + 开了数字的次刻度。
 
@@ -239,6 +254,19 @@ class TickSet:
     def _first(self, getter, default):
         labs = self.labels
         return getter(labs[0]) if labs else default
+
+    def rotation(self):
+        # A projected axis paints the template itself, even with an empty
+        # locator. Text normalizes negative angles into [0, 360).
+        if getattr(_tick_axis(self), "_tavotto_projected_line", None) is not None:
+            angle = _tick_axis(self).get_major_ticks(1)[0].label1.get_rotation()
+            return angle - 360 if angle > 180 else angle
+        return self._first(Text.get_rotation, 0.0)
+
+    def font_value(self, getter):
+        # Hidden or empty locators retain their font for a later Show.
+        template = _tick_axis(self).get_major_ticks(1)[0]
+        return self._first(getter, getter(template.label1))
 
     def tick_params(self, which: str = "both", **kw) -> None:
         """`which` 默认 "both"——方向 / 颜色 / 字号那一档主次同改；长度与线宽
@@ -291,14 +319,123 @@ def _tick_axis(ts: "TickSet"):
     return getattr(ts.ax, f"{ts.which}axis")
 
 
+def _tick_font_handlers(get, set_value):
+    # Matplotlib creates additional ticks by copying the FIRST tick of the same
+    # level, independently for each side. Include those templates and any
+    # previously allocated off-screen ticks, even when the locator is empty.
+    def levels(ts):
+        axis = _tick_axis(ts)
+        return axis.majorTicks, axis.minorTicks
+
+    def snapshot(ts):
+        return tuple(tuple((get(t.label1), get(t.label2)) for t in ticks) for ticks in levels(ts))
+
+    def apply(ts, value):
+        for ticks in levels(ts):
+            for tick in ticks:
+                set_value(tick.label1, value)
+                set_value(tick.label2, value)
+
+    def restore(ts, original):
+        for ticks, saved in zip(levels(ts), original, strict=True):
+            for index, tick in enumerate(ticks):
+                left, right = saved[index] if index < len(saved) else saved[0]
+                set_value(tick.label1, left)
+                set_value(tick.label2, right)
+
+    return (snapshot, apply), restore
+
+
+_WEIGHT, _restore_weight = _tick_font_handlers(Text.get_fontweight, Text.set_fontweight)
+_STYLE, _restore_style = _tick_font_handlers(Text.get_fontstyle, Text.set_fontstyle)
+
+
+def _tick_mark_handlers(level: str):
+    """刻度线颜色。撤销要的不是界面上那一个颜色，而是整档原样：脚本可能逐条、两侧
+    各上各的色，之后新建的刻度还要照轴上的 `_major/_minor_tick_kw` 种初值。用那个
+    标量 `tick_params(color=...)` 回灌会把整档刷成一色，热态 ≠ 全量重放。"""
+
+    def state(ts):
+        axis = _tick_axis(ts)
+        if level == "major":
+            return axis.majorTicks, axis._major_tick_kw  # noqa: SLF001
+        return axis.minorTicks, axis._minor_tick_kw  # noqa: SLF001
+
+    def snapshot(ts):
+        ticks, kw = state(ts)
+        lines = tuple(
+            tuple(
+                (ln.get_color(), ln._markeredgecolor)  # noqa: SLF001 — 保住 "auto"
+                for ln in (t.tick1line, t.tick2line)
+            )
+            for t in ticks
+        )
+        return "color" in kw, kw.get("color"), lines
+
+    def apply(ts, value):
+        ts.tick_params(which=level, color=value)
+
+    def restore(ts, original):
+        had_kw, kw_color, saved = original
+        ticks, kw = state(ts)
+        if had_kw:
+            kw["color"] = kw_color
+        else:
+            kw.pop("color", None)
+        for index, tick in enumerate(ticks):
+            # 快照之后才分配的刻度照 matplotlib 的规矩从第一条抄
+            colors = saved[index] if index < len(saved) else saved[0]
+            for line, (color, edge) in zip((tick.tick1line, tick.tick2line), colors):
+                line.set_color(color)
+                line.set_markeredgecolor(edge)
+
+    return (snapshot, apply), restore
+
+
+_MARK_COLOR, _restore_mark_color = _tick_mark_handlers("major")
+_MINOR_MARK_COLOR, _restore_minor_mark_color = _tick_mark_handlers("minor")
+
+
 def _tick0(ts: "TickSet"):
+    if ts.projected_labels:
+        # Projected guides draw the template even when no label is in view.
+        return _tick_axis(ts).get_major_ticks(1)[0]
     ticks = _tick_axis(ts).get_major_ticks()
     return ticks[0] if ticks else None
 
 
 def _minor_tick0(ts: "TickSet"):
+    if ts.projected_labels or getattr(_tick_axis(ts), "_tavotto_projected_line", None) is not None:
+        return _tick_axis(ts).get_minor_ticks(1)[0]
     ticks = _tick_axis(ts).get_minor_ticks()
     return ticks[0] if ticks else None
+
+
+def tick_mark_color(ts, level):
+    ticks = getattr(_tick_axis(ts), f"get_{level}_ticks")
+    tick = ticks(1)[0]
+    line = (
+        tick.tick2line
+        if tick.tick2line.get_visible() and not tick.tick1line.get_visible()
+        else tick.tick1line
+    )
+    return line.get_markeredgecolor()
+
+
+def _tick_directions(ts):
+    axis = _tick_axis(ts)
+    major = axis.get_major_ticks(1)[0].get_tickdir()
+    minor = axis.get_minor_ticks(1)[0].get_tickdir()
+    return major if major == minor else (major, minor)
+
+
+def _set_tick_directions(ts, value):
+    if isinstance(value, tuple):
+        major, minor = value
+        ts.tick_params(which="major", direction=major)
+        ts.tick_params(which="minor", direction=minor)
+    else:
+        ts.tick_params(direction=value)
 
 
 def _minor_tick_prop(ts: "TickSet", key: str, rc: str, default: float) -> float:
@@ -564,13 +701,19 @@ def _axis_of(ax: Axes, which: str):
     return getattr(ax, f"{which}axis")
 
 
+def _initial_tick_cfg(axis):
+    # A projected scale can carry explicit intervals in the chart itself,
+    # including saved charts that predate inspector overrides for this axis.
+    return {**dict.fromkeys(_TICK_MODEL_PROPS), **getattr(axis, "_tavotto_tick_defaults", {})}
+
+
 def tick_cfg(ax: Axes, which: str) -> dict:
     """取（必要时新建）一条轴的刻度模型缓存。`instrument` 会在 build 之后
     对每条轴调用一次，保证 `orig_*` 采的是**脚本原样**而不是改到一半的状态。"""
     axis = _axis_of(ax, which)
     cfg = getattr(axis, "_mm_tick_cfg", None)
     if cfg is None:
-        cfg = {k: None for k in _TICK_MODEL_PROPS}
+        cfg = _initial_tick_cfg(axis)
         axis._mm_tick_cfg = cfg  # noqa: SLF001
         invalidate_tick_cfg(ax, which)
     return cfg
@@ -581,7 +724,7 @@ def invalidate_tick_cfg(ax: Axes, which: str) -> None:
     axis = _axis_of(ax, which)
     cfg = getattr(axis, "_mm_tick_cfg", None)
     if cfg is None:
-        cfg = {k: None for k in _TICK_MODEL_PROPS}
+        cfg = _initial_tick_cfg(axis)
         axis._mm_tick_cfg = cfg  # noqa: SLF001
     cfg["orig_major_locator"] = axis.get_major_locator()
     cfg["orig_major_formatter"] = axis.get_major_formatter()
@@ -631,6 +774,11 @@ def set_axis_scale(ax: Axes, which: str, value: str) -> None:
         axis_scale_original(member, which)
     getattr(ax, f"set_{which}scale")(value)
     for member in siblings:
+        axis = _axis_of(member, which)
+        # set_scale clears the locators and formatters. Rebuild a chart's
+        # declared scale defaults before capturing them for later tick edits.
+        if defaults := getattr(axis, "_tavotto_scale_defaults", None):
+            defaults(axis)
         invalidate_tick_cfg(member, which)
 
 
@@ -661,6 +809,9 @@ def _minor_auto_locator(axis):
     列表），所以 log / symlog / logit 各用它们自己的那一款——列一个点不出
     刻度的选项，等于给了个坏掉的开关。
     """
+    source_locator = getattr(axis.get_major_locator(), "_tavotto_minor_locator", None)
+    if source_locator is not None:
+        return source_locator()
     name = axis.get_scale()
     if name == "log":
         base = getattr(getattr(axis, "_scale", None), "base", 10)
@@ -674,7 +825,8 @@ def _minor_auto_locator(axis):
 
 def _major_locs(axis) -> list[float]:
     try:
-        return [float(v) for v in axis.get_majorticklocs()]
+        source = getattr(axis.get_major_locator(), "_tavotto_tick_values", axis.get_majorticklocs)
+        return [float(v) for v in source()]
     except Exception:  # noqa: BLE001 — 取不到就当没有
         return []
 
@@ -719,7 +871,8 @@ def _step_of(axis, locs: list[float]) -> float:
 
 def _guess_step(axis) -> float:
     """**当前**刻度的间距。给 getter 用——manifest 里的字段是实况回读。"""
-    return _step_of(axis, _major_locs(axis))
+    regular = getattr(axis.get_major_locator(), "_tavotto_regular_positions", None)
+    return _step_of(axis, regular() if regular else _major_locs(axis))
 
 
 def _baseline_step(axis, cfg: dict) -> float:
@@ -729,7 +882,8 @@ def _baseline_step(axis, cfg: dict) -> float:
     「只给了 major_mode、没给 major_step」的那条 patch 在热态与重放里猜出
     两个步长。apply 完之后实况就等于这里算出来的值，getter 照旧回读实况。
     """
-    return _step_of(axis, _baseline_major_locs(axis, cfg))
+    regular = getattr(cfg.get("orig_major_locator"), "_tavotto_regular_positions", None)
+    return _step_of(axis, regular() if regular else _baseline_major_locs(axis, cfg))
 
 
 def _formatter_for(name, orig):
@@ -743,6 +897,11 @@ def _formatter_for(name, orig):
         f = ScalarFormatter(useMathText=True)
         f.set_powerlimits((0, 0))
         return f
+    # A numeric source can keep its rounding and minus convention while
+    # the inspector changes decimal precision. Plain axes retain printf.
+    if name.endswith("f") and name in _TICK_FORMATS:
+        factory = getattr(orig, "_tavotto_fixed_formatter", FormatStrFormatter)
+        return factory(str(name))
     return FormatStrFormatter(str(name))
 
 
@@ -764,30 +923,61 @@ def apply_tick_model(ax: Axes, which: str) -> None:
     cfg = tick_cfg(ax, which)
 
     mode = cfg["major_mode"] or "auto"
+    # A FixedLocator already exposes the list editor. Editing that list
+    # need not emit a separate mode switch when the selection is unchanged.
+    if (
+        cfg["major_mode"] is None
+        and cfg["major_values"]
+        and isinstance(cfg["orig_major_locator"], mticker.FixedLocator)
+    ):
+        mode = "fixed"
     if mode == "fixed":
         vals = cfg["major_values"]
         # 界面承诺「留空 = 用当前刻度」，而这里的「当前」必须取脚本原样那一份
         vals = [float(v) for v in vals] if vals else _baseline_major_locs(axis, cfg)
-        axis.set_major_locator(mticker.FixedLocator(vals))
+        make_locator = getattr(
+            cfg["orig_major_locator"], "_tavotto_fixed_locator", mticker.FixedLocator
+        )
+        axis.set_major_locator(make_locator(vals))
     elif mode == "step":
         step = float(cfg["major_step"] or 0.0)
         if step <= 0:
             step = _baseline_step(axis, cfg)
-        axis.set_major_locator(mticker.MultipleLocator(step))
+        make_locator = getattr(
+            cfg["orig_major_locator"], "_tavotto_step_locator", mticker.MultipleLocator
+        )
+        axis.set_major_locator(make_locator(step))
     else:
-        axis.set_major_locator(cfg["orig_major_locator"])
+        original = cfg["orig_major_locator"]
+        automatic = getattr(original, "_tavotto_auto_locator", None)
+        axis.set_major_locator(
+            automatic() if automatic and cfg["major_mode"] == "auto" else original
+        )
 
-    axis.set_major_formatter(_formatter_for(cfg["format"], cfg["orig_major_formatter"]))
+    def format_ticks(name, original):
+        formatter = _formatter_for(name, original)
+        units = getattr(axis, "_tavotto_label_units", None)
+        return units(formatter) if units and formatter is not original else formatter
 
-    axis.set_minor_formatter(_formatter_for(cfg["minor_format"], cfg["orig_minor_formatter"]))
+    formatter = format_ticks(cfg["format"], cfg["orig_major_formatter"])
+    # A source may label only some major ticks. Keep that cadence when the
+    # user changes the number format, independent of grid and tick placement.
+    decorate = getattr(axis.get_major_locator(), "_tavotto_label_formatter", None)
+    axis.set_major_formatter(decorate(formatter) if decorate else formatter)
+
+    axis.set_minor_formatter(format_ticks(cfg["minor_format"], cfg["orig_minor_formatter"]))
 
     vis, mmode, mstep = cfg["minor_visible"], cfg["minor_mode"], cfg["minor_step"]
     if vis is False:
-        axis.set_minor_locator(mticker.NullLocator())
+        source_locator = getattr(axis.get_major_locator(), "_tavotto_minor_locator", None)
+        axis.set_minor_locator(source_locator(False) if source_locator else mticker.NullLocator())
     elif vis is None and mmode is None and mstep is None:
         axis.set_minor_locator(cfg["orig_minor_locator"])  # 没人表态 → 脚本原样
     elif (mmode or "auto") == "step" and mstep and float(mstep) > 0:
-        axis.set_minor_locator(mticker.MultipleLocator(float(mstep)))
+        make_minor = getattr(
+            axis.get_major_locator(), "_tavotto_minor_step_locator", mticker.MultipleLocator
+        )
+        axis.set_minor_locator(make_minor(float(mstep)))
     else:
         axis.set_minor_locator(_minor_auto_locator(axis))
     ax.stale = True
@@ -808,6 +998,9 @@ def tick_major_mode(ax: Axes, which: str) -> str:
 
 def tick_major_step(ax: Axes, which: str) -> float:
     cfg = tick_cfg(ax, which)
+    axis = _axis_of(ax, which)
+    if cfg["major_mode"] == "auto" and hasattr(axis.get_major_locator(), "_tavotto_auto_locator"):
+        return round(_guess_step(axis), 6)
     if cfg["major_step"]:
         return round(float(cfg["major_step"]), 6)
     return round(_guess_step(_axis_of(ax, which)), 6)
@@ -816,16 +1009,17 @@ def tick_major_step(ax: Axes, which: str) -> float:
 def tick_major_values(ax: Axes, which: str) -> list[float]:
     # manifest 的这个字段是**实况回读**（step 模式下回的就是等间隔那组），
     # 不是编辑器里那行输入。apply 之后实况即 apply 算出来的值，两者自洽。
-    cfg = tick_cfg(ax, which)
-    vals = cfg["major_values"] if cfg["major_values"] else _major_locs(_axis_of(ax, which))
-    return [round(float(v), 6) for v in vals]
+    return [round(v, 6) for v in _major_locs(_axis_of(ax, which))]
 
 
 def tick_minor_visible(ax: Axes, which: str) -> bool:
     cfg = tick_cfg(ax, which)
     if cfg["minor_visible"] is not None:
         return bool(cfg["minor_visible"])
-    return not isinstance(_axis_of(ax, which).get_minor_locator(), mticker.NullLocator)
+    locator = _axis_of(ax, which).get_minor_locator()
+    return getattr(locator, "_tavotto_subdivisions", True) and not isinstance(
+        locator, mticker.NullLocator
+    )
 
 
 def tick_minor_mode(ax: Axes, which: str) -> str:
@@ -833,12 +1027,24 @@ def tick_minor_mode(ax: Axes, which: str) -> str:
 
 
 def tick_minor_step(ax: Axes, which: str) -> float:
-    return round(float(tick_cfg(ax, which)["minor_step"] or 0.0), 6)
+    cfg = tick_cfg(ax, which)
+    step = cfg["minor_step"]
+    if step is None and cfg["minor_mode"] == "step":
+        source_step = getattr(
+            _axis_of(ax, which).get_major_locator(), "_tavotto_subdivision_step", None
+        )
+        if source_step is not None:
+            step = source_step()
+    return round(float(step or 0.0), 6)
 
 
 def tick_format_name(ax: Axes, which: str) -> str:
     """当前主刻度数值格式。用户表态过就报表态值，否则按实际 formatter 推断。"""
     cfg = tick_cfg(ax, which)
+    if cfg["format"] == "auto" and hasattr(cfg["orig_major_formatter"], "_tavotto_fixed_formatter"):
+        # Resetting a numeric scale restores its source precision. Report
+        # that same effective format on both sides of a save and reopen.
+        return _formatter_name(cfg["orig_major_formatter"], allow_none=False)
     if cfg["format"]:
         return str(cfg["format"])
     return _formatter_name(_axis_of(ax, which).get_major_formatter(), allow_none=False)
@@ -869,7 +1075,9 @@ def _mk_tick_model_handler(key: str, cast=None):
         return readers[key](ts.ax, ts.which)
 
     def s(ts: "TickSet", v) -> None:
-        tick_cfg(ts.ax, ts.which)[key] = None if v is None else cast(v)
+        tick_cfg(ts.ax, ts.which)[key] = (
+            _initial_tick_cfg(_tick_axis(ts))[key] if v is None else cast(v)
+        )
         apply_tick_model(ts.ax, ts.which)
 
     return (g, s)
@@ -881,7 +1089,7 @@ def _mk_tick_model_restore(key: str):
     从没改过的图不是同一张。"""
 
     def r(ts: "TickSet", _orig) -> None:
-        tick_cfg(ts.ax, ts.which)[key] = None
+        tick_cfg(ts.ax, ts.which)[key] = _initial_tick_cfg(_tick_axis(ts))[key]
         apply_tick_model(ts.ax, ts.which)
 
     return r
@@ -926,6 +1134,28 @@ def _freeze_tick_texts(ax: Axes, which: str, edits: dict) -> None:
         a.set_view_interval(lo, hi, ignore=True)
 
 
+def _applied_tick_texts(ax: Axes, which: str, state: EditState) -> dict[int, str]:
+    edits = {}
+    for (gid, prop), value in (state.applied or {}).items():
+        if prop == "text" and TICKLABEL_GID.fullmatch(gid):
+            label = state.resolve(gid)
+            if isinstance(label, TickLabel) and label.ax is ax and label.which == which:
+                edits[label.index] = str(value)
+    return edits
+
+
+def replay_tick_model(ax: Axes, which: str, state: EditState, locator: mticker.Locator) -> None:
+    """Rebase edited ticks after a scale redraw, including individual label edits."""
+    gid = f"{ax.get_gid()}.{which}ticks"
+    edits = _applied_tick_texts(ax, which, state)
+    if not edits and not any((gid, key) in state.applied for key in _TICK_MODEL_PROPS):
+        return
+    tick_cfg(ax, which)["orig_major_locator"] = locator
+    apply_tick_model(ax, which)
+    if edits:
+        _freeze_tick_texts(ax, which, edits)
+
+
 def _set_ticklabel_text(tl: "TickLabel", value, state: EditState) -> None:
     """改单条刻度文字：先回到模型态，再把该轴上**全部**仍在生效的编辑一起冻上。
 
@@ -934,18 +1164,7 @@ def _set_ticklabel_text(tl: "TickLabel", value, state: EditState) -> None:
     xlim 之后热会话与全量重放就分岔了。
     """
     apply_tick_model(tl.ax, tl.which)
-    edits: dict[int, str] = {}
-    for (gid, prop), v in (state.applied or {}).items():
-        if prop != "text":
-            continue
-        other = state.resolve(gid)
-        if (
-            isinstance(other, TickLabel)
-            and other.ax is tl.ax
-            and other.which == tl.which
-            and other.index != tl.index
-        ):
-            edits[other.index] = str(v)
+    edits = _applied_tick_texts(tl.ax, tl.which, state)
     edits[tl.index] = str(value)
     _freeze_tick_texts(tl.ax, tl.which, edits)
 
@@ -965,6 +1184,12 @@ _restore_ticklabel_text._needs_state = True  # noqa: SLF001
 #: `overrides.HANDLERS` 里刻度文字那一段：单条刻度文字 + 刻度组的字号 / 颜色 / 朝向 / 显隐。
 #: 按原位置 `**` 展开（`("ticks", "fontfamily")` 属于字体族，仍留在 overrides 里紧随其后）。
 HANDLERS_TEXT: dict[tuple[str, str], tuple] = {
+    ("ticks", "weight"): _WEIGHT,
+    ("ticks", "style"): _STYLE,
+    ("ticks", "bbox_visible"): (
+        lambda a: _tick_axis(a)._tavotto_tick_background_visible,
+        lambda a, v: setattr(_tick_axis(a), "_tavotto_tick_background_visible", bool(v)),
+    ),
     # 单条刻度文字：冻结整条轴（FixedLocator + FixedFormatter）才留得住，
     # 生命周期与索引身份见 TickLabel 的类注释
     ("ticklabel", "text"): (
@@ -972,15 +1197,15 @@ HANDLERS_TEXT: dict[tuple[str, str], tuple] = {
         _set_ticklabel_text,
     ),
     ("ticks", "fontsize"): (
-        lambda a: float(a._first(lambda t: t.get_fontsize(), 8.5)),
+        lambda a: float(a.font_value(Text.get_fontsize)),
         lambda a, v: a.tick_params(labelsize=float(v)),
     ),
     ("ticks", "color"): (
-        lambda a: a._first(lambda t: t.get_color(), "#000000"),
+        lambda a: a.font_value(Text.get_color),
         lambda a, v: a.tick_params(labelcolor=v),
     ),
     ("ticks", "rotation"): (
-        lambda a: float(a._first(lambda t: t.get_rotation(), 0.0)),
+        lambda a: float(a.rotation()),
         lambda a, v: a.tick_params(labelrotation=float(v)),
     ),
     # 按侧：色条 / twinx 的文字在右边，见 `_get_ticks_visible`
@@ -997,10 +1222,15 @@ HANDLERS_SIDES: dict[tuple[str, str], tuple] = {
 
 #: 刻度线的方向 / 长度 / 线宽（主次分档）+ Locator / Formatter 模型那 8 条。
 HANDLERS_MARKS: dict[tuple[str, str], tuple] = {
-    ("ticks", "direction"): (
-        lambda a: str(getattr(_tick0(a), "_tickdir", "out")),
-        lambda a, v: a.tick_params(direction=str(v)),
+    ("ticks", "axline_color"): (
+        lambda a: _tick_axis(a)._tavotto_projected_line.get_color(),
+        lambda a, v: _tick_axis(a)._tavotto_projected_line.set_color(v),
     ),
+    ("ticks", "axline_width"): (
+        lambda a: float(_tick_axis(a)._tavotto_projected_line.get_linewidth()),
+        lambda a, v: _tick_axis(a)._tavotto_projected_line.set_linewidth(float(v)),
+    ),
+    ("ticks", "direction"): (_tick_directions, _set_tick_directions),
     # 长度 / 线宽**按档写**：`length` / `width` 只动主刻度（与 matplotlib
     # `tick_params` 的默认 which="major" 同口径），次刻度另有 `minor_length` /
     # `minor_width`。两档写的是轴上不同的 kw，应用顺序因此不影响结果。
@@ -1023,6 +1253,8 @@ HANDLERS_MARKS: dict[tuple[str, str], tuple] = {
         lambda a: _minor_tick_prop(a, "width", "width", 0.6),
         lambda a, v: a.tick_params(which="minor", width=float(v)),
     ),
+    ("ticks", "mark_color"): _MARK_COLOR,
+    ("ticks", "minor_mark_color"): _MINOR_MARK_COLOR,
     # ---- ticks: 刻度定位模型（Locator / Formatter）----
     ("ticks", "major_mode"): _mk_tick_model_handler("major_mode", str),
     ("ticks", "major_step"): _mk_tick_model_handler("major_step", float),
@@ -1036,6 +1268,10 @@ HANDLERS_MARKS: dict[tuple[str, str], tuple] = {
 
 #: 撤销：单条刻度文字回到模型态；模型 prop 退回未表态（`_mk_tick_model_restore`）。
 RESTORE: dict[tuple[str, str], object] = {
+    ("ticks", "weight"): _restore_weight,
+    ("ticks", "style"): _restore_style,
+    ("ticks", "mark_color"): _restore_mark_color,
+    ("ticks", "minor_mark_color"): _restore_minor_mark_color,
     ("ticklabel", "text"): _restore_ticklabel_text,
     **{("ticks", _p): _mk_tick_model_restore(_p) for _p in _TICK_MODEL_PROPS},
 }

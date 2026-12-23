@@ -9,7 +9,7 @@ const text = (d: ReturnType<typeof deps>, i = 0) => formatMessage(d.ui.setStatus
 beforeEach(() => resetLockedWriteNotices())
 
 describe('写已有文件被拒的提醒胶囊（ADR 0127 修订 2026-11-28）', () => {
-  it('一句话点名文件名（不带路径前缀）；info 胶囊、没有按钮', async () => {
+  it('一句话点名文件名（不带路径前缀）；info 胶囊、没有按钮、常驻', async () => {
     await i18n.changeLanguage('zh-CN')
     const d = deps()
     noticeLockedWrites('o', ['data/plotted.csv'], d)
@@ -17,7 +17,7 @@ describe('写已有文件被拒的提醒胶囊（ADR 0127 修订 2026-11-28）',
     expect(text(d)).toContain('plotted.csv')
     expect(text(d)).not.toContain('data/')
     expect(d.ui.setStatus.mock.calls[0][1]).toBe('info')
-    expect(d.ui.setStatus.mock.calls[0][2]).toEqual({ owner: 'o' })
+    expect(d.ui.setStatus.mock.calls[0][2]).toEqual({ owner: 'o', sticky: true })
   })
 
   it('多个文件：点名第一个并给总数；英文同样', async () => {

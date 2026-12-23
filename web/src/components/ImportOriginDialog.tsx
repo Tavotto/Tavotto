@@ -124,7 +124,7 @@ export function ImportOriginDialog() {
         if (!v && !busy && !running) close()
       }}
       onEscape={busy || running ? undefined : close}
-      title={ot('dialog.heading')}
+      title={ot(step === 'confirm' ? 'dialog.headingConfirm' : 'dialog.heading')}
       size="md"
       busy={busy || running}
       anchor="import-origin"
@@ -145,11 +145,13 @@ export function ImportOriginDialog() {
                     {ot('btn.back')}
                   </Button>
                 ) : undefined,
-              secondary: (
-                <Button variant="secondary" size="lg" data-origin-later disabled={busy} onClick={close}>
-                  {later()}
-                </Button>
-              ),
+              // 第二步只留「返回修改」与「确认并安装」（右上角 × 照旧可以放下）；「稍后」只在第一步
+              secondary:
+                step === 'confirm' ? undefined : (
+                  <Button variant="secondary" size="lg" data-origin-later disabled={busy} onClick={close}>
+                    {later()}
+                  </Button>
+                ),
               primary,
             }
       }
@@ -181,10 +183,12 @@ export function ImportOriginDialog() {
         {!running && step === 'confirm' && (
           <div className="flex flex-col gap-1.5" data-origin-inputs>
             {disclosed.map((d) => (
-              <label key={d.import_name} className="flex items-center gap-2" data-origin-row={d.import_name}>
+              <p key={d.import_name} className="flex items-center gap-2" data-origin-row={d.import_name}>
                 <span className="w-32 shrink-0 truncate font-mono text-sm text-ink-2">{d.import_name}</span>
-                <TextInput readOnly value={d.requirement} aria-readonly data-origin-confirmed={d.import_name} />
-              </label>
+                <span className="min-w-0 truncate font-mono text-sm font-medium text-ink" data-origin-confirmed={d.import_name}>
+                  {d.requirement}
+                </span>
+              </p>
             ))}
           </div>
         )}

@@ -96,6 +96,66 @@ def resource(kind, resource_id, data, *, path=None):
     return packages.ResourceFile(record, data)
 
 
+def test_original_origin_project_is_optional_verified_and_shared_across_panels(
+    tmp_path, prepared_input, budget
+):
+    root, doc, _ = prepared_input
+    raw = (Path(__file__).parent / "fixtures/origin/originlab/pColormapLine.opju").read_bytes()
+    digest = hashlib.sha256(raw).hexdigest()
+    source = assets.origin_source_path(root, digest)
+    source.write_bytes(raw)
+    panel = doc["canvases"][0]["objects"][0]
+    panel["originProject"] = {"sha256": digest, "page": "Graph1"}
+    doc["canvases"][0]["objects"].append({**panel, "id": "another-panel"})
+
+    plain = tmp_path / "panels.tavotto"
+    complete = tmp_path / "including-source.tavotto"
+    packages.write_chart_package(plain, doc, root, budget=budget)
+    assert not any(name.endswith(".opju") for name in rows_and_members(plain)[1])
+    packages.write_chart_package(complete, doc, root, budget=budget, include_origin_projects=True)
+    manifest, members = rows_and_members(complete)
+    origins = [row for row in manifest["assets"] if row["kind"] == "origin_source"]
+    assert len(origins) == 1
+    member = origins[0]["path"]
+    assert origins[0]["sha256"] == digest and members[member] == raw
+    with (
+        complete.open("rb") as stream,
+        packages.inspect_chart_package(stream, budget=budget) as prepared,
+    ):
+        plan = dict(prepared.plan_project_resources())
+        assert plan[source.relative_to(root.parent).as_posix()].source.read_bytes() == raw
+
+    # A valid resource digest cannot be rebound to a different project's panels.
+    other = "0" * 64
+    for obj in doc["canvases"][0]["objects"]:
+        obj["originProject"]["sha256"] = other
+    members[container.LAYOUT_MEMBER] = atomicio.dumps_json(doc)
+    with (
+        pytest.raises(packages.PackageError) as refused,
+        packages.inspect_chart_package(io.BytesIO(archive_bytes(manifest, members)), budget=budget),
+    ):
+        pytest.fail("An unreferenced Origin project was accepted")
+    assert refused.value.reason == "resource_mismatch"
+
+    # Unknown source or changed bytes never replace an existing, verified archive.
+    before = complete.read_bytes()
+    for obj in doc["canvases"][0]["objects"]:
+        obj["originProject"]["sha256"] = digest
+    source.write_bytes(b"changed")
+    with pytest.raises(packages.PackageError) as refused:
+        packages.write_chart_package(
+            complete, doc, root, budget=budget, overwrite=True, include_origin_projects=True
+        )
+    assert refused.value.reason == "resource_mismatch"
+    source.unlink()
+    with pytest.raises(packages.PackageError) as refused:
+        packages.write_chart_package(
+            complete, doc, root, budget=budget, overwrite=True, include_origin_projects=True
+        )
+    assert refused.value.reason == "chart_source_missing"
+    assert before == complete.read_bytes()
+
+
 def test_budget_factory_sees_exact_final_zip_census_once(tmp_path, prepared_input):
     root, doc, source = prepared_input
     # 同一 INPUT 的第二个逻辑名称不增加 ZIP 成员，也不能让 census 漏算全文。

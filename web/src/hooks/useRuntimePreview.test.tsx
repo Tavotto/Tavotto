@@ -9,6 +9,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { useRuntimePreview, type RuntimePreview } from './useRuntimePreview'
 import { setCurrentProjectId } from '@/lib/session'
 import { useDocumentStore } from '@/store/documentStore'
+import type { PreviewOwner } from '@/lib/previewOwner'
 import type { FigureSnapshot } from '@/types/document'
 
 declare global {
@@ -37,8 +38,8 @@ let root: Root
 /** 最近一次渲染读到的 hook 结果 */
 let last: RuntimePreview
 
-function Probe({ snapshot }: { snapshot?: FigureSnapshot }) {
-  last = useRuntimePreview(ID, [], true, 0, snapshot)
+function Probe({ snapshot, nonce, captured }: { snapshot?: FigureSnapshot; nonce?: number; captured?: PreviewOwner }) {
+  last = useRuntimePreview(ID, [], true, nonce, snapshot, captured)
   return null
 }
 
@@ -71,6 +72,69 @@ afterEach(() => {
 })
 
 describe('按状态取图', () => {
+  it('同一面板停用后立刻释放旧 URL，重启时等待本轮图，连第一帧也不借用旧图', async () => {
+    const frames: Array<string | null> = []
+    const Mounted = ({ enabled }: { enabled: boolean }) => {
+      last = useRuntimePreview(ID, [], enabled)
+      return <div ref={el => { if (el) frames.push(last.url) }} />
+    }
+    const show = (enabled: boolean) => act(async () => { root.render(<Mounted enabled={enabled} />) })
+    await show(true)
+    expect(last.url).toBe('blob:url-1')
+    fetchState.mockImplementationOnce(() => new Promise(() => {}))
+    await show(false)
+    const released = revoked.slice()
+    expect(fetchState.mock.calls[0][2].aborted).toBe(true)
+    frames.length = 0
+    await show(true)
+    expect(fetchState).toHaveBeenCalledTimes(2)
+    expect(frames.length).toBeGreaterThan(0)
+    expect(frames).not.toContain('blob:url-1')
+    expect(last).toMatchObject({ url: null, loading: true, exact: null })
+    expect(released).toEqual(['blob:url-1'])
+  })
+
+  it('同一面板 A → B → A 不复用首次 A，失败和迟到成功均不能复活它', async () => {
+    const revision = (nonce: number) => act(async () => { root.render(<Probe nonce={nonce} />) })
+    await revision(0)
+    let finishB!: () => void
+    fetchState.mockImplementationOnce(() => new Promise(resolve => { finishB = () => resolve({ blob: new Blob(), exact: true }) }))
+    await revision(1)
+    fetchState.mockRejectedValueOnce(new Error('offline'))
+    await revision(0)
+    await act(async () => { finishB() })
+    expect(last).toMatchObject({ url: null, loading: false, failed: true, exact: null })
+    expect(fetchState.mock.calls[1][2].aborted).toBe(true)
+    expect(created).toBe(1)
+    expect(revoked).toEqual(['blob:url-1'])
+  })
+
+  it.each([null, {}, { sourceId: ID }])('显式坏归档 %j 不得复用上一版普通缓存或重发普通预览', async broken => {
+    await act(async () => { root.render(<Probe />) })
+    expect(last.url).toBe('blob:url-1')
+    await act(async () => { root.render(<Probe snapshot={broken as unknown as FigureSnapshot} />) })
+    expect(last).toMatchObject({ url: null, failed: true, loading: false, exact: null })
+    expect(fetchState).toHaveBeenCalledTimes(1)
+    expect(fetchArchive).not.toHaveBeenCalled()
+    expect(revoked).toEqual(['blob:url-1'])
+  })
+
+  it('已退出的预览即使面板 id 和版本没变也不发请求，不保留上一帧', async () => {
+    let current = false
+    const captured: PreviewOwner = { key: 'A', pj: 'projA', still: () => current, refresh: () => captured }
+    const show = () => act(async () => { root.render(<Probe captured={captured} />) })
+    await show()
+    expect(fetchState).not.toHaveBeenCalled()
+    expect(last).toMatchObject({ url: null, loading: false, failed: false })
+    current = true
+    await show()
+    expect(last.url).toBe('blob:url-1')
+    current = false
+    await show()
+    expect(last).toMatchObject({ url: null, loading: false, failed: false })
+    expect(revoked).toEqual(['blob:url-1'])
+  })
+
   it('没有这版的缓存图和仍在等响应是两种状态', async () => {
     let finish!: () => void
     fetchState.mockImplementationOnce(() => new Promise(resolve => { finish = () => resolve(null) }))

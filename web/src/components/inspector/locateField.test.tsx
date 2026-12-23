@@ -20,6 +20,8 @@ import { TooltipProvider } from '@/components/ui/Tooltip'
 import { useDocumentStore } from '@/store/documentStore'
 import { useInspectorPrefs } from '@/store/inspectorPrefs'
 import { renderKeyOf, useRenderStore } from '@/store/renderStore'
+import { registerPointerCancel } from '@/store/gestureCoordinator'
+import { useInteractionStore } from '@/store/interactionStore'
 import { useSelectionStore } from '@/store/selectionStore'
 import { useUiStore } from '@/store/uiStore'
 import { emptyProject, type PanelObject } from '@/types/document'
@@ -209,6 +211,23 @@ describe('定位落点在真的属性页里', () => {
   it('不是定位来的（点选文字元素）：选中即可打字的便利照旧', async () => {
     await mount(TITLE)
     expect((document.activeElement as HTMLElement | null)?.dataset.richText).toBe('field')
+  })
+
+  it('画布点选文字时属性照常可用，不把焦点从手势中抢进内容框', async () => {
+    const stop = registerPointerCancel(() => {})
+    useInteractionStore.getState().begin('element')
+    try {
+      await mount(TITLE)
+      expect(fieldHost('fontsize', TITLE)).toBeDefined()
+      const field = host.querySelector('[data-rich-text="field"]')
+      expect(field).not.toBeNull()
+      expect(field!.contains(document.activeElement)).toBe(false)
+    } finally {
+      stop()
+      act(() => useInteractionStore.getState().end())
+    }
+    await settleFrames(2)
+    expect(host.querySelector('[data-rich-text="field"]')!.contains(document.activeElement)).toBe(false)
   })
 
   // #2864：⌘V / ⌘D 建出的副本是程序选中的，「选中即可打字」不适用——抢了焦点，紧接着的 ⌘Z 就被「内容」框吃掉

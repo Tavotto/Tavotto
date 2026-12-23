@@ -324,3 +324,40 @@ def test_multiline_text_gets_the_height_of_all_its_lines():
     )["objects"][0]
     assert two["h"] == pytest.approx(2 * one["h"])
     assert two["w"] == pytest.approx(one["w"])
+
+
+def test_endpoints_come_from_the_manifest_endpoints_field():
+    manifest = {
+        "size_mm": [80, 40],
+        "elements": [
+            {
+                "gid": "axes_0.lines_0",
+                "role": "line",
+                "bbox": [0.25, 0.25, 0.5, 0.5],
+                "geometry": {"paths": [{"points": [[0.25, 0.75], [0.75, 0.25]]}]},
+                "endpoints": [[0.1, 0.9], [0.8, 0.2]],
+            },
+            {"gid": "axes_0.legend_0", "role": "legend", "bbox": [0.6, 0.1, 0.2, 0.2]},
+        ],
+    }
+    panels = {"P1": {"panel": PANEL, "draw_manifest": manifest, "requests": [], "data_points": []}}
+
+    def run(gid, point, anchor=None):
+        a = anchor or {"element": {"panel": "P1", "gid": gid, "point": point}}
+        return vectorscene.solve(
+            [{"kind": "shape", "name": "s", "at": {"anchor": a}, "size_mm": [1, 1]}],
+            panels,
+            measure=_measure,
+        )
+
+    for point, want in (("first", (18.0, 56.0)), ("last", (74.0, 28.0))):
+        s = run("axes_0.lines_0", point)["objects"][0]
+        assert (s["x"] + s["w"] / 2, s["y"] + s["h"] / 2) == pytest.approx(want)
+    r = run("axes_0.legend_0", "last")
+    assert r["errors"][0] == {
+        "code": "anchor_unresolvable",
+        "item": "s",
+        "detail": "no_data_points",
+    }
+    r = run(None, None, {"panel": {"id": "P1", "point": "last"}})
+    assert r["errors"][0]["code"] == "bad_point"

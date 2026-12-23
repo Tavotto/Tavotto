@@ -197,25 +197,21 @@ def test_group_and_rename_group_persist_names_over_real_stdio(client, project): 
     assert now["o_panel001"].get("groupNames") is None  # 不在组里的子图不动
 
 
-def test_mechanism_items_without_a_licence_are_pro_required_not_an_error(client, project):  # noqa: F811
-    """ADR 0220：免费用户也看得到 `frame / glyph / graph` 这三种条目（工具说明里有），调用回结构化 `pro_required`：
-    一句话 +「了解高级版」，不是 isError、盘上一个字节不动。授权在测试里全局关着（`conftest`），所以这里就是未授权。"""
+def test_retired_glyph_items_are_refused_by_name_and_nothing_is_written(client, project):  # noqa: F811
+    """图元已撤掉（ADR 0220 修订）：工具说明里不再提，写了就点名拒绝，盘上一个字节不动。"""
     path = _with_objects(project)
     original = path.read_bytes()
     target = {"project_path": str(project), "layout": "组图"}
     scene = client.tool("tavotto_layout_scene", target)
     tools = {t["name"]: t for t in client.call("tools/list", {})["result"]["tools"]}
-    for word in ("frame", "glyph", "graph", "pro_required"):
-        assert (
-            word
-            in tools["tavotto_layout_edit_plan"]["inputSchema"]["properties"]["ops"]["description"]
-        )
+    doc = tools["tavotto_layout_edit_plan"]["inputSchema"]["properties"]["ops"]["description"]
+    assert "frame" in doc and "glyph" not in doc and "pro_required" not in doc
     ops = [
         {
             "op": "set",
             "id": "a_user0001",
             "set": {"strokePt": 0.75},
-        },  # 前面免费的一步也不写：整批拒
+        },  # 前面合格的一步也不写：整批拒
         {
             "op": "add",
             "items": [
@@ -230,12 +226,11 @@ def test_mechanism_items_without_a_licence_are_pro_required_not_an_error(client,
     ]
     assert not raw.get("isError"), raw
     out = raw["structuredContent"]
-    assert out["code"] == "pro_required" and out["feature"] == "mechanism-diagram"
-    assert out["learn_more"] and out["message"] and out["ok"] is False
-    assert "Pro" in raw["content"][0]["text"]
+    assert out["ok"] is False and out["errors"][0]["code"] == "bad_item"
+    assert "没有预制图元" in out["errors"][0]["field"]
     done = client.call(
         "tools/call",
         {"name": "tavotto_layout_edit_apply", "arguments": {**common, "echo_digest": "x" * 16}},
     )["result"]
-    assert not done.get("isError") and done["structuredContent"]["code"] == "pro_required"
+    assert "written" not in str(done.get("structuredContent", {}).get("code"))
     assert path.read_bytes() == original

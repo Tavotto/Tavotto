@@ -10,11 +10,13 @@ import os
 import sys
 import threading
 import time
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
 
 from tavotto.engine import (
+    agentconfirm,
     ai_bridge,
     ai_convert,
     ai_figure_edit,
@@ -574,6 +576,22 @@ def test_after_receives_the_sha256_of_the_committed_bytes(env):
     assert expecteds == [hashlib.sha256(disk).hexdigest()]
 
 
+def test_waiting_for_a_confirmation_does_not_use_up_the_task_deadline(env, monkeypatch):
+    """整段运行都记成在等确认卡：Task Core 的墙钟预算再小也不该判超时、丢掉改好的候选。"""
+    real = ai_figure_edit.envelope_for
+
+    def tight(**kw):
+        envelope = real(**kw)
+        return replace(envelope, budget=replace(envelope.budget, max_wall_s=0.5))
+
+    monkeypatch.setattr(ai_figure_edit, "envelope_for", tight)
+    monkeypatch.setattr(agentconfirm, "waited", lambda _sid: time.monotonic())
+    env["code"] = "time.sleep(1); " + EDIT
+    sid, _ = _run(env)
+    sess = _wait(sid)
+    assert sess["status"] == "done" and '"new"' in _project_text(env)
+
+
 # --------------------------------------------------------------------------- 有界修正（Phase 4）
 def test_a_syntax_error_is_corrected_once_in_the_same_copy_then_committed(env):
     env["codes"] = [SYNTAX, FIX]
@@ -612,6 +630,73 @@ def test_touching_the_original_project_is_never_corrected(env, first):
     assert len(env["prompts"]) == 1 and sess["status"] == "failed"
     assert _project_text(env) == SCRIPT
     assert ai_history.get(sid)["verification"]["attempts"][0]["next"] == "not_correctable"
+
+
+@pytest.mark.parametrize("stop", ["cancel", "switch"])
+@pytest.mark.parametrize("when", ["notice", "env", "launch"])
+def test_stopping_at_correction_only_targets_an_inflight_process(env, monkeypatch, stop, when):
+    env["codes"] = [SYNTAX, FIX]
+    monkeypatch.setattr(ai_bridge, "SESSIONS", {})
+    accepted, signalled, started, busy = [], [], [], []
+    launch = ai_bridge._popen
+    correcting = None
+
+    def record_start(*args, **kwargs):
+        proc = launch(*args, **kwargs)
+        started.append(proc)
+        if when == "launch" and correcting:
+            # The OS child exists, the bridge still has the first attempt.
+            kill = proc.kill
+
+            def stop_child():
+                signalled.append("current")
+                kill()
+
+            monkeypatch.setattr(proc, "kill", stop_child)
+            stop_now(correcting)
+        return proc
+
+    monkeypatch.setattr(ai_bridge, "_popen", record_start)
+
+    def stop_now(sid):
+        old = ai_bridge.SESSIONS[sid]["proc"]
+        assert old.returncode == 0
+        # A completed attempt's numeric PID is no longer ours. Keep this
+        # regression safe even if termination stops checking that invariant.
+        monkeypatch.setattr(old, "pid", None)
+        monkeypatch.setattr(old, "kill", lambda: signalled.append("old"))
+        accepted.append(ai_bridge.cancel(sid) if stop == "cancel" else ai_bridge.interrupt_all())
+        busy.append(ai_bridge.script_busy(env["figs"] / "fig1.py"))
+
+    def on_event(name, data):
+        nonlocal correcting
+        if name != "ai.task" or data.get("phase") != "correcting":
+            return
+        correcting = data["session"]
+        if when == "launch":
+            return
+        if when == "notice":
+            stop_now(data["session"])
+            return
+        original = ai_bridge._spawn_env
+
+        def prepare(*args, **kwargs):
+            stop_now(data["session"])
+            return original(*args, **kwargs)
+
+        monkeypatch.setattr(ai_bridge, "_spawn_env", prepare)
+
+    sid = ai_bridge.run("codex", "fig1.py", "改标题", str(env["figs"]), on_event=on_event)
+    sess = _wait(sid)
+    assert accepted == [1]
+    assert signalled == (["current"] if when == "launch" else [])
+    assert len(started) == (2 if when == "launch" else 1)
+    assert busy == [when == "launch"]
+    assert all(p.returncode is not None and p.stdout.closed for p in started)
+    assert sess["status"] in ("cancelled", "interrupted")
+    assert ai_history.get(sid)["outcome"] == "cancelled"
+    assert _project_text(env) == SCRIPT
+    assert not ai_bridge.script_busy(env["figs"] / "fig1.py")
 
 
 def test_cancel_during_the_correction_run_commits_nothing_and_frees_the_script(env):

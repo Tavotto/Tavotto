@@ -1,4 +1,4 @@
-import { formatMessage } from '@/i18n'
+import { formatMessage, msg } from '@/i18n'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { applyOpenRequest, readOpenRequestFromUrl, stemOf } from '@/lib/openRequest'
 import { useAssetStore } from '@/store/assetStore'
@@ -74,8 +74,8 @@ function setRuntimeAssets(assets: RuntimeAssetInfo[]) {
 }
 
 beforeEach(() => {
-  useAssetStore.setState({ panels: [], byId: {}, loaded: false })
-  useRuntimeAssetStore.setState({ assets: [], loadAssets: vi.fn(async () => {}) } as never)
+  useAssetStore.setState({ panels: [], byId: {}, loaded: false, error: null })
+  useRuntimeAssetStore.setState({ assets: [], assetsError: null, loadAssets: vi.fn(async () => {}) } as never)
   useFigurePickerStore.setState({ script: null })
   useSelectionStore.getState().set([])
   useProjectStore.setState({
@@ -290,7 +290,22 @@ describe('applyOpenRequest', () => {
     }
     beforeEach(() => {
       run.mockReset().mockImplementation(async () => { setRuntimeAssets([runtimeAsset('show.py', 'show')]) })
-      useScriptRunStore.setState({ run } as never)
+      // 与真实 store 一样，run 在首次 await 前认领代次，终态带本轮实际产出的描述符。
+      useScriptRunStore.setState({ byScript: {}, run: async (script, runConfig) => {
+        const state = useScriptRunStore.getState()
+        const started = {
+          phase: 'starting_runtime' as const, gen: (state.byScript[script]?.gen ?? 0) + 1, runConfig,
+          descriptors: [], droppedFigures: 0, error: null, cancelRequested: false,
+        }
+        useScriptRunStore.setState({ byScript: { [script]: started } })
+        await run(script, runConfig)
+        if (useScriptRunStore.getState().byScript[script] !== started) return
+        const output = descriptor(script, 'show')
+        if (runConfig) output.run_config = runConfig
+        useScriptRunStore.setState({ byScript: {
+          [script]: { ...started, phase: 'captured_one', descriptors: [output] },
+        } })
+      } })
     })
 
     it('按钮「运行」：跑这张图的脚本，跑出来后接着把图放上画布并说一句', async () => {
@@ -304,6 +319,16 @@ describe('applyOpenRequest', () => {
       expect(useUiStore.getState().status).toMatchObject({ key: 'handoff.added' })
     })
 
+    it('提示被后来的状态挤到旁边，「运行」照样跑', async () => {
+      await uncached()
+      const click = useUiStore.getState().statusAction!
+      useUiStore.getState().setStatus(msg('handoff.added', { name: 'other' }, 'project'), 'done')
+      expect(useUiStore.getState().statusBeside?.statusAction).toBe(click)
+      click.run()
+      await vi.waitFor(() => expect(useDocumentStore.getState().doc.objects).toHaveLength(1))
+      expect(run).toHaveBeenCalledWith('show.py', null)
+    })
+
     it('点的时候已换了项目：不运行、不落图', async () => {
       await uncached()
       const click = useUiStore.getState().statusAction!
@@ -312,6 +337,127 @@ describe('applyOpenRequest', () => {
       await Promise.resolve()
       expect(run).not.toHaveBeenCalled()
       expect(useDocumentStore.getState().doc.objects).toHaveLength(0)
+    })
+
+    it('同项目第二次交接已经换掉提示，旧按钮即使仍在退出动画中也不能提交', async () => {
+      await uncached()
+      const old = useUiStore.getState().statusAction!
+      await uncached()
+      const next = useUiStore.getState().statusAction!
+      expect(next).not.toBe(old)
+      old.run()
+      await new Promise((resolve) => setTimeout(resolve, 0))
+      expect(run).not.toHaveBeenCalled()
+      expect(useUiStore.getState().statusAction).toBe(next)
+    })
+
+    it('相同身份但旧清单中的源版本不是本次运行的版本，不能落回画布', async () => {
+      await uncached()
+      useUiStore.setState({ leftOpen: false, leftTab: 'outline' } as never)
+      run.mockImplementation(async () => {
+        const previous = runtimeAsset('show.py', 'show')
+        previous.descriptor!.source_fingerprint = 'sha256:old'
+        setRuntimeAssets([previous])
+      })
+      useUiStore.getState().statusAction!.run()
+      await vi.waitFor(() => {
+        expect(useUiStore.getState().leftOpen || useDocumentStore.getState().doc.objects.length > 0).toBe(true)
+      })
+      expect(useDocumentStore.getState().doc.objects).toHaveLength(0)
+      expect(run).toHaveBeenCalledTimes(1)
+    })
+
+    it('提示出来后 A → B → A：旧的运行按钮不能执行脚本或关掉本次提示', async () => {
+      await uncached()
+      const click = useUiStore.getState().statusAction!
+      setCurrentProjectId('p2')
+      await uncached()
+      const fresh = useUiStore.getState().statusAction!
+      expect(fresh).not.toBe(click)
+      click.run()
+      await new Promise((resolve) => setTimeout(resolve, 0))
+      expect(run).not.toHaveBeenCalled()
+      expect(useUiStore.getState().statusAction).toBe(fresh)
+      expect(useDocumentStore.getState().doc.objects).toHaveLength(0)
+    })
+
+    it('脚本已成功，读取结果失败后只重取清单，连续按重试也不重跑脚本', async () => {
+      await uncached()
+      run.mockImplementation(async () => {
+        useRuntimeAssetStore.setState({ assets: [], assetsError: 'offline' })
+      })
+      useUiStore.getState().statusAction!.run()
+      await vi.waitFor(() => expect(useUiStore.getState().status).toMatchObject({ key: 'assets.loadFailed' }))
+      const again = useUiStore.getState().statusAction!
+      const refresh = vi.fn(async () => {
+        useRuntimeAssetStore.setState({ assetsError: null, assets: [runtimeAsset('show.py', 'show')] })
+      })
+      useRuntimeAssetStore.setState({ loadAssets: refresh })
+      again.run()
+      again.run()
+      await vi.waitFor(() => expect(useDocumentStore.getState().doc.objects).toHaveLength(1))
+      expect(run).toHaveBeenCalledTimes(1)
+      expect(refresh).toHaveBeenCalledTimes(1)
+      expect(useDocumentStore.getState().doc.objects[0]).toMatchObject({ fileId: 'runtime:show.py#show' })
+    })
+
+    it.each(['disk', 'runtime'])('运行后 %s 清单失败时不落同名旧图，也不自动重跑脚本', async (side) => {
+      await uncached()
+      useUiStore.setState({ leftOpen: false, leftTab: 'outline' } as never)
+      run.mockImplementation(async () => {
+        setPanels([panel('show.pdf')])
+        useAssetStore.setState({ load: vi.fn(async () => {
+          useAssetStore.setState({ error: side === 'disk' ? 'offline' : null })
+          return null
+        }) })
+        useRuntimeAssetStore.setState({ assets: [], assetsError: side === 'runtime' ? 'offline' : null })
+      })
+      useUiStore.getState().statusAction!.run()
+      await vi.waitFor(() => {
+        expect(useUiStore.getState().leftOpen || useDocumentStore.getState().doc.objects.length > 0).toBe(true)
+      })
+      expect(useDocumentStore.getState().doc.objects).toHaveLength(0)
+      expect(useUiStore.getState().leftTab).toBe('assets')
+      expect(run).toHaveBeenCalledTimes(1)
+    })
+
+    it.each(['failed', 'cancelled', 'needs_preparation', 'captured_many'] as const)(
+      '脚本 %s 没有产出这张图：清单里即使有同名旧文件也不能落图', async phase => {
+        await uncached()
+        useUiStore.setState({ leftOpen: false, leftTab: 'outline' } as never)
+        run.mockImplementation(async () => {
+          const launched = useScriptRunStore.getState().byScript['show.py']
+          useScriptRunStore.setState({ byScript: { 'show.py': {
+            ...launched,
+            phase,
+            descriptors: phase === 'captured_many' ? [descriptor('show.py', 'one'), descriptor('show.py', 'two')] : [],
+          } } })
+          setRuntimeAssets([])
+          useAssetStore.setState({ load: vi.fn(async () => setPanels([panel('show.pdf')])) } as never)
+        })
+        useUiStore.getState().statusAction!.run()
+        await vi.waitFor(() => {
+          expect(useUiStore.getState().leftOpen || useDocumentStore.getState().doc.objects.length > 0).toBe(true)
+        })
+        expect(useDocumentStore.getState().doc.objects).toHaveLength(0)
+        expect(useUiStore.getState().leftTab).toBe('assets')
+        expect(run).toHaveBeenCalledTimes(1)
+      },
+    )
+
+    it('脚本只经 pyplot 捕获，本轮清单没有描述符：不能拿同名旧 PDF 冒充', async () => {
+      await uncached()
+      useUiStore.setState({ leftOpen: false, leftTab: 'outline' } as never)
+      run.mockImplementation(async () => {
+        setRuntimeAssets([])
+        useAssetStore.setState({ load: vi.fn(async () => setPanels([panel('show.pdf')])) } as never)
+      })
+      useUiStore.getState().statusAction!.run()
+      await vi.waitFor(() => {
+        expect(useUiStore.getState().leftOpen || useDocumentStore.getState().doc.objects.length > 0).toBe(true)
+      })
+      expect(useDocumentStore.getState().doc.objects).toHaveLength(0)
+      expect(run).toHaveBeenCalledTimes(1)
     })
 
     it('运行途中换了项目：跑完也不把图放进新项目', async () => {
@@ -350,6 +496,11 @@ describe('applyOpenRequest', () => {
       await uncached()
       useUiStore.setState({ leftOpen: false, leftTab: 'outline' } as never)
       run.mockImplementation(async () => {
+        const started = useScriptRunStore.getState().byScript['show.py']
+        useScriptRunStore.setState({ byScript: { 'show.py': {
+          ...started, phase: 'captured_one',
+          descriptors: [{ ...descriptor('show.py', 'show'), capture_source: 'savefig', original_artifact: 'show.pdf' }],
+        } } })
         setRuntimeAssets([])
         useAssetStore.setState({ load: vi.fn(async () => setPanels([panel('show.pdf')])) } as never)
       })
@@ -357,6 +508,22 @@ describe('applyOpenRequest', () => {
       await vi.waitFor(() => expect(useDocumentStore.getState().doc.objects).toHaveLength(1))
       expect((useDocumentStore.getState().doc.objects[0] as { fileId: string }).fileId).toBe('show.pdf')
       expect(useUiStore.getState().leftOpen).toBe(false)
+    })
+
+    it('savefig 只产出 PNG 时按本次原件落图，不能优先打开同名 PDF', async () => {
+      await uncached()
+      run.mockImplementation(async () => {
+        const started = useScriptRunStore.getState().byScript['show.py']
+        useScriptRunStore.setState({ byScript: { 'show.py': {
+          ...started, phase: 'captured_one',
+          descriptors: [{ ...descriptor('show.py', 'show'), capture_source: 'savefig', original_artifact: 'show.png' }],
+        } } })
+        setRuntimeAssets([])
+        useAssetStore.setState({ load: vi.fn(async () => setPanels([panel('show.pdf'), panel('show.png')])) } as never)
+      })
+      useUiStore.getState().statusAction!.run()
+      await vi.waitFor(() => expect(useDocumentStore.getState().doc.objects).toHaveLength(1))
+      expect(useDocumentStore.getState().doc.objects[0]).toMatchObject({ fileId: 'show.png' })
     })
 
     it('运行途中 A → B → A（同 id、代际已变）：不落图、不开素材库', async () => {

@@ -51,6 +51,9 @@ export const supportPageUrl = (locale: Locale): string =>
 /** 高级版价格页（四档通行证在那里选；应用内「购买」「续费」只是打开它） */
 export const premiumPageUrl = (locale: Locale): string =>
   `${WEBSITE_URL}${locale === 'zh-CN' ? '/zh/premium/' : '/premium/'}`
+/** 官网更新日志目录（列出每个版本）；更新内容不全时「更新日志」链接去这里，能看到漏掉的那几版 */
+export const changelogIndexUrl = (locale: Locale): string =>
+  `${WEBSITE_URL}${locale === 'zh-CN' ? '/zh/changelog/' : '/changelog/'}`
 export const CODEX_GUIDE_URL = `${REPO_URL}#using-tavotto-in-codex-plugin`
 
 export const PACKAGE_KIND = 'tavotto-package'

@@ -53,6 +53,10 @@ INTERNAL: dict[str, tuple[str, list[str]]] = {
         "内置 Agent 的工具调用结果：作为 tool result 回给模型，不经 HTTP 错误体、不进界面",
         ["bad_arguments", "tool_crashed", "unknown_tool"],
     ),
+    "engine/agenttools/suggesttools.py": (
+        "内置助手建议组的工具结果：回给模型，不经 HTTP 错误体、不进界面",
+        ["bad_todos"],
+    ),
     "engine/bridge.py": (
         "native bridge 的进程间控制通道（BridgeError）：由 nativesession 折成 `native_*` 稳定码（有文案）后才到界面",
         [
@@ -153,11 +157,11 @@ INTERNAL: dict[str, tuple[str, list[str]]] = {
     "engine/vectoredit.py": ("矢量编辑 Agent 工具的 errors 列表：回给模型", ["checks_failed"]),
     "engine/vectorplan.py": (
         "矢量方案的拒绝原因：修改方案卡自己有文案（`ai:changePlan.*`，changePlanModel 路由）",
-        ["too_many_steps"],
+        ["selection_too_large", "too_many_steps"],
     ),
     "engine/mechanism.py": (
-        "机理图工具回包：Pro 组件缺失由修改方案卡 / 授权灰态处理（changePlanModel），bad_family 是回给模型的参数错",
-        ["bad_family", "pro_required", "pro_unavailable"],
+        "已撤掉的图元清单：只回给还在用旧插件的宿主（catalog_view），不上界面",
+        ["retired"],
     ),
     "engine/layoutarrangeapply.py": (
         "一键排版应用的 Pro 门：前端转成授权灰态，不展示文案",

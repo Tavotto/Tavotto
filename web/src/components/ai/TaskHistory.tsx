@@ -16,6 +16,7 @@ import {
   pinAiHistory,
   type AiHistoryEntry,
 } from '@/lib/api'
+import { historyWord } from '@/lib/aiDoneSummary'
 import { parseRenames } from '@/lib/overrideIdentity'
 import { currentProjectId } from '@/lib/session'
 import { cn } from '@/lib/utils'
@@ -26,6 +27,7 @@ import { Button, IconButton } from '../ui/Button'
 import { EmptyState } from '../ui/EmptyState'
 import { LegacyHistoryLine } from './LegacyHistoryLine'
 import { SearchInput } from '../ui/SearchInput'
+import { SentButFailed } from './SentButFailed'
 import { Select } from '../ui/Select'
 import { statusLabel } from './transcriptModel'
 import { AgentBadge, HistoryDetailsCard, HoverPopover, RevertConflictCard } from './historyRowCards'
@@ -225,12 +227,22 @@ function HistoryRow({
   const caps = useAiStore((s) => s.caps)
   // 回滚被「脚本之后又改过」拒绝：这一条下面给出路（查看差异），不只在状态栏说一句
   const [conflict, setConflict] = useState<UiMessage | null>(null)
+  // 删除是永久的：原行就地确认（宪法「行内的危险动作先就地确认」）
+  const [confirming, setConfirming] = useState(false)
+  const deleteRef = useRef<HTMLButtonElement>(null)
+  const refocusDelete = useRef(false)
+  useEffect(() => {
+    if (confirming || !refocusDelete.current) return
+    refocusDelete.current = false
+    deleteRef.current?.focus()
+  }, [confirming])
   const failed = entry.status === 'failed' || entry.status === 'timeout' || entry.status === 'interrupted'
   const running = entry.status === 'running'
   // 状态点 + 一个词：完成的任务说「有改动 / 没有改动」（不再单独说「完成」），其余照状态说
-  const tone = failed ? 'danger' : running ? 'accent' : entry.status === 'done' && entry.changed ? 'ok' : 'neutral'
+  const tone = failed ? 'danger' : running ? 'accent' : entry.status === 'done' && (entry.changed || entry.layout_written || entry.exports?.length || entry.run_settings_written || entry.outward?.length) ? 'ok' : 'neutral'
+  const baseKey = entry.changed ? 'history.state.changed' : entry.layout_written ? (entry.run_settings_written ? 'history.state.layoutRunSettingsChanged' : 'history.state.layoutChanged') : entry.exports?.length ? (entry.run_settings_written ? 'history.state.runSettingsChangedExported' : 'history.state.exported') : entry.run_settings_written ? 'history.state.runSettingsChanged' : null
   const word =
-    entry.status === 'done' ? ai(entry.changed ? 'history.state.changed' : 'history.state.unchanged') : statusLabel(entry.status)
+    entry.status === 'done' ? (historyWord(baseKey && ai(baseKey), entry.outward) ?? ai('history.state.unchanged')) : statusLabel(entry.status)
   // 「整张图」是默认范围，不说；改的是子图 / 元素才写出来
   const scope = entry.scope && entry.scope !== 'figure' ? entry.target || ai(`scope.${entry.scope}`) : null
   // 历史里的 provider 是**当时**用的那个 Agent id：显示名从当前 capabilities 查，查不到就原样显示 id
@@ -245,7 +257,8 @@ function HistoryRow({
       className="group/hrow relative rounded-md px-2 py-1.5 transition-colors duration-fast focus-within:bg-surface-hover hover:bg-surface-hover"
     >
       <p className="line-clamp-2 text-sm leading-relaxed text-ink">{entry.prompt}</p>
-      <div data-ai-history-meta className="mt-0.5 flex h-5 min-w-0 items-center gap-1.5 pe-20 text-xs text-ink-3">
+      <SentButFailed status={entry.status} outward={entry.outward} className="m-0 mt-0.5 break-words text-xs text-ink-2" />
+      <div data-ai-history-meta className={cn('mt-0.5 flex h-5 min-w-0 items-center gap-1.5 text-xs text-ink-3', confirming ? 'pe-36' : 'pe-20')}>
         <AgentBadge entry={entry} agent={agent} name={agentName} pj={pj} />
         <HoverPopover
           ariaLabel={ai('history.moreInfo')}
@@ -297,11 +310,31 @@ function HistoryRow({
           />
         </HoverPopover>
       </div>
+      {confirming ? (
+        <DeleteConfirm
+          onCancel={(refocus) => {
+            refocusDelete.current = refocus
+            setConfirming(false)
+          }}
+          onConfirm={() =>
+            deleteAiHistory(entry.id, pj).then(
+              () => {
+                if (stillMine()) onChanged()
+              },
+              (e) => {
+                if (!stillMine()) return
+                setConfirming(false)
+                useUiStore.getState().setStatus(backendErrorMsg(e), 'error')
+              },
+            )
+          }
+        />
+      ) : (
       <div
         data-ai-history-actions
         className={cn(
           // 放在元信息那一行的右端（那里本来就空着），不压提示词；不加底板、阴影
-          'absolute right-1 bottom-1 flex items-center gap-px',
+          'absolute right-1 bottom-1.5 flex items-center gap-px',
           'pointer-events-none opacity-0 transition-opacity duration-fast',
           'group-focus-within/hrow:pointer-events-auto group-focus-within/hrow:opacity-100 group-hover/hrow:pointer-events-auto group-hover/hrow:opacity-100',
         )}
@@ -350,15 +383,17 @@ function HistoryRow({
           </IconButton>
         )}
         <IconButton
+          ref={deleteRef}
           data-ai-history-delete
           label={ai('history.delete')}
           iconSize="xs"
           className="text-ink-3 hover:text-ink"
-          onClick={() => void deleteAiHistory(entry.id, pj).then(() => stillMine() && onChanged())}
+          onClick={() => setConfirming(true)}
         >
           <Trash2 size={ICON_SIZE.sm} />
         </IconButton>
       </div>
+      )}
       <RevertConflictCard
         text={conflict ? formatMessage(conflict) : null}
         onView={() => {
@@ -367,6 +402,76 @@ function HistoryRow({
           onDismiss()
         }}
       />
+    </div>
+  )
+}
+
+/** 与元信息行同一字号的文字操作；`after` 把可点区域撑到 28px 高，不占版面 */
+const CONFIRM_ACTION = 'relative rounded-sm text-xs leading-5 outline-none after:absolute after:-inset-x-1.5 after:-inset-y-1 focus-visible:focus-ring'
+
+/**
+ * 删除的就地确认：只把右侧那排图标换成「取消　删除」，状态与时间不动、行高不变；「删除」落在垃圾桶原来的右端。焦点落「取消」；Esc / 焦点离开 = 取消。
+ * Esc 在 window 捕获阶段拦下，否则外层弹层先把整个任务历史关了。按下时不让按钮抢焦点——WebKit 点按钮不给焦点，
+ * 「取消」先失焦就会在点击落下之前把确认行收掉。
+ */
+function DeleteConfirm({ onCancel, onConfirm }: { onCancel: (refocus: boolean) => void; onConfirm: () => Promise<void> }) {
+  useTranslation(['ai', 'common'])
+  const cancelRef = useRef<HTMLButtonElement>(null)
+  const deleting = useRef(false)
+  const [busy, setBusy] = useState(false)
+  const cancel = useRef(onCancel)
+  cancel.current = onCancel
+  useEffect(() => {
+    cancelRef.current?.focus()
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape') return
+      e.preventDefault()
+      e.stopPropagation()
+      if (!deleting.current) cancel.current(true)
+    }
+    window.addEventListener('keydown', onKey, true)
+    return () => window.removeEventListener('keydown', onKey, true)
+  }, [])
+  return (
+    <div
+      data-ai-history-confirm
+      role="group"
+      aria-label={ai('history.delete')}
+      className="absolute right-2 bottom-1.5 flex h-5 items-center gap-3"
+      onMouseDown={(e) => e.preventDefault()}
+      onBlur={(e) => {
+        // 删除中按钮置忙会失焦，那不是用户走开了
+        if (!deleting.current && !e.currentTarget.contains(e.relatedTarget as Node | null)) onCancel(false)
+      }}
+    >
+      <button
+        ref={cancelRef}
+        type="button"
+        data-ai-history-confirm-cancel
+        className={cn(CONFIRM_ACTION, 'text-ink-2 hover:text-ink')}
+        onClick={() => {
+          if (!deleting.current) onCancel(true)
+        }}
+      >
+        {translate('actions.cancel', { ns: 'common' })}
+      </button>
+      <button
+        type="button"
+        data-ai-history-confirm-delete
+        aria-busy={busy || undefined}
+        className={cn(CONFIRM_ACTION, 'font-medium text-danger', busy && 'text-shimmer')}
+        onClick={() => {
+          if (deleting.current) return
+          deleting.current = true
+          setBusy(true)
+          void onConfirm().finally(() => {
+            deleting.current = false
+            setBusy(false)
+          })
+        }}
+      >
+        {translate('actions.delete', { ns: 'common' })}
+      </button>
     </div>
   )
 }

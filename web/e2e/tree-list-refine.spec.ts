@@ -82,6 +82,17 @@ test('元素树：键位（Home/End/→进首子/←回父）、内凹焦点环�
   expect(ring.width).toBe(2)
   expect(ring.offset, '焦点环必须内凹（offset < 0），不能外扩去盖邻行').toBeLessThan(0)
 
+  // 同一棵树来回切换方式。点按后程序化移动焦点仍然不画环，键盘导航后恢复。
+  await first.locator('[data-tree-label]').click()
+  await childRow.focus()
+  await expect(childRow).toBeFocused()
+  await expect(childRow).toHaveCSS('outline-style', 'none')
+  await page.keyboard.press('ArrowDown')
+  await expect.poll(() => page.evaluate(() => {
+    const el = document.activeElement
+    return el?.matches('[data-tree="elements"] [data-el]') && getComputedStyle(el).outlineStyle
+  })).toBe('solid')
+
   // G4：聚类行计数（TreeCount 的 28px 槽）与元素行 ⋯ 同一条中心线
   // 每条量值前先断言目标恰好一个：选择器漂了要红在这里，不能量错对象或空转
   const clusterRow = page.locator('[data-tree="elements"] [data-el*="#"]').first()

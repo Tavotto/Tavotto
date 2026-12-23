@@ -188,6 +188,11 @@ def _log_fetch_failure(exc: BaseException, trust_source: str) -> None:
     )
 
 
+def _skip_startup_check() -> bool:
+    """The browser status request and the background thread share this opt-out."""
+    return bool(os.environ.get("TAVOTTO_NO_UPDATE_CHECK"))
+
+
 def check(force: bool = False) -> dict:
     """回 {current, latest, update_available, …}。
 
@@ -203,7 +208,7 @@ def check(force: bool = False) -> dict:
         "releases_url": brand.RELEASES_URL,
     }
     fresh = (time.time() * 1000 - st["last_check_ms"]) < CHECK_INTERVAL_S * 1000
-    if not force and (not st["auto_check"] or fresh):
+    if not force and (_skip_startup_check() or not st["auto_check"] or fresh):
         cached = dict(st["last_result"] or {})
         # update_available 必须按**当前运行版本**现算：缓存里存的是按检查
         # 当时的版本比出来的结果，升级并重启后原样回放会出现「有新版本
@@ -252,7 +257,7 @@ def check_in_background() -> None:
     有自己的 `TAVOTTO_NO_TELEMETRY`，两个开关刻意不互相代管：把它们合成一个，
     用户想关掉用量统计就得连安全更新提醒一起关掉。
     """
-    if os.environ.get("TAVOTTO_NO_UPDATE_CHECK"):
+    if _skip_startup_check():
         return
 
     def run():

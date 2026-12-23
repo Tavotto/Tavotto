@@ -596,6 +596,8 @@ class FixSession:
     prep_session_id: str
     #: 这次修复用的连接 `(provider id, 型号)`：结束后把 runner 的自救回报落进这条记录（没有 = 不落）
     endpoint: tuple[str, str, str] | None = None
+    #: 发起这次修复的浏览器登录（`app._card_login`）：批准类回答只认它。没有会话认证时是 ""；不是页面发起的是 None
+    owner: str | None = ""
     #: 会话收尾（任何结局：完成 / 失败 / 取消 / 超时 / 看门狗强收）时调一次的清理钩子——内置 AI 任务的关闭（`hosted_ai.Lease.close`）。
     #: 钩子自己要幂等且不抛；这里仍兜一层
     on_finish: Callable[[], None] | None = None
@@ -941,6 +943,7 @@ class FixSessions:
         cli_agent: str = "",
         host: bool = False,
         ask: Callable[[FixSession, dict], dict] | None = None,
+        owner: str | None = "",
     ) -> FixSession:
         """`host=True`：宿主驱动（见 `FixSession.host`）——不起工作线程、签一枚令牌给 `call_tool` 认会话；`ask` 取代弹卡
         （宿主里没有 Tavotto 卡片，`fixhost` 把卡片落成预览 + `next: ask_user`）。"""
@@ -956,6 +959,7 @@ class FixSessions:
                 script=script,
                 prep_session_id=prep_session_id,
                 endpoint=endpoint,
+                owner=owner,
                 on_finish=on_finish,
                 cli_agent=cli_agent if cli is not None else "",
                 host=host,
@@ -1595,6 +1599,9 @@ class FixSessions:
         _trace_wait(s.trace, wait, kind, (p.result or {}).get("answer"), s.ctx)
         self._notify(s)
         return p.result or {"answer": "cancelled"}
+
+    def owner_of(self, fix_id: object, scope: str) -> str | None:
+        return self._find(fix_id, scope).owner
 
     def answer(
         self, fix_id: object, scope: str, card_id: object, answer: object, text: object = None

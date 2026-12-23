@@ -8,8 +8,9 @@ import { useExactPanelManifest, usePanelRender } from '@/store/renderStore'
 import { useUiStore } from '@/store/uiStore'
 import type { PanelObject } from '@/types/document'
 import { Button } from '../ui/Button'
-import { Section } from '../ui/Field'
+import { Row, Section } from '../ui/Field'
 import { ElementInspector, ScaleField } from './ElementInspector'
+import { INSPECTOR_LABEL_W } from './layout'
 import { groupByGid } from './roles/hierarchy'
 import { roleIcon } from './roles/roleIcons'
 import { engineLabel } from './roles/registry'
@@ -89,7 +90,7 @@ export function GroupPage({
 
   return (
     <div data-group-page={group.gid}>
-      <Section plainTitle title={gt('membersTitle', { count: members.length })}>
+      <Section title={gt('membersTitle')}>
         <ul className="flex flex-col gap-0.5">
           {members.map((m) => {
             const Icon = roleIcon(m.role)
@@ -97,7 +98,7 @@ export function GroupPage({
               <li key={m.gid}>
                 <Button
                   size="sm"
-                  className="w-full justify-start px-1.5 text-ink-2"
+                  className="-mx-1.5 w-[calc(100%+0.75rem)] justify-start px-1.5 text-ink-2"
                   data-group-member={m.gid}
                   onClick={() => select(m.gid)}
                 >
@@ -111,31 +112,29 @@ export function GroupPage({
         </ul>
       </Section>
 
-      {colorbar && (
-        <Section plainTitle title={gt('colorSourceTitle')}>
-          <p className="text-xs leading-relaxed text-ink-3">
-            {mappable
-              ? gt('colorSourceFrom', {
-                  colorbar: engineLabel(colorbar.label),
-                  source: engineLabel(mappable.label),
-                })
-              : gt('colorSourceUnknown', { colorbar: engineLabel(colorbar.label) })}
-          </p>
-          {mappable && (
-            <Button
-              size="sm"
-              className="mt-1 -ml-1.5 px-1.5 text-ink-2"
-              data-group-color-source={mappable.gid}
-              onClick={() => select(mappable.gid)}
-            >
-              <span className="truncate">{gt('selectColorSource', { label: engineLabel(mappable.label) })}</span>
-              <ChevronRight size={ICON_SIZE.xs} className="shrink-0 text-ink-3" aria-hidden />
-            </Button>
-          )}
-        </Section>
-      )}
-
-      <Section plainTitle title={translate('group.layout', { ns: 'inspector' })}>
+      <Section>
+        {/* 颜色来源：一行「标签 + 去处」，点它就选中；没有来源时照实写「未知」（悬停说为什么） */}
+        {colorbar && (
+          <Row label={gt('colorSourceTitle')} labelWidth={INSPECTOR_LABEL_W} className="mb-1.5">
+            {mappable ? (
+              <Button
+                size="sm"
+                className="-ml-1.5 min-w-0 px-1.5 text-ink"
+                data-group-color-source={mappable.gid}
+                title={gt('colorSourceFrom', { source: engineLabel(mappable.label) })}
+                aria-label={gt('selectColorSource', { label: engineLabel(mappable.label) })}
+                onClick={() => select(mappable.gid)}
+              >
+                <span className="truncate">{engineLabel(mappable.label)}</span>
+                <ChevronRight size={ICON_SIZE.xs} className="shrink-0 text-ink-3" aria-hidden />
+              </Button>
+            ) : (
+              <span className="text-sm text-ink-3" title={gt('colorSourceUnknown', { colorbar: engineLabel(colorbar.label) })}>
+                {translate('panel.unknown', { ns: 'inspector' })}
+              </span>
+            )}
+          </Row>
+        )}
         {blocked ? (
           // 整组不能变换：缩放控件不摆，按原因说清楚
           <p className="text-xs leading-relaxed text-ink-3" data-group-blocked={blocked}>
@@ -144,10 +143,7 @@ export function GroupPage({
         ) : !layout ? (
           <p className="text-xs leading-relaxed text-ink-3">{gt('layoutSyncing')}</p>
         ) : (
-          <>
-            <ScaleField panel={panel} group={layout} />
-            <p className="mt-2 text-xs leading-relaxed text-ink-3">{gt('layoutHint')}</p>
-          </>
+          <ScaleField panel={panel} group={layout} />
         )}
       </Section>
     </div>

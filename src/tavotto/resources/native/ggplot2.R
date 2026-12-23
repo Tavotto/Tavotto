@@ -270,7 +270,7 @@ ggplot_axis_marks <- function(guide, params, theme, spacing) {
                     (!inherits(minor$line$arrow, "arrow") && (minor$size < 0) == (major$size < 0)))) {
     if (major$size < 0) "in" else "out"
   }
-  list(major = major, minor = minor, direction = direction,
+  list(major = major, minor = minor, direction = direction, local_theme = names(params$theme),
        minor_editable = isTRUE(params$minor.ticks) || !is.null(spacing$minor))
 }
 
@@ -599,7 +599,7 @@ ggplot_reflow_facet_guides <- function(table, layout, theme, text_targets, tick_
 
 ggplot_guide_table <- function(state, edits, colour_edits, axis_styles, guide_strokes, axis_changes,
                                grid_edits, theme_edits, aspect, side_edits, facet_changes, point_edits, member_edits,
-                               titles, legend_layouts, capture_order = FALSE) {
+                               titles, legend_layouts, capture_order = FALSE, legend_fonts = list()) {
   built <- state$built
   plot <- ggplot_relabel_titles(built$plot, titles)
   axes_target <- state$axes_targets[[ggplot_axes_gid]]
@@ -607,15 +607,16 @@ ggplot_guide_table <- function(state, edits, colour_edits, axis_styles, guide_st
   if (length(theme_edits)) plot$theme <- plot$theme + do.call(ggplot2::theme, theme_edits)
   guide_params <- plot$guides$params
   guides <- plot$guides$guides
-  for (gid in names(legend_layouts)) {
+  for (gid in union(names(legend_layouts), names(legend_fonts))) {
     recipe <- state$legend_targets[[gid]]$layout
-    edit <- legend_layouts[[gid]]
+    edit <- legend_layouts[[gid]] %||% list()
     spacing <- edit[intersect(names(edit), names(recipe$spacing))]
     index <- recipe$index
     guide_params[[index]] <- ggplot_legend_layout_params(guide_params[[index]], edit$ncol)
     guides[[index]] <- ggplot_layout_legend_guide(
       guides[[index]], stats::setNames(recipe$cells, recipe$labels), spacing,
-      entry_labels = ggplot_requested_legend_labels(recipe$labels, edit$entry_order)
+      entry_labels = ggplot_requested_legend_labels(recipe$labels, edit$entry_order),
+      fonts = legend_fonts[[gid]]
     )
   }
   remapped <- if (length(colour_edits)) ggplot_remap_colour_scales(state, colour_edits, guide_params)
@@ -908,6 +909,41 @@ ggplot_legend_layout_recipe <- function(built, table, gid, slots, guide, title) 
        spacing = attr(guide, "tavotto_legend_spacing", exact = TRUE))
 }
 
+# Use the same trained guide key and source groups that repaint the swatch.
+# A composite key represents several geoms and has no single series owner.
+ggplot_legend_series <- function(layout, guides, points, lines) {
+  index <- layout$index
+  params <- guides$params[[index]]
+  kind <- names(params$decor)
+  if (length(kind) != 1L) return(NULL)
+  guide_id <- names(guides$params)[[index]]
+  targets <- if (kind == "geom_point") points else lines
+  candidates <- lapply(targets, function(target) {
+    group <- target$group
+    if (is.null(group) || !is.null(group$shared)) return(NULL)
+    if (kind == "geom_point") {
+      if (!identical(group$guide, guide_id)) return(NULL)
+      group$key
+    } else if (identical(target$key_name, kind) && identical(unname(target$guide_keys), index) &&
+               !is.null(group$source_value)) group$index
+  })
+  # Multiple facet aliases may link to a single shared owner.
+  ids <- names(Filter(Negate(is.null), candidates))
+  if (!length(ids)) return(NULL)
+  by_row <- split(ids, as.integer(unlist(candidates[ids], use.names = FALSE)))
+  sources <- list()
+  for (row in names(by_row)) {
+    key <- as.integer(row)
+    owners <- unique(vapply(by_row[[row]], function(id) {
+      targets[[id]]$group$owner %||% id
+    }, character(1L)))
+    if (length(owners) == 1L && owners %in% ids && isTRUE(params$decor[[kind]]$data$.draw[[key]])) {
+      sources[[params$key$.label[[key]]]] <- owners[[1L]]
+    }
+  }
+  sources
+}
+
 ggplot_legend_viewport <- function(table, target) {
   slot <- target$slot
   box <- table$grobs[[slot]]
@@ -921,7 +957,7 @@ ggplot_legend_viewport <- function(table, target) {
   c(viewport, box$name, ggplot_cell_name(box$layout[guide_slot, ]), guide$vp$name)
 }
 
-ggplot_measure_legend_layout <- function(built, table, targets) {
+ggplot_measure_legend_layout <- function(built, table, targets, points, lines) {
   guides <- ggplot_legend_guides(table)
   for (prefix in names(guides)) {
     item <- guides[[prefix]]
@@ -934,6 +970,7 @@ ggplot_measure_legend_layout <- function(built, table, targets) {
     gid <- if (single) item$host else prefix
     layout <- ggplot_legend_layout_recipe(built, table, gid, item$slots, item$guide, title)
     if (!length(layout)) next
+    layout$sources <- ggplot_legend_series(layout, built$plot$guides, points, lines)
     if (single) {
       targets[[gid]]$layout <- layout
     } else if (!is.null(layout$ncol) || length(layout$spacing)) {
@@ -1044,7 +1081,16 @@ ggplot_text_targets <- function(table, frame_pt, colourbar_titles, axes_targets,
     target$font_families <- families
     target
   })
-  targets <- c(targets, ggplot_legend_targets(table, colourbar_titles), ggplot_facet_labels(table), ticks)
+  legends <- ggplot_legend_targets(table, colourbar_titles)
+  for (gid in names(legends)) {
+    if (endsWith(gid, ".title") || isTRUE(legends[[gid]]$legend_entry)) {
+      # Legend title and entry typography goes through the legend theme, so the
+      # guide lays itself out again (see ggplot_legend_font_edits).
+      legends[[gid]]$legend_font <- TRUE
+      legends[[gid]]$font_families <- families
+    }
+  }
+  targets <- c(targets, legends, ggplot_facet_labels(table), ticks)
   measure_ggplot_targets(targets, frame_pt)
 }
 
@@ -1355,6 +1401,13 @@ ggplot_line_group_targets <- function(built, layer, parts, paint, parent_gid, fa
     group$style <- ggplot_curve_group_style(parts, rows, "linestyle", function(part) part$style, shared)
     alpha <- ggplot_curve_group_style(parts, rows, "alpha", function(part) part$stroke_alpha / 255, shared)
     if (is.null(group$width) || is.null(group$style) || is.null(group$visible)) next
+    if (!faceted && is.null(shared_parent) && measured_categories && length(target$curve_style)) {
+      saved <- target$curve_style[intersect(c("linewidth", "linestyle"), names(target$curve_style))]
+      group$group$pen <- Filter(Negate(is.null), lapply(saved, function(strokes) {
+        values <- unique(strokes[rows[[1L]]])
+        if (length(values) == 1L && !is.na(values)) values[[1L]]
+      }))
+    }
     guide_alpha <- !"alpha" %in% names(params$override.aes) &&
       "alpha" %in% names(params$decor[[target$key_name]]$data)
     group$opacity_editable <- !"alpha" %in% mapping && !is.null(alpha) &&
@@ -1717,10 +1770,14 @@ ggplot_line_targets <- function(built, panels, layer_grobs, maps) {
       } else {
         targets[[gid]] <- target
         if (panels$single && !interval && !scoped_smooth) {
-          if (!is.null(final_line$tavotto_curve_style)) targets[[gid]] <- NULL
-          targets <- c(targets, ggplot_line_group_targets(
+          members <- ggplot_line_group_targets(
             built, layer, list(target), list(ggplot_line_group_paint(line)), gid, FALSE, groups, mapping
-          ))
+          )
+          # The parent owns the original layer pen. A saved category edit
+          # must keep that same parent and the individual strokes on replay.
+          if (!is.null(final_line$tavotto_curve_style) &&
+              (is.null(final_line$tavotto_curve_base) || !length(members))) targets[[gid]] <- NULL
+          targets <- c(targets, members)
         }
       }
     }
@@ -2131,7 +2188,9 @@ capture_ggplot <- function(plot, frame_pt, palettes = NULL) {
     layer_order_targets <- ggplot_layer_order_targets(
       table, layer_priorities, c(line_targets, point_targets, bar_targets, ribbon_targets)
     )
-    legend_targets <- ggplot_measure_legend_layout(built, table, ggplot_legend_boxes(table))
+    legend_targets <- ggplot_measure_legend_layout(
+      built, table, ggplot_legend_boxes(table), point_targets, line_targets
+    )
     legend_boxes <- measure_ggplot_legends(legend_targets, frame_pt)
     legend_targets <- Filter(function(target) {
       is.null(target$parent_gid) || !is.null(legend_boxes[[target$parent_gid]])
@@ -2184,6 +2243,7 @@ capture_ggplot <- function(plot, frame_pt, palettes = NULL) {
     state$legend_targets <- list()
     svg <- render_ggplot(state, observed = observed)
   }
+  state$text_targets <- ggplot_legend_font_gate(state)
   if (!is.null(observed)) state$tick_member_scopes <- ggplot_anchor_authored_ticks(state, observed$layout)
   list(state = state, svg = svg)
 }
@@ -2288,7 +2348,7 @@ ggplot_text_paint <- function(target, edits) {
       next
     }
     if (prop == "fontsize") {
-      if (is.null(target$title_dimension) && !isTRUE(target$font_size_editable)) {
+      if (is.null(target$title_dimension) && !isTRUE(target$font_size_editable) && !isTRUE(target$legend_font)) {
         stop("The requested native R text style is unavailable.")
       }
       if (!is_positive_ggplot_number(value)) stop("The native R font size must be a positive number.")
@@ -2375,6 +2435,23 @@ ggplot_axis_mark_theme <- function(gid, marks, edit) {
   elements
 }
 
+ggplot_source_tick_marks <- function(gid, tick, input) {
+  # Only a single axis per side can use a plot-wide theme. Centred ticks
+  # additionally move the strokes in build_ticks, outside the theme.
+  if (!gid %in% names(ggplot_axis_tick_theme_names) || !identical(tick$kind, "axis")) return(NULL)
+  edited <- input[intersect(names(input), c(ggplot_axis_mark_props, "direction"))]
+  if (!length(edited) || identical(edited$direction, "inout")) return(NULL)
+  theme <- ggplot_axis_mark_theme(gid, tick$marks, edited)
+  # A guide's own side-specific setting takes precedence over the plot.
+  if (any(names(theme) %in% tick$marks$local_theme)) return(NULL)
+  # Take the signed big points and native linewidths from the live guide,
+  # including the unchanged minor values it resolved before editing.
+  values <- lapply(theme, function(field) {
+    if (grid::is.unit(field)) as.numeric(field) else field$linewidth
+  })
+  list(edited = edited, values = values)
+}
+
 ggplot_centered_axis_guide <- function() {
   ggplot2::ggproto(NULL, ggplot2::GuideAxis,
     build_ticks = function(key, elements, params, position = params$opposite) {
@@ -2440,6 +2517,60 @@ ggplot_axis_style_edits <- function(state, edits) {
   result
 }
 
+# Family and size are one theme operation per legend; weight and style stay on
+# the addressed text grob so one entry can differ from the others. The title is a
+# single grob per legend, so its face goes through the theme with the rest.
+ggplot_legend_font_props <- c("fontsize", "fontfamily")
+ggplot_legend_is_title <- function(gid, target) !isTRUE(target$legend_entry) && endsWith(gid, ".title")
+ggplot_legend_theme_props <- function(gid, target) {
+  if (ggplot_legend_is_title(gid, target)) c(ggplot_legend_font_props, "weight", "style") else ggplot_legend_font_props
+}
+
+# The legend whose guide can be laid out again for this text; NULL when the
+# legend has no layout recipe (then its typography stays unavailable).
+ggplot_legend_host <- function(state, target) {
+  hosts <- intersect(target$legend_containers, names(state$legend_targets))
+  hosts <- hosts[vapply(hosts, function(gid) !is.null(state$legend_targets[[gid]]$layout$index), logical(1L))]
+  if (length(hosts)) hosts[[1L]]
+}
+
+ggplot_legend_font_gate <- function(state) {
+  targets <- state$text_targets
+  for (gid in names(targets)) {
+    target <- targets[[gid]]
+    if (isTRUE(target$legend_font) && is.null(ggplot_legend_host(state, target))) {
+      targets[[gid]]$legend_font <- NULL
+      targets[[gid]]$font_families <- NULL
+    }
+  }
+  targets
+}
+
+# Legend title and entry typography as one theme operation per legend, applied
+# while the guide is drawn so the legend measures its own text again.
+ggplot_legend_font_edits <- function(state, edits) {
+  result <- list()
+  for (gid in intersect(names(edits), names(state$text_targets))) {
+    target <- state$text_targets[[gid]]
+    edit <- edits[[gid]]
+    props <- intersect(ggplot_legend_theme_props(gid, target), names(edit))
+    if (!isTRUE(target$legend_font) || !length(props)) next
+    host <- ggplot_legend_host(state, target)
+    size <- edit$fontsize
+    if (!is.null(size) && (!is_positive_ggplot_number(size) || size < 3 || size > 200)) {
+      stop("The native R legend font size must be between 3 and 200 points.")
+    }
+    styled <- ggplot_text_paint(target, edit[setdiff(props, "fontsize")])
+    face <- if (!is.null(edit$weight) || !is.null(edit$style)) ggplot_element_faces[[styled$paint$font]]
+    font <- Filter(Negate(is.null), list(
+      size = size, face = face, family = if (!is.null(edit$fontfamily)) styled$paint$fontfamily
+    ))
+    part <- if (ggplot_legend_is_title(gid, target)) "title" else "text"
+    result[[host]][[part]] <- utils::modifyList(result[[host]][[part]] %||% list(), font)
+  }
+  result
+}
+
 ggplot_title_theme <- function(targets, edits) {
   # Rebuild title layout through the same ggplot2 theme operation as an R script.
   # The guide table retains the built data and drawing work from the capture.
@@ -2474,6 +2605,20 @@ ggplot_legend_position <- function(edit) {
   value
 }
 
+# Source recipes apply the category pen after the layer defaults. Replay
+# those same fields for the guide, plot and inspector, without turning them
+# into new edits for source export. An explicit category edit still wins.
+ggplot_curve_render_edits <- function(state, edits) {
+  if (!length(intersect(names(edits), names(state$line_targets)))) return(edits)
+  for (gid in names(state$line_targets)) {
+    group <- state$line_targets[[gid]]$group
+    if (!length(group$pen)) next
+    inherited <- intersect(names(group$pen), names(edits[[group$parent]]))
+    for (prop in setdiff(inherited, names(edits[[gid]]))) edits[[gid]][[prop]] <- group$pen[[prop]]
+  }
+  edits
+}
+
 ggplot_guide_stroke_edits <- function(state, edits) {
   gids <- intersect(names(edits), names(state$line_targets))
   edits[gids[vapply(state$line_targets[gids], function(line) {
@@ -2498,6 +2643,7 @@ ggplot_table_for <- function(state, edits) {
   edits <- Filter(length, edits)
   edits <- ggplot_authored_locator_edits(state, edits)
   edits <- ggplot_expand_point_groups(state, edits)
+  edits <- ggplot_curve_render_edits(state, edits)
   table <- state$table
   layout <- state$built$layout
   text_targets <- state$text_targets
@@ -2540,6 +2686,7 @@ ggplot_table_for <- function(state, edits) {
     }
     if (any(names(edit) %in% properties)) legend_layouts[[gid]] <- edit[intersect(names(edit), properties)]
   }
+  legend_fonts <- ggplot_legend_font_edits(state, edits)
   titles <- list()
   for (gid in intersect(names(edits), names(ggplot_text_slots))) {
     value <- edits[[gid]]$text
@@ -2557,7 +2704,8 @@ ggplot_table_for <- function(state, edits) {
   }
   if (length(tick_edits) || length(colour_edits) || length(axis_styles) || length(guide_strokes) || length(legend_layouts) ||
       length(point_edits) || length(axis_changes) || length(facet_changes) || length(grid_edits) || length(theme_edits) ||
-      !is.null(aspect) || length(side_edits) || length(member_edits) || length(titles) || length(state$authored_tick_recipes)) {
+      !is.null(aspect) || length(side_edits) || length(member_edits) || length(titles) || length(state$authored_tick_recipes) ||
+      length(legend_fonts)) {
     # A source writeback can move typography into the plot theme while
     # coordinate and guide edits stay in the document. Both scenes must
     # rebuild their guides on the same metrics device as the initial capture.
@@ -2565,7 +2713,7 @@ ggplot_table_for <- function(state, edits) {
       ggplot_guide_table(
         state, tick_edits, colour_edits, axis_styles, guide_strokes, axis_changes,
         grid_edits, theme_edits, aspect, side_edits, facet_changes, point_edits, member_edits,
-        titles, legend_layouts, capture_order = length(inspect_slots) > 0L
+        titles, legend_layouts, capture_order = length(inspect_slots) > 0L, legend_fonts = legend_fonts
       )
     }, capture_svg = FALSE)$value
     table <- guides$table
@@ -2703,8 +2851,12 @@ ggplot_table_for <- function(state, edits) {
     target <- text_targets[[gid]]
     if (is.null(target)) stop("The requested native R text is unavailable.")
     patch <- ggplot_text_edit(edits[[gid]], state$tick_targets[[gid]])
+    if (isTRUE(target$legend_font)) patch <- patch[setdiff(names(patch), ggplot_legend_theme_props(gid, target))]
     if (!length(patch)) next
     paint <- ggplot_text_paint(target, patch)$paint
+    # The relaid-out legend already carries the shared family and size; only the
+    # per-entry face may be written back over it.
+    if (isTRUE(target$legend_font) && all(names(patch) %in% c("weight", "style"))) paint <- paint["font"]
     if (isTRUE(target$hidden) && !isTRUE(target$data_label)) next
     label <- if (isTRUE(target$data_label)) patch$text
     if (is.null(target$boxed)) {
@@ -3063,7 +3215,8 @@ ggplot_manifest <- function(state, stem, edits = list(), measured = NULL) {
       }
       editable[[length(editable) + 1L]] <- family
     }
-    if (!is.null(target$title_dimension) || isTRUE(target$font_size_editable) || !is.null(tick$size)) {
+    if (!is.null(target$title_dimension) || isTRUE(target$font_size_editable) || isTRUE(target$legend_font) ||
+        !is.null(tick$size)) {
       native_size <- if (is.null(tick$size)) target$paint$fontsize * ggplot_text_cex(target$paint) else tick$size
       value_original <- round(native_size, 2)
       fontsize <- if (is.null(edit$fontsize)) value_original else round(edit$fontsize, 2)
@@ -3094,6 +3247,7 @@ ggplot_manifest <- function(state, stem, edits = list(), measured = NULL) {
         ))
       }
     }
+    element$source_tick_marks <- ggplot_source_tick_marks(gid, tick, input)
     locator_input <- input[intersect(names(input), ggplot_locator_props)]
     if (!is.null(tick$locator_axis) && length(locator_input)) {
       style <- edit[intersect(names(edit), ggplot_locator_props)]
@@ -3125,9 +3279,16 @@ ggplot_manifest <- function(state, stem, edits = list(), measured = NULL) {
     if (length(legend_parent)) {
       element$parent_gid <- legend_parent[[1L]]
       layout <- state$legend_targets[[element$parent_gid]]$layout
-      if (isTRUE(target$legend_entry) && length(layout$entry_order)) {
+      if (isTRUE(target$legend_entry) && length(layout$labels)) {
         index <- match(target$label, layout$labels)
-        if (!is.na(index)) element$legend_entry <- list(index = index - 1L)
+        if (!is.na(index)) {
+          element$legend_entry <- list(index = index - 1L)
+          source <- layout$sources[[target$label]]
+          if (!is.null(source)) {
+            element$legend_entry$source_gid <- source
+            element$legend_entry$binding_default <- "follow_source"
+          }
+        }
       }
     }
     if (!is.null(target$legend_title)) element$legend_title <- target$legend_title
@@ -3158,6 +3319,10 @@ ggplot_manifest <- function(state, stem, edits = list(), measured = NULL) {
     }
     element
   })
+  edited_entries <- Filter(function(element) {
+    !is.null(element$legend_entry) && !is.null(requested[[element$gid]]$color)
+  }, elements)
+  ink_hosts <- vapply(edited_entries, `[[`, character(1L), "parent_gid")
   legends <- lapply(legend_gids, function(gid) {
     target <- state$legend_targets[[gid]]
     bbox <- if (is.null(measured$legends)) target$bbox else measured$legends[[gid]]
@@ -3169,7 +3334,7 @@ ggplot_manifest <- function(state, stem, edits = list(), measured = NULL) {
     layout <- target$layout
     original <- layout$spacing
     spacing <- edit[intersect(names(edit), names(original))]
-    layout_source <- if (!is.null(edit$ncol) || length(spacing) || !is.null(edit$entry_order)) {
+    layout_source <- if (gid %in% ink_hosts || !is.null(edit$ncol) || length(spacing) || !is.null(edit$entry_order)) {
       list(title = layout$title, labels = as.list(layout$labels), cells = as.list(layout$cells),
            ncol = edit$ncol, spacing = spacing, entry_order = edit$entry_order)
     }
@@ -3190,6 +3355,7 @@ ggplot_manifest <- function(state, stem, edits = list(), measured = NULL) {
          legend_spacing = if (length(original)) list(current = utils::modifyList(original, spacing),
                                                        original = original[names(spacing)]))
   })
+  stroke_edits <- ggplot_curve_render_edits(state, edits)
   local_groups <- Filter(length, lapply(state$line_targets, function(target) target$group$shared))
   group_members <- if (length(local_groups)) split(names(local_groups), unlist(local_groups, use.names = FALSE))
   lines <- lapply(names(state$line_targets), function(gid) {
@@ -3222,7 +3388,7 @@ ggplot_manifest <- function(state, stem, edits = list(), measured = NULL) {
       element$source_layer <- ggplot_errorbar_source_plan(state, target, patch)
       return(element)
     }
-    effective <- if (is.null(target$group)) patch else c(patch, edits[[target$group$parent]])
+    effective <- if (is.null(target$group)) patch else c(stroke_edits[[gid]], edits[[target$group$parent]])
     if (!is.null(target$group$shared)) effective <- c(effective, edits[[target$group$shared]])
     width <- list(prop = "linewidth", type = "number", value = effective$linewidth %||% target$width,
                   min = 0.1, max = 20, step = 0.1, unit = "pt")

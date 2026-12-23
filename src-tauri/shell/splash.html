@@ -12,7 +12,8 @@
     font: 13px/1.6 -apple-system, "SF Pro Text", "Segoe UI", "Microsoft YaHei", sans-serif;
     -webkit-user-select: none; user-select: none; cursor: default;
   }
-  main { text-align: center; }
+  main { text-align: center; max-width: min(30em, 90%); }
+  #booting[data-navigation-stalled] ~ .dot { display: none; }
   h1 { font-size: 15px; font-weight: 600; letter-spacing: -0.01em; margin: 0 0 6px; }
   p  { margin: 0; font-size: 12px; color: #6E6E68; }
   .dot { display: inline-block; width: 5px; height: 5px; border-radius: 50%;
@@ -46,7 +47,7 @@
 <body data-tauri-drag-region="deep">
   <main>
     <h1>Tavotto</h1>
-    <p><span id="booting">正在启动渲染服务</span><span class="dot"></span><span class="dot"></span><span class="dot"></span></p>
+    <p role="status"><span id="booting">正在启动渲染服务</span><span class="dot"></span><span class="dot"></span><span class="dot"></span></p>
   </main>
   <div id="winctl" hidden>
     <button type="button" data-act="minimize"><svg width="10" height="10" viewBox="0 0 10 10" aria-hidden="true"><path d="M0 5h10" stroke="currentColor" fill="none"/></svg></button>
@@ -58,11 +59,21 @@
     // localStorage——文案只能内联（中、英两份）。语言由壳经 ?lang= 带过来（它记着上次
     // 的选择），拿不到再退回系统语言，最后才是中文。
     const STRINGS = {
-      'zh-CN': { booting: '正在启动渲染服务' },
-      'en-US': { booting: 'Starting the render service' },
+      'zh-CN': {
+        booting: '正在启动渲染服务',
+        installing: '正在安装文件，完成后会自动打开',
+        opening: '正在打开工作区',
+        stalled: '渲染服务已响应，工作区仍未打开。你可以继续等待，或关闭此窗口后重新打开应用。',
+      },
+      'en-US': {
+        booting: 'Starting the render service',
+        installing: 'Installing files. The app will open automatically',
+        opening: 'Opening the workspace',
+        stalled: 'The render service responded, but the workspace hasn’t opened yet. You can wait or close this window and reopen the app.',
+      },
     }
     // 严格同源：与 web/src/i18n/locale.ts 的 normalizeLocale、src-tauri/src/i18n.rs 的 normalize 逐分支一致，
-    // 三张壳页面的这一段逐字相同（向量表 tests/golden/ui_locale_vectors.json；tests/test_desktop_i18n.py 用 node 实跑）。
+    // 四张壳页面的这一段逐字相同（向量表 tests/golden/ui_locale_vectors.json；tests/test_desktop_i18n.py 用 node 实跑）。
     // 回十一门界面语言之一的完整标签，认不出回 null。
     const pick = (tag) => {
       const parts = String(tag || '').trim().toLowerCase().replace(/_/g, '-').split('-')
@@ -120,7 +131,22 @@
       box.hidden = false
       sync()
     }
-    document.getElementById('booting').textContent = STRINGS[shown].booting
+    window.setInstallWait = (waiting) => {
+      const label = document.getElementById('booting')
+      const text = waiting ? STRINGS[shown].installing : STRINGS[shown].booting
+      if (label.textContent !== text) label.textContent = text
+    }
+    window.setInstallWait(false)
+    // 应用 HTML 还没到时，里面的加载超时提示也没机会运行。只改旧启动页本身，
+    // 不触碰导航地址、一次性凭据或引擎。导航完成后原文档及其计时器一起销毁。
+    window.showOpening = () => {
+      const label = document.getElementById('booting')
+      label.textContent = STRINGS[shown].opening
+      setTimeout(() => {
+        label.dataset.navigationStalled = ''
+        label.textContent = STRINGS[shown].stalled
+      }, 20000)
+    }
   </script>
 </body>
 </html>

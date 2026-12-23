@@ -1,0 +1,249 @@
+"""Scalar cells on rectangular and polar axes, including grouped worksheet blocks."""
+
+from functools import cache
+from itertools import groupby
+
+
+def decimal_label(value, places):
+    """Fixed decimal precision with trailing fractional zeros suppressed."""
+    text = f"{value:.{places}f}"
+    return text.rstrip("0").rstrip(".") if places else text
+
+
+def _breaks(labels):
+    result = []
+    for group, (_, members) in enumerate(groupby(labels)):
+        result.extend(group for _ in members)
+    return result
+
+
+def intervals(breaks, start, stop, gap):
+    """Cell edges in row/column order, including a half gap at each outer edge."""
+    span = abs(stop - start)
+    cell = (span - (1 + breaks[-1]) * gap) / len(breaks)
+    if cell <= 0:
+        raise ValueError("Group gaps exceed the available cell extent")
+    direction = 1 if stop > start else -1
+    return [
+        tuple(start + direction * (gap * (0.5 + group) + edge * cell) for edge in (i, i + 1))
+        for i, group in enumerate(breaks)
+    ]
+
+
+def visible_indices(rows, cols, triangle):
+    """Worksheet addresses in the collection's painted path order."""
+    if not triangle:
+        return range(rows * cols)
+    return tuple(
+        r * cols + c
+        for r in range(rows)
+        for c in (range(r + 1) if triangle == "lower" else range(r, cols))
+    )
+
+
+def draw_sectors(ax, values, extent, cmap, norm, style):
+    """Paint the scalar grid as annular sectors on the live polar data transform."""
+    import numpy as np
+    from matplotlib.collections import PolyCollection
+
+    rows, cols = values.shape
+    angles = np.linspace(np.pi / 2, -3 * np.pi / 2, cols + 1)
+    radii = np.linspace(*extent[2:], rows + 1)
+    vertices = [
+        [(a, lo), (a, hi), (b, hi), (b, lo), (a, lo)]
+        for lo, hi in zip(radii[:-1], radii[1:], strict=True)
+        for a, b in zip(angles[:-1], angles[1:], strict=True)
+    ]
+    cells = PolyCollection(
+        vertices,
+        array=values.ravel(),
+        cmap=cmap,
+        norm=norm,
+        edgecolors="none",
+        linewidths=0,
+        **style,
+    )
+    for path in cells.get_paths():
+        # PolarTransform turns constant-radius segments into true circular arcs.
+        path._interpolation_steps = 2
+    ax.add_collection(cells, autolim=False)
+    return cells
+
+
+def draw(ax, values, extent, groups, cmap, norm, style, *, columns=None, cell_gaps=None):
+    import numpy as np
+    from matplotlib.collections import PolyCollection
+    from matplotlib.ticker import FuncFormatter, Locator
+
+    x0, x1, y0, y1 = extent
+    if cell_gaps is None:
+        xbreaks, ybreaks = (
+            _breaks(columns[v] if isinstance(v, str) else v) for v in (groups["x"], groups["y"])
+        )
+        fraction = groups["gap_fraction"]
+    else:
+        xbreaks, ybreaks = range(len(values[0])), range(len(values))
+        fraction = cell_gaps[0]
+    gap_x = abs(x1 - x0) * fraction / (1 + xbreaks[-1])
+    xs = intervals(xbreaks, x0, x1, gap_x)
+    cols = len(xs)
+    triangle = groups.get("triangle")
+    indices = visible_indices(len(values), cols, triangle)
+
+    def y_gap():
+        if cell_gaps is not None:
+            return abs(y1 - y0) * cell_gaps[1] / len(values)
+        # Convert the X gap to display length, then to the current Y coordinates.
+        return gap_x * ax.bbox.width / ax.bbox.height * abs(ax.viewLim.height / ax.viewLim.width)
+
+    class GroupCenters(Locator):
+        def __init__(self, horizontal):
+            self.horizontal = horizontal
+
+        def __call__(self):
+            pairs = xs if self.horizontal else intervals(ybreaks, y0, y1, y_gap())
+            return np.array(sorted((a + b) / 2 for a, b in pairs))
+
+    class GroupedCells(PolyCollection):
+        # The transform can change during zoom, a layout edit, or export at a
+        # different aspect ratio. Hit testing and drawing must use the same paths.
+        last_gap = None
+        painting = False
+
+        def draw(self, renderer):
+            self.painting = True
+            try:
+                super().draw(renderer)
+            finally:
+                self.painting = False
+
+        def get_edgecolor(self):
+            edges = super().get_edgecolor()
+            if self.painting and len(edges):
+                # A transparent palette slot omits the tile, including its pen.
+                # Keep its cell address and bounds for editing and text labels.
+                skip = self.to_rgba(self.get_array())[:, 3] == 0
+                if skip.any():
+                    edges = edges[np.arange(len(skip)) % len(edges)].copy()
+                    edges[skip, 3] = 0
+            return edges
+
+        def get_paths(self):
+            gap = y_gap()
+            if gap != self.last_gap:
+                ys = intervals(ybreaks, y0, y1, gap)
+                vertices = []
+                for index in indices:
+                    r, c = divmod(index, cols)
+                    left, right = xs[c]
+                    first, last = ys[r]
+                    vertices.append([(left, first), (left, last), (right, last), (right, first)])
+                self.set_verts(vertices)
+                self.last_gap = gap
+            return super().get_paths()
+
+    scalars = np.ravel(values)
+    if triangle:
+        scalars = scalars[list(indices)]
+    cells = GroupedCells([], array=scalars, cmap=cmap, norm=norm, **style)
+    cells.cell_indices = indices
+    ax.add_collection(cells, autolim=False)
+    if cell_gaps is not None:
+        return cells
+    ax.xaxis.set_major_locator(GroupCenters(True))
+    ax.yaxis.set_major_locator(GroupCenters(False))
+    # Locators return cell centres in increasing data coordinates, also when
+    # the native extent runs from high to low. Keep names on their cells.
+    for dim, key in groups.get("label_columns", {}).items():
+        horizontal = dim == "x"
+        axis = ax.xaxis if horizontal else ax.yaxis
+        names = columns[key]
+        if (x0 > x1 and horizontal) or (y0 > y1 and not horizontal):
+            names = names[::-1]
+        axis.set_major_formatter(
+            FuncFormatter(
+                lambda value, pos, names=names: (
+                    names[pos] if pos is not None and 0 <= pos < len(names) else ""
+                )
+            )
+        )
+    return cells
+
+
+def label_grid(ax, image, grid, decimals=None):
+    """Paint the label grid against the same cell geometry and colour map as the values."""
+    from matplotlib.artist import Artist
+    from matplotlib.collections import PolyCollection
+    from matplotlib.text import Text
+    from matplotlib.transforms import Bbox
+
+    class CellLabels(Artist):
+        def draw(self, renderer):
+            if not self.get_visible() or not image.get_visible():
+                return
+            rows, cols = len(grid["values"]), len(grid["values"][0])
+            grouped = isinstance(image, PolyCollection)
+            if grouped:
+                paths = image.get_paths()
+            else:
+                left, right, bottom, top = image.get_extent()
+                if image.origin == "upper":
+                    bottom, top = top, bottom
+                dx, dy = (right - left) / cols, (top - bottom) / rows
+
+            @cache
+            def cell_text(ascii_only):
+                # The figure fallback pass cannot see labels created during draw.
+                # Keep the extra families off the SVG's ordinary ASCII cells.
+                text = Text(
+                    horizontalalignment="center",
+                    verticalalignment="center",
+                    fontfamily="Arial",
+                    parse_math=False,
+                    usetex=False,
+                )
+                text.set_figure(ax.figure)
+                text.set_transform(ax.transData)
+                text.set_clip_box(ax.bbox)
+                text.set_clip_on(True)
+                text.set_alpha(image.get_alpha())
+                if not ascii_only:
+                    from .bridgeboot import load_render_modules
+
+                    load_render_modules().overrides.ensure_text_fallback(text)
+                return text
+
+            indices = image.cell_indices if grouped else range(rows * cols)
+            for slot, index in enumerate(indices):
+                r, c = divmod(index, cols)
+                value = grid["values"][r][c]
+                if decimals is None:
+                    label = grid["labels"][r][c]
+                else:
+                    label = decimal_label(value, decimals) if value is not None else ""
+                if not label:
+                    continue
+                bounds = (
+                    paths[slot].get_extents()
+                    if grouped
+                    else Bbox.from_bounds(left + c * dx, bottom + r * dy, dx, dy)
+                )
+                (x, y), (x1, y1) = bounds.get_points()
+                display = ax.transData.transform_bbox(bounds)
+                size = min(abs(display.width), abs(display.height)) / renderer.points_to_pixels(1)
+                red, green, blue, _ = (
+                    image.to_rgba(value) if value is not None else image.get_cmap().get_bad()
+                )
+                text = cell_text(label.isascii())
+                text.set_color(
+                    "black" if 0.299 * red + 0.587 * green + 0.114 * blue >= 0.5 else "white"
+                )
+                text.set_fontsize(size * 0.36)
+                text.set_position(((x + x1) / 2, (y + y1) / 2))
+                text.set_text(label)
+                text.draw(renderer)
+            self.stale = False
+
+    overlay = CellLabels()
+    overlay.set_zorder(image.get_zorder() + 0.001)
+    ax.add_artist(overlay)

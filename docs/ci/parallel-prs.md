@@ -164,7 +164,7 @@ job 自己变快之后 PR 反馈还会退回 40 分钟：
 1. **stacked PR 一次只让一个在跑**：从底向上直接进合并队列串行。2026-09-21 起这一条
    变成结构性的：base ≠ main 的上层 PR 根本不触发 PR 级 CI（上面「Stacked PR」），
    `synchronize` 不再起 17 个 job 的 run；只有链头（base = main）在跑。合并队列一次验
-   最多 4 个候选（`max_entries_to_build`，2026-09-21 从 2 抬到 4），领取等待中位 2–9s。
+   最多 5 个候选（`max_entries_to_build`，2026-09-21 从 2 抬到 4，2026-12-22 抬到 5），领取等待中位 2–9s。
 2. **`full-ci` 标签只给真要探平台腿的 PR**（改了 Windows / macOS 才跑到的路径、改了
    `windows-exe-smoke` / `package` / `posix-e2e` 自己）。它把一个 run 从 17 个 job 变成
    29 个，而合并组反正会把重型腿再跑一遍。

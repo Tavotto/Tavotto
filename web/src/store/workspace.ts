@@ -177,9 +177,17 @@ function reportFigureMissing(figureId: string): void {
 /** 素材 id → 能加进画布的来源：磁盘图的 `PanelInfo`，或带描述符的 runtime 图 */
 type FigureSource = { kind: 'file'; info: PanelInfo } | { kind: 'runtime'; desc: CapturedFigureDescriptor }
 
-function figureSource(figureId: string, fallback?: CapturedFigureDescriptor): FigureSource | null {
+type FigureSourceOptions = {
+  /** 刚捕获的图可能还没进素材清单。 */
+  descriptor?: CapturedFigureDescriptor
+  /** 一个 Origin 文件可以打开多页，本次选择优先于素材清单里缓存的图页。 */
+  importedChart?: PanelInfo['imported_chart']
+}
+
+function figureSource(figureId: string, options?: FigureSourceOptions): FigureSource | null {
+  const { descriptor: fallback, importedChart } = options ?? {}
   const info = useAssetStore.getState().byId[figureId]
-  if (info) return { kind: 'file', info }
+  if (info) return { kind: 'file', info: importedChart ? { ...info, imported_chart: importedChart } : info }
   // 显式传入的描述符（`enterEdit` 带着这次捕获的）**优先于**资产缓存：缓存里可能是最新一次运行完成前
   // 发出的清单请求合并进来的、上一轮的非空描述符（尺寸 / 来源已变，Codex #1389）
   if (fallback?.asset_id === figureId) return { kind: 'runtime', desc: fallback }
@@ -192,33 +200,13 @@ function figureCanvasName(src: FigureSource): string {
   return src.kind === 'file' ? src.info.name : descriptorName(src.desc)
 }
 
-/**
- * 新建面板用哪一层：`toCanvas` = `addPanelToCanvas` / `addRuntimePanelToCanvas`（连取景，
- * 「添加到画布」走它）；`docOnly` = 裸 action，只改文档、取景交给模式订阅；`newCanvas` = 只给 `openFastEdit`：
- * 先新建一张以图名命名的画布并切过去，再把图放进去（「打开」是换看那一张，不是往当前画布上加第二张，
- * 原画布一个字节不动）。
- */
-function createPanel(src: FigureSource, layer: 'toCanvas' | 'docOnly' | 'newCanvas', opts?: AddPanelOpts): PanelObject {
-  // 当前画布还是空的就直接用它（新项目第一次打开不留一张空画布）；有内容才新建
-  if (layer === 'newCanvas' && useDocumentStore.getState().doc.objects.length > 0)
-    createCanvasAndActivate(figureCanvasName(src))
-  if (layer === 'toCanvas') {
-    return src.kind === 'file' ? placePanelToCanvas(src.info, undefined, undefined, opts) : placeRuntimePanelToCanvas(src.desc, undefined, undefined, opts)
-  }
-  return src.kind === 'file' ? addPanel(src.info) : addRuntimePanel(src.desc)
+function placeFigureOnCanvas(src: FigureSource, opts?: AddPanelOpts): PanelObject {
+  return src.kind === 'file' ? placePanelToCanvas(src.info, undefined, undefined, opts) : placeRuntimePanelToCanvas(src.desc, undefined, undefined, opts)
 }
 
-/**
- * 素材 → 文档里的面板对象：有就用那一个（**绝不重复创建**），
- * 没有就按 `layer` 新建（见 `createPanel`）。runtime 素材走它自己那条添加路径。
- */
-function ensurePanel(
-  figureId: string,
-  layer: 'toCanvas' | 'docOnly' | 'newCanvas',
-  fallback?: CapturedFigureDescriptor,
-  opts?: AddPanelOpts,
-): { panel: PanelObject; created: boolean } | null {
-  const found = findFigurePanel(figureId)
+/** 打开已有面板时切回它所在的画布。Origin 按图页和图层区分同文件的面板。 */
+function ensurePanel(figureId: string, options?: FigureSourceOptions): { panel: PanelObject; created: boolean } | null {
+  const found = findFigurePanel(figureId, undefined, options?.importedChart?.origin_source)
   if (found) {
     if (found.canvasId !== useDocumentStore.getState().activeCanvasId) {
       activateCanvas(found.canvasId)
@@ -227,8 +215,12 @@ function ensurePanel(
     const fresh = useDocumentStore.getState().doc.objects.find((o) => o.id === found.panel.id)
     return fresh?.type === 'panel' ? { panel: fresh, created: false } : null
   }
-  const src = figureSource(figureId, fallback)
-  return src ? { panel: createPanel(src, layer, opts), created: true } : null
+  const src = figureSource(figureId, options)
+  if (!src) return null
+  // 只有「打开」会换画布。第一次打开时复用空画布，已有排版保持原样。
+  if (useDocumentStore.getState().doc.objects.length > 0) createCanvasAndActivate(figureCanvasName(src))
+  const panel = src.kind === 'file' ? addPanel(src.info) : addRuntimePanel(src.desc)
+  return { panel, created: true }
 }
 
 /** `deferred` = 上次的排版还在恢复，已排队、就绪后执行一次；`blocked` = 需要用户先处理恢复问题，没执行 */
@@ -255,20 +247,16 @@ export type OpenFastEditOutcome = 'editing' | 'layout_only' | 'missing' | 'defer
  */
 export function openFastEdit(
   figureId: string,
-  opts?: {
-    guard?: () => boolean
-    /** 素材清单里还没有这张图时的来源（`enterEdit` 带着这次捕获的描述符）：照样走「新建画布放它」，不先加进当前画布 */
-    descriptor?: CapturedFigureDescriptor
-  },
+  opts?: FigureSourceOptions & { guard?: () => boolean },
 ): OpenFastEditOutcome {
   // `guard`（只有自动进入编辑传）：入口在恢复期间排队时，真正执行前再核一次「用户还要这个入口」——
   // 不满足就整个不执行（不替换他此刻的工作区）；用户手动的入口不传，行为不变
   const entry = deferUserEntry(() => {
     if (opts?.guard && !opts.guard()) return
-    void openFastEdit(figureId, { descriptor: opts?.descriptor })
+    void openFastEdit(figureId, opts)
   })
   if (entry !== 'run') return 'deferred'
-  const got = ensurePanel(figureId, 'newCanvas', opts?.descriptor)
+  const got = ensurePanel(figureId, opts)
   if (!got) {
     reportFigureMissing(figureId)
     return 'missing'
@@ -441,7 +429,7 @@ export function addFigureToLayout(figureId: string, batch?: AddPanelOpts & { qui
   if (!panel) {
     const src = carry ? null : figureSource(figureId)
     // 批量添加（「全部添加到画布」）的格子只给新建的那一张；从别的画布带过来的照粘贴的摆放（但不重排：别打乱本批的格子）
-    panel = carry ? placeCarriedPanel(carry, undefined, batch ? { allowRetile: false } : undefined) : src ? createPanel(src, 'toCanvas', batch) : null
+    panel = carry ? placeCarriedPanel(carry, undefined, batch ? { allowRetile: false } : undefined) : src ? placeFigureOnCanvas(src, batch) : null
   }
   if (!panel) return 'missing' // 上面已判过来源；这里只防同步期间素材被清掉
   const created = !here
@@ -550,6 +538,47 @@ function onLeftSingle(prevPanelId: string | null): void {
 }
 
 /**
+ * 按图数对一次模式，并按转换方向动视口（订阅与批量生成结束放手共用：放手时模式才第一次对，也要取景）。
+ * `prev` 是上一份文档状态；放手那一刻没有文档变化，传当前状态即可（只走模式转换的取景分支）。
+ */
+export function settleModeAndFit(
+  state: ReturnType<typeof useDocumentStore.getState>,
+  prev: ReturnType<typeof useDocumentStore.getState>,
+  switched = false,
+): void {
+  const was = useWorkspaceStore.getState()
+  const wasMode = was.mode
+  const wasPanel = was.activePanelId
+  settleMode()
+  if (switched) return
+  const now = useWorkspaceStore.getState()
+  if (wasMode === 'fast_edit' && now.mode === 'layout') {
+    if (figuresOf(state.doc.objects).length >= 2) {
+      onLeftSingle(wasPanel)
+    } else {
+      useViewportStore.getState().fitAnimated(state.doc.page.w, state.doc.page.h)
+    }
+  } else if (now.mode === 'fast_edit' && (wasMode !== 'fast_edit' || wasPanel !== now.activePanelId)) {
+    applyStageFit(stageFitFrame(state.doc.objects, state.doc.page, now.activePanelId, fastEditCanvasBox(state.doc, now.activePanelId)), true)
+  } else if (now.mode === 'fast_edit' && now.activePanelId === wasPanel) {
+    // 同一张图的图幅被静默校正了（渲染回来按真实图幅校正 w / h）而视口还停在「适应」上（没平移 / 缩放过）：
+    // 取景框按新图幅重算——否则放大取景是按占位图幅算的，校正之后图伸出舞台
+    const before = prev.doc.objects.find((o) => o.id === wasPanel)
+    const cur = state.doc.objects.find((o) => o.id === wasPanel)
+    if (
+      before && cur && (before.w !== cur.w || before.h !== cur.h) &&
+      // 只认**没进历史**的静默改动（渲染回来的图幅校正走 `silent`）：用户的缩放 / 改图幅 / 采用外框都是
+      // 一条历史，那些动作的画面该保持原位（标题落在屏幕上哪里不许因此挪）
+      state.past.length === prev.past.length &&
+      useViewportStore.getState().fitted &&
+      useInteractionStore.getState().kind === 'none'
+    ) {
+      applyStageFit(stageFitFrame(state.doc.objects, state.doc.page, now.activePanelId, fastEditCanvasBox(state.doc, now.activePanelId)), true)
+    }
+  }
+}
+
+/**
  * 订阅：文档一变（对象增删 / 隐藏、撤销重做、切画布、换文档）就按图数对一次模式（`settleMode`），
  * 并按转换方向动视口。**挂一次**（App 里与其它同步器并列），启动时先对一遍。
  *
@@ -567,35 +596,6 @@ export function startWorkspaceModeSync(): () => void {
       state.loadSeq !== prev.loadSeq ||
       state.activeCanvasId !== prev.activeCanvasId
     if (!switched && state.doc.objects === prev.doc.objects) return
-    const was = useWorkspaceStore.getState()
-    const wasMode = was.mode
-    const wasPanel = was.activePanelId
-    settleMode()
-    if (switched) return
-    const now = useWorkspaceStore.getState()
-    if (wasMode === 'fast_edit' && now.mode === 'layout') {
-      if (figuresOf(state.doc.objects).length >= 2) {
-        onLeftSingle(wasPanel)
-      } else {
-        useViewportStore.getState().fitAnimated(state.doc.page.w, state.doc.page.h)
-      }
-    } else if (now.mode === 'fast_edit' && (wasMode !== 'fast_edit' || wasPanel !== now.activePanelId)) {
-      applyStageFit(stageFitFrame(state.doc.objects, state.doc.page, now.activePanelId, fastEditCanvasBox(state.doc, now.activePanelId)), true)
-    } else if (now.mode === 'fast_edit' && now.activePanelId === wasPanel) {
-      // 同一张图的图幅被静默校正了（渲染回来按真实图幅校正 w / h）而视口还停在「适应」上（没平移 / 缩放过）：
-      // 取景框按新图幅重算——否则放大取景是按占位图幅算的，校正之后图伸出舞台
-      const was = prev.doc.objects.find((o) => o.id === wasPanel)
-      const cur = state.doc.objects.find((o) => o.id === wasPanel)
-      if (
-        was && cur && (was.w !== cur.w || was.h !== cur.h) &&
-        // 只认**没进历史**的静默改动（渲染回来的图幅校正走 `silent`）：用户的缩放 / 改图幅 / 采用外框都是
-        // 一条历史，那些动作的画面该保持原位（标题落在屏幕上哪里不许因此挪）
-        state.past.length === prev.past.length &&
-        useViewportStore.getState().fitted &&
-        useInteractionStore.getState().kind === 'none'
-      ) {
-        applyStageFit(stageFitFrame(state.doc.objects, state.doc.page, now.activePanelId, fastEditCanvasBox(state.doc, now.activePanelId)), true)
-      }
-    }
+    settleModeAndFit(state, prev, switched)
   })
 }

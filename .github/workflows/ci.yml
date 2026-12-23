@@ -40,7 +40,7 @@ name: CI
 # 真实合并组的实测（资格中位 56.9 → 26.4 分钟）也在那里。
 #
 # pytest 分片（CI03a，2026-09-16）：backend-fast / backend-platforms 的 matrix 各加一根
-# `shard` 轴，目前 backend-fast 是 `[1..12]`（`--shard=K/12`）、backend-platforms 按系统分（Windows 16、macOS 8），
+# `shard` 轴，目前 backend-fast 是 `[1..15]`（`--shard=K/15`）、backend-platforms 按系统分（Windows 16、macOS 8），
 # 每档全量 pytest 拆成并行 job（按文件分、不拆文件、
 # 每个进程先算全部各片并自验并集 == 全集）。**覆盖一条没减**：漏片在进程里
 # 就是 rc 4；任一片不 success，`needs.backend-fast.result` 就不是 success，Gate
@@ -1262,6 +1262,32 @@ jobs:
           retention-days: 7
           if-no-files-found: warn
 
+      # TLC runs only on the hosted verifier. The runner checks the jar digest before Java starts.
+      - name: 校验启动、渲染与保存协议的有限状态模型
+        id: protocol-models
+        env:
+          # GITHUB_SHA identifies the tested merge. Keep the PR branch separately.
+          PROTOCOL_PR_HEAD: ${{ github.event.pull_request.head.sha }}
+        timeout-minutes: 8
+        shell: bash
+        run: |
+          set -euo pipefail
+          jar="$RUNNER_TEMP/tla2tools.jar"
+          curl --proto '=https' --proto-redir '=https' --fail --silent --show-error --location \
+            --retry 3 --connect-timeout 10 --max-time 60 \
+            --output "$jar" https://github.com/tlaplus/tlaplus/releases/download/v1.8.0/tla2tools.jar
+          PATH="$JAVA_HOME_21_X64/bin:$PATH" python -I -B scripts/dev/startup_models/check.py \
+            "$jar" "$RUNNER_TEMP/tavotto-models"
+      - name: 上传协议检查证据与反例
+        if: always() && steps.protocol-models.outcome != 'skipped'
+        continue-on-error: true
+        uses: actions/upload-artifact@v6
+        with:
+          name: protocol-models-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/tavotto-models/
+          retention-days: 7
+          if-no-files-found: warn
+
   # 跨平台是产品承诺，就得跨平台跑——但**在哪个提交上跑**分了工：
   # backend-fast 守 Python 下界、主开发版本与上界，每个 PR push 都回来；
   # backend-platforms 守 mac / Windows 的平台相关代码（数据目录、worker
@@ -1282,8 +1308,8 @@ jobs:
   #   * 为什么 4 片：2026-10-09 两个合并组（#853，run 37900187745 / 37906698476）
   #     的 Linux 3.10 / 3.14 分片 1 分别撞上 60 分钟，当时由 2 片改为 3 片；3 片后合并组
   #     每片仍实测 46–59.5 分钟（#896），2026-10-12 再加到 4 片。不加 -n。
-  #   * 自验做了什么：`--shard=K/12` 在**同一进程 collection 之后**做（tests/conftest.py
-  #     → tests/support/shard.py），每个进程都算出全部四片，断言 nodeid 集合的并集 ==
+  #   * 自验做了什么：`--shard=K/N` 在**同一进程 collection 之后**做（tests/conftest.py
+  #     → tests/support/shard.py），每个进程都算出全部 N 片，断言 nodeid 集合的并集 ==
   #     全集、两两不交、每片非空、无重复，任一条不成立 rc 4——不是静默跑全集，也不是
   #     静默跑空集。
   #   * 漏片由谁兜：进程内自验是第一层；第二层是 matrix 语义——任一片不
@@ -1305,7 +1331,7 @@ jobs:
       # os 固定 ubuntu-24.04，写在 runs-on 上，不再是 matrix 的一维。
       matrix:
         python: ["3.10", "3.13", "3.14"]
-        shard: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]
+        shard: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15]
     # 分片后每片实测 10–20 分钟（合入后三个真实合并组 35061049078 / 35069266028 /
     # 35073686963 的 18 片：610–1201s）；分片前整档中位 29–35 分钟、max 36。
     # 2026-09-25 用例增长后分片 1 在 hosted runner 上实测 35–40 分钟，两个合并组
@@ -1328,6 +1354,7 @@ jobs:
     # （6 片实测 41–58 分钟 / 片，其中准备约 10 分钟）。按 11-24 权重表留一法模拟，最慢片 pytest 时间 p50 49 → 27、
     # 最坏 55 → 28 分钟；runner 排队实测 ≈ 0（公开仓库 + Enterprise 500 并发），只多耗 runner 分钟。合并组里仍被
     # backend-platforms 的 Windows 腿盖住，那条另开 PR 按系统拆片数。
+    # #3156 的 12 片连续两轮触及 50 分钟，补权重后仍有 4 片超时。改为 15 片，实测见 docs/rules/ci/pytest-shards.md。
     timeout-minutes: 65  # 2026-12-17 由 90 收到 65（#3057）；实测整 job 最长 43，理由见 pytest 步骤上的注释
     runs-on: ubuntu-24.04
     steps:
@@ -1373,7 +1400,7 @@ jobs:
         run: |
           python scripts/fetch_fonts.py
           python scripts/fetch_fonts.py --check
-      # `--shard=K/12` 的 12 与上面 matrix.shard 的长度必须是同一个数
+      # `--shard=K/N` 的 N 与上面 matrix.shard 的长度必须是同一个数
       # （tests/test_merge_queue_workflows.py 对拍）；`-rs` 让 skip 理由进日志
       # （CI00 记录：三条腿都没带，CI 侧 skip 理由拿不到）。
       # **两个 conftest 选项必须写成 `--opt=值`**（本机实测，rc 4）：它们在 tests/conftest.py
@@ -1400,7 +1427,7 @@ jobs:
           TAVOTTO_TEST_SESSION_SECONDS: "3000"
           TAVOTTO_TEST_EVIDENCE_DIR: ${{ runner.temp }}
         run: >-
-          python -m pytest --shard=${{ matrix.shard }}/12
+          python -m pytest --shard=${{ matrix.shard }}/15
           --shard-manifest="${{ runner.temp }}/shard-manifest.json"
           --junitxml "${{ runner.temp }}/junit.xml"
           --durations=50 -rs
@@ -1643,6 +1670,32 @@ jobs:
         run: |
           python scripts/ci/compat_matrix.py --smoke --no-fidelity \
             --gate pr --out "$RUNNER_TEMP/compat"
+      # 同一份锁文件与字体，另起服务，对固定示例检查正确性（判红）并记录 60 次热请求的 HTTP P95
+      # （托管机负载波动大，超 300 ms 只出 warning；预算在固定实验机上判）。
+      # 这条快速检查不读写固定实验机基线，也不能证明桌面已显示对应的画面。
+      - name: 断言双曲线热渲染与导出（P95 只记录）
+        timeout-minutes: 6
+        env:
+          TAVOTTO_CI_STATE_ROOT: ${{ runner.temp }}/pr-render
+          OMP_NUM_THREADS: "1"
+          OPENBLAS_NUM_THREADS: "1"
+        run: |
+          set -euo pipefail
+          cp -R examples/figures "$RUNNER_TEMP/pr-figures"
+          worker=$(command -v python)
+          TAVOTTO_WORKER_PYTHON="$worker" python scripts/ci/benchmark.py \
+            --mode pr --check-render-budget --check-cold-start --repeat 60 \
+            --figures "$RUNNER_TEMP/pr-figures"
+          test -s "$TAVOTTO_CI_STATE_ROOT/reports/benchmark.json"
+      - name: 上传渲染采样记录
+        if: always()
+        continue-on-error: true
+        uses: actions/upload-artifact@v6
+        with:
+          name: pr-render-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/pr-render/reports/benchmark.json
+          retention-days: 7
+          if-no-files-found: warn
       - name: 失败诊断
         if: failure()
         uses: actions/upload-artifact@v6
@@ -1994,16 +2047,19 @@ jobs:
               sys.exit(f"find_workerd() -> {found!r}，不是刚建的 {want}")
           PY
           python -m pytest tests/test_equivalence_matrix.py tests/test_worker_roundtrip.py \
-            tests/test_engine_files_incomplete.py \
+            tests/test_engine_files_incomplete.py tests/test_chart_process.py \
             -k workerd -p no:cacheprovider -q -rs --junitxml "${{ runner.temp }}/workerd-pytest.xml"
           python - <<'PY'
-          import xml.etree.ElementTree as ET, os
+          import xml.etree.ElementTree as ET, os, sys
           root = ET.parse(os.path.join(os.environ["RUNNER_TEMP"], "workerd-pytest.xml")).getroot()
           cases = list(root.iter("testcase"))
           ran = [c for c in cases if c.find("skipped") is None]
           assert ran, "workerd 那批用例一条都没真跑（全 skip）——产物没被认出来，这一步就成了空转"
           ran_961 = [c for c in ran if "engine_files_incomplete" in c.get("classname", "")]
           assert ran_961, "#961 的 workerd 启动期缺件用例没真跑"
+          charts = [c for c in cases if c.get("classname", "").split(".")[-1] == "test_chart_process"]
+          if not charts or any(c.find("skipped") is not None for c in charts):
+              sys.exit("workerd 图表恢复、取消和重试边界用例缺失或跳过")
           print(f"真跑了 {len(ran)} 条 workerd 用例（其中 #961 {len(ran_961)} 条）")
           PY
 
@@ -2055,6 +2111,14 @@ jobs:
       - run: cargo test --locked
       - name: 校验 vecops.wasm 与源码逐字节一致
         run: ./build.sh --check
+      # 样式刷的套用规则内核（ADR 0250）：同一套做法、零依赖，跟在同一个 job 里省一次装工具链。Kani 证明在 styleops-proofs.yml
+      - name: 校验样式刷内核：fmt / clippy / 用例 / wasm 与源码一致
+        working-directory: styleops
+        run: |
+          cargo fmt --check
+          cargo clippy --locked --all-targets --no-deps -- -D warnings
+          cargo test --locked
+          ./build.sh --check
 
   desktop-shell:
     if: (github.event_name == 'pull_request' || github.event_name == 'merge_group') && needs.docs-scope.outputs.docs_only != 'true'
@@ -2432,61 +2496,22 @@ jobs:
       && needs.docs-scope.outputs.docs_only != 'true'
     # 只 needs frontend（短预筛），不等 backend-fast——理由与数字见 `package` 那一段（CI01）。
     needs: [docs-scope, frontend]
-    # **Playwright 分到三台机器**（CI03c，2026-09-16 按 project 分两片；2026-10-19 chromium 再拆一刀成三片，见下）。这条腿是 CI01 删边之后
-    # 合并资格里第二长的一条（CI00：Playwright 步 1124s 中位，其中 chromium 89 条 505s、
-    # webkit 23 条 267s、chromium-en 16 条 111s）。按 project 切而不是按文件切或 `--shard`：
-    # Playwright 自带的 `--shard` 按 group 顺序等分、不看时长，跨 project 平衡要自写分区器；
-    # 按 project 切，完整性判据最简单——**三个 project 各恰好出现在一片里**，三层看住：
-    #   ① 合同测试（tests/test_merge_queue_workflows.py::TestPlaywrightShards）读
-    #      web/playwright.config.ts 的 project 名集合与下面 include 的 `--project=` 集合比：
-    #      并集 == 配置、两两不交、无空片、`others` == 其余片之并；
-    #   ② 每片跑 e2e 之前先「分片自验」（scripts/ci/playwright_shard_check.py）：对着
-    #      Playwright 自己的 `--list` 再比一次集合（本片 == 全集里属于本片 project 的那些、
-    #      本片 ∪ 另一片 == 全集的 project 集），不成立就红在 e2e 之前；
-    #   ③ matrix 语义：任一片不 success，`needs.windows-exe-smoke.result` 就不是 success，
-    #      Gate 闭集不动。job id 不变，显示名 `windows-exe-smoke (1)` / `(2)` / `(3)`（下面 `name:`），
-    #      required contexts 仍只有三个 Gate，仓库设置不用重登记。
-    # **chromium 再拆两半（2026-10-19）**：chromium 一个 project 涨到 ~292 条、片 1 的 e2e 一步 36–49 分钟
-    # （合并组里 5 次在 50 分钟被 interrupted，不同用例轮流被中断），按 project 切已经切不动。
-    # 做法是同一 project 内用 Playwright 原生 `--shard=i/2`（片 1 = 前半、片 3 = 后半；片 2 不变，所以
-    # 现有片号 1 / 2 的名字与含义不动，只新增片 3）。选原生 `--shard` 而不是显式文件清单 / grep 分区：
-    # 新增 spec 不需要人工维护清单；本配置 `workers: 1` + `fullyParallel: false`，分组 == 文件，原生
-    # 按文件顺序等分到「前半 151 条 / 32 个文件、后半 141 条 / 43 个文件」。拿 run 39235718807 片 1 的
-    # 日志逐文件累加用例耗时：前半 ≈ 23.4 分钟、后半 ≈ 20.0 分钟（54% / 46%，e2e 步合计 43.4 分钟 → 每片 ≈ 一半），
-    # 目标 ≤ 30 分钟。跨 project 平衡的担忧在这里不成立（只在 chromium 一个 project 内切）。
-    # 代价：`--shard` 按条数等分、不看时长，新增 / 改动的 spec 会让两半慢慢偏；偏到某半 e2e 逼近 30 分钟
-    # 再重估（回头看 playwright-shard-check 证据里的两份 `--list`）。
-    # 每片的 `projects` 现在可以带一个 `--shard=i/n`；`others` 是**其余每一片**的 `projects`，用 `|` 隔开
-    # （值里不能有逗号，`|` 可以）。自验脚本对着真 `--list` 验：各片并集 == 全集、两两不交、同一 project
-    # 的 `--shard` 是 1/n..n/n 各一次；合同测试在源码层钉同样的事。
-    # 三片各自完整地构建产物（前端 / 画布 / workerd / runtime / PyInstaller，~4 分钟）并
-    # **都跑**三条断言与冒烟①②③（合计约 1 分钟）——不用 `if:` 把它们收窄到一片上：
-    # 「必需步骤条件跳过」是本仓库明令禁止的陷阱，而这 1 分钟买到的是每片各自独立成立。
-    # 浏览器按片装：片 1、3 只 chromium；片 2 chromium + webkit（chromium-en 用的也是 chromium）。
-    # 值里不能有逗号（scripts/ci/ci_baseline.py 的 matrix 解析按逗号切）；`projects` /
-    # `others` 是 `--project=` 参数的字面形状，直接进 `pnpm e2e` 与自验脚本的命令行。
-    # 回退：
-    #   · 只撤销 chromium 拆分：删掉 matrix 里 shard 3 那一行，片 1 的 `projects` 改回 `--project=chromium`、
-    #     `others` 改回 `--project=webkit --project=chromium-en`，片 2 的 `others` 改回 `--project=chromium`
-    #     （合同测试与自验都认单 project 整片的形状；片 3 的 check 名消失前，先把它从必需检查里移除）；
-    #   · 全部撤销：删掉 strategy 与 name，`pnpm e2e` 去掉 `${{ matrix.projects }}`，artifact 名去掉
-    #     片号；自验步骤与 step 级 timeout 留着也无害。
-    # **三片 → 六片（2026-11-26）**：合并组里三片的 job 中位 34 / 31 / 37 分钟（Playwright 步 29 / 25 / 31，构建约 6 分钟），
-    # 改到界面的 PR 的 CI 中位 57–58 分钟、最晚完成的就是这条腿（不改界面的 PR 加片后已是 34–35 分钟）。按 project 实测：
-    # webkit 87 条约 17 分钟、chromium-en 58 条约 8.5 分钟、chromium 两半各约 30 分钟。于是 chromium 原生 `--shard=i/4`
-    # 切四份（片 1–4）、webkit 与 chromium-en 各自一片（片 5、6；片 6 的 chromium-en 只装 chromium）。最长一片 e2e
-    # 约 17 分钟，job 约 23 分钟。必需检查只有三个 Gate，片名改义不用动仓库设置。回退 = 把 include 换回上面那三行的形状。
+    # 保留完整构建和冒烟。每片用 Playwright 的 --list 核对项目、用例并集和交集。
+    # 每行的 others 按矩阵顺序列出其余各片，分隔符用 |（ci_baseline 按逗号解析）。
+    # 2026-12-20：原第 3 片的工作表回归在 45 分钟被截断（run 50607583665）。
+    # Chromium 改分五片，另外两个 project 各一片。依据见 docs/rules/ci/playwright-shards.md。
     name: windows-exe-smoke (${{ matrix.shard }})
     strategy:
       fail-fast: false
       matrix:
         include:
-          - { shard: 1, browsers: "chromium", projects: "--project=chromium --shard=1/4", others: "--project=chromium --shard=2/4|--project=chromium --shard=3/4|--project=chromium --shard=4/4|--project=webkit|--project=chromium-en" }
-          - { shard: 2, browsers: "chromium", projects: "--project=chromium --shard=2/4", others: "--project=chromium --shard=1/4|--project=chromium --shard=3/4|--project=chromium --shard=4/4|--project=webkit|--project=chromium-en" }
-          - { shard: 3, browsers: "chromium", projects: "--project=chromium --shard=3/4", others: "--project=chromium --shard=1/4|--project=chromium --shard=2/4|--project=chromium --shard=4/4|--project=webkit|--project=chromium-en" }
-          - { shard: 4, browsers: "chromium", projects: "--project=chromium --shard=4/4", others: "--project=chromium --shard=1/4|--project=chromium --shard=2/4|--project=chromium --shard=3/4|--project=webkit|--project=chromium-en" }
-          - { shard: 5, browsers: "webkit",   projects: "--project=webkit",               others: "--project=chromium --shard=1/4|--project=chromium --shard=2/4|--project=chromium --shard=3/4|--project=chromium --shard=4/4|--project=chromium-en" }
-          - { shard: 6, browsers: "chromium", projects: "--project=chromium-en",          others: "--project=chromium --shard=1/4|--project=chromium --shard=2/4|--project=chromium --shard=3/4|--project=chromium --shard=4/4|--project=webkit" }
+          - { shard: 1, browsers: "chromium", projects: "--project=chromium --shard=1/5", others: "--project=chromium --shard=2/5|--project=chromium --shard=3/5|--project=chromium --shard=4/5|--project=chromium --shard=5/5|--project=webkit|--project=chromium-en" }
+          - { shard: 2, browsers: "chromium", projects: "--project=chromium --shard=2/5", others: "--project=chromium --shard=1/5|--project=chromium --shard=3/5|--project=chromium --shard=4/5|--project=chromium --shard=5/5|--project=webkit|--project=chromium-en" }
+          - { shard: 3, browsers: "chromium", projects: "--project=chromium --shard=3/5", others: "--project=chromium --shard=1/5|--project=chromium --shard=2/5|--project=chromium --shard=4/5|--project=chromium --shard=5/5|--project=webkit|--project=chromium-en" }
+          - { shard: 4, browsers: "chromium", projects: "--project=chromium --shard=4/5", others: "--project=chromium --shard=1/5|--project=chromium --shard=2/5|--project=chromium --shard=3/5|--project=chromium --shard=5/5|--project=webkit|--project=chromium-en" }
+          - { shard: 5, browsers: "chromium", projects: "--project=chromium --shard=5/5", others: "--project=chromium --shard=1/5|--project=chromium --shard=2/5|--project=chromium --shard=3/5|--project=chromium --shard=4/5|--project=webkit|--project=chromium-en" }
+          - { shard: 6, browsers: "webkit", projects: "--project=webkit", others: "--project=chromium --shard=1/5|--project=chromium --shard=2/5|--project=chromium --shard=3/5|--project=chromium --shard=4/5|--project=chromium --shard=5/5|--project=chromium-en" }
+          - { shard: 7, browsers: "chromium", projects: "--project=chromium-en", others: "--project=chromium --shard=1/5|--project=chromium --shard=2/5|--project=chromium --shard=3/5|--project=chromium --shard=4/5|--project=chromium --shard=5/5|--project=webkit" }
     # 快速失败步骤取消本 run 要 actions: write；其余保持顶层的只读（最小授权；ci-lanes.md「合并组快速失败」）。
     permissions:
       contents: read
@@ -2784,6 +2809,8 @@ jobs:
 
       - name: 装 web 依赖与本片的浏览器（${{ matrix.browsers }}）
         working-directory: web
+        # 装依赖单独计时（与 posix-e2e 一致）：下载挂住时以「安装超时」红，不拖到 job 级硬杀。
+        timeout-minutes: 10
         # webkit = macOS 桌面壳（WKWebView）与 Safari 的引擎（审计 P1-03）：黄金路径与
         # 可访问性在它上面各跑一遍——只在跑 webkit project 的那一片上装（matrix.browsers）。
         #
@@ -3190,7 +3217,7 @@ jobs:
           gh run cancel "$GITHUB_RUN_ID" --repo "$GITHUB_REPOSITORY" || true
 
   posix-e2e:
-    name: posix-e2e (${{ matrix.shard }}/5)
+    name: posix-e2e (${{ matrix.shard }}/7)
     # **POSIX 那条 e2e 腿**（issue #30 / STATUS 的 R-16）。
     #
     # 在这之前，全仓唯一执行 `pnpm e2e` 的地方是 windows-exe-smoke，于是
@@ -3225,19 +3252,21 @@ jobs:
       && needs.docs-scope.outputs.docs_only != 'true'
     # 只 needs frontend（短预筛），不等 backend-fast——理由与数字见 `package` 那一段（CI01）。
     needs: [docs-scope, frontend]
-    # #768：独立 GitHub 托管 Runner 通过 Playwright 原生 --shard 划分测试（2026-11-26 三台 → 五台：每片 job 22–26 分钟、
-    # 在 frontend 之后才开始，Windows 那条切六片后它会变成最晚的腿；五片每片约 14–16 分钟）。
+    # #768：计划清单和实跑使用相同的原生分片。run 50607583665 第 3、4 片
+    # 达到 35 分钟上限。按工作表主题拆分文件并改七片，保持单进程和超时保护。
     # Gate 原有 posix-e2e id 不变；任一矩阵副本失败整个 needs 都失败。
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3, 4, 5]
+        shard: [1, 2, 3, 4, 5, 6, 7]
     # 快速失败步骤取消本 run 要 actions: write；其余保持顶层的只读（最小授权；ci-lanes.md「合并组快速失败」）。
     permissions:
       contents: read
       actions: write
     runs-on: ubuntu-24.04
-    timeout-minutes: 45
+    # 装依赖的几步各有时限（web 依赖 3 + 系统依赖 12 + 浏览器 7），测试步 35；job 级要装得下它们的最坏和，
+    # 否则硬杀发生在测试步自己超时之前，收集步骤不跑、没有日志。
+    timeout-minutes: 65
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-python@v6
@@ -3287,6 +3316,39 @@ jobs:
         # 不构建 = 四条 mcp-canvas 用例 ENOENT（#290 full-ci run 34014889780）。
         run: python scripts/build_mcp_widget.py
 
+      # ── 装依赖与跑测试分开计时（2026-12-22，run 51063249771：Ubuntu 源 18 kB/s，装字体包花了 21 分钟，
+      #    和测试挤在同一步的 35 分钟里，81 条全过仍判超时）。测试步里不许再装任何东西。
+      - name: 装 web 依赖
+        working-directory: web
+        timeout-minutes: 3
+        run: pnpm install --frozen-lockfile
+
+      # 系统依赖 = `--with-deps` 会装的那一组，清单由当前版本的 Playwright 现列；.deb 按 runner 镜像版本
+      # + 清单哈希缓存（push main 上由 cache-seed 种），命中时不访问 Ubuntu 镜像。
+      - name: 装 Playwright 系统依赖：列包并识别镜像
+        working-directory: web
+        timeout-minutes: 2
+        run: |
+          ../scripts/ci/playwright_linux_deps_list.sh "$RUNNER_TEMP/playwright-apt-packages.txt" chromium
+          echo "APT_IMAGE_KEY=${ImageOS}-${ImageVersion}" >> "$GITHUB_ENV"
+          echo "PLAYWRIGHT_APT_LIST_SHA=$(sha256sum "$RUNNER_TEMP/playwright-apt-packages.txt" | cut -c1-16)" >> "$GITHUB_ENV"
+      - name: 缓存 Playwright 系统依赖的 .deb 下载
+        uses: actions/cache@v5
+        with:
+          path: ${{ runner.temp }}/playwright-apt-debs/*.deb
+          key: playwright-apt-debs-v1-${{ env.APT_IMAGE_KEY }}-${{ env.PLAYWRIGHT_APT_LIST_SHA }}
+          restore-keys: playwright-apt-debs-v1-${{ env.APT_IMAGE_KEY }}-
+        id: playwright-apt-cache
+      - name: 装 Playwright 的系统依赖
+        timeout-minutes: 12
+        env:
+          APT_CACHE_HIT: ${{ steps.playwright-apt-cache.outputs.cache-hit }}
+        run: scripts/ci/install_tauri_linux_deps.sh "${RUNNER_TEMP}/playwright-apt-debs" "${RUNNER_TEMP}/playwright-apt-packages.txt"
+      - name: 装 Playwright 的浏览器
+        working-directory: web
+        timeout-minutes: 7
+        run: ../scripts/ci/retry_download.sh pnpm exec playwright install chromium
+
       - name: Playwright 黄金路径（真实界面 + python -m tavotto）
         working-directory: web
         env:
@@ -3304,11 +3366,6 @@ jobs:
         # step 级超时把挂起变成带日志的失败。
         timeout-minutes: 35
         run: |
-          pnpm install --frozen-lockfile
-          # `--with-deps` 自己跑 apt-get update，不经 install_tauri_linux_deps.sh 的换镜像；
-          # 先挑一个此刻连得上的 Ubuntu 镜像（azure 通就什么都不改）。
-          ../scripts/ci/apt_use_reachable_mirror.sh
-          pnpm exec playwright install --with-deps chromium
           # 先让 Playwright 报出本 shard 的预期用例，再真正执行；
           # 注册表校验以计划的身份集合为主语，不许因为没有执行就悄悄漏报。
           # 防止 config 的 TAVOTTO_E2E_JSON 把 --list 的 JSON 输到真实运行报告路径。
@@ -3317,9 +3374,9 @@ jobs:
           TAVOTTO_E2E_JSON= pnpm exec playwright test --list --reporter=json \
             --project=chromium --project=chromium-en > "$RUNNER_TEMP/e2e-planned-all.json"
           TAVOTTO_E2E_JSON= pnpm exec playwright test --list --reporter=json \
-            --project=chromium --project=chromium-en --shard=${{ matrix.shard }}/5 \
+            --project=chromium --project=chromium-en --shard=${{ matrix.shard }}/7 \
             > "$RUNNER_TEMP/e2e-planned.json"
-          pnpm e2e --project=chromium --project=chromium-en --shard=${{ matrix.shard }}/5
+          pnpm e2e --project=chromium --project=chromium-en --shard=${{ matrix.shard }}/7
 
       # 功能登记表的「真跑」那一半（ADR 0097）：合并态这次运行的报告里，每个 active 功能登记的
       # 用例都出现了、结论都是 expected / flaky。skipped 判红（skip 不是绿），报告里没有它也判红
@@ -3700,6 +3757,31 @@ jobs:
         if: matrix.pnpm == true
         working-directory: web
         run: pnpm install --frozen-lockfile
+
+      # ── Playwright 系统依赖的 .deb（第一类）。与 posix-e2e 同一组命令与同一把键，只有 `if:` 不同
+      #    （看护：tests/test_merge_queue_workflows.py::TestPosixE2EInstall）。
+      - name: 装 Playwright 系统依赖：列包并识别镜像
+        if: matrix.workspace == 'workerd' && runner.os == 'Linux'
+        working-directory: web
+        timeout-minutes: 2
+        run: |
+          ../scripts/ci/playwright_linux_deps_list.sh "$RUNNER_TEMP/playwright-apt-packages.txt" chromium
+          echo "APT_IMAGE_KEY=${ImageOS}-${ImageVersion}" >> "$GITHUB_ENV"
+          echo "PLAYWRIGHT_APT_LIST_SHA=$(sha256sum "$RUNNER_TEMP/playwright-apt-packages.txt" | cut -c1-16)" >> "$GITHUB_ENV"
+      - name: 缓存 Playwright 系统依赖的 .deb 下载
+        if: matrix.workspace == 'workerd' && runner.os == 'Linux'
+        uses: actions/cache@v5
+        with:
+          path: ${{ runner.temp }}/playwright-apt-debs/*.deb
+          key: playwright-apt-debs-v1-${{ env.APT_IMAGE_KEY }}-${{ env.PLAYWRIGHT_APT_LIST_SHA }}
+          restore-keys: playwright-apt-debs-v1-${{ env.APT_IMAGE_KEY }}-
+        id: playwright-apt-cache
+      - name: 装 Playwright 的系统依赖
+        if: matrix.workspace == 'workerd' && runner.os == 'Linux'
+        timeout-minutes: 12
+        env:
+          APT_CACHE_HIT: ${{ steps.playwright-apt-cache.outputs.cache-hit }}
+        run: scripts/ci/install_tauri_linux_deps.sh "${RUNNER_TEMP}/playwright-apt-debs" "${RUNNER_TEMP}/playwright-apt-packages.txt"
 
       # ── rust-cache（第二类：编译缓存）。shared-key / workspaces 与消费者逐字相同（上表）。
       - uses: dtolnay/rust-toolchain@stable

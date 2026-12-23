@@ -53,7 +53,6 @@ class _Ledger:
     chain: list = field(default_factory=list)
     reference: dict | None = None  # 参考图复刻（§四）：只在内存；`png` 是去过元数据的字节
     outline: dict | None = None  # Agent 写的结构清单（形状已核）
-    used_pro: bool = False  # 本幅图写入过的条目里有没有高级版条目（glyph / graph）
     touched: set = field(
         default_factory=set
     )  # 挂着参考图期间写入动过的对象 id（核「保留配色是否落在这次复刻的框上」用）
@@ -303,7 +302,6 @@ def record_write(
     undo_token: str,
     revision_after: str | None = None,
     revision_before: str | None = None,
-    used_pro: bool = False,
 ) -> None:
     """真写进去之后记：撤销令牌进链；候选作废（基线已经变了）。
 
@@ -316,7 +314,6 @@ def record_write(
         )
         del led.chain[:-WRITES_MAX]
         led.candidates.clear()
-        led.used_pro = led.used_pro or bool(used_pro)
 
 
 def undo_chain(key: Key) -> list:
@@ -454,10 +451,9 @@ def touched_ids(key: Key) -> list[str]:
         return sorted(led.touched_objs) if led is not None else []
 
 
-def used_pro(key: Key) -> bool:
-    with _lock:
-        led = _get(key, create=False)
-        return bool(led.used_pro) if led is not None else False
+def used_pro(_key: Key) -> bool:
+    """恒为 False：高级版图元已撤掉（ADR 0220 修订）。只为旧插件配新引擎留着——它拿这个名字探测「能不能复刻」。"""
+    return False
 
 
 def _reference_view(led: _Ledger) -> dict:

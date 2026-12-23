@@ -526,6 +526,7 @@ export function FontSizeRow({
   suffix = 'pt',
   mixed,
   onChange,
+  onSubmitValue,
   onScrubStart,
   onScrubEnd,
   labelWidth,
@@ -540,6 +541,7 @@ export function FontSizeRow({
   suffix?: string
   mixed?: boolean
   onChange: (v: number) => void
+  onSubmitValue?: (v: number) => void
   onScrubStart?: () => void
   onScrubEnd?: () => void
   labelWidth?: RowLabelWidth
@@ -560,6 +562,7 @@ export function FontSizeRow({
       <NumberField
         half={labelWidth === 'grid'}
         dataProp="fontsize"
+        commitOnIdle
         ariaLabel={label}
         value={value}
         mixed={mixed}
@@ -569,6 +572,7 @@ export function FontSizeRow({
         precision={PT_DECIMALS}
         unit={suffix}
         onChange={onChange}
+        onSubmitValue={onSubmitValue}
         onScrubStart={onScrubStart}
         onScrubEnd={onScrubEnd}
       />

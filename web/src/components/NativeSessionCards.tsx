@@ -20,8 +20,8 @@ import { aiFixFlow } from './AiFixFlow'
 import { R_ENV_FAILURES, type RFailure, RFixBody } from './RFix'
 import { usePrepSurface } from '@/hooks/usePrepSurface'
 import { useProjectPreparationStore } from '@/store/projectPreparationStore'
-import { InlineWarning } from './settings/SettingRow'
 import { Button } from './ui/Button'
+import { CardClose } from './ui/CardClose'
 import { ProgressBar } from './ui/ProgressBar'
 import { MiddleEllipsis } from './ui/MiddleEllipsis'
 import { cn } from '@/lib/utils'
@@ -213,7 +213,7 @@ function SessionCard({ session }: { session: NativeSessionInfo }) {
       // 收成一行的那种是单行浮动条 = 胶囊
       className={cn(
         'pointer-events-auto bg-surface shadow-pop',
-        collapsed ? 'rounded-full py-1 pl-2.5 pr-1' : missing.length ? 'rounded-lg px-3.5 py-2.5' : 'rounded-lg px-3 py-2',
+        collapsed ? 'rounded-full py-1 pl-2.5 pr-1' : missing.length ? 'rounded-lg px-3.5 py-2.5' : 'rounded-lg px-3.5 py-2',
       )}
     >
       {rFix ? (
@@ -221,8 +221,9 @@ function SessionCard({ session }: { session: NativeSessionInfo }) {
       ) : missing.length > 0 ? (
         <SetupBody session={session} missing={missing} setup={setup} rFailure={rFailure} onClose={() => store.dismiss(session.session_id)} />
       ) : (
-      <header className={cn('flex gap-1.5', collapsed ? 'items-center' : 'items-start')}>
-        <StateIcon state={session.state} />
+      // 展开态的文字列 = 16 图标 + 8 间距，与下面的冲突提示、错误行同一条左缘
+      <header className={cn('flex', collapsed ? 'items-center gap-1.5' : 'items-start gap-2')}>
+        <StateIcon state={session.state} alert={!!error} />
         <div className={cn('min-w-0 flex-1', collapsed && 'flex items-baseline gap-1.5')}>
           {/* 标题 12 / 500（此前 11：卡片标题比正文还小一号） */}
           <p className="min-w-0 text-sm font-medium text-ink" title={session.target_display}>
@@ -233,7 +234,7 @@ function SessionCard({ session }: { session: NativeSessionInfo }) {
               <p className="min-w-0 flex-1 text-xs leading-relaxed text-ink-3">{stateLine(session)}</p>
               <RFixButton session={session} failure={rFailure} />
             </div>
-          ) : (
+          ) : error && !collapsed && stateLine(session) === ns('state.failed') ? null : ( // 下面有具体原因时不再重复一句通用的「会话失败」
             <p className={cn('text-xs text-ink-3', collapsed ? 'shrink-0 truncate' : 'leading-relaxed')}>
               {stateLine(session)}
             </p>
@@ -244,41 +245,38 @@ function SessionCard({ session }: { session: NativeSessionInfo }) {
             {translate('prep.btn.stop', { ns: 'workspace' })}
           </Button>
         )}
-        {terminal && (
-          <Button
-            variant="ghost"
-            size="icon-sm"
-            aria-label={translate('actions.close')}
-            onClick={() => store.dismiss(session.session_id)}
-          >
-            <X size={ICON_SIZE.sm} />
-          </Button>
-        )}
+        {/* 收成一行的胶囊是单行居中排版，用常规图标钮；整张卡上与标题首行对齐 */}
+        {terminal &&
+          (collapsed ? (
+            <Button
+              variant="ghost"
+              size="icon-sm"
+              aria-label={translate('actions.close')}
+              onClick={() => store.dismiss(session.session_id)}
+            >
+              <X size={ICON_SIZE.sm} />
+            </Button>
+          ) : (
+            <CardClose onClick={() => store.dismiss(session.session_id)} />
+          ))}
       </header>
       )}
 
       {/* 冲突**如实报**：这些 stem 已经被另一条还活着的会话占着（用户在两个
           终端跑了同一个脚本）。静默抢过来的表现是他看到的图突然换成了另一次
           运行的，而界面什么都没说（ADR 0021 §9.2）。 */}
-      {conflicts.length > 0 && (
-        /* 警示只有一副（全面打磨 D30）：`InlineWarning` 的 surface-hover 底，不是黄块 */
-        <div className="mt-1">
-          <InlineWarning>
-            {ns('assetConflict', { stems: conflicts.join('、'), count: conflicts.length })}
-          </InlineWarning>
+      {/* 主次：标题行那枚记号说「出了什么事」；失败原因次之（ink-2），冲突说明再次（ink-3）。都落在文字列上、不带图标与底色 */}
+      {(error || conflicts.length > 0) && (
+        <div className="mt-0.5 flex flex-col gap-0.5 pl-6 text-xs leading-relaxed" data-native-notes>
+          {error && (
+            <p role="alert" className="text-ink-2">
+              {fmt(backendCodeMsg(error.code, error.params, error.message) as UiMessage)}
+            </p>
+          )}
+          {conflicts.length > 0 && (
+            <p className="text-ink-3">{ns('assetConflict', { stems: conflicts.join('、'), count: conflicts.length })}</p>
+          )}
         </div>
-      )}
-
-      {error && (
-        <p
-          role="alert"
-          className="mt-1 flex items-start gap-1 text-xs leading-relaxed text-danger"
-        >
-          <IconSlot><TriangleAlert size={ICON_SIZE.xs} className="shrink-0" /></IconSlot>
-          <span className="min-w-0 flex-1">
-            {fmt(backendCodeMsg(error.code, error.params, error.message) as UiMessage)}
-          </span>
-        </p>
       )}
 
       {atBarrier && session.capture_source === 'ggplot2' && !!session.descriptors?.length && (
@@ -451,8 +449,9 @@ function SetupAction({ session, setup }: { session: NativeSessionInfo; setup: Na
   return primary
 }
 
-function StateIcon({ state }: { state: NativeSessionState }) {
-  const tone = TONE[state]
+/** 整张卡只有这一枚记号：`alert` = 有动作失败，它换成警告；下面的说明都是它的从属文字，不再各带图标 */
+function StateIcon({ state, alert = false }: { state: NativeSessionState; alert?: boolean }) {
+  const tone = alert ? 'bad' : TONE[state]
   return <IconSlot className="text-sm">{stateGlyph(tone)}</IconSlot>
 }
 
