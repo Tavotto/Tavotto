@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import copy
 import json
+import math
 import sys
 from pathlib import Path
 
@@ -50,6 +51,11 @@ def typescript_contract() -> str:
         "SERIES_STYLE_KEYS": cm.SERIES_STYLE_KEYS,
         "CHART_ERROR_CODES": cm.ERROR_CODES,
         "MAX_JSON_NODES": chartprofile.MAX_JSON_NODES,
+        "MAX_CONTOUR_CELLS": chartfields.MAX_CONTOUR_CELLS,
+        "GRID_CELL_BYTES": cm.GRID_CELL_BYTES,
+        "BOX_SUMMARY_SIZES": chartfields.BOX_SUMMARY_SIZES,
+        "STORED_BOX_SUMMARY_SIZES": chartfields.STORED_BOX_SUMMARY_SIZES,
+        "BOX_CALCULATION": chartfields.BOX_CALCULATION,
     }
     for name, keys in vars(chartfields).items():
         if not name.endswith("_KEYS"):
@@ -118,10 +124,12 @@ def build_vectors() -> list[dict]:
     vectors = [
         case("valid-minimal", good, "ok", binding),
         *_layout_cases(good, binding),
-        *_xy_cases(binding),
+        *_sector_cases(binding),
+        *_radial_and_xy_cases(binding),
         *_arrow_and_metadata_cases(binding),
         *_worksheet_cases(binding),
         *_grouped_series_cases(binding),
+        *_colour_scales_cases(binding),
         *_stacked_columns_cases(binding),
         *_schema_cases(binding),
         *_tick_cases(binding, upper_ticks),
@@ -130,6 +138,7 @@ def build_vectors() -> list[dict]:
         *_annotations_cases(good, binding, upper_ticks),
         *_box_and_error_cases(binding),
         *_spectra_cases(good, binding),
+        *_histogram_cases(binding),
     ]
     names = set()
     for vector in vectors:
@@ -195,6 +204,35 @@ def _page_text(binding):
     return annotated, linked
 
 
+def _notched_box(binding):
+    notch = base_model()
+    notch["dataset"]["columns"] = {"seat": [1], "values": [1, 2, 3, 6]}
+    body = notch["series"][0]
+    body.update(
+        kind="region",
+        x="seat",
+        y="values",
+        style={"linewidth": 1.5, "edgecolor": "#000000"},
+        notched_box={"part": "body", "width": 0.5, "neck_fraction": 0.25},
+    )
+    notch["series"].append(
+        {
+            **body,
+            "id": "s2",
+            "kind": "line",
+            "node": "whisker",
+            "style": {},
+            "notched_box": {"part": "lower"},
+            "style_sources": {"color": "s1", "linewidth": "s1"},
+        }
+    )
+    notch_binding = {
+        **binding,
+        "entries": [*binding["entries"], {"object": "series:s2", "node": "whisker"}],
+    }
+    return notch, notch_binding
+
+
 def mutated(name: str, mutate, code: str, with_binding=None) -> dict:
     m = base_model()
     mutate(m)
@@ -239,6 +277,62 @@ def heatmap(m):
     )
 
 
+def binned_image(m, levels, *, with_scale=True, **fills):
+    heatmap(m)
+    sr = m["series"][0]
+    sr["style"] = {}
+    if not with_scale:
+        sr.pop("cbar_node")
+    sr["image_spec"] = {
+        "extent": [0.5, 2.5, 0.5, 2.5],
+        "levels": levels,
+        "colors": ["#001122", "#FDB930"],
+        **(
+            {"colorbar_rect": [300, 25, 20, 100], "colorbar_title": "Intensity"}
+            if with_scale
+            else {}
+        ),
+        **fills,
+    }
+
+
+def contour_grid(m, *, packed=False, value=0.04, **options):
+    binned_image(m, [0, 0.2, 1])
+    m["axes"][0].update(yscale="log", ylim=[0.1, 25])
+    spec = m["series"][0]["image_spec"]
+    spec.update(extent=[410, 480, -0.2, 33], contour_axes=[[410, 420, 480], [-0.2, 33]])
+    spec.update(options)
+    values = [[value, 0.3, 0.8], [0.2, 0.12, 0.5]]
+    grid = m["dataset"]["grids"]["g1"]
+    grid["values"] = values
+    if packed:
+        grid.update(
+            encoding="float64le", values=[cm.float_grid_row(row, "float64le") for row in values]
+        )
+    m["data_digest"] = cm.digest_of(m["dataset"])
+
+
+def polar_matrix(m, names):
+    binned_image(
+        m, [0, 2, 7], colorbar_ticks=[0, 7], colorbar_extend="neither", horizontal_endcap_pt=0
+    )
+    m["axes"][0].update(
+        kind="polar",
+        xlim=[0, math.tau],
+        ylim=[0.5, 2.5],
+        polar=dict(sector_column="labels", rim_color="#000000"),
+        tick_marks=dict(x_major=dict(width=0.3, length=8, near=False, far=True, direction="out")),
+    )
+    m["dataset"]["columns"] = {"labels": names}
+    m["data_digest"] = cm.digest_of(m["dataset"])
+
+
+def encoded_heatmap(m, rows, *, encoding="float32le", **fills):
+    binned_image(m, [0, 2, 7], masked_value=-9999, colorbar_tick_count=4, **fills)
+    m["dataset"]["grids"]["g1"] = {"values": rows, "encoding": encoding}
+    m["data_digest"] = cm.digest_of(m["dataset"])
+
+
 def unnamed_grid(m):
     heatmap(m)
     grids = m["dataset"]["grids"]
@@ -251,6 +345,59 @@ def image_without_grid(m):
     m["series"][0]["kind"] = "image"
     m["series"][0].pop("x")
     m["series"][0].pop("y")
+
+
+def grid_labels(m, labels):
+    binned_image(m, [0, 2, 7], colorbar_decimal_places=2)
+    m["dataset"]["grids"]["g1"]["labels"] = labels
+    m["data_digest"] = cm.digest_of(m["dataset"])
+
+
+def half_violin(m, *, sample=(0, 1, 4), **changes):
+    series = m["series"][0]
+    series.update(
+        kind="region",
+        x="y1",
+        region=dict(shape="half_violin", side="right", position=1, width=0.4) | changes,
+    )
+    series.pop("style")
+    m["dataset"]["columns"]["y1"] = list(sample)
+    m["data_digest"] = cm.digest_of(m["dataset"])
+
+
+def wafer(m, *, gaps=(0.12, 0.04), missing="none", points=4, shape="polygon_exterior"):
+    binned_image(m, [0, 2, 7], cell_gaps=list(gaps), missing_color=missing)
+    m["dataset"]["grids"]["g1"]["values"][0] = [None, 0]
+    x, y = "polygon_x", "polygon_y"
+    m["dataset"]["columns"].update({x: [1, 2, 2, 1][:points], y: [1, 1, 2, 2][:points]})
+    m["series"].append(
+        dict(
+            id="boundary",
+            axes=m["axes"][0]["id"],
+            kind="region",
+            x=x,
+            y=y,
+            node="outline",
+            region=dict(shape=shape),
+        )
+    )
+    m["data_digest"] = cm.digest_of(m["dataset"])
+
+
+def named_cells(m, *, row_key="row", ticks=(0, 7), extend="neither"):
+    m["dataset"]["columns"].update(row=["row 1", "002"], group=["A", "A"])
+    binned_image(
+        m,
+        [0, 2, 7],
+        cell_groups={
+            "x": [1, 2],
+            "y": "group",
+            "label_columns": {"y": row_key},
+            "gap_fraction": 0.1,
+        },
+        colorbar_ticks=list(ticks),
+        colorbar_extend=extend,
+    )
 
 
 def log_negative_range(m):
@@ -329,6 +476,7 @@ def _layout_cases(good, binding):
         ("series-id-newline", "series", {"id": "s1\n"}, "chart_model_invalid"),
         ("label-array", "axes", {"xlabel": []}, "chart_model_invalid"),
         ("label-null", "axes", {"ylabel": None}, "chart_model_invalid"),
+        ("tick-table-scalar", "axes", {"tick_label_table": 1}, "chart_model_invalid"),
     ):
         sample = base_model()
         sample[group][0].update(fields)
@@ -352,6 +500,26 @@ def _layout_cases(good, binding):
                 "entries": [*binding["entries"], dict(object="series:s2", node="line2d_14")],
             },
         )
+    for label, kind, extent, expected in (
+        ("geographic", "image", [-10, 15, 20, 25], "ok"),
+        ("degenerate", "image", [4, 4, 20, 25], "chart_model_invalid"),
+        ("overlaid-line", "line", [-10, 15, 20, 25], "chart_model_invalid"),
+    ):
+        sample = base_model()
+        item = sample["series"][0]
+        item.update(kind=kind, raster_extent=extent)
+        if kind == "image":
+            sample["dataset"] = dict(columns={}, grids={"grid": {"values": [[1, 2], [3, 4]]}})
+            item.update(grid="grid", x="-", y="-", style={"cmap": "gray"})
+        sample["data_digest"] = cm.digest_of(sample["dataset"])
+        yield case("raster-plane-" + label, sample, expected, binding)
+        if expected == "ok":
+            missing = copy.deepcopy(sample)
+            del missing["dataset"]["columns"]
+            yield case("raster-without-column-map", missing, "chart_model_invalid")
+            nonnumeric = copy.deepcopy(sample)
+            nonnumeric["dataset"]["grids"]["grid"]["values"][0][1] = False
+            yield case("raster-boolean-cell", nonnumeric, "chart_model_invalid")
     for name, column, row, fmt, expected in (
         ("first-cell", "y1", 0, "auto", "ok"),
         ("last-cell", "x", 2, "fixed", "ok"),
@@ -378,6 +546,109 @@ def _layout_cases(good, binding):
             "entries": [*binding["entries"], dict(object="text:note", node="note")],
         }
         yield case("worksheet-value-" + name, linked, expected, linked_binding)
+    for name, period, stroke, expected in (
+        ("measured-angle", 200, dict(axis="y", baseline=0, head_pt=[6, 19]), "ok"),
+        ("hollow", 200, dict(axis="y", baseline=0, head_pt=[6, 19], filled_head=False), "ok"),
+        ("filled", 200, dict(axis="y", baseline=0, head_pt=[6, 19], filled_head=True), "ok"),
+        ("missing-head", 200, dict(axis="y", baseline=0, filled_head=True), "chart_model_invalid"),
+        (
+            "bad-fill",
+            200,
+            dict(axis="y", baseline=0, head_pt=[6, 19], filled_head=1),
+            "chart_model_invalid",
+        ),
+        ("negative-period", -1, dict(axis="y", baseline=0), "chart_model_invalid"),
+        ("angular-shaft", 200, dict(axis="x", baseline=0), "chart_model_invalid"),
+        ("negative-head", 200, dict(axis="y", baseline=0, head_pt=[6, -1]), "chart_model_invalid"),
+    ):
+        model = base_model()
+        model["axes"][0].update(
+            kind="polar",
+            xlim=[0, math.tau],
+            polar=dict(angle_scale=dict(period=period, zero_deg=180, clockwise=True)),
+        )
+        model["series"][0]["event_span"] = stroke
+        yield case("radial-vector-" + name, model, expected, binding)
+    rim = dict(
+        visible=True,
+        color="#000000",
+        linewidth=1,
+        major="in",
+        minor="in",
+        minor_count=1,
+        length_scale=72 / 70,
+        outside_label_offset=0.625,
+        minor_ratio=0.5,
+    )
+    for name, updates, expected in (
+        ("native", {}, "ok"),
+        ("rim", {"rim": rim}, "ok"),
+        ("label-background", {"label_background": "#FFFFFF"}, "ok"),
+        ("invalid-label-background", {"label_background": "opaque"}, "chart_model_invalid"),
+        ("rim-hidden", {"rim": {**rim, "visible": False, "minor": None}}, "ok"),
+        ("rim-unknown-side", {"rim": {**rim, "major": "sideways"}}, "chart_model_invalid"),
+        ("rim-unbounded-marks", {"rim": {**rim, "minor_count": 9999}}, "chart_model_invalid"),
+        ("rim-missing-pen", {"rim": {}}, "chart_model_invalid"),
+        ("partial-interval", {"end": 94}, "ok"),
+        ("by-count", {"count": 8}, "ok"),
+        ("no-labels", {"count": 0}, "ok"),
+        ("fractional-count", {"count": 2.5}, "chart_model_invalid"),
+        ("negative-count", {"count": -1}, "chart_model_invalid"),
+        ("coincident-turn", {"end": 200}, "chart_model_invalid"),
+        ("zero-step", {"step": 0}, "chart_model_invalid"),
+        ("dense-auto", {"step": 0.001}, "ok"),
+        ("unbounded-auto", {"automatic_step": 0.001}, "chart_model_invalid"),
+        ("oversized-step", {"step": 150}, "ok"),
+        ("invalid-offset", {"inset_em": "outside"}, "chart_model_invalid"),
+    ):
+        model = base_model()
+        ticks = dict(
+            end=100, step=10, max_intervals=40, automatic_step=20, inset_em=3, mark_offset=1.125
+        )
+        model["axes"][0].update(
+            kind="polar",
+            xlim=[0, math.tau],
+            polar=dict(
+                angle_scale=dict(period=200, zero_deg=180, clockwise=True),
+                angular_ticks={**ticks, **updates},
+            ),
+        )
+        yield case("calibrated-ticks-" + name, model, expected, binding)
+    for name, step, count, pens, expected in (
+        ("native", 10, 1, True, "ok"),
+        ("dormant", 12.5, 0, True, "ok"),
+        ("automatic-step", 0, 1, True, "ok"),
+        ("negative-step", -1, 1, True, "chart_model_invalid"),
+        ("negative-divisions", 10, -1, True, "chart_model_invalid"),
+        ("missing-pens", 10, 1, False, "chart_model_invalid"),
+    ):
+        model = base_model()
+        ax = model["axes"][0]
+        ax.update(
+            kind="polar",
+            xlim=[0, math.tau],
+            polar=dict(
+                angle_scale=dict(period=200, zero_deg=180, clockwise=True),
+                angular_ticks=ticks,
+                radial_grid=dict(step=step, minor_count=count),
+            ),
+        )
+        if pens:
+            ax["gridlines"] = {
+                "y_major": dict(visible=True, color="#808080", linestyle="-", linewidth=0.5)
+            }
+            ax["grid_dash_stroke"] = dict(capstyle="butt", unit_pt=0.12, patterns={"--": [5.5, 5]})
+        yield case("calibrated-grid-" + name, model, expected, binding)
+        if name == "native":
+            for count, verdict in (
+                (0, "ok"),
+                (4, "ok"),
+                (0.5, "chart_model_invalid"),
+                (65536, "chart_model_invalid"),
+            ):
+                counted = copy.deepcopy(model)
+                counted["axes"][0]["polar"]["radial_grid"]["count"] = count
+                yield case(f"calibrated-grid-count-{count}", counted, verdict, binding)
     for style, verdict in (("--", "ok"), ("formula", "chart_model_invalid")):
         reference = base_model()
         reference["axes"][0]["identity_line"] = dict(color="#404040", linewidth=2, linestyle=style)
@@ -406,6 +677,69 @@ def _layout_cases(good, binding):
         )
         reference["axes"][0]["power_guides"] = [{**line, **change}]
         yield case("power-guide-" + name, reference, verdict, binding)
+    for name, operands, result, group_index, rotation, expected in (
+        ("rotated-group-count", ["x", "y1"], [0, 0, -2], 1, -45, "ok"),
+        ("stale-difference", ["x", "y1"], [0, 0, 2], 1, -45, "chart_data_invalid"),
+        ("difference-cycle", ["x", "difference"], [0, 0, -2], 1, -45, "chart_model_invalid"),
+        ("missing-count-group", ["x", "y1"], [0, 0, -2], 2, -45, "chart_data_invalid"),
+        ("invalid-frame-angle", ["x", "y1"], [0, 0, -2], 1, 190, "chart_model_invalid"),
+    ):
+        grouped = base_model()
+        grouped["column_differences"] = {"difference": operands}
+        grouped["dataset"]["columns"].update(difference=result, group=["a", "b", "a"])
+        grouped["axes"][0]["rotation"] = rotation
+        grouped["series"][0].update(
+            kind="bar",
+            x="difference",
+            y="difference",
+            style={},
+            sample_histogram=dict(
+                normalization="count",
+                start=-2,
+                bins=3,
+                step=1,
+                baseline=0,
+                group_column="group",
+                group_index=group_index,
+                group_count=2,
+            ),
+        )
+        grouped["data_digest"] = cm.digest_of(grouped["dataset"])
+        yield case(name, grouped, expected, binding)
+        if name == "rotated-group-count":
+            # Two groups share the bin budget. A one-bin rounding difference
+            # changes the verdict. Use exact binary inputs on every platform.
+            limit = chartprofile.MAX_JSON_NODES // 2
+            start = 2**30
+            step = 2**-20
+            unit = math.ulp(float(start)) / 2
+            below = start - unit
+            for label, origin, width, count, first, verdict in (
+                ("negative-half", start, step, limit - 1, start - 1.5 * step, "chart_data_invalid"),
+                ("negative-inside", start, step, limit - 1, start - 1.25 * step, "ok"),
+                ("power-outside", below, 1, limit, below - 9 * unit, "chart_data_invalid"),
+                ("power-inside", below, 1, limit, below - 8 * unit, "ok"),
+            ):
+                probe = copy.deepcopy(grouped)
+                del probe["column_differences"]
+                probe["dataset"]["columns"]["difference"] = [first, origin, origin + width]
+                probe["data_digest"] = cm.digest_of(probe["dataset"])
+                probe["series"][0]["sample_histogram"].update(start=origin, step=width, bins=count)
+                yield case("group-bin-" + label, probe, verdict, binding)
+            recipe = grouped["series"][0]["sample_histogram"]
+            digest = cm.histogram_digest(result, grouped["dataset"]["columns"]["group"], recipe)
+            for label, cache, verdict in (
+                ("current", dict(digest=digest, counts=[1, 0, 0]), "ok"),
+                ("wrong-total", dict(digest=digest, counts=[2, 0, 0]), "chart_data_invalid"),
+                ("stale", dict(digest="0" * 64, counts=[2, 0, 0]), "ok"),
+                ("truncated", dict(digest=digest, counts=[1, 0]), "chart_model_invalid"),
+                ("negative", dict(digest=digest, counts=[-1, 2, 0]), "chart_model_invalid"),
+                ("bad-key", dict(digest="abc", counts=[1, 0, 0]), "chart_model_invalid"),
+                ("empty", None, "chart_model_invalid"),
+            ):
+                stored = copy.deepcopy(grouped)
+                stored["series"][0]["sample_histogram"]["cache"] = cache
+                yield case("stored-group-count-" + label, stored, verdict, binding)
     for name, sizes, members, expected in (
         ("anchored-stack", [0, 2, 3], ["y1", "y2"], "ok"),
         ("anchored-stack-short-member", [1, 2], ["y1", "y2"], "chart_data_invalid"),
@@ -436,6 +770,244 @@ def _layout_cases(good, binding):
         yield case("hidden-scales-" + verdict, hidden, verdict, binding)
 
 
+def _sector_cases(binding):
+    for name, labels, weights, spec, expected in (
+        ("weighted-repeated-category", ["01", "02", "01"], [1, 0, 8], {}, "ok"),
+        (
+            "linked-captions",
+            ["a", "a"],
+            [2, 1],
+            {
+                "labels": {
+                    "decimals": 1,
+                    "distance": 1.01,
+                    "fontsize": 18,
+                    "rows": {"1": {"text": "Preserved", "fontsize": 22, "color": "#cceeff"}},
+                }
+            },
+            "ok",
+        ),
+        (
+            "missing-caption-row",
+            ["a"],
+            [1],
+            {
+                "labels": {
+                    "decimals": 1,
+                    "distance": 1,
+                    "fontsize": 12,
+                    "rows": {"1": {"text": "Out of range"}},
+                }
+            },
+            "chart_model_invalid",
+        ),
+        (
+            "invalid-caption-precision",
+            ["a"],
+            [1],
+            {"labels": {"decimals": 1.5, "distance": 1, "fontsize": 12}},
+            "chart_model_invalid",
+        ),
+        *[
+            (
+                name,
+                ["a", "b"],
+                [1, 2],
+                {
+                    "labels": {
+                        "content": "category",
+                        "fontsize": 12,
+                        "radial_offset": -0.2,
+                        "bold": True,
+                        **extra,
+                    }
+                },
+                outcome,
+            )
+            for name, extra, outcome in (
+                (
+                    "centered-captions",
+                    {"rows": {"0": {"bold": False, "italic": True, "fontfamily": "Arial"}}},
+                    "ok",
+                ),
+                ("invalid-caption-italic", {"rows": {"0": {"italic": 1}}}, "chart_model_invalid"),
+                (
+                    "invalid-caption-family",
+                    {"rows": {"0": {"fontfamily": ""}}},
+                    "chart_model_invalid",
+                ),
+                ("mixed-caption-placement", {"distance": 1}, "chart_model_invalid"),
+                ("invalid-centered-content", {"content": "custom"}, "chart_model_invalid"),
+                ("invalid-centered-offset", {"radial_offset": 329}, "chart_model_invalid"),
+                ("invalid-centered-weight", {"bold": 1}, "chart_model_invalid"),
+            )
+        ],
+        (
+            "partial-captions",
+            ["a", "b"],
+            [1, 2],
+            {
+                "labels": {
+                    "decimals": 1,
+                    "distance": 1,
+                    "fontsize": 12,
+                    "rows": {"0": None},
+                    "fontfamily": ["Arial", "Liberation Sans"],
+                    "line_box": [0.9, 0.2, 1.23],
+                }
+            },
+            "ok",
+        ),
+        (
+            "invalid-line-box",
+            ["a"],
+            [1],
+            {
+                "labels": {
+                    "decimals": 1,
+                    "distance": 1,
+                    "fontsize": 12,
+                    "line_box": [0.9, -0.2, 1.23],
+                }
+            },
+            "chart_model_invalid",
+        ),
+        (
+            "worksheet-dial",
+            ["poor", "poor", "good"],
+            [20, 50, 30],
+            {"radius": 1.24, "sweep_angle": 180, "hole_fraction": 0.45, "color_by_row": True},
+            "ok",
+        ),
+        ("empty-sweep", ["a"], [1], {"sweep_angle": 0}, "chart_model_invalid"),
+        ("extra-turn", ["a"], [1], {"sweep_angle": 361}, "chart_model_invalid"),
+        ("invalid-row-palette", ["a"], [1], {"color_by_row": 1}, "chart_model_invalid"),
+        ("negative-weight", ["a", "b"], [2, -1], {}, "chart_data_invalid"),
+        ("no-mass", ["a", "b"], [0, 0], {}, "chart_data_invalid"),
+        ("unaligned", ["a"], [1, 2], {}, "chart_data_invalid"),
+        ("nontext-category", ["a", 1], [1, 2], {}, "chart_data_invalid"),
+        ("invalid-ink", ["a"], [1], {"colors": ["blue"]}, "chart_model_invalid"),
+    ):
+        pie = base_model()
+        pie["series"][0].update(
+            kind="pie",
+            style={},
+            pie={
+                "radius": 0.7,
+                "colors": ["#aa1203"],
+                "start_angle": 90,
+                "clockwise": True,
+                **spec,
+            },
+        )
+        pie["dataset"]["columns"] = {"x": labels, "y1": weights}
+        pie["data_digest"] = cm.digest_of(pie["dataset"])
+        yield case("pie-" + name, pie, expected, binding)
+    hierarchy = base_model()
+    policy = dict(content="category_value", decimals=1, fontsize=9, bold=False, fontfamily="Arial")
+    hierarchy["series"][0].update(
+        kind="pie",
+        style={},
+        pie=dict(
+            radius=0.9,
+            start_angle=90,
+            clockwise=True,
+            subcategories=["child"],
+            ring_labels=[None, policy],
+            scale=dict(levels=[0, 2], colors=["#aa2211"]),
+        ),
+    )
+    hierarchy["dataset"]["columns"] = {
+        "x": ["A", "B", "A"],
+        "child": ["01", "01", "02"],
+        "y1": [1, 2, 3],
+    }
+    hierarchy["data_digest"] = cm.digest_of(hierarchy["dataset"])
+    for name, changes, verdict in (
+        ("mapped-hierarchy", {}, "ok"),
+        ("separated-rings", {"hole_fraction": 0.25, "ring_gap": 0.1}, "ok"),
+        ("overlapping-rings", {"hole_fraction": 0.2, "ring_gap": -0.05}, "ok"),
+        ("empty-annulus", {"hole_fraction": 1}, "chart_model_invalid"),
+        ("coincident-rings", {"ring_gap": -1}, "ok"),
+        ("reversed-rings", {"ring_gap": -1.1}, "chart_model_invalid"),
+        ("automatic-small-labels", {"min_label_percent": 0.5}, "ok"),
+        ("invalid-small-labels", {"min_label_percent": 101}, "chart_model_invalid"),
+        ("non-numeric-small-labels", {"min_label_percent": True}, "chart_model_invalid"),
+        ("offset-ring", {"ring_labels": [None, {**policy, "radial_offset": -0.2}]}, "ok"),
+        (
+            "invalid-ring-offset",
+            {"ring_labels": [None, {**policy, "radial_offset": "25"}]},
+            "chart_model_invalid",
+        ),
+        (
+            "formatted-ring-row",
+            {"ring_labels": [None, {**policy, "rows": {"2": {"bold": True}}}]},
+            "ok",
+        ),
+        (
+            "invalid-ring-weight",
+            {"ring_labels": [None, {**policy, "rows": {"2": {"bold": 1}}}]},
+            "chart_model_invalid",
+        ),
+        ("unknown-child", {"subcategories": ["missing"]}, "chart_model_invalid"),
+        ("cycle", {"subcategories": ["x"]}, "chart_model_invalid"),
+        (
+            "invalid-scale",
+            {"scale": {"colors": ["#aaaaaa"], "levels": [1, 1]}},
+            "chart_model_invalid",
+        ),
+        ("wrong-policy-count", {"ring_labels": [None]}, "chart_model_invalid"),
+        (
+            "invalid-row",
+            {"ring_labels": [None, {**policy, "rows": {"3": {"fontsize": 10}}}]},
+            "chart_model_invalid",
+        ),
+    ):
+        model = copy.deepcopy(hierarchy)
+        model["series"][0]["pie"].update(changes)
+        yield case("pie-" + name, model, verdict, binding)
+    inherited = copy.deepcopy(hierarchy)
+    gradient = inherited["series"][0]["pie"]
+    del gradient["scale"]
+    gradient.update(colors=["#85adad"], sibling_lightness=[12], sector_order={"child": [2, 0, 1]})
+    keys = copy.deepcopy(binding)
+    keys["legend"] = [
+        dict(
+            id="main",
+            node="key",
+            rect=[0, 0, 10, 10],
+            entries=[
+                dict(
+                    index=0,
+                    series=inherited["series"][0]["id"],
+                    member=0,
+                    label="A",
+                    group_label=True,
+                )
+            ],
+        )
+    ]
+    for name, changes, verdict in (
+        ("inherited-root-legend", {}, "ok"),
+        ("global-child-order", {"global_categories": ["child"], "continue_final_ramp": True}, "ok"),
+        ("invalid-terminal-ramp", {"continue_final_ramp": 1}, "chart_model_invalid"),
+        ("unknown-global-level", {"global_categories": ["y1"]}, "chart_model_invalid"),
+        (
+            "duplicate-global-level",
+            {"global_categories": ["child", "child"]},
+            "chart_model_invalid",
+        ),
+        ("unknown-ranked-column", {"sector_order": {"y1": [0]}}, "chart_model_invalid"),
+        ("duplicate-ranked-row", {"sector_order": {"child": [1, 1]}}, "chart_model_invalid"),
+        ("absent-ranked-row", {"sector_order": {"child": [3]}}, "chart_model_invalid"),
+        ("invalid-lightness", {"sibling_lightness": [241]}, "chart_model_invalid"),
+        ("missing-lightness", {"sibling_lightness": []}, "chart_model_invalid"),
+    ):
+        model = copy.deepcopy(inherited)
+        model["series"][0]["pie"].update(changes)
+        yield case("pie-" + name, model, verdict, keys)
+
+
 def _region_model(**fields):
     model = base_model()
     model["dataset"]["columns"].update(
@@ -455,7 +1027,7 @@ def _region_model(**fields):
     return model
 
 
-def _xy_cases(binding):
+def _radial_and_xy_cases(binding):
     for name, kind, mode, xs, ys, lower, verdict in (
         ("break-line", "line", "break", ["", 1, 2], [3, "", 5], None, "ok"),
         ("connect-line", "line", "connect", [0, 1, 2], ["", 4, ""], None, "ok"),
@@ -512,6 +1084,84 @@ def _xy_cases(binding):
             dash_stroke=dict(capstyle="round", unit_pt=unit, patterns={"--": [2.25, 2.5]}),
         )
         yield case(f"missing-rows-dash-unit-{unit}", model, verdict, binding)
+    for name, changes, verdict in (
+        ("full-circle", {}, "ok"),
+        ("zero-step", {"angular_step_deg": 0}, "chart_model_invalid"),
+        ("negative-count", {"radial_intervals": -1}, "chart_model_invalid"),
+        ("unknown-direction", {"clockwise": True}, "chart_model_invalid"),
+    ):
+        model = base_model()
+        policy = {"angular_step_deg": 30, "radial_intervals": 4, "label_angle_deg": 30}
+        model["axes"][0].update(kind="polar", xlim=[0, math.tau], polar=policy | changes)
+        yield case("polar-" + name, model, verdict, binding)
+    for name, labels, radii, step, result in (
+        ("worksheet", ["a", "b", "c"], [4, 5, 6], 1, "ok"),
+        ("duplicate-labels", ["a", "a", "c"], [-1, 4, 9], 1, "ok"),
+        ("missing-label", ["a", "", "c"], [4, 5, 6], 1, "chart_data_invalid"),
+        ("short-radii", ["a", "b", "c"], [4, 5], 1, "chart_data_invalid"),
+        ("zero-step", ["a", "b", "c"], [4, 5, 6], 0, "chart_model_invalid"),
+    ):
+        model = base_model()
+        model["axes"][0].update(
+            kind="polar",
+            xlim=[0, math.tau],
+            ylim=[2.5, 10],
+            polar=dict(spoke_column="x", radial_step=step, label_angle_deg=90),
+        )
+        model["series"][0].update(
+            kind="region",
+            region={"shape": "radar_polygon"},
+            style={"edgecolor": "#113355", "face_tint": 65},
+        )
+        model["dataset"]["columns"].update(x=labels, y1=radii)
+        model["data_digest"] = cm.digest_of(model["dataset"])
+        yield case("radar-" + name, model, result, binding)
+        if name == "worksheet":
+            for variant, change, verdict in (
+                ("paired", {}, "ok"),
+                ("automatic", {}, "ok"),
+                ("wrong-ink", {}, "chart_model_invalid"),
+                ("unscaled", {"length_scale": 0}, "chart_model_invalid"),
+                ("short-offset", {"x_offset_em": [0]}, "chart_model_invalid"),
+                ("unknown", {"rotate": False}, "chart_model_invalid"),
+                ("missing-pen", {}, "chart_model_invalid"),
+                ("wrong-side", {}, "chart_model_invalid"),
+            ):
+                radar = copy.deepcopy(model)
+                axis = radar["axes"][0]
+                axis["tick_label_spines"] = {
+                    "x": "bottom" if variant == "wrong-ink" else "top",
+                    "y": "left",
+                }
+                axis["polar"]["rulers"] = (
+                    dict(
+                        length_scale=1,
+                        unit_pt=0.12,
+                        inward=1,
+                        outward=2,
+                        x_offset_em=[0, 0],
+                        y_offset_em=[-0.3, -0.05],
+                    )
+                    | change
+                )
+                axis["tick_marks"] = {
+                    dim + "_major": dict(
+                        near=dim == "y",
+                        far=dim == "x",
+                        length=8,
+                        width=1,
+                        color="#112233",
+                        direction="in",
+                    )
+                    for dim in "xy"
+                }
+                if variant == "automatic":
+                    axis["polar"]["radial_step"] = 0
+                if variant == "missing-pen":
+                    del axis["tick_marks"]["x_major"]["color"]
+                if variant == "wrong-side":
+                    axis["tick_marks"]["y_major"]["far"] = True
+                yield case("radar-rulers-" + variant, radar, verdict, binding)
     for name, kind, connection, verdict in (
         ("smooth", "line", "modified_bezier", "ok"),
         ("bspline", "line", "bspline", "ok"),
@@ -652,6 +1302,31 @@ def _xy_cases(binding):
         model["data_digest"] = cm.digest_of(model["dataset"])
         model["axes"][0]["mean_lines"] = {"x": {**guide, **changes}}
         yield case("mean-line-" + name, model, expected, binding)
+    mean_sample = dict(x=1, column="y1", edge_series="s1")
+    for name, sample, verdict in (
+        ("worksheet", mean_sample, "ok"),
+        ("cached", {**mean_sample, "cache": dict(digest="2" * 64, value=22)}, "ok"),
+        ("unknown-owner", {**mean_sample, "edge_series": "missing"}, "chart_model_invalid"),
+        ("unknown-column", {**mean_sample, "column": "missing"}, "chart_data_invalid"),
+        (
+            "invalid-cache",
+            {**mean_sample, "cache": dict(digest="bad", value=1)},
+            "chart_model_invalid",
+        ),
+    ):
+        model = base_model()
+        model["series"][0].update(kind="band", y2="x", style={})
+        model["axes"][0]["mean_markers"] = dict(
+            samples=[sample],
+            marker="s",
+            visible=True,
+            markersize=5,
+            edge_width_ratio=0.075,
+            markeredgecolor="auto",
+            markerfacecolor="none",
+        )
+        yield case("mean-markers-" + name, model, verdict, binding)
+
     for name, fields, code in (
         ("ellipse", {"shape": "ellipse"}, "ok"),
         ("rectangle", {"shape": "rectangle"}, "ok"),
@@ -836,6 +1511,11 @@ def _worksheet_cases(binding):
 
     mapped = copy.deepcopy(horizontal)
     del mapped["series"][0]["bar_gradient"]
+    mapped["series"][0]["fill_scale"] = {
+        "column": "x",
+        "levels": [0, 1, 3],
+        "colors": ["#aaaaaa", "#222222"],
+    }
     mapped["texts"] = [
         dict(
             id="score",
@@ -862,9 +1542,13 @@ def _worksheet_cases(binding):
     invalid = copy.deepcopy(mapped)
     invalid["texts"][0]["bar_value"]["number_format"] = dict(mode="fixed", digits=16)
     yield case("bar-value-invalid-precision", invalid, "chart_model_invalid", labeled)
+    invalid = copy.deepcopy(mapped)
+    invalid["series"][0]["bar_gradient"] = ["#888888", "#aaaaaa"]
+    yield case("mutually-exclusive-bar-colour-sources", invalid, "chart_model_invalid", labeled)
 
     intervals = copy.deepcopy(mapped)
     floating_bar = intervals["series"][0]
+    del floating_bar["fill_scale"]
     floating_bar.update(
         baseline_column="x",
         grouped_intervals=dict(gap_fraction=0.1, colors=["#112233"], labels_visible=False),
@@ -1054,6 +1738,17 @@ def _worksheet_cases(binding):
         rows["axes"][0]["row_tick_labels"] = {"x": labels}
         yield case("literal-row-labels-" + verdict, rows, verdict, binding)
 
+    for name, fields, verdict in (
+        ("count", dict(prefix="N=", suffix="", padding_em=0.375), "ok"),
+        ("negative-padding", dict(text="Group", padding_em=-1), "chart_model_invalid"),
+        ("literal", dict(text="Group"), "ok"),
+        ("ambiguous", dict(text="Group", prefix="", suffix=""), "chart_model_invalid"),
+        ("missing-column", dict(columns=["absent"], text="Group"), "chart_data_invalid"),
+    ):
+        model = base_model()
+        model["axes"][0]["tick_label_table"] = {"labels": ["Sample"], "columns": ["y1"], **fields}
+        yield case("tick-label-table-" + name, model, verdict, binding)
+
     relative = _relative_column()
     yield case("valid-relative-column-width", relative, "ok", binding)
     for name, update in (
@@ -1069,6 +1764,69 @@ def _worksheet_cases(binding):
     invalid["dataset"]["columns"]["x"][0] = "Wednesday"
     invalid["data_digest"] = cm.digest_of(invalid["dataset"])
     yield case("relative-width-text-position", invalid, "chart_data_invalid")
+
+    box = base_model()
+    series = box["series"][0]
+    series["kind"] = "scatter"
+    series["box_summary"] = dict(
+        quantile_method="averaged_inverted_cdf",
+        whisker_iqr=1.5,
+        q1="q1",
+        q3="q3",
+        lower="lower",
+        upper="upper",
+    )
+    box["dataset"]["columns"].update(q1=[2, 2], q3=[3, 3], lower=[2, 1, 1, 1], upper=[3, 4, 4, 4])
+    box["data_digest"] = cm.digest_of(box["dataset"])
+    yield case("worksheet-box-summary", box, "ok", binding)
+    for name, edit, error in (
+        ("no-source", dict(kind="line"), "chart_model_invalid"),
+        (
+            "reused-target",
+            dict(box_summary={**series["box_summary"], "q3": "q1"}),
+            "chart_data_invalid",
+        ),
+        (
+            "wrong-size",
+            dict(box_summary={**series["box_summary"], "q3": "lower"}),
+            "chart_data_invalid",
+        ),
+        (
+            "invalid-factor",
+            dict(box_summary={**series["box_summary"], "whisker_iqr": -1}),
+            "chart_model_invalid",
+        ),
+    ):
+        invalid = copy.deepcopy(box)
+        invalid["series"][0].update(edit)
+        yield case("worksheet-box-" + name, invalid, error)
+    stored = base_model()
+    outputs = dict(
+        whiskers=[0, 4], quartiles=[0, 1, 4], mean=[1.67], extrema=[0, 4], percentiles=[0, 4]
+    )
+    stored["dataset"]["columns"].update(outputs, category=[1] * 3)
+    stored["series"][0].update(
+        kind="scatter",
+        style={"markerfacecolor": "none"},
+        x="category",
+        stored_box_summary={**{k: k for k in outputs}, "positions": ["category"]},
+    )
+    stored["data_digest"] = cm.digest_of(stored["dataset"])
+    yield case("stored-box-and-open-marker", stored, "ok", binding)
+    for field, name in (("extrema", "whiskers"), ("mean", "quartiles"), ("quartiles", "y1")):
+        invalid = copy.deepcopy(stored)
+        invalid["series"][0]["stored_box_summary"][field] = name
+        yield case("stored-box-invalid-" + field, invalid, "chart_data_invalid")
+    for name, whiskers, verdict in (
+        ("min-max", "min_max", "ok"),
+        ("unknown", "auto", "chart_model_invalid"),
+    ):
+        variant = copy.deepcopy(stored)
+        variant["series"][0]["stored_box_summary"]["calculation"] = {
+            "quantiles": "averaged_inverted_cdf",
+            "whiskers": whiskers,
+        }
+        yield case("stored-box-recalculation-" + name, variant, verdict, binding)
 
 
 def _grouped_series_cases(binding):
@@ -1466,12 +2224,18 @@ def _grouped_series_cases(binding):
     variable["series"][0].update(
         kind="bar",
         width_column="x",
+        fill_scale={"column": "y1", "levels": [0, 2, 4], "colors": ["#123456", "#abcdef"]},
         style={"alpha_steps": 255},
     )
-    yield case("worksheet-bar-width-and-ticks", variable, "ok", binding)
+    yield case("worksheet-bar-width-fill-and-ticks", variable, "ok", binding)
     for key, value, expected in (
         ("width_column", "missing", "chart_data_invalid"),
         ("style", {"bar_width": 0.5}, "chart_model_invalid"),
+        (
+            "fill_scale",
+            {"column": "y1", "levels": [4, 1], "colors": ["#abcdef"]},
+            "chart_model_invalid",
+        ),
     ):
         invalid = copy.deepcopy(variable)
         invalid["series"][0][key] = value
@@ -1479,6 +2243,208 @@ def _grouped_series_cases(binding):
     invalid = copy.deepcopy(variable)
     invalid["axes"][0]["tick_columns"]["x"]["column"] = "missing"
     yield case("unresolved-tick-column", invalid, "chart_data_invalid")
+
+
+def _colour_scales_cases(binding):
+    mapped = base_model()
+    trace = mapped["series"][0]
+    trace["style"] = {"linewidth": 1.5}
+    trace["stroke_scale"] = {"column": "y1", "levels": [0, 2, 4], "colors": ["#123456", "#abcdef"]}
+    yield case("worksheet-mapped-stroke", mapped, "ok", binding)
+    contour = copy.deepcopy(mapped)
+    trace = contour["series"][0]
+    trace.update(kind="contour", style={})
+    trace["contour_scale"] = trace.pop("stroke_scale")
+    trace["contour_scale"]["column"] = "height"
+    contour["dataset"]["columns"].update(x=[0, 1, 0], y1=[0, 0, 1], height=[1, 2, 3])
+    contour["data_digest"] = cm.digest_of(contour["dataset"])
+    yield case("worksheet-triangular-contours", contour, "ok", binding)
+    mirrored = copy.deepcopy(contour)
+    mirrored["axes"][0]["mirrored_axis_pens"] = {
+        "x": {"source": "near", "tick_widths": ["major", "minor"]}
+    }
+    yield case("shared-opposite-axis-pen", mirrored, "ok", binding)
+    invalid = copy.deepcopy(mirrored)
+    invalid["axes"][0]["mirrored_axis_pens"]["x"]["tick_widths"] = ["both"]
+    yield case("invalid-mirrored-pen-tick-level", invalid, "chart_model_invalid")
+    for name, x, y, z in (
+        ("duplicate-location", [0, 0, 1], [0, 0, 1], [1, 2, 3]),
+        ("collinear-locations", [0, 1, 2], [1, 3, 5], [1, 2, 3]),
+        ("missing-height", [0, 1, 0], [0, 0, 1], [1, "", 3]),
+        ("unaligned-heights", [0, 1, 0], [0, 0, 1], [1, 2]),
+    ):
+        invalid = copy.deepcopy(contour)
+        invalid["dataset"]["columns"].update(x=x, y1=y, height=z)
+        invalid["data_digest"] = cm.digest_of(invalid["dataset"])
+        yield case("contour-" + name, invalid, "chart_data_invalid")
+    invalid = copy.deepcopy(contour)
+    del invalid["series"][0]["contour_scale"]
+    yield case("contour-without-levels", invalid, "chart_model_invalid")
+    wind = copy.deepcopy(mapped)
+    scale = wind["series"][0]["stroke_scale"]
+    scale.update(
+        vectors=dict(direction="x", magnitude="y1", factor=2, head_length_pt=8, head_angle=20),
+        horizontal_endcap_pt=2,
+        colorbar_rect=[1, 2, 40, 5],
+        colorbar_title="speed",
+        colorbar_ticks=[0, 4],
+        colorbar_extend="both",
+    )
+    yield case("worksheet-vectors-with-horizontal-scale", wind, "ok", binding)
+    title_cell = dict(unit_pt=0.12, em_scale=72 / 70, offset=[0.24, -0.24])
+    title = dict(fontfamily="Arial", fontsize=14, color="#222222", gap=1.2, cell=title_cell)
+    end_cell = dict(
+        unit_pt=0.12, strip_percent=51, pad_percent=30, top_pt=1, center_end_labels=True
+    )
+    for name, appearance, verdict in (
+        ("relative-title", dict(title=title, label_cell=end_cell), "ok"),
+        ("title-without-labels", dict(title=title), "ok"),
+        (
+            "zero-title-unit",
+            dict(title={**title, "cell": {**title_cell, "unit_pt": 0}}),
+            "chart_model_invalid",
+        ),
+        (
+            "invalid-title-grid",
+            dict(title={**title, "cell": {**title_cell, "em_scale": 0}}),
+            "chart_model_invalid",
+        ),
+        (
+            "short-offset",
+            dict(title={**title, "cell": {**title_cell, "offset": [1]}}, label_cell=end_cell),
+            "chart_model_invalid",
+        ),
+        (
+            "invalid-offset",
+            dict(title={**title, "cell": {**title_cell, "offset": [0, True]}}, label_cell=end_cell),
+            "chart_model_invalid",
+        ),
+        (
+            "invalid-centering",
+            dict(label_cell={**end_cell, "center_end_labels": 1}),
+            "chart_model_invalid",
+        ),
+    ):
+        model = copy.deepcopy(wind)
+        model["series"][0]["stroke_scale"]["colorbar_style"] = appearance
+        yield case("horizontal-scale-" + name, model, verdict, binding)
+
+    for cap, extend in ((2, "min"), (2, "max"), (2, "neither"), (0, "both")):
+        variant = copy.deepcopy(wind)
+        variant["series"][0]["stroke_scale"].update(
+            horizontal_endcap_pt=cap, colorbar_extend=extend
+        )
+        yield case(f"horizontal-scale-{cap}-{extend}", variant, "ok", binding)
+    invalid = copy.deepcopy(wind)
+    del invalid["series"][0]["stroke_scale"]["colorbar_extend"]
+    yield case("horizontal-scale-missing-extend", invalid, "chart_model_invalid")
+    for prop, value, error in (
+        ("direction", "missing", "chart_data_invalid"),
+        ("magnitude", "missing", "chart_data_invalid"),
+        ("head_angle", 180, "chart_model_invalid"),
+    ):
+        invalid = copy.deepcopy(wind)
+        invalid["series"][0]["stroke_scale"]["vectors"][prop] = value
+        yield case("invalid-vector-" + prop, invalid, error)
+    invalid = copy.deepcopy(wind)
+    invalid["series"][0]["stroke_scale"]["horizontal_endcap_pt"] = 20
+    yield case("endcaps-cover-scale", invalid, "chart_model_invalid")
+    invalid = copy.deepcopy(wind)
+    invalid["dataset"]["columns"]["y1"][0] = -1
+    yield case("negative-vector-magnitude", invalid, "chart_data_invalid")
+    trace = mapped["series"][0]
+    labelled = copy.deepcopy(mapped)
+    labelled["series"][0]["stroke_scale"].update(
+        colorbar_ticks=[0, 4],
+        colorbar_rect=[10, 20, 5, 70],
+        colorbar_title="",
+        colorbar_significant_digits=4,
+    )
+    yield case("mapped-stroke-scale-precision", labelled, "ok", binding)
+    color_edge = dict(
+        visible=True, labels=False, color="#FAFAFA", direction="in", width=1, length=8
+    )
+    styled = copy.deepcopy(labelled)
+    styled["series"][0]["stroke_scale"]["colorbar_style"] = dict(
+        minus_sign="-",
+        edges={"left": color_edge, "right": {**color_edge, "labels": True}},
+        outline_width=2,
+        outline_visible=False,
+        outline_color="#FFFFFF",
+        label_pad=4.44,
+        label_fontfamily="Arial",
+    )
+    yield case("mapped-scale-independent-edges", styled, "ok", binding)
+    fixed = copy.deepcopy(styled)
+    guide = fixed["series"][0]["stroke_scale"]
+    del guide["colorbar_significant_digits"]
+    yield case(
+        "scale-minus-without-number-format", copy.deepcopy(fixed), "chart_model_invalid", binding
+    )
+    guide["colorbar_decimal_places"] = 1
+    guide["colorbar_style"]["minus_sign"] = "−"
+    yield case("fixed-scale-page-minus", fixed, "ok", binding)
+    responsive = copy.deepcopy(styled)
+    cell = dict(
+        unit_pt=0.12, strip_percent=200, pad_percent=30, left_tick_scale=72 / 70, em_scale=72 / 70
+    )
+    responsive["series"][0]["stroke_scale"]["colorbar_style"]["label_cell"] = cell
+    yield case("mapped-scale-cell", responsive, "ok", binding)
+    compact = copy.deepcopy(responsive)
+    compact["series"][0]["stroke_scale"]["colorbar_style"]["label_cell"]["include_leading"] = False
+    yield case("mapped-scale-no-leading", compact, "ok", binding)
+    anchored = copy.deepcopy(styled)
+    anchor = dict(x=1.03, y=0.02, height=0.6, unit_pt=0.12)
+    anchored["series"][0]["stroke_scale"]["colorbar_style"]["layer_anchor"] = anchor
+    yield case("layer-relative-colour-scale", anchored, "ok", binding)
+    across = copy.deepcopy(styled)
+    appearance = across["series"][0]["stroke_scale"]["colorbar_style"]
+    appearance["edges"] = {"top": {**color_edge, "labels": True}, "bottom": color_edge}
+    appearance["layer_anchor"] = {**anchor, "width": 0.5}
+    yield case("horizontal-scale-with-edge-ticks", across, "ok", binding)
+    for name, fields in (
+        ("invalid-leading", {"label_cell": {**cell, "include_leading": 0}}),
+        ("end-labels-on-vertical", {"label_cell": {**cell, "center_end_labels": True}}),
+        ("zero-cell-unit", {"label_cell": {**cell, "unit_pt": 0}}),
+        ("invalid-em-scale", {"label_cell": {**cell, "em_scale": 0}}),
+        ("zero-tick-scale", {"label_cell": {**cell, "left_tick_scale": 0}}),
+        ("left-tick-scale-on-horizontal", {"label_cell": cell, "edges": appearance["edges"]}),
+        ("zero-cell-strip", {"label_cell": {**cell, "strip_percent": 0}}),
+        ("fractional-cell-pad", {"label_cell": {**cell, "pad_percent": 0.1}}),
+        ("unexpected-strip-top", {"label_cell": {**cell, "top_pt": 0}}),
+        ("width-on-vertical", {"layer_anchor": {**anchor, "width": 0.5}}),
+        ("vertical-anchor-on-horizontal", {"layer_anchor": anchor, "edges": appearance["edges"]}),
+        (
+            "zero-horizontal-span",
+            {"layer_anchor": {**anchor, "width": 0}, "edges": appearance["edges"]},
+        ),
+        ("mixed-axes", {"edges": {"left": color_edge, "top": color_edge}}),
+        ("missing-side", {"edges": {"right": color_edge}}),
+        ("invalid-edge", {"edges": {"left": color_edge, "right": {**color_edge, "length": -1}}}),
+        ("invalid-outline", {"outline_visible": 1}),
+        ("invalid-minus", {"minus_sign": "+"}),
+        ("incomplete-attachment", {"layer_anchor": {"x": 0, "y": 0}}),
+        ("zero-attached-length", {"layer_anchor": {**anchor, "height": 0}}),
+        ("zero-attachment-unit", {"layer_anchor": {**anchor, "unit_pt": 0}}),
+    ):
+        invalid = copy.deepcopy(styled)
+        invalid["series"][0]["stroke_scale"]["colorbar_style"].update(fields)
+        yield case("invalid-scale-" + name, invalid, "chart_model_invalid")
+    invalid = copy.deepcopy(labelled)
+    invalid["series"][0]["stroke_scale"]["colorbar_significant_digits"] = 0
+    yield case("invalid-mapped-scale-precision", invalid, "chart_model_invalid")
+    for name, changes, verdict in (
+        (
+            "missing-column",
+            {"stroke_scale": {**trace["stroke_scale"], "column": "absent"}},
+            "chart_data_invalid",
+        ),
+        ("fixed-ink", {"style": {"color": "#123456"}}, "chart_model_invalid"),
+        ("scale-without-bounds", {"cbar_node": "unplaced"}, "chart_model_invalid"),
+    ):
+        invalid = copy.deepcopy(mapped)
+        invalid["series"][0].update(changes)
+        yield case("mapped-stroke-" + name, invalid, verdict)
 
 
 def _stacked_columns_cases(binding):
@@ -1889,6 +2855,227 @@ def _grids_and_styles_cases(binding):
         ),
         *[
             mutated(
+                name,
+                lambda m, v=labels: grid_labels(m, v),
+                result,
+                binding if result == "ok" else None,
+            )
+            for name, labels, result in (
+                ("heatmap-cell-labels", [["**", ""], ["01", "测量"]], "ok"),
+                ("heatmap-missing-label-row", [["x", ""]], "chart_data_invalid"),
+                ("heatmap-label-columns-differ", [["x"], ["", "b"]], "chart_data_invalid"),
+                ("heatmap-numeric-label", [[1, ""], ["", "b"]], "chart_data_invalid"),
+                ("heatmap-label-delimiter", [["a\tb", ""], ["", "b"]], "chart_data_invalid"),
+            )
+        ],
+        mutated(
+            "conflicting-colorbar-number-formats",
+            lambda m: binned_image(
+                m, [0, 2, 7], colorbar_decimal_places=2, colorbar_significant_digits=3
+            ),
+            "chart_model_invalid",
+        ),
+        mutated(
+            "valid-masked-cell-grid-with-exterior",
+            wafer,
+            "ok",
+            {
+                **binding,
+                "entries": [*binding["entries"], {"object": "series:boundary", "node": "outline"}],
+            },
+        ),
+        mutated(
+            "valid-data-polygon-on-image",
+            lambda m: wafer(m, shape="polygon"),
+            "ok",
+            {
+                **binding,
+                "entries": [*binding["entries"], {"object": "series:boundary", "node": "outline"}],
+            },
+        ),
+        mutated(
+            "reject-polygon-with-two-vertices",
+            lambda m: wafer(m, shape="polygon", points=2),
+            "chart_data_invalid",
+        ),
+        mutated(
+            "polar-grid-literal-labels", lambda m: polar_matrix(m, ["006", "B"]), "ok", binding
+        ),
+        mutated(
+            "polar-grid-missing-sector", lambda m: polar_matrix(m, ["A"]), "chart_model_invalid"
+        ),
+        mutated(
+            "polar-grid-numeric-label", lambda m: polar_matrix(m, [6, "B"]), "chart_model_invalid"
+        ),
+        mutated("half-violin-right", half_violin, "ok", binding),
+        mutated(
+            "sample-span-violin", lambda m: half_violin(m, sample_bandwidth_sd=0.1), "ok", binding
+        ),
+        mutated(
+            "nonpositive-sample-bandwidth",
+            lambda m: half_violin(m, sample_bandwidth_sd=0),
+            "chart_model_invalid",
+        ),
+        mutated(
+            "half-violin-constant",
+            lambda m: half_violin(m, side="bottom", sample=(5, 5)),
+            "ok",
+            binding,
+        ),
+        mutated("half-violin-short", lambda m: half_violin(m, sample=(5,)), "chart_data_invalid"),
+        mutated(
+            "half-violin-side-type", lambda m: half_violin(m, side=["left"]), "chart_model_invalid"
+        ),
+        mutated("half-violin-width", lambda m: half_violin(m, width=0), "chart_model_invalid"),
+        mutated(
+            "half-violin-extent",
+            lambda m: half_violin(m, width=1e308, position=1e308),
+            "chart_model_invalid",
+        ),
+        mutated("reject-full-cell-gap", lambda m: wafer(m, gaps=(1, 0)), "chart_model_invalid"),
+        mutated(
+            "reject-invalid-missing-cell-colour",
+            lambda m: wafer(m, missing="blue"),
+            "chart_model_invalid",
+        ),
+        mutated(
+            "reject-exterior-with-two-vertices", lambda m: wafer(m, points=2), "chart_data_invalid"
+        ),
+        mutated("contour-grid-log-y", contour_grid, "ok", binding),
+        mutated("contour-grid-packed", lambda m: contour_grid(m, packed=True), "ok", binding),
+        mutated(
+            "contour-grid-blank",
+            lambda m: contour_grid(m, packed=True, value=None),
+            "chart_data_invalid",
+            binding,
+        ),
+        mutated(
+            "invalid-float64-row",
+            lambda m: encoded_heatmap(m, [cm.float_grid_row([1])], encoding="float64le"),
+            "chart_data_invalid",
+            binding,
+        ),
+        mutated(
+            "infinite-float64",
+            lambda m: encoded_heatmap(m, ["AAAAAAAA8H8="], encoding="float64le"),
+            "chart_data_invalid",
+            binding,
+        ),
+        *[
+            mutated(
+                "reject-contour-grid-" + name,
+                lambda m, opts=opts: contour_grid(m, **opts),
+                "chart_model_invalid",
+            )
+            for name, opts in (
+                ("shape", dict(contour_axes=[[410, 480], [-0.2, 33]])),
+                ("non-monotone", dict(contour_axes=[[410, 490, 480], [-0.2, 33]])),
+                ("extent", dict(extent=[410, 480, 0, 33])),
+                ("bool", dict(contour_axes=[[410, True, 480], [-0.2, 33]])),
+                ("gaps", dict(cell_gaps=[0, 0.1])),
+                ("masked", dict(masked_value=-1)),
+            )
+        ],
+        mutated("valid-binned-image", lambda m: binned_image(m, [0, 2, 7]), "ok", binding),
+        *[
+            mutated(
+                "colorbar-title-" + name,
+                lambda m, changes=changes: binned_image(
+                    m,
+                    [0, 2, 7],
+                    colorbar_style={
+                        "title": {
+                            "fontfamily": "Arial",
+                            "fontsize": 22,
+                            "color": "#102030",
+                            "gap": 10.2,
+                            **changes,
+                        }
+                    },
+                ),
+                verdict,
+                binding if verdict == "ok" else None,
+            )
+            for name, changes, verdict in (
+                ("font-cell-gap", {}, "ok"),
+                ("invalid-size", {"fontsize": 0}, "chart_model_invalid"),
+                ("invalid-gap", {"gap": -1}, "chart_model_invalid"),
+                ("unknown-attribute", {"other": True}, "chart_model_invalid"),
+            )
+        ],
+        mutated("valid-named-grouped-cells", named_cells, "ok", binding),
+        mutated(
+            "missing-group-coordinate",
+            lambda m: named_cells(m, row_key="missing"),
+            "chart_model_invalid",
+        ),
+        mutated(
+            "non-text-group-coordinate",
+            lambda m: named_cells(m, row_key="y1"),
+            "chart_model_invalid",
+        ),
+        mutated(
+            "unordered-colour-scale-ticks",
+            lambda m: named_cells(m, ticks=(7, 0)),
+            "chart_model_invalid",
+        ),
+        mutated(
+            "non-boundary-colour-scale-tick",
+            lambda m: named_cells(m, ticks=(0, 3)),
+            "chart_model_invalid",
+        ),
+        mutated(
+            "invalid-colour-scale-extension",
+            lambda m: named_cells(m, extend="middle"),
+            "chart_model_invalid",
+        ),
+        mutated(
+            "valid-grouped-image-cells",
+            lambda m: binned_image(
+                m,
+                [0, 2, 7],
+                extent=[0, 4, 2, 0],
+                cell_groups={"x": ["A", "A"], "y": [2, 1], "gap_fraction": 0.15},
+            ),
+            "ok",
+            binding,
+        ),
+        *[
+            mutated(
+                "triangle-cells-" + name,
+                lambda m, options=options: binned_image(
+                    m,
+                    [0, 2, 7],
+                    colorbar_decimal_places=2,
+                    colorbar_trim_zeros=True,
+                    cell_groups={"x": [1, 2], "y": [1, 2], "gap_fraction": 0, **options},
+                ),
+                verdict,
+                binding,
+            )
+            for name, options, verdict in (
+                ("lower", {"triangle": "lower", "value_label_decimals": 2}, "ok"),
+                ("upper-integer", {"triangle": "upper", "value_label_decimals": 0}, "ok"),
+                ("unknown", {"triangle": "diagonal"}, "chart_model_invalid"),
+                ("fractional-precision", {"value_label_decimals": 2.5}, "chart_model_invalid"),
+            )
+        ],
+        mutated(
+            "reject-missing-cell-group",
+            lambda m: binned_image(
+                m, [0, 2, 7], cell_groups={"x": [1, 2], "y": [1], "gap_fraction": 0}
+            ),
+            "chart_model_invalid",
+        ),
+        mutated(
+            "reject-invalid-cell-gap",
+            lambda m: binned_image(
+                m, [0, 2, 7], cell_groups={"x": [1, 2], "y": [3, 4], "gap_fraction": 1}
+            ),
+            "chart_model_invalid",
+        ),
+        *[
+            mutated(
                 "axis-highlight-" + name,
                 lambda m, change=change: m["axes"][0].update(
                     x_spans=[
@@ -1954,8 +3141,73 @@ def _grids_and_styles_cases(binding):
             lambda m: m["axes"][0].update(frame_stroke={"color": "#123456", "linewidth": -1}),
             "chart_model_invalid",
         ),
+        mutated(
+            "valid-binned-image-without-scale",
+            lambda m: binned_image(m, [0, 2, 7], with_scale=False),
+            "ok",
+            binding,
+        ),
+        mutated(
+            "reject-binned-image-title-without-scale",
+            lambda m: binned_image(m, [0, 2, 7], with_scale=False, colorbar_title="Intensity"),
+            "chart_model_invalid",
+        ),
+        mutated(
+            "reject-binned-image-unordered",
+            lambda m: binned_image(m, [0, 7, 2]),
+            "chart_model_invalid",
+        ),
+        mutated(
+            "valid-binned-image-endcaps",
+            lambda m: binned_image(m, [0, 2, 7], palette="plasma", under="#112233", over="none"),
+            "ok",
+            binding,
+        ),
+        mutated(
+            "reject-binned-image-alpha",
+            lambda m: binned_image(m, [0, 2, 7], over="#ABCDEF88"),
+            "chart_model_invalid",
+        ),
         case("valid-heatmap-image", _heatmap_model(), "ok", binding),
+        mutated(
+            "packed-matrix-with-missing-and-off-boundary-ticks",
+            lambda m: encoded_heatmap(
+                m, [cm.float_grid_row([1, None]), cm.float_grid_row([-9999, 4.5])]
+            ),
+            "ok",
+            binding,
+        ),
+        mutated(
+            "grouped-packed-matrix",
+            lambda m: encoded_heatmap(
+                m,
+                [cm.float_grid_row([1, None, 2]), cm.float_grid_row([-9999, 4.5, 3])],
+                cell_groups=dict(x=["A", "B", "B"], y=[1, 2], gap_fraction=0.15),
+            ),
+            "ok",
+            binding,
+        ),
         mutated("reject-unnamed-grid", unnamed_grid, "chart_model_invalid"),
+        mutated(
+            "reject-ragged-packed-matrix",
+            lambda m: encoded_heatmap(m, [cm.float_grid_row([1, 2]), cm.float_grid_row([3])]),
+            "chart_data_invalid",
+        ),
+        mutated(
+            "reject-unknown-grid-encoding",
+            lambda m: encoded_heatmap(m, [cm.float_grid_row([1, 2])], encoding="float32be"),
+            "chart_data_invalid",
+        ),
+        mutated(
+            "reject-partial-float32-row",
+            lambda m: encoded_heatmap(m, ["AAA="]),
+            "chart_data_invalid",
+        ),
+        mutated(
+            "reject-infinite-float32-row",
+            lambda m: encoded_heatmap(m, ["AACAfw=="]),
+            "chart_data_invalid",
+        ),
         mutated("reject-image-without-grid", image_without_grid, "chart_data_invalid"),
         case("valid-categorical-bar", _categorical_bar_model(), "ok", binding),
         mutated("reject-log-negative-range", log_negative_range, "chart_data_invalid"),
@@ -2588,6 +3840,93 @@ def _box_and_error_cases(binding):
     ragged["dataset"]["columns"]["y1"].pop()
     ragged["data_digest"] = cm.digest_of(ragged["dataset"])
     yield case("errorbar-fewer-centres-than-magnitudes", ragged, "chart_data_invalid")
+    notch, notch_binding = _notched_box(binding)
+    for suffix, shape, columns, verdict in (
+        ("linked-outline", {}, {}, "ok"),
+        ("negative-width", {"width": -1}, {}, "chart_model_invalid"),
+        ("invalid-neck", {"neck_fraction": 1.2}, {}, "chart_model_invalid"),
+        ("wrong-part", {"part": "outliers"}, {}, "chart_model_invalid"),
+        ("multiple-seats", {}, {"seat": [1, 2]}, "chart_data_invalid"),
+        ("single-observation", {}, {"values": [1]}, "chart_data_invalid"),
+    ):
+        model = copy.deepcopy(notch)
+        model["series"][0]["notched_box"].update(shape)
+        model["dataset"]["columns"].update(columns)
+        model["data_digest"] = cm.digest_of(model["dataset"])
+        yield _bind_on_success("notched-box-" + suffix, model, verdict, notch_binding)
+
+    for suffix, part, verdict in (
+        ("rectangle", {"part": "body", "width": 0.55}, "ok"),
+        ("sample-width", {"part": "body", "width": 0.8, "width_samples": ["values"]}, "ok"),
+        (
+            "unknown-width-source",
+            {"part": "body", "width": 0.8, "width_samples": ["values", "missing"]},
+            "chart_model_invalid",
+        ),
+        ("horizontal", {"part": "body", "width": 0.55, "orientation": "horizontal"}, "ok"),
+        (
+            "unknown-orientation",
+            {"part": "body", "width": 0.55, "orientation": "side"},
+            "chart_model_invalid",
+        ),
+        (
+            "unexpected-notch",
+            {"part": "body", "width": 0.55, "neck_fraction": 0.2},
+            "chart_model_invalid",
+        ),
+    ):
+        model = copy.deepcopy(notch)
+        body = model["series"][0]
+        del body["notched_box"]
+        body["quartile_box"] = part
+        model["data_digest"] = cm.digest_of(model["dataset"])
+        yield _bind_on_success("quartile-box-" + suffix, model, verdict, notch_binding)
+
+    for name, part, values, verdict in (
+        ("cached-mean", "mean", [4], "ok"),
+        ("cached-interval", "percentile_interval", [-2, 4], "ok"),
+        ("inverted-interval", "percentile_interval", [4, -2], "chart_model_invalid"),
+        ("two-means", "mean", [-2, 4], "chart_model_invalid"),
+    ):
+        model = copy.deepcopy(notch)
+        component = model["series"][1]
+        del component["notched_box"]
+        component["kind"] = "scatter" if part == "mean" else "line"
+        component["quartile_box"] = dict(part=part, cache=dict(digest="a" * 64, values=values))
+        model["data_digest"] = cm.digest_of(model["dataset"])
+        yield _bind_on_success(name, model, verdict, notch_binding)
+
+    for part, options, verdict in (
+        ("mean", {"edge_width_ratio": 0.08}, "ok"),
+        (
+            "inner_outliers",
+            {"markers": [dict(shape="*", width=1.28, height=1.21, offset_y=0)]},
+            "ok",
+        ),
+        ("extreme_outliers", {}, "ok"),
+        ("extreme_outliers", {"edge_width_ratio": 0.08}, "chart_model_invalid"),
+        ("mean", {"markers": []}, "chart_model_invalid"),
+    ):
+        model = copy.deepcopy(notch)
+        key = model["series"][1]
+        del key["notched_box"]
+        key.update(kind="scatter", quartile_box={"part": part, **options})
+        model["data_digest"] = cm.digest_of(model["dataset"])
+        yield _bind_on_success(f"quartile-{part}-{verdict}", model, verdict, notch_binding)
+
+    for suffix, positions, sources, gap, verdict in (
+        ("unequal-sample-sizes", [1, 2], ["a", "b"], 0.78, "ok"),
+        ("unknown-source", [1, 2], ["a", "absent"], 0.78, "chart_data_invalid"),
+        ("missing-position", [1], ["a", "b"], 0.78, "chart_data_invalid"),
+        ("negative-gap", [1, 2], ["a", "b"], -0.1, "chart_model_invalid"),
+    ):
+        model = base_model()
+        model["dataset"]["columns"] = {"seats": positions, "a": [9, 10, 11], "b": [3, 8]}
+        model["data_digest"] = cm.digest_of(model["dataset"])
+        model["series"][0].update(
+            x="seats", y="a", sample_means={"columns": sources, "marker_gap": gap}
+        )
+        yield _bind_on_success("sample-means-" + suffix, model, verdict, binding)
 
 
 def _spectra_cases(good, binding):
@@ -2661,6 +4000,19 @@ def _spectra_cases(good, binding):
         model["axes"].append({**model["axes"][0], "id": "ax2", "xlim": second_limits})
         model["shared_x_ranges"] = groups
         yield case("shared-x-" + name, model, verdict, binding)
+    for name, changes, verdict in (
+        ("separate-stored-limits", {}, "ok"),
+        ("missing-axis", {"child": "missing"}, "chart_model_invalid"),
+        ("self", {"child": "ax1"}, "chart_model_invalid"),
+        ("unknown-dimension", {"dimension": "z"}, "chart_model_invalid"),
+        ("bad-offset", {"offset": "0.3"}, "chart_model_invalid"),
+    ):
+        model = base_model()
+        model["axes"].append({**model["axes"][0], "id": "ax2"})
+        model["translated_range"] = (
+            dict(parent="ax1", child="ax2", dimension="y", offset=0.3) | changes
+        )
+        yield case("translated-range-" + name, model, verdict, binding)
     for name, span, verdict in (
         ("baseline", {"axis": "y", "baseline": 0}, "ok"),
         ("two-origins", {"axis": "y", "baseline": 1, "length": 2}, "chart_model_invalid"),
@@ -2687,6 +4039,97 @@ def _spectra_cases(good, binding):
     ):
         model = {**annotated, "texts": [{**annotated["texts"][0], **fields, "color": "auto"}]}
         yield case("text-follows-curve-colour-" + suffix, model, verdict, linked)
+
+
+def _histogram_cases(binding):
+    notch, notch_binding = _notched_box(binding)
+    binning = dict(start=0, step=1, height=0.38)
+    saved_bins = dict(digest="a" * 64, peak=2, occupied=[-2, 2])
+    for name, kind, spec, verdict in (
+        (
+            "cached-sd",
+            "line",
+            dict(part="sd_interval", cache=dict(digest="a" * 64, values=[-2, 4])),
+            "ok",
+        ),
+        ("binned-dots", "scatter", dict(part="binned_points", binning=binning), "ok"),
+        (
+            "raw-binned-dots",
+            "scatter",
+            dict(part="binned_points", binning={**binning, "placement": "sample"}),
+            "ok",
+        ),
+        (
+            "unknown-dot-placement",
+            "scatter",
+            dict(part="binned_points", binning={**binning, "placement": False}),
+            "chart_model_invalid",
+        ),
+        (
+            "cached-quartile-box",
+            "region",
+            dict(part="body", width=0.2, cache=dict(digest="a" * 64, values=[1, 2])),
+            "ok",
+        ),
+        (
+            "cached-median-interval",
+            "line",
+            dict(part="median", width=0.2, cache=dict(digest="a" * 64, values=[1, 2])),
+            "chart_model_invalid",
+        ),
+        (
+            "zero-dot-width",
+            "scatter",
+            dict(part="binned_points", binning={**binning, "step": 0}),
+            "chart_model_invalid",
+        ),
+        (
+            "oversized-dot-histogram",
+            "scatter",
+            dict(part="binned_points", binning={**binning, "step": 1e-9}),
+            "chart_data_invalid",
+        ),
+        (
+            "saved-dot-bins",
+            "scatter",
+            dict(part="binned_points", binning={**binning, "cache": saved_bins}),
+            "ok",
+        ),
+        (
+            "repeated-dot-bin",
+            "scatter",
+            dict(
+                part="binned_points",
+                binning={**binning, "cache": {**saved_bins, "occupied": [2, 2]}},
+            ),
+            "chart_model_invalid",
+        ),
+    ):
+        model = copy.deepcopy(notch)
+        component = model["series"][1]
+        del component["notched_box"]
+        component.update(kind=kind, quartile_box=spec)
+        if kind == "region":
+            component["style_sources"] = {"edgecolor": "s1", "linewidth": "s1"}
+        model["data_digest"] = cm.digest_of(model["dataset"])
+        yield _bind_on_success(name, model, verdict, notch_binding)
+    for name, line, stroke, unit, verdict in (
+        ("grid-dash-relative", True, [4.5, 6], None, "ok"),
+        ("grid-dash-page-units", True, [5.5, 5], 0.12, "ok"),
+        ("grid-dash-zero-page-unit", True, [5.5, 5], 0, "chart_model_invalid"),
+        ("grid-dash-zero-length", True, [0, 2], None, "chart_model_invalid"),
+        ("grid-dash-missing-pen", False, [4.5, 6], None, "chart_model_invalid"),
+    ):
+        model = base_model()
+        axis = model["axes"][0]
+        if line:
+            axis["gridlines"] = {
+                "x_minor": dict(color="#808080", linewidth=1, linestyle="--", visible=True)
+            }
+        axis["grid_dash_stroke"] = dict(patterns={"--": stroke}, capstyle="butt")
+        if unit is not None:
+            axis["grid_dash_stroke"]["unit_pt"] = unit
+        yield _bind_on_success(name, model, verdict, binding)
 
 
 def main() -> int:

@@ -1767,6 +1767,10 @@
         {
           "spec": "origin-viewport.spec.ts",
           "title": "move the iris fit behind the points and reopen the ordered graph"
+        },
+        {
+          "spec": "origin-layer.spec.ts",
+          "title": "choose a scatter layer, resize its points and reopen its native copy"
         }
       ]
     },

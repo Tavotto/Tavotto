@@ -47,7 +47,12 @@ SUB_DEFAULTS = {
     "journals": True,
     "steps": True,
     "looks": False,
+    # 方案缩略图（12-22 Desk c-9ae105af32 选 A）：方案附一组图内改动，桌面端按这张图渲染缩略图、点了直接套用；
+    # 评测后 12-22 默认开（Desk c-f0ea981ae2），只有显式 `False` 才关
+    "previews": True,
 }
+#: 每个方案至多附几条改动（超了整组不要：方案该是一处小改动，不是一整张方案卡）
+MAX_OPTION_CHANGES = 6
 #: 第三期里由程序算数的三种主体（`answerfacts`）：模型只写 `{"kind": …}`，数据取本轮算好的 `AnswerContext`
 VISION_KIND, FIT_KIND, JOURNALS_KIND = "vision", "fit", "journals"
 FIT_TARGETS = ("single", "double")
@@ -252,6 +257,7 @@ def _options(
     gids: frozenset[str] | None = None,
     dropped: list[str] | None = None,
     looks: bool = False,
+    previews: bool = False,
 ) -> list[dict]:
     out = []
     for it in _list(raw)[:MAX_OPTIONS]:
@@ -268,6 +274,10 @@ def _options(
             _point(row, it, gids, dropped)
         if looks and it.get("look") in LOOKS:
             row["look"] = it["look"]
+        if previews:
+            changes = _option_changes(it.get("changes"))
+            if changes:
+                row["changes"] = changes
         out.append(row)
     _first_true(out)
     # 示意要么都有、要么都没有：只有一部分方案带图时版面参差，全部去掉（文字照常）。
@@ -276,6 +286,24 @@ def _options(
     if any(looked) and (not all(looked) or len(set(looked)) < len(looked)):
         for r in out:
             r.pop("look", None)
+    return out
+
+
+def _option_changes(raw: object) -> list[dict]:
+    """方案附的改动只核形状（`{gid, prop, value}`，至多 `MAX_OPTION_CHANGES` 条，超了整组不要）；元素 / 属性 / 值由
+    `changeplan.option_changes` 按这张图的元素表与改图方案同一份守卫逐条再核。"""
+    if not isinstance(raw, list) or not raw or len(raw) > MAX_OPTION_CHANGES:
+        return []
+    out = []
+    for c in raw:
+        if not (
+            isinstance(c, dict)
+            and isinstance(c.get("gid"), str)
+            and isinstance(c.get("prop"), str)
+            and "value" in c
+        ):
+            return []
+        out.append({"gid": c["gid"], "prop": c["prop"], "value": c["value"]})
     return out
 
 
@@ -379,6 +407,7 @@ def clean(
     journals: bool | None = None,
     steps: bool | None = None,
     looks: bool | None = None,
+    previews: bool | None = None,
 ) -> tuple[dict | None, str, list[str]]:
     """模型的 `answer` → `(结构块或 None, 等价的 Markdown, 去掉的配色 / 色图 id 与编造的 gid)`。各开关缺省 = 现读配置；
     `gids` = 当前元素表（指向元素只认这里面的；None = 不知道，一律不带 gid）。
@@ -402,6 +431,7 @@ def clean(
     journals = sub_enabled("journals") if journals is None else journals
     steps = sub_enabled("steps") if steps is None else steps
     looks = sub_enabled("looks") if looks is None else looks
+    previews = sub_enabled("previews") if previews is None else previews
     ctx = ctx or AnswerContext()
     mk = main.get("kind") if isinstance(main, dict) else None
     pd = dropped if point else None  # 指向关着：gid 一律不带，也不计编造
@@ -444,7 +474,7 @@ def clean(
             if items:
                 out["main"] = {"kind": kind, "items": items}
         elif kind == "options":
-            items = _options(main.get("items"), gset, pd, looks)
+            items = _options(main.get("items"), gset, pd, looks, previews)
             if items:
                 out["main"] = {"kind": kind, "items": items}
         elif kind == "palettes":
@@ -661,6 +691,15 @@ LOOKS_RULE = (
 )
 
 
+PREVIEWS_RULE = (
+    "- "
+    + '`options` 的方案能用 `<elements>` 里的属性直接做到时（图例位置、字号、线宽、颜色、显隐等），每个方案加 `"changes": [{"gid": 元素gid, "prop": 属性, "value": 新值}]`'
+    + "（与 `groups` 里的改动同一格式，gid 逐字照抄，至多 6 条），界面按这张图画出改完的缩略图，用户点了直接套用。"
+    + "要改脚本或数据的方案（显著性标法、误差表示、加子图等）不加；只有一部分方案做得到时，做得到的加、其余不加。"
+    + "\n"
+)
+
+
 def prompt_rules(colormaps: bool | None = None) -> str:
     """开关开着时追加到改图助手系统提示的一节（配色目录 id 现取，目录变了提示跟着变）。`colormaps`（缺省现读开关）关着时这一节与第一期逐字节相同。"""
     if colormaps is None:
@@ -682,6 +721,7 @@ def prompt_rules(colormaps: bool | None = None) -> str:
         ("journals", JOURNALS_RULE),
         ("steps", STEPS_RULE),
         ("looks", LOOKS_RULE),
+        ("previews", PREVIEWS_RULE),
     ):
         extra += rule if sub_enabled(name) else ""
     return PROMPT_RULES_HEAD + extra + "- 配色目录 id：" + "、".join(palette_ids()) + "\n"
