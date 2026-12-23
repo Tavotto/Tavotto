@@ -5896,13 +5896,21 @@ export interface ChangePlanAnswerField {
   initial: string
 }
 
+/** 回答里的第几个方案（`plan_id` = 那份回答的方案 id） */
+export interface ChangePlanOptionRef {
+  plan_id: string
+  index: number
+}
+
 /** 提问回答的结构块（ADR 0245）：一句结论 + 至多一块主体 + 下一步 + 出处；可点的东西都只带「替用户说的那句话」 */
 export interface ChangePlanAnswer {
   lead: string
   main?:
     | { kind: 'checks'; items: { label: string; value: string; status?: 'ok' | 'warn' | 'fail'; hint?: string; gid?: string }[] }
     /** `look`（第三期）：方案左侧的小示意（`answerSketches.tsx` 的 `AnswerLook`）；要么每个方案都有、要么都没有 */
-    | { kind: 'options'; items: { title: string; detail: string; say: string; recommended?: boolean; gid?: string; look?: ChangePlanAnswerLook }[] }
+    /** `preview` / `changes`（方案缩略图，Desk c-9ae105af32）：后端按这张图画好的缩略图地址与这个方案的改动；要么每个方案都有缩略图、要么都没有。
+     *  `box` = 改到的元素在改完那张图里的框（分数坐标、原点左上，缩略图上圈出来），`aspect` = 图的宽高比 */
+    | { kind: 'options'; items: { title: string; detail: string; say: string; recommended?: boolean; gid?: string; look?: ChangePlanAnswerLook; preview?: string; changes?: unknown[]; box?: [number, number, number, number]; aspect?: number }[] }
     | { kind: 'palettes'; series: number; items: { id: string; name: string; colors: string[]; why: string; recommended?: boolean }[] }
     /** 第二期色带（ADR 0245，单独开关）：只给色图名，色标前端从 cmap 白名单离线表取 */
     | { kind: 'colormaps'; items: { id: string; family: 'sequential' | 'diverging'; why: string; recommended?: boolean }[] }
@@ -6057,6 +6065,8 @@ export interface CreateChangePlanBody {
   client_request_id?: string
   /** 助手来源（ADR 0245）：要提问回答的结构块；只有开关开着时桌面端才带，插件 / 其它调用方不带 */
   answer_blocks?: boolean
+  /** 点了带缩略图的方案（ADR 0245 方案缩略图）：改动取自这份回答的存档，不再问模型 */
+  from_option?: ChangePlanOptionRef
 }
 
 /** 助手来源方案请求里的出版标准（后端上限：名 ≤ 80、规则 ≤ 30 键、问题 ≤ 20 条 × ≤ 200 字） */

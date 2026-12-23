@@ -1111,7 +1111,7 @@
     "journalMismatch": "Adjustments based on the {{journal}} record: {{count}}",
     "journalAdjust": "Adjust using record",
     "journalAnnotation": "Canvas text",
-    "journalAdjusted": "Style adjusted using the {{journal}} record. You can undo this.",
+    "journalAdjusted": "Adjusted using the {{journal}} record. You can undo this.",
     "journalRetry": "Try again",
     "journalProp": {
       "fontsize": "size",

@@ -20515,6 +20515,7 @@ def _option_thumbnails(
     answer: dict, base: list, manifest: dict, call, standard: dict | None
 ) -> dict:
     """结构块方案的缩略图 → `{option-1: PNG 字节, …}`，并在回答的方案上标 `preview: true`；要么每个方案都有，要么一张都没有。
+    圈选框与宽高比（`box` / `aspect`）跟着缩略图一起给，取自画出那张图的同一次渲染。
 
     渲染请求自己的超时是分钟级的、超了还会杀掉热 worker，所以总时长上限靠另起一个线程、只等到点来卡：到点没画完就丢掉，
     线程里已发出的那次渲染自己跑完，之后的不再发。"""
@@ -20526,6 +20527,7 @@ def _option_thumbnails(
     ctx = current_ctx()
     deadline = time.monotonic() + ec.OPTION_THUMB_BUDGET_S
     out: dict = {}
+    marks: dict[int, dict] = {}
 
     def snapshot(patches: list):
         if time.monotonic() >= deadline:
@@ -20537,7 +20539,7 @@ def _option_thumbnails(
         try:
             with bound_project(ctx):
                 for i, it in enumerate(items):
-                    png = ec.option_render(
+                    got = ec.option_render(
                         base,
                         it["changes"],
                         manifest,
@@ -20547,9 +20549,9 @@ def _option_thumbnails(
                         column_widths=ec.standard_column_widths(standard),
                         aspect_ratios=ec.standard_aspect_ratios(standard),
                     )
-                    if png is None:
+                    if got is None:
                         return
-                    out[ec.option_image(i)] = png
+                    out[ec.option_image(i)], marks[i] = got
         except Exception:  # noqa: BLE001 - 缩略图可有可无：任何失败都退回纯文字
             LOG.info("方案缩略图没画成", exc_info=True)
 
@@ -20558,8 +20560,9 @@ def _option_thumbnails(
     worker_thread.join(ec.OPTION_THUMB_BUDGET_S)
     if worker_thread.is_alive() or time.monotonic() > deadline or len(out) != len(items):
         return {}
-    for it in items:
+    for i, it in enumerate(items):
         it["preview"] = True
+        it.update(marks[i])
     return out
 
 
