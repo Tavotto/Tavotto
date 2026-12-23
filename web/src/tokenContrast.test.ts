@@ -573,3 +573,132 @@ for (const theme of THEMES) {
     })
   })
 }
+
+/* ---- 按钮材质（哑光纸面，2026-12-23）：底是一层纯色，三态 × 浅 / 深 / 纸上，全部从 index.css 读值。 */
+type Rgba = [number, number, number, number]
+const paperVars = () => ({ ...VARS.dark, ...cssVars(ON_PAPER_BLOCK) })
+
+function colorIn(vars: Record<string, string>, expr: string): Rgba {
+  const x = expr.trim()
+  if (x === 'black') return [0, 0, 0, 1]
+  if (x === 'white') return [255, 255, 255, 1]
+  if (x === 'transparent') return [0, 0, 0, 0]
+  if (/^#[0-9a-f]{6}$/i.test(x)) return [...(rgb(x) as [number, number, number]), 1]
+  const fn = x.match(/^rgb\((\d+) (\d+) (\d+) \/ ([\d.]+)\)$/)
+  if (fn) return [Number(fn[1]), Number(fn[2]), Number(fn[3]), Number(fn[4])]
+  const ref = x.match(/^var\(--([a-z0-9-]+)\)$/)
+  if (ref) {
+    const v = vars[ref[1]]
+    if (!v) throw new Error(`没有 --${ref[1]}`)
+    return colorIn(vars, v)
+  }
+  const mix = x.match(/^color-mix\(in (srgb|oklab), (.+?) ([\d.]+)%, (.+)\)$/)
+  if (mix) {
+    const p = Number(mix[3]) / 100
+    const a = colorIn(vars, mix[2])
+    const b = colorIn(vars, mix[4])
+    if (b[3] === 0) return [a[0], a[1], a[2], a[3] * p]
+    if (mix[1] === 'oklab') {
+      const la = toOklab(hex(a.slice(0, 3)))
+      const lb = toOklab(hex(b.slice(0, 3)))
+      return colorIn(vars, fromOklab(la.map((v, i) => v * p + lb[i] * (1 - p))))
+    }
+    return [0, 1, 2, 3].map((i) => a[i] * p + b[i] * (1 - p)) as Rgba
+  }
+  throw new Error(`解析不了的颜色：${x}`)
+}
+const CSS_BARE = CSS.replace(/\/\*[\s\S]*?\*\//g, '')
+function one(re: RegExp): string {
+  const m = CSS_BARE.match(re)
+  if (!m) throw new Error(`index.css 里找不到：${re}`)
+  return m[1]
+}
+/** `.btn-x { … }` / `.btn-x:active… { … }` 一条规则的正文 */
+const rule = (name: string, state: '' | 'hover' | 'active') =>
+  one(new RegExp(`\\n {2}\\.${name}${state ? `:${state}:not\\([^)]*\\)` : ''} \\{([^}]*)\\}`))
+const utilityColor = (name: string) =>
+  one(new RegExp(`@utility ${name} \\{\\s*background-color: ([^;]+);`))
+
+describe('按钮材质：字对底色 ≥4.5:1（三态 × 浅 / 深 / 纸上）', () => {
+  const cases: { name: string; text: string; states: string[] }[] = [
+    {
+      name: 'primary',
+      text: 'var(--color-surface)',
+      states: ['var(--color-ink)', utilityColor('bg-btn-primary-hover'), utilityColor('bg-btn-primary-active')],
+    },
+    {
+      name: 'secondary',
+      text: 'var(--color-ink)',
+      states: ['var(--color-key)', 'var(--color-key-hover)', 'var(--color-key-active)'],
+    },
+    {
+      name: 'danger-tinted',
+      text: 'var(--color-danger-content)',
+      states: ['var(--color-danger-surface)', 'var(--color-danger-surface-hover)'],
+    },
+  ]
+  const themes = { light: VARS.light, dark: VARS.dark, 纸上: paperVars() }
+  for (const [theme, vars] of Object.entries(themes)) {
+    for (const c of cases) {
+      it(`${theme} · ${c.name}`, () => {
+        const text = hex(colorIn(vars, c.text).slice(0, 3))
+        for (const [i, state] of c.states.entries()) {
+          const bg = hex(colorIn(vars, state).slice(0, 3))
+          expect(contrast(text, bg), `状态 ${i}：${text} on ${bg}`).toBeGreaterThanOrEqual(4.5)
+        }
+      })
+    }
+  }
+
+  it('哑光：实体按钮的规则里没有渐变（背景只有一层纯色，上面的对比度才算得准）', () => {
+    for (const name of ['btn-primary', 'btn-key', 'btn-danger-key']) {
+      for (const state of ['', 'active'] as const) expect(rule(name, state), `${name} ${state}`).not.toMatch(/background|gradient/)
+    }
+  })
+
+  it('纸上回到浅色那一份材质：暗色表改过的按钮 token 在 [data-on-paper] 里逐个写回浅色值（墨换成纸墨）', () => {
+    const names = Object.keys(DARK_VARS).filter((n) => n.startsWith('btn-') || n.startsWith('color-key') || n === 'field-well')
+    expect(names.length, '暗色表里一个按钮 token 都没解析到：判据恒真').toBeGreaterThanOrEqual(7)
+    const paper = cssVars(ON_PAPER_BLOCK)
+    for (const n of names) {
+      expect(paper[n], `--${n}`).toBe(LIGHT_VARS[n]?.replace('var(--color-ink)', 'var(--color-paper-ink)'))
+    }
+  })
+
+  it('纸上的危险色重新声明成浅色那一份：派生色在 :root 上按界面值算好才继承，不重写就会在白纸上出深色胶囊', () => {
+    const paper = cssVars(ON_PAPER_BLOCK)
+    for (const n of ['danger', 'danger-surface', 'danger-surface-hover', 'danger-border', 'danger-content']) {
+      expect(paper[`color-${n}`], n).toBe(LIGHT_VARS[`color-${n}`])
+    }
+  })
+
+  it('静止 / 悬停 / 按下的投影层数与内外逐层对应（对不上 box-shadow 就不插值、直接跳）', () => {
+    const layers = (body: string, v: string) => {
+      const m = body.match(new RegExp(`${v}:([^;]+);`))
+      if (!m) return null
+      // 按顶层逗号切层（color-mix( … ) 里的逗号不算）
+      const out: string[] = ['']
+      let depth = 0
+      for (const ch of m[1]) {
+        depth += ch === '(' ? 1 : ch === ')' ? -1 : 0
+        if (ch === ',' && depth === 0) out.push('')
+        else out[out.length - 1] += ch
+      }
+      return out.map((l) => (l.trim().startsWith('inset') ? 'in' : 'out'))
+    }
+    for (const [name, states] of [
+      ['btn-primary', ['hover', 'active']],
+      ['btn-key', ['hover', 'active']],
+      ['btn-danger-key', ['active']],
+      ['btn-quiet', ['active']],
+    ] as const) {
+      for (const state of states) {
+        for (const v of ['--tw-inset-shadow', '--tw-shadow']) {
+          const next = layers(rule(name, state), v)
+          if (next) expect(next, `${name}:${state} ${v}`).toEqual(layers(rule(name, ''), v))
+        }
+      }
+      expect(layers(rule(name, 'active'), '--tw-inset-shadow'), `${name} 按下要有内影`).not.toBeNull()
+    }
+  })
+})

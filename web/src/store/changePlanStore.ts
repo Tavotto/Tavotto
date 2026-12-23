@@ -27,6 +27,7 @@ import {
 } from '@/lib/api'
 import { currentStandard, standardKeyOf } from '@/lib/changePlanStandard'
 import { refuseArtifactOperation } from '@/lib/artifactValidation'
+import { isRedrawFrameOverride } from '@/lib/scriptedBitmaps'
 import { applyGroups, canonicalPatches, checkedKeys, effectiveStatus, initialUnchecked, isDefaultSelection, seedUnchecked, samePatches, toOverrides, type PlanSource } from '@/lib/changePlanApply'
 import { effectiveOverride } from '@/lib/effectiveOverride'
 import { changePlanEnabled, writeChangePlanCache } from '@/lib/changePlanSwitch'
@@ -778,6 +779,14 @@ export const useChangePlanStore = create<ChangePlanState>((set, get) => {
     return true
   }
 
+  const dropBuiltinSuggestions = (fileId: string) => {
+    for (const x of Object.values(get().entries)) {
+      if (x.agent?.host !== 'builtin' || x.fileId !== fileId || x.status !== 'ready' || x.agent.reported || !x.planId) continue
+      hiddenAgentPlans.add(x.planId)
+      drop(x.key)
+    }
+  }
+
   const poll = async (key: string, planId: string, guard: ProjectEpochGuard, mode: 'create' | 'revise' | 'add' = 'create') => {
     const t0 = Date.now()
     let errors = 0
@@ -917,6 +926,8 @@ export const useChangePlanStore = create<ChangePlanState>((set, get) => {
           ? { status: 'failed' as const, failure: { code: 'change_plan_empty' } }
           : { status: 'ready' as const, failure: undefined }),
       })
+      // 这张图出了待办卡：内置助手顺带给的那张建议卡让位，同一条建议不两处出现
+      if (plan.todos?.length) dropBuiltinSuggestions(e.fileId)
       if ((view as { replay_required?: boolean }).replay_required) replay(e)
       return
     }
@@ -1857,10 +1868,13 @@ export function canUndoApplied(e: Pick<PlanEntry, 'appliedPatches' | 'appliedEnt
 
 /** 一次 commit 把这张图的 override 换成 `patches`（⌘Z 一步回；与一键修复同一套「样式写的」登记注销） */
 function writeOverrides(panelId: string, patches: readonly ChangePlanPatch[], label: ReturnType<typeof hist>): void {
-  const next = toOverrides(patches)
+  const planned = toOverrides(patches)
   useDocumentStore.getState().commit(label, (d) => {
     const obj = d.objects.find((o) => o.id === panelId)
     if (obj?.type !== 'panel') return
+    // 「用脚本重画」记号不是方案的内容（比较时也不算，`samePatches`）：方案没带、图上原有就留着，应用不把重画悄悄撤掉
+    const marker = obj.overrides.find(isRedrawFrameOverride)
+    const next = marker && !planned.some((x) => x.gid === marker.gid && x.prop === marker.prop) ? [marker, ...planned] : planned
     // 按生效那条比（重复条目 last-wins）：值变了、有了、没了的都算写过
     const eff = (list: PanelOverride[], x: PanelOverride) => effectiveOverride(list, x.gid, x.prop)
     const written = [...obj.overrides, ...next].filter((x) => {

@@ -18,7 +18,7 @@ import { RIGHT_DEFAULT, RIGHT_MAX, RIGHT_MIN, isRightPinned, useUiStore, type Ri
 import type { ArrowObject, PanelObject, PathTextObject, TextObject } from '@/types/document'
 import { isFillStrokeMark } from '@/lib/markStyle'
 import { useAiStore } from '@/store/aiStore'
-import { TimelinePanel } from '../VersionDialog'
+import { TimelineTab } from '../timeline/TimelineTab'
 import { assistantTabLabel, AssistantPanel } from '../ai/AiPanel'
 import { IconButton } from '../ui/Button'
 import { ColorFieldContext } from '../ui/colorPalette'
@@ -228,7 +228,7 @@ export function Inspector({
       ) : tab === 'timeline' ? (
         // 排版时间线（ADR 0101 2026-10-21 修订）：右栏的一个页签，不再是盖在画布上的浮卡
         <TabPanel id={PANEL_ID.timeline} className="flex min-h-0 flex-1 flex-col">
-          <TimelinePanel />
+          <TimelineTab />
         </TabPanel>
       ) : tab === 'canvas' ? (
         <TabPanel id={PANEL_ID.canvas} className="min-h-0 flex-1 overflow-y-auto">

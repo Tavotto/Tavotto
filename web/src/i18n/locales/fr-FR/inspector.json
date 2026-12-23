@@ -124,11 +124,11 @@
       "usageNone": "Utilisée par aucun objet",
       "hint": "Les objets qui utilisent une variable sont mis à jour avec elle ; ceux que vous avez modifiés manuellement restent inchangés.",
       "roles": {
-        "membrane": "Membrane",
-        "membrane_protein": "Protéine membranaire",
-        "soluble": "Molécule soluble",
-        "nucleic": "Acide nucléique",
-        "organelle": "Organite",
+        "membrane": "Couleur 1",
+        "membrane_protein": "Couleur 2",
+        "soluble": "Couleur 3",
+        "nucleic": "Couleur 4",
+        "organelle": "Couleur 5",
         "accent": "Accentuation"
       },
       "neutral": {
@@ -182,7 +182,7 @@
     "rulers": "Règles",
     "safeArea": "Marge de sécurité",
     "safeAreaOff": "Désactivée",
-    "safeAreaTip": "Cadre de référence affiché sur le canevas. Il ne rogne jamais rien et n’a aucun effet sur l’exportation.",
+    "safeAreaTip": "Simple repère, sans effet sur l’exportation",
     "show": "Afficher",
     "snap": "Alignement automatique",
     "snapEnable": "Activer le magnétisme",
@@ -278,12 +278,10 @@
     }
   },
   "element": {
-    "absentAppearance": "Cet élément est généré par le script ; cette version ne permet pas encore de le modifier ici.",
+    "absentAppearance": "L’apparence de cet élément ne peut pas encore être modifiée ici.",
     "advanced": "Avancé",
     "alignBaseline": "Référence",
-    "alignBaselineSize": "Référence de taille",
     "alignHdist": "Répartir horizontalement (3 min.)",
-    "alignHint": "Modifie uniquement la disposition à l’intérieur de la figure ; sa taille sur le canevas ne change pas.",
     "alignHintAnnotations": "Les annotations du canevas sélectionnées sont placées sur une même ligne de base ; leur position change sur le canevas.",
     "alignInvalid": "Un élément de la sélection a une géométrie non valide. L’alignement a été annulé.",
     "alignNoop": "Ces éléments sont déjà alignés.",
@@ -293,12 +291,6 @@
     "alignSameW": "Même largeur (celle du dernier élément sélectionné)",
     "alignSyncing": "Synchronisation de la disposition de la figure — l’alignement sera disponible dans un instant.",
     "alignSyncingTip": "{{tip}} · synchronisation de la disposition de la figure",
-    "alignTitleElements_one": "{{count}} élément sélectionné",
-    "alignTitleElements_many": "{{count}} éléments sélectionnés",
-    "alignTitleElements_other": "{{count}} éléments sélectionnés",
-    "alignTitleObjects_one": "{{count}} objet sélectionné",
-    "alignTitleObjects_many": "{{count}} objets sélectionnés",
-    "alignTitleObjects_other": "{{count}} objets sélectionnés",
     "alignVdist": "Répartir verticalement (3 min.)",
     "axesOnlySuffix": "{{tip}} · sous-graphiques uniquement",
     "axis": {
@@ -357,7 +349,7 @@
     "hiddenElements_many": "Éléments masqués ({{count}})",
     "hiddenElements_other": "Éléments masqués ({{count}})",
     "hint": {
-      "scatterSize": "pt² mesure une aire, et non un diamètre : doubler la valeur rend chaque point environ 1,4 fois plus large."
+      "scatterSize": "La valeur est une aire (pt²) : la doubler rend les points environ 1,4 fois plus larges."
     },
     "invert": "Inverser",
     "invertAria": "Inverser les axes",
@@ -414,12 +406,6 @@
     "setAxesWidth": "Modifier la largeur du sous-graphique",
     "sourceAdvanced": "Fichier source",
     "techDetails": "Détails techniques",
-    "textBatchHintMixed_one": "Types d’éléments différents : seuls les styles de texte communs sont proposés.",
-    "textBatchHintMixed_many": "Types d’éléments différents : seuls les styles de texte communs sont proposés.",
-    "textBatchHintMixed_other": "Types d’éléments différents : seuls les styles de texte communs sont proposés.",
-    "textBatchTitle_one": "Style commun à {{count}} élément de texte",
-    "textBatchTitle_many": "Style commun aux {{count}} éléments de texte",
-    "textBatchTitle_other": "Style commun aux {{count}} éléments de texte",
     "traceback": "Détails de l’erreur",
     "useAssistant": "Confier à l’assistant",
     "waiting": "Attente du rendu par le moteur…",
@@ -761,20 +747,17 @@
   "lock": "Verrouiller",
   "locked": "Verrouillé",
   "modelGroup": {
-    "colorSourceFrom": "La carte de couleurs et la plage de {{colorbar}} proviennent de « {{source}} ». Le groupe ne gère que la structure et la disposition : modifiez les couleurs sur la barre de couleurs ou sur l’image.",
+    "colorSourceFrom": "La carte de couleurs et la plage proviennent de « {{source}} ».",
     "colorSourceTitle": "Source des couleurs",
     "colorSourceUnknown": "La source des couleurs de {{colorbar}} n’est pas un élément de la figure. Le groupe ne gère que la structure et la disposition.",
-    "layoutHint": "Faites glisser n’importe quel membre pour déplacer tout le groupe ; faites glisser les poignées du cadre du groupe pour le redimensionner. Les sous-graphiques et la barre de couleurs conservent leurs positions relatives.",
     "layoutLocked": "Certains membres sont positionnés automatiquement par matplotlib : le groupe ne peut donc pas être déplacé ni redimensionné d’un bloc.",
     "layoutSyncing": "Synchronisation de la disposition de la figure — le redimensionnement du groupe sera disponible dans un instant.",
     "memberSeparator": ", ",
-    "membersTitle_one": "Membres ({{count}})",
-    "membersTitle_many": "Membres ({{count}})",
-    "membersTitle_other": "Membres ({{count}})",
     "selectColorSource": "Sélectionner « {{label}} »",
     "sharedColorbar": "Groupe à barre de couleurs partagée ({{members}})",
     "layoutMemberLocked": "Un membre de ce groupe est verrouillé : le groupe ne peut donc pas être déplacé ni redimensionné. Déverrouillez d’abord ce membre dans la Structure.",
-    "layoutIncomplete": "Certains membres n’ont pas de position dans ce rendu : le groupe ne peut pas être déplacé ni redimensionné pour le moment."
+    "layoutIncomplete": "Certains membres n’ont pas de position dans ce rendu : le groupe ne peut pas être déplacé ni redimensionné pour le moment.",
+    "membersTitle": "Membres"
   },
   "objectActions": "Actions sur l’objet",
   "overlay": "Superposé",
@@ -903,6 +886,7 @@
     "color": "Couleur",
     "columnspacing": "Espacement des colonnes",
     "direction": "Orientation des graduations",
+    "ecolor": "Couleur des barres d’erreur",
     "edgecolor": "Couleur du contour",
     "elev": "Élévation",
     "endpoints_frac": "Position",
@@ -1015,6 +999,7 @@
     "xscale": "Échelle X",
     "ylim": "Plage Y",
     "yscale": "Échelle Y",
+    "zlim": "Plage Z",
     "zorder": "Ordre de superposition",
     "loc_anchor": "Ancrage",
     "title": "Titre"
@@ -1291,6 +1276,7 @@
     "fontFromGeneric": "Issue du réglage de police « {{generic}} » du script",
     "fontNoMatch": "Aucune police correspondante",
     "fontSearch": "Rechercher une police",
+    "fontMissingDrawn": "Cette police n’est pas installée : la figure utilise {{face}}.",
     "fontMissingHint": "Cette police n’est pas installée : la figure en utilise une autre.",
     "fontMissingTag": " (non installée)",
     "size": "Taille"

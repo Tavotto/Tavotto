@@ -156,6 +156,7 @@ export function TypographyControls({
             mixed={familyVal.kind === 'mixed'}
             options={family.options ?? []}
             unavailable={adapter.unavailableOptions('fontFamily')}
+            drawnFace={adapter.drawnFace}
             onChange={(v) => adapter.writeOnce('fontFamily', v)}
             optionLabels={family.option_labels}
             optionLabelOf={(o) => fontFamilyOptionLabel(o, family.option_labels, family.options ?? [])}
@@ -193,6 +194,7 @@ export function TypographyControls({
             max={size.max}
             step={size.step ?? 0.5}
             onChange={(v) => adapter.write('sizePt', v)}
+            onSubmitValue={(v) => adapter.writeOnce('sizePt', v)}
             onScrubStart={adapter.beginGesture}
             onScrubEnd={adapter.endGesture}
             overridden={dirty('sizePt')}

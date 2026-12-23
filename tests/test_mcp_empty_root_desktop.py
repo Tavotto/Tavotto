@@ -376,8 +376,6 @@ def test_no_token_file_is_silent_degradation(world):
 
 
 def test_dead_pid_is_silent_degradation(world):
-    if os.name != "posix":
-        pytest.skip("Windows 上 pid 探测判不出，靠连接失败降级（下一条）")
     child = subprocess.Popen([sys.executable, "-c", "pass"])
     child.wait()
     for f in world.desktop.session_dir.iterdir():

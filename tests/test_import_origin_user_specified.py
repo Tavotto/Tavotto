@@ -335,7 +335,10 @@ class TestBindingAndDisclosure:
             "joint_target_for",
             lambda p, s: (deprepair.TARGET_MANAGED, sys.executable, "x"),
         )
-        monkeypatch.setattr(depplan, "target_facts", lambda python, use_cache=True: _facts())
+        # 不能让新环境的只读规划拿到宿主机的 marker，再与合成的 3.12.4 比。
+        monkeypatch.setattr(
+            depplan, "_probe_facts", lambda python, *, use_cache, base_only: _facts()
+        )
         seen: list = []
         monkeypatch.setattr(
             deprepair, "_run_generation", lambda job, ev: seen.append(job) or {"ran": True}

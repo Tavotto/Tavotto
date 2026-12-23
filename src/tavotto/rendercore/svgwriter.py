@@ -753,7 +753,14 @@ class SvgWriter:
                     if not element.tag.startswith("{"):
                         element.tag = f"{{{SVG}}}{element.tag}"
                 texts = sum(1 for n in root.iter() if n.tag == f"{{{SVG}}}text")
-                if texts and self.text_policy != TEXT_POLICY_TEXT:
+                # outlines 策略下伴随件（matplotlib 的 path 基准）不该有 `<text>`，有就拒收；用户自己放上来的 SVG
+                # 文件（原生 SVG）里的 `<text>` 我们画不出它的字形——照原样保留，数进 `imported_text_elements`，
+                # 回执里如实记，不让「文字转为轮廓」把整份 SVG 导失败（ADR 0144 修订 2026-12-21）。
+                if (
+                    texts
+                    and self.text_policy != TEXT_POLICY_TEXT
+                    and not ir.is_native_svg(res.kind, res.origin)
+                ):
                     raise UnsupportedCapability(
                         "text", "svg_source_text_not_outlined", node.object_id
                     )

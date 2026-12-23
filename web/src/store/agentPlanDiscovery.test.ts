@@ -11,11 +11,13 @@ const listAgentChangePlans = vi.fn()
 const getChangePlan = vi.fn()
 const reportAgentPlanApplied = vi.fn()
 const discardChangePlan = vi.fn(async () => ({ discarded: true }))
+const createChangePlan = vi.fn()
 
 vi.mock('@/lib/api', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/api')>()),
   listAgentChangePlans: (...a: unknown[]) => listAgentChangePlans(...a),
   getChangePlan: (...a: unknown[]) => getChangePlan(...a),
+  createChangePlan: (...a: unknown[]) => createChangePlan(...a),
   reportAgentPlanApplied: (...a: unknown[]) => reportAgentPlanApplied(...a),
   discardChangePlan: (...a: unknown[]) => discardChangePlan(...(a as [])),
 }))
@@ -167,6 +169,18 @@ describe('发现', () => {
     listAgentChangePlans.mockRejectedValue(new EngineError('x', '', 'boom', ''))
     expect(await discoverAgentPlans()).toBe(0)
   })
+})
+
+describe('内置助手的建议卡', () => {
+  it('这张图随后出了待办卡：内置那张让位、不再出现，同一条建议不两处都有', async () => {
+    put(panel('p1', 'f_p1'))
+    serve([{ ...REF, host: 'builtin' }])
+    await discoverAgentPlans()
+    createChangePlan.mockResolvedValue({ plan_id: 'p2', state: 'running' })
+    await cps().requestFromAssistant('p1', { instruction: '有什么能改进' }, {} as never)
+    await vi.waitFor(() => expect(entries().map((e) => e.planId)).toEqual(['p2']), { timeout: 10_000 })
+    expect(await discoverAgentPlans()).toBe(0)
+  }, 15_000)
 })
 
 describe('应用', () => {

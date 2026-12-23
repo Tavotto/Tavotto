@@ -33,7 +33,7 @@ import { Menu, MenuItem, MenuSeparator } from './ui/Menu'
 import { ColorField, NumberField, TextInput } from './ui/Input'
 import { Segmented } from './ui/Segmented'
 import { Select } from './ui/Select'
-import { Toggle } from './ui/Toggle'
+import { Checkbox } from './ui/Checkbox'
 
 /**
  * 论文样式：命名保存的排版规格，批量应用到面板 / 文档。
@@ -558,13 +558,13 @@ export function StyleDialog() {
                 onChange={(v) => setDraft((d) => ({ ...d, subLabel: v }))}
               />
               <label className="flex h-7 items-center gap-1.5 text-ink-2">
-                <Toggle
+                <Checkbox
                   aria-label={sd('includePageSize')}
                   checked={!!draft.page}
-                  onChange={(v) =>
+                  onChange={(e) =>
                     setDraft((d) => ({
                       ...d,
-                      page: v ? { ...useDocumentStore.getState().doc.page } : undefined,
+                      page: e.target.checked ? { ...useDocumentStore.getState().doc.page } : undefined,
                     }))
                   }
                 />
@@ -672,7 +672,7 @@ function EntryEditor({
   onChange: (v: unknown) => void
 }) {
   if (typeof value === 'boolean')
-    return <Toggle aria-label={propLabel(prop)} checked={value} onChange={onChange} />
+    return <Checkbox aria-label={propLabel(prop)} checked={value} onChange={(e) => onChange(e.target.checked)} />
   if (typeof value === 'number') {
     // `fill`：数字框铺满 224 的控件列，与同一列的下拉右缘对齐（全面打磨 D25）；
     // 此前它只有 44 宽，一列控件的右缘参差不齐。
@@ -736,11 +736,11 @@ function TextStylePart({
   return (
     <div>
       <label className="flex h-7 items-center gap-1.5 text-ink-2">
-        <Toggle
+        <Checkbox
           aria-label={label}
           checked={!!value}
-          onChange={(v) =>
-            onChange(v ? { sizePt: 9, bold: boldByDefault, color: '#000000' } : undefined)
+          onChange={(e) =>
+            onChange(e.target.checked ? { sizePt: 9, bold: boldByDefault, color: '#000000' } : undefined)
           }
         />
         {label}
@@ -755,11 +755,11 @@ function TextStylePart({
             unit="pt"
             onChange={(v) => onChange({ ...value, sizePt: v })}
           />
-          <label className="flex items-center gap-1 text-sm text-ink-2">
-            <Toggle
+          <label className="flex items-center gap-1.5 text-sm text-ink-2">
+            <Checkbox
               aria-label={sd('bold')}
               checked={!!value.bold}
-              onChange={(v) => onChange({ ...value, bold: v })}
+              onChange={(e) => onChange({ ...value, bold: e.target.checked })}
             />
             {sd('bold')}
           </label>

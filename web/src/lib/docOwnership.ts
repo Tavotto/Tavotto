@@ -50,20 +50,32 @@ export function isForeignDocument(docId: string, pj: string | null): boolean {
   return typeof owner === 'string' && owner !== pj
 }
 
-/**
- * 本机槽位键的前缀——**与 `store/documentStore.ts` 的 `SLOT_PREFIX` / `RECOVERY_PREFIX` 是同一对**
- * （严格同源，`docOwnership.test.ts` 对拍）。恢复前只需要问「本机有没有这份文档的正文副本」，
- * 不需要读它，所以键名在这里、解析仍归 documentStore。
- */
+/** 归属判断、安装、读回与清理都走同一组键。主键保持兼容。 */
 export const LOCAL_SLOT_PREFIX = 'tavotto.autosave.'
 export const LOCAL_RECOVERY_PREFIX = 'tavotto.recovery.'
+export const slotKey = (id: string) => LOCAL_SLOT_PREFIX + id
+export const recoveryKey = (id: string) => LOCAL_RECOVERY_PREFIX + id
+
+// 已有待裁决的副本时，另一份编辑独立存放，正文仍是常规排版。前缀带长度，
+// 防止例如 d_a 与 d_a.1 互相枚举或误删。不能靠最近列表推断副本是否存在。
+export const extraDraftPrefix = (id: string) => `tavotto.recoveryExtra.${id.length}.${id}.`
+export function extraDraftKeys(id: string): string[] {
+  const prefix = extraDraftPrefix(id)
+  const keys: string[] = []
+  for (let i = 0; i < localStorage.length; i++) {
+    const key = localStorage.key(i)
+    if (key?.startsWith(prefix)) keys.push(key)
+  }
+  return keys.sort()
+}
 
 /** 本机有这份文档的正文副本吗（崩溃兜底副本或未决的恢复副本）。只看键在不在、非空，**不解析**。 */
 export function hasLocalBody(docId: string): boolean {
   try {
     return (
-      !!localStorage.getItem(LOCAL_SLOT_PREFIX + docId) ||
-      !!localStorage.getItem(LOCAL_RECOVERY_PREFIX + docId)
+      !!localStorage.getItem(slotKey(docId)) ||
+      !!localStorage.getItem(recoveryKey(docId)) ||
+      extraDraftKeys(docId).some(k => !!localStorage.getItem(k))
     )
   } catch {
     return false

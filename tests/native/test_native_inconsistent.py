@@ -208,7 +208,7 @@ class _Blocking(_Session):
         self.gates.append(gate)
         reply = self.replies.pop(0)
         self.entered.set()
-        assert gate.wait(10), "闸门没开"
+        assert gate.wait(60), "闸门没开"
         return reply
 
 
@@ -233,6 +233,8 @@ def _overlap(s, first, second):
     t2.start()
     t2.join(0.3)  # 给没有锁的实现足够的时间把第二帧发出去
     sent_while_first_in_flight = len(s.sent)
+    # 第一个已经结束（机器停顿、替身自己等到超时）就没有「在途」可量：说清楚，不冒充漏锁
+    assert t1.is_alive(), f"没有量到：第一个请求已经结束 {out}"
     # 一直开闸直到两个线程都结束：第二个请求（若被放行）拿到的闸门是之后才建的
     for _ in range(200):
         for g in list(s.gates):

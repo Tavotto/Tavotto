@@ -173,8 +173,10 @@ test('加第二张图进多图排版后，拖的是页面边而不是画布边',
 test('单图编辑里 Esc 退出图内编辑、选中整张图后拖右下角：改的是图幅（重新出图、等比），不是把图片拉伸', async ({ app, page }) => {
   const a = await app()
   await toFastEdit(page, a.baseURL)
-  // Esc 退出图内编辑，再点一下图选中整张
+  // Esc 退出图内编辑，再点一下图选中整张。退出会另取一张预览图：等它落地再拖——按下正好撞上它返回时手势起不来（CI 实测两次）
+  const preview = page.waitForResponse((r) => r.url().includes('/api/engine/preview_png'))
   await page.keyboard.press('Escape')
+  await (await preview).finished()
   const fb0 = (await figureBox(page))!
   await page.mouse.click(fb0.x + fb0.width / 2, fb0.y + fb0.height / 2)
   // 选区的缩放手柄不画：角 / 边只剩画布框上的那一组

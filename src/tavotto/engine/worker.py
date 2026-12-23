@@ -39,11 +39,13 @@ from __future__ import annotations
 import argparse
 import ast
 import base64
+import builtins
 import contextlib
 import copy
 import dis
 import errno
 import faulthandler
+import glob
 import hashlib
 import importlib
 import importlib.util
@@ -59,6 +61,7 @@ import threading
 import time
 import traceback
 from pathlib import Path
+from types import FunctionType, ModuleType
 
 HERE = Path(__file__).resolve().parent
 
@@ -314,6 +317,42 @@ bridgeboot.install_unreadable_import_skipper(_log_import_skip)
 #: 项目的运行环境里的 DLL 目录（ADR 0221 修订 §九-2）：与 native bridge 同一个装配点，在用户脚本之前
 bridgeboot.install_run_dll_directories()
 
+# 空缓存时 Matplotlib 在模块装载期间调用 _get_macos_fonts，再用自己的目录、fc-list、
+# FreeType、选脸及缓存逻辑。macOS safe worker 只需要字体路径。
+# runtime.worker_args 的启动标记不进入环境变量，不传给用户脚本起的进程。
+_CORETEXT_XOPTION = "tavotto_coretext"
+
+
+_WAIT_ARGV = "--wait-argv"
+
+
+def _waiting_for_startup_argv() -> bool:
+    return sys.argv[1:] == [_WAIT_ARGV]
+
+
+def _macos_font_probe():
+    bundled = _CORETEXT_XOPTION in sys._xoptions
+    # 体检通过文件路径加载整条 worker 导入链（projectenv._PROBE_SRC），同样要经过
+    # font_manager。仅覆盖这个专用模块实例和 safe 脚本入口，普通 import 不改查询。
+    health_check = __name__ == "tavotto_probe_worker"
+    script = _STARTUP_BYTECODE_XOPTION in sys._xoptions and sys.argv[1:2] == ["--script"]
+    if sys.platform != "darwin" or not (bundled or _FIXED_CHART_TASK or script or health_check):
+        return contextlib.nullcontext()
+    # 非内置解释器只取可用字体路径，不采集字体菜单信息。
+    catalog = bridgeboot.load_engine_modules(str(HERE), ("facemetadata",)).facemetadata
+    return catalog.macos_font_probe(observe_faces=bundled)
+
+
+# 新拷贝的 macOS 包首次加载扩展库耗时较长。让空白进程先加载绘图库必需的
+# Pillow，和同时进行的环境体检（先加载 NumPy）错开。普通 worker 保持原顺序。
+if (
+    sys.platform == "darwin"
+    and sys.dont_write_bytecode
+    and _CORETEXT_XOPTION in sys._xoptions
+    and _waiting_for_startup_argv()
+):
+    importlib.import_module("PIL.Image")
+
 import matplotlib  # noqa: E402 —— safe 档由 Tavotto 挑解释器，backend 在装引擎之前钉死
 
 matplotlib.use("Agg")
@@ -321,7 +360,8 @@ matplotlib.use("Agg")
 # 必须在可信方法面基线冻结（`figcapture.freeze_trusted_surface`）之前装，包装才算基线的一部分、不被判成脚本 patch 了 matplotlib
 GUI_BACKENDS = bridgeboot.install_gui_backend_neutralizer(_log_gui_backend)
 GUI_BACKENDS.patch_matplotlib(matplotlib)
-import matplotlib.backends.backend_agg as backend_agg  # noqa: E402
+with _macos_font_probe():
+    import matplotlib.backends.backend_agg as backend_agg
 import matplotlib.figure as mfigure  # noqa: E402
 import matplotlib.legend as mlegend  # noqa: E402
 
@@ -418,8 +458,8 @@ def _bundled_ttf_entries(font_manager) -> list:
     return out
 
 
-#: safe worker 要装进私有包的引擎模块——**整条平铺 import 闭包**，一次装完
-#: （safe 档不像 native 那样要分两阶段避开 matplotlib：这里 matplotlib 本来就先 import）。
+#: 完整的平铺 import 闭包。首次扫描可能已经在这个私有包中装了纯标准库的
+#: facemetadata；load_engine_modules 会复用它，不会装两份。
 _ENGINE_MODULES = (
     "executionfact",
     "inputdeclaration",
@@ -433,6 +473,7 @@ _ENGINE_MODULES = (
     "colorbarmodel",
     "legendmodel",
     "manifest_fields",
+    "facemetadata",
     "mixedtext",
     "glyphbox",
     "overrides",
@@ -498,7 +539,10 @@ BLOCKED_OPS: "figcapture.BlockedFileOps | None" = None
 PROTOCOL_VERSION = wireproto.PROTOCOL_VERSION
 V1_COMMANDS = wireproto.V1_COMMANDS
 ProtocolError = wireproto.ProtocolError
-_ms = figsession.ms_since
+
+
+def _elapsed_ms(start: float, end: float) -> float:
+    return round((end - start) * 1000, 3)
 
 
 def _source_stamp(path: Path) -> tuple[int, int, int, str] | None:
@@ -746,6 +790,9 @@ class SafeSession(figsession.LiveFigureSession):
     的 savefig 本来就是透传，它用基类那个什么都不做的上下文。
     """
 
+    # The script finished and the Agg canvas is private to this worker.
+    _discard_layout_pixels = True
+
     def real_output(self):
         return _real_output()
 
@@ -754,6 +801,9 @@ def _reset_pdf_pages() -> None:
     """每次 build 开始时重建 PdfPages 账（build 失败的会话会被复用重跑，上一次的页不许带进这一次）。"""
     global _PDF_PAGES
     _PDF_PAGES = figcapture.PdfPagesLedger()
+
+
+_SHOW_FINDER = None
 
 
 def _install_show_capture() -> None:
@@ -766,7 +816,7 @@ def _install_show_capture() -> None:
     """
     import importlib.abc  # noqa: PLC0415
 
-    global _SHOWN
+    global _SHOWN, _SHOW_FINDER
     _SHOWN = figcapture.ShownFigures()
 
     def wrap(plt) -> None:
@@ -808,7 +858,9 @@ def _install_show_capture() -> None:
             loader.exec_module = exec_module
             return spec
 
-    sys.meta_path.insert(0, _Finder())
+    if _SHOW_FINDER is None or not any(f is _SHOW_FINDER for f in sys.meta_path):
+        _SHOW_FINDER = _Finder()
+        sys.meta_path.insert(0, _SHOW_FINDER)
 
 
 def _patched_savefig(self, fname, *args, **kwargs):
@@ -1782,6 +1834,25 @@ def _suppress_sensitive_output():
     return proc
 
 
+def _installed_file_hooks():
+    """Keep only the worker's own installed file wrappers, never an unguarded original.
+
+    A failed script may replace a public function. The next attempt must enter
+    through the same guarded surface, including Path.unlink and the input readers.
+    """
+    owners = (builtins, io, os, os.path, glob, Path, shutil)
+    datasource = getattr(sys.modules.get("numpy.lib._datasource"), "DataSource", None)
+    if datasource is not None:
+        owners += (datasource,)
+    sources = (globals(), vars(figcapture), vars(writetripwire))
+    return tuple(
+        (owner, name, fn)
+        for owner in owners
+        for name, fn in vars(owner).items()
+        if isinstance(fn, FunctionType) and any(fn.__globals__ is source for source in sources)
+    )
+
+
 class Worker(wireproto.V1Handler):
     """safe 档执行侧：**怎么把用户脚本跑起来**（沙盒 / 守卫 / argv / 拦截）。
 
@@ -1790,7 +1861,6 @@ class Worker(wireproto.V1Handler):
     """
 
     def __init__(self, args):
-        global SESSION
         self.task_kind = getattr(args, "task", None)
         self.script = Path(args.script).resolve() if args.script else None
         #: 影子脚本（`--script-source`）：用户项目里**没有**这个文件（校验运行不往用户项目写任何东西），
@@ -1859,17 +1929,90 @@ class Worker(wireproto.V1Handler):
         self._run_loaded = False
         self._input_misses = figcapture.InputMisses()
         self._probe_misses = figcapture.ProbeMisses()
-        #: 守卫拦下的关键文件操作账本（P01a）：`build()` 里换成这一轮的那本，模块级 `BLOCKED_OPS` 指向同一本。
+        #: 守卫拦下的关键文件操作账本（P01a）：每轮清空，模块级 `BLOCKED_OPS` 指向同一本。
         self._blocked_ops: "figcapture.BlockedFileOps | None" = None
+        self._file_hooks = None
         #: build 载荷带 `selftest_probe: true`（只有修复会话的环境自检探针会发，ADR 0221 §五）才为真：
         #: 之后成功与失败的回复都带账本的位置类别与摘要。不带就一字不变。
         self._selftest_probe = False
-        SESSION = SafeSession(self.out_dir, self.preview_dpi)
-        SESSION.frame_project_root = str(self.figures_dir)
-        SESSION.savefig_observations = figcapture.SavefigObservations(
+        self._module_baseline = frozenset()
+        self._initial_path = None
+        self._initial_rc = None
+        self._script_import = None
+        self._paper_save = object()
+        super().__init__(self._new_session())
+
+    def _new_session(self):
+        global SESSION
+        session = SafeSession(self.out_dir, self.preview_dpi)
+        session.frame_project_root = str(self.figures_dir)
+        session.savefig_observations = figcapture.SavefigObservations(
             project_root=self.figures_dir, execution_root=self.sandbox, metadata=_SAVEFIG_METADATA
         )
-        super().__init__(SESSION)
+        SESSION = session
+        return session
+
+    def _forget_failed_imports(self) -> None:
+        if not self._module_baseline:
+            return
+        # 失败脚本可能从本地帮手模块导入了图和数据。只撤销本轮导入的项目源码：
+        # 进程启动时就有的模块、引擎模块、环境包和扩展库不能随重试重新初始化。
+        added = {
+            name: module
+            for name, module in sys.modules.copy().items()
+            if name not in self._module_baseline
+            and isinstance(name, str)
+            and type(module) is ModuleType
+            and isinstance(file := vars(module).get("__file__"), str)
+            and file.endswith((".py", ".pyw"))
+        }
+        if not added:
+            return
+        files = figcapture.local_module_files(str(self.figures_dir), added, exclude_dir=str(HERE))
+        for name, _ in files:
+            module = added[name]
+            if sys.modules.get(name) is not module:
+                continue
+            parent_name, _, child = name.rpartition(".")
+            parent = sys.modules.get(parent_name)
+            if type(parent) is ModuleType and vars(parent).get(child) is module:
+                del vars(parent)[child]
+            del sys.modules[name]
+
+    def _begin_script_attempt(self) -> bool:
+        """Only an unbuilt safe worker gets here. Keep the protocol identity across retries.
+
+        The previous script may have saved figures or left pyplot windows open before
+        failing. None of those are inputs to capture, descriptors or export on a retry.
+        The request's artifact identity was checked before entering build().
+        """
+        retry = self._initial_path is not None
+        if not retry:
+            self._initial_path = list(sys.path)
+            self._initial_rc = dict(matplotlib.rcParams.copy())
+            self._initial_rc.pop("backend", None)  # 与 matplotlib.rc_context 一样保留 Agg
+            return False
+
+        for owner, name, fn in self._file_hooks or ():
+            if vars(owner).get(name) is not fn:
+                setattr(owner, name, fn)
+        if self._script_import is not None:
+            builtins.__import__ = self._script_import
+        self._forget_failed_imports()
+        sys.path[:] = self._initial_path
+        # 回到本进程启动时的配置（包括用户的 matplotlibrc），不能改用库默认值。
+        dict.update(matplotlib.rcParams, self._initial_rc)
+        previous = self.session
+        previous.release_save_moments()
+        self.session = self._new_session()
+        self.session.artifact_source = previous.artifact_source
+        self.dropped_figures = 0
+        self.pdf_pages = []
+        self._descriptor_cache = []
+        self._inputs_report = None
+        self._external_modules = []
+        self._source_sha256 = None
+        return True
 
     def configure_run(self, payload: dict) -> None:
         watch = payload.get("execution_watch")
@@ -2222,7 +2365,7 @@ class Worker(wireproto.V1Handler):
         from tavotto.engine import chartwire, svgchart
 
         try:
-            chartwire.json_bytes(payload, chartwire.MAX_REQUEST_BYTES)
+            chartwire.check_json(payload, chartwire.MAX_REQUEST_BYTES)
             if self._blocked_ops is None:
                 self._prepare_sandbox()
                 self._install_file_guards()
@@ -2264,16 +2407,15 @@ class Worker(wireproto.V1Handler):
     def build(self, timings: dict | None = None) -> dict:
         """跑一次用户脚本，把产出的 Figure 全部收进内存。
 
-        `timings` 非空时填两个数：`script_build_ms` 是整个 build（脚本 +
-        instrument + 每个 stem 的首次预览），`script_exec_ms` 只是用户脚本
-        自己那一段。两者分开是因为它们的改法完全不同——前者大头在用户的
-        计算里（我们无能为力），差额才是引擎自己的开销。
+        `script_build_ms` 覆盖准备、执行、捕获、初次预览与输入记录。
+        仅 `script_exec_ms`（项目 import + entry）从应用首开计时中扣除。
         """
         if self.task_kind is not None:
             raise ProtocolError("unknown_cmd", "Fixed tasks cannot build user scripts")
         t_build = time.perf_counter()
         if self.built:
             return self._stems_summary()
+        retry = self._begin_script_attempt()
         self._captured_inputs = None
         self._captured_build = None
         self._captured_input_archive = None
@@ -2329,46 +2471,55 @@ class Worker(wireproto.V1Handler):
         # 必须在第一次 import 用户代码（paper_style / 脚本）之前装好。
         _suppress_project_bytecode((self.figures_dir, self.script.parent))
 
-        ledger = self._install_file_guards()
-
-        # 相对路径**只读**回退：cwd 在沙盒里，而 `pd.read_csv("data.csv")` 这类
-        # 写法在 `python figure.py` 下是天经地义的。只读、只在沙盒里确实没有
-        # 这个文件时、且换算后仍落在图库内才生效——写/删/改一个字节都不经过
-        # 它，沙盒作为**写入**边界完全没有松动（语义与理由见 figcapture）。
-        # 输入观察（U09，ADR 0070）：脚本经 Python `open` / numpy `DataSource.open` 只读打开的项目内文件记进回执（数据身份）。
-        # **先于**只读回退装——回退换出来的那条路径经它记下，正是脚本实际读到的那份。装了就不卸：
-        # 卸会把叠在外层的回退一起摘掉；观察器只记不改，留着也只是多几条项目外的忽略。
-        self._input_observer = figcapture.InputObserver(str(self.figures_dir))
-        self._input_observer.install()
-        # 数据改指（ADR 0106）装在观察器**外**、只读回退**内**：回退先找脚本目录，找不到才轮到
-        # 用户指认的改指表；改道来的读经观察器记下。没有规则也装——落空的读要记账。
-        self._input_misses = figcapture.InputMisses()
-        # 沙盒 cwd 下落空的相对探路调用（#1254）：只记不改，build 失败 / 没出图时随错误带给父进程判
-        # 「脚本目录里找得到」。cwd 已经是脚本目录 / 项目根时不装——那时没有沙盒盲区可言。
-        self._probe_misses = figcapture.ProbeMisses()
         # 脚本源码给改指当证据：落在 cwd 里的绝对路径是不是相对路径规范化来的（证不出就保留绝对身份）
         try:
             script_source = self.script_source.read_text(encoding="utf-8", errors="replace")
         except OSError:
             script_source = ""
-        figcapture.install_input_remap(
-            self.input_remap,
-            self._input_misses,
-            str(self.workdir or self.sandbox),
-            script_source=script_source,
-            # 沙盒 cwd 下的相对探路落空走 `_probe_misses`（出口是「在脚本目录里运行」），不当缺数据
-            record_relative_probes=self.workdir is not None,
-        )
-        if self.workdir is None:
-            figcapture.install_probe_observer(self._probe_misses, str(self.sandbox))
-            ledger.read_redirect = figcapture.install_relative_read_fallback(
-                str(self.script.parent), str(self.figures_dir)
-            ).resolve
-        # cwd 已经是脚本目录时不装回退：相对路径本来就指向项目，回退只会在
-        # 「沙盒里有同名文件」这种不可能的前提上多一层看不见的改道。
-        # 账本的 open / stat 观察装在**最外层**（回退之外）：看到的必须是脚本交出的那条路径。
-        # 装在回退之下，沙盒里 `savefig("stage.png")` 记下的 `<沙盒>/stage.png` 永远等不到
-        # 被回退改指成 `<项目>/stage.png` 的读，旧图就被静默读走了（#952 Codex P1）。
+        # 失败后同一进程允许用户再次运行。入口只装一次：旧改指层若先接住了读，
+        # 新观察器会漏掉实际输入；嵌套的 lstat 还会为彼此的 realpath 再查一遍改指表。
+        if self._file_hooks is None:
+            ledger = self._install_file_guards()
+
+            # 相对路径**只读**回退：cwd 在沙盒里，而 `pd.read_csv("data.csv")` 这类
+            # 写法在 `python figure.py` 下是天经地义的。只读、只在沙盒里确实没有
+            # 这个文件时、且换算后仍落在图库内才生效——写/删/改一个字节都不经过
+            # 它，沙盒作为**写入**边界完全没有松动（语义与理由见 figcapture）。
+            # 输入观察（U09，ADR 0070）：脚本经 Python `open` / numpy `DataSource.open` 只读打开的项目内文件记进回执（数据身份）。
+            # **先于**只读回退装——回退换出来的那条路径经它记下，正是脚本实际读到的那份。装了就不卸：
+            # 卸会把叠在外层的回退一起摘掉；观察器只记不改，留着也只是多几条项目外的忽略。
+            self._input_observer = figcapture.InputObserver(str(self.figures_dir))
+            self._input_observer.install()
+            # 数据改指（ADR 0106）装在观察器**外**、只读回退**内**：回退先找脚本目录，找不到才轮到
+            # 用户指认的改指表；改道来的读经观察器记下。没有规则也装——落空的读要记账。
+            self._input_misses = figcapture.InputMisses()
+            # 沙盒 cwd 下落空的相对探路调用（#1254）：只记不改，build 失败 / 没出图时随错误带给父进程判
+            # 「脚本目录里找得到」。cwd 已经是脚本目录 / 项目根时不装——那时没有沙盒盲区可言。
+            self._probe_misses = figcapture.ProbeMisses()
+            figcapture.install_input_remap(
+                self.input_remap,
+                self._input_misses,
+                str(self.workdir or self.sandbox),
+                script_source=script_source,
+                # 沙盒 cwd 下的相对探路落空走 `_probe_misses`（出口是「在脚本目录里运行」），不当缺数据
+                record_relative_probes=self.workdir is not None,
+            )
+            if self.workdir is None:
+                figcapture.install_probe_observer(self._probe_misses, str(self.sandbox))
+                ledger.read_redirect = figcapture.install_relative_read_fallback(
+                    str(self.script.parent), str(self.figures_dir)
+                ).resolve
+            # cwd 已经是脚本目录时不装回退：相对路径本来就指向项目，回退只会在
+            # 「沙盒里有同名文件」这种不可能的前提上多一层看不见的改道。
+            # 账本的 open / stat 观察装在**最外层**（回退之外）：看到的必须是脚本交出的那条路径。
+            # 装在回退之下，沙盒里 `savefig("stage.png")` 记下的 `<沙盒>/stage.png` 永远等不到
+            # 被回退改指成 `<项目>/stage.png` 的读，旧图就被静默读走了（#952 Codex P1）。
+        else:
+            ledger = self._blocked_ops
+            self._input_observer.reset_for_build()
+            self._input_misses.reset_for_build(script_source)
+            self._probe_misses.items = []
+
         overlay_root = self.out_dir.parent / "overlay"
         # 每次运行一个新目录：上一次还被脚本句柄占着、没删掉的暂存文件不会被这一次读到（Windows，#1824 Codex P2）
         overlay_dir = overlay_root / f"run-{os.getpid()}-{time.monotonic_ns()}"
@@ -2376,7 +2527,12 @@ class Worker(wireproto.V1Handler):
         if use_overlay:
             # 清掉之前留下的（句柄已关的那些）：在账本装上之前做，引擎自己的清理不进账
             writetripwire.discard_overlay(str(overlay_root))
-        ledger.install()
+        if self._file_hooks is None:
+            ledger.install()
+            # The overlay's directory creation can fail before the script ever runs.
+            self._file_hooks = _installed_file_hooks()
+        else:
+            ledger.reset_for_build()
         if self.write_roots is not None:
             self._install_write_tripwire()
         # 暂存覆盖层（#1813）：装在账本与绊线之后（最外层）——先把脚本对项目内文件的写 / 改名 / 删除与读回换进本次运行的
@@ -2394,6 +2550,7 @@ class Worker(wireproto.V1Handler):
                 suspended=lambda: ledger._busy,
             )
             ledger.quiet_if = writetripwire.in_internal
+        self._file_hooks = _installed_file_hooks()
 
         # 拦截必须发生在 import 脚本之前（多数脚本 from paper_style import save）
         mfigure.Figure.savefig = _patched_savefig
@@ -2432,6 +2589,8 @@ class Worker(wireproto.V1Handler):
             unused = figcapture.unused_imports(ast.parse(source_bytes))
         except (OSError, SyntaxError, ValueError):
             unused = frozenset()
+        self._module_baseline = frozenset(sys.modules)
+        self._script_import = builtins.__import__
         figcapture.install_unused_import_placeholders(str(self.script), unused)
 
         # 脚本里的 input() / sys.stdin / getpass（ADR 0099）：sys.stdin 此刻是协议管道，不换的话脚本会
@@ -2459,7 +2618,6 @@ class Worker(wireproto.V1Handler):
         # 可信方法面指纹：用户代码（含 paper_style）跑之前、Tavotto 自己的 patch 都装完之后拍一次（进程内只拍一次）
         figcapture.freeze_trusted_surface()
         capture_threads = set(threading.enumerate())
-        t_script = time.perf_counter()
         # `source_sha256`（TAF 改图验证的判据：这次 build 执行的是哪一版源码）。两条路径各自成立的理由不同：
         # - entry != "__main__"（`import_module`）：由**实际加载源码的 loader 报摘要**。`_capture_entry_sha` 在这次
         #   import 期间临时包 `SourceFileLoader.get_code`：入口脚本一律 `get_data` 读源码字节、记 sha256、
@@ -2499,12 +2657,17 @@ class Worker(wireproto.V1Handler):
             if use_overlay:
                 writetripwire.arm_overlay(True)
             try:
+                # 只关这个专用 Agg 进程上次失败留下的图。清理同样受删除守卫 / 写入绊线约束。
+                helpers = sys.modules.get("matplotlib._pylab_helpers") if retry else None
+                if helpers is not None:
+                    helpers.Gcf.destroy_all()
                 if not self.script_source.is_file():
                     raise ProtocolError(
                         SCRIPT_SOURCE_MISSING,
                         f"脚本文件不存在: {self.script.name}（可能被移动或删除）",
                         extra={"script": self.script.name, "missing_source": True},
                     )
+                t_script = time.perf_counter()
                 # paper_style 是某些图库的私有方言，不是引擎的依赖：没有就跳过，
                 # 靠 _patched_savefig 这条通用兜底捕获。曾经这里是无保护的 import，
                 # 任何不带 paper_style.py 的图库都会以 ModuleNotFoundError 开局。
@@ -2513,7 +2676,10 @@ class Worker(wireproto.V1Handler):
                 except ImportError:
                     pass
                 else:
-                    paper_style.save = _wrap_paper_style_save(paper_style.save)
+                    if paper_style.save is not self._paper_save:
+                        self._paper_save = paper_style.save = _wrap_paper_style_save(
+                            paper_style.save
+                        )
                 if package_module is not None:
                     import runpy  # noqa: PLC0415 — 包里的脚本（相对导入）按模块运行
 
@@ -2542,7 +2708,8 @@ class Worker(wireproto.V1Handler):
                         # 文件名带点号（`4-51.名称.py` / `fig.v2.py`，TVD-6ZMX）：`import_module` 会把点号当包分隔符
                         # 先找 `4-51` 包 → ModuleNotFoundError，而 `python 脚本.py` 跑得好好的。按文件路径装，模块名仍是
                         # stem（`__name__` 与无点号的入口脚本同一口径）；影子 loader 在 source == display 时就是原件。
-                        if self.script_source != self.script or "." in self.script.stem:
+                        shadow = self.script_source != self.script or "." in self.script.stem
+                        if shadow:
                             module = _import_shadow_entry(
                                 self.script, self.script_source, self.script.stem
                             )
@@ -2550,6 +2717,10 @@ class Worker(wireproto.V1Handler):
                             module = importlib.import_module(self.script.stem)
                     entry_fn = getattr(module, self.entry, None)
                     if entry_fn is None:
+                        if not shadow:
+                            # import 已完成，只缺登记的名字。再次查找要保留模块缓存，
+                            # 不能重复执行顶层代码。真正调用入口后失败仍须丢弃半成品。
+                            self._module_baseline = frozenset()
                         raise ProtocolError(
                             SCRIPT_ENTRY_MISSING,
                             f"脚本里没有登记的入口函数 {self.entry}（脚本可能被改写过），Tavotto 没有运行它。",
@@ -2630,6 +2801,7 @@ class Worker(wireproto.V1Handler):
                     ) from exc
                 raise
             finally:
+                t_capture = time.perf_counter()
                 # 诊断包「脚本源码」要的：脚本自己加进 sys.path 的项目外目录里、实际加载过的本地模块（成功与失败都记）
                 self._external_modules = self._observe_external_modules(sys.exc_info()[1])
                 # 脚本跑完了：之后再有谁读 stdin 一律 EOF，绝不再发问（也绝不再碰协议管道）
@@ -2656,7 +2828,6 @@ class Worker(wireproto.V1Handler):
                     # 这次不算成功（取代原本的异常，原异常留在 `__context__`；traceback 指向越界的那一行）
                     if writetripwire.violations():
                         raise _write_outside_roots_error(writetripwire.violations())
-        script_ms = _ms(t_script)
         # 脚本跑到了末尾，但被守卫拦下的关键操作之后它观察过受影响的路径（用户 `except Exception`
         # 吞掉什么都不影响这条带外事实）：结果可能与直接 Python 不同，不记成完整成功（P01a，AC-02）
         if ledger.material():
@@ -2731,12 +2902,15 @@ class Worker(wireproto.V1Handler):
             ):
                 raise figsession.ArtifactSourceUnavailable("unsupported_render_state")
             self.session.prepare_artifact()
-            self.session.instrument_all(suppressed_savefig=True, raise_if_none_live=True)
+            t_instrument = time.perf_counter()
+            with _PKG.manifest.initial_font_scores():
+                self.session.instrument_all(suppressed_savefig=True, raise_if_none_live=True)
             self.session.finish_artifact()
         except figsession.ArtifactSourceUnavailable as exc:
             raise ProtocolError(
                 "artifact_source_unavailable", str(exc), extra={"reason": exc.reason}
             ) from exc
+        t_record = time.perf_counter()
         self._descriptor_cache = self._build_descriptors()
         # 回执的 `inputs` 在**这一刻**定格：脚本已经跑完，之后进程里再读什么（导出时的字体缓存）都不是它的输入
         self._inputs_report = self._input_observer.report(
@@ -2772,8 +2946,13 @@ class Worker(wireproto.V1Handler):
                 }
         self.built = True
         if timings is not None:
-            timings["script_exec_ms"] = script_ms
-            timings["script_build_ms"] = _ms(t_build)
+            t_end = time.perf_counter()
+            timings["build_prepare_ms"] = _elapsed_ms(t_build, t_script)
+            timings["script_exec_ms"] = _elapsed_ms(t_script, t_capture)
+            timings["build_capture_ms"] = _elapsed_ms(t_capture, t_instrument)
+            timings["build_instrument_ms"] = _elapsed_ms(t_instrument, t_record)
+            timings["build_record_ms"] = _elapsed_ms(t_record, t_end)
+            timings["script_build_ms"] = _elapsed_ms(t_build, t_end)
         return self._stems_summary()
 
     def _build_descriptors(self) -> list[dict]:
@@ -3408,6 +3587,81 @@ def _parse_remap(raw) -> list[dict]:
         return []
 
 
+def _startup_picker_metadata() -> dict:
+    """Only the isolated, blank Windows interpreter can overlap this work with startup."""
+    if (
+        sys.platform != "win32"
+        or not sys.flags.isolated
+        or not sys.dont_write_bytecode
+        or not _waiting_for_startup_argv()
+    ):
+        return {}
+    try:
+        from matplotlib import font_manager
+
+        return _PKG.facemetadata.windows_picker_metadata(
+            font_manager.fontManager.ttflist,
+            _PKG.overrides.open_font_face,
+            _PKG.overrides.FONT_FILE_SUFFIXES,
+        )
+    except Exception:
+        # This is an optional cache. Directory or API failures leave normal lookup intact.
+        return {}
+
+
+def _adopt_picker_metadata(worker: Worker, measured: dict) -> None:
+    """Keep project reads, explicit remaps and constrained sessions on the ordinary path."""
+    if not measured or worker.input_remap or worker.write_roots is not None:
+        return
+    for key, value in measured.items():
+        if not Path(key[0]).is_relative_to(worker.figures_dir):
+            _PKG.facemetadata.imported[key] = value
+
+
+def _accept_startup_argv() -> None:
+    """Only the packaged worker waits for its argv. Read one private line
+    before starting the ordinary v1 handshake. Never consume a worker frame.
+    """
+    if not _waiting_for_startup_argv():
+        return
+    if not sys.dont_write_bytecode:
+        raise SystemExit(2)
+    raw = sys.stdin.buffer.readline(1_048_577)
+    if not raw.endswith(b"\n") or len(raw) > 1_048_576:
+        raise SystemExit(2)
+    try:
+        header = json.loads(raw.decode("utf-8"))
+    except (ValueError, RecursionError):
+        raise SystemExit(2) from None
+    if not isinstance(header, dict):
+        raise SystemExit(2)
+    argv, log = header.get("argv"), header.get("log_path")
+    if (
+        not isinstance(argv, list)
+        or argv[:1] != ["--script"]
+        or any(not isinstance(a, str) or "\0" in a for a in argv)
+        or "--task" in argv
+        or not isinstance(log, str)
+        or "\0" in log
+        or not os.path.isabs(log)
+    ):
+        raise SystemExit(2)
+    # The initial process had only workerd's startup log. Switch before any
+    # project action and before enabling the crash handler, like a direct spawn.
+    sys.stderr.flush()
+    try:
+        fd = os.open(log, os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o600)
+    except OSError:
+        fd = os.open(os.devnull, os.O_WRONLY)
+    try:
+        os.dup2(fd, sys.stderr.fileno())
+    finally:
+        os.close(fd)
+    sys.argv[1:] = argv
+    if getattr(sys, "orig_argv", [])[-1:] == [_WAIT_ARGV]:
+        sys.orig_argv[-1:] = argv
+
+
 def main() -> None:
     ap = argparse.ArgumentParser()
     target = ap.add_mutually_exclusive_group(required=True)
@@ -3442,6 +3696,8 @@ def main() -> None:
     sys.stdin.reconfigure(encoding="utf-8", errors="replace")
     sys.stdout.reconfigure(encoding="utf-8", errors="replace")
     sys.stderr.reconfigure(encoding="utf-8", errors="replace")
+    picker_metadata = _startup_picker_metadata()
+    _accept_startup_argv()
 
     # 硬崩溃（access violation / segfault / abort：DLL 冲突、C 扩展里的越界）不经过
     # Python 的异常机制，进程当场消失，worker.log 里一个字都没有——父进程只看得到
@@ -3457,6 +3713,8 @@ def main() -> None:
         faulthandler.enable(file=sys.stderr, all_threads=True)
 
     worker = Worker(ap.parse_args())
+    _adopt_picker_metadata(worker, picker_metadata)
+    del picker_metadata
 
     # 协议管道的引用在这里定死：build 期间 `sys.stdin` 会被换成给脚本用的桥接对象（ADR 0099），
     # 协议循环读的永远是这一个

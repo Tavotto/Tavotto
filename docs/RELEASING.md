@@ -268,19 +268,22 @@ pip install --index-url https://test.pypi.org/simple/ \
    为什么每版都要追（#1716）：Codex 桌面版先升级会把新型号写进共用的型号清单，锁住的旧 codex
    一选就 404，改图助手只能让用户自己去更新。升版走 PR（锁文件不手改），合进 main 再打 tag。
 
-3. 写 `docs/release-notes/vX.Y.Z.md`（体例见下）：**先把
-   `docs/release-notes/unreleased/*.md` 片段（以及 `UNRELEASED.md` 里残留的 `## ` 段落）
-   里的待发条目搬进来并删掉片段文件**
-   ——那里放的是已经合进 main、但还没有任何一版告诉用户的行为变更与迁移提示
-   （说明注释留在原处，搬走的只是 `## ` 段落）。搬完跑一次，还没并入它会
-   逐条点名：
+3. 生成这一版的更新日志（ADR 0232 §二，1.0.4 起）：
 
    ```sh
-   python scripts/check_pending_release_notes.py --tag vX.Y.Z
+   python scripts/build_release_notes.py collect --tag vX.Y.Z   # 片段收进 docs/release-notes/vX.Y.Z/items/，写 intro.yml 模板
+   # 编辑 docs/release-notes/vX.Y.Z/intro.yml：日期、中英总述、3–5 条亮点（片段 id）
+   # 改措辞、合并重复条目、调级别：直接改 vX.Y.Z/items/ 里的片段（两种语言一起改）
+   python scripts/build_release_notes.py build --tag vX.Y.Z     # 生成 vX.Y.Z.md / .zh-CN.md / .summary.md / .notes.json
+   python scripts/check_pending_release_notes.py --tag vX.Y.Z   # 还有没收走的片段会逐条点名
    ```
 
-   带着没搬走的段落打 tag，`release.yml` 的「拼 release body」会当场红——
-   这道闸就是这个脚本。
+   片段里放的是已经合进 main、但还没有任何一版告诉用户的行为变更与迁移提示。
+   **生成物不手改**：`tests/test_release_notes_build.py` 按来源重新生成并逐字比对。
+   `collect` 不收旧格式片段（v2 上线前开的 PR 带进来的、只有英文的 `## 标题` 片段）：先补上中文、
+   改成 v2 再收；`UNRELEASED.md` 里如果还有旧式 `## ` 段落，同样改写成片段放进 `unreleased/`。
+   带着没收走的片段打 tag，`release-publish.yml` 的「拼 release body」会当场红——
+   这道闸就是 `check_pending_release_notes.py`。
 
 4. 提交、打 tag、推送：
 
@@ -290,17 +293,21 @@ pip install --index-url https://test.pypi.org/simple/ \
    git push origin main v0.2.0
    ```
 
-5. 发布链绿了之后同步网站 `/try`（在 `Tavotto_website` 仓库）：
+5. 官网**自动同步，不用动手**。网站仓库的 `release-sync.yml` 每 30 分钟查看
+   本仓库最新正式版。发现官网不是这一版，就在发版 tag 上构建 playground，同步
+   `/try`、下载区与更新日志（notes.json），跑完网站 CI 的全部检查后提交到网站
+   main（Vercel 部署；中国站由 infra `cn-site-build` 在下一小时重建），最后在线
+   核对 tavotto.com 已换成新版。任何一步失败都不提交、工作流变红，下一轮重试。
+
+   发版收尾只需确认那次运行是绿的（发版后约半小时到一小时内）：
 
    ```sh
-   # web/dist-playground/ 不进版本库（.gitignore），发布树必须先自己建一份
-   (cd <发布 SHA 所在的那棵树> && python scripts/build_browser_playground.py)
-   TAVOTTO_REPO=<发布 SHA 所在的那棵树> pnpm sync-playground -- --dry-run
-   TAVOTTO_REPO=<发布 SHA 所在的那棵树> pnpm sync-playground
-   TAVOTTO_REPO=<发布 SHA 所在的那棵树> pnpm check-playground
+   gh run list -R erwanjun/Tavotto_website --workflow release-sync.yml -L 3
    ```
 
-   **这两条命令必须显式带 `TAVOTTO_REPO`**，理由见下面一节。
+   要立刻同步就手动触发一次：
+   `gh workflow run release-sync.yml -R erwanjun/Tavotto_website`。
+   运行红了才需要人看；手动同步的配方与注意事项见下文「网站 `/try`」一节。
 
 tag 与 `__version__` 对不上时 `build` job 直接失败，不会发出错版本。
 
@@ -340,6 +347,10 @@ tag 与 `__version__` 对不上时 `build` job 直接失败，不会发出错版
   符号化时按发行 tag 取对应的 `debug-symbols-nsis`。真崩一次的验证在 `nightly.yml` 的 windows-install。
 
 ## 网站 `/try`：同步与复核必须指名读的是哪棵树
+
+> 发版后的同步已由网站仓库 `release-sync.yml` 自动完成（上文第 5 步），它在 CI 里
+> 检出发版 tag、显式带 `TAVOTTO_REPO`。本节说明手动同步时为什么必须这样做，
+> 以及自动同步红了、需要人接手时怎么做。
 
 浏览器 playground 的产物由本仓库构建（`scripts/build_browser_playground.py`），
 由网站仓库 `Tavotto_website` 分发（`public/try/`，见 ADR 0007）。两个脚本
@@ -400,9 +411,10 @@ manifest 一致，指纹又是从建它的那棵脏树重算的，两边自然�
 
 ## Release notes
 
-`docs/release-notes/<tag>.md` 存在就作为 Release 正文，缺失则退回自动生成
-（一串提交标题，用户看不出该不该升级，会在 Actions 里留一条 warning）。
-用英文写，与 README 一致。
+Release 正文与 `latest.json` 的 `notes` 取双语摘要 `docs/release-notes/<tag>.summary.md`；
+完整日志是 `<tag>.md`（英文）与 `<tag>.zh-CN.md`（中文），应用与官网读结构化清单
+`<tag>.notes.json`。1.0.4 起这四样都由 `scripts/build_release_notes.py` 从双语片段生成
+（第 3 步），片段格式见 `docs/release-notes/unreleased/README.md`。
 
 **按症状和触发条件写，不要按提交写**。用户是带着「我这边坏了」来找的，
 要能对上号：
@@ -422,15 +434,15 @@ manifest 一致，指纹又是从建它的那棵脏树重算的，两边自然�
 **发行说明闸（`release-note-gate`，经 `CI fast gate` 参与合并资格）。** 改了
 用户可见路径（`src/tavotto/`、`web/src/`、`src-tauri/src/`、
 `src-tauri/tauri.conf.json`、`codex-plugin/`，测试文件与 `AGENTS.md` 不算）的 PR，
-必须**新增一个片段文件** `docs/release-notes/unreleased/<短横线主题>.md`（以 `## ` 标题开头；
-每个 PR 一个文件，所以并行 PR 永不冲突），否则这一格红。过渡期旧写法仍被接受：往
-`UNRELEASED.md` 新增 `## ` 段落——只改顶部注释、只删段落、只改正已有标题都不算。
-发布闸（`scripts/check_pending_release_notes.py`）同时检查片段目录与 `UNRELEASED.md`：
-带着没并入的片段打 tag 当场红；片段里没有 `## ` 标题、目录被删也红。纯内部改动（重构、CI、仅内部文档、测试辅助）给 PR 打
+必须**新增一个片段文件** `docs/release-notes/unreleased/<短横线主题>.md`，且是格式 v2
+（frontmatter 写 `level` 与 `area`，正文 `## [en]` 与 `## [zh]` 两段都在；每个 PR 一个文件，
+所以并行 PR 永不冲突），否则这一格红、报错点名缺哪一项。往 `UNRELEASED.md` 加段落的旧写法
+2026-12-21 起不再接受。发布闸（`scripts/check_pending_release_notes.py`）同时检查片段目录与
+`UNRELEASED.md`：带着没收走的片段打 tag 当场红；目录被删也红。纯内部改动（重构、CI、仅内部文档、测试辅助）给 PR 打
 **`no-release-note`** 标签豁免；dependabot 的 PR 默认豁免；发版 PR 自己（新增了
 `docs/release-notes/vX.Y.Z.md`）也直接通过。清单与规则的唯一出处是
-`scripts/ci/release_note_gate.py`，别在这里再抄一份。拿不准算不算用户可见，就写
-条目——多一段说明的代价远小于发版当天回头补。
+`scripts/ci/release_note_gate.py`（片段格式判据是其中的 `parse_fragment`），别在这里再抄一份。
+拿不准算不算用户可见，就写条目——多一段说明的代价远小于发版当天回头补。
 
 **发版截止点。** 发版指令要定一个截止点（某个 main 提交）：它之前合入的 PR 归本
 版，**之后合入的 PR 一律归下一版**，发行说明不再追补。发版当天发现漏写条目，
@@ -463,7 +475,7 @@ PR，互不影响。
 的 main 可达性判据，属于改发布判据，要另立 ADR、维护者点头，不在发版当天临时做。
 
 **docs-only 快车道。** 只改 `docs/release-notes/` 下 `vX.Y.Z.md` 这类已发出的发行说明
-（**不含** `UNRELEASED.md` 与 `unreleased/` 片段——有测试读它们）的 PR，CI 只跑 python-lint / cla-check / 发行说明闸 /
+（**不含** `UNRELEASED.md`、`unreleased/` 片段，以及 1.0.4 起由生成器产出的版本目录与日志——有测试读它们）的 PR，CI 只跑 python-lint / cla-check / 发行说明闸 /
 `docs-scope` 分类（含发行说明相对链接检查），backend / frontend / 打包 / 冒烟都 skipped，
 PR 与合并队列两个阶段都生效；队列里同组有别的 PR 改了别的文件就不算。判据与理由见
 `scripts/ci/docs_scope.py` 和 `docs/rules/ci/ci-lanes.md`。这不改变上面的截止点约定。

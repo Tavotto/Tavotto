@@ -129,7 +129,8 @@ def read_xlsx(path, sheet, header_row=None, units_row=False, layers=None, region
     那一行是单位（`min | a.u.`），不是数据、切掉。`layers` = `(层数, 列名, 删掉的列下标)`：表头有两三层 / 夹着整列为空的分隔列（ADR 0246），
     照 Tavotto 定下的读（`layered_table`），只在这种表上写进脚本。`region`（`"B5:F11"`）= 只读工作表里的这一块（ADR 0247 P1：旁边是标题 /
     统计结论），先裁再找表头；只在这种表上写进脚本。"""
-    with XlsxBook(path) as book:  # noqa: F821 - 由内嵌的 xlsxread 源码提供
+    # 列数放到 `WIDE_COLUMNS`：整理脚本要从宽表里挑列；直接出图的脚本只会从 Tavotto 按 `MAX_COLUMNS` 读成的表生成
+    with XlsxBook(path, WIDE_COLUMNS) as book:  # noqa: F821 - 由内嵌的 xlsxread 源码提供
         cells = book.read(sheet, percent_cell=NumberCell)
         numbers = book.row_numbers  # 与 `cells` 逐项对应的工作表行号（全空行已丢掉）
     if region is not None:
@@ -448,11 +449,12 @@ def category_labels(d, p, with_n):
 
 
 # ---- 变化趋势（trend）
-def trend_data(header, rows, x, ys, group, facet, unit, x_is_date, err=None):
+def trend_data(header, rows, x, ys, group, facet, unit, x_is_date, err=None, by_row=False):
     """每个（分面, 分组, y 列, 个体）一条序列 `(xs, vals)`，按 x 稳定排序（同 x 保持行序）。x 不是值（日期格式不对 / 非数）、
     分组 / 分面 / 个体为空的行不画；y 不是数 → NaN（折线在这里断开，不插值不填 0）。
     `err`（误差列名，配方的 `err`：单个 y 是一个列名，多个 y 是与 `ys` 等长的列名数组，每个 y 配各自的）：另给 `d["errs"]`——每个（分面, 分组, y 列）一条 `(xs, ys, 误差)`，只含 x 与 y 都有值的行，按 x 稳定排序；
-    误差格是空 / NaN / 文字 / 负数 = NaN（这个点没有误差线）。不给 `err` 时返回的字典里没有 `errs`。"""
+    误差格是空 / NaN / 文字 / 负数 = NaN（这个点没有误差线）。不给 `err` 时返回的字典里没有 `errs`。
+    `by_row`：横轴来回扫描的曲线，序列按行的先后、不按 x 排序。"""
     xi = header.index(x)
     yis = [header.index(y) for y in ys]
     gi = header.index(group) if group else None
@@ -491,7 +493,8 @@ def trend_data(header, rows, x, ys, group, facet, unit, x_is_date, err=None):
                 )
     out = {}
     for key, pairs in series.items():
-        pairs = sorted(pairs, key=lambda t: t[0])
+        if not by_row:
+            pairs = sorted(pairs, key=lambda t: t[0])
         out[key] = ([a for a, _ in pairs], [b for _, b in pairs])
     result = {
         "panels": distinct(panels) or [""],
@@ -3166,7 +3169,8 @@ def _render_trend(entry, recipe, data_rel, stem, style) -> str:
         ]
     L += [
         "    d = trend_data(header, rows, X, YS, GROUP, FACET, UNIT, X_IS_DATE"
-        + (", ERR)" if recipe.err is not None else ")"),
+        + (", ERR" if recipe.err is not None else "")
+        + (", by_row=True)" if recipe.order == "by_row" else ")"),
         "    groups, panels = d['groups'], d['panels']",
     ]
     L += _rc_lines(style, True)
@@ -3676,10 +3680,19 @@ def _xlsx_reader_expr(entry, data: str, sheet: str) -> str:
     return f"read_xlsx({data}, {sheet})" if row is None else f"read_xlsx({data}, {sheet}, {row!r})"
 
 
-def _reader_expr(entry, is_xlsx: bool, data: str = "DATA", sheet: str = "SHEET") -> str:
+def _reader_expr(
+    entry,
+    is_xlsx: bool,
+    data: str = "DATA",
+    sheet: str = "SHEET",
+    *,
+    prefix: str = "",
+    raw: str | None = None,
+) -> str:
     """脚本里读表那一句。文本表格的读法（编码 + 分隔符 + 显式表头行）取自摘要（`read_text_table` 嗅探 / 调用方指定的结果），以字面量写进脚本——
     脚本不嗅探；Tavotto 算期望值读表用的是同一组参数（同一个 `table_from_text`），所以脚本读出来的和预览 / 资格判定读出来的是同一张表。
-    老读法（首行表头、按后缀分隔）写成 `read_delimited(DATA, ',')`，与此前生成的脚本逐字相同。"""
+    老读法（首行表头、按后缀分隔）写成 `read_delimited(DATA, ',')`，与此前生成的脚本逐字相同。
+    `prefix` / `raw` 只给「模块别名 + 字符串路径」的调用方（整理 agent 的 `read_with`）：嵌套的运行时函数名前缀、取原始字节的表达式；不给 = 生成脚本的写法。"""
     merge = _merge_of(entry)
     if merge is not None:
         return _merged_reader_expr(merge)
@@ -3693,18 +3706,20 @@ def _reader_expr(entry, is_xlsx: bool, data: str = "DATA", sheet: str = "SHEET")
     if s.no_header:  # 同上：只在嗅探到没有表头行时才多写
         args = [args[0], repr(s.header_row), "False", "True"]
     codec = adf.script_codec(s.encoding)
+    raw = raw or f"{data}.read_bytes()"
     if entry.path.lower().endswith(adf.XVG_SUFFIXES):
         # `.xvg`：列名在 `@` 指令里，先经运行时函数 `xvg_text` 改写成带表头行的制表符文本（父进程读表是同一个函数），再按嗅探出的读法读
-        text = f"{data}.read_bytes().decode({(codec or 'utf-8-sig')!r})"
-        return f"table_from_text(xvg_text({text}), {', '.join(args)})[:2]"
+        text = f"{raw}.decode({(codec or 'utf-8-sig')!r})"
+        return f"{prefix}table_from_text({prefix}xvg_text({text}), {', '.join(args)})[:2]"
     if entry.path.lower().endswith(adf.JSONL_SUFFIXES):
         # `.jsonl` / `.ndjson`：只认 UTF-8（可带 BOM）；先经运行时函数 `jsonl_text` 改写成带表头行的 CSV 文本（父进程读表是同一个函数），读法固定为逗号、表头第 1 行
-        return f"table_from_text(jsonl_text({data}.read_bytes().decode('utf-8-sig')), ',')[:2]"
+        text = f"{prefix}jsonl_text({raw}.decode('utf-8-sig'))"
+        return f"{prefix}table_from_text({text}, ',')[:2]"
     if codec is not None:
         # 非 UTF-8（GB18030 / 有 BOM 的 UTF-16）：编码由父进程定下、以字面量写进脚本，脚本不探测。字节原样 `decode`（不经平台换行转换），
         # 再交给公共模块里同一个 `table_from_text`——与父进程读出的是同一张表；公共模块不变（哈希不换）。
-        return f"table_from_text({data}.read_bytes().decode({codec!r}), {', '.join(args)})[:2]"
-    return f"read_delimited({data}, {', '.join(args)})"
+        return f"{prefix}table_from_text({raw}.decode({codec!r}), {', '.join(args)})[:2]"
+    return f"{prefix}read_delimited({data}, {', '.join(args)})"
 
 
 def _group_legend(style) -> list[str]:
@@ -4508,6 +4523,7 @@ def _expected_trend(values, recipe, fits: list | None = None) -> list[dict]:
         recipe.facet,
         recipe.unit,
         x_is_date,
+        by_row=recipe.order == "by_row",
     )
     tags = _layer_tags(recipe)
     out = []

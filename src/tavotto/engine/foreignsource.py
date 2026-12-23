@@ -17,7 +17,7 @@ from __future__ import annotations
 import os
 from pathlib import Path, PurePosixPath
 
-from . import discover, sourcelang
+from . import discover, scanbudget, sourcelang
 
 #: 与素材同主干名的候选后缀（区分大小写，与 `discover.FOREIGN_SUFFIXES` 同一份）
 SUFFIXES = discover.FOREIGN_SUFFIXES
@@ -88,11 +88,36 @@ def sibling_of(root: Path, cache: DirCache, asset_id: str) -> dict | None:
     return found[0] if len(found) == 1 else None
 
 
-def inventory(root: Path) -> list[dict]:
-    """项目内认得出语言的 R / MATLAB 脚本，按路径排序：`[{"script", "language"}]`。判不出语言的不列。"""
+def inventory(root: Path, *, budget: scanbudget.Budget | None = None) -> list[dict]:
+    """项目内认得出语言的 R / MATLAB 脚本，按路径排序：`[{"script", "language"}]`。判不出语言的不列。
+
+    `budget` 给了就有界且留痕（遍历、累计源码字节、时间），读不动的进账本；调用方看账本判「查没查完」。
+    """
     out: list[dict] = []
-    for path in discover.iter_foreign_scripts(root):
-        language = sourcelang.detect_file(path)
+    for path in discover.iter_foreign_scripts(root, budget=budget):
+        if budget is None:
+            language = sourcelang.detect_file(path)
+        else:
+            if budget.stop_reason() is not None:
+                break
+            try:
+                size = path.stat().st_size
+                if size > sourcelang.MAX_BYTES:
+                    continue  # 超过上限的本来就不认语言
+                over = budget.charge_source(size)
+                if over is not None:
+                    budget.note(over, scope="walk")
+                    break
+                with open(path, "rb") as fh:
+                    data = fh.read(sourcelang.MAX_BYTES + 1)
+            except OSError:
+                budget.note(
+                    scanbudget.ISSUE_UNREADABLE_FILE,
+                    scope="entry",
+                    path=discover.rel_key(path, root),
+                )
+                continue
+            language = sourcelang.detect(path, data)
         if language in sourcelang.FOREIGN:
             out.append({"script": discover.rel_key(path, root), "language": language})
     return sorted(out, key=lambda item: item["script"])

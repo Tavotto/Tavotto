@@ -273,7 +273,7 @@ describe('文字家族与字段交集', () => {
 describe('图标题 + X/Y 轴标题的公共样式', () => {
   it('三个角色不同的文字一起选中，公共样式区出现且用 B/I 图标控件', async () => {
     await mount(['axes_0.title', 'axes_0.xaxis.label', 'axes_0.yaxis.label'])
-    expect(textOf()).toContain('个文字元素的公共样式')
+    expect(document.querySelector('[data-text-batch]')).not.toBeNull()
     // B/I 是图标按钮（aria-pressed 三态），不是 `常规 / 加粗` 的枚举下拉
     expect(boldBtn()).toBeTruthy()
     expect(italicBtn()).toBeTruthy()
@@ -426,9 +426,9 @@ describe('公共样式与几何对齐并存', () => {
   it('对齐工具条出现时，公共文字样式入口仍然可见', async () => {
     await mount(['axes_0.title', 'axes_0.xaxis.label', 'axes_0.yaxis.label'])
     // 对齐区在（多选三个文字必然有几何目标）
-    expect(textOf()).toContain('已选 3 个元素')
+    expect(document.querySelector('[data-align-section]')).not.toBeNull()
     // 样式区也在
-    expect(textOf()).toContain('个文字元素的公共样式')
+    expect(document.querySelector('[data-text-batch]')).not.toBeNull()
     expect(boldBtn()).toBeTruthy()
   })
 
@@ -470,14 +470,14 @@ describe('混排选区（图内文字 + 画布标注）', () => {
   it('标注混进来时不给跨角色文字样式入口', async () => {
     addAnnotation()
     await mount(['axes_0.title', 'axes_0.xaxis.label'])
-    expect(textOf()).not.toContain('个文字元素的公共样式')
+    expect(document.querySelector('[data-text-batch]')).toBeNull()
     expect(boldBtn()).toBeFalsy()
   })
 
   it('标注混进来时同角色的公共字段批量也不给（同一形状的第二个消费点）', async () => {
     addAnnotation()
     await mount(['axes_0.xaxis.label', 'axes_0.yaxis.label'])
-    expect(textOf()).not.toContain('个文字元素的公共样式')
+    expect(document.querySelector('[data-text-batch]')).toBeNull()
     // 「批量修改 N 个…」那段也不该出现
     expect(textOf()).not.toContain('改动会同时写到')
   })
@@ -487,26 +487,23 @@ describe('混排选区（图内文字 + 画布标注）', () => {
     await mount(['axes_0.title', 'axes_0.xaxis.label'])
     // 混排时对齐区说的是「对象」（元素 + 标注），两条 writer 由
     // applyMixedAlign 收在同一次 commit 里——那条路本来就是原子的
-    expect(textOf()).toContain('已选 3 个对象')
-    expect(textOf()).toContain('一条画布标注')
+    expect(document.querySelector('[data-align-section]')).not.toBeNull()
   })
 
-  it('对齐说明：有标注时说标注会移动，不说「只调整图内布局」', async () => {
+  it('对齐说明：有标注时说标注会移动', async () => {
     addAnnotation()
     await mount(['axes_0.title', 'axes_0.xaxis.label'])
     expect(textOf()).toContain('选中的画布标注会移到同一条基线')
-    expect(textOf()).not.toContain('只调整图内布局')
   })
 
-  it('对齐说明：没有标注时说只调整图内布局', async () => {
+  it('对齐说明：没有标注时不带标注那句', async () => {
     await mount(['axes_0.title', 'axes_0.xaxis.label'])
-    expect(textOf()).toContain('只调整图内布局')
     expect(textOf()).not.toContain('选中的画布标注会移到同一条基线')
   })
 
   it('标注移出选区后，批量入口回来', async () => {
     await mount(['axes_0.title', 'axes_0.xaxis.label'])
-    expect(textOf()).toContain('个文字元素的公共样式')
+    expect(document.querySelector('[data-text-batch]')).not.toBeNull()
   })
 })
 

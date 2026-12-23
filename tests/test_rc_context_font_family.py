@@ -97,6 +97,62 @@ def _pdf_fonts(path: Path) -> set[str]:
 # ---------------------------------------------------------------- 单元：钉与不钉
 
 
+def test_font_entry_name_uses_the_selected_collection_face():
+    result = _run(
+        """
+        from types import SimpleNamespace
+        from matplotlib import font_manager
+
+        class Face(str):
+            face_index = 2
+
+        path = Face("collection.ttc")
+        lookup = figcapture._font_entry_name
+        entries = font_manager.fontManager.ttflist = [
+            SimpleNamespace(fname=str(path), name="First", index=0),
+            SimpleNamespace(fname=str(path), name="Chosen", index=2),
+            SimpleNamespace(fname=str(path), name="Last", index=3),
+        ]
+        by_index = lookup(path)
+        del entries[1]
+        missing = lookup(path)
+        entries.insert(1, SimpleNamespace(fname=path, name="Indexed path"))
+        print(json.dumps([by_index, missing, lookup(path), lookup(str(path))]))
+        """
+    )
+    assert result == ["Chosen", None, "Indexed path", "First"]
+
+
+def test_font_entry_name_matches_the_file_behind_a_directory_alias(tmp_path):
+    # 不依赖 Windows 的符号链接权限。同名但不同的文件、指向同一文件的别名都要识别。
+    original = tmp_path / "title.ttf"
+    original.write_bytes(b"chosen")
+    other = tmp_path / "other"
+    other.mkdir()
+    (other / original.name).write_bytes(b"different")
+    result = _run(
+        """
+        from pathlib import Path
+        from types import SimpleNamespace
+        from matplotlib import font_manager
+
+        root = Path(sys.argv[2])
+        path = str((root / "title.ttf").resolve())
+        entries = font_manager.fontManager.ttflist = [
+            SimpleNamespace(fname=str(root / "missing" / "title.ttf"), name="Missing"),
+            SimpleNamespace(fname=str(root / "other" / "title.ttf"), name="Wrong"),
+            SimpleNamespace(fname=str(root / "other" / ".." / "title.ttf"), name="Chosen"),
+        ]
+        lookup = figcapture._font_entry_name
+        matched = lookup(path)
+        entries.pop()
+        print(json.dumps([matched, lookup(path)]))
+        """,
+        str(tmp_path),
+    )
+    assert result == ["Chosen", None]
+
+
 def test_pin_makes_rendering_independent_of_later_rcparams():
     """核心判据：rc_context 退出后渲染 == 终端里存盘那一刻的渲染（逐字节）；不钉就不一样（对照）。"""
     got = _run(

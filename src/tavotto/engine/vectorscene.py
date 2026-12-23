@@ -11,7 +11,7 @@
 
 这一版支持的描述（闭集，随第 1 期的真实任务夹具扩）：
 - 锚点 `anchor`：`{"data": {"panel", "axes", "x", "y"}}`（数据点）、`{"element": {"panel", "gid", "point"}}`
-  （元素框的 9 个方位点）、`{"panel": {"id", "point"}}`（子图框的方位点）、`{"item": {"name", "point"}}`（本批里先声明的元素；本批里没有这个名字时，找画布上已有对象的显示名 / 组名——用场景 `annotations[].name` / `groups[].name` 给的名字，`referable: false` 的重名回 `ambiguous_ref`）；
+  （元素框的 9 个方位点，或曲线 / 散点序列的 `first` / `last` 数据点）、`{"panel": {"id", "point"}}`（子图框的方位点）、`{"item": {"name", "point"}}`（本批里先声明的元素；本批里没有这个名字时，找画布上已有对象的显示名 / 组名——用场景 `annotations[].name` / `groups[].name` 给的名字，`referable: false` 的重名回 `ambiguous_ref`）；
 - 元素：`{"kind": "arrow", "name", "from": 位置, "to": 位置, ...样式}`、`{"kind": "text", "name", "text", "at": 位置,
   "attach": 方位, ...样式}`、`{"kind": "shape", "name", "shape", "at": 位置, "size_mm": [w, h], "attach": 方位, ...样式}`
   （圈出一个点、框一块区域）、`{"kind": "bracket", "name", "between": [位置, 位置], "side": "above"|"below", "gap_mm",
@@ -31,9 +31,13 @@ from typing import Any
 PT_TO_MM = 25.4 / 72.0
 
 #: 画布对象名表里「这个名字指到了不止一个对象」的标记（`canvas_items`；锚点解析回 `ambiguous_ref`）
+from . import agentobjects, mechcheck, scenecurves  # noqa: E402
 from .vectorgeom import (  # noqa: E402 — 单一出处在 vectorgeom（避免 import 环）
     AMBIGUOUS,
+    fit_path_box,
     rotated_box,
+    to_path_object,
+    world_subpaths,
 )
 
 #: 方位点 → 框内比例（x 向右、y 向下）
@@ -79,15 +83,28 @@ def is_stat_text(text: object) -> bool:
     return bool(_STAT_TEXT.search(" ".join(str(text).split())))
 
 
+#: 自由曲线、弯连线与批量重复的写法（标注工具与矢量编辑的说明共用这一段）
+CURVE_DOC = (
+    "curve 自由曲线：{kind: curve, name: mem, points: [[0, 6], [15, 0], [30, 6], [45, 12], [60, 6]], at: {anchor: …}}——points 是曲线依次经过的点（毫米，y 向下，只管形状；整条的外接框按 attach 贴到 at），"
+    "自动连成平滑线，点取在峰、谷和转弯处即可（一般 5–12 个），尖角写 [x, y, corner]，smooth: false = 全是直线段；closed: true 首尾相接成轮廓，才能写 fill / fillOpacity；"
+    "size_mm 可省（写了就把曲线缩放到这个大小，points 用任意单位）；另有 stroke、dash、headStart / headEnd（不闭合时）、rotationDeg、color、strokePt。"
+    "connector 的 route: curve 是弯的连线，bend = 拱高 / 两端距离（−1–1，缺省 0.25；正数往行进方向左侧弯）。"
+    "shape / curve 可带 repeat，一条画出很多个（各自独立可选、合成一组，只算一条）："
+    "成片 repeat: {cols, rows, gap_mm: 1 或 [横, 纵], stagger?: true 错行, jitter_mm?: 随机抖动}，at / attach 说的是整片；"
+    "沿线 repeat: {along: 本批先声明的曲线 / 形状名或画布对象名, count 或 gap_mm, side_mm?: 往左侧（闭合的往外侧）离开多远, turn?: true 随线转向}，不写 at。"
+    "锚在它的 name 上 = 整批，锚在「name 3」上 = 第 3 个。"
+)
+
 #: 条目词汇的一份说明（给模型 / Agent 看的，**只此一处**）：`vectoredit.OPS_DOC` 的 `add` 从这里取。位置一律写锚点、不写毫米。
 ITEMS_DOC = (
     "条目 {kind, name, …}：kind ∈ arrow {from, to, head?} / text {text, at, attach?, sizePt?, place?} / "
     "bracket {between: [位置, 位置], side?: above|below} / box {fit: [目标…], padding_mm?}（框住子图）/ "
-    "connector {from, to, route?} / shape {shape, at, size_mm, fill?, strokePt?, color?, sides?, starRatio?, rotationDeg?, stroke?}；name 是本批内的局部名字。"
+    "connector {from, to, route?, bend?} / shape {shape, at, size_mm, fill?, strokePt?, color?, sides?, starRatio?, rotationDeg?, stroke?, repeat?} / "
+    "curve {points, at, closed?, size_mm?, fill?, repeat?}；name 是本批内的局部名字。"
     "位置 = {anchor: …, offset_mm?}；anchor 只认 panel = {panel: {id: P1, point: nw|n|ne|w|center|e|sw|s|se}}、"
     "item = {item: {name, point}}（本批里先声明的条目；本批没有这个名字就找画布上已有对象的显示名或组名，用场景 annotations[].name / groups[].name 给的名字，重名的回 ambiguous_ref）；"
     "data = {data: {panel: P1, axes: 坐标轴的 gid, x, y}}（数据坐标上的点，如曲线的峰）、"
-    "element = {element: {panel: P1, gid: 元素的 gid, point}}（图内元素的方位点）——这两种只在场景里 `measured: true` 的子图上能用（gid 取场景 `scene`），没量过的会被拒。"
+    "element = {element: {panel: P1, gid: 元素的 gid, point}}（图内元素的方位点：nw…se 是元素外框上的点、不是曲线的端点；曲线 / 散点序列的首个 / 末个数据点写 point: first / last，其余数据点用 data 锚点）——这两种只在场景里 `measured: true` 的子图上能用（gid 取场景 `scene`），没量过的会被拒。"
     "标签让位：文字锚在对象上（at 是 item 锚点）、没写 offset_mm / attach 的，引擎自动把它放在目标旁边不压叠的位置（上下左右各试几档间距，再不行加一根引线外移），"
     '放不下整批回 label_no_room 并点名「标签>被压的对象」；place: "fixed" 关掉让位（位置原样），place: ["e","n","s","w","in"] 的子集 = 指定优先序（右 / 上 / 下 / 左 / 目标内部）；目标是容器（椭圆 / 矩形，包着别的零件或比标签大得多，如细胞核）时标签默认先试写在里面（居中、贴内边、四角，不压里面的零件），不想要写 place: ["e","n"] 之类；写了 offset_mm / attach 的位置不动。'
     "shape 的 shape 取 rect（矩形）/ ellipse（椭圆，缺省）/ triangle（三角形）/ diamond（菱形）/ polygon（正多边形，sides 3–12，缺省 6）/ star（星形，sides 为角数 3–12，缺省 5，starRatio 内径比 0.05–0.95，缺省 0.382 即正五角星）；"
@@ -98,6 +115,7 @@ ITEMS_DOC = (
     "例：外框 {kind: box, name: frame, fit: [{panel: {id: P1}}]}；"
     '子图标注 {kind: text, name: tag, text: "(a)", at: {anchor: {panel: {id: P1, point: nw}}, offset_mm: [2, -3]}, attach: sw}；'
     "括号 {kind: bracket, name: br, between: [{anchor: {panel: {id: P1, point: nw}}}, {anchor: {panel: {id: P1, point: ne}}}], side: above}。"
+    + CURVE_DOC
 )
 
 
@@ -221,6 +239,9 @@ def _anchors_of(it: object) -> list:
         return []
     found = []
     positions = [it.get(k) for k in ("from", "to", "at")]
+    rep = it.get("repeat")
+    if isinstance(rep, dict) and isinstance(rep.get("along"), str):  # 沿着谁排，就锚在谁身上
+        positions.append({"anchor": {"item": {"name": rep["along"], "point": "center"}}})
     if isinstance(it.get("between"), list):
         positions += it["between"]
     for pos in positions:
@@ -265,12 +286,16 @@ class _Ctx:
         self.family = _figure_family(panels)
         self.panels = panels  # id -> {"panel": PanelObject, "draw_manifest": …, "data_points": […], "requests": […]}
         self.items: dict[str, tuple[float, float, float, float]] = {}  # 已解出的本批元素的外接框
+        self.shapes: dict[str, dict] = {}  # 已解出的本批元素的对象（沿线排列要它的真实走向）
+        self.canvas_shapes: dict[str, dict] = {}  # 画布上已有对象：显示名 → 对象
         #: 画布上已落地对象的可引用名（对象显示名 / 组名）→ 外接框或 `vectorgeom.AMBIGUOUS`；本批优先，找不到才查它
         self.canvas_items: dict = {}
         #: 条目名 → 它的 `item` 锚点实际解析到的 `[(目标名, "batch" | "canvas")]`（`solve` 回给调用方算依赖）
         self.resolved: dict[str, list[tuple[str, str]]] = {}
         #: 本批里全部条目的名字（含还没解到的）：`unknown_ref` 时分辨「写在后面」与「根本没有」
         self.batch_names: set[str] = set()
+        #: 页面毫米尺寸 `{"w", "h"}`（没给就不查页界）：端点文字的自动让位用
+        self.page: dict | None = None
 
 
 def _item_box(ctx: _Ctx, name: object, item: str) -> tuple[float, float, float, float]:
@@ -347,6 +372,161 @@ def element_ink_box(p: dict, gid: object, item: str) -> list[float]:
     raise SceneError("anchor_unresolvable", item, "no_ink_geometry")
 
 
+#: element 锚点的两个「数据点」取值（不是外框方位点）：曲线 / 散点序列的首个 / 末个数据点。
+ENDPOINT_POINTS = ("first", "last")
+#: 有「数据点序列」的元素角色（`geometry.paths` 里点的顺序就是数据顺序）。其余（文字、图例、柱、填充……）没有，要求 first / last 就报错。
+_SERIES_ROLES = ("line", "scatter")
+
+
+def element_endpoint(p: dict, gid: object, which: str, item: str) -> tuple[float, float]:
+    """线 / 散点序列的首个 / 末个数据点的**页面毫米**坐标（与 `panel_point_to_page` 同一条换算）。
+
+    点取 manifest 元素的 `endpoints`（`pathgeom.series_endpoints`：序列的原始数据经 artist 变换、跳过 NaN / inf，
+    按**数据顺序**取头尾；而不是按 x 排序——折线 / 轨迹的「首 / 末」说的是数据顺序，回头的轨迹按 x 排序会放错，
+    常见的 x 递增曲线两者同一个点）。不从 `geometry` 反推：它抽稀过、NaN 隔开的孤立点被丢、`fillstyle`
+    会把一颗标记拆成两个半片。没有 `endpoints`（没有数据点序列的元素：文字、图例、矩形、柱……，或这个序列
+    给不出端点）一律报错，不退回外框、不凭轮廓猜。"""
+    el = next(
+        (e for e in (p.get("draw_manifest") or {}).get("elements", []) if e.get("gid") == gid),
+        None,
+    )
+    if el is None:
+        raise SceneError("unknown_ref", item, "element")
+    ends = el.get("endpoints") if el.get("role") in _SERIES_ROLES else None
+    if not (
+        isinstance(ends, list)
+        and len(ends) == 2
+        and all(isinstance(q, (list, tuple)) and len(q) == 2 for q in ends)
+    ):
+        raise SceneError("anchor_unresolvable", item, "no_data_points")
+    q = ends[0 if which == "first" else 1]
+    return panel_point_to_page(p["panel"], float(q[0]), float(q[1]))
+
+
+#: 端点文字的候选方位（先后顺序 = 优先序）。`(文字框上贴着点的方位, 点指向文字的方向 dx, dy)`，y 向下。
+#: 末个数据点：曲线是从左边来的（常见的 x 递增），文字放在曲线「去」的那一侧——右上、右、上，再右下、下、左；
+#: 首个数据点对称：左上、左、上，再左下、下、右。先斜上方（`ne` / `nw`）是因为曲线几乎总在点的下方 / 来向一侧，上方最空；
+#: 顺序与 `labelavoid.DEFAULT_ORDER`（右、上、下、左）同一个思路：先试「远离来路」的那边，再试上下，最后才回到来路那边。
+_ENDPOINT_ORDER = {
+    "last": (("sw", 1, -1), ("w", 1, 0), ("s", 0, -1), ("nw", 1, 1), ("n", 0, 1), ("e", -1, 0)),
+    "first": (("se", -1, -1), ("e", -1, 0), ("s", 0, -1), ("ne", -1, 1), ("n", 0, 1), ("w", 1, 0)),
+}
+_ENDPOINT_GAPS = (1.5, 3.0, 5.0)
+
+
+def _data_ink_segments(p: dict) -> list[tuple[tuple[float, float], tuple[float, float]]]:
+    """这张子图上图内数据元素的真实轮廓线段（页面毫米）：manifest 里有 `geometry.paths` 的曲线 / 散点 / 填充 / 柱等
+    （坐标轴、图例、文字没有 geometry，不算）。"""
+    segs = []
+    for el in (p.get("draw_manifest") or {}).get("elements", []):
+        for path in (el.get("geometry") or {}).get("paths") or []:
+            pts = [
+                panel_point_to_page(p["panel"], float(q[0]), float(q[1]))
+                for q in (path.get("points") or [])
+                if isinstance(q, (list, tuple)) and len(q) == 2
+            ]
+            segs += list(zip(pts, pts[1:]))
+    return segs
+
+
+def _seg_touches_box(a, b, box, pad: float) -> bool:
+    """线段与（外扩 `pad` 的）矩形相交——Liang–Barsky 解析裁剪，不取样：耗时与线段长度无关（远处离群点的长线段不会拖慢）。"""
+    x0, y0, x1, y1 = box[0] - pad, box[1] - pad, box[0] + box[2] + pad, box[1] + box[3] + pad
+    dx, dy = b[0] - a[0], b[1] - a[1]
+    t0, t1 = 0.0, 1.0
+    for p_, q_ in ((-dx, a[0] - x0), (dx, x1 - a[0]), (-dy, a[1] - y0), (dy, y1 - a[1])):
+        if p_ == 0:
+            if q_ < 0:
+                return False
+            continue
+        t = q_ / p_
+        if p_ < 0:
+            t0 = max(t0, t)
+        else:
+            t1 = min(t1, t)
+        if t0 > t1:
+            return False
+    return True
+
+
+#: 一次放置最多看多少条数据轮廓线段（候选 × 线段 的量级上限）：轮廓已抽稀到每条 ≤ 600 点，超过它说明图异常复杂，
+#: 不再逐个候选比对，按「放不下」回第一候选，交给核对如实报告。
+_MAX_INK_SEGMENTS = 20000
+
+
+def _auto_place_at_endpoint(it: dict, ctx: _Ctx, name: str, faces) -> dict:
+    """文字锚在 element 的 `first` / `last` 上、没写 `attach` / `offset_mm`（`place: fixed` 也关掉）：默认 `attach: w` 会把文字
+    直接盖在数据点和曲线上。这里在点的周围按 `_ENDPOINT_ORDER` 挑第一个**不压数据轮廓**、且在子图（再退一步：页面）内的位置，
+    间距 1.5 / 3 / 5 mm；都不行取第一候选（核对会如实报压数据）。显式写了位置的原样不动。返回补好 `attach` 与 `at.offset_mm` 的条目副本。"""
+    at = it.get("at")
+    anchor = at.get("anchor") if isinstance(at, dict) else None
+    spec = anchor.get("element") if isinstance(anchor, dict) else None
+    if (
+        not isinstance(spec, dict)
+        or spec.get("point") not in ENDPOINT_POINTS
+        or "attach" in it
+        or "offset_mm" in at
+        or it.get("place") == "fixed"
+        or it.get("place") not in (None, "auto")
+        or not isinstance(it.get("text"), str)
+        or not it["text"]
+    ):
+        return it
+    try:
+        panel = _panel_of(ctx, spec.get("panel"), name)
+        _require_untransformed(panel, name)
+        px, py = element_endpoint(panel, spec.get("gid"), spec["point"], name)
+    except SceneError:
+        return it  # 解不出的错照常由后面的 `_text` 报
+    size = float(it.get("sizePt", 8))
+    lines = it["text"].split("\n")
+    family = it.get("fontFamily", ctx.family)
+    bold, italic = bool(it.get("bold", False)), bool(it.get("italic", False))
+    em = size * PT_TO_MM
+    w = max(faces(ln, size, bold, italic, family) for ln in lines) * PT_TO_MM * 1.04 + 0.5 * em
+    h = len(lines) * size * 1.25 * PT_TO_MM
+    pn = panel["panel"]
+    inside = [(pn["x"], pn["y"], pn["w"], pn["h"])]
+    if ctx.page and ctx.page.get("w"):
+        inside.append((0.0, 0.0, float(ctx.page["w"]), float(ctx.page["h"])))
+    ink = _data_ink_segments(panel)
+    # 只看离点不远的线段（候选框都在点周围几十毫米内）：粗筛后的数量再设上限
+    near = (px - 60.0, py - 60.0, px + 60.0, py + 60.0)
+    ink = [
+        sg
+        for sg in ink
+        if not (
+            max(sg[0][0], sg[1][0]) < near[0]
+            or min(sg[0][0], sg[1][0]) > near[2]
+            or max(sg[0][1], sg[1][1]) < near[1]
+            or min(sg[0][1], sg[1][1]) > near[3]
+        )
+    ]
+    too_many = len(ink) > _MAX_INK_SEGMENTS
+    first_choice = None
+    for bound in (*inside, None):
+        for attach, dx, dy in _ENDPOINT_ORDER[spec["point"]]:
+            for gap in _ENDPOINT_GAPS:
+                ox, oy = dx * gap, dy * gap
+                ax_, ay_ = POINTS[attach]
+                box = (px + ox - ax_ * w, py + oy - ay_ * h, w, h)
+                first_choice = first_choice or (attach, ox, oy)
+                if bound is not None and not (
+                    bound[0] <= box[0]
+                    and bound[1] <= box[1]
+                    and box[0] + w <= bound[0] + bound[2]
+                    and box[1] + h <= bound[1] + bound[3]
+                ):
+                    continue
+                if too_many:
+                    continue  # 放不下：落到下面的第一候选
+                if any(_seg_touches_box(a, b, box, 0.4) for a, b in ink):
+                    continue
+                return {**it, "attach": attach, "at": {**at, "offset_mm": [ox, oy]}}
+    attach, ox, oy = first_choice
+    return {**it, "attach": attach, "at": {**at, "offset_mm": [ox, oy]}}
+
+
 def resolve_anchor(anchor: dict, ctx: _Ctx, item: str) -> tuple[float, float]:
     """锚点 → 画布毫米。数据点只认 worker 在导出绘制上换算的结果，不在这里重算。"""
     if not isinstance(anchor, dict) or len(anchor) != 1:
@@ -368,6 +548,8 @@ def resolve_anchor(anchor: dict, ctx: _Ctx, item: str) -> tuple[float, float]:
     if kind == "element":
         p = _panel_of(ctx, spec.get("panel"), item)
         _require_untransformed(p, item)
+        if spec.get("point") in ENDPOINT_POINTS:
+            return element_endpoint(p, spec.get("gid"), spec["point"], item)
         box = element_ink_box(p, spec.get("gid"), item)
         return _box_point(panel_rect_to_page(p["panel"], box), spec.get("point", "center"), item)
     if kind == "panel":
@@ -473,7 +655,101 @@ def _text(it: dict, ctx: _Ctx, name: str, faces) -> dict:
     }
 
 
-def _shape(it: dict, ctx: _Ctx, name: str) -> dict:
+def _spot(it: dict, ctx: _Ctx, name: str, at: tuple | None) -> tuple[float, float, float, float]:
+    """单落点元素落在哪：`(x, y, 贴过去的方位点比例)`。`at` = 批量重复已经排好的中心，这时不看条目自己的位置。"""
+    if at is not None:
+        return (*at, 0.5, 0.5)
+    px, py = _position(it.get("at"), ctx, name)
+    attach = it.get("attach", "center")
+    if attach not in POINTS:
+        raise SceneError("bad_point", name, attach)
+    return (px, py, *POINTS[attach])
+
+
+#: 自由曲线 / 批量重复写错时的 detail：把期望形态直接给出来（原样念给模型）
+POINTS_FORM = (
+    'points 应是曲线经过的点 [[x, y], …]（至少 3 个，y 向下；尖角写 [x, y, "corner"]）；'
+    "直线用 arrow（head: none）"
+)
+REPEAT_FORM = (
+    "repeat 应是成片 {cols, rows, gap_mm?, stagger?, jitter_mm?}（条目照写 at），"
+    "或沿线 {along: 本批曲线 / 形状名或画布对象名, count 或 gap_mm, side_mm?, turn?}（条目不写 at）"
+)
+
+
+def _curve_points(it: dict, name: str) -> tuple[list[tuple[float, float, bool]], bool]:
+    raw = it.get("points")
+    pts = []
+    for p in raw if isinstance(raw, list) else []:
+        ok = isinstance(p, list) and len(p) in (2, 3)
+        if not ok or (len(p) == 3 and p[2] != scenecurves.CORNER):
+            raise SceneError("bad_item", name, POINTS_FORM)
+        x, y = (_range_arg(v, name, POINTS_FORM, -MAX_MM, MAX_MM) for v in p[:2])
+        pts.append((x, y, len(p) == 3 or it.get("smooth") is False))
+    for key in ("closed", "smooth", "stroke"):
+        if key in it and not isinstance(it[key], bool):
+            raise SceneError("bad_item", name, key)
+    # 写了填充没写闭合：填充只对闭合的有意义，按闭合画
+    return pts, bool(it.get("closed", bool(it.get("fill"))))
+
+
+def _curve(it: dict, ctx: _Ctx, name: str, at: tuple | None = None) -> dict:
+    """自由曲线：经过 `points` 的一条平滑线 / 闭合轮廓 → 原生 `path`。没写 `size_mm` 时点的单位就是毫米；写了按它缩放。
+    其实是矩形 / 椭圆的（四个直角、圆上的点）直接落成原生形状，好改。"""
+    pts, closed = scenecurves.clean_points(*_curve_points(it, name))
+    if closed is False and it.get("fill"):
+        raise SceneError("bad_item", name, "fill 只用于 closed: true 的曲线")
+    if len(pts) < 3:
+        raise SceneError("bad_item", name, POINTS_FORM)
+
+    def fitted(ps: list) -> dict:
+        got = fit_path_box([scenecurves.lean(scenecurves.build(ps, closed))], 0.0, (0.0, 0.0))
+        if got is None:
+            raise SceneError("bad_item", name, POINTS_FORM)
+        return got
+
+    box = fitted(pts)
+    if "size_mm" in it:
+        w, h = _size_arg(it, name)
+        kx, ky = (s / box[k] if box[k] > 0.02 else 1.0 for s, k in ((w, "w"), (h, "h")))
+        box = fitted([(x * kx, y * ky, c) for x, y, c in pts])
+        box["w"], box["h"] = w, h
+    px, py, ax_, ay_ = _spot(it, ctx, name, at)
+    obj = {
+        "id": name,
+        "type": "path",
+        "x": px - ax_ * box["w"],
+        "y": py - ay_ * box["h"],
+        "w": box["w"],
+        "h": box["h"],
+        "subpaths": box["subpaths"],
+        "strokePt": float(it.get("strokePt", 0.75)),
+        "color": it.get("color", "#000000"),
+        "fill": it.get("fill") if closed else None,
+        "lineCap": "butt" if closed else "round",
+        "lineJoin": "miter" if it.get("smooth") is False else "round",
+    }
+    heads = ("headStart", "headEnd")
+    for k in ("dash", "fillOpacity", *(() if closed else heads)):
+        if k in it:
+            obj[k] = it[k]
+    if closed and any(it.get(k, "none") != "none" for k in heads):
+        raise SceneError("bad_item", name, "headStart / headEnd 只用于不闭合的曲线")
+    if it.get("stroke") is False:
+        obj["stroke"] = False
+    if "rotationDeg" in it and (
+        deg := _range_arg(it["rotationDeg"], name, "rotationDeg", *ROTATION_RANGE)
+    ):
+        obj["rotationDeg"] = deg
+    native = mechcheck._fits_native(obj) if closed else None  # noqa: SLF001
+    if native in ("rect", "ellipse"):
+        for k in ("subpaths", "lineCap", "lineJoin"):
+            del obj[k]
+        obj.update(type="shape", shape=native)
+    return obj
+
+
+def _size_arg(it: dict, name: str) -> tuple[float, float]:
     size = it.get("size_mm")
     if (
         not isinstance(size, list)
@@ -481,12 +757,114 @@ def _shape(it: dict, ctx: _Ctx, name: str) -> dict:
         or not all(isinstance(v, (int, float)) and not isinstance(v, bool) and v > 0 for v in size)
     ):
         raise SceneError("bad_item", name, "size_mm")
-    px, py = _position(it.get("at"), ctx, name)
-    attach = it.get("attach", "center")
-    if attach not in POINTS:
-        raise SceneError("bad_point", name, attach)
-    ax_, ay_ = POINTS[attach]
-    w, h = float(size[0]), float(size[1])
+    return float(size[0]), float(size[1])
+
+
+def _along_line(target: str, ctx: _Ctx, name: str) -> tuple[list, bool, tuple[float, float]]:
+    """沿线排列的那条线：`(折线, 是否闭合, 外接框中心)`。同批优先，再找画布上已有的对象。"""
+    box = _item_box(ctx, target, name)  # 找不到 / 重名在这里报，依赖也在这里记
+    o = ctx.shapes.get(target) if target in ctx.items else ctx.canvas_shapes.get(target)
+    path = o if o is None or o.get("type") == "path" else to_path_object({"id": "_", **o})
+    subs = world_subpaths(path) if path else []
+    line = scenecurves.flatten(subs[0]) if subs else []
+    if len(line) < 2 or scenecurves.line_length(line) < 0.01:
+        raise SceneError("bad_item", name, f"{target} 不是一条能沿着排的线或形状；{REPEAT_FORM}")
+    return line, bool(subs[0]["closed"]), (box[0] + box[2] / 2, box[1] + box[3] / 2)
+
+
+def _repeat(it: dict, ctx: _Ctx, name: str, make) -> tuple[list[dict], list[dict]]:
+    """一个形状 / 曲线重复成很多个：每个都是独立对象（局部 id = `名字 k`，k 从 1 起），外加各自的锚点记录。
+    成片：`at` / `attach` 说的是**整片**的外接框；每个成员记自己到同一个锚点的位移，目标挪了整片跟着走。"""
+    rep = it["repeat"]
+    if not isinstance(rep, dict):
+        raise SceneError("bad_item", name, REPEAT_FORM)
+    line_mode = "along" in rep
+    allowed = (
+        {"along", "count", "gap_mm", "side_mm", "turn"}
+        if line_mode
+        else {"cols", "rows", "gap_mm", "stagger", "jitter_mm"}
+    )
+    if (
+        set(rep) - allowed
+        or (line_mode and ("at" in it or not isinstance(rep["along"], str)))
+        or not all(isinstance(rep.get(k, False), bool) for k in ("turn", "stagger"))
+    ):
+        raise SceneError("bad_item", name, REPEAT_FORM)
+    most = agentobjects.table()["budgets"]["max_objects"]
+    base = {k: v for k, v in it.items() if k not in ("repeat", "at", "attach")}
+    one = rotated_box(make(base, ctx, name, (0.0, 0.0)))
+
+    def whole(key: str, default: int) -> int:
+        return _range_arg(rep.get(key, default), name, f"repeat.{key}", 1, most, integer=True)
+
+    if line_mode:
+        line, closed, mid = _along_line(rep["along"], ctx, name)
+        side = _range_arg(rep.get("side_mm", 0.0), name, "repeat.side_mm", -MAX_MM, MAX_MM)
+        if "count" in rep:
+            n = whole("count", 1)
+        else:
+            gap = _range_arg(rep.get("gap_mm", 0.5), name, "repeat.gap_mm", -MAX_MM, MAX_MM)
+            step = max(one[2] + gap, 0.05)
+            n = max(1, int(scenecurves.line_length(line) / step + 1e-6) + (0 if closed else 1))
+        spots = scenecurves.along(line, closed, min(n, most + 1), side)
+        turn = rep.get("turn", False)
+        origin = mid
+        anchor = {"item": {"name": rep["along"], "point": "center"}}
+    else:
+        cols, rows = whole("cols", 1), whole("rows", 1)
+        raw = rep.get("gap_mm", 1.0)
+        gaps = raw if isinstance(raw, list) and len(raw) == 2 else [raw, raw]
+        gx, gy = (_range_arg(v, name, "repeat.gap_mm", -MAX_MM, MAX_MM) for v in gaps)
+        jitter = _range_arg(rep.get("jitter_mm", 0.0), name, "repeat.jitter_mm", 0.0, MAX_MM)
+        n = cols * rows
+        px, py = _position(it.get("at"), ctx, name)
+        attach = it.get("attach", "center")
+        if attach not in POINTS:
+            raise SceneError("bad_point", name, attach)
+        origin = resolve_anchor(it["at"]["anchor"], ctx, name)
+        anchor = it["at"]["anchor"]
+        turn = False
+        centers = (
+            scenecurves.grid(
+                cols, rows, (one[2] + gx, one[3] + gy), bool(rep.get("stagger")), jitter, name
+            )
+            if n <= most
+            else []
+        )
+        if centers:
+            xs, ys = [c[0] for c in centers], [c[1] for c in centers]
+            x0, y0 = min(xs) - one[2] / 2, min(ys) - one[3] / 2
+            w, h = max(xs) + one[2] / 2 - x0, max(ys) + one[3] / 2 - y0
+            dx = px - POINTS[attach][0] * w - x0
+            dy = py - POINTS[attach][1] * h - y0
+            centers = [(x + dx, y + dy) for x, y in centers]
+        spots = [(c, 0.0) for c in centers]
+    if n > most:
+        raise SceneError("bad_item", name, f"repeat 一共 {n} 个，超过一张画布能放的 {most} 个")
+    objs, recs = [], []
+    for k, (c, deg) in enumerate(spots, 1):
+        local = f"{name} {k}"
+        spec = base
+        if turn:
+            own = _range_arg(it.get("rotationDeg", 0.0), name, "rotationDeg", *ROTATION_RANGE)
+            spec = {**base, "rotationDeg": round((own + deg + 180.0) % 360.0 - 180.0, 4)}
+        o = make(spec, ctx, name, c)
+        objs.append({**o, "id": local, **({"groupPath": [name]} if n > 1 else {})})
+        recs.append(
+            {
+                "item": local,
+                "role": "at",
+                "anchor": anchor,
+                "offset_mm": [c[0] - origin[0], c[1] - origin[1]],
+                "attach": "center",
+            }
+        )
+    return objs, recs
+
+
+def _shape(it: dict, ctx: _Ctx, name: str, at: tuple | None = None) -> dict:
+    w, h = _size_arg(it, name)
+    px, py, ax_, ay_ = _spot(it, ctx, name, at)
     kind = it.get("shape", "ellipse")
     obj = {
         "id": name,
@@ -525,6 +903,7 @@ def _shape(it: dict, ctx: _Ctx, name: str) -> dict:
 SIDES_RANGE = (3, 12)
 STAR_RATIO_RANGE = (0.05, 0.95)
 ROTATION_RANGE = (-360.0, 360.0)
+MAX_MM = 10000.0  # 同一张表的 max_coord_mm
 
 
 def _range_arg(v: object, name: str, key: str, lo: float, hi: float, *, integer: bool = False):
@@ -625,6 +1004,35 @@ def _connector(it: dict, ctx: _Ctx, name: str) -> tuple[dict, list[dict]]:
     a = _position(it.get("from"), ctx, name)
     b = _position(it.get("to"), ctx, name)
     route = it.get("route", "straight")
+    head = it.get("headEnd", "triangle")
+    if route != "curve" and "bend" in it:
+        raise SceneError("bad_item", name, "bend 只用于 route: curve")
+    if route == "curve":
+        bend = _range_arg(it.get("bend", 0.25), name, "bend", -1.0, 1.0)
+        far = math.hypot(b[0] - a[0], b[1] - a[1]) * abs(bend) > 0.05
+        box = (
+            fit_path_box([scenecurves.lean(scenecurves.bent(a, b, bend))], 0.0, (0.0, 0.0))
+            if far
+            else None
+        )
+        if box is not None:
+            obj = _path_from_points(name, it, [a, b], lineCap="round")
+            obj.update(box, **({"headEnd": head} if head != "none" else {}))
+            last = len(box["subpaths"][0]["nodes"]) - 1
+            ends = [
+                {
+                    "item": name,
+                    "role": "node",
+                    "node": k,
+                    "anchor": pos["anchor"],
+                    "offset_mm": [q[0] - at[0], q[1] - at[1]],
+                    "attach": "center",
+                }
+                for k, pos, q in ((0, it["from"], a), (last, it["to"], b))
+                for at in [resolve_anchor(pos["anchor"], ctx, name)]
+            ]
+            return obj, ends
+        route = "straight"  # 弯得看不出来：就是直线
     if route == "straight":
         pts = [a, b]
     elif route == "elbow-h":
@@ -633,7 +1041,6 @@ def _connector(it: dict, ctx: _Ctx, name: str) -> tuple[dict, list[dict]]:
         pts = [a, (a[0], b[1]), b]
     else:
         raise SceneError("bad_item", name, "route")
-    head = it.get("headEnd", "triangle")
     obj = _path_from_points(name, it, pts, **({"headEnd": head} if head != "none" else {}))
     refs = [
         (0, (it["from"], resolve_anchor(it["from"]["anchor"], ctx, name))),
@@ -729,10 +1136,31 @@ ITEM_KEYS = {
         "starRatio",
         "rotationDeg",
         "stroke",
+        "repeat",
+    }
+    | _STYLE,
+    "curve": {
+        "kind",
+        "name",
+        "points",
+        "closed",
+        "smooth",
+        "at",
+        "size_mm",
+        "attach",
+        "fill",
+        "fillOpacity",
+        "stroke",
+        "dash",
+        "headStart",
+        "headEnd",
+        "rotationDeg",
+        "over_data",
+        "repeat",
     }
     | _STYLE,
     "bracket": {"kind", "name", "between", "side", "gap_mm", "tick_mm", "over_data"} | _STYLE,
-    "connector": {"kind", "name", "from", "to", "route", "headEnd", "over_data"} | _STYLE,
+    "connector": {"kind", "name", "from", "to", "route", "bend", "headEnd", "over_data"} | _STYLE,
     "box": {"kind", "name", "fit", "padding_mm", "dash", "cornerRadius"} | _STYLE,
 }
 
@@ -746,12 +1174,17 @@ def solve(
     page: dict | None = None,
     known_items: dict | None = None,
     canvas_items: dict | None = None,
+    canvas_objects: list[dict] | None = None,
 ) -> dict:
     """场景描述 → 文档对象（局部 id = 元素名）+ 锚点记录。整批要么全解出、要么全拒（`ok` 为假时 `objects` 为空）。
-    `known_items`：同一批里**别处**（机理图的框 / 图元）已经落位的条目 `{名字: (x, y, w, h)}`，免费条目可以用 `item` 锚点贴上去；
+    `known_items`：同一批里**别处**（示意图框）已经落位的条目 `{名字: (x, y, w, h)}`，免费条目可以用 `item` 锚点贴上去；
     名字不许与本批免费条目重名。
     `canvas_items`：画布上**已落地**对象的可引用名 `{显示名 | 组名: (x, y, w, h) | AMBIGUOUS}`（`vectorgeom.canvas_name_table`）：
     `item` 锚点在本批里找不到名字时查它（同批优先；本批条目名可以与画布对象显示名相同，两个命名空间）。
+    `canvas_objects`：画布上已落地的对象本身，只给沿线排列（`repeat.along`）取线的真实走向。
+
+    带 `repeat` 的条目落成很多个对象：`member_of` = `{对象局部 id: 条目名}`，`repeats` = `{条目名: {"members", "box"}}`；
+    锚在条目名上 = 整批的外接框，锚在 `名字 k` 上 = 第 k 个。
 
     `panels`：子图 id → `{"panel": PanelObject, "draw_manifest": …, "requests": [...], "data_points": [...]}`
     （`requests` 与 `data_points` 一一对应，来自同一次 `export(..., data_points=requests)`）。
@@ -775,6 +1208,12 @@ def solve(
         }
     ctx.items.update({k: tuple(v) for k, v in (known_items or {}).items()})
     ctx.canvas_items = dict(canvas_items or {})
+    ctx.canvas_shapes = {
+        o["name"]: o for o in canvas_objects or [] if isinstance(o.get("name"), str)
+    }
+    ctx.page = page
+    member_of: dict[str, str] = {}
+    repeats: dict[str, dict] = {}
     ctx.batch_names = {
         n for it in items if isinstance(it, dict) and isinstance(n := it.get("name"), str)
     }
@@ -797,12 +1236,34 @@ def solve(
             if unknown:
                 raise SceneError("bad_item", name, "unknown_key")
             records: list[dict] | None = None
+            if it.get("repeat") is not None:
+                made, recs = _repeat(it, ctx, name, _curve if kind == "curve" else _shape)
+                for o in made:
+                    if o["id"] in seen or o["id"] in (known_items or {}):
+                        raise SceneError("duplicate_name", o["id"])
+                    seen.add(o["id"])
+                    ctx.items[o["id"]] = rotated_box(o)
+                    ctx.shapes[o["id"]] = o
+                    member_of[o["id"]] = name
+                    if name in ctx.resolved:
+                        ctx.resolved[o["id"]] = ctx.resolved[name]
+                boxes = [ctx.items[o["id"]] for o in made]
+                x0, y0 = min(b[0] for b in boxes), min(b[1] for b in boxes)
+                x1, y1 = max(b[0] + b[2] for b in boxes), max(b[1] + b[3] for b in boxes)
+                ctx.items[name] = (x0, y0, x1 - x0, y1 - y0)
+                repeats[name] = {"members": [o["id"] for o in made], "box": ctx.items[name]}
+                objects += made
+                anchors += recs
+                continue
             if kind == "arrow":
                 obj = _arrow(it, ctx, name)
             elif kind == "text":
+                it = _auto_place_at_endpoint(it, ctx, name, measure)
                 obj = _text(it, ctx, name, measure)
             elif kind == "shape":
                 obj = _shape(it, ctx, name)
+            elif kind == "curve":
+                obj = _curve(it, ctx, name)
             elif kind == "bracket":
                 obj, records = _bracket(it, ctx, name)
             elif kind == "connector":
@@ -815,6 +1276,7 @@ def solve(
                 raise SceneError("bad_item", name, "kind")
             # 同批登记旋转后的外接框：与后续批次（`canvas_name_table` 用 `rotated_box`）同一口径，锚在旋转形状边上不差一截
             ctx.items[name] = rotated_box(obj)
+            ctx.shapes[name] = obj
             objects.append(obj)
             if records is not None:
                 anchors += records
@@ -869,7 +1331,29 @@ def solve(
         "fits": fits,
         "statistical": statistical,
         "resolutions": ctx.resolved,
+        "member_of": member_of,
+        "repeats": repeats,
         "errors": [],
+    }
+
+
+def repeat_groups(solved: dict, checked: dict) -> dict[str, str]:
+    """`{批量重复的条目名: 它那个组的正式 id}`：锚在整批上的箭头 / 标签按组跟随。`checked` = `validate_new_objects` 的结果。"""
+    by = {o["id"]: o for o in checked["objects"]}
+    out = {}
+    for name, rep in (solved.get("repeats") or {}).items():
+        o = by.get(checked["id_map"].get(rep["members"][0])) or {}
+        if len(rep["members"]) > 1 and o.get("groupId"):
+            out[name] = o["groupId"]
+    return out
+
+
+def sole_repeats(solved: dict) -> dict[str, str]:
+    """`{批量重复的条目名: 唯一成员的局部 id}`（只生成一个时不成组）：锚在整批名字上的跟着这一个对象走。"""
+    return {
+        name: rep["members"][0]
+        for name, rep in (solved.get("repeats") or {}).items()
+        if len(rep["members"]) == 1
     }
 
 

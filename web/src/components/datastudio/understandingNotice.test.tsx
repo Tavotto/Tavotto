@@ -6,6 +6,7 @@ import { act } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { TooltipProvider } from '@/components/ui/Tooltip'
+import { useUiStore } from '@/store/uiStore'
 import { i18n } from '@/i18n'
 import { aiDataChoiceSet, aiDataFigurePropose, aiDataFilesAll, aiDataOverview, type AiDataOverview, type AiDataUnderstanding } from '@/lib/api'
 import { setCurrentProjectId } from '@/lib/session'
@@ -137,6 +138,7 @@ describe('「读懂数据」隐私说明只显示一次', () => {
     await settle()
     expect(note()).not.toBeNull()
     expect(window.localStorage.getItem(UNDERSTANDING_NOTICE_KEY)).toBeNull()
+    expect(useUiStore.getState().statusTone).toBe('error')
   })
 
   it('没起读懂数据（响应里没有 understanding / 状态是 off）：不显示', async () => {

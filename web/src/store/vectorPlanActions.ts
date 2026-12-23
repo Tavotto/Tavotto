@@ -25,7 +25,11 @@ import { useDocumentStore } from './documentStore'
 import { useSelectionStore } from './selectionStore'
 
 const POLL_MS = 1200
-const POLL_MAX_MS = 4 * 60 * 1000
+/**
+ * 绝对安全上限（防无限轮询，不是等待上限，与 `changePlanStore` 同一口径）：一条指令在后端可能量图 + 连问模型几次（改正写法、看图修正），
+ * 每次各有自己的时限；后端还在跑就一直等，只有它回终态才结束（M-05）
+ */
+const POLL_MAX_MS = 2 * 60 * 60 * 1000
 const POLL_ERRORS_MAX = 3
 /** 整版预览最多等多久（前后两份并行） */
 export const VECTOR_PREVIEW_TIMEOUT_MS = 45_000
@@ -476,7 +480,7 @@ function applyVector(snap: VectorSnapshot, result: VectorEditResult, ctx: Ctx, c
     d.objects = structuredClone(merged.objects)
     if (merged.layoutGroups) d.layoutGroups = structuredClone(merged.layoutGroups)
     else delete d.layoutGroups
-  })
+  }, { anchors: 'asWritten' })
   // 真的进了文档才算应用（只读 / 被接管的窗口里 commit 什么都不做）
   const now = useDocumentStore.getState().doc
   if (!sameJson(now.objects, merged.objects)) return 'failed'

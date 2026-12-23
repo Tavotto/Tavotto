@@ -20,15 +20,24 @@ import {
 import { ICON_SIZE } from '@/components/ui/Icon'
 import {
   newBlankDocument,
+  setOverrides,
+  upsertOverrides,
   openRecentEntry,
   setDocumentName,
 } from '@/store/actions'
 import { runUndoRedo } from '@/hooks/useKeyboard'
 import { PRODUCT_NAME } from '@/lib/brand'
-import { dragRegionProps, isDesktop, TRAFFIC_LIGHTS_INSET, WINDOW_CONTROLS_INSET, windowChrome } from '@/lib/desktop'
+import { dragRegionProps, isDesktop, TRAFFIC_LIGHTS_INSET, WINDOW_CONTROLS_INSET, revealExportedFile, windowChrome } from '@/lib/desktop'
 import { keyOf } from '@/lib/keymap'
 import { foreignProjectLabel } from '@/lib/projectLabel'
-import { currentProjectId } from '@/lib/session'
+import { apiUrlFor, currentProjectId } from '@/lib/session'
+import { focusLayoutPanel } from '@/store/workspace'
+import { ApiError, backendErrorMsg, engineRender, originCopyPageError, originAxesLayoutEdit, originGuideRotationResets, originSourceLayoutEdit, originSpatialLayoutEdit, originLayerCaptionEdits, originSolidTextEdits, originSectorLabelsEdit, originSectorSizeEdits, originLegendLayoutEdits, originLegendMetricEdit, originPositionEdits, originAxisStyleEdits, saveOriginCopy } from '@/lib/api'
+import { msg } from '@/i18n'
+import { useSelectionStore } from '@/store/selectionStore'
+import { showOriginPageReference } from '@/store/originPageReference'
+import { exactPanelRender, useExactPanelRender, useRenderStore } from '@/store/renderStore'
+import type { PanelObject } from '@/types/document'
 import { bindingForProject } from '@/lib/projectFile'
 import { useProjectStore } from '@/store/projectStore'
 import { useAssetStore } from '@/store/assetStore'
@@ -43,8 +52,10 @@ import { allEditable, pendingCount } from '@/lib/readinessText'
 import { scopeReadiness } from '@/lib/figureGroup'
 import {
   discardLocalCopy,
+  captureDocumentPreviewOwner,
   dismissDocNotice,
   isProjectConflictActive,
+  isProjectNoticeActive,
   recoverLocalCopy,
   saveNow,
   useDocumentStore,
@@ -54,14 +65,14 @@ import { KeepVersionButton, keepVersionFromMenu, useKeepVersionButtonShown } fro
 import { startRelocate } from '@/store/projectRelocate'
 import { useOnboardingStore } from '@/store/onboardingStore'
 import { checkNewerBuild } from '@/store/failureExit'
-import { feedbackAction } from '@/lib/canvasFileIntake'
+import { feedbackAction, importAndPlace, reportImageResult } from '@/lib/canvasFileIntake'
 import { useDiagSendStore } from '@/store/diagSendStore'
 import { exportPackage, openPackageWithRetry } from '@/store/packageActions'
 import { useUiStore } from '@/store/uiStore'
 import { useUpdateStore } from '@/store/updateStore'
 import { BrandMark } from './ui/BrandMark'
 import { Button } from './ui/Button'
-import { Menu, MenuItem, MenuLabel, MenuSeparator } from './ui/Menu'
+import { Menu, MenuItem, MenuLabel, MenuSeparator, MenuSub } from './ui/Menu'
 import { Popover } from './ui/Popover'
 import { TextInput } from './ui/Input'
 import { Tip } from './ui/Tooltip'
@@ -162,6 +173,179 @@ export function TopBar() {
       </header>
     </TopBarSqueezeContext.Provider>
   )
+}
+
+function SaveOriginCopyItem() {
+  const { t } = useTranslation('workspace')
+  const objects = useDocumentStore(s => s.doc.objects)
+  const ids = useSelectionStore(s => s.ids)
+  const editingId = useUiStore(s => s.elementPanelId)
+  const [busy, setBusy] = useState(false)
+  const candidates = objects.filter((o): o is PanelObject =>
+    o.type === 'panel' && !!o.originProject &&
+    (editingId ? o.id === editingId : !ids.length || ids.includes(o.id)))
+  const panel = candidates.length === 1 && (editingId || ids.length <= 1) ? candidates[0] : null
+  const exact = useExactPanelRender(panel)
+  const canvases = useDocumentStore(s => s.canvases)
+  const canvasId = useDocumentStore(s => s.activeCanvasId)
+  const siblings = useMemo(() => {
+    if (!panel?.originProject?.page) return []
+    const source = panel.originProject.sha256
+    return canvases.flatMap(c => (c.id === canvasId ? objects : c.objects).filter((o): o is PanelObject =>
+      o.type === 'panel' && (c.id !== canvasId || o.id !== panel.id) &&
+      o.originProject?.sha256 === source && !!o.originProject.page))
+  }, [panel, canvases, canvasId, objects])
+  if (!panel) return null
+  const saveDisabledReason = busy ? t('topbar.saveSaving')
+    : !exact?.chartRevision ? t('topbar.originEditedPreviewLoading') : undefined
+  const save = async (all = false) => {
+    const pj = currentProjectId()
+    if (!exact?.chartRevision || !pj || busy) return
+    const documentId = useDocumentStore.getState().documentId
+    setBusy(true)
+    try {
+      const otherPages: { panel: PanelObject; revision: string }[] = []
+      if (all) {
+        const snapshot = useDocumentStore.getState()
+        for (const sibling of siblings) {
+          if (currentProjectId() !== pj) return
+          let revision = exactPanelRender(useRenderStore.getState(), sibling)?.chartRevision
+          if (!revision) {
+            if (!sibling.chart) throw new ApiError('', 409, { code: 'origin_copy_page_unready', params: { page: sibling.originProject!.page } })
+            const frame = await engineRender(sibling.fileId, sibling.overrides, {
+              chart: sibling.chart, chart_source: sibling.chartSource, render_profile: sibling.chartFrame?.renderProfile,
+            })
+            if (!frame.chart_revision || !frame.manifest)
+              throw new ApiError('', 409, { code: 'origin_copy_page_unready', params: { page: sibling.originProject!.page } })
+            revision = frame.chart_revision
+          }
+          otherPages.push({ panel: sibling, revision })
+        }
+        if (currentProjectId() !== pj) return
+        const current = useDocumentStore.getState()
+        if (current.documentId !== snapshot.documentId || current.doc.objects !== objects || current.canvases !== canvases)
+          throw new ApiError('', 409, { code: 'origin_copy_document_changed' })
+      }
+      const result = await saveOriginCopy(panel, exact.chartRevision, pj, all ? otherPages : undefined)
+      if (currentProjectId() !== pj) return
+      const retained = Object.entries(result.sibling_previews ?? {})
+        .filter(([, status]) => status === 'retained' || status === 'updated_with_secondary')
+        .map(([name]) => name)
+      let subline = result.preview === 'retained' ? msg('topbar.originPreviewRetained', undefined, 'workspace')
+        : result.preview === 'updated_with_secondary' ? msg('topbar.originDarkPreviewRetained', undefined, 'workspace') : undefined
+      if (retained.length) {
+        if (subline && panel.originProject?.page) retained.unshift(panel.originProject.page)
+        subline = msg('topbar.originSiblingPreviewsRetained', { pages: retained.join(', ') }, 'workspace')
+      }
+      const saved = result.widened_columns?.length
+        ? msg('topbar.originCopySavedWithDouble', { file: result.file, columns: result.widened_columns.join(', ') }, 'workspace')
+        : msg('topbar.originCopySaved', { file: result.file }, 'workspace')
+      useUiStore.getState().setStatus(saved, 'done', {
+        subline,
+        action: { label: msg('topbar.openOriginCopy', undefined, 'workspace'), run: async () => {
+          if (currentProjectId() !== pj || await revealExportedFile(result.export_dir, result.file)) return
+          const link = document.createElement('a')
+          link.href = apiUrlFor('/exports/' + encodeURIComponent(result.file), pj)
+          link.download = result.file
+          link.click()
+        } },
+      })
+    } catch (err) {
+      if (currentProjectId() !== pj) return
+      const failed = all ? originCopyPageError(err, [panel, ...siblings]) : null
+      // The backend's own wording (often English) goes to 「复制详情」, not into the sentence.
+      const detailOf = (e: unknown) => {
+        const detail = e instanceof ApiError ? (e.body?.params as { detail?: unknown } | undefined)?.detail : undefined
+        return typeof detail === 'string' ? detail : undefined
+      }
+      if (all && !failed) {
+        useUiStore.getState().setStatus(backendErrorMsg(err), 'error', { action: feedbackAction(), copyDetail: detailOf(err) })
+        return
+      }
+      const owner = failed?.panel ?? panel
+      const cause = failed?.cause ?? err
+      const refreshed = originSourceLayoutEdit(cause, owner.fileId, owner.chart)
+      const metricChart = originLegendMetricEdit(cause, owner.chart)
+      const spatial = originSpatialLayoutEdit(cause, owner.chart)
+      const sectorLabels = originSectorLabelsEdit(cause, owner.chart)
+      const sectorSizes = originSectorSizeEdits(cause)
+      const chart = refreshed?.chart ?? spatial?.chart ?? metricChart ?? sectorLabels ?? originAxesLayoutEdit(cause, owner.chart)
+      const legend = originLegendLayoutEdits(cause)
+      const captions = originLayerCaptionEdits(cause, owner.chart)
+      const solid = originSolidTextEdits(cause)
+      const patches = refreshed?.patches ?? spatial?.patches ?? solid ?? captions ?? legend ?? sectorSizes ?? originAxisStyleEdits(cause, owner.chart) ?? originPositionEdits(cause)
+      const symbols = cause instanceof ApiError && cause.body.code === 'origin_copy_symbol_layout'
+      const label = msg(refreshed?.resetAnnotations ? 'topbar.previewOriginAnnotations'
+        : cause instanceof ApiError && cause.body.code === 'origin_copy_column_styles' ? 'topbar.previewOriginColumns'
+        : solid ? 'topbar.previewOriginSolidText' : refreshed && cause instanceof ApiError && cause.body.code === 'origin_copy_drawing_layout' ? 'topbar.previewOriginDrawings' : (sectorLabels || sectorSizes) ? 'topbar.previewOriginSectorLabels' : captions ? 'topbar.previewOriginCaptions' : (legend || metricChart) ? 'topbar.previewOriginLegend' : symbols ? 'topbar.previewOriginSymbols' : 'topbar.previewOriginAxes', undefined, 'workspace')
+      useUiStore.getState().setStatus(backendErrorMsg(err), 'error', {
+        copyDetail: detailOf(cause) ?? detailOf(err),
+        action: chart || patches ? { label, run: () => {
+          const store = useDocumentStore.getState()
+          if (currentProjectId() !== pj || store.documentId !== documentId) return
+          if (failed && owner !== panel) {
+            const present = store.doc.objects.includes(owner) || store.canvases.some(
+              c => c.id !== store.activeCanvasId && c.objects.includes(owner))
+            if (!present || !focusLayoutPanel(owner.id)) return
+          }
+          if (!useDocumentStore.getState().doc.objects.includes(owner)) return
+          if (patches && !chart) {
+            setOverrides(owner.id, label, patches)
+            return
+          }
+          store.commit(label, d => {
+            const target = d.objects.find(o => o.id === owner.id)
+            if (target?.type === 'panel' && chart) {
+              const angles = originGuideRotationResets(cause, owner.chart, chart, owner.overrides)
+              if (angles.size) target.overrides = target.overrides.filter(p => p.prop !== 'rotation' || !angles.has(p.gid))
+              target.chart = chart
+              if (refreshed) target.chartSource = refreshed.source
+              if (refreshed?.resetAnnotations) {
+                const reset = refreshed.resetAnnotations
+                target.overrides = target.overrides.filter(p => !reset.has(p.gid))
+              }
+              if (refreshed?.resetLegendAnchors) {
+                const reset = refreshed.resetLegendAnchors
+                target.overrides = target.overrides.filter(p => p.prop !== 'loc_frac' || !reset.has(p.gid))
+              }
+              if (patches) upsertOverrides(target, patches)
+            }
+          })
+        } } : feedbackAction(),
+      })
+    } finally {
+      setBusy(false)
+    }
+  }
+  return <>
+    <MenuItem data-compare-origin-page onSelect={() => {
+      const owner = captureDocumentPreviewOwner()
+      if (owner.still() && panel.originProject) showOriginPageReference({
+        kind: 'comparison', panelId: panel.id, source: panel.originProject, owner,
+      })
+    }}>{t('topbar.compareOriginPage')}</MenuItem>
+    {siblings.length > 0 && <MenuItem data-save-origin-pages disabled={!exact?.chartRevision || busy} reason={saveDisabledReason} onSelect={() => void save(true)}>
+      {t('topbar.saveOriginPages', { total: new Set([panel, ...siblings].map(p => p.originProject!.page)).size })}
+    </MenuItem>}
+    <MenuItem data-save-origin-copy disabled={!exact?.chartRevision || busy} reason={saveDisabledReason} onSelect={() => void save()}>
+      {panel.originProject?.page ? t('topbar.saveOriginPageCopy', { page: panel.originProject.page }) : t('topbar.saveOriginCopy')}
+    </MenuItem>
+  </>
+}
+
+function openOriginGraph() {
+  const input = document.createElement('input')
+  input.type = 'file'
+  input.accept = '.opju'
+  const project = currentProjectId()
+  const canvasId = useDocumentStore.getState().activeCanvasId
+  input.onchange = async () => {
+    const file = input.files?.[0]
+    if (file && currentProjectId() === project && useDocumentStore.getState().activeCanvasId === canvasId) {
+      reportImageResult(await importAndPlace([file], { canvasId }))
+    }
+  }
+  input.click()
 }
 
 /**
@@ -324,7 +508,7 @@ function useDocIssue(): DocIssue | null {
   // 恢复问题与保存进度是两根轴：`saved → clean` 清不掉它，只有恢复成功 / 用户选了出口才清
   const restore = useDocumentStore((s) => s.restoreIssue !== null)
   const metaIssue = useDocumentStore((s) => s.restoreMetaIssue?.docId === s.documentId)
-  const projectWriteFailed = useDocumentStore((s) => s.projectWriteFailedDoc === s.documentId)
+  const projectWriteFailed = useDocumentStore((s) => isProjectNoticeActive(s, s.projectWriteFailedDoc))
   // 项目文件夹被改名 / 挪走：本机那份存着，但项目里写不进去——排在「保存失败」前，因为它的出口是重新选文件夹，不是重试
   const folderMissing = useDocumentStore((s) => s.projectFolderMissingFor !== null && s.projectFolderMissingFor === currentProjectId())
   if (saveState === 'conflict') return 'conflict'
@@ -363,7 +547,7 @@ export function SaveStateLabel() {
     (s) => s.doc.objects.length > 0 || s.doc.guides.length > 0 || s.canvases.length > 1,
   )
   // 自动保存写不进项目（文件夹只读）：本机那份存好了，落定那句换成一句灰字说清楚（ADR 0211 第二期 PR 2）
-  const writeFailedReadOnly = useDocumentStore((s) => s.projectReadOnlyDoc === s.documentId)
+  const writeFailedReadOnly = useDocumentStore((s) => isProjectNoticeActive(s, s.projectReadOnlyDoc))
   // 整个项目文件夹本来就不可写（后端开着「自动保存写进项目」时才这么说；关着时界面照旧）
   const folderReadOnly = useProjectStore(
     (s) => !!s.project?.open && s.project.autosave_into_project === true && s.project.writable === false,
@@ -372,12 +556,13 @@ export function SaveStateLabel() {
   const bound = useActiveProjectFile()
   // 自动保存写进项目时撞上外部修改、还没裁决：胶囊说「别处有改动」，点它 = ⌘S（进冲突岔口），不弹窗打断编辑
   const projectConflict = useDocumentStore(isProjectConflictActive)
+  const projectRecovery = useDocumentStore((s) => s.projectConflict?.recovery)
   const projectOpen = useProjectStore((s) => !!s.project?.open) && currentProjectId() !== null
   // 「始终保存」（ADR 0211 第二期 PR 3）：开着项目、后端开着「自动保存写进项目」时，保存状态里不再有「未存进项目」，⌘S 是起名字。
   // 只有后端把开关关了（应急回退）才保留改造前的几句
   const alwaysSaved = useProjectStore((s) => s.project?.autosave_into_project === true)
   const legacySaveUi = projectOpen && !alwaysSaved
-  const projectWriteFailed = useDocumentStore((s) => s.projectWriteFailedDoc === s.documentId)
+  const projectWriteFailed = useDocumentStore((s) => isProjectNoticeActive(s, s.projectWriteFailedDoc))
   const issue = useDocIssue()
   const restoreKind = useDocumentStore((s) => s.restoreIssue?.kind ?? null)
   const localPending = saveState === 'dirty' || saveState === 'saving'
@@ -442,6 +627,7 @@ export function SaveStateLabel() {
   )
 
   if (!issue && projectConflict) {
+    const explanation = projectRecovery ? t('backend.document_recovery_required', { ns: 'errors' }) : title
     return (
       <span data-save-state data-save-destination="project" data-save-shown="conflict" className="flex min-w-0 shrink items-center">
         <button
@@ -449,7 +635,7 @@ export function SaveStateLabel() {
           data-doc-status-pill="project_conflict"
           data-tone="warn"
           aria-label={t('topbar.issueAria', { status: t('topbar.saveConflict') })}
-          title={`${t('topbar.saveConflict')} · ${title}`}
+          title={`${t('topbar.saveConflict')} · ${explanation}`}
           onClick={() => void runStatusSave()}
           className={cn(
             'inline-flex h-6 min-w-0 shrink items-center gap-1 rounded-full px-2 text-xs font-medium outline-none',
@@ -698,6 +884,7 @@ function IssuePill({
 function IssueBody({ issue, close }: { issue: DocIssue; close: () => void }) {
   const { t } = useTranslation('workspace')
   const notice = useDocumentStore((s) => s.docNotice)
+  const [reviewError, setReviewError] = useState<'changed' | 'unavailable' | null>(null)
   const saveIssue = useDocumentStore((s) => s.saveIssue)
   const lastDoc = useProjectStore((s) => s.lastDocumentIssue)
   const restoreIssue = useDocumentStore((s) => s.restoreIssue)
@@ -719,7 +906,9 @@ function IssueBody({ issue, close }: { issue: DocIssue; close: () => void }) {
     return (
       <>
         {head(
-          t(saveIssue?.kind === 'stale' ? 'docBanner.conflictStale' : 'docBanner.conflictExternal'),
+          saveIssue?.kind === 'recovery'
+            ? t('backend.document_recovery_required', { ns: 'errors' })
+            : t(saveIssue?.kind === 'stale' ? 'docBanner.conflictStale' : 'docBanner.conflictExternal'),
           hasDiskSummary(saveIssue?.disk) ? <ConflictDetail disk={saveIssue?.disk} /> : undefined,
         )}
         {row(<ConflictActions onAction={close} />)}
@@ -754,6 +943,10 @@ function IssueBody({ issue, close }: { issue: DocIssue; close: () => void }) {
   if (issue === 'restore_meta') return <RestoreMetaBody close={close} />
   if (issue === 'recovery' && notice?.kind === 'recovery') {
     const s = notice.summary
+    const review = (choose: typeof recoverLocalCopy) => () => {
+      if (choose(notice)) close()
+      else setReviewError(useDocumentStore.getState().docNotice === notice ? 'unavailable' : 'changed')
+    }
     return (
       <>
         {head(
@@ -766,12 +959,17 @@ function IssueBody({ issue, close }: { issue: DocIssue; close: () => void }) {
             time: formatTime(s.savedAt),
           }),
         )}
+        {reviewError && (
+          <p className="type-reading text-ink" role="alert" data-recovery-review={reviewError}>
+            {reviewError === 'changed' ? t('docBanner.recoveryChanged') : t('docBanner.recoveryUnavailable')}
+          </p>
+        )}
         {row(
           <>
-            <Button variant="primary" size="sm" data-recovery-action="recover" onClick={done(recoverLocalCopy)}>
+            <Button variant="primary" size="sm" data-recovery-action="recover" onClick={review(recoverLocalCopy)}>
               {t('docBanner.recover')}
             </Button>
-            <Button size="sm" data-recovery-action="keep-main" onClick={done(discardLocalCopy)}>
+            <Button size="sm" data-recovery-action="keep-main" onClick={review(discardLocalCopy)}>
               {t('docBanner.keepMain')}
             </Button>
           </>,
@@ -841,6 +1039,10 @@ export function DocumentMenu() {
   const documentId = useDocumentStore((s) => s.documentId)
   const recentDocs = useDocumentStore((s) => s.recentDocs)
   const hasMultipleCanvases = useDocumentStore((s) => s.canvases.length > 1)
+  const hasOriginProject = useDocumentStore((s) => s.canvases.some(canvas => {
+    const objects = canvas.id === s.activeCanvasId ? s.doc.objects : canvas.objects
+    return objects.some(o => o.type === 'panel' && !!o.originProject)
+  }))
   const projectFile = useActiveProjectFile()
   // 「始终保存」时文档名旁没有「项目里那份落后」的空心环（ADR 0211 第二期 PR 3）；只有应急回退才保留
   const alwaysSavedUi = useProjectStore((s) => !!s.project?.open && s.project.autosave_into_project === true)
@@ -949,9 +1151,18 @@ export function DocumentMenu() {
       >
         {t('topbar.saveDocumentAs')}
       </MenuItem>
-      <MenuItem onSelect={() => useUiStore.getState().setLayoutOpen(true, 'load')}>
+      <MenuItem data-open-document onSelect={() => useUiStore.getState().setLayoutOpen(true, 'load')}>
         {t('topbar.openDocument')}
       </MenuItem>
+      <MenuSub label={t('topbar.originIntegration')} width={264} data-origin-menu>
+        <MenuItem onSelect={openOriginGraph}>{t('topbar.openOriginGraph')}</MenuItem>
+        <SaveOriginCopyItem />
+        {hasOriginProject && (
+          <MenuItem data-export-origin-package onSelect={() => void exportPackage('origin-project')}>
+            {t('topbar.exportOriginPackage')}
+          </MenuItem>
+        )}
+      </MenuSub>
       <MenuItem onSelect={() => void exportPackage()}>{t('topbar.exportPackage')}</MenuItem>
       {hasMultipleCanvases && (
         <>
@@ -969,6 +1180,7 @@ export function DocumentMenu() {
         recent.map((r) => (
           <MenuItem
             key={r.id}
+            data-recent-document={r.id}
             onSelect={() => void openRecentEntry(r)}
             shortcut={formatTime(r.savedAt)}
           >

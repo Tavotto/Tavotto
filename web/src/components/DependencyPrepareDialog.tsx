@@ -9,6 +9,7 @@ import { Dialog } from './ui/Dialog'
 import { FieldGroup } from './ui/FormSection'
 import { Notice } from './ui/Notice'
 import { Radio } from './ui/Radio'
+import { IconSlot } from './ui/Icon'
 import { userEnvironmentName } from '@/lib/userEnvironmentText'
 import type { DependencyPreparationOffer, PrivatePythonOffer } from '@/lib/api'
 import { PRODUCT_NAME } from '@/lib/brand'
@@ -174,13 +175,14 @@ export function DependencyPrepareDialog() {
               )}
               data-user-env={env.source}
             >
-              <Radio
-                name="dependency-target"
-                className="mt-0.5"
-                checked={selected}
-                disabled={busy || running}
-                onChange={() => setChoice(value)}
-              />
+              <IconSlot>
+                <Radio
+                  name="dependency-target"
+                  checked={selected}
+                  disabled={busy || running}
+                  onChange={() => setChoice(value)}
+                />
+              </IconSlot>
               <span className="min-w-0 flex-1">
                 <span className="block text-ink first-letter:uppercase">
                   {userEnvironmentName(env)}
@@ -206,13 +208,14 @@ export function DependencyPrepareDialog() {
               data-user-env={env.source}
               data-user-env-unchecked
             >
-              <Radio
-                name="dependency-target"
-                className="mt-0.5"
-                checked={selected}
-                disabled={busy || running}
-                onChange={() => setChoice(value)}
-              />
+              <IconSlot className="text-sm">
+                <Radio
+                  name="dependency-target"
+                  checked={selected}
+                  disabled={busy || running}
+                  onChange={() => setChoice(value)}
+                />
+              </IconSlot>
               <span className="min-w-0 flex-1">
                 <span className="block text-sm text-ink first-letter:uppercase">
                   {userEnvironmentName(env)}
@@ -237,13 +240,14 @@ export function DependencyPrepareDialog() {
               )}
               data-dependency-option={kind}
             >
-              <Radio
-                name="dependency-target"
-                className="mt-0.5"
-                checked={selected}
-                disabled={busy || running || opt.available === false}
-                onChange={() => setChoice(kind)}
-              />
+              <IconSlot>
+                <Radio
+                  name="dependency-target"
+                  checked={selected}
+                  disabled={busy || running || opt.available === false}
+                  onChange={() => setChoice(kind)}
+                />
+              </IconSlot>
               <span className="min-w-0 flex-1">
                 <span className="block text-ink">{en(TARGET_LABEL[kind], { product: PRODUCT_NAME })}</span>
                 <span className="mt-0.5 block text-sm text-ink-3">

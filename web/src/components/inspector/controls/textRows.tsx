@@ -29,7 +29,7 @@ import { cjkFontShortName } from './fontShortName'
  */
 
 const tb = (key: string) => translate(`textBar.${key}`, { ns: 'inspector' })
-const tc = (key: string) => translate(`textControls.${key}`, { ns: 'inspector' })
+const tc = (key: string, values?: Record<string, unknown>) => translate(`textControls.${key}`, { ns: 'inspector', ...values })
 
 /**
  * 修改状态：`true` / `'all'` = 这个值来自你的修改；`'some'` = 多选里只有一部分改过（部分修改）；
@@ -233,8 +233,9 @@ export function FontMissingTag() {
   return <span className="ml-1 font-sans text-ink-3">{tc('fontMissingTag')}</span>
 }
 
-export function FontMissingHint({ className }: { className?: string } = {}) {
-  return <p className={cn('pl-1 text-xs leading-relaxed text-warn-content', className)}>{tc('fontMissingHint')}</p>
+/** `drawn` = 图上真正用的那个字体；知道就说出名字 */
+export function FontMissingHint({ className, drawn }: { className?: string; drawn?: string } = {}) {
+  return <p className={cn('pl-1 text-xs leading-relaxed text-warn-content', className)}>{drawn ? tc('fontMissingDrawn', { face: drawn }) : tc('fontMissingHint')}</p>
 }
 
 export type FontFallbackCell = {
@@ -278,6 +279,7 @@ function FontFamilyRowView({
   optionFaces,
   mixed,
   unavailable = [],
+  drawnFace,
   fallback,
   anchor,
   onResetBoth,
@@ -311,6 +313,8 @@ function FontFamilyRowView({
    * 用户于是知道图上那行字实际是别的字体画的。
    */
   unavailable?: readonly string[]
+  /** 图上真正用的字体（引擎的 `element.face`）；只在上面那条 warning 里说 */
+  drawnFace?: string
   /**
    * 中文字体（回退）那一格。有它就在英文那一格右边并排放一格窄的（一行两格）；
    * 没有就只有英文一格、占满整格。数据而不是节点：memo 要按数据比较
@@ -425,7 +429,7 @@ function FontFamilyRowView({
         {cjkCell}
       </Row>
       {!mixed && missing.has(value) && (
-        <FontMissingHint className={labelWidth === 'grid' ? INSPECTOR_CONTROL_X : undefined} />
+        <FontMissingHint drawn={drawnFace} className={labelWidth === 'grid' ? INSPECTOR_CONTROL_X : undefined} />
       )}
       {fallback?.missing && !cjkMixed && (
         <FontMissingHint className={labelWidth === 'grid' ? INSPECTOR_CONTROL_X : undefined} />
@@ -478,6 +482,7 @@ const FontFamilyRowMemo = memo(
     a.labelText === b.labelText &&
     a.anchor === b.anchor &&
     a.mixed === b.mixed &&
+    a.drawnFace === b.drawnFace &&
     a.overridden === b.overridden &&
     a.labelWidth === b.labelWidth &&
     a.lang === b.lang &&
@@ -526,6 +531,7 @@ export function FontSizeRow({
   suffix = 'pt',
   mixed,
   onChange,
+  onSubmitValue,
   onScrubStart,
   onScrubEnd,
   labelWidth,
@@ -540,6 +546,7 @@ export function FontSizeRow({
   suffix?: string
   mixed?: boolean
   onChange: (v: number) => void
+  onSubmitValue?: (v: number) => void
   onScrubStart?: () => void
   onScrubEnd?: () => void
   labelWidth?: RowLabelWidth
@@ -560,6 +567,7 @@ export function FontSizeRow({
       <NumberField
         half={labelWidth === 'grid'}
         dataProp="fontsize"
+        commitOnIdle
         ariaLabel={label}
         value={value}
         mixed={mixed}
@@ -569,6 +577,7 @@ export function FontSizeRow({
         precision={PT_DECIMALS}
         unit={suffix}
         onChange={onChange}
+        onSubmitValue={onSubmitValue}
         onScrubStart={onScrubStart}
         onScrubEnd={onScrubEnd}
       />

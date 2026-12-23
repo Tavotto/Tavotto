@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { ICON_SIZE } from '@/components/ui/Icon'
+import { ICON_SIZE, IconSlot } from '@/components/ui/Icon'
 import { Spinner } from '@/components/ui/Spinner'
 import { Badge } from './ui/Badge'
 import { Checkbox } from './ui/Checkbox'
@@ -173,12 +173,13 @@ export function NativeConfirmDialog() {
           </dl>
 
           <label className="flex items-start gap-2 text-ink-2">
-            <Checkbox
-              checked={remember}
-              disabled={busy}
-              onChange={(e) => setRemember(e.target.checked)}
-              className="mt-0.5"
-            />
+            <IconSlot>
+              <Checkbox
+                checked={remember}
+                disabled={busy}
+                onChange={(e) => setRemember(e.target.checked)}
+              />
+            </IconSlot>
             <span className="min-w-0 flex-1">{nr('remember')}</span>
           </label>
 

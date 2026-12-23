@@ -1401,8 +1401,8 @@ def owned_worker_logs(
 ) -> list[tuple[float, Path]]:
     """**当前项目**名下的 `worker.log`，最近的在前：`[(mtime, 路径), …]`。
 
-    目录名是 `pool._cache_slug` 拼出来的 `<项目哈希>-<脚本名>`（一次性重放是
-    `_replay-<nonce>-<项目哈希>-<脚本名>`），只取哈希等于 `pool.cache_digest(project_dir)` 的那些。
+    目录名是 `pool._cache_slug` 拼出来的 `<项目哈希>-<脚本标识>`（一次性重放是
+    `_replay-<nonce>-<项目哈希>-<脚本标识>`），只取哈希等于 `pool.cache_digest(project_dir)` 的那些。
     **没打开项目就一份都没有**。`worker_log_tails`（出门版）与发送包的 `detail-*-log.txt`（原文尾巴）共用
     这一个「谁属于当前项目」的判据（评审 #443 P1：别的项目的脚本名与报错不该跟着出门）。"""
     if not project_dir:
@@ -1442,8 +1442,8 @@ def worker_log_tails(
 ) -> list[dict]:
     """**当前项目**最近几份 `worker.log` 尾巴里的证据行（未脱敏——调用方经 `_redact_obj`）。
 
-    只读、不起任何子进程。目录名是 `pool._cache_slug` 拼出来的 `<项目哈希>-<脚本名>`
-    （一次性重放是 `_replay-<nonce>-<项目哈希>-<脚本名>`），只取哈希等于
+    只读、不起任何子进程。目录名是 `pool._cache_slug` 拼出来的 `<项目哈希>-<脚本标识>`
+    （一次性重放是 `_replay-<nonce>-<项目哈希>-<脚本标识>`），只取哈希等于
     `pool.cache_digest(project_dir)` 的那些：诊断包是「当前打开的这个项目」的，
     别的项目的脚本名与报错一个字都不该跟着出门（评审 #443 P1）。**没打开项目就
     一份都不带**——没有项目就没有「属于谁」这个判据，宁可少给。
@@ -1626,8 +1626,14 @@ def _render_pool_summary() -> dict:
         return {"error": type(exc).__name__}
 
 
-def build_report(project: dict | None = None, port: int | None = None) -> dict:
-    """结构化诊断报告（已脱敏）。project 由 app 层传入，避免这里反向依赖。"""
+def build_report(
+    project: dict | None = None, port: int | None = None, *, probe_ai: bool = True
+) -> dict:
+    """结构化诊断报告（已脱敏）。project 由 app 层传入，避免这里反向依赖。
+
+    `probe_ai=False`（宿主插件）：不起编码 Agent 的 CLI 探测——那些第三方命令联不联网不归我们管；
+    `ai` 段留空、`ai_probe` 记 `skipped`。
+    """
     from .. import __version__
 
     worker_python, worker_error = None, None
@@ -1644,7 +1650,7 @@ def build_report(project: dict | None = None, port: int | None = None) -> dict:
         else None
     )
     roots = project_roots(project)
-    caps, ai_probe = _fresh_ai_capabilities()
+    caps, ai_probe = _fresh_ai_capabilities() if probe_ai else ({}, "skipped")
     lines = _export_log_lines(roots)
     errors = recent_errors(lines)
 

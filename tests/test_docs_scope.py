@@ -70,6 +70,25 @@ class TestDecide:
     def test_unreleased_alone_is_not_docs_only(self):
         assert DS.decide([f"{RN}UNRELEASED.md"])["docs_only"] is False
 
+    @pytest.mark.parametrize(
+        "path",
+        [
+            f"{RN}v1.0.4.md",
+            f"{RN}v1.0.4.zh-CN.md",
+            f"{RN}v1.0.4.summary.md",
+            f"{RN}v1.0.4/items/some-topic.md",
+            f"{RN}v1.1.0.md",
+            f"{RN}v2.0.0/items/x.md",
+        ],
+    )
+    def test_generated_release_notes_are_not_docs_only(self, path):
+        """1.0.4 起来源与生成物有一致性测试，不能走快车道把它跳过。"""
+        assert DS.decide([path])["docs_only"] is False
+
+    @pytest.mark.parametrize("path", [f"{RN}v1.0.3.md", f"{RN}v1.0.3.zh-CN.md", f"{RN}v0.21.3.md"])
+    def test_hand_written_release_notes_stay_docs_only(self, path):
+        assert DS.decide([path])["docs_only"] is True
+
     def test_unreleased_fragment_alone_is_not_docs_only(self):
         assert DS.decide([f"{RN}unreleased/some-topic.md"])["docs_only"] is False
 

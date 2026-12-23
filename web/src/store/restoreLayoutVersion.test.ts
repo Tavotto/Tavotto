@@ -9,7 +9,7 @@ import { literal } from '@/i18n'
 import { setCurrentProjectId } from '@/lib/session'
 import { emptyProject } from '@/types/document'
 import type { FigureDocument, PanelObject, ProjectDocument, TextObject } from '@/types/document'
-import { projectFileSnapshot, setProjectFile, useDocumentStore, saveNowWithResult, setWindowHold } from './documentStore'
+import { projectFileSnapshot, setProjectFile, useDocumentStore, saveNowWithResult, setWindowHold, readAutosaveDoc, suspendAutosaveFor } from './documentStore'
 import { fetchAutosave } from '@/lib/api'
 import { openRecentDocument, restoreLayoutVersion } from './actions'
 import { fullCanvasNode, OPTIONAL_FIELDS } from '@/test/fullCanvasNode'
@@ -61,27 +61,38 @@ const projectVersion = (schema: 3 | 4, extra?: (pd: ProjectDocument) => void): P
   return pd
 }
 
+let stored: ProjectDocument
+
 beforeEach(async () => {
   localStorage.clear()
   setCurrentProjectId(null)
-  await s().switchDocument(twoCanvasProject(), 'd_restore')
+  // 每条用例都从一次成功读档开始。旧夹具在首次保存之后才接入磁盘，
+  // 其它用例只能碰巧沿用它留下的版本号，单独运行就会失败。
+  stored = twoCanvasProject()
+  let revision = 1
+  vi.stubGlobal('fetch', vi.fn(async (url: string, opts?: RequestInit) => {
+    const request = new URL(String(url), 'http://localhost')
+    if (request.pathname !== '/api/autosave/d_restore') return new Response('{}', { status: 404 })
+    if (opts?.method === 'PUT') {
+      if (request.searchParams.get('base_revision') !== String(revision)) {
+        return Response.json({ code: 'external_change', revision: String(revision) }, { status: 409 })
+      }
+      stored = JSON.parse(opts.body as string)
+      revision++
+      return Response.json({ ok: true, revision: String(revision) })
+    }
+    return Response.json(stored, { headers: { 'X-Tavotto-Revision': String(revision) } })
+  }))
+  suspendAutosaveFor(s().documentId)
+  const opened = await readAutosaveDoc('d_restore')
+  expect(opened.doc).toEqual(stored)
+  await s().switchDocument(opened.doc!, 'd_restore')
+  expect((await saveNowWithResult()).wrote).toBe(true)
 })
-
 afterEach(() => { setWindowHold(null); setCurrentProjectId(null); vi.unstubAllGlobals() })
 
 describe('restoreLayoutVersion：schema 分派', () => {
   it('整份项目还原为空画布后，同一槽位重开仍然是空画布', async () => {
-    await saveNowWithResult()
-    let stored = s().buildProject()
-    vi.stubGlobal('fetch', vi.fn(async (url: string, opts?: RequestInit) => {
-      if (String(url).includes('/api/autosave/d_restore')) {
-        if (opts?.method === 'PUT') stored = JSON.parse(opts.body as string)
-        return new Response(JSON.stringify(opts?.method === 'PUT' ? { ok: true } : stored), {
-          status: 200, headers: { 'Content-Type': 'application/json' },
-        })
-      }
-      return new Response('{}', { status: 200 })
-    }))
     const empty = emptyProject()
     expect(await restoreLayoutVersion(literal('恢复空画布'), empty)).toBe(true)
     expect(s().documentId).toBe('d_restore')

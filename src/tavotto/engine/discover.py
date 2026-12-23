@@ -1332,12 +1332,16 @@ def iter_scripts(figures_dir: Path) -> list[Path]:
 FOREIGN_SUFFIXES = (".R", ".r", ".m")
 
 
-def iter_foreign_scripts(figures_dir: Path) -> list[Path]:
+def iter_foreign_scripts(
+    figures_dir: Path, *, budget: scanbudget.Budget | None = None
+) -> list[Path]:
     """项目内 `.R` / `.r` / `.m` 文件（语言还没判：内容复核归 `sourcelang.detect`）。
 
     walk 规则就是 `_iter_py` 那一个实现（PRUNE_DIRS / MAX_DEPTH / 隐藏项），只是后缀换了；
     这些文件**不是** `iter_scripts` / `iter_all_scripts` 的成员——不进静态起草、注册表、运行环境探测。"""
-    return _iter_py(Path(figures_dir), include_infrastructure=True, suffixes=FOREIGN_SUFFIXES)
+    return _iter_py(
+        Path(figures_dir), include_infrastructure=True, budget=budget, suffixes=FOREIGN_SUFFIXES
+    )
 
 
 #: Jupyter 笔记本后缀（区分大小写；↔ `notebookscript.SUFFIX`）
@@ -1715,6 +1719,7 @@ def write_config(
     cfg: dict,
     *,
     static_discovery: bool = False,
+    create_only: bool = False,
     on_written: Callable[[str], None] | None = None,
 ) -> Path:
     """注册表落盘 —— 走 `engine/atomicio`（ADR 0023 的唯一写入实现）。
@@ -1733,15 +1738,21 @@ def write_config(
     fsync 文件 → replace → fsync 目录 → 失败清理）收成一份，顺带让写失败带上
     结构化 `code`，不再是一个裸 OSError。
 
+    首次起草用 `create_only`。在项目锁内认新、旧两个名字，发布时再由文件系统
+    保证不能覆盖先到的同名文件。输掉竞争抛 FileExistsError，不登记任何静态来源。
     `on_written` 只在原子写成功后接收本次字节的修订号，不把随后外部替换的文件
     误认成本次写入。返回值仍是路径。
     """
     path = registry.registry_path(figures_dir)
     with inputremap.project_mutex(figures_dir):
+        if create_only:
+            existing = registry.existing_registry_path(figures_dir)
+            if existing is not None:
+                raise FileExistsError(str(existing))
         discovered = {}
         if static_discovery:
             try:
-                previous = registry.open_registry(figures_dir).entries()
+                previous = {} if create_only else registry.open_registry(figures_dir).entries()
             except FileNotFoundError:
                 previous = {}
             except (OSError, ValueError, RuntimeError):
@@ -1752,7 +1763,12 @@ def write_config(
                     script: set(entry["stems"]) - registered
                     for script, entry in cfg["scripts"].items()
                 }
-        revision = atomicio.write_json(path, cfg, indent=1)
+        if create_only:
+            data = atomicio.dumps_json(cfg, indent=1)
+            atomicio.write_bytes_if_absent(path, data)
+            revision = atomicio.revision_of(data)
+        else:
+            revision = atomicio.write_json(path, cfg, indent=1)
         # The project registry carries entry/cost/notes/stems plus the optional artifacts,
         # stem_aliases and sha256 content fingerprint (ADR 0211). Only successfully published
         # new discoveries become local evidence; merely building a draft stays read-only.
@@ -1971,14 +1987,10 @@ def _register_locked(
     stem_aliases: dict[str, str] | None = None,
     on_written: Callable[[str], None] | None = None,
 ) -> dict:
-    path = registry.existing_registry_path(figures_dir)
-    try:
-        cfg = json.loads(path.read_text(encoding="utf-8")) if path else {}
-    except (OSError, ValueError):
-        cfg = {}
-    if not cfg:
-        cfg = {"version": 1, "scripts": {}}
-    scripts = cfg.setdefault("scripts", {})
+    # 读失败不代表空项目：此时写回会抹掉其它脚本的归属和用户的手工裁决。
+    found = registry.read_document(figures_dir)
+    cfg = found[1] if found is not None else {"version": 1, "scripts": {}}
+    scripts = cfg["scripts"]
     prev_entry = scripts.get(script) if isinstance(scripts.get(script), dict) else {}
     claimed = set(stems)
     if append:

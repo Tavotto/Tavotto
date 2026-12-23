@@ -159,9 +159,46 @@ def test_worker_rejects_invalid_payload_before_matplotlib(faces, monkeypatch, mu
     assert caught.value.code == code
 
 
+def gradient(*, end_alpha="1", spread="pad", attrs=""):
+    return (
+        f'<defs><linearGradient id="g" spreadMethod="{spread}">'
+        '<stop offset="0" stop-color="red"/>'
+        f'<stop offset="1" stop-color="blue" stop-opacity="{end_alpha}"/></linearGradient></defs>'
+        f'<rect width="100" height="100" fill="url(#g)" {attrs}/>'
+    )
+
+
+def test_opaque_gradient_remains_vector_and_respects_both_budgets(faces, monkeypatch):
+    source = svg(gradient())
+    scene = originaleps.prepare_scene_ps(source, 100, 100, faces=faces)
+    assert "/ShadingType 2" in scene.ps_ascii and "shfill" in scene.ps_ascii
+    plain = originaleps.prepare_scene_ps(
+        svg('<rect width="100" height="100"/>'), 100, 100, faces=faces
+    )
+    assert scene.expanded_cost == plain.expanded_cost + 2
+    for which, limit in (
+        ("MAX_EXPANDED_COST", plain.expanded_cost),
+        ("MAX_BYTES", len(plain.ps_ascii) + 64),
+    ):
+        with monkeypatch.context() as patch:
+            patch.setattr(originaleps, which, limit)
+            with pytest.raises(epscontainer.SceneEPSError) as caught:
+                originaleps.prepare_scene_ps(source, 100, 100, faces=faces)
+            assert caught.value.code == "native_eps_budget"
+
+
+def test_independent_gradient_pixels(tmp_path, gs, faces):
+    scene = originaleps.prepare_scene_ps(svg(gradient()), 100, 100, faces=faces)
+    image = ps_image(tmp_path, gs, epscontainer.pack_prepared_eps(scene.to_payload()))
+    for x in (40, 200, 360):
+        blue = round(255 * x / image.width)
+        assert image.getpixel((x, 200)) == pytest.approx((255 - blue, 0, blue), abs=3)
+
+
 @pytest.mark.parametrize(
     "body,operation",
     [
+        (gradient(end_alpha="0"), "object_alpha"),
         ('<rect width="50" height="50" fill="red" opacity=".5"/>', "group_opacity"),
         ('<rect width="50" height="50" fill="red" fill-opacity=".5"/>', "object_alpha"),
         (
@@ -188,9 +225,7 @@ def test_partial_alpha_cannot_become_opaque_or_per_child_alpha(faces, body, oper
     "body,code",
     [
         (
-            '<defs><linearGradient id="g"><stop offset="0" stop-color="red"/>'
-            '<stop offset="1" stop-color="blue"/></linearGradient></defs>'
-            '<rect width="100" height="100" fill="url(#g)"/>',
+            gradient(spread="repeat"),
             "svgir_gradient",
         ),
         (
@@ -216,7 +251,7 @@ def test_exact_zero_contribution_elision_preserves_remaining_paint(faces):
     source = svg(
         '<g opacity="0"><g opacity=".5"><rect width="100" height="100" fill="red"/>'
         '</g></g><rect width="100" height="100" fill="red" fill-opacity="0"/>'
-        '<path d="M10 50H90" fill="none" stroke="blue" stroke-width="4"/>'
+        + gradient(attrs='fill-opacity="0" stroke="blue" stroke-width="4"')
     )
     prepared = originaleps.prepare_scene_ps(source, 100, 100, faces=faces)
     assert prepared.facts["paths"] == 1

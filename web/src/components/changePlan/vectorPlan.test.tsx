@@ -19,7 +19,6 @@ import { EngineError } from '@/lib/api'
 import { useChangePlanStore, type PlanEntry } from '@/store/changePlanStore'
 import { unhandledViews } from './changePlanModel'
 import { useDocumentStore } from '@/store/documentStore'
-import { useLicenseStore } from '@/store/licenseStore'
 import { useSelectionStore } from '@/store/selectionStore'
 import { type CanvasObject } from '@/types/document'
 
@@ -147,6 +146,20 @@ afterEach(() => {
   vi.useRealTimers()
 })
 
+it('后端还在跑就一直等：画一张图要连问几次模型，十几分钟后回来的方案照样出卡', async () => {
+  getPlan.mockResolvedValue({ plan_id: 'vp1', state: 'running', phase: 'model' })
+  const key = runVectorEdit('画一幅示意图', ['t1'])!
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(13 * 60 * 1000)
+  })
+  expect(useChangePlanStore.getState().entries[key]?.status).toBe('generating')
+  getPlan.mockResolvedValue({ plan_id: 'vp1', state: 'ready', plan: RESULT })
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(1500)
+  })
+  expect(useChangePlanStore.getState().entries[key]?.status).toBe('ready')
+})
+
 it('选区判据：只认文字 / 箭头 / 形状 / 路径，子图与别的类型不算', () => {
   expect(vectorSelectionOf(doc().doc.objects, ['p1', 't1', 'pt1', 'zz', 's1'])).toEqual(['t1', 's1'])
   expect(vectorSelectionOf(doc().doc.objects, ['p1'])).toEqual([])
@@ -241,7 +254,7 @@ it('出卡：一句话说清改了几个对象、另有几条没改；清单逐�
   act(() => useChangePlanStore.getState().openDialog(key))
   const rows = qa('[data-change-group]')
   // 按对象分组、翻成界面语言：对象叫法 = 类型 +「名字」，字段叫属性面板的名字，数值带单位，不出现 id 与内部键名，也不是后端的复述原文
-  expect(rows.map((r) => r.querySelector('span.text-sm')!.textContent)).toEqual(['箭头', '文字「标题」', '删除形状'])
+  expect(rows.map((r) => r.querySelector('span.flex-col > span.text-sm')!.textContent)).toEqual(['箭头', '文字「标题」', '删除形状'])
   const lines = (i: number) => [...rows[i].querySelectorAll('[data-change-line]')].map((l) => l.textContent)
   expect(lines(1)).toEqual(['字号8 pt→12 pt'])
     expect(lines(0)).toContain('线宽0.5 pt→0.75 pt')
@@ -360,35 +373,6 @@ it('几何内核没装好：一条都做不了时卡上一句人话，图没有�
   expect(card.textContent).not.toContain('这台机器上的几何内核没装上') // 后端那句是写给模型的，不上界面
 })
 
-it('没有高级版时画语义图元：没能照做的一行人话（pro_required）末尾带行内「了解Pro ›」，后端那句不上界面', async () => {
-  useLicenseStore.setState({ status: { enabled: true, licensed: false, state: 'none', features: [], exp: null, email_hint: '', needs_refresh: false } })
-  const open = vi.spyOn(window, 'open').mockImplementation(() => null)
-  try {
-    const key = await runToReady({
-      ok: true,
-      errors: [],
-      objects: [],
-      deleted: [],
-      echo: [],
-      unhandled: [{ reason: '机理图的语义图元与通路图是高级版功能；示意图框……', code: 'pro_required' }],
-    })
-    render(<Live k={key} />)
-    const rows = qa('[data-change-plan-unhandled]')
-    expect(rows).toHaveLength(1)
-    expect(rows[0].textContent).toContain('需要Pro')
-    expect(rows[0].textContent).not.toContain('示意图框……')
-    // 链接在同一行的原因末尾（行内，不另起一行）
-    const link = rows[0].querySelector('[data-change-plan-learn-premium]') as HTMLButtonElement
-    expect(link.textContent).toContain('了解Pro')
-    expect(link.closest('span')?.textContent?.endsWith(link.textContent ?? '?')).toBe(true)
-    act(() => link.click())
-    expect(open).toHaveBeenCalledWith(expect.stringContaining('/premium/'), '_blank', 'noopener,noreferrer')
-  } finally {
-    open.mockRestore()
-    useLicenseStore.setState({ status: null })
-  }
-})
-
 it('没能照做的一行点名了对象就带上对象叫法（与改动清单同一叫法），没点名的照旧只写原因（#2976）', async () => {
   const key = await runToReady({
     ...RESULT,
@@ -437,25 +421,6 @@ it('not_editable：普通改图方案显示通用句，矢量编辑（机理图�
   const vector = { ...base, kind: 'vector', vector: { result: { unhandled: [{ reason: 'x', code: 'not_editable' }] } } } as unknown as PlanEntry
   expect(unhandledViews(vector)[0].text).toContain('该机理图')
   expect(unhandledViews(vector)[0].text).not.toContain('不能直接改')
-})
-
-it('授权入口没上线时：pro_required 那一行只有原因、没有「了解Pro」链接', async () => {
-  useLicenseStore.setState({ status: { enabled: false } })
-  try {
-    const key = await runToReady({
-      ok: true,
-      errors: [],
-      objects: [],
-      deleted: [],
-      echo: [],
-      unhandled: [{ reason: 'x', code: 'pro_required' }],
-    })
-    render(<Live k={key} />)
-    expect(qa('[data-change-plan-unhandled]')).toHaveLength(1)
-    expect(q('[data-change-plan-learn-premium]')).toBeNull()
-  } finally {
-    useLicenseStore.setState({ status: null })
-  }
 })
 
 it('模型什么都改不了：空方案卡，没能照做的各一行，码翻成人话', async () => {
@@ -1205,4 +1170,28 @@ it('没量到的子图上放的标注，说「放在第 N 张图外框…」', a
   const key = await runToReady(addResult({ unmeasured: { P1: 'export_failed' } }))
   await openDialog(key)
   expect(qa('[data-change-group]')[0].textContent).toContain('放在第 1 张图外框')
+})
+
+it('一步改了很多个对象：只点名第一个，相同的改动合成一行', async () => {
+  const { changeGroups } = await import('@/lib/vectorChanges')
+  const many = Array.from({ length: 269 }, (_, i) => obj({ id: `m${i}`, type: 'shape', x: i, y: 0, w: 1, h: 1, strokePt: 1, name: `珠子${i + 1}` }))
+  const snap = snapshotOf({ ...useDocumentStore.getState().doc, objects: many } as never, 'c')
+  const changes = many.map((o, i) => ({ id: o.id, field: 'fill', before: i < 200 ? '#ffffff' : '#000000', after: '#ff0000', op: 0 }))
+  const [g, ...rest] = changeGroups(snap, { ...RESULT, objects: many, changes, unhandled: [] })
+  expect(rest).toEqual([])
+  expect(g.subject).toContain('珠子1')
+  expect(g.subject).not.toContain('珠子2')
+  expect(g.subject).toContain('269')
+  // 改之前颜色不一：只写结果一行；全部改到了，不再重复数量
+  expect(g.lines.map((l) => [l.before?.text, l.after?.text, l.extra])).toEqual([[undefined, '#FF0000', undefined]])
+  // 改之前都一样：前后都写；只有一部分改了某一项：写几处
+  const same = changes.map((c) => ({ ...c, before: '#ffffff' }))
+  const [h] = changeGroups(snap, { ...RESULT, objects: many, changes: [...same, { id: 'm0', field: 'strokePt', before: 1, after: 2, op: 0 }], unhandled: [] })
+  expect(h.lines.map((l) => [l.before?.text, l.after?.text, l.extra])).toEqual([['#FFFFFF', '#FF0000', undefined], ['1 pt', '2 pt', '1 处']])
+})
+
+it('选中的太多、有几个没处理：卡上按码说一句，带数量', () => {
+  const [u] = unhandledViews({ kind: 'vector', vector: { result: { ...RESULT, unhandled: [{ code: 'selection_too_large', reason: 'x', count: 931 }] } } } as never)
+  expect(u.text).toContain('931')
+  expect(u.text).toContain('分批选中')
 })

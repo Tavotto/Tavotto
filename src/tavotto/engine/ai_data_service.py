@@ -20,7 +20,7 @@ import logging
 import threading
 from collections.abc import Callable
 from dataclasses import dataclass
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 
 from . import (
     ai_data_figure,
@@ -226,6 +226,7 @@ def _run(
         recipe=item.recipe,
         title_code=item.code,
         header_line=sess.header_line,
+        region=sess.region,
         merge=sess.merge,
         style=sess.style,
         prepared=sess.prepared,
@@ -317,11 +318,35 @@ INSPECT_PREVIEW_ROWS = 3
 INSPECT_MAX_COLUMNS = 60
 
 
+def file_facts(root: Path, path: str) -> dict:
+    """单份数据文件给 Agent 看的结构事实：列名、类型、行数、开头至多 `INSPECT_PREVIEW_ROWS` 行。`inspect` 与宿主整理数据
+    （`preparehost.start`）给宿主 AI 看的数据内容以这一份为界。读不了 = `status: unreadable` + 稳定码。"""
+    from . import ai_data_overview
+
+    try:
+        ov = ai_data_overview.overview(root, path)
+    except (ai_data_figure.DataSourceError, ai_data_propose.ProposeError) as exc:
+        return {"path": path, "status": "unreadable", "code": exc.code}
+    fields = ov.get("fields") or []
+    return {
+        "path": ov["path"],
+        "sheet": ov.get("sheet"),
+        "status": ov["status"],
+        "code": ov.get("code"),
+        "rows": ov.get("rows"),
+        "columns": [{"name": f["name"], "kind": f["kind"]} for f in fields][:INSPECT_MAX_COLUMNS],
+        "more_columns": max(0, len(fields) - INSPECT_MAX_COLUMNS),
+        "preview_rows": [r["cells"][:INSPECT_MAX_COLUMNS] for r in (ov.get("preview_rows") or [])][
+            :INSPECT_PREVIEW_ROWS
+        ],
+    }
+
+
 def inspect(root: Path, folder: str | None = None) -> dict:
     """数据文件清单 + 每份的列名 / 类型 / 行数（读表就是 propose 那一份，`ai_data_overview.overview`）。只读、不调模型、不写文件。
 
     ``folder``：项目相对的文件夹，缺省项目根。返回里的路径都是**项目相对**的；超出 `INSPECT_MAX_FILES` 的只列路径（`more`）。"""
-    from . import ai_data_overview, datalink
+    from . import datalink
 
     adf = ai_data_figure
 
@@ -338,35 +363,72 @@ def inspect(root: Path, folder: str | None = None) -> dict:
         for p, _ in found
         if not Path(p).name.startswith("~$") and "tavotto_figures/" not in f"/{p}"
     )
-    files = []
-    for path in names[:INSPECT_MAX_FILES]:
-        try:
-            ov = ai_data_overview.overview(root, path)
-        except (adf.DataSourceError, ai_data_propose.ProposeError) as exc:
-            files.append({"path": path, "status": "unreadable", "code": exc.code})
-            continue
-        files.append(
-            {
-                "path": ov["path"],
-                "sheet": ov.get("sheet"),
-                "status": ov["status"],
-                "code": ov.get("code"),
-                "rows": ov.get("rows"),
-                "columns": [{"name": f["name"], "kind": f["kind"]} for f in ov.get("fields") or []][
-                    :INSPECT_MAX_COLUMNS
-                ],
-                "more_columns": max(0, len(ov.get("fields") or []) - INSPECT_MAX_COLUMNS),
-                "preview_rows": [
-                    r["cells"][:INSPECT_MAX_COLUMNS] for r in (ov.get("preview_rows") or [])
-                ][:INSPECT_PREVIEW_ROWS],
-            }
-        )
+    files = [file_facts(root, path) for path in names[:INSPECT_MAX_FILES]]
     return {
         "folder": rel,
         "files": files,
         "more": names[INSPECT_MAX_FILES:],
         "truncated": bool(truncated),
     }
+
+
+#: 看结构（`layout`）里 `table` / `sheet` / `window` 的长度上限：与出备选的文字参数同量级
+_LAYOUT_ARG_MAX = 1024
+
+
+def layout(
+    root: Path,
+    folder: str | None,
+    table: object,
+    sheet: object = None,
+    window: object = None,
+) -> dict:
+    """（ADR 0249 第 3 期）外部 agent 看一份表的结构：与内置整理 agent 的 `look_table` 同一个 `ai_data_layout.table_layout`——工作表清单、
+    有界的格子窗口（A1 坐标，可翻页）、合并单元格、认出的几块、规则读法。只读、不调模型、不写文件。
+
+    `table` 相对 `folder`（与 `propose` 同一口径），只认发现遍历实际列出的数据文件（链接 / 隐藏项 / 剪枝目录 / 非表格后缀落不进来，同 `with_explicit_table`）；
+    参数不对 `propose_input_invalid`（`layout_window_invalid` / `layout_sheet_not_found` 作原因）；文件读不了回 `{"ok": False, "code"}`。返回里每个字符串过 `scrub_secret_shapes`。"""
+    from . import ai_data_layout, datalink
+    from .fixtools import readscope
+
+    adf = ai_data_figure
+    for name, value in (("table", table), ("sheet", sheet), ("window", window)):
+        if value is not None and (not isinstance(value, str) or len(value) > _LAYOUT_ARG_MAX):
+            raise ai_data_propose.ProposeError("propose_input_invalid", name)
+    if not table:
+        raise ai_data_propose.ProposeError("propose_input_invalid", "table")
+    try:
+        rel = ai_data_propose.normalize_rel(folder) if folder else ""
+    except ValueError:
+        raise adf.DataSourceError("data_path_outside_project") from None
+    base = datalink.resolve(root, rel)
+    if base is None or not Path(base).is_dir():
+        raise adf.DataSourceError("data_path_outside_project" if base is None else "data_not_found")
+    found, _ = adf.walk_data_files(
+        Path(base), legacy=False, scan_max=adf.PROFILE_SCAN_MAX, want=table
+    )
+    hit = next(
+        (f[0] for f in found if f[0] == table and not Path(f[0]).name.startswith("~$")), None
+    )
+    if hit is None:
+        raise adf.DataSourceError("data_not_found")
+    try:
+        out = ai_data_layout.table_layout(Path(base) / PurePosixPath(hit), sheet, window)
+    except ai_data_layout.LayoutError as exc:
+        raise ai_data_propose.ProposeError("propose_input_invalid", exc.code) from None
+
+    def scrub(
+        v,
+    ):  # 格子、列名、块的第一行都是文件内容：每个字符串都过密钥形状规则（键是坐标 / 字段名，不动）
+        if isinstance(v, str):
+            return readscope.scrub_secret_shapes(v)
+        if isinstance(v, list):
+            return [scrub(x) for x in v]
+        if isinstance(v, dict):
+            return {k: scrub(x) for k, x in v.items()}
+        return v
+
+    return {"folder": rel, "table": hit, **scrub(out)}
 
 
 def propose(root: Path, **kwargs) -> dict:
