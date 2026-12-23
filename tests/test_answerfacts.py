@@ -377,6 +377,15 @@ def test_option_marks_box_the_changed_element_and_skip_whole_figure_boxes():
     assert cp.option_marks({}, [{"gid": "lg"}]) == {}
 
 
+def test_refresh_recomputes_from_the_current_elements_with_the_same_functions():
+    """回答跟着图走（ADR 0245）：同一个函数、同一套阈值；期刊对照与图无关，不在能重算的里面。"""
+    assert af.LIVE_KINDS == ("vision", "fit")
+    assert af.refresh("vision", RED_GREEN, None) == af.vision(RED_GREEN)
+    assert af.refresh("fit", RED_GREEN, NATURE) == af.fit(RED_GREEN, NATURE)
+    assert af.refresh("fit", RED_GREEN, None) is None
+    assert af.refresh("journals", RED_GREEN, NATURE) is None
+
+
 def test_min_font_measures_drawn_text_not_legend_container():
     m = {
         "elements": [

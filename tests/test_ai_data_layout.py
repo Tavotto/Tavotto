@@ -190,3 +190,55 @@ def test_a_wrong_sheet_name_is_answered_with_the_real_ones(proj, tmp_path):
     sheet = json.loads(t["look_table"].handler({"path": path}).content)["sheet"]
     res = t["look_table"].handler({"path": path, "sheet": "Figure 6"})
     assert res.code == "bad_arguments" and json.dumps(sheet) in res.content
+
+
+def test_a_title_above_a_single_column_is_not_its_name(tmp_path):
+    """单列块上面压着图号：列名是第二行那个，图号另给 `title`，读表语句真的读得出这些数。"""
+    rows = [
+        ["Figure 6B", N, "Figure 6C", N, N, "Figure 6E", N],
+        ["Density", N, "ID", "Growth", N, "5 min", N],
+        [0.5, N, 0, 0.25, N, "ID", "Growth"],
+    ]
+    rows += [[i + 0.5, N, i, i + 0.25, N, i, i + 0.75] for i in range(1, 8)]
+    rows += [[i + 0.5] for i in range(8, 60)]  # 单列那块长得多，才是另一张表
+    path = book(tmp_path, rows)
+    out = L.table_layout(path, None, None, "tp")
+    assert not out["reading"]["ok"]  # 整张表读不成，才逐块读
+    one = out["blocks"][0]
+    assert (one["title"], one["reading"]["columns"], one["reading"]["rows"]) == (
+        "Figure 6B",
+        ["Density"],
+        60,
+    )
+    from tests.test_ai_data_prepare_omission import run_call  # noqa: PLC0415
+
+    header, got = run_call(path, one["reading"]["read_with"], tmp_path)
+    assert header == ["Density"] and got[0] == ["0.5"]
+
+
+def test_a_fragment_inside_a_table_is_not_a_second_table(tmp_path):
+    """一列里只填了几行（上下都空着）：那一段是这张表的一部分，不另列一块。"""
+    rows = [["Gene", "Value", "Extra", "Note"]]
+    rows += [[f"g{i}", i + 0.5, N, i + 0.1 if 6 <= i <= 12 else N] for i in range(1, 16)]
+    path = book(tmp_path, rows)
+    assert [b["range"] for b in L.table_layout(path)["blocks"]] == ["A1:D16"]
+
+
+@pytest.mark.parametrize(
+    ("first", "titled"),
+    [
+        ("Figure 6B", True),
+        ("Fig. S3a", True),
+        ("Supplementary Table 1", True),
+        ("图 2", True),
+        ("Value", False),
+        ("Table", False),
+        ("Figure of merit", False),
+    ],
+)
+def test_only_a_figure_label_makes_the_first_cell_a_title(tmp_path, first, titled):
+    """单列表第一个观测可能是文字（低于检出限的 `<0.1`）：第一格不是图号 / 表号就不能当标题、把观测当列名丢掉。"""
+    path = book(tmp_path, [[first], ["<0.1"], *([i + 0.5] for i in range(1, 8))])
+    with L.xlsxread.XlsxBook(path) as b:
+        sheet = b.resolve(None).name
+        assert L._titled_column(b, sheet, "A1:A9") == ((2, first) if titled else None)

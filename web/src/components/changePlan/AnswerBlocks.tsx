@@ -24,6 +24,7 @@ import { useInteractionStore } from '@/store/interactionStore'
 import { useUiStore } from '@/store/uiStore'
 import { cn } from '@/lib/utils'
 import { AnswerLook, AnswerSketch } from './answerSketches'
+import type { AnswerChanged } from './useLiveAnswer'
 import { cp } from './changePlanModel'
 
 const STATUS = {
@@ -371,7 +372,27 @@ function Steps({ items }: { items: { text: string; done?: boolean }[] }) {
   )
 }
 
-export function AnswerBlocks({ answer, onSay, interactive, panelId, planId, imageSrc }: { answer: ChangePlanAnswer; onSay?: (text: string, fromOption?: ChangePlanOptionRef) => void; interactive: boolean; panelId?: string; planId?: string; imageSrc?: (path: string) => string }) {
+export function AnswerBlocks({
+  answer,
+  onSay,
+  interactive,
+  panelId,
+  planId,
+  imageSrc,
+  changed,
+  onAgain,
+}: {
+  answer: ChangePlanAnswer
+  /** 回答之后图（或出版规范）改过：结论下面一行灰字注明（`useLiveAnswer`） */
+  changed?: AnswerChanged
+  /** 把原来那句问题再问一次；不给 = 现在不能发送，只留那行说明 */
+  onAgain?: () => void
+  onSay?: (text: string, fromOption?: ChangePlanOptionRef) => void
+  interactive: boolean
+  panelId?: string
+  planId?: string
+  imageSrc?: (path: string) => string
+}) {
   const point = usePoint(panelId)
   const say = (t: string) => onSay?.(t)
   const off = !interactive || !onSay
@@ -379,7 +400,25 @@ export function AnswerBlocks({ answer, onSay, interactive, panelId, planId, imag
   const hasPrimary = main?.kind === 'ask' || main?.kind === 'tune'
   return (
     <div className="flex w-full flex-col gap-2" data-answer-blocks={main?.kind ?? 'lead'}>
-      {answer.lead && <p className="type-reading font-medium text-ink">{answer.lead}</p>}
+      {answer.lead && (
+        // 图改过：旧结论变淡，不压过下面重算的数据（agy 审 2026-12-22）
+        <p className={cn('type-reading', changed ? 'text-ink-3' : 'font-medium text-ink')}>{answer.lead}</p>
+      )}
+      {changed && (
+        <p className="type-meta pb-1" role="status" data-answer-changed={changed}>
+          {cp(`answer.changed.${changed}`)}
+          {onAgain && (
+            <button
+              type="button"
+              className="ml-1.5 rounded-xs text-ink underline decoration-border-strong underline-offset-2 outline-none hover:decoration-current focus-visible:focus-ring"
+              onClick={onAgain}
+              data-answer-again
+            >
+              {cp('answer.changed.again')}
+            </button>
+          )}
+        </p>
+      )}
       {main?.kind === 'checks' && (
         <div className="divide-y divide-border border-y border-border">
           {main.items.map((c, i) => {

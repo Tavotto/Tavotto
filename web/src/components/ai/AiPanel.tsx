@@ -1265,6 +1265,7 @@ function AssistantPanelBody() {
                     key={it.plan.key}
                     entry={it.plan}
                     latest={it.plan.key === latestPlanKey}
+                    live={it.plan.key === lastPlanKey}
                     panelId={panel?.id}
                     // 结构块（ADR 0245）只在对话的最后一项、且现在能发送时可点——与「最新一张可应用的方案卡」无关（回答没有可应用的状态）
                     onSay={canSend && it.plan.key === lastPlanKey ? (text, fromOption) => void send({ source: 'history', text, ...(fromOption ? { fromOption } : {}) }) : undefined}
