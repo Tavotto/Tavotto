@@ -883,15 +883,6 @@ def merge_run_facts(runs: list[dict]) -> dict | None:
 # ---------------------------------------------------------------------------
 # 适配器
 # ---------------------------------------------------------------------------
-def _json_object(line: str) -> dict:
-    """CLI 结构化输出的一行 → 事件对象；不是 JSON 对象就回空字典。"""
-    try:
-        ev = json.loads(line)
-    except ValueError:
-        return {}
-    return ev if isinstance(ev, dict) else {}
-
-
 class AgentDefinition:
     """一个编码 Agent 的全部特有知识。子类只覆写自己需要的那几处。"""
 
@@ -977,11 +968,6 @@ class AgentDefinition:
     def build_prepare_command(self, ctx: PrepareRunContext) -> SpawnSpec | None:
         """「让 AI 整理数据」里起 CLI 的命令（MCP 接法，ADR 0215 修订 2026-12-07）：提示词走 stdin；除 Tavotto 的 MCP 工具外，
         CLI 自带的读 / 写 / 命令能禁的都禁。**默认 None = 不支持**。"""
-        return None
-
-    def prepare_said(self, line: str) -> str | None:
-        """`build_prepare_command` 起的 CLI 的一行 stdout → 模型说的话；`""` = 之后又调了工具（之前的话不是结束语）；None = 与此无关。
-        只用来在一轮**没有** `finish` / `ask_user` 就正常结束时取结束语，绝不当结论。**默认 None = 不取**。"""
         return None
 
     def build_structured_command(self, ctx: StructuredRunContext) -> StructuredSpec | None:
@@ -1366,18 +1352,6 @@ class CodexAgent(AgentDefinition):
         cmd += _codex_windows_sandbox_args([])
         cmd += ["-"]
         return SpawnSpec(cmd, {})
-
-    def prepare_said(self, line: str) -> str | None:
-        ev = _json_object(line)
-        item = ev.get("item")
-        if not isinstance(item, dict):
-            return None
-        if item.get("type") == "mcp_tool_call":
-            return ""
-        text = item.get("text")
-        if ev.get("type") == "item.completed" and item.get("type") == "agent_message":
-            return text if isinstance(text, str) else None
-        return None
 
     def build_structured_command(self, ctx: StructuredRunContext) -> StructuredSpec | None:
         """`codex exec` 的无工具单轮：只读沙盒 + 空工作目录（Codex 没法真禁工具，所以靠这两样）、不落会话、不读用户的 config.toml
@@ -1921,13 +1895,6 @@ class ClaudeAgent(AgentDefinition):
             ctx.model,
         ]
         return SpawnSpec(cmd, {"MCP_TOOL_TIMEOUT": str(int(ctx.tool_timeout_s) * 1000)})
-
-    def prepare_said(self, line: str) -> str | None:
-        ev = _json_object(line)
-        text = ev.get("result")
-        if ev.get("type") != "result" or ev.get("is_error") or not isinstance(text, str):
-            return None
-        return text
 
     def build_structured_command(self, ctx: StructuredRunContext) -> StructuredSpec | None:
         """`claude -p` 的无工具单轮：`--tools ""` 不给任何内置工具、不落会话、不读用户 / 项目 / 本地设置（`--setting-sources ""`）、

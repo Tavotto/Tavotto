@@ -67,8 +67,6 @@ def save():
 for step in plan:
     if "list" in step:
         results.append({"tools": [t["name"] for t in cb.tools()]})
-    elif "say" in step:
-        print(json.dumps(step["say"]), flush=True)
     elif "sleep" in step:
         save()
         time.sleep(step["sleep"])
@@ -628,56 +626,6 @@ def test_a_cli_that_stops_without_finish_is_check_not_passed(root, box):
     job = run(root, box, plan)
     p = ps.SESSIONS.public(job)
     assert p["state"] == "failed" and p["reason"] == "check_not_passed"
-
-
-def said(text):
-    return {
-        "say": {"type": "item.completed", "item": {"type": "agent_message", "text": text}},
-    }
-
-
-TOOL_LINE = {"say": {"type": "item.completed", "item": {"type": "mcp_tool_call", "tool": "check"}}}
-
-
-@pytest.mark.parametrize("text", ["Which block should I prepare?\n- A\n- B", "要整理哪一块？"])
-def test_a_closing_question_in_plain_text_waits_for_the_reply(root, box, text):
-    """没调 `ask_user`、把问题写在结束语里（2026-12-23 真模型评测里 12 次没做成有 10 次是它）：在等回复，不是没做成。"""
-    job = run(root, box, [{"list": 1}, said("Looking."), TOOL_LINE, said(text)])
-    p = ps.SESSIONS.public(job)
-    assert p["state"] == "asking" and p["question"] is True and not p["has_result"]
-    asked = [i for i in job.transcript if i["kind"] == "ai"]
-    assert [(i["role"], i["text"]) for i in asked] == [("question", text)]
-
-
-@pytest.mark.parametrize(
-    "tail",
-    [
-        [said("I could not make the table.")],  # 只陈述
-        [said("Which block?"), TOOL_LINE],  # 问完又去干活，没有结束语
-    ],
-)
-def test_a_cli_that_stops_without_asking_anything_is_still_a_failure(root, box, tail):
-    job = run(root, box, [{"list": 1}, *tail])
-    p = ps.SESSIONS.public(job)
-    assert p["state"] == "failed" and p["reason"] == "check_not_passed"
-
-
-def test_a_question_mark_never_hides_a_failed_exit(root, box):
-    job = run(root, box, [{"list": 1}, said("Really?"), {"exit": 3, "stderr": "ECONNREFUSED"}])
-    p = ps.SESSIONS.public(job)
-    assert p["state"] == "failed" and p["reason"] == "network"
-
-
-def test_each_cli_reports_its_closing_words():
-    codex, claude = ai_agents.get_agent("codex"), ai_agents.get_agent("claude")
-    line = json.dumps(said("Hi?")["say"])
-    assert (
-        codex.prepare_said(line) == "Hi?" and codex.prepare_said(json.dumps(TOOL_LINE["say"])) == ""
-    )
-    assert claude.prepare_said(json.dumps({"type": "result", "result": "Hi?"})) == "Hi?"
-    for agent in (codex, claude):
-        for bad in ("", "not json", "[1]", '{"type": "result", "is_error": true, "result": "x"}'):
-            assert agent.prepare_said(bad) is None
 
 
 def test_a_cli_that_never_reached_the_tools_is_an_internal_failure(root, box):
