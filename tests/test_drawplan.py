@@ -1340,17 +1340,40 @@ def test_the_legend_shows_things_the_way_they_are_drawn():
     assert got == {"Tie": "rect", "Grains": "ball"}
 
 
-def test_only_drawing_from_the_list_skips_thinking(monkeypatch):
-    model = Model(monkeypatch)
+def test_only_the_last_resort_skips_thinking(monkeypatch):
+    plan = _scene([{"name": "甲", "box": [20, 20, 20, 20]}])
     seen = []
 
-    def call(**kw):
-        seen.append(("<draw>" in kw["user"], kw["conn"].get("think")))
-        return model(**kw)
+    def ask(_system, _user, check, *_a, think=True, **_k):
+        seen.append(think)
+        if len(seen) == 1:
+            raise cp.PlanFailure("change_plan_too_large")
+        return check({"parts": {"甲": [_rect_item(20, 20, 20, 20)]}})
 
-    monkeypatch.setattr(cp, "_CALL", call)
-    cp.ask_vector_edits(ASK, _canvas())
-    assert seen[0] == (False, None) and set(seen[1:]) == {(True, False)}
+    monkeypatch.setattr(cp, "_structured", ask)
+    assert set(cp._draw_parts(plan, ["甲"], "x", None, _bench(), None)) == {"甲"}
+    assert seen == [True, False]
+
+
+def test_a_step_is_shown_by_one_arrow_only():
+    raw = _staged()
+    raw["links"].append({"from": "b1", "to": "b2", "meaning": "become", "label": "Load"})
+    plan = dp.check_plan(raw, PAGE)
+    assert [(ln["from"], ln.get("label")) for ln in plan["links"]] == [("一", "Load")]
+
+
+def test_a_full_page_still_leaves_room_for_the_legend():
+    raw = {
+        "size_mm": [170, 120],
+        "parts": [
+            {"name": "甲", "box": [5, 5, 60, 108], "what": "Slab", "role": "color1"},
+            {"name": "乙", "box": [90, 5, 60, 108], "what": "Wall", "role": "color2"},
+        ],
+        "legend": [{"text": "Stone", "role": "color1"}, {"text": "Water", "role": "color2"}],
+    }
+    plan = dp.check_plan(raw, PAGE)
+    made = dp.assemble(plan, _all_drawn(plan), _bench())
+    assert [f for f in made["found"] if "page" in f["why"]] == [] and made["lost"] == []
 
 
 def test_the_switch_is_only_sent_where_it_is_known_to_work():

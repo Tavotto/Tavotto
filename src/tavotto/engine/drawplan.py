@@ -381,8 +381,45 @@ def check_plan(raw: object, page: dict | None) -> dict:
             raw.get("layout"), lambda n: renamed.get(_text(n, 40)) or by_label.get(_text(n, 40))
         ),
     }
+    _one_arrow_per_step(out)
     _named(out)
+    _leave_room(out)
     return arranged(out)
+
+
+def _one_arrow_per_step(plan: dict) -> None:
+    """两块之间已有「到下一步」的宽箭头：部件之间同方向的那条不再画，它的字让给宽箭头。"""
+    home = {p["name"]: p["block"] for p in plan["parts"]}
+    steps = {(ln["from"], ln["to"]): ln for ln in plan["links"] if ln["blocks"]}
+    rest = []
+    for ln in plan["links"]:
+        step = None if ln["blocks"] else steps.get((home[ln["from"]], home[ln["to"]]))
+        if step is None or ln["meaning"] not in ("flow", "become"):
+            rest.append(ln)
+        elif "label" in ln and "label" not in step:
+            step["label"] = ln["label"]
+    plan["links"] = rest
+
+
+def _leave_room(plan: dict) -> None:
+    """图例排在内容下方：内容已经顶满页高的，先把清单里的框等比压矮一点，给图例和留白让出地方。"""
+    if not plan["legend"]:
+        return
+    wide = sum(13.0 + _wide(g["text"], 8.5) for g in plan["legend"])
+    rows = math.ceil(wide / max(plan["size"][0] - 8.0, 20.0))
+    most = plan["page"][1] - LEGEND_ROW_MM * rows - 5.0 - PAD_MM - LABEL_MM  # 末尾是最下面那行标签
+    k = most / plan["size"][1]
+    if k >= 1.0:
+        return
+    for one in (*plan["blocks"], *plan["parts"]):
+        x, y, w, h = one["box"]
+        one["box"] = [x, y * k, w, h * k]
+    for n in plan["notes"]:
+        n["at"] = [n["at"][0], n["at"][1] * k]
+    for d in plan["dims"]:
+        for end in ("from", "to"):
+            if end in d:
+                d[end] = [d[end][0], d[end][1] * k]
 
 
 def _same(text: str) -> str:

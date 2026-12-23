@@ -284,8 +284,9 @@ MODEL_MAX_OUTPUT_TOKENS_ASSISTANT = 12_000
 MODEL_MAX_INPUT_CHARS = 48_000
 #: 矢量编辑：思考也算在输出里，从零画一张示意图时 6,000 还没写完就截断（真模型 2026-12-23，三道题各两次，六次全部
 #: `over_budget output`，用时 54–62 s）。上限放宽后按那时的速度（约 100 token/s）90 s 写不完，时限跟着放宽；小改动照旧写完就回
-VECTOR_MAX_OUTPUT_TOKENS = 16_000
-VECTOR_TIMEOUT_S = 240.0
+#: 2026-12-23 再放宽：带「先写清讲什么」的清单 16,000 又有三分之二写到一半截断，等了两分钟全白费
+VECTOR_MAX_OUTPUT_TOKENS = 32_000
+VECTOR_TIMEOUT_S = 360.0
 #: 从零画图（`drawplan`）分块画时同时问几块：再多容易撞上服务商的并发限制
 DRAW_PARTS = 4  # 一次最多画几个部件
 DRAW_PARALLEL = 3
@@ -4046,7 +4047,7 @@ def _draw_parts(
 ) -> dict[str, list]:
     """画这几个部件 → `部件名 → 条目`。写不完就对半拆开各画各的；写法不对的带着原因再问一次，取更好的那版。"""
 
-    def ask(who: list[str], repair: str = "") -> tuple[dict, dict]:
+    def ask(who: list[str], repair: str = "", think: bool = True) -> tuple[dict, dict]:
         _stop_if(stopped)
         got = _structured(
             drawplan.block_system(),
@@ -4055,7 +4056,7 @@ def _draw_parts(
             selection,
             max_output_tokens=VECTOR_MAX_OUTPUT_TOKENS,
             timeout_s=VECTOR_TIMEOUT_S,
-            think=False,  # 画什么、怎么讲在清单那一问想好了；这里照单画，想得久反而写不完、断线
+            think=think,
         )
         return got["drawn"], got["bad"]
 
@@ -4073,7 +4074,8 @@ def _draw_parts(
         ):
             raise
         if len(names) < 2:  # 一个部件都写不完：请它画简单些，再不行才用占位形状
-            return ask(names, drawplan.SIMPLER)[0]
+            # 不思考画得明显差（2026-12-23 三张图实测），只留给「否则就没有」的这一步
+            return ask(names, drawplan.SIMPLER, think=False)[0]
         half = (len(names) + 1) // 2
         return {
             **_draw_parts(plan, names[:half], instruction, selection, bench, stopped),
