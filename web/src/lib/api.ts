@@ -6254,7 +6254,7 @@ export async function fetchLayoutPreviewPng(
 export interface VectorEditUnhandled {
   reason: string
   code?: string
-  /** `too_many_steps`：没收下的步数与上限 */
+  /** `too_many_steps`：没收下的步数与上限；`selection_too_large`：选中但没处理的对象数 */
   count?: number
   max?: number
   /** `add` 的错误：需要确认 / 不收的那个条目名（卡上「按我说的加」点名它）与被丢掉的整条补丁（点了之后补进补丁再算） */
@@ -7420,7 +7420,7 @@ export interface AiFixCard {
   command?: string
   danger?: boolean
   /** `verify_candidate_environment` 的卡（ADR 0221 §四）：标题与按钮用界面文案，不显示后端那句英文 `summary` */
-  template?: 'adopt_candidate' | 'r_install' | 'r_runtime' | 'r_lock' | 'r_plan'
+  template?: 'adopt_candidate' | 'env_clear' | 'r_install' | 'r_runtime' | 'r_lock' | 'r_plan'
   reason?: string
   cwd?: 'scratch' | 'project'
   scripts?: number
@@ -7753,6 +7753,8 @@ export interface AiHistoryEntry {
   run_settings_written?: boolean
   /** 这一轮导出过的文件；老后端没有 */
   exports?: AiExport[]
+  /** 经确认卡做成了的对外动作与写环境变量；没做成 / 老后端没有 */
+  outward?: AiOutward[]
   status: string
   error: string | null
   started_ms: number
@@ -7848,6 +7850,37 @@ export interface AiRunRequest {
 
 /** 发送请求的等待上限：超时 = 「已发出、未收到确认」，不是失败（后端可能已经接受了） */
 export const AI_RUN_TIMEOUT_MS = 30_000
+
+/** 改图助手的确认卡（ADR 0248 §五）。`private`（变量值）只回给发起任务的页面 */
+export interface AiConfirmCard {
+  id: string
+  session: string
+  kind: 'share' | 'update' | 'reply' | 'env'
+  view: { title?: string; author?: string; body?: string; names?: string[] }
+  private?: Record<string, string>
+  figure?: { object_id: string; panel_id: string }
+  preview: boolean
+  needs_preview: boolean
+}
+
+const confirmPath = (sid: string, tail = '') => `/api/ai/confirm/${encodeURIComponent(sid)}${tail}`
+const confirmPost = (body: unknown): RequestInit => ({
+  method: 'POST',
+  headers: { 'Content-Type': 'application/json' },
+  body: JSON.stringify(body),
+})
+
+export const fetchAiConfirm = (sid: string, pj: string | null) =>
+  jsonFetch<{ card: AiConfirmCard | null }>(confirmPath(sid), undefined, pj)
+export const renderAiConfirm = (sid: string, pj: string | null, body: { card_id: string; render: unknown; line: string }) =>
+  jsonFetch<{ ok: boolean }>(confirmPath(sid, '/render'), confirmPost(body), pj)
+export const answerAiConfirm = (
+  sid: string,
+  pj: string | null,
+  body: { card_id: string; answer: 'yes' | 'no'; render?: unknown },
+) => jsonFetch<{ ok: boolean; outcome?: string }>(confirmPath(sid, '/answer'), confirmPost(body), pj)
+export const aiConfirmPreviewUrl = (sid: string, cardId: string, pj: string | null) =>
+  apiUrlFor(confirmPath(sid, `/preview?card=${encodeURIComponent(cardId)}`), pj)
 
 /**
  * `pj`：会话**所属**的项目（#589）。发起、撤销、中止都钉在它上面，不跟着「此刻认领的项目」走——
@@ -7974,6 +8007,8 @@ export const acceptAiPending = (rid: string, file: string, pj: string | null) =>
  * 是「脚本确实改了，但核对没通过」。前端只翻译这里的值，不判断检查本身。
  * 老后端 / `ai.taf.enabled` 关着时整个字段都没有（`undefined`），界面照旧逻辑。
  */
+export type AiOutward = 'review_shared' | 'review_updated' | 'reply_sent' | 'env_set'
+
 /** 改图助手一次整页导出的事实（后端给，不靠模型的回话） */
 export interface AiExport {
   dir: string
@@ -8007,6 +8042,8 @@ export interface AiTaskSummary {
   run_settings_written?: boolean
   /** 这一轮导出过的文件；老后端没有 */
   exports?: AiExport[]
+  /** 经确认卡做成了的对外动作与写环境变量；没做成 / 老后端没有 */
+  outward?: AiOutward[]
   /** 收尾时：自动修正了几轮（0 = 一次就过了检查）；老后端没有 */
   corrections?: number
   /** 收尾时的跟进建议（后端闭集；老后端 / 没有可建议的时候没有这个字段）。只在改图任务成功时才可能有 */
@@ -8976,6 +9013,15 @@ export type ServerEvent =
   | ({ kind: 'preparation.session'; session_id: string; config_revision: number } & ProjectScoped)
   /** AI 修复会话状态变了（新卡片 / 步骤 / 结束）：只是「重读」提示，不带内容；状态以 `GET /api/ai/fix/<fix_id>` 为准 */
   | ({ kind: 'ai.fix'; fix_id: string } & ProjectScoped)
+  /** 改图助手的确认卡出现 / 收起（`outcome` 只在收起时带）；事实以 `GET /api/ai/confirm/<sid>` 为准 */
+  | ({ kind: 'ai.confirm'; session: string; outcome?: string; cardKind?: string } & ProjectScoped)
+  /** 改图助手起草了一条期刊线索：打开反馈窗填好草稿，发不发由用户在窗里决定 */
+  | ({
+      kind: 'ai.journal_tip'
+      session: string
+      journal: Record<string, unknown>
+      body: string
+    } & ProjectScoped)
   /** 素材（PDF/PNG/JPG）变了：`ids` = 三类的并集，够用时不必再看细分 */
   | ({
       kind: 'assets.changed'
@@ -9115,6 +9161,8 @@ const EVENT_KINDS = [
   'export.progress',
   'ai.delta',
   'ai.task',
+  'ai.confirm',
+  'ai.journal_tip',
   'ai.stage',
   'ai.stalled',
   'ai.done',

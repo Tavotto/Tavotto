@@ -176,13 +176,46 @@ _HOST: tuple[ToolSpec, ...] = (
         pair=f"{BUILTIN}:figure_edit:get_journal_facts",
     ),
     _h(
-        "report_journal_issue", "journal", "outward", "_report_journal_issue_tool", "journal_report"
+        "report_journal_issue",
+        "journal",
+        "outward",
+        "_report_journal_issue_tool",
+        "journal_report",
+        pair=f"{BUILTIN}:figure_edit:report_journal_issue",
     ),
     # 审阅
-    _h("share_review", "review", "outward", "_share_review_tool", "review_share"),
-    _h("review_feedback", "review", "outward", "_review_feedback_tools", "review_feedback"),
-    _h("reply_review", "review", "outward", "_review_feedback_tools", "review_feedback"),
-    _h("resolve_review", "review", "outward", "_review_feedback_tools", "review_feedback"),
+    _h(
+        "share_review",
+        "review",
+        "outward",
+        "_share_review_tool",
+        "review_share",
+        pair=f"{BUILTIN}:figure_edit:share_review",
+    ),
+    _h(
+        "review_feedback",
+        "review",
+        "outward",
+        "_review_feedback_tools",
+        "review_feedback",
+        pair=f"{BUILTIN}:figure_edit:review_feedback",
+    ),
+    _h(
+        "reply_review",
+        "review",
+        "outward",
+        "_review_feedback_tools",
+        "review_feedback",
+        pair=f"{BUILTIN}:figure_edit:reply_review",
+    ),
+    _h(
+        "resolve_review",
+        "review",
+        "outward",
+        "_review_feedback_tools",
+        "review_feedback",
+        pair=f"{BUILTIN}:figure_edit:resolve_review",
+    ),
     # 排版
     _h(
         "layout_scene",
@@ -402,14 +435,14 @@ _HOST: tuple[ToolSpec, ...] = (
         "project_journal",
         note="绑定组装与页宽联动在 engine/projectjournal（与 journalPick 同源）；按期刊调样式在 engine/journaladjust（与 journalStyle 同源，总是新建样式）",
     ),
-    # 项目概览（第 9 期，只读）：mode = overview；第 10 期项目包加在同一个工具上
+    # 项目概览（第 9 期）与项目包（第 10 期）：mode = overview | package
     _h(
         "project",
         "project",
-        "observe",
+        "tavotto",
         "_project_tool",
         "project_overview",
-        note="图的可编辑状态与桌面项目页同一份就绪度报告（engine/readiness），排版读取经 engine/layoutannotate；只读",
+        note="overview 只读（engine/readiness + layoutannotate）；package 与桌面「导出项目包」同一条链（engine/projectpackage），只写本地文件",
     ),
     # 推荐配色（第 5 期）：mode = list | apply；写入走 apply_overrides 同一条链路，项目内可撤销，不另加确认
     _h(
@@ -555,6 +588,35 @@ _BUILTIN_RUNNER: tuple[ToolSpec, ...] = (
         _LY,
         on_demand=True,
         note="排版补丁完整词汇的只读取回；宿主侧同一份词汇直接写在 tavotto_layout_edit_plan 的说明里",
+    ),
+    # 期刊线索与外部审阅（第 13 期 D）：线索只打开填好的反馈窗、由用户提交，故记 tavotto（ADR 0248 §五 修订）
+    _b(
+        "figure_edit",
+        "report_journal_issue",
+        "journal",
+        "tavotto",
+        _JN,
+        "journal_report",
+        pair=f"{HOST}:{HOST_PREFIX}report_journal_issue",
+        on_demand=True,
+    ),
+    *(
+        _b(
+            "figure_edit",
+            name,
+            "review",
+            tier,
+            "src/tavotto/engine/agenttools/reviewtools.py::register_all",
+            gate,
+            pair=f"{HOST}:{HOST_PREFIX}{name}",
+            on_demand=True,
+        )
+        for name, tier, gate in (
+            ("share_review", "outward", "review_share"),
+            ("review_feedback", "observe", "review_feedback"),
+            ("reply_review", "outward", "review_feedback"),
+            ("resolve_review", "tavotto", "review_feedback"),
+        )
     ),
     # 建议两件与运行参数三件（第 13 期 C）；宿主的 suggest_apply 见 EXCLUDED
     *(
@@ -856,7 +918,7 @@ GAP_MISSING_ROUTE: dict[str, str] = {k: v[1] for k, v in _GAPS.items()}
 PARTIAL_GAPS: dict[str, tuple[str, str]] = {
     "builtin:figure_edit:run_settings_apply": (
         _P13,
-        "环境变量只出对照、不写（回 confirmation_required）：改用户脚本的运行环境要确认卡，卡接上后补写入。",
+        "环境变量能设置（确认卡）、不能删除：卡上还没有删除变量的写法。",
     ),
 }
 

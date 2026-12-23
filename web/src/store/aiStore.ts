@@ -1112,7 +1112,8 @@ function restoredPlaceholder(
     id: e.id,
     project: pj,
     agent: e.provider,
-    agentLabel: agentDisplayName(useAiStore.getState().caps, e.provider),
+    // 内置循环的历史行只记 `builtin`：名字留空，显示时取当前连接的名字（与现发的会话同一个叫法）
+    agentLabel: e.provider === 'builtin' ? '' : agentDisplayName(useAiStore.getState().caps, e.provider),
     prompt: e.prompt,
     script: e.script ?? '',
     panelId: null,
@@ -1856,7 +1857,7 @@ function accept(
 export const sessionAgentLabel = (
   caps: AiCapabilities | null,
   session: Pick<AiSession, 'agent' | 'agentLabel'>,
-): string => (session.agent === DATA_FIGURE_AGENT ? PRODUCT_NAME : (session.agent === 'builtin' ? session.agentLabel || 'AI' : agentDisplayName(caps, session.agent, session.agentLabel)))
+): string => (session.agent === DATA_FIGURE_AGENT ? PRODUCT_NAME : (session.agent === 'builtin' ? session.agentLabel || (caps && effectiveConnection(useAiStore.getState().connection, caps)?.label) || 'AI' : agentDisplayName(caps, session.agent, session.agentLabel)))
 
 /** 是不是「从数据出图」那一类本地会话（无脚本、无后端会话、同步 HTTP） */
 export const isDataFigureSession = (x: Pick<AiSession, 'agent'>): boolean => x.agent === DATA_FIGURE_AGENT

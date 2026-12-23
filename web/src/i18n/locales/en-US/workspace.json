@@ -2090,6 +2090,8 @@
       }
     },
     "aiFix": {
+      "envClearTitle": "Clear the environment variables for this project's scripts? This applies to every later run, and you can undo this.",
+      "envTitle": "Set environment variables for this project's scripts? They apply to every later run, and you can undo this.",
       "taskTitle": "AI fix",
       "round": "Round {{n}}",
       "steps": {
