@@ -408,6 +408,8 @@ class LegendEntries:
         self.collapsed_handles: dict[int, object] = {}
         self.sources: list = [None] * n
         self.source_gids: list[str | None] = [None] * n
+        #: 源是柱系列时：脚本原样里与第一根柱长得一样的那些柱（序号），见 `_bar_source`
+        self.bar_peers: dict[int, list[int]] = {}
         #: **确证来源**（ADR 0219 §一）：创建图例时这一项实际传入的那个 handle 对象，且它正是同一坐标轴（`fig.legend` 为所属 (Sub)Figure）里已登记、
         #: 确实画在坐标轴上的那个系列（`bind_verified_sources`）。与 `sources`（0034 的编辑绑定，可能按样式指纹 /
         #: 标签 / 位置猜出来）相互独立：样式一致性检查只认这一份，`sources` 不是来源证据
@@ -503,10 +505,41 @@ class LegendEntries:
         if self.effective_binding(j) == "follow_source":
             if j in self.category_values:
                 return Patch(facecolor=self.sources[j].to_rgba(self.category_values[j]))
-            return self.sources[j]
+            return self._bar_source(j)
         if self.is_frozen(j):
             return self.frozen[j]
         return self.pristine[j]
+
+    def bind_source(self, j: int, gid: str, source) -> None:
+        """记下这一项的源（instrument 时、改动之前）。"""
+        from matplotlib.container import BarContainer
+
+        self.sources[j], self.source_gids[j] = source, gid
+        self.bar_peers.pop(j, None)
+        if isinstance(source, BarContainer) and len(source.patches) > 1:
+            looks = [(legend_handle_fingerprint(p), p.get_visible()) for p in source.patches]
+            self.bar_peers[j] = [k for k, look in enumerate(looks) if look == looks[0]]
+
+    def _bar_source(self, j: int):
+        """源对象；柱系列的示意说的是**整组**，不是第一根柱。
+
+        matplotlib 的 handler 只看容器里的第一个，于是只改 / 只隐藏第一根柱，图例也跟着变，改别的柱却不变。
+        第一根被单独改过时，换一根没被单独改过、脚本里长得一样的来代表；一样的几根全被单独改过才仍取第一根。"""
+        source, peers = self.sources[j], self.bar_peers.get(j, [])
+        edited = {gid for gid, _prop in self.state.applied}
+        free = [k for k in peers if f"{self.source_gids[j]}.bar_{k}" not in edited]
+        if not free or free[0] == 0:
+            return source
+        if source in self.leg.get_legend_handler_map():
+            return source  # 脚本给这一个对象指定了画法，换成别的对象就用不上它了
+        k = free[0]
+        bars = list(source.patches)
+        return type(source)(
+            [bars[k], *bars[:k], *bars[k + 1 :]],
+            source.errorbar,
+            orientation=source.orientation,
+            label=source.get_label(),
+        )
 
     # ---- 视图 ----
     def shown(self) -> list[int]:
@@ -1665,8 +1698,7 @@ def bind_legend_entries(
             pick, binding = bar_fp[0], "follow_source"
         if pick is None:
             continue
-        model.sources[j] = pick[1]
-        model.source_gids[j] = pick[0]
+        model.bind_source(j, pick[0], pick[1])
         model.default_binding[j] = binding
 
 
@@ -1739,8 +1771,7 @@ def bind_verified_sources(leg: Legend, candidates: list[tuple[str, object]]) -> 
             and model.frozen[j] is None
             and j not in model.binding_override
         ):
-            model.sources[j] = hits[0][1]
-            model.source_gids[j] = hits[0][0]
+            model.bind_source(j, *hits[0])
             model.default_binding[j] = "custom"
 
 
