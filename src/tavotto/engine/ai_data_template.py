@@ -40,7 +40,11 @@ import threading
 import tokenize
 from dataclasses import dataclass, replace
 
-from . import ai_data_figure as adf, ai_data_recipe as recipe_mod, xlsxread
+from . import (
+    ai_data_figure as adf,
+    ai_data_recipe as recipe_mod,
+    xlsxread,
+)
 from .ai_data_figure import (
     ColumnTagger,
     JsonlError,
@@ -449,12 +453,14 @@ def category_labels(d, p, with_n):
 
 
 # ---- 变化趋势（trend）
-def trend_data(header, rows, x, ys, group, facet, unit, x_is_date, err=None, by_row=False):
+def trend_data(
+    header, rows, x, ys, group, facet, unit, x_is_date, err=None, by_row=False, negate=False
+):
     """每个（分面, 分组, y 列, 个体）一条序列 `(xs, vals)`，按 x 稳定排序（同 x 保持行序）。x 不是值（日期格式不对 / 非数）、
     分组 / 分面 / 个体为空的行不画；y 不是数 → NaN（折线在这里断开，不插值不填 0）。
     `err`（误差列名，配方的 `err`：单个 y 是一个列名，多个 y 是与 `ys` 等长的列名数组，每个 y 配各自的）：另给 `d["errs"]`——每个（分面, 分组, y 列）一条 `(xs, ys, 误差)`，只含 x 与 y 都有值的行，按 x 稳定排序；
     误差格是空 / NaN / 文字 / 负数 = NaN（这个点没有误差线）。不给 `err` 时返回的字典里没有 `errs`。
-    `by_row`：横轴来回扫描的曲线，序列按行的先后、不按 x 排序。"""
+    `by_row`：横轴来回扫描的曲线，序列按行的先后、不按 x 排序。`negate`：每个 y 取负（阻抗谱按惯例画 −Z″，轴标题写明负号）。"""
     xi = header.index(x)
     yis = [header.index(y) for y in ys]
     gi = header.index(group) if group else None
@@ -485,6 +491,8 @@ def trend_data(header, rows, x, ys, group, facet, unit, x_is_date, err=None, by_
         groups.append(g)
         for k, (y, yi) in enumerate(zip(ys, yis)):
             kind, v = parse_cell(r[yi])
+            if negate and kind == "numeric":
+                v = 0.0 - v
             series.setdefault((p, g, y, u), []).append((xv, v if kind == "numeric" else math.nan))
             if eis is not None and kind == "numeric":
                 ek, ev = parse_cell(r[eis[k]])
@@ -3119,6 +3127,9 @@ def _render_trend(entry, recipe, data_rel, stem, style) -> str:
             recipe, entry.summary
         )  # 合并的重复测量：值列是合成的，单位取那几列在单位行里共同的
     )
+    negated = recipe.convention == "nyquist_negated"
+    if negated:
+        ylabel = f"−{ylabel}"
     # 单位行里的共同单位已经写在纵轴标题上（「量名 (单位)」）：图例只留名字，不逐条重复；轴标题留空（只有单位没有量名）时单位留在图例里，不丢
     legend_units = (
         replace(entry.summary, col_units={})
@@ -3170,7 +3181,8 @@ def _render_trend(entry, recipe, data_rel, stem, style) -> str:
     L += [
         "    d = trend_data(header, rows, X, YS, GROUP, FACET, UNIT, X_IS_DATE"
         + (", ERR" if recipe.err is not None else "")
-        + (", by_row=True)" if recipe.order == "by_row" else ")"),
+        + (", by_row=True" if recipe.order == "by_row" else "")
+        + (", negate=True)" if negated else ")"),
         "    groups, panels = d['groups'], d['panels']",
     ]
     L += _rc_lines(style, True)
@@ -3231,6 +3243,9 @@ def _render_trend(entry, recipe, data_rel, stem, style) -> str:
             "        ax = row[0]",
             "        ax.set_ylabel(PANEL_YLABELS[k])",
         ]
+        if recipe.convention == "reversed_x":
+            L.append("        if k == 0:")
+            L.append("            ax.invert_xaxis()")
         if x_is_date:
             L.append("        ax.xaxis_date()")
         if recipe.scale in ("log_x", "log_xy"):
@@ -3270,6 +3285,29 @@ def _render_trend(entry, recipe, data_rel, stem, style) -> str:
         L.append('        ax.set_yscale("log")')
     if recipe.scale in ("log_x", "log_xy"):
         L.append('        ax.set_xscale("log")')
+    if recipe.convention == "reversed_x":  # 这类谱图按惯例从大到小画
+        L += ["        if not ax.xaxis_inverted():", "            ax.invert_xaxis()"]
+    if recipe.convention in (
+        "nyquist",
+        "nyquist_negated",
+    ):  # 实部与虚部同一个量：等比例，半圆不变形
+        L.append("        ax.set_aspect('equal', adjustable='datalim')")
+    if (
+        recipe.convention == "decision_curve"
+    ):  # Treat all 一路跌到很深的负值：窗口只留有用的那一段，各模型才分得开（数据一个不少）
+        L += [
+            "        top = max((v for _xs, vs in pools for v in vs if v == v), default=0)",
+            "        if top > 0:",
+            "            ax.set_ylim(-0.25 * top, 1.1 * top)",
+        ]
+    if recipe.convention == "unit_diagonal":
+        L += [
+            "        ax.plot(",
+            f"            [0, 1], [0, 1], color={IDENTITY_COLOR!r}, linestyle={FIT_LINESTYLE!r}, linewidth={lw[0]!r}, zorder=0,",
+            "            label=make_label('identity_line', '', p),",
+            "        )",
+            "        ax.set(xlim=(-0.02, 1.02), ylim=(-0.02, 1.02), aspect='equal')",
+        ]
     L += [
         "    keys = groups if GROUP else (YLABELS if len(YS) > 1 else [])",
         *_trend_legend_handle_lines(with_line, with_points, mid_lw),
@@ -4524,6 +4562,7 @@ def _expected_trend(values, recipe, fits: list | None = None) -> list[dict]:
         recipe.unit,
         x_is_date,
         by_row=recipe.order == "by_row",
+        negate=recipe.convention == "nyquist_negated",
     )
     tags = _layer_tags(recipe)
     out = []
@@ -4580,6 +4619,12 @@ def _expected_trend(values, recipe, fits: list | None = None) -> list[dict]:
                         seg = hline_segment(pool, s)
                         if seg:
                             out.append(_entry(lab, "xy", _interleave(*seg), (len(seg[0]), 2)))
+        if recipe.convention == "unit_diagonal":
+            out.append(
+                _entry(
+                    make_label("identity_line", "", p), "xy", _interleave([0, 1], [0, 1]), (2, 2)
+                )
+            )
     return out
 
 
