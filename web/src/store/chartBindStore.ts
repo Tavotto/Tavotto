@@ -1,7 +1,7 @@
 // 绑定草稿与文档分离；只有当前请求的成功预览才允许一次文档事务确认。
 import { create } from 'zustand'
 import { worksheetCaptionParts } from '@/types/chartModel'
-import type { ChartBandGradient, ChartLegendEntry, ChartModel, ChartSeries, ChartSeriesKind } from '@/types/chartModel'
+import type { ChartBandGradient, ChartLegendEntry, ChartModel, ChartSeries, ChartImageSpec, ChartSeriesKind } from '@/types/chartModel'
 import { chartSourceFields } from '@/lib/chartSource'
 import { backendCodedErrorText, backendErrorText } from '@/lib/api'
 import { t } from '@/i18n'
@@ -17,8 +17,8 @@ import { graphicRank } from '@/lib/chartSceneNodes'
 import type { FigureOrigin } from '@/types/document'
 
 export function hasBoundLayout(model: ChartModel): boolean {
-  return model.axes.length > 1 ||
-    model.series.some(series => series.region?.shape === 'prediction_ellipses')
+  return model.axes.length > 1 || model.axes.some(axis => (axis.polar && !('angular_step_deg' in axis.polar))) ||
+    model.series.some(series => series.kind === 'pie' || series.raster_extent || series.histogram_normal || series.region?.shape === 'prediction_ellipses')
 }
 
 const NO_GUESS = { x: false, y: false } as const
@@ -43,6 +43,9 @@ export interface ChartSeriesForm {
   y2Col?: string
   yOffset?: number
   kind: ChartSeriesKind
+  contourScale?: ChartSeries['contour_scale']
+  strokeScale?: ChartSeries['stroke_scale']
+  imageSpec?: ChartImageSpec
   indexedStack?: ChartSeries['indexed_stack']
   bandGradient?: ChartBandGradient
   cbarNode?: string
@@ -74,7 +77,10 @@ export interface ChartBindForm {
   datasetText: string
   depthHeaders?: ChartModel['column_metadata']
   arrowheadFills?: Record<string, boolean>
+  ringLayouts?: Record<string, { hole_fraction: number; ring_gap?: number; radius?: number; sweep_angle?: number; min_label_percent?: number; colors?: string[] }>
+  gridEdits?: Record<string, string>
   gridText: string
+  gridLabels?: string
   /** N4 图例合同草稿：空列表 = 本请求不带 legend 键（请求身份不变）。 */
   legend: ChartLegendForm[]
 }
@@ -125,15 +131,32 @@ export function formFor(chart?: PanelChartState): ChartBindForm {
     }
   }
   if (Object.keys(depths).length) form.depthHeaders = depths
-  for (const { id, event_span } of chart.model.series) {
-    if (event_span?.head_pt && event_span.filled_head !== undefined) {
+  for (const { id, axes, pie, event_span } of chart.model.series) {
+    const polar = chart.model.axes.find(ax => ax.id === axes)?.polar
+    if (event_span?.head_pt && (event_span.filled_head !== undefined || (polar && 'angle_scale' in polar))) {
       (form.arrowheadFills ??= {})[id] = event_span.filled_head ?? true
+    }
+    if (pie) {
+      (form.ringLayouts ??= {})[id] = {
+        hole_fraction: pie.hole_fraction ?? 0,
+        ...(pie.subcategories ? { ring_gap: pie.ring_gap ?? 0 } : { radius: pie.radius, sweep_angle: pie.sweep_angle ?? 360 }),
+        ...(pie.min_label_percent != null ? { min_label_percent: pie.min_label_percent } : {}),
+        ...(pie.sibling_lightness && pie.colors ? { colors: [...pie.colors] } : {}),
+      }
     }
   }
   const columns = chart.model.dataset.columns
   const calculated = new Set<string>()
-  for (const { row_groups: groups, x } of chart.model.series) {
-    if (groups?.profile_columns && x) calculated.add(x)
+  for (const { box_summary: summary, stored_box_summary: stored, notched_box: notch, quartile_box: quartile, sample_means: means, row_groups: groups, x } of chart.model.series) {
+    if ((notch || quartile || means || groups?.profile_columns) && x) calculated.add(x)
+    if (stored) {
+      for (const name of stored.positions) calculated.add(name)
+      for (const field of ['quartiles', 'whiskers', 'mean', 'extrema', 'percentiles'] as const) calculated.add(stored[field])
+    }
+    if (summary) for (const key of ['q1', 'q3', 'lower', 'upper', 'median'] as const) {
+      const column = summary[key]
+      if (column) calculated.add(column)
+    }
   }
   const names = Object.keys(columns).filter(name => !calculated.has(name))
   const quote = (v: string | number) => /[,;\t\r\n"]/.test(String(v)) || String(v) !== String(v).trim()
@@ -166,12 +189,14 @@ export function formFor(chart?: PanelChartState): ChartBindForm {
   form.xKind = ax.kind === 'categorical' ? 'categorical' : 'numeric'
   form.series = chart.model.series.map(sr => ({
     node: sr.node, kind: sr.kind, xCol: sr.x, yCol: sr.y,
-    y2Col: sr.y2, yOffset: sr.y_offset, yerrCol: sr.yerr, cbarNode: sr.cbar_node, indexedStack: sr.indexed_stack, bandGradient: sr.band_gradient, style: { ...sr.style },
+    y2Col: sr.y2, yOffset: sr.y_offset, yerrCol: sr.yerr, cbarNode: sr.cbar_node, imageSpec: sr.image_spec, contourScale: sr.contour_scale, strokeScale: sr.stroke_scale, indexedStack: sr.indexed_stack, bandGradient: sr.band_gradient, style: { ...sr.style },
   }))
   form.categoriesCol = form.xKind === 'categorical' ? form.series[0]?.xCol ?? '' : ''
   const image = chart.model.series.find(sr => sr.kind === 'image')
   const grid = image?.grid ? chart.model.dataset.grids?.[image.grid] : undefined
-  if (grid) form.gridText = grid.values.map(row => row.join('\t')).join('\n')
+  if (grid?.encoding) form.gridEdits = {}
+  else if (grid) form.gridText = grid.values.map(row => row.map(value => value ?? 'NA').join('\t')).join('\n')
+  if (grid?.labels) form.gridLabels = grid.labels.map(row => row.join('\t')).join('\n')
   return form
 }
 interface ChartBindState {
@@ -369,11 +394,36 @@ export const useChartBindStore = create<ChartBindState & ChartBindActions>()((se
         const f = s.form
         const originalForm = s.draftChart ? formFor(s.draftChart) : null
         const dataOnly = s.draftChart && originalForm &&
-          JSON.stringify({ ...f, datasetText: originalForm.datasetText, depthHeaders: originalForm.depthHeaders, arrowheadFills: originalForm.arrowheadFills }) === JSON.stringify(originalForm)
+          JSON.stringify({ ...f, datasetText: originalForm.datasetText, gridText: originalForm.gridText, gridEdits: originalForm.gridEdits, gridLabels: originalForm.gridLabels, depthHeaders: originalForm.depthHeaders, ringLayouts: originalForm.ringLayouts, arrowheadFills: originalForm.arrowheadFills }) === JSON.stringify(originalForm)
           && (hasBoundLayout(s.draftChart.model) || s.draftChart.model.axes.some(ax => ax.category_column || ax.y_category_column || ax.row_tick_labels) ||
-            s.draftChart.model.series.some(sr => sr.skip_missing || sr.missing_rows || sr.indexed_stack || sr.baseline_column || sr.row_groups) || f.datasetText === originalForm.datasetText ||
+            s.draftChart.model.series.some(sr => sr.skip_missing || sr.missing_rows || sr.indexed_stack || sr.baseline_column || sr.row_groups || sr.image_spec?.cell_groups?.label_columns) || f.datasetText === originalForm.datasetText ||
             Object.values(s.draftChart.model.dataset.columns).every(col => col.every(v => typeof v === 'number')))
         let bound = s.draftChart
+        if (bound && JSON.stringify(f.ringLayouts) !== JSON.stringify(originalForm?.ringLayouts)) {
+          bound = structuredClone(bound)
+          const owner = useDocumentStore.getState().doc.objects.find(o => o.id === s.panelId)
+          for (const { id, pie } of bound.model.series) {
+            const dimensions = f.ringLayouts?.[id]
+            if (!pie || !dimensions) continue
+            if (dimensions.min_label_percent != null && dimensions.min_label_percent !== pie.min_label_percent) {
+              // The OPJU root plot stores this percentage as a 32-bit float.
+              // Preview the exact cutoff the user will reopen in the native file.
+              pie.min_label_percent = owner?.type === 'panel' && owner.originProject
+                ? Math.fround(dimensions.min_label_percent) : dimensions.min_label_percent
+            }
+            if (dimensions.colors && pie.sibling_lightness) pie.colors = [...dimensions.colors]
+            if (dimensions.radius !== undefined) pie.radius = dimensions.radius
+            if (dimensions.sweep_angle !== undefined && dimensions.sweep_angle !== (pie.sweep_angle ?? 360)) {
+              if (dimensions.sweep_angle === 360) delete pie.sweep_angle
+              else pie.sweep_angle = dimensions.sweep_angle
+            }
+            for (const key of ['hole_fraction', 'ring_gap'] as const) {
+              if (dimensions[key] === undefined || dimensions[key] === (pie[key] ?? 0)) continue
+              if (dimensions[key] === 0) delete pie[key]
+              else pie[key] = dimensions[key]
+            }
+          }
+        }
         if (bound && JSON.stringify(f.arrowheadFills) !== JSON.stringify(originalForm?.arrowheadFills)) {
           bound = structuredClone(bound)
           for (const { id, event_span } of bound.model.series) {
@@ -381,12 +431,30 @@ export const useChartBindStore = create<ChartBindState & ChartBindActions>()((se
             if (event_span && originalForm?.arrowheadFills?.[id] !== undefined && filled !== undefined) event_span.filled_head = filled
           }
         }
+        const gridId = bound?.model.series.find(sr => sr.kind === 'image')?.grid
+        const edits: [number, number, number | null][] = Object.entries(f.gridEdits ?? {}).map(([key, text]) => {
+          const [row, col] = key.split(',').map(Number)
+          const cell = text.trim()
+          if (!cell || cell.toUpperCase() === 'NA') return [row, col, null]
+          if (!/^[+-]?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?$/i.test(cell) || !Number.isFinite(Number(cell))) throw new Error(t('chartBind.invalidCell', { ns: 'workspace' }))
+          return [row, col, Number(cell)]
+        })
+        if (!dataOnly && bound && edits.length) {
+          bound = await chartBind({ file: s.file!, scene_digest: s.scene!.scene_digest,
+            ...chartSourceFields(s.chartSource), existing_chart: bound, grid_id: gridId, grid_edits: edits })
+        }
+        const storedGrid = gridId ? bound?.model.dataset.grids?.[gridId] : undefined
         const result = dataOnly && bound ? await chartBind({
           file: s.file!, scene_digest: s.scene!.scene_digest, ...chartSourceFields(s.chartSource),
           existing_chart: bound,
           ...(JSON.stringify(f.depthHeaders) !== JSON.stringify(originalForm.depthHeaders)
             ? { depth_headers: f.depthHeaders } : {}),
           ...(f.datasetText !== originalForm.datasetText ? { dataset_text: f.datasetText } : {}),
+          ...(edits.length || f.gridText !== originalForm.gridText || f.gridLabels !== originalForm.gridLabels
+            ? { grid_id: bound.model.series.find(sr => sr.kind === 'image')?.grid } : {}),
+          ...(f.gridText !== originalForm.gridText ? { grid_text: f.gridText } : {}),
+          ...(edits.length ? { grid_edits: edits } : {}),
+          ...(f.gridLabels !== originalForm.gridLabels ? { grid_labels: f.gridLabels } : {}),
         }) : await chartBind({
           file: s.file!, scene_digest: s.scene!.scene_digest, ...chartSourceFields(s.chartSource),
           axes_id: 'ax1', rect: f.rect, axes_nodes: f.axesNodes,
@@ -401,10 +469,11 @@ export const useChartBindStore = create<ChartBindState & ChartBindActions>()((se
             y_offset: sr.kind === 'line' ? sr.yOffset : undefined,
             indexed_stack: sr.kind === 'bar' ? sr.indexedStack : undefined,
             band_gradient: sr.kind === 'band' ? sr.bandGradient : undefined,
-            yerr_col: sr.yerrCol || undefined, cbar_node: sr.cbarNode || undefined, style: sr.style,
+            yerr_col: sr.yerrCol || undefined, cbar_node: sr.cbarNode || undefined, contour_scale: sr.kind === 'contour' ? sr.contourScale : undefined, stroke_scale: sr.kind === 'line' ? sr.strokeScale : undefined, image_spec: sr.kind === 'image' ? sr.imageSpec : undefined, style: sr.style,
           })),
           dataset_text: f.datasetText || undefined,
-          ...(f.series.some(sr => sr.kind === 'image') ? { grid_text: f.gridText } : {}),
+          ...(f.series.some(sr => sr.kind === 'image') ? storedGrid?.encoding ? { grid: storedGrid } : { grid_text: f.gridText } : {}),
+          ...(f.gridLabels !== undefined && f.series.some(sr => sr.kind === 'image') ? { grid_labels: f.gridLabels } : {}),
           // N4 图例合同：有才发——缺省请求与既有身份逐字节相同
           ...(f.legend.length
             ? { legend: f.legend.map(lg => ({
@@ -438,7 +507,7 @@ export const useChartBindStore = create<ChartBindState & ChartBindActions>()((se
         // 旧校准（rect / 轴证据 / 选中节点 / 由旧来源恢复的图表）只对旧场景成立：新 digest 配旧值
         // 再点一次预览，等于把旧轴刻度绑到替换后的图上。这里连同草稿一起作废，只保留用户敲的数据。
         if ((err as { code?: string }).code === 'chart_source_changed') {
-          const data = { datasetText: get().form.datasetText, gridText: get().form.gridText }
+          const data = { datasetText: get().form.datasetText, gridText: get().form.gridText, gridLabels: get().form.gridLabels }
           set({
             form: { ...structuredClone(DEFAULT_FORM), ...data },
             formRev: 0, draftSource: 'new', axesGuessed: { ...NO_GUESS }, draftChart: null, draftRender: null,

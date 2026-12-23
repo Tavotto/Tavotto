@@ -297,7 +297,7 @@ export function SuggestionCard({ entry, latest = true }: { entry: PlanEntry; lat
           <span className="type-meta tabular-nums" data-suggestion-count>
             {cp('todo.count', { count: todos.length })}
           </span>
-          {entry.agent && (
+          {entry.agent && entry.agent.host !== 'builtin' && (
             <>
               <span className="-mx-0.5 text-ink-faint" aria-hidden>
                 ·

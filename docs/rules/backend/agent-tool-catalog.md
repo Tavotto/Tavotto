@@ -56,6 +56,8 @@ order: 345
   组随第 13 期逐个登记，实现放 `agenttools/<组>tools.py`、由 `ondemand.py` 末尾 import；`OnDemandTool.available` 是功能开关。
   已登记（都只给 `figure_edit`）：`journal`（`list_journals`、`get_journal_facts`，`journaltools.py`）；`layout`（场景、摘要、标注 / 编辑 / 直接排的 plan → apply、撤销、截图、整页预检，`layouttools.py`）。
   新组的实现模块登记在 `agenttools/builtin_groups.py`（只由 `app.py` import；`ondemand` / `ai_bridge` 引它会成 import 环）。
+  `suggest`（`suggest_plan`、`suggest_status`，`suggesttools.py`）：只出做完指令后顺带发现的图内**可选**改动；「有什么能改进 / 按建议改」由应用的待办卡回答（组说明里写明，用例钉住）。任务里只记下，脚本改动落定后（`Context.finish`）才用一次性 worker 渲染存卡（`agent.host="builtin"`）；同图待办卡出过的改动不再出；改图前先出方案的开关关着整组不列。没有 `suggest_apply`：用户在卡上点。
+  `run_settings`（plan / apply / undo，`runsettingstools.py`）：服务是 `engine/runsettings`（宿主同一份）。只管本任务的脚本；环境变量只出对照、不写（`confirmation_required`，记在 `catalog.PARTIAL_GAPS`）；变量值只说「已设置」，参数里的口令遮成 `***`；指到项目外的参数不收。
   排版组与宿主同名工具走同一批引擎服务与同一本 `drawingsession` 账（次数上限同宿主；内置不给退路方案 / 最佳一版，用完如实告诉用户，已写入的保留、可撤销）；量子图由应用经 `task_hooks['layout_host']` 注入（`app._AgentLayoutHost`），没有它整组不列；
   修改方案卡的脚本修改只给只读项（`Context.writable`）；写入只落排版文件（`base_revision` + `echo_digest`），不碰桌面的自动保存槽位。图片只回给 `tool_request.images` 声明过、且型号看得了图的 runner。
   没有可取的组（其它任务、或开关关着）→ 父进程不给 runner 组表 → runner 不装 `more_tools`，默认工具说明零增加。
@@ -66,7 +68,7 @@ order: 345
   代理工具被调时发 `mode=call`。runner 对回包的定义只收形状合规的整组（名字 / 说明 / schema 大小有上限、不许与现有工具或 `more_tools` 重名、不半收），关了 stdin / 回复畸形 → 工具错误 `tool_unavailable`，不挂起。
 - **父进程说了算**（`ondemand.handle`）：名字、组、模式、参数一律当不可信输入：组不在该任务的目录里 → `unknown_group`；没加载就调 → `not_loaded`（不替模型悄悄加载）；
   参数按 schema 校验一次（不认识的键拒绝）→ `bad_arguments`；每会话请求数有上限；引擎侧实现抛异常 → 稳定短码 `tool_crashed`，不带异常文本。
-- **档位不因按需取而降低**（ADR §五）：`listed` / `user_env` / `outward` 每次调用都问 `confirm` 回调，**不缓存、没有「本会话不再问」**；今天桥里 `confirm=None`（确认卡随第 13 期助手面板接上）= 这三档一律 `confirmation_required`、不执行。加载只让模型看见说明，不授予执行权。
+- **档位不因按需取而降低**（ADR §五）：`listed` / `user_env` / `outward` 每次调用都问 `confirm` 回调，**不缓存、没有「本会话不再问」**；工具经 `OnDemandTool.card` 给出冻结好的卡（`agentconfirm.Card` + `execute`），桥里 `ai_bridge._confirm_card` 挂卡等界面回答，同意了才执行；给不出卡、没有页面登录可认、只读任务 = `confirmation_required`、不执行。参数里不许有任何能代替点击的位。新增对外工具必须给卡。加载只让模型看见说明，不授予执行权。
 - **追踪**：每次请求记 `tool_requested` / `tool_returned` 事件，属性只有 `tool`（词表）、`tool_group`（词表 = 目录 `GROUPS`）、`exit_ok`；不含参数与内容。`more_tools` 在 `TOOL_NAMES` 里。
 - **token**：默认请求只多一个固定的元工具（与组数、组内工具体积无关），加载一组才多那一组的定义，同一组不重复发。量法与断言见 `tests/test_agent_ondemand.py::TestLoop`（判据 = 第一次模型请求 `tools` 的序列化字节数）。
 - 看护：`tests/test_agent_ondemand.py`（父进程 / 循环 / 真子进程握手 / 目录对拍）、`tests/test_ai_connections.py` 末尾三条（真 runner + 假网关经 `ai_bridge`）。parity 的「默认工具组对拍」排除 `on_demand` 条目。

@@ -64,7 +64,8 @@ order: 30
   `GATE_FUNCS` 要与 `_tools()` 实际用的开关一致（新增一组条件工具时补一项，用例会抓漏项）。
 - **mock 的职责是让模型走得完这一例**：每个工具恰好一份 `<工具名>.md`（JSON 对象）；回包要**给得出下一个工具必需的值**
   （例：`tavotto_layout_story` 要回 `base_revision`（字符串）与短号 `P1…`，否则 `tavotto_layout_arrange_plan` 没法调）；`base_revision`
-  一律字符串、与 schema 一致；新增工具时补 mock，回包形状抄 `bridge.py` 的真实返回。mock 里不放本机路径，项目一律 `/Users/demo/paper`。
+  一律字符串、与 schema 一致；新增工具时补 mock，回包形状抄 `bridge.py` 的真实返回。一个工具的不同 `mode` 回包形状不同时，正文写
+  `{{file:fixtures/<工具名>-{input.mode}.json}}`，每个取值一份夹具（现在只有 `tavotto_project`）。mock 里不放本机路径，项目一律 `/Users/demo/paper`。
 - **评测沙盒里没有项目目录**：用例提示词里的 `/Users/demo/paper` 在沙盒中不存在，每个带项目路径的用例都用 `append_system_prompt` 说明这一点，
   免得模型去 Read 落空、停下来问用户（没调工具就算没过）。说明只讲环境，不提该用哪个工具。
 - **运行结果只留本机**：`scripts/eval/plugin_tools/results/` 已 `.gitignore`（含本机路径与模型轨迹），不入库；报告里的结论写进 PR 说明，不把 JSON / HTML 提交。

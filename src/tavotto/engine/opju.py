@@ -79,6 +79,7 @@ class ColumnRecord:
     labels: WorksheetHeader | None = None
     storage_header: tuple[int, int] | None = None
     storage_type: int | None = None
+    missing_float: float | None = None
 
     @property
     def mixed_cells(self):
@@ -94,6 +95,15 @@ class ColumnRecord:
             and early_layout(raw)
             and raw[self.start : self.start + 1] == b"\x04"
             and self.mixed_cells
+        )
+
+    @property
+    def float32_matrix(self):
+        return (
+            self.labels is None
+            and self.storage_type == 3
+            and self.width == 4
+            and not self.flags & 0x0B
         )
 
     @property
@@ -1457,6 +1467,9 @@ def _worksheet_records(b, first):
             checksum,
             storage_header=(candidate.start(), trailer),
             storage_type=header[22],
+            missing_float=struct.unpack_from("<f", header, 132)[0]
+            if header[22] == 3 and header[61] == 4 and not header[23] & 0x0B and header[131] == 1
+            else None,
         )
         previous = name if checksum is None else None
     return records

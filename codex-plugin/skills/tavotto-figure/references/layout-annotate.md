@@ -88,12 +88,13 @@
 
 | op | 键 |
 | --- | --- |
-| `set` | `id`、`set`（字段表里这一类的键 + `x y w h rotationDeg name locked hidden`；值有上下限） |
-| `move` | `id` + `by_mm: [dx, dy]`，或 `to`（锚点，同上）+ `attach`（方位点；箭头可写 `from` / `to` = 把箭尾 / 箭头尖对过去）。锚在它上面的箭头、连接线、标签自动重新对准，不用另写；同一批里点名移动过的以你写的为准 |
-| `delete` | `id` |
+| `set` | `id`（多个对象改成一样写 `ids`）、`set`（字段表里这一类的键 + `x y w h rotationDeg name locked hidden`；值有上下限） |
+| `move` | `id`（或 `ids`）+ `by_mm: [dx, dy]`，或 `to`（锚点，同上）+ `attach`（方位点；箭头可写 `from` / `to` = 把箭尾 / 箭头尖对过去）。锚在它上面的箭头、连接线、标签自动重新对准，不用另写；同一批里点名移动过的以你写的为准 |
+| `resize` | `id`（或 `ids`）+ `scale`（倍数），或 `w` / `h`（毫米）；中心不动，`keep`（方位点）可换成别的点不动。不收文字（字号用 `set sizePt`） |
+| `delete` | `id` 或 `ids` |
 | `align` | `ids`、`mode`（`left hcenter right top vcenter bottom`）、`to`（缺省 `"selection"`；`"page"`、`{"key": id}`、`{"panel": "P1"}`） |
 | `distribute` | `ids`（≥ 3；给 `gap_mm` 时 ≥ 2）、`axis`（`h` / `v`）、`gap_mm` |
-| `order` | `id`、`to`（`front back forward backward`） |
+| `order` | `id`、`to`（`front back forward backward`）；组里的对象默认整组一起动，`alone: true` = 只动它、不越出所在的组。或 `to: {"above": id}` / `{"below": id}`：只动它，放到那个对象紧上 / 紧下 |
 | `group` / `ungroup` | `ids` + `name` / `group`（组 id，取 `vector_objects` 的 `group`） |
 | `rename_group` | `group`（组 id，取 `vector_objects` 的 `group`）、`name`（空串 = 去掉名字）：同组每个成员一起写；场景里 `group_names` 是 `{组 id: 名字}`；`group` 的 `name` 也真存下来 |
 | `rotate` | `id`、`deg`（绝对角度，顺时针为正，绕框中心） |
