@@ -175,6 +175,7 @@ OPTIONAL_ENGINE_MODULES = (
     "changeplan",
     "contactsend",
     "converthost",
+    "diagreport",
     "drawingsession",
     "envadvice",
     "envlease",
@@ -10895,6 +10896,61 @@ def project_journal(
 # ------------------------------- 项目概览（ADR 0248 第 9 期，只读） ---------------------------------
 # 只翻译：图的可编辑状态、归组、排版读取与上限全在 `engine/projectoverview`。
 PROJECT_MODES = ("overview", "package")
+
+
+DIAGNOSTICS_MODES = ("summary", "bundle")
+#: 摘要回给宿主的字数上限；整份在诊断包的 report.json 里
+DIAGNOSTICS_SUMMARY_MAX = 12000
+
+
+def diagnostics_export_available() -> bool:
+    """引擎有严格诊断报告的组装服务（`diagreport`）；旧引擎没有时 `tavotto_health` 不出现那两个参数。"""
+    return _optional_engine("diagreport") is not None
+
+
+def diagnostics_export(mode: object, project_path: object = None) -> dict:
+    """`tavotto_health(diagnostics=…)`：严格脱敏的诊断摘要 / 诊断包，只在本机，不发送（ADR 0248 第 11 期）。"""
+    mod = _optional_engine("diagreport")
+    if mod is None:
+        raise BridgeError(
+            "这个 Tavotto 版本还不能在这里出诊断信息；升级 Tavotto 后新开会话再试。",
+            code="diagnostics_export_unavailable",
+        )
+    if mode not in DIAGNOSTICS_MODES:
+        raise BridgeError("diagnostics 只能是 summary / bundle。", code="bad_arguments")
+    if project_path is not None and (not isinstance(project_path, str) or not project_path):
+        raise BridgeError("project_path 是项目目录。", code="bad_arguments")
+    if project_path:
+        root = check_scope(project_path)
+        if not os.path.isdir(root):
+            raise BridgeError(f"不是一个项目目录: {root}", code="not_found")
+    else:
+        # 没点名：这个进程里开着的图只属于一个项目时就带它（worker 日志按项目认领）
+        # 会话账本不随工作区根变化清空：推断来的项目一样过当前的范围校验，过不了的不带
+        opened = set()
+        for s in list(_SESSIONS.values()):
+            try:
+                real = check_scope(s.project)
+            except (BridgeError, OSError, ValueError):
+                continue
+            if os.path.isdir(real):
+                opened.add(real)
+        root = next(iter(opened)) if len(opened) == 1 else None
+    pid = project_id(root) if root else None
+    out: dict = {"mode": mode, "project_included": root is not None, "sent": False}
+    if mode == "summary":
+        text = mod.export_summary(root, pid)
+        out["truncated"] = len(text) > DIAGNOSTICS_SUMMARY_MAX
+        out["text"] = text[:DIAGNOSTICS_SUMMARY_MAX]
+        return out
+    try:
+        out.update(mod.export_bundle(root, pid))
+    except OSError as exc:
+        raise BridgeError(
+            "诊断包没能写进 Tavotto 的数据目录（磁盘或权限问题）。",
+            code="diagnostics_write_failed",
+        ) from exc
+    return out
 
 
 def project_overview_available() -> bool:

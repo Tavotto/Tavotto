@@ -61,6 +61,7 @@ from werkzeug.wsgi import LimitedStream
 
 from . import __version__, pdfbackend, richtext, tiffprobe
 from .engine import (
+    agentconfirm as engine_agentconfirm,
     ai_attachments as engine_ai_attachments,
     ai_bridge as engine_ai,
     ai_catalog as engine_ai_catalog,
@@ -116,6 +117,7 @@ from .engine import (
     diagexternal as engine_diagexternal,
     diagnostics as engine_diagnostics,
     diagnostics_frontend as engine_diagnostics_frontend,
+    diagreport as engine_diagreport,
     diagsend as engine_diagsend,
     discover as engine_discover,
     doclock as engine_doclock,
@@ -1579,6 +1581,8 @@ def _plan_origin_page(body, project):
         originibox,
         originlayers,
         originmatrix,
+        originpie,
+        originpolar,
         originprofiles,
         originreplay,
         originscaleaxis,
@@ -1722,6 +1726,18 @@ def _plan_origin_page(body, project):
         },
     }
 
+    expected["model"]["series"], plot_header_changes, root_inks, ring_edits = (
+        originpie.layout_changes(
+            base["model"]["series"],
+            embedded.model["series"],
+            expected["model"]["series"],
+            layout,
+        )
+    )
+    expected["model"]["series"], head_changes = originpolar.head_changes(
+        expected["model"]["series"], embedded.model["series"], layout.get("vector_heads")
+    )
+    plot_header_changes.update(head_changes)
     new_metadata, header_edits = chartmodel.resolve_tick_captions(hot.chart["model"], hot.overrides)
     # On a restored layout the source reader also knows the formerly unbound
     # long-name cells. These are the original file's verified header records.
@@ -2134,6 +2150,64 @@ def _plan_origin_page(body, project):
                 extra,
             )
 
+    if any(
+        ("angle_scale" in policy and not replay_options["native_radial_grid"])
+        or ("spoke_column" in policy and not replay_options["native_angular_rim"])
+        for ax in embedded.model["axes"]
+        if (policy := ax.get("polar"))
+    ):
+        # Archived panels may lack the dial grid or the two worksheet rulers.
+        # Adopt the source paint order and newly bound pens together, preserving edits.
+        modern_page = render_original()
+        native_axes = {
+            ax["id"]: ax
+            for ax in modern_page[1]["model"]["axes"]
+            if {"radial_grid", "rulers"}.intersection(ax.get("polar", {}))
+        }
+        if native_axes:
+            axes = [
+                {
+                    **ax,
+                    **{
+                        key: native_axes[ax["id"]][key]
+                        for key in (
+                            "polar",
+                            "gridlines",
+                            "grid_dash_stroke",
+                            "tick_marks",
+                            "tick_label_spines",
+                        )
+                        if key in native_axes[ax["id"]]
+                    },
+                }
+                if ax["id"] in native_axes
+                else ax
+                for ax in hot.chart["model"]["axes"]
+            ]
+            existing = {(p["gid"], p["prop"]) for p in (*defaults, *hot.overrides)}
+            owners = {
+                f"axes_{i}.{dim}ticks"
+                for i, ax in enumerate(axes)
+                if ax["id"] in native_axes
+                for dim in ("x", "y")
+            }
+            samples = set()
+            for i, ax in enumerate(axes):
+                if ax["id"] in native_axes and "rulers" in ax.get("polar", {}):
+                    owners.add(f"axes_{i}")
+                    samples.add(f"axes_{i}.legend")
+            extra = [
+                p
+                for p in modern_page[2]
+                if p["gid"] in owners and (p["gid"], p["prop"]) not in existing
+            ]
+            return preview_source(
+                "origin_copy_axis_layout",
+                modern_page,
+                {**hot.chart["model"], "axes": axes},
+                extra,
+                sample_owners=samples,
+            )
     captions = originreplay.caption_preview(defaults, embedded.overrides, hot.overrides)
     if drawing_present("archived_row_positions") or drawing_present("archived_scale_layout"):
         # Re-project the same live worksheet. Only the row positions and scale
@@ -2235,7 +2309,7 @@ def _plan_origin_page(body, project):
     axis_fonts.extend(
         originscaleaxis.missing_label_edits(fields, defaults, embedded.overrides, native_edits)
     )
-    sizes, positions, tick_lengths, tick_widths = [], [], [], []
+    sizes, positions, tick_lengths, tick_widths, sector_sizes = [], [], [], [], []
     size_context = originwrite.legend_size_context(fields)
     legend_scales = size_context.get("legend_scales", {})
     viewports = {}
@@ -2264,6 +2338,10 @@ def _plan_origin_page(body, project):
         return preview_required("origin_copy_scale_ticks", {"patches": tick_selection})
     for (gid, prop), value in requested.items():
         field = fields.get((gid, prop))
+        if prop == "fontsize":
+            nearest = originwrite.sector_size_preview(fields, gid, value)
+            if nearest is not None:
+                sector_sizes.append(dict(gid=gid, prop=prop, value=nearest))
         if field and field[2] in ("viewport", "scale_position"):
             viewports[gid] = value
         if field and field[2] in ("axis_title_offset", "scale_title_position"):
@@ -2311,6 +2389,8 @@ def _plan_origin_page(body, project):
                 sizes.append(dict(gid=gid, prop=prop, value=native_size))
     if axis_fonts:
         return preview_required("origin_copy_axis_font", {"patches": axis_fonts})
+    if sector_sizes:
+        return preview_required("origin_copy_sector_size", {"patches": sector_sizes})
     if cartesian_scales and (
         points := originwrite.cartesian_pen_preview(
             cartesian_scales, hot.chart["model"]["axes"], hot.facts, requested, fields, scaffold
@@ -2330,6 +2410,10 @@ def _plan_origin_page(body, project):
         metric_owners={boxes[key][0] for key in metric_ids},
         sample_owners={boxes[key][0] for key in sample_layouts},
     )
+    if not legend_updates and not sizes:
+        legend_updates = originchart.radial_legend_preview(
+            boxes, fields, hot.manifest, defaults, hot.overrides
+        )
     if not legend_updates and not sizes:
         legend_updates = originwrite.legend_column_preview(fields, requested)
     metrics_changed = False
@@ -2428,6 +2512,19 @@ def _plan_origin_page(body, project):
     record_source = layout.get("record_source", original)
     if depth_cells:
         originworksheet.refresh_caption_fields(fields, layout, new_metadata)
+    new_ring_labels = {}
+    if "radial_anchors" in layout:
+        viewport = viewports.get("axes_0")
+        anchors, new_ring_labels = originpie.anchor_changes(
+            base["model"]["series"][0],
+            embedded.model["dataset"]["columns"],
+            new_dataset["columns"],
+            layout,
+            viewport=originwrite.viewport_bounds(fields["axes_0", "position"][1], viewport)
+            if viewport
+            else None,
+        )
+        plot_header_changes.update(anchors)
     worksheet_plan = originworksheet.plan(
         record_source, base["model"]["dataset"], new_dataset, layout, depth_cells=depth_cells
     )
@@ -2445,6 +2542,10 @@ def _plan_origin_page(body, project):
         isolated_layer_span=layout.get("isolated_layer_span"),
         fixed_page_edit=layout.get("fixed_page_edit"),
         plot_order=layout.get("plot_order"),
+        plot_header_changes=plot_header_changes,
+        ring_setting_edits=ring_edits,
+        new_ring_labels=new_ring_labels,
+        root_inks=root_inks,
         legend_box=layout.get("legend"),
         masked_objects=layout.get("masked_objects"),
         grid_frames=layout.get("grid_frames"),
@@ -2506,6 +2607,7 @@ def _plan_origin_page(body, project):
             page,
             fields=candidate_fields,
             layout=cold_layout,
+            **originreplay.annotation_options(embedded.model),
         )
         if (
             originibox.archived_positions(cold["model"], hot.chart["model"])["dataset"]
@@ -2638,6 +2740,19 @@ def _plan_origin_page(body, project):
                 # Older panels may omit native axes objects. Offer a reversible preview
                 # only when it reproduces the freshly opened copy with all current edits.
                 updated = {**hot.chart, "model": layout_model()}
+                # Preserved label formulas acquire visible objects in a pre-label panel.
+                # Preview the original policy with the user's current data and edits.
+                source_labels = {
+                    s["id"]: s["pie"]["labels"]
+                    for s in base["model"]["series"]
+                    if "labels" in s.get("pie", {})
+                }
+                added_labels = {}
+                for s in updated["model"]["series"]:
+                    if s["id"] in source_labels and "labels" not in s["pie"]:
+                        added_labels[s["id"]] = s["pie"]["labels"] = source_labels[s["id"]]
+                if added_labels and matches_preview(updated, overrides=hot.overrides):
+                    return preview_required("origin_copy_sector_labels", {"labels": added_labels})
                 old_axes = {ax["id"]: ax for ax in embedded.model["axes"]}
                 native_axes = {ax["id"]: ax for ax in cold["model"]["axes"]}
                 additions = {}
@@ -2657,6 +2772,7 @@ def _plan_origin_page(body, project):
                             "mean_markers",
                             "bar_frame",
                             "line_frame",
+                            "inner_angular_axis",
                             "tick_label_pad",
                             "date_tick_unit_pt",
                             "named_ticks",
@@ -11770,31 +11886,10 @@ def api_exec_trace():
 
 
 def _exec_trace_scopes(ctx) -> list[str]:
-    """当前项目的两把执行追踪 scope 键（AI 会话按项目根、其余按项目 id）；没有项目上下文 = 空（什么都读不到）。"""
-    scopes = []
-    if ctx is not None:
-        scopes.append(engine_exectrace.scope_for(getattr(ctx, "id", None)))
-        root = getattr(ctx, "path", None)
-        if root is not None:
-            scopes.append(engine_exectrace.scope_for(str(Path(root).resolve())))
-    return [s for s in scopes if s]
-
-
-def _exec_trace_bundle_section(ctx) -> dict | None:
-    """诊断包的 `exec-traces.json`：只读、零执行；追踪关闭 / 没有项目 / 读失败都只是「不放这个文件」。"""
-    if not engine_exectrace.enabled():
-        return None
-    try:
-        scopes = _exec_trace_scopes(ctx)
-        if not scopes:
-            return None
-        recent = engine_exectrace.RECORDER.recent(
-            scopes=scopes, limit=engine_exectrace_diag.BUNDLE_TRACES + 1
-        )
-        return engine_exectrace_diag.bundle_section(recent)
-    except Exception:  # noqa: BLE001 —— 诊断包照出，少这一节
-        LOG.debug("执行追踪进诊断包失败", exc_info=True)
-        return None
+    """当前项目的执行追踪 scope 键（`engine/diagreport.exec_trace_scopes`）；没有项目上下文 = 空。"""
+    if ctx is None:
+        return []
+    return engine_diagreport.exec_trace_scopes(getattr(ctx, "id", None), getattr(ctx, "path", None))
 
 
 @app.get("/api/exec-trace/diagnostic")
@@ -11950,43 +12045,7 @@ def _diagnostics_project_status() -> dict:
     ctx = _request_ctx()
     status = project_status(ctx)
     if ctx is not None:
-        # 「为什么用了这个 Python」必须能在诊断包里读出来（ADR 0018 §诊断）：
-        # 是自动接手还是用户挑的、因为缺哪个包、那个环境的版本是多少。
-        # **这里不体检**——事实在切换当时就存下来了。
-        st = engine_projectenv.state(str(ctx.path))
-        try:
-            # **按真正生效的那条判**，不是「记住过就算数」：用户在设置里显式
-            # 指了别的解释器时，项目记住的那条并不生效，诊断包写成 project_venv
-            # 就是在骗人。这一步与报告里既有的 `find_worker_python()` 同档
-            # 开销（都可能探测一次），不额外拖慢什么。
-            effective = engine_pool.resolve_worker_python(str(ctx.path), discover=False)[1]
-        except engine_pool.WorkerError:
-            effective = ""
-        status["environment_resolution"] = {
-            "source": effective,
-            "automatic": st.get("automatic", False),
-            "trigger": st.get("trigger", ""),
-            "module": st.get("module", ""),
-            "python_version": st.get("python_version", ""),
-            "matplotlib_version": st.get("matplotlib_version", ""),
-            "support": st.get("support", ""),
-            # 项目内的解释器只出**项目相对**路径：用户主目录名不该无谓地
-            # 进诊断包，而相对路径已经足够定位问题。
-            "executable": st.get("python_relative", ""),
-        }
-        # 受控依赖修复的账（ADR 0019 §诊断）：修过几轮、受管环境里装了什么。
-        # **不含** index 地址、pip 配置、绝对路径——那三样是这一族功能里
-        # 最容易顺手泄漏凭据的地方。
-        status["dependency_repair"] = engine_deprepair.diagnostics_state(str(ctx.path))
-        # 最近几次缺依赖的现场（缺哪个包、当时谁在渲染、体检过哪些系统解释器、修复目标可不可用）。
-        # 这里交原值，换形与脱敏在 `diagnostics._project_section`（bundle schema 4）。
-        status["missing_dependencies"] = engine_deprepair.recent_missing_dependencies(str(ctx.path))
-        # 脚本拉起外部命令却找不到可执行文件（bundle schema 15）：交原值，换形与脱敏在 `diagnostics._project_section`
-        status["missing_commands"] = engine_deprepair.recent_missing_commands(str(ctx.path))
-        status["managed_environment_jobs"] = engine_envdiag.recent(ctx.path)
-        # 最近几次脚本运行 / 准备的结果分类（成功 / 失败 / 取消 + 稳定错误码计数）：试运行与准备把失败接在自己里面
-        # （200 + `error` / 会话终局），不进 recent_errors，这里补上「失败过、什么类别」（bundle schema 6）。
-        status["recent_runs"] = engine_taskdiag.run_summary(engine_taskdiag.STORE, ctx.id)
+        engine_diagreport.add_project_facts(status, str(ctx.path), ctx.id)
     return status
 
 
@@ -12021,15 +12080,13 @@ def _build_diagnostics_bundle(
     status = _diagnostics_project_status()
     ctx = _request_ctx()
     pid = getattr(ctx, "id", None)
-    common = dict(
-        project=status,
+    common = engine_diagreport.bundle_inputs(
+        status,
         port=request.host.rsplit(":", 1)[-1],
+        project_id=pid,
+        root=getattr(ctx, "path", None),
         frontend=frontend,
         frontend_dropped=frontend_dropped,
-        # 本项目最近几次任务的冻结快照（失败在前）；只读登记表，不采集（T04）
-        task_snapshots=engine_taskdiag.bundle_section(engine_taskdiag.STORE, pid) if pid else None,
-        # 本项目最近几次任务的执行追踪（失败在前），出门前经独立的白名单投影（ADR 0151 PR4，bundle schema 9）
-        exec_traces=_exec_trace_bundle_section(ctx),
     )
     if detail is None:
         return engine_diagnostics.build_bundle(**common)
@@ -12709,6 +12766,8 @@ def _review_elements(kind: str, req, seg: dict) -> tuple[list, list | None]:
 
 
 engine_reviewshare.set_renderer(_review_render)
+#: 确认卡出图一次一张：两个标签页同时交出图描述时，先到的那张定下来
+_CONFIRM_RENDER_LOCK = threading.Lock()
 
 
 def _review_scope():
@@ -27903,6 +27962,8 @@ def _ai_run_impl():
             task_hooks=_ai_task_hooks(ctx, info["script"], info["entry"], selection),
             # 用户附的参考图（ADR 0175）：只是暂存 id，图片本身早已经由 `/api/ai/attachments` 上传；不附图时恒为空
             attachments=engine_ai_attachments.valid_ids(body.get("attachments")),
+            # 本任务的确认卡只认这个页面登录回答（ADR 0008 修订）
+            card_owner=_card_login(),
         )
     except engine_ai.DuplicateRequest as dup:
         # 同一条请求已经登记过：返回既有会话，不 spawn、不重复记遥测
@@ -29551,6 +29612,106 @@ def api_ai_cancel(sid):
     持有它的另一个服务进程执行（≤ 数秒，终态以会话详情的 `final` 为准）。`ok:false` 带 `reason`（#1113）。"""
     project = str(require_project().resolve())
     return jsonify(engine_ai.cancel_detailed(sid, project))
+
+
+# ---- 改图助手的确认卡（ADR 0248 §五）---------------------------------------
+# 卡在 `engine/agentconfirm` 里冻结并等待；这里只做读取、给分享卡出画面、记下用户的回答。回答与出图只认发起任务的页面登录。
+def _confirm_error(code: str, status: int):
+    resp = jsonify({"ok": False, "error": code, "code": code, "params": {}})
+    resp.status_code = status
+    resp.headers["Cache-Control"] = "no-store"
+    return resp
+
+
+def _confirm_card(sid: str, card_id: object):
+    """当前项目里这个任务正在等的那张卡；别的项目的、过期的、对不上号的一律当没有。"""
+    card = engine_agentconfirm.current(sid)
+    if (
+        card is None
+        or card.project != current_ctx().id
+        or (card_id is not None and card.id != card_id)
+    ):
+        return None
+    return card
+
+
+@app.get("/api/ai/confirm/<sid>")
+def api_ai_confirm(sid):
+    card = _confirm_card(sid, None)
+    login = _card_login()
+    mine = card is not None and login is not None and login == card.owner
+    return _review_json({"card": card.public(private=mine) if card else None})
+
+
+@app.get("/api/ai/confirm/<sid>/preview")
+def api_ai_confirm_preview(sid):
+    card = _confirm_card(sid, request.args.get("card"))
+    if card is None or card.preview is None:
+        abort(404)
+    return Response(card.preview, mimetype="image/png", headers={"Cache-Control": "no-store"})
+
+
+@app.post("/api/ai/confirm/<sid>/render")
+def api_ai_confirm_render(sid):
+    """分享卡的画面：界面按此刻的画布给出图描述，引擎出一次图冻结在卡上——之后显示的与发出去的都是这一张。"""
+    body = _review_body()
+    card = _confirm_card(sid, body.get("card_id"))
+    if card is None or not card.needs_preview:
+        return _confirm_error("ai_confirm_gone", 404)
+    if not _card_answer_allowed(card.owner, refusal=False):
+        return _confirm_error("ai_confirm_other_page", 403)
+    render = body.get("render")
+    seg = render.get("original") if isinstance(render, dict) else None
+    if not isinstance(seg, dict) or seg.get("figure_id") != card.figure.get("panel_id"):
+        engine_agentconfirm.finish(card, engine_agentconfirm.FAILED, "figure_not_on_canvas")
+        return _review_json({"ok": False})
+    render = {"original": seg}
+    with _CONFIRM_RENDER_LOCK:
+        if card.preview is None:
+            try:
+                rendered = _review_render(
+                    card.figure["target"], render, engine_reviewshare.LONG_EDGE_PX
+                )
+            except engine_reviewshare.SourceDiffers:
+                engine_agentconfirm.finish(card, engine_agentconfirm.FAILED, "source_differs")
+                return _review_json({"ok": False})
+            except Exception as exc:  # noqa: BLE001 —— 出不来就收卡；异常文本里可能有路径，只记类型
+                LOG.warning("确认卡出图失败 类型=%s", type(exc).__name__)
+                engine_agentconfirm.finish(card, engine_agentconfirm.FAILED, "render_failed")
+                return _review_json({"ok": False})
+            card.frozen = (rendered, render)
+            card.digest = engine_reviewshare.render_digest(render)
+            card.line = engine_reviewshare.requested_line(body.get("line"))
+            card.preview = rendered.png
+    return _review_json({"ok": True})
+
+
+@app.post("/api/ai/confirm/<sid>/answer")
+def api_ai_confirm_answer(sid):
+    body = _review_body()
+    card = _confirm_card(sid, body.get("card_id"))
+    answer = body.get("answer")
+    if card is None:
+        return _confirm_error("ai_confirm_gone", 404)
+    if answer not in ("yes", "no"):
+        return _confirm_error("ai_confirm_bad_answer", 400)
+    if not _card_answer_allowed(card.owner, refusal=answer == "no"):
+        return _confirm_error("ai_confirm_other_page", 403)
+    if answer == "no":
+        engine_agentconfirm.finish(card, engine_agentconfirm.DECLINED)
+    elif card.needs_preview and card.preview is None:
+        return _confirm_error("ai_confirm_not_ready", 409)
+    elif card.needs_preview and (
+        not isinstance(body.get("render"), dict)
+        or engine_reviewshare.render_digest({"original": body["render"].get("original")})
+        != card.digest
+    ):
+        # 画布在卡出来之后改过：不发
+        engine_agentconfirm.finish(card, engine_agentconfirm.CHANGED)
+    else:
+        engine_agentconfirm.finish(card, engine_agentconfirm.APPROVED)
+    # 结局随回包带回：事件流断着时界面也能说清「为什么没发」
+    return _review_json({"ok": True, "outcome": card.outcome})
 
 
 # ------------------------- 布局的保存 / 读取 -------------------------------

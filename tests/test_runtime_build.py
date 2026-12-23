@@ -1450,6 +1450,7 @@ def test_packaged_engine_sources_execute_without_checkout_fallback(
         ("missing-wire", "engine/chartwire.py"),
         ("missing-fields", "engine/chartfields.py"),
         ("missing-package", "__init__.py"),
+        ("origin-polar", None),
         ("origin-dual-x", None),
     ],
 )
@@ -1496,6 +1497,7 @@ def test_packaged_fixed_chart_renders_from_spec_sources(
         from tavotto.engine import originchart
 
         fixture = {
+            "origin-polar": "pColormapLine",
             "origin-dual-x": "YSharedDoubleX",
         }[case]
         raw = (REPO / "tests/fixtures/origin/originlab" / (fixture + ".opju")).read_bytes()
@@ -1573,7 +1575,9 @@ def test_packaged_fixed_chart_renders_from_spec_sources(
     assert reply["fragment_b64"]
     if case.startswith("origin-"):
         gids = {e["gid"] for e in reply["manifest"]["elements"]}
-        if case == "origin-dual-x":
+        if case == "origin-polar":
+            assert {"axes_0.collections_0", "axes_0.yticks", "axes_1.colorbar"} <= gids
+        elif case == "origin-dual-x":
             assert {"axes_0.lines_0", "axes_0.xticks", "axes_1.xticks", "fig.texts_0"} <= gids
             svg = ET.fromstring(base64.b64decode(reply["fragment_b64"]))
             spans = svg.findall(".//*[@id='fig.texts_0']//{*}tspan")

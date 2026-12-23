@@ -98,8 +98,14 @@
     "snapshotAvailableShort": "Umkehrbar",
     "snapshotClearedShort": "Bereinigt",
     "state": {
+      "layoutRunSettingsChanged": "Layout und Laufzeitargumente geändert",
+      "runSettingsChangedExported": "Laufzeitargumente geändert, Dateien exportiert",
       "changed": "Geändert",
-      "unchanged": "Keine Änderung"
+      "unchanged": "Keine Änderung",
+      "reviewShared": "Prüflink erstellt",
+      "reviewUpdated": "Prüflink aktualisiert",
+      "replySent": "Antwort gesendet",
+      "envSet": "Umgebungsvariablen gesetzt"
     },
     "title": "Aufgabenverlauf",
     "unpin": "Lösen",
@@ -255,6 +261,7 @@
     "kindSubscription": "Tarif"
   },
   "process": {
+    "notCompleted": "nicht abgeschlossen",
     "thought": "Nachgedacht ({{duration}})",
     "thoughtNoTime": "Nachgedacht"
   },
@@ -264,6 +271,8 @@
     "figure": "Ganze Abbildung"
   },
   "session": {
+    "doneLayoutRunSettings": "Fertig; Layout und Laufzeitargumente geändert",
+    "doneRunSettingsExported": "Fertig; Laufzeitargumente geändert und Dateien exportiert",
     "doneChanged": "Änderungen in das Skript geschrieben.",
     "doneNoChange": "Fertig; das Skript ist unverändert",
     "restoredNote": "Verbindung zu einer noch laufenden Aufgabe wiederhergestellt. Frühere Ausgaben werden nicht angezeigt; das Ergebnis erscheint, sobald die Aufgabe abgeschlossen ist.",
@@ -290,7 +299,22 @@
       "edit": "Skript bearbeiten",
       "verify": "Rendern und prüfen"
     },
-    "round": "Runde {{n}}"
+    "round": "Runde {{n}}",
+    "actionSep": ", ",
+    "doneWith": "Fertig; {{items}}",
+    "andDid": "{{head}}, {{items}}",
+    "did": {
+      "reviewShared": "Prüflink erstellt",
+      "reviewUpdated": "Prüflink aktualisiert",
+      "replySent": "Antwort gesendet",
+      "envSet": "Umgebungsvariablen gesetzt"
+    },
+    "sentButFailed": {
+      "replySent": "Die Antwort wurde gesendet, aber die Aufgabe wurde nicht vollständig abgeschlossen. Sie müssen sie nicht erneut senden.",
+      "reviewShared": "Der Review-Link wurde erstellt, aber die Aufgabe wurde nicht vollständig abgeschlossen. Sie müssen ihn nicht erneut erstellen.",
+      "reviewUpdated": "Der Review-Link wurde aktualisiert, aber die Aufgabe wurde nicht vollständig abgeschlossen. Sie müssen ihn nicht erneut aktualisieren.",
+      "envSet": "Die Umgebungsvariablen wurden gesetzt, aber die Aufgabe wurde nicht vollständig abgeschlossen. Sie müssen sie nicht erneut setzen."
+    }
   },
   "status": {
     "aiAlreadyRan": "Diese Anweisung wurde bereits ausgeführt (ihr Aufgabeneintrag wurde gelöscht) und wird daher nicht erneut gesendet.",
@@ -1739,5 +1763,77 @@
       },
       "many": "Diese {{count}} Stellen"
     }
+  },
+  "toolName": {
+    "read_file": "Datei lesen",
+    "list_dir": "Ordner ansehen",
+    "read_image": "Bild ansehen",
+    "create_file": "Skript anlegen",
+    "write_file": "Skript schreiben",
+    "append_file": "Skript fortsetzen",
+    "edit_file": "Skript bearbeiten",
+    "check": "Ergebnis prüfen",
+    "run_python": "Code ausführen",
+    "inspect_data": "Datenstruktur ansehen",
+    "sample_file": "Datenstichprobe",
+    "look_table": "Tabelle ansehen",
+    "propose_figures": "Abbildungen vorschlagen",
+    "ask_user": "Frage stellen",
+    "finish": "Aufgabe abschließen",
+    "list_journals": "Zeitschriften auflisten",
+    "get_journal_facts": "Zeitschriftenvorgaben nachsehen",
+    "layout_scene": "Layout lesen",
+    "layout_story": "Seite zusammenfassen",
+    "layout_render": "Seite ansehen",
+    "layout_preflight": "Layout prüfen",
+    "layout_export": "Layout exportieren",
+    "layout_edit_reference": "Layout-Optionen nachschlagen",
+    "mechanism_catalog": "Mechanismus-Formen ansehen",
+    "layout_edit_plan": "Layoutänderungen planen",
+    "layout_edit_apply": "Layoutänderungen anwenden",
+    "layout_annotate_plan": "Anmerkungen planen",
+    "layout_annotate_apply": "Anmerkungen hinzufügen",
+    "layout_annotate_undo": "Anmerkungen rückgängig machen",
+    "layout_arrange_plan": "Anordnung planen",
+    "layout_arrange_apply": "Anordnung anwenden",
+    "reference_attach": "Referenzbild laden",
+    "reference_outline": "Referenz gliedern",
+    "reference_finish": "Mit Referenz vergleichen",
+    "suggest_plan": "Verbesserungen vorschlagen",
+    "suggest_status": "Vorschläge prüfen",
+    "run_settings_plan": "Laufzeitargumente planen",
+    "run_settings_apply": "Laufzeitargumente anwenden",
+    "run_settings_undo": "Laufzeitargumente rückgängig machen",
+    "share_review": "Review-Link erstellen",
+    "review_feedback": "Review-Kommentare lesen",
+    "reply_review": "Auf Review antworten",
+    "resolve_review": "Kommentar als erledigt markieren",
+    "report_journal_issue": "Zeitschriften-Feedback öffnen"
+  },
+  "confirm": {
+    "canvasChanged": "Die Zeichenfläche wurde vor der Bestätigung geändert, daher wurde nichts hochgeladen. Falls Sie es noch benötigen, bitten Sie den Assistenten erneut darum.",
+    "previewFailed": "Das Bild zum Hochladen konnte nicht erzeugt werden, daher wurde nichts hochgeladen. Bitten Sie den Assistenten erneut darum, um es noch einmal zu versuchen.",
+    "openCanvas": "Diese Abbildung ist nicht auf der aktuellen Zeichenfläche. Öffnen Sie zuerst ihre Zeichenfläche und bestätigen Sie dann.",
+    "shareTitle": "Review-Link für diese Abbildung erstellen?",
+    "updateTitle": "Review-Link „{{title}}“ mit dem aktuellen Bild aktualisieren?",
+    "titleNote": "Titel: {{title}}",
+    "uploadNote": "Nur das Bild wird hochgeladen; Skripte und Daten bleiben auf diesem Computer. Jede Person mit dem Link kann es sehen.",
+    "replyTitle": "Diese Antwort an {{author}} senden?",
+    "replyNote": "Jede Person mit dem Review-Link kann sie sehen.",
+    "envTitle": "Umgebungsvariablen für die Skripte dieses Projekts setzen?",
+    "envNote": "Sie gelten für jeden weiteren Lauf.",
+    "share": "Link erstellen",
+    "update": "Link aktualisieren",
+    "send": "Senden",
+    "set": "Setzen",
+    "notShare": "Jetzt nicht",
+    "notUpdate": "Jetzt nicht",
+    "notSend": "Jetzt nicht",
+    "notSet": "Jetzt nicht",
+    "waiting": "Wartet auf Ihre Bestätigung",
+    "nothingSent": "Innerhalb von 10 Minuten kam keine Bestätigung, daher wurde automatisch abgebrochen und nichts gesendet. Falls Sie es noch benötigen, bitten Sie den Assistenten erneut darum.",
+    "nothingChanged": "Innerhalb von 10 Minuten kam keine Bestätigung, daher wurde automatisch abgebrochen und nichts geändert. Falls Sie es noch benötigen, bitten Sie den Assistenten erneut darum.",
+    "otherPage": "Dies wurde in einem anderen Browser gestartet. Bitte bestätigen Sie es dort, oder brechen Sie es hier ab.",
+    "preview": "Bild, das hochgeladen wird"
   }
 }
