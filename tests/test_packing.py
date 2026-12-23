@@ -71,3 +71,11 @@ def test_shading_follows_a_colour_change_but_a_hand_made_one_stays():
     st.apply_token_change(objs, {"roles.accent.fill": "#DA7452"}, {"roles.accent.fill": "#336699"})
     assert objs[0]["fillGradient"] == st.shaded("#336699", "ball")
     assert objs[1]["fillGradient"] == mine
+
+
+def test_a_wide_slab_lies_flat():
+    pts = packing.stack(12, 4, 3, 2.0)
+    _x, _y, w, h = packing.extent(pts, 2.0)
+    assert w > 3 * h  # 横放的板，不是一根斜条
+    front = [p for p in pts if abs(p[1] - max(q[1] for q in pts)) < 1e-6]
+    assert len(front) == 12

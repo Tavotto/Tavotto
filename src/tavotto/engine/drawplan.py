@@ -168,7 +168,7 @@ def offer_block() -> str:
             '- `blocks`: [{"name", "box", "heading"?}]：图分成的几块（步骤或区域，1–6 块，每块不超过 6 个部件；只有一个场景但部件多，也按左右或上下分块）。`heading` 是印在块顶端的步骤名，有它时块内顶端留出 8 mm。'
             '`panel`: true = 给这块垫一片浅色底板；`zoom_of`: "别的块里的部件名" = 这一块是那个部件的局部放大（程序画底板和从原处张开的扇面，放大块摆在那个部件旁边，中间留 12 mm 以上）。',
             '- `parts`: [{"name", "block", "box", "what", "draw", "role", "label"?, "count"?, "like"?, "mirror"?, "array"?}]：每个看得见的东西一条，名字唯一、简短。`draw` 一句话说清形状、姿态、与别的部件怎么接；'
-            f"`role` 是颜色：{_palette()}，没有学科含义；指令点名了颜色的挑最接近的，同一类东西同色、不同类不同色，同一样东西在每个阶段、每张放大图里颜色都一样；`what` = 它是什么，2–6 个字或 1–4 个词，用指令的语言（同样的东西写得一字不差）；"
+            f"`role` 是颜色：{_palette()}，没有学科含义；指令点名了颜色的挑最接近的，同一类东西同色、不同类不同色，同一样东西在每个阶段、每张放大图里颜色都一样；`what` = 它是什么，2–6 个字或 1–4 个词，用指令的语言（同样的东西写得一字不差）；图上的字用什么语言，它就用什么语言；"
             "`label` 是印在图上的字：**读者没看过指令，每样东西都要叫得出名字**，头一次出现的都标，后面重复出现的不用再标；状态变了的标出变成了什么；"
             f"同样的小东西很多个合成一条，`count` 写个数。",
             '  同样的东西只画一次：后面再出现的写 `like`: "先前那个部件名"（可加 `mirror`: "x" 左右翻 / "y" 上下翻 / "xy"），程序照样复制进它的 `box`，不用写 `draw`。'
@@ -219,6 +219,12 @@ def check_plan(raw: object, page: dict | None) -> dict:
     pw = float((page or {}).get("w") or 180.0)
     ph = float((page or {}).get("h") or 120.0)
     size = _nums(raw.get("size_mm"), 2) or [pw * 0.9, ph * 0.85]
+    said = [
+        b for r in raw.get("parts") or [] if isinstance(r, dict) and (b := _nums(r.get("box"), 4))
+    ]
+    for k in (0, 1):  # 整图大小写小了、内容却画在外面（常见：把标题的大小写了进来）：照内容算
+        reach = max((b[k] + b[k + 2] for b in said), default=0.0)
+        size[k] = reach + PAD_MM if reach > size[k] + 0.5 else size[k]
     size = [min(max(20.0, size[0]), pw), min(max(15.0, size[1]), ph)]
     at = _nums(raw.get("at_mm"), 2) or [(pw - size[0]) / 2, (ph - size[1]) / 2]
     at = [min(max(0.0, at[0]), pw - size[0]), min(max(0.0, at[1]), ph - size[1])]
@@ -402,29 +408,48 @@ def _one_arrow_per_step(plan: dict) -> None:
 
 
 def _leave_room(plan: dict) -> None:
-    """图例排在内容下方：内容已经顶满页高的，先把清单里的框等比压矮一点，给图例和留白让出地方。"""
-    if not plan["legend"]:
+    """外框与内容之间、内容与下方图例之间都要有空：页面装不下的先把清单里的框等比压小一点。"""
+    page, m = plan["page"], 4.0 if plan["border"] else 0.0
+    most = list(page)
+    if plan["legend"]:
+        wide = sum(13.0 + _wide(g["text"], 8.5) for g in plan["legend"])
+        rows = math.ceil(wide / max(plan["size"][0] - 8.0, 20.0))
+        most[1] -= LEGEND_ROW_MM * rows + 5.0 + PAD_MM + LABEL_MM  # 末尾是最下面那行标签
+    k = [min(1.0, (most[i] - 2 * m) / plan["size"][i]) for i in (0, 1)]
+    if k == [1.0, 1.0] and not m:
         return
-    wide = sum(13.0 + _wide(g["text"], 8.5) for g in plan["legend"])
-    rows = math.ceil(wide / max(plan["size"][0] - 8.0, 20.0))
-    most = plan["page"][1] - LEGEND_ROW_MM * rows - 5.0 - PAD_MM - LABEL_MM  # 末尾是最下面那行标签
-    k = most / plan["size"][1]
-    if k >= 1.0:
-        return
+
+    def moved(p: list[float]) -> list[float]:
+        return [m + p[0] * k[0], m + p[1] * k[1]]
+
     for one in (*plan["blocks"], *plan["parts"]):
         x, y, w, h = one["box"]
-        one["box"] = [x, y * k, w, h * k]
+        one["box"] = [*moved([x, y]), w * k[0], h * k[1]]
     for n in plan["notes"]:
-        n["at"] = [n["at"][0], n["at"][1] * k]
+        n["at"] = moved(n["at"])
     for d in plan["dims"]:
         for end in ("from", "to"):
-            if end in d:
-                d[end] = [d[end][0], d[end][1] * k]
+            if isinstance(d.get(end), list):
+                d[end] = moved(d[end])
+    plan["size"] = [plan["size"][i] * k[i] + 2 * m for i in (0, 1)]
+    plan["at"] = [min(plan["at"][i], page[i] - plan["size"][i]) for i in (0, 1)]
+
+
+#: 汉字、假名、谚文
+_EAST = re.compile(r"[\u3040-\u30ff\u3400-\u9fff\uac00-\ud7af]")
+
+
+def _reads_alike(plan: dict, text: str) -> bool:
+    """这几个字和图上别的字是不是同一种文字：英文图里不自动冒出一句中文（反过来也是），留给看图那一轮补。"""
+    words = [b["heading"] for b in plan["blocks"] if "heading" in b]
+    words += [p["label"] for p in plan["parts"] if "label" in p]
+    east = sum(bool(_EAST.search(w)) for w in words)
+    return not words or bool(_EAST.search(text)) == (east * 2 >= len(words))
 
 
 def _same(text: str) -> str:
     """比较两处的字是不是一回事：不看大小写、标点和开头的序号。"""
-    text = re.sub(r"^\s*(?:\(?\d+\s*[).、:：]|[（(]?[a-zA-Z][)）])\s*", "", text)
+    text = re.sub(r"^\s*(?:\(?\d+\s*[).、:：·•–-]|[（(]?[a-zA-Z][)）])\s*", "", text)
     return re.sub(r"[\W_]+", "", text.lower())
 
 
@@ -441,7 +466,7 @@ def _named(plan: dict) -> None:
             known |= {what, said}
         elif said:
             known |= {what, said}
-        elif what and what not in known and what not in legend:
+        elif what and what not in known and what not in legend and _reads_alike(plan, p["what"]):
             p["label"] = _scripts(p["what"])
             known.add(what)
     titles = set(heads.values()) - {""}
@@ -915,8 +940,14 @@ def _part_items(part: dict, raw: list) -> list[dict]:
     local: dict[str, str] = {}
     sits: dict[str, str] = {}
     rows: list[dict] = []
-    for one in _headed([_kinded(r) for r in raw if isinstance(r, dict)]):
-        rows += _net(one, part) if one.get("kind") == "net" else [one]
+    said_rows = _headed([_kinded(r) for r in raw if isinstance(r, dict)])
+    cast = _cast(said_rows, part) if any(r.get("kind") == "net" for r in said_rows) else None
+    for one in said_rows:
+        if one.get("kind") == "net":
+            made = _net(one, cast)
+            rows += [m for m in made if not (m.get("_hull") and rows)]  # 外框一个部件一个就够
+        else:
+            rows.append(_recast(one, cast) if cast else one)
     for it in rows:
         if not isinstance(it, dict) or it.get("kind") not in ("shape", "curve"):
             continue
@@ -976,7 +1007,69 @@ def _part_items(part: dict, raw: list) -> list[dict]:
 ROD_PT = (2.4, 0.8)
 
 
-def _net(it: dict, part: dict) -> list[dict]:
+def _cast(rows: list[dict], part: dict) -> dict:
+    """一个部件里的几个球杆结构（连同旁边的加号、边线）**一起**等比放进部件的框：彼此的位置照模型写的，不各自撑满叠成一团。"""
+    pts: list[list[float]] = []
+    edge = 0.0
+    for r in rows:
+        if r.get("kind") != "net":
+            for v in [r.get("at"), *(r.get("points") if isinstance(r.get("points"), list) else [])]:
+                if spot := _nums(v, 2):
+                    pts.append(list(spot))
+            continue
+        for n in r.get("nodes") if isinstance(r.get("nodes"), list) else []:
+            size = 3.0
+            if isinstance(n, dict) and (c := _nums(n.get("at"), 2)):
+                size = n["size"] if _num(n.get("size")) and n["size"] > 0 else size
+                if _num(n.get("ring")) and 3 <= n["ring"] <= 24:
+                    if not _num(n.get("r")):
+                        continue
+                    count = int(n["ring"])
+                    turn = math.radians(n["turn"]) if _num(n.get("turn")) else 0.0
+                    for k in range(count):
+                        a = turn + 2 * math.pi * k / count - math.pi / 2
+                        pts.append([c[0] + n["r"] * math.cos(a), c[1] + n["r"] * math.sin(a)])
+                else:
+                    pts.append(list(c))
+            elif isinstance(n, list) and len(n) >= 2 and _num(n[0]) and _num(n[1]):
+                size = n[2] if len(n) > 2 and _num(n[2]) and n[2] > 0 else size
+                pts.append([n[0], n[1]])
+            else:
+                continue
+            edge = max(edge, float(size))
+    x, y, w, h = part["box"]
+    out = {"box": [x, y, w, h], "role": part["role"], "home": (x + w / 2, y + h / 2), "k": 1.0}
+    if not pts:
+        return {**out, "mid": out["home"]}
+    lo, hi = [min(p[a] for p in pts) for a in (0, 1)], [max(p[a] for p in pts) for a in (0, 1)]
+    fits = [
+        max(side - edge, 0.5) / (hi[a] - lo[a])
+        for a, side in enumerate((w, h))
+        if hi[a] - lo[a] > 0.01
+    ]
+    return {**out, "mid": ((lo[0] + hi[0]) / 2, (lo[1] + hi[1]) / 2), "k": min(fits, default=1.0)}
+
+
+def _recast(it: dict, cast: dict) -> dict:
+    """球杆结构旁边的条目跟着一起搬。"""
+
+    def to(p: list[float]) -> list[float]:
+        return [cast["home"][a] + (p[a] - cast["mid"][a]) * cast["k"] for a in (0, 1)]
+
+    out = dict(it)
+    if spot := _nums(it.get("at"), 2):
+        out["at"] = to(spot)
+    if isinstance(it.get("points"), list):
+        out["points"] = [to(v) if (v := _nums(p, 2)) else p for p in it["points"]]
+    size = it.get("size_mm")
+    if _num(size):
+        out["size_mm"] = size * cast["k"]
+    elif spot := _nums(size, 2):
+        out["size_mm"] = [v * cast["k"] for v in spot]
+    return out
+
+
+def _net(it: dict, cast: dict) -> list[dict]:
     """「节点 + 连杆」的结构 → 普通条目：连杆在下、球在上。不管节点代表什么（粒子、铰点、网络单元、骨架）。
 
     `nodes`: [[x, y, 直径?, 颜色?] 或 {ring: n, at, r, size?, role?}（正 n 边形的一圈，自动首尾相连）]；`links`: [[甲, 乙, 几根?]]（序号从 0 起）；
@@ -1030,15 +1123,9 @@ def _net(it: dict, part: dict) -> list[dict]:
             for b in keys[i + 1 :]:
                 if math.dist(alive[a][:2], alive[b][:2]) <= near:
                     pairs.setdefault((a, b), 1)
-    # 位置等比放进框里（四周留出半个球）
     edge = max(size.values())
-    xs, ys = [n[0] for n in alive.values()], [n[1] for n in alive.values()]
-    x, y, w, h = part["box"]
-    wide, tall = max(xs) - min(xs), max(ys) - min(ys)
-    room = (max(w - edge, 0.5), max(h - edge, 0.5))
-    k = min(room[0] / wide if wide > 0.01 else 1e9, room[1] / tall if tall > 0.01 else 1e9)
-    k = 1.0 if k > 1e8 else k
-    mid, home = ((max(xs) + min(xs)) / 2, (max(ys) + min(ys)) / 2), (x + w / 2, y + h / 2)
+    w, h = cast["box"][2:]
+    mid, home, k = cast["mid"], cast["home"], cast["k"]
     spot = {i: [home[a] + (n[a] - mid[a]) * k for a in (0, 1)] for i, n in alive.items()}
     runs = [math.dist(spot[a], spot[b]) for a, b in pairs if a in spot and b in spot]
     if runs:  # 太挤：球缩小，露得出中间的杆
@@ -1064,7 +1151,7 @@ def _net(it: dict, part: dict) -> list[dict]:
                 out.append({**line, "style": {"color": {"ref": ref}}, "role": "container"})
     for i in alive:
         ball = {"kind": "shape", "at": spot[i], "size_mm": round(size[i], 3), "shade": "ball"}
-        out.append({**ball, "role": alive[i][3] or it.get("role") or part["role"]})
+        out.append({**ball, "role": alive[i][3] or it.get("role") or cast["role"]})
     return out
 
 
@@ -1720,7 +1807,7 @@ def _frame(plan: dict, box: list[float]) -> dict:
     """图框条目；`box` 是图内毫米（收紧过的范围），在原来的图框位置里居中。"""
     at = [plan["at"][k] + (plan["size"][k] - box[2 + k]) / 2 for k in (0, 1)]
     if box[2] > plan["size"][0] or box[3] > plan["size"][1]:  # 为了装下文字放大过的
-        at = [max(0.0, min(at[k], plan["page"][k] - box[2 + k])) for k in (0, 1)]
+        at = [max(0.0, min(at[k], plan["page"][k] - 0.4 - box[2 + k])) for k in (0, 1)]
     out = {
         "kind": "frame",
         "name": FRAME,
@@ -2026,11 +2113,21 @@ def _panels(plan: dict, origin: list[float]) -> list[dict]:
 _SIGNS = {"+", "＋", "−", "-", "=", "×"}
 
 
+def _heading_pt(plan: dict) -> float:
+    """块标题的字号：全图一致，最长的那条也不比自己那块宽。"""
+    fit = [
+        9.5 * b["box"][2] / max(_wide(b["heading"], 9.5), 1.0)
+        for b in plan["blocks"]
+        if "heading" in b
+    ]
+    return round(min(9.5, max(7.5, min(fit, default=9.5))), 1)
+
+
 def _heading_box(plan: dict, block: dict) -> list[float]:
     """块标题占的地方。"""
     x, y, w, _h = block["box"]
     top = min(p["box"][1] for p in parts_of(plan, block["name"]))
-    wide = _wide(block["heading"], 9.5)
+    wide = _wide(block["heading"], _heading_pt(plan))
     return [x + (w - wide) / 2, min(y, top - HEADING_MM), wide, HEADING_MM]
 
 
@@ -2258,11 +2355,12 @@ def build(
     drawn, order = sealed(plan, _kept_inside(plan, full))
     area = _tight(plan, drawn)
     for k in (0, 1):  # `room`：左、上、右、下各再放宽多少；页面装不下就到页面为止
-        more = min(room[k] + room[k + 2], max(0.0, plan["page"][k] - area[k + 2]))
+        more = min(room[k] + room[k + 2], max(0.0, plan["page"][k] - 0.8 - area[k + 2]))
         if more > 0:
             area[k] -= more * room[k] / (room[k] + room[k + 2])
             area[k + 2] += more
     origin = area[:2]
+    inside = list(area)  # 弯的连线只在内容范围里绕，不绕到下方的图例上
     row = _legend(plan, area, origin, drawn)
     items: list[dict] = _panels(plan, origin)
     by_name = {p["name"]: p for p in plan["parts"]}
@@ -2294,9 +2392,7 @@ def build(
                 if not between:
                     ln = {**ln, "route": "curve"}
             if ln.get("route") == "curve":
-                s, t, lean = _bend(
-                    boxes[ln["from"]], boxes[ln["to"]], rest, [0.0, 0.0, *plan["size"]]
-                )
+                s, t, lean = _bend(boxes[ln["from"]], boxes[ln["to"]], rest, inside)
             ends = []
             if _touching(boxes[ln["from"]], boxes[ln["to"]]):
                 bend = None
@@ -2369,7 +2465,7 @@ def build(
                     "text": b["heading"],
                     "at": _pinned(spot),
                     "attach": "center",
-                    "sizePt": 9.5,
+                    "sizePt": _heading_pt(plan),
                     "bold": True,
                     "role": "text",
                 }
@@ -2685,6 +2781,8 @@ def problems(plan: dict, drawn: dict[str, list], kept: list[dict], res: dict) ->
     for f in res.get("failed") or []:
         who = f.get("item")
         others = (f.get("detail") or {}).get("with") if isinstance(f.get("detail"), dict) else None
+        if f.get("check") == "page" and name_of.get(who) == f"{FRAME}__box":
+            continue  # 只用来定位、画不出来的外框；画得出来的东西各自都查
         if f.get("check") == "text" and _backdrop(name_of.get(who)):
             continue
         if f.get("check") == "text" and _says_across(plan, name_of, who, others):

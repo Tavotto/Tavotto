@@ -3999,8 +3999,8 @@ def ask_vector_edits(
         try:
             out = ask(again[exc.code])
         except PlanFailure as second:
-            # 一次断线、一次写太长：两样各碰上一回，再给最后一次；同样的失败连着两次就停
-            if second.code not in again or second.code == exc.code:
+            # 一次断线、一次写太长：或连着两次断线，再给最后一次、请它写短些；连着两次写太长就停
+            if second.code not in again or second.code == exc.code == "change_plan_too_large":
                 raise
             _stop_if(stopped)
             out = ask(f"{user}\n{drawplan.BRIEFER}")

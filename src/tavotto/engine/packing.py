@@ -9,6 +9,8 @@ import random
 
 #: 等距视角：一格在横、纵方向的投影，一层的高度（都乘单元间距）
 ISO_X, ISO_Y, ISO_Z = 0.866, 0.45, 0.8
+#: 横长的板往后退一排：右移、上移多少个单元
+SLAB_X, SLAB_Y = 0.5, 0.42
 #: 密排截面的行距（乘单元间距）
 ROW = 0.866
 MAX_SIDE, MAX_LAYERS, MAX_COLS, MAX_ROWS = 24, 12, 60, 24
@@ -22,6 +24,17 @@ def stack(
     里面看不见的单元不给（只留顶上两层与朝前两侧的两排），`keep` < 1 = 只留这么多比例（稀疏地散在表面）。"""
     rnd = random.Random(seed)
     out = []
+    if cols > 1.5 * rows:  # 横长的板：正面平放、纵深往右后方退；45° 斜看会成一根斜条
+        for k in range(layers):
+            for j in range(rows):
+                for i in range(cols):
+                    if not (k == layers - 1 or j == rows - 1 or i == cols - 1):
+                        continue
+                    if keep < 1.0 and rnd.random() >= keep:
+                        continue
+                    u, v = i - (cols - 1) / 2, j - (rows - 1) / 2
+                    out.append(((u - v * SLAB_X) * step, (v * SLAB_Y - k * ISO_Z) * step))
+        return out
     for k in range(layers):
         shown = k >= layers - 2
         for s in range(cols + rows - 1):

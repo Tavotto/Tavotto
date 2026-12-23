@@ -1388,3 +1388,42 @@ def test_the_switch_is_only_sent_where_it_is_known_to_work():
         {**known, "think": None},
     ):
         assert ai_structured._effort_kwargs(other, None) == {}
+
+
+def test_a_wrong_overall_size_does_not_throw_the_figure_away():
+    plan = dp.check_plan(_staged(size_mm=[150, 8]), PAGE)
+    assert len(plan["parts"]) == 4 and plan["size"][1] >= 50
+
+
+def test_an_english_figure_does_not_grow_a_chinese_label():
+    raw = _staged()
+    raw["parts"][0]["what"] = "轨枕"
+    plan = dp.check_plan(raw, PAGE)
+    assert "label" not in plan["parts"][0] and plan["parts"][1]["label"] == "Ballast"
+
+
+def test_headings_share_one_size_that_fits_and_numbering_is_not_a_difference():
+    raw = _staged()
+    raw["blocks"][0]["heading"] = "1 · A heading much longer than its own block"
+    plan = dp.check_plan(raw, PAGE)
+    assert 7.5 <= dp._heading_pt(plan) < 9.5
+    assert dp._same("2 · Cracked slab") == dp._same("Cracked slab")
+
+
+def test_the_outer_frame_keeps_clear_of_the_panels():
+    raw = _staged(border=True, size_mm=[180, 120])
+    raw["blocks"][0].update(box=[0, 0, 80, 115], panel=True)
+    raw["blocks"][1].update(box=[95, 0, 85, 115], panel=True)
+    plan = dp.check_plan(raw, PAGE)
+    for b in plan["blocks"]:
+        x, y, w, h = dp.panel_box(plan, b)
+        assert x >= 2 and y >= 2 and x + w <= plan["size"][0] - 2 and y + h <= plan["size"][1] - 2
+
+
+def test_two_structures_in_one_part_stay_side_by_side():
+    part = {"name": "甲", "box": [10, 10, 40, 12], "role": "gray"}
+    left = {"kind": "net", "nodes": [[100, 50, 2], [104, 50, 2]], "links": [[0, 1]]}
+    right = {"kind": "net", "nodes": [[112, 50, 2], [116, 50, 2]], "links": [[0, 1]]}
+    items = dp._part_items(part, [left, right])
+    xs = [it["at"][0] for it in items if it.get("shade") == "ball"]
+    assert len(xs) == 4 and xs == sorted(xs) and xs[2] - xs[1] > 1.5 * (xs[1] - xs[0])
