@@ -367,10 +367,13 @@ export function BindingBadge({ binding }: { binding: LegendEntryView['binding'] 
   return <Badge tone={binding === 'custom' ? 'accent' : 'warn'}>{lg(`badge.${key}`)}</Badge>
 }
 
+/** 引擎没给句柄颜色时的缺省 */
+const NO_HANDLE_COLOR = '#000000'
+
 /** 引擎没说图上样子时（原生 R 图、老引擎、复合示意）按 `handle_*` 字段值拼一份 */
 function glyphOfFields(el: LegendEntryView['element']): GlyphFact {
   const field = (prop: string) => el.editable.find((f) => f.prop === prop)
-  const color = String(field('handle_color')?.value ?? '#000000')
+  const color = String(field('handle_color')?.value ?? NO_HANDLE_COLOR)
   const style = field('handle_linestyle')
   const marker = field('handle_marker')
   const line = style && hasStroke(style.value)
@@ -407,7 +410,7 @@ function pendingGlyph(panel: PanelObject, el: LegendEntryView['element']): Glyph
       g.marker.paints = g.marker.paints.map(([face, edge]) => [face === was || !g.line ? color : face, edge === was ? color : edge])
     }
   }
-  const now = String(color ?? was ?? '#000000')
+  const now = String(color ?? was ?? NO_HANDLE_COLOR)
   const style = fresh('handle_linestyle')
   const width = fresh('handle_linewidth')
   if (style !== undefined) g.line = hasStroke(style) ? { color: now, width: 1.5, ...g.line, style: String(style) } : undefined
