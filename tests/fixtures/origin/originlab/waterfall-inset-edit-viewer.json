@@ -1,0 +1,73 @@
+{
+  "emf_sha256": "da08ca1326dc75f46fa98185fed98237c4cedab8b4cc23e4fde7ea0349d9c027",
+  "planes": [
+    {
+      "vertices": 5790,
+      "sha256": "b7a3ac8fd0ff5f63f4b24b16cb2aa3d2c0ee648ee6a063e22a8af008da23b6f3",
+      "floor": 2395,
+      "brush_bgra": "7d7dffe5",
+      "pen_bgra": "3489009b"
+    },
+    {
+      "vertices": 5783,
+      "sha256": "8d4c52c9de97ade804726d8229074d8315ff0a067b156e7f2fbd7664e2264c9a",
+      "floor": 2585,
+      "brush_bgra": "dbb793e5",
+      "pen_bgra": "3489009b"
+    },
+    {
+      "vertices": 5797,
+      "sha256": "6daf05fdacf6c404bedef82ba07b358022926340abeb2baba9314e03edae02d2",
+      "floor": 2966,
+      "brush_bgra": "802498e5",
+      "pen_bgra": "3489009b"
+    },
+    {
+      "vertices": 5787,
+      "sha256": "988ccdc5c900806bd035372be7ef0b18b7097e50b9695c02952e7071de556e19",
+      "floor": 3347,
+      "brush_bgra": "bae29ee5",
+      "pen_bgra": "3489009b"
+    },
+    {
+      "vertices": 5792,
+      "sha256": "617779e1b9e57a93010674c97819c9279a1c4e7da02cb0fa507d9c9cd078ecfd",
+      "floor": 3728,
+      "brush_bgra": "cdb4b4e5",
+      "pen_bgra": "3489009b"
+    },
+    {
+      "vertices": 5830,
+      "sha256": "d92882c9c0f12c29dff69822fbf83c456d19ed174d7feabc426d462f2056d746",
+      "floor": 4109,
+      "brush_bgra": "c9c9c9e5",
+      "pen_bgra": "3489009b"
+    }
+  ],
+  "inset_vertices": [
+    [
+      4046,
+      1796
+    ],
+    [
+      4221,
+      861
+    ],
+    [
+      4573,
+      706
+    ],
+    [
+      4924,
+      613
+    ],
+    [
+      5275,
+      670
+    ],
+    [
+      5627,
+      783
+    ]
+  ]
+}

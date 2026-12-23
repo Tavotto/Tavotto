@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { ApiError, enginePreviewPng, enginePreviewPngSnapshot, engineRender, originAxesLayoutEdit, originGuideRotationResets, originCopyPageError, originLayerCaptionEdits, originSolidTextEdits, originLegendLayoutEdits, originLegendMetricEdit, originPositionEdits, originAxisStyleEdits, originSourceLayoutEdit } from './api'
+import { ApiError, enginePreviewPng, enginePreviewPngSnapshot, engineRender, originAxesLayoutEdit, originGuideRotationResets, originCopyPageError, originSpatialLayoutEdit, originLayerCaptionEdits, originSolidTextEdits, originLegendLayoutEdits, originLegendMetricEdit, originPositionEdits, originAxisStyleEdits, originSectorLabelsEdit, originSectorSizeEdits, originSourceLayoutEdit } from './api'
 import { setCurrentProjectId } from './session'
 import chartVectors from '../../../tests/golden/chart_model_vectors.json'
 import type { PanelChartState, PanelObject } from '@/types/document'
@@ -132,6 +132,15 @@ it.each(['tick-mark-spine-color', 'tick-length-scale'])('restores %s without adm
   expect(originSourceLayoutEdit(error([{ gid: 'axes_0.xticks', prop: 'mark_color', value: '#ff0000' }]), 'axes.svg')).toBeNull()
 })
 
+it('previews font cell positions from an older ternary panel without replacing its text edits', () => {
+  const vector = chartVectors.vectors.find(v => v.name === 'ternary-font-cell-edges')!
+  const chart = { model: vector.model, binding: vector.binding }
+  const source = { schema: 1, sourceId: 'phase.svg', bytesSha256: 'a'.repeat(64), sizeBytes: 120, sceneDigest: chart.model.scene_digest }
+  const error = (patches: unknown[]) => new ApiError('preview', 409, { code: 'origin_copy_axis_layout', params: { chart, source, patches } })
+  expect(originSourceLayoutEdit(error([]), 'phase.svg')).toEqual({ chart, source, patches: [] })
+  expect(originSourceLayoutEdit(error([{ gid: 'fig.texts_0', prop: 'text', value: 'overwritten' }]), 'phase.svg')).toBeNull()
+})
+
 it('scopes physical axis defaults to the Cartesian panel being upgraded', () => {
   const vector = chartVectors.vectors.find(v => v.name === 'tick-mark-spine-color')!
   const chart = structuredClone({ model: vector.model, binding: vector.binding }) as unknown as PanelChartState
@@ -173,6 +182,54 @@ it('retains fixed minor lengths only on the upgraded Cartesian tick owner', () =
   expect(preview(-1)).toBeNull()
   delete axis.tick_geometry
   expect(preview(2)).toBeNull()
+})
+
+it('accepts only native component tick defaults for a restored ternary grid', () => {
+  const vector = chartVectors.vectors.find(v => v.name === 'ternary-font-cell-edges')!
+  const chart = structuredClone({ model: vector.model, binding: vector.binding }) as unknown as PanelChartState
+  chart.model.axes[0].linear_ticks = { x: { max_intervals: 128, minor_count: 1 }, y: { max_intervals: 128, minor_count: 1 }, z: { max_intervals: 128, minor_count: 2 } }
+  const source = { schema: 1, sourceId: 'phase.svg', bytesSha256: 'a'.repeat(64), sizeBytes: 120, sceneDigest: chart.model.scene_digest }
+  const error = (patches: unknown[]) => new ApiError('preview', 409, { code: 'origin_copy_axis_layout', params: { chart, source, patches } })
+  const patches = [{ gid: 'axes_0.yticks', prop: 'format', value: '%.1f' }, { gid: 'axes_0.xticks', prop: 'minor_visible', value: true }, { gid: 'axes_0.zticks', prop: 'fontsize', value: 14 }]
+  expect(originSourceLayoutEdit(error(patches), 'phase.svg')?.patches).toEqual(patches)
+  expect(originSourceLayoutEdit(error([{ ...patches[0], gid: 'axes_0.xticks' }]), 'phase.svg')).toBeNull()
+  expect(originSourceLayoutEdit(error([{ ...patches[0], value: 'invalid' }]), 'phase.svg')).toBeNull()
+})
+
+it('restores a frozen polar grid only for the matching asset and tick owners', () => {
+  const vector = chartVectors.vectors.find(v => v.name === 'calibrated-grid-native')!
+  const chart = { model: vector.model, binding: vector.binding }
+  const source = { schema: 1, sourceId: 'dial.svg', bytesSha256: 'a'.repeat(64), sizeBytes: 120, sceneDigest: chart.model.scene_digest }
+  const patch = { gid: 'axes_0.yticks', prop: 'major_step', value: 12.5 }
+  const error = (patches: unknown[]) => new ApiError('preview', 409, { code: 'origin_copy_axis_layout', params: { chart, source, patches } })
+  expect(originSourceLayoutEdit(error([patch]), 'dial.svg')).toEqual({ chart, source, patches: [patch] })
+  expect(originSourceLayoutEdit(error([]), 'dial.svg')?.patches).toEqual([])
+  expect(originSourceLayoutEdit(error([patch]), 'different.svg')).toBeNull()
+  expect(originSourceLayoutEdit(error([{ ...patch, gid: 'axes_1.yticks' }]), 'dial.svg')).toBeNull()
+  expect(originSourceLayoutEdit(error([{ ...patch, value: -1 }]), 'dial.svg')).toBeNull()
+})
+
+it('accepts only matrix guide defaults with an authenticated layout reference', () => {
+  const vector = chartVectors.vectors.find(v => v.name === 'colorbar-title-font-cell-gap')!
+  const state = structuredClone({ model: vector.model, binding: vector.binding }) as unknown as PanelChartState
+  const style = state.model.series[0].image_spec!.colorbar_style!
+  style.label_cell = { unit_pt: 0.12, strip_percent: 200, pad_percent: 30 }
+  const source = { schema: 1, sourceId: 'matrix.svg', bytesSha256: 'a'.repeat(64), sizeBytes: 120, sceneDigest: state.model.scene_digest }
+  const size = { gid: 'axes_1.colorbar', prop: 'tick_fontsize', value: 12 }
+  const error = (patches: unknown[]) => new ApiError('preview', 409, { code: 'origin_copy_axis_layout', params: { chart: state, source, patches } })
+  expect(originSourceLayoutEdit(error([size]), 'matrix.svg')?.patches).toEqual([size])
+  expect(originSourceLayoutEdit(error([]), 'matrix.svg')?.patches).toEqual([])
+  expect(originSourceLayoutEdit(error([size]), 'other.svg')).toBeNull()
+  expect(originSourceLayoutEdit(error([{ ...size, value: -1 }]), 'matrix.svg')).toBeNull()
+  expect(originSourceLayoutEdit(error([{ gid: 'axes_0.xticks', prop: 'weight', value: 'bold' }]), 'matrix.svg')).toBeNull()
+  const frame = { gid: 'axes_0', prop: 'spine_top', value: true }
+  expect(originSourceLayoutEdit(error([frame]), 'matrix.svg')).toBeNull()
+  state.model.axes[0].mirrored_axis_pens = { x: { source: 'near', tick_widths: ['minor'] } }
+  expect(originSourceLayoutEdit(error([frame, size]), 'matrix.svg')?.patches).toEqual([frame, size])
+  expect(originSourceLayoutEdit(error([{ ...frame, prop: 'spine_bottom' }]), 'matrix.svg')).toBeNull()
+  expect(originSourceLayoutEdit(error([{ ...frame, prop: 'spine_right' }]), 'matrix.svg')).toBeNull()
+  delete style.label_cell
+  expect(originSourceLayoutEdit(error([size]), 'matrix.svg')).toBeNull()
 })
 
 it('previews inherited fonts only for the bottom title and its tick labels', () => {
@@ -607,12 +664,15 @@ it('previews a snapped plot frame only for the axes whose position changed', () 
   expect(preview({ ...patch, value: [0.1, NaN, 0.4, 0.6] })).toBeNull()
 })
 
-it('previews a native title position for a Cartesian axis label', () => {
+it('previews a native title position for a Cartesian axis label or a ternary vertex caption', () => {
   const patch = { gid: 'axes_1.ylabel', prop: 'pos_frac', value: [0.11, 0.8] }
   const preview = (p: typeof patch) => originPositionEdits(new ApiError('preview', 409, {
     code: 'origin_copy_title_position', params: { patches: [p] },
   }))
   expect(preview(patch)).toEqual([patch])
+  const vertex = { ...patch, gid: 'fig.texts_2' }
+  expect(preview(vertex)).toEqual([vertex])
+  expect(preview({ ...vertex, prop: 'position' })).toBeNull()
   expect(preview({ ...patch, gid: 'axes_1.legend' })).toBeNull()
   expect(preview({ ...patch, value: [NaN, 0] })).toBeNull()
   expect(preview({ ...patch, value: [0.3] })).toBeNull()
@@ -790,6 +850,152 @@ it('upgrades only the named legacy legend and preserves its source links and geo
   expect(originLegendMetricEdit(preview([original.id], [{ prop: 'color' }]), chart)).toBeNull()
 })
 
+it('restores a colour scale font dependency without changing existing pens', () => {
+  const vector = chartVectors.vectors.find(v => v.name === 'mapped-scale-cell')!
+  const old = structuredClone({ model: vector.model, binding: vector.binding }) as unknown as PanelChartState
+  const series = old.model.series[0]
+  const scale = series.stroke_scale!
+  const cell = scale.colorbar_style!.label_cell!
+  delete scale.colorbar_style!.label_cell
+  const error = (label_cell: unknown) => new ApiError('preview', 409, { code: 'origin_copy_axis_layout', params: {
+    axes: {}, scales: { [series.id]: { colorbar_rect: scale.colorbar_rect, colorbar_style: { label_cell, outline_width: 9 } } },
+  } })
+  const restored = originAxesLayoutEdit(error(cell), old)
+  expect(restored?.model.series[0].stroke_scale?.colorbar_style).toEqual({ ...scale.colorbar_style, label_cell: cell })
+  expect(scale.colorbar_style?.label_cell).toBeUndefined()
+  expect(originAxesLayoutEdit(error(cell), restored!)).toBeNull()
+  expect(originAxesLayoutEdit(error({ ...cell, unit_pt: 0 }), old)).toBeNull()
+  scale.colorbar_style!.label_cell = { ...cell }
+  delete scale.colorbar_style!.label_cell.left_tick_scale
+  const inset = originAxesLayoutEdit(error({ ...cell, strip_percent: 999 }), old)
+  expect(inset?.model.series[0].stroke_scale?.colorbar_style?.label_cell).toEqual(cell)
+  expect(originAxesLayoutEdit(error({ ...cell, left_tick_scale: 0 }), old)).toBeNull()
+})
+
+it('restores missing colour scale edges once, preserving the existing outline', () => {
+  const v = chartVectors.vectors.find(v => v.name === 'mapped-scale-cell')!
+  const old = structuredClone({ model: v.model, binding: v.binding }) as unknown as PanelChartState
+  const series = old.model.series[0]
+  const scale = series.stroke_scale!
+  const style = scale.colorbar_style!
+  const { edges } = style
+  delete style.edges
+  delete style.label_cell!.left_tick_scale
+  const preview = (pens: unknown) => new ApiError('preview', 409, { code: 'origin_copy_axis_layout', params: {
+    axes: {}, scales: { [series.id]: {
+      colorbar_rect: scale.colorbar_rect,
+      colorbar_style: { edges: pens, label_cell: { ...style.label_cell, left_tick_scale: 72 / 70, include_leading: false }, label_pad: 3.36, outline_width: 9 },
+    } },
+  } })
+  const next = originAxesLayoutEdit(preview(edges), old)!
+  expect(next.model.series[0].stroke_scale?.colorbar_style).toEqual({
+    ...style, edges, label_cell: { ...style.label_cell, left_tick_scale: 72 / 70, include_leading: false }, label_pad: 3.36,
+  })
+  expect(style.edges).toBeUndefined()
+  expect(originAxesLayoutEdit(preview(edges), next)).toBeNull()
+  expect(originAxesLayoutEdit(preview({ left: {} }), old)).toBeNull()
+})
+
+it('upgrades a missing scale precision only alongside validated layout fields', () => {
+  const vector = chartVectors.vectors.find(v => v.name === 'mapped-scale-cell')!
+  const old = structuredClone({ model: vector.model, binding: vector.binding }) as unknown as PanelChartState
+  const series = old.model.series[0]
+  const spec = series.stroke_scale!
+  delete spec.colorbar_significant_digits
+  delete spec.colorbar_style!.minus_sign
+  const { colorbar_rect, colorbar_style } = spec
+  spec.colorbar_style = { outline_width: 2, edges: colorbar_style!.edges }
+  const review = (extra: object) => originAxesLayoutEdit(new ApiError('preview', 409, { code: 'origin_copy_axis_layout', params: {
+    axes: {}, scales: { [series.id]: { colorbar_rect, colorbar_style, ...extra } },
+  } }), old)
+  const format = { colorbar_decimal_places: 3, colorbar_trim_zeros: true }
+  expect(review(format)?.model.series[0].stroke_scale).toMatchObject(format)
+  expect(review({ ...format, colorbar_decimal_places: 16 })).toBeNull()
+  expect(review({ ...format, levels: [] })).toBeNull()
+  expect(review({ colorbar_trim_zeros: true })).toBeNull()
+  expect(review({ ...format, colorbar_trim_zeros: 'true' })).toBeNull()
+})
+
+it('restores fixed precision and the page minus sign without moving an archived scale', () => {
+  const vector = chartVectors.vectors.find(v => v.name === 'fixed-scale-page-minus')!
+  const old = structuredClone({ model: vector.model, binding: vector.binding }) as unknown as PanelChartState
+  const series = old.model.series[0]
+  const spec = series.stroke_scale!
+  const { colorbar_rect, colorbar_style } = spec
+  spec.colorbar_style = { ...colorbar_style }
+  delete spec.colorbar_style.minus_sign
+  const review = (extra: object) => originAxesLayoutEdit(new ApiError('preview', 409, { code: 'origin_copy_axis_layout', params: {
+    axes: {}, scales: { [series.id]: { colorbar_rect, colorbar_style, ...extra } },
+  } }), old)
+  expect(review({})?.model.series[0].stroke_scale?.colorbar_style).toEqual(colorbar_style)
+  expect(review({ colorbar_decimal_places: 2 })).toBeNull()
+  delete spec.colorbar_decimal_places
+  expect(review({ colorbar_decimal_places: 0, colorbar_style: spec.colorbar_style })?.model.series[0].stroke_scale)
+    .toEqual({ ...spec, colorbar_decimal_places: 0 })
+  expect(review({ colorbar_decimal_places: -1 })).toBeNull()
+  expect(review({ colorbar_decimal_places: 0, levels: [] })).toBeNull()
+  expect(spec.colorbar_style.minus_sign).toBeUndefined()
+})
+
+it('adds colour scale end swatches only to a previously unextended guide', () => {
+  const vector = chartVectors.vectors.find(v => v.name === 'mapped-scale-cell')!
+  const old = structuredClone({ model: vector.model, binding: vector.binding }) as unknown as PanelChartState
+  const series = old.model.series[0]
+  const scale = series.stroke_scale!
+  scale.colorbar_extend = 'neither'
+  const review = (colorbar_extend: string) => originAxesLayoutEdit(new ApiError('preview', 409, {
+    code: 'origin_copy_axis_layout', params: { axes: {}, scales: { [series.id]: {
+      colorbar_rect: scale.colorbar_rect, colorbar_style: scale.colorbar_style, colorbar_extend,
+    } } },
+  }), old)
+  for (const cap of ['min', 'max', 'both']) {
+    expect(review(cap)?.model.series[0].stroke_scale?.colorbar_extend).toBe(cap)
+  }
+  expect(review('invalid')).toBeNull()
+  expect(scale.colorbar_extend).toBe('neither')
+  scale.colorbar_extend = 'min'
+  expect(review('both')).toBeNull()
+})
+
+it('retains a newly recovered scale attachment even when the cached rectangle matches', () => {
+  const vector = chartVectors.vectors.find(v => v.name === 'layer-relative-colour-scale')!
+  const old = structuredClone({ model: vector.model, binding: vector.binding }) as unknown as PanelChartState
+  const series = old.model.series[0]
+  const scale = series.stroke_scale!
+  const style = scale.colorbar_style!
+  const anchor = style.layer_anchor!
+  delete style.layer_anchor
+  const preview = (layer_anchor: unknown) => new ApiError('preview', 409, {
+    code: 'origin_copy_axis_layout', params: { axes: {}, scales: { [series.id]: {
+      colorbar_rect: scale.colorbar_rect, colorbar_style: { ...style, outline_width: 9, layer_anchor },
+    } } },
+  })
+  const restored = originAxesLayoutEdit(preview(anchor), old)!
+  expect(restored.model.series[0].stroke_scale?.colorbar_style).toEqual({ ...style, layer_anchor: anchor })
+  expect(style.layer_anchor).toBeUndefined()
+  expect(originAxesLayoutEdit(preview({ ...anchor, height: 0 }), old)).toBeNull()
+  expect(originAxesLayoutEdit(preview({ ...anchor, height: 0.4 }), restored)).toBeNull()
+})
+
+it('restores the colour scale title and its layer attachment on an older panel', () => {
+  const vector = chartVectors.vectors.find(v => v.name === 'colorbar-title-font-cell-gap')!
+  const current = structuredClone({ model: vector.model, binding: vector.binding }) as unknown as PanelChartState
+  const old = structuredClone(current)
+  const series = old.model.series[0]
+  const scale = series.image_spec!
+  const title = scale.colorbar_style!.title!
+  scale.colorbar_style = { outline_width: 1.5 }
+  const rect = [180, 50, 12, 90]
+  const error = new ApiError('preview', 409, { code: 'origin_copy_axis_layout', params: {
+    axes: {}, scales: { [series.id]: { colorbar_rect: rect, colorbar_style: { title, outline_width: 2 } } },
+  } })
+  const restored = originAxesLayoutEdit(error, old)
+  expect(restored?.model.series[0].image_spec).toMatchObject({
+    colorbar_rect: rect, colorbar_style: { title, outline_width: 1.5 },
+  })
+  expect(originAxesLayoutEdit(error, restored!)).toBeNull()
+})
+
 it('previews the native column keys on an older legend without replacing its entries', () => {
   const v = chartVectors.vectors.find(v => v.name === 'valid-legend-follow-custom')!
   const chart = structuredClone({ model: v.model, binding: v.binding }) as unknown as PanelChartState
@@ -835,6 +1041,125 @@ it('previews the native column keys on an older legend without replacing its ent
   expect(paintOnly.binding.legend).toEqual([{ ...original, frame_over_keys: true }])
 })
 
+it('restores the worksheet floor, linked captions and font edits together on an archived chart', () => {
+  const vector = chartVectors.vectors.find(v => v.name === 'fixed-floor-source')!
+  const old = structuredClone({ model: vector.model, binding: vector.binding }) as unknown as PanelChartState
+  const axis = old.model.axes[0]
+  const camera = axis.depth_projection!.camera!
+  const { floor_axes, spatial_ticks } = camera
+  const spatial_titles = axis.spatial_titles
+  delete camera.floor_axes
+  delete camera.spatial_ticks
+  delete axis.spatial_titles
+  const owner = old.model.series[0]
+  old.binding.legend = [{ id: 'legend1', node: 'legend1', rect: [2, 2, 5, 6], entries: [{ index: 0, series: owner.id, label: 'Height' }] }]
+  const base = structuredClone(old)
+  const link = { index: 0, label: 'Height', worksheet_label: { column: owner.y, include_unit: true, prefer_comment: false } }
+  const delta = { axes: { [axis.id]: { camera: { floor_axes, spatial_ticks }, spatial_titles } },
+    labels: { legend1: [link] }, patches: [{ gid: 'axes_0.xticks', prop: 'fontsize', value: 18 }] }
+  const error = () => new ApiError('preview', 409, { code: 'origin_copy_axis_layout', params: { floor_layout: delta } })
+  const result = originSpatialLayoutEdit(error(), old)
+  expect(result?.chart.model.axes[0].depth_projection?.camera?.floor_axes).toEqual(floor_axes)
+  expect(result?.chart.binding.legend?.[0].entries[0]).toMatchObject(link)
+  expect(result?.patches).toEqual(delta.patches)
+  expect(old).toEqual(base)
+  link.worksheet_label.column = 'missing'
+  expect(originSpatialLayoutEdit(error(), old)).toBeNull()
+})
+
+it('restores the three projected scale edges without replacing camera or series edits', () => {
+  const vector = chartVectors.vectors.find(v => v.name === 'axis-plane-ticks-source')!
+  const chart = structuredClone({ model: vector.model, binding: vector.binding }) as unknown as PanelChartState
+  const axis = chart.model.axes[0]
+  const camera = axis.depth_projection!.camera!
+  const { axis_edges, spatial_ticks } = camera
+  delete camera.axis_edges
+  delete camera.spatial_ticks
+  const original = structuredClone(chart)
+  const patches = [
+    { gid: 'axes_0.zticks', prop: 'fontsize', value: 18 },
+    { gid: 'axes_0.zticks', prop: 'axline_color', value: '#D42330' },
+    { gid: 'axes_0.zticks', prop: 'axline_width', value: 1.5 },
+  ]
+  const delta = { axes: { [axis.id]: { camera: { axis_edges, spatial_ticks } } }, labels: {}, patches }
+  const error = new ApiError('preview', 409, { code: 'origin_copy_axis_layout', params: { floor_layout: delta } })
+  const result = originSpatialLayoutEdit(error, chart)
+  expect(result?.chart.model.axes[0].depth_projection?.camera).toEqual({ ...camera, axis_edges, spatial_ticks })
+  expect(result?.patches).toEqual(patches)
+  expect(result?.chart.model.series).toEqual(chart.model.series)
+  expect(chart).toEqual(original)
+  expect(originSpatialLayoutEdit(error, result?.chart)).toBeNull()
+})
+
+it('restores the second depth count without replacing the associated scale', () => {
+  const vector = chartVectors.vectors.find(v => v.name === 'secondary-depth-minors-0')!
+  const chart = structuredClone({ model: vector.model, binding: vector.binding }) as unknown as PanelChartState
+  const axis = chart.model.axes[0]
+  const projection = axis.depth_projection!
+  const spatial_ticks = structuredClone(projection.camera!.spatial_ticks!)
+  delete projection.camera!.spatial_ticks!.minor
+  delete projection.secondary_z!.minor_count
+  const restore = (count: number) => originSpatialLayoutEdit(new ApiError('preview', 409, {
+    code: 'origin_copy_axis_layout', params: { floor_layout: {
+      axes: { [axis.id]: { camera: { spatial_ticks }, secondary_minor_count: count } }, labels: {}, patches: [],
+    } },
+  }), chart)
+  const updated = restore(0)?.chart.model.axes[0].depth_projection
+  expect(updated?.secondary_z).toEqual({ ...projection.secondary_z, minor_count: 0 })
+  expect(updated?.camera?.spatial_ticks).toEqual(spatial_ticks)
+  expect(projection.secondary_z).not.toHaveProperty('minor_count')
+  for (const count of [256, -1, 1.5]) expect(restore(count)).toBeNull()
+  delete projection.secondary_z
+  expect(restore(1)).toBeNull()
+})
+
+it.each(['axis-plane-ticks-subdivisions', 'fixed-floor-subdivisions'])('restores %s without replacing its edges', (name) => {
+  const vector = chartVectors.vectors.find(v => v.name === name)!
+  const chart = structuredClone({ model: vector.model, binding: vector.binding }) as unknown as PanelChartState
+  const axis = chart.model.axes[0]
+  const camera = axis.depth_projection!.camera!
+  const spatial_ticks = structuredClone(camera.spatial_ticks!)
+  delete camera.spatial_ticks!.minor
+  camera.spatial_ticks!.labels = 'numeric'
+  const delta = { axes: { [axis.id]: { camera: { spatial_ticks } } }, labels: {}, patches: [] }
+  const error = new ApiError('preview', 409, { code: 'origin_copy_axis_layout', params: { floor_layout: delta } })
+  const next = originSpatialLayoutEdit(error, chart)?.chart
+  expect(next?.model.axes[0].depth_projection?.camera).toEqual({ ...camera, spatial_ticks })
+  expect(camera.spatial_ticks?.minor).toBeUndefined()
+  expect(originSpatialLayoutEdit(error, next)).toBeNull()
+  camera.spatial_ticks!.length += 2
+  expect(originSpatialLayoutEdit(error, chart)).toBeNull()
+})
+
+it('previews sector labels from the archived project without replacing worksheet edits', () => {
+  const vector = chartVectors.vectors.find(v => v.name === 'pie-weighted-repeated-category')!
+  const old = structuredClone({ model: vector.model, binding: vector.binding }) as unknown as PanelChartState
+  const labels = { fontsize: 18, decimals: 1, distance: 1.01, rows: { '0': { text: 'Sample' } } }
+  const response = (params: Record<string, unknown>) => new ApiError('preview', 409, { code: 'origin_copy_sector_labels', params })
+  const id = old.model.series[0].id
+  const next = originSectorLabelsEdit(response({ labels: { [id]: labels } }), old)
+  expect(next?.model.series[0].pie?.labels).toEqual(labels)
+  expect(old.model.series[0].pie?.labels).toBeUndefined()
+  expect(next?.model.dataset).toBe(old.model.dataset)
+  expect(originSectorLabelsEdit(response({ labels: { missing: labels } }), old)).toBeNull()
+  expect(originSectorLabelsEdit(response({ labels: { [id]: { ...labels, fontsize: -2 } } }), old)).toBeNull()
+  expect(originSectorLabelsEdit(response({ labels: { [id]: labels } }), next!)).toBeNull()
+})
+
+it('previews only sector label sizes when the native layer rounds the font', () => {
+  const patch = { gid: 'axes_0.ring_1_label_0', prop: 'fontsize', value: 15.6 }
+  const preview = (patches: unknown[]) => originSectorSizeEdits(new ApiError('preview', 409, {
+    code: 'origin_copy_sector_size', params: { patches },
+  }))
+  const pie = { ...patch, gid: 'axes_0.sector_label_5', value: 18 }
+  expect(preview([patch, pie])).toEqual([patch, pie])
+  expect(preview([])).toBeNull()
+  for (const invalid of [{ gid: 'axes_0.xticks' }, { gid: 'axes_0.ring_0_label_3' }, { prop: 'text' },
+    { value: NaN }, { value: 0 }, { value: 1001 }, { value: '15' }]) {
+    expect(preview([pie, { ...patch, ...invalid }])).toBeNull()
+  }
+})
+
 it('previews native rounded lengths and widths together, without other overrides', () => {
   const edits = [
     { gid: 'axes_0.yticks', prop: 'minor_length', value: 5.456 },
@@ -858,15 +1183,50 @@ it('previews only positive minor steps, once per tick group', () => {
   const preview = (patches: unknown[]) => originAxisStyleEdits(new ApiError('preview', 409, {
     code: 'origin_copy_minor_step', params: { patches },
   }))
-  const y = { gid: 'axes_0.yticks', prop: 'minor_step', value: 6.25 }
-  const x = { ...y, gid: 'axes_1.xticks' }
-  expect(preview([x, { ...y, identity: 'other' }])).toEqual([x, y])
-  expect(preview([y, y])).toBeNull()
-  expect(preview([{ ...y, gid: 'axes_0.z3ticks' }])).toBeNull()
+  const z = { gid: 'axes_0.zticks', prop: 'minor_step', value: 6.25 }
+  const x = { ...z, gid: 'axes_1.xticks' }
+  const far = { ...z, gid: 'axes_0.z2ticks', value: 1000 }
+  expect(preview([x, { ...z, identity: 'other' }, far])).toEqual([x, z, far])
+  expect(preview([far, far])).toBeNull()
+  expect(preview([{ ...far, gid: 'axes_0.z3ticks' }])).toBeNull()
   expect(preview([])).toBeNull()
-  for (const invalid of [y, null, { ...y, prop: 'major_step' }, { ...y, gid: 'axes_0.legend' },
+  for (const invalid of [z, null, { ...z, prop: 'major_step' }, { ...z, gid: 'axes_0.legend' },
     ...[Infinity, NaN, '6', 0, -1].map(value => ({ ...x, value }))]) {
-    expect(preview([y, invalid])).toBeNull()
+    expect(preview([z, invalid])).toBeNull()
+  }
+})
+
+it('previews a native tick pen width on its own tick group', () => {
+  const patch = { gid: 'axes_1.yticks', prop: 'width', value: 1.00044 }
+  const preview = (p: typeof patch) => originAxisStyleEdits(new ApiError('preview', 409, {
+    code: 'origin_copy_scale_tick_width', params: { patches: [p] },
+  }))
+  expect(preview(patch)).toEqual([patch])
+  for (const prop of ['axline_width', 'width', 'minor_width']) {
+    const depth = { gid: 'axes_0.zticks', prop, value: 1.252 }
+    expect(preview(depth)).toEqual([depth])
+  }
+  for (const invalid of [{ gid: 'axes_1' }, { gid: 'axes_0.wticks' }, { prop: 'length' }, { value: 0 }, { value: Infinity }]) {
+    expect(preview({ ...patch, ...invalid })).toBeNull()
+  }
+})
+
+it('accepts a complete fixed colour scale selection on one tick axis at a time', () => {
+  const preview = (patches: unknown[]) => originAxisStyleEdits(new ApiError('preview', 409, {
+    code: 'origin_copy_scale_ticks', params: { patches },
+  }))
+  const gid = 'axes_1.xticks'
+  const mode = { gid, prop: 'major_mode', value: 'fixed' }
+  const step = { gid, prop: 'major_step', value: 0 }
+  const positions = { gid, prop: 'major_values', value: [-2, 0.5, 1] }
+  const fixed = [mode, step, positions]
+  expect(preview(fixed)).toEqual(fixed)
+  expect(preview([...fixed, ...fixed])).toBeNull()
+  expect(preview([mode, positions])).toBeNull()
+  expect(preview([mode, { ...step, value: 2 }, positions])).toBeNull()
+  expect(preview([mode, step, { ...positions, gid: 'axes_1.yticks' }])).toBeNull()
+  for (const value of [[], [0, 0], [1, -1], [NaN], ['1'], [Infinity], Array.from({ length: 1026 }, (_, i) => i)]) {
+    expect(preview([mode, step, { ...positions, value }])).toBeNull()
   }
 })
 
@@ -878,6 +1238,8 @@ it('previews only finite tick lengths on the source axis group', () => {
   expect(preview(patch)).toEqual([patch])
   const minor = { gid: 'axes_1.yticks', prop: 'minor_length', value: 3.4 }
   expect(preview(minor)).toEqual([minor])
+  const depth = { ...minor, gid: 'axes_0.zticks' }
+  expect(preview(depth)).toEqual([depth])
   expect(preview({ ...patch, gid: 'axes_3.yticks', value: 0 })).not.toBeNull()
   for (const invalid of [{ gid: 'axes_1.xaxis' }, { prop: 'width' }, { value: Infinity }, { value: -1 }]) {
     expect(preview({ ...patch, ...invalid })).toBeNull()
@@ -892,6 +1254,14 @@ it('applies scaled font previews only to axis titles and tick labels', () => {
   expect(preview(patch)).toEqual([patch])
   const title = { ...patch, gid: 'axes_1.ylabel', value: 18.26 }
   expect(preview(title)).toEqual([title])
+  const depth = { ...patch, gid: 'axes_0.zticks', value: 18.05 }
+  expect(preview(depth)).toEqual([depth])
+  expect(preview({ ...depth, gid: 'axes_0.zlabel' })).toBeNull()
+  const scale = { gid: 'axes_1.colorbar', prop: 'tick_fontsize', value: 13.44 }
+  expect(preview(scale)).toEqual([scale])
+  expect(preview({ ...scale, gid: 'axes_1.yticks' })).toBeNull()
+  expect(preview({ ...scale, prop: 'fontsize' })).toBeNull()
+  expect(preview({ ...scale, value: 0 })).toBeNull()
   const face = { gid: 'axes_0.yticks', prop: 'fontfamily', value: 'Arial' }
   expect(preview(face)).toEqual([face])
   expect(preview({ ...face, gid: 'axes_0.legend' })).toBeNull()
@@ -902,6 +1272,10 @@ it('applies scaled font previews only to axis titles and tick labels', () => {
     expect(preview({ ...attribute, value: 'unknown' })).toBeNull()
     expect(preview({ ...attribute, gid: 'axes_1.title' })).toBeNull()
   }
+  const ink = { gid: 'axes_1.colorbar', prop: 'tick_color', value: '#186A83' }
+  expect(preview(ink)).toEqual([ink])
+  expect(preview({ ...ink, value: '#186A83FF' })).toBeNull()
+  expect(preview({ ...ink, gid: 'axes_1.yticks' })).toBeNull()
   for (const invalid of [{ gid: 'axes_1.legend' }, { prop: 'length' }, { value: Infinity }, { value: 0 }, { value: 32768 }]) {
     expect(preview({ ...patch, ...invalid })).toBeNull()
   }

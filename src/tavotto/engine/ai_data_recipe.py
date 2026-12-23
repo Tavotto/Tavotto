@@ -5435,7 +5435,7 @@ def default_candidates(
     )
     if isinstance(out, Candidates) and out.items:
         if not cells:
-            out = _with_forest(profile, out, confirmed, values, dict(picks or {}))
+            out = _with_forest(profile, out, confirmed, hint, values, dict(picks or {}))
             out = _with_agreement(profile, out, confirmed, values, dict(picks or {}))
             out = _with_grouped_error(profile, out, confirmed, values, dict(picks or {}))
         out = _with_conventions(out, values)
@@ -5455,15 +5455,31 @@ def _with_forest(
     profile: adf.FolderProfile,
     cands: Candidates,
     confirmed: Confirmed,
+    hint: str | None,
     values: adf.DataSummary | None,
     picks: dict,
 ) -> Candidates:
-    """表里已有估计值与置信区间（`interval_columns`）：森林图排第一，其余画法照旧在后。右栏选了别的列、或过不了校验 = 原样返回。"""
+    """表里已有估计值与置信区间（`interval_columns`）：森林图排第一，其余画法照旧在后。右栏选了或话里点名了别的列、或过不了校验 = 原样返回。"""
     found = interval_columns(values)
     if found is None or confirmed.design in ("paired", "repeated"):
         return cands
     name, cols = found
-    y = picks.get("y")
+    said = _hint_picks(values, hint, picks)
+    # 话里直接点名的数值列（`_hint_picks` 不一定落成横轴 / 纵轴）：点了森林图画不到的列 = 照他说的画
+    named = {
+        c
+        for c in adf._mentioned(hint or "", values.columns)
+        if numeric_like(values.per_column[c]) and not conventions.null_column(c, [0.0], [-1.0])
+    }
+    if named - set(cols):
+        return cands
+    y = said.get("y")
+    if "y" not in picks and isinstance(y, list) and set(y) <= set(cols):
+        said = {**said, "y": None}
+    # 话里说「估计值放横轴」正是森林图的画法
+    if "x" not in picks and said.get("x") == cols[0] and said.get("y") in (None, cols[0]):
+        said = {**said, "x": None}
+    picks, y = said, said.get("y")
     if isinstance(y, list) and cols[0] in y and set(y) <= set(cols):
         picks = {**picks, "y": None}
     elif y == cols[0]:
@@ -6346,11 +6362,24 @@ def _default_candidates_core(
             if unit:  # 个体线之外再给一张跨个体的汇总
                 grp(alts[-1])
         # 阻抗谱的弧线配一条回归直线没有意义：不给
-        if (
-            roles.x_numeric
-            and "relationship" in ok_families
-            and not conventions.nyquist(x, roles.ys)
-        ):
+        arc = conventions.nyquist(x, roles.ys)
+        if arc and x_independent:
+            # 折线已经拿掉（横轴判为测量值）：留一张不带拟合线的散点，不出零备选
+            grp(
+                (
+                    "scatter",
+                    _recipe(
+                        entry,
+                        "scatter",
+                        "relationship",
+                        [("points", "none", "main")],
+                        [y],
+                        x=x,
+                        **({"group": cats[0]} if cats else {}),
+                    ),
+                )
+            )
+        if roles.x_numeric and "relationship" in ok_families and not arc:
             if identity:
                 grp(
                     (

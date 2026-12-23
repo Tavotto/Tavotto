@@ -241,6 +241,28 @@ class TestAfterAiChange:
         ]
         assert calls["refresh"] and calls["script_changed"] == [["fig1.py"]]
 
+    def test_a_run_settings_change_reaches_the_canvas_though_the_script_did_not_change(
+        self, client, tmp_path, sse_spy
+    ):
+        """脚本字节没变：`_after_ai_change` 按签名去重、一条事件都不发，运行设置要走自己的那条钩子。"""
+        figs = _project(tmp_path)
+        ctx = _open(client, figs)
+        _manual_watcher(ctx)
+        sse_spy.clear()
+
+        m._ai_task_hooks(ctx, "fig1.py", "main")["settings_changed"]()
+
+        events = [d for ev, d in sse_spy if ev == "panel.file_changed"]
+        assert events == [
+            {
+                "scripts": ["fig1.py"],
+                "stems": ["Fig1"],
+                "files": ["Fig1.pdf"],
+                "pj": ctx.id,
+                "reason": "ai",
+            }
+        ]
+
     def test_a_write_already_pending_in_the_watcher_is_still_fresh(
         self, client, tmp_path, sse_spy, invalidated
     ):

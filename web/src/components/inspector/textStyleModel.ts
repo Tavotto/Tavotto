@@ -2,6 +2,7 @@ import type { EditableField, ManifestElement } from '@/lib/api'
 import type { PanelObject } from '@/types/document'
 import { effectiveOverride } from '@/lib/effectiveOverride'
 import { figurePrimaryValue } from '@/lib/figureFontChoice'
+import { patchesBehindElement, useRenderStore } from '@/store/renderStore'
 
 /**
  * 一个控件当前该显示什么。**三态必须分开**：
@@ -124,6 +125,22 @@ export function currentOf(panel: PanelObject, el: ManifestElement, prop: string)
 }
 
 /**
+ * **一个**元素内部这条属性是不是「多个值」（引擎的只读事实 `field.mixed`）。
+ *
+ * 用户刚写了一个新值、渲染还没回来时，清单里的 `mixed` 说的是改之前：以 override 为准，算统一。
+ * 清单是否过期看它**带着哪条修改画出来的**，不比数值：组值写完后某个成员又单独改过，
+ * 清单的 `value` 是那个成员的值、不等于组上的 override，但它是新的、`mixed` 照实说。
+ */
+export function fieldMixed(panel: PanelObject, el: ManifestElement, prop: string): boolean {
+  if (!el.editable.find((f) => f.prop === prop)?.mixed) return false
+  const ov = effectiveOverride(panel.overrides, el.gid, prop)
+  if (!ov) return true
+  const drawn = patchesBehindElement(useRenderStore.getState(), el)
+  const was = drawn && effectiveOverride(drawn, el.gid, prop)
+  return !!was && JSON.stringify(ov.value) === JSON.stringify(was.value)
+}
+
+/**
  * 跨目标读一条属性。字段交集里没有 = `unavailable`（控件整个不画），
  * 值不全相同 = `mixed`。比较用 JSON 序列化，与既有批量行的口径一致。
  */
@@ -134,6 +151,7 @@ export function readAcross(
   fields: Map<string, EditableField>,
 ): ControlValue {
   if (!fields.has(prop) || !elements.length) return { kind: 'unavailable' }
+  if (elements.some((e) => fieldMixed(panel, e, prop))) return { kind: 'mixed' }
   const values = elements.map((e) => currentOf(panel, e, prop))
   const first = JSON.stringify(values[0] ?? null)
   if (values.some((v) => JSON.stringify(v ?? null) !== first)) return { kind: 'mixed' }

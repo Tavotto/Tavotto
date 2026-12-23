@@ -171,6 +171,80 @@ def _anchored_hatch(defs, nodes, name, patch, pitches):
     _paint(group.iter(_SVG + "path"), name)
 
 
+def _texture_stops(rgb):
+    """Keep the same rounded 8-bit colour at every native texture stop."""
+    import numpy as np
+
+    ink = np.rint(rgb * 255)
+    keep = {0, len(ink) - 1}
+    pending = [(0, len(ink) - 1)]
+    while pending:
+        a, b = pending.pop()
+        if b - a < 2:
+            continue
+        chord = np.linspace(ink[a], ink[b], b - a + 1)
+        delta = np.max(np.abs(ink[a : b + 1] - chord), axis=1)
+        i = int(np.argmax(delta))
+        if delta[i] >= 0.5:
+            keep.add(a + i)
+            pending.extend(((a, a + i), (a + i, b)))
+    return [(i / (len(ink) - 1), "#" + bytes(ink[i].astype(np.uint8)).hex()) for i in sorted(keep)]
+
+
+def _volume_brush(defs, nodes, sid, patches, colors):
+    """Faces with the same material and lighting share one SVG stop table."""
+    import numpy as np
+    from matplotlib.colors import to_rgb
+
+    tables = {}
+    rgb = np.array([to_rgb(c) for c in colors])
+    for patch in patches:
+        rgb[0] = patch.get_facecolor()[:3]
+        for gid, endpoints, shade, alpha in patch.svg_height_fills or ():
+            group = nodes[gid]
+            if alpha != 1:
+                group.set("opacity", str(alpha))
+            # A neutral diffuse light darkens every channel equally. One
+            # shared texture plus a black veil preserves the exact product,
+            # including alpha, without a 256-stop table per curved face.
+            neutral = shade[0] == shade[1] == shade[2] and 0 <= shade[0] < 1
+            tint = (1.0, 1.0, 1.0) if neutral else shade
+            key = (tuple(rgb[0]), tint)
+            if key not in tables:
+                name = f"tv-height-stops-{sid}-{len(tables)}"
+                tables[key] = name
+                table = ET.SubElement(defs, _SVG + "linearGradient", id=name)
+                for offset, ink in _texture_stops(np.minimum(1, rgb * np.array(tint))):
+                    ET.SubElement(
+                        table,
+                        _SVG + "stop",
+                        {"offset": str(offset), "stop-color": ink},
+                    )
+            brush = gid + "-paint"
+            attrs = {
+                k: str(float(v)) for k, v in zip(("x1", "y1", "x2", "y2"), endpoints, strict=True)
+            }
+            ET.SubElement(
+                defs,
+                _SVG + "linearGradient",
+                {
+                    "id": brush,
+                    "{http://www.w3.org/1999/xlink}href": "#" + tables[key],
+                    **attrs,
+                },
+            )
+            paths = list(group.iter(_SVG + "path"))
+            _paint(paths, brush)
+            if neutral:
+                for path in paths:
+                    attrs = {k: v for k, v in path.attrib.items() if k not in ("style", "id")}
+                    ET.SubElement(
+                        group,
+                        path.tag,
+                        {**attrs, "fill": "#000000", "fill-opacity": str(1 - shade[0])},
+                    )
+
+
 def paint_fills(fragment, series, ownership):
     bands = [s for s in series if "band_gradient" in s]
     bars = {s["id"]: s["bar_gradient"] for s in series if "bar_gradient" in s}
@@ -179,13 +253,20 @@ def paint_fills(fragment, series, ownership):
         for s in series
         if "hatch_spacing_pt" in s.get("style", {})
     }
-    if not bands and not bars and not hatches:
+    volumes = {
+        s["id"]: s["bar_volume"]["height_colors"]
+        for s in series
+        if "height_colors" in s.get("bar_volume", {})
+    }
+    if not bands and not bars and not hatches and not volumes:
         return fragment
     root = parse_svg(strip_matplotlib_doctype(fragment))
     nodes = {node.get("id"): node for node in root.iter() if "id" in node.attrib}
     defs = root.find(_SVG + "defs")
     if defs is None:
         defs = ET.SubElement(root, _SVG + "defs")
+    for sid, colors in volumes.items():
+        _volume_brush(defs, nodes, sid, ownership["series:" + sid].patches, colors)
     for sid, spacing in hatches.items():
         for index, patch in enumerate(ownership["series:" + sid].patches):
             _anchored_hatch(defs, nodes, f"tv-hatch-{sid}-{index}", patch, spacing)

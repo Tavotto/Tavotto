@@ -18,11 +18,14 @@ import { Segmented } from '@/components/ui/Segmented'
 import { Select } from '@/components/ui/Select'
 import { Check as CheckIcon, ChevronRight, Minus, Plus, TriangleAlert, X } from '@/components/ui/icons'
 import { listRowClass } from '@/components/ui/listRow'
-import type { ChangePlanAnswer, ChangePlanAnswerField, ChangePlanAnswerFit, ChangePlanAnswerJournals, ChangePlanAnswerLook, ChangePlanAnswerTune, ChangePlanAnswerVision } from '@/lib/api'
+import type { ChangePlanAnswer, ChangePlanAnswerField, ChangePlanAnswerFit, ChangePlanAnswerJournals, ChangePlanAnswerLook, ChangePlanOptionRef, ChangePlanAnswerTune, ChangePlanAnswerVision } from '@/lib/api'
+import { FigureThumb } from './FigureThumb'
 import { useInteractionStore } from '@/store/interactionStore'
 import { useUiStore } from '@/store/uiStore'
 import { cn } from '@/lib/utils'
 import { AnswerLook, AnswerSketch } from './answerSketches'
+import { AnswerRelations } from './AnswerRelations'
+import type { AnswerChanged } from './useLiveAnswer'
 import { cp } from './changePlanModel'
 
 const STATUS = {
@@ -33,16 +36,19 @@ const STATUS = {
 } as const
 
 // 不是最新一轮（`onPick` 为空）：画成普通的行、不是按钮——旧回答只供回看，点它没有意义，也不画成置灰控件
-function OptionRow({ title, detail, recommended, colors, gradient, onPick, point, look }: { title: string; detail: string; recommended?: boolean; colors?: string[]; gradient?: string | null; onPick?: () => void; point?: PointProps; look?: ChangePlanAnswerLook }) {
+function OptionRow({ title, detail, recommended, colors, gradient, onPick, point, look, thumb }: { title: string; detail: string; recommended?: boolean; colors?: string[]; gradient?: string | null; onPick?: () => void; point?: PointProps; look?: ChangePlanAnswerLook; thumb?: { src: string; box?: [number, number, number, number]; aspect?: number } }) {
   const text = (
     <>
       <span className="flex items-center gap-2">
-        <span className="type-reading font-medium text-ink">{title}</span>
-        {recommended && (
-          <Badge tone="accent" data-answer-recommended>
-            {cp('answer.recommended')}
-          </Badge>
-        )}
+        {/* 窄栏里放不下时「推荐」落到下一行，不把标题挤成一字一行 */}
+        <span className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
+          <span className="type-reading font-medium text-ink">{title}</span>
+          {recommended && (
+            <Badge tone="accent" data-answer-recommended>
+              {cp('answer.recommended')}
+            </Badge>
+          )}
+        </span>
         <span className="ml-auto flex shrink-0 items-center gap-1.5">
           {gradient && <span className="h-3 w-16 rounded-xs inset-ring inset-ring-border" style={{ background: gradient }} aria-hidden />}
           {colors && colors.length > 0 && (
@@ -58,8 +64,25 @@ function OptionRow({ title, detail, recommended, colors, gradient, onPick, point
       {detail && <span className="type-caption">{detail}</span>}
     </>
   )
-  // 带示意（第三期）：示意在左、文字在右；没有示意照旧一列
-  const body = look ? (
+  // 带示意（第三期）/ 这张图改完的缩略图（方案缩略图，优先）：图在左、文字在右；都没有照旧一列
+  const body = thumb ? (
+    <span className="flex items-center gap-3">
+      {/* 与助手里别的图缩略图同一个画框（纸在两套主题里同值、图不反相）；改到的元素圈一圈，小图里也看得出几个方案差在哪 */}
+      <span className="w-[76px] shrink-0" data-answer-thumb>
+        <FigureThumb src={thumb.src} alt="" aspect={thumb.aspect ?? 4 / 3} className="rounded-md p-1">
+          {thumb.box && (
+            <span
+              className="absolute rounded-xs ring-1 ring-accent"
+              style={{ left: `${thumb.box[0] * 100}%`, top: `${thumb.box[1] * 100}%`, width: `${thumb.box[2] * 100}%`, height: `${thumb.box[3] * 100}%` }}
+              aria-hidden
+              data-answer-thumb-box
+            />
+          )}
+        </FigureThumb>
+      </span>
+      <span className="flex min-w-0 flex-1 flex-col gap-1">{text}</span>
+    </span>
+  ) : look ? (
     <span className="flex items-center gap-3">
       <AnswerLook id={look} />
       <span className="flex min-w-0 flex-1 flex-col gap-1">{text}</span>
@@ -350,7 +373,27 @@ function Steps({ items }: { items: { text: string; done?: boolean }[] }) {
   )
 }
 
-export function AnswerBlocks({ answer, onSay, interactive, panelId }: { answer: ChangePlanAnswer; onSay?: (text: string) => void; interactive: boolean; panelId?: string }) {
+export function AnswerBlocks({
+  answer,
+  onSay,
+  interactive,
+  panelId,
+  planId,
+  imageSrc,
+  changed,
+  onAgain,
+}: {
+  answer: ChangePlanAnswer
+  /** 回答之后图（或出版规范）改过：结论下面一行灰字注明（`useLiveAnswer`） */
+  changed?: AnswerChanged
+  /** 把原来那句问题再问一次；不给 = 现在不能发送，只留那行说明 */
+  onAgain?: () => void
+  onSay?: (text: string, fromOption?: ChangePlanOptionRef) => void
+  interactive: boolean
+  panelId?: string
+  planId?: string
+  imageSrc?: (path: string) => string
+}) {
   const point = usePoint(panelId)
   const say = (t: string) => onSay?.(t)
   const off = !interactive || !onSay
@@ -358,7 +401,25 @@ export function AnswerBlocks({ answer, onSay, interactive, panelId }: { answer: 
   const hasPrimary = main?.kind === 'ask' || main?.kind === 'tune'
   return (
     <div className="flex w-full flex-col gap-2" data-answer-blocks={main?.kind ?? 'lead'}>
-      {answer.lead && <p className="type-reading font-medium text-ink">{answer.lead}</p>}
+      {answer.lead && (
+        // 图改过：旧结论变淡，不压过下面重算的数据（agy 审 2026-12-22）
+        <p className={cn('type-reading', changed ? 'text-ink-3' : 'font-medium text-ink')}>{answer.lead}</p>
+      )}
+      {changed && (
+        <p className="type-meta pb-1" role="status" data-answer-changed={changed}>
+          {cp(`answer.changed.${changed}`)}
+          {onAgain && (
+            <button
+              type="button"
+              className="ml-1.5 rounded-xs text-ink underline decoration-border-strong underline-offset-2 outline-none hover:decoration-current focus-visible:focus-ring"
+              onClick={onAgain}
+              data-answer-again
+            >
+              {cp('answer.changed.again')}
+            </button>
+          )}
+        </p>
+      )}
       {main?.kind === 'checks' && (
         <div className="divide-y divide-border border-y border-border">
           {main.items.map((c, i) => {
@@ -388,7 +449,17 @@ export function AnswerBlocks({ answer, onSay, interactive, panelId }: { answer: 
       {main?.kind === 'options' && (
         <div className="flex flex-col">
           {main.items.map((o, i) => (
-            <OptionRow key={i} title={o.title} detail={o.detail} recommended={o.recommended} onPick={off ? undefined : () => say(o.say)} point={point(o.gid)} look={o.look} />
+            <OptionRow
+              key={i}
+              title={o.title}
+              detail={o.detail}
+              recommended={o.recommended}
+              // 带改动的方案（缩略图）：点了照存档的改动出方案卡，不再问模型（Desk c-9ae105af32）
+              onPick={off ? undefined : () => (o.changes?.length && planId ? onSay?.(o.say, { plan_id: planId, index: i }) : say(o.say))}
+              point={point(o.gid)}
+              look={o.look}
+              thumb={o.preview && imageSrc ? { src: imageSrc(o.preview), box: o.box, aspect: o.aspect } : undefined}
+            />
           ))}
         </div>
       )}
@@ -413,6 +484,7 @@ export function AnswerBlocks({ answer, onSay, interactive, panelId }: { answer: 
       {main?.kind === 'vision' && <Vision data={main} />}
       {main?.kind === 'fit' && <Fit data={main} target={main.target} />}
       {main?.kind === 'journals' && <Journals data={main} />}
+      {main?.kind === 'relations' && <AnswerRelations data={main} onSay={off ? undefined : say} point={point} />}
       {main?.kind === 'steps' && <Steps items={main.items} />}
       {main?.kind === 'text' && (
         <div className="flex flex-col gap-2">
