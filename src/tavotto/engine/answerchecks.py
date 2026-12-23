@@ -12,7 +12,7 @@ from __future__ import annotations
 import math
 import re
 
-from . import answerblocks, answerfacts, preflight
+from . import answerblocks, answerfacts, preflight, profiles
 
 FONT, LINE, WIDTH, CMAP = "font", "line", "width", "cmap"
 MEASURES = (FONT, LINE, WIDTH, CMAP)
@@ -50,6 +50,9 @@ _UNIFORM = re.compile(r"(?:统一成|统一为|统一到|用|改成)(?:同一个
 _VAGUE = re.compile(r"接近|相近|略小|左右一档|或")
 _COLUMN = re.compile(r"(?:单栏|双栏|single|double)[^\d，。；,;]{0,6}(\d+(?:\.\d+)?)", re.I)
 PT_TOL = 0.06
+#: 线宽档位容差、字号上限缺席时的默认值：与 `preflight` 一致（界面发来的 `rules` 不带这两项）
+PRESET_TOL_PT = 0.08
+FALLBACK_MAX_FONT_PT = 72.0
 MM_TOL = 1.0
 
 
@@ -61,6 +64,19 @@ def _num(v: object) -> float | None:
 
 def _fmt(v: float) -> str:
     return f"{round(v, 1):g}"
+
+
+def _line_widths(manifest: dict) -> list[float]:
+    """数据线（不含柱的描边）此刻画出来的每一个线宽。"""
+    return [
+        w
+        for el in answerfacts._elements(manifest)
+        if el.get("role") != "bar"
+        and preflight._is_data_line(el, str(el.get("role")))
+        and el.get("palette_series") is not False
+        and not answerfacts._hidden(el)
+        and (w := _num(answerfacts._fields(el).get("linewidth", {}).get("value")))
+    ]
 
 
 def _measure(spec: dict, manifest: dict) -> tuple[float, float] | list[str] | None:
@@ -77,15 +93,7 @@ def _measure(spec: dict, manifest: dict) -> tuple[float, float] | list[str] | No
         ]
         return (min(sizes), min(sizes) if spec.get("least") else max(sizes)) if sizes else None
     if kind == LINE:
-        ws = [
-            w
-            for el in answerfacts._elements(manifest)
-            if el.get("role") != "bar"
-            and preflight._is_data_line(el, str(el.get("role")))
-            and el.get("palette_series") is not False
-            and not answerfacts._hidden(el)
-            and (w := _num(answerfacts._fields(el).get("linewidth", {}).get("value")))
-        ]
+        ws = _line_widths(manifest)
         return (min(ws), max(ws)) if ws else None
     if kind == WIDTH:
         for el in answerfacts._elements(manifest):
@@ -121,8 +129,8 @@ def _agrees(spec: dict, got, value: str) -> bool:
     return abs(min(nums) - got[0]) <= PT_TOL and abs(max(nums) - got[1]) <= PT_TOL
 
 
-def _std_ok(spec: dict, got, rules: dict) -> bool | None:
-    """按出版规范判；规范没规定 = None。"""
+def _std_ok(spec: dict, got, manifest: dict, rules: dict) -> bool | None:
+    """按出版规范判；规范没规定 = None。字号与线宽照 `preflight` 的同一组判据：下限、上限、图例区间、线宽档位。"""
     kind = spec["measure"]
     if kind == CMAP:
         return all(n in answerblocks.COLORMAPS for n in got)
@@ -130,17 +138,36 @@ def _std_ok(spec: dict, got, rules: dict) -> bool | None:
         cols = [_num(rules.get(k)) for k in ("single_column_width_mm", "double_column_width_mm")]
         cols = [c for c in cols if c]
         return any(abs(got[0] - c) <= MM_TOL for c in cols) if cols else None
-    keys = (
-        ("min_line_width_pt",)
-        if kind == LINE
-        else ("min_font_size_pt", "absolute_min_font_size_pt")
+    if kind == LINE:
+        lo = _num(rules.get("min_line_width_pt"))
+        raw = rules.get("line_widths_pt")
+        presets = [float(v) for v in raw] if isinstance(raw, list) else []
+        if lo is None and not presets:
+            return None
+        return (lo is None or got[0] >= lo - 1e-9) and (
+            not presets
+            or all(
+                any(abs(w - v) <= PRESET_TOL_PT for v in presets) for w in _line_widths(manifest)
+            )
+        )
+    keys = ("min_font_size_pt", "absolute_min_font_size_pt", "max_font_size_pt")
+    strict, floor, biggest = (_num(rules.get(k)) for k in keys)
+    llo, lhi = (_num(rules.get(f"legend_{k}_font_size_pt")) for k in ("min", "max"))
+    legend = None
+    if lhi is not None and "legend_text" in (spec.get("roles") or ROLES):
+        legend = _measure({"measure": FONT, "roles": ["legend_text"]}, manifest)
+    if strict is None and floor is None and biggest is None and legend is None:
+        return None
+    tol = profiles.FONT_FLOOR_TOL_PT
+    ok = got[0] >= max(strict or 0.0, floor or 0.0) - tol and got[1] <= (
+        biggest or FALLBACK_MAX_FONT_PT
     )
-    lim = next((n for k in keys if (n := _num(rules.get(k)))), None)
-    return None if lim is None else got[0] >= lim - PT_TOL
+    # 图例另有一段区间（`legend-font-size`）：只看图例里的字
+    return ok and (legend is None or (legend[0] >= (llo or 0.0) - 1e-9 and legend[1] <= lhi + 1e-9))
 
 
 def _goal(spec: dict, got, hint: str) -> dict | None:
-    """提示里写明的目标 → `{min}` / `{max}`（磅）、`{same: [范围]}`、`{uniform}`、`{any: [...]}`（毫米）、`{family}`；没写明、或此刻已经满足 = None。"""
+    """提示里写明的目标 → `{min}` / `{max}` / `{min, max}`（磅）、`{same: [范围]}`、`{uniform}`、`{any: [...]}`（毫米）、`{family}`；没写明、或此刻已经满足 = None。"""
     kind = spec["measure"]
     if kind == CMAP:
         div = re.search(r"发散|diverging", hint, re.I) or any(
@@ -162,6 +189,10 @@ def _goal(spec: dict, got, hint: str) -> dict | None:
         return None
     lo = float(goals[0][0])
     hi = float(goals[0][1] or lo)
+    if goals[0][1]:  # 写明了区间（「提到 8–9 pt」）：两头都算数，改过了头同样不打勾
+        lo, hi = sorted((lo, hi))
+        out = got[0] < lo - PT_TOL or got[1] > hi + PT_TOL
+        return {"min": lo, "max": hi} if out else None
     if got[0] < lo - PT_TOL:
         return {"min": lo}
     if got[1] > hi + PT_TOL:
@@ -179,9 +210,7 @@ def _met(goal: dict, got, manifest: dict) -> bool:
     if "same" in goal:
         other = _measure({"measure": FONT, "roles": goal["same"]}, manifest)
         return other is not None and all(abs(a - b) <= PT_TOL for a in got for b in other)
-    if "min" in goal:
-        return got[0] >= goal["min"] - PT_TOL
-    return got[1] <= goal["max"] + PT_TOL
+    return got[0] >= goal.get("min", got[0]) - PT_TOL and got[1] <= goal.get("max", got[1]) + PT_TOL
 
 
 def _roles(text: str) -> list[str]:
@@ -214,7 +243,7 @@ def bind(answer: dict, manifest: object, standard: dict | None) -> None:
         if got is None or not _agrees(spec, got, row["value"]):
             continue
         status = row.get("status")
-        std = _std_ok(spec, got, rules)
+        std = _std_ok(spec, got, manifest, rules)
         goal = _goal(spec, got, row.get("hint", "")) if status in ("warn", "fail") else None
         if goal:
             spec["goal"] = goal
@@ -240,7 +269,12 @@ def clean_spec(raw: object) -> dict | None:
         return None
     if goal is None:
         return raw
-    if not isinstance(goal, dict) or len(goal) != 1:
+    if not isinstance(goal, dict):
+        return None
+    if set(goal) == {"min", "max"}:
+        ok = raw["measure"] in (FONT, LINE) and all(_num(x) is not None for x in goal.values())
+        return raw if ok else None
+    if len(goal) != 1:
         return None
     ((k, v),) = goal.items()
     good = (
@@ -282,7 +316,11 @@ def refresh(rows: object, manifest: object, standard: dict | None) -> list[dict 
         goal = spec.get("goal")
         ok = None
         if goal:
-            ok = _std_ok(spec, got, rules) if "standard" in goal else _met(goal, got, manifest)
+            ok = (
+                _std_ok(spec, got, manifest, rules)
+                if "standard" in goal
+                else _met(goal, got, manifest)
+            )
         value = raw.get("value")
         if (
             isinstance(value, str)

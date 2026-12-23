@@ -91,6 +91,35 @@ def test_rows_the_program_cannot_vouch_for_are_left_alone(label, value):
     assert "live" not in row and after(row, fig()) is None
 
 
+def test_both_ends_of_a_target_range_count():
+    for man, start in ((fig(), "6 pt"), (fig(legend=12), "12 pt")):
+        row = bound("图例字号", start, hint="调到 8–9 pt", man=man)
+        assert row["live"]["goal"] == {"min": 8, "max": 9}
+        assert ac.clean_spec(row["live"]) is not None
+        assert after(row, fig(legend=8.5)) == {"value": "8.5 pt", "ok": True}
+        for size in (7, 20):
+            assert after(row, fig(legend=size))["ok"] is False
+
+
+@pytest.mark.parametrize(
+    "rules, label, value, good, bad",
+    [
+        ({"min_font_size_pt": 7, "max_font_size_pt": 12}, "刻度字号", "10 pt", {"tick": 12}, {"tick": 20}),
+        ({"min_font_size_pt": 7}, "刻度字号", "10 pt", {"tick": 72}, {"tick": 100}),
+        ({"min_font_size_pt": 6, "absolute_min_font_size_pt": 8}, "刻度字号", "10 pt", {"tick": 8}, {"tick": 7}),
+        ({"max_font_size_pt": 12, "legend_min_font_size_pt": 6, "legend_max_font_size_pt": 9}, "图例字号", "8 pt", {"legend": 9}, {"legend": 10}),
+        ({"min_line_width_pt": 0.5, "line_widths_pt": ["0.5", "1.5"]}, "曲线线宽", "1.5 pt", {"lw": 0.5}, {"lw": 2.3}),
+    ],
+)  # fmt: skip
+def test_the_standard_applies_every_bound_the_preflight_does(rules, label, value, good, bad):
+    std = {"rules": rules}
+    man = fig(legend=8)
+    row = bound(label, value, "ok", man=man, std=std)
+    assert row["live"]["goal"] == {"standard": True}
+    assert after(row, fig(**{"legend": 8, **good}), std)["ok"] is True
+    assert after(row, fig(**{"legend": 8, **bad}), std)["ok"] is False
+
+
 def test_vague_hints_are_not_goals():
     for hint in (
         "提到与刻度字号相近",
