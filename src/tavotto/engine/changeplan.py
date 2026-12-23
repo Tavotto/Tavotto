@@ -3984,11 +3984,15 @@ def ask_vector_edits(
     try:
         out = ask(user)
     except PlanFailure as exc:
-        # 清单想得太细没写完：请它写简短些再给一次，不让整张图落空
-        if exc.code != "change_plan_too_large" or not whole or "<whole_figure>" not in user:
+        # 清单想得太细没写完：请它写简短些再给一次；中途断线（回答长、等得久时常见）：原样再问一次。不让整张图落空
+        again = {
+            "change_plan_too_large": f"{user}\n{drawplan.BRIEFER}",
+            "change_plan_model_failed": user,
+        }
+        if exc.code not in again or not whole or "<whole_figure>" not in user:
             raise
         _stop_if(stopped)
-        out = ask(f"{user}\n{drawplan.BRIEFER}")
+        out = ask(again[exc.code])
     if "plan" in out:
         return _draw_whole(out["plan"], canvas, instruction, selection, locale, stopped)
     # 补丁写错形状（字段名、值的写法、条目键、id）被丢掉的：把丢掉的原写法与原因发回去，请模型改正后重给一次（只在第一轮、

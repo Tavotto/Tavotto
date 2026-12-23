@@ -1055,3 +1055,18 @@ def test_close_up_panel_legend_and_broad_arrow():
     assert names.index("右·panel") < names.index("乙")  # 底板垫在下面
     assert next(it for it in items if it["name"] == "左→右")["closed"] is True
     assert made["found"] == [] and made["lost"] == []
+
+
+def test_a_dropped_connection_on_the_plan_is_tried_once_more(monkeypatch):
+    model = Model(monkeypatch)
+    real, calls = model.__call__, []
+
+    def call(**kw):
+        calls.append(kw["user"])
+        if len(calls) == 1:
+            return cp.ai_structured.StructuredResult(ok=False, reason="transport")
+        return real(**kw)
+
+    monkeypatch.setattr(cp, "_CALL", call)
+    assert cp.ask_vector_edits(ASK, _canvas())["drawing"]["found"] == []
+    assert calls[0] == calls[1]
