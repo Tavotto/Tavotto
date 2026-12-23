@@ -732,6 +732,10 @@
         "title": "Carte de chaleur",
         "why": "Les lignes et les colonnes correspondent aux mêmes éléments ; la couleur de chaque cellule indique la valeur qui les relie."
       },
+      "forest": {
+        "title": "Graphique en forêt",
+        "why": "Chaque ligne correspond à un élément ; le carré indique l’estimation et le trait l’intervalle de confiance fourni dans le tableau."
+      },
       "hist": {
         "title": "Histogramme",
         "why": "Montre où les valeurs se concentrent et dans quelle mesure elles sont dispersées."

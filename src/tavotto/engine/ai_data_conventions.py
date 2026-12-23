@@ -12,7 +12,15 @@ import unicodedata
 from collections.abc import Sequence
 
 #: `FigureRecipe.convention` 的闭集
-CONVENTIONS = ("reversed_x", "nyquist", "nyquist_negated", "unit_diagonal", "decision_curve")
+CONVENTIONS = (
+    "reversed_x",
+    "nyquist",
+    "nyquist_negated",
+    "unit_diagonal",
+    "decision_curve",
+    "null_zero",
+    "null_one",
+)
 
 _BINDING = re.compile(r"binding[\s_]*energ|结合能", re.I)
 _KINETIC = re.compile(r"kinetic|动能", re.I)
@@ -103,6 +111,59 @@ def not_curves(x: str | None, ys: Sequence[str]) -> tuple[str, ...]:
     elif calibration(x, ys):
         out = tuple(y for y in ys if _BIN_COUNT.search(y.strip()) and not _OBSERVED.search(y))
     return out if len(out) < len(ys) else ()
+
+
+# --------------------------------------------------------------------------- 森林图（估计值 + 现成的置信区间）
+_CI = re.compile(r"(?<![a-z])ci(?![a-z])|confidence|credible|(?<![a-z])[lu]cl(?![a-z])|置信", re.I)
+_LOW = re.compile(r"(?<![a-z])(?:low|lower|lo|lcl|ll|min)(?![a-z])|下限|下界", re.I)
+_HIGH = re.compile(r"(?<![a-z])(?:high|upper|hi|ucl|ul|max)(?![a-z])|上限|上界", re.I)
+_ESTIMATE = re.compile(
+    r"(?<![a-z])(?:estimate|est|effect|coef(?:ficient)?|beta|smd|md|or|hr|rr|irr)(?![a-z])|ratio|difference|估计|效应|系数|比值|风险比|差值",
+    re.I,
+)
+_RATIO = re.compile(
+    r"(?<![a-z])(?:or|hr|rr|irr|(?:odds|hazard|risk|rate)[\s_]*ratio)(?![a-z])|比值比|风险比|危险比",
+    re.I,
+)
+_LOGGED = re.compile(r"(?<![a-z])(?:log|ln)", re.I)
+_DIFFERENCE = re.compile(
+    r"(?<![a-z])(?:smd|md|beta|coef(?:ficient)?)(?![a-z])|difference|差值|系数", re.I
+)
+
+
+def interval_names(nums: Sequence[str]) -> tuple[str, str, str] | None:
+    """`(估计值, 下限, 上限)` 三列的名字；认不准 = None。上下限要各恰好一列、名字里写明是置信区间（`CI Low`、`LCL`、`95% 置信下限`）：
+    只写 `Lower` / `Upper` 不认（可能是范围、一致性界限）。估计值要恰好一列写着估计 / 效应 / 比值 / 差值。"""
+    lo = [c for c in nums if _CI.search(c) and _LOW.search(c) and not _HIGH.search(c)]
+    hi = [c for c in nums if _CI.search(c) and _HIGH.search(c) and not _LOW.search(c)]
+    est = [c for c in nums if _ESTIMATE.search(c) and not _CI.search(c)]
+    return (est[0], lo[0], hi[0]) if len(lo) == len(hi) == len(est) == 1 else None
+
+
+_NULL_COLUMN = re.compile(
+    r"^(?:ref(?:erence)?|null)(?:[\s_]*(?:line|value))?$|^(?:参考|无效)(?:线|值)$", re.I
+)
+
+
+def null_column(
+    name: str, values: Sequence[float | None], lows: Sequence[float | None]
+) -> str | None:
+    """表里自带的参考线：名叫 `Reference` / `Null` / `参考值`、整列都是 0 或都是 1（1 = 比值，下限要全为正）。"""
+    got = set(values)
+    if not _NULL_COLUMN.search(name.strip()) or got not in ({0.0}, {1.0}):
+        return None
+    if got == {0.0}:
+        return "null_zero"
+    return "null_one" if all(v is not None and v > 0 for v in lows) else None
+
+
+def null_value(est: str, lows: Sequence[float | None]) -> str | None:
+    """「没有效应」在哪：比值（OR / HR / RR）是 1（对数轴，左右对称），取过对数的比值、差值、回归系数是 0；名字说不清 = None，不画参考线。"""
+    if _RATIO.search(est):
+        if _LOGGED.search(est):
+            return "null_zero"
+        return "null_one" if lows and all(v is not None and v > 0 for v in lows) else None
+    return "null_zero" if _DIFFERENCE.search(est) else None
 
 
 # --------------------------------------------------------------------------- 几条曲线之间的关系（只看列名）

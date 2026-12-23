@@ -732,6 +732,10 @@
         "title": "Mapa de calor",
         "why": "Las filas y las columnas son los mismos elementos; el color de cada celda indica el valor entre ellos."
       },
+      "forest": {
+        "title": "Diagrama de bosque",
+        "why": "Cada fila es un elemento; el cuadrado indica la estimación y la línea, el intervalo de confianza que figura en la tabla."
+      },
       "hist": {
         "title": "Histograma",
         "why": "Muestra dónde se concentran los valores y cuánto se dispersan."
