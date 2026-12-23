@@ -124,8 +124,8 @@
     {
       "file": "components/ai/TaskHistory.tsx",
       "key": "backendErrorMsg()",
-      "count": 1,
-      "reason": "回滚这次 AI 修改没成功，原因写在句子里（冲突类走行内冲突卡）；该行的回滚按钮仍在，再点一次就是原动作。"
+      "count": 2,
+      "reason": "回滚这次 AI 修改或删除这条历史没成功，原因写在句子里（回滚冲突走行内冲突卡）；该行的回滚 / 删除按钮仍在，再点一次就是原动作。"
     },
     {
       "file": "components/ai/revertSession.ts",
@@ -378,6 +378,8 @@
       "key": "literal()",
       "count": 1,
       "reason": "受管安装的「撤销」被拒（窗口已过 / 环境正被脚本使用）：句子本身指向设置里的包管理，那里可以逐个卸载；脚本跑完后胶囊仍在时也可再点撤销，不是死胡同（ADR 0239 D4-3）。"
-    }
+    },
+    {"file": "components/datastudio/DataAiChoice.tsx", "key": "backendErrorMsg()|dataFigureV2.aiChoice.unavailable", "count": 2, "reason": "切换读表 AI 的选项没写成，句子说了原因；控件停在原值，用户再点一次同一项就是原动作。"},
+    {"file": "components/datastudio/UnderstandingNotice.tsx", "key": "backendErrorMsg()|dataFigureV2.aiChoice.unavailable", "count": 1, "reason": "「停用」没写成，说明行与两枚按钮原样留在原处，用户再点一次就是原动作。"}
   ]
 }

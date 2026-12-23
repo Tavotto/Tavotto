@@ -552,6 +552,8 @@ export const useEnvStore = create<EnvState>((set, get) => ({
             : msg('engine.rewriteDone', { script: res.script }, 'errors'),
           // 改写做成了打 ✓；没确认落盘的那句是提醒，留 ⓘ
           res.durable === false ? 'info' : 'done',
+          // 「没确认落盘」不许几秒后自己消失
+          { sticky: res.durable === false },
         )
       return null
     } catch (e) {
@@ -583,6 +585,8 @@ export const useEnvStore = create<EnvState>((set, get) => ({
             ? msg('engine.scriptEditNotDurable', { script: backup.script }, 'errors')
             : msg('engine.scriptBackupRestored', { script: backup.script }, 'errors'),
           res.durable === false ? 'info' : 'done',
+          // 「没确认落盘」不许几秒后自己消失
+          { sticky: res.durable === false },
         )
       const { useRenderStore } = await import('@/store/renderStore')
       if (epoch !== projectEpoch) return null

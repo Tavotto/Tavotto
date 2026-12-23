@@ -73,7 +73,7 @@ export function StyleCanvasActions() {
   )
 
   return (
-    <section data-style-actions className="px-3 pb-3 pt-1">
+    <section data-style-actions className="shrink-0 border-t border-border px-3 py-1.5">
       {mismatches > 0 && (
         <div data-style-mismatch className="flex h-7 items-center gap-1.5">
           <span className="min-w-0 flex-1 truncate text-xs text-ink-2">{sp('mismatch', { count: mismatches })}</span>
@@ -94,11 +94,12 @@ export function StyleCanvasActions() {
           </Button>
         </div>
       )}
-      <div className="mt-1.5 flex items-center gap-1.5">
+      <div className="flex h-8 items-center gap-1.5">
         {(restoreCount > 0 || binding) && (
           <Button
             data-style-restore
             variant="ghost"
+            className="-ml-3 text-ink-2 hover:text-ink"
             // 有图还没渲染出来时认不出它身上哪些 override 是样式写的：先等，并说为什么
             disabled={!ready}
             title={ready ? undefined : sp('restoreWaiting')}
@@ -112,7 +113,7 @@ export function StyleCanvasActions() {
           type="button"
           data-style-manage
           onClick={() => useUiStore.getState().setSettingsOpen(true, 'style')}
-          className="ml-auto rounded-sm text-xs text-ink-3 underline-offset-2 outline-none hover:text-ink-2 hover:underline focus-visible:focus-ring"
+          className="ml-auto rounded-sm text-sm text-ink-2 underline-offset-2 outline-none hover:text-ink-2 hover:underline focus-visible:focus-ring"
         >
           {sp('manage')}
         </button>

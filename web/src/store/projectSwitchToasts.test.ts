@@ -7,6 +7,7 @@
 import { beforeEach, describe, expect, it } from 'vitest'
 
 import { literal } from '@/i18n'
+import { lockedWriteOwner, noticeLockedWrites } from '@/lib/lockedWriteNotice'
 import { setCurrentProjectId } from '@/lib/session'
 import { useProjectStore } from './projectStore'
 import { useUiStore } from './uiStore'
@@ -37,6 +38,16 @@ describe('换项目撤掉旧项目的 toast', () => {
     expect(useUiStore.getState().status).not.toBeNull() // 尺子是活的
     await switchTo('p2')
     expect(useUiStore.getState().status).toBeNull()
+  })
+
+  it('「本次未写入」是常驻提示：切到 B 之后撤掉并清账，同一面板再被拒时还会说', async () => {
+    const say = () => noticeLockedWrites(lockedWriteOwner('p1', 'a'), ['out.csv'], { ui: useUiStore.getState() })
+    say()
+    expect(useUiStore.getState().statusSticky).toBe(true)
+    await switchTo('p2')
+    expect(useUiStore.getState().status).toBeNull()
+    say()
+    expect(useUiStore.getState().status).not.toBeNull()
   })
 
   it('对照：别的主人 / 没有主人的 toast 不被连带撤掉', async () => {

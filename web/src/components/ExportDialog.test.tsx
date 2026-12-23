@@ -70,6 +70,7 @@ import { effectiveScope, issuesInScope } from '@/lib/problemList'
 import { useSelectionStore } from '@/store/selectionStore'
 import { useWorkspaceStore } from '@/store/workspace'
 import { useRuntimeAssetStore } from '@/store/runtimeAssetStore'
+import { requireOne } from '@/test/requireOne'
 import { useScriptRunStore } from '@/store/scriptRunStore'
 import { usePdfFontFacts } from '@/store/pdfFontFacts'
 import { SCRIPT_BACKED_SOURCE_POLICY } from '@/lib/artifactValidation'
@@ -355,6 +356,9 @@ const button = (label: string) =>
 const formatBox = (title: string) =>
   document.body.querySelector<HTMLInputElement>(`[data-export-formats] [data-export-format="${title.toLowerCase()}"] input[type="checkbox"]`)!
 /** 位图分辨率下拉：只在选了位图格式时出现（工作台批次起它坐在文件名那一行右侧，没有「分辨率」文字标签） */
+/** 导出窗口里「规范」下拉的触发器 */
+const profileTrigger = () => requireOne(document.body, '[data-export-profile-select] [data-select-trigger]')
+
 const ppiSelect = () => document.body.querySelector('[role="combobox"][aria-label="位图分辨率"]')
 /** 知情确认框：格式那五颗复选框排在它前面，**不能拿页面里的第一颗**——认产品给的锚点 */
 const confirmBox = () =>
@@ -3085,8 +3089,8 @@ describe('T33 · 检查摘要按导出目标取范围', () => {
     expect(ok!.getAttribute('title')).toContain(specName)
     expect(ok!.getAttribute('title')).toContain('仅查原图「Fig1」')
     expect(ok!.textContent).not.toContain('检查通过')
-    // 覆盖范围同样在悬停里：识别不出的内容不在检查之内
-    expect(ok!.getAttribute('title')).toContain('不在检查之内')
+    // 覆盖范围同样在悬停里：只查识别得出的内容
+    expect(ok!.getAttribute('title')).toContain('仅检查可识别的')
     expect(button('开始导出')!.hasAttribute('disabled')).toBe(false)
 
     await click(radios()[1])
@@ -4645,13 +4649,13 @@ describe('预览信息完善（PR3）：缩略图说真话', () => {
     expect(preview).toHaveBeenCalledTimes(2)
   })
 
-  it('透明背景（QA 1207 P1-5）：范围里有没有脚本的图时，开关下面说一句只去画布背景；全有脚本就不说', async () => {
+  it('透明背景（QA 1207 P1-5）：范围里有没有脚本的图时，悬停那一行说只去画布背景；全有脚本就不说', async () => {
     await setup(9)
     const toggle = document.body.querySelector<HTMLElement>('[aria-label="透明背景（仅 PNG / TIFF）"]')!
     const caption = () => document.body.querySelector('[data-export-transparent-page-only]')
     expect(caption(), '没勾透明背景时不说').toBeNull()
     await click(toggle)
-    expect(caption()?.textContent).toBe('没有脚本的图仅去掉画布背景，图自身的底色保留。')
+    expect(caption()?.getAttribute('title')).toBe('没有脚本的图仅去除画布背景。')
     // 这张图有可运行脚本：底色由脚本重画去掉，不再有这句
     await act(async () => {
       useAssetStore.setState({ byId: { 'Fig1.pdf': { id: 'Fig1.pdf', mtime: 1, script: 'fig1.py' } } } as never)
@@ -5351,7 +5355,7 @@ describe('按期刊检查时导出初值跟着期刊走（2026-11-11）', () => 
     if (!Element.prototype.scrollIntoView) {
       Object.defineProperty(Element.prototype, 'scrollIntoView', { value: () => {}, configurable: true })
     }
-    const trigger = document.body.querySelector('[role="combobox"][aria-label="出版规范"]') as HTMLElement
+    const trigger = profileTrigger()
     expect(trigger, '找不到规范下拉').toBeTruthy()
     await click(trigger)
     const opts = [...document.body.querySelectorAll<HTMLElement>('[role="option"]')]
@@ -5364,6 +5368,29 @@ describe('按期刊检查时导出初值跟着期刊走（2026-11-11）', () => 
       useDocumentStore.getState().undo()
     })
     expect(useDocumentStore.getState().doc.profile?.journalRef?.id).toBe('acta-materialia')
+  })
+
+  it('规范下拉末尾「选择期刊」展开期刊选择器：导出窗口不关、已选设置还在', async () => {
+    await setup(9)
+    if (!Element.prototype.scrollIntoView) {
+      Object.defineProperty(Element.prototype, 'scrollIntoView', { value: () => {}, configurable: true })
+    }
+    const png = () => formatBox('PNG')
+    const before = png().checked
+    await click(png())
+    const trigger = profileTrigger()
+    await click(trigger)
+    const entry = requireOne(document.body, '[data-select-option="__choose-journal__"]')
+    const profile = useDocumentStore.getState().doc.profile
+    await click(entry)
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 10))
+    })
+    requireOne(document.body, '[data-journal-list]')
+    expect(useUiStore.getState().exportOpen).toBe(true)
+    // 那一项不是规范：文档的绑定不动
+    expect(useDocumentStore.getState().doc.profile).toBe(profile)
+    expect(png().checked).toBe(!before)
   })
 
   it('PDF + PNG → PDF + TIFF，分辨率取期刊最高档 1000；PNG 仍能勾，名字后有标记、气泡说期刊没列出', async () => {
@@ -5399,7 +5426,7 @@ describe('按期刊检查时导出初值跟着期刊走（2026-11-11）', () => 
   it('「规范」下拉显示期刊名（期刊底不在清单里，此前是空白）', async () => {
     await setup(9)
     await bindActa()
-    const trigger = document.body.querySelector('[role="combobox"][aria-label="出版规范"]')
+    const trigger = profileTrigger()
     expect(trigger?.textContent).toContain('Acta Materialia')
   })
 

@@ -17,7 +17,8 @@ import { graphicRank } from '@/lib/chartSceneNodes'
 import type { FigureOrigin } from '@/types/document'
 
 export function hasBoundLayout(model: ChartModel): boolean {
-  return model.axes.length > 1
+  return model.axes.length > 1 ||
+    model.series.some(series => series.region?.shape === 'prediction_ellipses')
 }
 
 const NO_GUESS = { x: false, y: false } as const
@@ -42,6 +43,7 @@ export interface ChartSeriesForm {
   y2Col?: string
   yOffset?: number
   kind: ChartSeriesKind
+  indexedStack?: ChartSeries['indexed_stack']
   cbarNode?: string
   style?: ChartSeries['style']
 }
@@ -128,7 +130,11 @@ export function formFor(chart?: PanelChartState): ChartBindForm {
     }
   }
   const columns = chart.model.dataset.columns
-  const names = Object.keys(columns)
+  const calculated = new Set<string>()
+  for (const { row_groups: groups, x } of chart.model.series) {
+    if (groups?.profile_columns && x) calculated.add(x)
+  }
+  const names = Object.keys(columns).filter(name => !calculated.has(name))
   const quote = (v: string | number) => /[,;\t\r\n"]/.test(String(v)) || String(v) !== String(v).trim()
     ? `"${String(v).replaceAll('"', '""')}"` : String(v)
   form.datasetText = [names, ...Array.from(
@@ -159,7 +165,7 @@ export function formFor(chart?: PanelChartState): ChartBindForm {
   form.xKind = ax.kind === 'categorical' ? 'categorical' : 'numeric'
   form.series = chart.model.series.map(sr => ({
     node: sr.node, kind: sr.kind, xCol: sr.x, yCol: sr.y,
-    y2Col: sr.y2, yOffset: sr.y_offset, yerrCol: sr.yerr, cbarNode: sr.cbar_node, style: { ...sr.style },
+    y2Col: sr.y2, yOffset: sr.y_offset, yerrCol: sr.yerr, cbarNode: sr.cbar_node, indexedStack: sr.indexed_stack, style: { ...sr.style },
   }))
   form.categoriesCol = form.xKind === 'categorical' ? form.series[0]?.xCol ?? '' : ''
   const image = chart.model.series.find(sr => sr.kind === 'image')
@@ -363,8 +369,8 @@ export const useChartBindStore = create<ChartBindState & ChartBindActions>()((se
         const originalForm = s.draftChart ? formFor(s.draftChart) : null
         const dataOnly = s.draftChart && originalForm &&
           JSON.stringify({ ...f, datasetText: originalForm.datasetText, depthHeaders: originalForm.depthHeaders, arrowheadFills: originalForm.arrowheadFills }) === JSON.stringify(originalForm)
-          && (hasBoundLayout(s.draftChart.model) || s.draftChart.model.axes.some(ax => ax.row_tick_labels) ||
-            s.draftChart.model.series.some(sr => sr.skip_missing || sr.missing_rows) || f.datasetText === originalForm.datasetText ||
+          && (hasBoundLayout(s.draftChart.model) || s.draftChart.model.axes.some(ax => ax.category_column || ax.y_category_column || ax.row_tick_labels) ||
+            s.draftChart.model.series.some(sr => sr.skip_missing || sr.missing_rows || sr.indexed_stack || sr.baseline_column || sr.row_groups) || f.datasetText === originalForm.datasetText ||
             Object.values(s.draftChart.model.dataset.columns).every(col => col.every(v => typeof v === 'number')))
         let bound = s.draftChart
         if (bound && JSON.stringify(f.arrowheadFills) !== JSON.stringify(originalForm?.arrowheadFills)) {
@@ -392,6 +398,7 @@ export const useChartBindStore = create<ChartBindState & ChartBindActions>()((se
             y_col: sr.kind === 'image' ? undefined : sr.yCol,
             y2_col: sr.kind === 'band' ? sr.y2Col : undefined,
             y_offset: sr.kind === 'line' ? sr.yOffset : undefined,
+            indexed_stack: sr.kind === 'bar' ? sr.indexedStack : undefined,
             yerr_col: sr.yerrCol || undefined, cbar_node: sr.cbarNode || undefined, style: sr.style,
           })),
           dataset_text: f.datasetText || undefined,

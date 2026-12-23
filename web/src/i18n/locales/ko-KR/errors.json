@@ -1343,6 +1343,8 @@
       "pt": " pt"
     },
     "valueArrow": "{{current}} → {{expected}}",
+    "domainScience": "과학적 표현",
+    "domainSpec": "그림 규격",
     "scopeCountAria": "{{label}}({{count}}개)",
     "tierUnverifiable": "자동으로 검사할 수 없음",
     "basisLabel": "검사 기준",

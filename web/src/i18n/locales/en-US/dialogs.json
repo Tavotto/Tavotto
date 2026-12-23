@@ -205,7 +205,7 @@
     "previewWhole": "Whole page",
     "previewFlagged": "Has items to fix",
     "batchProgress": "Figure {{k}} of {{n}} · {{name}} · {{phase}}",
-    "scriptHint": "Edited copy of the script. The original isn’t touched.",
+    "scriptHint": "Saves the edited script as a separate copy",
     "scriptSkipped": "Not written: {{items}}",
     "sourceStyle": {
       "open": "Write styles to the R script…",
@@ -313,7 +313,7 @@
     "ppiSelectLabel": "Raster resolution",
     "preflightFailed": "Check not completed",
     "preflightFailedKept": "Check not completed; showing previous results",
-    "preflightCoverage": "Covers recognized text, lines and layout only; anything not recognized (such as embedded images) isn’t checked",
+    "preflightCoverage": "Only recognized text, lines and layout are checked.",
     "preflightOk": "No problems found",
     "profileAria": "Publication profile",
     "profileLabel": "Profile",
@@ -345,8 +345,8 @@
     "tiffHint": "Raster · lossless",
     "title": "Export",
     "transparent": "Transparent background (PNG / TIFF only)",
-    "transparentNotForRaster": "This figure is exported as-is, so its own background is kept.",
-    "transparentPageOnly": "Figures without a script lose only the canvas background; their own fill is kept.",
+    "transparentNotForRaster": "This figure is exported as-is; a transparent background doesn’t apply.",
+    "transparentPageOnly": "Figures without a script lose only the canvas background.",
     "svgOutlineText": "Convert SVG text to outlines",
     "transparentFigureUnavailable": "{{figure}}: its own fill couldn’t be removed with its script; only the canvas background was removed.",
     "warningsIntro": "These edits couldn’t be applied to the re-rendered figures, so the output may differ from the canvas:",
@@ -423,7 +423,7 @@
     "recoverCapped": "Showing {{n}} so far; there are more.",
     "recoverChanged": "This layout was changed elsewhere after you looked at it, so it wasn’t opened. The list was refreshed.",
     "recoverCopy": "Restore a copy",
-    "recoverCopyHint": "This creates a copy in this project. The original layout stays untouched.",
+    "recoverCopyHint": "A copy will be created in this project.",
     "recoverCounts": "{{canvases}} canvases · {{objects}} objects",
     "recoverDone": "Restored as a copy: {{name}}. The original layout is unchanged.",
     "recoverEmptyOther": "No other layouts found.",
@@ -438,7 +438,7 @@
     "recoverKeepLooking": "Nothing in this batch yet. You can keep looking.",
     "recoverLoading": "Looking…",
     "recoverMore": "Show more",
-    "recoverOtherHint": "Not sure which project these belong to. Restoring a copy creates one in this project and leaves the original untouched.",
+    "recoverOtherHint": "Project ownership is uncertain; restoring creates a copy in this project.",
     "recoverOtherTitle": "Other layouts on this computer (owner not confirmed)",
     "recoverProjectTitle": "This project’s layouts on this computer",
     "recoverReopened": "This copy was restored before and is now open: {{name}}",
@@ -1036,7 +1036,6 @@
     "restoreTitle": "Restore “{{name}}” to its defaults?",
     "save": "Save",
     "saved": "Saved “{{name}}”",
-    "snapshotHint": "The project keeps a snapshot of the rules as selected. Later edits to the global profile don’t apply unless “Follow updates” is on.",
     "snapshotTitle": "Rules this project actually checks against",
     "unspecified": "Not specified",
     "typicalHint": "about {{pt}} pt",
@@ -1171,13 +1170,13 @@
       "title": "Run arguments",
       "none": "none",
       "count": "{{n}}",
-      "hint": "One argument per entry, passed to the script in this order. Leave empty to run without arguments.",
+      "hint": "One argument per entry, passed to the script in order.",
       "tokenAria": "Argument {{n}} for {{script}}",
       "upAria": "Move argument {{n}} of {{script}} up",
       "removeAria": "Remove argument {{n}} of {{script}}",
       "add": "Add argument",
       "sensitive": "Contains a password or token (kept in memory only; re-enter after a restart)",
-      "listHint": "The argument list is exactly what the script receives (the form edits it too). Add anything the form doesn't know here, one per entry.",
+      "listHint": "Enter arguments the form doesn’t recognize here, one per entry.",
       "paste": {
         "aria": "Paste a command line for {{script}}",
         "placeholder": "Paste a command, e.g. python plot.py --freq 3",
@@ -1345,6 +1344,7 @@
       },
       "privacySend": "A diagnostics bundle is uploaded to the Tavotto maintainers' service only when you confirm each send in “Send problem report”; exporting a bundle only saves it on this machine.",
       "privacyContact": "A message written in “Contact the author” is sent to the Tavotto maintainers' service only when you click Send; nothing is sent automatically and your email client is never opened.",
+      "privacyAgentRead": "When the assistant works on layout, review or journal tasks, the layout content, review comments and reference images it reads are sent to the AI you connected.",
       "creditsTitle": "Acknowledgments",
       "paletteCredits": "The recommended color schemes draw on the scientific color maps of Okabe–Ito, Paul Tol, ColorBrewer and Fabio Crameri, and the journal-style sets of ggsci, with our thanks to their authors. The license of each scheme is listed in THIRD_PARTY_NOTICES.txt in the installation folder. When citing the Crameri color maps, please use:"
     },
@@ -1369,10 +1369,10 @@
           "cli_not_found": "Couldn't find the Tavotto command line (tavotto-cli) on this machine. The install may be incomplete — reinstalling the desktop app fixes it.",
           "codex_cli_missing": "Couldn't find the codex command. Install the Codex CLI yourself first, then try again.",
           "doctor": {
-            "interpreter_unusable": "The plugin’s launcher command can’t run on this machine, so Codex would show no tools. This run only diagnosed and changed nothing; installing switches to an interpreter verified to run.",
-            "marketplace_add_failed": "Tavotto isn't registered as a Codex plugin marketplace yet. This run only diagnosed, so nothing changed; running the install sets it up.",
-            "plugin_add_failed": "The plugin isn't installed yet. This run only diagnosed, so nothing changed; running the install sets it up.",
-            "provision_failed": "The plugin doesn't have a matching version of the Tavotto engine yet. This run only diagnosed, so nothing changed; running the install sets it up."
+            "interpreter_unusable": "The plugin’s launcher command can’t run; installing switches to a working interpreter.",
+            "marketplace_add_failed": "The plugin marketplace isn’t registered yet; installing adds it.",
+            "plugin_add_failed": "The plugin isn’t installed yet.",
+            "provision_failed": "A matching engine version isn’t ready yet; installing adds it."
           },
           "engine_incompatible": "A Tavotto engine is installed on this machine, but the plugin's bridge can't drive it. Most likely the engine is older than the plugin, or the install is incomplete (this copy of the plugin can't tell which minimum engine version it needs). Install the engine at the same version as the plugin; the details below have commands you can copy. If pip is set up to use a mirror, the details also warn that the mirror may lag behind and show how to bypass it.",
           "engine_too_old": "The Tavotto engine on this machine is older than the minimum the installed plugin requires, so the plugin's bridge can't drive it. Upgrade the engine (pipx upgrade tavotto, or update the desktop app), or roll the plugin back to a version that matches. If pip uses a mirror, it may not have the new version yet; the details show how to bypass it.",
@@ -1671,7 +1671,7 @@
       "answerBlocks": "Present replies as checklists and options"
     },
     "canvas": {
-      "companionsExplain": "Companion elements are hand-placed titles, axis labels, legends, colorbar axes and twinx twins. Without this, they stay behind when the axes move; turn it off to move only the axes.",
+      "companionsExplain": "Includes manually placed titles, axis labels and legends, plus colorbar axes and twinx axes.",
       "dragCompanions": "When moving axes, move their title and legend too"
     },
     "copied": "Copied",
@@ -2495,7 +2495,7 @@
     "neverTitle": "What is never sent",
     "policy": "Privacy policy",
     "reconsentDelta": "Four new items since you last agreed: how AI repair went (with the package name and version when a well-known public package is involved), data-to-figure results, results of {{pro}} features, and script run results. They contain only categories, codes, counts and ranges, never file names, paths, figure text or data.",
-    "reconsentDeltaOne": "One new item since you last agreed: script run results (how many times a run executed, whether it switched to run as-is, whether you were asked, which kind of file operation was blocked, a reason code and a duration range). Counts and category codes only, never file names, paths, scripts or data.",
+    "reconsentDeltaOne": "One new item since you last agreed: how often three {{pro}} features are used (revising from annotations, mechanism diagrams and external review), whether each run finished and a duration range. Never annotations, links, file names, figure text or data.",
     "sendsErrorSummary": "an error summary (no content) when you send feedback yourself",
     "sendsFeatures": "which features you use",
     "sendsOutcome": "how the pre-submission check and export ended",
@@ -2562,7 +2562,7 @@
     "listLabel": "Timeline points",
     "loadingSnapshot": "Loading the layout at this moment…",
     "namePlaceholder": "Name this moment, e.g. “Before submission”",
-    "nameHint": "Name the layout as it is now, and it will never be cleaned up automatically.",
+    "nameHint": "Once named, it won’t be cleaned up automatically.",
     "nameNow": "Name this moment…",
     "noDiff": "No differences from the current canvas",
     "enlarge": "View larger",
@@ -2848,7 +2848,7 @@
     "answerLabel": "Your answer",
     "getpassNote": "The script reads this with getpass: what you type is masked, and Tavotto does not save or log it — you will be asked again next time it is needed.",
     "suggestion": "Last time you answered “{{answer}}”, but the output is different this time. Check before answering.",
-    "rememberNote": "Answers are remembered for this project and reused on the next run.",
+    "rememberNote": "This answer will be used automatically on the next run.",
     "submit": "Submit",
     "eof": "End input",
     "eofTip": "Tell the script there is no more input (like Ctrl-D)",
@@ -3204,6 +3204,7 @@
       "agent": { "name": "Built-in {{product}} Agent", "line": "Data to figure, model on us" },
       "quickLayout": { "name": "Auto layout", "line": "Figures into one page" },
       "annotate": { "name": "Comment to revise", "line": "Comment on the figure, it revises" },
+      "brush": { "name": "Style Brush", "line": "One figure’s style, applied to others with a click" },
       "submission": { "name": "Submission check", "line": "Checked against the journal" },
       "review": { "name": "External review", "line": "20 links a day" }
     },
@@ -3229,6 +3230,12 @@
       "expired": "Comes back after you renew",
       "unknown": "Usage is unavailable for now",
       "nearEnd": "Almost used up. It will switch to your own connection when it runs out",
+      "front": "First {{days}} days upfront, daily refills from {{date}}",
+      "refill": "Refills on {{date}}",
+      "daily": "Refills daily · unused quota carries over",
+      "until": "Available until {{date}}",
+      "dayFull": "Daily limit reached · resets at {{time}}",
+      "nearEndWhen": "Almost used up · {{when}}",
       "agentBar": "{{name}} used this period",
       "used": "{{pct}}% used"
     },
@@ -3239,7 +3246,7 @@
     },
     "pass": "Pass",
     "learn": {
-        "link": "Learn about {{pro}}"
+      "link": "Learn about {{pro}}"
     }
   },
   "submissionCheck": {

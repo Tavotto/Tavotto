@@ -1,0 +1,82 @@
+name: Post-merge suite
+
+# ═══════════════════════════════════════════════════════════════════════════
+# 合入后全套检查（ADR 0251；规则全文 docs/rules/ci/post-merge-suite.md）。
+#
+# **本文件是生成的**：头部（这一段与 `plan`）来自 scripts/ci/post_merge_suite_head.yml，
+# 其余 15 个 job 是 ci.yml 里同名 job 的块原文，由 `python scripts/ci/post_merge_suite.py --write`
+# 重新生成。手改这里没有用——tests/test_post_merge_suite.py 会重新生成一遍逐字比对。
+#
+# 它做什么：定时对 main 的最新提交把合并组今天跑的全套检查（含 macOS 后端 8 片、backend-fast
+# 三个 Python 版本）再完整跑一遍，作为「合并组减量」的保险。它**不替代**任何现有检查，
+# 也不碰合并队列的设置；谁来判输赢、红了怎么办，全在 post-merge-judge.yml（定时读运行记录，
+# 不用 workflow_run：那个事件不在本仓库批准的事件闭集里）。
+#
+# 同时最多一轮、不取消跑到一半的：concurrency 组固定、cancel-in-progress 恒为 false。
+# 只信 main：手动派发到别的分支一律不跑任何镜像 job（`github.ref == 'refs/heads/main'`）。
+# 不执行 PR 带来的内容：触发只有 schedule / workflow_dispatch，检出的就是 main 的最新提交。
+# ═══════════════════════════════════════════════════════════════════════════
+
+on:
+  schedule:
+    # 每 3 小时一次（第 17 分钟，避开整点排队高峰）。一轮约 2 小时、同时最多 5 台 macOS；
+    # 算法见 docs/rules/ci/post-merge-suite.md。
+    - cron: "17 */3 * * *"
+  workflow_dispatch:
+    inputs:
+      force:
+        description: "即使这个提交已有结论、或合并队列很忙，也照跑（发版前核验用）"
+        type: boolean
+        default: false
+
+concurrency:
+  group: post-merge-suite
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+env:
+  TAVOTTO_NO_TELEMETRY: "1"
+
+jobs:
+  plan:
+    name: plan
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      actions: read
+      statuses: read
+    outputs:
+      run: ${{ steps.plan.outputs.run || steps.off_main.outputs.run }}
+      reason: ${{ steps.plan.outputs.reason || steps.off_main.outputs.reason }}
+      sha: ${{ steps.plan.outputs.sha }}
+      base_sha: ${{ github.sha }}
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+      - id: off_main
+        if: github.ref != 'refs/heads/main'
+        run: |
+          echo "run=false" >> "$GITHUB_OUTPUT"
+          echo "reason=not-main" >> "$GITHUB_OUTPUT"
+      - id: plan
+        if: github.ref == 'refs/heads/main'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+          FORCE: ${{ inputs.force }}
+        run: |
+          python3 -I scripts/ci/post_merge_gh.py plan \
+            --sha "$GITHUB_SHA" --force "${FORCE:-false}" --github-output "$GITHUB_OUTPUT"
+      # 判定器靠这一步的结论认出「plan 有意决定不跑」：success = 有意跳过；skipped = 要跑。
+      # 名字是判定器与测试共同钉住的合同（post_merge_verdict.SKIP_MARKER_STEP）。
+      - name: post-merge skip marker
+        if: steps.plan.outputs.run == 'false' || steps.off_main.outputs.run == 'false'
+        env:
+          REASON: ${{ steps.plan.outputs.reason || steps.off_main.outputs.reason }}
+        run: echo "post-merge suite skipped：$REASON"
+
+# @@MIRRORED_JOBS@@

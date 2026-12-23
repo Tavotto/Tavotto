@@ -1343,6 +1343,8 @@
       "pt": " pt"
     },
     "valueArrow": "{{current}} → {{expected}}",
+    "domainScience": "科学的表現",
+    "domainSpec": "図の規格",
     "scopeCountAria": "{{label}}（{{count}} 件）",
     "tierUnverifiable": "自動で確認できない項目",
     "basisLabel": "チェックに使用した規定",
