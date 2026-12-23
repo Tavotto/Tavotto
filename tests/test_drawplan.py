@@ -1677,3 +1677,46 @@ def test_a_link_leaves_a_bundle_of_lines_from_the_bundle_not_its_first_line():
     ]
     assert dp._port(lines, "e") == [20.0, 0.0]
     assert dp._port(lines, "w") == [-20.0, 0.0]
+
+
+def _batch(*items):
+    frame = {"kind": "frame", "name": "图", "title": "图", "at_mm": [5, 5], "size_mm": [170, 110]}
+    at = {"anchor": {"item": {"name": "图", "point": "nw"}}, "offset_mm": [30, 30]}
+    return {"op": "add", "items": [frame, *({"at": at, **it} for it in items)]}
+
+
+def _free(name, points, **more):
+    return {"kind": "curve", "name": name, "points": points, "smooth": False, **more}
+
+
+def test_straight_lines_and_boxes_written_as_curves_land_as_native_objects():
+    op = _batch(
+        _free("线", [[0, 0], [20, 0]]),
+        _free(
+            "块", [[0, 0], [9, 0], [9, 4], [0, 4]], closed=True, fill="#DCE3E8", stroke="#8193A1"
+        ),
+        _free("折线", [[0, 0], [5, 3], [9, 0]]),
+    )
+    got = vp.validate_ops({"ops": [op]}, _canvas())
+    assert not got["unhandled"]
+    objs = ve.propose_memory(_canvas(), got["ops"], context={"instruction": ""})["objects"]
+    kinds = {n: o for o in objs for n in ("线", "块", "折线") if o["name"].endswith(f"· {n}")}
+    assert (kinds["线"]["type"], kinds["线"].get("headEnd", "none")) == ("arrow", "none")
+    assert (kinds["线"]["w"], kinds["线"]["h"]) == (20, 0)
+    assert (kinds["块"]["shape"], kinds["块"]["color"]) == ("rect", "#8193A1")
+    assert kinds["折线"]["type"] == "path"
+
+
+def test_one_bad_piece_does_not_cost_the_whole_figure():
+    good = [_free(f"好{i}", [[0, i], [5, 3 + i], [9, i]]) for i in range(4)]
+    bad = _free("坏", [[0, 0], [5, 3], [9, 0]], wobble=1)
+    name = {"kind": "text", "name": "坏名", "text": "x"}
+    name["at"] = {"anchor": {"item": {"name": "坏", "point": "n"}}}
+    op = _batch(*good, bad, name)
+    assert not vp.validate_ops({"ops": [op]}, _canvas())["ops"]
+    got = vp.validate_ops({"ops": [op]}, _canvas(), partial=True)
+    assert [it["name"] for it in got["ops"][0]["items"]] == ["图", "好0", "好1", "好2", "好3"]
+    assert got["unhandled"] == [{"reason": "有 2 处没有画上：坏、坏名"}]
+    # 大半都不对：不是个别零件，照旧整批不收
+    worse = _batch(good[0], *({**bad, "name": f"坏{i}"} for i in range(4)))
+    assert not vp.validate_ops({"ops": [worse]}, _canvas(), partial=True)["ops"]

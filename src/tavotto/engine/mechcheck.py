@@ -190,6 +190,23 @@ def _fits_native(o: dict, tol: float = 0.05) -> str | None:
     return None
 
 
+_PATH_ONLY = ("subpaths", "lineCap", "lineJoin", "fillRule")
+
+
+def as_native(o: dict) -> dict:
+    """其实是矩形 / 椭圆 / 直线的路径 → 位置、大小、描边都一样的原生对象；别的原样返回。"""
+    use = _fits_native(o) if o.get("type") == "path" else None
+    if use is None:
+        return o
+    out = {k: v for k, v in o.items() if k not in _PATH_ONLY}
+    if use != "line":
+        return {**out, "type": "shape", "shape": use}
+    a, b = (n["p"] for n in o["subpaths"][0]["nodes"])
+    out = {k: v for k, v in out.items() if not k.startswith("fill")}
+    ends = {"start": {"rx": a[0], "ry": a[1]}, "end": {"rx": b[0], "ry": b[1]}}
+    return {**out, **ends, "type": "arrow", "head": "none", "headEnd": "none"}
+
+
 # ------------------------------------------------------------------ 五条
 def _naming(objs: list[dict], group_names: dict[str, str]) -> list[dict]:
     out = []

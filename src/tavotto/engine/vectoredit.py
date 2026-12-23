@@ -2285,6 +2285,8 @@ def _op_add(s: _State, i: int, op: dict) -> None:
             prep, solved["objects"], (s.context or {}).get("locale") or "zh"
         ),
     ]
+    if prep.active:  # 用曲线写的直线 / 矩形 / 椭圆：落成原生对象，好改，也不必为它退回整批
+        to_check = [mechcheck.as_native(o) for o in to_check]
     canvas_deps = _canvas_deps(items, s.live(), solved.get("resolutions") or {})
     taken = {o.get("id") for o in s.out if isinstance(o, dict)} | s.minted
     for o in s.out:
