@@ -8,6 +8,9 @@
 * 只有目标真的动了才处理；只拖引线自己，不动它。
 * 有两端的（箭头、连接线、括号）：两端各自跟各自的目标；没动的一端留在原处。
 * 只有一个落点的（文字、形状）：这一步里它自己也被移动过（整组拖动、多选对齐）就以那次移动为准，不再挪第二次。
+* **画在目标里面的形状**（自己的中心落在目标里，如膜上的蛋白）改尺寸时不跟锚着的那条边（维护者 2026-12-23）：原来居中的方向
+  保持居中；不居中的方向，目标只是变大变小就不动，整体移动了才跟。顶在边上 / 外面的形状、箭头和文字照旧跟锚点；示意图框是容器，
+  不算「里面」，框里的东西照旧跟框的锚点。
 * `fixed`：调用方点名放好的对象，一律不碰。目标被删、锁定的引线也不动。
 * 图里的数据点 / 元素：按子图完整显示框的线性映射跟（裁剪不挪内容，所以裁剪时不动）；转向 / 翻转变了的不猜。
   「原来指着哪」按落点反推，落点 = 对象上**贴锚点的那个方位点**（持久锚点的 `attach`），不是外接框中心。
@@ -111,6 +114,31 @@ def _attach_point(o: dict, e: dict) -> XY:
     box = (o["x"], o["y"], o["w"], o["h"])
     c = (o["x"] + o["w"] / 2, o["y"] + o["h"] / 2)
     return rotate_about(_at(box, name), c, float(o.get("rotationDeg") or 0.0))
+
+
+#: 形状中心与目标中心差多少以内算「原来居中」（mm）
+_CENTERED = 0.05
+
+
+def _slide(a0: float, a1: float, b0: float, b1: float) -> float:
+    """目标一个方向上的两条边各挪了多少 → 里面不居中的形状挪多少：两边同向 = 整体移动，跟挪得少的那边；否则只是改尺寸，不动。"""
+    lo, hi = b0 - a0, (b0 + b1) - (a0 + a1)
+    return 0.0 if lo * hi <= 0 else min(lo, hi, key=abs)
+
+
+def _place_inside(o: dict, base: dict, a: tuple, b: tuple) -> dict | None:
+    """画在目标里面的形状的新位置（`a` / `b` = 目标改前 / 改后的外接框）；不在里面 = None。"""
+    c = (base["x"] + base["w"] / 2, base["y"] + base["h"] / 2)
+    if not all(a[k] + _EPS < c[k] < a[k] + a[k + 2] - _EPS for k in (0, 1)):
+        return None
+    out = {}
+    for k, (pos, size) in enumerate((("x", "w"), ("y", "h"))):
+        if abs(c[k] - (a[k] + a[k + 2] / 2)) <= _CENTERED:
+            mid = c[k] + (b[k] + b[k + 2] / 2) - (a[k] + a[k + 2] / 2)
+            out[pos] = round(mid - o[size] / 2, 6)
+        else:
+            out[pos] = round(base[pos] + _slide(a[k], a[k + 2], b[k], b[k + 2]), 6)
+    return out
 
 
 def _arrow_ends(o: dict) -> list[XY]:
@@ -254,6 +282,19 @@ def follow(
             s = shift(e, _attach_point(base, e))
             if s is None or oid in own:
                 return None
+            ids = [t for t in target_ids(e, after) if _boxed(was.get(t)) and _boxed(now.get(t))]
+            if (
+                "item" in e
+                and base.get("type") in ("shape", "path")
+                and not any(was[t].get("frameBox") for t in ids)
+            ):
+                a, b = _union([was[t] for t in ids]), _union([current(t) for t in ids])
+                got = _place_inside(o, base, a, b)
+                if got is not None:
+                    if all(abs(p - q) < _EPS for p, q in zip(a, b, strict=True)):
+                        return back(oid, base)
+                    same = all(abs(v - base[k]) < _EPS for k, v in got.items())
+                    return back(oid, base) if same else got
             (dx, dy), _p = s
             if abs(dx) < _EPS and abs(dy) < _EPS:
                 return back(oid, base)

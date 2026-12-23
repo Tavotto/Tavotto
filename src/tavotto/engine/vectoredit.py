@@ -181,9 +181,9 @@ def _new_object_error(e: dict, to_check: list, i: int) -> "EditError":
 #: （`engine/vectorplan.py`）都从这里取，加 / 改操作只改这里与 `apply_ops`。
 OPS_DOC = (
     "补丁：一列操作，按顺序执行，服务端重算（不收算好的坐标）。每条 {op, …}："
-    "set {id, set: {字段: 值}}（描边、填充、线宽 strokePt、颜色 color、线型 dash（solid / dashed / dotted / longdash / dashdot / longdashdot；「改成虚线」写 dashed）、"
+    "set {id, set: {字段: 值}}（多个对象改成同样的值写 ids: [id, …] 代替 id，一条就够；描边、填充、线宽 strokePt、颜色 color、线型 dash（solid / dashed / dotted / longdash / dashdot / longdashdot；「改成虚线」写 dashed）、"
     "自定义虚线 dashPattern（数组，如 [4, 2]）、字号、文字、x/y/w/h、rotationDeg、name、locked、hidden；字段名用驼峰，与场景 style 里的一致）；"
-    "move {id, by_mm: [dx, dy]} 或 {id, to: 位置（同标注的锚点写法）, attach: 方位点 | from | to}（锚在它上面的箭头、连接线、标签会自动重新对准，不用另写 move）；delete {id}；"
+    "move {id 或 ids, by_mm: [dx, dy]} 或 {id, to: 位置（同标注的锚点写法）, attach: 方位点 | from | to}（锚在它上面的箭头、连接线、标签会自动重新对准，不用另写 move）；delete {id 或 ids}；"
     'align {ids, mode: left/hcenter/right/top/vcenter/bottom, to?: "selection" | "page" | {key: id} | {panel: P1}}；'
     "distribute {ids, axis: h/v, gap_mm?}；order {id, to: front/back/forward/backward}；group {ids, name?}；"
     "ungroup {group}；rotate {id, deg}；pathfinder {ids, mode: unite/minus_front/minus_back/intersect/exclude/divide/"
@@ -504,6 +504,11 @@ def _canonical_field(o: dict, field: str) -> str:
         head, *rest = field.split("_")
         alt = head + "".join(w[:1].upper() + w[1:] for w in rest)
     return alt if alt is not None and _spec_for(o, alt) is not None else field
+
+
+def has_field(o: dict, field: object) -> bool:
+    """这个对象能不能用 `set` 写这一项（认别名写法）。"""
+    return isinstance(field, str) and _spec_for(o, _canonical_field(o, field)) is not None
 
 
 def _point_of(o: dict, attach: str) -> tuple[float, float]:
@@ -2526,8 +2531,14 @@ _OPS = (
 _PLACING_FIELDS = frozenset(anchorfollow.GEOMETRY)
 
 
-def _placed_ids(ops: list) -> set[str]:
+def _one_spot(o: dict) -> bool:
+    """只有一个落点的对象（文字、形状）：只改它的宽高不算「放好」，目标动了照样跟。"""
+    return o.get("type") in ("text", "shape")
+
+
+def _placed_ids(ops: list, objects: list) -> set[str]:
     """这一批里点名放好 / 改过形状的对象：引线跟随不碰它们（同一批里把目标和箭头各挪一次的写法，不会挪两次）。"""
+    spots = {o.get("id") for o in objects if isinstance(o, dict) and _one_spot(o)}
     out: set[str] = set()
     for op in ops:
         if not isinstance(op, dict):
@@ -2539,11 +2550,13 @@ def _placed_ids(ops: list) -> set[str]:
             or (kind == "set" and isinstance(fields, dict) and _PLACING_FIELDS & set(fields))
         ):
             ids = op.get("ids")
-            out |= {
+            named = {
                 v
                 for v in [op.get("id"), *(ids if isinstance(ids, list) else [])]
                 if isinstance(v, str)
             }
+            sized = kind == "set" and not (_PLACING_FIELDS & set(fields)) - {"w", "h"}
+            out |= named - spots if sized else named
     return out
 
 
@@ -2559,6 +2572,14 @@ def _follow_anchors(s: _State, before: list[dict], placed: set[str]) -> None:
     }
     if not own:
         return
+    # 只改了宽高的标签 / 形状：位置还没人定，照样跟目标
+    own -= {
+        oid
+        for oid in own
+        if oid not in placed
+        and _one_spot(o := s.out[s.index[oid]])
+        and all(o.get(k) == was[oid].get(k) for k in anchorfollow.GEOMETRY if k not in ("w", "h"))
+    }
     step = {c["id"]: c["op"] for c in s.changes if "op" in c and c.get("field") in _PLACING_FIELDS}
     last = max(step.values(), default=0)
     for oid, fields in anchorfollow.follow(before, live, own=own, fixed=placed).items():
@@ -2573,6 +2594,50 @@ def _follow_anchors(s: _State, before: list[dict], placed: set[str]) -> None:
         for c in s.changes[n:]:
             c["op"] = moved_by
         s.echo.append(f"{_label(o)}：随所指的对象重新对准")
+
+
+#: 一条可以点名多个对象（`ids` 代替 `id`）的操作：逐个对象各做一遍，仍算同一步
+_MANY_OPS = ("set", "move", "delete")
+#: 一条操作改了这么多个对象、说法又完全一样时，复述合成一句
+_ECHO_MERGE_FROM = 4
+
+
+def _per_object(s: _State, i: int, op: dict) -> list[dict]:
+    """`{op, ids: […]}` → 每个对象一条 `{op, id}`；没写 `ids` 的原样一条。`move` 到一个位置（`to`）只对单个对象有意义，不收 `ids`。"""
+    if "ids" not in op:
+        return [op]
+    ids = op["ids"]
+    if (
+        "id" in op
+        or "to" in op
+        or not isinstance(ids, list)
+        or not ids
+        or not all(isinstance(v, str) for v in ids)
+        or len(set(ids)) != len(ids)
+    ):
+        raise EditError("bad_op", i, "ids")
+    for v in ids:
+        if v not in s.index or v in s.deleted:
+            raise EditError("unknown_object", i, "ids")
+    rest = {k: v for k, v in op.items() if k != "ids"}
+    return [{**rest, "id": v} for v in ids]
+
+
+def _merge_echo(lines: list[str], labels: list[str]) -> list[str]:
+    """一条操作改了许多对象：说法相同的合成「甲、乙、丙 等 N 个对象：…」，不同的各说各的。"""
+    if len(lines) < _ECHO_MERGE_FROM:
+        return lines
+    said: dict[tuple[str, str], list[str]] = {}
+    for line in lines:
+        name = max((x for x in labels if x in line), key=len, default="")
+        head, _, tail = line.partition(name) if name else (line, "", "")
+        said.setdefault((head, tail), []).append(name)
+    return [
+        f"{head}{'、'.join(names[:3])}"
+        + (f" 等 {len(names)} 个对象" if len(names) > 3 else "")
+        + tail
+        for (head, tail), names in said.items()
+    ]
 
 
 def apply_ops(
@@ -2603,12 +2668,24 @@ def apply_ops(
             c["op"] = op_index
         tagged = len(changes)
 
-    placed = _placed_ids(ops)
+    placed = _placed_ids(ops, objects)
     since = [dict(o) for o in s.out if isinstance(o, dict)]
 
-    for i, op in enumerate(ops):
-        if i:
-            tag(i - 1)
+    def steps():
+        """`(第几步, 操作)`：点名多个对象的一条拆成每个对象一条，下标不变（桌面按步取消时整条一起取消）。"""
+        for k, whole in enumerate(ops):
+            if k:
+                tag(k - 1)
+            if not (isinstance(whole, dict) and whole.get("op") in _MANY_OPS and "ids" in whole):
+                yield k, whole
+                continue
+            said, parts = len(echo), _per_object(s, k, whole)
+            labels = [_label(s.out[s.index[p["id"]]]) for p in parts]
+            for part in parts:
+                yield k, part
+            echo[said:] = _merge_echo(echo[said:], labels)
+
+    for i, op in steps():
         if not isinstance(op, dict) or op.get("op") not in _OPS:
             raise EditError("bad_op", i)
         if (

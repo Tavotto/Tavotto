@@ -2247,3 +2247,33 @@ describe('artifact admission reads the style writer’s own work state', () => {
     expect(hasPendingStyleWork(unrelated)).toBe(false)
   })
 })
+
+describe('M-19：按期刊调整存库期间用户改了元素，逐处写入按此刻的文档重算', () => {
+  it('存库挂起时把标题字号从 6 手改成 8：写入不把它盖回 7', async () => {
+    await seed([panel('a', 'FigA')])
+    stop = startStyleBindingSync()
+    bindCanvasStyle('s1')
+    rerenderAll()
+    let release!: () => void
+    const gate = new Promise<void>((r) => (release = r))
+    let started!: () => void
+    const saving = new Promise<void>((r) => (started = r))
+    const real = useProfileStore.getState().save
+    useProfileStore.setState({ save: async (...args) => (started(), await gate, real(...args)) })
+    setOverride('a', 'axes_0.title', 'fontsize', 6)
+    // 与真实的「按期刊调整」同一口径：只给此刻低于 7 的补成 7
+    const write = () => {
+      const cur = ov('a', 'axes_0.title', 'fontsize')
+      return {
+        patches: typeof cur === 'number' && cur < 7 ? [{ panel: 'a', gid: 'axes_0.title', prop: 'fontsize', value: 7 }] : [],
+        texts: [],
+      }
+    }
+    const edit = editBoundStyleAll([{ kind: 'element', role: 'axis_label', prop: 'fontsize', value: 12 }], undefined, write)
+    await saving
+    setOverride('a', 'axes_0.title', 'fontsize', 8)
+    release()
+    expect(await edit).toBe(true)
+    expect(ov('a', 'axes_0.title', 'fontsize')).toBe(8)
+  })
+})

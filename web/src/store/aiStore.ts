@@ -1630,6 +1630,7 @@ async function dispatch(rid: string, born: number): Promise<SubmitOutcome> {
         gid: sub.target.gid,
         label: sub.target.label,
         overrides: sub.overrides,
+        ...(sub.panelId ? { panel: sub.panelId } : {}),
         ...(conn ? { connection: conn.id } : {}),
         model,
         effort,
