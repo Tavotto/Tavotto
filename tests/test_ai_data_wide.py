@@ -72,7 +72,7 @@ def test_xy_pairs_draw_one_line_per_pair_and_verify(project):
 def test_each_column_is_a_group(project):
     out = run(project, GROUPS)
     assert out["roles"]["wide_options"] == ["groups"]
-    assert "points_mean" not in codes(out)
+    assert codes(out)[0] != "points_mean" and "wide" not in out["roles"]  # 只多一张备选，不自动改
     picked = run(project, GROUPS, wide="groups")
     assert picked["roles"]["wide"] == "groups"
     assert picked["roles"]["stack"] is True

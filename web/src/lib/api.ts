@@ -3332,7 +3332,7 @@ function originAxisFontDefault(p: PanelOverride) {
   if (ticks && p.prop === 'style') return p.value === 'italic'
   if (bar && p.prop === 'tick_color') return typeof p.value === 'string' && /^#[0-9a-f]{6}$/i.test(p.value)
   if (typeof p.value !== 'number' || !Number.isFinite(p.value) || p.value <= 0 || p.value > 32767) return false
-  return bar ? p.prop === 'tick_fontsize' : (ticks || /^axes_\d+\.[xy]label$/.test(p.gid)) && p.prop === 'fontsize'
+  return bar ? p.prop === 'tick_fontsize' : (ticks || /^axes_\d+\.(?:zticks|[xy]label)$/.test(p.gid)) && p.prop === 'fontsize'
 }
 
 // Mirror svgchart._scaffold_legends. Only the first key on an axis receives
@@ -3433,8 +3433,8 @@ export function originSourceLayoutEdit(err: unknown, fileId: string, previous?: 
     // backend has checked the previous defaults against the displayed page.
     const ids = data?.reset_annotations
     const annotation = (gid: unknown) => typeof gid === 'string' &&
-      /^(?:fig\.texts_\d+|axes_\d+\.legend(?:\.texts_\d+)?)$/.test(gid)
-    if (err.status !== 409 || !chart.binding.legend?.length ||
+      /^(?:fig\.texts_\d+|axes_\d+\.(?:legend(?:\.texts_\d+)?|tables_\d+))$/.test(gid)
+    if (err.status !== 409 || (!chart.binding.legend?.length && !chart.model.tables?.length) ||
       !Array.isArray(ids) || !ids.every(annotation)) return null
     if (data?.reset_legend_anchors !== undefined) {
       if (!inherited.size || ids.length) return null
@@ -3455,6 +3455,9 @@ export function originSourceLayoutEdit(err: unknown, fileId: string, previous?: 
       }
       const axis = chart.model.axes[Number(p.gid.split('.')[0].slice(5))]
       if (!axis) return false
+      const table = /\.tables_(\d+)$/.exec(p.gid)
+      if (table) return p.prop === 'visible' && typeof p.value === 'boolean' &&
+        !!chart.model.tables?.filter(t => (t.axes ?? chart.model.axes[0].id) === axis.id)[Number(table[1])]
       const row = /\.texts_(\d+)$/.exec(p.gid)
       const key = legends.get(axis.id)
       if (!key || (row && !key.entries.some(e => e.index === Number(row[1])))) return false
@@ -3503,7 +3506,7 @@ export function originSourceLayoutEdit(err: unknown, fileId: string, previous?: 
       if (!match) return false
       const ruler = rulers.get(p.gid)
       const axis = ruler ?? chart.model.axes[Number(match[1])]
-      if (!axis?.tick_marks || !axis.gridlines || axis.polar) return false
+      if (!axis?.tick_marks || !axis.gridlines || axis.kind === 'ternary' || axis.polar) return false
       if (ruler) return p.prop === 'fontsize' ? p.value > 0 : /^(minor_)?(length|width)$/.test(p.prop)
       if (!match[2]) return /^spine_(top|bottom|left|right)_linewidth$/.test(p.prop)
       if (match[3] === 'ticks' && p.prop === 'minor_length') {
@@ -3520,12 +3523,27 @@ export function originSourceLayoutEdit(err: unknown, fileId: string, previous?: 
         ? [`axes_${i}.xticks`, `axes_${i}.xlabel`] : []))
     const bottomFont = (p: PanelOverride) => p && bottomText.has(p.gid) &&
       p.prop === 'fontfamily' && typeof p.value === 'string' && p.value.length > 0
+    const componentOwners = new Set(chart.model.axes.flatMap((ax, i) => ax.kind === 'ternary'
+      ? Object.keys(ax.linear_ticks ?? {}).map(dim => `axes_${i}.${dim}ticks`) : []))
+    const componentDefault = (p: PanelOverride) => componentOwners.has(p.gid) && (
+      (p.prop === 'major_mode' && p.value === 'step') ||
+      (p.prop === 'minor_visible' && typeof p.value === 'boolean') ||
+      (p.prop === 'major_step' && typeof p.value === 'number' && Number.isFinite(p.value) && p.value > 0) ||
+      ((p.gid.endsWith('.yticks') || p.gid.endsWith('.zticks')) && (
+        (p.prop === 'fontsize' && typeof p.value === 'number' && Number.isFinite(p.value) && p.value > 0) ||
+        (p.prop === 'color' && typeof p.value === 'string' && /^#[0-9a-f]{6}$/i.test(p.value)) ||
+        (p.prop === 'fontfamily' && typeof p.value === 'string') ||
+        (p.prop === 'weight' && p.value === 'bold') || (p.prop === 'style' && p.value === 'italic') ||
+        (p.prop === 'format' && typeof p.value === 'string' && /^%\.[0-3]f$/.test(p.value))
+      ))
+    )
+    const vertexCells = chart.model.series.some(s => s.ternary) && chart.model.texts?.some(t => t.font_cell_edge)
     // A restored pen is part of the axis model. No override should
     // replace an edit the user already has on that tick group.
     const tickPens = chart.model.axes.some(ax => ax.tick_geometry !== undefined || ax.spine_fill_links !== undefined ||
       Object.values(ax.tick_marks ?? {}).some(mark => mark?.color !== undefined) ||
       Object.keys(ax.tick_label_spines ?? {}).length > 0)
-    if ((!tickOwners.size && !(tickPens && !patches.length) && !patches.some(bottomFont)) || !patches.every(p => p && (bottomFont(p) || tickOwners.has(p.gid) && (
+    if ((!tickOwners.size && !componentOwners.size && !((vertexCells || tickPens) && !patches.length) && !patches.some(bottomFont)) || !patches.every(p => p && (bottomFont(p) || componentDefault(p) || tickOwners.has(p.gid) && (
       (p.prop === 'major_mode' && ['auto', 'step'].includes(String(p.value))) ||
       (['major_step', 'fontsize', 'length'].includes(p.prop) && typeof p.value === 'number' && Number.isFinite(p.value) && p.value >= 0) ||
       ((p.prop === 'visible' || (p.prop === 'bbox_visible' && p.gid.endsWith('.xticks'))) && typeof p.value === 'boolean') ||
@@ -3610,7 +3628,7 @@ export function originAxisStyleEdits(err: unknown, chart?: PanelChartState): Pan
     const seen = new Set<string>()
     const edits: PanelOverride[] = []
     for (const p of patches) {
-      if (!p || typeof p.gid !== 'string' || !/^axes_\d+\.[xy]ticks$/.test(p.gid) || seen.has(p.gid) ||
+      if (!p || typeof p.gid !== 'string' || !/^axes_\d+\.(?:[xyz]|z2)ticks$/.test(p.gid) || seen.has(p.gid) ||
         p.prop !== 'minor_step' || !Number.isFinite(p.value) || p.value <= 0) return null
       seen.add(p.gid)
       edits.push({ gid: p.gid, prop: p.prop, value: p.value })
@@ -3658,8 +3676,8 @@ export function originAxisStyleEdits(err: unknown, chart?: PanelChartState): Pan
       (/^axes_\d+$/.test(p.gid) && /^(?:spine_(?:left|right|top|bottom)|grid)_linewidth$/.test(p.prop)) ||
       (/^axes_\d+\.lines_\d+$/.test(p.gid) && ['linewidth', 'markersize'].includes(p.prop)) ||
       (/^axes_\d+\.[xy]ticks$/.test(p.gid) && /^(minor_)?(length|width)$/.test(p.prop)))
-    if (width) return /^axes_\d+\.[xy]ticks$/.test(p.gid) && ['axline_width', 'width', 'minor_width'].includes(p.prop) && p.value > 0
-    return /^axes_\d+\.[xy]ticks$/.test(p.gid) && ['length', 'minor_length'].includes(p.prop) && p.value >= 0
+    if (width) return /^axes_\d+\.[xyz]ticks$/.test(p.gid) && ['axline_width', 'width', 'minor_width'].includes(p.prop) && p.value > 0
+    return /^axes_\d+\.[xyz]ticks$/.test(p.gid) && ['length', 'minor_length'].includes(p.prop) && p.value >= 0
   }) ? patches.map(({ gid, prop, value }) => ({ gid, prop, value })) : null
 }
 
@@ -3719,6 +3737,74 @@ export function originLayerCaptionEdits(err: unknown, chart: PanelChartState | u
   if (!Array.isArray(patches) || !patches.length) return null
   return validOriginCaptions(patches, chart, true)
     ? patches.map(({ gid, prop, value }) => ({ gid, prop, value })) : null
+}
+
+/** Preview native 3D scale edges and linked captions as a single undoable edit. */
+export function originSpatialLayoutEdit(err: unknown, chart: PanelChartState | undefined) {
+  if (!chart || !(err instanceof ApiError) || err.body.code !== 'origin_copy_axis_layout') return null
+  type Camera = NonNullable<NonNullable<ChartAxes['depth_projection']>['camera']>
+  type Entry = ChartLegendBinding['entries'][number]
+  type Delta = {
+    axes: Record<string, Pick<ChartAxes, 'spatial_titles' | 'band_end_labels' | 'spatial_major_grid'> & {
+      camera: Pick<Camera, 'floor_axes' | 'axis_edges' | 'spatial_ticks'>
+      secondary_minor_count?: number
+    }>
+    labels: Record<string, Pick<Entry, 'index' | 'label' | 'worksheet_label'>[]>
+    patches: PanelOverride[]
+  }
+  const delta = (err.body.params as { floor_layout?: Delta } | null)?.floor_layout
+  if (!delta?.axes || !delta.labels || !Array.isArray(delta.patches)) return null
+  const axes = [...chart.model.axes]
+  const entries = Object.entries(delta.axes)
+  if (!entries.length) return null
+  for (const [id, addition] of entries) {
+    const i = axes.findIndex(a => a.id === id)
+    const previous = axes[i]?.depth_projection
+    const next = addition?.camera
+    if (!previous?.camera || !next?.spatial_ticks || (next.floor_axes && next.axis_edges)) return null
+    const edges = next.floor_axes ? { floor_axes: next.floor_axes } : next.axis_edges ? { axis_edges: next.axis_edges } : {}
+    if (next.floor_axes || next.axis_edges) {
+      if (previous.camera.floor_axes || previous.camera.axis_edges) return null
+    } else {
+      const ticks = previous.camera.spatial_ticks
+      const restored = next.spatial_ticks
+      if ((!previous.camera.axis_edges && !previous.camera.floor_axes) || !ticks || ticks.minor || !restored.minor) return null
+      if (ticks.labels !== restored.labels && !(ticks.labels === 'numeric' && restored.labels === 'auto_numeric')) return null
+      const retained = ['length', 'inward', 'outward', 'labels_in_plane', 'marks_in_plane'] as const
+      if (retained.some(key => ticks[key] !== restored[key])) return null
+    }
+    const projection = { ...previous, camera: {
+      ...previous.camera, ...edges, spatial_ticks: next.spatial_ticks,
+    } }
+    if ('secondary_minor_count' in addition) {
+      if (!previous.secondary_z || 'minor_count' in previous.secondary_z) return null
+      projection.secondary_z = { ...previous.secondary_z, minor_count: addition.secondary_minor_count }
+    }
+    axes[i] = { ...axes[i], depth_projection: projection, ...(addition.spatial_titles && { spatial_titles: addition.spatial_titles }),
+    ...(addition.band_end_labels && { band_end_labels: addition.band_end_labels }),
+    ...(addition.spatial_major_grid && { spatial_major_grid: addition.spatial_major_grid }) }
+  }
+  const model = { ...chart.model, axes }
+  if (!validateChartModel(model).ok) return null
+  const legends = [...chart.binding.legend ?? []]
+  for (const [id, links] of Object.entries(delta.labels)) {
+    const i = legends.findIndex(l => l.id === id)
+    if (i < 0 || !Array.isArray(links)) return null
+    const items = [...legends[i].entries]
+    for (const link of links) {
+      const j = items.findIndex(e => e.index === link?.index)
+      if (j < 0 || items[j].worksheet_label || !link.worksheet_label) return null
+      items[j] = { ...items[j], label: link.label, worksheet_label: link.worksheet_label }
+    }
+    legends[i] = { ...legends[i], entries: items }
+  }
+  const binding = legends.length ? { ...chart.binding, legend: legends } : chart.binding
+  if (!validateChartBinding(binding, model).ok || !delta.patches.every(p => p && /^axes_\d+\.(?:[xyz]ticks|texts_\d+)$/.test(p.gid)
+    && ((p.prop === 'fontfamily' && typeof p.value === 'string') ||
+      (p.prop === 'fontsize' && typeof p.value === 'number' && Number.isFinite(p.value) && p.value > 0) ||
+      (p.gid.endsWith('ticks') && ((p.prop === 'axline_color' && typeof p.value === 'string' && /^#[0-9a-f]{6}$/i.test(p.value)) ||
+        (p.prop === 'axline_width' && typeof p.value === 'number' && Number.isFinite(p.value) && p.value > 0)))))) return null
+  return { chart: { ...chart, model, binding }, patches: delta.patches.map(({ gid, prop, value }) => ({ gid, prop, value })) }
 }
 
 export function originSectorLabelsEdit(err: unknown, chart: PanelChartState | undefined) {
@@ -3820,8 +3906,8 @@ export function originAxesLayoutEdit(err: unknown, chart: PanelChartState | unde
       if (cap !== undefined && cap !== 'min' && cap !== 'max' && cap !== 'both') return null
       if (Object.keys(fields).length !== 2 + (precision ? Object.keys(precision).length : 0) + (cap ? 1 : 0)) return null
       const sr = series[index]
-      const key = sr.image_spec ? 'image_spec' : sr.contour_scale ? 'contour_scale' : 'stroke_scale'
-      const spec = sr[key] ?? sr.pie?.scale
+      const key = sr.image_spec ? 'image_spec' : sr.contour_scale ? 'contour_scale' : sr.point_scale ? 'point_scale' : 'stroke_scale'
+      const spec = sr[key] ?? sr.square_cells?.scale ?? sr.pie?.scale
       if (!spec?.colorbar_rect || (precision && spec.colorbar_decimal_places !== undefined)) return null
       if (cap && spec.colorbar_extend !== 'neither') return null
       const upgraded = fields.colorbar_style as typeof spec.colorbar_style
@@ -3860,7 +3946,9 @@ export function originAxesLayoutEdit(err: unknown, chart: PanelChartState | unde
         colorbar_rect: fields.colorbar_rect as typeof spec.colorbar_rect, colorbar_style: style, ...precision,
         ...(cap && { colorbar_extend: cap as 'min' | 'max' | 'both' }),
       }
-      if (sr.pie?.scale) {
+      if (sr.square_cells?.scale) {
+        series[index] = { ...sr, square_cells: { ...sr.square_cells, scale: { ...sr.square_cells.scale, ...updates } } }
+      } else if (sr.pie?.scale) {
         series[index] = { ...sr, pie: { ...sr.pie, scale: { ...sr.pie.scale, ...updates } } }
       } else {
         series[index] = { ...sr, [key]: { ...spec, ...updates } }
@@ -3926,7 +4014,7 @@ export function originAxesLayoutEdit(err: unknown, chart: PanelChartState | unde
         const label = (fields as Partial<ChartAxes>)[k]
         return typeof previous[k] === 'string' && typeof label === 'string' && label !== previous[k]
       }
-      return ['xlabel_tick_clearance', 'top_xlabel_layout', 'left_ylabel_layout', 'secondary_minor_tick_length_ratio', 'mean_lines', 'identity_line', 'power_guides', 'bound_guides', 'mean_markers', 'bar_frame', 'line_frame', 'inner_angular_axis', 'tick_label_pad', 'date_tick_unit_pt', 'named_ticks'].includes(k) && !Object.hasOwn(previous, k)
+      return ['xlabel_tick_clearance', 'top_xlabel_layout', 'left_ylabel_layout', 'secondary_minor_tick_length_ratio', 'mean_lines', 'identity_line', 'power_guides', 'bound_guides', 'mean_markers', 'spatial_titles', 'band_end_labels', 'spatial_major_grid', 'bar_frame', 'line_frame', 'inner_angular_axis', 'tick_label_pad', 'date_tick_unit_pt', 'named_ticks'].includes(k) && !Object.hasOwn(previous, k)
     })) return null
     axes[index] = { ...axes[index], ...fields }
   }
@@ -4177,6 +4265,11 @@ export interface EditableField {
     | 'number_list'
     | 'gradient'
   value: unknown
+  /**
+   * 这一个元素里有多个成员（散点的各个点、柱组的各根柱、一条轴的各个刻度文字），它们的取值并不相同。
+   * 此时 `value` 只是第一个成员（点大小是平均）的值，界面写「多个值」。缺席 = 全体一致；老引擎不发它。
+   */
+  mixed?: boolean
   /** Current layout units per stored data unit, e.g. columns sharing a category. */
   display_scale?: number
   min?: number
@@ -8239,6 +8332,9 @@ export interface AiDataMixedColumn {
   options: AiDataOption[]
 }
 
+/** 备选是按哪一种理解画的（后端 `Reading`）：每列是一组 / 第一列是结果 / 换回规则默认 */
+export type AiDataReading = { code: 'groups'; answers: { wide: 'groups' } } | { code: 'first_result'; answers: { y: string } } | { code: 'columns'; answers: Record<string, never> }
+
 export interface AiDataProposeItem {
   id: string
   title_code: string
@@ -8256,6 +8352,8 @@ export interface AiDataProposeItem {
   thumbnail_status?: 'pending' | 'ready'
   /** 合画且文件里原本有分组列、文件内有多个取值时，候选成对出现（同一个 `title_code` / `why_code`）：`split` = 再按那一列分开，`by_file` = 只按文件比较；单份响应和没有这种列的合画没有这个键。`column` 是用户数据里的列名：只做文本渲染 */
   variant?: { kind: 'split'; column: string } | { kind: 'by_file' } | null
+  /** 横轴 / 纵轴是规则猜的时，按另一种理解画的那一张：点它 = 换成 `answers` 重新出图（`columns` 是换回规则默认）；其余没有这一项 */
+  reading?: AiDataReading | null
   /** 这张图是按什么数出来的（「依据」那句话的素材）：表里的行数、画进去的行数、组数、每组观测数范围、不同横轴取值个数；大表 / 把列当分组时没有这一项 */
   facts?: AiDataFacts
   /** 多个 y 的趋势图每条线各自的数（有它时没有 `facts`；单个 y / 大表 / 把列当分组时没有这一项）；旧响应没有 */

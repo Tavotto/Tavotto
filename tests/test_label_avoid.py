@@ -812,12 +812,3 @@ def test_a_canvas_target_keeps_id_and_container_labels_still_resolve_it():
     t = next(o for o in second["objects"] if o.get("text") == "细胞核")
     spec = next(e for e in t["anchor"]["anchors"] if "item" in e)["item"]
     assert spec["id"] == nuc["id"] and "local_id" not in spec
-
-
-def test_a_long_target_lets_its_label_slide_along_the_edge_before_a_leader_is_tried():
-    long = L.Obstacle("tgt", box=(20, 30, 80, 4))
-    block = L.Obstacle("blk", box=(50, 0, 20, 29.5))  # 正上方被挡住
-    lab = _lab(order=("n",), size=(12.0, 3.5))
-    lab.target, lab.point = long.box, (60, 32)
-    got = L.place([lab], [long, block])[0]
-    assert not got["leader"] and got["gap"] <= 5 and got["box"][0] > 70

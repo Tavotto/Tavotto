@@ -22,8 +22,9 @@ not mean that every feature is offline.
 Tavotto does not upload figure files, source scripts, project files, layouts,
 exports, or the contents of a user's scientific data to the Tavotto project or to
 any service operated by the maintainers, with one exception: the Tavotto Agent
-relay (see [Tavotto Agent](#tavotto-agent)), which paid-edition users reach either by choosing it or, for "Understand data" and "Prepare data with AI" left on "Automatic", by default. The one thing a user can choose to send
-is a redacted diagnostics bundle, which contains none of those (except, if you used AI
+relay (see [Tavotto Agent](#tavotto-agent)), which paid-edition users reach either by choosing it or, for "Understand data" and "Prepare data with AI" left on "Automatic", by default. A user can choose to send a
+diagnostics bundle, a letter and content for external review; what each one
+contains is described below. The redacted diagnostics bundle contains none of those (except, if you used AI
 repair, the parts of your script the repair assistant read — see below) and is never sent
 automatically — see [Diagnostics bundle](#diagnostics-bundle).
 
@@ -465,6 +466,8 @@ identifying remains; inspect the file before sharing it publicly.
 
 You can ask the assistant in your AI editor to create redacted diagnostic information on
 this computer. What the assistant reads goes to the AI you use in the editor.
+
+You can ask the assistant in your AI editor to send written feedback or a redacted diagnostic package to the Tavotto author. It is sent only after you agree in a confirmation box. Feedback is kept for 365 days and diagnostic packages for 30 days.
 
 **Send problem report (offered by default, sends only when you confirm).** The
 same page, and the failure cards that suggest it, offer *Send problem report*,

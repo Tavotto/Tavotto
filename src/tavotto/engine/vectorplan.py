@@ -389,7 +389,6 @@ REPAIRABLE_CODES = frozenset(
         "out_of_range",
         "duplicate_target",
         "bad_item",
-        "not_editable",
         "duplicate_name",
         "unknown_ref",
         "bad_point",
@@ -464,67 +463,10 @@ def _drop_nulls(op: object) -> object:
     out = {k: v for k, v in op.items() if v is not None}
     if isinstance(out.get("items"), list):
         out["items"] = [
-            _stroke_color({k: v for k, v in it.items() if v is not None})
-            if isinstance(it, dict)
-            else it
+            {k: v for k, v in it.items() if v is not None} if isinstance(it, dict) else it
             for it in out["items"]
         ]
     return out
-
-
-def _stroke_color(it: dict) -> dict:
-    """`stroke` 只管描不描边，模型常照 SVG 的习惯把颜色写在这里：挪到 `color`。"""
-    if not isinstance(it.get("stroke"), str):
-        return it
-    said = it["stroke"]
-    rest = {k: v for k, v in it.items() if k != "stroke"}
-    return {**rest, "stroke": False} if said == "none" else {"color": said, **rest}
-
-
-#: 一整张图里最多去掉几个写法不对的条目；再多就不是「个别零件」了
-MAX_SALVAGE = 8
-
-
-def _mentions(v: object, names: set) -> bool:
-    if isinstance(v, dict):
-        return any(_mentions(x, names) for k, x in v.items() if k != "text")
-    if isinstance(v, list):
-        return any(_mentions(x, names) for x in v)
-    return isinstance(v, str) and v in names
-
-
-def salvage(op: dict, attempt) -> tuple[dict, list[str]] | None:
-    """整批 `add` 只因个别条目不合格过不了：去掉那几个（连同靠它们定位的），其余照画 → `(操作, 去掉的名字)`。
-
-    `attempt(op)` 干跑，不合格抛 `EditError`。认不出是哪个条目、或要去掉的太多 → None。"""
-    items = op.get("items")
-    if op.get("op") != "add" or not isinstance(items, list):
-        return None
-    if not all(isinstance(it, dict) and isinstance(it.get("name"), str) for it in items):
-        return None
-    gone: list[str] = []
-    while True:
-        now = {**op, "items": items}
-        try:
-            attempt(now)
-            return (now, gone) if gone else None
-        except ve.EditError as exc:
-            names = {it["name"] for it in items}
-            bad = next((n for n in (exc.extra.get("item"), exc.field) if n in names), None)
-        if bad is None:
-            return None
-        drop = {bad}
-        while more := {
-            it["name"]
-            for it in items
-            if it["name"] not in drop
-            and _mentions({k: v for k, v in it.items() if k != "name"}, drop)
-        }:
-            drop |= more
-        gone += [it["name"] for it in items if it["name"] in drop]
-        items = [it for it in items if it["name"] not in drop]
-        if len(gone) > MAX_SALVAGE or len(items) < len(op["items"]) / 2:
-            return None
 
 
 def validate_ops(
@@ -536,13 +478,11 @@ def validate_ops(
     reference: bool = False,
     selection: list[str] | None = None,
     unlisted: list[str] | None = None,
-    partial: bool = False,
 ) -> dict:
     """模型的 JSON → `{ops: 过了干跑的操作, unhandled: [{reason, code?, op?}]}`。
 
     **整体形状不对**（不是对象 / `ops` 不是列表 / `unhandled` 不是列表）抛 `ValueError`（`call_structured` 当「没过校验」）。
     **逐条**：每条操作连同前面已收下的一起过 `vectoredit.apply_ops` 的干跑，不合格的只丢这一条、记进 `unhandled`；
-    `partial`：`add` 里只有个别条目不合格时去掉它们、其余照收（`salvage`），去掉了什么写进 `unhandled`。
     超过 `MAX_MODEL_OPS` 的后面几条记一句「条数太多」。模型自己写的 `unhandled` 只收 `reason` 一句话（截断、去控制字符）。"""
     if not isinstance(obj, dict) or not isinstance(obj.get("ops"), list):
         raise ValueError("vector ops shape")
@@ -564,26 +504,17 @@ def validate_ops(
     kept: list[dict] = []
     unhandled: list[dict] = []
     ops = obj["ops"]
-
-    def attempt(op: object) -> None:
-        ve.apply_ops(
-            objects,
-            [*kept, op],
-            panels,
-            page,
-            context=plan_context(instruction, None, locale),
-            tokens=canvas.get("styleTokens"),
-        )
-
     for i, op in enumerate(ops[:MAX_MODEL_OPS]):
         try:
-            attempt(op)
+            ve.apply_ops(
+                objects,
+                [*kept, op],
+                panels,
+                page,
+                context=plan_context(instruction, None, locale),
+                tokens=canvas.get("styleTokens"),
+            )
         except ve.EditError as exc:
-            if partial and isinstance(op, dict) and (saved := salvage(op, attempt)):
-                kept.append(saved[0])
-                named = "、".join(_clip(n, 40) for n in saved[1])
-                unhandled.append({"reason": f"有 {len(saved[1])} 处没有画上：{named}"})
-                continue
             unhandled.append(_dropped(i, op, exc))
             continue
         kept.append(op)

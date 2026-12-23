@@ -1133,6 +1133,11 @@ export default interface Resources {
         "relationship": "看关系",
         "trend": "看趋势"
       },
+      "reading": {
+        "columns": "恢复初始选列",
+        "first_result": "以「{{column}}」为纵轴",
+        "groups": "每列是一组"
+      },
       "reason": {
         "all_candidates_rejected": "备选都没通过检查。",
         "candidate_fingerprint_mismatch": "画出来的数据和文件对不上，这个备选已去掉。",
@@ -7785,6 +7790,7 @@ export default interface Resources {
       "color": "颜色",
       "columnspacing": "列间距",
       "direction": "刻度朝向",
+      "ecolor": "误差棒颜色",
       "edgecolor": "描边色",
       "elev": "俯仰角",
       "endpoints_frac": "位置",
@@ -8845,6 +8851,7 @@ export default interface Resources {
         "removeEntry": "移除条目",
         "title": "图例区域（重算后的条目跟随各自的系列）"
       },
+      "manualBinning": "柱高对应下方矩阵数值，修改单元格即可调整。",
       "matrixCells": "矩阵（{{rows}} 行 × {{cols}} 列）",
       "matrixColumn": "列",
       "matrixRow": "行",
@@ -9428,6 +9435,10 @@ export default interface Resources {
       "widthPrefix": "宽 "
     },
     "palettePanel": {
+      "copyAll": "复制全部",
+      "copyColor": "复制 {{color}}",
+      "copyColorHint": "{{color}} · 点击复制",
+      "copyPalette": "复制配色",
       "dropNeutral": "取消中性",
       "figures_other": "{{count}} 张图",
       "groupCount_other": "{{count}} 组",

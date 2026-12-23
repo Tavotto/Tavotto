@@ -618,6 +618,11 @@
       "skip_other": "この {{count}} 行は描画しない",
       "extract": "含まれる数値のみを使用"
     },
+    "reading": {
+      "groups": "各列を 1 グループとする",
+      "first_result": "“{{column}}”を縦軸にする",
+      "columns": "最初の列に戻す"
+    },
     "variant": {
       "split": "ファイルと“{{column}}”でグループ分け",
       "by_file": "ファイルのみでグループ分け"

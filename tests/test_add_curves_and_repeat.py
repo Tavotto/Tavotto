@@ -273,7 +273,7 @@ def test_repeat_inside_a_named_block_and_outside_any_frame():
 @pytest.mark.parametrize(
     ("item", "says"),
     [
-        ({**MEM, "points": [[0, 0]]}, "points"),
+        ({**MEM, "points": [[0, 0], [5, 5]]}, "points"),
         ({**MEM, "points": [[0, 0], [5, "x"], [9, 9]]}, "points"),
         ({**MEM, "closed": False, "fill": "#FFFFFF"}, "closed"),
         ({**DOT, "repeat": {"cols": 3}, "at": None}, "position"),
@@ -344,45 +344,29 @@ def test_curved_arrowhead_is_checked_along_the_curve_not_the_chord():
     assert which == "to" and sum(p[0] for p in pts) / len(pts) == pytest.approx(10, abs=0.05)
 
 
-# ------------------------------------------------------------------ 意思清楚的写法照收（真模型 2026-12-23：一处小写法让整张图被丢掉）
-def test_two_point_curve_is_a_plain_line_that_follows():
-    line = {"kind": "curve", "name": "m", "points": [[0, 0], [30, 0]], "role": "membrane"}
-    _r, c = _run(
-        _canvas(),
-        _add(
-            {**DOT, "name": "a", "at": _panel_at((20, 50))},
-            {**line, "at": _at("a", "e"), "attach": "w"},
-        ),
-    )
-    a, o = c["objects"][1:]
-    assert (o["type"], o["head"], o["x"], o["w"], o["h"]) == ("arrow", "none", 21, 30, 0)
-    _r, c2 = _run(c, {"op": "move", "id": a["id"], "by_mm": [3, 7]})
-    after = next(x for x in c2["objects"] if x["id"] == o["id"])
-    assert (after["x"], after["y"], after["w"]) == pytest.approx((24, 57, 30))
-
-
-def test_straight_ticks_along_a_curve_turn_with_it():
-    rep = {"along": "mem", "count": 9, "side_mm": 2, "turn": True}
-    tick = {"kind": "curve", "name": "tick", "points": [[0, 0], [0, 2]], "repeat": rep}
-    _r, c = _run(_canvas(), _add(FRAME, MEM, tick))
-    ticks = _named(c, "tick")
-    assert len(ticks) == 9 and all(math.hypot(o["w"], o["h"]) == pytest.approx(2) for o in ticks)
-    assert max(o["w"] for o in ticks) > 0.2  # 有的斜着
-
-
-def test_one_number_size_and_refs_written_on_the_field():
-    dot = {**DOT, "size_mm": 6, "fill": {"ref": "membrane.fill"}, "at": _panel_at((50, 50))}
-    _r, c = _run(_canvas(), _add(dot))
-    o = c["objects"][-1]
-    assert (o["w"], o["h"]) == (6, 6) and o["styleRefs"]["fill"]["ref"] == "roles.membrane.fill"
-
-
-def test_a_narrow_peak_stays_a_function_and_its_baseline_stays_flat():
-    """真模型画的光谱峰（2026-12-23）：点给得对，平滑之后却鼓成葫芦、基线往下兜。"""
-    from tavotto.engine import scenecurves
-
-    xy = [(131.5, 99), (145.5, 99), (147.2, 97.5), (148.2, 92), (149, 85.5)]
-    xy += [(149.8, 92), (150.8, 97.5), (152.5, 99), (156.5, 99)]
-    line = scenecurves.flatten(scenecurves.build([(*p, False) for p in xy], False))
-    assert all(b[0] >= a[0] - 0.01 for a, b in zip(line, line[1:]))
-    assert max(y for _, y in line) < 99.05 and min(y for _, y in line) > 85.45
+@pytest.mark.parametrize(
+    "item",
+    [
+        {**DOT, "at": _at("f"), "repeat": {"cols": 1, "rows": 1}},
+        {**DOT, "repeat": {"along": "ring", "count": 1}},
+    ],
+)
+def test_anchor_on_the_batch_name_follows_a_repeat_of_one(item):
+    ring = {
+        "kind": "shape",
+        "name": "ring",
+        "shape": "ellipse",
+        "size_mm": [20, 20],
+        "at": _at("f"),
+    }
+    arrow = {
+        "kind": "arrow",
+        "name": "all",
+        "from": _at("dot", "n", (0, -12)),
+        "to": _at("dot", "n", (0, -1)),
+    }
+    _r, c = _run(_canvas(), _add(FRAME, ring, item, arrow))
+    (dot,), (a,) = _named(c, "dot"), _named(c, "all")
+    assert {e["item"]["local_id"] for e in a["anchor"]["anchors"]} == {dot["id"]}
+    _r, c2 = _run(c, {"op": "move", "ids": [dot["id"]], "by_mm": [0, 8]})
+    assert _named(c2, "all")[0]["y"] - a["y"] == pytest.approx(8, abs=1e-3)

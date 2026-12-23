@@ -36,6 +36,7 @@ import {
 import { useProfileStore } from '@/store/profileStore'
 import { useUiStore } from '@/store/uiStore'
 import { seedExactRender } from '@/test/renderFixtures'
+import { requireOne } from '@/test/requireOne'
 import { emptyProject, type PanelObject, type PanelOverride } from '@/types/document'
 import { CanvasPaletteSection, SchemeLabel } from './CanvasPaletteSection'
 import { CanvasStyleLayer } from './CanvasStyleLayer'
@@ -63,7 +64,7 @@ const id = (label: string) => {
   return `l1:${h.toString(16).padStart(8, '0')}${(h ^ 0xa5a5a5a5).toString(16).padStart(8, '0')}`
 }
 
-const line = (gid: string, label: string): ManifestElement =>
+const line = (gid: string, label: string, color = '#1f77b4'): ManifestElement =>
   ({
     gid,
     role: 'line',
@@ -72,18 +73,18 @@ const line = (gid: string, label: string): ManifestElement =>
     bbox: [0, 0, 1, 1],
     draggable: false,
     editable: [
-      { prop: 'color', type: 'color', value: '#1f77b4' },
+      { prop: 'color', type: 'color', value: color },
       { prop: 'label', type: 'text', value: label },
     ],
   }) as unknown as ManifestElement
 
-const manifest = (labels: string[]): Manifest =>
+const manifest = (labels: string[], colors: string[] = []): Manifest =>
   ({
     stem: 'f',
     size_mm: [80, 60],
     elements: [
       { gid: 'axes_0', role: 'axes', label: 'ax', bbox: [0, 0, 1, 1], editable: [], draggable: false },
-      ...labels.map((l, i) => line(`axes_0.lines_${i}`, l)),
+      ...labels.map((l, i) => line(`axes_0.lines_${i}`, l, colors[i])),
     ],
   }) as unknown as Manifest
 
@@ -109,7 +110,7 @@ const colorOf = (pid: string, gid: string) =>
   panelOf(pid).overrides.filter((o) => o.gid === gid && o.prop === 'color').at(-1)?.value
 
 /** 两张图：A 里 Control、Drug A；B 里顺序反过来（同名的组跨图同色，与顺序无关） */
-async function seed(opts: { overridesB?: PanelOverride[]; labelsB?: string[] } = {}) {
+async function seed(opts: { overridesB?: PanelOverride[]; labelsB?: string[]; colorsA?: string[]; colorsB?: string[] } = {}) {
   await s().switchDocument(emptyProject(), `d_palette_${Math.random().toString(36).slice(2)}`)
   const a = panel('A')
   const b = panel('B', opts.overridesB ?? [])
@@ -117,8 +118,8 @@ async function seed(opts: { overridesB?: PanelOverride[]; labelsB?: string[] } =
     d.objects = [{ ...a }, { ...b }]
   })
   useAssetStore.setState({ byId: { 'A.pdf': { id: 'A.pdf', mtime: 1 }, 'B.pdf': { id: 'B.pdf', mtime: 1 } } } as never)
-  seedExactRender(panelOf('A'), manifest(['Control', 'Drug A']))
-  seedExactRender(panelOf('B'), manifest(opts.labelsB ?? ['Drug A', 'Control']))
+  seedExactRender(panelOf('A'), manifest(['Control', 'Drug A'], opts.colorsA))
+  seedExactRender(panelOf('B'), manifest(opts.labelsB ?? ['Drug A', 'Control'], opts.colorsB))
 }
 
 let container: HTMLDivElement
@@ -867,5 +868,140 @@ describe('插件写色的登记（`paletteOwned`）：画布没选过方案', ()
     }
     const merged = planAgentMerge([], null, diff, null, { paletteOwned: [mark('g1', '#999999')] })
     expect(merged?.paletteOwned).toEqual([mark('g1', '#999999'), mark('g2', '#333333')])
+  })
+})
+
+describe('调色板颜色复制控件', () => {
+  const clipboardDescriptor = Object.getOwnPropertyDescriptor(navigator, 'clipboard')
+  afterEach(() => {
+    if (clipboardDescriptor) Object.defineProperty(navigator, 'clipboard', clipboardDescriptor)
+    else Reflect.deleteProperty(navigator, 'clipboard')
+  })
+
+  const one = <T extends Element = HTMLElement>(sel: string) => requireOne<T>(document.body, sel)
+  const groupKey = (name: string) => canvasPaletteState(s().doc).groups.find((g) => g.name === name)!.key
+  const groupDot = (name: string) => one<HTMLButtonElement>(`[data-palette-group="${groupKey(name)}"] [data-palette-copy-dot]`)
+
+  it('未选方案也可从色带旁弹层复制原图配色，不写文档', async () => {
+    const writeText = vi.fn().mockResolvedValue(undefined)
+    Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText } })
+    await seed({ colorsA: ['#011959', '#AABBCC'], colorsB: ['#aabbcc', '#ff00ff'] })
+    await mount(<CanvasPaletteSection />)
+    const before = JSON.stringify(s().doc)
+    const trigger = one<HTMLButtonElement>('[data-palette-scheme] [data-palette-copy-trigger]')
+    await act(async () => trigger.click())
+    expect(qa('[data-palette-copy-color]').map((row) => row.dataset.paletteCopyColor)).toEqual(['#011959', '#ff00ff', '#aabbcc'])
+    const row = one<HTMLButtonElement>('[data-palette-copy-color="#011959"]')
+    await act(async () => row.click())
+    expect(writeText).toHaveBeenLastCalledWith('#011959')
+    expect(row.textContent).toBe('#011959')
+    expect(row.querySelector('svg')).not.toBeNull()
+    await act(async () => one<HTMLButtonElement>('[data-palette-copy-all]').click())
+    expect(writeText).toHaveBeenLastCalledWith('#011959, #ff00ff, #aabbcc')
+    expect(JSON.stringify(s().doc)).toBe(before)
+    expect(s().doc.colorKeys).toBeUndefined()
+  })
+
+  it('多色组只画三颗圆点，复制时包含组内所有颜色', async () => {
+    const writeText = vi.fn().mockResolvedValue(undefined)
+    Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText } })
+    await seed({ colorsA: ['#011959', '#aabbcc'], colorsB: ['#aabbcc', '#ff00ff'] })
+    addPanels(panel('C'), panel('D'))
+    seedExactRender(panelOf('C'), manifest(['Control'], ['#123456']))
+    seedExactRender(panelOf('D'), manifest(['Control'], ['#654321']))
+    await mount(<CanvasPaletteSection />)
+    const dot = groupDot('Control')
+    expect(dot.querySelectorAll('[data-palette-dot] > span')).toHaveLength(3)
+    expect(dot.getAttribute('aria-label')).toContain('#011959, #ff00ff, #123456, #654321')
+    const before = JSON.stringify(s().doc)
+    await act(async () => dot.click())
+    expect(writeText).toHaveBeenLastCalledWith('#011959, #ff00ff, #123456, #654321')
+    expect(dot.querySelector('[data-palette-copy-dot-check]')).not.toBeNull()
+    const singleDot = groupDot('Drug A')
+    await act(async () => singleDot.click())
+    expect(writeText).toHaveBeenLastCalledWith('#aabbcc')
+    expect(singleDot.querySelector('[data-palette-copy-dot-check]')).not.toBeNull()
+    expect(dot.querySelector('[data-palette-copy-dot-check]')).toBeNull()
+    expect(JSON.stringify(s().doc)).toBe(before)
+  })
+
+  it('点击已选方案的圆点复制 HEX，并显示成功勾', async () => {
+    const writeText = vi.fn().mockResolvedValue(undefined)
+    Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText } })
+    await seed()
+    applyPaletteScheme('okabe-ito')
+    await mount(<CanvasPaletteSection />)
+
+    const dot = groupDot('Control')
+    await act(async () => dot.click())
+    expect(writeText).toHaveBeenCalledWith(paletteById('okabe-ito')!.colors[0])
+    expect(dot.querySelector('[data-palette-copy-dot-check]')).not.toBeNull()
+  })
+
+  it('超出所选方案色数的虚线圆点仍不可点击', async () => {
+    await seed({ labelsB: Array.from({ length: 10 }, (_, i) => `group-${i}`) })
+    applyPaletteScheme('okabe-ito')
+    await mount(<CanvasPaletteSection />)
+    const group = canvasPaletteState(s().doc).groups.find((g) => !colorForSlot(g.slot, paletteById('okabe-ito')!))!
+    const row = one(`[data-palette-group="${group.key}"]`)
+    expect(row.querySelector('[data-palette-dot]')).not.toBeNull()
+    expect(row.querySelector('[data-palette-copy-dot]')).toBeNull()
+  })
+
+  it('弹出窄面板后可复制单色和逗号分隔的全部颜色', async () => {
+    const writeText = vi.fn().mockResolvedValue(undefined)
+    Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText } })
+    localStorage.setItem(PALETTE_UI_DEV_KEY, '1')
+    await seed()
+    applyPaletteScheme('okabe-ito')
+    await mount(<CanvasPaletteSection />)
+
+    const trigger = one<HTMLButtonElement>('[data-palette-scheme] [data-palette-copy-trigger]')
+    expect(trigger).not.toBeNull()
+    await act(async () => trigger!.click())
+    const popover = one('[data-palette-copy-popover]')
+    expect(popover).not.toBeNull()
+    const colorButton = popover!.querySelector<HTMLButtonElement>('[data-palette-copy-color="#F0E442"]')
+    expect(colorButton).not.toBeNull()
+    await act(async () => {
+      colorButton!.click()
+      await Promise.resolve()
+    })
+    expect(writeText).toHaveBeenCalledWith('#F0E442')
+    expect(colorButton!.textContent).toBe('#F0E442')
+    expect(colorButton!.lastElementChild?.tagName).toBe('svg')
+
+    const all = popover!.querySelector<HTMLButtonElement>('[data-palette-copy-all]')
+    expect(all).not.toBeNull()
+    await act(async () => {
+      all!.click()
+      await Promise.resolve()
+    })
+    expect(writeText).toHaveBeenLastCalledWith('#E69F00, #56B4E9, #009E73, #F0E442, #0072B2, #D55E00, #CC79A7, #000000')
+  })
+
+  it('复制失败不改变勾号，成功提示会自动清除', async () => {
+    const writeText = vi.fn().mockResolvedValueOnce(undefined).mockRejectedValueOnce(new Error('denied'))
+    Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText } })
+    await seed()
+    applyPaletteScheme('okabe-ito')
+    await mount(<CanvasPaletteSection />)
+    const trigger = one<HTMLButtonElement>('[data-palette-scheme] [data-palette-copy-trigger]')!
+    await act(async () => trigger.click())
+    const selected = one<HTMLButtonElement>('[data-palette-copy-color="#F0E442"]')!
+    const denied = one<HTMLButtonElement>('[data-palette-copy-color="#000000"]')!
+    vi.useFakeTimers()
+    try {
+      await act(async () => selected.click())
+      expect(selected.querySelector('svg')).not.toBeNull()
+      await act(async () => denied.click())
+      expect(denied.querySelector('svg')).toBeNull()
+      expect(selected.querySelector('svg')).not.toBeNull()
+      await act(async () => vi.advanceTimersByTime(1500))
+      expect(selected.querySelector('svg')).toBeNull()
+      expect(selected.textContent).toBe('#F0E442')
+    } finally {
+      vi.useRealTimers()
+    }
   })
 })

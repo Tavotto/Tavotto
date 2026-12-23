@@ -129,6 +129,7 @@ COLUMN_ROW_X_OFFSET = 491
 COLUMN_ROW_X_FLAG = 0x08
 COLUMN_HALF_WIDTH = 282
 COLUMN_SPAN_STEPS = 5000
+SPATIAL_BAR_SPAN_STEPS = 10000
 
 # POINT_VALUES counts 32-bit items. Dash lists have a different byte-counted tag.
 AUTO_COLOR = bytes.fromhex("f7ffffff")
@@ -968,6 +969,59 @@ def worksheet_label_packet(b, header):
         invalid="Invalid worksheet column label encoding",
     )
     return (header.start + frame, header.start + end + 1), bytes(decoded)
+
+
+def z_axis_record(raw, headers, stop):
+    """The third component has its own compressed scale, outside the X/Y layer header."""
+    axes = [
+        (end, uint16(header, 37))
+        for header, _, end in headers
+        if header[:3] == b"\0\0\x23" and bytes(header[70:]).split(b"\0", 1)[0] == b"_Z_AXIS_VAR"
+    ]
+    if len(axes) != 1:
+        raise OriginFormatError("Missing or ambiguous Z axis scale")
+    ((end, expected),) = axes
+    if raw[end : end + 2] != b"\0\x80":
+        raise OriginFormatError("Missing Z axis scale")
+    size, body = varint(raw, end + 2)
+    frame = body + size
+    end, scale = _lz4_record(raw, frame, stop, limit=1024)
+    if len(scale) != expected or len(scale) < 42:
+        raise OriginFormatError("Invalid Z axis scale")
+    return (frame, end), scale
+
+
+def depth_settings(raw, start, stop, *, user_parameter=False, plot_index=False):
+    """Resolve the layer SYSTEM record that selects an XYY worksheet label row."""
+    if raw[start : start + 3] != b"\0\n\0":
+        raise OriginFormatError("Missing depth source settings")
+    length, pos = varint(raw, start + 3)
+    end = pos + length
+    if end > stop or raw[pos : pos + 1] != b"\x01":
+        raise OriginFormatError("Invalid depth source frame")
+    pos += 1
+    # These auxiliary properties can precede SYSTEM in either order.
+    # Skip only a complete named, counted record within this layer frame.
+    auxiliaries = {b"\x1b_spider_object\x05\x01", b"\x1dAxesDlgSettings\x04\x01"}
+    while entry := next((k for k in auxiliaries if raw.startswith(k, pos, end)), None):
+        auxiliaries.remove(entry)
+        size, body = varint(raw, pos + len(entry))
+        pos = body + size
+        if pos >= end or raw[pos] != 0:
+            raise OriginFormatError("Invalid layer object settings")
+        pos += 1
+    prefix = b"\x0bSYSTEM\x03\0" + bytes.fromhex("9e02019c0201")
+    if not raw.startswith(prefix, pos) or pos + len(prefix) >= end:
+        raise OriginFormatError("Unresolved worksheet depth source")
+    row, pos = varint(raw, pos + len(prefix))
+    source = {2: "label", 4: "unit", 6: "comment"}.get(row)
+    if row == 0 and plot_index:
+        source = "index"
+    if row == 20 and user_parameter:
+        source = "parameter"
+    if source is None or pos > end:
+        raise OriginFormatError("Unsupported worksheet row for depth")
+    return source, memoryview(raw)[pos:end]
 
 
 def worksheet_annotations(raw, start, stop):

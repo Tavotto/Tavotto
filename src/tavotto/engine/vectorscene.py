@@ -31,11 +31,10 @@ from typing import Any
 PT_TO_MM = 25.4 / 72.0
 
 #: 画布对象名表里「这个名字指到了不止一个对象」的标记（`canvas_items`；锚点解析回 `ambiguous_ref`）
-from . import agentobjects, mechcheck, packing, scenecurves, styletokens  # noqa: E402
+from . import agentobjects, mechcheck, scenecurves  # noqa: E402
 from .vectorgeom import (  # noqa: E402 — 单一出处在 vectorgeom（避免 import 环）
     AMBIGUOUS,
     fit_path_box,
-    rotate_about,
     rotated_box,
     to_path_object,
     world_subpaths,
@@ -583,13 +582,8 @@ def _position(pos: object, ctx: _Ctx, item: str) -> tuple[float, float]:
 
 
 def _arrow(it: dict, ctx: _Ctx, name: str) -> dict:
-    return _arrow_between(
-        name, _position(it.get("from"), ctx, name), _position(it.get("to"), ctx, name), it
-    )
-
-
-def _arrow_between(name: str, a: tuple, b: tuple, it: dict) -> dict:
-    (ax, ay), (bx, by) = a, b
+    ax, ay = _position(it.get("from"), ctx, name)
+    bx, by = _position(it.get("to"), ctx, name)
     x0, y0 = min(ax, bx), min(ay, by)
     w, h = abs(bx - ax), abs(by - ay)
 
@@ -674,9 +668,9 @@ def _spot(it: dict, ctx: _Ctx, name: str, at: tuple | None) -> tuple[float, floa
 
 #: 自由曲线 / 批量重复写错时的 detail：把期望形态直接给出来（原样念给模型）
 POINTS_FORM = (
-    'points 应是曲线依次经过的点 [[x, y], …]（y 向下；尖角写 [x, y, "corner"]），闭合轮廓至少 3 个'
+    'points 应是曲线经过的点 [[x, y], …]（至少 3 个，y 向下；尖角写 [x, y, "corner"]）；'
+    "直线用 arrow（head: none）"
 )
-HEAP_FORM = "repeat 的立体堆叠是 {stack: [横几个, 纵几个, 几层], keep?: 0–1}，密排截面是 {pack: 横几个, heights: [从左到右各处几行…]}"
 REPEAT_FORM = (
     "repeat 应是成片 {cols, rows, gap_mm?, stagger?, jitter_mm?}（条目照写 at），"
     "或沿线 {along: 本批曲线 / 形状名或画布对象名, count 或 gap_mm, side_mm?, turn?}（条目不写 at）"
@@ -705,8 +699,6 @@ def _curve(it: dict, ctx: _Ctx, name: str, at: tuple | None = None) -> dict:
     pts, closed = scenecurves.clean_points(*_curve_points(it, name))
     if closed is False and it.get("fill"):
         raise SceneError("bad_item", name, "fill 只用于 closed: true 的曲线")
-    if len(pts) == 2 and not closed:
-        return _two_points(it, ctx, name, at, pts)
     if len(pts) < 3:
         raise SceneError("bad_item", name, POINTS_FORM)
 
@@ -749,7 +741,6 @@ def _curve(it: dict, ctx: _Ctx, name: str, at: tuple | None = None) -> dict:
         deg := _range_arg(it["rotationDeg"], name, "rotationDeg", *ROTATION_RANGE)
     ):
         obj["rotationDeg"] = deg
-    _shaded(it, obj, name)
     native = mechcheck._fits_native(obj) if closed else None  # noqa: SLF001
     if native in ("rect", "ellipse"):
         for k in ("subpaths", "lineCap", "lineJoin"):
@@ -758,63 +749,8 @@ def _curve(it: dict, ctx: _Ctx, name: str, at: tuple | None = None) -> dict:
     return obj
 
 
-def curve_box(it: dict) -> list[float] | None:
-    """`curve` 条目的点按原样（不挪、不缩放）画出来占的框 `[x, y, w, h]`；点写得不对回 None（求解时自会点名）。"""
-    try:
-        pts, closed = scenecurves.clean_points(*_curve_points(it, str(it.get("name"))))
-    except SceneError:
-        return None
-    if len(pts) < 2:
-        return None
-    if len(pts) == 2:
-        (ax, ay, _), (bx, by, _) = pts
-        return [min(ax, bx), min(ay, by), abs(bx - ax), abs(by - ay)]
-    box = fit_path_box([scenecurves.lean(scenecurves.build(pts, closed))], 0.0, (0.0, 0.0))
-    return None if box is None else [box[k] for k in ("x", "y", "w", "h")]
-
-
-def _two_points(it: dict, ctx: _Ctx, name: str, at: tuple | None, pts: list) -> dict:
-    """只有两个点的曲线就是一条直线：落成原生直线（箭头对象，缺省两头都没有箭头），好改。旋转直接算进两个端点。"""
-    (ax, ay, _), (bx, by, _) = pts
-    w, h = abs(bx - ax), abs(by - ay)
-    if "size_mm" in it:
-        sw, sh = _size_arg(it, name)
-        w, h = sw if w else 0.0, sh if h else 0.0
-    px, py, fx, fy = _spot(it, ctx, name, at)
-    cx, cy = px + (0.5 - fx) * w, py + (0.5 - fy) * h
-    dx, dy = math.copysign(w / 2, bx - ax), math.copysign(h / 2, by - ay)
-    deg = _range_arg(it.get("rotationDeg", 0.0), name, "rotationDeg", *ROTATION_RANGE)
-    a, b = (rotate_about((cx + k * dx, cy + k * dy), (cx, cy), deg) for k in (-1, 1))
-    obj = _arrow_between(name, a, b, {**it, "head": "none"})
-    obj.update({k: it[k] for k in ("dash", "headStart", "headEnd") if k in it})
-    return obj
-
-
-def _spot_records(o: dict, local: str, anchor: dict, origin: tuple, attach: str, at: tuple) -> list:
-    """单落点对象的锚点记录。直线（箭头对象）没有「落点」，按两个端点各记一条，挪动时整条跟着走。"""
-    if o["type"] != "arrow":
-        spots = [("at", at, attach)]
-    else:
-        spots = [
-            (role, (o["x"] + o[end]["rx"] * o["w"], o["y"] + o[end]["ry"] * o["h"]), "center")
-            for role, end in (("from", "start"), ("to", "end"))
-        ]
-    return [
-        {
-            "item": local,
-            "role": role,
-            "anchor": anchor,
-            "offset_mm": [q[0] - origin[0], q[1] - origin[1]],
-            "attach": point,
-        }
-        for role, q, point in spots
-    ]
-
-
 def _size_arg(it: dict, name: str) -> tuple[float, float]:
     size = it.get("size_mm")
-    if isinstance(size, (int, float)) and not isinstance(size, bool):
-        size = [size, size]  # 只写一个数 = 宽高一样（圆点、方块）
     if (
         not isinstance(size, list)
         or len(size) != 2
@@ -836,43 +772,12 @@ def _along_line(target: str, ctx: _Ctx, name: str) -> tuple[list, bool, tuple[fl
     return line, bool(subs[0]["closed"]), (box[0] + box[2] / 2, box[1] + box[3] / 2)
 
 
-def _heap(it: dict, ctx: _Ctx, name: str, make) -> tuple[list[dict], list[dict]]:
-    """立体堆叠 / 密排截面（`packing`）：`at` 说的是整块的外接框，画的先后就是前后遮挡。"""
-    rep = packing.clean(it["repeat"])
-    if rep is None or set(it["repeat"]) - {"stack", "keep", "pack", "heights", "seed"}:
-        raise SceneError("bad_item", name, HEAP_FORM)
-    base = {k: v for k, v in it.items() if k not in ("repeat", "at", "attach")}
-    one = rotated_box(make(base, ctx, name, (0.0, 0.0)))
-    seed = it["repeat"].get("seed", name)
-    pts = packing.spots(rep, one[2], seed if isinstance(seed, str) else name)
-    most = agentobjects.table()["budgets"]["max_objects"]
-    if not pts or len(pts) > most:
-        raise SceneError("bad_item", name, f"repeat 一共 {len(pts)} 个，要在 1 到 {most} 之间")
-    px, py = _position(it.get("at"), ctx, name)
-    attach = it.get("attach", "center")
-    if attach not in POINTS:
-        raise SceneError("bad_point", name, attach)
-    x, y, w, h = packing.extent(pts, one[2])
-    dx, dy = px - POINTS[attach][0] * w - x, py - POINTS[attach][1] * h - y
-    anchor = it["at"]["anchor"]
-    origin = resolve_anchor(anchor, ctx, name)
-    objs, recs = [], []
-    for k, p in enumerate(pts, 1):
-        c, local = (p[0] + dx, p[1] + dy), f"{name} {k}"
-        o = make(base, ctx, name, c)
-        objs.append({**o, "id": local, **({"groupPath": [name]} if len(pts) > 1 else {})})
-        recs += _spot_records(o, local, anchor, origin, "center", c)
-    return objs, recs
-
-
 def _repeat(it: dict, ctx: _Ctx, name: str, make) -> tuple[list[dict], list[dict]]:
     """一个形状 / 曲线重复成很多个：每个都是独立对象（局部 id = `名字 k`，k 从 1 起），外加各自的锚点记录。
     成片：`at` / `attach` 说的是**整片**的外接框；每个成员记自己到同一个锚点的位移，目标挪了整片跟着走。"""
     rep = it["repeat"]
     if not isinstance(rep, dict):
         raise SceneError("bad_item", name, REPEAT_FORM)
-    if "stack" in rep or "pack" in rep:
-        return _heap(it, ctx, name, make)
     line_mode = "along" in rep
     allowed = (
         {"along", "count", "gap_mm", "side_mm", "turn"}
@@ -945,7 +850,15 @@ def _repeat(it: dict, ctx: _Ctx, name: str, make) -> tuple[list[dict], list[dict
             spec = {**base, "rotationDeg": round((own + deg + 180.0) % 360.0 - 180.0, 4)}
         o = make(spec, ctx, name, c)
         objs.append({**o, "id": local, **({"groupPath": [name]} if n > 1 else {})})
-        recs += _spot_records(o, local, anchor, origin, "center", c)
+        recs.append(
+            {
+                "item": local,
+                "role": "at",
+                "anchor": anchor,
+                "offset_mm": [c[0] - origin[0], c[1] - origin[1]],
+                "attach": "center",
+            }
+        )
     return objs, recs
 
 
@@ -983,19 +896,7 @@ def _shape(it: dict, ctx: _Ctx, name: str, at: tuple | None = None) -> dict:
             raise SceneError("bad_item", name, "stroke")
         if it["stroke"] is False:
             obj["stroke"] = False
-    # 原生形状本来就有的外观字段，值由字段表核
-    obj.update({k: it[k] for k in ("dash", "fillOpacity", "cornerRadius") if k in it})
-    _shaded(it, obj, name)
     return obj
-
-
-def _shaded(it: dict, obj: dict, name: str) -> None:
-    if "shade" not in it:
-        return
-    if it["shade"] not in (*styletokens.SHADES, *styletokens.TINTS):
-        raise SceneError("bad_item", name, f"shade 只能是 {' / '.join(styletokens.SHADES)}")
-    if obj.get("fill") and (grad := styletokens.shaded(obj["fill"], it["shade"])):
-        obj["fillGradient"] = grad
 
 
 #: 与 `profiles/agent_objects.json` 的 shape.sides / shape.starRatio / common.rotationDeg 同一组范围（这里先拒，字段表再兜底）
@@ -1235,11 +1136,7 @@ ITEM_KEYS = {
         "starRatio",
         "rotationDeg",
         "stroke",
-        "dash",
-        "fillOpacity",
-        "cornerRadius",
         "repeat",
-        "shade",  # 明暗（`styletokens.SHADES`）：由填充色算出 `fillGradient`
     }
     | _STYLE,
     "curve": {
@@ -1260,7 +1157,6 @@ ITEM_KEYS = {
         "rotationDeg",
         "over_data",
         "repeat",
-        "shade",
     }
     | _STYLE,
     "bracket": {"kind", "name", "between", "side", "gap_mm", "tick_mm", "over_data"} | _STYLE,
@@ -1368,11 +1264,6 @@ def solve(
                 obj = _shape(it, ctx, name)
             elif kind == "curve":
                 obj = _curve(it, ctx, name)
-                if obj["type"] == "arrow":
-                    pin = it["at"]["anchor"]
-                    records = _spot_records(
-                        obj, name, pin, resolve_anchor(pin, ctx, name), "center", (0.0, 0.0)
-                    )
             elif kind == "bracket":
                 obj, records = _bracket(it, ctx, name)
             elif kind == "connector":
@@ -1455,6 +1346,15 @@ def repeat_groups(solved: dict, checked: dict) -> dict[str, str]:
         if len(rep["members"]) > 1 and o.get("groupId"):
             out[name] = o["groupId"]
     return out
+
+
+def sole_repeats(solved: dict) -> dict[str, str]:
+    """`{批量重复的条目名: 唯一成员的局部 id}`（只生成一个时不成组）：锚在整批名字上的跟着这一个对象走。"""
+    return {
+        name: rep["members"][0]
+        for name, rep in (solved.get("repeats") or {}).items()
+        if len(rep["members"]) == 1
+    }
 
 
 # ------------------------------------------------------------------ 读：图的几何场景（ADR 0208 §二）

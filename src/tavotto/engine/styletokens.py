@@ -160,8 +160,6 @@ def bind(field: str, path: object, eff: dict) -> tuple[Any, dict]:
     want = FIELD_KINDS.get(field)
     if want is None:
         raise TokenError("bad_ref", field)
-    if isinstance(path, str) and path not in eff and f"roles.{path}" in eff:
-        path = f"roles.{path}"  # `membrane.fill` = `roles.membrane.fill`
     value = resolve(path, eff)
     if kind_of(path) != want:  # type: ignore[arg-type]
         raise TokenError("bad_ref", f"{field}:{path}")
@@ -222,13 +220,6 @@ def expand(item: dict, eff: dict, *, default_role: str | None = None) -> tuple[d
     # 自由曲线：闭合的与形状同一套（填充 + 线色 + 线宽），不闭合的只有线
     open_curve = kind == "curve" and not (it.get("closed") is True or it.get("fill"))
     kind = "connector" if open_curve else "shape" if kind == "curve" else kind
-    # 引用直接写在字段上（`fill: {ref: …}`）与写在 `style` 里同一个意思
-    loose = {
-        k: it[k] for k in FIELD_KINDS if is_ref(it.get(k)) and k not in (it.get("style") or {})
-    }
-    if loose and isinstance(it.get("style", {}), dict):
-        it = {k: v for k, v in it.items() if k not in loose}
-        it["style"] = {**(it.get("style") or {}), **loose}
     style = it.get("style") if isinstance(it.get("style"), dict) else {}
     if "style" in it and not isinstance(it["style"], dict):
         raise TokenError("bad_ref", "style")
@@ -265,60 +256,6 @@ def expand(item: dict, eff: dict, *, default_role: str | None = None) -> tuple[d
         it[field] = value
         refs[field] = rec
     return it, refs
-
-
-#: 明暗的写法（条目的 `shade`）：`ball` 球面高光、`soft` 上亮下暗的柔光、四个方向 = 往那边渐深
-SHADES = ("ball", "soft", "n", "s", "e", "w")
-#: 只给程序自己画的宽箭头、图例底用：拿深色（描边那一档）调出的一层淡彩，比填充色饱满、比描边色轻
-TINTS = tuple(f"tint-{k}" for k in "nsew")
-
-
-def _mix(a: str, b: str, t: float) -> str:
-    x, y = ([int(c[i : i + 2], 16) for i in (1, 3, 5)] for c in (a, b))
-    return "#" + "".join(f"{round(p + (q - p) * t):02X}" for p, q in zip(x, y))
-
-
-def shaded(fill: object, shade: object) -> dict | None:
-    """填充色 + 明暗写法 → 画布对象的 `fillGradient`（ADR 0186 的字段）；不是 `#rrggbb` 回 None。"""
-    if not (isinstance(fill, str) and _HEX.fullmatch(fill)) or shade not in SHADES + TINTS:
-        return None
-    white, black = "#FFFFFF", "#000000"
-
-    def stops(*rows: tuple[float, str]) -> list[dict]:
-        return [{"offset": o, "color": c} for o, c in rows]
-
-    if shade == "ball":
-        rows = ((0.0, _mix(fill, white, 0.88)), (0.45, fill), (1.0, _mix(fill, black, 0.5)))
-        return {"kind": "radial", "center": [0.36, 0.32], "radius": 0.72, "stops": stops(*rows)}
-    if shade == "soft":
-        rows = ((0.0, _mix(fill, white, 0.45)), (1.0, _mix(fill, black, 0.06)))
-        return {"kind": "linear", "from": [0.0, 0.0], "to": [0.0, 1.0], "stops": stops(*rows)}
-    tint, way = shade in TINTS, shade[-1]
-    a, b = {
-        "e": ([0.0, 0.0], [1.0, 0.0]),
-        "w": ([1.0, 0.0], [0.0, 0.0]),
-        "s": ([0.0, 0.0], [0.0, 1.0]),
-        "n": ([0.0, 1.0], [0.0, 0.0]),
-    }[way]
-    return {
-        "kind": "linear",
-        "from": a,
-        "to": b,
-        "stops": stops((0.0, _mix(fill, white, 0.86)), (1.0, _mix(fill, white, 0.62)))
-        if tint
-        else stops((0.0, _mix(fill, white, 0.8)), (1.0, fill)),
-    }
-
-
-def reshade(o: dict, old_fill: object) -> None:
-    """填充色换了：由旧颜色算出来的明暗照新颜色重算（用户自己调过的渐变不动）。"""
-    grad = o.get("fillGradient")
-    if grad:
-        for shade in SHADES + TINTS:
-            if grad == shaded(old_fill, shade):
-                if new := shaded(o.get("fill"), shade):
-                    o["fillGradient"] = new
-                return
 
 
 def lighten(hexcolor: object, fallback: str = "#f8eddf") -> str:
@@ -364,12 +301,6 @@ def apply_token_change(objects: list[dict], old: dict, new: dict) -> dict:
             o[field] = new_v
             rec["v"] = new_v
             changes.append({"id": o.get("id"), "field": field, "before": before, "after": new_v})
-            if field == "fill" and o.get("fillGradient"):
-                was = o["fillGradient"]
-                reshade(o, before)
-                if o["fillGradient"] != was:
-                    row = {"id": o.get("id"), "field": "fillGradient"}
-                    changes.append({**row, "before": was, "after": o["fillGradient"]})
             rewritten += 1
         if not refs:
             o.pop("styleRefs", None)

@@ -644,6 +644,11 @@
       "skip_other": "Non tracciare queste {{count}} righe",
       "extract": "Usa solo i numeri contenuti"
     },
+    "reading": {
+      "groups": "Ogni colonna è un gruppo",
+      "first_result": "“{{column}}” come asse y",
+      "columns": "Colonne iniziali"
+    },
     "variant": {
       "split": "Raggruppato per file + “{{column}}”",
       "by_file": "Raggruppato solo per file"

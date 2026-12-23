@@ -3947,11 +3947,10 @@ def _validate_vector_ops(
     reference: bool = False,
     selected: list[str] | None = None,
     unlisted: list[str] | None = None,
-    partial: bool = False,
 ) -> dict:
     vectormeasure.new_pass(measure)  # 模型答题期间数据可能变了：干跑重新取输入状态，不沿用答题前的
     return vectorplan.validate_ops(
-        obj, canvas, instruction, measure, locale, reference, selected, unlisted, partial
+        obj, canvas, instruction, measure, locale, reference, selected, unlisted
     )
 
 
@@ -4096,14 +4095,6 @@ def ask_vector_edits(
                 out.get("ops") or []
             ):
                 out = again
-        # 改过一次还是一条都没收下（一次写完整张图时，一个零件不合格就整批作废）：去掉不合格的那几个，其余照画
-        if not out.get("ops"):
-            left = [u["op"] for u in vectorplan.repairable(out.get("unhandled") or [])]
-            saved = _validate_vector_ops(
-                {"ops": left}, canvas, instruction, measure, locale, partial=True
-            )
-            if saved["ops"]:
-                out = saved
     return out
 
 

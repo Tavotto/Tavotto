@@ -185,6 +185,12 @@ export function CandidateStage({
   const why = (c: string, error?: string | null, column?: string, multi = false) =>
     known(c) ? t(`dataFigureV2.candidate.${c}.${multi && (c === 'ranking_dots' || c === 'ranking_points') ? 'why_multi' : 'why'}`, { error: t(`dataFigureV2.errorName.${error === 'sem' || error === 'ci95' ? error : 'sd'}`), column: column ?? '' }) : t('dataFigureV2.candidate.other.why')
   const variantText = (v: NonNullable<Candidate['variant']>) => (v.kind === 'split' ? t('dataFigureV2.variant.split', { column: v.column }) : t('dataFigureV2.variant.by_file'))
+  // 换回去的那一张：纵轴只有一列就写出它（与「第一列是结果」同一种说法），多列才说「恢复初始选列」
+  const readingText = (it: Candidate) => {
+    const ys = it.values?.y
+    const y = it.reading?.code === 'first_result' ? it.reading.answers.y : it.reading?.code === 'columns' && Array.isArray(ys) && ys.length === 1 ? String(ys[0]) : null
+    return y ? t('dataFigureV2.reading.first_result', { column: y }) : t(`dataFigureV2.reading.${it.reading!.code}`)
+  }
   // 大表的候选带 `reduced`（整表行数 / 画出的点数）：安静的一小段灰字 + 悬停说明；没少画（小表 / kept ≥ rows）就没有
   const reducedOf = (it: Candidate) => {
     const n = reducedNumbers(it.reduced, i18n.language)
@@ -389,7 +395,12 @@ export function CandidateStage({
             previewHasLabel
             framed
             cellClassName="h-auto flex-col items-stretch justify-start gap-1 p-1.5 text-left text-sm"
-            onChange={onPreview}
+            onChange={(id) => {
+              const reading = items.find((it) => it.id === id)?.reading
+              // 另一种理解不是同一批里换一张看：换过去，右栏与依据才对得上
+              if (reading) useDataFigureStore.getState().takeReading(reading)
+              else onPreview(id)
+            }}
             options={items.map((it) => ({
               value: it.id,
               label: title(it.title_code),
@@ -399,6 +410,11 @@ export function CandidateStage({
                 <>
                   <FigureThumb src={it.thumb} alt="" onSettled={(ok) => onThumb(it.id, ok)} className="aspect-16/10" />
                   <span className="truncate">{title(it.title_code)}</span>
+                  {it.reading && (
+                    <span data-candidate-reading={it.reading.code} className="truncate text-xs font-normal text-ink-3" title={readingText(it)}>
+                      {readingText(it)}
+                    </span>
+                  )}
                   {it.variant && (
                     <span data-candidate-variant={it.variant.kind} className="truncate text-xs font-normal text-ink-3" title={variantText(it.variant)}>
                       {variantText(it.variant)}

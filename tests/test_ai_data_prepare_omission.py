@@ -334,3 +334,9 @@ def test_a_refused_axis_is_reported_instead_of_pooling_the_samples(tmp_path):
     out = _propose(tmp_path, rows, {"x": "Sample", "y": ["Value"], "group": "Group"})
     assert out["kind"] == "nothing"  # 每个编号只有 2 行，仍是编号；退回去会把不同个体并成一组来画
     assert [d["reason_code"] for d in out["dropped"]] == ["x_not_usable"]
+
+
+def test_a_wide_source_is_not_compared_because_columns_must_be_left_out(tmp_path):
+    rows = [["g", *(f"m{k}" for k in range(1, 70))]]
+    rows += [[f"g{i}", *(round(k + i * 0.37, 2) for k in range(1, 70))] for i in range(6)]
+    assert look(tmp_path, rows, pick(rows, range(60))) is None

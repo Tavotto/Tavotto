@@ -556,6 +556,7 @@ def _plan(lay: Layout, canvas: dict, items: list, measure: Measure, fingerprint,
     echo = describe(items, solved, panels)
     objects = []
     group_of = vectorscene.repeat_groups(solved, checked)
+    sole = vectorscene.sole_repeats(solved)
     by_real = {real: local for local, real in checked["id_map"].items()}
     for obj in checked["objects"]:
         a = _persisted_anchor(by_real.get(obj["id"], ""), solved, refs)
@@ -566,7 +567,7 @@ def _plan(lay: Layout, canvas: dict, items: list, measure: Measure, fingerprint,
             if isinstance(spec, dict) and "id" not in spec and "group" not in spec:
                 if spec.get("name") in group_of:  # 锚在批量重复的整批上：目标是那个组
                     spec["group"] = group_of[spec["name"]]
-                elif tid := checked["id_map"].get(spec.get("name")):
+                elif tid := checked["id_map"].get(sole.get(spec.get("name"), spec.get("name"))):
                     spec["local_id"] = tid
         objects.append({**obj, **({"anchor": a} if a else {})})
     failed = [f for f in verdict["facts"] if f["status"] == "fail"]

@@ -37,11 +37,12 @@ _FIGURE_LABEL = re.compile(
 
 
 class LayoutError(ValueError):
-    """参数不对（`window` 写错、工作表不存在）：稳定码在 `code`。"""
+    """参数不对（`window` 写错、工作表不存在）：稳定码在 `code`；工作表不存在时 `sheets` 是有哪几张（至多 20 张、每个名字 80 字）。"""
 
-    def __init__(self, code: str, detail: str = ""):
+    def __init__(self, code: str, detail: str = "", sheets: tuple[str, ...] = ()):
         super().__init__(f"{code}: {detail}" if detail else code)
         self.code = code
+        self.sheets = [s[:80] for s in sheets[:20]]
 
 
 def _ref(row: int, col: int) -> str:
@@ -157,7 +158,9 @@ def _reading(
         "rows": s.row_count if s.row_count is not None else len(s.rows),
         "columns": cols[:READING_COLUMNS],
     }
-    if len(cols) > READING_COLUMNS:
+    if len(cols) > adf.MAX_COLUMNS:  # 宽表要按名字挑列：列名全给
+        out["columns"] = cols
+    elif len(cols) > READING_COLUMNS:
         out["more_columns"] = len(cols) - READING_COLUMNS
     if module and (call := _call(s, path, module)):
         out["read_with"] = call
@@ -253,12 +256,17 @@ def table_layout(
     p = Path(path)
     if adf.table_kind(p) == "xlsx":
         try:
-            with xlsxread.XlsxBook(p) as book:
+            # 只有整理 agent 读得到宽表；宿主工具接着就要直接出图，照旧 `MAX_COLUMNS`
+            with xlsxread.XlsxBook(p, xlsxread.WIDE_COLUMNS if module else None) as book:
                 sheets = [{"name": s.name, "hidden": s.hidden} for s in book.sheets]
                 try:
                     info = book.resolve(sheet)
                 except xlsxread.XlsxError:
-                    raise LayoutError("layout_sheet_not_found", str(sheet)[:80]) from None
+                    raise LayoutError(
+                        "layout_sheet_not_found",
+                        str(sheet)[:80],
+                        tuple(s.name for s in book.sheets if not s.hidden),
+                    ) from None
                 rows = book.read(info.name)
                 numbers = list(book.row_numbers)
                 merges = list(book.merges)

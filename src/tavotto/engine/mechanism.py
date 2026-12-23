@@ -375,9 +375,7 @@ def prepare(
             if key in fr and not ok:
                 raise MechanismError("bad_item", name)
         frame_name = name
-        # 组名有长度上限：标题长了只截组名，不让框里的每个条目都过不了校验
-        most = agentobjects.table()["budgets"]["max_local_id_chars"]
-        frame_group = mechgroup.name_for("frame", title or name, loc)[:most].strip()
+        frame_group = mechgroup.name_for("frame", title or name, loc)
         out.has_frame = True
         out.anchor_ids[name] = f"{name}__box"
         out.objects.append(
@@ -414,17 +412,15 @@ def prepare(
         ):  # `frame: null`：明确不归框（框边上的图例 / 说明）
             out.free_items.append({k: v for k, v in it.items() if k != "frame"})
         elif isinstance(it, dict) and ("frame" in it or "block" in it):
-            # 一层组写名字；整图流程自己排好的几层组写成列表（外 → 内）
-            inner = block if isinstance(block, list) else [block] if block else []
             if (
                 ref != frame_name
                 or frame_group is None
-                or not all(isinstance(g, str) and g for g in inner)
+                or (block is not None and not isinstance(block, str))
             ):
                 raise MechanismError("bad_item", str(it.get("name")))
             clean = {k: v for k, v in it.items() if k not in ("frame", "block")}
             out.free_items.append(clean)
-            out.free_groups[str(it.get("name"))] = [frame_group, *inner]
+            out.free_groups[str(it.get("name"))] = [frame_group, *([block] if block else [])]
         else:
             out.free_items.append(it)
     out.frame_group = frame_group

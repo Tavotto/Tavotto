@@ -2131,8 +2131,6 @@ def _anchor_links(objs: list[dict]) -> list[tuple[str, str]]:
             if not isinstance(spec, dict):
                 continue
             tid = spec.get("id") if isinstance(spec.get("id"), str) else spec.get("local_id")
-            if not isinstance(tid, str):
-                tid = spec.get("group")  # 锚在一批 / 一组上：目标是那个组
             if isinstance(tid, str):
                 out.append((o["id"], tid))
     return out
@@ -2283,8 +2281,6 @@ def _op_add(s: _State, i: int, op: dict) -> None:
             prep, solved["objects"], (s.context or {}).get("locale") or "zh"
         ),
     ]
-    if prep.active:  # 用曲线写的直线 / 矩形 / 椭圆：落成原生对象，好改，也不必为它退回整批
-        to_check = [mechcheck.as_native(o) for o in to_check]
     canvas_deps = _canvas_deps(items, s.live(), solved.get("resolutions") or {})
     taken = {o.get("id") for o in s.out if isinstance(o, dict)} | s.minted
     for o in s.out:
@@ -2300,6 +2296,7 @@ def _op_add(s: _State, i: int, op: dict) -> None:
         pid: (e.get("panel") or {}).get("id") for pid, e in s.panels.items() if isinstance(e, dict)
     }
     group_of = vectorscene.repeat_groups(solved, checked)
+    sole = vectorscene.sole_repeats(solved)
     new_ids: dict[str, str] = {}
     minted: list[tuple[str, dict]] = []
     for obj in checked["objects"]:
@@ -2315,7 +2312,8 @@ def _op_add(s: _State, i: int, op: dict) -> None:
             for entry in anchor["anchors"]:
                 spec = entry.get("item")
                 if isinstance(spec, dict) and "id" not in spec and "group" not in spec:
-                    tid = new_ids.get(prep.anchor_ids.get(spec.get("name"), spec.get("name")))
+                    target = sole.get(spec.get("name"), spec.get("name"))
+                    tid = new_ids.get(prep.anchor_ids.get(target, target))
                     if spec.get("name") in group_of:  # 锚在批量重复的整批上：目标是那个组
                         spec["group"] = group_of[spec["name"]]
                     elif tid:
@@ -2351,13 +2349,7 @@ def _op_add(s: _State, i: int, op: dict) -> None:
                 verdict[k] += part[k]
         if verdict["failed"]:
             f = verdict["failed"][0]
-            local = next((k for k, n in minted if n["id"] == f.get("item")), None)
-            raise EditError(
-                "not_editable",
-                i,
-                f"{f['check']}:{f.get('item')}",
-                {"item": member_of.get(local, local)} if local else None,
-            )
+            raise EditError("not_editable", i, f"{f['check']}:{f.get('item')}")
         for line in prep.echo:
             s.echo.append(f"新增 {line}")
         s.echo.extend(prep.auto_echo)
@@ -3297,19 +3289,6 @@ def _plan(
                     if t not in here and isinstance(by_id.get(t), dict):
                         bx, by_, bw, bh = vectorgeom.rotated_box(by_id[t])
                         boxes[t] = (bx, by_, bx + bw, by_ + bh)
-                    elif t not in here and t not in boxes:
-                        rs = [
-                            vectorgeom.rotated_box(o)
-                            for o in res["objects"]
-                            if isinstance(o, dict) and t in _gid_path(o)
-                        ]
-                        if rs:
-                            boxes[t] = (
-                                min(r[0] for r in rs),
-                                min(r[1] for r in rs),
-                                max(r[0] + r[2] for r in rs),
-                                max(r[1] + r[3] for r in rs),
-                            )
                 solved = {"objects": [{"id": o["id"]} for o in objs], "anchors": []}
                 return vectorcheck.check(
                     solved,
