@@ -4594,6 +4594,12 @@ def _is_sweep(values: adf.DataSummary | None, roles: _Roles, x: str) -> bool:
     if values.per_column[x].kind != "numeric":
         return False
     v = _Values(values)
+    # 每行一个名字的表（名字 × 数值的矩阵）：行是一个个对象，不是一次扫描；数值碰巧先升后降也不算
+    for c in values.columns:
+        if values.per_column[c].kind == "text" and c not in roles.cats:
+            names = [n for n in v.cells(c) if n]
+            if len(set(names)) == len(names) == len(values.rows):
+                return False
     return sweep_x(v.keys([*roles.cats]), v.nums(x))
 
 

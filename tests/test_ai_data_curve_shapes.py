@@ -5,10 +5,11 @@
 from __future__ import annotations
 
 import math
+from types import SimpleNamespace
 
 import pytest
 
-from tavotto.engine import ai_data_recipe as R
+from tavotto.engine import ai_data_figure as adf, ai_data_recipe as R
 from tests.test_ai_data_propose import commit, project, propose  # noqa: F401
 
 
@@ -59,6 +60,17 @@ def test_repeats_and_joined_series_are_not_sweeps():
     assert not R.sweep_x(one, [*range(24)])  # 单向
     assert not R.sweep_x(one, [3, 1, 4, 1, 5, 9, 2, 6, 5, 3, 5, 8])  # 乱序的观测
     assert R.sweep_x(one, [*range(10), *range(8, -1, -1)])
+
+
+def test_a_named_row_matrix_is_not_a_sweep(tmp_path):
+    """「名字 × 数值」的矩阵：某一列的数值碰巧先升后降，也不按行的先后连成闭环；去掉名字列，同样的数就是来回扫描。"""
+    wave = [f"{math.sin(i / 6):.4f},{math.cos(i / 6):.4f}" for i in range(1, 31)]
+    named = "\n".join(["Dataset,A,B", *(f"Dataset {i:02d},{w}" for i, w in enumerate(wave))])
+    roles = SimpleNamespace(cats=[])
+    for name, text, want in (("named", named, False), ("bare", "\n".join(["A,B", *wave]), True)):
+        path = tmp_path / f"{name}.csv"
+        path.write_text(text + "\n", encoding="utf-8")
+        assert R._is_sweep(adf.inspect_data_source(path, v2=True), roles, "A") is want
 
 
 def test_a_sorted_curve_keeps_the_old_script(project):
