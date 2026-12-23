@@ -1,0 +1,301 @@
+"""数据出图的**领域画法惯例**（ADR 0178 修订 2026-12-23）：横轴反向、阻抗谱等比例与虚部取负、0–1 对角参考线、不该当曲线画的列。
+
+只看**已经定下的**列角色的名字（外加虚部的正负），名字明确才认，认不出 = 照旧；从不决定谁是横轴、谁是纵轴。
+规则（`ai_data_recipe`）、模板与数据核对（`ai_data_template`）都从这里取，判据只有这一份。纯标准库、不进公共模块：结论写成脚本里的字面量。
+"""
+
+from __future__ import annotations
+
+import re
+import statistics
+import unicodedata
+from collections.abc import Sequence
+
+#: `FigureRecipe.convention` 的闭集
+CONVENTIONS = (
+    "reversed_x",
+    "nyquist",
+    "nyquist_negated",
+    "unit_diagonal",
+    "decision_curve",
+    "null_zero",
+    "null_one",
+)
+
+_BINDING = re.compile(r"binding[\s_]*energ|结合能", re.I)
+_KINETIC = re.compile(r"kinetic|动能", re.I)
+_SHIFT = re.compile(r"chemical[\s_]*shift|化学位移", re.I)
+_WAVENUMBER = re.compile(r"wave[\s_]*number|波数", re.I)
+_RAMAN = re.compile(r"raman|拉曼", re.I)
+_INFRARED = re.compile(
+    r"transmittance|transmission|absorbance|reflectance|透过率|透射率|吸光度|反射率", re.I
+)
+
+
+def reversed_x(x: str | None, ys: Sequence[str]) -> bool:
+    """横轴按惯例从大到小画吗：XPS 的结合能（动能不算）、NMR 的化学位移、红外的波数。
+    波数要有一条纵轴写着透过率 / 吸光度 / 反射率才认（拉曼位移也用 cm⁻¹，是正向的）；裸的 `ppm`、`energy`、`cm-1` 不认。"""
+    if not x:
+        return False
+    if _BINDING.search(x):
+        return not _KINETIC.search(x)
+    if _SHIFT.search(x):
+        return True
+    names = (x, *ys)
+    return bool(
+        _WAVENUMBER.search(x)
+        and any(_INFRARED.search(y) for y in ys)
+        and not any(_RAMAN.search(n) for n in names)
+    )
+
+
+_PRIME = r"['′’]"
+_REAL = re.compile(rf"^(?:z{_PRIME}(?!{_PRIME})|z[\s_]*(?:real|re)\b|re\s*\(?z\)?|阻抗实部)", re.I)
+_IMAG = re.compile(
+    rf"^(?P<neg>[-−–]\s*)?(?:z(?:{_PRIME}{{2}}|[\"″”])|z[\s_]*(?:imag|im)\b|im\s*\(?z\)?|阻抗虚部)",
+    re.I,
+)
+
+
+def nyquist(x: str | None, ys: Sequence[str]) -> bool:
+    """阻抗谱的 Nyquist 图：横轴是阻抗实部、唯一的纵轴是虚部。两轴同一个量，等比例画，半圆才不变形；按频率（行的先后）连线。"""
+    return bool(x and len(ys) == 1 and _REAL.search(x.strip()) and _IMAG.search(ys[0].strip()))
+
+
+def negated_imag(x: str | None, ys: Sequence[str], values: Sequence[float | None]) -> bool:
+    """Nyquist 图的纵轴按惯例是 −Z″。列名没写负号、而数值以负为主时取负再画（轴标题写明负号）；
+    列名已写负号、或数值以正为主（多半已经取过负、说不清）时原样画。"""
+    if not nyquist(x, ys) or _IMAG.search(ys[0].strip())["neg"]:
+        return False
+    got = [v for v in values if v is not None]
+    return bool(got) and statistics.median(got) < 0
+
+
+_FPR = re.compile(
+    r"^(?:fpr|false[\s_]*positive[\s_]*rate|1\s*[-−–]\s*specificity|假阳性率|假正率)\b", re.I
+)
+_PREDICTED = re.compile(r"(?=.*(?:predict|预测))(?=.*(?:prob|risk|概率|风险))", re.I)
+_OBSERVED = re.compile(r"observed|actual|fraction of positives|实际|观察|观测", re.I)
+_TREAT_ALL = re.compile(r"^treat[\s_]*all$|^全部(?:治疗|干预)$", re.I)
+_TREAT_NONE = re.compile(r"^treat[\s_]*none$|^(?:全不|均不|不)(?:治疗|干预)$", re.I)
+_BIN_COUNT = re.compile(
+    r"^(?:bin[\s_]*(?:count|size|n)|counts?|n|样本数|例数|频数)(?:\s*[(（].*)?$", re.I
+)
+_TAUC = re.compile(r"tauc", re.I)
+_TAUC_SIDE = re.compile(r"tauc|photon[\s_]*energ|^h[vν]\b|band[\s_]*gap|光子能量|带隙|禁带", re.I)
+
+
+def calibration(x: str | None, ys: Sequence[str]) -> bool:
+    """校准曲线：横轴是预测概率 / 风险，纵轴里有实际发生的比例。"""
+    return bool(x and _PREDICTED.search(x) and any(_OBSERVED.search(y) for y in ys))
+
+
+def unit_diagonal(x: str | None, ys: Sequence[str]) -> bool:
+    """要不要画 (0, 0)–(1, 1) 参考线：ROC（横轴是假阳性率）与校准曲线。取值都在 [0, 1] 由调用方核对——只看取值会误认累计分布。"""
+    return bool(x and (_FPR.search(x.strip()) or calibration(x, ys)))
+
+
+def decision_curve(ys: Sequence[str]) -> bool:
+    """决策曲线：同时有 Treat all 与 Treat none 两条。各条都是净获益，画在同一格里才能比。"""
+    return any(_TREAT_ALL.search(y.strip()) for y in ys) and any(
+        _TREAT_NONE.search(y.strip()) for y in ys
+    )
+
+
+def not_curves(x: str | None, ys: Sequence[str]) -> tuple[str, ...]:
+    """这几列不是「对着横轴画的曲线」：① 对波长画吸光度的表里另放的 Tauc 图数据（光子能量、Tauc 值、带隙，它们有自己的横轴）；
+    ② 校准曲线每个分箱的样本数。去掉它们之后至少还有一列，否则一列都不去。"""
+    out: tuple[str, ...] = ()
+    if x and any(_TAUC.search(y) for y in ys) and not _TAUC_SIDE.search(x):
+        out = tuple(y for y in ys if _TAUC_SIDE.search(y))
+    elif calibration(x, ys):
+        out = tuple(y for y in ys if _BIN_COUNT.search(y.strip()) and not _OBSERVED.search(y))
+    return out if len(out) < len(ys) else ()
+
+
+# --------------------------------------------------------------------------- 森林图（估计值 + 现成的置信区间）
+_CI = re.compile(r"(?<![a-z])ci(?![a-z])|confidence|credible|(?<![a-z])[lu]cl(?![a-z])|置信", re.I)
+_LOW = re.compile(r"(?<![a-z])(?:low|lower|lo|lcl|ll|min)(?![a-z])|下限|下界", re.I)
+_HIGH = re.compile(r"(?<![a-z])(?:high|upper|hi|ucl|ul|max)(?![a-z])|上限|上界", re.I)
+_ESTIMATE = re.compile(
+    r"(?<![a-z])(?:estimate|est|effect|coef(?:ficient)?|beta|smd|md|or|hr|rr|irr)(?![a-z])|ratio|difference|估计|效应|系数|比值|风险比|差值",
+    re.I,
+)
+_RATIO = re.compile(
+    r"(?<![a-z])(?:or|hr|rr|irr|(?:odds|hazard|risk|rate)[\s_]*ratio)(?![a-z])|比值比|风险比|危险比",
+    re.I,
+)
+_LOGGED = re.compile(r"(?<![a-z])(?:log|ln)", re.I)
+_DIFFERENCE = re.compile(
+    r"(?<![a-z])(?:smd|md|beta|coef(?:ficient)?)(?![a-z])|difference|差值|系数", re.I
+)
+
+
+def interval_names(nums: Sequence[str]) -> tuple[str, str, str] | None:
+    """`(估计值, 下限, 上限)` 三列的名字；认不准 = None。上下限要各恰好一列、名字里写明是置信区间（`CI Low`、`LCL`、`95% 置信下限`）：
+    只写 `Lower` / `Upper` 不认（可能是范围、一致性界限）。估计值要恰好一列写着估计 / 效应 / 比值 / 差值。"""
+    lo = [c for c in nums if _CI.search(c) and _LOW.search(c) and not _HIGH.search(c)]
+    hi = [c for c in nums if _CI.search(c) and _HIGH.search(c) and not _LOW.search(c)]
+    est = [c for c in nums if _ESTIMATE.search(c) and not _CI.search(c)]
+    return (est[0], lo[0], hi[0]) if len(lo) == len(hi) == len(est) == 1 else None
+
+
+_NULL_COLUMN = re.compile(
+    r"^(?:ref(?:erence)?|null)(?:[\s_]*(?:line|value))?$|^(?:参考|无效)(?:线|值)$", re.I
+)
+
+
+def null_column(
+    name: str, values: Sequence[float | None], lows: Sequence[float | None]
+) -> str | None:
+    """表里自带的参考线：名叫 `Reference` / `Null` / `参考值`、整列都是 0 或都是 1（1 = 比值，下限要全为正）。"""
+    got = set(values)
+    if not _NULL_COLUMN.search(name.strip()) or got not in ({0.0}, {1.0}):
+        return None
+    if got == {0.0}:
+        return "null_zero"
+    return "null_one" if all(v is not None and v > 0 for v in lows) else None
+
+
+def null_value(est: str, lows: Sequence[float | None]) -> str | None:
+    """「没有效应」在哪：比值（OR / HR / RR）是 1（对数轴，左右对称），取过对数的比值、差值、回归系数是 0；名字说不清 = None，不画参考线。"""
+    if _RATIO.search(est):
+        if _LOGGED.search(est):
+            return "null_zero"
+        return "null_one" if lows and all(v is not None and v > 0 for v in lows) else None
+    return "null_zero" if _DIFFERENCE.search(est) else None
+
+
+# --------------------------------------------------------------------------- 几条曲线之间的关系（只看列名）
+_BRACKET_TAIL = re.compile(r"\s*[(（\[【]([^()（）\[\]【】]*)[)）\]】]\s*$")
+_FIT_TAIL = re.compile(r"[\s_\-]*[(（\[]?(?:fit|fitted|fitting|拟合|拟合曲线)[)）\]]?\s*$", re.I)
+
+
+def _folded(name: str) -> str:
+    return re.sub(r"\s+", " ", unicodedata.normalize("NFKC", name)).strip().casefold()
+
+
+def fit_pairs(ys: Sequence[str]) -> dict[int, int]:
+    """`X` 与 `X Fit`（`_fit` / `(fit)` / `拟合`）是一对：`{拟合列下标: 实测列下标}`。去掉尾缀后要与另一列的名字**恰好相同**、一对一；
+    只有 `Fit` 一列、`Fit Envelope`、`Profit` 都不算。拟合值来自用户的表，这里不做任何拟合。"""
+    at = {_folded(y): i for i, y in enumerate(ys)}
+    out: dict[int, int] = {}
+    for i, y in enumerate(ys):
+        m = _FIT_TAIL.search(y)
+        if not m or not m.start() or not re.match(r"[\s_\-(（\[拟]", y[m.start() :]):
+            continue
+        base = at.get(_folded(y[: m.start()]))
+        if base is not None and base != i:
+            out[i] = base
+    return out if len(set(out.values())) == len(out) and not set(out) & set(out.values()) else {}
+
+
+#: 「数值 + 单位」写在名字里的条件（150 °C、2 mM、10 min）。没有单位的编号（Sample 1、Cycle 2）不是条件的大小
+_CONDITION = re.compile(
+    r"(?<![\w.])([-−]?\d+(?:\.\d+)?)\s*(°\s*C|℃|C|K|nM|[uµμ]M|mM|M|mg/mL|[uµμ]g/mL|ng/mL|wt%|at%|%|ms|s|min|h|days?|d|mV|V|mT|T|rpm|bar|kPa|MPa|GPa|Pa|mW|W|Hz|kHz)(?![\w/])"
+)
+ORDERED_MIN = 3
+
+
+def ordered_series(ys: Sequence[str]) -> list[int] | None:
+    """几条曲线是同一个条件的几个水平（`150 C PL`、`175 C PL`、`200 C PL`）→ 每条的大小次序（0 = 最小）；不是 = None。
+    去掉那个「数值 + 单位」之后名字要完全相同、单位相同、数值各不相同、至少 `ORDERED_MIN` 条。括号里的数不认：那多半是结果（拟合出的寿命）。"""
+    if len(ys) < ORDERED_MIN:
+        return None
+    vals, rests = [], set()
+    for y in ys:
+        plain = re.sub(r"[(（\[【][^()（）\[\]【】]*[)）\]】]", " ", y)
+        found = list(_CONDITION.finditer(plain))
+        if len(found) != 1:
+            return None
+        m = found[0]
+        vals.append(float(m[1].replace("−", "-")))
+        rests.add((_folded(plain[: m.start()] + " " + plain[m.end() :]), _folded(m[2])))
+    if len(rests) != 1 or len(set(vals)) != len(vals):
+        return None
+    rank = sorted(vals)
+    return [rank.index(v) for v in vals]
+
+
+#: viridis 上等距的 13 个取样点，只取前 3/4（再往后太浅，白底上看不清）；小的深、大的浅，灰度打印也分得出次序
+_RAMP = (
+    "#440154",
+    "#48186a",
+    "#472d7b",
+    "#424086",
+    "#3b528b",
+    "#33638d",
+    "#2c728e",
+    "#26828e",
+    "#21918c",
+    "#1f9f88",
+    "#27ad81",
+    "#3dbc74",
+    "#5cc863",
+)
+
+
+def ramp(n: int) -> list[str]:
+    """`n` 条有序曲线的颜色：五条以内只用前十档（每条对白底的对比都不低于 3），更多用到 75%。"""
+    last = 9 if n <= 5 else len(_RAMP) - 1
+    return [_RAMP[round(i * last / (n - 1))] for i in range(n)] if n > 1 else [_RAMP[0]]
+
+
+#: 列名里没写单位时，只有这些词当纵轴标题（量的名字）；`Imaging model` / `Clinical model` 的共同词 `model` 不是量
+_QUANTITY = frozenset(
+    """counts count intensity absorbance transmittance reflectance signal current voltage potential
+    conductivity capacitance concentration temperature pressure strain stress accuracy loss
+    强度 计数 吸光度 透过率 透射率 反射率 电流 电压 温度 浓度 应力 应变 准确率 损失""".split()
+)
+
+
+def shared_quantity(ys: Sequence[str]) -> tuple[str, list[str]] | None:
+    """几条曲线的共同量名 → `(纵轴标题, 每条在图例里的短名)`；没有 = None。
+
+    名字末尾的整词相同（`150 C PL Intensity (a.u.)`、`175 C PL Intensity (a.u.)` → `PL Intensity (a.u.)`，图例只写 `150 C`、`175 C`）。
+    括号里的单位要全都相同；没写单位时共同词的最后一个得是量的名字（`_QUANTITY`）。只有单位相同、没有共同量名仍不写标题（#2944）。
+    短名会变空或重名时图例保留原名。"""
+    if len(ys) < 2:
+        return None
+    tails = [_BRACKET_TAIL.search(y) for y in ys]
+    units = {m[1].strip() if m else None for m in tails}
+    if len(units) != 1:
+        return None
+    unit = units.pop()
+    bodies = [(y[: m.start()] if m else y).split() for y, m in zip(ys, tails)]
+    k = 0
+    while all(len(b) > k for b in bodies) and len({b[-1 - k].casefold() for b in bodies}) == 1:
+        k += 1
+    # `150 C PL`：C 是前面那个数的单位，留在各条的名字里，不进标题
+    if k and any(len(b) > k and _CONDITION.fullmatch(f"{b[-k - 1]} {b[-k]}") for b in bodies):
+        k -= 1
+    if not k:
+        return None
+    part = bodies[0][-k:]
+    if not unit and part[-1].casefold() not in _QUANTITY:
+        return None
+    if len("".join(part)) < 3 and not re.search(r"[^\x00-\x7f]", part[-1]):
+        return None
+    if not re.search(r"[^\W\d_]", part[-1]) or _FIT_TAIL.fullmatch(part[-1]):
+        return None
+    short = [" ".join(b[:-k]) for b in bodies]
+    if any(not n for n in short) or len({n.casefold() for n in short}) != len(short):
+        short = list(ys)
+    title = " ".join(part)
+    return (f"{title} ({unit})" if unit else title), short
+
+
+__all__ = [
+    "CONVENTIONS",
+    "calibration",
+    "decision_curve",
+    "fit_pairs",
+    "negated_imag",
+    "not_curves",
+    "nyquist",
+    "ordered_series",
+    "ramp",
+    "reversed_x",
+    "shared_quantity",
+    "unit_diagonal",
+]

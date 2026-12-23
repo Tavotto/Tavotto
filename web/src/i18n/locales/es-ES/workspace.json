@@ -668,6 +668,7 @@
     "widthPrefix": "Ancho "
   },
   "panelBadge": {
+    "tunePreview": "Vista previa, sin aplicar",
     "approxPreview": "Vista previa aproximada",
     "approxPreviewHint": "Por ahora se muestra el original del disco; los cambios en la figura aún no se reflejan.",
     "error": "Error de renderizado",
@@ -2404,9 +2405,6 @@
     "stepData": "Pegar los datos",
     "stepSeries": "Elegir las líneas que se recalcularán",
     "stepAxes": "Hacer coincidir los ejes originales",
-    "columnsFound_one": "{{count}} fila · {{columns}}",
-    "columnsFound_many": "{{count}} filas · {{columns}}",
-    "columnsFound_other": "{{count}} filas · {{columns}}",
     "to": "a",
     "more": "Más ajustes",
     "tag": {
@@ -2418,14 +2416,10 @@
       "axis": "Eje"
     },
     "pickColumn": "Elegir una columna",
-    "axesHint": "Escriba los valores de las marcas de ambos extremos de cada eje del original",
-    "axesRead": "Se leyeron del gráfico original; solo compruébelos",
     "axesReadOne": "Se leyó el eje {{read}} del original; complete los valores de las marcas del eje {{todo}}",
     "otherMarks": "Otros elementos gráficos",
     "pasteFirst": "Pegue primero los datos",
-    "previewNeeds": "Pegue primero los datos y elija las columnas X e Y",
-    "previewHere": "Complete el lado derecho y haga clic en Vista previa para compararlos aquí",
-    "previewReady": "Haga clic en Vista previa para compararlos aquí"
+    "previewNeeds": "Pegue primero los datos y elija las columnas X e Y"
   },
   "dataDrawer": {
     "count_one": "{{count}} archivo de datos",

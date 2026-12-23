@@ -635,6 +635,12 @@
       "skip_other": "Non tracciare queste {{count}} righe",
       "extract": "Usa solo i numeri contenuti"
     },
+    "blocks": {
+      "lead_one": "{{count}} tabella di questo foglio può essere rappresentata. Selezionala per iniziare.",
+      "lead_many": "{{count}} tabelle di questo foglio possono essere rappresentate. Selezionane una per iniziare.",
+      "lead_other": "{{count}} tabelle di questo foglio possono essere rappresentate. Selezionane una per iniziare.",
+      "row": "Tabella"
+    },
     "reading": {
       "groups": "Ogni colonna è un gruppo",
       "first_result": "“{{column}}” come asse y",
@@ -747,6 +753,10 @@
         "title": "Mappa di calore",
         "why": "Righe e colonne sono gli stessi elementi; il colore di ogni cella indica il valore tra di essi."
       },
+      "forest": {
+        "title": "Forest plot",
+        "why": "Ogni riga è un elemento; il quadrato indica la stima e la linea l’intervallo di confidenza riportato nella tabella."
+      },
       "hist": {
         "title": "Istogramma",
         "why": "Mostra dove si concentrano i valori e quanto sono dispersi."
@@ -841,6 +851,9 @@
       "sheets_one": "{{count}} foglio",
       "sheets_many": "{{count}} fogli",
       "sheets_other": "{{count}} fogli",
+      "blocks_one": "{{count}} tabella",
+      "blocks_many": "{{count}} tabelle",
+      "blocks_other": "{{count}} tabelle",
       "unsure": "Da verificare",
       "unreadable": "Illeggibile",
       "unread": "Non letto",
@@ -1250,6 +1263,7 @@
       "confirm": "Conferma",
       "usePalette": "Cambia i colori in {{name}} ({{colors}})",
       "useColormap": "Cambia la mappa di colori della barra dei colori in {{name}}",
+      "tuneStop": "Interrompi anteprima",
       "tuneSample": "Aa",
       "tuneDown": "Diminuisci",
       "tuneUp": "Aumenta",

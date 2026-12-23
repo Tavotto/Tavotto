@@ -635,6 +635,12 @@
       "skip_other": "Ne pas tracer ces {{count}} lignes",
       "extract": "Utiliser uniquement les nombres qu’elles contiennent"
     },
+    "blocks": {
+      "lead_one": "{{count}} tableau de cette feuille peut être tracé. Sélectionnez-le pour commencer.",
+      "lead_many": "{{count}} tableaux de cette feuille peuvent être tracés. Sélectionnez-en un pour commencer.",
+      "lead_other": "{{count}} tableaux de cette feuille peuvent être tracés. Sélectionnez-en un pour commencer.",
+      "row": "Tableau"
+    },
     "reading": {
       "groups": "Chaque colonne est un groupe",
       "first_result": "« {{column}} » en ordonnée",
@@ -747,6 +753,10 @@
         "title": "Carte de chaleur",
         "why": "Les lignes et les colonnes correspondent aux mêmes éléments ; la couleur de chaque cellule indique la valeur qui les relie."
       },
+      "forest": {
+        "title": "Graphique en forêt",
+        "why": "Chaque ligne correspond à un élément ; le carré indique l’estimation et le trait l’intervalle de confiance fourni dans le tableau."
+      },
       "hist": {
         "title": "Histogramme",
         "why": "Montre où les valeurs se concentrent et dans quelle mesure elles sont dispersées."
@@ -841,6 +851,9 @@
       "sheets_one": "{{count}} feuille",
       "sheets_many": "{{count}} feuilles",
       "sheets_other": "{{count}} feuilles",
+      "blocks_one": "{{count}} tableau",
+      "blocks_many": "{{count}} tableaux",
+      "blocks_other": "{{count}} tableaux",
       "unsure": "Incertain",
       "unreadable": "Illisible",
       "unread": "Non lu",
@@ -1250,6 +1263,7 @@
       "confirm": "Confirmer",
       "usePalette": "Passer à la palette {{name}} ({{colors}})",
       "useColormap": "Passer la palette de la barre de couleurs à {{name}}",
+      "tuneStop": "Arrêter l’aperçu",
       "tuneSample": "Aa",
       "tuneDown": "Diminuer",
       "tuneUp": "Augmenter",

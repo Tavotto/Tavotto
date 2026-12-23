@@ -640,6 +640,11 @@
       "skip_other": "Don’t plot these {{count}} rows",
       "extract": "Use only the numbers inside"
     },
+    "blocks": {
+      "lead_one": "{{count}} table in this sheet can be plotted. Choose it to start.",
+      "lead_other": "{{count}} tables in this sheet can be plotted. Choose one to start.",
+      "row": "Table"
+    },
     "reading": {
       "groups": "Each column is a group",
       "first_result": "“{{column}}” as the y-axis",
@@ -752,6 +757,10 @@
         "title": "Heatmap",
         "why": "Rows and columns are the same items; each cell's color shows the value between them."
       },
+      "forest": {
+        "title": "Forest plot",
+        "why": "Each row is one item; the square marks its estimate and the line shows the confidence interval given in your table."
+      },
       "hist": {
         "title": "Histogram",
         "why": "Shows where the values cluster and how widely they spread."
@@ -845,6 +854,8 @@
       "fileMeta": "{{rows}} rows · {{columns}} columns",
       "sheets_one": "{{count}} sheet",
       "sheets_other": "{{count}} sheets",
+      "blocks_one": "{{count}} table",
+      "blocks_other": "{{count}} tables",
       "unsure": "Not sure",
       "unreadable": "Can’t read",
       "unread": "Not read",
@@ -1248,6 +1259,7 @@
       "confirm": "Confirm",
       "usePalette": "Switch the colors to {{name}} ({{colors}})",
       "useColormap": "Switch the colorbar colormap to {{name}}",
+      "tuneStop": "Stop preview",
       "tuneSample": "Aa",
       "tuneDown": "Decrease",
       "tuneUp": "Increase",

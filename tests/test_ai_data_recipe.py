@@ -262,12 +262,13 @@ def test_renderable_is_a_subset_of_batch_one():
         "composition",  # 第 2 批里先做的一类（外部评审 2026-12-11 P6-3）
         "paired",  # 外部评审 2026-12-11 P6-1：用户确认是同一批对象后才画
         "matrix",  # ADR 0178 修订 2026-12-15：热图只由规则写（`RULE_ONLY_FAMILIES`）
+        "interval",  # ADR 0178 修订 2026-12-23：森林图，同样只由规则写
     }
-    assert R.RULE_ONLY_FAMILIES == {"matrix"}
+    assert R.RULE_ONLY_FAMILIES == {"matrix", "interval"}
     assert all(
         R.FAMILIES[k].batch == 1
         for k in R.FAMILIES
-        if R.renderable(k) and k not in ("composition", "paired", "matrix")
+        if R.renderable(k) and k not in ("composition", "paired", "matrix", "interval")
     )
     with pytest.raises(ValueError):
         R.renderable("sankey")
