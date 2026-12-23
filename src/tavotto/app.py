@@ -1587,6 +1587,8 @@ def _plan_origin_page(body, project):
         originprofiles,
         originreplay,
         originscaleaxis,
+        originspatialtitles,
+        originternary,
         originworksheet,
         originwrite,
     )
@@ -1661,6 +1663,7 @@ def _plan_origin_page(body, project):
             fields=fields, layout=layout, **(replay_options | options)
         )
         model = originibox.archived_positions(state["model"], hot.chart["model"])
+        model, initial = originternary.archived_tick_pens(model, embedded.model, initial)
         model = originreplay.archived_curve_styles(fields, layout, model, embedded.model["series"])
         model = originreplay.archived_axis_labels(
             original, fields, layout, model, embedded.model, hot.chart["model"]
@@ -1742,7 +1745,14 @@ def _plan_origin_page(body, project):
     new_metadata, header_edits = chartmodel.resolve_tick_captions(hot.chart["model"], hot.overrides)
     # On a restored layout the source reader also knows the formerly unbound
     # long-name cells. These are the original file's verified header records.
-    header_model = embedded.model
+    header_model = (
+        base["model"]
+        if any(
+            "floor_axes" in ax.get("depth_projection", {}).get("camera", {})
+            for ax in base["model"]["axes"]
+        )
+        else embedded.model
+    )
     depth_cells = originworksheet.depth_header_cells(
         header_model, new_metadata, layout, embedded.binding
     )
@@ -2151,6 +2161,75 @@ def _plan_origin_page(body, project):
                 extra,
             )
 
+    vertex_cells = replay_options["native_vertex_titles"]
+    vertex_anchors = replay_options["native_vertex_anchors"]
+    base_ticks = replay_options["native_base_ticks"]
+    if any("ternary" in s for s in embedded.model["series"]) and not (
+        vertex_cells and base_ticks and vertex_anchors
+    ):
+        modern_page = render_original(
+            native_header_captions=replay_options["native_header_captions"]
+        )
+        modern_model = modern_page[1]["model"]
+        model = dict(hot.chart["model"])
+        cells = {
+            t["id"]: t
+            for t in modern_model.get("texts", ())
+            if ("font_cell_edge" in t and not vertex_cells)
+            or ("base_tick_clearance" in t and not base_ticks)
+            or ("font_cell_anchor" in t and not vertex_anchors)
+        }
+        if cells:
+            model["texts"] = [
+                {
+                    **t,
+                    **{
+                        k: v
+                        for k, v in cells[t["id"]].items()
+                        if k
+                        in ("x", "y", "font_cell_edge", "base_tick_clearance", "font_cell_anchor")
+                    },
+                }
+                if t["id"] in cells
+                else t
+                for t in model["texts"]
+            ]
+        extra = []
+        if not base_ticks:
+            native = {
+                a["id"]: a
+                for a in modern_model["axes"]
+                if a.get("kind") == "ternary" and "linear_ticks" in a
+            }
+            owners = {
+                f"axes_{i}.{dim}ticks"
+                for i, a in enumerate(model["axes"])
+                if a["id"] in native
+                for dim in native[a["id"]]["linear_ticks"]
+            }
+            if native:
+                upgraded = []
+                for axis in model["axes"]:
+                    if axis["id"] in native:
+                        original_axis = native[axis["id"]]
+                        added = {
+                            k: {**original_axis[k], **axis.get(k, {})}
+                            for k in ("linear_ticks", "gridlines", "tick_marks")
+                            if k in original_axis
+                        }
+                        if "y_axis_side" in original_axis and "y_axis_side" not in axis:
+                            added["y_axis_side"] = original_axis["y_axis_side"]
+                        axis = {**axis, **added}
+                    upgraded.append(axis)
+                model["axes"] = upgraded
+                existing = {(p["gid"], p["prop"]) for p in hot.overrides}
+                extra = [
+                    p
+                    for p in modern_page[2]
+                    if p["gid"] in owners and (p["gid"], p["prop"]) not in existing
+                ]
+        if model != hot.chart["model"]:
+            return preview_source("origin_copy_axis_layout", modern_page, model, extra)
     if any(
         ("angle_scale" in policy and not replay_options["native_radial_grid"])
         or ("spoke_column" in policy and not replay_options["native_angular_rim"])
@@ -2345,6 +2424,8 @@ def _plan_origin_page(body, project):
                 sector_sizes.append(dict(gid=gid, prop=prop, value=nearest))
         if field and field[2] in ("viewport", "scale_position"):
             viewports[gid] = value
+        if field and field[2] == "spatial_title" and prop == "pos_frac":
+            title_offsets[field[:2]] = hot.facts.get("spatial_title_offsets", {}).get(gid)
         if field and field[2] in ("axis_title_offset", "scale_title_position"):
             counts, point = originwrite.axis_title_placement(
                 original,
@@ -2367,6 +2448,20 @@ def _plan_origin_page(body, project):
             nearest, _ = originscaleaxis.font_sizes(value, field[1])
             if not math.isclose(value, nearest, rel_tol=1e-12):
                 axis_fonts.append(dict(gid=gid, prop=prop, value=nearest))
+        if field and field[2] == "spatial_tick" and prop in ("direction", "length", "minor_length"):
+            slot = field[1]
+            direction = requested.get((gid, "direction"))
+            lengths = slot.implicit_lengths(direction) if prop == "direction" else {prop: value}
+            for level, length in lengths.items():
+                if prop == "direction" and (gid, level) in requested:
+                    continue
+                nearest = slot.nearest_length(level, length, direction)
+                if length != nearest:
+                    tick_lengths.append(dict(gid=gid, prop=level, value=nearest))
+        if field and field[2] == "spatial_tick" and prop in originspatialtitles.PEN_WIDTHS:
+            nearest = field[1].nearest_width(value)
+            if value != nearest:
+                tick_widths.append(dict(gid=gid, prop=prop, value=nearest))
         if field and field[2] == "scale_tick_pen" and prop == "width":
             nearest, _ = originscaleaxis.tick_widths(value, field[1]["right"].scale)
             if not math.isclose(value, nearest, rel_tol=1e-12):
@@ -2646,6 +2741,7 @@ def _plan_origin_page(body, project):
             or archived_plot_order
             or replay_options["legacy_group_rows"]
             or layout.get("legacy_frame")
+            or not replay_options["native_spatial_view"]
             or archived_titles
         ):
             _, _, _, _, _, replay = _origin_render(
@@ -2655,6 +2751,7 @@ def _plan_origin_page(body, project):
                 omit_hidden_titles=omitted,
                 legacy_group_rows=replay_options["legacy_group_rows"],
                 native_frame="legacy_frame" not in layout,
+                native_spatial_view=replay_options["native_spatial_view"],
                 native_worksheet_titles=not archived_titles,
                 native_plot_order=not archived_plot_order,
             )
@@ -2738,6 +2835,38 @@ def _plan_origin_page(body, project):
                     if patches and matches_preview(hot.chart, overrides=[*hot.overrides, *patches]):
                         return preview_required("origin_copy_layer_captions", {"patches": patches})
 
+                # Scale edges and their linked captions are one change in an older
+                # panel. Build its preview from the untouched archive: the candidate
+                # already contains the user's edits and cannot be a calibration source.
+                def scale_edges(chart):
+                    return {
+                        (ax["id"], "minor" in camera["spatial_ticks"])
+                        for ax in chart["model"]["axes"]
+                        if (camera := ax.get("depth_projection", {}).get("camera"))
+                        and "spatial_ticks" in camera
+                        and ("floor_axes" in camera or "axis_edges" in camera)
+                    }
+
+                if scale_edges(cold) - scale_edges(hot.chart):
+                    new_fields = {}
+                    native_source, native, native_defaults, _, _, _ = render_original(
+                        fields=new_fields
+                    )
+                    upgrade = originchart.spatial_layout_upgrade(
+                        hot.chart,
+                        native,
+                        defaults,
+                        native_defaults,
+                        hot.overrides,
+                        fields,
+                        new_fields,
+                    )
+                    if native_source == hot.source_svg and upgrade:
+                        updated, delta = upgrade
+                        if matches_preview(updated, overrides=[*hot.overrides, *delta["patches"]]):
+                            return preview_required(
+                                "origin_copy_axis_layout", {"floor_layout": delta}
+                            )
                 # Older panels may omit native axes objects. Offer a reversible preview
                 # only when it reproduces the freshly opened copy with all current edits.
                 updated = {**hot.chart, "model": layout_model()}
@@ -2771,6 +2900,9 @@ def _plan_origin_page(body, project):
                             "power_guides",
                             "bound_guides",
                             "mean_markers",
+                            "spatial_titles",
+                            "band_end_labels",
+                            "spatial_major_grid",
                             "bar_frame",
                             "line_frame",
                             "inner_angular_axis",

@@ -636,6 +636,11 @@
       "skip_other": "不画这 {{count}} 行",
       "extract": "只用里面的数字"
     },
+    "reading": {
+      "groups": "每列是一组",
+      "first_result": "以「{{column}}」为纵轴",
+      "columns": "恢复初始选列"
+    },
     "variant": {
       "split": "按文件 +「{{column}}」分组",
       "by_file": "只按文件分组"

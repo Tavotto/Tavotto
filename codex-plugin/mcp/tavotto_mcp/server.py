@@ -869,13 +869,21 @@ _LAYOUT_TARGET = {
 _LAYOUT_ITEMS = {
     "type": "array",
     "description": (
-        "要加的元素（场景描述，不是坐标）。每项 {kind, name, …}：kind ∈ arrow / text / shape / bracket / connector / box；"
+        "要加的元素（场景描述，不是坐标）。每项 {kind, name, …}：kind ∈ arrow / text / shape / curve / bracket / connector / box；"
         "位置一律写锚点 {anchor: {data|element|panel|item: …}, offset_mm?}——"
         "data = {panel, axes, x, y}（数据坐标，引擎从这次导出实测）、element = {panel, gid, point}（场景里的元素）、"
         "panel = {id, point}（子图框的方位点 nw/n/ne/w/center/e/sw/s/se）、item = {name, point}（本批里另一个元素）。"
         "box 例：{kind: box, name: frame, fit: [{panel: {id: P1}}], padding_mm: 1.5}（fit 是目标列表，每个目标是单键对象）。"
         'shape 例：{kind: shape, name: star1, shape: star, at: {anchor: {panel: {id: P1, point: nw}}, offset_mm: [8, 8]}, size_mm: [6, 6], fill: "#FFDE00", stroke: false, rotationDeg: 20}'
         "（shape 取 rect / ellipse / triangle / diamond / polygon / star；polygon、star 的 sides 3–12，star 的 starRatio 0.05–0.95，rotationDeg −360–360）。"
+        "curve 自由曲线：{kind: curve, name: mem, points: [[0, 6], [15, 0], [30, 6], [45, 12], [60, 6]], at: {anchor: …}}——points 是曲线依次经过的点（毫米，y 向下，只管形状；整条的外接框按 attach 贴到 at），"
+        "自动连成平滑线，点取在峰、谷和转弯处即可（一般 5–12 个），尖角写 [x, y, corner]，smooth: false = 全是直线段；closed: true 首尾相接成轮廓，才能写 fill / fillOpacity；"
+        "size_mm 可省（写了就把曲线缩放到这个大小，points 用任意单位）；另有 stroke、dash、headStart / headEnd（不闭合时）、rotationDeg、color、strokePt。"
+        "connector 的 route: curve 是弯的连线，bend = 拱高 / 两端距离（−1–1，缺省 0.25；正数往行进方向左侧弯）。"
+        "shape / curve 可带 repeat，一条画出很多个（各自独立可选、合成一组，只算一条）："
+        "成片 repeat: {cols, rows, gap_mm: 1 或 [横, 纵], stagger?: true 错行, jitter_mm?: 随机抖动}，at / attach 说的是整片；"
+        "沿线 repeat: {along: 本批先声明的曲线 / 形状名或画布对象名, count 或 gap_mm, side_mm?: 往左侧（闭合的往外侧）离开多远, turn?: true 随线转向}，不写 at。"
+        "锚在它的 name 上 = 整批，锚在「name 3」上 = 第 3 个。"
         "显著性星号 / n.s. / p 值 / n 必须写 provenance: user（用户说的）或 data（数据里算出来的），否则整批要用户确认。"
         "全文见 tavotto_guide section=layout-annotate。"
     ),

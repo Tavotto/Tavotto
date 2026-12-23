@@ -16,9 +16,16 @@ import { validComputedFrame, type PairedFrameAuthority } from '@/lib/chartFrame'
 import { graphicRank } from '@/lib/chartSceneNodes'
 import type { FigureOrigin } from '@/types/document'
 
+export function editableMatrix(model?: ChartModel) {
+  if (!model || model.series.some(sr => sr.kind === 'image')) return undefined
+  const matrices = model.series.filter(sr => sr.bar_volume?.cell_grid)
+  const matrix = matrices.length === 1 ? matrices[0] : undefined
+  return matrix?.y && !Object.hasOwn(model.dataset.grids ?? {}, matrix.y) ? matrix : undefined
+}
+
 export function hasBoundLayout(model: ChartModel): boolean {
-  return model.axes.length > 1 || model.axes.some(axis => (axis.polar && !('angular_step_deg' in axis.polar))) ||
-    model.series.some(series => series.kind === 'pie' || series.raster_extent || series.histogram_normal || series.region?.shape === 'prediction_ellipses')
+  return !!model.tables?.length || model.axes.length > 1 || model.axes.some(axis => axis.depth_projection || (axis.polar && !('angular_step_deg' in axis.polar))) ||
+    model.series.some(series => series.kind === 'pie' || series.kind === 'chord' || series.raster_extent || series.square_cells || series.stroke_scale?.links || series.histogram_normal || series.region?.shape === 'prediction_ellipses')
 }
 
 const NO_GUESS = { x: false, y: false } as const
@@ -120,6 +127,26 @@ export function formFor(chart?: PanelChartState): ChartBindForm {
     depths[key] = { ...depths[key], label: info?.label ?? '',
       ...(part.include_unit && { unit: info?.unit ?? '' }), ...(part.prefer_comment && { comment: info?.comment ?? '' }) }
   }
+  for (const axis of chart.model.axes) {
+    const host = axis.right_y_of ? chart.model.axes.find(a => a.id === axis.right_y_of) : axis
+    for (const { column } of host?.depth_projection?.camera?.floor_axes?.headers ?? []) {
+      const key = chart.model.column_views?.[column]?.column ?? column
+      depths[key] = { ...depths[key], label: chart.model.column_metadata?.[column]?.label ?? '' }
+    }
+    const field = host?.depth_projection?.source
+    if (!field) continue
+    for (const sr of chart.model.series.filter(s => s.axes === axis.id)) {
+      const key = chart.model.column_views?.[sr.y]?.column ?? sr.y
+      const value = chart.model.column_metadata?.[sr.y]?.[field]
+      if (value !== undefined) depths[key] = { ...depths[key], [field]: value }
+    }
+  }
+  for (const sr of chart.model.series) {
+    if (sr.bar_volume?.stack_by === 'comment') {
+      const owner = chart.model.column_views?.[sr.y]?.column ?? sr.y
+      depths[owner] = { ...depths[owner], comment: chart.model.column_metadata?.[sr.y]?.comment ?? '' }
+    }
+  }
   for (const legend of chart.binding.legend ?? []) {
     for (const { worksheet_label: link } of legend.entries) {
       if (!link) continue
@@ -157,6 +184,13 @@ export function formFor(chart?: PanelChartState): ChartBindForm {
       const column = summary[key]
       if (column) calculated.add(column)
     }
+  }
+  const matrix = editableMatrix(chart.model)
+  if (matrix?.y && matrix.bar_volume?.cell_grid) {
+    const [rows, width] = matrix.bar_volume.cell_grid.shape
+    const values = columns[matrix.y]
+    form.gridText = Array.from({ length: rows }, (_, i) => values.slice(i * width, (i + 1) * width).join('\t')).join('\n')
+    calculated.add(matrix.y)
   }
   const names = Object.keys(columns).filter(name => !calculated.has(name))
   const quote = (v: string | number) => /[,;\t\r\n"]/.test(String(v)) || String(v) !== String(v).trim()
@@ -451,7 +485,7 @@ export const useChartBindStore = create<ChartBindState & ChartBindActions>()((se
             ? { depth_headers: f.depthHeaders } : {}),
           ...(f.datasetText !== originalForm.datasetText ? { dataset_text: f.datasetText } : {}),
           ...(edits.length || f.gridText !== originalForm.gridText || f.gridLabels !== originalForm.gridLabels
-            ? { grid_id: bound.model.series.find(sr => sr.kind === 'image')?.grid } : {}),
+            ? { grid_id: bound.model.series.find(sr => sr.kind === 'image')?.grid ?? editableMatrix(bound.model)?.y } : {}),
           ...(f.gridText !== originalForm.gridText ? { grid_text: f.gridText } : {}),
           ...(edits.length ? { grid_edits: edits } : {}),
           ...(f.gridLabels !== originalForm.gridLabels ? { grid_labels: f.gridLabels } : {}),

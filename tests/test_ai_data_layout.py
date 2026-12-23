@@ -166,6 +166,32 @@ def test_look_table_refuses_a_changed_source(proj, tmp_path):
     assert t["look_table"].handler({"path": "source/data/fig2.xlsx"}).code == "source_changed"
 
 
+def test_empty_optional_arguments_count_as_not_given(proj, tmp_path):
+    """OpenAI 的 Responses 接口曾把可选参数全变必填，模型只好填空串 / 空表，工具逐个退回（2026-12-23 真模型实测，十几轮撞到上限）。"""
+    p = _xlsx_proj(proj, tmp_path)
+    t = toolmap(p)
+    path = "source/data/fig2.xlsx"
+    want = t["look_table"].handler({"path": path})
+    got = t["look_table"].handler({"path": path, "sheet": "", "window": ""})
+    assert not got.is_error and got.content == want.content
+    ask = t["ask_user"].handler
+    choices = ["Block A", "Block B"]
+    assert not ask({"question": "Which?", "options": choices, "fields": []}).is_error
+    field = {"label": "Block", "options": choices, "initial": "Block A"}
+    assert not ask({"question": "Which?", "options": [], "fields": [field]}).is_error
+    assert not ask({"question": "Which?", "options": [], "fields": []}).is_error  # 开放式提问
+    assert ask({"question": "Which?", "options": choices, "fields": [field]}).is_error
+
+
+def test_a_wrong_sheet_name_is_answered_with_the_real_ones(proj, tmp_path):
+    p = _xlsx_proj(proj, tmp_path)
+    t = toolmap(p)
+    path = "source/data/fig2.xlsx"
+    sheet = json.loads(t["look_table"].handler({"path": path}).content)["sheet"]
+    res = t["look_table"].handler({"path": path, "sheet": "Figure 6"})
+    assert res.code == "bad_arguments" and json.dumps(sheet) in res.content
+
+
 def test_a_title_above_a_single_column_is_not_its_name(tmp_path):
     """单列块上面压着图号：列名是第二行那个，图号另给 `title`，读表语句真的读得出这些数。"""
     rows = [

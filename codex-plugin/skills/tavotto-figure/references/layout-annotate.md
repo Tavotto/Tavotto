@@ -43,9 +43,15 @@
 | `arrow` | `from`、`to`；`head`（`end` / `both` / `none`）、`headEnd`（`triangle` / `open` / `bar` / `dot` / `diamond` / `stealth`）、`strokePt`、`color` |
 | `text` | `text`、`at`、`attach`（框上哪个方位点对到 `at`，缺省 `w`）、`sizePt`、`bold`、`italic`、`fontFamily`、`color`、`provenance`、`place`（见下「标签让位」）|
 | `shape` | `shape`（`ellipse`〔缺省〕/ `rect` / `triangle` / `diamond` / `polygon` / `star`）、`at`、`size_mm`、`attach`、`fill`、`strokePt`、`color`、`stroke`（`false` = 无描边）、`rotationDeg`（−360–360，绕中心顺时针）、`sides`（`polygon` 缺省 6、`star` 缺省 5；3–12）、`starRatio`（只 `star`，0.05–0.95，缺省 0.382 = 正五角星） |
+| `curve` | `points`（曲线依次经过的点 `[[x, y], …]`，毫米、y 向下，至少 3 个；尖角写 `[x, y, "corner"]`）、`at`、`attach`、`closed`、`smooth`（`false` = 全是直线段）、`size_mm`（可省，写了按它缩放）、`fill` / `fillOpacity`（闭合时）、`stroke`、`dash`、`headStart` / `headEnd`（不闭合时）、`rotationDeg`、`strokePt`、`color` |
 | `bracket` | `between`（两个位置）、`side`（`above` / `below`，缺省 `above`）、`gap_mm`、`tick_mm` |
-| `connector` | `from`、`to`、`route`（`straight` / `elbow-h` / `elbow-v`）、`headEnd` |
+| `connector` | `from`、`to`、`route`（`straight` / `elbow-h` / `elbow-v` / `curve`）、`bend`（只 `curve`：拱高 / 两端距离，−1–1，缺省 0.25，正数往行进方向左侧弯）、`headEnd` |
 | `box` | `fit`（本批里要框住的元素名）、`padding_mm`、`dash`、`cornerRadius` |
+
+**一条画很多个**：`shape` / `curve` 可带 `repeat`，每个都是独立对象、合成一组，只算一条。
+- 成片：`"repeat": {"cols": 8, "rows": 3, "gap_mm": [1, 1], "stagger": true, "jitter_mm": 0.3}`，`at` / `attach` 说的是整片；
+- 沿线：`"repeat": {"along": "mem", "gap_mm": 0.2, "side_mm": 2, "turn": true}`，不写 `at`；`along` 是本批先声明的曲线 / 形状，或画布上已有对象的名字；`count` 与 `gap_mm` 二选一；`side_mm` 正数往左侧（闭合的往外侧）离开。
+锚在条目名上 = 整批，锚在 `"名字 3"` 上 = 第 3 个。
 
 写错的键不会被悄悄丢掉：整批回 `bad_item`。字号、字体不写就照图里的。故意压在数据上的标注写 `over_data: true`。
 

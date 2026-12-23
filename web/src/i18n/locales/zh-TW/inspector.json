@@ -850,6 +850,7 @@
     "color": "顏色",
     "columnspacing": "欄間距",
     "direction": "刻度方向",
+    "ecolor": "誤差線顏色",
     "edgecolor": "邊緣顏色",
     "elev": "仰角",
     "endpoints_frac": "位置",

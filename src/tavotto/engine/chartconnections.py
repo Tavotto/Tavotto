@@ -24,6 +24,67 @@ class _StrokeTransform(Transform):
         return self._stroke(path)
 
 
+def _akima_tangents(x, y):
+    """Worksheet Akima tangents with the three-point endpoint convention."""
+
+    steps = np.diff(x)
+    slopes = np.diff(y) / steps
+    tangents = np.empty_like(y, dtype=float)
+    tangents[1] = (y[2] - y[0]) / (x[2] - x[0])
+    tangents[-2] = (y[-1] - y[-3]) / (x[-1] - x[-3])
+    tangents[0] = 2 * slopes[0] - tangents[1]
+    tangents[-1] = 2 * slopes[-1] - tangents[-2]
+    left = np.abs(slopes[3:] - slopes[2:-1])
+    right = np.abs(slopes[1:-2] - slopes[:-3])
+    weight = left + right
+    tangents[2:-2] = np.divide(
+        left * slopes[1:-2] + right * slopes[2:-1],
+        weight,
+        out=(slopes[1:-2] + slopes[2:-1]) / 2,
+        where=weight > 0,
+    )
+    return tangents
+
+
+def akima(ax):
+    """Sample in data space before projecting. Markers and hits stay at the source rows."""
+
+    from . import chartmodel, chartprofile
+
+    def interpolate(path):
+        x, y = path.vertices.T
+        if len(x) < 3:
+            return path
+        dx, dy = np.diff(x), np.diff(y)
+        tangent = _akima_tangents(x, y)
+        # In local t=[0,1] the cubic is y0 + c*t + b*t² + a*t³.
+        c = tangent[:-1] * dx
+        a = c + tangent[1:] * dx - 2 * dy
+        b = dy - c - a
+        # Linear interpolation error is bounded by max |y''|/(8*N²).
+        # Resolve to a tenth of a page pixel before the camera transform.
+        curvature = np.maximum(np.abs(2 * b), np.abs(6 * a + 2 * b))
+        scale = ax.bbox.height / abs(np.diff(ax.get_ylim())[0])
+        if not np.all(np.isfinite(curvature)):
+            raise chartmodel.ChartModelError(
+                "chart_data_invalid", "Akima coordinates exceed the numeric range"
+            )
+        count = np.clip(np.ceil(np.sqrt(curvature * scale / 0.8)), 1, 64).astype(int)
+        if count.sum() + 1 > chartprofile.MAX_JSON_NODES:
+            raise chartmodel.ChartModelError(
+                "svg_resource_limit", "Interpolated curve exceeds the point budget"
+            )
+        rows = np.repeat(np.arange(len(dx)), count)
+        starts = np.repeat(np.cumsum(count) - count, count)
+        t = (np.arange(len(rows)) - starts) / count[rows]
+        points = np.column_stack(
+            (x[rows] + t * dx[rows], y[rows] + t * (c[rows] + t * (b[rows] + t * a[rows])))
+        )
+        return Path(np.vstack((points, path.vertices[-1])))
+
+    return _StrokeTransform(interpolate)
+
+
 def profile_coordinates(host, positions, owners):
     """Convert each measurement to the host's data space using its own live ordinate."""
 
