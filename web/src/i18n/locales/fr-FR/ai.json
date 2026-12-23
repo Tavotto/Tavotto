@@ -788,6 +788,18 @@
         "title": "Courbes 3D",
         "why": "Les courbes sont disposées d’avant en arrière selon leur position, pour mieux voir l’évolution."
       },
+      "ridges_3d": {
+        "title": "Crêtes en 3D",
+        "why": "Chaque courbe est la distribution d’une condition, placée en profondeur à sa position réelle."
+      },
+      "shap_dashboard": {
+        "title": "Tableau SHAP",
+        "why": "À gauche, la contribution absolue moyenne de chaque variable ; à droite, celle de chaque échantillon. Avec des groupes de variables, un anneau montre leur part."
+      },
+      "tauc": {
+        "title": "Diagramme de Tauc",
+        "why": "Énergie des photons et valeur de Tauc. La droite d’ajustement et la bande interdite viennent de votre tableau et ne sont pas calculées ici."
+      },
       "peak_fit": {
         "title": "Ajustement des pics",
         "why": "Les points sont les données brutes ; les courbes, le fond, l’enveloppe et les pics fournis dans le tableau."

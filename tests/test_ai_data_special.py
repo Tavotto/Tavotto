@@ -59,6 +59,46 @@ def arcs():
     ]
 
 
+def tauc():
+    """波长与能量两段不一样长；拟合只在几行上有，带隙只写一次。"""
+    rows = []
+    for i in range(16):
+        e = round(2.4 + 0.1 * i, 2)
+        rows.append(
+            (
+                300 + 20 * i,
+                round(1 / (1 + math.exp((i - 5) / 1.5)), 4),
+                e if i < 12 else "",
+                round(max(0.0, e - 2.9) ** 2 * 4 + 0.01, 4) if i < 12 else "",
+                round(2 * (e - 3.0), 3) if 6 <= i < 10 else "",
+                3.0 if i == 0 else "",
+            )
+        )
+    return rows
+
+
+TAUC = [
+    "Wavelength (nm)",
+    "Absorbance (a.u.)",
+    "Photon energy (eV)",
+    "Tauc value",
+    "Tauc fit",
+    "Band gap (eV)",
+]
+
+
+def ridges_at():
+    """每个条件有自己的位置、两列密度，定位点每个条件一个。"""
+    return [
+        (n, at, x, y, round(y * 0.7, 5), 0.5 if i == 0 else "")
+        for (n, at) in (("Day 0", 0), ("Day 7", 7), ("Day 14", 14))
+        for i, (x, m, y) in enumerate(r for r in ridges() if r[1] == n)
+    ]
+
+
+RIDGES_AT = ["Visit", "Time (day)", "Score", "Solid density", "Dashed density", "Focal X"]
+
+
 CASES = {
     "bubble": (["Exposure", "Response", "Sample size"], BUBBLE),
     "event_raster": (["Time (s)", "Trial", "Condition"], raster()),
@@ -68,6 +108,8 @@ CASES = {
     "radar": (["Metric", "Baseline", "Ours"], RADAR),
     "sankey": (["Source", "Target", "Value"], FLOW),
     "network": (["Source", "Target", "Weight"], EDGES),
+    "tauc": (TAUC, tauc()),
+    "ridges_3d": (RIDGES_AT, ridges_at()),
     "curves_3d": (["Zreal", "Position (mm)", "Zimag", "Series"], arcs()),
 }
 
@@ -82,8 +124,41 @@ def test_named_roles_draw_the_special_figure(project, kind):
     assert done["data_check"] == "verified", done
 
 
+GROUPED = [(*r, {"age": "body", "bmi": "body", "dose": "drug"}[r[0]]) for r in swarm()]
+SECOND = {  # 蜂群排第一，组合图紧跟在后
+    "shap_dashboard": (
+        "beeswarm",
+        ["Feature", "SHAP value", "Feature value", "Feature group"],
+        GROUPED,
+    ),
+}
+
+
+@pytest.mark.parametrize("kind", SECOND)
+def test_the_fuller_version_comes_second(project, kind):
+    _m, client, figs, _s = project
+    top, header, rows = SECOND[kind]
+    out = ask(client, figs, header, rows)
+    assert codes(out) == [top, kind]
+    done = commit(client, out["session"], out["items"][1]["id"]).get_json()
+    assert done["data_check"] == "verified", done
+
+
+@pytest.mark.parametrize(
+    "drop", [("Wavelength (nm)", "Absorbance (a.u.)"), ("Tauc fit",), ("Band gap (eV)",)]
+)
+def test_tauc_draws_only_what_the_table_gives(project, drop):
+    _m, client, figs, _s = project
+    keep = [i for i, c in enumerate(TAUC) if c not in drop]
+    rows = [r for r in ([row[i] for i in keep] for row in tauc()) if any(v != "" for v in r)]
+    out = ask(client, figs, [TAUC[i] for i in keep], rows)
+    assert codes(out) == ["tauc"]
+    done = commit(client, out["session"], out["items"][0]["id"]).get_json()
+    assert done["data_check"] == "verified", done
+
+
 def test_every_special_figure_is_covered():
-    assert set(CASES) | {"pie"} == set(S.SPECIALS)
+    assert set(CASES) | {"pie"} | set(SECOND) == set(S.SPECIALS)
 
 
 def test_pie_is_offered_last_and_only_for_a_whole(project):
@@ -120,6 +195,20 @@ def test_pie_is_offered_last_and_only_for_a_whole(project):
         ("sankey", ["Source", "Target", "Value"], [*FLOW, ("a", "m", 2)]),  # 同一条流写了两遍
         ("sankey", ["Source", "Target", "Value"], [("a", "m", -3), *FLOW[1:]]),
         ("network", ["Source", "Target", "Weight"], [("a", "a", 1.0), *EDGES]),  # 自己连自己
+        ("tauc", [*TAUC[:3], "Signal", "Fit", TAUC[5]], tauc()),  # 没有一列叫 Tauc
+        ("tauc", [*TAUC[:5], "Notes"], tauc()),  # 多出一列说不清的
+        (
+            "tauc",
+            TAUC,
+            [(*r[:3], "" if i == 3 else r[3], *r[4:]) for i, r in enumerate(tauc())],
+        ),  # 能量有、Tauc 值缺
+        (
+            "tauc",
+            TAUC,
+            [(*r[:5], 3.0 + i % 2 if i < 4 else "") for i, r in enumerate(tauc())],
+        ),  # 带隙写了两个数
+        ("ridges_3d", ["Score", "Visit", "Density"], ridges()),  # 没有位置
+        ("shap_dashboard", ["Feature", "Value", "Feature value"], swarm()),
         ("curves_3d", ["Zreal", "Offset", "Zimag", "Series"], arcs()),
     ],
 )
@@ -228,3 +317,36 @@ def test_stack_only_shifts():
         raw = [v for _t, c, v in rows if c == name]
         moved = {round(y - v, 6) for (_x, y), v in zip(shape["xy"], raw)}
         assert len(moved) == 1
+
+
+def test_shap_dashboard_shares_add_up_and_follow_importance():
+    header = ["Feature", "SHAP value", "Feature value", "Feature group"]
+    rows = [[str(v) for v in r] for r in GROUPED]
+    d = S.shap_shapes(header, rows, tuple(header))
+    mean = {
+        f: sum(abs(float(r[1])) for r in rows if r[0] == f) / sum(r[0] == f for r in rows)
+        for f in ("age", "dose", "bmi")
+    }
+    assert d["names"] == sorted(mean, key=lambda f: -mean[f])
+    bars = {s["name"]: s["xy"][1][0] for s in d["shapes"] if s["ax"] == 0}
+    assert bars == pytest.approx(mean)
+    share = dict(d["groups"])
+    assert sum(share.values()) == pytest.approx(100)
+    assert share["drug"] == pytest.approx(100 * mean["dose"] / sum(mean.values()))
+
+
+def test_a_feature_in_two_groups_leaves_out_the_dashboard(project):
+    """写了分组却画不成环：不给组合图，不悄悄丢掉分组。"""
+    _m, client, figs, _s = project
+    rows = [(*r[:3], "body" if i % 2 else "drug") for i, r in enumerate(GROUPED)]
+    out = ask(client, figs, ["Feature", "SHAP value", "Feature value", "Feature group"], rows)
+    assert codes(out) == ["beeswarm"]
+
+
+def test_shap_dashboard_without_groups_has_no_ring(project):
+    _m, client, figs, _s = project
+    header, rows = CASES["beeswarm"]
+    out = ask(client, figs, header, rows)
+    assert codes(out) == ["beeswarm", "shap_dashboard"]
+    done = commit(client, out["session"], out["items"][1]["id"]).get_json()
+    assert done["data_check"] == "verified", done

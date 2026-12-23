@@ -788,6 +788,18 @@
         "title": "Curvas 3D",
         "why": "As curvas são dispostas da frente para trás conforme a posição, para facilitar a observação das mudanças."
       },
+      "ridges_3d": {
+        "title": "Cristas em 3D",
+        "why": "Cada curva é a distribuição de uma condição, disposta em profundidade na sua posição real."
+      },
+      "shap_dashboard": {
+        "title": "Painel SHAP",
+        "why": "À esquerda, a contribuição absoluta média de cada variável; à direita, a de cada amostra. Com grupos de variáveis, um anel mostra a participação de cada um."
+      },
+      "tauc": {
+        "title": "Gráfico de Tauc",
+        "why": "Energia do fóton em função do valor de Tauc. A reta de ajuste e o band gap vêm da sua tabela e não são calculados aqui."
+      },
       "peak_fit": {
         "title": "Ajuste de picos",
         "why": "Os pontos são os dados brutos; as linhas mostram o fundo, a envoltória e os picos informados na tabela."

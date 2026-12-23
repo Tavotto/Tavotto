@@ -332,6 +332,105 @@ def curves3_shapes(header, rows, cols):
     return {"shapes": shapes, "names": names}
 
 
+def ridges3_shapes(header, rows, cols):
+    """立体山脊：每个条件一条密度曲线，排在它自己的位置上（`cols` = 横轴、位置、密度、条件、第二列密度、定位点；后两样可以没有）。
+    第二列密度画虚线；定位点是表里给的，落在底面上。"""
+    x, at, y, name_of, y2, focal = cols
+    xs, places, ys, names_of = special_columns(header, rows, (x, at, y, name_of))
+    names = list(dict.fromkeys(names_of))
+    shapes = []
+    for style, c in (("-", y), ("--", y2)):
+        if c is None:
+            continue
+        zs = ys if c == y else special_columns(header, rows, (c,))[0]
+        for k, n in enumerate(names):
+            xyz = [(a, p, z) for a, p, z, m in zip(xs, places, zs, names_of) if m == n]
+            shapes.append(
+                {"k": "line3", "name": n, "panel": c, "color": k, "dash": style, "xy": xyz}
+            )
+    if focal is not None:
+        i = header.index(focal)
+        for r, p, n in zip(rows, places, names_of):
+            if r[i].strip():
+                spot = (parse_cell(r[i])[1], p, 0.0)
+                shapes.append(
+                    {
+                        "k": "line3",
+                        "name": n,
+                        "panel": focal,
+                        "color": names.index(n),
+                        "dash": "",
+                        "xy": [spot],
+                    }
+                )
+    return {"shapes": shapes, "names": names, "at": sorted(set(places))}
+
+
+def ring_piece(a, b, inner, outer):
+    """环上从 `a` 到 `b`（占整圈的比例，正上方起顺时针）的一块。"""
+    turns = [2 * math.pi * (a + (b - a) * i / 60) for i in range(61)]
+    return [(outer * math.sin(t), outer * math.cos(t)) for t in turns] + [
+        (inner * math.sin(t), inner * math.cos(t)) for t in reversed(turns)
+    ]
+
+
+def shap_shapes(header, rows, cols):
+    """SHAP 组合图：左格每个特征的 mean |SHAP|、右格蜂群，两格都按它从大到小排；有分组列时再加一个环：每组占合计的比例。
+    `ax` 是画在第几格。"""
+    feature, value, color, group = cols
+    features, values = special_columns(header, rows, (feature, value))
+    sums = {}
+    for f, v in zip(features, values):
+        n, t = sums.get(f, (0, 0.0))
+        sums[f] = (n + 1, t + abs(v))
+    mean = {f: t / n for f, (n, t) in sums.items()}
+    names = sorted(mean, key=lambda f: -mean[f])
+    rank = {f: k for k, f in enumerate(names)}
+    order = sorted(range(len(rows)), key=lambda i: rank[features[i]])
+    swarm = swarm_shapes(header, [rows[i] for i in order], (feature, value, color))["shapes"]
+    group_of = {}
+    if group is not None:
+        group_of = dict(zip(features, special_columns(header, rows, (group,))[0]))
+    groups = list(dict.fromkeys(group_of[f] for f in names)) if group_of else []
+    shapes = []
+    for k, f in enumerate(names):
+        box = [(0.0, k - 0.36), (mean[f], k - 0.36), (mean[f], k + 0.36), (0.0, k + 0.36)]
+        c = groups.index(group_of[f]) if groups else 0
+        shapes.append({"k": "poly", "ax": 0, "name": f, "color": c, "alpha": 1.0, "xy": box})
+    shapes += [{**sh, "ax": 1} for sh in swarm]
+    total = sum(mean.values()) or 1.0
+    shares, done = [], 0.0
+    for c, g in enumerate(groups):
+        mine = [f for f in names if group_of[f] == g]
+        share = sum(mean[f] for f in mine) / total
+        piece = ring_piece(done, done + share, 0.6, 1.0)
+        shapes.append({"k": "poly", "ax": 2, "name": g, "color": c, "alpha": 1.0, "xy": piece})
+        done += share
+        shares.append((g, 100 * share))
+    return {"shapes": shapes, "names": names, "groups": shares, "top": max(mean.values())}
+
+
+def tauc_shapes(header, rows, cols):
+    """Tauc 图：光子能量对 Tauc 值，表里给了拟合线、带隙就一起画（都不替用户算）；有波长与吸光度时左边再画一格吸收光谱。空着的格子跳过。"""
+    wave, absorb, energy, value, fit, gap = cols
+
+    def cells(c):
+        i = header.index(c)
+        return [parse_cell(r[i])[1] if r[i].strip() else None for r in rows]
+
+    def line(name, a, b, ax):
+        xy = [(p, q) for p, q in zip(cells(a), cells(b)) if p is not None and q is not None]
+        return {"k": "line", "name": name, "color": ax, "ax": ax, "xy": xy}
+
+    shapes = [line(absorb, wave, absorb, 0)] if wave is not None else []
+    last = len(shapes)
+    shapes.append(line(value, energy, value, last))
+    if fit is not None:
+        shapes.append({**line(fit, energy, fit, last), "fit": True})
+    given = [v for v in cells(gap) if v is not None] if gap is not None else []
+    return {"shapes": shapes, "gap": given[0] if given else None}
+
+
 SPECIAL_FUNCTIONS = (
     special_columns,
     bubble_shapes,
@@ -345,6 +444,10 @@ SPECIAL_FUNCTIONS = (
     network_shapes,
     pie_shapes,
     curves3_shapes,
+    ridges3_shapes,
+    ring_piece,
+    shap_shapes,
+    tauc_shapes,
 )
 
 
@@ -382,6 +485,17 @@ _EDGE_ROLES = (_PANEL, _SIGN, _SOURCE_GROUP, _TARGET_GROUP)
 #: 「画在哪个位置」的列：三维曲线只有这样的名字才给
 _POSITION = re.compile(r"position|condition|depth|distance|位置|深度|距离", re.I)
 
+_FEATURE_GROUP = _named(
+    r"feature[\s_]*(?:group|categor(?:y|ies)|type)s?|group|category|特征(?:分组|类别|类型)|分组|类别"
+)
+_FOCAL = _named(r"foc(?:al|us)(?:[\s_]*(?:x|point|position))?|定位点|焦点")
+_WAVE = _named(r"wavelength|wave[\s_]*length|λ|波长")
+_ABSORB = _named(r"absorbance|absorption|abs\.?|吸光度|吸收(?:值|强度)?")
+_PHOTON = _named(r"photon[\s_]*energy|energy|h[νv]|光子能量|能量")
+_TAUC = re.compile(r"tauc|[(（]\s*[αa]\s*h\s*[νv]\s*[)）]", re.I)
+_FIT = re.compile(r"fit|linear|tangent|拟合|切线", re.I)
+_GAP = _named(r"(?:optical[\s_]*)?band[\s_]*gap|e[\s_]?g|(?:光学)?带隙|禁带宽度")
+
 SPECIALS = (
     "bubble",
     "event_raster",
@@ -393,6 +507,9 @@ SPECIALS = (
     "network",
     "pie",
     "curves_3d",
+    "ridges_3d",
+    "shap_dashboard",
+    "tauc",
 )
 #: 只作备选、排在最后的：同一张表有更好比较的画法
 ALTERNATIVE_ONLY = frozenset({"pie"})
@@ -466,8 +583,18 @@ def readings(s: adf.DataSummary | None) -> list[tuple[str, tuple]]:
         value = one(_FEATURE_VALUE, num)
         dropped = any(_FEATURE_VALUE.match(c.strip()) and c != value for c in s.columns)
         if 2 <= len(set(names)) <= 30 and n >= 5 * len(set(names)) and n <= 6000 and not dropped:
-            return [("beeswarm", (feature, shap, value))]
+            out.append(("beeswarm", (feature, shap, value)))
+            told = [c for c in s.columns if c != feature and _FEATURE_GROUP.match(c.strip())]
+            g = one(_FEATURE_GROUP, [c for c in text if c != feature])
+            good = g and 2 <= len(set(col(g))) <= 5 and _fixed(col(g), names)
+            if any(col(shap)) and (not told or told == [g] and good):  # 写了分组却用不上：不给
+                out.append(("shap_dashboard", (feature, shap, value, g)))
         return out
+
+    # Tauc 图：能量、Tauc 值（、拟合、带隙）与波长、吸光度常是两段不一样长的列，允许空格子，但成对的两列要空在一起
+    tauc = _tauc_columns(s)
+    if tauc:
+        return [("tauc", tauc)]
 
     # 事件栅格：除了时间没有别的数值列，而且多数试次里不止一个事件
     at = one(_TIME, [c for c in s.columns if kind[c] == "numeric"])
@@ -500,6 +627,20 @@ def readings(s: adf.DataSummary | None) -> list[tuple[str, tuple]]:
             (x,) = (c for c in num if c != dense[0])
             if _rises(col(x), names) and min(col(dense[0])) >= 0:
                 out.append(("ridgeline", (x, text[0], dense[0])))
+        elif 1 <= len(dense) <= 2 and 3 <= len(levels) <= 12:  # 有位置列（、第二列密度、定位点）
+            fixed = [c for c in num if c not in dense and _fixed(col(c), names)]
+            xs = [c for c in num if c not in dense and c not in fixed]
+            extra = [c for c in s.columns if c not in (text[0], *xs, *fixed, *dense)]
+            focal = one(_FOCAL, extra)
+            if (
+                len(xs) == len(fixed) == 1
+                and _rises(col(xs[0]), names)
+                and len(set(col(fixed[0]))) == len(levels)
+                and min(v for c in dense for v in col(c)) >= 0
+                and (not extra or extra == [focal] and _numbers_in(s, focal))
+            ):
+                second = dense[1] if len(dense) == 2 else None
+                out.append(("ridges_3d", (xs[0], fixed[0], dense[0], text[0], second, focal)))
         elif len(num) == 3 and len(s.columns) == 4 and 2 <= len(levels) <= 8:
             fixed = [c for c in num if _POSITION.search(c) and _fixed(col(c), names)]
             if len(fixed) == 1 and n >= 10 * len(levels):
@@ -562,6 +703,60 @@ def _is_whole(name: str, vals: list[float]) -> bool:
     return abs(total - 100) <= 0.5 or abs(total - 1) <= 0.005
 
 
+def _numbers_in(s, c) -> dict[int, float] | None:
+    """这一列非空的格子：行号 → 数；有一格不是数、或一格都没有 = None。"""
+    i = s.columns.index(c)
+    cells = {k: parse_cell(r[i]) for k, r in enumerate(s.rows) if r[i].strip()}
+    if not cells or any(kind != "numeric" for kind, _v in cells.values()):
+        return None
+    return {k: v for k, (_kind, v) in cells.items()}
+
+
+def _tauc_columns(s) -> tuple | None:
+    """→ `(波长, 吸光度, 光子能量, Tauc 值, 拟合, 带隙)`；没有的是 None，认不准整个是 None。"""
+    roles: dict[str, str] = {}
+    for c in s.columns:
+        name = c.strip()
+        role = (
+            ("fit" if _FIT.search(name) else "value")
+            if _TAUC.search(name)
+            else next(
+                (
+                    k
+                    for k, p in (
+                        ("gap", _GAP),
+                        ("wave", _WAVE),
+                        ("absorb", _ABSORB),
+                        ("energy", _PHOTON),
+                    )
+                    if p.match(name)
+                ),
+                None,
+            )
+        )
+        if role is None or role in roles:  # 多出来的列、同一个角色两列：没法交代
+            return None
+        roles[role] = c
+    if "energy" not in roles or "value" not in roles or ("wave" in roles) != ("absorb" in roles):
+        return None
+    cells = {k: _numbers_in(s, c) for k, c in roles.items()}
+    if any(v is None for v in cells.values()):
+        return None
+    pairs = [("energy", "value")] + ([("wave", "absorb")] if "wave" in roles else [])
+    for a, b in pairs:
+        along = list(cells[a].values())
+        steps = {p < q for p, q in zip(along, along[1:])}
+        if set(cells[a]) != set(cells[b]) or len(along) < 5 or len(steps) != 1:
+            return None
+        if len(set(along)) != len(along):
+            return None
+    if "fit" in roles and (len(cells["fit"]) < 2 or not set(cells["fit"]) <= set(cells["energy"])):
+        return None
+    if "gap" in roles and len(set(cells["gap"].values())) != 1:
+        return None
+    return tuple(roles.get(k) for k in ("wave", "absorb", "energy", "value", "fit", "gap"))
+
+
 def _rises(xs, names) -> bool:
     """每个名字各自的那几行里，横轴一路变大。"""
     last: dict = {}
@@ -595,6 +790,9 @@ _TITLES = {
     "network": "环形网络图",
     "pie": "饼图",
     "curves_3d": "三维曲线图",
+    "ridges_3d": "立体山脊图",
+    "shap_dashboard": "SHAP 组合图",
+    "tauc": "Tauc 图",
 }
 _CALLS = {
     "bubble": "bubble_shapes(header, rows, COLS)",
@@ -607,11 +805,15 @@ _CALLS = {
     "network": "network_shapes(header, rows, COLS)",
     "pie": "pie_shapes(header, rows, COLS)",
     "curves_3d": "curves3_shapes(header, rows, COLS)",
+    "ridges_3d": "ridges3_shapes(header, rows, COLS)",
+    "shap_dashboard": "shap_shapes(header, rows, COLS)",
+    "tauc": "tauc_shapes(header, rows, COLS)",
 }
 _NEEDS = {
     "event_raster": "LineCollection",
     "sankey": "PolyCollection",
     "pie": "PolyCollection",
+    "shap_dashboard": "PolyCollection",
 }
 
 
@@ -626,8 +828,9 @@ def expected(values, recipe) -> list[dict]:
     from . import ai_data_template as tpl  # noqa: PLC0415 - 模板也引用本模块
 
     out = []
+    seen: dict[str, int] = {}
     found = shapes_of(recipe.special, values.columns, values.rows, recipe.special_cols)["shapes"]
-    for j, sh in enumerate(found):
+    for sh in found:
         xy = list(sh["xy"])
         if sh["k"] == "poly":  # PolyCollection 的路径会把第一个顶点补在末尾
             xy.append(xy[0])
@@ -638,8 +841,12 @@ def expected(values, recipe) -> list[dict]:
             label, part, flat, (len(xy), len(xy[0]) if xy else 2)
         )  # 整组都没有事件 = 0 段
         prefix = {"poly": "fill", "segs": "linecoll"}.get(sh["k"])
-        if prefix:  # 填充与线组在清单里没有 label：按画的先后认（这几种图的坐标区里只有这一类集合）
-            entry["gid"] = f"axes_0.{prefix}_{j}"
+        if (
+            prefix
+        ):  # 填充与线组在清单里没有 label：按每一格里画的先后认（这几种图的那一格里只有这一类集合）
+            where = f"axes_{sh.get('ax', 0)}.{prefix}"
+            entry["gid"] = f"{where}_{seen.setdefault(where, 0)}"
+            seen[where] += 1
         out.append(entry)
         if sh.get("c"):
             out.append(tpl._entry(label, "array", list(sh["c"]), (len(sh["c"]),)))
@@ -664,7 +871,7 @@ def render(entry, recipe, data_rel, stem, style) -> str:
     main_at = len(L)
     if kind == "radar":
         L += ["    import math", "", "    from matplotlib.ticker import MaxNLocator", ""]
-    if kind == "beeswarm" and cols[2]:
+    if kind in ("beeswarm", "shap_dashboard") and cols[2]:
         L += ["    from matplotlib.colors import LinearSegmentedColormap", ""]
     if kind in _NEEDS:
         L += [f"    from matplotlib.collections import {_NEEDS[kind]}", ""]
@@ -674,6 +881,11 @@ def render(entry, recipe, data_rel, stem, style) -> str:
     size = tpl._figsize(style, "1")
     label = f"make_label({kind!r}, s['name'], s.get('panel', ''))"
     each = ["    for s in d['shapes']:", "        color = PALETTE[s['color'] % len(PALETTE)]"]
+    low_high = [
+        "    low_high = LinearSegmentedColormap.from_list(  # 两端在白底上都看得清，色觉障碍也分得开",
+        "        'low_high', [PALETTE[0], '#8C7A8C', PALETTE[1]]",
+        "    )",
+    ]
     one = [f"    fig, ax = plt.subplots(figsize={size})"]
     if kind == "bubble":
         L += [
@@ -725,9 +937,7 @@ def render(entry, recipe, data_rel, stem, style) -> str:
             f"    ax.axvline(0, color='0.5', linewidth={lw[0]!r}, zorder=0, label='_zero')",
             *(
                 [
-                    "    low_high = LinearSegmentedColormap.from_list(  # 两端在白底上都看得清，色觉障碍也分得开",
-                    "        'low_high', [PALETTE[0], '#8C7A8C', PALETTE[1]]",
-                    "    )",
+                    *low_high,
                 ]
                 if cols[2]
                 else []
@@ -872,6 +1082,133 @@ def render(entry, recipe, data_rel, stem, style) -> str:
             "    ax.set(xlim=(-1.6, 1.6), ylim=(-1.25, 1.25), aspect='equal')",
             "    ax.axis('off')",
         ]
+    elif kind == "tauc":
+        eg = re.search(r"\(([^()]+)\)\s*$", axis(cols[5])) if cols[5] else None
+        two = cols[0] is not None
+        mid = lw[min(1, len(lw) - 1)]
+        L += [
+            f"    w, h = {tpl._figsize(style, '2' if two else '1')}",
+            f"    fig, axes = plt.subplots(1, {2 if two else 1}, figsize=(w, {'0.42 * w' if two else 'h'}), squeeze=False)",
+            "    axes = axes[0]",
+            *each,
+            "        if s.get('fit'):  # 表里给的拟合线",
+            f"            axes[s['ax']].plot(*zip(*s['xy']), color='black', linestyle='--', linewidth={mid!r}, zorder=3, label={label})",
+            "        else:",
+            f"            axes[s['ax']].plot(*zip(*s['xy']), color=color, linewidth={mid!r}, marker='o', markersize=3, label={label})",
+        ]
+        if two:
+            L += [
+                f"    axes[0].set_xlabel({axis(cols[0])!r})",
+                f"    axes[0].set_ylabel({axis(cols[1])!r})",
+            ]
+        L += [
+            f"    axes[-1].set_xlabel({axis(cols[2])!r})",
+            f"    axes[-1].set_ylabel({axis(cols[3])!r})",
+        ]
+        L.append(
+            f"    axes[-1].axhline(0, color='0.6', linewidth={lw[0]!r}, zorder=0, label='_zero')"
+        )
+        if cols[5]:
+            unit = f" {eg[1]}" if eg else ""
+            L += [
+                f"    axes[-1].text(0.05, 0.93, f\"$E_\\\\mathrm{{{{g}}}}$ = {{d['gap']:g}}\" + {unit!r}, transform=axes[-1].transAxes, va='top')",
+            ]
+    elif kind == "shap_dashboard":
+        ring = cols[3] is not None
+        pick = "s['color']" if ring else "0"
+        L += [
+            f"    w, h = {tpl._figsize(style, '2')}",
+            "    GROUPS = ['#009E73', '#CC79A7', '#8B6F47', '#7A7A7A', '#B7C63F']  # 避开特征取值低与高的蓝、橙",
+            "    n = len(d['names'])",
+            f"    fig, axes = plt.subplots(1, {3 if ring else 2}, figsize=(w, max(0.36 * w, 0.6 + 0.22 * n)),",
+            f"                             width_ratios={[1, 1.6, 0.9] if ring else [1, 1.7]!r})",
+            *(low_high if cols[2] else []),
+            f"    axes[1].axvline(0, color='0.5', linewidth={lw[0]!r}, zorder=0, label='_zero')",
+            "    for s in d['shapes']:",
+            "        ax = axes[s['ax']]",
+            f"        color = GROUPS[{pick}]",
+            "        if s['k'] == 'poly':",
+            "            ax.add_collection(PolyCollection([s['xy']], facecolors=[color], alpha=s['alpha'],",
+            f"                                             edgecolors='white', linewidths={lw[0]!r}, label={label}))",
+            "        else:",
+            *(
+                [
+                    "            art = ax.scatter(*zip(*s['xy']), c=s['c'], cmap=low_high, vmin=0, vmax=1, s=4, linewidths=0,",
+                    f"                             label={label})",
+                ]
+                if cols[2]
+                else [
+                    f"            ax.scatter(*zip(*s['xy']), color=PALETTE[0], s=4, linewidths=0, label={label})"
+                ]
+            ),
+            "    for ax in axes[:2]:",
+            "        ax.set_yticks(range(n))",
+            "        ax.set_ylim(n - 0.4, -0.6)  # 最重要的特征在最上面",
+            "        ax.tick_params(axis='y', length=0)",
+            f"        ax.grid(axis='y', color='0.92', linewidth={lw[0]!r})  # 两格对着看的行线",
+            "        ax.set_axisbelow(True)",
+            "    axes[0].set_yticklabels(d['names'])",
+            "    axes[1].set_yticklabels([])",
+            "    axes[0].set_xlim(0, 1.1 * d['top'])",
+            f"    axes[0].set_xlabel({('Mean |' + axis(cols[1]) + '|')!r})",
+            f"    axes[1].set_xlabel({axis(cols[1])!r})",
+        ]
+        if ring:
+            L += [
+                "    axes[2].set(xlim=(-1.05, 1.05), ylim=(-1.05, 1.05), aspect='equal')",
+                "    axes[2].axis('off')",
+                "    axes[2].legend(handles=[  # 每组占全部特征 mean |SHAP| 合计的比例",
+                "        Patch(facecolor=GROUPS[i], label=f'{g} {share:.1f}%') for i, (g, share) in enumerate(d['groups'])",
+                "    ], loc='upper center', bbox_to_anchor=(0.5, 0.0))",
+            ]
+        if cols[2]:
+            L += [
+                "    bar = fig.colorbar(art, ax=axes[1], ticks=[0, 1], aspect=30, pad=0.03)",
+                "    bar.ax.set_yticklabels(['Low', 'High'])  # 每个特征各自从最小到最大",
+                f"    bar.set_label({axis(cols[2])!r}, labelpad=-14)",
+            ]
+    elif kind == "ridges_3d":
+        height = axis(cols[2])
+        if cols[4] is not None:  # 两列密度共用竖轴：单位相同才写
+            units = {
+                (re.findall(r"\(([^()]+)\)\s*$", axis(c)) or [""])[0] for c in (cols[2], cols[4])
+            }
+            word = "Density" if height.isascii() else "密度"
+            height = f"{word} ({units.pop()})" if len(units) == 1 and "" not in units else word
+        mid = lw[min(1, len(lw) - 1)]
+        L += [
+            f"    w, h = {size}",
+            "    fig, ax = plt.subplots(figsize=(1.35 * w, 1.15 * w), subplot_kw={'projection': '3d'})",
+            *each,
+            "        if s['dash']:",
+            f"            ax.plot(*zip(*s['xy']), color=color, linestyle=s['dash'], linewidth={mid!r}, label={label})",
+            "        else:  # 表里给的定位点，落在底面上",
+            f"            ax.plot(*zip(*s['xy']), color=color, linestyle='', marker='o', markersize=4, label={label})",
+            f"    ax.set_xlabel({axis(cols[0])!r})",
+            f"    ax.set_ylabel({axis(cols[1])!r})",
+            f"    ax.set_zlabel({height!r})",
+            "    if len(d['at']) <= 6:",
+            "        ax.set_yticks(d['at'])  # 只标有曲线的位置",
+            "    ax.set_zlim(bottom=0)",
+            "    ax.locator_params(axis='x', nbins=5)",
+            "    ax.view_init(elev=24, azim=-60)",
+            "    ax.set_box_aspect((1, 1.35, 0.85), zoom=0.82)",
+            "    handles = [plt.Line2D([], [], color=PALETTE[i % len(PALETTE)], label=n) for i, n in enumerate(d['names'])]",
+        ]
+        if cols[4] is not None:
+            L += [
+                "    handles += [",
+                f"        plt.Line2D([], [], color='0.3', linestyle='-', label={axis(cols[2])!r}),",
+                f"        plt.Line2D([], [], color='0.3', linestyle='--', label={axis(cols[4])!r}),",
+                "    ]",
+            ]
+        if cols[5] is not None:
+            L.append(
+                f"    handles.append(plt.Line2D([], [], color='0.3', linestyle='', marker='o', markersize=4, label={axis(cols[5])!r}))"
+            )
+        L.append(
+            "    ax.legend(handles=handles, loc='upper center', bbox_to_anchor=(0.5, 1.08), ncols=2)"
+        )
     else:  # curves_3d
         L += [
             f"    w, h = {size}",

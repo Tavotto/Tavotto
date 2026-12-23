@@ -141,8 +141,10 @@ def test_decision_curves_share_one_panel_and_keep_every_point(project):
 
 def test_naming_a_side_column_still_draws_it(project):
     _m, client, figs, _s = project
-    rows = [(300 + 5 * i, 1 - i / 40, 4 - i / 20, i**1.5) for i in range(30)]
-    table(figs, ["Wavelength (nm)", "Absorbance", "Photon energy (eV)", "Tauc value"], rows)
+    # 两列 Tauc 值：Tauc 图（`ai_data_special`）认不准，照旧只画对着波长的那一列
+    rows = [(300 + 5 * i, 1 - i / 40, 4 - i / 20, i**1.5, i**1.4) for i in range(30)]
+    header = ["Wavelength (nm)", "Absorbance", "Photon energy (eV)", "Tauc value", "Tauc value 2"]
+    table(figs, header, rows)
     assert drawn(client, figs)[1] == ["Absorbance"]
     out = propose(
         client,
@@ -152,6 +154,23 @@ def test_naming_a_side_column_still_draws_it(project):
         answers={"x": "Photon energy (eV)", "y": "Tauc value"},
     ).get_json()
     assert out["roles"]["y"] == ["Tauc value"]
+
+
+def test_picking_absorbance_leaves_the_tauc_figure(project):
+    """认得出的表首选 Tauc 图（ADR 0178 修订 2026-12-23）；右栏改选波长与吸光度就回到常规画法。"""
+    _m, client, figs, _s = project
+    rows = [(300 + 5 * i, 1 - i / 40, 4 - i / 20, i**1.5) for i in range(30)]
+    table(figs, ["Wavelength (nm)", "Absorbance", "Photon energy (eV)", "Tauc value"], rows)
+    assert drawn(client, figs)[0] == ["tauc"]
+    out = propose(
+        client,
+        table="t.csv",
+        render="lazy",
+        understand=False,
+        answers={"x": "Wavelength (nm)", "y": "Absorbance"},
+    ).get_json()
+    assert out["roles"]["y"] == ["Absorbance"]
+    assert "tauc" not in [i["title_code"] for i in out["items"]]
 
 
 @pytest.mark.parametrize(

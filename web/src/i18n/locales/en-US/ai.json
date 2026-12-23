@@ -790,6 +790,18 @@
         "title": "3D curves",
         "why": "Curves are placed front to back by position, so changes along it are easy to see."
       },
+      "ridges_3d": {
+        "title": "3D ridgeline",
+        "why": "Each curve is the distribution for one condition, placed front to back at its actual position."
+      },
+      "shap_dashboard": {
+        "title": "SHAP dashboard",
+        "why": "Left: the mean absolute contribution of each feature. Right: the contribution of each sample. With feature groups, a ring shows each group’s share."
+      },
+      "tauc": {
+        "title": "Tauc plot",
+        "why": "Photon energy against the Tauc value. The fit line and band gap come from your table and are not calculated here."
+      },
       "peak_fit": {
         "title": "Peak fitting",
         "why": "Dots are the raw data; lines are the background, envelope and individual peaks given in your table."
