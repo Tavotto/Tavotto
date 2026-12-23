@@ -310,6 +310,6 @@ def test_unclosed_markup_repeated_many_times_stays_fast(repeated):
     body = repeated * 40_000
     svg = f"<svg viewBox='0 0 10 10' {body}></svg>" if "width" in repeated else None
     svg = svg or f"<svg viewBox='0 0 10 10'>{body}</svg>"
-    start = time.perf_counter()
+    start = time.process_time()  # CPU 时间：合并组的调度停顿不算进来（L-090）
     svgdraw.tidy(svg, None)
-    assert time.perf_counter() - start < 2.0
+    assert time.process_time() - start < 2.0
