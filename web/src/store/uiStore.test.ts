@@ -179,6 +179,23 @@ describe('选中对象时回到属性页', () => {
     expect(store.getState().rightTab).toBe('properties')
     expect(store.getState().rightOpen).toBe(true)
   })
+  it('输入框里有没发出的草稿：选中对象留在助手页；清空后照旧；停在别的页不受影响', async () => {
+    await freshStore()
+    const store = (await import('./uiStore')).useUiStore
+    store.getState().setRightTab('assistant')
+    store.getState().setAssistantDraft(true)
+    store.getState().autoShowProperties()
+    expect(store.getState().rightTab).toBe('assistant')
+    store.getState().autoShowProperties({ holdAssets: true })
+    expect(store.getState().rightTab).toBe('assistant')
+    store.getState().setAssistantDraft(false)
+    store.getState().autoShowProperties()
+    expect(store.getState().rightTab).toBe('properties')
+    store.getState().setRightTab('canvas')
+    store.getState().setAssistantDraft(true)
+    store.getState().autoShowProperties()
+    expect(store.getState().rightTab).toBe('properties')
+  })
   it('从助手对话里新建图（holdAssistant）：窗口内选中不切走；窗口结束 / 不在助手页照旧', async () => {
     await freshStore()
     const store = (await import('./uiStore')).useUiStore

@@ -17,6 +17,7 @@ import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 
 import { CanvasTabs } from '@/components/CanvasTabs'
+import { useDataFigureStore } from '@/store/dataFigureStore'
 import { TooltipProvider } from '@/components/ui/Tooltip'
 import { tabClass } from '@/components/ui/tabClass'
 import { useDocumentStore } from '@/store/documentStore'
@@ -72,6 +73,17 @@ afterEach(() => {
 })
 
 describe('画布标签条', () => {
+  it('数据草稿标签的长文件名走中间省略（保住扩展名）', () => {
+    useDataFigureStore.setState({ draftOpen: true, draftActive: true, group: null, selected: { path: 'data/patch_clamp_recording_2026_batch_07.csv', sheet: null } })
+    try {
+      mount()
+      const tab = host.querySelector('[data-draft-tab]')!
+      expect(tab.querySelector('[data-middle-ellipsis="name"]')!.textContent).toBe('patch_clamp_recording_2026_batch_07.csv')
+    } finally {
+      useDataFigureStore.setState({ draftOpen: false, draftActive: false, selected: null })
+    }
+  })
+
   it('选中态与右栏页签同一副语法：`tabClass` 的 600 + ink', () => {
     mount()
     const [first, second] = tabs()

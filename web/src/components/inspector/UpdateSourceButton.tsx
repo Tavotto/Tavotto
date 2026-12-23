@@ -29,7 +29,7 @@ import { SendReportButton } from '../SendReportButton'
 import { Dialog } from '../ui/Dialog'
 import { CopyButton } from '../settings/CopyButton'
 import { Tab, TabList, TabPanel } from '../ui/Tabs'
-import { Toggle } from '../ui/Toggle'
+import { Checkbox } from '../ui/Checkbox'
 import { MenuItem } from '../ui/Menu'
 import { captureMoment, markMoment, momentWithDoc } from '@/lib/timelineCheckpoint'
 import { fileIdsWithRecords, useWriteBackRecords, WriteBackRecordsPage } from './WriteBackRecords'
@@ -524,10 +524,10 @@ result ? (
               className="flex items-center gap-2 text-xs text-ink-2"
               title={wb('annotationsTitle')}
             >
-              <Toggle
+              <Checkbox
                 aria-label={wb('withAnnotations', { count: annCount })}
                 checked={withAnnotations}
-                onChange={setWithAnnotations}
+                onChange={(e) => setWithAnnotations(e.target.checked)}
               />
               {wb('withAnnotations', { count: annCount })}
             </label>

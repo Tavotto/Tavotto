@@ -189,9 +189,12 @@ export function isNativePanelIssue(
 ): boolean {
   if (fixRoute(issue, doc) !== 'engine') return false
   const panel = doc.objects.find((o) => o.id === issue.objectRef.objectId)
-  if (panel?.type !== 'panel') return false
-  return assets[panel.fileId]?.profile === 'native'
+  return panel?.type === 'panel' && isNativePanel(panel, assets)
 }
+
+/** 这张图是不是 native 图（用户自己的进程，后端事务不碰它） */
+export const isNativePanel = (panel: PanelObject, assets = useRuntimeAssetStore.getState().byId): boolean =>
+  assets[panel.fileId]?.profile === 'native'
 
 /** 后端对 native 图的拒绝码（与 `app.api_engine_specfix` 同一个串） */
 export const SPECFIX_NATIVE_UNSUPPORTED = 'specfix_native_unsupported'

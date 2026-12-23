@@ -6,7 +6,7 @@
 <!-- agents-route
 sheet: codex-plugin/AGENTS.md
 order: 57
-改到: `tavotto_versions`
+改到: `tavotto_(versions|project_journal)`
 主题: 版本时间线 → versions-for-hosts.md
 必守要点: 恢复两步确认
 -->
@@ -34,3 +34,18 @@ order: 57
 - **绑定会话**：恢复成功后清掉该排版上绑定会话记的「上次写了哪几条」（与 `layout_undo` 同一处理），下次读到的变化只当桌面改动。
 - **不在绘图会话账本里**：恢复不进会话「回退」；撤销走 `undo_token`。
 - **失败里的 `next`**：`nextstep` 登记；每个码在 `bridge.py` 里字面出现（`tests/test_mcp_error_next.py` 的 AST 守卫只认字面码）。
+
+## 项目目标期刊（`tavotto_project_journal`，ADR 0248 第 6 期）
+
+> 2026-12-22 新增，与上面同属「宿主改排版文件」一类（同一条写入与撤销），故收在本篇：`codex-plugin/AGENTS.md` 的字节上限放不下单独一行。
+> 看护用例：`tests/test_mcp_project_journal.py`（真 MCP 入口）、`tests/test_projectjournal.py`（引擎侧与同源向量）、`web/src/store/projectJournal.golden.test.ts`（桌面同一份向量）。
+
+- **形状**：一个工具 `tavotto_project_journal`，`mode = status | set`。要 `project_path`（过 `check_scope`）+ `layout`，`canvas_id` 缺省当前画布（期刊绑定按画布存）。
+  引擎没有 `projectjournal`、期刊库总开关关着或排版读写能力不全时工具不出现，调用回 `project_journal_unavailable`。工具名**不进** `usage.TOOLS`；`NORMAL_TOOLS` 要有它。
+- **`journal_id`** 与别的期刊工具同一解析器（`resolve_journal_id`，列进 `JOURNAL_RESOLVE_TOOLS`）；远程目录的刊经 `journalremote.agent_resolve` 下载（额度 / 离线的码同别处）。
+- **`set` 与桌面「选期刊」严格同源**：`engine/projectjournal.pick_journal` ↔ `lib/journalPick.pickJournal`，`apply_pick` ↔ `store/actions.selectJournal` / `commitJournalPick`
+  （中性底 + 覆盖 + `journalRef` + 出处 + 快照 + `journalPrev`，页宽跟最近一栏、高度不动）。向量 `tests/golden/project_journal_pick_vectors.json` 两侧各自对拍，改一侧必改另一侧。
+- **只绑 v1，不叠 v2 事实**：等同桌面取不到 v2 时的路径；桌面打开项目时由 `useJournalV2Sync` 叠上。回包文字说明这一点。
+- **已经按这本刊 = 不写**（`written: false`）：避免盖掉桌面叠过的 v2 事实与用户改过的页宽。
+- **写入与撤销**：`layoutannotate.write_canvas`（同一把文档锁、撤销副本），回 `undo`（`tavotto_layout_annotate_undo`）；可带 `status` 回的 `base_revision`，排版变了回 `layout_changed`。写成功后清绑定会话记的「上次写了哪几条」。
+- **不改图**：字号 / 线宽 / 字体一个不动。桌面「按期刊调整样式」（样式库 + 画布样式绑定）这里**还没有**；单图改到合规用 `tavotto_make_journal_ready` / `tavotto_fix_to_journal`。

@@ -194,7 +194,7 @@ def test_menu_and_ui_agree_on_shared_actions(locale: str, table: str):
 # 启动画面 / 失败页
 # --------------------------------------------------------------------------- #
 
-SHELL_PAGES = ["splash.html", "error.html", "connect.html"]
+SHELL_PAGES = ["splash.html", "error.html", "connect.html", "page-failed.html"]
 
 
 @pytest.mark.parametrize("page", SHELL_PAGES)
@@ -317,7 +317,7 @@ def test_backend_normalize_agrees_with_the_vectors():
 
 
 def test_shell_pages_share_one_pick():
-    """三张壳页面的 pick() 逐字相同：改一张忘了另外两张，就是「启动画面英文、失败页中文」。"""
+    """四张壳页面的 pick() 逐字相同：改一张忘了另外几张，就是「启动画面英文、失败页中文」。"""
     sources = {page: _pick_source(page) for page in SHELL_PAGES}
     first = sources[SHELL_PAGES[0]]
     for page, src in sources.items():
@@ -499,7 +499,7 @@ def test_ui_sources_never_handwrite_the_repo_url():
 # `shell/connect.html`。产品名由 build.rs 从 `brand.ts` 的 `PRODUCT_NAME` 注入
 # （`env!("TAVOTTO_PRODUCT_NAME")`），命令名 / PyPI 包名从 `engine/brand.py` 的
 # `DIST_NAME` 注入、经 `connect_page_url` 带给页面（Rust 单测钉 URL）。
-# **已知盲区**：`splash.html` / `error.html`、`main.rs` 的窗口标题与关于面板、
+# **已知盲区**：`splash.html` / `error.html` / `page-failed.html`、`main.rs` 的窗口标题与关于面板、
 # `sidecar.rs` 的打包目录名仍是手写的，这两条不扫它们。
 
 

@@ -470,6 +470,12 @@
       "reason": "TODO(silent): 置灰条件 `!canResend` 成立时，控件身边没有一句「为什么点不了、下一步做什么」；用 Button 的 disabledReason / 菜单项的 reason 补上（若旁边已有常驻小字，把它的 id 挂到 aria-describedby 并删掉本条）。"
     },
     {
+      "file": "components/brush/BrushPanel.tsx",
+      "key": "BrushEditor :: <Button disabled={!on && !cards.length}>",
+      "count": 1,
+      "reason": "样式刷里一张卡片都没有时才置灰：上方列表整片空着、只剩「＋ 名称」可点，用户当场看得见没有可套用的内容。"
+    },
+    {
       "file": "components/changePlan/ChangeList.tsx",
       "key": "GroupRow :: <Checkbox disabled={!checked}>",
       "count": 1,

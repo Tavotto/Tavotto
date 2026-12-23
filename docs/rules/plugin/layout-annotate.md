@@ -35,7 +35,7 @@ order: 135
 - 局部图（方案里的 PNG）走真合成（`layoutannotate.preview`），子图源是这次量时导出的 PDF；画不出来不让方案失败。
 - **引线跟随**（ADR 0208 §六，2026-12-22）：`apply_ops` 结束时与每个 `add` 之前各算一次 `anchorfollow.follow`——目标上的锚点移动了多少，端点就移动多少
   （不按 `offset_mm` 重解，手动挪过的偏移保留）。这一批里点名 `move` / `rotate` / 改几何 / 改路径锚点的对象不碰，避免挪两次。改动记在挪了目标的那一步名下，
-  桌面按步取消时一起取消。目标身份只认 `item.id` / `item.group` / `item.local_id`，不按显示名找。看护 `tests/test_anchor_follow.py`。
+  桌面按步取消时一起取消。目标身份只认 `item.id` / `item.group` / `item.local_id`，不按显示名找。单落点对象按持久锚点的 `attach`（贴锚点的方位点）反推原来指着哪；连接线框按曲线实际范围收（`fit_path_box`）。看护 `tests/test_anchor_follow.py`。
 - **编辑**（`tavotto_layout_edit_plan` / `_apply`）：补丁只点名对象 id（取场景的 `vector_objects`，`select` 筛；
   `anchored_to` 收子图短号，桥不翻译、引擎按 `panels_by_ref` 换成对象 id）。选择条件写错整次拒（`bad_select`），不当成全选。
   方案回包**不带**改后的整张对象表（`objects`），只带动到的；局部图（`vectoredit.preview_edit`）画改后的整张画布、框住改前与改后的位置。

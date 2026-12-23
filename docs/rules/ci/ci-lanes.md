@@ -2,7 +2,7 @@
 
 > 原文出自 `.github/AGENTS.md`「CI 分层（1.0 稳定化，2026-08-21 起）」（2026-09-18 指导文档治理时迁出，正文逐字未改）。
 > 这里是这一主题规则的**唯一全文**；`.github/AGENTS.md` 只留速查行。改规则改这里，并同步那一行。
-> 看护用例（`.github/AGENTS.md` 那一行原「看护」格，2026-10-23 迁入；速查表不再列用例，加用例改这里）：`tests/test_merge_queue_workflows.py`（含 `TestMergeGroupFailFast`）、`tests/test_aggregate_gate.py`（含 `TestMergeGroupFailFastAttribution`、`TestE2eLegsOnPullRequest`）、`tests/test_docs_scope.py`（含 `TestE2eSpecsChanged`）
+> 看护用例（`.github/AGENTS.md` 那一行原「看护」格，2026-10-23 迁入；速查表不再列用例，加用例改这里）：`tests/test_merge_queue_workflows.py`（含 `TestMergeGroupFailFast`）、`tests/test_aggregate_gate.py`（含 `TestMergeGroupFailFastAttribution`、`TestE2eLegsOnPullRequest`）、`tests/test_docs_scope.py`（含 `TestE2eSpecsChanged`）、`tests/test_cancel_wasted_runs.py`（白跑 run 的取消）
 > `.github/AGENTS.md`「必守要点」压缩前原文（2026-10-24，与正文同等有效）：时机分工与覆盖面不变；三个稳定 Gate；`cancel-in-progress` 只对 PR 开；顶层 `TAVOTTO_NO_TELEMETRY=1`；目录里每个监听 `pull_request` 的 workflow 都带 `branches: [main]`（`TestPullRequestBaseFilter`，算出来的集合、不用登记）
 
 <!-- agents-route
@@ -137,6 +137,28 @@ check run，SHA 上不留红。不同 SHA 不同组，新 push 立刻起跑。�
 （旧 SHA 的 gate 15:02 failure，只落在被取代的旧 SHA 上，不影响新 head）。merge_group / push 行为不变（本来就不取消）；`codeql.yml` 未改（默认三种 PR 事件类型，同 SHA
 不会有第二个事件）。看护：`tests/test_merge_queue_workflows.py::TestPullRequestEventTypes::
 test_same_sha_events_queue_and_never_cancel_each_other`、`TestConcurrency`。
+
+**白跑的 run 由独立小 workflow 取消（`cancel-wasted-runs.yml`，2026-12-22，维护者批准）。** 两种纯白跑：
+(A) `gh pr create --label a --label b` 的 opened + labeled 在同一 head SHA 上排队，前一轮跑完再完整跑一遍（12-22 PR 上 81 轮里 14 轮重复）；
+(B) 队列踢掉一个 PR、后面的组被销毁重建，旧组的 run 继续跑到底占住 macOS（当天手动取消 7 组）。
+做法：新增独立 workflow，不改 `ci.yml` 的触发 / DAG / Gate，不是必需检查，job 级 `continue-on-error`，脚本退出码恒为 0。
+能写的权限只有 `actions`，`contents` / `issues` / `pull-requests` 只读；脚本取默认分支（稀疏检出；默认分支上还没有脚本时步骤退出 0、什么都不做——引入它的 PR 就是这样，否则检查自己先红），不跑 PR 的任何内容、不用 `pull_request_target`；fork PR 的 job 条件直接跳过；
+PR 号 / SHA 经环境变量交给脚本，脚本再校验形状。判断是 `scripts/ci/cancel_wasted_runs.py` 里的纯函数，GitHub 调用另放；`--dry-run` 只读。
+* **B 合并组**（`merge_group: checks_requested` + 每半小时定时兜底）：只取消事件为 merge_group、工作流是 CI、未结束、`head_branch` 形如
+  `gh-readonly-queue/…`、创建已超 5 分钟、且 `git/matching-refs` 列表没有它的分支的 run；之后再隔 45 秒、两次单独 `git/ref` 查询都是明确 404 才取消。
+  列不成、列出空、查询 500 / 200、run 在等待期间已结束，一律不取消。
+  run 一次列出近 12 小时的、状态在本地筛：上线当天按 `status=` 分五次查，在流程自带的令牌下四次真跑全部列不全、什么都没取消（个人令牌查同样地址列得全）；读不全时日志写明是哪一页、什么错。
+* **A 同 SHA**（`pull_request: labeled`）：只取消 `status=pending` 且 jobs 总数为 0 的 CI run（排队顶替的那种，从没起过 job、不产生 check run，不会留红；
+  取消前再核一次仍是 pending 且无 job）；已起 job 的绝不碰（取消它会留下 `if: always()` 的 Gate 红，见上一节）。前提全部成立才取消：前一轮（同 PR、同 SHA、id 更小、
+  创建相差 ≤ 5 分钟）仍在跑或已成功；PR 的标签事件历史读全；历史上从未摘过 `full-ci`（unlabeled 的语义不同，整个 PR 都不碰）；
+  `no-release-note` / `feature:removal` 从未出现过（它们改变判定结果；ci.yml 里读标签的位置由测试钉住）；`full-ci` 若出现过，前一轮必须**带着 full-ci 起跑**。
+  **full-ci 怎么判（实证）：** opened 事件的 payload 可能还没带上刚打的标签。PR #3291：run 51013886338（opened）的 `cache seed` 与 backend-platforms / package 全部 skipped、
+  51013890636（labeled）才跑了重型——此时取消后者就漏掉重型检查。所以证据取自前一轮的 job 列表：`cache-seed` 没有 needs、`if` 是「push 或 PR 带 full-ci」，run 一创建就按 payload 求值，
+  带 full-ci 时展开成 `cache seed (<os>, <rust>)`，不带时是名字里还留着 `${{` 的 skipped。只有前者算证据；看不出就不取消。PR #3302：51032690571 带证据、
+  51032727994 排队中 → dry-run 判为可取消。看护：`TestCiYmlAssumptions` 钉 `cache-seed` 的写法。
+* **取舍与剩余**：前一轮不带 full-ci、后一轮带时（#3291 型），白跑的是前一轮的快线，它已经起了 job，取消不了，保留；前一轮失败时后一轮保留（等于重试）；
+  前一轮之后失败、后一轮已被取消则不会自动重试。取消 pending run 是否同样不留 check run，有实证：12-22 手动取消 run 51033774904、51032355082、51025347243（取消时 jobs 总数 0），三个 PR 上都没有多出 CI 的 check run。
+  看护：`tests/test_cancel_wasted_runs.py`。
 
 **合并组快速失败（2026-11-03）。** 事实：2026-10-13 ~ 11-02 的 525 个合入 PR 里 27% 被队列踢过，
 81% 的踢出是合并组检查红；抽样 46 条失败 run，第一个真实红 job 中位 38.6 分钟出现，而
