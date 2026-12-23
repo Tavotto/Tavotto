@@ -177,6 +177,13 @@ def test_asking_after_a_passed_check_still_waits_for_the_reply(root):
     assert [i["role"] for i in items(job, "ai")] == ["question"]
 
 
+def test_a_closing_question_without_the_tool_is_a_question_too(root):
+    job = start(root, Counting([{**END, "text": "Which sheet do you mean?"}]))
+    p = pub(job)
+    assert p["state"] == "asking" and p["question"] is True
+    assert [i["role"] for i in items(job, "ai")] == ["question"]
+
+
 # --------------------------------------------------------------------------- 没做成之后接着说
 def test_after_a_failed_first_round_the_same_session_can_go_on_and_remembers_the_request(root):
     job = start(root, Counting([END]), instruction="FIRST-REQUEST")

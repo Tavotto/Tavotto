@@ -20,6 +20,8 @@ from . import (
     origingroupstyle,
     originlegend,
     originmarks,
+    originmatrix,
+    originscaleaxis,
     origintext,
 )
 from .manifest_fields import AXIS_FRAME_SIDES
@@ -56,6 +58,8 @@ def axis_title_placement(raw, field, anchor, target, *, fixed_y=False):
     _, placement, encoding = field
     width = len(opju.title_offset_slots(raw)) if encoding == "axis_title_offset" else 2
     limit = 1 << (8 * width - 1)
+    if encoding == "scale_title_position":
+        placement = placement.placement
     steps, original, page_size, *fixed_anchor = placement
     if fixed_anchor:
         (anchor,) = fixed_anchor
@@ -618,6 +622,67 @@ def _rewrite_end_label(raw, expression, value):
     return _varbytes(len(encoded)) + encoded
 
 
+def _rewrite_palette(raw, table, facts, props=frozenset({"cmap"})):
+    """Assemble linked range and palette changes in the original settings frame."""
+    if not isinstance(facts, dict):
+        raise OriginFormatError("Missing rendered matrix colour scale")
+    start, end = table.span
+    size, begin = varint(raw, start)
+    packet = raw[begin:end]
+    if len(packet) != size:
+        raise OriginFormatError("Matrix settings extent changed")
+    # The importer has already checked that the extension is a complete,
+    # bounded sparse frame and resolved these offsets on this original object.
+    body = sparse(packet, 0, table.expanded_size)
+    if props.intersection(("vmin", "vmax")):
+        table.set_levels(body, facts.get("levels"))
+    if "scale_ticks" in props:
+        levels, ticks = facts["levels"], facts["ticks"]
+        selected = set(ticks)
+        indices = {i for i, v in enumerate(levels) if v in selected}
+        if [levels[i] for i in sorted(indices)] != ticks:
+            raise OriginFormatError("Native scale ticks must be increasing interval boundaries")
+        table.set_ticks(body, indices)
+    if "cmap" in props:
+        _set_palette_fills(body, table, facts)
+    encoded = _literal_runs(body)
+    return _varbytes(len(encoded)) + encoded
+
+
+def _set_palette_fills(body, table, facts):
+    name, colors = facts.get("name"), facts.get("colors")
+    if (
+        not isinstance(name, str)
+        or not re.fullmatch(r"[a-zA-Z0-9_-]{1,120}", name)
+        or not table.name_span
+        or not isinstance(colors, list)
+        or len(colors) != table.count
+    ):
+        raise OriginFormatError("Unresolved native matrix palette")
+    fills = [facts.get("under"), *colors, facts.get("over")]
+    if "missing_color" in facts:
+        fills.insert(0, facts["missing_color"])
+    for i, color in enumerate(fills, table.count + 1 - len(fills)):
+        if color == "none" and i in (-2, -1, table.count):
+            encoded = originmatrix.EMPTY_FILL
+        else:
+            if not isinstance(color, str) or not re.fullmatch(r"#[a-fA-F0-9]{6}", color):
+                raise OriginFormatError("Unsupported native matrix fill alpha")
+            encoded = bytes.fromhex(color[1:]) + b"\x01"
+        off = table.first + i * 64
+        body[off : off + 4] = encoded
+    lo, hi = table.name_span
+    filename = (name + ".pal").encode("ascii")
+    delta = len(filename) - (hi - lo)
+    if delta:
+        if not table.length_fields:
+            raise OriginFormatError("Unsupported matrix palette container")
+        for pos in table.length_fields:
+            length = struct.unpack_from("<I", body, pos)[0]
+            struct.pack_into("<I", body, pos, length + delta)
+    body[lo:hi] = filename
+
+
 _GRID_FIELDS = {
     "grid_x": (38, "grid_visible"),
     "grid_y": (38, "grid_visible"),
@@ -679,6 +744,12 @@ def _field(gid, prop, fields, scaffold):
     owner = scaffold.get("gid_roles", {}).get(gid)
     if owner:
         field = fields.get((owner, prop))
+        if field is None and prop in ("vmin", "vmax"):
+            # The interval table belongs to the same semantic scale as its
+            # palette. Indexed category lists have no numeric limits.
+            palette = fields.get((owner, "cmap"))
+            if palette and palette[2] == "palette":
+                field = palette
         if scaffold["roles"][owner]["primary_gid"] == gid or (
             field and field[2] in ("signed_bar_fill", "bridge_bar_fill", "category_bar_fill")
         ):
@@ -792,6 +863,46 @@ def _editable_record(raw, changes, span):
             record = memoryview(raw)[slice(*span)]
         record = changes[span] = bytearray(record)
     return record
+
+
+def _framed_packet(raw, changes, span, message):
+    frame = memoryview(changes[span]) if span in changes else memoryview(raw)[slice(*span)]
+    size, start = varint(frame, 0)
+    if len(frame) - start != size:
+        raise OriginFormatError(message)
+    return bytearray(frame[start:])
+
+
+def _write_scale_position(raw, changes, span, placement, value, viewport, styles, pens):
+    """Keep the cached rectangle, live attachment and font-relative thickness together."""
+    header = _editable_record(raw, changes, span)
+    cache = struct.unpack_from("<4h", sparse(header, 0, 11), 3)
+    if value is None:
+        left, top, right, bottom = cache
+        annotation = left, top, right - left, bottom - top
+        percent = None
+    else:
+        size = placement.fontsize
+        if updated := styles.get(placement.settings, {}).get(80):
+            size = origintext.page_points(updated[1], placement.factor)
+        pen = pens.get(placement.settings, (None, {}))[1]
+        annotation, percent = placement.annotation(
+            viewport_bounds(placement.page_size, value), cache, size, pen
+        )
+    bounds, corner, lengths = placement.attachment_values(annotation, viewport)
+    if percent is not None:
+        styles.setdefault(placement.settings, {})[32] = "strip_percent", percent
+    _replace_sparse(header, 3, struct.pack("<4h", *bounds), allow_resize=True, prefix_size=3)
+    _replace_sparse(header, 19, struct.pack("<dd", *corner), allow_resize=True, prefix_size=3)
+    start, end = placement.attachment
+    frame = record_frame(raw, start)
+    if frame is None or frame[1] != end:
+        raise OriginFormatError("Unresolved colour scale attachment frame")
+    packet = bytearray(raw[start:end])
+    # The identified attachment stores both short and full-size words.
+    _replace_sparse(packet, 1, struct.pack("<HH", *lengths), allow_resize=True, prefix_size=0)
+    _replace_sparse(packet, 22, struct.pack("<II", *lengths), allow_resize=True, prefix_size=0)
+    changes[frame] = b"\x80" + _varbytes(len(packet)) + packet
 
 
 def _retain_page_anchor(record, old, new, *, resize):
@@ -1000,6 +1111,7 @@ def plan_records(
             plan=plan,
             hot_axes=hot_axes,
             title_offsets=options.get("title_offsets"),
+            image_palettes=options.get("image_palettes"),
             grouped_series_gids=options.get("grouped_series_gids"),
             text_data_positions=options.get("text_data_positions"),
             hot_manifest=options.get("hot_manifest"),
@@ -1075,6 +1187,7 @@ def _record_changes(
     hot_manifest=None,
     original_manifest=None,
     grouped_series_gids=None,
+    image_palettes=None,
     text_data_positions=None,
     decimal_axes=(),
     worksheet_changes=None,
@@ -1154,6 +1267,10 @@ def _record_changes(
     shared_values = {}
     palette_values = {}
     object_styles = {}
+    scale_intervals = {}
+    scale_pens = {}
+    scale_labels = {}
+    scale_titles = {}
     point_inks, category_slots = {}, {}
     for edit in edits:
         control = _field(edit["gid"], edit["prop"], fields, scaffold)
@@ -1273,6 +1390,7 @@ def _record_changes(
                                 "tick_family",
                                 "tick_weight",
                                 "tick_style",
+                                "scale_label",
                                 "legend_family",
                                 "legend_heading",
                             )
@@ -1327,7 +1445,7 @@ def _record_changes(
         for gid, prop in before.keys() ^ after.keys():
             visibility = fields.get((gid, "visible"))
             field = fields.get((gid, prop))
-            if (field and field[2] == "label_visible") or (
+            if (field and field[2] in ("scale_label", "label_visible")) or (
                 visibility
                 and visibility[2] == "tick_labels"
                 and (
@@ -1451,6 +1569,9 @@ def _record_changes(
         if field and field[2] == "bar_point":
             # Removing a row override restores the series ink or unhides the row.
             requested[key] = True if key[1] == "visible" else None
+        elif field and field[2] == "scale_tick_labels":
+            # Removing an imported Hide restores the scaffold's labelled side.
+            requested[key] = True
     if canonical.keys() - requested.keys():
         raise OriginFormatError("Restoring an imported layout default needs a native mapping")
     # A major interval edit also owns the integer count between two majors in Origin.
@@ -1639,6 +1760,7 @@ def _record_changes(
                 "axis_title_offset",
                 "subdivisions",
                 "viewport",
+                "scale_position",
                 "tick_labels",
             )
         ) and span not in native_frames:
@@ -1671,11 +1793,13 @@ def _record_changes(
         packet = edit_record(span)
         _replace_sparse(packet, opju.PLOT_Y_OFFSET, struct.pack("<d", level), allow_resize=True)
     drawings = {owner: {} for _, owner, encoding in fields.values() if encoding == "drawing_style"}
+    palette_changes = {}
     indexed_headers = {}
     text_changes = {}
     text_formats = {}
     caption_styles = {}
     viewport = None
+    scale_positions = {}
     directions = {}
     legend_corners = {}
     legend_fonts = {}
@@ -1692,8 +1816,15 @@ def _record_changes(
         other_edits, canonical, fields, scaffold, grid_frames, grid_scale
     ):
         (start, end), offset, encoding = field
+        if encoding == "image_display":
+            plane, slot = offset
+            plane.update(raw, changes, display=(slot, value))
+            continue
         if encoding == "drawing_style":
             drawings[offset][prop] = value
+            continue
+        if encoding == "scale_position":
+            scale_positions[start, end] = offset, value
             continue
         if encoding == "viewport":
             packet = edit_record((start, end))
@@ -1730,6 +1861,36 @@ def _record_changes(
                 (el for el in (hot_manifest or {}).get("elements", ()) if el["gid"] == gid), {}
             )
             _write_span_bounds(raw, changes, (start, end), offset, element.get("shape_bounds"))
+            continue
+        if encoding == "scale_title_position":
+            _, edits = scale_titles.setdefault((start, end), (offset.title, {}))
+            edits["offset_counts"] = (title_offsets or {}).get((start, end))
+            continue
+        if encoding == "scale_title":
+            _, edits = scale_titles.setdefault((start, end), (offset, {}))
+            edits[prop] = value
+            continue
+        if encoding in ("scale_tick_pen", "scale_tick_format", "scale_tick_labels"):
+            if encoding == "scale_tick_format" and value == "auto":
+                continue  # Restore the source formatter, including inherited precision.
+            _, pen = scale_pens.setdefault((start, end), (offset, {}))
+            pen[prop] = value
+            continue
+        if encoding == "scale_label":
+            # Both colour controls address one native field. The settled
+            # manifest above accounts for broadcast and per-axis precedence.
+            labels = scale_labels.setdefault((start, end), {})
+            if labels.setdefault(offset, value) != value:
+                raise OriginFormatError("Conflicting colour scale label styles")
+            continue
+        if encoding == "scale_fontsize":
+            displayed, nominal = originscaleaxis.font_sizes(value, offset)
+            if not math.isclose(displayed, value, rel_tol=1e-12):
+                raise OriginFormatError("Colour scale font requires whole nominal points")
+            object_styles.setdefault((start, end), {})[80] = ("tick_fontsize", nominal)
+            continue
+        if encoding == "scale_style":
+            object_styles.setdefault((start, end), {})[offset] = (prop, value)
             continue
         if encoding == "box_symbol":
             continue
@@ -2137,7 +2298,49 @@ def _record_changes(
             )
             changes[start, end] = _varbytes(len(data)) + data
             continue
-        if encoding == "band_color":
+        if encoding == "category_palette":
+            role = scaffold["gid_roles"][gid]
+            facts = (image_palettes or {}).get(role.removeprefix("series:"), {})
+            at, count = offset
+            colors = facts.get("colors")
+            if not isinstance(colors, list) or len(colors) != count:
+                raise OriginFormatError("Missing rendered categorical colour slots")
+            # This counted point-style list stores four bytes per indexed category.
+            # Other lists in the same DataPlot can own unrelated template colours.
+            packet = _framed_packet(
+                raw, changes, (start, end), "Incomplete categorical palette frame"
+            )
+            original = sparse(packet, 0, at + 4 * count)[at:]
+            ink = b"".join(
+                opju.color_bytes(color, original[i * 4 : i * 4 + 4])
+                for i, color in enumerate(colors)
+            )
+            _replace_sparse(packet, at, ink, allow_resize=True, prefix_size=0)
+            changes[start, end] = _varbytes(len(packet)) + packet
+            continue
+        if encoding in ("palette", "scale_ticks"):
+            if encoding == "scale_ticks":
+                series_id, table = offset
+                tables = (table,)
+                prop = "scale_ticks"
+            else:
+                series_id = scaffold["gid_roles"][gid].split(":", 1)[1]
+                tables = (offset,)
+            facts = (image_palettes or {}).get(series_id)
+            if not facts:
+                raise OriginFormatError("Missing rendered colour scale")
+            interval = fields.get(("colorbar:" + series_id, "tick_interval"))
+            if interval and prop in ("vmin", "vmax", "scale_ticks"):
+                span, slot, _ = interval
+                scale_intervals[span] = slot, facts
+                if prop == "scale_ticks":
+                    continue
+            for table in tables:
+                previous, props = palette_changes.setdefault(table, (facts, set()))
+                if previous != facts:
+                    raise OriginFormatError("Inconsistent edits to a shared colour scale")
+                props.add(prop)
+        elif encoding == "band_color":
             band_edits[(start, end), offset] = value
         elif encoding in ("band_alpha", "boundary_opacity"):
             packet = edit_record((start, end))
@@ -2520,6 +2723,12 @@ def _record_changes(
                 if "loc_anchor" in located and "loc_frac" not in located:
                     attached.add(element["gid"])
         for (gid, _), (span, control, encoding) in fields.items():
+            if encoding == "scale_position":
+                # A fixed scale stays on the page when its plot moves. Rebase
+                # both fractions and lengths unless it has an explicit edit.
+                if not control.page_anchor and not control.follows_layer:
+                    scale_positions.setdefault(span, (control, None))
+                continue
             if encoding not in ("legend_anchor", "note_anchor"):
                 continue
             if encoding == "legend_anchor" and gid in attached:
@@ -2550,11 +2759,32 @@ def _record_changes(
             header = bytearray(raw[a:z])
             _replace_sparse(header, 35, struct.pack("<I", capacity))
             changes[a, z] = header
+    for span, (placement, value) in scale_positions.items():
+        if span not in native_frames:
+            raise OriginFormatError("Unresolved colour scale header frame")
+        _write_scale_position(
+            raw,
+            changes,
+            span,
+            placement,
+            value,
+            viewport[1] if viewport else None,
+            object_styles,
+            scale_pens,
+        )
     for span, frame in native_frames.items():
         if span in changes and len(changes[span]) != span[1] - span[0]:
             packet = changes.pop(span)
             changes[frame] = b"\x80" + _varbytes(len(packet)) + packet
-    for start, end in object_styles.keys():
+    for table, (palette, props) in palette_changes.items():
+        changes[table.span] = _rewrite_palette(raw, table, palette, props)
+    for start, end in (
+        object_styles.keys()
+        | scale_intervals.keys()
+        | scale_pens.keys()
+        | scale_labels.keys()
+        | scale_titles.keys()
+    ):
         edits_by_offset = object_styles.get((start, end), {})
         obj = bytearray(opju.lz4_object(raw, start, end, limit=8192))
         for offset, (prop, value) in edits_by_offset.items():
@@ -2562,13 +2792,49 @@ def _record_changes(
                 encoded = bytes([obj[offset] | 4 if value else obj[offset] & ~4])
             elif prop == "markerfacecolor" and value == "none":
                 encoded = bytes.fromhex("fcffffff")
-            elif prop == "linewidth":
+            elif prop == "tick_fontsize":
+                encoded = _encode("integer_points", value, None)
+            elif prop == "strip_percent":
+                encoded = struct.pack("<H", value)
+            elif prop == "extend":
+                originscaleaxis.set_extensions(obj, value)
+                continue
+            elif prop == "outline_visible" and type(value) is bool:
+                bit = originscaleaxis.OUTLINE
+                encoded = bytes([obj[offset] | bit if value else obj[offset] & ~bit])
+            elif prop in ("linewidth", "outline_width"):
+                if prop == "outline_width" and value == 0:
+                    raise OriginFormatError(
+                        "Origin draws a hairline at zero width. Hide the outline to remove it."
+                    )
                 encoded = _encode("points", value, None) + bytes(2)
             elif prop == "markersize":
                 encoded = _encode("points", value, None)
             else:
                 encoded = _encode("color", value, obj[offset : offset + 4])
             obj[offset : offset + len(encoded)] = encoded
+        for prop, value in scale_labels.get((start, end), {}).items():
+            if prop == "fontfamily":
+                pos = originscaleaxis.LABEL_FONT
+                code = _encode("font_family", value, None)
+                obj[pos : pos + 2], obj[pos + 6 : pos + 8] = code[:2], code[2:]
+            elif prop == "color":
+                pos = originscaleaxis.LABEL_INK
+                obj[pos : pos + 4] = opju.color_bytes(value, obj[pos : pos + 4])
+            else:
+                pos = originscaleaxis.LABEL_FLAGS
+                obj[pos : pos + 1] = _encode("tick_" + prop, value, obj[pos : pos + 1])
+        if (start, end) in scale_pens:
+            edges, pen = scale_pens[start, end]
+            originscaleaxis.write_edges(obj, edges, pen)
+        if (start, end) in scale_intervals:
+            # The step precedes both pens and may change its encoded length.
+            interval, palette = scale_intervals[start, end]
+            interval.write(obj, palette["levels"], palette["ticks"])
+        if (start, end) in scale_titles:
+            # Rewrite the root last: its length changes the offsets of both edges.
+            title, edits = scale_titles[start, end]
+            title.write(obj, edits)
         changes[start, end] = opju.encode_lz4_object(obj)
     for drawing, style in drawings.items():
         drawing.write(raw, changes, columns, style, _encode, replace_header_fields)

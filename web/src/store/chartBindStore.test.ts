@@ -522,6 +522,32 @@ describe('self-contained SVG recovery draft', () => {
     expect(s.form.datasetText).toContain('1\t50\t0.1')
   })
 
+  it('previews a recovered model intact and edits the selected grid by its existing identity', async () => {
+    const restored = restorableChart()
+    const imageSpec = { extent: [0, 2, 0, 2] as [number, number, number, number],
+      levels: [0, 1, 4], colors: ['#112233', '#AACCEE'],
+      colorbar_rect: [250, 10, 12, 160] as [number, number, number, number], colorbar_title: 'Counts' }
+    restored.model.series[1].style = {}
+    restored.model.series[1].image_spec = imageSpec
+    restored.model.axes[0].xlabel = 'preserved axis label'
+    restored.model.dataset.grids!.unused = { values: [[8, 9]] }
+    vi.mocked(chartInspect).mockResolvedValue({ ...SCENE, restored_chart: restored })
+    vi.mocked(chartCompute).mockResolvedValue({ svg: '<svg/>', facts: {}, scene_digest: '', render_revision: '', model_digest: '', binding_digest: '', engine: CHART.model.engine })
+    useChartBindStore.getState().openFor(panel())
+    await Promise.resolve()
+    await useChartBindStore.getState().confirmBinding()
+    expect(chartBind).not.toHaveBeenCalled()
+    expect(chartCompute).toHaveBeenCalledWith('p1.svg', expect.objectContaining(restored))
+    expect(chartBindConfirmReady(useChartBindStore.getState())).toBe(true)
+    expect(useChartBindStore.getState().result?.model.dataset.grids?.unused).toEqual({ values: [[8, 9]] })
+    useChartBindStore.getState().patchForm({ gridText: '4\t3\n2\t1' })
+    vi.mocked(chartBind).mockResolvedValue(CHART)
+    await useChartBindStore.getState().confirmBinding()
+    expect(chartBind).toHaveBeenCalledWith(expect.objectContaining({
+      existing_chart: restored, grid_id: 'grid', grid_text: '4\t3\n2\t1',
+    }))
+  })
+
   it('retains delimiters, quotes and line breaks in restored table cells', async () => {
     const restored = restorableChart()
     const categories = ['A\tB', 'C\n"D"']
