@@ -1195,3 +1195,51 @@ def test_a_drop_then_a_too_long_plan_gets_a_last_try(monkeypatch):
     monkeypatch.setattr(cp, "_CALL", call)
     assert cp.ask_vector_edits(ASK, _canvas())["drawing"]["found"] == []
     assert dp.BRIEFER in calls[2]
+
+
+@pytest.mark.parametrize(
+    "said",
+    [
+        {"kind": "repeat", "size_mm": 3, "cols": 8, "rows": 3, "gap_mm": [1, 1]},
+        {"kind": "repeat", "size_mm": 3, "pack": 8, "heights": [3, 5, 3]},
+        {"kind": "repeat", "size_mm": 3, "pack": {"cols": 8, "heights": [3, 5, 3]}},
+        {"kind": "ellipse", "repeat": {"stack": {"cols": 6, "rows": 6, "layers": 2}}},
+    ],
+)
+def test_the_layout_words_may_be_written_one_level_up(said):
+    plan = _scene([{"name": "堆", "box": [20, 20, 60, 30], "role": "color2"}])
+    said = {**said, "at": [50, 35]} if "cols" in said else said
+    drawn, bad = _drawn(plan, {"堆": [said]})
+    x, y, w, h = dp._extent(drawn["堆"])
+    assert bad == {} and w > 25 and h > 10
+
+
+def test_labels_on_top_of_things_are_moved_to_a_free_place():
+    raw = {
+        "size_mm": [120, 80],
+        "parts": [
+            {"name": "上", "box": [30, 20, 60, 10], "label": "Upper layer", "role": "color1"},
+            {"name": "中", "box": [30, 31, 60, 10], "label": "Middle layer", "role": "accent"},
+            {"name": "下", "box": [30, 42, 60, 10], "label": "Lower layer", "role": "color2"},
+        ],
+    }
+    plan = dp.check_plan(raw, PAGE)
+    pack = {"kind": "shape", "size_mm": 3, "repeat": {"pack": 18, "heights": [3]}}
+    drawn, _ = _drawn(plan, {n: [pack] for n in "上中下"})
+    made = dp.assemble(plan, drawn, _bench())
+    assert [f for f in made["found"] if f["kind"] in ("check", "far")] == []
+
+
+def test_a_long_legend_wraps_inside_the_frame():
+    raw = {
+        "size_mm": [100, 60],
+        "parts": [{"name": "甲", "box": [10, 10, 80, 30]}],
+        "legend": [{"text": f"A rather long entry {k}", "role": "color2"} for k in range(6)],
+    }
+    plan = dp.check_plan(raw, PAGE)
+    drawn, _ = _drawn(plan, {"甲": [_rect_item(10, 10, 80, 30)]})
+    made = dp.assemble(plan, drawn, _bench())
+    items = [it for op in made["ops"] for it in op.get("items", [])]
+    frame = next(it for it in items if it["kind"] == "frame")
+    pill = next(it for it in items if it["name"] == "legend")
+    assert pill["size_mm"][0] <= frame["size_mm"][0] and made["found"] == []
