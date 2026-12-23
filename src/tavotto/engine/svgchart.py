@@ -837,7 +837,24 @@ def _scaffold_fragment(
                 from matplotlib.transforms import ScaledTranslation
 
                 ax = axes[anchor["axes"]]
-                if "row" in anchor:
+                if "sample" in anchor:
+                    from . import boxstats
+
+                    x = boxstats.percentile(
+                        sorted(model["dataset"]["columns"][anchor["sample"]]), anchor["percentile"]
+                    )
+                    y = anchor["y"]
+                    if not caption:
+                        if "decimal_places" in anchor:
+                            digits = anchor["decimal_places"]
+                            caption = chartbars.format_row_number(
+                                x, {"mode": "fixed", "digits": digits}
+                            )
+                            if digits:
+                                caption = caption.rstrip("0").rstrip(".")
+                        else:
+                            caption = format(x, ".14g")
+                elif "row" in anchor:
                     cols = model["dataset"]["columns"]
                     x, y, caption = (
                         cols[anchor[field]][anchor["row"]]
@@ -1171,6 +1188,8 @@ def _scaffold_fragment(
             follows_fill = kwargs.get("edgecolor") == "face"
             if follows_fill:
                 del kwargs["edgecolor"]
+            if spec := sr.get("sample_histogram"):
+                kwargs.update(bottom=spec["baseline"], width=spec["step"])
             if key := sr.get("baseline_column"):
                 starts = model["dataset"]["columns"][key]
                 if sr.get("orientation") == "horizontal":
@@ -1286,15 +1305,19 @@ def _scaffold_fragment(
             )
             if "linewidth" in kwargs:
                 kwargs["linewidth"] /= render_scale
-            other = model["dataset"]["columns"][sr["y2"]]
-            if "missing_rows" in sr:
-                xs, ys, other = chartmodel.interval_coordinates(
-                    sr, model["dataset"]["columns"], configs[sr["axes"]]
-                )
-            if edges := sr.get("boundary_series"):
-                ys = [v + displacements[edges[0]] for v in ys]
-                other = [v + displacements[edges[1]] for v in other]
-            artists = [ax.fill_between(xs, ys, other, label=label or None, **kwargs)]
+            if "histogram_normal" in sr:
+                # Equal zorder preserves native group order: fill, outline, next fill.
+                artists = [ax.fill_between(xs, ys, 0, zorder=2, label=label or None, **kwargs)]
+            else:
+                other = model["dataset"]["columns"][sr["y2"]]
+                if "missing_rows" in sr:
+                    xs, ys, other = chartmodel.interval_coordinates(
+                        sr, model["dataset"]["columns"], configs[sr["axes"]]
+                    )
+                if edges := sr.get("boundary_series"):
+                    ys = [v + displacements[edges[0]] for v in ys]
+                    other = [v + displacements[edges[1]] for v in other]
+                artists = [ax.fill_between(xs, ys, other, label=label or None, **kwargs)]
         elif kind == "errorbar":
             kwargs = _safe_style(
                 {
@@ -1337,6 +1360,8 @@ def _scaffold_fragment(
             for prop in ("markersize", "markeredgewidth"):
                 if prop in plot_style:
                     plot_style[prop] /= render_scale
+            if "percentile_guide" in sr:
+                plot_style.update(transform=ax.get_xaxis_transform(), zorder=0.9)
             ax.plot(
                 xs,
                 ys,
@@ -1360,6 +1385,8 @@ def _scaffold_fragment(
 
                 data_transform = Affine2D().translate(0, offset) + data_transform
                 artists[0].set_transform(data_transform)
+            if gap := sr.get("sample_means", {}).get("marker_gap"):
+                chartconnections.trim_marker_gaps(artists[0], gap)
             if "event_span" in sr:
                 span = sr["event_span"]
                 if "end_column" in span:
@@ -1415,6 +1442,7 @@ def _scaffold_fragment(
                 ownership["text:" + item["id"]] = _line_end_label(
                     line.axes, item, line, displacements[item["series_end"]]
                 )
+    mean_marker_groups = {}
     mean_artists = {}
     identity_artists = {}
     power_artists = {}
@@ -1422,6 +1450,7 @@ def _scaffold_fragment(
     bound_artists = {}
     guide_labels = []
     top_titles = []
+    label_tables = {}
     edge_length_ratios = {}
     tick_geometries = {}
     inherited_tick_inks = []
@@ -1442,6 +1471,17 @@ def _scaffold_fragment(
         # Keep the existing plot gids when a chart gains drawing objects.
         if "direction_arrows" in ax_cfg:
             _direction_arrows(ax, ax_cfg, ownership, render_scale, overlays=True)
+        if spec := ax_cfg.get("mean_markers"):
+            from . import chartmeanmarkers
+
+            group = chartmeanmarkers.draw(
+                ax, spec, model["dataset"]["columns"], ownership, render_scale
+            )
+            # The final SVG places each box at its own source node. Keep the
+            # mean in that box's paint slot, above its fill and below its data.
+            for sample, (marker, _) in zip(spec["samples"], group, strict=True):
+                ownership["series:" + sample["edge_series"]].append(marker)
+            mean_marker_groups[key] = group
         if bounds := ax_cfg.get("bound_guides"):
             count = len(panel_groups[key][0]) if key in panel_groups else 1
             lines = _bound_lines(ax, bounds, count, render_scale)
@@ -1539,6 +1579,39 @@ def _scaffold_fragment(
                 edge_length_ratios[edge] = {dim: ratios[dim]}
             owned = ownership["axes:" + key]
             ownership["axes:" + key] = [*(owned if isinstance(owned, list) else [owned]), edge]
+        if table := ax_cfg.get("tick_label_table"):
+            from matplotlib.ticker import FixedLocator
+
+            seats = list(range(1, len(table["columns"]) + 1))
+            labels = (
+                [table["text"]] * len(seats)
+                if "text" in table
+                else [
+                    table["prefix"]
+                    + str(sum(v != "" and v is not None for v in columns[k]))
+                    + table["suffix"]
+                    for k in table["columns"]
+                ]
+            )
+            ax.xaxis.set_major_locator(FixedLocator(seats))
+            chartbars.set_row_tick_labels(ax.xaxis, labels)
+            inner = ax.secondary_xaxis("bottom")
+            for spine in inner.spines.values():
+                spine.set_visible(False)
+            inner.xaxis.set_major_locator(FixedLocator(seats))
+            chartbars.set_row_tick_labels(inner.xaxis, table["labels"])
+            inner.tick_params(
+                axis="x",
+                which="both",
+                length=0,
+                top=False,
+                bottom=False,
+                labelbottom=True,
+                labeltop=False,
+            )
+            owned = ownership["axes:" + key]
+            ownership["axes:" + key] = [*(owned if isinstance(owned, list) else [owned]), inner]
+            label_tables[ax] = inner, table.get("padding_em", 0)
         for dim in ax_cfg.get("mirrored_tick_labels", ()):
             side = "labelright" if dim == "y" else "labeltop"
             ax.tick_params(axis=dim, which="major", **{side: True})
@@ -1644,6 +1717,12 @@ def _scaffold_fragment(
                     sr["id"]: axes[configs[sr["axes"]].get("right_y_of", sr["axes"])]
                     for sr in model["series"]
                 },
+                box_handles={
+                    ownership["series:" + sr["id"]][0]: part
+                    for sr in model["series"]
+                    if (part := sr.get("quartile_box", {}).get("part"))
+                    in ("upper", "lower", "body", "median")
+                },
                 marker_gaps={
                     line: None if symbols.get("legend_marker_only") else symbols["legend_gap"]
                     for sr in model["series"]
@@ -1745,6 +1824,9 @@ def _scaffold_fragment(
             empty_bars=empty_bars,
             hidden_scales=hidden_scales,
             grid_strokes=grid_strokes,
+            translated_range=(model["translated_range"], axes)
+            if "translated_range" in model
+            else None,
             shared_x_ranges=[
                 [axes[key] for key in group] for group in model.get("shared_x_ranges", ())
             ],
@@ -1767,6 +1849,7 @@ def _scaffold_fragment(
             ],
             top_xlabels=top_titles,
             guide_labels=guide_labels,
+            label_tables=label_tables,
             ylabels={
                 axes[key]: policy
                 for key, cfg in configs.items()
@@ -1809,7 +1892,19 @@ def _scaffold_fragment(
             marker_geometry=[
                 (ownership["series:" + sr["id"]][0], geometry)
                 for sr in model["series"]
-                if (geometry := sr.get("marker_geometry"))
+                if (
+                    geometry := sr.get("marker_geometry")
+                    or sr.get("quartile_box", {}).get("markers")
+                )
+            ],
+            relative_marker_edges=[
+                (ownership["series:" + sr["id"]][0], spec["edge_width_ratio"])
+                for sr in model["series"]
+                if "edge_width_ratio" in (spec := sr.get("quartile_box", {}))
+            ],
+            mean_marker_groups=[
+                (members, configs[key]["mean_markers"].get("edge_width_ratio"))
+                for key, members in mean_marker_groups.items()
             ],
             bar_fills=[
                 (ownership["series:" + sr["id"]], sr["style"])
@@ -1933,6 +2028,11 @@ def _scaffold_fragment(
             axes_facts[key]["x_span_gids"] = [p.get_gid() for p in group]
         if first["id"] in span_artists:
             facts["x_span_gids"] = axes_facts[first["id"]]["x_span_gids"]
+        for key, group in mean_marker_groups.items():
+            gids = [line.get_gid() for line, _ in group]
+            axes_facts[key]["mean_marker_gids"] = gids
+            if key == first["id"]:
+                facts["mean_marker_gids"] = gids
         for key, line in identity_artists.items():
             axes_facts[key]["identity_line_gid"] = line.get_gid()
             if key == first["id"]:
@@ -2078,6 +2178,7 @@ def _scaffold_legends(
     series_axes,
     metadata,
     region_handles,
+    box_handles,
     marker_gaps,
     u2pt,
     w_pt,
@@ -2182,6 +2283,16 @@ def _scaffold_legends(
                 artist: chartregions.legend_handler(center)
                 for artist, center in region_handles.items()
             }
+        if box_handles:
+            from . import chartregions
+
+            kwargs.setdefault("handler_map", {}).update(
+                {
+                    line: chartregions.box_legend_handler(box_handles[line])
+                    for line in handles
+                    if line in box_handles
+                }
+            )
         if marker_gaps:
             from . import chartconnections
 

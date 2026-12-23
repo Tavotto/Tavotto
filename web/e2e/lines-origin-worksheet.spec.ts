@@ -33,6 +33,10 @@ for (const { title, run } of originWorksheets([
     cell: { column: 'Book1_B', row: 270, value: 1470.37, linkedColumns: ['Book1_B'] },
   },
   {
+    file: 'originlab/Schoeller', field: 'data-chart-data', title: 'worksheet-linked well profiles',
+    cell: { column: 'Book1_A', row: 4, value: 'P-05α', linkedColumns: ['Book1_A'] },
+  },
+  {
     file: 'originlab/ScaSmoLines', field: 'data-chart-data', title: 'smoothed lines sharing worksheet observations',
     cell: { column: 'Book1_B', row: 4, value: 1.4, linkedColumns: ['Book1_B'] },
   },

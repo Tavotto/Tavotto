@@ -13,7 +13,7 @@ from __future__ import annotations
 
 import math
 
-from tavotto.engine import chartdata, chartmodel
+from tavotto.engine import boxstats, chartdata, chartmodel
 
 #: 校准证据的字段闭集。
 CALIBRATION_KEYS = ("p1_user", "p1_value", "p2_user", "p2_value", "scale")
@@ -123,7 +123,12 @@ def _check_series_rows(series, columns):
         for name in names:
             if name not in columns:
                 raise BindError("bind_column_missing", f"series {item['id']} column {name!r}")
-        if len({len(columns[name]) for name in names}) > 1:
+        if "stored_box_summary" in item:
+            names.remove(item["x"])
+        if (
+            not {"notched_box", "quartile_box", "sample_means"}.intersection(item)
+            and len({len(columns[name]) for name in names}) > 1
+        ):
             raise BindError(
                 "bind_evidence_invalid", f"series {item['id']} columns have different lengths"
             )
@@ -192,7 +197,7 @@ def _edited_columns(model, text):
     sparse = {}
     mixed = {}
     for series in model["series"]:
-        for field in ("grouped_intervals", "bridge"):
+        for field in ("grouped_intervals", "bridge", "sample_histogram"):
             if group := series.get(field, {}).get("group_column"):
                 literals.add(group)
         if "column" in series.get("row_groups", {}):
@@ -268,7 +273,9 @@ def _edited_columns(model, text):
             )
         columns[target] = values
     for item in model["series"]:
-        if "profile_columns" in item.get("row_groups", {}):
+        if {"notched_box", "quartile_box", "sample_means"}.intersection(
+            item
+        ) or "profile_columns" in item.get("row_groups", {}):
             seat = item["x"]
             if seat in columns and columns[seat] != before[seat]:
                 raise BindError(
@@ -276,6 +283,43 @@ def _edited_columns(model, text):
                     "Edit the measurements instead of their generated positions",
                 )
             columns[seat] = before[seat]
+        spec = item.get("box_summary")
+        if stored := item.get("stored_box_summary"):
+            targets = list(stored["positions"])
+            if "calculation" in stored:
+                spec = stored
+            else:
+                targets.extend(name for role, name in stored.items() if role != "positions")
+            for target in targets:
+                if target in columns and columns[target] != before[target]:
+                    raise BindError(
+                        "bind_evidence_invalid", "Edit the source observations of this box"
+                    )
+                columns[target] = before[target]
+        if spec:
+            source = item["y"]
+            if source not in columns:
+                raise BindError(
+                    "bind_column_missing", "Missing source observations for box summary"
+                )
+            try:
+                derived = (
+                    boxstats.derived(spec, columns[source])
+                    if columns[source] != before[source]
+                    else {
+                        target: before[target]
+                        for key, target in spec.items()
+                        if key not in ("whisker_iqr", "quantile_method", "calculation", "positions")
+                    }
+                )
+            except (ValueError, OverflowError) as exc:
+                raise BindError("bind_evidence_invalid", "Invalid box observations") from exc
+            for target, values in derived.items():
+                if target in columns and columns[target] not in (before[target], values):
+                    raise BindError(
+                        "bind_evidence_invalid", "Edit the observations that own this box summary"
+                    )
+                columns[target] = values
     _trim_curve_padding(model, columns)
     _check_series_rows(model["series"], columns)
     return columns

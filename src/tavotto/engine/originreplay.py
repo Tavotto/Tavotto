@@ -69,6 +69,8 @@ class ReadOptions(_Standalone):
     native_column_bodies: bool = True
     native_far_axes: bool = True
     native_axis_lines: bool = True
+    native_box_summaries: bool = True
+    native_mean_markers: bool = True
     native_calendar: bool = True
     native_y_stack: bool = True
     native_worksheet_legends: bool = True
@@ -262,6 +264,7 @@ def _axis_options(axes, texts):
         native_ylabel_layout=bool(keys & {"left_ylabel_layout", "right_ylabel_layout"}),
         native_y_stack="y_stack" in keys,
         native_calendar="calendar_ticks" in keys,
+        native_mean_markers="mean_markers" in keys,
         native_axis_lines="zero_lines" in keys,
         native_far_axes=bool(
             keys & {"mirrored_tick_labels", "secondary_ticks", "right_y_of", "y_axis_side"}
@@ -312,6 +315,9 @@ def archive_options(embedded, displayed):
         ),
         native_curve_gaps=any(
             "missing_rows" in s for group in (embedded["model"]["series"], series) for s in group
+        ),
+        native_box_summaries=any(
+            "box_summary" in s or "calculation" in s.get("stored_box_summary", {}) for s in series
         ),
         native_group_pens=any(
             "linewidth" in s.get("style_sources", {}) and "bar_anchor" not in s for s in series
