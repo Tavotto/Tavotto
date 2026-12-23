@@ -82,7 +82,12 @@ def test_memory_scene_rejects_a_bad_select():
 def test_ops_doc_is_the_one_copy_the_plugin_and_the_prompt_share(monkeypatch):
     assert ve.OPS_DOC in vp.system_prompt()
     # 词汇表里每个操作都写进了说明（加了操作忘了写说明 = 模型 / Agent 不知道有它）
+    from tavotto.engine import svgdraw
+
     for op in ve._OPS:  # noqa: SLF001
+        if op in ve.WHOLE_FIGURE_OPS:
+            assert op in svgdraw.offer_block(None) and op not in ve.OPS_DOC + ve.OPS_DOC_TOKENS
+            continue
         assert op in ve.OPS_DOC + ve.OPS_DOC_TOKENS, op
     # `set_tokens` 要落到排版文件里：只写在插件那一份补充说明里，桌面内存里的改图助手（`propose_memory` 拒收）的系统提示没有它
     assert "set_tokens" not in ve.OPS_DOC and "set_tokens" in ve.OPS_DOC_TOKENS

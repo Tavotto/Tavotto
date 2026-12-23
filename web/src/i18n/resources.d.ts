@@ -1244,6 +1244,18 @@ export default interface Resources {
       "unchanged_other": "未改动 {{count}} 行",
       "zoomTip": "放大查看完整 diff"
     },
+    "draw": {
+      "cardApplied": "已放入画布",
+      "cardSummary": "每个部分都可以继续修改",
+      "cardTitle": "机理图",
+      "entry": "绘制机理图",
+      "entryEarly": "绘制机理图 · {{pro}} 超前体验",
+      "hint": "写下主题与要点，推荐选用智能程度较高的模型。",
+      "ownAi": "{{agent}} 暂不支持绘制机理图，请使用你的 AI 订阅。",
+      "placeholder": "例如：锂离子电池充放电时，离子与电子的流向",
+      "title": "想画一张什么图？",
+      "useOther": "改用 {{name}}"
+    },
     "duration": {
       "minutes": "{{m}}m {{s}}s",
       "seconds": "{{value}}s"
@@ -3258,6 +3270,10 @@ export default interface Resources {
         "brush": {
           "line": "一张图的样式，点一下套到其他图",
           "name": "样式刷"
+        },
+        "diagram": {
+          "line": "从零画一整张，超前体验",
+          "name": "机理图绘制"
         },
         "quickLayout": {
           "line": "几张图，排成一版",

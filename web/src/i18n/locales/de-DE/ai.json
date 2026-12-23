@@ -340,6 +340,18 @@
     "timeout": "Zeitüberschreitung"
   },
   "tabLabel": "KI",
+  "draw": {
+    "entry": "Schema zeichnen",
+    "entryEarly": "Schema zeichnen · {{pro}} Vorabzugang",
+    "title": "Was möchten Sie zeichnen?",
+    "hint": "Beschreiben Sie Thema und Kernpunkte. Empfohlen wird ein besonders leistungsfähiges Modell.",
+    "placeholder": "Zum Beispiel: Wege von Ionen und Elektronen beim Laden und Entladen einer Lithium-Ionen-Batterie",
+    "ownAi": "{{agent}} unterstützt das Zeichnen von Schemata noch nicht. Bitte verwenden Sie Ihr eigenes KI-Abonnement.",
+    "useOther": "{{name}} verwenden",
+    "cardTitle": "Schema",
+    "cardSummary": "Jeder Teil bleibt bearbeitbar",
+    "cardApplied": "Auf der Leinwand platziert"
+  },
   "dataChat": {
     "cards": {
       "made": "Erstellt und auf der Zeichenfläche geöffnet.",
