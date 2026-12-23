@@ -61,6 +61,18 @@ def test_a_whole_column_left_out_is_named_by_its_range(tmp_path):
     assert (m.count, m.places, m.columns, m.region) == (6, ("F2:F7",), ("F",), "A1:H7")
 
 
+def test_replicate_numbers_in_a_two_layer_heading_are_names_not_data(tmp_path):
+    rows, merges = grouped()
+    for k, r in enumerate(rows[1:]):
+        r[0] = 2.5 * k + 0.5  # 横轴是数：编号行在这一列空着，规则读法认它是第二层表头
+    rows.insert(1, ["", 1, 2, 3, "", 1, 2, 3])
+    cols = [0, 1, 2, 3, 5, 6, 7]
+    out = [["h"] * len(cols)] + [[r[c] for c in cols] for r in rows[2:]]
+    assert look(tmp_path, rows, out, merges) is None
+    m = look(tmp_path, rows, [r[:-1] for r in out], merges)
+    assert (m.count, m.places) == (6, ("H3:H8",))
+
+
 def test_long_output_with_a_replicate_number_is_compared_too(tmp_path):
     rows, merges = grouped()
     out = [["gene", "group", "replicate", "value"]]
@@ -225,6 +237,25 @@ def test_the_ready_call_reads_what_look_table_says(tmp_path):
     header, got = run_call(path, r["read_with"], tmp_path)
     assert header == r["columns"] and len(got) == r["rows"] == 6
     assert "read_with" not in L.table_layout(path, "Raw")["reading"]  # 宿主工具没有读表模块
+
+
+@pytest.mark.parametrize(
+    ("name", "body"),
+    [
+        ("u16.csv", "time,signal\n0,1.5\n1,2.5\n".encode("utf-16")),
+        ("gb.csv", "时间,信号\n0,1.5\n1,2.5\n".encode("gb18030")),
+        ("run.xvg", b'@ xaxis label "Time"\n@ s0 legend "E"\n0 1.5\n1 2.5\n'),
+        ("run.jsonl", b'{"t": 0, "v": 1.5}\n{"t": 1, "v": 2.5}\n'),
+        ("plain.csv", b"time,signal\n0,1.5\n1,2.5\n"),
+    ],
+)
+def test_the_ready_call_runs_for_text_tables(tmp_path, name, body):
+    path = tmp_path / name
+    path.write_bytes(body)
+    r = L._reading(path, None, "tp")
+    assert r["ok"]
+    header, got = run_call(path, r["read_with"], tmp_path)
+    assert header == r["columns"] and len(got) == r["rows"] == 2
 
 
 def test_a_small_readable_sheet_is_not_called_no_data(tmp_path):
