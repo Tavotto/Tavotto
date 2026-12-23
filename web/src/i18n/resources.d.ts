@@ -93,6 +93,7 @@ export default interface Resources {
         },
         "tuneDown": "减小",
         "tuneSample": "字",
+        "tuneStop": "取消预览",
         "tuneUp": "增大",
         "useColormap": "把色条的色带换成 {{name}}",
         "usePalette": "把配色换成 {{name}}（{{colors}}）",
@@ -789,6 +790,10 @@ export default interface Resources {
         "showDone": "查看素材",
         "stop": "停止"
       },
+      "blocks": {
+        "lead_other": "这张工作表里有 {{count}} 块数据可以绘图，请选择一块。",
+        "row": "数据块"
+      },
       "candidate": {
         "bar_err": {
           "title": "柱 + 误差棒",
@@ -1004,6 +1009,7 @@ export default interface Resources {
         "reconnect": "重新连接"
       },
       "list": {
+        "blocks_other": "{{count}} 块数据",
         "connect": "连接数据文件夹",
         "empty": "项目里还没有数据文件",
         "fileMeta": "{{rows}} 行 · {{columns}} 列",
@@ -8198,6 +8204,7 @@ export default interface Resources {
       "color": "颜色",
       "font": "字体",
       "fontFromGeneric": "来自脚本里的「{{generic}}」字体设置",
+      "fontMissingDrawn": "本机未安装此字体，图中实际使用 {{face}}。",
       "fontMissingHint": "这台电脑没装这个字体，图上用的是别的字体。",
       "fontMissingTag": "（未安装）",
       "fontNoMatch": "没有匹配的字体",
@@ -9510,7 +9517,8 @@ export default interface Resources {
       "stale": "脚本已更新",
       "stop": "停止",
       "stopHint": "停止本次构建，之后可重新运行。",
-      "stopped": "已停止"
+      "stopped": "已停止",
+      "tunePreview": "预览，尚未应用"
     },
     "pathfinder": {
       "blockedEmbedded": "在这里用不了，请在 Tavotto 桌面版或浏览器里打开",

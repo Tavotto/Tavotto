@@ -644,6 +644,12 @@
       "skip_other": "No representar estas {{count}} filas",
       "extract": "Usar solo los números que contienen"
     },
+    "blocks": {
+      "lead_one": "{{count}} tabla de esta hoja se puede representar. Selecciónela para empezar.",
+      "lead_many": "{{count}} tablas de esta hoja se pueden representar. Seleccione una para empezar.",
+      "lead_other": "{{count}} tablas de esta hoja se pueden representar. Seleccione una para empezar.",
+      "row": "Tabla"
+    },
     "reading": {
       "groups": "Cada columna es un grupo",
       "first_result": "“{{column}}” como eje y",
@@ -854,6 +860,9 @@
       "sheets_one": "{{count}} hoja",
       "sheets_many": "{{count}} hojas",
       "sheets_other": "{{count}} hojas",
+      "blocks_one": "{{count}} tabla",
+      "blocks_many": "{{count}} tablas",
+      "blocks_other": "{{count}} tablas",
       "unsure": "Sin confirmar",
       "unreadable": "Ilegible",
       "unread": "Sin leer",
@@ -1263,6 +1272,7 @@
       "confirm": "Confirmar",
       "usePalette": "Cambiar los colores a {{name}} ({{colors}})",
       "useColormap": "Cambiar el mapa de color de la barra de color a {{name}}",
+      "tuneStop": "Detener vista previa",
       "tuneSample": "Aa",
       "tuneDown": "Disminuir",
       "tuneUp": "Aumentar",

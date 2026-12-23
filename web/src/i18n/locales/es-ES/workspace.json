@@ -668,6 +668,7 @@
     "widthPrefix": "Ancho "
   },
   "panelBadge": {
+    "tunePreview": "Vista previa, sin aplicar",
     "approxPreview": "Vista previa aproximada",
     "approxPreviewHint": "Por ahora se muestra el original del disco; los cambios en la figura aún no se reflejan.",
     "error": "Error de renderizado",
