@@ -33,6 +33,7 @@ import stat
 import struct
 import threading
 import unicodedata
+from collections import Counter
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 
@@ -392,6 +393,8 @@ class DataSummary:
     #: 大表与合画是空的。
     labels: dict[str, int] = field(default_factory=dict)
     id_like: list[str] = field(default_factory=list)
+    #: `id_like` 里也能当类别横轴的文字列（`id_axis_columns`）：只有被点名当横轴时才用；不进 `to_dict`。大表 / 合画是空的。
+    id_axis: list[str] = field(default_factory=list)
     #: 数值列取值结构的「像条件 / 顺序」线索（`design_kinds`）：列名 → `block`（连续块内按行不减、块间重置：重复测量里的时间）/ `monotone_levels`（少量取值且按行排好序）/
     #: `levels`（2–`DESIGN_MAX_LEVELS` 个取值、每个都重复出现：剂量）。没有的列是「像测量」。只看小表 v2 的行数据；大表 / 合画 / v1 是空（保持现有行为）；不进 `to_dict`。
     design: dict[str, str] = field(default_factory=dict)
@@ -3059,6 +3062,7 @@ def _summarize(
         many=many_levels(header, rows, per, levels) if parse is parse_cell else {},
         labels=label_levels(header, rows, per) if parse is parse_cell else {},
         id_like=id_like,
+        id_axis=id_axis_columns(header, rows, groups, id_like),
         row_index=row_index,
         constant=constant_columns(header, rows, per, parse, date_of),
         design=design_kinds(header, rows, per, id_like, row_index) if parse is parse_cell else {},
@@ -3962,6 +3966,23 @@ def apply_group_keep(header, rows, col, keep):
     i = list(header).index(col)
     wanted = set(keep)
     return [r for r in rows if r[i].strip() in wanted]
+
+
+#: 名字像编号的文字列当类别横轴：每个取值至少这么多行。2 行多半是配对（同一个体两个条件各一次），仍按编号处理。
+ID_AXIS_MIN_ROWS = 3
+
+
+def id_axis_columns(header, rows, groups, id_like) -> list[str]:
+    """名字像编号（`Sample`）、其实装着分组名的文字列：是分组列（`groups`：2–`MAX_GROUP_LEVELS` 个取值），且每个取值都出现至少
+    `ID_AXIS_MIN_ROWS` 行。只说明「被点名时可以当类别横轴」，规则自己从不拿它当横轴或分组。"""
+    out = []
+    for h in id_like:
+        if h in groups:
+            j = header.index(h)
+            seen = Counter(v for r in rows if (v := r[j].strip()))
+            if min(seen.values(), default=0) >= ID_AXIS_MIN_ROWS:
+                out.append(h)
+    return out
 
 
 # --------------------------------------------------------------------------- 整数编码的类别列

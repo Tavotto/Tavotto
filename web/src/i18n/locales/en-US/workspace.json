@@ -2594,7 +2594,11 @@
     "groups": "Groups",
     "groupCount_one": "{{count}} group",
     "groupCount_other": "{{count}} groups",
-    "verdictFitsDetail": "Distinguishable under all four color vision types; smallest difference ΔE {{de}}"
+    "verdictFitsDetail": "Distinguishable under all four color vision types; smallest difference ΔE {{de}}",
+    "copyPalette": "Copy palette colors",
+    "copyColor": "Copy {{color}}",
+    "copyColorHint": "{{color}} · Click to copy",
+    "copyAll": "Copy all"
   },
   "buildList": {
     "title": "Preparing figures",

@@ -1196,6 +1196,58 @@
   },
   "changePlan": {
     "answer": {
+      "changed": {
+        "again": "Answer again",
+        "figure": "The figure has changed. This answer describes the earlier version.",
+        "figureData": "The figure has changed. The data below is up to date; the conclusion describes the earlier version.",
+        "standard": "The publication standard has changed. This answer follows the earlier standard.",
+        "standardData": "The publication standard has changed. The data below is up to date; the conclusion follows the earlier standard."
+      },
+      "relations": {
+        "axis": {
+          "fix": "use the color of “{{name}}”",
+          "say": "{{side}}: change the label and ticks to the color of “{{name}}”",
+          "title": "{{side}} uses the color of “{{with}}”, but its data is “{{name}}”"
+        },
+        "condition": {
+          "fix": "match panel {{from}}",
+          "say": "In panel {{to}}, make “{{name}}” match panel {{from}} ({{props}})",
+          "title": "“{{name}}” differs between panels {{from}} and {{to}}: {{props}}"
+        },
+        "dataSide": "Data",
+        "errorbar": {
+          "fix": "use the color of “{{name}}”",
+          "say": "Change the error bars of “{{name}}” to the color of “{{name}}”",
+          "title": "The error bars of “{{name}}” use the color of “{{with}}”"
+        },
+        "errorbarSide": "Error bar",
+        "legend": {
+          "fix": "match the data",
+          "say": "Make the legend entry “{{name}}” match its data",
+          "title": "Legend “{{name}}” differs from its data: {{props}}"
+        },
+        "legendSide": "Legend",
+        "more": "{{n}} more",
+        "ok": {
+          "colorbar": "The colorbar covers all of the data",
+          "errorbar": "Error bars match the color of their data",
+          "legend": "The legend matches the data"
+        },
+        "panel": "Panel {{n}}",
+        "props": {
+          "color": "color",
+          "linestyle": "line style",
+          "marker": "marker",
+          "style": "style"
+        },
+        "seePlan": "See the fix: {{fix}}",
+        "side": {
+          "bottom": "Bottom axis",
+          "left": "Left axis",
+          "right": "Right axis",
+          "top": "Top axis"
+        }
+      },
       "recommended": "Recommended",
       "confirm": "Confirm",
       "usePalette": "Switch the colors to {{name}} ({{colors}})",

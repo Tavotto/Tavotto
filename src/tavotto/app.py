@@ -87,6 +87,7 @@ from .engine import (
     ai_oauth as engine_ai_oauth,
     ai_providers as engine_ai_providers,
     ai_tasks as engine_ai_tasks,
+    answerfacts as engine_answerfacts,
     artifactcontext as engine_artifactcontext,
     artifactinspect as engine_artifactinspect,
     assetimport as engine_assetimport,
@@ -20325,6 +20326,34 @@ def api_change_plans_relay():
         except engine_ai_connections.ConnectionRefused:
             open_ = False
     resp = jsonify({"open": open_})
+    resp.headers["Cache-Control"] = "no-store"
+    return resp
+
+
+@app.post("/api/change-plans/answer-facts")
+def api_change_plans_answer_facts():
+    """回答卡跟着图走（ADR 0245）：`{kind: "vision" | "fit" | "relations", elements, relations?, standard?}` → `{data}`（形状同回答里那种主体；算不出来 = null）。
+
+    纯计算：`elements` 是画布上此刻那一版自己的元素表，不碰 worker、不问模型、不落盘。"""
+    body = request.get_json(force=True, silent=True)
+    if (
+        not isinstance(body, dict)
+        or set(body) - {"kind", "elements", "relations", "standard"}
+        or body.get("kind") not in engine_answerfacts.LIVE_KINDS
+        or not isinstance(body.get("elements"), list)
+    ):
+        return _change_plan_error("invalid_change_plan")
+    try:
+        standard = engine_changeplan.clean_standard(body.get("standard"))
+    except ValueError:
+        return _change_plan_error("invalid_change_plan")
+    try:
+        man = {"elements": body["elements"], "relations": body.get("relations")}
+        data = engine_answerfacts.refresh(body["kind"], man, standard)
+    except (TypeError, ValueError, KeyError, AttributeError):
+        LOG.warning("answer facts refresh failed", exc_info=True)
+        data = None
+    resp = jsonify({"data": data})
     resp.headers["Cache-Control"] = "no-store"
     return resp
 

@@ -50,11 +50,14 @@ SUB_DEFAULTS = {
     # 方案缩略图（12-22 Desk c-9ae105af32 选 A）：方案附一组图内改动，桌面端按这张图渲染缩略图、点了直接套用；
     # 评测后 12-22 默认开（Desk c-f0ea981ae2），只有显式 `False` 才关
     "previews": True,
+    # 对应关系核对（12-22 Desk c-d3514b44f1 定样子）：评测达标前默认关，只认显式 `True`
+    "relations": False,
 }
 #: 每个方案至多附几条改动（超了整组不要：方案该是一处小改动，不是一整张方案卡）
 MAX_OPTION_CHANGES = 6
 #: 第三期里由程序算数的三种主体（`answerfacts`）：模型只写 `{"kind": …}`，数据取本轮算好的 `AnswerContext`
 VISION_KIND, FIT_KIND, JOURNALS_KIND = "vision", "fit", "journals"
+RELATIONS_KIND = "relations"
 FIT_TARGETS = ("single", "double")
 STEPS_KIND = "steps"
 MAX_STEPS = 6
@@ -408,6 +411,7 @@ def clean(
     steps: bool | None = None,
     looks: bool | None = None,
     previews: bool | None = None,
+    relations: bool | None = None,
 ) -> tuple[dict | None, str, list[str]]:
     """模型的 `answer` → `(结构块或 None, 等价的 Markdown, 去掉的配色 / 色图 id 与编造的 gid)`。各开关缺省 = 现读配置；
     `gids` = 当前元素表（指向元素只认这里面的；None = 不知道，一律不带 gid）。
@@ -432,8 +436,12 @@ def clean(
     steps = sub_enabled("steps") if steps is None else steps
     looks = sub_enabled("looks") if looks is None else looks
     previews = sub_enabled("previews") if previews is None else previews
+    relations = sub_enabled("relations") if relations is None else relations
     ctx = ctx or AnswerContext()
     mk = main.get("kind") if isinstance(main, dict) else None
+    if mk == "sketch" and _s(main.get("text"), 1):
+        # 模型偶尔把示意图当成主体种类（12-22 评测）：解释文字在，按概念解释画
+        mk, main = "text", {**main, "kind": "text"}
     pd = dropped if point else None  # 指向关着：gid 一律不带，也不计编造
     gset = frozenset(gids) if gids is not None else None
     if mk == VISION_KIND:
@@ -454,6 +462,9 @@ def clean(
     elif mk == JOURNALS_KIND:
         if journals and ctx.journals:
             out["main"] = {"kind": JOURNALS_KIND, **ctx.journals}
+    elif mk == RELATIONS_KIND:
+        if relations and ctx.relations:
+            out["main"] = {"kind": RELATIONS_KIND, **ctx.relations}
     elif mk == STEPS_KIND:
         if steps:
             items = _steps(main.get("items"))
@@ -599,6 +610,11 @@ def to_markdown(a: dict) -> str:
             lines.append(f"- **{word}**：{_fmt(c['mm'])} mm（{round(c['scale'] * 100)}%{font}）")
         if "limit_pt" in main:
             lines.append(f"- **规范最小字号**：{_fmt(main['limit_pt'])} pt")
+    elif kind == RELATIONS_KIND:
+        lines += [f"- {answerfacts.relation_text(r)}" for r in main["rows"]]
+        if main.get("more"):
+            lines.append(f"- 另有 {main['more']} 处")
+        lines += [f"- {answerfacts._REL_OK_WORD[o['type']]}" for o in main["ok"]]
     elif kind == JOURNALS_KIND:
         heads = [j["label"] for j in main["journals"]]
         lines.append("| | " + " | ".join(heads) + " |")
@@ -700,6 +716,26 @@ PREVIEWS_RULE = (
 )
 
 
+RELATIONS_RULE = (
+    "- "
+    + '对应关系：`<figure_facts>` 里有「对应关系核对」那一句、用户问图有什么问题、图例 / 误差棒 / 颜色对不对得上时，`main` 写 `{"kind": "relations"}`（只写这一个键），界面按那句事实一行一处列出来，两端的样式由界面画，用户点一行就让你出修正。`lead` 说有几处、最要紧的是哪一处；图里还有别的问题时用一句「另外，……」写进 `note`。逐项对照期刊或规范的检查仍用 `checks`；没有那句事实时不用这种。'
+    + "\n"
+)
+
+
+def answer_of(obj: dict) -> object:
+    """模型输出里的回答对象。偶尔漏写外层 `answer`、把 `lead` / `main` 直接放在最外层（12-22 评测 1/40）：一样认。"""
+    if isinstance(obj.get("answer"), dict):
+        return obj["answer"]
+    if isinstance(obj.get("lead"), str) and not obj.get("reply"):
+        return {k: obj[k] for k in ("lead", "main", "next", "note", "sketch") if k in obj}
+    return obj.get("answer")
+
+
+_NO_NEXT = "主体已经是 `options` / `palettes` / `ask` 时不写"
+assert _NO_NEXT in PROMPT_RULES_HEAD
+
+
 def prompt_rules(colormaps: bool | None = None) -> str:
     """开关开着时追加到改图助手系统提示的一节（配色目录 id 现取，目录变了提示跟着变）。`colormaps`（缺省现读开关）关着时这一节与第一期逐字节相同。"""
     if colormaps is None:
@@ -722,6 +758,11 @@ def prompt_rules(colormaps: bool | None = None) -> str:
         ("steps", STEPS_RULE),
         ("looks", LOOKS_RULE),
         ("previews", PREVIEWS_RULE),
+        ("relations", RELATIONS_RULE),
     ):
         extra += rule if sub_enabled(name) else ""
-    return PROMPT_RULES_HEAD + extra + "- 配色目录 id：" + "、".join(palette_ids()) + "\n"
+    head = PROMPT_RULES_HEAD
+    # 对应关系的每一行本身就是可点的修正，不再另给按钮（12-22 Desk c-34186a8ba8）
+    if sub_enabled("relations"):
+        head = head.replace(_NO_NEXT, _NO_NEXT.replace("`ask`", "`ask` / `relations`"))
+    return head + extra + "- 配色目录 id：" + "、".join(palette_ids()) + "\n"

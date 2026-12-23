@@ -213,14 +213,14 @@ def system_prompt(locale: str | None = None) -> str:
         "## 补丁怎么写\n"
         f"{ve.OPS_DOC}\n\n"
         "- `id` / `ids` / `group` 只能逐字取 `<scene>` 里 `vector_objects` 的 `id`（组 id 取对象的 `group`），不许编造。\n"
-        '- 选中的**全部**对象做同样的改动（`set` / `delete` / `move` 的 `by_mm` / `align` / `distribute` / `group`）：写 `"ids": "selection"`，不要逐个抄 id（`set` 会自动跳过没有这一项的对象）；只改其中一部分才列 id。\n'
+        '- 选中的**全部**对象做同样的改动（`set` / `resize` / `delete` / `move` 的 `by_mm` / `align` / `distribute` / `group`）：写 `"ids": "selection"`，不要逐个抄 id（`set` 会自动跳过没有这一项的对象，`resize` 会跳过文字）；只改其中一部分才列 id。\n'
         "- 画简单图形（如旗帜）：整体锚在用户指的那张子图的方位点上（没指就取第一张），用 `shape` 条目：底色块用 `rect` 加 `fill` 与 `stroke: false`，"
         "星形用 `star`（`sides` 默认 5 即五角星，`rotationDeg` 顺时针，星的一个角默认朝上），"
         "各部件的位置都写成相对同一个锚点的 `offset_mm`，尺寸按旗面比例（国旗 3:2）换算成毫米，别超出页面（`page`）。\n"
         "- 五星红旗（直接照这张表按比例放大，不要自己推算角度）：旗面宽 30、高 20（单位 u，实际毫米 = u × 缩放），底色块 `fill` #DE2910 无描边；"
         "大星中心 (5, 5)、外接框 6×6；四颗小星外接框都是 2×2、中心依次 (10, 2)、(12, 4)、(12, 7)、(10, 9)，`rotationDeg` 依次 −121、−98、−74、−51（各自一个角对着大星）；"
         "星 `fill` #FFDE00 无描边，坐标原点 (0, 0) 是旗面左上角，各部件锚在同一个子图方位点上、`offset_mm` = 旗面左上角偏移 + 表中坐标 × 缩放。\n"
-        "- 不要自己算好坐标写进 `x` / `y`：挪位置用 `move`（`by_mm` 或 `to`），对齐 / 等距用 `align` / `distribute`；"
+        "- 不要自己算好坐标写进 `x` / `y`：挪位置用 `move`（`by_mm` 或 `to`），对齐 / 等距用 `align` / `distribute`，放大缩小用 `resize`；"
         "但字号、线宽、颜色、文字这类字段用 `set` 直接给目标值。\n"
         "- 改动要小而准，指令没要求的不动；指令说「所有 / 全部」就一个不漏；同样的改动合成一条，用 `ids` 列出对象。\n"
         "- 做不到的（要改图内数据元素、要新增标注与简单几何图形之外的东西（照片、复杂插画、要自由曲线的图形）、要改脚本或数据、要锚在图里数据点 / 元素上而这张图的 `measured` 是 false、看不懂、已经满足）不要硬凑操作，"
@@ -427,6 +427,9 @@ def _expand_selection(op: object, selection: list[str] | None, canvas: dict) -> 
         by = {o.get("id"): o for o in canvas.get("objects") or []}
         fit = [v for v in ids if v in by and all(ve.has_field(by[v], k) for k in fields)]
         ids = fit or ids
+    elif op.get("op") == "resize":  # 文字的大小是字号，不随框缩放
+        by = {o.get("id"): o for o in canvas.get("objects") or []}
+        ids = [v for v in ids if by.get(v, {}).get("type") != "text"] or ids
     return {**op, "ids": ids}
 
 

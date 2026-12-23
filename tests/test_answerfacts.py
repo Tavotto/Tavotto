@@ -2,6 +2,10 @@
 
 from __future__ import annotations
 
+import copy
+import json
+from pathlib import Path
+
 from tavotto.engine import answerblocks as ab, answerfacts as af
 
 
@@ -235,7 +239,9 @@ def test_steps_and_looks():
 
 
 def test_prompt_unchanged_when_third_phase_switches_are_off(monkeypatch):
-    off = {k: False for k in ("vision", "fit", "journals", "steps", "looks", "previews")}
+    off = {
+        k: False for k in ("vision", "fit", "journals", "steps", "looks", "previews", "relations")
+    }
     monkeypatch.setattr(ab.config, "load", lambda: {"ai": {"answer_blocks": off}})
     base = ab.prompt_rules()
     assert "vision" not in base and "`steps`" not in base and "look" not in base
@@ -375,6 +381,146 @@ def test_option_marks_box_the_changed_element_and_skip_whole_figure_boxes():
     assert cp.option_marks(man, [{"gid": "lg"}]) == {"aspect": 1.5, "box": [0.1, 0.1, 0.2, 0.2]}
     assert cp.option_marks(man, [{"gid": "ax"}]) == {"aspect": 1.5}
     assert cp.option_marks({}, [{"gid": "lg"}]) == {}
+
+
+def test_refresh_recomputes_from_the_current_elements_with_the_same_functions():
+    """回答跟着图走（ADR 0245）：同一个函数、同一套阈值；期刊对照与图无关，不在能重算的里面。"""
+    assert af.LIVE_KINDS == ("vision", "fit", "relations")
+    assert af.refresh("vision", RED_GREEN, None) == af.vision(RED_GREEN)
+    assert af.refresh("fit", RED_GREEN, NATURE) == af.fit(RED_GREEN, NATURE)
+    assert af.refresh("fit", RED_GREEN, None) is None
+    assert af.refresh("journals", RED_GREEN, NATURE) is None
+
+
+# --------------------------------------------------------------------------- 对应关系核对
+#: 真 worker 的输出（`scripts/eval/answer_blocks/corpus/figs.py` 的三张图，只裁掉用不到的元素与属性）
+WORKER = json.loads(
+    (Path(__file__).parent / "fixtures" / "answer_relations_worker.json").read_text(
+        encoding="utf-8"
+    )
+)
+
+
+def test_relations_from_real_worker_output():
+    rows = {k: af.relations(m)["rows"] for k, m in WORKER.items()}
+    leg, err = rows["RelLegend"]
+    assert (leg["type"], leg["name"], leg["props"]) == ("legend", "Control", ["color"])
+    assert leg["a"] == {"shape": "line", "color": "#1f77b4", "marker": "o"}
+    assert leg["b"]["color"] == "#d62728"
+    # 误差棒自己没有系列名：用图例里的那个名字
+    assert (err["type"], err["name"], err["with"]) == ("errorbar", "Low dose", "High dose")
+    assert err["a"] == {"shape": "err", "color": "#2ca02c"} and err["b"]["color"] == "#ff7f0e"
+    (cond,) = rows["RelPanels"]
+    assert (cond["name"], cond["panels"], cond["props"]) == ("WT", [2, 1], ["color"])
+    assert (cond["a"]["color"], cond["b"]["color"]) == ("#009e73", "#0072b2")
+    (ax,) = rows["RelTwin"]
+    assert (ax["side"], ax["name"], ax["with"]) == ("right", "Humidity", "Temperature")
+    assert ax["a"]["color"] == "#d62728" and ax["b"]["color"] == "#1f77b4"
+
+
+def test_relations_ok_only_when_everything_was_compared():
+    """图例三项里有一项没比成（unchecked）、一项不一致：不说「图例都一致」；两个子图四项全比过才说。"""
+    assert af.relations(WORKER["RelLegend"])["ok"] == []
+    assert af.relations(WORKER["RelPanels"])["ok"] == [{"type": "legend", "count": 4}]
+    cut = copy.deepcopy(WORKER["RelPanels"])
+    cut["relations"]["truncated"] = ["relations"]
+    assert af.relations(cut)["ok"] == []
+
+
+def test_relations_unknown_is_none_and_rows_over_the_limit_are_counted():
+    bad = copy.deepcopy(WORKER["RelTwin"])
+    bad["relations"]["status"] = "unknown"
+    assert af.relations(bad) is None and af.relations({"elements": []}) is None
+    many = copy.deepcopy(WORKER["RelTwin"])
+    many["relations"]["findings"] *= 8
+    got = af.relations(many)
+    assert len(got["rows"]) == af.MAX_REL_ROWS and got["more"] == 2
+
+
+def test_relations_card_needs_the_switch_and_a_mismatch(monkeypatch):
+    ctx = af.build(WORKER["RelLegend"], None, "这张图有什么问题", relations_on=True)
+    assert ctx.relations and any(f.startswith("对应关系核对") for f in ctx.facts)
+    out, md, _ = ab.clean(
+        {"lead": "有 2 处。", "main": {"kind": "relations"}}, relations=True, ctx=ctx
+    )
+    assert out["main"]["kind"] == "relations" and len(out["main"]["rows"]) == 2
+    for r in ctx.relations["rows"]:
+        assert af.relation_text(r) in md
+    off, _, _ = ab.clean({"lead": "x", "main": {"kind": "relations"}}, relations=False, ctx=ctx)
+    assert "main" not in off
+    # 都对得上：没有卡、没有那句事实（模型看不到就不会用）
+    fine = copy.deepcopy(WORKER["RelPanels"])
+    fine["relations"]["findings"] = []
+    assert af.build(fine, None, "有什么问题", relations_on=True).relations is None
+    assert not af.build(WORKER["RelLegend"], None, "有什么问题").facts[1:]
+    monkeypatch.setattr(ab.config, "load", lambda: {})
+    assert ab.RELATIONS_RULE not in ab.prompt_rules(), "评测达标前默认关"
+    assert ab.PROMPT_RULES_HEAD in ab.prompt_rules(), "关着时逐字节不变"
+    monkeypatch.setattr(ab.config, "load", lambda: {"ai": {"answer_blocks": {"relations": True}}})
+    assert ab.RELATIONS_RULE in ab.prompt_rules()
+    assert "`ask` / `relations` 时不写" in ab.prompt_rules()
+
+
+def test_misplaced_fields_still_reach_the_user():
+    """12-22 评测里模型放错字段的两种原样输出：解释文字与结论都不能丢。"""
+    out, md, _ = ab.clean(
+        {
+            "lead": "由你定。",
+            "main": {"kind": "sketch", "sketch": "sd-sem", "text": "SD 是离散程度。"},
+        },
+        sketch=True,
+    )
+    assert out["main"] == {"kind": "text", "text": "SD 是离散程度。"} and out["sketch"] == "sd-sem"
+    assert "SD 是离散程度。" in md
+    flat = {"intent": "question", "lead": "有两处。", "main": {"kind": "relations"}, "note": "另外"}
+    assert ab.answer_of(flat) == {k: flat[k] for k in ("lead", "main", "note")}
+    assert ab.answer_of({"answer": {"lead": "a"}, "lead": "b"}) == {"lead": "a"}
+    assert ab.answer_of({"intent": "question", "reply": "原话", "lead": "b"}) is None
+
+
+def _scatter(gid, shape):
+    f = {"prop": "marker", "value": "original", "marker_current": shape}
+    return {"gid": gid, "role": "scatter", "label": "散点 “WT”", "editable": [f]}
+
+
+def test_relation_samples_draw_the_marker_on_the_figure_not_the_selected_value():
+    """散点没换过标记时 `value` 是 `original`；两端要画图上真实的形状（Codex #3236）。"""
+    path = {"kind": "path", "vertices": [[0, 0], [0.5, 0.5]], "codes": None}
+    f = {
+        "check": "condition-style-mismatch",
+        "subject": "axes_1.s",
+        "other": "axes_0.s",
+        "axes": "axes_1",
+        "props": ["marker"],
+        "detail": {"label": "WT"},
+    }
+    axes = [{"gid": f"axes_{i}", "role": "axes", "label": f"子图 {i + 1}"} for i in (0, 1)]
+
+    def ends(a, b):
+        els = [*axes, _scatter("axes_1.s", a), _scatter("axes_0.s", b)]
+        (r,) = af.relations({"elements": els, "relations": {"status": "ok", "findings": [f]}})[
+            "rows"
+        ]
+        return r["a"], r["b"]
+
+    named = {"kind": "named", "name": "^"}
+    assert ends(named, {"kind": "named", "name": "s"}) == (
+        {"shape": "mark", "marker": "^"},
+        {"shape": "mark", "marker": "s"},
+    )
+    a, b = ends(path, {"kind": "multiple"})
+    assert a == {"shape": "mark", "marker": "custom", "path": path}
+    assert b == {"shape": "bar"}, "说不出形状就只给色块"
+
+
+def test_errorbars_are_not_called_consistent_when_one_group_was_never_compared():
+    link = {"type": "errorbar->series", "confidence": "certain", "check": "consistent"}
+    ents = [{"gid": f"axes_0.errorbar_{i}", "kind": "errorbar"} for i in (0, 1)]
+    rel = {"status": "ok", "relations": [link], "entities": ents[:1]}
+    assert af.relations({"elements": [], "relations": rel})["ok"] == [
+        {"type": "errorbar", "count": 1}
+    ]
+    assert af.relations({"elements": [], "relations": {**rel, "entities": ents}})["ok"] == []
 
 
 def test_min_font_measures_drawn_text_not_legend_container():

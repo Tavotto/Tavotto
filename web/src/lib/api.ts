@@ -6010,6 +6010,7 @@ export interface ChangePlanAnswer {
     | ({ kind: 'vision' } & ChangePlanAnswerVision)
     | ({ kind: 'fit'; target: 'single' | 'double' } & ChangePlanAnswerFit)
     | ({ kind: 'journals' } & ChangePlanAnswerJournals)
+    | ({ kind: 'relations' } & ChangePlanAnswerRelations)
     | { kind: 'steps'; items: { text: string; done?: boolean }[] }
   next?: { label: string; say: string }[]
   note?: string
@@ -6052,6 +6053,35 @@ export interface ChangePlanAnswerJournals {
   journals: { id: string; label: string }[]
   rows: { id: 'single_mm' | 'double_mm' | 'min_font_pt' | 'fonts' | 'min_dpi'; values: (number | string | null)[]; differs: boolean }[]
   rev: number
+}
+
+/** 对应关系核对的一端：按元素当前样式画的小示意 */
+export interface ChangePlanRelationSample {
+  shape: 'line' | 'mark' | 'bar' | 'err' | 'axis'
+  color?: string | null
+  ls?: '--' | ':' | '-.'
+  marker?: string
+  /** 名字画不出的标记：引擎量好的几何（`marker_current`） */
+  path?: MarkerShape
+}
+export interface ChangePlanRelationRow {
+  type: 'legend' | 'errorbar' | 'condition' | 'axis'
+  /** 所属数据的名字；`with` = 被误用了颜色的那一条 */
+  name: string
+  with?: string
+  props: ('color' | 'linestyle' | 'marker' | 'style')[]
+  /** 同名系列：[对不上的那个子图, 对照的那个子图] */
+  panels?: [number, number]
+  side?: 'left' | 'right' | 'top' | 'bottom'
+  gid: string
+  a: ChangePlanRelationSample
+  b: ChangePlanRelationSample
+}
+export interface ChangePlanAnswerRelations {
+  rows: ChangePlanRelationRow[]
+  /** 全部比过且一致的 */
+  ok: { type: 'legend' | 'errorbar' | 'colorbar'; count: number }[]
+  more?: number
 }
 
 export interface ChangePlanAnswerTune {
@@ -6184,6 +6214,21 @@ async function changePlanFetch(path: string, init?: RequestInit): Promise<Record
     )
   }
   return out
+}
+
+/** 回答卡跟着图走（ADR 0245）：按画布上此刻那一版的元素表在本机重算色觉 / 印刷尺寸 / 对应关系，不问模型；算不出来 = null */
+export async function refreshAnswerFacts(body: {
+  kind: 'vision' | 'fit' | 'relations'
+  elements: readonly unknown[]
+  relations?: FigureRelations
+  standard?: ChangePlanStandard
+}): Promise<ChangePlanAnswerVision | ChangePlanAnswerFit | ChangePlanAnswerRelations | null> {
+  const out = await changePlanFetch('/api/change-plans/answer-facts', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(body),
+  })
+  return out.data && typeof out.data === 'object' ? (out.data as ChangePlanAnswerVision | ChangePlanAnswerFit | ChangePlanAnswerRelations) : null
 }
 
 /** 生成一份修改方案：立刻回任务（202）；同一 `client_request_id` 回同一个任务。失败（native / 没连 AI / 同图忙…）抛带稳定 code 的 `EngineError`。 */

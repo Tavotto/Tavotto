@@ -215,3 +215,47 @@ def test_an_explicit_edge_equal_to_the_line_colour_is_still_explicit(tmp_path_fa
     finally:
         pool.discard(r)
     assert got == expected
+
+
+#: 没有数据线的误差线（柱图 `yerr`、`fmt="none"`）：元素表报的必须是画出来的颜色。横帽的 `color` 是
+#: 没人看得见的循环色，按它报，黑误差线会显示成蓝色。
+REPORTED_LIBRARY = """\
+import matplotlib.pyplot as plt
+
+
+def main():
+    fig, ax = plt.subplots(figsize=(3.0, 2.2))
+    ax.bar([0, 1], [1, 2], color="#1f77b4", yerr=0.3, capsize=5)
+    ax.bar([3, 4], [1, 2], color="#1f77b4", yerr=0.3, capsize=5, ecolor="#2ca02c")
+    ax.bar([6, 7], [1, 2], color="#1f77b4", yerr=0.3)
+    ax.errorbar([9, 10], [1, 2], yerr=0.3, fmt="none", capsize=5, ecolor="#9467bd")
+    ax.errorbar([12, 13], [1, 2], yerr=0.3, capsize=5, color="#ff7f0e", ecolor="#000000")
+    fig.savefig("EbReported.pdf")
+"""
+
+
+def _reported(manifest):
+    return [
+        next(f["value"] for f in e["editable"] if f["prop"] == "color")
+        for e in sorted(
+            (e for e in manifest["elements"] if e["role"] == "errorbar"), key=lambda e: e["gid"]
+        )
+    ]
+
+
+def test_the_reported_colour_is_the_one_drawn(tmp_path):
+    script, stem = "fig_errorbar_reported.py", "EbReported"
+    (tmp_path / script).write_text(REPORTED_LIBRARY, encoding="utf-8")
+    w = pool.one_shot(script, str(tmp_path), "main")
+    w.ensure_built()
+    try:
+        manifest = w.override(stem, [])["manifest"]
+        original = _reported(manifest)
+        # 最后一条带数据线：报的仍是线的颜色
+        assert original == ["#000000", "#2ca02c", "#000000", "#9467bd", "#ff7f0e"]
+        gid = min(e["gid"] for e in manifest["elements"] if e["role"] == "errorbar")
+        red = w.override(stem, [{"gid": gid, "prop": "color", "value": "#d62728"}])["manifest"]
+        assert _reported(red) == ["#d62728", *original[1:]]
+        assert _reported(w.override(stem, [])["manifest"]) == original
+    finally:
+        pool.discard(w)
