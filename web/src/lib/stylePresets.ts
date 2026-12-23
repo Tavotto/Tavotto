@@ -104,7 +104,7 @@ export const STYLE_ROLE_PROPS: Record<string, string[]> = {
   errorbar: ['linewidth', 'capsize', 'cap_thickness'],
   bar_series: ['linewidth', 'edgecolor'],
   axes: ['spine_linewidth', 'spine_color'],
-  colorbar: ['tick_fontsize', 'outline_width'],
+  colorbar: ['tick_fontsize', 'outline_width', 'outline_color'],
 }
 
 /**

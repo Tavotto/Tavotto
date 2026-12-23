@@ -119,6 +119,8 @@ export function normalizeLayout(
           : {}),
       }
     }
+    // 插件配色的登记：丢了它，桌面换配色时那几格会被当成手改
+    if (Array.isArray(raw.paletteOwned)) doc.paletteOwned = raw.paletteOwned as FigureDocument['paletteOwned']
     // 不认识的键原样带过来（先铺未知键、已知字段压在后面）
     return { ...unknownDocKeys(raw), ...doc }
   }

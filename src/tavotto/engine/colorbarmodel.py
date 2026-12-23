@@ -56,6 +56,8 @@ class ColorbarProxy:
 
     def __init__(self, cb, host=None, cbax_gid: str = "", host_gid: str = "", ordinal: int = 0):
         self.cb = cb
+        # A transparent override must not become the alpha for the next RGB edit.
+        self.outline_alpha = cb.outline.get_edgecolor()[3] or 1.0
         self.host = host  # 宿主 Axes（方向翻转的落位参照）
         self.cbax_gid = cbax_gid  # 色条**轴**的 gid（axes_i）
         self.host_gid = host_gid
@@ -179,6 +181,17 @@ def _preserve_tick_sides(cb, draw, *args):
         axis.set_tick_params(which=level, **params)
 
 
+def keep_tick_sides_on_update(cb):
+    """Keep both edge pens when the colour bar follows its mappable."""
+    mappable = cb.mappable
+
+    def update(changed):
+        _preserve_tick_sides(cb, cb.update_normal, changed)
+
+    mappable.callbacks.disconnect(mappable.colorbar_cid)
+    mappable.colorbar_cid = mappable.callbacks.connect("changed", update)
+
+
 def _set_cb_extend(p: "ColorbarProxy", v) -> None:
     """开/关色条两端的延伸三角（neither / both / min / max）。
 
@@ -264,17 +277,26 @@ def _get_cb_cmap(p: "ColorbarProxy"):
     return getattr(m, "_mm_orig_cmap", None) or m.get_cmap()
 
 
+def set_member_cmap(mappable, palette):
+    """A scalar grid can declare an independent fill for missing observations."""
+    if hasattr(mappable, "_tavotto_missing_color"):
+        from matplotlib import colormaps
+
+        palette = colormaps.get_cmap(palette).with_extremes(bad=mappable._tavotto_missing_color)
+    mappable.set_cmap(palette)
+
+
 def _set_cb_cmap(p: "ColorbarProxy", v, state: FollowState) -> None:
     """色条的色图写到它的 mappable、**全部色阶兄弟**（`scale_siblings`），以及组里**其它色条**的
     mappable 上（`scale_colorbars`）——组里一个已登记图元都没有、只有几条独立 `ScalarMappable`
     色条共用 norm 时，兄弟是空的，不写到别的色条上它们就各自为政（#1159 评审）。"""
     m = p.cb.mappable
-    m.set_cmap(v)
+    set_member_cmap(m, v)
     for sib in scale_siblings(state, m):
-        sib.set_cmap(v)
+        set_member_cmap(sib, v)
     for other in scale_colorbars(state, m):
         if other is not p:
-            other.cb.mappable.set_cmap(v)
+            set_member_cmap(other.cb.mappable, v)
 
 
 _set_cb_cmap._needs_state = True  # noqa: SLF001
@@ -1565,6 +1587,16 @@ def _refresh_axes_follow(state: FollowState) -> None:
         pass
 
 
+def _set_outline_color(proxy, color):
+    """Recolour the guide without discarding an embedded stroke opacity."""
+    outline = proxy.cb.outline
+    if isinstance(color, str) and len(color) == 7 and color.startswith("#"):
+        from matplotlib.colors import to_rgba
+
+        color = to_rgba(color, alpha=proxy.outline_alpha)
+    outline.set_edgecolor(color)
+
+
 #: `overrides.HANDLERS` 里色条那一段（`ColorbarProxy` 伪元素），按原位置 `**` 展开。
 HANDLERS: dict[tuple[str, str], tuple] = {
     ("colorbar", "label"): (
@@ -1594,6 +1626,7 @@ HANDLERS: dict[tuple[str, str], tuple] = {
         lambda p: bool(p.cb.outline.get_visible()),
         lambda p, v: p.cb.outline.set_visible(bool(v)),
     ),
+    ("colorbar", "outline_color"): (lambda p: p.cb.outline.get_edgecolor(), _set_outline_color),
     ("colorbar", "outline_width"): (
         lambda p: float(p.cb.outline.get_linewidth()),
         lambda p, v: p.cb.outline.set_linewidth(float(v)),

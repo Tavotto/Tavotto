@@ -119,7 +119,7 @@
       },
     }
     // 严格同源：与 web/src/i18n/locale.ts 的 normalizeLocale、src-tauri/src/i18n.rs 的 normalize 逐分支一致，
-    // 三张壳页面的这一段逐字相同（向量表 tests/golden/ui_locale_vectors.json；tests/test_desktop_i18n.py 用 node 实跑）。
+    // 四张壳页面的这一段逐字相同（向量表 tests/golden/ui_locale_vectors.json；tests/test_desktop_i18n.py 用 node 实跑）。
     // 回十一门界面语言之一的完整标签，认不出回 null。
     const pick = (tag) => {
       const parts = String(tag || '').trim().toLowerCase().replace(/_/g, '-').split('-')

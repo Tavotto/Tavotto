@@ -99,6 +99,53 @@ test('连续缺失全局样式时停在可操作的重载提示，不启动应�
   expect(await page.evaluate(() => sessionStorage.getItem('tavotto.bootRetry'))).toBeNull()
 })
 
+test('登录请求的连接断开一次：用同一枚凭据再试后进入应用，不需要重新加载', async ({ app, page }) => {
+  const a = await app({ noProject: true, auth: true })
+  const sent: string[] = []
+  let loads = 0
+  page.on('request', (r) => {
+    if (r.isNavigationRequest() && r.frame() === page.mainFrame()) loads += 1
+  })
+  await page.route((u) => u.pathname === '/api/session/bootstrap', (route) => {
+    sent.push(route.request().postDataJSON().nonce)
+    return sent.length === 1 ? route.abort('failed') : route.continue()
+  })
+  await page.goto(a.loginURL!, { waitUntil: 'commit' })
+  await expect(page.locator('main[data-home-variant]')).toBeVisible()
+  expect(sent).toHaveLength(2)
+  expect(new Set(sent).size).toBe(1)
+  expect(loads).toBe(1)
+  expect(new URL(page.url()).hash).toBe('')
+})
+
+test('桌面窗口里登录请求一直送不到：恢复后点「重新加载」就能进入应用，凭据不丢', async ({ app, page }) => {
+  const a = await app({ noProject: true, auth: true })
+  // 只为走桌面壳那一支失败页（带「重新加载」）；壳命令一律拒绝，页面按老版本的壳回退
+  await page.addInitScript(() => {
+    Object.assign(window, {
+      __TAURI_INTERNALS__: {
+        invoke: () => Promise.reject(new Error('unsupported')),
+        transformCallback: () => 0,
+        metadata: { currentWindow: { label: 'main' }, currentWebview: { label: 'main' } },
+      },
+    })
+  })
+  let sent = 0
+  await page.route((u) => u.pathname === '/api/session/bootstrap', (route) => {
+    sent += 1
+    return route.abort('failed')
+  })
+  await page.goto(a.loginURL!, { waitUntil: 'commit' })
+  const reload = page.locator('[data-boot-failure] [data-boot-reload]')
+  await expect(reload).toBeVisible({ timeout: 15_000 })
+  expect(sent).toBe(4)
+  expect(new URL(page.url()).hash).toBe('')
+  await page.unrouteAll()
+  await reload.click()
+  await expect(page.locator('main[data-home-variant]')).toBeVisible()
+  expect(new URL(page.url()).hash).toBe('')
+})
+
 test('空样式表和应用分块相继失败时共用一次恢复机会', async ({ app, page }) => {
   const a = await app({ noProject: true })
   let styles = 0

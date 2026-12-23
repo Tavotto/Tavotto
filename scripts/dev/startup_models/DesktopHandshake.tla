@@ -6,11 +6,11 @@ EXTENDS Naturals
 \* security, WebView paint or the truth of an engine's reported version.
 CONSTANTS Mode, RequireHTTP, FreshPath, AttemptLimit, Deadline, GuardRescue,
           RequireSession, SplashTimer, WaitForStdinExit, CleanTmp, CleanBad,
-          CleanLast
+          CleanLast, KeepCredential, LoginLimit, RedeemOnce
 VARIABLE s
 New(g) == [phase |-> "launch", launch |-> g, source |-> 0, child |-> "none",
            file |-> "none", verified |-> FALSE, tries |-> 0, entered |-> FALSE,
-           auth |-> 0, exchanges |-> 0, reason |-> ""]
+           auth |-> 0, exchanges |-> 0, sends |-> 0, reason |-> ""]
 Init == s = New(1)
 Pre == {"launch","hello","await-ready","listener","probe","verified"}
 Fails == Mode = "mixed"
@@ -93,12 +93,24 @@ Notice ==
   /\ s' = [s EXCEPT !.phase = "notice", !.reason = "navigation"]
 Load ==
   /\ s.phase \in {"navigation","notice"} /\ Mode # "html-stall"
-  /\ s' = [s EXCEPT !.phase = "auth", !.exchanges = 1, !.reason = ""]
+  /\ s' = [s EXCEPT !.phase = "auth", !.sends = 1, !.reason = ""]
+Redeemable == s.source = s.launch /\ (s.exchanges = 0 \/ ~RedeemOnce)
 Exchange ==
-  /\ s.phase = "auth" /\ s.source = s.launch
-  /\ s' = [s EXCEPT !.phase = "bootstrap", !.auth = s.launch]
+  /\ s.phase = "auth" /\ Redeemable
+  /\ Mode # "login-dead" /\ (Mode # "login-drop" \/ s.sends > 1)
+  /\ s' = [s EXCEPT !.phase = "bootstrap", !.auth = s.launch, !.exchanges = @+1]
+\* A dropped connection is ambiguous to the page. The request may never have
+\* arrived, or the server redeemed it and the reply (with its cookie) was lost.
+\* The page repeats the same credential; the server decides if it is spent.
+LoginLost ==
+  /\ s.phase = "auth"
+  /\ Fails \/ Mode = "login-dead" \/ (Mode = "login-drop" /\ s.sends = 1)
+  /\ \E served \in (IF Fails /\ Redeemable THEN {0,1} ELSE {0}):
+       s' = IF KeepCredential /\ (s.sends < 4 \/ ~LoginLimit)
+            THEN [s EXCEPT !.sends = IF @ < 5 THEN @+1 ELSE @, !.exchanges = @+served]
+            ELSE [PageError("session") EXCEPT !.exchanges = @+served]
 Reject ==
-  /\ s.phase = "auth" /\ (Fails \/ s.source # s.launch)
+  /\ s.phase = "auth" /\ (Fails \/ ~Redeemable)
   /\ s' = IF RequireSession THEN PageError("session")
           ELSE [s EXCEPT !.phase = "bootstrap"]
 Mount ==
@@ -113,13 +125,13 @@ Rescue ==
   /\ s' = New(s.launch+1)
 Automatic == Launch \/ Hello \/ Write \/ Corrupt \/ Announce \/ Probe \/ Serve \/ Disconnect \/ Expire \/
              Stop \/ Finish \/ LastWrite \/ Wait \/ Release \/
-             Fault \/ Navigate \/ Notice \/ Load \/ Exchange \/ Reject \/ Mount
+             Fault \/ Navigate \/ Notice \/ Load \/ Exchange \/ LoginLost \/ Reject \/ Mount
 Step == Automatic \/ Close \/ Rescue \/ PageFault
 Next == Step \/ (UNCHANGED s /\ ~ENABLED Automatic)
 Spec == Init /\ [][Next]_s /\ WF_s(Automatic)
 NoPrematureNavigation == s.entered => s.verified
 SameLaunch == s.entered => s.source = s.launch
-Bound == s.tries <= 3 /\ s.exchanges <= 1
+Bound == s.tries <= 3 /\ s.exchanges <= 1 /\ s.sends <= 4
 NoFailedChild == s.phase \in {"closed","rescue"} => s.child \in {"none","reaped"}
 NoLeftovers == s.phase \in {"closed","rescue"} => s.file = "none"
 Authenticated == s.phase \in {"bootstrap","interactive"} => s.auth = s.launch
@@ -127,6 +139,6 @@ Classified == s.phase \in {"rescue","page-error","notice"} => s.reason # ""
 NoRescueAfterEntry == [](s.entered => []s.entered)
 Feedback == <>(s.phase \in {"interactive","closed","rescue","page-error","notice"})
 Progress == (Mode # "html-stall") => <>(s.phase \in {"interactive","closed","rescue","page-error"})
-NoExchangeOnSplash == s.phase = "notice" => s.entered /\ s.exchanges = 0
-HealthyStarts == (Mode = "healthy") => <>(s.phase = "interactive")
+NoExchangeOnSplash == s.phase = "notice" => s.entered /\ s.sends = 0
+HealthyStarts == (Mode \in {"healthy","login-drop"}) => <>(s.phase = "interactive")
 ===============================================================================

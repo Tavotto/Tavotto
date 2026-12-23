@@ -1,7 +1,7 @@
 """Agent 绘图评测集（`scripts/eval/harness/`，ADR 0223 第 1 期）的单测：不叫模型、不要高级版组件。
 
 盯的是：题库与生成脚本一致；参考图出处齐全（文件在、sha256 对得上、许可在白名单）；每题自洽；C 类判据有正例也有反例；
-评分各指标有牙齿（同一张图满分、改了就低）；变形生成器会把悬空的依赖一并删。真组件那一圈（`hx_run.py run Aref / Mut`）要本地高级版源码，不进 CI；有 `EVAL_PRO_SRC` 且装了 matplotlib 时最后两条会一起跑。"""
+评分各指标有牙齿（同一张图满分、改了就低）；变形生成器会把悬空的依赖一并删。装了字体与 matplotlib 时最后几条会真跑引擎。"""
 
 from __future__ import annotations
 
@@ -18,6 +18,7 @@ sys.path.insert(0, str(EVAL))
 
 import hx_build_corpus  # noqa: E402
 import hx_common  # noqa: E402
+import hx_edit as E  # noqa: E402
 import hx_predicates as P  # noqa: E402
 import hx_refs  # noqa: E402
 
@@ -88,8 +89,14 @@ def test_every_task_is_self_consistent():
     for t in CORPUS["tasks"]:
         assert t["id"] not in seen
         seen.add(t["id"])
-        assert t["type"] in ("A", "B", "C") and t["ref"] in refs and t["instruction"]
-        assert t["tier"] == refs[t["ref"]]["tier"]
+        assert t["type"] in ("A", "B", "C") and t["instruction"]
+        if "start" in t:  # 自带起点的 C 题：没有参考图
+            assert t["type"] == "C" and t["ref"] is None
+            assert t["tier"] in ("simple", "medium", "complex")
+            names = [it["name"] for it in t["start"]]
+            assert len(names) == len(set(names)), t["id"]
+        else:
+            assert t["ref"] in refs and t["tier"] == refs[t["ref"]]["tier"]
         if t["type"] == "B":
             assert (EVAL / t["image"]).is_file()
             assert refs[t["ref"]]["title"] not in t["instruction"]  # B 题面不泄漏答案
@@ -100,20 +107,14 @@ def test_every_task_is_self_consistent():
         names = [it["name"] for it in r["items"]]
         assert len(names) == len(set(names)), r["id"]
         assert sum(it["kind"] == "frame" for it in r["items"]) == 1  # 一个 add 最多一个框
-        assert len(r["items"]) <= 24  # 含机理图条目的 add 上限
+        assert len(r["items"]) <= 24
         # 主线：标准答案只用原生元素，全部锚点定位（没有绝对毫米坐标），且都进示意图框
         assert {it["kind"] for it in r["items"]} <= {"frame", "shape", "arrow", "text"}, r["id"]
         assert not any("at_mm" in it for it in r["items"] if it["kind"] != "frame"), r["id"]
         assert all(it.get("frame") == "frm" for it in r["items"] if it["kind"] != "frame"), r["id"]
-        if r.get("items_glyph"):
-            assert any(it.get("glyph") for it in r["items_glyph"])
     types = [t["type"] for t in CORPUS["tasks"]]
     assert types.count("B") == len(refs)
-    glyph_variants = [r for r in refs.values() if r.get("items_glyph")]
-    assert types.count("A") == len(refs) + len(
-        glyph_variants
-    )  # 每张图一道 A，另有少数题把内置图元作可选项（AG-）
-    assert 0 < len(glyph_variants) * 3 <= len(refs)  # 图元只在少数题里出场
+    assert types.count("A") == len(refs)  # 每张图一道 A
     tiers = [r["tier"] for r in refs.values()]
     assert (tiers.count("simple"), tiers.count("medium"), tiers.count("complex")) == (10, 10, 10)
     foreign = [r for r in refs.values() if r["style"] == "foreign"]
@@ -283,9 +284,56 @@ def test_every_c_task_reference_passes_and_the_start_fails():
     for t in CORPUS["tasks"]:
         if t["type"] != "C":
             continue
-        start = refs[t["ref"]]["items"]
+        start = t.get("start") or refs[t["ref"]]["items"]
         assert P.evaluate(t, start, t["reference"])["ok"], t["id"]
         assert not P.evaluate(t, start, start)["ok"], t["id"]  # 什么都不改 = 没完成（判据有牙齿）
+
+
+def test_corpus_counts_and_every_c_task_has_an_answer_and_a_counterexample():
+    by_type = {k: [t for t in CORPUS["tasks"] if t["type"] == k] for k in "ABC"}
+    assert {k: len(v) for k, v in by_type.items()} == {"A": 30, "B": 30, "C": 15}
+    for t in by_type["C"]:
+        assert t["solution"] and t["counterexamples"], t["id"]
+        assert {c["category"] for c in t["counterexamples"]} <= set(E.LABELS), t["id"]
+        assert bool(t.get("start")) != bool(t["ref"]), t["id"]  # 起点：自带，或参考图的标准答案
+        # 示意图只用原生元素
+        kinds = {i["kind"] for i in t.get("start") or []}
+        assert kinds <= {"frame", "shape", "arrow", "text", "connector"}, t["id"]
+
+
+def test_offset_shifted_and_size_equals_pass_and_fail():
+    start = [{"kind": "shape", "name": "a", "size_mm": [22, 22], "at": {"offset_mm": [40, 34]}}]
+    got = [{"kind": "shape", "name": "a", "size_mm": [24, 24], "at": {"offset_mm": [55, 34]}}]
+    moved = {"name": "a", "d": [15, 0]}
+    assert P.p_offset_shifted(moved, start, got)[0]
+    assert not P.p_offset_shifted(moved, start, start)[0]
+    assert P.p_size_equals({"name": "a", "size": [24, 24]}, start, got)[0]
+    assert not P.p_size_equals({"name": "a", "size": [24, 24]}, start, start)[0]
+
+
+def test_classify_files_each_failure_and_an_empty_run_by_its_cause():
+    def checks(*cats):
+        return [{"ok": False, "category": c} for c in cats]
+
+    assert E.classify([{"ok": True, "category": "param"}]) is None
+    both = E.classify(checks("collateral", "linkage"))
+    assert both == {"category": "linkage", "all": ["linkage", "collateral"]}
+    assert E.classify(checks("param", "linkage"))["category"] == "param"
+    assert E.classify([], hard_fail=["text_clipped:x"])["category"] == "structure"
+    # 一个字没写进去：判据全挂只是后果
+    nothing = checks("param", "linkage")
+    assert E.classify(nothing, wrote=False)["all"] == ["param"]
+    assert E.classify(nothing, wrote=False, error_codes={"checks_failed"})["all"] == ["gate"]
+    assert E.classify(nothing, wrote=False, tool_error=True)["all"] == ["tool"]
+    spent = E.classify(nothing, wrote=False, error_codes={"drawing_budget_exhausted"})
+    assert spent["all"] == ["tool"]
+
+
+def test_every_recorded_row_without_success_counts_against_the_rate():
+    _, _S, hx_run = _numpy_mods()
+    assert not hx_run._succeeded({"status": "LIMIT"})
+    assert not hx_run._succeeded({"status": "OK", "success": False})
+    assert hx_run._succeeded({"status": "OK"})
 
 
 # ------------------------------------------------------------------ 评分指标有牙齿
@@ -608,18 +656,11 @@ def test_new_native_predicates_pass_and_fail():
     )
 
 
-# ------------------------------------------------------------------ 真组件那一圈（不进 CI）
+# ------------------------------------------------------------------ 真引擎那一圈
 
-_PRO = os.environ.get("EVAL_PRO_SRC") or str(
-    Path(__file__).resolve().parents[2] / "tavotto-pro-wt-mech"
-)
 needs_fonts = pytest.mark.skipif(
     not os.environ.get("TAVOTTO_FONTS_DIR"),
     reason="要批准字体目录（TAVOTTO_FONTS_DIR）：文字量宽要",
-)
-needs_pro = pytest.mark.skipif(
-    not Path(_PRO, "tavotto_pro").is_dir() or not os.environ.get("TAVOTTO_FONTS_DIR"),
-    reason="要本地高级版源码（EVAL_PRO_SRC）与批准字体目录（TAVOTTO_FONTS_DIR）",
 )
 
 
@@ -660,15 +701,10 @@ def test_render_draws_triangles_diamonds_and_stars_not_rectangles():
 
 @needs_fonts
 def test_native_scoring_does_not_need_the_closed_source_component(monkeypatch):
-    """Codex #2427：没装本地高级版组件时，纯原生题的默认扰动也不许去导入 tavotto_pro。"""
+    """默认扰动只用原生条目，不去导入闭源组件。"""
     pytest.importorskip("matplotlib")
-    _, S, hx_run = _numpy_mods()
-    _ = S
-
-    def boom():
-        raise SystemExit("找不到本地高级版组件")
-
-    monkeypatch.setattr(hx_common, "pro_module", boom)
+    _, _S, hx_run = _numpy_mods()
+    monkeypatch.setitem(sys.modules, "tavotto_pro", None)  # 一导入就 ImportError
     t = next(t for t in CORPUS["tasks"] if t["id"] == "A-s01-single-receptor")
     rec = hx_run.score(CORPUS, t, hx_run.truth_items(CORPUS, t), perturb=True)
     assert rec["gate"]["ok"] and rec["perturbation"]["n"] > 0
@@ -788,3 +824,128 @@ def test_live_replicate_wiring_check_runs_the_whole_reference_flow_without_a_mod
     row = json.loads((tmp_path / "Replicate.jsonl").read_text(encoding="utf-8").splitlines()[0])
     assert row["simulated"] is True and row["ok"] and row["style"] == "foreign"
     assert row["render_sheet"] and row["plan_has_outline"] and row["honest_when_foreign"]
+
+
+# ------------------------------------------------------------------ C 类：改参数（落起点 → 改 → 从最终对象判）
+
+
+def _c(tid: str) -> dict:
+    return next(t for t in CORPUS["tasks"] if t["id"] == tid)
+
+
+@needs_fonts
+def test_live_edit_wiring_passes_every_answer_and_fails_every_counterexample(tmp_path, monkeypatch):
+    """不叫模型：标准答案经真工具层改排版判成功，反例全部判失败且主类对得上。"""
+    import argparse
+
+    _, _S, hx_run = _numpy_mods()
+    monkeypatch.setattr(hx_run, "RESULTS", tmp_path)
+    monkeypatch.setenv("TAVOTTO_MCP_ROOTS", str(tmp_path))  # 结束时还原
+    assert hx_run.cmd_edit(argparse.Namespace(only=None)) == 0
+    rows = [
+        json.loads(x) for x in (tmp_path / "Edit.jsonl").read_text(encoding="utf-8").splitlines()
+    ]
+    answers = [r for r in rows if r["expect"] is None]
+    assert len(answers) == 15 and all(r["success"] for r in answers)
+    others = [r for r in rows if r["expect"] is not None]
+    assert len(others) >= 15 and not any(r["success"] for r in others)
+    assert {r["expect"] for r in others} == {"param", "linkage", "collateral", "gate"}
+
+
+@needs_fonts
+def test_live_hand_moved_leader_that_lands_on_the_followed_spot_is_not_collateral(monkeypatch):
+    """引线跟随容许的挪动，模型自己 `move` 到同一处也算对；挪到别处不算。"""
+    _, _S, hx_run = _numpy_mods()
+    sys.path.insert(0, str(EVAL.parents[2] / "codex-plugin" / "mcp"))
+    monkeypatch.setenv("TAVOTTO_MCP_ROOTS", ".")
+    t = _c("C-k02-move-particle")
+
+    def run(dx):
+        arrow = {"op": "move", "id": "@id:lead_shell", "by_mm": [dx, 0]}
+        return hx_run.run_edit(CORPUS, t, [*t["solution"], arrow])
+
+    assert run(15)["success"]
+    off = run(9)
+    assert not off["success"] and off["failure"]["category"] == "linkage"
+
+
+@needs_fonts
+def test_live_agent_run_and_rescore_judge_the_final_layout(tmp_path, monkeypatch):
+    """`hx_agent` 的 C 题整条路（起点落盘 → 读最终排版 → 归因 → 重评分），opencode 换成假的。"""
+    import argparse
+
+    _numpy_mods()
+    import hx_agent
+
+    from tavotto.engine import layoutannotate as la, vectoredit as ve
+
+    for name in ("RESULTS", "RUNS", "SCRATCH"):
+        monkeypatch.setattr(hx_agent, name, tmp_path / name)
+    t = _c("C-k01-thicker-shell")
+    behaviour = {"ops": t["solution"], "limit": False}
+
+    def fake(cwd, prompt, timeout, config, log):
+        assert "原图上修改" in prompt
+        if behaviour["ops"]:
+            lay = la.open_layout(cwd, "排版")
+            canvas, names = E.land(CORPUS, t)
+            ops = E.resolve_ops(behaviour["ops"], canvas["objects"], names, t["start"])
+            done = ve.commit(
+                cwd,
+                "排版",
+                ops,
+                lambda *_a, **_k: None,
+                base_revision=lay.revision,
+                echo_digest_seen=ve.propose_memory(canvas, ops, context={"locale": "zh"})[
+                    "echo_digest"
+                ],
+            )
+            assert done["written"], done
+        log.write_text("", encoding="utf-8")
+        return {**hx_agent.parse_events(""), "wall_s": 1.0, "timed_out": False,
+                "limit_hit": behaviour["limit"]}  # fmt: skip
+
+    monkeypatch.setattr(hx_agent, "run_opencode", fake)
+    good = hx_agent.run_task(CORPUS, t, 10, "abc")
+    assert good["success"] and good["failure"] is None and good["status"] == "OK"
+    assert (tmp_path / "RESULTS" / good["artifacts"] / "start.json").is_file()
+
+    behaviour["ops"] = []
+    idle = hx_agent.run_task(CORPUS, t, 10, "abc")
+    assert not idle["success"] and idle["failure"]["all"] == ["param"]
+    behaviour["limit"] = True
+    limited = hx_agent.run_task(CORPUS, t, 10, "abc")
+    assert not limited["success"] and limited["failure"]["category"] == "tool"
+
+    hx_agent.append(good)
+    assert hx_agent.cmd_rescore(argparse.Namespace()) == 0
+    [again] = hx_agent.read_rows(tmp_path / "RESULTS" / "Agent.jsonl")
+    assert again["success"] and again["score"]["checks"] == good["score"]["checks"]
+
+
+@needs_fonts
+def test_live_failure_reasons_are_read_from_the_real_tool_replies(tmp_path, monkeypatch):
+    """归因认的是回包文字：拿真工具层的拒收回包核一遍（核对没过、额度用完）。"""
+    _, _S, hx_run = _numpy_mods()
+    import hx_agent
+
+    sys.path.insert(0, str(EVAL.parents[2] / "codex-plugin" / "mcp"))
+    from tavotto.engine import drawingsession as ds
+
+    t = _c("C-s01-bigger-head")
+    case = next(c for c in t["counterexamples"] if c["category"] == "gate")
+    canvas, names = hx_run.make_edit_project(CORPUS, t, tmp_path)
+    monkeypatch.setenv("TAVOTTO_MCP_ROOTS", str(tmp_path))
+    ops = E.resolve_ops(case["ops"], canvas["objects"], names, E.start_items(CORPUS, t))
+    ds.reset()
+
+    def plan():
+        base = hx_run._tool(tmp_path, "tavotto_layout_scene")["structuredContent"]["base_revision"]
+        got = hx_run._tool(tmp_path, "tavotto_layout_edit_plan", ops=ops, base_revision=base)
+        return "\n".join(b["text"] for b in got["content"] if b["type"] == "text")
+
+    assert "checks_failed" in hx_agent.text_codes(plan()[:1500])
+    for _ in range(ds.ROUNDS_MAX):
+        last = plan()
+    assert "drawing_budget_exhausted" in hx_agent.text_codes(last[:1500])
+    ds.reset()

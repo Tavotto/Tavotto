@@ -901,8 +901,8 @@
       "useSub": "Mit {{name}} analysieren"
     },
     "ai": {
-      "thinking": "Die KI analysiert die Daten und schlägt in Kürze eine besser geeignete Darstellung vor",
-      "scripting": "Die KI schreibt ein Analyseskript und führt es aus; die Abbildung erscheint hier, sobald sie fertig ist",
+      "thinking": "Die KI analysiert die Daten …",
+      "scripting": "Die KI schreibt ein Analyseskript und führt es aus …",
       "applied": "Darstellung anhand der KI-Analyse angepasst",
       "confirmed": "Die KI hat die Daten geprüft; diese Darstellung ist geeignet"
     },
@@ -1160,7 +1160,39 @@
       "tuneSample": "Aa",
       "tuneDown": "Verringern",
       "tuneUp": "Erhöhen",
-      "sketch": { "linear": "Linear", "log": "Logarithmisch", "data": "Rohdaten" }
+      "sketch": { "linear": "Linear", "log": "Logarithmisch", "data": "Rohdaten", "errBar": "Fehlerbalken", "errBand": "Fehlerband", "errPoints": "Rohdatenpunkte", "sigBracket": "Klammer mit Sternen", "sigStars": "Nur Sterne", "sigP": "Exakter p-Wert" },
+      "vision": {
+        "normal": "Normalsichtigkeit",
+        "deutan": "Grünschwäche",
+        "protan": "Rotschwäche",
+        "gray": "Graustufendruck",
+        "pair": "{{a}} und {{b}}",
+        "sep": "; ",
+        "hint": "Kaum zu unterscheiden: {{pairs}}"
+      },
+      "fit": {
+        "now": "Jetzt",
+        "single": "Einspaltig",
+        "double": "Zweispaltig",
+        "sample": "Aa 0.5 1.0",
+        "nowPt": "Jetzt {{pt}} pt",
+        "shrunk": "{{col}}: {{pt}} pt",
+        "grown": "{{col}}: {{pt}} pt",
+        "limit": "Minimum {{pt}} pt",
+        "source": "Mustertext in ungefährer Bildschirmgröße; Spaltenbreiten aus dem aktuellen Publikationsstandard.",
+        "sourceJournal": "Mustertext in ungefährer Bildschirmgröße; Spaltenbreiten aus {{name}}."
+      },
+      "journals": {
+        "unset": "Nicht festgelegt",
+        "source": "Aus der Tavotto-Bibliothek für Zeitschriftenstandards.",
+        "rows": {
+          "single_mm": "Einspaltig",
+          "double_mm": "Zweispaltig",
+          "min_font_pt": "Mindestschriftgröße",
+          "fonts": "Schriften",
+          "min_dpi": "Rasterauflösung"
+        }
+      }
     },
     "sourceDiffers": {
       "title": "Abbildungsdatei weicht von der Skriptausgabe ab",
@@ -1220,6 +1252,7 @@
       "on": "ein",
       "off": "aus",
       "lineOf": "{{subject}}: {{label}}",
+      "subjectMany": "{{first}} und weitere (insgesamt {{count}})",
       "blocked": "Hängt vom vorherigen Schritt ab und wurde mit ihm abgewählt",
       "group": "Gruppiert",
       "ungroup": "Gruppierung aufgehoben",
@@ -1611,11 +1644,10 @@
         "anchor_unresolvable": "Die Position dieser Beschriftung konnte nicht ermittelt werden, daher wurde nichts geändert",
         "panel_transformed": "Diese Abbildung ist gedreht oder gespiegelt, daher lassen sich Beschriftungen nur am Begrenzungsrahmen ausrichten. Es wurde nichts geändert",
         "bad_point": "Die Position dieser Beschriftung ist ungültig, daher wurde nichts geändert",
-        "pro_required": "Glyphen und Signalwegdiagramme erfordern {{pro}} und wurden nicht gezeichnet. Rahmen, Pfeile und Textbeschriftungen sind davon nicht betroffen.",
-        "pro_unavailable": "Die Glyphenkomponente von {{pro}} ist nicht installiert oder veraltet, daher wurde nichts gezeichnet. Rahmen, Pfeile und Textbeschriftungen funktionieren weiterhin.",
         "not_editable": "Dieses Diagramm wäre nach dem Zeichnen nur schwer zu bearbeiten (in Einzelteile zerlegt oder uneinheitlich benannt), daher wurden keine Änderungen vorgenommen.",
         "kernel_unavailable": "Auf diesem Computer fehlt eine Komponente, daher ist diese Art von Änderung hier nicht möglich. Es wurde nichts geändert",
-        "too_many_steps": "Je Plan sind höchstens {{max}} Schritte möglich. Die übrigen {{count}} wurden nicht ausgeführt"
+        "too_many_steps": "Je Plan sind höchstens {{max}} Schritte möglich. Die übrigen {{count}} wurden nicht ausgeführt",
+        "selection_too_large": "{{count}} Objekte nicht bearbeitet; bitte weniger auswählen"
       }
     },
     "draft": {

@@ -6,9 +6,9 @@
 <!-- agents-route
 sheet: codex-plugin/AGENTS.md
 order: 57
-改到: `tavotto_(versions|project)`
+改到: `tavotto_(versions|project*)`
 主题: 版本时间线 → versions-for-hosts.md
-必守要点: 恢复两步确认
+必守要点: 恢复两步
 -->
 
 - **形状**：一个合并工具 `tavotto_versions`，`mode = save | list | restore`。要 `project_path`（过 `check_scope`）+ `layout`（排版名）。引擎没有
@@ -35,6 +35,36 @@ order: 57
 - **不在绘图会话账本里**：恢复不进会话「回退」；撤销走 `undo_token`。
 - **失败里的 `next`**：`nextstep` 登记；每个码在 `bridge.py` 里字面出现（`tests/test_mcp_error_next.py` 的 AST 守卫只认字面码）。
 
+## 项目目标期刊（`tavotto_project_journal`，ADR 0248 第 6 期）
+
+> 2026-12-22 新增，与上面同属「宿主改排版文件」一类（同一条写入与撤销），故收在本篇：`codex-plugin/AGENTS.md` 的字节上限放不下单独一行。
+> 看护用例：`tests/test_mcp_project_journal.py`（真 MCP 入口）、`tests/test_projectjournal.py`（引擎侧与同源向量）、`web/src/store/projectJournal.golden.test.ts`（桌面同一份向量）、
+> `tests/test_journaladjust.py` 与 `web/src/store/journalAdjust.golden.test.ts`（按期刊调整样式的同源向量）。
+
+- **形状**：一个工具 `tavotto_project_journal`，`mode = status | set | adjust_plan | adjust_apply`。要 `project_path`（过 `check_scope`）+ `layout`，`canvas_id` 缺省当前画布（期刊绑定按画布存）。
+  引擎没有 `projectjournal` / `journaladjust`、期刊库总开关关着或排版读写能力不全时工具不出现，调用回 `project_journal_unavailable`。工具名**不进** `usage.TOOLS`；`NORMAL_TOOLS` 要有它。
+- **`journal_id`** 与别的期刊工具同一解析器（`resolve_journal_id`，列进 `JOURNAL_RESOLVE_TOOLS`）；远程目录的刊经 `journalremote.agent_resolve` 下载（额度 / 离线的码同别处）。
+- **`set` 与桌面「选期刊」严格同源**：`engine/projectjournal.pick_journal` ↔ `lib/journalPick.pickJournal`，`apply_pick` ↔ `store/actions.selectJournal` / `commitJournalPick`
+  （中性底 + 覆盖 + `journalRef` + 出处 + 快照 + `journalPrev`，页宽跟最近一栏、高度不动）。向量 `tests/golden/project_journal_pick_vectors.json` 两侧各自对拍，改一侧必改另一侧。
+- **只绑 v1，不叠 v2 事实**：等同桌面取不到 v2 时的路径；桌面打开项目时由 `useJournalV2Sync` 叠上。回包文字说明这一点。
+- **已经按这本刊 = 不写**（`written: false`）：避免盖掉桌面叠过的 v2 事实与用户改过的页宽。
+- **写入与撤销**：`layoutannotate.write_canvas`（同一把文档锁、撤销副本），回 `undo`（`tavotto_layout_annotate_undo`）；可带 `status` 回的 `base_revision`，排版变了回 `layout_changed`。写成功后清绑定会话记的「上次写了哪几条」。
+- **`set` 不改图**：字号 / 线宽 / 字体一个不动。
+- **按期刊调整样式（`adjust_plan` / `adjust_apply`）**：与桌面「按期刊调整样式」严格同源，全在 `engine/journaladjust`：判据 `lib/journalStyle`、取数 `store/journalStyle.observe`、
+  可用字体 `figureFamilyOptions`、页面 pt 透镜与 `planStyle` / `effectiveChanges`（`lib/stylePresets`）、绑定写入与 `style.owned`（`store/styleBinding`）。
+  改任一侧的判据或写法必改另一侧，向量 `tests/golden/journal_adjust_vectors.json` 两侧各自对拍；不在这里加桌面没有的规则。
+  - **只改不合要求的**（维护者 Desk 卡 c-485b067c20，细节见 ADR 0155 §12 的 2026-12-22 修订）：字号 / 线宽逐个元素判页面 pt 值，改到最近的界限；合要求的、0 宽线不动。
+    样式只改它自己写着且出界的值与字体，样式没写的项不加。画布跟随样式时，手改过的不动（预览里列 `hand_edited`），写下的逐处值登记进 `style.owned`。
+  - **唯一的差别**（维护者 Desk 卡 c-ec90c64989，方案 C）：样式内容要变、画布又跟随着一套样式时，桌面原地改那套；这里**新建一套**（默认名 = 期刊名）再绑定，不改任何已有样式。
+    （维护者 Desk 卡 c-5f4436988c 确认「需要时才新建」，替代卡 c-ec90c64989 里「每次新建」的部分。）样式内容不用变（只有逐处的值要改）时两侧都只写画布：不建样式、绑定不动。没跟随样式时，只有要换字体才建样式（只含字体）。
+  - **两步**：`adjust_plan` 只读，回每张图 / 每段画布文字从多少改到多少、改不了的项与原因、新样式名、`base_revision` 与 `echo_digest`；`adjust_apply` 重算并核这两个值，
+    对不上回 `layout_changed` / `echo_mismatch`，`next` 指回 `adjust_plan`。没设目标期刊回 `journal_not_set`。
+  - **撤销**：仍是 `tavotto_layout_annotate_undo`。建了样式时撤销副本记着它，还原排版后删掉它；样式之后被改过（`revision` 变了）、或当前项目与最近项目里还有排版引用它，就保留并回 `kept_because`。
+    不在最近列表里的项目查不到，它们靠绑定里的快照继续成立（ADR 0081）。
+  - **不留半份**：先建样式、后写排版；写排版抛错就删掉刚建的样式。进程在两步之间被杀会留下一套没人用的样式，不会有指向不存在样式的绑定。
+  - **与桌面的环境差异**：量不了的图（没脚本、打不开）只列进「改不了」，不记欠账；可用字体按当前这张画布的图算（桌面按渲染缓存里的全部图）；
+    项目级「文字上下居中」那条 override 由桌面下一次提交时补。
+
 ## 项目概览（`tavotto_project`，ADR 0248 第 9 期）
 
 看护用例：`tests/test_projectoverview.py`（引擎与 MCP 真入口）、`tests/test_agent_tool_parity.py`。
@@ -46,7 +76,8 @@ order: 57
 - **判据不另写**：可编辑状态与原因就是桌面项目页的就绪度报告（`engine/readiness.compute`，ADR 0027 的闭集）；一张图的几份文件按 `figuregroup.annotate`
   归组；排版经 `layoutannotate.list_layouts` / `open_layout`（只看项目 `tavottofile/`，数据目录里的旧位置排版不列）。改判据改那几处，这里不许分叉。
 - **不知道就说不知道**：`needs_probe`、静态扫描没跑成（`source_scan_unavailable`）、项目超过扫描上限（`status: unknown` + `scan_incomplete`）
-  在文字里一律说「不确定」。超限时 `figures_total` 只是走到的数。`editable` 指注册表登记了映射且脚本在，没有实际运行验证过。
+  在文字里一律说「不确定」。超限时不做脚本分析（`analysis_skipped`）。超限、目录或文件读不动、素材层级太深都记 `scan_incomplete`，此时
+  `figures_total` 只是走到的数、「哪些脚本没出图」不答；R / MATLAB 来源查找带同一份时间预算，没查完记 `source_scripts_incomplete`。`editable` 指注册表登记了映射且脚本在，没有实际运行验证过。
 - **目标期刊**按画布记（`profile.journalRef`），`journal_set` = 列出的画布里任一张设了。
 - **上限**：图清单分页（缺省 100、最多 200，`next_offset`）；排版 30（新改的在前）、每份画布 20、每画布图 40、全部画布合计 400、
   没成图的脚本 50；静态分析前带 `scanbudget` 走一遍（素材 5000、脚本 2000，条目与时间用缺省）。超出记 `*_total`。

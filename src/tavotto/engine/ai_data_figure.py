@@ -1454,7 +1454,13 @@ def xlsx_layers(table, numbers, merges=(), *, start=None, col0=0):
     if len(head) > LAYERS_MAX:
         return None
     drop = tuple(j for j in range(width) if not any(r[j].strip() for _, r in head + recs[k:]))
-    if len(head) == 1 and not drop:
+    # 只有一层表头、组名横向合并盖住几列（`(空) | Sham（B1:G1）| (空) | TAC（I1:N1）`，下面直接是数据：每行一组、重复横排，ADR 0247 P2）
+    spread_one = len(head) == 1 and any(
+        c2 > c1 and c1 < width and head[0][1][c1].strip()
+        for row, c1, c2 in merges
+        if row == head[0][0]
+    )
+    if len(head) == 1 and not drop and not spread_one:
         cells = [c.strip() for c in head[0][1] if c.strip()]
         if len(set(cells)) == len(cells):
             return None  # 一层、没有分隔列、也没有写出来的重名：那是原来的读法管的事
@@ -1500,11 +1506,17 @@ def xlsx_layers(table, numbers, merges=(), *, start=None, col0=0):
         names[0] = "col1"
     if not all(names):
         return None
+    kept_cols = [j for j in range(width) if j not in drop]
     out: list[str] = []
     i = 0
     while i < len(names):
         j = i
-        while len(head) > 1 and j + 1 < len(names) and names[j + 1] == names[i]:
+        # 两层以上：同名相邻成串就是几次重复。只有一层时只认合并铺开的那几格（表头里没写字的格子），写出来的重名交给下面的 `_unique_names`
+        while (
+            j + 1 < len(names)
+            and names[j + 1] == names[i]
+            and (len(head) > 1 or (spread_one and not written[kept_cols[j + 1]]))
+        ):
             j += 1
         out += [f"{names[i]}{LAYER_SEP}{m}" for m in range(1, j - i + 2)] if j > i else [names[i]]
         i = j + 1
@@ -2534,9 +2546,7 @@ def _sniff_uncached(path: Path, size: int) -> str | None:
     with os.fdopen(fd, "rb") as fh:
         head = fh.read(SNIFF_HEAD_BYTES)
     if head.startswith(b"PK\x03\x04"):
-        if size > xlsxread.MAX_BYTES:
-            return None
-        try:
+        try:  # 文件大小也由 XlsxBook 按本机内存的预算卡，不在这里另判一次
             with xlsxread.XlsxBook(
                 path
             ) as book:  # 成员数 / 解压大小 / 实体 / 路径穿越等防护一条不少，不绕过
@@ -3001,7 +3011,8 @@ def _summarize(
         raise DataSourceError("data_too_wide", str(len(header)))
     if any(not h for h in header) or len(set(header)) != len(header):
         raise DataSourceError("data_header_invalid")
-    if len(rows) > SMALL_ROWS:
+    # XLSX（带 `sheet`）的行数不在这里卡：`xlsxread` 读的时候已按本机内存的格子预算卡过（维护者 2026-12-21 Desk c-2848683918）
+    if sheet is None and len(rows) > SMALL_ROWS:
         raise DataSourceError("data_too_long", str(len(rows)))
     if not rows:
         raise DataSourceError("data_empty")
@@ -3265,7 +3276,10 @@ def error_match(name: str, others: list[str]) -> tuple[str | None, list[str]]:
     word_kind: str | None = None
     for t in tokens:
         if t in _ERROR_WORDS:
+            # 误差列名里也可能带着均值词：分层表头拼出的「Mean volume (µm3) · STD」「…; average · Plpwt/y · SEM」（ADR 0246 / 0247 P1b）。
+            # 两边都去掉均值词再比，不然搭档列去掉了 mean、误差列没去，永远对不上。去掉后什么都不剩（`mean_sd`）时照旧：那可能是「SD 的均值」这个量
             rest = [x for x in tokens if x != t]
+            rest = [x for x in rest if x not in _MEAN_WORDS] or rest
             for other in others:
                 ot = _name_tokens(other)
                 core = [x for x in ot if x not in _MEAN_WORDS]

@@ -9,6 +9,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
 
 import pytest
@@ -73,6 +74,65 @@ def test_valid_model_roundtrips_byte_stable():
     assert cm.digest_of(model) == cm.digest_of(again)
 
 
+def test_model_creation_cannot_reseal_a_stored_digest():
+    stored = minimal_model()
+    parts = {k: v for k, v in stored.items() if k not in ("schema", "rev", "data_digest")}
+    assert cm.create_model(**parts) == stored
+    with pytest.raises(cm.ChartModelError, match="chart_model_invalid"):
+        cm.create_model(**parts, data_digest=stored["data_digest"])
+    with pytest.raises(cm.ChartModelError, match="chart_model_invalid"):
+        cm.validate_model({**parts, "schema": cm.MODEL_SCHEMA, "rev": 1})
+    stored["dataset"]["columns"]["x"][0] = 5.0
+    with pytest.raises(cm.ChartModelError, match="chart_data_changed"):
+        cm.validate_model(stored)
+
+
+def test_identity_serialization_does_not_traverse_prior_rows_for_each_cell():
+    class Chunks(list):
+        traversals = 0
+
+        def __iter__(self):
+            self.traversals += 1
+            return super().__iter__()
+
+    chunks = Chunks([b"prefix"])
+    values = {"y": [1.0, None, False, 0.5] * 64}
+    expected = b"prefix{s1:79[" + b"i1;NFd3fe0000000000000" * 64 + b"]}"
+    assert cm.identity_bytes(values, chunks) == expected
+    assert chunks.traversals <= 1
+    assert cm.digest_of(values) == hashlib.sha256(expected.removeprefix(b"prefix")).hexdigest()
+
+
+def test_chart_digest_matches_canonical_bytes_across_unicode_and_number_boundaries():
+    data = {"😀": 1, "\ue000": -0.0, "μ": [True, False, None, 0.5, 2**53]}
+    canonical = b"{s2:cebc[TFNd3fe0000000000000d4340000000000000]s3:ee8080i0;s4:f09f9880i1;}"
+    assert cm.identity_bytes(data) == canonical
+    assert cm.digest_of(data) == hashlib.sha256(canonical).hexdigest()
+
+
+def test_long_fractional_columns_keep_canonical_bytes_in_bounded_batches():
+    data = [0.5] * 1025 + [-0.0, 1, True, None, 2**53, ""] + [-0.25] * 513
+    left = b"d3fe0000000000000" * 1025
+    right = b"dbfd0000000000000" * 513
+    canonical = b"[" + left + b"i0;i1;TNd4340000000000000s0:" + right + b"]"
+    chunks = []
+    assert cm.identity_bytes(data, chunks) == canonical
+    assert cm.digest_of(data) == hashlib.sha256(canonical).hexdigest()
+    assert len(chunks) < len(data)
+    assert max(map(len, chunks)) < len(right)
+
+
+def test_batched_integer_tokens_do_not_absorb_booleans_or_round_large_values():
+    numbers = [0, -0.0, -17.0, 2**53 - 1] * 128
+    data = numbers + [False, 2**53, -(2**53), True] + numbers
+    run = b"i0;i0;i-17;i9007199254740991;" * 128
+    expected = b"[" + run + b"Fd4340000000000000dc340000000000000T" + run + b"]"
+    chunks = []
+    assert cm.identity_bytes(data, chunks) == expected
+    assert cm.digest_of(data) == hashlib.sha256(expected).hexdigest()
+    assert len(chunks) < len(data)
+
+
 def test_identity_changes_when_data_changes():
     a = minimal_model()
     b = minimal_model()
@@ -117,6 +177,46 @@ def test_rejects_non_finite_literals_and_values():
     bad["axes"][0]["xlim"] = [0.0, float("inf")]
     with pytest.raises(cm.ChartModelError):
         cm.validate_model(bad)
+
+
+@pytest.mark.parametrize("invalid", [False, float("inf"), 10**400, None])
+def test_invalid_cell_names_the_correct_column_or_grid_position(invalid):
+    model = minimal_model()
+    model["dataset"]["columns"]["y1"][2] = invalid
+    with pytest.raises(cm.ChartModelError) as exc:
+        cm.validate_model(model)
+    assert "dataset column 'y1'[2]" in exc.value.detail
+    if invalid is not None:  # null is an explicit grid gap.
+        model = minimal_model()
+        model["dataset"]["grids"] = {"g": {"values": [[1], [invalid]]}}
+        with pytest.raises(cm.ChartModelError) as exc:
+            cm.validate_model(model)
+        assert "grid 'g'[1][0]" in exc.value.detail
+
+
+def test_series_order_does_not_rescan_the_full_page_for_each_axis():
+    class Series(list):
+        visits = 0
+
+        def __iter__(self):
+            for item in super().__iter__():
+                self.visits += 1
+                yield item
+
+    def visits(count):
+        model = minimal_model()
+        ax, line = model["axes"][0], model["series"][0]
+        series = Series()
+        axes = []
+        for i in range(count):
+            owner, first, last = f"ax{i}", f"first{i}", f"last{i}"
+            axes.append(dict(ax, id=owner, series_order=[[last], [first]]))
+            series.extend(dict(line, axes=owner, id=s, node=s) for s in (first, last))
+        cm.validate_model(dict(model, axes=axes, series=series))
+        return series.visits
+
+    small, large = visits(4), visits(24)
+    assert 0 < small < large <= 6 * small
 
 
 def test_rejects_duplicate_ids():

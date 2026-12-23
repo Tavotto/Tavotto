@@ -621,9 +621,7 @@ class TestManagedEnvJoin:
 
     @staticmethod
     def _authorize(client, script: str, timeout: float = 1500.0) -> tuple[dict, dict]:
-        import time
-
-        from tavotto.engine import deprepair
+        from support.dependency_repair import wait_for
 
         resp = client.post("/api/engine/dependencies/plan", json={"script": script})
         assert resp.status_code == 200, resp.get_json()
@@ -633,17 +631,7 @@ class TestManagedEnvJoin:
             json={"plan_id": plan["plan_id"], "impact_digest": plan["impact_digest"]},
         )
         assert resp.status_code == 200, resp.get_json()
-        deadline = time.time() + timeout
-        while True:
-            rec = deprepair.progress(plan["plan_id"])
-            if rec["state"] in (
-                deprepair.STATE_DONE,
-                deprepair.STATE_FAILED,
-                deprepair.STATE_CANCELLED,
-            ):
-                return plan, rec
-            assert time.time() < deadline, rec
-            time.sleep(0.2)
+        return plan, wait_for(plan["plan_id"], timeout=timeout)
 
     def test_fo32_managed_env_private_python_joint_install_then_rendercore(self, client, tmp_path):
         from tavotto.engine import deprepair, managedenv, preparation, privatepython

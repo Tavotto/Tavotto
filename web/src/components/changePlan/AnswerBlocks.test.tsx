@@ -176,3 +176,169 @@ it('recommended is a badge reading exactly the approved word (Desk c-81edcab41b)
   expect(requireOne(host, '[data-answer-recommended]').textContent).toBe('推荐')
   expect(host.textContent).not.toContain('·')
 })
+
+// ---------------------------------------------------------------- 第三期（ADR 0245 第七节）：数据都来自后端 `answerfacts`
+it('vision (phase 3): one row per color vision mode with the simulated swatches; rows with close pairs warn and name the pair', () => {
+  render({
+    lead: '红绿两组在色弱读者眼里几乎一样。',
+    main: {
+      kind: 'vision',
+      series: [
+        { name: '对照', color: '#d62728' },
+        { name: '低剂量', color: '#2ca02c' },
+      ],
+      rows: [
+        { mode: 'normal', colors: ['#d62728', '#2ca02c'], pairs: [] },
+        { mode: 'deutan', colors: ['#8f7f2c', '#a39434'], pairs: [[0, 1]] },
+        { mode: 'protan', colors: ['#6b6230', '#b7a73a'], pairs: [] },
+        { mode: 'gray', colors: ['#6f6f6f', '#888888'], pairs: [] },
+      ],
+    },
+  })
+  expect([...host.querySelectorAll('[data-answer-vision-row]')].map((r) => r.getAttribute('data-answer-vision-row'))).toEqual(['normal', 'deutan', 'protan', 'gray'])
+  const deutan = requireOne(host, '[data-answer-vision-row="deutan"]')
+  expect(deutan.textContent).toContain(t('ai:changePlan.answer.vision.deutan'))
+  expect(deutan.textContent).toContain(t('ai:changePlan.answer.vision.hint', { pairs: t('ai:changePlan.answer.vision.pair', { a: '对照', b: '低剂量' }) }))
+  expect(requireOne(host, '[data-answer-vision-row="normal"]').querySelector('.text-warn')).toBeNull()
+  expect(deutan.querySelector('.text-warn')).not.toBeNull()
+  // 色块就是后端给的模拟色值
+  const swatches = [...deutan.querySelectorAll<HTMLElement>('span[style]')].map((s) => s.style.background)
+  expect(swatches).toEqual(['rgb(143, 127, 44)', 'rgb(163, 148, 52)'])
+})
+
+it('fit (phase 3): bars for now and each column; the target sample shows the scaled size and warns below the limit', () => {
+  render({
+    lead: '放进单栏要缩到 68%。',
+    main: {
+      kind: 'fit',
+      target: 'single',
+      width_mm: 131,
+      font_pt: 8,
+      limit_pt: 7,
+      journal: 'Nature',
+      columns: [
+        { id: 'single', mm: 89, scale: 0.68, font_pt: 5.4 },
+        { id: 'double', mm: 183, scale: 1.4, font_pt: 11.2 },
+      ],
+    },
+  })
+  const fit = requireOne(host, '[data-answer-fit]')
+  expect(fit.textContent).toContain('131 mm')
+  expect(fit.textContent).toContain('89 mm')
+  expect(fit.textContent).toContain('183 mm')
+  const sample = requireOne(host, '[data-answer-fit-sample]')
+  const scaled = t('ai:changePlan.answer.fit.shrunk', { col: t('ai:changePlan.answer.fit.single'), pt: '5.4' })
+  expect(sample.textContent).toContain(scaled)
+  expect([...sample.querySelectorAll('.text-warn')].map((e) => e.textContent)).toEqual([scaled])
+  expect([...sample.querySelectorAll<HTMLElement>('span[style]')].map((s) => s.style.fontSize)).toEqual(['8pt', '5.4pt'])
+  expect(fit.textContent).toContain(t('ai:changePlan.answer.fit.sourceJournal', { name: 'Nature' }))
+})
+
+it('journals (phase 3): a table of catalog values; unset values read as not specified; differing rows are emphasized', () => {
+  render({
+    lead: '主要差在单栏宽。',
+    main: {
+      kind: 'journals',
+      rev: 1,
+      journals: [
+        { id: 'nature', label: 'Nature' },
+        { id: 'science', label: 'Science' },
+      ],
+      rows: [
+        { id: 'single_mm', values: [89, 55], differs: true },
+        { id: 'min_font_pt', values: [null, 5], differs: true },
+        { id: 'min_dpi', values: [300, 300], differs: false },
+      ],
+    },
+  })
+  expect([...host.querySelectorAll('th')].map((th) => th.textContent)).toEqual(['', 'Nature', 'Science'])
+  const single = requireOne(host, '[data-answer-journals-row="single_mm"]')
+  expect(single.textContent).toBe(`${t('ai:changePlan.answer.journals.rows.single_mm')}89 mm55 mm`)
+  expect(single.getAttribute('data-differs')).toBe('true')
+  expect(requireOne(host, '[data-answer-journals-row="min_font_pt"]').textContent).toContain(t('ai:changePlan.answer.journals.unset'))
+  expect(requireOne(host, '[data-answer-journals-row="min_dpi"]').hasAttribute('data-differs')).toBe(false)
+})
+
+it('steps (phase 3): numbered steps, done ones checked; the action is the next button, not the steps', () => {
+  const onSay = render({
+    lead: '分三步；第 2 步我可以直接帮你做。',
+    main: { kind: 'steps', items: [{ text: '拆成单独的系列', done: true }, { text: '加第二个纵轴' }, { text: '检查刻度' }] },
+    next: [{ label: '帮我完成第 2 步', say: '给这条曲线加第二个纵轴' }],
+  })
+  expect([...host.querySelectorAll('[data-answer-step]')].map((s) => s.getAttribute('data-answer-step'))).toEqual(['done', 'todo', 'todo'])
+  expect(requireOne(host, '[data-answer-steps]').querySelector('button')).toBeNull()
+  expect(primaries()).toBe(1)
+  click(requireOne(host, '[data-answer-next] button'))
+  expect(onSay).toHaveBeenCalledWith('给这条曲线加第二个纵轴')
+})
+
+it('looks (phase 3): an option with a look draws its predrawn sketch on the left and still says its sentence', () => {
+  const onSay = render({
+    lead: '两组对比推荐括号加星号。',
+    main: {
+      kind: 'options',
+      items: [
+        { title: '括号加星号', detail: '一目了然', say: '用括号加星号标显著性', recommended: true, look: 'sig-bracket' },
+        { title: '只标星号', detail: '最省地方', say: '只用星号标显著性', look: 'sig-stars' },
+      ],
+    },
+  })
+  expect([...host.querySelectorAll('[data-answer-look]')].map((e) => e.getAttribute('data-answer-look'))).toEqual(['sig-bracket', 'sig-stars'])
+  click(host.querySelectorAll('[data-answer-option]')[1])
+  expect(onSay).toHaveBeenCalledWith('只用星号标显著性')
+})
+
+it('looks (c-109fbfd9e3): inside-legend corners are distinct sketches; a concept answer can carry a three-panel style sketch with names', () => {
+  render({
+    lead: '左上角空着。',
+    main: {
+      kind: 'options',
+      items: [
+        { title: '左上角', detail: '', say: '图例移到左上角', look: 'legend-inside-tl' },
+        { title: '右下角', detail: '', say: '图例移到右下角', look: 'legend-inside-br' },
+      ],
+    },
+  })
+  const rects = [...host.querySelectorAll('[data-answer-look] rect')].map((r) => `${r.getAttribute('x')},${r.getAttribute('y')}`)
+  expect(new Set(rects).size).toBe(2)
+  render({ lead: '点少时画原始点。', main: { kind: 'text', text: '误差棒概括离散程度，误差带适合连续数据，原始点最诚实。' }, sketch: 'err-styles' })
+  const tri = requireOne(host, '[data-answer-sketch="err-styles"]')
+  expect([...tri.querySelectorAll('[data-answer-look]')].map((e) => e.getAttribute('data-answer-look'))).toEqual(['err-bar', 'err-band', 'err-points'])
+  expect([...tri.querySelectorAll('figcaption')].map((e) => e.textContent)).toEqual([t('ai:changePlan.answer.sketch.errBar'), t('ai:changePlan.answer.sketch.errBand'), t('ai:changePlan.answer.sketch.errPoints')])
+})
+
+it('option thumbnails (c-9ae105af32): rows with a preview show the figure thumbnail; picking one hands over the option reference, rows without changes just say', () => {
+  const onSay = vi.fn()
+  act(() =>
+    root.render(
+      <TooltipProvider>
+        <AnswerBlocks
+          answer={{
+            lead: '左上角空着。',
+            main: {
+              kind: 'options',
+              items: [
+                { title: '图内左上', detail: '', say: '图例移到左上角', preview: '/api/change-plans/p1/option-1.png', changes: [{ gid: 'lg', prop: 'loc', value: 'upper left' }], box: [0.1, 0.2, 0.3, 0.1], aspect: 1.5 },
+                { title: '图外右侧', detail: '', say: '图例移到图外右侧', preview: '/api/change-plans/p1/option-2.png' },
+              ],
+            },
+          }}
+          onSay={onSay}
+          interactive
+          planId="p1"
+          imageSrc={(p) => `http://x${p}`}
+        />
+      </TooltipProvider>,
+    ),
+  )
+  const thumbs = [...host.querySelectorAll('[data-answer-thumb] img')].map((e) => e.getAttribute('src'))
+  expect(thumbs).toEqual(['http://x/api/change-plans/p1/option-1.png', 'http://x/api/change-plans/p1/option-2.png'])
+  const box = host.querySelector<HTMLElement>('[data-answer-thumb-box]')!
+  expect([box.style.left, box.style.top, box.style.width, box.style.height]).toEqual(['10%', '20%', '30%', '10%'])
+  expect(host.querySelectorAll('[data-answer-thumb-box]').length).toBe(1)
+  const rows = host.querySelectorAll('[data-answer-option]')
+  click(rows[0])
+  expect(onSay).toHaveBeenLastCalledWith('图例移到左上角', { plan_id: 'p1', index: 0 })
+  click(rows[1])
+  expect(onSay).toHaveBeenLastCalledWith('图例移到图外右侧')
+})

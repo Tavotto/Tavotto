@@ -916,8 +916,8 @@
       "useSub": "Analizza con {{name}}"
     },
     "ai": {
-      "thinking": "L’IA sta analizzando i dati e a breve suggerirà un grafico più adatto",
-      "scripting": "L’IA sta scrivendo ed eseguendo uno script di analisi; il grafico apparirà qui al termine",
+      "thinking": "L’IA sta analizzando i dati…",
+      "scripting": "L’IA sta scrivendo ed eseguendo uno script di analisi…",
       "applied": "Grafico adattato in base all’analisi dell’IA",
       "confirmed": "L’IA ha verificato i dati: questo grafico è adatto"
     },
@@ -1181,7 +1181,39 @@
       "tuneSample": "Aa",
       "tuneDown": "Diminuisci",
       "tuneUp": "Aumenta",
-      "sketch": { "linear": "Lineare", "log": "Logaritmica", "data": "Dati grezzi" }
+      "sketch": { "linear": "Lineare", "log": "Logaritmica", "data": "Dati grezzi", "errBar": "Barre di errore", "errBand": "Banda di errore", "errPoints": "Punti dei dati grezzi", "sigBracket": "Parentesi con asterischi", "sigStars": "Solo asterischi", "sigP": "Valore p esatto" },
+      "vision": {
+        "normal": "Visione tipica",
+        "deutan": "Deuteranomalia",
+        "protan": "Protanomalia",
+        "gray": "Stampa in scala di grigi",
+        "pair": "{{a}} e {{b}}",
+        "sep": "; ",
+        "hint": "Difficili da distinguere: {{pairs}}"
+      },
+      "fit": {
+        "now": "Ora",
+        "single": "Colonna singola",
+        "double": "Colonna doppia",
+        "sample": "Aa 0.5 1.0",
+        "nowPt": "Ora {{pt}} pt",
+        "shrunk": "{{col}}: {{pt}} pt",
+        "grown": "{{col}}: {{pt}} pt",
+        "limit": "Minimo {{pt}} pt",
+        "source": "Il testo di esempio è mostrato a una dimensione approssimativa sullo schermo; le larghezze di colonna provengono dallo standard di pubblicazione attuale.",
+        "sourceJournal": "Il testo di esempio è mostrato a una dimensione approssimativa sullo schermo; le larghezze di colonna provengono da {{name}}."
+      },
+      "journals": {
+        "unset": "Non specificato",
+        "source": "Dalla libreria di standard delle riviste di Tavotto.",
+        "rows": {
+          "single_mm": "Colonna singola",
+          "double_mm": "Colonna doppia",
+          "min_font_pt": "Corpo minimo",
+          "fonts": "Caratteri",
+          "min_dpi": "Risoluzione raster"
+        }
+      }
     },
     "sourceDiffers": {
       "title": "Il file della figura è diverso dall’output dello script",
@@ -1244,6 +1276,7 @@
       "on": "attivo",
       "off": "disattivato",
       "lineOf": "{{subject}}: {{label}}",
+      "subjectMany": "{{first}} e altri ({{count}} in totale)",
       "blocked": "Dipende dal passaggio precedente ed è stato deselezionato insieme a esso",
       "group": "Raggruppa",
       "ungroup": "Separa",
@@ -1666,11 +1699,10 @@
         "anchor_unresolvable": "Impossibile determinare la posizione di questa annotazione: nessuna modifica apportata",
         "panel_transformed": "La figura è ruotata o capovolta, quindi le annotazioni possono basarsi solo sul suo contorno esterno: nessuna modifica apportata",
         "bad_point": "La posizione di questa annotazione non è valida: nessuna modifica apportata",
-        "pro_required": "I simboli grafici e i diagrammi di pathway richiedono {{pro}} e non sono stati disegnati. Riquadri, frecce e annotazioni di testo non sono interessati.",
-        "pro_unavailable": "Il componente dei simboli grafici di {{pro}} non è installato o non è aggiornato, quindi non è stato disegnato nulla. Riquadri, frecce e annotazioni di testo funzionano normalmente.",
         "not_editable": "Una volta disegnato, questo diagramma sarebbe difficile da modificare (scomposto o con nomi incoerenti), quindi non è stata apportata alcuna modifica.",
         "kernel_unavailable": "Su questo computer manca un componente, quindi questo tipo di modifica non è disponibile qui. Nessuna modifica apportata",
-        "too_many_steps": "Massimo {{max}} passaggi per piano; gli altri {{count}} non sono stati eseguiti"
+        "too_many_steps": "Massimo {{max}} passaggi per piano; gli altri {{count}} non sono stati eseguiti",
+        "selection_too_large": "{{count}} oggetti non elaborati; ne selezioni meno"
       }
     },
     "draft": {

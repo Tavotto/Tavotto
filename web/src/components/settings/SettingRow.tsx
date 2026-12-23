@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react'
 import { Reveal } from '../ui/Field'
-import { ChevronRight, CircleQuestionMark, TriangleAlert } from '@/components/ui/icons'
+import { ChevronRight, CircleQuestionMark } from '@/components/ui/icons'
 import { ICON_SIZE, IconSlot } from '@/components/ui/Icon'
 import { t as translate } from '@/i18n'
 import { cn } from '@/lib/utils'
@@ -23,8 +23,6 @@ import { useInFieldGroup } from '../ui/fieldGroupContext'
  *   * `HelpTip`     —— 解释性内容的唯一落点（小问号）；
  *   * `DiagnosticDisclosure` —— 路径 / 版本 / 包清单 / 原始状态码，默认折叠；`variant="row"` 是组里
  *     「原地展开的一行」（改图助手详情的高级设置、包管理的背景材料）。
- *
- * `InlineWarning` 只剩设置以外的几处对话框在用（待它们各自那一期迁到 `ui/Notice`），设置页不再用。
  */
 
 const st = (key: string, values?: Record<string, unknown>) =>
@@ -423,35 +421,6 @@ export function HelpTip({
         {children}
       </div>
     </Popover>
-  )
-}
-
-/**
- * 行内警示。**只**给：写回源文件、清除数据、隐私授权、不可逆操作、当前错误、
- * 环境缺件、当前设置产生的重要副作用。
- *
- * 普通说明不许用这个壳——把「语言选完立刻生效」画成警告，用户就学会了
- * 忽略所有警告，真正的那条也一起被忽略。
- */
-export function InlineWarning({
-  children,
-  tone = 'warn',
-}: {
-  children: ReactNode
-  /** warn：需要留意的副作用；danger：错误或不可逆 */
-  tone?: 'warn' | 'danger'
-}) {
-  return (
-    <p
-      role={tone === 'danger' ? 'alert' : undefined}
-      className={cn(
-        'flex items-start gap-1.5 rounded-sm px-2 py-1.5 text-xs leading-relaxed',
-        tone === 'danger' ? 'bg-danger-surface text-danger-content' : 'bg-surface-hover text-ink-2',
-      )}
-    >
-      <IconSlot><TriangleAlert size={ICON_SIZE.sm} className="shrink-0" aria-hidden /></IconSlot>
-      <span className="min-w-0">{children}</span>
-    </p>
   )
 }
 

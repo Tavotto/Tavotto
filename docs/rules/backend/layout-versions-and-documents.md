@@ -375,7 +375,7 @@ order: 200
     ④ 候选发现里它对每个项目都只出现在 `scope=unknown`（用户可「恢复副本」）、绝不在 `scope=project`。
     **没有 `owner_revisions` 的旧记录（含 scalar owners）按现状信任**——兼容边界，不是保证。比较 revision 在会话锁外读文件。
   - **槽位文档锁也是跨进程的**（2026-10-11）：`_document_lock(path)` = 64 个条带，每个条带 = 进程内线程锁 +
-    `state/doclocks/<条带>.lock` 上的文件锁（与会话锁共用 `layoutsession.acquire_file_lock`）。两个后端进程共用一个数据目录、
+    `state/doclocks/<条带>.lock` 上的文件锁（与会话锁共用 `filelock.acquire_file_lock`，实现在叶子模块 `engine/filelock.py`）。两个后端进程共用一个数据目录、
     从同一个 `base_revision` 保存同一个 doc id 时，「判冲突 → 写正文 → 读 revision → `commit_slot`」是同一个原子段，
     恰好一个成功、另一个 409，归属与 `owner_revisions` 对着最终正文（否则 F 会把 G 的正文 revision 记成自己的）。
     **等锁要排队**（2026-12-19，#2795）：`acquire_file_lock` 先占住 `<锁名>.queue.lock` 再轮询锁本身，拿到后让出；

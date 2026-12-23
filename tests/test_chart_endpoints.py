@@ -7,7 +7,7 @@ from pathlib import Path
 import pytest
 
 from tavotto import app as m
-from tavotto.engine import pool, project_watch
+from tavotto.engine import chartdata, chartmodel, pool, project_watch
 
 REPO = Path(__file__).resolve().parents[1]
 CORPUS = REPO / "tests" / "support" / "svg_corpus"
@@ -78,6 +78,35 @@ def test_chart_table_column_keys_can_be_used_for_binding(project, text, column):
     response = _bind(client, dataset_text=text, series=[series])
     assert response.status_code == 200, response.json
     assert response.json["model"]["series"][0]["x"] == column
+
+
+def test_bound_worksheet_keeps_its_width_without_allowing_wider_new_tables(project):
+    client, _root = project
+    chart = _bind(client).json
+    model = chart["model"]
+    columns = model["dataset"]["columns"]
+    columns.update({f"v{i}": [1, 2, 3] for i in range(chartdata.MAX_COLUMNS - 1)})
+    model["data_digest"] = chartmodel.digest_of(model["dataset"])
+    width = len(columns)
+    rows = list(zip(*columns.values(), strict=True))
+    text = "\n".join("\t".join(map(str, row)) for row in [columns, *rows])
+    route = "/api/svg/chart/table"
+    assert client.post(route, data=text).json["issue"]["code"] == "data_too_wide"
+    assert _bind(client, dataset_text=text).status_code == 422
+    assert client.post(f"{route}?bound_width={width}", data=text).json == {
+        "columns": list(columns),
+        "rows": 3,
+        "issue": None,
+    }
+    edited = _bind(client, existing_chart=chart, dataset_text=text.replace("25.0", "26.0"))
+    assert edited.status_code == 200, edited.json
+    assert edited.json["model"]["dataset"]["columns"] == {**columns, "y1": [0, 26, 100]}
+    assert (
+        _bind(
+            client, existing_chart=chart, dataset_text=text.replace("\n", "\textra\n", 1)
+        ).status_code
+        == 422
+    )
 
 
 def test_bind_endpoint_returns_model_and_binding(project):

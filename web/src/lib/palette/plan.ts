@@ -38,6 +38,17 @@ const same = (a: unknown, b: unknown): boolean =>
 
 const ownedKey = (o: { panel: string; gid: string; prop: string }) => `${o.panel}\u0000${o.gid}\u0000${o.prop}`
 
+/**
+ * 色键表的登记并上画布的 `paletteOwned`（插件在没建表的画布上写的那几格）。同一格以表里的为准；值对不上的
+ * 不在这里筛——`planPalette` 只认当前值仍等于登记值的。
+ */
+export function mergeOwned(
+  tableOwned: readonly ColorKeyOwned[],
+  canvasOwned: readonly ColorKeyOwned[] | undefined,
+): ColorKeyOwned[] {
+  return [...new Map([...(canvasOwned ?? []), ...tableOwned].map((o) => [ownedKey(o), o])).values()]
+}
+
 export function planPalette(
   table: ColorKeyTable,
   palette: CatalogPalette,

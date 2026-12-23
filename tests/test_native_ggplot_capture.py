@@ -2695,7 +2695,23 @@ description <- element_for(state, make_visible)$color_scale$outline
 stopifnot(inherits(ink, "rect"), !description$original$outline_visible,
           description$edited$outline_visible, identical(adapter$render_ggplot(original), framed$svg),
           identical(adapter$render_ggplot(state), captured$svg))
-for (bad in list(list(outline_width = -1), list(outline_visible = "yes"))) {
+ink_edit <- stats::setNames(list(list(outline_color = "#B33F65")), gid)
+ink_table <- scene_for(original, ink_edit)$table
+paint <- outline_for(guide_for(original, ink_table, gid))
+stopifnot(identical(grDevices::col2rgb(paint$gp$col, alpha = TRUE),
+                    grDevices::col2rgb("#B33F65", alpha = TRUE)),
+          paint$gp$lwd == outline_for(guide_for(original, original$table, gid))$gp$lwd,
+          identical(outline_for(guide_for(original, ink_table, other))$gp,
+                    outline_for(guide_for(original, original$table, other))$gp))
+faint <- ggplot2::theme(legend.frame = ggplot2::element_rect(colour = "#6D422180"))
+alpha_state <- adapter$capture_ggplot(plot + faint, c(432, 288), palettes)$state
+no_ink <- stats::setNames(list(list(outline_color = "none")), gid)
+no_ink_table <- scene_for(alpha_state, no_ink)$table
+stopifnot(is.na(outline_for(guide_for(alpha_state, no_ink_table, gid))$gp$col))
+alpha_table <- scene_for(alpha_state, ink_edit)$table
+stopifnot(outline_for(guide_for(alpha_state, alpha_table, gid))$gp$col == "#B33F6580")
+for (bad in list(list(outline_width = -1), list(outline_visible = "yes"),
+                 list(outline_color = 12), list(outline_color = "#abcd"))) {
   stopifnot(inherits(try(adapter$render_ggplot(state, stats::setNames(list(bad), gid)),
                         silent = TRUE), "try-error"))
 }
@@ -4145,6 +4161,18 @@ native_out <- stroke_plot + ggplot2::theme(
 stopifnot(before$direction$value == "in",
           identical(adapter$render_ggplot(strokes$state, out), adapter$capture_ggplot(native_out, frame)$svg))
 both <- stats::setNames(list(list(direction = "inout", length = 6, minor_length = 4)), gid)
+source_marks <- function(state, edit) {
+  elements <- adapter$ggplot_manifest(state, "points", edit)$elements
+  Filter(function(item) item$gid == gid, elements)[[1L]]$source_tick_marks
+}
+resolved <- source_marks(strokes$state, stroke_patch)
+local_guide <- base + ggplot2::guides(x = ggplot2::guide_axis(theme = ggplot2::theme(
+  axis.ticks.length.x.bottom = grid::unit(-4, "bigpts"))))
+local_state <- adapter$capture_ggplot(local_guide, frame)$state
+stopifnot(resolved$values$axis.ticks.length.x.bottom == -8,
+          resolved$values$axis.minor.ticks.length.x.bottom == -3,
+          is.null(source_marks(strokes$state, both)),
+          is.null(source_marks(local_state, stats::setNames(list(list(length = 6)), gid))))
 centered <- adapter$with_svg_frame(frame, function(capture) {
   grid::grid.newpage()
   table <- adapter$ggplot_table_for(strokes$state, both)$table
@@ -4591,6 +4619,16 @@ stopifnot(!identical(actual,before$svg), identical(actual,oracle$svg),
           identical(before$svg,adapter$render_ggplot(state)))
 single <- function(bundle, name) Filter(function(el) el$gid==name,bundle$elements)[[1L]]
 manifest <- adapter$ggplot_manifest(state,"dots",changed)
+entry_for <- function(scene, label) {
+  entries <- Filter(function(el) !is.null(el$legend_entry) && identical(el$label, label), scene$elements)
+  stopifnot(length(entries) == 1L)
+  entries[[1L]]$legend_entry
+}
+stopifnot(identical(entry_for(manifest, "Control")$source_gid, peer))
+# A shared point-and-line glyph has two contributors to its key.
+mixed <- p + geom_line(aes(linetype=group)) + labs(linetype="Group")
+mixed_scene <- adapter$ggplot_manifest(adapter$capture_ggplot(mixed, frame, pal)$state, "mixed")
+stopifnot(is.null(entry_for(mixed_scene, "Control")$source_gid))
 local <- single(manifest,gid)
 sibling <- single(manifest,peer)
 stopifnot(local$point_series$current$marker=="s", sibling$point_series$current$marker=="s",
@@ -6558,6 +6596,10 @@ grDevices::dev.off()
         edits = (
             ("Primary", "orientation", "vertical"),
             ("Primary", "extend", "max"),
+            ("Primary", "outline_color", "#B33F65"),
+            ("Primary", "outline_width", 2.25),
+            ("Secondary", "outline_visible", False),
+            ("Secondary", "outline_color", "#2B746D"),
             ("Secondary", "orientation", "horizontal"),
             ("Secondary", "extend", "both"),
             ("Primary", "position", [0.12, 0.23, 0.031, 0.38]),
@@ -6630,6 +6672,7 @@ grDevices::dev.off()
     # its normal adapter and check triangle count in the independently drawn file.
     assert len(arrow_shapes(standalone)) == len(arrow_shapes(original_vector)) + 3
     assert arrow_shapes(standalone) == arrow_shapes(hot["svg"])
+    assert "stroke: #B33F65" in standalone and "stroke: #B33F65" not in original_vector
     with sidecar_app(project, tmp_path / "fresh") as app:
         fresh = _run_ggplot(app, script.name, rscript)
         rebuilt = _render(app, fresh, [])
@@ -6648,6 +6691,15 @@ grDevices::dev.off()
         drawn = _render(app, fresh, [remove_extension])
         assert drawn["warnings"] == []
         assert settings(drawn)[guide["gid"]]["extend"] == "neither"
+        assert settings(drawn)[guide["gid"]]["outline_color"] == "#B33F65"
+        assert "stroke: #B33F65" in drawn["svg"]
+        other = controls["Secondary"]
+        reveal = dict(
+            gid=other["gid"], identity=other["identity"], prop="outline_visible", value=True
+        )
+        revealed = _render(app, fresh, [reveal])
+        assert not revealed["warnings"]
+        assert "stroke: #2B746D" in revealed["svg"] and "stroke: #2B746D" not in rebuilt["svg"]
         assert settings(drawn)[guide["gid"]]["position"] == expected[guide["gid"]]["position"]
         move = {**remove_extension, "prop": "position", "value": [0.19, 0.32, 0.027, 0.35]}
         placed = _render(app, fresh, [move])
@@ -7180,6 +7232,17 @@ state <- image$state
 control_gid <- "layer.1.line.group.1"
 sample_gid <- "layer.1.line.group.2"
 initial <- adapter$ggplot_manifest(state, "figure")
+only_lines <- plot
+only_lines$layers <- only_lines$layers[1L]
+curves <- adapter$ggplot_manifest(adapter$capture_ggplot(only_lines, c(420, 224), pal)$state, "lines")
+for (entry in Filter(function(el) !is.null(el$legend_entry), initial$elements)) {
+  stopifnot(is.null(entry$legend_entry$source_gid))
+}
+owners <- Filter(function(el) !is.null(el$legend_entry), curves$elements)
+stopifnot(length(owners) == 2L,
+          identical(owners[[1L]]$label, "Control"), identical(owners[[1L]]$legend_entry$source_gid, control_gid),
+          identical(owners[[2L]]$label, "Sample"), identical(owners[[2L]]$legend_entry$source_gid, sample_gid))
+
 target <- function(manifest, gid) Filter(function(e) e$gid == gid, manifest$elements)[[1L]]
 fields <- function(target) stats::setNames(lapply(target$editable, `[[`, "value"),
                                           vapply(target$editable, `[[`, character(1L), "prop"))
@@ -8658,3 +8721,52 @@ writeLines(rlang::hash(ggplot2::ggplot_build(plot)$data), "built-data.txt")
         assert values(result, gid)["linewidth"] == 3.6
         keys = stroke_records(result["svg"], "line")
         assert sum("stroke-width: 2.10" in key["style"] for key in keys) == 1
+
+
+def test_mcp_on_an_r_capture_reports_width_as_unmet_and_names_r_in_refusals(tmp_path):
+    """ADR 0248 第 8 期：真 R 捕获上，图幅进 `unmet`（R 适配器不收 `figure.size_mm`）、不冒充合规；拒绝的话说的是 R。"""
+    from test_core_v02_release_candidate import _run_ggplot
+    from test_mcp_roundtrip import Client
+
+    rscript = _rscript_with_capture_packages()
+    project = tmp_path / "Width project"
+    project.mkdir()
+    source = project / "width.R"
+    source.write_text(
+        "d <- data.frame(x = 1:4, y = c(2, 4, 3, 6))\n"
+        "plot <- ggplot2::ggplot(d, ggplot2::aes(x, y)) + ggplot2::geom_line() + "
+        'ggplot2::labs(title = "Width")\n',
+        encoding="utf-8",
+    )
+    work = tmp_path / "desktop"
+    with sidecar_app(project, work) as app:
+        _run_ggplot(app, source.name, rscript)
+        _, sessions = app.call("/api/native/sessions")
+        (session,) = sessions["sessions"]
+        app.call(f"/api/native/sessions/{session['session_id']}/allow-mcp", {})
+        mcp = Client(str(project), str(work / "data"))
+        try:
+            mcp.call("initialize", {"protocolVersion": "2025-06-18", "capabilities": {}})
+            sid = mcp.tool("tavotto_open_figure", {"script_path": str(source)})["session_id"]
+
+            def raw(name, args):
+                return mcp.call("tools/call", {"name": name, "arguments": args})["result"]
+
+            only = mcp.tool("tavotto_normalize_figure", {"session_id": sid, "width_mm": 89})
+            assert only["ok"] is False and only["unmet"][0]["target_mm"] == 89
+            fixed = mcp.tool(
+                "tavotto_fix_to_journal",
+                {"session_id": sid, "journal_id": "nature", "width_mm": 89},
+            )
+            assert fixed["ok"] and fixed["unmet"][0]["rule"] == "page-width", fixed
+            ready = mcp.tool(
+                "tavotto_make_journal_ready",
+                {"script_path": str(source), "journal_id": "nature", "column": "single-column"},
+            )
+            assert ready["ok"] is False and ready["unmet"] and not ready.get("exported"), ready
+            assert ready["next"]["action"] == "ask_user"
+            replay = raw("tavotto_verify_replay", {"session_id": sid})
+            assert replay["structuredContent"]["code"] == "native_session_unsupported"
+            assert "R 会话" in replay["structuredContent"]["error"]
+        finally:
+            mcp.close()

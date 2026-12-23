@@ -328,3 +328,20 @@ describe('详情卡的缩略图（与主页卡片同一个 RecentThumb）', () =
     expect(card.querySelector('[data-home-thumb-placeholder], [data-home-thumb]')).toBeNull()
   })
 })
+
+describe('路径框正在打开', () => {
+  it('「打开」按钮转圈并置忙（换掉回车记号，不只是置灰）', async () => {
+    typeInto(pathInput(), '/Users/me/new-paper')
+    const b = () => submitButton()!
+    expect(b().getAttribute('aria-busy')).toBeNull()
+    expect(b().querySelector('svg')).not.toBeNull()
+    let done!: (s: ProjectStatus) => void
+    open.mockImplementationOnce(() => new Promise<ProjectStatus>((r) => (done = r)))
+    submit(b().closest('form')!)
+    expect(b().getAttribute('aria-busy')).toBe('true')
+    expect(b().querySelectorAll('svg')).toHaveLength(1)
+    expect(b().textContent).toContain('打开')
+    await act(async () => done({ open: false }))
+    expect(b().getAttribute('aria-busy')).toBeNull()
+  })
+})

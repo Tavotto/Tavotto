@@ -6,6 +6,7 @@ import { currentProjectId } from '@/lib/session'
 import { isCanvasCovered } from '@/store/canvasCover'
 import { toCatalog, useProfileStore } from '@/store/profileStore'
 import '@/store/figureSnapshotInvalidation'
+import { applyRestoredPresentation } from '@/lib/chartPresentation'
 import { captureProjectEpoch } from '@/lib/projectEpoch'
 import { requestRender, type RenderPolicy } from '@/store/renderScheduler'
 import { hasCurrentBakedBaseline, isJustBakedBaselineOf } from '@/lib/bakedBaseline'
@@ -102,6 +103,8 @@ import {
   reloadFromDisk,
   saveNowWithResult,
   isProjectConflictActive,
+  externalChangeMark,
+  externalChangeMergedSince,
   setProjectFile,
   useDocumentStore,
   withProjectCentering,
@@ -119,6 +122,7 @@ import { captureSaveContext, reportSaveSkipped, stillCurrent, type SaveContext }
 import { AUTOSAVE_FAILURE_OWNER, reloadLatestAction, reportAutosaveFailure, reportProjectRecovery, retrySaveAction } from './saveFailureActions'
 import { gestureVersion, pendingElementTap, useInteractionStore } from './interactionStore'
 import { aliasClearPlan, sharedOverrideAddresses } from '@/lib/aliasOverrides'
+import { seriesRankWrites } from '@/lib/seriesRankWrites'
 import { fitContentCrop, isContentFit } from '@/lib/panelEdgeCrop'
 import { exactPanelManifest, rejectArtifactRenders, renderEpoch, renderKeyOf, structuralPanelManifest, tryPdfRedraw, useRenderStore } from './renderStore'
 import { figureOriginFor } from '@/lib/figureSnapshot'
@@ -160,6 +164,7 @@ import { hasPendingStyleWork } from './styleWork'
 import { canConvertToPath, toPathObject } from '@/lib/convertToPath'
 import { styleFamilyOf } from '@/lib/markStyle'
 import { fitStageNow } from '@/store/zoomToSelection'
+import { remapAnchors } from '@/lib/anchorFollow'
 import { remapLineIds } from '@/lib/pathText'
 import {
   carriedStyleOverrides,
@@ -277,7 +282,7 @@ export function addPanel(info: PanelInfo, atX?: number, atY?: number, opts?: Add
   // 装得下按原始尺寸（100%，等效字号即原字号），比页面大就等比缩进页面（`lib/panelPlacement`）
   const at = atX != null && atY != null ? { x: atX, y: atY } : undefined
   const plan = planFor(info.native_w_mm, info.native_h_mm, at, opts?.cell)
-  const box = plan.box
+  const { imported_chart: imported } = info
   const obj: PanelObject = {
     id: newId('p'),
     type: 'panel',
@@ -290,15 +295,19 @@ export function addPanel(info: PanelInfo, atX?: number, atY?: number, opts?: Add
     script: info.script ?? null,
     cost: info.cost,
     // 继承「写回原始文件」的基线，这样编辑态看到的就是文件当前的样子
-    overrides: info.baked_overrides ? structuredClone(info.baked_overrides) : [],
+    ...(imported ? { chart: structuredClone(imported.chart) } : {}),
+    ...(imported?.chart_source ? { chartSource: structuredClone(imported.chart_source) } : {}),
+    ...(imported?.origin_source ? { originProject: structuredClone(imported.origin_source) } : {}),
+    overrides: structuredClone(imported?.overrides ?? info.baked_overrides ?? []),
     name: info.name,
     figureFrame: FIGURE_FRAME_VERSION,
-    ...box,
+    ...plan.box,
   }
   const statusBefore = useUiStore.getState().status
   commit(hist('addPanel', { name: info.name }), (d) => {
     applyMoves(d.objects, plan.moves) // 重排与加入同一条历史：一步撤销全部还原
     d.objects.push(obj)
+    if (imported) applyRestoredPresentation(d, obj, imported.presentation, imported.computed_frame)
   })
   if (opts?.select !== false) select([obj.id])
   useAssetStore.getState().markUsed(info.id)
@@ -693,6 +702,7 @@ export function duplicateSelected() {
     })
   if (!clones.length) return
   remapLineIds(clones, renamed)
+  remapAnchors(clones, renamed, regroup)
   commit(hist('duplicateObjects'), (d) => {
     d.objects.push(...clones)
   })
@@ -958,7 +968,10 @@ async function runNameVersion(openNaming: boolean): Promise<void> {
   finishFocusedRichText()
   finishActiveGesture()
   const ctx = captureSaveContext()
+  const mark = externalChangeMark()
   const { state } = await saveNowWithResult()
+  // 冲刷撞上助手刚写的改动时，自动并入还在路上：等它有结论，再看冲突与「并完没写回」
+  const merged = await externalChangeMergedSince(mark)
   // 「还是同一份排版、同一个项目」：**不比绑定的文件**——这一刻的冲刷本来就可能第一次把工作副本写进项目、建立绑定
   const cur = useDocumentStore.getState()
   if (!ctx.still()) {
@@ -966,6 +979,12 @@ async function runNameVersion(openNaming: boolean): Promise<void> {
     return
   }
   if (reportSaveTrouble(state, ctx)) return
+  if (merged) {
+    // ⌘S = 并进来接着保存：把并好的那份写回项目，不弹命名框
+    const now = captureSaveContext()
+    if (now.file && activeProjectFile()?.dirty) await writeBoundProjectFile(now)
+    return
+  }
   if (ctx.pj !== null && isProjectConflictActive(cur)) {
     if (cur.projectConflict?.recovery) {
       reportProjectRecovery(captureSaveContext())
@@ -993,7 +1012,9 @@ export async function saveLayoutForScriptWrite(): Promise<boolean> {
   finishActiveGesture()
   const ctx = captureSaveContext()
   if (!ctx.file) return false
+  const mark = externalChangeMark()
   const { state } = await saveNowWithResult()
+  await externalChangeMergedSince(mark)
   if (!stillCurrent(ctx)) return false
   if (reportSaveTrouble(state, ctx)) return false
   if (activeProjectFile()?.dirty && !(await writeBoundProjectFile(ctx))) return false
@@ -1036,7 +1057,9 @@ async function runLegacyManualSave(): Promise<void> {
   const ui = useUiStore.getState()
   // 按下 ⌘S 那一刻的排版 / 项目 / 绑定：整条链只用它（`saveContext.ts`）
   const ctx = captureSaveContext()
+  const mark = externalChangeMark()
   const { state, wrote } = await saveNowWithResult()
+  await externalChangeMergedSince(mark)
   // 在绑定确认时就切走，可能连本机写入都还没开始。已写成的本机快照只记在原排版名下。
   if (!stillCurrent(ctx)) {
     if (ctx.pj === null && wrote) emitLayoutSaved('local', { moment: ctx.moment })
@@ -1075,6 +1098,8 @@ async function runLegacyManualSave(): Promise<void> {
 
 /** 打开排版时间线 = 右栏切到「时间线」页签（顶栏、排版菜单、命令面板共用；ADR 0101 2026-10-21 修订） */
 export function openTimeline(): void {
+  // 「打开时间线」说的是历史版本：上次停在「修改」也回到版本
+  useTimelineStore.getState().setView('versions')
   useUiStore.getState().setRightTab('timeline')
 }
 
@@ -1731,23 +1756,40 @@ export const optionLabel = (prop: string, value: string): string => {
  */
 // 精确配对帧与 S ↔ F 双向换算的唯一出处；这里重导出给既有的 actions 消费方。
 import { chartFrameBaseline, chartFrameWrite, exactFrameAuthority, FRAME_FRACTION_PROPS } from '@/lib/chartFrameAuthority'
+import { textAnchorPoint } from '@/lib/dataAnchor'
 export { chartFrameBaseline, chartFrameWrite, exactFrameAuthority }
 
 /**
  * N5 第 4 步的**写入侧**（与 interactions.ts 的 `frameBaseline` 注释同一份合同）：
  * /2 面板新写的图内几何带的是显示帧 F 的分数，落盘语义是源分数 S——经唯一适配器
- * `sourceFrameOverride` 换回 S 一次。缺精确配对帧（渲染在途 / 已失效）时返回 null：
+ * `sourceFrameOverride` 换回 S 一次。缺精确配对帧或位置无法换算为数据坐标时返回对应提示：
  * 调用方拒绝整批写入并给可见提示，绝不能把 F 分数冒充 S 落盘。
  * /1 面板（无 chartFrame）与非帧相对 prop 原样通过。
  */
 function chartFrameWrites(
   panel: PanelObject,
   patches: { gid: string; prop: string; value: unknown }[],
-): { gid: string; prop: string; value: unknown }[] | null {
+): { gid: string; prop: string; value: unknown }[] | UiMessage {
+  if (patches.some(p => p.prop === 'pos_data')) {
+    const manifest = exactPanelManifest(useRenderStore.getState(), panel)
+    if (!manifest) return note('chartFrameStale')
+    const converted = []
+    for (const patch of patches) {
+      if (patch.prop !== 'pos_data') {
+        converted.push(patch)
+        continue
+      }
+      const target = manifest.elements.find(el => el.gid === patch.gid)
+      const value = textAnchorPoint(target?.data_coordinates, patch.value, 'data')
+      if (value === null) return note('chartPositionInvalid')
+      converted.push({ ...patch, value })
+    }
+    patches = converted
+  }
   if (panel.chartFrame === undefined) return patches
   if (!patches.some((p) => FRAME_FRACTION_PROPS.has(p.prop))) return patches
   const authority = exactFrameAuthority(panel)
-  if (authority === undefined) return null
+  if (authority === undefined) return note('chartFrameStale')
   return patches.map((p) =>
     FRAME_FRACTION_PROPS.has(p.prop)
       ? sourceFrameOverride(p as PanelOverride, authority, authority.inputIdentity)
@@ -1755,9 +1797,9 @@ function chartFrameWrites(
   )
 }
 
-/** 缺精确配对帧的 /2 几何写入：零正文 + 可见提示（N5 第 4 步合同）。 */
-function rejectChartFrameWrite(): false {
-  useUiStore.getState().setStatus(msg('status.chartFrameStale', undefined, 'workspace'), 'error')
+/** 无法换算时整批拒绝，正文不变，显示具体原因。 */
+function rejectChartFrameWrite(reason: UiMessage): false {
+  status(reason, 'error')
   return false
 }
 
@@ -1773,7 +1815,7 @@ export function setOverride(
   if (current?.type === 'panel') {
     // /2 写入侧适配（先换算再判同值：no-op 看的是落盘语义 S 的那把尺子）
     const adapted = chartFrameWrites(current, [{ gid, prop, value }])
-    if (adapted === null) return rejectChartFrameWrite()
+    if (!Array.isArray(adapted)) return rejectChartFrameWrite(adapted)
     writeValue = adapted[0]!.value
     // 同值写入是 no-op：不改数组、不进历史、不渲染（GEO-B6）。按 JSON 比——override
     // 数组的 JSON 就是变体键，这里与键同一把尺子
@@ -2363,7 +2405,14 @@ export function setColormapOverrides(
  * 差别的历史。issue #131 里对齐一次能挪好几条，键churn 尤其明显。
  */
 function pendingAliasClears(panel: PanelObject, patches: { gid: string; prop: string }[]) {
-  return aliasClearPlan(panel.overrides, structuralPanelManifest(useRenderStore.getState(), panel), patches)
+  const clears = aliasClearPlan(panel.overrides, structuralPanelManifest(useRenderStore.getState(), panel), patches)
+  for (const { gid, prop } of patches) {
+    // Moving a data-bound text replaces any earlier pin in the other coordinate system.
+    if (prop !== 'pos_data' && prop !== 'pos_frac') continue
+    const other = prop === 'pos_data' ? 'pos_frac' : 'pos_data'
+    if (effectiveOverride(panel.overrides, gid, other)) clears.push({ gid, prop: other })
+  }
+  return clears
 }
 
 export function readPanelOverride(panel: PanelObject, gid: string, prop: string) {
@@ -2376,13 +2425,17 @@ export function readPanelOverride(panel: PanelObject, gid: string, prop: string)
   )
 }
 
-function upsertOverrides(
+export function upsertOverrides(
   panel: PanelObject,
   patches: { gid: string; prop: string; value: unknown }[],
   preserveFontFallback = true,
 ) {
   // 一个量只留一个 override 地址：同一次写入里把另一个地址上的旧 override 清掉（`lib/aliasOverrides.ts`）。
   // 事实来自引擎 manifest 的 `alias_covers`；拿不到 manifest / 旧引擎没发 = 什么都不清，行为同从前
+  if (patches.some(p => p.prop === 'zorder')) {
+    const orders = structuralPanelManifest(useRenderStore.getState(), panel)?.series_orders
+    if (orders) patches = seriesRankWrites(orders, panel.overrides, patches)
+  }
   const clears = pendingAliasClears(panel, patches)
   if (clears.length) {
     panel.overrides = panel.overrides.filter((o) => !clears.some((c) => c.gid === o.gid && c.prop === o.prop))
@@ -2449,7 +2502,7 @@ export function setOverrides(
   let write = patches
   if (snapshot?.type === 'panel') {
     const adapted = chartFrameWrites(snapshot, patches)
-    if (adapted === null) return rejectChartFrameWrite()
+    if (!Array.isArray(adapted)) return rejectChartFrameWrite(adapted)
     write = adapted
   }
   updateObject<PanelObject>(panelId, label, (o) => {
@@ -3104,7 +3157,7 @@ export function setRedrawUndoRunner(run: () => void): void {
 }
 
 /**
- * PDF 原件（用了 Type 3 / 有缺字）改由脚本重画：画布角标与导出结果里「用脚本重画并重新导出」是同一步（T-005 补充）。
+ * PDF 原件（用了 Type 3 / 有缺字）改由脚本重画：画布角标与导出结果里「重画并导出」是同一步（T-005 补充）。
  *
  * 只换 `pdfRedrawCandidate` 且字体事实说有问题（`redrawOffered`）的那几张；每张落一条不改任何东西的
  * `figure.frame = "savefig"`，全部在**一次**可撤销的提交里——撤销一下就都回到原件。不跑脚本、不改导出默认行为：

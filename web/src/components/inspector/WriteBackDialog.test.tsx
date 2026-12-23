@@ -471,7 +471,7 @@ describe('写回的时间线节点（ADR 0101；Codex #679）', () => {
     const at = currentTimelineCtx()
     stubFetch(200, OK_BODY)
     render()
-    const toggle = document.body.querySelector<HTMLElement>('[aria-label*="标注"][aria-checked]')
+    const toggle = document.body.querySelector<HTMLElement>('input[type="checkbox"][aria-label*="标注"]')
     expect(toggle, '找不到「同时写入标注」开关').toBeTruthy()
     await act(async () => toggle!.click())
     await confirm()
@@ -513,7 +513,7 @@ describe('写回的时间线节点（ADR 0101；Codex #679）', () => {
         </TooltipProvider>,
       ),
     )
-    const toggle = document.body.querySelector<HTMLElement>('[aria-label*="标注"][aria-checked]')
+    const toggle = document.body.querySelector<HTMLElement>('input[type="checkbox"][aria-label*="标注"]')
     expect(toggle, '找不到「同时写入标注」开关').toBeTruthy()
     await act(async () => toggle!.click())
     await confirm()
