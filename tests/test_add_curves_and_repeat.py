@@ -375,3 +375,14 @@ def test_one_number_size_and_refs_written_on_the_field():
     _r, c = _run(_canvas(), _add(dot))
     o = c["objects"][-1]
     assert (o["w"], o["h"]) == (6, 6) and o["styleRefs"]["fill"]["ref"] == "roles.membrane.fill"
+
+
+def test_a_narrow_peak_stays_a_function_and_its_baseline_stays_flat():
+    """真模型画的光谱峰（2026-12-23）：点给得对，平滑之后却鼓成葫芦、基线往下兜。"""
+    from tavotto.engine import scenecurves
+
+    xy = [(131.5, 99), (145.5, 99), (147.2, 97.5), (148.2, 92), (149, 85.5)]
+    xy += [(149.8, 92), (150.8, 97.5), (152.5, 99), (156.5, 99)]
+    line = scenecurves.flatten(scenecurves.build([(*p, False) for p in xy], False))
+    assert all(b[0] >= a[0] - 0.01 for a, b in zip(line, line[1:]))
+    assert max(y for _, y in line) < 99.05 and min(y for _, y in line) > 85.45

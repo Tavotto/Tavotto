@@ -21,6 +21,7 @@ _WALK_STEPS = 32
 #: 抽稀容差（mm）逐档放宽，直到锚点数够少
 _THIN_MM = (0.05, 0.1, 0.2, 0.4, 0.8, 1.6)
 _SAME = 0.02  # 比它更近的两个点算同一个
+_LOPSIDED = 0.6  # 一段曲线两端转角差这么多（弧度）就不像圆弧，手柄要收着
 
 
 def _dist(a: XY, b: XY) -> float:
@@ -68,6 +69,20 @@ def _angle(t: XY, u: XY) -> float:
     return math.acos(max(-1.0, min(1.0, t[0] * u[0] + t[1] * u[1])))
 
 
+def _flat_run(end: XY, at: XY, nxt: XY) -> bool:
+    """不闭合曲线头尾的一段横平竖直、又比下一段长：那是一截直的（基线、管壁），不该为了接弯先翘起来。"""
+    level = min(abs(at[0] - end[0]), abs(at[1] - end[1])) < _SAME
+    return level and _dist(end, at) > 1.2 * _dist(at, nxt)
+
+
+def _held(a: XY, b: XY, t: XY, k: float) -> float:
+    """手柄收短到不越过另一端：又窄又高的峰，峰顶的手柄比半宽还长，两侧就会鼓成葫芦。"""
+    for d, v in ((b[0] - a[0], t[0]), (b[1] - a[1], t[1])):
+        if d * v > 0:
+            k = min(k, d / v)
+    return k
+
+
 def _smooth(pts: list[tuple[float, float, bool]], closed: bool) -> dict:
     n = len(pts)
     p = [q[:2] for q in pts]
@@ -75,6 +90,11 @@ def _smooth(pts: list[tuple[float, float, bool]], closed: bool) -> dict:
     for i in range(n):
         inner = closed or 0 < i < n - 1
         tan.append(_tangent(p[i - 1], p[i], p[(i + 1) % n]) if inner and not pts[i][2] else None)
+    if not closed and n > 2:
+        if tan[1] and _flat_run(p[0], p[1], p[2]):
+            tan[1] = _unit(p[0], p[1])
+        if tan[-2] and _flat_run(p[-1], p[-2], p[-3]):
+            tan[-2] = _unit(p[-2], p[-1])
     nodes: list[dict] = [
         {"p": p[i], "in": p[i], "out": p[i], "smooth": tan[i] is not None} for i in range(n)
     ]
@@ -87,10 +107,15 @@ def _smooth(pts: list[tuple[float, float, bool]], closed: bool) -> dict:
         ta = ta or _mirror(tb, a, b)  # type: ignore[arg-type]
         tb = tb or _mirror(ta, a, b)
         u = _unit(a, b)
-        turn = _angle(ta, u) + _angle(tb, u)
+        lean_a, lean_b = _angle(ta, u), _angle(tb, u)
+        turn = lean_a + lean_b
         k = _dist(a, b) * min(1 / (3 * max(math.cos(turn / 4), 0.1) ** 2), 2 / 3)
-        nodes[i]["out"] = (a[0] + ta[0] * k, a[1] + ta[1] * k)
-        nodes[j]["in"] = (b[0] - tb[0] * k, b[1] - tb[1] * k)
+        ka = kb = k
+        if abs(lean_a - lean_b) > _LOPSIDED:  # 圆弧两端转角相等，不受影响
+            ka = _held(a, b, ta, k)
+            kb = _held(b, a, (-tb[0], -tb[1]), k)
+        nodes[i]["out"] = (a[0] + ta[0] * ka, a[1] + ta[1] * ka)
+        nodes[j]["in"] = (b[0] - tb[0] * kb, b[1] - tb[1] * kb)
     return {"closed": closed, "nodes": nodes}
 
 
