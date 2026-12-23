@@ -7,6 +7,8 @@ Run scripts/gen_chart_model_vectors.py --write after changing these tuples.
 from tavotto.rendercore.svgcheck import SVGBudget
 
 MAX_JSON_NODES = SVGBudget().max_expanded_elements
+# Each interval requires another pass over the grid, even for a uniform field.
+MAX_CONTOUR_CELLS = 4 * MAX_JSON_NODES
 
 # Model, series and binding
 MODEL_KEYS = (
@@ -65,6 +67,8 @@ AXES_KEYS = (
     "y_category_column",
     "gridlines",
     "grid_dash_stroke",
+    "polar",
+    "inner_angular_axis",
     "tick_marks",
     "tick_label_spines",
     "spine_fill_links",
@@ -127,15 +131,19 @@ SERIES_KEYS = (
     "orientation",
     "bar_gradient",
     "baseline_column",
+    "radial_bars",
     "grouped_intervals",
     "dash_stroke",
     "connection",
     "event_span",
     "region",
+    "pie",
     "y_offset",
     "yerr",
     "grid",
     "cbar_node",
+    "image_spec",
+    "raster_extent",
     "band_gradient",
     "indexed_stack",
     "anchored_stack",
@@ -143,6 +151,9 @@ SERIES_KEYS = (
     "error_anchor",
     "style_sources",
     "width_column",
+    "fill_scale",
+    "stroke_scale",
+    "contour_scale",
     "signed_fill",
     "bridge",
     "marker_geometry",
@@ -188,6 +199,7 @@ LEGEND_ITEM_KEYS = (
     "when_hidden",
     "worksheet_label",
 )
+PALETTE_KEYS = ("levels", "colors", "under", "over", "palette")
 XY_KEYS = ("x", "y")
 TICK_DIVISOR_KEYS = (*XY_KEYS, "top", "right")
 VERTICAL_SIDES_KEYS = ("left", "right")
@@ -202,6 +214,30 @@ PAGE_DASH_STROKE_KEYS = (*DASH_STROKE_KEYS, "unit_pt")
 TICK_GROUP_KEYS = ("x_major", "x_minor", "y_major", "y_minor")
 DASH_STYLES_KEYS = ("--", ":", "-.")
 GRID_PEN_KEYS = ("visible", "color", "linestyle", "linewidth")
+COLOR_SCALE_KEYS = (
+    *PALETTE_KEYS,
+    "colorbar_rect",
+    "colorbar_ticks",
+    "colorbar_title",
+    "colorbar_style",
+    "colorbar_extend",
+    "colorbar_decimal_places",
+    "colorbar_trim_zeros",
+    "colorbar_significant_digits",
+)
+_SCALE_WITH_ENDCAP = (*COLOR_SCALE_KEYS, "horizontal_endcap_pt")
+IMAGE_SPEC_KEYS = (
+    *_SCALE_WITH_ENDCAP,
+    "extent",
+    "missing_color",
+    "masked_value",
+    "colorbar_tick_count",
+    "cell_groups",
+    "cell_gaps",
+    "contour_axes",
+)
+CONTOUR_SCALE_KEYS = (*_SCALE_WITH_ENDCAP, "column")
+STROKE_SCALE_KEYS = (*CONTOUR_SCALE_KEYS, "vectors", "links")
 GROUP_MARKER_KEYS = (
     "shape",
     "width",
@@ -213,6 +249,34 @@ GROUP_MARKER_KEYS = (
     "stem_bounds",
 )
 ALPHA_STYLE_KEYS = ("alpha",)
+SECTOR_LABEL_STYLE_KEYS = ("text", "fontsize", "color", "visible", "bold", "italic", "fontfamily")
+COLOUR_SCALE_STYLE_KEYS = (
+    "label_fontfamily",
+    "label_cell",
+    "layer_anchor",
+    "title",
+    "minus_sign",
+    "label_pad",
+    "outline_color",
+    "outline_visible",
+    "outline_width",
+    "edges",
+)
+COLOUR_SCALE_CELL_KEYS = (
+    "unit_pt",
+    "strip_percent",
+    "pad_percent",
+    "top_pt",
+    "left_tick_scale",
+    "include_leading",
+    "center_end_labels",
+    "em_scale",
+)
+COLOUR_SCALE_ATTACHMENT_KEYS = ("x", "y", "width", "height", "unit_pt")
+COLOUR_SCALE_TITLE_KEYS = ("fontfamily", "fontsize", "color", "gap", "side", "cell")
+COLOUR_SCALE_TITLE_CELL_KEYS = ("unit_pt", "em_scale", "offset")
+COLOUR_SCALE_EDGE_KEYS = ("visible", "labels", "direction", "color", "width", "length")
+CELL_GROUPS_KEYS = ("x", "y", "gap_fraction", "label_columns", "triangle", "value_label_decimals")
 
 
 PLOT_FRAME_KEYS = ("clip_to_frame", "above_axes")
@@ -269,6 +333,62 @@ AXES_X_SPANS_KEYS = (
 )
 LINKED_FRAME_KEYS = ("follow_spine", "visible")
 FRAME_STROKE_KEYS = ("color", "linewidth")
+INNER_ANGULAR_AXIS_KEYS = ("units", "position", "color", "linewidth", "visible")
+POLAR_AXES_KEYS = (
+    "id",
+    "rect",
+    "kind",
+    "polar",
+    "inner_angular_axis",
+    "xlim",
+    "ylim",
+    "xscale",
+    "yscale",
+    "invert_x",
+    "invert_y",
+    "background",
+    "gridlines",
+    "grid_dash_stroke",
+    "tick_marks",
+    "tick_label_spines",
+)
+CALIBRATED_POLAR_AXES_KEYS = ("angle_scale", "angular_ticks", "radial_grid")
+RADIAL_GRID_KEYS = ("step", "minor_count", "count")
+ANGULAR_SCALE_KEYS = ("period", "zero_deg", "clockwise")
+ANGULAR_TICKS_KEYS = (
+    "end",
+    "step",
+    "max_intervals",
+    "count",
+    "automatic_step",
+    "inset_em",
+    "mark_offset",
+    "label_background",
+    "rim",
+)
+ANGULAR_RIM_KEYS = (
+    "visible",
+    "color",
+    "linewidth",
+    "major",
+    "minor",
+    "minor_count",
+    "length_scale",
+    "outside_label_offset",
+    "minor_ratio",
+)
+RADIAL_BAR_AXES_KEYS = ("bar_inner_ratio",)
+MATRIX_POLAR_AXES_KEYS = ("sector_column", "rim_color")
+CATEGORICAL_POLAR_KEYS = (
+    "angular_category",
+    "radial_category",
+    "angular_period",
+    "inner_ratio",
+    "radial_step",
+)
+RADAR_KEYS = ("spoke_column", "radial_step", "label_angle_deg", "rulers")
+POLAR_RULERS_KEYS = ("length_scale", "unit_pt", "inward", "outward", "x_offset_em", "y_offset_em")
+POLAR_INTERVALS_KEYS = ("angular_step_deg", "radial_intervals", "label_angle_deg")
 
 # Page objects and worksheet references
 PAGE_TEXT_KEYS = (
@@ -333,10 +453,13 @@ TICK_LABEL_TABLE_KEYS = ("labels", "columns", "text", "prefix", "suffix", "paddi
 NUMERIC_WORKSHEET_TICK_LABELS_KEYS = ("column", "mode", "digits")
 TICK_COLUMN_KEYS = ("column", "ordinal_count", "include_min", "unlabelled_step")
 COLUMN_VIEW_KEYS = ("column", "start")
-GRID_KEYS = ("values",)
+GRID_KEYS = ("values", "labels", "encoding")
 
 # Series variants and styles
 LINKED_SERIES_KEYS = (*BASE_SERIES_KEYS, "style_sources")
+MAPPED_SERIES_KEYS = (*BASE_SERIES_KEYS, "cbar_node")
+POLAR_SERIES_KEYS = (*MAPPED_SERIES_KEYS, "stroke_scale")
+CALIBRATED_POLAR_SERIES_KEYS = (*POLAR_SERIES_KEYS, "event_span")
 ROW_POSITION_SERIES_KEYS = (*LINKED_SERIES_KEYS, "row_x_start", "marker_geometry", "signed_fill")
 MISSING_ROWS_SERIES_KEYS = (
     *LINKED_SERIES_KEYS,
@@ -350,10 +473,44 @@ LINE_ALPHA_STYLE_KEYS = ("alpha", "linewidth")
 EVENT_SERIES_KEYS = (*BASE_SERIES_KEYS, "marker_geometry", "event_span", "missing_rows")
 EVENT_SPAN_KEYS = ("axis", "length", "baseline", "end_column", "head_pt", "filled_head")
 BAND_GRADIENT_KEYS = ("vector", "end_color", "blend")
+PIE_SECTORS_KEYS = (
+    "radius",
+    "hole_fraction",
+    "ring_gap",
+    "min_label_percent",
+    "start_angle",
+    "sweep_angle",
+    "color_by_row",
+    "clockwise",
+    "colors",
+    "labels",
+    "subcategories",
+    "sector_order",
+    "global_categories",
+    "sibling_lightness",
+    "continue_final_ramp",
+    "scale",
+    "ring_labels",
+)
+_SECTOR_LABEL = ("fontsize", "fontfamily", "rows", "line_box")
+CENTERED_SECTOR_LABEL_KEYS = (*_SECTOR_LABEL, "content", "radial_offset", "bold")
+SECTOR_LABEL_KEYS = (*_SECTOR_LABEL, "distance", "decimals")
+PIE_SERIES_KEYS = (*BASE_SERIES_KEYS, "pie", "cbar_node")
+SECTOR_PEN_KEYS = ("edgecolor", "linewidth")
+RING_LABELS_KEYS = (
+    "content",
+    "decimals",
+    "fontsize",
+    "bold",
+    "rows",
+    "fontfamily",
+    "radial_offset",
+)
 HORIZONTAL_BAR_SERIES_KEYS = (
     *BASE_SERIES_KEYS,
     "orientation",
     "bar_gradient",
+    "fill_scale",
     "baseline_column",
     "grouped_intervals",
 )
@@ -371,6 +528,10 @@ FLOATING_BAR_SERIES_KEYS = (
     "baseline_column",
     "grouped_intervals",
 )
+RADAR_SERIES_KEYS = (*LINKED_SERIES_KEYS, "region")
+RADAR_POLYGON_KEYS = ("shape",)
+RADIAL_BAR_SERIES_KEYS = (*BASE_SERIES_KEYS, "radial_bars")
+RADIAL_BAR_GROUPS_KEYS = ("group_column", "gap_fraction", "colors")
 SAMPLE_MEANS_KEYS = ("columns", "marker_gap")
 HISTOGRAM_NORMAL_KEYS = ("start", "step")
 _HISTOGRAM = (*HISTOGRAM_NORMAL_KEYS, "bins", "baseline")
@@ -435,6 +596,8 @@ BRIDGE_SERIES_KEYS = (*BASE_SERIES_KEYS, "bridge")
 BRIDGE_KEYS = ("subtotal_rows", "colors", "group_column", "panel_header")
 PANEL_HEADER_KEYS = ("label", "fontsize", "fontfamily", "color", "fill", "weight", "style")
 SIGNED_FILLS_KEYS = ("positive", "negative")
+VECTORS_KEYS = ("direction", "magnitude", "factor", "head_length_pt", "head_angle", "page_unit_pt")
+BAR_FILL_SCALE_KEYS = (*PALETTE_KEYS, "column")
 ERROR_SYMBOL_SERIES_KEYS = (
     *LINKED_SERIES_KEYS,
     "missing_rows",

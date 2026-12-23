@@ -25,7 +25,7 @@ function singleCellEdit(before: string, after: string) {
 interface WorksheetSample {
   file: string
   title: string
-  field: 'data-chart-data'
+  field: 'data-chart-data' | 'data-chart-grid' | 'data-chart-grid-cell'
   graphPage?: string
   cell?: { column: string; row: number; value: number | string; linkedColumns: string[] }
   otherCells?: Record<string, number>
@@ -69,6 +69,12 @@ async function editAndReopen(sample: WorksheetSample, page: Page, app: typeof st
       const waitForPanel = await chooseOriginFile(page, file, graphPage)
       if (graphPage) {
         const picker = page.getByRole('dialog')
+        if (sample.file === 'originlab/HeatmapGroup_Preview' && path.basename(file) === 'HeatmapGroup_Preview.opju') {
+          const thumbnails = picker.locator('button img')
+          await expect(thumbnails).toHaveCount(6)
+          await thumbnails.evaluateAll(images => Promise.all(images.map(image => (image as HTMLImageElement).decode())))
+          await picker.screenshot({ path: info.outputPath('origin-pages.png') })
+        }
         if (graph1) {
           const sibling = page.waitForResponse(r => {
             const url = new URL(r.url())
@@ -187,6 +193,11 @@ async function editAndReopen(sample: WorksheetSample, page: Page, app: typeof st
       await names.scrollIntoViewIfNeeded()
       await page.screenshot({ path: info.outputPath('worksheet-names.png') })
     }
+    if (sample.file === 'originlab/Speedometer') {
+      const fill = page.locator('[data-vector-head-fill]')
+      await expect(fill).toBeChecked()
+      await fill.uncheck()
+    }
     const header = sample.depthHeader
     if (header) {
       const depth = page.locator(`[data-chart-depth="${header.column}"][data-header-field="${header.field}"]`)
@@ -198,7 +209,57 @@ async function editAndReopen(sample: WorksheetSample, page: Page, app: typeof st
     }
     const initialTable = await table.inputValue()
     const rows = initialTable.split('\n').map(row => row.split('\t'))
-    if (sample.file === 'originlab/3DHistogram') {
+    if (sample.file === 'originlab/Speedometer') {
+      const category = rows[0].indexOf('Book1_A@2')
+      expect(rows[1][category]).toBe('Poor')
+      rows[1][category] = 'Low'
+    }
+    if (sample.file === 'originlab/gradSunburst') {
+      await page.getByText(/一级分类配色|Root category colors/).click()
+      const rootColor = page.getByRole('dialog').locator('input[type="color"][value="#85adad"]')
+      await expect(rootColor).toHaveCount(1)
+      await rootColor.fill('#345b9c')
+      const minimum = page.locator('[data-ring-layout="min_label_percent"]')
+      await expect(minimum).toHaveValue('0.5')
+      await minimum.fill('0.3')
+      expect(rows[14][rows[0].indexOf('Book1_B')]).toBe('Apr')
+      rows[14][rows[0].indexOf('Book1_B')] = 'Mar'
+    }
+    if (sample.file === 'originlab/PieCat') {
+      await page.locator('[data-ring-layout="radius"]').fill('82')
+      await page.locator('[data-ring-layout="hole_fraction"]').fill('25')
+      await page.locator('[data-ring-layout="sweep_angle"]').fill('270')
+    }
+    if (sample.file === 'originlab/csunburst') {
+      await page.locator('[data-ring-layout="hole_fraction"]').fill('25')
+      await page.locator('[data-ring-layout="ring_gap"]').fill('10')
+    }
+    if (sample.file === 'originlab/3DMap') {
+      if (sample.graphPage === 'Graph1') expect(original.chart.model.series[0].height_surface.walls).toHaveLength(2)
+      expect(Number(await table.inputValue())).toBeCloseTo(4900.88916, 4)
+      await table.fill('4175.5')
+      await page.locator('[data-chart-grid-row]').fill('203')
+      await page.locator('[data-chart-grid-column]').fill('312')
+      await table.fill('5723.25')
+    } else if (sample.file === 'originlab/Climate') {
+      await expect(table).toHaveValue('NA')
+      await table.fill('20.25')
+      await page.locator('[data-chart-grid-row]').fill('360')
+      await page.locator('[data-chart-grid-column]').fill('720')
+      await table.fill('6.1')
+      const drawing = original.chart.model.series.find((s: {region?: { shape: string }}) => s.region?.shape === 'polygon')
+      const vertices = page.locator('[data-chart-data]')
+      const points = (await vertices.inputValue()).split('\n').map(row => row.split('\t'))
+      expect(points).toHaveLength(5205)
+      const x = points[0].indexOf(drawing.x)
+      expect(x).toBeGreaterThanOrEqual(0)
+      points[2][x] = '51.25'
+      const coast = original.chart.model.series.find((s: {id: string}) => s.id === 'outline1')
+      const longitude = points[0].indexOf(coast.x)
+      expect(longitude).toBeGreaterThanOrEqual(0)
+      points[2026][longitude] = '142.25'
+      await vertices.fill(points.map(row => row.join('\t')).join('\n'))
+    } else if (sample.file === 'originlab/3DHistogram') {
       expect(rows).toHaveLength(15)
       expect(rows.every(row => row.length === 20)).toBe(true)
       expect(rows[1][3]).toBe('0')
@@ -210,8 +271,60 @@ async function editAndReopen(sample: WorksheetSample, page: Page, app: typeof st
       expect(Number(observations[1][index])).toBeCloseTo(1044.88)
       observations[1][index] = '838'
       await raw.fill(observations.map(row => row.join('\t')).join('\n'))
+    } else if (sample.file === 'originlab/HeatmapGroup_Preview') {
+      expect(rows).toHaveLength(5)
+      expect(Number(rows[1][2])).toBe(990)
+      rows[1][2] = '1050'
+    } else if (sample.file === 'originlab/WaferMap') {
+      expect(rows.filter(row => row.includes('NA'))).toHaveLength(4)
+      expect(rows[1][5]).toBe('0')
+      rows[3][2] = 'NA'
+      rows[4][4] = '0'
+      const boundary = page.locator('[data-chart-data]')
+      const points = (await boundary.inputValue()).split('\n').map(row => row.split('\t'))
+      const x = points[0].indexOf('FUNC_A')
+      expect(x).toBeGreaterThanOrEqual(0)
+      points[2][x] = '9.85'
+      await boundary.fill(points.map(row => row.join('\t')).join('\n'))
+    } else if (sample.file === 'originlab/PolarHeatmap') {
+      expect(rows).toHaveLength(7)
+      expect(rows.every(row => row.length === 15)).toBe(true)
+      rows[0][0] = '5.25'
+      rows[3][6] = 'NA'
+      rows[6][14] = '7'
+      const labels = page.locator('[data-chart-data]')
+      const names = (await labels.inputValue()).split('\n')
+      expect(names[1]).toBe('LHPP')
+      names[1] = '006'
+      await labels.fill(names.join('\n'))
+    } else if (sample.file === 'originlab/triHeatmap') {
+      expect(rows).toHaveLength(8)
+      expect(rows.every(row => row.length === 8)).toBe(true)
+      expect(original.chart.model.series[0].image_spec.cell_groups.triangle).toBe('lower')
+      await expect(page.locator('[data-chart-grid-labels]')).toHaveCount(0)
+      rows[0][1] = '0.6'
+      rows[1][0] = '-0.25'
+    } else if (sample.file === 'originlab/HeatmapLabel') {
+      expect(rows).toHaveLength(6)
+      rows[0][0] = '-0.75'
+      const labels = page.locator('[data-chart-grid-labels]')
+      const text = (await labels.inputValue()).split('\n').map(row => row.split('\t'))
+      expect(text[0]).toEqual(['***', '**', '***', '***', '***', '***', '', '***'])
+      text[0][0] = 'SIG'
+      text[5][6] = 'added'
+      await labels.fill(text.map(row => row.join('\t')).join('\n'))
+    } else if (!sample.cell) {
+      expect(rows).toHaveLength(12)
+      expect(rows.every(row => row.length === 12)).toBe(true)
+      rows[0][0] = '500'
+      rows[11][11] = '120'
     } else {
-      const { column: key, row, value } = sample.cell!
+      const { column: key, row, value } = sample.cell
+      if (sample.file === 'originlab/BeAfBar') {
+        expect(rows).toHaveLength(21)
+        expect([...rows[0]].sort()).toEqual([...'ABCDEFGH'].map(key => 'Book1_' + key + '@2'))
+        expect(original.chart.model.axes).toHaveLength(3)
+      }
       if (sample.file === 'originlab/BeAf2Ys') {
         expect(rows).toHaveLength(8)
         expect(rows[0]).toEqual(['Book1_A', 'Book1_B'])
@@ -270,19 +383,25 @@ async function editAndReopen(sample: WorksheetSample, page: Page, app: typeof st
       expect(rows).toHaveLength(94)
       rows.push(['54', '', '', '', ''], ['54', '', '', '', ''])
     }
-    const expected = rows.map(row => row.join('\t')).join('\n')
-    const edit = singleCellEdit(initialTable, expected)
-    if (edit) {
-      await expect(table).toBeEditable()
-      await table.focus()
-      await table.evaluate((input: HTMLTextAreaElement, { start, end }) => {
-        input.setSelectionRange(start, end)
-      }, edit)
-      await page.keyboard.insertText(edit.value)
-    } else {
-      await table.fill(expected)
+    if (sample.file === 'originlab/TriContourNoLine') {
+      await expect(page.locator('[data-chart-series-field="z"]')).toContainText('Book1_C')
+      expect(original.chart.model.series[0].kind).toBe('contour')
     }
-    expect(await table.inputValue()).toBe(expected)
+    if (sample.field !== 'data-chart-grid-cell') {
+      const expected = rows.map(row => row.join('\t')).join('\n')
+      const edit = singleCellEdit(initialTable, expected)
+      if (edit) {
+        await expect(table).toBeEditable()
+        await table.focus()
+        await table.evaluate((input: HTMLTextAreaElement, { start, end }) => {
+          input.setSelectionRange(start, end)
+        }, edit)
+        await page.keyboard.insertText(edit.value)
+      } else {
+        await table.fill(expected)
+      }
+      expect(await table.inputValue()).toBe(expected)
+    }
     await page.locator('[data-chart-bind-action="preview"]').click()
     await page.locator('[data-chart-bind-action="confirm"]').click({ timeout: 60000 })
     await expect(table).toBeHidden()
@@ -322,8 +441,78 @@ async function editAndReopen(sample: WorksheetSample, page: Page, app: typeof st
       await expect(panel.locator('[data-display="exact"]')).toBeVisible()
       await page.screenshot({ path: info.outputPath('band-end-labels.png') })
     }
+    let sectorSize: number | undefined
+    if (['originlab/PieCat', 'originlab/csunburst', 'originlab/Speedometer'].includes(sample.file)) {
+      await openElementsTab(page)
+      await page.locator('[data-el="axes_0"]').press('ArrowRight')
+      const gid = sample.file === 'originlab/csunburst' ? 'axes_0.ring_1_label_1' : 'axes_0.sector_label_1'
+      const caption = sample.file === 'originlab/Speedometer' ? 'Typical' : 'Worksheet row two'
+      await page.locator(`[data-el="${gid}"]`).click()
+      const field = page.locator('[data-prop="text"] [data-rich-text="field"]')
+      const response = page.waitForResponse(r => new URL(r.url()).pathname === '/api/engine/render' &&
+        r.request().postDataJSON()?.patches?.some((p: { gid: string; prop: string; value: unknown }) =>
+          p.gid === gid && p.prop === 'text' && p.value === caption))
+      await field.fill(caption)
+      await field.press('Enter')
+      const hot = await response
+      expect(hot.status()).toBe(200)
+      if (sample.file === 'originlab/Speedometer') {
+        const svg = (await hot.json()).svg
+        for (const text of ['Low', 'Typical', 'Good', 'Excellent']) expect(svg).toContain(`>${text}</text>`)
+        expect(svg).not.toContain('>Average</text>')
+      }
+      if (sample.file === 'originlab/csunburst') {
+        const size = page.locator('[data-prop="fontsize"] input')
+        const resized = page.waitForResponse(r => new URL(r.url()).pathname === '/api/engine/render' &&
+          r.request().postDataJSON()?.patches?.some((p: { gid: string; prop: string; value: unknown }) =>
+            p.gid === gid && p.prop === 'fontsize' && typeof p.value === 'number'))
+        await size.fill('15')
+        await size.press('Enter')
+        const result = await resized
+        expect(result.status()).toBe(200)
+        // The inspector converts from the placed panel to the source page.
+        const requested = result.request().postDataJSON().patches.findLast(
+          (p: { gid: string; prop: string }) => p.gid === gid && p.prop === 'fontsize').value
+        sectorSize = Math.round(requested / 1.2) * 6 / 5
+        expect(sectorSize).not.toBeCloseTo(requested, 6)
+      }
+    }
+    const wind = sample.file === 'originlab/WindVectorStick'
+    if (wind || sample.file === 'originlab/TriContourNoLine') {
+      const label = wind ? 'Wind speed (mm/s)' : 'Measured height (mm)'
+      await openElementsTab(page)
+      const axis = page.locator('[data-el="axes_1"]')
+      await axis.press('ArrowRight')
+      await page.locator('[data-el="axes_1.title"]').click()
+      const field = page.locator('[data-prop="text"] [data-rich-text="field"]')
+      const render = page.waitForResponse(r => new URL(r.url()).pathname === '/api/engine/render' &&
+        r.request().postDataJSON()?.patches?.some((p: { gid: string; prop: string; value: unknown }) =>
+          p.gid === 'axes_1.title' && p.prop === 'text' && p.value === label))
+      await field.fill(label)
+      await field.press('Enter')
+      expect((await render).status()).toBe(200)
+      if (wind) {
+        const ink = page.locator('[data-prop="color"] input[data-color-hex]')
+        await expect(ink).toBeVisible()
+        await editInk('axes_1.title', 'color', '#146473', ink)
+        await page.screenshot({ path: info.outputPath('scale-title.png') })
+      }
+    }
+    if (sample.file === 'originlab/gcirbar') {
+      await openElementsTab(page)
+      await page.locator('[data-el="axes_0"]').click()
+      const offset = page.locator('[data-gid="axes_0"][data-prop="angular_axis_position"] input')
+      await expect(offset).toHaveValue('2')
+      const painted = page.waitForResponse(r => new URL(r.url()).pathname === '/api/engine/render' &&
+        r.request().postDataJSON()?.patches?.some((p: {prop: string; value: number}) =>
+          p.prop === 'angular_axis_position' && p.value === 10))
+      await offset.fill('10')
+      await offset.press('Enter')
+      expect((await painted).status()).toBe(200)
+    }
     const editSpatialBars = ['originlab/3DBar2Plane', 'originlab/GL3DFloatBar'].includes(sample.file)
     let depthSize: number | undefined
+    let scaleSize: number | undefined
     if (editSpatialBars) {
       await openElementsTab(page)
       const gid = sample.file === 'originlab/3DBar2Plane' ? 'axes_0.barseries_1' : 'axes_0.barseries_0'
@@ -551,6 +740,106 @@ async function editAndReopen(sample: WorksheetSample, page: Page, app: typeof st
       editedMarkerSize = await changePen('axes_0.lines_7', 'markersize', 12, '16')
       expect(editedMarkerSize).toBeGreaterThan(12)
     }
+    if (['originlab/MatrixBubble', 'originlab/RadialBub'].includes(sample.file)) {
+      await openElementsTab(page)
+      await page.locator('[data-el="axes_0.scatter_0"]').click()
+      const size = page.locator('[data-gid="axes_0.scatter_0"][data-prop="size"] input')
+      const originalArea = await size.inputValue()
+      async function fillArea(value: string) {
+        const rendered = page.waitForResponse(r => new URL(r.url()).pathname === '/api/engine/render' &&
+          r.request().postDataJSON()?.patches?.some((p: { gid: string; prop: string; value: unknown }) =>
+            p.gid === 'axes_0.scatter_0' && p.prop === 'size' && p.value === Number(value)))
+        await size.fill(value)
+        await size.press('Enter')
+        expect((await rendered).status()).toBe(200)
+      }
+      await fillArea('300')
+      await size.blur()
+      await page.keyboard.press('ControlOrMeta+z')
+      await expect(size).toHaveValue(originalArea)
+      await fillArea('300')
+      if (sample.file === 'originlab/RadialBub') {
+        const palette = page.locator('[data-gid="axes_0.scatter_0"][data-prop="cmap"] button[aria-haspopup]')
+        await palette.click()
+        const recolored = page.waitForResponse(r => new URL(r.url()).pathname === '/api/engine/render' &&
+          r.request().postDataJSON()?.patches?.some((p: { gid: string; prop: string; value: unknown }) =>
+            p.gid === 'axes_0.scatter_0' && p.prop === 'cmap' && p.value === 'plasma'))
+        await page.getByRole('radio', { name: /plasma/i }).click()
+        expect((await recolored).status()).toBe(200)
+      } else {
+        await page.locator('[data-el="axes_1"]').press('ArrowRight')
+        await page.locator('[data-el="axes_1.yticks"]').click()
+        await editInk('axes_1.yticks', 'mark_color', '#12AB45')
+        await page.screenshot({ path: info.outputPath('scale-ticks.png') })
+      }
+    }
+    if (sample.file === 'originlab/ColormapLine') {
+      await openElementsTab(page)
+      await page.locator('[data-el="axes_1.colorbar"]').click()
+      const outline = page.locator('[data-gid="axes_1.colorbar"][data-prop="outline_visible"] [role="switch"]')
+      if (!await outline.isVisible()) await page.locator('[data-fold="more"] > button').click()
+      await expect(outline).toHaveAttribute('aria-checked', 'true')
+      await editInk('axes_1.colorbar', 'outline_color', '#B33F65')
+      await page.screenshot({ path: info.outputPath('scale-outline.png') })
+      const ends = page.locator('[data-gid="axes_1.colorbar"][data-prop="extend"] [data-option-grid]')
+      await expect(ends.locator('[data-value="neither"]')).toHaveAttribute('aria-checked', 'true')
+      const extended = page.waitForResponse(r => new URL(r.url()).pathname === '/api/engine/render' &&
+        r.request().postDataJSON()?.patches?.some((p: { gid: string; prop: string; value: unknown }) =>
+          p.gid === 'axes_1.colorbar' && p.prop === 'extend' && p.value === 'max'))
+      const maximum = ends.locator('[data-value="max"]')
+      await maximum.click()
+      expect((await extended).status()).toBe(200)
+      await expect(maximum).toHaveAttribute('aria-checked', 'true')
+      for (const [prop, value] of [['vmin', -2], ['vmax', 2]] as const) {
+        const field = page.locator(`[data-pair-row="vmin|vmax"] [data-prop="${prop}"] input`)
+        const updated = page.waitForResponse(r => new URL(r.url()).pathname === '/api/engine/render' &&
+          r.request().postDataJSON()?.patches?.some((p: { gid: string; prop: string; value: number }) =>
+            p.gid === 'axes_1.colorbar' && p.prop === prop && p.value === value))
+        await field.fill(String(value))
+        await field.press('Enter')
+        expect((await updated).status()).toBe(200)
+      }
+      const rendered = page.waitForResponse(r => new URL(r.url()).pathname === '/api/engine/render' &&
+        r.request().postDataJSON()?.patches?.some((p: { gid: string; prop: string; value: unknown }) =>
+          p.gid === 'axes_1.colorbar' && p.prop === 'outline_visible' && p.value === false))
+      await outline.click()
+      expect((await rendered).status()).toBe(200)
+      const size = page.locator('[data-gid="axes_1.colorbar"][data-prop="tick_fontsize"] input')
+      const changed = (p: {gid: string; prop: string; value: number}) =>
+        p.gid === 'axes_1.colorbar' && p.prop === 'tick_fontsize' && p.value !== 12
+      const resized = page.waitForResponse(r => new URL(r.url()).pathname === '/api/engine/render' &&
+        r.request().postDataJSON()?.patches?.some(changed))
+      await size.fill('10.32')
+      await size.press('Enter')
+      const response = await resized
+      expect(response.status()).toBe(200)
+      const requested = response.request().postDataJSON().patches.findLast(changed).value
+      scaleSize = Math.round(requested)
+      expect(scaleSize).not.toBe(requested)
+      expect(scaleSize).not.toBe(12)
+      await editInk('axes_1.colorbar', 'tick_color', '#186A83')
+      await page.locator('[data-el="axes_1.yticks"]').click()
+      const placement = page.locator('[data-fold="placement"] > button')
+      if (await placement.getAttribute('aria-expanded') !== 'true') await placement.click()
+      const positions = page.locator('[data-gid="axes_1.yticks"][data-prop="major_values"] input')
+      const tickChange = page.waitForResponse(r => new URL(r.url()).pathname === '/api/engine/render' &&
+        r.request().postDataJSON()?.patches?.some((p: { gid: string; prop: string }) =>
+          p.gid === 'axes_1.yticks' && p.prop === 'major_values'))
+      await positions.fill('-2, -1.01, 0, 2')
+      await positions.press('Enter')
+      expect((await tickChange).status()).toBe(200)
+      const numbers = page.locator('[data-fold="numformat"] > button')
+      if (await numbers.getAttribute('aria-expanded') !== 'true') await numbers.click()
+      const format = page.locator('[data-gid="axes_1.yticks"][data-prop="format"] [data-select-trigger]')
+      await format.click()
+      const formatted = page.waitForResponse(r => new URL(r.url()).pathname === '/api/engine/render' &&
+        r.request().postDataJSON()?.patches?.some((p: { gid: string; prop: string; value: string }) =>
+          p.gid === 'axes_1.yticks' && p.prop === 'format' && p.value === '%.2f'))
+      await page.locator('[data-select-option="%.2f"]').click()
+      expect((await formatted).status()).toBe(200)
+      await expect(format).toHaveText('%.2f')
+      await page.screenshot({ path: info.outputPath('colour-scale-size.png') })
+    }
     if (sample.file === 'originlab/BoxNWidth') {
       await openElementsTab(page)
       const group = page.locator('[data-el="axes_1.xticks"]')
@@ -568,6 +857,7 @@ async function editAndReopen(sample: WorksheetSample, page: Page, app: typeof st
       expect(svg).toContain('>N=128</text>')
     }
     let editedTickWidth: number | undefined
+    let editedRimWidth: number | undefined
     const rightPens: { gid: string; prop: string; value: number }[] = []
     const leftInk = '#243B72'
     const offsetInk = '#805717'
@@ -619,11 +909,12 @@ async function editAndReopen(sample: WorksheetSample, page: Page, app: typeof st
         await editInk('axes_1.yticks', prop, value)
       }
     }
-    if (sample.file === 'originlab/XOffsetSym' || sample.file === 'originlab/BarStyle') {
+    const radar = sample.file === 'originlab/CircularRadar' && sample.cell?.row === 5
+    if (radar || sample.file === 'originlab/XOffsetSym' || sample.file === 'originlab/BarStyle') {
       await openElementsTab(page)
       await page.locator('[data-el="axes_0.xticks"]').click()
       const width = page.locator('[data-gid="axes_0.xticks"][data-prop="width"] input')
-      const initial = 1.5
+      const initial = radar ? 1 : 1.5
       expect(original.chart.model.axes[0].tick_marks.x_major.width).toBe(initial)
       await expect(width).toBeEnabled()
       const rendered = page.waitForResponse(r => new URL(r.url()).pathname === '/api/engine/render' &&
@@ -637,6 +928,19 @@ async function editAndReopen(sample: WorksheetSample, page: Page, app: typeof st
         (p: { gid: string; prop: string }) => p.gid === 'axes_0.xticks' && p.prop === 'width',
       ).value
       await editInk('axes_0.xticks', 'mark_color', offsetInk)
+    }
+    if (radar) {
+      await page.locator('[data-el="axes_0.yticks"]').click()
+      const step = page.locator('[data-gid="axes_0.yticks"][data-prop="major_step"] input')
+      if (!await step.isVisible()) await page.locator('[data-fold="placement"] > button').click()
+      const rescale = page.waitForResponse(r => new URL(r.url()).pathname === '/api/engine/render' &&
+        r.request().postDataJSON()?.patches?.some((p: { gid: string; prop: string; value: unknown }) =>
+          p.gid === 'axes_0.yticks' && p.prop === 'major_step' && p.value === 1.5))
+      await step.fill('1.5')
+      await step.press('Enter')
+      expect((await rescale).status()).toBe(200)
+      await expect(page.locator('[data-canvas-stage] [data-display="exact"]')).toBeVisible()
+      await page.screenshot({ path: info.outputPath('radar-rulers.png') })
     }
     if (sample.file === 'originlab/MeanConnBox') {
       await openElementsTab(page)
@@ -653,9 +957,12 @@ async function editAndReopen(sample: WorksheetSample, page: Page, app: typeof st
       }
     }
     let editedReferenceWidth: number | undefined
+    let editedCoastWidth: number | undefined
     const sharedPen: { gid: string; prop: 'linewidth' | 'markersize'; value: number }[] = []
-    if (cornerHistogram || symbolLegend) {
+    if (cornerHistogram || sample.file === 'originlab/Climate' || symbolLegend) {
       await openElementsTab(page)
+      const lake = sample.file === 'originlab/Climate'
+      if (lake) await page.locator('[data-el="axes_0"]').press('ArrowRight')
       if (symbolLegend) {
         // The third spectrum shares both sizes with the first. The inspector uses
         // page points, while Origin stores steps of 1/500 pt before layer scaling.
@@ -667,9 +974,52 @@ async function editAndReopen(sample: WorksheetSample, page: Page, app: typeof st
           if (value !== requested) sharedPen.push({ gid, prop, value })
         }
         expect(sharedPen).toHaveLength(2)
+      } else if (lake) {
+        editedReferenceWidth = await changePen('axes_0.fill_0', 'linewidth', 0.5, '3.5')
+        editedCoastWidth = await changePen('axes_0.lines_0', 'linewidth', 0.5, '1.75')
       } else {
         editedReferenceWidth = await changePen('axes_0.lines_2', 'linewidth', original.chart.model.axes[0].identity_line.linewidth, '3.5')
       }
+    }
+    if (sample.file === 'originlab/Speedometer') {
+      await openElementsTab(page)
+      await page.locator('[data-el="axes_1"]').press('ArrowRight')
+      await page.locator('[data-el="axes_1.xticks"]').click()
+      const placement = page.locator('[data-fold="placement"] > button')
+      if (await placement.getAttribute('aria-expanded') !== 'true') await placement.click()
+      const interval = page.locator('[data-gid="axes_1.xticks"][data-prop="major_step"] input')
+      const rendered = page.waitForResponse(r => new URL(r.url()).pathname === '/api/engine/render' &&
+        r.request().postDataJSON()?.patches?.some((p: { gid: string; prop: string; value: number }) =>
+          p.gid === 'axes_1.xticks' && p.prop === 'major_step' && p.value === 20))
+      await interval.fill('20')
+      await interval.press('Enter')
+      expect((await rendered).status()).toBe(200)
+      const width = page.locator('[data-gid="axes_1.xticks"][data-prop="width"] input')
+      const penRender = page.waitForResponse(r => new URL(r.url()).pathname === '/api/engine/render' &&
+        r.request().postDataJSON()?.patches?.some((p: { gid: string; prop: string; value: number }) =>
+          p.gid === 'axes_1.xticks' && p.prop === 'width' && p.value !== 1))
+      await width.fill('3')
+      await width.press('Enter')
+      const changedPen = await penRender
+      expect(changedPen.status()).toBe(200)
+      editedRimWidth = changedPen.request().postDataJSON().patches.find(
+        (p: { gid: string; prop: string }) => p.gid === 'axes_1.xticks' && p.prop === 'width',
+      ).value
+      expect(editedRimWidth).toBeGreaterThan(1)
+      const background = page.locator('[data-gid="axes_1.xticks"][data-prop="bbox_visible"] [role="switch"]')
+      const labelRender = page.waitForResponse(r => new URL(r.url()).pathname === '/api/engine/render' &&
+        r.request().postDataJSON()?.patches?.some((p: { gid: string; prop: string; value: boolean }) =>
+          p.gid === 'axes_1.xticks' && p.prop === 'bbox_visible' && p.value === false))
+      await background.click()
+      expect((await labelRender).status()).toBe(200)
+      await page.locator('[data-el="axes_1.yticks"]').click()
+      const radial = page.locator('[data-gid="axes_1.yticks"][data-prop="major_step"] input')
+      const ringRender = page.waitForResponse(r => new URL(r.url()).pathname === '/api/engine/render' &&
+        r.request().postDataJSON()?.patches?.some((p: { gid: string; prop: string; value: number }) =>
+          p.gid === 'axes_1.yticks' && p.prop === 'major_step' && p.value === 12.5))
+      await radial.fill('12.5')
+      await radial.press('Enter')
+      expect((await ringRender).status()).toBe(200)
     }
     if (sample.markerGid) {
       await openElementsTab(page)
@@ -822,11 +1172,12 @@ async function editAndReopen(sample: WorksheetSample, page: Page, app: typeof st
       expect((await moved).status()).toBe(200)
     }
     const resizeNetwork = sample.file === 'originlab/CorrelationNetwork' && sample.cell?.column === 'ProteinConsum_B@2'
+    const resizeScale = sample.file === 'flights'
     let resizedWidth: number | undefined
-    if (resizeNetwork) {
-      const target = 'axes_0'
+    if (resizeNetwork || resizeScale) {
+      const target = resizeScale ? 'axes_1' : 'axes_0'
       await openElementsTab(page)
-      await page.locator(`[data-el="${target}"]`).click()
+      await page.locator(`[data-el="${resizeScale ? 'axes_1.colorbar' : target}"]`).click()
       const east = page.locator('[data-element-handle="e"]').last()
       await expect(east).toBeVisible()
       const right = (await east.boundingBox())!
@@ -869,20 +1220,38 @@ async function editAndReopen(sample: WorksheetSample, page: Page, app: typeof st
           ? { gid: 'axes_0.z2ticks', prop: 'minor_step', value: 1000 }
           : { gid: 'axes_0.zticks', prop: 'minor_step', value: 6.25 }])
     }
+    if (sample.file === 'originlab/csunburst') {
+      expect(saved.status()).toBe(409)
+      const suggestion = await saved.json()
+      expect(suggestion.code).toBe('origin_copy_sector_size')
+      expect(suggestion.params.patches).toEqual([{ gid: 'axes_0.ring_1_label_1', prop: 'fontsize', value: sectorSize }])
+      await page.getByRole('button', { name: /预览 Origin 效果|Preview in Origin/ }).click()
+      saved = await saveCopy()
+    }
     if (rightPens.length && saved.status() === 409) {
       const [length] = await previewAxes('origin_copy_scale_tick_length', [
         { gid: 'axes_1.yticks', prop: 'minor_length', value: expect.any(Number) },
       ])
       rightPens[2] = length
     }
-    if (resizeNetwork && saved.status() === 409) {
+    if ((resizeNetwork || resizeScale) && saved.status() === 409) {
       await previewAxes('origin_copy_viewport')
     }
     if (draggedTitle) {
       await previewAxes('origin_copy_title_position', [{ gid: draggedTitle, prop: 'pos_frac', value: [expect.any(Number), expect.any(Number)] }])
     }
-    if (depthSize !== undefined) {
-      await previewAxes('origin_copy_axis_font', [{ gid: 'axes_0.zticks', prop: 'fontsize', value: depthSize }])
+    if (scaleSize !== undefined) {
+      const gid = 'axes_1.yticks'
+      await previewAxes('origin_copy_scale_ticks', [
+        { gid, prop: 'major_mode', value: 'fixed' },
+        { gid, prop: 'major_step', value: 0 },
+        { gid, prop: 'major_values', value: [-2, -1, 0, 2] },
+      ])
+    }
+    if (depthSize !== undefined || scaleSize !== undefined) {
+      await previewAxes('origin_copy_axis_font', [scaleSize !== undefined
+        ? { gid: 'axes_1.colorbar', prop: 'tick_fontsize', value: scaleSize }
+        : { gid: 'axes_0.zticks', prop: 'fontsize', value: depthSize }])
     }
     if (scaledLegend) {
       await previewAxes('origin_copy_axis_font', [scaledTick])
@@ -925,13 +1294,16 @@ async function editAndReopen(sample: WorksheetSample, page: Page, app: typeof st
       expect(receipt.pages).toEqual(['Graph1', 'Graph2'])
       expect(receipt.file).toBe('3DBar2Plane-edited.opju')
     }
+    if (sample.file === 'originlab/HeatmapGroup_Preview') {
+      expect(receipt.sibling_previews).toEqual({ Graph1: 'updated', Graph2: 'updated', Graph3: 'updated', Graph5: 'updated' })
+    }
     if (sample.file === 'originlab/Delaunay') expect(receipt.preview).toBe('updated')
     if (sample.file === 'iris') expect(receipt.preview).toBe('absent')
     if (sample.widenedColumn) {
       expect(receipt.widened_columns).toEqual([sample.widenedColumn])
       await expect(page.locator('[data-toast-layout="pill"]').filter({ hasText: /Book2_A 已按高精度数值保存|Book2_A kept at full precision/ })).toBeVisible()
     }
-    if (cornerHistogram) {
+    if (sample.file === 'originlab/VarHist' || cornerHistogram) {
       expect(receipt.preview).toBe('updated_with_secondary')
       await expect(page.getByText(/深色模式缩略图沿用原样|dark-mode thumbnail is unchanged/)).toBeVisible()
     }
@@ -1077,6 +1449,12 @@ async function editAndReopen(sample: WorksheetSample, page: Page, app: typeof st
       expect(Math.abs(width - resizedWidth)).toBeLessThan(0.13)
       axes[0].rect[2] = width
     }
+    if (sample.file === 'originlab/Speedometer') {
+      axes[1].polar.radial_grid.step = 12.5
+      expect(cold.patches).toContainEqual({ gid: 'axes_1.xticks', prop: 'bbox_visible', value: false })
+      axes[1].polar.angular_ticks.step = 20
+      axes[1].polar.angular_ticks.rim.linewidth = editedRimWidth
+    }
     if (sample.file === 'originlab/3DXRD') {
       const labels = axes[0].band_end_labels
       expect(labels.items).toHaveLength(20)
@@ -1106,6 +1484,7 @@ async function editAndReopen(sample: WorksheetSample, page: Page, app: typeof st
       expect(axes[0].row_tick_labels.y[0].column).toBe('Book1_A')
       axes[0].xlabel = 'Batch 1'
     }
+    if (radar) axes[0].polar.radial_step = 1.5
     if (editedTickWidth !== undefined) {
       axes[0].tick_marks.x_major.width = editedTickWidth
       axes[0].tick_marks.x_major.color = offsetInk
@@ -1126,11 +1505,46 @@ async function editAndReopen(sample: WorksheetSample, page: Page, app: typeof st
       axes[0][field].offset_pt = [x, y]
       expect(cold.patches).not.toContainEqual({ gid: draggedTitle, prop: 'visible', value: false })
     }
+    if (sample.file === 'originlab/gcirbar') axes[0].inner_angular_axis.position = 10
     expect(cold.chart.model.axes).toEqual(axes)
     const series = structuredClone(original.chart.model.series)
+    if (resizeScale && resizedWidth !== undefined) {
+      const scale = series[0].image_spec
+      const actual = cold.chart.model.series[0].image_spec
+      const width = actual.colorbar_rect[2]
+      expect(width).toBeLessThan(scale.colorbar_rect[2] * 0.9)
+      expect(Math.abs(width - resizedWidth)).toBeLessThan(0.2)
+      expect(actual.colorbar_style.label_cell.strip_percent).toBeLessThan(scale.colorbar_style.label_cell.strip_percent)
+      // Keep both overflow swatches, the full height and the attachment.
+      scale.colorbar_rect[2] = width
+      scale.colorbar_style.label_cell.strip_percent = actual.colorbar_style.label_cell.strip_percent
+    }
     if (storedCounts) {
       expect(series[1].sample_histogram.cache.counts).toEqual([6, 3, 3, 3, 0, 0])
       delete series[1].sample_histogram.cache
+    }
+    if (resizeNetwork) {
+      const scale = series[0].stroke_scale
+      const { x: fraction, unit_pt: unit } = scale.colorbar_style.layer_anchor
+      scale.colorbar_rect[0] = unit * Math.round((axes[0].rect[0] + axes[0].rect[2] * fraction) / unit)
+    }
+    if (sample.file === 'originlab/Speedometer') {
+      series[0].pie.labels.rows = { '1': { text: 'Typical' } }
+      series[1].event_span.filled_head = false
+    }
+    if (sample.file === 'originlab/gradSunburst') {
+      series[0].pie.colors[0] = '#345B9C'
+      series[0].pie.min_label_percent = Math.fround(0.3)
+      expect(cold.chart.binding.legend[0].entries.map((entry: { member: number }) => entry.member)).toEqual([0, 1, 2, 3])
+    }
+    if (sample.file === 'originlab/PieCat') {
+      Object.assign(series[0].pie, { radius: 0.82, hole_fraction: 0.25, sweep_angle: 270 })
+      series[0].pie.labels.rows = { '1': { text: 'Worksheet row two' } }
+    }
+    if (sample.file === 'originlab/csunburst') {
+      series[0].pie.hole_fraction = 0.25
+      series[0].pie.ring_gap = 0.1
+      series[0].pie.ring_labels[0].rows = { '1': { text: 'Worksheet row two', fontsize: sectorSize } }
     }
     if (sample.file === 'originlab/3DBar2Plane') {
       expect(series[0].bar_plane.width_fraction).toBe(0.8)
@@ -1151,6 +1565,17 @@ async function editAndReopen(sample: WorksheetSample, page: Page, app: typeof st
         expect(cold.patches).toContainEqual({ gid: `axes_0.${dim}ticks`, prop: 'fontsize', value: dim === 'z' ? depthSize : 18 })
       }
     }
+    if (sample.file === 'originlab/WindVectorStick') {
+      const scale = series[0].stroke_scale
+      expect(scale.colorbar_title).toBe('ws (mm/s)')
+      expect(scale.colorbar_style.title.fontsize).toBe(14)
+      scale.colorbar_title = 'Wind speed (mm/s)'
+      scale.colorbar_style.title.color = '#146473'
+    }
+    if (sample.file === 'originlab/TriContourNoLine') {
+      series[0].contour_scale.colorbar_title = 'Measured height (mm)'
+      expect(cold.chart.model.series[0].contour_scale.colorbar_style.title.fontsize).toBe(22)
+    }
     if (editedMarkerSize !== undefined) {
       const leader = series.find((s: { id: string }) => s.id === 'plot1')
       expect(leader.style.markersize).toBe(12)
@@ -1159,6 +1584,55 @@ async function editAndReopen(sample: WorksheetSample, page: Page, app: typeof st
     if (sample.file === 'originlab/Gantt') {
       expect(series[0].grouped_intervals.labels_visible).toBe(true)
       series[0].grouped_intervals.labels_visible = false
+    }
+    if (sample.file === 'originlab/BeAfBar') {
+      const leader = series.find((s: { id: string }) => s.id === 'layer3_pair_symbols1')
+      const follower = series.find((s: { id: string }) => s.id === 'layer3_pair_symbols2')
+      expect(leader.row_groups.symbols.fixed_shape).toBe('s')
+      expect(follower.style_sources.marker).toBe(leader.id)
+      leader.row_groups.symbols.fixed_shape = 'D'
+    }
+    if (['originlab/MatrixBubble', 'originlab/RadialBub'].includes(sample.file)) {
+      const pointScale = cold.chart.model.series[0].point_scale
+      const weights: number[] = cold.chart.model.dataset.columns[pointScale.size_column]
+      const meanArea = weights.reduce((sum, weight) => sum + Math.max(0, weight * pointScale.diameter_factor - (pointScale.edgewidth ?? 0)) ** 2, 0) / weights.length
+      expect(meanArea).toBeCloseTo(300, 3)
+      series[0].point_scale.diameter_factor = pointScale.diameter_factor
+      if (sample.file === 'originlab/RadialBub') {
+        expect(pointScale.colors).toHaveLength(14)
+        expect(pointScale.colors.slice(0, 2)).toEqual(['#240691', '#44039E'])
+        series[0].point_scale.colors = pointScale.colors
+      } else {
+        for (const side of ['left', 'right']) {
+          series[0].point_scale.colorbar_style.edges[side].color = '#12AB45'
+        }
+      }
+    }
+    if (sample.file === 'originlab/ColormapLine') {
+      const scale = series[0].stroke_scale
+      const reopened = cold.chart.model.series[0].stroke_scale
+      expect(reopened.levels).toEqual(Array.from({ length: 73 }, (_, i) => -2 + 4 * i / 72))
+      expect(reopened.colorbar_ticks).toEqual([-2, -1, 0, 2])
+      expect(reopened.colorbar_decimal_places).toBe(2)
+      expect(reopened.colorbar_significant_digits).toBeUndefined()
+      expect(reopened.colorbar_style.minus_sign).toBe('−')
+      delete scale.colorbar_significant_digits
+      scale.colorbar_decimal_places = 2
+      scale.colorbar_style.minus_sign = '−'
+      scale.levels = reopened.levels
+      scale.colorbar_ticks = reopened.colorbar_ticks
+      expect(cold.patches).toContainEqual({ gid: 'axes_1.colorbar', prop: 'tick_fontsize', value: scaleSize })
+      expect(cold.patches).toContainEqual({ gid: 'axes_1.colorbar', prop: 'tick_color', value: '#186A83' })
+      const sign = Math.sign(scaleSize! - 12)
+      expect(Math.sign(reopened.colorbar_rect[2] - scale.colorbar_rect[2])).toBe(sign)
+      expect(Math.sign(reopened.colorbar_style.label_pad - scale.colorbar_style.label_pad)).toBe(sign)
+      scale.colorbar_rect[2] = reopened.colorbar_rect[2]
+      scale.colorbar_style.label_pad = reopened.colorbar_style.label_pad
+      expect(reopened.colorbar_extend).toBe('max')
+      scale.colorbar_extend = 'max'
+      expect(reopened.colorbar_style.outline_color).toBe('#B33F65')
+      scale.colorbar_style.outline_color = '#B33F65'
+      scale.colorbar_style.outline_visible = false
     }
     if (sample.file === 'originlab/clusterscatters') {
       expect(series[0].row_groups.symbols.fixed_shape).toBe('o')
@@ -1172,17 +1646,42 @@ async function editAndReopen(sample: WorksheetSample, page: Page, app: typeof st
       expect(series[0].style.marker).toBe('o')
       series[0].style.marker = 'D'
     }
+    if (sample.file === 'originlab/Climate') {
+      series[1].style.linewidth = editedReferenceWidth
+      series[2].style.linewidth = editedCoastWidth
+    }
     for (const { prop, value } of sharedPen) series[0].style[prop] = value
     expect(cold.chart.model.series).toEqual(series)
-    if (sample.file === 'originlab/3DHistogram') {
+    if (sample.file === 'originlab/HeatmapLabel') {
+      expect(cold.chart.model.dataset.grids.grid1.labels[0][0]).toBe('SIG')
+      expect(cold.chart.model.dataset.grids.grid1.labels[5][6]).toBe('added')
+    }
+    if (sample.file === 'originlab/3DMap') {
+      const grid = cold.chart.model.dataset.grids.grid1
+      expect(grid.values).toHaveLength(203)
+      expect(Buffer.from(grid.values[0], 'base64').readFloatLE(0)).toBe(4175.5)
+      expect(Buffer.from(grid.values[202], 'base64').readFloatLE(311 * 4)).toBe(5723.25)
+    } else if (sample.file === 'originlab/Climate') {
+      const grid = cold.chart.model.dataset.grids.grid1
+      expect(cold.chart.model.dataset.columns[series[1].x][1]).toBe(51.25)
+      expect(cold.chart.model.dataset.columns[series[2].x][2025]).toBe(142.25)
+      expect(grid.encoding).toBe('float32le')
+      expect(Buffer.from(grid.values[0], 'base64').readFloatLE(0)).toBe(20.25)
+      expect(Buffer.from(grid.values[359], 'base64').readFloatLE(719 * 4)).toBe(Math.fround(6.1))
+    } else if (sample.file === 'originlab/3DHistogram') {
       expect(cold.chart.model.dataset.columns.Mat2DBin1).toEqual(rows.flat().map(Number))
       expect(cold.chart.model.dataset.columns.Book1_A).toEqual([838, ...original.chart.model.dataset.columns.Book1_A.slice(1)])
       expect(cold.chart.model.dataset.columns.Book1_B).toEqual(original.chart.model.dataset.columns.Book1_B)
+    } else if (!sample.cell) {
+      expect(cold.chart.model.dataset.grids.grid1.values).toEqual(rows.map(row => row.map(v => v === 'NA' ? null : Number(v))))
+      if (sample.file === 'originlab/PolarHeatmap') expect(cold.chart.model.dataset.columns['Book1_B@2'][0]).toBe('006')
+      if (sample.file === 'originlab/WaferMap') expect(cold.chart.model.dataset.columns.FUNC_A[1]).toBe(9.85)
     } else {
-      const { linkedColumns, row, value } = sample.cell!
+      const { linkedColumns, row, value } = sample.cell
       const expected = structuredClone(original.chart.model.dataset.columns)
       for (const key of linkedColumns) expected[key][row] = value
-      if (sample.file === 'originlab/CorrelationNetwork' && sample.cell!.column === 'ProteinConsum_D@2') {
+      if (sample.file === 'originlab/Speedometer') expected['Book1_A@2'][0] = 'Low'
+      if (sample.file === 'originlab/CorrelationNetwork' && sample.cell.column === 'ProteinConsum_D@2') {
         for (const key of ['ProteinConsum_A@2', 'ProteinConsum_B@2']) {
           expected[key] = expected[key].map((name: string) => name === 'Milk' ? value : name)
         }
@@ -1211,6 +1710,7 @@ async function editAndReopen(sample: WorksheetSample, page: Page, app: typeof st
         expect(expected.plot1_lower).toEqual([3350, 2850, 2850, 2850])
         expected.plot1_lower = [3350, 2501, 2501, 2501]
       }
+      if (sample.file === 'originlab/gradSunburst') expected.Book1_B[13] = 'Mar'
       expect(cold.chart.model.dataset.columns).toEqual(expected)
       if (sample.file === 'originlab/MeanRef') {
         const axis = original.chart.model.axes[0]
@@ -1226,6 +1726,10 @@ async function editAndReopen(sample: WorksheetSample, page: Page, app: typeof st
       expect(other.chart.model.dataset.columns.Book2_A.slice(6, 9)).toEqual([7, 8, 9.25])
       expect(other.chart.model.axes[0].spatial_major_grid.visible).toBe(true)
       expect(other.patches).toContainEqual({ gid: 'axes_0.legend', prop: 'fontsize', value: 22 })
+    }
+    if (sample.file === 'originlab/HeatmapGroup_Preview') {
+      expect((await open(file, 'Graph2')).chart.model.dataset.grids.grid1.values[1][2]).toBe(1050)
+      expect((await open(file, 'Graph6')).chart.model.dataset.grids.grid1.values[1][2]).toBe(990)
     }
   } finally {
     await instance.stop()

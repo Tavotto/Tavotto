@@ -206,6 +206,18 @@ def test_moving_the_target_and_resizing_what_sits_on_it_in_one_batch(resize_firs
     assert {c["op"] for c in r["changes"]} == {0, 1}
 
 
+def test_resizing_the_target_then_what_sits_on_it_in_one_batch_matches_two_batches():
+    objs, m, p, t = _anchored()
+    ops = [
+        {"op": "resize", "id": m, "scale": 2, "keep": "nw"},
+        {"op": "resize", "id": p, "scale": 2},
+    ]
+    one, two = _run(objs, *ops), _run(_run(objs, ops[0])["objects"], ops[1])
+    for oid in (m, p, t):
+        for k in "xywh":
+            assert _get(one, oid)[k] == pytest.approx(_get(two, oid)[k]), (oid, k)
+
+
 def test_model_can_resize_the_whole_selection_and_text_is_skipped():
     t = {"id": "t", "type": "text", "x": 0, "y": 0, "w": 9, "h": 4, "text": "A", "sizePt": 8}
     canvas = {"id": "c", "page": {"w": 180, "h": 120}, "objects": [_rect("a", 50, 50), t]}

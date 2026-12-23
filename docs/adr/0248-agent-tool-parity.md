@@ -90,6 +90,13 @@
 - **对外动作给内置 Agent，每次先弹确认**（维护者选「给，每次先弹确认卡」）：发审阅链接、回复审阅者、报期刊线索、发诊断包、提交问题反馈。
   第一次调用不带 `explicit_confirm` 只回预览与 `next: ask_user`；内置循环把它落成助手面板里一张确认卡（复用修复会话 `propose_fix` 的卡片组件），
   用户点同意后才带 `explicit_confirm=true` 再调。**没有「本会话不再问」**。
+  - **修订（2026-12-22，第 13 期 D，维护者 Desk 卡 c-f5026eb4fa）**：
+    内置工具的参数里**没有任何确认位**（不用 `explicit_confirm` / `send_token`）。工具调用只建一张卡并停住，卡上是冻结好的内容（分享时是出好的那张画面），回答只来自界面、且只认发起任务的页面登录；超时（10 分钟，不计入任务时限）、拒绝、任务取消、内容在等待中变了，一律不执行。
+    确认卡防的是模型直接调用工具，不防被运行的代码。
+    报期刊线索不出卡：只打开现有的反馈窗并填好草稿，由用户核对、点「提交反馈」（窗里本来就是一次完整的确认，再叠一张卡是重复；附件、诊断信息、署名不代勾）。
+    标记意见已处理不出卡（只改一个可随时改回的标记）；读意见按只读登记。
+    环境变量写入出卡（卡上列名与值，回给模型的不带值）；删除变量、与参数 / 标准输入混在同一次写入里的，内置暂不支持。
+    发诊断包、提交问题反馈两项本期未做。宿主侧的确认方式不变。
 - **`EXCLUDED`（维护者四项都同意）**：
   - 内置不给 `tavotto_health`、`tavotto_guide`：引擎就在本进程里；说明写进提示词。
   - 内置不给 `tavotto_refresh_project`：界面自己会刷新。
@@ -137,14 +144,18 @@
 进度（2026-12-21）：第 0 期 #3090、第 1 期 #3092、第 2 期的宿主部分 #3094 已合入，随 1.0.3 发布。第 2 期的内置部分（子进程 runner 的 `tool_request` 通道与 `more_tools`）已实现：
 通道与元工具搭好，**目录里今天没有 `on_demand` 条目**（`catalog.ToolSpec.on_demand`，第 13 期随隐私句定稿逐组登记），所以没有可取的组时 runner 不装 `more_tools`，
 默认工具说明逐字节不变；对外 / 写用户环境档（`listed` / `user_env` / `outward`）每次调用仍要确认回调点头（今天没接确认卡 = 一律不执行），没有「本会话不再问」。
-协议与看护见 `docs/rules/backend/agent-tool-catalog.md`「按需取工具」。第 13 期第一步（2026-12-22）：`figure_edit` 的 `journal` 与 `layout` 组已登记（机理图图元清单 `mechanism_catalog` 已按 ADR 0220 的 2026-12-22 修订撤掉，宿主与内置都没有）；整页导出与参考图、运行参数与建议待办另开分支补齐（维护者 Desk 卡 c-eb1057f3ab：建议三件也给内置，没有写进 EXCLUDED 的）。§六的隐私句（Desk 卡 c-3000eca686）进了设置页与 `docs/privacy.md`。
+协议与看护见 `docs/rules/backend/agent-tool-catalog.md`「按需取工具」。第 13 期第一步（2026-12-22）：`figure_edit` 的 `journal` 与 `layout` 组已登记（机理图图元清单 `mechanism_catalog` 已按 ADR 0220 的 2026-12-22 修订撤掉，宿主与内置都没有）；整页导出与参考图、运行参数与建议待办另开分支补齐（维护者 Desk 卡 c-eb1057f3ab：建议三件也给内置，没有写进 EXCLUDED 的）。第 13 期 C：`suggest` 组给 `suggest_plan` / `suggest_status`（`suggest_apply` 由用户点卡完成，进 EXCLUDED）；`run_settings` 组三件，环境变量写入等确认卡（`catalog.PARTIAL_GAPS`）。运行参数里的路径三边不一样：宿主按授权根与响应文件前缀核对；内置助手取收紧的一侧（项目外绝对路径、`..`、`~`、`@`、`$VAR` 一律不收）；桌面修复工具 `set_run_arguments` 不核范围（既有行为，未改）。§六的隐私句（Desk 卡 c-3000eca686）进了设置页与 `docs/privacy.md`。
 Tavotto Agent 看图实测已做（2026-12-21，维护者 Desk 卡 c-e04a60a5f2 批准，共 5 次调用）：上游 `deepseek-flash` 在 DeepSeek 的 OpenAI 与 Anthropic 兼容接口（网关 `UPSTREAM_BASE` 即后者）上，用户消息里的图与 `tool_result` 里的图都读对了标题、坐标轴标签、图例与线色，按「看得了图」处理；`ai_attachments` 据此不再把 `deepseek-flash` 判成只吃文字。
 
 第 6 期分两步：先做「查 / 设项目期刊」（`tavotto_project_journal` 的 `status` / `set`，与桌面「选期刊」同源，见 `docs/rules/plugin/versions-for-hosts.md`）；「整页按期刊调整」要移植样式绑定与样式库写入，单独做。
 
+第 10 期（2026-12-22）：同一工具加 `mode = package`（先预览、同意后写本地文件，不上传；与桌面「导出项目包」同一条链 `engine/projectpackage`，导入不开放）。
+
 第 9 期（2026-12-22）：宿主工具 `tavotto_project`（`mode = overview`，只读；第 10 期项目包加在同一个工具上），可编辑状态与桌面项目页同一份就绪度报告（`engine/projectoverview`，细则 `docs/rules/plugin/versions-for-hosts.md`）。
 
 第 6 期第二步（2026-12-22）：同一工具加 `adjust_plan` / `adjust_apply`，判据与写入按桌面「按期刊调整样式」移植（`engine/journaladjust`，同源向量两侧对拍）。维护者在 Desk 卡 c-ec90c64989 定方案 C：**每次新建一套专用样式再绑定，不改任何已有样式**——这是与桌面唯一的差别（桌面在画布已跟随样式时原地改那套样式）。撤销还原排版并删掉新建的样式；样式之后被改过或别处在用则保留。
+
+同日维护者在 Desk 卡 c-485b067c20 定「只改不合要求的」，桌面与插件一起改（ADR 0155 §12 修订）：字号 / 线宽 / 画布标注逐处写。维护者在 Desk 卡 c-5f4436988c 确认：样式内容要变时才新建样式，不用变时不建——它替代卡 c-ec90c64989（上一段）里「每次新建」的部分；「不改任何已有样式」照旧。
 
 ## 不做的事
 
@@ -161,3 +172,5 @@ Tavotto Agent 看图实测已做（2026-12-21，维护者 Desk 卡 c-e04a60a5f2 
 4. 不对齐清单：`health` / `guide`、`refresh_project`（内置不给）；`pick_file`、`propose_fix`（宿主改 `ask_user`）——四项都同意。
 
 同样：`bridge._legacy_run_settings_*` 与 `_stdin_*`（第 13 期 C 把运行设置搬进 `engine/runsettings`，插件先于应用更新时仍走插件里的冻结实现）。插件支持的最低引擎版本包含 `runsettings` 时整段删掉，连同 `tests/test_runsettings.py` 里的对拍。
+
+第 11 期第一步（2026-12-22）：`tavotto_health` 加 `diagnostics = summary | bundle`（严格脱敏、只在本机，`engine/diagreport`）。外发与内置助手的部分未做。

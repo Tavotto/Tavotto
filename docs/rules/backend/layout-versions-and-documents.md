@@ -101,6 +101,8 @@ order: 200
   含计算图表的便携包在清单中带 `documentpackage.CHART_PACKAGE_FORMAT`。`/api/package/open`
   按内容分流，`/api/package/inspect` 只核验，`/api/package/install` 校验成员、重放计算图表并独占发布新目录。
   `packagebudget` 定义全部预算。安装仅发布资源，打开已安装的项目时由原文档 writer 提交正文。
+  **装什么、写成什么只在 `engine/projectpackage` 定**：桌面 `POST /api/package` 与宿主插件 `tavotto_project`
+  （`mode = package`，ADR 0248 第 10 期）同一份，`app.py` 只把项目上下文接成 `Hooks`。改装包内容改那里，不在任一端另写。
 - **文档显式引用全质量 Figure 配对（X03，2026-10-15）**：面板 `figureSnapshot` 是版本 1 的闭集
   `{version, sourceId, patchHash, receiptId, snapshotId}`，可选 `executionOwner={script, run_config}`；
   owner 只从已验归档派生、纳入内容 ID，不信客户端自报。导出 wire 字段为 `figure_snapshot`。

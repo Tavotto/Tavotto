@@ -17,6 +17,10 @@ for (const { title, run } of originWorksheets([
     cell: { column: 'Book1_B@3', row: 2, value: 'G2', linkedColumns: ['Book1_B@3'] },
   },
   {
+    file: 'originlab/BeAfBar', markerGid: 'axes_2.lines_54', field: 'data-chart-data', title: 'paired scores and names across three panels',
+    cell: { column: 'Book1_D@2', row: 0, value: 19, linkedColumns: ['Book1_D@2'] },
+  },
+  {
     file: 'originlab/BeAf2Ys', field: 'data-chart-data', title: 'paired observations on independent Y axes',
     cell: { column: 'Book1_B', row: 2, value: 0.42, linkedColumns: ['Book1_B'] },
   },

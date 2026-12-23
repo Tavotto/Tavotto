@@ -100,6 +100,14 @@ def task(request, tmp_path, monkeypatch):
         assert not w.alive()
 
 
+def alive_here(task) -> int:
+    """本用例自己的目录里还活着的会话数。`pool.alive_count()` 数的是整个进程：同一分片里别的用例留下的后台线程
+    可能恰好往池里放一条，这里不该因此变红。"""
+    with pool._lock:
+        workers = list(pool._workers.values())
+    return sum(1 for w in workers if w.alive() and Path(w.figures_dir).is_relative_to(task.root))
+
+
 def test_real_probe_reuses_one_pooled_task_without_user_execution(task, monkeypatch):
     monkeypatch.delenv("PYTHONPATH", raising=False)
     result = task.run()
@@ -107,7 +115,7 @@ def test_real_probe_reuses_one_pooled_task_without_user_execution(task, monkeypa
     first = task.get()
     assert task.run() == result
     assert task.get() is first
-    assert pool.alive_count() == 1
+    assert alive_here(task) == 1
     assert not first.built and first.execution_id is None
     assert first.spec.target_kind == execspec.TARGET_MODULE
     assert first.spec.target == execspec.CHART_MODULE
@@ -162,7 +170,7 @@ def test_interrupted_draw_recovers_identical_chart_without_a_script(task, monkey
     assert not interrupted.alive()
     replacement = task.get()
     assert replacement is not interrupted and replacement.last_build_execution_id is None
-    assert pool.alive_count() == 1
+    assert alive_here(task) == 1
 
 
 def test_repeated_crash_never_starts_a_third_attempt(task):
@@ -223,7 +231,7 @@ def test_transient_spawn_failure_closes_log_and_retries_once(task, monkeypatch):
     logs = _fail_at_spawn(monkeypatch, errno.EAGAIN, 1)
     assert chartprocess.run_request(task.project, {"probe": True}, timeout=20)["ok"]
     assert len(logs) == 1 and logs[0].closed
-    assert pool.alive_count() == 1
+    assert alive_here(task) == 1
 
 
 @pytest.mark.parametrize("task", ["python"], indirect=True)
@@ -236,7 +244,7 @@ def test_spawn_failure_is_diagnostic_and_bounded(task, monkeypatch, reason, atte
     assert error.value.extra["errno"] == reason
     assert error.value.extra["request_sent"] is False
     assert len(logs) == attempts and all(log.closed for log in logs)
-    assert pool.alive_count() == 0
+    assert alive_here(task) == 0
 
 
 @pytest.mark.parametrize("task", ["python"], indirect=True)
@@ -287,7 +295,7 @@ def test_chart_and_script_share_capacity_but_not_identity(task):
     script.write_text("def main(): pass", encoding="utf-8")
     ordinary = pool.get("plot.py", str(task.project), "main")
     assert ordinary is not chart and ordinary.spec.target_kind == execspec.TARGET_SCRIPT
-    assert pool.alive_count() == 2
+    assert alive_here(task) == 2
     other = task.root / "other"
     other.mkdir()
     chart._lease_until = ordinary._lease_until = 0
@@ -349,6 +357,10 @@ def test_explicit_cancel_retires_a_running_chart(task):
     w = task.get()
     errors = []
 
+    def started():
+        # 文件先出现、内容后落盘：只等「存在」会在写进去之前就把进程杀掉
+        return marker.exists() and marker.read_text() != ""
+
     def run():
         try:
             task.run(timeout=10)
@@ -359,9 +371,9 @@ def test_explicit_cancel_retires_a_running_chart(task):
     thread.start()
     try:
         deadline = time.monotonic() + 10
-        while not marker.exists() and time.monotonic() < deadline:
+        while not started() and time.monotonic() < deadline:
             time.sleep(0.01)
-        assert marker.exists()
+        assert started()
         w.force_kill()
     finally:
         thread.join(15)

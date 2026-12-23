@@ -10,6 +10,7 @@
 from __future__ import annotations
 
 import base64
+import copy
 import json
 import threading
 import time
@@ -1747,6 +1748,47 @@ def test_the_thumbnail_shows_what_clicking_the_option_applies(env, monkeypatch):
     assert all(any(p["value"] == 11 for p in s) for s in snaps[-2:])
 
 
+def test_the_thumbnail_marks_come_from_the_picture_that_was_drawn(env, monkeypatch):
+    """圈选框按画出那张图的 manifest 与实际画上的改动算（含并进来的联动改动、腾边距之后的位置），不按改前的图和原始改动。"""
+    _previews_on(monkeypatch)
+    _m, client, _figs, worker, model, _retired = env
+    real_manifest, real_adjust = worker._manifest, cp.adjust_proposal
+
+    def moving(patches):
+        out = real_manifest(patches)
+        out["size_mm"] = [90, 60]
+        width = next((p["value"] for p in patches if p["prop"] == "linewidth"), 0)
+        room = any(p["prop"] == "position" for p in patches)
+        for e in out["elements"]:
+            if e["gid"] == "ax0.line0":
+                e["bbox"] = [0.2 if room else 0.1, 0.1, width / 10, 0.1]
+            elif e["gid"] == "ax0.title":
+                e["bbox"] = [0.3, 0.3, 0.1, 0.1]
+        return out
+
+    def linked(proposal, manifest):
+        out = json.loads(json.dumps(real_adjust(proposal, manifest)))
+        for g in out["groups"]:
+            g["changes"].append({"gid": "ax0.title", "prop": "fontsize", "value": 11})
+        return out
+
+    def make_room(before, after, candidate, base, render):
+        moved = [*candidate, {"gid": "ax0", "prop": "position", "value": [0, 0, 1, 1]}]
+        return cp.Room(moved, render(moved), {}, [])
+
+    monkeypatch.setattr(worker, "_manifest", moving)
+    monkeypatch.setattr(cp, "adjust_proposal", linked)
+    monkeypatch.setattr(cp, "make_room", make_room)
+    model.result = _options_answer(
+        [ch("ax0.line0", "linewidth", 2)], [ch("ax0.line0", "linewidth", 3)]
+    )
+    plan = run_assistant(client, instruction="线宽多少合适？", answer_blocks=True)["plan"]
+    items = plan["answer"]["main"]["items"]
+    assert [it.get("aspect") for it in items] == [1.5, 1.5]
+    # 并上联动的标题框（右下到 0.4），左边是腾过边距的 0.2，宽随各自的线宽
+    assert [it.get("box") for it in items] == [[0.2, 0.1, 0.2, 0.3], [0.2, 0.1, 0.3, 0.3]]
+
+
 def test_no_thumbnails_when_an_option_needs_the_script_on_click(env, monkeypatch):
     _previews_on(monkeypatch)
     _m, client, _figs, _worker, model, _retired = env
@@ -1768,7 +1810,13 @@ def test_no_thumbnails_when_an_option_needs_the_script_on_click(env, monkeypatch
     assert all("preview" not in it for it in plan["answer"]["main"]["items"])
 
 
-def test_previews_off_keeps_options_without_changes(env):
+def test_previews_off_keeps_options_without_changes(env, monkeypatch):
+    from tavotto.engine import answerblocks
+
+    real = answerblocks.sub_enabled
+    monkeypatch.setattr(
+        answerblocks, "sub_enabled", lambda k: False if k == "previews" else real(k)
+    )
     _m, client, _figs, worker, model, _retired = env
     model.result = _options_answer(
         [ch("ax0.line0", "linewidth", 2)], [ch("ax0.line0", "linewidth", 3)]
@@ -1798,3 +1846,46 @@ def test_from_option_is_refused_for_review_plans(env):
     _m, client, *_ = env
     resp = post(client, from_option={"plan_id": "a" * 32, "index": 0})
     assert resp.status_code == 400
+
+
+def _facts_el(gid, role, **fields):
+    return {
+        "gid": gid,
+        "role": role,
+        "label": gid,
+        "editable": [{"prop": k, "value": v} for k, v in fields.items()],
+    }
+
+
+def test_answer_facts_recompute_without_the_model_or_the_worker(env):
+    """回答跟着图走（ADR 0245）：只按请求里的元素表算，不渲染、不问模型。"""
+    _m, client, _figs, worker, model, _retired = env
+    before = (copy.deepcopy(worker.calls), copy.deepcopy(model.calls))
+    els = [_facts_el("fig", "figure", size_mm=[178, 90]), _facts_el("t", "title", fontsize=10)]
+    std = {"name": "N", "chosen": True, "rules": {"single_column_width_mm": 89}, "issues": []}
+    resp = client.post(
+        "/api/change-plans/answer-facts", json={"kind": "fit", "elements": els, "standard": std}
+    )
+    assert resp.status_code == 200 and resp.headers["Cache-Control"] == "no-store"
+    data = resp.get_json()["data"]
+    assert data["width_mm"] == 178 and data["columns"][0]["font_pt"] == 5
+    # 算不出来 = null，不是错误：界面留着原来的数据
+    one = client.post("/api/change-plans/answer-facts", json={"kind": "vision", "elements": els})
+    assert one.status_code == 200 and one.get_json() == {"data": None}
+    assert (worker.calls, model.calls) == before
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        [],
+        {"kind": "journals", "elements": []},
+        {"kind": ["fit"], "elements": []},
+        {"kind": "fit"},
+        {"kind": "fit", "elements": {}},
+        {"kind": "fit", "elements": [], "standard": {"name": 1}},
+        {"kind": "fit", "elements": [], "id": "x"},
+    ],
+)
+def test_answer_facts_refuse_other_shapes(env, body):
+    assert env[1].post("/api/change-plans/answer-facts", json=body).status_code == 400
