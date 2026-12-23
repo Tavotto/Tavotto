@@ -265,6 +265,7 @@ describe('选了之后', () => {
     expect(icon()!.getAttribute('data-data-ai-choice')).toBe('on')
     expect(icon()!.getAttribute('aria-busy')).toBeNull()
     expect(useUiStore.getState().status).not.toBeNull()
+    expect(useUiStore.getState().statusTone).toBe('error')
   })
 })
 

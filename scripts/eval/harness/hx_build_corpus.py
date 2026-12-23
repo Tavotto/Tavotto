@@ -152,18 +152,6 @@ def build() -> dict:
                 "instruction": B_INSTRUCTION,
             }
         )
-    for r in refs:
-        if r.get("items_glyph"):
-            tasks.append(
-                {
-                    "id": f"AG-{r['id']}",
-                    "type": "A",
-                    "tier": r["tier"],
-                    "ref": r["id"],
-                    "truth": "items_glyph",
-                    "instruction": r["describe"] + "（可以用高级版的内置图元来画。）",
-                }
-            )
     tasks += _c_tasks()
     # C 类的标准答案必须过自己的判据（条目级，不要组件）
     byref = {r["id"]: r for r in refs}
@@ -189,7 +177,6 @@ def build() -> dict:
                 "png": f"refs/{r['id']}.png",
                 "provenance": f"refs/{r['id']}.provenance.json",
                 "items": r["items"],
-                **({"items_glyph": r["items_glyph"]} if r.get("items_glyph") else {}),
             }
             for r in refs
         ],

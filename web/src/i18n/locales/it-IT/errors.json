@@ -1363,6 +1363,8 @@
       "pt": " pt"
     },
     "valueArrow": "{{current}} → {{expected}}",
+    "domainScience": "Espressione scientifica",
+    "domainSpec": "Norme della figura",
     "scopeCountAria": "{{label}} ({{count}})",
     "tierUnverifiable": "Non verificabile automaticamente",
     "basisLabel": "Verificato in base a",

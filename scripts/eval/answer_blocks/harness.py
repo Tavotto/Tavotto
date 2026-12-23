@@ -15,6 +15,8 @@
   4. 概念题误用结构块 ≤ 10%（主体不是 `text` / 只写结论）；
   5. 四类题（清单 / 配色 / 先问清 / 方案）用上对应结构块 ≥ 80%；
   6. P50 耗时 ≤ Markdown 的 1.5 倍（同一批题，给了 `--plain` 才判）。
+第三期（ADR 0245 第七节，`--features vision,fit,journals,steps,looks`）另判：每类题命中 ≥ 80%、带示意的方案题每个方案都有示意 ≥ 80%、
+程序算数的三种主体用错题 ≤ 10%、尺寸题的结论引用了算出的缩放比例或字号 ≥ 80%。题目里的 `standard` = 期刊 id，按期刊库组出与桌面端同口径的出版规范块。
 `guard` 是每周看护（ADR 0245「看护」）：本周 `report --out` 的结果 + 上周 `guard --out` 的结果 → 连续两周没过的判据；
 非空时由每周评测循环发卡请维护者批准，批准后内置 AI 网关下发 `"answer_blocks": "off"`。不调模型。
 盲评（agy / 维护者）不在这里，看 `gallery` 子命令导出的页面。
@@ -38,6 +40,10 @@ for _stream in (sys.stdout, sys.stderr):
 
 HERE = Path(__file__).resolve().parent
 FOUR = ("checks", "palettes", "ask", "options")
+#: 第三期的题类（ADR 0245 第七节）与它们对应的开关
+PHASE3 = ("vision", "fit", "journals", "steps", "looks")
+#: 由程序算数的主体：别的题里出现 = 用错（`answerfacts` 只在有数据时才让它们出卡，这里量的是模型挑错）
+COMPUTED = ("vision", "fit", "journals")
 #: 不怪结构块的失败（`call_structured` 的结局码）：连不上、超时、额度、认证
 INFRA_REASONS = ("transport", "timeout", "quota", "auth", "no_connection")
 #: 一周里这类失败超过这个比例 = 没跑完整，不判超线
@@ -47,6 +53,27 @@ MAX_INFRA_SHARE = 0.10
 def _tasks(split: str | None, ids: set[str] | None) -> list[dict]:
     ts = json.loads((HERE / "tasks.json").read_text())["tasks"]
     return [t for t in ts if (not split or t["split"] == split) and (not ids or t["id"] in ids)]
+
+
+def _standard(journal_id: str | None) -> dict | None:
+    """期刊 id → 与桌面 `changePlanStandard.standardRules` 同口径的出版规范块（只取第三期用到的几项）。"""
+    if not journal_id:
+        return None
+    from tavotto.engine import journals
+
+    p = journals.journal_profile(journal_id)
+    label = {j["journal_id"]: j["label"] for j in journals.list_journals()}[journal_id]
+    rules: dict = {}
+    for k, v in (
+        ("single_column_width_mm", (p.get("widths_mm") or {}).get("single")),
+        ("double_column_width_mm", (p.get("widths_mm") or {}).get("double")),
+        ("min_font_size_pt", p.get("min_effective_font_size_pt")),
+        ("absolute_min_font_size_pt", p.get("absolute_min_font_size_pt")),
+        ("min_raster_dpi", p.get("min_raster_dpi")),
+    ):
+        if isinstance(v, (int, float)) and not isinstance(v, bool) and v > 0:
+            rules[k] = v
+    return {"name": label, "chosen": True, "journal_id": journal_id, "rules": rules, "issues": []}
 
 
 def run(args: argparse.Namespace) -> None:
@@ -116,6 +143,7 @@ def run(args: argparse.Namespace) -> None:
                         source="assistant",
                         selection={"connection": cid},
                         blocks=args.mode == "blocks",
+                        standard=_standard(t.get("standard")),
                     )
                     row.update(
                         ok=True,
@@ -161,7 +189,7 @@ def _visible(raw: object) -> list[str]:
         add(m.get("text"))
         for it in m.get("items") or []:
             if isinstance(it, dict):
-                for k in ("label", "value", "hint", "title", "detail", "why"):
+                for k in ("label", "value", "hint", "title", "detail", "why", "text"):
                     add(it.get(k))
         for f in m.get("fields") or []:
             if isinstance(f, dict):
@@ -310,6 +338,42 @@ def report(args: argparse.Namespace) -> None:
             if ps:
                 s["plain_p50_sec"] = statistics.median(ps)
                 ok["6 P50 ≤ 1.5 × Markdown"] = s["p50_sec"] <= 1.5 * s["plain_p50_sec"]
+        # 第三期（ADR 0245 第七节）
+        feats3 = set((args.features or "").split(",")) & set(PHASE3)
+        for cat in sorted(feats3):
+            qs = [r for r in rs if tasks[r["id"]]["cat"] == cat]
+            if not qs:
+                continue
+            if cat == "looks":
+                got = [
+                    r
+                    for r in qs
+                    if _kind(r) == "options"
+                    and all(it.get("look") for it in r["answer"]["main"]["items"])
+                ]
+            else:
+                got = [r for r in qs if _kind(r) in tasks[r["id"]]["expect"]]
+            s[f"{cat}_hit"] = f"{len(got)}/{len(qs)}"
+            ok[f"16 {cat} 题命中 ≥ 80%"] = len(got) >= 0.80 * len(qs)
+        if feats3 & set(COMPUTED):
+            others = [r for r in rs if tasks[r["id"]]["cat"] not in COMPUTED]
+            wrong = [r for r in others if _kind(r) in COMPUTED]
+            s["computed_misuse"] = f"{len(wrong)}/{len(others)}"
+            ok["17 算数主体用错题 ≤ 10%"] = len(wrong) <= 0.10 * max(len(others), 1)
+        if "fit" in feats3:
+            fq = [r for r in rs if tasks[r["id"]]["cat"] == "fit" and _kind(r) == "fit"]
+            cited = []
+            for r in fq:
+                m = r["answer"]["main"]
+                col = next((c for c in m["columns"] if c["id"] == m["target"]), m["columns"][0])
+                marks = {f"{round(col['scale'] * 100)}%", f"{col['scale']:g}"}
+                if "font_pt" in col:
+                    marks.add(f"{col['font_pt']:g}")
+                if any(x in (r["answer"].get("lead") or "") for x in marks):
+                    cited.append(r)
+            s["fit_lead_cites"] = f"{len(cited)}/{len(fq)}"
+            if fq:
+                ok["18 尺寸结论引用算出的数 ≥ 80%"] = len(cited) >= 0.80 * len(fq)
         s["pass"] = ok
         res["splits"][split] = s
     text = json.dumps(res, ensure_ascii=False, indent=1)
@@ -352,6 +416,15 @@ def guard(args: argparse.Namespace) -> None:
         Path(args.out).write_text(text + "\n")
 
 
+def _ctx_from(answer: dict | None):
+    from tavotto.engine.answerfacts import AnswerContext
+
+    m = dict((answer or {}).get("main") or {})
+    kind = m.pop("kind", None)
+    m.pop("target", None)
+    return AnswerContext(**{kind: m}) if kind in COMPUTED else AnswerContext()
+
+
 def rescore(args: argparse.Namespace) -> None:
     """规整改了之后：拿存下的模型原样输出（`raw.answer`）重新过一遍 `answerblocks.clean`，写一份新结果——不再调模型。"""
     from tavotto.engine import answerblocks as ab
@@ -373,6 +446,9 @@ def rescore(args: argparse.Namespace) -> None:
                 point="point" in feats,
                 tune="tune" in feats,
                 sketch="sketch" in feats,
+                # 第三期：程序算的三种主体要本轮的数据，离线重算拿不到——照搬原结果里的那份
+                ctx=_ctx_from(r.get("answer")),
+                **{k: k in feats for k in PHASE3},
             )
             dropped = dropped + [
                 d for d in (r.get("dropped") or []) if d.startswith("gid:") and d not in dropped
@@ -396,7 +472,10 @@ def main() -> None:
     r.add_argument("--reps", type=int, default=5)
     r.add_argument("--split", choices=("dev", "holdout"))
     r.add_argument("--ids")
-    r.add_argument("--features", help="打开第二期的几件：point,tune,sketch")
+    r.add_argument(
+        "--features",
+        help="打开第二 / 三期的几件：point,tune,sketch,vision,fit,journals,steps,looks",
+    )
     r.add_argument(
         "--colormaps",
         action="store_true",
@@ -408,11 +487,15 @@ def main() -> None:
     rs.add_argument("file")
     rs.add_argument("--out")
     rs.add_argument("--colormaps", action="store_true")
-    rs.add_argument("--features", help="第二期开着的几件：point,tune,sketch")
+    rs.add_argument(
+        "--features", help="开着的几件：point,tune,sketch,vision,fit,journals,steps,looks"
+    )
     rs.set_defaults(fn=rescore)
     p.add_argument("file")
     p.add_argument("--plain")
-    p.add_argument("--features", help="按哪几件的判据报告：point,tune,sketch")
+    p.add_argument(
+        "--features", help="按哪几件的判据报告：point,tune,sketch,vision,fit,journals,steps,looks"
+    )
     p.add_argument("--out")
     p.set_defaults(fn=report)
     g = sub.add_parser(

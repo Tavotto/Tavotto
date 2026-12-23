@@ -18,11 +18,11 @@ import { Segmented } from '@/components/ui/Segmented'
 import { Select } from '@/components/ui/Select'
 import { Check as CheckIcon, ChevronRight, Minus, Plus, TriangleAlert, X } from '@/components/ui/icons'
 import { listRowClass } from '@/components/ui/listRow'
-import type { ChangePlanAnswer, ChangePlanAnswerField, ChangePlanAnswerTune } from '@/lib/api'
+import type { ChangePlanAnswer, ChangePlanAnswerField, ChangePlanAnswerFit, ChangePlanAnswerJournals, ChangePlanAnswerLook, ChangePlanAnswerTune, ChangePlanAnswerVision } from '@/lib/api'
 import { useInteractionStore } from '@/store/interactionStore'
 import { useUiStore } from '@/store/uiStore'
 import { cn } from '@/lib/utils'
-import { AnswerSketch } from './answerSketches'
+import { AnswerLook, AnswerSketch } from './answerSketches'
 import { cp } from './changePlanModel'
 
 const STATUS = {
@@ -33,8 +33,8 @@ const STATUS = {
 } as const
 
 // 不是最新一轮（`onPick` 为空）：画成普通的行、不是按钮——旧回答只供回看，点它没有意义，也不画成置灰控件
-function OptionRow({ title, detail, recommended, colors, gradient, onPick, point }: { title: string; detail: string; recommended?: boolean; colors?: string[]; gradient?: string | null; onPick?: () => void; point?: PointProps }) {
-  const body = (
+function OptionRow({ title, detail, recommended, colors, gradient, onPick, point, look }: { title: string; detail: string; recommended?: boolean; colors?: string[]; gradient?: string | null; onPick?: () => void; point?: PointProps; look?: ChangePlanAnswerLook }) {
+  const text = (
     <>
       <span className="flex items-center gap-2">
         <span className="type-reading font-medium text-ink">{title}</span>
@@ -57,6 +57,15 @@ function OptionRow({ title, detail, recommended, colors, gradient, onPick, point
       </span>
       {detail && <span className="type-caption">{detail}</span>}
     </>
+  )
+  // 带示意（第三期）：示意在左、文字在右；没有示意照旧一列
+  const body = look ? (
+    <span className="flex items-center gap-3">
+      <AnswerLook id={look} />
+      <span className="flex min-w-0 flex-1 flex-col gap-1">{text}</span>
+    </span>
+  ) : (
+    text
   )
   const cls = '-mx-1 flex w-[calc(100%+8px)] flex-col items-stretch gap-1 px-1 text-left'
   if (!onPick)
@@ -204,6 +213,139 @@ function Tune({ items, say, onSay }: { items: ChangePlanAnswerTune[]; say: strin
   )
 }
 
+// ---------------------------------------------------------------- 第三期（ADR 0245 第七节）：数据都由后端 `answerfacts` 算好，这里只画
+const fmtNum = (v: number) => String(Math.round(v * 10) / 10)
+// 单位符号不翻译
+const JOURNAL_UNIT: Record<string, string> = { single_mm: 'mm', double_mm: 'mm', min_font_pt: 'pt', min_dpi: 'dpi', fonts: '' }
+
+// 色觉对照：表头是系列名，每行一种色觉下的色块；黑白打印那行的色块衬纸白，深色主题下也按纸面比深浅
+function Vision({ data }: { data: ChangePlanAnswerVision }) {
+  const names = data.series.map((s) => s.name)
+  const cell = names.length > 4 ? 'w-7' : 'w-10'
+  return (
+    <div className="divide-y divide-border border-y border-border" data-answer-vision>
+      <div className="flex items-center py-1">
+        <span className="ml-auto flex gap-0.5">
+          {names.map((n, i) => (
+            <span key={i} className={cn('type-meta truncate text-center', cell)} title={n}>
+              {n}
+            </span>
+          ))}
+        </span>
+      </div>
+      {data.rows.map((r) => {
+        const st = STATUS[r.pairs.length ? 'warn' : 'ok']
+        const hint = r.pairs.map(([i, j]) => cp('answer.vision.pair', { a: names[i], b: names[j] })).join(cp('answer.vision.sep'))
+        return (
+          <div key={r.mode} className="flex items-start gap-2 py-1.5" data-answer-vision-row={r.mode}>
+            <st.Icon size={ICON_SIZE.sm} className={cn('mt-[2px] shrink-0', st.cls)} />
+            <div className="min-w-0 flex-1">
+              <div className="flex items-center gap-2">
+                <span className="type-body text-ink">{cp(`answer.vision.${r.mode}`)}</span>
+                <span className="ml-auto flex shrink-0 gap-0.5">
+                  {r.colors.map((c, i) => (
+                    <span key={i} className={cn('flex justify-center', cell)} title={names[i]}>
+                      <span className={cn('flex rounded-xs', r.mode === 'gray' && 'bg-paper p-px')}>
+                        <span className="h-3 w-6 max-w-full rounded-xs inset-ring inset-ring-border" style={{ background: c }} />
+                      </span>
+                    </span>
+                  ))}
+                </span>
+              </div>
+              {hint && <div className="type-meta mt-0.5">{cp('answer.vision.hint', { pairs: hint })}</div>}
+            </div>
+          </div>
+        )
+      })}
+    </div>
+  )
+}
+
+// 印刷尺寸：图宽与各栏同比例的横条；下面是图里最小的字现在的样子与放进目标栏后的样子（按屏幕近似大小）
+function Fit({ data, target }: { data: ChangePlanAnswerFit; target: 'single' | 'double' }) {
+  const max = Math.max(data.width_mm, ...data.columns.map((c) => c.mm))
+  const pct = (mm: number) => `${(mm / max) * 100}%`
+  const col = data.columns.find((c) => c.id === target) ?? data.columns[0]
+  const bars = [{ key: 'now', label: cp('answer.fit.now'), mm: data.width_mm, now: true }, ...data.columns.map((c) => ({ key: c.id, label: cp(`answer.fit.${c.id}`), mm: c.mm, now: false }))]
+  const small = col.font_pt !== undefined && data.limit_pt !== undefined && col.font_pt < data.limit_pt
+  return (
+    <div className="flex flex-col gap-2 py-1" data-answer-fit>
+      <div className="flex flex-col gap-1" role="img" aria-label={bars.map((b) => `${b.label} ${fmtNum(b.mm)} ${JOURNAL_UNIT.single_mm}`).join(cp('answer.vision.sep'))}>
+        {bars.map((b) => (
+          <div key={b.key} className="flex items-center gap-2">
+            <span className="type-meta w-10 shrink-0">{b.label}</span>
+            <span className="min-w-0 flex-1">
+              <span className={cn('block h-2 rounded-xs', b.now ? 'bg-accent' : b.key === target ? 'bg-ink-3' : 'bg-ink-faint')} style={{ width: pct(b.mm) }} />
+            </span>
+            <span className="type-number w-16 shrink-0 text-right text-ink-2">{`${fmtNum(b.mm)} ${JOURNAL_UNIT.single_mm}`}</span>
+          </div>
+        ))}
+      </div>
+      {data.font_pt !== undefined && col.font_pt !== undefined && (
+        <div className="flex items-end gap-6 pt-1" data-answer-fit-sample>
+          <div className="flex flex-col gap-1">
+            <span className="leading-none text-ink" style={{ fontSize: `${data.font_pt}pt` }}>{cp('answer.fit.sample')}</span>
+            <span className="type-meta">{cp('answer.fit.nowPt', { pt: fmtNum(data.font_pt) })}</span>
+          </div>
+          <ChevronRight size={ICON_SIZE.xs} className="mb-5 text-ink-faint" />
+          <div className="flex flex-col gap-1">
+            <span className="leading-none text-ink" style={{ fontSize: `${col.font_pt}pt` }}>{cp('answer.fit.sample')}</span>
+            <span className={cn('type-meta', small && 'text-warn')}>{cp(col.scale < 1 ? 'answer.fit.shrunk' : 'answer.fit.grown', { col: cp(`answer.fit.${col.id}`), pt: fmtNum(col.font_pt) })}</span>
+          </div>
+          {data.limit_pt !== undefined && <span className="type-meta ml-auto">{cp('answer.fit.limit', { pt: fmtNum(data.limit_pt) })}</span>}
+        </div>
+      )}
+      <p className="type-caption">{data.journal ? cp('answer.fit.sourceJournal', { name: data.journal }) : cp('answer.fit.source')}</p>
+    </div>
+  )
+}
+
+// 期刊对照：规范库里的值；有差别的行加深
+function Journals({ data }: { data: ChangePlanAnswerJournals }) {
+  const cellText = (id: string, v: number | string | null) => (v === null ? cp('answer.journals.unset') : typeof v === 'number' ? `${fmtNum(v)} ${JOURNAL_UNIT[id]}`.trim() : v)
+  return (
+    <div className="flex flex-col gap-1.5" data-answer-journals>
+      <table className="w-full border-y border-border">
+        <thead>
+          <tr>
+            <th className="type-meta py-1.5 text-left font-normal" />
+            {data.journals.map((j) => (
+              <th key={j.id} className="type-meta py-1.5 pr-2 text-left font-normal">{j.label}</th>
+            ))}
+          </tr>
+        </thead>
+        <tbody className="divide-y divide-border border-t border-border">
+          {data.rows.map((r) => (
+            <tr key={r.id} data-answer-journals-row={r.id} data-differs={r.differs || undefined}>
+              <td className="type-body py-1.5 pr-2 text-ink-2">{cp(`answer.journals.rows.${r.id}`)}</td>
+              {r.values.map((v, i) => (
+                <td key={i} className={cn('type-number py-1.5 pr-2', r.differs ? 'font-medium text-ink' : 'text-ink-2')}>{cellText(r.id, v)}</td>
+              ))}
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      <p className="type-caption">{cp('answer.journals.source')}</p>
+    </div>
+  )
+}
+
+// 操作步骤：已满足的打勾变淡；能代做的由 `next` 按钮承担，步骤本身不可点
+function Steps({ items }: { items: { text: string; done?: boolean }[] }) {
+  return (
+    <ol className="flex flex-col" data-answer-steps>
+      {items.map((st, i) => (
+        <li key={i} className="flex items-start gap-2.5 py-1.5" data-answer-step={st.done ? 'done' : 'todo'}>
+          <span className={cn('type-meta mt-[1px] flex size-5 shrink-0 items-center justify-center rounded-full inset-ring', st.done ? 'text-ink-3 inset-ring-border' : 'text-ink-2 inset-ring-border-strong')}>
+            {st.done ? <CheckIcon size={ICON_SIZE.xs} /> : i + 1}
+          </span>
+          <span className={cn('type-reading min-w-0 flex-1', st.done ? 'text-ink-3' : 'text-ink')}>{st.text}</span>
+        </li>
+      ))}
+    </ol>
+  )
+}
+
 export function AnswerBlocks({ answer, onSay, interactive, panelId }: { answer: ChangePlanAnswer; onSay?: (text: string) => void; interactive: boolean; panelId?: string }) {
   const point = usePoint(panelId)
   const say = (t: string) => onSay?.(t)
@@ -236,7 +378,7 @@ export function AnswerBlocks({ answer, onSay, interactive, panelId }: { answer: 
       {main?.kind === 'options' && (
         <div className="flex flex-col">
           {main.items.map((o, i) => (
-            <OptionRow key={i} title={o.title} detail={o.detail} recommended={o.recommended} onPick={off ? undefined : () => say(o.say)} point={point(o.gid)} />
+            <OptionRow key={i} title={o.title} detail={o.detail} recommended={o.recommended} onPick={off ? undefined : () => say(o.say)} point={point(o.gid)} look={o.look} />
           ))}
         </div>
       )}
@@ -258,6 +400,10 @@ export function AnswerBlocks({ answer, onSay, interactive, panelId }: { answer: 
       )}
       {main?.kind === 'ask' && <AskForm fields={main.fields} say={main.say} onSay={off ? undefined : say} />}
       {main?.kind === 'tune' && <Tune items={main.items} say={main.say} onSay={off ? undefined : say} />}
+      {main?.kind === 'vision' && <Vision data={main} />}
+      {main?.kind === 'fit' && <Fit data={main} target={main.target} />}
+      {main?.kind === 'journals' && <Journals data={main} />}
+      {main?.kind === 'steps' && <Steps items={main.items} />}
       {main?.kind === 'text' && (
         <div className="flex flex-col gap-2">
           <Markdown text={main.text} />

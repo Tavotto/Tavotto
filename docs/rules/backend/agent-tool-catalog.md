@@ -53,7 +53,13 @@ order: 345
 
 - **目录是唯一清单**：`ToolSpec.on_demand=True` 的内置条目 = 不在任务默认工具组里、模型经 `more_tools` 才取得到。
   引擎侧实现在 `agenttools/ondemand.py` 的 `register(OnDemandTool)`（key 必须是目录里 `on_demand` 的内置 key），每个可取的组还要在 `GROUP_BLURBS` 有一句话（≤160 字符）。
-  **今天目录里没有 `on_demand` 条目**：通道是搭好的、组随第 13 期登记；没有可取的组 → 父进程不给 runner 组表 → runner 不装 `more_tools`，默认工具说明零增加。
+  组随第 13 期逐个登记，实现放 `agenttools/<组>tools.py`、由 `ondemand.py` 末尾 import；`OnDemandTool.available` 是功能开关。
+  已登记（都只给 `figure_edit`）：`journal`（`list_journals`、`get_journal_facts`，`journaltools.py`）；`layout`（场景、摘要、标注 / 编辑 / 直接排的 plan → apply、撤销、截图、整页预检，`layouttools.py`）。
+  新组的实现模块登记在 `agenttools/builtin_groups.py`（只由 `app.py` import；`ondemand` / `ai_bridge` 引它会成 import 环）。
+  排版组与宿主同名工具走同一批引擎服务与同一本 `drawingsession` 账（次数上限同宿主；内置不给退路方案 / 最佳一版，用完如实告诉用户，已写入的保留、可撤销）；量子图由应用经 `task_hooks['layout_host']` 注入（`app._AgentLayoutHost`），没有它整组不列；
+  修改方案卡的脚本修改只给只读项（`Context.writable`）；写入只落排版文件（`base_revision` + `echo_digest`），不碰桌面的自动保存槽位。图片只回给 `tool_request.images` 声明过、且型号看得了图的 runner。
+  没有可取的组（其它任务、或开关关着）→ 父进程不给 runner 组表 → runner 不装 `more_tools`，默认工具说明零增加。
+  按需取工具的名字由 `ai_bridge` 从目录登记进追踪的 `tool` 词表（不进 `TOOL_NAMES`，那份只对执行器里的 `Tool("…")`）。
 - **协议**（与 `check_request` 同一条管子、同一个「发一行、阻塞等一行」的节奏）：父进程在 stdin 第一行 `{"prompt":…, "more_tools": {组: 一句话}}` 给组表（没有就不带这个字段）；
   runner stdout `{"type":"tool_request","id","name","mode","args"}`，stdin 回 `{"type":"tool_reply","id","ok","content","code?","tools?"}`。
   `more_tools mode=list` 在 runner 本地答（组表已在手）；`mode=load` 发请求，回包带该组的工具定义，runner 把形状合规的定义变成代理工具，**下一轮起**进模型的清单（`loop._run` 每轮开头 `drain()`）；

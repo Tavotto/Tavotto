@@ -9,27 +9,14 @@ import copy
 
 import pytest
 
-from tavotto.engine import license as engine_license, mechanism, vectoredit as ve
+from tavotto.engine import mechanism, vectoredit as ve
 from test_mechanism import (  # noqa: F401
     FRAME,
     _add,
     _anc,
     _canvas,
-    _mech_batch,
     _plan,
-    _real_ask,
 )
-
-
-@pytest.fixture
-def licensed(monkeypatch):
-    monkeypatch.setattr(engine_license, "has", lambda feature: feature == mechanism.FEATURE)
-
-
-@pytest.fixture
-def lic(monkeypatch):
-    monkeypatch.setattr(engine_license, "has", lambda feature: True)
-
 
 PANEL_NW = {"anchor": {"panel": {"id": "P1", "point": "nw"}}, "offset_mm": [1, 1]}
 
@@ -76,7 +63,7 @@ def _echo_has(res, n, title="EGF 信号"):
 
 
 # ---------------------------------------------------------------- 同批
-def test_same_batch_chain_joins_the_frame_transitively(licensed):
+def test_same_batch_chain_joins_the_frame_transitively():
     items = [
         FRAME,
         _shape("s1", _anc("egf", "nw", (4, 4))),
@@ -93,7 +80,7 @@ def test_same_batch_chain_joins_the_frame_transitively(licensed):
     assert _echo_has(res, 3), res["echo"]
 
 
-def test_one_anchor_elsewhere_keeps_the_item_out(licensed):
+def test_one_anchor_elsewhere_keeps_the_item_out():
     items = [
         FRAME,
         _shape("s1", _anc("egf", "nw", (4, 4))),
@@ -112,7 +99,7 @@ def test_one_anchor_elsewhere_keeps_the_item_out(licensed):
     assert _echo_has(res, 1), res["echo"]  # 只有 s1
 
 
-def test_arrow_with_one_end_in_and_one_end_out_is_not_joined(licensed):
+def test_arrow_with_one_end_in_and_one_end_out_is_not_joined():
     items = [
         FRAME,
         _shape("s1", _anc("egf", "nw", (4, 4))),
@@ -125,7 +112,7 @@ def test_arrow_with_one_end_in_and_one_end_out_is_not_joined(licensed):
     assert arrow.get("groupId") is None
 
 
-def test_explicit_frame_is_unchanged_and_missing_frame_still_refused(licensed):
+def test_explicit_frame_is_unchanged_and_missing_frame_still_refused():
     explicit = _text("t1", _anc("egf", "nw", (2, 2)), "T1", frame="egf")
     res = _plan(FRAME, explicit)
     assert res["ok"], res
@@ -135,7 +122,7 @@ def test_explicit_frame_is_unchanged_and_missing_frame_still_refused(licensed):
     assert bad["ok"] is False and bad["errors"][0]["code"] == "bad_item"
 
 
-def test_an_explicit_frame_item_without_anchors_does_not_pull_in_others(licensed):
+def test_an_explicit_frame_item_without_anchors_does_not_pull_in_others():
     # 没有任何位置锚点的条目（绝对位置 / 无锚）不归框
     res = _plan(FRAME, _text("t1", {"anchor": {"panel": {"id": "P1", "point": "ne"}}}, "FREE"))
     assert res["ok"], res
@@ -143,7 +130,7 @@ def test_an_explicit_frame_item_without_anchors_does_not_pull_in_others(licensed
     assert not any("按锚点归入" in line for line in res["echo"])
 
 
-def test_box_fit_on_members_joins_but_fit_on_outside_does_not(licensed):
+def test_box_fit_on_members_joins_but_fit_on_outside_does_not():
     items = [
         FRAME,
         _shape("s1", _anc("egf", "nw", (4, 4))),
@@ -167,25 +154,7 @@ def test_box_fit_on_members_joins_but_fit_on_outside_does_not(licensed):
     assert any(b.get("groupId") is None for b in boxes)  # bx_out
 
 
-def test_glyph_with_explicit_frame_counts_as_a_member(lic):
-    items = _mech_batch(
-        [
-            _text("t_r", _anc("r1", "n", (0, -3)), "RTK", attach="s"),
-            _text("t_m", _anc("mem", "e", (2, 0)), "MEM", attach="w"),
-        ]
-    )
-    res = ve.propose_memory(
-        _canvas(), [_add(*items)], context={"mechanism_ask": _real_ask(), "locale": "zh"}
-    )
-    assert res["ok"], res
-    gid = _group_of(_frame_obj(res))
-    assert _group_of(_by_text(res, "RTK")) == gid
-    assert _group_of(_by_text(res, "MEM")) == gid
-    assert _by_text(res, "RTK")["name"].strip()
-    assert any("2 个条目按锚点归入" in line for line in res["echo"])
-
-
-def test_prepare_marks_inferred_members(licensed):
+def test_prepare_marks_inferred_members():
     prep = mechanism.prepare(
         [FRAME, _shape("s1", _anc("egf", "nw")), _text("t_out", PANEL_NW)], locale="zh"
     )
@@ -194,7 +163,7 @@ def test_prepare_marks_inferred_members(licensed):
 
 
 # ---------------------------------------------------------------- 跨批
-def _with_frame(licensed_items=None):
+def _with_frame():
     first = _plan(FRAME, _shape("s1", _anc("egf", "nw", (4, 4)), frame="egf"))
     assert first["ok"], first
     canvas = _canvas()
@@ -206,7 +175,7 @@ def _second(canvas, *items, **kw):
     return ve.propose_memory(canvas, [_add(*items)], **kw)
 
 
-def test_cross_batch_items_anchored_in_a_canvas_frame_join_its_group(licensed):
+def test_cross_batch_items_anchored_in_a_canvas_frame_join_its_group():
     canvas, first = _with_frame()
     s1 = next(
         o
@@ -233,7 +202,7 @@ def test_cross_batch_items_anchored_in_a_canvas_frame_join_its_group(licensed):
     ]
 
 
-def test_cross_batch_one_anchor_outside_the_frame_keeps_it_out(licensed):
+def test_cross_batch_one_anchor_outside_the_frame_keeps_it_out():
     canvas, first = _with_frame()
     s1 = next(
         o
@@ -247,7 +216,7 @@ def test_cross_batch_one_anchor_outside_the_frame_keeps_it_out(licensed):
     assert not any("按锚点归入" in line for line in res["echo"])
 
 
-def test_cross_batch_anchors_in_two_different_frames_do_not_join(licensed):
+def test_cross_batch_anchors_in_two_different_frames_do_not_join():
     canvas, first = _with_frame()
     other = ve.propose_memory(
         canvas,
@@ -272,7 +241,7 @@ def test_cross_batch_anchors_in_two_different_frames_do_not_join(licensed):
     assert arrow.get("groupId") is None
 
 
-def test_cross_batch_label_bounds_follow_the_canvas_frame(licensed):
+def test_cross_batch_label_bounds_follow_the_canvas_frame():
     canvas, first = _with_frame()
     frame = _frame_obj(first)
     s1 = next(
@@ -293,14 +262,14 @@ def test_cross_batch_label_bounds_follow_the_canvas_frame(licensed):
 
 
 @pytest.mark.parametrize("n", [0])
-def test_no_frame_no_anchors_is_zero_overhead(licensed, n):
+def test_no_frame_no_anchors_is_zero_overhead(n):
     res = _second(_canvas(), _text("t", PANEL_NW, "PLAIN"))
     assert res["ok"], res
     assert _by_text(res, "PLAIN").get("groupId") is None
     assert not any("按锚点归入" in line for line in res["echo"])
 
 
-def test_auto_members_take_the_frame_level_tokens_in_both_modes(licensed):
+def test_auto_members_take_the_frame_level_tokens_in_both_modes():
     over = {"values": {"roles.accent.fill": "#112233"}}
     frame = {**FRAME, "tokens": over}
     s1 = _shape("s1", _anc("egf", "nw", (4, 4)), role="accent")
@@ -325,7 +294,7 @@ def test_auto_members_take_the_frame_level_tokens_in_both_modes(licensed):
     assert s2["fill"].lower() == "#112233" and s2["groupId"] == new["groupId"]
 
 
-def test_frame_null_opts_out_of_auto_membership_and_is_not_a_stray_frame(licensed):
+def test_frame_null_opts_out_of_auto_membership_and_is_not_a_stray_frame():
     out = _text("t_note", _anc("egf", "e", (3, 0)), "NOTE", attach="w", frame=None)
     res = _plan(FRAME, _shape("s1", _anc("egf", "nw", (4, 4))), out)
     assert res["ok"], res
@@ -336,7 +305,7 @@ def test_frame_null_opts_out_of_auto_membership_and_is_not_a_stray_frame(license
     assert bare["ok"], bare
 
 
-def test_geometry_text_anchored_on_the_frame_but_landing_outside_is_not_joined(licensed):
+def test_geometry_text_anchored_on_the_frame_but_landing_outside_is_not_joined():
     # 框 (5,5)-(65,45)：锚在 s 边（y=45）再向下 5 mm = 落在框外
     below = _text("t_below", _anc("egf", "s", (0, 5)), "BELOW", attach="n")
     inside = _text("t_in", _anc("egf", "s", (0, -3)), "INSIDE", attach="s")
@@ -347,7 +316,7 @@ def test_geometry_text_anchored_on_the_frame_but_landing_outside_is_not_joined(l
     assert _echo_has(res, 1), res["echo"]
 
 
-def test_geometry_arrow_with_one_end_landing_outside_is_not_joined(licensed):
+def test_geometry_arrow_with_one_end_landing_outside_is_not_joined():
     arrow = _arrow("a1", _anc("egf", "nw", (4, 4)), _anc("egf", "e", (6, 0)))
     res = _plan(FRAME, arrow)
     assert res["ok"], res
@@ -358,14 +327,14 @@ def test_geometry_arrow_with_one_end_landing_outside_is_not_joined(licensed):
     assert _new_arrow(res).get("groupId") == _frame_obj(res)["groupId"]
 
 
-def test_geometry_tolerance_is_half_a_millimetre(licensed):
+def test_geometry_tolerance_is_half_a_millimetre():
     edge = _text("t_edge", _anc("egf", "e", (0.4, 0)), "EDGE", attach="w")
     res = _plan(FRAME, edge)
     assert res["ok"], res
     assert _by_text(res, "EDGE").get("groupId") == _frame_obj(res)["groupId"]
 
 
-def test_geometry_cross_batch_landing_outside_the_canvas_frame_is_not_joined(licensed):
+def test_geometry_cross_batch_landing_outside_the_canvas_frame_is_not_joined():
     canvas, first = _with_frame()
     s1 = next(
         o
@@ -380,7 +349,7 @@ def test_geometry_cross_batch_landing_outside_the_canvas_frame_is_not_joined(lic
     assert _by_text(res, "NEAR").get("groupId") == _frame_obj(first)["groupId"]
 
 
-def test_cross_batch_items_joining_two_different_canvas_frames_pass_the_checks(licensed):
+def test_cross_batch_items_joining_two_different_canvas_frames_pass_the_checks():
     canvas, _first = _with_frame()
     other = ve.propose_memory(
         canvas,
@@ -410,7 +379,7 @@ def test_cross_batch_items_joining_two_different_canvas_frames_pass_the_checks(l
     assert _by_text(res, "TB")["groupId"] == b["groupId"]
 
 
-def test_free_item_with_explicit_frame_is_a_member_for_transitive_joining(licensed):
+def test_free_item_with_explicit_frame_is_a_member_for_transitive_joining():
     explicit = _shape("s1", _anc("egf", "nw", (4, 4)), frame="egf")
     after = _text("t1", _anc("s1", "e", (4, 0)), "AFTER", attach="w")
     res = _plan(FRAME, explicit, after)
@@ -419,7 +388,7 @@ def test_free_item_with_explicit_frame_is_a_member_for_transitive_joining(licens
     assert _echo_has(res, 1), res["echo"]
 
 
-def test_cross_batch_label_anchored_on_the_whole_frame_group_is_not_joined(licensed):
+def test_cross_batch_label_anchored_on_the_whole_frame_group_is_not_joined():
     canvas, first = _with_frame()
     frame = _frame_obj(first)
     group = next(iter(frame["groupNames"].values()))

@@ -32,7 +32,7 @@ from pathlib import Path
 import pytest
 
 from support import foundation_harness as fh, private_python as pp_support
-from support.dependency_repair import WORKER_PY, build_wheel, needs_worker
+from support.dependency_repair import WORKER_PY, build_wheel, needs_worker, wait_for
 from support.private_python import (
     LoopbackServer,
     closed_port_url,
@@ -203,17 +203,7 @@ def _authorize(client, script: str, timeout: float = 600.0) -> tuple[dict, dict]
         json={"plan_id": plan["plan_id"], "impact_digest": plan["impact_digest"]},
     )
     assert resp.status_code == 200, resp.get_json()
-    deadline = time.time() + timeout
-    while True:
-        rec = deprepair.progress(plan["plan_id"])
-        if rec["state"] in (
-            deprepair.STATE_DONE,
-            deprepair.STATE_FAILED,
-            deprepair.STATE_CANCELLED,
-        ):
-            return plan, rec
-        assert time.time() < deadline, json.dumps(rec, ensure_ascii=False)
-        time.sleep(0.1)
+    return plan, wait_for(plan["plan_id"], timeout=timeout)
 
 
 def _render(client, panel_id: str) -> dict:

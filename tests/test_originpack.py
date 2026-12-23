@@ -4,8 +4,19 @@ import struct
 
 import pytest
 
-from tavotto.engine import opju
+from tavotto.engine import (
+    opju,
+    originpack,
+)
 from tavotto.engine.opju import OriginFormatError
+
+
+@pytest.mark.parametrize(
+    "edits", [{(0, 2): b"cd", (1, 3): b"ef"}, {(2, 5): b"def"}, {(-1, 1): b"ab"}]
+)
+def test_same_length_edits_must_still_be_disjoint_and_inside_the_source(edits):
+    with pytest.raises(OriginFormatError):
+        originpack.assemble(b"abc", edits)
 
 
 def test_complete_packet_keeps_the_last_run_and_returns_a_private_edit_buffer():

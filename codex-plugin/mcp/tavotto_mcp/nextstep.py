@@ -382,7 +382,7 @@ def _reference_attach_step(ctx: Ctx) -> dict | None:
 
 
 def _scene_to_edit_plan(ctx: Ctx) -> dict | None:
-    """标注类工具收到整幅示意图条目（frame / glyph / graph）：下一步是 `tavotto_layout_edit_plan` 的 add，条目原样搬过去。"""
+    """标注类工具收到整幅示意图条目（frame）：下一步是 `tavotto_layout_edit_plan` 的 add，条目原样搬过去。"""
     project, layout = ctx.arg("project_path"), ctx.arg("layout")
     if not project or not layout:
         return None
@@ -396,7 +396,7 @@ def _scene_to_edit_plan(ctx: Ctx) -> dict | None:
     return tool_step(
         "tavotto_layout_edit_plan",
         args,
-        "整幅示意图（示意图框 frame / 图元）用 edit_plan 的 add；annotate_plan 只收箭头、文字等标注。"
+        "整幅示意图（示意图框 frame 与框里的条目）用 edit_plan 的 add；annotate_plan 只收箭头、文字等标注。"
         " Whole diagrams go through edit_plan's add; annotate_plan only takes annotations.",
     )
 
@@ -497,7 +497,40 @@ def _versions_list(ctx: Ctx, why: str) -> dict:
     return tool_step("tavotto_versions", args, why)
 
 
+#: 维护者定稿（Desk 卡 c-000c55b711，limit=b），逐字
+PREPARE_LIMIT_QUESTION = "本次整理的次数或时间已用完。是否重新开始？"
+PREPARE_LIMIT_OPTIONS = ["重新开始", "暂不整理"]
+
+
+def _restart_prepare(ctx: Ctx) -> dict:
+    """整理会话没了 / 数据变了：重新 start；缺的必填项只写占位，不编造。"""
+    args: dict = {"mode": "start"}
+    for k in ("project_path", "data"):
+        args[k] = ctx.args.get(k) or f"<{k}>"
+    return tool_step(
+        "tavotto_data_prepare",
+        args,
+        "这个整理会话用不了了：重新 mode=start，再交一次整份脚本。",
+    )
+
+
+def _prepare_adopt_again(ctx: Ctx) -> dict:
+    return tool_step(
+        "tavotto_data_prepare",
+        {"mode": "adopt", "prepare_id": ctx.args.get("prepare_id") or "<prepare_id>"},
+        "名字刚被占用：不带 explicit_confirm 重出预览，让用户看过新的再确认。",
+    )
+
+
 BUILDERS: dict[str, Callable[[Ctx], dict | None]] = {
+    # 整理数据开放给宿主（ADR 0248 第 7 期）
+    "prepare_not_found": _restart_prepare,
+    "data_changed": _restart_prepare,
+    "prepare_candidate_changed": _restart_prepare,
+    "prepare_target_exists": _prepare_adopt_again,
+    "prepare_attempts_exhausted": lambda ctx: ask_user(
+        PREPARE_LIMIT_QUESTION, PREPARE_LIMIT_OPTIONS
+    ),
     # 从数据到图（ADR 0236）：备选会话只在进程内存里
     "convert_not_found": _restart_convert,
     "propose_session_expired": _repropose,
@@ -750,6 +783,7 @@ NO_NEXT: dict[str, str] = {
     "fix_not_found": "这个 fix_id 不是这次连接开的或已被淘汰：重新 mode=start。",
     "fix_session_ended": "这次修复会话已经结束：要继续就重新 mode=start。",
     "fix_script_outside_project": "script 必须是项目目录里的相对路径，没有固定值可抄。",
+    "project_journal_unavailable": "装着的 Tavotto 还不能设项目期刊，要用户升级后新开会话。",
     # 版本时间线（ADR 0248 第 4 期）
     "versions_unavailable": "装着的 Tavotto 还没有版本时间线能力，要用户升级后新开会话。",
     "version_unsupported": "这个版本是更新的 Tavotto 写的格式，这里恢复不了；换一个版本。",
@@ -759,6 +793,15 @@ NO_NEXT: dict[str, str] = {
     "version_name_too_long": "版本名字超长（上限见 error），缩短后再调。",
     "named_budget_exceeded": "命名版本占满了时间线空间，只能由用户在桌面里删旧的命名版本。",
     # 转成可编辑开放给宿主（ADR 0248 第 3 期）
+    # 整理数据开放给宿主（ADR 0248 第 7 期）
+    "data_prepare_unavailable": "装着的 Tavotto 还不能在宿主里整理数据（或被关了），要用户升级或在设置里打开。",
+    "prepare_disabled": "「整理数据」被设置关掉了，不是 Agent 能改的。",
+    "prepare_not_ready": "还没有通过校验的结果，先 mode=continue 交一版脚本。",
+    "prepare_source_invalid": "data 指的不是可用的数据文件，error 已说明；请确认相对路径。",
+    "prepare_python_unavailable": "项目选定的解释器用不了，只能请用户在 Tavotto 里检查运行环境。",
+    "prepare_script_invalid": "content 写法不对（空、不是 UTF-8 或超过 200 KB），改好再交。",
+    "prepare_names_exhausted": "同名整理结果编号用满了，请用户清理 tavotto_figures/。",
+    "figures_dir_unusable": "tavotto_figures 不是普通文件夹，要用户处理。",
     "convert_unavailable": "装着的 Tavotto 还不能在宿主里转成可编辑（或被关了），要用户升级后新开会话。",
 }
 

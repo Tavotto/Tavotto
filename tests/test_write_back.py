@@ -26,6 +26,7 @@
 """
 
 import errno
+import hashlib
 import json
 import logging
 import os
@@ -714,6 +715,55 @@ def test_external_edit_right_after_replace_is_not_taken_as_ours(client, tmp_path
     assert body["code"] == "source_changed"
     assert body["kept_external"] == ["Fig1.pdf"]
     _assert_untouched(figs, {"Fig1.pdf": b"EXTERNAL-NEW-PDF", "Fig1.png": b"EXTERNAL-NEW-PNG"})
+
+
+@pytest.mark.parametrize("endpoint", ["update_source", "history/restore"])
+@pytest.mark.parametrize("after", ["Fig1.pdf", "Fig1.png"])
+@pytest.mark.parametrize("fate", ["edited", "removed"])
+def test_the_receipt_only_claims_what_this_write_published(
+    client, tmp_path, monkeypatch, endpoint, after, fate
+):
+    """PDF 刚发布就被外部改掉 / 删掉，PNG 照常：回执与基线只认本次发布的那一版，不认领磁盘上此刻的文件。
+
+    认领了的话，外部那份 PDF 会带着本次的修改记录当作「仍是写回基线」，画面与文件从此静默分叉。
+    """
+    figs = _figs(tmp_path)
+    pdf, png = figs / "Fig1.pdf", figs / "Fig1.png"
+    doc = pymupdf.open()
+    doc.new_page(width=300, height=300)  # 页面尺寸与重放的不同：量错对象就会报 size_mismatch
+    external = doc.tobytes()
+    doc.close()
+    hot, fresh = _pair(figs, tmp_path)
+    _use(monkeypatch, hot, fresh)
+    real = Path.replace
+
+    def replace(self, target):
+        r = real(self, target)
+        if Path(target).name == after:
+            if fate == "edited":
+                _bump(pdf, external)
+            else:
+                pdf.unlink()
+        return r
+
+    monkeypatch.setattr(Path, "replace", replace)
+    body = {"id": "Fig1.pdf"} | ({"patches": []} if endpoint == "update_source" else {"n": -1})
+    resp = client.post(f"/api/engine/{endpoint}", json=body)
+    assert resp.status_code == 200, resp.get_json()
+    ours = {
+        "Fig1.pdf": hashlib.sha1(b"NEW-pdf").hexdigest(),
+        "Fig1.png": hashlib.sha1(b"NEW-png").hexdigest(),
+    }
+    assert resp.get_json()["source_sha1"] == ours
+    version = m.load_baked()["Fig1"]["versions"][-1]
+    assert {n: f["sha1"] for n, f in version["files"].items()} == ours
+    assert not m._baked_matches_file(version, pdf)
+    assert m._baked_matches_file(version, png)
+    if fate == "edited":
+        assert pdf.read_bytes() == external
+    else:
+        assert not pdf.exists()
+    assert "post_check" not in resp.get_json(), "量的是别人的文件，不该算到这次写回头上"
 
 
 def _unreadable(monkeypatch, *when) -> list[str]:
