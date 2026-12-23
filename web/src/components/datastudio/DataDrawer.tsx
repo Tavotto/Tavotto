@@ -228,7 +228,7 @@ function DataDrawerBody({ floatInset }: { floatInset: 'icon' | 'pill' | false })
         <DrawerHeaderActions>
           {/* 与右侧图钉同高（28px）的次按钮：进入多选态后文字换成「取消」（点它退出并清掉选择，Esc 同） */}
           <Button
-            variant="secondary"
+            variant="ghost"
             size="sm"
             data-studio-pick-mode
             onKeyDown={(e) => {
