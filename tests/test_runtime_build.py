@@ -1452,6 +1452,9 @@ def test_packaged_engine_sources_execute_without_checkout_fallback(
         ("missing-package", "__init__.py"),
         ("origin-polar", None),
         ("origin-dual-x", None),
+        ("origin-spatial", None),
+        ("origin-spatial-volume", None),
+        ("origin-surface", None),
     ],
 )
 def test_packaged_fixed_chart_renders_from_spec_sources(
@@ -1499,9 +1502,17 @@ def test_packaged_fixed_chart_renders_from_spec_sources(
         fixture = {
             "origin-polar": "pColormapLine",
             "origin-dual-x": "YSharedDoubleX",
+            "origin-spatial": "glStackedLineSymb",
+            "origin-spatial-volume": "glStackedLineSymb",
+            "origin-surface": "RaisedReliefMap",
         }[case]
         raw = (REPO / "tests/fixtures/origin/originlab" / (fixture + ".opju")).read_bytes()
         source, chart, patches, _ = originchart.import_page(raw, model["engine"])
+        if case == "origin-spatial-volume":
+            chart["model"]["axes"][0]["depth_projection"]["camera"]["clip_volume"] = [[0, 1]] * 3
+        if case.startswith("origin-spatial"):
+            view = {"elev": 8, "azim": 40, "roll": 15}
+            patches = [*patches, *(dict(gid="axes_0", prop=k, value=v) for k, v in view.items())]
         if case == "origin-dual-x":
             # A scripted caption loads the native text parser inside the external worker.
             chart["model"]["texts"][0]["text"] = r"X\-(2)"
@@ -1577,11 +1588,17 @@ def test_packaged_fixed_chart_renders_from_spec_sources(
         gids = {e["gid"] for e in reply["manifest"]["elements"]}
         if case == "origin-polar":
             assert {"axes_0.collections_0", "axes_0.yticks", "axes_1.colorbar"} <= gids
+        elif case == "origin-surface":
+            assert {"axes_0.images_0", "axes_1.colorbar"} <= gids
         elif case == "origin-dual-x":
             assert {"axes_0.lines_0", "axes_0.xticks", "axes_1.xticks", "fig.texts_0"} <= gids
             svg = ET.fromstring(base64.b64decode(reply["fragment_b64"]))
             spans = svg.findall(".//*[@id='fig.texts_0']//{*}tspan")
             assert [t.text for t in spans] == ["X", "3"]
+        elif case.startswith("origin-spatial"):
+            assert {"axes_0.lines_1", "axes_0.errorbar_0"} <= gids
+            owner = "axes_0.lines_1"
+            assert owner + ".symbols_1" in reply["svg_members"][owner]
     else:
         assert reply["manifest"]["render_frame"]["edit_basis"] == "source-viewport-pt"
 

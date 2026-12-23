@@ -286,6 +286,42 @@ def _row_rules(ax, label, edges, width):
     return outline
 
 
+def regular_xy_positions(xs, ys):
+    """Each axis has uniform spacing; unoccupied grid cells are permitted."""
+    if len(xs) != len(ys) or not xs:
+        return False
+    levels = [sorted(set(c)) for c in (xs, ys)]
+    return len(set(zip(xs, ys))) == len(xs) and all(
+        all(math.isclose(b - a, col[1] - col[0], rel_tol=1e-9) for a, b in zip(col, col[1:]))
+        for col in levels
+    )
+
+
+def xy_spacings(xs, ys):
+    def step(column):
+        levels = sorted(set(column))
+        return min((b - a for a, b in zip(levels, levels[1:])), default=math.inf)
+
+    return step(xs), step(ys)
+
+
+def footprint_pitch(steps, xlim, ylim, lengths):
+    """Square footprint in the normalized XY plane, expressed in X data units."""
+    dx, dy = (abs(b - a) for a, b in (xlim, ylim))
+    pitch = min(steps[0] * lengths[0] / dx, steps[1] * lengths[1] / dy)
+    return dx / lengths[0] * (pitch if math.isfinite(pitch) else 1)
+
+
+def indexed_plane_spacings(xs, depth_step):
+    """A repeated X collapses the square footprint even for nonadjacent worksheet rows."""
+    return minimum_row_step(sorted(xs)), depth_step
+
+
+def minimum_row_step(positions):
+    """Smallest step between successive source rows, including coincident positions."""
+    return min((abs(b - a) for a, b in zip(positions, positions[1:])), default=1.0)
+
+
 def mean_x_interval(xs):
     """Mean interval between sorted positions, including repeated samples."""
     if len(xs) < 2:
@@ -294,6 +330,11 @@ def mean_x_interval(xs):
     intervals = len(xs) - 1
     span = high - low
     return span / intervals if math.isfinite(span) else high / intervals - low / intervals
+
+
+def interval_digits(step):
+    """Decimal places shared by source and live component tick labels."""
+    return len(f"{step:.9f}".partition(".")[2].rstrip("0"))
 
 
 def format_row_number(value, spec):

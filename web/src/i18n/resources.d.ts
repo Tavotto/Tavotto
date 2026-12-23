@@ -8851,6 +8851,7 @@ export default interface Resources {
         "removeEntry": "移除条目",
         "title": "图例区域（重算后的条目跟随各自的系列）"
       },
+      "manualBinning": "柱高对应下方矩阵数值，修改单元格即可调整。",
       "matrixCells": "矩阵（{{rows}} 行 × {{cols}} 列）",
       "matrixColumn": "列",
       "matrixRow": "行",

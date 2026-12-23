@@ -280,7 +280,7 @@ describe('importAndPlace', () => {
       computed_frame: { version: 1, source: 'computed-svg', edit_basis: 'source-viewport-pt',
         source_viewport_pt: [100, 80], rect_pt: [-1, -2, 40 * 72 / 25.4, (withLook ? 36 : 30) * 72 / 25.4] },
       presentation: withLook ? { frame_mm: [40, 36], crop, rotation: 90, flip_v: true, opacity: 0.6, pad_mm: [2, 2, 2, 2] } : undefined,
-    } as unknown as NonNullable<ImportedAsset['imported_chart']>
+    } as NonNullable<ImportedAsset['imported_chart']>
     imports.importAsset.mockResolvedValueOnce(asset('again.svg', { kind: 'svg', imported_chart }))
     const state = useDocumentStore.getState
     const before = state().doc

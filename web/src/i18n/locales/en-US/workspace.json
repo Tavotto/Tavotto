@@ -2338,6 +2338,7 @@
     "notWrittenBack": "Margins apply to Tavotto exports only and are not written back to the script"
   },
   "chartBind": {
+    "manualBinning": "Bar heights follow the matrix below; edit a cell to change one.",
     "columnDifference": "{{result}} = {{left}} − {{right}}. Edit either input column to recalculate the difference.",
     "savedBoxStatistics": "Some groups keep their saved box statistics; editing data only moves the points.",
     "title": "Recompute this chart from data",
