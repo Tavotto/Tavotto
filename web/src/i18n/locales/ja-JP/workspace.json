@@ -941,7 +941,7 @@
     "textPlaceholder": "テキストを入力",
     "emptyFromData": "データから作図",
     "welcomeTitle_other": "このフォルダーには {{count}} 枚の図があります",
-    "welcomeNote_other": "キャンバスに追加すると、レイアウトと編集ができます。まだ生成されていない {{count}} 枚の図はバックグラウンドで描画されます。",
+    "welcomeNote_other": "まだ生成されていない {{count}} 枚の図はバックグラウンドで描画されます。",
     "welcomeAddAll": "すべてキャンバスに追加",
     "welcomeOpen": "開く",
     "welcomeChoose": "図を選択…",
