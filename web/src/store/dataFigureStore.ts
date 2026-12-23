@@ -1972,7 +1972,7 @@ export const useDataFigureStore = create<DataFigureStore>((set, get) => {
 })
 
 /**
- * 「点选误差线换类型」（`figureOriginStore`）要多开一个后端候选会话：当前草稿 1 个 + 留存最多 `KEEP_MAX` 个 + 它这个 = 7，
+ * 「点选误差线换类型」（`figureOriginStore`）与挑数据块的小图（`BlockPicker`）要多开一个后端候选会话：当前草稿 1 个 + 留存最多 `KEEP_MAX` 个 + 它这个 = 7，
  * 超过后端的 `MAX_SESSIONS`（6）就会悄悄删最老的——可能正是用户开着的草稿。所以先把留存的丢到只剩 `KEEP_MAX - 1` 个（最旧的先丢、同时放弃它的后端会话；
  * 留存本来就只是「切回来不用重读」的缓存，丢了之后切回去静默重出）。当前草稿的状态一个字不动。
  */

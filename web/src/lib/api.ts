@@ -8319,6 +8319,12 @@ export const aiDataFigurePropose = (body: AiDataProposeBody, pj?: string | null,
 /** 缩略图是 `<img>` 要直接请求的地址：`<img>` 发不了项目请求头，项目标识走查询串（`apiUrlFor`），钉在发起那一刻 */
 export const aiDataThumbnailUrl = (thumbnailUrl: string, pj: string | null) => apiUrlFor(thumbnailUrl, pj)
 
+/** 把缩略图的字节整个取回来（`src` = `aiDataThumbnailUrl` 的结果）：之后会话放掉了图还在。画不出（422）/ 取不到 = null */
+export async function aiDataThumbnailBlob(src: string, signal?: AbortSignal): Promise<Blob | null> {
+  const res = await fetch(src, signal ? { signal } : {})
+  return res.ok ? res.blob() : null
+}
+
 /** 缩略图画好之后才有的事实：`glyphs_missing` = 图上还有字形画不出的文字（会显示成方框）。只读已登记的候选，不触发渲染 */
 export const aiDataThumbnailFacts = (thumbnailUrl: string, pj?: string | null) =>
   jsonFetch<{ glyphs_missing: boolean }>(`${thumbnailUrl}/facts`, undefined, pj)

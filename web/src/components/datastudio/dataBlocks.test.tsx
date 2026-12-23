@@ -6,7 +6,8 @@ import { act } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { TooltipProvider } from '@/components/ui/Tooltip'
-import { aiDataFigureDiscard, aiDataFigurePropose, aiDataOverview, type AiDataFileEntry } from '@/lib/api'
+import { aiDataFigureDiscard, aiDataFigurePropose, aiDataOverview, aiDataThumbnailBlob, type AiDataFileEntry } from '@/lib/api'
+import { makeOrigin, readPanelOrigin, toPanelOrigin } from '@/lib/dataFigureOrigin'
 import { fileRows, sameTable, sheetRefOf, tableKey } from '@/lib/dataFigure'
 import { setCurrentProjectId } from '@/lib/session'
 import { useDataFigureStore } from '@/store/dataFigureStore'
@@ -27,11 +28,17 @@ vi.mock('@/lib/api', async (importOriginal) => ({
   aiDataFigurePropose: vi.fn(),
   aiDataOverview: vi.fn(),
   aiDataFigureDiscard: vi.fn(async () => ({ ok: true })),
+  aiDataThumbnailBlob: vi.fn(async () => new Blob(['png'])),
 }))
 vi.mock('@/store/liveSync', () => ({ refreshProjectNow: vi.fn(async () => {}) }))
 const propose = vi.mocked(aiDataFigurePropose)
 const overview = vi.mocked(aiDataOverview)
 const discard = vi.mocked(aiDataFigureDiscard)
+const thumbBlob = vi.mocked(aiDataThumbnailBlob)
+let urlSeq = 0
+const revoked: string[] = []
+URL.createObjectURL = () => `blob:${++urlSeq}`
+URL.revokeObjectURL = (u) => void revoked.push(u)
 
 const SHEET = { path: 'fig6.xlsx', sheet: 'S' }
 const BLOCKS = [
@@ -47,7 +54,10 @@ const flush = () => act(async () => { for (let i = 0; i < 5; i++) await new Prom
 beforeEach(async () => {
   propose.mockReset()
   overview.mockReset()
-  discard.mockClear()
+  discard.mockReset()
+  discard.mockResolvedValue({ ok: true })
+  thumbBlob.mockReset()
+  thumbBlob.mockResolvedValue(new Blob(['png']))
   setCurrentProjectId('pa')
   useDataFigureStore.getState().clear()
   propose.mockImplementation(async (b) => ({ kind: 'candidates', session: `S-${b.region}-${b.understand === false ? 'thumb' : 'real'}`, items: [{ id: 'c0', title_code: 'scatter_fit', why_code: 'scatter_fit', recommended: true, unplotted: { count: 0, code: null }, thumbnail_url: `/t/${b.region}`, thumbnail_status: 'pending' }], defaults: [], dropped: [] }) as never)
@@ -95,6 +105,36 @@ describe('几块数据让用户挑', () => {
     expect(qa('[data-data-role="block"]')).toHaveLength(1)
   })
 
+  it('块比后端名额多：同一时刻只占一个会话，小图取回来才放掉', async () => {
+    await act(async () => useDataFigureStore.getState().closeDraft())
+    const many = Array.from({ length: 9 }, (_, i) => ({ region: `A${i}:B9`, title: null, rows: 8, columns: ['x'], width: 1 }))
+    overview.mockResolvedValue({ status: 'unreadable', code: 'data_header_invalid', path: 'fig6.xlsx', sheet: 'S', fields: [], preview_rows: [], raw_lines: [], blocks: many } as never)
+    const live = new Set<string>()
+    let peak = 0
+    const base = propose.getMockImplementation()!
+    propose.mockImplementation(async (b, ...rest) => {
+      const res = (await base(b, ...rest)) as { session: string }
+      live.add(res.session)
+      peak = Math.max(peak, live.size)
+      return res as never
+    })
+    discard.mockImplementation(async (s) => {
+      live.delete(s)
+      return { ok: true }
+    })
+    thumbBlob.mockImplementation(async (src) => {
+      expect([...live].some((s) => src.includes(s.slice(2, s.lastIndexOf('-'))))).toBe(true)
+      return new Blob(['png'])
+    })
+    useDataFigureStore.setState({ overviews: {} })
+    await act(async () => useDataFigureStore.getState().select(SHEET))
+    await flush()
+    await flush()
+    expect(qa('[data-block] img')).toHaveLength(9)
+    expect(peak).toBe(1)
+    expect(live.size).toBe(0)
+  })
+
   it('两块是两份各自留存的草稿；没有块的表键不变', () => {
     expect(tableKey(SHEET)).toBe('["fig6.xlsx","S"]')
     expect(tableKey({ ...SHEET, region: 'A1:A9' })).not.toBe(tableKey({ ...SHEET, region: 'D1:E9' }))
@@ -107,5 +147,29 @@ describe('几块数据让用户挑', () => {
     await flush()
     expect(qa('[data-block]')).toHaveLength(2)
     expect(qa('[data-block] img')).toHaveLength(1)
+  })
+})
+
+describe('图的来历带着数据块', () => {
+  const origin = (region?: string) =>
+    makeOrigin({
+      script: 'tavotto_figures/a.py',
+      item: { id: 'c0', title_code: 'bar_error', error: 'sd', error_source: 'computed' } as never,
+      file: { ...SHEET, ...(region ? { region } : {}) },
+      grouped: false,
+      headerRow: null,
+      answers: {},
+      spec: null,
+      fontRange: null,
+      dataSha256: 'a'.repeat(64),
+      pj: 'pa',
+    })!
+
+  it('登记 → 落盘 → 读回，`region` 一直在；整张表没有这个键', () => {
+    const stored = toPanelOrigin(origin('D1:E9'), 'fp')!
+    expect(stored.file).toEqual({ ...SHEET, region: 'D1:E9' })
+    expect(readPanelOrigin({ dataOrigin: JSON.parse(JSON.stringify(stored)) })!.file).toEqual({ ...SHEET, region: 'D1:E9' })
+    expect(toPanelOrigin(origin(), 'fp')!.file).toEqual(SHEET)
+    expect(readPanelOrigin({ dataOrigin: { ...stored, file: { ...SHEET, region: 1 as never } } })).toBeNull()
   })
 })
