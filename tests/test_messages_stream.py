@@ -119,3 +119,13 @@ def test_only_long_questions_to_known_endpoints_are_streamed():
     for other in ({**conn, "long": False}, {**conn, "base_url": "https://api.anthropic.com"}):
         assert not isinstance(fixsession._wire_for("anthropic", other), ms.AnthropicStreamWire)
     assert not ai_catalog.needs_stream(GO, "openai-chat")
+
+
+def test_a_chunked_stream_cut_short_is_an_unfinished_answer():
+    class Cut(Slow):
+        def read1(self, _n=-1):
+            return self.read(7) or int(b"", 16)
+
+    with pytest.raises(RunnerFailure) as exc:
+        ms.fold_messages(Cut(_sse(EVENTS[:-1]).getvalue()))
+    assert exc.value.detail == "stream_incomplete"

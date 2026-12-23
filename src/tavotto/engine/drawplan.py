@@ -397,7 +397,7 @@ def check_plan(raw: object, page: dict | None) -> dict:
 
 def _steps_around(plan: dict) -> None:
     """两块中间隔着第三块：宽箭头会落在第三块上，像是它的步骤。改成从这块的东西直接连到那块的东西，由连线绕开。"""
-    boxes = {b["name"]: b["box"] for b in plan["blocks"]}
+    boxes = _step_boxes(plan)
     for i, ln in enumerate(plan["links"]):
         if not ln["blocks"]:
             continue
@@ -594,6 +594,7 @@ def _rooted(parts: list[dict], renamed: dict[str, str]) -> None:
 def arranged(plan: dict) -> dict:
     """照 `layout` 把部件的框算准；里面的字跟着走；挤出图框的整体挪回来、放不下再等比缩小。"""
     before = {p["name"]: p["box"] for p in plan["parts"]}
+    plan = {**plan, "layout": drawlayout.as_placed(plan["layout"], before)}
     after, unmet = drawlayout.solve(before, plan["layout"])
     if after != before:
         span = _union(list(after.values()))
@@ -2080,6 +2081,15 @@ def _on(name: str, point: str) -> dict:
     return {"anchor": {"item": {"name": name, "point": point}}}
 
 
+def _step_boxes(plan: dict) -> dict[str, list[float]]:
+    """步骤箭头看的范围：左右照块的框，上下照块里真正有东西的那一段（不然箭头飘在标题下面的空白里）。"""
+    out = {}
+    for b in plan["blocks"]:
+        inner = _union([p["box"] for p in parts_of(plan, b["name"])])
+        out[b["name"]] = [b["box"][0], inner[1], b["box"][2], inner[3]]
+    return out
+
+
 def _block_arrow(a: list[float], b: list[float]) -> tuple[list[float], list[float]]:
     """一步到下一步的箭头：在两块之间的空当里，长 6–14 mm，对着两块中线。"""
     (ax, ay), (bx, by) = _centre(a), _centre(b)
@@ -2469,7 +2479,7 @@ def build(
     for p in (by_name[n] for n in order):
         items += [_place(it, origin) for it in drawn.get(p["name"]) or _stand_in(p)]
     boxes = {p["name"]: p["box"] for p in plan["parts"]}
-    blocks = {b["name"]: b["box"] for b in plan["blocks"]}
+    blocks = _step_boxes(plan)
     items += row[0]
     texts: list[dict] = row[1]
     titles = [_heading_box(plan, b) for b in plan["blocks"] if "heading" in b]

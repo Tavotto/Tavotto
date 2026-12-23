@@ -102,7 +102,14 @@ def fold_messages(resp: Any) -> bytes:
     """事件流 → 与非流式同形的 JSON 字节；`message_stop` 之后不再读。"""
     frames, message = _Frames(), _Message()
     # `read1`：有多少给多少，不等凑满
-    read = getattr(resp, "read1", None) or resp.read
+    pull = getattr(resp, "read1", None) or resp.read
+
+    def read(n: int) -> bytes:
+        try:
+            return pull(n)
+        except ValueError:  # 分块传输断在半路：标准库把空的分块长度当数字解析，抛的是 ValueError
+            raise RunnerFailure("network", "stream_incomplete", retryable=True) from None
+
     first = b""
     while len(first.lstrip()) < 1:
         chunk = read(64 * 1024)

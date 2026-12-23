@@ -1513,3 +1513,20 @@ def test_words_on_an_arc_sit_at_its_top_not_in_the_middle_below():
         y = (min(ys) + max(ys)) / 2 + spot["offset_mm"][1]
         far = min(ys) if min(ys) < 54 else max(ys)
         assert abs(abs(y - far) - 1.0) < 0.2 and spot["attach"] == ("s" if far < 55 else "n")
+
+
+def test_layers_are_not_turned_upside_down_by_how_a_side_is_worded():
+    boxes = {
+        "上": [0, 10, 50, 7],
+        "线": [0, 20, 50, 2],
+        "中": [0, 22, 50, 18],
+        "底": [0, 40, 50, 7],
+    }
+    rules = [
+        {"rule": "touch", "parts": ["线", "中"], "side": "n", "gap_mm": 0},  # 想说：线在中的上面
+        {"rule": "touch", "parts": ["中", "底"], "side": "s", "gap_mm": 0},
+    ]
+    now, unmet = dp.drawlayout.solve(boxes, dp.drawlayout.as_placed(rules, boxes))
+    assert unmet == [] and sorted(now, key=lambda n: now[n][1]) == ["上", "线", "中", "底"]
+    mixed = [{"rule": "touch", "parts": ["上", "底", "中"], "side": "s", "gap_mm": 0}]
+    assert dp.drawlayout.as_placed(mixed, boxes) == []

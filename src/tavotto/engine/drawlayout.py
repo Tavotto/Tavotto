@@ -110,6 +110,31 @@ def _off(rule: dict, boxes: dict[str, list[float]]) -> float:
     return max(abs(a - b) for n, w in want.items() for a, b in zip(w, boxes[n]))
 
 
+_BACK = {"n": "s", "s": "n", "e": "w", "w": "e"}
+
+
+def as_placed(rules: list[dict], boxes: dict[str, list[float]]) -> list[dict]:
+    """「甲、乙相接，side: n」有人当成「乙在甲上面」，有人当成「甲在乙上面」。框是一个个算好写下来的，比这个字可靠：
+    框里明摆着在另一侧的，照框的来——不然上下层会整个颠倒，图就讲错了。各对说法不一的那条不要。"""
+    out = []
+    for rule in rules:
+        if rule["rule"] != "touch":
+            out.append(rule)
+            continue
+        k, sign = (0 if rule["side"] in "ew" else 1), (1 if rule["side"] in "es" else -1)
+        said = []
+        for a, b in zip(rule["parts"], rule["parts"][1:]):
+            p, q = boxes[a], boxes[b]
+            # 乙相对甲往说的那一侧偏了多少；偏得不明显（不到较小那个的四分之一）的不算数
+            off = sign * (q[k] + q[k + 2] / 2 - p[k] - p[k + 2] / 2)
+            said.append(0 if abs(off) < min(p[k + 2], q[k + 2]) / 4 else 1 if off > 0 else -1)
+        if -1 not in said:
+            out.append(rule)
+        elif 1 not in said:
+            out.append({**rule, "side": _BACK[rule["side"]]})
+    return out
+
+
 def solve(
     boxes: dict[str, list[float]], rules: list[dict]
 ) -> tuple[dict[str, list[float]], list[dict]]:
