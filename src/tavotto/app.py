@@ -88,6 +88,7 @@ from .engine import (
     ai_oauth as engine_ai_oauth,
     ai_providers as engine_ai_providers,
     ai_tasks as engine_ai_tasks,
+    answerblocks as engine_answerblocks,
     answerfacts as engine_answerfacts,
     artifactcontext as engine_artifactcontext,
     artifactinspect as engine_artifactinspect,
@@ -18279,6 +18280,17 @@ def _review_figure_stem(rel_id: str) -> str | None:
         return None
 
 
+def _tune_values_ok(values: object) -> bool:
+    return (
+        isinstance(values, list)
+        and 0 < len(values) <= engine_answerblocks.MAX_TUNE
+        and all(
+            isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v)
+            for v in values
+        )
+    )
+
+
 def _change_plan_comments(body: dict, rel_id: str) -> list[dict] | None:
     """请求里的意见 → 清洗过的未处理意见列表；形状不对 None。`comments`（客户端给）与 `share_id`（后端按本机分享记录取最新版本）二选一。
     `share_id` 的记录必须就是**这个项目里这张图**的分享（别的图 / 别的项目 / 排版的意见不发给模型）。"""
@@ -18377,15 +18389,21 @@ def api_change_plans_create():
             or "add_todo" in body
             or "intent" in body
             or not isinstance(ref, dict)
-            or set(ref) != {"plan_id", "index"}
+            or set(ref) not in ({"plan_id", "index"}, {"plan_id", "values"})
             or not isinstance(ref["plan_id"], str)
             or engine_changeplan.PLAN_ID.match(ref["plan_id"]) is None
+            # `{plan_id, values}`：可调数值点「确定」，只带调好的数，目标元素取存档
+            or ("values" in ref and not _tune_values_ok(ref["values"]))
         ):
             return _change_plan_error("invalid_change_plan")
         ref_plan = engine_changeplan.load(current_ctx().id, ref["plan_id"])
         # 只认同一张图上的回答：gid 在别的图上可能同名，不能拿去改这张
         if ref_plan is not None and (ref_plan.get("base") or {}).get("target") == rel_id:
-            preset = engine_changeplan.option_preset(ref_plan, ref["index"])
+            preset = (
+                engine_changeplan.tune_preset(ref_plan, ref["values"])
+                if "values" in ref
+                else engine_changeplan.option_preset(ref_plan, ref["index"])
+            )
     if source == "assistant" and not script_mode:
         # 出版规范 + 预检结论（只给助手来源的图内方案；形状不对 / 超限 = 400）
         try:
