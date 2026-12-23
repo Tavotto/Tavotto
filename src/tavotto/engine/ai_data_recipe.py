@@ -5537,7 +5537,16 @@ def convention_of(recipe: FigureRecipe, values: adf.DataSummary | None) -> str |
         )
     if recipe.family == "relationship" and recipe.color is None and recipe.x is not None:
         points_only = [layer.mark for layer in recipe.layers] == ["points"]
-        return "phasor" if points_only and conventions.phasor(recipe.x, recipe.y[0]) else None
+        if not (points_only and conventions.phasor(recipe.x, recipe.y[0])):
+            return None
+        # 取值要在 0–1 里（右栏点出来的同名列也一样）：出了这个范围，半圆和它的坐标范围都说不通
+        if values is not None and values.large is None:
+            v = _Values(values)
+            if any(
+                a is not None and not 0 <= a <= 1 for c in (recipe.x, *recipe.y) for a in v.nums(c)
+            ):
+                return None
+        return "phasor"
     if values is None or recipe.family != "trend" or recipe.stack or recipe.x is None:
         return None
     x, ys = recipe.x, recipe.y
@@ -5581,6 +5590,12 @@ def default_candidates(
     cells: dict[str, CellRule] | None = None,
 ) -> Candidates | NeedsChoice | MixedCells:
     """见 `_default_candidates_core`；数值矩阵（`heatmap_columns`）在常规备选之后多给一张热图（`_with_heatmap`）。"""
+    # 用户在右栏点了「数据排布」且形状成立（不成立当没点，与 `_default_candidates_core` 一致）：按名字 / 形状换首选图的几条都让路
+    asked = (picks or {}).get("wide")
+    laid_out = values is not None and (
+        (asked == "groups" and wide_groups(values) is not None)
+        or (asked == "xy_pairs" and xy_pairs(values) is not None)
+    )
     by_name = (
         not cells
         and not any(
@@ -5603,7 +5618,7 @@ def default_candidates(
         cells=cells,
     )
     if isinstance(out, Candidates) and out.items:
-        if not cells:
+        if not cells and not laid_out:
             out = _with_forest(profile, out, confirmed, values, dict(picks or {}))
             out = _with_agreement(profile, out, confirmed, values, dict(picks or {}))
             out = _with_grouped_error(profile, out, confirmed, values, dict(picks or {}))
@@ -5611,8 +5626,8 @@ def default_candidates(
             out = _with_phasor(profile, out, confirmed, values, dict(picks or {}))
             out = _with_subjects(profile, out, confirmed, values, dict(picks or {}))
             out = _with_total_error(profile, out, confirmed, values, dict(picks or {}))
-            if (picks or {}).get("wide") == "groups":
-                out = _with_two_factors(profile, out, confirmed, values)
+        if not cells and (picks or {}).get("wide") == "groups":
+            out = _with_two_factors(profile, out, confirmed, values)
         out = _with_conventions(out, values)
     if isinstance(out, Candidates) and out.items and not cells:
         return _with_heatmap(profile, out, confirmed, hint, values, dict(picks or {}))

@@ -3749,6 +3749,10 @@ def _render_relationship(entry, recipe, data_rel, stem, style) -> str:
     ]
     if any(layer.mark == "identity_line" for layer in recipe.layers):
         L.append("    lims = identity_limits(d)")
+    if recipe.convention == "phasor":  # 半圆最高到 0.5；观测点更高时纵轴跟着数据走，一个点也不裁掉
+        L.append(
+            "    top = max([0.6] + [v for p in panels for g in groups for v in relationship_pairs(d, p, g)[1]]) + 0.02"
+        )
     L += _rc_lines(style, True)
     L += [
         f"    fig, axes = plt.subplots(1, len(panels), sharex=True, sharey=True, figsize={_figsize(style, 'len(panels)')}, squeeze=False)",
@@ -3791,7 +3795,7 @@ def _render_relationship(entry, recipe, data_rel, stem, style) -> str:
             "        arc = [i * math.pi / 180 for i in range(181)]",
             "        ax.plot([0.5 + 0.5 * math.cos(a) for a in arc], [0.5 * math.sin(a) for a in arc],",
             f"                color='0.5', linewidth={lw[0]!r}, zorder=0, label='_semicircle')",
-            "        ax.set(xlim=(-0.02, 1.02), ylim=(0, 0.62), aspect='equal')",
+            "        ax.set(xlim=(-0.02, 1.02), ylim=(0, top), aspect='equal')",
         ]
     if recipe.ref_lines:
         L += [
