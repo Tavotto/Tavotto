@@ -2821,7 +2821,7 @@ def apply_ops(
             if k:
                 tag(k - 1)
                 # 改大小会连位置一起改：同一批里目标的移动要先 / 后各自跟完，否则标签被当成「自己放好了」而漏跟
-                if _resizes(whole) != _resizes(ops[k - 1]):
+                if _resizes(whole) or _resizes(ops[k - 1]):
                     settle()
             if not (isinstance(whole, dict) and whole.get("op") in _MANY_OPS and "ids" in whole):
                 yield k, whole

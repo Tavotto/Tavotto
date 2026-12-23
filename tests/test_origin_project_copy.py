@@ -543,6 +543,64 @@ def test_archived_worksheet_titles_keep_native_links_after_a_style_edit(
     assert _values(_element(actual, gid))["color"].lower() == "#286899"
 
 
+def test_save_shared_native_column_only_when_every_displayed_page_agrees(project, monkeypatch):
+    client, root = project
+    raw = (FIXTURES / "HeatmapGroup_Preview.opju").read_bytes()
+    a, b, unrelated = [
+        _page(client, raw, "Heat.opju", name) for name in ("Graph4", "Graph2", "Graph6")
+    ]
+    a = _grid_value(client, a, 1050)
+    unrelated = _display(client, unrelated)
+    directory = root / "tavottofile/export"
+
+    # A conflicting write fails on its record. A stale, unedited view supplies no
+    # record to conflict with: only replaying the merged project can catch it.
+    for other, reason in [
+        (_grid_value(client, b, 1001), "origin_copy_shared_conflict"),
+        (_display(client, b), "origin_copy_unavailable"),
+    ]:
+        failure = client.post("/api/assets/origin-copy", json={"pages": [a, other]})
+        assert failure.status_code == 409, failure.get_json()
+        error = failure.get_json()
+        assert error["code"] == "origin_copy_page_failed"
+        assert error["params"]["page"] == "Graph2"
+        assert error["params"]["reason"] == reason
+        if reason == "origin_copy_unavailable":
+            assert "Source data differs after replay" in error["params"]["cause"]["detail"]
+        assert not list(directory.glob("*.opju"))
+
+    b = _grid_value(client, b, 1050)
+    # Share the archive index only within this save. Every displayed panel,
+    # including both snapshots of Graph2, must re-read the final copy.
+    scans = []
+    read = originchart._project_pages
+
+    def observe(data):
+        scans.append(sha256(data).digest())
+        return read(data)
+
+    panels = [unrelated, a, b, b]
+    with monkeypatch.context() as mp:
+        mp.setattr(originchart, "_project_pages", observe)
+        result = client.post("/api/assets/origin-copy", json={"pages": panels})
+    assert result.status_code == 201, result.get_json()
+    receipt = result.get_json()
+    assert receipt["preview"] == "unchanged"
+    assert receipt["pages"] == ["Graph6", "Graph4", "Graph2"]
+    assert receipt["sibling_previews"] == dict.fromkeys(
+        ["Graph1", "Graph2", "Graph3", "Graph4", "Graph5"], "updated"
+    )
+    (saved,) = directory.glob("*.opju")
+    assert saved.name == receipt["file"] == "Heat-edited.opju"
+    assert scans.count(sha256(raw).digest()) == 1
+    assert scans[-len(panels) :] == [sha256(saved.read_bytes()).digest()] * len(panels)
+    for graph, expected in (("Graph2", 1050), ("Graph4", 1050), ("Graph6", 990)):
+        cold = _page(client, saved.read_bytes(), saved.name, graph)
+        assert cold["chart"]["model"]["dataset"]["grids"]["grid1"]["values"][1][2] == expected
+    (archive,) = root.rglob(sha256(raw).hexdigest() + ".opju")
+    assert archive.read_bytes() == raw
+
+
 def test_independent_y_scales_preview_and_reopen_both_minor_intervals(project):
     client, root = project
     raw = (FIXTURES / "BeAf2Ys.opju").read_bytes()

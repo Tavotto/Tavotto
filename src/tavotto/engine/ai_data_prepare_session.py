@@ -493,11 +493,13 @@ def _agent_via(job: PrepareJob, redactor: Redactor, limits, drive):
 
     def run(cand, hooks, instruction, cancel):
         done: dict = {}
+        last_said = [""]  # 最后一次工具调用之后说的话
 
         def emit(event: dict) -> None:
             try:
                 kind = event.get("type")
                 if kind == "tool":
+                    last_said[0] = ""
                     code = PHASE_OF.get(str(event.get("name")))
                     job.phase = code or job.phase
                     if code in STEP_CODES:
@@ -515,6 +517,7 @@ def _agent_via(job: PrepareJob, redactor: Redactor, limits, drive):
                     # AI 说的话：过一遍这次连接的密钥过滤器再留（与子进程执行器的发射器同一条规矩），只进内存里的对话记录
                     text = redactor.redact(str(event.get("text") or "")).strip()[:AI_TEXT_MAX]
                     if text:
+                        last_said[0] = text
                         _log(job, {"kind": "ai", "round": job.round, "text": text, "role": "note"})
                 elif kind == "usage":
                     job.live_turns = max(job.live_turns, int(event.get("turn") or 0))
@@ -547,6 +550,9 @@ def _agent_via(job: PrepareJob, redactor: Redactor, limits, drive):
             job.round_done = dict(done)
             asked = hooks.extras.get("asked")
             job.round_asked = asked if isinstance(asked, str) else ""
+            if not job.round_asked and done.get("ok") and cand.checked is None:
+                # 没调 `ask_user`、把问题写在了结束语里：用户看到的是同一句话，按同一件事处理
+                job.round_asked = last_said[0] if _is_question(last_said[0]) else ""
             opts = hooks.extras.get("asked_options")
             job.round_options = (
                 [redactor.redact(o) for o in opts if isinstance(o, str)]
@@ -563,6 +569,11 @@ def _agent_via(job: PrepareJob, redactor: Redactor, limits, drive):
         return done or {"type": "done", "ok": False, "reason": "internal"}
 
     return run
+
+
+def _is_question(text: str) -> bool:
+    """结束语里有没有在问用户：只认问号（半角 / 全角），不猜语气。"""
+    return "?" in text or "？" in text
 
 
 def _reason_of(out: dict) -> str:
@@ -912,7 +923,7 @@ class PrepareSessions:
                 if cand is not None:
                     drop.append(cand)
                 # 这一轮没有交出通过检查的表，但 AI 经 `ask_user` 问了一句：不是失败，是在等用户回复。
-                # 只说了一段话就停下（没调 `ask_user`）仍按没做成算（`check_not_passed`）：那段话在对话记录里，用户可以接着说
+                # 没调 `ask_user`、但结束语里带着问句 = 同样在等回复（`_agent_via`）；只陈述、没问什么就停下仍是没做成（`check_not_passed`）
                 asking = reason == "check_not_passed" and bool(asked_text)
                 if asking:
                     self._mark_last_ai(job, "question", asked_options, asked_fields)
