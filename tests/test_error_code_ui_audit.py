@@ -157,7 +157,7 @@ INTERNAL: dict[str, tuple[str, list[str]]] = {
     "engine/vectoredit.py": ("矢量编辑 Agent 工具的 errors 列表：回给模型", ["checks_failed"]),
     "engine/vectorplan.py": (
         "矢量方案的拒绝原因：修改方案卡自己有文案（`ai:changePlan.*`，changePlanModel 路由）",
-        ["too_many_steps"],
+        ["selection_too_large", "too_many_steps"],
     ),
     "engine/mechanism.py": (
         "已撤掉的图元清单：只回给还在用旧插件的宿主（catalog_view），不上界面",

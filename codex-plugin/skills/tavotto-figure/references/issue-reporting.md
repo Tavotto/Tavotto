@@ -16,3 +16,6 @@
 <https://github.com/Tavotto/Tavotto/issues>（有 `gh` 就
 `gh issue create --repo Tavotto/Tavotto`，没有就把草稿给用户让他自己贴）。
 用户不允许就把草稿留在对话里，到此为止——**绝不擅自外发**。
+
+要附日志时用 `tavotto_health`：`diagnostics="summary"` 回一段已脱敏、可直接贴的文字，`diagnostics="bundle"`
+把诊断包存到本机并回路径（都不发送）。

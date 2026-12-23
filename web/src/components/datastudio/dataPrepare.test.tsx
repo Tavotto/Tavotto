@@ -391,12 +391,13 @@ describe('B 档那一行', () => {
 })
 
 describe('两句隐私说明（逐字）', () => {
-  it('B：收在「发送给 AI 的内容」小入口里；这台机器上第一次看到时自动展开（之后默认折叠见 prepareNotice.test.tsx）；一个字不差', async () => {
+  it('B：收在「发送给 AI 的内容」小入口里，默认收起、点了才展开；一个字不差', async () => {
     seed()
     await mount()
     const entry = q('[data-prepare-privacy-entry]')!
     expect(entry.textContent).toBe('发送给 AI 的内容')
-    expect(entry.getAttribute('aria-expanded')).toBe('true')
+    expect(entry.getAttribute('aria-expanded')).toBe('false')
+    await act(async () => { entry.click() })
     expect(q('[data-prepare-privacy-text]')!.textContent).toBe(PRIVACY_SEND)
   })
   const choiceMenu = async () => {

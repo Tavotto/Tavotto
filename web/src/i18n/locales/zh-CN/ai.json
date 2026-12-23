@@ -105,11 +105,17 @@
     "snapshotAvailableShort": "可撤销",
     "snapshotClearedShort": "已清理",
     "state": {
+      "layoutRunSettingsChanged": "修改了排版和运行参数",
+      "runSettingsChangedExported": "修改了运行参数，导出了文件",
       "changed": "有改动",
       "unchanged": "没有改动",
       "layoutChanged": "修改了排版",
       "runSettingsChanged": "修改了运行参数",
-      "exported": "导出了文件"
+      "exported": "导出了文件",
+      "reviewShared": "生成了审阅链接",
+      "reviewUpdated": "更新了审阅链接",
+      "replySent": "发送了回复",
+      "envSet": "设置了环境变量"
     },
     "title": "任务历史",
     "unpin": "取消固定",
@@ -258,6 +264,7 @@
     "kindSubscription": "订阅"
   },
   "process": {
+    "notCompleted": "未完成",
     "thought": "已思考 {{duration}}",
     "thoughtNoTime": "已思考"
   },
@@ -267,6 +274,8 @@
     "figure": "整张图"
   },
   "session": {
+    "doneLayoutRunSettings": "已完成，修改了排版和运行参数",
+    "doneRunSettingsExported": "已完成，修改了运行参数，导出了文件",
     "doneChanged": "改动已写入脚本",
     "doneNoChange": "已完成，脚本没有变化",
     "doneLayout": "已完成，修改了排版",
@@ -295,7 +304,22 @@
       "edit": "改脚本",
       "verify": "出图核对"
     },
-    "round": "第 {{n}} 轮"
+    "round": "第 {{n}} 轮",
+    "actionSep": "，",
+    "doneWith": "已完成，{{items}}",
+    "andDid": "{{head}}，{{items}}",
+    "did": {
+      "reviewShared": "生成了审阅链接",
+      "reviewUpdated": "更新了审阅链接",
+      "replySent": "发送了回复",
+      "envSet": "设置了环境变量"
+    },
+    "sentButFailed": {
+      "replySent": "回复已经发出，但任务没有全部完成。无需重复发送。",
+      "reviewShared": "审阅链接已经生成，但任务没有全部完成。无需重复生成。",
+      "reviewUpdated": "审阅链接已经更新，但任务没有全部完成。无需重复更新。",
+      "envSet": "环境变量已经设置，但任务没有全部完成。无需重复设置。"
+    }
   },
   "status": {
     "aiAlreadyRan": "这条指令已经执行过（任务记录已被删除），不会再次发送。",
@@ -1151,6 +1175,13 @@
   },
   "changePlan": {
     "answer": {
+      "changed": {
+        "again": "重新回答",
+        "figure": "图已修改，本回答基于修改前的图。",
+        "figureData": "图已修改：下方数据已更新，结论仍基于修改前的图。",
+        "standard": "出版规范已更换，本回答基于原规范。",
+        "standardData": "出版规范已更换：下方数据已更新，结论仍基于原规范。"
+      },
       "recommended": "推荐",
       "confirm": "确定",
       "usePalette": "把配色换成 {{name}}（{{colors}}）",
@@ -1204,6 +1235,7 @@
       "on": "开",
       "off": "关",
       "lineOf": "{{subject}}：{{label}}",
+      "subjectMany": "{{first}}等 {{count}} 个对象",
       "blocked": "依赖前一步，已一起取消",
       "group": "编组",
       "ungroup": "取消编组",
@@ -1487,7 +1519,8 @@
         "bad_point": "标注的方位写得不对，这次没动",
         "not_editable": "该机理图绘制后不便编辑（被拆散或命名不规范），本次未作改动。",
         "kernel_unavailable": "这台电脑上缺一个组件，这类改动做不了，这次没动",
-        "too_many_steps": "一次最多改 {{max}} 步，其余 {{count}} 步这次没动"
+        "too_many_steps": "一次最多改 {{max}} 步，其余 {{count}} 步这次没动",
+        "selection_too_large": "其余 {{count}} 个对象暂未修改，可分批选中"
       }
     },
     "draft": {
@@ -1527,5 +1560,77 @@
       },
       "many": "这 {{count}} 处"
     }
+  },
+  "toolName": {
+    "read_file": "读取文件",
+    "list_dir": "查看文件夹",
+    "read_image": "查看图片",
+    "create_file": "新建脚本",
+    "write_file": "写入脚本",
+    "append_file": "续写脚本",
+    "edit_file": "修改脚本",
+    "check": "检查改动结果",
+    "run_python": "运行代码",
+    "inspect_data": "查看数据结构",
+    "sample_file": "抽看数据内容",
+    "look_table": "查看表格",
+    "propose_figures": "提出出图方案",
+    "ask_user": "提出问题",
+    "finish": "完成任务",
+    "list_journals": "查看期刊列表",
+    "get_journal_facts": "查期刊要求",
+    "layout_scene": "读取排版",
+    "layout_story": "读取版面概况",
+    "layout_render": "查看版面画面",
+    "layout_preflight": "检查排版",
+    "layout_export": "导出排版",
+    "layout_edit_reference": "查阅排版写法",
+    "mechanism_catalog": "查看机理图素材",
+    "layout_edit_plan": "拟定排版改动",
+    "layout_edit_apply": "应用排版改动",
+    "layout_annotate_plan": "拟定标注",
+    "layout_annotate_apply": "添加标注",
+    "layout_annotate_undo": "撤销标注",
+    "layout_arrange_plan": "拟定排列",
+    "layout_arrange_apply": "应用排列",
+    "reference_attach": "载入参考图",
+    "reference_outline": "梳理参考图结构",
+    "reference_finish": "核对复现结果",
+    "suggest_plan": "列出改进建议",
+    "suggest_status": "查看建议处理情况",
+    "run_settings_plan": "拟定运行参数",
+    "run_settings_apply": "应用运行参数",
+    "run_settings_undo": "撤销运行参数",
+    "share_review": "生成审阅链接",
+    "review_feedback": "读取审阅意见",
+    "reply_review": "回复审阅意见",
+    "resolve_review": "标记意见已处理",
+    "report_journal_issue": "打开期刊反馈窗口"
+  },
+  "confirm": {
+    "canvasChanged": "确认之前画布有改动，所以没有上传。如仍需要，请重新告诉助手。",
+    "previewFailed": "没能生成要上传的画面，所以没有上传。请重新告诉助手，再试一次。",
+    "openCanvas": "这张图不在当前画布上。请先打开它所在的画布，再确认。",
+    "shareTitle": "为这张图生成审阅链接？",
+    "updateTitle": "用当前画面更新审阅链接「{{title}}」？",
+    "titleNote": "标题：{{title}}",
+    "uploadNote": "只上传画面，脚本和数据不出本机。拿到链接的人都能看到。",
+    "replyTitle": "把这条回复发给{{author}}？",
+    "replyNote": "拿到审阅链接的人都能看到。",
+    "envTitle": "为这个项目的脚本设置环境变量？",
+    "envNote": "之后每次运行都会带上。",
+    "share": "生成链接",
+    "update": "更新链接",
+    "send": "发送",
+    "set": "设置",
+    "notShare": "暂不生成",
+    "notUpdate": "暂不更新",
+    "notSend": "暂不发送",
+    "notSet": "暂不设置",
+    "waiting": "等待你确认",
+    "nothingSent": "等待确认超过 10 分钟，已自动取消，没有发送任何内容。如仍需要，请重新告诉助手。",
+    "nothingChanged": "等待确认超过 10 分钟，已自动取消，没有做任何改动。如仍需要，请重新告诉助手。",
+    "otherPage": "这次操作是在另一个浏览器里发起的。请回到那里确认，也可以在这里取消。",
+    "preview": "要上传的画面"
   }
 }

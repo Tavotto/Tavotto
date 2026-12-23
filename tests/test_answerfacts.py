@@ -235,7 +235,7 @@ def test_steps_and_looks():
 
 
 def test_prompt_unchanged_when_third_phase_switches_are_off(monkeypatch):
-    off = {k: False for k in ("vision", "fit", "journals", "steps", "looks")}
+    off = {k: False for k in ("vision", "fit", "journals", "steps", "looks", "previews")}
     monkeypatch.setattr(ab.config, "load", lambda: {"ai": {"answer_blocks": off}})
     base = ab.prompt_rules()
     assert "vision" not in base and "`steps`" not in base and "look" not in base
@@ -346,17 +346,20 @@ def test_option_changes_are_shape_checked_and_only_kept_with_the_previews_switch
         "items"
     ]
     assert [r.get("changes") for r in rows] == [good, None, None]
-    rows = ab.clean({"lead": "x", "main": {"kind": "options", "items": items}}, **_all_on())[0][
-        "main"
-    ]["items"]
+    off = _all_on()
+    off["previews"] = False
+    rows = ab.clean({"lead": "x", "main": {"kind": "options", "items": items}}, **off)[0]["main"][
+        "items"
+    ]
     assert all("changes" not in r for r in rows)
 
 
 def test_previews_rule_only_with_its_switch(monkeypatch):
+    """12-22 评测后默认开（Desk c-f0ea981ae2）：只有显式 False 才关。"""
     monkeypatch.setattr(ab.config, "load", lambda: {})
-    assert ab.PREVIEWS_RULE not in ab.prompt_rules()
-    monkeypatch.setattr(ab.config, "load", lambda: {"ai": {"answer_blocks": {"previews": True}}})
     assert ab.PREVIEWS_RULE in ab.prompt_rules()
+    monkeypatch.setattr(ab.config, "load", lambda: {"ai": {"answer_blocks": {"previews": False}}})
+    assert ab.PREVIEWS_RULE not in ab.prompt_rules()
 
 
 def test_option_marks_box_the_changed_element_and_skip_whole_figure_boxes():
@@ -372,6 +375,15 @@ def test_option_marks_box_the_changed_element_and_skip_whole_figure_boxes():
     assert cp.option_marks(man, [{"gid": "lg"}]) == {"aspect": 1.5, "box": [0.1, 0.1, 0.2, 0.2]}
     assert cp.option_marks(man, [{"gid": "ax"}]) == {"aspect": 1.5}
     assert cp.option_marks({}, [{"gid": "lg"}]) == {}
+
+
+def test_refresh_recomputes_from_the_current_elements_with_the_same_functions():
+    """回答跟着图走（ADR 0245）：同一个函数、同一套阈值；期刊对照与图无关，不在能重算的里面。"""
+    assert af.LIVE_KINDS == ("vision", "fit")
+    assert af.refresh("vision", RED_GREEN, None) == af.vision(RED_GREEN)
+    assert af.refresh("fit", RED_GREEN, NATURE) == af.fit(RED_GREEN, NATURE)
+    assert af.refresh("fit", RED_GREEN, None) is None
+    assert af.refresh("journals", RED_GREEN, NATURE) is None
 
 
 def test_min_font_measures_drawn_text_not_legend_container():

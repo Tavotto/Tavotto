@@ -395,7 +395,7 @@ NOT_WRITABLE: dict[str, str] = {
     "ticks": "bbox_visible axline_color axline_width",
     "axes": "visible position aspect elev azim roll "
     "proj_type axis_arrows arrow_color arrow_width arrow_head axline_color "
-    "axline_width pane_visible pane_color",
+    "axline_width pane_visible pane_color angular_axis_position",
     # `pos_frac`（transAxes 位图的平移）与线 / 形状同一结论：落位要改 transform，不写
     "image": "gradient_color origin pos_frac",
     "figure": "size_mm frame transparent",

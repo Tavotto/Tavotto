@@ -12,6 +12,7 @@ from itertools import chain
 
 from . import (
     chartmodel,
+    chartsectors,
     chartstacks,
     opju,
     originarrows,
@@ -36,7 +37,9 @@ from . import (
     originmatrix,
     originmeanbox,
     originnotch,
+    originpie,
     originplotlabel,
+    originpolar,
     originpolygon,
     originprofiles,
     originquartiles,
@@ -136,7 +139,159 @@ def _title_style(raw, record):
     return opju.sparse(memoryview(raw)[start : start + size], 0, 103, minimum=6)
 
 
+_SECTOR_KEY_HEIGHT = 1.09
+_SECTOR_BORDER_PAD = 0.025
+
+
+def _radial_spacing(height, fontsize, rows):
+    # The native box runs from the first swatch to the last, including padding.
+    return (height / fontsize - 2 * _SECTOR_BORDER_PAD - rows * _SECTOR_KEY_HEIGHT) / (rows - 1)
+
+
+def radial_legend_preview(boxes, fields, manifest, defaults, displayed):
+    """Round the measured height exactly as the native legend writer will."""
+    updates = []
+    for gid, box in boxes.values():
+        field = fields.get((gid, "labelspacing"))
+        if not field or field[2] != "radial_legend_height":
+            continue
+        original = {p["prop"]: p["value"] for p in defaults if p["gid"] == gid}
+        current = {p["prop"]: p["value"] for p in displayed if p["gid"] == gid}
+        if all(current.get(key) == original.get(key) for key in ("fontsize", "labelspacing")):
+            continue
+        element = next(e for e in manifest["elements"] if e["gid"] == gid)
+        font = next(f["value"] for f in element["editable"] if f["prop"] == "fontsize")
+        height = box.height_units(element) * box.unit_pt
+        spacing = _radial_spacing(height, font, field[1])
+        if not 0 <= spacing <= 10:
+            raise OriginFormatError("Invalid radial legend row spacing")
+        if not math.isclose(spacing, current.get("labelspacing", -1), abs_tol=1e-12, rel_tol=0):
+            updates.append(make_patch(gid, "labelspacing", spacing))
+    return updates
+
+
 _AXIS_TITLES = frozenset({"XB", "XT", "YL", "YR"})
+
+
+class _SectorNotes:
+    """Keep a sector caption and its editable record spans in the same layer."""
+
+    def __init__(self, read_texts, *, pie):
+        self.locations, self.anchors, self.families, self.rotations = {}, {}, {}, {}
+        self.colors = {} if pie else None
+        self.texts = read_texts(
+            self.locations,
+            {},
+            text_anchors=self.anchors,
+            font_families=self.families,
+            rotations=self.rotations,
+            sector_labels=pie,
+            color_fields=self.colors,
+        )
+
+    def unresolved(self, resolved):
+        return self.texts.keys() - _AXIS_TITLES - resolved
+
+
+def _sector_legend(raw, notes, series, columns, *, unit, page, frame_rect, scale, fields, layout):
+    if "Legend" not in notes.texts:
+        return None
+    text, box, size, border, _ = notes.texts["Legend"]
+    location = notes.locations["Legend"]
+    anchor = notes.anchors.get("Legend")
+    font = notes.families.get("Legend")
+    rotation = notes.rotations.get("Legend")
+    if (
+        not anchor
+        or anchor[0] not in (0, 2, 8)
+        or rotation
+        or border != 128
+        or font is None
+        or size <= 0
+    ):
+        return None
+    word, header = location
+    brush = _title_style(raw, word)
+    if len(brush) < 46:
+        return None
+    categories = (
+        list(dict.fromkeys(columns[series["radial_bars"]["group_column"]]))
+        if "radial_bars" in series
+        else [path[0] for path, _ in next(chartsectors.partition_rows(series, columns))]
+    )
+    items = originpie.legend_entries(text, series["id"], categories, word, fields)
+    if not items:
+        return None
+    corner, (fx, fy), _ = anchor
+    w, h = page
+    x, y, width, height = frame_rect
+    left, top = x + width * fx, y + height * fy
+    box_w, box_h = (box[2] - box[0]) * unit, (box[3] - box[1]) * unit
+    placement = {0: "upper left", 2: "upper right", 8: "lower left"}[corner]
+    rect = [left - (box_w if corner == 2 else 0), top - (box_h if corner == 8 else 0), box_w, box_h]
+    legend = dict(
+        id="main",
+        node="legend",
+        rect=rect,
+        entries=items,
+        anchor=placement,
+        handle_height=(_SECTOR_KEY_HEIGHT - 0.35 * 0.7) / 0.65,
+        label_metrics="typographic",
+    )
+    style = dict(
+        fontsize=size * scale,
+        handlelength=2.21,
+        handletextpad=0.278,
+        borderpad=_SECTOR_BORDER_PAD,
+        labelspacing=0.13,
+        frameon=True,
+        frame_rounded=False,
+        frame_linewidth=opju.uint16(brush, 40) / 500,
+        framealpha=1.0,
+        facecolor=opju.optional_color(brush, 26),
+        edgecolor=opju.optional_color(brush, 42),
+    )
+    gid = "axes_0.legend"
+    if "radial_bars" in series and len(items) > 1:
+        spacing = _radial_spacing(box_h, style["fontsize"], len(items))
+        if not 0 <= spacing <= 10:
+            return None
+        style["labelspacing"] = spacing
+        if fields is not None:
+            fields[gid, "labelspacing"] = header, len(items), "radial_legend_height"
+    if corner == 8:
+        style["loc_frac"] = [left / w, top / h]
+    patches = [make_patch(gid, k, v) for k, v in style.items()]
+    for item in items:
+        text_gid = f"{gid}.texts_{item['index']}"
+        patches.append(make_patch(text_gid, "fontfamily", font or origintext.INHERITED_FAMILY))
+        if fields is not None:
+            fields[text_gid, "fontfamily"] = word, 0, "legend_family"
+    if fields is not None:
+        fields[gid, "loc_frac"] = header, (w / width, h / height, corner, word), "legend_anchor"
+        fields[gid, "fontsize"] = word, scale, "scaled_text_size"
+        fields[gid, "frame_linewidth"] = word, 40, "legend_pen_width"
+        for prop, at in (("facecolor", 26), ("edgecolor", 42)):
+            fields[gid, prop] = word, at, "legend_paint"
+    if layout is not None:
+        layout["legend"] = LegendBox(
+            header,
+            box[0],
+            box[2],
+            box[1],
+            box[3],
+            unit,
+            round(w / unit),
+            round(h / unit),
+            rect[1] / h,
+            placement,
+            False,
+            True,
+            True,
+            None,
+            tuple(frame_rect),
+        )
+    return legend, patches
 
 
 def _automatic_title(raw, style, span):
@@ -200,6 +355,7 @@ def _texts(
     layer_box=None,
     x_spans=None,
     retain_right_title=False,
+    sector_labels=False,
     prefixes=opju.framed_prefixes,
 ):
     result = {}
@@ -250,6 +406,8 @@ def _texts(
             raise OriginFormatError("Incomplete graph object")
         packet = memoryview(b)[body:style_end]
         known = name in ("XB", "YL", "XT", "YR", "Legend") or originlegend.NOTE.fullmatch(name)
+        if sector_labels and re.fullmatch(r"PIE_(?:[1-9][0-9]*_)?[1-9][0-9]*", name):
+            known = True
         # The marker belongs to the expanded style. An equivalent literal
         # run after a text or rotation edit can place it far from the packet end.
         if not known and opju.sparse(packet, 0, 93, minimum=0)[86:93] != b"|\0|\0|\0|":
@@ -774,6 +932,7 @@ def _axis_format(
     mirrored=None,
     far_label_axes=(),
     panel_x=False,
+    polar=False,
     stored_frames=None,
     layer_scale=1,
     text_scale=1,
@@ -826,7 +985,13 @@ def _axis_format(
             diagnostics.append("calendar_ticks_" + axis)
         length_style = near
         if (
-            ((cell_axes and axis in cell_axes.get("tick_sources", {})) or right_y and axis == "y")
+            (
+                (cell_axes and axis in cell_axes.get("tick_sources", {}))
+                or polar
+                and axis == "x"
+                or right_y
+                and axis == "y"
+            )
             and label_sides == (False, True)
             or axis in far_label_axes
             and not label_sides[0]
@@ -837,6 +1002,8 @@ def _axis_format(
             length_style, length_record = far, group[5][1:]
 
         def label_field(prop, offset, encoding):
+            if polar and prop in ("rotation", "length", "visible"):
+                return
             if both:
                 remember(gid, prop, label_record, (far_record, offset, encoding), "paired_tick")
             else:
@@ -865,14 +1032,14 @@ def _axis_format(
         if family is not None and (
             both
             or not far_label[38] & 64
-            or (axis in far_label_axes or (right_y and axis == "y"))
+            or (axis in far_label_axes or polar or (right_y and axis == "y"))
             and label_record == far_record
         ):
             label_field("fontfamily", 17, "tick_family")
         if len(label) >= 366 and (
             both
             or not far_label[38] & 64
-            or (axis in far_label_axes or (right_y and axis == "y"))
+            or (axis in far_label_axes or polar or (right_y and axis == "y"))
             and label_record == far_record
         ):
             try:
@@ -1230,6 +1397,36 @@ def import_selected_page(
     )
 
 
+def _ring_colorbar(
+    series, ring_palettes, layer_scale, frame_rect, fields, layout, read_colorbar, bind_colorbar
+):
+    scale = series["pie"].get("scale")
+    if not scale:
+        return []
+    coordinates = {}
+    guide = read_colorbar(
+        scale, ring_palettes[0], coordinates, layer_scale=layer_scale, layer_rect=frame_rect
+    )
+    if not guide:
+        return []
+    patches = []
+    span, visible = guide
+    series["cbar_node"] = "color_scale"
+    patches.append(make_patch("axes_1.colorbar", "tick_fontsize", coordinates["scale_fontsize"]))
+    if not visible:
+        patches.append(make_patch("axes_1.colorbar", "visible", False))
+    if fields is not None:
+        if all(table.name_span for table in ring_palettes):
+            fields["colorbar:pie", "cmap"] = (
+                ring_palettes[0].span,
+                ring_palettes,
+                "ring_palettes",
+            )
+        fields["colorbar:pie", "visible"] = span, 40, "object_visible"
+    bind_colorbar(scale, coordinates, "pie", fields, layout, patches)
+    return patches
+
+
 def _linear_frame(rect, xlim=(-1, 1), ylim=(-1, 1)):
     return dict(
         id="axis",
@@ -1303,11 +1500,15 @@ def _read_layer(
     # column IDs refer to B and C. Cartesian X/Y placement changes the science.
     coordinate_system = layer[170]
     native_scale = struct.unpack_from("<d", layer, 139)[0]
-    if coordinate_system:
+    radar = coordinate_system == 97
+    polar = coordinate_system in (1, 33) or radar
+    if coordinate_system and not (polar):
         raise OriginFormatError("Unsupported Origin layer coordinate system")
     display = layer[2]
     if not display & 1 or display & ~0x5F:
         raise OriginFormatError("Unknown native graph layer display flags")
+    if coordinate_system and display & 0x1F != 0x1F:
+        raise OriginFormatError("Unsupported projected layer display settings")
     page_size = w, h = struct.unpack_from("<HH", header, 35)
     dpi_x, dpi_y = struct.unpack_from("<HH", header, 87)
     if not w or not h or not dpi_x or dpi_x != dpi_y:
@@ -1355,6 +1556,7 @@ def _read_layer(
 
     single_series = partial(_single_series_page, root, engine)
     layer_record = start, layer_end
+    viewport_field = layer_record, page_size, "viewport"
 
     def node(id):
         ET.SubElement(root, "g", id=id)
@@ -1403,6 +1605,167 @@ def _read_layer(
         if set(notes) - _AXIS_TITLES:
             diagnostics.append("unresolved_caption")
         return single_series(ax, series, dict(columns={}, grids={"grid1": grid}), diagnostics)
+    read_sector_legend = partial(
+        _sector_legend,
+        raw,
+        unit=unit,
+        page=(w, h),
+        frame_rect=frame_rect,
+        scale=native_scale,
+        fields=fields,
+        layout=layout,
+    )
+    if coordinate_system == 33 and plot_type == 114:
+        ax, series, dataset = originpolar.radial_vectors(
+            raw, start, stop, layer, [plot, *plots], ids, records, fields, layout
+        )
+        ax["rect"] = frame_rect
+        if fields is not None:
+            fields["axes:axis", "ylim"] = layer_record, 58, "limits"
+            fields["axes_0", "position"] = viewport_field
+        patches = (
+            originpolar.radial_ticks(
+                raw,
+                start,
+                stop,
+                layer,
+                ax,
+                fields,
+                layout,
+                native_rim=reader.native_angular_rim,
+                grid_unit=unit if reader.native_radial_grid else None,
+            )
+            if reader.native_angular_ticks
+            else []
+        )
+        return single_series(ax, series, dataset, ["axis_format"], patches=patches)
+
+    if coordinate_system == 1 and plot_type == 203:
+        if exchange_axes or header[66] or display & 0x1F != 0x1F:
+            raise OriginFormatError("Unsupported circular bar page settings")
+        ax, series, dataset, row_labels, complete = originpolar.circular_bars(
+            raw, start, stop, layer, [plot, *plots], ids, records, fields, layout
+        )
+        ax["rect"] = frame_rect
+        if fields is not None:
+            fields["axes:axis", "ylim"] = layer_record, 58, "limits"
+            fields["axes_0", "position"] = viewport_field
+        notes = _SectorNotes(read_texts, pie=False)
+        legend = read_sector_legend(notes, series, dataset["columns"])
+        omissions = [] if complete else ["axis_format"]
+        if any(
+            not origintext.is_button(opju.sparse(raw[slice(*notes.locations[key][1])], 0, 58))
+            for key in notes.unresolved({"Legend"})
+        ) or ("Legend" in notes.texts and not legend):
+            omissions.append("unresolved_caption")
+        return single_series(ax, series, dataset, omissions, labels=row_labels, legend=legend)
+
+    polar_matrix = coordinate_system == 33 and plot_type == 226
+    if plot_type in (122, 225):
+        if display & 0x1F != 0x1F:
+            raise OriginFormatError("Unsupported sector layer display settings")
+        hierarchy = plot_type == 122
+        if (
+            (not hierarchy and next(plots, None) is not None)
+            or coordinate_system
+            or exchange_axes
+            or header[66]
+        ):
+            raise OriginFormatError("Unsupported composite or projected pie page")
+        if hierarchy:
+            ring_plots = [plot, *plots]
+            series, dataset, ring_palettes, rings = originpie.read_hierarchy(
+                raw, ring_plots, stop, ids, records, layout
+            )
+        else:
+            series, dataset, template = originpie.read(
+                raw, plot, stop, ids, records, fields, layout
+            )
+        notes = _SectorNotes(read_texts, pie=True)
+        columns = dataset["columns"]
+        annotations, patches, legend = [], [], None
+        if hierarchy:
+            originpie.read_order(
+                raw, series, columns, records, notes.texts, notes.locations, layer_box, layout
+            )
+            if not math.isfinite(native_scale) or native_scale <= 0:
+                raise OriginFormatError("Invalid sunburst font scale")
+            policies, resolved = originpie.ring_labels(
+                raw,
+                rings,
+                notes.texts,
+                notes.locations,
+                fields,
+                native_scale,
+                len(columns[series["x"]]),
+                [series["x"], *series["pie"]["subcategories"]],
+                series["pie"],
+                layout,
+            )
+            series["pie"]["ring_labels"] = policies
+            legend = read_sector_legend(notes, series, columns)
+            if legend:
+                resolved.add("Legend")
+            incomplete = None in policies
+            patches = _ring_colorbar(
+                series,
+                ring_palettes,
+                native_scale,
+                frame_rect,
+                fields,
+                layout,
+                read_colorbar,
+                bind_colorbar,
+            )
+        else:
+            pie_notes = {k: v for k, v in notes.texts.items() if k.startswith("PIE_")}
+            labels, resolved = originpie.read_labels(
+                raw,
+                plot[0],
+                pie_notes,
+                notes.locations,
+                fields,
+                series,
+                columns,
+                template,
+                native_scale,
+            )
+            incomplete = labels is None
+            if labels:
+                series["pie"]["labels"] = labels
+            if reader.native_cell_notes:
+                for key, item, appearance in origintext.cell_notes(
+                    raw,
+                    [opju.plot_columns(plot[0], ids)],
+                    records,
+                    columns,
+                    layout,
+                    notes.texts,
+                    notes.locations,
+                    notes.anchors,
+                    notes.families,
+                    notes.rotations,
+                    notes.colors,
+                    unit,
+                    (w, h),
+                    frame_rect,
+                    fields,
+                ):
+                    annotations.append((item, appearance))
+                    resolved.add(key)
+        omissions = ["unresolved_caption"] if incomplete or notes.unresolved(resolved) else []
+        if fields is not None:
+            fields["axes_0", "position"] = viewport_field
+        return single_series(
+            _linear_frame(frame_rect),
+            series,
+            dataset,
+            omissions,
+            patches=patches,
+            legend=legend,
+            labels=annotations,
+        )
+
     triangular_contour = plot_type == 243
     distribution = plot_type == 219
     box_spans = []
@@ -1441,6 +1804,12 @@ def _read_layer(
         and not exchange_axes
         and origingroupmatrix.is_virtual_plot(raw, plot[0], records)
     )
+    if (
+        polar
+        and not (radar or polar_matrix)
+        and (plot_type != 200 or plot[0][362:366] != bytes.fromhex("ffff4000"))
+    ):
+        raise OriginFormatError("Unsupported Origin layer coordinate system or polar plot binding")
     if grouped:
         if header[66] == 2 and len(header) >= 155:
             ET.SubElement(
@@ -1463,6 +1832,17 @@ def _read_layer(
         if rotation:
             ax["rotation"] = math.remainder(rotation, 360)
     known_references = {}
+    if radar:
+        spoke_key = ids.get(opju.uint16(plot[0], 35)) if plot else None
+        ax.update(
+            originpolar.radar_projection(
+                raw, start, stop, layer, spoke_key, layout, references=known_references
+            )
+        )
+    elif polar_matrix:
+        ax.update(originpolar.matrix_projection(raw, start, stop, layer))
+    elif polar:
+        ax.update(originpolar.projection(raw, start, stop, layer))
     entries = [{"object": "axes:axis", "node": "axis_frame"}]
     series = []
     patches = []
@@ -1539,8 +1919,8 @@ def _read_layer(
             read_colorbar=read_colorbar,
         )
         curves, columns = [], {}
-    elif matrix_image or header[69:77] == b"HeatMap\0":
-        matrix_heatmap = not matrix_image
+    elif matrix_image or polar_matrix or header[69:77] == b"HeatMap\0":
+        matrix_heatmap = not (matrix_image or polar_matrix)
         matrix = originmatrix.read_heatmap(
             raw,
             start,
@@ -1553,7 +1933,7 @@ def _read_layer(
             captions=matrix_captions if matrix_image else None,
             coordinates=matrix_coordinates,
         )
-        if matrix_image:
+        if matrix_image or polar_matrix:
             values, scale, table, _ = matrix
             colorbar = read_colorbar(scale, table, matrix_coordinates)
             matrix = values, scale, table, colorbar
@@ -1762,6 +2142,7 @@ def _read_layer(
                 or centered_layer_title
                 or triangular_contour
                 or distribution
+                or polar_matrix
                 or bottom_axis
             )
             and family == ""
@@ -1785,7 +2166,7 @@ def _read_layer(
         return labels(key)[1]
 
     cartesian_captions = reader.native_cartesian_captions and not (
-        reader.legacy_captions or reader.legacy_caption_mode
+        polar or reader.legacy_captions or reader.legacy_caption_mode
     )
     axis_label_links = {}
     automatic_titles = set()
@@ -1969,6 +2350,7 @@ def _read_layer(
     axis_text_scale = matrix_coordinates.get(
         "layer_scale", column_text_scale if column_text_scale != 1 else axis_scale
     )
+    radar_rulers = radar and reader.native_angular_rim
     formats = _axis_format(
         raw,
         start,
@@ -1980,10 +2362,11 @@ def _read_layer(
         axis_frames,
         diagnostics,
         exchange=exchange_axes,
-        far_label_axes=("x",) if grouped_bars or horizontal_distributions else (),
+        far_label_axes=("x",) if grouped_bars or horizontal_distributions or radar_rulers else (),
         panel_x=reader.native_panel_layout and panel_column is not None,
         right_y=right_y,
-        mirrored=mirrored if reader.native_far_axes else None,
+        mirrored=mirrored if reader.native_far_axes and not polar else None,
+        polar=polar,
         layer_scale=axis_scale,
         text_scale=axis_text_scale,
     )
@@ -2056,6 +2439,9 @@ def _read_layer(
             tick_columns.pop("y", None)
         if horizontal_bars and (not y_category_key or formats.get("x", (None,))[-1] != 0):
             raise OriginFormatError("Unresolved horizontal bar category or scale")
+        if radar:
+            row_label_key = spoke_key
+            category_key = None
         if empty_cartesian:
             curves, columns = [], {}
         else:
@@ -2071,9 +2457,14 @@ def _read_layer(
                 implicit_floating_rows=grouped_intervals,
                 grouped_bars=grouped_bars,
             )
+        if radar and (
+            spoke_key not in columns
+            or len(columns[spoke_key]) != struct.unpack_from("<d", layer, 23)[0] - 1
+        ):
+            raise OriginFormatError("Unresolved radar angular range for worksheet rows")
         if (
             label_type == 1
-            and not (exchange_axes or layer[56])
+            and not (polar or exchange_axes or layer[56])
             and all(r[76] in (200, 201, 202, 203) and not r[6] & 48 for r, *_ in curves)
         ):
             row_plots = {
@@ -2092,6 +2483,7 @@ def _read_layer(
                 raise OriginFormatError("Unresolved mixed numeric and text plot labels")
             if (
                 label_type == 1
+                and not radar
                 and not row_plots
                 and not all(
                     r[76] in (203, 213) and x == row_label_key and y != x and r[6] & 48
@@ -2134,6 +2526,7 @@ def _read_layer(
             not category_key
             or not reader.native_far_axes
             or exchange_axes
+            or polar
             or len(layer) <= 254
             or layer[251] != 0x42
             or not layer[104] & 32
@@ -2192,7 +2585,71 @@ def _read_layer(
                 "edge_tick_ink",
             )
 
-    if axis_frames and not grouped:
+    if polar:
+        if len(formats) != 2:
+            raise OriginFormatError("Unresolved polar tick formats")
+        remember("axes:axis", "ylim", layer_record, 58, "limits")
+        radar_rulers = radar_rulers and originpolar.radar_rulers(
+            raw, layer, axis_frames, ax, unit, _TICK_LABEL_ARMS, remember, patch
+        )
+        if radar_rulers:
+            step = ax["polar"]["radial_step"]
+            patch("axes_0.yticks", "major_mode", "step" if step else "auto")
+            if step:
+                patch("axes_0.yticks", "major_step", step)
+            remember(
+                "axes_0.yticks", "major_mode", layer_record, (88, 74, step), "radial_tick_mode"
+            )
+            remember("axes_0.yticks", "major_step", layer_record, 74, "step")
+        elif radar and not ax["polar"]["radial_step"]:
+            raise OriginFormatError("Unresolved automatic radar scale")
+        for dim, fmt in formats.items():
+            gid = "axes_0." + dim + "ticks"
+            font, _, _, _, _, rotation, sides, (ink, family, face), label_type = fmt
+            if polar_matrix:
+                expected = (7, -1234.7, (False, True)) if dim == "x" else (0, 0, (False, False))
+                if dim == "x":
+                    _, begin, end = axis_frames[4]
+                    label = opju.sparse(raw[begin:end], 0, 38)
+                    key = ids.get(opju.uint16(label, 35))
+                    if key not in records:
+                        raise OriginFormatError("Unresolved matrix sector label column")
+                    row_label_key = key
+                    near, far = (originmarks.read_frame(raw, axis_frames[i]) for i in (3, 5))
+                    placement = originmarks.read(near, far)
+                    if not placement or near[38] or not far[38]:
+                        raise OriginFormatError("Unresolved polar matrix rim")
+                    marks, length = placement
+                    _, pen_start, pen_end = axis_frames[5]
+                    ax["polar"]["rim_color"] = opju.color(
+                        opju.sparse(raw[pen_start:pen_end], 0, 366), 362
+                    )
+                    ax["tick_marks"] = {
+                        "x_major": dict(
+                            **marks["major"], length=length, width=opju.uint16(far, 21) / 500
+                        )
+                    }
+                    remember(gid, "length", (pen_start, pen_end), 74, "tenth_points")
+            else:
+                expected = (
+                    int(radar and dim == "x"),
+                    0,
+                    (False, True) if dim == "x" else (True, False),
+                )
+            if radar_rulers and not any(sides):
+                expected = (*expected[:2], sides)
+            if (label_type, rotation, sides) != expected:
+                raise OriginFormatError("Unsupported polar label format")
+            patch(gid, "fontsize", point_size(font))
+            for prop, value in face.items():
+                patch(gid, prop, value)
+            if family := display_family(family, bottom_axis=radar_rulers):
+                patch(gid, "fontfamily", family)
+            if ink and ink != "#000000":
+                patch(gid, "color", ink)
+        if not radar_rulers:
+            diagnostics.append("axis_format")
+    if axis_frames and not (grouped or polar):
         # The layer frame fills only edges without a drawn axis. Origin uses
         # the bottom axis pen for every such edge, including top and right.
         if reader.native_frame:
@@ -2415,7 +2872,7 @@ def _read_layer(
         diagnostics.append("axis_format")
     category_axis = f"axes_{1 + len(secondary)}"
     primary_titles = set()
-    for axis, off, minor, near, far, label in cartesian_axes:
+    for axis, off, minor, near, far, label in () if polar else cartesian_axes:
         lo, hi, step = struct.unpack_from("<3d", layer, off)
         reversed_rows = grouped and axis == "y" and reader.legacy_group_rows
         remember("axes:axis", "invert_" + axis, layer_record, (off, reversed_rows), "axis_reverse")
@@ -3137,6 +3594,16 @@ def _read_layer(
             column_budget -= rec.rows
         return columns[key]
 
+    if polar_matrix:
+        tick_values = worksheet_cells(row_label_key)
+        if len(tick_values) != len(matrix[0][0]) or not all(
+            isinstance(v, str) for v in tick_values
+        ):
+            raise OriginFormatError("Sector labels differ from the native matrix columns")
+        ax["polar"]["sector_column"] = use(row_label_key, 0, 0)
+        if matrix[1]["extent"][:2] != list(struct.unpack_from("<2d", layer, 15)):
+            raise OriginFormatError("Matrix angular extent differs from its polar axis")
+
     def bind_row_ticks():
         if not row_tick_source:
             ax["row_tick_labels"] = {"x": None}
@@ -3446,14 +3913,18 @@ def _read_layer(
     # ticks can share live pens, including archived panels without style_sources.
     pen_heads = (
         {}
-        if auto_y or grouped
+        if auto_y or polar or grouped
         else origingroupstyle.flat_pens(
             raw, curves, group_styles, symbols=reader.native_group_pens, layout=layout
         )
     )
     palette_owners = {}
-    band_groups, group_paints, stack_leader, independent_bands = origingroupstyle.linked_bands(
-        raw, curves, curve_locations, stop, stacked=automatic_stack
+    band_groups, group_paints, stack_leader, independent_bands = (
+        ({}, {}, None, set())
+        if radar
+        else origingroupstyle.linked_bands(
+            raw, curves, curve_locations, stop, stacked=automatic_stack
+        )
     )
     stacked_bands = stack_leader is not None
     if stacked_bands:
@@ -3843,6 +4314,9 @@ def _read_layer(
             LINESTYLES,
         )
         individual_plots = ()
+    elif radar:
+        originpolar.add_radar(raw, curves, curve_locations, ax, use, add, remember)
+        individual_plots = ()
     elif arrow_rows:
         ax["row_tick_labels"] = {"y": row_label_key}
         ax["line_frame"] = _data_frame(layer)
@@ -3868,7 +4342,8 @@ def _read_layer(
         reader.native_curve_gaps
         and not row_plots
         and not (
-            auto_y
+            polar
+            or auto_y
             or layer[251:252] == b"\x22"
             or labeled_pairs
             or stacked_bands
@@ -3880,7 +4355,7 @@ def _read_layer(
         )
     ):
         xy_ranges, max_range = origincolumns.curve_row_ranges(curves, columns, band_groups)
-    if layout is not None and xy_ranges:
+    if layout is not None and (xy_ranges or radar):
         # A whole-column XY range may end at an explicit worksheet row or follow
         # it automatically (zero). A filtered or sliced use cannot own its tail.
         owners = {}
@@ -3889,11 +4364,15 @@ def _read_layer(
             zip(curves, curve_locations, strict=True), 1
         ):
             for key in (xkey, ykey):
-                if i in xy_ranges and first == 0 and (last == 0 or last >= records[key].used):
+                if (
+                    (radar or i in xy_ranges)
+                    and first == 0
+                    and (last == 0 or last >= records[key].used)
+                ):
                     owners.setdefault(key, []).append((span, last))
                 else:
                     partial_columns.add(key)
-        layout["xy_row_ranges"] = {
+        layout["radar_row_ranges" if radar else "xy_row_ranges"] = {
             key: spans for key, spans in owners.items() if key not in partial_columns
         }
     map_members = {}
@@ -3972,7 +4451,7 @@ def _read_layer(
         if has_display_flag(r) and not r[38] & 0x40:
             hidden_plots.add(sid)
         if typ == 124:
-            if len(curves) != 1 or exchange_axes or ax.get("kind", "numeric") != "numeric":
+            if len(curves) != 1 or polar or exchange_axes or ax.get("kind", "numeric") != "numeric":
                 raise OriginFormatError("Unsupported bar map axes")
             keys, spec, brushes, pen = originbarmap.read(raw, r, record[1], stop, ids, records)
             members = [use_bound_column(key, first, last) for key in keys]
@@ -4032,7 +4511,7 @@ def _read_layer(
         if typ == 201 and r[28] == 1:
             raise OriginFormatError("Unresolved native drop-line baseline")
         if typ == 243:
-            if len(curves) != 1 or exchange_axes:
+            if len(curves) != 1 or polar or exchange_axes:
                 raise OriginFormatError("Unsupported triangulated contour coordinates")
             packet = opju.plot_settings(raw, record[1], stop)
             scale, table = originmatrix.palette(packet, contour=True)
@@ -4513,6 +4992,7 @@ def _read_layer(
         if typ == 208:
             if (
                 len(curves) != 1
+                or polar
                 or exchange_axes
                 or ax.get("kind", "numeric") != "numeric"
                 or ax["xscale"] != "linear"
@@ -4550,19 +5030,24 @@ def _read_layer(
             remember(owner, "linewidth", record, 106, "points")
             bind_color_scale(sid, table, colorbar, coordinates)
             continue
-        if typ == 200 and r[363:366] == bytes.fromhex("004000"):
+        radial_ink = polar and r[362:366] == bytes.fromhex("ffff4000")
+        if typ == 200 and (r[363:366] == bytes.fromhex("004000") or radial_ink):
             if (
                 len(curves) != 1
                 or r[17] != 1
                 or r[18]
                 or r[28]
                 or exchange_axes
-                or ax.get("kind", "numeric") != "numeric"
+                or ax.get("kind", "numeric") not in ("numeric", "polar")
             ):
                 raise OriginFormatError("Unsupported mapped stroke configuration")
-            binding = opju.plot_column_bindings(raw, record[1], stop, ids, 0x74, roles={10})
-            color_column = use_bound_column(binding.columns[10], first, last)
-            packet = binding.packet
+            if radial_ink:
+                color_column = y
+                packet = opju.plot_settings(raw, record[1], stop)
+            else:
+                binding = opju.plot_column_bindings(raw, record[1], stop, ids, 0x74, roles={10})
+                color_column = use_bound_column(binding.columns[10], first, last)
+                packet = binding.packet
             scale, table = originmatrix.palette(packet)
             coordinates = {}
             colorbar = read_colorbar(scale, table, coordinates)
@@ -5019,6 +5504,7 @@ def _read_layer(
         (reader.native_identity_line or reader.native_power_guides)
         and cartesian
         and not exchange_axes
+        and not polar
         and ax.get("kind", "numeric") == "numeric"
     ):
         guide, known_references = (
@@ -5330,7 +5816,9 @@ def _read_layer(
             and single_space
             and border == 128
         )
-        paired_sample = bool(scale_owners and anchor is not None and single_space and border == 128)
+        paired_sample = bool(
+            (scale_owners or radar_rulers) and anchor is not None and single_space and border == 128
+        )
         arrow_sample = arrow_rows and anchor is not None and single_space and border == 128
         placement = (
             {"anchor": "upper left"}

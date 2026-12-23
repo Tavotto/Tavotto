@@ -96,8 +96,14 @@
     "snapshotAvailableShort": "되돌리기 가능",
     "snapshotClearedShort": "정리됨",
     "state": {
+      "layoutRunSettingsChanged": "레이아웃과 실행 인수 변경",
+      "runSettingsChangedExported": "실행 인수 변경, 파일 내보냄",
       "changed": "변경됨",
-      "unchanged": "변경 없음"
+      "unchanged": "변경 없음",
+      "reviewShared": "검토 링크 생성",
+      "reviewUpdated": "검토 링크 업데이트",
+      "replySent": "답글 전송",
+      "envSet": "환경 변수 설정"
     },
     "title": "작업 기록",
     "unpin": "고정 해제",
@@ -246,6 +252,7 @@
     "kindSubscription": "요금제"
   },
   "process": {
+    "notCompleted": "완료되지 않음",
     "thought": "{{duration}} 동안 생각함",
     "thoughtNoTime": "생각함"
   },
@@ -255,6 +262,8 @@
     "figure": "그림 전체"
   },
   "session": {
+    "doneLayoutRunSettings": "완료: 레이아웃과 실행 인수를 변경했습니다",
+    "doneRunSettingsExported": "완료: 실행 인수를 변경하고 파일을 내보냈습니다",
     "doneChanged": "변경 사항을 스크립트에 저장했습니다.",
     "doneNoChange": "완료됨. 스크립트는 변경되지 않음",
     "restoredNote": "아직 실행 중인 작업에 다시 연결했습니다. 이전 출력은 표시되지 않으며, 작업이 끝나면 결과가 나타납니다.",
@@ -280,7 +289,22 @@
       "edit": "스크립트 수정",
       "verify": "렌더링 및 검사"
     },
-    "round": "{{n}}차"
+    "round": "{{n}}차",
+    "actionSep": ", ",
+    "doneWith": "완료됨, {{items}}",
+    "andDid": "{{head}}, {{items}}",
+    "did": {
+      "reviewShared": "검토 링크 생성",
+      "reviewUpdated": "검토 링크 업데이트",
+      "replySent": "답글 전송",
+      "envSet": "환경 변수 설정"
+    },
+    "sentButFailed": {
+      "replySent": "답글은 전송되었지만 작업이 모두 완료되지는 않았습니다. 다시 보낼 필요가 없습니다.",
+      "reviewShared": "검토 링크는 생성되었지만 작업이 모두 완료되지는 않았습니다. 다시 생성할 필요가 없습니다.",
+      "reviewUpdated": "검토 링크는 업데이트되었지만 작업이 모두 완료되지는 않았습니다. 다시 업데이트할 필요가 없습니다.",
+      "envSet": "환경 변수는 설정되었지만 작업이 모두 완료되지는 않았습니다. 다시 설정할 필요가 없습니다."
+    }
   },
   "status": {
     "aiAlreadyRan": "이 요청은 이미 실행되었으므로(작업 기록은 삭제됨) 다시 보내지 않습니다.",
@@ -1132,6 +1156,13 @@
   },
   "changePlan": {
     "answer": {
+      "changed": {
+        "again": "다시 답변",
+        "figure": "그림이 수정되었습니다. 이 답변은 수정 전 그림을 기준으로 합니다.",
+        "figureData": "그림이 수정되었습니다. 아래 데이터는 최신이지만 결론은 수정 전 그림을 기준으로 합니다.",
+        "standard": "출판 규격이 변경되었습니다. 이 답변은 이전 규격을 기준으로 합니다.",
+        "standardData": "출판 규격이 변경되었습니다. 아래 데이터는 최신이지만 결론은 이전 규격을 기준으로 합니다."
+      },
       "recommended": "권장",
       "confirm": "확인",
       "usePalette": "색상을 {{name}} 팔레트({{colors}})로 변경",
@@ -1228,6 +1259,7 @@
       "on": "켬",
       "off": "끔",
       "lineOf": "{{subject}}: {{label}}",
+      "subjectMany": "{{first}} 등 개체 {{count}}개",
       "blocked": "이전 단계에 따라 함께 선택 해제됨",
       "group": "그룹화됨",
       "ungroup": "그룹 해제됨",
@@ -1590,7 +1622,8 @@
         "bad_point": "이 주석의 위치가 올바르지 않아 변경하지 않았습니다",
         "not_editable": "이 다이어그램은 그린 후 편집하기 어려운 형태(분리되거나 이름이 일관되지 않음)라 변경하지 않았습니다.",
         "kernel_unavailable": "이 컴퓨터에 필요한 구성 요소가 없어 이 유형의 변경은 할 수 없습니다. 변경된 내용은 없습니다",
-        "too_many_steps": "한 번에 최대 {{max}}단계까지 적용할 수 있어 나머지 {{count}}단계는 변경하지 않았습니다"
+        "too_many_steps": "한 번에 최대 {{max}}단계까지 적용할 수 있어 나머지 {{count}}단계는 변경하지 않았습니다",
+        "selection_too_large": "{{count}}개 미처리. 나누어 선택해 주세요"
       }
     },
     "draft": {
@@ -1630,5 +1663,77 @@
       },
       "many": "항목 {{count}}개"
     }
+  },
+  "toolName": {
+    "read_file": "파일 읽기",
+    "list_dir": "폴더 보기",
+    "read_image": "이미지 보기",
+    "create_file": "스크립트 만들기",
+    "write_file": "스크립트 쓰기",
+    "append_file": "스크립트 이어 쓰기",
+    "edit_file": "스크립트 수정",
+    "check": "변경 결과 확인",
+    "run_python": "코드 실행",
+    "inspect_data": "데이터 구조 확인",
+    "sample_file": "데이터 내용 살펴보기",
+    "look_table": "표 보기",
+    "propose_figures": "그림 방안 제안",
+    "ask_user": "질문하기",
+    "finish": "작업 완료",
+    "list_journals": "저널 목록 보기",
+    "get_journal_facts": "저널 요건 확인",
+    "layout_scene": "레이아웃 읽기",
+    "layout_story": "페이지 개요 읽기",
+    "layout_render": "페이지 미리보기",
+    "layout_preflight": "레이아웃 검사",
+    "layout_export": "레이아웃 내보내기",
+    "layout_edit_reference": "레이아웃 작성법 참조",
+    "mechanism_catalog": "기전도 소재 보기",
+    "layout_edit_plan": "레이아웃 변경 계획",
+    "layout_edit_apply": "레이아웃 변경 적용",
+    "layout_annotate_plan": "주석 계획",
+    "layout_annotate_apply": "주석 추가",
+    "layout_annotate_undo": "주석 실행 취소",
+    "layout_arrange_plan": "배치 계획",
+    "layout_arrange_apply": "배치 적용",
+    "reference_attach": "참조 이미지 불러오기",
+    "reference_outline": "참조 이미지 구조 정리",
+    "reference_finish": "재현 결과 대조",
+    "suggest_plan": "개선 제안 작성",
+    "suggest_status": "제안 처리 상황 확인",
+    "run_settings_plan": "실행 인수 계획",
+    "run_settings_apply": "실행 인수 적용",
+    "run_settings_undo": "실행 인수 실행 취소",
+    "share_review": "검토 링크 만들기",
+    "review_feedback": "검토 의견 읽기",
+    "reply_review": "검토 의견에 답장",
+    "resolve_review": "의견을 해결됨으로 표시",
+    "report_journal_issue": "저널 피드백 창 열기"
+  },
+  "confirm": {
+    "canvasChanged": "확인 전에 캔버스가 변경되어 업로드하지 않았습니다. 여전히 필요하면 도우미에게 다시 요청해 주세요.",
+    "previewFailed": "업로드할 이미지를 만들지 못해 업로드하지 않았습니다. 도우미에게 다시 요청해 재시도해 주세요.",
+    "openCanvas": "이 그림은 현재 캔버스에 없습니다. 그림이 있는 캔버스를 먼저 연 다음 확인해 주세요.",
+    "shareTitle": "이 그림의 검토 링크를 만들까요?",
+    "updateTitle": "현재 이미지로 검토 링크 “{{title}}”을(를) 업데이트할까요?",
+    "titleNote": "제목: {{title}}",
+    "uploadNote": "이미지만 업로드하며 스크립트와 데이터는 이 컴퓨터에 남습니다. 링크가 있는 사람은 누구나 볼 수 있습니다.",
+    "replyTitle": "이 답장을 {{author}} 님에게 보낼까요?",
+    "replyNote": "검토 링크가 있는 사람은 누구나 볼 수 있습니다.",
+    "envTitle": "이 프로젝트의 스크립트에 환경 변수를 설정할까요?",
+    "envNote": "이후 모든 실행에 적용됩니다.",
+    "share": "링크 만들기",
+    "update": "링크 업데이트",
+    "send": "보내기",
+    "set": "설정",
+    "notShare": "나중에",
+    "notUpdate": "나중에",
+    "notSend": "나중에",
+    "notSet": "나중에",
+    "waiting": "확인을 기다리는 중",
+    "nothingSent": "10분 안에 확인이 없어 자동으로 취소했으며 아무것도 보내지 않았습니다. 여전히 필요하면 도우미에게 다시 요청해 주세요.",
+    "nothingChanged": "10분 안에 확인이 없어 자동으로 취소했으며 아무것도 변경하지 않았습니다. 여전히 필요하면 도우미에게 다시 요청해 주세요.",
+    "otherPage": "이 작업은 다른 브라우저에서 시작되었습니다. 그곳에서 확인하거나 여기서 취소해 주세요.",
+    "preview": "업로드할 이미지"
   }
 }

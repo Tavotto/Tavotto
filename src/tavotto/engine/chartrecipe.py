@@ -178,7 +178,11 @@ def chart_fingerprints(model: dict, roles: dict) -> list[dict]:
             ]
             shape = (len(rows), len(rows[0]))
             spec = sr.get("image_spec", {})
-            if "cell_groups" in spec or "cell_gaps" in spec:
+            if (
+                "cell_groups" in spec
+                or "cell_gaps" in spec
+                or "sector_column" in axes.get("polar", {})
+            ):
                 from .chartcells import visible_indices
 
                 triangle = spec.get("cell_groups", {}).get("triangle")
@@ -233,6 +237,24 @@ def chart_fingerprints(model: dict, roles: dict) -> list[dict]:
             flat = [value for x, y in zip(xs, ys) for value in (float(x), float(y))]
             shape = (len(ys), 2)
             part = "xy"
+        elif kind == "pie":
+            from . import chartsectors
+
+            groups = (group for ring in chartsectors.partition_rows(sr, columns) for group in ring)
+            for (path, rows), member in zip(
+                groups, role.get("data_gids", role["gids"]), strict=True
+            ):
+                category = path[-1]
+                flat = [value for row in rows for value in row]
+                out.append(
+                    dict(
+                        label=category,
+                        gid=member,
+                        part="rows",
+                        digest=adf.digest(flat, (len(rows), 2)),
+                    )
+                )
+            continue
         elif kind == "region":
             from . import chartregions
 

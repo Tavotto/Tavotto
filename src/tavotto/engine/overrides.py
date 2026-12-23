@@ -6111,6 +6111,10 @@ HANDLERS: dict[tuple[str, str], tuple] = {
     # 边框显隐 + 颜色 / 线宽的「全部」档（模型在 spinemodel，应用顺序不影响结果）
     **spinemodel.HANDLERS_VISIBILITY,
     # ---- axes3d: 视角 / 网格（manifest 只对 3D 轴放出这些字段）----
+    ("axes", "angular_axis_position"): (
+        lambda a: a.angular_axis_position,
+        lambda a, v: a.set_angular_axis_position(v),
+    ),
     ("axes", "elev"): (_view3d_get("elev"), _view3d_set("elev")),
     ("axes", "azim"): (_view3d_get("azim"), _view3d_set("azim")),
     ("axes", "roll"): (_view3d_get("roll"), _view3d_set("roll")),

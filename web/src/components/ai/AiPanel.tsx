@@ -39,6 +39,7 @@ import { ApiError, type AiVendor, type ChangePlanOptionRef } from '@/lib/api'
 import { useSiwcLogin } from '@/components/settings/connectAi/useSiwcLogin'
 import { hostedFailureMessage, hostedFailureOfError, hostedOwnKeyLabel, isWaitReason, type HostedFailure } from '@/lib/hostedAi'
 import { refreshProjectNow } from '@/store/liveSync'
+import { useAgentConfirmStore } from '@/store/agentConfirmStore'
 import { AiLedgerError, connectionInfo, effortsForModel, isDataFigureSession, isOpenSession, isSessionOf, modelDetail, resolveEffort, ProjectChangedError, submissionBlocks, useAiStore, type AiScope, type AiSession } from '@/store/aiStore'
 import { deferWhileWindowHeld } from '@/store/documentRestore'
 import { useDocumentStore } from '@/store/documentStore'
@@ -559,9 +560,19 @@ function AssistantPanelBody() {
   // 生成中的**脚本方案**例外——输入框照常可发，话并入当前修改（ADR 0243 §六 24，`requestFromAssistant` → supersede）
   const planBusy = planEntries.some((e) => e.status === 'generating' && !canSupplement(e))
   const mine = panel ? sessions.filter((s) => isSessionOf(s, panel)) : []
-  const turns = dataTurns.length
-    ? [...mine, ...dataTurns].sort((a, b) => a.startedAt - b.startedAt)
+  // 停在确认卡上的任务：没选中它那张图（点了空白处、换了画布）也留在对话里，否则卡看不见、等满时限就作废
+  const cards = useAgentConfirmStore((s) => s.cards)
+  const waitingTurns = sessions.filter((s) => s.status === 'running' && !!cards[s.id] && !mine.includes(s))
+  const turns = dataTurns.length || waitingTurns.length
+    ? [...mine, ...dataTurns, ...waitingTurns].sort((a, b) => a.startedAt - b.startedAt)
     : mine
+  // 刷新后接回来的任务可能正等着确认，而此时没有挂出它的那一轮：这里读一次
+  const runningKey = sessions.filter((s) => s.status === 'running' && !isDataFigureSession(s)).map((s) => s.id).join(' ')
+  useEffect(() => {
+    for (const s of useAiStore.getState().sessions) {
+      if (runningKey.split(' ').includes(s.id)) void useAgentConfirmStore.getState().refresh(s.id, s.project)
+    }
+  }, [runningKey])
   // 方案卡与改脚本的会话按发起时间穿插（先出卡再续走改脚本时，次序就是用户看到的次序）
   type Item = { at: number; turn: AiSession } | { at: number; plan: (typeof planEntries)[number] } | { at: number; canvas: (typeof canvasTurns)[number] }
   const items: Item[] = [
@@ -1222,10 +1233,10 @@ function AssistantPanelBody() {
                 />
               </div>
             </div>
-          ) : !panel && !!vref && dataTurns.length === 0 && !hasPlans && !hasDataChat && !judgingText && !hintShown ? (
+          ) : !panel && !!vref && waitingTurns.length === 0 && dataTurns.length === 0 && !hasPlans && !hasDataChat && !judgingText && !hintShown ? (
             // 已附参考图、还没发：上方什么都不画（不再说「选中一张可编辑的图」）；去掉附件后又没选对象才回到那个空态
             <div data-ai-vector-ref-blank className="min-h-full" />
-          ) : !panel && dataTurns.length === 0 && !hasPlans && canvasTurns.length === 0 && !hasDataChat && !judgingText && !hintShown ? (
+          ) : !panel && waitingTurns.length === 0 && dataTurns.length === 0 && !hasPlans && canvasTurns.length === 0 && !hasDataChat && !judgingText && !hintShown ? (
             /* 「这里没有可干的活」是真正的空状态，留在中间；能从数据出图时多一句：直接在下面说 */
             <NoPanelState canvas={cmode} />
           ) : turns.length > 0 || hasPlans || canvasTurns.length > 0 || hasDataChat || !!judgingText || hintShown ? (
@@ -1254,6 +1265,7 @@ function AssistantPanelBody() {
                     key={it.plan.key}
                     entry={it.plan}
                     latest={it.plan.key === latestPlanKey}
+                    live={it.plan.key === lastPlanKey}
                     panelId={panel?.id}
                     // 结构块（ADR 0245）只在对话的最后一项、且现在能发送时可点——与「最新一张可应用的方案卡」无关（回答没有可应用的状态）
                     onSay={canSend && it.plan.key === lastPlanKey ? (text, fromOption) => void send({ source: 'history', text, ...(fromOption ? { fromOption } : {}) }) : undefined}

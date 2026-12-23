@@ -913,6 +913,7 @@
     "direction": "刻度朝向",
     "ecolor": "误差棒颜色",
     "edgecolor": "描边色",
+    "angular_axis_position": "内圈角轴位置",
     "elev": "俯仰角",
     "endpoints_frac": "位置",
     "entry_order": "条目顺序",
