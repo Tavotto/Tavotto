@@ -622,6 +622,7 @@
     "widthPrefix": "寬 "
   },
   "panelBadge": {
+    "tunePreview": "預覽，尚未套用",
     "approxPreview": "近似預覽",
     "approxPreviewHint": "目前顯示的是磁碟上的原圖，尚未反映您對圖所做的修改。",
     "error": "繪製失敗",
