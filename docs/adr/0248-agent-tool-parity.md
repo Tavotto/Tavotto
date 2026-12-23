@@ -174,3 +174,9 @@ Tavotto Agent 看图实测已做（2026-12-21，维护者 Desk 卡 c-e04a60a5f2 
 同样：`bridge._legacy_run_settings_*` 与 `_stdin_*`（第 13 期 C 把运行设置搬进 `engine/runsettings`，插件先于应用更新时仍走插件里的冻结实现）。插件支持的最低引擎版本包含 `runsettings` 时整段删掉，连同 `tests/test_runsettings.py` 里的对拍。
 
 第 11 期第一步（2026-12-22）：`tavotto_health` 加 `diagnostics = summary | bundle`（严格脱敏、只在本机，`engine/diagreport`）。外发与内置助手的部分未做。
+
+第 11 期第二步（2026-12-22）：`tavotto_feedback` 发文字反馈。只认服务端发起的确认框，拿不到用户本人的同意就不发（`engine/agentsend`）。
+
+第 11 期第三步（2026-12-22）：同一个工具的 `kind=diagnostics` 发严格脱敏的诊断包（绝不带 `detail-*`、附件、脚本、数据），确认方式相同。
+
+残余风险：宿主若替用户点「同意」、既不带 `approvals_reviewer` 标记、又慢于代答的时间下限，服务端分辨不出它与用户本人，这一份会被发出。
