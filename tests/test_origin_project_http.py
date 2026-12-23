@@ -692,6 +692,13 @@ def test_archived_layer_title_matches_its_original_svg_before_caption_preview(pr
         ("originlab/MeanRef", "mean_lines", "native_mean_lines", "origin_copy_axis_layout"),
         ("originlab/Tripartite", "power_guides", "native_power_guides", "origin_copy_axis_layout"),
         ("originlab/multiBridge", "bound_guides", "native_panel_layout", "origin_copy_axis_layout"),
+        (
+            "originlab/CornerHist",
+            "identity_line",
+            "native_identity_line",
+            "origin_copy_axis_layout",
+        ),
+        ("penguins_box", "mean_markers", "native_mean_markers", "origin_copy_axis_layout"),
     ],
 )
 def test_older_origin_panel_can_preview_native_axes_then_save_all_its_edits(
@@ -715,6 +722,8 @@ def test_older_origin_panel_can_preview_native_axes_then_save_all_its_edits(
     edit = (
         dict(gid="axes_0.xlabel", prop="text", value="Sepal width check")
         if sample == "iris"
+        else dict(gid="axes_0.fill_0", prop="facecolor", value="#853C55")
+        if sample == "penguins_box"
         else dict(gid="axes_0.barseries_0", prop="bar_width", value=0.7)
         if feature == "bound_guides"
         else dict(gid="axes_0.lines_0", prop="color", value="#853C55")
@@ -761,8 +770,10 @@ def test_older_origin_panel_can_preview_native_axes_then_save_all_its_edits(
     else:
         gid = {
             "originlab/MeanRef": "axes_0.lines_7",
+            "originlab/CornerHist": "axes_0.lines_2",
             "originlab/Tripartite": "axes_0.lines_2",
             "originlab/multiBridge": "axes_0.lines_0",
+            "penguins_box": "axes_0.lines_12",
         }[sample]
         assert gid not in {e["gid"] for e in before["manifest"]["elements"]}
         assert _element(preview, gid)["role"] == "line"

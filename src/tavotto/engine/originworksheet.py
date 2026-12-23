@@ -6,7 +6,7 @@ from collections import Counter
 from dataclasses import dataclass, field
 from decimal import Decimal
 
-from . import chartmodel, opju, origincategories, originpack, originstrings
+from . import assetimport, boxstats, chartmodel, opju, origincategories, originpack, originstrings
 from .opju import OriginFormatError
 
 
@@ -147,6 +147,37 @@ class WorksheetEdits:
             if frame is None or frame[1] != end:
                 raise OriginFormatError("Unresolved plot range header")
             _set_header_counts(raw, packets, frame, [(11, previous, wanted)])
+
+
+def _resize_sample(raw, record, rows, before, values, result, sheet_sizes):
+    # The data editor exposes the nonmissing observations. Preserve their physical
+    # worksheet row positions and leave other columns and preallocated rows alone.
+    if record.checksum is None or record.storage_header is None or record.labels is None:
+        raise OriginFormatError("Unresolved native sample storage")
+    if not (record.mixed_cells or record.double_cells) or len(values) < 2:
+        raise OriginFormatError("Unsupported resized sample column")
+    if any(
+        type(v) not in (int, float) or not math.isfinite(v) or opju.is_missing(v) for v in values
+    ):
+        raise OriginFormatError("A box sample requires finite worksheet numbers")
+    physical = opju._column(raw, record, opju.MAX_JSON_NODES, include_unused=True)
+    observed = [i for i in range(record.used) if not opju.is_missing(physical[i])]
+    if not observed or list(rows) != observed or before != [physical[i] for i in observed]:
+        raise OriginFormatError("The resized view does not own the complete sample")
+    kept = min(len(values), len(observed))
+    for row, value in zip(observed[:kept], values[:kept], strict=True):
+        physical[row] = value
+    for row in observed[kept:]:
+        physical[row] = math.nan
+    end = observed[kept - 1] + 1
+    extra = values[kept:]
+    wanted = end + len(extra)
+    if wanted > opju.MAX_JSON_NODES or any(not opju.is_missing(v) for v in physical[end:wanted]):
+        raise OriginFormatError("The resized sample would overwrite another stored value")
+    physical[end:wanted] = extra
+    used = max(wanted, record.used) if observed[-1] + 1 < record.used else wanted
+    _store_rows(raw, record, physical, used, result.packets, sheet_sizes)
+    return used
 
 
 def _set_column_extent(raw, record, allocated, used, packets, sheet_sizes):
@@ -393,6 +424,21 @@ def plan(raw, before, after, layout, *, depth_cells=None):
         raise OriginFormatError("Worksheet column membership has changed")
     views = layout.get("worksheet_views", {})
     uses = Counter(record for record, _ in views.values())
+    upstream = {}
+    violin_edits = {k for k in layout.get("violin_samples", ()) if old[k] != new[k]}
+    if violin_edits:
+        from . import originunstack
+
+        if any(len(old[k]) != len(new[k]) for k in violin_edits):
+            raise OriginFormatError(
+                "Resizing an unstacked sample requires changing its grouping rows"
+            )
+        upstream = originunstack.source_rows(raw, violin_edits, views)
+    summaries = layout.get("box_summaries", {})
+    derived = {}
+    for alias, spec in summaries.values():
+        if spec is not None and new[alias] != old[alias]:
+            derived.update(boxstats.derived(spec, new[alias]))
     pools = {}
     for alias, values in new.items():
         if (
@@ -411,7 +457,22 @@ def plan(raw, before, after, layout, *, depth_cells=None):
                 # the user is only changing a plot style or another column.
                 if pool.legacy_length:
                     updates.setdefault(record, {})
+        if alias in derived:
+            if values != derived[alias]:
+                raise OriginFormatError("Box summary does not match its worksheet observations")
+            continue
         if values == old[alias] or alias in layout.get("drawing_columns", ()):
+            continue
+        if len(values) != len(old[alias]) and alias in layout.get("sample_ranges", {}):
+            record, rows = views[alias]
+            if uses[record] > 1:
+                raise OriginFormatError(
+                    "Resizing overlapping worksheet views requires a common row mapping"
+                )
+            used = _resize_sample(raw, record, rows, old[alias], values, result, sheet_sizes)
+            for span, previous in layout["sample_ranges"][alias]:
+                if previous and previous != used:
+                    result.plot_ends[span] = previous, used
             continue
         ranges = layout.get("xy_row_ranges", {}).get(alias)
         if ranges and uses[views[alias][0]] == 1:
@@ -446,6 +507,9 @@ def plan(raw, before, after, layout, *, depth_cells=None):
         for row, previous, value in zip(rows, old[alias], values, strict=True):
             if previous != value:
                 set_cell(record, row, value)
+                if alias in upstream:
+                    source, source_rows = upstream[alias]
+                    set_cell(source, source_rows[row], value)
 
     numeric_records = set(layout.get("nullable_columns", ()))
     # A live column copy owns two physical ranges. Match its declared sheets
@@ -492,6 +556,28 @@ def plan(raw, before, after, layout, *, depth_cells=None):
         if len(payload) > 8192 or len(encoded) > 8192:
             raise OriginFormatError("Worksheet column labels exceed the text budget")
         changes[frame] = opju.encode_varint(len(encoded)) + encoded + b"\n"
+    remaining_bytes = assetimport.MAX_BYTES - len(raw)
+
+    def add_histogram(replacement):
+        nonlocal remaining_bytes
+        for (start, end), packet in replacement.items():
+            remaining_bytes -= len(packet) - (end - start)
+        if remaining_bytes < 0:
+            raise OriginFormatError("Edited histograms exceed the project size limit")
+        changes.update(replacement)
+
+    for histogram in layout.get("group_histograms", ()):
+        if any(
+            before["columns"][key] != after["columns"][key]
+            for key in (histogram.column, histogram.group_column)
+        ):
+            add_histogram(histogram.update(before["columns"], after["columns"]))
+    for alias, histogram in layout.get("box_histograms", []):
+        if old[alias] != new[alias]:
+            replacement = histogram.update_bins(
+                old[alias], new[alias], summary=histogram.frame in summaries
+            )
+            add_histogram(replacement)
     for rec, cells in updates.items():
         strings = None
         mixed_refs = None

@@ -132,10 +132,10 @@ for name in ("worker.py", "executionfact.py", "inputdeclaration.py", "manifest.p
              # 漏一个的表现是 chart worker 一起来就死、`POST /api/svg/chart/bind` 回 503，而源码模式完全正常。
              "chartwire.py", "svgchart.py", "chartmanifest.py", "chartmodel.py",
              "chartfields.py", "chartprofile.py", "chartframe.py",
-             "chartbars.py", "chartcalendar.py",
+             "boxstats.py", "chartbars.py", "chartcalendar.py",
              "chartconnections.py",
              "chartgradient.py",
-             "chartlogticks.py", "chartnamedticks.py",
+             "chartlogticks.py", "chartmeanmarkers.py", "chartnamedticks.py",
              "chartplanetext.py", "chartregions.py", "chartrotated.py",
              "chartstacks.py",
              # 带上下标的图注由 chartmanifest 延后调用原生文字解析器。

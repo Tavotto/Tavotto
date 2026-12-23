@@ -58,6 +58,8 @@ async function editAndReopen(sample: WorksheetSample, page: Page, app: typeof st
   try {
     await page.goto(instance.baseURL)
     await waitForDocumentReady(page)
+    const storedCounts = sample.file === 'originlab/CornerHist-stored-counts'
+    const cornerHistogram = sample.file === 'originlab/CornerHist' || storedCounts
     const meanLineRows: number[] = []
     async function open(file: string, graphPage = sample.graphPage, graph1?: Locator) {
       const imported = page.waitForResponse(r => {
@@ -111,6 +113,10 @@ async function editAndReopen(sample: WorksheetSample, page: Page, app: typeof st
       }
       const response = await imported
       expect(response.status()).toBe(201)
+      if (storedCounts && file === source) {
+        await expect(page.locator('[data-status-live]')).toHaveAttribute('data-status-key', 'canvasDrop.originStoredHistogramCounts')
+        await expect(page.locator('[data-status-tone="done"]').filter({ hasText: path.basename(file) })).toBeVisible()
+      }
       const rendered = await waitForPanel()
       const chart = rendered.request().postDataJSON()
       if (sample.file === 'originlab/2Ys_StackedCol') {
@@ -206,6 +212,34 @@ async function editAndReopen(sample: WorksheetSample, page: Page, app: typeof st
       await raw.fill(observations.map(row => row.join('\t')).join('\n'))
     } else {
       const { column: key, row, value } = sample.cell!
+      if (sample.file === 'originlab/BeAf2Ys') {
+        expect(rows).toHaveLength(8)
+        expect(rows[0]).toEqual(['Book1_A', 'Book1_B'])
+        expect(original.chart.model.series[0].row_groups.profile_axes).toEqual(['axis', 'right'])
+      }
+      if (sample.file === 'originlab/Schoeller') {
+        expect(rows).toHaveLength(10)
+        expect([...rows[0]].sort()).toEqual([...'ABCDEFGH'].map(key => 'Book1_' + key))
+        expect(original.chart.model.series[0].row_groups.profile_columns).toHaveLength(7)
+      }
+      if (sample.file === 'originlab/HorBox') {
+        expect(rows[0]).toEqual(['Book1_A', 'Book1_B', 'Book1_C', 'Book1_D', 'Book1_E'])
+        expect(original.chart.model.series.filter((s: { quartile_box?: { part: string; orientation: string } }) =>
+          s.quartile_box?.part === 'body' && s.quartile_box.orientation === 'horizontal')).toHaveLength(5)
+      }
+      if (sample.file === 'originlab/Notch') {
+        expect(rows[0]).toEqual(['Book1_A', 'Book1_B', 'Book1_C'])
+        expect(original.chart.model.series.filter((s: { notched_box?: { part: string } }) => s.notched_box?.part === 'body')).toHaveLength(3)
+      }
+      if (sample.file === 'originlab/MeanConnBox') {
+        expect(rows[0]).toEqual(['Book1_A', 'Book1_B', 'Book1_C', 'Book1_D', 'Book1_E', 'Book1_F'])
+        expect(original.chart.model.series.find((s: { id: string }) => s.id === 'means').sample_means.columns).toEqual(rows[0])
+      }
+      if (sample.file === 'originlab/IShape') {
+        expect(rows[0]).toEqual(['Book1_A', 'Book1_B', 'Book1_C', 'Book1_D', 'Book1_E'])
+        expect(original.chart.model.series.filter((s: { stored_box_summary?: { calculation?: unknown } }) => s.stored_box_summary?.calculation)).toHaveLength(5)
+      }
+      if (sample.file === 'penguins_box') expect(rows[0]).not.toContain('plot1_lower')
       const column = rows[0].indexOf(key)
       expect(column).toBeGreaterThanOrEqual(0)
       if (row + 1 === rows.length) rows.push(rows[0].map(() => ''))
@@ -218,6 +252,23 @@ async function editAndReopen(sample: WorksheetSample, page: Page, app: typeof st
         expect(rows[row + 1][other]).toBe('')
         rows[row + 1][other] = String(extra)
       }
+    }
+    if (sample.file === 'originlab/BoxHist') {
+      expect(rows[0]).toEqual(['Book1_A'])
+      expect(rows).toHaveLength(262)
+      rows.push(['1660'], ['1660'])
+    }
+    if (sample.file === 'originlab/BoxNWidth') {
+      const first = rows[0].indexOf('Book2_A@3')
+      const second = rows[0].indexOf('Book2_B@3')
+      expect(first).toBeGreaterThanOrEqual(0)
+      expect(second).toBeGreaterThanOrEqual(0)
+      for (const row of rows.slice(121)) row[first] = ''
+      for (const row of rows.slice(125, 129)) row[second] = '8.5'
+    }
+    if (sample.file === 'originlab/IShape') {
+      expect(rows).toHaveLength(94)
+      rows.push(['54', '', '', '', ''], ['54', '', '', '', ''])
     }
     const expected = rows.map(row => row.join('\t')).join('\n')
     const edit = singleCellEdit(initialTable, expected)
@@ -500,6 +551,22 @@ async function editAndReopen(sample: WorksheetSample, page: Page, app: typeof st
       editedMarkerSize = await changePen('axes_0.lines_7', 'markersize', 12, '16')
       expect(editedMarkerSize).toBeGreaterThan(12)
     }
+    if (sample.file === 'originlab/BoxNWidth') {
+      await openElementsTab(page)
+      const group = page.locator('[data-el="axes_1.xticks"]')
+      await group.press('ArrowRight')
+      await page.locator('[data-el="axes_1.xticklabels_0"]').click()
+      const field = page.locator('[data-prop="text"] [data-rich-text="field"]')
+      const rendered = page.waitForResponse(r => new URL(r.url()).pathname === '/api/engine/render' &&
+        r.request().postDataJSON()?.patches?.some((p: { gid: string; prop: string; value: string }) =>
+          p.gid === 'axes_1.xticklabels_0' && p.prop === 'text' && p.value === 'Sample A'))
+      await field.fill('Sample A')
+      await field.press('Enter')
+      const svg = (await (await rendered).json()).svg
+      expect(svg).toContain('>Sample A</text>')
+      expect(svg).toContain('>N=120</text>')
+      expect(svg).toContain('>N=128</text>')
+    }
     let editedTickWidth: number | undefined
     const rightPens: { gid: string; prop: string; value: number }[] = []
     const leftInk = '#243B72'
@@ -571,8 +638,23 @@ async function editAndReopen(sample: WorksheetSample, page: Page, app: typeof st
       ).value
       await editInk('axes_0.xticks', 'mark_color', offsetInk)
     }
+    if (sample.file === 'originlab/MeanConnBox') {
+      await openElementsTab(page)
+      await page.locator('[data-el="axes_0.xticks"]').click()
+      const labels = page.locator('[data-tick-section="labels"]')
+      for (const [prop, initial, value] of [['weight', 'true', 'normal'], ['style', 'false', 'italic']]) {
+        const toggle = labels.locator(`[data-prop="${prop}"] button[aria-pressed]`)
+        await expect(toggle).toHaveAttribute('aria-pressed', initial)
+        const rendered = page.waitForResponse(r => new URL(r.url()).pathname === '/api/engine/render' &&
+          r.request().postDataJSON()?.patches?.some((p: { gid: string; prop: string; value: string }) =>
+            p.gid === 'axes_0.xticks' && p.prop === prop && p.value === value))
+        await toggle.click()
+        expect((await rendered).status()).toBe(200)
+      }
+    }
+    let editedReferenceWidth: number | undefined
     const sharedPen: { gid: string; prop: 'linewidth' | 'markersize'; value: number }[] = []
-    if (symbolLegend) {
+    if (cornerHistogram || symbolLegend) {
       await openElementsTab(page)
       if (symbolLegend) {
         // The third spectrum shares both sizes with the first. The inspector uses
@@ -585,6 +667,8 @@ async function editAndReopen(sample: WorksheetSample, page: Page, app: typeof st
           if (value !== requested) sharedPen.push({ gid, prop, value })
         }
         expect(sharedPen).toHaveLength(2)
+      } else {
+        editedReferenceWidth = await changePen('axes_0.lines_2', 'linewidth', original.chart.model.axes[0].identity_line.linewidth, '3.5')
       }
     }
     if (sample.markerGid) {
@@ -663,6 +747,7 @@ async function editAndReopen(sample: WorksheetSample, page: Page, app: typeof st
     }
     const draggedTitle = new Map([
       ['iris', sample.cell?.column === 'Book2_I' ? 'axes_0.xlabel' : 'axes_0.ylabel'],
+      ['originlab/BoxHist', 'axes_0.xlabel'],
       ['originlab/Ternary0at1node', 'fig.texts_2'],
     ]).get(sample.file)
     const wrappedTitle = sample.file === 'iris' && draggedTitle === 'axes_0.xlabel'
@@ -697,6 +782,14 @@ async function editAndReopen(sample: WorksheetSample, page: Page, app: typeof st
     if (draggedTitle) {
       await openElementsTab(page)
       const row = page.locator(`[data-el="${draggedTitle}"]`)
+      if (sample.file === 'originlab/BoxHist') {
+        await row.click({ button: 'right' })
+        const shown = page.waitForResponse(r => new URL(r.url()).pathname === '/api/engine/render' &&
+          !r.request().postDataJSON()?.patches?.some((p: { gid: string; prop: string; value: unknown }) =>
+            p.gid === draggedTitle && p.prop === 'visible' && p.value === false))
+        await page.getByRole('menuitem', { name: /恢复显示|Show again/ }).click()
+        expect((await shown).status()).toBe(200)
+      }
       await row.click()
       if (wrappedTitle) {
         const field = page.locator('[data-prop="text"]')
@@ -838,6 +931,10 @@ async function editAndReopen(sample: WorksheetSample, page: Page, app: typeof st
       expect(receipt.widened_columns).toEqual([sample.widenedColumn])
       await expect(page.locator('[data-toast-layout="pill"]').filter({ hasText: /Book2_A 已按高精度数值保存|Book2_A kept at full precision/ })).toBeVisible()
     }
+    if (cornerHistogram) {
+      expect(receipt.preview).toBe('updated_with_secondary')
+      await expect(page.getByText(/深色模式缩略图沿用原样|dark-mode thumbnail is unchanged/)).toBeVisible()
+    }
     if (sample.file === 'originlab/clusterscatters') {
       expect(receipt.preview).toBe('retained')
       await expect(page.getByText(/已保留原缩略图|original thumbnail is kept/)).toBeVisible()
@@ -845,6 +942,10 @@ async function editAndReopen(sample: WorksheetSample, page: Page, app: typeof st
     const file = path.join(project, 'tavottofile', 'export', receipt.file)
     copyFileSync(file, info.outputPath('edited.opju'))
     const cold = await open(file)
+    if (cornerHistogram) {
+      expect(original.chart.model.axes[0].identity_line.linewidth).toBe(2)
+      expect(editedReferenceWidth).toBeGreaterThan(2)
+    }
     if (header) {
       const metadata = original.chart.model.column_metadata ?? {}
       const aliases = Object.keys(original.chart.model.dataset.columns).filter(column =>
@@ -866,6 +967,11 @@ async function editAndReopen(sample: WorksheetSample, page: Page, app: typeof st
       for (const gid of ['axes_0.xlabel', 'axes_0.xticks']) {
         expect(cold.patches).toContainEqual({ gid, prop: 'fontfamily', value: 'Arial' })
       }
+    }
+    if (sample.file === 'originlab/MeanConnBox') {
+      expect(cold.patches).toContainEqual({ gid: 'axes_0.xticks', prop: 'style', value: 'italic' })
+      expect(cold.patches).not.toContainEqual({ gid: 'axes_0.xticks', prop: 'weight', value: 'bold' })
+      expect(cold.patches).toContainEqual({ gid: 'axes_0.yticks', prop: 'weight', value: 'bold' })
     }
     const binding = structuredClone(original.chart.binding)
     if (sample.file === 'originlab/Ternary0at1node') {
@@ -995,10 +1101,17 @@ async function editAndReopen(sample: WorksheetSample, page: Page, app: typeof st
       expect(axes[0].spatial_titles[1].worksheet_label).toMatchObject({ column: 'Book1_B', prefer_comment: true })
       axes[0].spatial_titles[1].text = '250'
     }
+    if (sample.file === 'originlab/HorBox') {
+      expect(axes[0].axis_label_links.x.column).toBe('Book1_A')
+      expect(axes[0].row_tick_labels.y[0].column).toBe('Book1_A')
+      axes[0].xlabel = 'Batch 1'
+    }
     if (editedTickWidth !== undefined) {
       axes[0].tick_marks.x_major.width = editedTickWidth
       axes[0].tick_marks.x_major.color = offsetInk
     }
+    if (cornerHistogram) axes[0].identity_line.linewidth = editedReferenceWidth
+    if (sample.file === 'originlab/BoxNWidth') axes[0].tick_label_table.labels[0] = 'Sample A'
     if (sample.file === 'originlab/Ternary0at1node') {
       const initial = original.chart.model.texts[2]
       const moved = cold.chart.model.texts[2]
@@ -1015,6 +1128,10 @@ async function editAndReopen(sample: WorksheetSample, page: Page, app: typeof st
     }
     expect(cold.chart.model.axes).toEqual(axes)
     const series = structuredClone(original.chart.model.series)
+    if (storedCounts) {
+      expect(series[1].sample_histogram.cache.counts).toEqual([6, 3, 3, 3, 0, 0])
+      delete series[1].sample_histogram.cache
+    }
     if (sample.file === 'originlab/3DBar2Plane') {
       expect(series[0].bar_plane.width_fraction).toBe(0.8)
       expect(series[1].bar_plane.width_source).toBe(series[0].id)
@@ -1046,6 +1163,10 @@ async function editAndReopen(sample: WorksheetSample, page: Page, app: typeof st
     if (sample.file === 'originlab/clusterscatters') {
       expect(series[0].row_groups.symbols.fixed_shape).toBe('o')
       series[0].row_groups.symbols.fixed_shape = 'D'
+    } else if (sample.file === 'originlab/BoxStyle') {
+      const outlier = series.find((s: { id: string }) => s.id === 'plot1_inner_outliers')
+      expect(outlier.style.marker).toBe('^')
+      outlier.style.marker = 'D'
     } else if (sample.file === 'originlab/Delaunay') {
       expect(series[0].connection).toBe('delaunay')
       expect(series[0].style.marker).toBe('o')
@@ -1066,7 +1187,30 @@ async function editAndReopen(sample: WorksheetSample, page: Page, app: typeof st
           expected[key] = expected[key].map((name: string) => name === 'Milk' ? value : name)
         }
       }
+      if (cornerHistogram) {
+        expect(cold.chart.model.column_differences).toEqual({ Book1_D: ['Book1_A', 'Book1_B'] })
+        expected.Book1_D[row] = expected.Book1_A[row] - expected.Book1_B[row]
+        expect(expected.Book1_D[row]).toBe(0.25)
+        expect(cold.chart.model.axes[1].rotation).toBe(-45)
+      }
       for (const [key, extra] of Object.entries(sample.otherCells ?? {})) expected[key][row] = extra
+      if (sample.file === 'originlab/BoxNWidth') {
+        expected['Book2_A@3'].length = 120
+        expected['Book2_B@3'].push(8.5, 8.5, 8.5, 8.5)
+      }
+      if (sample.file === 'originlab/BoxHist') {
+        expected.Book1_A.push(1660, 1660)
+        expect(cold.chart.model.series.filter((s: { percentile_guide?: number }) => s.percentile_guide !== undefined)).toHaveLength(5)
+      }
+      if (sample.file === 'originlab/IShape') {
+        for (const name of ['plot1_whiskers', 'plot1_extrema', 'plot1_percentiles']) expected[name] = [33, 89]
+        expected.Book1_A.push(54, 54)
+        expected.plot1_mean = [5204 / 95]
+      }
+      if (sample.file === 'penguins_box') {
+        expect(expected.plot1_lower).toEqual([3350, 2850, 2850, 2850])
+        expected.plot1_lower = [3350, 2501, 2501, 2501]
+      }
       expect(cold.chart.model.dataset.columns).toEqual(expected)
       if (sample.file === 'originlab/MeanRef') {
         const axis = original.chart.model.axes[0]
