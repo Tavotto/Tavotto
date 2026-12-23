@@ -119,11 +119,11 @@ export function DataPanel() {
   // 「需要你确认」：事实在后端（候选带 `error`、响应带 `error_confirmed`、`defaults` 里有 `pick_design`），这里只翻译成行。
   // 误差线看的是**此刻预览的那一张**；重复测量一旦问过就留着（确认后后端不再问，但那一行要能再改）
   const shownCand = previewOf(candidates, thumbs, previewKey)
-  // 横向排序点图（`ranking_dots`）把数值画在横轴上：此刻预览的是它时，数值列那一行写「数值」（已批准的 `groupLevels.value`），别的图仍是「纵轴」；切换预览的备选标签跟着变
+  // 横向排序点图（`ranking_dots`）与森林图（`forest`）把数值画在横轴上：此刻预览的是它时，数值列那一行写「数值」（已批准的 `groupLevels.value`），别的图仍是「纵轴」；切换预览的备选标签跟着变
   // 请求在途时先显示用户刚选的纵轴（回来后以响应的 `roles.y` 为准）：`answers.y` 是字符串（单列）或数组（多列）
   const askedY = typeof answers.y === 'string' ? [answers.y] : Array.isArray(answers.y) ? (answers.y as string[]) : []
   const yShown = loading && askedY.length > 0 ? askedY : (roles?.yAll ?? [])
-  const yLabelKey = shownCand?.title_code === 'ranking_dots' ? 'dataFigureV2.groupLevels.value' : 'dataFigureV2.panel.y'
+  const yLabelKey = shownCand?.title_code === 'ranking_dots' || shownCand?.title_code === 'forest' ? 'dataFigureV2.groupLevels.value' : 'dataFigureV2.panel.y'
   // 热图（ADR 0178 修订 2026-12-15）画的是名字列 × 全部数值列，与这里的横轴 / 纵轴不是同一回事：预览它时收起这两行，免得读成「只画了这两列」
   const heatmapShown = shownCand?.title_code.startsWith('heatmap') ?? false
   // 判据在 `lib/dataConfirm`（对话里的备选卡片读同一份）
