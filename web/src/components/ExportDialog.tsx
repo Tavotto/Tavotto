@@ -3917,6 +3917,8 @@ export function ResultBlock({
       <Notice
         tone="danger"
         data-export-failed
+        // 缺哪些字体 / 依赖是技术信息：收在「详情」里，正文只留一句话
+        detail={job.error?.code === "backend_unavailable" && job.error.params?.reason ? String(job.error.params.reason) : undefined}
         action={
           special ??
           (job.error?.recoverable !== false ? (

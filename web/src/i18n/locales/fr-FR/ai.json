@@ -54,15 +54,6 @@
     "minutes": "{{m}} min {{s}} s",
     "seconds": "{{value}} s"
   },
-  "effortDesc": {
-    "high": "Modifications en plusieurs étapes et mises en page réfléchies",
-    "low": "Retouches simples, en quelques secondes",
-    "max": "Le plus minutieux ; nettement plus de temps et de quota",
-    "medium": "Équilibre entre rapidité et qualité",
-    "minimal": "Uniquement la modification la plus directe ; le plus rapide",
-    "xhigh": "Plus approfondi qu’« Élevé » ; plus de temps et de quota",
-    "ultra": "Au-delà de « Très élevé » ; le plus de temps et de quota"
-  },
   "effortLabel": {
     "high": "Élevé",
     "low": "Faible",
@@ -350,6 +341,18 @@
     "timeout": "Délai expiré"
   },
   "tabLabel": "IA",
+  "draw": {
+    "entry": "Dessiner un schéma",
+    "entryEarly": "Dessiner un schéma · Accès anticipé {{pro}}",
+    "title": "Que souhaitez-vous dessiner ?",
+    "hint": "Décrivez le sujet et les points clés. Un modèle très performant est recommandé.",
+    "placeholder": "Par exemple : le trajet des ions et des électrons pendant la charge et la décharge d’une batterie lithium-ion",
+    "ownAi": "{{agent}} ne permet pas encore de dessiner des schémas. Utilisez votre propre abonnement IA.",
+    "useOther": "Utiliser {{name}}",
+    "cardTitle": "Schéma",
+    "cardSummary": "Chaque élément reste modifiable",
+    "cardApplied": "Placé sur le canevas"
+  },
   "dataChat": {
     "cards": {
       "made": "Figure créée et ouverte sur le canevas.",

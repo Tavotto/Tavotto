@@ -215,7 +215,8 @@ export function ChartBindDialog() {
         {/* 右：三步。常用的只露这三件事，其余收进「更多设置」 */}
         <div className="min-w-0 space-y-6">
           {!s.scene && s.error && <Button onClick={() => { void s.loadScene() }}>{t('chartBind.retryScene')}</Button>}
-          <fieldset disabled={!s.scene} className="space-y-6">
+          {/* fieldset 的默认最小宽是内容宽：不写 min-w-0，列名一多整列就撑出弹窗 */}
+          <fieldset disabled={!s.scene} className="min-w-0 space-y-6">
             <section className="space-y-2">
               {step(1, t('chartBind.stepData'), dataReady, false, columns.length > 0 ? t('chartBind.tableSize', { rows, cols: columns.length }) : undefined)}
               {(!page || needsColumns || columns.length > 0) && <TextArea aria-label={t('chartBind.data')} data-chart-data rows={5} maxRows={10} wrap="off"
@@ -229,7 +230,7 @@ export function ChartBindDialog() {
               {page?.series.some(series => series.stored_box_summary && !series.stored_box_summary.calculation) && <p data-saved-box-statistics className="text-xs text-ink-2">
                 {t('chartBind.savedBoxStatistics')}
               </p>}
-              {s.form.depthHeaders && <fieldset className="space-y-2">
+              {s.form.depthHeaders && <fieldset className="min-w-0 space-y-2">
                 <legend className="type-title">{t(worksheetCaptions ? 'chartBind.worksheetHeaders' : page?.axes.some(a => a.depth_projection?.camera?.floor_axes?.headers) ? 'chartBind.worksheetColumns' : 'chartBind.worksheetDepth')}</legend>
                 <div className="grid grid-cols-2 gap-2">
                   {Object.entries(s.form.depthHeaders).flatMap(([column, fields]) =>
@@ -278,7 +279,7 @@ export function ChartBindDialog() {
                   {t('chartBind.fillVectorHead', { index: page.series.findIndex(sr => sr.id === id) + 1 })}
                 </label>)}
               {Object.entries(s.form.ringLayouts ?? {}).map(([id, dimensions]) =>
-                <fieldset key={id} className="space-y-1.5">
+                <fieldset key={id} className="min-w-0 space-y-1.5">
                   {Object.keys(s.form.ringLayouts ?? {}).length > 1 && <legend className="mb-1.5 text-xs text-ink-2">
                     {t('chartBind.ringLayout', { panel: page.axes.findIndex(axis => page.series.some(sr => sr.id === id && sr.axes === axis.id)) + 1 })}</legend>}
                   <div className="grid grid-cols-[repeat(auto-fit,minmax(6.5rem,1fr))] gap-2">
@@ -378,7 +379,7 @@ export function ChartBindDialog() {
                 <Select ariaLabel={t('chartBind.xKind')} value={s.form.xKind}
                   options={[{ value: 'numeric', label: t('chartBind.numeric') }, { value: 'categorical', label: t('chartBind.categorical') }]}
                   onChange={xKind => s.patchForm({ xKind })} />
-                <fieldset className="space-y-1.5">
+                <fieldset className="min-w-0 space-y-1.5">
                   <legend className="text-xs text-ink-2">{t('chartBind.rect')}</legend>
                   <div className="grid grid-cols-4 gap-2">
                     {[t('chartBind.rectX'), t('chartBind.rectY'), t('chartBind.rectWidth'), t('chartBind.rectHeight')].map((label, i) => (
@@ -393,7 +394,7 @@ export function ChartBindDialog() {
                     onChange={e => s.patchForm({ axesNodes: e.target.value.split(/\r?\n/).map(v => v.trim()).filter(Boolean) })} />
                 </label>
                 {(['x', 'y'] as const).filter(axis => axis !== 'x' || s.form.xKind === 'numeric').map(axis => (
-                  <fieldset key={axis} className="space-y-1.5">
+                  <fieldset key={axis} className="min-w-0 space-y-1.5">
                     <legend className="text-xs text-ink-2">{axis === 'x' ? t('chartBind.axis.x') : t('chartBind.axis.y')}</legend>
                     <div className="grid grid-cols-2 gap-2">
                       {numberCell(t('chartBind.firstPosition'), s.form[axis].p1_user, v => s.patchForm({ [axis]: { ...s.form[axis], p1_user: v } }), { 'data-chart-axis-field': 'p1_user', title: t('chartBind.firstPosition') })}
@@ -401,7 +402,7 @@ export function ChartBindDialog() {
                     </div>
                   </fieldset>
                 ))}
-                <fieldset className="space-y-2">
+                <fieldset className="min-w-0 space-y-2">
                   <legend className="text-xs text-ink-2">{t('chartBind.legend.title')}</legend>
                   {s.form.legend.map((lg, li) => (
                     <div key={li} data-chart-legend={li} className="space-y-2 rounded-lg border border-border p-2.5">
@@ -483,7 +484,7 @@ function MatrixCellEditor({ rows, encoding, edits, onChange, binned }: {
     ? `${t('chartBind.matrixRow')} 1–${rows.length}`
     : `${t('chartBind.matrixColumn')} 1–${width}`
   const key = [r, c].join(',')
-  return <fieldset className="space-y-1.5 text-xs">
+  return <fieldset className="min-w-0 space-y-1.5 text-xs">
     <legend className="mb-1 text-xs text-ink-2">
       {t(binned ? 'chartBind.binMatrixTitle' : 'chartBind.matrixCells', { rows: rows.length, cols: width })}</legend>
     {binned && <p className="text-ink-3">{t('chartBind.manualBinning')}</p>}

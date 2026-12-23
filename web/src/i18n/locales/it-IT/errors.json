@@ -111,7 +111,7 @@
     "annotations_need_pdf": "Questa risorsa non ha un PDF vettoriale. Non è ancora possibile riportare le annotazioni nell’originale.",
     "artifact_rejected": "Il file esportato non ha superato la verifica {{policy}} ({{failed}}) e non è stato pubblicato.",
     "backend_retired": "TAVOTTO_RENDER_BACKEND={{value}} indica il motore di rendering PyMuPDF, non più supportato. Rimuovi la variabile per usare il motore predefinito.",
-    "backend_unavailable": "Il motore di rendering non è disponibile (dipendenza o font mancanti): {{reason}}. Reinstalla l’app per ripararlo.",
+    "backend_unavailable": "Il motore di rendering non è disponibile (dipendenza o font mancanti). Reinstalla l’app per ripararlo.",
     "backend_unknown": "TAVOTTO_RENDER_BACKEND={{value}} non è un motore di rendering riconosciuto. Rimuovi la variabile per usare il motore predefinito.",
     "bad_background": "Impostazione dello sfondo sconosciuta: {{value}}.",
     "bad_filename": "Impossibile usare questo nome file: {{reason}}. Provane un altro.",

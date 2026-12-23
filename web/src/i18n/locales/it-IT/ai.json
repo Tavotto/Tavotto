@@ -54,15 +54,6 @@
     "minutes": "{{m}} min {{s}} s",
     "seconds": "{{value}} s"
   },
-  "effortDesc": {
-    "high": "Modifiche in più passaggi e layout che richiedono riflessione",
-    "low": "Ritocchi semplici, pronti in pochi secondi",
-    "max": "Il più accurato; richiede molto più tempo e quota",
-    "medium": "Equilibrio tra velocità e qualità",
-    "minimal": "Solo la modifica più diretta; il più rapido",
-    "xhigh": "Più approfondito di “Alto”; richiede più tempo e quota",
-    "ultra": "Oltre “Molto alto”; il massimo di tempo e quota"
-  },
   "effortLabel": {
     "high": "Alto",
     "low": "Basso",
@@ -350,6 +341,18 @@
     "timeout": "Tempo scaduto"
   },
   "tabLabel": "IA",
+  "draw": {
+    "entry": "Disegna uno schema",
+    "entryEarly": "Disegna uno schema · Accesso anticipato {{pro}}",
+    "title": "Che cosa vuole disegnare?",
+    "hint": "Descriva l’argomento e i punti chiave. Si consiglia un modello molto capace.",
+    "placeholder": "Per esempio: il percorso di ioni ed elettroni durante la carica e la scarica di una batteria agli ioni di litio",
+    "ownAi": "{{agent}} non supporta ancora il disegno di schemi. Usi il proprio abbonamento IA.",
+    "useOther": "Usa {{name}}",
+    "cardTitle": "Schema",
+    "cardSummary": "Ogni parte resta modificabile",
+    "cardApplied": "Inserito nell’area di lavoro"
+  },
   "dataChat": {
     "cards": {
       "made": "Creata e aperta sulla tela.",

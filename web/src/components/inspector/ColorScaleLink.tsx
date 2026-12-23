@@ -67,7 +67,8 @@ export function ColorScaleLink({
         >
           <Link2 size={ICON_SIZE.sm} className="shrink-0 text-ink-3" aria-hidden />
           <span className="min-w-0 flex-1 truncate text-xs text-ink-2" title={el('colorScaleTip')}>
-            {el('colorScaleLinked', { label })}
+            {/* 名字以编号结尾时（「线集合 1」）与后面的汉字隔开；多余的空格由浏览器折叠 */}
+            {el('colorScaleLinked', { label: /[0-9A-Za-z]$/.test(label) ? `${label} ` : label })}
           </span>
           <Tip label={el('colorScaleTip')}>
             <Button

@@ -253,12 +253,7 @@ export function CanvasPage() {
       {single ? (
         // 单图编辑按原图尺寸导出，多图排版的页面尺寸这时不生效，整组不显示（用户 11-17：单图别出现多图排版设置）；
         // 加第二张图进入排版后页面尺寸照常是主角
-        <>
-          <p data-single-export-note className="type-caption mx-3 mb-2">
-            {cv('singleNote')}
-          </p>
-          <div aria-hidden className="mx-3 mb-1 h-px bg-border" />
-        </>
+        <div aria-hidden className="mx-3 mb-1 h-px bg-border" />
       ) : (
         <Section title={cv('pageSize')} className="pb-1.5">{pageControls}</Section>
       )}

@@ -824,7 +824,7 @@
   },
   "runtimePanel": {
     "placeholder": "Figure générée par un script",
-    "placeholderHint": "Double-cliquez pour la modifier — {{script}} sera exécuté pour la régénérer"
+    "placeholderHint": "Double-cliquez pour la modifier"
   },
   "scan": {
     "line": {
@@ -928,7 +928,6 @@
     "scriptErrorAt": "{{error}} (ligne {{line}})",
     "syntaxError": "Le script contient une erreur de syntaxe",
     "syntaxErrorAt": "Le script contient une erreur de syntaxe",
-    "runtimeNamesNote": "Les noms des sorties ne sont connus qu’après l’exécution.",
     "starting": "Démarrage de l’environnement de rendu…",
     "viewResults": "Afficher les figures capturées",
     "groupInfraName": "Scripts d’outillage et de configuration",

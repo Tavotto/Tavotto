@@ -2152,7 +2152,7 @@
       "sourceUpgrade": "Pour une copie des sources, exécutez",
       "upgrading": "Mise à niveau…",
       "lastCheckedNoUpdate": "{{time}} · Aucune nouvelle version",
-      "lastCheckedUnknown": "Aucune recherche effectuée : la dernière version est inconnue",
+      "lastCheckedUnknown": "Aucune recherche effectuée",
       "title": "Mises à jour",
       "notesTitle": "Nouveautés",
       "autoDownload": "Télécharger les mises à jour en arrière-plan",
@@ -3114,7 +3114,6 @@
     "remapRelink": "Certains instantanés de figure ont été capturés avec la correspondance des entrées d’un autre ordinateur. Après l’ouverture du projet, reliez de nouveau ces figures à leurs fichiers d’origine ; les anciens chemins ne seront pas réutilisés.",
     "entry": "Installer une archive de projet dans un nouveau dossier…",
     "title": "Installer une archive de projet",
-    "description": "Examinez les ressources, puis installez-les dans un nouveau projet. Votre mise en page actuelle est conservée à l’ouverture.",
     "inspecting": "Examen de l’archive de projet…",
     "installing": "Installation des ressources. Si vous fermez cette fenêtre, le projet ne s’ouvrira pas automatiquement ; le résultat de l’installation sera toutefois conservé.",
     "opening": "Ouverture du projet et enregistrement de sa copie de travail…",
@@ -3131,7 +3130,6 @@
     "destination": "Nouveau dossier de projet",
     "chooseDestination": "Choisir l’emplacement…",
     "pickParent": "Choisissez le dossier parent du nouveau projet",
-    "newDirectory": "Saisissez le chemin complet d’un dossier qui n’existe pas encore.",
     "missing_one": "Il manque {{count}} ressource dans l’archive. Ajoutez-la, puis exportez de nouveau l’archive.",
     "missing_many": "Il manque {{count}} ressources dans l’archive. Ajoutez-les, puis exportez de nouveau l’archive.",
     "missing_other": "Il manque {{count}} ressources dans l’archive. Ajoutez-les, puis exportez de nouveau l’archive.",
@@ -3247,6 +3245,7 @@
         "name": "Annoter pour réviser",
         "line": "Annotez la figure : elle est révisée en conséquence"
       },
+      "diagram": { "name": "Dessin de schémas", "line": "Un schéma complet à partir de zéro, accès anticipé" },
       "submission": {
         "name": "Contrôle avant soumission",
         "line": "Contrôle point par point selon la revue"

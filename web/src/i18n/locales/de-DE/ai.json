@@ -53,15 +53,6 @@
     "minutes": "{{m}} min {{s}} s",
     "seconds": "{{value}} s"
   },
-  "effortDesc": {
-    "high": "Mehrstufige Änderungen und anspruchsvolle Layouts",
-    "low": "Einfache Anpassungen in wenigen Sekunden",
-    "max": "Am gründlichsten; deutlich mehr Zeit und Kontingent",
-    "medium": "Ausgewogen zwischen Geschwindigkeit und Qualität",
-    "minimal": "Nur die direkteste Änderung; am schnellsten",
-    "xhigh": "Gründlicher als „Hoch“; mehr Zeit und Kontingent",
-    "ultra": "Gründlicher als „Sehr hoch“; am meisten Zeit und Kontingent"
-  },
   "effortLabel": {
     "high": "Hoch",
     "low": "Niedrig",
@@ -340,6 +331,18 @@
     "timeout": "Zeitüberschreitung"
   },
   "tabLabel": "KI",
+  "draw": {
+    "entry": "Schema zeichnen",
+    "entryEarly": "Schema zeichnen · {{pro}} Vorabzugang",
+    "title": "Was möchten Sie zeichnen?",
+    "hint": "Beschreiben Sie Thema und Kernpunkte. Empfohlen wird ein besonders leistungsfähiges Modell.",
+    "placeholder": "Zum Beispiel: Wege von Ionen und Elektronen beim Laden und Entladen einer Lithium-Ionen-Batterie",
+    "ownAi": "{{agent}} unterstützt das Zeichnen von Schemata noch nicht. Bitte verwenden Sie Ihr eigenes KI-Abonnement.",
+    "useOther": "{{name}} verwenden",
+    "cardTitle": "Schema",
+    "cardSummary": "Jeder Teil bleibt bearbeitbar",
+    "cardApplied": "Auf der Leinwand platziert"
+  },
   "dataChat": {
     "cards": {
       "made": "Erstellt und auf der Zeichenfläche geöffnet.",

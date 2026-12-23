@@ -111,7 +111,7 @@
     "annotations_need_pdf": "この素材にはベクター PDF がありません。注釈を元の図に書き戻すことはまだできません。",
     "artifact_rejected": "エクスポートしたファイルが {{policy}} のチェック（{{failed}}）に合格しなかったため、公開されませんでした。",
     "backend_retired": "TAVOTTO_RENDER_BACKEND={{value}} は、提供が終了した PyMuPDF レンダラーを指しています。この変数を削除すると、デフォルトのレンダラーが使用されます。",
-    "backend_unavailable": "レンダラーを使用できません（依存パッケージまたはフォントが不足しています）：{{reason}}。再インストールして修復してください。",
+    "backend_unavailable": "レンダラーを使用できません（依存パッケージまたはフォントが不足しています）。再インストールして修復してください。",
     "backend_unknown": "TAVOTTO_RENDER_BACKEND={{value}} は既知のレンダラーではありません。この変数を削除すると、デフォルトのレンダラーが使用されます。",
     "bad_background": "不明な背景の設定です：{{value}}。",
     "bad_filename": "このファイル名は使用できません：{{reason}}。別の名前をお試しください。",

@@ -2120,7 +2120,7 @@
       "sourceUpgrade": "Führen Sie bei einem Quellcode-Checkout Folgendes aus:",
       "upgrading": "Wird aktualisiert …",
       "lastCheckedNoUpdate": "{{time}} · Keine neue Version",
-      "lastCheckedUnknown": "Noch nie geprüft – die neueste Version ist unbekannt",
+      "lastCheckedUnknown": "Noch nie geprüft",
       "title": "Updates",
       "notesTitle": "Neuerungen",
       "autoDownload": "Updates im Hintergrund herunterladen",
@@ -3078,7 +3078,6 @@
     "remapRelink": "Einige Momentaufnahmen von Abbildungen wurden mit der Eingabezuordnung eines anderen Computers erfasst. Verknüpfen Sie diese Abbildungen nach dem Öffnen des Projekts erneut mit ihren Originaldateien; die alten Pfade werden nicht übernommen.",
     "entry": "Projektpaket in neuem Ordner installieren …",
     "title": "Projektpaket installieren",
-    "description": "Prüfen Sie die Ressourcen, und installieren Sie dann ein neues Projekt. Ihr aktuelles Layout bleibt beim Öffnen erhalten.",
     "inspecting": "Projektpaket wird geprüft …",
     "installing": "Ressourcen werden installiert. Wenn Sie dieses Fenster schließen, wird das Projekt nicht automatisch geöffnet; das Installationsergebnis bleibt erhalten.",
     "opening": "Projekt wird geöffnet und Arbeitskopie gespeichert …",
@@ -3095,7 +3094,6 @@
     "destination": "Neuer Projektordner",
     "chooseDestination": "Ort auswählen …",
     "pickParent": "Übergeordneten Ordner für das neue Projekt auswählen",
-    "newDirectory": "Geben Sie einen vollständigen Ordnerpfad ein, der noch nicht existiert.",
     "missing_one": "Im Paket fehlt {{count}} Ressource. Fügen Sie sie hinzu, und exportieren Sie das Paket erneut.",
     "missing_other": "Im Paket fehlen {{count}} Ressourcen. Fügen Sie sie hinzu, und exportieren Sie das Paket erneut.",
     "dependencies": "Die Ausführungsabhängigkeiten sind nicht vollständig bestätigt. Bei der Installation werden keine Skripte aus dem Paket ausgeführt.",
@@ -3209,6 +3207,7 @@
         "name": "Per Kommentar überarbeiten",
         "line": "Abbildung kommentieren – sie wird überarbeitet"
       },
+      "diagram": { "name": "Schemazeichnung", "line": "Ein ganzes Schema von Grund auf, Vorabzugang" },
       "submission": {
         "name": "Einreichungsprüfung",
         "line": "Abgleich mit den Journalvorgaben"

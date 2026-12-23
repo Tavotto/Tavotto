@@ -88,7 +88,7 @@ const hist = (count: number) => msg('history.applyChangePlan', { count }, 'works
  * 发起一次矢量编辑方案。→ 方案卡的键；没发（没有选区矢量对象 / 已有一份在生成）= null。
  * 失败（没连 AI、请求被拒…）也留一张失败卡，带稳定码与可走的下一步，不报错卡住。
  */
-export function runVectorEdit(instruction: string, selection: readonly string[], opts: { followsKey?: string; allowEmpty?: boolean; reference?: string } = {}): string | null {
+export function runVectorEdit(instruction: string, selection: readonly string[], opts: { followsKey?: string; allowEmpty?: boolean; reference?: string; draw?: boolean } = {}): string | null {
   const store = useChangePlanStore.getState
   const doc = useDocumentStore.getState()
   const sel = vectorSelectionOf(doc.doc.objects, selection)
@@ -116,6 +116,7 @@ export function runVectorEdit(instruction: string, selection: readonly string[],
     instruction: text,
     // 接在图内卡后面：同一条指令只画一次用户气泡（`ChangePlanTurn`）
     ...(opts.followsKey ? { followsKey: opts.followsKey } : {}),
+    ...(opts.draw ? { draw: true } : {}),
     unchecked: {},
     request: { instruction: text },
     comments: [],
@@ -128,19 +129,19 @@ export function runVectorEdit(instruction: string, selection: readonly string[],
         // 重来按此刻的快照与选区（不是出发时的）：之前选的对象还在就还选它们，不在了就按此刻选中的
         const now = useDocumentStore.getState().doc.objects
         const keep = vectorSelectionOf(now, sel)
-        void runVectorEdit(text, keep.length ? keep : useSelectionStore.getState().ids, { allowEmpty: opts.allowEmpty, reference: opts.reference })
+        void runVectorEdit(text, keep.length ? keep : useSelectionStore.getState().ids, { allowEmpty: opts.allowEmpty, reference: opts.reference, draw: opts.draw })
       },
       holds: () => true,
       landed: () => false,
     },
   }
   store().addLayoutEntry(entry)
-  void drive(key, ctx, snap, sel, text, guard, opts.reference)
+  void drive(key, ctx, snap, sel, text, guard, opts.reference, opts.draw)
   return key
 }
 
 /** 发请求、轮询到方案、出卡（后台跑，卡片已经在对话里「生成中」了） */
-async function drive(key: string, ctx: Ctx, snap: VectorSnapshot, sel: string[], text: string, guard: ReturnType<typeof captureProjectEpoch>, reference?: string): Promise<void> {
+async function drive(key: string, ctx: Ctx, snap: VectorSnapshot, sel: string[], text: string, guard: ReturnType<typeof captureProjectEpoch>, reference?: string, draw?: boolean): Promise<void> {
   const store = useChangePlanStore.getState
   const alive = () => guard.still() && sameContext(ctx) && store().entries[key]?.status === 'generating'
   const fail = (code: string, params?: Record<string, unknown>) => {
@@ -161,6 +162,7 @@ async function drive(key: string, ctx: Ctx, snap: VectorSnapshot, sel: string[],
       selection: sel,
       locale: currentLocale(),
       ...(reference ? { reference: { data_base64: reference } } : {}),
+      ...(draw ? { draw: true } : {}),
       ...currentRunSelection(),
       client_request_id: key,
     })

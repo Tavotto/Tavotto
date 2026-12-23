@@ -1394,6 +1394,8 @@ NORMAL_TOOLS = (
     "tavotto_layout_annotate_undo",
     "tavotto_layout_edit_plan",
     "tavotto_layout_edit_apply",
+    "tavotto_layout_draw_plan",
+    "tavotto_layout_draw_apply",
     "tavotto_layout_render",
     "tavotto_layout_preflight",
     "tavotto_layout_export",

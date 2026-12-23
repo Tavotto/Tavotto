@@ -62,15 +62,6 @@
     "minutes": "{{m}}m {{s}}s",
     "seconds": "{{value}}s"
   },
-  "effortDesc": {
-    "high": "Multi-step edits and layouts that need thought",
-    "low": "Simple tweaks, done in seconds",
-    "max": "Most thorough; noticeably more time and quota",
-    "medium": "Balances speed and quality",
-    "minimal": "Only the most direct change; fastest",
-    "xhigh": "Goes deeper than High; more time and quota",
-    "ultra": "Beyond Extra high; the most time and quota"
-  },
   "effortLabel": {
     "high": "High",
     "low": "Low",
@@ -358,6 +349,18 @@
     "timeout": "Timed out"
   },
   "tabLabel": "AI",
+  "draw": {
+    "entry": "Draw a diagram",
+    "entryEarly": "Draw a diagram · {{pro}} early access",
+    "title": "What would you like to draw?",
+    "hint": "Describe the topic and key points. A highly capable model is recommended.",
+    "placeholder": "For example: where ions and electrons go as a lithium-ion battery charges and discharges",
+    "ownAi": "{{agent}} doesn’t support drawing diagrams yet. Please use your own AI subscription.",
+    "useOther": "Use {{name}}",
+    "cardTitle": "Diagram",
+    "cardSummary": "Every part stays editable",
+    "cardApplied": "Placed on the canvas"
+  },
   "dataChat": {
     "cards": {
       "made": "Created and opened on the canvas.",
