@@ -53,15 +53,6 @@
     "minutes": "{{m}} min {{s}} s",
     "seconds": "{{value}} s"
   },
-  "effortDesc": {
-    "high": "Mehrstufige Änderungen und anspruchsvolle Layouts",
-    "low": "Einfache Anpassungen in wenigen Sekunden",
-    "max": "Am gründlichsten; deutlich mehr Zeit und Kontingent",
-    "medium": "Ausgewogen zwischen Geschwindigkeit und Qualität",
-    "minimal": "Nur die direkteste Änderung; am schnellsten",
-    "xhigh": "Gründlicher als „Hoch“; mehr Zeit und Kontingent",
-    "ultra": "Gründlicher als „Sehr hoch“; am meisten Zeit und Kontingent"
-  },
   "effortLabel": {
     "high": "Hoch",
     "low": "Niedrig",

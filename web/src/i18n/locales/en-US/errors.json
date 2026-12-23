@@ -112,7 +112,7 @@
     "annotations_need_pdf": "This asset has no vector PDF. Annotations can’t be written back to the original yet.",
     "artifact_rejected": "The exported file didn’t pass the {{policy}} check ({{failed}}) and was not published.",
     "backend_retired": "TAVOTTO_RENDER_BACKEND={{value}} points at the retired PyMuPDF renderer. Unset the variable to use the default renderer.",
-    "backend_unavailable": "The renderer is unavailable (missing dependency or fonts): {{reason}}. Reinstall to repair.",
+    "backend_unavailable": "The renderer is unavailable (missing dependency or fonts). Reinstall to repair.",
     "backend_unknown": "TAVOTTO_RENDER_BACKEND={{value}} is not a known renderer. Unset the variable to use the default renderer.",
     "bad_background": "Unknown background setting: {{value}}.",
     "bad_filename": "That file name can’t be used: {{reason}}. Try a different one.",

@@ -228,9 +228,7 @@ export function ProPage() {
             description={
               !active ? (
                 <span data-pro-usage-note>{ps('usage.expired')}</span>
-              ) : loadingUsage ? undefined : used === null ? (
-                <span data-pro-usage-note>{ps('usage.unknown')}</span>
-              ) : note ? (
+              ) : loadingUsage || used === null ? undefined : note ? (
                 <span data-pro-usage-note>{note}</span>
               ) : undefined
             }
@@ -238,6 +236,11 @@ export function ProPage() {
             control="auto"
           >
             {active && loadingUsage && <UsageSkeleton />}
+            {active && !loadingUsage && used === null && (
+              <span className="text-sm text-ink-2" data-pro-usage-note>
+                {ps('usage.unknown')}
+              </span>
+            )}
             {active && used !== null && (
               <div className="flex w-full items-center justify-end gap-3">
                 <ProgressBar className="w-36 shrink-0" pct={Math.round(used * 100)} label={ps('usage.agentBar', { name: agentName })} />

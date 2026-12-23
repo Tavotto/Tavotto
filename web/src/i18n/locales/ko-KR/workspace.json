@@ -764,7 +764,7 @@
   },
   "runtimePanel": {
     "placeholder": "스크립트로 생성한 그림",
-    "placeholderHint": "두 번 클릭하여 편집하면 {{script}} 스크립트를 실행하여 다시 생성합니다"
+    "placeholderHint": "두 번 클릭하여 편집"
   },
   "scan": {
     "line": {
@@ -856,7 +856,6 @@
     "scriptErrorAt": "{{error}}({{line}}행)",
     "syntaxError": "스크립트에 구문 오류가 있습니다",
     "syntaxErrorAt": "스크립트에 구문 오류가 있습니다",
-    "runtimeNamesNote": "출력 이름은 실행한 후에만 표시됩니다.",
     "starting": "렌더링 환경 시작 중…",
     "viewResults": "캡처한 그림 보기",
     "groupInfraName": "도구 및 구성 스크립트",
