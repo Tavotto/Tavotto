@@ -68,6 +68,7 @@ GATES = frozenset(
         "convert_host",
         "project_journal",
         "data_prepare",
+        "palette",
         "r_session",
     }
 )
@@ -346,6 +347,15 @@ _HOST: tuple[ToolSpec, ...] = (
         "_project_tool",
         "project_overview",
         note="overview 只读（engine/readiness + layoutannotate）；package 与桌面「导出项目包」同一条链（engine/projectpackage），只写本地文件",
+    ),
+    # 推荐配色（第 5 期）：mode = list | apply；写入走 apply_overrides 同一条链路，项目内可撤销，不另加确认
+    _h(
+        "palette",
+        "figure",
+        "tavotto",
+        "_palette_tool",
+        "palette",
+        note="与桌面「推荐配色」同一份目录（engine/palettes）与系列判定（engine/paletteplan，前端同源对）",
     ),
     # 转成可编辑（第 3 期）：mode = start | status | adopt | discard；改写由宿主模型做，content 经 convertwrite.write 进候选
     _h(
@@ -740,6 +750,4 @@ KNOWN_GAPS: dict[str, str] = {k: v[0] for k, v in _GAPS.items()}
 GAP_MISSING_ROUTE: dict[str, str] = {k: v[1] for k, v in _GAPS.items()}
 
 #: ADR §分期 里还没有对应现有工具的新工具（只给读者对照；不进目录、不参与对拍，但不许与现有名字重名）。
-PLANNED_TOOLS: dict[str, tuple[str, ...]] = {
-    "5": ("tavotto_palette",),
-}
+PLANNED_TOOLS: dict[str, tuple[str, ...]] = {}

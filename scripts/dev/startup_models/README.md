@@ -12,7 +12,7 @@ python scripts/dev/startup_models/check.py /path/to/tla2tools.jar /tmp/tavotto-m
 
 每组条件写出 `case.cfg` 和 `result.log`。根目录 `results.json` 记录源码、配置和工具摘要，另有判定、退出码、生成状态数和去重状态数。在 PR 上，`sha` 是实际受检的合并提交，`pr_head` 是待合入的分支提交。单独运行时缺少的标识保留为空。用一个 TLC 线程检查全部可达状态，每组最多运行 120 秒。解析失败、超时、状态数为零、负对照没有找到指定违例或候选模型出现错误都不能通过。
 
-以下数字来自 2026-12-21（DesktopHandshake 与 SupervisorEpoch 两行为 2026-12-22），macOS arm64，OpenJDK 21.0.8，TLC 1.8.0。各行仅列 `candidate` 配置。另有正常启动、失联、断连及故意去掉保护的对照。共 404 组，其中 47 组应通过，314 组应违反指定不变量，43 组应违反指定时序性质。
+以下数字来自 2026-12-21（`DesktopHandshake`、`SupervisorEpoch` 与 `WriteBack` 三行为 2026-12-22），macOS arm64，OpenJDK 21.0.8，TLC 1.8.0。各行仅列 `candidate` 配置。另有正常启动、失联、断连及故意去掉保护的对照。共 416 组，其中 49 组应通过，324 组应违反指定不变量，43 组应违反指定时序性质。
 
 | 模型 | 生成 / 去重 | 范围 | 产品侧的对照 |
 | --- | --- | --- | --- |
@@ -41,6 +41,7 @@ python scripts/dev/startup_models/check.py /path/to/tla2tools.jar /tmp/tavotto-m
 | [DraftRetention](DraftRetention.tla) | 1548 / 864 | 同文档、同名、同时间戳的两份副本。审阅、重新加载期间可编辑、切项目再返回、替换副本、读盘失败或空间不足。随后模拟定时器、自动测量、离开窗口或手动保存。 | [副本与自动保存](../../../web/src/store/recoveryChoice.test.ts)、[重启与写盘回执](../../../web/src/store/slowSnapshotSave.test.ts)、[双标签页](../../../web/e2e/autosave-conflict.spec.ts) |
 | [SaveAdmission](SaveAdmission.tla) | 465 / 244 | 等待绑定确认、重试、冲突按钮和排队期间可重新打开同名文档、切换项目再返回，或产生另一场冲突。返回后可主动再存一次。 | [等待确认](../../../web/src/store/documentUnconfirmedOpen.test.ts)、[项目队列](../../../web/src/store/projectSave.test.ts)、[失败按钮](../../../web/src/store/saveFailureActions.test.ts)、[浏览器实测](../../../web/e2e/autosave-conflict.spec.ts) |
 | [DocumentPublish](DocumentPublish.tla) | 349 / 216 | 用户按所见摘要确认。生成临时文件、等待占用解除、发布后回执期间，外部版本最多改变两次。区分新建、替换失败、替换后目录同步失败。 | [单文件、占用与回执](../../../tests/test_document_persistence.py)、[项目与迁移](../../../tests/test_project_layout_save.py) |
+| [WriteBack](WriteBack.tla) | 6273 / 3993 | 一次写回依次替换两个文件，外部编辑器最多改两次。身份读不出、备份失败、文件被占用、恢复失败与回滚时读不出可任意组合。 | [身份、回滚与回执](../../../tests/test_write_back.py)、[同大小同时间的外部改动](../../../tests/test_writeback_concurrent_source.py)、[逐步故障](../../../tests/test_writeback_fault_injection.py) |
 | [DocumentExchange](DocumentExchange.tla) | 415 / 237 | 从最后一次成功核对开始，允许两次外部改写或删除。逐步区分首次交换、核对、恢复前的观察、恢复、再次核对以及中途退出。 | [真实退出与部分失败](../../../tests/test_document_exchange.py)、[自动保存到项目](../../../tests/test_autosave_into_project.py)、[另存副本](../../../web/src/store/saveFailureActions.test.ts) |
 | [WindowHandoff](WindowHandoff.tla) | 412 / 268 | 接管、让出、分叉或启动恢复。一次上下文变化，至多两个排队动作、一次重名及一次重试。 | [编辑权与恢复](../../../web/src/store/docWindow.test.ts)、[双标签页](../../../web/e2e/autosave-conflict.spec.ts) |
 | [CloseRedraw](CloseRedraw.tla) | 552 / 290 | 字段最后一次输入、一次自动重画、原稿保存和最多一次补存。试画可在回执前或后返回，也可能一直没返回。 | [关窗](../../../web/src/lib/closeGuard.test.ts)、[重开曲线](../../../web/e2e/render-swap-continuity.spec.ts) |
@@ -83,6 +84,7 @@ python scripts/dev/startup_models/check.py /path/to/tla2tools.jar /tmp/tavotto-m
 - `DraftRetention/other-tab`、`single-slot` 和 `no-space` 分别检查用户看到的版本、两个待恢复副本共存、备份写失败。`old-timer`、`measured-text` 和 `before-unload` 分开检查自动写入来源。`block-explicit` 要求确认保存仍可成功。浏览器会在真实后端运行时装入另一页写的副本，在恢复后推进页面时钟 31 秒，检查写盘次数、原稿字节和屏幕上的对象。模型把一次读改写视为原子步骤，未覆盖两个进程在本机存储的最后一次比对与写入之间同时写入。
 - `SaveAdmission/unchecked-confirm` 让 A 的保存穿过等待，写了后来才打开的排版。`coalesce-across-projects` 把切回 A 后的新保存并入已经失效的旧请求。`late-get` 让迟到的重载结果收掉新的冲突按钮。这个模型只管发请求、提示归属和已排队请求能否继续。真正写盘时的版本与副本检查见 `SaveOwnership` 和 `DraftRetention`。
 - `DocumentPublish/summary-path-reread` 和 `adopt-external-reply` 揭示了凭路径重新读取摘要或写入回执会借用别人的版本号。`trust-before-sleep` 揭示了重试必须重新核对内容。`replace-new-file` 模拟用替换代替排他新建。`replay-after-sync-error` 模拟已发布后重写。`external-between-check-and-replace` 单独放开最后一次复核与替换之间的外部写入，产生覆盖反例。保留这组旧协议的反例，单独核对下面的交换过程。
+- `WriteBack/unknown-equals-unknown` 把两个读不出的身份当作相等，`measure-after-replace` 在替换之后才量「我们发布的版本」，两者都会让回滚用旧备份盖掉外部新版。`publish-unknown` 发布了说不清身份的文件，回执无从认领。`backup-one-at-a-time` 备份一个换一个，第二份备份失败时留下一新一旧。`adopt-external-receipt` 把外部版本记进回执。`edit-between-check-and-replace` 和 `edit-between-check-and-restore` 单独放开最后一次核对与替换、恢复之间的外部写入，仍有覆盖反例。这两处空隙产品尚未消除。模型把恢复视为一步，不含半截写入、进程中途退出、断电和目录项落盘。
 - `DocumentExchange` 跟踪由应用换下、应在磁盘或恢复文件里找到的外部版本。`destructive-publish` 和 `destructive-rollback` 分别丢失第一次和第二次竞争时的字节。`reap-after-crash` 让临时文件清理误删恢复文件。`ack-after-rollback` 把已经恢复外部版本的保存报成了成功。`stalled-restore` 检查最终能否结束。这里的进程退出保留系统已经完成的文件操作。模型假定外部编辑只写正文路径，并把文件内容抽象为不同的值。它不覆盖断电、其他程序改写恢复文件、一直持有旧文件句柄的编辑器或文件系统内部的执行顺序。
 - `WindowHandoff` 区分原窗口、同一文档重新打开、同一项目切走再切回和新的只读选择。`wrong-queue` 把旧动作退回给新窗口，`run-after-first` 让前一项切换后的文档收到后一项，`drop-queued` 误丢正常交接的动作。`silent-peer` 去掉超时就不能保证等待结束。模型假定磁盘调用会结束，未模拟多个写者同时争用存储，也不保证浏览器崩溃后的持久性。
 - `CloseRedraw/early-close` 在首笔保存完成、试画尚未返回时答复壳可以关闭。`earlier-saved` 借用旧回执，`late-failure` 忽略补存失败，`no-deadline` 卡在试画，`always-stay` 让正常保存也关不掉。模型假定每次磁盘调用都有结果。浏览器测试仅替换壳的事件通道，并不验证操作系统实际关窗。

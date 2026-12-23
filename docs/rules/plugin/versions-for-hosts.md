@@ -6,9 +6,9 @@
 <!-- agents-route
 sheet: codex-plugin/AGENTS.md
 order: 57
-改到: `tavotto_(versions|project_journal|project)`
+改到: `tavotto_(versions|project*)`
 主题: 版本时间线 → versions-for-hosts.md
-必守要点: 恢复两步确认
+必守要点: 恢复两步
 -->
 
 - **形状**：一个合并工具 `tavotto_versions`，`mode = save | list | restore`。要 `project_path`（过 `check_scope`）+ `layout`（排版名）。引擎没有
