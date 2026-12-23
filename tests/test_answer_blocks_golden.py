@@ -7,6 +7,7 @@
 
 from __future__ import annotations
 
+import copy
 import json
 from pathlib import Path
 
@@ -38,6 +39,19 @@ NATURE = {
 }
 
 
+#: 期刊对照写死：这里守的是形状。取真实期刊库的话，每改一次期刊规则这份样例就过期一次（取数由 `test_answerfacts.py` 看护）
+JOURNALS = {
+    "journals": [{"id": "nature", "label": "Nature"}, {"id": "science", "label": "Science"}],
+    "rows": [
+        {"id": "single_mm", "values": [89.0, None], "differs": True},
+        {"id": "double_mm", "values": [183.0, None], "differs": True},
+        {"id": "min_font_pt", "values": [None, 5.0], "differs": True},
+        {"id": "min_dpi", "values": [300.0, 300.0], "differs": False},
+    ],
+    "rev": 1,
+}
+
+
 def _ctx() -> af.AnswerContext:
     worker = json.loads(
         (HERE / "fixtures" / "answer_relations_worker.json").read_text(encoding="utf-8")
@@ -45,7 +59,7 @@ def _ctx() -> af.AnswerContext:
     return af.AnswerContext(
         vision=af.vision(FIGURE),
         fit=af.fit(FIGURE, NATURE),
-        journals=af.build(FIGURE, NATURE, "Nature 和 Science 对图的要求有什么不同").journals,
+        journals=copy.deepcopy(JOURNALS),
         relations=af.relations(worker["RelLegend"]),
     )
 
