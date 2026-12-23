@@ -1240,10 +1240,11 @@ export default interface Resources {
       "cardTitle": "机理图",
       "entry": "绘制机理图",
       "entryEarly": "绘制机理图 · {{pro}} 超前体验",
-      "hint": "写下主题与要点，画好后每个部分都可以继续修改。",
-      "ownAi": "绘制机理图不使用内置 AI，请连接其他 AI 服务。",
+      "hint": "写下主题与要点，推荐选用智能程度较高的模型。",
+      "ownAi": "{{agent}} 暂不支持绘制机理图，请使用你的 AI 订阅。",
       "placeholder": "例如：锂离子电池充放电时，离子与电子的流向",
-      "title": "想画一张什么图？"
+      "title": "想画一张什么图？",
+      "useOther": "改用 {{name}}"
     },
     "duration": {
       "minutes": "{{m}}m {{s}}s",

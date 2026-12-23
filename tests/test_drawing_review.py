@@ -752,3 +752,17 @@ def test_claude_login_gets_the_picture_through_stdin():
     assert agent.parse_structured_output(out, None, 0).text == '{"a": 1}'
     plain = agent.build_structured_command(ai_agents.StructuredRunContext(**ctx))
     assert plain.stdin == "看图" and "stream-json" not in plain.argv
+
+
+def test_the_draw_entry_does_not_accept_the_built_in_ai(env, monkeypatch):  # noqa: F811
+    """「绘制机理图」不支持内置 AI：直接请用户换连接，不退回免费画法凑一张；普通改图照旧能用内置 AI。"""
+    m, client, _proj, _model, _tmp = env
+    seq = SeqModel()
+    monkeypatch.setattr(cp, "_CALL", seq)
+    monkeypatch.setattr(m.engine_drawhost, "licensed", lambda: True)
+    monkeypatch.setattr(m.engine_changeplan, "uses_hosted", lambda selection: True)
+    body = {"canvas": _canvas(), "instruction": "画一张泵的示意图"}
+    r = client.post("/api/vector-edit/plan", json={**body, "draw": True})
+    assert (r.status_code, r.get_json()["code"]) == (409, "change_plan_unsupported_connection")
+    assert seq.calls == []
+    assert client.post("/api/vector-edit/plan", json=body).status_code == 202

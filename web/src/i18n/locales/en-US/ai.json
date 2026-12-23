@@ -362,9 +362,10 @@
     "entry": "Draw a diagram",
     "entryEarly": "Draw a diagram · {{pro}} early access",
     "title": "What would you like to draw?",
-    "hint": "Describe the topic and what it should explain. Every part stays editable afterwards.",
+    "hint": "Describe the topic and key points. A highly capable model is recommended.",
     "placeholder": "For example: where ions and electrons go as a lithium-ion battery charges and discharges",
-    "ownAi": "Drawing a diagram uses your own AI connection.",
+    "ownAi": "{{agent}} doesn’t support drawing diagrams yet. Please use your own AI subscription.",
+    "useOther": "Use {{name}}",
     "cardTitle": "Diagram",
     "cardSummary": "Every part stays editable",
     "cardApplied": "Placed on the canvas"

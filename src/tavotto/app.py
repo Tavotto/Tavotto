@@ -20887,7 +20887,7 @@ def api_vector_edit_plan():
       `{ok, errors, objects, deleted, order, echo, changes, checks, echo_digest, …}`；补丁不合格 `ok: false` + `errors: [{code, index?, field?}]`
       （码见 `vectoredit.ERROR_CODES`，整批没动）。内核不可用 = `kernel_unavailable`，其余操作照常。
     * `{canvas, instruction, selection?, connection?, model?, effort?, client_request_id?}`：先问模型出补丁再算 → 202 `{plan_id, state: "running"}`，
-      用 `GET /api/vector-edit/plan/<plan_id>` 轮询（模型连接与 `/api/change-plans` 助手出卡同一条路）。`draw: true` = 用户点的是「绘制机理图」（从零画整张；没有授权或用内置 AI 时照旧用免费画法）。`selection` 是选中的对象 id 列表；`locale`（可缺省）是界面语言，模型写的 `unhandled.reason` 跟着它走。"""
+      用 `GET /api/vector-edit/plan/<plan_id>` 轮询（模型连接与 `/api/change-plans` 助手出卡同一条路）。`draw: true` = 用户点的是「绘制机理图」（从零画整张；用内置 AI 时回 `change_plan_unsupported_connection`，没有授权时照旧用免费画法）。`selection` 是选中的对象 id 列表；`locale`（可缺省）是界面语言，模型写的 `unhandled.reason` 跟着它走。"""
     body = request.get_json(force=True, silent=True)
     if not isinstance(body, dict):
         return _change_plan_error("invalid_change_plan")
@@ -20929,6 +20929,13 @@ def api_vector_edit_plan():
     selection = engine_changeplan.clean_selection(body)
     if selection is None:
         return _change_plan_error("invalid_change_plan")
+    # 绘制机理图不支持内置 AI：不退回免费画法凑一张，直接请用户换连接
+    if (
+        body.get("draw") is True
+        and engine_drawhost.licensed()
+        and engine_changeplan.uses_hosted(selection)
+    ):
+        return _change_plan_error("change_plan_unsupported_connection")
     failure = engine_changeplan.connection_failure(selection)
     if failure is not None:
         return _change_plan_error(failure)

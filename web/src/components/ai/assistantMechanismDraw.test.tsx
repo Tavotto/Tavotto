@@ -11,7 +11,7 @@ import { createVectorEditPlan, getVectorEditPlan } from '@/lib/api'
 import { createDraftBackend } from '@/test/aiDraftBackend'
 import { setCurrentProjectId } from '@/lib/session'
 import { TooltipProvider } from '@/components/ui/Tooltip'
-import { agentCaps, capsOf } from '@/components/settings/testCaps'
+import { agentCaps, capsOf, connection } from '@/components/settings/testCaps'
 import { useAiStore } from '@/store/aiStore'
 import { useChangePlanStore } from '@/store/changePlanStore'
 import { useDocumentStore } from '@/store/documentStore'
@@ -108,6 +108,18 @@ describe('助手面板里的绘制机理图', () => {
     expect(q('[data-ai-draw-entry]')!.getAttribute('aria-pressed')).toBe('false')
   })
 
+  it('选的是 Tavotto Agent：发不出去；已连着别的就一键改用', async () => {
+    const conn = [connection('hosted', { hosted: true, label: 'Tavotto Agent' }), connection('sub:codex', { label: 'ChatGPT' })]
+    useAiStore.setState({ caps: { ...caps(), vendors: [], connections: conn } as never, connection: 'hosted' })
+    await mount()
+    await act(async () => openMechanismDraw())
+    await typeText('泵')
+    expect(q('[data-ai-draw-own-ai]')!.textContent).toContain('Tavotto Agent')
+    expect(q<HTMLButtonElement>('[data-ai-send]')!.disabled).toBe(true)
+    await act(async () => q('[data-ai-draw-switch="sub:codex"]')!.click())
+    expect(q('[data-ai-draw-own-ai]')).toBeNull()
+    expect(q<HTMLButtonElement>('[data-ai-send]')!.disabled).toBe(false)
+  })
   it('没有 Pro：输入框里没有这个图标', async () => {
     useLicenseStore.setState({ status: FREE })
     await mount()

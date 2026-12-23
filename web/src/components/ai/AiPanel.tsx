@@ -39,7 +39,7 @@ import { DURATION, usePresence } from '@/lib/motion'
 import { engineLabel } from '@/components/inspector/roles/registry'
 import { ApiError, type AiVendor, type ChangePlanOptionRef } from '@/lib/api'
 import { useSiwcLogin } from '@/components/settings/connectAi/useSiwcLogin'
-import { hostedFailureMessage, hostedFailureOfError, hostedOwnKeyLabel, isWaitReason, type HostedFailure } from '@/lib/hostedAi'
+import { hostedAiName, hostedFailureMessage, hostedFailureOfError, hostedOwnKeyLabel, isWaitReason, type HostedFailure } from '@/lib/hostedAi'
 import { refreshProjectNow } from '@/store/liveSync'
 import { useAgentConfirmStore } from '@/store/agentConfirmStore'
 import { AiLedgerError, connectionInfo, effortsForModel, isDataFigureSession, isOpenSession, isSessionOf, modelDetail, resolveEffort, ProjectChangedError, submissionBlocks, useAiStore, type AiScope, type AiSession } from '@/store/aiStore'
@@ -697,9 +697,10 @@ function AssistantPanelBody() {
   // 一个可用的编码 Agent 都没有：**探测出结果之后**才这么说
   // （caps 还是 null 时是「正在检测」，那时不该把输入区锁上）
   const noAgent = caps !== null && !hasUsableAi(caps)
-  // 从零画整张图用自己连的模型；当前选的是内置 AI（后端会静默退回免费画法）就先说清楚
+  // 从零画整张图用用户自己连的模型；当前选的是 Tavotto Agent 就先说清楚（后端也不收）
   const connectionId = useAiStore((s) => s.connection)
   const drawNeedsOwnAi = hasConnectionView(caps) && effectiveConnection(connectionId, caps)?.hosted === true
+  const drawOther = drawNeedsOwnAi ? readyConnections(caps).find((c) => !c.hosted) : undefined
   // 输入框收不收拖入 / 粘贴的文件：有目标图收参考附件；没有目标图时，矢量助手收参考图、「从数据出图」收数据文件（整张画布的输入框不收）
   const dropBlocked = noAgent || (!panel && (cmode || !(vectorAssistantOn || dataEntry)))
   const attachOff = dropBlocked || (!!panel && refItems.length >= ATTACH_MAX)
@@ -1572,13 +1573,15 @@ function AssistantPanelBody() {
           )}
           {drawing && drawNeedsOwnAi && (
             <p data-ai-draw-own-ai className="mb-1.5 px-1 text-center text-xs text-ink-3">
-              {ai('draw.ownAi')}{' '}
+              {ai('draw.ownAi', { agent: hostedAiName() })}{' '}
               <button
                 type="button"
-                onClick={() => requestConnectAi()}
+                data-ai-draw-switch={drawOther?.id ?? 'connect'}
+                // 已经连着别的就一键换过去，没有才去连
+                onClick={() => (drawOther ? useAiStore.getState().setConnection(drawOther.id) : requestConnectAi())}
                 className="rounded-sm text-accent outline-none hover:underline focus-visible:focus-ring"
               >
-                {ai('panel.connectAi')}
+                {drawOther ? ai('draw.useOther', { name: drawOther.label }) : ai('panel.connectAi')}
               </button>
             </p>
           )}

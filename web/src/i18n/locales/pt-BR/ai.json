@@ -354,9 +354,10 @@
     "entry": "Desenhar um esquema",
     "entryEarly": "Desenhar um esquema · Acesso antecipado {{pro}}",
     "title": "O que você quer desenhar?",
-    "hint": "Descreva o tema e o que ele deve explicar. Depois, cada parte continua editável.",
+    "hint": "Descreva o tema e os pontos principais. Recomenda-se um modelo de alta capacidade.",
     "placeholder": "Por exemplo: o caminho de íons e elétrons na carga e descarga de uma bateria de íon-lítio",
-    "ownAi": "Para desenhar um esquema, é usada a sua própria conexão de IA.",
+    "ownAi": "{{agent}} ainda não permite desenhar esquemas. Use a sua própria assinatura de IA.",
+    "useOther": "Usar {{name}}",
     "cardTitle": "Esquema",
     "cardSummary": "Cada parte continua editável",
     "cardApplied": "Colocado na tela"
