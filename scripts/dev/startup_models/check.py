@@ -1042,6 +1042,28 @@ def cases():
     yield "StyleBrush", "fit-reached", base, "NeverFits", "Settles", "NeverFits"
 
     base = dict(
+        Crashes=2,
+        Tag='"process"',
+        OwnPending=True,
+        FailOld=True,
+        Reopen=True,
+        Draws=True,
+        Closes=True,
+    )
+    inv = "OwnFigure OwnClose LiveProcess DistinctIds"
+    for tag, change, result in [
+        ("candidate", {}, "pass"),
+        ("no-exit", dict(Crashes=0), "pass"),
+        ("sequence-only-draw", dict(Tag='"none"', Closes=False), "OwnFigure"),
+        ("sequence-only-close", dict(Tag='"none"', Draws=False), "OwnClose"),
+        ("reused-pid", dict(Tag='"pid"', Closes=False), "OwnFigure"),
+        ("clear-all-pending", dict(OwnPending=False), "LiveProcess"),
+        ("ignore-old-reader", dict(FailOld=False), "Recovers Answered"),
+        ("refuse-stale", dict(Reopen=False), "Recovers"),
+    ]:
+        yield "SupervisorEpoch", tag, base | change, inv, "Recovers Answered", result
+
+    base = dict(
         Edits=2,
         RefuseUnknown=True,
         SealFirst=True,
