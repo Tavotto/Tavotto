@@ -138,7 +138,7 @@ def _extremum(p0: float, p1: float, p2: float, p3: float) -> list[float]:
     return out
 
 
-def _with_extrema(sub: dict) -> dict:
+def with_extrema(sub: dict) -> dict:
     """曲线凸出锚点之外的地方补锚点（曲线一点不变）。"""
     i = 0
     guard = 8 * len(sub["nodes"])
@@ -200,12 +200,12 @@ def _thin(pts: list, closed: bool, tol: float, most: int) -> list:
 
 def build(pts: list[tuple[float, float, bool]], closed: bool) -> dict:
     """经过的点 `[(x, y, 是不是拐角)]`（mm）→ 一条子路径（mm，手柄齐全）。"""
-    sub = _with_extrema(_smooth(pts, closed))
+    sub = with_extrema(_smooth(pts, closed))
     for tol in _THIN_MM:
         if len(sub["nodes"]) <= pathquality.limit_of(sub):
             break
         fewer = _thin(pts, closed, tol, pathquality.limit_of(sub) + 1)
-        sub = _with_extrema(_smooth(fewer, closed))
+        sub = with_extrema(_smooth(fewer, closed))
     return sub
 
 

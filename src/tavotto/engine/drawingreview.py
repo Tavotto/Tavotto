@@ -52,7 +52,7 @@ def review_reason(ops: list, plan: dict) -> str | None:
         return "check_failed"
     if any(_real_unknown(c) for c in plan.get("checks") or []):
         return "unverified"
-    if any(isinstance(o, dict) and o.get("op") == "add" for o in ops):
+    if any(isinstance(o, dict) and o.get("op") in ("add", "draw_svg") for o in ops):
         return "adds"
     return None
 

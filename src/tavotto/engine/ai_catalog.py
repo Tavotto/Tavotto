@@ -173,11 +173,6 @@ def verified_efforts(agent: str, base_url: str, model: str | None = None) -> lis
     return shown
 
 
-def can_skip_thinking(base_url: str, wire: str, model: str) -> bool:
-    """这个端点 + 协议 + 型号实测过认得「不要思考」（`thinking_off` 登记的行，地址要逐字对上）。没登记 = 不发。"""
-    return _measured("thinking_off", base_url, wire, model)
-
-
 def thinks_lightly(base_url: str, wire: str, model: str) -> bool:
     """这个型号缺省想得很久、而实测认得 `effort: low`（`long_effort` 登记的行）：写得长的回答用低档，不然时间全花在想上。"""
     return _measured("long_effort", base_url, wire, model)

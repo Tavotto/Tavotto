@@ -34,7 +34,6 @@ import shutil
 import threading
 import time
 from collections.abc import Callable
-from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -44,7 +43,6 @@ from . import (
     answerblocks,
     answerfacts,
     config,
-    drawplan,
     figure_facts as facts_mod,
     figureverify,
     interference,
@@ -54,6 +52,8 @@ from . import (
     patchspec,
     projectroot,
     reviewinbox,
+    svgdraw,
+    vectoredit,
     vectormeasure,
     vectorplan,
 )
@@ -287,10 +287,7 @@ MODEL_MAX_INPUT_CHARS = 48_000
 #: 2026-12-23 再放宽：带「先写清讲什么」的清单 16,000 又有三分之二写到一半截断，等了两分钟全白费
 VECTOR_MAX_OUTPUT_TOKENS = 32_000
 VECTOR_TIMEOUT_S = 360.0
-#: 从零画图（`drawplan`）分块画时同时问几块：再多容易撞上服务商的并发限制
-DRAW_PARTS = 4  # 一次最多画几个部件
-DRAW_PARALLEL = 3
-#: 一块没画成时值得再问一次的失败（连不上、超时、答非所问）；没额度、没授权再问也一样
+#: 看图修正那一问断在半路时值得原样再问一次的原因
 DRAW_RETRY_CODES = frozenset({"change_plan_model_failed", "change_plan_model_timeout"})
 #: 框的最大条数（每个方案、每侧）
 MAX_BOXES = 200
@@ -3697,12 +3694,13 @@ _PRECHECK: Callable[..., tuple[bool, str]] = _default_precheck
 
 
 def images_possible(selection: dict | None = None) -> bool:
-    """这次选的连接**可能**收图（只看已知：订阅登录走 CLI 发不了图、确定不收图的型号不发）；判不出按「可能」。
+    """这次选的连接**可能**收图（只看已知：有的订阅登录命令行发不了图、确定不收图的型号不发）；判不出按「可能」。
     真发不发在 `_structured` 里按解析出的连接再判一次，这里只是省一次白渲染。"""
     from . import ai_connections
 
     sel = selection or {}
-    if sel.get("connection") in ai_connections.SUBSCRIPTIONS:
+    sub = ai_connections.SUBSCRIPTIONS.get(sel.get("connection") or "")
+    if sub is not None and not ai_structured.cli_sees(sub[0]):
         return False
     return not ai_attachments.known_text_only(sel.get("model"))
 
@@ -3739,12 +3737,11 @@ def _structured(
     images: list | None = None,
     images_sent: list | None = None,
     images_unseen: list | None = None,
-    think: bool = True,
 ) -> dict:
     """方案类调用共用的一次无工具结构化调用 → 已过 `validate` 的 dict；失败抛 `PlanFailure(稳定码)`。
     连接与型号用用户在输入框选的那条（没选 = 旧的挑法）。
 
-    `images`（ADR 0223 §3.6 的「看」）：随用户消息发给**用户自己连的模型**的图片，只在这次请求里。**订阅登录（CLI）连接与确定看不了图的型号**
+    `images`（ADR 0223 §3.6 的「看」）：随用户消息发给**用户自己连的模型**的图片，只在这次请求里。**带不了图的订阅登录命令行（`ai_structured.cli_sees`）与确定看不了图的型号**
     （`ai_attachments.known_text_only`）不发、照常无图调用；带图的请求被服务端明确拒了（`refused` / 4xx，不含限流与超时）就**静默无图重发一次**（超时、断网、5xx 不重发），不报错卡住用户。
     `images_sent` 是调用方给的空列表：**只有带图的那次请求真的回了合格结果**才往里放 `True`（上面几种退路一律不放）。
     `images_unseen`（可缺省的空列表）：图**没能**给到模型时放一个原因：`"unsupported"`（订阅登录 / 确定不收图的型号，根本没发）或 `"rejected"`（服务端拒了带图请求、已无图重发）。"""
@@ -3757,12 +3754,11 @@ def _structured(
         conn, reason, detail = _RESOLVE(MODEL_TIMEOUT_S)
     if conn is None:
         raise PlanFailure(MODEL_FAILURE_CODES.get(reason, "change_plan_model_failed"), detail)
-    if not think:
-        conn = {**conn, "think": False}
     if timeout_s > MODEL_TIMEOUT_S:
         conn = {**conn, "long": True}
     cli = ai_structured.is_cli_conn(conn)
-    if images and (cli or ai_attachments.known_text_only(conn.get("model"))):
+    blind = cli and not ai_structured.cli_sees(conn.get("agent"))
+    if images and (blind or ai_attachments.known_text_only(conn.get("model"))):
         images = None
         if images_unseen is not None:
             images_unseen.append("unsupported")
@@ -3981,10 +3977,10 @@ def ask_vector_edits(
     （第一版补丁 + 核对事实）、`images` 是改后画布的截图；语义见 `_structured`。不给 = 与以前逐字相同。
     `reference`（ADR 0223 §四，参考图复刻）：这次附了参考图（`images` 里就是它；第二轮是「参考图 | 改后截图」对照图）——提示词多一段「先写结构清单 `outline`」的说明，
     回包多 `outline` / `coverage`（形状核对过的；写得不对只丢掉那一项，不拖垮整个方案）。
-    要从零画一整张图时（普通指令的第一轮），模型先只交清单，接着分块画再拼起来（`_draw_whole`），回包多 `drawing`（清单与画法，`revise_drawing` 用）；
-    `stopped`：用户取消了没有，分块画的几次请求之间看一眼，取消了就不再花用户的调用。"""
+    要从零画一整张图时（普通指令的第一轮），模型直接写一段 SVG（`svgdraw`，补丁里是一条 `draw_svg`），回包多 `drawing`（那段 SVG，`revise_drawing` 用）；
+    `stopped`：用户取消了没有，几次请求之间看一眼，取消了就不再花用户的调用。"""
     whole = review is None and not reference and not images
-    offer = drawplan.offer_block() if whole else ""
+    offer = svgdraw.offer_block(canvas.get("page")) if whole else ""
     if measured is None and measure is not None:
         measured = vectorplan.measure_scene(canvas, measure)
     system, user, unlisted = vectorplan.build_prompt(
@@ -3994,6 +3990,7 @@ def ask_vector_edits(
         max_chars=MODEL_MAX_INPUT_CHARS - len(offer),
         locale=locale,
         measured=measured,
+        whole=whole,
     )
     # 选中的对象太多、提示已经写满时不再加这一段：那是改图，不是从零画
     if whole and len(system) + len(user) + len(offer) < MODEL_MAX_INPUT_CHARS:
@@ -4004,8 +4001,8 @@ def ask_vector_edits(
         user = f"{user}\n{review}"
 
     def validate(obj):
-        if whole and isinstance(obj, dict) and obj.get("plan") and not obj.get("ops"):
-            return {"plan": drawplan.check_plan(obj["plan"], canvas.get("page"))}
+        if whole and isinstance(obj, dict) and isinstance(obj.get("svg"), str):
+            obj = {**obj, "ops": [*(obj.get("ops") or []), {"op": "draw_svg", "svg": obj["svg"]}]}
         return _validate_vector_ops(
             obj, canvas, instruction, measure, locale, reference, selected, unlisted
         )
@@ -4026,9 +4023,9 @@ def ask_vector_edits(
     try:
         out = ask(user)
     except PlanFailure as exc:
-        # 清单想得太细没写完：请它写简短些再给一次；中途断线（回答长、等得久时常见）：原样再问一次。不让整张图落空
+        # 图画得太细没写完：请它画简短些再给一次；中途断线（回答长、等得久时常见）：原样再问一次。不让整张图落空
         again = {
-            "change_plan_too_large": f"{user}\n{drawplan.BRIEFER}",
+            "change_plan_too_large": f"{user}\n{svgdraw.SHORTER}",
             "change_plan_model_failed": user,
         }
         if exc.code not in again or not whole or "<whole_figure>" not in user:
@@ -4041,9 +4038,41 @@ def ask_vector_edits(
             if second.code not in again or second.code == exc.code == "change_plan_too_large":
                 raise
             _stop_if(stopped)
-            out = ask(f"{user}\n{drawplan.BRIEFER}")
-    if "plan" in out:
-        return _draw_whole(out["plan"], canvas, instruction, selection, locale, stopped)
+            out = ask(f"{user}\n{svgdraw.SHORTER}")
+    if whole and svgdraw.built_from_items(out, vectoredit.MAX_ADD_ITEMS):
+        # 没写 SVG、用一大批条目去拼整张图：写法难、常整批作废，拼成了也粗糙。请它换成 SVG 重画；没换成就照用第一版
+        _stop_if(stopped)
+        try:
+            redrawn = ask(f"{user}\n{svgdraw.AS_SVG}")
+        except PlanFailure as exc:
+            LOG.info("改图助手换成 SVG 重画那次没有回来，用第一版: %s", exc.code)
+        else:
+            if _draw_op(redrawn) or not out.get("ops"):
+                out = redrawn
+    broken = next(
+        (
+            u
+            for u in out.get("unhandled") or []
+            if isinstance(u.get("op"), dict) and u["op"].get("op") == "draw_svg"
+        ),
+        None,
+    )
+    if whole and broken is not None:
+        # 整段 SVG 读不进来（多半是一处标签没写好）：只请它改那一处，不整张重画
+        _stop_if(stopped)
+        svg = _edited_svg(
+            str(broken["op"].get("svg") or ""),
+            instruction,
+            canvas,
+            [str(broken.get("hint") or broken["reason"])],
+            selection,
+        )
+        out = validate({"ops": [*out["ops"], {"op": "draw_svg", "svg": svg}]})
+        if not out["ops"]:
+            raise PlanFailure("change_plan_model_failed", "drawing unreadable")
+    drawn = _draw_op(out)
+    if drawn is not None:
+        return {**out, "drawing": {"svg": drawn["svg"]}}
     # 补丁写错形状（字段名、值的写法、条目键、id）被丢掉的：把丢掉的原写法与原因发回去，请模型改正后重给一次（只在第一轮、
     # 不带图时；看图修正那轮与参考图复刻不再加问）。新的一版「改写法能过的错」更少、收下的操作不更少才换上；再问失败照用第一版
     rejected = vectorplan.repairable(out.get("unhandled") or [])
@@ -4078,167 +4107,36 @@ def ask_vector_edits(
     return out
 
 
+def _draw_op(proposal: dict) -> dict | None:
+    """回包里收下的那条 `draw_svg`；没有 = None。"""
+    return next((op for op in proposal.get("ops") or [] if op.get("op") == "draw_svg"), None)
+
+
 def _stop_if(stopped: Callable[[], bool] | None) -> None:
     if stopped is not None and stopped():
         raise PlanFailure("change_plan_failed", "cancelled")
 
 
-def _draw_parts(
-    plan: dict,
-    names: list[str],
+def _edited_svg(
+    svg: str,
     instruction: str,
+    canvas: dict,
+    found: list[str],
     selection: dict | None,
-    bench: drawplan.Bench,
-    stopped: Callable[[], bool] | None,
-) -> dict[str, list]:
-    """画这几个部件 → `部件名 → 条目`。写不完就对半拆开各画各的；写法不对的带着原因再问一次，取更好的那版。"""
-
-    def ask(who: list[str], repair: str = "", think: bool = True) -> tuple[dict, dict]:
-        _stop_if(stopped)
-        got = _structured(
-            drawplan.block_system(),
-            drawplan.block_prompt(plan, who, instruction, repair),
-            lambda obj: dict(zip(("drawn", "bad"), drawplan.check_block(obj, plan, who, bench))),
-            selection,
-            max_output_tokens=VECTOR_MAX_OUTPUT_TOKENS,
-            timeout_s=VECTOR_TIMEOUT_S,
-            think=think,
-        )
-        return got["drawn"], got["bad"]
-
-    try:
-        try:
-            drawn, bad = ask(names)
-        except PlanFailure as exc:
-            if exc.code not in DRAW_RETRY_CODES:
-                raise
-            drawn, bad = ask(names)
-    except PlanFailure as exc:
-        # 连着两次断在半路（回答长、等得久时常见）：也拆小了各画各的；已经够小的不再拆
-        if exc.code == "change_plan_model_failed" and len(names) <= 2:
-            # 又断在半路、已经不能再拆：不思考地画一次（几秒就回来，不会断），比占位形状强得多
-            return ask(names, drawplan.SIMPLER, think=False)[0]
-        if exc.code not in ("change_plan_too_large", "change_plan_model_failed"):
-            raise
-        if len(names) < 2:  # 一个部件都写不完：请它画简单些，再不行才用占位形状
-            # 不思考画得明显差（2026-12-23 三张图实测），只留给「否则就没有」的这一步
-            return ask(names, drawplan.SIMPLER, think=False)[0]
-        half = (len(names) + 1) // 2
-        return {
-            **_draw_parts(plan, names[:half], instruction, selection, bench, stopped),
-            **_draw_parts(plan, names[half:], instruction, selection, bench, stopped),
-        }
-    if bad:
-        try:
-            again, still = ask(list(bad), drawplan.repair_text(bad, drawn))
-        except PlanFailure as exc:
-            LOG.info("分块画图改正那次没有回来，用第一版: %s", exc.code)
-        else:
-            # 逐个部件比：新的一版问题更少才换
-            for name, why in bad.items():
-                if name in again and len(still.get(name, [])) < len(why):
-                    drawn[name] = again[name]
-    return drawn
-
-
-def _draw_whole(
-    plan: dict,
-    canvas: dict,
-    instruction: str,
-    selection: dict | None,
-    locale: str | None,
-    stopped: Callable[[], bool] | None,
-) -> dict:
-    """照清单分块画（几块并行）、拼成一份补丁 → 与 `ask_vector_edits` 同形的回包。
-
-    个别块没画成时用简单形状占位、在 `unhandled` 里说明；**一块都没画成**才抛出第一个失败原因。"""
-    bench = _draw_bench(canvas, instruction, locale)
-
-    # 每次最多画几个，写得短才不容易截断；照抄别的部件的不用问
-    todo = [drawplan.to_draw(plan, b["name"]) for b in plan["blocks"]]
-    todo = [w[k::n] for w in todo if w for n in [math.ceil(len(w) / DRAW_PARTS)] for k in range(n)]
-
-    def one(names: list[str]) -> dict[str, list] | PlanFailure:
-        try:
-            return _draw_parts(
-                plan, names, instruction, selection, drawplan.Bench(None, None), stopped
-            )
-        except PlanFailure as exc:
-            LOG.info("分块画图：有一块没画成: %s %s", exc.code, exc.detail)
-            return exc
-
-    with ThreadPoolExecutor(max_workers=DRAW_PARALLEL, thread_name_prefix="draw") as pool:
-        got = list(pool.map(one, todo))
-    _stop_if(stopped)
-    drawn = {k: v for r in got if isinstance(r, dict) for k, v in r.items()}
-    if not drawn:
-        raise next((r for r in got if isinstance(r, PlanFailure)), None) or PlanFailure(
-            "change_plan_model_failed", "nothing drawn"
-        )
-    return _drawing_proposal(plan, drawn, bench, canvas, instruction, locale)
-
-
-def _draw_bench(canvas: dict, instruction: str, locale: str | None) -> drawplan.Bench:
-    return drawplan.Bench(canvas, vectorplan.plan_context(instruction, None, locale))
-
-
-def _drawing_proposal(
-    plan: dict,
-    drawn: dict[str, list],
-    bench: drawplan.Bench,
-    canvas: dict,
-    instruction: str,
-    locale: str | None,
-) -> dict:
-    made = drawplan.assemble(plan, drawn, bench)
-    if made is None:
-        raise PlanFailure("change_plan_model_failed", "drawing does not fit together")
-    return {
-        "ops": made["ops"],  # 拼装时已在真画布上干跑过
-        "unhandled": drawplan.unhandled(plan, made["found"], locale),
-        "unmeasured": {},
-        "scene_fingerprint": made["scene_fingerprint"],
-        "drawing": {"plan": plan, "drawn": made["drawn"], "found": made["found"]},
-    }
-
-
-def revise_drawing(
-    drawing: dict,
-    first: dict,
-    instruction: str,
-    canvas: dict,
-    selection: dict | None = None,
-    locale: str | None = None,
     images: list | None = None,
     images_sent: list | None = None,
-) -> dict:
-    """分块画出来的图的「看图修正」：只请模型重画点名的部件，再照（可能挪过框的）清单重新拼。
-
-    `first` 是第一版回包；模型觉得都合适、或改完清单核对反而更差，原样还回 `first`。失败抛 `PlanFailure`（调用方用第一版）。"""
-    plan, drawn = drawing["plan"], drawing["drawn"]
-    names = [p["name"] for p in plan["parts"]]
+) -> str:
+    """请模型逐处修改它写的那段 SVG（`svgdraw.revise_system`）→ 改后的整段；没有要改的就是原样。"""
 
     def validate(obj):
-        if not isinstance(obj, dict) or not isinstance(obj.get("parts", {}), dict):
+        if not isinstance(obj, dict) or not isinstance(obj.get("edits", []), list):
             raise ValueError("revise shape")
-        moved = drawplan.moved_plan(plan, obj.get("boxes"), obj.get("layout"), obj.get("labels"))
-        who = [n for n in names if n in (obj.get("parts") or {})]
-        redrawn, bad = drawplan.check_block(
-            {"parts": obj.get("parts") or {}}, moved, who, drawplan.Bench(None, None)
-        )
-        # 有写错的部件留第一版；只挪了框的，画好的内容跟着搬过去
-        redrawn = {n: v for n, v in redrawn.items() if n not in bad}
-        return {"plan": moved, "redrawn": redrawn}
+        return {"edits": obj.get("edits", [])}
 
     def ask() -> dict:
         return _structured(
-            drawplan.block_system(),
-            drawplan.block_prompt(
-                plan,
-                names,
-                instruction,
-                drawplan.revise_block(plan, drawn, drawing["found"], bool(images)),
-            ),
+            svgdraw.revise_system(canvas.get("page")),
+            svgdraw.revise_prompt(svg, instruction, found, bool(images)),
             validate,
             selection,
             max_output_tokens=VECTOR_MAX_OUTPUT_TOKENS,
@@ -4253,17 +4151,35 @@ def revise_drawing(
         if exc.code not in DRAW_RETRY_CODES:
             raise
         got = ask()
-    if not got["redrawn"] and got["plan"] == plan:
+    return svgdraw.apply_edits(svg, got["edits"])
+
+
+def revise_drawing(
+    drawing: dict,
+    first: dict,
+    instruction: str,
+    canvas: dict,
+    selection: dict | None = None,
+    locale: str | None = None,
+    images: list | None = None,
+    images_sent: list | None = None,
+) -> dict:
+    """整张图的「看图修正」：模型看着落好的样子逐处改它写的 SVG，没点到的地方一个字不动。
+
+    `first` 是第一版回包；没有要改的、改坏了、或量得出的毛病反而更多，原样还回 `first`。失败抛 `PlanFailure`（调用方用第一版）。"""
+    page = canvas.get("page")
+    before = svgdraw.findings(svgdraw.to_objects(drawing["svg"], page), page)
+    svg = _edited_svg(drawing["svg"], instruction, canvas, before, selection, images, images_sent)
+    if svg == drawing["svg"]:
         return first
-    new = _drawing_proposal(
-        got["plan"],
-        {**drawplan.moved_items(plan, got["plan"], drawn), **got["redrawn"]},
-        _draw_bench(canvas, instruction, locale),
-        canvas,
-        instruction,
-        locale,
-    )
-    return first if len(new["drawing"]["found"]) > len(drawing["found"]) else new
+    ops = [{**op, "svg": svg} if op.get("op") == "draw_svg" else op for op in first["ops"]]
+    new = _validate_vector_ops({"ops": ops}, canvas, instruction, None, locale)
+    if len(new["ops"]) < len(ops):
+        return first
+    after = svgdraw.findings(svgdraw.to_objects(svg, page), page)
+    if len(after) > len(before):
+        return first
+    return {**new, "unhandled": first["unhandled"], "drawing": {"svg": svg}}
 
 
 def ask_layout_arrange(

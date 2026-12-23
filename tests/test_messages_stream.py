@@ -136,8 +136,5 @@ def test_only_measured_models_think_lightly_and_only_on_long_answers():
     light = {"thinking": "adaptive", "effort": "low"}
     assert ai_structured._effort_kwargs({**kimi, "long": True}, None) == light
     assert ai_structured._effort_kwargs(kimi, None) == {}
-    assert ai_structured._effort_kwargs({**kimi, "long": True, "think": False}, None) == {
-        "thinking": "off"
-    }
     for other in ({"model": "qwen4-max"}, {"base_url": "https://gateway.example.com"}):
         assert ai_structured._effort_kwargs({**kimi, **other, "long": True}, None) == {}

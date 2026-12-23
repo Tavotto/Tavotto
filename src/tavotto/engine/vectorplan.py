@@ -198,7 +198,14 @@ REASON_LANGUAGES = locales.REASON_LANGUAGES
 reason_language = locales.reason_language
 
 
-def system_prompt(locale: str | None = None) -> str:
+def system_prompt(locale: str | None = None, *, whole: bool = False) -> str:
+    """`whole`：这一问也接受从零画整张图（`svgdraw`）。那时 `add` 只用来添几样东西——两种画法都写着「画示意图」，模型会挑错。"""
+    figure = (
+        "- 从零画一整张示意图：**只回一条 `draw_svg`**，写法在用户内容末尾的 `<whole_figure>` 里；不要用 `frame` 加一批 `add` 条目去拼。\n"
+        "- 用 `add` 给画布添几样东西："
+        if whole
+        else "- 画示意图："
+    )
     return (
         "你在帮一个科研绘图工具的「改图助手」把用户的一条改图指令落成「画布上已有矢量对象的修改补丁」。"
         "你只能改 `<scene>` 里 `vector_objects` 列出的矢量对象（文字 / 箭头 / 形状 / 路径，含用户手画的）；"
@@ -220,7 +227,8 @@ def system_prompt(locale: str | None = None) -> str:
         "- 五星红旗（直接照这张表按比例放大，不要自己推算角度）：旗面宽 30、高 20（单位 u，实际毫米 = u × 缩放），底色块 `fill` #DE2910 无描边；"
         "大星中心 (5, 5)、外接框 6×6；四颗小星外接框都是 2×2、中心依次 (10, 2)、(12, 4)、(12, 7)、(10, 9)，`rotationDeg` 依次 −121、−98、−74、−51（各自一个角对着大星）；"
         "星 `fill` #FFDE00 无描边，坐标原点 (0, 0) 是旗面左上角，各部件锚在同一个子图方位点上、`offset_mm` = 旗面左上角偏移 + 表中坐标 × 缩放。\n"
-        "- 画示意图：按东西真实的样子选：边界规整的用 `shape` 或 `smooth: false` 的折线轮廓，边界不规整的用 `curve` 给出经过的点；"
+        f"{figure}按东西真实的样子选："
+        "边界规整的用 `shape` 或 `smooth: false` 的折线轮廓，边界不规整的用 `curve` 给出经过的点；"
         "同样的小东西出现很多次（颗粒、齿、孔、晶格、阵列）写一条带 `repeat` 的条目，不要逐个列；"
         '绕开别的东西的箭头、反馈回路用 `route: "curve"` 的连线。\n'
         "- 不要自己算好坐标写进 `x` / `y`：挪位置用 `move`（`by_mm` 或 `to`），对齐 / 等距用 `align` / `distribute`，放大缩小用 `resize`；"
@@ -295,10 +303,11 @@ def build_prompt(
     max_chars: int,
     locale: str | None = None,
     measured: dict | None = None,
+    whole: bool = False,
 ) -> tuple[str, str, list[str]]:
     """→ `(system, user, 没列出来的选中对象 id)`。快照太长时先丢没选中的，再把选中的换成精简表，最后才少列几行。
     `measured`（`measure_scene` 的结果，可缺省）给了就把量过的子图场景一并放进 `<scene>`。"""
-    system = system_prompt(locale)
+    system = system_prompt(locale, whole=whole)
     scene = snapshot(canvas, selection, measured)
     sel = set(scene["selection"])
     keep = [o for o in scene["vector_objects"] if o["id"] in sel]

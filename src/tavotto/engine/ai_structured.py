@@ -242,12 +242,6 @@ def _effort_kwargs(conn: dict, effort: str | None) -> dict:
         "effort"
     ):  # 只有手动基准的临时连接带（存储里的连接没有这个键）；协议层仍按自己认的取值过滤
         return {"effort": conn["effort"]}
-    if conn.get("think") is False:  # 调用方说这一问照单办事、不用想：只对实测认得这个开关的发
-        from . import ai_catalog
-
-        where = str(conn.get("base_url") or ""), str(conn.get("wire") or "")
-        if ai_catalog.can_skip_thinking(*where, str(conn.get("model") or "")):
-            return {"thinking": "off"}
     if conn.get("long") and not effort:
         from . import ai_catalog
 
@@ -391,6 +385,14 @@ def cli_slot(timeout: float | None = None):
 
 def is_cli_conn(conn: dict | None) -> bool:
     return isinstance(conn, dict) and conn.get("kind") == "cli"
+
+
+def cli_sees(agent_id: object) -> bool:
+    """这个订阅登录的命令行能不能随单轮调用收图。"""
+    from . import ai_agents
+
+    agent = ai_agents.get_agent(str(agent_id or ""))
+    return agent is not None and agent.structured_images
 
 
 def cli_identity(conn: dict) -> str:
@@ -545,8 +547,8 @@ def call_structured(
     * 重试：只在回复不是合法 JSON（含没有文字）时，最多 `limits.max_retries`（≤ 1）次；传输失败 / 拒答 / 鉴权失败都不重发。
     * `kind`：连的是「Tavotto Agent」时开哪一类网关任务（`hosted_ai.KINDS`：账本记的类型与网关下发的上限都按它）。**调用方应显式传**；缺省 `data_roles` 是上限最紧的一档，漏传只会偏紧、不会超额。
     * `pinned`：`conn` 是用户**指定**的那一个。内置 AI 开不成任务时不退到别的连接（等于把数据发给用户没选的服务），按开任务失败的结局收场。
-    * `images`：随这条用户消息一起发的图片（`agent_runner.media.Image` 列表，只在这次请求里、不落盘）。只有 HTTP 接口连接带得了；
-      订阅登录（CLI）路径**忽略**它（调用方应先判 `is_cli_conn`）。不给 = 与以前逐字相同。
+    * `images`：随这条用户消息一起发的图片（`agent_runner.media.Image` 列表，只在这次请求里、不落盘）。HTTP 接口连接与 Claude 订阅登录带得了；
+      别的 CLI **忽略**它（调用方应先判 `cli_sees`）。不给 = 与以前逐字相同。
     * 订阅登录（`conn` 是 `{"kind": "cli", …}`，或没给 `conn` 而用户只有订阅登录）走 `_call_cli`：`runner` 是注入的「跑进程」函数（只给测试用）；
       `schema` 是可选的 JSON Schema（给了才带 `--output-schema` / `--json-schema`；严格模式的 schema 要求在这条路径上**未实测**）。
       CLI 没法设输出 token 上限：`max_output_tokens` 只用来给回复长度设宽松上界；`max_requests` 数的是起的进程数。
@@ -605,7 +607,7 @@ def _call(
             return StructuredResult(False, reason="timeout", detail="resolve", elapsed_ms=_ms(t0))
     if is_cli_conn(conn):
         return _call_cli(
-            system, user, validate, limits, conn, t0, max_requests, effort, runner, schema
+            system, user, validate, limits, conn, t0, max_requests, effort, runner, schema, images
         )
     if not hosted_ai.needs_task(conn):
         return _call_with_conn(
@@ -850,6 +852,7 @@ def _call_cli(
     effort: str | None,
     runner: Callable[[CliRun], CliProc] | None,
     schema: dict | None,
+    images: list | None = None,
 ) -> StructuredResult:
     """订阅登录路径：与 `_call` 同一套语义（同一个 `validate`、非 JSON 重试一次、总时限、不抛），每次尝试起一个**新**的 CLI 进程
     （不落会话，没有「接着上一轮」，所以重试时把固定的那句话接在用户内容后，不带上一次的回复）。
@@ -911,6 +914,7 @@ def _call_cli(
                             aux_dir=aux,
                             effort=effort,
                             schema=schema,
+                            images=tuple(images or ()) if agent.structured_images else (),
                         )
                     )
                     if spec is None:

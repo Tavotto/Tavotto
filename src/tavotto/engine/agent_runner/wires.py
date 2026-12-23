@@ -384,7 +384,7 @@ class AnthropicWire:
       （缓存前缀顺序 tools → system → messages，所以稳定的两段在最前）。
     * 思考由调用方声明（`thinking` 参数 / `--thinking`）：`adaptive` 发 `thinking:{type:adaptive}`，有 effort 才加
       `output_config:{effort}`（新模型；`budget_tokens` 已弃用不发，自带 interleaved thinking、无需 beta 头）；`budget` 发旧式
-      `thinking:{type:enabled,budget_tokens:N}`（N≥1024 且 < `max_tokens`，所以 `max_tokens` 加上预算）；`none`（默认）都不发；`off` 发 `thinking:{type:disabled}`。
+      `thinking:{type:enabled,budget_tokens:N}`（N≥1024 且 < `max_tokens`，所以 `max_tokens` 加上预算）；`none`（默认）都不发。
     * 不做 assistant prefill（新模型会 400）；工具参数一律 `json.loads`。
     * 工具：`tools[{name, description, input_schema}]`；回复 `content[]` 里的 `tool_use{id, name, input}`；
       回填为下一条 user 消息里的 `tool_result{tool_use_id, content, is_error}` 块。
@@ -501,8 +501,6 @@ class AnthropicWire:
             budget = _THINKING_BUDGET["high" if effort == "max" else effort]
             body["max_tokens"] = max_output_tokens + budget
             body["thinking"] = {"type": "enabled", "budget_tokens": budget}
-        elif thinking == "off":  # 只有目录 `thinking_off` 登记过的端点与型号才走到这里
-            body["thinking"] = {"type": "disabled"}
         headers = {
             **({} if self.bearer_only else {"x-api-key": api_key}),
             "Authorization": f"Bearer {api_key}",

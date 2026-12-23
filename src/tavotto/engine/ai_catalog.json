@@ -268,32 +268,6 @@
       "source": "https://developers.openai.com/api/docs/guides/reasoning（2026-10-25 核对：reasoning.effort 取值 none/minimal/low/medium/high/xhigh/max 且按型号不同，页面没有完整清单；保守取交集 low/medium/high，不给 none/minimal/xhigh/max，直到逐型号核实；gpt-5-chat 等非推理型号不给。2026-11-21 逐型号向 API 核对了三个：gpt-6-luna 与 gpt-6.1-terra 认 none/low/medium/high/xhigh/max（不认 minimal），gpt-6.2-sol 认 low/medium/high/xhigh/max（none、minimal 都不认）；这三个在更宽的 gpt-6 前缀之前单列，界面可选的档位仍是 low/medium/high（xhigh / max 未核 wire 与界面，不加），none 记在 hidden_efforts：界面没有它的文案，只有结构化调用经 structured_small 能发；其余 GPT-6 / 5.6 型号未逐个核，仍用 gpt-6 / gpt-5 前缀的保守交集）"
     }
   ],
-  "thinking_off": [
-    {
-      "origin": "https://opencode.ai/inference/go/anthropic",
-      "wire": "anthropic",
-      "prefix": "deepseek-",
-      "source": "2026-12-23 实测 deepseek-v4.1-flash：thinking:{type:disabled} 生效（同一请求 186 token / 2.3 s，不带时 1235 token / 12.5 s）；budget_tokens 与 output_config.effort 不生效"
-    },
-    {
-      "origin": "https://opencode.ai/inference/go/anthropic",
-      "wire": "anthropic",
-      "prefix": "qwen4-",
-      "source": "2026-12-23 实测（同一道排版小题各一次）：thinking:{type:disabled} 生效（7.7 s / 657 token；不带时 75 s 还在想）"
-    },
-    {
-      "origin": "https://opencode.ai/inference/go/anthropic",
-      "wire": "anthropic",
-      "prefix": "glm-5.4",
-      "source": "2026-12-23 实测（同一道排版小题各一次）：thinking:{type:disabled} 生效（9.7 s / 587 token；不带时 48.8 s / 4857 token）"
-    },
-    {
-      "origin": "https://opencode.ai/inference/go/anthropic",
-      "wire": "anthropic",
-      "prefix": "kimi-k3.1-pro",
-      "source": "2026-12-23 实测（同一道排版小题各一次）：thinking:{type:disabled} 生效（18.5 s、没有思考内容；不带时 32.9 s / 3746 token）"
-    }
-  ],
   "long_effort": [
     {
       "origin": "https://opencode.ai/inference/go/anthropic",

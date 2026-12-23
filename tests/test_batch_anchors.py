@@ -6,9 +6,7 @@ from __future__ import annotations
 
 import copy
 
-import pytest
-
-from tavotto.engine import vectoredit as ve, vectorgeom, vectorplan, vectorscene
+from tavotto.engine import vectoredit as ve, vectorgeom, vectorscene
 
 PAGE = {"w": 120, "h": 80}
 
@@ -214,14 +212,8 @@ def _many(n):
 def test_a_batch_with_a_frame_may_have_80_items_and_81_is_rejected_by_name():
     ok = ve.propose_memory(_canvas(), [_add(_frame(), *_many(79))], context={"locale": "zh"})
     assert "at most" not in str(ok.get("errors")), ok.get("errors")
-    with pytest.raises(ve.EditError) as over:
-        ve.apply_ops([], [_add(_frame(), *_many(80))], page={"w": 180, "h": 120})
-    assert over.value.field == "items: at most 80 per add"
-    # 模型写的补丁走 `validate_ops`，同样受限；只有桌面内存路径上程序拼好的整张图（`drawplan`）放宽
-    got = vectorplan.validate_ops({"ops": [_add(_frame(), *_many(80))]}, _canvas())
-    assert got["ops"] == [] and "at most 80" in got["unhandled"][0]["field"]
-    whole = ve.propose_memory(_canvas(), [_add(_frame(), *_many(80))], context={"locale": "zh"})
-    assert "at most" not in str(whole.get("errors"))
+    over = ve.propose_memory(_canvas(), [_add(_frame(), *_many(80))], context={"locale": "zh"})
+    assert over["ok"] is False and over["errors"][0]["field"] == "items: at most 80 per add"
 
 
 def test_an_item_with_a_frame_field_counts_as_a_frame_batch_but_plain_annotations_stay_at_12():

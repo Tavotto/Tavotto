@@ -20897,7 +20897,7 @@ def _vector_edit_thread(
                 reference=bool(ref),
                 stopped=lambda: bool(task.cancelled),
             )
-            drawing = proposal.get("drawing")  # 从零画的整张图：清单 + 分块画法
+            drawing = proposal.get("drawing")  # 从零画的整张图：模型写的 SVG
             ref_seen = bool(
                 ref and sent1
             )  # 参考图真的发给了模型（订阅登录 / 不收图的型号 / 被拒后无图重发都不算）
@@ -20927,7 +20927,7 @@ def _vector_edit_thread(
                 result = plan_fn(ops)
 
                 def revise_whole(_text, images, sent):
-                    # 整张图的补丁太长，不请模型整份重写：只重画点名的部件，再照清单重新拼
+                    # 整张图太长，不请模型整份重写：看着画面逐处改
                     return engine_changeplan.revise_drawing(
                         drawing,
                         proposal,

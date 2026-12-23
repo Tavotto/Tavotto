@@ -53,6 +53,7 @@ from . import (
     prousage,
     scenecurves,
     styletokens,
+    svgdraw,
     vecops,
     vectorcheck,
     vectorgeom,
@@ -665,8 +666,8 @@ class _State:
         self.echo: list[str] = []
         self.budgets = agentobjects.table()["budgets"]
         self.minted: set[str] = set()
-        #: `add` 的条目名 → 落成的对象 id（批量重复是整批）：分块画图核对清单用（`drawplan`），只在内存路径给
-        self.item_ids: dict[str, list[str]] = {}
+        #: `draw_svg` 新增的对象 id：整张图自己的叠放与文字位置不按标注的规矩拦
+        self.drawn: set[str] = set()
         #: 这次补丁拆掉的组 id（写入层按它清布局组约束，#2244）
         self.ungrouped: set[str] = set()
         self.reindex()
@@ -1790,8 +1791,6 @@ MAX_ADD_ITEMS = 12
 #: 用原生形状一个受体就要 3 条，复杂图过百；同一批里的条目互相锚定最稳，所以这种批放宽到 80（ADR 0223 第 2 期先决 ①，评测数据定）。
 #: 跨批引用靠 `item` 锚点指向画布上已落地的对象（按显示名 / 组名），不必挤在一批里
 MAX_MECH_ADD_ITEMS = 80
-#: 桌面内存路径上程序自己拼好的整张图（`drawplan`）：条目不是模型一口气写的，不受上一条限制；这里只挡失控的输入
-MAX_WHOLE_ADD_ITEMS = 1000
 _TYPE_PREFIX = {"text": "t", "arrow": "a", "shape": "s", "path": "p"}
 
 
@@ -2153,8 +2152,7 @@ def _op_add(s: _State, i: int, op: dict) -> None:
     has_mech = any(
         isinstance(it, dict) and (it.get("kind") == "frame" or it.get("frame")) for it in items
     )
-    whole = MAX_WHOLE_ADD_ITEMS if s.memory else MAX_MECH_ADD_ITEMS
-    cap = whole if has_mech else MAX_ADD_ITEMS
+    cap = MAX_MECH_ADD_ITEMS if has_mech else MAX_ADD_ITEMS
     if len(items) > cap:
         raise EditError("bad_op", i, f"items: at most {cap} per add")
     for it in items:
@@ -2371,7 +2369,6 @@ def _op_add(s: _State, i: int, op: dict) -> None:
         nid = new["id"]
         s.touched.add(nid)
         item = member_of.get(local, local)
-        s.item_ids.setdefault(item, []).append(nid)
         deps = sorted(
             {
                 real
@@ -2392,6 +2389,39 @@ def _op_add(s: _State, i: int, op: dict) -> None:
         s.echo.append(f"新增 {line['text']}")
     for st in solved.get("statistical") or []:
         s.echo.append(f"统计标注「{st['item']}」按你的话加（来源：{st.get('provenance')}）")
+
+
+def _op_draw_svg(s: _State, i: int, op: dict) -> None:
+    """`{op, svg}`：一整张图（`svgdraw`）。位置、大小、前后顺序都照原样落，不解锚点、不挪标签。"""
+    if set(op) - {"op", "svg"}:
+        raise EditError("bad_op", i)
+    try:
+        objs = svgdraw.to_objects(op.get("svg"), s.page)
+    except svgdraw.SvgDrawError as exc:
+        raise EditError("bad_item", i, "svg", {"detail": exc.detail}) from None
+    taken = {o.get("id") for o in s.out if isinstance(o, dict)} | s.minted
+    for o in s.out:
+        if isinstance(o, dict):
+            taken |= set(_gid_path(o))
+    checked = agentobjects.validate_new_objects(objs, taken_ids=taken)
+    if not checked["ok"]:
+        raise _new_object_error(checked["errors"][0], objs, i)
+    # 组 id 也由内容定：方案与应用各算一遍，要逐位一致
+    gids = {g["id"]: _mint(s, 0, "draw_svg_group", g["path"], 0, "g") for g in checked["group_map"]}
+    for local, obj in zip((o["id"] for o in objs), checked["objects"]):
+        nid = _mint(s, 0, "draw_svg", [local], 0, _TYPE_PREFIX.get(obj["type"], "o"))
+        new = {**obj, "id": nid}
+        if obj.get("groupId"):
+            new["groupId"] = gids[obj["groupId"]]
+            new["groupNames"] = {gids[g]: n for g, n in obj["groupNames"].items()}
+            if obj.get("groupPath"):
+                new["groupPath"] = [gids[g] for g in obj["groupPath"]]
+        s.out.append(new)
+        s.touched.add(nid)
+        s.drawn.add(nid)
+        s.changes.append({"id": nid, "added": True})
+    s.reindex()
+    s.echo.append(f"新增一整张图：{len(objs)} 个对象")
 
 
 def _gid_path(o: dict) -> list[str]:
@@ -2641,6 +2671,7 @@ _ANCHOR_OPS = {
 
 _OPS = (
     "add",
+    "draw_svg",
     "set",
     "set_tokens",
     "move",
@@ -2671,6 +2702,9 @@ _OPS = (
     "release_compound",
 )
 
+
+#: 只给桌面改图助手的操作：说明在 `svgdraw.offer_block`，不在 `OPS_DOC` 里
+DESKTOP_ONLY_OPS = ("draw_svg",)
 
 #: 改到对象几何的字段：`set` 写了它们 = 调用方自己把这个对象放好了
 _PLACING_FIELDS = frozenset(anchorfollow.GEOMETRY)
@@ -2860,6 +2894,11 @@ def apply_ops(
             _op_add(s, i, op)
             since = [dict(o) for o in s.live()]
             continue
+        if op["op"] == "draw_svg":
+            settle()
+            _op_draw_svg(s, i, op)
+            since = [dict(o) for o in s.live()]
+            continue
         if op["op"] == "set_tokens":
             _op_set_tokens(s, i, op)
             continue
@@ -3007,7 +3046,7 @@ def apply_ops(
         "order": order,
         "reordered": order != first,
         "ungrouped": sorted(s.ungrouped),
-        "item_ids": s.item_ids,
+        "drawn": s.drawn,
         #: 画布级样式变量：这批改过它（`set_tokens`）时给改后的整份（没有改动的值 = None，去掉字段），没改过不出现
         **(
             {"style_tokens": s.tokens or None, "tokens_kept": s.token_kept}
@@ -3194,6 +3233,10 @@ def _plan(
     *,
     memory: bool = False,
 ) -> dict:
+    if not memory:  # 插件写排版文件的那条路没有整张图的说明与看图修正，不收
+        for k, op in enumerate(ops if isinstance(ops, list) else ()):
+            if isinstance(op, dict) and op.get("op") in DESKTOP_ONLY_OPS:
+                return {"ok": False, "errors": [EditError("bad_op", k).as_dict()], "unmeasured": {}}
     # 子图总要量：改后的对象要核「不遮数据」；锚点挪动另要数据点
     panels, _refs, unmeasured = la.measure_panels(
         canvas, _needs_panels(ops) + _anchor_requests(canvas), measure
@@ -3297,7 +3340,10 @@ def _plan(
             ]
             was = {_fact_key(f) for f in run(olds) if f["status"] == "fail"} if olds else set()
             for f in got:
-                if f["status"] == "fail" and _fact_key(f) in was:
+                if f["status"] == "fail" and f.get("item") in res["drawn"]:
+                    # 整张图里字写在底色块上、东西叠着画都是画法本身：不为一处压字退回整张图，看图修正那一轮再看（`svgdraw.findings`）
+                    f = {**f, "status": "waived"}
+                elif f["status"] == "fail" and _fact_key(f) in was:
                     f = {**f, "status": "preexisting"}
                 elif (
                     f["status"] == "fail"
@@ -3337,7 +3383,6 @@ def _plan(
         "failed": failed,
         "unverified": [f for f in facts if f["status"] == "unknown"],
         "unmeasured": unmeasured,
-        **({"item_ids": res["item_ids"]} if memory else {}),
         **(
             {
                 "style_tokens": res["style_tokens"],
