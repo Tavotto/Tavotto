@@ -9,8 +9,8 @@
 release.yml 的「拼 release body」当场红（scripts/check_pending_release_notes.py）。
 这段注释留在原处。
 
-**新条目请写到 `docs/release-notes/unreleased/<主题>.md`（每个 PR 一个文件，避免并行 PR 在这里冲突）；
-下面已有的段落发版时一并搬走。**
+**这里不再接受新段落（2026-12-21 起 PR 闸只认 v2 片段）。新条目请写到
+`docs/release-notes/unreleased/<主题>.md`，格式见那里的 README.md（中英双语、带 level 与 area）。**
 
 
 v0.18.0 的五条用户可见说明已迁入 v0.18.0.md。渠道启用在 v0.18.0 的 plugin-stable promote

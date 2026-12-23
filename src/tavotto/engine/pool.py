@@ -14,6 +14,7 @@ import collections
 import contextlib
 import contextvars
 import copy
+import errno
 import functools
 import hashlib
 import json
@@ -67,7 +68,7 @@ WORKER_PY = Path(__file__).resolve().parent / "worker.py"
 #: 是 LRU 的最坏情形——每一次都冷启动（实测热渲染约 105ms，冷启动约 1.6s，Windows 上可达 20–40s）。
 MIN_ALIVE = 3
 MAX_ALIVE_CEILING = 8
-#: 每个会话的保守内存估计（matplotlib + numpy + 一整套 Figure）。取不到实测 RSS 时用它；宁可高估。
+#: 新会话的内存预算（matplotlib + numpy + 一整套 Figure）。驻留会话缺少可靠峰值时也用它。
 SESSION_MEMORY_ESTIMATE = 500 * 1024 * 1024
 #: 只拿可用内存的这一部分给会话池，剩下的留给用户的其它程序和脚本自己的峰值。
 MEMORY_SAFETY_FACTOR = 0.5
@@ -80,7 +81,81 @@ MAX_ALIVE_REFRESH = 60.0
 MAX_ALIVE_HYSTERESIS = 2
 #: 测试 / 临时覆盖钩子：给了整数就压过环境变量和自适应（`None` = 自适应）。产品代码不赋值。
 MAX_ALIVE: int | None = None
-_cap_cache: tuple[float, int] | None = None
+
+
+@dataclass(frozen=True)
+class _Capacity:
+    measured: float
+    limit: int
+    # 上次测量时池还未满。填满后第一次确实需要新席位时，允许提前重测。
+    recheck_on_fill: bool
+    # 只在复核已驻留的小图后多留一席，既不传给另一组进程，也不参与普通上限的迟滞。
+    residents: tuple[tuple[int, int], ...] = ()
+
+    @property
+    def ordinary(self) -> int:
+        return self.limit - bool(self.residents)
+
+    def usable(self, now: float, incoming: tuple | None) -> bool:
+        if now - self.measured >= MAX_ALIVE_REFRESH:
+            return False
+        if self.residents and not _same_residents(self.residents):
+            return False
+        return (
+            incoming is None
+            or not self.recheck_on_fill
+            or len(_workers) < self.limit
+            or incoming in _workers
+        )
+
+
+_cap_cache: _Capacity | None = None
+_cap_probe = threading.Lock()
+
+
+def _same_residents(residents: tuple[tuple[int, int], ...]) -> bool:
+    current = {id(w): getattr(w, "child_pid", None) for w in list(_workers.values())}
+    return all(current.get(identity) == pid for identity, pid in residents)
+
+
+def _fits_one_more(workers: list, available: int, limit: int) -> tuple[tuple[int, int], ...]:
+    """给已有会话按峰值留余量，下一条未知会话仍按完整 500 MiB 预留。
+
+    空闲物理内存已经扣过现有进程的实际工作集。以保守估计值给既有会话计费，
+    用同一份估计值重建总预算，仍只分配其中一半。只允许多保留一席。
+    """
+    if _pending_retirements or len(workers) != len(_workers):
+        return ()
+    residents = []
+    used = 0
+    for w in workers:
+        pid = getattr(w, "child_pid", None)
+        if (
+            type(pid) is not int
+            or pid <= 0
+            or not getattr(w, "built", False)
+            or w.build_failed
+            or getattr(w, "_evicted", False)
+            or _worker_busy(w)
+        ):
+            return ()
+        peak = sysmem.worker_peak_bytes(pid)
+        if not peak or not 0 < peak <= SESSION_MEMORY_ESTIMATE // 2:
+            return ()
+        used += max(SESSION_MEMORY_ESTIMATE // 2, 2 * peak)
+        residents.append((id(w), pid))
+    # PID 在进程重启时可能变化。整个采样期间必须仍是同一批已建好的会话。
+    checked = tuple(residents)
+    if (
+        len({pid for _, pid in checked}) != len(workers)
+        or _pending_retirements
+        or len(workers) != len(_workers)
+        or not _same_residents(checked)
+        or any(not w.built or not w.alive() or _worker_busy(w) for w in workers)
+    ):
+        return ()
+    projected = used + (limit + 1 - len(workers)) * SESSION_MEMORY_ESTIMATE
+    return checked if projected <= (available + used) * MEMORY_SAFETY_FACTOR else ()
 
 
 def cap_from_available(available: int | None, alive: int = 0) -> int:
@@ -120,7 +195,7 @@ def workerd_session_cap() -> int:
     return max(MAX_ALIVE_CEILING, _env_cap() or 0) + WORKERD_TRANSIENT_HEADROOM
 
 
-def max_alive() -> int:
+def max_alive(*, incoming: tuple | None = None) -> int:
     """worker 会话数上限的**唯一出处**（淘汰、冷启动容量、发布账本都问它）。
 
     优先级：`MAX_ALIVE` 钩子 > 环境变量 `TAVOTTO_MAX_ALIVE` > 按可用内存自适应（缓存 `MAX_ALIVE_REFRESH` 秒）。
@@ -131,22 +206,50 @@ def max_alive() -> int:
     env = _env_cap()
     if env is not None:
         return env
-    now = time.monotonic()
     cached = _cap_cache
-    if cached is not None and now - cached[0] < MAX_ALIVE_REFRESH:
-        return cached[1]
-    # 池里现存的活会话数：锁外近似读（`list()` 拷贝在 GIL 下是原子的；差一两个只让估计偏一点，不影响正确性）
-    try:
-        alive = sum(1 for w in list(_workers.values()) if w.alive())
-    except Exception:  # noqa: BLE001 - 近似值，读不到按 0
-        alive = 0
-    cap = cap_from_available(sysmem.available_memory_bytes(), alive)
-    # 迟滞：只掉 1 的下降不采纳（边界上的内存抖动不该收缩上限）；掉 2 以上才是真的内存吃紧。
-    # 淘汰本来就只发生在 `acquire`，且只在活会话数 > 上限时，所以上限回升从不杀热会话。
-    if cached is not None and cached[1] - MAX_ALIVE_HYSTERESIS < cap < cached[1]:
-        cap = cached[1]
-    _cap_cache = (now, cap)
-    return cap
+    if cached and cached.usable(time.monotonic(), incoming):
+        return cached.limit
+    # 新项目第一次测量时常常还是空池。小图实际占用若远小于估计，不能拿空池的
+    # 读数淘汰热会话一分钟。只在前台新键将挤出会话时复核，仍用同一条预算公式。
+    # 并发冷请求共用一次读数，持探测锁时不取池锁；热请求可直接用有效缓存。
+    with _cap_probe:
+        cached = _cap_cache
+        now = time.monotonic()
+        if cached and cached.usable(now, incoming):
+            return cached.limit
+        # 锁外近似读。未清掉的死会话不能充当可用内存。
+        try:
+            workers = [w for w in list(_workers.values()) if w.alive()]
+        except Exception:  # noqa: BLE001 - 近似值，读不到按 0
+            workers = []
+        alive = len(workers)
+        if (
+            cached
+            and not cached.residents
+            and now - cached.measured < MAX_ALIVE_REFRESH
+            and alive < cached.limit
+        ):
+            return cached.limit
+        available = sysmem.available_memory_bytes()
+        cap = cap_from_available(available, alive)
+        measured = isinstance(available, int) and available > 0
+        if measured and cached and cached.ordinary - MAX_ALIVE_HYSTERESIS < cap < cached.ordinary:
+            cap = cached.ordinary
+        residents = ()
+        new_seat = alive == cap and incoming is not None and incoming not in _workers
+        renew = (
+            alive == cap + 1
+            and cached is not None
+            and cached.residents
+            and _same_residents(cached.residents)
+        )
+        if measured and cap < MAX_ALIVE_CEILING and (new_seat or renew):
+            residents = _fits_one_more(workers, available, cap)
+        recheck = measured and alive < cap < MAX_ALIVE_CEILING
+        if residents:
+            cap += 1
+        _cap_cache = _Capacity(now, cap, recheck, residents)
+        return cap
 
 
 #: 取会话的**意图**（闭集；缺省 foreground = 老请求、老前端）。`neighbour` = 前端「顺手补渲染」视口里别的图
@@ -599,10 +702,32 @@ SOURCE_LABELS = {
     SOURCE_MANAGED_PROJECT: "Tavotto 为这个项目建的环境",
 }
 
-_worker_python: str | None = None
-#: 选定 `_worker_python` 时的启动上下文（`launcher.context_key`）：体检结论按它分区
-_worker_ctx: str = ""
-_worker_source: str = ""
+# 解释器选择、同请求合并与重置共用一把短锁。构造 worker 时调用者可能已经持有 _lock。
+# 锁内只交换内存快照，不探测、不等另一个请求、不读盘。
+_python_state_lock = threading.Lock()
+_python_epoch = 0
+
+
+@dataclass(frozen=True)
+class _ProbeTarget:
+    python: str
+    context: str
+    fingerprint: tuple
+    epoch: int
+
+    @classmethod
+    def read(cls, python: str) -> "_ProbeTarget":
+        with _python_state_lock:
+            epoch = _python_epoch
+        return cls(
+            python,
+            launcher_mod.context_key(python),
+            projectenv.interpreter_fingerprint(python),
+            epoch,
+        )
+
+
+_worker_choice: tuple[_ProbeTarget, str] | None = None
 _workers: dict[tuple[str, ...], "EngineWorker"] = {}
 # Detached workerd handles whose supervisor close has not been confirmed. A
 # parent object's _dead flag does not prove its spawn-hash entry was removed.
@@ -676,7 +801,7 @@ def _worker_base(
     slug = (
         ("task-chart-" + cache_digest(figures_dir))
         if task
-        else _cache_slug(_norm_dir(figures_dir), script_name)
+        else _cache_slug(figures_dir, script_name)
     )
     identity = figcapture.selected_artifact_key(artifact_source)
     slug = f"{slug}-artifact-{identity}" if identity else slug
@@ -717,6 +842,7 @@ ACQUIRE_SEGMENTS = (
     "fingerprint_ms",  # 脚本指纹 + 改指表快照
     "spawn_ms",  # Python 池：子进程 Popen（含 Conda 激活环境拼装）
     "handshake_ms",  # workerd：open_session 握手（解释器冷启动 + import）
+    "preloaded_handshake_ms",  # 上一段里实际接手启动预加载进程的那次往返；未命中就没有
     "evict_ms",  # LRU 淘汰段
 )
 _TRACE = threading.local()
@@ -1040,7 +1166,14 @@ def _fold_build_timings(resp: dict, build: dict | None) -> dict:
     if not build:
         return resp
     timings = resp.setdefault("timings", {})
-    for key in ("script_exec_ms", "script_build_ms"):
+    for key in (
+        "script_exec_ms",
+        "script_build_ms",
+        "build_prepare_ms",
+        "build_capture_ms",
+        "build_instrument_ms",
+        "build_record_ms",
+    ):
         if key in build:
             timings[key] = build[key]
     if "total_ms" in build:
@@ -1100,15 +1233,17 @@ def cache_digest(figures_dir: str | Path) -> str:
 
 
 def _cache_slug(figures_dir: str, script_name: str) -> str:
-    """(项目, 脚本) → 缓存子目录名。
+    """Keep different script keys separate even in the same project.
 
-    以前是 `Path(script_name).stem`：不同项目 / 不同子目录下的同名脚本会共用
-    同一个 out/sandbox 目录，互相覆盖 SVG 与 manifest。`figures_dir` 是已经
-    `_norm_dir` 过的项目串（调用方都这么传），`cache_digest` 再规范化一次是幂等的。
+    Replacing punctuation or truncating a path can give two workers the same
+    directory. The second writer can then change the first worker's SVG,
+    manifest, sandbox, and exports even when the pool keys are different.
     """
-    digest = cache_digest(figures_dir)
-    safe = re.sub(r"[^\w.-]+", "_", script_name.replace("\\", "/").rstrip("/"))
-    return f"{digest}-{safe[:60]}"
+    # Retain the project prefix used for log discovery. Use the same full
+    # script identity as the pool before filesystem case or separator folding.
+    project = _norm_dir(figures_dir)
+    identity = (project + "\0" + script_name).encode("utf-8", "surrogatepass")
+    return f"{cache_digest(project)}-{hashlib.sha256(identity).hexdigest()[:24]}"
 
 
 def script_sha1(figures_dir: str, script_name: str) -> str:
@@ -1156,6 +1291,15 @@ class WorkerError(RuntimeError):
         self.install_route = ""
         #: code == "engine_files_incomplete" 时缺的那个 Tavotto 引擎模块名（自家名字，不涉及隐私）。
         self.engine_module = ""
+
+
+def _check_lru_ownership(worker) -> None:
+    # Only eviction before dispatch is safe to repeat. A stale supervisor
+    # id must never go through unknown_session and start a detached worker.
+    if getattr(worker, "_evicted", False) is True:
+        err = WorkerError("同时在画的图太多，这张还没开始画，再试一次就好。", code="session_dead")
+        err.extra = {"evicted": True}
+        raise err
 
 
 #: 「用户能据此做点什么」的两类 worker 错误码：脚本要输入而没人能答 / 等到超时（ADR 0099）；
@@ -1302,7 +1446,7 @@ def _contained_log(path: Path, root: Path | None) -> str | None:
     """worker.log 的路径钉在 `root`（默认 `ENGINE_CACHE`）之内，回 realpath；越界回 None。
 
     路径由 (项目, 脚本) 经 `_cache_slug` 拼出来，脚本名来自 HTTP 请求：
-    `_cache_slug` 的正则已经把分隔符洗掉了，但「洗过了」与「用的是洗过的那一个」
+    `_cache_slug` 已用摘要代替脚本路径，但「算出了摘要」与「用的是摘要」
     是两件事——读之前按真身判一次包含（CodeQL py/path-injection 认的正是
     realpath + 前缀这一对，与 `ai_agents.validate_executable` 同一套闸）。
     池里的会话与 `one_shot()` 的重放目录都在 `ENGINE_CACHE` 下；单测的临时
@@ -2315,6 +2459,23 @@ def worker_env(python: str, source: str, *, base: dict | None = None) -> dict | 
 _HAS_MPL_BUDGET_S = 30.0
 
 
+# 同一次状态查询恰好要选解释器时，从那次真实 import 顺带取版本。
+# 只交给发起探针的调用者，不进入解释器缓存，也不跨并行请求传播。
+_STATUS_VERSIONS: contextvars.ContextVar[dict[tuple[str, bool], str] | None] = (
+    contextvars.ContextVar("status_versions", default=None)
+)
+
+
+@contextlib.contextmanager
+def collect_status_versions():
+    versions: dict[tuple[str, bool], str] = {}
+    token = _STATUS_VERSIONS.set(versions)
+    try:
+        yield versions
+    finally:
+        _STATUS_VERSIONS.reset(token)
+
+
 @_timed_probe("probe_matplotlib_ms")
 def _has_matplotlib(python: str, *, bundled: bool = False) -> bool:
     """真去 import 一次。manifest 说装了不算数——DLL 缺失、被杀毒软件隔离了
@@ -2337,9 +2498,20 @@ def _has_matplotlib(python: str, *, bundled: bool = False) -> bool:
     # 激活取环境失败 → `LauncherUnavailable` 原样抛出（不是“没有 matplotlib”，不进体检缓存）。
     # 激活与探针共用一个 30s 预算；激活把它用完同样是瞬时的不可用，不是“没有 matplotlib”
     deadline = time.monotonic() + _HAS_MPL_BUDGET_S
-    env = launcher_mod.activate_env(
-        python, runtime.probe_env(python, bundled=bundled), timeout=_HAS_MPL_BUDGET_S
-    )
+    base_env = runtime.probe_env(python, bundled=bundled)
+    env = launcher_mod.activate_env(python, base_env, timeout=_HAS_MPL_BUDGET_S)
+    # 状态页的版本探针使用原始 probe_env，激活另一个环境后不能代答。
+    versions = _STATUS_VERSIONS.get() if env == base_env else None
+    expr = "import matplotlib"
+    prefix = "mpl-version="
+    if versions is not None:
+        # 只有 import 失败才判环境不可用。取不到版本仍由原版本探针处理。
+        # 用标记区分版本与 sitecustomize、用户包等自己打到 stdout 的文字。
+        expr += (
+            "\ntry:\n"
+            f" print({prefix!r} + str(matplotlib.__version__))\n"
+            "except (Exception, SystemExit):\n pass"
+        )
     remaining = deadline - time.monotonic()
     if remaining <= 0:
         raise launcher_mod.LauncherUnavailable(
@@ -2350,7 +2522,7 @@ def _has_matplotlib(python: str, *, bundled: bool = False) -> bool:
         # 绝不能被子进程继承（Windows 上实测继承它会让子解释器启动挂死 30s，
         # 症状是桌面版「渲染环境不可用」而同一解释器在终端里探测秒过）
         probe = subprocess.run(
-            [python, *args, "-c", "import matplotlib"],
+            [python, *args, "-c", expr],
             capture_output=True,
             timeout=remaining,
             stdin=subprocess.DEVNULL,
@@ -2362,6 +2534,10 @@ def _has_matplotlib(python: str, *, bundled: bool = False) -> bool:
         return False
     if probe.returncode != 0:
         launcher_mod.raise_if_unlocated(python)
+    elif versions is not None and probe.stdout:
+        output = probe.stdout.decode("utf-8", errors="replace").strip()
+        if output.startswith(prefix) and len(output.splitlines()) == 1:
+            versions[python, bundled] = output.removeprefix(prefix)
     return probe.returncode == 0
 
 
@@ -2421,23 +2597,46 @@ def select_worker_python() -> tuple[str, str]:
     别的工具的配置里，往往是过期的全局状态，`test_a_stale_env_var_does_not_hide_an_explicit_setting`
     钉着；设置里指定的那条不在了则要说出来（那是用户在这个应用里做的选择）。
     """
-    global _worker_python, _worker_source, _worker_ctx
-    if _worker_python:
+    global _worker_choice
+    # 只读选择可以在设置变化后重试一次。持续变化就由原有的 environment_changed
+    # 交还调用方，不在后台无限重试，也不把旧的成功或失败交给新一代。
+    for _ in range(2):
+        with _python_state_lock:
+            epoch, cached = _python_epoch, _worker_choice
         try:
-            still_there = Path(_worker_python).exists()
+            target, source = _select_worker_python(epoch, cached)
+        except WorkerError as exc:
+            with _python_state_lock:
+                if epoch == _python_epoch and exc.code != ENVIRONMENT_CHANGED:
+                    raise
+        else:
+            with _python_state_lock:
+                if epoch == _python_epoch:
+                    _worker_choice = target, source
+                    return target.python, source
+        versions = _STATUS_VERSIONS.get()
+        if versions is not None:
+            versions.clear()
+    raise _environment_changed()
+
+
+def _select_worker_python(
+    epoch: int, cached: tuple[_ProbeTarget, str] | None
+) -> tuple[_ProbeTarget, str]:
+    global _worker_choice
+    if cached is not None:
+        target, source = cached
+        try:
+            still_there = Path(target.python).exists()
         except OSError:
             still_there = False
-        if still_there and _worker_ctx == launcher_mod.context_key(_worker_python):
-            return _worker_python, _worker_source
-        if still_there:
-            # 选定时的 `import matplotlib` 体检是在另一个启动上下文里做的（直接 ↔ Conda 激活）：结论不跨上下文复用，重新选
-            _worker_python, _worker_source = None, ""
-        else:
-            # 选定之后那条解释器被删了（用户删掉了设置里指定的环境、外置盘拔了）：缓存不许替它作答，
-            # 否则起 worker 时 `FileNotFoundError` 原文外露成 internal_error、环境状态仍报旧路径
-            # （QA ENV-03-B1）。重新走一遍下面的链条：设置里指定的那条以 `missing` 收场。
-            LOG.warning("已选定的渲染解释器不在了，重新选择: %s", _worker_python)
-            _worker_python, _worker_source = None, ""
+        if still_there and target == _ProbeTarget.read(target.python):
+            return cached
+        if not still_there:
+            LOG.warning("已选定的渲染解释器不在了，重新选择: %s", target.python)
+        with _python_state_lock:
+            if _worker_choice is cached:
+                _worker_choice = None
     seen: set[str] = set()
     launcher_failure: WorkerError | None = None
     for cand, source in _prioritized_candidates():
@@ -2454,8 +2653,18 @@ def select_worker_python() -> tuple[str, str]:
         if cand in seen:
             continue
         seen.add(cand)  # 同一个解释器不重复探测（每次探测最多 30s）
+        # 枚举候选时另一路可能已经完成体检，离开了单飞表。只认走到当前
+        # 候选才命中的同路径、同来源、同启动上下文，不能借缓存跳过前面的显式选择。
+        target = _ProbeTarget.read(cand)
+        with _python_state_lock:
+            if epoch != _python_epoch:
+                raise _environment_changed()
+            if _worker_choice == (target, source):
+                return target, source
         try:
-            has_mpl = _has_matplotlib_once(cand, bundled=source == SOURCE_BUNDLED)
+            has_mpl = _has_matplotlib_once(cand, bundled=source == SOURCE_BUNDLED, target=target)
+            if target != _ProbeTarget.read(cand):
+                raise _environment_changed()
         except launcher_mod.CaptureDeferred:
             raise  # 持锁时缓存没命中：不是“这个候选不行”，不许跳到下一个候选（那会静默换解释器）
         except launcher_mod.LauncherUnavailable as exc:
@@ -2467,10 +2676,8 @@ def select_worker_python() -> tuple[str, str]:
             launcher_failure = launcher_failure or err
             continue
         if has_mpl:
-            _worker_python, _worker_source = cand, source
-            _worker_ctx = launcher_mod.context_key(cand)
             LOG.info("渲染解释器: %s（来源 %s）", cand, logsafe.known(source, SOURCE_LABELS))
-            return cand, source
+            return target, source
         if source in _EXPLICIT_SOURCES:
             raise _explicit_unusable(source, cand, "no_matplotlib")
     if launcher_failure is not None:
@@ -2492,15 +2699,15 @@ class _ProbeFlight:
         self.result: bool | None = None  # None = 领头者失败，没有可共享的结论
 
 
-#: 在飞的探测，键 = (解释器, 启动上下文, bundled)。**刻意不共用 `_lock`**（同 `_project_python_ok` 的理由：
-#: 调用方可能已持有 `_lock`）。
-_probe_flights: dict[tuple[str, str, bool], _ProbeFlight] = {}
-_probe_flights_lock = threading.Lock()
+#: 同一路径在重建、启动上下文变化或设置重置后不能再等旧探测。
+_probe_flights: dict[tuple[_ProbeTarget, bool], _ProbeFlight] = {}
 #: 后来者最多陪领头者等这么久（领头者自己的预算是 `_HAS_MPL_BUDGET_S`），超了就自己探测，不无限等
 _PROBE_FOLLOW_TIMEOUT_S = _HAS_MPL_BUDGET_S + 5.0
 
 
-def _has_matplotlib_once(python: str, *, bundled: bool = False) -> bool:
+def _has_matplotlib_once(
+    python: str, *, bundled: bool = False, target: _ProbeTarget | None = None
+) -> bool:
     """`_has_matplotlib` 的单飞版：同一条解释器**同时**的多个探测合并成一个子进程。
 
     冷启动时渲染、准备会话、预热会同时解析解释器，每一路都先 `python -c "import matplotlib"`
@@ -2508,13 +2715,16 @@ def _has_matplotlib_once(python: str, *, bundled: bool = False) -> bool:
     N 倍 CPU 与磁盘争用，前台那一路被后台拖慢（TVD-ZWV6）。只共享**成功得出的结论**：领头者抛异常
     （Conda 激活失败、`CaptureDeferred` 取决于调用线程的锁状态）时后来者各自重来，不继承别人的异常。
     """
-    key = (python, launcher_mod.context_key(python), bundled)
+    target = target or _ProbeTarget.read(python)
+    key = (target, bundled)
 
     def probe(py: str) -> bool:
         # 调用形状与原来一致：只有内置 runtime 才带 `bundled`
         return _has_matplotlib(py, bundled=True) if bundled else _has_matplotlib(py)
 
-    with _probe_flights_lock:
+    with _python_state_lock:
+        if target.epoch != _python_epoch:
+            raise _environment_changed()
         flight = _probe_flights.get(key)
         leader = flight is None
         if leader:
@@ -2522,12 +2732,14 @@ def _has_matplotlib_once(python: str, *, bundled: bool = False) -> bool:
     if not leader:
         if flight.done.wait(_PROBE_FOLLOW_TIMEOUT_S) and flight.result is not None:
             return flight.result
+        if target != _ProbeTarget.read(python):
+            raise _environment_changed()
         return probe(python)
     try:
         flight.result = probe(python)
         return flight.result
     finally:
-        with _probe_flights_lock:
+        with _python_state_lock:
             _probe_flights.pop(key, None)
         flight.done.set()
 
@@ -2545,23 +2757,26 @@ def alive_count() -> int:
 _project_python_ok: dict[tuple[str, str], tuple[bool, tuple]] = {}
 
 
-def _cached_verdict(python: str) -> bool | None:
-    """这条解释器在本进程里的体检结论；没验过、或验过之后原路径上的环境被替换了，回 None。"""
-    with _project_python_lock:
-        hit = _project_python_ok.get((python, launcher_mod.context_key(python)))  # 按启动上下文分区
-    if hit is None:
+def _cached_verdict(python: str, *, target: _ProbeTarget | None = None) -> bool | None:
+    """这条解释器在本进程里的体检结论。路径重建、启动上下文变化或重置后重新体检。"""
+    checked = target or _ProbeTarget.read(python)
+    with _python_state_lock:
+        if checked.epoch != _python_epoch:
+            return None
+        hit = _project_python_ok.get((python, checked.context))
+    if hit is None or hit[1] != checked.fingerprint:
         return None
-    ok, fingerprint = hit
-    if projectenv.interpreter_fingerprint(python) != fingerprint:
-        return None
-    return ok
+    return hit[0]
 
 
-def _record_verdict(python: str, ok: bool, fingerprint: tuple | None = None) -> None:
-    if fingerprint is None:
-        fingerprint = projectenv.interpreter_fingerprint(python)
-    with _project_python_lock:
-        _project_python_ok[(python, launcher_mod.context_key(python))] = (ok, fingerprint)
+def _record_verdict(python: str, ok: bool, *, target: _ProbeTarget | None = None) -> None:
+    checked = target or _ProbeTarget.read(python)
+    with _python_state_lock:
+        if checked.epoch != _python_epoch:
+            if target is not None:
+                raise _environment_changed()
+            return
+        _project_python_ok[(python, checked.context)] = (ok, checked.fingerprint)
 
 
 def forget_python_verdict(python: str | None) -> None:
@@ -2572,14 +2787,11 @@ def forget_python_verdict(python: str | None) -> None:
     """
     if not python:
         return
-    with _project_python_lock:
+    with _python_state_lock:
         for key in [
             k for k in _project_python_ok if k[0] == python
         ]:  # 所有启动上下文下的结论一起丢
             _project_python_ok.pop(key, None)
-
-
-_project_python_lock = threading.Lock()
 
 
 #: Tavotto 自己的引擎文件缺了（安装副本不完整，issue #961）：与 `missing_dependency` 分开——缺的不是用户的包，
@@ -2634,8 +2846,9 @@ _invalidated: dict[str, dict] = {}
 
 def invalidated_decision(figures_dir: str | Path) -> dict | None:
     """这个项目上一条自动记住的解释器是不是刚被作废了（只读；没有回 None）。"""
-    with _project_python_lock:
-        return _invalidated.get(projectenv._key(figures_dir))
+    key = projectenv._key(figures_dir)
+    with _python_state_lock:
+        return _invalidated.get(key)
 
 
 def consume_invalidated(figures_dir: str | Path) -> dict | None:
@@ -2643,8 +2856,9 @@ def consume_invalidated(figures_dir: str | Path) -> dict | None:
 
     `_invalidated` 只在 `reset_worker_python()` 时清，不消费的话之后每一次检查都会再报一遍「换过了」。
     准备计划把它写进报告的那一刻就算这次转变已经说出口；下一次检查看不到它，除非又发生了新的作废。"""
-    with _project_python_lock:
-        return _invalidated.pop(projectenv._key(figures_dir), None)
+    key = projectenv._key(figures_dir)
+    with _python_state_lock:
+        return _invalidated.pop(key, None)
 
 
 def first_open_outcome(figures_dir: str | Path) -> dict | None:
@@ -2691,20 +2905,36 @@ def resolve_worker_python(
         if not scoped.matches(scoped.python):
             raise _environment_changed()
         return scoped.python, scoped.source
+    with _python_state_lock:
+        epoch = _python_epoch
+
+    def require_current():
+        with _python_state_lock:
+            if epoch != _python_epoch:
+                raise _environment_changed()
+
+    def default_chain():
+        # 项目决定可能已经从默认变成指定（或反过来），不能只重试全局那一半。
+        require_current()
+        selected = select_worker_python()
+        require_current()
+        return selected
+
     if explicit_worker_python():
         # 显式选择还在：交给老链条（它会挑中这条，用不了就抛 `explicit_python_unusable`），
         # 不做任何自动决策。`explicit_worker_python()` 已把 `bootstrap.install()` 自建的那条
         # 排除在「显式」之外（#469：它是自动决策，不压过项目级环境）。
-        return select_worker_python()
+        return default_chain()
     configured = config.worker_python()
     if configured and _configured_source(configured) != SOURCE_MANAGED:
         # 设置里指定的那条已经不在了：`select_worker_python()` 会以 missing 收场——
         # 这里不许绕过它去做自动决策。（自建 venv 不在此列：它不是用户的选择。）
-        return select_worker_python()
+        return default_chain()
     record = projectenv.remembered_record(figures_dir)
+    require_current()
     if record is not None and record.get("mode") == projectenv.MODE_DEFAULT_CHAIN:
         # 用户明确为这个项目选了默认链条：不发现、不体检、不采用项目 venv（FO-013）。
-        return select_worker_python()
+        return default_chain()
     if record is not None:
         remembered = record["path"]
         explicit_for_project = _stops_when_unusable(record)
@@ -2719,22 +2949,30 @@ def resolve_worker_python(
                 raise _project_python_unusable(remembered, "rebuilt", record)
             _invalidate_remembered(figures_dir, remembered, "rebuilt", record)
         else:
-            ok = _cached_verdict(remembered)
+            target = _ProbeTarget.read(remembered)
+            require_current()
+            ok = _cached_verdict(remembered, target=target)
             if ok is None:
                 # 轻量复检：venv 被删掉 / 被重建成另一个 Python 是常事，
                 # 记住过不等于现在还成立。每个进程每条解释器（每个指纹）只做一次。
-                fingerprint = projectenv.interpreter_fingerprint(remembered)
                 try:
-                    # 记着的是内置 runtime（带叠加环境的组合）时按内置的那套量；其余调用形状不变
-                    if same_python(remembered, runtime.bundled_python()):
-                        ok = _has_matplotlib_once(remembered, bundled=True)
-                    else:
-                        ok = _has_matplotlib_once(remembered)
+                    # 记着的是带叠加环境的内置 runtime 时，按内置的启动条件体检。
+                    ok = _has_matplotlib_once(
+                        remembered,
+                        bundled=same_python(remembered, runtime.bundled_python()),
+                        target=target,
+                    )
                 except launcher_mod.LauncherUnavailable as exc:
                     # 项目已选定 / 记住的环境：稳定码直接交给用户。不记体检结论、不作废记住的解释器、不静默换别的
                     raise _launcher_error(exc) from exc
-                _record_verdict(remembered, ok, fingerprint)
+                # 体检期间用户可以重新选择，甚至在原路径重建环境。旧成功不能给新环境背书，
+                # 旧失败也不能删除用户刚保存的决定。作废时还会在写入事务内复查。
+                current = projectenv.remembered_record(figures_dir)
+                if record != current or target != _ProbeTarget.read(remembered):
+                    raise _environment_changed()
+                _record_verdict(remembered, ok, target=target)
             if ok:
+                require_current()
                 return remembered, remembered_source(figures_dir, remembered)
             if explicit_for_project:
                 raise _project_python_unusable(remembered, "no_matplotlib", record)
@@ -2742,20 +2980,39 @@ def resolve_worker_python(
     if discover and projectenv.legacy_adoption_enabled():
         # 兼容开关（ADR 0114 §五）：只在旧模式下解析解释器时体检候选、只看健康就采用项目 venv。默认的检测模式
         # 由 `deprepair.decide_environment` 在解析**之前**按「能不能跑这个脚本」决定（ADR 0114 §六），确认模式只给建议
+        require_current()
         outcome = projectenv.first_open_candidate(figures_dir, script)
+        require_current()
         if outcome.get("ok"):
             python = outcome["python"]
-            projectenv.remember(
+
+            def unclaimed(current):
+                require_current()
+                return current is None
+
+            if not projectenv.remember(
                 figures_dir,
                 python,
                 automatic=True,
                 trigger=projectenv.TRIGGER_FIRST_OPEN,
                 health=outcome.get("health"),
-            )
+                only_if=unclaimed,
+            ):
+                current = projectenv.remembered_record(figures_dir)
+                if (
+                    current
+                    and current.get("automatic")
+                    and current.get("trigger") == projectenv.TRIGGER_FIRST_OPEN
+                    and same_python(current.get("path"), python)
+                ):
+                    # 两个并发首开启用了同一候选。只复核已落盘的决定，不再发现或改写。
+                    return resolve_worker_python(figures_dir, script=script, discover=False)
+                raise _decision_not_saved(figures_dir, None)
+            require_current()
             note_project_python_ok(python)
             LOG.info("首开采用项目自带的环境: %s（%s）", python, figures_dir)
             return python, remembered_source(figures_dir, python)
-    return select_worker_python()
+    return default_chain()
 
 
 def peek_worker_python(figures_dir: str | Path) -> tuple[str, str] | None:
@@ -2787,7 +3044,9 @@ def peek_worker_python(figures_dir: str | Path) -> tuple[str, str] | None:
     return path, remembered_source(figures_dir, path)
 
 
-def peek_project_resolution(figures_dir: str | Path) -> tuple[str, str] | None:
+def peek_project_resolution(
+    figures_dir: str | Path, *, snapshot: projectenv.DecisionSnapshot | None = None
+) -> tuple[str, str] | None:
     """项目级决定此刻给出的 (路径, 来源)，与 `resolve_worker_python` 第 3 档同判据，但**只 stat、不体检**
     （T05：环境状态 API 打开项目就调，它回答的是线索，不是「能不能用」——能不能用是明确的核验）。
 
@@ -2801,7 +3060,7 @@ def peek_project_resolution(figures_dir: str | Path) -> tuple[str, str] | None:
     configured = config.worker_python()
     if configured and _configured_source(configured) != SOURCE_MANAGED:
         return None
-    record = projectenv.remembered_record(figures_dir)
+    record = projectenv.remembered_record(figures_dir, snapshot=snapshot)
     if record is None or record.get("mode") == projectenv.MODE_DEFAULT_CHAIN:
         return None
     remembered = record["path"]
@@ -2897,16 +3156,27 @@ _REBUILD_REASONS = (
 )
 
 
+def _decision_not_saved(figures_dir: str | Path, expected: dict | None) -> WorkerError:
+    if projectenv.remembered_record(figures_dir) != expected:
+        return _environment_changed()
+    return WorkerError(
+        "项目环境设置未能保存，请检查设置文件是否可写和磁盘空间。",
+        code=projectenv.ERROR_SAVE_FAILED,
+    )
+
+
 def _invalidate_remembered(figures_dir: str | Path, python: str, reason: str, record: dict) -> None:
     """自动记住的项目解释器已失效：作废记录（回到「没记住」），把事实留下。"""
+    if not projectenv.forget(figures_dir, expected=record):
+        raise _decision_not_saved(figures_dir, record)
     LOG.warning("项目自动记住的解释器已不可用（%s），作废并重新发现: %s", reason, python)
-    with _project_python_lock:
-        _invalidated[projectenv._key(figures_dir)] = {
+    key = projectenv._key(figures_dir)
+    with _python_state_lock:
+        _invalidated[key] = {
             "python": python,
             "reason": reason,
             "trigger": record.get("trigger", ""),
         }
-    projectenv.forget(figures_dir)
 
 
 def invalidate_remembered(
@@ -2971,8 +3241,10 @@ def source_of(python: str) -> str:
     """
     import sys
 
-    if _worker_python and same_python(python, _worker_python) and _worker_source:
-        return _worker_source
+    with _python_state_lock:
+        choice = _worker_choice
+    if choice and same_python(python, choice[0].python):
+        return choice[1]
     if same_python(python, worker_python_env()):
         return SOURCE_ENV
     configured = config.worker_python()
@@ -3000,12 +3272,11 @@ def reset_worker_python() -> None:
     项目级那半边（`projectenv` 的解析缓存、本模块的复检结果）一并清掉：
     用户刚把设置里的解释器改掉，项目侧还端着上一轮的结论就是两套答案。
     """
-    global _worker_python, _worker_source
+    global _worker_choice, _python_epoch
     reset_unreadable_installs()  # 换了环境：旧环境里「装过」的记账不再作数
-    with _lock:
-        _worker_python = None
-        _worker_source = ""
-    with _project_python_lock:
+    with _lock, _python_state_lock:
+        _python_epoch += 1
+        _worker_choice = None
         _project_python_ok.clear()
         _invalidated.clear()
     projectenv.reset_cache()
@@ -3409,7 +3680,7 @@ class EngineWorker:
         self.artifact_admission_lock = threading.Lock()
         # `base_dir` 只给一次性 worker（`one_shot()`）用：与热会话共用 out/
         # 会让重放的 manifest/SVG 盖掉用户正在看的那份。池里的会话永远走
-        # `_cache_slug`，落点一个字节都没变。
+        # `_cache_slug`，同一项目里的不同脚本也必须各用各的目录。
         base = base_dir or _worker_base(
             figures_dir,
             script_name,
@@ -3471,7 +3742,6 @@ class EngineWorker:
         self.last_used = time.time()
         # 这一代从日志的哪个字节开始（append 模式，目录跨代复用）
         self._log_offset = start_log_generation(self.log_path)
-        self._log = open(self.log_path, "ab", buffering=0)
         # **项目级**解释器决策：同一台机器上 A 项目可能用内置 runtime，
         # B 项目用它自己的 .venv（ADR 0018）。两条控制面都从这一个出处取。
         with _seg("resolve_python_ms"):
@@ -3553,24 +3823,35 @@ class EngineWorker:
         except launcher_mod.LauncherUnavailable as exc:  # 激活取环境失败：稳定码，什么都没起
             raise _launcher_error(exc) from exc
         spawn_t0 = time.perf_counter()
-        self.proc = subprocess.Popen(
-            execspec.worker_argv(
-                self.spec, worker_py=WORKER_PY, out_dir=self.out_dir, runtime_args=args
-            ),
-            stdin=subprocess.PIPE,
-            stdout=subprocess.PIPE,
-            stderr=self._log,
-            # Conda 激活增量只进这一次 Popen 的 env，不进 `self.spec`（spec 会进回执 / 调试载荷）
-            env=popen_env,
-            text=True,
-            bufsize=1,
-            # 显式 UTF-8：text=True 默认跟随系统区域编码，Windows 上是 cp1252/
-            # cp936，读 worker 回来的中文/µ/⁻¹ 会解码失败。worker 侧同样钉死。
-            # `surrogateescape` 不是 `replace`：坏字节要看得出来，见 `_BAD_BYTES`。
-            encoding="utf-8",
-            errors="surrogateescape",
-            creationflags=runtime.CREATE_NO_WINDOW,
+        argv = execspec.worker_argv(
+            self.spec, worker_py=WORKER_PY, out_dir=self.out_dir, runtime_args=args
         )
+        self._log = open(self.log_path, "ab", buffering=0)
+        try:
+            self.proc = subprocess.Popen(
+                argv,
+                stdin=subprocess.PIPE,
+                stdout=subprocess.PIPE,
+                stderr=self._log,
+                # Conda 激活增量只进这一次 Popen 的 env，不进 `self.spec`（spec 会进回执 / 调试载荷）
+                env=popen_env,
+                text=True,
+                bufsize=1,
+                # 显式 UTF-8：text=True 默认跟随系统区域编码，Windows 上是 cp1252/
+                # cp936，读 worker 回来的中文/µ/⁻¹ 会解码失败。worker 侧同样钉死。
+                # `surrogateescape` 不是 `replace`：坏字节要看得出来，见 `_BAD_BYTES`。
+                encoding="utf-8",
+                errors="surrogateescape",
+                creationflags=runtime.CREATE_NO_WINDOW,
+            )
+        except OSError as exc:
+            self._log.close()
+            error = WorkerError(f"Failed to start Python worker: {exc}", code="spawn_failed")
+            error.extra = {"request_sent": False, "errno": exc.errno}
+            raise error from exc
+        except BaseException:
+            self._log.close()
+            raise
         cur = getattr(_TRACE, "cur", None)
         if cur is not None:
             cur["spawn_ms"] = cur.get("spawn_ms", 0.0) + (time.perf_counter() - spawn_t0) * 1000
@@ -3975,18 +4256,8 @@ class EngineWorker:
             if getattr(self, "task_kind", None):
                 timeout = max(0.0, timeout - (t_lock - t_req))
             self._lease_until = 0.0  # 调用方的请求已经到手：租约（`ACQUIRE_LEASE`）完成使命
-            if self._evicted and obj.get("cmd") != "shutdown":
-                # 池在这个调用方取到会话之后、拿到锁之前把它 LRU 淘汰了：
-                # 请求一个字节都没写出去。这不是 worker 自己退出——**别去解释它的退出码**
-                # （优雅关停的退出码恒为 0，曾被读成「渲染进程自己以退出码 0 结束了」）。
-                # 带 `extra["evicted"]`，调用方重新取会话再来一次是安全的（什么都没执行过）。
-                err = WorkerError(
-                    "同时在画的图太多，这张还没开始画，再试一次就好。",
-                    "",
-                    code="session_dead",
-                )
-                err.extra = {"evicted": True}
-                raise err
+            if obj.get("cmd") != "shutdown":
+                _check_lru_ownership(self)
             # worker 在两次请求之间死掉（被杀、OOM）是**同一个故障**，不许按时间窗落进不同的分类
             # （QA LONG-03-B1）：拿锁时已看得见它死了、写管道时撞上 BrokenPipe、写进去之后读到 EOF，
             # 三处都走同一条 `session_dead`（带退出状态与 worker.log 指引）。
@@ -4387,6 +4658,7 @@ class EngineWorker:
         恒假。整条路径一次 `proc.wait()` 都没有，Windows 上后脚的
         `rmtree` 必然撞 sharing violation（run 32937999297）。
         """
+        self._retirement_requested = True
         confirmed = self._terminate_and_reap(graceful=True)
         _stopped_execution(self)
         return confirmed
@@ -4397,6 +4669,7 @@ class EngineWorker:
         只发 kill 不 reap 会让 `wait=True` 名不副实：函数返回了，用户机器上
         python.exe 还在，Popen 没回收，句柄还占着目录。
         """
+        self._retirement_requested = True
         confirmed = self._terminate_and_reap(graceful=False)
         _stopped_execution(self)
         return confirmed
@@ -4442,6 +4715,60 @@ _FATAL_CODES = frozenset(
         figcapture.PREVIEW_POISONED_CODE,
     }
 )
+
+
+# A first launch can spend several seconds loading the UI and inspecting
+# environments. The blank interpreter may wait for that work, never for user input.
+_STARTUP_IMPORT_TTL_MS = 12_000
+
+
+def _prepare_bundled_imports(client, figures_dir: str, script: str) -> None:
+    """Start one blank packaged interpreter. No project, environment decision,
+    user interpreter, activation probe or session is passed to the child.
+    """
+    if (
+        not runtime.can_preload_bundled()
+        or worker_python_env()
+        or config.worker_python()
+        or projectenv.remembered_record(figures_dir)
+        or _workdir_needs_confirmation(figures_dir, script)
+        or max_alive() < 2
+    ):
+        return
+    python = runtime.bundled_python()
+    if not python:
+        return
+    env = worker_env(python, SOURCE_BUNDLED, base={})
+    if os.path.lexists(Path(env["MPLCONFIGDIR"]) / "matplotlibrc"):
+        return
+    client.session_cap = max(client.session_cap or 0, workerd_session_cap())
+    prefix = execspec.worker_prefix(python, WORKER_PY, runtime.worker_args(bundled=True))
+    client.preload([*prefix, "--wait-argv"], env, ttl_ms=_STARTUP_IMPORT_TTL_MS)
+
+
+def preload_bundled_worker(figures_dir: str, script: str) -> None:
+    """Best effort on explicit single-figure startup only (ADR 0160)."""
+
+    from . import workerd_client
+
+    # Capture this client before starting the thread. A late hint must not
+    # create a new singleton after shutdown_all(wait=True) has reset it.
+    if not runtime.can_preload_bundled():
+        return
+    client = workerd_client.client()
+    if client is None:
+        return
+
+    def start() -> None:
+        try:
+            _prepare_bundled_imports(client, figures_dir, script)
+        except Exception as exc:
+            LOG.debug("跳过内置解释器预加载 (%s)", type(exc).__name__)
+
+    try:
+        threading.Thread(target=start, name="startup-imports", daemon=True).start()
+    except RuntimeError:
+        LOG.debug("无法启动预加载线程")
 
 
 def _spawn_spec(
@@ -4762,9 +5089,21 @@ class WorkerdWorker:
         self._log_offset = start_log_generation(self.log_path)
         try:
             with _seg("handshake_ms"):
-                resp = self._client.call(
-                    "open_session", payload=self._spec(), timeout=HANDSHAKE_TIMEOUT
-                )
+                payload = self._spec()
+                if (
+                    self.python_source == SOURCE_BUNDLED
+                    and self.execution_replaces_current
+                    and not self._extra_env
+                    and not getattr(self, "task_kind", None)
+                    and current_purpose() == PURPOSE_FOREGROUND
+                    and "preload_once" in getattr(self._client, "hello", {}).get("capabilities", [])
+                ):
+                    payload["accept_preload"] = True
+                started = time.perf_counter()
+                resp = self._client.call("open_session", payload=payload, timeout=HANDSHAKE_TIMEOUT)
+                cur = getattr(_TRACE, "cur", None)
+                if cur is not None and resp.get("preloaded") is True:
+                    cur["preloaded_handshake_ms"] = (time.perf_counter() - started) * 1000
         except workerd_client.WorkerdError as exc:
             self._dead = True
             # **失败也要认领 session_id 并把它关掉。**
@@ -4859,15 +5198,10 @@ class WorkerdWorker:
         input_declaration: dict | None = None,
     ) -> dict:
         with hold(self):
-            if getattr(self, "_evicted", False):
-                # 与 EngineWorker 拿到锁后的那道检查同义：池在调用方取到会话之后把它收了（撤销受管安装，
-                # `retire_idle_workers_using`）。先进 `hold()` 再看牌，与收的一方「先立牌再判 `_holds`」成对，不留空当；
-                # 请求一个字节都没发，带 `extra["evicted"]`，调用方换会话重来是安全的
-                err = WorkerError(
-                    "同时在画的图太多，这张还没开始画，再试一次就好。", "", code="session_dead"
-                )
-                err.extra = {"evicted": True}
-                raise err
+            # The supervisor serializes RPCs. Enter hold before checking the
+            # eviction flag, including when undoing a managed installation.
+            self._lease_until = 0.0
+            _check_lru_ownership(self)
             return self._call_watched(
                 op,
                 timeout,
@@ -4969,6 +5303,11 @@ class WorkerdWorker:
                 # 这不是 workerd 重启，不许透明重开（重开 = 把刚取消的脚本再跑一遍；Windows 打包产物上实测撞到）
                 if exc.code == "unknown_session" and getattr(self, "_force_closing", False):
                     raise self._to_worker_error(exc, is_build=op == "build") from exc
+                if exc.code == "unknown_session" and op == "chart":
+                    # chartprocess owns the single retry and its deadline, even
+                    # if an earlier attempt ended in a different failure mode.
+                    self._dead = True
+                    raise self._to_worker_error(exc) from exc
                 if exc.code == "unknown_session" and attempt == 0:
                     LOG.warning("workerd 会话已失效，重开: %s", self.script_name)
                     self._open()
@@ -4993,10 +5332,9 @@ class WorkerdWorker:
                     resp.get("worker_patch_hash"),
                     self.script_name,
                 )
-            # queue_wait 的口径与 Python 池**不一样，这里如实标注**：真正的排队
-            # 发生在 workerd 的合并队列里（Rust 侧），workerd 自报就透传它；
-            # 没自报时只能给 Python 侧那段（≈0，本进程不排队），别把它当成
-            # 「没排队」。差异见 ADR 0004 §6。
+            # 真正的排队发生在 workerd 的合并队列里（Rust 侧），由它在成功响应里自报
+            # （进队到出队）。没自报的是旧 workerd：只能给 Python 侧那段（≈0，本进程
+            # 不排队），别把它当成「没排队」。口径见 ADR 0004 §6。
             reported = resp.get("queue_wait_ms")
             wait_ms = (
                 float(reported)
@@ -5263,6 +5601,8 @@ class WorkerdWorker:
         """Graceful release; report whether the supervisor actually retired it."""
         from . import workerd_client
 
+        self._retirement_requested = True
+
         if not self._session_id:
             return True
         try:
@@ -5284,6 +5624,7 @@ class WorkerdWorker:
         if not self._session_id:
             return True
         # 先落标记再发关闭：在飞的 `_call` 可能先于这次回应收到 unknown_session，它据此不重开
+        self._retirement_requested = True
         self._force_closing = True
         try:
             response = self._client.call(
@@ -5609,6 +5950,27 @@ def _workdir_gate(figures_dir: str, script_name: str) -> None:
         raise err from None
 
 
+_chart_retry = contextvars.ContextVar("chart_retry", default=None)
+
+
+@contextlib.contextmanager
+def chart_recovery_budget():
+    """A chart operation shares one fallback across startup and dispatch."""
+    token = _chart_retry.set(True)
+    try:
+        yield
+    finally:
+        _chart_retry.reset(token)
+
+
+def take_recovery() -> bool:
+    remaining = _chart_retry.get()
+    if remaining is None:
+        return True  # outside a chart request only the single startup fallback applies
+    _chart_retry.set(False)
+    return remaining
+
+
 def _new_worker(
     script_name: str,
     figures_dir: str,
@@ -5669,8 +6031,32 @@ def _new_worker(
         except (WorkerdUnavailable, WorkerError, OSError) as exc:
             if getattr(exc, "code", "") == ENVIRONMENT_CHANGED:
                 raise  # 钉下的环境变了：回退到 Python 池也一样，不静默换
+            if not take_recovery():
+                if isinstance(exc, WorkerError):
+                    raise
+                raise WorkerError(str(exc), code="spawn_failed") from exc
             LOG.warning("workerd 会话建立失败，回退到 Python 渲染池: %s", exc)
-    return EngineWorker(script_name, figures_dir, entry, **context)
+            return EngineWorker(script_name, figures_dir, entry, **context)
+    try:
+        return EngineWorker(script_name, figures_dir, entry, **context)
+    except WorkerError as exc:
+        # Only an OS rejection at Popen itself can be retried before dispatch.
+        # Never loop on a missing interpreter, access denial or resource limit.
+        cause = exc.__cause__
+        if (
+            exc.code != "spawn_failed"
+            or not isinstance(cause, OSError)
+            or not (
+                cause.errno in (errno.EAGAIN, getattr(errno, "ETXTBSY", -1))
+                or getattr(cause, "winerror", None) == 32  # ERROR_SHARING_VIOLATION
+            )
+            or not take_recovery()
+        ):
+            raise
+        LOG.warning(
+            "Transient failure starting Python worker (errno %s). Retrying once.", cause.errno
+        )
+        return EngineWorker(script_name, figures_dir, entry, **context)
 
 
 def one_shot(
@@ -5716,7 +6102,7 @@ def one_shot(
     from . import workerd_client
 
     nonce = uuid.uuid4().hex
-    slug = _cache_slug(_norm_dir(figures_dir), script_name)
+    slug = _cache_slug(figures_dir, script_name)
     base = ENGINE_CACHE / f"_replay-{nonce[:8]}-{slug}"
     with _lock:
         _oneshot_bases.add(str(base))
@@ -6028,6 +6414,32 @@ def safe_workers_using(python: str) -> int:
         return sum(1 for w in _workers.values() if same_python(w.python, python))
 
 
+def chart_session_lost(worker, error: WorkerError) -> bool:
+    """Confirm an unexpected fixed-chart exit or a missing supervisor session.
+
+    A closed pipe alone does not establish an exit. A stop, retirement or
+    fence must never start another attempt.
+    """
+    report = error.extra.get("exit")
+    exited = (
+        error.code == "session_dead"
+        and isinstance(report, dict)
+        and not report.get("lingered")
+        and any(type(report.get(k)) is int for k in ("code", "signal"))
+    )
+    missing = isinstance(worker, WorkerdWorker) and error.code == "unknown_session"
+    if error.extra.get("chart_error") or not (exited or missing):
+        return False
+    with _lock:
+        return (
+            getattr(worker, "task_kind", None) == "chart"
+            and not getattr(worker, "_retirement_requested", False)
+            and not _is_fence_holder(worker)
+            and any(w is worker for w in _workers.values())
+            and not worker.alive()
+        )
+
+
 def acquire_chart(figures_dir):
     """Fixed chart task in the ordinary pool; no script or independent admission."""
     return acquire("", str(figures_dir), "__main__", task="chart")[0]
@@ -6091,6 +6503,59 @@ def acquire(
         _TRACE.count = getattr(_TRACE, "count", 0) + 1
 
 
+def _foreground_visits(worker, key, alive):
+    """同项目的活脚本会话共用一条有界的前台访问记录。只在池锁内用。
+
+    不保存路径、脚本、运行参数或 worker 引用。进程内散列只影响淘汰顺序，
+    绝不用于会话查找、身份确认或重放。最后一条会话退役后没有全局记录。
+    """
+    if len(key) < 2 or not key[1]:  # 固定 chart 任务
+        return ()
+    visits = getattr(worker, "_foreground_visits", None)
+    if not isinstance(visits, collections.deque):
+        for other, peer in alive:
+            if other[0] == key[0]:
+                visits = getattr(peer, "_foreground_visits", None)
+                if isinstance(visits, collections.deque):
+                    break
+        else:
+            # 只识别两轮，每轮至多是默认容量上界的两倍。
+            visits = collections.deque(maxlen=4 * MAX_ALIVE_CEILING)
+        worker._foreground_visits = visits
+    token = hash(key)
+    if not visits or visits[-1] != token:
+        visits.append(token)
+    return visits
+
+
+def _eviction_order(candidates, visits):
+    """默认后台先走、其余 LRU。只有两次完整的相同轮转才推断下一张图。"""
+    ordered = sorted(
+        candidates,
+        key=lambda kv: (getattr(kv[1], "_background_only", False) is not True, kv[1].last_used),
+    )
+    if (
+        len(ordered) < 3
+        or len(visits) < 2 * (len(ordered) + 1)
+        or getattr(ordered[0][1], "_background_only", False) is True
+    ):
+        return ordered
+    history = list(visits)
+    # 每轮只计不同脚本。同一图连续调用（如 build → override）已折成一次。
+    period = next((i for i in range(1, len(history) // 2 + 1) if history[-1 - i] == history[-1]), 0)
+    if period <= len(ordered):
+        return ordered
+    cycle = history[-period:]
+    if len(set(cycle)) != period or history[-2 * period : -period] != cycle:
+        return ordered
+    # 中途另一个项目、后台或一次实际派发改变了顺序，就不再猜。保护刚离开的
+    # 会话（用户可能立即切回），其余先回收预计最晚才会再用的，留下即将要用的。
+    live = [hash(k) for k, _ in ordered]
+    if live[-1] != cycle[-2] or live != [k for k in cycle if k in live]:
+        return ordered
+    return [*reversed(ordered[:-1]), ordered[-1]]
+
+
 def _acquire(
     script_name: str,
     figures_dir: str,
@@ -6132,7 +6597,7 @@ def _acquire(
     background = current_purpose() != PURPOSE_FOREGROUND
     while True:
         # 上限在池锁**外**取（macOS 读内存是子进程）；同一次取会话内每一圈重取，缓存让它几乎免费
-        cap = max_alive()
+        cap = max_alive(incoming=None if background else key)
         if retiring:
             with _seg("retire_wait_ms"):
                 _confirm_retirements(key, retiring)
@@ -6385,30 +6850,34 @@ def _acquire(
                 alive = [
                     (k, x) for k, x in _workers.items() if id(x) not in unconfirmed and x.alive()
                 ]
+                visits = () if background else _foreground_visits(w, key, alive)
                 available = max(0, cap - len(unconfirmed))
                 if len(alive) > available:
-                    # 仅后台用过的会话先走，其余按 LRU
-                    stale = sorted(
-                        alive,
-                        key=lambda kv: (
-                            0 if getattr(kv[1], "_background_only", False) is True else 1,
-                            kv[1].last_used,
-                        ),
+                    # 多收几条的内存压力、未确认的关闭和后台补图都不按轮转推断。
+                    rotating = created and not unconfirmed and len(alive) == available + 1
+                    stale = _eviction_order(
+                        [(k, x) for k, x in alive if x is not w], visits if rotating else ()
                     )
-                    for vkey, victim in stale[: len(alive) - available]:
-                        if (
-                            victim is not w
-                            and not _is_fence_holder(victim)
-                            and not _is_leased(victim)
-                        ):
-                            LOG.info("worker LRU 淘汰: %s", victim.script_name)
-                            victims = _detach_for_retirement([vkey])
-                            _remember_retirements(victims)
-                            victim._evicted = True  # 先于 shutdown 命令（见类属性注释）
-                            threading.Thread(
-                                target=_shutdown_retired, args=(vkey, victim), daemon=True
-                            ).start()
-                            evicted += 1
+                    for vkey, victim in stale:
+                        if evicted >= len(alive) - available:
+                            break
+                        if _is_fence_holder(victim):
+                            continue
+                        if background and not getattr(victim, "_background_only", False):
+                            continue
+                        # A busy oldest worker must not shield the entire idle
+                        # tail. Make the claim atomic with hold() registration.
+                        with _holds_lock:
+                            if _is_leased(victim):
+                                continue
+                            victim._evicted = True
+                        LOG.info("worker LRU 淘汰: %s", victim.script_name)
+                        victims = _detach_for_retirement([vkey])
+                        _remember_retirements(victims)
+                        threading.Thread(
+                            target=_shutdown_retired, args=(vkey, victim), daemon=True
+                        ).start()
+                        evicted += 1
         break
     if not evicted:
         segments.pop("evict_ms", None)  # 没淘汰就不是这一段：热路径上不出现

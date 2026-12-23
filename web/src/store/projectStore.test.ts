@@ -115,6 +115,21 @@ describe('项目失效（409 no_project）的前端出口', () => {
     expect(useProjectStore.getState().project).toBeNull()
   })
 
+  it.each(['switch', 'reopen', 'abort'] as const)('迟到的渲染 409 不影响当前项目或占用一次恢复机会（%s）', async (mode) => {
+    reply = () => GONE
+    const controller = new AbortController()
+    const old = engineRender('Fig1_kinetics.pdf', [], { signal: controller.signal })
+    expect(calls.at(-1)?.url).toContain('pj=p_dead')
+    if (mode === 'abort') controller.abort()
+    else if (mode === 'switch') setCurrentProjectId('p_new')
+    else armNoProjectRecovery() // 重新认领同一个项目
+    await expect(old).rejects.toBeInstanceOf(EngineError)
+    expect(drop).not.toHaveBeenCalled()
+    expect(currentProjectId()).toBe(mode === 'switch' ? 'p_new' : 'p_dead')
+    await expect(fetchPanels()).rejects.toBeInstanceOf(ApiError)
+    expect(drop).toHaveBeenCalledTimes(1)
+  })
+
   it('已经回到选择器之后再 409 不会重复触发', async () => {
     reply = () => GONE
     await fetchPanels().catch(() => {})

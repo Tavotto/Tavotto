@@ -4,8 +4,12 @@
 都是「一直显示已是最新」——用户停在旧版本上，而 CI 全绿。
 """
 
+import base64
 import importlib.util
+import io
 import json
+import plistlib
+import tarfile
 from pathlib import Path
 
 import pytest
@@ -24,6 +28,24 @@ def _artifact(root: Path, name: str, sig: str | None = "SIG") -> Path:
     p.write_bytes(b"payload")
     if sig is not None:
         (root / (name + ".sig")).write_text(sig, encoding="utf-8")
+    return p
+
+
+def _signed(root: Path, name: str, version: str, signed_as: str | None = None) -> Path:
+    """形态与发版链一致的包 + 签名：命令行入口会核对包自己的版本。"""
+    p = _artifact(root, name)
+    if name.endswith(".app.tar.gz"):
+        body = plistlib.dumps({"CFBundleShortVersionString": version})
+        with tarfile.open(p, "w:gz") as tar:
+            info = tarfile.TarInfo("Tavotto.app/Contents/Info.plist")
+            info.size = len(body)
+            tar.addfile(info, io.BytesIO(body))
+    text = (
+        "untrusted comment: signature from tauri secret key\nAAAA\n"
+        f"trusted comment: timestamp:1797692599\tfile:{signed_as or name}\nBBBB\n"
+    )
+    sig = base64.b64encode(text.encode()).decode()
+    (root / (name + ".sig")).write_text(sig, encoding="utf-8")
     return p
 
 
@@ -107,7 +129,7 @@ def test_intel_is_required_alongside_the_other_two(tmp_path):
 
 
 def test_cli_writes_the_file(tmp_path):
-    _artifact(tmp_path / "in", "Tavotto.app.tar.gz")
+    _signed(tmp_path / "in", "Tavotto.app.tar.gz", "1.2.3")
     out = tmp_path / "out" / "latest.json"
     assert (
         mod.main(["--artifacts", str(tmp_path / "in"), "--tag", "v1.2.3", "--out", str(out)]) == 0
@@ -153,3 +175,53 @@ def test_require_is_opt_in(tmp_path):
     _artifact(tmp_path / "desktop-tauri-nsis", "Tavotto_0.7.0_x64-setup.nsis.zip")
     man = mod.build_manifest(tmp_path, "0.7.0", "v0.7.0", "Tavotto", "Tavotto", "")
     assert set(man["platforms"]) == {"windows-x86_64"}
+
+
+def test_notes_url_points_at_this_releases_notes_json(tmp_path):
+    """ADR 0232：有结构化日志的版本在清单顶层写 notes_url；没有就不写这个键（旧版本照旧）。"""
+    _artifact(tmp_path / "a", "Tavotto.app.tar.gz")
+    plain = mod.build_manifest(tmp_path, "1.0.4", "v1.0.4", "Tavotto", "Tavotto", "n")
+    assert "notes_url" not in plain
+    man = mod.build_manifest(tmp_path, "1.0.4", "v1.0.4", "Tavotto", "Tavotto", "n", notes_url=True)
+    assert (
+        man["notes_url"] == "https://github.com/Tavotto/Tavotto/releases/download/v1.0.4/notes.json"
+    )
+    assert list(man)[:3] == ["version", "notes", "notes_url"] and "platforms" in man
+
+
+def test_cli_notes_url_flag(tmp_path):
+    _signed(tmp_path / "a", "Tavotto.app.tar.gz", "1.0.4")
+    out = tmp_path / "latest.json"
+    mod.main(
+        ["--artifacts", str(tmp_path / "a"), "--tag", "v1.0.4", "--notes-url", "--out", str(out)]
+    )
+    assert json.loads(out.read_text(encoding="utf-8"))["notes_url"].endswith("/v1.0.4/notes.json")
+
+
+WIN = "Tavotto_{}_x64-setup.nsis.zip"
+
+
+@pytest.mark.parametrize("name", ["Tavotto.app.tar.gz", "Tavotto-Intel.app.tar.gz", WIN])
+def test_cli_accepts_packages_of_the_released_version(tmp_path, name):
+    _signed(tmp_path / "a", name.format("1.0.4"), "1.0.4")
+    out = tmp_path / "latest.json"
+    assert mod.main(["--artifacts", str(tmp_path / "a"), "--tag", "v1.0.4", "--out", str(out)]) == 0
+
+
+@pytest.mark.parametrize(
+    ("name", "version", "signed_as"),
+    [
+        ("Tavotto.app.tar.gz", "1.0.3", None),
+        # 改文件名没用：看的是签名时的文件名
+        (WIN.format("1.0.4"), "1.0.3", WIN.format("1.0.3")),
+        # 读不出版本同样不发：客户端会拒装
+        (WIN.format("1.0.4"), "1.0.4", "renamed.zip"),
+    ],
+)
+def test_cli_refuses_a_package_of_another_version(tmp_path, name, version, signed_as):
+    """客户端拒装版本对不上的包（ADR 0121 §十一）；清单发出去就等于那个平台全员更新不了。"""
+    _signed(tmp_path / "a", name, version, signed_as)
+    out = tmp_path / "latest.json"
+    with pytest.raises(SystemExit, match="自己的版本是"):
+        mod.main(["--artifacts", str(tmp_path / "a"), "--tag", "v1.0.4", "--out", str(out)])
+    assert not out.exists()

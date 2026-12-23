@@ -119,3 +119,23 @@ describe('请求里的 eps_opaque', () => {
     )
   })
 })
+
+describe('请求里的 svg_outline_text（ADR 0144 修订 2026-12-21）', () => {
+  const input = (over: Partial<ExportRequestInput> = {}): ExportRequestInput => ({
+    scope: 'canvas',
+    formats: ['pdf', 'svg'],
+    filename: 'Fig',
+    ppi: 600,
+    documentId: null,
+    doc: emptyDocument(),
+    ...over,
+  })
+  it('选了且这次有 SVG 才带；不选 / 没有 SVG 时键不在，请求逐字节同从前', () => {
+    expect(buildExportRequest(input({ svgOutlineText: true })).request.svg_outline_text).toBe(true)
+    expect('svg_outline_text' in buildExportRequest(input()).request).toBe(false)
+    expect('svg_outline_text' in buildExportRequest(input({ svgOutlineText: true, formats: ['pdf'] })).request).toBe(false)
+    expect(JSON.stringify(buildExportRequest(input({ svgOutlineText: false })).request)).toBe(
+      JSON.stringify(buildExportRequest(input()).request),
+    )
+  })
+})

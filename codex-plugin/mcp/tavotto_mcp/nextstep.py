@@ -414,6 +414,27 @@ def _repropose(ctx: Ctx) -> dict:
     )
 
 
+def _restart_convert(ctx: Ctx) -> dict:
+    """候选没了（别的进程清扫 / 已采用或丢弃 / 过期）：重新 start；脚本信息用当次调用带的。
+
+    只给**必填**的缺项写占位（不编造）；可选参数没带就继续省略——`source_language` 缺省即 Python，
+    R / MATLAB 必须省略 `library`，补上占位反而会被 `_validated_request` 拒成 `bad_arguments`。"""
+    args: dict = {"mode": "start"}
+    for k in ("project_path", "script"):
+        args[k] = ctx.args.get(k) or f"<{k}>"
+    for k in ("source_language", "library", "original"):
+        if ctx.args.get(k):
+            args[k] = ctx.args[k]
+    # Python 来源（没写 source_language 或写了 python）时 library 是必填
+    if "library" not in args and ctx.args.get("source_language") in (None, "", "python"):
+        args["library"] = "<library>"
+    return tool_step(
+        "tavotto_convert",
+        args,
+        "这个转换候选已不在（别的进程清理了、已采用或丢弃、或已过期）：重新 mode=start，再交一次整份新脚本。",
+    )
+
+
 # ----------------------------- 整页排版导出（tavotto_layout_export） -----------------------------
 
 #: 桌面才画得对的对象类别（`drawingreview.unfaithful_reason` 的闭集短码）→ 给人看的词
@@ -468,8 +489,17 @@ def layout_partial_next(files: list) -> dict:
     return ask_user(f"这些格式没出成：{names}。怎么处理？", options)
 
 
+def _versions_list(ctx: Ctx, why: str) -> dict:
+    args = {"mode": "list"}
+    for key in ("project_path", "layout"):
+        value = ctx.args.get(key)
+        args[key] = value if isinstance(value, str) and value else f"<{key}>"
+    return tool_step("tavotto_versions", args, why)
+
+
 BUILDERS: dict[str, Callable[[Ctx], dict | None]] = {
     # 从数据到图（ADR 0236）：备选会话只在进程内存里
+    "convert_not_found": _restart_convert,
     "propose_session_expired": _repropose,
     "propose_candidate_unknown": _repropose,
     # 会话没了 / 没法用
@@ -599,6 +629,25 @@ BUILDERS: dict[str, Callable[[Ctx], dict | None]] = {
         "该项目未在 Tavotto 桌面版中打开：请用户先在桌面版中打开它，或改用已打开的项目。",
         ["我在桌面版中打开该项目", "改用已打开的项目"],
     ),
+    # 版本时间线（ADR 0248 第 4 期）
+    "version_timeline_missing": lambda ctx: ask_user(
+        "这份排版还没有版本时间线（Tavotto 桌面从没保存过它）。请先在 Tavotto 里打开并保存一次这份排版，再来存 / 恢复版本。",
+        ["我已在 Tavotto 里打开并保存了", "先不处理"],
+    ),
+    "version_not_found": lambda ctx: _versions_list(
+        ctx, "版本 id 不对或已被清理：先列出现有的版本，让用户选。"
+    ),
+    "version_damaged": lambda ctx: _versions_list(
+        ctx, "这个版本读不出来：列出现有的版本，换一个。"
+    ),
+    "restore_canvas_missing": lambda ctx: ask_user(
+        "这个版本记的画布已经不在了，要把它盖到哪一张画布？选定后带 canvas_id=<id> 再调（会先出预览）。",
+        [
+            f"{c.get('id')}（{c.get('name') or c.get('id')}）"
+            for c in (ctx.payload.get("canvases") or [])
+            if isinstance(c, dict) and c.get("id")
+        ],
+    ),
     # 外部审阅分享（ADR 0205）：发送要用户同意（explicit_confirm），重试照旧带着它
     "review_quota_new_exhausted": _review_quota,
     "review_share_gone": _review_gone,
@@ -699,6 +748,16 @@ NO_NEXT: dict[str, str] = {
     "fix_not_found": "这个 fix_id 不是这次连接开的或已被淘汰：重新 mode=start。",
     "fix_session_ended": "这次修复会话已经结束：要继续就重新 mode=start。",
     "fix_script_outside_project": "script 必须是项目目录里的相对路径，没有固定值可抄。",
+    # 版本时间线（ADR 0248 第 4 期）
+    "versions_unavailable": "装着的 Tavotto 还没有版本时间线能力，要用户升级后新开会话。",
+    "version_unsupported": "这个版本是更新的 Tavotto 写的格式，这里恢复不了；换一个版本。",
+    "versions_unreadable": "版本历史读不出来（原件没动），只能请用户在 Tavotto 里处理。",
+    "name_required": "save 要 name：给这一版起个名字再调。",
+    "restore_unrestorable": "这个版本换不进当前排版（通不过校验）；换一个版本。",
+    "version_name_too_long": "版本名字超长（上限见 error），缩短后再调。",
+    "named_budget_exceeded": "命名版本占满了时间线空间，只能由用户在桌面里删旧的命名版本。",
+    # 转成可编辑开放给宿主（ADR 0248 第 3 期）
+    "convert_unavailable": "装着的 Tavotto 还不能在宿主里转成可编辑（或被关了），要用户升级后新开会话。",
 }
 
 #: 以下是 fix_to_journal 的「结局码」（回包 `exit`，不是 BridgeError.code）：见 `fix_next`。

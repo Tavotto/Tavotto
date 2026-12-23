@@ -604,12 +604,23 @@ describe('归属：本机索引 vs 后端证据（C1 / A16 / A17）', () => {
   })
 })
 
-describe('严格同源：本机槽位键', () => {
-  it('docOwnership 的槽位前缀与 documentStore 的是同一对', async () => {
-    const { readFileSync } = await import('node:fs')
-    const { LOCAL_SLOT_PREFIX, LOCAL_RECOVERY_PREFIX } = await import('./docOwnership')
-    const src = readFileSync(`${process.cwd()}/src/store/documentStore.ts`, 'utf8')
-    expect(src).toContain(`const SLOT_PREFIX = '${LOCAL_SLOT_PREFIX}'`)
-    expect(src).toContain(`const RECOVERY_PREFIX = '${LOCAL_RECOVERY_PREFIX}'`)
+describe('本机槽位键', () => {
+  beforeEach(() => localStorage.clear())
+
+  it('旧的主键仍可读，未决的另一份编辑也算这份排版的本机正文', async () => {
+    const { slotKey, recoveryKey, extraDraftPrefix, extraDraftKeys, hasLocalBody } = await import('./docOwnership')
+    expect(slotKey('d_a')).toBe('tavotto.autosave.d_a')
+    expect(recoveryKey('d_a')).toBe('tavotto.recovery.d_a')
+    for (const key of [slotKey('d_a'), recoveryKey('d_a'), extraDraftPrefix('d_a') + 'r_1']) {
+      localStorage.setItem(key, '{}')
+      expect(hasLocalBody('d_a')).toBe(true)
+      expect(hasLocalBody('d_a.1')).toBe(false)
+      localStorage.removeItem(key)
+      expect(hasLocalBody('d_a')).toBe(false)
+    }
+    const other = extraDraftPrefix('d_a.1') + 'r_1'
+    localStorage.setItem(other, '{}')
+    expect(extraDraftKeys('d_a')).toEqual([])
+    expect(extraDraftKeys('d_a.1')).toEqual([other])
   })
 })

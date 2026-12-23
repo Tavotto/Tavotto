@@ -361,6 +361,7 @@
     "transparent": "Arrière-plan transparent (PNG / TIFF uniquement)",
     "transparentNotForRaster": "Cette figure est exportée telle quelle ; son propre arrière-plan est donc conservé.",
     "transparentPageOnly": "Pour les figures sans script, seul l’arrière-plan du canevas est retiré ; leur propre remplissage est conservé.",
+    "svgOutlineText": "Vectoriser le texte du SVG",
     "transparentFigureUnavailable": "{{figure}} : impossible de retirer son remplissage à l’aide de son script ; seul l’arrière-plan du canevas a été retiré.",
     "warningsIntro": "Ces modifications n’ont pas pu être appliquées aux figures redessinées ; le résultat peut donc différer du canevas :",
     "advancedLabel": "Avancé",

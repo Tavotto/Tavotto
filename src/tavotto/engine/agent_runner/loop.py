@@ -758,6 +758,9 @@ def _run(model, toolset, envelope, emit, cancel, t0, res: RunResult) -> None:
         tools = toolset.tools(envelope)
     except ValueError as exc:
         return _finish(res, False, "internal", getattr(exc, "code", "bad_target"))
+    on_demand = getattr(envelope, "on_demand", None)
+    if on_demand is not None:
+        tools = [*tools, on_demand.meta_tool()]
     by_name = {t.name: t for t in tools}
     specs = [t.spec() for t in tools]
     system = toolset.system_prompt(envelope) + "\n\n" + RECOVERY_GUIDANCE
@@ -771,6 +774,12 @@ def _run(model, toolset, envelope, emit, cancel, t0, res: RunResult) -> None:
     pause_streak = 0
 
     while True:
+        if on_demand is not None:
+            # 上一轮 `more_tools(load)` 取到的工具：从这一轮的请求起可用；已有同名的不覆盖
+            for t in on_demand.drain():
+                if t.name not in by_name:
+                    by_name[t.name] = t
+                    specs.append(t.spec())
         if cancel.is_set():
             return _finish(res, False, "cancelled")
         if res.turns >= limits.max_turns:

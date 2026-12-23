@@ -112,7 +112,7 @@ export function LegendCard({
           panel={panel}
           views={views}
           order={order}
-          onMove={moveTo}
+          onMove={order.length > 1 && legend.editable.some((f) => f.prop === 'entry_order') ? moveTo : undefined}
           onToggleHidden={toggleHidden}
         />
       </div>
@@ -141,7 +141,7 @@ function LegendEntryList({
   panel: PanelObject
   views: LegendEntryView[]
   order: number[]
-  onMove: (from: number, to: number) => void
+  onMove?: (from: number, to: number) => void
   onToggleHidden: (v: LegendEntryView) => void
 }) {
   const listRef = useRef<HTMLUListElement>(null)
@@ -167,7 +167,7 @@ function LegendEntryList({
     if ((e.key === 'ArrowUp' || e.key === 'ArrowDown') && e.altKey) {
       e.preventDefault()
       const j = i + (e.key === 'ArrowUp' ? -1 : 1)
-      if (j < 0 || j >= views.length) return
+      if (!onMove || j < 0 || j >= views.length) return
       onMove(i, j)
       focusRow(v.element.gid)
       return
@@ -185,7 +185,7 @@ function LegendEntryList({
 
   /** 拖动柄：按行的中线算落点；同一个位置松手什么都不写 */
   const startDrag = (e: ReactPointerEvent, from: number) => {
-    if (e.button !== 0) return
+    if (!onMove || e.button !== 0) return
     e.preventDefault()
     const rows = [...(listRef.current?.querySelectorAll<HTMLElement>('[data-legend-entry]') ?? [])]
     const targetOf = (y: number) => {
@@ -247,7 +247,7 @@ function LegendEntryList({
           onFocusMain={() => setFocusGid(v.element.gid)}
           onKeyDown={(e) => onKeyDown(e, i)}
           onDragStart={(e) => startDrag(e, i)}
-          onMove={(d) => onMove(i, i + d)}
+          onMove={onMove && ((d) => onMove(i, i + d))}
           onToggleHidden={() => onToggleHidden(v)}
         />
       ))}
@@ -279,28 +279,30 @@ function LegendEntryRow({
   onFocusMain: () => void
   onKeyDown: (e: KeyboardEvent) => void
   onDragStart: (e: ReactPointerEvent) => void
-  onMove: (delta: -1 | 1) => void
+  onMove?: (delta: -1 | 1) => void
   onToggleHidden: () => void
 }) {
   const menu = useRowMenu()
   const name = displayLabel(v.text)
+  const canHide = v.element.editable.some((field) => field.prop === 'visible')
+  const hasActions = !!(onMove || canHide)
   return (
     <li
-      {...menu.rowProps}
+      {...(hasActions ? menu.rowProps : {})}
       data-legend-entry={v.element.gid}
       data-hidden={v.hidden || undefined}
       className={cn(listRowClass({ hidden: v.hidden }), 'px-1', dragging && 'bg-surface-hover')}
     >
       <span aria-hidden className={dropLineClass(dropLine)} />
       {/* 拖动柄：只在 hover / focus-within 时出现；不进 Tab 顺序（键盘用 ⌥↑ / ⌥↓） */}
-      <span
+      {onMove && <span
         aria-hidden
         data-legend-drag
         onPointerDown={onDragStart}
         className="flex h-5 w-3 shrink-0 cursor-grab items-center justify-center text-ink-3 opacity-0 transition-opacity group-hover:opacity-100 group-focus-within:opacity-100"
       >
         <MoveVertical size={ICON_SIZE.sm} />
-      </span>
+      </span>}
       {v.element.editable.some((field) => field.prop === 'handle_color') && (
         <HandleSwatch panel={panel} entry={v} />
       )}
@@ -313,30 +315,30 @@ function LegendEntryRow({
         onFocus={onFocusMain}
         onKeyDown={onKeyDown}
         aria-label={lg('selectEntry', { label: name })}
-        aria-keyshortcuts="Alt+ArrowUp Alt+ArrowDown"
+        aria-keyshortcuts={onMove ? 'Alt+ArrowUp Alt+ArrowDown' : undefined}
       >
         <span className={cn('min-w-0 truncate', v.hidden ? 'line-through' : 'text-ink')}>{name}</span>
         <BindingBadge binding={v.binding} />
       </button>
       {/* ⋯ 不进 Tab 顺序：整张列表一个 Tab 停靠点；键盘开菜单走 ⇧F10 / ContextMenu 键（冒泡到 li 的 rowProps） */}
-      <RowMenu
+      {hasActions && <RowMenu
         state={menu}
         label={lg('entryActions', { label: name })}
         tabStop={false}
         data-legend-entry-menu={v.element.gid}
       >
-        {v.element.editable.some((field) => field.prop === 'visible') && (
+        {canHide && (
           <MenuItem icon={v.hidden ? Eye : EyeOff} data-legend-toggle-hidden onSelect={onToggleHidden}>
             {v.hidden ? lg('showEntry', { label: v.text }) : lg('hideEntry', { label: v.text })}
           </MenuItem>
         )}
-        <MenuItem icon={MoveUp} disabled={i === 0} data-legend-move="up" onSelect={() => onMove(-1)}>
+        {onMove && <MenuItem icon={MoveUp} disabled={i === 0} data-legend-move="up" onSelect={() => onMove(-1)}>
           {lg('moveUp', { label: v.text })}
-        </MenuItem>
-        <MenuItem icon={MoveDown} disabled={i === count - 1} data-legend-move="down" onSelect={() => onMove(1)}>
+        </MenuItem>}
+        {onMove && <MenuItem icon={MoveDown} disabled={i === count - 1} data-legend-move="down" onSelect={() => onMove(1)}>
           {lg('moveDown', { label: v.text })}
-        </MenuItem>
-      </RowMenu>
+        </MenuItem>}
+      </RowMenu>}
     </li>
   )
 }

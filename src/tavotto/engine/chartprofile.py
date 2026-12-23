@@ -12,6 +12,7 @@ import json
 from tavotto.rendercore.svgcheck import SVGBudget
 
 from . import chartmodel, patchspec
+from .chartfields import MAX_JSON_NODES
 
 LEGACY_PROFILE = "legacy-scaffold/1"
 NATIVE_PROFILE = "native-manifest/1"
@@ -20,7 +21,6 @@ NATIVE_PROFILES = frozenset({NATIVE_PROFILE, COMPLETE_PROFILE})
 PROFILES = frozenset({LEGACY_PROFILE, *NATIVE_PROFILES})
 MAX_STATE_BYTES = SVGBudget().max_text_chars // 2
 MAX_JSON_DEPTH = 64
-MAX_JSON_NODES = SVGBudget().max_expanded_elements
 _PATCH_REQUIRED = frozenset({"gid", "prop", "value"})
 _PATCH_ALLOWED = _PATCH_REQUIRED | {"identity"}
 
@@ -40,22 +40,39 @@ def validate_profile(profile: object) -> str:
 
 
 def check_json_budget(
-    value, *, max_nodes: int = MAX_JSON_NODES, max_depth: int = MAX_JSON_DEPTH
+    value, *, max_nodes: int = MAX_JSON_NODES, max_depth: int = MAX_JSON_DEPTH, visit=None
 ) -> None:
-    """包与独立 edits 共用的结构预算；JSON 值形状仍由既有 patchspec 判定。"""
+    """检查结构预算。可选的 visit 同时接收每个值和每个键，键不占节点数。"""
+    # One iterator per level, even for a wide array over the node budget.
     count = 0
-    pending = [(value, 0)]
+    pending = [iter((value,))]
     while pending:
-        node, depth = pending.pop()
-        count += 1
-        if count > max_nodes or depth > max_depth:
-            raise ChartProfileError("svg_resource_limit", "chart JSON budget exceeded")
-        if isinstance(node, dict):
-            if not all(isinstance(key, str) for key in node):
-                raise ChartProfileError("chart_model_invalid", "chart JSON keys must be strings")
-            pending.extend((child, depth + 1) for child in node.values())
-        elif isinstance(node, (list, tuple)):
-            pending.extend((child, depth + 1) for child in node)
+        for node in pending[-1]:
+            count += 1
+            if count > max_nodes or len(pending) - 1 > max_depth:
+                raise ChartProfileError("svg_resource_limit", "chart JSON budget exceeded")
+            if visit is not None:
+                visit(node)
+            if isinstance(node, dict):
+                for key in node:
+                    if not isinstance(key, str):
+                        raise ChartProfileError(
+                            "chart_model_invalid", "chart JSON keys must be strings"
+                        )
+                    if visit is not None:
+                        visit(key)
+                children = node.values()
+            elif isinstance(node, (list, tuple)):
+                children = node
+            else:
+                continue
+            # Keep the existing visit order. Subclasses may customize only forward iteration.
+            pending.append(
+                reversed(children) if type(node) in (dict, list, tuple) else iter(children)
+            )
+            break
+        else:
+            pending.pop()
 
 
 def _validated_overrides(
@@ -161,10 +178,13 @@ def validate_rebound_edit_ownership(previous: object, current: dict, overrides: 
             raise ChartProfileError(exc.code, exc.detail) from exc
         series = []
         for item in model["series"]:
-            # Errorbar presence and bar cardinality affect native member indices.
+            bar_rows = None
+            if item["kind"] == "bar":
+                columns = model["dataset"]["columns"]
+                bar_rows = len(columns[item["y"]])
             topology = (
                 bool(item.get("yerr")),
-                len(model["dataset"]["columns"][item["y"]]) if item["kind"] == "bar" else None,
+                bar_rows,
             )
             series.append(
                 (

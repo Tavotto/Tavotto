@@ -819,6 +819,7 @@
         "label": "Data file actions",
         "open": "Open",
         "add": "Add to selection",
+        "addAll": "Add all to selection",
         "remove": "Remove from selection"
       }
     },

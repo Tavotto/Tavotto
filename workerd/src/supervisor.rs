@@ -8,10 +8,11 @@ use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::mpsc::Sender;
 use std::sync::Arc;
-use std::time::Duration;
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use serde_json::json;
 
+use crate::preload::Preload;
 use crate::protocol::*;
 use crate::session::{Job, JobKind, Session};
 use crate::worker::SpawnSpec;
@@ -47,16 +48,31 @@ fn worker_cmd(op: &str) -> Option<(&'static str, bool)> {
     }
 }
 
+/// 本进程的标识：pid + 启动时刻（纳秒）。
+///
+/// 序号每次启动都从 1 数起，只用它编号的话，workerd 重启后先重开的会话会拿到另一条
+/// 会话还握着的旧号：旧句柄不再撞上 `unknown_session`，而是静默画进 / 关掉别人的会话。
+fn boot_tag() -> String {
+    let nanos = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_nanos())
+        .unwrap_or(0);
+    format!("{:x}-{nanos:x}", std::process::id())
+}
+
 pub struct Supervisor {
     sessions: BTreeMap<String, Arc<Session>>,
     by_hash: BTreeMap<String, String>,
     out: Sender<Response>,
     seq: AtomicU64,
+    /// 本进程的标识，拼进每个 session_id（见 `boot_tag`）。
+    boot: String,
     max_sessions: usize,
     max_queue: usize,
     acquire_lease: Duration,
     /// 收到 `shutdown` 后置位，主循环据此退出。
     pub stopping: bool,
+    preload: Option<Preload>,
 }
 
 impl Supervisor {
@@ -66,10 +82,12 @@ impl Supervisor {
             by_hash: BTreeMap::new(),
             out,
             seq: AtomicU64::new(0),
+            boot: boot_tag(),
             max_sessions: DEFAULT_MAX_SESSIONS,
             max_queue: DEFAULT_MAX_QUEUE,
             acquire_lease: Duration::from_millis(DEFAULT_ACQUIRE_LEASE_MS),
             stopping: false,
+            preload: None,
         }
     }
 
@@ -95,6 +113,7 @@ impl Supervisor {
                 &req.request_id,
                 json!({"sessions": self.sessions.values().map(|s| s.describe()).collect::<Vec<_>>()}),
             )),
+            "preload" => Some(self.preload(&req)),
             "open_session" => self.open_session(&req),
             "close_session" => self.close_session(&req),
             "cancel" => Some(self.cancel(&req)),
@@ -107,6 +126,43 @@ impl Supervisor {
                     ProtoError::new(CODE_UNKNOWN_OP, false, format!("未知操作: {other}")),
                 )),
             },
+        }
+    }
+
+    fn preload(&mut self, req: &Request) -> Response {
+        if self.seq.load(Ordering::Relaxed) != 0 || self.preload.is_some() {
+            return Response::ok(&req.request_id, json!({"scheduled": false}));
+        }
+        let Some(ttl) = req.payload_u64("ttl_ms").filter(|ms| *ms > 0) else {
+            return Response::err(
+                Some(req.request_id.clone()),
+                ProtoError::new(CODE_BAD_REQUEST, false, "invalid preload ttl"),
+            );
+        };
+        let spec = match SpawnSpec::from_payload(&req.payload) {
+            Ok(spec)
+                if spec.argv.len() > 1
+                    && spec.argv.last().map(String::as_str) == Some("--wait-argv")
+                    && spec.max_frame_bytes.is_none() =>
+            {
+                spec
+            }
+            _ => {
+                return Response::err(
+                    Some(req.request_id.clone()),
+                    ProtoError::new(CODE_BAD_REQUEST, false, "invalid preload command"),
+                )
+            }
+        };
+        match Preload::start(spec, Duration::from_millis(ttl)) {
+            Ok(slot) => {
+                self.preload = Some(slot);
+                Response::ok(&req.request_id, json!({"scheduled": true}))
+            }
+            Err(e) => Response::err(
+                Some(req.request_id.clone()),
+                ProtoError::new(CODE_SPAWN_FAILED, false, e.to_string()),
+            ),
         }
     }
 
@@ -131,6 +187,7 @@ impl Supervisor {
                 "acquire_lease_ms": self.acquire_lease.as_millis() as u64,
                 "capabilities": [
                     "bounded_chart_tasks",
+                    "preload_once",
                     "queue_merge_latest",   // per (会话, stem) 的 render 只留最新一条
                     "cancel_kill",          // 在飞的取消 = 杀进程（没有协作中断）
                     "generation_fencing",   // 上一代的迟到响应一律丢弃
@@ -175,14 +232,23 @@ impl Supervisor {
             );
         }
 
-        let id = format!("s-{}", self.seq.fetch_add(1, Ordering::Relaxed) + 1);
-        let session = match Session::start(
+        let id = format!(
+            "s-{}-{}",
+            self.boot,
+            self.seq.fetch_add(1, Ordering::Relaxed) + 1
+        );
+        let prepared = self
+            .preload
+            .as_mut()
+            .and_then(|slot| slot.take(&spec, req.payload_bool("accept_preload")));
+        let session = match Session::start_prepared(
             id.clone(),
             spec,
             self.out.clone(),
             self.max_queue,
             self.acquire_lease,
             req.request_id.clone(),
+            prepared,
         ) {
             Ok(session) => session,
             Err(e) => {
@@ -284,6 +350,7 @@ impl Supervisor {
     }
 
     fn shutdown(&mut self, req: &Request) -> Response {
+        self.preload.take();
         let sessions: Vec<Arc<Session>> = self.sessions.values().cloned().collect();
         let count = sessions.len();
         self.sessions.clear();
@@ -352,6 +419,7 @@ impl Supervisor {
 
     /// 进程退出前把所有会话收掉（主循环读到 EOF 时走这条）。
     pub fn close_all(&mut self) {
+        self.preload.take();
         for session in std::mem::take(&mut self.sessions).into_values() {
             session.close(None, true, Duration::from_millis(0));
         }

@@ -1,14 +1,15 @@
 import { useWelcomeItems, useWelcomeState } from '@/hooks/useWelcome'
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
+import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import { perfCount } from '@/perf/core'
 import { useTranslation } from 'react-i18next'
 import { t as translate } from '@/i18n'
 import { emitActivity } from '@/lib/activity'
 import { EmptyState } from '@/components/ui/EmptyState'
-import { EmptyPickCards } from './EmptyPickCards'
+import { BatchProgressCards, EmptyPickCards } from './EmptyPickCards'
+import { useDataFirstTab } from '@/hooks/useDataFirstTab'
 import { RestoreIssueBody } from '@/components/RestoreIssueBody'
 import { Card } from '@/components/ui/Card'
-import { useHasDataFiles } from '@/components/datastudio/useHasDataFiles'
+import { useHasDataFiles, useHasOpenableData } from '@/components/datastudio/useHasDataFiles'
 import { DocWindowCard } from '@/components/DocWindowCard'
 import { heldEntryCount, subscribeHeldEntries } from '@/store/documentRestore'
 import { runTutorialEntry } from '@/lib/onboarding/tutorial'
@@ -59,6 +60,9 @@ import { groundInkFor } from '@/lib/canvasSelection'
 import { cn } from '@/lib/utils'
 import { cvdFilterRef, useCvdPreviewStore } from '@/store/cvdPreviewStore'
 import { CvdPreviewFilter } from './CvdPreviewFilter'
+
+// 舞台拖动逐帧更新，绑定窗口只需跟随自己的 store 和语言变化。
+const StageChartBindDialog = memo(ChartBindDialog)
 
 /** 鼠标滚轮一格的像素量级（触控板一帧只有几个像素） */
 const WHEEL_NOTCH_PX = 40
@@ -290,6 +294,9 @@ export function CanvasStage() {
         // 端到端测试的落点：画布是纯图形区域，没有可靠的语义角色可以选中，
         // 与其套一个会误导读屏器的 role，不如留一个明确的测试钩子
         data-canvas-stage=""
+        // 点到图形时，让浏览器把焦点留在画布。浮层退场后就不会抢回 Enter。
+        // 不增加 Tab 停靠点，画布内的输入控件仍由浏览器正常聚焦。
+        tabIndex={-1}
         data-document-state={documentState}
         aria-busy={documentState === 'restoring'}
         className="absolute overflow-hidden bg-canvas"
@@ -428,7 +435,7 @@ export function CanvasStage() {
       {/* 「把这些修改用到同脚本的其他图…」的窗口：入口在上面那个右键菜单里 */}
       <SyncOverridesHost />
       {/* 「绑定图表」对话框：入口在对象右键菜单（openFor 自门，与 SyncOverridesHost 同款） */}
-      <ChartBindDialog />
+      <StageChartBindDialog />
 
       {/* 单选时贴着选择框的上下文工具条（Quick Edit 的可发现入口） */}
       <ContextBar />
@@ -670,16 +677,25 @@ function EmptyHint() {
   const { held: scanHeld } = useWelcomeState()
   // 「全部添加到画布」之后脚本在后台生成：这段时间画布空着也不再摆欢迎状态（状态行在说「正在生成 N 张图…」）
   const batching = useBatchPrepareStore((s) => s.active)
+  const batchItems = useBatchPrepareStore((s) => s.run?.items)
   const inTutorial = useProjectStore((s) => s.project?.tutorial === true)
   const fromData = useHasDataFiles()
+  const openableData = useHasOpenableData()
+  useDataFirstTab(openableData)
+  // 左栏停在「数据」时，画布中央说的就是数据，不再陈列文件夹里由脚本生成的图（它们与用户正在看的数据文件无关，会被误当成数据画出的结果）
+  const dataTabOpen = useUiStore((s) => s.leftOpen && s.leftTab === 'data')
+  const onData = openableData && dataTabOpen
   const restoreIssue = useDocumentStore((s) => (s.restoreGate.state === 'needs_user' ? s.restoreIssue : null))
   const held = useSyncExternalStore(subscribeHeldEntries, heldEntryCount) > 0
   // 拿着画图工具（钢笔、形状、文字…）时，点空画布就是要画：选图卡与提示让开，不接点击（否则第一下就把一张图放上去了）
   const drawing = useUiStore((s) => s.tool !== 'select')
   // 恢复卡不看选区：它是这时唯一的出口，选区里留着什么都不能把它收走（Codex #1839）
   if (!selectionEmpty && !restoreIssue) return null
-  if ((batching || scanHeld) && !restoreIssue) return null
-  const showCards = assetsLoaded && hasAssets
+  if (scanHeld && !restoreIssue) return null
+  // 「全部添加到画布」之后：脚本在后台生成，第一张图落地之前画布中央逐个说明每张图的状态（不再空着只靠状态行）
+  const showBatch = batching && !!batchItems && batchItems.some((it) => it.state !== 'placed')
+  if (batching && !showBatch && !restoreIssue) return null
+  const showCards = assetsLoaded && hasAssets && !onData
   const onLightPaper = groundInkFor(null, page) === 'paper-ink'
   // 锚在纸面**可见部分**的中心：侧栏一开、画布被挤到一边时提示跟着纸面走，
   // 而不是飘在灰色工作区中央；纸面比视野大时（放大 / 首次适配还没算对）落在
@@ -723,13 +739,24 @@ function EmptyHint() {
         {...(onLightPaper ? { 'data-on-paper': '' } : {})}
         className={cn(
           drawing ? 'pointer-events-none' : 'pointer-events-auto',
-          !showCards && 'p-4',
+          !showCards && !showBatch && 'p-4',
           !onLightPaper && 'rounded-lg bg-surface',
         )}
       >
         {/* 项目里有图：直接在纸面上陈列选图卡（B5），单张卡用 raised 纸卡承载，外层不再套盒子 */}
-        {showCards ? (
+        {showBatch && batchItems ? (
+          <BatchProgressCards items={batchItems} paperW={mmToWorld(page.w) * zoom} />
+        ) : showCards ? (
           <EmptyPickCards items={welcome} paperW={mmToWorld(page.w) * zoom} paperH={mmToWorld(page.h) * zoom} />
+        ) : (
+        onData ? (
+          // 数据页签下的空画布：一句话指向左边的数据文件，不放按钮（数据列表就在左边）；文件夹里有图时留一条文字链接回「素材」
+          <EmptyState
+            art="sheet"
+            data-canvas-empty-data
+            title={sg('emptyDataTitle')}
+            secondary={hasAssets ? { label: sg('emptyDataFigures', { count: welcome.length }), onClick: () => setLeftTab('assets') } : undefined}
+          />
         ) : (
         <EmptyState
           art="canvas"
@@ -744,6 +771,7 @@ function EmptyHint() {
               : { label: sg('tryTutorial'), onClick: () => void runTutorialEntry('canvas') }
           }
         />
+        )
         )}
       </div>
     </div>

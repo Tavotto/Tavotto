@@ -265,6 +265,17 @@
       "custom": "自定义"
     }
   },
+  "editList": {
+    "copy": "复制的文字",
+    "changed": "已调整",
+    "empty": "这张图还没有修改",
+    "gone": "图中已找不到的元素",
+    "load": "渲染并查看",
+    "more": "{{names}} 等 {{total}} 项",
+    "needRender": "渲染这张图后，即可查看各项修改",
+    "other": "图中元素",
+    "pick": "请先选中一张图"
+  },
   "element": {
     "absentAppearance": "此元素由脚本生成，当前版本暂不支持在此编辑。",
     "advanced": "高级",
@@ -406,6 +417,7 @@
     "patchSizeHint": "调整图框大小，文字和连线位置保持不变。",
     "groupLine": "线条",
     "groupMarker": "数据点",
+    "sharedDepthStyle": "编辑两根 Z 轴共用的刻度样式",
     "relatedTicksAll": "编辑整个 {{label}}…",
     "modifiedPartial": "部分已修改"
   },
@@ -426,6 +438,7 @@
     "colorbar": "色条",
     "colorbarAxes": "色条轴",
     "errorbar": "误差棒 {{value}}",
+    "errorBand": "误差带 {{value}}",
     "figure": "整张图",
     "fillArea": "填充区域 {{value}}",
     "image": "图像 {{value}}",
@@ -450,6 +463,14 @@
     "copyOf": "{{name}} 的副本"
   },
   "enum": {
+    "bar_shape": {
+      "box": "长方柱",
+      "cylinder": "圆柱",
+      "pyramid": "棱锥",
+      "partial_pyramid": "截棱锥",
+      "cone": "圆锥",
+      "partial_cone": "截圆锥"
+    },
     "bbox_centering": {
       "glyph": "按字形居中",
       "layout": "按排版框"
@@ -839,6 +860,7 @@
     "axline_color": "轴线颜色",
     "axline_width": "轴线线宽",
     "azim": "方位角",
+    "bar_shape": "柱体形状",
     "bar_width": "柱宽",
     "bar_thickness": "横向柱厚度",
     "bbox_alpha": "背景不透明度",
@@ -1123,6 +1145,11 @@
     "unmatchedPrefix": "无对应",
     "unmatchedSuffix": "项：目标图里找不到这些元素"
   },
+  "timelineView": {
+    "edits": "修改",
+    "label": "时间线视图",
+    "versions": "版本"
+  },
   "tab": {
     "canvas": "画布",
     "properties": "属性",
@@ -1251,6 +1278,8 @@
     "minorAria": "{{axis}}的次刻度",
     "minorLength": "次刻度长度",
     "minorWidth": "次刻度宽度",
+    "markColor": "主刻度线颜色",
+    "minorMarkColor": "次刻度线颜色",
     "side": {
       "bottom": "下边",
       "top": "上边",
