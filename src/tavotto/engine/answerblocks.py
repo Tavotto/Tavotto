@@ -60,6 +60,8 @@ MAX_OPTION_CHANGES = 6
 #: 第三期里由程序算数的三种主体（`answerfacts`）：模型只写 `{"kind": …}`，数据取本轮算好的 `AnswerContext`
 VISION_KIND, FIT_KIND, JOURNALS_KIND = "vision", "fit", "journals"
 RELATIONS_KIND = "relations"
+#: 「程序算数」的主体：模型只挑种类，数据全由 `answerfacts` 给
+COMPUTED_KINDS = (VISION_KIND, FIT_KIND, JOURNALS_KIND, RELATIONS_KIND)
 FIT_TARGETS = ("single", "double")
 STEPS_KIND = "steps"
 MAX_STEPS = 6
@@ -274,10 +276,12 @@ def _checks(
 ) -> list[dict]:
     out = []
     for it in _list(raw)[:MAX_CHECKS]:
+        if isinstance(it, str):
+            it = {"label": it}
         if not isinstance(it, dict):
             continue
         label = _s(it.get("label"), MAX_LABEL)
-        value = _s(it.get("value"), MAX_VALUE)
+        value = _loose_line(it.get("value"))[:MAX_VALUE]  # 模型偶尔直接写数字：照样显示
         if not label and not value:
             continue
         row: dict = {"label": label, "value": value}
@@ -301,10 +305,14 @@ def _options(
 ) -> list[dict]:
     out = []
     for it in _list(raw)[:MAX_OPTIONS]:
+        if isinstance(it, str):
+            it = {"title": it}
         if not isinstance(it, dict):
             continue
         title = _s(it.get("title"), MAX_LABEL)
         detail = _s(it.get("detail"), MAX_HINT)
+        if not title:
+            title, detail = detail, ""  # 只写了说明没写名称：说明就是名称
         if not title:
             continue
         row: dict = {"title": title, "detail": detail, "say": _s(it.get("say"), MAX_SAY) or title}
@@ -433,6 +441,58 @@ def _next(raw: object) -> list[dict]:
     return out
 
 
+#: 一项里哪些字段是给用户看的：前一组写成行首，后一组接在后面（gid / prop / say / id / 状态枚举都不是给人看的）
+_HEAD_KEYS = ("label", "title", "name")
+_TAIL_KEYS = ("value", "hint", "detail", "why", "text")
+#: 主体里装着各项的字段：认识的种类用前两个，后几个是模型自己编的种类常见的写法
+_ITEM_KEYS = ("items", "fields", "rows", "columns", "steps", "options")
+
+
+def _loose_line(it: object) -> str:
+    """一项 → 一行字；没有给人看的字就是空。"""
+    if isinstance(it, list):  # 表格的一行
+        return " | ".join(x for x in map(_loose_line, it) if x)
+    if isinstance(it, (int, float)) and not isinstance(it, bool):
+        return _fmt(it) if math.isfinite(it) else ""
+    if not isinstance(it, dict):
+        return _s(it, HARD_CAP)
+    head = next((x for k in _HEAD_KEYS if (x := _s(it.get(k), HARD_CAP))), "")
+    tail = [x for k in _TAIL_KEYS if (x := _loose_line(it.get(k)))]
+    unit = f" {it['unit']}" if it.get("unit") in ("pt", "mm") else ""
+    to = _loose_line(it.get("to"))
+    if to:
+        frm = _loose_line(it.get("from"))
+        tail.insert(0, (f"{frm}{unit} → " if frm else "") + to + unit)
+    opts = [x for o in _list(it.get("options")) if (x := _loose_line(o))]
+    if opts:
+        tail.append(" / ".join(opts))
+    body = "；".join(tail)
+    return f"**{head}**：{body}" if head and body else head or body
+
+
+def _loose_text(main: object) -> str:
+    """画不成卡片的主体 → 普通段落：把里面给用户看的字原样留下（ADR 0245 第三节「纠正而不丢字」）。没有字就是空。
+
+    两类不留：目录里没有的配色 / 色图（带着编造的 `id`，画不出也叫不出名字，已计 `dropped`）；
+    「程序算数」的主体只留解释文字，不留模型自己写的条目——那几种的数字只能由 `answerfacts` 给。"""
+    if isinstance(main, str):
+        return _text(main, MAX_TEXT)
+    if isinstance(main, list):
+        main = {"items": main}
+    if not isinstance(main, dict):
+        return ""
+    kind = main.get("kind")
+    parts = [_text(main.get("text"), MAX_TEXT)]
+    if kind not in COMPUTED_KINDS:
+        head = next((x for k in _HEAD_KEYS if (x := _s(main.get(k), HARD_CAP))), "")
+        parts.insert(0, head)
+        rows = [r for k in _ITEM_KEYS for r in _list(main.get(k))]
+        if kind in ("palettes", COLORMAPS_KIND):
+            rows = [r for r in rows if not (isinstance(r, dict) and isinstance(r.get("id"), str))]
+        parts.append("\n".join(f"- {x}" for r in rows if (x := _loose_line(r))))
+    return "\n\n".join(p for p in parts if p)[:MAX_TEXT]
+
+
 def clean(
     raw: object,
     colormaps: bool | None = None,
@@ -452,6 +512,7 @@ def clean(
     tune_live: bool | None = None,
 ) -> tuple[dict | None, str, list[str]]:
     """模型的 `answer` → `(结构块或 None, 等价的 Markdown, 去掉的配色 / 色图 id 与编造的 gid)`。各开关缺省 = 现读配置；
+    主体画不成卡片时里面的字改按普通段落给（`_loose_text`），第三项里记一条 `main:<种类>`；
     `gids` = 当前元素表（指向元素只认这里面的；None = 不知道，一律不带 gid）。
 
     结构块至少要有一句结论或一块主体，否则 None（调用方退回模型的 `reply`）。结论缺了、主体在：用主体的第一句顶上，不编字。"""
@@ -539,8 +600,13 @@ def clean(
             text = _text(main.get("text"), MAX_TEXT)
             if text:
                 out["main"] = {"kind": kind, "text": text}
+    loose = "" if "main" in out else _loose_text(main)
+    if loose:
+        out["main"] = {"kind": "text", "text": loose}
+        dropped.append(_s(f"main:{mk if isinstance(mk, str) else type(main).__name__}", 64))
     lead = _s(raw.get("lead"), HARD_CAP)
-    if not lead and out.get("main", {}).get("kind") == "text":
+    # 兜底留下的清单不拆：第一行是清单的一项，不是结论
+    if not lead and out.get("main", {}).get("kind") == "text" and not loose.startswith("- "):
         lead, rest = _split_lead(out["main"]["text"])
         if rest:
             out["main"]["text"] = rest
@@ -601,7 +667,10 @@ def to_markdown(a: dict) -> str:
             tail = "；".join(
                 x for x in (_STATUS_WORD.get(c.get("status", ""), ""), c.get("hint", "")) if x
             )
-            lines.append(f"{i}. **{c['label']}**：{c['value']}" + (f"（{tail}）" if tail else ""))
+            lines.append(
+                f"{i}. **{c['label']}**：{c['value']}".rstrip("：")
+                + (f"（{tail}）" if tail else "")
+            )
     elif kind == "options":
         for i, o in enumerate(main["items"], 1):
             rec = "（推荐）" if o.get("recommended") else ""
@@ -769,8 +838,13 @@ RELATIONS_RULE = (
 
 def answer_of(obj: dict) -> object:
     """模型输出里的回答对象。偶尔漏写外层 `answer`、把 `lead` / `main` 直接放在最外层（12-22 评测 1/40）：一样认。"""
-    if isinstance(obj.get("answer"), dict):
-        return obj["answer"]
+    ans = obj.get("answer")
+    if isinstance(ans, dict):
+        if not obj.get("reply") and not any(k in ans for k in ("lead", "main", "kind")):
+            return {"main": ans}  # 三个键一个都没有：里面若有给用户看的字，由 `clean` 留下
+        return ans
+    if ans and isinstance(ans, (str, list)) and not obj.get("reply"):
+        return {"main": ans}  # 回答直接写成一段话 / 一串条目：当主体，由 `clean` 按普通段落留下
     if isinstance(obj.get("lead"), str) and not obj.get("reply"):
         return {k: obj[k] for k in ("lead", "main", "next", "note", "sketch") if k in obj}
     return obj.get("answer")
