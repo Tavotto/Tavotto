@@ -201,7 +201,7 @@ ink-3 半速、仍在动）、发出后到第一个字之间状态行前那一�
   `children` 是次要灰字 ink-2——不用 ink-3，说明条常坐在桌面灰上，ink-3 叠 5% 墨底实测 4.2:1 过不了 AA；不是染色）；图标 14px 单色 ink-3，**只有 `tone="danger"`（需要用户处理的那一档）图标染 danger 色**；
   warn / info / ok / neutral 同样安静，靠图标形状分严重度（警告三角 / 信息圆 / 完成对勾 / 阻断圆叹号），不再是「同形换色」。
   `role` 不变（只有 danger 默认 `alert`，其余不带，调用方可显式传）。
-- **一句话 + 至多一个动作 + 可选详情**：`title`（主句）· `children`（次要灰字）· `action`（**一颗 ghost `sm` 按钮**，不再是 secondary 灰底）· `detail`
+- **一句话 + 至多一个动作 + 可选详情**：`title`（主句）· `children`（次要灰字）· `action`（一颗 `sm` 按钮，直接放、外面不包元素；`index.css` 的 `.notice-action` 把它铺成条的右侧一整段，`stacked` 是底部一整条）· `detail`
   （默认折叠，「详情 ›」展开，`Reveal` 的 grid 行过渡，里面是等宽小字灰底块 +「复制」）。错误码 / HTTP 状态 / 后端 detail / 请求 id / 长路径 /
   traceback 一律放 `detail`，**正文只放读得完的一句**；`lib/noticeText.ts` 的 `splitNoticeText`（> 80 字或多行 → 详情）与 `describeRequestFailure`
   （「HTTP 500」这类裸状态换成通用原因，原话 + 状态 + 稳定码 + 诊断引用进详情）是这条规则的唯一实现。

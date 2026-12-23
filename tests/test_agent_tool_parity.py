@@ -50,6 +50,7 @@ _HOST_GATE_FUNCS = {
     "fix_host": "fix_host_available",
     "versions": "versions_available",
     "project_journal": "project_journal_available",
+    "project_overview": "project_overview_available",
     "convert_host": "convert_host_available",
     "data_prepare": "data_prepare_available",
 }
@@ -89,6 +90,7 @@ HOST_TOOLS = (
     "tavotto_normalize_figure",
     "tavotto_open_figure",
     "tavotto_preflight",
+    "tavotto_project",  # 第 9 期
     "tavotto_project_journal",  # 第 6 期
     "tavotto_reference_attach",
     "tavotto_reference_finish",

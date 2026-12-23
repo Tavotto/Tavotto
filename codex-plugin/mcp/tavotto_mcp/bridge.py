@@ -196,6 +196,7 @@ OPTIONAL_ENGINE_MODULES = (
     "pkgentry",
     "preparehost",
     "projectjournal",
+    "projectoverview",
     "referenceimage",
     "reviewinbox",
     "reviewshare",
@@ -10489,6 +10490,41 @@ def project_journal(
             },
         }
     return out
+
+
+# ------------------------------- 项目概览（ADR 0248 第 9 期，只读） ---------------------------------
+# 只翻译：图的可编辑状态、归组、排版读取与上限全在 `engine/projectoverview`。
+PROJECT_MODES = ("overview",)
+
+
+def project_overview_available() -> bool:
+    """`tavotto_project` 出现在 tools/list 的条件：引擎带 `projectoverview`（旧引擎没有 = 不出现）。"""
+    mod = _optional_engine("projectoverview")
+    return mod is not None and hasattr(mod, "overview") and hasattr(mod, "ProjectOverviewError")
+
+
+def project(
+    *, mode: object, project_path: object, offset: object = None, limit: object = None
+) -> dict:
+    """`tavotto_project`：`mode = overview`。"""
+    if not project_overview_available():
+        raise BridgeError(
+            "这个 Tavotto 版本还不能在这里看项目概览；升级 Tavotto 后新开会话再试。",
+            code="project_overview_unavailable",
+        )
+    if mode not in PROJECT_MODES:
+        raise BridgeError("mode 只能是 overview。", code="bad_arguments")
+    if not isinstance(project_path, str) or not project_path:
+        raise BridgeError("需要 project_path（项目目录）。", code="bad_arguments")
+    real = check_scope(project_path)
+    if not os.path.isdir(real):
+        raise BridgeError(f"不是一个项目目录: {real}", code="not_found")
+    mod = _optional_engine("projectoverview")
+    try:
+        out = mod.overview(real, offset=offset, limit=limit)
+    except mod.ProjectOverviewError as exc:
+        raise BridgeError("参数不对。", code="bad_arguments", **exc.detail) from exc
+    return {"ok": True, "mode": mode, **out}
 
 
 # ------------------------------- 转成可编辑开放给宿主（ADR 0248 第 3 期） ---------------------------------

@@ -64,6 +64,7 @@ GATES = frozenset(
         "data_figure",
         "fix_host",
         "versions",
+        "project_overview",
         "convert_host",
         "project_journal",
         "data_prepare",
@@ -336,6 +337,15 @@ _HOST: tuple[ToolSpec, ...] = (
         "_project_journal_tool",
         "project_journal",
         note="绑定组装与页宽联动在 engine/projectjournal（与 journalPick 同源）；「按期刊调整样式」尚未开放",
+    ),
+    # 项目概览（第 9 期，只读）：mode = overview；第 10 期项目包加在同一个工具上
+    _h(
+        "project",
+        "project",
+        "observe",
+        "_project_tool",
+        "project_overview",
+        note="图的可编辑状态与桌面项目页同一份就绪度报告（engine/readiness），排版读取经 engine/layoutannotate；只读",
     ),
     # 转成可编辑（第 3 期）：mode = start | status | adopt | discard；改写由宿主模型做，content 经 convertwrite.write 进候选
     _h(

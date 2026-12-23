@@ -375,6 +375,7 @@ export function RevertConflictCard({ text, onView }: { text: string | null; onVi
         tone="warn"
         data-ai-history-conflict
         className="mt-1"
+        stacked
         action={
           <Button data-ai-history-conflict-diff size="sm" onClick={onView}>
             {t('history.viewDiff')}
