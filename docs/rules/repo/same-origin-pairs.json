@@ -516,6 +516,26 @@
       "allowed_diff": null
     },
     {
+      "id": "styleops_lib",
+      "doc_row": "样式刷套用规则内核（ADR 0250，2026-12-22",
+      "authoritative": [
+        "styleops/src/plan.rs",
+        "styleops/src/lib.rs"
+      ],
+      "consumers": [
+        "web/src/lib/styleops/styleops.wasm",
+        "web/src/lib/styleops/kernel.ts",
+        "web/src/lib/styleBrush.ts"
+      ],
+      "entries": [],
+      "checks": [
+        "styleops/src/proofs.rs",
+        "styleops/tests/rules.rs",
+        "web/src/lib/styleBrush.test.ts"
+      ],
+      "allowed_diff": null
+    },
+    {
       "id": "converttopath",
       "doc_row": "「转为路径」（ADR 0185 §二 ↔ ADR 0212，2026-11-26）：前端 `we",
       "authoritative": [
@@ -1013,6 +1033,7 @@
         "src-tauri/src/i18n.rs",
         "src-tauri/shell/splash.html",
         "src-tauri/shell/error.html",
+        "src-tauri/shell/page-failed.html",
         "src-tauri/shell/connect.html",
         "web/index.html",
         "src/tavotto/engine/locales.py",
@@ -2623,6 +2644,63 @@
         "tests/test_mcp_layout_export.py"
       ],
       "allowed_diff": "向量只比几何与事实类字段；manifest / 素材状态来自运行时，不在内"
+    },
+    {
+      "id": "ai_attachment_shrink",
+      "doc_row": "改图助手附件「图太大就缩小」的触发线与目标（2026-12-21）：`engine/ai_attachments.py` 的 `SHRINK_ABOVE_PIXELS` / `SHRINK_ABOVE_SIDE` / `SHRINK_TO_SIDE` / `SHRINK_TARGET_BYTES` ↔ `web/src/lib/aiAttachments.ts` 的 `ATTACH_MAX_PIXELS` / `ATTACH_MAX_PASS_SIDE` / `ATTACH_MAX_SIDE` / `ATTACH_TARGET_BYTES`",
+      "authoritative": [
+        "src/tavotto/engine/ai_attachments.py"
+      ],
+      "consumers": [
+        "web/src/lib/aiAttachments.ts"
+      ],
+      "entries": [],
+      "checks": [
+        "tests/test_ai_attachments.py",
+        "web/src/lib/aiAttachments.test.ts"
+      ],
+      "allowed_diff": null
+    },
+    {
+      "id": "anchor-follow",
+      "doc_row": "引线跟随（ADR 0208 §六）：`engine/anchorfollow.py` 的 `follow` ↔ `web/src/lib/anchorFollow.ts` 的 `anchorFollow`（目标上的锚点移动了多少，端点就移动多少）",
+      "authoritative": [
+        "src/tavotto/engine/anchorfollow.py"
+      ],
+      "consumers": [
+        "web/src/lib/anchorFollow.ts"
+      ],
+      "entries": [],
+      "checks": [
+        "tests/golden/anchor_follow_vectors.json",
+        "tests/test_anchor_follow.py",
+        "web/src/lib/anchorFollow.golden.test.ts"
+      ],
+      "allowed_diff": "去掉一个键：后端写 None，前端写 undefined；数字按 1e-5 比"
+    },
+    {
+      "id": "palette_plan",
+      "doc_row": "推荐配色的系列判定、写入计划与排序（ADR 0210，宿主 `tavotto_palette`）：`web/src/lib/palette/colorKeys.ts` / `plan.ts` / `rank.ts` / `cvd.ts`（桌面权威）↔ `engine/paletteplan.py` + `engine/palettecolor.py`；色值只在 `profiles/palettes*.json`",
+      "authoritative": [
+        "web/src/lib/palette/colorKeys.ts",
+        "web/src/lib/palette/plan.ts",
+        "web/src/lib/palette/rank.ts",
+        "web/src/lib/palette/cvd.ts"
+      ],
+      "consumers": [
+        "src/tavotto/engine/paletteplan.py",
+        "src/tavotto/engine/palettecolor.py"
+      ],
+      "entries": [],
+      "checks": [
+        "tests/golden/palette_plan_vectors.json",
+        "tests/test_palette_plan.py",
+        "web/src/lib/palette/plan.golden.test.ts",
+        "web/src/lib/palette/cvd.golden.test.ts",
+        "tests/golden/palette_cvd_vectors.json",
+        "scripts/dev/gen_palette_plan_vectors.py"
+      ],
+      "allowed_diff": "合并建议与中性灰确认只在界面里；颜色数不够时桌面能上的照上，宿主整次拒绝"
     }
   ]
 }

@@ -52,6 +52,11 @@ GATE_FUNCS = (
     "data_figure_available",
     "fix_host_available",
     "convert_host_available",
+    "versions_available",
+    "project_journal_available",
+    "data_prepare_available",
+    "project_overview_available",
+    "palette_available",
 )
 
 

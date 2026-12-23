@@ -886,8 +886,8 @@
       "useSub": "使用 {{name}} 分析"
     },
     "ai": {
-      "thinking": "AI 正在分析資料，稍後會建議更合適的圖表",
-      "scripting": "AI 正在撰寫並執行分析指令碼；完成後，圖表會顯示在這裡",
+      "thinking": "AI 正在分析資料…",
+      "scripting": "AI 正在撰寫並執行分析指令碼…",
       "applied": "已根據 AI 的分析調整圖表",
       "confirmed": "AI 已核對資料，目前的圖表適用"
     },
@@ -1139,7 +1139,39 @@
       "tuneSample": "字",
       "tuneDown": "減小",
       "tuneUp": "增大",
-      "sketch": { "linear": "線性", "log": "對數", "data": "原始資料" }
+      "sketch": { "linear": "線性", "log": "對數", "data": "原始資料", "errBar": "誤差棒", "errBand": "誤差帶", "errPoints": "原始資料點", "sigBracket": "括號加星號", "sigStars": "只標星號", "sigP": "精確 p 值" },
+      "vision": {
+        "normal": "一般視覺",
+        "deutan": "綠色弱",
+        "protan": "紅色弱",
+        "gray": "黑白列印",
+        "pair": "「{{a}}」與「{{b}}」",
+        "sep": "、",
+        "hint": "{{pairs}}幾乎分不開"
+      },
+      "fit": {
+        "now": "現在",
+        "single": "單欄",
+        "double": "雙欄",
+        "sample": "Aa 0.5 1.0",
+        "nowPt": "現在 {{pt}} pt",
+        "shrunk": "縮到{{col}} {{pt}} pt",
+        "grown": "放大到{{col}} {{pt}} pt",
+        "limit": "規範最小 {{pt}} pt",
+        "source": "樣字按螢幕近似大小顯示；欄寬取自目前的出版規範。",
+        "sourceJournal": "樣字按螢幕近似大小顯示；欄寬取自 {{name}}。"
+      },
+      "journals": {
+        "unset": "未規定",
+        "source": "取自 Tavotto 期刊規範庫。",
+        "rows": {
+          "single_mm": "單欄寬",
+          "double_mm": "雙欄寬",
+          "min_font_pt": "最小字級",
+          "fonts": "字型",
+          "min_dpi": "點陣圖解析度"
+        }
+      }
     },
     "sourceDiffers": {
       "title": "圖檔與指令碼輸出不一致",
@@ -1556,8 +1588,6 @@
         "anchor_unresolvable": "無法判斷此標註應放置的位置，因此未作變更",
         "panel_transformed": "這張圖經過旋轉或翻轉，標註只能依外框放置，因此未作變更",
         "bad_point": "此標註的位置無效，因此未作變更",
-        "pro_required": "圖元與通路圖需要 {{pro}}，本次未繪製。示意框、箭頭與文字標註不受影響。",
-        "pro_unavailable": "{{pro}} 圖元元件尚未安裝或版本過舊，因此未繪製任何內容。示意框、箭頭與文字標註仍可正常使用。",
         "not_editable": "此示意圖繪製後將難以編輯（會被拆散或命名不一致），因此未作任何變更。",
         "kernel_unavailable": "這部電腦缺少一個元件，無法在此執行這類修改，因此未作變更",
         "too_many_steps": "每個方案最多 {{max}} 個步驟；其餘 {{count}} 個步驟未作變更"

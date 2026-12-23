@@ -31,8 +31,13 @@ from collections import OrderedDict
 from pathlib import Path
 
 from . import envfilelock, fixsession, fixtools, prepsession
+from .fixtools import snapshots as fixsnapshots
 from .fixtools.base import HOST_WITHHELD, offered
 
+#: R 源后缀（小写比较）：它们不能进 Python 修复会话
+R_SOURCE_SUFFIXES = frozenset({".r", ".rmd", ".rnw"})
+#: 能起 R 修复会话的后缀。桥按这个名字判断装着的引擎会不会（旧引擎没有 → 仍回 `fix_r_unsupported`）
+R_REPAIR_SUFFIX = ".r"
 #: 预览（两步确认的第一步）最多留几份、留多久：宿主在等用户回话，久了作废重新预览
 MAX_PREVIEWS = 16
 PREVIEW_TTL = 1800.0
@@ -214,6 +219,93 @@ def _script_in_project(root: Path, script: object) -> Path | None:
     return Path(cand)
 
 
+def r_session_inputs(
+    raw_rscript: str | None, library: str | None, error: object
+) -> tuple[dict, dict]:
+    """R 修复会话的 `(r_runtime, 运行报告)`：桌面 `POST /api/ai/fix/r` 与宿主共用这一份（同源）。
+
+    `error` 是「用 R 运行」失败的 `{code, message, params}`；只有 R 环境类的码与它允许的参数透给模型。"""
+    from . import nativeggplot, nativeggplot_setup, runcodes
+
+    try:
+        rscript = nativeggplot.resolve_rscript(raw_rscript or None)
+    except runcodes.RunError:
+        # 找不到 / 不是 Rscript：照样起会话（多半就是要修这个），工具调用时如实报 `interpreter_not_executable`
+        rscript = raw_rscript if raw_rscript and os.path.isabs(raw_rscript) else None
+    facts: dict = {}
+    try:
+        nativeggplot.check_library(library)
+    except ValueError:
+        # 选的包库没了 / 不是目录：多半正是这次失败的原因；不带进会话（不让工具碰它），只告诉模型
+        library, facts["chosen_library_unusable"] = None, True
+    error = error if isinstance(error, dict) else {}
+    allowed = dict(nativeggplot_setup.R_ENVIRONMENT_FAILURES)
+    code = error.get("code") if error.get("code") in allowed else None
+    params = error.get("params") if isinstance(error.get("params"), dict) else {}
+    message = error.get("message") if isinstance(error.get("message"), str) else ""
+    report_error = {
+        **({"code": code} if code else {}),
+        **({"message": message[:2000]} if message else {}),
+        **(
+            {
+                "params": {
+                    k: params[k][:200] for k in allowed[code] if isinstance(params.get(k), str)
+                }
+            }
+            if code
+            else {}
+        ),
+    }
+    report = {
+        "phase": "failed",
+        "kind": "native_r",
+        **({"outcome": {"code": code}} if code else {}),
+        **({"error": report_error} if report_error else {}),
+        **({"facts": facts} if facts else {}),
+    }
+    # 失败点名的包（`packages` 逗号分隔 / `package`）进自检名单，名字过 CRAN 名正则
+    named = report_error.get("params") or {}
+    raw = ",".join(named[k] for k in ("packages", "package") if isinstance(named.get(k), str))
+    good = [
+        n
+        for n in (p.strip() for p in raw.split(","))
+        if nativeggplot_setup.PACKAGE_NAME.fullmatch(n)
+    ]
+    packages = list(dict.fromkeys(good))[: nativeggplot_setup.MAX_PACKAGES]
+    return {"rscript": rscript, "library": library, "packages": packages}, report
+
+
+def _start_r(
+    root: Path, script_path: Path, project_id: str, hooks: dict | None, locale: object
+) -> dict:
+    """宿主里的 R 修复会话：与桌面同一套 `ctx.r_runtime`。插件不运行 R 脚本，手里没有那次运行失败的记录，如实说没有。"""
+    from . import rruntime
+
+    if not script_path.is_file():
+        raise fixsession.FixError("fix_script_outside_project", 400)
+    # 与桌面同一个键：真实路径相对项目根的 POSIX 写法
+    rel = Path(os.path.relpath(script_path, os.path.realpath(root))).as_posix()
+    saved = rruntime.remembered(root, rel) or {}
+    runtime, _ = r_session_inputs(saved.get("rscript"), saved.get("library"), None)
+    facts = {
+        "desktop_failure_report": "none: the editor plugin does not run R scripts and has no record of a "
+        "failed run. Do not guess what failed; run run_r_selftest, and ask the user what Tavotto showed."
+    }
+    if saved.get("library") and runtime["library"] is None:
+        facts["remembered_library_unusable"] = True
+    report = {"phase": "no_failure_report", "kind": "native_r", "facts": facts}
+    return _open(
+        root,
+        script_path,
+        project_id,
+        locale,
+        script=rel,
+        prep_session_id=f"r:{rel}",
+        report=lambda: report,
+        ctx_kwargs={"r_runtime": runtime, "host": True, "read_unrestricted": True, **(hooks or {})},
+    )
+
+
 def start(
     *,
     project_root: str | os.PathLike,
@@ -231,13 +323,12 @@ def start(
     script_path = _script_in_project(root, script)
     if script_path is None:
         raise fixsession.FixError("fix_script_outside_project", 400)
-    cur = fixsession.SESSIONS.active()
-    if cur is not None and cur.host:
-        # 上一次宿主修复没收尾（宿主放弃了它）：本进程只有一个宿主在驱动，新的取代旧的，别让旧的占着单槽
-        try:
-            end(cur.id)
-        except fixsession.FixError:
-            pass
+    if script_path.suffix.lower() == R_REPAIR_SUFFIX:
+        return _start_r(root, script_path, project_id, hooks, locale)
+    if script_path.suffix.lower() in R_SOURCE_SUFFIXES:
+        # R 源不能进 Python 修复会话（那套工具会把它当 Python 试跑、装 pip 包）
+        raise fixsession.FixError("fix_r_unsupported", 400)
+    _replace_active()
     target = {"kind": prepsession.TARGET_SCRIPT, "script": script}
     if entry:
         target["entry"] = entry
@@ -271,6 +362,46 @@ def start(
                 base = {**base, "requirements": reqs}
         return base
 
+    return _open(
+        root,
+        script_path,
+        project_id,
+        locale,
+        script=script,
+        prep_session_id=sess.session_id,
+        report=report,
+        ctx_kwargs={
+            **environment_of(sess),
+            "host": True,
+            "read_unrestricted": True,
+            **(hooks or {}),
+        },
+    )
+
+
+def _replace_active() -> None:
+    """上一次宿主修复没收尾（宿主放弃了它）：本进程只有一个宿主在驱动，新的取代旧的，别让旧的占着单槽。"""
+    cur = fixsession.SESSIONS.active()
+    if cur is not None and cur.host:
+        try:
+            end(cur.id)
+        except fixsession.FixError:
+            pass
+
+
+def _open(
+    root: Path,
+    script_path: Path,
+    project_id: str,
+    locale: object,
+    *,
+    script: str,
+    prep_session_id: str,
+    report,
+    ctx_kwargs: dict,
+) -> dict:
+    """登记一个宿主会话（Python 与 R 共用）。"""
+    _replace_active()
     holder: dict = {}
 
     def on_finish() -> None:
@@ -280,7 +411,7 @@ def start(
 
     s = fixsession.SESSIONS.start(
         scope=project_id,
-        prep_session_id=sess.session_id,
+        prep_session_id=prep_session_id,
         script=script,
         project_root=root,
         host=True,
@@ -290,12 +421,7 @@ def start(
         script_path=script_path if script_path.is_file() else None,
         locale=locale,
         on_finish=on_finish,
-        ctx_kwargs={
-            **environment_of(sess),
-            "host": True,
-            "read_unrestricted": True,
-            **(hooks or {}),
-        },
+        ctx_kwargs=ctx_kwargs,
     )
     holder["s"] = s
     _state(s.id)
@@ -391,7 +517,14 @@ def _clip_args(arguments: dict) -> dict:
 
 
 def _confirm_reply(
-    s, tool: str, arguments: dict, *, summary: str, card: dict | None, note: str = ""
+    s,
+    tool: str,
+    arguments: dict,
+    *,
+    summary: str,
+    card: dict | None,
+    note: str = "",
+    question: str = "",
 ) -> dict:
     tier = fixtools.REGISTRY[tool].tier
     preview: dict = {"tool": tool, "tier": tier, "summary": summary}
@@ -409,7 +542,7 @@ def _confirm_reply(
         "arguments": _clip_args(arguments),
         "next": {
             "action": "ask_user",
-            "question": f"要让 Tavotto 这样做吗？{summary}",
+            "question": question or f"要让 Tavotto 这样做吗？{summary}",
             "options": ["同意，照这样做", "不同意"],
         },
         "confirm_with": {
@@ -448,6 +581,33 @@ def _question_reply(s, card: dict) -> dict:
         "options": options,
         "how": "把问题原样交给用户，按用户的回答继续（需要时把选中的值放进后面工具的参数里）；不要替用户选。",
     }
+
+
+#: R 修复收尾给用户的话（维护者批准原文，Desk 卡 c-9610aa48cb）：只有自检通过才走得到（`finish` 的 `fixed` 只认它）
+R_FINISH_TEXT = (
+    "R 环境检查通过，但 {script} 还没有重新运行。请在 Tavotto 中点「用 R 运行」；"
+    "成功后点「允许 MCP 编辑」，AI 编辑器就能继续修改这张图。"
+)
+#: 更换 R 之前的确认（同一张卡的原文，分行）：整段就是问句，前面不加套话
+R_RUNTIME_QUESTION = (
+    "为了让 {script} 正常运行，建议更换 Tavotto 使用的 R。\n"
+    "换成：{rscript}\n"
+    "R 包位置：{library}\n"
+    "只更改 Tavotto 的设置，不影响您电脑上的 R。更换后，请在 Tavotto 中重新点「用 R 运行」。\n"
+    "是否更换？"
+)
+
+
+def _script_name(s) -> str:
+    return os.path.basename(fixsnapshots.script_rel(s.ctx) or "")
+
+
+def _r_runtime_question(s, card: dict) -> str:
+    return R_RUNTIME_QUESTION.format(
+        script=_script_name(s),
+        rscript=card.get("rscript"),
+        library=card.get("library") or "R 的默认位置",
+    )
 
 
 def call(
@@ -521,9 +681,11 @@ def call(
     if card is not None and card.get("kind") == "approve":
         # 工具回的是「用户没同意」之类（`_ask` 对没预览过的批准卡一律答 no）：把存下的卡片落成预览，用户点头后同一份再调
         st.add(digest, reg.name)
-        return _confirm_reply(
-            s, reg.name, arguments, summary=str(card.get("summary") or ""), card=card
-        )
+        summary = str(card.get("summary") or "")
+        question = ""
+        if card.get("template") == "r_runtime":
+            summary = question = _r_runtime_question(s, card)
+        return _confirm_reply(s, reg.name, arguments, summary=summary, card=card, question=question)
     if card is not None and card.get("kind") == "choice":
         return _question_reply(s, card)
     if s.last_code == CODE_ENV_BUSY:
@@ -539,9 +701,14 @@ def call(
         reply["code"] = s.last_code
     if reg.name == "finish" and s.outcome == fixsession.OUTCOME_FIXED:
         reply["verified"] = False
-        reply["next_step"] = (
-            "没有经过 Tavotto 的验证运行：请用 tavotto_open_figure 重新打开这张图，确认问题真的消失了再告诉用户。"
-        )
+        if s.ctx.r_runtime is not None:
+            # 正文只放给用户的话；给 AI 的下一步单放结构化字段（用户做完那两步之后才调）
+            reply["result"] = R_FINISH_TEXT.format(script=_script_name(s))
+            reply["after_user"] = {"tool": "tavotto_open_figure"}
+        else:
+            reply["next_step"] = (
+                "没有经过 Tavotto 的验证运行：请用 tavotto_open_figure 重新打开这张图，确认问题真的消失了再告诉用户。"
+            )
     return reply
 
 
@@ -580,7 +747,22 @@ def end(fix_id: str) -> dict:
     return {"ok": True, **public(s)}
 
 
+R_START_HOW = (
+    "这是 R 脚本：只查这台电脑的 R 环境、改 Tavotto 为它记住的 Rscript / 包库，插件不运行脚本。这里没有那次运行失败的记录："
+    "先调 run_r_selftest（或 read_r_environment），再问用户 Tavotto 里显示了什么。缺包请用户自己安装；"
+    "不要自己装包、不要运行或修改脚本。收尾调工具 finish，或用 mode=finish 放弃。"
+)
+
+
 def start_reply(s_public: dict, s) -> dict:
+    if s.ctx.r_runtime is not None:
+        return {
+            "ok": True,
+            **s_public,
+            "r_repair": True,
+            "tools": tool_index(s),
+            "how": R_START_HOW,
+        }
     return {
         "ok": True,
         **s_public,

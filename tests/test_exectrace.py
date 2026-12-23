@@ -452,6 +452,7 @@ def test_canary_strings_never_reach_the_public_projection_or_the_disk(clock, sto
 def test_attributes_and_vocabularies_are_closed_sets():
     assert set(xt.ATTRIBUTES) == {
         "tool",
+        "tool_group",
         "agent",
         "provider",
         "model",

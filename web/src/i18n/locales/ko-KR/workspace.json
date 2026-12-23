@@ -46,7 +46,8 @@
     "runtimeCardTitle": "{{stem}}\n{{script}}에서 생성",
     "runtimeFromScript": "{{script}} 스크립트에서 생성",
     "runtimeNeedsRun": "스크립트를 실행하면 미리 볼 수 있습니다.",
-    "runtimeNoFile": "스크립트를 실행하여 만든 그림으로, 아직 원본 파일이 없습니다. 내보내면 새 파일이 만들어집니다.",
+    "runtimeZoomNeedsRun": "스크립트를 실행하면 미리 볼 수 있습니다.",
+    "runtimeNoFile": "스크립트로 생성된 그림이며, 내보내면 새 파일이 만들어집니다.",
     "runtimeRunAria": "{{script}} 스크립트를 실행하여 그림 찾기",
     "runtimeSiblingOf": "같은 원본: {{name}}",
     "scriptBadgeTitle": "편집 가능",
@@ -214,8 +215,7 @@
     "frameCornerUniformDetail": "글꼴 크기 유지 · 비율을 자유롭게 조절하려면 {{alt}} 키를 누른 채 드래그"
   },
   "unexpectedError": {
-    "text": "Tavotto에 예기치 않은 문제가 발생했습니다",
-    "body": "민감한 정보를 제거한 진단 정보를 보내면 원인을 파악하는 데 도움이 됩니다."
+    "text": "Tavotto에 예기치 않은 문제가 발생했습니다"
   },
   "exitNotice": {
     "engine": {
@@ -568,7 +568,7 @@
     "allowMcpEditing": "MCP 편집 허용",
     "mcpEditingReady": "MCP에서 1시간 동안 또는 R로 돌아갈 때까지 이 R 그림을 열 수 있습니다.",
     "mcpEditingFailed": "MCP 편집을 허용할 수 없습니다. R 그림이 아직 Tavotto에서 열려 있는지 확인하세요.",
-    "assetConflict": "다음 그림은 실행 중인 다른 세션에 연결되어 있어 이번 실행에서 가져오지 않았습니다: {{stems}}",
+    "assetConflict": "{{stems}}: 다른 세션에서 사용 중이어서 가져오지 않았습니다.",
     "cardAria": "Tavotto Run 세션: {{target}}",
     "detach": "분리",
     "resume": "스크립트 계속 실행",
@@ -1012,7 +1012,7 @@
     "journalMismatch": "{{journal}} 기록에 따른 조정 사항: {{count}}개",
     "journalAdjust": "기록을 참고하여 조정",
     "journalAnnotation": "캔버스 텍스트",
-    "journalAdjusted": "{{journal}} 기록을 참고하여 스타일을 조정했습니다. 실행 취소할 수 있습니다.",
+    "journalAdjusted": "{{journal}} 기록을 참고하여 조정했습니다. 실행 취소할 수 있습니다.",
     "journalRetry": "다시 시도",
     "journalProp": {
       "fontsize": "글꼴 크기",
@@ -1020,7 +1020,7 @@
       "linewidth": "선 두께"
     },
     "canvasFollows": "이 캔버스의 스타일",
-    "canvasUnbound": "이 캔버스는 스타일을 따르지 않음",
+    "canvasUnbound": "따르는 스타일 없음",
     "modeLabel": "스타일 범위",
     "modeCanvas": "캔버스",
     "modeFigure": "그림",
@@ -1327,10 +1327,10 @@
   "hints": {
     "panel_editable": "두 번 클릭하여 그림 안에서 편집하세요.",
     "panel_layout_only": "이 그림은 배치만 할 수 있습니다. 원본 스크립트를 연결하면 그림 요소를 편집할 수 있습니다.",
-    "fast_edit_entered": "변경 사항은 이 레이아웃에 저장되며 원본 파일은 바뀌지 않습니다.",
+    "fast_edit_entered": "변경 사항은 현재 레이아웃에 저장됩니다.",
     "multi_select": "선택 항목 옆의 플로팅 막대에서 정렬하고 균등 배치하세요.",
-    "problem_found": "왼쪽 ‘문제’에서 항목을 선택하면 관련 그림과 설정으로 이동합니다.",
-    "layout_page_bounds": "흰색 페이지가 내보낼 그림의 크기입니다. 1단 및 2단 너비는 현재 규정을 따르며, 오른쪽 ‘캔버스’ 탭에서 조정할 수 있습니다.",
+    "problem_found": "왼쪽 ‘문제’에서 항목을 선택하면 해당 위치로 이동합니다.",
+    "layout_page_bounds": "페이지가 곧 내보내기 크기입니다",
     "fit_canvas": "빈 공간을 두 번 클릭하여 화면에 맞춤",
     "edge_crop": "가장자리를 드래그하여 크기 조절, {{alt}} 키를 누르면 자르기",
     "ruler_guides": "눈금자에서 드래그하여 안내선 만들기",
@@ -1344,7 +1344,7 @@
     "shift_multi": "⇧+클릭으로 여러 개를 선택한 후 한 번에 변경",
     "shortcut_help": "? 키를 눌러 모든 단축키 보기",
     "shortcutHelpOpen": "열기",
-    "pageBoundsOpen": "‘캔버스’ 탭 열기",
+    "pageBoundsOpen": "조정",
     "quick_layout": "그림 사이의 간격을 드래그하여 각 그림이 차지하는 공간 조절"
   },
   "renderFailure": {
@@ -1748,7 +1748,7 @@
       "stoppedLate": "중지하기 전에 변환이 이미 완료되었습니다. 비교한 후 원하면 적용하세요",
       "adopted": "적용됨. 새 버전 여는 중…",
       "original": "원본",
-      "redrawn": "다시 그린 버전",
+      "redrawn": "새 버전",
       "noPreview": "미리 보기 없음",
       "aspectDiffers": "가로세로 비율이 원본과 약 {{pct}}% 다릅니다",
       "fail": {
@@ -1790,14 +1790,8 @@
         "r": "R 스크립트입니다. {{product}}가 직접 편집할 수 있는 Matplotlib 버전을 따로 작성하며 원본 스크립트는 변경하지 않습니다.",
         "matlab": "MATLAB 스크립트입니다. {{product}}가 직접 편집할 수 있는 Matplotlib 버전을 따로 작성하며 원본 스크립트는 변경하지 않습니다."
       },
-      "unverified": "{{product}}가 R / MATLAB을 실행하지 않았습니다. 사용하기 전에 나란히 비교하세요",
-      "outputEvidence": "그림을 캡처했다고 해서 원본의 표, 로그 등 다른 출력이 유지되었다고 보장할 수는 없습니다. 적용하기 전에 확인하세요.",
-      "outputSourceReferences": "원본에 언급된 파일 이름(입력 파일 포함 가능): {{files}}",
-      "outputWriteAttempts": "검증 중 경로가 변경된 쓰기 시도(쓰기 완료를 의미하지 않음): {{files}}",
-      "outputNoAttempts": "이번 실행에서는 경로가 변경된 쓰기 시도가 기록되지 않았습니다.",
-      "outputAttemptsUnavailable": "이번 실행에는 사용할 수 있는 쓰기 기록이 없습니다.",
-      "outputEvidenceTruncated": "파일 이름이 너무 많아 일부만 표시합니다.",
-      "outputEvidenceLimits": "이 단서는 불완전할 수 있습니다. 동적 경로, 임시 파일, 외부 프로세스의 쓰기는 기록되지 않을 수 있습니다.",
+      "unverified": "R / MATLAB을 실행하지 않았습니다. 그림, 표, 로그를 확인하세요",
+      "outputEvidence": "표, 로그 등의 출력은 직접 확인하세요",
       "files": {
         "state": {
           "match": "동일",
@@ -1826,8 +1820,6 @@
         "adoptAnyway": "그래도 적용",
         "adoptAsIs": "그대로 적용"
       },
-      "adoptAdds": "적용하면 {{files}}만 추가되며 원본 스크립트는 변경되지 않습니다",
-      "installed": "이 프로젝트에 설치됨: {{names}}",
       "btn": {
         "start": "편집 가능한 버전 만들기",
         "adopt": "새 버전 적용",
@@ -1867,6 +1859,13 @@
         "placeholder": "프로젝트 기준 상대 경로를 한 줄에 하나씩 입력",
         "disclosure": "다시 시도하면 이 파일이 선택한 AI에 참고 자료로 제공됩니다.",
         "retry": "참고 파일과 함께 다시 시도"
+      },
+      "info": {
+        "mentioned": "스크립트에 언급된 파일",
+        "written": "쓰기 시도",
+        "adds": "적용 시 추가",
+        "installed": "설치됨",
+        "partial": "기록이 불완전할 수 있습니다. 동적 경로와 임시 파일은 포함되지 않습니다."
       }
     },
     "envNotUsed": {
@@ -2030,11 +2029,12 @@
         "network": "AI 서비스에 연결할 수 없습니다. 나중에 다시 시도하세요",
         "refused": "AI 서비스가 이 요청을 거부했습니다",
         "other": "AI가 이번에는 수정하지 못했습니다"
-      }
+      },
+      "otherPage": "이 복구는 다른 브라우저에서 시작되었습니다. 그곳에서 확인하거나, 취소한 뒤 다시 시작하세요."
     },
     "inputs": {
       "title": "캡처된 입력",
-      "hint": "다음 명시적 실행 시 기록할 입력을 선택하세요. 저장하면 다시 확인만 하며 스크립트를 실행하지는 않습니다.",
+      "hint": "다음 실행 시 기록할 입력을 선택하세요.",
       "projectFiles": "프로젝트 파일",
       "chooseFile": "파일 선택…",
       "pathPlaceholder": "프로젝트 상대 경로 또는 파일 경로",
@@ -2318,8 +2318,7 @@
     "scheme": "팔레트",
     "search": "팔레트 검색",
     "noMatch": "일치하는 팔레트 없음",
-    "notChosen": "선택한 팔레트 없음",
-    "intro": "팔레트를 선택하면 이름이 같은 그룹은 모든 그림에서 같은 색상을 사용합니다. 나중에 팔레트를 바꿔도 각 그룹에 대응하는 색상 순서는 유지됩니다.",
+    "original": "원본 색상",
     "groupFits": "이 캔버스에 적합",
     "groupMore": "기타",
     "styleBadge": "스타일",
@@ -2346,7 +2345,7 @@
     "nameSep": "”, “",
     "vision": "색각",
     "visionPreview": "색각 미리 보기",
-    "visionHint": "미리 보기 전용: 캔버스를 이 색각으로 보이는 모습으로 표시합니다. 레이아웃과 내보낸 파일은 바뀌지 않습니다.",
+    "visionHint": "미리 보기 전용이며 내보내기에는 영향이 없습니다.",
     "groups": "그룹",
     "groupCount_other": "그룹 {{count}}개",
     "verdictFitsDetail": "네 가지 색각 유형 모두에서 구별 가능, 최소 색차 ΔE {{de}}"

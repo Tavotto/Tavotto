@@ -3129,14 +3129,18 @@ _ORIG_DIR = "_mm_orig_inverted"
 def remember_axis_directions(ax) -> None:
     """记下脚本原样的两条轴方向。instrument 调用，重复调用不覆盖。"""
     if not hasattr(ax, _ORIG_DIR):
-        setattr(ax, _ORIG_DIR, (bool(ax.xaxis_inverted()), bool(ax.yaxis_inverted())))
+        dirs = [bool(ax.xaxis_inverted()), bool(ax.yaxis_inverted())]
+        if hasattr(ax, "zaxis_inverted"):  # mplot3d：第三条轴同样要记脚本原样
+            dirs.append(bool(ax.zaxis_inverted()))
+        setattr(ax, _ORIG_DIR, tuple(dirs))
 
 
 def _orig_inverted(ax, axis: str) -> bool:
     d = getattr(ax, _ORIG_DIR, None)
     if d is None:  # 没经过 instrument（手工构造）→ 退回实况
         return bool(getattr(ax, f"{axis}axis_inverted")())
-    return bool(d[0 if axis == "x" else 1])
+    idx = "xyz".index(axis)
+    return bool(d[idx]) if idx < len(d) else bool(getattr(ax, f"{axis}axis_inverted")())
 
 
 def _pending_inverted(ax, axis: str, state):
@@ -3194,10 +3198,10 @@ def _get_axes_lim(axis: str):
         if on is not None and on():
             # 模式与当时的范围都记：见 `_AutoscaleAt`（seaborn 分类轴是「开着自动缩放的显式范围」）
             return _AutoscaleAt(
-                ax.get_xlim() if axis == "x" else ax.get_ylim(),
-                ax.get_xscale() if axis == "x" else ax.get_yscale(),
+                getattr(ax, f"get_{axis}lim")(),
+                getattr(ax, f"get_{axis}scale")(),
             )
-        return ax.get_xlim() if axis == "x" else ax.get_ylim()
+        return getattr(ax, f"get_{axis}lim")()
 
     return get
 
@@ -3211,7 +3215,8 @@ def _positive_log_range(ax, axis: str, lo: float, hi: float) -> tuple[float, flo
     数据与 scale，不看历史，所以两条路径必然一致。保持用户给的先后顺序
     （降序仍表达翻转）。
     """
-    if (ax.get_xscale() if axis == "x" else ax.get_yscale()) != "log":
+    # mplot3d 没有对数轴（zz_dataLim 也不在 dataLim 里）：范围原样交给 set_[xyz]lim
+    if getattr(ax, f"get_{axis}scale")() != "log" or hasattr(ax, "get_zlim"):
         return lo, hi
     a, b = min(lo, hi), max(lo, hi)
     if a > 0 and b > 0:
@@ -3283,9 +3288,7 @@ def _set_axes_lim(axis: str):
             ax.autoscale(enable=True, axis=axis)
             ax.autoscale_view()
             return
-        if isinstance(v, _AutoscaleAt) and v.scale != (
-            ax.get_xscale() if axis == "x" else ax.get_yscale()
-        ):
+        if isinstance(v, _AutoscaleAt) and v.scale != getattr(ax, f"get_{axis}scale")():
             # 撤销时 scale 已经换过：当时的范围在新 scale 下不成立，照「只记模式」那样重新自动缩放
             ax.autoscale(enable=True, axis=axis)
             ax.autoscale_view()
@@ -3327,7 +3330,7 @@ def _set_axes_lim(axis: str):
             # **明确要求不翻转**：降序端点也要扶正，否则 set_[xy]lim 当场
             # 又把轴翻回去，而幸存的 patch 写着 False。
             lo, hi = hi, lo
-        (ax.set_xlim if axis == "x" else ax.set_ylim)(lo, hi)
+        getattr(ax, f"set_{axis}lim")(lo, hi)
         if auto_after:
             getattr(ax, f"set_autoscale{axis}_on")(True)
 
@@ -5994,6 +5997,8 @@ HANDLERS: dict[tuple[str, str], tuple] = {
     # 「原样」不是一对数字，而是「自动缩放」这个**模式**。见 `_get_axes_lim`。
     ("axes", "xlim"): (_get_axes_lim("x"), _set_axes_lim("x")),
     ("axes", "ylim"): (_get_axes_lim("y"), _set_axes_lim("y")),
+    # mplot3d 的第三条轴；Axes3D 上的 get/set_[xy]lim 就是 3D 版本，x / y 同一对处理器通吃
+    ("axes", "zlim"): (_get_axes_lim("z"), _set_axes_lim("z")),
     # 脚本原样记 **original** 而不是画出来的 active：`aspect="equal"` 的子图与
     # 带 box_aspect 的色条轴（`fig.colorbar(im, ax=ax)`），active 是 `apply_aspect`
     # 每次 draw 从 original 现算出来的一个**结果**，不是脚本表过的态——把它回灌

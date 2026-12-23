@@ -77,6 +77,68 @@ ASK_MAX_CHARS = 600
 ASK_OPTIONS_MIN = 2
 ASK_OPTIONS_MAX = 4
 ASK_OPTION_MAX_CHARS = 60
+#: `ask_user` 一次问几件事（ADR 0245 第三期：与改图助手「先问清」同一张表单）：1–4 项，每项 2–6 个选项
+ASK_FIELDS_MAX = 4
+ASK_FIELD_OPTIONS_MIN, ASK_FIELD_OPTIONS_MAX = 2, 6
+ASK_FIELDS_HELP = (
+    "When you need the user to settle two or more separate things before you can go on, ask them all at once with "
+    "`fields` (1–4 items, each a `label`, 2–6 short `options` and an optional `initial`) instead of one question per "
+    "round; the user sees a small form and confirms with one click. Use `options` for a single choice and `fields` for "
+    "several; never both."
+)
+ASK_FIELDS_SCHEMA = {
+    "type": "array",
+    "items": {
+        "type": "object",
+        "properties": {
+            "label": {"type": "string"},
+            "options": {"type": "array", "items": {"type": "string"}},
+            "initial": {"type": "string"},
+        },
+        "required": ["label", "options"],
+    },
+}
+
+
+def parse_ask_fields(raw: object, redact) -> tuple[list[dict] | None, str]:
+    """`ask_user` 的 `fields` → `[{label, options, initial}]`（过密钥过滤、去重、截断，`initial` 不在选项里就取第一个）；
+    不合要求回 `(None, 错误说明)`，是工具错误、模型可改了再问（同 `options`）。没给 = `([], "")`。"""
+    if raw is None:
+        return [], ""
+    if not isinstance(raw, list) or not 1 <= len(raw) <= ASK_FIELDS_MAX:
+        return None, f"`fields` must be a list of 1-{ASK_FIELDS_MAX} items."
+    out: list[dict] = []
+    for f in raw:
+        if not isinstance(f, dict) or not isinstance(f.get("label"), str):
+            return None, "each item of `fields` needs a string `label`."
+        label = " ".join(redact(f["label"]).split())[:ASK_OPTION_MAX_CHARS]
+        opts_raw = f.get("options")
+        if not isinstance(opts_raw, list) or not all(isinstance(o, str) for o in opts_raw):
+            return None, "each item of `fields` needs `options`, a list of strings."
+        opts: list[str] = []
+        for o in opts_raw:
+            o = " ".join(redact(o).split())[:ASK_OPTION_MAX_CHARS]
+            if o and o not in opts:
+                opts.append(o)
+        if not label or not ASK_FIELD_OPTIONS_MIN <= len(opts) <= ASK_FIELD_OPTIONS_MAX:
+            return None, (
+                f"each item of `fields` needs a label and {ASK_FIELD_OPTIONS_MIN}-{ASK_FIELD_OPTIONS_MAX} "
+                "different short options."
+            )
+        initial = f.get("initial")
+        initial = (
+            " ".join(redact(initial).split())[:ASK_OPTION_MAX_CHARS]
+            if isinstance(initial, str)
+            else ""
+        )
+        out.append(
+            {"label": label, "options": opts, "initial": initial if initial in opts else opts[0]}
+        )
+    if len({f["label"] for f in out}) != len(out):
+        return None, "the labels in `fields` must differ."
+    return out, ""
+
+
 #: 「对话到这里」带进下一轮首条消息的条数与每条长度（同一个任务里双方已经说过的话）
 DIALOGUE_KEEP = 8
 DIALOGUE_ITEM_MAX = 2000
@@ -106,7 +168,8 @@ Rules that are not negotiable:
 - Print nothing except what helps to understand the data format and the script's result. Never print other
   files, environment variables or paths. The script can only read the input file it is given; other locations
   are blocked, and there is no network and no starting of other processes.
-- Use only the Python standard library and the packages listed in the first message. Do not import tavotto.
+- Use only the Python standard library and the packages listed in the first message. Do not import tavotto. The
+  one exception is Tavotto's table reader module named in the first message (see "Reading a table" below).
 - Do not invent or smooth data. Every value in the output table comes from the input or from a calculation you
   state in the script. Rows you drop must be counted with a reason.
 
@@ -127,9 +190,11 @@ How to work:
 1. Look at the data: list_dir, then for a spreadsheet (.xlsx) or a laid-out table look_table (its blocks, merged
    cells and header rows tell you which range is the table), for other files sample_file (head / tail / spread) and,
    where needed, read_file windows.
+   Then read the table in the script with Tavotto's table reader (see "Reading a table") instead of parsing the
+   file format yourself.
 2. create_file with the first part of prepare.py, append_file in sections (under 150 lines per call, copy the returned
    sha256 into the next append call), edit_file for corrections.
-3. run_python on a prefix first (sample_bytes), fix errors, then call check. check runs the script on the whole file
+3. run_python on a prefix first (sample_bytes; for .xlsx the whole file), fix errors, then call check. check runs the script on the whole file
    and verifies the contract. When it passes and the script is complete, call finish with a short summary in the
    language of the user's request (what the table contains, what was dropped and why; say only what the table and `plot` really deliver) and with `plot`: which columns
    of your output table answer the request (y, x, group; exact header names), and for `x` whether it is an
@@ -139,8 +204,30 @@ How to work:
    coordinate against a height with a fit line would mean nothing). Failed checks let you fix and retry;
    check and finish share a small number of calls.
 
+Reading a table (when the first message names a table reader module):
+- The module sits next to prepare.py and stays next to it when the user adopts the script. Import it by the exact
+  name given, for example `import tavotto_plot_0123abcd as tp`. It uses only the standard library.
+- `header, rows = tp.read_xlsx(path, sheet, header_row=None, units_row=False, region=None)` reads one sheet of an
+  .xlsx file the way Tavotto reads it: `sheet` is the sheet name; `region` is an A1 range such as "A7:F40" (take it
+  from the blocks look_table shows) and keeps only that block; `header_row` is the sheet row number of the header
+  row (rows above it are skipped); `units_row=True` drops a units row right below the header. `header` is the list of
+  column names, `rows` the data rows as lists of cell texts: convert numbers yourself (float), empty cells are "".
+- `header, rows = tp.read_delimited(path, delimiter, header_row=None, units_row=False)` does the same for a text
+  table; `delimiter` is ",", "\t", ";" or "ws" (runs of whitespace).
+- If a call raises, read the message, look at the structure again and call it with another range or header row.
+  A sheet with several blocks is read one block at a time (one call per region).
+- `data_header_invalid` = no row names every column (unnamed replicates, merged headings). Do not ask or stop:
+  read the cells with `tp.XlsxBook` and write the header (look_table says how).
+- When one block (or one sheet) already is the table the request needs and nothing has to be computed, reshaped or
+  dropped, do not write a script: call finish with `reading` (`sheet`, `region`, `header_row`; take them from
+  look_table) and Tavotto writes and checks prepare.py for you. It keeps every row and column of that block. Write the
+  script yourself when the table needs anything more.
+- sample_bytes cannot be used with .xlsx (the first part of a zip file cannot be opened): run_python without it.
+
 If you cannot make the table without the user (see ask_user), ask instead of guessing or giving up. Never end a turn
 with plain text only: either finish, or ask_user.
+Never ask how to name replicate columns (number them within each group), whether to keep them (always), long or wide
+layout, or how to read the file: decide and say so.
 
 Language: write every sentence the user will see (the finish summary, ask_user questions and options) in the language
 of the user's own request. When the first message names an interface language and says the user wrote no request, use
@@ -192,6 +279,16 @@ When a quantity needs a choice the data cannot settle (which atoms are the surfa
 which unit), prefer the reading that the file's own labels support, say which one you took, and use ask_user only
 when two readings would give a different scientific answer.
 """
+
+#: `look_table` 里规则读法读不成整张表时附的一句（只给整理 agent；插件的 `tavotto_data_layout` 不带）
+LOOK_UNREAD_HINT = (
+    "The whole sheet has no single row that names every column, so the rule reader cannot take it as it is. The cells "
+    "are fine: go on and write prepare.py; this alone is no reason to ask the user. Read one block with "
+    "read_xlsx(..., region=...), or, when the block has unnamed columns or merged headings, read the cells and write the "
+    "header yourself: `with tp.XlsxBook(path) as book: cells = book.read(sheet); numbers = book.row_numbers`. `cells` is a "
+    "list of rows of cell texts from column A on, rows that are all empty are left out, `numbers` holds the sheet row "
+    'number of each entry. A merged cell has its text in its top-left cell only, the others are "" (see `merges`).'
+)
 
 NEEDS_EXTRA = "Reply in the language of the user's request."
 
@@ -273,6 +370,10 @@ class PrepareHooks:
     language: str | None = None
     #: 本轮的请求是默认那一句（用户没有写要求，例如选中文件后自动开始整理）：此时模型没有用户的原话可参照语言
     no_request: bool = False
+    #: Tavotto 读表模块的模块名（`tavotto_plot_<8 位>`，ADR 0249 第 2 期）：试跑时放在 `prepare.py` 旁边，首条消息里写明。空 = 不提（没有这一行）
+    runtime_module: str = ""
+    #: `finish(reading=…)`：读法 → Tavotto 写的脚本全文（`text`），读不成 = `ok=False` + 稳定码（ADR 0249 第 3 期）。没有 = 不收 `reading`
+    script_from_reading: Callable[[dict], HookReply] | None = None
 
 
 #: 界面语言代码 → 写给模型的语言名（闭集；别的语言一律不带这一行，提示词本身是英文，模型默认用英文写）。
@@ -302,6 +403,14 @@ def normalize_language(value: object) -> str | None:
         return None
     code = "zh-TW" if ui == "zh-TW" else ui.split("-")[0]
     return code if code in PREPARE_LANGUAGES else None
+
+
+def _reader_note(hooks) -> str:
+    """首条消息里读表模块那一行（ADR 0249 第 2 期）；父进程没给模块名 = 空串，首条消息与之前逐字相同。"""
+    name = getattr(hooks, "runtime_module", "")
+    if not name:
+        return ""
+    return f'Table reader module: {name} (next to {SCRIPT_NAME}; see "Reading a table")\n'
 
 
 def _language_note(hooks) -> str:
@@ -557,6 +666,10 @@ class PrepareSession(ConvertSession):
                 "file_unavailable",
                 "The table structure could not be read; use sample_file.",
             )
+        reading = out.get("reading")
+        if out.get("kind") == "xlsx" and isinstance(reading, dict) and not reading.get("ok"):
+            # 规则读不成 ≠ 数据用不了：只回一个码时模型会停下来问用户（2026-12-23 真模型评测），所以这里把下一步写明
+            reading["next_step"] = LOOK_UNREAD_HINT
         text = readscope.scrub_secret_shapes(json.dumps(out, ensure_ascii=False))
         refused = self._take_budget(name, call_id, len(text.encode("utf-8")))
         if refused is not None:
@@ -800,6 +913,13 @@ class PrepareSession(ConvertSession):
                 f"`options` must hold {ASK_OPTIONS_MIN}-{ASK_OPTIONS_MAX} different short answers; "
                 "leave it out for an open question.",
             )
+        fields, why = parse_ask_fields(args.get("fields"), self.redactor.redact)
+        if fields is None:
+            return _err("ask_user", call_id, "bad_arguments", why)
+        if fields and options:
+            return _err(
+                "ask_user", call_id, "bad_arguments", "Give either `options` or `fields`, not both."
+            )
         result = ToolResult(
             call_id,
             "ask_user",
@@ -810,7 +930,40 @@ class PrepareSession(ConvertSession):
         result.completion_text = question
         self.hooks.extras["asked"] = question
         self.hooks.extras["asked_options"] = options
+        self.hooks.extras["asked_fields"] = fields
         return result
+
+    def _write_from_reading(self, reading: object, call_id: str) -> ToolResult | None:
+        """`finish(reading=…)`：按读法由父进程写出 `prepare.py`（替换已有的，与 `create_file` 同一条写入路）。成了回 None；
+        读法不成立就回错误：脚本不动、不占检查次数。"""
+        if self.hooks.script_from_reading is None:
+            return _err("finish", call_id, "bad_arguments", "`reading` is not available here.")
+        if self.checks_run >= MAX_CHECKS:
+            return None  # 次数用完：由 `_checked` 照常拒，脚本不动
+        for src in self.hooks.sources.values():  # 只核「文件没变」，不读内容
+            same = self._read_raw("finish", call_id, src, 0, 0)
+            if isinstance(same, ToolResult):
+                return same
+        try:
+            reply = self.hooks.script_from_reading(reading)
+        except Exception as exc:  # noqa: BLE001 - 回调是调用方的；只报类型名
+            return _err(
+                "finish", call_id, "reading_failed", f"The reading failed ({type(exc).__name__})."
+            )
+        if not reply.ok:
+            return _err(
+                "finish",
+                call_id,
+                reply.code,
+                f"{reply.code}: Tavotto cannot read a table there. `reading` takes `sheet`, `region` (like 'A7:F40') "
+                "and `header_row` (sheet row number inside the region) of an .xlsx file. Look at the structure again "
+                f"with look_table, or write {SCRIPT_NAME} yourself. Nothing was changed.",
+            )
+        written = self.create_file({"content": reply.text}, call_id)
+        if written.is_error:
+            written.name = "finish"
+            return written
+        return None
 
     def finish(self, args: dict, call_id: str = "") -> ToolResult:
         summary = args.get("summary", "")
@@ -819,7 +972,19 @@ class PrepareSession(ConvertSession):
         plot = args.get("plot")
         if plot is not None and not isinstance(plot, dict):
             return _err("finish", call_id, "bad_arguments", "`plot` must be an object.")
+        reading = args.get("reading")
+        if reading is not None:
+            refused = self._write_from_reading(reading, call_id)
+            if refused is not None:
+                return refused
         result = self._checked("finish", call_id, True, summary)
+        if reading is not None and result.code != "check_budget":  # 次数用完时脚本没动
+            result.mutated = True
+            if not result.completed:
+                result.content += (
+                    f"\n{SCRIPT_NAME} now holds the script Tavotto wrote for this reading: call finish with another "
+                    "`reading`, or change the script."
+                )
         if result.completed and plot and self.hooks.suggest is not None:
             # 建议只是给之后出图用的默认值：收不收、合不合法都不改变这次任务已经通过的事实
             with contextlib.suppress(Exception):
@@ -843,6 +1008,17 @@ def _dialogue_text(resume: dict) -> str:
         opts = item.get("options")
         if isinstance(opts, list) and opts:
             line += " (choices you offered: " + " | ".join(str(o) for o in opts) + ")"
+        flds = item.get("fields")
+        if isinstance(flds, list) and flds:
+            line += (
+                " (form you offered: "
+                + "; ".join(
+                    f"{f.get('label')}: " + " | ".join(str(o) for o in f.get("options") or ())
+                    for f in flds
+                    if isinstance(f, dict)
+                )
+                + ")"
+            )
         lines.append(line)
     return "\n".join(lines) or "(nothing yet)"
 
@@ -869,7 +1045,8 @@ class DataPrepareToolset:
                 f"Script to create: {SCRIPT_NAME} (there is no script yet: nothing from earlier in this task was kept)\n"
                 "The limits of this task do not start again: the runs, checks and raw-data reading you used before "
                 "still count.\n"
-                f"Environment: {hooks.environment_note or 'standard library only'}\n\n"
+                f"Environment: {hooks.environment_note or 'standard library only'}\n"
+                f"{_reader_note(hooks)}\n"
                 f"The conversation in this task so far:\n{_dialogue_text(resume)}\n\n"
                 f"{_language_note(hooks)}"
                 f"The user now says:\n{envelope.instruction}"
@@ -885,7 +1062,8 @@ class DataPrepareToolset:
                 "whole file). Your earlier output table is not kept: run the script or check to see the new one.\n"
                 "The limits of this task do not start again: the runs, checks and raw-data reading you used before "
                 "still count.\n"
-                f"Environment: {hooks.environment_note or 'standard library only'}\n\n"
+                f"Environment: {hooks.environment_note or 'standard library only'}\n"
+                f"{_reader_note(hooks)}\n"
                 f"Earlier requests in this task (already answered by that script):\n{earlier or '(none)'}\n\n"
                 + (
                     f"After that script, the conversation went on:\n{_dialogue_text(resume)}\n\n"
@@ -897,7 +1075,8 @@ class DataPrepareToolset:
         return (
             f"Raw data files (read-only):\n{files}\n\n"
             f"Script to create: {SCRIPT_NAME}\n"
-            f"Environment: {hooks.environment_note or 'standard library only'}\n\n"
+            f"Environment: {hooks.environment_note or 'standard library only'}\n"
+            f"{_reader_note(hooks)}\n"
             f"{_language_note(hooks)}"
             f"Request from the user:\n{envelope.instruction}"
         )
@@ -1041,11 +1220,13 @@ class DataPrepareToolset:
                 "question in the language of the user's request. When the answer is one of a few choices, give "
                 f"them in `options` ({ASK_OPTIONS_MIN}-{ASK_OPTIONS_MAX} short answers, each at most "
                 f"{ASK_OPTION_MAX_CHARS} characters, in the user's language): the user picks one with a click and can "
-                "still type something else. Leave `options` out for an open question.",
+                "still type something else. Leave `options` out for an open question. "
+                + ASK_FIELDS_HELP,
                 _obj(
                     {
                         "question": {"type": "string"},
                         "options": {"type": "array", "items": {"type": "string"}},
+                        "fields": ASK_FIELDS_SCHEMA,
                     },
                     ["question"],
                 ),
@@ -1058,6 +1239,20 @@ class DataPrepareToolset:
                 _obj(
                     {
                         "summary": {"type": "string"},
+                        "reading": {
+                            "type": "object",
+                            "description": "Optional, .xlsx only. Use it instead of writing a script when one block already "
+                            "is the table: Tavotto writes prepare.py (replacing any existing one) so that it copies exactly "
+                            "that block, then runs the verification. `sheet` = sheet name, `region` = its range as shown in "
+                            "the blocks of look_table, `header_row` = sheet row number of the header row when it is not the "
+                            "first row of the region.",
+                            "properties": {
+                                "sheet": {"type": "string"},
+                                "region": {"type": "string"},
+                                "header_row": {"type": "integer", "minimum": 1},
+                            },
+                            "additionalProperties": False,
+                        },
                         "plot": {
                             "type": "object",
                             "description": "Optional. Which columns of YOUR OUTPUT TABLE to draw by default, using the "

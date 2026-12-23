@@ -18,7 +18,7 @@ import type { ExportRoute } from '@/lib/exportRoute'
 import type { FontCatalog } from '@/lib/fontCatalog'
 import type { Remedy } from '@/lib/fixRemedy'
 import type { FigureExecutionProof } from '@/lib/figureExecutionProof'
-import type { CanvasObject, ChartSourceRef, FigureDocument, FigureOrigin, FigureSnapshot, LayoutGroup, PanelChartState, PanelObject, PanelOverride, ProjectDocument, SourceFont, StyleTokens } from '@/types/document'
+import type { CanvasObject, ChartSourceRef, ColorKeyOwned, FigureDocument, FigureOrigin, FigureSnapshot, LayoutGroup, PanelChartState, PanelObject, PanelOverride, ProjectDocument, SourceFont, StyleTokens } from '@/types/document'
 import { SCHEMA_CURRENT } from '@/types/document'
 import { identityBytes, validateChartBinding, validateChartModel, type ChartAxes, type ChartLegendBinding } from '@/types/chartModel'
 import type { PublicationProfile } from '@/lib/profile'
@@ -1144,6 +1144,9 @@ export interface AgentCanvasDiff {
   layout_groups?: { before: LayoutGroup[] | null; after: LayoutGroup[] | null }
   /** 画布级样式变量也被 Agent 改了（`set_tokens`，ADR 0223 §五）：改前 / 改后（没有 = 缺省） */
   style_tokens?: { before: StyleTokens | null | undefined; after: StyleTokens | null | undefined }
+  /** 插件配色写色的登记（`colorKeys.owned` / 画布的 `paletteOwned`）改前改后 */
+  color_owned?: { before: ColorKeyOwned[]; after: ColorKeyOwned[] }
+  palette_owned?: { before: ColorKeyOwned[] | null; after: ColorKeyOwned[] | null }
 }
 
 export interface AgentAdditions {
@@ -2414,7 +2417,7 @@ export const deleteVersion = (docId: string, vid: string) =>
  * 409 + 磁盘现值，界面据此告诉用户「这条已经被改过」。**不传 = 放弃这条
  * 保证**，而放弃它的表现是「我改的东西不见了」且没有任何报错。
  */
-export type ProfileKind = 'style' | 'spec'
+export type ProfileKind = 'style' | 'spec' | 'brush'
 
 export interface ProfileRecord {
   id: string
@@ -3141,6 +3144,8 @@ export const CHART_PACKAGE_FORMAT = 'v4'
 
 export interface PackageResult {
   name: string
+  /** 包实际写入的文件夹（后端选定的导出文件夹）；旧后端没有这一项 */
+  dir?: string
   url: string
   assets: number
   missing: string[]
@@ -5979,12 +5984,21 @@ export interface ChangePlanAnswerField {
   initial: string
 }
 
+/** 回答里的第几个方案（`plan_id` = 那份回答的方案 id） */
+export interface ChangePlanOptionRef {
+  plan_id: string
+  index: number
+}
+
 /** 提问回答的结构块（ADR 0245）：一句结论 + 至多一块主体 + 下一步 + 出处；可点的东西都只带「替用户说的那句话」 */
 export interface ChangePlanAnswer {
   lead: string
   main?:
     | { kind: 'checks'; items: { label: string; value: string; status?: 'ok' | 'warn' | 'fail'; hint?: string; gid?: string }[] }
-    | { kind: 'options'; items: { title: string; detail: string; say: string; recommended?: boolean; gid?: string }[] }
+    /** `look`（第三期）：方案左侧的小示意（`answerSketches.tsx` 的 `AnswerLook`）；要么每个方案都有、要么都没有 */
+    /** `preview` / `changes`（方案缩略图，Desk c-9ae105af32）：后端按这张图画好的缩略图地址与这个方案的改动；要么每个方案都有缩略图、要么都没有。
+     *  `box` = 改到的元素在改完那张图里的框（分数坐标、原点左上，缩略图上圈出来），`aspect` = 图的宽高比 */
+    | { kind: 'options'; items: { title: string; detail: string; say: string; recommended?: boolean; gid?: string; look?: ChangePlanAnswerLook; preview?: string; changes?: unknown[]; box?: [number, number, number, number]; aspect?: number }[] }
     | { kind: 'palettes'; series: number; items: { id: string; name: string; colors: string[]; why: string; recommended?: boolean }[] }
     /** 第二期色带（ADR 0245，单独开关）：只给色图名，色标前端从 cmap 白名单离线表取 */
     | { kind: 'colormaps'; items: { id: string; family: 'sequential' | 'diverging'; why: string; recommended?: boolean }[] }
@@ -5992,10 +6006,52 @@ export interface ChangePlanAnswer {
     /** 第二期可调数值：建议值可在步进框里再调，旁边是真实大小的样字 / 线 */
     | { kind: 'tune'; items: ChangePlanAnswerTune[]; say: string }
     | { kind: 'text'; text: string }
+    /** 第三期（ADR 0245 第七节）：下面三种的数据都是后端 `answerfacts` 算的，模型只挑了种类 */
+    | ({ kind: 'vision' } & ChangePlanAnswerVision)
+    | ({ kind: 'fit'; target: 'single' | 'double' } & ChangePlanAnswerFit)
+    | ({ kind: 'journals' } & ChangePlanAnswerJournals)
+    | { kind: 'steps'; items: { text: string; done?: boolean }[] }
   next?: { label: string; say: string }[]
   note?: string
   /** 第二期示意图：概念题解释下面的预画示意（`answerSketches.tsx`） */
-  sketch?: 'sd-sem' | 'linear-log'
+  sketch?: 'sd-sem' | 'linear-log' | 'err-styles' | 'sig-styles'
+}
+
+export type ChangePlanAnswerLook =
+  | 'sig-bracket'
+  | 'sig-stars'
+  | 'sig-p'
+  | 'legend-inside'
+  | 'legend-inside-tl'
+  | 'legend-inside-tr'
+  | 'legend-inside-bl'
+  | 'legend-inside-br'
+  | 'legend-outside'
+  | 'legend-top'
+  | 'err-bar'
+  | 'err-band'
+  | 'err-points'
+
+/** 色觉对照：各系列在四种色觉下的色值；`pairs` = 几乎分不开的两两组合（下标指 `series`） */
+export interface ChangePlanAnswerVision {
+  series: { name: string; color: string }[]
+  rows: { mode: 'normal' | 'deutan' | 'protan' | 'gray'; colors: string[]; pairs: [number, number][] }[]
+}
+
+/** 印刷尺寸：图宽与规范栏宽；`font_pt` = 图里最小的字（各栏里是缩放后的） */
+export interface ChangePlanAnswerFit {
+  width_mm: number
+  columns: { id: 'single' | 'double'; mm: number; scale: number; font_pt?: number }[]
+  font_pt?: number
+  limit_pt?: number
+  journal?: string
+}
+
+/** 期刊对照：值取期刊规范库；`null` = 没规定 */
+export interface ChangePlanAnswerJournals {
+  journals: { id: string; label: string }[]
+  rows: { id: 'single_mm' | 'double_mm' | 'min_font_pt' | 'fonts' | 'min_dpi'; values: (number | string | null)[]; differs: boolean }[]
+  rev: number
 }
 
 export interface ChangePlanAnswerTune {
@@ -6097,6 +6153,8 @@ export interface CreateChangePlanBody {
   client_request_id?: string
   /** 助手来源（ADR 0245）：要提问回答的结构块；只有开关开着时桌面端才带，插件 / 其它调用方不带 */
   answer_blocks?: boolean
+  /** 点了带缩略图的方案（ADR 0245 方案缩略图）：改动取自这份回答的存档，不再问模型 */
+  from_option?: ChangePlanOptionRef
 }
 
 /** 助手来源方案请求里的出版标准（后端上限：名 ≤ 80、规则 ≤ 30 键、问题 ≤ 20 条 × ≤ 200 字） */
@@ -6443,7 +6501,7 @@ export async function getChangePlan(planId: string): Promise<ChangePlanView> {
 }
 
 /** 出方案的宿主（后端闭集；其它 / 缺省都当 `other`） */
-export type AgentHost = 'codex' | 'claude_code' | 'other'
+export type AgentHost = 'codex' | 'claude_code' | 'other' | 'builtin'
 
 /** 桌面发现的 Agent 建议（`GET /api/change-plans?agent=1` 的一行，最小字段） */
 export interface AgentPlanRef {
@@ -7689,6 +7747,12 @@ export interface AiHistoryEntry {
   prompt: string
   diff: string
   changed: boolean
+  /** 这一轮写过排版文件（脚本可以没动）；老后端没有 */
+  layout_written?: boolean
+  /** 脚本没动，但这一轮改了它的运行参数且没撤掉 */
+  run_settings_written?: boolean
+  /** 这一轮导出过的文件；老后端没有 */
+  exports?: AiExport[]
   status: string
   error: string | null
   started_ms: number
@@ -7763,6 +7827,8 @@ export interface AiRunRequest {
   gid?: string | null
   label?: string | null
   overrides?: unknown[]
+  /** 发起时那张图的对象 id；内置助手的建议卡出给它 */
+  panel?: string
   model?: string | null
   effort?: string | null
   scope?: string
@@ -7908,6 +7974,18 @@ export const acceptAiPending = (rid: string, file: string, pj: string | null) =>
  * 是「脚本确实改了，但核对没通过」。前端只翻译这里的值，不判断检查本身。
  * 老后端 / `ai.taf.enabled` 关着时整个字段都没有（`undefined`），界面照旧逻辑。
  */
+/** 改图助手一次整页导出的事实（后端给，不靠模型的回话） */
+export interface AiExport {
+  dir: string
+  files: string[]
+  /** 要了但没成功的格式 */
+  failed: string[]
+  /** 导出前检查的问题类数 */
+  errors: number
+  warnings: number
+  not_verifiable: number
+}
+
 export interface AiTaskSummary {
   task_type: string
   outcome: 'completed' | 'partial' | 'needs_input' | 'failed' | 'cancelled' | 'interrupted' | null
@@ -7923,6 +8001,12 @@ export interface AiTaskSummary {
    * 还没有 = read；`round` = 1 + 已自动修正的次数。只有进行中的转换会话有；老后端没有
    */
   stage?: { step: 'read' | 'write' | 'verify'; round: number } | null
+  /** 这一轮助手写过项目里的排版文件（脚本可以一行没动）；没有写过时没有这个键 */
+  layout_written?: boolean
+  /** 脚本没动，但这一轮改了它的运行参数且没撤掉 */
+  run_settings_written?: boolean
+  /** 这一轮导出过的文件；老后端没有 */
+  exports?: AiExport[]
   /** 收尾时：自动修正了几轮（0 = 一次就过了检查）；老后端没有 */
   corrections?: number
   /** 收尾时的跟进建议（后端闭集；老后端 / 没有可建议的时候没有这个字段）。只在改图任务成功时才可能有 */
@@ -12878,6 +12962,10 @@ export const fetchLicenseAccount = () => jsonFetch<LicenseAccount>('/api/license
  */
 export interface LicenseUsage {
   agent_used: number | null
+  /** 这是哪段时间的额度：`refill` = `at` 起补充（带 `front_days` = 前这么多天的已一次发放，之后按天补），`daily` = 已在每日补充，`until` = 不再补充、可用到 `at`。UTC 秒；老服务端没有 */
+  period?: { kind: 'refill'; at: number; front_days?: number } | { kind: 'until'; at: number } | { kind: 'daily' }
+  /** 今日上限已到时才有：恢复时刻，UTC 秒 */
+  day_reset_at?: number
 }
 export const fetchLicenseUsage = () => jsonFetch<LicenseUsage>('/api/license/usage')
 
@@ -12911,7 +12999,7 @@ export type AiPrepareStepCode = 'reading' | 'writing' | 'running' | 'checking'
 export type AiPrepareTranscriptItem =
   | { kind: 'user'; round: number; text: string; default: boolean }
   | { kind: 'step'; round: number; code: AiPrepareStepCode; ok: boolean; n: number }
-  | { kind: 'ai'; round: number; text: string; role: 'note' | 'question' | 'summary'; /** 选择题：2–4 个短语；没有 = 开放题 */ options?: string[] }
+  | { kind: 'ai'; round: number; text: string; role: 'note' | 'question' | 'summary'; /** 选择题：2–4 个短语；没有 = 开放题 */ options?: string[]; /** 一次问几件事：「先问清」表单（ADR 0245 第三期） */ fields?: ChangePlanAnswerField[] }
   /** `connection`：登录失败（`auth`）且知道是哪一个连接时，它的显示名 */
   | { kind: 'end'; round: number; ok: boolean; reason: string; connection?: string }
 export interface AiPrepareTranscript {
@@ -12948,7 +13036,7 @@ export interface AiDataChatAvailability {
 
 export type AiDataChatItem =
   | { kind: 'user'; text: string }
-  | { kind: 'ai'; text: string; options: string[] }
+  | { kind: 'ai'; text: string; options: string[]; /** 一次问几件事：「先问清」表单（ADR 0245 第三期） */ fields?: ChangePlanAnswerField[] }
   | { kind: 'handoff'; file: { path: string; sheet: string | null }; picks: Record<string, string | string[]> }
 
 export interface AiDataChatHandoff {

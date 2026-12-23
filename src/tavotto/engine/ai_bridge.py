@@ -53,6 +53,7 @@ from . import (
 )
 from .agent_runner import loop as agent_loop
 from .agent_runner.tools import TOOL_NAMES as _RUNNER_TOOLS
+from .agenttools import catalog as agenttools_catalog, ondemand as agenttools_ondemand
 from .ai_agents import spawn_env as _spawn_env  # noqa: F401 — run() 与旧调用方仍认这个名字
 from .runtime import (  # noqa: F401 — 重导出，历史调用方仍认这个名字
     CREATE_NEW_CONSOLE,
@@ -127,12 +128,48 @@ def spawn_started() -> bool:
     return bool(getattr(_SPAWN_MARK, "started", False))
 
 
+def _finish_on_demand(sess: dict) -> None:
+    """脚本改动落定之后、`ai.done` 之前：做按需取工具记下的事（建议卡）。"""
+    od_context = sess.get("od_context")
+    if od_context is not None and sess["status"] == "done":
+        od_context.finish(sess["finishing"])
+
+
+#: 任务结局上「脚本没动，但做了别的」的事实（实时事件与历史行同名；`exports` 带内容，其余是真假）
+_SIDE_EFFECTS = ("layout_written", "run_settings_written", "exports")
+
+
 def _finish_session(
     sess: dict, *, error: str | None = None, task_result: dict | None = None
 ) -> None:
     """**终态字段的唯一写入点**：`SESSION_TERMINAL_FIELDS` 里的那一组同时落到内存会话和历史库，再置 `final`。
     `get()` 优先返回内存会话、重启后的合并路径整体以历史库为准——两边分叉（比如异常分支只把 error 写进历史库）会让对账拿到
     `final: true` 但没有 error 的快照，恢复后的失败提示就是空白的。清单只有一份：这里按它写、`get()` 按它读。"""
+    od_context = sess.pop("od_context", None)
+    if od_context is not None:
+        try:
+            od_context.close()
+        except Exception:  # noqa: BLE001 —— 收临时 worker 失败不许拖住终态
+            LOG.exception("收掉按需取工具的上下文失败（session %s）", sess.get("id"))
+        # 运行设置动过（任务成败、取消都一样）：告诉画布重建。脚本没变，走脚本刷新会被 watcher 的签名去重吞掉
+        if od_context.run_settings_dirty and od_context.settings_changed is not None:
+            try:
+                od_context.settings_changed()
+            except Exception:  # noqa: BLE001 —— 通知失败不许拖住终态
+                LOG.warning(
+                    "运行设置改动后通知画布失败（session %s）", sess.get("id"), exc_info=True
+                )
+    # 只改了排版、脚本没动的任务不能说成「没有改动」：事实记在任务结局上（实时）与历史行上（重开 / 任务历史）
+    layout_written = od_context is not None and od_context.layout_writes > 0
+    if layout_written and isinstance(sess.get("task"), dict):
+        sess["task"] = {**sess["task"], "layout_written": True}
+    run_settings_written = od_context is not None and bool(od_context.run_writes)
+    if run_settings_written and isinstance(sess.get("task"), dict):
+        sess["task"] = {**sess["task"], "run_settings_written": True}
+    # 导出过文件同理：界面要说得出导出了什么、在哪里，不靠模型的回话
+    exports = list(od_context.exports) if od_context is not None else []
+    if exports and isinstance(sess.get("task"), dict):
+        sess["task"] = {**sess["task"], "exports": exports}
     if error is not None:
         sess["error"] = error
     for k in SESSION_TERMINAL_FIELDS:
@@ -147,6 +184,9 @@ def _finish_session(
             transcript=sess["transcript"] or [],
             refresh=sess["refresh"],
             task_result=task_result,
+            layout_written=layout_written,
+            run_settings_written=run_settings_written,
+            exports=exports,
         )
     )
     if (
@@ -169,6 +209,15 @@ exectrace.register_vocabulary(
     "agent", [a.id for a in ai_agents.AGENT_REGISTRY] + [ai_agents.BUILTIN_ID]
 )
 exectrace.register_vocabulary("tool", _RUNNER_TOOLS)
+# 按需取的工具名与组名也是静态注册表（目录里登记的）：追踪里只出现这些，不出现模型或用户给的字符串
+exectrace.register_vocabulary(
+    "tool", [s.wire_name for s in agenttools_catalog.CATALOG if s.on_demand]
+)
+exectrace.register_vocabulary("tool_group", sorted(agenttools_catalog.GROUPS))
+# 按需取的工具不在执行器的默认清单里，名字从目录取（`tool_requested` 事件的 `tool` 属性）
+exectrace.register_vocabulary(
+    "tool", sorted(s.name for s in agenttools_catalog.CATALOG if s.on_demand)
+)
 exectrace.register_vocabulary("refresh", ("pending", "ok", "failed", "skipped", "not_wired"))
 exectrace.register_vocabulary("cli_event", ai_agents.CLI_EVENT_TYPES)
 exectrace.register_vocabulary("cli_item", ai_agents.CLI_ITEM_TYPES)
@@ -252,6 +301,15 @@ def _note_spend(sess: dict, line: str, endpoint: dict | None) -> None:
             spend["unknown"] = True
     except Exception:  # noqa: BLE001 —— 观察失败不影响会话
         pass
+
+
+def _parse_tool_request(line: str) -> dict | None:
+    """runner stdout 的一行是不是 `tool_request`（严格 JSON 解析：模型文字里恰好含这几个字不算）。"""
+    try:
+        msg = json.loads(line)
+    except ValueError:
+        return None
+    return msg if isinstance(msg, dict) and msg.get("type") == "tool_request" else None
 
 
 def _trace_runner_event(trace, parent, line: str, model, endpoint) -> None:
@@ -2249,10 +2307,43 @@ def _run(
         if spend_cap is not None:
             cmd_kw["max_spend_micro"] = spend_cap
 
+        od_task = "convert_to_editable" if builtin_convert else "figure_edit"
+        #: 按需取工具（ADR 0248 §三）：每个 runner 进程一份状态（修正轮重起 runner = 重新开始，runner 那边也是新的）
+        od_context = agenttools_ondemand.Context(
+            project=str(figures_dir),
+            open_layout_host=(task_hooks or {}).get("layout_host"),
+            writable=not plan_only,
+            vision=not ai_attachments.known_text_only(model or (endpoint or {}).get("model")),
+            script=script,
+            project_id=str((context or {}).get("project_id") or ""),
+            figure=dict((context or {}).get("figure") or {}),
+            retire=(task_hooks or {}).get("retire"),
+            settings_changed=(task_hooks or {}).get("settings_changed"),
+        )
+        if attachment_count and convert is None:
+            # 参考图复刻只认这次任务里用户附的文件（放进哪里见 `_attach_attachments`）
+            folder = (
+                Path(cand.dir) / ai_attachments.ATTACHMENTS_DIRNAME
+                if cand is not None
+                else ai_attachments.session_dir(sid)
+            )
+            if folder.is_dir():
+                od_context.attachments = tuple(
+                    f for f in sorted(folder.iterdir()) if f.is_file() and not f.is_symlink()
+                )
+        od_state: dict = {"session": agenttools_ondemand.Session(od_task, context=od_context)}
+
         def stdin_for(text: str) -> str | None:
             if not builtin:
                 return None
-            return json.dumps({"prompt": text}) + "\n" if builtin_ipc else text
+            if not builtin_ipc:
+                return text
+            od_state["session"] = agenttools_ondemand.Session(od_task, context=od_context)
+            first: dict = {"prompt": text}
+            groups = agenttools_ondemand.blurbs_for(od_task, od_context)
+            if groups:  # 没有可取的组就不带这个字段：runner 不装 more_tools，默认工具说明不变
+                first["more_tools"] = groups
+            return json.dumps(first) + "\n"
 
         stdin_text = stdin_for(prompt)
         # 转换会话：目标文件由 Tavotto 经 MCP 工具代写（Codex，所有平台；`convertwrite.py`）。令牌只进子进程环境
@@ -2358,6 +2449,7 @@ def _run(
                 from . import ai_tasks
 
                 task_run = ai_tasks.begin_registered(sid, envelope)
+                od_context.cancelled = task_run.cancel_event.is_set
                 if builtin_ipc:
                     # 内置执行器的 `check` 在 spawn 之后、消费它的输出期间就会跑校验（早于编排器的 `_render` 挂取消标记）：
                     # 会话的取消标记要在 spawn 前就挂到候选上，取消才会中止校验的 worker 与依赖安装
@@ -2391,6 +2483,8 @@ def _run(
             "snapshot": str(snap),
             "project": str(Path(figures_dir).resolve()),
             "proc": proc,
+            #: 按需取工具的上下文（量子图的临时 worker / 目录在它里面；`_finish_session` 收掉）
+            "od_context": od_context,
             #: 观察到进程（连同进程组）确实退出之后才置位；之前 `script_busy` 一律算忙
             "exited": threading.Event(),
             "started": time.time(),
@@ -2468,6 +2562,29 @@ def _run(
         try:
             pipe = sess["proc"].stdin
             pipe.write(reply)
+            pipe.flush()
+        except (OSError, ValueError, AttributeError):
+            pass  # 子进程已经退出
+
+    def _answer_tool_request(msg: dict, run_span) -> None:
+        """内置执行器的 `tool_request`（ADR 0248 §四）：按目录与档位判断能不能给，写回一行 `tool_reply`。
+        对外 / 写用户环境档的动作要确认卡；确认卡随第 13 期的助手面板接上，今天 `confirm=None` = 一律不执行。"""
+        reply, facts = agenttools_ondemand.handle(od_state["session"], msg, confirm=None)
+        trace_attrs = {
+            k: v for k, v in (("tool", facts["tool"]), ("tool_group", facts["group"])) if v
+        }
+        try:
+            trace.event("tool_requested", span_id=run_span, attributes=trace_attrs)
+            trace.event(
+                "tool_returned",
+                span_id=run_span,
+                attributes={**trace_attrs, "exit_ok": bool(reply.get("ok"))},
+            )
+        except Exception:  # noqa: BLE001 —— 观察失败不影响会话
+            pass
+        try:
+            pipe = sess["proc"].stdin
+            pipe.write(json.dumps(reply, ensure_ascii=True) + "\n")
             pipe.flush()
         except (OSError, ValueError, AttributeError):
             pass  # 子进程已经退出
@@ -2568,6 +2685,11 @@ def _run(
                 if builtin_ipc and '"check_request"' in line:
                     _answer_check()
                     continue
+                if builtin_ipc and '"tool_request"' in line:
+                    request = _parse_tool_request(line)
+                    if request is not None:
+                        _answer_tool_request(request, run_span)
+                        continue
                 if agent == ai_agents.BUILTIN_ID:
                     _trace_runner_event(trace, run_span, line, model, endpoint)
                     _note_spend(sess, line, endpoint)
@@ -2758,6 +2880,8 @@ def _run(
                     and not sess.get("error")
                 ):
                     sess["error"] = sess["runner_error"]
+            # 从这里到终态之间 status 已经定了、界面还显示进行中：这段里点「停止」= 放弃收尾的事（建议卡），不改结局
+            sess["finishing"] = threading.Event()
             # 文件变了就接统一刷新——**不看 status**：CLI 超时 / 非零退出但文件
             # 已经改了，磁盘上的事实就是改了，watcher 迟早也会看到它。刷新在
             # `ai.done` 之前做完，前端收到那条事件时后端的注册表已经是新的。
@@ -2766,6 +2890,7 @@ def _run(
                 sess["refresh"] = cand.refresh or {"status": REFRESH_NOT_WIRED}
             else:
                 sess["refresh"] = refresh_outcome(on_changed, script, sess["changed"])
+            _finish_on_demand(sess)
             LOG.info(
                 "AI 会话结束: %s %s status=%s changed=%s refresh=%s exit=%s runner=%s runner_detail=%s "
                 "unmet=%s unmet_reasons=%s stderr_bytes=%s stderr_codes=%s "
@@ -2816,6 +2941,11 @@ def _run(
                     "script": script,
                     "refresh": sess["refresh"],
                     "rev": sess.get("rev"),
+                    **(
+                        {"task": dict(sess["task"])}
+                        if any((sess.get("task") or {}).get(k) for k in _SIDE_EFFECTS)
+                        else {}
+                    ),
                 },
             )
         finally:
@@ -3268,13 +3398,15 @@ def _restored_task(hist: dict | None) -> dict:
     """后端重启后的会话详情没有内存里的 `task`，但改名（`task.renamed`）是撤销这次修改时要反向改回身份的依据：从历史库存着的验证段
     重建。只在确有改名时给一个最小的 `task`（类型 + 结局 + `renamed`），其余情形与重启前后端一样不带 `task`。"""
     renamed = _renamed_of((hist or {}).get("verification"))
-    if not renamed:
+    side = {k: hist[k] for k in _SIDE_EFFECTS if (hist or {}).get(k)}
+    if not renamed and not side:
         return {}
     return {
         "task": {
             "task_type": hist.get("task_type"),
             "outcome": hist.get("outcome"),
-            "renamed": renamed,
+            **({"renamed": renamed} if renamed else {}),
+            **side,
         }
     }
 
@@ -3566,6 +3698,8 @@ SESSION_INTERNAL_KEYS: frozenset[str] = frozenset(
         "taf",
         "trace",
         "spend",
+        "od_context",
+        "finishing",
         "cli_runs",
         "cli_live",
     }
@@ -3816,6 +3950,9 @@ def changes(project: str, since: int) -> dict:
 def _cancel_local(sid: str) -> bool:
     """本进程内存里的会话：先问 TAF（`ai_tasks.cancel` 是「进入提交后不接受取消」的唯一权威），再终止进程组。"""
     sess = SESSIONS.get(sid)
+    if sess and not sess.get("final") and sess.get("finishing") is not None:
+        sess["finishing"].set()
+        return True
     if sess and sess["status"] == "running":
         if "taf" in sess:
             from . import ai_tasks
@@ -3960,6 +4097,8 @@ def interrupt_all() -> int:
     快照仍在磁盘上，revert 入口保持可用。"""
     n = 0
     for sess in SESSIONS.values():
+        if sess.get("finishing") is not None:
+            sess["finishing"].set()
         if sess["status"] == "running":
             if "taf" in sess:
                 from . import ai_tasks

@@ -1,5 +1,7 @@
 """C 类任务（改参数）的成败判据：**对条目批判**（不是对铺好的对象）。纯标准库，不碰高级版组件，所以单测在 CI 里就能跑。
 
+真模型与工具层接线自检的产出是排版对象：`hx_edit.judge` 把对象读成条目样子后喂同一套谓词，隐含判据在那边按对象重写（容许引线跟随）。
+
 主语：产出的条目批（`items`）与题目给的起点批（`start`）。条目按 `name` 对应。每条返回 `(通过, 一句说明)`，全部通过才算成功；另有两条每题隐含的：
 `others_unchanged`（没点名的条目，种类与参数与起点相同）与 `nothing_dropped`（起点里的条目都还在，除非题目允许删）。
 """
@@ -140,7 +142,30 @@ def p_text_equals(spec, start, got) -> Result:
     ], f"{spec['name']}.text = {g.get('text')!r}（要 {spec['text']!r}）"
 
 
+def p_size_equals(spec, start, got) -> Result:
+    """`spec = {name, size}`：该条目的 `size_mm` = 题目给的尺寸（绝对值，「壳厚改成 2 mm」这类）。"""
+    g = _by_name(got).get(spec["name"])
+    if g is None or "size_mm" not in g:
+        return False, f"找不到带尺寸的条目 {spec['name']}"
+    ok = all(_close(g["size_mm"][i], spec["size"][i]) for i in (0, 1))
+    return ok, f"{spec['name']}.size_mm = {g['size_mm']}（要 {spec['size']}）"
+
+
+def p_offset_shifted(spec, start, got) -> Result:
+    """`spec = {name, d}`：该条目 `at.offset_mm` 比起点多 `d`。只在条目批上量得出（对象级由题目的 `final` 量位置）。"""
+    s, g = _by_name(start).get(spec["name"]), _by_name(got).get(spec["name"])
+    if s is None or g is None:
+        return False, f"找不到条目 {spec['name']}"
+    a, b = (s.get("at") or {}).get("offset_mm"), (g.get("at") or {}).get("offset_mm")
+    if not a or not b:
+        return False, f"{spec['name']} 没有 at.offset_mm"
+    ok = all(_close(b[i], a[i] + spec["d"][i]) for i in (0, 1))
+    return ok, f"{spec['name']}.at.offset_mm = {b}（起点 {a}，要 +{spec['d']}）"
+
+
 PREDICATES: dict[str, Callable[..., Result]] = {
+    "size_equals": p_size_equals,
+    "offset_shifted": p_offset_shifted,
     "param_scaled": p_param_scaled,
     "param_equals": p_param_equals,
     "kind_changed": p_kind_changed,

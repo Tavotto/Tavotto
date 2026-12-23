@@ -1,15 +1,16 @@
 """评测集（ADR 0223 第 1 期）的入口。**不叫任何模型**：Aref / Mut 都是模拟与接线，记 `simulated: true`。
 
-    TAVOTTO_FONTS_DIR=<批准字体目录> EVAL_PRO_SRC=<高级版组件源码> EVAL_RESULTS=results/<日期-标签> \\
+    TAVOTTO_FONTS_DIR=<批准字体目录> EVAL_RESULTS=results/<日期-标签> \\
     python scripts/eval/harness/hx_run.py list
     python scripts/eval/harness/hx_run.py run Aref [--no-perturb] [--only 题号]   # 标准答案走一遍评分：核对门过、组成 F1 / 轮廓 IoU / SSIM 满分，并量参数扰动与配方占比
     python scripts/eval/harness/hx_run.py run Mut  [--only 参考图号]               # 评分自检：故意写坏的变形必须被判低分（拦不下 = 评分有洞）
     python scripts/eval/harness/hx_run.py run Loop [--only 参考图号]               # 画—看—改闭环的工具层接线自检（ADR 0223 第 2 期）：真 plan → apply → render + 额度，不叫模型
     python scripts/eval/harness/hx_run.py run Replicate [--only 参考图号]          # B 类参考图复刻的工具层接线自检（ADR 0223 第 4 期）：真 attach → outline → plan → apply → render（对照图）→ finish，模拟「模型」，不叫任何真模型
+    python scripts/eval/harness/hx_run.py run Edit [--only 题号]                  # C 类改参数的工具层接线自检：标准答案判成功、反例判失败且主类对得上，不叫模型
     python scripts/eval/harness/hx_run.py judge <文件.jsonl>                      # 给模型产出的批评分：每行 {"task": 题号, "items": [条目…]}（真模型接上以后用）
     python scripts/eval/harness/hx_run.py report
 
-C 类题的「产出」是修改后的**完整条目批**（第 2 期有了改参数的工具再换成补丁）。结果每次运行一行 JSONL，存 `EVAL_RESULTS`（缺省 `results/`）。
+C 类题在 `judge` 里吃修改后的**完整条目批**；接线自检（`run Edit`）与真模型（`hx_agent.py`）改排版对象、从最终对象判（`hx_edit`）。结果每次运行一行 JSONL，存 `EVAL_RESULTS`（缺省 `results/`）。
 """
 
 from __future__ import annotations
@@ -27,6 +28,7 @@ sys.path.insert(0, str(HERE))
 RESULTS = Path(os.environ.get("EVAL_RESULTS") or (HERE / "results"))
 
 import hx_common as C  # noqa: E402
+import hx_edit as E  # noqa: E402
 import hx_predicates as P  # noqa: E402
 import hx_score as S  # noqa: E402
 
@@ -50,6 +52,11 @@ def truth_items(corpus: dict, task: dict) -> list[dict]:
     if task["type"] == "C":
         return task["reference"]
     return _refs(corpus)[task["ref"]][task.get("truth", "items")]
+
+
+def _ref_of(corpus: dict, task: dict) -> dict:
+    """题目的参考图；自带起点的 C 题没有参考图，按原生风格算。"""
+    return _refs(corpus)[task["ref"]] if task.get("ref") else {"style": "native"}
 
 
 def _gate(canvas: dict, items: list[dict]) -> tuple[dict, list[dict]]:
@@ -91,7 +98,7 @@ def score(corpus: dict, task: dict, items: list[dict], *, perturb: bool = True) 
 
     canvas = corpus["canvas"]
     t0 = time.time()
-    ref = _refs(corpus)[task["ref"]]
+    ref = _ref_of(corpus, task)
     truth = truth_items(corpus, task)
     gate, objs = _gate(canvas, items)
     rec: dict = {
@@ -117,15 +124,13 @@ def score(corpus: dict, task: dict, items: list[dict], *, perturb: bool = True) 
     rec["audit"] = S.audit(objs, canvas["page"])
     rec["glyph_share"] = S.glyph_share(objs)  # 中性记录，不是加分项
     if perturb:
-        # 没有图元的批不去取图元清单：原生评测不依赖闭源组件（没装高级版也能跑）
-        cat = C.catalog() if any(it.get("kind") == "glyph" for it in items) else {}
         rec["perturbation"] = S.perturbation(
-            items, cat, lambda it: (lambda g: (g["ok"], g.get("why", "")))(_gate(canvas, it)[0])
+            items, {}, lambda it: (lambda g: (g["ok"], g.get("why", "")))(_gate(canvas, it)[0])
         )
     rec["recognisable"] = S.NOT_APPLICABLE_RECOG
     hard = rec["audit"]["hard_fail"]
     if task["type"] == "C":
-        got = P.evaluate(task, _refs(corpus)[task["ref"]]["items"], items)
+        got = P.evaluate(task, E.start_items(corpus, task), items)
         rec["predicates"] = got["checks"]
         rec["success"] = got["ok"] and not hard
     else:
@@ -520,6 +525,122 @@ def _best_version_drill(proj: Path, r: dict, ds) -> dict:
     return res
 
 
+# ------------------------------------------------------------------ C 类：改参数的工具层接线（标准答案与反例，不叫模型）
+
+
+def make_edit_project(corpus: dict, task: dict, dest: Path):
+    """C 题的临时项目：起点落进排版文件。回 `(画布, {条目名: 对象 id})`。"""
+    from tavotto.engine import atomicio
+
+    canvas, names = E.land(corpus, task)
+    (dest / "tavottofile").mkdir(parents=True, exist_ok=True)
+    atomicio.write_json(
+        dest / "tavottofile" / "排版.json",
+        {
+            "schema": 3,
+            "project": {"id": "p_hxedit01", "name": "t"},
+            "canvases": [{**canvas, "guides": []}],
+            "activeCanvasId": canvas["id"],
+            "createdAt": 0,
+            "updatedAt": 0,
+        },
+        indent=1,
+    )
+    return canvas, names
+
+
+def run_edit(corpus: dict, task: dict, ops: list) -> dict:
+    """一串操作经真工具层 `scene → edit_plan → edit_apply → render` 改起点排版，再从最终对象判。"""
+    import tempfile
+
+    from tavotto.engine import drawingsession as ds, layoutannotate as la
+
+    ds.reset()
+    with tempfile.TemporaryDirectory(prefix="tavotto-hx-edit-") as tmp:
+        proj = Path(tmp)
+        canvas, names = make_edit_project(corpus, task, proj)
+        os.environ["TAVOTTO_MCP_ROOTS"] = str(proj)
+        items = E.start_items(corpus, task)
+        real = E.resolve_ops(ops, canvas["objects"], names, items)
+        scene = _tool(proj, "tavotto_layout_scene")["structuredContent"]
+        plan = _tool(
+            proj, "tavotto_layout_edit_plan", ops=real, base_revision=scene["base_revision"]
+        )
+        psc = plan.get("structuredContent") or {}
+        rec: dict = {"plan_ok": "isError" not in plan and bool(psc.get("ok"))}
+        rec["apply_ok"] = rec["render_ok"] = False
+        if rec["plan_ok"]:
+            done = _tool(
+                proj,
+                "tavotto_layout_edit_apply",
+                ops=real,
+                base_revision=scene["base_revision"],
+                echo_digest=psc["echo_digest"],
+            )
+            rec["apply_ok"] = bool((done.get("structuredContent") or {}).get("written"))
+            rend = _tool(proj, "tavotto_layout_render")
+            rec["render_ok"] = "isError" not in rend
+        else:
+            rec["why"] = [e.get("code") for e in psc.get("errors") or []] or str(psc)[:300]
+        final = la.open_layout(proj, "排版").doc["canvases"][0]["objects"]
+    ds.reset()
+    got = E.judge(task, canvas, names, items, final)
+    hard = _new_hard_fails(canvas, final)
+    rec.update(checks=got["checks"], hard_fail=hard, success=got["ok"] and not hard)
+    codes = {e.get("code") for e in psc.get("errors") or []} if not rec["plan_ok"] else set()
+    rec["failure"] = E.classify(
+        got["checks"], hard_fail=hard, wrote=final != canvas["objects"], error_codes=codes
+    )
+    return rec
+
+
+def _new_hard_fails(canvas: dict, final: list[dict]) -> list[str]:
+    """改出来的硬失败（起点本来就有的不算在这次头上）。"""
+    was = set(S.audit(canvas["objects"], canvas["page"])["hard_fail"])
+    return [x for x in S.audit(final, canvas["page"])["hard_fail"] if x not in was]
+
+
+def cmd_edit(a) -> int:
+    """C 类接线自检（**不叫任何模型**）：每题的标准答案补丁必须判成功；每个反例必须判失败、主类对得上。记 `simulated: true`。"""
+    sys.path.insert(0, str(HERE.parents[2] / "codex-plugin" / "mcp"))
+    c = load_corpus()
+    recs = []
+    for t in c["tasks"]:
+        if t["type"] != "C" or (a.only and t["id"] != a.only):
+            continue
+        cases = [
+            {"name": "标准答案", "category": None, "ops": t["solution"]},
+            *t["counterexamples"],
+        ]
+        for case in cases:
+            t0 = time.time()
+            r = run_edit(c, t, case["ops"])
+            got = (r["failure"] or {}).get("category")
+            # 反例「核对门没过」= 引擎拒收、一个字没写；其余反例必须真写进去了才算数
+            ran = r["plan_ok"] and r["apply_ok"] and r["render_ok"]
+            if case["category"] == E.GATE:
+                ran = not r["plan_ok"]
+            ok = ran and r["success"] == (case["category"] is None) and got == case["category"]
+            recs.append(
+                {
+                    "task": t["id"],
+                    "case": case["name"],
+                    "expect": case["category"],
+                    "ok": ok,
+                    "simulated": True,
+                    **r,
+                    "wall_s": round(time.time() - t0, 2),
+                }
+            )
+            bad = [f"{x['t']}: {x['detail']}" for x in r["checks"] if not x["ok"]]
+            print(
+                f"{t['id']:28s} {case['name']:16s} ok={ok} success={r['success']} 主类={got}"
+                + ("" if ok else f" plan={r['plan_ok']} {r.get('why')} {bad} {r['hard_fail']}")
+            )
+    print(f"{sum(x['ok'] for x in recs)}/{len(recs)} ->", _write("Edit", recs))
+    return 0 if recs and all(x["ok"] for x in recs) else 1
+
+
 # ------------------------------------------------------------------ B 类：参考图复刻的工具层接线（模拟，不叫模型）
 
 
@@ -623,9 +744,6 @@ def _replicate_one(proj: Path, corpus: dict, task: dict, ds) -> dict:
         len(fsc.get("not_replicated") or []) == len(outline["parts"])
         and "只能近似" in fsc.get("honesty_note", "")
     )
-    rec["edition_free_wording"] = "免费版" in (fsc.get("edition") or {}).get("scope", "") or bool(
-        (fsc.get("edition") or {}).get("licensed")
-    )
     # 评分：同一份条目批过原有评分（核对门 / 硬失败 / 易编辑…），证明复刻流程没有绕开任何核对
     sc = score(corpus, task, items, perturb=False)
     rec["gate_ok"] = bool(sc["gate"]["ok"])
@@ -681,7 +799,6 @@ def cmd_replicate(a) -> int:
                 "render_has_outline",
                 "finish_ok",
                 "honest_when_foreign",
-                "edition_free_wording",
                 "gate_ok",
                 "success",
             )
@@ -693,18 +810,32 @@ def cmd_replicate(a) -> int:
     return 0 if recs and all(x["ok"] for x in recs) else 1
 
 
+def _succeeded(r: dict) -> bool:
+    """一行算不算成功。真模型行：`success`；旧结果没有这个键的，看 `status == OK`。失败一律计入分母。"""
+    if "success" in r:
+        return bool(r["success"])
+    if "case" in r or "mutant" in r:
+        return r.get("status") == "caught"
+    return r.get("status") == "OK"
+
+
 def cmd_report(_a) -> int:
+    from collections import Counter
+
     for p in sorted(RESULTS.glob("*.jsonl")):
         rows = [json.loads(x) for x in p.read_text(encoding="utf-8").splitlines() if x.strip()]
-        key = "success" if rows and "success" in rows[0] else "status"
-        ok = (
-            (lambda r: r.get("success"))
-            if key == "success"
-            else (lambda r: r.get("status") == "caught")
-        )
+        ok = (lambda r: r.get("ok")) if rows and "case" in rows[0] else _succeeded
         print(
             f"{p.name:30s} {sum(bool(ok(r)) for r in rows)}/{len(rows)}  simulated={all(r.get('simulated') for r in rows)}"
         )
+        if p.stem == "Agent":
+            cats = Counter(r["failure"]["category"] for r in rows if r.get("failure"))
+            unfiled = sum(not _succeeded(r) and not r.get("failure") for r in rows)
+            said = [f"{E.LABELS[k]} {cats[k]}" for k in E.PRIORITY if cats[k]]
+            if unfiled:
+                said.append(f"未归类 {unfiled}")
+            if said:
+                print("    失败归因：" + "，".join(said))
     return 0
 
 
@@ -713,7 +844,7 @@ def main() -> int:
     sub = ap.add_subparsers(dest="cmd", required=True)
     sub.add_parser("list")
     r = sub.add_parser("run")
-    r.add_argument("mode", choices=["Aref", "Mut", "Loop", "Replicate"])
+    r.add_argument("mode", choices=["Aref", "Mut", "Loop", "Replicate", "Edit"])
     r.add_argument("--only")
     r.add_argument("--no-perturb", action="store_true")
     j = sub.add_parser("judge")
@@ -724,9 +855,8 @@ def main() -> int:
     if a.cmd == "list":
         return cmd_list(a)
     if a.cmd == "run":
-        return {"Aref": cmd_aref, "Mut": cmd_mut, "Loop": cmd_loop, "Replicate": cmd_replicate}[
-            a.mode
-        ](a)
+        modes = {"Aref": cmd_aref, "Mut": cmd_mut, "Loop": cmd_loop, "Replicate": cmd_replicate}
+        return {**modes, "Edit": cmd_edit}[a.mode](a)
     if a.cmd == "judge":
         return cmd_judge(a)
     return cmd_report(a)

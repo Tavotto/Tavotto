@@ -1,10 +1,10 @@
 import { useState } from 'react'
-import { ChevronDown, ChevronUp, CircleAlert, Sparkles, X } from '@/components/ui/icons'
+import { ChevronDown, ChevronUp, CircleAlert, Sparkles } from '@/components/ui/icons'
 import { ICON_SIZE, IconSlot } from '@/components/ui/Icon'
 import { t as translate } from '@/i18n'
 import type { AiFixEntry } from '@/store/aiFixStore'
 import type { AiFixFlowUi } from './AiFixFlow'
-import { Button } from './ui/Button'
+import { CardClose } from './ui/CardClose'
 
 /**
  * R 环境类的失败（ADR 0221 修订 §十二-1）：缺包 / 包库打不开 / Rscript 起不来 / 装包失败——这些给「让 AI 修复」，
@@ -39,11 +39,7 @@ export function RFixBody({ fix, ui, onClose }: { fix: AiFixEntry; ui: AiFixFlowU
             : <Sparkles size={ICON_SIZE.sm} className="shrink-0 text-accent" />}
         </IconSlot>
         <p className="min-w-0 flex-1 break-words text-sm font-medium text-ink" aria-live="polite">{ui.title}</p>
-        {onClose && (
-          <Button variant="ghost" size="icon-sm" className="-mr-1.5 -mt-1" aria-label={translate('actions.close')} onClick={onClose}>
-            <X size={ICON_SIZE.sm} />
-          </Button>
-        )}
+        {onClose && <CardClose onClick={onClose} />}
       </header>
       {ui.slot && <div className="mt-2 pl-[26px]">{ui.slot}</div>}
       {ui.details && open && <div className="mt-2 flex flex-col gap-1.5 border-t border-border pt-2 pl-[26px] text-xs text-ink-2">{ui.details}</div>}
@@ -66,6 +62,7 @@ export function RFixBody({ fix, ui, onClose }: { fix: AiFixEntry; ui: AiFixFlowU
           {ui.primary}
         </div>
       )}
+      {ui.note && <div className="mt-2 pl-[26px]">{ui.note}</div>}
     </div>
   )
 }
