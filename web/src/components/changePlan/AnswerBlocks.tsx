@@ -67,7 +67,7 @@ function OptionRow({ title, detail, recommended, colors, gradient, onPick, point
         <FigureThumb src={thumb.src} alt="" aspect={thumb.aspect ?? 4 / 3} className="rounded-md p-1">
           {thumb.box && (
             <span
-              className="absolute rounded-[2px] ring-1 ring-accent"
+              className="absolute rounded-xs ring-1 ring-accent"
               style={{ left: `${thumb.box[0] * 100}%`, top: `${thumb.box[1] * 100}%`, width: `${thumb.box[2] * 100}%`, height: `${thumb.box[3] * 100}%` }}
               aria-hidden
               data-answer-thumb-box
