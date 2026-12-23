@@ -1257,6 +1257,7 @@
       "confirm": "Confirm",
       "usePalette": "Switch the colors to {{name}} ({{colors}})",
       "useColormap": "Switch the colorbar colormap to {{name}}",
+      "tuneStop": "Stop preview",
       "tuneSample": "Aa",
       "tuneDown": "Decrease",
       "tuneUp": "Increase",

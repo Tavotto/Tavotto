@@ -668,6 +668,7 @@
     "widthPrefix": "L "
   },
   "panelBadge": {
+    "tunePreview": "Anteprima, non applicata",
     "approxPreview": "Anteprima approssimativa",
     "approxPreviewHint": "Per ora viene mostrato l’originale su disco: le modifiche alla figura non sono ancora visibili.",
     "error": "Rendering non riuscito",

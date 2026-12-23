@@ -10,6 +10,7 @@ from functools import partial
 
 from . import (
     chartbars,
+    chartbubbles,
     chartmodel,
     chartstacks,
     opju,
@@ -23,6 +24,8 @@ from . import (
     originmatrix,
     originpie,
     originscaleaxis,
+    originspatial,
+    originspatialtitles,
     origintext,
 )
 from .manifest_fields import AXIS_FRAME_SIDES
@@ -387,6 +390,8 @@ def _encode(encoding, value, original):
     if encoding == "tick_white_out" and type(value) is bool:
         bit = originaxisstyle.TICK_WHITE_OUT
         return bytes([original[0] | bit if value else original[0] & ~bit])
+    if encoding == "bar_shape" and value in chartmodel.VOLUME_SHAPES:
+        return bytes([chartmodel.VOLUME_SHAPES.index(value)])
     if encoding in ("tick_weight", "tick_style"):
         bit, enabled = originaxisstyle.TICK_FACE[encoding.removeprefix("tick_")]
         if value not in ("normal", enabled):
@@ -415,7 +420,10 @@ def _encode(encoding, value, original):
         return bytes([originmarks.with_direction(original[0], value)])
     if encoding == "frame_visible" and type(value) is bool:
         return bytes([original[0] | 8 if value else original[0] & ~8])
-    if encoding in ("grid_visible_bit", "mirror_axis", "plot_visible") and type(value) is bool:
+    if (
+        encoding in ("grid_visible_bit", "mirror_axis", "column_tops_visible", "plot_visible")
+        and type(value) is bool
+    ):
         return bytes([original[0] | 64 if value else original[0] & ~64])
     if encoding == "hatchcolor":
         return opju.AUTO_COLOR if value == "edge" else _encode("color", value, original)
@@ -435,6 +443,8 @@ def _encode(encoding, value, original):
         and int(value) == value
     ):
         return struct.pack("<H", int(value))
+    if encoding == "label_backing" and type(value) is bool:
+        return bytes([original[0] | 32 if value else original[0] & ~32])
     if encoding == "label_weight" and value in ("normal", "bold"):
         return bytes([original[0] | 8 if value == "bold" else original[0] & ~8])
     if encoding == "label_visible" and type(value) is bool:
@@ -577,7 +587,7 @@ def subdivision_preview(fields, baseline, requested, major_intervals=None):
     for (gid, prop), (_, _, encoding) in fields.items():
         if (
             prop != "minor_step"
-            or encoding not in ("subdivisions", "opposite_subdivisions")
+            or encoding not in ("depth_interval", "subdivisions", "opposite_subdivisions")
             or not edits.get((gid, "minor_visible"))
             or not _explicit_minor_step(edits, gid, encoding)
             or edits.get((gid, "major_mode")) != "step"
@@ -1466,7 +1476,14 @@ def _record_changes(
     cluster_widths = {}
     shared_values = {}
     palette_values = {}
+    component_edits = {}
     object_styles = {}
+    depth_intervals = {}
+    camera_edits = {}
+    ordinate_edits = {}
+    camera_titles = {}
+    camera_grids = {}
+    camera_ticks = {}
     scale_intervals = {}
     scale_pens = {}
     scale_labels = {}
@@ -1557,6 +1574,17 @@ def _record_changes(
                         continue
                     if (
                         field
+                        and field[2] == "spatial_tick"
+                        and key[1] in originspatialtitles.LINKED_PENS
+                    ):
+                        # The colour shown in the inspector cannot tell us whether
+                        # this mark follows its axis. Only a missing override on
+                        # a visible, previously detached pen restores the link.
+                        if key in canonical and key not in edits:
+                            values[key] = None
+                        continue
+                    if (
+                        field
                         and (
                             (key[0] == "axes_0" and key[1].startswith("spine_"))
                             or (
@@ -1596,7 +1624,24 @@ def _record_changes(
                                 "legend_family",
                                 "legend_heading",
                             )
+                            or (
+                                field[2] == "spatial_tick"
+                                and key[1]
+                                in (
+                                    "length",
+                                    "minor_length",
+                                    "axline_color",
+                                    "axline_width",
+                                    "weight",
+                                    "rotation",
+                                    "format",
+                                )
+                            )
                             or (field[2] == "paired_tick" and key[1] in originaxisstyle.TICK_FACE)
+                            or (
+                                field[2] == "spatial_title"
+                                and key[1] in ("color", "style", "weight")
+                            )
                         )
                         and "value" in f
                     ):
@@ -1614,6 +1659,8 @@ def _record_changes(
                             key[1] == "fontsize"
                             and field[2] == "text_format"
                             and field[1] is not None
+                        ) or (
+                            field[2] == "spatial_tick" and key[1] in originspatialtitles.PEN_WIDTHS
                         )
                         if (
                             precise
@@ -1681,6 +1728,13 @@ def _record_changes(
             ):
                 requested.pop(group)
                 canonical.pop(group, None)
+        # An older panel can lack subdivision arms or an entire row of
+        # projected labels. Keep unmeasurable pens native. Visible rows
+        # already have the actual values from the inspector above.
+        for key in canonical.keys() - requested.keys():
+            field = fields.get(key)
+            if field and field[2] == "spatial_tick" and key[1] != "fontsize":
+                requested[key] = canonical[key]
         # A split edge may inherit its native spine pen. Compare the actual
         # destination with the displayed value, including for an archived panel.
         for key, (span, control, encoding) in fields.items():
@@ -1777,14 +1831,27 @@ def _record_changes(
         # side pens. Encode their actual inspector values in the new native copy.
         for prop, value in (source_spine_styles or {}).items():
             canonical["axes_0", prop] = value.lower() if isinstance(value, str) else value
+    # Older panels predate explicit depth locator patches. Their regular
+    # intervals are still present in the verified source projection.
     for key in canonical.keys() - requested.keys():
         field = fields.get(key)
         if field and field[2] == "bar_point":
             # Removing a row override restores the series ink or unhides the row.
             requested[key] = True if key[1] == "visible" else None
+        elif field and field[2] == "depth_interval":
+            requested[key] = canonical[key]
         elif field and field[2] == "scale_tick_labels":
             # Removing an imported Hide restores the scaffold's labelled side.
             requested[key] = True
+    # A projected panel saved before independent depth typography used
+    # the ordinate's effective font for each missing Z attribute.
+    for gid, prop in canonical.keys() - requested.keys():
+        if prop not in ("fontsize", "fontfamily") or not gid.endswith(".zticks"):
+            continue
+        field = fields.get((gid, "fontsize"))
+        source = gid.removesuffix(".zticks") + ".yticks", prop
+        if field and field[2] == "spatial_tick" and source in requested:
+            requested[gid, prop] = requested[source]
     if canonical.keys() - requested.keys():
         raise OriginFormatError("Restoring an imported layout default needs a native mapping")
     # A major interval edit also owns the integer count between two majors in Origin.
@@ -2020,6 +2087,7 @@ def _record_changes(
         _replace_sparse(packet, opju.PLOT_Y_OFFSET, struct.pack("<d", level), allow_resize=True)
     drawings = {owner: {} for _, owner, encoding in fields.values() if encoding == "drawing_style"}
     palette_changes = {}
+    network_widths = {}
     indexed_headers = {}
     text_changes = {}
     text_formats = {}
@@ -2084,6 +2152,40 @@ def _record_changes(
         if encoding == "viewport":
             packet = edit_record((start, end))
             viewport = _write_viewport(packet, offset, value, resize=(start, end) in native_frames)
+            continue
+        if encoding == "spatial_grid":
+            camera_grids.setdefault((start, end), {})[offset] = value
+            continue
+        if encoding == "depth_interval":
+            if requested.get((gid, "major_mode")) != "step" or (
+                requested.get((gid, "minor_visible"))
+                and requested.get((gid, "minor_mode")) != "step"
+            ):
+                raise OriginFormatError("Native depth ticks require explicit intervals")
+            # Even a major-only edit can change the integer subdivision count.
+            depth_intervals.setdefault((start, end), {})[offset] = gid
+            continue
+        if encoding == "spatial_tick":
+            camera_ticks.setdefault((start, end), {}).setdefault(offset, {})[prop] = value
+            continue
+        if encoding == "spatial_title":
+            edits = camera_titles.setdefault((start, end), {}).setdefault(offset, {})
+            if prop == "pos_frac":
+                position = (title_offsets or {}).get(((start, end), offset))
+                if position is None:
+                    raise OriginFormatError("The projected native axis cannot place a title here")
+                edits.update(normal_offset=100 * position[0], along_offset=100 * position[1])
+            else:
+                edits[prop] = value
+            continue
+        if encoding in ("component_step", "component_minor"):
+            component_edits.setdefault((start, end), {})[offset] = (encoding, value)
+            continue
+        if encoding == "spatial_ordinate":
+            ordinate_edits.setdefault((start, end), {})[prop] = value
+            continue
+        if encoding == "camera_angle":
+            camera_edits.setdefault((start, end), {})[prop] = value
             continue
         if encoding == "drop_inks":
             # On automatic pens a line-colour edit also changes the originating symbol.
@@ -2416,6 +2518,10 @@ def _record_changes(
         if encoding in (
             "cluster_width",
             "relative_column_width",
+            "spatial_column_width",
+            "plane_footprint_width",
+            "volume_width",
+            "matrix_bar_width",
             "category_width",
             "interval_thickness",
         ):
@@ -2430,6 +2536,48 @@ def _record_changes(
                 if type(value) not in (float, int) or not 0 < value <= interval / count:
                     raise OriginFormatError("Stacked column width exceeds the native X interval")
                 fraction = value / interval * count
+            elif encoding == "plane_footprint_width":
+                x, xlim, zlim, lengths = offset
+                if x is not None and (not columns or x not in columns):
+                    raise OriginFormatError("Missing bound spatial column coordinates")
+                steps = (
+                    chartbars.indexed_plane_spacings(chartmodel.point_positions(columns[x]), 1)
+                    if x
+                    else (1, 1)
+                )
+                interval = chartbars.footprint_pitch(
+                    steps, requested.get(("axes_0", "xlim"), xlim), zlim, lengths
+                )
+                if type(value) not in (int, float) or not 0 <= value <= interval:
+                    raise OriginFormatError("Spatial column width exceeds its footprint")
+                point, fraction = opju.COLUMN_HALF_WIDTH, value / interval if value else 0
+            elif encoding == "matrix_bar_width":
+                if type(value) not in (int, float) or not 0 < value <= offset:
+                    raise OriginFormatError("Matrix column width exceeds the cell pitch")
+                point, fraction = opju.COLUMN_HALF_WIDTH, value / offset
+            elif encoding == "volume_width":
+                x, y, xlim, ylim, lengths, count = offset
+                if isinstance(count, tuple):
+                    count = len(
+                        {(column_metadata or {}).get(z, {}).get("comment", "") for z in count}
+                    )
+                if not columns or x not in columns or y not in columns:
+                    raise OriginFormatError("Missing bound spatial bar coordinates")
+                steps = chartbars.xy_spacings(
+                    chartmodel.point_positions(columns[x]), chartmodel.point_positions(columns[y])
+                )
+                interval = (
+                    chartbars.footprint_pitch(
+                        steps,
+                        requested.get(("axes_0", "xlim"), xlim),
+                        requested.get(("axes_0", "ylim"), ylim),
+                        lengths,
+                    )
+                    / count
+                )
+                if type(value) not in (int, float) or not 0 < value <= interval:
+                    raise OriginFormatError("Spatial interval width exceeds its footprint")
+                point, fraction = opju.COLUMN_HALF_WIDTH, value / interval
             elif encoding == "interval_thickness":
                 if type(value) not in (float, int) or value < 0:
                     raise OriginFormatError("Invalid interval thickness")
@@ -2438,15 +2586,35 @@ def _record_changes(
                 if type(value) not in (float, int) or value < 0:
                     raise OriginFormatError("Invalid categorical column width")
                 point, fraction = offset, value
+            elif encoding == "spatial_column_width" and offset is None:
+                if type(value) not in (float, int) or value < 0:
+                    raise OriginFormatError("Invalid row-indexed column width")
+                point, fraction = opju.COLUMN_HALF_WIDTH, value
             else:
                 if columns is None or offset not in columns:
                     raise OriginFormatError("Missing bound X coordinates for native column width")
-                interval = chartbars.mean_x_interval(columns[offset])
+                interval = (
+                    chartbars.minimum_row_step(columns[offset])
+                    if encoding == "spatial_column_width"
+                    else chartbars.mean_x_interval(columns[offset])
+                )
                 if type(value) not in (float, int) or value < 0 or (value and not interval):
                     raise OriginFormatError("A positive native column width requires an X interval")
                 point = opju.COLUMN_HALF_WIDTH
                 fraction = value / interval if value else 0
-            ticks = fraction * opju.COLUMN_SPAN_STEPS
+            if encoding == "spatial_column_width" and fraction > 1:
+                raise OriginFormatError("Spatial column width exceeds the native X interval")
+            ticks = fraction * (
+                opju.SPATIAL_BAR_SPAN_STEPS
+                if encoding
+                in (
+                    "spatial_column_width",
+                    "plane_footprint_width",
+                    "volume_width",
+                    "matrix_bar_width",
+                )
+                else opju.COLUMN_SPAN_STEPS
+            )
             if (
                 not math.isfinite(ticks)
                 or not 0 <= round(ticks) <= 65535
@@ -2545,8 +2713,31 @@ def _record_changes(
             encoding = "text"
         if encoding == "subdivisions":
             continue
+        if encoding == "network_linewidth":
+            if type(value) not in (int, float) or not 0 < value <= 100:
+                raise OriginFormatError("Unsupported native network width")
+            network_widths[start, end] = offset, value
+            continue
         if encoding == "arrow_width":
             encoding = "points"
+        if encoding == "symbol_area":
+            offset, step = offset
+            if type(value) not in (float, int) or not math.isfinite(value) or value <= 0:
+                raise OriginFormatError("Invalid density marker area")
+            value, encoding = chartbubbles.diameter_steps(value, step) / 500, "points"
+        if encoding == "bubble_area":
+            column, symbol_width, *edge = offset
+            if type(value) not in (float, int) or columns is None:
+                raise OriginFormatError("Missing worksheet for symbol sizing")
+            factor = (
+                chartbubbles.diameter_factor(columns[column], value, symbol_width, *edge)
+                / symbol_width
+            )
+            if (start, end) not in native_frames:
+                raise OriginFormatError("Bubble diameter cannot be stored in this plot")
+            packet = edit_record((start, end))
+            _replace_sparse(packet, 86, struct.pack("<f", factor), allow_resize=True)
+            continue
         if encoding == "gradient_start":
             size, begin = varint(raw, start)
             packet = raw[begin:end]
@@ -2792,6 +2983,7 @@ def _record_changes(
                     "subdivisions_visible",
                     "frame_visible",
                     "mirror_axis",
+                    "column_tops_visible",
                     "plot_visible",
                     "object_visible",
                     "tick_labels",
@@ -2801,6 +2993,7 @@ def _record_changes(
                     "log_minor_visible",
                     "label_visible",
                     "label_weight",
+                    "label_backing",
                     "floating_connections_visible",
                 )
                 else None
@@ -3048,9 +3241,50 @@ def _record_changes(
         | scale_pens.keys()
         | scale_labels.keys()
         | scale_titles.keys()
+        | depth_intervals.keys()
+        | camera_edits.keys()
+        | camera_titles.keys()
+        | camera_grids.keys()
+        | camera_ticks.keys()
+        | component_edits.keys()
+        | ordinate_edits.keys()
     ):
         edits_by_offset = object_styles.get((start, end), {})
-        obj = bytearray(opju.lz4_object(raw, start, end, limit=8192))
+        view = camera_edits.get((start, end))
+        titles = camera_titles.get((start, end))
+        ordinate = ordinate_edits.get((start, end))
+        grid = camera_grids.get((start, end))
+        ticks = camera_ticks.get((start, end), {})
+        depth_gids = depth_intervals.get((start, end), {})
+        limit = (
+            originspatial.CAMERA_LIMIT
+            if view or titles or ordinate or grid or ticks or depth_gids
+            else 8192
+        )
+        obj = bytearray(opju.lz4_object(raw, start, end, limit=limit))
+        for offset, (encoding, value) in component_edits.get((start, end), {}).items():
+            mode = "step" if encoding == "component_step" else "subdivisions_visible"
+            data = _encode(mode, value, obj[offset : offset + 1])
+            obj[offset : offset + len(data)] = data
+        if view:
+            originspatial.write_view(obj, view)
+        # Only the fixed camera prefix precedes these source-relative frames.
+        # Grid, scale and title writers re-read their offsets from the resized object.
+        for slot in sorted(ticks, key=lambda s: s.frame, reverse=True):
+            slot.write(obj, ticks[slot])
+        if grid:
+            originspatialtitles.write_grid(obj, grid)
+        if ordinate:
+            originspatialtitles.write_ordinate(obj, ordinate)
+        for dim, depth_gid in depth_gids.items():
+            originspatial.write_depth_interval(
+                obj,
+                dim,
+                requested[depth_gid, "major_step"],
+                _subdivisions(requested, depth_gid, major_intervals)[0],
+            )
+        if titles:
+            originspatialtitles.write(obj, titles)
         for offset, (prop, value) in edits_by_offset.items():
             if prop == "visible" and type(value) is bool:
                 encoded = bytes([obj[offset] | 4 if value else obj[offset] & ~4])
@@ -3102,6 +3336,11 @@ def _record_changes(
         changes[start, end] = opju.encode_lz4_object(obj)
     for drawing, style in drawings.items():
         drawing.write(raw, changes, columns, style, _encode, replace_header_fields)
+    # Width is in the fixed prefix of the same settings frame as the swatches.
+    for span, (offset, width) in network_widths.items():
+        packet = _framed_packet(raw, changes, span, "Incomplete network settings frame")
+        _replace_sparse(packet, offset, struct.pack("<f", width), allow_resize=True, prefix_size=0)
+        changes[span] = _varbytes(len(packet)) + packet
     if style_updates or mean_edits or stroke_edits:
         span, packet = cartesian.write(
             raw, style_updates, _varbytes, mean_edits=mean_edits, stroke_edits=stroke_edits

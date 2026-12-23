@@ -646,6 +646,7 @@
     "widthPrefix": "宽 "
   },
   "panelBadge": {
+    "tunePreview": "预览，尚未应用",
     "approxPreview": "近似预览",
     "approxPreviewHint": "画布暂显示磁盘上的原图，未反映图内修改。",
     "error": "渲染失败",
@@ -2238,6 +2239,7 @@
     "notWrittenBack": "留白只在 Tavotto 导出时生效，不写回脚本"
   },
   "chartBind": {
+    "manualBinning": "柱高对应下方矩阵数值，修改单元格即可调整。",
     "columnDifference": "{{result}} = {{left}} − {{right}}。修改任一输入列后，差值会自动更新。",
     "savedBoxStatistics": "部分组的箱线沿用原统计值，改数据仅更新散点。",
     "title": "用数据重算这张图",

@@ -1236,6 +1236,7 @@
       "confirm": "确定",
       "usePalette": "把配色换成 {{name}}（{{colors}}）",
       "useColormap": "把色条的色带换成 {{name}}",
+      "tuneStop": "取消预览",
       "tuneSample": "字",
       "tuneDown": "减小",
       "tuneUp": "增大",

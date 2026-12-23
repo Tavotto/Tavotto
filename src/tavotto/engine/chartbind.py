@@ -102,10 +102,18 @@ def axis_limits_from_evidence(evidence: dict) -> tuple[float, float, str, bool]:
 def _series_columns(item):
     fields = ("x", "y", "y2", "yerr", "baseline_column", "width_column")
     names = [item[key] for key in fields if key in item]
+    if spec := item.get("chord"):
+        names.extend((spec["weight"], spec["color_column"]))
     if scale := item.get("fill_scale"):
         names.append(scale["column"])
     if scale := item.get("contour_scale"):
         names.append(scale["column"])
+    if cells := item.get("square_cells"):
+        names.append(cells["label"]["column"])
+        if "scale" in cells:
+            names.append(cells["scale"]["column"])
+    if (scale := item.get("point_scale")) and "density" not in scale:
+        names.extend((scale["column"], scale["size_column"]))
     if "region" in item:
         names.extend(item["region"][k] for k in ("radius_x", "radius_y") if k in item["region"])
     if group := item.get("row_groups"):
@@ -114,6 +122,8 @@ def _series_columns(item):
         if measures := group.get("profile_columns"):
             names.remove(item["x"])
             names.extend(measures)
+    if "ternary" in item:
+        names.append(item["ternary"]["z"])
     if spec := item.get("anchored_stack"):
         names.extend([spec["anchor_y"], *spec["members"]])
     return names
@@ -127,6 +137,9 @@ def _check_series_rows(series, columns):
         for name in names:
             if name not in columns:
                 raise BindError("bind_column_missing", f"series {item['id']} column {name!r}")
+        if "square_cells" in item:
+            # A worksheet may end before its X/Y owners. Its trailing cells are blank.
+            names = [item["x"], item["y"]]
         if "stored_box_summary" in item:
             names.remove(item["x"])
         if (
@@ -230,6 +243,14 @@ def _edited_columns(model, text):
     )
     sparse = {}
     mixed = {}
+    for table in model.get("tables", []):
+        for name in table["columns"]:
+            # Keep numbers, literal labels and empty merged cells distinct
+            # when editing another column of the linked worksheet.
+            values = model["dataset"]["columns"][name]
+            if any(isinstance(v, str) for v in values):
+                sparse[name] = len(values)
+                mixed[name] = values
     for axis in model["axes"]:
         polar = axis.get("polar", {})
         if "sector_column" in polar:
@@ -237,6 +258,17 @@ def _edited_columns(model, text):
         if "angular_category" in polar:
             literals.update((polar["angular_category"], polar["radial_category"]))
     for series in model["series"]:
+        if series["kind"] == "chord":
+            literals.update((series["x"], series["y"]))
+        if cells := series.get("square_cells"):
+            if "scale" in cells:
+                column = cells["scale"]["column"]
+                sparse[column] = len(model["dataset"]["columns"][column])
+            key = cells["label"]["column"]
+            values = model["dataset"]["columns"][key]
+            sparse[key] = len(values)
+            if any(isinstance(v, str) and v for v in values):
+                mixed[key] = values
         if links := series.get("stroke_scale", {}).get("links"):
             literals.update(links[k] for k in ("node_keys", "source", "target"))
         if "radial_bars" in series:
@@ -287,6 +319,10 @@ def _edited_columns(model, text):
         raise BindError("bind_evidence_invalid", f"dataset has issues: {parsed['issues'][:3]}")
     columns = parsed["columns"] | {k: v for k, v in parsed["text_columns"].items() if k in literals}
     _rename_linked_nodes(model["series"], before, columns)
+    # A rectangular view and the table share a single stored column of cell values.
+    for sr in model["series"]:
+        if "cell_grid" in sr.get("bar_volume", {}):
+            columns.setdefault(sr["y"], before[sr["y"]])
     # Several curves may present different row ranges of one table column. Merge
     # edits by source row before refreshing every view, including sibling ranges.
     edits = {}
@@ -472,7 +508,27 @@ def edit_bound_data(
         if not isinstance(dataset_text, str):
             raise BindError("bind_evidence_invalid", "Expected a data table")
         dataset["columns"] = _edited_columns(model, dataset_text)
-    if any(v is not None for v in (grid_text, grid_id, grid_labels, grid_edits)):
+    matrix = next(
+        (
+            sr["bar_volume"]["cell_grid"]
+            for sr in model["series"]
+            if sr.get("y") == grid_id and "cell_grid" in sr.get("bar_volume", {})
+        ),
+        None,
+    )
+    if matrix and grid_id not in dataset.get("grids", {}):
+        if not isinstance(grid_text, str) or grid_labels is not None or grid_edits is not None:
+            raise BindError("bind_evidence_invalid", "Expected a numeric matrix")
+        rows = _grid_values(grid_text)
+        height, width = matrix["shape"]
+        if len(rows) != height or any(len(row) != width or None in row for row in rows):
+            raise BindError("bind_evidence_invalid", "The matrix must keep its dimensions")
+        values = [value for row in rows for value in row]
+        table_values = dataset["columns"][grid_id]
+        if table_values != model["dataset"]["columns"][grid_id] and table_values != values:
+            raise BindError("bind_evidence_invalid", "Conflicting table and matrix edits")
+        dataset["columns"] = {**dataset["columns"], grid_id: values}
+    elif any(v is not None for v in (grid_text, grid_id, grid_labels, grid_edits)):
         grids = dataset.get("grids", {})
         if (
             not isinstance(grid_id, str)
