@@ -4379,6 +4379,9 @@ def _owners(s: adf.DataSummary, skip: set[str]) -> dict[str, str | None]:
         elif adf._cjk_error_core(e):
             # 已写明修饰哪个测量量，但表里没有搭档；不能降级为通用误差列。
             out[e] = None
+        elif adf._layer_error(e, [o for o in s.columns if o != e])[0]:
+            # 分组表头下的误差列只修饰同一组的列；组里没有测量值就不配，不借别组的。
+            out[e] = None
         elif len(measures) == 1:
             # 唯一的「测量列」若叫 n / count，多半是样本量、误差列修饰的是别的列（`group, value, sd, n` 里 `value` 被当横轴 / 标签时）：不猜
             only = measures[0]
@@ -4649,7 +4652,10 @@ def _resolve_roles_raw(
         cats = [
             c
             for c in cats
-            if c in asked or (at := adf.layer_of(c)) is None or not adf.layer_stat_leaf(at[1])
+            if c in asked
+            or c == picks.get("group")  # 点名当分组的照用
+            or (at := adf.layer_of(c)) is None
+            or not adf.layer_stat_leaf(at[1])
         ]
     cats_all = list(cats)
     # 点名的横轴是文字列（模型建议 / 调用方给的 `picks.x`）：文字列不是有序横轴、更不是测量值——它只能当类别横轴（比较类图）。

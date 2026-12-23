@@ -126,7 +126,7 @@ order: 249
 - **按证据换首选图（ADR 0178 修订 2026-12-23）**：名字是证据，形状只是必要条件：`named_groups`、`_plain_matrix`、`total_error_columns`、`conventions.subjects`、`conventions.two_factors` 缺一样证据就照旧、只作备选，别为多认一张表放宽。`condition`、`value` 是内部列名，不写到图上。看护 `tests/test_ai_data_more_charts.py`。
 - **分峰拟合图（ADR 0178 修订 2026-12-23）**：`y` 的顺序固定为 原始、背景、包络线、各峰，模板按下标取；峰叠到背景上只走 `trend_data(..., base=)`，脚本与期望值同一份。画的值与表里不同时必须用 `peak_fit_raised` 的说明。看护 `tests/test_ai_data_peak_fit.py`。
 - **类别 × 系列 + 各自的误差列（ADR 0178 修订 2026-12-23）**：`stack_err` 与 `stack` 一一对应；长表里的 `error` 是内部列名，对外一律报 `error_columns` 的真实列名。误差种类不同或没写明的不并排画。看护 `tests/test_ai_data_grouped_error.py`。
-- **分组表头下的误差列（ADR 0178 修订 2026-12-23）**：「0-II · SE」这类列由 `ai_data_figure._layer_error` 认：`se` / `sem` / `std` / `ci` 要同组另有样本量或 P 值列才算（硒、扫描电镜）；同组的 n、P 值、整数编码列默认不当纵轴也不当分组，点名仍可用。几列都配着误差列时，模型点的多列纵轴不许摊开当分组。看护 `tests/test_ai_data_err_column.py`。
+- **分组表头下的误差列（ADR 0178 修订 2026-12-23）**：「0-II · SE」这类列由 `ai_data_figure._layer_error` 认：`se` / `sem` / `std` / `ci` 要同组另有样本量或 P 值列才算（硒、扫描电镜）；同组的 n、P 值、整数编码列默认不当纵轴也不当分组，点名仍可用。组里没有测量值的误差列不配对，不借别组的。几列都配着误差列时，模型点的多列纵轴不许摊开当分组。看护 `tests/test_ai_data_err_column.py`。
 - **Bland-Altman（ADR 0178 修订 2026-12-23）**：`ref_lines` 只有规则写、只取表里的常数列；不自动算一致性界限。看护 `tests/test_ai_data_agreement.py`。
 - **森林图（ADR 0178 修订 2026-12-23）**：`interval_columns` 名字写明是置信区间才认，只写 Lower / Upper 不认；区间线带 label、逐点核对，别改回 `ax.errorbar`（容器没有 label，核不了）。看护 `tests/test_ai_data_forest.py`。
 - **领域惯例与曲线之间的关系（ADR 0178 修订 2026-12-23）**：判据只在 `engine/ai_data_conventions.py`（只看已定角色的名字，不决定角色）。`FigureRecipe.convention` 只有规则写（`_with_conventions`），要看取值的都在规则侧定好再写进配方——模板拿不到行数据，在模板里现算会与期望值不一致。成对拟合、渐变色、纵轴共同量名只看列名，模板与 `_expected_trend` 都经 `_series_draw`。看护 `tests/test_ai_data_conventions.py`。
