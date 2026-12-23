@@ -1993,6 +1993,8 @@
       }
     },
     "aiFix": {
+      "envClearTitle": "Umgebungsvariablen für die Skripte dieses Projekts löschen? Das gilt für jeden weiteren Lauf und lässt sich rückgängig machen.",
+      "envTitle": "Umgebungsvariablen für die Skripte dieses Projekts setzen? Sie gelten für jeden weiteren Lauf und lassen sich rückgängig machen.",
       "taskTitle": "KI-Korrektur",
       "round": "Durchgang {{n}}",
       "steps": {

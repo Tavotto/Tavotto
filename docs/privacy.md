@@ -688,7 +688,8 @@ cancelled, closed or failed send is never resumed on its own.
   (365 days). A tip is not linked to the device token the journal catalog uses
   (replies come back through the letter's own reply token), so the catalog's
   read records and your tips cannot be joined. The links do not appear with
-  `TAVOTTO_NO_CONTACT=1` or `TAVOTTO_NO_JOURNAL_SYNC=1`.
+  `TAVOTTO_NO_CONTACT=1` or `TAVOTTO_NO_JOURNAL_SYNC=1`. The figure assistant can
+  also draft a report, which you check and submit yourself in the window.
 * **Crediting a tip.** On a wrong-entry or missing-journal tip you can tick
   *Credit my name on the cited entry* (unticked by default; not offered for editor
   wording, and agents cannot set it). If you do, the name you typed (1–32
@@ -716,7 +717,8 @@ without installing Tavotto or signing in. It uploads **only when you press
 cancelled or failed upload is never resumed on its own. An agent in the Tavotto
 plugin (Codex, Claude Code…) can also start the same upload, but only after it has
 asked you and you have said yes; without your approval it only shows a preview and
-sends nothing.
+sends nothing. The figure assistant can also start the same upload or reply to a
+reviewer, but nothing is sent until you click the confirmation button.
 
 * **What is uploaded.** A rendered picture of the current figure or layout (PNG,
   at most 3000 px on the long side), a list of the elements on that picture —
