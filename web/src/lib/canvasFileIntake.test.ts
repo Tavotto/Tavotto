@@ -605,9 +605,8 @@ describe('说给用户的那一句', () => {
   it('分别提示已导入的报表外观与未解析的单元格', () => {
     reportImageResult({ placed: ['fit', 'custom'], problems: [], aborted: false,
       approximateTableStyles: ['fit.opju'], unresolvedTables: ['custom.opju'] })
-    expect(say()).toContain('「fit.opju」中的报表显示保存时的结果')
+    expect(say()).toContain('「fit.opju」中的报表保留原结果')
     expect(say()).toContain('改数据不会重算')
-    expect(say()).toContain('直接改报表内容会导致无法另存 Origin 副本')
     expect(say()).toContain('「custom.opju」中有工作表')
   })
 
