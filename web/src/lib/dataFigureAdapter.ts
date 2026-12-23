@@ -20,9 +20,9 @@ export interface Candidate extends AiDataProposeItem {
  * 光比 `title_code` 会把「只按文件比较」认成「再分开」。会话过期 / 数据变了、刷新候选后按画法找回「原来点的那张」时只许用它；
  * 单份流程没有 `variant`，与只比 `title_code` 等价。
  */
-export function candidateIdentity(c: Pick<AiDataProposeItem, 'title_code' | 'variant'>): string {
+export function candidateIdentity(c: Pick<AiDataProposeItem, 'title_code' | 'variant' | 'reading'>): string {
   const v = c.variant
-  return JSON.stringify([c.title_code, v?.kind ?? null, v?.kind === 'split' ? v.column : null])
+  return JSON.stringify([c.title_code, v?.kind ?? null, v?.kind === 'split' ? v.column : null, ...(c.reading ? [c.reading.code] : [])])
 }
 
 /**
