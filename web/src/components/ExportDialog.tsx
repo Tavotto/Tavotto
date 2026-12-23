@@ -63,8 +63,8 @@ import { ExportZoomStage } from "./ExportZoomStage";
 import { ScriptStyleAction } from "./ScriptStyleAction";
 import { computeManuscriptLayout, type ManuscriptLayout } from "@/lib/manuscriptPreview";
 import { columnName } from "@/lib/pageColumns";
-import { ExportLocationRow, projectRelativeLocation, useExportLocationPicker } from "./ExportLocationRow";
-import { abbreviateHome } from "@/lib/pathDisplay";
+import { exportLocationDisplay } from "@/lib/exportLocation";
+import { ExportLocationRow, useExportLocationPicker } from "./ExportLocationRow";
 import { RASTER_TOO_LARGE, isLocationFailure, largestDpiWithinLimit, missingSourceFigure } from "@/lib/exportRecovery";
 import { requestRelinkSource, useClipboardStore } from "@/lib/clipboard";
 import { useProjectSettingsPending } from "@/lib/projectSettingsPatch";
@@ -140,6 +140,7 @@ import { profileName, profileOutputName } from "@/lib/profileText";
 import { useLocale } from "@/i18n/react";
 import { formatFixed } from "@/i18n/format";
 import { journalCatalogUi } from "@/lib/journalUi";
+import { JournalPicker } from "@/components/journal/JournalPicker";
 import { applyJournalExport, dpiKindOf, journalExportAdvice } from "@/lib/journalExport";
 import { exportImageKinds } from "@/lib/exportImageKinds";
 import {
@@ -218,6 +219,7 @@ import { TextInput } from "./ui/Input";
 import { TaskDiagnostic } from "./TaskDiagnostic";
 import { SendReportButton } from "./SendReportButton";
 import { Select } from "./ui/Select";
+import { Spinner } from "./ui/Spinner";
 import { Toggle } from "./ui/Toggle";
 import { CountChip, type CountTone } from "./ui/CountChip";
 import { FieldGroup, FormSection } from "./ui/FormSection";
@@ -227,6 +229,9 @@ import { ProgressBar } from "./ui/ProgressBar";
 
 
 /** 导出终局 toast 的主人：重开对话框 / 新一轮开始时撤掉 */
+/** 「规范」下拉末尾「选择期刊」那一项的值（不是规范 id） */
+const PICK_JOURNAL = "__choose-journal__";
+
 const EXPORT_STATUS_OWNER = "export.result";
 
 /** 本对话框的文案都在 `dialogs:export.*` 下 */
@@ -1370,9 +1375,18 @@ export function ExportDialog() {
   };
 
   /* -------------------------------- 动作 --------------------------------- */
+  // 「规范」下拉末尾的「选择期刊」：展开现成的期刊选择器，本窗口不关、已选设置不动
+  const [journalPickOpen, setJournalPickOpen] = useState(false);
+  const profileRowRef = useRef<HTMLDivElement>(null);
+  const journalPickNext = useRef(false);
   const applyProfile = (id: string) => {
     // 规范绑定写在当前画布上；检查按的是别的画布时下拉是灰的，这里再挡一道
     if (!checkOnActive) return;
+    if (id === PICK_JOURNAL) {
+      // 浮层等下拉收起时再开（`onCloseAutoFocus`）
+      journalPickNext.current = true;
+      return;
+    }
     // 从期刊换走 = 期刊绑定整套放下（`journalCarry`）：下面同一次 commit，撤销即回到期刊，不先问
     setProfileId(id);
     writeExportDefaults({ profileId: id });
@@ -1952,6 +1966,9 @@ export function ExportDialog() {
         },
       };
       ui.setStatus(msg("export.exportedCount", { count: done.length }, "dialogs"), "done", {
+        // 第二行：文件落在哪个文件夹（与「位置」行、结果块同一种缩写，中间省略）
+        subline: msg("export.savedTo", undefined, "dialogs"),
+        sublinePath: exportLocationDisplay(dir, useProjectStore.getState().project),
         owner: EXPORT_STATUS_OWNER,
         action: viewFiles,
         secondaryAction: { label: msg("export.exportAgain", undefined, "dialogs"), run: view.run },
@@ -2566,6 +2583,9 @@ export function ExportDialog() {
                 背景是它自己的——开着一个不起作用的开关就是说了而不做 */}
             <div className="flex flex-col gap-1">
               <label
+                data-export-transparent
+                data-export-transparent-page-only={transparentPageOnly || undefined}
+                title={raster && !transparentApplies ? ex("transparentNotForRaster") : transparentPageOnly ? ex("transparentPageOnly") : undefined}
                 className={cn(
                   "flex min-h-7 items-center justify-between gap-4",
                   transparentApplies ? "text-ink" : "text-ink-3",
@@ -2579,12 +2599,6 @@ export function ExportDialog() {
                   disabled={!transparentApplies}
                 />
               </label>
-              {raster && !transparentApplies && (
-                <p className="type-caption">{ex("transparentNotForRaster")}</p>
-              )}
-              {transparentPageOnly && (
-                <p data-export-transparent-page-only className="type-caption">{ex("transparentPageOnly")}</p>
-              )}
               {/* SVG 文字转为轮廓：只在勾着 SVG 时出现，与透明背景同一种开关行（ADR 0144 修订 2026-12-21） */}
               {formats.includes("svg") && (
                 <label data-export-svg-outline-text className="flex min-h-7 items-center justify-between gap-4 text-ink">
@@ -2642,24 +2656,66 @@ export function ExportDialog() {
           <FieldGroup>
             <section className="flex flex-col gap-1.5">
               <FormRow label={ex("profileLabel")}>
-                <Select
-                  value={checkProfileId}
-                  onChange={applyProfile}
-                  disabled={!checkOnActive}
-                  options={[
-                    // 按期刊检查：期刊底不在规范清单里（ADR 0155 §2），没有这一项下拉就是空白的
-                    ...(checkJournal && !catalog.some((p) => p.id === checkProfileId)
-                      ? [{ value: checkProfileId, label: checkSpecName }]
-                      : []),
-                    ...catalog.map((p) => ({
-                      value: p.id,
-                      label: profileName(p),
-                    })),
-                  ]}
-                  ariaLabel={ex("profileAria")}
-                  /* 同一张表单里的下拉只有一种宽（全面打磨 D40） */
-                  className="w-56"
-                />
+                <div ref={profileRowRef} data-export-profile-select className="relative w-56">
+                  <Select
+                    value={checkProfileId}
+                    onChange={applyProfile}
+                    onCloseAutoFocus={(e) => {
+                      if (!journalPickNext.current) return;
+                      journalPickNext.current = false;
+                      e.preventDefault();
+                      setJournalPickOpen(true);
+                    }}
+                    disabled={!checkOnActive}
+                    options={[
+                      // 按期刊检查：期刊底不在规范清单里（ADR 0155 §2），没有这一项下拉就是空白的
+                      ...(checkJournal && !catalog.some((p) => p.id === checkProfileId)
+                        ? [{ value: checkProfileId, label: checkSpecName }]
+                        : []),
+                      ...catalog.map((p) => ({
+                        value: p.id,
+                        label: profileName(p),
+                      })),
+                      ...(journalCatalogUi()
+                        ? [{ value: PICK_JOURNAL, label: translate("journal.pick", { ns: "dialogs" }) }]
+                        : []),
+                    ]}
+                    ariaLabel={ex("profileAria")}
+                    /* 同一张表单里的下拉只有一种宽（全面打磨 D40） */
+                    className="w-56"
+                  />
+                  {journalCatalogUi() && (
+                    <JournalPicker
+                      anchor="data-export-journal-picker"
+                      open={journalPickOpen}
+                      onOpenChange={setJournalPickOpen}
+                      returnFocusTo={() => profileRowRef.current?.querySelector<HTMLElement>("[data-select-trigger]") ?? null}
+                      renderTrigger={({ journal, pending, anchorProps }) => (
+                        // 只给浮层摆位（叠在下拉上、不占位、不拿焦点）；下载期刊要求的那会儿盖住下拉，写着正在选的刊名
+                        <button
+                          type="button"
+                          tabIndex={-1}
+                          aria-hidden={!pending}
+                          aria-busy={pending || undefined}
+                          {...anchorProps}
+                          className={cn(
+                            "pointer-events-none absolute inset-0",
+                            pending
+                              ? "pointer-events-auto flex items-center justify-between gap-2 rounded-sm border border-border bg-surface px-2 text-sm text-ink-3"
+                              : "opacity-0",
+                          )}
+                        >
+                          {pending && (
+                            <>
+                              <span className="min-w-0 truncate">{journal}</span>
+                              <Spinner size={ICON_SIZE.xs} aria-hidden className="shrink-0" />
+                            </>
+                          )}
+                        </button>
+                      )}
+                    />
+                  )}
+                </div>
               </FormRow>
               {/* 图在别的画布上：显示的是那张画布的规范，改它得先切过去（Codex 评审 #596 P1） */}
               {checkCanvasName !== null && (
@@ -3931,9 +3987,7 @@ export function ResultBlock({
   const clean = failedCount === 0 && !note;
   const project = useProjectStore.getState().project;
   const rawDir = job.export_dir ?? project?.export_dir ?? "exports/";
-  const displayDir =
-    projectRelativeLocation(rawDir, project?.figures_dir, project?.name) ??
-    abbreviateHome(rawDir, project?.home_dir);
+  const displayDir = exportLocationDisplay(rawDir, project);
   // 摘要一句话 + 至多一个动作；逐个文件、核验、警告、诊断都在默认折叠的「详情」里（detailPlain：不套内层日志灰框、不画无意义的「复制」钮）
   return (
     <>

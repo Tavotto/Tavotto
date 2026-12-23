@@ -105,6 +105,24 @@ export function groupEntries(entries: AiEntry[], finishedAt?: number): Group[] {
   return groups
 }
 
+const HEADING = /^#{1,6}\s/
+const LEAD_IN = /[:：]\s*$/
+
+/**
+ * 改完以后的回答只留结论：第一段（前面的标题略过；以冒号收尾的引子连着下一段）。其余交给「过程」里看——
+ * 模型常在后面复述文件名、保存位置与已完成的步骤，而改动本身已经在下面的改动卡里。
+ */
+export function splitConclusion(text: string): { lead: string; rest: string } {
+  const blocks = text.trim().split(/\n\s*\n/)
+  // 代码围栏里也可能有空行：有围栏就不拆，免得切出半截代码块
+  if (blocks.length < 2 || text.includes('```')) return { lead: text.trim(), rest: '' }
+  let i = blocks.findIndex((b) => !HEADING.test(b) || b.includes('\n'))
+  if (i < 0) return { lead: text.trim(), rest: '' }
+  const start = i
+  if (LEAD_IN.test(blocks[i]) && i + 1 < blocks.length) i += 1
+  return { lead: blocks.slice(start, i + 1).join('\n\n'), rest: blocks.slice(i + 1).join('\n\n') }
+}
+
 export const spanOf = (s: Step) => (s.start != null && s.end != null ? s.end - s.start : null)
 
 /* ------------------------------------------------------------------ 解析 */

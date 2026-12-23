@@ -17,7 +17,7 @@ order: 60
 
 2026-12-20，CI run 50607583665 的 Windows Chromium 第 3 片达到 45 分钟上限，POSIX 第 3、4 片达到 35 分钟上限。
 工作表的 100 个用例在一个文件中，按用例数量分片会把耗时较长的原生副本重开集中到相邻两片。
-现在按图形主题分成 8 个 spec，共用 `web/e2e/origin-worksheet.ts`。每个样例仍有独立的项目、应用进程和浏览器上下文。
+这些用例随「保存为 Origin 工程副本」那一片合入，届时按图形主题分成 8 个 spec、共用一个辅助文件。每个样例仍有独立的项目、应用进程和浏览器上下文。
 `test.describe.configure({ mode: 'parallel' })` 允许 Playwright 跨片分配这些样例。每台机器仍用 1 个 worker。
 
 本次调整前后分别用源码版、设置 `TAVOTTO_EXE` 的打包版运行 `playwright test --list --reporter=json`。
@@ -27,7 +27,9 @@ order: 60
 | 环境 | 分片 | 步骤上限 | job 上限 |
 | --- | --- | --- | --- |
 | Windows 打包版 | 1–5 片各跑 `--project=chromium --shard=i/5`，第 6 片跑 webkit，第 7 片跑 chromium-en | 45 分钟 | 60 分钟 |
-| POSIX 源码版 | 7 片各跑 `--project=chromium --project=chromium-en --shard=i/7` | 35 分钟 | 45 分钟 |
+| POSIX 源码版 | 7 片各跑 `--project=chromium --project=chromium-en --shard=i/7` | 35 分钟 | 65 分钟 |
+
+装依赖另有时限（见 `build-reuse-and-caches.md` 末条），不算在 Playwright 步骤里；POSIX 的任务时限因此是 65 分钟。
 
 步骤上限早于 job 上限，给失败时的日志、trace 和 artifact 留出上传时间（#373）。
 两条腿的 job id、必需步骤、Gate 的依赖和必需检查保持原样。每片的 artifact 名都带片号，任一片失败则该腿失败。

@@ -1,6 +1,7 @@
 import { useTranslation } from 'react-i18next'
 import { CanvasStage } from '@/canvas/CanvasStage'
 import { CanvasTabs } from '@/components/CanvasTabs'
+import { BrushArm } from '@/components/brush/BrushArm'
 import { CanvasToolbar } from '@/components/CanvasToolbar'
 import { ZoomControls } from '@/components/ZoomControls'
 import { Inspector } from '@/components/inspector/Inspector'
@@ -69,6 +70,7 @@ export function WorkspaceFrame() {
           {showTabs && <CanvasTabs />}
           <div className="relative flex min-h-0 min-w-0 flex-1 flex-col">
             <CanvasStage />
+            <BrushArm />
             {/* 画布视口的浮层按角位摆（2026-10-07 设计审计 §10.1）：四个角各 12px 内距、每角一个堆叠容器。
                 底部居中 = 浮动工具条 + 通知轨；左下 = HUD（工具提示）；顶部居中 = 工作区上下文条（CanvasStage 里）；
                 右上 = 一个容器从上往下：缩放（快速编辑没有标签行时）→ `tavotto run` 会话卡 → 性能探针。

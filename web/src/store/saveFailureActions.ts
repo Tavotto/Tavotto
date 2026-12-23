@@ -14,15 +14,14 @@ import { saveCopyHere } from './docWindow'
 import { captureConflictTarget, captureDocumentLoad, reloadFromDisk, saveNow, useDocumentStore } from './documentStore'
 import { feedbackStatusAction } from './failureExit'
 import { stillCurrent, type SaveContext } from './saveContext'
-import { useUiStore, type StatusAction } from './uiStore'
+import { statusActionShown, useUiStore, type StatusAction } from './uiStore'
 
 /** 这类 toast 的主人：换项目时不清，但按钮点下去能认出「是不是自己那一条」 */
 export const AUTOSAVE_FAILURE_OWNER = 'save.failure'
 
 // 同一类失败共用 owner。旧操作的回执不能收掉下一次失败的出口。
 function clearOwn(owner: string, action: StatusAction): void {
-  const ui = useUiStore.getState()
-  if (ui.statusAction === action) ui.clearStatusOwnedBy(owner)
+  if (statusActionShown(action)) useUiStore.getState().clearStatusOwnedBy(owner)
 }
 
 /**
@@ -41,7 +40,7 @@ export function reloadLatestAction(docId: string, owner: string = AUTOSAVE_FAILU
       }
       void reloadFromDisk().then((ok) => {
         const ui = useUiStore.getState()
-        if (ui.statusAction !== action) return
+        if (!statusActionShown(action)) return
         if (ok || !target.current()) {
           clearOwn(owner, action)
           return

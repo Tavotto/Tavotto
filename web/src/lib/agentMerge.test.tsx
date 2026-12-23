@@ -465,9 +465,12 @@ describe('维护者 2026-11-26：含删除的那次并入，状态栏那句话�
     useDocumentStore.getState().commit(literal('又加一个'), (d) => {
       d.objects.push(arrow('a_later001'))
     })
+    // 此间来了一条错误：点失效的「撤销」只收自己那条，不许把错误一起清掉
+    useUiStore.getState().setStatus(literal('保存失败'), 'error')
     action.run()
     expect(useDocumentStore.getState().doc.objects.map((o) => o.id)).toEqual(['a_later001'])
-    expect(useUiStore.getState().status).toBeNull()
+    expect(useUiStore.getState().statusBeside).toBeNull()
+    expect(useUiStore.getState().status).toEqual(literal('保存失败'))
   })
 
   it('没删东西（只改 / 只加）：不挂按钮，照旧一句话', async () => {

@@ -31,6 +31,8 @@ export function WelcomePickDialog({ items, onClose }: { items: readonly WelcomeI
       return n
     })
   const chosen = items.filter((it) => picked.has(welcomeItemKey(it)))
+  // 全是待生成项：一句统一的说明放在标题下，行里不再逐行重复；已有图与待生成混在一起时才在行内标出区别
+  const allPending = items.length > 0 && items.every((it) => it.kind === 'script')
   return (
     <Dialog
       open
@@ -39,6 +41,7 @@ export function WelcomePickDialog({ items, onClose }: { items: readonly WelcomeI
       }}
       onEscape={onClose}
       title={pk('welcomeChooseTitle')}
+      description={allPending ? pk('welcomePendingNote') : undefined}
       size="md"
       anchor="welcome-pick"
       footer={{
@@ -71,11 +74,13 @@ export function WelcomePickDialog({ items, onClose }: { items: readonly WelcomeI
                   <span className="block min-w-0 text-sm text-ink" title={name}>
                     <MiddleEllipsis text={name} title={false} />
                   </span>
-                  <span className="type-meta mt-0.5 block tabular-nums">
-                    {it.kind === 'figure'
-                      ? translate('measure.cmSize', { w: formatCm(it.panel.native_w_mm), h: formatCm(it.panel.native_h_mm) })
-                      : pk('pendingFigure')}
-                  </span>
+                  {(it.kind === 'figure' || !allPending) && (
+                    <span className="type-meta mt-0.5 block tabular-nums">
+                      {it.kind === 'figure'
+                        ? translate('measure.cmSize', { w: formatCm(it.panel.native_w_mm), h: formatCm(it.panel.native_h_mm) })
+                        : pk('pendingFigure')}
+                    </span>
+                  )}
                 </span>
               </label>
             </li>
@@ -91,7 +96,8 @@ function Thumb({ item }: { item: WelcomeItem }) {
   const box = 'aspect-[4/3] w-10 shrink-0 rounded-xs ring-1 ring-inset ring-border'
   if (item.kind === 'script')
     return (
-      <span className={cn(box, 'flex items-center justify-center bg-surface-2 text-ink-3')} aria-hidden>
+      // 待生成的脚本：只留一个小的脚本图标，不加圆角矩形底框（宽度与有缩略图的行对齐）
+      <span className="flex aspect-[4/3] w-10 shrink-0 items-center justify-center text-ink-3" aria-hidden>
         <FileCodeCorner size={ICON_SIZE.sm} />
       </span>
     )

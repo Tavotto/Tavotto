@@ -173,6 +173,9 @@ const fixFailedText = (f: FixFailure): UiMessage =>
     'errors',
   )
 
+/** 部分修成那句提示停留的时长 */
+export const FIX_PARTIAL_DISMISS_MS = 10_000
+
 /**
  * 结果怎么说。**图动没动要说清楚**：没修成的那几条永远是「没改」，不是「改了一半」
  * ——后端裁决不过时整张图一个字不动。
@@ -195,5 +198,7 @@ export function reportFix(res: FixOutcome): void {
       'errors',
     ),
     'info',
+    // 「另有 N 项没改」带着原因，4.5 秒读不完
+    { dismissMs: FIX_PARTIAL_DISMISS_MS },
   )
 }

@@ -1260,3 +1260,61 @@ def test_posix_absolute_path_inside_the_root_is_unchanged(project):
         pytest.skip("POSIX 口径")
     assert _scope_code(project, ["--freq", "1", str(Path(project) / "out.csv")]) is None
     assert _scope_code(project, ["--freq", "1", "/etc/passwd"]) == "argv_path_out_of_scope"
+
+
+def _preflight_layout(root: Path) -> str:
+    """一份不用渲染引擎就能预检的排版：位图子图 + 缺文件的子图 + 盖字的画布文字 + 公式文字 + 细箭头。"""
+    from PIL import Image
+
+    (root / "tavottofile").mkdir(parents=True)
+    Image.new("RGB", (80, 60), "white").save(root / "a.png")
+    panel = {"type": "panel", "overrides": [], "y": 5, "h": 60}
+    text = {"type": "text", "w": 50, "h": 20, "sizePt": 3, "color": "#000000", "align": "left"}
+    objects = [
+        {**panel, "id": "p1", "fileId": "a.png", "fileKind": "png", "name": "A", "x": 5, "w": 80},
+        {**panel, "id": "p2", "fileId": "gone.pdf", "fileKind": "pdf", "name": "B", "x": 90, "w": 60},
+        {**text, "id": "t1", "text": "cover", "x": 10, "y": 10},
+        {**text, "id": "t2", "text": "$x^2$", "x": 100, "y": 70, "textFormat": "latex", "sourceFont": "Foo"},
+        {"id": "a1", "type": "arrow", "x": 100, "y": 20, "w": 30, "h": 10, "start": [0, 0.5],
+         "end": [1, 0.5], "color": "#000000", "strokeWidth": 0.05},
+    ]  # fmt: skip
+    page = {"id": "c1", "name": "1", "page": {"w": 180, "h": 90}, "objects": objects, "guides": []}
+    doc = {"schema": 3, "project": {"id": "p_test0001", "name": "t"}, "canvases": [page],
+           "activeCanvasId": "c1", "createdAt": 0, "updatedAt": 0}  # fmt: skip
+    (root / "tavottofile" / "组图.json").write_text(
+        json.dumps(doc, ensure_ascii=False), encoding="utf-8"
+    )
+    return str(root)
+
+
+@pytest.mark.parametrize(
+    "extra",
+    [
+        {},
+        {"export_formats": ["png", "pdf"], "export_dpi": 72},
+        {"journal_id": "nature", "export_formats": ["tiff"], "export_dpi": 72},
+    ],
+    ids=["default", "export", "journal"],
+)
+def test_preflight_reply_is_the_same_with_and_without_the_engine_report(
+    tmp_path, monkeypatch, extra
+):
+    """整页预检回包搬进了引擎（ADR 0248 第 13 期）。插件先于应用更新时走插件自带的旧代码：工具照常出现，回包逐字节相同。"""
+    from tavotto.engine import layoutexport
+
+    monkeypatch.setattr(bridge, "check_scope", os.path.realpath)
+    target = _preflight_layout(tmp_path / "proj")
+
+    def run() -> str:
+        assert bridge.layout_export_available()
+        return json.dumps(bridge.layout_preflight(target, "组图", **extra), ensure_ascii=False)
+
+    used: list[int] = []
+    real = layoutexport.preflight_report
+    monkeypatch.setattr(
+        layoutexport, "preflight_report", lambda *a, **kw: used.append(1) or real(*a, **kw)
+    )
+    new = run()
+    assert used == [1] and json.loads(new)["skipped_checks"], "新引擎走引擎那份"
+    monkeypatch.delattr(layoutexport, "preflight_report")
+    assert run() == new
