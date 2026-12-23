@@ -2928,6 +2928,11 @@ def _render_comparison(entry, recipe, data_rel, stem, style) -> str:
         _shared_label(recipe.y, entry.summary) if multi else _value_label(recipe, entry.summary)
     )
     ys_names = _legend_names(recipe.y, entry.summary, ylabel) if multi else []
+    # 几个系列各带误差列、值轴标题又留空时：单位（单位行 / 列名后缀）写进图例名，不随合成的值列丢掉（M-17）
+    group_names = {}
+    if recipe.stack_err and not ylabel:
+        labels = {c: adf.axis_label(c, entry.summary) for c in recipe.stack}
+        group_names = {c: label for c, label in labels.items() if label != c}
     L += [
         f"X = {recipe.x!r}",
         f"Y = {recipe.y[0]!r}",
@@ -2935,6 +2940,7 @@ def _render_comparison(entry, recipe, data_rel, stem, style) -> str:
         *([f"YS = {list(recipe.y)!r}"] if multi else []),
         *([f"YS_NAMES = {ys_names!r}"] if multi and ys_names != list(recipe.y) else []),
         f"GROUP = {recipe.group!r}",
+        *([f"GROUP_NAMES = {group_names!r}"] if group_names else []),
         f"FACET = {recipe.facet!r}",
         f"ORDER = {recipe.order!r}",
         *([f"ERR = {recipe.err!r}"] if recipe.err is not None else []),
@@ -3031,10 +3037,11 @@ def _render_comparison(entry, recipe, data_rel, stem, style) -> str:
             L.append('        ax.set_yscale("log")')
     if any(layer.mark == "bar" for layer in recipe.layers):
         L.append("        ax.set_ylim(bottom=0)")
+    group_label = "GROUP_NAMES.get(name, name)" if group_names else "name"
     L += [
         "    if GROUP:",
         "        axes[0][0].legend(",
-        "            handles=[Patch(facecolor=PALETTE[i % len(PALETTE)], label=name) for i, name in enumerate(groups)],",
+        f"            handles=[Patch(facecolor=PALETTE[i % len(PALETTE)], label={group_label}) for i, name in enumerate(groups)],",
         f"            frameon={bool(style['legend_frame'])!r},",
         "        )",
     ]
