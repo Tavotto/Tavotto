@@ -111,25 +111,28 @@ order: 60
   join」而不是 select（Windows 的 select 不接管道）。无超时的 readline 会让一个
   死循环脚本持着 `w.lock` 把整个会话占死，连 shutdown 都抢不到锁
   （test_request_timeout_kills_and_rebuilds_worker 看护）。
-- **会话池上限 = `pool.max_alive()`，不是常数（ADR 0159）**：`clamp(3, (可用内存 + 池内活会话×500MiB)×0.5÷500MiB, 8)`（池自己会话占的内存算回预算，否则上限随会话增多而自降、振荡），读不到内存回 3，下降不足 `MAX_ALIVE_HYSTERESIS`（2）沿用旧值，`TAVOTTO_MAX_ALIVE` 覆盖；淘汰只在 `acquire()` 且活会话数 > 上限时发生；
+- **会话池上限 = `pool.max_alive()`，不是常数（ADR 0159）**：`clamp(3, (可用内存 + 池内活会话×500MiB)×0.5÷500MiB, 8)`（池自己会话占的内存算回预算，否则上限随会话增多而自降、振荡），读不到内存回 3，有效读数下降不足 `MAX_ALIVE_HYSTERESIS`（2）沿用旧值，`TAVOTTO_MAX_ALIVE` 覆盖；淘汰只在 `acquire()` 且活会话数 > 上限时发生；
   淘汰、冷启动容量、未确认退役的拒绝线、发布账本**只问这一个函数**（`tests/test_pool_adaptive_cap.py` 用 AST 钉「别处不许读 `MAX_ALIVE`」；
   测试里 `pool.MAX_ALIVE` 是覆盖钩子，conftest 默认钉成 3）。读内存的 `engine/sysmem.py` 纯标准库，读不到一律下限，且不许在持 `_lock` 时调。
+  读数通常缓存 60 秒。上次有读数且池未满时，前台新键首次填满后需要额外会话，按 ADR 0159 提前复核一次。并发共享测量，热命中和后台请求不触发提前复核。
+  Windows 前台新键将触发淘汰时可按 ADR 0159 复核已建会话的工作集和提交量峰值，预算充足最多再留一席，仍封顶 8。只认本次测过的会话和进程，不带入普通迟滞，缺失峰值沿用常规预算。
   workerd 的 `max_sessions` 只是兜底，渲染池拿到客户端时写进 `session_cap = pool.workerd_session_cap()`（池能取到的上界 + 一次性会话余量），**绝不比池紧**——比池紧时它悄悄杀掉池以为还活着的会话，`require_built` 导出直接 `svg_source_unavailable`。
   取会话带闭集意图 `purpose`（`foreground` 缺省 / `neighbour`，`acquire_purpose()` 上下文，请求体可选字段）：`neighbour` 命中热会话不刷新 `last_used`；
   需要冷启动而别的活会话已满上限 → `background_render_deferred`（HTTP 409，不是失败，前端保留旧画面）；淘汰时「仅后台用过」的会话先走。
 - **正在收尾 ≠ 关不掉**：被淘汰 / 摘除的会话从 `_detach_for_retirement` 起带 `_retiring`，`_shutdown_retired` 收完才放下。它们照样占冷启动名额，
   但名额被它们占满时 `acquire` **出锁等**（`_wait_for_retirement`，连续 `RETIRE_WAIT` 秒一条都没收完才报 `session_dead`）；关闭已失败的围栏照旧当场拒绝。
   图数多过上限时整画布改样式，每张图都走这条路——当场拒绝的话用户看到的是「多半是内存不够」。
-- **LRU 淘汰不收「刚取到、还没发请求」的会话（Python 池）**：`acquire` 给会话打 `ACQUIRE_LEASE`（30 秒）租约，
-  调用方第一条请求拿到 `w.lock` 即清零；租约内上限淘汰（`max_alive()`）跳过它（上限因此是软的）。否则淘汰线程的优雅
+- **LRU 淘汰不收「刚取到、还没发请求」的会话（两条控制面）**：`acquire` 给会话打 `ACQUIRE_LEASE`（30 秒）租约，
+  Python 池首条请求拿到 `w.lock`、workerd 首次 `_call` 进入 `hold` 后清零；租约内上限淘汰（`max_alive()`）跳过它（上限因此是软的）。否则淘汰线程的优雅
   `shutdown()` 与该调用方的首条请求在 `w.lock` 上竞争，淘汰一赢，worker 按 shutdown 正常退出（退出码恒为 0），
   调用方被读成「自己以退出码 0 结束了」——4 张图同时重渲、上限为 3 时稳定丢一张。**只有 LRU 淘汰**摘除会话时先置 `_evicted`；
   排在后面的老引用请求认出它，一个字节不写，回 `session_dead` + `extra["evicted"]`（不解释退出码），
   `app._engine_attempt` 只对这一种重新取会话重试一次。用户取消（`force_kill`）/ 超时 / 看门狗 / 失效重建 / 切项目 / 整体关停
-  都不置、不重试——重试会把用户刚停掉的脚本又跑起来；真崩溃同样不重试。看护 `tests/test_pool_lru_lease.py`。
+  都不置、不重试——重试会把用户刚停掉的脚本又跑起来；真崩溃同样不重试。看护 `tests/test_pool_lru_lease.py`、`tests/test_workerd_pool.py`。
   **忙的会话同样不收**：租约在第一条请求开始就清零，之后 build 跑几秒、build → override 两条请求之间会话都是「最久未用」候选——
   4 张图同时冷启动、上限 3 时被收掉的恰是正在 build 的那条，重取又淘汰别的，重试用完用户就见到报错。`pool.hold(worker)`
-  计数（`request` / workerd `_call` 与 `app._engine_attempt` 整次尝试都握着），`_is_leased` 一并看它；忙时上限是软的，忙完下次取会话再收。
+  计数（`request` / workerd `_call` 与 `app._engine_attempt` 整次尝试都握着），`_is_leased` 一并看它；忙时上限是软的，忙完下次取会话再收。按候选顺序跳过受保护会话、继续收够空闲名额；后台请求不挤掉前台会话。
+  候选默认按 LRU。仅在同项目连续两轮相同的前台轮换超过容量时，按 ADR 0159 调整腾一席的优先顺序。上限、租约、围栏和复用条件保持不变。看护 `tests/test_pool_adaptive_cap.py`。
 - **管道 EOF 先问死因，再说话（#435）**。EOF 之后两条控制面都先给子进程
   `EXIT_GRACE`（1.5 秒，Python 与 Rust 同一个数——两侧各自钉在 `tests/golden/exit_grace_ms.txt`，
   不拿正则扫对方的源码，没有解析器就分不清注释 / 字符串 / 原始字符串）自己退出，拿到退出状态才 kill
@@ -311,9 +314,24 @@ build 与之后的 render / export 同一收口；超时 / 取消保持各自的
 
 ## 预览发布：同代指针 + 逐图隔离（P01b #958 → P08a）
 
+脚本 worker 的磁盘目录和池键一样，必须区分同项目下的完整脚本名。保留项目摘要前缀供诊断筛日志，
+再按项目和完整脚本名取摘要。替换标点、去掉子目录分隔符或截短脚本名都会使不同脚本共用预览、沙盒和导出目录。
+原有缓存仍由正常回收机制管理。看护 `tests/test_engine_cache_prune.py`。
+
 写预览的是 worker / native 子进程，读的是 app 进程（`/api/engine/svg`、manifest 读取、
 runtimeasset 物化，全经 `figcapture.usable_preview_path` / 各 worker 的 `svg_path`）——
 **进程内内存标记对读方无效**，每一条保证都必须是读方能观测到的东西。
+
+**同名预览的并发准备**（`PreviewStage`）。同一输出目录、同一 stem 的顺序以取得准备资格为准，
+不比较墙钟、文件时间或不同会话的帧号。画图前在账本锁内换掉上一轮资格，为本次的 SVG、清单和数据说明
+创建独占目录。绘制期间不持锁，也不重新创建目录。新请求可以收回上一轮未完成的目录，取消时只清理本次的
+三个文件，删除资格前必须再次核对归属。资格文件名用完整 stem 的摘要，与账本一样区分大小写。
+下次准备回收中断进程留下的临时件。若文件仍被占用，留下已失效的清理凭据。句柄释放后同一 stem
+下次成功发布时，核对凭据、目录归属和当前资格再清理。已发布的整套预览在下一次成功提交前仍可读取。入口已备齐独立产物时（例如原生 R），提交时在同一把锁内取得资格。
+
+发布前核对资格与三个文件的归属。返回内联 SVG 前核对当前指针的序号及本次清单，防止另一个会话或重入
+绘制抢先更新后回传错配内容。`preview_superseded` 表示本请求已失效，v1 保留请求标识且禁止重试，
+它不作废后继者的预览，也不属于 `preview_poisoned` 那类致命会话错误。
 
 **同代发布**（`figcapture.publish_preview`）：每次发布写一个**不可变**的 `.gen-<序号>/<stem>.svg|json`，
 账本 `.preview-ledger` 里该 stem 的记录（`seq` / `svg_bytes` / `capabilities`）就是**指针**，也是完成描述符；
@@ -321,6 +339,10 @@ runtimeasset 物化，全经 `figcapture.usable_preview_path` / 各 worker 的 `
 一次解出，两份出自同一次发布；只要一份的用 `usable_preview_path`（指向账本里那一代）。没有指针 = 无预览，
 目录里碰巧同名的文件、`.part` 临时件、被取代的旧代目录（落后 `GENERATION_GRACE` 个序号**且**过了 `GENERATION_GRACE_SECONDS` 秒才清，
 刚解出旧路径的读方不会撞上刚删的文件）读方都看不见。
+
+持账本锁排他创建代目录。账本缺失或代名被占用时，扫描现存的合法代号一次，在最大代号之后只尝试一次。
+禁止先删同名目录。任何指针的序号超过账本总序号时拒绝发布。提交前失败的目录清理和提交后撤掉旧失效标记都在放锁前完成，
+防止失败者误删后继者刚提交的新一代。异常发生时要在锁内再读账本，若指针已切换或无法确认，保留文件交给正常回收。
 
 失败语义：提交前任何一步失败，新代目录撤掉、账本不动——**上一版整套原封不动，没有「还原」这一步**；
 账本**存在但读不出来 / 格式坏**（`PreviewLedgerUnreadable`）发布失败并如实报错，**不许**当空账本重建
@@ -337,12 +359,18 @@ native 另带 `figure_facts`（逐图 `state` / `generation` / `capabilities` / 
 对象**本次运行成功 save 的原产物，`SavefigObservations.saved_originals` 按 Figure 身份认领并对账字节数 / mtime，
 绝不按 basename 或目录扫描找替身）是独立的事实——Saved Stage 的磁盘原件与之后 Unsaved Final 的活对象不必相同。
 
+逐图失败时只隐藏本次开始时看到的上一代。新批次在准备第一张图之前一次性记录各 stem 的序号，
+活图重建沿用本会话实际发布的序号。没有上一代就不删，后继者已经发布也不删。
+`hide_failed_preview` 在账本锁内比较并摘除指针，写回失败就在同一把锁内落失效标记。
+读盘权限不足而无法确认归属时，或必须写标记却写不下时，用 `PreviewPoisoned` 终止失败的会话，
+禁止给后继者盖失效标记。初次及复核均读到坏格式的账本仍按原规则隔离，发布方不能用空账本替换它。
+
 ### 保留的兜底层级（P01b）
 
-原子指针之后，发布路径不再产生「新旧错配」，下面几级只在遗留路径上可达，代码保留（`mark_preview_invalid` /
-`poison_preview_dir` / `PreviewPoisoned` 仍被父进程三条控制面识别）：
+发布前失败保留上一版。逐图捕获失败必须隐藏归属于本次的旧预览。若无法安全摘除指针，
+按下列层级处理。被新请求取代的绘制不进入这些兜底路径。
 
-1. **磁盘失效标记**（`.<stem>.preview-invalid`，`mark_preview_invalid` 返回是否写成，**不许吞**）：读方回「无预览」。
+1. **磁盘失效标记**（`.<stem>.preview-invalid`，`hide_failed_preview` 或显式 `mark_preview_invalid` 必须检查返回值）：读方回「无预览」。
 2. **会话作废**：`PreviewPoisoned`（`protocol_code = preview_poisoned`，非 retryable，build 里也不归 `script_error`）。
    父进程在**三条控制面**上同样处理：Python 池 `_error_of` 与 workerd `_to_worker_error`
    （`preview_poisoned ∈ _FATAL_CODES`）判死会话、下一次 `get()` 重建；native `_request` 把传输标 `poison`

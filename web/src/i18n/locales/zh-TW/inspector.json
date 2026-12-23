@@ -116,11 +116,11 @@
       "usageNone": "沒有物件使用",
       "hint": "使用此變數的物件會隨之更新；您手動編輯過的物件則維持不變。",
       "roles": {
-        "membrane": "膜",
-        "membrane_protein": "膜蛋白",
-        "soluble": "可溶性分子",
-        "nucleic": "核酸",
-        "organelle": "胞器",
+        "membrane": "顏色 1",
+        "membrane_protein": "顏色 2",
+        "soluble": "顏色 3",
+        "nucleic": "顏色 4",
+        "organelle": "顏色 5",
         "accent": "強調"
       },
       "neutral": {
@@ -172,7 +172,7 @@
     "rulers": "尺標",
     "safeArea": "安全留白",
     "safeAreaOff": "關閉",
-    "safeAreaTip": "僅為畫布上的參考框，不會裁切內容，也不影響匯出。",
+    "safeAreaTip": "僅供參考，不影響匯出",
     "show": "顯示",
     "snap": "自動對齊",
     "snapEnable": "啟用貼齊",
@@ -266,12 +266,10 @@
     }
   },
   "element": {
-    "absentAppearance": "此元素由指令碼產生；此版本尚不支援在此編輯。",
+    "absentAppearance": "尚不支援在此編輯此元素的外觀。",
     "advanced": "進階",
     "alignBaseline": "基準",
-    "alignBaselineSize": "大小基準",
     "alignHdist": "水平均分（需要 3 個以上）",
-    "alignHint": "只會調整圖內配置；圖在畫布上的大小維持不變。",
     "alignHintAnnotations": "所選的畫布標註會移到同一條基線上，其在畫布上的位置會隨之改變。",
     "alignInvalid": "所選項目中有元素的幾何資料無效，已取消對齊。",
     "alignNoop": "這些元素已對齊。",
@@ -281,8 +279,6 @@
     "alignSameW": "相同寬度（以最後選取的元素為準）",
     "alignSyncing": "正在同步圖內配置，稍後即可對齊。",
     "alignSyncingTip": "{{tip}} · 正在同步圖內配置",
-    "alignTitleElements_other": "已選取 {{count}} 個元素",
-    "alignTitleObjects_other": "已選取 {{count}} 個物件",
     "alignVdist": "垂直均分（需要 3 個以上）",
     "axesOnlySuffix": "{{tip}} · 僅限子圖",
     "axis": {
@@ -333,7 +329,7 @@
     "hatchFollowEdge": "跟隨邊緣",
     "hiddenElements_other": "已隱藏的元素（{{count}}）",
     "hint": {
-      "scatterSize": "pt² 是面積而非直徑；數值加倍時，每個點的寬度約變為 1.4 倍。"
+      "scatterSize": "數值為面積（pt²），加倍時點徑約增為 1.4 倍。"
     },
     "invert": "反轉",
     "invertAria": "反轉座標軸",
@@ -382,8 +378,6 @@
     "setAxesWidth": "變更子圖寬度",
     "sourceAdvanced": "來源檔案",
     "techDetails": "技術細節",
-    "textBatchHintMixed_other": "元素類型不同：僅列出共用的文字樣式。",
-    "textBatchTitle_other": "{{count}} 個文字元素的共用樣式",
     "traceback": "錯誤詳細資訊",
     "useAssistant": "使用 AI 助理完成",
     "waiting": "正在等候引擎繪製…",
@@ -721,18 +715,17 @@
   "lock": "鎖定",
   "locked": "已鎖定",
   "modelGroup": {
-    "colorSourceFrom": "{{colorbar}}的色彩映射與範圍來自「{{source}}」。群組只負責結構與配置；如要變更顏色，請在色條或影像上調整。",
+    "colorSourceFrom": "色彩映射與範圍來自「{{source}}」。",
     "colorSourceTitle": "顏色來源",
     "colorSourceUnknown": "{{colorbar}}的顏色來源並非圖內元素。群組只負責結構與配置。",
-    "layoutHint": "拖移任一成員即可移動整個群組；拖移群組框的控點即可縮放。子圖與色條會保持相對位置。",
     "layoutLocked": "部分成員的位置由 matplotlib 自動決定，因此無法整體移動或縮放此群組。",
     "layoutSyncing": "正在同步圖內配置，稍後即可縮放整個群組。",
     "memberSeparator": "、",
-    "membersTitle_other": "成員（{{count}}）",
     "selectColorSource": "選取「{{label}}」",
     "sharedColorbar": "共用色條群組（{{members}}）",
     "layoutMemberLocked": "此群組中有成員已鎖定，因此無法移動或縮放群組。請先在元素樹中將其解鎖。",
-    "layoutIncomplete": "部分成員在此次繪製中沒有位置資訊，因此目前無法移動或縮放群組。"
+    "layoutIncomplete": "部分成員在此次繪製中沒有位置資訊，因此目前無法移動或縮放群組。",
+    "membersTitle": "成員"
   },
   "objectActions": "物件動作",
   "overlay": "覆蓋顯示",
@@ -857,6 +850,7 @@
     "color": "顏色",
     "columnspacing": "欄間距",
     "direction": "刻度方向",
+    "ecolor": "誤差線顏色",
     "edgecolor": "邊緣顏色",
     "elev": "仰角",
     "endpoints_frac": "位置",
@@ -969,6 +963,7 @@
     "xscale": "X 軸尺度",
     "ylim": "Y 範圍",
     "yscale": "Y 軸尺度",
+    "zlim": "Z 範圍",
     "zorder": "堆疊順序",
     "loc_anchor": "錨點",
     "title": "標題"
@@ -1231,6 +1226,7 @@
     "fontFromGeneric": "來自指令碼中的「{{generic}}」字型設定",
     "fontNoMatch": "沒有相符的字型",
     "fontSearch": "搜尋字型",
+    "fontMissingDrawn": "此字型未安裝，圖中實際使用 {{face}}。",
     "fontMissingHint": "此字型未安裝，因此圖中改用其他字型。",
     "fontMissingTag": "（未安裝）",
     "size": "大小"

@@ -17,7 +17,7 @@
 
 use std::io::{Read, Write};
 use std::net::{Ipv4Addr, SocketAddr, TcpStream};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 /// 远程引擎在 `/api/version` 的 `features` 里报的能力标记。
 ///
@@ -31,7 +31,7 @@ pub const REMOTE_WINDOW_FEATURE: &str = "desktop-remote-window";
 const PROBE_CONNECT_TIMEOUT: Duration = Duration::from_secs(3);
 const PROBE_IO_TIMEOUT: Duration = Duration::from_secs(5);
 /// `/api/version` 的回应只有几十个字节；读满这么多还没完就不是它。
-const PROBE_MAX_BYTES: u64 = 64 * 1024;
+const PROBE_MAX_BYTES: usize = 64 * 1024;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct LoginUrl {
@@ -131,22 +131,24 @@ pub fn parse_login_url(raw: &str) -> Result<LoginUrl, ConnectError> {
     })
 }
 
-/// 判一份 `GET /api/version` 的原始 HTTP 回应。返回远程引擎的版本号。
-pub fn judge_version_response(raw: &[u8]) -> Result<String, ConnectError> {
+fn version_response(raw: &[u8]) -> Result<serde_json::Value, ConnectError> {
     let text = String::from_utf8_lossy(raw);
     let (head, body) = text
         .split_once("\r\n\r\n")
         .ok_or(ConnectError::NotTavotto)?;
-    let status_ok = head
-        .lines()
-        .next()
-        .and_then(|l| l.split_whitespace().nth(1))
-        == Some("200");
+    let status_ok = head.lines().next().is_some_and(|line| {
+        let mut tokens = line.split_ascii_whitespace();
+        matches!(tokens.next(), Some("HTTP/1.0" | "HTTP/1.1")) && tokens.next() == Some("200")
+    });
     if !status_ok {
         return Err(ConnectError::NotTavotto);
     }
-    let json: serde_json::Value =
-        serde_json::from_str(body.trim()).map_err(|_| ConnectError::NotTavotto)?;
+    serde_json::from_str(body.trim()).map_err(|_| ConnectError::NotTavotto)
+}
+
+/// 判一份 `GET /api/version` 的原始 HTTP 回应。返回远程引擎的版本号。
+pub fn judge_version_response(raw: &[u8]) -> Result<String, ConnectError> {
+    let json = version_response(raw)?;
     let version = json
         .get("version")
         .and_then(|v| v.as_str())
@@ -162,16 +164,25 @@ pub fn judge_version_response(raw: &[u8]) -> Result<String, ConnectError> {
     Ok(version)
 }
 
-/// 问一次 `http://127.0.0.1:<port>/api/version`（公开端点，ADR 0008）。阻塞，调用方放
-/// 到 `spawn_blocking` 里。HTTP/1.0 + `Connection: close`：读到对端关闭即是全文，
-/// 不必为这一次请求引一个 HTTP 客户端。
-pub fn probe(port: u16) -> Result<String, ConnectError> {
+/// 只访问 127.0.0.1 的公开版本端点。不经过系统代理、不跟重定向，不带任何登录凭据。
+/// 桌面首开从同一个绝对截止时刻扣时间，防止逐字节慢回包把握手无限延长。
+fn request_version(port: u16, deadline: Option<Instant>) -> Result<Vec<u8>, ConnectError> {
+    let remaining = |limit: Duration| match deadline {
+        Some(end) => end
+            .checked_duration_since(Instant::now())
+            .filter(|d| !d.is_zero())
+            .ok_or(ConnectError::Unreachable),
+        None => Ok(limit),
+    };
     let addr = SocketAddr::from((Ipv4Addr::LOCALHOST, port));
-    let mut stream = TcpStream::connect_timeout(&addr, PROBE_CONNECT_TIMEOUT)
+    let mut stream = TcpStream::connect_timeout(
+        &addr,
+        remaining(PROBE_CONNECT_TIMEOUT)?.min(PROBE_CONNECT_TIMEOUT),
+    )
+    .map_err(|_| ConnectError::Unreachable)?;
+    stream
+        .set_write_timeout(Some(remaining(PROBE_IO_TIMEOUT)?.min(PROBE_IO_TIMEOUT)))
         .map_err(|_| ConnectError::Unreachable)?;
-    let _ = stream.set_read_timeout(Some(PROBE_IO_TIMEOUT));
-    let _ = stream.set_write_timeout(Some(PROBE_IO_TIMEOUT));
-    // Host 必须是 `127.0.0.1:<port>` 这一种写法，否则引擎回 403（ADR 0008）
     let req = format!(
         "GET /api/version HTTP/1.0\r\nHost: 127.0.0.1:{port}\r\nAccept: application/json\r\nConnection: close\r\n\r\n"
     );
@@ -179,9 +190,44 @@ pub fn probe(port: u16) -> Result<String, ConnectError> {
         .write_all(req.as_bytes())
         .map_err(|_| ConnectError::Unreachable)?;
     let mut raw = Vec::new();
-    // 读超时 / 对端中途断开：手里有多少算多少，交给判据去说「不是 Tavotto」
-    let _ = stream.take(PROBE_MAX_BYTES).read_to_end(&mut raw);
-    judge_version_response(&raw)
+    let mut buf = [0u8; 4096];
+    loop {
+        stream
+            .set_read_timeout(Some(remaining(PROBE_IO_TIMEOUT)?))
+            .map_err(|_| ConnectError::Unreachable)?;
+        match stream.read(&mut buf) {
+            Ok(0) => return Ok(raw),
+            Ok(n) if raw.len() + n <= PROBE_MAX_BYTES => raw.extend_from_slice(&buf[..n]),
+            Ok(_) => return Err(ConnectError::NotTavotto),
+            Err(e) if e.kind() == std::io::ErrorKind::Interrupted => continue,
+            // 远程转发可能在完整正文送达后断开，保持原来的判据。
+            Err(_) if deadline.is_none() => return Ok(raw),
+            Err(_) => return Err(ConnectError::Unreachable),
+        }
+    }
+}
+
+/// 只检查本机 sidecar 能否应答。远程窗口的能力要求不适用于本机。
+pub(crate) fn sidecar_ready(port: u16, deadline: Instant) -> Result<(), ConnectError> {
+    let raw = request_version(port, Some(deadline))?;
+    if raw.is_empty() {
+        return Err(ConnectError::Unreachable);
+    }
+    let json = version_response(&raw)?;
+    if ["version", "build"].iter().all(|key| {
+        json.get(key)
+            .and_then(|v| v.as_str())
+            .is_some_and(|s| !s.is_empty())
+    }) {
+        Ok(())
+    } else {
+        Err(ConnectError::NotTavotto)
+    }
+}
+
+/// 问一次公开版本端点并核对远程窗口所需的能力（ADR 0105）。阻塞，调用方放到 spawn_blocking。
+pub fn probe(port: u16) -> Result<String, ConnectError> {
+    judge_version_response(&request_version(port, None)?)
 }
 
 /// 远程实例窗口的「这一轮」：窗口代次 + 此刻放行的本机端口。
@@ -252,6 +298,44 @@ pub fn finish_connect<N: Navigate + ?Sized>(
         return Err(ConnectError::BadWindow);
     }
     nav.navigate()
+}
+
+// 同时用于探测本身和完整握手的回归。若实现跳过请求，失败也不能卡死在 accept。
+#[cfg(test)]
+pub(crate) fn read_test_probe(listener: &std::net::TcpListener) -> TcpStream {
+    use std::io::BufRead;
+    let port = listener.local_addr().unwrap().port();
+    let limit = Instant::now() + Duration::from_secs(30);
+    listener.set_nonblocking(true).unwrap();
+    let stream = loop {
+        match listener.accept() {
+            Ok((stream, _)) => break stream,
+            Err(e) if e.kind() == std::io::ErrorKind::WouldBlock && Instant::now() < limit => {
+                std::thread::sleep(Duration::from_millis(2));
+            }
+            Err(e) => panic!("missing readiness request: {e}"),
+        }
+    };
+    stream.set_nonblocking(false).unwrap();
+    stream
+        .set_read_timeout(Some(Duration::from_secs(5)))
+        .unwrap();
+    stream
+        .set_write_timeout(Some(Duration::from_secs(5)))
+        .unwrap();
+    let mut reader = std::io::BufReader::new(&stream);
+    for expected in [
+        "GET /api/version HTTP/1.0\r\n".to_string(),
+        format!("Host: 127.0.0.1:{port}\r\n"),
+        "Accept: application/json\r\n".to_string(),
+        "Connection: close\r\n".to_string(),
+        "\r\n".to_string(),
+    ] {
+        let mut line = String::new();
+        reader.read_line(&mut line).unwrap();
+        assert_eq!(line, expected);
+    }
+    stream
 }
 
 #[cfg(test)]
@@ -356,13 +440,37 @@ mod tests {
     }
 
     #[test]
+    fn local_readiness_needs_http_and_does_not_exchange_credentials() {
+        fn send(reply: Vec<u8>) -> Result<(), ConnectError> {
+            let listener = std::net::TcpListener::bind(("127.0.0.1", 0)).unwrap();
+            let port = listener.local_addr().unwrap().port();
+            let server = std::thread::spawn(move || {
+                let mut stream = read_test_probe(&listener);
+                let _ = stream.write_all(&reply);
+            });
+            let result = sidecar_ready(port, Instant::now() + Duration::from_secs(5));
+            server.join().unwrap();
+            result
+        }
+        // Serving the installed UI is independent of the remote-window feature.
+        let body = r#"{"version":"1.0.3","build":"index-123"}"#;
+        assert_eq!(send(http("200 OK", body)), Ok(()));
+        for raw in [
+            http("200 OK", r#"{"version":"1.0.3"}"#),
+            http("200 OK", "<html>proxy</html>"),
+            http("403 Forbidden", body),
+            http("302 Found", body),
+            format!("garbage 200 OK\r\n\r\n{body}").into_bytes(),
+            http("200 OK", &format!("{body}{}", " ".repeat(PROBE_MAX_BYTES))),
+        ] {
+            assert!(send(raw).is_err());
+        }
+    }
+
+    #[test]
     fn probing_a_closed_port_says_unreachable() {
-        // 绑一个端口再放掉：拿到的是此刻没人听的端口
-        let port = std::net::TcpListener::bind("127.0.0.1:0")
-            .unwrap()
-            .local_addr()
-            .unwrap()
-            .port();
+        // 1 号端口没人听，也不在系统随机分配的范围里，不会撞上并行测试的端口
+        let port = 1;
         assert_eq!(probe(port), Err(ConnectError::Unreachable));
     }
 

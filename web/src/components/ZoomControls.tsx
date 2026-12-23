@@ -24,9 +24,6 @@ export function ZoomControls() {
   // 预设那一组是**互斥取值**：当前档带勾。缩放不是整数档时一个都不勾（「不知道是哪一档」
   // 有自己的取值，不能就近归到相邻那一档）
   const preset = ZOOM_PRESETS.find((z) => Math.abs(z - zoom) < 1e-6)
-  // 与动作同一个判据：选中的全隐藏了 / 面积为 0 / 快速编辑里选区不含正在编辑的那张图都置灰
-  // （隐藏不清选区，只看 ids 长度会留一个空转的入口；快编里 ⌘A 选进来的版面对象这一屏看不见）
-  const canZoomSelection = useCanZoomToSelection()
 
   return (
     /* 缩放是一颗文本钮「114% ⌄」（2026-09-15 打磨批次 F，L3；适应画布的图标钮已并进浮动工具条）：
@@ -105,17 +102,25 @@ export function ZoomControls() {
         >
           {t('topbar.fitCanvas')}
         </MenuItem>
-        {/* 缩放到选中（⇧2）：没有（可见的）选中时置灰，不去适应整页冒充 */}
-        <MenuItem
-          shortcut={keyOf('zoomSelection')}
-          disabled={!canZoomSelection}
-          onSelect={() => void zoomToSelection()}
-          data-zoom-selection-item
-        >
-          {t('topbar.zoomSelection')}
-        </MenuItem>
+        <ZoomSelectionItem />
       </Menu>
     </div>
+  )
+}
+
+// 只有展开的菜单需要根据当前选区的可见边界判断能否缩放。
+function ZoomSelectionItem() {
+  const { t } = useTranslation('workspace')
+  const canZoomSelection = useCanZoomToSelection()
+  return (
+    <MenuItem
+      shortcut={keyOf('zoomSelection')}
+      disabled={!canZoomSelection}
+      onSelect={() => void zoomToSelection()}
+      data-zoom-selection-item
+    >
+      {t('topbar.zoomSelection')}
+    </MenuItem>
   )
 }
 

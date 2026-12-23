@@ -8,7 +8,7 @@
 import { formatMessage, literal } from '@/i18n'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { emptyProject, type FigureSnapshot, type PanelObject, type TextObject } from '@/types/document'
-import { readProjectFile, type ProjectFileBinding } from '@/lib/projectFile'
+import { forgetProjectFilesInSession, readProjectFile, type ProjectFileBinding } from '@/lib/projectFile'
 import { setCurrentProjectId } from '@/lib/session'
 import { forgetLayoutRevisions, knownLayoutRevision } from '@/lib/layoutRevision'
 import { runManualSave } from './actions'
@@ -111,6 +111,7 @@ let stopAutosave: () => void
 
 beforeEach(async () => {
   localStorage.clear()
+  forgetProjectFilesInSession()
   projectFiles.clear()
   autosave.clear()
   requests.length = 0
@@ -124,7 +125,7 @@ beforeEach(async () => {
   layoutFigureSnapshots = undefined
   forgetLayoutRevisions()
   setCurrentProjectId('pjA')
-  useUiStore.setState({ layoutOpen: false, layoutConflict: null, layoutName: null, status: null })
+  useUiStore.setState({ layoutOpen: false, layoutConflict: null, layoutName: null, status: null, statusTone: 'info' })
   useDocumentStore.setState({ projectFolderMissingFor: null })
   useTimelineStore.getState().setNamingOpen(false)
   await s().switchDocument(emptyProject(), 'd_save')
@@ -362,7 +363,7 @@ describe('始终保存（后端开着「自动保存写进项目」）：⌘S �
   it('写进项目撞上外部修改还悬着：⌘S 进冲突岔口（写回绑定文件拿 409），不开命名小框', async () => {
     projectFiles.set('排版一', '{"theirs":1}')
     bind({ revision: 'stale' })
-    useDocumentStore.setState({ projectConflict: { docId: 'd_save', base: 'stale' } })
+    useDocumentStore.setState({ projectConflict: { docId: 'd_save', projectId: 'pjA', file: 'tavottofile/排版一.json', base: 'stale' } })
     edit('t1')
     await runManualSave()
     expect(useUiStore.getState().layoutOpen).toBe(true)
@@ -407,6 +408,21 @@ describe('写回的并发与项目切换', () => {
       open()
     }
   }
+
+  it('同一文件被重新绑定到新版，旧请求的成功回执不会取代新绑定', async () => {
+    const prior = '{"old":1}'
+    const newer = '{"external":2}'
+    projectFiles.set('排版一', prior)
+    bind({ revision: revisionOf(prior) })
+    edit('mine')
+    beforeLayoutWrite = () => {
+      bind({ revision: revisionOf(newer), dirty: true })
+      beforeLayoutWrite = null
+    }
+    await runManualSave()
+    expect(written).toHaveLength(1)
+    expect(activeProjectFile()).toMatchObject({ revision: revisionOf(newer), dirty: true })
+  })
 
   it('⌘S 连按三下：串行写，后一次带着前一次写成的修订号，不弹冲突', async () => {
     bind()
@@ -576,6 +592,10 @@ describe('⌘S 链上每个 await 点之后切走', () => {
       edit('other')
     },
     换项目: () => setCurrentProjectId('pjB'),
+    切回原项目: () => {
+      setCurrentProjectId('pjB')
+      setCurrentProjectId('pjA')
+    },
     同一份重新载入: () => s().switchDocument(s().buildProject(), 'd_save'),
     另存为改绑: () => bind({ ...B_FILE, revision: 'rev-b' }),
   }
@@ -626,6 +646,28 @@ describe('⌘S 链上每个 await 点之后切走', () => {
       expect(useUiStore.getState().statusTone).toBe('error')
       expect(statusText()).toContain('没有写入项目里的 tavottofile/排版一.json')
     }
+  })
+
+  it('切走后再回原项目：旧队列项退出，本次明确按下的保存仍会写成', async () => {
+    bind()
+    edit('t1')
+    const release = hold('layout')
+    const first = runManualSave()
+    await tick()
+    edit('t2')
+    const stale = runManualSave()
+    await tick()
+    switches.切回原项目()
+    edit('t3')
+    const current = runManualSave()
+    await tick()
+    expect(requests).toHaveLength(1)
+    release()
+    await Promise.all([first, stale, current])
+    expect(requests).toHaveLength(2)
+    expect(JSON.parse(projectFiles.get('排版一')!).canvases[0].objects.map((o: TextObject) => o.id))
+      .toEqual(['t1', 't2', 't3'])
+    expect(s().projectFile?.dirty).toBe(false)
   })
 
   it('排着一次时另存为改绑，再按 ⌘S：新的那次自成一项写进新文件，不被并进旧的那项一起跳过', async () => {
@@ -731,7 +773,7 @@ describe('localStorage 写失败', () => {
 
 
 describe('missing SVG snapshots stay silent on save (they are explained when exporting SVG)', () => {
-  it.each([true, false])('explicit save shows the plain done message (project=%s)', async (inProject) => {
+  it.each([true, false])('explicit save retains the usual confirmation without SVG warnings (project=%s)', async (inProject) => {
     if (inProject) bind()
     else setCurrentProjectId(null)
     svgWarnings = ['figures/source.pdf']
@@ -741,8 +783,17 @@ describe('missing SVG snapshots stay silent on save (they are explained when exp
     expect('svgSnapshotWarnings' in s()).toBe(false)
     expect(statusText()).not.toContain('figures/source.pdf')
     expect(statusText()).not.toContain('SVG')
-    expect(useUiStore.getState().statusTone).toBe('done')
-    expect(inProject ? written.length : autosave.size).toBe(1)
+    if (inProject) {
+      expect(statusText()).toContain('已保存到项目文件夹')
+      expect(useUiStore.getState().statusTone).toBe('done')
+      expect(written).toHaveLength(1)
+    } else {
+      // 未开项目时 ⌘S 只打开命名框，不会发「已保存」通知。色调可能是上一条消息的。
+      expect(useTimelineStore.getState().namingOpen).toBe(true)
+      expect(useUiStore.getState().status).toBeNull()
+      const doc = JSON.parse(autosave.get('d_save')!)
+      expect(doc.canvases[0].objects.map((o: TextObject) => o.id)).toEqual(['t-svg'])
+    }
   })
 })
 

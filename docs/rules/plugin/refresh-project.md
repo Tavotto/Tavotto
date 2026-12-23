@@ -9,8 +9,8 @@
 sheet: codex-plugin/AGENTS.md
 order: 40
 改到: `tavotto_refresh_project`、`bridge.refresh_project()`
-主题: 改过脚本之后的显式刷新 → `refresh-project.md`
-必守要点: 两条路都不复制 discover、不 probe、不跑脚本；项目只来自授权；结果里没有绝对路径；用例绝不真的探 5089
+主题: 改脚本后的显式刷新 → `refresh-project.md`
+必守要点: 两条路都不复制 discover、不 probe、不跑脚本；项目只来自授权；结果里没有绝对路径；用例不真探 5089
 -->
 
 - **`tavotto_refresh_project` 是第七个工具**，也是模型改完 .py 之后该调的那一步；技能与

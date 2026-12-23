@@ -4,7 +4,7 @@
 输出逐条问题与一个三档结论。**本期只有判据，没有接进任何写入路径**（`add` / `svgimport` 的接入是后面的期）；
 不过就让调用方回 `next` 提示用补丁操作 `simplify` 自己重写，**这里不偷偷简化、也不改入参**。
 
-适用对象：`type == "path"` 且**不带 `glyph`**（带 `glyph` 的图元路径由参数重生成，不核）。别的对象回 `skipped`。
+适用对象：`type == "path"` 且**不带 `glyph`**（带 `glyph` 的是旧文档里的图元，不核）。别的对象回 `skipped`。
 
 判据（数是起步值，要用真图校准；全部集中在下面的常量里）：
 
@@ -15,7 +15,7 @@
    超过 `SMOOTH_FAIL_DEG` 记 fail；任一侧手柄短于 `EPS_MM`（等于没有手柄）不判。
 3. `zero_length_segment`（一段的四个控制点全部重合）与 `coincident_anchors`（相邻锚点重合）：距离 < `EPS_MM`，fail。
    闭合子路径把「最后一个锚点 → 第一个锚点」也算相邻（常见毛病：最后一个锚点是第一个的复本）。
-4. `too_many_anchors`：每个子路径锚点数 > 「可见拐角数 × 2 + 8」，fail。拐角 = 把子路径拍平后转角 > `CORNER_DEG` 的点。
+4. `too_many_anchors`：每个子路径锚点数 > 「（可见拐角数 + 来回折返次数）× 2 + 8」，fail。拐角 = 把子路径拍平后转角 > `CORNER_DEG` 的点。
 5. `not_really_closed`：没标闭合、但首尾锚点重合（< `EPS_MM`）→ 看起来闭合其实没闭合，fail；
    `filled_but_open`：有填充却没闭合（渲染时被隐式闭合，编辑时看不出缺口），warn。
 6. `too_few_anchors`：子路径少于 2 个锚点（画不出线），fail。
@@ -42,7 +42,7 @@ SMOOTH_FAIL_DEG = 5.0
 CORNER_DEG = 30.0
 #: 每段三次曲线拍平成多少步（只用来数拐角）
 FLATTEN_STEPS = 16
-#: 锚点上限 = 拐角数 × ANCHOR_PER_CORNER + ANCHOR_BASE
+#: 锚点上限 =（拐角数 + 折返次数 `turn_count`）× ANCHOR_PER_CORNER + ANCHOR_BASE
 ANCHOR_PER_CORNER = 2
 ANCHOR_BASE = 8
 
@@ -188,8 +188,32 @@ def corner_count(sp: dict) -> int:
     return corners
 
 
-def anchor_limit(corners: int) -> int:
-    return corners * ANCHOR_PER_CORNER + ANCHOR_BASE
+def turn_count(sp: dict) -> int:
+    """曲线在 x / y 方向上来回了多少次（折返不到 `EXTREMUM_WARN_MM` 的小抖动不算）。
+    判据 1 要求每个极值处都有锚点，这些锚点不能反过来被判据 4 算作多余（波浪形的膜、螺旋）。"""
+    pts = _flatten(sp)
+    total = 0
+    for k in (0, 1):
+        if not pts:
+            break
+        way, far = 0, pts[0][k]
+        for q in [*pts[1:], *([pts[0]] if sp["closed"] else [])]:
+            d = q[k] - far
+            if way * d > 0 or (way == 0 and abs(d) >= EXTREMUM_WARN_MM):
+                way, far = (1 if d > 0 else -1), q[k]
+            elif way * d <= -EXTREMUM_WARN_MM:
+                way, far = -way, q[k]
+                total += 1
+    return total
+
+
+def anchor_limit(corners: int, turns: int = 0) -> int:
+    return (corners + turns) * ANCHOR_PER_CORNER + ANCHOR_BASE
+
+
+def limit_of(sp: dict) -> int:
+    """这条子路径（mm，手柄齐全）最多该有几个锚点。"""
+    return anchor_limit(corner_count(sp), turn_count(sp))
 
 
 # ------------------------------------------------------------------ 判据
@@ -311,7 +335,7 @@ def _check_subpath(si: int, sp: dict, fill: bool) -> list[dict]:
                     f"{_where(si, None)}有填充却没有闭合（首尾相距 {_dist(first, last):.2f} mm）。",
                 )
             )
-    limit = anchor_limit(corner_count(sp))
+    limit = limit_of(sp)
     if len(nodes) > limit:
         out.append(
             _issue(

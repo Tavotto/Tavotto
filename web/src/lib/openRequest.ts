@@ -18,20 +18,20 @@
  *  3. **找不到就说找不到**：绝不退而求其次选中别的面板——用户要的是那一张。
  */
 import { msg } from '@/i18n'
-import { currentProjectId } from '@/lib/session'
+import { captureProjectEpoch, type ProjectEpochGuard } from '@/lib/projectEpoch'
 import { whenDocumentSettledForEntry } from '@/store/documentRestore'
 import { findFigurePanel, openFastEdit } from '@/store/workspace'
-import { useAssetStore } from '@/store/assetStore'
+import { pendingPanelLoad, useAssetStore } from '@/store/assetStore'
+import { retryOrFeedback } from '@/store/failureExit'
 import { useFigurePickerStore } from '@/store/figurePickerStore'
 import { useNativeSessionStore } from '@/store/nativeSessionStore'
 import { useProjectStore } from '@/store/projectStore'
 import { exactPanelRender, renderKeyOf, useRenderStore } from '@/store/renderStore'
 import { useRuntimeAssetStore } from '@/store/runtimeAssetStore'
 import { useScriptRunStore, whenScriptIdle } from '@/store/scriptRunStore'
-import { useUiStore } from '@/store/uiStore'
+import { statusActionShown, type StatusAction, useUiStore } from '@/store/uiStore'
 import { backendErrorText, postHandoffDisplayAck } from '@/lib/api'
-import type { HandoffDisplayAck } from '@/lib/api'
-import type { PanelInfo, RuntimeAssetInfo } from '@/lib/api'
+import type { CapturedFigureDescriptor, HandoffDisplayAck, PanelInfo, PanelsResponse, RuntimeAssetInfo } from '@/lib/api'
 import { panelStemOf } from '@/lib/panelStem'
 
 // 「这个磁盘文件属于哪张图」的判据只在 `lib/panelStem.ts`；这里转出给老的 import 路径
@@ -171,55 +171,133 @@ function ackRepeatHandoff(fileId: string): void {
 /** 「还没运行过」那条提示的主人：点「运行」先收掉自己那一条 */
 const RUNTIME_RUN_OWNER = 'handoff.runtimeNeedsRun'
 
+async function whenAssetsSettledForEntry(target: ProjectEpochGuard) {
+  // 落图和 Figure 选择器都等文档恢复。来回切到同一项目也算换代。
+  let verdict = target.still() ? await whenDocumentSettledForEntry(target.pj) : 'superseded'
+  // 首次请求期间可能已经收到了变更。只等待现有补问，绝不按旧文件名落图。
+  while (verdict === 'ready' && target.still()) {
+    const disk = pendingPanelLoad()
+    const runtime = useRuntimeAssetStore.getState()
+    if (!disk && !runtime.assetsLoading) break
+    await Promise.all([disk, runtime.assetsLoading && runtime.loadAssets()])
+    if (!target.still()) break
+    verdict = await whenDocumentSettledForEntry(target.pj)
+  }
+  return verdict
+}
+
+function assetReadFailed(): boolean {
+  return useAssetStore.getState().error !== null || useRuntimeAssetStore.getState().assetsError !== null
+}
+
+// 提示退场时旧按钮还留在 DOM，且下一次交接可能复用同一个 owner。
+function currentAction(still: () => boolean, action?: StatusAction): StatusAction | undefined {
+  if (!action) return
+  // 提示可能被后来的状态挤到旁边那一槽，两槽都算「还在」（`statusActionShown`）
+  const guarded: StatusAction = {
+    ...action,
+    run: () => {
+      if (still() && statusActionShown(guarded)) action.run()
+    },
+  }
+  return guarded
+}
+
+function retryAssetRead(still: () => boolean, attempt: number, run: (next: number) => unknown) {
+  const owner = 'handoff.assetRead'
+  useUiStore.getState().setStatus(msg('assets.loadFailed', undefined, 'workspace'), 'error', {
+    owner,
+    action: currentAction(still, retryOrFeedback({ owner, attempt, run })),
+  })
+}
+
 /**
- * 「运行」：跑这张图的脚本，跑出预览后接着完成原来的交接（把图放上画布）。
- * 点的时候已换了项目就什么都不做；跑失败 / 停在确认门上，由脚本运行自己的卡片说话——这里只负责把素材库打开让它看得见，不再补一句。
+ * 「运行」只认产生按钮的那次交接、点下时启动的脚本和它实际产出的图。
+ * 失败、取消和确认门都留给脚本卡片，不能用碰巧同名的磁盘文件补位。
  */
-async function runThenLand(asset: RuntimeAssetInfo, pj: string | null): Promise<void> {
-  if (currentProjectId() !== pj) return
-  // 项目代际：A → B → A 回到同一个项目 id 时 pj 对得上、代际已变——每个 await 之后都要一并核
+async function runThenLand(asset: RuntimeAssetInfo, target: ProjectEpochGuard): Promise<void> {
   const epoch = useScriptRunStore.getState().epoch
-  const stale = () => currentProjectId() !== pj || useScriptRunStore.getState().epoch !== epoch
-  // 同脚本正忙（别的配置在跑）时 run() 是 no-op：先等它离开忙态，再提交这一份
+  const stale = () => !target.still() || useScriptRunStore.getState().epoch !== epoch
+  const current = () => useScriptRunStore.getState().byScript[asset.script]
+  // 同脚本正忙（别的配置在跑）时 run() 是 no-op：先等它离开忙态，再提交这一份。
   await whenScriptIdle(asset.script)
   if (stale()) return
-  // 素材按它自己的配置跑（不读当前参数草稿）：无参数那张是显式的 null，不是 undefined
-  await useScriptRunStore.getState().run(asset.script, asset.run_config ?? null)
+  const config = asset.run_config ?? null
+  const before = current()?.gen
+  const running = useScriptRunStore.getState().run(asset.script, config)
+  const mine = current()?.gen
+  await running
+  if (stale() || mine === before) return
   await whenScriptIdle(asset.script)
-  if (stale()) return
-  // 与 applyOpenRequest 同一套解析：先刷新文件素材与 runtime 清单，再按完整身份（id）找 runtime 条目，
-  // 找不到再按磁盘路径找——savefig 的图跑成功后原件已在磁盘上，清单不再返回它的 runtime 条目
-  const resolve = (): string | undefined => {
-    const fresh = (useRuntimeAssetStore.getState().assets ?? []).find((a) => a.id === asset.id && a.descriptor)
-    return fresh?.id ?? findByStem(useAssetStore.getState().panels, asset.stem)?.id
-  }
-  await Promise.all([useAssetStore.getState().load(), useRuntimeAssetStore.getState().loadAssets()])
-  if (stale()) return
-  let landId = resolve()
-  if (!landId) {
-    // `loadAssets` 对在途请求是复用的：运行开始前就发出的那次可能带着旧快照回来——再取一次（此刻已无在途）
-    await useRuntimeAssetStore.getState().loadAssets()
-    if (stale()) return
-    landId = resolve()
-  }
-  if (!landId) {
-    // 没跑出图：失败原因与重试入口在素材库的脚本卡片上——把它打开，别让提示凭空消失
+  const result = current()
+  if (stale() || !result || result.gen !== mine || result.runConfig !== config) return
+  const output = (result.phase === 'captured_one' || result.phase === 'captured_many')
+    && result.descriptors.find(d => d.asset_id === asset.id)
+  if (!output) {
     useUiStore.setState({ leftTab: 'assets', leftOpen: true })
     return
   }
-  if ((await whenDocumentSettledForEntry(pj)) !== 'ready' || stale()) return
-  const ui = useUiStore.getState()
-  const landed = landFigure(landId)
-  if (landed === 'missing') {
-    ui.setStatus(msg('handoff.panelMissing', { stem: asset.stem }, 'project'), 'error')
+
+  const still = () => !stale() && current()?.gen === mine
+  await landRunResult(output, target, still)
+}
+
+// 不复用运行前的快照。这里的自动补问与手动重试都只刷新素材清单，绝不重放脚本。
+async function landRunResult(
+  output: CapturedFigureDescriptor, target: ProjectEpochGuard, still: () => boolean, attempt = 0,
+) {
+  await Promise.all([useAssetStore.getState().load(), useRuntimeAssetStore.getState().loadAssets('refresh')])
+  if (!still()) return
+  // 早于脚本完成的读取可能已经在路上。原件缺席且没有描述符时，只再取一次清单。
+  const runtimeId = () => useRuntimeAssetStore.getState().assets?.find(a =>
+    a.id === output.asset_id && a.descriptor?.asset_id === output.asset_id
+    && a.descriptor.source_fingerprint === output.source_fingerprint,
+  )?.id
+  if (!output.original_artifact && !runtimeId() && !assetReadFailed()) {
+    await useRuntimeAssetStore.getState().loadAssets()
+    if (!still()) return
+  }
+  const verdict = await whenAssetsSettledForEntry(target)
+  if (!still() || verdict !== 'ready') return
+  // savefig 的原件由后端按实际写出的格式判定。不能把本次的 PNG 换成旧 PDF。
+  const original = output.original_artifact
+  const landId = runtimeId() ?? (original ? useAssetStore.getState().byId[original]?.id : undefined)
+  if (assetReadFailed()) {
+    useUiStore.setState({ leftTab: 'assets', leftOpen: true })
+    retryAssetRead(still, attempt, next => landRunResult(output, target, still, next))
     return
   }
-  ui.setStatus(msg(landed === 'selected' ? 'handoff.located' : 'handoff.added', { name: asset.stem }, 'project'), 'done')
+  const ui = useUiStore.getState()
+  const landed = landId ? landFigure(landId) : 'missing'
+  if (!landId || landed === 'missing') {
+    useUiStore.setState({ leftTab: 'assets', leftOpen: true })
+    ui.setStatus(msg('handoff.panelMissing', { stem: output.stem }, 'project'), 'error')
+    return
+  }
+  if (landed === 'deferred') return
+  ui.setStatus(msg(landed === 'selected' ? 'handoff.located' : 'handoff.added', { name: output.stem }, 'project'), 'done')
   if (landed === 'selected') ackRepeatHandoff(landId)
 }
 
 /** 执行一次交接。返回值给测试与调用方看，用户看到的是选中的面板或一条 toast。 */
-export async function applyOpenRequest(req: OpenRequest): Promise<OpenOutcome> {
+export function applyOpenRequest(req: OpenRequest): Promise<OpenOutcome> {
+  return resolveOpenRequest(req)
+}
+
+// 工作台挂载时项目已就绪。先认领 URL，再向这个项目发起新扫描，工作台和
+// URL 交接等同一份结果。后来的 Tauri 事件仍走 applyOpenRequest，独立重扫。
+export function loadWorkspacePanels(): Promise<PanelsResponse | null> {
+  const request = claimUrlOpenRequest()
+  const panels = useAssetStore.getState().load()
+  if (request) void resolveOpenRequest(request, panels)
+  return panels
+}
+
+async function resolveOpenRequest(
+  req: OpenRequest,
+  startupPanels?: Promise<PanelsResponse | null>,
+  attempt = 0,
+): Promise<OpenOutcome> {
   const stem = (req.stem ?? '').trim()
   const pick = (req.pick ?? '').trim()
   const native = (req.native ?? '').trim()
@@ -249,19 +327,8 @@ export async function applyOpenRequest(req: OpenRequest): Promise<OpenOutcome> {
    * 加图，要么被门拒掉，要么（旧设计）抢走初始空白、让旧文档的恢复让位，交接的图成了没有原 overrides 的新面板。
    * 终局只有三种：`ready` 继续落；项目被切走 / 恢复被取代 → 不落、说一句；等了很久用户仍没处理 → 说一句，图在素材库里。
    */
-  let targetPj = currentProjectId()
-  const documentSettled = async (): Promise<boolean> => {
-    // 等的是**这次交接要落进的那个项目**（打开项目那一步之后定下的），不是等到的那一刻碰巧是哪个：
-    // 等的途中用户切走了，应当拿 superseded，而不是转头去等新项目的文档
-    // 恢复没成时不干等用户：和用户自己动手一样处理（静默开新排版 / 自动再试 / 等画布上的卡）
-    const verdict = await whenDocumentSettledForEntry(targetPj)
-    if (verdict === 'ready') return true
-    ui.setStatus(
-      msg(verdict === 'timeout' ? 'handoff.restoreTimeout' : 'handoff.superseded', undefined, 'project'),
-      'error',
-    )
-    return false
-  }
+  let target = captureProjectEpoch()
+  let startupRuntime: Promise<void> | undefined
 
   try {
     const proj = useProjectStore.getState()
@@ -270,13 +337,20 @@ export async function applyOpenRequest(req: OpenRequest): Promise<OpenOutcome> {
       // 换项目：projectStore.open 里已经先冲刷了当前文档的自动保存
       await proj.open(req.project)
       // 打开的就是这次交接要落进的项目；同项目的交接在函数入口记下的就是它
-      targetPj = currentProjectId()
+      target = captureProjectEpoch()
     } else if (proj.phase !== 'open') {
       queueNative()
       ui.setStatus(msg('handoff.noProject', undefined, 'project'), 'error')
       return native ? 'native-pending' : 'no-project'
     } else {
-      await useAssetStore.getState().load()
+      // URL 在工作台初次挂载时就已认领。两份只读清单并行，侧栏挂载也共用同一次在途读取。
+      if (startupPanels && (stem || pick)) startupRuntime = useRuntimeAssetStore.getState().loadAssets()
+      if ((!startupPanels || !(await startupPanels)) && target.still()) {
+        // 连接建立时可能已经排了补问。首读失败可等它，不能再排第三次。
+        // 后来的桌面事件仍需要事件之后的新读取。
+        const refresh = startupPanels ? pendingPanelLoad() : null
+        await (refresh ?? useAssetStore.getState().load())
+      }
     }
   } catch (err) {
     queueNative()
@@ -288,21 +362,9 @@ export async function applyOpenRequest(req: OpenRequest): Promise<OpenOutcome> {
   }
   queueNative()
 
-  // 多 Figure（`tavotto open script.py` 产出不止一张）：打开 Figure 选择器，
-  // **绝不静默选第一张**——选择信息（脚本）由 CLI 带进来，挑哪张归用户。
-  if (pick) {
-    await useRuntimeAssetStore.getState().loadAssets()
-    if (!(await documentSettled())) return 'deferred'
-    useFigurePickerStore.getState().open(pick)
-    return 'picker'
-  }
-
-  // `tavotto run`：这次交接的全部内容就是那一屏确认，没有面板要落。
-  // （图要等用户确认、脚本跑到第一个屏障之后才存在。）
-  if (!stem && native) return 'native-pending'
-
-  // `tavotto open <目录>`：只把图库换过来，不指定面板
-  if (!stem) {
+  if (!stem && !pick) {
+    // `tavotto run` 只排确认屏，不等文档。交接目录只换图库。
+    if (native) return 'native-pending'
     ui.setStatus(
       msg('handoff.projectOpened', { name: useProjectStore.getState().project?.name ?? '' }, 'project'),
       'done',
@@ -310,12 +372,34 @@ export async function applyOpenRequest(req: OpenRequest): Promise<OpenOutcome> {
     return 'project-only'
   }
 
-  // runtime 清单永远查一次（只读端点，不触发执行）：pyplot 捕获的图
-  // **从来没有原件**，磁盘上同名文件只是旧样本——那种碰撞下 runtime
-  // 素材优先，否则交接打开的是陈旧文件（Codex 评审 P1）。
-  await useRuntimeAssetStore.getState().loadAssets()
-  // 下面要看文档里有没有这张图（`findFigurePanel`）并落图：先等恢复落定
-  if (!(await documentSettled())) return 'deferred'
+  // pyplot 捕获的图没有原件，同名磁盘文件只是旧样本。每次交接都需新清单。
+  // URL 的首读失败可补问一次，之后的桌面事件不能沿用事件之前读到的清单。
+  if (startupRuntime) {
+    await startupRuntime
+    const current = useRuntimeAssetStore.getState()
+    if (target.still() && (current.assetsError !== null || current.assetsLoading)) await current.loadAssets()
+  } else if (target.still()) {
+    await useRuntimeAssetStore.getState().loadAssets('refresh')
+  }
+
+  const verdict = await whenAssetsSettledForEntry(target)
+  if (!target.still() || verdict !== 'ready') {
+    ui.setStatus(
+      msg(target.still() && verdict === 'timeout' ? 'handoff.restoreTimeout' : 'handoff.superseded', undefined, 'project'),
+      'error',
+    )
+    return 'deferred'
+  }
+  // 读失败时，磁盘清单会保留旧值，运行时清单会清空。两者都不能证明同名
+  // 产物就是交接要的图。只重试这次落图，不重放项目切换或 native 确认。
+  if (assetReadFailed()) {
+    retryAssetRead(target.still, attempt, next => resolveOpenRequest({ stem, pick }, undefined, next))
+    return 'failed'
+  }
+  if (pick) {
+    useFigurePickerStore.getState().open(pick)
+    return 'picker'
+  }
   // 等的这段路上素材清单可能刷新过：落图的判断用此刻的
   const info = findByStem(useAssetStore.getState().panels, stem)
   const asset: RuntimeAssetInfo | undefined = (
@@ -333,16 +417,15 @@ export async function applyOpenRequest(req: OpenRequest): Promise<OpenOutcome> {
       // 已登记但从没跑出过预览（cache 物化失败/被清理）：不造假值，
       // 引导去素材库跑一次
       // 一句话 +「运行」：直接跑这张图的脚本（与素材库卡片同一个 `scriptRunStore.run`），跑出来接着把图放上画布
-      const pj = targetPj
       ui.setStatus(msg('handoff.runtimeNeedsRun', { stem }, 'project'), 'error', {
         owner: RUNTIME_RUN_OWNER,
-        action: {
+        action: currentAction(target.still, {
           label: msg('prep.btn.run', undefined, 'workspace'),
           run: () => {
             useUiStore.getState().clearStatusOwnedBy(RUNTIME_RUN_OWNER)
-            void runThenLand(asset, pj)
+            void runThenLand(asset, target)
           },
-        },
+        }),
       })
       return 'runtime-uncached'
     }

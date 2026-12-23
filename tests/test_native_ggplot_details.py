@@ -4,7 +4,9 @@ import os
 import re
 import subprocess
 import sys
+import urllib.request
 from collections import Counter
+from pathlib import Path
 from xml.etree import ElementTree
 
 import pymupdf
@@ -2388,13 +2390,11 @@ plot <- ggplot2::ggplot(d, ggplot2::aes(x, y, colour = group)) +
         )
         assert _render(app, asset, [])["svg"] == original["svg"]
         assert _render(app, asset, edits)["svg"] == changed["svg"]
-        _write_native_figure_style(
-            app, source, "/api/layouts/Legend", asset, changed, edits, retained=edits[1:]
-        )
+        _write_native_figure_style(app, source, "/api/layouts/Legend", asset, changed, edits)
 
     with sidecar_app(project, tmp_path / "cold") as app:
         asset = _run_ggplot(app, source.name, rscript)
-        reopened = _render(app, asset, edits[1:])
+        reopened = _render(app, asset, [])
         assert reopened["svg"] == changed["svg"]
         legend = _element(reopened, legend["gid"])
         assert next(field["value"] for field in legend["editable"] if field["prop"] == "ncol") == 2
@@ -2808,13 +2808,11 @@ plot <- ggplot2::ggplot(d, ggplot2::aes(x, y, colour = group)) +
         assert named(changed, "legend.right.2") == named(original, "legend.right.2")
         assert _render(app, asset, [])["svg"] == original["svg"]
         assert _render(app, asset, edits)["svg"] == changed["svg"]
-        _write_native_figure_style(
-            app, source, "/api/layouts/Entries", asset, changed, edits, retained=[color]
-        )
+        _write_native_figure_style(app, source, "/api/layouts/Entries", asset, changed, edits)
 
     with sidecar_app(project, tmp_path / "cold") as app:
         asset = _run_ggplot(app, source.name, rscript)
-        reopened = _render(app, asset, [color])
+        reopened = _render(app, asset, [])
         assert reopened["svg"] == changed["svg"]
         assert named(reopened, gid)["options"] == ["Valley", "Coast", "Plateau"]
         assert _element(reopened, leaf["gid"])["identity"] == leaf["identity"]
@@ -2824,15 +2822,27 @@ plot <- ggplot2::ggplot(d, ggplot2::aes(x, y, colour = group)) +
             for gid, identity, bbox in before_lines
         )
         second = {**order, "value": [2, 1, 0]}
-        repeated = _render(app, asset, [second, color])
+        updated_color = {**color, "value": "#486c2a"}
+        other = next(e for e in reopened["manifest"]["elements"] if e["label"] == "Plateau")
+        other_color = {
+            **color,
+            "gid": other["gid"],
+            "identity": other["identity"],
+            "value": "#893923",
+        }
+        changes = [second, updated_color, other_color]
+        repeated = _render(app, asset, changes)
         assert drawn_order(repeated) == ["Plateau", "Coast", "Valley"]
-        _write_native_figure_style(
-            app, source, "/api/layouts/Entries", asset, repeated, [second, color], retained=[color]
-        )
+        _write_native_figure_style(app, source, "/api/layouts/Entries", asset, repeated, changes)
 
     with sidecar_app(project, tmp_path / "second-reopen") as app:
         asset = _run_ggplot(app, source.name, rscript)
-        assert _render(app, asset, [color])["svg"] == repeated["svg"]
+        reopened = _render(app, asset, [])
+        assert reopened["svg"] == repeated["svg"]
+        for caption, ink in (("Coast", "#486C2A"), ("Plateau", "#893923")):
+            assert any(
+                f">{caption}<".encode() in item for item in _device_text(reopened["svg"], ink)
+            )
 
 
 @pytest.mark.parametrize("authored", [True, False], ids=["authored", "switch-from-linear"])
@@ -3728,6 +3738,151 @@ plot <- ggplot2::ggplot(d, ggplot2::aes(x)) +
         assert _render(app, asset, [])["svg"] == edited["svg"]
 
 
+def _assert_iris_marks(elements, gids, observations, xlim, *, edited):
+    axes = elements["axes_0"]
+    assert next(f["value"] for f in axes["editable"] if f["prop"] == "xlim") == xlim
+    left, top, width, height = axes["bbox"]
+    ymin, ymax = 0.6, 8.1
+    for i, (gid, rows) in enumerate(zip(gids, observations, strict=True)):
+        paths = elements[gid]["geometry"]["paths"]
+        assert len(rows) == len(paths) == 50
+        for path, (x, y) in zip(paths, rows, strict=True):
+            xs, ys = zip(*path["points"], strict=True)
+            square = len(set(xs)) == len(set(ys)) == 2
+            assert path["closed"] and square == (edited and i == 1)
+            cx, cy = (min(xs) + max(xs)) / 2, (min(ys) + max(ys)) / 2
+            assert (cx - left) / width == pytest.approx(
+                (x - xlim[0]) / (xlim[1] - xlim[0]), abs=1e-4
+            )
+            assert (cy - top) / height == pytest.approx((ymax - y) / (ymax - ymin), abs=1e-4)
+
+
+def test_origin_and_ggplot_iris_share_axis_and_marker_edits(tmp_path):
+    """Exercise the same point, axis, fit, band and legend edits on two real sources."""
+    rscript = _rscript_with_capture_packages()
+    library = subprocess.check_output(
+        [rscript, "--vanilla", "-e", 'cat(enc2utf8(dirname(find.package("ggplot2"))))'],
+        encoding="utf-8",
+        timeout=45,
+    )
+    project = tmp_path / "iris"
+    project.mkdir()
+    (project / "Iris.R").write_text(
+        """library(ggplot2)
+plot <- ggplot(iris, aes(Sepal.Length, Petal.Length)) + geom_point(aes(colour = Species)) +
+  geom_smooth(method = "lm", formula = y ~ x, n = 100, colour = "#3F3F3F",
+              fill = "#808000", alpha = .15) +
+  scale_colour_manual(values = c("#3B6EA8", "#C44E52", "#4C9A6A")) +
+  coord_cartesian(xlim = c(4.2, 8.05), ylim = c(.6, 8.1), expand = FALSE)
+""",
+        encoding="utf-8",
+    )
+    source = Path(__file__).parent / "fixtures" / "origin" / "iris.opju"
+    with sidecar_app(project, tmp_path / "session") as app:
+        r_asset = _run_ggplot(app, "Iris.R", rscript, library=library)
+        request = urllib.request.Request(
+            app.base + "/api/assets/import?name=Iris.opju",
+            data=source.read_bytes(),
+            headers={**app.auth, "Content-Type": "application/octet-stream"},
+        )
+        with urllib.request.urlopen(request, timeout=120) as response:
+            imported = json.load(response)
+        panel = imported["imported_chart"]
+        model = panel["chart"]["model"]
+        columns = model["dataset"]["columns"]
+        groups = [s for s in model["series"] if s["kind"] == "scatter"]
+        assert len(groups) == 3
+        observations = [
+            [
+                (x, y)
+                for x, y in zip(columns[s["x"]], columns[s["y"]], strict=True)
+                if x is not None and y is not None
+            ]
+            for s in groups
+        ]
+
+        def render(source_args, patches):
+            _, result = app.call(
+                "/api/engine/render",
+                {**source_args, "patches": patches, "inline_svg": True},
+                timeout=120,
+            )
+            assert not result.get("warnings") and not result.get("unrestored")
+            return {e["gid"]: e for e in result["manifest"]["elements"]}, result["svg"]
+
+        for source_args, gids, fit, band, caption, ticks, defaults in (
+            (
+                {"id": r_asset},
+                [f"layer.1.scatter.group.{i}" for i in (1, 2, 3)],
+                "layer.2.line",
+                "layer.2.ribbon",
+                "legend.right.1.entry.3.2",
+                "axis.x.bottom.ticks",
+                [],
+            ),
+            (
+                {"id": imported["id"], "chart": panel["chart"]},
+                [f"axes_0.lines_{i}" for i in (0, 1, 2)],
+                "axes_0.lines_5",
+                "axes_0.fill_0",
+                "axes_0.legend.texts_1",
+                "axes_0.xticks",
+                panel["overrides"],
+            ),
+        ):
+            original, before = render(source_args, defaults)
+            changes = []
+            for gid, prop, value in [
+                ("axes_0", "xlim", [4, 9]),
+                (ticks, "weight", "bold"),
+                (ticks, "style", "italic"),
+                (gids[1], "marker", "s"),
+                (fit, "linewidth", 4.0),
+                (fit, "color", "#A82354"),
+                (band, "alpha", 0.6),
+                (band, "facecolor", "#129987"),
+                (caption, "color", "#4C177B"),
+            ]:
+                edit = {"gid": gid, "prop": prop, "value": value}
+                if "identity" in original[gid]:
+                    edit["identity"] = original[gid]["identity"]
+                changes.append(edit)
+            _assert_iris_marks(original, gids, observations, [4.2, 8.05], edited=False)
+            changed, after = render(source_args, [*defaults, *changes])
+            _assert_iris_marks(changed, gids, observations, [4, 9], edited=True)
+            for edit in changes:
+                fields = {f["prop"]: f.get("value") for f in changed[edit["gid"]]["editable"]}
+                value = fields[edit["prop"]]
+                if edit["prop"] in {"color", "facecolor"}:
+                    value = value.upper()
+                assert value == edit["value"]
+            paths = []
+            captions = []
+            rightmost_tick = []
+            for node in ElementTree.fromstring(after).iter():
+                tag = node.tag.rsplit("}", 1)[-1]
+                declarations = [
+                    d.split(":", 1) for d in node.get("style", "").split(";") if ":" in d
+                ]
+                paint = {k.strip(): v.strip().lower() for k, v in declarations}
+                if tag in {"path", "polygon", "polyline"}:
+                    paths.append(paint)
+                elif tag == "text" and "".join(node.itertext()).strip().casefold() == "versicolor":
+                    captions.append(paint.get("fill"))
+                elif tag == "text" and "".join(node.itertext()).strip() in ("9", "9.0"):
+                    # This label appears only after extending the horizontal range.
+                    rightmost_tick.append((paint.get("font-weight"), paint.get("font-style")))
+            assert rightmost_tick in ([("bold", "italic")], [("700", "italic")])
+            assert "#4c177b" not in before.lower() and captions == ["#4c177b"]
+            # Both SVG view boxes are in physical points. Verify the actual painted pen and fill.
+            assert any(
+                p.get("stroke") == "#a82354" and float(p["stroke-width"]) == 4 for p in paths
+            )
+            assert any(
+                p.get("fill") == "#129987" and float(p["fill-opacity"]) == 0.6 for p in paths
+            )
+
+
 # ---- canvas style font names reach native R figures (ADR 0224 revision, #2902) ----
 
 TNR = "Times New Roman"
@@ -3871,3 +4026,187 @@ def test_unavailable_font_name_keeps_the_element_and_does_not_fail_the_render(tm
             "native_font_unavailable: Tavotto Missing Face 9000" in note
             for note in exported["warnings"]
         ), exported["warnings"]
+
+
+# ---- legend title and entries follow the canvas style font (ADR 0224 revision, #2902) ----
+
+FONT_LEGEND_R_PLOT = """
+rows <- data.frame(x = 1:6, y = c(1, 2, 4, 3, 5, 6), g = rep(c("Control", "Treated"), 3))
+plot <- ggplot2::ggplot(rows, ggplot2::aes(x, y, colour = g)) + ggplot2::geom_point() +
+  ggplot2::labs(title = "Growth", x = "time (h)", y = "OD600", colour = "Group") +
+  ggplot2::theme_classic(base_size = 7)
+"""
+
+
+def _legend_overrides(manifest, **props):
+    return [
+        {"gid": el["gid"], "identity": el.get("identity"), "prop": prop, "value": value}
+        for el in manifest["elements"]
+        if el["role"] == "legend_text" and el["gid"].startswith("legend.")
+        for prop, value in props.items()
+    ]
+
+
+def _inside(inner, outer, slack=1e-6):
+    x, y, w, h = inner
+    ox, oy, ow, oh = outer
+    return (
+        x >= ox - slack
+        and y >= oy - slack
+        and x + w <= ox + ow + slack
+        and y + h <= oy + oh + slack
+    )
+
+
+def _apart(a, b):
+    return (
+        a[0] + a[2] <= b[0] + 1e-6
+        or b[0] + b[2] <= a[0] + 1e-6
+        or a[1] + a[3] <= b[1] + 1e-6
+        or b[1] + b[3] <= a[1] + 1e-6
+    )
+
+
+def _by_prop(element):
+    return {f["prop"]: f for f in element["editable"]}
+
+
+def _legend_layout(result):
+    elements = {el["gid"]: el for el in result["manifest"]["elements"]}
+    return elements, elements["legend.right"], elements["axes_0"]
+
+
+def test_legend_font_size_lays_the_legend_out_again(tmp_path):
+    project = tmp_path / "Legend"
+    project.mkdir()
+    (project / "growth.R").write_text(FONT_LEGEND_R_PLOT, encoding="utf-8")
+    with sidecar_app(project, tmp_path / "hot") as app:
+        figure = _run_ggplot(app, "growth.R", _rscript_with_capture_packages(), _library())
+        base = _render(app, figure, [])
+        before, box, axes = _legend_layout(base)
+        title_fields = _by_prop(before["legend.right.1.title"])
+        assert {"fontsize", "fontfamily"} <= set(title_fields)
+        assert title_fields["fontfamily"]["installed_family"] is True
+        edits = _legend_overrides(base["manifest"], fontsize=12)
+        assert len(edits) == 3  # the title and two entries
+        styled = _render(app, figure, edits)
+        assert styled["warnings"] == []
+        after, new_box, new_axes = _legend_layout(styled)
+        for gid in ("legend.right.1.title", "legend.right.1.entry.1.2", "legend.right.1.entry.3.2"):
+            assert _by_prop(after[gid])["fontsize"]["value"] == 12
+            assert _by_prop(after[gid])["fontsize"]["value_original"] == pytest.approx(
+                _by_prop(before[gid])["fontsize"]["value"]
+            )
+            assert _inside(after[gid]["bbox"], new_box["bbox"])
+        # bigger text makes a bigger legend; the panel gives way instead of being covered
+        assert new_box["bbox"][2] > box["bbox"][2] and new_box["bbox"][3] > box["bbox"][3]
+        assert new_axes["bbox"][2] < axes["bbox"][2]
+        assert _apart(new_box["bbox"], new_axes["bbox"])
+        assert _inside(new_box["bbox"], [0, 0, 1, 1])
+        # columns, order and the em-based spacing stay what the figure had
+        old, new = _by_prop(box), _by_prop(new_box)
+        assert set(old) == set(new)
+        for name, field in old.items():
+            if isinstance(field["value"], float):
+                assert new[name]["value"] == pytest.approx(field["value"], rel=1e-6), name
+            else:
+                assert new[name]["value"] == field["value"], name
+        assert _render(app, figure, [])["svg"] == base["svg"]
+
+
+def test_legend_entry_weight_and_style_stay_on_the_addressed_entry(tmp_path):
+    project = tmp_path / "Legend"
+    project.mkdir()
+    (project / "growth.R").write_text(FONT_LEGEND_R_PLOT, encoding="utf-8")
+    with sidecar_app(project, tmp_path / "hot") as app:
+        figure = _run_ggplot(app, "growth.R", _rscript_with_capture_packages(), _library())
+        manifest = _render(app, figure, [])["manifest"]
+        entry_one, entry_two = "legend.right.1.entry.1.2", "legend.right.1.entry.3.2"
+        edits = [
+            {"gid": el["gid"], "identity": el.get("identity"), "prop": prop, "value": value}
+            for el in manifest["elements"]
+            for gid, prop, value in (
+                (entry_one, "weight", "bold"),
+                (entry_two, "style", "italic"),
+            )
+            if el["gid"] == gid
+        ]
+        assert len(edits) == 2
+        styled = _render(app, figure, edits)
+        fields = _legend_layout(styled)[0]
+        assert _by_prop(fields[entry_one])["weight"]["value"] == "bold"
+        assert _by_prop(fields[entry_one])["style"]["value"] == "normal"
+        assert _by_prop(fields[entry_two])["style"]["value"] == "italic"
+        assert _by_prop(fields[entry_two])["weight"]["value"] == "normal"
+        assert _by_prop(fields["legend.right.1.title"])["weight"]["value"] == "normal"
+
+
+def _mixed_legend_pdf(app, figure, mpl_asset, edits, name):
+    result = _render(app, figure, edits)
+    w, h = result["manifest"]["size_mm"]
+    mpl_original = _render(app, mpl_asset, [])
+    mw, mh = mpl_original["manifest"]["size_mm"]
+    r_panel = {**_panel("r", figure, 10 + mw, edits, native_width=w), "h": h, "nativeH": h}
+    mpl_panel = {**_panel("mpl", mpl_asset, 5, [], native_width=mw), "h": mh, "nativeH": mh}
+    doc = {
+        "schema": 3,
+        "project": {"id": "legend-fonts", "name": "Legend"},
+        "activeCanvasId": "main",
+        "canvases": [
+            {
+                "id": "main",
+                "name": "Main",
+                "schema": 2,
+                "page": {"w": mw + w + 15, "h": max(h, mh) + 10},
+                "objects": [r_panel, mpl_panel],
+                "guides": [],
+            }
+        ],
+    }
+    assert app.call("/api/layouts/Legend?target=project", doc)[1]["ok"]
+    saved = app.call("/api/layouts/Legend")[1]
+    return _pdf_font_names(_export_files(app, _canvas_export_request(saved, name))["pdf"])
+
+
+@pytest.mark.skipif(
+    sys.platform not in {"darwin", "win32"}, reason="needs a system Times New Roman"
+)
+def test_legend_font_name_keeps_the_mixed_pdf_to_one_font_set(tmp_path):
+    project = tmp_path / "Legend"
+    project.mkdir()
+    (project / "growth.R").write_text(FONT_LEGEND_R_PLOT, encoding="utf-8")
+    (project / "mpl_response.py").write_text(FONT_MPL_SCRIPT, encoding="utf-8")
+    with sidecar_app(project, tmp_path / "hot") as app:
+        figure = _run_ggplot(app, "growth.R", _rscript_with_capture_packages(), _library())
+        registry = app.call("/api/registry/probe", {"script": "mpl_response.py"}, timeout=120)[1]
+        (mpl,) = [item for item in registry["descriptors"] if item["stem"] == "Signal"]
+        manifest = _render(app, figure, [])["manifest"]
+        legend = _legend_overrides(manifest, fontfamily=TNR)
+        assert len(legend) == 3
+        edits = _font_overrides(manifest, TNR) + legend
+        # without the legend entries the R figure still draws a second font set
+        partial = _mixed_legend_pdf(
+            app, figure, mpl["asset_id"], _font_overrides(manifest, TNR), "Partial"
+        )
+        assert len(partial) > 1, partial
+        assert _mixed_legend_pdf(app, figure, mpl["asset_id"], edits, "Regular") == {
+            "TimesNewRomanPSMT"
+        }
+        bold = [
+            *edits,
+            *[
+                {
+                    "gid": el["gid"],
+                    "identity": el.get("identity"),
+                    "prop": "weight",
+                    "value": "bold",
+                }
+                for el in manifest["elements"]
+                if el["gid"] == "legend.right.1.title"
+            ],
+        ]
+        styled = _render(app, figure, bold)
+        title = _by_prop(_legend_layout(styled)[0]["legend.right.1.title"])
+        assert title["weight"]["value"] == "bold" and title["fontfamily"]["drawn_family"] == TNR
+        names = _mixed_legend_pdf(app, figure, mpl["asset_id"], bold, "Bold")
+        assert names == {"TimesNewRomanPSMT", "TimesNewRomanPS-BoldMT"}, names

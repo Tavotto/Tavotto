@@ -23,7 +23,8 @@ order: 10
   字段与 Python 侧严格同源，ADR 0108——端口一变 localStorage 整个换一份）、
   werkzeug 线程 server（可优雅 shutdown）、nonce 走 **stdin 首行**
   （环境变量对同用户进程可见；桌面**不写**完整磁盘凭据，只写 scoped 只读的 handoff-status 文件（ADR 0008 修订），实例复用由壳的
-  单实例 argv 转发负责）、握手文件（无密钥、原子写、退出清理）、
+  单实例 argv 转发负责）。壳不向子进程传递继承的独立调试凭据与父 PID。握手文件在应用日志目录内，
+  无密钥、原子发布、退出清理。Windows 文件冲突只重试改名，不重复启动或交付凭据（ADR 0002）。另有
   stdin EOF + 父 PID 双路「壳没了就自杀」（`test_desktop_sidecar.py` 看护）。
 - **外链（`<a target=_blank>` / `window.open`）全由壳在 Rust 侧交给系统浏览器**：`navigation_allowed` → `OpenExternal`
   与 `on_new_window` 两条原生路径，失败经 `open_external` 记日志。opener 插件必须 `open_js_links_on_click(false)`——
@@ -36,7 +37,7 @@ order: 10
 - **Tauri 2 的 ACL 对应用自定义命令同样生效**：新增 `#[tauri::command]` 必须
   三处同步——`build.rs` 的 `AppManifest::commands`、`capabilities/` 里**该拿它的
   那个窗口**加 `allow-<命令名连字符化>`（主窗口 `main.json`，远程实例窗口
-  `remote-*.json`）、`main.rs` 的 `generate_handler`。漏掉前两处
+  `remote-*.json`，壳自带的救援页 / 失败页各自一份 `rescue-page.json` / `page-failed.json`）、`main.rs` 的 `generate_handler`。漏掉前两处
   invoke 会被**静默拒绝**（reveal_export「点了没反应」就是这么坏的）；
   失败路径不许吞——回退时把完整文件路径告诉用户。三处齐全的看护读结构不读子串
   （`tests/support/rustsrc.py`，枚举在 `tests/test_desktop_codex_button.py`）。

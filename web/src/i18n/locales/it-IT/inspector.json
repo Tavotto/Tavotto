@@ -124,11 +124,11 @@
       "usageNone": "Non usata da alcun oggetto",
       "hint": "Gli oggetti che usano una variabile si aggiornano insieme a essa; gli oggetti modificati manualmente restano invariati.",
       "roles": {
-        "membrane": "Membrana",
-        "membrane_protein": "Proteina di membrana",
-        "soluble": "Molecola solubile",
-        "nucleic": "Acido nucleico",
-        "organelle": "Organello",
+        "membrane": "Colore 1",
+        "membrane_protein": "Colore 2",
+        "soluble": "Colore 3",
+        "nucleic": "Colore 4",
+        "organelle": "Colore 5",
         "accent": "Evidenza"
       },
       "neutral": {
@@ -182,7 +182,7 @@
     "rulers": "Righelli",
     "safeArea": "Margine di sicurezza",
     "safeAreaOff": "Disattivato",
-    "safeAreaTip": "Un riquadro di riferimento sulla tela. Non ritaglia nulla e non influisce sull’esportazione.",
+    "safeAreaTip": "Solo di riferimento; non influisce sull’esportazione",
     "show": "Mostra",
     "snap": "Allineamento automatico",
     "snapEnable": "Attiva aggancio",
@@ -278,12 +278,10 @@
     }
   },
   "element": {
-    "absentAppearance": "Questo elemento proviene dallo script; in questa versione non è possibile modificarlo qui.",
+    "absentAppearance": "Non è ancora possibile modificare qui l’aspetto di questo elemento.",
     "advanced": "Avanzate",
     "alignBaseline": "Riferimento",
-    "alignBaselineSize": "Riferimento dimensioni",
     "alignHdist": "Distribuisci orizzontalmente (almeno 3)",
-    "alignHint": "Modifica solo la disposizione interna della figura; la figura mantiene le sue dimensioni sulla tela.",
     "alignHintAnnotations": "Le annotazioni della tela selezionate vengono portate sulla stessa linea di base; la loro posizione cambia sulla tela.",
     "alignInvalid": "Un elemento della selezione ha una geometria non valida. Allineamento annullato.",
     "alignNoop": "Questi elementi sono già allineati.",
@@ -293,12 +291,6 @@
     "alignSameW": "Stessa larghezza (dell’ultimo selezionato)",
     "alignSyncing": "Sincronizzazione della disposizione interna della figura: l’allineamento sarà disponibile a breve.",
     "alignSyncingTip": "{{tip}} · sincronizzazione della disposizione interna",
-    "alignTitleElements_one": "{{count}} elemento selezionato",
-    "alignTitleElements_many": "{{count}} elementi selezionati",
-    "alignTitleElements_other": "{{count}} elementi selezionati",
-    "alignTitleObjects_one": "{{count}} oggetto selezionato",
-    "alignTitleObjects_many": "{{count}} oggetti selezionati",
-    "alignTitleObjects_other": "{{count}} oggetti selezionati",
     "alignVdist": "Distribuisci verticalmente (almeno 3)",
     "axesOnlySuffix": "{{tip}} · solo sottografici",
     "axis": {
@@ -357,7 +349,7 @@
     "hiddenElements_many": "Elementi nascosti ({{count}})",
     "hiddenElements_other": "Elementi nascosti ({{count}})",
     "hint": {
-      "scatterSize": "pt² indica un’area, non un diametro: raddoppiando il valore, ogni punto diventa circa 1,4 volte più largo."
+      "scatterSize": "Il valore è un’area (pt²): raddoppiandolo, i punti diventano circa 1,4 volte più larghi."
     },
     "invert": "Inverti",
     "invertAria": "Inverti assi",
@@ -414,12 +406,6 @@
     "setAxesWidth": "Modifica larghezza del sottografico",
     "sourceAdvanced": "File di origine",
     "techDetails": "Dettagli tecnici",
-    "textBatchHintMixed_one": "Tipi di elementi diversi: sono elencati solo gli stili di testo comuni.",
-    "textBatchHintMixed_many": "Tipi di elementi diversi: sono elencati solo gli stili di testo comuni.",
-    "textBatchHintMixed_other": "Tipi di elementi diversi: sono elencati solo gli stili di testo comuni.",
-    "textBatchTitle_one": "Stile comune di {{count}} elemento di testo",
-    "textBatchTitle_many": "Stile comune di {{count}} elementi di testo",
-    "textBatchTitle_other": "Stile comune di {{count}} elementi di testo",
     "traceback": "Dettagli dell’errore",
     "useAssistant": "Usa l’assistente",
     "waiting": "In attesa del rendering…",
@@ -761,20 +747,17 @@
   "lock": "Blocca",
   "locked": "Bloccato",
   "modelGroup": {
-    "colorSourceFrom": "La mappa di colori e l’intervallo di {{colorbar}} provengono da “{{source}}”. Il gruppo definisce solo struttura e layout: per cambiare i colori, modifica la barra dei colori o l’immagine.",
+    "colorSourceFrom": "La mappa di colori e l’intervallo provengono da “{{source}}”.",
     "colorSourceTitle": "Origine dei colori",
     "colorSourceUnknown": "L’origine dei colori di {{colorbar}} non è un elemento della figura. Il gruppo definisce solo struttura e layout.",
-    "layoutHint": "Trascina un membro qualsiasi per spostare l’intero gruppo; trascina le maniglie del riquadro del gruppo per ridimensionarlo. Sottografici e barra dei colori mantengono le posizioni relative.",
     "layoutLocked": "Alcuni membri sono posizionati automaticamente da matplotlib, quindi non è possibile spostare o ridimensionare il gruppo nel suo insieme.",
     "layoutSyncing": "Sincronizzazione del layout della figura: il ridimensionamento del gruppo sarà disponibile a breve.",
     "memberSeparator": ", ",
-    "membersTitle_one": "Membri ({{count}})",
-    "membersTitle_many": "Membri ({{count}})",
-    "membersTitle_other": "Membri ({{count}})",
     "selectColorSource": "Seleziona “{{label}}”",
     "sharedColorbar": "Gruppo con barra dei colori condivisa ({{members}})",
     "layoutMemberLocked": "Un membro del gruppo è bloccato, quindi non è possibile spostare o ridimensionare il gruppo. Sbloccalo nella struttura degli elementi.",
-    "layoutIncomplete": "Alcuni membri non hanno una posizione in questo rendering, quindi al momento non è possibile spostare o ridimensionare il gruppo."
+    "layoutIncomplete": "Alcuni membri non hanno una posizione in questo rendering, quindi al momento non è possibile spostare o ridimensionare il gruppo.",
+    "membersTitle": "Membri"
   },
   "objectActions": "Azioni sull’oggetto",
   "overlay": "Sovrapposizione",
@@ -903,6 +886,7 @@
     "color": "Colore",
     "columnspacing": "Spaziatura colonne",
     "direction": "Direzione tacche",
+    "ecolor": "Colore barre di errore",
     "edgecolor": "Colore contorno",
     "elev": "Elevazione",
     "endpoints_frac": "Posizione",
@@ -1015,6 +999,7 @@
     "xscale": "Scala X",
     "ylim": "Intervallo Y",
     "yscale": "Scala Y",
+    "zlim": "Intervallo Z",
     "zorder": "Ordine di sovrapposizione",
     "loc_anchor": "Ancoraggio",
     "title": "Titolo"
@@ -1291,6 +1276,7 @@
     "fontFromGeneric": "Dall’impostazione font “{{generic}}” dello script",
     "fontNoMatch": "Nessun font corrispondente",
     "fontSearch": "Cerca font",
+    "fontMissingDrawn": "Questo font non è installato, quindi la figura usa {{face}}.",
     "fontMissingHint": "Questo font non è installato, quindi la figura ne usa un altro.",
     "fontMissingTag": " (non installato)",
     "size": "Dimensione"

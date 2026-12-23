@@ -11,6 +11,7 @@ import { Dialog } from './ui/Dialog'
 import { Notice } from './ui/Notice'
 import { Popover } from './ui/Popover'
 import { Radio } from './ui/Radio'
+import { IconSlot } from './ui/Icon'
 
 /**
  * 首开的那一次确认（U03，ADR 0057 §三）：后端起第一个 worker 之前按脚本的静态证据判出
@@ -129,13 +130,14 @@ export function WorkdirConfirmDialog() {
                 data-workdir-option={opt.mode}
               >
                 <label className="flex items-start gap-2.5 px-3 py-2.5">
-                  <Radio
-                    name="workdir-choice"
-                    className="mt-0.5"
-                    checked={selected}
-                    disabled={busy}
-                    onChange={() => setChoice(opt.mode)}
-                  />
+                  <IconSlot>
+                    <Radio
+                      name="workdir-choice"
+                      checked={selected}
+                      disabled={busy}
+                      onChange={() => setChoice(opt.mode)}
+                    />
+                  </IconSlot>
                   <span className="flex min-w-0 flex-1 flex-col gap-0.5">
                     <span className="flex items-center gap-1.5 text-ink">
                       {en(OPTION_LABEL[opt.mode])}

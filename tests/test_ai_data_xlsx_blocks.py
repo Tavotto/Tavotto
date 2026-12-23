@@ -120,13 +120,21 @@ def test_repeated_value_and_stat_pairs_are_named_after_each_other(tmp_path, monk
     same_table_three_ways(tmp_path, monkeypatch, path, s)
 
 
-def test_group_names_spread_over_data_are_still_not_read(tmp_path):
-    """组名只有一层、合并在数据上方（每行一组、重复横排）：重名来自铺开的组名，不另起名字，仍不在本期。"""
+def test_group_names_spread_over_data_are_numbered_not_renamed_by_column(tmp_path):
+    """组名只有一层、合并在数据上方（每行一组、重复横排）：铺开的几列按组内编号（ADR 0247 P2），不按 P1 的列号另起名字。"""
     rows = [[N, "Sham", N, N, N, "TAC", N, N]]
     rows += [["WT", 117, 105, 107, N, 172, 159, 157], ["KO", 107, 117, 108, N, 167, 171, 153]]
     path = book(tmp_path, rows, merges=("B1:E1", "F1:H1"))
-    with pytest.raises(adf.DataSourceError):
-        read(path)
+    s = read(path)
+    assert s.columns == [
+        "col1",
+        "Sham · 1",
+        "Sham · 2",
+        "Sham · 3",
+        "TAC · 1",
+        "TAC · 2",
+        "TAC · 3",
+    ]  # E 列整列空：分隔列
 
 
 def test_region_cells_is_inclusive_and_pads_short_rows():

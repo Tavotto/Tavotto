@@ -66,6 +66,44 @@ afterEach(() => {
   delete (window as unknown as Record<string, unknown>).__TAURI_INTERNALS__
 })
 
+describe('启动故障按壳给出的原因提示', () => {
+  it.each([
+    ['handshake_file', '启动通知文件', 'startup notification file'],
+    ['busy', '仍被占用', 'still in use'],
+    ['denied', '运行权限', 'execute permissions'],
+    ['flagged', '安全软件报告了威胁', 'reported a threat'],
+    ['policy', '安全策略', 'security policy'],
+    ['killed', '意外退出', 'exited unexpectedly'],
+  ])('%s 显示具体原因，不自动发起重装、更新或诊断', async (hint, zh, en) => {
+    for (const [lang, message] of [['zh-CN', zh], ['en-US', en]]) {
+      const status = { ...ELIGIBLE, hint, reinstall: false }
+      await openPage({ rescue_status: () => status }, `lang=${lang}&msg=misleading_error`)
+      expect($('body').textContent).toContain(message)
+      expect($('reinstall').hidden).toBe(true)
+      expect($('retry').classList.contains('primary')).toBe(true)
+      expect(cmds()).toEqual(['rescue_status'])
+    }
+  })
+
+  it.each([
+    ['missing', '安装文件不完整', 'files are missing'],
+    ['blocked', '无法启动渲染服务或读取安装文件', 'could not start'],
+    ['damaged', '不兼容', 'incompatible'],
+    ['signature', '无法验证渲染服务的数字签名', 'verify the digital signature'],
+  ])('%s 没有更新源时仍说明原因，只有壳放行时才提供重装', async (reason, zh, en) => {
+    for (const [lang, message] of [['zh-CN', zh], ['en-US', en]]) {
+      for (const update of [false, true]) {
+        const status = { ...ELIGIBLE, update, reinstall: update, reinstall_reason: reason }
+        await openPage({ rescue_status: () => status }, `lang=${lang}`)
+        expect($('body').textContent).toContain(message)
+        expect($('reinstall').hidden).toBe(!update)
+        expect($('moreRow').contains($('retry'))).toBe(update)
+        expect(cmds()).toEqual(['rescue_status'])
+      }
+    }
+  })
+})
+
 describe('error.html 默认只露一句话和一个主按钮', () => {
   it('可用时：一个主按钮可见，其余动作折叠在「其他选项」里', async () => {
     await openPage({ rescue_status: () => ELIGIBLE })
@@ -106,6 +144,15 @@ describe('error.html 默认只露一句话和一个主按钮', () => {
     })
     expect(($('retryRow') as HTMLElement).hidden).toBe(true)
     expect(($('more') as HTMLElement).hidden).toBe(true)
+  })
+
+  it('未识别的重装原因保留通用说明，不推断安装不完整', async () => {
+    for (const [lang, message] of [['zh-CN', '本机渲染服务没有启动成功'], ['en-US', 'The local render service did not start']]) {
+      await openPage({ rescue_status: () => ({ ...ELIGIBLE, reinstall: false, reinstall_reason: 'unknown' }) }, `lang=${lang}`)
+      expect($('body').textContent).toContain(message)
+      expect($('reinstall').hidden).toBe(true)
+      expect(cmds()).toEqual(['rescue_status'])
+    }
   })
 
   it('英文界面不残留中文', async () => {

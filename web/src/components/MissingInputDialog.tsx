@@ -16,6 +16,7 @@ import { Details, Summary } from './ui/Details'
 import { Dialog } from './ui/Dialog'
 import { TextInput } from './ui/Input'
 import { Notice } from './ui/Notice'
+import { IconSlot } from './ui/Icon'
 
 /**
  * 数据找不到时请用户指认一次（ADR 0106）。
@@ -324,13 +325,14 @@ function RewriteConfirm({
         <Notice tone="warn">{t('engine.rewriteChecksums', { files: preview.checksums.join(', ') })}</Notice>
       )}
       <label className="flex items-start gap-2 text-ink">
-        <Checkbox
-          className="mt-0.5"
-          checked={checked}
-          disabled={busy}
-          data-testid="missing-input-rewrite-confirm"
-          onChange={(e) => setChecked(e.target.checked)}
-        />
+        <IconSlot>
+          <Checkbox
+            checked={checked}
+            disabled={busy}
+            data-testid="missing-input-rewrite-confirm"
+            onChange={(e) => setChecked(e.target.checked)}
+          />
+        </IconSlot>
         <span>{t('engine.rewriteConfirm')}</span>
       </label>
       {error && <Notice tone="danger">{error}</Notice>}

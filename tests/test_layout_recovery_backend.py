@@ -24,7 +24,13 @@ import pytest
 
 from support import linkkit
 from tavotto import app as m
-from tavotto.engine import atomicio, documents, layoutsession, project_watch as engine_watch
+from tavotto.engine import (
+    atomicio,
+    documents,
+    filelock,
+    layoutsession,
+    project_watch as engine_watch,
+)
 from test_chart_document_assets import (
     SCENE_DIGEST,
     SOURCE,
@@ -508,10 +514,10 @@ def test_a25_metadata_failure_keeps_the_body_and_the_next_save_repairs_it(
     kf = layoutsession.project_key(f["figures_dir"])
     real = atomicio.write_json
 
-    def failing(path, obj, *, indent=None):
+    def failing(path, obj, **kwargs):
         if Path(path).parent == layoutsession.state_path().parent:
             raise atomicio.AtomicWriteError("write_failed", "disk full", Path(path))
-        return real(path, obj, indent=indent)
+        return real(path, obj, **kwargs)
 
     monkeypatch.setattr(atomicio, "write_json", failing)
     r = _put(client, "d_1", _doc(1, "body"), f)
@@ -542,10 +548,10 @@ def test_a25_owner_that_no_longer_matches_the_body_is_unverified_not_this_nor_ot
     _put_last(client, "d_1", pj=f)
     real = atomicio.write_json
 
-    def failing(path, obj, *, indent=None):
+    def failing(path, obj, **kwargs):
         if Path(path).parent == layoutsession.state_path().parent:
             raise atomicio.AtomicWriteError("write_failed", "x", Path(path))
-        return real(path, obj, indent=indent)
+        return real(path, obj, **kwargs)
 
     monkeypatch.setattr(atomicio, "write_json", failing)
     assert _put(client, "d_1", _doc(2), f, base=_rev("d_1")).get_json()["metadata"] == "failed"
@@ -1010,9 +1016,9 @@ def test_c34_a_waiter_gets_the_lock_before_the_holder_can_take_it_again(data_dir
     waiter.start()
     # 等到它确实占住排队位再放锁：此刻它已经在等 `path`
     while True:
-        probe = os.open(layoutsession._queue_path(path), os.O_RDWR | os.O_CREAT)  # noqa: SLF001
+        probe = os.open(filelock._queue_path(path), os.O_RDWR | os.O_CREAT)  # noqa: SLF001
         try:
-            layoutsession._try_file_lock(probe)  # noqa: SLF001
+            filelock._try_file_lock(probe)  # noqa: SLF001
         except OSError:
             os.close(probe)
             break
@@ -1395,10 +1401,10 @@ tag, proj, base, go, ready, data = sys.argv[2:8]
 from tavotto import app as m
 from tavotto.engine import atomicio
 real = atomicio.write_json
-def slow(path, obj, *, indent=None):  # 撑开「判冲突 → 写」之间的缝：两个进程都先判完才有人落盘
+def slow(path, obj, **kwargs):  # 撑开「判冲突 → 写」之间的缝：两个进程都先判完才有人落盘
     if "_autosave" in str(path):
         time.sleep(0.5)
-    return real(path, obj, indent=indent)
+    return real(path, obj, **kwargs)
 atomicio.write_json = slow
 m.app.config["TESTING"] = True
 c = m.app.test_client()
@@ -1497,7 +1503,7 @@ def test_document_lock_held_by_another_process_times_out_with_503_and_writes_not
 def _enolcks(monkeypatch, only_session: bool = False):
     import errno
 
-    real_try = layoutsession._try_file_lock
+    real_try = filelock._try_file_lock
     if only_session:
         layoutsession.lock_path().parent.mkdir(parents=True, exist_ok=True)
         layoutsession.lock_path().touch()
@@ -1509,7 +1515,7 @@ def _enolcks(monkeypatch, only_session: bool = False):
                 return real_try(fd)
         raise OSError(errno.ENOLCK, "No locks available")
 
-    monkeypatch.setattr(layoutsession, "_try_file_lock", refuse)
+    monkeypatch.setattr(filelock, "_try_file_lock", refuse)
 
 
 @pytest.mark.skipif(

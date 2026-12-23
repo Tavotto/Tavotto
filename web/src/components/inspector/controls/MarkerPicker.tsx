@@ -1,6 +1,6 @@
-import { useState } from 'react'
+import { useId, useState } from 'react'
 import { t as translate } from '@/i18n'
-import type { MarkerShape } from '@/lib/api'
+import type { MarkerHalf, MarkerShape } from '@/lib/api'
 import { optionLabel } from '../roles/registry'
 import { Popover } from '../../ui/Popover'
 import { OptionGrid, type GridOption } from './OptionGrid'
@@ -25,10 +25,21 @@ import { PickerTrigger } from './PickerTrigger'
  * override 时才发原样，缺席即「与 current 相同」。
  */
 
+/** 一个标记用什么颜色画。不给就是选择器里的样子：实心、跟随文字颜色 */
+export interface MarkerPaint {
+  /** `none` = 空心 */
+  face: string
+  /** `none` = 没有描边 */
+  edge: string
+}
+
 /** 已知 marker → 12×12 viewBox 里的图形 */
-function markerShape(code: string): React.ReactNode | null {
-  const stroke = { fill: 'none', stroke: 'currentColor', strokeWidth: 1.4 } as const
-  const fill = { fill: 'currentColor' } as const
+function markerShape(code: string, paint?: MarkerPaint): React.ReactNode | null {
+  // `x` / `+` 只有描边：颜色是图上那条边的颜色
+  const stroke = { fill: 'none', stroke: paint ? paint.edge : 'currentColor', strokeWidth: 1.4 }
+  const fill = paint
+    ? { fill: paint.face, ...(paint.edge !== 'none' && { stroke: paint.edge, strokeWidth: 1, strokeLinejoin: 'round' as const }) }
+    : { fill: 'currentColor' }
   switch (code) {
     case 'o':
       return <circle cx="6" cy="6" r="3.4" {...fill} />
@@ -53,7 +64,8 @@ function markerShape(code: string): React.ReactNode | null {
     case '+':
       return <path d="M6 1.8 6 10.2 M1.8 6 10.2 6" {...stroke} />
     case '*':
-      return <path d="M6 1.5 6 10.5 M2.1 3.75 9.9 8.25 M9.9 3.75 2.1 8.25" {...stroke} />
+      // 实心五角星（matplotlib 的 `*`），不是三条线的星号
+      return <path d="M6.00 1.50 4.90 4.89 1.34 4.89 4.22 6.98 3.12 10.36 6.00 8.27 8.88 10.36 7.78 6.98 10.66 4.89 7.10 4.89Z" {...fill} />
     case 'p':
       return <path d="M6 1.6 10.3 4.8 8.6 10 3.4 10 1.7 4.8Z" {...fill} />
     case 'h':
@@ -72,13 +84,39 @@ export function MarkerGlyph({
   code,
   fact,
   fallback = null,
+  paint,
 }: {
+  /** 选中的取值；只有事实、没有取值时留空 */
   code: string
+  paint?: MarkerPaint
   /** 引擎发来的图上形状（`marker_current`）：元组 / 路径这类名字画不出的标记照它画（Codex #829 P2） */
   fact?: MarkerShape
   fallback?: React.ReactNode
 }) {
-  return <>{markerShape(code) ?? shapeOfFact(fact) ?? fallback}</>
+  const draw = (p?: MarkerPaint) => markerShape(code, p) ?? shapeOfFact(fact, p) ?? fallback
+  const half = halfOf(fact)
+  return half ? <HalfFilled half={half} draw={draw} paint={paint} /> : <>{draw(paint)}</>
+}
+
+const halfOf = (fact: MarkerShape | undefined): MarkerHalf | undefined =>
+  fact?.kind === 'named' || fact?.kind === 'path' ? fact.half : undefined
+
+const HALF_BOX: Record<MarkerHalf, [number, number, number, number]> = {
+  left: [0, 0, 6, 12], right: [6, 0, 6, 12], top: [0, 0, 12, 6], bottom: [0, 6, 12, 6],
+}
+
+/** 半填充：填一半，轮廓画全 */
+function HalfFilled({ half, draw, paint }: { half: MarkerHalf; draw: (p?: MarkerPaint) => React.ReactNode; paint?: MarkerPaint }) {
+  const clip = useId()
+  const [x, y, width, height] = HALF_BOX[half]
+  const { face, edge } = paint ?? { face: 'currentColor', edge: 'currentColor' }
+  return (
+    <>
+      <clipPath id={clip}><rect x={x} y={y} width={width} height={height} /></clipPath>
+      <g clipPath={`url(#${clip})`}>{draw({ face, edge: 'none' })}</g>
+      {draw({ face: 'none', edge: edge === 'none' ? face : edge })}
+    </>
+  )
 }
 
 /* -------------------- 引擎发来的几何 → 同一个 12×12 viewBox ------------------ */
@@ -142,18 +180,18 @@ function toSvgPath(vertices: [number, number][], codes: number[] | null): string
  * （`(4, 2, 0)`）是一条来回穿过中心的闭合路径，填出来同样是零面积——
  * 只填的话它会整个消失。一条规则同时罩住这三类。
  */
-function shapeOfFact(fact: MarkerShape | undefined): React.ReactNode | null {
+function shapeOfFact(fact: MarkerShape | undefined, paint?: MarkerPaint): React.ReactNode | null {
   if (!fact) return null
   if (fact.kind === 'named') {
     // 引擎给的名字这边画不出（两侧漂了）→ 退回没有这个字段时的样子
-    return markerShape(fact.name)
+    return markerShape(fact.name, paint)
   }
   if (fact.kind === 'path' && fact.vertices.length) {
     return (
       <path
         d={toSvgPath(fact.vertices, fact.codes)}
-        fill="currentColor"
-        stroke="currentColor"
+        fill={paint ? paint.face : 'currentColor'}
+        stroke={paint ? (paint.edge !== 'none' ? paint.edge : paint.face) : 'currentColor'}
         strokeWidth={1}
         strokeLinejoin="round"
         strokeLinecap="round"
@@ -207,9 +245,9 @@ function markerLabel(value: string, fact: MarkerShape | undefined): string {
 function MarkerPreview({ code, current }: { code: string; current?: MarkerShape }) {
   const shape = markerShape(code)
   if (shape) {
-    return <Svg>{shape}</Svg>
+    return <Svg><MarkerGlyph code={code} fact={current} /></Svg>
   }
-  const drawn = shapeOfFact(current)
+  const drawn = shapeOfFact(current) && <MarkerGlyph code="" fact={current} />
   /**
    * `original`（散点没被整体换过标记）是**继承**，不是一个形状。
    *

@@ -94,6 +94,10 @@ const answerConfirm = (ok: boolean) => {
   req.resolve(ok)
 }
 
+const renderReply = (rev: number) => ({
+  rev, manifest: { stem: 'Fig1', size_mm: [80, 60], elements: [] }, svg: '<svg/>', warnings: [],
+})
+
 const flush = () => new Promise((r) => setTimeout(r, 0))
 
 beforeEach(() => {
@@ -199,7 +203,7 @@ describe('resetOverridesConfirmed：先问再清，同属性页的 resetOverride
       // 同一文件的另一个实例：绝不能被顺手清掉
       panel('p2', { overrides: [{ gid: 'axes_0.title', prop: 'text', value: 'B' }] }),
     ])
-    engineRender.mockResolvedValue({ rev: 1, manifest: { elements: [] }, warnings: [] })
+    engineRender.mockResolvedValue(renderReply(1))
   })
 
   const bake = () =>
@@ -345,7 +349,7 @@ describe('rebuildPanel：作废热会话 + 按当前 overrides 重画', () => {
 
   beforeEach(async () => {
     await seed([panel('p1', { overrides: [...ov] })])
-    engineRender.mockResolvedValue({ rev: 2, manifest: { elements: [] }, warnings: [] })
+    engineRender.mockResolvedValue(renderReply(2))
     engineInvalidate.mockResolvedValue({ invalidated: true })
   })
 
@@ -354,7 +358,7 @@ describe('rebuildPanel：作废热会话 + 按当前 overrides 重画', () => {
     // 先画好一版，证明重建之后旧的权威被清掉过（stale）而画面仍在
     await useRenderStore.getState().render('Fig1.pdf', ov)
     engineRender.mockClear()
-    engineRender.mockResolvedValueOnce({ rev: 2, manifest: { elements: [] }, warnings: [], figure_snapshot_invalidation: execution() })
+    engineRender.mockResolvedValueOnce({ ...renderReply(2), figure_snapshot_invalidation: execution() })
 
     expect(await rebuildPanel('p1')).toBe('rebuilt')
 
@@ -377,14 +381,14 @@ describe('rebuildPanel：作废热会话 + 按当前 overrides 重画', () => {
     // 第一次渲染卡在半路（刚打开的图、慢机器）——重新构建的那次只能排队；
     // 排队的那次**也要走真实的时间**（Windows 桌面腿上 239 ms 的网络），mock 即时
     // 返回的话 jsdom 会因为多一个 microtask 而恒绿（TEST_MATRIX Session 23 评审回合 2）
-    type Res = { rev: number; manifest: { elements: never[] }; warnings: never[]; figure_snapshot_invalidation?: ReturnType<typeof execution> }
+    type Res = ReturnType<typeof renderReply> & { figure_snapshot_invalidation?: ReturnType<typeof execution> }
     let releaseFirst!: () => void
     let releaseSecond!: () => void
     const first = new Promise<Res>((r) => {
-      releaseFirst = () => r({ rev: 1, manifest: { elements: [] }, warnings: [] })
+      releaseFirst = () => r(renderReply(1))
     })
     const second = new Promise<Res>((r) => {
-      releaseSecond = () => r({ rev: 2, manifest: { elements: [] }, warnings: [], figure_snapshot_invalidation: execution() })
+      releaseSecond = () => r({ ...renderReply(2), figure_snapshot_invalidation: execution() })
     })
     engineRender.mockReset()
     engineRender.mockReturnValueOnce(first).mockReturnValueOnce(second)
@@ -420,7 +424,7 @@ describe('rebuildPanel：作废热会话 + 按当前 overrides 重画', () => {
     })
     engineRender.mockImplementation(async () => {
       order.push('render')
-      return { rev: 3, manifest: { elements: [] }, warnings: [] }
+      return renderReply(3)
     })
     await rebuildPanel('p1')
     expect(order).toEqual(['invalidate', 'render'])
@@ -477,7 +481,7 @@ describe('rebuildPanel：作废热会话 + 按当前 overrides 重画', () => {
 
   it('装了替代传输（内嵌画布 / playground）：没有作废通道，只重画并说明', async () => {
     setEngineTransport({
-      render: async () => ({ rev: 9, manifest: { elements: [] }, warnings: [] }) as never,
+      render: async () => (renderReply(9)) as never,
       previewPngUrl: async () => '',
       panelSrc: () => null,
     })
@@ -527,7 +531,7 @@ describe('rebuildPanel：作废热会话 + 按当前 overrides 重画', () => {
     const next = oldProject()
     next.canvases[0].objects = [panel('new-panel')]
     await useDocumentStore.getState().switchDocument(next, 'other-document')
-    resolve({ rev: 2, manifest: { elements: [] }, warnings: [], figure_snapshot_invalidation: execution() })
+    resolve({ ...renderReply(2), figure_snapshot_invalidation: execution() })
     expect(await rebuild).toBe('skipped') // The old panel's UI result has no authority here.
     expect(invalidateFigureSnapshots).toHaveBeenCalledExactlyOnceWith(['Fig1.pdf'], 'rebuild-a')
   })
@@ -540,7 +544,7 @@ describe('rebuildPanel：作废热会话 + 按当前 overrides 重画', () => {
     await flush()
     setCurrentProjectId('rebuild-b')
     setCurrentProjectId('rebuild-a')
-    resolve({ rev: 2, manifest: { elements: [] }, warnings: [], figure_snapshot_invalidation: execution() })
+    resolve({ ...renderReply(2), figure_snapshot_invalidation: execution() })
     expect(await rebuild).toBe('skipped')
     expect(invalidateFigureSnapshots).not.toHaveBeenCalled()
   })

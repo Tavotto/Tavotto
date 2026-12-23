@@ -726,6 +726,24 @@ describe('选中图例', () => {
     }
   })
 
+  it('有来源但没有排序字段时仍可从图例找到系列，键盘不会写入排序', async () => {
+    const entry = { ...sinEntry, gid: 'native.entry.one', parent_gid: legendEl.gid,
+      editable: sinEntry.editable.filter((f) => f.prop !== 'binding') }
+    const legend = { ...legendEl, editable: legendEl.editable.filter((f) => f.prop !== 'entry_order') }
+    const m = { ...manifest, elements: [legend, entry, cosEntry, lineEl(0, 'sin')] }
+    expect(legendEntryViews(panelOf(), m, legend)[0].binding).toBe('follow_source')
+    useRenderStore.getState().patch(renderKeyOf(panelOf()), { manifest: m })
+    await mount([legend.gid])
+    expect(host.querySelector('[data-legend-drag]')).toBeNull()
+    const main = entryMain(entry.gid)
+    await key(main, 'ArrowDown', { altKey: true })
+    expect(overrideOf(legend.gid, 'entry_order')).toBeUndefined()
+    await key(main, 'ContextMenu')
+    expect(document.querySelector('[data-legend-move]')).toBeNull()
+    await click(document.querySelector('[data-legend-source="axes_0.lines_0"]') ?? undefined)
+    expect(useUiStore.getState().selectedGids).toEqual(['axes_0.lines_0'])
+  })
+
   it('下移写 entry_order（原始序号的排列），一条历史', async () => {
     await mount(['axes_0.legend'])
     const before = useDocumentStore.getState().past.length

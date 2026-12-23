@@ -11,6 +11,27 @@ export interface FigureSnapshotSaveContext {
   sourceGenerations: ReadonlyMap<string, number>
   ownerGenerations?: ReadonlyMap<string, number>
   receiptGeneration?: number
+  pendingRenders?: ReadonlyMap<string, Promise<boolean>>
+}
+
+// The render store owns the exact request identity and lifetime. The document
+// writer can join an existing attempt but must never start one to save a file.
+type PendingRender = (panel: PanelObject) => Promise<boolean> | undefined
+let pendingRender: PendingRender | undefined
+export function registerPendingFigureRender(lookup: PendingRender): void {
+  pendingRender = lookup
+}
+
+export function pendingFigureRenders(panels: readonly PanelObject[]): Map<string, Promise<boolean>> {
+  const renders = new Map<string, Promise<boolean>>()
+  for (const panel of panels) {
+    if (panel.figureSnapshot || panel.chart || panel.figureOrigin) continue
+    // Imported static panels can reach a save before editor defaults are present.
+    if (!Array.isArray(panel.overrides) || panel.overrides.length === 0) continue
+    const render = pendingRender?.(panel)
+    if (render) renders.set(panel.id, render)
+  }
+  return renders
 }
 
 /** Hash/receipt validity belongs to the backend; the frontend only checks the wire shape and owner. */

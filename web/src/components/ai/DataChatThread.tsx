@@ -7,6 +7,7 @@ import { useDataChatStore } from '@/store/dataChatStore'
 import { ChatCandidates } from './ChatCandidates'
 import { useDataFigureStore } from '@/store/dataFigureStore'
 import { Button } from '../ui/Button'
+import { AskForm } from '../changePlan/AnswerBlocks'
 
 const ai = (key: string, values?: Record<string, unknown>) => translate(key, { ns: 'ai', ...(values ?? {}) })
 
@@ -96,6 +97,11 @@ export function DataChatThread({ after }: { after?: ReactNode } = {}) {
               }
             />
           ),
+        )}
+        {lastAi && lastAi.kind === 'ai' && (lastAi.fields?.length ?? 0) > 0 && (
+          <div data-ai-data-chat-form>
+            <AskForm key={lastAi.text} fields={lastAi.fields!} say="" onSay={running ? undefined : (t) => void useDataChatStore.getState().send(t)} />
+          </div>
         )}
         {lastAi && lastAi.kind === 'ai' && lastAi.options.length > 0 && (
           <div data-ai-data-chat-options role="group" aria-label={lastAi.text} className="flex flex-wrap gap-1.5">

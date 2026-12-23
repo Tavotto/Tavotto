@@ -41,7 +41,7 @@ const ENGINE_PROPS: [string, string][] = [
   ['orientation', 'colorbar'], ['extend', 'colorbar'], ['cmap', 'colorbar'],
   ['vmin', 'colorbar'], ['vmax', 'colorbar'], ['tick_fontsize', 'colorbar'],
   ['tick_color', 'colorbar'], ['outline_visible', 'colorbar'],
-  ['outline_width', 'colorbar'],
+  ['outline_color', 'colorbar'], ['outline_width', 'colorbar'],
   // patch（脚本 add_patch 的独立形状）
   ['facecolor', 'patch'], ['edgecolor', 'patch'], ['linewidth', 'patch'],
   ['linestyle', 'patch'], ['fill', 'patch'], ['alpha', 'patch'], ['zorder', 'patch'],
@@ -161,6 +161,13 @@ describe.each(['zh-CN', 'en-US'] as const)('%s', (locale) => {
           expect(label, `分组「${g}」在英文界面下漏译`).not.toMatch(HAN)
         }
       }
+    })
+  })
+
+  it('误差带与误差棒使用不同名称，保留系列序号', async () => {
+    await inLocale(locale, () => {
+      expect(engineLabel('误差带 2')).toBe(locale === 'en-US' ? 'Error band 2' : '误差带 2')
+      expect(engineLabel('误差棒 2')).toBe(locale === 'en-US' ? 'Error bar 2' : '误差棒 2')
     })
   })
 

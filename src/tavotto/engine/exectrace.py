@@ -152,6 +152,7 @@ RUNNER_DETAILS = frozenset(
 
 _VOCABULARIES: dict[str, set[str]] = {
     "tool": set(),
+    "tool_group": set(),
     "agent": set(),
     "provider": set(),
     "model": set(),
@@ -177,6 +178,7 @@ _VOCABULARIES: dict[str, set[str]] = {
 #: 不在表里的键整条丢弃并计数。加键先加到这里（测试钉闭集）。
 ATTRIBUTES: dict[str, str] = {
     "tool": "enum:tool",
+    "tool_group": "enum:tool_group",
     "agent": "enum:agent",
     "provider": "enum:provider",
     "model": "enum:model",

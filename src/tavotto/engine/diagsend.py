@@ -1101,6 +1101,7 @@ def start(
     gen: object = None,
     scope: str = "",
     reply: bool = True,
+    summary: bool = True,
 ) -> dict:
     """**用户点了「发送」**：开始 init → 上传 → complete。这是唯一会产生远程请求的入口。
 
@@ -1109,7 +1110,9 @@ def start(
     `client_request_id`（幂等），内容变了或服务端会话已关则换新的。
 
     `reply=False`：这次不要回信通道（联系作者窗口里「附上诊断信息」随信带的包——回信走那封信，不另开关联来信）：
-    不带 `want_reply`、不登记、`reply_inbox` 不出现；它与 `want_reply` 一样计入 `client_request_id` 复用条件。"""
+    不带 `want_reply`、不登记、`reply_inbox` 不出现；它与 `want_reply` 一样计入 `client_request_id` 复用条件。
+
+    `summary=False`：不附错误摘要（宿主插件那条路：确认框里没展示的东西一个都不带）。"""
     if confirmed is not True:
         raise SendError("not_confirmed", 400)
     target = resolve_target()
@@ -1135,12 +1138,13 @@ def start(
             raise SendError("send_not_found", 404)
         params = (str(cat), text)
         # 最终点击的这一刻重新判一次同意：关掉统计后再点发送，就不会再带摘要（已提交的不撤回，这里只管之后）
-        summary = None if sess.summary_refused else diagsummary.build(scope)
+        attach = summary is True and not sess.summary_refused
+        summary_facts = diagsummary.build(scope) if attach else None
         want_reply = reply is True and not sess.reply_refused and _contact_enabled()
         reuse = bool(
             sess.client_request_id
             and sess.params == params
-            and sess.summary == summary
+            and sess.summary == summary_facts
             and sess.want_reply == want_reply
             and sess.failure not in REOPEN_ON
             and sess.state != "cancelled"
@@ -1165,7 +1169,7 @@ def start(
             # 还没传上去：重新 init（同一个 client_request_id 的重放会给新的上传授权）
             sess.token, sess.spec = "", None
         sess.params = params
-        sess.summary = summary
+        sess.summary = summary_facts
         sess.want_reply = want_reply
         sess.reply_allowed = reply is True
         sess.landed = False
