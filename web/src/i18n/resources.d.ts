@@ -802,10 +802,6 @@ export default interface Resources {
           "title": "环形网络图",
           "why": "连线由来源指向目标，线宽表示权重大小，颜色区分正负。"
         },
-        "volcano": {
-          "title": "火山图",
-          "why": "横轴为差异倍数的对数，纵轴为显著性的负对数；颜色取自表中的分类，不另设阈值。"
-        },
         "offset_lines": {
           "title": "谱线错开图",
           "why": "各条谱线依次错开排列，避免互相遮挡；只平移、不缩放，右侧附比例尺。"
@@ -903,6 +899,10 @@ export default interface Resources {
         "violin_points": {
           "title": "小提琴 + 原始点",
           "why": "看每组数值分布的形状，点保留了每个观测。"
+        },
+        "volcano": {
+          "title": "火山图",
+          "why": "横轴为差异倍数的对数，纵轴为显著性的负对数；颜色取自表中的分类，不另设阈值。"
         }
       },
       "confirm": {
