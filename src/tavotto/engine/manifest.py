@@ -189,6 +189,7 @@ from overrides import (
     image_pixels_skipped,
     is_linecoll_family,
     legend_handle_props,
+    mathtext_roman_pattern,
     offsetbox_draggable,
     offsetbox_frame,
     on_axes3d,
@@ -2027,7 +2028,7 @@ def font_faces(text: str, families, math_family, file=None) -> dict:
     DejaVu 时它不响。
 
     `math_face` 只在文字里有 `$…$` 片段时出现：那些字由 mathtext 字体集画，
-    不是正文那张脸。`custom` 集按 rcParams 的 `mathtext.rm` 解析；内置集按
+    不是正文那张脸。custom 类字体集按它的正体模式解析（`mathtext_roman_pattern`）；内置集按
     `_MATHTEXT_SET_FACES`。对数轴的 `10^4` 整条都是 mathtext——正文族换了、
     `math_face` 没跟上，这一格就是最终产物里仍然混着 DejaVu 的原因。
     """
@@ -2036,8 +2037,8 @@ def font_faces(text: str, families, math_family, file=None) -> dict:
     if first is not None:
         out["face"] = str(first[2].family_name)
     if isinstance(text, str) and _MATH_SPAN.search(text):
-        if math_family == "custom":
-            rm = str(mpl.rcParams.get("mathtext.rm") or "")
+        rm = mathtext_roman_pattern(str(math_family))
+        if rm is not None:
             roman = next(_readable_faces(_pattern_families(rm)), None)
             if roman is not None:
                 out["math_face"] = str(roman[2].family_name)

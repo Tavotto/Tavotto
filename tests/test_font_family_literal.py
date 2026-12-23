@@ -77,7 +77,8 @@ for gid, value in [
     if warnings:
         raise AssertionError(warnings)
     state.fig.canvas.draw()
-    patterns = {k:matplotlib.rcParams["mathtext."+k] for k in ("rm","it","bf","sf")}
+    edited = title if gid == "axes_0.title" else state.index["axes_0.xticks"].labels[0]
+    patterns = overrides._MATH_SETS[edited.get_math_fontfamily()]
     out["edits"].append({
         "gid":gid, "patterns":{k:{"family":font_manager.FontProperties(v).get_family(),
                                       "file":font_manager.FontProperties(v).get_file()}
@@ -127,8 +128,9 @@ runtime = {}
 exec(Path(sys.argv[3]).read_text(encoding="utf-8"), runtime)
 out["export_patterns"] = []
 for family in families + [payload]:
-    editor_ok = overrides._apply_mathtext_custom_set(family)
-    editor = {k:matplotlib.rcParams["mathtext."+k] for k in ("rm","it","bf","sf")}
+    math_set = overrides._mathtext_font_set(family)
+    editor_ok = math_set is not None
+    editor = overrides._MATH_SETS[math_set]
     export_ok = runtime["_math_custom"](family)
     export = {k:matplotlib.rcParams["mathtext."+k] for k in ("rm","it","bf","sf")}
     out["export_patterns"].append({"family":family, "editor_ok":editor_ok, "export_ok":export_ok,

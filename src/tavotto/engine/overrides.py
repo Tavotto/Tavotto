@@ -27,6 +27,7 @@ import matplotlib as mpl
 import matplotlib.colors as mcolors
 import matplotlib.patheffects as mpatheffects
 import numpy as np
+from matplotlib._mathtext import UnicodeFonts
 from matplotlib.artist import Artist
 from matplotlib.axes import Axes
 from matplotlib.axes._base import _AxesBase
@@ -39,13 +40,16 @@ from matplotlib.collections import (
     TriMesh,
 )
 from matplotlib.figure import Figure
+from matplotlib.font_manager import findfont
 from matplotlib.image import AxesImage
 from matplotlib.layout_engine import ConstrainedLayoutEngine, TightLayoutEngine
 from matplotlib.legend import Legend
 from matplotlib.lines import Line2D
 from matplotlib.markers import MarkerStyle
+from matplotlib.mathtext import MathTextParser
 from matplotlib.offsetbox import AnchoredOffsetbox, AnnotationBbox
 from matplotlib.patches import BoxStyle, FancyArrowPatch, FancyBboxPatch, Patch, Rectangle
+from matplotlib.rcsetup import _validators
 from matplotlib.table import Cell, Table
 from matplotlib.text import Annotation, Text
 from matplotlib.transforms import ScaledTranslation
@@ -1580,10 +1584,8 @@ _RC_FAMILY_ADDED: list = []
 def _set_text_fontfamily(t: Text, v) -> None:
     """改字体连同 mathtext 一起改。set_fontfamily 只影响正文，$…$ 里的上下标
     仍按 mathtext 字体集渲染——同一个文字框里两种字体。把该 artist 的
-    math_fontfamily 切到 custom 字体集，再让 rcParams 的 mathtext.* 指向同一
-    字体，正文与上下标才一致。rcParams 是进程级：多个文字分别改成**不同**
-    字体时 custom 集只能指向最后一次的选择（明示的边界）；未改字体的文字
-    不在 custom 集上，不受影响。
+    math_fontfamily 切到指向同一字体的公式字体集（`_mathtext_font_set`），正文与
+    上下标才一致；只影响这一个 artist，多个文字可以各用各的。
 
     **正文字体按回退链设**（`_family_chain`）：只设一个名字时，那个字体缺的
     字形会画成方框；带上尾巴之后 matplotlib 逐字形退到 DejaVu Sans。用户选的
@@ -1600,9 +1602,10 @@ def _set_text_fontfamily(t: Text, v) -> None:
     # 画 `×10⁵` 的 `⁵` `⁻` 是三个一模一样的空心框；任何拉丁字体画汉字都是）。
     # `get_fontfamily()[0]` 仍然是用户选的那个，manifest / 预检报的都是它。
     t.set_fontfamily(_family_chain(fam))
-    if not _apply_mathtext_custom_set(fam):
+    math_set = _mathtext_font_set(fam)
+    if math_set is None:
         return  # 正文已经改好；上下标留在默认字体集
-    t.set_math_fontfamily("custom")
+    t.set_math_fontfamily(math_set)
 
 
 def _get_text_fontfamily(t: Text):
@@ -1616,24 +1619,50 @@ def _restore_text_fontfamily(t: Text, orig) -> None:
     t.set_math_fontfamily(math)
 
 
-def _apply_mathtext_custom_set(fam: str) -> bool:
-    """把 rcParams 的 custom mathtext 字体集指向 `fam`。指不过去回 False。
+#: 本进程登记过的公式字体集名 → 它的 rm / it / bf / sf 四个 Fontconfig 模式。
+_MATH_SETS: dict[str, dict[str, str]] = {}
 
-    `_set_text_fontfamily` 与刻度那条共用这一段：mathtext 只认具体字体名
-    （`_mathtext_font_name`），而 rcParams 是进程级的——多个文字分别改成
-    **不同**字体时 custom 集只能指向最后一次的选择（明示的边界）。
+
+def _mathtext_font_set(fam: str) -> str | None:
+    """指向 `fam` 的公式字体集名（给 `set_math_fontfamily` 用）；拼不出模式回 None。
+
+    **不写 rcParams 的 `mathtext.*`**：那是进程级的，改一处会带动别处用 custom 集的
+    文字，撤销也还原不回来。每个字体登记一个 matplotlib 认得的字体集名：它就是
+    `custom` 集，只是 rm / it / bf / sf 固定指向这一个字体。名字进 `FontProperties`
+    的哈希，mathtext 的解析缓存因此按文字分得开。没有 artist 带这个名字时登记项不起
+    任何作用：撤销（含 native 放行前的 `apply([])`）写回原字体集即完全还原。
     """
     math_name = _mathtext_font_name(fam)
     if not math_name:
-        return False
-    try:
-        mpl.rcParams["mathtext.rm"] = math_name
-        mpl.rcParams["mathtext.it"] = _mathtext_font_name(fam, style="italic")
-        mpl.rcParams["mathtext.bf"] = _mathtext_font_name(fam, weight="bold")
-        mpl.rcParams["mathtext.sf"] = math_name
-    except (ValueError, KeyError):
-        return False
-    return True
+        return None
+    key = f"tavotto-custom:{math_name}"
+    if key not in _MATH_SETS:
+        patterns = {
+            "rm": math_name,
+            "it": _mathtext_font_name(fam, style="italic"),
+            "bf": _mathtext_font_name(fam, weight="bold"),
+            "sf": math_name,
+        }
+
+        class _FamilyFonts(UnicodeFonts):
+            def __init__(self, *args, **kwargs):
+                super().__init__(*args, **kwargs)
+                for name, pattern in patterns.items():
+                    self.fontmap[name] = findfont(pattern)
+
+        MathTextParser._font_type_mapping[key] = _FamilyFonts
+        _validators["mathtext.fontset"].valid[key] = key
+        _MATH_SETS[key] = patterns
+    return key
+
+
+def mathtext_roman_pattern(math_family: str) -> str | None:
+    """这个公式字体集画正体字用的模式（manifest 报 `math_face`）；内置集回 None。"""
+    if math_family in _MATH_SETS:
+        return _MATH_SETS[math_family]["rm"]
+    if math_family == "custom":
+        return str(mpl.rcParams.get("mathtext.rm") or "")
+    return None
 
 
 def _get_ticks_fontfamily(ts: "TickSet"):
@@ -1663,16 +1692,17 @@ def _set_ticks_fontfamily(ts: "TickSet", v) -> None:
 
     **mathtext 那一半只盖得住已经存在的标签**：对数轴的 `10^4` 由 mathtext
     字体集画，`tick_params` 没有 math 家族的键，只能逐条
-    `set_math_fontfamily("custom")`；刻度**数量增长**后新建出来的那几条标签
+    `set_math_fontfamily`；刻度**数量增长**后新建出来的那几条标签
     仍在默认字体集上。这是明示的边界——manifest 的 `math_face` 与最终产物的
     字体清单（`engine/artifactcheck.py`）都量得出它，不会被报成「已换字体」。
     """
     fam = str(v[0]) if isinstance(v, (list, tuple)) else str(v)
     ts.tick_params(labelfontfamily=_family_chain(fam))
-    if not _apply_mathtext_custom_set(fam):
+    math_set = _mathtext_font_set(fam)
+    if math_set is None:
         return
     for t in ts.labels:
-        t.set_math_fontfamily("custom")
+        t.set_math_fontfamily(math_set)
 
 
 def _apply_family_selection(artist, value: dict, original) -> None:
@@ -1705,18 +1735,13 @@ def _apply_family_selection(artist, value: dict, original) -> None:
         chain = [chain[0], fallback, *(f for f in chain[1:] if f != fallback)]
     if isinstance(artist, TickSet):
         artist.tick_params(labelfontfamily=chain)
-        if primary is not None and _apply_mathtext_custom_set(primary):
-            for label in artist.labels:
-                label.set_math_fontfamily("custom")
-        elif primary is None:
-            for label in artist.labels:
-                label.set_math_fontfamily(math)
+        labels = artist.labels
     else:
         artist.set_fontfamily(chain)
-        if primary is not None and _apply_mathtext_custom_set(primary):
-            artist.set_math_fontfamily("custom")
-        elif primary is None:
-            artist.set_math_fontfamily(math)
+    math_set = math if primary is None else _mathtext_font_set(primary)
+    if math_set is not None:
+        for t in labels:
+            t.set_math_fontfamily(math_set)
 
 
 def _restore_ticks_fontfamily(ts: "TickSet", orig) -> None:
