@@ -1139,7 +1139,7 @@
       "tuneSample": "가",
       "tuneDown": "줄이기",
       "tuneUp": "늘리기",
-      "sketch": { "linear": "선형", "log": "로그", "data": "원자료" },
+      "sketch": { "linear": "선형", "log": "로그", "data": "원자료", "errBar": "오차 막대", "errBand": "오차 띠", "errPoints": "원자료 점", "sigBracket": "괄호와 별표", "sigStars": "별표만", "sigP": "정확한 p 값" },
       "vision": {
         "normal": "일반 색각",
         "deutan": "녹색약",

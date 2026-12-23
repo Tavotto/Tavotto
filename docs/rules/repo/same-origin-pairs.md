@@ -167,6 +167,7 @@
   | geometry 的绘制事实 `paint_order` / `fill_alpha`（命中分层，ADR 0086 修订）：生产方 `engine/pathgeom.paint_ranks` / `stamp_paint`（盖章在 `manifest._measure_manifest`）↔ 消费方 `web/src/lib/api.ts` `ElementGeometry` 与 `web/src/lib/pathGeom.ts` 的 `OPAQUE_FILL_ALPHA` / `strokeDistBucket`、`canvas/interactions.ts::pickElementStack`；缺席 = 不判遮挡 | `tests/test_paint_facts_geometry.py`（真 matplotlib：次序与 alpha 语义）+ `canvas/obliqueProjectionPick.test.ts`（真引擎夹具走前端同一套评分） |
   | 「用 R 运行」里哪些失败算 R 环境、给「让 AI 修复」（ADR 0221 修订 §十二-1）：`engine/nativeggplot_setup.R_ENVIRONMENT_FAILURES`（唯一出处，`POST /api/ai/fix/r` 只认这些码与各自的参数）↔ `web/src/components/RFix.tsx` 的 `R_ENV_FAILURES`（会话卡与「用 R 运行」对话框共用） | `tests/test_fix_rtools.py::test_frontend_r_environment_failures_match_the_backend`（从 TS 源文件按 `new Set([...])` 读出逐字对拍） |
   | 引线跟随（ADR 0208 §六）：`engine/anchorfollow.py` 的 `follow` ↔ `web/src/lib/anchorFollow.ts` 的 `anchorFollow`（目标上的锚点移动了多少，端点就移动多少） | `tests/golden/anchor_follow_vectors.json`：`tests/test_anchor_follow.py` + `web/src/lib/anchorFollow.golden.test.ts` 各跑一遍 |
+  | 推荐配色的系列判定、写入计划与排序（ADR 0210，宿主 `tavotto_palette`）：`web/src/lib/palette/colorKeys.ts` / `plan.ts` / `rank.ts` / `cvd.ts`（桌面权威）↔ `engine/paletteplan.py` + `engine/palettecolor.py`；色值只在 `profiles/palettes*.json` | `tests/golden/palette_plan_vectors.json`（`tests/test_palette_plan.py` ↔ `web/src/lib/palette/plan.golden.test.ts`）+ `tests/golden/palette_cvd_vectors.json` |
 
   出版规范规则唯一权威 `src/tavotto/profiles/publication.json`（两侧求值器
   共读，绝不硬编码第二份）。**「这份项目有什么问题」全产品只有一份服务**

@@ -18,6 +18,7 @@ sys.path.insert(0, str(EVAL))
 
 import hx_build_corpus  # noqa: E402
 import hx_common  # noqa: E402
+import hx_edit as E  # noqa: E402
 import hx_predicates as P  # noqa: E402
 import hx_refs  # noqa: E402
 
@@ -88,8 +89,14 @@ def test_every_task_is_self_consistent():
     for t in CORPUS["tasks"]:
         assert t["id"] not in seen
         seen.add(t["id"])
-        assert t["type"] in ("A", "B", "C") and t["ref"] in refs and t["instruction"]
-        assert t["tier"] == refs[t["ref"]]["tier"]
+        assert t["type"] in ("A", "B", "C") and t["instruction"]
+        if "start" in t:  # 自带起点的 C 题：没有参考图
+            assert t["type"] == "C" and t["ref"] is None
+            assert t["tier"] in ("simple", "medium", "complex")
+            names = [it["name"] for it in t["start"]]
+            assert len(names) == len(set(names)), t["id"]
+        else:
+            assert t["ref"] in refs and t["tier"] == refs[t["ref"]]["tier"]
         if t["type"] == "B":
             assert (EVAL / t["image"]).is_file()
             assert refs[t["ref"]]["title"] not in t["instruction"]  # B 题面不泄漏答案
@@ -277,9 +284,56 @@ def test_every_c_task_reference_passes_and_the_start_fails():
     for t in CORPUS["tasks"]:
         if t["type"] != "C":
             continue
-        start = refs[t["ref"]]["items"]
+        start = t.get("start") or refs[t["ref"]]["items"]
         assert P.evaluate(t, start, t["reference"])["ok"], t["id"]
         assert not P.evaluate(t, start, start)["ok"], t["id"]  # 什么都不改 = 没完成（判据有牙齿）
+
+
+def test_corpus_counts_and_every_c_task_has_an_answer_and_a_counterexample():
+    by_type = {k: [t for t in CORPUS["tasks"] if t["type"] == k] for k in "ABC"}
+    assert {k: len(v) for k, v in by_type.items()} == {"A": 30, "B": 30, "C": 15}
+    for t in by_type["C"]:
+        assert t["solution"] and t["counterexamples"], t["id"]
+        assert {c["category"] for c in t["counterexamples"]} <= set(E.LABELS), t["id"]
+        assert bool(t.get("start")) != bool(t["ref"]), t["id"]  # 起点：自带，或参考图的标准答案
+        # 示意图只用原生元素
+        kinds = {i["kind"] for i in t.get("start") or []}
+        assert kinds <= {"frame", "shape", "arrow", "text", "connector"}, t["id"]
+
+
+def test_offset_shifted_and_size_equals_pass_and_fail():
+    start = [{"kind": "shape", "name": "a", "size_mm": [22, 22], "at": {"offset_mm": [40, 34]}}]
+    got = [{"kind": "shape", "name": "a", "size_mm": [24, 24], "at": {"offset_mm": [55, 34]}}]
+    moved = {"name": "a", "d": [15, 0]}
+    assert P.p_offset_shifted(moved, start, got)[0]
+    assert not P.p_offset_shifted(moved, start, start)[0]
+    assert P.p_size_equals({"name": "a", "size": [24, 24]}, start, got)[0]
+    assert not P.p_size_equals({"name": "a", "size": [24, 24]}, start, start)[0]
+
+
+def test_classify_files_each_failure_and_an_empty_run_by_its_cause():
+    def checks(*cats):
+        return [{"ok": False, "category": c} for c in cats]
+
+    assert E.classify([{"ok": True, "category": "param"}]) is None
+    both = E.classify(checks("collateral", "linkage"))
+    assert both == {"category": "linkage", "all": ["linkage", "collateral"]}
+    assert E.classify(checks("param", "linkage"))["category"] == "param"
+    assert E.classify([], hard_fail=["text_clipped:x"])["category"] == "structure"
+    # 一个字没写进去：判据全挂只是后果
+    nothing = checks("param", "linkage")
+    assert E.classify(nothing, wrote=False)["all"] == ["param"]
+    assert E.classify(nothing, wrote=False, error_codes={"checks_failed"})["all"] == ["gate"]
+    assert E.classify(nothing, wrote=False, tool_error=True)["all"] == ["tool"]
+    spent = E.classify(nothing, wrote=False, error_codes={"drawing_budget_exhausted"})
+    assert spent["all"] == ["tool"]
+
+
+def test_every_recorded_row_without_success_counts_against_the_rate():
+    _, _S, hx_run = _numpy_mods()
+    assert not hx_run._succeeded({"status": "LIMIT"})
+    assert not hx_run._succeeded({"status": "OK", "success": False})
+    assert hx_run._succeeded({"status": "OK"})
 
 
 # ------------------------------------------------------------------ 评分指标有牙齿
@@ -770,3 +824,128 @@ def test_live_replicate_wiring_check_runs_the_whole_reference_flow_without_a_mod
     row = json.loads((tmp_path / "Replicate.jsonl").read_text(encoding="utf-8").splitlines()[0])
     assert row["simulated"] is True and row["ok"] and row["style"] == "foreign"
     assert row["render_sheet"] and row["plan_has_outline"] and row["honest_when_foreign"]
+
+
+# ------------------------------------------------------------------ C 类：改参数（落起点 → 改 → 从最终对象判）
+
+
+def _c(tid: str) -> dict:
+    return next(t for t in CORPUS["tasks"] if t["id"] == tid)
+
+
+@needs_fonts
+def test_live_edit_wiring_passes_every_answer_and_fails_every_counterexample(tmp_path, monkeypatch):
+    """不叫模型：标准答案经真工具层改排版判成功，反例全部判失败且主类对得上。"""
+    import argparse
+
+    _, _S, hx_run = _numpy_mods()
+    monkeypatch.setattr(hx_run, "RESULTS", tmp_path)
+    monkeypatch.setenv("TAVOTTO_MCP_ROOTS", str(tmp_path))  # 结束时还原
+    assert hx_run.cmd_edit(argparse.Namespace(only=None)) == 0
+    rows = [
+        json.loads(x) for x in (tmp_path / "Edit.jsonl").read_text(encoding="utf-8").splitlines()
+    ]
+    answers = [r for r in rows if r["expect"] is None]
+    assert len(answers) == 15 and all(r["success"] for r in answers)
+    others = [r for r in rows if r["expect"] is not None]
+    assert len(others) >= 15 and not any(r["success"] for r in others)
+    assert {r["expect"] for r in others} == {"param", "linkage", "collateral", "gate"}
+
+
+@needs_fonts
+def test_live_hand_moved_leader_that_lands_on_the_followed_spot_is_not_collateral(monkeypatch):
+    """引线跟随容许的挪动，模型自己 `move` 到同一处也算对；挪到别处不算。"""
+    _, _S, hx_run = _numpy_mods()
+    sys.path.insert(0, str(EVAL.parents[2] / "codex-plugin" / "mcp"))
+    monkeypatch.setenv("TAVOTTO_MCP_ROOTS", ".")
+    t = _c("C-k02-move-particle")
+
+    def run(dx):
+        arrow = {"op": "move", "id": "@id:lead_shell", "by_mm": [dx, 0]}
+        return hx_run.run_edit(CORPUS, t, [*t["solution"], arrow])
+
+    assert run(15)["success"]
+    off = run(9)
+    assert not off["success"] and off["failure"]["category"] == "linkage"
+
+
+@needs_fonts
+def test_live_agent_run_and_rescore_judge_the_final_layout(tmp_path, monkeypatch):
+    """`hx_agent` 的 C 题整条路（起点落盘 → 读最终排版 → 归因 → 重评分），opencode 换成假的。"""
+    import argparse
+
+    _numpy_mods()
+    import hx_agent
+
+    from tavotto.engine import layoutannotate as la, vectoredit as ve
+
+    for name in ("RESULTS", "RUNS", "SCRATCH"):
+        monkeypatch.setattr(hx_agent, name, tmp_path / name)
+    t = _c("C-k01-thicker-shell")
+    behaviour = {"ops": t["solution"], "limit": False}
+
+    def fake(cwd, prompt, timeout, config, log):
+        assert "原图上修改" in prompt
+        if behaviour["ops"]:
+            lay = la.open_layout(cwd, "排版")
+            canvas, names = E.land(CORPUS, t)
+            ops = E.resolve_ops(behaviour["ops"], canvas["objects"], names, t["start"])
+            done = ve.commit(
+                cwd,
+                "排版",
+                ops,
+                lambda *_a, **_k: None,
+                base_revision=lay.revision,
+                echo_digest_seen=ve.propose_memory(canvas, ops, context={"locale": "zh"})[
+                    "echo_digest"
+                ],
+            )
+            assert done["written"], done
+        log.write_text("", encoding="utf-8")
+        return {**hx_agent.parse_events(""), "wall_s": 1.0, "timed_out": False,
+                "limit_hit": behaviour["limit"]}  # fmt: skip
+
+    monkeypatch.setattr(hx_agent, "run_opencode", fake)
+    good = hx_agent.run_task(CORPUS, t, 10, "abc")
+    assert good["success"] and good["failure"] is None and good["status"] == "OK"
+    assert (tmp_path / "RESULTS" / good["artifacts"] / "start.json").is_file()
+
+    behaviour["ops"] = []
+    idle = hx_agent.run_task(CORPUS, t, 10, "abc")
+    assert not idle["success"] and idle["failure"]["all"] == ["param"]
+    behaviour["limit"] = True
+    limited = hx_agent.run_task(CORPUS, t, 10, "abc")
+    assert not limited["success"] and limited["failure"]["category"] == "tool"
+
+    hx_agent.append(good)
+    assert hx_agent.cmd_rescore(argparse.Namespace()) == 0
+    [again] = hx_agent.read_rows(tmp_path / "RESULTS" / "Agent.jsonl")
+    assert again["success"] and again["score"]["checks"] == good["score"]["checks"]
+
+
+@needs_fonts
+def test_live_failure_reasons_are_read_from_the_real_tool_replies(tmp_path, monkeypatch):
+    """归因认的是回包文字：拿真工具层的拒收回包核一遍（核对没过、额度用完）。"""
+    _, _S, hx_run = _numpy_mods()
+    import hx_agent
+
+    sys.path.insert(0, str(EVAL.parents[2] / "codex-plugin" / "mcp"))
+    from tavotto.engine import drawingsession as ds
+
+    t = _c("C-s01-bigger-head")
+    case = next(c for c in t["counterexamples"] if c["category"] == "gate")
+    canvas, names = hx_run.make_edit_project(CORPUS, t, tmp_path)
+    monkeypatch.setenv("TAVOTTO_MCP_ROOTS", str(tmp_path))
+    ops = E.resolve_ops(case["ops"], canvas["objects"], names, E.start_items(CORPUS, t))
+    ds.reset()
+
+    def plan():
+        base = hx_run._tool(tmp_path, "tavotto_layout_scene")["structuredContent"]["base_revision"]
+        got = hx_run._tool(tmp_path, "tavotto_layout_edit_plan", ops=ops, base_revision=base)
+        return "\n".join(b["text"] for b in got["content"] if b["type"] == "text")
+
+    assert "checks_failed" in hx_agent.text_codes(plan()[:1500])
+    for _ in range(ds.ROUNDS_MAX):
+        last = plan()
+    assert "drawing_budget_exhausted" in hx_agent.text_codes(last[:1500])
+    ds.reset()

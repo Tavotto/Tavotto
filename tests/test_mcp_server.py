@@ -239,6 +239,7 @@ def test_tools_list_shape():
             "tavotto_project_journal",  # 项目目标期刊（ADR 0248 第 6 期）：引擎带 projectjournal、期刊库开着就出现
             "tavotto_data_prepare",  # 整理数据开放给宿主（ADR 0248 第 7 期）：引擎带 preparehost 且两道开关都开就出现
             "tavotto_project",  # 项目概览（ADR 0248 第 9 期）：引擎带 projectoverview 就出现
+            "tavotto_palette",  # 推荐配色（ADR 0248 第 5 期）：引擎带 palettehost 就出现
         ]
     )
     for t in tools:

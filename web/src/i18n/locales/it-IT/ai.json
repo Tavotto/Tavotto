@@ -1181,7 +1181,7 @@
       "tuneSample": "Aa",
       "tuneDown": "Diminuisci",
       "tuneUp": "Aumenta",
-      "sketch": { "linear": "Lineare", "log": "Logaritmica", "data": "Dati grezzi" },
+      "sketch": { "linear": "Lineare", "log": "Logaritmica", "data": "Dati grezzi", "errBar": "Barre di errore", "errBand": "Banda di errore", "errPoints": "Punti dei dati grezzi", "sigBracket": "Parentesi con asterischi", "sigStars": "Solo asterischi", "sigP": "Valore p esatto" },
       "vision": {
         "normal": "Visione tipica",
         "deutan": "Deuteranomalia",
