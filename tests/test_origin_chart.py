@@ -15,9 +15,12 @@ from tavotto.engine import (
     chartmodel,
     chartstacks,
     opju,
+    originaxisstyle,
     originchart,
     origincolumns,
     origingroupstyle,
+    originpack,
+    originpolygon,
     originstrings,
     origintext,
 )
@@ -55,6 +58,17 @@ def test_imported_pages_bind_existing_scene_nodes_and_replay(path):
         nodes = svgscene.build_node_index(ET.fromstring(source))
         chartmodel.verify_scene(state["binding"], hashlib.sha256(source).hexdigest(), set(nodes))
         chartmodel.validate_model(state["model"])
+
+
+@pytest.mark.parametrize("name", ["Gantt", "arrow"])
+def test_exchanged_axes_keep_both_bound_pens_without_a_layer_frame(name):
+    raw = (FIXTURES / "originlab" / f"{name}.opju").read_bytes()
+    _, current, _, _ = originchart.import_page(raw, ENGINE)
+    archived = originchart.import_page(raw, ENGINE, native_frame=False)
+    _, state, _, _ = archived
+    expected = current["model"]["axes"][0].copy()
+    del expected["frame_stroke"]
+    assert state["model"]["axes"] == [expected]
 
 
 @pytest.mark.parametrize(
@@ -134,6 +148,64 @@ def test_native_layer_bounds_preserve_large_positive_and_negative_coordinates():
     assert opju.layer_bounds(layer) == (-1, -65537, 65552, 128)
     with pytest.raises(opju.OriginFormatError, match="Incomplete native layer coordinates"):
         opju.layer_bounds(layer[:350])
+
+
+def test_time_explorer_keeps_the_date_range_label_and_source_control_captions():
+    raw = (FIXTURES / "originlab/TimeSeriesExplorer.opju").read_bytes()
+    (page, header, layers, stop), *project = originchart.select_page(raw, None)
+    assert len(layers) == 2
+    # The detail references the overview layer. The project also has an event-driven
+    # range selector. Inspect each layer with its original shared worksheet IDs.
+    for i, (start, end) in enumerate(zip(layers, [*layers[1:], stop], strict=True)):
+        fields = {}
+        _, chart, edits, omissions = originchart.import_selected_page(
+            raw, ((page, header, [start], end), *project), ENGINE, fields=fields
+        )
+        assert chart["model"]["axes"][0]["background"] == {
+            "color": "#D2D2D2",
+            "alpha": 1 if i == 0 else 178 / 255,
+        }
+        assert "calendar_ticks" not in omissions
+        assert chart["model"]["axes"][0]["calendar_ticks"]["x"] == {
+            "unix_day": 2440587,
+            "interval": "endpoints" if i == 0 else "month",
+            "label": "iso_date" if i == 0 else "month_year",
+            "midpoint": bool(i),
+        }
+        assert len(chart["model"]["dataset"]["columns"]["Book1_A"]) == 506
+        if i == 0:
+            # Independent Windows Viewer's EMF displays this yellow range behind the trace.
+            (span,) = chart["model"]["axes"][0]["x_spans"]
+            assert span == dict(
+                left=(2846 - 820) / 10800,
+                right=(4177 - 820) / 10800,
+                facecolor="#FFFFA2",
+                edgecolor="#000000",
+                linewidth=0.5,
+                fill_alpha=0.7,
+                visible=True,
+            )
+            notes = chart["model"]["texts"]
+            assert len(notes) == 7
+            assert notes[-1]["text"] == "07/03/2015 - 10/01/2015"
+            # The six controls are absent from Origin Viewer's exported EMF.
+            # Its seventh text object is the ordinary, printable range caption.
+            assert {
+                edit["gid"]
+                for edit in edits
+                if edit["gid"].startswith("fig.texts_")
+                and edit["prop"] == "visible"
+                and edit["value"] is False
+            } == {f"fig.texts_{index}" for index in range(6)}
+            assert all(("text:" + note["id"], "text") in fields for note in notes)
+            assert all(("text:" + note["id"], "visible") not in fields for note in notes[:-1])
+            assert ("text:" + notes[-1]["id"], "visible") in fields
+        else:
+            assert "x_spans" not in chart["model"]["axes"][0]
+    _, _, _, numeric_omissions = originchart.import_page(
+        (FIXTURES / "iris.opju").read_bytes(), ENGINE
+    )
+    assert "calendar_ticks" not in numeric_omissions
 
 
 @pytest.mark.parametrize(
@@ -291,6 +363,27 @@ def test_originpro_native_reference_after_save_and_cold_reopen(tmp_path):
     _, original, _, _ = originchart.import_page(fixture.read_bytes(), ENGINE)
     assert chart["model"]["dataset"] == original["model"]["dataset"]
     assert chart["binding"]["legend"] == original["binding"]["legend"]
+
+
+def test_two_layer_legend_keeps_the_box_on_its_owner_and_tracks_each_pen():
+    raw = (FIXTURES / "originlab/TimeSeriesExplorer.opju").read_bytes()
+    # Duplicate the date display's native text frame and reverse the pen order.
+    name = b"ORSTextRange"
+    i = raw.index(name)
+    start = raw.rindex(b"\0\x80", 0, i) + 1
+    end = raw.index(b"\n\0\0\x80", i) + 3
+    frame = raw[start:end]
+    key = frame.replace(name, b"Text00000001").replace(
+        b"07/03/2015 - 10/01/2015", b"\\l(2.1) line\r\n\\l(1.1) A"
+    )
+    project = originpack.assemble(raw, {(start, end): key + frame})
+    _, state, _, _ = originchart.import_page(project, ENGINE)
+    (legend,) = state["binding"]["legend"]
+    assert legend["axes"] == "layer1_axis"
+    assert [(e["series"], e["label"]) for e in legend["entries"]] == [
+        ("layer2_plot1", "line"),
+        ("layer1_plot1", "A"),
+    ]
 
 
 def test_penguin_histogram_and_density_lines_keep_the_stored_samples_and_legend_owners():
@@ -504,6 +597,19 @@ def test_manual_y_offsets_keep_their_sign_and_exclude_ambiguous_stacks():
         with pytest.raises(opju.OriginFormatError, match="displacement"):
             originchart._stack_lines(h, [(r,)], series, {}, None)
         holder[idx] = orig
+
+
+def test_visible_digitizer_marks_are_reported_on_an_empty_graph():
+    def drawings(kind, flags):
+        header = bytes([0, 0, kind]) + bytes(37) + bytes([flags, 1])
+        return originpolygon.read(
+            b"\0\x80", 0, 2, layer=1, reserved={}, prefixes=lambda *_: [(header, 0, 0)]
+        )
+
+    assert drawings(0x21, 0x0A) == ([], True)
+    assert drawings(0x22, 0x8A) == ([], True)
+    assert drawings(0x22, 0x5A) == ([], False)
+    assert drawings(0x21, 0x00) == ([], False)
 
 
 def test_lz4_object_bounds_overlapping_matches_and_invalid_offsets():
@@ -904,6 +1010,29 @@ def test_shared_mean_weights_each_plotted_observation_and_handles_finite_extreme
     assert _pooled_mean({"large": [1.7e308, 1.7e308]}, ["large"]) == 1.7e308
 
 
+@pytest.mark.parametrize("name", ["ellipse", "ErrorRectangle"])
+def test_region_radii_require_agreement_between_named_and_numbered_plot_bindings(name):
+    raw = (FIXTURES / "originlab" / (name + ".opju")).read_bytes()
+    (graph, ids, _, _) = originchart.select_page(raw, None)
+    _, _, stop = next(opju.plot_headers(raw, graph[2][0], graph[3]))
+    _, chart, _, omissions = originchart.import_page(raw, ENGINE, page=graph[0])
+    region = chart["model"]["series"][0]
+    columns = chart["model"]["dataset"]["columns"]
+    assert not omissions
+    assert region["region"]["radius_x"] == ids[3] and region["region"]["radius_y"] == ids[4]
+    assert set(columns) == {ids[k] for k in (1, 2, 3, 4)}
+    assert ("center_series" in region["region"]) == (name == "ErrorRectangle")
+    # The fifth physical column in the ellipse sheet is unbound. A changed
+    # reference name cannot silently redirect either radius to another column.
+    n, pos = opju.varint(raw, stop)
+    packet = raw[pos : pos + n]
+    old = b"92|" + ids[3].encode()
+    other = packet.replace(old, b"92|" + ids[1].encode())
+    assert len(other) == n and other != packet
+    with pytest.raises(opju.OriginFormatError, match="differs from its worksheet reference"):
+        originchart.import_page(raw[:pos] + other + raw[pos + n :], ENGINE, page=graph[0])
+
+
 def test_secondary_x_title_follows_unplotted_worksheet_column_long_name():
     raw = (FIXTURES / "originlab/YSharedDoubleX.opju").read_bytes()
     column = originchart.select_page(raw, None)[2]["Book1_B"]
@@ -919,6 +1048,41 @@ def test_secondary_x_title_follows_unplotted_worksheet_column_long_name():
         assert set(model["dataset"]["columns"]) == {"Book1_A", "Book1_C"}
         assert [(s["x"], s["y"]) for s in model["series"]] == [("Book1_A", "Book1_C")]
         assert model["axes"][0]["secondary_ticks"] == {"x": {"major": "in", "minor": "in"}}
+
+
+def test_weekly_dates_display_the_last_day_even_between_mondays():
+    from tavotto.engine import chartcalendar, origincalendar
+
+    raw = (FIXTURES / "originlab/TimeSeriesExplorer.opju").read_bytes()
+    # The simple month/day display has no separate date-format property.
+    row = bytes([39]) + bytes(37) + b"\x03\x43"
+    axis = originaxisstyle.Cartesian(0, 0, 0, 0, b"", {})
+    limits = (2460359, 2460369 + 23 / 24)
+    (_, _, (first, second), _), *_ = originchart.select_page(raw, None)
+    _, start, end = opju.axis_format_frames(raw, first, second)[2]
+    record = raw[:start] + row + raw[start + len(row) :]
+    policy = origincalendar.policy(record, axis, "x", 7.0, 0, limits, (start, end))
+    assert policy is not None
+    ticks = chartcalendar.DayTicks(policy, policy["step_days"])
+    ticks.create_dummy_axis()
+    ticks.axis.set_view_interval(*limits)
+    label = chartcalendar.CalendarLabels(policy)
+    assert [label(day) for day in ticks()] == ["2/19", "2/26", "2/29"]
+    ticks.axis.set_view_interval(2460366, 2460359)
+    assert [label(day) for day in ticks()] == ["2/19", "2/26"]
+
+
+def test_unknown_time_series_event_does_not_acquire_the_stock_range_relationship():
+    raw = (FIXTURES / "originlab/TimeSeriesExplorer.opju").read_bytes()
+    known = b"OriginRangeSliderAfterMove"
+    fields = {}
+    originchart.import_page(raw, ENGINE, fields=fields)
+    (_, end), _, _ = fields["axes:layer1_axis", "x_span_0_pos_frac"]
+    size, start = opju.varint(raw, end + 5)
+    at = raw.index(known, start, start + size)
+    changed = raw[:at] + b"OriginRangeSliderOtherMove" + raw[at + len(known) :]
+    with pytest.raises(opju.OriginFormatError, match="Linked graph layers"):
+        originchart.import_page(changed, ENGINE)
 
 
 def _group_ticks(model, patches):
@@ -990,6 +1154,52 @@ def test_stacked_panel_with_custom_x_formula_needs_its_own_scale_mapping():
     changed = raw[: end + 4] + b"5" + raw[end + 5 :]
     with pytest.raises(opju.OriginFormatError, match="Linked graph layers"):
         originchart.import_page(changed, ENGINE)
+
+
+@pytest.mark.parametrize(
+    "points, edge_count",
+    [
+        ([(0, 0), (1, 2)], 0),
+        ([(1, 1), (1, 1), (1, 1)], 0),
+        ([(0, 1), (1, 2), (2, 3), (1, 2)], 0),
+        ([(0, 0), (1, 1), (1, 1), (2, 0)], 3),
+    ],
+)
+def test_delaunay_keeps_marker_rows_when_observations_coincide(points, edge_count):
+    import numpy as np
+    from matplotlib.path import Path as DrawingPath
+    from matplotlib.transforms import Affine2D
+
+    from tavotto.engine import chartconnections
+
+    transform = chartconnections.delaunay()
+    assert np.array_equal(transform.transform(points), points)
+    display = transform + Affine2D().scale(2, 4).translate(10, 20)
+    assert np.array_equal(display.inverted().transform(display.transform(points)), points)
+    stroke = transform.transform_path(DrawingPath(points))
+    assert len(stroke.vertices) == 2 * edge_count
+    if edge_count:
+        assert list(stroke.codes) == [DrawingPath.MOVETO, DrawingPath.LINETO] * edge_count
+
+
+def test_bspline_trims_only_large_monotone_control_polygons_and_keeps_symbols():
+    import numpy as np
+    from matplotlib.figure import Figure
+    from matplotlib.path import Path as DrawingPath
+
+    from tavotto.engine import chartconnections
+
+    ax = Figure().subplots()
+    ax.set_xlim(10, 30)
+    transform = ax.transData + chartconnections.smooth("bspline", ax)
+    for x, ends in [(range(50), (0, 49)), (range(51), (9, 31)), (range(50, -1, -1), (31, 9))]:
+        path = DrawingPath(np.column_stack((x, np.sin(x))))
+        stroke = transform.transform_path(path)
+        limits = ax.transData.inverted().transform(stroke.vertices[[0, -1]])[:, 0]
+        assert limits == pytest.approx(ends)
+        assert np.array_equal(
+            transform.transform(path.vertices), ax.transData.transform(path.vertices)
+        )
 
 
 def test_worksheet_scans_use_the_full_book_name_across_sheets(monkeypatch):

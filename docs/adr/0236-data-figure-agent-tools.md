@@ -166,3 +166,9 @@
 
 宿主加第四个数据工具 `tavotto_data_layout`（只读，与内置整理 agent 的 `look_table` 同一个函数），`tavotto_data_propose` 加可选参数 `reading`（`sheet` / `region` / `header_row`）。
 引擎 `inspect_data_source(region=…)` 只读点名的那一块（只认 XLSX），出备选会话与提交按同一块读；核不过当没给，结果说明用没用上。全文见 ADR 0249 与 `docs/rules/plugin/data-figure.md`。
+
+## 修订（2026-12-22）：整理数据的宿主工具落地（ADR 0248 第 7 期）
+
+§二「已拍板、尚未实现」里的整理，落成一个工具 `tavotto_data_prepare`（`mode = start | status | continue | adopt | discard`，按 ADR 0248 §二合并）。
+当时的倾向是「委托给运行中的 Tavotto、用 Tavotto 的连接」；按 ADR 0248 的宿主任务级入口（与第 3 期 `tavotto_convert` 同一形状）改为
+**脚本由宿主模型写**，会话就在 MCP 进程里，不依赖桌面在运行、不需要连接。细则见 `docs/rules/plugin/data-figure.md`。

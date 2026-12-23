@@ -505,7 +505,40 @@ def _versions_list(ctx: Ctx, why: str) -> dict:
     return tool_step("tavotto_versions", args, why)
 
 
+#: 维护者定稿（Desk 卡 c-000c55b711，limit=b），逐字
+PREPARE_LIMIT_QUESTION = "本次整理的次数或时间已用完。是否重新开始？"
+PREPARE_LIMIT_OPTIONS = ["重新开始", "暂不整理"]
+
+
+def _restart_prepare(ctx: Ctx) -> dict:
+    """整理会话没了 / 数据变了：重新 start；缺的必填项只写占位，不编造。"""
+    args: dict = {"mode": "start"}
+    for k in ("project_path", "data"):
+        args[k] = ctx.args.get(k) or f"<{k}>"
+    return tool_step(
+        "tavotto_data_prepare",
+        args,
+        "这个整理会话用不了了：重新 mode=start，再交一次整份脚本。",
+    )
+
+
+def _prepare_adopt_again(ctx: Ctx) -> dict:
+    return tool_step(
+        "tavotto_data_prepare",
+        {"mode": "adopt", "prepare_id": ctx.args.get("prepare_id") or "<prepare_id>"},
+        "名字刚被占用：不带 explicit_confirm 重出预览，让用户看过新的再确认。",
+    )
+
+
 BUILDERS: dict[str, Callable[[Ctx], dict | None]] = {
+    # 整理数据开放给宿主（ADR 0248 第 7 期）
+    "prepare_not_found": _restart_prepare,
+    "data_changed": _restart_prepare,
+    "prepare_candidate_changed": _restart_prepare,
+    "prepare_target_exists": _prepare_adopt_again,
+    "prepare_attempts_exhausted": lambda ctx: ask_user(
+        PREPARE_LIMIT_QUESTION, PREPARE_LIMIT_OPTIONS
+    ),
     # 从数据到图（ADR 0236）：备选会话只在进程内存里
     "convert_not_found": _restart_convert,
     "propose_session_expired": _repropose,
@@ -767,6 +800,15 @@ NO_NEXT: dict[str, str] = {
     "version_name_too_long": "版本名字超长（上限见 error），缩短后再调。",
     "named_budget_exceeded": "命名版本占满了时间线空间，只能由用户在桌面里删旧的命名版本。",
     # 转成可编辑开放给宿主（ADR 0248 第 3 期）
+    # 整理数据开放给宿主（ADR 0248 第 7 期）
+    "data_prepare_unavailable": "装着的 Tavotto 还不能在宿主里整理数据（或被关了），要用户升级或在设置里打开。",
+    "prepare_disabled": "「整理数据」被设置关掉了，不是 Agent 能改的。",
+    "prepare_not_ready": "还没有通过校验的结果，先 mode=continue 交一版脚本。",
+    "prepare_source_invalid": "data 指的不是可用的数据文件，error 已说明；请确认相对路径。",
+    "prepare_python_unavailable": "项目选定的解释器用不了，只能请用户在 Tavotto 里检查运行环境。",
+    "prepare_script_invalid": "content 写法不对（空、不是 UTF-8 或超过 200 KB），改好再交。",
+    "prepare_names_exhausted": "同名整理结果编号用满了，请用户清理 tavotto_figures/。",
+    "figures_dir_unusable": "tavotto_figures 不是普通文件夹，要用户处理。",
     "convert_unavailable": "装着的 Tavotto 还不能在宿主里转成可编辑（或被关了），要用户升级后新开会话。",
 }
 

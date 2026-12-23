@@ -7,12 +7,69 @@ from tavotto.rendercore.svgcheck import parse_svg, strip_matplotlib_doctype
 _SVG = "{http://www.w3.org/2000/svg}"
 
 
+def bar_swatches(ownership, ids):
+    if not ids:
+        return
+    roles = {id(ownership["series:" + sid]): sid for sid in ids}
+    for role, legend in ownership.items():
+        if not role.startswith("legend:"):
+            continue
+        entries = legend._mm_entries
+        for j in entries.shown():
+            sid = roles.get(id(entries.sources[j]))
+            if sid is not None and entries.effective_binding(j) == "follow_source":
+                handle = entries.handle_of(j)
+                if handle is not None:
+                    yield sid, handle, f"tv-gradient-swatch-{role[7:]}-{j}"
+
+
 def _paint(paths, name):
     for path in paths:
         style = dict(v.strip().split(":", 1) for v in path.get("style", "").split(";") if v.strip())
         if style.get("fill", "").strip() != "none":
             style["fill"] = f"url(#{name})"
             path.set("style", "; ".join(k + ": " + v.strip() for k, v in style.items()))
+
+
+def _bar_brush(defs, nodes, name, colors, targets):
+    # Every rectangle samples the same horizontal domain, but the entire
+    # colour ramp spans the height of each bar. The legend spans both axes.
+    from matplotlib.colors import to_hex
+
+    swatches = {}
+    for i, (patch, offset, fraction) in enumerate(targets):
+        group = nodes.get(patch.get_gid())
+        if group is None or not patch.get_visible():
+            continue
+        first = to_hex(patch.get_facecolor())
+        base = swatches.get(first)
+        if base is None:
+            base = f"{name}-stops-{i}"
+            swatches[first] = base
+            palette = ET.SubElement(defs, _SVG + "linearGradient", id=base)
+            for j, color in enumerate(colors):
+                ET.SubElement(
+                    palette,
+                    _SVG + "stop",
+                    {"offset": str(j / (len(colors) - 1)), "stop-color": color if j else first},
+                )
+        brush = f"{name}-{i}"
+        # In the bar's unit box the ramp is (fraction*x + y - offset)/2.
+        # Express that projection as SVG endpoints for non-square bars.
+        dy = 2 / (1 + fraction * fraction)
+        ET.SubElement(
+            defs,
+            _SVG + "linearGradient",
+            {
+                "id": brush,
+                "{http://www.w3.org/1999/xlink}href": "#" + base,
+                "x1": "0",
+                "x2": str(fraction * dy),
+                "y1": str(offset),
+                "y2": str(offset + dy),
+            },
+        )
+        _paint(group.iter(_SVG + "path"), brush)
 
 
 def _straight_hatch(tile, shape, size, spacing, pen, ink):
@@ -115,12 +172,14 @@ def _anchored_hatch(defs, nodes, name, patch, pitches):
 
 
 def paint_fills(fragment, series, ownership):
+    bands = [s for s in series if "band_gradient" in s]
+    bars = {s["id"]: s["bar_gradient"] for s in series if "bar_gradient" in s}
     hatches = {
         s["id"]: s["style"]["hatch_spacing_pt"]
         for s in series
         if "hatch_spacing_pt" in s.get("style", {})
     }
-    if not hatches:
+    if not bands and not bars and not hatches:
         return fragment
     root = parse_svg(strip_matplotlib_doctype(fragment))
     nodes = {node.get("id"): node for node in root.iter() if "id" in node.attrib}
@@ -130,4 +189,46 @@ def paint_fills(fragment, series, ownership):
     for sid, spacing in hatches.items():
         for index, patch in enumerate(ownership["series:" + sid].patches):
             _anchored_hatch(defs, nodes, f"tv-hatch-{sid}-{index}", patch, spacing)
+    for band in bands:
+        (artist,) = ownership["series:" + band["id"]]
+        group = nodes.get(artist.get_gid())
+        if group is None or not artist.get_visible():
+            continue
+        # Opacity, clipping and the stroke stay on the path captured from the
+        # live artist. Only its fill paint changes. Matplotlib emits either a
+        # direct path or a referenced path for a collection.
+        painted = group.findall(".//" + _SVG + "use") or group.findall(".//" + _SVG + "path")
+        colors = artist.get_facecolor()
+        if not len(colors):
+            continue
+        gradient = band["band_gradient"]
+        name = "tv-band-gradient-" + band["id"]
+        vector = dict(zip(("x1", "y1", "x2", "y2"), map(str, gradient["vector"]), strict=True))
+        paint = ET.SubElement(defs, _SVG + "linearGradient", id=name, **vector)
+        first = tuple(v * 255 for v in colors[0][:3])
+        last = bytes.fromhex(gradient["end_color"][1:])
+        blend = gradient["blend"]
+        for i, weight in enumerate(blend):
+            rgb = bytes(round(a + (b - a) * weight) for a, b in zip(first, last, strict=True))
+            ET.SubElement(
+                paint,
+                _SVG + "stop",
+                {"offset": str(i / (len(blend) - 1)), "stop-color": "#" + rgb.hex()},
+            )
+        _paint(painted, name)
+    handles = {}
+    for sid, handle, _ in bar_swatches(ownership, bars):
+        handles.setdefault(sid, []).append((handle, 0, 1))
+    for sid, palette in bars.items():
+        patches = ownership["series:" + sid].patches
+        boxes = [p.get_window_extent() for p in patches]
+        left = min(b.xmin for b in boxes)
+        right = max(b.xmax for b in boxes)
+        span = right - left
+        targets = [
+            (p, (left - b.xmin) / span, b.width / span)
+            for p, b in zip(patches, boxes, strict=True)
+            if b.width and span
+        ]
+        _bar_brush(defs, nodes, "tv-bar-gradient-" + sid, palette, targets + handles.get(sid, []))
     return ET.tostring(root, encoding="utf-8")

@@ -94,3 +94,32 @@ def signed_fill(raw, start, stop):
     frame, body, members = point_lists(opju.plot_settings(raw, start, stop), 0x54)
     slot, _ = color_list(members, 40, "Unresolved signed column colours", minimum=2)
     return {"positive": opju.color(body, slot), "negative": opju.color(body, slot + 4)}, frame, slot
+
+
+def gradient(raw, start, stop, record):
+    """Variable-length RGB ramp in the active DataPlot's gradient brush."""
+    version = 0x70 if record[76] == 242 else 0x67
+    frame, body, _ = point_lists(opju.plot_settings(raw, start, stop), version)
+    directory = body.index(opju.POINT_LISTS)
+    brush = directory + struct.unpack_from("<I", body, directory - 4)[0]
+    # In this style version a per-series gradient follows the point-style directory.
+    # Its independent ramp has the same record tag as several earlier pen lists.
+    at = brush + 62
+    if (
+        record[217] != 3
+        or at + 12 > len(body)
+        or body[at : at + 8] != opju.POINT_VALUES
+        or body[brush : brush + 58] != bytes(8) + b"\1" + bytes(24) + b"\1" + bytes(24)
+    ):
+        raise opju.OriginFormatError("Unsupported bar gradient brush")
+    size = struct.unpack_from("<I", body, at - 4)[0]
+    count = struct.unpack_from("<I", body, at + 8)[0]
+    tail = body[at + size :]
+    if (
+        not 2 <= count <= 256
+        or size != 16 + 4 * count
+        or (tail != bytes(8) + b"\x04" + bytes(12) if record[76] == 242 else len(tail) != 9)
+    ):
+        raise opju.OriginFormatError("Invalid bar gradient table")
+    first = at + 12
+    return [opju.color(body, first + 4 * i) for i in range(count)], frame, first

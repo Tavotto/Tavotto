@@ -1631,6 +1631,9 @@ describe('执行结束、捕获到图、首次编辑渲染是三件事', () => {
       expect(host.querySelector('[role="banner"], [data-banner]')).toBeNull()
     })
 
+    const openInfo = () => act(async () => foreignCard()!.querySelector<HTMLButtonElement>('[data-prep-details-toggle]')!.click())
+    const info = (k: string) => foreignCard()?.querySelector(`[data-convert-info="${k}"]`)?.textContent
+
     it('点主按钮：按来源语言发起（source_language，不带 library），进度 → 对照；没有原图时说“未对照验证”', async () => {
       await mountBoth()
       await offer('fig.R', 'r')
@@ -1641,11 +1644,11 @@ describe('执行结束、捕获到图、首次编辑渲染是三件事', () => {
       expect(foreignCard()?.dataset.convertPhase).toBe('running')
       await settle()
       expect(foreignCard()?.dataset.convertPhase).toBe('ready')
-      expect(foreignCard()?.querySelector('[data-convert-unverified]')?.textContent).toBe('Tavotto 没有运行 R / MATLAB，请并排看一眼再采用')
+      expect(foreignCard()?.querySelector('[data-convert-unverified]')?.textContent).toBe('未运行 R / MATLAB，请核对图、表格与日志')
       expect(foreignCard()?.querySelector('[data-prep-primary]')?.textContent).toBe('采用新版本')
     })
 
-    it('有原图（并排）时不说“未对照验证”；装好的包说一句', async () => {
+    it('有原图（并排）时不说“未对照验证”；装好的包在「详情」里', async () => {
       vi.mocked(fetchConvert).mockResolvedValue({
         ...readyR,
         installed: ['pandas', 'statsmodels'],
@@ -1656,7 +1659,9 @@ describe('执行结束、捕获到图、首次编辑渲染是三件事', () => {
       await act(async () => startBtn()!.click())
       await settle()
       expect(foreignCard()?.querySelector('[data-convert-unverified]')).toBeNull()
-      expect(foreignCard()?.querySelector('[data-convert-installed]')?.textContent).toBe('已为这个项目装好 pandas 和 statsmodels')
+      expect(foreignCard()?.querySelector('[data-convert-details]'), '默认收着').toBeNull()
+      await openInfo()
+      expect(info('installed')).toBe('pandas 和 statsmodels')
     })
 
     it('对照时列出源文件名线索和本次改道写入尝试，不把它们当成输出完整性证明', async () => {
@@ -1677,12 +1682,13 @@ describe('执行结束、捕获到图、首次编辑渲染是三件事', () => {
       await offer('fig.R', 'r')
       await act(async () => startBtn()!.click())
       await settle()
-      const evidence = foreignCard()?.querySelector('[data-convert-output-evidence]')
-      expect(evidence?.textContent).toContain('report-b.xlsx')
-      expect(evidence?.textContent).toContain('report-a.xlsx')
-      expect(evidence?.textContent).toContain('可能包含输入')
-      expect(evidence?.textContent).toContain('不能证明')
-      expect(evidence?.textContent).toContain('仅显示部分')
+      // 卡面只留一句；线索收在「详情」里，并说明记录可能不全
+      expect(visibleSentenceCount(foreignCard()!, 'zh-CN')).toBeLessThanOrEqual(2)
+      expect(foreignCard()?.textContent).not.toContain('report-b.xlsx')
+      await openInfo()
+      expect(info('mentioned')).toContain('report-b.xlsx')
+      expect(info('written')).toBe('report-a.xlsx')
+      expect(foreignCard()?.textContent).toContain('记录可能不全')
     })
 
     describe('输出清单（#1809）', () => {
@@ -1707,7 +1713,7 @@ describe('执行结束、捕获到图、首次编辑渲染是三件事', () => {
       const primary = () => foreignCard()?.querySelector('[data-convert-adopt]') as HTMLButtonElement
       const click = (el: Element | null | undefined) => act(async () => (el as HTMLElement).click())
 
-      it('每个状态一个词；无法比较的原因放 title；那句“不能证明”放清单的 title，不占一行', async () => {
+      it('每个状态一个词；无法比较的原因放 title；那句“请自行核对”放清单的 title，不占一行', async () => {
         await ready([
           { name: 'a.csv', line: 1, state: 'match' },
           { name: 'b.csv', line: 2, state: 'differs', diff_count: 1, diffs: [{ row: 2, col: 1 }] },
@@ -1726,10 +1732,10 @@ describe('执行结束、捕获到图、首次编辑渲染是三件事', () => {
         expect(state('e.csv').title).toBe('不知道读了哪些数据')
         expect(state('f.rds').title).toBe('这种格式无法比较')
         expect(state('g.csv').title).toBe('文件太大没比')
-        const block = foreignCard()?.querySelector('[data-convert-output-evidence]') as HTMLElement
-        expect(block.title).toContain('不能证明')
-        expect(block.textContent).not.toContain('不能证明')
-        expect(foreignCard()?.querySelector('[data-convert-unverified]')?.textContent).toContain('没有运行 R / MATLAB')
+        const block = foreignCard()?.querySelector('[data-convert-output-files]') as HTMLElement
+        expect(block.title).toContain('自行核对')
+        expect(block.textContent).not.toContain('自行核对')
+        expect(foreignCard()?.querySelector('[data-convert-unverified]')?.textContent).toContain('未运行 R / MATLAB')
       })
 
       it('缺的文件：行内「我来指定」「不需要」都有动作；都没处理就点采用先问一句，再点才采用', async () => {
@@ -1791,21 +1797,22 @@ describe('执行结束、捕获到图、首次编辑渲染是三件事', () => {
         expect(primary().textContent).toBe('采用新版本')
       })
 
-      it('没有 files（动态路径 / 老后端）：退回旧的几行说明，不出清单', async () => {
+      it('没有 files（动态路径 / 老后端）：只剩一句，不出清单', async () => {
         await ready([])
         expect(foreignCard()?.querySelector('[data-convert-files]')).toBeNull()
-        expect(foreignCard()?.querySelector('[data-convert-output-evidence]')?.textContent).toContain('不能证明')
+        expect(foreignCard()?.querySelector('[data-convert-unverified]')?.textContent).toContain('未运行 R / MATLAB')
         expect(primary().textContent).toBe('采用新版本')
       })
     })
 
-    it('ready 时说清楚采用只会新增哪个文件、原脚本不动；后端没给清单就不说', async () => {
+    it('采用会新增哪个文件写在「详情」里；后端没给清单就没有「详情」', async () => {
       vi.mocked(fetchConvert).mockResolvedValue({ ...readyR, adopt_adds: ['sub/fig_matplotlib.py'] })
       await mountBoth()
       await offer('fig.R', 'r')
       await act(async () => startBtn()!.click())
       await settle()
-      expect(foreignCard()?.querySelector('[data-convert-adopt-adds]')?.textContent).toBe('采用只会新增 sub/fig_matplotlib.py，原脚本不动')
+      await openInfo()
+      expect(info('adds')).toBe('sub/fig_matplotlib.py')
     })
 
     it('出现时 PreparationCard 让开：一次只有一张一句话卡片', async () => {

@@ -76,3 +76,29 @@ def test_inverted_break_subdivides_the_retained_ranges_and_projects_the_text_anc
         assert ax.transData.inverted().transform(shown)[0] == pytest.approx(endpoint)
     start, stop = (ax.transData.transform((v, 0.5))[0] for v in (10, 50))
     assert math.isnan(ax.transData.inverted().transform(((start + stop) / 2, 0))[0])
+
+
+def test_prediction_ellipse_singular_groups_keep_subsequent_palette_slots():
+    from tavotto.engine import chartregions
+
+    series = dict(x="x", y="y", region=dict(level=0.95))
+    source = dict(row_groups=dict(column="group"))
+    # One observation, a perfectly collinear group, then a full-rank sample.
+    cols = dict(group=[1, 2, 2, 2, 3, 3, 3], x=[0, 1, 2, 3, 0, 2, 0], y=[0, 3, 6, 9, 0, 0, 3])
+    ((index, path),) = chartregions.prediction_paths(series, cols, source)
+    assert index == 2 and path[0] == path[-1]
+
+
+@pytest.mark.parametrize("units", [(1e200, 1e-200), (1e-200, 1e200)])
+def test_prediction_ellipse_is_invariant_to_worksheet_units(units):
+    from tavotto.engine import chartregions
+
+    series = dict(x="x", y="y", region=dict(level=0.95))
+    source = dict(row_groups=dict(column="group"))
+
+    def contour(sx, sy):
+        cols = dict(x=[0, sx, 0, sx], y=[0, 0, sy, sy], group=[1] * 4)
+        ((_, ring),) = chartregions.prediction_paths(series, cols, source)
+        return [v for x, y in ring for v in (x / sx, y / sy)]
+
+    assert contour(*units) == pytest.approx(contour(1, 1))

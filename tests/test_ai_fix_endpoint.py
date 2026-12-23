@@ -251,6 +251,39 @@ def test_cancel_endpoint_ends_the_session(client, tmp_path, fake_pool, sessions,
     assert poll(client, fid, lambda b: b["state"] == "finished")["outcome"] == "cancelled"
 
 
+def test_cancel_from_another_login_ends_the_session_and_a_new_one_is_answerable(
+    client, tmp_path, fake_pool, sessions, monkeypatch
+):
+    from tavotto import app as m
+
+    _root, _pj, report = _create_ready(client, tmp_path)
+    ask = [("ask_user", {"question": "数据在哪？", "options": [{"id": "a", "label": "A"}]})]
+    done = [("finish", {"outcome": "not_fixed", "summary": "没修好"})]
+    connect(monkeypatch, Scripted(ask, ask, done))
+    login = ["first"]
+    monkeypatch.setattr(m, "_card_login", lambda: login[0])
+
+    def start() -> str:
+        body = {"session_id": report["session_id"], "script": "fig.py"}
+        return client.post("/api/ai/fix", json=body).get_json()["fix_id"]
+
+    def answer(fid: str, card: dict, value: str):
+        url = f"/api/ai/fix/{fid}/answer"
+        return client.post(url, json={"card_id": card["id"], "answer": value})
+
+    first = start()
+    card = poll(client, first, lambda b: b["state"] == "waiting")["card"]
+    login[0] = "second"
+    assert answer(first, card, "a").status_code == 403
+    assert answer(first, card, "skip").status_code == 200
+    assert poll(client, first, lambda b: b["state"] == "finished")["outcome"] == "cancelled"
+    second = start()
+    assert second != first
+    card = poll(client, second, lambda b: b["state"] == "waiting")["card"]
+    assert answer(second, card, "a").status_code == 200
+    poll(client, second, lambda b: b["state"] == "finished")
+
+
 def test_unknown_fix_id_is_404_on_every_endpoint(client, tmp_path, fake_pool, sessions):
     _create_ready(client, tmp_path)  # 先有打开的项目（端点按项目 scope 找会话）
     assert client.get("/api/ai/fix/fx_nope").status_code == 404

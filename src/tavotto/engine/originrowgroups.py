@@ -120,12 +120,11 @@ def scatter(raw, start, stop, ids, record):
     """A colour-subgrouped scatter uses the shared symbol ink for each row group."""
     versions = (0x74, 0x72)
     result = opju.plot_column_bindings(raw, start, stop, ids, versions)
-    if 10 in result.columns:
-        raise opju.OriginFormatError("Unsupported scatter prediction region settings")
+    prediction = 10 in result.columns
     if (
-        set(result.columns) != {19, 62}
+        set(result.columns) != ({10, 19, 62} if prediction else {19, 62})
         or len(set(result.columns.values())) != 1
-        or opju.MARKERS.get(record[23]) not in _FILLED
+        or (record[23] != 0 if prediction else opju.MARKERS.get(record[23]) not in _FILLED)
         or record[24] != 0
         or record[306:310] != bytes.fromhex("00000020")
         or record[310] != 255
@@ -150,7 +149,7 @@ def scatter(raw, start, stop, ids, record):
         raise opju.OriginFormatError("Unresolved scatter centroid settings")
     center = body[at + 12 : at + 100]
     if (
-        center[44:48] != bytes.fromhex("11000200")
+        center[44:48] != (bytes.fromhex("41000200") if prediction else bytes.fromhex("11000200"))
         or center[20:44] != opju.AUTO_COLOR * 6
         or center[10:12] != center[12:14]
         or center[12:14] != center[14:16]
@@ -161,9 +160,29 @@ def scatter(raw, start, stop, ids, record):
     group = dict(
         column=result.columns[62], colors=[opju.color(body, slot + 4 * i) for i in range(count)]
     )
-    group["spokes"] = dict(center="mean", linewidth=opju.uint16(center, 12) / 500)
-    group["symbols"] = dict(fixed_shape=opju.MARKERS[record[23]], markers=filled_markers())
-    return group, frame, slot
+    ellipse = None
+    if prediction:
+        levels = struct.unpack_from("<3d", center, 56)
+        if (
+            len(set(levels)) != 1
+            or not 0 < levels[0] < 100
+            or center[:10] != bytes.fromhex("02000032 00030000 0005")
+            or set(members) != {18, 65534}
+        ):
+            raise opju.OriginFormatError("Unsupported scatter prediction region settings")
+        tag, at, n = members[65534]
+        if (
+            tag != opju.POINT_VALUES
+            or n != 24
+            or struct.unpack_from("<24I", body, at) != tuple(range(n))
+        ):
+            raise opju.OriginFormatError("Unknown scatter symbol sequence")
+        group["symbols"] = dict(markers=column_markers()[:10], sequence_length=n)
+        ellipse = dict(level=levels[0] / 100, linewidth=opju.uint16(center, 14) / 500)
+    else:
+        group["spokes"] = dict(center="mean", linewidth=opju.uint16(center, 12) / 500)
+        group["symbols"] = dict(fixed_shape=opju.MARKERS[record[23]], markers=filled_markers())
+    return group, frame, slot, ellipse
 
 
 def read(raw, start, stop, ids, record, *, symbols):
@@ -213,10 +232,14 @@ def legend_entry(row, columns, *, profile=False, indexed_symbols=()):
     return int(plot), int(ordinal) - 1, linked, native, prefix
 
 
-def legend_style(border):
+def legend_style(border, *, marker_only=False):
     # Centre-line widths, adjacent text gaps and baseline pitch were measured
     # on native 12, 16 and 24 pt pages of the same categorical legend.
     style = dict(handlelength=2.32, handletextpad=0.32, borderpad=0.135, labelspacing=0.27)
+    if marker_only:
+        # Square-only keys have a shorter sample and inset their first label
+        # farther from the frame. Dimensions are measured in legend font sizes.
+        style.update(handlelength=1.82, handletextpad=0.48, borderpad=0.34, labelspacing=0.294)
     if border == 128:
         style.update(frame_rounded=False, frame_linewidth=0.5, edgecolor="#000000", framealpha=1.0)
     return style

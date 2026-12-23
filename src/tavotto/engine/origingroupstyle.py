@@ -71,6 +71,43 @@ def group_symbol(shape, original=None):
     raise OriginFormatError("Unsupported Origin group marker")
 
 
+# The native diagonal two-colour brush uses 17 equally spaced blend factors.
+# These are the brush's float32 factors in Origin Viewer's EMF+ output.
+_DIAGONAL_BLEND = (
+    0.0,
+    0.01813412,
+    0.04615724,
+    0.08685140,
+    0.14238362,
+    0.21359591,
+    0.29941067,
+    0.39658847,
+    0.5,
+    0.60341156,
+    0.70058936,
+    0.78640413,
+    0.85761642,
+    0.91314864,
+    0.95384282,
+    0.98186594,
+    1.0,
+)
+
+
+def band_gradient(record):
+    if record[201] or record[206]:
+        raise OriginFormatError("Unsupported native group fill brush")
+    if not record[200]:
+        return {}
+    if record[200] != 64:
+        raise OriginFormatError("Unsupported native group gradient mode")
+    return {
+        "band_gradient": dict(
+            vector=[0, 0, 1, 1], end_color=opju.color(record, 218), blend=list(_DIAGONAL_BLEND)
+        )
+    }
+
+
 @dataclass(frozen=True)
 class IncrementActivation:
     index: int

@@ -2360,6 +2360,51 @@
     ],
     "additionalProperties": false
    }
+  },
+  {
+   "name": "tavotto_data_prepare",
+   "title": "整理数据（脚本 → 整齐的表）",
+   "description": "数据要先整理（多块表、轨迹、仪器导出）才能画时用；整齐的表直接 tavotto_data_inspect / propose / commit。start 回结构与做法；你写脚本以 content 交，continue 改稿，Tavotto 在用户电脑上试跑校验。adopt 新建脚本与表（先预览，用户同意后带 explicit_confirm），原文件不改。开始前转告用户：「整理数据时，数据文件的列名、开头几行和脚本的运行结果，会交给你在编辑器里使用的 AI。」",
+   "inputSchema": {
+    "type": "object",
+    "properties": {
+     "mode": {
+      "type": "string",
+      "enum": [
+       "start",
+       "status",
+       "continue",
+       "adopt",
+       "discard"
+      ],
+      "description": "start 开会话；continue 交一版脚本；status 看状态；adopt 采用；discard 丢弃。"
+     },
+     "project_path": {
+      "type": "string",
+      "description": "start 用：项目目录（要在已授权的工作区内）；其余模式可省。"
+     },
+     "data": {
+      "type": "string",
+      "description": "start 用：要整理的数据文件，相对项目目录。"
+     },
+     "content": {
+      "type": "string",
+      "description": "start / continue 用：整份 Python 整理脚本（UTF-8，≤ 200 KB）。"
+     },
+     "prepare_id": {
+      "type": "string",
+      "description": "mode=start 回的会话 id，其余模式都要。"
+     },
+     "explicit_confirm": {
+      "type": "boolean",
+      "description": "adopt 用：只在用户看过预览并同意之后带 true。"
+     }
+    },
+    "required": [
+     "mode"
+    ],
+    "additionalProperties": false
+   }
   }
  ]
 }
