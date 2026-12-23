@@ -35,7 +35,6 @@ from . import agentobjects, mechcheck, scenecurves  # noqa: E402
 from .vectorgeom import (  # noqa: E402 — 单一出处在 vectorgeom（避免 import 环）
     AMBIGUOUS,
     fit_path_box,
-    rotate_about,
     rotated_box,
     to_path_object,
     world_subpaths,
@@ -583,13 +582,8 @@ def _position(pos: object, ctx: _Ctx, item: str) -> tuple[float, float]:
 
 
 def _arrow(it: dict, ctx: _Ctx, name: str) -> dict:
-    return _arrow_between(
-        name, _position(it.get("from"), ctx, name), _position(it.get("to"), ctx, name), it
-    )
-
-
-def _arrow_between(name: str, a: tuple, b: tuple, it: dict) -> dict:
-    (ax, ay), (bx, by) = a, b
+    ax, ay = _position(it.get("from"), ctx, name)
+    bx, by = _position(it.get("to"), ctx, name)
     x0, y0 = min(ax, bx), min(ay, by)
     w, h = abs(bx - ax), abs(by - ay)
 
@@ -674,7 +668,8 @@ def _spot(it: dict, ctx: _Ctx, name: str, at: tuple | None) -> tuple[float, floa
 
 #: 自由曲线 / 批量重复写错时的 detail：把期望形态直接给出来（原样念给模型）
 POINTS_FORM = (
-    'points 应是曲线依次经过的点 [[x, y], …]（y 向下；尖角写 [x, y, "corner"]），闭合轮廓至少 3 个'
+    'points 应是曲线经过的点 [[x, y], …]（至少 3 个，y 向下；尖角写 [x, y, "corner"]）；'
+    "直线用 arrow（head: none）"
 )
 REPEAT_FORM = (
     "repeat 应是成片 {cols, rows, gap_mm?, stagger?, jitter_mm?}（条目照写 at），"
@@ -704,8 +699,6 @@ def _curve(it: dict, ctx: _Ctx, name: str, at: tuple | None = None) -> dict:
     pts, closed = scenecurves.clean_points(*_curve_points(it, name))
     if closed is False and it.get("fill"):
         raise SceneError("bad_item", name, "fill 只用于 closed: true 的曲线")
-    if len(pts) == 2 and not closed:
-        return _two_points(it, ctx, name, at, pts)
     if len(pts) < 3:
         raise SceneError("bad_item", name, POINTS_FORM)
 
@@ -756,48 +749,8 @@ def _curve(it: dict, ctx: _Ctx, name: str, at: tuple | None = None) -> dict:
     return obj
 
 
-def _two_points(it: dict, ctx: _Ctx, name: str, at: tuple | None, pts: list) -> dict:
-    """只有两个点的曲线就是一条直线：落成原生直线（箭头对象，缺省两头都没有箭头），好改。旋转直接算进两个端点。"""
-    (ax, ay, _), (bx, by, _) = pts
-    w, h = abs(bx - ax), abs(by - ay)
-    if "size_mm" in it:
-        sw, sh = _size_arg(it, name)
-        w, h = sw if w else 0.0, sh if h else 0.0
-    px, py, fx, fy = _spot(it, ctx, name, at)
-    cx, cy = px + (0.5 - fx) * w, py + (0.5 - fy) * h
-    dx, dy = math.copysign(w / 2, bx - ax), math.copysign(h / 2, by - ay)
-    deg = _range_arg(it.get("rotationDeg", 0.0), name, "rotationDeg", *ROTATION_RANGE)
-    a, b = (rotate_about((cx + k * dx, cy + k * dy), (cx, cy), deg) for k in (-1, 1))
-    obj = _arrow_between(name, a, b, {**it, "head": "none"})
-    obj.update({k: it[k] for k in ("dash", "headStart", "headEnd") if k in it})
-    return obj
-
-
-def _spot_records(o: dict, local: str, anchor: dict, origin: tuple, attach: str, at: tuple) -> list:
-    """单落点对象的锚点记录。直线（箭头对象）没有「落点」，按两个端点各记一条，挪动时整条跟着走。"""
-    if o["type"] != "arrow":
-        spots = [("at", at, attach)]
-    else:
-        spots = [
-            (role, (o["x"] + o[end]["rx"] * o["w"], o["y"] + o[end]["ry"] * o["h"]), "center")
-            for role, end in (("from", "start"), ("to", "end"))
-        ]
-    return [
-        {
-            "item": local,
-            "role": role,
-            "anchor": anchor,
-            "offset_mm": [q[0] - origin[0], q[1] - origin[1]],
-            "attach": point,
-        }
-        for role, q, point in spots
-    ]
-
-
 def _size_arg(it: dict, name: str) -> tuple[float, float]:
     size = it.get("size_mm")
-    if isinstance(size, (int, float)) and not isinstance(size, bool):
-        size = [size, size]  # 只写一个数 = 宽高一样（圆点、方块）
     if (
         not isinstance(size, list)
         or len(size) != 2
@@ -897,7 +850,15 @@ def _repeat(it: dict, ctx: _Ctx, name: str, make) -> tuple[list[dict], list[dict
             spec = {**base, "rotationDeg": round((own + deg + 180.0) % 360.0 - 180.0, 4)}
         o = make(spec, ctx, name, c)
         objs.append({**o, "id": local, **({"groupPath": [name]} if n > 1 else {})})
-        recs += _spot_records(o, local, anchor, origin, "center", c)
+        recs.append(
+            {
+                "item": local,
+                "role": "at",
+                "anchor": anchor,
+                "offset_mm": [c[0] - origin[0], c[1] - origin[1]],
+                "attach": "center",
+            }
+        )
     return objs, recs
 
 
@@ -1303,11 +1264,6 @@ def solve(
                 obj = _shape(it, ctx, name)
             elif kind == "curve":
                 obj = _curve(it, ctx, name)
-                if obj["type"] == "arrow":
-                    pin = it["at"]["anchor"]
-                    records = _spot_records(
-                        obj, name, pin, resolve_anchor(pin, ctx, name), "center", (0.0, 0.0)
-                    )
             elif kind == "bracket":
                 obj, records = _bracket(it, ctx, name)
             elif kind == "connector":
