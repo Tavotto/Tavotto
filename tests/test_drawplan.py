@@ -980,3 +980,21 @@ def test_a_plan_that_ran_too_long_is_asked_for_once_more(monkeypatch):
     monkeypatch.setattr(cp, "_CALL", call)
     got = cp.ask_vector_edits(ASK, _canvas())
     assert got["drawing"]["found"] == [] and dp.BRIEFER in calls[1] and dp.BRIEFER not in calls[2]
+
+
+def test_a_feedback_curve_goes_around_what_is_in_between():
+    a, mid, b = [10, 40, 16, 16], [60, 34, 20, 28], [120, 40, 16, 16]
+    s, t, bend = dp._bend(b, a, [mid], [0, 0, 160, 100])
+    p, q = (
+        (r[0] + r[2] * dp._SIDE_AT[v][0], r[1] + r[3] * dp._SIDE_AT[v][1])
+        for r, v in ((b, s), (a, t))
+    )
+    line = dp.scenecurves.flatten(dp.scenecurves.bent(p, q, bend))
+    assert not any(dp._inside(z, mid) for z in line)
+
+
+def test_a_literal_line_width_does_not_clash_with_the_neutral_colour():
+    plan = _scene([{"name": "膜", "box": [20, 20, 60, 30], "role": "container"}])
+    line = _curve([[20, 20], [50, 50], [80, 20]], strokePt=1.2)
+    drawn, bad = _drawn(plan, {"膜": [line]})
+    assert bad == {} and drawn["膜"][0]["strokePt"] == 1.2

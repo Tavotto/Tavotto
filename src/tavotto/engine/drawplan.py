@@ -780,6 +780,7 @@ def _part_items(part: dict, raw: list) -> list[dict]:
             }
             if it.get("closed"):
                 refs["fill"] = {"ref": "container.fill"}
+            refs = {k: v for k, v in refs.items() if k not in it}  # 已写了具体值的不再引用
             it["style"] = {**refs, **(it.get("style") if isinstance(it.get("style"), dict) else {})}
         hatch = it.pop("hatch", None)
         out.append(it)
@@ -1447,6 +1448,44 @@ def _route(a: list[float], b: list[float], others: list[list[float]]) -> tuple[s
     )
 
 
+def _bend(
+    a: list[float], b: list[float], others: list[list[float]], area: list[float]
+) -> tuple[str, str, float]:
+    """弯的连线：`(出的一侧, 接的一侧, 弯多少)`。挑穿过东西最少、不出图、最短、弯得最少的一条。"""
+    inner = [[r[0] + 0.5, r[1] + 0.5, r[2] - 1.0, r[3] - 1.0] for r in (a, b, *others)]
+    best, ways = _sides(a, b), []
+    for s in "nesw":
+        for t in "nesw":
+            p, q = (
+                (r[0] + r[2] * _SIDE_AT[v][0], r[1] + r[3] * _SIDE_AT[v][1])
+                for r, v in ((a, s), (b, t))
+            )
+            if math.dist(p, q) < 3.0:
+                continue
+            for bend in (0.25, -0.25, 0.45, -0.45, 0.7, -0.7):
+                line = scenecurves.flatten(scenecurves.bent(p, q, bend))
+                pts = [
+                    (u[0] + (v[0] - u[0]) * n / 4, u[1] + (v[1] - u[1]) * n / 4)
+                    for u, v in zip(line, line[1:])
+                    for n in range(4)
+                ]
+                hit = sum(any(_inside(z, r) for r in inner) for z in pts) / max(len(pts), 1)
+                off = sum(not _inside(z, area) for z in pts) / max(len(pts), 1)
+                ways.append(
+                    (
+                        round(hit + off, 2),
+                        abs(bend) > 0.25,
+                        (s, t) != best,
+                        math.dist(p, q),
+                        abs(bend),
+                        s,
+                        t,
+                        bend,
+                    )
+                )
+    return min(ways)[5:] if ways else (*best, 0.25)
+
+
 def _on(name: str, point: str) -> dict:
     return {"anchor": {"item": {"name": name, "point": point}}}
 
@@ -1623,6 +1662,11 @@ def build(
             if ln.get("route") == "elbow":
                 bend = _elbow(boxes[ln["from"]], boxes[ln["to"]], rest)
             s, t = bend[1:] if bend else _route(boxes[ln["from"]], boxes[ln["to"]], rest)
+            lean = 0.25
+            if ln.get("route") == "curve":
+                s, t, lean = _bend(
+                    boxes[ln["from"]], boxes[ln["to"]], rest, [0.0, 0.0, *plan["size"]]
+                )
             ends = []
             if _touching(boxes[ln["from"]], boxes[ln["to"]]):
                 bend = None
@@ -1643,7 +1687,7 @@ def build(
         if not ln["blocks"] and bend:
             it.update(kind="connector", route=bend[0])
         elif ln.get("route") == "curve":
-            it.update(kind="connector", route="curve")
+            it.update(kind="connector", route="curve", **({} if ln["blocks"] else {"bend": lean}))
         items.append(it)
         if "label" in ln:
             tag = {
