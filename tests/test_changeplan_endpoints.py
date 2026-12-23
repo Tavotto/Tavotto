@@ -1704,8 +1704,10 @@ def test_a_thumbnail_leaves_out_the_links_that_are_off_by_default(env, monkeypat
     out = run_assistant(client, instruction="换成绿色", from_option=ref)["plan"]
     (group,) = out["groups"]
     assert [c.get("default_off") for c in group["changes"]] == [None, True], "联动行照旧列在卡上"
-    key = lambda p: (p["gid"], p["prop"])
-    assert sorted(thumb, key=key) == sorted(out["candidate_patches"], key=key)
+    rows = [
+        sorted(x, key=lambda p: (p["gid"], p["prop"])) for x in (thumb, out["candidate_patches"])
+    ]
+    assert rows[0] == rows[1]
     assert [p["gid"] for p in thumb if p["prop"] == "color"] == ["ax0.line0"]
 
 
