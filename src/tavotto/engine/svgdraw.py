@@ -13,7 +13,7 @@ import re
 
 from .. import richtext
 from ..rendercore import svgimport
-from . import agentobjects, drawclean, mechcheck, scenecurves, vectorgeom
+from . import agentobjects, drawclean, drawlinks, mechcheck, scenecurves, vectorgeom
 
 PT = svgimport.MM_PER_PT
 #: 组最多几层、一条虚线最多几段（与 `profiles/agent_objects.json` 的预算同一个数，超出的收拢，不为它退回整张图）
@@ -36,6 +36,7 @@ class SvgDrawError(ValueError):
 # ------------------------------------------------------------------ 提示词
 _WRITING = """## 先想清楚
 - 这张图要讲明白什么：状态从什么变成什么、因为什么。每样东西、每个箭头都为它服务，用不上的不画；指令提到的都要画出来。
+- **先列关系再画**：把图里每个表示流向、转化、作用、先后的箭头对应的「谁作用于谁」想准，写成 `<svg>` 里的第一个标签 `<desc>`，一行一条：`1 | 从谁 -> 到谁 | 是什么`。「谁」就是图上那样东西的 `<g>` 的 id；从图外来或到图外去的那一端写 `-`。画这条关系的箭头，在它的 `<g>` 上写 `data-link='1'`。清单里的每一条都要画出来，方向一致，尾挨着「从谁」、尖挨着「到谁」；没有这类箭头的图不写。
 - 构图：主体要大，阅读顺序一眼看得出，留白匀称，各块对齐。需要时才配局部放大，放大的内容要和原处对得上，用细线连到取样的位置。
 - 风格由你按题目选，不要每次都一样：可以是干净的平涂、克制的渐变与高光、精密的线稿加剖面线、浓淡分明的灰阶加一个强调色……选定以后全图一致：3–5 个主色，同一种东西处处同色、不同含义不同色；主轮廓、次轮廓、引线三档线宽。用户说了风格或配色就照用户的；页面上已有图的话与它协调。要耐看、克制、精致，像顶级期刊里的插图，不像演示文稿的模板；不要用大面积底色块和装饰性的外框来撑场面。
 - 把微观结构真的画出来：由许多小单元组成的东西就画出那一堆，挨着的真的挨着，形状和大小有自然的变化。
@@ -117,8 +118,9 @@ def revise_system(page: dict | None) -> str:
             "你是一位资深科研插画师，正在检查自己为论文画的示意图。原来画图时的要求如下，修改时同样遵守。",
             writing_rules(page),
             "## 输出\n只输出一个 JSON 对象，不要解释，不要 Markdown 围栏：\n"
-            '{"seen": [一句话, …], "edits": [{"old": "原文里的一段", "new": "换成的内容"}, …]}\n'
+            '{"seen": [一句话, …], "links": [{"n": 1, "ok": true, "why": "一句话"}, …], "edits": [{"old": "原文里的一段", "new": "换成的内容"}, …]}\n'
             "- `seen`：先当一个没看过指令的读者把图从头看一遍，写下真的看到的毛病（最多 8 条，按严重程度排）。\n"
+            "- `links`：有 `<links>` 时逐条答，一条也不跳过；`ok` 写 false 的必须有对应的 `edits`。没有 `<links>` 就给空的。\n"
             "- `edits`：逐条改。`old` 从现在的 SVG 里**逐字**抄一段，长到在全文只出现一次（通常抄整个标签）；`new` 是替换后的内容，"
             "空字符串 = 删掉；要新增就抄一个相邻的标签，在 `new` 里连它一起写。\n"
             "- 只改有毛病的地方，不重画、不换风格；已经合适就给空的 `edits`。",
@@ -126,7 +128,24 @@ def revise_system(page: dict | None) -> str:
     )
 
 
-def revise_prompt(svg: str, instruction: str, found: list[str], with_image: bool) -> str:
+def _links_block(links: list[dict]) -> list[str]:
+    if not links:
+        return []
+    return [
+        "<links>",
+        "这张图要讲的关系，逐条对照，每条都在 `links` 里答：先想这条关系本身对不对（科学上、与指令），再在图上找到它的箭头，看从哪到哪、旁边的字说的是不是它；"
+        "最后想指令要讲的关系有没有漏。不对的、漏的都要在 `edits` 里改，清单和箭头一起改。",
+        *[
+            f"{drawlinks.said(k)}（{'程序量到：' + k['problem'] if k['problem'] else '程序没有量出毛病，两样东西挨着或套着时量不准，方向要自己看'}）"
+            for k in links
+        ],
+        "</links>",
+    ]
+
+
+def revise_prompt(
+    svg: str, instruction: str, found: list[str], with_image: bool, links: list[dict] | None = None
+) -> str:
     return "\n".join(
         [
             "<instruction>",
@@ -137,6 +156,7 @@ def revise_prompt(svg: str, instruction: str, found: list[str], with_image: bool
             else "这次没有附图，请对照坐标检查。",
             "依次看：指令提到的有没有漏画、画错；该看见的东西有没有被盖住；接触、包含、相接的地方有没有错位或裂缝；箭头的方向和落点；"
             "文字有没有压住线、图形或别的字，有没有超出框；引线有没有指准、有没有穿过别的字；有没有认不出是什么又没标名字的东西；布局是否偏在一边、留白是否匀称。",
+            *_links_block(links or []),
             *(["程序量出来的问题：", *[f"- {line}" for line in found]] if found else []),
             "<svg_now>",
             svg,
@@ -330,7 +350,10 @@ def _within(o: dict) -> dict:
 
 def to_objects(svg: object, page: dict | None) -> list[dict]:
     """→ 画布对象（`agentobjects.validate_new_objects` 的形状：局部 id、组名链）。用不了抛 `SvgDrawError`。"""
-    text, ids = tidy(svg, page)
+    return _landed(*tidy(svg, page), page)
+
+
+def _landed(text: str, ids: dict[str, str], page: dict | None) -> list[dict]:
     try:
         got = svgimport.import_svg(text, names=True)
     except svgimport.SvgImportError as exc:
@@ -349,6 +372,37 @@ def to_objects(svg: object, page: dict | None) -> list[dict]:
         if o["type"] == "text":
             o["name"] = _plain(o)[:60] or "文字"
     return out
+
+
+def _arrows(objs: list[dict]) -> tuple[list[tuple], list[tuple], bool]:
+    """单向箭头的 `(尾, 尖)`；所有线的端点；最后一项：确实只有光秃秃的线（自己画的头没认出来时不敢说没有）。"""
+    out, tips, bare = [], [], bool(objs)
+    for o in objs:
+        if o.get("type") == "text":
+            continue
+        heads = [(o.get(f"head{w}") or "none") != "none" for w in ("Start", "End")]
+        bare = bare and not any(heads) and (o.get("type") == "arrow" or not o.get("fill"))
+        ends = drawclean.line_ends(o)
+        if ends:
+            tips += ends
+            if heads[0] != heads[1]:
+                out.append(ends if heads[1] else ends[::-1])
+    return out, tips, bare
+
+
+def links(svg: object, page: dict | None) -> list[dict]:
+    """模型写在图里的「谁作用于谁」，逐条对照图上的箭头（`drawlinks.check`）。读不进来的图 = 空。"""
+
+    def land(part: str) -> list[dict]:
+        try:
+            return _landed(part, {}, page)
+        except SvgDrawError:
+            return []
+
+    try:
+        return drawlinks.check(*tidy(svg, page), land, _arrows)
+    except SvgDrawError:
+        return []
 
 
 def _why(text: str, code: str) -> str:
@@ -404,6 +458,18 @@ def _seen_from(o: dict, segs: list[tuple]) -> list[tuple]:
         (*vectorgeom.rotate_about(s[:2], mid, -deg), *vectorgeom.rotate_about(s[2:], mid, -deg))
         for s in segs
     ]
+
+
+def _middle(box: tuple, line: dict) -> tuple:
+    """字写在一个小圆、小框里：它的边擦过字框的四角不算，压到字的中线才算。"""
+    x, y = (box[0] + box[2]) / 2, (box[1] + box[3]) / 2
+    inside = (
+        line.get("type") in ("shape", "path")
+        and (line["type"] == "shape" or all(s.get("closed") for s in line["subpaths"]))
+        and line["x"] < x < line["x"] + line["w"]
+        and line["y"] < y < line["y"] + line["h"]
+    )
+    return (box[0], y, box[2], y) if inside else box
 
 
 def _grown(box: tuple, line: dict) -> tuple:
@@ -478,7 +544,7 @@ def findings(objs: list[dict], page: dict | None, most: int = 12) -> list[str]:
         core = (b[0], b[1] + 0.2, b[2], b[3] - 0.2)
         if any(
             _near(line, o)
-            and any(_crosses(s, _grown(core, line)) for s in _seen_from(o, segs))
+            and any(_crosses(s, _grown(_middle(core, line), line)) for s in _seen_from(o, segs))
             and not _shielded(objs[k + 1 : order[id(o)]], core)
             for k, line, segs in lines
         ):

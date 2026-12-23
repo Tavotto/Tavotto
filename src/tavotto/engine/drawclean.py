@@ -220,6 +220,12 @@ def _line_ends(o: dict) -> list[tuple]:
     return out
 
 
+def line_ends(o: dict) -> tuple | None:
+    """一条线的 `(起点, 终点)`；闭合的、填色的不是线。"""
+    at = {name: p for name, p, _out in _line_ends(o)}
+    return (at["Start"], at["End"]) if len(at) == 2 else None
+
+
 def _size(o: dict, long: float, wide: float) -> str | None:
     ratio = long / (4.0 * float(o["strokePt"]) * PT)
     aspect = wide / long / _NATIVE_ASPECT

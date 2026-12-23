@@ -23,6 +23,7 @@ from . import (
     config,
     doclock,
     documents,
+    drawlinks,
     layoutannotate as la,
     layoutdir,
     license as engine_license,
@@ -283,6 +284,7 @@ def propose(
         width_px=PREVIEW_PX,
         focus=[{"x": 0, "y": 0, "w": page["w"], "h": page["h"]}],
     )
+    links = svgdraw.links(text, page)
     names = [n for o in plan["changed"] for n in list((o.get("groupNames") or {}).values())]
     return {
         **head,
@@ -291,7 +293,8 @@ def propose(
         "echo": plan["echo"],
         "objects_added": len(plan["changed"]),
         "parts": list(dict.fromkeys(names))[:40],
-        "findings": svgdraw.findings(plan["changed"], page),
+        "findings": svgdraw.findings(plan["changed"], page) + drawlinks.problems(links),
+        "links": links,
         "edits_missed": missed,
         "preview": shot,
     }
