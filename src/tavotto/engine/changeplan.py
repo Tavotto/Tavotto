@@ -1790,7 +1790,7 @@ def _tune_targets(main: dict, manifest: object, instruction: str | None) -> None
             continue
         if "from" in row and not any(abs(v - row["from"]) <= 0.05 for v in now):
             continue
-        changes = [{**t, "value": row["to"]} for t in targets]
+        changes = [{"gid": t["gid"], "prop": t["prop"], "value": row["to"]} for t in targets]
         try:
             got = preset_proposal(changes, manifest, instruction=instruction)
         except ValueError:
@@ -1828,7 +1828,11 @@ def tune_preset(plan: object, values: list) -> list[dict] | None:
         return None
     if not all(isinstance(it, dict) and it.get("targets") for it in items):
         return None
-    return [{**t, "value": v} for it, v in zip(items, values, strict=True) for t in it["targets"]]
+    return [
+        {"gid": t["gid"], "prop": t["prop"], "value": v}
+        for it, v in zip(items, values, strict=True)
+        for t in it["targets"]
+    ]
 
 
 def option_preset(plan: object, index: object) -> list[dict] | None:
