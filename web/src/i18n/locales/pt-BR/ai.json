@@ -760,6 +760,10 @@
         "title": "Enxame SHAP",
         "why": "Cada ponto é uma amostra posicionada pela contribuição para a previsão; a cor vai de valores baixos a altos da variável."
       },
+      "offset_lines": {
+        "title": "Espectros deslocados",
+        "why": "Os espectros são deslocados para não se sobreporem; não são redimensionados, e há uma barra de escala à direita."
+      },
       "signal_stack": {
         "title": "Sinais empilhados",
         "why": "Cada linha é um canal, deslocado sem mudar a escala, com uma barra de escala à direita."

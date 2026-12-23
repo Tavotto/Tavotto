@@ -203,6 +203,7 @@ METHODS: dict[str, tuple[str, str, str]] = {
     "ridges_3d": ("coded", "special", "立体山脊图"),
     "shap_dashboard": ("coded", "special", "SHAP 组合图"),
     "tauc": ("coded", "special", "Tauc 图"),
+    "offset_lines": ("coded", "special", "谱线上下错开（只作备选）"),
     "trajectories": ("no_template", "trajectories", "逐个体轨迹 + 汇总线"),
     # missing：规则与模板都没有
     "scatter_identity": ("coded", "relationship", "等比例坐标轴 + y = x 参考线的散点（G-026）"),

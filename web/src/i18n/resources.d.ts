@@ -802,6 +802,10 @@ export default interface Resources {
           "title": "环形网络图",
           "why": "连线由来源指向目标，线宽表示权重大小，颜色区分正负。"
         },
+        "offset_lines": {
+          "title": "谱线错开图",
+          "why": "各条谱线依次错开排列，避免互相遮挡；只平移、不缩放，右侧附比例尺。"
+        },
         "other": {
           "title": "这种画法",
           "why": "用这份数据画出来的一种样子。"

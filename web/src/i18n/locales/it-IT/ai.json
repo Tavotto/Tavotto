@@ -760,6 +760,10 @@
         "title": "Sciame SHAP",
         "why": "Ogni punto è un campione collocato in base al contributo alla previsione; il colore va dai valori bassi a quelli alti della variabile."
       },
+      "offset_lines": {
+        "title": "Spettri sfalsati",
+        "why": "Gli spettri sono sfalsati per evitare sovrapposizioni; sono solo traslati, non riscalati, con una barra di scala a destra."
+      },
       "signal_stack": {
         "title": "Segnali impilati",
         "why": "Ogni linea è un canale, spostato senza cambiare scala, con una barra di scala a destra."

@@ -68,6 +68,22 @@ def _agreement():
     return [(round(m, 1), d, *fixed) for (m, _), d in zip(pairs, diff)]
 
 
+def _patterns():
+    peaks = ((28.4, 1.0), (33.1, 0.45), (47.3, 0.7), (56.2, 0.5), (69.4, 0.2))
+    rows = []
+    for i in range(401):
+        x = 20 + 0.15 * i
+        row = []
+        for k, share in enumerate((1.0, 0.8, 0.55)):
+            y = 40 + 6 * math.sin(i * 1.7 + k)
+            y += sum(
+                900 * share * h * math.exp(-(((x - c - 0.25 * k) / 0.35) ** 2)) for c, h in peaks
+            )
+            row.append(round(y, 1))
+        rows.append((round(x, 2), *row))
+    return rows
+
+
 def _matrix():
     rows = []
     for i in range(8):
@@ -205,6 +221,8 @@ ITEMS = [
     ("tauc", "trend", "tauc",
      ["Wavelength (nm)", "Absorbance (a.u.)", "Photon energy (eV)", "Tauc value", "Tauc fit", "Band gap (eV)"], _tauc()),
     ("signal_stack", "trend", "signal_stack", ["Time (s)", "Channel", "Amplitude (µV)"], _channels()),
+    ("offset_lines", "trend", "offset_lines",
+     ["2Theta (deg)", "Undoped Intensity (a.u.)", "2% Fe Intensity (a.u.)", "5% Fe Intensity (a.u.)"], _patterns()),
     ("curves_3d", "trend", "curves_3d", ["Zreal (Ω)", "Position (mm)", "-Zimag (Ω)", "Series"], _arcs()),
     ("scatter_fit", "relationship", "scatter_fit", ["Leaf area (cm²)", "Biomass (g)"], _scatter()),
     ("bland_altman", "relationship", "scatter",

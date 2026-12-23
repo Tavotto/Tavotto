@@ -760,6 +760,10 @@
         "title": "Essaim SHAP",
         "why": "Chaque point est un échantillon placé selon sa contribution à la prédiction ; la couleur va des valeurs faibles aux valeurs élevées de la variable."
       },
+      "offset_lines": {
+        "title": "Spectres décalés",
+        "why": "Les spectres sont décalés pour ne pas se superposer ; ils ne sont pas remis à l’échelle, et une barre d’échelle figure à droite."
+      },
       "signal_stack": {
         "title": "Signaux empilés",
         "why": "Chaque ligne est un canal, décalé sans changement d’échelle, avec une barre d’échelle à droite."

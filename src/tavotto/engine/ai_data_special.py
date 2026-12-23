@@ -149,6 +149,27 @@ def stack_shapes(header, rows, cols, ridge=False):
     return {"shapes": shapes, "names": names, "step": step}
 
 
+def offset_shapes(header, rows, cols):
+    """几条谱线上下错开：每条减去自己的最小值再抬高同样的距离，第一列在最上面。只平移、不缩放；`bar` 是比例尺的长度。"""
+    xs, *ys = special_columns(header, rows, cols)
+    names = list(cols[1:])
+    step = 1.08 * max(max(y) - min(y) for y in ys)
+    shapes = []
+    for k, (n, y) in enumerate(zip(names, ys)):
+        base, low = (len(names) - 1 - k) * step, min(y)
+        shapes.append(
+            {
+                "k": "line",
+                "name": n,
+                "color": k,
+                "base": base,
+                "at": base - low + sorted(y)[len(y) // 2],  # 名字对着谱线平的那一段
+                "xy": [(a, b - low + base) for a, b in zip(xs, y)],
+            }
+        )
+    return {"shapes": shapes, "names": names, "bar": nice_step(0.3 * step)}
+
+
 def radar_shapes(header, rows, cols):
     """雷达：每个指标一个方向（从正上方起顺时针），每个系列一条闭合的线；所有指标共用同一个从 0 起的刻度，不各自归一化。"""
     metrics, *series = special_columns(header, rows, cols)
@@ -438,6 +459,7 @@ SPECIAL_FUNCTIONS = (
     swarm_shapes,
     nice_step,
     stack_shapes,
+    offset_shapes,
     radar_shapes,
     flow_layers,
     sankey_shapes,
@@ -496,6 +518,13 @@ _TAUC = re.compile(r"tauc|[(（]\s*[αa]\s*h\s*[νv]\s*[)）]", re.I)
 _FIT = re.compile(r"fit|linear|tangent|拟合|切线", re.I)
 _GAP = _named(r"(?:optical[\s_]*)?band[\s_]*gap|e[\s_]?g|(?:光学)?带隙|禁带宽度")
 
+#: 谱图的横轴：只有这样的名字才给「错开」（时间、剂量的几条曲线要比高低，错开反而比不了）
+_SPECTRUM = re.compile(
+    r"2[\s_\-]*(?:theta|θ)|diffraction[\s_]*angle|衍射角|wave[\s_]*(?:number|length)|波数|波长|raman[\s_]*shift|拉曼(?:位移|频移)"
+    r"|binding[\s_]*energ|结合能|chemical[\s_]*shift|化学位移",
+    re.I,
+)
+
 SPECIALS = (
     "bubble",
     "event_raster",
@@ -510,9 +539,10 @@ SPECIALS = (
     "ridges_3d",
     "shap_dashboard",
     "tauc",
+    "offset_lines",
 )
 #: 只作备选、排在最后的：同一张表有更好比较的画法
-ALTERNATIVE_ONLY = frozenset({"pie"})
+ALTERNATIVE_ONLY = frozenset({"pie", "offset_lines"})
 #: 其余画法也讲得通、留在后面的
 KEEP_OTHERS = frozenset({"signal_stack"})
 
@@ -673,6 +703,10 @@ def readings(s: adf.DataSummary | None) -> list[tuple[str, tuple]]:
         if min(col(size)) > 0 and len(set(col(size))) > 1 and few and axes_ok:
             out.append(("bubble", (x, y, size, group)))
 
+    # 谱线错开：只作备选；第一列是谱图的横轴，其余 2–8 列是同一个量
+    if _is_spectra(s, num):
+        out.append(("offset_lines", tuple(s.columns)))
+
     # 饼：只作备选；几个部分、都为正
     if len(text) == 1 and len(num) == 1 and len(s.columns) == 2 and 2 <= n <= 6:
         vals = col(num[0])
@@ -695,6 +729,27 @@ def _signs_read(signs, weights) -> bool:
         if positive and w < 0:
             return False
     return True
+
+
+def _is_spectra(s, num) -> bool:
+    """第一列是谱图的横轴、逐行单调，其余 2–8 列写着同一个量与单位。拟合、误差、分峰、Tauc 这些有自己画法的列都不算。"""
+    from . import ai_data_conventions as conventions  # noqa: PLC0415
+    from .ai_data_recipe import error_columns, peak_fit_columns  # noqa: PLC0415 - 配方也引用本模块
+
+    x, *ys = s.columns
+    if not (2 <= len(ys) <= 8 and len(s.rows) >= 30 and num == list(s.columns)):
+        return False
+    if not _SPECTRUM.search(x) or conventions.shared_quantity(ys) is None:
+        return False
+    if conventions.fit_pairs(ys) or conventions.not_curves(x, ys) or error_columns(s):
+        return False
+    if peak_fit_columns(s) is not None:
+        return False
+    xs, *cols = special_columns(s.columns, s.rows, tuple(s.columns))
+    if not (all(a < b for a, b in zip(xs, xs[1:])) or all(a > b for a, b in zip(xs, xs[1:]))):
+        return False
+    spans = [max(c) - min(c) for c in cols]
+    return min(spans) > 0.05 * max(spans)  # 错开后仍看得出起伏
 
 
 def _is_whole(name: str, vals: list[float]) -> bool:
@@ -793,6 +848,7 @@ _TITLES = {
     "ridges_3d": "立体山脊图",
     "shap_dashboard": "SHAP 组合图",
     "tauc": "Tauc 图",
+    "offset_lines": "谱线错开图",
 }
 _CALLS = {
     "bubble": "bubble_shapes(header, rows, COLS)",
@@ -808,6 +864,7 @@ _CALLS = {
     "ridges_3d": "ridges3_shapes(header, rows, COLS)",
     "shap_dashboard": "shap_shapes(header, rows, COLS)",
     "tauc": "tauc_shapes(header, rows, COLS)",
+    "offset_lines": "offset_shapes(header, rows, COLS)",
 }
 _NEEDS = {
     "event_raster": "LineCollection",
@@ -1000,6 +1057,38 @@ def render(entry, recipe, data_rel, stem, style) -> str:
                 f"    ax.text(1.05, d['step'] / 2, f'{{d[\"step\"]:g}} ' + {unit!r}, transform=end,",
                 f"            va='center', fontsize={small!r})",
             ]
+    elif kind == "offset_lines":
+        from . import ai_data_conventions as conventions  # noqa: PLC0415
+
+        title, short = conventions.shared_quantity(cols[1:])
+        written = re.search(r"\(([^()]+)\)\s*$", title)  # 比例尺旁边写幅值的单位
+        unit = written[1] if written else ""
+        order = conventions.ordered_series(cols[1:])  # 同一个条件的几个水平：由深到浅
+        shades = [conventions.ramp(len(order))[k] for k in order] if order else None
+        L += [
+            f"    w, h = {size}",
+            "    fig, ax = plt.subplots(figsize=(w, max(h, 0.6 + 0.42 * len(d['names']))))",
+            *([f"    shades = {shades!r}  # 按大小由深到浅"] if shades else []),
+            each[0],
+            "        color = shades[s['color']]" if shades else each[1],
+            f"        ax.plot(*zip(*s['xy']), color=color, linewidth={lw[min(1, len(lw) - 1)]!r}, label={label})",
+            "    ax.margins(x=0, y=0.07)",
+            *(
+                ["    ax.invert_xaxis()  # 这种谱图的横轴按惯例从大到小"]
+                if conventions.reversed_x(cols[0], cols[1:])
+                else []
+            ),
+            "    # 每条线各有自己的零点：纵轴不写数字，只写是哪一条；右侧的比例尺给出幅值",
+            "    ax.set_yticks([s['at'] for s in d['shapes']])",
+            f"    ax.set_yticklabels({short!r})",
+            "    ax.tick_params(axis='y', length=0)",
+            f"    ax.set_xlabel({axis(cols[0])!r})",
+            f"    ax.set_ylabel({re.sub(r' *[(][^()]*[)]$', '', title)!r})",
+            "    end = ax.get_yaxis_transform()",
+            f"    ax.plot([1.03, 1.03], [0, d['bar']], transform=end, color='black', linewidth={lw[-1]!r}, clip_on=False, label='_scale')",
+            f"    ax.text(1.05, d['bar'] / 2, (f'{{d[\"bar\"]:g}} ' + {unit!r}).strip(), transform=end,",
+            f"            va='center', fontsize={small!r})",
+        ]
     elif kind == "radar":
         L += [
             f"    w, h = {size}",

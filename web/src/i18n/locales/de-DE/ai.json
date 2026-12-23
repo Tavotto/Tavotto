@@ -747,6 +747,10 @@
         "title": "SHAP-Schwarmdiagramm",
         "why": "Jeder Punkt ist eine Probe, angeordnet nach ihrem Beitrag zur Vorhersage; die Farbe zeigt niedrige bis hohe Merkmalswerte."
       },
+      "offset_lines": {
+        "title": "Versetzte Spektren",
+        "why": "Die Spektren sind gegeneinander versetzt, damit sie sich nicht überdecken; nur verschoben, nicht skaliert, mit Maßstabsbalken rechts."
+      },
       "signal_stack": {
         "title": "Gestapelte Signale",
         "why": "Jede Linie ist ein Kanal, nur verschoben und nicht skaliert, mit Maßstabsbalken rechts."

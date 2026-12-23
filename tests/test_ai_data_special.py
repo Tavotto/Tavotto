@@ -158,7 +158,67 @@ def test_tauc_draws_only_what_the_table_gives(project, drop):
 
 
 def test_every_special_figure_is_covered():
-    assert set(CASES) | {"pie"} | set(SECOND) == set(S.SPECIALS)
+    assert set(CASES) | {"pie", "offset_lines"} | set(SECOND) == set(S.SPECIALS)
+
+
+def spectra(n=3, points=60, down=False):
+    rows = []
+    for i in range(points):
+        x = 20 + i if not down else 4000 - 10 * i
+        rows.append((x, *(50 + k * 7 + 90 / (1 + (i - 20 - k) ** 2) for k in range(n))))
+    return rows
+
+
+XRD = ["2Theta (deg)", "A Intensity (a.u.)", "B Intensity (a.u.)", "C Intensity (a.u.)"]
+
+
+@pytest.mark.parametrize(
+    ("header", "rows", "inverted"),
+    [
+        (XRD, spectra(), False),
+        (["Raman shift (cm-1)", "A Intensity", "B Intensity"], spectra(2), False),
+        (
+            ["Wavenumber (cm-1)", *(f"{t} C Transmittance (%)" for t in range(30, 110, 10))],
+            spectra(8, down=True),
+            True,
+        ),
+    ],
+)
+def test_spectra_can_be_shifted_apart(project, header, rows, inverted):
+    _m, client, figs, _s = project
+    out = ask(client, figs, header, rows)
+    assert codes(out)[0] != "offset_lines" and codes(out)[-1] == "offset_lines"
+    done = commit(client, out["session"], out["items"][-1]["id"]).get_json()
+    assert done["data_check"] == "verified", done
+    script = (figs / done["script"]).read_text(encoding="utf-8")
+    assert ("invert_xaxis" in script) is inverted
+
+
+@pytest.mark.parametrize(
+    ("header", "rows"),
+    [
+        (["Time (h)", *XRD[1:]], spectra()),  # 要比高低的曲线
+        (["2Theta (deg)", "A Intensity (a.u.)", "Temperature (K)"], spectra(2)),  # 不是同一个量
+        (["2Theta (deg)", "A Intensity (a.u.)"], spectra(1)),
+        (XRD, spectra(points=20)),
+        (XRD, [(x, a, b, 50 + c / 1e4) for x, a, b, c in spectra()]),  # 有一条会被压平
+        (["2Theta (deg)", "A Intensity", "A Intensity Fit"], spectra(2)),  # 实测与拟合要叠着看
+    ],
+)
+def test_shifting_is_not_offered_otherwise(project, header, rows):
+    _m, client, figs, _s = project
+    assert "offset_lines" not in codes(ask(client, figs, header, rows))
+
+
+def test_shifting_only_moves_the_lines():
+    header, rows = XRD, spectra()
+    out = S.offset_shapes(header, [[str(v) for v in r] for r in rows], tuple(header))
+    for k, sh in enumerate(out["shapes"], 1):
+        moved = {round(y - row[k], 9) for (_x, y), row in zip(sh["xy"], rows)}
+        assert len(moved) == 1
+    heights = [[y for _x, y in s["xy"]] for s in out["shapes"]]
+    tops = [(min(h), max(h)) for h in heights]
+    assert all(lower[1] < upper[0] for upper, lower in zip(tops, tops[1:]))  # 互不遮挡
 
 
 def test_pie_is_offered_last_and_only_for_a_whole(project):

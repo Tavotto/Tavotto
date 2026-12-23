@@ -23,7 +23,7 @@ const ERR_COLUMN = ['points_err', 'line_err', 'bar_err']
 /** 每个类别恰好一行、只画一个数值的排序图（无现成误差列）：主句与 `*_err` 同一套「每行一个点 / 一根柱」，没有「误差线取自…」那半句 */
 const RANKED = ['ranking_points', 'ranking_bar', 'ranking_dots']
 /** 列名写明角色的专业图：一行不一定是一个点（桑基是一条流、雷达是一个指标），同热图一样不写依据行 */
-const SPECIAL = ['bubble', 'event_raster', 'beeswarm', 'signal_stack', 'ridgeline', 'radar', 'sankey', 'network', 'pie', 'curves_3d', 'ridges_3d', 'shap_dashboard', 'tauc']
+const SPECIAL = ['bubble', 'event_raster', 'beeswarm', 'signal_stack', 'ridgeline', 'radar', 'sankey', 'network', 'pie', 'curves_3d', 'ridges_3d', 'shap_dashboard', 'tauc', 'offset_lines']
 /** 构成图（每行是一个整体）：堆叠柱「每行一根柱」，并排的柱「每行 K 根柱」 */
 const COMPOSITION = ['stacked_bar', 'grouped_bar']
 
