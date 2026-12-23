@@ -1649,7 +1649,28 @@ def _with_file_only_variants(
 _ROLE_KEYS = ("x", "y", "group", "wide", "x_measure", "axes", "group_keep")
 
 
-def _with_other_reading(res, profile, chosen, values, confirmed, hint, picks, rules, asked):
+def _as_asked(res: recipe_mod.Candidates, ans: dict, hint: str):
+    """按用户点选（与那句话里明说的）调整一批备选：误差线种类、看图目的的顺序、热图优先。返回 `(备选, 看图目的)`。
+    推荐那一批与另一种理解那一批走同一份：点小图换过去时回答原样带着，换出来的推荐就得是小图上那一张。"""
+    if ans.get("error") in ERROR_SUMMARY:
+        # 用户点选了误差线 / 误差带画哪一种：换掉每个备选里「均值 ± 某种误差」的层（其余不动）
+        # 合画成对的标记长在候选上（`Candidate.variant`），`replace` 换配方时跟着走
+        swapped = [replace(c, recipe=with_error_summary(c.recipe, ans["error"])) for c in res.items]
+        res = replace(res, items=tuple(swapped))
+    # 看图目的：只重排（纯排列，不新增 / 不复活备选）；没点 `answers.purpose` 时是恒等，只多响应里的 `purpose` 一项
+    # 没点时看那句话里有没有明说（目前只认「看分布」，`said_purpose`）；明说的与点选同一档
+    purpose = purpose_mod.resolve(res.items, ans.get("purpose") or purpose_mod.said_purpose(hint))
+    res = replace(res, items=purpose.items)
+    # 话里明说热图 / 矩阵：热图排第一（ADR 0178 修订 2026-12-15），由那句话推出的看图目的不再把它挤下去（Codex #2963）；
+    # 用户在界面上点选的目的更晚、更明确，仍按点选的排
+    if not ans.get("purpose") and purpose_mod.said_heatmap(hint):
+        heat = [c for c in res.items if c.code == "heatmap"]
+        if heat:
+            res = replace(res, items=(*heat, *(c for c in res.items if c.code != "heatmap")))
+    return res, purpose
+
+
+def _with_other_reading(res, profile, chosen, values, confirmed, hint, picks, rules, asked, ans):
     """横轴 / 纵轴是规则猜的（`asked` = 调用方原本给的回答里没有 x / y / 分组 / 排布）时，把别的说得通的理解各画一张首选图，紧跟在推荐后面，
     `reading` 标明是哪一种（`READINGS`）与点它时该换成的回答。已经换成其中一种时反过来给一张规则默认的，好换回去。推荐的那一张不变。"""
     if values.large is not None or not values.rows or rules:
@@ -1691,7 +1712,7 @@ def _with_other_reading(res, profile, chosen, values, confirmed, hint, picks, ru
             other = {**other, **confirmed_from(dict(alt.unsure.answer))[1]}
         if not isinstance(alt, recipe_mod.Candidates) or not alt.items:
             continue
-        first_item = alt.items[0]
+        first_item = _as_asked(alt, ans, hint)[0].items[0]
         key = _recipe_key(first_item.recipe)
         if key in seen:
             continue
@@ -2452,29 +2473,14 @@ def _propose(
     ):
         res = _with_file_only_variants(res, merged, values, confirmed, hint, picks, rules)
 
-    if ans.get("error") in ERROR_SUMMARY and res.items:
-        # 用户点选了误差线 / 误差带画哪一种：换掉每个备选里「均值 ± 某种误差」的层（其余不动）
-        # 合画成对的标记长在候选上（`Candidate.variant`），`replace` 换配方时跟着走
-        swapped = [replace(c, recipe=with_error_summary(c.recipe, ans["error"])) for c in res.items]
-        res = replace(res, items=tuple(swapped))
-
-    # 看图目的：只重排（纯排列，不新增 / 不复活备选）；没点 `answers.purpose` 时是恒等，只多响应里的 `purpose` 一项
-    # 没点时看那句话里有没有明说（目前只认「看分布」，`said_purpose`）；明说的与点选同一档
-    asked_purpose = ans.get("purpose") or purpose_mod.said_purpose(hint)
-    purpose = purpose_mod.resolve(res.items, asked_purpose) if res.items else None
-    if purpose is not None:
-        res = replace(res, items=purpose.items)
-    # 话里明说热图 / 矩阵：热图排第一（ADR 0178 修订 2026-12-15），由那句话推出的看图目的不再把它挤下去（Codex #2963）；
-    # 用户在界面上点选的目的更晚、更明确，仍按点选的排
-    if not ans.get("purpose") and purpose_mod.said_heatmap(hint):
-        heat = [c for c in res.items if c.code == "heatmap"]
-        if heat:
-            res = replace(res, items=(*heat, *(c for c in res.items if c.code != "heatmap")))
+    purpose = None
+    if res.items:
+        res, purpose = _as_asked(res, ans, hint)
 
     if auto and merged is None and res.items:
         # 放在按目的重排之后：另一种理解固定在第二张，不参与「为什么不是这张」
         res = _with_other_reading(
-            res, profile, chosen, values, confirmed, hint, picks, rules, asked
+            res, profile, chosen, values, confirmed, hint, picks, rules, asked, ans
         )
 
     gl = _group_levels_of(
