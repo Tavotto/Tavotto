@@ -549,18 +549,19 @@ function GroupView({ group, live, defaultOpen }: { group: ReturnType<typeof grou
 function FinishedRow({ session, total, agentLabel, children }: { session: AiSession; total: number | null; agentLabel: string; children: ReactNode }) {
   useTranslation('ai')
   const [open, setOpen] = useState(false)
+  const status = statusText(session)
   return (
     <div data-ai-finished>
       <button
         type="button"
         data-ai-finished-toggle
         aria-expanded={open}
-        title={agentLabel}
+        title={`${status} · ${agentLabel}`} // 窄面板里状态词会截断，悬停看全
         onClick={() => setOpen((v) => !v)}
         className={cn(ROW_BUTTON, 'h-7 text-sm text-ink-3 hover:text-ink-2')}
       >
         <span data-ai-turn-meta className="flex min-w-0 items-baseline gap-1">
-          <SwapText text={statusText(session)} textClassName="truncate" data-ai-status={session.status} />
+          <SwapText text={status} textClassName="truncate" data-ai-status={session.status} />
           {total != null && <span className="type-number shrink-0">· {formatDuration(total)}</span>}
         </span>
         <ChevronRight size={ICON_SIZE.sm} aria-hidden className={cn('shrink-0 transition-transform duration-fast', open && 'rotate-90')} />
