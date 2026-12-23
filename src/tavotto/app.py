@@ -23737,24 +23737,6 @@ def api_ai_fix():
     )
 
 
-#: R 修复会话的报告里认的失败码（ADR 0221 修订 §十二-1）→ 允许带的参数：只有 R 环境类的失败（与界面的「让 AI 修复」同一批，
-#: `nativeggplot_setup.R_ENVIRONMENT_FAILURES`）；别的码不透给模型，只留原文
-def _r_fix_codes() -> dict[str, tuple[str, ...]]:
-    from .engine import nativeggplot_setup
-
-    return dict(nativeggplot_setup.R_ENVIRONMENT_FAILURES)
-
-
-def _r_failure_packages(params: dict) -> list[str]:
-    """失败点名的包（`packages` 逗号分隔 / `package`）：进 R 修复会话的自检名单，名字过 CRAN 名正则。"""
-    from .engine import nativeggplot_setup
-
-    raw = ",".join(params[k] for k in ("packages", "package") if isinstance(params.get(k), str))
-    names = [n.strip() for n in raw.split(",")]
-    good = [n for n in names if nativeggplot_setup.PACKAGE_NAME.fullmatch(n)]
-    return list(dict.fromkeys(good))[: nativeggplot_setup.MAX_PACKAGES]
-
-
 @app.post("/api/ai/fix/r")
 def api_ai_fix_r():
     """「用 R 运行」失败后的「让 AI 修复」（ADR 0221 修订 §十二-1）。body：`{script, rscript?, library?, error?, locale?}`——
@@ -23762,8 +23744,6 @@ def api_ai_fix_r():
 
     起一个 **R 修复会话**：工具只有 `R_SESSION_TOOLS`（看 R 环境、R 自检、读文件、问与报），不跑用户脚本、不装、不删。
     只认桌面发起（与 ggplot2 端点同一道门：它会起用户选的 Rscript）。返回形状同 `/api/ai/fix`。"""
-    from .engine import nativeggplot
-
     refused, body = _ggplot_setup_gate({"script", "rscript", "library", "error", "locale"})
     if refused is not None:
         return refused
@@ -23779,43 +23759,12 @@ def api_ai_fix_r():
     raw_rscript = body.get("rscript")
     if raw_rscript is not None and not isinstance(raw_rscript, str):
         return jsonify({"code": "bad_request", "error": "Invalid Rscript path."}), 400
-    try:
-        rscript = nativeggplot.resolve_rscript(raw_rscript or None)
-    except engine_runcodes.RunError:
-        # 找不到 / 不是 Rscript：照样起会话（多半就是要修这个），工具调用时如实报 `interpreter_not_executable`
-        rscript = raw_rscript if raw_rscript and os.path.isabs(raw_rscript) else None
-    library = body.get("library") or None
-    facts: dict = {}
-    try:
-        nativeggplot.check_library(library)
-    except ValueError:
-        # 选的包库没了 / 不是目录：多半正是这次失败的原因；不带进会话（不让工具碰它），只告诉模型
-        library, facts["chosen_library_unusable"] = None, True
-    error = body.get("error") if isinstance(body.get("error"), dict) else {}
-    allowed = _r_fix_codes()
-    code = error.get("code") if error.get("code") in allowed else None
-    params = error.get("params") if isinstance(error.get("params"), dict) else {}
-    message = error.get("message") if isinstance(error.get("message"), str) else ""
-    report_error = {
-        **({"code": code} if code else {}),
-        **({"message": message[:2000]} if message else {}),
-        **(
-            {
-                "params": {
-                    k: params[k][:200] for k in allowed[code] if isinstance(params.get(k), str)
-                }
-            }
-            if code
-            else {}
-        ),
-    }
-    report = {
-        "phase": "failed",
-        "kind": "native_r",
-        **({"outcome": {"code": code}} if code else {}),
-        **({"error": report_error} if report_error else {}),
-        **({"facts": facts} if facts else {}),
-    }
+    from .engine import fixhost as engine_fixhost
+
+    # 与插件里的 R 修复会话同一份拼装
+    r_runtime, report = engine_fixhost.r_session_inputs(
+        raw_rscript, body.get("library") or None, body.get("error")
+    )
     # 与 `_ggplot_project_script` 同一把尺子（解析过的真实路径），符号链接的项目也得到项目相对路径
     script = Path(os.path.relpath(script_abs, os.path.realpath(root))).as_posix()
     if conn is not None:
@@ -23847,11 +23796,7 @@ def api_ai_fix_r():
             script_path=Path(script_abs),
             locale=body.get("locale"),
             ctx_kwargs={
-                "r_runtime": {
-                    "rscript": rscript,
-                    "library": library,
-                    "packages": _r_failure_packages(report_error.get("params") or {}),
-                },
+                "r_runtime": r_runtime,
                 # 同 /api/ai/fix：读取范围不限、只留凭据硬拦（Desk 卡 c-f13704c3c3）
                 "read_unrestricted": True,
             },
