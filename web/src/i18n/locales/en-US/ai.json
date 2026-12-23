@@ -1538,7 +1538,7 @@
         "not_editable": "This diagram would be difficult to edit once drawn (split apart or inconsistently named), so no changes were made.",
         "kernel_unavailable": "This computer is missing a component, so this kind of change can’t be done here. Nothing was changed",
         "too_many_steps": "At most {{max}} steps per plan; the other {{count}} were left unchanged",
-        "selection_too_large": "{{count}} objects not processed; select fewer"
+        "selection_too_large": "{{count}} objects not changed yet; try selecting fewer"
       }
     },
     "draft": {

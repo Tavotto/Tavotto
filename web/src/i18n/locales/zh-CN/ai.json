@@ -1486,7 +1486,7 @@
         "not_editable": "该机理图绘制后不便编辑（被拆散或命名不规范），本次未作改动。",
         "kernel_unavailable": "这台电脑上缺一个组件，这类改动做不了，这次没动",
         "too_many_steps": "一次最多改 {{max}} 步，其余 {{count}} 步这次没动",
-        "selection_too_large": "另有 {{count}} 个对象未处理，请分批选中"
+        "selection_too_large": "其余 {{count}} 个对象暂未修改，可分批选中"
       }
     },
     "draft": {

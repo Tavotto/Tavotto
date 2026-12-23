@@ -1592,7 +1592,7 @@
         "not_editable": "此示意圖繪製後將難以編輯（會被拆散或命名不一致），因此未作任何變更。",
         "kernel_unavailable": "這部電腦缺少一個元件，無法在此執行這類修改，因此未作變更",
         "too_many_steps": "每個方案最多 {{max}} 個步驟；其餘 {{count}} 個步驟未作變更",
-        "selection_too_large": "另有 {{count}} 個物件未處理，請分批選取"
+        "selection_too_large": "其餘 {{count}} 個物件暫未修改，可分批選取"
       }
     },
     "draft": {

@@ -526,7 +526,7 @@ def validate_ops(
             {
                 "code": "selection_too_large",
                 "count": len(missed),
-                "reason": f"另有 {len(missed)} 个选中的对象未处理，请分批选中",
+                "reason": f"其余 {len(missed)} 个选中的对象暂未修改，可分批选中",
             }
         )
     extra: dict = {}
