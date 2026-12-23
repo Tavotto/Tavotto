@@ -11,7 +11,10 @@ import { expect, test, waitForDocumentReady } from './fixtures'
  */
 const FIXTURE = JSON.parse(
   readFileSync(path.resolve(import.meta.dirname, '..', '..', 'tests', 'golden', 'journal_vectors.json'), 'utf8'),
-).catalog as unknown
+).catalog as { journals: Record<string, { rules: Record<string, unknown> }> }
+// 只考字号：夹具期刊还要求 Arial，装了 Arial 的机器（Windows / macOS）会因此新建一套字体样式，没装的（Linux）不会——
+// 去掉这条要求，结果就不看机器装了什么字体
+delete FIXTURE.journals['fx-zeta'].rules['font_family.latin_accepted']
 
 test.beforeEach(async ({ page }) => {
   await page.addInitScript((catalog) => {
