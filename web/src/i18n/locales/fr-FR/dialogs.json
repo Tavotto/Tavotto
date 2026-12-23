@@ -2524,7 +2524,7 @@
     "neverTitle": "Ce qui n’est jamais envoyé",
     "policy": "Politique de confidentialité",
     "reconsentDelta": "Quatre nouveaux éléments depuis votre dernier accord : le déroulement des réparations par l’IA (avec le nom et la version du paquet lorsqu’un paquet public courant est en cause), les résultats des figures à partir de données, les résultats des fonctionnalités {{pro}} et les résultats d’exécution des scripts. Ils ne contiennent que des catégories, des codes, des nombres et des plages, jamais de noms de fichiers, de chemins, de texte de figure ni de données.",
-    "reconsentDeltaOne": "Un nouvel élément depuis votre dernier accord : la fréquence d’utilisation de trois fonctionnalités {{pro}} (révision à partir d’annotations, schémas de mécanisme et relecture externe), si elles se sont terminées et une plage de durée. Jamais d’annotations, de liens, de noms de fichiers, de texte de figure ni de données.",
+    "reconsentDeltaOne": "Un nouvel élément depuis votre dernier accord : la fréquence d’utilisation de deux fonctionnalités {{pro}} (révision à partir d’annotations et relecture externe), si elles se sont terminées et une plage de durée. Jamais d’annotations, de liens, de noms de fichiers, de texte de figure ni de données.",
     "sendsErrorSummary": "un résumé d’erreur (sans contenu) lorsque vous signalez vous-même un problème",
     "sendsFeatures": "les fonctionnalités que vous utilisez",
     "sendsOutcome": "l’issue du contrôle avant soumission et de l’exportation",
