@@ -117,7 +117,7 @@ def post(client, doc=None, *, stem="atomic"):
 def unpack(output, response):
     body = response.get_json()
     assert response.status_code == 200, body
-    assert set(body) == {"name", "url", "assets", "missing"}
+    assert set(body) == {"name", "dir", "url", "assets", "missing"}
     assert body["name"].startswith("atomic_") and body["name"].endswith(brand.PACKAGE_EXT)
     assert body["url"] == "/exports/" + body["name"]
     with zipfile.ZipFile(output / body["name"]) as archive:

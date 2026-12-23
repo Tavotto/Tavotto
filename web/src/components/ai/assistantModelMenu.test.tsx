@@ -129,7 +129,8 @@ describe('模型菜单（#2900）', () => {
     await pick('ds-reason')
     expect(useAiStore.getState().models['p_ds']).toBe('ds-reason')
     expect(menu()).toBeNull()
-    expect(document.activeElement).toBe(input())
+    // 弹层收起后隔一个定时器才归还焦点，settle 只等微任务，这里要等它回来
+    await vi.waitFor(() => expect(document.activeElement).toBe(input()))
   })
 
   it('按 Esc 收起菜单，焦点回到输入框', async () => {

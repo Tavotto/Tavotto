@@ -4,7 +4,7 @@
  *
  * 只比同一屏里元素之间的相对位置，不钉字体名与绝对像素（各平台字宽不同）。
  */
-import { expect, test, waitForFigureEdit } from './fixtures'
+import { expect, liveElementBox, test, waitForFigureEdit } from './fixtures'
 import type { Page } from '@playwright/test'
 
 const measure = (page: Page) =>
@@ -44,11 +44,9 @@ const openLegendCard = async (app: () => Promise<{ baseURL: string }>, page: Pag
   await page.goto(a.baseURL)
   await page.locator('[data-card="Fig1_kinetics.pdf"]').dblclick({ timeout: 30_000 })
   await waitForFigureEdit(page)
-  const at = await page.locator('[data-element-svg] [id="axes_0.legend.texts_0"]').evaluate((n) => {
-    const r = n.getBoundingClientRect()
-    return { x: r.x + r.width / 2, y: r.y + r.height / 2 }
-  })
-  await page.mouse.dblclick(at.x, at.y)
+  // 首图自动重画可能在拿到句柄和量矩形之间换掉 SVG，旧句柄会量出 (0, 0)。
+  const r = await liveElementBox(page, 'axes_0.legend.texts_0')
+  await page.mouse.dblclick(r.x + r.width / 2, r.y + r.height / 2)
   const popover = page.locator('[data-quick-popover]')
   await expect(page.locator('[data-rich-pill]')).toBeVisible()
   await expect.poll(() => popover.evaluate((el) => el.getAnimations({ subtree: true }).length)).toBe(0)

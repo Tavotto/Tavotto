@@ -73,7 +73,7 @@ class RenderHost:
     ) -> None:
         self.command = list(command) if command else child_argv()
         self.max_pixels = int(max_pixels)
-        #: 条带栅格（ADR 0077 P2）的整页上限；每一带仍受 `max_pixels` 约束
+        #: 条带栅格（ADR 0077 P2）的整页上限（只防失控的尺寸）；每一带仍受 `max_pixels` 约束
         self.max_total_pixels = int(max_total_pixels)
         self.default_timeout = float(default_timeout)
         self.max_waiting = int(max_waiting)

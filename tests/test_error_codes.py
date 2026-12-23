@@ -49,9 +49,12 @@ _SOURCE_FILES = (
     "engine/project_refresh.py",
     "engine/atomicio.py",
     "engine/profilestore.py",
+    "engine/stylebrush.py",
     # `DocumentError("<code>")`（排版读写 / 命名）由 app 的 `DocumentError` 漏斗转成 JSON；S12 补进来：
     # 它的三个码（`reserved_name` / `figure_snapshot_invalid` / `schema_too_new`）此前没有任何文案
     "engine/documents.py",
+    # 项目包装包链（ADR 0248 第 10 期从 app 挪进引擎）：`DocumentError("<code>")` 由 app 的全局漏斗转成 JSON
+    "engine/projectpackage.py",
     "engine/exportreq.py",
     "engine/exportjob.py",
     # 离线教程（ADR 0039）：`TutorialError("<code>")` 由 app._tutorial_error 转成 JSON
@@ -100,6 +103,8 @@ _CODE_REGISTRIES = (
     "tavotto.engine.changeplan",
     # 「用 R 运行」的识别对象 / 安装包：`SetupError(code)` 由 app 的 ggplot2 端点转成 JSON
     "tavotto.engine.nativeggplot_setup",
+    # 版本时间线（ADR 0248 第 4 期把写入编排抽进引擎）：`TimelineError(code, …)` 由 app 的 `_timeline_error_response` 转成 JSON
+    "tavotto.engine.versiontimeline",
 )
 
 
@@ -321,6 +326,7 @@ USER_VISIBLE_CODES = {
     "perf_report_write_failed": set(),
     "user_environment_gone": set(),
     "environment_changed": set(),
+    "environment_selection_changed": set(),
     "environment_generation_required": set(),
     "environment_candidate_gone": set(),
     "environment_save_failed": set(),
@@ -356,6 +362,7 @@ USER_VISIBLE_CODES = {
     "tex_compile_failed": {"line"},
     "tex_failed": {"error"},
     "script_not_found": {"script"},
+    "script_entry_missing": set(),
     # 脚本文件在 worker 跑之前就不在了（被移动 / 删除）：文件名来自 `pool.recovery_params`
     "script_source_missing": {"script"},
     "script_path_outside_project": {"script"},
@@ -418,6 +425,7 @@ USER_VISIBLE_CODES = {
     "sync_different_scripts": set(),
     "python_missing": set(),
     "interpreter_not_found": {"path"},
+    "interpreter_save_failed": set(),
     "workdir_mode_invalid": {"mode"},
     "input_remap_chosen_invalid": {"path"},
     "input_remap_not_found_in_dir": {"name", "path"},
@@ -638,6 +646,7 @@ USER_VISIBLE_CODES = {
     "external_change": set(),
     "layout_outside_project": set(),
     "layout_read_only": set(),
+    "document_recovery_required": set(),
     "revision_unreadable": set(),
     "registry_reload_failed": {"reason"},
     "project_closed": set(),
@@ -662,6 +671,8 @@ USER_VISIBLE_CODES = {
     "profile_bad_data": set(),
     "profile_bad_spec": set(),
     "profile_bad_style": set(),
+    "profile_bad_brush": set(),
+    "brush_not_licensed": {"pro"},
     "profile_bad_json": set(),
     "profile_bad_format": set(),
     "profile_bad_schema": set(),
@@ -1198,6 +1209,14 @@ def test_every_error_response_carries_a_stable_code():
     assert not missing, "以下错误响应没有稳定 code（英文界面会在这里冒中文）：\n" + "\n".join(
         f"  {k}  {frag}" for k, frag in missing
     )
+
+
+def test_every_worker_and_environment_selection_error_has_a_ui_message():
+    """页面直接消费这两份稳定码，漏登记的常量不会被下面的字面量检查发现。"""
+    from tavotto.engine import envadvice, pool
+
+    for module in (pool, envadvice):
+        assert set(module.ERROR_CODES) <= set(USER_VISIBLE_CODES), module.__name__
 
 
 def test_visible_codes_table_covers_every_literal_code():

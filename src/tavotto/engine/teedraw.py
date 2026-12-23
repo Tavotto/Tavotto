@@ -222,6 +222,10 @@ def _dispatch(figure, width, height, dpi, vector, bbox_inches_restore=None):
         buffer = io.StringIO()
         with _rc(target.rc):
             svg = backend_svg.RendererSVG(width * 72, height * 72, buffer, image_dpi=dpi)
+        # The master supplies the line origin. Mixed math/CJK text is split
+        # again inside each draw_text, so the advances between runs must also
+        # come from the PDF renderer. Agg keeps its own metrics for bitmaps.
+        svg.get_text_width_height_descent = vector.get_text_width_height_descent
         mixed = MixedModeRenderer(
             figure, width, height, dpi, svg, bbox_inches_restore=bbox_inches_restore
         )

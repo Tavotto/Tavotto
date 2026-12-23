@@ -29,6 +29,7 @@ import {
   type AiDataUnderstanding,
   type AiDataUnderstandingChoice,
   type AiDataWide,
+  type AiDataReading,
 } from '@/lib/api'
 import { setCanvasCovered } from '@/store/canvasCover'
 import { runExclusive } from '@/lib/dataCommitQueue'
@@ -90,11 +91,11 @@ export type ProblemKind =
 
 /**
  * 临时标签里这份数据此刻在哪一步：
- *  - `reading` 读表中；`unreadable` 不是表格；`text` 全是文字、没有能画的数字；`pickrow` 表头行没认出来、要用户点一行
+ *  - `reading` 读表中；`unreadable` 不是表格；`text` 全是文字、没有能画的数字；`pickrow` 表头行没认出来、要用户点一行；`pickblock` 一张工作表里放着几块数据、要用户挑一块
  *  - `loading` 候选还在出；`ready` 候选好了；`nothing` 后端说这张表画不出；`failed` 出候选这一步没成
  *  - `cancelled` 大文件读到一半用户点了「取消」：后端真的停了读表（协作式取消），回到可以重读 / 换文件的状态（见 `cancelRead`）
  */
-export type DraftPhase = 'idle' | 'reading' | 'cancelled' | 'unreadable' | 'text' | 'pickrow' | 'loading' | 'ready' | 'nothing' | 'failed' | 'mergeFailed'
+export type DraftPhase = 'idle' | 'reading' | 'cancelled' | 'unreadable' | 'text' | 'pickrow' | 'pickblock' | 'loading' | 'ready' | 'nothing' | 'failed' | 'mergeFailed'
 
 /** 这次画图用到的、数值列里混着文字的列（后端 `mixed_cells`）：默认「不画这几行」，右栏可改成「只用里面的数字」；多列时 `mode` 是它们共用的处理方式 */
 export interface MixedInfo {
@@ -304,6 +305,8 @@ interface DataFigureStore {
   setWide: (wide: AiDataWide) => void
   /** 依据行上的「改为手动选列」：去掉「读懂数据」自动套用的排布（ADR 0178 修订 2026-12-13）；同一份建议不再自动套用 */
   revertWide: () => void
+  /** 点了备选里按另一种理解画的那一张：换成那种理解重新出图，右栏与依据跟着变；等同用户在右栏自己改选 */
+  takeReading: (reading: AiDataReading) => void
   /** 一张缩略图取到了 / 取不到（422）：就绪状态 + 全部都画不出来时走「没画出来」 */
   thumbSettled: (session: string, id: string, ok: boolean) => void
   draw: (id: string) => Promise<void>
@@ -993,7 +996,7 @@ export const useDataFigureStore = create<DataFigureStore>((set, get) => {
             ? { prepared }
             : group
               ? { tables: group.map((r) => ({ path: r.path, ...(r.sheet == null ? {} : { sheet: r.sheet }) })) }
-              : { table: sel.path, ...(sel.sheet == null ? {} : { sheet: sel.sheet }) }),
+              : { table: sel.path, ...(sel.sheet == null ? {} : { sheet: sel.sheet }), ...(sel.region ? { region: sel.region } : {}) }),
           render: 'lazy',
           ...(get().userText ? { user_text: get().userText! } : {}),
           ...(group ? {} : { client_request_id: rid }), // 合画永远是小表：不跟踪
@@ -1125,7 +1128,7 @@ export const useDataFigureStore = create<DataFigureStore>((set, get) => {
     const pj = currentProjectId()
     set((s) => ({ overviews: { ...s.overviews, [key]: { status: 'loading', data: prev?.data ?? null } } }))
     try {
-      const data = await aiDataOverview({ path: ref.path, sheet: ref.sheet, headerRow: header }, pj, signal, rid)
+      const data = await aiDataOverview({ path: ref.path, sheet: ref.sheet, headerRow: header, region: ref.region }, pj, signal, rid)
       if (ep !== epoch || overviewSeq.get(key) !== mine) return null
       set((s) => ({ overviews: { ...s.overviews, [key]: { status: 'ready', data } } }))
       return data
@@ -1187,7 +1190,7 @@ export const useDataFigureStore = create<DataFigureStore>((set, get) => {
       return
     }
     if (ov.status === 'unreadable') {
-      set({ phase: (ov.raw_lines?.length ?? 0) > 0 ? 'pickrow' : 'unreadable' })
+      set({ phase: ov.blocks?.length ? 'pickblock' : (ov.raw_lines?.length ?? 0) > 0 ? 'pickrow' : 'unreadable' })
       return
     }
     if (ov.status === 'ok' && !hasNumericColumn(ov)) {
@@ -1623,6 +1626,16 @@ export const useDataFigureStore = create<DataFigureStore>((set, get) => {
       })
     },
 
+    takeReading: (reading) => {
+      if (reading.code === 'groups') return get().setWide('groups')
+      if (reading.code === 'first_result') return get().setRole('y', reading.answers.y)
+      if (get().drawingId) return
+      reask((a) => {
+        const { wide: _w, x: _x, y: _y, group: _g, axes: _a, ...rest } = a
+        return rest
+      })
+    },
+
     setXScale: (scale) => {
       if (get().drawingId) return
       reask((a) => {
@@ -1959,7 +1972,7 @@ export const useDataFigureStore = create<DataFigureStore>((set, get) => {
 })
 
 /**
- * 「点选误差线换类型」（`figureOriginStore`）要多开一个后端候选会话：当前草稿 1 个 + 留存最多 `KEEP_MAX` 个 + 它这个 = 7，
+ * 「点选误差线换类型」（`figureOriginStore`）与挑数据块的小图（`BlockPicker`）要多开一个后端候选会话：当前草稿 1 个 + 留存最多 `KEEP_MAX` 个 + 它这个 = 7，
  * 超过后端的 `MAX_SESSIONS`（6）就会悄悄删最老的——可能正是用户开着的草稿。所以先把留存的丢到只剩 `KEEP_MAX - 1` 个（最旧的先丢、同时放弃它的后端会话；
  * 留存本来就只是「切回来不用重读」的缓存，丢了之后切回去静默重出）。当前草稿的状态一个字不动。
  */

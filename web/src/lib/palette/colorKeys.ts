@@ -8,6 +8,9 @@
  * - 槽一旦分配就不动：新键取最小的空槽，删键 / 重排图例 / 换图顺序都不换色。
  *
  * 全是纯函数：输入当前表与各面板的 manifest，输出下一张表与给界面看的分组。
+ *
+ * 严格同源对：引擎侧 `engine/paletteplan.py`（宿主工具 `tavotto_palette` 用）。改判定要两侧一起改并重生成
+ * `tests/golden/palette_plan_vectors.json`（`plan.ts` / `rank.ts` / `cvd.ts` 同）。
  */
 import type { Manifest, ManifestElement } from '@/lib/api'
 import { PALETTE_PROP, barColorGroups, editableLookup } from '@/lib/stylePresets'

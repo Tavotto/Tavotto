@@ -135,6 +135,14 @@ def test_a_panel_that_cannot_be_measured_degrades_to_its_frame(project):
     assert err["detail"] == {"panel": "P1", "reason": "needs_input"}
 
 
+def test_same_batch_item_anchor_records_the_real_object_id(project):
+    """引线跟随只认稳定 id：同批目标落成的 id 要记进持久锚点，只有名字的跟不了。"""
+    s = la.read_scene(project, "组图", measure)
+    out = la.propose(project, "组图", _items(), measure, base_revision=s["base_revision"])
+    by_type = {o["type"]: o for o in out["objects"]}
+    assert by_type["text"]["anchor"]["anchors"][0]["item"]["local_id"] == by_type["arrow"]["id"]
+
+
 def test_echo_says_what_the_anchor_actually_landed_on(project):
     s = la.read_scene(project, "组图", measure)
     out = la.propose(project, "组图", _items(), measure, base_revision=s["base_revision"])
@@ -895,3 +903,27 @@ def test_panel_script_treats_the_receipt_as_live_and_the_origin_as_frozen(tmp_pa
     # 注册表里没有的 runtime 素材 / 没有注册表
     assert la.panel_script(_script_panel("x.py", "X"), reg) == (None, "no_script")
     assert la.panel_script(_script_panel(), None) == (None, "no_script")
+
+
+def test_anchor_on_the_batch_name_of_a_repeat_of_one_records_the_object_id(project):
+    """只生成一个的批量重复不成组：锚在条目名上的记那个唯一对象的 id，否则挪它时引线不跟。"""
+    s = la.read_scene(project, "组图", measure)
+    dot = {
+        "kind": "shape",
+        "name": "dot",
+        "shape": "ellipse",
+        "size_mm": [3, 3],
+        "at": {"anchor": {"panel": {"id": "P1", "point": "nw"}}, "offset_mm": [30, 5]},
+        "repeat": {"cols": 1, "rows": 1},
+    }
+    note = {
+        "kind": "text",
+        "name": "label",
+        "text": "dot",
+        "sizePt": 8,
+        "at": {"anchor": {"item": {"name": "dot", "point": "e"}}, "offset_mm": [1, 0]},
+        "attach": "w",
+    }
+    out = la.propose(project, "组图", [dot, note], measure, base_revision=s["base_revision"])
+    by_type = {o["type"]: o for o in out["objects"]}
+    assert by_type["text"]["anchor"]["anchors"][0]["item"]["local_id"] == by_type["shape"]["id"]

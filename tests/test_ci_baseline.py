@@ -149,10 +149,9 @@ def test_the_real_ci_yml_yields_the_two_gates_and_their_closed_sets(live_workflo
     # CI03a 起 matrix 是轴（python × shard），解析器回的是 {轴: 值}，不再是 include 列表
     assert live_workflow["backend-fast"]["matrix"] == {
         "python": ["3.10", "3.13", "3.14"],
-        "shard": ["1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "12"],
+        "shard": [str(k) for k in range(1, 16)],
     }
-    # backend-fast 2026-11-24 起 12 片（10-24 起 6 片）、backend-platforms 2026-10-24 起 8 片；两个 job
-    # 片数不必相同，理由见 docs/rules/ci/pytest-shards.md。
+    # 每档独立定片数，实测见 docs/rules/ci/pytest-shards.md。
     # backend-platforms 2026-11-24 起片数按系统分：Windows 16、macOS 8（2026-12-18 起轴 + exclude，解析器回展开后的格）。
     assert live_workflow["backend-platforms"]["matrix"] == [
         {"os": "macos-latest", "shard": str(k)} for k in range(1, 9)

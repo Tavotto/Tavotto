@@ -9,7 +9,7 @@ import type {
 } from "@/lib/api";
 import { cn } from "@/lib/utils";
 import { listJoin } from "@/i18n/format";
-import { ICON_SIZE } from "@/components/ui/Icon";
+import { ICON_SIZE, IconSlot } from "@/components/ui/Icon";
 import {
   Check as CheckIcon,
   ChevronRight,
@@ -149,10 +149,9 @@ export function AnswerRelations({
         const w = wording(r);
         const body = (
           <>
-            <TriangleAlert
-              size={ICON_SIZE.sm}
-              className="mt-[2px] shrink-0 text-warn"
-            />
+            <IconSlot className="type-body">
+              <TriangleAlert size={ICON_SIZE.sm} className="text-warn" />
+            </IconSlot>
             <span className="flex min-w-0 flex-1 flex-col gap-1 pr-1">
               <span className="type-body text-ink">{w.title}</span>
               <span className="flex flex-wrap items-center gap-x-2">

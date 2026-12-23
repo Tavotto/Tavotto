@@ -6,7 +6,7 @@
 
 ## 口径（2026-11-30 晚调整：易编辑为主线）
 
-- **标准答案以原生元素为主**：形状 / 箭头 / 文字，按语义命名、进同一个示意图框、**全部锚点定位**（根零件锚在框左上角，其余锚在已有零件上，没有绝对毫米坐标），颜色按角色取缺省调色板 C（白底，不用暖色）。内置图元只在 5 道 `AG-` 题里作可选项。
+- **标准答案以原生元素为主**：形状 / 箭头 / 文字，按语义命名、进同一个示意图框、**全部锚点定位**（根零件锚在框左上角，其余锚在已有零件上，没有绝对毫米坐标），颜色按角色取缺省调色板 C（白底，不用暖色）。
 - 参考图 30 张：**20 张自绘（`native`，用我们的原生零件）+ 10 张外来风格（`foreign`，手写 SVG，不用我们的任何零件）**，三档各 10 张，外来风格在每档都有。B 类（复刻）因此不会退化成「复原自己的输出」：外来风格的图和我们的零件对不上，图像指标是真的低（见下）。
 - 许可：项目自绘的参考图 provenance 写 `license: repo-license`（随仓库许可，不另作承诺）；第三方素材只收 `CC0-1.0` / `PD`（本期没有第三方素材）。
 
@@ -17,31 +17,31 @@
 | `hx_refs.py` | 30 张参考图的定义：标准答案条目批（原生元素）+ 描述；外来风格另有 `expect`（图里实际有的组成清单） |
 | `hx_native.py` | 原生零件写法：`membrane` / `receptor` / `channel` / `pump` / `nucleus` / `mito` / `stack` / `beads` 等，都是形状 + 线 + 文字，锚点定位、语义命名 |
 | `hx_palette.py` | 调色板 C 的角色色（膜 / 膜蛋白 / 可溶分子 / 核酸 / 细胞器 / 强调 + 中性槽） |
-| `hx_refs_glyph.py` | 少数题用的内置图元版标准答案（`items_glyph`，需要高级版组件） |
 | `hx_foreign_svgs.py` → `foreign/*.svg` | 10 份外来风格 SVG（扁平图标、手绘线稿、渐变块面、深色线条各数份） |
 | `hx_build_refs.py` | 原生条目批 → 引擎铺对象 → `hx_render` 画 PNG；外来 SVG → `rsvg-convert` 转 PNG；都写 `refs/<id>.provenance.json` |
 | `refs/` | 参考图 PNG 与出处（来源 / 作者 / 许可 / 取得日期 / sha256 / `style` / 生成器与输入） |
-| `hx_build_corpus.py` → `corpus.json` | 75 题：A 按描述画 30 + AG 内置图元可选 5 · B 按参考图复刻 30 · C 改参数 10 |
-| `hx_predicates.py` | C 类的成败判据（对条目批判；另有三条每题隐含：没点名的条目原样、没被删、没多出来） |
+| `hx_build_corpus.py` → `corpus.json` | 75 题：A 按描述画 30 · B 按参考图复刻 30 · C 改参数 15（其中 5 道自带起点：核壳颗粒 3、金刚石晶胞 2，不挂参考图） |
+| `hx_predicates.py` | C 类的判据谓词（条目批口径；另有三条每题隐含：没点名的条目原样、没被删、没多出来） |
 | `hx_score.py` | 评分指标（见下） |
+| `hx_edit.py` | C 类：起点落进排版、从**最终排版对象**判成败（容许引线跟随）、失败归因 |
 | `hx_render.py` | 评测用渲染器（matplotlib Agg）：画布对象 → PNG / 灰度。**不是产品渲染**（`tavotto_layout_render` 是第 2 期的事） |
-| `hx_run.py` | `list` / `run Aref` / `run Mut` / `judge <jsonl>` / `report` |
+| `hx_run.py` | `list` / `run Aref` / `run Mut` / `run Loop` / `run Replicate` / `run Edit` / `judge <jsonl>` / `report` |
 | `hx_agent.py` | **真模型试跑**（`opencode run` + Tavotto MCP）：`run` / `rescore` / `audit-reads` / `sheet` / `probe-image` / `list-tools`（见文末「2026-12-03 第一次真模型试跑」） |
 | `results/2026-11-30-local/` | 本次的 `Aref.jsonl`、`Mut.jsonl` |
 
 ## 题怎么出
 
-- **A 按描述画**：一句中文描述 → 画布上的示意图。`AG-` 是同一道题加一句「可以用高级版的内置图元」。
+- **A 按描述画**：一句中文描述 → 画布上的示意图。（2026-12-22 撤掉图元时一并去掉 5 道 `AG-` 题；历史结果里的 75 题含它们。）
 - **B 按参考图复刻**：只给参考图 + 一句话（题面不含描述、不泄漏答案）。外来风格 10 张都有 B 题。
-- **C 改参数**：起点 = 某张参考图的标准答案批，一句修改要求（膜缩短一半、受体头放大一倍、离子换强调色、配体放大两倍、形状换矩形、多加一个离子、整体粗线条、珠串缩短、膜加厚、改标签文字）。**产出 = 修改后的完整条目批**（第 2 期有了改参数的工具再换成补丁）。
-- 入库的只有条目批、SVG 与 PNG。原生答案**不需要高级版组件**；`AG-` 题与评测里量「图元参数」时才用本地真组件（`EVAL_PRO_SRC`，进程内置真授权，不安装不发布）。
+- **C 改参数**：起点 = 某张参考图的标准答案批，一句修改要求（膜缩短一半、受体头放大一倍、离子换强调色、配体放大两倍、形状换矩形、多加一个离子、整体粗线条、珠串缩短（从哪一端去掉都行）、膜加厚、改标签文字；核壳颗粒改壳厚 / 整体平移 / 改内核颜色并保留手改过的外壳色；金刚石晶胞改晶格常数 / 改原子半径）。**真模型改的是排版里的对象**（见下「C 类：改参数」）；`Aref` / `judge` 仍吃条目批（`reference`）。
+- 入库的只有条目批、SVG 与 PNG。标准答案只用原生条目，不需要高级版组件。
 
 ## 评分（各项并列，不合总分——权重等拿到基线）
 
 1. **核对门**（二值，硬门）：`vectoredit.propose_memory` 返回 ok（引擎已含可编辑性五条、路径质量、命名分组、文字压对象等）。不过 = 0 分。
 2. **硬失败审计**（引擎核对没覆盖的几条）：箭头穿过标签、无关的带箭头连接线交叉、文字出页、位图。有任何一条 = 这题不算成功。
 3. **易编辑**（权重最大）：重名数、无名数、进命名分组的占比、原生元素占比、文字是否一框一标签、**锚点占比**（`sibling` 锚在零件上 / `frame_rooted` 只锚框 / `absolute` 写死毫米；箭头两端都锚在零件上的占比）、样式变量引用（第 3 期才有 → `not_applicable`）。
-4. **参数 / 位置扰动**：对每个形状的尺寸、每个有偏移的位置做 ×0.8 / ×1.2，重铺并过核对（图元题另有参数 ±20%），统计仍通过的比例。
+4. **参数 / 位置扰动**：对每个形状的尺寸、每个有偏移的位置做 ×0.8 / ×1.2，重铺并过核对，统计仍通过的比例。
 5. **组成清单 F1**：确定性代理（形状种类 / 文字内容 / 箭头各成「词」的多重集合；外来风格按 `expect` 清单，候选词认哪个都行）；模型逐项判有 / 缺 / 多的钩子是 `hx_score.COMPOSITION_JUDGE`，现在为空。
 6. **轮廓 IoU / SSIM**：按内容外接框裁开、等比缩进同一画框，轮廓膨胀 2 px。原生题比同一次运行里重画的参考；外来风格比参考图 PNG 本身。SSIM 在大片留白的图上很钝，主要看 IoU。
 7. **图元驱动占比**：**中性记录**，不是加分项。**「人认得出」**：需要模型盲评与抽样人评，返回 `not_applicable`。
@@ -51,12 +51,12 @@
 ```sh
 export PYTHON=/path/to/python                  # 要有 matplotlib、numpy、Pillow
 export TAVOTTO_FONTS_DIR=<批准字体目录>        # 文字量宽要；源码树里先 python scripts/fetch_fonts.py
-export EVAL_PRO_SRC=/path/to/tavotto-pro        # 只有 AG- 题与图元参数扰动要
 export EVAL_RESULTS=$PWD/scripts/eval/harness/results/<日期-标签>
 python scripts/eval/harness/hx_run.py list
 python scripts/eval/harness/hx_run.py run Aref          # 约 15 分钟（含 1500 次扰动重铺）；--no-perturb 约 1 分钟
 python scripts/eval/harness/hx_run.py run Mut
 python scripts/eval/harness/hx_run.py run Loop         # 闭环的工具层接线自检（不叫模型）：plan → apply → render + 额度，另有「额度用完」演练
+python scripts/eval/harness/hx_run.py run Edit         # C 类的工具层接线自检（不叫模型）：标准答案判成功、反例判失败且主类对得上
 python scripts/eval/harness/hx_run.py judge <模型产出.jsonl>   # 每行 {"task": 题号, "items": [...]}
 python scripts/eval/harness/hx_foreign_svgs.py && python scripts/eval/harness/hx_build_refs.py [--sheet 合图.png]   # 重画参考图（要 rsvg-convert）
 python scripts/eval/harness/hx_build_corpus.py [--check]
@@ -115,7 +115,7 @@ python scripts/eval/harness/hx_agent.py probe-image # 看图探测
 
 **原始日志入库**：`results/**/agent.log`（opencode 的事件流，含每步工具调用与结果）在 `.gitignore` 里单独放行，别处的 `*.log` 仍不入库；这样换一台机器也能 `rescore` / `audit-reads`。入库前扫过：没有密钥、令牌、本机 home 路径（日志里的 `AKIA…` 之类是渲染图的 base64 数据，不是凭据）；以后新增结果前同样扫一遍（`grep -E "/Users/|api[_-]?key|token"`）。
 
-**C 题这一版不支持**：`run` 遇到 C 题直接拒绝（退出码 2）。C 要「起点用对应参考图的原条目批」和「评分看被原地改动的已有对象」两条路径，`hx_predicates` 又只吃条目批，这两件都还没做；先明确不支持，不在口径不对时硬跑出数。
+（这一版当时不支持 C 题；现在支持，见下「C 类：改参数」。）
 
 每题一个临时项目 + `opencode run --standalone` + Tavotto MCP；agent 的 shell / 编辑 / 联网权限全关，只能走 MCP 工具（opencode 的 `read` 权限没关，和 `scripts/eval/vector_edit` 的 B 组一致，轨迹里记了每题读 `排版.json` 的次数）。独立进程组、不给 stdin、超时只结束自己起的进程；**额度 / 限流只认 opencode 的错误事件与 `Error:` 行**（第一版整份日志搜 `429` 误中了 token 计数，已改，`detect_limit`）。
 
@@ -139,3 +139,53 @@ python scripts/eval/harness/hx_agent.py probe-image # 看图探测
 3. **A-m02 的 F1 是 0.54（r1 0.68、r2 0.78）**：模型把 GPCR 画成了一个方块、膜画成两条细带，没有画成七次跨膜。这是模型画法的差异，不是评测或工具的问题；这次也不拿一次采样的 F1 说 #2569 / 隔离让它变好或变差。
 
 **本机路径占位符**：入库前 `agent.log` 与结果行里的本机绝对路径换成 `<TREE>`（被测仓库根）/ `<SCRATCH>`（暂存目录），`rescore` / `audit-reads` 读回时还原成当前机器的路径、写回时再换成占位符（`hx_agent.scrub` / `unscrub`）。第一、二轮的旧结果没有改。
+
+## C 类：改参数（真模型可跑）
+
+```sh
+python scripts/eval/harness/hx_agent.py run --type C          # 15 题各 1 次；要维护者批过模型与额度才能跑
+python scripts/eval/harness/hx_agent.py run --only C-k01-thicker-shell,C-k02-move-particle,C-k03-recolor-core,C-d01-lattice-constant,C-d02-atom-radius
+```
+
+**起点**：题目的条目批（旧题取参考图的标准答案，新题自带 `start`）经引擎落进临时项目的排版；`setup_ops` 模拟「用户手改过」，`below` 点名的条目画在下层（金刚石的键）。起点画布与「条目名 → 对象 id」存 `runs/<run_id>/start.json`，`rescore` 用它。模型用 `tavotto_layout_edit_*` 改它。
+
+**判成败只看最终排版对象**（`hx_edit.judge`），不看用了哪些工具：题目的 `predicates`（把对象读成条目样子后用同一套谓词）＋ `final`（圆心 / 相对位置 / 位移这类只有对象上量得出的）＋ 每题隐含：
+
+- 没点名的对象：样式、文字、尺寸不变，没被删，没多出来；样式谓词只豁免自己授权的字段（`stroke_min` 另容许示意图框跟着加粗）。删了按同名重画的按名认，记进 `rebuilt`。
+- **容许也要求的挪动**：锚在别的对象上的箭头 / 标签 / 零件，按引线跟随规则随目标挪（目标位置以最终排版为准；模型自己 `move` 到同一处也算对）。该挪没挪（或挪错）= 联动没跟上；不该挪却挪了 = 误改别的。没有锚点的对象位置不许变。点名的对象（含 `may_touch`）整条豁免，位置对不对由 `final` 量。
+- 新出现的硬失败（箭头穿标签、文字出页等；起点本来就有的不算）。
+
+**失败归因**：每条失败记录有 `success: false` 与 `failure: {category, all}`，计入分母；`report` 按类计数。
+
+| `category` | 含义 |
+| --- | --- |
+| `param` | 参数没改对（含什么都没做） |
+| `linkage` | 联动没跟上 |
+| `collateral` | 误改别的 |
+| `structure` | 画错结构（硬失败审计；A / B 什么都没画出来） |
+| `gate` | 核对门没过（引擎拒收，一个字没写进去） |
+| `tool` | 工具或额度错误（agent 错误事件、超时且没改对、usage limit、画图额度用完、基础设施错） |
+
+主类按 `tool > gate > structure > param > linkage > collateral` 取一个，`all` 保留全部。回包文字认原因（`hx_agent.text_codes`）。「要不要做多部件配方」看的是 `linkage`（以及 `param` 里多部件的那几题）占比。
+
+**接线自检**（`run Edit`，`results/2026-12-23-edit-wiring/`）：15 题的标准答案补丁经真工具层 `scene → edit_plan → edit_apply → render` 全部判成功，反例（当时 30 个）全部判失败且主类对得上。记 `simulated: true`：证明题、判据与归因有牙齿，**不是模型成绩**。
+
+## 2026-12-23 改参数第一次真模型（`results/2026-12-23-deepseek-flash-edit/`）
+
+模型 `opencode-go/deepseek-v4.1-flash`，15 题各 3 次，被测提交 `bd01c6f6a`；输入约 247 万、输出约 16.8 万 token。
+
+| 口径 | 成功 | 文件 |
+| --- | --- | --- |
+| 跑的时候的判据 | 37/45 | `Agent.original.jsonl` |
+| 改判据与跟随规则后，同一批成品重新评分（没有再叫模型） | 43/45 | `Agent.jsonl` |
+
+**重新评分改了什么**（维护者 2026-12-23 定）：
+
+- `C-n03` 珠串缩短（0/3 → 3/3）：题面没说从哪一端去掉，模型从两端各去 2 颗。现在只要求剩下的是原来连着的 6 颗、没被动过；题面补了「从哪一端去掉都可以」。**这三次用的是旧题面。**
+- `C-n10` 膜加厚（0/3 → 3/3）：旧跟随规则要求膜上的蛋白跟着膜的上沿走，会偏离膜中心，模型特意把它们改回了正中。跟随规则已改成跟中心（ADR 0208 2026-12-23 修订），判据按跟随规则算，随之改对。**这三次是在旧规则下跑的**，新规则下模型的表现没有测过。
+
+**剩下的 2 次失败**：`C-m01`、`C-s01-bigger-head` 各 1 次，模型自己给标签算了位移，和自动跟随的位置差约 1 mm / 0.5 mm。核壳颗粒与金刚石晶胞 5 题 15 次全过。
+
+**结论**：没有一次是「多个部件算不过来」，不做多部件配方。单一模型、每题 3 次，只能看趋势。
+
+`audit-reads` 曾标出 5 次「读过项目目录之外」，逐条对过完整日志：都只读了自己的项目，是日志里的路径写法让它误判，所以这里没有保留标记。原始日志约 11 MB，没有入库，因此这份结果不能在别的机器上 `rescore`。

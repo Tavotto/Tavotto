@@ -43,9 +43,9 @@ import type { PanelObject, SourceFace, TextObject } from '@/types/document'
 // 「一轮」有多长**只有一个数**（原生取色对话框不保证发 blur，只能靠
 // 「安静了这么久」判定一轮结束）。抄第二份的话，同一个动作在属性页与
 // 画布标注上的撤销粒度会不一样，而两处都「看起来对」。
-import { GESTURE_QUIET_MS } from './elementWrite'
+import { GESTURE_QUIET_MS, idleSessionOpen } from './elementWrite'
 import { useTextStyleAdapter } from './textStyleAdapter'
-import type { OverrideState } from './textStyleModel'
+import { fieldMixed, type OverrideState } from './textStyleModel'
 
 /**
  * 排版控件的**唯一数据接口**（ADR 0032）。
@@ -86,6 +86,8 @@ export interface TypographyAdapter {
   unsupportedReason: (prop: TypographyProp) => UnsupportedReason | null
   /** 选项当前不可用（装不上的字体）——仍然显示名字 + warning，不悄悄换掉 */
   unavailableOptions: (prop: TypographyProp) => readonly string[]
+  /** 图上真正画这些文字的字体；各元素不一致或引擎没说时缺席 */
+  drawnFace?: string
 }
 
 /** 「没有不可用选项」的稳定空数组——每次新建会让 memo 白白失效 */
@@ -190,6 +192,8 @@ export function useFigureTypography(
     const values = fontValues(part)
     if (!values.length || !mergedFamily) return { kind: 'unsupported', reason: 'not_in_manifest' }
     if (values.some((v) => v !== values[0])) return { kind: 'mixed' }
+    // 一条轴的刻度文字各用各的字体：第一个的字体不冒充整组
+    if (part === 'primary' && elements.some((e) => fieldMixed(panel, e, 'fontfamily'))) return { kind: 'mixed' }
     return { kind: 'uniform', value: values[0] }
   }
   const latinOnly = new Set(displayManifest?.font_latin_only_families ?? [])
@@ -276,6 +280,7 @@ export function useFigureTypography(
       if (m) inner.reset(m)
     },
     resetFonts: () => inner.reset('fontfamily'),
+    drawnFace: elements.every((e) => e.face === elements[0]?.face) ? elements[0]?.face : undefined,
     pathOf: (prop) => propertyPathOf('figureText', prop),
     unsupportedReason: (prop) => {
       const m = mp(prop)
@@ -341,6 +346,8 @@ function useObjectGesture() {
   const touch = useCallback(() => {
     if (!open.current) return
     window.clearTimeout(timer.current)
+    // 数字框停笔自动生效的一轮编辑由输入框自己收尾（与 `useFieldGesture.touch` 同一条豁免），否则撤销被拆成几步
+    if (idleSessionOpen()) return
     timer.current = window.setTimeout(end, GESTURE_QUIET_MS)
   }, [end])
 

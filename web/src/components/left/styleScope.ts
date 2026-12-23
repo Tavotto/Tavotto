@@ -7,7 +7,7 @@ import { create } from 'zustand'
  * 当时有没有选中的图定一个起点（`StylePanel` 里取，不写进这里），之后以用户的选择为准。
  * 不落盘：换项目 / 重启回到「从没选过」。
  */
-export type StyleScope = 'canvas' | 'figure'
+export type StyleScope = 'canvas' | 'figure' | 'brush'
 
 interface StyleScopeState {
   scope: StyleScope | null

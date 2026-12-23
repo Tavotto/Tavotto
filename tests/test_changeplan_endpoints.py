@@ -1699,6 +1699,117 @@ def test_one_option_without_valid_changes_means_no_thumbnails_at_all(env, monkey
     assert model.calls == calls + 1
 
 
+def test_thumbnails_are_dropped_when_a_render_outlasts_the_budget(env, monkeypatch):
+    _previews_on(monkeypatch)
+    monkeypatch.setattr(cp, "OPTION_THUMB_BUDGET_S", 0.05)
+    _m, client, _figs, worker, model, _retired = env
+    release = threading.Event()
+    held: list = []
+
+    def block(patches):
+        if any(p["prop"] == "linewidth" for p in patches):
+            held.append(release.wait(30))
+
+    worker.on_snapshot = block
+    model.result = _options_answer(
+        [ch("ax0.line0", "linewidth", 2)], [ch("ax0.line0", "linewidth", 3)]
+    )
+    try:
+        plan = run_assistant(client, instruction="线宽多少合适？", answer_blocks=True)["plan"]
+        # 回答出来时那次渲染还卡着：没有等它
+        assert held == []
+        assert all("preview" not in it for it in plan["answer"]["main"]["items"])
+    finally:
+        release.set()
+
+
+def test_the_thumbnail_shows_what_clicking_the_option_applies(env, monkeypatch):
+    """缩略图与点击走同一套：`adjust_proposal` 并进来的改动，缩略图里也画上。"""
+    _previews_on(monkeypatch)
+    _m, client, _figs, worker, model, _retired = env
+    real = cp.adjust_proposal
+    seen: list = []
+
+    def adjust(proposal, manifest):
+        out = real(proposal, manifest)
+        out = json.loads(json.dumps(out))
+        for g in out["groups"]:
+            g["changes"].append({"gid": "ax0.title", "prop": "fontsize", "value": 11})
+        seen.append(out)
+        return out
+
+    monkeypatch.setattr(cp, "adjust_proposal", adjust)
+    model.result = _options_answer(
+        [ch("ax0.line0", "linewidth", 2)], [ch("ax0.line0", "linewidth", 3)]
+    )
+    run_assistant(client, instruction="线宽多少合适？", answer_blocks=True)
+    snaps = [p for k, p in worker.calls if k == "snap"]
+    assert len(seen) >= 2
+    assert all(any(p["value"] == 11 for p in s) for s in snaps[-2:])
+
+
+def test_the_thumbnail_marks_come_from_the_picture_that_was_drawn(env, monkeypatch):
+    """圈选框按画出那张图的 manifest 与实际画上的改动算（含并进来的联动改动、腾边距之后的位置），不按改前的图和原始改动。"""
+    _previews_on(monkeypatch)
+    _m, client, _figs, worker, model, _retired = env
+    real_manifest, real_adjust = worker._manifest, cp.adjust_proposal
+
+    def moving(patches):
+        out = real_manifest(patches)
+        out["size_mm"] = [90, 60]
+        width = next((p["value"] for p in patches if p["prop"] == "linewidth"), 0)
+        room = any(p["prop"] == "position" for p in patches)
+        for e in out["elements"]:
+            if e["gid"] == "ax0.line0":
+                e["bbox"] = [0.2 if room else 0.1, 0.1, width / 10, 0.1]
+            elif e["gid"] == "ax0.title":
+                e["bbox"] = [0.3, 0.3, 0.1, 0.1]
+        return out
+
+    def linked(proposal, manifest):
+        out = json.loads(json.dumps(real_adjust(proposal, manifest)))
+        for g in out["groups"]:
+            g["changes"].append({"gid": "ax0.title", "prop": "fontsize", "value": 11})
+        return out
+
+    def make_room(before, after, candidate, base, render):
+        moved = [*candidate, {"gid": "ax0", "prop": "position", "value": [0, 0, 1, 1]}]
+        return cp.Room(moved, render(moved), {}, [])
+
+    monkeypatch.setattr(worker, "_manifest", moving)
+    monkeypatch.setattr(cp, "adjust_proposal", linked)
+    monkeypatch.setattr(cp, "make_room", make_room)
+    model.result = _options_answer(
+        [ch("ax0.line0", "linewidth", 2)], [ch("ax0.line0", "linewidth", 3)]
+    )
+    plan = run_assistant(client, instruction="线宽多少合适？", answer_blocks=True)["plan"]
+    items = plan["answer"]["main"]["items"]
+    assert [it.get("aspect") for it in items] == [1.5, 1.5]
+    # 并上联动的标题框（右下到 0.4），左边是腾过边距的 0.2，宽随各自的线宽
+    assert [it.get("box") for it in items] == [[0.2, 0.1, 0.2, 0.3], [0.2, 0.1, 0.3, 0.3]]
+
+
+def test_no_thumbnails_when_an_option_needs_the_script_on_click(env, monkeypatch):
+    _previews_on(monkeypatch)
+    _m, client, _figs, _worker, model, _retired = env
+
+    def to_script(proposal, manifest):
+        if not proposal["groups"]:
+            return proposal
+        return {
+            **proposal,
+            "groups": [],
+            "unhandled": [{"comment_id": "a1", "reason": "needs_script"}],
+        }
+
+    monkeypatch.setattr(cp, "route_partial_series", to_script)
+    model.result = _options_answer(
+        [ch("ax0.line0", "linewidth", 2)], [ch("ax0.line0", "linewidth", 3)]
+    )
+    plan = run_assistant(client, instruction="线宽多少合适？", answer_blocks=True)["plan"]
+    assert all("preview" not in it for it in plan["answer"]["main"]["items"])
+
+
 def test_previews_off_keeps_options_without_changes(env, monkeypatch):
     from tavotto.engine import answerblocks
 
@@ -1755,6 +1866,28 @@ def test_two_tuned_values_never_share_one_target(env, monkeypatch):
     model.result = _tune(_width(), _width(label="粗细"))
     plan = run_assistant(client, instruction="线宽多少合适？", answer_blocks=True)["plan"]
     assert ["targets" in it for it in plan["answer"]["main"]["items"]] == [True, False]
+
+
+@pytest.mark.parametrize(("per_item", "kept"), [(15, True), (16, False)])
+def test_tune_targets_over_the_combined_change_limit_drop_for_the_whole_card(per_item, kept):
+    """单项都过、合起来超过一组的条数上限：点「确定」只会改一部分，整张卡不给目标。"""
+    from tavotto.engine import changeplan
+
+    field = {"prop": "linewidth", "type": "number", "value": 1.0, "min": 0.0, "max": 20.0}
+    gids = [f"ax0.line{i}" for i in range(4 * per_item)]
+    manifest = {"elements": [{"gid": g, "role": "line", "editable": [dict(field)]} for g in gids]}
+    items = [
+        {
+            "label": str(n),
+            "to": 2,
+            "targets": [{"gid": g, "prop": "linewidth"} for g in gids[n::4]],
+        }
+        for n in range(4)
+    ]
+    answer = {"main": {"kind": "tune", "items": items}}
+    changeplan.option_changes(answer, manifest)
+    assert all(("targets" in it) == kept and ("max" in it) == kept for it in items)
+    assert (changeplan.tune_preset({"answer": answer}, [3, 3, 3, 3]) is not None) == kept
 
 
 @pytest.mark.parametrize(

@@ -86,6 +86,7 @@ R_COLOR_SCALE = {
     "extend": "both",
     "outline_visible": True,
     "outline_width": 1.75,
+    "outline_color": "#B33F65",
 }
 R_COLOR_SCALE_GID = "legend.left.1.colourbar"
 BAR_PAINT = {"facecolor": "#E25832", "edgecolor": "#663399", "linewidth": 2.2, "alpha": 0.75}

@@ -1,4 +1,5 @@
 import { useEffect } from 'react'
+import type { AiDataFileEntry } from '@/lib/api'
 import { useDataFigureStore } from '@/store/dataFigureStore'
 import { useTafFlagStore } from '@/store/tafFlagStore'
 
@@ -22,4 +23,18 @@ export function useHasDataFiles(): boolean {
     if (taf && status === 'idle') void useDataFigureStore.getState().loadFiles()
   }, [taf, status])
   return taf && has
+}
+
+/** 这一份有没有可能点开出图：文本表读不了、工作簿每张表都读不了的不算；没读到结论的（超出读取预算 / 旧后端）算 */
+const mayOpen = (e: AiDataFileEntry): boolean =>
+  e.sheets?.length ? e.sheets.some((s) => s.status !== 'unreadable' || !!s.blocks) : e.table?.status !== 'unreadable'
+
+/**
+ * 「先停在数据页签、画布改说数据」的判据：有数据文件，且至少一份可能点开出图。清单按后缀收文件，只有依赖清单
+ * `requirements.txt` 或一份不成表的 `.txt` 的项目也「有数据文件」，切过去却没有一行可选。
+ */
+export function useHasOpenableData(): boolean {
+  const has = useHasDataFiles()
+  const openable = useDataFigureStore((s) => ('entries' in s.files && s.files.entries?.some(mayOpen)) || false)
+  return has && openable
 }

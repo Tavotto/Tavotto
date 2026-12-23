@@ -22,6 +22,10 @@ Consolidation Session 1 定稿），值在 `src/index.css` 的 `@theme`，门禁
 （`data-work-panel`：画布标签 + 画布 + 属性栏）里；画布灰铺到面板边缘。左轨写短名（`rail.short.*`）。带字的按钮与分段控件是胶囊，
 次按钮灰底无边；链接是灰字；品牌蓝 #5A92E5 压深两档当 accent / sel。下面是此前的速记，与第二十五节冲突处以第二十五节为准。
 
+**2026-12-23 按钮材质：哑光纸面（宪法第五节「按钮材质」，取代 12-22 的拟物键帽）**：全产品一副，没有渐变；primary 哑光墨色 / secondary 纸面 + 1px 细边 + 下沿一线纸厚 / danger-tinted 浅红 + 1px 红边
+（`.btn-primary` / `.btn-key` / `.btn-danger-key`），ghost / danger 按下出凹槽（`.btn-quiet`），分段是 `.seg-track` / `.seg-thumb`，可编辑框是 `.field-well`（微凹）。明暗过渡一律用内影、不用渐变；力度「不打扰但精致」，不要加重。都在 `index.css` 的 components 层（工具类盖得过），
+投影走 `--tw-shadow` / `--tw-inset-shadow` 槽位、三态层数逐层对应；材质 token `--btn-*` 浅深两套 + `[data-on-paper]` 写回浅色。改材质值跑 `tokenContrast.test`（三态字对 ≥4.5:1）。
+
 **2026-10-07 token 分层与暗色主题（宪法第二十八节）**——与下文冲突处以它为准：颜色只经语义 token——界面代码（components / canvas /
 playground / mcp / embedded / onboarding、App / main）不写 hex / `rgb()` / `hsl()`、不写 `bg-white` 这类颜色类、`color-mix()` 不调 ink（`foundation.test`
 三条门禁；文档数据 / 遮罩 / 第三方品牌色按文件带个数豁免）；墨底上的字 `text-surface`；遮罩从 shadow 派生（`bg-shadow/N`、`--color-scrim`）；
@@ -61,13 +65,20 @@ border-strong、上方玻璃上下文带（目标 · 作用范围 chip）、工�
 选择器认 `data-ai-*`（`data-ai-input` / `-composer[data-layout]` / `-context` / `-target` / `-pill` / `-user` / `-process-toggle` / `-step` /
 `-diff` / `-revert` / `-code` / `-history` …）。
 
+**助手与历史的操作（2026-12-22 用户批准）**：回车发送、Shift+回车换行，输入法组字中的回车不发送；输入框有未发送内容时点画布元素不跳「属性」。历史行删除在原行确认：只把右侧图标换成「取消　删除」（`data-ai-history-confirm`），
+状态与时间不动、行高不变，焦点落「取消」；不许换掉整行、不许放比行高大的按钮。看护：`assistantDraft.test.tsx`、`historyDeleteConfirm.test.tsx`、`uiStore.test.ts`。
+
+**改完只留三样（2026-12-22 用户）**：改成功（含已回滚）的一轮 = 一句结论 + 改动卡 + 一行状态（`data-ai-finished`）。结论取最后一条回答的第一段（`splitConclusion`：标题略过、冒号引子连下一段、
+有代码围栏不拆），其余文字、中间的话、思考与动作、执行记录都收进那一行，点开可看；执行器名在悬停里。只回答没改 / 失败 / 运行中不折。模型一侧同时由 `ai_prompt_pack.V2` 与内置 `SYSTEM_PROMPT` 要求收尾一句话——
+界面这层不指望模型听话。看护：`assistantTranscript.test.tsx`「改完只留三样」。
+
 **长路径 / 长文件名只有一种省略：中间省略（2026-12-10）**——放得下完整显示，放不下保开头与结尾、中间「…」（像手机号遮中间），不许尾部截断（`truncate`）或 `dir="rtl"` 左截断来显示路径与文件名。唯一出处 `ui/MiddleEllipsis`（`kind="path"` 按分隔符断开、最后一段完整；`kind="name"` 尾部带扩展名）+ 算法 `lib/middleEllipsis`；句中嵌路径用 `PathSentence`；全文放 title。看护：`lib/middleEllipsis.test.ts`、`ui/middleEllipsis.test.tsx`。
 
 白色 surface；层级靠留白 / 字号 / 轻微背景差，
 边框只给区域边界、选择状态与浮层；可编辑框是 `field` 底、静态无边（聚焦 accent 边）。**持久表面里只有
 「真的是一张卡」的东西有投影（`--shadow-card`：素材卡 / 诊断卡；助手的会话卡与任务行 2026-10-07 起撤了卡），浮层用 `--shadow-pop` /
 `--shadow-dialog`；改图助手输入框是浮在对话流上的玻璃（`--color-glass` + `backdrop-blur-lg` + `--shadow-composer`）**
-（宪法第二十二节，2026-09-15）；画布上的浮条用画布浮层玻璃 `glass-chrome`（2026-12-14，宪法第二十二节：玻璃上的字最浅 ink-2、错误 toast 实底、淡入淡出只做在玻璃元素自己身上）。
+（宪法第二十二节，2026-09-15）；画布上的浮条用画布浮层玻璃 `glass-chrome`（2026-12-14，宪法第二十二节：玻璃上的字最浅 ink-2、错误 toast 实底、淡入淡出只做在玻璃元素自己身上）。修改方案弹窗的对比玻璃（`changePlan/GlassCompare` + `lib/glassLens`，2026-12-22）是唯一做折射的地方：中间逐像素原样、位移不折返、窗口不切字。
 radius（2026-10-07 起，见上）：`xs` 4、`sm` 6、`md` 8（行 / 输入框 / 说明条）、`lg` 12（卡片 / 浮层外壳）、`panel` 16（对话框 / 工作面板）、`full`（带字的按钮 / 图标钮 / 分段）；
 Tailwind 自带的 xl 以上已清空。UI 字号 11-14px（`xs/sm/base/lg`）、六个 `type-*` 字体角色；
 控件高 28px、树行高 28px、图标点击区 ≥28px。交互面三档 token：`surface-hover` <
@@ -154,7 +165,9 @@ EmptyState、TaskChecklist（多步任务的进度：灰底块 + 列全的步骤
 互斥、<1024 覆盖式抽屉。底部无常驻状态栏：拖动中的几何读数贴在选区下方（`MeasureChip`；放不下翻到上方，最后整体夹进舞台，选区占满 / 出界时也不被裁掉；底部浮动工具条显示时那一条（`viewportStore.fitBottomClear` = `TOOLBAR_FIT_CLEARANCE`，与「适应」取景同一个值）不算舞台，翻转与夹取都让开它；图内编辑态的方向键微调贴在被推的图内元素下面——位置与 Δ 都取 `InFigureMove.preview` 发布的预览（`elementPreview` / `gidDrag`，与 `ElementBoxes` 同源），落到页面走画布画这张图的同一个变换 `lib/panelTransform`（先翻转再旋转，翻转面板上贴在镜像后的元素下、Δ 报看得见的方向，#832 评审），子图贴边被钳住时芯片跟着停、Δ 报真正挪了的量，权威缺席时不报，不拿面板的框顶替，Codex #833），左下 HUD 只有工具提示，
 通知只有一条轨（`NotificationRail`，底部居中、宽 ≤ 360、**最多三条**叠着、最新的最靠近底边；`StatusBar` 的 `RAIL_MAX`）：普通状态短暂即逝
 （成功类 4 秒收，`STATUS_AUTO_DISMISS_MS`；带动作的状态默认常驻，唯一例外是声明了 `dismissMs` 的导出成功胶囊——6 秒收，`EXPORT_DONE_DISMISS_MS`，悬停 / 聚焦暂停）、错误常驻可关（胶囊 + 复制详情）、操作提示可关、「已为编辑加入本文档」带撤销；入场
-`rise-in`（180ms，opacity + 4px 位移 + scale .98→1）、退场 `rise-out`（120ms ease-in）；保存状态是顶栏文档名旁的状态芯片。**有模态对话框开着时**（`ui/Dialog` 经 `dialogLayerStore` 登记）整列通知移进 body 的 `z-toast` 层压在对话框上面（画布列里的那条会被遮罩盖暗），但**只压对话框自己动作的结果**（状态 / 引擎退出 / 环境与答案提示）；背景性的加入说明、操作提示、作者回信胶囊在模态期间不画（浮在遮罩上只会打岔，关掉后照常回来）；点它不算「点了对话框外面」（`Dialog` 的 `onInteractOutside` 认 `[data-notification-rail]`）。
+`rise-in`（180ms，opacity + 4px 位移 + scale .98→1）、退场 `rise-out`（120ms ease-in）；保存状态是顶栏文档名旁的状态芯片。**两条以上叠成一叠**（`components/toastStack`，看护 `toastStack.test.tsx`）：悬停 / 键盘焦点 / 触屏点按展开，先后由 `stackOrder` 定（自己会走的 > 引擎退出 > 错误 > 其余）；位置只用 `translate` / `scale`，`transform` 留给进退场动画。**状态分两槽，后来的不顶掉要读的**（`uiStore.besideAfter`，看护 `components/statusSlots.test.tsx`）：错误与 `setStatus` 声明了 `sticky` 的提醒（「本次未写入」「没能确认已写入磁盘」）是常驻的，后来的普通提示另起一条、不覆盖它；错误到来时，带按钮（撤销、重试）的提示挪到旁边、入口不丢；同一 `owner` 的后续结果照样换掉自己那条；错误只留最新一条；每条的 × 只关自己（`dismissStatus`）。代码要收掉自己的提示走 `clearStatusOwnedBy` / `dismissStatus('main')`，不用 `setStatus(null)`（它两槽一起清）；判「我的按钮还在不在屏上」用 `statusActionShown`。**有模态对话框开着时**（`ui/Dialog` 经 `dialogLayerStore` 登记）整列通知移进 body 的 `z-toast` 层压在对话框上面（画布列里的那条会被遮罩盖暗），但**只压对话框自己动作的结果**（状态 / 引擎退出 / 环境与答案提示）；背景性的加入说明、操作提示、作者回信胶囊在模态期间不画（浮在遮罩上只会打岔，关掉后照常回来）；点它不算「点了对话框外面」（`Dialog` 的 `onInteractOutside` 认 `[data-notification-rail]`）。
+
+**浮层菜单**（看护 `components/ui/menuBounds.test.tsx`）：下拉、右键、子菜单按 Radix 的可用高度限高、超出在自己里面滚；一律从触发器那一角展开（`--radix-*-transform-origin`，不写死方位）。入场 `pop-in` 的 2px 位移由 `data-side` 定方向（始终从触发器一侧出来，不加回弹）；手写浮层照样标 `data-side` 与对应的 `origin-*`，不另开一套关键帧。
 
 **图标**（2026-09-06 统一，2026-09-15 换成自绘图标集，ADR 0052；细则 `docs/ux/ICONOGRAPHY.md`）：
 全产品只有 `components/ui/icons` 一套（几何 `defs.ts`、工厂 `createIcon.tsx`，142 个名字与
@@ -189,7 +202,7 @@ ink-3 半速、仍在动）、发出后到第一个字之间状态行前那一�
   `children` 是次要灰字 ink-2——不用 ink-3，说明条常坐在桌面灰上，ink-3 叠 5% 墨底实测 4.2:1 过不了 AA；不是染色）；图标 14px 单色 ink-3，**只有 `tone="danger"`（需要用户处理的那一档）图标染 danger 色**；
   warn / info / ok / neutral 同样安静，靠图标形状分严重度（警告三角 / 信息圆 / 完成对勾 / 阻断圆叹号），不再是「同形换色」。
   `role` 不变（只有 danger 默认 `alert`，其余不带，调用方可显式传）。
-- **一句话 + 至多一个动作 + 可选详情**：`title`（主句）· `children`（次要灰字）· `action`（**一颗 ghost `sm` 按钮**，不再是 secondary 灰底）· `detail`
+- **一句话 + 至多一个动作 + 可选详情**：`title`（主句）· `children`（次要灰字）· `action`（一颗 `sm` 按钮，直接放、外面不包元素；`index.css` 的 `.notice-action` 把它铺成条的右侧一整段，`stacked` 是底部一整条）· `detail`
   （默认折叠，「详情 ›」展开，`Reveal` 的 grid 行过渡，里面是等宽小字灰底块 +「复制」）。错误码 / HTTP 状态 / 后端 detail / 请求 id / 长路径 /
   traceback 一律放 `detail`，**正文只放读得完的一句**；`lib/noticeText.ts` 的 `splitNoticeText`（> 80 字或多行 → 详情）与 `describeRequestFailure`
   （「HTTP 500」这类裸状态换成通用原因，原话 + 状态 + 稳定码 + 诊断引用进详情）是这条规则的唯一实现。
@@ -269,3 +282,7 @@ ink-3 半速、仍在动）、发出后到第一个字之间状态行前那一�
 - 圆角族 4·6·8·12·16、字体角色、控件高 28 / lg 32、z-index 与状态色只走 token、卡只经 `ui/Card`
 - 颜色只经语义 token（纸两套同值）
 - 同类控件第二套先删
+
+**卡片减字与层级（2026-12-22 维护者：「每一张卡片都有非常多不必要的说明文字」）**：一张卡只留标题、内容、至多一句提醒和按钮。重复标题的话删掉；次要事实收进「详情」，排成「标签 + 值」（转换对照卡 `convertDetails`）；
+控件的补充说明进悬停。图内多选时身份头写「已选 N 个元素」（混选画布标注写「N 个对象」），分组标题只写「文字」「对齐」，不再列名单；分组名用 `type-section`，不用 `plainTitle`。算不出的只读值不占一行写「未知」。
+看护：`identityHeader.test.tsx`、`textStyleBatch.test.tsx`、`groupInspector.test.tsx`、`PreparationCard.test.tsx`。

@@ -81,7 +81,8 @@ worker 结果字段（`manifest` / `warnings` / `path` / `stems`）**平铺在�
 | op | payload | 成功响应 | 谁来回 |
 |---|---|---|---|
 | `hello` | `max_sessions`, `max_queue` | `workerd_version`, `worker_protocol_version`, `pid`, `capabilities` | 主循环 |
-| `open_session` | `argv`, `env`, `cwd`, `log_path`, `handshake_timeout_ms`, `label` | `session_id`, `spec_hash`, `pid`（复用时 `reused: true`） | 会话线程 |
+| `preload`（需 `preload_once`） | 无项目的 `argv`、`env`、`log_path`、`ttl_ms` | `scheduled`，只说明是否已安排 | 主循环 |
+| `open_session` | `argv`, `env`, `cwd`, `log_path`, `handshake_timeout_ms`, `label`, 可选 `accept_preload` | `session_id`, `spec_hash`, `pid`（复用时 `reused: true`），启动进程通过握手后才报 `preloaded: true` | 会话线程 |
 | `build` | — | `stems` | 会话线程 |
 | `chart` | 固定 chart 请求（ADR 0182） | engine 及对应产物；不合并 | 会话线程 |
 | `render` | `patches` | `manifest`, `warnings` | 会话线程 |
@@ -96,6 +97,16 @@ worker 结果字段（`manifest` / `warnings` / `path` / `stems`）**平铺在�
 
 `open_session` 的响应由**会话线程**发：spawn + 握手可能要几十秒（冷启动 +
 import matplotlib），占住主循环的话别的会话连一条 ping 都发不出去。
+
+**可选的启动预加载**（[ADR 0160](0160-render-session-prewarm.md)）。同一 supervisor 最多安排一个空白进程，不占用会话键。
+只有第一次开会话且明确允许时能接手它。两侧的解释器及 worker 启动前缀、环境增量、工作目录与帧预算必须相同。
+未就绪、已退出、超期或不匹配时照常启动，空白进程收到 EOF 后有界回收。关停也会收回仍在启动的进程。
+
+空白进程以 `--wait-argv` 启动，在普通 v1 握手前只从私有 stdin 接收一行 UTF-8 JSON。
+该行带正式 `argv` 的脚本参数段和会话 `log_path`，含 LF 至多 1 MiB。完整规格仍由 Python 生成，
+会话键和正常启动一致。收到参数后切换日志，仍须通过 v1 ping，脚本仍由正式 build 触发。
+交接后若在握手时收到 EOF，允许在原握手期限内按完整规格重启一次，代次加一。
+协议不匹配、超时、取消及关闭均不得触发这次重启。旧 supervisor 不宣告此能力，客户端沿用原协议。
 
 ### 4. 会话键 = spawn 规格哈希
 
@@ -145,12 +156,17 @@ worker 原样回显。**读线程给它读到的每一行都打上自己那一�
   杀掉一次正在跑的渲染去插队并不划算。
 - **队列满立即拒绝**（`queue_full`，retryable），绝不把调用方挂在一条排不上的队上。
 
-**`queue_wait_ms` 的口径在两条控制面上不一样，如实标注**：Python 池里「排队」
-就是抢 `w.lock`，量得到；workerd 里真正的排队发生在 Rust 的合并队列中，Flask
-侧只能量到「发出请求前自己等了多久」（≈0）。workerd 若在响应里带自己的排队时长
-（顶层 `queue_wait_ms`）就**透传优先**，没带就用 Python 侧那个数——所以 workerd
-路径上的 0.0ms 只说明「Flask 没等」，**不说明没排队**。本阶段不为此改 Rust
-（`session.rs` 对 worker 的结果字段是整体透传的，worker 的 `timings` 自动到位）。
+**`queue_wait_ms` 各由真正排队的那一侧量**：Python 池里「排队」就是抢 `w.lock`；
+workerd 里排队发生在 Rust 的合并队列中，由它在**成功响应**的顶层带 `queue_wait_ms`
+（2026-12-22 起），`pool` 透传进 `timings`。口径：
+
+- 从**这条请求自己**进队起，到会话线程取出它为止，单调时钟；取出之后的 spawn、
+  写管道、执行都不算排队。
+- 顶替进来的新请求占旧请求的位置，但从自己到达时算起，不继承旧请求等过的时间。
+- 失败响应（含 `queue_superseded` / 排队中取消）不带这个字段。
+- 旧 workerd 没有这个字段，`pool` 退回「发出请求前自己等了多久」（≈0）；那时的
+  0.0ms 只说明「Flask 没等」，**不说明没排队**。
+
 基线与实测见 `docs/perf-baseline.md`。
 
 ### 7. 超时 / 取消 / 重启
@@ -214,6 +230,11 @@ worker 那五个（`bad_request` / `unknown_cmd` / `unknown_stem` / `script_erro
 
 `unknown_session` 是唯一被**透明重试**的一条：workerd 重启后 session_id 作废，
 `WorkerdWorker._call()` 重开一次会话再发一遍，对上层只表现为一次稍慢的渲染。
+
+**session_id 跨 workerd 进程不重复（2026-12-22 修订）**：形如 `s-<pid>-<启动时刻>-<序号>`，对调用方是
+不透明字符串，协议不升版。以前只有序号，每次启动都从 `s-1` 数起：workerd 重启后先重开的会话会拿到
+另一条会话还握着的旧号，上面这条透明重试于是不触发，旧句柄静默画进（同名图）或关掉别人的会话。
+同理，客户端的等待表按进程结清：旧进程的 reader 收尾只让**发给它的**请求失败，不碰新进程的。
 
 ### 9. patch 规范化在 Rust 侧的复刻
 

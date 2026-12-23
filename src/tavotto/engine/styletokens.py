@@ -164,12 +164,12 @@ def bind(field: str, path: object, eff: dict) -> tuple[Any, dict]:
 
 
 def role_refs(role: object, item_kind: str) -> dict[str, str]:
-    """`role` 简写 → {字段: token 路径}。形状 / 图元用「填充 + 线色 + 线宽」，文字只管颜色，箭头 / 连线管线色 + 线宽。
+    """`role` 简写 → {字段: token 路径}。形状用「填充 + 线色 + 线宽」，文字只管颜色，箭头 / 连线管线色 + 线宽。
     `container`（容器：示意图框外框、细胞外壳这类包住别的东西的框）：示意图框只管线色 + 线宽（填充缺省不涂，要涂另写引用）；形状三项都管。"""
     if role == "container":
         if item_kind == "frame":
             return {"color": "container.line", "strokePt": "container.stroke"}
-        if item_kind in ("shape", "glyph"):
+        if item_kind == "shape":
             return {
                 "fill": "container.fill",
                 "color": "container.line",
@@ -201,26 +201,25 @@ def role_refs(role: object, item_kind: str) -> dict[str, str]:
     raise TokenError("unknown_role", str(role))
 
 
-#: 条目里「写了就管用」的样式字段所在：图元（glyph）的样式在 `style` 里，其余条目在顶层
-_STYLE_HOME_IN_STYLE = ("glyph",)
-EXPAND_KINDS = ("glyph", "shape", "text", "arrow", "connector", "bracket", "frame")
+EXPAND_KINDS = ("shape", "curve", "text", "arrow", "connector", "bracket", "frame")
 
 
 def expand(item: dict, eff: dict, *, default_role: str | None = None) -> tuple[dict, dict]:
     """把条目里的 `role` / `style.<字段>: {ref}` 解析成字面值：回（新条目——不再含 `role` 与引用, 记录 `{字段: {"ref","v"}}`）。
 
-    优先级：条目里**直接写的字面值** > `style` 里的引用 > `role` 展开 > `default_role`（不写 role 的图元按种类给的缺省角色）。
+    优先级：条目里**直接写的字面值** > `style` 里的引用 > `role` 展开 > `default_role`（示意图框按 `container`）。
     不是 `EXPAND_KINDS` 的条目（框、图 …）原样返回（写了 `role` 由它们自己的校验拒绝）。"""
     kind = item.get("kind")
     if kind not in EXPAND_KINDS:
         return item, {}
     it = copy.deepcopy(item)
-    in_style = kind in _STYLE_HOME_IN_STYLE
+    # 自由曲线：闭合的与形状同一套（填充 + 线色 + 线宽），不闭合的只有线
+    open_curve = kind == "curve" and not (it.get("closed") is True or it.get("fill"))
+    kind = "connector" if open_curve else "shape" if kind == "curve" else kind
     style = it.get("style") if isinstance(it.get("style"), dict) else {}
     if "style" in it and not isinstance(it["style"], dict):
         raise TokenError("bad_ref", "style")
-    home = style if in_style else it  # 字面值的位置
-    explicit = {k for k in FIELD_KINDS if k in home and not is_ref(home[k])}
+    explicit = {k for k in FIELD_KINDS if k in it and not is_ref(it[k])}
     plan: dict[str, str] = {}
     role = it.pop("role", None)
     if role is not None:
@@ -231,19 +230,18 @@ def expand(item: dict, eff: dict, *, default_role: str | None = None) -> tuple[d
         if is_ref(v):
             if k not in FIELD_KINDS:
                 raise TokenError("bad_ref", k)
-            if not in_style and k in it and not is_ref(it[k]):
+            if k in it and not is_ref(it[k]):
                 raise TokenError("bad_ref", f"{k}: literal and ref both given")
             plan[k] = v["ref"]
             del style[k]
-    if not in_style:
-        it.pop("style", None)
-        for k in list(style):  # 非图元条目的 `style` 里写的字面值提到顶层（与图元同一种写法）
-            if k not in FIELD_KINDS:
-                raise TokenError("bad_ref", k)
-            if k in it:
-                raise TokenError("bad_ref", f"{k}: given twice")
-            it[k] = style[k]
-            explicit.add(k)
+    it.pop("style", None)
+    for k in list(style):  # `style` 里写的字面值提到顶层
+        if k not in FIELD_KINDS:
+            raise TokenError("bad_ref", k)
+        if k in it:
+            raise TokenError("bad_ref", f"{k}: given twice")
+        it[k] = style[k]
+        explicit.add(k)
     refs: dict[str, dict] = {}
     for field, path in plan.items():
         if field in explicit and field not in {
@@ -251,16 +249,13 @@ def expand(item: dict, eff: dict, *, default_role: str | None = None) -> tuple[d
         }:
             continue  # 直接写的字面值压过 role / 缺省角色
         value, rec = bind(field, path, eff)
-        home_dict = style if in_style else it
-        home_dict[field] = value
+        it[field] = value
         refs[field] = rec
-    if in_style:
-        it["style"] = style
     return it, refs
 
 
 def lighten(hexcolor: object, fallback: str = "#f8eddf") -> str:
-    """往白里混 40 %（疏水核心底带色）；不是 `#rrggbb` 用 `fallback`。图元里**派生色**的唯一算法：引用记录带 `derive: "lighten"` 时，改变量按它重算。"""
+    """往白里混 40 %（疏水核心底带色）；不是 `#rrggbb` 用 `fallback`。旧文档的疏水底带还引用着这个**派生色**算法：引用记录带 `derive: "lighten"` 时，改变量按它重算。"""
     if isinstance(hexcolor, str) and _HEX.fullmatch(hexcolor):
         rgb = [int(hexcolor[i : i + 2], 16) for i in (1, 3, 5)]
         return "#" + "".join(f"{round(c + (255 - c) * 0.40):02x}" for c in rgb)

@@ -34,7 +34,6 @@
  * * 不出现内部标识：库名、gid、对象 id、绝对路径一个都不进这个界面（§五）。
  */
 import {
-  Fragment,
   useCallback,
   useEffect,
   useMemo,
@@ -51,7 +50,6 @@ import {
   FileExclamationPoint,
   ImageOff,
   Info,
-  OctagonAlert,
   RefreshCw,
   TriangleAlert,
   X,
@@ -63,8 +61,8 @@ import { ExportZoomStage } from "./ExportZoomStage";
 import { ScriptStyleAction } from "./ScriptStyleAction";
 import { computeManuscriptLayout, type ManuscriptLayout } from "@/lib/manuscriptPreview";
 import { columnName } from "@/lib/pageColumns";
-import { ExportLocationRow, projectRelativeLocation, useExportLocationPicker } from "./ExportLocationRow";
-import { abbreviateHome } from "@/lib/pathDisplay";
+import { exportLocationDisplay } from "@/lib/exportLocation";
+import { ExportLocationRow, useExportLocationPicker } from "./ExportLocationRow";
 import { RASTER_TOO_LARGE, isLocationFailure, largestDpiWithinLimit, missingSourceFigure } from "@/lib/exportRecovery";
 import { requestRelinkSource, useClipboardStore } from "@/lib/clipboard";
 import { useProjectSettingsPending } from "@/lib/projectSettingsPatch";
@@ -140,6 +138,7 @@ import { profileName, profileOutputName } from "@/lib/profileText";
 import { useLocale } from "@/i18n/react";
 import { formatFixed } from "@/i18n/format";
 import { journalCatalogUi } from "@/lib/journalUi";
+import { JournalPicker } from "@/components/journal/JournalPicker";
 import { applyJournalExport, dpiKindOf, journalExportAdvice } from "@/lib/journalExport";
 import { exportImageKinds } from "@/lib/exportImageKinds";
 import {
@@ -186,6 +185,7 @@ import {
 } from "@/store/exportStore";
 import { useProfileStore } from "@/store/profileStore";
 import { useProjectStore } from "@/store/projectStore";
+import { reviewExportProject } from "@/store/exportProject";
 import { captureDocumentPreviewOwner, useDocumentStore } from "@/store/documentStore";
 import { PRO_NAME } from "@/lib/brand";
 import { licenseVisible, useLicenseStore } from "@/store/licenseStore";
@@ -217,6 +217,7 @@ import { TextInput } from "./ui/Input";
 import { TaskDiagnostic } from "./TaskDiagnostic";
 import { SendReportButton } from "./SendReportButton";
 import { Select } from "./ui/Select";
+import { Spinner } from "./ui/Spinner";
 import { Toggle } from "./ui/Toggle";
 import { CountChip, type CountTone } from "./ui/CountChip";
 import { FieldGroup, FormSection } from "./ui/FormSection";
@@ -226,6 +227,9 @@ import { ProgressBar } from "./ui/ProgressBar";
 
 
 /** 导出终局 toast 的主人：重开对话框 / 新一轮开始时撤掉 */
+/** 「规范」下拉末尾「选择期刊」那一项的值（不是规范 id） */
+const PICK_JOURNAL = "__choose-journal__";
+
 const EXPORT_STATUS_OWNER = "export.result";
 
 /** 本对话框的文案都在 `dialogs:export.*` 下 */
@@ -331,7 +335,7 @@ function currentFigurePanel(): PanelObject | null {
 export function ExportDialog() {
   // 订阅语言变化：文案是模块级 ex() 拼出来的，没有这一句切语言后停在旧语言上
   useTranslation(["dialogs", "common"]);
-  const open = useUiStore((s) => s.exportOpen);
+  const requested = useUiStore((s) => s.exportOpen);
   // 设置 / 论文样式压在上面时整层藏起来（状态不丢），它们关掉就回来（审计 T35）
   const covered = useUiStore((s) => dialogCovered(s.dialogStack, "export"));
   const setOpen = useUiStore((s) => s.setExportOpen);
@@ -423,10 +427,18 @@ export function ExportDialog() {
   );
   // 勾选可能启动脚本去底色。只在勾选时所在的项目和文档有效，不能等换图后的 effect 再清空。
   const documentOwner = useDocumentPreviewOwner(doc);
+  // 在表单挂载前决定项目。预检、导出目录和脚本的素材表都必须是同一份。
+  const foreign = !!documentOwner.pj && documentOwner.pj !== currentProjectId();
+  const open = requested && !foreign;
+  useEffect(() => {
+    if (requested && foreign) void reviewExportProject(documentOwner);
+  }, [requested, foreign, documentOwner]);
   const [transparentFor, setTransparentFor] = useState<string | null>(null);
   const transparent = transparentFor === documentOwner.key && documentOwner.still();
   // 修改后的 .py（ADR 0171）：每次都要重跑一遍脚本，所以不记进导出默认值
   const [withScript, setWithScript] = useState(false);
+  /** SVG「文字转为轮廓」（ADR 0144 修订 2026-12-21）：默认不勾；本次运行期间记住，不进导出默认值 */
+  const [svgOutlineText, setSvgOutlineText] = useState(false);
   /** 严格核验产物（ADR 0068 的 `strict` 政策）：必需项失败或无法核验的那一项不发布 */
   const [strict, setStrict] = useState(
     () => readExportDefaults().strictInspection,
@@ -1111,6 +1123,7 @@ export function ExportDialog() {
       includeReport: reportOn,
       includeScript: withScript && script.ok,
       scriptSuffix: script.suffix,
+      svgOutlineText,
       strictInspection: strict,
       profileId: checkProfileId,
       // 后端的 `acknowledged` 策略 = 「这些阻断项导出时仍未处理」：自动带上，不再靠勾选
@@ -1280,6 +1293,7 @@ export function ExportDialog() {
       strict,
       withReport,
       withScript,
+      svgOutlineText,
       profileId,
       catalog,
     };
@@ -1359,9 +1373,18 @@ export function ExportDialog() {
   };
 
   /* -------------------------------- 动作 --------------------------------- */
+  // 「规范」下拉末尾的「选择期刊」：展开现成的期刊选择器，本窗口不关、已选设置不动
+  const [journalPickOpen, setJournalPickOpen] = useState(false);
+  const profileRowRef = useRef<HTMLDivElement>(null);
+  const journalPickNext = useRef(false);
   const applyProfile = (id: string) => {
     // 规范绑定写在当前画布上；检查按的是别的画布时下拉是灰的，这里再挡一道
     if (!checkOnActive) return;
+    if (id === PICK_JOURNAL) {
+      // 浮层等下拉收起时再开（`onCloseAutoFocus`）
+      journalPickNext.current = true;
+      return;
+    }
     // 从期刊换走 = 期刊绑定整套放下（`journalCarry`）：下面同一次 commit，撤销即回到期刊，不先问
     setProfileId(id);
     writeExportDefaults({ profileId: id });
@@ -1630,6 +1653,7 @@ export function ExportDialog() {
       script.suffix,
       scope,
       transparent,
+      svgOutlineText,
       strict,
       figureId,
       panel,
@@ -1674,7 +1698,7 @@ export function ExportDialog() {
   }, [open]);
 
   /**
-   * 导出结果说用了 Type 3 字体（`type3_fonts` 留意，T-004）时的「用脚本重画并重新导出」（T-005 补充）：
+   * 导出结果说用了 Type 3 字体（`type3_fonts` 留意，T-004）时的「重画并导出」（T-005 补充）：
    * 导出前默认重画（ADR 0139 修订 2026-12-08，上面的 `pdfProblemPanels`）之后，这里只剩用户取消了勾选、
    * 照原文件导出的那些——一次可撤销的提交换成脚本重画（`redrawPdfOriginalsWithScript`），再走同一个入口重新导出。
    */
@@ -1940,6 +1964,9 @@ export function ExportDialog() {
         },
       };
       ui.setStatus(msg("export.exportedCount", { count: done.length }, "dialogs"), "done", {
+        // 第二行：文件落在哪个文件夹（与「位置」行、结果块同一种缩写，中间省略）
+        subline: msg("export.savedTo", undefined, "dialogs"),
+        sublinePath: exportLocationDisplay(dir, useProjectStore.getState().project),
         owner: EXPORT_STATUS_OWNER,
         action: viewFiles,
         secondaryAction: { label: msg("export.exportAgain", undefined, "dialogs"), run: view.run },
@@ -2090,7 +2117,7 @@ export function ExportDialog() {
     !editedDuringExport &&
     doneOutputs.length === job.outputs.length &&
     (job.warnings?.length ?? 0) === 0 &&
-    !doneOutputs.some(svgTextOutlined) &&
+    !doneOutputs.some((o) => svgTextOutlined(o, job)) &&
     !doneOutputs.some((o) => inspectionState(o.manifest).tone === "failed");
   const signoffFormats = signoffClean
     ? [...new Set(doneOutputs.map((o) => (o.format === "script" ? ".py" : o.format.toUpperCase())).filter(Boolean))].join(" · ")
@@ -2554,6 +2581,9 @@ export function ExportDialog() {
                 背景是它自己的——开着一个不起作用的开关就是说了而不做 */}
             <div className="flex flex-col gap-1">
               <label
+                data-export-transparent
+                data-export-transparent-page-only={transparentPageOnly || undefined}
+                title={raster && !transparentApplies ? ex("transparentNotForRaster") : transparentPageOnly ? ex("transparentPageOnly") : undefined}
                 className={cn(
                   "flex min-h-7 items-center justify-between gap-4",
                   transparentApplies ? "text-ink" : "text-ink-3",
@@ -2567,11 +2597,12 @@ export function ExportDialog() {
                   disabled={!transparentApplies}
                 />
               </label>
-              {raster && !transparentApplies && (
-                <p className="type-caption">{ex("transparentNotForRaster")}</p>
-              )}
-              {transparentPageOnly && (
-                <p data-export-transparent-page-only className="type-caption">{ex("transparentPageOnly")}</p>
+              {/* SVG 文字转为轮廓：只在勾着 SVG 时出现，与透明背景同一种开关行（ADR 0144 修订 2026-12-21） */}
+              {formats.includes("svg") && (
+                <label data-export-svg-outline-text className="flex min-h-7 items-center justify-between gap-4 text-ink">
+                  <span>{ex("svgOutlineText")}</span>
+                  <Toggle aria-label={ex("svgOutlineText")} checked={svgOutlineText} onChange={setSvgOutlineText} />
+                </label>
               )}
               {/* 画布范围：有脚本的整张位图 / 字体不规范的 PDF 默认先用脚本重画；关掉 = 用原文件。
                   与透明背景同一种开关行、同一组里紧跟其后，不另起分隔线（2026-12-17 维护者：放到透明背景下面，做成切换开关；
@@ -2623,24 +2654,66 @@ export function ExportDialog() {
           <FieldGroup>
             <section className="flex flex-col gap-1.5">
               <FormRow label={ex("profileLabel")}>
-                <Select
-                  value={checkProfileId}
-                  onChange={applyProfile}
-                  disabled={!checkOnActive}
-                  options={[
-                    // 按期刊检查：期刊底不在规范清单里（ADR 0155 §2），没有这一项下拉就是空白的
-                    ...(checkJournal && !catalog.some((p) => p.id === checkProfileId)
-                      ? [{ value: checkProfileId, label: checkSpecName }]
-                      : []),
-                    ...catalog.map((p) => ({
-                      value: p.id,
-                      label: profileName(p),
-                    })),
-                  ]}
-                  ariaLabel={ex("profileAria")}
-                  /* 同一张表单里的下拉只有一种宽（全面打磨 D40） */
-                  className="w-56"
-                />
+                <div ref={profileRowRef} data-export-profile-select className="relative w-56">
+                  <Select
+                    value={checkProfileId}
+                    onChange={applyProfile}
+                    onCloseAutoFocus={(e) => {
+                      if (!journalPickNext.current) return;
+                      journalPickNext.current = false;
+                      e.preventDefault();
+                      setJournalPickOpen(true);
+                    }}
+                    disabled={!checkOnActive}
+                    options={[
+                      // 按期刊检查：期刊底不在规范清单里（ADR 0155 §2），没有这一项下拉就是空白的
+                      ...(checkJournal && !catalog.some((p) => p.id === checkProfileId)
+                        ? [{ value: checkProfileId, label: checkSpecName }]
+                        : []),
+                      ...catalog.map((p) => ({
+                        value: p.id,
+                        label: profileName(p),
+                      })),
+                      ...(journalCatalogUi()
+                        ? [{ value: PICK_JOURNAL, label: translate("journal.pick", { ns: "dialogs" }) }]
+                        : []),
+                    ]}
+                    ariaLabel={ex("profileAria")}
+                    /* 同一张表单里的下拉只有一种宽（全面打磨 D40） */
+                    className="w-56"
+                  />
+                  {journalCatalogUi() && (
+                    <JournalPicker
+                      anchor="data-export-journal-picker"
+                      open={journalPickOpen}
+                      onOpenChange={setJournalPickOpen}
+                      returnFocusTo={() => profileRowRef.current?.querySelector<HTMLElement>("[data-select-trigger]") ?? null}
+                      renderTrigger={({ journal, pending, anchorProps }) => (
+                        // 只给浮层摆位（叠在下拉上、不占位、不拿焦点）；下载期刊要求的那会儿盖住下拉，写着正在选的刊名
+                        <button
+                          type="button"
+                          tabIndex={-1}
+                          aria-hidden={!pending}
+                          aria-busy={pending || undefined}
+                          {...anchorProps}
+                          className={cn(
+                            "pointer-events-none absolute inset-0",
+                            pending
+                              ? "pointer-events-auto flex items-center justify-between gap-2 rounded-sm border border-border bg-surface px-2 text-sm text-ink-3"
+                              : "opacity-0",
+                          )}
+                        >
+                          {pending && (
+                            <>
+                              <span className="min-w-0 truncate">{journal}</span>
+                              <Spinner size={ICON_SIZE.xs} aria-hidden className="shrink-0" />
+                            </>
+                          )}
+                        </button>
+                      )}
+                    />
+                  )}
+                </div>
               </FormRow>
               {/* 图在别的画布上：显示的是那张画布的规范，改它得先切过去（Codex 评审 #596 P1） */}
               {checkCanvasName !== null && (
@@ -2671,9 +2744,7 @@ export function ExportDialog() {
                   unchecked={uncheckedOffCanvas}
                   scopeHint={
                     uncheckedOffCanvas
-                      ? ex("checkScopeOffCanvas", {
-                          name: figure?.name ?? defaultExportName(scope, panel, doc),
-                        })
+                      ? ex("checkScopeOffCanvas")
                       : scope === "original" && panel
                       ? ex("checkScopeFigureNamed", {
                           name: figure?.name ?? defaultExportName(scope, panel, doc),
@@ -3497,9 +3568,9 @@ function ScopeNote({
               {ex("scopeUnavailable.no_figure")}
             </span>
           ) : (
-            <span className="flex items-start gap-1.5 text-danger-content">
+            <span className="flex items-start gap-2 text-danger-content">
               <IconSlot>
-                <TriangleAlert size={ICON_SIZE.xs} aria-hidden />
+                <TriangleAlert size={ICON_SIZE.sm} aria-hidden />
               </IconSlot>
               {/* 三个原因各说各的话——折成两句的话「源文件不见了」会被说成
                 「先选中一张图」，用户照做之后按钮还是灰的 */}
@@ -3602,9 +3673,11 @@ function CheckRow({
       <div className="flex items-center justify-between gap-3">
         <span
           data-export-check-scope
-          className="flex min-w-0 flex-1 items-center gap-2 text-sm text-ink-2"
+          className="flex min-w-0 flex-1 items-start gap-2 text-sm text-ink-2"
         >
-          <TriangleAlert size={ICON_SIZE.sm} className="shrink-0" aria-hidden />
+          <IconSlot>
+            <TriangleAlert size={ICON_SIZE.sm} aria-hidden />
+          </IconSlot>
           {scopeHint}
         </span>
       </div>
@@ -3614,8 +3687,10 @@ function CheckRow({
   if (summary.failed || !summary.ready) {
     return (
       <div className="flex items-center justify-between gap-3">
-        <span className="flex min-w-0 flex-1 items-center gap-2 text-sm text-danger">
-          <TriangleAlert size={ICON_SIZE.sm} className="shrink-0" aria-hidden />
+        <span className="flex min-w-0 flex-1 items-start gap-2 text-sm text-ink">
+          <IconSlot>
+            <TriangleAlert size={ICON_SIZE.sm} className="text-danger" aria-hidden />
+          </IconSlot>
           {ex(summary.total ? "preflightFailedKept" : "preflightFailed")}
         </span>
         <OpenProblems onOpen={() => onOpenPanel()} />
@@ -3623,25 +3698,17 @@ function CheckRow({
     );
   }
   if (summary.total === 0) {
-    // 通过态用中性图标，不做绿色横幅：这只是「按这套规范没查出问题」，不是「合规」——
-    // 说出按哪套规范、查的是哪个范围，再用一行小字说清检查覆盖到哪（识别不出的内容不在其中）
+    // 通过态用中性图标，不做绿色横幅：这只是「按这套规范没查出问题」，不是「合规」。界面只留一句（2026-12-22 用户）；
+    // 规范、范围与检查覆盖到哪（识别不出的内容不在其中）放进悬停，读屏照读
+    const detail = `${specName} · ${scopeHint}\n${ex("preflightCoverage")}`;
     return (
-      <div data-export-check-ok className="flex min-w-0 flex-col gap-0.5">
-        <span className="flex min-w-0 items-center gap-2 text-sm text-ink">
-          <Check
-            size={ICON_SIZE.sm}
-            className="shrink-0 text-ink-2"
-            aria-hidden
-          />
-          <span className="min-w-0">
-            {ex("preflightOk", { spec: specName })}
-            <span data-export-check-scope className="text-xs text-ink-3">{` · ${scopeHint}`}</span>
-          </span>
-        </span>
-        <span data-export-check-coverage className="pl-6 text-xs text-ink-3">
-          {ex("preflightCoverage")}
-        </span>
-      </div>
+      <span data-export-check-ok title={detail} className="flex min-w-0 items-start gap-2 text-sm text-ink">
+        <IconSlot>
+          <Check size={ICON_SIZE.sm} className="text-ink-2" aria-hidden />
+        </IconSlot>
+        {ex("preflightOk")}
+        <span data-export-check-scope className="sr-only">{detail}</span>
+      </span>
     );
   }
   // 有问题：三个（至多四个）计数芯片 + 这份摘要算的是哪个范围 + 问题面板入口。
@@ -3679,6 +3746,7 @@ function OpenProblems({ onOpen }: { onOpen: () => void }) {
   return (
     <button
       type="button"
+      data-export-open-problems
       onClick={() => onOpen()}
       className="shrink-0 rounded-md text-sm text-ink-2 outline-none hover:underline focus-visible:focus-ring"
     >
@@ -3741,7 +3809,7 @@ export function ResultBlock({
   /** 「改用 N dpi 导出」：把对话框分辨率设成 N 并重新导出 */
   onLowerDpi?: (dpi: number) => void;
   /**
-   * 「用脚本重画并重新导出」：结果里有 Type 3 留意、且这次导出里有能由脚本重画的 PDF 原件时才给。
+   * 「重画并导出」：结果里有 Type 3 留意、且这次导出里有能由脚本重画的 PDF 原件时才给。
    * 画在那条留意下面；点了 = 画布上落一次可撤销的重画，再重新导出
    */
   onRedrawFonts?: () => void;
@@ -3905,16 +3973,14 @@ export function ResultBlock({
     advisoryCount > 0 ? ex("resultAdvisories", { count: advisoryCount }) : null,
     warningCount > 0 ? ex("resultWarnings", { count: warningCount }) : null,
     scriptSkippedCount > 0 ? ex("resultScriptSkipped", { count: scriptSkippedCount }) : null,
-    job.outputs.some((o) => outputSaved(o) && svgTextOutlined(o)) ? ex("svgTextOutlined") : null,
+    job.outputs.some((o) => outputSaved(o) && svgTextOutlined(o, job)) ? ex("svgTextOutlined") : null,
     edited ? ex("editedDuringExport") : null,
   ].filter((x): x is string => x !== null);
   const note = noteParts.length ? noteParts.join("；") : undefined;
   const clean = failedCount === 0 && !note;
   const project = useProjectStore.getState().project;
   const rawDir = job.export_dir ?? project?.export_dir ?? "exports/";
-  const displayDir =
-    projectRelativeLocation(rawDir, project?.figures_dir, project?.name) ??
-    abbreviateHome(rawDir, project?.home_dir);
+  const displayDir = exportLocationDisplay(rawDir, project);
   // 摘要一句话 + 至多一个动作；逐个文件、核验、警告、诊断都在默认折叠的「详情」里（detailPlain：不套内层日志灰框、不画无意义的「复制」钮）
   return (
     <>
@@ -3945,8 +4011,8 @@ export function ResultBlock({
       }
       detail={
         <div className="flex flex-col gap-2 whitespace-normal font-sans text-sm">
-          {edited && <p className="text-warn-content">{ex("editedDuringExport")}</p>}
-          <div className="flex flex-col gap-1.5">
+          {/* 一张平的清单：细线分行，不套小卡片、不染色、不重复图标（几个失败、几个需留意在摘要行里已经说了） */}
+          <div className="-mt-2 flex flex-col divide-y divide-border">
             {job.outputs.map((o) => (
               <OutputRow
                 key={`${o.format}-${o.name ?? "x"}`}
@@ -4001,9 +4067,12 @@ const outputFailureReason = (o: ExportOutput) =>
 /** 这一件产物已被后端确认写出（`OutputRow` 画成功行的同一条判据） */
 const outputSaved = (o: ExportOutput) => o.status !== "failed" && !!o.name;
 
-/** 这一件 SVG 里的文字确实被画成了轮廓（QA-WIN-08）：后端明确报了才算，没报 = 文字还是文字 */
-const svgTextOutlined = (o: ExportOutput) =>
-  o.format === "svg" && o.manifest?.text_outlined === true;
+/**
+ * 这一件 SVG 里的文字**意外地**被画成了轮廓（QA-WIN-08）：后端明确报了才算，没报 = 文字还是文字。
+ * 用户自己选了「文字转为轮廓」时这是预期结果，不再另说一句（也不因此把结果算成不干净）。
+ */
+const svgTextOutlined = (o: ExportOutput, job: ExportJob) =>
+  o.format === "svg" && o.manifest?.text_outlined === true && job.request?.svg_outline_text !== true;
 
 /**
  * 这次导出是不是**干净地全部成功**（没有失败的产物、没有核验未通过 / 警告 / 导出期间被编辑过）。
@@ -4019,7 +4088,7 @@ export function exportResultClean(job: ExportJob, edited: boolean): boolean {
   if (saved.length === 0 || saved.length !== job.outputs.length) return false;
   if ((job.warnings?.length ?? 0) > 0) return false;
   // 文字转成了轮廓要在回执里说一句（`ResultBlock` 摘要行），所以这种结果不能只剩一个胶囊
-  if (saved.some(svgTextOutlined)) return false;
+  if (saved.some((o) => svgTextOutlined(o, job))) return false;
   // 有「留意」的产物也要留在对话框里说（胶囊装不下那句话）
   if (saved.some((o) => knownAdvisories(o.manifest).length > 0)) return false;
   return !saved.some((o) => inspectionState(o.manifest).tone === "failed");
@@ -4045,19 +4114,13 @@ function OutputRow({
   const [revealError, setRevealError] = useState<string | null>(null);
   if (out.status === "failed" || !out.name) {
     return (
-      <p className="flex items-start gap-1.5 text-sm text-danger-content">
-        <IconSlot>
-          <TriangleAlert size={ICON_SIZE.xs} aria-hidden />
-        </IconSlot>
-        {ex("outputFailed", {
-          // 一批里根本没起来的那张没有格式，点名用图名
-          format: out.format === "script" ? ".py" : out.format ? out.format.toUpperCase() : (out.name ?? ""),
-          reason: outputFailureReason(out),
-        })}
-      </p>
+      <div data-export-output-failed className="flex flex-col gap-0.5 py-2 text-sm">
+        {/* 与写出来的文件同一种行：上面是谁（一批里根本没起来的那张没有格式，点名用图名），下面是为什么 */}
+        <p className="text-ink">{out.format === "script" ? ".py" : out.format ? out.format.toUpperCase() : (out.name ?? "")}</p>
+        <p className="text-ink-2">{outputFailureReason(out)}</p>
+      </div>
     );
   }
-  const formatTag = out.format === "script" ? "PY" : out.format.toUpperCase();
   const dims =
     out.dimensions.px?.[0] && out.dimensions.px?.[1]
       ? translate("measure.pxSize", {
@@ -4071,19 +4134,15 @@ function OutputRow({
           })
         : "";
   const sizeText = typeof out.bytes === "number" && out.bytes > 0 ? formatOutputBytes(out.bytes) : "";
-  const meta = [dims, sizeText].filter(Boolean).join(" · ");
+  // 尺寸在对话框里已经写着，这里只列体积；悬停仍给全
+  const meta = sizeText || dims;
+  const metaTitle = [dims, sizeText].filter(Boolean).join(" · ");
   return (
     <div
       data-export-output-row={out.format}
-      className="flex flex-col gap-1 rounded-md bg-surface px-2.5 py-1.5 shadow-thumb"
+      className="flex flex-col gap-0.5 py-2"
     >
       <div className="flex items-center gap-2">
-        <span
-          data-export-format-tag
-          className="shrink-0 rounded-xs bg-surface-hover px-1.5 py-0.5 font-mono text-xs font-medium text-ink-2"
-        >
-          {formatTag}
-        </span>
         {isDesktop() ? (
           // 桌面里不开浏览器式文件标签页：在系统文件管理器中显示。
           // reveal 失败绝不静默——把完整路径告诉用户
@@ -4098,7 +4157,7 @@ function OutputRow({
                   );
               });
             }}
-            className="min-w-0 flex-1 rounded-md text-left font-mono text-sm text-ink outline-none hover:underline focus-visible:focus-ring"
+            className="min-w-0 flex-1 rounded-md text-left text-sm text-ink outline-none hover:underline focus-visible:focus-ring"
           >
             <MiddleEllipsis text={out.name!} />
           </button>
@@ -4109,13 +4168,13 @@ function OutputRow({
             href={apiUrl(out.url ?? "")}
             target="_blank"
             rel="noreferrer"
-            className="min-w-0 flex-1 font-mono text-sm text-ink hover:underline"
+            className="min-w-0 flex-1 text-sm text-ink hover:underline"
           >
             <MiddleEllipsis text={out.name ?? ""} />
           </a>
         )}
         {meta && (
-          <span data-export-output-meta className="ml-auto shrink-0 text-xs tabular-nums text-ink-3">
+          <span data-export-output-meta title={metaTitle} className="ml-auto shrink-0 text-xs tabular-nums text-ink-3">
             {meta}
           </span>
         )}
@@ -4175,41 +4234,31 @@ function InspectionLine({
   return (
     <>
       {state.tone === "failed" && (
-        <p
-          data-inspection="failed"
-          className="flex items-start gap-1 text-sm text-danger-content"
-        >
-          {/* 形状也分等级（`lib/validationText` 的 SEVERITY_ICON：要改 = 八角、需留意 = 三角），不只靠颜色 */}
-          <IconSlot>
-            <OctagonAlert size={ICON_SIZE.sm} aria-hidden />
-          </IconSlot>
+        <p data-inspection="failed" className="text-sm text-ink">
           {parts.join("；")}
         </p>
       )}
       {/* 留意（不是失败）：投稿时可能被退，或者有更好的做法——说清楚是哪几个字体 / 哪几张图 */}
       {advisories.map((a) => (
-        <Fragment key={a.code}>
-          <p
-            data-inspection-advisory={a.code}
-            className="flex items-start gap-1 text-sm text-warn-content"
-          >
-            <IconSlot>
-              <TriangleAlert size={ICON_SIZE.sm} aria-hidden />
-            </IconSlot>
+        <div key={a.code} className="flex items-baseline gap-3 text-sm">
+          {/* 字体名收进悬停：一句话只说「会怎样」 */}
+          <p data-inspection-advisory={a.code} className="min-w-0 flex-1 text-ink-2" title={(a.fonts ?? []).join("、") || undefined}>
             {ex(`inspection.advisory.${a.code}`, {
-              fonts: (a.fonts ?? []).join("、"),
               panels: (a.panels ?? []).map((id) => id.split(/[\\/]/).pop() || id).join("、"),
             })}
           </p>
           {/* 用了 Type 3：有脚本的 PDF 原件能就地换成脚本重画再导一次——与画布角标同一步，不用回画布找 */}
           {a.code === "type3_fonts" && onRedrawFonts && (
-            <div className="pl-5">
-              <Button size="sm" data-export-redraw-fonts onClick={onRedrawFonts}>
-                {ex("redrawFontsExport")}
-              </Button>
-            </div>
+            <button
+              type="button"
+              data-export-redraw-fonts
+              onClick={onRedrawFonts}
+              className="shrink-0 rounded-sm font-medium text-ink underline-offset-2 outline-none hover:underline focus-visible:focus-ring"
+            >
+              {ex("redrawFontsExport")}
+            </button>
           )}
-        </Fragment>
+        </div>
       ))}
     </>
   );

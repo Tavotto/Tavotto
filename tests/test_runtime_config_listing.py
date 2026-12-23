@@ -51,6 +51,41 @@ def listing(project):
     return runtimeasset.list_assets(root, reg, worker_python="python")
 
 
+def test_probe_environment_only_when_the_listing_needs_it(project):
+    """Opening a disk-only project must not start an interpreter just to list zero assets."""
+    root, reg = project
+    reg.load(root)
+    for stem in ("plot", "other"):
+        (root / f"{stem}.svg").write_text('<svg xmlns="http://www.w3.org/2000/svg"/>')
+
+    probes = []
+
+    def probe_python():
+        probes.append(1)
+        if len(probes) == 1:
+            raise OSError("interpreter unavailable")
+        return "python"
+
+    def assets():
+        return runtimeasset.list_assets(root, reg, worker_python=probe_python)
+
+    assert assets() == []
+    assert not probes
+    # A real pyplot capture wins over a same-named file. Share even a failed probe
+    # across the rows, but never reuse it on the next refresh.
+    capture(root, "plot")
+    (root / "other.svg").unlink()
+    rows = assets()
+    assert {row["stem"] for row in rows} == {"plot", "other"}
+    assert all(row["status"] == runtimeasset.STALE_MISSING_ENVIRONMENT for row in rows)
+    assert len(probes) == 1
+    assert {row["stem"]: row["status"] for row in assets()} == {
+        "plot": runtimeasset.STALE_FRESH,
+        "other": runtimeasset.STALE_NEEDS_RERUN,
+    }
+    assert len(probes) == 2
+
+
 def test_only_real_variants_are_offered_for_a_configured_stem(project):
     root, _ = project
     cfg = runconfig.put(root, "plot.py", ["hppc"])

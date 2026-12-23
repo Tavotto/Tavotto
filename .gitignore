@@ -113,3 +113,8 @@ docs/implementation/tavotto-foundation/evidence/u08/parity-junit.xml
 
 # /code-review 评测的运行结果（只留本机，评测集本身 cases.yaml / config.yaml 入库）
 .claude/code-review/eval/results/
+
+# 插件工具评测（claude plugin eval）的运行结果：只留本机（含本机路径与模型轨迹），用例与 mock 入库
+scripts/eval/plugin_tools/results/
+# 本机跑评测时为 claude plugin eval 建的指向评测集的符号链接（评测集不放进 codex-plugin/，见 README）
+/codex-plugin/evals

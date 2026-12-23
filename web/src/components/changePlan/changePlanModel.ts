@@ -1,7 +1,7 @@
 import type { TaskStep } from '../ui/TaskChecklist'
 import { formatMessage, t as translate } from '@/i18n'
 import { listJoin } from '@/i18n/format'
-import { backendCodeMsg, type ChangePlanBox, type ChangePlanChange, type ChangePlanGroup, type ChangePlanUnhandledReason } from '@/lib/api'
+import { backendCodeMsg, type ChangePlanBox, type ChangePlanChange, type ChangePlanGroup, type ChangePlanUnhandledReason, type Manifest } from '@/lib/api'
 import { useChangePlanStore, DATA_DECLINED, POLL_TIMEOUT, allOutOfScope, declinedGroups, isCanvasPlan, pendingConfirm, scriptPassable, todoChecked, todoQueued, todosOf, versionsOf, type PlanEntry, type PlanNote } from '@/store/changePlanStore'
 import { failedChecks, touchedCount } from '@/lib/vectorEdit'
 import type { ChangeLine, ChangeValue } from '@/lib/vectorChanges'
@@ -61,6 +61,11 @@ export const cp = (key: string, values?: Record<string, unknown>) => translate(`
 
 /** 画面比例坐标 [x, y, w, h]，0–1，原点在图的左上角 */
 export type PlanBox = [number, number, number, number]
+
+const TEXT_ROLES = new Set(['text', 'title', 'axis_label', 'legend_text', 'ticklabel'])
+/** 元素表里看得见的文字各占哪里（对比舞台开窗时避开）；取不到的那张跳过 */
+export const textBoxes = (...manifests: (Manifest | null | undefined)[]): PlanBox[] =>
+  manifests.flatMap((m) => (m?.elements ?? []).filter((e) => TEXT_ROLES.has(e.role) && e.bbox[2] > 0 && e.bbox[3] > 0).map((e) => e.bbox))
 
 /** 一个改动组在界面上的样子（清单一行 + 舞台上的细框） */
 export interface GroupView {
@@ -127,8 +132,6 @@ export interface UnhandledView {
   reason: string
   /** 这一行带的动作（矢量编辑方案：统计标注没核到原话，「按我说的加」） */
   action?: { kind: 'confirm'; item: string; op: unknown }
-  /** 原因末尾带「了解高级版 ›」行内链接（`pro_required`）；入口没上线时界面不画 */
-  learn?: boolean
 }
 
 /** 一条意见在界面上的编号：审阅页签给的（与页签一致）优先，没有就按这批意见里的位置 */
@@ -384,7 +387,7 @@ export function noteResults(e: PlanEntry): { notes: PlanNote[]; rows: NoteResult
 }
 
 /** 后端 `vectoredit.ERROR_CODES` 的闭集：每个码一句人话（后端那句是写给模型 / Agent 看的，不上界面） */
-const VECTOR_CODES = ['bad_op', 'unknown_object', 'not_vector', 'bad_field', 'bad_value', 'out_of_range', 'duplicate_target', 'kernel_unavailable', 'too_many_steps', 'needs_measurement', 'label_no_room', 'needs_confirmation', 'provenance_data', 'bad_item', 'duplicate_name', 'unknown_ref', 'ambiguous_ref', 'anchor_unresolvable', 'panel_transformed', 'bad_point', 'pro_required', 'pro_unavailable', 'not_editable'] as const
+const VECTOR_CODES = ['bad_op', 'unknown_object', 'not_vector', 'bad_field', 'bad_value', 'out_of_range', 'duplicate_target', 'kernel_unavailable', 'too_many_steps', 'selection_too_large', 'needs_measurement', 'label_no_room', 'needs_confirmation', 'provenance_data', 'bad_item', 'duplicate_name', 'unknown_ref', 'ambiguous_ref', 'anchor_unresolvable', 'panel_transformed', 'bad_point', 'not_editable'] as const
 
 /** 矢量编辑方案里没能照做的几条：带码的按码翻成人话，没码的是模型自己写的一句原因，照显示 */
 function vectorUnhandledViews(e: PlanEntry): UnhandledView[] {
@@ -412,7 +415,6 @@ function vectorUnhandledViews(e: PlanEntry): UnhandledView[] {
       text: who ? cp('vector.lineOf', { subject: who, label: said1 }) : said1,
       reviewer: '',
       reason: '',
-      ...(u.code === 'pro_required' ? { learn: true } : {}),
     }
   })
 }

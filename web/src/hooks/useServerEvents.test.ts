@@ -28,6 +28,7 @@ vi.mock('@/lib/session', async (importOriginal) => ({
 
 import {
   fetchPanels,
+  fetchRegistry,
   fetchRuntimeAssets,
   refreshProject,
   engineRender,
@@ -45,8 +46,10 @@ import {
   startDocumentLoadSync,
   syncLoadedDocument,
 } from '@/store/liveSync'
+import { useScriptLibraryStore } from '@/store/scriptLibraryStore'
 import { useProjectStore } from '@/store/projectStore'
 import { useAiStore } from '@/store/aiStore'
+import { useAgentConfirmStore } from '@/store/agentConfirmStore'
 import { useEnvStore } from '@/store/envStore'
 import { useRenderStore } from '@/store/renderStore'
 import { useRuntimeAssetStore } from '@/store/runtimeAssetStore'
@@ -143,6 +146,65 @@ beforeEach(() => {
 })
 
 describe('registry.changed', () => {
+  for (const event of [
+    { kind: 'registry.changed' as const, pj: 'p1', scripts: ['fig1.py'] },
+    { kind: 'assets.changed' as const, pj: 'p1', ids: ['Fig1.pdf'], added: [], removed: [], changed: ['Fig1.pdf'] },
+  ]) {
+    it(`${event.kind} 在首次运行时素材请求中到达，合并补问后才交付最新结果`, async () => {
+      const query = vi.mocked(fetchRuntimeAssets).mockClear()
+      const store = useRuntimeAssetStore.getState()
+      store.clear()
+      mockPanels.mockResolvedValue(panels([]))
+      const observed: string[] = []
+      const stop = useRuntimeAssetStore.subscribe((s) => {
+        if (s.assets) observed.push(...s.assets.map((a) => a.id))
+      })
+      try {
+        query.mockResolvedValueOnce({ assets: [{ id: 'before' } as never] })
+          .mockResolvedValueOnce({ assets: [{ id: 'after' } as never] })
+        const loaded = store.loadAssets()
+        for (let i = 0; i < 20; i++) handleServerEvent(ev(event))
+        await loaded
+        expect(query).toHaveBeenCalledTimes(2)
+        expect(observed).not.toContain('before')
+        expect(useRuntimeAssetStore.getState().assets?.[0].id).toBe('after')
+        expect(useRuntimeAssetStore.getState().assetsLoading).toBe(false)
+      } finally {
+        stop()
+        store.clear()
+        query.mockReset().mockResolvedValue({ assets: [] })
+        await tick()
+      }
+    })
+  }
+
+  it('首次请求在途时的真实变更共用一次补问，未打开过脚本区则不发请求', async () => {
+    mockPanels.mockResolvedValue(panels([]))
+    const query = vi.mocked(fetchRegistry).mockClear()
+    const library = useScriptLibraryStore.getState()
+    library.clear()
+    try {
+      const changed = () =>
+        handleServerEvent(ev({ kind: 'registry.changed', pj: 'p1', scripts: ['fig1.py'] }))
+      changed()
+      await tick()
+      expect(query).not.toHaveBeenCalled()
+      const snapshot = { scripts: {}, candidates: [], conflicts: {}, all_scripts: [] }
+      query.mockResolvedValueOnce({ ...snapshot, source: 'before' })
+        .mockResolvedValueOnce({ ...snapshot, source: 'after' })
+      const first = library.load()
+      changed()
+      changed()
+      await first
+      await tick()
+      expect(query).toHaveBeenCalledTimes(2)
+      expect(useScriptLibraryStore.getState().view?.source).toBe('after')
+      expect(useScriptLibraryStore.getState().loading).toBe(false)
+    } finally {
+      library.clear()
+    }
+  })
+
   it('刷新素材并把画布上已有的面板原地升级', async () => {
     seed([panelObj('o1', 'Fig1.pdf', { script: null })])
     mockPanels.mockResolvedValue(panels([info('Fig1.pdf', { script: 'fig1.py' })]))
@@ -808,6 +870,16 @@ describe('AI 修改之后（ADR 0041）', () => {
     markStale.mockRestore()
   })
 
+  it('做成过对外动作：完成提示与状态行同一句', () => {
+    handleServerEvent(
+      ev({
+        kind: 'ai.done', pj: 'p1', session: 's1', status: 'done', changed: false, diff: '',
+        script: 'fig1.py', task: { outward: ['reply_sent'] },
+      }),
+    )
+    expect(useUiStore.getState().status).toMatchObject({ values: { text: '已完成，发送了回复' } })
+  })
+
   it('watcher 发的 panel.file_changed（没有 reason）照旧提示「脚本已更新」', () => {
     seed([panelObj('p1', 'Fig1.pdf', { script: 'fig1.py' })])
     handleServerEvent(ev({ kind: 'panel.file_changed', pj: 'p1', scripts: ['fig1.py'], stems: ['Fig1'] }))
@@ -1127,6 +1199,35 @@ describe('useServerEvents 的 SSE 重连回调', () => {
     act(() => onEvent(ev({ kind: 'project.error', pj: 'p1', code: '', recovered: true, seq: 1 })))
     expect(useUiStore.getState().status).toBeNull()
     await act(async () => { root.unmount() })
+  })
+})
+
+describe('改图助手的确认卡与 SSE 重连', () => {
+  it('重连后重读正在等的那张卡（断线期间收卡的事件收不到）', async () => {
+    ;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
+    mockPanels.mockResolvedValue({ figures_dir: '/f', panels: [] } as never)
+    const sub = vi.mocked(subscribeEvents)
+    sub.mockClear()
+    const Probe = () => {
+      useServerEvents()
+      return null
+    }
+    const root = createRoot(document.createElement('div'))
+    await act(async () => { root.render(createElement(Probe)) })
+    const onOpen = sub.mock.calls.at(-1)![1]!
+    const refresh = vi.fn(async () => {})
+    const real = useAgentConfirmStore.getState().refresh
+    useAgentConfirmStore.setState({
+      refresh,
+      cards: { s1: { card: { id: 'cf_1' } as never, project: 'p1', busy: false } },
+    })
+    try {
+      await act(async () => { onOpen() })
+      expect(refresh).toHaveBeenCalledWith('s1', 'p1')
+    } finally {
+      useAgentConfirmStore.setState({ refresh: real, cards: {} })
+      await act(async () => { root.unmount() })
+    }
   })
 })
 

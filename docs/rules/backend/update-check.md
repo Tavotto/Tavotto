@@ -15,6 +15,8 @@ order: 40
 - `engine/updater.py`（纯标准库）：查 GitHub Releases 最新 tag → 与
   `tavotto.__version__` 比 → 按安装方式给升级命令。仓库地址等常量在
   `engine/brand.py`，别处不得手写。
+- 启动带 `TAVOTTO_NO_UPDATE_CHECK` 时后台线程和浏览器的非强制状态请求都不联网。
+  仍可读缓存、手动检查，不改用户偏好。桌面壳的更新通道独立。
 - **证书按平台原生校验**（2026-09-28）：`_fetch_latest_release` 用每次现建的
   `build_opener(tlstrust.https_handler(tlstrust.client_context()))`（truststore），不是模块级
   `urlopen`——`api.github.com` 的链根 USERTrust ECC 在干净 Windows 的证书库里起初没有（实测剔除侧

@@ -1,4 +1,4 @@
-"""机理图的命名与分组（ADR 0220 §五，开源，不判权益、不碰闭源）。
+"""机理图的命名与分组（ADR 0220 §五）。
 
 * **命名** = 「角色 + 身份」（`name_for`）：角色词来自 `profiles/mechanism_names.json`（中 / 英），身份是条目里给的 `identity` / 标题 / 块名。
   创建当时按调用方传入的界面语言固化进文档（组名进 `groupNames`、对象名进 `name`），之后不随语言切换改。
@@ -32,12 +32,9 @@ def locale_of(raw: object) -> str:
 
 
 def role_word(role: str, locale: str) -> str:
-    """角色词。`role` 形如 `frame` / `flow` / `glyph:membrane`；词表里没有的图元退回 kind 本身。"""
+    """角色词。`role` 形如 `frame` / `flow`；词表里没有的退回 role 本身。"""
     v = vocabulary()
     loc = locale_of(locale)
-    if role.startswith("glyph:"):
-        kind = role.split(":", 1)[1]
-        return (v["glyphs"].get(kind) or {}).get(loc) or kind
     return (v["roles"].get(role) or {}).get(loc) or role
 
 

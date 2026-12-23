@@ -50,7 +50,8 @@
     "runtimeCardTitle": "{{stem}}\ngénérée par {{script}}",
     "runtimeFromScript": "générée par le script {{script}}",
     "runtimeNeedsRun": "Exécutez le script pour afficher un aperçu.",
-    "runtimeNoFile": "Cette figure est produite par l’exécution d’un script et n’a pas encore de fichier d’origine ; l’exportation créera un nouveau fichier.",
+    "runtimeZoomNeedsRun": "Exécutez le script pour afficher un aperçu.",
+    "runtimeNoFile": "Produite par un script ; l’exportation créera un nouveau fichier.",
     "runtimeRunAria": "Exécuter {{script}} et détecter ses figures",
     "runtimeSiblingOf": "Même source que {{name}}",
     "scriptBadgeTitle": "Modifiable",
@@ -87,6 +88,11 @@
     "staleOtherWindow": "Une autre fenêtre a enregistré une version plus récente."
   },
   "boot": {
+    "checkingProject": "Chargement du projet en cours…",
+    "projectUnavailable": "Impossible de charger le projet actuel. Réessayez ou choisissez un projet.",
+    "projectTimeout": "Le délai de chargement du projet actuel est dépassé.",
+    "chooseProject": "Choisir un projet",
+    "retryProject": "Réessayer",
     "desktopSessionFailed": "Impossible de démarrer une session de bureau Tavotto. Fermez cette fenêtre, puis rouvrez l’application.",
     "browserLinkSpent": "Ce lien a déjà été utilisé et ne peut plus être ouvert. Exécutez de nouveau {{product}} dans le terminal pour ouvrir un nouveau lien dans votre navigateur.",
     "sessionUnauthenticated": "Cette page n’est associée à aucune session Tavotto. Relancez Tavotto depuis le terminal ou l’application, puis ouvrez le lien d’accès qui vous est fourni.",
@@ -231,8 +237,7 @@
     "frameCornerUniformDetail": "taille du texte inchangée · maintenez {{alt}} pour des proportions libres"
   },
   "unexpectedError": {
-    "text": "Tavotto a rencontré un problème inattendu",
-    "body": "L’envoi d’un diagnostic anonymisé nous aide à en identifier la cause."
+    "text": "Tavotto a rencontré un problème inattendu"
   },
   "exitNotice": {
     "engine": {
@@ -270,6 +275,8 @@
     "overwriteConfirmTitle": "Remplacer la copie sur le disque par la version de cette fenêtre ?",
     "recover": "Récupérer",
     "recoveryBody": "{{name}} · {{canvases}} canevas · {{objects}} objets · enregistrée {{time}}",
+    "recoveryChanged": "La copie locale a changé. Le canevas reste intact. Vérifiez la nouvelle copie et choisissez à nouveau.",
+    "recoveryUnavailable": "Impossible d’utiliser cette copie. Enregistrez la mise en page actuelle sous un autre nom, puis réessayez.",
     "recoveryTitle": "Modifications non récupérées",
     "reload": "Recharger",
     "retry": "Réessayer d’enregistrer",
@@ -605,7 +612,7 @@
     "allowMcpEditing": "Autoriser la modification via MCP",
     "mcpEditingReady": "MCP peut ouvrir cette figure R pendant une heure, ou jusqu’à votre retour dans R.",
     "mcpEditingFailed": "Impossible d’activer la modification via MCP. Vérifiez que la figure R est toujours ouverte dans Tavotto.",
-    "assetConflict": "Ces figures sont liées à une autre session en cours, et cette exécution ne les a pas reprises : {{stems}}",
+    "assetConflict": "{{stems}} : utilisé par une autre session, non repris.",
     "cardAria": "Session Tavotto Run : {{target}}",
     "detach": "Détacher",
     "resume": "Poursuivre le script",
@@ -1098,7 +1105,7 @@
     "journalMismatch": "Ajustements possibles d’après les données de {{journal}} : {{count}}",
     "journalAdjust": "Ajuster d’après les données",
     "journalAnnotation": "Texte du canevas",
-    "journalAdjusted": "Style ajusté d’après les données de {{journal}}. Vous pouvez annuler cette opération.",
+    "journalAdjusted": "Ajustement effectué d’après les données de {{journal}}. Vous pouvez annuler cette opération.",
     "journalRetry": "Réessayer",
     "journalProp": {
       "fontsize": "taille",
@@ -1106,7 +1113,7 @@
       "linewidth": "épaisseur de ligne"
     },
     "canvasFollows": "Ce canevas suit",
-    "canvasUnbound": "Ce canevas ne suit aucun style",
+    "canvasUnbound": "Aucun style suivi",
     "modeLabel": "Portée du style",
     "modeCanvas": "Canevas",
     "modeFigure": "Figure",
@@ -1127,6 +1134,7 @@
   "status": {
     "dragSyncCancelled": "La figure n’a pas pu être synchronisée ; le déplacement suivant n’a donc pas été appliqué. Réessayez.",
     "chartFrameStale": "Le rendu associé à ce graphique calculé n’est pas encore prêt ; la dernière modification n’a donc pas été appliquée. Réessayez une fois le rendu terminé.",
+    "chartPositionInvalid": "Cette position ne correspond à aucune coordonnée de données. La modification n’a pas été appliquée. Essayez une autre position.",
     "alignAllLocked": "Tous les objets sélectionnés sont verrouillés ; déverrouillez-les pour les organiser",
     "alignLockedSkipped_one": "{{count}} objet verrouillé ignoré",
     "alignLockedSkipped_many": "{{count}} objets verrouillés ignorés",
@@ -1374,6 +1382,13 @@
     "packageCanvasDescription": "Choisissez les canevas à inclure ; l’archive contiendra aussi les ressources qu’ils utilisent.",
     "exportTip": "Exporter en PNG / PDF",
     "fitCanvas": "Ajuster à la fenêtre",
+    "foreignExport": {
+      "body": "Cette mise en page appartient à un autre projet. Revenez à ce projet pour vérifier les figures et le dossier de destination avant l’exportation.",
+      "checking": "Vérification du projet d’origine et de la mise en page…",
+      "confirm": "Revenir et vérifier",
+      "failed": "Impossible de vérifier cette mise en page. Ouvrez-la dans son projet d’origine et réessayez.",
+      "title": "Changer de projet pour exporter ?"
+    },
     "foreignOpen": {
       "body": "Cette mise en page appartient au projet « {{name}} ». Si vous l’ouvrez ici, les figures de script qu’elle utilise seront introuvables.",
       "bodyUnnamed": "Cette mise en page appartient à un autre projet. Si vous l’ouvrez ici, les figures de script qu’elle utilise seront introuvables.",
@@ -1465,10 +1480,10 @@
   "hints": {
     "panel_editable": "Double-cliquez pour modifier le contenu de la figure.",
     "panel_layout_only": "Vous pouvez placer cette figure sur la page ; connectez son script source pour en modifier les éléments.",
-    "fast_edit_entered": "Vos modifications sont enregistrées dans cette mise en page. Le fichier d’origine reste intact.",
+    "fast_edit_entered": "Les modifications sont enregistrées dans cette mise en page.",
     "multi_select": "Utilisez la barre flottante près de la sélection pour aligner et répartir.",
-    "problem_found": "Sélectionnez un élément dans « Problèmes », à gauche, pour accéder à la figure et au réglage concernés.",
-    "layout_page_bounds": "La page blanche correspond à la taille de la figure exportée. Les largeurs une colonne et deux colonnes suivent les exigences actuelles ; vous pouvez les modifier dans l’onglet « Canevas », à droite.",
+    "problem_found": "Sélectionnez un élément dans « Problèmes », à gauche, pour le localiser.",
+    "layout_page_bounds": "La page correspond à la taille d’export",
     "fit_canvas": "Double-cliquez sur une zone vide pour recentrer le canevas",
     "edge_crop": "Faites glisser un bord pour redimensionner ; maintenez {{alt}} pour rogner",
     "ruler_guides": "Faites glisser un repère depuis la règle",
@@ -1482,7 +1497,7 @@
     "shift_multi": "⇧+clic pour sélectionner plusieurs objets, puis modifiez-les tous à la fois",
     "shortcut_help": "Appuyez sur ? pour afficher tous les raccourcis",
     "shortcutHelpOpen": "Ouvrir",
-    "pageBoundsOpen": "Ouvrir l’onglet Canevas",
+    "pageBoundsOpen": "Ajuster",
     "quick_layout": "Faites glisser l’espace entre les figures pour répartir la place de chacune"
   },
   "renderFailure": {
@@ -1918,7 +1933,7 @@
       "stoppedLate": "La conversion était déjà terminée ; l’arrêt est intervenu trop tard. Comparez, puis adoptez la nouvelle version si elle vous convient",
       "adopted": "Version adoptée. Ouverture de la nouvelle version…",
       "original": "Original",
-      "redrawn": "Version redessinée",
+      "redrawn": "Nouvelle version",
       "noPreview": "Aucun aperçu",
       "aspectDiffers": "Les proportions diffèrent d’environ {{pct}} % de l’original",
       "fail": {
@@ -1960,14 +1975,8 @@
         "r": "Il s’agit d’un script R ; {{product}} peut écrire à part une version Matplotlib directement modifiable, sans toucher à l’original.",
         "matlab": "Il s’agit d’un script MATLAB ; {{product}} peut écrire à part une version Matplotlib directement modifiable, sans toucher à l’original."
       },
-      "unverified": "{{product}} n’a pas exécuté R / MATLAB. Comparez les deux versions côte à côte avant d’utiliser la nouvelle",
-      "outputEvidence": "La capture d’une figure ne prouve pas que les tableaux, journaux ou autres sorties d’origine ont été conservés. Vérifiez-les avant d’adopter cette version.",
-      "outputSourceReferences": "Noms de fichiers mentionnés dans l’original (entrées éventuellement comprises) : {{files}}",
-      "outputWriteAttempts": "Tentatives d’écriture redirigées pendant la validation (elles ne prouvent pas qu’une écriture a abouti) : {{files}}",
-      "outputNoAttempts": "Aucune tentative d’écriture redirigée n’a été consignée pour cette exécution.",
-      "outputAttemptsUnavailable": "Aucun journal d’écriture n’est disponible pour cette exécution.",
-      "outputEvidenceTruncated": "Les noms de fichiers sont trop nombreux pour être tous affichés.",
-      "outputEvidenceLimits": "Ces indices peuvent être incomplets : les chemins dynamiques, les fichiers temporaires et les processus externes ne sont pas toujours consignés.",
+      "unverified": "R / MATLAB n’a pas été exécuté. Vérifiez la figure, les tableaux et les journaux",
+      "outputEvidence": "Vérifiez vous-même les tableaux, journaux et autres sorties",
       "files": {
         "state": {
           "match": "Identique",
@@ -1998,8 +2007,6 @@
         "adoptAnyway": "Adopter quand même",
         "adoptAsIs": "Adopter tel quel"
       },
-      "adoptAdds": "L’adoption ajoute uniquement {{files}} ; votre script d’origine reste intact",
-      "installed": "Installé pour ce projet : {{names}}",
       "btn": {
         "start": "Créer une version modifiable",
         "adopt": "Utiliser la nouvelle version",
@@ -2039,6 +2046,13 @@
         "placeholder": "Un chemin relatif au projet par ligne",
         "disclosure": "Lorsque vous réessaierez, ces fichiers seront fournis comme références à l’IA que vous avez choisie.",
         "retry": "Réessayer avec les références"
+      },
+      "info": {
+        "mentioned": "Fichiers cités par le script",
+        "written": "Tentatives d’écriture",
+        "adds": "Sera ajouté",
+        "installed": "Installé",
+        "partial": "La liste peut être incomplète : chemins dynamiques et fichiers temporaires n’y figurent pas."
       }
     },
     "envNotUsed": {
@@ -2073,6 +2087,8 @@
       }
     },
     "aiFix": {
+      "envClearTitle": "Effacer les variables d’environnement des scripts de ce projet ? Cela s’applique à toutes les exécutions suivantes et vous pouvez annuler.",
+      "envTitle": "Définir des variables d’environnement pour les scripts de ce projet ? Elles s’appliquent à toutes les exécutions suivantes et vous pouvez annuler.",
       "taskTitle": "Correction par l’IA",
       "round": "Tour {{n}}",
       "steps": {
@@ -2202,11 +2218,12 @@
         "network": "Impossible de joindre le service d’IA ; réessayez plus tard",
         "refused": "Le service d’IA a refusé cette requête",
         "other": "L’IA n’a pas pu corriger le problème cette fois-ci"
-      }
+      },
+      "otherPage": "Cette réparation a été lancée dans un autre navigateur. Confirmez-la là-bas, ou annulez-la puis relancez."
     },
     "inputs": {
       "title": "Entrées capturées",
-      "hint": "Choisissez les entrées à consigner lors de la prochaine exécution explicite. L’enregistrement relance seulement la vérification ; il n’exécute pas le script.",
+      "hint": "Choisissez les entrées à consigner lors de la prochaine exécution.",
       "projectFiles": "Fichiers du projet",
       "chooseFile": "Choisir un fichier…",
       "pathPlaceholder": "Chemin relatif au projet ou chemin de fichier",
@@ -2504,8 +2521,7 @@
     "scheme": "Palette",
     "search": "Rechercher une palette",
     "noMatch": "Aucune palette correspondante",
-    "notChosen": "Aucune palette choisie",
-    "intro": "Choisissez une palette : les groupes portant le même nom reçoivent la même couleur dans toutes les figures. Si vous changez de palette ensuite, chaque groupe conserve son emplacement de couleur.",
+    "original": "Couleurs d’origine",
     "groupFits": "Adaptées à ce canevas",
     "groupMore": "Autres",
     "styleBadge": "Style",
@@ -2544,7 +2560,7 @@
     "nameSep": " », « ",
     "vision": "Vision",
     "visionPreview": "Aperçu de la vision des couleurs",
-    "visionHint": "Aperçu uniquement : le canevas s’affiche tel qu’il est perçu avec ce type de vision des couleurs ; la mise en page et les exportations restent inchangées.",
+    "visionHint": "Aperçu uniquement ; l’exportation n’est pas affectée.",
     "groups": "Groupes",
     "groupCount_one": "{{count}} groupe",
     "groupCount_many": "{{count}} groupes",

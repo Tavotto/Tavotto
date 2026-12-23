@@ -19,6 +19,7 @@
 from __future__ import annotations
 
 import math
+from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -44,7 +45,37 @@ _UNSUPPORTED_PANEL_KEYS = tuple(
     if k != "figureSnapshot"
 )
 
-_RASTER_SUFFIX = (".png", ".jpg", ".jpeg", ".tif", ".tiff")
+
+def static_kind(panel: dict) -> str:
+    """没有脚本、没有 override 的磁盘子图在预检里的 kind（`raster` / `pdf`）。
+
+    严格同源对：前端 `web/src/lib/exportRoute.ts legacyEmbedsDiskBitmap`——文件种类走 `exportroute.panel_file_kind`
+    （不再自己数后缀），引用了历史快照的面板由归档出图、不嵌磁盘位图。向量 `tests/golden/layout_spec_vectors.json`。"""
+    from . import svgstore
+
+    if panel.get("figureOrigin") is not None:
+        return "pdf"
+    if panel.get("figureSnapshot") is not None:
+        try:
+            svgstore.validate_reference(panel.get("figureSnapshot"))
+            return "pdf"
+        except ValueError:
+            pass
+    return disk_kind(panel)
+
+
+def disk_kind(panel: dict) -> str:
+    """磁盘原件本身的 kind（`raster` / `pdf`），只看文件种类（`exportroute.panel_file_kind`）。
+
+    插件侧 `StaticSourceResolver` 永远交付磁盘文件、不加载快照 / 历史出处，所以 `classify_panels` 按**实际交付的来源**分类：
+    带快照的磁盘 PNG 在这里仍是位图，预检的 DPI 判据不能绕过。"""
+    from . import exportroute
+
+    return (
+        "raster"
+        if exportroute.panel_file_kind(str(panel.get("fileId") or "")) == exportroute.KIND_RASTER
+        else "pdf"
+    )
 
 
 class LayoutExportError(Exception):
@@ -107,7 +138,7 @@ def classify_panels(
                 except rc_sources.SourceError as exc:
                     out.append(PanelPlan(pid, fid, name, "refused", why=exc.code))
                     continue
-                kind = "raster" if fid.lower().endswith(_RASTER_SUFFIX) else "pdf"
+                kind = disk_kind(o)  # 实际交付的是磁盘文件，不是 static_kind 的「快照由归档出图」
                 out.append(PanelPlan(pid, fid, name, "static", kind=kind))
             else:
                 out.append(PanelPlan(pid, fid, name, "refused", why=why))
@@ -423,3 +454,150 @@ def canvas_spec(
         "texts": texts,
         "objects": objects,
     }
+
+
+# ---------------------------------------------------------------- 整页预检回包（插件与内置助手同一份）
+
+#: 子图量不出来的原因里属于「渲染失败」（桌面的 `render-error`）：其余（冻结 / 没有脚本 / R 捕获）是「查不了」，落 not_verifiable
+RENDER_FAILURES = ("open_failed", "export_failed")
+
+
+def skipped_checks(canvas: dict) -> list[str]:
+    """整页预检里**没有核**的几类（认得的输入要么兑现、要么明说）：桌面问题面板有、这条入口还没接的判据"""
+    objs = [o for o in canvas.get("objects") or [] if isinstance(o, dict) and not o.get("hidden")]
+    texts = [o for o in objs if o.get("type") == "text"]
+    skipped = []
+    if any(o.get("textFormat") == "latex" for o in texts):
+        skipped.append("math_typeset")  # 公式能不能排出来
+    if any(o.get("sourceFont") for o in texts):
+        skipped.append("source_font")  # 原图字体在本机是否可用
+    return skipped
+
+
+def raster_export_issues(profile: dict, formats: list[str], dpi: float) -> list[dict]:
+    """「这次导出请求本身」带来的检查项：位图格式的 dpi 够不够规范（`preflight.run` 判的是面板素材）。
+
+    插件侧 `bridge.export_raster_issues` 是同一判据（插件要兼容旧引擎，不能调这里），对拍见 `tests/test_agent_export_reference.py`。"""
+    from . import profiles
+
+    raster = {
+        str(f).lower() for f in ((profile.get("preferred_formats") or {}).get("raster") or ())
+    }
+    hit = [f for f in formats if f in raster]
+    try:
+        min_dpi, got = float(profile.get("min_raster_dpi") or 0), float(dpi)
+    except (TypeError, ValueError):
+        return []
+    if not hit or not min_dpi or got >= min_dpi:
+        return []
+    return [
+        {
+            "id": "raster-dpi",
+            "severity": profiles.severity_of(profile, "raster-dpi"),
+            "text": f"导出 {'/'.join(hit)} 用的 {got:g}dpi 低于规范的 {min_dpi:g}dpi",
+            "message": {
+                "key": "exportRasterDpi",
+                "params": {"formats": "/".join(hit), "dpi": f"{got:g}", "min": f"{min_dpi:g}"},
+            },
+            "object_ids": [],
+            "gids": [],
+            "detail": {"dpi": got, "min_dpi": min_dpi, "formats": hit},
+        }
+    ]
+
+
+def preflight_report(
+    state: Any,
+    profile: dict,
+    *,
+    stamp: dict,
+    amend: Callable[[list[dict]], None],
+    object_label: Callable[[dict], str],
+    blocking_note: str,
+) -> dict:
+    """整页预检回包：画布 spec → `preflight.run`（问题面板同一份判据）+ 调用方补的检查项（`amend`，如这次导出的 dpi）。
+
+    `state` 带 `layout / canvas / revision / plans / manifests / opened`。`object_label` / `blocking_note` 是调用方给模型看的措辞。"""
+    render_errors = {
+        p.id: p.why for p in state.plans if p.how == "refused" and p.why in RENDER_FAILURES
+    }
+    spec = canvas_spec(state.canvas, state.plans, state.manifests, render_errors=render_errors)
+    issues = run_canvas_preflight(spec, profile)
+    # 桌面才画得对的对象：不悄悄跳过，逐个点名列进「无法核验」（导出会因同一批对象整页拒绝）
+    for u in unfaithful_objects(state.canvas):
+        issues.append(
+            {
+                "id": "layout-object-not-exportable",
+                "severity": "not_verifiable",
+                "text": f"{object_label(u)}：插件入口暂不能导出，也没有按桌面口径检查",
+                "object_ids": [u["object"]],
+                "gids": [],
+                "detail": {"type": u["type"], "reason": u["reason"]},
+            }
+        )
+    amend(issues)
+    summary = preflight.summarize(issues)
+    out = {
+        "ok": True,
+        "layout": state.layout,
+        "canvas_id": state.canvas.get("id"),
+        "revision": state.revision,
+        "profile": stamp,
+        "page_mm": spec["page"],
+        "panels": [
+            {
+                "id": p.id,
+                "name": p.name,
+                "source": p.how,
+                **({"why": p.why} if p.why else {}),
+                "verified": state.manifests.get(p.id) is not None
+                or (p.how == "static" and p.kind == "raster"),
+            }
+            for p in state.plans
+        ],
+        "errors": summary["errors"],
+        "warnings": summary["warnings"],
+        "not_verifiable": summary["not_verifiable"],
+        "suggestions": summary["suggestions"],
+        "counts": summary["counts"],
+        "blocking": summary["blocking"],
+        # 与单图预检同一条口径：要用户点头 = 有 error 或有无法核验项
+        "needs_confirm": bool(summary["blocking"] or summary["not_verifiable"]),
+        "skipped_checks": skipped_checks(state.canvas),
+        "opened_sessions": state.opened,
+    }
+    if profile.get("journal_ref"):
+        out["journal_ref"] = profile["journal_ref"]
+    out["report"] = format_preflight(out, issues, blocking_note)
+    return out
+
+
+def format_preflight(out: dict, issues: list[dict], blocking_note: str) -> str:
+    head = f"《{out['profile'].get('label') or out['profile'].get('profile_id')}》 · 排版「{out['layout']}」"
+    lines = [head, f"页面 {out['page_mm']['w_mm']:g}×{out['page_mm']['h_mm']:g} mm"]
+    if not issues:
+        lines.append("✓ 全部通过")
+    label = {
+        "error": "✗ 阻断",
+        "warn": "! 警告",
+        "not_verifiable": "? 无法核验",
+        "suggestion": "· 建议",
+    }
+    for level in ("error", "warn", "not_verifiable", "suggestion"):
+        group = [i for i in issues if i["severity"] == level]
+        if not group:
+            continue
+        lines.append("")
+        lines.append(f"{label[level]}（{len(group)}）")
+        for issue in group:
+            where = "、".join(issue["gids"][:4]) or "、".join(issue["object_ids"][:4])
+            lines.append(f"  - {issue['text']}" + (f"  [{where}]" if where else ""))
+    if out["skipped_checks"]:
+        lines.append("")
+        lines.append(
+            "这次没核的项（本入口暂未接入，不代表通过）：" + "、".join(out["skipped_checks"])
+        )
+    if out["blocking"]:
+        lines.append("")
+        lines.append(blocking_note)
+    return "\n".join(lines)

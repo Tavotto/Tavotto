@@ -431,8 +431,15 @@ order: 210
   **图边往外 = 改图幅（ADR 0161 修订 2026-11-06）**：`figureFrameFacts` 有值（未裁剪、精确 manifest、`size_mm` 可编辑）时越过吸附半径走纯函数 `planEdgeGrow`：只改被拖那一维，两轴各按自己的缩放比换算（被拉伸过的老面板），缩放比不变所以文字 pt 不变。
   拖动中写 `interaction.figureEdgeBox`，虚线框由 `PageEdgeResize.LayoutFramePreview` 画（只挂在排版；预览与松手后的 `figureFramePending` 占位共用，缺了它 `PanelView` 收起旧图时画布上什么都不剩）；松手先丢裁剪事务再 `setFigureFrame` + `holdPlaceholder`，一条历史。裁剪过 / 不可编辑时停在图边，`cropDragStatus.growBlocked` 说原因。回到未裁剪用 `delete o.crop`：`= undefined` 会给什么都没变的拖动留一条空历史。
   **图边往里也 = 改图幅、⌥ = 裁剪（ADR 0161 修订 2026-11-09）**：`figureFrameFacts` 有值时不按 ⌥ 两个方向都走 `planEdgeGrow`（`outMm` 可负，钳到 `size_mm` 的 min / max），按住 ⌥ 才走 `planEdgeDepth` 裁剪（`alt` 同时放行越过内容边缘）；拖动中按 / 松 ⌥ 即时切换。裁剪过 / 图幅不可编辑的面板边柄照旧只裁剪。
+  引擎位图还在路上（取图中 / 挂上了没 `onLoad`，`exactPanelManifest` 为 null）时，拖边与就绪后一样改图幅（#3337）：`size_mm` 的值与上下限不是屏上几何，经 `panelEdgeCrop.frameFactsManifest` 读当前变体的 `exactPanelRender`（不是 `latest` 显示退路）；内容边缘仍只认 `exactPanelManifest`。
   缩小后 `holdPlaceholder` 的 `onSettled` 在新图回来那一刻调 `offerTextFit`：这一维**新增**探出量（`lib/edgeShrinkFit.axisOverflowMm`，逐元素判据就是预检「元素超出图幅」的 `preflight.drawnFigureRect`，同源 `engine/preflight.py::element_overflow`）超过容差 → 通知轨挂一条带按钮的提示
   （`setStatus` + `action`，owner `edge-text-fit:<id>`）；点了走 `actions.setFigureFrameScaled`：页面框不动，按 `planTextFit` 的「刚好放得下」图幅（现在 + 新增探出量，不超过拖之前）出图、整体等比缩进框里，一条历史；估短了新图回来再问一次。提示挂着时撤销 / 改过图幅，按钮什么都不做。
   看护：`lib/panelEdgeCrop.test.ts`、`lib/edgeShrinkFit.test.ts`、`canvas/panelEdgeCrop.test.tsx`、`canvas/layoutCornerFollow.test.tsx`、`canvas/context-bar/dragStatusBar.test.tsx`、`e2e/layout-panel-edge-crop.spec.ts`。
   **拖 / 粘贴文件进画布（ADR 0176）**：舞台 `onDrop` 的系统文件由 `useCanvasScriptDrop` 分派（图片 → `importAndPlace` → `addPanelToCanvas`，不绕过加图分层链；`.py` 的「打开并运行、图放进这张画布」不变）。
   单图编辑里拖进来的图与素材卡拖入一样：不带点、按常规规则摆放并切到多图排版。细则见 `asset-library.md` 末条。
+- **引线跟随**（ADR 0208 §六，2026-12-22）：带 `anchor` 的箭头 / 连接线 / 标签跟着目标走，规则在 `lib/anchorFollow`（与 `engine/anchorfollow.py` 严格同源）。
+  画在目标里面的形状改尺寸时跟中心、不跟边；箭头、文字和顶在边上的形状跟边。
+  只挂在 `documentStore.produceStamped` 一处，拖动、缩放、方向键、属性栏、对齐都经过它，动作里不要另写。手势里每一帧都**从手势起点**算
+  （`followGesture`），不按上一帧累加：拖动是按起手快照写绝对位置的，累加会把选区里的引线改歪。
+  `overrides: 'restored'` 与 `anchors: 'asWritten'` 的提交原样写（存储里的一整份 / 后端算好的方案）。`annotationsInside` 不带走锚在图外对象上的标注。
+  新增复制路径时，`remapLineIds` 旁边同样要调 `remapAnchors`，否则副本会跟着原件跑。看护 `lib/anchorFollow.golden.test.ts`、`store/anchorFollow.test.ts`。

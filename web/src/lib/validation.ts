@@ -126,6 +126,12 @@ export function fingerprintOf(
 export type ProblemCategory = 'text' | 'lines' | 'layout' | 'color' | 'file' | 'other'
 
 /**
+ * 问题的性质：`science` = 科学表达（图本身表达得对不对），`spec` = 图片规范（期刊 / 版式 / 文件要求）。
+ * 只用于「建议」档行尾的灰字标注；每条登记的规则都必须带一个（漏写是编译错误）。
+ */
+export type ProblemDomain = 'science' | 'spec'
+
+/**
  * 每条规则的**导航属性**：属于哪类上下文、有没有确定安全的修复、在问题面板里归哪一类。
  *
  * `fix` 是**规则的意图**，不是这一条命中的结论——真正能不能修由
@@ -135,83 +141,83 @@ export type ProblemCategory = 'text' | 'lines' | 'layout' | 'color' | 'file' | '
  */
 const RULES: Record<
   string,
-  { category: ProblemCategory; context: IssueContext; fix: FixKind; placement?: true }
+  { category: ProblemCategory; domain: ProblemDomain; context: IssueContext; fix: FixKind; placement?: true }
 > = {
-  'page-width': { category: 'layout', context: 'document', fix: 'user_choice' },
-  'page-aspect': { category: 'layout', context: 'document', fix: 'none' },
-  'missing-asset': { category: 'file', context: 'document', fix: 'none' },
-  'render-error': { category: 'file', context: 'document', fix: 'none' },
-  'stale-render': { category: 'file', context: 'document', fix: 'none' },
-  'unapplied-override': { category: 'file', context: 'document', fix: 'none' },
-  'raster-dpi': { category: 'file', context: 'document', fix: 'none' },
+  'page-width': { category: 'layout', domain: 'spec', context: 'document', fix: 'user_choice' },
+  'page-aspect': { category: 'layout', domain: 'spec', context: 'document', fix: 'none' },
+  'missing-asset': { category: 'file', domain: 'spec', context: 'document', fix: 'none' },
+  'render-error': { category: 'file', domain: 'spec', context: 'document', fix: 'none' },
+  'stale-render': { category: 'file', domain: 'spec', context: 'document', fix: 'none' },
+  'unapplied-override': { category: 'file', domain: 'spec', context: 'document', fix: 'none' },
+  'raster-dpi': { category: 'file', domain: 'spec', context: 'document', fix: 'none' },
   // 自动识别「看起来是线条图」且低于线条图下限：只是提示（用户在面板上把图的种类改成「照片」即消失），不是判据
-  'raster-dpi-kind-hint': { category: 'file', context: 'document', fix: 'none' },
-  'raster-text-not-verifiable': { category: 'file', context: 'document', fix: 'none' },
-  'panel-text-not-verifiable': { category: 'file', context: 'document', fix: 'none' },
-  'font-below-absolute-floor': { category: 'text', context: 'document', fix: 'safe_auto' },
-  'font-too-small': { category: 'text', context: 'document', fix: 'safe_auto' },
-  'font-too-large': { category: 'text', context: 'document', fix: 'safe_auto' },
+  'raster-dpi-kind-hint': { category: 'file', domain: 'spec', context: 'document', fix: 'none' },
+  'raster-text-not-verifiable': { category: 'file', domain: 'spec', context: 'document', fix: 'none' },
+  'panel-text-not-verifiable': { category: 'file', domain: 'spec', context: 'document', fix: 'none' },
+  'font-below-absolute-floor': { category: 'text', domain: 'spec', context: 'document', fix: 'safe_auto' },
+  'font-too-small': { category: 'text', domain: 'spec', context: 'document', fix: 'safe_auto' },
+  'font-too-large': { category: 'text', domain: 'spec', context: 'document', fix: 'safe_auto' },
   // 期刊「说明」的建议字号（suggestion 级，不是判据）：改不改是用户的判断，所以不给自动修复
-  'font-size-recommended': { category: 'text', context: 'document', fix: 'none' },
+  'font-size-recommended': { category: 'text', domain: 'spec', context: 'document', fix: 'none' },
   // 期刊要求无衬线而图里用了衬线（suggestion 级，不是判据）：换哪个无衬线字体是作者的选择，不给自动修复
-  'font-family-serif': { category: 'text', context: 'document', fix: 'none' },
+  'font-family-serif': { category: 'text', domain: 'spec', context: 'document', fix: 'none' },
   // 改成规范的拉丁字体是确定的；「装没装」由后端对真实渲染里画字的那张脸核验
   // （没装就如实退出，ADR 0080），所以它进了 safe_auto
-  'font-family-substituted': { category: 'text', context: 'document', fix: 'safe_auto' },
-  'cjk-fallback-missing': { category: 'text', context: 'document', fix: 'none' },
+  'font-family-substituted': { category: 'text', domain: 'spec', context: 'document', fix: 'safe_auto' },
+  'cjk-fallback-missing': { category: 'text', domain: 'spec', context: 'document', fix: 'none' },
   // 两条都 `fix: 'none'`：能修的动作是「换一个画得出这些字的字体」，
   // 而换哪一个只有用户说得出（自动挑一个会让同一份文档在两台机器上不一样）。
-  'glyph-missing': { category: 'text', context: 'document', fix: 'none' },
-  'glyph-substituted': { category: 'text', context: 'document', fix: 'none' },
+  'glyph-missing': { category: 'text', domain: 'spec', context: 'document', fix: 'none' },
+  'glyph-substituted': { category: 'text', domain: 'spec', context: 'document', fix: 'none' },
   // 公式排不出来：能修的动作是改公式本身（只有用户说得出写什么），所以 `fix: 'none'`；点击定位到那条文字
-  'math-unrenderable': { category: 'text', context: 'document', fix: 'none' },
+  'math-unrenderable': { category: 'text', domain: 'spec', context: 'document', fix: 'none' },
   // 原图字体在这台电脑上用不了（ADR 0164）：名字保留、导出按回退族画；修法是装回字体或自己改族，没有安全的自动修
-  'source-font-unavailable': { category: 'text', context: 'document', fix: 'none' },
+  'source-font-unavailable': { category: 'text', domain: 'spec', context: 'document', fix: 'none' },
   // 修法是外边距重排（ADR 0051 的 `adapt_margins`）：挪子图、不挪那条文字，有位移预算，
   // 改完真实渲染裁决；放不下就如实说「放不下」、一个字不改（ADR 0080）
-  'element-outside-figure': { category: 'layout', context: 'document', fix: 'safe_auto' },
-  'text-weight-policy': { category: 'text', context: 'document', fix: 'safe_auto' },
-  'legend-frame': { category: 'layout', context: 'document', fix: 'safe_auto' },
-  'legend-font-size': { category: 'text', context: 'document', fix: 'safe_auto' },
-  'tick-direction': { category: 'lines', context: 'document', fix: 'safe_auto' },
-  'spines-not-enclosed': { category: 'lines', context: 'document', fix: 'safe_auto' },
-  'line-width-off-preset': { category: 'lines', context: 'document', fix: 'safe_auto' },
+  'element-outside-figure': { category: 'layout', domain: 'spec', context: 'document', fix: 'safe_auto' },
+  'text-weight-policy': { category: 'text', domain: 'spec', context: 'document', fix: 'safe_auto' },
+  'legend-frame': { category: 'layout', domain: 'spec', context: 'document', fix: 'safe_auto' },
+  'legend-font-size': { category: 'text', domain: 'spec', context: 'document', fix: 'safe_auto' },
+  'tick-direction': { category: 'lines', domain: 'spec', context: 'document', fix: 'safe_auto' },
+  'spines-not-enclosed': { category: 'lines', domain: 'spec', context: 'document', fix: 'safe_auto' },
+  'line-width-off-preset': { category: 'lines', domain: 'spec', context: 'document', fix: 'safe_auto' },
   // 数据线比期刊要求的下限细：线宽是脚本里的数，没有安全的自动加粗（会改变图的外观与重叠），回脚本 / 属性里改
-  'line-width-below-min': { category: 'lines', context: 'document', fix: 'none' },
+  'line-width-below-min': { category: 'lines', domain: 'spec', context: 'document', fix: 'none' },
   // V-001 对数轴上有 ≤ 0 的值画不出来：绝不自动修（改 symlog / 线性轴、删点都是科学决策，归用户）
-  'log-axis-nonpositive': { category: 'lines', context: 'document', fix: 'none' },
+  'log-axis-nonpositive': { category: 'lines', domain: 'science', context: 'document', fix: 'none' },
   // V-002 线性轴上柱的基线被截掉：绝不自动修（从 0 起还是改成点图是作者的决定）
-  'bar-baseline-truncated': { category: 'lines', context: 'document', fix: 'none' },
+  'bar-baseline-truncated': { category: 'lines', domain: 'science', context: 'document', fix: 'none' },
   // 图例示意与它代表的曲线 / 柱样式不一致：没有对所有情形都成立的安全目标值，所以不进 safe_auto（不进「全部修复」）。
   // 给一颗用户逐条点的单项按钮「让图例跟随曲线」（`user_choice`，ADR 0219 §四）：删图例项上的 handle_* 并写 binding = follow_source
   // （只写 binding 修不好），与检查器「恢复跟随」共用 `legendModel.followSourcePlan`；只在写入后绑定指向这次核实的同一条曲线时
   // 才有（`buildIssue` 校验，不满足回 none，点击仍定位到那一项）
-  'legend-style-mismatch': { category: 'color', context: 'document', fix: 'user_choice' },
+  'legend-style-mismatch': { category: 'color', domain: 'science', context: 'document', fix: 'user_choice' },
   // 代理句柄（脚本自己画的示意线）与按文字唯一对上的曲线不一致：改的是脚本，没有一键修复（ADR 0219 修订 2026-12-14）
-  'legend-handle-style-mismatch': { category: 'color', context: 'document', fix: 'none' },
+  'legend-handle-style-mismatch': { category: 'color', domain: 'spec', context: 'document', fix: 'none' },
   // ADR 0219 关系层（结论在 worker，预检只折叠）：「以哪边为准」由作者定，不给一键修复
-  'errorbar-color-mismatch': { category: 'color', context: 'document', fix: 'none' },
-  'condition-style-mismatch': { category: 'color', context: 'document', fix: 'none' },
-  'colorbar-range-clipped': { category: 'color', context: 'document', fix: 'none' },
-  'twin-axis-color-mismatch': { category: 'color', context: 'document', fix: 'none' },
-  'annotation-target-outside': { category: 'layout', context: 'document', fix: 'none' },
+  'errorbar-color-mismatch': { category: 'color', domain: 'science', context: 'document', fix: 'none' },
+  'condition-style-mismatch': { category: 'color', domain: 'science', context: 'document', fix: 'none' },
+  'colorbar-range-clipped': { category: 'color', domain: 'science', context: 'document', fix: 'none' },
+  'twin-axis-color-mismatch': { category: 'color', domain: 'science', context: 'document', fix: 'none' },
+  'annotation-target-outside': { category: 'layout', domain: 'science', context: 'document', fix: 'none' },
   // V-011 干涉（真实渲染几何上撞上了）：修法是挪图例 / 重排外边距，要真实渲染裁决、可能放不下
   // （ADR 0051 的保留式规范化），目标值不唯一，不进 safe_auto；`specfix.FIXABLE_RULES` 也不含它们
   // ux31 第 8 条：画布文字（含序号）压住图内文字——挪文字或调图间距，目标位置不唯一；判不了的另给一条「无法核验」
-  'canvas-text-over-figure-text': { category: 'layout', context: 'document', fix: 'none' },
-  'figure-font-inconsistent': { category: 'text', context: 'document', fix: 'none' },
-  'canvas-text-not-verifiable': { category: 'file', context: 'document', fix: 'none' },
-  'text-overlap': { category: 'layout', context: 'document', fix: 'none' },
-  'text-over-axes': { category: 'layout', context: 'document', fix: 'none' },
-  'legend-over-data': { category: 'layout', context: 'document', fix: 'none' },
-  'axis-label-format': { category: 'text', context: 'document', fix: 'none' },
-  'axis-label-missing': { category: 'text', context: 'document', fix: 'none' },
-  'discouraged-colormap': { category: 'color', context: 'document', fix: 'none' },
-  'palette-semantic': { category: 'color', context: 'document', fix: 'none' },
-  'tick-label-count': { category: 'lines', context: 'document', fix: 'none' },
-  'bar-without-errorbar': { category: 'color', context: 'document', fix: 'none' },
-  'fit-without-ci': { category: 'color', context: 'document', fix: 'none' },
-  'palette-line-markers': { category: 'color', context: 'document', fix: 'none' },
+  'canvas-text-over-figure-text': { category: 'layout', domain: 'spec', context: 'document', fix: 'none' },
+  'figure-font-inconsistent': { category: 'text', domain: 'spec', context: 'document', fix: 'none' },
+  'canvas-text-not-verifiable': { category: 'file', domain: 'spec', context: 'document', fix: 'none' },
+  'text-overlap': { category: 'layout', domain: 'spec', context: 'document', fix: 'none' },
+  'text-over-axes': { category: 'layout', domain: 'spec', context: 'document', fix: 'none' },
+  'legend-over-data': { category: 'layout', domain: 'spec', context: 'document', fix: 'none' },
+  'axis-label-format': { category: 'text', domain: 'science', context: 'document', fix: 'none' },
+  'axis-label-missing': { category: 'text', domain: 'science', context: 'document', fix: 'none' },
+  'discouraged-colormap': { category: 'color', domain: 'science', context: 'document', fix: 'none' },
+  'palette-semantic': { category: 'color', domain: 'science', context: 'document', fix: 'none' },
+  'tick-label-count': { category: 'lines', domain: 'science', context: 'document', fix: 'none' },
+  'bar-without-errorbar': { category: 'color', domain: 'science', context: 'document', fix: 'none' },
+  'fit-without-ci': { category: 'color', domain: 'science', context: 'document', fix: 'none' },
+  'palette-line-markers': { category: 'color', domain: 'science', context: 'document', fix: 'none' },
   /*
    * `placement`：判的是**这个对象在画布页面上怎么摆**（`preflight._check_geometry`
    * 只读画布 rect_mm 与页面）。按原图导出时产物的页面盒 = 图幅、画布的 x/y/w/h
@@ -220,10 +226,10 @@ const RULES: Record<
    * 177.8 mm 的图摆在 150 mm 画布上，「仅此图」的原图导出被「超出页面范围」阻断）。
    * `hidden` 刻意不在里面：隐藏的图不做图内检查，那条 warn 是原图范围下唯一提示。
    */
-  'out-of-page': { category: 'layout', context: 'document', fix: 'none', placement: true },
-  'outside-margin': { category: 'layout', context: 'document', fix: 'none', placement: true },
-  'overlap': { category: 'layout', context: 'document', fix: 'none', placement: true },
-  'hidden': { category: 'layout', context: 'document', fix: 'none' },
+  'out-of-page': { category: 'layout', domain: 'spec', context: 'document', fix: 'none', placement: true },
+  'outside-margin': { category: 'layout', domain: 'spec', context: 'document', fix: 'none', placement: true },
+  'overlap': { category: 'layout', domain: 'spec', context: 'document', fix: 'none', placement: true },
+  'hidden': { category: 'layout', domain: 'spec', context: 'document', fix: 'none' },
 }
 
 /** 规则目录里没登记的 code：按 document / 不可自动修复处理，绝不猜。 */
@@ -232,6 +238,9 @@ const UNKNOWN_RULE = {
   context: 'document' as IssueContext,
   fix: 'none' as FixKind,
 }
+
+/** 规则的性质；目录里没有的 code 返回 null（不猜、不标）。 */
+export const ruleDomain = (code: string): ProblemDomain | null => RULES[code]?.domain ?? null
 
 export const ruleEntry = (code: string) => RULES[code] ?? UNKNOWN_RULE
 

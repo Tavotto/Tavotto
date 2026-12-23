@@ -1846,6 +1846,30 @@ export function drawnFigureRect(el: ManifestElement): [number, number, number, n
   return [x, y, w, h]
 }
 
+/** 一个元素最糟的那一边探出图幅多少（图自身 mm）；没有探出 = null。与 `engine/preflight.py::element_overflow` 同源 */
+export function elementOverflow(el: ManifestElement, manifest: Manifest): { side: string; over: number } | null {
+  const wMm = num(manifest.size_mm?.[0]) ?? 0
+  const hMm = num(manifest.size_mm?.[1]) ?? 0
+  if (wMm <= 0 || hMm <= 0) return null
+  const drawn = drawnFigureRect(el)
+  if (!drawn) return null
+  const [x, y, w, h] = drawn
+  // 四边各自探出多少；取最糟的一边，并列时取先出现的
+  let side = 'left'
+  let over = -x * wMm
+  for (const [cand, amount] of [
+    ['top', -y * hMm],
+    ['right', (x + w - 1.0) * wMm],
+    ['bottom', (y + h - 1.0) * hMm],
+  ] as const) {
+    if (amount > over) {
+      side = cand
+      over = amount
+    }
+  }
+  return over > FIGURE_CLIP_EPS_MM ? { side, over: r2(over)! } : null
+}
+
 /**
  * 图内元素超出图幅——导出时超出的部分会被**静默**裁掉（审计 T14）。
  * 与 `engine/preflight.py::_check_panel_clipping` 逐条同源：bbox **先折进
@@ -1855,29 +1879,11 @@ export function drawnFigureRect(el: ManifestElement): [number, number, number, n
 function checkPanelClipping(panel: PreflightPanelSpec, sink: Sink): void {
   const manifest = panel.manifest
   if (!manifest) return
-  const wMm = num(manifest.size_mm?.[0]) ?? 0
-  const hMm = num(manifest.size_mm?.[1]) ?? 0
-  if (wMm <= 0 || hMm <= 0) return
   const pid = panel.id
   for (const el of manifest.elements) {
-    const drawn = drawnFigureRect(el)
-    if (!drawn) continue
-    const [x, y, w, h] = drawn
-    // 四边各自探出多少（图自身 mm）；取最糟的一边，并列时取先出现的
-    let side = 'left'
-    let over = -x * wMm
-    for (const [cand, amount] of [
-      ['top', -y * hMm],
-      ['right', (x + w - 1.0) * wMm],
-      ['bottom', (y + h - 1.0) * hMm],
-    ] as const) {
-      if (amount > over) {
-        side = cand
-        over = amount
-      }
-    }
-    if (over <= FIGURE_CLIP_EPS_MM) continue
-    over = r2(over)!
+    const hit = elementOverflow(el, manifest)
+    if (!hit) continue
+    const { side, over } = hit
     sink.add('element-outside-figure', pf('elementOutsideFigure', { mm: g(over) }), {
       objectIds: [pid],
       gids: [el.gid],

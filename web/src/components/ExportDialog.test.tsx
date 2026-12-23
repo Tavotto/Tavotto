@@ -70,6 +70,7 @@ import { effectiveScope, issuesInScope } from '@/lib/problemList'
 import { useSelectionStore } from '@/store/selectionStore'
 import { useWorkspaceStore } from '@/store/workspace'
 import { useRuntimeAssetStore } from '@/store/runtimeAssetStore'
+import { requireOne } from '@/test/requireOne'
 import { useScriptRunStore } from '@/store/scriptRunStore'
 import { usePdfFontFacts } from '@/store/pdfFontFacts'
 import { SCRIPT_BACKED_SOURCE_POLICY } from '@/lib/artifactValidation'
@@ -189,6 +190,10 @@ function stubFetch() {
                 ])
               : [],
           warnings: jobWarnings,
+          // 后端回显请求（`ExportRequest.to_payload`）：结果块据此分清「用户要的轮廓」与「意外的轮廓」
+          ...(exportBodies[exportBodies.length - 1]?.svg_outline_text === true
+            ? { request: { svg_outline_text: true } }
+            : {}),
           conflicts: status === 'conflict' ? ['a.pdf'] : [],
           export_dir: '/out',
           error: null,
@@ -343,6 +348,7 @@ async function setupRaster(
   })
 }
 
+const openProblemsLink = () => document.body.querySelector<HTMLButtonElement>('[data-export-open-problems]')
 const button = (label: string) =>
   [...document.body.querySelectorAll('button')].find((b) => b.textContent?.includes(label))
 
@@ -350,6 +356,9 @@ const button = (label: string) =>
 const formatBox = (title: string) =>
   document.body.querySelector<HTMLInputElement>(`[data-export-formats] [data-export-format="${title.toLowerCase()}"] input[type="checkbox"]`)!
 /** 位图分辨率下拉：只在选了位图格式时出现（工作台批次起它坐在文件名那一行右侧，没有「分辨率」文字标签） */
+/** 导出窗口里「规范」下拉的触发器 */
+const profileTrigger = () => requireOne(document.body, '[data-export-profile-select] [data-select-trigger]')
+
 const ppiSelect = () => document.body.querySelector('[role="combobox"][aria-label="位图分辨率"]')
 /** 知情确认框：格式那五颗复选框排在它前面，**不能拿页面里的第一颗**——认产品给的锚点 */
 const confirmBox = () =>
@@ -1924,7 +1933,7 @@ describe('产物核验（ADR 0068）：未核验不显示绿', () => {
     expect(badge()).toBeNull()
   })
 
-  it('可选项 failed：文件已交付，但红着说出是哪一项', async () => {
+  it('可选项 failed：文件已交付，但用正文色说出是哪一项（不染色，数量在摘要行）', async () => {
     jobOutputs = [
       output(manifest({ integrity: 'verified', size: 'verified', dpi_tag: 'failed', raster_density: 'unknown' })),
     ]
@@ -1933,7 +1942,9 @@ describe('产物核验（ADR 0068）：未核验不显示绿', () => {
     await openResultDetail()
     expect(badge()?.dataset.inspection).toBe('failed')
     expect(badge()?.textContent).toBe('核验未通过：分辨率标签')
-    expect(badge()?.className).toContain('text-danger')
+    expect(badge()?.className).toContain('text-ink')
+    expect(badge()?.className).not.toMatch(/text-(danger|warn)/)
+    expect(document.body.querySelector('[data-export-result]')?.textContent).toContain('核验未通过')
   })
 
   // 成品实测字号（ADR 0203）：唯一带数的一项——失败时说出界面上显示的两个数；
@@ -2009,14 +2020,15 @@ describe('产物核验（ADR 0068）：未核验不显示绿', () => {
     await click(button('开始导出')!)
     const result = document.body.querySelector('[data-export-result]')
     expect(result, '有留意的结果必须留在对话框里').not.toBeNull()
-    expect(result?.textContent).toContain('1 个文件有需留意的地方，见详情')
+    expect(result?.textContent).toContain('1 个需留意')
     await openResultDetail()
     const lines = [...document.body.querySelectorAll<HTMLElement>('[data-inspection-advisory]')]
     // 不认识的码不画（老前端 + 新服务端）
     expect(lines.map((l) => l.dataset.inspectionAdvisory)).toEqual(['type3_fonts', 'scripted_raster'])
-    expect(lines[0].textContent).toContain('Type 3 字体（DejaVuSans）')
+    expect(lines[0].textContent).toContain('Type 3 字体')
+    expect(lines[0].title).toBe('DejaVuSans')
     expect(lines[1].textContent).toContain('plot.png 是整张位图嵌进来的')
-    expect(lines[1].className).toContain('text-warn')
+    expect(lines[1].className).not.toMatch(/text-(danger|warn)/)
     // 留意不是失败：没有红色的核验未通过
     expect(document.body.querySelector('[data-inspection="failed"]')).toBeNull()
   })
@@ -2110,9 +2122,9 @@ describe('产物核验（ADR 0068）：未核验不显示绿', () => {
       await openResultDetail()
       await until(() => redrawButton() !== null)
       const btn = redrawButton()
-      expect(btn?.textContent).toBe('用脚本重画并重新导出')
+      expect(btn?.textContent).toBe('重画并导出')
       // 紧跟在 Type 3 那一句下面
-      expect(btn?.parentElement?.previousElementSibling?.getAttribute('data-inspection-advisory')).toBe('type3_fonts')
+      expect(btn?.previousElementSibling?.getAttribute('data-inspection-advisory')).toBe('type3_fonts')
       expect(exportBodies).toHaveLength(1)
       await click(btn!)
       await until(() => exportBodies.length === 2)
@@ -2238,6 +2250,34 @@ describe('产物核验（ADR 0068）：未核验不显示绿', () => {
     )
   })
 
+  it('SVG「文字转为轮廓」：只在勾着 SVG 时出现，默认关、请求里没有这个键；打开后请求带 svg_outline_text，回执不再把预期的轮廓当意外说', async () => {
+    const svg = {
+      ...output(manifest({ integrity: 'verified', size: 'verified' })),
+      format: 'svg',
+      name: 'a.svg',
+      manifest: { ...manifest({ integrity: 'verified', size: 'verified' }), format: 'svg', text_outlined: true },
+    }
+    jobOutputs = [svg]
+    await setup(9)
+    const toggle = () => document.body.querySelector<HTMLElement>('[data-export-svg-outline-text] [role="switch"], [data-export-svg-outline-text] button, [data-export-svg-outline-text] input')
+    if (formatBox('SVG').checked) await click(formatBox('SVG'))
+    expect(document.body.querySelector('[data-export-svg-outline-text]'), '没勾 SVG 时不该出现').toBeNull()
+    await click(formatBox('SVG'))
+    expect(document.body.querySelector('[data-export-svg-outline-text]')?.textContent).toContain('SVG 文字转为轮廓')
+    await click(button('开始导出')!)
+    expect('svg_outline_text' in exportBodies[0]).toBe(false)
+    // 没要轮廓却得到轮廓：照旧说一句
+    expect(document.body.querySelector('[data-export-result]')?.textContent).toContain('已转成路径')
+    expect(toggle(), '开关不见了').toBeTruthy()
+    await click(toggle()!)
+    expect(toggle()!.getAttribute('aria-checked')).toBe('true')
+    await click(document.body.querySelector<HTMLButtonElement>('[data-export-again]')!)
+    expect(exportBodies.length).toBe(2)
+    expect(exportBodies[1].svg_outline_text).toBe(true)
+    expect(exportBodies[1].formats).toContain('svg')
+    expect(document.body.querySelector('[data-export-result]')?.textContent).not.toContain('已转成路径')
+  })
+
   it('SVG 文字仍是文字（text_outlined 为 false / 缺席）：回执里没有那一句', async () => {
     jobWarnings = ['预览与画布略有出入']
     jobOutputs = [{ ...output(manifest({ integrity: 'verified', size: 'verified' })), format: 'svg', name: 'a.svg' }]
@@ -2282,7 +2322,7 @@ describe('检查摘要只给数量，完整清单在问题面板', () => {
     await setup(9, { w: 80, h: 40 }, 40)
     expect(text()).toContain('1 项需留意')
     expect(text()).not.toContain('页面比例')   // 明细归问题面板
-    const open = button('在问题面板中查看')!
+    const open = openProblemsLink()!
     await click(open)
     expect(useUiStore.getState().leftTab).toBe('problems')
     expect(useUiStore.getState().exportOpen).toBe(false)
@@ -3044,11 +3084,13 @@ describe('T33 · 检查摘要按导出目标取范围', () => {
     const record = useProfileStore.getState().specs.find((r) => r.id === DEFAULT_PROFILE_ID)
     expect(record, '夹具里有默认规范').toBeTruthy()
     const specName = profileName(record!)
-    expect(ok!.textContent).toContain(`按「${specName}」未发现问题`)
-    expect(ok!.textContent).toContain('仅查原图「Fig1」')
+    expect(ok!.textContent).toContain('未发现问题')
+    // 规范与范围在悬停里（读屏照读），看得见的只有一句
+    expect(ok!.getAttribute('title')).toContain(specName)
+    expect(ok!.getAttribute('title')).toContain('仅查原图「Fig1」')
     expect(ok!.textContent).not.toContain('检查通过')
-    // 覆盖范围说在明处：识别不出的内容不在检查之内
-    expect(ok!.querySelector('[data-export-check-coverage]')?.textContent).toContain('不在检查之内')
+    // 覆盖范围同样在悬停里：只查识别得出的内容
+    expect(ok!.getAttribute('title')).toContain('仅检查可识别的')
     expect(button('开始导出')!.hasAttribute('disabled')).toBe(false)
 
     await click(radios()[1])
@@ -3150,7 +3192,7 @@ describe('#1228 评审 P2 · 不在画布上的原图不借画布的检查结论
     await setupOff()
     const canvasErrors = useValidationStore.getState().issues.filter((i) => i.severity === 'error').length
     expect(canvasErrors, '前提：当前画布上有阻断项').toBeGreaterThan(0)
-    expect(checkScope()).toBe('「Fig9」不在画布上，这次导出不做投稿前检查')
+    expect(checkScope()).toBe('这张图不在画布上，未检查')
     expect(document.body.querySelector('[data-export-check-ok]')).toBeNull()
     expect(text()).not.toMatch(/\d+ 项要改/)
     // 没查成：不拦导出、也没有警告句，仍记进报告的 checkFailed 档
@@ -3184,7 +3226,7 @@ describe('T33 · 检查区只有计数芯片与问题面板入口', () => {
   const list = () => document.body.querySelector('[aria-label="阻断性问题"]')
   const locateButtons = () => [...document.body.querySelectorAll('button')].filter((b) => b.textContent === '定位')
 
-  it('检查区不逐条列阻断项、没有「定位」入口和任何警告句：只有计数芯片 +「在问题面板中查看」', async () => {
+  it('检查区不逐条列阻断项、没有「定位」入口和任何警告句：只有计数芯片 +「查看」', async () => {
     await stage({
       panels: [panel],
       renders: { 'Fig1.pdf': manifestWithTicks(1, 7.5) },
@@ -3197,7 +3239,7 @@ describe('T33 · 检查区只有计数芯片与问题面板入口', () => {
     expect(document.body.querySelector('[data-blocking-issue]')).toBeNull()
     expect(locateButtons()).toHaveLength(0)
     expect(text()).not.toContain('投稿可能被退回')
-    expect(button('在问题面板中查看'), '问题面板入口仍在').toBeTruthy()
+    expect(openProblemsLink(), '问题面板入口仍在').toBeTruthy()
     expect(button('开始导出')!.hasAttribute('disabled')).toBe(false)
   })
 
@@ -3244,19 +3286,19 @@ describe('T33 · 检查区只有计数芯片与问题面板入口', () => {
     expect(useInspectorPrefs.getState().foldOpen['problems:suggest']).toBe(true)
     expect(useUiStore.getState().exportOpen).toBe(false)
   })
-  it('「在问题面板中查看」同样让开而不丢状态；换了文档才重置', async () => {
+  it('「查看」同样让开而不丢状态；换了文档才重置', async () => {
     await stage({ panels: [panel], renders: { 'Fig1.pdf': manifestWithTicks(1, 7.5) } })
     await mountDialogs()
     await openDialog()
     await typeFilename('kept')
-    await click(button('在问题面板中查看')!)
+    await click(openProblemsLink()!)
     expect(useUiStore.getState().exportOpen).toBe(false)
     expect(useUiStore.getState().leftTab).toBe('problems')
     await openDialog()
     expect(filenameInput().value).toBe('kept')
 
     await typeFilename('x')
-    await click(button('在问题面板中查看')!)
+    await click(openProblemsLink()!)
     expect(useUiStore.getState().exportOpen).toBe(false)
     await act(async () => {
       await useDocumentStore.getState().switchDocument(strictProject(), 'd_other')
@@ -3320,7 +3362,7 @@ const originalRadio = () => scopeRadios()[0]
 const figureOptions = () =>
   [...document.body.querySelectorAll('[data-export-preview-tab]:not([data-export-preview-tab="page"])')] as HTMLElement[]
 
-describe('检查芯片 / 「在问题面板中查看」带着导出目标去（#1106 P2）', () => {
+describe('检查芯片 / 「查看」带着导出目标去（#1106 P2）', () => {
   /** 面板此刻会当作「当前图」的那张（与 `useCurrentFigure` 同一个判据） */
   const panelCurrentFigure = () =>
     currentFigureOf(
@@ -3383,14 +3425,14 @@ describe('检查芯片 / 「在问题面板中查看」带着导出目标去（#
     expect(all.length, '前提：整份排版里确实比 A 多').toBeGreaterThan(listed.length)
   })
 
-  it('校验失败、保留上一轮结果的分支：「在问题面板中查看」打开面板，problemFilter 是 null 而不是 click event', async () => {
+  it('校验失败、保留上一轮结果的分支：「查看」打开面板，problemFilter 是 null 而不是 click event', async () => {
     await twoWithErrorOnP2()
     await act(async () => {
       useValidationStore.setState({ failed: true })
     })
-    expect(text()).toContain('来自更早一次')
+    expect(text()).toContain('检查未完成，沿用上次结果')
     useUiStore.getState().setProblemFilter(['warn'])
-    await click(button('在问题面板中查看')!)
+    await click(openProblemsLink()!)
     expect(useUiStore.getState().leftTab).toBe('problems')
     // 筛选必须是 null 或等级数组——click event 被当成 severities 存进去，面板一打开 `.includes` 就崩
     const f = useUiStore.getState().problemFilter
@@ -3398,9 +3440,9 @@ describe('检查芯片 / 「在问题面板中查看」带着导出目标去（#
     expect(f).toBeNull()
   })
 
-  it('「在问题面板中查看」同样带目标', async () => {
+  it('「查看」同样带目标', async () => {
     await twoWithErrorOnP2()
-    await click(button('在问题面板中查看')!)
+    await click(openProblemsLink()!)
     expect(panelCurrentFigure()).toBe('p2')
     expect(useUiStore.getState().problemScope).toBe('figure')
   })
@@ -3857,6 +3899,20 @@ describe('每张图单独导出：依次发多个作业（后端协议不变）'
     expect(useExportStore.getState().batch!.aggregate!.outputs).toHaveLength(2)
   })
 
+  it('文字转轮廓：合并 PDF 的纯 PDF 作业不拖累整批汇总的轮廓判断', () => {
+    const svgOut = { format: 'svg', name: 'a.svg' }
+    const agg = aggregateBatch({
+      results: [
+        { job_id: 'a', status: 'done', outputs: [svgOut], warnings: [], conflicts: [], request: { svg_outline_text: true } } as never,
+        { job_id: 'm', status: 'done', outputs: [{ format: 'pdf', name: 'all.pdf' }], warnings: [], conflicts: [], request: {} } as never,
+      ],
+      resultNames: ['Fig1', 'all'],
+      failedStarts: [],
+      cancelRequested: false,
+    })
+    expect(agg.request?.svg_outline_text).toBe(true)
+  })
+
   it('QA-WIN-24：没有任何错误详情的失败行不露出 {{error}} 占位符', () => {
     const agg = aggregateBatch({
       results: [{ job_id: 'x', status: 'failed', outputs: [], warnings: [], conflicts: [], error: null } as never],
@@ -4224,7 +4280,7 @@ describe('visible export recovery', () => {
     await act(async () => { await runExport(input()) })
     expect(document.querySelector('[data-export-failed]')).toBeNull() // 走的是逐项结果分支
     await openResultDetail()
-    expect(document.querySelectorAll('[data-export-result] p.text-danger-content').length).toBe(2)
+    expect(document.querySelectorAll('[data-export-result] [data-export-output-failed]').length).toBe(2)
     expect(document.querySelector('[data-task-diagnostic][data-task-diagnostic-kind="export"]')).toBeTruthy()
   })
 
@@ -4593,13 +4649,13 @@ describe('预览信息完善（PR3）：缩略图说真话', () => {
     expect(preview).toHaveBeenCalledTimes(2)
   })
 
-  it('透明背景（QA 1207 P1-5）：范围里有没有脚本的图时，开关下面说一句只去画布背景；全有脚本就不说', async () => {
+  it('透明背景（QA 1207 P1-5）：范围里有没有脚本的图时，悬停那一行说只去画布背景；全有脚本就不说', async () => {
     await setup(9)
     const toggle = document.body.querySelector<HTMLElement>('[aria-label="透明背景（仅 PNG / TIFF）"]')!
     const caption = () => document.body.querySelector('[data-export-transparent-page-only]')
     expect(caption(), '没勾透明背景时不说').toBeNull()
     await click(toggle)
-    expect(caption()?.textContent).toBe('没有脚本的图仅去掉画布背景，图自身的底色保留。')
+    expect(caption()?.getAttribute('title')).toBe('没有脚本的图仅去除画布背景。')
     // 这张图有可运行脚本：底色由脚本重画去掉，不再有这句
     await act(async () => {
       useAssetStore.setState({ byId: { 'Fig1.pdf': { id: 'Fig1.pdf', mtime: 1, script: 'fig1.py' } } } as never)
@@ -5010,9 +5066,9 @@ describe('导出页改版（beta 0.19.0b3 反馈）', () => {
     await setup(9)
     await click(q('[data-export-start]')!)
     expect(q('[data-export-result]')!.textContent).toContain('2 个成功，1 个失败')
-    expect(q('[data-export-result] p.text-danger-content')).toBeNull()
+    expect(q('[data-export-output-failed]')).toBeNull()
     await openResultDetail()
-    expect(q('[data-export-result] p.text-danger-content')).toBeTruthy()
+    expect(q('[data-export-output-failed]')?.textContent).toMatch(/^TIFF.+/)
   })
 
   it('核验未通过的文件不能藏进详情：摘要行上点名数量；「未核验」常态则不上摘要', async () => {
@@ -5299,7 +5355,7 @@ describe('按期刊检查时导出初值跟着期刊走（2026-11-11）', () => 
     if (!Element.prototype.scrollIntoView) {
       Object.defineProperty(Element.prototype, 'scrollIntoView', { value: () => {}, configurable: true })
     }
-    const trigger = document.body.querySelector('[role="combobox"][aria-label="出版规范"]') as HTMLElement
+    const trigger = profileTrigger()
     expect(trigger, '找不到规范下拉').toBeTruthy()
     await click(trigger)
     const opts = [...document.body.querySelectorAll<HTMLElement>('[role="option"]')]
@@ -5312,6 +5368,29 @@ describe('按期刊检查时导出初值跟着期刊走（2026-11-11）', () => 
       useDocumentStore.getState().undo()
     })
     expect(useDocumentStore.getState().doc.profile?.journalRef?.id).toBe('acta-materialia')
+  })
+
+  it('规范下拉末尾「选择期刊」展开期刊选择器：导出窗口不关、已选设置还在', async () => {
+    await setup(9)
+    if (!Element.prototype.scrollIntoView) {
+      Object.defineProperty(Element.prototype, 'scrollIntoView', { value: () => {}, configurable: true })
+    }
+    const png = () => formatBox('PNG')
+    const before = png().checked
+    await click(png())
+    const trigger = profileTrigger()
+    await click(trigger)
+    const entry = requireOne(document.body, '[data-select-option="__choose-journal__"]')
+    const profile = useDocumentStore.getState().doc.profile
+    await click(entry)
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 10))
+    })
+    requireOne(document.body, '[data-journal-list]')
+    expect(useUiStore.getState().exportOpen).toBe(true)
+    // 那一项不是规范：文档的绑定不动
+    expect(useDocumentStore.getState().doc.profile).toBe(profile)
+    expect(png().checked).toBe(!before)
   })
 
   it('PDF + PNG → PDF + TIFF，分辨率取期刊最高档 1000；PNG 仍能勾，名字后有标记、气泡说期刊没列出', async () => {
@@ -5347,7 +5426,7 @@ describe('按期刊检查时导出初值跟着期刊走（2026-11-11）', () => 
   it('「规范」下拉显示期刊名（期刊底不在清单里，此前是空白）', async () => {
     await setup(9)
     await bindActa()
-    const trigger = document.body.querySelector('[role="combobox"][aria-label="出版规范"]')
+    const trigger = profileTrigger()
     expect(trigger?.textContent).toContain('Acta Materialia')
   })
 
@@ -5358,7 +5437,7 @@ describe('按期刊检查时导出初值跟着期刊走（2026-11-11）', () => 
     expect(document.body.querySelector('[data-export-journal-dpi]')).toBeNull()
   })
 
-  it('预览台底栏签发印记与交付清单明细：干净完成时在尺寸行右侧亮出中性墨色格式印记（无绿色、零位移），状态槽对齐右栏、详情里带格式标签与体积且不带日志复制钮', async () => {
+  it('预览台底栏签发印记与交付清单明细：干净完成时在尺寸行右侧亮出中性墨色格式印记（无绿色、零位移），状态槽对齐右栏、详情里带文件名与体积且不带日志复制钮', async () => {
     jobWarnings = []
     await setup(9)
     expect(document.body.querySelector('[data-export-signoff]')).toBeNull()
@@ -5367,8 +5446,10 @@ describe('按期刊检查时导出初值跟着期刊走（2026-11-11）', () => 
     expect(document.body.querySelector('[data-export-signoff]')).not.toBeNull()
     expect(document.body.querySelector('[data-export-status]')?.className).toContain('md:w-[500px]')
     await openResultDetail()
-    expect(document.body.querySelector('[data-export-format-tag]')?.textContent).toBe('PDF')
-    expect(document.body.querySelector('[data-export-output-meta]')?.textContent).toContain('80 × 60 mm · 1.2 KB')
+    expect(document.body.querySelector('[data-export-output-row]')?.textContent).toContain('.pdf')
+    const meta = document.body.querySelector<HTMLElement>('[data-export-output-meta]')
+    expect(meta?.textContent).toMatch(/^1\.2\sKB$/)
+    expect(meta?.title).toMatch(/^80 × 60\smm · 1\.2\sKB$/)
     expect(document.body.querySelector('[data-export-result] [data-notice-copy]')).toBeNull()
   })
 })

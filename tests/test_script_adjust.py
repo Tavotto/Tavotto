@@ -803,6 +803,7 @@ def main():
     im = ax.imshow(np.linspace(0, 1, 144).reshape(12, 12), cmap="magma")
     cb = fig.colorbar(im, ax=ax)
     cb.set_label("signal")
+    cb.outline.set_edgecolor((.2, .4, .6, .5))
     fig.savefig("Fig1.pdf")
 
 
@@ -1261,6 +1262,7 @@ _DOTS = "axes_0.scatter_2"  # 误差棒的竖线、茎的竖线也在 ax.collect
                 {"gid": _CB, "prop": "label", "value": "intensity"},
                 {"gid": "axes_1.ylabel", "prop": "text", "value": "flux"},
                 {"gid": _CB, "prop": "outline_width", "value": 2.5},
+                {"gid": _CB, "prop": "outline_color", "value": "#B33F65"},
                 {"gid": _CB, "prop": "outline_visible", "value": True},
             ],
             0,
@@ -1339,6 +1341,11 @@ def test_colorbar_edits_combine_like_the_editor(cbar_project, patches, residual)
             {"gid": _ERR, "prop": "linewidth", "value": 3.0},
             {"gid": _ERR, "prop": "alpha", "value": 0.5},
         ],
+        # 误差线自己的颜色盖在整条的颜色上，与先后无关
+        [
+            {"gid": _ERR, "prop": "ecolor", "value": "#000000"},
+            {"gid": _ERR, "prop": "color", "value": "#d62728"},
+        ],
         # 茎叶、散点的示意线一格不止一个 artist / 大小现算：同样靠整份重排
         [
             {"gid": _STEMS, "prop": "color", "value": "#9467bd"},
@@ -1369,6 +1376,7 @@ def test_colorbar_edits_combine_like_the_editor(cbar_project, patches, residual)
         "errorbar-alone-legend-follows",
         "errorbar-then-legend",
         "legend-then-errorbar",
+        "errorbar-own-color-over-series",
         "stem-and-scatter-legend-follow",
         "scatter-marker-stem-style",
         "rename-last",
@@ -1784,6 +1792,12 @@ _XT = "axes_0.xticks"
             {"gid": _XT, "prop": "major_mode", "value": "step"},
             {"gid": _XT, "prop": "major_step", "value": 0.5},
         ],
+        [
+            {"gid": _XT, "prop": "weight", "value": "bold"},
+            {"gid": _XT, "prop": "style", "value": "italic"},
+            {"gid": _XT, "prop": "major_mode", "value": "fixed"},
+            {"gid": _XT, "prop": "major_values", "value": [0, 1, 2, 3, 4, 5, 6, 7, 8, 9]},
+        ],
         # 切到固定间隔而没给步长：取脚本原样的刻度在**落下之后的视区**里的间距（xlim 放宽到 40，间距是 5 而不是 1），
         # 步长相同的写法验不出先后，这一条才验得出
         [
@@ -1827,10 +1841,13 @@ _XT = "axes_0.xticks"
             {"gid": _XT, "prop": "minor_step", "value": 0.25},
             {"gid": _XT, "prop": "minor_length", "value": 5.0},
             {"gid": _XT, "prop": "minor_width", "value": 1.2},
+            {"gid": _XT, "prop": "mark_color", "value": "#c43628"},
+            {"gid": _XT, "prop": "minor_mark_color", "value": "#0033e4"},
         ],
     ],
     ids=[
         "step-and-xlim",
+        "tick-face-and-new-ticks",
         "step-without-a-step-after-xlim",
         "fixed-without-values-after-xlim",
         "text-after-xlim",
@@ -1916,6 +1933,24 @@ def test_tick_keys_of_one_axis_make_one_call_in_the_editors_order():
         )
     ]
     assert order == sorted(order), order
+
+
+@real_worker
+def test_values_edit_on_scripted_fixed_ticks_is_written(tmp_path, monkeypatch):
+    """脚本自己 `set_xticks` 过、只改刻度值那张列表（不另发 `major_mode`）：导出脚本照引擎认成固定刻度。"""
+    script = SCRIPT.replace(
+        '    fig.savefig("Fig1.pdf")',
+        '    ax.set_xticks([0, 1, 2])\n    fig.savefig("Fig1.pdf")',
+    )
+    assert script != SCRIPT
+    m, figs = _open_project(tmp_path, monkeypatch, script)
+    try:
+        edit = {"gid": _XT, "prop": "major_values", "value": [0.0, 0.5, 2.0]}
+        body = _export(m.app.test_client(), [edit], formats=[])
+        assert body["status"] == "done", body
+        assert _script_output(body)["script_report"]["written"] == 1
+    finally:
+        _close_project(m, figs)
 
 
 @real_worker
@@ -2083,6 +2118,63 @@ def test_tick_width_and_label_text_on_a_3d_axes_stay_with_the_replay():
 def test_inverted_axes_replay_identically(project):
     client, _figs = project
     body = _export(client, [{"gid": "axes_0", "prop": "invert_y", "value": True}], formats=[])
+    assert body["status"] == "done", body
+
+
+@pytest.mark.parametrize(
+    ("patched", "shown", "written"),
+    [
+        ([0.0, 3.0], [3.0, 0.0], "set_zlim(3.0, 0.0)"),  # 脚本翻转过：方向保住
+        ([0.0, 3.0], [0.0, 3.0], "set_zlim(0.0, 3.0)"),
+        ([3.0, 0.0], [3.0, 0.0], "set_zlim(3.0, 0.0)"),
+    ],
+)
+def test_range_endpoints_are_written_in_the_direction_the_engine_applied(patched, shown, written):
+    """`manifest` 是改完之后的状态：端点顺序照它的方向排，不照用户输入的顺序。"""
+    el = {"gid": "axes_0", "role": "axes3d", "editable": [{"prop": "zlim", "value": shown}]}
+    patch = {"gid": "axes_0", "prop": "zlim", "value": patched}
+    out = scriptadjust.build(b"import os\n", "Fig1", [patch], {"elements": [el]}, version="9.9")
+    assert written in out.data.decode("utf-8")
+
+
+#: 脚本自己翻转过的轴：2D 子图的 y、3D 子图的 z（引擎改范围时保住方向，写回的语句也得保住）
+FLIPPED_SCRIPT = """\
+import matplotlib
+matplotlib.use("Agg")
+import matplotlib.pyplot as plt
+
+
+def main():
+    fig = plt.figure(figsize=(6, 3))
+    flat = fig.add_subplot(121)
+    flat.plot([0, 1, 2], [0, 1, 4])
+    flat.invert_yaxis()
+    cube = fig.add_subplot(122, projection="3d")
+    cube.plot([0, 1, 2], [0, 1, 2], [0, 1, 4])
+    cube.invert_zaxis()
+    fig.savefig("Fig1.pdf")
+
+
+if __name__ == "__main__":
+    main()
+"""
+
+
+@pytest.fixture
+def flipped_project(tmp_path, monkeypatch):
+    m, figs = _open_project(tmp_path, monkeypatch, FLIPPED_SCRIPT)
+    try:
+        yield m.app.test_client(), figs
+    finally:
+        _close_project(m, figs)
+
+
+@real_worker
+@pytest.mark.parametrize("value", [[0.0, 3.0], [3.0, 0.0]], ids=["ascending", "descending"])
+@pytest.mark.parametrize(("gid", "prop"), [("axes_0", "ylim"), ("axes_1", "zlim")])
+def test_range_edit_on_a_script_flipped_axis_replays_identically(flipped_project, gid, prop, value):
+    client, _figs = flipped_project
+    body = _export(client, [{"gid": gid, "prop": prop, "value": value}], formats=[])
     assert body["status"] == "done", body
 
 
