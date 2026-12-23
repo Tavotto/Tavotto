@@ -126,3 +126,47 @@ it('有一项对不上图里的元素：不预览，「确定」照旧只发那�
   click('[data-answer-submit]')
   expect(onSay.mock.calls[0][1]).toBeUndefined()
 })
+
+const palettes = (changes: boolean): ChangePlanAnswer => ({
+  lead: '换一套。',
+  main: {
+    kind: 'palettes',
+    series: 1,
+    items: ['#e69f00', '#4477aa'].map((c, i) => ({ id: `p${i}`, name: `P${i}`, colors: [c], why: '', ...(changes ? { changes: [{ gid: 'ax.l', prop: 'color', value: c }] } : {}) })),
+  },
+})
+const rowAt = (i: number) => host.querySelectorAll<HTMLElement>('[data-answer-option]')[i]
+const mouse = (i: number, type: 'mouseover' | 'mouseout') => act(() => void rowAt(i).dispatchEvent(new MouseEvent(type, { bubbles: true })))
+const wait = (ms: number) => act(async () => void (await new Promise((r) => setTimeout(r, ms))))
+
+it('配色：停在一套上画布就换成它，移到下一套不闪回原图，移开还原；点一套带引用、不必等模型', async () => {
+  draw(palettes(true))
+  const before = useDocumentStore.getState().doc
+  mouse(0, 'mouseover')
+  expect(useTunePreviewStore.getState().active).toBeNull() // 扫过去不画
+  await wait(150)
+  expect(pending[0].patches).toEqual([TITLE, { gid: 'ax.l', prop: 'color', value: '#e69f00' }])
+  await finish(0, 'orange')
+  await vi.waitFor(() => expect(shown()).toBe('orange'))
+  mouse(0, 'mouseout')
+  mouse(1, 'mouseover')
+  expect(shown()).toBe('orange')
+  await wait(150)
+  await finish(1, 'blue')
+  await vi.waitFor(() => expect(shown()).toBe('blue'))
+  mouse(1, 'mouseout')
+  await wait(200)
+  expect(shown()).toBe('original')
+  expect(useDocumentStore.getState().doc).toBe(before)
+  act(() => rowAt(1).click())
+  expect(onSay).toHaveBeenLastCalledWith(expect.stringContaining('P1'), { plan_id: 'plan', index: 1 })
+})
+
+it('配色没带改动：停上去不预览，点了只把那句话交给模型', async () => {
+  draw(palettes(false))
+  mouse(0, 'mouseover')
+  await wait(150)
+  expect(pending).toHaveLength(0)
+  act(() => rowAt(0).click())
+  expect(onSay.mock.lastCall).toHaveLength(1)
+})

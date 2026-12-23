@@ -5025,18 +5025,25 @@ export type ChangePlanOptionRef =
   /** 可调数值点「确定」：按顺序带调好的数，改哪些元素取后端存档 */
   | { plan_id: string; values: number[] }
 
+/** 方案 / 配色 / 色带的一项在这张图上的样子（方案缩略图，Desk c-9ae105af32）：后端画好的缩略图地址与这一项的改动，要么每项都有、要么都没有。
+ *  `box` = 改到的元素在改完那张图里的框（分数坐标、原点左上，缩略图上圈出来；整套换颜色不圈），`aspect` = 图的宽高比 */
+export interface AnswerPreview {
+  preview?: string
+  changes?: { gid: string; prop: string; value: unknown }[]
+  box?: [number, number, number, number]
+  aspect?: number
+}
+
 /** 提问回答的结构块（ADR 0245）：一句结论 + 至多一块主体 + 下一步 + 出处；可点的东西都只带「替用户说的那句话」 */
 export interface ChangePlanAnswer {
   lead: string
   main?:
     | { kind: 'checks'; items: { label: string; value: string; status?: 'ok' | 'warn' | 'fail'; hint?: string; gid?: string }[] }
     /** `look`（第三期）：方案左侧的小示意（`answerSketches.tsx` 的 `AnswerLook`）；要么每个方案都有、要么都没有 */
-    /** `preview` / `changes`（方案缩略图，Desk c-9ae105af32）：后端按这张图画好的缩略图地址与这个方案的改动；要么每个方案都有缩略图、要么都没有。
-     *  `box` = 改到的元素在改完那张图里的框（分数坐标、原点左上，缩略图上圈出来），`aspect` = 图的宽高比 */
-    | { kind: 'options'; items: { title: string; detail: string; say: string; recommended?: boolean; gid?: string; look?: ChangePlanAnswerLook; preview?: string; changes?: unknown[]; box?: [number, number, number, number]; aspect?: number }[] }
-    | { kind: 'palettes'; series: number; items: { id: string; name: string; colors: string[]; why: string; recommended?: boolean }[] }
+    | { kind: 'options'; items: ({ title: string; detail: string; say: string; recommended?: boolean; gid?: string; look?: ChangePlanAnswerLook } & AnswerPreview)[] }
+    | { kind: 'palettes'; series: number; items: ({ id: string; name: string; colors: string[]; why: string; recommended?: boolean } & AnswerPreview)[] }
     /** 第二期色带（ADR 0245，单独开关）：只给色图名，色标前端从 cmap 白名单离线表取 */
-    | { kind: 'colormaps'; items: { id: string; family: 'sequential' | 'diverging'; why: string; recommended?: boolean }[] }
+    | { kind: 'colormaps'; items: ({ id: string; family: 'sequential' | 'diverging'; why: string; recommended?: boolean } & AnswerPreview)[] }
     | { kind: 'ask'; fields: ChangePlanAnswerField[]; say: string }
     /** 第二期可调数值：建议值可在步进框里再调，旁边是真实大小的样字 / 线 */
     | { kind: 'tune'; items: ChangePlanAnswerTune[]; say: string }

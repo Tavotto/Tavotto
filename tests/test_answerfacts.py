@@ -6,6 +6,8 @@ import copy
 import json
 from pathlib import Path
 
+import pytest
+
 from tavotto.engine import answerblocks as ab, answerfacts as af
 
 
@@ -58,19 +60,93 @@ def test_series_colors_follow_palette_props_and_skip_decorations_hidden_and_none
     assert got == [{"name": "甲", "color": "#d62728"}, {"name": "f", "color": "#aabbcc"}]
 
 
+def _bars():
+    """真 manifest 的形状：`palette_groups` 是每根柱的颜色序号，柱的 gid 是 `<组>.bar_<k>`，`-1` = 空心柱。"""
+    return [
+        {
+            **_el("ax.bs", "bar_series", facecolor="#111111", label="组"),
+            "palette_groups": [0, 0, 1, -1],
+        },
+        _el("ax.bs.bar_0", "bar", facecolor="#ff0000"),
+        _el("ax.bs.bar_1", "bar", facecolor="#ff0000"),
+        _el("ax.bs.bar_2", "bar", facecolor="#00ff00"),
+        _el("ax.bs.bar_3", "bar", facecolor="none"),
+    ]
+
+
 def test_bar_series_with_per_bar_colors_counts_each_color():
+    assert [s["color"] for s in af.series_colors({"elements": _bars()})] == ["#ff0000", "#00ff00"]
+
+
+# --------------------------------------------------------------------------- 整套换配色 / 换色带要改的格子
+def test_palette_slots_follow_bars_bands_and_errorbar_lines_but_leave_references():
+    rel = lambda a, b: {"type": "errorbar->series", "from": a, "to": b, "confidence": "certain"}  # noqa: E731
     m = {
         "elements": [
-            {
-                **_el("bars", "bar_series", facecolor="#111111", label="组"),
-                "palette_groups": [["b1", "b2"], ["b3"]],
-            },
-            _el("b1", "bar", facecolor="#ff0000"),
-            _el("b2", "bar", facecolor="#ff0000"),
-            _el("b3", "bar", facecolor="#00ff00"),
-        ]
+            _el("ax.l0", "line", color="#ff0000", label="甲"),
+            _el("ax.l1", "line", color="#ff0000", label="甲（另一子图）"),  # 同色 = 同一格
+            _el("ax.ref", "line", color="#808080", label=""),  # 参考线
+            _el("ax.k", "line", color="#000000", label="乙"),  # 有名字的黑线是系列
+            _el("ax.e0", "errorbar", color="#0000ff"),  # 自己就是一条系列
+            _el("ax.e1", "errorbar", color="#00ffff"),  # 归甲，跟着甲走
+            _el("ax.f", "fill", facecolor="#ff0000"),
+        ],
+        "relations": {"relations": [rel("ax.e0", "ax.e0"), rel("ax.e1", "ax.l0")]},
+        "palette_unclaimed": 1,
     }
-    assert [s["color"] for s in af.series_colors(m)] == ["#ff0000", "#00ff00"]
+    assert af.palette_slots(m) == [
+        ("#ff0000", [("ax.l0", "color"), ("ax.l1", "color"), ("ax.f", "facecolor")]),
+        ("#000000", [("ax.k", "color")]),
+        ("#0000ff", [("ax.e0", "color")]),
+    ]
+    assert [c for c, _ in af.palette_slots({"elements": _bars()})] == ["#ff0000", "#00ff00"]
+
+
+@pytest.mark.parametrize(
+    "extra, top",
+    [
+        ({**_el("ax.v", "fill", facecolor="#123456"), "palette_body": True}, {}),  # 箱线 / 小提琴
+        (
+            _el("ax.f", "fill", facecolor="#123456"),
+            {"palette_unclaimed": 1},
+        ),  # 与哪条系列都不同色的面
+        (_el("ax.s", "scatter", facecolor="none", label="空心"), {}),  # 颜色不是一个色值
+    ],
+)
+def test_palette_slots_give_up_when_a_series_cannot_be_told(extra, top):
+    line = _el("ax.l", "line", color="#ff0000", label="甲")
+    assert af.palette_slots({"elements": [line]}) is not None
+    assert af.palette_slots({"elements": [line, extra], **top}) is None
+
+
+def test_a_figure_with_only_unnamed_black_lines_still_has_slots():
+    assert af.palette_slots({"elements": [_el("ax.l", "line", color="#000000", label="")]})
+
+
+def test_colormap_targets_prefer_the_colorbar():
+    img, bar = _el("a.im", "image", cmap="jet"), _el("b.cb", "colorbar", cmap="jet")
+    assert af.colormap_targets({"elements": [img, bar]}) == [("b.cb", "cmap")]
+    assert af.colormap_targets({"elements": [img]}) == [("a.im", "cmap")]
+    assert af.colormap_targets({"elements": []}) is None
+
+
+def test_shows_palette_rejects_leftover_old_colors():
+    def fig(line, handle):
+        return {
+            "elements": [
+                _el("a.l", "line", color=line, label="甲"),
+                _el("a.t", "legend_text", handle_color=handle),
+            ]
+        }
+
+    before, ch = fig("#ff0000", "#ff0000"), [{"gid": "a.l", "prop": "color", "value": "#0072B2"}]
+    assert af.shows_palette(before, fig("#0072b2", "#0072b2"), ch)
+    assert not af.shows_palette(before, fig("#0072b2", "#ff0000"), ch), "图例还是旧颜色"
+    assert not af.shows_palette(before, before, ch), "没换上"
+    heat = lambda *v: {"elements": [_el(f"a.{i}", "image", cmap=x) for i, x in enumerate(v)]}  # noqa: E731
+    cm = [{"gid": "a.0", "prop": "cmap", "value": "RdBu_r"}]
+    assert af.shows_palette(heat("jet", "jet"), heat("RdBu_r", "RdBu_r"), cm)
+    assert not af.shows_palette(heat("jet", "jet"), heat("RdBu_r", "jet"), cm), "漏了一张热图"
 
 
 # --------------------------------------------------------------------------- 色觉

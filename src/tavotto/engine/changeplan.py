@@ -1697,6 +1697,10 @@ def option_changes(
     if isinstance(main, dict) and main.get("kind") == "tune":
         _tune_targets(main, manifest, instruction)
         return
+    if isinstance(main, dict) and main.get("kind") in SWAP_KINDS:
+        if answerblocks.sub_enabled("previews"):
+            _swap_changes(main, manifest)
+        return
     if not isinstance(main, dict) or main.get("kind") != "options":
         return
     for row in main.get("items") or []:
@@ -1717,6 +1721,56 @@ def option_changes(
         kept = got["groups"][0]["changes"] if got["groups"] else []
         if kept and not got["unhandled"] and len(kept) == len(changes):
             row["changes"] = kept
+
+
+#: 点一项 = 整套换颜色的主体：改动由程序按这张图算，不要模型写（ADR 0245「配色在图上预览」）
+SWAP_KINDS = ("palettes", "colormaps")
+
+
+#: 能带缩略图、点了直接按存档改动出方案卡的主体
+PICK_KINDS = ("options", *SWAP_KINDS)
+
+
+def _swap_changes(main: dict, manifest: object) -> None:
+    """配色 / 色带每一项 → 这张图上要改的格子，附在 `changes`。
+
+    系列此刻有几种颜色就取配色的前几色，按出现顺序一一对应（同色的仍同色）。算不准的一项不附：点它照旧把那句话交给模型。
+    算不准 = 图里的系列认不全（`answerfacts.palette_slots`）、色数不够、改动过不了守卫、或只在图内改不全（`route_partial_series`）。"""
+    cmap = main["kind"] == "colormaps"
+    targets = answerfacts.colormap_targets(manifest) if cmap else None
+    slots = None if cmap else answerfacts.palette_slots(manifest)
+    for row in main.get("items") or []:
+        if cmap:
+            changes = [{"gid": g, "prop": p, "value": row["id"]} for g, p in targets or []]
+        else:
+            colors = answerblocks.palette_colors(row["id"], len(slots)) if slots else None
+            if colors is None:
+                continue
+            row["colors"] = colors  # 色块画的就是会用上的那几种，不按模型说的系列数
+            changes = [
+                {"gid": g, "prop": p, "value": c}
+                for (_, cells), c in zip(slots, colors, strict=True)
+                for g, p in cells
+            ]
+        if not changes:
+            continue
+        try:
+            got = preset_proposal(changes, manifest)
+        except ValueError:
+            continue
+        kept = got["groups"][0]["changes"] if got["groups"] else []
+        if got["unhandled"] or len(kept) != len(changes):
+            continue
+        whole = route_partial_series(link_changes(got, manifest), manifest)
+        if whole["groups"] and not whole["unhandled"]:
+            # 图例示意、误差线这些认定的联动行一并记下：画布上的预览与缩略图、方案卡是同一组改动
+            row["changes"] = [
+                {k: c[k] for k in ("gid", "prop", "value")}
+                for c in whole["groups"][0]["changes"]
+                if (c.get("link") or {}).get("certain", True)
+            ]
+    if not cmap and slots:
+        main["series"] = len(slots)
 
 
 def _tune_targets(main: dict, manifest: object, instruction: str | None) -> None:
@@ -1769,7 +1823,7 @@ def option_preset(plan: object, index: object) -> list[dict] | None:
     if not isinstance(plan, dict) or isinstance(index, bool) or not isinstance(index, int):
         return None
     main = (plan.get("answer") or {}).get("main")
-    items = main.get("items") if isinstance(main, dict) and main.get("kind") == "options" else None
+    items = main.get("items") if isinstance(main, dict) and main.get("kind") in PICK_KINDS else None
     if not isinstance(items, list) or not 0 <= index < len(items):
         return None
     changes = items[index].get("changes") if isinstance(items[index], dict) else None
