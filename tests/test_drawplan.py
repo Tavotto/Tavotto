@@ -554,3 +554,53 @@ def test_a_membrane_label_stays_next_to_the_line():
     assert dp._label_sides(part, line, set())[:3] == ["in", "n", "s"]
     assert dp._label_sides(part, line, {"n"})[1] == "s"
     assert dp._label_sides({"name": "a", "box": [0, 0, 10, 10]}, [], {"e"})[1] == "n"
+
+
+# ------------------------------------------------------------------ 真模型试画（2026-12-23）里看到的
+def test_parts_that_touch_or_nest_get_no_arrow():
+    plan = _plan(
+        parts=[
+            {"name": "囊泡", "box": [40, 40, 20, 20], "role": "membrane"},
+            {"name": "颗粒", "box": [46, 46, 8, 8], "role": "accent"},
+            {"name": "溶酶体", "box": [60, 40, 20, 20], "role": "organelle"},
+        ],
+        links=[
+            {"from": "囊泡", "to": "颗粒", "meaning": "bind", "label": "包裹"},
+            {"from": "囊泡", "to": "溶酶体", "meaning": "bind", "label": "融合"},
+        ],
+        notes=[],
+    )
+    made, res = _made(plan, {p["name"]: dp._stand_in(p) for p in plan["parts"]})
+    assert made["found"] == [] and not [o for o in res["objects"] if o["type"] in ("arrow", "text")]
+
+
+def test_a_note_written_inside_a_part_is_not_an_overlap():
+    plan = _plan(
+        parts=[{"name": "细胞", "box": [20, 10, 100, 70], "role": "organelle"}],
+        links=[],
+        notes=[{"text": "胞内", "at": [90, 55]}],
+    )
+    made, res = _made(plan, {"细胞": dp._stand_in(plan["parts"][0])})
+    assert made["found"] == [] and res["failed"] == []
+
+
+def test_parts_that_fell_outside_the_parts_key_are_still_read():
+    plan = _plan()
+    raw = {"parts": {"膜": DRAWN["膜"]}, **{k: v for k, v in DRAWN.items() if k != "膜"}}
+    drawn, bad = dp.check_block(raw, plan, [p["name"] for p in plan["parts"]], _bench())
+    assert bad == {} and set(drawn) == set(DRAWN)
+
+
+def test_revision_is_asked_again_after_a_dropped_connection(monkeypatch):
+    Model(monkeypatch)
+    first = cp.ask_vector_edits(ASK, _canvas())
+    n = []
+
+    def call(*, validate, **kw):
+        n.append(1)
+        if len(n) == 1:
+            return cp.ai_structured.StructuredResult(ok=False, reason="transport")
+        return cp.ai_structured.StructuredResult(ok=True, value=validate({"parts": {}}))
+
+    monkeypatch.setattr(cp, "_CALL", call)
+    assert cp.revise_drawing(first["drawing"], first, ASK, _canvas()) is first and len(n) == 2

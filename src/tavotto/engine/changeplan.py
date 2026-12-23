@@ -4150,21 +4150,29 @@ def revise_drawing(
                 new["box"] = old["box"]
         return {"plan": moved, "redrawn": redrawn}
 
-    got = _structured(
-        drawplan.block_system(),
-        drawplan.block_prompt(
-            plan,
-            names,
-            instruction,
-            drawplan.revise_block(plan, drawn, drawing["found"], bool(images)),
-        ),
-        validate,
-        selection,
-        max_output_tokens=VECTOR_MAX_OUTPUT_TOKENS,
-        timeout_s=VECTOR_TIMEOUT_S,
-        images=images,
-        images_sent=images_sent,
-    )
+    def ask() -> dict:
+        return _structured(
+            drawplan.block_system(),
+            drawplan.block_prompt(
+                plan,
+                names,
+                instruction,
+                drawplan.revise_block(plan, drawn, drawing["found"], bool(images)),
+            ),
+            validate,
+            selection,
+            max_output_tokens=VECTOR_MAX_OUTPUT_TOKENS,
+            timeout_s=VECTOR_TIMEOUT_S,
+            images=images,
+            images_sent=images_sent,
+        )
+
+    try:
+        got = ask()
+    except PlanFailure as exc:
+        if exc.code not in DRAW_RETRY_CODES:
+            raise
+        got = ask()
     if not got["redrawn"]:
         return first
     new = _drawing_proposal(

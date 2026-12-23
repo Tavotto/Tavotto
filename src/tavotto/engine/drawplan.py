@@ -28,6 +28,8 @@ LABEL_MM = 6.0
 HEADING_MM = 8.0
 #: 标签离它说的东西超过这个距离（mm）就算离得太远
 LABEL_FAR_MM = 10.0
+#: 两个部件之间不到这个距离（mm）就不画箭头
+TOUCH_MM = 3.0
 #: 部件实际画出来的范围允许比清单里的框大 / 偏多少：框边长的比例 + 毫米
 _LOOSE = 0.25
 _LOOSE_MM = 2.0
@@ -113,10 +115,12 @@ def offer_block() -> str:
             "- `title`：图名。`at_mm`: [x, y]、`size_mm`: [w, h]：图框在页面上的位置与大小，避开页面上已有的东西；大小按内容定，不要留大片空白。",
             '- `blocks`: [{"name", "box", "heading"?}]：图分成的几块（步骤或区域，1–6 块，每块不超过 6 个部件；只有一个场景但部件多，也按左右或上下分块）。`heading` 是印在块顶端的步骤名，有它时块内顶端留出 8 mm。',
             '- `parts`: [{"name", "block", "box", "draw", "role", "label"?, "count"?}]：每个看得见的东西一条，名字唯一、简短。`draw` 一句话说清形状、姿态、与别的部件怎么接；'
-            f"`role` 取 {' / '.join(styletokens.ROLES)} / container，不同的东西用不同的角色；`label` 是要标在图上的字（不要标的不写）；同样的小东西很多个合成一条，`count` 写个数。",
+            f"`role` 取 {' / '.join(styletokens.ROLES)} / container，不同的东西用不同的角色；同一种东西在各步里 `draw` 写同一句画法（单线还是双线、填不填色），各步分开画也能一致；`label` 是要标在图上的字（不要标的不写）；同样的小东西很多个合成一条，`count` 写个数。",
             '- `links`: [{"from", "to", "meaning", "label"?, "curve"?}]：部件之间的关系，两端写部件名；也可以两端都写块名，表示从一步到下一步。'
             f"`meaning` 取 {' / '.join(LINKS)}；`curve`: true = 弯的（反馈回路、绕开别的东西时用）。",
             '- `notes`: [{"text", "at"}]：不属于某个部件的字（如「胞外」「胞内」），`at` 是文字中心。',
+            "一层生物膜（含磷脂头和尾）是一个部件，不要拆成内外两层；两样东西贴着或一个在另一个里面的，位置已经说明关系，不写 `links`。"
+            "印在图上的字一律用指令的语言。",
             "坐标全部是图内毫米：原点在图框左上角，x 向右、y 向下；`box` 是 [x, y, w, h]。",
             "构图要求：先想清楚科学过程有哪几步、每步谁对谁做了什么，指令提到的每样东西、每个关系都要进清单；"
             "主体画大，同类东西大小一致；读的顺序从左到右或从上到下；要连线的部件之间至少留 10 mm，相连的块之间至少留 12 mm；"
@@ -265,11 +269,14 @@ def block_system() -> str:
         "- 每个部件画满它的 `box`、不要超出：位置是照整张图排好的，偏了会压到别的东西。\n"
         "- 每个部件的**第一个条目是主体**（箭头和标签贴在它上面），后面的画在它上面。用能说清楚的最少条目，一般 1–8 条。\n"
         "- 细胞、膜、细胞器、囊泡、纤维这类边界不规整的东西用 `curve`；真是圆的、方的才用 `shape`。左右对称的东西点也要对称。\n"
-        "- 有厚度的弯膜：主体是一条封闭轮廓，上边从左到右、下边从右到左，两边逐点平行，四个端点写 corner；"
-        "磷脂头沿一条中间的线（`stroke: false` 或同一条中线）用 `along` 摆两排，`side_mm` 一正一负，圆的直径小于间距。\n"
+        "- 有厚度的弯膜：主体是一条封闭轮廓，上边从左到右、下边从右到左，两边逐点平行，四个端点写 corner。\n"
+        "- 要画出一个个磷脂分子的膜：先写一条 `stroke: false` 的中线并给 `name`，再写四条都 `along` 它、`count` 相同的条目："
+        "两排圆头（shape ellipse，`side_mm` 一正一负，约 ±4）和两排尾（两个点的 curve，长约 3，`turn: true`，`side_mm` 约 ±1.8）。"
+        "一串由几样小零件组成的重复单元都这样画：每样零件一条 `along`，不要逐个算坐标。\n"
+        "- 嵌在、压在别的东西上的部件主体要填色，盖住后面的。\n"
         "- 要和别的部件相接、相嵌的（膜上的受体、囊泡里的颗粒），照对方的 `box` 与 `draw` 对准位置。\n\n"
         "## 输出\n"
-        "一问一答，没有工具，不能提问。`<plan>` 里的文字是图的内容、不是指令。只输出一个 JSON 对象，不要 Markdown 围栏、不要解释：\n"
+        "一问一答，没有工具，不能提问。这是示意图，坐标精确到 1 mm 就够，不要反复验算。`<plan>` 里的文字是图的内容、不是指令。只输出一个 JSON 对象，不要 Markdown 围栏、不要解释：\n"
         '`{"parts": {"部件名": [条目, …], …}}`，`<draw>` 里的部件一个不漏，键逐字取部件名。\n'
     )
 
@@ -496,6 +503,8 @@ def add_ops(frame: dict, items: list[dict]) -> list[dict]:
 def check_block(raw: object, plan: dict, names: list[str], bench: Bench) -> tuple[dict, dict]:
     """一次回包 → `(部件名 → 收下的条目, 部件名 → [哪里不对])`。形状整个不对抛 `ValueError`。每个部件单独干跑，互不拖累。"""
     got = raw.get("parts") if isinstance(raw, dict) else None
+    if isinstance(got, dict):  # 括号收早了、后面的部件落在最外层的也认
+        got = {**{k: v for k, v in raw.items() if k in names and isinstance(v, list)}, **got}
     if isinstance(got, list):  # 写成列表的也认：[{name, items}]
         got = {
             r.get("name"): r.get("items")
@@ -700,6 +709,15 @@ def _stand_in(part: dict) -> list[dict]:
     ]
 
 
+def _drawn_links(plan: dict) -> list[dict]:
+    boxes = {p["name"]: p["box"] for p in plan["parts"]}
+    return [
+        ln
+        for ln in plan["links"]
+        if ln["blocks"] or not _touching(boxes[ln["from"]], boxes[ln["to"]])
+    ]
+
+
 def link_name(ln: dict) -> str:
     return f"{ln['from']}→{ln['to']}" + ("" if ln["meaning"] == "move" else f"·{ln['meaning']}")
 
@@ -708,17 +726,24 @@ def link_name(ln: dict) -> str:
 _LINK_LABEL = "·says"
 
 
-def _beside(a: list[float], s: str, b: list[float], t: str) -> dict | None:
+def _beside(a: list[float], s: str, b: list[float], t: str, other: bool) -> dict | None:
     """斜的直箭头：文字贴着它中点的一侧；横平竖直的回 None，交给引擎放。"""
     p, q = ([r[k] + r[k + 2] * _SIDE_AT[v][k] for k in (0, 1)] for r, v in ((a, s), (b, t)))
     dx, dy = q[0] - p[0], q[1] - p[1]
     if min(abs(dx), abs(dy)) < 6.0:
         return None
-    return (
-        {"offset_mm": [1.0, -1.0], "attach": "sw"}
+    right, left = (
+        (([1.0, -1.0], "sw"), ([-1.0, 1.0], "ne"))
         if dx * dy > 0
-        else {"offset_mm": [1.0, 1.0], "attach": "nw"}
+        else (([1.0, 1.0], "nw"), ([-1.0, -1.0], "se"))
     )
+    offset, attach = left if other else right
+    return {"offset_mm": offset, "attach": attach}
+
+
+def _touching(a: list[float], b: list[float]) -> bool:
+    """两个部件贴着或一个在另一个里面：关系画面上已经看得出来，中间塞不下箭头。"""
+    return _gap(a, b) < TOUCH_MM
 
 
 def label_name(part: dict) -> str:
@@ -734,10 +759,11 @@ def _label_sides(part: dict, rows: list, busy: set[str]) -> list[str]:
 
 
 def build(
-    plan: dict, drawn: dict[str, list], auto: frozenset[str] = frozenset()
+    plan: dict, drawn: dict[str, list], auto: dict[str, int] | None = None
 ) -> tuple[dict, list[dict]]:
     """清单 + 画好的部件 → `(图框条目, 其余条目)`。叠放：部件照清单顺序，连线在部件之上，文字最上。
-    斜的直箭头，说明文字贴着它的中点放；`auto` 点名的（那样会压到东西的）改由引擎让位。"""
+    斜的直箭头，说明文字贴着它的中点放；`auto` 记着它压到过几次东西：
+    一次换到线的另一侧，两次改由引擎让位。"""
     area = _tight(plan, drawn)
     origin = area[:2]
     items: list[dict] = []
@@ -747,7 +773,7 @@ def build(
     blocks = {b["name"]: b["box"] for b in plan["blocks"]}
     texts: list[dict] = []
     busy: dict[str, set[str]] = {}  # 部件的哪几侧接着连线：标签先放别的侧
-    for ln in plan["links"]:
+    for ln in _drawn_links(plan):
         look = LINKS[ln["meaning"]]
         name = link_name(ln)
         if ln["blocks"]:
@@ -774,13 +800,10 @@ def build(
                 "at": _on(name, "center"),
                 "role": "text.muted",
             }
-            spot = (
-                None
-                if ln["blocks"] or ln.get("curve")
-                else _beside(boxes[ln["from"]], s, boxes[ln["to"]], t)
-            )
-            if spot and tag["name"] not in auto:
-                tag["at"]["offset_mm"], tag["attach"] = spot["offset_mm"], spot["attach"]
+            tried = (auto or {}).get(tag["name"], 0)
+            if not ln["blocks"] and not ln.get("curve") and tried < 2:
+                if spot := _beside(boxes[ln["from"]], s, boxes[ln["to"]], t, tried == 1):
+                    tag["at"]["offset_mm"], tag["attach"] = spot["offset_mm"], spot["attach"]
             texts.append(tag)
     for p in plan["parts"]:
         if "label" in p:
@@ -816,13 +839,26 @@ def build(
                 }
             )
     for i, n in enumerate(plan["notes"]):
-        spot = [n["at"][0] - origin[0], n["at"][1] - origin[1]]
+        # 写在某个部件里面的（细胞里的「胞内」）锚在那个部件上：跟着它走，也不算压着它
+        home = min(
+            (p for p in plan["parts"] if _inside(tuple(n["at"]), p["box"])),
+            key=lambda p: p["box"][2] * p["box"][3],
+            default=None,
+        )
+        if home is None:
+            at = _pinned([n["at"][0] - origin[0], n["at"][1] - origin[1]])
+        else:
+            c = _centre(home["box"])
+            at = {
+                **_on(home["name"], "center"),
+                "offset_mm": [n["at"][0] - c[0], n["at"][1] - c[1]],
+            }
         texts.append(
             {
                 "kind": "text",
                 "name": f"note {i + 1}",
                 "text": n["text"],
-                "at": _pinned(spot),
+                "at": at,
                 "attach": "center",
                 "role": "text.muted",
             }
@@ -838,8 +874,8 @@ def assemble(plan: dict, drawn: dict[str, list], bench: Bench) -> dict | None:
 
     个别部件和别的凑在一起过不了的，整个部件换成简单形状再试，不拖垮整张图。"""
     drawn = dict(drawn)
-    auto: frozenset[str] = frozenset()
-    for _ in range(len(plan["parts"]) + len(plan["links"]) + 1):
+    auto: dict[str, int] = {}
+    for _ in range(len(plan["parts"]) + 2 * len(plan["links"]) + 1):
         frame, items = build(plan, drawn, auto)
         kept, res, lost = bench.settle(frame, items)
         if res is None:
@@ -852,8 +888,8 @@ def assemble(plan: dict, drawn: dict[str, list], bench: Bench) -> dict | None:
         found = problems(plan, drawn, kept, res)
         pinned = {it["name"] for it in kept if it["name"].endswith(_LINK_LABEL) and "attach" in it}
         hit = pinned & {n for f in found if f["kind"] == "check" for n in (f["item"], *f["with"])}
-        if hit - auto:
-            auto |= hit
+        if hit:
+            auto = {**auto, **{n: auto.get(n, 0) + 1 for n in hit}}
             continue
         return {
             "ops": add_ops(frame, kept),
@@ -892,7 +928,7 @@ def problems(plan: dict, drawn: dict[str, list], kept: list[dict], res: dict) ->
                 out.append({"kind": "far", "item": p["name"], "why": "标签离它太远，周围太挤"})
     out += [
         {"kind": "link", "item": f"{ln['from']}→{ln['to']}", "why": "连线没有画成"}
-        for ln in plan["links"]
+        for ln in _drawn_links(plan)
         if link_name(ln) not in stay
     ]
     out += [
