@@ -33,3 +33,13 @@ def test_a_thin_line_only_takes_the_room_it_runs_through():
     got = dl.solid(arrow)
     corner = [40.0, 0.0, 10.0, 10.0]
     assert not any(dl.overlap(b, corner) for b in got) and len(got) > 40
+
+
+def test_a_leader_does_not_cross_other_words():
+    target = [40.0, 30.0, 4.0, 4.0]
+    walls = [([20.0, 21.0, 50.0, 7.0], 4.0), ([20.0, 36.0, 50.0, 5.0], 4.0)]
+    sides = [([20.0, 28.0, 19.0, 8.0], 4.0)]
+    got, _n, near, gap = dl.seat([target], [(18.0, 3.0)], walls + sides, [0, 0, 100, 60])
+    tail, tip = dl.lead(got, near)
+    crossed = any(dl.overlap(d, r) for d in dl._dots([tail, tip]) for r, _k in walls + sides)
+    assert gap <= dl.LEAD_MM or not crossed

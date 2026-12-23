@@ -1482,3 +1482,19 @@ def test_a_bent_line_does_not_run_through_a_third_thing():
     a, b = [10, 10, 10, 10], [80, 60, 10, 10]
     assert dp._elbow(a, b, []) is not None
     assert dp._elbow(a, b, [[45, 5, 10, 70]]) is None
+
+
+def test_a_step_over_a_block_in_between_goes_around_it():
+    raw = {
+        "size_mm": [170, 60],
+        "blocks": [{"name": n, "box": [x, 5, 40, 40]} for n, x in (("一", 5), ("中", 60), ("末", 120))],
+        "parts": [
+            {"name": n, "block": b, "box": [x, 15, 36, 20], "what": n, "role": "color1"}
+            for n, b, x in (("甲", "一", 7), ("乙", "中", 62), ("丙", "末", 122))
+        ],
+        "links": [{"from": "一", "to": "末", "meaning": "flow", "label": "Release"}],
+    }  # fmt: skip
+    ln = dp.check_plan(raw, PAGE)["links"][0]
+    assert (ln["from"], ln["to"], ln["blocks"], ln["label"]) == ("甲", "丙", False, "Release")
+    raw["links"][0]["to"] = "中"
+    assert dp.check_plan(raw, PAGE)["links"][0]["blocks"]

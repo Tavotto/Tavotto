@@ -12,6 +12,9 @@ LEAD_MM = 4.5
 #: 文字四周留的空（mm）
 PAD = 0.4
 
+#: `taken` 里权重到这个数的是文字
+WORDS = 4.0
+
 Box = list[float]
 
 
@@ -83,6 +86,13 @@ def _dots(line: list) -> list[Box]:
     return out
 
 
+def lead(box: Box, near: Box) -> tuple[list[float], list[float]]:
+    """引线的两头：`(文字框上的一点, 目标上的一点)`。"""
+    c = [box[k] + box[k + 2] / 2 for k in (0, 1)]
+    tip = [min(max(c[k], near[k]), near[k] + near[k + 2]) for k in (0, 1)]
+    return [min(max(tip[k], box[k]), box[k] + box[k + 2]) for k in (0, 1)], tip
+
+
 def seat(
     targets: list[Box],
     sizes: list[tuple[float, float]],
@@ -94,6 +104,7 @@ def seat(
     """→ `(文字框, 用第几种折行, 贴着的目标, 离多远)`。`taken` 是 `(占的地方, 权重)`；`inside` = 目标里面放得下时可以写在里面；
     `rivals` 是别的、也可能被当成主人的东西：离它们比离目标还近的位置尽量不用。"""
     best: tuple | None = None
+    words = [r for r, k in taken if k >= WORDS]
     for n, (w, h) in enumerate(sizes):
         for order, b in enumerate(targets):
             spots = []
@@ -115,6 +126,10 @@ def seat(
                 score = 5 * out + max(hit, 0.0) + 0.25 * gap + 0.3 * order + 0.01 * (rank % 12)
                 if any(apart(box, r) < apart(box, b) + 0.5 for r in rivals):
                     score += 3.0
+                if gap > LEAD_MM and any(
+                    overlap(d, r) for d in _dots(list(lead([x, y, w, h], b))) for r in words
+                ):  # 引线会从别的字上划过去
+                    score += 4.0
                 if best is None or score < best[0] - 1e-9:
                     best = (score, [x, y, w, h], n, b, gap)
     assert best is not None

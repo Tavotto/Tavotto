@@ -388,10 +388,34 @@ def check_plan(raw: object, page: dict | None) -> dict:
         ),
     }
     _one_arrow_per_step(out)
+    _steps_around(out)
     _named(out)
     _room_for_headings(out)
     _leave_room(out)
     return arranged(out)
+
+
+def _steps_around(plan: dict) -> None:
+    """两块中间隔着第三块：宽箭头会落在第三块上，像是它的步骤。改成从这块的东西直接连到那块的东西，由连线绕开。"""
+    boxes = {b["name"]: b["box"] for b in plan["blocks"]}
+    for i, ln in enumerate(plan["links"]):
+        if not ln["blocks"]:
+            continue
+        p, q = _block_arrow(boxes[ln["from"]], boxes[ln["to"]])
+        half = BROAD[1] / 2
+        mark = [min(p[0], q[0]), min(p[1], q[1]), abs(p[0] - q[0]), abs(p[1] - q[1])]
+        k = 1 if mark[2] >= mark[3] else 0
+        mark[k] -= half
+        mark[k + 2] += 2 * half
+        between = [
+            r for r in plan["parts"] if r["block"] not in (ln["from"], ln["to"])
+            and drawlabels.overlap(mark, r["box"]) > 0.5
+        ]  # fmt: skip
+        if not between:
+            continue
+        a, b = parts_of(plan, ln["from"]), parts_of(plan, ln["to"])
+        one, two = min(((u, v) for u in a for v in b), key=lambda e: _gap(e[0]["box"], e[1]["box"]))
+        plan["links"][i] = {**ln, "from": one["name"], "to": two["name"], "blocks": False}
 
 
 def _room_for_headings(plan: dict) -> None:
@@ -628,7 +652,7 @@ def block_system() -> str:
         "- 同样的小东西画很多个用 `repeat`，不要逐个列：成片 `{cols, rows, gap_mm: [横, 纵], stagger?, jitter_mm?}`（`at` / `points` 的中心是整片的中心）；"
         "**堆成一块**（由许多小单元紧挨着组成的东西，斜上方看过去有立体感）`{stack: [横几个, 纵几个, 几层], on?: 本部件里先写的那一堆的 name, keep?}`："
         "`on` = 摞在它上面（`size_mm` 可以更大或更小，只表示彼此的比例）；`keep` 0–1 = 只留这个比例，用来表示零散落在表面的；"
-        "**密排截面**（侧面看，表面有起伏）`{pack: 横几个, heights: [从左到右各处堆几行]}`，如 [3,3,6,3,3] = 中间有个峰。"
+        "**密排截面**（侧面看，表面有起伏）`{pack: 横几个, heights: [从左到右各处堆几行]}`，如 [3,3,6,3,3] = 中间有个峰。挨紧的、密实的一片都这样写，单元是什么 `shape` 都行；`cols` / `rows` 只给本来就一个个隔开的阵列。"
         "这两种整块的大小和位置由程序照 `box` 定，不写 `at`；一般横、纵 8–14 个，2–4 层；截面横 14–24 个；\n"
         "  沿线 `{along: 本部件里先写的条目的 name, count 或 gap_mm, side_mm?, turn?}`（不写 `at`；`side_mm` 是往行进方向左侧离开多远，负数往右，封闭轮廓的正数往外）。\n\n"
         "## 画法\n"
@@ -2699,7 +2723,7 @@ def _reseated(plan: dict, kept: list[dict], res: dict, found: list[dict]) -> dic
             continue
         if name.endswith(("·panel", "·zoom")):
             continue
-        weight = 4.0 if o["type"] == "text" else 1.0
+        weight = drawlabels.WORDS if o["type"] == "text" else 1.0
         taken += [(b, weight) for b in drawlabels.solid(o)]
     area = [edge[0] + 1.5, edge[1] + 1.5, edge[2] - 3.0, edge[3] - 3.0]
     plain = {p["name"] for p in plan["parts"] if _plain(p["name"], ids, res["changed"])}
@@ -2736,7 +2760,7 @@ def _reseated(plan: dict, kept: list[dict], res: dict, found: list[dict]) -> dic
         rivals = [b for b in rivals if not link and b != target and not _nested(b, target)]
         rivals = [b for b in rivals if name not in notes and not _nested(target, b)]
         got, which, near, gap = drawlabels.seat(spots, sizes, taken, area, who in plain, rivals)
-        taken.append((got, 4.0))
+        taken.append((got, drawlabels.WORDS))
         c, base = _centre(got), _centre(target)
         if name in notes or link and by_name[who]["kind"] != "arrow":
             at = _pinned([c[0] - edge[0], c[1] - edge[1]])
@@ -2744,8 +2768,7 @@ def _reseated(plan: dict, kept: list[dict], res: dict, found: list[dict]) -> dic
             at = {**_on(who, "center"), "offset_mm": [round(c[k] - base[k], 3) for k in (0, 1)]}
         out[name] = {"text": texts[which], "at": at, "attach": "center", "place": None}
         if gap > drawlabels.LEAD_MM:
-            tip = [min(max(c[k], near[k]), near[k] + near[k + 2]) for k in (0, 1)]
-            tail = [min(max(tip[k], got[k]), got[k] + got[k + 2]) for k in (0, 1)]
+            tail, tip = drawlabels.lead(got, near)
             line = {
                 "kind": "curve",
                 "name": f"{name}·lead",
