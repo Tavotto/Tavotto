@@ -6,7 +6,7 @@ import math
 
 import pytest
 
-from tavotto.engine import pathquality, scenecurves, svgdraw, vectorgeom
+from tavotto.engine import drawclean, pathquality, scenecurves, svgdraw, vectorgeom
 
 PAGE = {"w": 180, "h": 120}
 
@@ -124,3 +124,26 @@ def test_a_rounded_rect_is_a_native_rect_with_a_radius_and_the_same_edge():
         "<rect x='20' y='30' width='40' height='20' rx='6' ry='2' fill='#dde'/>"
     )  # 不是圆弧
     assert o["type"] == "path"
+
+
+def test_nearly_smooth_handles_are_lined_up_and_real_corners_stay():
+    def node(deg, length=4.0):
+        t = math.radians(deg)
+        out = (10 + length * math.cos(t), 10 + length * math.sin(t))
+        return {"p": (10.0, 10.0), "in": (7.0, 10.0), "out": out}
+
+    def lined(n):
+        sub = drawclean._mark_smooth(drawclean._line_up({"closed": False, "nodes": [n]}))
+        return sub["nodes"][0]
+
+    got = lined(node(6))
+    assert got["smooth"] is True
+    # 两侧长度不变、画面挪动看不出来
+    assert math.dist(got["p"], got["in"]) == pytest.approx(3) and math.dist(
+        got["p"], got["out"]
+    ) == pytest.approx(4)
+    assert math.dist(got["out"], node(6)["out"]) * 4 / 9 <= drawclean._UNSEEN_MM
+    corner = node(40)
+    assert lined(dict(corner)) == {**corner, "smooth": False}
+    far = node(9, 60.0) | {"in": (-50.0, 10.0)}  # 手柄很长：对齐会看得出来，不动
+    assert lined(dict(far))["out"] == far["out"]

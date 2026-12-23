@@ -125,7 +125,7 @@ order: 330
   `plan.compile_page` 在 `CompiledPage.svg_page` 里另攒一页——文档的组 = `Group(semantic=True)`（只归类，不放变换 / 不透明度；剪切组的蒙版挂在组上、
   同一轮廓只写一个 `<clipPath>`）、对象名 = `Group.label`；**只有 `write_svg(rp.svg_page or rp.page)` 读它**，PDF / EPS / 位图一律用 `page`
   （蒙版照旧逐对象复制，逐字节不变；没有组也没有名字时 `svg_page` 是 None）。`svgwriter.xml_id` 是名字 → `id` 的唯一出处（合法名原样含中文、空格 → `_`、
-  不合法字符 → `_xHHHH_`、数字 / `.` / `-` 开头与 `tavotto-` 开头前补 `_`、整份文档唯一加序号）。相同的渐变只写一份定义。没有作用的包装组（恒等变换、不透明度 1、无蒙版、无名字）不写；
+  不合法字符 → `_xHHHH_`、数字 / `.` / `-` 开头与 `tavotto-` 开头前补 `_`、整份文档唯一加序号）。相同的渐变只写一份定义。没有作用的包装组（恒等变换、不透明度 1、无蒙版、无名字）不写；有组或有名字的页面里，只装一条路径的无名包装也不写（变换与不透明度落在路径自己身上）；同样的页面里平滑连接处两侧手柄按 `_straight_joints` 写成严格共线（Illustrator 只凭共线认平滑点，坐标取整差万分之几度就当拐角）；
   一个文字对象 = 一个 `<text>`（填充、名字、旋转都在它自己身上），有上下标 / 字体回退的几段 = 一个以对象名命名的组。`svgfonts.family_list` 第一个族写真实字体
   （Liberation Serif / Sans / Mono → Times New Roman / Arial / Courier New，批准族名紧随其后；中文按 `sys.platform` 写系统字体）。
   **导出的 `id` 可以是中文**：`svgcheck.parse_svg` 缺省仍只认 ASCII id（matplotlib 的 `set_gid` 照旧经 `repair_worker_ids` 改名），只有读我们自己写出的 SVG 的口子显式传 `unicode_ids=True`——写入器封口、`inspector.observe_svg`、`artifactinspect.svg_vector`，以及把它导回来 / 拖进来当素材的 `svgimport._parse`、`svgasset.inspect_bytes`、`svgir`。放宽的只是 `id` 属性本身：任何引用（`url(#…)` / `href` / CSS 选择器）仍只认 ASCII 名字，指向中文 id 的引用结构化失败（`tests/test_svg_export_groups.py::test_unicode_ids_are_inert_markers…`）。

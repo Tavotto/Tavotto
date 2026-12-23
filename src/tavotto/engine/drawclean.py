@@ -75,6 +75,11 @@ def _between(a, p, b) -> bool:
     return off <= FLAT_MM and 0 <= along <= ab
 
 
+#: 两侧手柄差不到这么多（弧度，10°）= 想画平滑；对齐后曲线挪动不超过 `_UNSEEN_MM` 才对齐
+_NEARLY_SMOOTH = math.radians(10)
+_UNSEEN_MM = 0.35
+
+
 def _mark_smooth(sub: dict) -> dict:
     """两侧手柄成一条直线的锚点 = 平滑点。"""
     for n in sub["nodes"]:
@@ -88,8 +93,34 @@ def _mark_smooth(sub: dict) -> dict:
     return sub
 
 
+def _line_up(sub: dict) -> dict:
+    """看着平滑、两侧手柄却差几度的锚点：转到一条直线上。
+
+    不转的话拖一侧手柄另一侧不跟着走，一改就折出尖角。短的一侧多转、长的少转，两侧手柄端移动一样多；
+    差得多的是真拐角、曲线会挪得看得出来的，都不动。"""
+    nodes = []
+    for n in sub["nodes"]:
+        a = (n["in"][0] - n["p"][0], n["in"][1] - n["p"][1])
+        b = (n["out"][0] - n["p"][0], n["out"][1] - n["p"][1])
+        la, lb = math.hypot(*a), math.hypot(*b)
+        if min(la, lb) >= pathquality.EPS_MM:
+            turn = math.atan2(b[0] * a[1] - b[1] * a[0], -(a[0] * b[0] + a[1] * b[1]))
+            # 手柄端挪 d，曲线最多挪 4/9 d
+            moved = abs(turn) * la * lb / (la + lb) * 4 / 9
+            if abs(turn) <= _NEARLY_SMOOTH and moved <= _UNSEEN_MM:
+                ta, tb = turn * lb / (la + lb), -turn * la / (la + lb)
+                n = {**n, "in": _turned(n["p"], a, ta), "out": _turned(n["p"], b, tb)}
+        nodes.append(n)
+    return {**sub, "nodes": nodes}
+
+
+def _turned(p: tuple, v: tuple, t: float) -> tuple[float, float]:
+    c, s = math.cos(t), math.sin(t)
+    return (p[0] + v[0] * c - v[1] * s, p[1] + v[0] * s + v[1] * c)
+
+
 def _anchors(sub: dict) -> dict:
-    return _mark_smooth(scenecurves.with_extrema(_drop_spare(sub)))
+    return _mark_smooth(scenecurves.with_extrema(_line_up(_drop_spare(sub))))
 
 
 # ------------------------------------------------------------------ 拆开
