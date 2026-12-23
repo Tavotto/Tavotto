@@ -1470,6 +1470,14 @@ def test_assistant_source_gets_a_bigger_output_budget(fake_model):
     )
 
 
+def test_vector_edits_have_room_and_time_to_draw_a_whole_figure(fake_model):
+    # 真模型：从零画一张示意图，思考也算输出，6,000 token 六次全截断；上限放宽后 90 s 又写不完，时限一起放宽
+    seen = fake_model({"ops": [], "unhandled": []})
+    cp.ask_vector_edits("画一幅示意图", {"page": {"w": 180, "h": 120}, "objects": []})
+    assert seen["limits"].max_output_tokens == cp.VECTOR_MAX_OUTPUT_TOKENS >= 16_000
+    assert seen["limits"].timeout_s == cp.VECTOR_TIMEOUT_S > cp.MODEL_TIMEOUT_S
+
+
 def test_assistant_prompt_asks_for_plain_language_and_no_ids():
     system = cp.build_review_prompt(
         [{"id": "a1", "text": "看看有哪些问题"}], cp.element_table(BASE), source="assistant"
