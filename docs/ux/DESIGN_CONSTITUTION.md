@@ -171,9 +171,14 @@ Tavotto 是「紧凑工具」那一档：**控件一律 28px（`h-7`）**——�
   surface-2 填充框）；左侧放大镜固定列，有内容才出清除钮；Esc 先清空再失焦。
 - **说明条 `Notice`**（2026-10-07 恢复为原语，第二十六节；2026-09-15 那次删除作废；**2026-10-16 改版为「一行中性提示」**）：`tone` neutral / info / ok /
   warn / danger，8 圆角、`surface-hover` 底、**无边框**、最小高 30，**文字永远 ink 一族**（`title` 之下的 `children` 是次要灰字 ink-2），图标 14px 单色 ink-3、
-  **只有 danger 档图标染 danger 色**，图标按语气（阻断圆叹号 / 警告三角 / 信息圆 / 完成对勾），可选 `title`、右侧**一颗 ghost** `action`、折叠的 `detail`
-  （「详情 ›」+ 等宽灰底块 +「复制」）。对话框里放在页脚上方（加载错误放顶部）；设置组里作为组内最后一行。设置页的 `InlineWarning` 逐页迁到它。
+  **只有 danger 档图标染 danger 色**，图标按语气（阻断圆叹号 / 警告三角 / 信息圆 / 完成对勾），可选 `title`、**至多一个** `action`、折叠的 `detail`
+  （「详情 ›」+ 等宽灰底块 +「复制」）。对话框里放在页脚上方（加载错误放顶部）；设置组里作为组内最后一行。`InlineWarning` 已删除，全产品只用它。**单个动作不是条里再放一颗钮**（2026-12-22 用户裁决）：条的右侧一整段（`stacked` = 底部一整条）
+  就是按钮，底色深一档，不分主次 variant、不出现黑色实心钮。正文长、宽度窄的一律 `stacked`，不让动作把正文挤成细柱。
   细则与门禁见 `docs/rules/frontend/ui-visual-discipline.md`「说明条与不推挤」。
+- **记号与图标对首行**：复选框 / 单选 / 待办记号 / 批注编号与图标一样，行容器 `items-start`，记号包进 `IconSlot`（槽高 = 首行行高，
+  行内文字带自己的字号档时给槽同一档，如 `className="text-sm"`）；不许写 `mt-*` 凑（门禁 `iconography.test.tsx`）。
+- **CardClose**（浮动卡片右上角的关闭钮，唯一一份）：与标题同一个 flex 行的末尾，20px 圆钮居中于标题首行；不许 `absolute top/right` 或 `-mt-*` 摆关闭钮。
+  对话框标题栏的关闭钮仍归 `Dialog`。
 - **StatusPill**：20px 胶囊、11 / 500、锚点派生的底与字，可选锚点色圆点。**状态**（就绪 / 需要登录 / 失败）用它，计数与版本号仍是 `Badge`。
 - **Card**：`appearance` raised（白 + shadow-card）/ subtle（surface-2 填充）/ plain；`padding` none / sm 8 / md 12；
   `interactive`（hover 画 1px outline，offset -1，几何不变；`lift` 是登记豁免，见下条）/ `selected`（border-strong outline + selected 底）；可交互的卡
@@ -370,7 +375,7 @@ Tailwind 自带的 150ms——`foundation.test` 抓 `duration-150` 字面量，�
   换页时新的一列淡入一次（只有进场，减弱动效时不播）。不给每一页自己随意布局。
 - **分组是 `ui/FormSection` + `ui/FieldGroup`**（2026-10-07 修订；此前的 `SettingSection` 已删）：分区标题 13 / 600 +
   可选一句说明，下面一个或几个 12 圆角、ink 3% 底的字段组，行内边距 12 / 16、行间一条左右各内缩 16 的 hairline。
-  组里的说明条是 `ui/Notice`（`GroupNotice`，作为组内最后一行；`InlineWarning` 设置页不再用）。原地展开的低频内容是组里的
+  组里的说明条是 `ui/Notice`（`GroupNotice`，作为组内最后一行；`InlineWarning` 已删除）。原地展开的低频内容是组里的
   一行（`DiagnosticDisclosure variant="row"`：13px 名字 + 行尾当前值 + ›）。**不是卡片**——组底只是分组，不画边框、不投影。
 - **SettingRow**：`标题 [?] / 说明 / 现状 ‖ 控件` 的两列网格——标题列弹性，**控件列定宽
   `SETTING_CONTROL_WIDTH` = 240**，开关 / 下拉 / 按钮 / 数字框在列内**贴右缘对齐**（2026-09-15 打磨批次 A，
@@ -1175,7 +1180,7 @@ reduced-motion 契约）；68/85 命中 `foundation.test`（533 处）；弹簧 
 - **`ui/CountChip`**：「N 项要改 / N 项留意 / N 条建议」这类**数量摘要**一律是它——26 高（`size="sm"` 24 高，窄处用）、全圆角、
   `surface-hover` 底、数字 tabular-nums；**颜色只在 6px 圆点上**（danger = 要改、warn = 留意，其余灰），字永远是 ink，
   「建议」永不染色。有 `onClick` 是按钮（可带 `pressed`），没有是只读 span；`lead` 换掉圆点（问题面板用等级记号），`hideLabel` 把文字留给读屏。
-- 用在：导出对话框「检查」行（芯片 + 一个「在问题面板中查看」；范围「整个画布 / 仅此图」进 tooltip）、问题面板摘要条的等级开关、
+- 用在：导出对话框「检查」行（芯片 + 一个「查看」；范围「整个画布 / 仅此图」进 tooltip）、问题面板摘要条的等级开关、
   属性栏标题行的「N 个问题」、接入状态对话框顶部的「可编辑 / 待连接 / 仅版面」。**不再有整行红字、红底红字的胶囊、三种次级文字混排。**
 - **清单每条一行**：「对象 · 属性 · 当前值 → 要求」，值用等宽数字，行尾一个动作（定位 / 修复）；先露 3 条，其余「还有 N 项 · 在问题面板中查看全部」。
   长说明（边界句「当前值实际略低，显示已四舍五入」）进 title / 技术详情，行内只留要求本身（`expectationHead`）。问题面板的组头只有一颗圆点带色；

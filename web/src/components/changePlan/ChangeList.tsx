@@ -6,9 +6,8 @@ import { ReviewMark } from '../review/ReviewMark'
 import { Button, IconButton } from '../ui/Button'
 import { Checkbox } from '../ui/Checkbox'
 import { Check, Pencil, X } from '../ui/icons'
-import { ICON_SIZE } from '../ui/Icon'
+import { ICON_SIZE, IconSlot } from '../ui/Icon'
 import { cp, whoOf, type GroupView, type NoteResult, type UnhandledView } from './changePlanModel'
-import { LearnPremiumLink } from './LearnPremiumLink'
 import { TodoMark } from './TodoMark'
 
 /**
@@ -76,11 +75,13 @@ export function ChangeList({
               return (
                 <li key={r.id} data-change-plan-note-result={r.id} data-note-done={r.done || undefined} title={r.text} className="-mx-2 flex items-start gap-2.5 rounded-lg px-2 py-2">
                   {r.done ? (
-                    <TodoMark state="done" className="mt-0.5" />
+                    <IconSlot className="text-sm">
+                      <TodoMark state="done" />
+                    </IconSlot>
                   ) : (
-                    <span aria-hidden className="flex h-5 w-[15px] shrink-0 items-center justify-center">
+                    <IconSlot aria-hidden className="w-[15px] text-sm">
                       <span className="h-px w-2 bg-ink-faint" />
-                    </span>
+                    </IconSlot>
                   )}
                   <div className="flex min-w-0 flex-1 flex-col gap-0.5">
                     <span className="truncate text-sm text-ink-3">{r.text}</span>
@@ -99,18 +100,12 @@ export function ChangeList({
           <ul className="mt-2 flex flex-col gap-0.5 border-t border-border pt-2">
             {rest.map((u) => (
               <li key={u.id} data-change-plan-unhandled={u.id} title={u.reason || u.text} className="-mx-2 flex items-start gap-2.5 rounded-lg px-2 py-2">
-                <span aria-hidden className="flex h-5 w-[15px] shrink-0 items-center justify-center">
+                <IconSlot aria-hidden className="w-[15px] text-sm">
                   <span className="h-px w-2 bg-ink-faint" />
-                </span>
+                </IconSlot>
                 <div className="flex min-w-0 flex-1 flex-col gap-0.5">
-                  <span className={u.action || u.learn ? 'text-sm text-ink-3' : 'truncate text-sm text-ink-3'}>
+                  <span className={u.action ? 'text-sm text-ink-3' : 'truncate text-sm text-ink-3'}>
                     {u.text}
-                    {u.learn && (
-                      <>
-                        {' '}
-                        <LearnPremiumLink />
-                      </>
-                    )}
                   </span>
                   {(u.reviewer || u.reason) && <span className="type-meta text-pretty">{[u.reviewer, u.reason].filter(Boolean).join(' · ')}</span>}
                   {u.action && onAction && (
@@ -186,11 +181,13 @@ function GroupRow({
         )}
       >
         {g.fixed ? (
-          <span aria-hidden className="mt-0.5 flex size-[15px] shrink-0 items-center justify-center text-ink-3">
+          <IconSlot aria-hidden className="w-[15px] text-sm text-ink-3">
             <Check size={ICON_SIZE.xs} />
-          </span>
+          </IconSlot>
         ) : (
-          <Checkbox checked={checked} onChange={() => onToggle(g.key)} aria-label={g.summary} className={cn('mt-0.5 size-[15px] [&>input:checked]:border-ink-2 [&>input:checked]:bg-ink-2', g.note && 'opacity-60')} />
+          <IconSlot className="text-sm">
+            <Checkbox checked={checked} onChange={() => onToggle(g.key)} aria-label={g.summary} className={cn('size-[15px] [&>input:checked]:border-ink-2 [&>input:checked]:bg-ink-2', g.note && 'opacity-60')} />
+          </IconSlot>
         )}
         <span className="flex min-w-0 flex-1 flex-col gap-0.5">
           <span className={cn('text-sm', checked ? 'text-ink' : 'text-ink-3')}>{g.summary}</span>
@@ -241,7 +238,9 @@ function GroupRow({
               <li key={l.key}>
                 <label data-change-link={l.key} title={l.title} className="type-meta flex items-start gap-2 py-[3px]">
                   {/* 子行的勾选比组那一颗轻一阶（ink-3 填色），不与组抢主次 */}
-                  <Checkbox checked={on && checked} disabled={!checked} onChange={() => onToggle(l.key)} className="mt-[2px] h-[13px] w-[13px] [&>input:checked]:border-ink-3 [&>input:checked]:bg-ink-3 [&_svg]:size-[11px]" />
+                  <IconSlot>
+                    <Checkbox checked={on && checked} disabled={!checked} onChange={() => onToggle(l.key)} className="h-[13px] w-[13px] [&>input:checked]:border-ink-3 [&>input:checked]:bg-ink-3 [&_svg]:size-[11px]" />
+                  </IconSlot>
                   <span className={cn('min-w-0', on && checked ? 'text-ink-3' : 'text-ink-faint')}>
                     {l.label}
                     {l.byName && <span className="text-ink-faint"> · {cp('dialog.linkByName')}</span>}
@@ -292,7 +291,9 @@ export function NoteList({
                   onClick={() => onOpenNote(n)}
                   className="-mx-2 flex w-[calc(100%+1rem)] items-start gap-2.5 rounded-lg px-2 py-2.5 pr-9 text-left outline-none transition-colors duration-fast hover:bg-surface-hover focus-visible:focus-ring"
                 >
-                  <ReviewMark n={i + 1} overall={n.anchor.kind === 'overall'} solid className="mt-0.5" />
+                  <IconSlot className="text-xs">
+                    <ReviewMark n={i + 1} overall={n.anchor.kind === 'overall'} solid />
+                  </IconSlot>
                   <span className="flex min-w-0 flex-1 flex-col gap-0.5">
                     <span className="type-meta truncate">{n.label}</span>
                     <span className="break-words text-sm text-ink">{n.text}</span>
@@ -339,12 +340,16 @@ export function RevisingNoteList({ notes }: { notes: PlanNote[] }) {
       <ul className="flex min-h-0 flex-1 flex-col overflow-y-auto px-4 pb-3">
         {notes.map((n, i) => (
           <li key={n.id} data-change-plan-revising-note={n.id} className="-mx-2 flex items-start gap-2.5 border-b border-border px-2 py-2.5 last:border-b-0">
-            <ReviewMark n={i + 1} overall={n.anchor.kind === 'overall'} solid className="mt-0.5" />
+            <IconSlot className="text-xs">
+              <ReviewMark n={i + 1} overall={n.anchor.kind === 'overall'} solid />
+            </IconSlot>
             <span className="flex min-w-0 flex-1 flex-col gap-0.5">
               <span className="type-meta truncate">{n.label}</span>
               <span className="break-words text-sm text-ink-2">{n.text}</span>
             </span>
-            <TodoMark state="pending" className="mt-0.5" />
+            <IconSlot className="text-xs">
+              <TodoMark state="pending" />
+            </IconSlot>
           </li>
         ))}
       </ul>

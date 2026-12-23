@@ -442,6 +442,22 @@ def journal_fact(t: dict) -> str:
     return f"期刊要求（Tavotto 期刊规范库，依次为 {' / '.join(names)}）：" + "；".join(parts) + "。"
 
 
+# --------------------------------------------------------------------------- 色觉事实什么时候带
+#: 色觉事实只在这句话问到颜色、打印，或要整体检查 / 改进时才交给模型（Desk c-0fbb29fd4f）：
+#: 一直带着时，问字号、线宽、图例位置的回答也会顺带一句「另外，……几乎分不开」（12-22 评测：顺带提及 32% → 49%）
+VISION_TOPIC = re.compile(
+    r"色|红绿|黑白|灰|打印|检查|核对|问题|投|期刊|审稿|改进|优化|好看|建议|合规|要改"
+    r"|分得清|分不清|分辨|区分|辨认|看得清|看不清"
+    r"|colou?r|palette|print|gr[ae]y|blind|deuter|protan|tritan|monochrom|black.{0,3}white"
+    r"|distinguish|differentiat|tell apart|check|review|problem|issue|submi|journal|improve",
+    re.IGNORECASE,
+)
+
+
+def vision_topic(text: str | None) -> bool:
+    return isinstance(text, str) and bool(VISION_TOPIC.search(text))
+
+
 # --------------------------------------------------------------------------- 汇总
 @dataclass
 class AnswerContext:
@@ -462,9 +478,9 @@ def build(
     fit_on: bool = True,
     journals_on: bool = True,
 ) -> AnswerContext:
-    """按开关算出本轮能用的几份数据，并给出写进 `<figure_facts>` 的事实句。"""
+    """按开关算出本轮能用的几份数据，并给出写进 `<figure_facts>` 的事实句。色觉只在这句话沾边时才算（`vision_topic`）。"""
     ctx = AnswerContext()
-    if vision_on:
+    if vision_on and vision_topic(instruction):
         ctx.vision = vision(manifest)
         if ctx.vision:
             ctx.facts.append(vision_fact(ctx.vision))

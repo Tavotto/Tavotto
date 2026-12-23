@@ -348,6 +348,7 @@ async function setupRaster(
   })
 }
 
+const openProblemsLink = () => document.body.querySelector<HTMLButtonElement>('[data-export-open-problems]')
 const button = (label: string) =>
   [...document.body.querySelectorAll('button')].find((b) => b.textContent?.includes(label))
 
@@ -1932,7 +1933,7 @@ describe('产物核验（ADR 0068）：未核验不显示绿', () => {
     expect(badge()).toBeNull()
   })
 
-  it('可选项 failed：文件已交付，但红着说出是哪一项', async () => {
+  it('可选项 failed：文件已交付，但用正文色说出是哪一项（不染色，数量在摘要行）', async () => {
     jobOutputs = [
       output(manifest({ integrity: 'verified', size: 'verified', dpi_tag: 'failed', raster_density: 'unknown' })),
     ]
@@ -1941,7 +1942,9 @@ describe('产物核验（ADR 0068）：未核验不显示绿', () => {
     await openResultDetail()
     expect(badge()?.dataset.inspection).toBe('failed')
     expect(badge()?.textContent).toBe('核验未通过：分辨率标签')
-    expect(badge()?.className).toContain('text-danger')
+    expect(badge()?.className).toContain('text-ink')
+    expect(badge()?.className).not.toMatch(/text-(danger|warn)/)
+    expect(document.body.querySelector('[data-export-result]')?.textContent).toContain('核验未通过')
   })
 
   // 成品实测字号（ADR 0203）：唯一带数的一项——失败时说出界面上显示的两个数；
@@ -2017,14 +2020,15 @@ describe('产物核验（ADR 0068）：未核验不显示绿', () => {
     await click(button('开始导出')!)
     const result = document.body.querySelector('[data-export-result]')
     expect(result, '有留意的结果必须留在对话框里').not.toBeNull()
-    expect(result?.textContent).toContain('1 个文件有需留意的地方，见详情')
+    expect(result?.textContent).toContain('1 个需留意')
     await openResultDetail()
     const lines = [...document.body.querySelectorAll<HTMLElement>('[data-inspection-advisory]')]
     // 不认识的码不画（老前端 + 新服务端）
     expect(lines.map((l) => l.dataset.inspectionAdvisory)).toEqual(['type3_fonts', 'scripted_raster'])
-    expect(lines[0].textContent).toContain('Type 3 字体（DejaVuSans）')
+    expect(lines[0].textContent).toContain('Type 3 字体')
+    expect(lines[0].title).toBe('DejaVuSans')
     expect(lines[1].textContent).toContain('plot.png 是整张位图嵌进来的')
-    expect(lines[1].className).toContain('text-warn')
+    expect(lines[1].className).not.toMatch(/text-(danger|warn)/)
     // 留意不是失败：没有红色的核验未通过
     expect(document.body.querySelector('[data-inspection="failed"]')).toBeNull()
   })
@@ -2118,9 +2122,9 @@ describe('产物核验（ADR 0068）：未核验不显示绿', () => {
       await openResultDetail()
       await until(() => redrawButton() !== null)
       const btn = redrawButton()
-      expect(btn?.textContent).toBe('用脚本重画并重新导出')
+      expect(btn?.textContent).toBe('重画并导出')
       // 紧跟在 Type 3 那一句下面
-      expect(btn?.parentElement?.previousElementSibling?.getAttribute('data-inspection-advisory')).toBe('type3_fonts')
+      expect(btn?.previousElementSibling?.getAttribute('data-inspection-advisory')).toBe('type3_fonts')
       expect(exportBodies).toHaveLength(1)
       await click(btn!)
       await until(() => exportBodies.length === 2)
@@ -2318,7 +2322,7 @@ describe('检查摘要只给数量，完整清单在问题面板', () => {
     await setup(9, { w: 80, h: 40 }, 40)
     expect(text()).toContain('1 项需留意')
     expect(text()).not.toContain('页面比例')   // 明细归问题面板
-    const open = button('在问题面板中查看')!
+    const open = openProblemsLink()!
     await click(open)
     expect(useUiStore.getState().leftTab).toBe('problems')
     expect(useUiStore.getState().exportOpen).toBe(false)
@@ -3080,11 +3084,13 @@ describe('T33 · 检查摘要按导出目标取范围', () => {
     const record = useProfileStore.getState().specs.find((r) => r.id === DEFAULT_PROFILE_ID)
     expect(record, '夹具里有默认规范').toBeTruthy()
     const specName = profileName(record!)
-    expect(ok!.textContent).toContain(`按「${specName}」未发现问题`)
-    expect(ok!.textContent).toContain('仅查原图「Fig1」')
+    expect(ok!.textContent).toContain('未发现问题')
+    // 规范与范围在悬停里（读屏照读），看得见的只有一句
+    expect(ok!.getAttribute('title')).toContain(specName)
+    expect(ok!.getAttribute('title')).toContain('仅查原图「Fig1」')
     expect(ok!.textContent).not.toContain('检查通过')
-    // 覆盖范围说在明处：只查识别得出的内容
-    expect(ok!.querySelector('[data-export-check-coverage]')?.textContent).toContain('仅检查可识别的')
+    // 覆盖范围同样在悬停里：只查识别得出的内容
+    expect(ok!.getAttribute('title')).toContain('仅检查可识别的')
     expect(button('开始导出')!.hasAttribute('disabled')).toBe(false)
 
     await click(radios()[1])
@@ -3186,7 +3192,7 @@ describe('#1228 评审 P2 · 不在画布上的原图不借画布的检查结论
     await setupOff()
     const canvasErrors = useValidationStore.getState().issues.filter((i) => i.severity === 'error').length
     expect(canvasErrors, '前提：当前画布上有阻断项').toBeGreaterThan(0)
-    expect(checkScope()).toBe('「Fig9」不在画布上，这次导出不做投稿前检查')
+    expect(checkScope()).toBe('这张图不在画布上，未检查')
     expect(document.body.querySelector('[data-export-check-ok]')).toBeNull()
     expect(text()).not.toMatch(/\d+ 项要改/)
     // 没查成：不拦导出、也没有警告句，仍记进报告的 checkFailed 档
@@ -3220,7 +3226,7 @@ describe('T33 · 检查区只有计数芯片与问题面板入口', () => {
   const list = () => document.body.querySelector('[aria-label="阻断性问题"]')
   const locateButtons = () => [...document.body.querySelectorAll('button')].filter((b) => b.textContent === '定位')
 
-  it('检查区不逐条列阻断项、没有「定位」入口和任何警告句：只有计数芯片 +「在问题面板中查看」', async () => {
+  it('检查区不逐条列阻断项、没有「定位」入口和任何警告句：只有计数芯片 +「查看」', async () => {
     await stage({
       panels: [panel],
       renders: { 'Fig1.pdf': manifestWithTicks(1, 7.5) },
@@ -3233,7 +3239,7 @@ describe('T33 · 检查区只有计数芯片与问题面板入口', () => {
     expect(document.body.querySelector('[data-blocking-issue]')).toBeNull()
     expect(locateButtons()).toHaveLength(0)
     expect(text()).not.toContain('投稿可能被退回')
-    expect(button('在问题面板中查看'), '问题面板入口仍在').toBeTruthy()
+    expect(openProblemsLink(), '问题面板入口仍在').toBeTruthy()
     expect(button('开始导出')!.hasAttribute('disabled')).toBe(false)
   })
 
@@ -3280,19 +3286,19 @@ describe('T33 · 检查区只有计数芯片与问题面板入口', () => {
     expect(useInspectorPrefs.getState().foldOpen['problems:suggest']).toBe(true)
     expect(useUiStore.getState().exportOpen).toBe(false)
   })
-  it('「在问题面板中查看」同样让开而不丢状态；换了文档才重置', async () => {
+  it('「查看」同样让开而不丢状态；换了文档才重置', async () => {
     await stage({ panels: [panel], renders: { 'Fig1.pdf': manifestWithTicks(1, 7.5) } })
     await mountDialogs()
     await openDialog()
     await typeFilename('kept')
-    await click(button('在问题面板中查看')!)
+    await click(openProblemsLink()!)
     expect(useUiStore.getState().exportOpen).toBe(false)
     expect(useUiStore.getState().leftTab).toBe('problems')
     await openDialog()
     expect(filenameInput().value).toBe('kept')
 
     await typeFilename('x')
-    await click(button('在问题面板中查看')!)
+    await click(openProblemsLink()!)
     expect(useUiStore.getState().exportOpen).toBe(false)
     await act(async () => {
       await useDocumentStore.getState().switchDocument(strictProject(), 'd_other')
@@ -3356,7 +3362,7 @@ const originalRadio = () => scopeRadios()[0]
 const figureOptions = () =>
   [...document.body.querySelectorAll('[data-export-preview-tab]:not([data-export-preview-tab="page"])')] as HTMLElement[]
 
-describe('检查芯片 / 「在问题面板中查看」带着导出目标去（#1106 P2）', () => {
+describe('检查芯片 / 「查看」带着导出目标去（#1106 P2）', () => {
   /** 面板此刻会当作「当前图」的那张（与 `useCurrentFigure` 同一个判据） */
   const panelCurrentFigure = () =>
     currentFigureOf(
@@ -3419,14 +3425,14 @@ describe('检查芯片 / 「在问题面板中查看」带着导出目标去（#
     expect(all.length, '前提：整份排版里确实比 A 多').toBeGreaterThan(listed.length)
   })
 
-  it('校验失败、保留上一轮结果的分支：「在问题面板中查看」打开面板，problemFilter 是 null 而不是 click event', async () => {
+  it('校验失败、保留上一轮结果的分支：「查看」打开面板，problemFilter 是 null 而不是 click event', async () => {
     await twoWithErrorOnP2()
     await act(async () => {
       useValidationStore.setState({ failed: true })
     })
-    expect(text()).toContain('来自更早一次')
+    expect(text()).toContain('检查未完成，沿用上次结果')
     useUiStore.getState().setProblemFilter(['warn'])
-    await click(button('在问题面板中查看')!)
+    await click(openProblemsLink()!)
     expect(useUiStore.getState().leftTab).toBe('problems')
     // 筛选必须是 null 或等级数组——click event 被当成 severities 存进去，面板一打开 `.includes` 就崩
     const f = useUiStore.getState().problemFilter
@@ -3434,9 +3440,9 @@ describe('检查芯片 / 「在问题面板中查看」带着导出目标去（#
     expect(f).toBeNull()
   })
 
-  it('「在问题面板中查看」同样带目标', async () => {
+  it('「查看」同样带目标', async () => {
     await twoWithErrorOnP2()
-    await click(button('在问题面板中查看')!)
+    await click(openProblemsLink()!)
     expect(panelCurrentFigure()).toBe('p2')
     expect(useUiStore.getState().problemScope).toBe('figure')
   })
@@ -4274,7 +4280,7 @@ describe('visible export recovery', () => {
     await act(async () => { await runExport(input()) })
     expect(document.querySelector('[data-export-failed]')).toBeNull() // 走的是逐项结果分支
     await openResultDetail()
-    expect(document.querySelectorAll('[data-export-result] p.text-danger-content').length).toBe(2)
+    expect(document.querySelectorAll('[data-export-result] [data-export-output-failed]').length).toBe(2)
     expect(document.querySelector('[data-task-diagnostic][data-task-diagnostic-kind="export"]')).toBeTruthy()
   })
 
@@ -5060,9 +5066,9 @@ describe('导出页改版（beta 0.19.0b3 反馈）', () => {
     await setup(9)
     await click(q('[data-export-start]')!)
     expect(q('[data-export-result]')!.textContent).toContain('2 个成功，1 个失败')
-    expect(q('[data-export-result] p.text-danger-content')).toBeNull()
+    expect(q('[data-export-output-failed]')).toBeNull()
     await openResultDetail()
-    expect(q('[data-export-result] p.text-danger-content')).toBeTruthy()
+    expect(q('[data-export-output-failed]')?.textContent).toMatch(/^TIFF.+/)
   })
 
   it('核验未通过的文件不能藏进详情：摘要行上点名数量；「未核验」常态则不上摘要', async () => {
@@ -5431,7 +5437,7 @@ describe('按期刊检查时导出初值跟着期刊走（2026-11-11）', () => 
     expect(document.body.querySelector('[data-export-journal-dpi]')).toBeNull()
   })
 
-  it('预览台底栏签发印记与交付清单明细：干净完成时在尺寸行右侧亮出中性墨色格式印记（无绿色、零位移），状态槽对齐右栏、详情里带格式标签与体积且不带日志复制钮', async () => {
+  it('预览台底栏签发印记与交付清单明细：干净完成时在尺寸行右侧亮出中性墨色格式印记（无绿色、零位移），状态槽对齐右栏、详情里带文件名与体积且不带日志复制钮', async () => {
     jobWarnings = []
     await setup(9)
     expect(document.body.querySelector('[data-export-signoff]')).toBeNull()
@@ -5440,8 +5446,10 @@ describe('按期刊检查时导出初值跟着期刊走（2026-11-11）', () => 
     expect(document.body.querySelector('[data-export-signoff]')).not.toBeNull()
     expect(document.body.querySelector('[data-export-status]')?.className).toContain('md:w-[500px]')
     await openResultDetail()
-    expect(document.body.querySelector('[data-export-format-tag]')?.textContent).toBe('PDF')
-    expect(document.body.querySelector('[data-export-output-meta]')?.textContent).toContain('80 × 60 mm · 1.2 KB')
+    expect(document.body.querySelector('[data-export-output-row]')?.textContent).toContain('.pdf')
+    const meta = document.body.querySelector<HTMLElement>('[data-export-output-meta]')
+    expect(meta?.textContent).toMatch(/^1\.2\sKB$/)
+    expect(meta?.title).toMatch(/^80 × 60\smm · 1\.2\sKB$/)
     expect(document.body.querySelector('[data-export-result] [data-notice-copy]')).toBeNull()
   })
 })

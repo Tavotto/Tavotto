@@ -63,7 +63,7 @@ FEATURES: frozenset[str] = frozenset(
         "quick-layout",
         "change-plan-rerun",
         "submission-pack",
-        "mechanism-diagram",
+        "mechanism-diagram",  # 图元已撤掉（ADR 0220 修订），没有调用点；已签出的令牌仍带它，留在闭集里
         "style-brush",
     }
 )

@@ -143,6 +143,7 @@
     "originSurfaceAppearances": "{{names}} 已读取工程中的高程矩阵、视角和配色。曲面明暗和投影刻度文字大小与 Origin 可能有差异。",
     "originAxisBreaks": "{{names}} 的原图有断轴。当前画布按连续坐标绘制，请对照原图核对数据点的位置。",
     "originAxisFormatDefaults": "已放上画布。{{names}} 的部分坐标轴外观使用了默认样式。",
+    "originRangeControls": "「{{names}}」的选区可拖动和拉宽，细节图和日期说明会随之更新。播放、预设时段和自动切换刻度模式需要在 Origin 中操作。",
     "originNumericDateAxes": "「{{names}}」含日期轴。当前画布使用工程中的天数绘图，日期标签和日历刻度间距尚未还原。",
     "originReferenceLines": "{{names}} 的参考线标签已导入，参考线本身仅保存在 Origin 工程中。",
     "originCentroidSymbol": "{{names}} 已还原各组的散点和质心连线。独立的质心标记保存在 Origin 工程中，当前画布仅显示连线的交点。",
@@ -233,8 +234,7 @@
     "frameCornerUniformDetail": "字号不变 · 按住 {{alt}} 自由比例"
   },
   "unexpectedError": {
-    "text": "Tavotto 遇到了意外状况",
-    "body": "方便的话请发送一份脱敏诊断，协助我们尽快定位原因。"
+    "text": "Tavotto 遇到了意外状况"
   },
   "exitNotice": {
     "engine": {
@@ -588,7 +588,7 @@
     "allowMcpEditing": "允许 MCP 编辑",
     "mcpEditingReady": "可从 MCP 打开这张 R 图。授权在一小时后或返回 R 时失效。",
     "mcpEditingFailed": "未能授权 MCP。请确认 R 图仍在 Tavotto 中打开。",
-    "assetConflict": "这些图属于另一条正在运行的会话，本次运行没有接管：{{stems}}",
+    "assetConflict": "{{stems}} 正由另一个会话使用，本次未接管。",
     "cardAria": "Tavotto Run 会话：{{target}}",
     "detach": "脱离接管",
     "resume": "继续运行脚本",

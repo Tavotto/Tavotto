@@ -88,7 +88,7 @@
       "send_in_progress": "이전 메시지를 아직 보내는 중입니다."
     },
     "failure": {
-      "network": "서버에 연결할 수 없습니다. 네트워크를 확인한 후 다시 시도하세요.",
+      "network": "서버에 연결할 수 없습니다. 네트워크를 확인하세요.",
       "timeout": "서버가 제시간에 응답하지 않았습니다. 나중에 다시 시도하세요.",
       "tls": "서버와 보안 연결을 설정할 수 없습니다(인증서 확인 실패). 시스템 시간과 네트워크 프록시를 확인하세요.",
       "bad_response": "서비스에서 예기치 않은 응답을 받았습니다. 나중에 다시 시도하세요.",
@@ -176,7 +176,7 @@
     "contentEach": "개별 그림",
     "exportedCount_other": "파일 {{count}}개 내보냄",
     "resultInspectionFailed_other": "파일 {{count}}개가 검사를 통과하지 못했습니다. 세부 정보를 참조하세요",
-    "resultAdvisories_other": "파일 {{count}}개에 검토할 사항이 있습니다. 세부 정보를 참조하세요",
+    "resultAdvisories_other": "검토 필요 {{count}}개",
     "resultScriptSkipped_other": ".py에 반영되지 않은 편집 {{count}}개",
     "resultWarnings_other": "알림 {{count}}개. 세부 정보를 참조하세요",
     "partialSummary": "{{ok}}개 성공, {{failed}}개 실패",
@@ -242,7 +242,7 @@
     "chipWarn_other": "검토 필요",
     "checkScopeCanvasNamed": "“{{name}}” 캔버스 전체를 검사",
     "checkScopeFigureNamed": "원본 그림 “{{name}}”만 검사",
-    "checkScopeOffCanvas": "“{{name}}” 그림이 캔버스에 없어 이번 내보내기에서는 투고 전 검사를 하지 않음",
+    "checkScopeOffCanvas": "캔버스에 없어 검사하지 않음",
     "needsRerun": "이 그림을 원본 크기로 내보내려면 먼저 재실행해야 합니다. 캔버스 기준으로 내보낼 수도 있습니다(충실도 낮음).",
     "exportAsCanvas": "대신 캔버스로 내보내기",
     "checkingFigure": "이 그림 확인 중…",
@@ -276,7 +276,7 @@
     "jobLost": "내보내기가 중단되었습니다. 일부 파일이 이미 저장되었을 수 있으므로 내보내기 폴더를 확인하거나 다시 내보내세요.",
     "mmSize": "{{w}} × {{h}} mm",
     "canvasScaleNote": "캔버스에서 {{percent}}%로 크기 조절됨. 내보낼 때는 원본 크기 유지",
-    "openProblems": "문제 패널 열기",
+    "openProblems": "보기",
     "operationFailed": "완료할 수 없습니다: {{error}}",
     "outputFailed": "{{format}} 파일을 만들 수 없습니다: {{reason}}",
     "pdfHint": "벡터",
@@ -297,10 +297,10 @@
     "pngHint": "래스터",
     "ppiLabel": "해상도",
     "ppiSelectLabel": "래스터 해상도",
-    "preflightFailed": "투고 전 검사를 실행할 수 없습니다. 내보내기 전에 직접 확인하세요.",
-    "preflightFailedKept": "투고 전 검사를 실행할 수 없습니다. 아래 결과는 이전 검사의 결과이므로 최신 상태가 아닐 수 있습니다.",
+    "preflightFailed": "검사 미완료",
+    "preflightFailedKept": "검사 미완료, 이전 결과 표시",
     "preflightCoverage": "인식된 텍스트, 선, 레이아웃만 검사합니다.",
-    "preflightOk": "{{spec}} 기준으로 문제 없음",
+    "preflightOk": "문제 없음",
     "profileAria": "학술지 규정",
     "profileLabel": "규정",
     "profileMissing": "이 컴퓨터에 해당 규정이 없습니다. 지금은 기본 규정으로 검사합니다.",
@@ -342,8 +342,8 @@
     "inspection": {
       "failedItems": "검사 실패: {{items}}",
       "advisory": {
-        "type3_fonts": "검토 필요: Type 3 글꼴({{fonts}})을 사용합니다. IEEE, Elsevier 등의 학술지에서는 이러한 파일을 반려합니다. 스크립트가 있는 그림은 스크립트로 다시 그리면 Type 3 글꼴이 사라집니다.",
-        "scripted_raster": "검토 필요: {{panels}} 그림이 하나의 비트맵으로 통째로 삽입되어 있습니다. 스크립트가 있으므로 벡터로 다시 그릴 수 있습니다."
+        "type3_fonts": "Type 3 글꼴이 포함되어 있습니다. IEEE, Elsevier 등의 학술지에서 반려합니다.",
+        "scripted_raster": "{{panels}} 그림이 하나의 비트맵으로 통째로 삽입되어 있습니다. 스크립트가 있으므로 벡터로 다시 그릴 수 있습니다."
       },
       "check": {
         "integrity": "무결성",
@@ -380,7 +380,7 @@
     "missingSourceNote": "그림 하나를 찾을 수 없습니다: {{name}}.",
     "changeLocationExport": "다른 폴더로 내보내기",
     "lowerDpiExport": "{{dpi}} dpi로 내보내기",
-    "redrawFontsExport": "스크립트로 다시 그린 후 다시 내보내기",
+    "redrawFontsExport": "다시 그려 내보내기",
     "toast": {
       "conflict": "같은 이름의 파일 처리 방법을 선택할 때까지 내보내기가 대기합니다.",
       "failed": "내보내기에 실패했습니다. 파일을 저장하지 않았습니다.",

@@ -24,6 +24,10 @@ On the three Tripartite pages, Viewer 10.4 labels subdivisions 2 and 5 horizonta
 
 OriginLab’s LogLog template has two decimal-labelled logarithmic axes. The adjacent MIT license applies. [Original project](https://github.com/originlab/Templates/tree/a3287931e1a58366f2eca63551ab0d3fd34c60f9/Graph%20Templates/Basic%202D/Log-log%20Plot)
 
+OriginLab’s XPS Area project has eight filled component curves sharing one background curve. The template script specifies the group’s fill destination. The adjacent MIT license applies. [Original project and script](https://github.com/originlab/Templates/tree/a3287931e1a58366f2eca63551ab0d3fd34c60f9/Graph%20Templates/Specialized/XPS%20Area)
+
+`xps-outline-viewer.csv.gz` contains all 799 vertices of each of the eight XPS peak outlines in native paint order. The coordinates use 1/600 inch from the top left of the page. Windows Origin Viewer 10.4 produced the same eight paths when reopening the original and the Tavotto copy with edited peak colours.
+
 OriginLab’s `XXXYPlanels.opju` has three independently scaled panels. Each plots a different X column against the same Y column. The adjacent MIT license applies. [Original project](https://github.com/originlab/Templates/blob/a3287931e1a58366f2eca63551ab0d3fd34c60f9/Graph%20Templates/Multi-Panel%2C%20Multi-Axis/Multiple%20Panels%20with%20XXXY%20Data/XXXYPlanels.opju)
 
 OriginLab’s `gStackedCol.opju` has two side-by-side stacks at seven indexed positions. The worksheet comments determine stack membership. The X column supplies the displayed row labels. The adjacent MIT license applies. [Original project](https://github.com/originlab/Templates/tree/a3287931e1a58366f2eca63551ab0d3fd34c60f9/Graph%20Templates/Bar%2C%20Pie%2C%20Area/Side-by-side%20Stacked%20Columns)
@@ -48,11 +52,17 @@ OriginLab’s Grouped Line and Symbol project uses one text column to select eac
 
 OriginLab’s Y-Shared Double-X project uses the A and C columns for its eight-point trace. The top title reads the long name of worksheet column B. The two X edges share tick positions and store separate label formats. The adjacent MIT license applies. [Original project](https://github.com/originlab/Templates/tree/a3287931e1a58366f2eca63551ab0d3fd34c60f9/Graph%20Templates/Multi-Panel%2C%20Multi-Axis/Y-Shared%20Double-X%20Plot)
 
+OriginLab’s Time Series Explorer project links an overview to a date-range detail. The graph contains six script controls and a separate date-range caption. The adjacent MIT license applies. [Original project](https://github.com/originlab/Templates/tree/a3287931e1a58366f2eca63551ab0d3fd34c60f9/Graph%20Templates/Multi-Panel%2C%20Multi-Axis/Time%20Series%20Explorer)
+
 OriginLab’s Grouped Stacked Lines graph has six spectra with 512 observations each. Worksheet comments identify three pairs. The widest data range sets the gap between pairs. The adjacent MIT license applies. [Original project](https://github.com/originlab/Templates/tree/a3287931e1a58366f2eca63551ab0d3fd34c60f9/Graph%20Templates/Categorical/Grouped%20Stacked%20Lines)
 
 The upper layer of OriginLab’s XRD with PDF project has four spectra with independent vertical offsets. The lower layer contains three reference patterns. [Original project](https://github.com/originlab/Templates/tree/a3287931e1a58366f2eca63551ab0d3fd34c60f9/Graph%20Templates/Specialized/XRD%20with%20PDF)
 
 OriginLab’s Clustered Scatter Plot binds 150 coordinate pairs to a third numeric column. The first occurrence of a group selects its palette slot. The adjacent MIT license applies. [Original project](https://github.com/originlab/Templates/tree/a3287931e1a58366f2eca63551ab0d3fd34c60f9/Graph%20Templates/Statistical/Clustered%20Scatter%20Plot)
+
+OriginLab’s Delaunay Triangulation project has 100 XY observations. The saved graph preview shows a blue mesh with red vertices. The adjacent MIT license applies. [Original project](https://github.com/originlab/Templates/tree/a3287931e1a58366f2eca63551ab0d3fd34c60f9/Graph%20Templates/Specialized/Delaunay%20Triangulation)
+
+OriginLab’s Gradient Filled Colormap Bars project links four GDP values to year labels and uses one colour ramp for the bars and their legend sample. The adjacent MIT license applies. [Original project](https://github.com/originlab/Templates/tree/a3287931e1a58366f2eca63551ab0d3fd34c60f9/Graph%20Templates/Bar%2C%20Pie%2C%20Area/Gradient%20Filled%20Colormap%20Bars)
 
 OriginLab’s Energy Diagram binds each floating column to two independent worksheet endpoints. Captions and connecting lines follow the second endpoint. The adjacent MIT license applies. [Original project](https://github.com/originlab/Templates/tree/a3287931e1a58366f2eca63551ab0d3fd34c60f9/Graph%20Templates/Specialized/Energy%20Diagram)
 
@@ -65,6 +75,8 @@ OriginLab’s 2Ys StackedColumn-Line project uses two sheets in one workbook. Th
 OriginLab’s X Offset Scatter project places three groups at offsets from the same three worksheet X values. Each group has its own Y and uncertainty columns. The initially hidden column bodies control the offsets. The legend key follows either the first symbol or its column body according to visibility. The adjacent MIT license applies. [Original project](https://github.com/originlab/Templates/tree/a3287931e1a58366f2eca63551ab0d3fd34c60f9/Graph%20Templates/Basic%202D/X%20Offset%20Scatter)
 
 OriginLab’s Before-After Bar Chart connects 20 named observations across two sorted worksheet columns and maps their scores to bar colours. The sample's two copy-and-sort operations store manual recalculation. The adjacent MIT license applies. [Original project](https://github.com/originlab/Templates/tree/a3287931e1a58366f2eca63551ab0d3fd34c60f9/Graph%20Templates/Bar%2C%20Pie%2C%20Area/Before-After%20Bar%20Chart)
+
+OriginLab’s Gantt Chart binds two floating plots to the start and finish dates of eight tasks. Both plots name the task and group columns. The adjacent MIT license applies. [Original project](https://github.com/originlab/Templates/tree/a3287931e1a58366f2eca63551ab0d3fd34c60f9/Graph%20Templates/Specialized/Gantt%20Chart)
 
 OriginLab’s Arrow Plot links 15 country names and the 2009 and 2019 GDP observations. Its horizontal drop lines point from each first observation to the matching second observation. The adjacent MIT license applies. [Original project](https://github.com/originlab/Templates/tree/a3287931e1a58366f2eca63551ab0d3fd34c60f9/Graph%20Templates/Basic%202D/Arrow%20Plot)
 
@@ -80,7 +92,7 @@ For the strip and tick tests, Origin Viewer 10.4 under Wine reopened a second co
 
 The zoom control uses the edited project with X limits 1.5–5.5, major step 2 and top pen width 2.5 pt. Its interior pixel coordinates come from the Viewer metafile rasterized on a 1600 × 809 page. These samples check which panel paints a rectangle that crosses the group boundary.
 
-Windows Origin Viewer 10.4 supplied the layer-display controls in `test_native_layer_display_matches_the_viewer_and_preserves_objects`. On iris, clearing 0x04 hides both titles, the legend and the correlation note. Clearing 0x02 hides the plotted observations, fit and band while retaining all four legend keys. A copy with display byte 0x43 shows the plots and omits all native text records. After editing its axis range, fit pen and confidence fill, each of the 100 fit vertices and both 100-point band edges matched the saved copy’s native drawing within 0.06 pt. [Origin layer display controls](https://docs.originlab.com/origin-help/pd-dialog-display-speed-tab/)
+Windows Origin Viewer 10.4 supplied the layer-display controls in `test_native_layer_display_matches_the_viewer_and_preserves_objects`. On ScaSmoLines, clearing 0x08 removes the five horizontal-axis tick labels. Clearing 0x10 removes the eight vertical-axis tick labels. The independent layer frame remains drawn. On iris, clearing 0x04 hides both titles, the legend and the correlation note. Clearing 0x02 hides the plotted observations, fit and band while retaining all four legend keys. A copy with display byte 0x43 shows the plots and omits all native text records. After editing its axis range, fit pen and confidence fill, each of the 100 fit vertices and both 100-point band edges matched the saved copy’s native drawing within 0.06 pt. [Origin layer display controls](https://docs.originlab.com/origin-help/pd-dialog-display-speed-tab/)
 
 The two Graph1 bar-map fixtures come from OriginLab's [Stacked Bar Map](https://github.com/originlab/Templates/tree/a3287931e1a58366f2eca63551ab0d3fd34c60f9/Graph%20Templates/Bar%2C%20Pie%2C%20Area/Stacked%20Bar%20Map) and [100% Stacked Bar Map](https://github.com/originlab/Templates/tree/a3287931e1a58366f2eca63551ab0d3fd34c60f9/Graph%20Templates/Bar%2C%20Pie%2C%20Area/100%25%20Stacked%20Bar%20Map) (MIT, see `originlab/LICENSE`). Each contains ten XY locations and three consecutive worksheet columns for the segments. The source comparison reads each graph's own saved 200 × 152 preview. Viewer 10.4 displays the edited worksheet, but omits the map segments in both source projects. The native visual reference for these segments is therefore limited to the original thumbnail.
 
@@ -98,7 +110,7 @@ Use a separate copy of each original project. Set the Y major pen to 3.2 pt in `
 | gStackedCol Graph2 | 600 | (731, 3910) → (674, 3910) | 27 / 15 | 57 / 47 |
 | PStackedBarMap Graph2 | 47 | (64, 447) → (59, 447) | 2 / 1 | 5 / 4 |
 
-MeanRef and gStackedCol use layer factors of 0.88 and 0.83. The unchanged bottom spines measure 11 and 10 units respectively. For MeanRef the original legend has a transparent pen and brush. Moving its lower left to page fractions (0.25, 0.43) and setting a 17.16 pt font with a 1.20032 pt blue frame produced a frame corner at (1608, 2117) and a 10-unit pen. The original thumbnail contains the two mean guides that Viewer omits when copying this page.
+MeanRef and gStackedCol use layer factors of 0.88 and 0.83. The unchanged bottom spines measure 11 and 10 units respectively. Delaunay is a negative control. Its cached factor of 1.4 does not apply to the measured 7-unit bottom pen. For MeanRef the original legend has a transparent pen and brush. Moving its lower left to page fractions (0.25, 0.43) and setting a 17.16 pt font with a 1.20032 pt blue frame produced a frame corner at (1608, 2117) and a 10-unit pen. The original thumbnail contains the two mean guides that Viewer omits when copying this page.
 
 The empty Graph2 of PStackedBarMap carries a previous paper size. In a control copy, changing only byte 138 of the expanded page header from `98` to `18` (hexadecimal) restored the saved edges at x = 64 and 288, y = 37 and 476. Graph1 has a different header and a populated plot list.
 

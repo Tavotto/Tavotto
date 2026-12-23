@@ -6,7 +6,7 @@ from . import opju
 from .opju import OriginFormatError
 
 
-def bound_columns(raw, curves, spans, stop, ids):
+def bound_columns(raw, curves, spans, stop, ids, *, grouped_rows=False):
     """Resolve each plot's numbered role and counted worksheet reference independently."""
     if (
         len(curves) != 2
@@ -17,9 +17,16 @@ def bound_columns(raw, curves, spans, stop, ids):
         raise OriginFormatError("Unsupported floating column grouping")
     r, xcol, lower, _, _ = curves[0]
     high = curves[1][2]
-    if r[6] & 48 != 32 or curves[1][0][6] & 48 != 16 or xcol is None or lower == high:
+    if (
+        r[6] & 48 != 32
+        or curves[1][0][6] & 48 != 16
+        or (xcol is None) != grouped_rows
+        or lower == high
+    ):
         raise OriginFormatError("Unresolved floating column endpoints")
-    options = opju.plot_column_bindings(raw, spans[0][1], spans[1][0], ids, 0x74, roles={32})
+    options = opju.plot_column_bindings(
+        raw, spans[0][1], spans[1][0], ids, 0x74, roles={32, 62} if grouped_rows else {32}
+    )
     partner = opju.plot_column_bindings(raw, spans[1][1], stop, ids, 0x74)
     if partner.columns != options.columns:
         raise OriginFormatError("Unresolved floating column label binding")
@@ -94,3 +101,62 @@ def captions(r, x, y, label_key, rows):
             )
         )
     return labels
+
+
+def add_grouped_intervals(
+    packet, r, spans, group, start, finish, labels, count, add, remember, notes
+):
+    """Horizontal floating bars share one colour per category and one plotted row per task."""
+    from . import originbarcolors, originplotlabel
+
+    if (
+        len(r) <= 506
+        or r[506] >= 100
+        or r[194:198] != b"\0\0\0\x20"
+        or r[130:134] != bytes.fromhex("01200300")
+        or r[206]
+        or r[207]
+    ):
+        raise OriginFormatError("Unsupported grouped interval brush or placement")
+    frame, body, members = originbarcolors.point_lists(packet, 0x74)
+    slot, colors = originbarcolors.color_list(members, 40, "Unresolved grouped interval palette")
+    gap = r[506] / 100
+    width = (1 - gap) * opju.uint16(r, opju.COLUMN_HALF_WIDTH) / opju.COLUMN_SPAN_STEPS
+    add(
+        "intervals",
+        "bar",
+        finish,
+        group,
+        dict(edgecolor=opju.color(r, 210), linewidth=opju.uint16(r, 208) / 500, bar_width=width),
+        orientation="horizontal",
+        baseline_column=start,
+        grouped_intervals=dict(
+            gap_fraction=gap,
+            colors=[opju.color(body, slot + 4 * i) for i in range(colors)],
+            labels_visible=bool(r[372] & 16),
+        ),
+    )
+    remember("series:intervals", "facecolor", frame, (group, slot, colors), "category_bar_fill")
+    for prop, field, encoding in (
+        ("edgecolor", 210, "color"),
+        ("linewidth", 208, "points"),
+        ("bar_thickness", 1 - gap, "interval_thickness"),
+    ):
+        remember("series:intervals", prop, spans[0], field, encoding)
+    style, family = originplotlabel.row_label_style(r)
+    for row in range(count):
+        sid = f"task{row + 1}"
+        remember("text:" + sid, "visible", spans[0], 372, "label_visible")
+        notes.append(
+            (
+                dict(
+                    id=sid,
+                    node=sid,
+                    text="",
+                    color=opju.color(r, 134),
+                    **style,
+                    bar_value=dict(series="intervals", row=row, end_label_column=labels),
+                ),
+                {"fontfamily": family},
+            )
+        )

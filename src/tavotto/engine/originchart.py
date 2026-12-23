@@ -18,6 +18,7 @@ from . import (
     originaxisstyle,
     originbarmap,
     originbridge,
+    origincalendar,
     origincategories,
     origincolumns,
     originembedded,
@@ -450,6 +451,7 @@ def _caption(
     worksheet_cell=None,
     parameters=None,
     automatic_y_plot=None,
+    automatic_x_column=None,
     caption_layer=1,
     caption_plots=None,
     worksheet_link=None,
@@ -478,17 +480,22 @@ def _caption(
                 raise OriginFormatError("Missing dimension for an automatic title")
             plot = 1 if index == "?" else int(index)
             named_ordinate = index == "?" and axis == "Y" and automatic_y_plot is not None
+            tick_abscissa = index == "?" and axis == "X" and automatic_x_column is not None
             if named_ordinate:
                 plot = automatic_y_plot
             dimension = 1 if axis == "X" else 2
             key = None
-            if plot > len(plots):
-                raise OriginFormatError("Unresolved Origin caption plot")
-            curve = plots[plot - 1]
-            key = curve[dimension]
-            if key is None:
-                raise OriginFormatError("Unresolved Origin caption dataset")
-            header, values = labels(key)
+            if tick_abscissa:
+                key = automatic_x_column
+                header, values = labels(key)
+            else:
+                if plot > len(plots):
+                    raise OriginFormatError("Unresolved Origin caption plot")
+                curve = plots[plot - 1]
+                key = curve[dimension]
+                if key is None:
+                    raise OriginFormatError("Unresolved Origin caption dataset")
+                header, values = labels(key)
             if column is not None:
                 if index == "?" or axis or worksheet_cell is None:
                     raise OriginFormatError("Unresolved worksheet label row")
@@ -520,6 +527,7 @@ def _caption(
                 and (
                     index != "?"
                     or named_ordinate
+                    or tick_abscissa
                     or first_plot_title
                     or _ordinary_caption_plots(plots)
                 )
@@ -531,7 +539,7 @@ def _caption(
             if (
                 index == "?"
                 and key is not None
-                and not (linkable or named_ordinate or assumed_index)
+                and not (linkable or named_ordinate or tick_abscissa or assumed_index)
             ):
                 for candidate in plots[1:]:
                     other = candidate[dimension]
@@ -1244,8 +1252,9 @@ def _read_layer(
     )
     grouped_bars = exchange_axes and plot_type == 203
     horizontal_bars = exchange_axes and plot_type in (203, 215)
+    grouped_intervals = exchange_axes and plot_type == 207
     arrow_rows = exchange_axes and plot is not None and originarrows.drops_to_next(plot[0])
-    if exchange_axes and not (horizontal_bars or arrow_rows):
+    if exchange_axes and not (horizontal_bars or grouped_intervals or arrow_rows):
         raise OriginFormatError("Unsupported exchanged axes")
     node("axis_frame")
     ax = {"id": "axis", "rect": frame_rect}
@@ -1265,7 +1274,7 @@ def _read_layer(
 
     # Exchanged axes can attach each primary edge to the perpendicular data minimum.
     anchored = {}
-    if grouped_bars or arrow_rows:
+    if grouped_intervals or grouped_bars or arrow_rows:
         anchored["x"] = ("x_axis_at_y_min", "bottom", "top", opju.axis_reversed(layer, 15))
     if grouped_bars or arrow_rows:
         anchored["y"] = ("y_axis_at_x_min", "left", "right", opju.axis_reversed(layer, 58))
@@ -1476,7 +1485,13 @@ def _read_layer(
         # These page modes use the inherited page font for labels and ticks.
         return (
             origintext.INHERITED_FAMILY
-            if (y_category_key or scale_owners or centered_layer_title or bottom_axis)
+            if (
+                grouped_intervals
+                or y_category_key
+                or scale_owners
+                or centered_layer_title
+                or bottom_axis
+            )
             and family == ""
             else family
         )
@@ -1523,6 +1538,7 @@ def _read_layer(
                 worksheet_cell=worksheet_cell,
                 parameters=parameters,
                 automatic_y_plot=automatic_y_plot,
+                automatic_x_column=interval_tick_key if gid == "axes_0.ylabel" else None,
             )
             axis_link = (
                 {}
@@ -1551,6 +1567,7 @@ def _read_layer(
                     and reference[2] == "?"
                     and reference[3].lower() == gid.split(".")[1][0]
                     and not (reference[3].upper() == "Y" and automatic_y_plot is not None)
+                    and not options["automatic_x_column"]
                 ):
                     automatic_titles.add(gid)
             if layout is not None and displayed != native and prior_format != custom_format:
@@ -1674,7 +1691,7 @@ def _read_layer(
         ax["y_axis_side"] = "right"
     if (
         exchange_axes
-        and not (horizontal_bars or arrow_rows)
+        and not (horizontal_bars or grouped_intervals or arrow_rows)
         and (
             tick_strings
             or tick_columns
@@ -1686,6 +1703,12 @@ def _read_layer(
     row_tick_source = None
     row_plots = set()
     category_key = row_label_key = y_category_key = None
+    interval_tick_key = None
+    if grouped_intervals:
+        if formats.get("y", (None,))[-1] != 1:
+            raise OriginFormatError("Unsupported grouped interval header")
+        _, begin, end = axis_frames[8]
+        interval_tick_key = ids.get(opju.uint16(opju.sparse(raw[begin:end], 0, 38), 35))
     label_type = formats.get("x", (None,))[-1]
     if label_type in (1, 10):
         _, begin, end = axis_frames[2]
@@ -1730,6 +1753,7 @@ def _read_layer(
             category_key=category_key,
             row_label_key=row_label_key,
             y_category_key=y_category_key,
+            implicit_floating_rows=grouped_intervals,
             grouped_bars=grouped_bars,
         )
     if (
@@ -1768,6 +1792,7 @@ def _read_layer(
         layout["grid_frames"] = grid_frames
         layout["grid_scale"] = axis_scale
         layout["axis_frames"] = axis_frames
+    row_labels = []
     scale_owners = []
     # Ordinal samples use the first physical Y column even when its title
     # runs horizontally or a later scatter overlay has a separate X source.
@@ -1846,7 +1871,7 @@ def _read_layer(
         # the bottom axis pen for every such edge, including top and right.
         if reader.native_frame:
             ax["frame_stroke"] = {
-                "follow_spine": "bottom",
+                "follow_spine": "left" if grouped_intervals else "bottom",
                 "visible": bool(layer[138] & 8),
             }
             remember("axes:axis", "frame_visible", layer_record, 138, "frame_visible")
@@ -2345,13 +2370,43 @@ def _read_layer(
                 tick = f"axes_0.{axis}ticklabels_{j}"
                 patch(tick, "text", word[0].decode())
                 remember(tick, "text", span, (word.span(), header_span), "indexed_text")
+        calendar = None
         date_diagnostic = "calendar_ticks_" + axis
         if date_diagnostic in diagnostics:
+            if (
+                reader.native_calendar
+                and not code
+                and (not exchange_axes or grouped_intervals)
+                and formats[axis][6] == (True, False)
+                and formats[axis][-1] == 3
+            ):
+                calendar = origincalendar.policy(
+                    raw,
+                    cartesian,
+                    axis,
+                    step,
+                    layer[minor],
+                    (lo, hi),
+                    axis_frames[2 if axis == "x" else 8][1:],
+                )
             diagnostics.remove(date_diagnostic)
-            diagnostics.append("calendar_ticks")
-        if step > 0 and not code:
+            if calendar is None:
+                diagnostics.append("calendar_ticks")
+            else:
+                ax.setdefault("calendar_ticks", {})[axis] = calendar
+                if calendar["interval"] == "days":
+                    patch(gid, "major_mode", "step")
+                    patch(gid, "major_step", step)
+                    remember(gid, "major_step", layer_record, off + 16, "step")
+        if grouped_intervals and axis == "y":
+            # The group boundaries and gaps between tasks own the major and minor grids.
+            if not layer[minor]:
+                patch(gid, "minor_visible", False)
+        elif step > 0 and not code and calendar is None:
             major = (
-                not indexed and axis not in tick_columns and not (horizontal_bars and axis == "y")
+                not indexed
+                and axis not in tick_columns
+                and not ((horizontal_bars or grouped_intervals) and axis == "y")
             )
             if major:
                 remember(gid, "major_step", layer_record, off + 16, "step")
@@ -2380,9 +2435,12 @@ def _read_layer(
                 if factors:
                     ax.setdefault("tick_divisors", {}).update(factors)
             # Bottom numeric labels follow the physical tick arm on exchanged
-            # axes.
+            # axes. A grouped interval date axis has its own font and tick grid.
             if ax.get("rotation") or (
-                reader.native_title_alignment and exchange_axes and axis == "x"
+                reader.native_title_alignment
+                and exchange_axes
+                and axis == "x"
+                and not grouped_intervals
             ):
                 ax.setdefault("tick_label_pad", {})[axis] = dict(_TICK_LABEL_ARMS)
             for prop, value in face.items():
@@ -2810,13 +2868,15 @@ def _read_layer(
         from . import originfloating
 
         if (
-            exchange_axes
+            (exchange_axes and not grouped_intervals)
             or ax.get("kind", "numeric") != "numeric"
             or ax["xscale"] != "linear"
             or ax["yscale"] != "linear"
         ):
             raise OriginFormatError("Unsupported floating column axes")
-        floating_plot = originfloating.bound_columns(raw, curves, curve_locations, stop, ids)
+        floating_plot = originfloating.bound_columns(
+            raw, curves, curve_locations, stop, ids, grouped_rows=grouped_intervals
+        )
         bindings = floating_plot.columns
 
         def use_text(key, first, last):
@@ -2829,24 +2889,58 @@ def _read_layer(
 
         r, xcol, lower, first, last = curves[0]
         baseline, y = (use(k, first, last) for k in (lower, curves[1][2]))
-        x = use(xcol, first, last)
+        x = (
+            use_text_group(bindings[62], first, last)
+            if grouped_intervals
+            else use(xcol, first, last)
+        )
         label_key = use_text(bindings[32], first, last)
         if (
             len({len(data[k]) for k in (x, baseline, y, label_key)}) != 1
             or len(data[x]) > opju.MAX_JSON_NODES // 16
         ):
             raise OriginFormatError("Unaligned or oversized floating column worksheet range")
-        if formats.get("x", (None,))[-1] == 1:
+        if grouped_intervals:
+            if interval_tick_key != bindings[62]:
+                raise OriginFormatError("Unsupported grouped interval label source")
+            ax["y_category_column"] = x
+            ax["tick_label_pad"] = {"x": 1.0}
+            if (
+                ax.get("calendar_ticks", {}).get("x", {}).get("interval") == "days"
+                and "x_axis_at_y_min" in ax
+                and "x_major" in ax.get("tick_marks", {})
+            ):
+                ax["date_tick_unit_pt"] = unit
+            ax["bar_frame"] = _data_frame(layer)
+            originfloating.add_grouped_intervals(
+                floating_plot.packet,
+                r,
+                curve_locations,
+                x,
+                baseline,
+                y,
+                label_key,
+                len(data[x]),
+                add,
+                remember,
+                row_labels,
+            )
+        elif formats.get("x", (None,))[-1] == 1:
             bind_row_ticks()
 
-        originfloating.add_series(r, curve_locations[0], x, baseline, y, LINESTYLES, add, remember)
-        remember("series:connectors", "visible", layer_record, 187, "floating_connections_visible")
-        if not layer[187] & 2:
-            patch("axes_0.lines_0", "visible", False)
-        label_family = origintext.native_family(r, 118)
-        if label_family is None:
-            raise OriginFormatError("Unresolved floating column label typeface")
-        floating_labels = originfloating.captions(r, x, y, label_key, len(data[x]))
+        if not grouped_intervals:
+            originfloating.add_series(
+                r, curve_locations[0], x, baseline, y, LINESTYLES, add, remember
+            )
+            remember(
+                "series:connectors", "visible", layer_record, 187, "floating_connections_visible"
+            )
+            if not layer[187] & 2:
+                patch("axes_0.lines_0", "visible", False)
+            label_family = origintext.native_family(r, 118)
+            if label_family is None:
+                raise OriginFormatError("Unresolved floating column label typeface")
+            floating_labels = originfloating.captions(r, x, y, label_key, len(data[x]))
     plot_order = None
     if (
         reader.native_plot_order
@@ -2960,7 +3054,7 @@ def _read_layer(
             x = use(xcol, first, last)
             y = use(ycol, first, last, nullable=bool(stacks) and typ in (203, 213))
         if len(data[x]) != len(data[y]):
-            if typ not in (200, 201, 202) or r[28] == 2:
+            if typ not in (126, 200, 201, 202) or r[28] == 2:
                 raise OriginFormatError("Unaligned plotted columns")
             # A line or symbol needs both coordinates on the same worksheet row.
             # Keep the longer column for other plots and bind this plot to its
@@ -3057,7 +3151,37 @@ def _read_layer(
             )
             continue
         if horizontal_bars:
-            raise OriginFormatError("Unsupported horizontal bar grouping or brush")
+            if (
+                len(curves) != 1
+                or typ != 215
+                or xcol != y_category_key
+                or r[6] & 48
+                or r[156]
+                or r[206]
+                or r[207]
+            ):
+                raise OriginFormatError("Unsupported horizontal bar grouping or brush")
+            style = dict(
+                edgecolor=opju.color(r, 210),
+                linewidth=opju.uint16(r, 208) / 500,
+                bar_width=opju.uint16(r, opju.COLUMN_HALF_WIDTH) / opju.COLUMN_SPAN_STEPS,
+            )
+            if r[194:198] == bytes.fromhex("64004000") and r[FILL_FLAGS] == 12:
+                raise OriginFormatError("Unsupported horizontal bar grouping or brush")
+            from . import originbarcolors
+
+            if r[FILL_TRANSPARENCY]:
+                raise OriginFormatError("Unsupported translucent gradient brush")
+            colors, palette, first_stop = originbarcolors.gradient(raw, record[1], stop, r)
+            options = {"bar_gradient": colors}
+            remember(owner, "facecolor", palette, first_stop, "gradient_start")
+            if not r[372] & 16:
+                bind_plot_display(sid, r, record, style)
+            add(sid, "bar", y, x, style, orientation="horizontal", **options)
+            remember(owner, "bar_thickness", record, opju.COLUMN_HALF_WIDTH, "category_width")
+            remember(owner, "linewidth", record, 208, "points")
+            remember(owner, "edgecolor", record, 210, "color")
+            continue
         if typ in (203, 213):
             symbol_palette = (i, "markeredgecolor") in column_paints
             column_top = symbol_palette or (i, "linecolor") in column_paints
@@ -3436,9 +3560,22 @@ def _read_layer(
             continue
         if typ == 200 and r[363:366] == bytes.fromhex("004000"):
             raise OriginFormatError("Unsupported mapped stroke configuration")
-        has_line = typ in (200, 202)
-        has_symbols = typ in (201, 202)
-        line_symbols = typ == 202 and (reader.native_symbols or r[306:310] == opju.AUTO_COLOR)
+        mesh = typ == 126
+        has_line = typ in (126, 200, 202)
+        has_symbols = typ in (126, 201, 202)
+        if mesh and (
+            ax.get("kind", "numeric") != "numeric"
+            or ax["xscale"] != "linear"
+            or ax["yscale"] != "linear"
+            or r[17] != 2
+            or r[28]
+            or r[6] & 48
+            or r[24] not in (0, 1)
+        ):
+            raise OriginFormatError("Unsupported Delaunay plot coordinates or appearance")
+        line_symbols = (
+            mesh or typ == 202 and (reader.native_symbols or r[306:310] == opju.AUTO_COLOR)
+        )
         # An automatic face in an open marker is white. In a line + symbol
         # plot the stroke, outline and interior have three separate inks.
         shared_detail = (
@@ -3458,7 +3595,11 @@ def _read_layer(
             reader.native_symbols
             and has_symbols
             and (r[24] == 1 or open_symbol)
-            and (r[302:306] != opju.AUTO_COLOR or typ == 202 and (open_symbol or not (r[6] & 48)))
+            and (
+                r[302:306] != opju.AUTO_COLOR
+                or typ in (126, 202)
+                and (open_symbol or not (r[6] & 48))
+            )
         )
         color_offset = (
             362
@@ -3483,7 +3624,7 @@ def _read_layer(
         offset, encoding = originaxisstyle.point_field(21, line_scale, "points")
         remember(owner, "linewidth", style_record, offset, pen_prefix + encoding)
         if has_symbols:
-            symbol_scale = curve_scale
+            symbol_scale = 1 if mesh else curve_scale
             offset, encoding = originaxisstyle.point_field(25, symbol_scale, "points")
             remember(
                 owner,
@@ -3531,9 +3672,7 @@ def _read_layer(
                 color = opju.color(r, FILL_ABOVE_CURVE)
                 remember(band, "facecolor", record, FILL_ABOVE_CURVE, "color")
             elif i in band_groups:
-                if native_style[200] or native_style[201] or native_style[206]:
-                    raise OriginFormatError("Unsupported native group fill brush")
-                band_options = {}
+                band_options = origingroupstyle.band_gradient(native_style)
                 color, slot = group_styles[i, "facecolor"]
                 remember(band, "facecolor", record, (FILL_ABOVE_CURVE, slot), "group_color")
             else:
@@ -3581,7 +3720,17 @@ def _read_layer(
         if sid in hidden_plots and not has_band:
             style["visible"] = False
         if has_line:
-            if native_style[17] != 1:
+            if mesh:
+                line_options["connection"] = "delaunay"
+            elif (
+                native_style[17] in (8, 10)
+                and ax.get("kind", "numeric") == "numeric"
+                and (native_style[17] == 8 or ax["xscale"] == ax["yscale"] == "linear")
+            ):
+                line_options["connection"] = (
+                    "bspline" if native_style[17] == 8 else "modified_bezier"
+                )
+            elif native_style[17] != 1:
                 raise OriginFormatError("Unsupported line interpolation or stroke pattern")
             pen = native_style[18]
             if pen >= len(opju.LINE_PENS):
@@ -3727,6 +3876,7 @@ def _read_layer(
         if i in xy_ranges and line_options.keys() <= {
             "style_sources",
             "dash_stroke",
+            "connection",
         }:
             line_options["missing_rows"] = gap_policy
         # Stroke geometry has no bearing on which worksheet rows are gaps.
@@ -4498,6 +4648,13 @@ def _read_layer(
             if layout is not None:
                 layout.setdefault("named_texts", {})[key] = sid
             entries.append(dict(object="text:" + sid, node=sid))
+    for item, appearance in row_labels:
+        gid = f"fig.texts_{len(annotations)}"
+        node(item["id"])
+        entries.append(dict(object="text:" + item["id"], node=item["node"]))
+        annotations.append(item)
+        for prop, value in appearance.items():
+            patch(gid, prop, value)
     for item in floating_labels:
         gid = f"fig.texts_{len(annotations)}"
         node(item["id"])
