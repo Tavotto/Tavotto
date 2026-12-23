@@ -146,6 +146,20 @@ afterEach(() => {
   vi.useRealTimers()
 })
 
+it('后端还在跑就一直等：画一张图要连问几次模型，十几分钟后回来的方案照样出卡', async () => {
+  getPlan.mockResolvedValue({ plan_id: 'vp1', state: 'running', phase: 'model' })
+  const key = runVectorEdit('画一幅示意图', ['t1'])!
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(13 * 60 * 1000)
+  })
+  expect(useChangePlanStore.getState().entries[key]?.status).toBe('generating')
+  getPlan.mockResolvedValue({ plan_id: 'vp1', state: 'ready', plan: RESULT })
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(1500)
+  })
+  expect(useChangePlanStore.getState().entries[key]?.status).toBe('ready')
+})
+
 it('选区判据：只认文字 / 箭头 / 形状 / 路径，子图与别的类型不算', () => {
   expect(vectorSelectionOf(doc().doc.objects, ['p1', 't1', 'pt1', 'zz', 's1'])).toEqual(['t1', 's1'])
   expect(vectorSelectionOf(doc().doc.objects, ['p1'])).toEqual([])

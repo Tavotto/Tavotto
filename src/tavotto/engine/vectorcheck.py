@@ -101,11 +101,22 @@ def _path_heads(e: dict) -> list[tuple[list[tuple[float, float]], str]]:
     pts = _path_points(e)
     if len(pts) < 2:
         return []
+    # 端型朝向按曲线在端点的切线：有手柄就看手柄，直线段看相邻锚点
+    nodes = [n for sp in e["subpaths"] for n in sp["nodes"]]
+
+    def handle(n: dict, key: str, tip: tuple, other: tuple) -> tuple:
+        if not n.get(key):
+            return other
+        q = (e["x_mm"] + n[key][0] * e["w_mm"], e["y_mm"] + n[key][1] * e["h_mm"])
+        return q if math.hypot(q[0] - tip[0], q[1] - tip[1]) > 1e-6 else other
+
+    before = handle(nodes[-1], "in", pts[-1], pts[-2])
+    after = handle(nodes[0], "out", pts[0], pts[1])
     sw = max(float(e.get("stroke_pt", 1.0)), 0.05)
     out = []
     for key, tip, prev, sign in (
-        ("head_end", pts[-1], pts[-2], 1.0),
-        ("head_start", pts[0], pts[1], -1.0),
+        ("head_end", pts[-1], before, 1.0),
+        ("head_start", pts[0], after, -1.0),
     ):
         kind = e.get(key)
         if not kind or kind == "none":
@@ -320,10 +331,13 @@ def check(
     names = [o["id"] for o in solved["objects"]]
     by_name = dict(zip(names, exports))
     spec = {it.get("name"): it for it in items if isinstance(it, dict)}
+    for local, item in (solved.get("member_of") or {}).items():
+        spec[local] = spec.get(item, {})
 
     # ---- anchor：在导出几何上重新解锚点
     ctx = vectorscene._Ctx(panels)
     ctx.items = {n: (e["x_mm"], e["y_mm"], e["w_mm"], e["h_mm"]) for n, e in by_name.items()}
+    ctx.items.update({n: r["box"] for n, r in (solved.get("repeats") or {}).items()})
     for rec in solved["anchors"]:
         e = by_name[rec["item"]]
         try:
@@ -516,8 +530,13 @@ def check(
         }
 
     def in_shape_interior(e: dict, pts: list[tuple[float, float]]) -> bool:
-        """点都在这个（没旋转的）椭圆 / 矩形形状的内部，离轮廓 ≥ 半个线宽 + 0.1 mm。别的形状一律 False。
-        判据在 `labelavoid.in_interior` / `check_inset`：让位放置与这里共用同一份（单一出处）。"""
+        """点都在这个（没旋转的）椭圆 / 矩形、或闭合曲线的内部，离轮廓 ≥ 半个线宽 + 0.1 mm。别的形状一律 False。
+        判据在 `labelavoid.in_interior` / `in_ring` / `check_inset`：让位放置与这里共用同一份（单一出处）。"""
+        if e["type"] == "path":
+            polys = _path_polylines(e)
+            return len(polys) == 1 and labelavoid.in_ring(
+                pts, polys[0], labelavoid.check_inset(e.get("stroke_pt", 0.0))
+            )
         x0, y0, x1, y1 = _box(e)
         return labelavoid.in_interior(
             pts,
@@ -544,10 +563,12 @@ def check(
         if (
             e is None
             or not is_text
-            or e["type"] != "shape"
             or not e.get("fill")
             or e.get("rotation_deg")
-            or e.get("shape") not in ("ellipse", "rect")
+            or not (
+                (e["type"] == "shape" and e.get("shape") in ("ellipse", "rect"))
+                or (e["type"] == "path" and all(sp.get("closed") for sp in e["subpaths"]))
+            )
         ):
             return False
         corners = [(r[0], r[1]), (r[2], r[1]), (r[0], r[3]), (r[2], r[3])]
@@ -576,7 +597,9 @@ def check(
         for other, r in texts:
             if other == name or (name, other) in linked:
                 continue
-            if kind == "rect" and container_label(name, other, r):
+            if (kind == "rect" or by_name[name]["type"] == "path") and container_label(
+                name, other, r
+            ):
                 continue
             if framed and other.split(":", 1)[0] in framed:
                 if (

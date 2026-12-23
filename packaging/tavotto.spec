@@ -136,8 +136,8 @@ for name in ("worker.py", "executionfact.py", "inputdeclaration.py", "manifest.p
              "chartcells.py", "chartconnections.py", "chartcontours.py",
              "chartgradient.py",
              "chartlogticks.py", "chartmeanmarkers.py", "chartnamedticks.py",
-             "chartplanetext.py", "chartregions.py", "chartrotated.py",
-             "chartstacks.py",
+             "chartplanetext.py", "chartpolar.py", "chartregions.py", "chartrotated.py",
+             "chartsectors.py", "chartstacks.py",
              "chartvectors.py",
              # 带上下标的图注由 chartmanifest 延后调用原生文字解析器。
              "origintext.py", "opju.py", "origincolumns.py", "origincategories.py",

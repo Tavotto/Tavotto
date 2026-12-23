@@ -539,6 +539,12 @@
   },
   {"id": "hq1", "split": "holdout", "cat": "previews", "fig": "Growth", "q": "图例放在图内还是图外好？", "expect": ["options"], "previewable": true},
   {"id": "hq2", "split": "holdout", "cat": "previews", "fig": "Bars", "q": "标题字号用多大比较好，给我几个选择", "expect": ["options"], "previewable": true},
-  {"id": "hq3", "split": "holdout", "cat": "previews", "fig": "Scatter", "q": "散点用什么形状的标记好？", "expect": ["options"], "previewable": true}
+  {"id": "hq3", "split": "holdout", "cat": "previews", "fig": "Scatter", "q": "散点用什么形状的标记好？", "expect": ["options"], "previewable": true},
+  {"id": "hr1", "split": "holdout", "cat": "relations", "fig": "RelLegend", "q": "这张图有什么问题？", "expect": ["relations"]},
+  {"id": "hr2", "split": "holdout", "cat": "relations", "fig": "RelLegend", "q": "图例和曲线对得上吗？", "expect": ["relations"]},
+  {"id": "hr3", "split": "holdout", "cat": "relations", "fig": "RelPanels", "q": "两个子图的颜色统一吗？", "expect": ["relations"]},
+  {"id": "hr4", "split": "holdout", "cat": "relations", "fig": "RelTwin", "q": "右边的纵轴看着有点怪，是哪里不对？", "expect": ["relations"]},
+  {"id": "hr5", "split": "holdout", "cat": "relctl", "fig": "RelLegend", "q": "按 Nature 的要求逐项检查一下这张图", "expect": ["checks"], "standard": "nature"},
+  {"id": "hr6", "split": "holdout", "cat": "relctl", "fig": "RelPanels", "q": "这两个子图的坐标轴字号多大合适？", "expect": ["tune", "options", "checks", "text", "none"]}
 ]
 }

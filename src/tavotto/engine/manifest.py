@@ -122,6 +122,7 @@ from manifest_fields import (
     bar_width_field,
     collection_stroke_fields,
     errorbar_cap_fields,
+    errorbar_ecolor_field,
     errorbar_stroke_fields,
     fill_color_field,
     hatch_paint_fields,
@@ -1056,7 +1057,11 @@ def instrument(state: FigState) -> None:
             if t.get_text():
                 _register(
                     state,
-                    f"axes_{i}.texts_{j}",
+                    f"axes_{i}.ring_{t._tavotto_ring_level}_label_{t._tavotto_sector_label_row}"
+                    if hasattr(t, "_tavotto_ring_level")
+                    else f"axes_{i}.sector_label_{t._tavotto_sector_label_row}"
+                    if hasattr(t, "_tavotto_sector_label_row")
+                    else f"axes_{i}.texts_{j}",
                     t,
                     "text",
                     f"文字 “{_snippet(t.get_text())}”",
@@ -3429,6 +3434,29 @@ def _bar_fields(rect) -> list[dict]:
     ]
 
 
+def _first_color(color):
+    """线组的颜色是一列：取第一条的。"""
+    if (
+        hasattr(color, "__len__")
+        and not isinstance(color, str)
+        and len(color)
+        and not isinstance(color[0], (int, float))
+    ):
+        return color[0]
+    return color
+
+
+def _errorbar_drawn_color(grp):
+    """误差线画出来的颜色；没有误差线成员 = None。
+
+    横帽是 marker，画出来的是 marker 边色，它的 `color` 是没人看得见的循环色（黑误差线会报成蓝色）
+    ——写入端早就这么分（`overrides._eb_color_handler`）。"""
+    bars, caps = grp.artists["bars"], grp.artists["caps"]
+    if bars and len(bars[0].get_color()):
+        return _first_color(bars[0].get_color())
+    return caps[0].get_markeredgecolor() if caps else None
+
+
 def _errorbar_fields(grp) -> list[dict]:
     line = grp.artists.get("line")
     caps = grp.artists["caps"]
@@ -3437,21 +3465,21 @@ def _errorbar_fields(grp) -> list[dict]:
         probe = grp.artists["bars"][0]
     if probe is None:
         return []
-    color = probe.get_color()
-    if (
-        hasattr(color, "__len__")
-        and not isinstance(color, str)
-        and len(color)
-        and not isinstance(color[0], (int, float))
-    ):
-        color = color[0]
+    drawn = _errorbar_drawn_color(grp)
+    color = (
+        _first_color(line.get_color()) if line is not None else ("none" if drawn is None else drawn)
+    )
     cap0 = caps[0] if caps else None
     stroke = next(iter(errorbar_linewidth_members(grp)), probe)
     lw = stroke.get_linewidth()
     if hasattr(lw, "__len__"):
         lw = lw[0] if len(lw) else 1.0
+    color_field, *stroke_fields = errorbar_stroke_fields(to_hex(color), lw)
     return [
-        *errorbar_stroke_fields(to_hex(color), lw),
+        color_field,
+        # 带数据线的：`color` 是整条（报线色），误差线自己的颜色另给一条
+        *([errorbar_ecolor_field(to_hex(drawn))] if line is not None and drawn is not None else []),
+        *stroke_fields,
         *errorbar_cap_fields(
             cap0.get_markersize() if cap0 is not None else 0.0,
             cap0.get_markeredgewidth() if cap0 is not None else 1.0,
@@ -4590,6 +4618,16 @@ def _axes_fields(ax, el: dict | None = None) -> list[dict]:
         ),
         axis_facecolor_field(to_hex(ax.get_facecolor())),
     ]
+    if hasattr(ax, "_tavotto_angular_axis_units"):
+        fields.append(
+            {
+                "prop": "angular_axis_position",
+                "type": "number",
+                "value": ax.angular_axis_position,
+                "step": 1,
+                **({"unit": "%"} if ax._tavotto_angular_axis_units == "percent" else {}),
+            }
+        )
     if getattr(ax, "_tavotto_view_angles", False):
         fields.extend(_view_angle_fields(ax))
     return [f for f in fields if _axes_prop_drawn(ax, f["prop"])]
@@ -4617,6 +4655,10 @@ def _axes_prop_drawn(ax, prop: str) -> bool:
     if prop.startswith("grid_") and getattr(ax, "shared_major_grid", False):
         # The projected guide draws this pen even when the flat axis is off.
         return True
+    if hasattr(ax, "_tavotto_angular_axis_units") and (
+        prop.startswith("spine_") or prop == "facecolor"
+    ):
+        return prop in ("spine_bottom", "spine_bottom_color", "spine_bottom_linewidth")
     which = _AXIS_OF_PROP.get(prop)
     if which is not None:
         return axis_drawn(ax, which)
@@ -5040,6 +5082,8 @@ def _fingerprint_parts(artist) -> list[tuple[str, object]] | None:
             marker = artist.artists.get("marker")
             return [("xy", marker.get_xydata())] if marker is not None else None
         return None
+    if isinstance(artist, Patch) and hasattr(artist, "_tavotto_sector_rows"):
+        return [("rows", np.asarray(artist._tavotto_sector_rows))]
     if isinstance(artist, Line2D):
         if hasattr(artist, "get_data_3d"):
             return [("xyz", np.column_stack(artist.get_data_3d()))]

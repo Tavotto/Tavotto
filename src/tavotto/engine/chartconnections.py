@@ -450,7 +450,7 @@ def apply_grid_strokes(grids):
             for tick in (*axis.get_major_ticks(), *axis.get_minor_ticks()):
                 line = tick.gridline
                 # A vertical native grid starts at the top of the page.
-                if axis is ax.xaxis:
+                if axis is ax.xaxis and ax.name != "polar":
                     line.set_ydata([1, 0])
                 apply_dash_stroke(line, stroke, unit=unit)
 

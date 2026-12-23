@@ -127,6 +127,8 @@ def _narrower(r: dict, els: dict) -> set[tuple[str, str]]:
     if prop in _CB_TICK_NARROW and gid.endswith(".colorbar"):  # 色条刻度 → 色条轴上的刻度组
         ax = gid[: -len(".colorbar")]
         return {(f"{ax}.{w}ticks", _CB_TICK_NARROW[prop]) for w in "xy"}
+    if prop == "color" and (els.get(gid) or {}).get("role") == "errorbar":  # 整条 → 误差线自己
+        return {(gid, "ecolor")}
     if prop in _CLIM and (m := (els.get(gid) or {}).get("mappable_gid")):  # 色条 → 它的 mappable
         return {(m, prop)}
     return set()
@@ -324,7 +326,7 @@ WRITES: dict[tuple[str, str], str | None] = {
     # 误差棒 / 茎叶是容器：一条 override 落到它的每个成员上（成员与引擎 `SeriesGroup.members()` 同一批）
     **{
         ("errorbar", p): f"{{o}}.set_{p}({{v}})"
-        for p in ("color", "linewidth", "capsize", "cap_thickness", "alpha", "visible")
+        for p in ("color", "ecolor", "linewidth", "capsize", "cap_thickness", "alpha", "visible")
     },
     **{
         ("stem_series", p): f"{{o}}.set_{p}({{v}})"
@@ -393,7 +395,7 @@ NOT_WRITABLE: dict[str, str] = {
     "ticks": "bbox_visible axline_color axline_width",
     "axes": "visible position aspect elev azim roll "
     "proj_type axis_arrows arrow_color arrow_width arrow_head axline_color "
-    "axline_width pane_visible pane_color",
+    "axline_width pane_visible pane_color angular_axis_position",
     # `pos_frac`（transAxes 位图的平移）与线 / 形状同一结论：落位要改 transform，不写
     "image": "gradient_color origin pos_frac",
     "figure": "size_mm frame transparent",
@@ -1051,7 +1053,11 @@ def _kind(cls: str, prop: str) -> str | None:
         return "rebuild"
     if cls == "legend_text" and prop == "binding":
         return "detach"
-    if (cls == "colorbar" and prop in _CLIM) or (cls == "bar_series" and prop in _BAR_BROADCAST):
+    if (
+        (cls == "colorbar" and prop in _CLIM)
+        or (cls == "bar_series" and prop in _BAR_BROADCAST)
+        or (cls, prop) == ("errorbar", "color")
+    ):
         return "broadcast"
     if cls == "ticks" and prop in _TICK_MODEL:
         return "tick_model"
@@ -1225,6 +1231,12 @@ class _Err:
     def set_color(self, color):
         # A cap is drawn by its marker edge.
         for part in self.parts:
+            part.set_color(color)
+        for cap in self.caps:
+            cap.set_markeredgecolor(color)
+
+    def set_ecolor(self, color):
+        for part in self.caps + self.bars:
             part.set_color(color)
         for cap in self.caps:
             cap.set_markeredgecolor(color)
@@ -2381,7 +2393,14 @@ def _translate(
             syn = {"gid": p["gid"], "prop": "binding"}
             tags[id(syn)] = "detach"
             kept.append((syn, d))
-    kept.sort(key=lambda s: 0.5 if id(s[0]) in refresh else _rank(s[0]["prop"], tags.get(id(s[0]))))
+    # 同在 0.5 档里也是广播先落（误差棒整条的 `color` 先于误差线自己的 `ecolor`）
+    kept.sort(
+        key=lambda s: (
+            (0.5, tags.get(id(s[0])) != "broadcast")
+            if id(s[0]) in refresh
+            else (_rank(s[0]["prop"], tags.get(id(s[0]))), False)
+        )
+    )
     out: list[tuple[str, str]] = []
     first: dict[str, int] = {}
     for p, stmt in kept:
