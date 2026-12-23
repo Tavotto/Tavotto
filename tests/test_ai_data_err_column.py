@@ -1035,6 +1035,15 @@ def test_layered_statistics_are_never_the_y_axis_and_the_error_is_drawn(tmp_path
     assert named.items[0].recipe.y == ("2-II · n",)
 
 
+def test_layered_p_values_with_text_cells_are_not_a_grouping(tmp_path):
+    """P 值列夹着「-」「2.3 e-10」时是文字列、取值又重复：不能拿它上色分组（公开考卷 PX-13）。"""
+    rows = [list(r) for r in STATS_ROWS]
+    for r, p in zip(rows[1:], ("-", "-", "7.2 e-5", "2.3 e-10")):
+        r[5] = p
+    top = candidates(tmp_path, rows, picks={"y": "unsure"}).items[0]
+    assert (top.code, top.recipe.x, top.recipe.group) == ("points_err", "Genotype", None)
+
+
 def test_two_possible_measurements_in_a_group_are_not_paired(tmp_path):
     rows = [["g", "A · width", "A · height", "A · n", "A · SE"]] + [
         [k, 1.5 + i, 2.5 + i, 5 + i, 0.1] for i, k in enumerate("abcd")

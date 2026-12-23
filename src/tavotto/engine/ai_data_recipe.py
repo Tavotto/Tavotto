@@ -4643,6 +4643,14 @@ def _resolve_roles_raw(
     errs_and_sizes = errs | sizes | rowidx | reps  # 默认不当轴、但下拉里仍列得出的列
     dates = [c for c in cols if s.per_column[c].kind == "date" and c not in ids]
     cats = [c for c in cols if c in s.groups and c not in ids]
+    # 分层表头下与误差列同组的 P 值 / 样本量列，夹着「-」这类字时会变成文字列：它是统计结果，不是分组
+    stat_text = {at[0] for e in error_columns(s) if (at := adf.layer_of(e)) is not None}
+    if stat_text:
+        cats = [
+            c
+            for c in cats
+            if c in asked or (at := adf.layer_of(c)) is None or not adf.layer_stat_leaf(at[1])
+        ]
     cats_all = list(cats)
     # 点名的横轴是文字列（模型建议 / 调用方给的 `picks.x`）：文字列不是有序横轴、更不是测量值——它只能当类别横轴（比较类图）。
     # 取到它就不再去挑数值 / 日期当横轴（那是悄悄换了一张没人要求的折线 / 散点图）；它当不了类别轴（取值太多、编号样）就如实说画不出（`x_not_categorical`）
