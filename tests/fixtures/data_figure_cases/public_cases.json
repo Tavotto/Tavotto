@@ -3181,6 +3181,1324 @@
      "Tree No."
     ]
    }
+  },
+  {
+   "id": "PX-61",
+   "title": "Design and directed evolution of noncanonical β-stereoselective metall：Figure 4c",
+   "source": {
+    "doi": "10.1038/s41467-022-34713-8",
+    "article": "Design and directed evolution of noncanonical β-stereoselective metalloglycosidases",
+    "figure": "Figure 4c",
+    "file_url": "https://static-content.springer.com/esm/art%3A10.1038%2Fs41467-022-34713-8/MediaObjects/41467_2022_34713_MOESM4_ESM.xlsx",
+    "license": "CC-BY-4.0"
+   },
+   "file": "41467_2022_34713_MOESM4_ESM.xlsx",
+   "pick": {
+    "table": "41467_2022_34713_MOESM4_ESM.xlsx",
+    "sheet": "Fig.4c"
+   },
+   "discipline": "chemistry",
+   "lang": "en",
+   "split": "dev",
+   "shape": [
+    "title_row",
+    "leading_blank_column",
+    "mean_sd_pairs",
+    "summary_table",
+    "multi_sheet"
+   ],
+   "author_chart": "turnover number with and without Zn per variant, mean ± SD",
+   "task": "compare_groups",
+   "expect": {
+    "acceptable_top": [
+     "points_err",
+     "bar_err"
+    ]
+   },
+   "status": null,
+   "cause": null,
+   "structure": {
+    "region": "B2:E9",
+    "header_rows": [
+     2
+    ],
+    "interpretation": "plain",
+    "x": null,
+    "groups": [
+     "+",
+     "-"
+    ],
+    "err": {
+     "D:Mean": "E:S.D"
+    },
+    "not_y": [
+     "S.D"
+    ]
+   }
+  },
+  {
+   "id": "PX-62",
+   "title": "Ultra-permeable silk-based polymeric membranes for vacuum-driven nanof：Figure 4B",
+   "source": {
+    "doi": "10.1038/s41467-024-53042-6",
+    "article": "Ultra-permeable silk-based polymeric membranes for vacuum-driven nanofiltration",
+    "figure": "Figure 4B",
+    "file_url": "https://static-content.springer.com/esm/art%3A10.1038%2Fs41467-024-53042-6/MediaObjects/41467_2024_53042_MOESM3_ESM.xlsx",
+    "license": "CC-BY-4.0"
+   },
+   "file": "41467_2024_53042_MOESM3_ESM.xlsx",
+   "pick": {
+    "table": "41467_2024_53042_MOESM3_ESM.xlsx",
+    "sheet": "Fig.4"
+   },
+   "hint": "water flux of each membrane",
+   "discipline": "chemistry",
+   "lang": "en",
+   "split": "dev",
+   "shape": [
+    "multi_block_side_by_side",
+    "two_row_header",
+    "leading_blank_column",
+    "mean_sd_pairs",
+    "multi_sheet"
+   ],
+   "author_chart": "water flux and Na2SO4 rejection of three membranes, mean ± SD",
+   "task": "compare_groups",
+   "expect": {
+    "acceptable_top": [
+     "points_err",
+     "bar_err"
+    ]
+   },
+   "status": null,
+   "cause": null,
+   "structure": {
+    "region": "B3:F7",
+    "header_rows": [
+     3,
+     4
+    ],
+    "interpretation": "plain",
+    "x": null,
+    "blocks": [
+     "H3:J9",
+     "L3:M197",
+     "O3:P6"
+    ],
+    "not_y": [
+     "error bar"
+    ]
+   }
+  },
+  {
+   "id": "PX-63",
+   "title": "Dissecting the mechanism of atlastin-mediated homotypic membrane fusio：Figure 3h",
+   "source": {
+    "doi": "10.1038/s41467-024-46919-z",
+    "article": "Dissecting the mechanism of atlastin-mediated homotypic membrane fusion at the single-molecule level",
+    "figure": "Figure 3h",
+    "file_url": "https://static-content.springer.com/esm/art%3A10.1038%2Fs41467-024-46919-z/MediaObjects/41467_2024_46919_MOESM5_ESM.xlsx",
+    "license": "CC-BY-4.0"
+   },
+   "file": "41467_2024_46919_MOESM5_ESM.xlsx",
+   "pick": {
+    "table": "41467_2024_46919_MOESM5_ESM.xlsx",
+    "sheet": "Fig. 3h"
+   },
+   "discipline": "physics",
+   "lang": "en",
+   "split": "dev",
+   "shape": [
+    "three_row_header",
+    "multi_block_side_by_side",
+    "mean_sd_pairs",
+    "multi_sheet",
+    "ragged_columns"
+   ],
+   "author_chart": "smFRET histogram of probability vs FRET efficiency with fitted peaks",
+   "task": "distribution",
+   "expect": {
+    "acceptable_top": [
+     "line_err",
+     "line_band",
+     "line_points"
+    ]
+   },
+   "status": null,
+   "cause": null,
+   "structure": {
+    "region": "A1:G1003",
+    "header_rows": [
+     1,
+     2,
+     3
+    ],
+    "interpretation": "plain",
+    "x": "Bin Center",
+    "blocks": [
+     "I1:O1003"
+    ],
+    "err": {
+     "B:Probability of count(%)": "C:SD"
+    },
+    "not_y": [
+     "SD",
+     "Independent Variable"
+    ]
+   }
+  },
+  {
+   "id": "PX-64",
+   "title": "Homeotic compartment curvature and tension control spatiotemporal fold：Figure 1f",
+   "source": {
+    "doi": "10.1038/s41467-023-36305-6",
+    "article": "Homeotic compartment curvature and tension control spatiotemporal folding dynamics",
+    "figure": "Figure 1f",
+    "file_url": "https://static-content.springer.com/esm/art%3A10.1038%2Fs41467-023-36305-6/MediaObjects/41467_2023_36305_MOESM10_ESM.xlsx",
+    "license": "CC-BY-4.0"
+   },
+   "file": "41467_2023_36305_MOESM10_ESM.xlsx",
+   "pick": {
+    "table": "41467_2023_36305_MOESM10_ESM.xlsx",
+    "sheet": "Fig. 1f"
+   },
+   "discipline": "biophysics",
+   "lang": "en",
+   "split": "dev",
+   "shape": [
+    "two_row_header",
+    "replicate_columns",
+    "blank_separator_columns",
+    "multi_block_side_by_side",
+    "units_in_header",
+    "multi_sheet"
+   ],
+   "author_chart": "neck depth and deepening speed vs developmental time, mean ± SEM, N = 10",
+   "task": "trend",
+   "expect": {
+    "acceptable_top": [
+     "line_err",
+     "line_band",
+     "line_points"
+    ],
+    "replicates": true
+   },
+   "status": null,
+   "cause": null,
+   "structure": {
+    "region": "A1:K35",
+    "header_rows": [
+     1,
+     2
+    ],
+    "interpretation": "plain",
+    "x": "Time (hAPF)",
+    "replicates_per_group": 10,
+    "blocks": [
+     "M1:W35"
+    ]
+   }
+  },
+  {
+   "id": "PX-65",
+   "title": "Smart facemask for wireless CO2 monitoring：Figure 2b",
+   "source": {
+    "doi": "10.1038/s41467-021-27733-3",
+    "article": "Smart facemask for wireless CO2 monitoring",
+    "figure": "Figure 2b",
+    "file_url": "https://static-content.springer.com/esm/art%3A10.1038%2Fs41467-021-27733-3/MediaObjects/41467_2021_27733_MOESM7_ESM.xlsx",
+    "license": "CC-BY-4.0"
+   },
+   "file": "41467_2021_27733_MOESM7_ESM.xlsx",
+   "pick": {
+    "table": "41467_2021_27733_MOESM7_ESM.xlsx",
+    "sheet": "Fig 2b"
+   },
+   "discipline": "physics",
+   "lang": "en",
+   "split": "dev",
+   "shape": [
+    "title_row",
+    "two_row_header",
+    "leading_blank_column",
+    "multi_block_side_by_side",
+    "ragged_columns",
+    "units_in_header",
+    "multi_sheet"
+   ],
+   "author_chart": "four absorption / emission spectra",
+   "task": "trend",
+   "expect": {
+    "acceptable_top": [
+     "line_points",
+     "signal_stack",
+     "offset_lines"
+    ]
+   },
+   "status": null,
+   "cause": null,
+   "structure": {
+    "region": "B3:I2052",
+    "header_rows": [
+     3,
+     4
+    ],
+    "interpretation": "plain",
+    "x": "Wavelength (nm)",
+    "not_y": [
+     "Wavelength (nm)"
+    ]
+   }
+  },
+  {
+   "id": "PX-66",
+   "title": "Liquid-crystal organization of liver tissue：Figure 1—figure supplement 2",
+   "source": {
+    "doi": "10.7554/eLife.44860",
+    "article": "Liquid-crystal organization of liver tissue",
+    "figure": "Figure 1—figure supplement 2",
+    "file_url": "https://cdn.elifesciences.org/articles/44860/elife-44860-fig1-figsupp2-data1-v2.xlsx",
+    "license": "CC-BY-4.0"
+   },
+   "file": "elife-44860-fig1-figsupp2-data1-v2.xlsx",
+   "pick": {
+    "table": "elife-44860-fig1-figsupp2-data1-v2.xlsx",
+    "sheet": "Hepatocytes parameters"
+   },
+   "hint": "hepatocyte volume along the CV-PV axis",
+   "discipline": "biophysics",
+   "lang": "en",
+   "split": "dev",
+   "shape": [
+    "two_row_header",
+    "groups_in_rows",
+    "sparse_header",
+    "mean_sd_pairs",
+    "units_in_header"
+   ],
+   "author_chart": "each hepatocyte parameter along the CV-PV axis for three conditions, mean ± SEM",
+   "task": "trend",
+   "expect": {
+    "acceptable_top": [
+     "line_err",
+     "line_band",
+     "points_err",
+     "trend_facets"
+    ]
+   },
+   "status": null,
+   "cause": null,
+   "structure": {
+    "region": "A1:P32",
+    "header_rows": [
+     1,
+     2
+    ],
+    "interpretation": "plain",
+    "x": "CV-PV Axis",
+    "row_groups": [
+     "Wild Type",
+     "Luciferase",
+     "Integrin-β1"
+    ],
+    "not_y": [
+     "SEM",
+     "CV-PV Axis"
+    ]
+   }
+  },
+  {
+   "id": "PX-67",
+   "title": "Independent evolution of ancestral and novel defenses in a genus of to：Figure 6",
+   "source": {
+    "doi": "10.7554/eLife.51712",
+    "article": "Independent evolution of ancestral and novel defenses in a genus of toxic plants (Erysimum, Brassicaceae)",
+    "figure": "Figure 6",
+    "file_url": "https://cdn.elifesciences.org/articles/51712/elife-51712-fig6-data1-v2.txt",
+    "license": "CC-BY-4.0"
+   },
+   "file": "elife-51712-fig6-data1-v2.txt",
+   "pick": {
+    "table": "elife-51712-fig6-data1-v2.txt"
+   },
+   "hint": "total glucosinolate concentration of each species",
+   "discipline": "ecology",
+   "lang": "en",
+   "split": "dev",
+   "shape": [
+    "summary_table",
+    "names_in_first_column",
+    "stats_columns"
+   ],
+   "author_chart": "trait value of 48 species in phylogenetic order, mean ± SE",
+   "task": "ranking",
+   "expect": {
+    "acceptable_top": [
+     "ranking_points",
+     "ranking_dots",
+     "ranking_bar",
+     "points_err",
+     "bar_err"
+    ]
+   },
+   "status": null,
+   "cause": null,
+   "structure": {
+    "region": "A1:I49",
+    "header_rows": [
+     1
+    ],
+    "interpretation": "plain",
+    "x": null,
+    "label": "A:Species",
+    "err": {
+     "Log_total_glucosinolate_ions": "Log_total_glucosinolate_SE",
+     "Log_total_cardenolide_ions": "Log_total_cardenolide_SE"
+    },
+    "not_y": [
+     "Log_total_glucosinolate_SE",
+     "Log_myrosinase_activity_SE",
+     "Log_total_cardenolide_SE"
+    ]
+   }
+  },
+  {
+   "id": "PX-68",
+   "title": "Chronic exposure to environmental temperature attenuates the thermal s：Figure 3h",
+   "source": {
+    "doi": "10.1038/s41467-023-43478-7",
+    "article": "Chronic exposure to environmental temperature attenuates the thermal sensitivity of salmonids",
+    "figure": "Figure 3h",
+    "file_url": "https://static-content.springer.com/esm/art%3A10.1038%2Fs41467-023-43478-7/MediaObjects/41467_2023_43478_MOESM4_ESM.xlsx",
+    "license": "CC-BY-4.0"
+   },
+   "file": "41467_2023_43478_MOESM4_ESM.xlsx",
+   "pick": {
+    "table": "41467_2023_43478_MOESM4_ESM.xlsx",
+    "sheet": "Figure3h"
+   },
+   "discipline": "ecology",
+   "lang": "en",
+   "split": "dev",
+   "shape": [
+    "multi_sheet"
+   ],
+   "author_chart": "log metabolic rate vs log body mass with linear regression",
+   "task": "relationship",
+   "expect": {
+    "acceptable_top": [
+     "scatter_fit",
+     "scatter"
+    ],
+    "x": "x",
+    "y": [
+     "y"
+    ]
+   },
+   "status": null,
+   "cause": null,
+   "structure": {
+    "region": "A1:B35",
+    "header_rows": [
+     1
+    ],
+    "interpretation": "plain",
+    "x": "x"
+   }
+  },
+  {
+   "id": "PX-69",
+   "title": "Environmental heterogeneity can tip the population genetics of range e：Figure 2—figure supplement 5",
+   "source": {
+    "doi": "10.7554/eLife.44359",
+    "article": "Environmental heterogeneity can tip the population genetics of range expansions",
+    "figure": "Figure 2—figure supplement 5",
+    "file_url": "https://cdn.elifesciences.org/articles/44359/elife-44359-fig2-figsupp5-data1-v2.csv",
+    "license": "CC-BY-4.0"
+   },
+   "file": "elife-44359-fig2-figsupp5-data1-v2.csv",
+   "pick": {
+    "table": "elife-44359-fig2-figsupp5-data1-v2.csv"
+   },
+   "discipline": "ecology",
+   "lang": "en",
+   "split": "dev",
+   "shape": [
+    "two_row_header",
+    "multi_block_side_by_side",
+    "blank_separator_columns"
+   ],
+   "author_chart": "mutant frequency vs fitness difference on smooth and rough substrates",
+   "task": "relationship",
+   "expect": {
+    "acceptable_top": [
+     "scatter",
+     "scatter_fit",
+     "line_points"
+    ]
+   },
+   "status": null,
+   "cause": null,
+   "structure": {
+    "region": "A1:E7",
+    "header_rows": [
+     1,
+     2
+    ],
+    "interpretation": "plain",
+    "x": "s",
+    "groups": [
+     "smooth",
+     "rough"
+    ],
+    "not_y": [
+     "s"
+    ]
+   }
+  },
+  {
+   "id": "PX-70",
+   "title": "Environmental versus phylogenetic controls on leaf nitrogen and phosph：Figure 2c",
+   "source": {
+    "doi": "10.1038/s41467-024-49665-4",
+    "article": "Environmental versus phylogenetic controls on leaf nitrogen and phosphorous concentrations in vascular plants",
+    "figure": "Figure 2c",
+    "file_url": "https://static-content.springer.com/esm/art%3A10.1038%2Fs41467-024-49665-4/MediaObjects/41467_2024_49665_MOESM4_ESM.xlsx",
+    "license": "CC-BY-4.0"
+   },
+   "file": "41467_2024_49665_MOESM4_ESM.xlsx",
+   "pick": {
+    "table": "41467_2024_49665_MOESM4_ESM.xlsx",
+    "sheet": "Fig.2c"
+   },
+   "discipline": "ecology",
+   "lang": "en",
+   "split": "dev",
+   "shape": [
+    "names_in_first_column",
+    "multi_sheet"
+   ],
+   "author_chart": "horizontal bars: R² after each variable of recursive feature elimination",
+   "task": "ranking",
+   "expect": {
+    "acceptable_top": [
+     "ranking_points",
+     "ranking_dots",
+     "ranking_bar",
+     "line_points"
+    ],
+    "y": [
+     "rsq"
+    ]
+   },
+   "status": null,
+   "cause": null,
+   "structure": {
+    "region": "A1:C47",
+    "header_rows": [
+     1
+    ],
+    "interpretation": "plain",
+    "x": null,
+    "label": "B:pred",
+    "not_y": [
+     "step"
+    ]
+   }
+  },
+  {
+   "id": "PX-71",
+   "title": "Major sea level fall during the Pliocene M2 glaciation：Figure 5a",
+   "source": {
+    "doi": "10.1038/s41467-025-62446-x",
+    "article": "Major sea level fall during the Pliocene M2 glaciation",
+    "figure": "Figure 5a",
+    "file_url": "https://static-content.springer.com/esm/art%3A10.1038%2Fs41467-025-62446-x/MediaObjects/41467_2025_62446_MOESM3_ESM.xlsx",
+    "license": "CC-BY-4.0"
+   },
+   "file": "41467_2025_62446_MOESM3_ESM.xlsx",
+   "pick": {
+    "table": "41467_2025_62446_MOESM3_ESM.xlsx",
+    "sheet": "Figure 5"
+   },
+   "hint": "bottom water temperature (BWT) through time",
+   "discipline": "ecology",
+   "lang": "en",
+   "split": "dev",
+   "shape": [
+    "three_row_header",
+    "multi_block_side_by_side",
+    "title_rows",
+    "units_in_header",
+    "ragged_columns",
+    "leading_blank_column"
+   ],
+   "author_chart": "bottom water temperature vs age with ±1 s.d., other records overlaid",
+   "task": "trend",
+   "expect": {
+    "acceptable_top": [
+     "line_err",
+     "line_band",
+     "line_points",
+     "scatter",
+     "points_err"
+    ]
+   },
+   "status": null,
+   "cause": null,
+   "structure": {
+    "region": "B4:G163",
+    "header_rows": [
+     4,
+     5
+    ],
+    "interpretation": "plain",
+    "x": "Age",
+    "err": {
+     "BWT": "BWT-uncertainty",
+     "F:δ18Osw": "G:δ18Osw-uncertainty"
+    },
+    "label": "B:Sample lable",
+    "blocks": [
+     "I4:K163",
+     "N4:P5335",
+     "T4:V5335"
+    ],
+    "not_y": [
+     "Age",
+     "BWT-uncertainty",
+     "δ18Osw-uncertainty"
+    ]
+   }
+  },
+  {
+   "id": "PX-72",
+   "title": "Dopamine activity encodes the changing valence of the same stimulus in：Figure 4B",
+   "source": {
+    "doi": "10.7554/eLife.103260",
+    "article": "Dopamine activity encodes the changing valence of the same stimulus in conditioned taste aversion paradigms",
+    "figure": "Figure 4B",
+    "file_url": "https://cdn.elifesciences.org/articles/103260/elife-103260-fig4-data1-v1.xlsx",
+    "license": "CC-BY-4.0"
+   },
+   "file": "elife-103260-fig4-data1-v1.xlsx",
+   "pick": {
+    "table": "elife-103260-fig4-data1-v1.xlsx",
+    "sheet": "Figure 2F"
+   },
+   "discipline": "psychology",
+   "lang": "en",
+   "split": "dev",
+   "shape": [
+    "two_row_header",
+    "long_table",
+    "multi_sheet",
+    "unequal_n"
+   ],
+   "author_chart": "forepaw reactivity on conditioning day vs test day, unpaired and paired subjects",
+   "task": "paired_change",
+   "expect": {
+    "acceptable_top": [
+     "paired_lines",
+     "points_mean",
+     "box_points",
+     "bar_points"
+    ]
+   },
+   "status": null,
+   "cause": null,
+   "structure": {
+    "region": "A1:D15",
+    "header_rows": [
+     1,
+     2
+    ],
+    "interpretation": "plain",
+    "x": null,
+    "groups": [
+     "Unpaired",
+     "Paired"
+    ],
+    "label": "A:Subject ID",
+    "not_y": [
+     "Subject ID"
+    ]
+   }
+  },
+  {
+   "id": "PX-73",
+   "title": "Personalising intravenous to oral antibiotic switch decision making th：Figure 2A",
+   "source": {
+    "doi": "10.1038/s41467-024-44740-2",
+    "article": "Personalising intravenous to oral antibiotic switch decision making through fair interpretable machine learning",
+    "figure": "Figure 2A",
+    "file_url": "https://static-content.springer.com/esm/art%3A10.1038%2Fs41467-024-44740-2/MediaObjects/41467_2024_44740_MOESM4_ESM.xlsx",
+    "license": "CC-BY-4.0"
+   },
+   "file": "41467_2024_44740_MOESM4_ESM.xlsx",
+   "pick": {
+    "table": "41467_2024_44740_MOESM4_ESM.xlsx",
+    "sheet": "Figure 2a"
+   },
+   "discipline": "biomedical",
+   "lang": "en",
+   "split": "dev",
+   "shape": [
+    "summary_table",
+    "multi_sheet"
+   ],
+   "author_chart": "grouped bars of stay counts (label and prediction) by days of IV treatment",
+   "task": "trend",
+   "expect": {
+    "acceptable_top": [
+     "grouped_bar",
+     "stacked_bar",
+     "line_points"
+    ]
+   },
+   "status": null,
+   "cause": null,
+   "structure": {
+    "region": "A1:G11",
+    "header_rows": [
+     1
+    ],
+    "interpretation": "plain",
+    "x": "Proir days cumulative IV treatment length"
+   }
+  },
+  {
+   "id": "PX-74",
+   "title": "Approximating missing epidemiological data for cervical cancer through：Figure 3B",
+   "source": {
+    "doi": "10.7554/eLife.81752",
+    "article": "Approximating missing epidemiological data for cervical cancer through Footprinting: A case study in India",
+    "figure": "Figure 3B",
+    "file_url": "https://cdn.elifesciences.org/articles/81752/elife-81752-fig3-data1-v1.xlsx",
+    "license": "CC-BY-4.0"
+   },
+   "file": "elife-81752-fig3-data1-v1.xlsx",
+   "pick": {
+    "table": "elife-81752-fig3-data1-v1.xlsx",
+    "sheet": "Proportion non-regular partners"
+   },
+   "hint": "proportion by sex and urban/rural setting",
+   "discipline": "psychology",
+   "lang": "en",
+   "split": "dev",
+   "shape": [
+    "names_in_first_column",
+    "multi_sheet"
+   ],
+   "author_chart": "violin plot with one circle per state for each sex / setting",
+   "task": "compare_groups",
+   "expect": {
+    "acceptable_top": [
+     "points_mean",
+     "box_points",
+     "bar_points",
+     "violin_points",
+     "paired_lines",
+     "heatmap"
+    ]
+   },
+   "status": null,
+   "cause": null,
+   "structure": {
+    "region": "A1:E26",
+    "header_rows": [
+     1
+    ],
+    "interpretation": "plain",
+    "x": null,
+    "groups": [
+     "Urban.M",
+     "Urban.F",
+     "Rural.M",
+     "Rural.F"
+    ],
+    "label": "A:state"
+   }
+  },
+  {
+   "id": "PX-75",
+   "title": "The Stroop effect involves an excitatory–inhibitory fronto-cerebellar ：Figure 7b",
+   "source": {
+    "doi": "10.1038/s41467-022-35397-w",
+    "article": "The Stroop effect involves an excitatory–inhibitory fronto-cerebellar loop",
+    "figure": "Figure 7b",
+    "file_url": "https://static-content.springer.com/esm/art%3A10.1038%2Fs41467-022-35397-w/MediaObjects/41467_2022_35397_MOESM4_ESM.xlsx",
+    "license": "CC-BY-4.0"
+   },
+   "file": "41467_2022_35397_MOESM4_ESM.xlsx",
+   "pick": {
+    "table": "41467_2022_35397_MOESM4_ESM.xlsx",
+    "sheet": "Figure 7b"
+   },
+   "discipline": "psychology",
+   "lang": "en",
+   "split": "dev",
+   "shape": [
+    "two_row_header",
+    "groups_in_rows",
+    "multi_block_side_by_side",
+    "blank_separator_columns",
+    "multi_sheet",
+    "unequal_n"
+   ],
+   "author_chart": "brain activity in three ROIs, bars with SEM and individual participants",
+   "task": "compare_groups",
+   "expect": {
+    "acceptable_top": [
+     "points_mean",
+     "box_points",
+     "bar_points",
+     "violin_points",
+     "paired_lines"
+    ]
+   },
+   "status": null,
+   "cause": null,
+   "structure": {
+    "region": "A1:E65",
+    "header_rows": [
+     1,
+     2
+    ],
+    "interpretation": "plain",
+    "x": null,
+    "row_groups": [
+     "vocal",
+     "manual"
+    ],
+    "groups": [
+     "left",
+     "medial",
+     "right"
+    ],
+    "blocks": [
+     "G1:K57"
+    ],
+    "label": "B:"
+   }
+  },
+  {
+   "id": "PX-76",
+   "title": "Heterozygous variants in PLCG1 affect hearing, vision, cardiac, and im：Figure 4—figure supplement 1B",
+   "source": {
+    "doi": "10.7554/eLife.95887",
+    "article": "Heterozygous variants in PLCG1 affect hearing, vision, cardiac, and immune function",
+    "figure": "Figure 4—figure supplement 1B",
+    "file_url": "https://cdn.elifesciences.org/articles/95887/elife-95887-fig4-figsupp1-data1-v1.xlsx",
+    "license": "CC-BY-4.0"
+   },
+   "file": "elife-95887-fig4-figsupp1-data1-v1.xlsx",
+   "pick": {
+    "table": "elife-95887-fig4-figsupp1-data1-v1.xlsx",
+    "sheet": "Figure 4-supplement 1B"
+   },
+   "discipline": "biomedical",
+   "lang": "en",
+   "split": "dev",
+   "shape": [
+    "title_rows",
+    "values_split_by_category",
+    "many_groups"
+   ],
+   "author_chart": "Kaplan–Meier survival curves of four genotypes",
+   "task": "distribution",
+   "expect": {
+    "acceptable_top": [
+     "step_line",
+     "ecdf_groups"
+    ]
+   },
+   "status": null,
+   "cause": null,
+   "structure": {
+    "region": "A3:E407",
+    "header_rows": [
+     3
+    ],
+    "interpretation": "plain",
+    "x": "Days elapsed",
+    "groups": [
+     "WT",
+     "H384R",
+     "D1041G",
+     "D1184G"
+    ]
+   }
+  },
+  {
+   "id": "PX-77",
+   "title": "Lipid accumulation controls the balance between surface connection and：Figure 1—figure supplement 4C",
+   "source": {
+    "doi": "10.7554/eLife.55038",
+    "article": "Lipid accumulation controls the balance between surface connection and scission of caveolae",
+    "figure": "Figure 1—figure supplement 4C",
+    "file_url": "https://cdn.elifesciences.org/articles/55038/elife-55038-fig1-figsupp4-data1-v2.xlsx",
+    "license": "CC-BY-4.0"
+   },
+   "file": "elife-55038-fig1-figsupp4-data1-v2.xlsx",
+   "pick": {
+    "table": "elife-55038-fig1-figsupp4-data1-v2.xlsx",
+    "sheet": "Sheet1"
+   },
+   "discipline": "biomedical",
+   "lang": "en",
+   "split": "dev",
+   "shape": [
+    "title_rows",
+    "replicates_in_columns"
+   ],
+   "author_chart": "caveolae per cell in three conditions, points with mean ± SEM",
+   "task": "compare_groups",
+   "expect": {
+    "acceptable_top": [
+     "points_mean",
+     "box_points",
+     "bar_points",
+     "violin_points"
+    ]
+   },
+   "status": null,
+   "cause": null,
+   "structure": {
+    "region": "A4:C14",
+    "header_rows": [
+     4
+    ],
+    "interpretation": "plain",
+    "x": null,
+    "groups": [
+     "0 ng/ml Dox",
+     "0.5 ng/mL Dox",
+     "0.5 ng/mL Dox in TIRF"
+    ]
+   }
+  },
+  {
+   "id": "PX-78",
+   "title": "Salmonella-induced SIRT1 and SIRT3 are crucial for maintaining the met：Figure 1—figure supplement 1C",
+   "source": {
+    "doi": "10.7554/eLife.93125",
+    "article": "Salmonella-induced SIRT1 and SIRT3 are crucial for maintaining the metabolic switch in bacteria and host for successful pathogenesis",
+    "figure": "Figure 1—figure supplement 1C",
+    "file_url": "https://cdn.elifesciences.org/articles/93125/elife-93125-fig1-figsupp1-data1-v1.xlsx",
+    "license": "CC-BY-4.0"
+   },
+   "file": "elife-93125-fig1-figsupp1-data1-v1.xlsx",
+   "pick": {
+    "table": "elife-93125-fig1-figsupp1-data1-v1.xlsx",
+    "sheet": "Sheet1"
+   },
+   "hint": "Sirt1 expression in UI and STM (panel C)",
+   "discipline": "biomedical",
+   "lang": "en",
+   "split": "dev",
+   "shape": [
+    "multi_block_side_by_side",
+    "leading_blank_column",
+    "side_note_block",
+    "replicates_in_columns",
+    "ragged_columns"
+   ],
+   "author_chart": "relative Sirt1 / Sirt3 expression, uninfected vs infected",
+   "task": "compare_groups",
+   "expect": {
+    "acceptable_top": [
+     "points_mean",
+     "box_points",
+     "bar_points",
+     "violin_points"
+    ]
+   },
+   "status": null,
+   "cause": null,
+   "structure": {
+    "region": "C3:G8",
+    "header_rows": [
+     3
+    ],
+    "interpretation": "plain",
+    "x": null,
+    "groups": [
+     "UI",
+     "STM"
+    ],
+    "blocks": [
+     "H3:M8",
+     "B12:E18",
+     "B20:H23"
+    ]
+   }
+  },
+  {
+   "id": "PX-79",
+   "title": "A conserved and regulated mechanism drives endosomal Rab transition：Figure 5C",
+   "source": {
+    "doi": "10.7554/eLife.56090",
+    "article": "A conserved and regulated mechanism drives endosomal Rab transition",
+    "figure": "Figure 5C",
+    "file_url": "https://cdn.elifesciences.org/articles/56090/elife-56090-fig5-data1-v2.xlsx",
+    "license": "CC-BY-4.0"
+   },
+   "file": "elife-56090-fig5-data1-v2.xlsx",
+   "pick": {
+    "table": "elife-56090-fig5-data1-v2.xlsx",
+    "sheet": "Tabelle1"
+   },
+   "hint": "fusion after 30 min in each condition",
+   "discipline": "biophysics",
+   "lang": "en",
+   "split": "dev",
+   "shape": [
+    "leading_blank_column",
+    "side_note_block",
+    "many_groups",
+    "replicates_in_columns"
+   ],
+   "author_chart": "fusion rate after 30 min per condition, mean ± SD",
+   "task": "compare_groups",
+   "expect": {
+    "acceptable_top": [
+     "points_mean",
+     "box_points",
+     "bar_points",
+     "violin_points"
+    ]
+   },
+   "status": null,
+   "cause": null,
+   "structure": {
+    "region": "D1:T4",
+    "header_rows": [
+     1
+    ],
+    "interpretation": "plain",
+    "x": null,
+    "replicates_per_group": 3,
+    "blocks": [
+     "A1:B4",
+     "D8:T10",
+     "D12:T13"
+    ],
+    "not_y": [
+     "Time"
+    ]
+   }
+  },
+  {
+   "id": "PX-80",
+   "title": "HIV-1 uncoating by release of viral cDNA from capsid-like structures i：Figure 1f",
+   "source": {
+    "doi": "10.7554/eLife.64776",
+    "article": "HIV-1 uncoating by release of viral cDNA from capsid-like structures in the nucleus of infected cells",
+    "figure": "Figure 1f",
+    "file_url": "https://cdn.elifesciences.org/articles/64776/elife-64776-fig1-data1-v2.xlsx",
+    "license": "CC-BY-4.0"
+   },
+   "file": "elife-64776-fig1-data1-v2.xlsx",
+   "pick": {
+    "table": "elife-64776-fig1-data1-v2.xlsx",
+    "sheet": "data"
+   },
+   "hint": "number of punctae per nucleus for each drug",
+   "discipline": "biomedical",
+   "lang": "en",
+   "split": "dev",
+   "shape": [
+    "title_rows",
+    "replicates_in_columns",
+    "multi_block_side_by_side",
+    "unequal_n",
+    "leading_blank_column"
+   ],
+   "author_chart": "punctae per nucleus for each drug condition",
+   "task": "compare_groups",
+   "expect": {
+    "acceptable_top": [
+     "points_mean",
+     "box_points",
+     "bar_points",
+     "violin_points"
+    ]
+   },
+   "status": null,
+   "cause": null,
+   "structure": {
+    "region": "B6:H35",
+    "header_rows": [
+     6
+    ],
+    "interpretation": "plain",
+    "x": null,
+    "groups": [
+     "-drug",
+     "uninfected",
+     "-VSV-G",
+     "5 µM EFV",
+     "20 µM EFV",
+     "5 µM AZT",
+     "20 µM AZT"
+    ],
+    "blocks": [
+     "K6:P60"
+    ]
+   }
+  },
+  {
+   "id": "PX-81",
+   "title": "The biogenesis of CLEL peptides involves several processing events in ：Figure 4C",
+   "source": {
+    "doi": "10.7554/eLife.55580",
+    "article": "The biogenesis of CLEL peptides involves several processing events in consecutive compartments of the secretory pathway",
+    "figure": "Figure 4C",
+    "file_url": "https://cdn.elifesciences.org/articles/55580/elife-55580-fig4-data1-v1.xlsx",
+    "license": "CC-BY-4.0"
+   },
+   "file": "elife-55580-fig4-data1-v1.xlsx",
+   "pick": {
+    "table": "elife-55580-fig4-data1-v1.xlsx",
+    "sheet": "Figure 4C"
+   },
+   "discipline": "biology",
+   "lang": "en",
+   "split": "dev",
+   "shape": [
+    "two_row_header",
+    "sparse_header",
+    "replicates_in_columns",
+    "side_note_block",
+    "blank_separator_columns",
+    "unequal_n"
+   ],
+   "author_chart": "gravitropic angle per treatment, mean ± SE",
+   "task": "compare_groups",
+   "expect": {
+    "acceptable_top": [
+     "points_mean",
+     "box_points",
+     "bar_points",
+     "violin_points"
+    ]
+   },
+   "status": null,
+   "cause": null,
+   "structure": {
+    "region": "A1:G138",
+    "header_rows": [
+     1,
+     2
+    ],
+    "interpretation": "plain",
+    "x": null,
+    "groups": [
+     "control",
+     "CLEL6 wt",
+     "CLEL6 D71A",
+     "CLEL9 wt",
+     "CLEL9 D66A"
+    ],
+    "blocks": [
+     "J4:Q12"
+    ]
+   }
+  },
+  {
+   "id": "PX-82",
+   "title": "A digital 3D reference atlas reveals cellular growth patterns shaping ：Figure 3C",
+   "source": {
+    "doi": "10.7554/eLife.63262",
+    "article": "A digital 3D reference atlas reveals cellular growth patterns shaping the Arabidopsis ovule",
+    "figure": "Figure 3C",
+    "file_url": "https://cdn.elifesciences.org/articles/63262/elife-63262-fig3-data1-v1.xlsx",
+    "license": "CC-BY-4.0"
+   },
+   "file": "elife-63262-fig3-data1-v1.xlsx",
+   "pick": {
+    "table": "elife-63262-fig3-data1-v1.xlsx",
+    "sheet": "Fig_3"
+   },
+   "hint": "duration in hours of each stage",
+   "discipline": "biology",
+   "lang": "en",
+   "split": "dev",
+   "shape": [
+    "title_row",
+    "two_row_header",
+    "names_in_first_column",
+    "ordered_categories",
+    "side_note_block"
+   ],
+   "author_chart": "duration of each ovule stage along pistil length",
+   "task": "ranking",
+   "expect": {
+    "acceptable_top": [
+     "ranking_points",
+     "ranking_dots",
+     "ranking_bar",
+     "line_points"
+    ],
+    "y": [
+     "Hours"
+    ]
+   },
+   "status": null,
+   "cause": null,
+   "structure": {
+    "region": "A2:F15",
+    "header_rows": [
+     2,
+     3
+    ],
+    "interpretation": "plain",
+    "x": null,
+    "label": "A:Stage",
+    "blocks": [
+     "A19:C25"
+    ],
+    "not_y": [
+     "x (time)"
+    ]
+   }
+  },
+  {
+   "id": "PX-83",
+   "title": "亚热带季风区城市小型湖泊蒸发强度的同位素示踪研究文章数据：降水同位素（逐月）",
+   "source": {
+    "doi": "10.5281/zenodo.20756377",
+    "article": "亚热带季风区城市小型湖泊蒸发强度的同位素示踪研究文章数据",
+    "figure": "降水同位素（逐月）",
+    "file_url": "https://zenodo.org/records/20756377/files/%E4%BA%9A%E7%83%AD%E5%B8%A6%E5%AD%A3%E9%A3%8E%E5%8C%BA%E5%9F%8E%E5%B8%82%E5%B0%8F%E5%9E%8B%E6%B9%96%E6%B3%8A%E8%92%B8%E5%8F%91%E5%BC%BA%E5%BA%A6%E7%9A%84%E5%90%8C%E4%BD%8D%E7%B4%A0%E7%A4%BA%E8%B8%AA%E7%A0%94%E7%A9%B6%E6%96%87%E7%AB%A0%E6%95%B0%E6%8D%AE.xlsx",
+    "license": "CC-BY-4.0"
+   },
+   "file": "zenodo-20756377.xlsx",
+   "pick": {
+    "table": "zenodo-20756377.xlsx",
+    "sheet": "降水（逐月）"
+   },
+   "hint": "降水 δ2H 和 δ18O 的关系",
+   "discipline": "ecology",
+   "lang": "zh",
+   "split": "dev",
+   "shape": [
+    "long_table",
+    "multi_sheet"
+   ],
+   "author_chart": "数据集未附图；按那句话是大气降水线散点图",
+   "task": "relationship",
+   "expect": {
+    "acceptable_top": [
+     "scatter_fit",
+     "scatter"
+    ],
+    "x": "δ18O",
+    "y": [
+     "δ2H"
+    ]
+   },
+   "status": null,
+   "cause": null,
+   "structure": {
+    "region": "A1:E73",
+    "header_rows": [
+     1
+    ],
+    "interpretation": "plain",
+    "x": "δ18O",
+    "not_y": [
+     "year",
+     "month"
+    ]
+   }
+  },
+  {
+   "id": "PX-84",
+   "title": "南水北调统计数据：全年降水量、调入水量与地下水埋深",
+   "source": {
+    "doi": "10.5281/zenodo.16831370",
+    "article": "南水北调统计数据",
+    "figure": "全年降水量、调入水量与地下水埋深",
+    "file_url": "https://zenodo.org/records/16831370/files/%E9%99%8D%E9%9B%A8%E3%80%81%E6%B0%B4%E4%BD%8D%E3%80%81%E5%8D%97%E6%B0%B4%E5%8C%97%E8%B0%83.csv",
+    "license": "CC-BY-4.0"
+   },
+   "file": "zenodo-16831370.csv",
+   "pick": {
+    "table": "zenodo-16831370.csv"
+   },
+   "discipline": "ecology",
+   "lang": "zh",
+   "split": "dev",
+   "shape": [
+    "units_in_header",
+    "names_in_first_column"
+   ],
+   "author_chart": "数据集未附图；三个量纲不同的量逐年变化",
+   "task": "trend",
+   "expect": {
+    "acceptable_top": [
+     "trend_facets",
+     "line_points"
+    ]
+   },
+   "status": null,
+   "cause": null,
+   "structure": {
+    "region": "A1:D11",
+    "header_rows": [
+     1
+    ],
+    "interpretation": "plain",
+    "x": null
+   }
+  },
+  {
+   "id": "PX-85",
+   "title": "一种活立木密度快速无损测定、矫正和预测的方法及林木表型与遗传相关性的分析方法：杉木木材密度",
+   "source": {
+    "doi": "10.5281/zenodo.19453457",
+    "article": "一种活立木密度快速无损测定、矫正和预测的方法及林木表型与遗传相关性的分析方法",
+    "figure": "杉木木材密度",
+    "file_url": "https://zenodo.org/records/19453457/files/%E6%9D%89%E6%9C%A8%E8%A1%A8%E5%9E%8Bdata.xlsx",
+    "license": "CC-BY-4.0"
+   },
+   "file": "zenodo-19453457.xlsx",
+   "pick": {
+    "table": "zenodo-19453457.xlsx",
+    "sheet": "56_IML_data"
+   },
+   "discipline": "ecology",
+   "lang": "zh",
+   "split": "dev",
+   "shape": [
+    "names_in_first_column"
+   ],
+   "author_chart": "数据集未附图；56 株的密度分布",
+   "task": "distribution",
+   "expect": {
+    "acceptable_top": [
+     "hist",
+     "density",
+     "ecdf",
+     "box_points_single"
+    ],
+    "y": [
+     "Density"
+    ]
+   },
+   "status": null,
+   "cause": null,
+   "structure": {
+    "region": "A1:B57",
+    "header_rows": [
+     1
+    ],
+    "interpretation": "plain",
+    "x": null,
+    "label": "A:ID"
+   }
   }
  ]
 }

@@ -65,3 +65,28 @@
 | PX-58 | `zenodo-15897647.xlsx` | 县级方言分布数据集 | [10.5281/zenodo.15897647](https://doi.org/10.5281/zenodo.15897647) | CC-BY-4.0 |
 | PX-59 | `figshare-30729194.xlsx` | 实验记录（不同废水基质的影响） | [10.6084/m9.figshare.30729194](https://doi.org/10.6084/m9.figshare.30729194) | CC-BY-4.0 |
 | PX-60 | `journal.pone.0268018.s001.xlsx` | Figure (tree allometry vs NDVI) | [10.1371/journal.pone.0268018](https://doi.org/10.1371/journal.pone.0268018) | CC-BY-4.0 |
+| PX-61 | `41467_2022_34713_MOESM4_ESM.xlsx` | Figure 4c | [10.1038/s41467-022-34713-8](https://doi.org/10.1038/s41467-022-34713-8) | CC-BY-4.0 |
+| PX-62 | `41467_2024_53042_MOESM3_ESM.xlsx` | Figure 4B | [10.1038/s41467-024-53042-6](https://doi.org/10.1038/s41467-024-53042-6) | CC-BY-4.0 |
+| PX-63 | `41467_2024_46919_MOESM5_ESM.xlsx` | Figure 3h | [10.1038/s41467-024-46919-z](https://doi.org/10.1038/s41467-024-46919-z) | CC-BY-4.0 |
+| PX-64 | `41467_2023_36305_MOESM10_ESM.xlsx` | Figure 1f | [10.1038/s41467-023-36305-6](https://doi.org/10.1038/s41467-023-36305-6) | CC-BY-4.0 |
+| PX-65 | `41467_2021_27733_MOESM7_ESM.xlsx` | Figure 2b | [10.1038/s41467-021-27733-3](https://doi.org/10.1038/s41467-021-27733-3) | CC-BY-4.0 |
+| PX-66 | `elife-44860-fig1-figsupp2-data1-v2.xlsx` | Figure 1—figure supplement 2 | [10.7554/eLife.44860](https://doi.org/10.7554/eLife.44860) | CC-BY-4.0 |
+| PX-67 | `elife-51712-fig6-data1-v2.txt` | Figure 6 | [10.7554/eLife.51712](https://doi.org/10.7554/eLife.51712) | CC-BY-4.0 |
+| PX-68 | `41467_2023_43478_MOESM4_ESM.xlsx` | Figure 3h | [10.1038/s41467-023-43478-7](https://doi.org/10.1038/s41467-023-43478-7) | CC-BY-4.0 |
+| PX-69 | `elife-44359-fig2-figsupp5-data1-v2.csv` | Figure 2—figure supplement 5 | [10.7554/eLife.44359](https://doi.org/10.7554/eLife.44359) | CC-BY-4.0 |
+| PX-70 | `41467_2024_49665_MOESM4_ESM.xlsx` | Figure 2c | [10.1038/s41467-024-49665-4](https://doi.org/10.1038/s41467-024-49665-4) | CC-BY-4.0 |
+| PX-71 | `41467_2025_62446_MOESM3_ESM.xlsx` | Figure 5a | [10.1038/s41467-025-62446-x](https://doi.org/10.1038/s41467-025-62446-x) | CC-BY-4.0 |
+| PX-72 | `elife-103260-fig4-data1-v1.xlsx` | Figure 4B | [10.7554/eLife.103260](https://doi.org/10.7554/eLife.103260) | CC-BY-4.0 |
+| PX-73 | `41467_2024_44740_MOESM4_ESM.xlsx` | Figure 2A | [10.1038/s41467-024-44740-2](https://doi.org/10.1038/s41467-024-44740-2) | CC-BY-4.0 |
+| PX-74 | `elife-81752-fig3-data1-v1.xlsx` | Figure 3B | [10.7554/eLife.81752](https://doi.org/10.7554/eLife.81752) | CC-BY-4.0 |
+| PX-75 | `41467_2022_35397_MOESM4_ESM.xlsx` | Figure 7b | [10.1038/s41467-022-35397-w](https://doi.org/10.1038/s41467-022-35397-w) | CC-BY-4.0 |
+| PX-76 | `elife-95887-fig4-figsupp1-data1-v1.xlsx` | Figure 4—figure supplement 1B | [10.7554/eLife.95887](https://doi.org/10.7554/eLife.95887) | CC-BY-4.0 |
+| PX-77 | `elife-55038-fig1-figsupp4-data1-v2.xlsx` | Figure 1—figure supplement 4C | [10.7554/eLife.55038](https://doi.org/10.7554/eLife.55038) | CC-BY-4.0 |
+| PX-78 | `elife-93125-fig1-figsupp1-data1-v1.xlsx` | Figure 1—figure supplement 1C | [10.7554/eLife.93125](https://doi.org/10.7554/eLife.93125) | CC-BY-4.0 |
+| PX-79 | `elife-56090-fig5-data1-v2.xlsx` | Figure 5C | [10.7554/eLife.56090](https://doi.org/10.7554/eLife.56090) | CC-BY-4.0 |
+| PX-80 | `elife-64776-fig1-data1-v2.xlsx` | Figure 1f | [10.7554/eLife.64776](https://doi.org/10.7554/eLife.64776) | CC-BY-4.0 |
+| PX-81 | `elife-55580-fig4-data1-v1.xlsx` | Figure 4C | [10.7554/eLife.55580](https://doi.org/10.7554/eLife.55580) | CC-BY-4.0 |
+| PX-82 | `elife-63262-fig3-data1-v1.xlsx` | Figure 3C | [10.7554/eLife.63262](https://doi.org/10.7554/eLife.63262) | CC-BY-4.0 |
+| PX-83 | `zenodo-20756377.xlsx` | 降水同位素（逐月） | [10.5281/zenodo.20756377](https://doi.org/10.5281/zenodo.20756377) | CC-BY-4.0 |
+| PX-84 | `zenodo-16831370.csv` | 全年降水量、调入水量与地下水埋深 | [10.5281/zenodo.16831370](https://doi.org/10.5281/zenodo.16831370) | CC-BY-4.0 |
+| PX-85 | `zenodo-19453457.xlsx` | 杉木木材密度 | [10.5281/zenodo.19453457](https://doi.org/10.5281/zenodo.19453457) | CC-BY-4.0 |
