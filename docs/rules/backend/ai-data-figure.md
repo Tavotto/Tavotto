@@ -124,6 +124,7 @@ order: 249
 - **图库（ADR 0178 修订 2026-12-23）**：加一条 = 在 `scripts/gen_chart_gallery.py` 的 `ITEMS` 里加合成数据再重跑脚本，不手放图片；示例数据画不出的画法不收。点名的画法只在前端选中已有的备选，不进后端。看护 `tests/test_chart_gallery.py`、`chartGallery.test.tsx`。
 - **专业图（ADR 0178 修订 2026-12-23）**：新增一种 = `ai_data_special` 里的几何函数（只用标准库，进 `SPECIAL_FUNCTIONS`）、`readings` 的认表条件、`render` 分支三处，配方只经 `_special_recipe` 生成（校验要求逐项相同）。画的每个顶点都要能核：别用没有数据指纹的图元（`ax.pie`、`ax.bar` 的单个 patch）。看护 `tests/test_ai_data_special.py`。
 - **按证据换首选图（ADR 0178 修订 2026-12-23）**：名字是证据，形状只是必要条件：`named_groups`、`_plain_matrix`、`total_error_columns`、`conventions.subjects`、`conventions.two_factors` 缺一样证据就照旧、只作备选，别为多认一张表放宽。`condition`、`value` 是内部列名，不写到图上。看护 `tests/test_ai_data_more_charts.py`。
+- **首选图的三条证据（ADR 0178 修订 2026-12-23）**：`_unordered_x` 只重排、不删连线；`adf._stem_error` 的 `SE` 只认大写（`Se` 是硒）；`named_groups` 放行编号列靠 `_only_counts`，`Day`、`Cycle` 不在内。放宽任何一条前先跑 `tests/test_ai_data_first_choice.py` 的反例。
 - **分峰拟合图（ADR 0178 修订 2026-12-23）**：`y` 的顺序固定为 原始、背景、包络线、各峰，模板按下标取；峰叠到背景上只走 `trend_data(..., base=)`，脚本与期望值同一份。画的值与表里不同时必须用 `peak_fit_raised` 的说明。看护 `tests/test_ai_data_peak_fit.py`。
 - **类别 × 系列 + 各自的误差列（ADR 0178 修订 2026-12-23）**：`stack_err` 与 `stack` 一一对应；长表里的 `error` 是内部列名，对外一律报 `error_columns` 的真实列名。误差种类不同或没写明的不并排画。看护 `tests/test_ai_data_grouped_error.py`。
 - **分组表头下的误差列（ADR 0178 修订 2026-12-23）**：「0-II · SE」这类列由 `ai_data_figure._layer_error` 认：`se` / `sem` / `std` / `ci` 要同组另有样本量或 P 值列才算（硒、扫描电镜）；同组的 n、P 值、整数编码列默认不当纵轴也不当分组，点名仍可用。几列都配着误差列时，模型点的多列纵轴不许摊开当分组。看护 `tests/test_ai_data_err_column.py`。

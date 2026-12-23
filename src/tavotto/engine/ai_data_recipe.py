@@ -2064,13 +2064,14 @@ def stack_x_name(xs) -> str:
 
 def named_groups(s: adf.DataSummary | None) -> tuple[str, ...] | None:
     """宽表里「每列是一组」有**名字证据**（ADR 0178 修订 2026-12-23）→ 那几列；否则 None。`groups_reading` 成立、至少三列（两列也可能是同一批样品的两种测法），
-    而且第一列的名字说的是一个组（对照、基线、参照……，它就不是横轴），或每个列名都写成「条件 | 组别」。没有这份证据的照旧只作备选。"""
+    而且第一列的名字说的是一个组（对照、基线、参照……，它就不是横轴），或各列名是从 0 开始的剂量 / 时间点（`0 ng/mL Dox`），或每个列名都写成「条件 | 组别」。没有这份证据的照旧只作备选。"""
     if s is None or s.large is not None or not s.rows or s.layout != "wide":
         return None
     cols = wide_groups(s)
-    if cols is None or len(cols) < 3 or len(cols) != len(s.columns) or not groups_reading(s):
+    if cols is None or len(cols) < 3 or not groups_reading(s) or error_columns(s):
         return None
-    return cols if conventions.group_named(cols[0]) or conventions.two_factors(cols) else None
+    named = conventions.group_named(cols[0]) or conventions.zero_level(cols)
+    return cols if named or conventions.two_factors(cols) else None
 
 
 def wide_groups(s: adf.DataSummary) -> tuple[str, ...] | None:
@@ -5014,6 +5015,37 @@ def _ys_positive(
     return None
 
 
+#: 「横轴没有顺序」要至少这么多个点，且相邻两步里方向掉头的占比至少这么大（完全随机的次序约为 2/3，来回扫描接近 0）
+UNORDERED_MIN_N = 8
+UNORDERED_MIN_TURNS = 0.4
+
+
+def _unordered_x(values: adf.DataSummary | None, roles: _Roles) -> bool:
+    """规则猜的横轴其实是**另一个测量值**吗（折线只用于有序横轴，G-018）。全部满足才算，拿不准 = False（照旧）：① 带行数据的小表，横轴、唯一的纵轴都是数值，
+    没有分组；② 横轴不叫时间 / 剂量 / 温度 / 波长这类有序的名字（`GRID_NAMES`），也没有日期 / 网格 / 顺序线索；③ 取值几乎不重复；
+    ④ 按行看忽大忽小：掉头的步数占 `UNORDERED_MIN_TURNS` 以上。"""
+    if values is None or values.large is not None or not values.rows or roles.x_ord is None:
+        return False
+    x = roles.x_ord
+    if (
+        not roles.x_numeric
+        or roles.stack
+        or roles.cats
+        or len(roles.ys) != 1
+        or roles.x_basis not in (None, "wide_first", "picked_user")
+        or grid_named(x)
+        or x in values.design
+    ):
+        return False
+    v = _Values(values)
+    xs = [a for a, b in zip(v.nums(x), v.nums(roles.ys[0])) if a is not None and b is not None]
+    if len(xs) < UNORDERED_MIN_N or len(set(xs)) < 0.8 * len(xs):
+        return False
+    steps = [b - a for a, b in zip(xs, xs[1:]) if a != b]
+    turns = sum((a > 0) != (b > 0) for a, b in zip(steps, steps[1:]))
+    return turns >= UNORDERED_MIN_TURNS * (len(steps) - 1)
+
+
 def _is_sweep(values: adf.DataSummary | None, roles: _Roles, x: str) -> bool:
     """这张表的横轴 `x` 是不是来回扫描的（`sweep_x`，按分组列各看各的）；大表 / 没有行数据 / 日期横轴不判。"""
     if values is None or values.large is not None or not values.rows:
@@ -6913,6 +6945,7 @@ def _default_candidates_core(
     gx = {"group": cats[0], **({"facet": cats[1]} if len(cats) == 2 else {})} if cats else {}
     if roles.x_ord is not None:
         x = roles.x_ord
+        before_lines = len(groups)
         if "trend" in ok_families and not x_independent:
             alts = []
             if unit:
@@ -6977,6 +7010,7 @@ def _default_candidates_core(
             grp(*alts)
             if unit:  # 个体线之外再给一张跨个体的汇总
                 grp(alts[-1])
+        lines = groups[before_lines:]
         # 阻抗谱的弧线配一条回归直线没有意义：不给
         if (
             roles.x_numeric
@@ -7040,6 +7074,9 @@ def _default_candidates_core(
                         ),
                     )
                 )
+        if lines and len(groups) > before_lines + len(lines) and _unordered_x(values, roles):
+            # 横轴其实是另一个测量值：散点排在连线前面，连线仍留作备选（G-018）
+            groups[before_lines:] = [*groups[before_lines + len(lines) :], *lines]
     if cats and eff.design == "paired" and eff.unit_col is not None and "paired" in ok_families:
         # 用户确认了「同一批对象在两个条件下各测一次」：每个对象一条连线 + 原始点 + 每个条件的均值线，排最前（ADR 0178 修订 2026-12-13）
         grp(

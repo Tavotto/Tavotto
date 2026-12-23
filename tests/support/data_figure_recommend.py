@@ -324,7 +324,7 @@ def method_of(it: dict) -> str | None:
     """响应里的一张备选 → 画法。响应的 `values` 是界面回填用的那几项，不带误差列（在 `error_column`，多个 y 各配一列时在 `error_columns`），
     也不带 `order`（排序的两种按码认）。"""
     col = error_columns_of(it)
-    if it["title_code"] in ("ranking_points", "ranking_bar"):
+    if it["title_code"] in ("ranking_points", "ranking_bar", "ranking_dots"):
         return it["title_code"]
     if it["title_code"] == "volcano":  # 就是散点，只是颜色与轴名按差异分析的惯例
         return "scatter"

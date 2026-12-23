@@ -1,7 +1,7 @@
 # 公开数据考卷的原始文件：出处与许可
 
 这些文件是论文随图发布的原始数据，**原样**收在这里（未改动一个字节），只用于测量「从数据到图」在真实表格上的表现（`tests/support/data_figure_public.py`）。
-每个文件的版权归原作者，按所列许可使用；引用时请引用原论文或数据集。PX-01～PX-15 来自 eLife；PX-16 起还收了 PLOS、Nature Communications、Zenodo、figshare 与 Science Data Bank 上的论文附表和数据集，许可逐条核过（论文看 Crossref 登记的许可，数据集看 Zenodo / DataCite 登记的许可），只收 [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) 与 CC0。文件名按来源重新取过（内容未动）；`sciencedb-j00152.00045.xlsx` 是从所列 zip 包里原样取出的那一个文件。
+每个文件的版权归原作者，按所列许可使用；引用时请引用原论文或数据集。PX-01～PX-15 来自 eLife；PX-16 起还收了 PLOS、Nature Communications、Zenodo、figshare 与 Science Data Bank 上的论文附表和数据集，许可逐条核过（论文看 Crossref 登记的许可，数据集看 Zenodo / DataCite 登记的许可），只收 [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) 与 CC0。文件名按来源重新取过（内容未动）；`zenodo-16831370.csv` 等三个中文数据集取自 Zenodo 记录里的一个文件；`sciencedb-j00152.00045.xlsx` 是从所列 zip 包里原样取出的那一个文件。
 
 | 用例 | 文件 | 对应的图 | 论文 | 许可 |
 |---|---|---|---|---|

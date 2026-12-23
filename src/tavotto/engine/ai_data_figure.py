@@ -3254,7 +3254,12 @@ _CJK_GLUE = re.compile(r"[\s_\-—·、，,：:()（）\[\]【】的]+")
 _CJK_STAT_SUFFIX = re.compile(r"\s*(?:\(\s*([a-z0-9]+)\s*\)|（\s*([a-z0-9]+)\s*）)\s*$", re.I)
 
 
+#: 带点的缩写写法：`S.D`、`S.D.`、`S.E.M.`、`S.E.`（前后不挨着字母数字）
+_DOTTED_ERROR = re.compile(r"(?<![A-Za-z0-9])([Ss])\.\s?([DdEe])(?:\.\s?([Mm]))?\.?(?![A-Za-z0-9])")
+
+
 def _name_tokens(name: str) -> list[str]:
+    name = _DOTTED_ERROR.sub(lambda m: f" {''.join(g for g in m.groups() if g).upper()} ", name)
     return [t for t in re.split(r"[^a-z0-9]+", _CAMEL.sub(" ", name).lower()) if t]
 
 
@@ -3298,8 +3303,28 @@ def error_match(name: str, others: list[str]) -> tuple[str | None, list[str]]:
     if not partners:
         partners = _cjk_partners(name, others)
     if kind is None and not partners:
+        word_kind, partners = _stem_error(name, tokens, others)
+    if kind is None and not partners:
         kind, partners = _layer_error(name, others)
     return (kind or word_kind), partners
+
+
+def _stem_error(name: str, tokens: list[str], others: list[str]) -> tuple[str | None, list[str]]:
+    """`Log_total_X_SE` 配 `Log_total_X_ions`：误差词在最后，前面至少两个词，恰好只有一列以这几个词开头、后面再多一个词 → `(种类, [那一列])`；否则 `(None, [])`。
+    多于一列时不猜；那一列自己带着误差词的不算。`se` 只认大写的 `SE`：`soil_total_Se` 是硒，不是标准误。"""
+    if len(tokens) < 3 or tokens[-1] not in _ERROR_WORDS:
+        return None, []
+    if tokens[-1] == "se" and not name.rstrip().endswith("SE"):
+        return None, []
+    stem = tokens[:-1]
+    found = [
+        o
+        for o in others
+        if (ot := _name_tokens(o))[: len(stem)] == stem
+        and len(ot) == len(stem) + 1
+        and not _ERROR_WORDS.keys() & set(ot)
+    ]
+    return (_ERROR_WORDS[tokens[-1]], found) if len(found) == 1 else (None, [])
 
 
 #: 分层表头里同一组下「这是统计附带的数」的最后一层：样本量、P 值（不是测量值）

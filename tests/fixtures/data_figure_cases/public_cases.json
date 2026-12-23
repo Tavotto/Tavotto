@@ -209,8 +209,8 @@
      "scatter"
     ]
    },
-   "status": "wrong",
-   "cause": "wrong_method",
+   "status": "ok",
+   "cause": null,
    "structure": {
     "region": "A1:E893",
     "header_rows": [
@@ -638,8 +638,8 @@
      "bar_points"
     ]
    },
-   "status": "wrong",
-   "cause": "wrong_method",
+   "status": "ok",
+   "cause": null,
    "structure": {
     "region": "B5:F11",
     "header_rows": [
@@ -697,8 +697,8 @@
      "line_err"
     ]
    },
-   "status": "wrong",
-   "cause": "wrong_method",
+   "status": "ok",
+   "cause": null,
    "structure": {
     "region": "A7:AE13",
     "header_rows": [
@@ -819,8 +819,8 @@
      "bar_points"
     ]
    },
-   "status": "wrong",
-   "cause": "wrong_method",
+   "status": "ok",
+   "cause": null,
    "structure": {
     "region": "A2:F19",
     "header_rows": [
@@ -3215,8 +3215,8 @@
      "bar_err"
     ]
    },
-   "status": "wrong",
-   "cause": "wrong_method",
+   "status": "ok",
+   "cause": null,
    "structure": {
     "region": "B2:E9",
     "header_rows": [
@@ -3692,7 +3692,7 @@
     ]
    },
    "status": "wrong",
-   "cause": "wrong_layout",
+   "cause": "wrong_method",
    "structure": {
     "region": "A1:C47",
     "header_rows": [
@@ -4062,8 +4062,8 @@
      "violin_points"
     ]
    },
-   "status": "wrong",
-   "cause": "wrong_method",
+   "status": "ok",
+   "cause": null,
    "structure": {
     "region": "A4:C14",
     "header_rows": [
@@ -4399,8 +4399,8 @@
      "δ2H"
     ]
    },
-   "status": "wrong",
-   "cause": "wrong_method",
+   "status": "ok",
+   "cause": null,
    "structure": {
     "region": "A1:E73",
     "header_rows": [
