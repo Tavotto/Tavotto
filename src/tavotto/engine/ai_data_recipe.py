@@ -826,6 +826,8 @@ class FigureRecipe:
     #: [−1, 1]、对称）：红蓝发散色、色阶固定 −1..1、0 为白；`square` = 其他方阵：顺序色、色阶取最小 / 最大。两种都画正方格。
     #: 只有规则写（模型写不出这个键）；None = 与从前逐字相同（「名字列 × 样本列」的热图）。
     matrix_kind: str | None = None
+    #: 散点图上的水平参考线：表里整列同一个数的几列（`agreement_columns`：偏倚与一致性界限）。只有规则写；空 = 与从前逐字相同
+    ref_lines: tuple[str, ...] = ()
     #: 趋势类按领域惯例的画法（`ai_data_conventions.CONVENTIONS`：横轴反向、阻抗谱、0–1 对角线、决策曲线）。只有规则写（`_with_conventions`），不改数据角色；空 = 与从前逐字相同
     convention: str | None = None
 
@@ -951,6 +953,7 @@ class FigureRecipe:
             **({"whole": self.whole} if self.whole is not None else {}),
             **({"one_whole": True} if self.one_whole else {}),
             **({"matrix_kind": self.matrix_kind} if self.matrix_kind is not None else {}),
+            **({"ref_lines": list(self.ref_lines)} if self.ref_lines else {}),
             **({"convention": self.convention} if self.convention is not None else {}),
         }
 
@@ -1488,6 +1491,27 @@ def interval_columns(
         if any(a is None or not math.isfinite(a) for a in (e, lo, hi)) or not lo <= e <= hi:
             return None
     return text[0], found
+
+
+def agreement_columns(
+    values: adf.DataSummary | None,
+) -> tuple[str, str, tuple[str, str, str]] | None:
+    """Bland-Altman 的表 → `(均值列, 差值列, (偏倚, 下界限, 上界限))`；认不准 = None。名字判据见 `conventions.agreement_names`；
+    后三列要各自整列同一个数（只写在头一行、其余留空也算），且 下界限 ≤ 偏倚 ≤ 上界限。"""
+    s = values
+    if s is None or s.large is not None or not s.rows:
+        return None
+    found = conventions.agreement_names([c for c in s.columns if s.per_column[c].kind == "numeric"])
+    if found is None:
+        return None
+    v = _Values(s)
+    levels = [{a for a in v.nums(c) if a is not None} for c in found[2:]]
+    if any(len(got) != 1 for got in levels):
+        return None
+    bias, lower, upper = (next(iter(got)) for got in levels)
+    if not all(math.isfinite(a) for a in (bias, lower, upper)) or not lower <= bias <= upper:
+        return None
+    return found[0], found[1], (found[2], found[3], found[4])
 
 
 #: 方阵热图的两种（`FigureRecipe.matrix_kind`）
@@ -2994,6 +3018,19 @@ def validate_recipe(
         or (values is not None and recipe.convention != convention_of(recipe, values))
     ):
         P.append(Problem("roles_invalid", "convention"))
+    elif recipe.ref_lines and (
+        spec.key != "relationship"
+        or recipe.group
+        or recipe.facet
+        or recipe.scale != "linear"
+        or [layer.mark for layer in recipe.layers] != ["points"]
+        or (
+            values is not None
+            and agreement_columns(values) != (recipe.x, recipe.y[0], recipe.ref_lines)
+        )
+    ):
+        P.append(Problem("roles_invalid", "ref_lines"))
+        cols_ok = False
     elif recipe.matrix_kind is not None and (
         spec.key != "matrix" or recipe.matrix_kind not in MATRIX_KINDS
     ):
@@ -5332,6 +5369,7 @@ def default_candidates(
     if isinstance(out, Candidates) and out.items:
         if not cells:
             out = _with_forest(profile, out, confirmed, hint, values, dict(picks or {}))
+            out = _with_agreement(profile, out, confirmed, values, dict(picks or {}))
         out = _with_conventions(out, values)
     if isinstance(out, Candidates) and out.items and not cells:
         return _with_heatmap(profile, out, confirmed, hint, values, dict(picks or {}))
@@ -5405,6 +5443,52 @@ def _with_forest(
     rest = [c for c in cands.items if cols[0] in c.recipe.y]
     roles = cands.roles and {**cands.roles, "x": name, "y": [cols[0]], "group": None}
     return replace(cands, items=(Candidate("forest", rec), *rest)[:MAX_CANDIDATES], roles=roles)
+
+
+def _with_agreement(
+    profile: adf.FolderProfile,
+    cands: Candidates,
+    confirmed: Confirmed,
+    values: adf.DataSummary | None,
+    picks: dict,
+) -> Candidates:
+    """Bland-Altman 的表（`agreement_columns`）：只给「差值对均值的散点 + 三条水平线」。右栏选了别的列 / 不要横轴 / 别的数据排布、
+    或过不了校验 = 原样返回。"""
+    found = agreement_columns(values)
+    if found is None or confirmed.design in ("paired", "repeated"):
+        return cands
+    # 「数据排布」成立才算数（不成立当没点，与 `_default_candidates_core` 同一口径）
+    wide = picks.get("wide")
+    if (wide == "groups" and wide_groups(values)) or (
+        wide == "xy_pairs" and (cands.roles or {}).get("wide") == "xy_pairs"
+    ):
+        return cands
+    if picks.get("x") == "none":  # `_heatmap_picks_ok` 把它当不冲突，这里横轴就是均值列
+        return cands
+    x, y, refs = found
+    if picks.get("y") == y:
+        picks = {**picks, "y": None}
+    if not _heatmap_picks_ok(picks, x, (y,)):
+        return cands
+    entry = next(
+        (
+            t
+            for t in profile.tables
+            if t.path == cands.table
+            and t.sheet == cands.sheet
+            and getattr(t, "merge", None) is None
+        ),
+        None,
+    )
+    if entry is None:
+        return cands
+    rec = _recipe(
+        entry, "scatter", "relationship", [("points", "none", "main")], [y], x=x, ref_lines=refs
+    )
+    if validate_recipe(profile, rec, confirmed=confirmed, values=values):
+        return cands
+    roles = cands.roles and {**cands.roles, "x": x, "y": [y], "group": None}
+    return replace(cands, items=(Candidate("scatter", rec),), roles=roles)
 
 
 def _square_heatmap(
