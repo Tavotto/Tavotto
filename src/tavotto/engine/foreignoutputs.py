@@ -18,7 +18,7 @@ from __future__ import annotations
 import re
 from pathlib import Path, PurePosixPath
 
-from . import foreignsource, sourcelang
+from . import foreignsource, scanbudget, sourcelang
 
 #: 认作素材的输出后缀（与 `project_refresh` 的素材扩展名同一组，去掉 EPS 这类不是素材的）
 ASSET_SUFFIXES = frozenset({".pdf", ".svg", ".png", ".jpg", ".jpeg", ".tif", ".tiff"})
@@ -335,14 +335,17 @@ def _project_rel(root: Path, script_rel: str, written: str) -> str | None:
     return "/".join(parts) if parts else None
 
 
-def output_map(root: Path) -> dict[str, str]:
+def output_map(root: Path, *, budget: scanbudget.Budget | None = None) -> dict[str, str]:
     """项目里 R / MATLAB 脚本写死的输出 → 写它的脚本（项目相对路径，`/` 分隔）。
 
     同一个输出被两个脚本都声称写过 → 不归给任何一个（不猜）。读不了的脚本跳过。
+    `budget` 见 `foreignsource.inventory`：账本里记了「没查完」时，回来的表不完整，调用方不要用。
     """
     root = Path(root)
     claims: dict[str, set[str]] = {}
-    for item in foreignsource.inventory(root):
+    for item in foreignsource.inventory(root, budget=budget):
+        if budget is not None and budget.stop_reason() is not None:
+            break
         script = item["script"]
         try:
             data = (root / script).read_bytes()[: sourcelang.MAX_BYTES]

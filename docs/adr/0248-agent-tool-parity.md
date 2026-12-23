@@ -142,6 +142,8 @@ Tavotto Agent 看图实测已做（2026-12-21，维护者 Desk 卡 c-e04a60a5f2 
 
 第 6 期分两步：先做「查 / 设项目期刊」（`tavotto_project_journal` 的 `status` / `set`，与桌面「选期刊」同源，见 `docs/rules/plugin/versions-for-hosts.md`）；「整页按期刊调整」要移植样式绑定与样式库写入，单独做。
 
+第 9 期（2026-12-22）：宿主工具 `tavotto_project`（`mode = overview`，只读；第 10 期项目包加在同一个工具上），可编辑状态与桌面项目页同一份就绪度报告（`engine/projectoverview`，细则 `docs/rules/plugin/versions-for-hosts.md`）。
+
 ## 不做的事
 
 - 不按宿主裁剪工具（`clientInfo.name` 只进统计）。

@@ -2396,6 +2396,40 @@
     ],
     "additionalProperties": false
    }
+  },
+  {
+   "name": "tavotto_project",
+   "title": "项目概览",
+   "description": "一次看清项目里有什么：每张图的来源脚本、能否进图内编辑及原因，各排版、画布放了哪些图、是否设了目标期刊。只读，不运行脚本。要知道项目里有什么就用它，不必逐个试打开。",
+   "inputSchema": {
+    "type": "object",
+    "properties": {
+     "mode": {
+      "type": "string",
+      "enum": [
+       "overview"
+      ],
+      "description": "overview：项目概览。"
+     },
+     "project_path": {
+      "type": "string",
+      "description": "项目目录。"
+     },
+     "offset": {
+      "type": "integer",
+      "description": "图清单从第几张起（缺省 0；接着看时传回包的 next_offset）。"
+     },
+     "limit": {
+      "type": "integer",
+      "description": "图清单一次最多几张（缺省 100，最多 200）。"
+     }
+    },
+    "required": [
+     "mode",
+     "project_path"
+    ],
+    "additionalProperties": false
+   }
   }
  ]
 }
