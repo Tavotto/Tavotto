@@ -157,8 +157,6 @@ def bind(field: str, path: object, eff: dict) -> tuple[Any, dict]:
     want = FIELD_KINDS.get(field)
     if want is None:
         raise TokenError("bad_ref", field)
-    if isinstance(path, str) and path not in eff and f"roles.{path}" in eff:
-        path = f"roles.{path}"  # `membrane.fill` = `roles.membrane.fill`
     value = resolve(path, eff)
     if kind_of(path) != want:  # type: ignore[arg-type]
         raise TokenError("bad_ref", f"{field}:{path}")
@@ -218,13 +216,6 @@ def expand(item: dict, eff: dict, *, default_role: str | None = None) -> tuple[d
     # 自由曲线：闭合的与形状同一套（填充 + 线色 + 线宽），不闭合的只有线
     open_curve = kind == "curve" and not (it.get("closed") is True or it.get("fill"))
     kind = "connector" if open_curve else "shape" if kind == "curve" else kind
-    # 引用直接写在字段上（`fill: {ref: …}`）与写在 `style` 里同一个意思
-    loose = {
-        k: it[k] for k in FIELD_KINDS if is_ref(it.get(k)) and k not in (it.get("style") or {})
-    }
-    if loose and isinstance(it.get("style", {}), dict):
-        it = {k: v for k, v in it.items() if k not in loose}
-        it["style"] = {**(it.get("style") or {}), **loose}
     style = it.get("style") if isinstance(it.get("style"), dict) else {}
     if "style" in it and not isinstance(it["style"], dict):
         raise TokenError("bad_ref", "style")
