@@ -1280,6 +1280,7 @@
       "confirm": "Подтвердить",
       "usePalette": "Сменить палитру на {{name}} ({{colors}})",
       "useColormap": "Сменить цветовую карту шкалы на {{name}}",
+      "tuneStop": "Закрыть просмотр",
       "tuneSample": "Aa",
       "tuneDown": "Уменьшить",
       "tuneUp": "Увеличить",
