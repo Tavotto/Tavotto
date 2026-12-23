@@ -69,6 +69,7 @@ order: 239
 - **补丁写错形状再问一次（2026-12-16）**：`ask_vector_edits` 第一轮（不带图、不是看图修正那轮）若有操作因 `vectorplan.REPAIRABLE_CODES`（字段名、值的写法、条目键、id、名字引用）被丢，带着原写法与原因（`vectorplan.repair_block`，接在用户内容后的 `<repair>`）再问一次；新的一版这类错更少、收下的操作不更少才换上，再问失败照用第一版。要量子图 / 要确认 / 要授权等改写法也过不了的码不问。看护 `tests/test_vector_edit_plan.py`。
 - **一次选中很多个对象（#3330，2026-12-23）**：选中的对象一个不漏交给模型。放不下时依次：丢没选中的 → 选中的换成 `selected_table` 精简表（样式去重）→ 从表尾少列几行。`set` / `move`（`by_mm`）/ `delete` 收 `ids`，一条算一步；模型写 `ids: "selection"` 由 `_expand_selection` 展开成 id（`set` 跳过没有这一项的对象），收下的补丁里没有这个词。没列出来又没改到的记 `selection_too_large`（带 `count`），不静默丢。看护 `tests/test_vector_edit_plan.py`。
 - **单独调层级、中心不动的缩放（2026-12-23）**：`order` 默认仍是整组一起动（照前端 `changeZOrder`）；`alone: true` 只在最内层组里动、不低于示意图外框线，`to: {above | below: id}` 照图层面板 `reorderObject`。`resize` 按 `scale` 或 `w` / `h` 改，`keep` 方位点（缺省中心）在页面上不动，转过的也是；不收文字。`resize` 前后引线跟随各结一次（`settle`，相邻两步都是 `resize` 也结），同一批里先移目标再放大标签、先放大目标再放大骑在上面的形状都不会漏跟；单条 `ids` 内部不分段。看护 `tests/test_vectoredit_order_resize.py`。
+- **自由曲线与批量重复（2026-12-23）**：`add` 收 `curve`（只给经过的点，手柄、极值处的锚点、点太密时的抽稀都由 `engine/scenecurves.py` 算，模型不写手柄）、`connector` 的 `route: curve`、`shape` / `curve` 的 `repeat`（成片 / 沿线）。一条 `repeat` 在求解里展开成多个对象（局部 id = `名字 k`），回包另带 `member_of` / `repeats`；凡是按条目名查的（样式引用、依赖、归框、复述）都要经它们换算。锚在整批上落成组锚点（`repeat_groups`）。总数只受画布对象预算约束，不占条数上限。标签让位与核对对路径按真实走向判（`labelavoid.Obstacle.line` / `in_ring`），不用外接框。沿线排的成员是各自独立的对象：线挪了跟着走，线改了形状不会重排。看护 `tests/test_add_curves_and_repeat.py`。
 - **矢量核对量画出来的面，「改前就有」的豁免带上位置并按补丁后状态重判（错题本 L-181 升级，2026-11-28）。** 出页、遮挡、
   包含都按真实几何量：线宽、箭头头、旋转、Bézier 手柄、多行文字高度都算进去，外框相同不等于包住（空心椭圆的边会穿过子图）；
   豁免要比对象、检查项与位置，补丁落地后重算余量。为什么：求解只量中心线、多行按一行、旋转不换算锚点，「改前就有」只比检查项，
@@ -132,7 +133,7 @@ order: 239
   算不出来（不到两种系列颜色 / 缺图宽或栏宽 / 话里不到两本库里的期刊）就没有那一项、只留结论。`steps`（默认开）/ `looks`（方案行小示意，默认关）同样各自开关。 方案缩略图 `previews`（12-22 起默认开）：方案附的 `changes` 由 `changeplan.option_changes` 过同一份守卫、一条不过整组不要；缩略图在方案任务里由 `option_render` 画、与点击同一套（守卫 → `adjust_proposal` → 默认勾选 → 腾边距），整组做不到就不画（状态中立快照、总时长 ≤ 1.5 s 靠单独线程到点丢弃、全有或全无），点了带 `from_option` 直接按存档改动出方案卡、不问模型。开关全关时提示逐字节不变、不算任何事实。
   看护 `tests/test_answerfacts.py`、`web/src/components/changePlan/AnswerBlocks.test.tsx`。
 - **回答跟着图走（ADR 0245，12-22）**：对话最后一项的回答在图改过后由前端注明（`useLiveAnswer`，判据就是方案卡的 `effectiveStatus`，不另立）；
-  色觉 / 印刷尺寸 / 对应关系（`answerfacts.relations`，只读 0219 的核对结果、不重判；默认关）由 `POST /api/change-plans/answer-facts` → `answerfacts.refresh` 按画布此刻那一版自己的元素表（`exactPanelRender`）重算，
+  色觉 / 印刷尺寸 / 对应关系（`answerfacts.relations`，只读 0219 的核对结果、不重判；开关 `relations`，12-22 起默认开）由 `POST /api/change-plans/answer-facts` → `answerfacts.refresh` 按画布此刻那一版自己的元素表（`exactPanelRender`）重算，
   与回答时同一个函数，**不问模型、不碰 worker**；算不出来 = `null`，界面留原数据。模型写的结论不改字。新增「程序算数」的主体时决定它是否进 `LIVE_KINDS`，前端 `FIGURE_KINDS` 同步。
   看护：`tests/test_answerfacts.py`、`tests/test_changeplan_endpoints.py`、`web/src/components/changePlan/liveAnswer.test.tsx`。
 - **结构块暂停（ADR 0245「看护」，12-21）**：每周看护同一条判据连续两周没过、维护者在 Desk 批准后，内置 AI 网关在改图任务（`figure_edit`）回包里下发 `"answer_blocks": "off"`（只认字面 `"off"`），

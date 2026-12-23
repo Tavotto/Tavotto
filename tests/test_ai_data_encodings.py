@@ -254,7 +254,9 @@ def test_the_common_module_did_not_change_so_its_hash_and_name_stay_put():
 #: 2026-12-17 XLSX 表头有两三层 / 夹着整列为空的分隔列（ADR 0246）：公共模块多了 `layered_table`，`read_xlsx` 多一个可选的 `layers` 参数，内嵌的 `xlsxread` 记下横向合并的单元格（只在这种表上写进脚本；别的脚本文本与图都不变）→ 这一个
 #: 2026-12-21 xlsx 读表上限按真实约束（维护者 Desk c-65cd71fba6 / c-2848683918）：内嵌的 `xlsxread` 去掉成员数上限，文件大小 / 行数改按本机内存的
 #: 格子预算（`max_cells` / `max_unzipped`）；读得成的表读法不变，图一个像素不变 → 这一个
-PINNED_RUNTIME_NAME = "tavotto_plot_c119459e.py"
+#: 2026-12-23 整理脚本读得到超过 64 列的表（维护者 Desk c-1f50648b2c）：内嵌的 `xlsxread` 多了 `WIDE_COLUMNS` 与可选的 `max_columns`，`read_xlsx` 用它读；
+#: 64 列以内的表读法不变，图一个像素不变 → 这一个
+PINNED_RUNTIME_NAME = "tavotto_plot_1bb71971.py"
 
 
 # =========================================================================== 接口

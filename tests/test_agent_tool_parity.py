@@ -53,6 +53,7 @@ _HOST_GATE_FUNCS = {
     "project_overview": "project_overview_available",
     "palette": "palette_available",
     "convert_host": "convert_host_available",
+    "feedback": "feedback_available",
     "data_prepare": "data_prepare_available",
 }
 
@@ -69,6 +70,7 @@ HOST_TOOLS = (
     "tavotto_data_prepare",  # 第 7 期
     "tavotto_data_propose",
     "tavotto_export",
+    "tavotto_feedback",  # 第 11 期
     "tavotto_fix",  # 第 2 期
     "tavotto_fix_to_journal",
     "tavotto_get_journal_facts",

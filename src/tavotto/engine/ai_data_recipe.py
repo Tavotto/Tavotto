@@ -21,6 +21,7 @@ from __future__ import annotations
 
 import math
 import re
+import statistics
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 
@@ -1810,6 +1811,8 @@ def _row_group_candidates(
 
 #: `answers.wide`（右栏「数据排布」，ADR 0178 修订 2026-12-13）：用户点选「每列是一组」/「每两列是一组 x / y」。闭集，别的值当没给；不自动生效
 WIDE_ANSWERS = ("groups", "xy_pairs")
+#: 备选里「另一种理解」的那一张（`Candidate.reading`）
+READINGS = ("groups", "columns", "first_result")
 #: 每两列是一组 x / y 最多几对
 MAX_XY_PAIRS = 6
 
@@ -1825,9 +1828,66 @@ def stack_x_name(xs) -> str:
 
 
 def wide_groups(s: adf.DataSummary) -> tuple[str, ...] | None:
-    """「每列是一组」可选吗：带行数据的小表，每一列都是纯数值列、合起来能当分组（`stack_ok`）→ 那几列；否则 None。"""
-    cols = tuple(s.columns)
+    """「每列是一组」可选吗：带行数据的小表，去掉只在编号的列（`Mouse #`、`Replicates` 1 2 3…：`id_like` / 行号 / 重复号）之后，
+    每一列都是纯数值列、合起来能当分组（`stack_ok`）→ 那几列；否则 None。"""
+    cols = tuple(c for c in s.columns if not _only_counts(s, c))
     return cols if s.rows and stack_ok(s, cols) else None
+
+
+def _only_counts(s: adf.DataSummary, c: str) -> bool:
+    return c in s.id_like or c in s.row_index or adf._row_index_name(c) or _counter_col(s, c)
+
+
+#: 「每列是一组」要各列像同一种量：各列绝对值的中位数，最大与最小之比的上限
+GROUPS_READING_RATIO = 10.0
+
+
+def groups_reading(s: adf.DataSummary) -> bool:
+    """横轴 / 纵轴是规则猜的时，要不要把「每列是一组」也画出来给用户挑：选得了（`wide_groups`），而且各列像**同一种量**——没有一列是排好序的
+    （时间、剂量）或带设计线索的，没有一部分列是整数编码而另一部分不是（区组号混在测量里），量级（绝对值的中位数）相差不到 `GROUPS_READING_RATIO` 倍
+    （温度与风速不放在一起比）。只决定多给一张备选，从不换掉推荐。"""
+    cols = wide_groups(s)
+    if cols is None or any(c in s.design or _sorted_column(s, c) for c in cols):
+        return False
+    if len({_coded(s, c) for c in cols}) > 1:
+        return False
+    mags = [statistics.median(abs(n) for n in v) for c in cols if (v := _numbers(s, c))]
+    if len(mags) != len(cols) or min(mags) <= 0:
+        return False
+    return max(mags) <= GROUPS_READING_RATIO * min(mags)
+
+
+def first_as_result(s: adf.DataSummary, ys) -> str | None:
+    """横轴 / 纵轴是规则猜的时，「第一列是结果」这种理解里的纵轴：第一个测量列（跳过编号列、误差列；它若是排好序的或整数编码的，就是横轴 / 类别，不给）。
+    统计软件的示例表常把结果放第一列，规则却默认取最后一列。推荐图已经拿它当纵轴、或没有这样的列 = None。"""
+    errs = set(error_columns(s))
+    for c in s.columns:
+        col = s.per_column[c]
+        if col.kind != "numeric" or _only_counts(s, c) or c in errs or c in s.constant:
+            continue
+        if c in ys or c in s.design or _coded(s, c) or _sorted_column(s, c):
+            return None
+        return c
+    return None
+
+
+def _coded(s: adf.DataSummary, c: str) -> bool:
+    """整数编码的类别列：取值不多，而且平均每个取值至少出现两次（几行的小表里，整数测量也会「取值不多」）。"""
+    return c in s.numcat and s.numcat[c] * 2 <= len(s.rows)
+
+
+def _numbers(s: adf.DataSummary, c: str) -> list[float]:
+    j = s.columns.index(c)
+    return [v for r in s.rows if (cell := adf.parse_cell(r[j]))[0] == "numeric" for v in [cell[1]]]
+
+
+def _sorted_column(s: adf.DataSummary, c: str) -> bool:
+    """每一行都有数，而且从头到尾只升不降（或只降不升）：像横轴 / 编号。有空格子的不算（各组样本数不同时，几个数碰巧有序很常见）。"""
+    nums = _numbers(s, c)
+    if len(nums) < 2 or len(nums) != len(s.rows) or nums[0] == nums[-1]:
+        return False
+    pairs = list(zip(nums, nums[1:]))
+    return all(a <= b for a, b in pairs) or all(a >= b for a, b in pairs)
 
 
 def xy_pairs(s: adf.DataSummary) -> tuple[tuple[str, str], ...] | None:
@@ -3549,13 +3609,27 @@ class CandidateVariant:
 
 
 @dataclass(frozen=True)
+class Reading:
+    """备选是按哪一种理解画的：`code` ∈ `READINGS`（`groups` 每列是一组 / `columns` 按列选横轴纵轴 / `first_result` 第一列是结果）；
+    `answers` = 用户点它时该换成的回答（空 = 去掉列角色的回答，回到规则默认）。"""
+
+    code: str
+    answers: dict = field(default_factory=dict)
+
+    def to_dict(self) -> dict:
+        return {"code": self.code, "answers": dict(self.answers)}
+
+
+@dataclass(frozen=True)
 class Candidate:
     """一个备选：配方（已过 `validate_recipe`）+ 标题 / 理由文案码（`CANDIDATE_CODES`）。排在第一的就是推荐。
-    `variant` 只在合画成对出现时有（见 `CandidateVariant`），其余一律 None。"""
+    `variant` 只在合画成对出现时有（见 `CandidateVariant`），其余一律 None。
+    `reading`：这一张是按**另一种理解**画的（`Reading`），其余 None。"""
 
     code: str
     recipe: FigureRecipe
     variant: CandidateVariant | None = None
+    reading: Reading | None = None
 
 
 @dataclass(frozen=True)
