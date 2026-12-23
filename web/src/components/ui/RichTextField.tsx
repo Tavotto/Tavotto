@@ -323,10 +323,17 @@ export const RichTextField = forwardRef<RichTextFieldHandle, RichTextFieldProps>
           queueMicrotask(() => pending && flush(v))
           return false
         },
-        focus: () => {
+        focus: (v) => {
           focused = true
           cb.current.onFocus?.()
-          return false
+          // 浏览器聚焦时可能把光标重置到编辑框起点。只补回这一次重置，
+          // 不让 ProseMirror 的延时回调覆盖用户随后选中的文字。
+          queueMicrotask(() => {
+            if (v.isDestroyed || !v.hasFocus()) return
+            const sel = v.dom.ownerDocument.getSelection()
+            if (sel?.isCollapsed && sel.anchorNode === v.dom && sel.anchorOffset === 0) v.focus()
+          })
+          return true
         },
         blur: (v) => {
           focused = false

@@ -2018,7 +2018,7 @@ class TestPlaywrightShards:
         e2e = re.findall(r"(?m)^\s+pnpm e2e(.*)$", code)
         assert e2e == [" ${{ matrix.projects }}"], f"windows-exe-smoke 的 pnpm e2e 行：{e2e}"
         # `--with-deps` 不在这里钉：CI02 把它从 Windows 两片去掉了（实验，由 full-ci run 判），
-        # 带不带由 TestBuildReuseAndCaches::test_windows_installs_browsers_without_with_deps_and_posix_keeps_it 管。
+        # 带不带由 TestBuildReuseAndCaches::test_each_playwright_leg_has_exactly_one_browser_install_command 管。
         assert re.search(
             r"(?m)^\s+pnpm exec playwright install (?:--with-deps )?\$\{\{ matrix\.browsers \}\}\s*$",
             code,
@@ -2071,7 +2071,7 @@ class TestPlaywrightShards:
 
     @pytest.mark.parametrize(
         "job_id, step_minutes, job_minutes",
-        [("windows-exe-smoke", 45, 60), ("posix-e2e", 35, 45)],
+        [("windows-exe-smoke", 45, 60), ("posix-e2e", 35, 65)],
     )
     def test_the_playwright_step_has_a_step_level_timeout(self, job_id, step_minutes, job_minutes):
         """主语是 **step** 的 `timeout-minutes`（缩进 8），不是 job 的（缩进 4）——job 级的不动。"""
@@ -2474,6 +2474,13 @@ class TestBuildReuseAndCaches:
         "${{ hashFiles('scripts/ci/tauri-linux-apt-packages.txt') }}"
     )
     APT_JOBS = {"desktop-shell", "cache-seed"}
+    #: 同一类的第四种：posix-e2e 的 Playwright 系统依赖（2026-12-22 慢源 18 kB/s 装了 21 分钟，把全绿的
+    #: 一片判成超时）。key 带 runner 镜像版本与现列清单的哈希；步骤形状见 TestPosixE2EInstall。
+    PW_APT_PATH = "${{ runner.temp }}/playwright-apt-debs/*.deb"
+    PW_APT_KEY = (
+        "playwright-apt-debs-v1-${{ env.APT_IMAGE_KEY }}-${{ env.PLAYWRIGHT_APT_LIST_SHA }}"
+    )
+    PW_APT_JOBS = {"posix-e2e", "cache-seed"}
     CPYTHON_CACHE = {
         ("windows-exe-smoke", "build/runtime-cache", CPYTHON_KEY),
         ("macos-app-smoke", "build/runtime-cache", CPYTHON_KEY),
@@ -2493,12 +2500,14 @@ class TestBuildReuseAndCaches:
             me = next(i for i, s in enumerate(steps) if s == step)
             command = {
                 self.FONT_PATH: "scripts/fetch_fonts.py",
-                self.APT_PATH: "scripts/ci/install_tauri_linux_deps.sh",
+                self.APT_PATH: 'install_tauri_linux_deps.sh "${RUNNER_TEMP}/tauri-apt-debs"',
+                self.PW_APT_PATH: 'install_tauri_linux_deps.sh "${RUNNER_TEMP}/playwright-apt-debs"',
             }.get(w["path"], "scripts/build_worker_runtime.py")
             use = [i for i, s in enumerate(steps) if command in s and "run:" in s]
             assert len(use) == 1 and me < use[0], f"{job_id}：缓存恢复步不在 {command} 之前"
         fonts = {(job, self.FONT_PATH, self.FONT_KEY) for job in self.FONT_JOBS}
         apt = {(job, self.APT_PATH, self.APT_KEY) for job in self.APT_JOBS}
+        apt |= {(job, self.PW_APT_PATH, self.PW_APT_KEY) for job in self.PW_APT_JOBS}
         assert found == self.CPYTHON_CACHE | fonts | apt, (
             f"actions/cache 的清单变了：{sorted(found)}"
         )
@@ -2532,6 +2541,8 @@ class TestBuildReuseAndCaches:
         "native-ggplot.yml",
         "nightly.yml",
         "performance-agent.yml",
+        # ci.yml 那些 job 的生成镜像，缓存步骤逐字相同（tests/test_post_merge_suite.py 对拍）
+        "post-merge-suite.yml",
         "private-python-targets.yml",
         "release.yml",
     }
@@ -2626,16 +2637,17 @@ class TestBuildReuseAndCaches:
     #: （上面的枚举已保证没有那样的 actions/cache）。**Windows 不带 `--with-deps`**（CI02 实验：
     #: 它在 windows-latest 上只做一件事——装 Media Foundation，226s / 204s，占了这一步的 90%，且这条腿
     #: 是合并资格的关键路径；Chromium 是否需要它由本 PR 的 full-ci run 判，红则加回）；**posix 带**
-    #: （apt 装 chromium 的真依赖与字体，23s）。主语是整条命令，不是「含不含某个 flag」。
+    #: 装 chromium 的系统依赖（2026-12-22 起不用 `--with-deps`，拆成单独限时的步骤，见
+    #: TestPosixE2EInstall）。主语是整条命令，不是「含不含某个 flag」。
     PLAYWRIGHT_INSTALL = {
         "windows-exe-smoke": "pnpm exec playwright install ${{ matrix.browsers }}",
-        "posix-e2e": "pnpm exec playwright install --with-deps chromium",
+        "posix-e2e": "run: ../scripts/ci/retry_download.sh pnpm exec playwright install chromium",
     }
 
-    def test_windows_installs_browsers_without_with_deps_and_posix_keeps_it(self):
+    def test_each_playwright_leg_has_exactly_one_browser_install_command(self):
         for job_id, want in self.PLAYWRIGHT_INSTALL.items():
             code = _code(_job(CI, job_id))
-            lines = re.findall(r"(?m)^\s+(pnpm exec playwright install\b.*)$", code)
+            lines = [ln.strip() for ln in code.splitlines() if "playwright install " in ln]
             assert lines == [want], (job_id, lines)
 
     # ── E：唯一数据边的身份 ──────────────────────────────────────────────────
@@ -3187,7 +3199,7 @@ class TestCacheSeed:
         「src-tauri 且 Linux」，三步（识别镜像 / 缓存 .deb / 安装）与消费者逐字相同，只有 `if:` 不同
         （枯了两处的其中一处就是白种）。包列表只有一份（TestTauriAptCache）。"""
         seed = _steps(_job(CI, self.SEED))
-        apt = [st for st in seed if "install_tauri_linux_deps.sh" in st]
+        apt = [st for st in seed if "tauri-apt-debs" in st and "install_tauri_linux_deps.sh" in st]
         assert len(apt) == 1, "种子里应恰好一步装 Tauri 系统依赖"
         assert re.search(
             r"(?m)^\s*if: matrix\.workspace == 'src-tauri' && runner\.os == 'Linux'$", apt[0]
@@ -3274,14 +3286,12 @@ class TestTauriAptCache:
     PICK_SCRIPT = ROOT / "scripts" / "ci" / "apt_use_reachable_mirror.sh"
 
     def test_playwright_with_deps_legs_pick_a_reachable_mirror_first(self):
-        """`--with-deps` 自己 apt-get update，不经上面的脚本；11-11 azure 解析失败时 posix-e2e 三片全红。"""
+        """`--with-deps` 自己 apt-get update，不经上面的脚本；11-11 azure 解析失败时 posix-e2e 三片全红。
+        posix-e2e 2026-12-22 起改走上面的脚本（自带换镜像），只剩性能探针还用 `--with-deps`。"""
         perf = (ROOT / ".github" / "workflows" / "performance-agent.yml").read_text(
             encoding="utf-8"
         )
-        for code, cmd in (
-            (_code(_job(CI, "posix-e2e")), "pnpm exec playwright install --with-deps chromium"),
-            (perf, 'pnpm exec playwright install --with-deps "$PERF_BROWSER"'),
-        ):
+        for code, cmd in ((perf, 'pnpm exec playwright install --with-deps "$PERF_BROWSER"'),):
             lines = [ln.strip() for ln in code.splitlines()]
             assert cmd in lines, cmd
             at = lines.index(cmd)
@@ -3437,7 +3447,11 @@ class TestTauriAptCache:
             'n="$(basename "$2" .deb)"\n'
             'case "$3" in Package) echo "${n%%_*}" ;; Version) echo "$n" | cut -d_ -f2 ;; esac',
         )
-        stub("dpkg-query", 'echo -n "${INSTALLED_VERSION:-1}"')
+        stub(
+            "dpkg-query",
+            'case "$*" in *Status*) [ "${!#}" = "${MISSING_PACKAGE:-}" ] && exit 1; '
+            'echo -n "install ok installed" ;; *) echo -n "${INSTALLED_VERSION:-1}" ;; esac',
+        )
         # BSD sed（本机 macOS）的 `-i` 要带后缀参数；Linux runner 上用真 sed，这里只做这一处适配。
         stub(
             "sed",
@@ -3470,9 +3484,17 @@ class TestTauriAptCache:
         hit = run(APT_CACHE_HIT="true")
         assert hit.returncode == 0, hit.stderr
         calls = log.read_text()
-        assert "--no-download" in calls and not [
-            ln for ln in calls.splitlines() if ln.endswith(" update")
-        ]
+        installed = [ln for ln in calls.splitlines() if ln.startswith("apt-get ")]
+        assert len(installed) == 1 and " install " in installed[0], calls
+        # 索引藏掉（没有可下载的来源）；`--no-download` 配本地 .deb 在真 apt 上必失败
+        assert "Dir::State::Lists=" in installed[0] and "--no-download" not in installed[0]
+
+        # 命中、本地 .deb 装得上但清单里还缺一个包：不许当装好了，退回网络路径。
+        short = run(APT_CACHE_HIT="true", MISSING_PACKAGE="librsvg2-dev")
+        assert short.returncode == 0, short.stderr
+        assert "缺包：librsvg2-dev" in short.stderr
+        assert [ln for ln in log.read_text().splitlines() if ln.endswith(" update")]
+        (deb_dir / "old_0_amd64.deb").touch()
 
         # 未命中：三个镜像各试一次并验证实际输入，全部失败必须非零；源配置不变。
         bad = run(APT_CACHE_HIT="false", FAIL_UPDATE="1")
@@ -3543,6 +3565,160 @@ class TestTauriAptCache:
         ok = run(APT_CACHE_HIT="false", INSTALLED_VERSION="1")
         assert ok.returncode == 0, ok.stderr
         assert sorted(p.name for p in deb_dir.glob("*.deb")) == ["new_1_amd64.deb"]
+
+
+class TestPosixE2EInstall:
+    """装依赖与跑测试分开计时（2026-12-22，run 51063249771：Ubuntu 源 18 kB/s，字体包装了 21 分钟，
+    和测试挤在同一步的 35 分钟里，81 条全过仍判超时、把无关 PR 踢出队列）。"""
+
+    TEST_STEP = "Playwright 黄金路径"
+    INSTALL_STEPS = [
+        "装 web 依赖",
+        "装 Playwright 系统依赖：列包并识别镜像",
+        "缓存 Playwright 系统依赖的 .deb 下载",
+        "装 Playwright 的系统依赖",
+        "装 Playwright 的浏览器",
+    ]
+    LIST_SCRIPT = ROOT / "scripts" / "ci" / "playwright_linux_deps_list.sh"
+    RETRY_SCRIPT = ROOT / "scripts" / "ci" / "retry_download.sh"
+    #: 测试步里不许出现的安装动作
+    INSTALLERS = re.compile(
+        r"playwright install|--with-deps|apt-get|pnpm install|pip install|"
+        r"install_tauri_linux_deps|retry_download|apt_use_reachable_mirror"
+    )
+
+    @staticmethod
+    def _timeout(step: str) -> int:
+        m = re.search(r"(?m)^        timeout-minutes: (\d+)\s*$", step)
+        assert m, f"步骤没有 step 级 timeout-minutes：{step}"
+        return int(m.group(1))
+
+    def test_installing_is_split_from_testing_and_each_is_bounded(self):
+        block = _job(CI, "posix-e2e")
+        steps = _steps(block)
+        names = [_step_name(s) for s in steps]
+        test = next(i for i, n in enumerate(names) if n.startswith(self.TEST_STEP))
+        first = names.index(self.INSTALL_STEPS[0])
+        assert names[first:test] == self.INSTALL_STEPS, names
+        assert not self.INSTALLERS.search(steps[test]), "测试步里不许装东西——安装时间会吃测试时限"
+        bounded = [s for s in steps[first:test] if "uses: actions/cache@" not in s]
+        for step in [*bounded, steps[test]]:
+            assert not re.search(r"(?m)^        (if|continue-on-error):", step), step
+        total = sum(self._timeout(s) for s in [*bounded, steps[test]])
+        job = int(re.search(r"(?m)^    timeout-minutes: (\d+)", _code(block)).group(1))
+        assert job >= total + 5, f"job 级 {job} 装不下各步最坏和 {total}：硬杀时收集步骤不跑"
+        # 系统依赖那一步要装得下脚本的三个镜像预算（3 × 180 s）
+        assert self._timeout(steps[names.index("装 Playwright 的系统依赖")]) * 60 > 3 * 180
+        browser = steps[names.index("装 Playwright 的浏览器")]
+        assert self._timeout(browser) * 60 > 3 * 120
+
+    def test_the_seed_installs_with_the_same_steps_as_the_consumer(self):
+        def pick(job_id: str) -> list[str]:
+            steps = _steps(_job(CI, job_id))
+            names = [_step_name(s) for s in steps]
+            at = names.index(self.INSTALL_STEPS[1])
+            return [re.sub(r"(?m)^\s*if: .*\n", "", s).rstrip() for s in steps[at : at + 3]]
+
+        assert pick("posix-e2e") == pick("cache-seed")
+        seed = _steps(_job(CI, "cache-seed"))
+        at = [_step_name(s) for s in seed].index(self.INSTALL_STEPS[1])
+        assert {_if_of_step(s) for s in seed[at : at + 3]} == {
+            "matrix.workspace == 'workerd' && runner.os == 'Linux'"
+        }
+        legs = _matrix_include(_job(CI, "cache-seed"))
+        assert [
+            leg["pnpm"]
+            for leg in legs
+            if leg["workspace"] == "workerd" and leg["os"].startswith("ubuntu")
+        ] == ["true"], "种子腿要恰好一条、且先装过 web 依赖"
+
+    def test_retry_only_ever_wraps_a_browser_download(self):
+        uses = [
+            ln.strip()
+            for path in sorted(WF.glob("*.yml"))
+            for ln in _code(path.read_text(encoding="utf-8")).splitlines()
+            if "retry_download.sh" in ln
+        ]
+        assert uses and all("retry_download.sh pnpm exec playwright install " in u for u in uses), (
+            uses
+        )
+
+    def test_windows_install_step_is_bounded_too(self):
+        steps = _steps(_job(CI, "windows-exe-smoke"))
+        install = [s for s in steps if _step_name(s).startswith("装 web 依赖与本片的浏览器")]
+        assert len(install) == 1 and self._timeout(install[0]) == 10
+        test = [s for s in steps if _step_name(s).startswith(self.TEST_STEP)]
+        assert len(test) == 1 and not self.INSTALLERS.search(test[0])
+
+    def test_retry_script_retries_then_fails_loudly(self, tmp_path):
+        import subprocess
+
+        if os.name == "nt":
+            pytest.skip("bash 脚本只在 Linux runner 上跑")
+        stub = tmp_path / "timeout"
+        stub.write_text('#!/usr/bin/env bash\nshift 3; exec "$@"\n')
+        stub.chmod(0o755)
+        count = tmp_path / "count"
+
+        def run(ok_from: int):
+            count.write_text("")
+            return subprocess.run(
+                [
+                    "bash",
+                    str(self.RETRY_SCRIPT),
+                    "bash",
+                    "-c",
+                    f'echo x >> "{count}"; [ $(wc -l < "{count}") -ge {ok_from} ]',
+                ],
+                env={**os.environ, "PATH": f"{tmp_path}:{os.environ['PATH']}"},
+                capture_output=True,
+                text=True,
+                encoding="utf-8",
+            )
+
+        third = run(3)
+        assert third.returncode == 0 and len(count.read_text().split()) == 3, third.stdout
+        never = run(9)
+        assert never.returncode == 1 and len(count.read_text().split()) == 3
+        assert "::error::依赖安装失败" in never.stderr
+
+    def test_list_script_takes_the_packages_from_playwrights_own_command(self, tmp_path):
+        """桩 pnpm 按 Playwright 的命令形状调 sudo：清单原样落盘；形状变了就非零退出，不出半份清单。"""
+        import subprocess
+
+        if os.name == "nt" or os.getuid() == 0:
+            pytest.skip("bash 脚本只在非 root 的 POSIX 上跑")
+        pnpm = tmp_path / "pnpm"
+        pnpm.write_text('#!/usr/bin/env bash\nsudo -- sh -c "$FAKE_COMMAND"\n')
+        pnpm.chmod(0o755)
+        out = tmp_path / "list.txt"
+
+        def run(command: str):
+            out.unlink(missing_ok=True)
+            return subprocess.run(
+                ["bash", str(self.LIST_SCRIPT), str(out), "chromium"],
+                env={
+                    **os.environ,
+                    "PATH": f"{tmp_path}:{os.environ['PATH']}",
+                    "FAKE_COMMAND": command,
+                },
+                capture_output=True,
+                text=True,
+                encoding="utf-8",
+            )
+
+        good = run(
+            "apt-get update&& apt-get install -y --no-install-recommends xvfb fonts-wqy-zenhei"
+        )
+        assert good.returncode == 0, good.stderr
+        assert out.read_text().split() == ["xvfb", "fonts-wqy-zenhei"]
+        for bad in (
+            "apt-get update&& apt install xvfb",
+            "apt-get update&& apt-get install -y --no-install-recommends xvfb && true",
+            "apt-get update&& apt-get install -y --no-install-recommends ",
+        ):
+            assert run(bad).returncode != 0, bad
+        assert os.access(self.LIST_SCRIPT, os.X_OK) and os.access(self.RETRY_SCRIPT, os.X_OK)
 
 
 # ============================================================ runner 信任区（CI04）
@@ -3683,6 +3859,16 @@ def _runs_on_atoms(job_block: str, where: str) -> set[str]:
     if value.startswith("${{ fromJSON(") and value.endswith(") }}"):
         # 唯一的合法形状：`_lab-qualification.yml` 按档位选实验室 runner——表达式里的每个
         # 字面量 JSON 数组都是一个可能的去处，取并集（不猜表达式的真假，两边都算可达）。
+        # 分清机器池和本次派发的地址。动态部分只能是 GitHub 自己的运行号、尝试号，
+        # 且必须与已登记的竞价机标签同时出现。把地址当成另一种 runner 池会误报。
+        if "format(" in value:
+            assert where == "_lab-qualification.yml::qualify"
+            address = ',"tavotto-lab-spot-{0}-{1}"'
+            assert value.count(address) == 1 and f'"tavotto-lab-spot"{address}]' in value
+            assert (
+                value.count("format(") == value.count(", github.run_id, github.run_attempt)") == 1
+            )
+            value = value.replace(address, "")
         arrays = re.findall(r"'(\[[^\]']*\])'", value)
         assert len(arrays) == 2, f"{where}: fromJSON 的 runs-on 应恰有两个字面量数组：{value!r}"
         atoms = set()
@@ -3854,13 +4040,19 @@ class TestRunnerTrustZones:
         block = _code(_jobs_of(self._texts()["_lab-qualification.yml"])["qualify"])
         m = re.search(
             r"(?m)^    runs-on: \$\{\{ fromJSON\(inputs\.mode == 'release' && "
-            r"'(\[[^']*\])' \|\| '(\[[^']*\])'\) \}\}\s*$",
+            r"format\('(\[[^']*\])', github\.run_id, github\.run_attempt\) \|\| '(\[[^']*\])'\) \}\}\s*$",
             block,
         )
-        assert m, "qualify 的 runs-on 不再是「release 用竞价机、其余用常驻 VM」的 fromJSON 表达式"
+        assert m, "只有发行档应当路由到绑定本次运行和尝试号的 JIT runner"
         import json
 
-        assert json.loads(m.group(1)) == ["self-hosted", "linux", "x64", "tavotto-lab-spot"]
+        assert json.loads(m.group(1)) == [
+            "self-hosted",
+            "linux",
+            "x64",
+            "tavotto-lab-spot",
+            "tavotto-lab-spot-{0}-{1}",
+        ]
         assert json.loads(m.group(2)) == ["self-hosted", "linux", "x64", "tavotto-lab"]
 
     def test_every_workflow_event_is_in_the_known_closed_set(self):
@@ -4036,7 +4228,8 @@ class TestApprovedFontArchiveCaches:
             caches = [
                 (job, step)
                 for job, step in caches
-                if _with_block(step).get("path") != TestBuildReuseAndCaches.APT_PATH
+                if _with_block(step).get("path")
+                not in {TestBuildReuseAndCaches.APT_PATH, TestBuildReuseAndCaches.PW_APT_PATH}
             ]
             assert len(caches) == len(jobs) and {job for job, _ in caches} == jobs
             for job, step in caches:
@@ -4341,3 +4534,39 @@ class TestEvidenceUploadsNeverFailTheJob:
             if not re.search(r"(?m)^\s*continue-on-error: true\s*$", body)
         ]
         assert bad == [], f"这些证据上传失败会把 job 打红、把整组踢出队列：{bad}"
+
+
+class TestNativeRMacAfterMerge:
+    """真 R 的 Intel Mac 那一半：PR 不跑、合入 main 后跑、每晚照跑；两份触发路径不许漂移。"""
+
+    TEXT = (WF / "native-ggplot.yml").read_text(encoding="utf-8")
+    EXCLUDE = re.compile(
+        r"""^ +- \{ os: "\$\{\{ github\.event_name == '(\w+)' && '([\w-]+)' \|\| 'none' \}\}" \}$""",
+        re.M,
+    )
+
+    def _paths(self, event):
+        block = re.search(rf"(?ms)^  {event}:\n(.*?)(?=^  \w|^\w)", self.TEXT).group(1)
+        assert "    branches: [main]\n" in block
+        return re.findall(r'^      - "(.+)"$', block, re.M)
+
+    def _systems(self, event):
+        listed = re.search(r"^        os: \[(.+)\]$", self.TEXT, re.M).group(1).split(", ")
+        dropped = {os for when, os in self.EXCLUDE.findall(self.TEXT) if when == event}
+        assert dropped <= set(listed)
+        return [os for os in listed if os not in dropped]
+
+    def test_each_event_runs_the_agreed_systems(self):
+        assert self._systems("pull_request") == ["windows-latest"]
+        assert self._systems("push") == ["macos-26-intel"]
+        for event in ("schedule", "workflow_dispatch"):
+            assert self._systems(event) == ["windows-latest", "macos-26-intel"]
+        assert re.search(r"(?m)^  schedule:$", self.TEXT)
+
+    def test_what_a_pull_request_triggers_is_what_main_triggers(self):
+        paths = self._paths("pull_request")
+        assert "src/tavotto/engine/**" in paths
+        assert self._paths("push") == paths
+
+    def test_a_running_check_on_main_is_never_cancelled(self):
+        assert "cancel-in-progress: ${{ github.event_name == 'pull_request' }}" in self.TEXT

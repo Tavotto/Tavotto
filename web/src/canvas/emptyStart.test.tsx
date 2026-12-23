@@ -29,6 +29,7 @@ import { useProjectScanStore } from '@/store/projectScanStore'
 import { useProjectStore } from '@/store/projectStore'
 import { useSelectionStore } from '@/store/selectionStore'
 import { useUiStore } from '@/store/uiStore'
+import { setCurrentProjectId } from '@/lib/session'
 import { emptyProject } from '@/types/document'
 
 declare global {
@@ -80,9 +81,9 @@ const byText = (text: string) =>
   [...document.querySelectorAll('button')].filter((b) => b.textContent?.trim() === text)
 
 /** 画成按钮的那些（`Button` 的次按钮是灰底胶囊、主按钮黑底——静态就有底色；次级入口是裸文字链接，
- *  只有 hover 时才有底，所以按「不带前缀的底色类」判，`hover:bg-surface-hover` 不算） */
+ *  只有 hover 时才有底，所以按「不带前缀的底色类」判，`hover:bg-key-hover` 不算） */
 const chromedButtons = () =>
-  [...document.querySelectorAll('button')].filter((b) => /(^|\s)(bg-surface-hover|bg-ink)(\s|$)/.test(b.className))
+  [...document.querySelectorAll('button')].filter((b) => /(^|\s)(bg-key|bg-ink)(\s|$)/.test(b.className))
 
 beforeEach(async () => {
   document.body.innerHTML = ''
@@ -134,6 +135,39 @@ describe('空画布的起步提示', () => {
     await mount(<CanvasStage />)
     expect(document.body.textContent).toContain(sg('emptyHintNoAssets'))
     expect(document.body.textContent).not.toContain(sg('emptyHint'))
+  })
+
+  it('确认一张图都没有：同一颗按钮改为选文件，选中的图走导入链路；没确认之前还是「添加图」', async () => {
+    setCurrentProjectId('p1')
+    const posted: string[] = []
+    const realFetch = globalThis.fetch
+    globalThis.fetch = (async (url: unknown) => {
+      posted.push(String(url))
+      return new Response('{}', { status: 500 })
+    }) as typeof fetch
+    try {
+      await mount(<CanvasStage />)
+      expect(byText(sg('addFigure'))).toHaveLength(1)
+      expect(document.querySelector('[data-empty-file-input]')).toBeNull()
+
+      await act(async () => useAssetStore.setState({ panels: [], byId: {}, loaded: true }))
+      const label = t('prep.inputs.chooseFile', { ns: 'workspace' })
+      expect(byText(sg('addFigure'))).toHaveLength(0)
+      expect(chromedButtons().map((b) => b.textContent?.trim())).toEqual([label])
+
+      const input = document.querySelector<HTMLInputElement>('[data-empty-file-input]')!
+      const opened = vi.spyOn(input, 'click').mockImplementation(() => {})
+      await act(async () => byText(label)[0].click())
+      expect(opened).toHaveBeenCalledTimes(1)
+      Object.defineProperty(input, 'files', { value: [new File(['x'], 'fig.png', { type: 'image/png' })] })
+      await act(async () => {
+        input.dispatchEvent(new Event('change', { bubbles: true }))
+      })
+      expect(posted.some((u) => u.includes('/api/assets/import?name=fig.png'))).toBe(true)
+    } finally {
+      globalThis.fetch = realFetch
+      setCurrentProjectId(null)
+    }
   })
 
   it('素材清单还没回来时先按「有图」说，不许先吓唬用户', async () => {
@@ -284,6 +318,23 @@ describe('欢迎状态（体验报告 v3.1 第 1 条）', () => {
     expect(useDocumentStore.getState().past.length).toBe(before + 1)
     expect(useBatchPrepareStore.getState().run?.items.map((i) => i.script)).toEqual(['c.py'])
     useBatchPrepareStore.getState().clear()
+  })
+
+  it('选择框：全是待生成项时，标题下一句统一说明、行里不再逐行重复；已有图与待生成混排才在行内标出区别（n2）', async () => {
+    await mount(<EmptyPickCards items={[scr('a.py'), scr('b.py')]} paperW={700} paperH={900} />)
+    await act(async () => document.querySelector<HTMLButtonElement>('[data-welcome-choose]')!.click())
+    expect(document.body.textContent).toContain(wsw('welcomePendingNote'))
+    expect(document.querySelector('[data-welcome-pick-list]')!.textContent).not.toContain(wsw('pendingFigure'))
+    await act(async () => document.querySelector<HTMLButtonElement>('[aria-label="关闭"], [data-dialog-close]')?.click())
+  })
+
+  it('选择框：已有图与待生成混排：不放统一说明，待生成的行里标出「添加后自动生成」（n2）', async () => {
+    const list = [asset('a.pdf')]
+    useAssetStore.setState({ panels: list, byId: Object.fromEntries(list.map((p) => [p.id, p])), loaded: true })
+    await mount(<EmptyPickCards items={[...list.map((panel) => ({ kind: 'figure' as const, panel })), scr('c.py')]} paperW={700} paperH={900} />)
+    await act(async () => document.querySelector<HTMLButtonElement>('[data-welcome-choose]')!.click())
+    expect(document.body.textContent).not.toContain(wsw('welcomePendingNote'))
+    expect(document.querySelector('[data-welcome-pick-row="script:c.py"]')!.textContent).toContain(wsw('pendingFigure'))
   })
 
   it('「选择要添加的图…」：勾选后「添加所选图」，只加勾选的', async () => {

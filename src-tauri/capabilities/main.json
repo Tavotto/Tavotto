@@ -25,6 +25,7 @@
     "allow-desktop-update-check",
     "allow-desktop-update-install",
     "allow-desktop-update-download",
+    "allow-desktop-update-notes",
     "allow-take-previous-exit",
     "allow-take-pending-activate",
     "allow-current-engine-exit",

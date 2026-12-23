@@ -33,6 +33,8 @@ from pathlib import Path
 from . import envfilelock, fixsession, fixtools, prepsession
 from .fixtools.base import HOST_WITHHELD, offered
 
+#: 宿主修复会话不接的 R 源后缀（小写比较）
+R_SOURCE_SUFFIXES = frozenset({".r", ".rmd", ".rnw"})
 #: 预览（两步确认的第一步）最多留几份、留多久：宿主在等用户回话，久了作废重新预览
 MAX_PREVIEWS = 16
 PREVIEW_TTL = 1800.0
@@ -53,11 +55,11 @@ STATUS_CONFIRM = "needs_confirmation"
 STATUS_QUESTION = "needs_user_answer"
 
 #: 宿主里不给的三个工具各自「走得通的另一条路」：(回包说法, 交给用户的话)。
-#: convert_script 由 ADR 第 3 期补齐（交接单有消费者之后）；prepare_diagnostics 由第 11 期补齐；pick_file 宿主没有文件选择框，改由用户说出路径
+#: convert_script 的出路是第 3 期的 `tavotto_convert`；prepare_diagnostics 由第 11 期补齐；pick_file 宿主没有文件选择框，改由用户说出路径
 WITHHELD_ROUTES: dict[str, tuple[str, str]] = {
     "convert_script": (
-        "宿主里的修复会话不做「重建为可编辑图」，这一步没有执行；请用户在 Tavotto 里操作。",
-        "这一步要在 Tavotto 里完成：请在 Tavotto 里点「重建为可编辑图」。",
+        "宿主里的修复会话不做「重建为可编辑图」，这一步没有执行；改用 tavotto_convert 工具。",
+        "要把这个脚本转成可编辑的 Matplotlib 版本，我会改用 tavotto_convert：先生成新脚本并给你看对照，你同意后才新建，原脚本不动。要转吗？",
     ),
     "prepare_diagnostics": (
         "宿主里的修复会话不发送诊断包，这一步没有执行；请用户在 Tavotto 里操作。",
@@ -231,6 +233,9 @@ def start(
     script_path = _script_in_project(root, script)
     if script_path is None:
         raise fixsession.FixError("fix_script_outside_project", 400)
+    if script_path.suffix.lower() in R_SOURCE_SUFFIXES:
+        # R 源不能进 Python 修复会话（那套工具会把它当 Python 试跑、装 pip 包）
+        raise fixsession.FixError("fix_r_unsupported", 400)
     cur = fixsession.SESSIONS.active()
     if cur is not None and cur.host:
         # 上一次宿主修复没收尾（宿主放弃了它）：本进程只有一个宿主在驱动，新的取代旧的，别让旧的占着单槽

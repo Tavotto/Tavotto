@@ -49,11 +49,15 @@
 
 from __future__ import annotations
 
+import errno
 import hashlib
 import json
 import os
 import re
+import stat
+import sys
 from pathlib import Path
+from time import sleep
 
 REGISTRY_NAME = "tavotto_registry.json"
 #: 改名前（Magic Matplot 时代起一直沿用）的文件名。
@@ -121,9 +125,51 @@ def existing_registry_path(figures_dir: str | Path) -> Path | None:
     base = Path(figures_dir)
     for name in (REGISTRY_NAME, LEGACY_REGISTRY_NAME):
         p = base / name
-        if p.is_file():
+        try:
+            mode = p.stat().st_mode
+        except (FileNotFoundError, NotADirectoryError):
+            continue
+        # Python 3.14 的 is_file() 连权限错误也吞掉。只有确定缺失时才找旧名。
+        if stat.S_ISREG(mode):
             return p
     return None
+
+
+def read_document(figures_dir: str | Path) -> tuple[Path, dict] | None:
+    """保留手工字段的原始注册表。仅确认两份都不存在时允许起草新文件。"""
+    path = None
+    for attempt in range(5):
+        try:
+            if path is None:
+                path = existing_registry_path(figures_dir)
+                if path is None:
+                    return None
+            data = json.loads(path.read_text(encoding="utf-8"))
+            break
+        except FileNotFoundError as exc:
+            # 刚找到的文件消失了，交给用户重开，不能重新扫描后覆盖。
+            raise OSError(f"注册表在读取时消失: {path}") from exc
+        except OSError as exc:
+            code = getattr(exc, "winerror", None)
+            # Windows 的 CRT 打开文件也可能只返回 EACCES，不带 WinError。
+            busy = code in (32, 33) or (
+                sys.platform == "win32" and code is None and exc.errno == errno.EACCES
+            )
+            if not busy or attempt == 4:
+                raise
+            # 仅重试读取。已选中的文件不换名，不重放脚本或重复提交。
+            sleep(0.05)
+        except ValueError as exc:
+            raise RuntimeError(f"注册表不是合法 JSON: {path}: {exc}") from exc
+    _scripts_table(data, str(path))
+    return path, data
+
+
+def _scripts_table(data: dict, source: str) -> dict:
+    scripts = data.get("scripts") if isinstance(data, dict) else None
+    if not isinstance(scripts, dict):
+        raise RuntimeError(f"注册表缺少 scripts 表: {source}")
+    return scripts
 
 
 class Registry:
@@ -144,21 +190,16 @@ class Registry:
 
         新名不在时读旧名（见 `LEGACY_REGISTRY_NAME`）。
         """
-        path = existing_registry_path(figures_dir) or registry_path(figures_dir)
-        try:
-            data = json.loads(path.read_text(encoding="utf-8"))
-        except OSError as exc:
-            raise FileNotFoundError(f"注册表不存在: {path}") from exc
-        except ValueError as exc:
-            raise RuntimeError(f"注册表不是合法 JSON: {path}: {exc}") from exc
+        found = read_document(figures_dir)
+        if found is None:
+            raise FileNotFoundError(f"注册表不存在: {registry_path(figures_dir)}")
+        path, data = found
         self.load_data(data, source=str(path))
         return path
 
     def load_data(self, data: dict, source: str = "<memory>") -> None:
         """从 dict 装载（load 的内核；测试与草稿流程也直接用）。"""
-        scripts = data.get("scripts")
-        if not isinstance(scripts, dict):
-            raise RuntimeError(f"注册表缺少 scripts 表: {source}")
+        scripts = _scripts_table(data, source)
         cleaned: dict[str, dict] = {}
         index: dict[str, str] = {}
         per_script: dict[str, dict[str, str]] = {}

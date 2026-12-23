@@ -94,17 +94,17 @@ def test_role_expands_to_fill_line_and_stroke_and_literals_beat_it():
     )
 
 
-def test_glyph_style_lives_in_style_and_a_ref_there_is_resolved_in_place():
+def test_a_literal_next_to_a_ref_in_style_moves_to_the_top_level():
     it, refs = st.expand(
         {
-            "kind": "glyph",
+            "kind": "shape",
             "name": "g",
-            "glyph": "gpcr",
             "style": {"fill": {"ref": "roles.accent.fill"}, "strokePt": 2},
         },
         EFF,
     )
-    assert it["style"] == {"fill": "#DA7452", "strokePt": 2} and set(refs) == {"fill"}
+    assert "style" not in it and it["fill"] == "#DA7452" and it["strokePt"] == 2
+    assert set(refs) == {"fill"}
 
 
 def test_bad_roles_refs_and_double_writes_are_named():

@@ -1,20 +1,17 @@
-"""机理图的可编辑性核对（ADR 0208 §七之二 的五条，设计草案 §3；ADR 0220 §六）。纯判据，不判权益、不碰闭源。
+"""机理图的可编辑性核对（ADR 0208 §七之二 的五条，设计草案 §3；ADR 0220 §六）。纯判据。
 
 对一批**新落地**的对象跑（`mechanism` 在 `add` 里调用，`fail` 不落地，`unknown` 如实列出，口径见 `docs/rules/repo/predicate-subject.md`）：
 
-1. **一个看得见的东西 = 一个对象**（`one_object`）：每个 `path`（不带 `glyph.array`）的各子路径拍平后，相交 / 相接 / 嵌套（洞）算同一个东西，
+1. **一个看得见的东西 = 一个对象**（`one_object`）：每个 `path` 的各子路径拍平后，相交 / 相接 / 嵌套（洞）算同一个东西，
    互不相连的 = 几个东西并成了一条 → fail。
 2. **拆组后外观不变**：画布上的组没有任何自己的属性（只有成员带 `groupId`），除剪切组外无需判；字节级 / 像素级的对拍在测试里（`test_svg_export_groups`）。
-3. **形状好改**：`native_shape`（拟合得出矩形 / 椭圆 / 直线的路径应当用原生对象）、`glyph_meta`（`glyph` 字段形状、`hash` 与几何一致、`kind` / `version`
-   在 catalog 里）、`path_quality`（自由路径的锚点质量，接 6.A 的 `engine/pathquality`；该模块还不在本分支时如实列 unknown）、`thin_outline`（疑似轮廓化描边，warn）。
+3. **形状好改**：`native_shape`（拟合得出矩形 / 椭圆 / 直线的路径应当用原生对象）、`path_quality`（自由路径的锚点质量，接 6.A 的 `engine/pathquality`；该模块还不在本分支时如实列 unknown）、`thin_outline`（疑似轮廓化描边，warn）。
 4. **智能分组**（`group_tree`）：顶层只有一个组、深度 ≤ `max_group_depth`、框下的块不留单成员组（顶层的示意图框可以暂时只有框线）。语义上「分得合不合理」判不了，只核结构。
 5. **智能命名**（`naming`）：没有无名对象 / 无名组、同一批无重名、不是 `路径 3 / Group 2` 这类通用名。名字好不好听判不了。
 """
 
 from __future__ import annotations
 
-import hashlib
-import json
 import math
 import re
 
@@ -28,38 +25,6 @@ _GENERIC = re.compile(
     re.IGNORECASE,
 )
 KAPPA = 0.5522847498
-
-
-def recipe_hash(recipe: dict) -> str:
-    """配方**全文**的摘要（规范化 JSON：键排序、无空白）：读时比它，对不上 = 配方被改过（元数据与存下的配方不一致）。"""
-    return hashlib.sha256(
-        json.dumps(recipe, sort_keys=True, ensure_ascii=False, separators=(",", ":")).encode()
-    ).hexdigest()[:16]
-
-
-def glyph_hash(subpaths: list) -> str:
-    """生成几何（子路径节点的比例坐标，量化到 1e-4）的摘要：读时比它，对不上 = 用户改过形状（脱钩）。"""
-
-    def q(p: object) -> list | None:
-        return (
-            [round(float(v), 4) for v in p]
-            if isinstance(p, (list, tuple)) and len(p) == 2
-            else None
-        )
-
-    canon = [
-        {
-            "c": bool(sp.get("closed")),
-            "n": [
-                {k: q(n.get(k)) for k in ("p", "in", "out") if n.get(k) is not None}
-                for n in sp.get("nodes") or []
-            ],
-        }
-        for sp in subpaths
-    ]
-    return hashlib.sha256(
-        json.dumps(canon, sort_keys=True, separators=(",", ":")).encode()
-    ).hexdigest()[:16]
 
 
 # ------------------------------------------------------------------ 几何
@@ -297,11 +262,10 @@ def check(
     new: list[dict],
     everything: list[dict] | None = None,
     *,
-    catalog: dict | None = None,
     require_names: bool = True,
 ) -> dict:
     """对新落地的对象跑五条判据 → `{"failed": [...], "warned": [...], "unknown": [...]}`（每项 `{check, item, detail}`）。
-    `everything` = 落地后画布上的全部对象（数组成员要在整张画布里数）；`catalog` = `mechanism.catalog` 的回包（`kind → {versions}`），没有就不核 kind / version。"""
+    `everything` = 落地后画布上的全部对象（数组成员要在整张画布里数）。"""
     failed: list[dict] = []
     warned: list[dict] = []
     unknown: list[dict] = []
@@ -309,70 +273,6 @@ def check(
     free_paths = 0
     for o in new:
         if o.get("type") != "path":
-            continue
-        g = o.get("glyph")
-        if isinstance(g, dict):
-            ok = (
-                isinstance(g.get("kind"), str)
-                and isinstance(g.get("version"), int)
-                and not isinstance(g.get("version"), bool)
-                and isinstance(g.get("params"), dict)
-                and isinstance(g.get("hash"), str)
-            )
-            if not ok:
-                failed.append(
-                    {"check": "glyph_meta", "item": o["id"], "detail": {"reason": "malformed"}}
-                )
-            elif "recipe" in g and (
-                not isinstance(g["recipe"], dict)
-                or g.get("recipe_format") != 1
-                or g.get("recipe_hash") != recipe_hash(g["recipe"])
-            ):
-                # 现写配方的元数据：格式版本不对、或 `recipe_hash` 与存下的配方全文对不上
-                failed.append(
-                    {
-                        "check": "glyph_meta",
-                        "item": o["id"],
-                        "detail": {"reason": "recipe_hash_mismatch"},
-                    }
-                )
-            else:
-                if g["hash"] != glyph_hash(o.get("subpaths") or []):
-                    failed.append(
-                        {
-                            "check": "glyph_meta",
-                            "item": o["id"],
-                            "detail": {"reason": "hash_mismatch"},
-                        }
-                    )
-                spec = (catalog or {}).get(g["kind"])
-                if (
-                    catalog is not None
-                    and "recipe" not in g
-                    and not g.get("host_made")
-                    and (spec is None or g["version"] not in (spec.get("versions") or ()))
-                ):
-                    failed.append(
-                        {
-                            "check": "glyph_meta",
-                            "item": o["id"],
-                            "detail": {"reason": "unknown_kind_or_version"},
-                        }
-                    )
-            if not g.get("array"):
-                if components(o) > 1:
-                    failed.append(
-                        {
-                            "check": "one_object",
-                            "item": o["id"],
-                            "detail": {"components": components(o)},
-                        }
-                    )
-                native = _fits_native(o)
-                if native:  # 图元回了个其实是矩形 / 椭圆 / 直线的轮廓：该用原生对象
-                    failed.append(
-                        {"check": "native_shape", "item": o["id"], "detail": {"use": native}}
-                    )
             continue
         free_paths += 1
         n = components(o)

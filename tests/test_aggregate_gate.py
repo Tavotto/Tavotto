@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import json
 import sys
+from itertools import product
 from pathlib import Path
 
 import pytest
@@ -658,6 +659,69 @@ def _e2e(results, *, flag="true", event="pull_request", legs=None, **kw):
         e2e_legs=E2E_LEGS if legs is None else legs,
         **kw,
     )
+
+
+# 每一格四种真实结论，外加 needs 里整格缺失。按允许通过的完整组合列白名单，
+# 与被测 decide 的逐项排除写法独立。用实际判定器跑，不能只查 YAML 上的名字。
+_OUTCOMES = ("success", "failure", "skipped", "cancelled", None)
+
+
+def _states(names):
+    for values in product(_OUTCOMES, repeat=len(names)):
+        yield {k: v for k, v in zip(names, values, strict=True) if v is not None}
+
+
+def test_all_integration_conclusions():
+    ok = _all("success", E2E_REQ)
+    skipped = _all("skipped", E2E_REQ)
+    browsers = {**skipped, **_all("success", E2E_LEGS)}
+    docs = [
+        dict(zip(E2E_REQ, v, strict=True))
+        for v in product(("success", "skipped"), repeat=len(E2E_REQ))
+    ]
+    for jobs in _states(E2E_REQ):
+        expected = "success" if jobs == ok else "failure"
+        plain = AG.decide("integration", "pull_request", E2E_REQ, jobs, allow_deferred=True)
+        assert plain["status"] == ("deferred" if jobs == skipped else expected), jobs
+        special = _e2e({**jobs, CLS: "success"})
+        assert special["status"] == ("success" if jobs == browsers else expected), jobs
+        for event in ("pull_request", "merge_group"):
+            full = AG.decide(
+                "integration",
+                event,
+                E2E_REQ,
+                jobs,
+                require_heavy=True,
+                full_ci=event == "pull_request",
+            )
+            assert full["status"] == expected, (event, jobs)
+        doc = AG.decide(
+            "integration",
+            "merge_group",
+            E2E_REQ,
+            {**jobs, CLS: "success"},
+            require_heavy=True,
+            classifier=CLS,
+            outputs=_outputs(),
+            docs_only_skippable=E2E_REQ,
+        )
+        assert doc["status"] == ("success" if jobs in docs else "failure"), jobs
+
+
+def test_invariants_exemption_needs_positive_docs_evidence():
+    # 固定其它任务成功，组合遍历协议检查、分类任务、分类输出，以及一个不能免的任务。
+    for partial in _states(["invariants", CLS, "python-lint"]):
+        jobs = {
+            **_all("success", [j for j in DOCS_REQ if j not in ("invariants", CLS, "python-lint")]),
+            **partial,
+        }
+        for label in ("true", "false", "", "True", None):
+            evidence = {} if label is None else _outputs(label)
+            accepted = [_all("success", DOCS_REQ)]
+            if label == "true":
+                accepted.append(dict(accepted[0], invariants="skipped"))
+            status = _docs(jobs, outputs=evidence)["status"]
+            assert status == ("success" if jobs in accepted else "failure"), (label, jobs)
 
 
 class TestE2eLegsOnPullRequest:

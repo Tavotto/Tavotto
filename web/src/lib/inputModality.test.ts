@@ -51,4 +51,36 @@ describe('输入方式（D4：程序化 focus 不画键盘焦点环）', () => {
     press('pointerdown')
     expect(inputModality()).toBeNull()
   })
+
+  it('指针只抑制当前焦点，Tab、挪焦点和卸载都清理标记', () => {
+    const first = document.createElement('button')
+    const second = document.createElement('input')
+    document.body.append(first, second)
+    const marked = () => Array.from(document.querySelectorAll('[data-pointer-focus]'))
+    try {
+      first.focus()
+      off = installInputModality()
+      expect(marked()).toEqual([])
+      press('pointerdown')
+      expect(marked()).toEqual([first])
+      second.focus()
+      expect(marked()).toEqual([second])
+      key('Tab')
+      expect(marked()).toEqual([])
+      press('mousedown')
+      expect(marked()).toEqual([second])
+      second.blur()
+      expect(marked()).toEqual([])
+      first.focus()
+      expect(marked()).toEqual([first])
+      off()
+      off = null
+      expect(marked()).toEqual([])
+      second.focus()
+      expect(marked()).toEqual([])
+    } finally {
+      first.remove()
+      second.remove()
+    }
+  })
 })

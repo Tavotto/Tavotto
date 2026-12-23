@@ -12,6 +12,7 @@
 //! 二进制 crate 的模块外面看不见，只能靠 spawn 自己，那样连一条断言都难写清楚。
 
 pub mod patchspec;
+mod preload;
 pub mod protocol;
 pub mod pyfloat;
 pub mod session;

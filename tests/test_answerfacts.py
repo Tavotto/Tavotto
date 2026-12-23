@@ -59,11 +59,11 @@ def test_bar_series_with_per_bar_colors_counts_each_color():
         "elements": [
             {
                 **_el("bars", "bar_series", facecolor="#111111", label="组"),
-                "palette_groups": [["b1", "b2"], ["b3"]],
+                "palette_groups": [0, 0, 1],
             },
-            _el("b1", "bar", facecolor="#ff0000"),
-            _el("b2", "bar", facecolor="#ff0000"),
-            _el("b3", "bar", facecolor="#00ff00"),
+            _el("bars.bar_0", "bar", facecolor="#ff0000"),
+            _el("bars.bar_1", "bar", facecolor="#ff0000"),
+            _el("bars.bar_2", "bar", facecolor="#00ff00"),
         ]
     }
     assert [s["color"] for s in af.series_colors(m)] == ["#ff0000", "#00ff00"]
@@ -297,6 +297,10 @@ def test_vision_facts_only_when_the_question_is_about_color_print_or_a_check():
         "帮我看看这张图有什么问题",
         "这张图能直接投 Nature 吗？",
         "Is this colorblind safe?",
+        "红绿两条线分得清吗？",
+        "转成黑白还能区分吗？",
+        "Is this safe for deuteranopia?",
+        "Can readers tell the lines apart in grayscale?",
     ):
         assert af.build(RED_GREEN, None, q).vision is not None, q
     for q in ("线宽多少比较合适？", "图例放在哪里比较好？", "刻度字号调到多大合适？", None):
@@ -353,3 +357,23 @@ def test_previews_rule_only_with_its_switch(monkeypatch):
     assert ab.PREVIEWS_RULE not in ab.prompt_rules()
     monkeypatch.setattr(ab.config, "load", lambda: {"ai": {"answer_blocks": {"previews": True}}})
     assert ab.PREVIEWS_RULE in ab.prompt_rules()
+
+
+def test_min_font_measures_drawn_text_not_legend_container():
+    m = {
+        "elements": [
+            _el("lg", "legend", fontsize=5, title_fontsize=5),  # 容器上的设置器不量
+            _el("lg.texts_0", "legend_text", fontsize=10),
+            _el("lg2", "legend", visible=False),
+            _el("lg2.texts_0", "legend_text", fontsize=4),  # 整体藏起来的图例里的条目不量
+            _el("t", "text", fontsize=9),
+        ]
+    }
+    assert af.min_font_pt(m) == 9.0
+
+
+def test_journal_table_does_not_invent_base_profile_fallbacks():
+    t = af.journal_table(["acta-materialia", "nature"])
+    rows = {r["id"]: r for r in t["rows"]}
+    assert "min_dpi" in rows and rows["min_dpi"]["values"] == [None, 300.0]
+    assert rows["min_dpi"]["differs"]

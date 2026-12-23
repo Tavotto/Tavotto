@@ -53,6 +53,7 @@ from . import (
 )
 from .agent_runner import loop as agent_loop
 from .agent_runner.tools import TOOL_NAMES as _RUNNER_TOOLS
+from .agenttools import catalog as agenttools_catalog, ondemand as agenttools_ondemand
 from .ai_agents import spawn_env as _spawn_env  # noqa: F401 — run() 与旧调用方仍认这个名字
 from .runtime import (  # noqa: F401 — 重导出，历史调用方仍认这个名字
     CREATE_NEW_CONSOLE,
@@ -133,6 +134,16 @@ def _finish_session(
     """**终态字段的唯一写入点**：`SESSION_TERMINAL_FIELDS` 里的那一组同时落到内存会话和历史库，再置 `final`。
     `get()` 优先返回内存会话、重启后的合并路径整体以历史库为准——两边分叉（比如异常分支只把 error 写进历史库）会让对账拿到
     `final: true` 但没有 error 的快照，恢复后的失败提示就是空白的。清单只有一份：这里按它写、`get()` 按它读。"""
+    od_context = sess.pop("od_context", None)
+    if od_context is not None:
+        try:
+            od_context.close()
+        except Exception:  # noqa: BLE001 —— 收临时 worker 失败不许拖住终态
+            LOG.exception("收掉按需取工具的上下文失败（session %s）", sess.get("id"))
+    # 只改了排版、脚本没动的任务不能说成「没有改动」：事实记在任务结局上（实时）与历史行上（重开 / 任务历史）
+    layout_written = od_context is not None and od_context.layout_writes > 0
+    if layout_written and isinstance(sess.get("task"), dict):
+        sess["task"] = {**sess["task"], "layout_written": True}
     if error is not None:
         sess["error"] = error
     for k in SESSION_TERMINAL_FIELDS:
@@ -147,6 +158,7 @@ def _finish_session(
             transcript=sess["transcript"] or [],
             refresh=sess["refresh"],
             task_result=task_result,
+            layout_written=layout_written,
         )
     )
     if (
@@ -169,6 +181,15 @@ exectrace.register_vocabulary(
     "agent", [a.id for a in ai_agents.AGENT_REGISTRY] + [ai_agents.BUILTIN_ID]
 )
 exectrace.register_vocabulary("tool", _RUNNER_TOOLS)
+# 按需取的工具名与组名也是静态注册表（目录里登记的）：追踪里只出现这些，不出现模型或用户给的字符串
+exectrace.register_vocabulary(
+    "tool", [s.wire_name for s in agenttools_catalog.CATALOG if s.on_demand]
+)
+exectrace.register_vocabulary("tool_group", sorted(agenttools_catalog.GROUPS))
+# 按需取的工具不在执行器的默认清单里，名字从目录取（`tool_requested` 事件的 `tool` 属性）
+exectrace.register_vocabulary(
+    "tool", sorted(s.name for s in agenttools_catalog.CATALOG if s.on_demand)
+)
 exectrace.register_vocabulary("refresh", ("pending", "ok", "failed", "skipped", "not_wired"))
 exectrace.register_vocabulary("cli_event", ai_agents.CLI_EVENT_TYPES)
 exectrace.register_vocabulary("cli_item", ai_agents.CLI_ITEM_TYPES)
@@ -252,6 +273,15 @@ def _note_spend(sess: dict, line: str, endpoint: dict | None) -> None:
             spend["unknown"] = True
     except Exception:  # noqa: BLE001 —— 观察失败不影响会话
         pass
+
+
+def _parse_tool_request(line: str) -> dict | None:
+    """runner stdout 的一行是不是 `tool_request`（严格 JSON 解析：模型文字里恰好含这几个字不算）。"""
+    try:
+        msg = json.loads(line)
+    except ValueError:
+        return None
+    return msg if isinstance(msg, dict) and msg.get("type") == "tool_request" else None
 
 
 def _trace_runner_event(trace, parent, line: str, model, endpoint) -> None:
@@ -1058,7 +1088,9 @@ def _terminate(sess: dict) -> None:
     """杀掉会话的整个进程组（POSIX `killpg`；Windows `taskkill /T`，要趁组长还活着）。只是发出终止——
     「已经退出」由 `_await_exit` 观察到才算（`script_busy` 看的是它）。"""
     proc = sess.get("proc")
-    if proc is None:
+    if proc is None or getattr(proc, "returncode", None) is not None:
+        # A cancellation may arrive between two attempts. A reaped child's
+        # numeric PID can already belong to an unrelated process.
         return
     pid = getattr(proc, "pid", None)
     try:
@@ -2247,10 +2279,27 @@ def _run(
         if spend_cap is not None:
             cmd_kw["max_spend_micro"] = spend_cap
 
+        od_task = "convert_to_editable" if builtin_convert else "figure_edit"
+        #: 按需取工具（ADR 0248 §三）：每个 runner 进程一份状态（修正轮重起 runner = 重新开始，runner 那边也是新的）
+        od_context = agenttools_ondemand.Context(
+            project=str(figures_dir),
+            open_layout_host=(task_hooks or {}).get("layout_host"),
+            writable=not plan_only,
+            vision=not ai_attachments.known_text_only(model or (endpoint or {}).get("model")),
+        )
+        od_state: dict = {"session": agenttools_ondemand.Session(od_task, context=od_context)}
+
         def stdin_for(text: str) -> str | None:
             if not builtin:
                 return None
-            return json.dumps({"prompt": text}) + "\n" if builtin_ipc else text
+            if not builtin_ipc:
+                return text
+            od_state["session"] = agenttools_ondemand.Session(od_task, context=od_context)
+            first: dict = {"prompt": text}
+            groups = agenttools_ondemand.blurbs_for(od_task, od_context)
+            if groups:  # 没有可取的组就不带这个字段：runner 不装 more_tools，默认工具说明不变
+                first["more_tools"] = groups
+            return json.dumps(first) + "\n"
 
         stdin_text = stdin_for(prompt)
         # 转换会话：目标文件由 Tavotto 经 MCP 工具代写（Codex，所有平台；`convertwrite.py`）。令牌只进子进程环境
@@ -2356,6 +2405,7 @@ def _run(
                 from . import ai_tasks
 
                 task_run = ai_tasks.begin_registered(sid, envelope)
+                od_context.cancelled = task_run.cancel_event.is_set
                 if builtin_ipc:
                     # 内置执行器的 `check` 在 spawn 之后、消费它的输出期间就会跑校验（早于编排器的 `_render` 挂取消标记）：
                     # 会话的取消标记要在 spawn 前就挂到候选上，取消才会中止校验的 worker 与依赖安装
@@ -2389,6 +2439,8 @@ def _run(
             "snapshot": str(snap),
             "project": str(Path(figures_dir).resolve()),
             "proc": proc,
+            #: 按需取工具的上下文（量子图的临时 worker / 目录在它里面；`_finish_session` 收掉）
+            "od_context": od_context,
             #: 观察到进程（连同进程组）确实退出之后才置位；之前 `script_busy` 一律算忙
             "exited": threading.Event(),
             "started": time.time(),
@@ -2470,6 +2522,29 @@ def _run(
         except (OSError, ValueError, AttributeError):
             pass  # 子进程已经退出
 
+    def _answer_tool_request(msg: dict, run_span) -> None:
+        """内置执行器的 `tool_request`（ADR 0248 §四）：按目录与档位判断能不能给，写回一行 `tool_reply`。
+        对外 / 写用户环境档的动作要确认卡；确认卡随第 13 期的助手面板接上，今天 `confirm=None` = 一律不执行。"""
+        reply, facts = agenttools_ondemand.handle(od_state["session"], msg, confirm=None)
+        trace_attrs = {
+            k: v for k, v in (("tool", facts["tool"]), ("tool_group", facts["group"])) if v
+        }
+        try:
+            trace.event("tool_requested", span_id=run_span, attributes=trace_attrs)
+            trace.event(
+                "tool_returned",
+                span_id=run_span,
+                attributes={**trace_attrs, "exit_ok": bool(reply.get("ok"))},
+            )
+        except Exception:  # noqa: BLE001 —— 观察失败不影响会话
+            pass
+        try:
+            pipe = sess["proc"].stdin
+            pipe.write(json.dumps(reply, ensure_ascii=True) + "\n")
+            pipe.flush()
+        except (OSError, ValueError, AttributeError):
+            pass  # 子进程已经退出
+
     # 改图助手的任务清单（只给改图：转换有自己的三步、修改方案卡的脚本修改有自己的阶段）
     edit_stage: _EditStage | None = None
     if (
@@ -2487,7 +2562,34 @@ def _run(
 
     agent_runs = [0]
 
+    def _reap_attempt(*, abort: bool) -> None:
+        if sess["exited"].is_set():
+            return
+        current = sess["proc"]
+        if abort:
+            _terminate(sess)
+        _await_exit(sess)
+        # The session stays available for undo. Do not keep the prompt/check
+        # pipe and stdout alive with it. Other users of _await_exit still have
+        # separate reader threads at that point and own their own streams.
+        for stream in (getattr(current, "stdin", None), getattr(current, "stdout", None)):
+            if stream is not None:
+                try:
+                    stream.close()
+                except (OSError, ValueError, AttributeError):
+                    pass  # broken pipe after cancellation or a non-file test double
+
     def _consume():
+        if sess["exited"].is_set():
+            return  # cancelled before _respawn started another attempt
+        try:
+            _consume_attempt()
+        finally:
+            # Task Core may catch a delivery/decoding error and discard the
+            # candidate without propagating it to _pump. Reap before it can.
+            _reap_attempt(abort=True)
+
+    def _consume_attempt():
         # `endpoint_backed`：这次是不是真的走第三方接口（判据问注入方自己，与 `_agent_caps` 同一条）——适配器据此决定
         # 某些失败码算不算数（Codex 的 404：官方登录下是「CLI 太旧不认识型号」，第三方接口下多半是地址错）
         st: dict = {
@@ -2539,6 +2641,11 @@ def _run(
                 if builtin_ipc and '"check_request"' in line:
                     _answer_check()
                     continue
+                if builtin_ipc and '"tool_request"' in line:
+                    request = _parse_tool_request(line)
+                    if request is not None:
+                        _answer_tool_request(request, run_span)
+                        continue
                 if agent == ai_agents.BUILTIN_ID:
                     _trace_runner_event(trace, run_span, line, model, endpoint)
                     _note_spend(sess, line, endpoint)
@@ -2550,7 +2657,7 @@ def _run(
                     if kind != "delta":  # delta only streams; transcript keeps final text
                         sess["transcript"].append({"kind": kind, "text": text})
                     emit("ai.delta", {"session": sid, "kind": kind, "text": text})
-            _await_exit(sess)
+            _reap_attempt(abort=False)
             if edit_stage is not None:
                 edit_stage.exited()
             if (
@@ -2617,7 +2724,7 @@ def _run(
         取消与换进程的竞争：`cancel` 先在任务上置取消、再 `_terminate(sess["proc"])`。新进程登记进会话之后再复查一次取消，
         两边总有一边看到对方：要么 `cancel` 杀的就是新进程，要么这里看到取消标记自己杀掉。"""
         if task_run.cancelled():
-            return  # 已取消：不起新进程；随后的 wait 读空输出、编排器按取消收尾
+            return  # 已取消，wait 跳过已收尾的上一轮，由编排器按取消收尾
         # 界面的「正在自动修正」：会话详情（刷新后接回）读 `task.phase`，在线的标签页收 `ai.task`
         sess["task"] = {**sess["task"], "phase": "correcting"}
         if edit_stage is not None:
@@ -2626,6 +2733,8 @@ def _run(
             "ai.task",
             {"session": sid, "task_type": sess["task"]["task_type"], "phase": "correcting"},
         )
+        if task_run.cancelled():
+            return  # the progress callback may itself switch projects or cancel
         again = prompt + "\n\n" + note
         correction_kw = dict(cmd_kw)
         if correction_kw.get("max_spend_micro") is not None:
@@ -2648,6 +2757,13 @@ def _run(
         LOG.info(
             "AI 任务修正命令: %s", " ".join("<prompt>" if part == again else part for part in cmd2)
         )
+        env2 = {
+            **_spawn_env(cmd2[0], extra2),
+            **({convertwrite.CONVERT_TOKEN_ENV: convert_token} if convert_token else {}),
+        }
+        stdin2 = stdin_for(again)
+        if task_run.cancelled():
+            return  # discovery and environment preparation can outlast a cancellation
         log_state["log"] = open(SNAP_DIR / f"{sid}.stderr.log", "ab", buffering=0)
         log_state["start"] = log_state["log"].tell()
         sess["exited"].clear()
@@ -2655,12 +2771,9 @@ def _run(
             sess["proc"] = _popen(
                 cmd2,
                 agent_cwd,
-                {
-                    **_spawn_env(cmd2[0], extra2),
-                    **({convertwrite.CONVERT_TOKEN_ENV: convert_token} if convert_token else {}),
-                },
+                env2,
                 log_state["log"],
-                stdin_for(again),
+                stdin2,
                 builtin_ipc,
             )
         except BaseException:
@@ -2764,8 +2877,7 @@ def _run(
                 },
             )
         except Exception as exc:  # noqa: BLE001
-            _terminate(sess)
-            _await_exit(sess)
+            _reap_attempt(abort=True)
             sess["status"] = "failed"
             sess["changed"] = False
             sess["diff"] = ""
@@ -2782,6 +2894,11 @@ def _run(
                     "script": script,
                     "refresh": sess["refresh"],
                     "rev": sess.get("rev"),
+                    **(
+                        {"task": dict(sess["task"])}
+                        if (sess.get("task") or {}).get("layout_written")
+                        else {}
+                    ),
                 },
             )
         finally:
@@ -3234,13 +3351,15 @@ def _restored_task(hist: dict | None) -> dict:
     """后端重启后的会话详情没有内存里的 `task`，但改名（`task.renamed`）是撤销这次修改时要反向改回身份的依据：从历史库存着的验证段
     重建。只在确有改名时给一个最小的 `task`（类型 + 结局 + `renamed`），其余情形与重启前后端一样不带 `task`。"""
     renamed = _renamed_of((hist or {}).get("verification"))
-    if not renamed:
+    layout_written = bool((hist or {}).get("layout_written"))
+    if not renamed and not layout_written:
         return {}
     return {
         "task": {
             "task_type": hist.get("task_type"),
             "outcome": hist.get("outcome"),
-            "renamed": renamed,
+            **({"renamed": renamed} if renamed else {}),
+            **({"layout_written": True} if layout_written else {}),
         }
     }
 
@@ -3532,6 +3651,7 @@ SESSION_INTERNAL_KEYS: frozenset[str] = frozenset(
         "taf",
         "trace",
         "spend",
+        "od_context",
         "cli_runs",
         "cli_live",
     }

@@ -48,7 +48,6 @@ from . import (
     interference,
     layoutarrange,
     license as engine_license,
-    mechanism,
     normalize,
     patchspec,
     projectroot,
@@ -3904,14 +3903,6 @@ def _validate_vector_ops(
     return vectorplan.validate_ops(obj, canvas, instruction, measure, locale, reference)
 
 
-def _mechanism_catalog() -> str | None:
-    """图元清单的文字版（只在已授权时有；任何失败都当没有——改图助手不因为高级版组件有问题而画不了免费的东西）。"""
-    try:
-        return mechanism.catalog_prompt()
-    except Exception:  # noqa: BLE001
-        return None
-
-
 def ask_vector_edits(
     instruction: str,
     canvas: dict,
@@ -3942,7 +3933,6 @@ def ask_vector_edits(
         max_chars=MODEL_MAX_INPUT_CHARS,
         locale=locale,
         measured=measured,
-        catalog=_mechanism_catalog(),
     )
     if reference and not review:
         user = f"{user}\n{vectorplan.reference_block()}"
@@ -4047,6 +4037,8 @@ class Task:
     sid: str | None = None
     #: 随方案一起落盘的缩略图（`option-1` … → PNG 字节）；结构块方案有缩略图时才有
     extra_images: dict = field(default_factory=dict)
+    #: 落定时回调一次（`finish`，锁外）：批注重改的匿名统计（`prousage`）。被替代时交给接手的那一代，放弃的不调
+    on_finish: Callable[["Task"], None] | None = field(default=None, repr=False)
 
 
 _TASKS: dict[str, Task] = {}
@@ -4091,6 +4083,7 @@ def begin(
                 pass  # 复制不成：新一代当没附（与来源没目录同一结果），不挡追加消息
             running.superseded = True
             task = Task(new_id, project, figure, rid, kind=kind)
+            task.on_finish, running.on_finish = running.on_finish, None
         else:
             task = Task(new_plan_id(), project, figure, rid, kind=kind)
             if supersede is not None and supersede.project == project:
@@ -4116,7 +4109,12 @@ def finish(task: Task, *, code: str = "", detail: str = "", params: dict | None 
             attach_remove(task.project, task.id)  # 新一代已经复制走了自己的一份
         if _BY_FIGURE.get((task.project, task.figure)) == task.id:
             _BY_FIGURE.pop((task.project, task.figure), None)
+        done, task.on_finish = task.on_finish, None
+        if task.cancelled:
+            done = None
         task.done.set()
+    if done is not None:
+        done(task)
 
 
 def stop(project: str, plan_id: str) -> Task | None:

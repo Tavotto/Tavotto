@@ -168,6 +168,16 @@ def test_start_refuses_scripts_that_are_not_inside_the_project(project, script):
     assert not fixhost._SCOPES
 
 
+@pytest.mark.parametrize("name", ["plot.R", "plot.r", "notes.Rmd", "page.Rnw"])
+def test_start_refuses_r_sources_instead_of_opening_a_python_repair_session(project, name):
+    (project / name).write_text("x <- 1\n", encoding="utf-8")
+    res = _call("tavotto_fix", {"mode": "start", "project_path": str(project), "script": name})
+    assert _code(res) == "fix_r_unsupported"
+    step = _body(res)["next"]
+    assert step["action"] == "ask_user" and "用 R 运行" in step["question"]
+    assert not fixhost._SCOPES and fixsession.SESSIONS.active() is None
+
+
 def test_bad_mode_and_missing_ids_are_refused(project):
     assert _code(_call("tavotto_fix", {"mode": "nope"})) == "bad_arguments"
     assert _code(_call("tavotto_fix", {"mode": "tool", "tool": "read_file"})) == "bad_arguments"
@@ -323,7 +333,7 @@ def test_withheld_tools_are_not_callable_in_the_host(project, name):
 def test_withheld_tools_point_at_a_route_that_works(project):
     fix_id = _start(project)["fix_id"]
     want = {
-        "convert_script": "重建为可编辑图",
+        "convert_script": "tavotto_convert",
         "prepare_diagnostics": "联系作者",
         "pick_file": "路径",
     }

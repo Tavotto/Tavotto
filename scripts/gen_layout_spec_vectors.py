@@ -65,7 +65,7 @@ def python_spec(doc: dict) -> dict:
             o["fileId"],
             o.get("name") or o["fileId"],
             "static",
-            kind=o["fileKind"] if o["fileKind"] == "raster" else "pdf",
+            kind=lx.static_kind(o),
         )
         for o in doc["objects"]
         if o.get("type") == "panel"

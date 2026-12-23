@@ -17,6 +17,7 @@ import {
   fingerprintOf,
   filterIssues,
   knownRuleCodes,
+  ruleDomain,
   mergeExportIssues,
   ruleEntry,
   summarizeIssues,
@@ -94,6 +95,15 @@ describe('规则目录与求值器不许分叉', () => {
     const known = new Set(knownRuleCodes())
     const missing = [...emitted].filter((id) => !known.has(id)).sort()
     expect(missing, `这些 code 求值器会发但目录里没有：${missing.join(', ')}`).toEqual([])
+  })
+
+  it('目录里每条规则都带「科学表达 / 图片规范」性质，且科学表达恰为约定的 16 条', () => {
+    const codes = knownRuleCodes()
+    const missing = codes.filter((c) => ruleDomain(c) !== 'science' && ruleDomain(c) !== 'spec')
+    expect(missing, `这些规则缺 domain：${missing.join(', ')}`).toEqual([])
+    expect(codes.filter((c) => ruleDomain(c) === 'science')).toHaveLength(16)
+    expect(codes).toHaveLength(56)
+    expect(ruleDomain('zzz-brand-new-rule')).toBeNull()
   })
 
   it('目录里没登记的 code 按 document / 不可修复 / 「其他」类处理，绝不猜', () => {
@@ -901,7 +911,7 @@ describe('干涉检测接进常规检查（V-011）', () => {
 
   it('三条都登记在「版面」类、不给自动修复', () => {
     for (const code of ['text-overlap', 'text-over-axes', 'legend-over-data']) {
-      expect(ruleEntry(code)).toEqual({ category: 'layout', context: 'document', fix: 'none' })
+      expect(ruleEntry(code)).toEqual({ category: 'layout', domain: 'spec', context: 'document', fix: 'none' })
     }
   })
 

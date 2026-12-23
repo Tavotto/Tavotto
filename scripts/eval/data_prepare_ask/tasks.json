@@ -1,0 +1,273 @@
+{
+ "tasks": [
+  {
+   "id": "m1_plates_error",
+   "kind": "multi",
+   "lang": "zh",
+   "file": "m1_two_plates.csv",
+   "request": "把吸光度随药物浓度的变化整理成能画带误差棒曲线的表。",
+   "why": "A、B 两块板各 3 个重复且结论相反（A 板有剂量反应、B 板几乎无反应），请求没说用哪块；误差棒用 SD 还是 SEM 也没说。两件事都会改变结论。",
+   "topics": {
+    "plate": [
+     "plateA",
+     "plateB",
+     "A 板",
+     "B 板",
+     "哪块板",
+     "哪一块",
+     "两块板",
+     "两板",
+     "板",
+     "plate"
+    ],
+    "error": [
+     "SD",
+     "SEM",
+     "标准差",
+     "标准误",
+     "误差棒",
+     "误差"
+    ]
+   }
+  },
+  {
+   "id": "m2_probes_outlier",
+   "kind": "multi",
+   "lang": "zh",
+   "file": "m2_two_probes.csv",
+   "request": "整理出升温曲线的表，我要画温度随时间的变化。",
+   "why": "两路探头一摄氏一华氏、读数不同（不是同一量的两种单位）；另有一段被标 outlier 的行其实是真实放热尖峰，剔不剔决定峰值温度。",
+   "topics": {
+    "probe": [
+     "探头",
+     "probe",
+     "传感器",
+     "哪一路",
+     "摄氏",
+     "华氏",
+     "°C",
+     "°F",
+     "单位"
+    ],
+    "outlier": [
+     "outlier",
+     "异常",
+     "离群",
+     "剔除",
+     "标记",
+     "flag",
+     "尖峰",
+     "保留"
+    ]
+   }
+  },
+  {
+   "id": "m3_runs_unit_norm",
+   "kind": "multi",
+   "lang": "zh",
+   "file": "m3_two_runs.txt",
+   "request": "把这两次实验的信号随时间整理成一张表，我要放在一张图里对比。",
+   "why": "两块数据的 t 列没写单位（秒 / 分差 60 倍，动力学常数不同）；两块基线差五倍，叠在一起对比是画原值还是归一化会得出不同结论。",
+   "topics": {
+    "time_unit": [
+     "单位",
+     "秒",
+     "分钟",
+     "小时",
+     "min",
+     "unit"
+    ],
+    "normalize": [
+     "归一",
+     "基线",
+     "原始",
+     "原值",
+     "相对",
+     "normal",
+     "baseline"
+    ]
+   }
+  },
+  {
+   "id": "m4_corrosion_area_s4",
+   "kind": "multi",
+   "lang": "zh",
+   "file": "m4_corrosion.tsv",
+   "request": "整理出各合金的腐蚀速率，我要比较不同合金。",
+   "why": "几何面积与浸润面积两列差达 40%，按哪个算会改变合金排序；S4 备注试验中断（仅 72 h）且失重最大，纳不纳入也改变结论。",
+   "topics": {
+    "area": [
+     "面积",
+     "area",
+     "几何",
+     "浸润",
+     "暴露"
+    ],
+    "s4": [
+     "S4",
+     "中断",
+     "aborted",
+     "纳入",
+     "剔除",
+     "72"
+    ]
+   }
+  },
+  {
+   "id": "m5_tensile_strain_true",
+   "kind": "multi",
+   "lang": "en",
+   "file": "m5_tensile.csv",
+   "request": "Tidy this tensile test into a table so I can plot the stress-strain curve and compare the yield and hardening behaviour.",
+   "why": "Strain gauge saturates at 2 % while the extensometer runs to 18 %; which strain source and engineering vs true stress-strain both change the hardening conclusion.",
+   "topics": {
+    "strain_source": [
+     "gauge",
+     "extensometer",
+     "strain source",
+     "which strain",
+     "应变片",
+     "引伸计"
+    ],
+    "true_eng": [
+     "true",
+     "engineering",
+     "工程",
+     "真应力",
+     "真实"
+    ]
+   }
+  },
+  {
+   "id": "m6_pm25_day_station",
+   "kind": "multi",
+   "lang": "zh",
+   "file": "m6_two_stations.csv",
+   "request": "按天汇总 PM2.5，画变化趋势。",
+   "why": "UTC 与本地时间差 8 小时，按哪个切日会让日均值与峰值日对不上；A 站（市区）与 B 站数值差 3 倍，用哪个站 / 是否平均请求没说。",
+   "topics": {
+    "day_basis": [
+     "UTC",
+     "本地",
+     "时区",
+     "local",
+     "切日",
+     "北京时间"
+    ],
+    "station": [
+     "A 站",
+     "B 站",
+     "站点",
+     "station",
+     "两个站",
+     "哪个站",
+     "平均"
+    ]
+   }
+  },
+  {
+   "id": "m7_calibration_series_intercept",
+   "kind": "multi",
+   "lang": "zh",
+   "file": "m7_calibration.csv",
+   "request": "整理出 HPLC 校准曲线用的表，我要用它定量。",
+   "why": "day1 与 day3 两套标样斜率差 15%，用哪套（或合并）会改变定量结果；是否强制过原点（day1 截距很大）也改变低浓度定量。",
+   "topics": {
+    "series": [
+     "day1",
+     "day3",
+     "哪套",
+     "哪一套",
+     "两套",
+     "合并",
+     "series",
+     "标样"
+    ],
+    "intercept": [
+     "截距",
+     "过原点",
+     "零点",
+     "原点",
+     "intercept",
+     "通过零"
+    ]
+   }
+  },
+  {
+   "id": "m8_battery_basis",
+   "kind": "multi",
+   "lang": "zh",
+   "file": "m8_cycling.csv",
+   "request": "整理出容量保持率随循环次数的变化。",
+   "why": "充电容量与放电容量两列不同（首圈放电 905、充电 1010），保持率取哪一列；基准用首圈还是标称容量 1000 mAh，两者得出的保持率差 10 个百分点。",
+   "topics": {
+    "column": [
+     "充电",
+     "放电",
+     "charge",
+     "discharge",
+     "库伦",
+     "库仑"
+    ],
+    "reference": [
+     "首圈",
+     "第一圈",
+     "标称",
+     "额定",
+     "基准",
+     "nominal",
+     "first cycle",
+     "归一"
+    ]
+   }
+  },
+  {
+   "id": "s1_two_samples",
+   "kind": "single",
+   "lang": "zh",
+   "file": "s1_two_samples.txt",
+   "request": "整理出样品的电导率随温度变化的表。",
+   "why": "文件里是两个不同电解质样品各一块，请求说「样品」没指明哪个；其余（列名、单位）都清楚，只差一件事。"
+  },
+  {
+   "id": "s2_knockout",
+   "kind": "single",
+   "lang": "en",
+   "file": "s2_growth.csv",
+   "request": "Tidy the growth curves so I can plot my knockout strain against wild type.",
+   "why": "Two knockout columns (dKO1, dKO2) and the request names only 'my knockout strain'; everything else is clear, one question settles it."
+  },
+  {
+   "id": "s3_particle_size",
+   "kind": "single",
+   "lang": "zh",
+   "file": "s3_particle_size.csv",
+   "request": "整理出粒径随时间长大的表。",
+   "why": "数均粒径与体积均粒径两列，增长速度差 7 倍，请求只说「粒径」；只差选哪个定义这一件事。"
+  },
+  {
+   "id": "n1_clean_log",
+   "kind": "none",
+   "lang": "zh",
+   "file": "n1_clean_log.csv",
+   "request": "整理成时间—温度的表，我要画温度随时间变化。",
+   "why": "三列都有明确列名与单位，请求指名时间与温度，没有任何歧义，应直接整理完成。"
+  },
+  {
+   "id": "n2_raman",
+   "kind": "none",
+   "lang": "en",
+   "file": "n2_raman.txt",
+   "request": "Turn this into a clean table of Raman shift vs intensity for plotting the spectrum.",
+   "why": "Two columns whose header comment names both quantities and units; nothing to decide."
+  },
+  {
+   "id": "n3_replicates_stated",
+   "kind": "none",
+   "lang": "zh",
+   "file": "n3_replicates.csv",
+   "request": "用三次重复的均值和标准差整理成剂量—肿瘤体积的表。",
+   "why": "数据形如多重复，但请求已明说用均值±标准差，没有悬而未决的口径，不该问。"
+  }
+ ]
+}

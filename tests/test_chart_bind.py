@@ -64,6 +64,24 @@ def base_request(**overrides):
 # ---------------------------------------------------------------------------
 
 
+def test_worksheet_ranges_keep_text_labels_even_when_editing_numbers():
+    model = {
+        "axes": [{"row_tick_labels": {"x": "labels"}}],
+        "series": [{"kind": "line", "x": "slice", "y": "y", "row_x_start": 2}],
+        "dataset": {
+            "columns": {"labels": ["Name", "Plain", "002"], "slice": ["Plain", "002"], "y": [1, 2]}
+        },
+        "column_views": {"slice": {"column": "labels", "start": 1}},
+    }
+    text = "labels\tslice\ty\nName\tPlain\t3\nPlain\t002\t2\n002\t\t"
+    columns = chartbind._edited_columns(model, text)
+    assert columns == {**model["dataset"]["columns"], "y": [3, 2]}
+    renamed = chartbind._edited_columns(model, text.replace("Plain", "003", 1))
+    assert renamed["labels"][1] == renamed["slice"][0] == "003"
+    with pytest.raises(chartbind.BindError, match="Conflicting"):
+        chartbind._edited_columns(model, text.replace("Plain", "003", 1).replace("Plain", "004"))
+
+
 def test_parse_table_clean_csv():
     parsed = chartdata.parse_table(GOOD_CSV)
     assert parsed["issues"] == []

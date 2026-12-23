@@ -15,9 +15,11 @@ import math
 import os
 import re
 import sys
+import threading
 import time
-from contextlib import contextmanager
-from functools import lru_cache
+from contextlib import ExitStack, contextmanager, nullcontext
+from contextvars import ContextVar
+from functools import lru_cache, wraps
 
 import matplotlib as mpl
 from matplotlib import (
@@ -51,6 +53,7 @@ from matplotlib.text import Text
 from matplotlib.textpath import text_to_path
 from matplotlib.transforms import Bbox, IdentityTransform
 
+import facemetadata
 import figrelations
 import mixedtext
 import pathgeom
@@ -66,6 +69,7 @@ from colorbarmodel import (
     coincident_shared_axes_pairs,
     colorbar_host_count,
     colorbar_maps,
+    colorbar_outer_box,
     declared_parents,
     field_image_of,
     follow_map,
@@ -91,6 +95,7 @@ from legendmodel import (
     bind_colormap_swatches,
     bind_legend_entries,
     bind_verified_sources,
+    empty_caption_boxes,
     legend_anchor_state,
     legend_entries,
     legend_pos_cfg,
@@ -218,6 +223,7 @@ from tickmodel import (
     tick_major_mode,
     tick_major_step,
     tick_major_values,
+    tick_mark_color,
     tick_minor_format,
     tick_minor_mode,
     tick_minor_step,
@@ -491,7 +497,7 @@ def _relabel(registered: str, text: str) -> str:
     return f"{head}“{_snippet(text)}”{tail}"
 
 
-def _svg_group(art) -> None:
+def _svg_group(art, *, image_scope: ExitStack | None = None) -> None:
     """让一个自己不开 SVG 组的 artist 按 gid 开一个（幂等）。
 
     `AnchoredOffsetbox.draw` 直接画外框与孩子、不 `open_group`，于是预览 SVG 里没有
@@ -502,6 +508,7 @@ def _svg_group(art) -> None:
     if art.__dict__.get("_mm_svg_group"):
         return
     native = art.draw
+    image = image_scope is not None
 
     def draw(renderer, *args, **kwargs):
         gid = art.get_gid()
@@ -509,25 +516,47 @@ def _svg_group(art) -> None:
             return native(renderer, *args, **kwargs)
         renderer.open_group(type(art).__name__, gid=gid)
         try:
-            return native(renderer, *args, **kwargs)
+            if not image:
+                return native(renderer, *args, **kwargs)
+            # 部分 matplotlib 把 artist 的 gid 也写在内层 <image> 上。拖动目标是
+            # 外组，把位图自己的 id 与它分开。两张内容相同的贴图也不能共用 id。
+            art.set_gid(f"raster-{gid}")
+            try:
+                return native(renderer, *args, **kwargs)
+            finally:
+                art.set_gid(gid)
         finally:
             renderer.close_group(type(art).__name__)
 
-    art.draw = draw
-    art._mm_svg_group = True  # noqa: SLF001
+    if image_scope is not None:
+        # Keep a draggable picture separate from neighboring images. The
+        # composite path would bypass its draw and lose the drag group.
+        image_scope.enter_context(
+            mcbook._setattr_cm(  # noqa: SLF001
+                art, draw=draw, can_composite=lambda: False, _mm_svg_group=True
+            )
+        )
+    else:
+        art.draw = draw
+        art._mm_svg_group = True  # noqa: SLF001
 
 
-def _own_svg_image(im) -> None:
-    """可拖的位图（贴在子图框里的图片）在预览 SVG 里要有自己的 `<g id=gid>`：拖动时前端平移的是它。
+@contextmanager
+def output_layers(state: FigState, fmt: str):
+    """Apply temporary display methods only after export eligibility is known.
 
-    两件事：`_svg_group` 包一层 draw（matplotlib 的 SVG 后端不给 `<image>` 写 gid）；
-    不参与合成——矢量后端把同一子图里相邻的位图合成一张、根本不调各自的 draw（底图也是位图时，
-    比如地图上贴照片，就是这样），组包了也开不出来。不合成时每张照原样各画各的，画面相同；
-    矢量文件里是两张图而不是合成的一张。Agg（PNG）本来就不合成。"""
-    _svg_group(im)
-    if not im.__dict__.get("_mm_no_composite"):
-        im.can_composite = lambda: False
-        im._mm_no_composite = True  # noqa: SLF001
+    The PDF/SVG pairing check must see the original draw and can_composite
+    on every image (ADR 0150). A permanent override both hid user callbacks
+    and made a stock layout image look like a custom artist. Never carry
+    these methods into the next native barrier or an interrupted save.
+    """
+    with ExitStack() as changes:
+        if str(fmt).lower() == "svg":
+            changes.enter_context(svg_text_metrics(state))
+        for el in state.elements:
+            if el["role"] == "image" and el["draggable"]:
+                _svg_group(el["artist"], image_scope=changes)
+        yield
 
 
 def _register(
@@ -842,6 +871,7 @@ def instrument(state: FigState) -> None:
     state.elements.clear()
     state.index.clear()
     state.identity.clear()
+    state.table_inputs.clear()
     # 重新 instrument = 脚本可能已经改了自己的值（rebase）：旧的「脚本原样」读数作废，
     # 下一次原样的 manifest 再记；记上之前 `overrides.apply` 照旧当场读。
     state.pristine_fields = None
@@ -1064,7 +1094,8 @@ def instrument(state: FigState) -> None:
                     grp = SeriesGroup(
                         "errorbar", {"line": line, "caps": list(caps), "bars": list(bars)}, cont
                     )
-                    _register(state, f"axes_{i}.errorbar_{j}", grp, "errorbar", f"误差棒 {j + 1}")
+                    name = "误差带" if getattr(cont, "_tavotto_error_band", False) else "误差棒"
+                    _register(state, f"axes_{i}.errorbar_{j}", grp, "errorbar", f"{name} {j + 1}")
                     for m in grp.members():
                         skip_ids.add(id(m))
                 elif isinstance(cont, StemContainer):
@@ -1129,8 +1160,6 @@ def instrument(state: FigState) -> None:
         if not is3d:
             for j, im in enumerate(ax.images):
                 im_drag = ax not in cbar_of_ax and _layout_anchored_artist(im, ax)
-                if im_drag:
-                    _own_svg_image(im)
                 _register(
                     state, f"axes_{i}.images_{j}", im, "image", f"图像 {j + 1}", draggable=im_drag
                 )
@@ -1257,6 +1286,9 @@ def instrument(state: FigState) -> None:
             )
             _register_offsetbox_texts(state, f"axes_{i}.artists_{j}", art)
         for j, tbl in enumerate(getattr(ax, "tables", []) or []):
+            # Measuring drag bounds calls get_window_extent(), which already
+            # fits the cells. Snapshot the script inputs before that first fit.
+            state.remember_table(tbl)
             # 表格画在子图框坐标里（`loc` / `bbox`），位置是排版：与位图同一条判据，可拖
             _register(
                 state,
@@ -1273,8 +1305,12 @@ def instrument(state: FigState) -> None:
             # 边框模型的「脚本原样」也在这里采（与刻度模型同一时机：build 之后、
             # 任何 override 之前）
             spine_cfg(ax)
-        tick_axes = (("x", "X"), ("y", "Y"), ("z", "Z")) if is3d else (("x", "X"), ("y", "Y"))
-        for which, cn in tick_axes:
+        for which, cn in (
+            ("x", "X"),
+            ("y", "Y"),
+            ("z", "Z"),
+            *getattr(ax, "_tavotto_extra_tick_axes", ()),
+        ):
             if getattr(ax, f"{which}axis", None) is None:
                 continue
             # 刻度模型的「脚本原样」在这里采：build 之后、任何 override 之前，
@@ -1292,6 +1328,10 @@ def instrument(state: FigState) -> None:
     _bind_legends(state)
 
     state.unregistered = census(fig, state)
+    # The first preview and all later replays must start from the same
+    # dimensions, independent of the registration-time bounds measurement.
+    if state.table_inputs:
+        state.restore_table_inputs()
 
 
 def _register_legend(state: FigState, gid: str, leg) -> None:
@@ -1312,10 +1352,8 @@ def _register_legend(state: FigState, gid: str, leg) -> None:
             state, f"{gid}.title", title, "legend_text", f"图例标题 “{_snippet(title.get_text())}”"
         )
     for j, t in enumerate(model.texts):
-        if t.get_text():
-            _register(
-                state, f"{gid}.texts_{j}", t, "legend_text", f"图例项 “{_snippet(t.get_text())}”"
-            )
+        # The entry and its handle still exist after clearing its caption.
+        _register(state, f"{gid}.texts_{j}", t, "legend_text", f"图例项 “{_snippet(t.get_text())}”")
 
 
 #: 能当图例源对象的角色：它们各自的 artist / 容器正是 `ax.legend()` 会拿来
@@ -1682,6 +1720,14 @@ def _resolved_font_paths(families, file=None, props=None) -> list[tuple[str, int
     return [(str(f), font_face_index(f)) for f in found]
 
 
+def _readable_faces(families, file=None, props=None):
+    """按 Matplotlib 的顺序取可读的脸。只有真的要回退，才检查后面的字体文件。"""
+    for path, index in _resolved_font_paths(families, file, props):
+        font = _ft_font(path, index)
+        if font is not None:
+            yield path, index, font
+
+
 #: 「这个字符是不是中日韩」——码位判据，**与 `engine/preflight.py` 的 `_CJK`
 #: 同一个字符类**（那边是 Flask 侧、这边是 worker 侧，两个进程各持一份；
 #: `tests/test_cjk_figure_text.py` 看住两份字面相同）。它回答的是「这个字
@@ -1739,14 +1785,12 @@ def _glyph_scan(
     """
     if not isinstance(text, str) or not text.strip():
         return [], [], []
-    fonts = [
-        f
-        for f in (_ft_font(p, i) for p, i in _resolved_font_paths(families, file))
-        if f is not None
-    ]
-    if not fonts:
+    fonts = _readable_faces(families, file)
+    first = next(fonts, None)
+    if first is None:
         return [], [], []
-    primary, rest = fonts[0], fonts[1:]
+    primary = first[2]
+    rest = None
     gone: dict[str, None] = {}
     subst: dict[str, None] = {}
     cjk_faces: dict[str, None] = {}
@@ -1758,6 +1802,10 @@ def _glyph_scan(
             continue
         if primary.get_char_index(ord(ch)):
             continue
+        # 每个缺字都要从链头重新找。只在第一个缺字时读一次，不能把前一个字
+        # 已经问过的脸从下一个字的候选里删掉。
+        if rest is None:
+            rest = [face for _, _, face in fonts]
         face = next((f for f in rest if f.get_char_index(ord(ch))), None)
         if face is None:
             if len(gone) < MAX_MISSING_GLYPHS:
@@ -1830,28 +1878,25 @@ def face_sources(text: str, families, file=None, props=None, *, mathtext: bool =
 
     `props` = 文字的完整 `FontProperties`（带粗细 / 斜体等）：`fontweight='bold'` 的普通文字画的是 Bold 文件，
     身份必须是它。manifest 里调用方一律传；不传 = 只按族列表。"""
-    resolved = [
-        (p, i, ft)
-        for p, i in _resolved_font_paths(families, file, props)
-        if (ft := _ft_font(p, i)) is not None
-    ]
-    if not resolved:
+    resolved = _readable_faces(families, file, props)
+    first = next(resolved, None)
+    if first is None:
         return {}
     out: dict = {}
-    src = _face_source(*resolved[0])
+    src = _face_source(*first)
     if src is not None:
         out["face_src"] = src
     # mathtext 排的行不走回退链（见 `_glyph_scan`，逐行）：那几行里链尾的中文脸没画任何字；
     # 只看普通文字的行，那里画了汉字的脸才是真身份
     if isinstance(text, str) and text.strip():
-        primary, rest = resolved[0][2], resolved[1:]
+        primary = first[2]
         plain = "".join(
             line for line, math in (_math_lines(text) if mathtext else [(text, False)]) if not math
         )
         for ch in _MATH_SPAN.sub("", plain):
             if not _CJK_CHAR.match(ch) or primary.get_char_index(ord(ch)):
                 continue
-            hit = next((r for r in rest if r[2].get_char_index(ord(ch))), None)
+            hit = next((r for r in resolved if r[2].get_char_index(ord(ch))), None)
             if hit is not None:
                 cjk = _face_source(*hit)
                 if cjk is not None:
@@ -1981,23 +2026,15 @@ def font_faces(text: str, families, math_family, file=None) -> dict:
     `math_face` 没跟上，这一格就是最终产物里仍然混着 DejaVu 的原因。
     """
     out: dict = {}
-    fonts = [
-        f
-        for f in (_ft_font(p, i) for p, i in _resolved_font_paths(families, file))
-        if f is not None
-    ]
-    if fonts:
-        out["face"] = str(fonts[0].family_name)
+    first = next(_readable_faces(families, file), None)
+    if first is not None:
+        out["face"] = str(first[2].family_name)
     if isinstance(text, str) and _MATH_SPAN.search(text):
         if math_family == "custom":
             rm = str(mpl.rcParams.get("mathtext.rm") or "")
-            rm_fonts = [
-                f
-                for f in (_ft_font(p, i) for p, i in _resolved_font_paths(_pattern_families(rm)))
-                if f is not None
-            ]
-            if rm_fonts:
-                out["math_face"] = str(rm_fonts[0].family_name)
+            roman = next(_readable_faces(_pattern_families(rm)), None)
+            if roman is not None:
+                out["math_face"] = str(roman[2].family_name)
         else:
             face = _MATHTEXT_SET_FACES.get(str(math_family))
             if face:
@@ -2093,44 +2130,23 @@ def _installed_font_families(_generation: tuple) -> tuple[str, ...]:
     return tuple(sorted(names, key=lambda n: (n.casefold(), n)))
 
 
-# Script ranges for the explicit Chinese-font choice. Fullwidth ASCII letters and
-# digits are deliberately excluded; they follow the primary face when present.
-_CHINESE_FONT_RANGES = (
-    (0x2E80, 0x2FFF),
-    (0x3000, 0x303F),
-    (0x3100, 0x312F),
-    (0x31A0, 0x31EF),
-    (0x3400, 0x4DBF),
-    (0x4E00, 0x9FFF),
-    (0xF900, 0xFAFF),
-    (0xFE30, 0xFE4F),
-    (0xFF01, 0xFF0F),
-    (0xFF1A, 0xFF20),
-    (0xFF3B, 0xFF40),
-    (0xFF5B, 0xFF60),
-    (0xFFE0, 0xFFE6),
-    (0x20000, 0x2EE5F),
-    (0x2F800, 0x2FA1F),
-    (0x30000, 0x3347F),
-)
-
-
-def _chinese_font_codepoint(codepoint: int) -> bool:
-    return any(start <= codepoint <= end for start, end in _CHINESE_FONT_RANGES)
+# The same rule is used while collecting metadata at import and on later file opens.
+_CHINESE_FONT_RANGES = facemetadata._CHINESE_FONT_RANGES
+_has_chinese_font_codepoint = facemetadata._has_chinese_font_codepoint
 
 
 @lru_cache(maxsize=4096)
-def _face_is_latin_only(key: tuple) -> bool:
+def _face_metadata(key: tuple) -> tuple[bool, dict[str, str]]:
+    earlier = facemetadata.imported.pop(key, None)
+    if earlier is not None:
+        return earlier
     try:
         # Coverage scans touch every installed face; do not retain FT2Font objects
-        # in the rendering cache. Only the boolean result is cached here.
+        # in the rendering cache. Cache only the decision and localized labels.
         face = open_font_face(key[0], key[-1])
-        # Common CJK fonts can be rejected before allocating their huge cmaps.
-        if any(face.get_char_index(cp) for cp in (0x4E2D, 0x6587, 0x3001, 0x3002, 0xFF0C, 0x20000)):
-            return False
-        return not any(_chinese_font_codepoint(codepoint) for codepoint in face.get_charmap())
     except (RuntimeError, ValueError, OSError):
-        return False
+        return False, {}
+    return facemetadata.measure(face)
 
 
 def installed_latin_only_families() -> tuple[str, ...]:
@@ -2141,8 +2157,9 @@ def installed_latin_only_families() -> tuple[str, ...]:
     """
     installed_font_families()
     chains = tuple(tuple(mpl.rcParams[f"font.{g}"]) for g in _GENERIC_FAMILIES)
+    stamps: dict = {}
     faces = tuple(
-        (str(e.name), font_file_key(e.fname, entry_face_index(e)))
+        (str(e.name), font_file_key(e.fname, entry_face_index(e), stamps=stamps))
         for e in font_manager.fontManager.ttflist
     )
     return _installed_latin_only_families(sync_font_caches(), chains, faces)
@@ -2157,7 +2174,7 @@ def _installed_latin_only_families(
         grouped.setdefault(family, []).append(key)
     safe = set()
     for family, entries in grouped.items():
-        if all(_face_is_latin_only(key) for key in entries):
+        if all(_face_metadata(key)[0] for key in entries):
             safe.add(family)
     for generic, chain in zip(_GENERIC_FAMILIES, chains):
         # A generic can resolve to any registered member as style/weight changes.
@@ -2180,7 +2197,11 @@ def installed_font_display_names() -> dict[str, str]:
 
 @lru_cache(maxsize=1)
 def _installed_font_display_names(_generation: tuple) -> dict[str, str]:
-    return font_display_names(installed_font_families())
+    def read_labels(entry):
+        key = font_file_key(entry.fname, entry_face_index(entry))
+        return _face_metadata(key)[1]
+
+    return font_display_names(installed_font_families(), read_labels=read_labels)
 
 
 def _family_faces_attr() -> dict:
@@ -2603,7 +2624,13 @@ def _marker_original(state: FigState, gid: str, prop: str, to_shape) -> dict | N
 
 def _line_fields(ln, state: FigState, gid: str) -> list[dict]:
     lab = str(ln.get_label())
-    marker = str(ln.get_marker())
+    current = ln.get_marker()
+    choice = getattr(ln, "_tavotto_marker_choice", None)
+    marker = (
+        choice[1]
+        if isinstance(choice, tuple) and len(choice) == 2 and current is choice[0]
+        else str(current)
+    )
     m_opts = list(_LINE_MARKER_OPTS)
     if marker not in m_opts:
         m_opts = [marker] + m_opts
@@ -3171,6 +3198,7 @@ def _bar_series_fields(grp) -> list[dict]:
         return []
     lab = str(grp.container.get_label() or "") if grp.container is not None else ""
     horizontal = getattr(grp.container, "orientation", None) == "horizontal"
+    shapes = getattr(r0, "_tavotto_bar_shapes", ())
     return [
         {"prop": "label", "type": "text", "value": "" if lab.startswith("_") else lab},
         *bar_paint_fields(
@@ -3182,6 +3210,18 @@ def _bar_series_fields(grp) -> list[dict]:
         ),
         _hatch_field(r0),
         *_hatch_style_fields(r0),
+        *(
+            [
+                {
+                    "prop": "bar_shape",
+                    "type": "enum",
+                    "value": r0.get_bar_shape(),
+                    "options": list(shapes),
+                }
+            ]
+            if shapes
+            else []
+        ),
         bar_width_field(r0.get_width()),
         *([bar_width_field(r0.get_height(), horizontal=True)] if horizontal else []),
         opacity_field(1.0 if r0.get_alpha() is None else round(float(r0.get_alpha()), 2)),
@@ -3840,11 +3880,13 @@ def _tick_family_field(ts: TickSet) -> dict:
 def _tick_fields(ts: TickSet) -> list[dict]:
     t0 = _tick0(ts)
     is3d = getattr(ts.ax, "name", "") == "3d"
+    axis = getattr(ts.ax, ts.which + "axis")
+    line = getattr(axis, "_tavotto_projected_line", None)
     fields = [
         {
             "prop": "fontsize",
             "type": "number",
-            "value": round(float(ts._first(lambda t: t.get_fontsize(), 8.5)), 2),
+            "value": round(float(ts.font_value(Text.get_fontsize)), 2),
             "min": 3,
             "max": 200,
             "step": 0.5,
@@ -3855,24 +3897,32 @@ def _tick_fields(ts: TickSet) -> list[dict]:
         # 字段缺席 = 刻度字体既改不了也查不到，导出的 PDF 里刻度仍是旧字体。
         _tick_family_field(ts),
         {
+            "prop": "weight",
+            "type": "enum",
+            "value": str(ts.font_value(Text.get_fontweight)),
+            "options": ["normal", "bold"],
+        },
+        {
+            "prop": "style",
+            "type": "enum",
+            "value": str(ts.font_value(Text.get_fontstyle)),
+            "options": ["normal", "italic"],
+        },
+        {
             "prop": "color",
             "type": "color",
-            "value": to_hex(ts._first(lambda t: t.get_color(), "#000000")),
+            "value": to_hex(ts.font_value(Text.get_color)),
         },
         {
             "prop": "rotation",
             "type": "number",
-            "value": round(float(ts._first(lambda t: t.get_rotation(), 0.0)), 1),
+            "value": round(float(ts.rotation()), 1),
             "min": -90,
             "max": 90,
             "step": 5,
             "unit": "°",
         },
-        {
-            "prop": "visible",
-            "type": "bool",
-            "value": bool(ts._first(lambda t: t.get_visible(), True)),
-        },
+        visibility_field(bool(ts._first(lambda t: t.get_visible(), True))),
         {
             "prop": "direction",
             "type": "enum",
@@ -3986,6 +4036,17 @@ def _tick_fields(ts: TickSet) -> list[dict]:
             "group": "刻度定位",
         },
     ]
+    if line is not None:
+        fields.extend(_axis_line_fields(line))
+    if hasattr(axis, "_tavotto_tick_background_visible"):
+        fields.append(
+            {
+                "prop": "bbox_visible",
+                "type": "bool",
+                "value": axis._tavotto_tick_background_visible,
+                "group": "背景",
+            }
+        )
     if is3d:
         # mplot3d 的刻度朝向由投影决定；label 显隐的 tick_params 键也不含 z；
         # 次刻度的长度 / 线宽会被 axis3d.draw 每帧用 _axinfo 盖回去，不出
@@ -3994,6 +4055,16 @@ def _tick_fields(ts: TickSet) -> list[dict]:
             for f in fields
             if f["prop"] not in ("direction", "visible", "minor_length", "minor_width")
         ]
+    else:
+        fields.extend(
+            {
+                "prop": prop,
+                "type": "color",
+                "value": to_hex(tick_mark_color(ts, level)),
+                "group": "刻度线",
+            }
+            for level, prop in (("major", "mark_color"), ("minor", "minor_mark_color"))
+        )
     return fields
 
 
@@ -4227,17 +4298,16 @@ def _axes_fields(ax, el: dict | None = None) -> list[dict]:
       预设也就不会把一根色条轴当子图去「补全边框」。
     """
     flags = el or {}
+
     # 落位与显隐：色条轴也只留这两条
+    def position_field():
+        box = ax.get_position()
+        if flags.get("colorbar_owned"):
+            box = colorbar_outer_box(ax, box)
+        return axes_position_field(pathgeom.axes_rect_to_frame(ax.figure, box.bounds))
+
     frame = [
-        *(
-            []
-            if flags.get("position_locked")
-            else [
-                axes_position_field(
-                    pathgeom.axes_rect_to_frame(ax.figure, ax.get_position().bounds)
-                )
-            ]
-        ),
+        *([] if flags.get("position_locked") else [position_field()]),
         *(
             []
             if flags.get("visible_locked")
@@ -4248,6 +4318,7 @@ def _axes_fields(ax, el: dict | None = None) -> list[dict]:
         return frame
     x0, x1 = ax.get_xlim()
     y0, y1 = ax.get_ylim()
+    grid_alpha = _grid_prop(lambda g: g.get_alpha(), None)(ax)
     fields = [
         *frame,
         *(
@@ -4293,12 +4364,15 @@ def _axes_fields(ax, el: dict | None = None) -> list[dict]:
         ),
         *axis_grid_fields(
             {
-                "grid_x": _grid_visible(ax, "x"),
-                "grid_y": _grid_visible(ax, "y"),
+                **(
+                    {"grid_visible": _grid_visible(ax, "x")}
+                    if getattr(ax, "shared_major_grid", False)
+                    else {"grid_x": _grid_visible(ax, "x"), "grid_y": _grid_visible(ax, "y")}
+                ),
                 "grid_color": to_hex(_grid_prop(lambda g: g.get_color(), "#b0b0b0")(ax)),
                 "grid_linestyle": _grid_prop(lambda g: g.get_linestyle(), ":")(ax),
                 "grid_linewidth": _grid_prop(lambda g: g.get_linewidth(), 0.5)(ax),
-                "grid_alpha": _grid_prop(lambda g: g.get_alpha(), None)(ax) or 1.0,
+                "grid_alpha": 1.0 if grid_alpha is None else grid_alpha,
             }
         ),
         *axis_frame_fields(
@@ -4321,6 +4395,8 @@ def _axes_fields(ax, el: dict | None = None) -> list[dict]:
         ),
         axis_facecolor_field(to_hex(ax.get_facecolor())),
     ]
+    if getattr(ax, "_tavotto_view_angles", False):
+        fields.extend(_view_angle_fields(ax))
     return [f for f in fields if _axes_prop_drawn(ax, f["prop"])]
 
 
@@ -4343,6 +4419,9 @@ def _axes_prop_drawn(ax, prop: str) -> bool:
     按了也一个像素不动；`set_frame_on(False)` 只摘边框与背景、刻度照画。
     判据只问 `axestraversal.axis_drawn` / `frame_drawn`，与 `spine_geometry`
     同源。"""
+    if prop.startswith("grid_") and getattr(ax, "shared_major_grid", False):
+        # The projected guide draws this pen even when the flat axis is off.
+        return True
     which = _AXIS_OF_PROP.get(prop)
     if which is not None:
         return axis_drawn(ax, which)
@@ -4353,14 +4432,8 @@ def _axes_prop_drawn(ax, prop: str) -> bool:
     return True
 
 
-def _axes3d_fields(ax) -> list[dict]:
-    """3D 轴：整体几何/可见性 + 视角（elev/azim/roll）+ 轴线与背景面板样式。
-    盒内数据属性（spines/lim/scale）在 mplot3d 里语义不同，继续禁用。
-    注意 Axes3D.set_position 之后 matplotlib 会按三维盒比例微调实际落位——
-    manifest 重建返回真实 bbox，前端以它为准。"""
+def _view_angle_fields(ax):
     fields = [
-        axes_position_field(pathgeom.axes_rect_to_frame(ax.figure, ax.get_position().bounds)),
-        {"prop": "visible", "type": "bool", "value": bool(ax.get_visible())},
         {
             "prop": "elev",
             "type": "number",
@@ -4395,8 +4468,11 @@ def _axes3d_fields(ax) -> list[dict]:
                 "group": "视角",
             }
         )
-    line0, pane0 = ax.xaxis.line, ax.xaxis.pane
-    fields += [
+    return fields
+
+
+def _axis_line_fields(line0):
+    return [
         {
             "prop": "axline_color",
             "type": "color",
@@ -4413,6 +4489,26 @@ def _axes3d_fields(ax) -> list[dict]:
             "unit": "pt",
             "group": "坐标轴",
         },
+    ]
+
+
+def _axes3d_fields(ax) -> list[dict]:
+    """3D 轴：整体几何/可见性 + 视角（elev/azim/roll）+ 轴线与背景面板样式。
+    数据范围 xlim / ylim / zlim 照 2D 给（`get_[xyz]lim` 在 Axes3D 上就是 3D 版）；
+    spines / scale / invert 在 mplot3d 里语义不同，继续禁用。
+    注意 Axes3D.set_position 之后 matplotlib 会按三维盒比例微调实际落位——
+    manifest 重建返回真实 bbox，前端以它为准。"""
+    fields = [
+        axes_position_field(pathgeom.axes_rect_to_frame(ax.figure, ax.get_position().bounds)),
+        {"prop": "visible", "type": "bool", "value": bool(ax.get_visible())},
+        *_view_angle_fields(ax),
+        axis_limits_field("x", ax.get_xlim()),
+        axis_limits_field("y", ax.get_ylim()),
+        axis_limits_field("z", ax.get_zlim()),
+    ]
+    line0, pane0 = ax.xaxis.line, ax.xaxis.pane
+    fields += [
+        *_axis_line_fields(line0),
         {
             "prop": "pane_visible",
             "type": "bool",
@@ -4720,9 +4816,16 @@ def _fingerprint_parts(artist) -> list[tuple[str, object]] | None:
 
     if isinstance(artist, SeriesGroup):
         if artist.kind == "bar_series":
+            if artist.artists and hasattr(artist.artists[0], "worksheet_interval"):
+                return [("bars", [bar.worksheet_interval() for bar in artist.artists])]
             horizontal = getattr(artist.container, "orientation", "vertical") == "horizontal"
             rows = [
-                (r.get_x(), r.get_width()) if horizontal else (r.get_y(), r.get_height())
+                (r.get_x(), r.get_width())
+                if horizontal
+                else (
+                    r.get_y(),
+                    np.nan if getattr(r, "_tavotto_missing_height", False) else r.get_height(),
+                )
                 for r in artist.artists
             ]
             return [("bars", np.asarray(rows, dtype=float).reshape(-1, 2))]
@@ -4759,10 +4862,26 @@ def _fingerprint_parts(artist) -> list[tuple[str, object]] | None:
                 and not (len(offsets) == 1 and not np.any(offsets))
             ):
                 parts.append(("offsets", offsets))
-        array = artist.get_array()
+        if isinstance(artist, PolyCollection) and hasattr(artist, "_tavotto_contour_samples"):
+            mesh, heights = artist._tavotto_contour_samples
+            parts.append(("xyz", np.column_stack((mesh.x, mesh.y, heights))))
+        if isinstance(artist, PolyCollection) and hasattr(artist, "_tavotto_vector_data"):
+            directions, magnitudes = artist._tavotto_vector_data
+            # A lone anchored vector at (0, 0) still carries a real observation.
+            parts = [
+                ("offsets", artist.get_offsets()),
+                ("direction", directions),
+                ("magnitude", magnitudes),
+            ]
+        if isinstance(artist, PathCollection) and hasattr(artist, "_tavotto_size_unit"):
+            parts.append(("sizes", artist.get_sizes() * artist._tavotto_size_unit**2))
+        # Interval colours are presentation. A grid edit is checked against
+        # the original row-major samples, just as for an ordinary image.
+        array = getattr(artist, "_tavotto_contour_grid", artist.get_array())
         if array is not None:
             parts.append(("array", array))
-        if not parts:
+        if not parts or (isinstance(artist, LineCollection) and array is not None):
+            # A mapped line carries two observations: its vertices and its stroke scalars.
             # 没有 offsets、没有映射值（fill_between 的 PolyCollection、LineCollection）：数据就是路径顶点
             verts = [np.asarray(p.vertices, dtype=float) for p in artist.get_paths()]
             parts.append(("paths", np.concatenate(verts) if verts else np.zeros((0, 2))))
@@ -5281,8 +5400,12 @@ def _collection_datalim(artist):
             bb = ax.transData.transform_bbox(artist.get_datalim(ax.transData))
     except Exception:  # noqa: BLE001
         return None
-    if not _finite_box(bb) or (bb.width <= 0 and bb.height <= 0):
+    if bb is None or not _finite_box(bb) or (bb.width == 0 and bb.height == 0):
         return None
+    # transform_bbox preserves endpoint order. An inverted data axis reverses
+    # the endpoints in display space without changing which area is occupied.
+    if bb.width < 0 or bb.height < 0:
+        return Bbox.from_extents(bb.xmin, bb.ymin, bb.xmax, bb.ymax)
     return bb
 
 
@@ -5311,7 +5434,7 @@ def _math_path_metrics(s: str, prop):
     return MathTextParser("path").parse(s, 72, prop)
 
 
-def _cjk_glyph_overhang(t: Text, bb, renderer):
+def _cjk_glyph_overhang(t: Text, bb, renderer, *, pdf_text=False):
     """含中日韩字的单行文字：把排版框补成**字真正画出来的那块**（ADR 0086 同一条「框跟着墨迹」）。
 
     matplotlib 排一行字时，行的下行取 `max(这行字自己的, "lp" 的)`，`"lp"` 用的是**正文脸**（Times 这类西文字体）——
@@ -5374,7 +5497,15 @@ def _cjk_glyph_overhang(t: Text, bb, renderer):
             elif pin == "center":
                 up = down = total / 2
         else:
-            _w, h, d = renderer.get_text_width_height_descent(s, t.get_fontproperties(), False)
+            if pdf_text:
+                # PDF 原字号度量决定布局和基线。小字号的回退字形高度与下行有量化误差，
+                # 选中轮廓只取矢量路径的上下沿（pt），不改变排版宽度、锚点或导出。
+                _w, h_pt, d_pt = text_to_path.get_text_width_height_descent(
+                    s, t.get_fontproperties(), False
+                )
+                h, d = renderer.points_to_pixels(h_pt), renderer.points_to_pixels(d_pt)
+            else:
+                _w, h, d = renderer.get_text_width_height_descent(s, t.get_fontproperties(), False)
             up = (h - d) - float(lay.y1)  # 字在基线以上比排版框多（正）/ 少（负）的
             down = d + float(
                 lay.y0
@@ -5409,7 +5540,7 @@ def _cjk_glyph_overhang(t: Text, bb, renderer):
         return bb
 
 
-def _text_ink_extent(t: Text, bb, renderer):
+def _text_ink_extent(t: Text, bb, renderer, *, pdf_text=False):
     """文字元素的框 = **它自己画出来的那块**：字 + 它的底框（`bbox=dict(...)`），不含注释箭头。
 
     `Text.get_window_extent` 只量字形的排版框，底框（`FancyBboxPatch`，带 pad、圆角）
@@ -5431,7 +5562,7 @@ def _text_ink_extent(t: Text, bb, renderer):
             base = Text.get_window_extent(t, renderer)
     else:
         base = bb
-    base = _cjk_glyph_overhang(t, base, renderer)
+    base = _cjk_glyph_overhang(t, base, renderer, pdf_text=pdf_text)
     patch = t.get_bbox_patch()
     if patch is None or not patch.get_visible() or not _finite_box(base):
         return base
@@ -5660,7 +5791,73 @@ def _clear_text_metrics_cache(renderer) -> None:
         impl.cache_clear()
 
 
-def _measure_like_vector(renderer) -> None:
+# An SVG renderer uses 100 pt text metrics even for a small font. PDF
+# measures at the actual size. At 8 pt a missing math descent can move
+# the first line of a two-row legend by more than a point. Use the same
+# PDF measurements as the real draw, including mixed-script advances.
+def _with_pdf_text(measure):
+    from matplotlib.backends.backend_pdf import RendererPdf
+
+    pdf = RendererPdf(None, 72, 1, 1)
+
+    def vector_measure(s, prop, ismath):
+        if ismath == "TeX":
+            return measure(s, prop, ismath)
+        return pdf.get_text_width_height_descent(s, prop, ismath)
+
+    return vector_measure
+
+
+_SVG_OWNER = ContextVar("pdf_text_svg_owner", default=None)
+
+
+@contextmanager
+def svg_text_metrics(state: FigState):
+    """Match the defining PDF during SVG paint and the following hit test (ADR 0098)."""
+    owner = object() if state.pdf_text_metrics else None
+    with ExitStack() as restore:
+        restore.callback(_SVG_OWNER.reset, _SVG_OWNER.set(owner))
+        if owner is None:
+            yield
+            return
+
+        from matplotlib.backends.backend_svg import RendererSVG
+        from matplotlib.layout_engine import PlaceHolderLayoutEngine
+
+        fig = state.fig
+        original = fig.draw
+        active = True
+
+        @wraps(original)
+        def draw(renderer, *args, **kwargs):
+            # print_figure solves tight/constrained layout before paint. Changing
+            # the ruler during that solve moves axes on the NEXT PDF/PNG save.
+            # Matplotlib sets the layout engine to 'none' for the final draw.
+            if active and _SVG_OWNER.get() is owner and getattr(renderer, "figure", None) is fig:
+                layout = fig.get_layout_engine()
+                vector = getattr(renderer, "_vector_renderer", None)
+                if (layout is None or type(layout) is PlaceHolderLayoutEngine) and isinstance(
+                    vector, RendererSVG
+                ):
+                    # Keep Agg rasterization native. A callback can retain the
+                    # renderer, so undo both the method and cached extents.
+                    measure = _with_pdf_text(vector.get_text_width_height_descent)
+                    restore.callback(_clear_text_metrics_cache, renderer)
+                    restore.enter_context(
+                        mcbook._setattr_cm(vector, get_text_width_height_descent=measure)
+                    )  # noqa: SLF001
+            return original(renderer, *args, **kwargs)
+
+        # Only this Figure. Other saves keep their original renderer factory.
+        restore.enter_context(mcbook._setattr_cm(fig, draw=draw))  # noqa: SLF001
+        try:
+            yield
+        finally:
+            # A callback may hold both a copy of this context and fig.draw.
+            active = False
+
+
+def _measure_like_vector(renderer, *, pdf_text=False) -> None:
     """让这个 Agg 渲染器按**矢量输出的那把尺**量文字（实例属性，调用方负责撤掉）。
 
     画布上挂的是矢量 SVG（`svg.fonttype='path'`，字形经 `TextToPath` 在 100 pt、
@@ -5669,24 +5866,318 @@ def _measure_like_vector(renderer) -> None:
     0.121（figure 分数，#576）。锚在预设位置的图例、tight 布局这类**位置取决于文字
     尺寸**的东西因此在 manifest 里落在别处——拖一下写成绝对位置就跳。
 
-    换成与 SVG 同一个 `TextToPath` 度量后，同一布局 / 锚点下文字的宽高与 SVG 一致。
+    默认与 SVG 共用 `TextToPath`。PDF 原稿的文字按原字号测量，避免 SVG 先以
+    100 pt 取整再缩放造成错位。图例子项的临时排版也须使用同一套度量。
     这不保证随后的 SVG draw 不会重排布局；最终预览几何还须经 `capture_preview_manifest`
     按实际 draw 量。usetex 的文字两边本来就同走 dvi，不动。
     """
     agg = renderer.get_text_width_height_descent
+    vector = text_to_path.get_text_width_height_descent
+    if pdf_text:
+        vector = _with_pdf_text(vector)
 
     def measure(s, prop, ismath):
         if ismath == "TeX":
             return agg(s, prop, ismath)
-        w, h, d = text_to_path.get_text_width_height_descent(s, prop, ismath)
+        w, h, d = vector(s, prop, ismath)
         k = renderer.points_to_pixels(1.0)
         return w * k, h * k, d * k
 
     renderer.get_text_width_height_descent = measure
 
 
+# 初次给捕获的图建状态时，Matplotlib 会用几十组不同的字体属性遍历同一份
+# 注册表。只复用其中反复出现的两个标量评分。候选、顺序、平局、告警和
+# 实际选脸始终交给原来的 findfont（包括用户自己装的解析器）。
+_FONT_SCORE_SCOPE = threading.Lock()
+_FONT_SCORERS = {
+    name: vars(font_manager.FontManager).get("score_" + name) for name in ("weight", "stretch")
+}
+
+
+def _memo_font_score(original, manager, table, thread):
+    cache = {}
+    missing = object()
+
+    @wraps(original)
+    def score(self, *args, **kwargs):
+        if self is not manager or threading.get_ident() != thread or kwargs or len(args) != 2:
+            return original(self, *args, **kwargs)
+        a, b = args
+        mapping = getattr(font_manager, table, None)
+        if type(mapping) is not dict or type(a) not in (str, int) or type(b) not in (str, int):
+            return original(self, a, b)
+        # 脚本和 draw 回调能原地修改 weight_dict / stretch_dict。连同本次
+        # 两个输入的映射一起作键，保留不存在与值为 0 的区别。
+        x, y = mapping.get(a, missing), mapping.get(b, missing)
+        if (x is not missing and type(x) is not int) or (y is not missing and type(y) is not int):
+            return original(self, a, b)
+        key = a, b, x, y
+        value = cache.get(key)
+        if value is None:
+            value = original(self, a, b)
+            if len(cache) < 128:
+                cache[key] = value
+        return value
+
+    def release():
+        # 回调可能保留这个方法。离开本次建图后，即使再调也走原始评分。
+        nonlocal manager
+        manager = None
+        cache.clear()
+
+    return score, release
+
+
 @contextmanager
-def vector_text_metrics():
+def initial_font_scores():
+    """仅在独立 worker 的首轮 instrument 内共享，不给可序列化的 manager 增加字段。"""
+    cls = font_manager.FontManager
+    manager = font_manager.fontManager
+    if type(manager) is not cls or not _FONT_SCORE_SCOPE.acquire(blocking=False):
+        yield
+        return
+    installed = []
+    try:
+        for name, original in _FONT_SCORERS.items():
+            attr = "score_" + name
+            if (
+                getattr(original, "__module__", None) != font_manager.__name__
+                or vars(cls).get(attr) is not original
+                or attr in vars(manager)
+            ):
+                continue
+            score, release = _memo_font_score(
+                original, manager, name + "_dict", threading.get_ident()
+            )
+            setattr(cls, attr, score)
+            installed.append((attr, original, score, release))
+        yield
+    finally:
+        try:
+            for attr, original, score, release in installed:
+                release()
+                # 绘制期间回调对类的修改要保留。
+                if vars(cls).get(attr) is score:
+                    setattr(cls, attr, original)
+        finally:
+            _FONT_SCORE_SCOPE.release()
+
+
+# 同一张预览内，布局、SVG draw 和几何测量会逐次解析同一条回退链。
+# Matplotlib 的 findfont 只缓存单张脸，逐族复制属性和读 rcParams 都在缓存之外。
+_FONT_LOOKUP_SCOPE = threading.Lock()
+_FONT_RC_KEYS = tuple(
+    "font." + field
+    for field in (
+        "family",
+        "style",
+        "variant",
+        "weight",
+        "stretch",
+        "size",
+        "serif",
+        "sans-serif",
+        "cursive",
+        "fantasy",
+        "monospace",
+    )
+)
+
+
+def _size_independent_lookup(manager) -> bool:
+    """Only standard scalable TTF faces give the same lookup at every size."""
+    cls = font_manager.FontManager
+    return (
+        type(manager) is cls
+        and {"_findfont_cached", "score_size", "findfont", "_find_fonts_by_props"}.isdisjoint(
+            vars(manager)
+        )
+        and all(
+            getattr(vars(cls).get(name), "__module__", None) == font_manager.__name__
+            for name in ("_findfont_cached", "score_size", "findfont", "_find_fonts_by_props")
+        )
+        and all(
+            type(face) is font_manager.FontEntry and face.size == "scalable"
+            for face in manager.ttflist
+        )
+    )
+
+
+def _lookup_default_size(prop):
+    """Call only after _size_independent_lookup has proved that the face is invariant."""
+    if prop.get_size() == mpl.rcParams["font.size"]:
+        return prop
+    query = prop.copy()
+    query.set_size(mpl.rcParams["font.size"])
+    return query
+
+
+def _pdf_title_metrics(prop, text, paths):
+    """Measure on a private PDF renderer. Resolve the fallback chain only once."""
+    from matplotlib.backends.backend_pdf import RendererPdf
+
+    renderer = RendererPdf(None, 72, 1, 1)
+    font = font_manager.get_font(paths)
+    target = prop.copy()
+
+    def scaled_font(p):
+        font.clear()
+        font.set_size(p.get_size_in_points(), 72)
+        return font
+
+    def sample():
+        measure = renderer.get_text_width_height_descent
+        w, _, d = measure(text, target, False)
+        # Text._get_layout reserves at least the descent of 'lp'.
+        return w, max(d, measure("lp", target, False)[2])
+
+    # Bound work independently of the figure dimensions. Cover tenths and
+    # quarter points. Other sizes still use the full renderer.
+    result = {}
+    try:
+        with mcbook._setattr_cm(renderer, _get_font_ttf=scaled_font):
+            for n in range(300, 3601, 5):
+                if n % 10 and n % 25:
+                    continue
+                target.set_size(n / 100)
+                result[n] = sample()
+    finally:
+        # get_font can return a shared face, also used by the next draw.
+        scaled_font(prop)
+    return result
+
+
+def pdf_title_offsets(state, title, limit):
+    """Horizontal corrections in SVG points keyed by hundredths of a point."""
+    from matplotlib.backends.backend_pdf import RendererPdf
+
+    text = title.get_text()
+    prop = title.get_fontproperties()
+    manager = font_manager.fontManager
+    if (
+        not _size_independent_lookup(manager)
+        or type(prop) is not font_manager.FontProperties
+        or mpl.rcParams["pdf.use14corefonts"]
+        or len(text) > 128
+    ):
+        return None
+    paths = tuple(manager._find_fonts_by_props(_lookup_default_size(prop)))
+    key = (
+        text,
+        tuple(font_file_key(path) for path in paths),
+        mpl.rcParams["text.hinting_factor"],
+        mpl.rcParams["text.kerning_factor"],
+        mpl.rcParams.get("font.enable_last_resort"),
+    )
+    # One table per live figure, never retained globally or written to disk.
+    memo = state.title_metrics
+    if memo is None or memo[0] != key:
+        memo = state.title_metrics = (key, _pdf_title_metrics(prop, text, paths))
+    size = float(prop.get_size_in_points())
+    current = memo[1].get(round(size * 100))
+    if current is None or round(size * 100) / 100 != size:
+        # A script or an earlier edit can use any size, including a hundredth.
+        measure = RendererPdf(None, 72, 1, 1).get_text_width_height_descent
+        w0, _, d = measure(text, prop, False)
+        d0 = max(d, measure("lp", prop, False)[2])
+    else:
+        w0, d0 = current
+    # The SVG may carry a tight or explicitly cropped savefig frame. Its
+    # coordinate unit is still a point, but its width is not fig.get_figwidth().
+    room = d0 * limit / size
+    return {
+        str(n): float((w0 * (n / 100 / size) - w) / 2)
+        for n, (w, descent) in memo[1].items()
+        if n / 100 <= limit and descent < room
+    }
+
+
+@contextmanager
+def preview_font_paths():
+    """只复用本次绘制中相同的完整字体路径序列（含 TTC 面序号，ADR 0045 / 0164）。
+
+    不在 FontManager 实例里塞函数（它会被 JSON 序列化）。仅当前绘制线程、
+    原装 manager 的默认 TTF 查询走缓存；自定义解析、指定文件、缺族告警等照旧。
+    预览在不同线程并发时不能互相等锁，也不能共享查询表。
+    """
+    cls = font_manager.FontManager
+    manager = font_manager.fontManager
+    original = getattr(cls, "_find_fonts_by_props", None)
+    if (
+        type(manager) is not cls
+        or getattr(original, "__module__", None) != font_manager.__name__
+        or getattr(cls.findfont, "__module__", None) != font_manager.__name__
+        or not _FONT_LOOKUP_SCOPE.acquire(blocking=False)
+    ):
+        yield
+        return
+
+    thread = threading.get_ident()
+    memo = {}
+
+    @wraps(original)
+    def lookup(self, prop, *args, **kwargs):
+        if (
+            self is not manager
+            or self is not font_manager.fontManager
+            or threading.get_ident() != thread
+            or args
+            or kwargs
+            or type(prop) is not font_manager.FontProperties
+            or prop.get_file() is not None
+            or len(prop.get_family()) < 2
+            or "findfont" in vars(self)
+            or cls.findfont is not findfont
+        ):
+            return original(self, prop, *args, **kwargs)
+        # 属性对象和 rcParams 列表都可原地修改，不能用引用或仅用 hash 作键。
+        key = (
+            sync_font_caches(),
+            tuple(prop.get_family()),
+            prop.get_style(),
+            prop.get_variant(),
+            prop.get_weight(),
+            prop.get_stretch(),
+            prop.get_size(),
+            prop.get_math_fontfamily(),
+            os.environ.get("MPL_IGNORE_SYSTEM_FONTS"),
+            *(
+                tuple(v) if isinstance(v, list) else v
+                for v in (mpl.rcParams[k] for k in _FONT_RC_KEYS)
+            ),
+        )
+        if key in memo:
+            return list(memo[key])
+        # 只在全部 TTF 均可缩放时复用 Matplotlib 自己的选脸缓存。
+        # 这种注册表上 score_size 恒为零；每次改字号会白白重扫每个回退族。
+        # 仅路径查询的副本改用默认字号，度量、字形和实际绘制仍用原属性。
+        query = prop
+        if prop.get_size() != mpl.rcParams["font.size"] and _size_independent_lookup(self):
+            query = _lookup_default_size(prop)
+        paths = original(self, query)
+        # 有族找不到时每次都让 matplotlib 自己报告；不缓存失败或不完整的链。
+        if len(memo) < 256 and len(paths) == len(prop.get_family()):
+            memo[key] = tuple(paths)
+        return paths
+
+    try:
+        findfont = cls.findfont
+        cls._find_fonts_by_props = lookup
+        yield
+    finally:
+        # 脚本回调若保留了临时的绑定方法，出作用域后也必须回到原始解析。
+        thread = None
+        memo.clear()
+        try:
+            if getattr(cls, "_find_fonts_by_props", None) is lookup:
+                cls._find_fonts_by_props = original
+        finally:
+            _FONT_LOOKUP_SCOPE.release()
+
+
+@contextmanager
+def vector_text_metrics(*, pdf_text=False):
     """manifest 的**测量阶段**用矢量的文字度量；交出 `arm(renderer)`，布局 draw 之后再挂。
 
     **布局那一次 draw 不换尺**：`constrained_layout` 这类布局的结果在 ulp 级依赖上一次
@@ -5709,7 +6200,7 @@ def vector_text_metrics():
 
     def arm(renderer) -> None:
         _clear_text_metrics_cache(renderer)
-        _measure_like_vector(renderer)
+        _measure_like_vector(renderer, pdf_text=pdf_text)
         armed.append(renderer)
 
     try:
@@ -5836,8 +6327,12 @@ def _layout_legends_for_measure(state: FigState, fig, vector_metrics: bool = Tru
             scratch = RendererAgg(int(fig.bbox.width), int(fig.bbox.height), fig.dpi)
             # 与 manifest 其余部分同一把尺（`vector_text_metrics`）；一次性的，用完即弃
             if vector_metrics:
-                _measure_like_vector(scratch)
-        el["artist"]._legend_box.draw(scratch)  # noqa: SLF001
+                _measure_like_vector(scratch, pdf_text=state.pdf_text_metrics)
+        # 和 Figure.draw_without_rendering 用相同的测量模式。OffsetBox 仍须完整
+        # 走 draw 以更新每个子项的偏移。一次性画布的像素没有读者，尤其别为
+        # 已按矢量度量排过的公式再解析一遍 Agg 位图。真实 SVG / 导出照常画。
+        with scratch._draw_disabled():  # noqa: SLF001
+            el["artist"]._legend_box.draw(scratch)  # noqa: SLF001
 
 
 def _intersect_frac(a: list[float], b: list[float]) -> list[float] | None:
@@ -5883,6 +6378,8 @@ def _owner_axis_drawn(el: dict) -> bool:
     role = el["role"]
     if role in ("ticks", "ticklabel"):
         art = el["artist"]
+        if role == "ticks" and art.projected_labels:
+            return True
         return axis_drawn(art.ax, art.which)
     if role == "axis_label":
         t = el["artist"]
@@ -6112,11 +6609,11 @@ def build_manifest(state: FigState, stem: str, *, timings: dict | None = None) -
     之后重测。两条路各开一次刻度记忆表，绝不把它跨过两次 draw。
     `timings` 为可选的诊断出参；未传时不增加时钟调用。
     """
-    with ticklabel_memo(), vector_text_metrics() as arm:
+    with ticklabel_memo(), vector_text_metrics(pdf_text=state.pdf_text_metrics) as arm:
         return _build_manifest(state, stem, arm, timings=timings)
 
 
-def prepare_preview(state: FigState, *, timings: dict | None = None) -> None:
+def prepare_preview(state: FigState, *, timings: dict | None = None, frame_paint=None) -> None:
     """Prepare the same layout prerequisites without measuring a discarded manifest.
 
     The final preview manifest is measured from the SVG renderer by
@@ -6125,11 +6622,15 @@ def prepare_preview(state: FigState, *, timings: dict | None = None) -> None:
     """
     start = time.perf_counter() if timings is not None else 0.0
     fig = state.fig
-    with ticklabel_memo(), vector_text_metrics() as arm:
+    with ticklabel_memo(), vector_text_metrics(pdf_text=state.pdf_text_metrics) as arm:
         renderer = _ensure_agg_canvas(fig)
         with pathgeom.in_frame(fig, renderer) as frame:
             if frame.active:
-                with fig._cm_set(layout_engine="none"), image_pixels_skipped(fig):  # noqa: SLF001
+                with (
+                    fig._cm_set(layout_engine="none"),  # noqa: SLF001
+                    image_pixels_skipped(fig),
+                    frame_paint() if frame_paint is not None else nullcontext(),
+                ):
                     fig.canvas.draw()
                 renderer = fig.canvas.get_renderer()
             measured = time.perf_counter() if timings is not None else 0.0
@@ -6220,6 +6721,48 @@ def _ink_bbox(fig, renderer, W: float, H: float) -> list[float] | None:
     return [round(v, 5) for v in vals]
 
 
+def _text_data_coordinates(text, axes, width, height):
+    """Measure the native text transform, including its physical offset, in the output frame."""
+    xlim, ylim = axes.get_xlim(), axes.get_ylim()
+    p0, p1 = text.get_transform().transform(list(zip(xlim, ylim, strict=True)))
+    result = {
+        "x": [*xlim, p0[0] / width, p1[0] / width],
+        "y": [*ylim, 1 - p0[1] / height, 1 - p1[1] / height],
+    }
+    for dim, axis, value in zip(
+        ("x", "y"), (axes.xaxis, axes.yaxis), text.get_position(), strict=True
+    ):
+        name = axis.get_scale()
+        lo, hi, start, end = result[dim]
+        if (
+            not all(math.isfinite(v) for v in (lo, hi, start, end))
+            or start == end
+            or lo == hi
+            or not all(_in_scale_domain(name, v) for v in (lo, hi, value))
+        ):
+            raise ValueError("Invalid text coordinate range")
+        transform = axis.get_transform()
+        if limits := getattr(transform, "_tavotto_linear_break", None):
+            result[dim + "scale"] = limits
+        elif isinstance(transform, mpl.scale.SymmetricalLogTransform):
+            threshold = transform.linthresh
+            # Normalize the inner linear segment to unit slope. Measure one
+            # natural log unit on the outer branch from the actual axis transform.
+            edge, outer = transform.transform([threshold, math.e * threshold])
+            step = threshold * (outer / edge - 1)
+            if not math.isfinite(step) or step <= 0:
+                raise ValueError("Invalid symmetric log text coordinate range")
+            result[dim + "scale"] = {"linthresh": threshold, "logstep": step}
+            # Origin's log scale can have a linear inner region but still requires positive data.
+            if name == "log":
+                result[dim + "scale"]["positive_only"] = True
+        elif name in ("linear", "log", "logit"):
+            result[dim + "scale"] = name
+        else:
+            raise ValueError("Unsupported text coordinate scale")
+    return result
+
+
 def _measure_manifest(
     state: FigState, stem: str, arm, fig, renderer, min_hit=_MIN_HIT_PX, vector_metrics=True
 ) -> dict:
@@ -6302,8 +6845,10 @@ def _measure_manifest(
     bar_baseline_budget = [FINGERPRINT_BUDGET]
     #: V-011 图例一侧的取法：条目数配额（与 geometry 同一个上限、另一份计数器，见 `legend_cover`）
     legend_cover_budget = [pathgeom.TOTAL_BUDGET]
+    empty_key_boxes = {}
     for el in state.elements:
         artist = el["artist"]
+        paint_artist = artist
         if not _owner_axis_drawn(el):
             _drop(el, "not_drawn")
             continue
@@ -6373,11 +6918,11 @@ def _measure_manifest(
         # 改过字（或色条翻转把标签搬了家）之后它就成了旧内容，元素树里对不上
         if el["role"] in ("title", "axis_label", "text", "legend_text"):
             live_text = artist.get_text()
-            if not live_text:
+            info = _legend_entry_info(artist)
+            if not live_text and info is None:
                 _drop(el, "empty_text")
                 continue
             entry["label"] = _relabel(el["label"], live_text)
-            info = _legend_entry_info(artist)
             if info is not None:
                 entry["legend_entry"] = info
                 # 图例示意与它代表的曲线 / 柱看得见的样式对不上（`legend-style-mismatch`）：只读事实，
@@ -6529,23 +7074,86 @@ def _measure_manifest(
         elif el["role"] == "ticks":
             host = gid_by_artist_id.get(id(artist.ax))
             if host:
-                entry["tick_host"] = {"axes_gid": host, "axis": artist.which}
+                axis = getattr(artist.ax, artist.which + "axis")
+                entry["tick_host"] = {
+                    "axes_gid": host,
+                    "axis": getattr(axis, "_tavotto_tick_dimension", artist.which),
+                }
+            projected = artist.projected_labels
             boxes = []
-            for t in artist.labels:
+            for t in () if projected else artist.labels:
                 try:
                     bb = t.get_window_extent(renderer)
                     if bb.width > 0 and bb.height > 0:
                         boxes.append(bb)
                 except Exception:
                     pass
-            if not boxes:
+            if projected:
+                paint_artist, label_boxes, has_locators, projected_props = projected
+                if label_boxes:
+                    box = Bbox.union(label_boxes)
+                    entry["bbox"] = [box.x0, 1 - box.y1, box.width, box.height]
+                else:
+                    entry["bbox"] = [0.0, 0.0, 0.0, 0.0]
+                entry["geometry"] = {
+                    "kind": "multi_path",
+                    "paths": [
+                        {
+                            "closed": True,
+                            "points": [
+                                [b.x0, 1 - b.y0],
+                                [b.x1, 1 - b.y0],
+                                [b.x1, 1 - b.y1],
+                                [b.x0, 1 - b.y1],
+                            ],
+                        }
+                        for b in label_boxes
+                    ],
+                    "fill": True,
+                    "stroke": False,
+                }
+                props = set(projected_props)
+                if has_locators:
+                    props.update(("major_mode", "major_step"))
+                # Category labels keep their worksheet positions but the
+                # intervening marks still use the regular XY locators.
+                if has_locators or (artist.which in ("x", "y") and "minor_length" in props):
+                    props.add("minor_visible")
+                    if tick_minor_visible(artist.ax, artist.which):
+                        props.update(("minor_mode", "minor_step"))
+                entry["editable"] = [f for f in entry["editable"] if f["prop"] in props]
+                for f in entry["editable"]:
+                    if f["prop"] in ("major_mode", "minor_mode"):
+                        f["options"] = list(dict.fromkeys([f["value"], "step"]))
+                    elif f["prop"] == "format":
+                        f["options"] = [v for v in f["options"] if v == "auto" or v.endswith("f")]
+            elif boxes:
+                x0 = min(b.x0 for b in boxes)
+                y0 = min(b.y0 for b in boxes)
+                x1 = max(b.x1 for b in boxes)
+                y1 = max(b.y1 for b in boxes)
+                entry["bbox"] = [x0 / W, 1.0 - y1 / H, (x1 - x0) / W, (y1 - y0) / H]
+            elif properties := getattr(
+                getattr(artist.ax, artist.which + "axis"), "_tavotto_grid_locator_fields", None
+            ):
+                # A bound grid or colour scale has a real locator even with its labels
+                # hidden. Keep its inspector without giving it a canvas hit target.
+                entry["bbox"] = [0.0, 0.0, 0.0, 0.0]
+                entry["geometry"] = {
+                    "kind": "multi_path",
+                    "paths": [],
+                    "fill": False,
+                    "stroke": False,
+                }
+                entry["editable"] = [f for f in entry["editable"] if f["prop"] in properties]
+                for field in entry["editable"]:
+                    if field["prop"] == "major_mode":
+                        field["options"] = ["auto", "step"]
+                    elif field["prop"] == "visible":
+                        field.update(visibility_field(state.applied[el["gid"], "visible"]))
+            else:
                 _drop(el, "no_geometry")
                 continue
-            x0 = min(b.x0 for b in boxes)
-            y0 = min(b.y0 for b in boxes)
-            x1 = max(b.x1 for b in boxes)
-            y1 = max(b.y1 for b in boxes)
-            entry["bbox"] = [x0 / W, 1.0 - y1 / H, (x1 - x0) / W, (y1 - y0) / H]
         elif isinstance(artist, SeriesGroup):
             boxes = []
             # 完全被裁到框外的 Patch 成员：子元素自己的 bbox 保留数据位置（可选），但
@@ -6657,13 +7265,17 @@ def _measure_manifest(
                         "detail": {"hosts": hosts},
                     }
                 ]
-        elif el["role"] == "legend_text" and _entry_is_hidden(artist):
-            # 隐藏中的图例项：Text 对象已经不在图例盒里，它自己量出来的框是
-            # 上一次布局的残影。它「住在」图例里，就报图例的框——元素表里必须
-            # 留着它，否则「恢复显示」那个入口跟着一起消失
+        elif el["role"] == "legend_text" and (_entry_is_hidden(artist) or not artist.get_text()):
+            # A hidden row is absent from the layout and belongs to the legend.
+            # A displayed row with an empty caption still has its own key slot.
             leg = artist._mm_legend_entry[0]  # noqa: SLF001
             try:
-                bb = leg.get_window_extent(renderer)
+                if _entry_is_hidden(artist):
+                    bb = leg.get_window_extent(renderer)
+                else:
+                    if leg not in empty_key_boxes:
+                        empty_key_boxes[leg] = empty_caption_boxes(leg, renderer)
+                    bb = empty_key_boxes[leg][artist]
                 entry["bbox"] = [
                     float(bb.x0 / W),
                     float(1.0 - bb.y1 / H),
@@ -6693,7 +7305,9 @@ def _measure_manifest(
                 else:
                     bb = artist.get_window_extent(renderer)
                 if isinstance(artist, Text):
-                    bb = _text_ink_extent(artist, bb, renderer)
+                    bb = _text_ink_extent(
+                        artist, bb, renderer, pdf_text=vector_metrics and state.pdf_text_metrics
+                    )
                 if not _finite_box(bb) or (bb.width <= 0 and bb.height <= 0):
                     # 这一支只剩**非 Collection** 的 artist（上面那支已经把
                     # 整族接走了），它们没有数据范围可换算——量不出框就如实
@@ -6732,6 +7346,24 @@ def _measure_manifest(
             geom = pathgeom.element_geometry(artist, W, H, budget)
             if geom is not None:
                 entry["geometry"] = geom
+            # 线 / 散点序列的首个 / 末个数据点（Agent 锚点 first / last 用；不从抽稀后的 geometry 反推）
+            if el["role"] in ("line", "scatter"):
+                ends = pathgeom.series_endpoints(artist, W, H)
+                if ends is not None:
+                    entry["endpoints"] = ends
+        elif el["role"] == "artist" and id(artist) in state.stroke_sources:
+            lines = state.stroke_sources[id(artist)]
+            if lines.get_paths():
+                geom = pathgeom.element_geometry(lines, W, H, budget)
+                if geom is not None:
+                    entry["geometry"] = geom
+            else:
+                entry["geometry"] = {
+                    "kind": "multi_path",
+                    "paths": [],
+                    "fill": False,
+                    "stroke": False,
+                }
         elif el["role"] == "bar_series":
             # 柱形系列是伪元素（SVG 里没有它的节点），并集 bbox 会把柱与柱之间的
             # 空白一起罩住——选中一组柱画出来的是一个大矩形，认不出选中的是
@@ -6830,7 +7462,7 @@ def _measure_manifest(
         # 绘制事实：命中评分要知道「谁画在谁上面」与「上面那块填充盖不盖得住」
         # （ADR 0086）。在所有 geometry 分支之后统一盖章，包括不出端点的箭头。
         if "geometry" in entry:
-            pathgeom.stamp_paint(entry["geometry"], artist, paint_ranks)
+            pathgeom.stamp_paint(entry["geometry"], paint_artist, paint_ranks)
         # 裁剪框（figure 分数、top-origin）：matplotlib 会在这个框处把这个元素
         # 切掉，框外的部分一笔都不会画。**bbox 不含这一维**——数据远超坐标轴
         # 范围的散点 / 曲线，`get_window_extent` / `get_datalim` 给的是**未裁剪的
@@ -6879,6 +7511,10 @@ def _measure_manifest(
                 if isinstance(artist, Text):
                     dx, dy = artist.get_transform().transform(artist.get_position())
                     drag_prop = "pos_frac"
+                    data_axes = getattr(artist, "_tavotto_data_axes", None)
+                    if data_axes is not None:
+                        entry["data_coordinates"] = _text_data_coordinates(artist, data_axes, W, H)
+                        drag_prop = "pos_data"
                 elif isinstance(artist, (AnchoredOffsetbox, AnnotationBbox)):
                     # 锚定框 / 插框：锚点 = 框的左下角，与 setter 同一把尺（`offsetbox_frame`：
                     # AnnotationBbox 不含箭头）

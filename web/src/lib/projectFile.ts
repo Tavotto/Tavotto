@@ -162,3 +162,8 @@ export function bindingForProject(
 ): ProjectFileBinding | null {
   return binding && projectId && binding.projectId === projectId ? binding : null
 }
+
+/** 写入期间产生新编辑不会换基线。项目、文件或修订任一改变，回执就不能再替换绑定。 */
+export function sameProjectFileVersion(a: ProjectFileBinding | null, b: ProjectFileBinding | null): boolean {
+  return a?.projectId === b?.projectId && a?.file === b?.file && a?.revision === b?.revision
+}

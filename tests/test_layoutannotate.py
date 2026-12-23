@@ -135,6 +135,14 @@ def test_a_panel_that_cannot_be_measured_degrades_to_its_frame(project):
     assert err["detail"] == {"panel": "P1", "reason": "needs_input"}
 
 
+def test_same_batch_item_anchor_records_the_real_object_id(project):
+    """引线跟随只认稳定 id：同批目标落成的 id 要记进持久锚点，只有名字的跟不了。"""
+    s = la.read_scene(project, "组图", measure)
+    out = la.propose(project, "组图", _items(), measure, base_revision=s["base_revision"])
+    by_type = {o["type"]: o for o in out["objects"]}
+    assert by_type["text"]["anchor"]["anchors"][0]["item"]["local_id"] == by_type["arrow"]["id"]
+
+
 def test_echo_says_what_the_anchor_actually_landed_on(project):
     s = la.read_scene(project, "组图", measure)
     out = la.propose(project, "组图", _items(), measure, base_revision=s["base_revision"])

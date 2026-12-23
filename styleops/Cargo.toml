@@ -1,0 +1,25 @@
+[package]
+name = "tavotto-styleops"
+version = "0.0.0"
+edition = "2024"
+rust-version = "1.95"
+license = "AGPL-3.0-only"
+description = "样式刷的套用规则内核：哪一处写成什么值（ADR 0250）。零依赖，编成 WASM"
+publish = false
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[lints.rust]
+unexpected_cfgs = { level = "warn", check-cfg = ['cfg(kani)'] }
+
+[profile.release]
+opt-level = "z"
+lto = true
+codegen-units = 1
+panic = "abort"
+strip = true
+debug = false
+
+# 独立工作区：不被仓库别处的 Cargo 工作区收进去
+[workspace]

@@ -586,3 +586,62 @@ def test_missing_root_does_not_create_anything_and_no_cache_fallback(store, tmp_
     with pytest.raises(ValueError, match="storage root"):
         svgstore.inspect_portable_store(storage_root=None)
     assert not missing.parent.exists()
+
+
+def test_one_save_verifies_identical_portable_bytes_once_but_reads_each_file_twice(
+    store, monkeypatch
+):
+    project, root, _ = store
+    pair = {_metadata(root, name) for name in ("entries", "snapshots")}
+    assert len({path.read_bytes() for path in pair}) == 1
+    validations = []
+    reads = Counter()
+    validate = svgstore._validate_record
+    read = svgstore._read_file
+
+    def observe_record(record, **kwargs):
+        payload = validate(record, **kwargs)
+        if payload["identity"]["source_id"] == SOURCE:
+            validations.append(payload)
+        return payload
+
+    def observe_file(path, limit):
+        if path in pair:
+            reads[path] += 1
+        return read(path, limit)
+
+    monkeypatch.setattr(svgstore, "_validate_record", observe_record)
+    monkeypatch.setattr(svgstore, "_read_file", observe_file)
+    for i in (1, 2):
+        _publish(project, root, source=f"other-{i}.pdf")
+        assert reads == {path: 2 * i for path in pair}
+        assert len(validations) == i
+
+
+@pytest.mark.parametrize("damage", ["digest", "filename"])
+def test_cleanup_rechecks_unchanged_stat_and_valid_bytes_under_another_name(
+    damage, store, monkeypatch
+):
+    project, root, _ = store
+    snapshot = _metadata(root, "snapshots")
+    before = snapshot.stat()
+    data = snapshot.read_bytes()
+    extra = root / "blobs" / ("e" * 64 + ".pdf")
+    extra.write_bytes(b"unreferenced")
+    cleanup = svgstore._durable_cleanup
+
+    def damage_before_cleanup(*args, **kwargs):
+        if damage == "digest":
+            changed = data.replace(b"script-revision", b"script-revisioN")
+            assert changed != data
+            snapshot.write_bytes(changed)
+            os.utime(snapshot, ns=(before.st_atime_ns, before.st_mtime_ns))
+            assert snapshot.stat().st_size == before.st_size
+        else:
+            (snapshot.parent / ("f" * 64 + ".json")).write_bytes(data)
+        return cleanup(*args, **kwargs)
+
+    monkeypatch.setattr(svgstore, "_durable_cleanup", damage_before_cleanup)
+    with pytest.raises(ValueError, match="checksum" if damage == "digest" else "filename"):
+        _publish(project, root, source="another.pdf")
+    assert extra.read_bytes() == b"unreferenced"

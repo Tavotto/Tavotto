@@ -1262,6 +1262,32 @@ jobs:
           retention-days: 7
           if-no-files-found: warn
 
+      # TLC runs only on the hosted verifier. The runner checks the jar digest before Java starts.
+      - name: 校验启动、渲染与保存协议的有限状态模型
+        id: protocol-models
+        env:
+          # GITHUB_SHA identifies the tested merge. Keep the PR branch separately.
+          PROTOCOL_PR_HEAD: ${{ github.event.pull_request.head.sha }}
+        timeout-minutes: 8
+        shell: bash
+        run: |
+          set -euo pipefail
+          jar="$RUNNER_TEMP/tla2tools.jar"
+          curl --proto '=https' --proto-redir '=https' --fail --silent --show-error --location \
+            --retry 3 --connect-timeout 10 --max-time 60 \
+            --output "$jar" https://github.com/tlaplus/tlaplus/releases/download/v1.8.0/tla2tools.jar
+          PATH="$JAVA_HOME_21_X64/bin:$PATH" python -I -B scripts/dev/startup_models/check.py \
+            "$jar" "$RUNNER_TEMP/tavotto-models"
+      - name: 上传协议检查证据与反例
+        if: always() && steps.protocol-models.outcome != 'skipped'
+        continue-on-error: true
+        uses: actions/upload-artifact@v6
+        with:
+          name: protocol-models-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/tavotto-models/
+          retention-days: 7
+          if-no-files-found: warn
+
   # 跨平台是产品承诺，就得跨平台跑——但**在哪个提交上跑**分了工：
   # backend-fast 守 Python 下界、主开发版本与上界，每个 PR push 都回来；
   # backend-platforms 守 mac / Windows 的平台相关代码（数据目录、worker
@@ -1643,6 +1669,32 @@ jobs:
         run: |
           python scripts/ci/compat_matrix.py --smoke --no-fidelity \
             --gate pr --out "$RUNNER_TEMP/compat"
+      # 同一份锁文件与字体，另起服务，对固定示例检查正确性（判红）并记录 60 次热请求的 HTTP P95
+      # （托管机负载波动大，超 300 ms 只出 warning；预算在固定实验机上判）。
+      # 这条快速检查不读写固定实验机基线，也不能证明桌面已显示对应的画面。
+      - name: 断言双曲线热渲染与导出（P95 只记录）
+        timeout-minutes: 6
+        env:
+          TAVOTTO_CI_STATE_ROOT: ${{ runner.temp }}/pr-render
+          OMP_NUM_THREADS: "1"
+          OPENBLAS_NUM_THREADS: "1"
+        run: |
+          set -euo pipefail
+          cp -R examples/figures "$RUNNER_TEMP/pr-figures"
+          worker=$(command -v python)
+          TAVOTTO_WORKER_PYTHON="$worker" python scripts/ci/benchmark.py \
+            --mode pr --check-render-budget --check-cold-start --repeat 60 \
+            --figures "$RUNNER_TEMP/pr-figures"
+          test -s "$TAVOTTO_CI_STATE_ROOT/reports/benchmark.json"
+      - name: 上传渲染采样记录
+        if: always()
+        continue-on-error: true
+        uses: actions/upload-artifact@v6
+        with:
+          name: pr-render-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/pr-render/reports/benchmark.json
+          retention-days: 7
+          if-no-files-found: warn
       - name: 失败诊断
         if: failure()
         uses: actions/upload-artifact@v6
@@ -1994,16 +2046,19 @@ jobs:
               sys.exit(f"find_workerd() -> {found!r}，不是刚建的 {want}")
           PY
           python -m pytest tests/test_equivalence_matrix.py tests/test_worker_roundtrip.py \
-            tests/test_engine_files_incomplete.py \
+            tests/test_engine_files_incomplete.py tests/test_chart_process.py \
             -k workerd -p no:cacheprovider -q -rs --junitxml "${{ runner.temp }}/workerd-pytest.xml"
           python - <<'PY'
-          import xml.etree.ElementTree as ET, os
+          import xml.etree.ElementTree as ET, os, sys
           root = ET.parse(os.path.join(os.environ["RUNNER_TEMP"], "workerd-pytest.xml")).getroot()
           cases = list(root.iter("testcase"))
           ran = [c for c in cases if c.find("skipped") is None]
           assert ran, "workerd 那批用例一条都没真跑（全 skip）——产物没被认出来，这一步就成了空转"
           ran_961 = [c for c in ran if "engine_files_incomplete" in c.get("classname", "")]
           assert ran_961, "#961 的 workerd 启动期缺件用例没真跑"
+          charts = [c for c in cases if c.get("classname", "").split(".")[-1] == "test_chart_process"]
+          if not charts or any(c.find("skipped") is not None for c in charts):
+              sys.exit("workerd 图表恢复、取消和重试边界用例缺失或跳过")
           print(f"真跑了 {len(ran)} 条 workerd 用例（其中 #961 {len(ran_961)} 条）")
           PY
 
@@ -2055,6 +2110,14 @@ jobs:
       - run: cargo test --locked
       - name: 校验 vecops.wasm 与源码逐字节一致
         run: ./build.sh --check
+      # 样式刷的套用规则内核（ADR 0250）：同一套做法、零依赖，跟在同一个 job 里省一次装工具链。Kani 证明在 styleops-proofs.yml
+      - name: 校验样式刷内核：fmt / clippy / 用例 / wasm 与源码一致
+        working-directory: styleops
+        run: |
+          cargo fmt --check
+          cargo clippy --locked --all-targets --no-deps -- -D warnings
+          cargo test --locked
+          ./build.sh --check
 
   desktop-shell:
     if: (github.event_name == 'pull_request' || github.event_name == 'merge_group') && needs.docs-scope.outputs.docs_only != 'true'
@@ -2784,6 +2847,8 @@ jobs:
 
       - name: 装 web 依赖与本片的浏览器（${{ matrix.browsers }}）
         working-directory: web
+        # 装依赖单独计时（与 posix-e2e 一致）：下载挂住时以「安装超时」红，不拖到 job 级硬杀。
+        timeout-minutes: 10
         # webkit = macOS 桌面壳（WKWebView）与 Safari 的引擎（审计 P1-03）：黄金路径与
         # 可访问性在它上面各跑一遍——只在跑 webkit project 的那一片上装（matrix.browsers）。
         #
@@ -3237,7 +3302,9 @@ jobs:
       contents: read
       actions: write
     runs-on: ubuntu-24.04
-    timeout-minutes: 45
+    # 装依赖的几步各有时限（web 依赖 3 + 系统依赖 12 + 浏览器 7），测试步 35；job 级要装得下它们的最坏和，
+    # 否则硬杀发生在测试步自己超时之前，收集步骤不跑、没有日志。
+    timeout-minutes: 65
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-python@v6
@@ -3287,6 +3354,39 @@ jobs:
         # 不构建 = 四条 mcp-canvas 用例 ENOENT（#290 full-ci run 34014889780）。
         run: python scripts/build_mcp_widget.py
 
+      # ── 装依赖与跑测试分开计时（2026-12-22，run 51063249771：Ubuntu 源 18 kB/s，装字体包花了 21 分钟，
+      #    和测试挤在同一步的 35 分钟里，81 条全过仍判超时）。测试步里不许再装任何东西。
+      - name: 装 web 依赖
+        working-directory: web
+        timeout-minutes: 3
+        run: pnpm install --frozen-lockfile
+
+      # 系统依赖 = `--with-deps` 会装的那一组，清单由当前版本的 Playwright 现列；.deb 按 runner 镜像版本
+      # + 清单哈希缓存（push main 上由 cache-seed 种），命中时不访问 Ubuntu 镜像。
+      - name: 装 Playwright 系统依赖：列包并识别镜像
+        working-directory: web
+        timeout-minutes: 2
+        run: |
+          ../scripts/ci/playwright_linux_deps_list.sh "$RUNNER_TEMP/playwright-apt-packages.txt" chromium
+          echo "APT_IMAGE_KEY=${ImageOS}-${ImageVersion}" >> "$GITHUB_ENV"
+          echo "PLAYWRIGHT_APT_LIST_SHA=$(sha256sum "$RUNNER_TEMP/playwright-apt-packages.txt" | cut -c1-16)" >> "$GITHUB_ENV"
+      - name: 缓存 Playwright 系统依赖的 .deb 下载
+        uses: actions/cache@v5
+        with:
+          path: ${{ runner.temp }}/playwright-apt-debs/*.deb
+          key: playwright-apt-debs-v1-${{ env.APT_IMAGE_KEY }}-${{ env.PLAYWRIGHT_APT_LIST_SHA }}
+          restore-keys: playwright-apt-debs-v1-${{ env.APT_IMAGE_KEY }}-
+        id: playwright-apt-cache
+      - name: 装 Playwright 的系统依赖
+        timeout-minutes: 12
+        env:
+          APT_CACHE_HIT: ${{ steps.playwright-apt-cache.outputs.cache-hit }}
+        run: scripts/ci/install_tauri_linux_deps.sh "${RUNNER_TEMP}/playwright-apt-debs" "${RUNNER_TEMP}/playwright-apt-packages.txt"
+      - name: 装 Playwright 的浏览器
+        working-directory: web
+        timeout-minutes: 7
+        run: ../scripts/ci/retry_download.sh pnpm exec playwright install chromium
+
       - name: Playwright 黄金路径（真实界面 + python -m tavotto）
         working-directory: web
         env:
@@ -3304,11 +3404,6 @@ jobs:
         # step 级超时把挂起变成带日志的失败。
         timeout-minutes: 35
         run: |
-          pnpm install --frozen-lockfile
-          # `--with-deps` 自己跑 apt-get update，不经 install_tauri_linux_deps.sh 的换镜像；
-          # 先挑一个此刻连得上的 Ubuntu 镜像（azure 通就什么都不改）。
-          ../scripts/ci/apt_use_reachable_mirror.sh
-          pnpm exec playwright install --with-deps chromium
           # 先让 Playwright 报出本 shard 的预期用例，再真正执行；
           # 注册表校验以计划的身份集合为主语，不许因为没有执行就悄悄漏报。
           # 防止 config 的 TAVOTTO_E2E_JSON 把 --list 的 JSON 输到真实运行报告路径。
@@ -3700,6 +3795,31 @@ jobs:
         if: matrix.pnpm == true
         working-directory: web
         run: pnpm install --frozen-lockfile
+
+      # ── Playwright 系统依赖的 .deb（第一类）。与 posix-e2e 同一组命令与同一把键，只有 `if:` 不同
+      #    （看护：tests/test_merge_queue_workflows.py::TestPosixE2EInstall）。
+      - name: 装 Playwright 系统依赖：列包并识别镜像
+        if: matrix.workspace == 'workerd' && runner.os == 'Linux'
+        working-directory: web
+        timeout-minutes: 2
+        run: |
+          ../scripts/ci/playwright_linux_deps_list.sh "$RUNNER_TEMP/playwright-apt-packages.txt" chromium
+          echo "APT_IMAGE_KEY=${ImageOS}-${ImageVersion}" >> "$GITHUB_ENV"
+          echo "PLAYWRIGHT_APT_LIST_SHA=$(sha256sum "$RUNNER_TEMP/playwright-apt-packages.txt" | cut -c1-16)" >> "$GITHUB_ENV"
+      - name: 缓存 Playwright 系统依赖的 .deb 下载
+        if: matrix.workspace == 'workerd' && runner.os == 'Linux'
+        uses: actions/cache@v5
+        with:
+          path: ${{ runner.temp }}/playwright-apt-debs/*.deb
+          key: playwright-apt-debs-v1-${{ env.APT_IMAGE_KEY }}-${{ env.PLAYWRIGHT_APT_LIST_SHA }}
+          restore-keys: playwright-apt-debs-v1-${{ env.APT_IMAGE_KEY }}-
+        id: playwright-apt-cache
+      - name: 装 Playwright 的系统依赖
+        if: matrix.workspace == 'workerd' && runner.os == 'Linux'
+        timeout-minutes: 12
+        env:
+          APT_CACHE_HIT: ${{ steps.playwright-apt-cache.outputs.cache-hit }}
+        run: scripts/ci/install_tauri_linux_deps.sh "${RUNNER_TEMP}/playwright-apt-debs" "${RUNNER_TEMP}/playwright-apt-packages.txt"
 
       # ── rust-cache（第二类：编译缓存）。shared-key / workspaces 与消费者逐字相同（上表）。
       - uses: dtolnay/rust-toolchain@stable
