@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import re
 import statistics
+import unicodedata
 from collections.abc import Sequence
 
 #: `FigureRecipe.convention` 的闭集
@@ -104,13 +105,136 @@ def not_curves(x: str | None, ys: Sequence[str]) -> tuple[str, ...]:
     return out if len(out) < len(ys) else ()
 
 
+# --------------------------------------------------------------------------- 几条曲线之间的关系（只看列名）
+_BRACKET_TAIL = re.compile(r"\s*[(（\[【]([^()（）\[\]【】]*)[)）\]】]\s*$")
+_FIT_TAIL = re.compile(r"[\s_\-]*[(（\[]?(?:fit|fitted|fitting|拟合|拟合曲线)[)）\]]?\s*$", re.I)
+
+
+def _folded(name: str) -> str:
+    return re.sub(r"\s+", " ", unicodedata.normalize("NFKC", name)).strip().casefold()
+
+
+def fit_pairs(ys: Sequence[str]) -> dict[int, int]:
+    """`X` 与 `X Fit`（`_fit` / `(fit)` / `拟合`）是一对：`{拟合列下标: 实测列下标}`。去掉尾缀后要与另一列的名字**恰好相同**、一对一；
+    只有 `Fit` 一列、`Fit Envelope`、`Profit` 都不算。拟合值来自用户的表，这里不做任何拟合。"""
+    at = {_folded(y): i for i, y in enumerate(ys)}
+    out: dict[int, int] = {}
+    for i, y in enumerate(ys):
+        m = _FIT_TAIL.search(y)
+        if not m or not m.start() or not re.match(r"[\s_\-(（\[拟]", y[m.start() :]):
+            continue
+        base = at.get(_folded(y[: m.start()]))
+        if base is not None and base != i:
+            out[i] = base
+    return out if len(set(out.values())) == len(out) and not set(out) & set(out.values()) else {}
+
+
+#: 「数值 + 单位」写在名字里的条件（150 °C、2 mM、10 min）。没有单位的编号（Sample 1、Cycle 2）不是条件的大小
+_CONDITION = re.compile(
+    r"(?<![\w.])([-−]?\d+(?:\.\d+)?)\s*(°\s*C|℃|C|K|nM|[uµμ]M|mM|M|mg/mL|[uµμ]g/mL|ng/mL|wt%|at%|%|ms|s|min|h|days?|d|mV|V|mT|T|rpm|bar|kPa|MPa|GPa|Pa|mW|W|Hz|kHz)(?![\w/])"
+)
+ORDERED_MIN = 3
+
+
+def ordered_series(ys: Sequence[str]) -> list[int] | None:
+    """几条曲线是同一个条件的几个水平（`150 C PL`、`175 C PL`、`200 C PL`）→ 每条的大小次序（0 = 最小）；不是 = None。
+    去掉那个「数值 + 单位」之后名字要完全相同、单位相同、数值各不相同、至少 `ORDERED_MIN` 条。括号里的数不认：那多半是结果（拟合出的寿命）。"""
+    if len(ys) < ORDERED_MIN:
+        return None
+    vals, rests = [], set()
+    for y in ys:
+        plain = re.sub(r"[(（\[【][^()（）\[\]【】]*[)）\]】]", " ", y)
+        found = list(_CONDITION.finditer(plain))
+        if len(found) != 1:
+            return None
+        m = found[0]
+        vals.append(float(m[1].replace("−", "-")))
+        rests.add((_folded(plain[: m.start()] + " " + plain[m.end() :]), _folded(m[2])))
+    if len(rests) != 1 or len(set(vals)) != len(vals):
+        return None
+    rank = sorted(vals)
+    return [rank.index(v) for v in vals]
+
+
+#: viridis 上等距的 13 个取样点，只取前 3/4（再往后太浅，白底上看不清）；小的深、大的浅，灰度打印也分得出次序
+_RAMP = (
+    "#440154",
+    "#48186a",
+    "#472d7b",
+    "#424086",
+    "#3b528b",
+    "#33638d",
+    "#2c728e",
+    "#26828e",
+    "#21918c",
+    "#1f9f88",
+    "#27ad81",
+    "#3dbc74",
+    "#5cc863",
+)
+
+
+def ramp(n: int) -> list[str]:
+    """`n` 条有序曲线的颜色：五条以内只用前十档（每条对白底的对比都不低于 3），更多用到 75%。"""
+    last = 9 if n <= 5 else len(_RAMP) - 1
+    return [_RAMP[round(i * last / (n - 1))] for i in range(n)] if n > 1 else [_RAMP[0]]
+
+
+#: 列名里没写单位时，只有这些词当纵轴标题（量的名字）；`Imaging model` / `Clinical model` 的共同词 `model` 不是量
+_QUANTITY = frozenset(
+    """counts count intensity absorbance transmittance reflectance signal current voltage potential
+    conductivity capacitance concentration temperature pressure strain stress accuracy loss
+    强度 计数 吸光度 透过率 透射率 反射率 电流 电压 温度 浓度 应力 应变 准确率 损失""".split()
+)
+
+
+def shared_quantity(ys: Sequence[str]) -> tuple[str, list[str]] | None:
+    """几条曲线的共同量名 → `(纵轴标题, 每条在图例里的短名)`；没有 = None。
+
+    名字末尾的整词相同（`150 C PL Intensity (a.u.)`、`175 C PL Intensity (a.u.)` → `PL Intensity (a.u.)`，图例只写 `150 C`、`175 C`）。
+    括号里的单位要全都相同；没写单位时共同词的最后一个得是量的名字（`_QUANTITY`）。只有单位相同、没有共同量名仍不写标题（#2944）。
+    短名会变空或重名时图例保留原名。"""
+    if len(ys) < 2:
+        return None
+    tails = [_BRACKET_TAIL.search(y) for y in ys]
+    units = {m[1].strip() if m else None for m in tails}
+    if len(units) != 1:
+        return None
+    unit = units.pop()
+    bodies = [(y[: m.start()] if m else y).split() for y, m in zip(ys, tails)]
+    k = 0
+    while all(len(b) > k for b in bodies) and len({b[-1 - k].casefold() for b in bodies}) == 1:
+        k += 1
+    # `150 C PL`：C 是前面那个数的单位，留在各条的名字里，不进标题
+    if k and any(len(b) > k and _CONDITION.fullmatch(f"{b[-k - 1]} {b[-k]}") for b in bodies):
+        k -= 1
+    if not k:
+        return None
+    part = bodies[0][-k:]
+    if not unit and part[-1].casefold() not in _QUANTITY:
+        return None
+    if len("".join(part)) < 3 and not re.search(r"[^\x00-\x7f]", part[-1]):
+        return None
+    if not re.search(r"[^\W\d_]", part[-1]) or _FIT_TAIL.fullmatch(part[-1]):
+        return None
+    short = [" ".join(b[:-k]) for b in bodies]
+    if any(not n for n in short) or len({n.casefold() for n in short}) != len(short):
+        short = list(ys)
+    title = " ".join(part)
+    return (f"{title} ({unit})" if unit else title), short
+
+
 __all__ = [
     "CONVENTIONS",
     "calibration",
     "decision_curve",
+    "fit_pairs",
     "negated_imag",
     "not_curves",
     "nyquist",
+    "ordered_series",
+    "ramp",
     "reversed_x",
+    "shared_quantity",
     "unit_diagonal",
 ]

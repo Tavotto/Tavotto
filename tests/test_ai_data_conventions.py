@@ -152,3 +152,94 @@ def test_naming_a_side_column_still_draws_it(project):
         answers={"x": "Photon energy (eV)", "y": "Tauc value"},
     ).get_json()
     assert out["roles"]["y"] == ["Tauc value"]
+
+
+@pytest.mark.parametrize(
+    ("ys", "want"),
+    [
+        (["A", "A Fit", "B", "B Fit"], {1: 0, 3: 2}),
+        (["a_nm", "a_nm_fit"], {1: 0}),
+        (["样品A", "样品A拟合"], {1: 0}),
+        (["PL (96 ns)", "PL (96 ns) Fit"], {1: 0}),
+        (["Raw Counts", "Fit Envelope"], {}),
+        (["Pro", "Profit"], {}),
+        (["Signal", "Fit"], {}),
+    ],
+)
+def test_fit_pairs(ys, want):
+    assert C.fit_pairs(ys) == want
+
+
+@pytest.mark.parametrize(
+    ("ys", "want"),
+    [
+        (["200 C PL", "150 C PL", "175 C PL"], [2, 0, 1]),
+        (["0 mM", "10 mM", "2 mM"], [0, 2, 1]),
+        (["150 C PL", "175 C PL"], None),  # 两条用不着渐变
+        (["Sample 1", "Sample 2", "Sample 3"], None),
+        (["Cycle 1 (mA)", "Cycle 2 (mA)", "Cycle 3 (mA)"], None),
+        (["PL (96 ns)", "PL (54 ns)", "PL (31 ns)"], None),  # 括号里是拟合出的寿命，不是条件
+        (["150 C PL", "175 C PL", "200 K PL"], None),
+        (["150 C PL", "175 C Abs", "200 C PL"], None),
+    ],
+)
+def test_ordered_series(ys, want):
+    assert C.ordered_series(ys) == want
+
+
+@pytest.mark.parametrize("n", range(2, 9))
+def test_the_ramp_gets_lighter_step_by_step(n):
+    def lum(h):
+        c = [int(h[i : i + 2], 16) / 255 for i in (1, 3, 5)]
+        lin = [v / 12.92 if v <= 0.04045 else ((v + 0.055) / 1.055) ** 2.4 for v in c]
+        return 0.2126 * lin[0] + 0.7152 * lin[1] + 0.0722 * lin[2]
+
+    got = [lum(h) for h in C.ramp(n)]
+    assert got == sorted(got) and len(set(got)) == n
+    if n <= 5:
+        assert 1.05 / (got[-1] + 0.05) >= 3
+
+
+@pytest.mark.parametrize(
+    ("ys", "want"),
+    [
+        (
+            ["150 C PL Intensity (a.u.)", "175 C PL Intensity (a.u.)"],
+            ("PL Intensity (a.u.)", ["150 C", "175 C"]),
+        ),
+        (["Reference Counts", "Modified A Counts"], ("Counts", ["Reference", "Modified A"])),
+        (["Imaging model", "Clinical model"], None),  # model 不是量
+        (["Sample A (mA cm-2)", "Sample B (mA cm-2)"], None),  # 只有单位相同，不写标题（#2944）
+        (["Cycle 1 (mA)", "Cycle 2 (mA)"], None),
+        (["A Intensity (a.u.)", "B Intensity (V)"], None),
+        (["Intensity (a.u.)", "B Intensity (a.u.)"], ("Intensity (a.u.)", None)),  # 短名会变空
+    ],
+)
+def test_shared_quantity(ys, want):
+    got = C.shared_quantity(ys)
+    assert got == (want and (want[0], want[1] or ys))
+
+
+def test_measured_points_and_their_fit_are_drawn_and_verified(project):
+    _m, client, figs, _s = project
+    rows = [(t, math.exp(-t / 30) + 0.02 * (-1) ** t, math.exp(-t / 30)) for t in range(0, 60, 3)]
+    table(figs, ["time_ns", "film A", "film A Fit"], rows)
+    codes, y, script = drawn(client, figs)
+    assert codes[0] == "line_points" and y == ["film A", "film A Fit"]
+    assert "DRAW = ['points', 'line']" in script
+    assert "PALETTE = ['#0072B2', '#0072B2']" in script
+
+
+def test_a_temperature_series_is_coloured_in_order(project):
+    _m, client, figs, _s = project
+    rows = [
+        (400 + 2 * i, *(math.exp(-(((i - 50) / 20) ** 2)) * k for k in (3, 2, 1)))
+        for i in range(100)
+    ]
+    table(figs, ["Wavelength (nm)", *(f"{t} C Intensity (a.u.)" for t in (150, 175, 200))], rows)
+    _codes, _y, script = drawn(client, figs)
+    assert f"PALETTE = {C.ramp(3)!r}" in script
+    assert (
+        "YLABEL = 'Intensity (a.u.)'" in script
+        and "YLABELS = ['150 C', '175 C', '200 C']" in script
+    )

@@ -41,6 +41,7 @@ import tokenize
 from dataclasses import dataclass, replace
 
 from . import (
+    ai_data_conventions as conventions,
     ai_data_figure as adf,
     ai_data_recipe as recipe_mod,
     xlsxread,
@@ -3078,18 +3079,39 @@ def _trend_layer_lines(
 def _trend_marker_kwargs(with_line: bool, with_points: bool, width: float) -> str:
     """图例示意要与图上的画法同形：折线带线宽，圆点带记号（只画点的图线型留空）。"""
     if with_line and with_points:
-        return f", linewidth={width!r}, marker='o', markersize=3, markeredgewidth=0"
+        # 点密到不画圆点时（`dots_apart`），图例里也不带圆点
+        return f", linewidth={width!r}, marker='o' if dots else 'None', markersize=3, markeredgewidth=0"
     if with_line:
         return f", linewidth={width!r}"
     return ""
 
 
-def _trend_legend_handle_lines(with_line: bool, with_points: bool, width: float) -> list[str]:
+def _dots_line(with_line: bool, with_points: bool) -> list[str]:
+    """图例示意用：图上到底画没画圆点（至少一条画了 = 有）。只有「点 + 线」的图才需要。"""
+    if not (with_line and with_points):
+        return []
+    return ["    dots = any(dots_apart(finite_pairs(*pool)[0], axes[0][0]) for pool in pools)"]
+
+
+def _trend_legend_handle_lines(
+    with_line: bool, with_points: bool, width: float, draw: list[str] | None = None
+) -> list[str]:
     """趋势图图例里每个分组 / y 列的示意：有折线或散点时用 Line2D（颜色、线型、记号与画出来的线一致），
     只有带 / 误差线 / 拟合线之类时才退回色块（柱形、箱线图的 Patch 图例不在这里）。"""
     if not (with_line or with_points):
         return [
             "    handles = [Patch(facecolor=PALETTE[i % len(PALETTE)], label=name) for i, name in enumerate(keys)]"
+        ]
+    if draw:  # 实测与拟合成对：图例照各自的画法
+        return [
+            "    handles = [",
+            "        plt.Line2D(",
+            "            [], [], color=PALETTE[i % len(PALETTE)], label=name,",
+            f"            linestyle='' if DRAW[i] == 'points' else '-', linewidth={width!r},",
+            "            marker='None' if DRAW[i] == 'line' else 'o', markersize=3, markeredgewidth=0,",
+            "        )",
+            "        for i, name in enumerate(keys)",
+            "    ]",
         ]
     kw = _trend_marker_kwargs(with_line, with_points, width)
     ls = "LINESTYLES[0]" if with_line else "''"
@@ -3109,10 +3131,51 @@ def _trend_legend_handle_lines(with_line: bool, with_points: bool, width: float)
 PANEL_EXTRA_HEIGHT = 0.6
 
 
+def _series_draw(recipe) -> list[str] | None:
+    """每个 y 列画成什么：表里有成对的 `X` / `X Fit`（`conventions.fit_pairs`）时，实测 `points`、拟合 `line`、没配上的 `both`；没有成对的 = None（照旧点 + 线）。
+    只给不分组、不分格、不带误差列、只有「点 + 逐点折线」两层的趋势图；脚本与期望值都从这里取。"""
+    if (
+        recipe.group is not None
+        or recipe.unit is not None
+        or recipe.panels
+        or recipe.err is not None
+        or {(ly.mark, ly.summary) for ly in recipe.layers} != {("points", "none"), ("line", "none")}
+    ):
+        return None
+    pairs = conventions.fit_pairs(recipe.y)
+    if not pairs:
+        return None
+    measured = set(pairs.values())
+    return [
+        "line" if i in pairs else "points" if i in measured else "both"
+        for i in range(len(recipe.y))
+    ]
+
+
+def _series_palette(recipe) -> list[str]:
+    """趋势图的 `PALETTE`：成对的实测与拟合同色；同一个条件的几个水平（温度、浓度）按大小由深到浅；其余 = 缺省的分类色。"""
+    base = list(PALETTE)
+    if recipe.group is not None or recipe.panels or len(recipe.y) < 2:
+        return base
+    if _series_draw(recipe):
+        pairs = conventions.fit_pairs(recipe.y)
+        slot: dict[int, str] = {}
+        for i in range(len(recipe.y)):
+            if i not in pairs:
+                slot[i] = base[len(slot) % len(base)]
+        return [slot[pairs.get(i, i)] for i in range(len(recipe.y))]
+    order = conventions.ordered_series(recipe.y)
+    if order:
+        colors = conventions.ramp(len(order))
+        return [colors[k] for k in order]
+    return base
+
+
 def _render_trend(entry, recipe, data_rel, stem, style) -> str:
     is_xlsx = _is_xlsx(entry)
     x_is_date = entry.summary.per_column[recipe.x].kind == "date"
     lw = style["line_widths_pt"]
+    draw = _series_draw(recipe)
     L = _header(entry, recipe, data_rel, "变化趋势", is_xlsx)
     if is_xlsx:
         L.append(f"SHEET = {recipe.sheet!r}")
@@ -3131,6 +3194,11 @@ def _render_trend(entry, recipe, data_rel, stem, style) -> str:
     if negated:
         ylabel = f"−{ylabel}"
     # 单位行里的共同单位已经写在纵轴标题上（「量名 (单位)」）：图例只留名字，不逐条重复；轴标题留空（只有单位没有量名）时单位留在图例里，不丢
+    legend_names = None
+    if len(recipe.y) > 1 and not recipe.panels and not ylabel:
+        quantity = conventions.shared_quantity(recipe.y)
+        if quantity:
+            ylabel, legend_names = quantity
     legend_units = (
         replace(entry.summary, col_units={})
         if len(recipe.y) > 1 and ylabel and adf.shared_row_unit(recipe.y, entry.summary)
@@ -3150,10 +3218,15 @@ def _render_trend(entry, recipe, data_rel, stem, style) -> str:
         f"X_IS_DATE = {x_is_date!r}",
         f"XLABEL = {adf.axis_label(recipe.x, entry.summary)!r}",
         f"YLABEL = {ylabel!r}",
-        f"YLABELS = {[adf.axis_label(y, legend_units) for y in recipe.y]!r}",
-        f"PALETTE = {list(PALETTE)!r}",
+        f"YLABELS = {legend_names or [adf.axis_label(y, legend_units) for y in recipe.y]!r}",
+        f"PALETTE = {_series_palette(recipe)!r}",
+        *([f"DRAW = {draw!r}"] if draw else []),
         f"LINESTYLES = {list(styles)!r}",
     ]
+    if draw:
+        L.append(
+            "# DRAW：每条曲线怎么画——实测画点（points），表里给的拟合值画线（line），成对的同色"
+        )
     if recipe.panels:
         groups_of = recipe_mod._panel_groups(recipe)
         L += [
@@ -3221,8 +3294,11 @@ def _render_trend(entry, recipe, data_rel, stem, style) -> str:
     with_points = any(layer.mark == "points" for layer in recipe.layers)
     mid_lw = lw[min(1, len(lw) - 1)]
     for layer, tag in zip(recipe.layers, _layer_tags(recipe)):
-        for line in _trend_layer_lines(layer, tag, lw, logs, with_line, with_points):
-            L.append("                " + line)
+        if draw:  # 拟合值只画线、实测只画点（点再密也画：没有线替它）
+            other = "line" if layer.mark == "points" else "points"
+            L.append(f"                if DRAW[yi] != {other!r}:")
+        for line in _trend_layer_lines(layer, tag, lw, logs, with_line and not draw, with_points):
+            L.append(("                    " if draw else "                ") + line)
     if recipe.err is not None:  # 误差线取自现成的误差列（`FigureRecipe.err`，只配单个 y）
         mid = lw[min(1, len(lw) - 1)]
         L += [
@@ -3239,6 +3315,7 @@ def _render_trend(entry, recipe, data_rel, stem, style) -> str:
             kw = ", marker='o', markersize=3, markeredgewidth=0"
         ls = "LINESTYLES[0]" if with_line else "''"
         L += [
+            *_dots_line(with_line, with_points),
             "    for k, row in enumerate(axes):",
             "        ax = row[0]",
             "        ax.set_ylabel(PANEL_YLABELS[k])",
@@ -3310,7 +3387,8 @@ def _render_trend(entry, recipe, data_rel, stem, style) -> str:
         ]
     L += [
         "    keys = groups if GROUP else (YLABELS if len(YS) > 1 else [])",
-        *_trend_legend_handle_lines(with_line, with_points, mid_lw),
+        *([] if draw else _dots_line(with_line, with_points)),
+        *_trend_legend_handle_lines(with_line, with_points, mid_lw, draw),
         "    if GROUP and len(YS) > 1:  # 线型按 y 列区分：图例里补「线型 ↔ y 列」",
         "        handles += [",
         f'            plt.Line2D([], [], color="#000000", linestyle=LINESTYLES[i % len(LINESTYLES)]{_trend_marker_kwargs(with_line, with_points, mid_lw)}, label=name)',
@@ -4564,6 +4642,7 @@ def _expected_trend(values, recipe, fits: list | None = None) -> list[dict]:
         by_row=recipe.order == "by_row",
         negate=recipe.convention == "nyquist_negated",
     )
+    draw = _series_draw(recipe)
     tags = _layer_tags(recipe)
     out = []
     for p in d["panels"]:
@@ -4573,6 +4652,8 @@ def _expected_trend(values, recipe, fits: list | None = None) -> list[dict]:
                 pool = trend_pool(d, p, g, y)
                 for layer, tag in zip(recipe.layers, tags):
                     m, s = layer.mark, layer.summary
+                    if draw and draw[recipe.y.index(y)] == ("line" if m == "points" else "points"):
+                        continue
                     lab = make_label(tag, g, p, ytag)
                     if m == "points":
                         xs, ys = finite_pairs(*pool)
