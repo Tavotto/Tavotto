@@ -7710,9 +7710,12 @@ def layout_scene(
             canvas_id=canvas_id,
             **kw,
         )
+        if base_revision is not None:
+            # 回包里的修订号是量子图之前加载的那一版；量的期间被改过要看读完这一刻的磁盘
+            _scene_revision_check(base_revision, out["base_revision"])
+            _scene_revision_check(base_revision, la.open_layout(project, layout).revision)
     except la.LayoutError as exc:
         raise BridgeError(str(exc.code), code=exc.code, **exc.detail) from exc
-    _scene_revision_check(base_revision, out["base_revision"])
     total = out.get("vector_objects_total", 0)
     if offset and offset >= total:
         raise BridgeError(

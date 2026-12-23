@@ -156,6 +156,22 @@ def test_a_change_while_the_page_is_being_read_is_reported_too(figures, monkeypa
     assert res["isError"] and res["structuredContent"]["code"] == "layout_changed"
 
 
+def test_a_change_after_the_document_is_loaded_is_reported_too(figures, monkeypatch):
+    """排版已经读进内存、场景还没拼完时被改：回包里的修订号是旧的，要与读完那一刻的磁盘比。"""
+    path = _write(figures, COUNT)
+    first = _body(_scene(figures))
+    real = ve.scene_objects
+
+    def read_then_edit(*args, **kwargs):
+        out = real(*args, **kwargs)
+        path.write_text(path.read_text(encoding="utf-8") + "\n", encoding="utf-8")
+        return out
+
+    monkeypatch.setattr(ve, "scene_objects", read_then_edit)
+    res = _scene(figures, offset=PAGE, base_revision=first["base_revision"])
+    assert res["isError"] and res["structuredContent"]["code"] == "layout_changed"
+
+
 @pytest.mark.parametrize(
     "args,field",
     [
