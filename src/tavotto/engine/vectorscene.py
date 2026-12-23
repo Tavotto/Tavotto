@@ -992,7 +992,7 @@ def _shape(it: dict, ctx: _Ctx, name: str, at: tuple | None = None) -> dict:
 def _shaded(it: dict, obj: dict, name: str) -> None:
     if "shade" not in it:
         return
-    if it["shade"] not in styletokens.SHADES:
+    if it["shade"] not in (*styletokens.SHADES, *styletokens.TINTS):
         raise SceneError("bad_item", name, f"shade 只能是 {' / '.join(styletokens.SHADES)}")
     if obj.get("fill") and (grad := styletokens.shaded(obj["fill"], it["shade"])):
         obj["fillGradient"] = grad

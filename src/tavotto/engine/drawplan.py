@@ -166,7 +166,7 @@ def offer_block() -> str:
             "- `title`：图名。`at_mm`: [x, y]、`size_mm`: [w, h]：图框在页面上的位置与大小，避开页面上已有的东西；大小按内容定，不要留大片空白。",
             "- `story`: [一句话, …]：**先写它**。每个阶段或每条关系一句：从什么状态、因为什么、变成什么。后面的每样东西、每个箭头都要能在这里找到用处，找不到的不画；这里说到的都要画出来。",
             '- `blocks`: [{"name", "box", "heading"?}]：图分成的几块（步骤或区域，1–6 块，每块不超过 6 个部件；只有一个场景但部件多，也按左右或上下分块）。`heading` 是印在块顶端的步骤名，有它时块内顶端留出 8 mm。'
-            '`panel`: true = 给这块垫一片浅色底板；`zoom_of`: "别的块里的部件名" = 这一块是那个部件的局部放大（程序画底板和从原处张开的扇面，放大块摆在那个部件旁边，中间留 12 mm 以上）。',
+            '`zoom_of`: "别的块里的部件名" = 这一块是那个部件的局部放大（程序画底板和从原处张开的扇面，放大块摆在那个部件旁边，中间留 12 mm 以上）。',
             '- `parts`: [{"name", "block", "box", "what", "draw", "role", "label"?, "count"?, "like"?, "mirror"?, "array"?}]：每个看得见的东西一条，名字唯一、简短。`draw` 一句话说清形状、姿态、与别的部件怎么接；'
             f"`role` 是颜色：{_palette()}，没有学科含义；指令点名了颜色的挑最接近的，同一类东西同色、不同类不同色，同一样东西在每个阶段、每张放大图里颜色都一样；`what` = 它是什么，2–6 个字或 1–4 个词，用指令的语言（同样的东西写得一字不差）；图上的字用什么语言，它就用什么语言；"
             "`label` 是印在图上的字：**读者没看过指令，每样东西都要叫得出名字**，头一次出现的都标，后面重复出现的不用再标；状态变了的标出变成了什么；"
@@ -290,8 +290,6 @@ def check_plan(raw: object, page: dict | None) -> dict:
         block = {"name": block_names[said], "box": box}
         if heading := _text(r.get("heading"), 80):
             block["heading"] = heading
-        if r.get("panel") is True:
-            block["panel"] = True
         if zoomed := renamed.get(_text(r.get("zoom_of"), 40)):
             block.update(panel=True, zoom_of=zoomed)
         blocks.append(block)
@@ -310,6 +308,8 @@ def check_plan(raw: object, page: dict | None) -> dict:
             )["name"]
         )
     blocks = [b for b in blocks if any(p["block"] == b["name"] for p in parts)]
+    for b in blocks:
+        _from_corner(b["box"], [p for p in parts if p["block"] == b["name"]])
     home = {p["name"]: p["block"] for p in parts}
     for b in blocks:  # 放大的是自己块里的东西：不成立
         if home.get(b.get("zoom_of")) == b["name"]:
@@ -391,6 +391,27 @@ def check_plan(raw: object, page: dict | None) -> dict:
     _named(out)
     _leave_room(out)
     return arranged(out)
+
+
+def _from_corner(box: list[float], parts: list[dict]) -> None:
+    """有的块里坐标从块自己的左上角算起（别的块照整图写）：整块都落在框外、加上块的位置就正好在框里的，换算过来。"""
+    x, y, w, h = _union([p["box"] for p in parts])
+
+    def held(a: float, b: float) -> bool:
+        return (
+            a >= box[0] - 2 and b >= box[1] - 2 and a + w <= box[0] + box[2] + 2
+        ) and b + h <= box[1] + box[3] + 6
+
+    apart = x + w <= box[0] + 1 or y + h <= box[1] + 1
+    if not apart:
+        return
+    # 只有一个方向是从块里算起的也有（另一个方向照整图写）
+    for dx, dy in ((box[0], box[1]), (box[0], 0.0), (0.0, box[1])):
+        if held(x + dx, y + dy):
+            for p in parts:
+                q = p["box"]
+                p["box"] = [q[0] + dx, q[1] + dy, q[2], q[3]]
+            return
 
 
 def _one_arrow_per_step(plan: dict) -> None:
@@ -1040,14 +1061,16 @@ def _cast(rows: list[dict], part: dict) -> dict:
     x, y, w, h = part["box"]
     out = {"box": [x, y, w, h], "role": part["role"], "home": (x + w / 2, y + h / 2), "k": 1.0}
     if not pts:
-        return {**out, "mid": out["home"]}
+        return {**out, "mid": out["home"], "hull": [w, h]}
     lo, hi = [min(p[a] for p in pts) for a in (0, 1)], [max(p[a] for p in pts) for a in (0, 1)]
     fits = [
         max(side - edge, 0.5) / (hi[a] - lo[a])
         for a, side in enumerate((w, h))
         if hi[a] - lo[a] > 0.01
     ]
-    return {**out, "mid": ((lo[0] + hi[0]) / 2, (lo[1] + hi[1]) / 2), "k": min(fits, default=1.0)}
+    k = min(fits, default=1.0)
+    hull = [min((hi[a] - lo[a]) * k + edge, side) for a, side in enumerate((w, h))]
+    return {**out, "mid": ((lo[0] + hi[0]) / 2, (lo[1] + hi[1]) / 2), "k": k, "hull": hull}
 
 
 def _recast(it: dict, cast: dict) -> dict:
@@ -1124,14 +1147,14 @@ def _net(it: dict, cast: dict) -> list[dict]:
                 if math.dist(alive[a][:2], alive[b][:2]) <= near:
                     pairs.setdefault((a, b), 1)
     edge = max(size.values())
-    w, h = cast["box"][2:]
     mid, home, k = cast["mid"], cast["home"], cast["k"]
     spot = {i: [home[a] + (n[a] - mid[a]) * k for a in (0, 1)] for i, n in alive.items()}
     runs = [math.dist(spot[a], spot[b]) for a, b in pairs if a in spot and b in spot]
     if runs:  # 太挤：球缩小，露得出中间的杆
         fit = min(1.0, min(runs) * 0.8 / edge)
         size = {i: v * fit for i, v in size.items()}
-    hull = {"kind": "shape", "shape": "rect", "at": list(home), "size_mm": [w, h], "stroke": False}
+    hull = {"kind": "shape", "shape": "rect", "at": list(cast["home"]), "size_mm": cast["hull"]}
+    hull["stroke"] = False
     out = [{**hull, "_hull": True}]  # 看不见的外框：箭头、标签贴着整个结构，而不是某一颗球
     for (a, b), count in pairs.items():
         if a not in spot or b not in spot:
@@ -1567,6 +1590,9 @@ def _filled(items: list[dict], box: list[float]) -> list[dict]:
     差得多的不动，由 `_misfit` 点名重画。以主体或整个部件里更贴近框的那个为准（中心线、把手可以伸出去）。"""
     got = [b for b in (_extent(items[:1]), _extent(items)) if b and b[2] > 0.5 and b[3] > 0.5]
     if not got or any(map(_is_heap, items)):
+        return items
+    unseen = items[0].get("stroke") is False and not {"role", "style"} & set(items[0])
+    if unseen and len(items) > 1:  # 球杆结构：已经等比放好，拉伸就变形
         return items
     src = min(got, key=lambda b: sum(abs(p - q) for p, q in zip(_corners(b), _corners(box))))
     near = all(
@@ -2008,8 +2034,8 @@ def _block_arrow(a: list[float], b: list[float]) -> tuple[list[float], list[floa
 
 
 #: 步骤之间的宽箭头：身宽、头宽、头长（mm）
-BROAD = (3.6, 7.0, 4.6)
-_SOFT = {"fill": {"ref": "roles.membrane_protein.fill"}}
+BROAD = (4.2, 8.4, 5.2)
+_SOFT = {"fill": {"ref": "roles.soluble.line"}}  # 与图例、放大图底板同一色系
 _PANEL = {"fill": {"ref": "roles.soluble.fill"}}
 
 
@@ -2041,7 +2067,7 @@ def _broad_arrow(name: str, p: list[float], q: list[float]) -> dict:
         "smooth": False,
         "points": [at(a, o / 2) for a, o in ring],
         "stroke": False,
-        "shade": way,
+        "shade": f"tint-{way}",
         "style": dict(_SOFT),
     }
     return _place(line, [0.0, 0.0])
@@ -2152,7 +2178,7 @@ def _swatches(plan: dict, drawn: dict[str, list]) -> list[tuple[dict, dict]]:
                 areas.add(_ink(it))
             elif it["kind"] == "curve":
                 lines.add(_ink(it)[0])
-    out = []
+    out, seen = [], []
     for g in plan["legend"]:
         ball = {"kind": "shape", "size_mm": 4.0, "role": g["role"], "shade": "ball"}
         area = {"kind": "shape", "shape": "rect", "size_mm": [5.0, 3.6], "role": g["role"]}
@@ -2168,7 +2194,11 @@ def _swatches(plan: dict, drawn: dict[str, list]) -> list[tuple[dict, dict]]:
             out.append((g, line))
         elif not drawn:
             out.append((g, ball))
-    return out
+    for g, it in out:  # 长得一模一样的色样只留头一条：两个名字共用一种样子，读者分不清
+        look = {k: v for k, v in it.items() if k != "at"}
+        if look not in [s for _g, s in seen]:
+            seen.append((g, look))
+    return seen
 
 
 def _legend(
@@ -2198,8 +2228,8 @@ def _legend(
         "size_mm": [max(sum(wide[k] for k in line) for line in lines) + 6.0, tall],
         "cornerRadius": 4.0,
         "stroke": False,
-        "shade": "e",
-        "style": dict(_PANEL),
+        "shade": "tint-e",
+        "style": dict(_SOFT),
     }
     items, texts = [_place(pill, origin)], []
     for n, line in enumerate(lines):
@@ -2377,6 +2407,7 @@ def build(
         name = link_name(ln)
         if ln["blocks"]:
             p, q = _block_arrow(blocks[ln["from"]], blocks[ln["to"]])
+            ends_mm = (p, q)
             ends = [_pinned([v[0] - origin[0], v[1] - origin[1]]) for v in (p, q)]
         else:
             rest = [v for k, v in boxes.items() if k not in (ln["from"], ln["to"])] + titles
@@ -2430,7 +2461,10 @@ def build(
             tried = (auto or {}).get(tag["name"], 0)
             if ln["blocks"]:
                 a, b = blocks[ln["from"]], blocks[ln["to"]]
-                tag["text"] = _wrapped(ln["label"], max(_gap(a, b) + 4.0, 16.0), 8)
+                tag.update(sizePt=9, bold=True, role="text", place=["n", "s"])
+                if abs(ends_mm[1][1] - ends_mm[0][1]) > abs(ends_mm[1][0] - ends_mm[0][0]):
+                    tag["place"] = ["w", "e"]
+                tag["text"] = _wrapped(ln["label"], max(_gap(a, b) + 4.0, 16.0), 9)
             elif bend and tried < 2:
                 spot = _on_leg(boxes[ln["from"]], boxes[ln["to"]], *bend, tried == 1)
                 tag["at"]["offset_mm"], tag["attach"] = spot["offset_mm"], spot["attach"]
@@ -2535,6 +2569,8 @@ def build(
             }
         )
     for t in texts:
+        if plan.get("_serif"):
+            t["fontFamily"] = "serif"
         if vectorscene.is_stat_text(t["text"]):
             t["provenance"] = "user"  # 用户原话里有才收（`_stat_gate`），没有的会被点名丢掉
     return _frame(plan, area), items + texts
@@ -2559,6 +2595,8 @@ def assemble(plan: dict, drawn: dict[str, list], bench: Bench) -> dict | None:
 
     个别部件和别的凑在一起过不了的，整个部件换成简单形状再试，不拖垮整张图。"""
     drawn, full = dict(drawn), realized(plan, drawn)
+    # 空白页上从头画的示意图用衬线字；页面上已有东西的跟着原来的字体
+    plan = {**plan, "_serif": not bench.canvas.get("objects")}
     auto: dict[str, int] = {}
     room = (0.0, 0.0, 0.0, 0.0)
     seats: dict[str, dict] = {}

@@ -269,6 +269,8 @@ def expand(item: dict, eff: dict, *, default_role: str | None = None) -> tuple[d
 
 #: 明暗的写法（条目的 `shade`）：`ball` 球面高光、`soft` 上亮下暗的柔光、四个方向 = 往那边渐深
 SHADES = ("ball", "soft", "n", "s", "e", "w")
+#: 只给程序自己画的宽箭头、图例底用：拿深色（描边那一档）调出的一层淡彩，比填充色饱满、比描边色轻
+TINTS = tuple(f"tint-{k}" for k in "nsew")
 
 
 def _mix(a: str, b: str, t: float) -> str:
@@ -278,7 +280,7 @@ def _mix(a: str, b: str, t: float) -> str:
 
 def shaded(fill: object, shade: object) -> dict | None:
     """填充色 + 明暗写法 → 画布对象的 `fillGradient`（ADR 0186 的字段）；不是 `#rrggbb` 回 None。"""
-    if not (isinstance(fill, str) and _HEX.fullmatch(fill)) or shade not in SHADES:
+    if not (isinstance(fill, str) and _HEX.fullmatch(fill)) or shade not in SHADES + TINTS:
         return None
     white, black = "#FFFFFF", "#000000"
 
@@ -291,17 +293,20 @@ def shaded(fill: object, shade: object) -> dict | None:
     if shade == "soft":
         rows = ((0.0, _mix(fill, white, 0.45)), (1.0, _mix(fill, black, 0.06)))
         return {"kind": "linear", "from": [0.0, 0.0], "to": [0.0, 1.0], "stops": stops(*rows)}
+    tint, way = shade in TINTS, shade[-1]
     a, b = {
         "e": ([0.0, 0.0], [1.0, 0.0]),
         "w": ([1.0, 0.0], [0.0, 0.0]),
         "s": ([0.0, 0.0], [0.0, 1.0]),
         "n": ([0.0, 1.0], [0.0, 0.0]),
-    }[shade]
+    }[way]
     return {
         "kind": "linear",
         "from": a,
         "to": b,
-        "stops": stops((0.0, _mix(fill, white, 0.8)), (1.0, fill)),
+        "stops": stops((0.0, _mix(fill, white, 0.86)), (1.0, _mix(fill, white, 0.62)))
+        if tint
+        else stops((0.0, _mix(fill, white, 0.8)), (1.0, fill)),
     }
 
 
@@ -309,7 +314,7 @@ def reshade(o: dict, old_fill: object) -> None:
     """填充色换了：由旧颜色算出来的明暗照新颜色重算（用户自己调过的渐变不动）。"""
     grad = o.get("fillGradient")
     if grad:
-        for shade in SHADES:
+        for shade in SHADES + TINTS:
             if grad == shaded(old_fill, shade):
                 if new := shaded(o.get("fill"), shade):
                     o["fillGradient"] = new

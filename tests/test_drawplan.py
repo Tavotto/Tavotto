@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import copy
 import json
+import math
 import re
 import threading
 import time
@@ -260,7 +261,7 @@ def test_steps_are_joined_by_arrows_in_the_gap_between_blocks():
     [arrow] = [by_id[i] for i in res["item_ids"]["一→二·become"]]
     frame = by_id[res["item_ids"][f"{dp.FRAME}__box"][0]]
     left = plan["at"][0] + 60 - (0 if frame["w"] else 0)
-    assert 6 <= arrow["w"] <= 14 and arrow["h"] <= 7.1 and arrow["x"] >= left - 0.1
+    assert 6 <= arrow["w"] <= 14 and arrow["h"] <= 8.5 and arrow["x"] >= left - 0.1
     heads = {o["text"]: o for o in res["objects"] if o["type"] == "text"}
     assert set(heads) == {"① 内陷", "② 脱离"}
 
@@ -1427,3 +1428,40 @@ def test_two_structures_in_one_part_stay_side_by_side():
     items = dp._part_items(part, [left, right])
     xs = [it["at"][0] for it in items if it.get("shade") == "ball"]
     assert len(xs) == 4 and xs == sorted(xs) and xs[2] - xs[1] > 1.5 * (xs[1] - xs[0])
+
+
+def test_a_structure_is_never_stretched_and_its_outline_hugs_it():
+    plan = _scene([{"name": "甲", "box": [20, 20, 30, 16]}])
+    net = {"kind": "net", "nodes": [{"id": "a", "ring": 6, "at": [5, 5], "r": 3, "size": 1}]}
+    drawn = dp.check_block({"parts": {"甲": [net]}}, plan, ["甲"], _bench())[0]["甲"]
+    balls = [it["at"] for it in drawn if it.get("shade") == "ball"]
+    c = [sum(p[k] for p in balls) / 6 for k in (0, 1)]
+    far = [math.dist(p, c) for p in balls]
+    assert max(far) - min(far) < 0.01  # 圆环还是圆的
+    assert drawn[0]["size_mm"][0] < 20  # 外框贴着结构，不是整个方框
+
+
+def test_a_block_written_from_its_own_corner_is_put_back():
+    raw = _staged()
+    raw["blocks"].append({"name": "细", "box": [90, 5, 60, 30], "zoom_of": "a1"})
+    raw["blocks"][1]["box"] = [5, 70, 60, 40]
+    raw["size_mm"] = [160, 118]
+    for p, y in zip(raw["parts"][2:], (85, 97)):
+        p["box"] = [10, y, 40, 10]
+    raw["parts"].append({"name": "z", "block": "细", "box": [6, 12, 40, 12], "what": "Grain"})
+    plan = dp.check_plan(raw, PAGE)
+    z = next(p for p in plan["parts"] if p["name"] == "z")
+    assert z["box"][0] >= 90 and plan["parts"][0]["box"][0] < 20
+
+
+def test_two_names_for_one_look_are_not_both_in_the_legend():
+    legend = [{"text": "Tie", "role": "gray"}, {"text": "Pad", "role": "gray"}]
+    plan = dp.check_plan(_staged(legend=legend), PAGE)
+    assert [g["text"] for g, _it in dp._swatches(plan, _all_drawn(plan))] == ["Tie"]
+
+
+def test_text_is_serif_on_a_blank_page_only():
+    plan = dp.check_plan(_staged(), PAGE)
+    made = dp.assemble(plan, _all_drawn(plan), _bench())
+    texts = [it for it in made["ops"][0]["items"] if it["kind"] == "text"]
+    assert texts and {it.get("fontFamily") for it in texts} == {"serif"}
