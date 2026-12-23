@@ -10,6 +10,7 @@
 from __future__ import annotations
 
 import base64
+import copy
 import json
 import threading
 import time
@@ -1845,3 +1846,46 @@ def test_from_option_is_refused_for_review_plans(env):
     _m, client, *_ = env
     resp = post(client, from_option={"plan_id": "a" * 32, "index": 0})
     assert resp.status_code == 400
+
+
+def _facts_el(gid, role, **fields):
+    return {
+        "gid": gid,
+        "role": role,
+        "label": gid,
+        "editable": [{"prop": k, "value": v} for k, v in fields.items()],
+    }
+
+
+def test_answer_facts_recompute_without_the_model_or_the_worker(env):
+    """回答跟着图走（ADR 0245）：只按请求里的元素表算，不渲染、不问模型。"""
+    _m, client, _figs, worker, model, _retired = env
+    before = (copy.deepcopy(worker.calls), copy.deepcopy(model.calls))
+    els = [_facts_el("fig", "figure", size_mm=[178, 90]), _facts_el("t", "title", fontsize=10)]
+    std = {"name": "N", "chosen": True, "rules": {"single_column_width_mm": 89}, "issues": []}
+    resp = client.post(
+        "/api/change-plans/answer-facts", json={"kind": "fit", "elements": els, "standard": std}
+    )
+    assert resp.status_code == 200 and resp.headers["Cache-Control"] == "no-store"
+    data = resp.get_json()["data"]
+    assert data["width_mm"] == 178 and data["columns"][0]["font_pt"] == 5
+    # 算不出来 = null，不是错误：界面留着原来的数据
+    one = client.post("/api/change-plans/answer-facts", json={"kind": "vision", "elements": els})
+    assert one.status_code == 200 and one.get_json() == {"data": None}
+    assert (worker.calls, model.calls) == before
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        [],
+        {"kind": "journals", "elements": []},
+        {"kind": ["fit"], "elements": []},
+        {"kind": "fit"},
+        {"kind": "fit", "elements": {}},
+        {"kind": "fit", "elements": [], "standard": {"name": 1}},
+        {"kind": "fit", "elements": [], "id": "x"},
+    ],
+)
+def test_answer_facts_refuse_other_shapes(env, body):
+    assert env[1].post("/api/change-plans/answer-facts", json=body).status_code == 400
