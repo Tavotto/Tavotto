@@ -1500,6 +1500,53 @@ def _origin_render(
     return source, chart, edits, omissions, svg, scaffold
 
 
+def _origin_local_thumbnail(before, after, native, width, omissions):
+    from . import svgasset
+    from .engine import originpreview
+
+    _, chart, edits, _, svg, scaffold = before
+    model, new_edits, new_svg, manifest = after
+
+    def effective(patches):
+        return {(e["gid"], e["prop"]): e["value"] for e in patches}
+
+    old, new = effective(edits), effective(new_edits)
+    missing = object()
+    changed = {
+        gid
+        for gid, key in old.keys() | new.keys()
+        if old.get((gid, key), missing) != new.get((gid, key), missing)
+    }
+    if changed:
+        if chart["model"] != model:
+            return None
+        return originpreview.update_scale(
+            native, scaffold["roles"], changed, svg, new_svg, _chart_thumbnail
+        )
+    if omissions != ["colorbar_style"]:
+        return None
+
+    def render_pair():
+        _, size = svgasset.inspect_bytes(svg)
+        frame = size["w_pt"], size["h_pt"]
+        return _chart_thumbnail(svg, frame, width), _chart_thumbnail(new_svg, frame, width)
+
+    return originpreview.update_cells(
+        native, chart["model"], model, scaffold, manifest, render_pair
+    )
+
+
+def _origin_sibling_cell_thumbnail(original, prepared, engine, page, native, width, omissions):
+    if omissions != ["colorbar_style"]:
+        return None
+    before = _origin_render(original.raw, engine, page, selected=original.select(page))
+    _, chart, edits, _, svg, scaffold = _origin_render(
+        prepared.raw, engine, page, selected=prepared.select(page)
+    )
+    after = chart["model"], edits, svg, scaffold["manifest"]
+    return _origin_local_thumbnail(before, after, native, width, omissions)
+
+
 def _origin_page_thumbnail(project, engine, page, width):
     from . import svgasset
 
@@ -1530,8 +1577,10 @@ def _plan_origin_page(body, project):
         originchart,
         originibox,
         originlayers,
+        originmatrix,
         originprofiles,
         originreplay,
+        originscaleaxis,
         originworksheet,
         originwrite,
     )
@@ -1618,6 +1667,12 @@ def _plan_origin_page(body, project):
         )
 
     baseline = read_base()
+    # Static palette strips live in the source SVG, not in editable series.
+    # Match the old source exactly before offering to refresh those drawings.
+    old_palette = baseline[0] != hot.source_svg and drawing_present("page_palette")
+    if old_palette:
+        replay_options["native_palette"] = False
+        baseline = read_base()
     source, base, defaults, source_omissions, _, scaffold = baseline
     # Older panels have no semantic object for a dormant native title.
     # Keep its complete header and linked payload intact when saving their other edits.
@@ -2007,6 +2062,34 @@ def _plan_origin_page(body, project):
                 **originwrite.legend_size_context(new_fields),
             )
 
+    if layout.get("legacy_matrix_guide") or layout.get("legacy_matrix_frame"):
+        # Older matrix pages estimated the scale from the bin count and
+        # ignored linked strokes. Keep edited cells, captions and axis bounds.
+        new_fields = {}
+        native_page = render_original(fields=new_fields)
+        updated = layout_model()
+        extra = []
+        if layout.get("legacy_matrix_guide"):
+            [modern] = native_page[1]["model"]["series"]
+            [current] = updated["series"]
+            current["image_spec"].update(
+                (k, v) for k, v in modern["image_spec"].items() if k.startswith("colorbar_")
+            )
+            extra = originscaleaxis.missing_label_edits(
+                new_fields, native_page[2], embedded.overrides, hot.overrides, include_size=True
+            )
+        if layout.get("legacy_matrix_frame"):
+            extra.extend(
+                originmatrix.restore_matrix_frame(
+                    updated["axes"][0],
+                    native_page[1]["model"]["axes"][0],
+                    embedded.overrides,
+                    hot.overrides,
+                    native_page[2],
+                )
+            )
+        return preview_source("origin_copy_axis_layout", native_page, updated, extra)
+
     missing_tick_styles = any(
         originaxisstyle.needs_tick_preview(native, live, layout)
         for live, native in zip(hot.chart["model"]["axes"], base["model"]["axes"], strict=True)
@@ -2073,7 +2156,7 @@ def _plan_origin_page(body, project):
                     series["style"]["bar_width"] = fresh["style"]["bar_width"]
         return preview_source("origin_copy_axis_layout", modern_page, model, captions)
 
-    if drawing_present("archived_segments"):
+    if old_palette or drawing_present("archived_segments"):
         modern_page = render_original()
         axes = [
             {**old, "direction_arrows": fresh["direction_arrows"]}
@@ -2141,12 +2224,17 @@ def _plan_origin_page(body, project):
             {**base, "model": {**base["model"], "axes": original_axes}}, overrides=defaults
         )
         original_manifest = archived_snapshot.manifest
-    native_edits = header_edits
+    native_edits = originscaleaxis.resolved_font_edits(
+        fields, defaults, header_edits, hot.facts.get("scale_font_sizes")
+    )
     axis_fonts = originaxisstyle.scaled_font_preview(
         fields, defaults, embedded.overrides, native_edits
     )
     axis_fonts.extend(originwrite.panel_font_preview(hot.facts, native_edits))
-    sizes, positions = [], []
+    axis_fonts.extend(
+        originscaleaxis.missing_label_edits(fields, defaults, embedded.overrides, native_edits)
+    )
+    sizes, positions, tick_lengths, tick_widths = [], [], [], []
     size_context = originwrite.legend_size_context(fields)
     legend_scales = size_context.get("legend_scales", {})
     viewports = {}
@@ -2168,11 +2256,16 @@ def _plan_origin_page(body, project):
     major_intervals = hot.facts.get("major_intervals")
     if intervals := originwrite.subdivision_preview(fields, defaults, requested, major_intervals):
         return preview_required("origin_copy_minor_step", {"patches": intervals})
+    tick_selection = originscaleaxis.tick_selection_preview(
+        fields, requested, hot.facts.get("image_palettes", {})
+    )
+    if tick_selection:
+        return preview_required("origin_copy_scale_ticks", {"patches": tick_selection})
     for (gid, prop), value in requested.items():
         field = fields.get((gid, prop))
-        if field and field[2] == "viewport":
+        if field and field[2] in ("viewport", "scale_position"):
             viewports[gid] = value
-        if field and field[2] == "axis_title_offset":
+        if field and field[2] in ("axis_title_offset", "scale_title_position"):
             counts, point = originwrite.axis_title_placement(
                 original,
                 field,
@@ -2180,12 +2273,34 @@ def _plan_origin_page(body, project):
                 value,
                 fixed_y=gid in hot.facts.get("fixed_title_y", ()),
             )
+            if field[2] == "scale_title_position":
+                # Do not offer a rounded preview outside the native title's range.
+                size = requested.get((gid, "fontsize"), field[1].style["fontsize"])
+                counts = field[1].counts(counts, size)
             title_offsets[field[0]] = counts
             if any(
                 not math.isclose(a, b, abs_tol=1e-12, rel_tol=0)
                 for a, b in zip(point, value, strict=True)
             ):
                 positions.append(dict(gid=gid, prop=prop, value=point))
+        if field and field[2] == "scale_fontsize":
+            nearest, _ = originscaleaxis.font_sizes(value, field[1])
+            if not math.isclose(value, nearest, rel_tol=1e-12):
+                axis_fonts.append(dict(gid=gid, prop=prop, value=nearest))
+        if field and field[2] == "scale_tick_pen" and prop == "width":
+            nearest, _ = originscaleaxis.tick_widths(value, field[1]["right"].scale)
+            if not math.isclose(value, nearest, rel_tol=1e-12):
+                tick_widths.append(dict(gid=gid, prop=prop, value=nearest))
+        if (
+            field
+            and field[2] == "scale_tick_pen"
+            and (prop == "length" or (prop == "direction" and (gid, "length") not in requested))
+        ):
+            nearest = originscaleaxis.tick_length_preview(
+                field[1].values(), requested.get((gid, "direction")), requested.get((gid, "length"))
+            )
+            if nearest is not None:
+                tick_lengths.append(dict(gid=gid, prop="length", value=nearest))
         if field and (
             field[2] in originwrite.LEGEND_SIZE_STEPS
             or (field[2] == "legend_pen_width" and gid in legend_scales)
@@ -2201,6 +2316,10 @@ def _plan_origin_page(body, project):
         )
     ):
         return preview_required("origin_copy_axis_points", {"patches": points})
+    if tick_widths:
+        return preview_required("origin_copy_scale_tick_width", {"patches": tick_widths})
+    if tick_lengths:
+        return preview_required("origin_copy_scale_tick_length", {"patches": tick_lengths})
     if positions:
         return preview_required("origin_copy_title_position", {"patches": positions})
     legend_updates = originchart.legend_layout_upgrade(
@@ -2349,6 +2468,7 @@ def _plan_origin_page(body, project):
         source_spine_styles=layout.get("source_spine_styles"),
         hot_manifest=hot.manifest,
         original_manifest=original_manifest,
+        image_palettes=hot.facts.get("image_palettes"),
         text_data_positions=data_positions,
         decimal_axes=hot.chart["model"]["axes"][0].get("decimal_exponents", {}),
     )
@@ -2369,6 +2489,11 @@ def _plan_origin_page(body, project):
             name,
             sorted(set(source_omissions).union(edited_omissions)),
             lambda width: _chart_thumbnail(hot.svg, _chart_frame_pt(hot), width),
+            render_local=functools.partial(
+                _origin_local_thumbnail,
+                baseline,
+                (hot.chart["model"], hot.overrides, hot.svg, hot.manifest),
+            ),
         )
 
     def verify(candidate):
@@ -2386,6 +2511,14 @@ def _plan_origin_page(body, project):
             != new_dataset
         ):
             raise ValueError("Source data differs after replay")
+        # A shifted break or a recoloured bin need not affect a single pixel
+        # until a later worksheet edit brings a sample into that interval.
+        if any(
+            p["prop"] in ("vmin", "vmax")
+            or fields.get((p["gid"], p["prop"]), (None, None, None))[2] == "scale_ticks"
+            for p in hot.overrides
+        ) and hot.facts.get("image_palettes") != replay["facts"].get("image_palettes"):
+            raise ValueError("Colour intervals differ after replay")
         if depth_cells and cold["model"].get("column_metadata", {}) != new_metadata:
             raise ValueError("Worksheet depth headers differ after replay")
         if omitted:
@@ -2404,12 +2537,19 @@ def _plan_origin_page(body, project):
         archived_plot_order = any("series_order" in ax for ax in cold["model"]["axes"]) and not any(
             "series_order" in ax for ax in hot.chart["model"]["axes"]
         )
-        if omitted or archived_plot_order or layout.get("legacy_frame") or archived_titles:
+        if (
+            omitted
+            or archived_plot_order
+            or replay_options["legacy_group_rows"]
+            or layout.get("legacy_frame")
+            or archived_titles
+        ):
             _, _, _, _, _, replay = _origin_render(
                 candidate,
                 engine,
                 page,
                 omit_hidden_titles=omitted,
+                legacy_group_rows=replay_options["legacy_group_rows"],
                 native_frame="legacy_frame" not in layout,
                 native_worksheet_titles=not archived_titles,
                 native_plot_order=not archived_plot_order,
@@ -2579,6 +2719,11 @@ def _plan_origin_page(body, project):
                     if extra:
                         additions[key] = extra
                         ax.update(extra)
+                scales = layout.get("source_scale_layouts", {})
+                for sr in updated["model"]["series"]:
+                    if sr["id"] in scales:
+                        spec = chartmodel.series_color_scale(sr)
+                        spec.update(scales[sr["id"]])
                 marker_updates = originprofiles.archived_marker_updates(
                     base["model"]["series"], embedded.model["series"]
                 )
@@ -2588,7 +2733,7 @@ def _plan_origin_page(body, project):
                     if changes and any(sr.get(k) != v for k, v in changes.items()):
                         sr.update(changes)
                         changed_markers[sr["id"]] = changes
-                if additions or changed_markers:
+                if additions or scales or changed_markers:
                     # Earlier imports stored the cached text angle as an override.
                     # Release just the inherited angles when previewing the new
                     # attachment. An actual edit must still pass the replay gate.
@@ -2623,9 +2768,15 @@ def _plan_origin_page(body, project):
                                 "origin_copy_symbol_layout",
                                 {
                                     "axes": additions,
+                                    **({"scales": scales} if scales else {}),
                                     "symbols": changed_markers,
                                     **context,
                                 },
+                            )
+                        if scales:
+                            return preview_required(
+                                "origin_copy_axis_layout",
+                                {"axes": additions, "scales": scales, **context},
                             )
                         if any(
                             extra.keys() - {"xlabel_tick_clearance"} for extra in additions.values()
@@ -2769,6 +2920,9 @@ def api_origin_copy():
                             name,
                             omissions,
                             functools.partial(_origin_page_thumbnail, prepared, engine, name),
+                            render_local=functools.partial(
+                                _origin_sibling_cell_thumbnail, project, prepared, engine, name
+                            ),
                         )
             for name, plan in owners.items():
                 if name in changed:
@@ -3727,6 +3881,10 @@ def api_svg_chart_bind():
                 inspected_digest,
                 scene["nodes"],
                 dataset_text=body.get("dataset_text"),
+                grid_id=body.get("grid_id"),
+                grid_text=body.get("grid_text"),
+                grid_edits=body.get("grid_edits"),
+                grid_labels=body.get("grid_labels"),
                 depth_headers=body.get("depth_headers"),
             )
             return jsonify(result)
@@ -20246,6 +20404,7 @@ def _option_thumbnails(
     answer: dict, base: list, manifest: dict, call, standard: dict | None
 ) -> dict:
     """结构块方案的缩略图 → `{option-1: PNG 字节, …}`，并在回答的方案上标 `preview: true`；要么每个方案都有，要么一张都没有。
+    圈选框与宽高比（`box` / `aspect`）跟着缩略图一起给，取自画出那张图的同一次渲染。
 
     渲染请求自己的超时是分钟级的、超了还会杀掉热 worker，所以总时长上限靠另起一个线程、只等到点来卡：到点没画完就丢掉，
     线程里已发出的那次渲染自己跑完，之后的不再发。"""
@@ -20257,6 +20416,7 @@ def _option_thumbnails(
     ctx = current_ctx()
     deadline = time.monotonic() + ec.OPTION_THUMB_BUDGET_S
     out: dict = {}
+    marks: dict[int, dict] = {}
 
     def snapshot(patches: list):
         if time.monotonic() >= deadline:
@@ -20268,7 +20428,7 @@ def _option_thumbnails(
         try:
             with bound_project(ctx):
                 for i, it in enumerate(items):
-                    png = ec.option_render(
+                    got = ec.option_render(
                         base,
                         it["changes"],
                         manifest,
@@ -20278,9 +20438,9 @@ def _option_thumbnails(
                         column_widths=ec.standard_column_widths(standard),
                         aspect_ratios=ec.standard_aspect_ratios(standard),
                     )
-                    if png is None:
+                    if got is None:
                         return
-                    out[ec.option_image(i)] = png
+                    out[ec.option_image(i)], marks[i] = got
         except Exception:  # noqa: BLE001 - 缩略图可有可无：任何失败都退回纯文字
             LOG.info("方案缩略图没画成", exc_info=True)
 
@@ -20289,8 +20449,9 @@ def _option_thumbnails(
     worker_thread.join(ec.OPTION_THUMB_BUDGET_S)
     if worker_thread.is_alive() or time.monotonic() > deadline or len(out) != len(items):
         return {}
-    for it in items:
+    for i, it in enumerate(items):
         it["preview"] = True
+        it.update(marks[i])
     return out
 
 
