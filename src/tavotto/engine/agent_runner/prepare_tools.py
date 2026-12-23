@@ -290,6 +290,14 @@ LOOK_UNREAD_HINT = (
     'column Q. A merged cell has its text in its top-left cell only, the others are "" (see `merges`).'
 )
 
+#: 规则读得成时附的一句（同样只给整理 agent）：2026-12-23 复测里模型见到合并表头仍停下来征求同意
+LOOK_READ_HINT = (
+    "This table can be read. `read_with` already flattens merged and grouped headings into the names in `columns` "
+    "(`col1` is a first column without a name). Go on in this same turn: call finish with `reading` when these columns "
+    "are the table, otherwise create_file a prepare.py that starts from `read_with` and reshapes it. Reshaping is your "
+    "decision: do not ask for permission and do not stop with a message."
+)
+
 NEEDS_EXTRA = "Reply in the language of the user's request."
 
 
@@ -672,6 +680,8 @@ class PrepareSession(ConvertSession):
         if out.get("kind") == "xlsx" and isinstance(reading, dict) and not reading.get("ok"):
             # 规则读不成 ≠ 数据用不了：只回一个码时模型会停下来问用户（2026-12-23 真模型评测），所以这里把下一步写明
             reading["next_step"] = LOOK_UNREAD_HINT
+        elif out.get("kind") == "xlsx" and isinstance(reading, dict) and "read_with" in reading:
+            reading["next_step"] = LOOK_READ_HINT
         text = readscope.scrub_secret_shapes(json.dumps(out, ensure_ascii=False))
         refused = self._take_budget(name, call_id, len(text.encode("utf-8")))
         if refused is not None:

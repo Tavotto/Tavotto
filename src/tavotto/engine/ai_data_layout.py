@@ -221,6 +221,9 @@ def table_layout(
                 out.update(_grid(rows, numbers, merges, info, window, p, info.name))
                 one = _OneRead(book)
                 out["reading"] = _reading(p, info.name, module, one)
+                if out["reading"]["ok"] and len(out["blocks"]) == 1:
+                    # 每列不到 `BLOCK_MIN_NUMBERS` 个数的小表：整张都读得成，就不能同时说这一块不是数据
+                    out["blocks"][0]["data"] = True
                 if out["reading"].get("code") == "data_header_invalid":
                     _block_readings(one, info.name, p, out["blocks"], module)
         except xlsxread.XlsxError as exc:

@@ -223,6 +223,12 @@ def test_the_ready_call_reads_what_look_table_says(tmp_path):
     assert "read_with" not in L.table_layout(path, "Raw")["reading"]  # 宿主工具没有读表模块
 
 
+def test_a_small_readable_sheet_is_not_called_no_data(tmp_path):
+    rows = [["", "Sham", "", "TAC", ""], ["WT", 1.5, 2.5, 3.5, 4.5], ["KO", 5.5, 6.5, 7.5, 8.5]]
+    out = L.table_layout(book(tmp_path, rows, ("B1:C1", "D1:E1")), "Raw")
+    assert out["reading"]["ok"] and [b["data"] for b in out["blocks"]] == [True]
+
+
 def test_blocks_carry_their_own_reading_when_the_sheet_has_none(tmp_path):
     rows = [["a", "b", "", "c", "d"]]
     rows += [[k + 0.5, k * 2.5, "", k + 7.5, k * 3.5] for k in range(8)]
@@ -249,6 +255,7 @@ def test_look_table_hands_the_call_to_the_agent(gproj):
     by, hooks = session(gproj)
     seen = json.loads(by["look_table"].handler({"path": "source/data/fig2.xlsx"}).content)
     assert seen["reading"]["read_with"].startswith("header, rows = tp.read_xlsx(path, 'Raw'")
+    assert seen["reading"]["next_step"] == prepare_tools.LOOK_READ_HINT
     assert "read_with" in prepare_tools.PREPARE_SYSTEM_PROMPT
     hooks.runtime_module = ""
     seen = json.loads(by["look_table"].handler({"path": "source/data/fig2.xlsx"}).content)
