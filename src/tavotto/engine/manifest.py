@@ -3186,6 +3186,20 @@ def _colormap_fields(m, state: FigState, gid: str, artist=None) -> list[dict]:
     )
 
 
+def _linecoll_width_field(lw) -> dict:
+    """线集合的线宽字段。单独成函数：页面 pt 字段的字面量要原样交出去（`test_page_pt_precision`），
+    只读事实由调用方在外面加。"""
+    return {
+        "prop": "linewidth",
+        "type": "number",
+        "value": round(float(lw[0]), 2) if len(lw) else 1.0,
+        "min": 0,
+        "max": 8,
+        "step": 0.1,
+        "unit": "pt",
+    }
+
+
 def _linecoll_fields(coll) -> list[dict]:
     """线组（LineCollection）暴露的可编辑字段。
 
@@ -3215,18 +3229,7 @@ def _linecoll_fields(coll) -> list[dict]:
             },
             _rgba_differ(colors),
         ),
-        _mark_mixed(
-            {
-                "prop": "linewidth",
-                "type": "number",
-                "value": round(float(lw[0]), 2) if len(lw) else 1.0,
-                "min": 0,
-                "max": 8,
-                "step": 0.1,
-                "unit": "pt",
-            },
-            len(lw) > 1 and np.ptp(lw) > 0.005,
-        ),
+        _mark_mixed(_linecoll_width_field(lw), len(lw) > 1 and np.ptp(lw) > 0.005),
         {
             "prop": "linestyle",
             "type": "enum",
@@ -3940,6 +3943,28 @@ def _tick_family_field(ts: TickSet) -> dict:
 
 
 def _tick_fields(ts: TickSet) -> list[dict]:
+    """刻度组的字段表，外加「成员取值不同」这条只读事实。
+
+    分成两层：页面 pt 字段的字面量要在构造处原样交出去（`test_page_pt_precision`），
+    只读事实在这一层加。"""
+    fields = _tick_field_list(ts)
+    # 整组刻度文字的一行说的是全体：有一个不同就标 `mixed`，不拿第一个冒充
+    labels = ts.labels
+    differ = {
+        "fontsize": lambda t: round(float(t.get_fontsize()), 2),
+        "fontfamily": lambda t: tuple(t.get_fontfamily() or ()),
+        "weight": lambda t: str(t.get_fontweight()),
+        "style": lambda t: str(t.get_fontstyle()),
+        "color": lambda t: to_hex(t.get_color()),
+    }
+    for f in fields:
+        read = differ.get(f["prop"])
+        if read is not None:
+            _mark_mixed(f, _differ(read(t) for t in labels))
+    return fields
+
+
+def _tick_field_list(ts: TickSet) -> list[dict]:
     t0 = _tick0(ts)
     is3d = getattr(ts.ax, "name", "") == "3d"
     axis = getattr(ts.ax, ts.which + "axis")
@@ -4098,19 +4123,6 @@ def _tick_fields(ts: TickSet) -> list[dict]:
             "group": "刻度定位",
         },
     ]
-    # 整组刻度文字的一行说的是全体：有一个不同就标 `mixed`，不拿第一个冒充
-    labels = ts.labels
-    differ = {
-        "fontsize": lambda t: round(float(t.get_fontsize()), 2),
-        "fontfamily": lambda t: tuple(t.get_fontfamily() or ()),
-        "weight": lambda t: str(t.get_fontweight()),
-        "style": lambda t: str(t.get_fontstyle()),
-        "color": lambda t: to_hex(t.get_color()),
-    }
-    for f in fields:
-        read = differ.get(f["prop"])
-        if read is not None:
-            _mark_mixed(f, _differ(read(t) for t in labels))
     if line is not None:
         fields.extend(_axis_line_fields(line))
     if hasattr(axis, "_tavotto_tick_background_visible"):
