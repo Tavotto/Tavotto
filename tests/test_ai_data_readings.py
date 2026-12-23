@@ -6,6 +6,8 @@
 
 from __future__ import annotations
 
+import pytest
+
 from tests.test_ai_data_propose import commit, project, propose  # noqa: F401
 from tests.test_ai_data_wide import run
 
@@ -45,6 +47,29 @@ def test_replicates_side_by_side_are_also_drawn_as_groups(project):
     back = readings(taken)["columns"]
     assert back["reading"]["answers"] == {}
     assert back["values"] == out["items"][0]["values"]
+
+
+DOSE = "dose,value\n" + "".join(f"{d},{d * 2 + i * 0.7}\n" for d in (1, 2, 3, 4) for i in range(5))
+
+
+@pytest.mark.parametrize(
+    "csv,answers",
+    [
+        (DOSE, {"wide": "groups", "error": "sem"}),
+        (MICE, {"purpose": "distribution"}),
+    ],
+)
+def test_the_offered_figure_is_the_one_taken_with_the_answers_kept(project, csv, answers):
+    """已点的误差线种类 / 看图目的跟着走：小图画的就是点它之后得到的推荐。"""
+    out = run(project, csv, **answers)
+    offered = readings(out)
+    assert offered
+    kept = {k: v for k, v in answers.items() if k not in ("wide", "x", "y")}
+    for code, alt in offered.items():
+        taken = run(project, csv, **kept, **alt["reading"]["answers"])
+        top = taken["items"][0]
+        for key in ("title_code", "why_code", "values", "error"):
+            assert alt.get(key) == top.get(key), (code, key)
 
 
 def test_the_first_column_is_offered_as_the_result(project):
