@@ -50,8 +50,8 @@ SUB_DEFAULTS = {
     # 方案缩略图（12-22 Desk c-9ae105af32 选 A）：方案附一组图内改动，桌面端按这张图渲染缩略图、点了直接套用；
     # 评测后 12-22 默认开（Desk c-f0ea981ae2），只有显式 `False` 才关
     "previews": True,
-    # 对应关系核对（12-22 Desk c-d3514b44f1 定样子）：评测达标前默认关，只认显式 `True`
-    "relations": False,
+    # 对应关系核对（12-22 Desk c-d3514b44f1 定样子）：评测后 12-22 默认开（c-331bfcea6e），只有显式 `False` 才关
+    "relations": True,
 }
 #: 每个方案至多附几条改动（超了整组不要：方案该是一处小改动，不是一整张方案卡）
 MAX_OPTION_CHANGES = 6
