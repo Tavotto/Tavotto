@@ -2,10 +2,13 @@
 
 from __future__ import annotations
 
+import base64
+import io
 import sys
 from pathlib import Path
 
 import pytest
+from PIL import Image
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "codex-plugin" / "mcp"))
@@ -170,3 +173,11 @@ def test_desktop_offers_it_only_to_pro_with_their_own_model(monkeypatch, has, ho
     monkeypatch.setattr(drawhost, "licensed", lambda: has)
     monkeypatch.setattr(changeplan, "uses_hosted", lambda _sel: hosted)
     assert changeplan.whole_figure_allowed(object()) is offered
+
+
+def test_the_preview_has_no_black_edge(pro, project):  # noqa: F811
+    """页高换成像素不是整数时，裁切不许越过图边（越过的那一行会补成黑线，看图的模型会当成画坏了）。"""
+    out = _plan(project, page_mm=[180, 140], svg=SVG.replace("180 120", "180 140"))
+    png = next(c["data"] for c in out["content"] if c["type"] == "image")
+    img = Image.open(io.BytesIO(base64.b64decode(png))).convert("L")
+    assert min(img.crop((0, img.height - 1, img.width, img.height)).tobytes()) > 200
