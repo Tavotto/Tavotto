@@ -105,7 +105,7 @@ function EditCard({ panelId, group, manifest, open, onOpen }: {
             className="absolute inset-0 rounded-lg outline-none focus-visible:focus-ring"
           />
         )}
-        <ElementSample role={group.role ?? ''} v={sampleValues(group.gid, manifest)} />
+        <ElementSample role={group.role ?? ''} v={sampleValues(group.gid, manifest)} glyph={manifest?.elements.find((e) => e.gid === group.gid)?.glyph} />
         <span className="pointer-events-none relative min-w-0 flex-1">
           <span className="block truncate text-sm font-medium text-ink" title={name}>
             {name}

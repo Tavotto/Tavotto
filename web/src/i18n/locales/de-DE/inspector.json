@@ -1251,6 +1251,7 @@
     "fontFromGeneric": "Aus der Schrifteinstellung „{{generic}}“ des Skripts",
     "fontNoMatch": "Keine passenden Schriften",
     "fontSearch": "Schriften durchsuchen",
+    "fontMissingDrawn": "Diese Schrift ist nicht installiert, daher verwendet die Abbildung {{face}}.",
     "fontMissingHint": "Diese Schrift ist nicht installiert, daher verwendet die Abbildung eine andere.",
     "fontMissingTag": " (nicht installiert)",
     "size": "Größe"
