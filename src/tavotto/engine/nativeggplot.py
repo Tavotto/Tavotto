@@ -573,7 +573,7 @@ class GgplotTarget:
             edited = outline["edited"] or {}
             values = original | edited
             for field in colorbar_outline_fields(
-                values["outline_visible"], values["outline_width"]
+                values["outline_visible"], values["outline_width"], values.get("outline_color")
             ):
                 if (prop := field["prop"]) in edited:
                     field["value_original"] = original[prop]

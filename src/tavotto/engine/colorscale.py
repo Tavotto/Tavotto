@@ -30,8 +30,8 @@ def colorbar_layout_fields(orientation, extend):
     return fields
 
 
-def colorbar_outline_fields(visible, width):
-    return [
+def colorbar_outline_fields(visible, width, color):
+    fields = [
         {"prop": "outline_visible", "type": "bool", "value": bool(visible)},
         {
             "prop": "outline_width",
@@ -43,6 +43,9 @@ def colorbar_outline_fields(visible, width):
             "unit": "pt",
         },
     ]
+    if color is not None:
+        fields.append({"prop": "outline_color", "type": "color", "value": color})
+    return fields
 
 
 def colorbar_tick_fields(size, color):

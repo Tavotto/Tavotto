@@ -6,4 +6,4 @@
 
 from __future__ import annotations
 
-from . import journaltools, layouttools  # noqa: F401
+from . import journaltools, layouttools, referencetools  # noqa: F401

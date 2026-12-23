@@ -21,6 +21,7 @@ import { AttachmentBubble } from './AttachCards'
 import { CopyAction } from './CopyAction'
 import { DiffView } from './DiffView'
 import { EditDependencyNotice } from './EditDependencyNotice'
+import { ExportedFiles } from './ExportedFiles'
 import { LegendLabelNotice } from './LegendLabelNotice'
 import { Markdown } from './Markdown'
 import { revertSession } from './revertSession'
@@ -114,8 +115,9 @@ function statusText(s: AiSession): string {
   }
   // 只改了排版、脚本没动
   if (s.status === 'done' && !s.changed && s.task?.layout_written) return ai('session.doneLayout')
+  if (s.status === 'done' && !s.changed && s.task?.exports?.length) return ai('session.doneExported')
   // AI 这一侧没跑成的失败不是「没通过写回前检查」：走通用的「失败」
-  if (s.status === 'failed' && !s.changed && !s.task?.layout_written && outcome === 'failed' && !agentErrorKey(s.error)) return ai('session.taskRejected')
+  if (s.status === 'failed' && !s.changed && !s.task?.layout_written && !s.task?.exports?.length && outcome === 'failed' && !agentErrorKey(s.error)) return ai('session.taskRejected')
   if (s.status === 'done') return ai(s.changed ? 'session.doneChanged' : 'session.doneNoChange')
   if (s.status === 'reverted') return ai('session.reverted')
   return statusLabel(s.status)
@@ -323,6 +325,8 @@ export function Turn({
 
       {/* 技术详情：完整执行追踪（ADR 0151），默认收起、展开才去取 */}
       {!tidy && trace}
+
+      {!!session.task?.exports?.length && <ExportedFiles sessionId={session.id} exports={session.task.exports} />}
 
       {session.changed && session.diff && (
         <div className="animate-settle-in">

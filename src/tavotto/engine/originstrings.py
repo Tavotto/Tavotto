@@ -1,5 +1,6 @@
 """Read and extend a mixed worksheet column's private string pool without moving existing references."""
 
+import re
 import struct
 from dataclasses import dataclass
 
@@ -218,6 +219,51 @@ def _properties(raw, rec, *, parameter_key=None):
         raise OriginFormatError("Invalid worksheet property list extent")
 
 
+@dataclass(frozen=True)
+class DepthParameter:
+    value: str
+    frame: tuple
+    span: tuple
+    formula: bool
+
+    def replace(self, raw, value):
+        # Origin stores the cell's formula mode separately from its text. Keep
+        # that mode: a bare 2.75 in a formula cell is evaluated as .75 by Viewer.
+        text = (("=" if self.formula else "") + value).encode()
+        if not 0 < len(text) <= 8192:
+            raise OriginFormatError("Depth parameter exceeds the worksheet text budget")
+        _, pos = opju.varint(raw, self.frame[0])
+        begin, end = self.span
+        packet = (
+            raw[pos : pos + begin]
+            + opju.encode_varint(len(text))
+            + text
+            + raw[pos + end : self.frame[1]]
+        )
+        return opju.encode_varint(len(packet)) + packet
+
+
+def depth_parameter(raw, record):
+    """The first user parameter belongs to the physical worksheet column, including sliced plots."""
+    groups = [v for kind, v in _properties(raw, record, parameter_key=306) if kind == "parameters"]
+    if len(groups) != 1 or not groups[0][0]:
+        raise OriginFormatError("Missing worksheet depth parameter")
+    rows, frame = groups[0]
+    value, begin, end = rows[0]
+    formula = value.startswith("=")
+    if formula:
+        # Origin's j is the one-based worksheet column number. Read the supported
+        # formula without running LabTalk or substituting the curve's plot order.
+        column = record.labels
+        if value == "=j-1" and column is not None and column.column_index is not None:
+            value = str(column.column_index)
+        elif re.fullmatch(r"[+-]?(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)(?:[eE][+-]?[0-9]+)?", value[1:]):
+            value = value[1:]
+        else:
+            raise OriginFormatError("Unsupported worksheet depth formula")
+    return DepthParameter(value, frame, (begin, end), formula)
+
+
 def parameters(raw, rec):
     rows = None
     for kind, value in _properties(raw, rec, parameter_key=272):
@@ -265,3 +311,29 @@ def read(raw, rec, *, limit):
     if strings is None:
         raise OriginFormatError("Missing worksheet string pool")
     return StringPool(strings, prefix, words, bounds, legacy_length)
+
+
+def intern(raw, rec, edits, *, pool):
+    refs = {text: offset for offset, text in pool.strings.items()}
+    words = bytearray(pool.words)
+    count = len(pool.strings)
+    for word in edits.values():
+        if word in refs:
+            continue
+        encoded = word.encode("utf-8")
+        if len(words) + len(encoded) + 29 > 1 << 20 or count >= opju.MAX_JSON_NODES:
+            raise OriginFormatError("Edited worksheet string pool exceeds its bounds")
+        refs[word] = 1 + len(words)
+        words.extend(encoded + b"\0")
+        count += 1
+    changes = {}
+    prefix = pool.prefix
+    if count != len(pool.strings) or pool.legacy_length or prefix != pool.prefix:
+        data = prefix + struct.pack("<II", len(words), count) + words + bytes(4)
+        start, end, field, following, offset = pool.bounds
+        source = memoryview(raw)
+        packet = b"".join(
+            (source[start:field], opju.encode_lz4_property(data), source[following:end])
+        )
+        changes[offset, end] = opju.encode_varint(len(packet)) + packet
+    return pool.strings, {row: refs[word] for row, word in edits.items()}, changes

@@ -2326,8 +2326,8 @@
   },
   {
    "name": "tavotto_project_journal",
-   "title": "项目目标期刊（查 / 设）",
-   "description": "查或设整页排版的目标期刊（同桌面「选期刊」）：status 只读；set 写入并把页宽跟到该刊栏宽，可撤销。不改图里的字号线宽字体；改单张图用 tavotto_make_journal_ready 或 tavotto_fix_to_journal。",
+   "title": "项目目标期刊（查 / 设 / 按刊调样式）",
+   "description": "整页排版的目标期刊（同桌面「选择期刊」）：status 只读；set 写入、页宽跟该刊栏宽；adjust_plan 预览按刊调整字号/线宽/字体，用户同意后 adjust_apply 新建样式写入。可撤销。改单张图用 tavotto_fix_to_journal。",
    "inputSchema": {
     "type": "object",
     "properties": {
@@ -2347,9 +2347,11 @@
       "type": "string",
       "enum": [
        "status",
-       "set"
+       "set",
+       "adjust_plan",
+       "adjust_apply"
       ],
-      "description": "status 看现在按哪本刊；set 设目标期刊。"
+      "description": "status 查；set 设期刊；adjust_plan / adjust_apply 按刊调样式。"
      },
      "journal_id": {
       "type": "string",
@@ -2357,7 +2359,11 @@
      },
      "base_revision": {
       "type": "string",
-      "description": "set 用（可选）：status 回的值；排版变了就不写。"
+      "description": "status / adjust_plan 回的值；排版变了就不写。adjust_apply 必填。"
+     },
+     "echo_digest": {
+      "type": "string",
+      "description": "adjust_apply 必填：adjust_plan 回的值。"
      }
     },
     "required": [

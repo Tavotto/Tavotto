@@ -38,17 +38,31 @@ order: 57
 ## 项目目标期刊（`tavotto_project_journal`，ADR 0248 第 6 期）
 
 > 2026-12-22 新增，与上面同属「宿主改排版文件」一类（同一条写入与撤销），故收在本篇：`codex-plugin/AGENTS.md` 的字节上限放不下单独一行。
-> 看护用例：`tests/test_mcp_project_journal.py`（真 MCP 入口）、`tests/test_projectjournal.py`（引擎侧与同源向量）、`web/src/store/projectJournal.golden.test.ts`（桌面同一份向量）。
+> 看护用例：`tests/test_mcp_project_journal.py`（真 MCP 入口）、`tests/test_projectjournal.py`（引擎侧与同源向量）、`web/src/store/projectJournal.golden.test.ts`（桌面同一份向量）、
+> `tests/test_journaladjust.py` 与 `web/src/store/journalAdjust.golden.test.ts`（按期刊调整样式的同源向量）。
 
-- **形状**：一个工具 `tavotto_project_journal`，`mode = status | set`。要 `project_path`（过 `check_scope`）+ `layout`，`canvas_id` 缺省当前画布（期刊绑定按画布存）。
-  引擎没有 `projectjournal`、期刊库总开关关着或排版读写能力不全时工具不出现，调用回 `project_journal_unavailable`。工具名**不进** `usage.TOOLS`；`NORMAL_TOOLS` 要有它。
+- **形状**：一个工具 `tavotto_project_journal`，`mode = status | set | adjust_plan | adjust_apply`。要 `project_path`（过 `check_scope`）+ `layout`，`canvas_id` 缺省当前画布（期刊绑定按画布存）。
+  引擎没有 `projectjournal` / `journaladjust`、期刊库总开关关着或排版读写能力不全时工具不出现，调用回 `project_journal_unavailable`。工具名**不进** `usage.TOOLS`；`NORMAL_TOOLS` 要有它。
 - **`journal_id`** 与别的期刊工具同一解析器（`resolve_journal_id`，列进 `JOURNAL_RESOLVE_TOOLS`）；远程目录的刊经 `journalremote.agent_resolve` 下载（额度 / 离线的码同别处）。
 - **`set` 与桌面「选期刊」严格同源**：`engine/projectjournal.pick_journal` ↔ `lib/journalPick.pickJournal`，`apply_pick` ↔ `store/actions.selectJournal` / `commitJournalPick`
   （中性底 + 覆盖 + `journalRef` + 出处 + 快照 + `journalPrev`，页宽跟最近一栏、高度不动）。向量 `tests/golden/project_journal_pick_vectors.json` 两侧各自对拍，改一侧必改另一侧。
 - **只绑 v1，不叠 v2 事实**：等同桌面取不到 v2 时的路径；桌面打开项目时由 `useJournalV2Sync` 叠上。回包文字说明这一点。
 - **已经按这本刊 = 不写**（`written: false`）：避免盖掉桌面叠过的 v2 事实与用户改过的页宽。
 - **写入与撤销**：`layoutannotate.write_canvas`（同一把文档锁、撤销副本），回 `undo`（`tavotto_layout_annotate_undo`）；可带 `status` 回的 `base_revision`，排版变了回 `layout_changed`。写成功后清绑定会话记的「上次写了哪几条」。
-- **不改图**：字号 / 线宽 / 字体一个不动。桌面「按期刊调整样式」（样式库 + 画布样式绑定）这里**还没有**；单图改到合规用 `tavotto_make_journal_ready` / `tavotto_fix_to_journal`。
+- **`set` 不改图**：字号 / 线宽 / 字体一个不动。
+- **按期刊调整样式（`adjust_plan` / `adjust_apply`）**：与桌面「按期刊调整样式」严格同源，全在 `engine/journaladjust`：判据 `lib/journalStyle`、取数 `store/journalStyle.observe`、
+  可用字体 `figureFamilyOptions`、页面 pt 透镜与 `planStyle` / `effectiveChanges`（`lib/stylePresets`）、绑定写入与 `style.owned`（`store/styleBinding`）。
+  改任一侧的判据或写法必改另一侧，向量 `tests/golden/journal_adjust_vectors.json` 两侧各自对拍；不在这里加桌面没有的规则。
+  - **唯一的差别**（维护者 Desk 卡 c-ec90c64989，方案 C）：画布已跟随一套样式时，桌面原地改那套样式；这里**总是新建**一套（默认名 = 期刊名）再绑定，不改任何已有样式。
+    新样式的内容 = 桌面原地改出来的那一份（手改过的项同样保留，预览里列为 `hand_edited`）。
+  - **两步**：`adjust_plan` 只读，回每张图 / 每段画布文字从多少改到多少、改不了的项与原因、新样式名、`base_revision` 与 `echo_digest`；`adjust_apply` 重算并核这两个值，
+    对不上回 `layout_changed` / `echo_mismatch`，`next` 指回 `adjust_plan`。没设目标期刊回 `journal_not_set`。
+  - **撤销**：仍是 `tavotto_layout_annotate_undo`。撤销副本记着新建的样式，还原排版后删掉它；样式之后被改过（`revision` 变了）、或当前项目与最近项目里还有排版引用它，就保留并回 `kept_because`。
+    不在最近列表里的项目查不到，它们靠绑定里的快照继续成立（ADR 0081）。
+  - **不留半份**：先建样式、后写排版；写排版抛错就删掉刚建的样式。进程在两步之间被杀会留下一套没人用的样式，不会有指向不存在样式的绑定。
+  - **与桌面的环境差异**：量不了的图（没脚本、打不开）只列进「改不了」，不记欠账；可用字体按当前这张画布的图算（桌面按渲染缓存里的全部图）；
+    项目级「文字上下居中」那条 override 由桌面下一次提交时补。
+
 ## 项目概览（`tavotto_project`，ADR 0248 第 9 期）
 
 看护用例：`tests/test_projectoverview.py`（引擎与 MCP 真入口）、`tests/test_agent_tool_parity.py`。

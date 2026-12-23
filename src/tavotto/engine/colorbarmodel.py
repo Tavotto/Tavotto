@@ -56,6 +56,8 @@ class ColorbarProxy:
 
     def __init__(self, cb, host=None, cbax_gid: str = "", host_gid: str = "", ordinal: int = 0):
         self.cb = cb
+        # A transparent override must not become the alpha for the next RGB edit.
+        self.outline_alpha = cb.outline.get_edgecolor()[3] or 1.0
         self.host = host  # 宿主 Axes（方向翻转的落位参照）
         self.cbax_gid = cbax_gid  # 色条**轴**的 gid（axes_i）
         self.host_gid = host_gid
@@ -1574,6 +1576,16 @@ def _refresh_axes_follow(state: FollowState) -> None:
         pass
 
 
+def _set_outline_color(proxy, color):
+    """Recolour the guide without discarding an embedded stroke opacity."""
+    outline = proxy.cb.outline
+    if isinstance(color, str) and len(color) == 7 and color.startswith("#"):
+        from matplotlib.colors import to_rgba
+
+        color = to_rgba(color, alpha=proxy.outline_alpha)
+    outline.set_edgecolor(color)
+
+
 #: `overrides.HANDLERS` 里色条那一段（`ColorbarProxy` 伪元素），按原位置 `**` 展开。
 HANDLERS: dict[tuple[str, str], tuple] = {
     ("colorbar", "label"): (
@@ -1603,6 +1615,7 @@ HANDLERS: dict[tuple[str, str], tuple] = {
         lambda p: bool(p.cb.outline.get_visible()),
         lambda p, v: p.cb.outline.set_visible(bool(v)),
     ),
+    ("colorbar", "outline_color"): (lambda p: p.cb.outline.get_edgecolor(), _set_outline_color),
     ("colorbar", "outline_width"): (
         lambda p: float(p.cb.outline.get_linewidth()),
         lambda p, v: p.cb.outline.set_linewidth(float(v)),

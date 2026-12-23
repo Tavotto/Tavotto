@@ -116,6 +116,19 @@ def read(text: str) -> Table:
     return Table(entries, columns, gap, heading)
 
 
+def renumber(data, numbers):
+    """Follow the actual DataPlot after a move, preserving key order and styling."""
+    entries = read(data.decode()).entries
+    result = bytearray(data)
+    for pos, cell in sorted(entries, reverse=True):
+        key = _KEY.match(cell)
+        number = int(key[0][3:-1])
+        if not 1 <= number <= len(numbers):
+            raise OriginFormatError("Invalid legend plot number")
+        result[pos : pos + key.end()] = f"\\l({numbers[number - 1]})".encode()
+    return result
+
+
 def reflow(data: bytes, *, columns, spacing) -> bytes:
     """After in-place caption edits, re-pack the complete authored keys by columns."""
     table = read(data.decode())
@@ -152,3 +165,52 @@ def heading_values(raw, body):
     if label.style or not origintext.literal_label(label.text) or not label.text.isprintable():
         raise OriginFormatError("Unsupported native legend heading")
     return label.text, round(label.fontsize(body), 2)
+
+
+def _relative_size(size, base):
+    """Encode the inspector's hundredths of a point using whole native percentages."""
+    if any(type(v) not in (int, float) or not 0 < v <= 32767 for v in (size, base)):
+        raise OriginFormatError("Invalid native heading size")
+    if size == base:
+        return ()
+
+    def factors(prefix, scaled):
+        last = round(size * 100 / scaled)
+        if 1 <= last <= 1000 and round(scaled * last / 100, 2) == size:
+            return (*prefix, last)
+        return None
+
+    if simple := factors((), base):
+        return simple
+    # E.g. 10 pt over a 24 pt body cannot be written as a single integer
+    # percentage. Nested whole-line size runs let the body change independently.
+    choices = sorted(range(1, 1001), key=lambda n: abs(n - 100))
+    for first in choices:
+        if pair := factors((first,), base * first / 100):
+            return pair
+    for first in choices:
+        scaled = base * first / 100
+        for second in choices:
+            if triple := factors((first, second), scaled * second / 100):
+                return triple
+    raise OriginFormatError("Unsupported native heading size")
+
+
+def set_heading(data: bytes, *, title, size, body) -> bytes:
+    lines = data.decode().splitlines(keepends=True)
+    if not lines or not isinstance(title, str):
+        raise OriginFormatError("Invalid legend heading")
+    if not _KEY.match(lines[0]):
+        lines.pop(0)
+    if not lines or not _KEY.match(lines[0]):
+        raise OriginFormatError("Missing legend key after heading")
+    if title:
+        if not origintext.literal_label(title) or not title.isprintable():
+            raise OriginFormatError("Unsupported native legend heading")
+        text = title
+        for percentage in reversed(_relative_size(size, body)):
+            text = rf"\p{percentage}({text})"
+        if heading_values(text, body) != (title, size):
+            raise OriginFormatError("Ambiguous native legend heading")
+        lines.insert(0, text + "\r\n")
+    return "".join(lines).encode()

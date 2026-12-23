@@ -1000,6 +1000,7 @@
     "ncol": "Columns",
     "orientation": "Orientation",
     "origin": "Origin",
+    "outline_color": "Outline color",
     "outline_visible": "Outline",
     "outline_width": "Outline width",
     "pane_color": "Pane color",

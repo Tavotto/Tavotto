@@ -219,7 +219,7 @@ def test_catalog_inventory_is_the_documented_one():
     _assert_same("宿主清单", list(HOST_TOOLS), [s.wire_name for s in C.specs(C.HOST)])
     by_task = {t: len(C.specs(C.BUILTIN, t)) for t in C.TASKS}
     assert by_task == {
-        "figure_edit": 20,
+        "figure_edit": 24,
         "convert_to_editable": 8,
         "data_figure_chat": 3,
         "data_prepare": 11,

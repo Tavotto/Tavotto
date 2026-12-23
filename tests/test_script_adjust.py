@@ -803,6 +803,7 @@ def main():
     im = ax.imshow(np.linspace(0, 1, 144).reshape(12, 12), cmap="magma")
     cb = fig.colorbar(im, ax=ax)
     cb.set_label("signal")
+    cb.outline.set_edgecolor((.2, .4, .6, .5))
     fig.savefig("Fig1.pdf")
 
 
@@ -1261,6 +1262,7 @@ _DOTS = "axes_0.scatter_2"  # 误差棒的竖线、茎的竖线也在 ax.collect
                 {"gid": _CB, "prop": "label", "value": "intensity"},
                 {"gid": "axes_1.ylabel", "prop": "text", "value": "flux"},
                 {"gid": _CB, "prop": "outline_width", "value": 2.5},
+                {"gid": _CB, "prop": "outline_color", "value": "#B33F65"},
                 {"gid": _CB, "prop": "outline_visible", "value": True},
             ],
             0,

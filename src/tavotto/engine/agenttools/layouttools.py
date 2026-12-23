@@ -122,6 +122,13 @@ def _ledger(ctx: od.Context, name: str, args: dict):
     return ds, ds.key_of(ctx.project, name, canvas_id)
 
 
+def _with_reference(out: dict, ds, key) -> None:
+    """挂着参考图时把摘要（含结构清单）放进回包，作为后续每轮的对照基准（同宿主）。"""
+    view = ds.reference_view(key)
+    if view is not None:
+        out["reference"] = view
+
+
 def _writable(ctx: od.Context) -> None:
     if not ctx.writable:
         raise _Fail("read_only_task", "This task may only read the layout.")
@@ -203,6 +210,7 @@ def _plan(tool: str, args: dict, ctx: od.Context):
         if view is not None:
             images = _image(view["png"], "preview of the plan")
     plan["drawing"] = _budget(ds.status(key))
+    _with_reference(plan, ds, key)
     return plan, images
 
 
@@ -229,10 +237,24 @@ def _apply(tool: str, args: dict, ctx: od.Context):
     )
     if out.get("undo_token"):
         ds.charge(key, "writes")  # 真写进去才算一次写入
-        ds.record_write(key, out["undo_token"], out.get("revision"), args["base_revision"])
+        ds.record_write(
+            key,
+            out["undo_token"],
+            out.get("revision"),
+            args["base_revision"],
+        )
+        ds.note_touched(
+            key,
+            [
+                x.get("id") if isinstance(x, dict) else x
+                for field in ("added", "changed")
+                for x in out.get(field) or []
+            ],
+        )
         ctx.layout_writes += 1
     out.get("plan", {}).pop("objects", None)
     out["drawing"] = _budget(ds.status(key))
+    _with_reference(out, ds, key)
     return out, []
 
 
@@ -301,6 +323,17 @@ def _render(args: dict, ctx: od.Context):
         max_px=args.get("max_px"),
     )
     png = out.pop("png", None)
+    reference = ds.get_reference(key)
+    if png is not None and reference is not None and ctx.vision:
+        from .. import referenceimage as ri
+
+        try:
+            sheet = ri.compose_sheet(reference["png"], png)  # 左参考右渲染
+            png = sheet.pop("png")
+            out["reference_sheet"] = sheet
+        except Exception:  # noqa: BLE001 —— 对照图是辅助：拼不出来就只给截图
+            pass
+    _with_reference(out, ds, key)
     images = _image(png, "layout screenshot") if ctx.vision else []
     if images:
         ds.charge(key, "renders")  # 只有真发给模型的截图才扣
@@ -310,20 +343,16 @@ def _render(args: dict, ctx: od.Context):
     return out, images
 
 
-def _preflight(args: dict, ctx: od.Context):
-    from .. import (
-        layoutannotate as la,
-        layoutarrangeapply,
-        layoutexport as lx,
-        profiles,
-    )
+def _page(args: dict, ctx: od.Context):
+    """整页预检与导出共用的一次读取：排版当前这页 + 每张子图这次怎么来 + 量到的 manifest。"""
+    from .. import layoutannotate as la, layoutexport as lx
 
     name = _name(args, ctx)
     host = ctx.host()
     lay = la.open_layout(ctx.project, name)
     canvas = la._canvas(lay.doc, args.get("canvas_id"))  # noqa: SLF001
     panels, refs, unmeasured = la.measure_panels(canvas, None, host.measure)
-    state = SimpleNamespace(
+    return SimpleNamespace(
         layout=name,
         canvas=canvas,
         revision=lay.revision,
@@ -333,8 +362,13 @@ def _preflight(args: dict, ctx: od.Context):
         manifests={refs[k]: e.get("draw_manifest") for k, e in panels.items()},
         opened=[],
     )
-    # 依据同桌面问题面板：这张画布绑定的期刊 / 规范，没绑才是通用可读性
-    binding = canvas.get("profile")
+
+
+def _checks(state, amend=lambda _issues: None) -> tuple[dict, dict]:
+    """→ `(检查依据, 整页预检回包)`。依据同桌面问题面板：这张画布绑定的期刊 / 规范，没绑才是通用可读性。"""
+    from .. import layoutarrangeapply, layoutexport as lx, profiles
+
+    binding = state.canvas.get("profile")
     profile = layoutarrangeapply.check_spec_of_binding(binding)
     journal = binding.get("journalRef") if isinstance(binding, dict) else None
     if isinstance(journal, dict) and journal.get("label"):
@@ -343,12 +377,145 @@ def _preflight(args: dict, ctx: od.Context):
         state,
         profile,
         stamp=dict(profiles.stamp(profile)),
-        amend=lambda _issues: None,
+        amend=amend,
         object_label=lambda u: f"{u['type']} {u['object']}",
-        blocking_note="有阻断项：如实告诉用户，修好后再导出。",
+        blocking_note="有阻断项：如实告诉用户哪里不合要求。",
     )
     out.pop("opened_sessions", None)
-    return out, []
+    return profile, out
+
+
+def _preflight(args: dict, ctx: od.Context):
+    return _checks(_page(args, ctx))[1], []
+
+
+def _export(args: dict, ctx: od.Context):
+    """把磁盘上已保存的这页排版导出到项目导出目录。检查结果照实带回、不拦；画不出来的内容整页拒绝（同宿主）；不覆盖已有文件。"""
+    from .. import artifactinspect, config, exportjob, exportreq, layoutexport as lx
+
+    _writable(ctx)
+    state = _page(args, ctx)
+    profile, _ = _checks(state)
+    formats = [f.lower() for f in args.get("formats") or [] if isinstance(f, str)]
+    if not formats:
+        preferred = (profile.get("preferred_formats") or {}).get("export_default") or []
+        formats = [f for f in preferred if f in lx.FORMATS] or ["pdf"]
+    if any(f not in lx.FORMATS for f in formats):
+        raise _Fail("bad_format", f"Supported formats: {', '.join(lx.FORMATS)}.")
+    dpi = args.get("dpi", 600)
+    if dpi <= 0:
+        raise _Fail("bad_dpi", "dpi must be positive.")
+    pdf_options = args.get("pdf_options") or {}
+    if any(k not in lx.PDF_OPTIONS or not isinstance(v, bool) for k, v in pdf_options.items()):
+        raise _Fail("bad_arguments", f"pdf_options takes booleans: {', '.join(lx.PDF_OPTIONS)}.")
+    _, checks = _checks(
+        state, lambda issues: issues.extend(lx.raster_export_issues(profile, formats, dpi))
+    )
+    refused = lx.refusals(state.canvas, state.plans)
+    if refused:
+        raise _Fail(
+            "layout_export_unfaithful",
+            "Nothing was exported: the page has content only the app's own export can draw.",
+            refusals=refused,
+        )
+    opts = {k: True for k in lx.PDF_OPTIONS} | pdf_options
+    try:
+        objects = lx.export_objects(
+            state.canvas,
+            bookmarks=bool(opts["pdf_panel_bookmarks"] or opts["pdf_panel_layers"]),
+        )
+        spec = lx.export_spec(
+            state.canvas,
+            objects,
+            formats=formats,
+            dpi=dpi,
+            stem=state.layout,
+            pdf_options=opts,
+            proof=False,
+        )
+        # 新命名契约 + rename：撞名自动加序号，从不覆盖已有文件
+        spec["filename"] = str(args.get("stem") or spec.pop("stem"))
+        spec.pop("stem", None)
+        spec["overwrite"] = exportreq.OVERWRITE_RENAME
+        target = config.project_export_dir(ctx.project)
+        target.mkdir(parents=True, exist_ok=True)
+        job = exportjob.prepare(spec, target, allowed_formats=exportreq.FORMATS)
+    except lx.LayoutExportError as exc:
+        raise _Fail(exc.code, "Nothing was exported.", **exc.detail) from exc
+    except exportreq.ExportRequestError as exc:
+        raise _Fail(exc.code, exc.message) from exc
+    if ctx.cancelled():
+        raise _Fail("cancelled", "The task was cancelled; nothing was written.")
+    exportjob.sweep_stale_tmp_dirs(target)
+
+    def produce(job, tmp_dir):
+        from ... import pdfbackend
+        from ...rendercore import facade, job as rc_job
+
+        pdfbackend.selected()
+        try:
+            return rc_job.produce(
+                job,
+                tmp_dir,
+                sources=lx.resolver(ctx.project, state.plans),
+                provider=facade.provider(),
+                host=facade.host(),
+                math=lx.math_layouts(objects, ctx.project),
+            )
+        except exportreq.ExportRequestError as exc:
+            return [
+                exportjob.Produced(
+                    format=f, error_code=exc.code, error_params={**exc.params, "error": exc.message}
+                )
+                for f in job.request.formats
+            ]
+
+    def inspect(job, produced):
+        from ... import pdfbackend
+
+        return artifactinspect.inspect_produced(
+            job, produced, backend=pdfbackend.selected(), probe=pdfbackend.probe_asset
+        )
+
+    exportjob.run(job, produce, inspect=inspect)
+    if job.status == exportjob.STATUS_FAILED:
+        raise _Fail(job.error_code or "export_failed", "The export failed; nothing was written.")
+    files = [
+        {
+            "format": o.format,
+            "name": o.name,
+            "status": o.status,
+            **({"error": o.error_code} if o.error_code else {}),
+        }
+        for o in job.outputs
+    ]
+    done = [o.name for o in job.outputs if o.status == exportjob.STATUS_DONE and o.name]
+    if done:
+        ctx.exports.append(
+            {
+                "dir": str(target),
+                "files": done,
+                "failed": [f["format"] for f in files if f["status"] != exportjob.STATUS_DONE],
+                "errors": len(checks["errors"]),
+                "warnings": len(checks["warnings"]),
+                "not_verifiable": len(checks["not_verifiable"]),
+            }
+        )
+    return {
+        "ok": job.status == exportjob.STATUS_DONE,
+        "status": job.status,
+        "layout": state.layout,
+        "revision": state.revision,
+        "export_dir": str(target),
+        "files": files,
+        "profile": checks["profile"],
+        "preflight": {
+            k: checks[k]
+            for k in ("counts", "errors", "warnings", "not_verifiable", "skipped_checks")
+        },
+        "note": "This is the version saved on disk; changes the user has not saved in the app are not in it. "
+        "Tell the user that, the file names and folder, and every problem found.",
+    }, []
 
 
 # --------------------------------------------------------------------------- 登记
@@ -392,6 +559,12 @@ def _reference(args: dict, ctx: od.Context):
 
     full = ve.OPS_DOC + ve.OPS_DOC_TOKENS + "id 取 layout_scene 的 vector_objects。"
     return {"reference": full}, []
+
+
+def _formats() -> tuple:
+    from .. import layoutexport
+
+    return layoutexport.FORMATS
 
 
 def _items() -> dict:
@@ -551,6 +724,26 @@ def register_all() -> None:
         "or specification, as the app's problem list does.",
         lambda: _schema([]),
         _preflight,
+    )
+    _register(
+        "layout_export",
+        "Export the saved layout page as files into the project's export folder (never overwrites). Checks it "
+        "against this canvas's journal first; problems are reported, not blocking. EPS has no whole-page export.",
+        lambda: _schema(
+            [],
+            formats={"type": "array", "items": {"type": "string", "enum": list(_formats())}},
+            dpi={"type": "integer", "description": "PNG / TIFF resolution, default 600."},
+            stem={
+                "type": "string",
+                "description": "File name without extension; default the layout name.",
+            },
+            pdf_options={
+                "type": "object",
+                "description": "pdf_panel_layers / pdf_panel_bookmarks / pdf_annotation_layer / pdf_text_attachment, all on by default.",
+            },
+        ),
+        _export,
+        _can_write,
     )
 
 
