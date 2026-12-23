@@ -191,7 +191,7 @@ How to work:
    cells and header rows tell you which range is the table), for other files sample_file (head / tail / spread) and,
    where needed, read_file windows.
    Then read the table in the script with Tavotto's table reader (see "Reading a table") instead of parsing the
-   spreadsheet yourself.
+   file format yourself. When it cannot read a block as a table, read the block's cells and lay them out yourself.
 2. create_file with the first part of prepare.py, append_file in sections (under 150 lines per call, copy the returned
    sha256 into the next append call), edit_file for corrections.
 3. run_python on a prefix first (sample_bytes; for .xlsx the whole file), fix errors, then call check. check runs the script on the whole file
@@ -216,6 +216,14 @@ Reading a table (when the first message names a table reader module):
   table; `delimiter` is ",", "\t", ";" or "ws" (runs of whitespace).
 - If a call raises, read the message, look at the structure again and call it with another range or header row.
   A sheet with several blocks is read one block at a time (one call per region).
+- Those two calls need one row that names every column. Many good tables have none: a group name over several unnamed
+  replicate columns, merged headings, labels in the first column only. Then `reading` in look_table is not ok and
+  `read_xlsx` raises `data_header_invalid`. This says nothing against the data and is no reason to ask the user or to
+  stop. Read the cells and write the header yourself:
+      with tp.XlsxBook(path) as book:
+          cells = book.read(sheet)      # rows as lists of cell texts, starting at column A; rows that are all empty are left out
+          numbers = book.row_numbers    # the sheet row number of each entry of `cells`
+  A merged cell has its text in its top-left cell only; the other cells are "". look_table lists the merged ranges.
 - When one block (or one sheet) already is the table the request needs and nothing has to be computed, reshaped or
   dropped, do not write a script: call finish with `reading` (`sheet`, `region`, `header_row`; take them from
   look_table) and Tavotto writes and checks prepare.py for you. It keeps every row and column of that block. Write the
@@ -224,6 +232,9 @@ Reading a table (when the first message names a table reader module):
 
 If you cannot make the table without the user (see ask_user), ask instead of guessing or giving up. Never end a turn
 with plain text only: either finish, or ask_user.
+Decide these yourself and mention them in the finish summary; do not ask about them: how to name unnamed replicate
+columns (number them 1, 2, 3 within each group), long or wide layout, whether to keep every replicate (always keep
+them), and how to read the file.
 
 Language: write every sentence the user will see (the finish summary, ask_user questions and options) in the language
 of the user's own request. When the first message names an interface language and says the user wrote no request, use
@@ -275,6 +286,13 @@ When a quantity needs a choice the data cannot settle (which atoms are the surfa
 which unit), prefer the reading that the file's own labels support, say which one you took, and use ask_user only
 when two readings would give a different scientific answer.
 """
+
+#: `look_table` 里规则读法读不成整张表时附的一句（只给整理 agent；插件的 `tavotto_data_layout` 不带）
+LOOK_UNREAD_HINT = (
+    "The whole sheet has no single row that names every column, so the rule reader cannot take it as it is. The cells "
+    "are fine: go on and write prepare.py. Read one block with `region`, or read the cells and write the header "
+    'yourself (see "Reading a table"). This alone is no reason to ask the user.'
+)
 
 NEEDS_EXTRA = "Reply in the language of the user's request."
 
@@ -652,6 +670,10 @@ class PrepareSession(ConvertSession):
                 "file_unavailable",
                 "The table structure could not be read; use sample_file.",
             )
+        reading = out.get("reading")
+        if out.get("kind") == "xlsx" and isinstance(reading, dict) and not reading.get("ok"):
+            # 规则读不成 ≠ 数据用不了：只回一个码时模型会停下来问用户（2026-12-23 真模型评测），所以这里把下一步写明
+            reading["next_step"] = LOOK_UNREAD_HINT
         text = readscope.scrub_secret_shapes(json.dumps(out, ensure_ascii=False))
         refused = self._take_budget(name, call_id, len(text.encode("utf-8")))
         if refused is not None:
