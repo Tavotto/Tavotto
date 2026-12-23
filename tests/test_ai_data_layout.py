@@ -164,3 +164,35 @@ def test_look_table_refuses_a_changed_source(proj, tmp_path):
     t = toolmap(p)
     p.raw.write_bytes(p.raw.read_bytes() + b"\0")
     assert t["look_table"].handler({"path": "source/data/fig2.xlsx"}).code == "source_changed"
+
+
+def test_a_title_above_a_single_column_is_not_its_name(tmp_path):
+    """单列块上面压着图号：列名是第二行那个，图号另给 `title`，读表语句真的读得出这些数。"""
+    rows = [
+        ["Figure 6B", N, "Figure 6C", N, N, "Figure 6E", N],
+        ["Density", N, "ID", "Growth", N, "5 min", N],
+        [0.5, N, 0, 0.25, N, "ID", "Growth"],
+    ]
+    rows += [[i + 0.5, N, i, i + 0.25, N, i, i + 0.75] for i in range(1, 8)]
+    path = book(tmp_path, rows)
+    out = L.table_layout(path, None, None, "tp")
+    assert not out["reading"]["ok"]  # 整张表读不成，才逐块读
+    one = out["blocks"][0]
+    assert (one["title"], one["reading"]["columns"], one["reading"]["rows"]) == (
+        "Figure 6B",
+        ["Density"],
+        8,
+    )
+    from tavotto.engine import ai_data_figure as adf  # noqa: PLC0415
+
+    scope = {"tp": adf, "path": str(path)}
+    exec(one["reading"]["read_with"], scope)
+    assert scope["header"] == ["Density"] and scope["rows"][0] == ["0.5"]
+
+
+def test_a_fragment_inside_a_table_is_not_a_second_table(tmp_path):
+    """一列里只填了几行（上下都空着）：那一段是这张表的一部分，不另列一块。"""
+    rows = [["Gene", "Value", "Extra", "Note"]]
+    rows += [[f"g{i}", i + 0.5, N, i + 0.1 if 6 <= i <= 12 else N] for i in range(1, 16)]
+    path = book(tmp_path, rows)
+    assert [b["range"] for b in L.table_layout(path)["blocks"]] == ["A1:D16"]

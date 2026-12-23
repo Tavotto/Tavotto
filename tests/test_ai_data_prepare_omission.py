@@ -296,10 +296,10 @@ def test_a_refused_axis_is_reported_instead_of_pooling_the_samples(tmp_path):
     rows = [["Sample", "Group", "Value"]]
     rows += [
         [s, g, round(b + 0.31 * j, 2)]
-        for s, b in (("WT-2d", 1), ("WT-14d", 7))
+        for b, s in enumerate(("m1", "m2", "m3", "m4", "m5", "m6"))
         for g in ("Sham", "TAC")
-        for j in range(5)
+        for j in range(1)
     ]
     out = _propose(tmp_path, rows, {"x": "Sample", "y": ["Value"], "group": "Group"})
-    assert out["kind"] == "nothing"  # 退回去会把两个时间点并成一组来画
+    assert out["kind"] == "nothing"  # 每个编号只有 2 行，仍是编号；退回去会把不同个体并成一组来画
     assert [d["reason_code"] for d in out["dropped"]] == ["x_not_usable"]

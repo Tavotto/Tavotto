@@ -1005,7 +1005,7 @@ def x_rejection(s: adf.DataSummary, named, constant) -> tuple[str, str] | None:
     之后，点名已被覆盖成 `unsure`，仍要把这条说明带到最终响应）共用这一份。"""
     if not isinstance(named, str) or named in ("none", "unsure") or named not in s.per_column:
         return None
-    if named in s.id_like:
+    if named in s.id_like and named not in s.id_axis:
         return ("id_like", named)
     c = s.per_column[named]
     if (c.kind == "date" or numeric_like(c)) and named in constant:
@@ -1977,6 +1977,7 @@ def stack_view(s: adf.DataSummary, cols, x: str | None = None, labels=(), xs=())
         row_index=[],
         constant=[],
         id_like=[],
+        id_axis=[],
         repeats=None,
         row_count=None if s.rows else n,
         row_numbers=[],
@@ -4058,6 +4059,8 @@ def _resolve_roles_raw(
     s = entry.summary
     cols = s.columns
     ids = set(s.id_like)
+    if picks.get("x") in s.id_axis:
+        ids.discard(picks["x"])  # 名叫 Sample、其实是分组名的文字列：被点名当横轴才当类别列
     nums = [c for c in cols if numeric_like(s.per_column[c]) and c not in ids]
     # 误差列（名字是 `sd` / `sem` / `mass_se` 一类）不是测量值：不进纵轴 / 横轴的候选——除非用户自己点了它（`picks`），
     # 或者去掉之后一个数值列都不剩（那就当普通数值列，别让表画不了）

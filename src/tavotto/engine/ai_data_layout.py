@@ -103,12 +103,37 @@ def _call(s, path: Path, module: str) -> str | None:
     return f"header, rows = {module}.{expr}"
 
 
-def _reading(path: Path, sheet: str | None, module: str | None = None, book=None, region=None):
+def _titled_column(book, sheet: str, region: str) -> tuple[int, str] | None:
+    """只有一列的块，头两格是文字、第三格起是数：第一格是标题（`Figure 6B`），第二格才是列名 → `(列名的行号, 标题)`。"""
+    m = _RANGE.match(region)
+    if m is None or (m[3] or m[1]) != m[1]:
+        return None
+    j, lo, hi = adf._col_index(m[1]), int(m[2]), int(m[4] or m[2])
+    rows = book.read(sheet)
+    got = [
+        (n, r[j])
+        for n, r in zip(book.row_numbers, rows)
+        if lo <= n <= hi and j < len(r) and r[j].strip()
+    ][:3]
+    kinds = [adf.parse_cell(c)[0] for _n, c in got]
+    return (got[1][0], _cell(got[0][1])) if kinds == ["text", "text", "numeric"] else None
+
+
+def _reading(
+    path: Path,
+    sheet: str | None,
+    module: str | None = None,
+    book=None,
+    region=None,
+    header_row: int | None = None,
+):
     try:
         if book is None:
             s = adf.inspect_data_source(path, sheet, v2=True, allow_large=True)
         else:
-            s = adf._summarize_book(book, sheet, parse=adf.parse_cell, region=region)
+            s = adf._summarize_book(
+                book, sheet, parse=adf.parse_cell, region=region, header_row=header_row
+            )
     except adf.DataSourceError as exc:
         return {"ok": False, "code": exc.code}
     cols = list(s.columns)
@@ -131,7 +156,10 @@ def _reading(path: Path, sheet: str | None, module: str | None = None, book=None
 def _block_readings(book, sheet: str, path: Path, blocks: list[dict], module: str | None) -> None:
     """整张表读不成时，每一块数据各按规则读一遍（ADR 0249 修订 2026-12-23）：读得成的块带上自己的 `reading`。就地改 `blocks`。"""
     for b in [b for b in blocks if b["data"]][:BLOCK_READINGS]:
-        got = _reading(path, sheet, module, book, b["range"])
+        titled = _titled_column(book, sheet, b["range"])
+        got = _reading(path, sheet, module, book, b["range"], titled[0] if titled else None)
+        if titled:
+            b["title"] = titled[1]
         if got["ok"]:
             b["reading"] = {
                 k: got[k]
@@ -171,7 +199,13 @@ def _grid(
         _span(row, a, row, b) for row, a, b in merges if r0 <= row <= r1 and a <= c1 and b >= c0
     ]
     blocks = []
-    for b0, b1, b2, b3, is_data in adf.xlsx_blocks(rows, numbers, merges):
+    found = adf.xlsx_blocks(rows, numbers, merges)
+    for b0, b1, b2, b3, is_data in found:
+        if any(
+            (a0, a1, a2, a3) != (b0, b1, b2, b3) and a0 <= b0 and a1 <= b1 and b2 <= a2 and b3 <= a3
+            for a0, a1, a2, a3, _d in found
+        ):
+            continue  # 整块落在另一块里面：是那张表里被空格子隔开的一段，不是另一张表
         first = by_row.get(b0, [])
         names = [
             _cell(first[j]) for j in range(b1, min(b3, len(first) - 1) + 1) if first[j].strip()
