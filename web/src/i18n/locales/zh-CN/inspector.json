@@ -974,6 +974,7 @@
     "ncol": "列数",
     "orientation": "方向",
     "origin": "原点位置",
+    "outline_color": "外框颜色",
     "outline_visible": "外框",
     "outline_width": "外框线宽",
     "pane_color": "面板颜色",

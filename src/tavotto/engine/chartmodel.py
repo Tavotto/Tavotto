@@ -28,7 +28,8 @@ from decimal import Decimal
 from io import BytesIO
 from typing import Any
 
-from . import chartfields
+from . import boxstats, chartfields
+from .chartfields import MAX_JSON_NODES
 
 #: 模型 schema 版本。次版本号向后兼容（新增可选字段），主版本号变化才拒读。
 MODEL_SCHEMA = "tavotto.chart-model/1"
@@ -644,6 +645,13 @@ def closed_paths(xs, ys):
     return paths
 
 
+def histogram_digest(values, groups, spec):
+    """The two input columns and bin grid jointly identify a count series."""
+    return digest_of(
+        [values, groups, spec["start"], spec["step"], spec["bins"], spec["group_index"]]
+    )
+
+
 def series_coordinates(series, columns, axes=None):
     """Draw and measure the same projected centres while retaining all worksheet components."""
     xs, ys = columns[series["x"]], columns[series["y"]]
@@ -664,6 +672,21 @@ def series_coordinates(series, columns, axes=None):
     if series.get("skip_missing") or "missing_rows" in series:
         points = [(x, y) for x, y in zip(xs, ys, strict=True) if x != "" and y != ""]
         return [x for x, _ in points], [y for _, y in points]
+    if "percentile_guide" in series:
+        x = boxstats.percentile(sorted(xs), series["percentile_guide"])
+        return [x, x], [0, 1]
+    if spec := series.get("histogram_normal"):
+        return boxstats.histogram_normal(xs, spec)
+    if spec := series.get("sample_histogram"):
+        groups = columns.get(spec.get("group_column"))
+        cache = spec.get("cache")
+        if cache and cache["digest"] == histogram_digest(xs, groups, spec):
+            return boxstats.count_coordinates(spec["start"], spec["step"], cache["counts"])
+        return boxstats.histogram(xs, spec, limit=MAX_JSON_NODES, groups=groups)
+    if "stored_box_summary" in series:
+        # Each measured observation occupies the same group position. Older
+        # panels stored one identical X cell per observation at import time.
+        return [xs[0]] * len(ys), ys
     span = series.get("event_span", {})
     if "end_column" in span and axes:
         other = "y" if span["axis"] == "x" else "x"
@@ -684,6 +707,49 @@ def series_coordinates(series, columns, axes=None):
         return xs * len(ys), [
             v for row in zip(*(columns[k] for k in names), strict=True) for v in row
         ]
+    for field in ("quartile_box", "notched_box"):
+        if field in series:
+            spec = series[field]
+            if peers := spec.get("width_samples"):
+                spec = dict(
+                    spec, width=spec["width"] * len(ys) / max(len(columns[k]) for k in peers)
+                )
+            cache = spec.get("cache")
+            if cache and digest_of(ys) == cache["digest"]:
+                values = cache["values"]
+                part = spec["part"]
+                if part in ("body", "median"):
+                    half = spec["width"] / 2
+                    left, right = xs[0] - half, xs[0] + half
+                    if part == "body":
+                        slots = [left, right, right, left]
+                        values = [values[0], values[0], values[1], values[1]]
+                    else:
+                        slots, values = [left, right], values * 2
+                else:
+                    if part == "lower":
+                        values = values[::-1]
+                    slots = [xs[0]] * len(values)
+                    if part in ("lower", "upper") and values[0] == values[1]:
+                        slots, values = [], []
+            else:
+                bins = spec.get("binning", {}).get("cache")
+                if bins and digest_of(ys) != bins["digest"]:
+                    bins = None
+                slots, values = boxstats.box_coordinates(
+                    spec, xs[0], ys, notched=field == "notched_box", cached_bins=bins
+                )
+            return (
+                (values, slots)
+                if series[field].get("orientation") == "horizontal"
+                else (slots, values)
+            )
+    if "sample_means" in series:
+        import statistics
+
+        names = series["sample_means"]["columns"]
+        means = {k: statistics.mean(columns[k]) for k in set(names)}
+        return xs, [means[k] for k in names]
     return xs, ys
 
 
@@ -1624,7 +1690,17 @@ def _validate_texts(model, axes_by_id):
                 or _str(anchor.get("axes"), "text axes") not in axes_by_id
             ):
                 raise ChartModelError("chart_model_invalid", "invalid text data anchor")
-            if "row" in anchor:
+            if "sample" in anchor:
+                _keys(anchor, chartfields.SAMPLE_PERCENTILE_LABEL_KEYS, "sample percentile label")
+                if "decimal_places" in anchor:
+                    _validate_number_format({"mode": "fixed", "digits": anchor["decimal_places"]})
+                _str(anchor["sample"], "sample column")
+                _finite(anchor.get("y"), "label position")
+                if (
+                    "axis_fraction" in anchor and anchor["axis_fraction"] is not True
+                ) or not 0 <= _finite(anchor.get("percentile"), "percentile") <= 100:
+                    raise ChartModelError("chart_model_invalid", "invalid sample percentile label")
+            elif "row" in anchor:
                 _keys(anchor, chartfields.WORKSHEET_TEXT_ANCHOR_KEYS, "worksheet text anchor")
                 if type(anchor["row"]) is not int or anchor["row"] < 0 or item.get("text") != "":
                     raise ChartModelError("chart_model_invalid", "invalid worksheet label row")
@@ -1677,6 +1753,25 @@ def _validate_texts(model, axes_by_id):
 
 
 def _validate_ranges(model, axes_by_id, text_ids):
+    if "translated_range" in model:
+        link = model["translated_range"]
+        _keys(link, chartfields.TRANSLATED_RANGE_KEYS, "translated range")
+        dim = link.get("dimension")
+        parent, child = (_str(link.get(k), k) for k in ("parent", "child"))
+        if (
+            dim not in ("x", "y")
+            or parent == child
+            or any(
+                k not in axes_by_id
+                or axes_by_id[k].get("kind", "numeric") != "numeric"
+                or axes_by_id[k][dim + "scale"] != "linear"
+                for k in (parent, child)
+            )
+            or "range_views" in model
+            or "shared_x_ranges" in model
+        ):
+            raise ChartModelError("chart_model_invalid", "invalid translated range")
+        _finite(link.get("offset"), "axis offset")
     if "shared_x_ranges" in model:
         groups = model["shared_x_ranges"]
         if not isinstance(groups, list) or not groups or "range_views" in model:
@@ -1823,6 +1918,49 @@ def _validate_columns(columns, series):
 
 def _validate_axis_columns(axes, columns, sources, available_titles):
     for ax in axes:
+        if "mean_markers" in ax:
+            spec = ax["mean_markers"]
+            _keys(spec, chartfields.MEAN_MARKERS_KEYS, "mean markers")
+            if (
+                ax.get("kind", "numeric") != "numeric"
+                or type(spec.get("visible")) is not bool
+                or spec.get("marker") not in ("s", "o", "^", "v", "D")
+                or _finite(spec.get("markersize"), "mean marker size") <= 0
+                or ("markeredgewidth" in spec) == ("edge_width_ratio" in spec)
+                or not 0
+                <= _finite(spec.get("edge_width_ratio", 0), "relative marker edge width")
+                <= 1
+                or _finite(spec.get("markeredgewidth", 0), "marker edge width") < 0
+                or not isinstance(spec.get("samples"), list)
+                or not spec["samples"]
+            ):
+                raise ChartModelError("chart_model_invalid", "invalid mean markers")
+            for prop, special in (("markeredgecolor", "auto"), ("markerfacecolor", "none")):
+                value = spec.get(prop)
+                if value != special and (not _is_rgb(value)):
+                    raise ChartModelError("chart_model_invalid", "invalid mean marker ink")
+            for sample in spec["samples"]:
+                _keys(sample, chartfields.MEAN_MARKER_KEYS, "mean marker")
+                _finite(sample.get("x"), "mean marker x")
+                owner = _str(sample.get("edge_series"), "mean marker edge source")
+                source = sources.get(owner)
+                if not source or source["kind"] != "band" or source["axes"] != ax["id"]:
+                    raise ChartModelError("chart_model_invalid", "invalid mean marker edge source")
+                column = _str(sample.get("column"), "mean marker column")
+                if not columns.get(column) or any(
+                    type(v) not in (int, float) for v in columns[column]
+                ):
+                    raise ChartModelError(
+                        "chart_data_invalid", "mean marker requires numeric observations"
+                    )
+                if "cache" in sample:
+                    cache = sample["cache"]
+                    _keys(cache, chartfields.CACHED_MEAN_KEYS, "cached mean")
+                    _finite(cache.get("value"), "cached mean")
+                    if not isinstance(cache.get("digest"), str) or not re.fullmatch(
+                        "[0-9a-f]{64}", cache["digest"]
+                    ):
+                        raise ChartModelError("chart_model_invalid", "invalid cached mean identity")
         if "bound_guides" in ax:
             bounds = ax["bound_guides"]
             _keys(bounds, chartfields.AXIS_BOUNDARY_GUIDES_KEYS, "axis boundary guides")
@@ -1901,6 +2039,26 @@ def _validate_axis_columns(axes, columns, sources, available_titles):
                 raise ChartModelError(
                     "chart_data_invalid", "categorical Y axis requires a text column"
                 )
+        if "tick_label_table" in ax:
+            table = ax["tick_label_table"]
+            _keys(table, chartfields.TICK_LABEL_TABLE_KEYS, "tick label table")
+            names, keys = table.get("labels"), table.get("columns")
+            content = table.keys() - {"labels", "columns", "padding_em"}
+            if (
+                not isinstance(names, list)
+                or not 0 < len(names) <= 1024
+                or not isinstance(keys, list)
+                or len(names) != len(keys)
+                or ax["xscale"] != "linear"
+                or ax.get("kind", "numeric") != "numeric"
+                or any(not isinstance(label, str) for label in names)
+                or _finite(table.get("padding_em", 0), "tick label table padding") < 0
+                or content not in ({"text"}, {"prefix", "suffix"})
+                or any(not isinstance(table[k], str) for k in content)
+            ):
+                raise ChartModelError("chart_model_invalid", "invalid tick label table")
+            if any(not isinstance(k, str) or k not in columns for k in keys):
+                raise ChartModelError("chart_data_invalid", "missing tick label table input")
         if "row_tick_labels" in ax:
             _keys(ax["row_tick_labels"], chartfields.XY_KEYS, "worksheet tick labels")
             for dim, key in ax["row_tick_labels"].items():
@@ -2004,10 +2162,13 @@ def _validate_column_views(model, columns):
 def _validate_series(model, axes_by_id, sources, members_by_axis, columns_with_gaps, grid_widths):
     """Validate references before dispatching to the plot-specific checks in draw order."""
     columns = model["dataset"]["columns"]
+    views = model.get("column_views", {})
     series = model["series"]
     styles = _StyleSources()
     bars = _BarSources()
     grouped_scatters = {}
+    summary_targets = set()
+    summary_inputs = set()
     for i, sr in enumerate(series):
         s_id = sr["id"]
         axis = axes_by_id[sr["axes"]]
@@ -2075,6 +2236,14 @@ def _validate_series(model, axes_by_id, sources, members_by_axis, columns_with_g
             _finite(sr["y_offset"], f"series[{i}].y_offset")
         _validate_series_coordinates(sr, axis, columns, columns_with_gaps)
         bars.layout(sr, axis, columns)
+        if "sample_means" in sr or "percentile_guide" in sr:
+            _validate_sample_guides(sr, axis, columns)
+        if "sample_histogram" in sr or "histogram_normal" in sr:
+            _validate_histogram(sr, axis, columns)
+        if "notched_box" in sr or "quartile_box" in sr:
+            _validate_box_component(sr, axis, columns)
+        if "box_summary" in sr or "stored_box_summary" in sr:
+            _validate_box_summary(sr, columns, views, summary_inputs, summary_targets)
         if "row_groups" in sr:
             _validate_row_groups(sr, axis, axes_by_id, columns, style, grouped_scatters)
         if "bridge" in sr:
@@ -2085,7 +2254,7 @@ def _validate_series(model, axes_by_id, sources, members_by_axis, columns_with_g
             _validate_bar_scale(sr, axis, columns, style)
         styles.validate(sr, style)
         if "dash_stroke" in sr:
-            if sr["kind"] != "line" or "row_groups" in sr:
+            if sr["kind"] != "line" or any(key in sr for key in ("row_groups", "sample_means")):
                 raise ChartModelError("chart_model_invalid", "invalid dash stroke owner")
             _validate_dash_stroke(sr["dash_stroke"], page_units=True)
         if (
@@ -2147,7 +2316,10 @@ def _validate_series(model, axes_by_id, sources, members_by_axis, columns_with_g
                     "chart_data_invalid",
                     f"series[{i}] error magnitudes must be aligned and nonnegative",
                 )
-        if sr["kind"] == "region" or "region" in sr:
+        if (sr["kind"] == "region" or "region" in sr) and not {
+            "notched_box",
+            "quartile_box",
+        }.intersection(sr):
             _validate_region_series(sr, axis, columns, style, grouped_scatters)
         _validate_band(sr, axis, columns, i)
         _validate_series_style(sr, axis, columns, style, i)
@@ -2166,6 +2338,12 @@ def _validate_series(model, axes_by_id, sources, members_by_axis, columns_with_g
                     "chart_model_invalid", "region centre markers must share its coordinates"
                 )
 
+    differences = model.get("column_differences", {})
+    formula_columns = set(differences) | {k for pair in differences.values() for k in pair}
+    if (summary_inputs | formula_columns) & summary_targets or summary_targets & {
+        view["column"] for view in views.values()
+    }:
+        raise ChartModelError("chart_data_invalid", "box summary inputs must be observations")
     bars.verify_clearances()
 
 
@@ -2492,6 +2670,297 @@ def _validate_series_coordinates(sr, axis, columns, columns_with_gaps):
         and any(isinstance(v, str) for v in columns[sr["y"]])
     ):
         raise ChartModelError("chart_data_invalid", "series must follow the category column")
+
+
+def _validate_sample_guides(sr, axis, columns):
+    if "sample_means" in sr:
+        spec = sr["sample_means"]
+        _keys(spec, chartfields.SAMPLE_MEANS_KEYS, "sample means")
+        names = spec.get("columns")
+        if (
+            sr["kind"] != "line"
+            or axis.get("kind", "numeric") != "numeric"
+            or sr.keys() - chartfields.SAMPLE_MEANS_SERIES_KEYS
+            or not isinstance(names, list)
+            or not names
+            or not all(isinstance(k, str) for k in names)
+            or names[0] != sr["y"]
+            or not 0 <= _finite(spec.get("marker_gap", 0), "marker gap") <= 2
+        ):
+            raise ChartModelError("chart_model_invalid", "invalid sample mean series")
+        if (
+            len(columns[sr["x"]]) != len(names)
+            or any(isinstance(v, str) for v in columns[sr["x"]])
+            or any(
+                not columns.get(k) or any(isinstance(v, str) for v in columns[k])
+                for k in set(names)
+            )
+        ):
+            raise ChartModelError("chart_data_invalid", "expected numeric samples and positions")
+    if "percentile_guide" in sr:
+        if (
+            sr["kind"] != "line"
+            or sr["x"] != sr["y"]
+            or not 0 <= _finite(sr["percentile_guide"], "reference percentile") <= 100
+            or sr.keys() - chartfields.PERCENTILE_GUIDE_SERIES_KEYS
+        ):
+            raise ChartModelError("chart_model_invalid", "invalid percentile reference")
+        sample = columns.get(sr["x"])
+        if not sample or any(type(v) not in (int, float) for v in sample):
+            raise ChartModelError("chart_data_invalid", "missing reference observations")
+
+
+def _validate_histogram(sr, axis, columns):
+    normal = "histogram_normal" in sr
+    field = "histogram_normal" if normal else "sample_histogram"
+    recipe = sr[field]
+    grouped = not normal and isinstance(recipe, dict) and recipe.get("normalization") == "count"
+    _keys(
+        recipe,
+        chartfields.HISTOGRAM_NORMAL_KEYS
+        if normal
+        else chartfields.GROUPED_HISTOGRAM_KEYS
+        if grouped
+        else chartfields.SAMPLE_HISTOGRAM_KEYS,
+        field,
+    )
+    if grouped:
+        labels = columns.get(_str(recipe.get("group_column"), "histogram group column"))
+        if (
+            not labels
+            or type(recipe.get("group_index")) is not int
+            or type(recipe.get("group_count")) is not int
+            or recipe["group_count"] * len(labels) > MAX_JSON_NODES
+            or len(labels) != len(columns.get(sr["x"], []))
+            or not all(isinstance(v, str) and v for v in labels)
+            or not 0 <= recipe["group_index"] < recipe["group_count"] == len(set(labels))
+        ):
+            raise ChartModelError("chart_data_invalid", "unresolved histogram group")
+    if (
+        sr["kind"] not in (("line", "band") if normal else ("bar",))
+        or (normal and axis.get("kind", "numeric") != "numeric")
+        or sr["x"] != sr["y"]
+        or sr.keys() - (*chartfields.LINKED_SERIES_KEYS, field)
+        or (
+            not normal
+            and (type(recipe.get("bins")) is not int or not 1 <= recipe["bins"] <= MAX_JSON_NODES)
+        )
+        or _finite(recipe.get("step"), "bin width") <= 0
+        or (not normal and not grouped and _finite(recipe.get("height"), "histogram height") <= 0)
+    ):
+        raise ChartModelError("chart_model_invalid", "invalid sample histogram")
+    if not normal:
+        _finite(recipe.get("baseline"), "histogram baseline")
+    _finite(recipe.get("start"), "first bin edge")
+    sample = columns.get(sr["x"])
+    if not sample or any(type(v) not in (float, int) for v in sample):
+        raise ChartModelError("chart_data_invalid", "histogram requires numeric observations")
+    if grouped and "cache" in recipe:
+        cache = recipe["cache"]
+        _keys(cache, chartfields.STORED_GROUP_COUNTS_KEYS, "stored group counts")
+        counts = cache.get("counts")
+        if (
+            not isinstance(cache.get("digest"), str)
+            or not re.fullmatch("[0-9a-f]{64}", cache["digest"])
+            or not isinstance(counts, list)
+            or len(counts) != recipe["bins"]
+            or any(type(n) is not int or n < 0 for n in counts)
+            or not 1 <= sum(counts) <= MAX_JSON_NODES
+        ):
+            raise ChartModelError("chart_model_invalid", "invalid stored histogram counts")
+        if cache["digest"] == histogram_digest(sample, labels, recipe):
+            level = list(dict.fromkeys(labels))[recipe["group_index"]]
+            if sum(counts) != labels.count(level):
+                raise ChartModelError("chart_data_invalid", "stored histogram group size changed")
+    try:
+        budget = MAX_JSON_NODES // recipe["group_count"] if grouped else MAX_JSON_NODES
+        boxstats.histogram_extent(sample, recipe, budget)
+        if normal and (len(sample) < 2 or min(sample) == max(sample)):
+            raise ValueError("A normal curve needs two distinct observations")
+    except (OverflowError, ValueError) as exc:
+        raise ChartModelError("chart_data_invalid", "invalid histogram intervals") from exc
+
+
+def _validate_box_component(sr, axis, columns):
+    field = "notched_box" if "notched_box" in sr else "quartile_box"
+    spec = sr[field]
+    _keys(spec, chartfields.BOX_COMPONENT_KEYS, "box component")
+    part = spec.get("part")
+    kinds = {
+        "body": "region",
+        "outliers": "scatter",
+        **dict.fromkeys(("median", "lower", "upper", "low_cap", "high_cap"), "line"),
+    }
+    if field == "quartile_box":
+        kinds.update(percentile_interval="line", sd_interval="line", binned_points="scatter")
+        kinds.update(dict.fromkeys(("mean", "inner_outliers", "extreme_outliers"), "scatter"))
+    if "cache" in spec:
+        cache = spec["cache"]
+        _keys(cache, chartfields.STORED_BOX_COMPONENT_KEYS, "stored box component")
+        stored = cache.get("values")
+        if (
+            field != "quartile_box"
+            or part
+            not in (
+                "mean",
+                "percentile_interval",
+                "sd_interval",
+                "body",
+                "median",
+                "lower",
+                "upper",
+            )
+            or not isinstance(cache.get("digest"), str)
+            or not re.fullmatch("[0-9a-f]{64}", cache["digest"])
+            or not isinstance(stored, list)
+            or len(stored) != (1 if part in ("mean", "median") else 2)
+        ):
+            raise ChartModelError("chart_model_invalid", "invalid stored box component")
+        for v in stored:
+            _finite(v, "stored box value")
+        if stored[0] > stored[-1]:
+            raise ChartModelError("chart_model_invalid", "inverted stored range")
+    if "markers" in spec:
+        markers = spec["markers"]
+        _validate_markers(markers)
+        if (
+            field != "quartile_box"
+            or part not in ("mean", "inner_outliers", "extreme_outliers", "binned_points")
+            or len({m["shape"] for m in markers}) != len(markers)
+        ):
+            raise ChartModelError("chart_model_invalid", "invalid box symbol choices")
+    if ("binning" in spec) != (part == "binned_points"):
+        raise ChartModelError("chart_model_invalid", "expected a binned scatter specification")
+    if "binning" in spec:
+        bins = spec["binning"]
+        _keys(bins, chartfields.DOT_BINS_KEYS, "dot bins")
+        if "placement" in bins and bins["placement"] != "sample":
+            raise ChartModelError("chart_model_invalid", "unknown binned dot placement")
+        if "cache" in bins:
+            cache = bins["cache"]
+            _keys(cache, chartfields.STORED_DOT_BINS_KEYS, "stored dot bins")
+            occupied = cache.get("occupied")
+            if (
+                not isinstance(cache.get("digest"), str)
+                or not re.fullmatch("[0-9a-f]{64}", cache["digest"])
+                or type(cache.get("peak")) is not int
+                or not 1 <= cache["peak"] <= MAX_JSON_NODES
+                or not isinstance(occupied, list)
+                or not occupied
+                or any(type(i) is not int or abs(i) > 2 * MAX_JSON_NODES for i in occupied)
+                or occupied != sorted(set(occupied))
+            ):
+                raise ChartModelError("chart_model_invalid", "invalid stored dot bins")
+        _finite(bins.get("start"), "first dot bin")
+        if (
+            _finite(bins.get("step"), "dot bin width") <= 0
+            or _finite(bins.get("height"), "dot stack height") <= 0
+        ):
+            raise ChartModelError("chart_model_invalid", "invalid dot bin geometry")
+    if "whiskers" in spec and (field != "quartile_box" or spec["whiskers"] != "min_max"):
+        raise ChartModelError("chart_model_invalid", "unknown whisker rule")
+    width = part in ("body", "median", "low_cap", "high_cap")
+    if "width_samples" in spec:
+        peers = spec["width_samples"]
+        if (
+            field != "quartile_box"
+            or not width
+            or not isinstance(peers, list)
+            or sr["y"] not in peers
+            or any(not isinstance(k, str) or k not in columns for k in peers)
+            or len(set(peers)) != len(peers)
+        ):
+            raise ChartModelError("chart_model_invalid", "invalid box width samples")
+    if (
+        not isinstance(part, str)
+        or (
+            "orientation" in spec
+            and (field != "quartile_box" or spec["orientation"] != "horizontal")
+        )
+        or kinds.get(part) != sr["kind"]
+        or axis.get("kind", "numeric") != "numeric"
+        or sr.keys() - (*chartfields.LINKED_SERIES_KEYS, field)
+        or (
+            "edge_width_ratio" in spec
+            and (
+                part != "mean"
+                or not 0 <= _finite(spec["edge_width_ratio"], "marker edge ratio") <= 1
+            )
+        )
+        or ("width" in spec) != width
+        or (width and not _finite(spec["width"], "box width") > 0)
+        or ("neck_fraction" in spec) != (part == "body" and field == "notched_box")
+        or ("neck_fraction" in spec and not 0 < _finite(spec["neck_fraction"], "notch width") <= 1)
+    ):
+        raise ChartModelError("chart_model_invalid", "invalid notched box component")
+    if (
+        len(columns[sr["x"]]) != 1
+        or len(columns[sr["y"]]) < 2
+        or any(isinstance(v, str) for k in ("x", "y") for v in columns[sr[k]])
+    ):
+        raise ChartModelError(
+            "chart_data_invalid", "expected a box position and numeric observations"
+        )
+    if "binning" in spec:
+        try:
+            boxstats.histogram_extent(columns[sr["y"]], spec["binning"], MAX_JSON_NODES)
+        except (OverflowError, ValueError) as exc:
+            raise ChartModelError("chart_data_invalid", "invalid dot bins") from exc
+
+
+def _validate_box_summary(sr, columns, views, summary_inputs, summary_targets):
+    if sr["kind"] != "scatter" or ("box_summary" in sr and "stored_box_summary" in sr):
+        raise ChartModelError("chart_model_invalid", "invalid box summary")
+    if "box_summary" in sr:
+        spec = sr["box_summary"]
+        sizes = chartfields.BOX_SUMMARY_SIZES.copy()
+        _keys(spec, chartfields.BOX_SUMMARY_KEYS, "box summary")
+        if (
+            spec.get("quantile_method") != "averaged_inverted_cdf"
+            or not 0 <= _finite(spec.get("whisker_iqr"), "whisker IQR") <= 100
+        ):
+            raise ChartModelError("chart_model_invalid", "invalid box summary")
+        if "median" in spec:
+            sizes["median"] = 2
+    else:
+        spec = sr["stored_box_summary"]
+        sizes = chartfields.STORED_BOX_SUMMARY_SIZES
+        _keys(spec, chartfields.STORED_BOX_SUMMARY_KEYS, "stored box summary")
+        if "calculation" in spec and spec["calculation"] != chartfields.BOX_CALCULATION:
+            raise ChartModelError("chart_model_invalid", "unknown box percentile calculation")
+        positions = spec.get("positions")
+        if not isinstance(positions, list) or not 1 <= len(positions) <= 4:
+            raise ChartModelError("chart_model_invalid", "invalid box position columns")
+        if not isinstance(sr.get("x"), str) or sr["x"] not in positions:
+            raise ChartModelError("chart_data_invalid", "missing box observation positions")
+        x = columns.get(sr["x"], [])
+        for name in positions:
+            target = _str(name, "box position column")
+            values = columns.get(target)
+            if (
+                not x
+                or not values
+                or target in summary_targets
+                or target in views
+                or any(type(v) not in (float, int) or v != x[0] for v in values)
+            ):
+                raise ChartModelError("chart_data_invalid", "invalid box sample positions")
+            summary_targets.add(target)
+    source = _str(sr.get("y"), "box observations")
+    if not columns.get(source) or any(type(v) not in (int, float) for v in columns[source]):
+        raise ChartModelError("chart_data_invalid", "invalid box observations")
+    summary_inputs.add(source)
+    for key, size in sizes.items():
+        target = _str(spec.get(key), "box summary column")
+        if (
+            target in summary_targets
+            or target in views
+            or target not in columns
+            or len(columns[target]) != size
+            or any(type(v) not in (float, int) for v in columns[target])
+        ):
+            raise ChartModelError("chart_data_invalid", "invalid box summary output")
+        summary_targets.add(target)
 
 
 def _validate_row_groups(sr, axis, axes_by_id, columns, style, grouped_scatters):
@@ -2838,7 +3307,14 @@ class _StyleSources:
                             "linewidth",
                             "alpha",
                         )
-                        or prop not in self.bars.get(source, {}).get("style", {})
+                        or prop
+                        not in (
+                            self.line_styles.get(source, {})
+                            if "sample_histogram" in sr
+                            and source in self.region_ids
+                            and prop in ("facecolor", "edgecolor", "linewidth")
+                            else self.bars.get(source, {}).get("style", {})
+                        )
                         or prop in style
                     ):
                         raise ChartModelError("chart_model_invalid", "unresolved linked bar style")
@@ -2935,10 +3411,13 @@ def _validate_region_series(sr, axis, columns, style, grouped_scatters):
         "polygon",
         "polygon_exterior",
     )
+    violin = isinstance(spec, dict) and spec.get("shape") == "half_violin"
     prediction = isinstance(spec, dict) and spec.get("shape") == "prediction_ellipses"
     _keys(
         spec,
-        chartfields.PREDICTION_ELLIPSES_KEYS
+        chartfields.VIOLIN_KEYS
+        if violin
+        else chartfields.PREDICTION_ELLIPSES_KEYS
         if prediction
         else chartfields.POLYGON_KEYS
         if polygon
@@ -2954,6 +3433,7 @@ def _validate_region_series(sr, axis, columns, style, grouped_scatters):
             "polygon",
             "polygon_exterior",
             "prediction_ellipses",
+            "half_violin",
         )
         or axis.get("kind", "numeric") != "numeric"
     ):
@@ -2972,6 +3452,24 @@ def _validate_region_series(sr, axis, columns, style, grouped_scatters):
             raise ChartModelError(
                 "chart_model_invalid", "invalid prediction ellipse source or style"
             )
+    elif violin:
+        position = _finite(spec.get("position"), "violin position")
+        width = _finite(spec.get("width"), "violin width")
+        if (
+            "sample_bandwidth_sd" in spec
+            and _finite(spec["sample_bandwidth_sd"], "violin bandwidth") <= 0
+        ):
+            raise ChartModelError("chart_model_invalid", "invalid violin bandwidth")
+        endpoint = position - width if spec.get("side") in ("left", "bottom") else position + width
+        if (
+            sr["x"] != sr["y"]
+            or spec.get("side") not in ("left", "right", "bottom", "top")
+            or width <= 0
+            or not math.isfinite(endpoint)
+        ):
+            raise ChartModelError("chart_model_invalid", "invalid half violin")
+        if len(columns[sr["y"]]) < 2:
+            raise ChartModelError("chart_data_invalid", "a violin needs two observations")
     elif not polygon:
         keys.extend([spec.get("radius_x"), spec.get("radius_y")])
     if any(not isinstance(k, str) or k not in columns for k in keys) or (
@@ -2986,7 +3484,7 @@ def _validate_band(sr, axis, columns, i):
     if "boundary_series" in sr and (sr["kind"] != "band" or "y_stack" not in axis):
         raise ChartModelError("chart_model_invalid", "Boundary traces require a stacked band")
     if sr["kind"] == "band":
-        y2 = sr.get("y2")
+        y2 = sr["y"] if "histogram_normal" in sr else sr.get("y2")
         if not isinstance(y2, str) or y2 not in columns:
             raise ChartModelError("chart_data_invalid", f"series[{i}].y2 must name a column")
         xs, ys, other = columns[sr["x"]], columns[sr["y"]], columns[y2]
@@ -3296,6 +3794,10 @@ def _validate_text_sources(texts, sources, columns):
             if bar.get("orientation") != "horizontal" or value["row"] >= len(columns[bar["x"]]):
                 raise ChartModelError("chart_data_invalid", "unresolved bar value label")
         anchor = item.get("data_anchor", {})
+        if "sample" in anchor:
+            sample = columns.get(anchor["sample"])
+            if not sample or any(type(v) not in (float, int) for v in sample):
+                raise ChartModelError("chart_data_invalid", "missing label observations")
         if "row" in anchor:
             for field in ("x_column", "y_column", "text_column"):
                 cells = columns.get(anchor[field], [])

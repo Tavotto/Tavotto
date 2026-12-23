@@ -2,7 +2,8 @@ import { useEffect, useRef, useState, type KeyboardEvent, type PointerEvent as R
 import { useTranslation } from 'react-i18next'
 import type { RowLabelWidth } from '../ui/Field'
 import { displayLabel } from './roles/mathtext'
-import { Eye, EyeOff, MoveDown, MoveUp, MoveVertical } from '@/components/ui/icons'
+import { engineLabel } from './roles/registry'
+import { CornerUpLeft, Eye, EyeOff, MoveDown, MoveUp, MoveVertical } from '@/components/ui/icons'
 import { ICON_SIZE } from '@/components/ui/Icon'
 import { t as translate } from '@/i18n'
 import type { Manifest, ManifestElement } from '@/lib/api'
@@ -284,8 +285,9 @@ function LegendEntryRow({
 }) {
   const menu = useRowMenu()
   const name = displayLabel(v.text)
+  const source = v.source
   const canHide = v.element.editable.some((field) => field.prop === 'visible')
-  const hasActions = !!(onMove || canHide)
+  const hasActions = !!(source || onMove || canHide)
   return (
     <li
       {...(hasActions ? menu.rowProps : {})}
@@ -327,6 +329,15 @@ function LegendEntryRow({
         tabStop={false}
         data-legend-entry-menu={v.element.gid}
       >
+        {source && (
+          <MenuItem
+            icon={CornerUpLeft}
+            data-legend-source={source.gid}
+            onSelect={() => useUiStore.getState().setSelectedGid(source.gid)}
+          >
+            {lg('viewSource', { label: engineLabel(source.label) })}
+          </MenuItem>
+        )}
         {canHide && (
           <MenuItem icon={v.hidden ? Eye : EyeOff} data-legend-toggle-hidden onSelect={onToggleHidden}>
             {v.hidden ? lg('showEntry', { label: v.text }) : lg('hideEntry', { label: v.text })}

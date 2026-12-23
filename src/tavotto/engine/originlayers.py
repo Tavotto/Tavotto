@@ -1,5 +1,7 @@
 """Combine independently scaled Origin graph layers in one page coordinate system."""
 
+import math
+import re
 import xml.etree.ElementTree as ET
 from dataclasses import dataclass
 from functools import cache
@@ -74,7 +76,7 @@ def apply_display(flags, exchanged, axes, notes, legends, patches):
     if flags & 0x1C == 0x1C:
         return
     axis = axes[0]
-    if len(axes) != 1 or "secondary_ticks" in axis:
+    if len(axes) != 1 or any(key in axis for key in ("secondary_ticks", "tick_label_table")):
         raise opju.OriginFormatError("Unsupported auxiliary axes in a masked Origin layer")
 
     hidden = {}
@@ -126,6 +128,32 @@ def _remap_gid(gid, owners):
     if axis not in owners:
         raise opju.OriginFormatError("Unresolved layer object ownership")
     return owners[axis] + sep + part
+
+
+def previous_captions(layout, scaffold, mode):
+    """Return the affected caption addresses for one generation of archived documents."""
+
+    def pairs(local):
+        changes = dict(local.get("page_template_captions", {}))
+        if mode == "local_layers":
+            changes.update(local.get("cross_layer_captions", {}))
+        if mode != "flat_templates":
+            changes.update(local.get("named_column_captions", {}))
+        return changes
+
+    changes = {}
+    for layer in layout.get("layers", ()):
+        for owner, pair in pairs(layer["layout"]).items():
+            if owner.startswith("text:"):
+                role = "text:" + layer["prefix"] + owner.removeprefix("text:")
+                gid = scaffold["roles"][role]["primary_gid"]
+            else:
+                gid = _remap_gid(owner, layer["owners"])
+            changes[gid] = pair
+    for owner, pair in pairs(layout).items():
+        gid = scaffold["roles"][owner]["primary_gid"] if owner.startswith("text:") else owner
+        changes[gid] = pair
+    return changes
 
 
 def _stored_x_link(raw, layers, endpoints, axes, series, records):
@@ -198,6 +226,42 @@ def _axis_link_values(raw, start, stop):
     return endpoints
 
 
+def _translated_range(formulas, axes, series):
+    if len(axes) != 2:
+        return None
+    sample_axis, density_axis = axes
+    # In exchanged distribution layers the stored X endpoints describe
+    # the vertical category seats. Each scale also owns its saved limits.
+    samples = {
+        s["y"]
+        for s in series
+        if s["axes"] == sample_axis["id"]
+        and s.get("quartile_box", {}).get("binning", {}).get("placement") == "sample"
+    }
+    densities = {
+        s["y"]
+        for s in series
+        if s["axes"] == density_axis["id"] and "sample_bandwidth_sd" in s.get("region", {})
+    }
+    if not samples or samples != densities:
+        return None
+    if not formulas or formulas.get(b"Y1") != b"*" or formulas.get(b"Y2") != b"*":
+        return None
+    offsets = []
+    for name in (b"X1", b"X2"):
+        match = re.fullmatch(
+            name + rb"([+-](?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+))", formulas.get(name, b"")
+        )
+        if not match:
+            return None
+        offsets.append(float(match[1]))
+    if offsets[0] != offsets[1] or not math.isfinite(offsets[0]):
+        return None
+    return dict(
+        parent=sample_axis["id"], child=density_axis["id"], dimension="y", offset=offsets[0]
+    )
+
+
 def layer_prefix(number):
     return f"layer{number}_"
 
@@ -228,7 +292,8 @@ def read_page(
     modes = [_layer_link(raw, start, end) for start, end in bounds]
     for index, (start, end) in enumerate(bounds):
         link = modes[index]
-        # A zero link mode with an assigned host can keep independent data limits.
+        # A zero link mode with an assigned host can keep independent data
+        # limits. Moving the child scale in a split violin moves only its half.
         independent = (
             index > 0
             and link == (0, 1)
@@ -255,14 +320,18 @@ def read_page(
             linked_pair=modes == [(0, 0), (6, 1)],
         )
         model, binding = state["model"], state["binding"]
-        if independent:
+        if independent and not any(
+            s.get("region", {}).get("shape") == "half_violin" for s in model["series"]
+        ):
             raise opju.OriginFormatError("Unresolved independent layer binding")
         prefix = layer_prefix(index + 1)
         # The canvas creates all data axes (including paired ordinates) before
         # child tick axes, which are registered after every figure axis.
         count = len(model["axes"])
         owners = {f"axes_{n}": f"axes_{len(axes) + n}" for n in range(count)}
-        child_count = len(model["axes"][0].get("secondary_ticks", ()))
+        child_count = len(model["axes"][0].get("secondary_ticks", ())) + int(
+            "tick_label_table" in model["axes"][0]
+        )
         for n in range(count, count + child_count):
             secondary_axes.append((owners, f"axes_{n}"))
         local_figure_texts = 0
@@ -309,6 +378,13 @@ def read_page(
                 axis["power_guides"] = [
                     {**g, "caption": prefix + g["caption"]} if "caption" in g else g for g in guides
                 ]
+            if guide := cfg.get("mean_markers"):
+                axis["mean_markers"] = {
+                    **guide,
+                    "samples": [
+                        {**s, "edge_series": prefix + s["edge_series"]} for s in guide["samples"]
+                    ],
+                }
             axes.append(axis)
         for sr in model["series"]:
             item = {
@@ -399,11 +475,15 @@ def read_page(
         raise opju.OriginFormatError("Empty graph page")
     if layout is not None:
         layout.update(layers=layers, worksheet_views=worksheet_views)
-        layout["column_copy_outputs"] = {
-            key for layer in layers for key in layer["layout"].get("column_copy_outputs", ())
-        }
+        for name in ("violin_samples", "column_copy_outputs"):
+            layout[name] = {key for layer in layers for key in layer["layout"].get(name, ())}
         layout["nullable_columns"] = {
             record for item in layers for record in item["layout"].get("nullable_columns", ())
+        }
+        layout["box_summaries"] = {
+            name: spec
+            for item in layers
+            for name, spec in item["layout"].get("box_summaries", {}).items()
         }
         for key in worksheet_views:
             consumers = [
@@ -414,6 +494,15 @@ def read_page(
                     layout.setdefault(kind, {})[key] = [
                         entry for child in consumers for entry in child[kind][key]
                     ]
+        for item in layers:
+            for key, ranges in item["layout"].get("sample_ranges", {}).items():
+                layout.setdefault("sample_ranges", {}).setdefault(key, []).extend(ranges)
+        layout["group_histograms"] = [
+            owner for item in layers for owner in item["layout"].get("group_histograms", ())
+        ]
+        layout["box_histograms"] = [
+            entry for item in layers for entry in item["layout"].get("box_histograms", [])
+        ]
     if fields is not None:
         for item in layers:
             for (owner, prop), field in item["fields"].items():
@@ -442,10 +531,12 @@ def read_page(
     if links and len(layers) != 2 and not paired_panels:
         raise opju.OriginFormatError("Linked graph layers require native axis-link semantics")
     view = originrangeview.read(raw, layers, series, texts) if links and not paired_panels else None
+    translated = None
     shared_x = False
     if links and view is None and not paired_panels:
         formulas = _axis_link_values(raw, layers[1]["start"], stop)
         endpoints = _axis_link_endpoints(formulas)
+        translated = _translated_range(formulas, axes, series)
         shared_x = _stored_x_link(raw, layers, endpoints, axes, series, records)
         # The child column-top layer has its own worksheet and native X scale.
         # In this group, the two wildcard endpoint objects are dormant. Editing
@@ -469,6 +560,15 @@ def read_page(
         )
         if (
             not shared_x
+            and translated is None
+            and not (
+                endpoints == set()
+                and child_series
+                and all(
+                    s.get("sample_histogram", {}).get("normalization") == "count"
+                    for s in child_series
+                )
+            )
             and not stacked_overlays
             and not (all("indexed_stack" in item for item in series) and endpoints == set())
         ):
@@ -490,6 +590,7 @@ def read_page(
         column_differences=differences,
         column_metadata=column_metadata,
         range_views=[view] if view else None,
+        translated_range=translated,
         shared_x_ranges=[[ax["id"] for ax in axes]] if shared_x else None,
     )
 
@@ -514,3 +615,128 @@ def bound_page(
         binding["legend"] = legends
     chartmodel.validate_binding(binding, model)
     return source, {"model": model, "binding": binding}, edits, sorted(set(diagnostics))
+
+
+def plan_edits(
+    raw,
+    layers,
+    scaffold,
+    baseline,
+    edits,
+    *,
+    hot_manifest,
+    original_manifest,
+    hot_axes,
+    grouped_series_gids=None,
+    text_data_positions=None,
+    title_offsets=None,
+    worksheet_changes,
+    columns,
+    plan,
+):
+    """Resolve every layer against the original offsets before assembling the file once."""
+    changes = dict(worksheet_changes or {})
+    slots = {}
+    remaining = {patch["gid"] for patch in edits}
+    for layer in layers:
+        prefix, layout = layer["prefix"], layer["layout"]
+        owners = {global_gid: local_gid for local_gid, global_gid in layer["owners"].items()}
+        axis_id = prefix + "axis"
+
+        def belongs(key):
+            return key in owners or key.partition(".")[0] in owners
+
+        def local(key):
+            return _remap_gid(key, owners)
+
+        def local_items(items):
+            return [{**item, "gid": local(item["gid"])} for item in items if belongs(item["gid"])]
+
+        def manifest(source):
+            return {"elements": local_items(source["elements"])} if source is not None else None
+
+        def local_role(role):
+            kind, name = role.split(":")
+            return kind + ":" + name.removeprefix(prefix)
+
+        roles = {
+            local_role(role): {"primary_gid": local(info["primary_gid"])}
+            for role, info in scaffold["roles"].items()
+            if belongs(info["primary_gid"])
+        }
+        gid_roles = {
+            local(key): local_role(role)
+            for key, role in scaffold["gid_roles"].items()
+            if belongs(key)
+        }
+        facts = dict(scaffold["facts"]["axes"][axis_id])
+        if "identity_line_gid" in facts:
+            facts["identity_line_gid"] = local(facts["identity_line_gid"])
+        if "power_guide_gids" in facts:
+            facts["power_guide_gids"] = [local(gid) for gid in facts["power_guide_gids"]]
+        if "panel_strip_gids" in hot_axes[axis_id]:
+            facts["panel_strip_gids"] = [
+                local(gid) for gid in hot_axes[axis_id]["panel_strip_gids"]
+            ]
+        for key in ("mean_line_gids", "bound_guide_gids"):
+            if key in facts:
+                facts[key] = {dim: local(gid) for dim, gid in facts[key].items()}
+        if "x_span_gids" in facts:
+            facts["x_span_gids"] = [local(gid) for gid in facts["x_span_gids"]]
+        if "mean_marker_gids" in facts:
+            facts["mean_marker_gids"] = [local(gid) for gid in facts["mean_marker_gids"]]
+        if "linked_frame_gid" in facts:
+            facts["linked_frame_gid"] = local(facts["linked_frame_gid"])
+        current = local_items(edits)
+        remaining.difference_update(p["gid"] for p in edits if belongs(p["gid"]))
+        cfg = layer["axis"]
+        part, group_slots = plan(
+            raw,
+            layer["fields"],
+            {
+                "roles": roles,
+                "gid_roles": gid_roles,
+                "facts": facts,
+                "manifest": manifest(scaffold["manifest"]),
+            },
+            local_items(baseline),
+            current,
+            columns=columns,
+            title_offsets=title_offsets,
+            text_data_positions={
+                name.removeprefix(prefix): point
+                for name, point in (text_data_positions or {}).items()
+                if name.startswith(prefix)
+            },
+            grouped_series_gids={
+                local_role(role): [local(key) for key in keys]
+                for role, keys in (grouped_series_gids or {}).items()
+                if keys and all(belongs(key) for key in keys)
+            },
+            legend_box=layout.get("legend"),
+            masked_objects=layout.get("masked_objects"),
+            shared_worksheet_changed=bool(worksheet_changes),
+            y_stack=layout.get("y_stack"),
+            grid_frames=layout.get("grid_frames"),
+            grid_scale=layout.get("grid_scale", 1),
+            axis_frames=layout.get("axis_frames", ()),
+            divisor_records=layout.get("divisor_records"),
+            tick_mark_frames=layout.get("tick_mark_frames"),
+            cartesian=layout.get("cartesian"),
+            unshared_tick_styles=layout.get("unshared_tick_styles", ()),
+            auto_minor_ticks=cfg.get("minor_tick_length_ratio", {}),
+            hot_tick_marks=hot_axes[axis_id]["tick_marks"],
+            x_at_y_min=cfg.get("x_axis_at_y_min", False),
+            y_at_x_min=cfg.get("y_axis_at_x_min", False),
+            decimal_axes=cfg.get("decimal_exponents", {}),
+            original_manifest=manifest(original_manifest),
+            hot_manifest=manifest(hot_manifest),
+            source_spine_styles=layout.get("source_spine_styles"),
+        )
+        for mapping, additions in ((changes, part), (slots, group_slots)):
+            if any(key in mapping and mapping[key] != value for key, value in additions.items()):
+                raise opju.OriginFormatError("Conflicting edits to the same native record")
+            mapping.update(additions)
+    if remaining:
+        raise opju.OriginFormatError("Native save is not available for " + min(remaining))
+    return changes, slots

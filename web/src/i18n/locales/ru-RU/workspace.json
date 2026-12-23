@@ -1150,7 +1150,7 @@
     "journalMismatch": "Корректировки по данным журнала {{journal}}: {{count}}",
     "journalAdjust": "Скорректировать по данным",
     "journalAnnotation": "Текст на холсте",
-    "journalAdjusted": "Стиль скорректирован по данным журнала {{journal}}. Это можно отменить.",
+    "journalAdjusted": "Скорректировано по данным журнала {{journal}}. Это можно отменить.",
     "journalRetry": "Повторить",
     "journalProp": {
       "fontsize": "размер",

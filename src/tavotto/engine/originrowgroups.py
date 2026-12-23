@@ -90,6 +90,10 @@ def marker_profile(header):
     ] + stroke_markers(("+", "x", "*"), pen)
 
 
+def paired_markers():
+    return filled_markers() + stroke_markers(("+", "x", "*"))
+
+
 def indexed_scatter(raw, start, stop, ids, record):
     """Solid scatter markers take their ink from a worksheet-indexed list."""
     version = 0x74
@@ -183,6 +187,17 @@ def scatter(raw, start, stop, ids, record):
         group["spokes"] = dict(center="mean", linewidth=opju.uint16(center, 12) / 500)
         group["symbols"] = dict(fixed_shape=opju.MARKERS[record[23]], markers=filled_markers())
     return group, frame, slot, ellipse
+
+
+def archived_scatter_series(current, archived):
+    """Project the native circle into the original singleton marker representation."""
+    symbols = current.get("row_groups", {}).get("symbols", {})
+    if current["kind"] != "scatter" or symbols.get("fixed_shape") != "o":
+        return current
+    circle = {"markers": [m for m in symbols["markers"] if m["shape"] == "o"]}
+    if current["id"] != archived["id"] or archived.get("row_groups", {}).get("symbols") != circle:
+        return current
+    return {**current, "row_groups": {**current["row_groups"], "symbols": circle}}
 
 
 def read(raw, start, stop, ids, record, *, symbols):

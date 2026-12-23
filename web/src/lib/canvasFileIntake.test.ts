@@ -298,6 +298,17 @@ describe('importAndPlace', () => {
     expect(state().doc).toEqual(after)
   })
 
+  it('reports stored group counts even when all native objects are present', async () => {
+    const vector = chartVectors.vectors.find(v => v.name === 'stored-group-count-current')!
+    const payload = { chart: { model: vector.model, binding: vector.binding }, omissions: [], overrides: [],
+      origin_source: { sha256: 'a'.repeat(64), page: 'Graph1' } } as unknown as NonNullable<ImportedAsset['imported_chart']>
+    imports.importAsset.mockResolvedValueOnce(asset('counts.svg', { imported_chart: payload, kind: 'svg' }))
+    const result = await importAndPlace([file('counts.opju')])
+    expect(result.storedHistogramCounts).toEqual(['counts.opju'])
+    reportImageResult(result)
+    expect(say()).toContain('直方图沿用工程保存的计数')
+  })
+
   it('opens all chosen pages in order and retains successful pages around a failed page', async () => {
     const pages = ['Image1', 'Missing', 'Graph1']
     const digest = 'a'.repeat(64)
@@ -605,7 +616,7 @@ describe('说给用户的那一句', () => {
   it('分别提示已导入的报表外观与未解析的单元格', () => {
     reportImageResult({ placed: ['fit', 'custom'], problems: [], aborted: false,
       approximateTableStyles: ['fit.opju'], unresolvedTables: ['custom.opju'] })
-    expect(say()).toContain('「fit.opju」中的报表显示保存时的结果')
+    expect(say()).toContain('「fit.opju」中的报表保留原结果')
     expect(say()).toContain('改数据不会重算')
     expect(say()).toContain('「custom.opju」中有工作表')
   })

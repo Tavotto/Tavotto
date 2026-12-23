@@ -95,7 +95,8 @@ ggplot_with_legend_layout <- function(plot, recipes) {
       params[[index]] <- ggplot_legend_layout_params(params[[index]], recipe$ncol)
       guides[[index]] <- ggplot_layout_legend_guide(
         guides[[index]], stats::setNames(recipe$cells, recipe$labels), recipe$spacing,
-        entry_labels = ggplot_requested_legend_labels(recipe$labels, recipe$entry_order)
+        entry_labels = ggplot_requested_legend_labels(recipe$labels, recipe$entry_order),
+        entry_inks = recipe$entry_inks
       )
     }
     ggplot_clone(trained, params = params, guides = guides)
@@ -209,12 +210,37 @@ ggplot_apply_legend_fonts <- function(elements, fonts, spacing) {
   ggplot_apply_legend_spacing(elements, utils::modifyList(base, as.list(spacing)))
 }
 
+ggplot_ink_legend_entries <- function(drawn, inks) {
+  if (!length(inks)) return(drawn)
+  # A guide can reorder keys or use several columns. Match the label actually drawn.
+  slots <- which(grepl("^label-[0-9]+-[0-9]+$", drawn$layout$name))
+  labels <- vapply(drawn$grobs[slots], function(grob) {
+    if (length(grob$children) == 1L) {
+      text <- grob$children[[1L]]
+      if (inherits(text, "text") && is.character(text$label) && length(text$label) == 1L) {
+        return(text$label)
+      }
+    }
+    NA_character_
+  }, character(1L))
+  if (anyNA(labels) || anyDuplicated(labels) || !all(names(inks) %in% labels)) {
+    stop("Tavotto could not match the drawn R legend entry.")
+  }
+  for (label in names(inks)) {
+    slot <- slots[[match(label, labels)]]
+    drawn$grobs[[slot]]$children[[1L]]$gp$col <- inks[[label]]
+  }
+  drawn
+}
+
 ggplot_layout_legend_guide <- function(guide, cells = NULL, spacing = NULL,
-                                       measure = FALSE, entry_labels = NULL, fonts = NULL) {
+                                       measure = FALSE, entry_labels = NULL, fonts = NULL,
+                                       entry_inks = NULL) {
   force(cells)
   force(fonts)
   force(spacing)
   force(entry_labels)
+  force(entry_inks)
   measured <- NULL
   ggplot_clone(guide, override_elements = function(self, params, elements, theme) {
     elements <- ggplot2::ggproto_parent(guide, self)$override_elements(params, elements, theme)
@@ -226,6 +252,7 @@ ggplot_layout_legend_guide <- function(guide, cells = NULL, spacing = NULL,
   }, draw = function(self, theme, position = NULL, direction = NULL, params = self$params) {
     params <- ggplot_reorder_drawn_legend(params, entry_labels)
     drawn <- ggplot2::ggproto_parent(guide, self)$draw(theme, position, direction, params)
+    drawn <- ggplot_ink_legend_entries(drawn, entry_inks)
     if (length(cells)) attr(drawn, "tavotto_legend_entry_cells") <- cells
     if (measure) attr(drawn, "tavotto_legend_spacing") <- measured
     drawn

@@ -41,7 +41,7 @@ const ENGINE_PROPS: [string, string][] = [
   ['orientation', 'colorbar'], ['extend', 'colorbar'], ['cmap', 'colorbar'],
   ['vmin', 'colorbar'], ['vmax', 'colorbar'], ['tick_fontsize', 'colorbar'],
   ['tick_color', 'colorbar'], ['outline_visible', 'colorbar'],
-  ['outline_width', 'colorbar'],
+  ['outline_color', 'colorbar'], ['outline_width', 'colorbar'],
   // patch（脚本 add_patch 的独立形状）
   ['facecolor', 'patch'], ['edgecolor', 'patch'], ['linewidth', 'patch'],
   ['linestyle', 'patch'], ['fill', 'patch'], ['alpha', 'patch'], ['zorder', 'patch'],

@@ -1104,7 +1104,7 @@
     "journalMismatch": "Ajustes posibles según el registro de {{journal}}: {{count}}",
     "journalAdjust": "Ajustar según el registro",
     "journalAnnotation": "Texto del lienzo",
-    "journalAdjusted": "Se ajustó el estilo según el registro de {{journal}}. Puede deshacer este cambio.",
+    "journalAdjusted": "Se ajustó según el registro de {{journal}}. Puede deshacer este cambio.",
     "journalRetry": "Volver a intentarlo",
     "journalProp": {
       "fontsize": "tamaño",

@@ -1178,6 +1178,7 @@ def _fix_tool() -> dict:
             "图打不开（缺包、数据找不到、环境不对）时用，桌面同一套修复；**别自己 pip install、别改用户脚本**。"
             "start → tool（先 read_run_report）；装包、换环境、跑命令、联网、propose_fix 第一次只回预览，"
             "把 next.question 原样问用户，同意后同参数带 explicit_confirm=true 再调。改完 open_figure 确认再 finish。"
+            ".R 脚本只查 R 环境、改记住的 Rscript / 包库，不运行脚本。"
             "开始前先告诉用户：修复时读到的日志和文件内容，会交给你在编辑器里使用的 AI。"
         ),
         "inputSchema": {
@@ -1194,7 +1195,7 @@ def _fix_tool() -> dict:
                 },
                 "script": {
                     "type": "string",
-                    "description": "start 用：出问题的脚本，相对项目目录的 .py 路径。",
+                    "description": "start 用：出问题的脚本，相对项目目录的 .py / .R 路径。",
                 },
                 "fix_id": {
                     "type": "string",
@@ -1294,7 +1295,7 @@ def _project_journal_tool() -> dict:
         "title": "项目目标期刊（查 / 设 / 按刊调样式）",
         "description": (
             "整页排版的目标期刊（同桌面「选择期刊」）：status 只读；set 写入、页宽跟该刊栏宽；"
-            "adjust_plan 预览按刊调整字号/线宽/字体，用户同意后 adjust_apply 新建样式写入。可撤销。"
+            "adjust_plan 预览按刊调整不合要求的字号/线宽/字体，用户同意后 adjust_apply 写入。可撤销。"
             "改单张图用 tavotto_fix_to_journal。"
         ),
         "inputSchema": {
@@ -4226,6 +4227,10 @@ def _call_fix(args: dict) -> dict:
             out["next"]["question"],
             *[f"- {o}" for o in out["next"]["options"]],
         ]
+    elif mode == "start" and out.get("r_repair"):
+        lines = [
+            f"R 修复会话已开（fix_id={out['fix_id']}，{len(out['tools'])} 个工具）。{out['how']}"
+        ]
     elif mode == "start":
         lines = [
             f"修复会话已开（fix_id={out['fix_id']}，{len(out['tools'])} 个工具）。先 mode=tool 调 read_run_report 看失败原因；"
@@ -4271,17 +4276,21 @@ def _journal_adjust_lines(out: dict, layout) -> list[str]:
         why = (
             "这本期刊没有写字号、线宽或字体要求"
             if out.get("reason") == "journal_has_no_requirements"
+            else "除手动改过的以外，画布上的字号、线宽和字体都符合要求"
+            if out.get("cannot_change")
+            and any(c["reason"] == "hand_edited" for c in out["cannot_change"])
             else "画布上的字号、线宽和字体都符合要求"
         )
         lines = [f"「{layout}」：{why}，没有改动。"]
     else:
         figures = out["figures"]
         count = sum(len(f["changes"]) for f in figures)
-        head = (
-            f"「{layout}」已按「{out['journal']}」调整，新建样式「{out['style']['name']}」。"
-            if out.get("written")
-            else f"「{layout}」按「{out['journal']}」调整的预览（还没有写入），将新建样式「{out['style_name']}」。"
-        )
+        if out.get("written"):
+            style = f"，新建样式「{out['style']['name']}」" if out.get("style") else ""
+            head = f"「{layout}」已按「{out['journal']}」调整{style}。"
+        else:
+            style = f"，将新建样式「{out['style_name']}」" if out.get("style_name") else ""
+            head = f"「{layout}」按「{out['journal']}」调整的预览（还没有写入）{style}。"
         lines = [
             head,
             f"{len(figures)} 张图共 {count} 处，画布标注 {len(out['canvas_texts'])} 处。",
@@ -4298,7 +4307,7 @@ def _journal_adjust_lines(out: dict, layout) -> list[str]:
         lines.append(f"改不了：{item['ref'] or item['file']} {what}（{reason}）")
     if out.get("written"):
         lines.append(
-            "（给助手：要退回就照 structuredContent.undo 调一次，排版和这套新样式一起撤销；"
+            "（给助手：要退回就照 structuredContent.undo 调一次，这次写入（含新建的样式）一起撤销；"
             "检查用 tavotto_layout_preflight。）"
         )
     elif out.get("status") == "needs_confirmation":

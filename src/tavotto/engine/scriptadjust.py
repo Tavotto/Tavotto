@@ -364,6 +364,7 @@ WRITES: dict[tuple[str, str], str | None] = {
     ("colorbar", "tick_fontsize"): "{o}.tick_params(labelsize={v})",
     ("colorbar", "tick_color"): "{o}.tick_params(labelcolor={v})",
     ("colorbar", "outline_visible"): "{o}.spines['outline'].set_visible({v})",
+    ("colorbar", "outline_color"): "_outline_color({o}.spines['outline'], {v})",
     ("colorbar", "outline_width"): "{o}.spines['outline'].set_linewidth({v})",
     ("colorbar", "visible"): "{o}.set_visible({v})",
 }
@@ -1549,6 +1550,14 @@ def _legend_handle_set(ax, j, prop, value):
         h.set_color(value)
     elif isinstance(h, (Patch, Collection)):
         h.set_facecolor(value)
+
+
+def _outline_color(outline, color):
+    if isinstance(color, str) and len(color) == 7 and color.startswith("#"):
+        from matplotlib.colors import to_rgba
+
+        color = to_rgba(color, alpha=outline.get_edgecolor()[3] or 1)
+    outline.set_edgecolor(color)
 
 
 def _frame_rounded(leg, rounded):

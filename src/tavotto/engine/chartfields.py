@@ -22,6 +22,7 @@ MODEL_KEYS = (
     "column_differences",
     "range_views",
     "shared_x_ranges",
+    "translated_range",
     "scene_digest",
     "data_digest",
     "engine",
@@ -95,6 +96,7 @@ AXES_KEYS = (
     "minor_tick_length_ratio",
     "tick_geometry",
     "secondary_minor_tick_length_ratio",
+    "tick_label_table",
     "row_tick_labels",
     "tick_columns",
     "axis_label_links",
@@ -107,6 +109,7 @@ AXES_KEYS = (
     "x_spans",
     "background",
     "mean_lines",
+    "mean_markers",
     "y_stack",
 )
 SERIES_KEYS = (
@@ -144,6 +147,14 @@ SERIES_KEYS = (
     "bridge",
     "marker_geometry",
     "row_groups",
+    "box_summary",
+    "stored_box_summary",
+    "sample_histogram",
+    "histogram_normal",
+    "percentile_guide",
+    "notched_box",
+    "quartile_box",
+    "sample_means",
     "style",
 )
 DATASET_KEYS = ("columns", "grids")
@@ -287,16 +298,38 @@ BAR_VALUE_LABEL_KEYS = (
     "page_unit_pt",
 )
 BAR_VALUE_FORMAT_KEYS = ("mode", "digits", "minus_sign")
+SAMPLE_PERCENTILE_LABEL_KEYS = (
+    "axes",
+    "sample",
+    "percentile",
+    "y",
+    "axis_fraction",
+    "decimal_places",
+)
 WORKSHEET_TEXT_ANCHOR_KEYS = ("axes", "row", "x_column", "y_column", "text_column")
 TEXT_DATA_ANCHOR_KEYS = ("axes", "x", "y", "space")
 TOP_X_TITLE_KEYS = ("text", "fontfamily", "inward", "outward")
+TRANSLATED_RANGE_KEYS = ("parent", "child", "dimension", "offset")
 RANGE_VIEW_KEYS = ("overview", "span", "detail", "date_caption", "resize_label")
 RANGE_PRESET_LABEL_KEYS = ("id", "text")
 COLUMN_METADATA_KEYS = ("label", "unit", "comment", "parameter")
+MEAN_MARKERS_KEYS = (
+    "samples",
+    "visible",
+    "marker",
+    "markersize",
+    "edge_width_ratio",
+    "markeredgewidth",
+    "markeredgecolor",
+    "markerfacecolor",
+)
+MEAN_MARKER_KEYS = ("x", "column", "edge_series", "cache")
+CACHED_MEAN_KEYS = ("value", "digest")
 AXIS_BOUNDARY_GUIDES_KEYS = ("x_start", "x_end", "y_start", "y_end")
 POWER_GUIDE_KEYS = ("factor", "exponent", "pen", "caption", "caption_x")
 IDENTITY_LINE_KEYS = ("color", "linestyle", "linewidth")
 MEAN_LINE_KEYS = ("columns", "color", "linewidth", "linestyle")
+TICK_LABEL_TABLE_KEYS = ("labels", "columns", "text", "prefix", "suffix", "padding_em")
 NUMERIC_WORKSHEET_TICK_LABELS_KEYS = ("column", "mode", "digits")
 TICK_COLUMN_KEYS = ("column", "ordinal_count", "include_min", "unlabelled_step")
 COLUMN_VIEW_KEYS = ("column", "start")
@@ -338,6 +371,47 @@ FLOATING_BAR_SERIES_KEYS = (
     "baseline_column",
     "grouped_intervals",
 )
+SAMPLE_MEANS_KEYS = ("columns", "marker_gap")
+HISTOGRAM_NORMAL_KEYS = ("start", "step")
+_HISTOGRAM = (*HISTOGRAM_NORMAL_KEYS, "bins", "baseline")
+SAMPLE_HISTOGRAM_KEYS = (*_HISTOGRAM, "height")
+GROUPED_HISTOGRAM_KEYS = (
+    *_HISTOGRAM,
+    "normalization",
+    "group_column",
+    "group_index",
+    "group_count",
+    "cache",
+)
+BOX_SUMMARY_SIZES = {"q1": 2, "q3": 2, "lower": 4, "upper": 4}
+STORED_BOX_SUMMARY_SIZES = {
+    "whiskers": 2,
+    "quartiles": 3,
+    "mean": 1,
+    "extrema": 2,
+    "percentiles": 2,
+}
+BOX_SUMMARY_KEYS = (*BOX_SUMMARY_SIZES, "median", "whisker_iqr", "quantile_method")
+STORED_BOX_SUMMARY_KEYS = (*STORED_BOX_SUMMARY_SIZES, "positions", "calculation")
+BOX_CALCULATION = {"quantiles": "averaged_inverted_cdf", "whiskers": "min_max"}
+SAMPLE_MEANS_SERIES_KEYS = (*BASE_SERIES_KEYS, "sample_means")
+PERCENTILE_GUIDE_SERIES_KEYS = (*BASE_SERIES_KEYS, "percentile_guide")
+STORED_GROUP_COUNTS_KEYS = ("digest", "counts")
+BOX_COMPONENT_KEYS = (
+    "part",
+    "width",
+    "neck_fraction",
+    "edge_width_ratio",
+    "markers",
+    "orientation",
+    "cache",
+    "binning",
+    "width_samples",
+    "whiskers",
+)
+STORED_BOX_COMPONENT_KEYS = ("digest", "values")
+DOT_BINS_KEYS = ("start", "step", "height", "cache", "placement")
+STORED_DOT_BINS_KEYS = ("digest", "peak", "occupied")
 ROW_GROUPS_KEYS = (
     "column",
     "colors",
@@ -386,6 +460,7 @@ ANCHORED_COLUMN_STYLE_KEYS = (
     "label",
 )
 INDEXED_COLUMN_STACK_KEYS = ("group", "span", "span_steps", "x_mode", "paint_order")
+VIOLIN_KEYS = ("shape", "side", "position", "width", "sample_bandwidth_sd")
 PREDICTION_ELLIPSES_KEYS = ("shape", "source", "level", "tint")
 POLYGON_KEYS = ("shape",)
 CENTERED_REGION_KEYS = ("shape", "radius_x", "radius_y", "center_series")

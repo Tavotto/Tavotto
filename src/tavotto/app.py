@@ -36,10 +36,12 @@ import urllib.parse
 import urllib.request
 import uuid
 import webbrowser
+from collections.abc import Callable
 from contextlib import contextmanager
 from logging.handlers import RotatingFileHandler
 from pathlib import Path
 from types import SimpleNamespace
+from typing import TYPE_CHECKING
 
 from flask import (
     Flask,
@@ -249,6 +251,11 @@ from .engine.agent_runner import media as engine_media
 # 内置改图助手按需取的各组工具在这里登记（只由装配层引，见该模块说明）
 from .engine.agenttools import builtin_groups as _agent_builtin_groups  # noqa: F401
 from .rendercore.epscontainer import SceneEPSError as _SceneEPSError
+
+if TYPE_CHECKING:
+    from .engine.originchart import ProjectPages
+    from .engine.originwrite import ProjectEdits
+
 
 PKG_ROOT = Path(__file__).resolve().parent  # 只读：包自带资源（前端构建产物）
 DATA_ROOT = engine_config.data_dir()  # 可写：运行时产物（装成包后 site-packages 不可写）
@@ -1493,6 +1500,1157 @@ def _origin_render(
     return source, chart, edits, omissions, svg, scaffold
 
 
+def _origin_page_thumbnail(project, engine, page, width):
+    from . import svgasset
+
+    _, _, _, _, svg, _ = _origin_render(project.raw, engine, page, selected=project.select(page))
+    _, size = svgasset.inspect_bytes(svg)
+    return _chart_thumbnail(svg, (size["w_pt"], size["h_pt"]), width)
+
+
+@dataclasses.dataclass
+class _OriginPagePlan:
+    name: str | None
+    whole: bool
+    edits: ProjectEdits
+    hot: _ChartSnapshot
+    widened: list[str]
+    worksheet_changed: bool
+    refresh_preview: Callable[[ProjectPages], tuple[bytes, str]]
+    verify: Callable[[bytes], Response | None]
+
+
+def _plan_origin_page(body, project):
+    """Resolve one displayed snapshot on the archived bytes and retain its final-file checks."""
+    from . import chartbundle
+    from .engine import (
+        chartmodel,
+        chartprofile,
+        originaxisstyle,
+        originchart,
+        originibox,
+        originlayers,
+        originprofiles,
+        originreplay,
+        originworksheet,
+        originwrite,
+    )
+
+    original = project.raw
+    ref = body["origin_source"]
+    name = ref.get("page")
+    if name is not None and not isinstance(name, str):
+        return _import_error("origin_copy_unavailable", 409, {"detail": "Invalid graph page"})
+    view = None
+    if "layer" in ref:
+        if not name or type(ref["layer"]) is not int:
+            return _import_error("origin_copy_unavailable", 409, {"detail": "Invalid graph layer"})
+        view = originlayers.LayerView(name, ref["layer"])
+    page = view or name
+    file_id = body.get("id")
+    if (
+        not isinstance(file_id, str)
+        or not file_id
+        or not isinstance(body.get("chart_revision"), str)
+    ):
+        return _import_error(
+            "origin_copy_unavailable", 409, {"detail": "Missing displayed chart revision"}
+        )
+    source_ref = {"chart_source": body["chart_source"]} if "chart_source" in body else {}
+    hot = _render_chart_snapshot(
+        file_id,
+        body.get("chart"),
+        render_profile=body.get("render_profile", chartprofile.NATIVE_PROFILE),
+        overrides=body.get("patches", []),
+        **source_ref,
+    )
+    if hot.render_revision != body["chart_revision"]:
+        raise ValueError("The displayed chart revision has changed")
+    embedded = chartbundle.extract_chart(hot.input_svg)
+    if embedded is None:
+        raise ValueError("Missing original worksheet binding")
+    # Same-source previews must use the displayed profile and source reference.
+    # A replacement source has its own explicit render in preview_source below.
+    render_preview = functools.partial(
+        _render_chart_snapshot, file_id, render_profile=hot.render_profile, **source_ref
+    )
+
+    def preview_required(code, params):
+        # A proposed edit is only valid for the exact file the user saw.
+        _assert_chart_source(hot.path, hot.source_sha256)
+        return _import_error(code, 409, params)
+
+    def layout_model():
+        # Layout upgrades only mutate axes and series. Keep the worksheet read-only.
+        model = hot.chart["model"]
+        return {
+            **model,
+            "axes": copy.deepcopy(model["axes"]),
+            "series": copy.deepcopy(model["series"]),
+        }
+
+    fields, layout = {}, {}
+    engine = hot.chart["model"]["engine"]
+    # Only the immutable source can share a page selection. Verification
+    # must parse the actual candidate bytes and use a fresh reader.
+    selected = project.select(name)
+    render_original = functools.partial(_origin_render, original, engine, page, selected=selected)
+    replay_options = originreplay.archive_options(embedded.chart, hot.chart["model"])
+
+    def read_base(**options):
+        # A previous caption/axis probe may have bound fields that the
+        # matching reader did not expose. Only its own records can be edited.
+        fields.clear()
+        layout.clear()
+        source, state, initial, *output = render_original(
+            fields=fields, layout=layout, **(replay_options | options)
+        )
+        model = originibox.archived_positions(state["model"], hot.chart["model"])
+        model = originreplay.archived_curve_styles(fields, layout, model, embedded.model["series"])
+        model = originreplay.archived_axis_labels(
+            original, fields, layout, model, embedded.model, hot.chart["model"]
+        )
+        return source, {**state, "model": model}, initial, *output
+
+    def drawing_present(key):
+        return layout.get(key) or any(
+            layer["layout"].get(key) for layer in layout.get("layers", ())
+        )
+
+    baseline = read_base()
+    source, base, defaults, source_omissions, _, scaffold = baseline
+    # Older panels have no semantic object for a dormant native title.
+    # Keep its complete header and linked payload intact when saving their other edits.
+    omitted = {
+        e["gid"]
+        for e in defaults
+        if e["prop"] == "visible"
+        and e["value"] is False
+        and e["gid"] in ("axes_0.xlabel", "axes_0.ylabel")
+        and e["gid"].split(".")[1] not in hot.chart["model"]["axes"][0]
+    }
+
+    def dormant_records(data, bindings):
+        records = []
+        for gid in sorted(omitted):
+            for prop in ("visible", "text"):
+                field = bindings.get((gid, prop))
+                if field is None:
+                    raise ValueError("Missing dormant native title after replay")
+                (a, z), _, _ = field
+                records.append(data[a:z])
+        return records
+
+    kept = dormant_records(layout.get("record_source", original), fields)
+    if omitted:
+        source, base, defaults, _, _, scaffold = read_base(omit_hidden_titles=omitted)
+    original_manifest = scaffold["manifest"]
+    legacy_text = source != hot.source_svg and bool(base["model"].get("texts"))
+    if legacy_text:
+        # Match old annotation nodes, including their palette and literal font escapes.
+        source, base, defaults, _, _, scaffold = read_base(
+            legacy_text=True, omit_hidden_titles=omitted
+        )
+    # Data edits must originate from the chart embedded on import. The
+    # editable panel can change its table; the archived page must still
+    # reproduce that original table and all of its bindings.
+    new_dataset = originworksheet.native_dataset(
+        base["model"]["dataset"], hot.chart["model"]["dataset"]
+    )
+    expected = {
+        **hot.chart,
+        "model": {
+            **hot.chart["model"],
+            "dataset": embedded.model["dataset"],
+            "data_digest": embedded.model["data_digest"],
+        },
+    }
+
+    new_metadata, header_edits = chartmodel.resolve_tick_captions(hot.chart["model"], hot.overrides)
+    # On a restored layout the source reader also knows the formerly unbound
+    # long-name cells. These are the original file's verified header records.
+    header_model = embedded.model
+    depth_cells = originworksheet.depth_header_cells(
+        header_model, new_metadata, layout, embedded.binding
+    )
+    if depth_cells:
+        if "column_metadata" in header_model:
+            expected["model"]["column_metadata"] = header_model["column_metadata"]
+        else:
+            expected["model"].pop("column_metadata", None)
+
+    legends = base["binding"].get("legend", ())
+    boxes = originchart.legend_boxes(layout) if legends else {}
+
+    def archived_page(legends, boxes):
+        return originreplay.ArchivedPage(
+            embedded.chart,
+            expected,
+            axes=baseline[1]["model"]["axes"],
+            edits=hot.overrides,
+            legends=legends,
+            boxes=boxes,
+        )
+
+    archive = archived_page(legends, boxes)
+    metric_ids, sample_layouts = archive.metric_ids, archive.sample_layouts
+    matched = archive.matches(base, layout)
+    # Authenticate the former scatter reader before trying literal captions.
+    # A literal %(1) may have been a failed worksheet link, not user text.
+    archived_scatter = False
+    legend_context = originwrite.legend_size_context(fields) if boxes else {}
+    scaled_keys = legend_context.get("legend_scales", {})
+    if (
+        source == hot.source_svg
+        and expected == embedded.chart
+        and any(
+            s["kind"] in ("scatter", "line") or "error_anchor" in s
+            for s in embedded.model["series"]
+        )
+        and (
+            not matched
+            or scaled_keys
+            and (
+                sample_layouts
+                or originchart.legend_layout_upgrade(
+                    embedded.overrides, hot.overrides, defaults, sample_owners=scaled_keys
+                )
+            )
+        )
+    ):
+        prior_svg, prior, *_ = render_original(archived_scatter_defaults=True)
+        if prior_svg == source and prior == embedded.chart:
+            archived_scatter = matched = True
+
+    def retry(**options):
+        nonlocal source, base, defaults, scaffold, original_manifest, matched
+        source, base, defaults, _, _, scaffold = read_base(omit_hidden_titles=omitted, **options)
+        original_manifest = scaffold["manifest"]
+        matched = source == hot.source_svg and archive.matches(base, layout)
+
+    cartesian_scales = originaxisstyle.cartesian_scales(base["model"]["axes"], layout)
+    if cartesian_scales and not matched:
+        # Reproduce the complete former import, including nominal grid and
+        # tick defaults. The same binding and source checks still apply.
+        replay_options["native_cartesian_scale"] = False
+        retry(legacy_text=legacy_text)
+
+    def linked_legends(binding):
+        return {
+            (legend["id"], entry["index"]): entry["worksheet_label"]
+            for legend in binding.get("legend", ())
+            for entry in legend["entries"]
+            if "worksheet_label" in entry
+        }
+
+    # Archived pages can already have XY links in another layer. Recreate
+    # their original group tick overrides and projected title bindings together.
+    # The full archived chart must match and the saved copy still reopens with
+    # the current reader, including the live worksheet references.
+    def caption_sources(chart):
+        return (
+            list(chartmodel.worksheet_caption_parts(chart["model"])),
+            linked_legends(chart["binding"]),
+        )
+
+    previous_sources = caption_sources(embedded.chart)
+    archived_titles = (
+        caption_sources(base) != previous_sources and caption_sources(expected) == previous_sources
+    )
+    if archived_titles and source == hot.source_svg and not matched:
+        retry(native_worksheet_titles=False)
+
+    # Old panels can present precisely the same text as a frozen caption.
+    # A current panel must retain the worksheet links in its archived INPUT.
+    if (
+        source == hot.source_svg
+        and not matched
+        and not any("axis_label_links" in ax for ax in embedded.model["axes"])
+        and linked_legends(embedded.binding) == linked_legends(expected["binding"])
+        and (
+            layout.get("cartesian_captions")
+            or any(child["layout"].get("cartesian_captions") for child in layout.get("layers", ()))
+        )
+    ):
+        retry(native_cartesian_captions=False)
+
+    older_captions = {}
+    for mode in ("flat_templates", "numbered_columns", "local_layers"):
+        if source == hot.source_svg and matched:
+            break
+        choices = originlayers.previous_captions(layout, scaffold, mode)
+        if choices and choices != older_captions:
+            older_captions = choices
+            # A layer title also owns a text node in the immutable SVG. Recover
+            # both the old source and its caption binding before comparing them.
+            retry(legacy_caption_mode=mode)
+            if legacy_text and source != hot.source_svg:
+                retry(legacy_caption_mode=mode, legacy_text=True)
+
+    # Old layouts kept native formulas as their base labels. Match that entire
+    # original model before applying their edits. Verify the copy with a fresh import.
+    if (
+        source == hot.source_svg
+        and not matched
+        and (
+            any(encoding == "linked_text" for _, _, encoding in fields.values())
+            or any("anchor" in leg for leg in base["binding"].get("legend", []))
+        )
+    ):
+        retry(
+            legacy_captions=True,
+            legacy_text=legacy_text,
+        )
+
+    if source != hot.source_svg or not matched:
+        raise ValueError(
+            "The current chart binding or dataset differs from the imported Origin page"
+        )
+
+    def preview_source(
+        code, native_page, model, extra, *, sample_owners=(), metric_owners=(), **context
+    ):
+        from .engine import documentassets
+
+        source, modern, new_defaults, _, svg, _ = native_page
+        native = chartbundle.embed_chart(
+            svg,
+            source,
+            modern,
+            render_profile=chartprofile.NATIVE_PROFILE,
+            overrides=new_defaults,
+        )
+        chart_source = documentassets.freeze_source(
+            project_layout_dir(), file_id, native, scene_digest=modern["model"]["scene_digest"]
+        )
+        if code == "origin_copy_axis_layout" and drawing_present("archived_scale_layout"):
+            # Apply both changes in one preview when the same page also needs
+            # new page units. The live dataset and explicit overrides stay put.
+            model = {**model, "axes": copy.deepcopy(model["axes"])}
+            for axis, fresh in zip(model["axes"], modern["model"]["axes"], strict=True):
+                for dim, policy in fresh.get("log_ticks", {}).items():
+                    for key in ("linear_region", "linear_break"):
+                        if key in policy:
+                            axis.setdefault("log_ticks", {}).setdefault(dim, policy)[key] = policy[
+                                key
+                            ]
+        chart = {
+            "model": {**model, "scene_digest": modern["model"]["scene_digest"]},
+            "binding": modern["binding"],
+        }
+        retained = hot.overrides
+        if reset := context.get("reset_annotations"):
+            retained = [p for p in retained if p["gid"] not in reset]
+        if sample_owners:
+            # Adopting a native corner drops the old computed position, never a drag.
+            old, live, native_positions = (
+                {p["gid"]: p["value"] for p in patches if p["prop"] == "loc_frac"}
+                for patches in (embedded.overrides, retained, new_defaults)
+            )
+            reset = {
+                gid
+                for gid in (sample_owners & old.keys()) - native_positions.keys()
+                if live.get(gid) == old[gid]
+            }
+            if reset:
+                context["reset_legend_anchors"] = sorted(reset)
+                retained = [p for p in retained if p["prop"] != "loc_frac" or p["gid"] not in reset]
+        # Replacing the embedded source also replaces its inherited legend
+        # metrics. Preview their changes now, while the old defaults can still
+        # be distinguished from an explicit gap or a dragged position.
+        extra = [
+            *extra,
+            *originchart.legend_layout_upgrade(
+                embedded.overrides,
+                [*retained, *extra],
+                new_defaults,
+                metric_owners=metric_owners,
+                sample_owners=sample_owners,
+            ),
+        ]
+        _render_chart_snapshot(
+            file_id,
+            chart,
+            chart_source=chart_source,
+            render_profile=hot.render_profile,
+            overrides=[*retained, *extra],
+        )
+        return preview_required(
+            code, {"chart": chart, "source": chart_source, "patches": extra, **context}
+        )
+
+    if archived_scatter:
+        native_page = render_original()
+        model = native_page[1]["model"]
+
+        def plots(state):
+            return [
+                (s["id"], s["axes"], s["kind"], s.get("x"), s.get("y")) for s in state["series"]
+            ]
+
+        if model["dataset"] != embedded.model["dataset"] or plots(model) != plots(embedded.model):
+            raise ValueError("The scatter worksheet or plot order differs from the archived chart")
+        symbols = model["series"] != embedded.model["series"]
+        # Caption length can change the measured symbol gap. Only
+        # replace inherited spacing, never a drag or an explicit edit.
+        captions = linked_legends(native_page[1]["binding"]) != previous_sources[1]
+        return preview_source(
+            "origin_copy_symbol_layout" if symbols else "origin_copy_annotation_layout",
+            native_page,
+            {
+                **model,
+                "dataset": new_dataset,
+                "data_digest": hot.chart["model"]["data_digest"],
+            },
+            [],
+            sample_owners={gid for gid, _ in boxes.values()} if captions else set(scaled_keys),
+            **legend_context,
+            **({} if symbols else {"reset_annotations": []}),
+        )
+
+    if (labels := layout.get("axis_label_updates")) and not drawing_present(
+        "archived_scatter_groups"
+    ):
+        updated = layout_model()
+        for axis in updated["axes"]:
+            axis.update(labels.get(axis["id"], {}))
+        render_preview({**hot.chart, "model": updated}, overrides=hot.overrides)
+        return preview_required("origin_copy_axis_layout", {"axes": labels})
+
+    if drawing_present("archived_annotations"):
+        new_fields = {}
+        native_page = render_original(fields=new_fields)
+        model, patches, reset = originreplay.annotation_preview(
+            embedded,
+            hot,
+            native_page[1],
+            native_page[2],
+            originreplay.annotation_records(scaffold, fields),
+            originreplay.annotation_records(native_page[5], new_fields),
+        )
+        return preview_source(
+            "origin_copy_annotation_layout", native_page, model, patches, reset_annotations=reset
+        )
+
+    def restored_ticks(native_page):
+        return originaxisstyle.restore_page_points(
+            hot.chart["model"]["axes"],
+            native_page[1]["model"]["axes"],
+            cartesian_scales,
+            embedded.overrides,
+            hot.overrides,
+            native_page[2],
+        )
+
+    if drawing_present("archived_scatter_groups"):
+        # A previously independent symbol or nominal size can affect an
+        # entire pen group. Refresh its source without replacing edited cells.
+        native_layout, new_fields = {}, {}
+        native_page = render_original(
+            fields=new_fields,
+            layout=native_layout,
+            **(
+                replay_options
+                | {
+                    "native_group_pens": True,
+                    "native_cartesian_scale": True,
+                    "native_axis_breaks": True,
+                }
+            ),
+        )
+        modern = native_page[1]
+        model = modern["model"]
+        # A group can also own the legend sample. Only its inherited
+        # spacing and positioning can change when the pen is restored.
+        keys = modern["binding"].get("legend", ())
+        owners = originchart.legend_boxes(native_layout) if keys else {}
+        previous = archived_page(keys, owners)
+        if (
+            expected != embedded.chart
+            or not previous.matches({**base, "binding": modern["binding"]}, native_layout)
+            or model["dataset"] != embedded.model["dataset"]
+            or [s["id"] for s in model["series"]] != [s["id"] for s in embedded.model["series"]]
+        ):
+            raise ValueError("The scatter group does not match the archived chart")
+        updated = {
+            **model,
+            "dataset": new_dataset,
+            "data_digest": hot.chart["model"]["data_digest"],
+        }
+        _, extra = restored_ticks(native_page)
+        return preview_source(
+            "origin_copy_axis_layout" if cartesian_scales else "origin_copy_symbol_layout",
+            native_page,
+            updated,
+            extra,
+            sample_owners={owners[key][0] for key in previous.sample_layouts},
+            **originwrite.legend_size_context(new_fields),
+        )
+
+    if cartesian_scales:
+        # Secondary tick defaults live in the patches. Their old nominal
+        # sizes can coexist with an already scaled primary axis and model.
+        scaled = replay_options["native_cartesian_scale"]
+        new_fields = fields if scaled else {}
+        native_page = baseline if scaled else render_original(fields=new_fields)
+        updated, extra = restored_ticks(native_page)
+        # Font-only previews belong to scaled_font_preview, which also
+        # restores the inherited face and preserves explicit font edits.
+        if not scaled or any(p["prop"] != "fontsize" for p in extra):
+            return preview_source(
+                "origin_copy_axis_layout",
+                native_page,
+                {**hot.chart["model"], "axes": updated},
+                extra,
+                sample_owners={boxes[key][0] for key in sample_layouts},
+                metric_owners={boxes[key][0] for key in metric_ids},
+                **originwrite.legend_size_context(new_fields),
+            )
+
+    missing_tick_styles = any(
+        originaxisstyle.needs_tick_preview(native, live, layout)
+        for live, native in zip(hot.chart["model"]["axes"], base["model"]["axes"], strict=True)
+    )
+    bottom_text = {
+        f"axes_{i}.{role}"
+        for i, ax in enumerate(base["model"]["axes"])
+        if "offset_pt" in (clearance := ax.get("xlabel_tick_clearance", {}))
+        and "alignment" not in clearance
+        for role in ("xticks", "xlabel")
+    }
+    selected_fonts = {
+        p["gid"] for p in (*embedded.overrides, *hot.overrides) if p["prop"] == "fontfamily"
+    }
+    missing_fonts = bottom_text - selected_fonts
+    inherited_fonts = [
+        p for p in defaults if p["prop"] == "fontfamily" and p["gid"] in missing_fonts
+    ]
+    # Panels predating tick groups drew matplotlib's fixed minor arms in
+    # page points. Recreate the native unit conversion in a reversible
+    # preview. Preserve the displayed length, including an explicit zero.
+    missing_groups = originaxisstyle.missing_tick_groups(hot.chart["model"]["axes"], layout)
+    if missing_tick_styles or inherited_fonts or missing_groups:
+        # The compatibility reader may have suppressed widths throughout
+        # an older panel. Restore from the current import, retaining edits.
+        native_page = render_original()
+        restored_styles = [
+            originaxisstyle.restore_tick_styles(live, native)
+            for live, native in zip(
+                hot.chart["model"]["axes"], native_page[1]["model"]["axes"], strict=True
+            )
+        ]
+        extra = inherited_fonts + originaxisstyle.restore_tick_groups(
+            restored_styles, native_page[1]["model"]["axes"], missing_groups, hot.manifest
+        )
+        if extra or restored_styles != hot.chart["model"]["axes"]:
+            return preview_source(
+                "origin_copy_axis_layout",
+                native_page,
+                {**hot.chart["model"], "axes": restored_styles},
+                extra,
+            )
+
+    captions = originreplay.caption_preview(defaults, embedded.overrides, hot.overrides)
+    if drawing_present("archived_row_positions") or drawing_present("archived_scale_layout"):
+        # Re-project the same live worksheet. Only the row positions and scale
+        # change, so data edits, manual pens and unrelated layer layouts survive.
+        modern_page = render_original()
+        native = modern_page[1]["model"]
+        live = hot.chart["model"]
+        model = {
+            **live,
+            "axes": copy.deepcopy(live["axes"]),
+            "series": copy.deepcopy(live["series"]),
+        }
+        for axis, fresh in zip(model["axes"], native["axes"], strict=True):
+            if "row_tick_labels" in fresh:
+                axis.setdefault("row_tick_labels", fresh["row_tick_labels"])
+        for series, fresh in zip(model["series"], native["series"], strict=True):
+            if "row_x_start" in fresh and "row_x_start" not in series:
+                series["row_x_start"] = fresh["row_x_start"]
+                if fresh["kind"] == "bar":
+                    series["style"].pop("bar_width_fraction", None)
+                    series["style"]["bar_width"] = fresh["style"]["bar_width"]
+        return preview_source("origin_copy_axis_layout", modern_page, model, captions)
+
+    if drawing_present("archived_segments"):
+        modern_page = render_original()
+        axes = [
+            {**old, "direction_arrows": fresh["direction_arrows"]}
+            if any("space" in a for a in fresh.get("direction_arrows", ()))
+            else old
+            for old, fresh in zip(
+                hot.chart["model"]["axes"], modern_page[1]["model"]["axes"], strict=True
+            )
+        ]
+        return preview_source(
+            "origin_copy_drawing_layout",
+            modern_page,
+            {**hot.chart["model"], "axes": axes},
+            captions,
+        )
+    if captions:
+        return preview_required("origin_copy_layer_captions", {"patches": captions})
+    if layout.get("archived_drawing_polygons"):
+        # The old SVG has no node to bind these drawings to.
+        modern_page = render_original()
+        _, modern, new_defaults, _, _, _ = modern_page
+        previous_series = {sr["id"] for sr in base["model"]["series"]}
+        polygons = [
+            sr
+            for sr in modern["model"]["series"]
+            if sr["id"] not in previous_series
+            and (
+                sr.get("region", {}).get("shape") == "polygon" or sr.get("missing_rows") == "close"
+            )
+        ]
+        columns = modern["model"]["dataset"]["columns"]
+        vertices = {s[dim]: columns[s[dim]] for s in polygons for dim in ("x", "y")}
+        if not polygons or vertices.keys() & new_dataset["columns"].keys():
+            raise ValueError("Unresolved archived drawing data")
+        dataset = {**new_dataset, "columns": {**new_dataset["columns"], **vertices}}
+        model = {
+            **hot.chart["model"],
+            "series": [*hot.chart["model"]["series"], *polygons],
+            "dataset": dataset,
+            "data_digest": chartmodel.digest_of(dataset),
+        }
+        extra = [
+            p
+            for p in new_defaults
+            if p["gid"].startswith(("axes_0.fill_", "axes_0.lines_"))
+            and p["prop"] == "visible"
+            and p not in defaults
+        ]
+        return preview_source("origin_copy_drawing_layout", modern_page, model, extra)
+    source_axes = base["model"]["axes"]
+    original_axes = []
+    for axis, old, live in zip(
+        source_axes, embedded.model["axes"], expected["model"]["axes"], strict=True
+    ):
+        blank = {
+            title: ""
+            for title, (previous, _) in originreplay.unbound_titles(layout, old["id"]).items()
+            if old.get(title) == live.get(title) == "" and "" in previous
+        }
+        original_axes.append({**axis, **blank} if blank else axis)
+    if original_axes != source_axes:
+        # An empty archived label has no typography in the inspector. Take
+        # its original pens from that layout, retaining all other native defaults.
+        archived_snapshot = render_preview(
+            {**base, "model": {**base["model"], "axes": original_axes}}, overrides=defaults
+        )
+        original_manifest = archived_snapshot.manifest
+    native_edits = header_edits
+    axis_fonts = originaxisstyle.scaled_font_preview(
+        fields, defaults, embedded.overrides, native_edits
+    )
+    axis_fonts.extend(originwrite.panel_font_preview(hot.facts, native_edits))
+    sizes, positions = [], []
+    size_context = originwrite.legend_size_context(fields)
+    legend_scales = size_context.get("legend_scales", {})
+    viewports = {}
+    title_offsets = {}
+    requested = {(e["gid"], e["prop"]): e["value"] for e in native_edits}
+    # Older panels had only the series brush. Preview missing point colours
+    # and hidden bars together, preserving manual edits and deliberate resets.
+    archived = {(p["gid"], p["prop"]) for p in embedded.overrides}
+    missing = [
+        p
+        for p in defaults
+        if (key := (p["gid"], p["prop"])) not in requested
+        and key not in archived
+        and (field := fields.get(key))
+        and field[2] == "bar_point"
+    ]
+    if missing:
+        return preview_required("origin_copy_column_styles", {"patches": missing})
+    major_intervals = hot.facts.get("major_intervals")
+    if intervals := originwrite.subdivision_preview(fields, defaults, requested, major_intervals):
+        return preview_required("origin_copy_minor_step", {"patches": intervals})
+    for (gid, prop), value in requested.items():
+        field = fields.get((gid, prop))
+        if field and field[2] == "viewport":
+            viewports[gid] = value
+        if field and field[2] == "axis_title_offset":
+            counts, point = originwrite.axis_title_placement(
+                original,
+                field,
+                hot.facts.get("title_anchors", {}).get(gid),
+                value,
+                fixed_y=gid in hot.facts.get("fixed_title_y", ()),
+            )
+            title_offsets[field[0]] = counts
+            if any(
+                not math.isclose(a, b, abs_tol=1e-12, rel_tol=0)
+                for a, b in zip(point, value, strict=True)
+            ):
+                positions.append(dict(gid=gid, prop=prop, value=point))
+        if field and (
+            field[2] in originwrite.LEGEND_SIZE_STEPS
+            or (field[2] == "legend_pen_width" and gid in legend_scales)
+        ):
+            native_size, _ = originwrite.legend_sizes(value, field[2], field[1])
+            if value != native_size:
+                sizes.append(dict(gid=gid, prop=prop, value=native_size))
+    if axis_fonts:
+        return preview_required("origin_copy_axis_font", {"patches": axis_fonts})
+    if cartesian_scales and (
+        points := originwrite.cartesian_pen_preview(
+            cartesian_scales, hot.chart["model"]["axes"], hot.facts, requested, fields, scaffold
+        )
+    ):
+        return preview_required("origin_copy_axis_points", {"patches": points})
+    if positions:
+        return preview_required("origin_copy_title_position", {"patches": positions})
+    legend_updates = originchart.legend_layout_upgrade(
+        embedded.overrides,
+        hot.overrides,
+        defaults,
+        metric_owners={boxes[key][0] for key in metric_ids},
+        sample_owners={boxes[key][0] for key in sample_layouts},
+    )
+    if not legend_updates and not sizes:
+        legend_updates = originwrite.legend_column_preview(fields, requested)
+    metrics_changed = False
+    if metric_ids:
+        upgraded = {**hot.chart, "binding": copy.deepcopy(hot.chart["binding"])}
+        for leg in upgraded["binding"]["legend"]:
+            if leg["id"] in metric_ids:
+                leg["label_metrics"] = "typographic"
+        preview = render_preview(upgraded, overrides=[*hot.overrides, *legend_updates])
+        metrics_changed = preview.svg != hot.svg
+    if legend_updates or metrics_changed or sample_layouts:
+        return preview_required(
+            "origin_copy_legend_layout",
+            {
+                "patches": legend_updates,
+                **size_context,
+                **({"typographic_legends": metric_ids} if metric_ids else {}),
+                **({"sample_layouts": sample_layouts} if sample_layouts else {}),
+            },
+        )
+    if solid := originwrite.opaque_text_preview(fields, scaffold, requested, hot.manifest):
+        return preview_required("origin_copy_text_opacity", {"patches": solid})
+    if resets := originwrite.removed_heading_sizes(fields, defaults, requested):
+        return preview_required("origin_copy_legend_title", {"patches": resets})
+    if resets := originwrite.hidden_legend_paints(fields, defaults, requested):
+        return preview_required("origin_copy_legend_frame", {"patches": resets})
+    # Old panels can still be displaying the unscaled nominal default.
+    # Restore its effective size before snapping any explicit page-size edit.
+    if sizes:
+        return preview_required("origin_copy_legend_size", {"patches": sizes, **size_context})
+    patches = [
+        {"gid": gid, "prop": "pos_frac", "value": point}
+        for gid, point in layout.get("cached_note_positions", {}).items()
+    ] + native_edits
+    # Earlier panels used fixed widths estimated from all the columns on the axis.
+    # Carry their displayed width into each newly understood native spacing field.
+    legacy_widths = []
+    for series in base["model"]["series"]:
+        owner = "series:" + series["id"]
+        field = fields.get((owner, "bar_width"))
+        style = series.get("style", {})
+        if field and field[2] == "relative_column_width" and "bar_width_fraction" not in style:
+            legacy_widths.append(
+                dict(
+                    gid=scaffold["roles"][owner]["primary_gid"],
+                    prop="bar_width",
+                    value=style.get("bar_width", 0.8),
+                )
+            )
+    patches = legacy_widths + patches
+    data_positions = hot.facts.get("text_data_positions")
+    if legacy_notes := layout.get("cached_data_notes"):
+        # Measure the old canvas's visible positions through the native data
+        # transform, including any range, scale and direction edits in this panel.
+        from . import svgscene
+
+        projected_model = {
+            **base["model"],
+            "texts": [
+                {**note, **legacy_notes[note["id"]][1]} if note["id"] in legacy_notes else note
+                for note in base["model"]["texts"]
+            ],
+        }
+        # Apply axis edits before converting old page coordinates to data
+        # values. In the old panel these figure texts did not move with axes.
+        legacy_gids = {gid for gid, _ in legacy_notes.values()}
+        projection_edits = sorted(
+            patches, key=lambda edit: edit["gid"] in legacy_gids and edit["prop"] == "pos_frac"
+        )
+        frame = _chart_source_frame(source, svgscene.scene_inventory(source))
+        _, projected = _compose_declared_chart(
+            source,
+            projected_model,
+            base["binding"],
+            frame,
+            chartprofile.NATIVE_PROFILE,
+            projection_edits,
+        )
+        data_positions = projected["facts"]["text_data_positions"]
+    if not replay_options["hidden_grids"] and len(layout.get("grid_frames", {})) == 4:
+        # Older layouts displayed matplotlib's grid styles. Carry those
+        # actual inspector values into the copy so an ordinary new import
+        # reproduces the legacy canvas, including after enabling a grid.
+        axes = next(e for e in scaffold["manifest"]["elements"] if e["gid"] == "axes_0")
+        legacy_styles = [
+            {"gid": "axes_0", "prop": f["prop"], "value": f["value"]}
+            for f in axes["editable"]
+            if f["prop"] in ("grid_color", "grid_linewidth", "grid_linestyle")
+        ]
+        patches = legacy_styles + patches
+    patches = [
+        *patches,
+        *hot.facts.get("range_view_edits", ()),
+        *hot.facts.get("cluster_width_edits", ()),
+    ]
+    record_source = layout.get("record_source", original)
+    if depth_cells:
+        originworksheet.refresh_caption_fields(fields, layout, new_metadata)
+    worksheet_plan = originworksheet.plan(
+        record_source, base["model"]["dataset"], new_dataset, layout, depth_cells=depth_cells
+    )
+    edits = originwrite.plan_records(
+        record_source,
+        fields,
+        scaffold,
+        defaults,
+        patches,
+        columns=new_dataset["columns"],
+        column_metadata=new_metadata,
+        y_stack=layout.get("y_stack"),
+        title_offsets=title_offsets,
+        worksheet_plan=worksheet_plan,
+        isolated_layer_span=layout.get("isolated_layer_span"),
+        fixed_page_edit=layout.get("fixed_page_edit"),
+        plot_order=layout.get("plot_order"),
+        legend_box=layout.get("legend"),
+        masked_objects=layout.get("masked_objects"),
+        grid_frames=layout.get("grid_frames"),
+        grid_scale=layout.get("grid_scale", 1),
+        axis_frames=layout.get("axis_frames", ()),
+        divisor_records=layout.get("divisor_records"),
+        layers=layout.get("layers"),
+        hot_axes=hot.facts.get("axes"),
+        panel_strip_gids=hot.facts.get("panel_strip_gids"),
+        grouped_series_gids=hot.facts.get(
+            "grouped_series_gids", hot.facts.get("grouped_line_gids")
+        ),
+        tick_mark_frames=layout.get("tick_mark_frames"),
+        cartesian=layout.get("cartesian"),
+        unshared_tick_styles=layout.get("unshared_tick_styles", ()),
+        auto_minor_ticks=hot.chart["model"]["axes"][0].get("minor_tick_length_ratio", {}),
+        hot_tick_marks=hot.facts.get("tick_marks"),
+        major_intervals=major_intervals,
+        x_at_y_min=base["model"]["axes"][0].get("x_axis_at_y_min", False),
+        y_at_x_min=base["model"]["axes"][0].get("y_axis_at_x_min", False),
+        legacy_frame=layout.get("legacy_frame"),
+        source_spine_styles=layout.get("source_spine_styles"),
+        hot_manifest=hot.manifest,
+        original_manifest=original_manifest,
+        text_data_positions=data_positions,
+        decimal_axes=hot.chart["model"]["axes"][0].get("decimal_exponents", {}),
+    )
+    if sheet_graph := layout.get("worksheet_graph"):
+        edits = edits.from_sheet(original, record_source, sheet_graph)
+
+    def refresh_preview(candidate):
+        # Showing a previously hidden object can expose an unsupported native
+        # layout. Preserve its stored thumbnail when the edited scene is partial.
+        current = candidate.select(name)
+        _, _, _, edited_omissions = originchart.import_view(
+            candidate.raw, current, engine, view=view
+        )
+        if view:
+            edited_omissions = [*edited_omissions, "other_layers"]
+        return originwrite.refresh_page_preview(
+            candidate,
+            name,
+            sorted(set(source_omissions).union(edited_omissions)),
+            lambda width: _chart_thumbnail(hot.svg, _chart_frame_pt(hot), width),
+        )
+
+    def verify(candidate):
+        candidate_fields = {} if omitted else None
+        cold_layout = {}
+        _, cold, _, _, svg, replay = _origin_render(
+            candidate,
+            engine,
+            page,
+            fields=candidate_fields,
+            layout=cold_layout,
+        )
+        if (
+            originibox.archived_positions(cold["model"], hot.chart["model"])["dataset"]
+            != new_dataset
+        ):
+            raise ValueError("Source data differs after replay")
+        if depth_cells and cold["model"].get("column_metadata", {}) != new_metadata:
+            raise ValueError("Worksheet depth headers differ after replay")
+        if omitted:
+            if kept != dormant_records(
+                cold_layout.get("record_source", candidate), candidate_fields
+            ):
+                raise ValueError("Dormant native title changed after replay")
+            # Compare the complete inspector in the panel's original schema.
+            # The pixel gate below still uses the ordinary new import, including the titles.
+        # A hidden axis title still has a measurable anchor in the inspector.
+        # Compare it in the archived schema while checking pixels against the
+        # current import above, including the native layer visibility switches.
+        # Older charts expose floating artist zorders. The current reader
+        # reports list positions for a discrete plot stack. Preserve the full
+        # fresh-import pixel comparison and compare controls in the old schema.
+        archived_plot_order = any("series_order" in ax for ax in cold["model"]["axes"]) and not any(
+            "series_order" in ax for ax in hot.chart["model"]["axes"]
+        )
+        if omitted or archived_plot_order or layout.get("legacy_frame") or archived_titles:
+            _, _, _, _, _, replay = _origin_render(
+                candidate,
+                engine,
+                page,
+                omit_hidden_titles=omitted,
+                native_frame="legacy_frame" not in layout,
+                native_worksheet_titles=not archived_titles,
+                native_plot_order=not archived_plot_order,
+            )
+
+        def editable_objects(manifest):
+            return [
+                (
+                    el["gid"],
+                    el.get("geometry"),
+                    {f["prop"]: f["value"] for f in el["editable"] if "value" in f},
+                )
+                for el in manifest["elements"]
+            ]
+
+        replay_objects = editable_objects(replay["manifest"])
+
+        def mismatch(snapshot, temp):
+            if (
+                _compare_manifests(snapshot.manifest, replay["manifest"])[0]
+                or editable_objects(snapshot.manifest) != replay_objects
+            ):
+                return "Object geometry or editable properties differ after replay"
+            if not pdfbackend.compare_svg_preview_pixels(
+                snapshot.svg, svg, REPLAY_PIXEL_WIDTH, temp
+            ):
+                return "Pixels differ after replay"
+            return None
+
+        CACHE_DIR.mkdir(parents=True, exist_ok=True)
+        with tempfile.TemporaryDirectory(prefix="origin-verify-", dir=CACHE_DIR) as temp:
+            failure = mismatch(hot, Path(temp))
+            if failure:
+
+                def matches_preview(chart, *, overrides):
+                    preview = render_preview(chart, overrides=overrides)
+                    return mismatch(preview, Path(temp)) is None
+
+                displayed_objects = editable_objects(hot.manifest)
+                if viewports:
+                    displayed = {
+                        gid: props.get("position")
+                        for gid, _, props in displayed_objects
+                        if gid in viewports
+                    }
+                    patches = [
+                        dict(gid=gid, prop="position", value=props["position"])
+                        for gid, _, props in replay_objects
+                        if gid in viewports
+                        and "position" in props
+                        and props["position"] != displayed.get(gid)
+                        and props["position"] != viewports[gid]
+                    ]
+                    if patches:
+                        return preview_required("origin_copy_viewport", {"patches": patches})
+                lengths = {
+                    (gid, prop): value
+                    for gid, _, values in displayed_objects
+                    for prop, value in values.items()
+                    if fields.get((gid, prop), (None, None, None))[2]
+                    in ("edge_major_length", "edge_minor_length")
+                }
+                if lengths:
+                    patches = [
+                        dict(gid=gid, prop=prop, value=value)
+                        for gid, _, values in replay_objects
+                        for prop, value in values.items()
+                        if (gid, prop) in lengths and value != lengths[gid, prop]
+                    ]
+                    if patches and matches_preview(hot.chart, overrides=[*hot.overrides, *patches]):
+                        return preview_required(
+                            "origin_copy_scale_tick_length", {"patches": patches}
+                        )
+
+                if older_captions:
+                    edited = {p["gid"] for p in hot.overrides if p["prop"] == "text"}
+                    patches = [
+                        {"gid": gid, "prop": "text", "value": displayed}
+                        for gid, (_, displayed) in older_captions.items()
+                        if gid not in edited
+                    ]
+                    if patches and matches_preview(hot.chart, overrides=[*hot.overrides, *patches]):
+                        return preview_required("origin_copy_layer_captions", {"patches": patches})
+
+                # Older panels may omit native axes objects. Offer a reversible preview
+                # only when it reproduces the freshly opened copy with all current edits.
+                updated = {**hot.chart, "model": layout_model()}
+                old_axes = {ax["id"]: ax for ax in embedded.model["axes"]}
+                native_axes = {ax["id"]: ax for ax in cold["model"]["axes"]}
+                additions = {}
+                for ax in updated["model"]["axes"]:
+                    key = ax["id"]
+                    extra = {
+                        prop: native_axes[key][prop]
+                        for prop in (
+                            "xlabel_tick_clearance",
+                            "top_xlabel_layout",
+                            "left_ylabel_layout",
+                            "secondary_minor_tick_length_ratio",
+                            "mean_lines",
+                            "identity_line",
+                            "power_guides",
+                            "bound_guides",
+                            "mean_markers",
+                            "bar_frame",
+                            "line_frame",
+                            "tick_label_pad",
+                            "date_tick_unit_pt",
+                            "named_ticks",
+                        )
+                        if prop not in ax and prop not in old_axes[key] and prop in native_axes[key]
+                    }
+                    # Preserve the archived locator and reveal only the omitted
+                    # labels on its existing subdivisions.
+                    prior = old_axes[key].get("log_ticks")
+                    if prior and ax.get("log_ticks") == prior:
+                        native = native_axes[key].get("log_ticks", {})
+                        restored = {
+                            dim: {**policy, "label_subs": native[dim]["label_subs"]}
+                            if "label_subs" not in policy
+                            and "label_subs" in native.get(dim, {})
+                            and policy.get("decade_subs") == native[dim].get("decade_subs")
+                            else policy
+                            for dim, policy in prior.items()
+                        }
+                        if restored != prior:
+                            extra["log_ticks"] = restored
+                    # The group strip used to hide the independent X tick row.
+                    # Extend only unchanged maps. Preserve every user-owned Y pen.
+                    if any(
+                        s["axes"] == key and "panel_header" in s.get("bridge", {})
+                        for s in updated["model"]["series"]
+                    ):
+                        for prop in ("tick_marks", "tick_label_spines", "minor_tick_length_ratio"):
+                            before = old_axes[key].get(prop, {})
+                            complete = native_axes[key].get(prop, {})
+                            if (
+                                before == ax.get(prop, {})
+                                and before.keys() < complete.keys()
+                                and all(complete[k] == v for k, v in before.items())
+                            ):
+                                extra[prop] = complete
+                    # Archived abscissa titles already measured tick clearance but
+                    # had no attachment on the text cell. Keep their distances.
+                    for prop in ("xlabel_tick_clearance", "tick_label_pad"):
+                        previous = old_axes[key].get(prop)
+                        complete = native_axes[key].get(prop, {})
+                        if (
+                            previous
+                            and previous == ax.get(prop)
+                            and previous.keys() < complete.keys()
+                            and all(complete[k] == v for k, v in previous.items())
+                            and (
+                                prop == "tick_label_pad"
+                                or ("alignment" not in previous and "alignment" in complete)
+                            )
+                        ):
+                            extra[prop] = complete
+                    for title, (previous, displayed) in originreplay.unbound_titles(
+                        layout, key
+                    ).items():
+                        if (
+                            old_axes[key].get(title) == ax.get(title) in previous
+                            and native_axes[key].get(title) == displayed
+                        ):
+                            extra[title] = displayed
+                    if extra:
+                        additions[key] = extra
+                        ax.update(extra)
+                marker_updates = originprofiles.archived_marker_updates(
+                    base["model"]["series"], embedded.model["series"]
+                )
+                changed_markers = {}
+                for sr in updated["model"]["series"]:
+                    changes = marker_updates.get(sr["id"])
+                    if changes and any(sr.get(k) != v for k, v in changes.items()):
+                        sr.update(changes)
+                        changed_markers[sr["id"]] = changes
+                if additions or changed_markers:
+                    # Earlier imports stored the cached text angle as an override.
+                    # Release just the inherited angles when previewing the new
+                    # attachment. An actual edit must still pass the replay gate.
+                    labels = {
+                        scaffold["roles"]["text:" + g["caption"]]["primary_gid"]
+                        for extra in additions.values()
+                        for g in extra.get("power_guides", ())
+                        if "caption" in g
+                    }
+                    inherited = {
+                        p["gid"]: p["value"]
+                        for p in embedded.overrides
+                        if p["prop"] == "rotation" and p["gid"] in labels
+                    }
+                    angles = {
+                        p["gid"]: p["value"] for p in hot.overrides if p["prop"] == "rotation"
+                    }
+                    reset = {
+                        gid: value for gid, value in inherited.items() if angles.get(gid) == value
+                    }
+                    if matches_preview(
+                        updated,
+                        overrides=[
+                            p
+                            for p in hot.overrides
+                            if p["prop"] != "rotation" or p["gid"] not in reset
+                        ],
+                    ):
+                        context = {"reset_guide_rotations": reset} if reset else {}
+                        if changed_markers:
+                            return preview_required(
+                                "origin_copy_symbol_layout",
+                                {
+                                    "axes": additions,
+                                    "symbols": changed_markers,
+                                    **context,
+                                },
+                            )
+                        if any(
+                            extra.keys() - {"xlabel_tick_clearance"} for extra in additions.values()
+                        ):
+                            return preview_required(
+                                "origin_copy_axis_layout", {"axes": additions, **context}
+                            )
+                        gaps = {
+                            key: extra["xlabel_tick_clearance"] for key, extra in additions.items()
+                        }
+                        return preview_required("origin_copy_title_layout", {"axes": gaps})
+                raise ValueError(failure)
+
+    return _OriginPagePlan(
+        name=name,
+        whole=view is None,
+        edits=edits,
+        hot=hot,
+        widened=worksheet_plan.widened_columns,
+        worksheet_changed=new_dataset != embedded.model["dataset"] or bool(depth_cells),
+        refresh_preview=refresh_preview,
+        verify=verify,
+    )
+
+
 @app.get("/api/assets/origin-preview/<digest>")
 def api_origin_page_preview(digest):
     """Read the page thumbnail from the immutable project retained at import."""
@@ -1513,6 +2671,159 @@ def api_origin_page_preview(digest):
     response = Response(raw[start:end], mimetype="image/png")
     response.headers["Cache-Control"] = "private, no-store"
     return response
+
+
+@app.post("/api/assets/origin-copy")
+def api_origin_copy():
+    """Verify every submitted panel against the same final native file, then publish one copy."""
+    from .engine import originchart, originwrite
+    from .rendercore.renderhost import RenderChildError
+
+    require_project()
+    body = request.get_json(silent=True)
+    batch = isinstance(body, dict) and "pages" in body
+    pages = body["pages"] if batch else [body]
+    if not isinstance(pages, list) or not pages or (batch and len(body) != 1):
+        return _import_error("origin_copy_unavailable", 409, {"detail": "Invalid graph page list"})
+    digest = None
+    for item in pages:
+        ref = item.get("origin_source") if isinstance(item, dict) else None
+        if (
+            not isinstance(ref, dict)
+            or not isinstance(ref.get("sha256"), str)
+            or not re.fullmatch(r"[0-9a-f]{64}", ref["sha256"])
+        ):
+            return _import_error(
+                "origin_copy_unavailable", 409, {"detail": "Missing original project reference"}
+            )
+        if digest is not None and digest != ref["sha256"]:
+            return _import_error(
+                "origin_copy_unavailable",
+                409,
+                {"detail": "Pages belong to different source projects"},
+            )
+        digest = ref["sha256"]
+        if batch:
+            page, layer = ref.get("page"), ref.get("layer")
+            if (
+                not isinstance(page, str)
+                or not page
+                or (layer is not None and type(layer) is not int)
+            ):
+                return _import_error(
+                    "origin_copy_unavailable", 409, {"detail": "Invalid graph page or layer"}
+                )
+
+    name = None
+
+    def page_error(response):
+        # Suggestions from one panel must never be applied to another panel by the UI.
+        if batch and name:
+            reason = response.get_json()
+            return _import_error(
+                "origin_copy_page_failed",
+                409,
+                {
+                    "page": name,
+                    "reason": reason["code"],
+                    "cause": reason["params"],
+                },
+            )
+        return response
+
+    try:
+        original = _read_origin_archive(_origin_archive(digest), digest)
+        project = originchart.ProjectPages(original)
+        combined = originwrite.ProjectEdits()
+        plans = []
+        for item in pages:
+            name = item["origin_source"].get("page")
+            plan = _plan_origin_page(item, project)
+            if not isinstance(plan, _OriginPagePlan):
+                return page_error(plan)
+            combined.include(plan.edits)
+            plans.append(plan)
+        name = None
+        candidate = combined.apply(original)
+        previews = dict.fromkeys((p.name for p in plans), "unchanged")
+        sibling_previews = {}
+        if candidate != original:
+            prepared = current = originchart.ProjectPages(candidate)
+            owners = {}
+            for plan in plans:
+                if plan.whole or plan.name not in owners:
+                    owners[plan.name] = plan
+            changed = {p.name for p in plans if p.edits.records or p.edits.slots}
+            data_owner = next((p for p in plans if p.worksheet_changed), None)
+            if data_owner:
+                engine = data_owner.hot.chart["model"]["engine"]
+                for name, omissions in originchart.changed_sibling_pages(
+                    project, prepared, data_owner.name, engine
+                ):
+                    if name in owners:
+                        changed.add(name)
+                    else:
+                        current = current.for_bytes(candidate)
+                        candidate, sibling_previews[name] = originwrite.refresh_page_preview(
+                            current,
+                            name,
+                            omissions,
+                            functools.partial(_origin_page_thumbnail, prepared, engine, name),
+                        )
+            for name, plan in owners.items():
+                if name in changed:
+                    current = current.for_bytes(candidate)
+                    candidate, previews[name] = plan.refresh_preview(current)
+        name = None
+        if len(candidate) > engine_assetimport.MAX_BYTES:
+            raise ValueError("Edited project exceeds the Origin import size limit")
+        for plan in plans:
+            name = plan.name
+            failure = plan.verify(candidate)
+            if failure is not None:
+                return page_error(failure)
+        for plan in plans:
+            name = plan.name
+            _assert_chart_source(plan.hot.path, plan.hot.source_sha256)
+    except originwrite.SharedRecordConflict:
+        return page_error(_import_error("origin_copy_shared_conflict", 409))
+    except originwrite.LayerScopeError:
+        return page_error(_import_error("origin_copy_layer_scope", 409))
+    except (ValueError, OverflowError, OSError, RuntimeError, RenderChildError) as exc:
+        return page_error(_import_error("origin_copy_unavailable", 409, {"detail": str(exc)}))
+    preview_status = previews[plans[0].name]
+    sibling_previews.update({k: v for k, v in previews.items() if k != plans[0].name})
+    widened = list(dict.fromkeys(column for plan in plans for column in plan.widened))
+    # The export directory is the user's configured destination. Never overwrite an existing project.
+    out = project_export_dir()
+    stem, _ = engine_assetimport.clean_name(Path(pages[0]["id"]).name)
+    if batch:
+        ref = pages[0]["origin_source"]
+        suffix = " - " + ref["page"]
+        if "layer" in ref:
+            suffix += f" - L{ref['layer']}"
+        stem = stem.removesuffix(suffix) or stem
+    try:
+        out.mkdir(parents=True, exist_ok=True)
+        for n in range(1, 10001):
+            name = f"{stem}-edited" + (f" ({n})" if n > 1 else "") + ".opju"
+            try:
+                engine_atomicio.write_bytes_if_absent(out / name, candidate)
+                return jsonify(
+                    {
+                        "file": name,
+                        "export_dir": str(out),
+                        "preview": preview_status,
+                        "sibling_previews": sibling_previews,
+                        "widened_columns": widened,
+                        **({"pages": list(previews)} if batch else {}),
+                    }
+                ), 201
+            except FileExistsError:
+                continue
+        return _import_error("asset_import_name_exhausted", 409)
+    except (OSError, engine_atomicio.AtomicWriteError) as exc:
+        return _import_write_error(exc)
 
 
 @app.post("/api/assets/import")
@@ -5841,24 +7152,40 @@ def _chart_frame_pt(snapshot: _ChartSnapshot) -> tuple[float, float]:
     return snapshot.scene["w_pt"], snapshot.scene["h_pt"]
 
 
-def _chart_canonical(snapshot: _ChartSnapshot, tmp_dir: Path):
-    """预览与导出共用同一冻结场景→RenderCore Canonical配对适配。"""
-    from .rendercore import facade as rc_facade, sources as rc_sources
+def _chart_scene_pdf(svg, frame_pt, pdf_path):
+    from .rendercore import facade as rc_facade
     from .rendercore.pdfwriter import write_pdf
     from .rendercore.svgir import svg_to_ir
 
     provider = rc_facade.provider()
     files = {}
     page, notes = svg_to_ir(
-        snapshot.svg,
-        *_chart_frame_pt(snapshot),
+        svg,
+        *frame_pt,
         provider,
         files=files,
         compact_path_instances=True,
     )
+    write_pdf(page, pdf_path, provider, files=files)
+    return notes
+
+
+def _chart_thumbnail(svg, frame_pt, width):
+    CACHE_DIR.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(prefix="origin-thumbnail-", dir=CACHE_DIR) as temp:
+        pdf, png = Path(temp) / "thumbnail.pdf", Path(temp) / "thumbnail.png"
+        _chart_scene_pdf(svg, frame_pt, pdf)
+        pdfbackend.render_preview_png(pdf, width, png)
+        return png.read_bytes()
+
+
+def _chart_canonical(snapshot: _ChartSnapshot, tmp_dir: Path):
+    """预览与导出共用同一冻结场景→RenderCore Canonical配对适配。"""
+    from .rendercore import sources as rc_sources
+
     stem = "chart-" + snapshot.render_revision
     pdf_path, svg_path = tmp_dir / (stem + ".pdf"), tmp_dir / (stem + ".svg")
-    write_pdf(page, pdf_path, provider, files=files)
+    notes = _chart_scene_pdf(snapshot.svg, _chart_frame_pt(snapshot), pdf_path)
     svg_path.write_bytes(snapshot.svg)
 
     def frozen(path):
@@ -17106,6 +18433,26 @@ def api_change_plans_create():
     plan_intent = None
     add_prev, add_start = None, None
     plan_standard = None
+    preset = None
+    if "from_option" in body:
+        # 点了带缩略图的方案（ADR 0245 方案缩略图）：`{plan_id, index}` 指向已存回答里的那个方案，改动取自后端存档（请求里不带改动）。
+        # 那份回答过期 / 没有这个方案时不报错，照常把这句话交给模型（用户不会卡住）
+        ref = body["from_option"]
+        if (
+            source != "assistant"
+            or script_mode
+            or "add_todo" in body
+            or "intent" in body
+            or not isinstance(ref, dict)
+            or set(ref) != {"plan_id", "index"}
+            or not isinstance(ref["plan_id"], str)
+            or engine_changeplan.PLAN_ID.match(ref["plan_id"]) is None
+        ):
+            return _change_plan_error("invalid_change_plan")
+        ref_plan = engine_changeplan.load(current_ctx().id, ref["plan_id"])
+        # 只认同一张图上的回答：gid 在别的图上可能同名，不能拿去改这张
+        if ref_plan is not None and (ref_plan.get("base") or {}).get("target") == rel_id:
+            preset = engine_changeplan.option_preset(ref_plan, ref["index"])
     if source == "assistant" and not script_mode:
         # 出版规范 + 预检结论（只给助手来源的图内方案；形状不对 / 超限 = 400）
         try:
@@ -17260,6 +18607,7 @@ def api_change_plans_create():
                     accept_drift,
                     # 桌面端要结构块（ADR 0245）：只认布尔 True；插件 / 其它调用方不带，回答永远是 Markdown
                     body.get("answer_blocks") is True,
+                    preset,
                 )
             ),
             name=f"change-plan-{task.id[:8]}",
@@ -17552,6 +18900,7 @@ def _change_plan_thread(
     standard=None,
     accept_drift=None,
     answer_blocks=False,
+    preset=None,
 ) -> None:
     """后台线程：钉在发起请求的项目上；任何结局都落成终态并放掉这张图的互斥。"""
     code, detail, params = "", "", None
@@ -17571,6 +18920,7 @@ def _change_plan_thread(
                 standard,
                 accept_drift,
                 answer_blocks,
+                preset,
             )
             engine_changeplan.publish(task, ctx.id, plan, before_png, after_png)
     except engine_changeplan.PlanFailure as exc:
@@ -18662,6 +20012,7 @@ def _change_plan_compute(
     standard: dict | None = None,
     accept_drift: str | None = None,
     answer_blocks: bool = False,
+    preset: list | None = None,
 ):
     """渲染 B0 → 问模型 → 候选渲染 → 现算有效改动 → 方案。→ `(plan, before_png, after_png)`；失败抛 `PlanFailure`。
 
@@ -18736,26 +20087,36 @@ def _change_plan_compute(
             data_meaning = engine_figcapture.read_data_meaning(
                 getattr(state["worker"], "out_dir", None), state["stem"]
             )
+        # 点了带缩略图的方案（ADR 0245 方案缩略图）：改动在回答时已定好，不再问模型，按此刻的元素表再核一遍
+        if preset is not None and prev is None and source == "assistant":
+            proposal = ec.preset_proposal(
+                preset,
+                start_man,
+                instruction="\n".join(c["text"] for c in comments),
+                column_widths=ec.standard_column_widths(standard),
+                aspect_ratios=ec.standard_aspect_ratios(standard),
+            )
         # 续改用审阅那份提示（它带续改说明）；助手来源的首版用助手提示
-        proposal = ec.ask_model(
-            comments,
-            start_man,
-            source if adding else ("review" if prev is not None else source),
-            previous,
-            selection,
-            previous_turn if prev is None else None,
-            "todos" if adding else intent,
-            add_start if adding else None,
-            standard,
-            data_meaning,
-            # 提问回答用结构块（ADR 0245）：只在首版助手方案上、桌面端请求带了、且开关开着时
-            blocks=answer_blocks
-            and prev is None
-            and source == "assistant"
-            and ec.answer_blocks_enabled()
-            # 每周看护连续两周超线、维护者批准后，内置 AI 网关下发暂停（ADR 0245「看护」）：这次走内置 AI 时退回 Markdown，用户的开关不动
-            and not (engine_hosted_ai.answer_blocks_paused() and ec.uses_hosted(selection)),
-        )
+        else:
+            proposal = ec.ask_model(
+                comments,
+                start_man,
+                source if adding else ("review" if prev is not None else source),
+                previous,
+                selection,
+                previous_turn if prev is None else None,
+                "todos" if adding else intent,
+                add_start if adding else None,
+                standard,
+                data_meaning,
+                # 提问回答用结构块（ADR 0245）：只在首版助手方案上、桌面端请求带了、且开关开着时
+                blocks=answer_blocks
+                and prev is None
+                and source == "assistant"
+                and ec.answer_blocks_enabled()
+                # 每周看护连续两周超线、维护者批准后，内置 AI 网关下发暂停（ADR 0245「看护」）：这次走内置 AI 时退回 Markdown，用户的开关不动
+                and not (engine_hosted_ai.answer_blocks_paused() and ec.uses_hosted(selection)),
+            )
         # 建议待办（ADR 0214）：回答与待办意图不经下面的候选 / 有效改动流水线（它们只重建组与未处理），单独留着给 `build_plan`；
         # 每条建议自己的意见 id（`a2`..）在意见里补一条原文，组标签与存档的意见都靠它
         reply, todos = proposal.get("reply"), proposal.get("todos")
@@ -18763,12 +20124,13 @@ def _change_plan_compute(
             comments = ec.with_todo_comments(comments, todos)
         if revision() != rev0:
             raise ec.PlanFailure("change_plan_figure_changed")
-        # 改成对数轴而下限 ≤ 0：候选里一并把下限改成正数（卡片再问用户要不要），免得出一张坍掉的图
-        proposal = ec.require_log_lower_limits(proposal, start_man)
-        # 改一个系列的颜色 / 标记 / 线型：图例示意、误差线、同名系列作为联动行并进同一组（ADR 0219 §五）
-        proposal = ec.link_changes(proposal, start_man)
-        # 图内覆盖改不全这个系列（点层 / 代理图例没跟着改）：整条意见改走脚本，不交一张半截的方案（ADR 0219 修订 2026-12-14）
-        proposal = ec.route_partial_series(proposal, start_man)
+        # 方案缩略图（ADR 0245，Desk c-9ae105af32）：回答里每个方案都附了能整组做到的改动时，按这张图画缩略图；
+        # 状态中立的快照（不碰热态），总时长有上限，超了或画坏一张就一张都不要（回答照常出）
+        if proposal.get("answer") and prev is None:
+            task.extra_images = _option_thumbnails(
+                proposal["answer"], base, start_man, call, standard
+            )
+        proposal = ec.adjust_proposal(proposal, start_man)
         cand, proposal = ec.candidate_patches(start, proposal, start_man)
         # 上一版没被批注改掉的组带进来，再与批注的组一起相对 B0 现算（`realize` 里合并：批注的改动因 warning 被拿掉时，被它顶掉的上一版那条要回来）
         carry = (lambda p: ec.carried_groups(prev, p)) if prev is not None else None
@@ -18880,6 +20242,82 @@ def _change_plan_compute(
     return plan, before_png, after_png
 
 
+def _option_thumbnails(
+    answer: dict, base: list, manifest: dict, call, standard: dict | None
+) -> dict:
+    """结构块方案的缩略图 → `{option-1: PNG 字节, …}`，并在回答的方案上标 `preview: true`；要么每个方案都有，要么一张都没有。
+    圈选框与宽高比（`box` / `aspect`）跟着缩略图一起给，取自画出那张图的同一次渲染。
+
+    渲染请求自己的超时是分钟级的、超了还会杀掉热 worker，所以总时长上限靠另起一个线程、只等到点来卡：到点没画完就丢掉，
+    线程里已发出的那次渲染自己跑完，之后的不再发。"""
+    ec = engine_changeplan
+    main = answer.get("main")
+    items = main.get("items") if isinstance(main, dict) and main.get("kind") == "options" else None
+    if not items or not all(it.get("changes") for it in items):
+        return {}
+    ctx = current_ctx()
+    deadline = time.monotonic() + ec.OPTION_THUMB_BUDGET_S
+    out: dict = {}
+    marks: dict[int, dict] = {}
+
+    def snapshot(patches: list):
+        if time.monotonic() >= deadline:
+            raise TimeoutError
+        resp = call(lambda w, s: w.preview_png_snapshot(s, patches, ec.OPTION_THUMB_WIDTH))
+        return _change_plan_snapshot(resp)
+
+    def render() -> None:
+        try:
+            with bound_project(ctx):
+                for i, it in enumerate(items):
+                    got = ec.option_render(
+                        base,
+                        it["changes"],
+                        manifest,
+                        snapshot,
+                        # 与点这个方案时一样：用户的话就是它的 `say`
+                        instruction=it.get("say"),
+                        column_widths=ec.standard_column_widths(standard),
+                        aspect_ratios=ec.standard_aspect_ratios(standard),
+                    )
+                    if got is None:
+                        return
+                    out[ec.option_image(i)], marks[i] = got
+        except Exception:  # noqa: BLE001 - 缩略图可有可无：任何失败都退回纯文字
+            LOG.info("方案缩略图没画成", exc_info=True)
+
+    worker_thread = threading.Thread(target=render, name="change-plan-thumbs", daemon=True)
+    worker_thread.start()
+    worker_thread.join(ec.OPTION_THUMB_BUDGET_S)
+    if worker_thread.is_alive() or time.monotonic() > deadline or len(out) != len(items):
+        return {}
+    for i, it in enumerate(items):
+        it["preview"] = True
+        it.update(marks[i])
+    return out
+
+
+def _option_preview_urls(plan: dict, plan_id: str) -> dict:
+    """存档里标了 `preview: true` 的方案 → 换成它那张缩略图的地址（与改前 / 改后两张图同一个路由）；没有就不动 `answer`。"""
+    answer = plan.get("answer")
+    main = answer.get("main") if isinstance(answer, dict) else None
+    items = main.get("items") if isinstance(main, dict) and main.get("kind") == "options" else None
+    if not isinstance(items, list) or not any(
+        isinstance(it, dict) and it.get("preview") is True for it in items
+    ):
+        return {}
+    rows = [
+        {
+            **it,
+            "preview": f"/api/change-plans/{plan_id}/{engine_changeplan.option_image(i)}.png",
+        }
+        if isinstance(it, dict) and it.get("preview") is True
+        else it
+        for i, it in enumerate(items)
+    ]
+    return {"answer": {**answer, "main": {**main, "items": rows}}}
+
+
 def _change_plan_view(ctx, plan_id: str):
     project = ctx.id
     if engine_changeplan.PLAN_ID.match(plan_id) is None:
@@ -18918,6 +20356,7 @@ def _change_plan_view(ctx, plan_id: str):
         "replay_required": plan.get("replay_required") is True,
         "plan": {
             **{k: v for k, v in plan.items() if k != "resume"},
+            **_option_preview_urls(plan, plan_id),
             "preview": {
                 **{
                     name: f"/api/change-plans/{plan_id}/{name}.png"
@@ -22324,24 +23763,6 @@ def api_ai_fix():
     )
 
 
-#: R 修复会话的报告里认的失败码（ADR 0221 修订 §十二-1）→ 允许带的参数：只有 R 环境类的失败（与界面的「让 AI 修复」同一批，
-#: `nativeggplot_setup.R_ENVIRONMENT_FAILURES`）；别的码不透给模型，只留原文
-def _r_fix_codes() -> dict[str, tuple[str, ...]]:
-    from .engine import nativeggplot_setup
-
-    return dict(nativeggplot_setup.R_ENVIRONMENT_FAILURES)
-
-
-def _r_failure_packages(params: dict) -> list[str]:
-    """失败点名的包（`packages` 逗号分隔 / `package`）：进 R 修复会话的自检名单，名字过 CRAN 名正则。"""
-    from .engine import nativeggplot_setup
-
-    raw = ",".join(params[k] for k in ("packages", "package") if isinstance(params.get(k), str))
-    names = [n.strip() for n in raw.split(",")]
-    good = [n for n in names if nativeggplot_setup.PACKAGE_NAME.fullmatch(n)]
-    return list(dict.fromkeys(good))[: nativeggplot_setup.MAX_PACKAGES]
-
-
 @app.post("/api/ai/fix/r")
 def api_ai_fix_r():
     """「用 R 运行」失败后的「让 AI 修复」（ADR 0221 修订 §十二-1）。body：`{script, rscript?, library?, error?, locale?}`——
@@ -22349,8 +23770,6 @@ def api_ai_fix_r():
 
     起一个 **R 修复会话**：工具只有 `R_SESSION_TOOLS`（看 R 环境、R 自检、读文件、问与报），不跑用户脚本、不装、不删。
     只认桌面发起（与 ggplot2 端点同一道门：它会起用户选的 Rscript）。返回形状同 `/api/ai/fix`。"""
-    from .engine import nativeggplot
-
     refused, body = _ggplot_setup_gate({"script", "rscript", "library", "error", "locale"})
     if refused is not None:
         return refused
@@ -22366,43 +23785,12 @@ def api_ai_fix_r():
     raw_rscript = body.get("rscript")
     if raw_rscript is not None and not isinstance(raw_rscript, str):
         return jsonify({"code": "bad_request", "error": "Invalid Rscript path."}), 400
-    try:
-        rscript = nativeggplot.resolve_rscript(raw_rscript or None)
-    except engine_runcodes.RunError:
-        # 找不到 / 不是 Rscript：照样起会话（多半就是要修这个），工具调用时如实报 `interpreter_not_executable`
-        rscript = raw_rscript if raw_rscript and os.path.isabs(raw_rscript) else None
-    library = body.get("library") or None
-    facts: dict = {}
-    try:
-        nativeggplot.check_library(library)
-    except ValueError:
-        # 选的包库没了 / 不是目录：多半正是这次失败的原因；不带进会话（不让工具碰它），只告诉模型
-        library, facts["chosen_library_unusable"] = None, True
-    error = body.get("error") if isinstance(body.get("error"), dict) else {}
-    allowed = _r_fix_codes()
-    code = error.get("code") if error.get("code") in allowed else None
-    params = error.get("params") if isinstance(error.get("params"), dict) else {}
-    message = error.get("message") if isinstance(error.get("message"), str) else ""
-    report_error = {
-        **({"code": code} if code else {}),
-        **({"message": message[:2000]} if message else {}),
-        **(
-            {
-                "params": {
-                    k: params[k][:200] for k in allowed[code] if isinstance(params.get(k), str)
-                }
-            }
-            if code
-            else {}
-        ),
-    }
-    report = {
-        "phase": "failed",
-        "kind": "native_r",
-        **({"outcome": {"code": code}} if code else {}),
-        **({"error": report_error} if report_error else {}),
-        **({"facts": facts} if facts else {}),
-    }
+    from .engine import fixhost as engine_fixhost
+
+    # 与插件里的 R 修复会话同一份拼装
+    r_runtime, report = engine_fixhost.r_session_inputs(
+        raw_rscript, body.get("library") or None, body.get("error")
+    )
     # 与 `_ggplot_project_script` 同一把尺子（解析过的真实路径），符号链接的项目也得到项目相对路径
     script = Path(os.path.relpath(script_abs, os.path.realpath(root))).as_posix()
     if conn is not None:
@@ -22434,11 +23822,7 @@ def api_ai_fix_r():
             script_path=Path(script_abs),
             locale=body.get("locale"),
             ctx_kwargs={
-                "r_runtime": {
-                    "rscript": rscript,
-                    "library": library,
-                    "packages": _r_failure_packages(report_error.get("params") or {}),
-                },
+                "r_runtime": r_runtime,
                 # 同 /api/ai/fix：读取范围不限、只留凭据硬拦（Desk 卡 c-f13704c3c3）
                 "read_unrestricted": True,
             },
