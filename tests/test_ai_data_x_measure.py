@@ -278,7 +278,10 @@ def test_the_front_end_can_hand_back_extra_keys_in_the_old_way(project):
     put(figs, "data/t.csv", MEASURES)
     a = propose(client, render="lazy").get_json()
     b = propose(client, render="lazy", answers={"y": "yield_MPa", "x": "grain_size_um"}).get_json()
-    assert [i["title_code"] for i in a["items"]] == [i["title_code"] for i in b["items"]]
+    # 没点名时会多给一张按另一种理解画的（`reading`），其余逐项相同
+    assert [i["title_code"] for i in a["items"] if "reading" not in i] == [
+        i["title_code"] for i in b["items"]
+    ]
 
 
 def test_end_to_end_through_the_fake_model_the_understanding_carries_the_fact(tmp_path):

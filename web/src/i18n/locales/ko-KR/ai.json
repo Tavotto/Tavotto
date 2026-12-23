@@ -597,7 +597,7 @@
     "reading": {
       "groups": "열마다 하나의 그룹",
       "first_result": "“{{column}}”을(를) 세로축으로",
-      "columns": "기본 열 사용"
+      "columns": "처음 열로 되돌리기"
     },
     "variant": {
       "split": "파일 + “{{column}}” 기준으로 그룹화",

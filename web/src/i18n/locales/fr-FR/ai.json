@@ -623,7 +623,7 @@
     "reading": {
       "groups": "Chaque colonne est un groupe",
       "first_result": "« {{column}} » en ordonnée",
-      "columns": "Colonnes par défaut"
+      "columns": "Colonnes initiales"
     },
     "variant": {
       "split": "Groupé par fichier + « {{column}} »",

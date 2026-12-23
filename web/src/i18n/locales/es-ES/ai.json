@@ -623,7 +623,7 @@
     "reading": {
       "groups": "Cada columna es un grupo",
       "first_result": "“{{column}}” como eje y",
-      "columns": "Columnas predeterminadas"
+      "columns": "Columnas iniciales"
     },
     "variant": {
       "split": "Agrupado por archivo y “{{column}}”",

@@ -1663,7 +1663,10 @@ def _with_other_reading(res, profile, chosen, values, confirmed, hint, picks, ru
     elif first is not None and asked.get("y") == first:
         if not any(k in asked for k in ("x", "group", "wide")):
             found.append(("columns", {}, {}))
-    elif not any(k in asked for k in ("x", "y", "group", "wide")):
+    elif not any(k in asked for k in ("x", "y", "group", "wide", "x_measure")) and not (
+        # 规则其实有把握的两种：两列是同一个量的两次测量（已画 y = x 参照线）、纵轴配着现成的误差列
+        top.err is not None or any(c.code == "scatter_identity" for c in res.items)
+    ):
         if recipe_mod.groups_reading(values):
             found.append(("groups", {"wide": "groups"}, {"wide": "groups"}))
         if first is not None and first not in top.y:

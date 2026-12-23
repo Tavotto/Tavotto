@@ -610,7 +610,7 @@
     "reading": {
       "groups": "Jede Spalte ist eine Gruppe",
       "first_result": "„{{column}}“ als y-Achse",
-      "columns": "Standardspalten"
+      "columns": "Ursprüngliche Spalten"
     },
     "variant": {
       "split": "Nach Datei und „{{column}}“ gruppiert",

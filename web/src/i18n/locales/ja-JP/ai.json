@@ -597,7 +597,7 @@
     "reading": {
       "groups": "各列を 1 グループとする",
       "first_result": "“{{column}}”を縦軸にする",
-      "columns": "既定の列を使う"
+      "columns": "最初の列に戻す"
     },
     "variant": {
       "split": "ファイルと“{{column}}”でグループ分け",

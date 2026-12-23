@@ -625,7 +625,7 @@
     "reading": {
       "groups": "Each column is a group",
       "first_result": "“{{column}}” as the y-axis",
-      "columns": "Default columns"
+      "columns": "Restore initial columns"
     },
     "variant": {
       "split": "Grouped by file + “{{column}}”",

@@ -6,7 +6,7 @@ import { ICON_SIZE } from '@/components/ui/Icon'
 import { Check, ChevronRight, Sparkles } from '@/components/ui/icons'
 import { cn } from '@/lib/utils'
 import { basisOf, groupBasisOf, joinBasisSentences, isTrendCode, xScaleOf, yScaleOf, type BasisSentence } from '@/lib/dataBasis'
-import type { AiDataGroupLevels, AiDataPreparedInfo, AiDataReading, AiDataWide } from '@/lib/api'
+import type { AiDataGroupLevels, AiDataPreparedInfo, AiDataWide } from '@/lib/api'
 import { previewOf, type Candidate, type ThumbState } from '@/lib/dataFigureAdapter'
 import { reducedNumbers } from '@/lib/dataFigure'
 import { OptionGrid } from '@/components/inspector/controls/OptionGrid'
@@ -185,7 +185,12 @@ export function CandidateStage({
   const why = (c: string, error?: string | null, column?: string, multi = false) =>
     known(c) ? t(`dataFigureV2.candidate.${c}.${multi && (c === 'ranking_dots' || c === 'ranking_points') ? 'why_multi' : 'why'}`, { error: t(`dataFigureV2.errorName.${error === 'sem' || error === 'ci95' ? error : 'sd'}`), column: column ?? '' }) : t('dataFigureV2.candidate.other.why')
   const variantText = (v: NonNullable<Candidate['variant']>) => (v.kind === 'split' ? t('dataFigureV2.variant.split', { column: v.column }) : t('dataFigureV2.variant.by_file'))
-  const readingText = (r: AiDataReading) => (r.code === 'first_result' ? t('dataFigureV2.reading.first_result', { column: r.answers.y }) : t(`dataFigureV2.reading.${r.code}`))
+  // 换回去的那一张：纵轴只有一列就写出它（与「第一列是结果」同一种说法），多列才说「恢复初始选列」
+  const readingText = (it: Candidate) => {
+    const ys = it.values?.y
+    const y = it.reading?.code === 'first_result' ? it.reading.answers.y : it.reading?.code === 'columns' && Array.isArray(ys) && ys.length === 1 ? String(ys[0]) : null
+    return y ? t('dataFigureV2.reading.first_result', { column: y }) : t(`dataFigureV2.reading.${it.reading!.code}`)
+  }
   // 大表的候选带 `reduced`（整表行数 / 画出的点数）：安静的一小段灰字 + 悬停说明；没少画（小表 / kept ≥ rows）就没有
   const reducedOf = (it: Candidate) => {
     const n = reducedNumbers(it.reduced, i18n.language)
@@ -406,8 +411,8 @@ export function CandidateStage({
                   <FigureThumb src={it.thumb} alt="" onSettled={(ok) => onThumb(it.id, ok)} className="aspect-16/10" />
                   <span className="truncate">{title(it.title_code)}</span>
                   {it.reading && (
-                    <span data-candidate-reading={it.reading.code} className="truncate text-xs font-normal text-ink-3" title={readingText(it.reading)}>
-                      {readingText(it.reading)}
+                    <span data-candidate-reading={it.reading.code} className="truncate text-xs font-normal text-ink-3" title={readingText(it)}>
+                      {readingText(it)}
                     </span>
                   )}
                   {it.variant && (

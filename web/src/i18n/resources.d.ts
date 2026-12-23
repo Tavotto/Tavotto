@@ -1054,7 +1054,7 @@ export default interface Resources {
         "trend": "看趋势"
       },
       "reading": {
-        "columns": "按默认选列",
+        "columns": "恢复初始选列",
         "first_result": "以「{{column}}」为纵轴",
         "groups": "每列是一组"
       },
