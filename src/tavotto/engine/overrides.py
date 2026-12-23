@@ -4140,9 +4140,12 @@ def _get_line_ls(ln):
     pattern = getattr(ln, "_unscaled_dash_pattern", None)
     if name != "--" or pattern is None or pattern[1] is None:
         return name
-    if pattern == getattr(Line2D([], [], linestyle="--"), "_unscaled_dash_pattern", None):
+    # 脚本给 NumPy 数组时（`ls=(0, np.array([5, 1]))`）序列原样留在线上，直接 `==` 是逐元素比较
+    spec = pattern[0], tuple(pattern[1])
+    default = getattr(Line2D([], [], linestyle="--"), "_unscaled_dash_pattern", None)
+    if default is not None and spec == (default[0], tuple(default[1])):
         return name
-    return pattern[0], tuple(pattern[1])
+    return spec
 
 
 def _get_linecoll_ls(coll):

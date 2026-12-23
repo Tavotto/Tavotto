@@ -15,6 +15,7 @@ pytestmark = pytest.mark.skipif(
 
 SCRIPT = """\
 import matplotlib.pyplot as plt
+import numpy as np
 from matplotlib.lines import Line2D
 
 
@@ -23,7 +24,8 @@ def main():
     ax.plot([0, 1], [0, 1], ls=(0, (5, 1)), label="tuple")
     ax.plot([0, 1], [1, 2], dashes=[8, 2, 1, 2], label="dashes")
     ax.plot([0, 1], [2, 3], ls="--", label="named")
-    ax.grid(True, ls=(0, (1, 6)), color="k")
+    ax.plot([0, 1], [3, 4], ls=(0, np.array([5, 1])), label="array")
+    ax.grid(True, ls=(0, np.array([1, 6])), color="k")
     ax.legend(handles=[*ax.lines, Line2D([], [], ls=(0, (2, 4)), color="r", label="proxy")])
     fig.savefig("F.pdf")
 """
@@ -46,8 +48,10 @@ def worker(tmp_path_factory):
         ("axes_0.lines_0", "linestyle"),
         ("axes_0.lines_1", "linestyle"),
         ("axes_0.lines_2", "linestyle"),
+        ("axes_0.lines_3", "linestyle"),
         ("axes_0", "grid_linestyle"),
         ("axes_0.legend.texts_0", "handle_linestyle"),
+        ("axes_0.legend.texts_4", "handle_linestyle"),
         ("axes_0.legend.texts_3", "handle_linestyle"),
     ],
 )
