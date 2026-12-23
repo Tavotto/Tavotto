@@ -6,8 +6,9 @@ colors:
   canvas: "#f6f5f3"
   surface: "#ffffff"
   surface-2: "#f7f7f8"
-  key: "#ebeae6"
-  key-hover: "#e0ded8"
+  key: "#ffffff"
+  key-hover: "#f8f7f4"
+  key-active: "#edebe6"
   paper: "#ffffff"
   paper-ink: "#1b1b18"
   paper-highlight: "#fff3a3"
@@ -222,8 +223,9 @@ Dialog 页脚三槽——全文在 **宪法第二十六节**。
 | `canvas` | `#1c1b18` |
 | `surface` | `#23221f` |
 | `surface-2` | `#292824` |
-| `key` | `#33312d` |
-| `key-hover` | `#45433e` |
+| `key` | `#35332e` |
+| `key-hover` | `#3e3c36` |
+| `key-active` | `#2c2b27` |
 | `field` | `#2e2c28` |
 | `field-hover` | `#34322d` |
 | `border-control` | `#7d7a72` |

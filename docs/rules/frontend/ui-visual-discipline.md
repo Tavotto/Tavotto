@@ -22,8 +22,9 @@ Consolidation Session 1 定稿），值在 `src/index.css` 的 `@theme`，门禁
 （`data-work-panel`：画布标签 + 画布 + 属性栏）里；画布灰铺到面板边缘。左轨写短名（`rail.short.*`）。带字的按钮与分段控件是胶囊，
 次按钮灰底无边；链接是灰字；品牌蓝 #5A92E5 压深两档当 accent / sel。下面是此前的速记，与第二十五节冲突处以第二十五节为准。
 
-**2026-12-22 按钮拟物材质（宪法第五节「按钮材质」）**：primary / secondary / danger-tinted 是键帽（`.btn-primary` / `.btn-key` / `.btn-danger-key`），ghost / danger 按下出凹槽（`.btn-quiet`），分段是 `.seg-track` / `.seg-thumb`；
-都在 `index.css` 的 components 层（工具类盖得过），投影走 `--tw-shadow` / `--tw-inset-shadow` 槽位、三态层数逐层对应；材质 token `--btn-*` 浅深两套 + `[data-on-paper]` 写回浅色。改材质值跑 `tokenContrast.test`（字对渐变两端 ≥4.5:1）。
+**2026-12-23 按钮材质：哑光纸面（宪法第五节「按钮材质」，取代 12-22 的拟物键帽）**：全产品一副，没有渐变；primary 哑光墨色 / secondary 纸面 + 1px 细边 / danger-tinted 浅红 + 1px 红边
+（`.btn-primary` / `.btn-key` / `.btn-danger-key`），ghost / danger 按下出凹槽（`.btn-quiet`），分段是 `.seg-track` / `.seg-thumb`。都在 `index.css` 的 components 层（工具类盖得过），
+投影走 `--tw-shadow` / `--tw-inset-shadow` 槽位、三态层数逐层对应；材质 token `--btn-*` 浅深两套 + `[data-on-paper]` 写回浅色。改材质值跑 `tokenContrast.test`（三态字对 ≥4.5:1）。
 
 **2026-10-07 token 分层与暗色主题（宪法第二十八节）**——与下文冲突处以它为准：颜色只经语义 token——界面代码（components / canvas /
 playground / mcp / embedded / onboarding、App / main）不写 hex / `rgb()` / `hsl()`、不写 `bg-white` 这类颜色类、`color-mix()` 不调 ink（`foundation.test`
