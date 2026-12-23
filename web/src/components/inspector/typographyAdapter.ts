@@ -86,6 +86,8 @@ export interface TypographyAdapter {
   unsupportedReason: (prop: TypographyProp) => UnsupportedReason | null
   /** 选项当前不可用（装不上的字体）——仍然显示名字 + warning，不悄悄换掉 */
   unavailableOptions: (prop: TypographyProp) => readonly string[]
+  /** 图上真正画这些文字的字体；各元素不一致或引擎没说时缺席 */
+  drawnFace?: string
 }
 
 /** 「没有不可用选项」的稳定空数组——每次新建会让 memo 白白失效 */
@@ -278,6 +280,7 @@ export function useFigureTypography(
       if (m) inner.reset(m)
     },
     resetFonts: () => inner.reset('fontfamily'),
+    drawnFace: elements.every((e) => e.face === elements[0]?.face) ? elements[0]?.face : undefined,
     pathOf: (prop) => propertyPathOf('figureText', prop),
     unsupportedReason: (prop) => {
       const m = mp(prop)
