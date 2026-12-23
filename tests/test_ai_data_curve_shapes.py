@@ -64,7 +64,7 @@ def test_repeats_and_joined_series_are_not_sweeps():
 
 def test_a_named_row_matrix_is_not_a_sweep(tmp_path):
     """「名字 × 数值」的矩阵：某一列的数值碰巧先升后降，也不按行的先后连成闭环；去掉名字列，同样的数就是来回扫描。"""
-    wave = [f"{math.sin(i / 6):.4f},{math.cos(i / 6):.4f}" for i in range(1, 31)]
+    wave = [f"{math.sin(i / 6):.4f},{math.cos(i / 6):.4f}" for i in range(1, 27)]
     named = "\n".join(["Dataset,A,B", *(f"Dataset {i:02d},{w}" for i, w in enumerate(wave))])
     roles = SimpleNamespace(cats=[])
     for name, text, want in (("named", named, False), ("bare", "\n".join(["A,B", *wave]), True)):
