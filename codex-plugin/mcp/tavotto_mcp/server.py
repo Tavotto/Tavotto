@@ -1291,10 +1291,11 @@ def _project_journal_tool() -> dict:
     """项目目标期刊（ADR 0248 第 6 期）：`mode = status | set`，与桌面「选期刊」同一份绑定。"""
     return {
         "name": "tavotto_project_journal",
-        "title": "项目目标期刊（查 / 设）",
+        "title": "项目目标期刊（查 / 设 / 按刊调样式）",
         "description": (
-            "查或设整页排版的目标期刊（同桌面「选期刊」）：status 只读；set 写入并把页宽跟到该刊栏宽，可撤销。"
-            "不改图里的字号线宽字体；改单张图用 tavotto_make_journal_ready 或 tavotto_fix_to_journal。"
+            "整页排版的目标期刊（同桌面「选择期刊」）：status 只读；set 写入、页宽跟该刊栏宽；"
+            "adjust_plan 预览按刊调整字号/线宽/字体，用户同意后 adjust_apply 新建样式写入。可撤销。"
+            "改单张图用 tavotto_fix_to_journal。"
         ),
         "inputSchema": {
             "type": "object",
@@ -1303,8 +1304,8 @@ def _project_journal_tool() -> dict:
                     "mode",
                     {
                         "type": "string",
-                        "enum": ["status", "set"],
-                        "description": "status 看现在按哪本刊；set 设目标期刊。",
+                        "enum": ["status", "set", "adjust_plan", "adjust_apply"],
+                        "description": "status 查；set 设期刊；adjust_plan / adjust_apply 按刊调样式。",
                     },
                 ),
                 ("journal_id", _journal_id_prop()),
@@ -1312,8 +1313,12 @@ def _project_journal_tool() -> dict:
                     "base_revision",
                     {
                         "type": "string",
-                        "description": "set 用（可选）：status 回的值；排版变了就不写。",
+                        "description": "status / adjust_plan 回的值；排版变了就不写。adjust_apply 必填。",
                     },
+                ),
+                (
+                    "echo_digest",
+                    {"type": "string", "description": "adjust_apply 必填：adjust_plan 回的值。"},
                 ),
             ),
             "required": ["mode", "project_path", "layout"],
@@ -3914,7 +3919,13 @@ def _call_layout_undo(args: dict) -> dict:
             "要么给 undo_token，要么 session=true。", code="undo_token_required"
         )
     out = bridge.layout_undo(project, layout, str(args.get("undo_token") or ""))
-    return {"content": _text(f"已撤销：「{layout}」恢复到那次写入之前。"), "structuredContent": out}
+    lines = [f"已撤销：「{layout}」恢复到那次写入之前。"]
+    style = out.get("style")
+    if style and style["removed"]:
+        lines.append(f"那次新建的样式「{style['name']}」也已删除。")
+    elif style and style.get("kept_because") in _ADJUST_KEPT:
+        lines = [f"排版已还原，样式「{style['name']}」{_ADJUST_KEPT[style['kept_because']]}。"]
+    return {"content": _text(*lines), "structuredContent": out}
 
 
 def _fmt_run_value(v) -> str:
@@ -4234,6 +4245,69 @@ def _call_fix(args: dict) -> dict:
     return result
 
 
+#: 按期刊调整里「改不了」的原因码 → 一句话
+_ADJUST_REASONS = {
+    "no_script": "没有关联脚本",
+    "composed_from_snapshot": "是固定的历史版本",
+    "runtime_panel": "需要在 Tavotto 里运行",
+    "open_failed": "脚本打不开",
+    "render_failed": "渲染失败",
+    "no_such_property": "这个元素没有这项属性",
+    "value_not_supported": "这个元素不支持这个值",
+    "legend_title_font": "图例标题的字体改不了",
+    "hand_edited": "手动改过，保留原值",
+}
+#: 撤销后没删掉的新样式。`in_use` 是维护者定稿全句（Desk 卡 c-279b030f28，kept=b）；另两种并没有「在使用中」，
+#: 只用定稿句里属实的那半句，具体原因在 structuredContent 的 `kept_because`。
+_ADJUST_KEPT = {
+    "modified": "未删除",
+    "in_use": "仍在使用中，未删除",
+    "delete_failed": "未删除",
+}
+
+
+def _journal_adjust_lines(out: dict, layout) -> list[str]:
+    if out.get("nothing_to_change"):
+        why = (
+            "这本期刊没有写字号、线宽或字体要求"
+            if out.get("reason") == "journal_has_no_requirements"
+            else "画布上的字号、线宽和字体都符合要求"
+        )
+        lines = [f"「{layout}」：{why}，没有改动。"]
+    else:
+        figures = out["figures"]
+        count = sum(len(f["changes"]) for f in figures)
+        head = (
+            f"「{layout}」已按「{out['journal']}」调整，新建样式「{out['style']['name']}」。"
+            if out.get("written")
+            else f"「{layout}」按「{out['journal']}」调整的预览（还没有写入），将新建样式「{out['style_name']}」。"
+        )
+        lines = [
+            head,
+            f"{len(figures)} 张图共 {count} 处，画布标注 {len(out['canvas_texts'])} 处。",
+        ]
+        for fig in figures:
+            name = fig["ref"] or fig["file"]
+            for c in fig["changes"][:12]:
+                lines.append(f"  {name} {c['element']} {c['prop']}：{c['from']} → {c['to']}")
+            if len(fig["changes"]) > 12:
+                lines.append(f"  {name} 另有 {len(fig['changes']) - 12} 处（见 structuredContent）")
+    for item in (out.get("cannot_change") or [])[:8]:
+        what = f"{item['element']} {item['prop']}" if item.get("element") else "整张图"
+        reason = _ADJUST_REASONS.get(item["reason"], item["reason"])
+        lines.append(f"改不了：{item['ref'] or item['file']} {what}（{reason}）")
+    if out.get("written"):
+        lines.append(
+            "（给助手：要退回就照 structuredContent.undo 调一次，排版和这套新样式一起撤销；"
+            "检查用 tavotto_layout_preflight。）"
+        )
+    elif out.get("status") == "needs_confirmation":
+        lines.append(
+            "（给助手：把预览和 structuredContent.next 的问题给用户；用户同意后才照 confirm_with 调用。）"
+        )
+    return lines
+
+
 def _call_project_journal(args: dict) -> dict:
     out = bridge.project_journal(
         mode=args.get("mode"),
@@ -4242,8 +4316,11 @@ def _call_project_journal(args: dict) -> dict:
         journal_id=args.get("journal_id"),
         canvas_id=args.get("canvas_id"),
         base_revision=args.get("base_revision"),
+        echo_digest=args.get("echo_digest"),
     )
     layout = args.get("layout")
+    if str(args.get("mode")).startswith("adjust_"):
+        return {"content": _text(*_journal_adjust_lines(out, layout)), "structuredContent": out}
     if args.get("mode") == "status":
         canvas = out["canvas"]
         journal = canvas["journal"]

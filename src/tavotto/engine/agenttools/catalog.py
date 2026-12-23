@@ -330,14 +330,14 @@ _HOST: tuple[ToolSpec, ...] = (
         "versions",
         note="与桌面 ⌘S 命名版本、版本时间线同一份存储（engine/versiontimeline）；restore 两步确认，先存「恢复前」",
     ),
-    # 项目目标期刊（第 6 期）：mode = status | set；set 与桌面「选期刊」写同一份画布绑定，回撤销副本
+    # 项目目标期刊（第 6 期）：mode = status | set | adjust_plan | adjust_apply；set 与桌面「选期刊」写同一份画布绑定，写入回撤销副本
     _h(
         "project_journal",
         "journal",
         "tavotto",
         "_project_journal_tool",
         "project_journal",
-        note="绑定组装与页宽联动在 engine/projectjournal（与 journalPick 同源）；「按期刊调整样式」尚未开放",
+        note="绑定组装与页宽联动在 engine/projectjournal（与 journalPick 同源）；按期刊调样式在 engine/journaladjust（与 journalStyle 同源，总是新建样式）",
     ),
     # 项目概览（第 9 期，只读）：mode = overview；第 10 期项目包加在同一个工具上
     _h(
