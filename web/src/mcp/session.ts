@@ -3,6 +3,9 @@ import { setEngineTransport, type EngineTransport } from '@/lib/engineTransport'
 import type { PreviewMetadata } from '@/lib/previewBudget'
 import { EngineError } from '@/lib/api'
 import { msg } from '@/i18n'
+import { useDocumentStore } from '@/store/documentStore'
+import { requestRender } from '@/store/renderScheduler'
+import { matchesRequestIdentity, renderKeyOf, useRenderStore } from '@/store/renderStore'
 import { embeddedFileIdFor, seedEmbeddedSession } from '@/embedded/session'
 import type { PanelOverride } from '@/types/document'
 import type { AppsBridge, ToolCallResult } from './appsBridge'
@@ -164,6 +167,37 @@ const sessionOf = new Map<string, string>()
  */
 const rasterPngOf = new Map<string, { variant: string; url: string; manifest: Manifest | null }>()
 
+/**
+ * 这块画布账本上一次交给服务端（或被种下）的那份全量列表。随 apply 一起发回去（`base_patches`）：
+ * 会话在那之后被别处改过（模型换配色等）时，服务端只叠画布自己改的那几条，不整份盖掉。
+ */
+const ledgerOf = new Map<string, unknown[]>()
+
+/**
+ * 已经为哪一版列表补发过。成功的 apply 或面板列表变了才清：被拒（账本退回）时留着，同一版不会被 store 通知一遍遍补发
+ */
+const resentOf = new Map<string, string>()
+
+/**
+ * 撤销回到画过的版本时，同步器认缓存、不发请求——会话（以及从它导出的文件）就停在撤销之前。画布的服务端是有状态的，
+ * 所以这里补发一次：面板此刻的列表与账本不同、而这一版又是缓存里现成的，才补。
+ */
+function resyncLedger(): void {
+  for (const o of useDocumentStore.getState().doc.objects) {
+    if (o.type !== 'panel') continue
+    const sid = sessionOf.get(o.fileId)
+    const sent = sid ? ledgerOf.get(sid) : undefined
+    if (!sid || !sent) continue
+    const want = JSON.stringify(o.overrides)
+    if (resentOf.get(sid) !== want) resentOf.delete(sid)
+    if (want === JSON.stringify(sent) || resentOf.has(sid)) continue
+    const entry = useRenderStore.getState().byKey[renderKeyOf(o)]
+    if (entry?.status !== 'ready' || !matchesRequestIdentity(o, entry.lastPatches)) continue
+    resentOf.set(sid, want)
+    requestRender(o, true)
+  }
+}
+
 /** 拿到的是不是这一组 patches 自己的位图；不是就宁可没有。 */
 function rasterPngFor(sessionId: string, patches: unknown[]): string | null {
   const hit = rasterPngOf.get(sessionId)
@@ -242,17 +276,31 @@ export function installMcpTransport(bridge: AppsBridge): () => void {
       if (!sid) throw new EngineError(`没有这个面板的 MCP 会话: ${id}`, '', 'no_session', '')
       // signal 必须转下去：renderStore 的看门狗（按脚本 cost 分 2/5/15 分钟）
       // 就靠它取消，丢掉的话内嵌画布里一次卡死的渲染永远转下去
-      const res = await bridge.callTool(
-        'tavotto_apply_overrides',
-        {
-          session_id: sid,
-          patches,
-          ...(opts?.previewDpi ? { preview_dpi: opts.previewDpi } : {}),
-        },
-        undefined,
-        opts?.signal,
-      )
-      const body = unwrap(res)
+      const base = ledgerOf.get(sid)
+      // 发出去就记：下一次（含紧接着的撤销）相对这一份算改动；服务端拒绝时退回
+      ledgerOf.set(sid, patches)
+      let body: Record<string, unknown>
+      try {
+        const res = await bridge.callTool(
+          'tavotto_apply_overrides',
+          {
+            session_id: sid,
+            patches,
+            ...(base ? { base_patches: base } : {}),
+            ...(opts?.previewDpi ? { preview_dpi: opts.previewDpi } : {}),
+          },
+          undefined,
+          opts?.signal,
+        )
+        body = unwrap(res)
+        resentOf.delete(sid)
+      } catch (err) {
+        if (!opts?.signal?.aborted && ledgerOf.get(sid) === patches) {
+          if (base) ledgerOf.set(sid, base)
+          else ledgerOf.delete(sid)
+        }
+        throw err
+      }
       // raster 档的位图与 manifest 在**同一次响应**里（bridge `_render`）：
       // 另开一跳去取，取回来的可能已经是另一组 patches 的像素。
       rememberRasterPng(sid, patches, body.preview_png_base64, (body.preview_png_manifest as Manifest) ?? null)
@@ -285,7 +333,16 @@ export function installMcpTransport(bridge: AppsBridge): () => void {
     // iframe 里没有可寻址的 HTTP 资源：回 null，PanelView 退回 SVG 显示。
     panelSrc: () => null,
   }
-  return setEngineTransport(transport)
+  const restore = setEngineTransport(transport)
+  // 微任务里做：不在 store 通知的调用栈里再写 store
+  const kick = () => queueMicrotask(resyncLedger)
+  const offDoc = useDocumentStore.subscribe(kick)
+  const offRender = useRenderStore.subscribe(kick)
+  return () => {
+    offDoc()
+    offRender()
+    restore()
+  }
 }
 
 /**
@@ -297,6 +354,7 @@ export function installMcpTransport(bridge: AppsBridge): () => void {
 export function seedSession(open: OpenFigureResult): { panelId: string; fileId: string } {
   sessionOf.set(fileIdFor(open.stem), open.session_id)
   const overrides = open.patches ?? []
+  ledgerOf.set(open.session_id, overrides)
   // 打开就是 raster 的图（#181 那一类）：第一帧的位图也在这次响应里。
   // 不记下来的话画布要等到用户改第一个值才有东西可显示。
   rememberRasterPng(open.session_id, overrides, open.preview_png_base64, open.preview_png_manifest ?? null)

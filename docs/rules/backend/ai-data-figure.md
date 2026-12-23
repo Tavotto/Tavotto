@@ -65,7 +65,7 @@ order: 249
 
 ## 改图助手的附件（ADR 0175，`engine/ai_attachments.py`）
 
-用户附的文件（图片或任意数据文件）经 `POST /api/ai/attachments?name=`（请求体 = 文件字节）暂存到 `data_dir()/cache/ai_attachments_staged/<id>__<安全文件名>`（1 h 过期、× 即删）。图片按魔数认 PNG / JPEG / GIF / WebP（≤ 4 MiB、≤ 4000 万像素），其余单个 ≤ 25 MiB、一次合计 ≤ 50 MiB、≤ 6 个。`/api/ai/run` 只带 `attachments` id（`valid_ids`）。`ai_bridge.run(attachments=)` 经 `_attach_attachments` 把文件**移**进工作目录（`materialize`，重名加序号，合计超限之后的静默跳过）：
+用户附的文件（图片或任意数据文件）经 `POST /api/ai/attachments?name=`（请求体 = 文件字节）暂存到 `data_dir()/cache/ai_attachments_staged/<id>__<安全文件名>`（1 h 过期、× 即删）。图片按魔数认 PNG / JPEG / GIF / WebP（≤ 4 MiB）；**图太大不拒绝，在本机缩小再暂存**（2026-12-21，`_shrink`：像素 > 1600 万、单边 > 4096 或字节超 4 MiB 就缩到最长边 2048、字节 ≤ 3.5 MiB，规则与前端 `aiAttachments.ts` 同源，四个数是严格同源对；解码前按头里的像素数过 `raster.SOURCE_MAX_PIXELS`，缩不了：只是像素多 → 当普通文件附上，字节也超 → `attachment_too_large`），其余单个 ≤ 25 MiB、一次合计 ≤ 50 MiB、≤ 6 个。`/api/ai/run` 只带 `attachments` id（`valid_ids`）。`ai_bridge.run(attachments=)` 经 `_attach_attachments` 把文件**移**进工作目录（`materialize`，重名加序号，合计超限之后的静默跳过）：
 
 - 有候选（TAF / 内置执行器）：`<候选>/_attachments/<名>`，提示词给相对路径；`ai_figure_edit._tree` 排除候选根下的这个目录（`ATTACHMENTS_DIRNAME` 唯一出处在 `ai_attachments`），所以不算「改了别的文件」，也不会被写回；随候选一起清。
 - 无候选（外部 CLI 原地改）：`data_dir()/cache/ai_attachments/<sid>/`，提示词给绝对路径，Claude 经 `RunContext.read_dirs` 多一个 `--add-dir`（只在附文件时出现）；`_finish_session` / `_drop_attempt_files` 删，24 h 兜底。**绝不写用户项目目录。**

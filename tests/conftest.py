@@ -434,6 +434,21 @@ def _render_shared_host_reaped_per_module():
 
 
 @pytest.fixture(autouse=True)
+def _ai_task_adapters_restored():
+    """AI 任务适配器登记在进程级的 `ai_tasks.ADAPTERS` 里：用例跑完还原成开跑前的样子。
+
+    漏了的话，同一分片里排在后面的 `test_production_adapter_registry_is_empty_in_phase_1` 会红，
+    红不红取决于分片怎么凑（`test_ai_data_prepare_reading.py` 那次）。没加载过这个模块的用例不为它 import。"""
+    name = "tavotto.engine.ai_tasks"
+    before = dict(sys.modules[name].ADAPTERS) if name in sys.modules else {}
+    yield
+    mod = sys.modules.get(name)
+    if mod is not None and mod.ADAPTERS != before:
+        mod.ADAPTERS.clear()
+        mod.ADAPTERS.update(before)
+
+
+@pytest.fixture(autouse=True)
 def _native_registry_reopened():
     """`REGISTRY.shutdown_all()` 会把进程单例置为 closing（sidecar 退出语义）；用例之间必须重新打开，
     否则一条关停用例之后，同进程里所有桌面拥有的启动都被拒。"""

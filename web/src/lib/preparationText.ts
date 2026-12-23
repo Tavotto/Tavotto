@@ -34,6 +34,7 @@ import {
 import { listJoin } from '@/i18n/format'
 import { isRemedy, type Remedy, type RemedyEnv } from '@/lib/fixRemedy'
 import { originFactsOf } from '@/lib/importOrigin'
+import { ellipsizeName } from '@/lib/middleEllipsis'
 import { scriptErrorLine, scriptErrorReason } from '@/lib/scriptErrorText'
 import type { PrepEntry } from '@/store/projectPreparationStore'
 
@@ -946,7 +947,16 @@ function needsSomething(report: PreparationReport, script: string, ctx: PrepCont
     // 浏览器模式（ADR 0127 修订 2026-10-30）：后端没静默回退，但给了一张「用户点一次才换」的确认——一句话 + 一个主按钮，
     // 不进 AI 修复（`withRemedy` 看到 remedy 是 `switch_native` 就不摆 AI 次按钮）。按钮来自报告里的动作，前端不判
     if (has(report, 'confirm_native_run')) {
-      return view('file_ops_confirm', 'fileOpsConfirm', v, act('confirm_native_run', 'allowRun'), { tone: 'bad', step: 1 })
+      // 主句点名这张图（长名字中间省略）；拿不到名字（目标不是脚本）才退回不点名的那句
+      const shown = report.target.stem || scriptStem(script)
+      const name = shown ? ellipsizeName(shown, (t) => [...t].length, 24, 6) : ''
+      return view(
+        'file_ops_confirm',
+        name ? 'fileOpsConfirmNamed' : 'fileOpsConfirm',
+        name ? { ...v, name } : v,
+        act('confirm_native_run', 'allowRun'),
+        { tone: 'bad', step: 1 },
+      )
     }
     const declined = currentAttempt(report)?.declined
     const key =

@@ -30,6 +30,7 @@ import { Dialog } from '../ui/Dialog'
 import { FieldGroup } from '../ui/FormSection'
 import { TextArea } from '../ui/Input'
 import { Select } from '../ui/Select'
+import { IconSlot } from '../ui/Icon'
 import { CopyButton } from './CopyButton'
 import { saveDiagnosticsZip } from './diagnosticsSave'
 import { WeComDirectLine } from './WeComContact'
@@ -603,13 +604,14 @@ export function DiagnosticsSendDialog({
                   // 两个附件项不归「全选」管：第一项上方一条细线与前三项隔开
                   className={`flex items-start gap-2 text-sm text-ink ${key === firstAttach ? 'mt-0.5 border-t border-border pt-2' : ''}`}
                 >
-                  <Checkbox
-                    checked={options[key]}
-                    disabled={!editable || tooLarge}
-                    onChange={() => toggleOption(key)}
-                    data-diag-send-extra={key}
-                    className="mt-0.5"
-                  />
+                  <IconSlot>
+                    <Checkbox
+                      checked={options[key]}
+                      disabled={!editable || tooLarge}
+                      onChange={() => toggleOption(key)}
+                      data-diag-send-extra={key}
+                    />
+                  </IconSlot>
                   <span className="flex min-w-0 flex-col">
                     <span className={tooLarge ? 'text-ink-3' : undefined}>{ds(`extra.${key}`)}</span>
                     {tooLarge && (

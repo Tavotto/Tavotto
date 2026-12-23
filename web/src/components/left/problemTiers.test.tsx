@@ -16,6 +16,7 @@ import { useDocumentStore } from '@/store/documentStore'
 import { useInspectorPrefs } from '@/store/inspectorPrefs'
 import { useJournalCatalogStore } from '@/store/journalCatalogStore'
 import { useUiStore } from '@/store/uiStore'
+import { useSelectionStore } from '@/store/selectionStore'
 import { runValidation, useValidationStore } from '@/store/validationStore'
 import { seedExactRender } from '@/test/renderFixtures'
 import { emptyProject, type PanelObject } from '@/types/document'
@@ -68,9 +69,11 @@ const suggestRow = () => q('li[data-problem-tier="suggest"]')!
 
 beforeEach(async () => {
   localStorage.clear()
+  // 点一行会定位选中画布上的对象（TechPopover 的 trigger 就是行主按钮）：选区不许漏进下一条用例
+  useSelectionStore.getState().set([])
   useInspectorPrefs.setState({ foldOpen: {} })
   useJournalCatalogStore.setState({ catalog: loadCatalog(vectors.catalog) })
-  useUiStore.setState({ problemFilter: null, problemScope: null, problemView: 'figure', problemDrill: null, problemCursor: null, problemContext: null, leftTab: 'problems', leftOpen: true, layout: 'wide' })
+  useUiStore.setState({ problemFilter: null, problemScope: null, problemView: 'figure', problemDrill: null, problemCursor: null, problemContext: null, elementPanelId: null, leftTab: 'problems', leftOpen: true, layout: 'wide' })
   await doc().switchDocument(strictProject(), 'd_tiers')
   doc().commit(literal('准备'), (d) => {
     d.page = { w: 80, h: 60 }
@@ -90,16 +93,17 @@ afterEach(async () => {
 const issueTiers = () => useValidationStore.getState().issues.map((i) => i.severity)
 
 describe('单条问题的条目行与导出对话框的芯片入口', () => {
-  it('单条问题的「技术详情」点得开：点 ⓘ 后弹层出现，行尾操作在开着期间保持可见', async () => {
+  it('单条问题的「技术详情」点得开：点这一行弹层出现，行尾操作在开着期间保持可见；行尾没有 ⓘ', async () => {
     await mount(<ProblemPanel />)
     const item = q('li[data-problem-card="item"][data-problem-card-count="1"]')!
     expect(item).not.toBeNull()
     expect(document.querySelector('[data-issue-tech]')).toBeNull()
-    const toggle = item.querySelector<HTMLElement>('[data-issue-tech-toggle]')!
-    expect(toggle.getAttribute('aria-expanded')).toBe('false')
-    await click(toggle)
+    expect(item.querySelector('[data-issue-tech-toggle]')).toBeNull()
+    const row = item.querySelector<HTMLElement>('[data-issue-row]')!
+    expect(row.getAttribute('aria-expanded')).toBe('false')
+    await click(row)
     expect(document.querySelector('[data-issue-tech]')).not.toBeNull()
-    expect(toggle.getAttribute('aria-expanded')).toBe('true')
+    expect(row.getAttribute('aria-expanded')).toBe('true')
     expect(item.querySelector('[data-problem-trail]')!.className).toContain('opacity-100')
   })
 

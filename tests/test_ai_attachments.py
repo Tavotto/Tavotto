@@ -168,6 +168,143 @@ def test_stage_refuses_empty_and_oversized(env, raw, code):
     assert exc.value.code == code
 
 
+# ------------------------------------------------------------------ 太大的图：本机缩小，不拒绝
+def _image_bytes(size, fmt="PNG", mode="RGB", **save):
+    from PIL import Image
+
+    im = Image.new(mode, size, (30, 120, 200, 255) if mode == "RGBA" else (30, 120, 200))
+    buf = BytesIO()
+    im.save(buf, fmt, **save)
+    return buf.getvalue()
+
+
+def _staged_image(info):
+    from PIL import Image
+
+    path = next(ai_attachments.staged_dir().glob(f"{info['id']}__*"))
+    return Image.open(path), path
+
+
+@pytest.mark.parametrize(
+    ("size", "fmt"),
+    [
+        ((5000, 4000), "PNG"),  # 2000 万像素：旧上限（4000 万）放行、前端早已缩小
+        ((9000, 8000), "PNG"),  # 7200 万像素：旧上限拒绝
+        ((20000, 1000), "PNG"),  # 2000 万像素也不到 4000 万，但单边 2 万——旧上限拦不住
+        ((6000, 5000), "JPEG"),
+    ],
+    ids=["20M", "72M-was-refused", "long-strip", "jpeg"],
+)
+def test_a_huge_picture_is_shrunk_locally_not_refused(env, size, fmt):
+    raw = _image_bytes(size, fmt)
+    assert len(raw) <= ai_attachments.MAX_IMAGE_BYTES  # 纯色图压得很小：只有像素是「大」
+    info = ai_attachments.stage(raw, "photo.png" if fmt == "PNG" else "photo.jpg")
+    assert info["kind"] == "image" and info["mime"] in ("image/png", "image/jpeg")
+    assert max(info["width"], info["height"]) <= ai_attachments.SHRINK_TO_SIDE
+    assert info["bytes"] <= ai_attachments.SHRINK_TARGET_BYTES
+    im, _ = _staged_image(info)
+    assert im.size == (info["width"], info["height"])
+    # 比例保持（取整误差内）
+    assert abs(im.width / im.height - size[0] / size[1]) < 0.01 * size[0] / size[1] + 0.01
+
+
+def test_shrinking_keeps_transparency_and_upright_orientation(env):
+    from PIL import Image
+
+    png = _image_bytes((5000, 3000), "PNG", "RGBA")
+    info = ai_attachments.stage(png, "cut.png")
+    im, _ = _staged_image(info)
+    assert info["mime"] == "image/png" and im.mode == "RGBA"
+    # EXIF 方向 6（顺时针转 90°）：存储 6000×2500 的宽图，摆正后是竖图——缩小之后宽 < 高，方向标记不再留着
+    src = Image.new("RGB", (6000, 2500), (200, 30, 30))
+    exif = Image.Exif()
+    exif[0x0112] = 6
+    buf = BytesIO()
+    src.save(buf, "JPEG", exif=exif)
+    info = ai_attachments.stage(buf.getvalue(), "rot.jpg")
+    im, _ = _staged_image(info)
+    assert info["width"] < info["height"] and im.size == (info["width"], info["height"])
+    assert not im.getexif().get(0x0112)
+
+
+def test_the_extension_follows_the_format_the_shrinking_ended_up_with(env):
+    from PIL import Image
+
+    # 噪声图：PNG 压不到目标字节，落到 JPEG；名字里的 .png 要跟着改
+    noise = Image.frombytes("RGB", (2600, 2600), os.urandom(2600 * 2600 * 3))
+    buf = BytesIO()
+    noise.save(buf, "PNG", compress_level=1)
+    raw = buf.getvalue()
+    assert ai_attachments.MAX_IMAGE_BYTES < len(raw) <= ai_attachments.MAX_FILE_BYTES
+    info = ai_attachments.stage(raw, "shot.png")
+    assert info["kind"] == "image" and info["mime"] == "image/jpeg" and info["name"] == "shot.jpg"
+
+
+def test_a_picture_too_big_to_decode_is_attached_as_a_plain_file_not_refused(
+    env, monkeypatch, tmp_path
+):
+    from tavotto.rendercore import raster
+
+    raw = _image_bytes((5000, 4000), "PNG")
+    monkeypatch.setattr(raster, "SOURCE_MAX_PIXELS", 1_000_000)  # 这台电脑「解不起」这张图
+    info = ai_attachments.stage(raw, "big.png")
+    assert info["kind"] == "file" and info["mime"] is None and info["bytes"] == len(raw)
+    assert info["width"] is None and info["height"] is None
+    # 提交时也仍是普通文件，不被魔数改回图片（M-02）
+    out = ai_attachments.materialize([info["id"]], tmp_path / "dest")
+    assert out and out[0]["kind"] == "file"
+    # 修改方案每一轮从私有目录再复制一份：判定同样跟着走
+    again = ai_attachments.place([tmp_path / "dest" / out[0]["name"]], tmp_path / "round2")
+    assert again and again[0]["kind"] == "file"
+    # 字节也超图片上限、又缩不了：仍按从前拒绝（不把一张解不开的大图当文件塞给模型）
+    junk = b"\x89PNG\r\n\x1a\n" + b"0" * (ai_attachments.MAX_IMAGE_BYTES + 1)
+    with pytest.raises(ai_attachments.AttachmentError) as exc:
+        ai_attachments.stage(junk, "junk.png")
+    assert exc.value.code == "attachment_too_large"
+
+
+def test_a_big_image_by_bytes_is_shrunk_when_it_can_be(env):
+    from PIL import Image
+
+    # 3000×3000 的噪声 JPEG：像素不多（900 万）但字节 > 4 MiB——从前一律拒绝，现在缩到目标字节以内
+    noise = Image.frombytes("RGB", (3000, 3000), os.urandom(3000 * 3000 * 3))
+    buf = BytesIO()
+    noise.save(buf, "JPEG", quality=95)
+    raw = buf.getvalue()
+    assert ai_attachments.MAX_IMAGE_BYTES < len(raw) <= ai_attachments.MAX_FILE_BYTES
+    info = ai_attachments.stage(raw, "noise.jpg")
+    assert info["kind"] == "image" and info["bytes"] <= ai_attachments.SHRINK_TARGET_BYTES
+
+
+def test_small_pictures_are_stored_byte_for_byte(env):
+    raw = _image_bytes((1600, 1200), "PNG")
+    info = ai_attachments.stage(raw, "ok.png")
+    _im, path = _staged_image(info)
+    assert path.read_bytes() == raw and info["bytes"] == len(raw)
+    assert (info["width"], info["height"]) == (1600, 1200)
+
+
+def test_the_shrink_numbers_mirror_the_frontend_ones():
+    """同源对：`web/src/lib/aiAttachments.ts` 的四个数与这里的 `SHRINK_*`。改一侧不改另一侧，前端放行的图后端又缩一遍，
+    或后端放行的图前端会缩——两边的口径对不上。"""
+    import re
+
+    ts = (Path(__file__).resolve().parent.parent / "web/src/lib/aiAttachments.ts").read_text(
+        encoding="utf-8"
+    )
+
+    def const(name):
+        m = re.search(rf"export const {name} = ([^\n]+)", ts)
+        assert m, name
+        expr = m.group(1).strip()
+        return int(eval(expr.replace("_", "").replace("Math.floor", "int")))  # noqa: S307 — 仓库自己的常量表达式
+
+    assert const("ATTACH_MAX_PIXELS") == ai_attachments.SHRINK_ABOVE_PIXELS
+    assert const("ATTACH_MAX_PASS_SIDE") == ai_attachments.SHRINK_ABOVE_SIDE
+    assert const("ATTACH_MAX_SIDE") == ai_attachments.SHRINK_TO_SIDE
+    assert const("ATTACH_TARGET_BYTES") == ai_attachments.SHRINK_TARGET_BYTES
+
+
 @pytest.mark.parametrize(
     ("given", "expected"),
     [
@@ -494,3 +631,21 @@ def test_contained_rejects_names_escaping_the_base(tmp_path):
     assert a._contained(tmp_path, "ok.csv") == Path(os.path.realpath(tmp_path)) / "ok.csv"
     for bad in ("../x.csv", "/etc/passwd", "sub/x.csv", "..", ""):
         assert a._contained(tmp_path, bad) is None, bad
+
+
+def test_16bit_grayscale_png_is_normalized_not_clipped_to_white(env):
+    import struct
+
+    from PIL import Image
+
+    row = struct.pack("<2500H", *([1000] * 2500)) + struct.pack("<2500H", *([32000] * 2500))
+    im = Image.frombytes("I;16", (5000, 20), row * 20)
+    buf = BytesIO()
+    im.save(buf, "PNG")
+    info = ai_attachments.stage(buf.getvalue(), "g16.png")
+    shrunk, _ = _staged_image(info)
+    left, right = (
+        shrunk.convert("L").getpixel((10, 5)),
+        shrunk.convert("L").getpixel((shrunk.width - 10, 5)),
+    )
+    assert left < 20 and 110 < right < 140

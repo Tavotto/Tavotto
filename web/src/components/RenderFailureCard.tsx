@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { Check, CircleAlert, Copy, X } from '@/components/ui/icons'
+import { Check, CircleAlert, Copy } from '@/components/ui/icons'
 import { Button } from '@/components/ui/Button'
+import { CardClose } from '@/components/ui/CardClose'
 import { ICON_SIZE, IconSlot } from '@/components/ui/Icon'
 import { MiddleEllipsis } from '@/components/ui/MiddleEllipsis'
 import { t as translate } from '@/i18n'
@@ -200,7 +201,7 @@ export function RenderFailureCard() {
           data-failure-count={shown.count}
           data-state={presence.state}
           inert={presence.state === 'closed'}
-          className="pointer-events-auto relative flex w-full gap-3 rounded-lg bg-surface p-3.5 pr-10 shadow-pop data-[state=open]:animate-rise-in data-[state=closed]:animate-rise-out"
+          className="pointer-events-auto flex w-full gap-3 rounded-lg bg-surface p-3.5 shadow-pop data-[state=open]:animate-rise-in data-[state=closed]:animate-rise-out"
         >
           {/* 不画彩盘：语义色只留在图形上（与反馈卡同） */}
           <IconSlot aria-hidden className="text-sm text-danger">
@@ -262,15 +263,7 @@ export function RenderFailureCard() {
               )}
             </div>
           </div>
-          <Button
-            size="icon-xs"
-            onClick={() => dismiss(shown)}
-            aria-label={t('actions.close', { ns: 'common' })}
-            data-render-failure-close
-            className="absolute right-2 top-2 text-ink-3 hover:text-ink"
-          >
-            <X size={ICON_SIZE.sm} />
-          </Button>
+          <CardClose onClick={() => dismiss(shown)} data-render-failure-close className="-ml-0.5" />
         </section>
       )}
     </div>

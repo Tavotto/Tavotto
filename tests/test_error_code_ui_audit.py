@@ -156,8 +156,8 @@ INTERNAL: dict[str, tuple[str, list[str]]] = {
         ["too_many_steps"],
     ),
     "engine/mechanism.py": (
-        "机理图工具回包：Pro 组件缺失由修改方案卡 / 授权灰态处理（changePlanModel），bad_family 是回给模型的参数错",
-        ["bad_family", "pro_required", "pro_unavailable"],
+        "已撤掉的图元清单：只回给还在用旧插件的宿主（catalog_view），不上界面",
+        ["retired"],
     ),
     "engine/layoutarrangeapply.py": (
         "一键排版应用的 Pro 门：前端转成授权灰态，不展示文案",

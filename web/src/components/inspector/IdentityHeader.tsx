@@ -28,6 +28,7 @@ import { deleteSelected, duplicateSelected, hideElement, selectedUnits, updateOb
 import { gidOfKey, groupNameOf, isGroupKey } from '@/lib/groupTree'
 import { useDocumentStore } from '@/store/documentStore'
 import { usePanelDisplayManifest } from '@/store/renderStore'
+import { useSelectionStore } from '@/store/selectionStore'
 import { useUiStore } from '@/store/uiStore'
 import { objectLabel, type CanvasObject, type PanelObject } from '@/types/document'
 import { Button } from '../ui/Button'
@@ -165,15 +166,20 @@ function StateChip({
 function ElementIdentity({ panel }: { panel: PanelObject }) {
   const { t } = useTranslation('inspector')
   const selectedGids = useUiStore((s) => s.selectedGids)
+  const selIds = useSelectionStore((s) => s.ids)
   const manifest = usePanelDisplayManifest(panel)
 
   const gid = selectedGids.at(-1)
   // 在树里点「整张图」与什么都没选是同一个对象：头部只有一种写法（「整张图」徽标 +
   // 图名），不因为选中方式不同而换一副面孔（2026-09-13 审计 B54 / B56 的连续性）
   const picked = gid ? manifest?.elements.find((e) => e.gid === gid) : undefined
-  const el = picked?.gid === 'figure' ? undefined : picked
+  // 选了几个就写「已选 n 个元素」：标题写最后点的那一个，会让人以为只改它
+  const annotations = useDocumentStore((s) => s.doc.objects)
+    .filter((o) => selIds.includes(o.id) && o.type !== 'panel').length
+  const multi = selectedGids.length > 0 && selectedGids.length + annotations > 1
+  const el = multi || picked?.gid === 'figure' ? undefined : picked
   // 选中的是一个真实的组（`Manifest.groups`）：它不是元素，头部按组写
-  const selGroup = gid && manifest ? groupByGid(manifest, gid) : undefined
+  const selGroup = !multi && gid && manifest ? groupByGid(manifest, gid) : undefined
   // gid 形如 axes_1.images_0：中段就是宿主子图，拼出「面板 / 子图 / 元素」
   const axesGid = gid?.includes('.') ? gid.split('.')[0] : undefined
   const axes0 = axesGid ? manifest?.elements.find((e) => e.gid === axesGid) : undefined
@@ -212,13 +218,16 @@ function ElementIdentity({ panel }: { panel: PanelObject }) {
   const hideable = el && el.gid !== 'figure' && el.editable.some((f) => f.prop === 'visible')
   // 来源状态：选中元素时报它自己被改了几项，没选（整张图）时报面板总数。组没有自己的属性、
   // 也没有「恢复这个组」——恢复菜单在组页上不出现
-  const modified = selGroup
+  const modified = selGroup || multi
     ? 0
     : el
       ? overrideCounts(panel.overrides, el.gid).element
       : overrideCounts(panel.overrides, null).figure
-  const RoleIcon = roleIcon(el?.role ?? (selGroup ? 'group' : 'figure'))
-  const name = crumbs.at(-1) ?? t('elementFallback')
+  const RoleIcon = multi ? Layers : roleIcon(el?.role ?? (selGroup ? 'group' : 'figure'))
+  // 混选了画布标注：数的是「对象」（元素 + 标注）
+  const name = multi && annotations > 0
+    ? translate('count.selectedObjects', { count: selectedGids.length + annotations })
+    : crumbs.at(-1) ?? t('elementFallback')
 
   return (
     <IdentityFrame
@@ -227,7 +236,7 @@ function ElementIdentity({ panel }: { panel: PanelObject }) {
         // 整张图写「整张图」，不再是名字前一枚灰底胶囊。
         // 祖先面包屑 2026-11-03 由维护者撤掉（原 2026-09-14 审计 A4 的「每一级可点」）：往上一级
         // 的导航由左侧图内元素树承担；选了元素 / 组时这一行不出现，整行不占高度
-        !el && !selGroup ? <KindBadge>{roleName('figure')}</KindBadge> : null
+        !el && !selGroup && !multi ? <KindBadge>{roleName('figure')}</KindBadge> : null
       }
       // 「n 项已修改」恢复菜单挪到名字那一行（标题右侧、⋯ 左侧），见 name
       chips={null}

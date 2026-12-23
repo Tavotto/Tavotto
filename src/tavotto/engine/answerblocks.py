@@ -11,9 +11,11 @@
 
 from __future__ import annotations
 
+import math
 import re
 
-from . import colorscale, config, palettes as palettes_mod
+from . import answerfacts, colorscale, config, palettes as palettes_mod
+from .answerfacts import AnswerContext
 
 KINDS = ("checks", "options", "palettes", "ask", "text")
 #: 第二期（ADR 0245 第五节）：问热图 / 色条用什么色带时给 2–3 条色图。**单独开关** `ai.answer_blocks.colormaps`（12-21 起默认开）：
@@ -33,13 +35,49 @@ COLORMAPS = {
 assert set(COLORMAPS) <= set(colorscale.CMAPS)
 MAX_COLORMAPS = 3
 #: 第二期各件（ADR 0245 第五节）：各自单独开关；12-21 评测全过后都默认开（Desk c-d63a2b2477），只有显式 `False` 才关
-SUB_DEFAULTS = {"colormaps": True, "point": True, "tune": True, "sketch": True}
+SUB_DEFAULTS = {
+    "colormaps": True,
+    "point": True,
+    "tune": True,
+    "sketch": True,
+    # 第三期（ADR 0245 第七节）：评测通过的四种 12-22 默认开（Desk c-bc2ebb28b3），只有显式 `False` 才关；
+    # 带示意的方案没达标（9/15），仍默认关、只认显式 `True`
+    "vision": True,
+    "fit": True,
+    "journals": True,
+    "steps": True,
+    "looks": False,
+}
+#: 第三期里由程序算数的三种主体（`answerfacts`）：模型只写 `{"kind": …}`，数据取本轮算好的 `AnswerContext`
+VISION_KIND, FIT_KIND, JOURNALS_KIND = "vision", "fit", "journals"
+FIT_TARGETS = ("single", "double")
+STEPS_KIND = "steps"
+MAX_STEPS = 6
+#: 方案行左侧的小示意（前端 `answerSketches.tsx` 的 `AnswerLook`）：模型只挑 id
+LOOKS = (
+    "sig-bracket",
+    "sig-stars",
+    "sig-p",
+    "legend-inside",
+    # 图内四角（12-22 c-109fbfd9e3 A：「左上角」「右下角」不再只能配同一张「图内」）
+    "legend-inside-tl",
+    "legend-inside-tr",
+    "legend-inside-bl",
+    "legend-inside-br",
+    "legend-outside",
+    "legend-top",
+    "err-bar",
+    "err-band",
+    "err-points",
+)
 TUNE_KIND = "tune"
 TUNE_UNITS = ("pt", "mm", "")
 TUNE_SAMPLES = ("text", "line")
 MAX_TUNE = 4
 #: 预画好的示意图（前端 `answerSketches.tsx`）：模型只挑 id
 SKETCHES = ("sd-sem", "linear-log")
+#: 概念题里讲误差表示 / 显著性标法时的三联示意（c-109fbfd9e3 B）：跟着 `looks` 开关走（评测达标前默认关）
+LOOK_SKETCHES = ("err-styles", "sig-styles")
 STATUSES = ("ok", "warn", "fail")
 # 纠正不丢字（ADR 0245 第三节）：提示里的字数（≤ 10 / 24 / 50 字……）只是给模型的写法要求，规整**不按它截断**——
 # 超长照原样留着、界面换行。下面只是防失控输出的安全上限，正常回答碰不到。
@@ -210,7 +248,10 @@ def _checks(
 
 
 def _options(
-    raw: object, gids: frozenset[str] | None = None, dropped: list[str] | None = None
+    raw: object,
+    gids: frozenset[str] | None = None,
+    dropped: list[str] | None = None,
+    looks: bool = False,
 ) -> list[dict]:
     out = []
     for it in _list(raw)[:MAX_OPTIONS]:
@@ -225,9 +266,34 @@ def _options(
             row["recommended"] = True
         if dropped is not None:
             _point(row, it, gids, dropped)
+        if looks and it.get("look") in LOOKS:
+            row["look"] = it["look"]
         out.append(row)
     _first_true(out)
+    # 示意要么都有、要么都没有：只有一部分方案带图时版面参差，全部去掉（文字照常）。
+    # 两个方案用了同一张示意也全部去掉：图看不出区别反而误导（12-22 评测：「左上角」「右下角」都配了 legend-inside）
+    looked = [r.get("look") for r in out]
+    if any(looked) and (not all(looked) or len(set(looked)) < len(looked)):
+        for r in out:
+            r.pop("look", None)
     return out
+
+
+def _steps(raw: object) -> list[dict]:
+    out = []
+    for it in _list(raw)[:MAX_STEPS]:
+        if isinstance(it, str):
+            it = {"text": it}
+        if not isinstance(it, dict):
+            continue
+        text = _s(it.get("text"), MAX_HINT)
+        if not text:
+            continue
+        row: dict = {"text": text}
+        if it.get("done") is True:
+            row["done"] = True
+        out.append(row)
+    return out if len(out) >= 2 else []
 
 
 def _palettes(raw: object, series: object, dropped: list[str]) -> tuple[list[dict], int]:
@@ -307,6 +373,12 @@ def clean(
     point: bool | None = None,
     tune: bool | None = None,
     sketch: bool | None = None,
+    ctx: AnswerContext | None = None,
+    vision: bool | None = None,
+    fit: bool | None = None,
+    journals: bool | None = None,
+    steps: bool | None = None,
+    looks: bool | None = None,
 ) -> tuple[dict | None, str, list[str]]:
     """模型的 `answer` → `(结构块或 None, 等价的 Markdown, 去掉的配色 / 色图 id 与编造的 gid)`。各开关缺省 = 现读配置；
     `gids` = 当前元素表（指向元素只认这里面的；None = 不知道，一律不带 gid）。
@@ -325,9 +397,39 @@ def clean(
     point = sub_enabled("point") if point is None else point
     tune = sub_enabled("tune") if tune is None else tune
     sketch = sub_enabled("sketch") if sketch is None else sketch
+    vision = sub_enabled("vision") if vision is None else vision
+    fit = sub_enabled("fit") if fit is None else fit
+    journals = sub_enabled("journals") if journals is None else journals
+    steps = sub_enabled("steps") if steps is None else steps
+    looks = sub_enabled("looks") if looks is None else looks
+    ctx = ctx or AnswerContext()
+    mk = main.get("kind") if isinstance(main, dict) else None
     pd = dropped if point else None  # 指向关着：gid 一律不带，也不计编造
     gset = frozenset(gids) if gids is not None else None
-    if tune and isinstance(main, dict) and main.get("kind") == TUNE_KIND:
+    if mk == VISION_KIND:
+        if vision and ctx.vision:  # 数据是本轮算好的；没算出来（不到两种颜色）只留结论
+            out["main"] = {"kind": VISION_KIND, **ctx.vision}
+    elif mk == FIT_KIND:
+        if fit and ctx.fit:
+            f = {"kind": FIT_KIND, **ctx.fit}
+            ids = [c["id"] for c in ctx.fit["columns"]]
+            t = main.get("target")
+            # 要比的那一栏：模型说了且规范里有就用它，否则取缩放最少的一栏（按倍数比：×0.5 与 ×2 一样远）
+            f["target"] = (
+                t
+                if t in FIT_TARGETS and t in ids
+                else min(ctx.fit["columns"], key=lambda c: abs(math.log(c["scale"])))["id"]
+            )
+            out["main"] = f
+    elif mk == JOURNALS_KIND:
+        if journals and ctx.journals:
+            out["main"] = {"kind": JOURNALS_KIND, **ctx.journals}
+    elif mk == STEPS_KIND:
+        if steps:
+            items = _steps(main.get("items"))
+            if items:
+                out["main"] = {"kind": STEPS_KIND, "items": items}
+    elif tune and isinstance(main, dict) and main.get("kind") == TUNE_KIND:
         t = _tune(main)
         if t:
             out["main"] = {"kind": TUNE_KIND, **t}
@@ -342,7 +444,7 @@ def clean(
             if items:
                 out["main"] = {"kind": kind, "items": items}
         elif kind == "options":
-            items = _options(main.get("items"), gset, pd)
+            items = _options(main.get("items"), gset, pd, looks)
             if items:
                 out["main"] = {"kind": kind, "items": items}
         elif kind == "palettes":
@@ -376,7 +478,8 @@ def clean(
     sk = raw.get("sketch")
     if sk is None and isinstance(main, dict):
         sk = main.get("sketch")  # 模型常把 sketch 写进 main 里（12-21 评测 19/20 次）：一样认
-    if sketch and sk in SKETCHES and out.get("main", {}).get("kind", "text") == "text":
+    sk_ok = (sketch and sk in SKETCHES) or (looks and sk in LOOK_SKETCHES)
+    if sk_ok and out.get("main", {}).get("kind", "text") == "text":
         out["sketch"] = sk  # 只是插图：解释文字照常在 text 里，Markdown 不另写
     return out, to_markdown(out), dropped
 
@@ -404,6 +507,7 @@ def _split_lead(text: str) -> tuple[str, str]:
 
 
 _STATUS_WORD = {"ok": "符合", "warn": "需注意", "fail": "不符合"}
+_MODE_WORD = {"normal": "正常视觉", "deutan": "绿色弱", "protan": "红色弱", "gray": "黑白打印"}
 
 
 def to_markdown(a: dict) -> str:
@@ -441,6 +545,37 @@ def to_markdown(a: dict) -> str:
             lines.append(f"- **{f['label']}**：{' / '.join(f['options'])}（先选 {f['initial']}）")
     elif kind == "text":
         lines.append(main["text"])
+    elif kind == STEPS_KIND:
+        for i, st in enumerate(main["items"], 1):
+            lines.append(f"{i}. {st['text']}" + ("（已满足）" if st.get("done") else ""))
+    elif kind == VISION_KIND:
+        names = [x["name"] for x in main["series"]]
+        for r in main["rows"]:
+            word = _MODE_WORD[r["mode"]]
+            if r["pairs"]:
+                bad = "、".join(f"{names[i]} 与 {names[j]}" for i, j in r["pairs"])
+                lines.append(f"- **{word}**：{bad} 几乎分不开")
+            else:
+                lines.append(f"- **{word}**：都分得开")
+    elif kind == FIT_KIND:
+        lines.append(f"- **现在**：{_fmt(main['width_mm'])} mm")
+        for c in main["columns"]:
+            word = "单栏" if c["id"] == "single" else "双栏"
+            font = (
+                f"，最小的字 {_fmt(main['font_pt'])} pt → {_fmt(c['font_pt'])} pt"
+                if "font_pt" in c and "font_pt" in main
+                else ""
+            )
+            lines.append(f"- **{word}**：{_fmt(c['mm'])} mm（{round(c['scale'] * 100)}%{font}）")
+        if "limit_pt" in main:
+            lines.append(f"- **规范最小字号**：{_fmt(main['limit_pt'])} pt")
+    elif kind == JOURNALS_KIND:
+        heads = [j["label"] for j in main["journals"]]
+        lines.append("| | " + " | ".join(heads) + " |")
+        lines.append("|---" * (len(heads) + 1) + "|")
+        for r in main["rows"]:
+            cells = [answerfacts.cell(r["id"], v) for v in r["values"]]
+            lines.append(f"| {answerfacts._ROW_WORD[r['id']][0]} | " + " | ".join(cells) + " |")
     if lines:
         parts.append("\n".join(lines))
     if a.get("next"):
@@ -497,6 +632,35 @@ SKETCH_RULE = (
 )
 
 
+VISION_RULE = (
+    "- "
+    + '色觉对照：问颜色色盲 / 色弱读者分不分得清、黑白打印分不分得开时，`main` 写 `{"kind": "vision"}`（只写这一个键），界面按 `<figure_facts>` 里的「色觉模拟」画出各系列在几种色觉下的色块。`lead` 照那句事实下结论，不要自己推测颜色；没有那句事实时不用这种。'
+    + "\n"
+)
+FIT_RULE = (
+    "- "
+    + '印刷尺寸：问图放进单栏 / 双栏会不会太小、字够不够大、印出来多大时，`main` 写 `{"kind": "fit", "target": "single" | "double"（问的是哪一栏）}`，界面按 `<figure_facts>` 里的「印刷尺寸」画出图宽与栏宽的比例和缩放后的样字。`lead` 照那句事实说缩放比例和缩放后的字号；没有那句事实时不用这种。'
+    + "\n"
+)
+JOURNALS_RULE = (
+    "- "
+    + '期刊对照：用户问两三本期刊对图的要求有什么不同时，`main` 写 `{"kind": "journals"}`，界面按 `<figure_facts>` 里的「期刊要求」画成对照表。`lead` 只说最主要的一两处差别，数字照那句事实写；没有那句事实时不用这种。'
+    + "\n"
+)
+STEPS_RULE = (
+    "- "
+    + '`steps`——问「怎么做」、要分几步完成、而且有的步骤只能用户自己做时：`{"kind": "steps", "items": [{"text": 一步（≤ 30 字）, "done": true（图里已经满足的步骤，可省）}]}`，2–6 步；能直接改完的事仍出修改方案，不写步骤。`next` 写成「帮我完成第 N 步」这类你能代做的那几步。'
+    + "\n"
+)
+LOOKS_RULE = (
+    "- "
+    + '`options` 的方案是下面这几种画法之一时，每个方案加 `"look": 示意 id`，界面在方案左边画一张小示意（要加就每个方案都加，且各方案的示意互不相同）：显著性标法 `sig-bracket`（括号加星号）/ `sig-stars`（只标星号）/ `sig-p`（写精确 p 值）；图例位置 `legend-inside-tl` / `legend-inside-tr` / `legend-inside-bl` / `legend-inside-br`（图内左上 / 右上 / 左下 / 右下）/ `legend-outside`（图外右侧）/ `legend-top`（图上方）；误差表示 `err-bar`（误差棒）/ `err-band`（误差带）/ `err-points`（叠加原始数据点）。'
+    + "\n- "
+    + '概念题（`main` 为 `text`）讲的是误差棒 / 误差带 / 原始数据点怎么选，或几种显著性标法的区别时，加 `"sketch": "err-styles"` 或 `"sig-styles"`，界面在解释下面画三联示意。'
+    + "\n"
+)
+
+
 def prompt_rules(colormaps: bool | None = None) -> str:
     """开关开着时追加到改图助手系统提示的一节（配色目录 id 现取，目录变了提示跟着变）。`colormaps`（缺省现读开关）关着时这一节与第一期逐字节相同。"""
     if colormaps is None:
@@ -511,4 +675,13 @@ def prompt_rules(colormaps: bool | None = None) -> str:
         POINT_RULE if sub_enabled("point") else ""
     )
     extra += SKETCH_RULE if sub_enabled("sketch") else ""
+    # 第三期（ADR 0245 第七节）：各自开关开着才加；全关时与第二期逐字节相同
+    for name, rule in (
+        ("vision", VISION_RULE),
+        ("fit", FIT_RULE),
+        ("journals", JOURNALS_RULE),
+        ("steps", STEPS_RULE),
+        ("looks", LOOKS_RULE),
+    ):
+        extra += rule if sub_enabled(name) else ""
     return PROMPT_RULES_HEAD + extra + "- 配色目录 id：" + "、".join(palette_ids()) + "\n"
