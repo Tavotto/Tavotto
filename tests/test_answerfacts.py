@@ -149,6 +149,27 @@ def test_shows_palette_rejects_leftover_old_colors():
     assert not af.shows_palette(heat("jet", "jet"), heat("RdBu_r", "jet"), cm), "漏了一张热图"
 
 
+def test_a_palette_sharing_one_color_with_the_figure_still_gets_a_thumbnail():
+    """新配色里有一种恰好就是原来的颜色：那一条「没变」是正常的，不能因此整张缩略图不画。"""
+    from tavotto.engine import changeplan as cp
+
+    def fig(a, b):
+        els = [_el("ax0.line0", "line", color=a), _el("ax0.line1", "line", color=b)]
+        for e in els:
+            e["editable"][0]["type"] = "color"
+        return {"elements": els}
+
+    before, after = fig("#0072b2", "#ff0000"), fig("#0072b2", "#e69f00")
+    changes = [
+        {"gid": "ax0.line0", "prop": "color", "value": "#0072b2"},
+        {"gid": "ax0.line1", "prop": "color", "value": "#e69f00"},
+    ]
+    draw = lambda _patches: (b"png", after)  # noqa: E731
+    took = lambda man: af.shows_palette(before, man, changes)  # noqa: E731
+    assert cp.option_render([], changes, before, draw, check=took)[0] == b"png"
+    assert cp.option_render([], changes, before, draw) is None, "普通方案仍要求每条都真的变了"
+
+
 # --------------------------------------------------------------------------- 色觉
 def test_vision_flags_red_green_under_deutan_but_not_okabe_ito():
     v = af.vision(RED_GREEN)
