@@ -193,9 +193,8 @@ def test_a_hung_card_render_is_given_up_after_the_limit_and_saves_nothing(monkey
 
     ctx.on_finish.append(hung)
     ctx.on_abandon.append(released.set)
-    start = time.monotonic()
     ctx.finish()
-    assert time.monotonic() - start < 5 and ctx.abandoned
+    assert ctx.abandoned, "没到时限就放弃等待：真等到 hung 返回的话，这里是 False"
     assert released.wait(5), "占着的 worker 要收掉"
     release.set()
     time.sleep(0.1)
