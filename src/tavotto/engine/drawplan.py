@@ -401,7 +401,7 @@ def _steps_around(plan: dict) -> None:
     for i, ln in enumerate(plan["links"]):
         if not ln["blocks"]:
             continue
-        p, q = _block_arrow(boxes[ln["from"]], boxes[ln["to"]])
+        p, q = _block_arrow(*_facing(plan, boxes, ln))
         half = BROAD[1] / 2
         mark = [min(p[0], q[0]), min(p[1], q[1]), abs(p[0] - q[0]), abs(p[1] - q[1])]
         k = 1 if mark[2] >= mark[3] else 0
@@ -482,6 +482,8 @@ def _one_arrow_per_step(plan: dict) -> None:
 def _leave_room(plan: dict) -> None:
     """外框与内容之间、内容与下方图例之间都要有空：页面装不下的先把清单里的框等比压小一点。"""
     page, m = plan["page"], 4.0 if plan["border"] else 0.0
+    if not m and any("panel" in b for b in plan["blocks"]):
+        m = 3.0  # 放大图的底色别顶到图的边上
     most = list(page)
     if plan["legend"]:
         wide = sum(13.0 + _wide(g["text"], 8.5) for g in plan["legend"])
@@ -2147,6 +2149,25 @@ def _step_boxes(plan: dict) -> dict[str, list[float]]:
     return out
 
 
+def _facing(plan: dict, boxes: dict, ln: dict) -> tuple[list[float], list[float]]:
+    """上下两块之间：下面那块的标题也算它的一部分，箭头停在标题上方。"""
+    pair = [boxes[ln["from"]], boxes[ln["to"]]]
+    gx, gy = (
+        max(pair[0][k] - pair[1][k] - pair[1][k + 2], pair[1][k] - pair[0][k] - pair[0][k + 2])
+        for k in (0, 1)
+    )
+    if gy <= gx:
+        return pair[0], pair[1]
+    low = 0 if pair[0][1] > pair[1][1] else 1
+    block = next(b for b in plan["blocks"] if b["name"] == (ln["from"], ln["to"])[low])
+    if "heading" in block:
+        x, y, w, h = pair[low]
+        top = _heading_box(plan, block)[1]
+        if top - sum(pair[1 - low][1::2]) >= 6.0:  # 塞得下箭头才让
+            pair[low] = [x, top, w, y + h - top]
+    return pair[0], pair[1]
+
+
 def _block_arrow(a: list[float], b: list[float]) -> tuple[list[float], list[float]]:
     """一步到下一步的箭头：在两块之间的空当里，长 6–14 mm，对着两块中线。"""
     (ax, ay), (bx, by) = _centre(a), _centre(b)
@@ -2356,8 +2377,9 @@ def _legend(
             lines.append([])
         lines[-1].append(i)
     tall = LEGEND_ROW_MM * len(lines) + 2.0
-    top = area[1] + area[3]
-    area[3] += tall + 3.0
+    gap = 2.0 if any("panel" in b for b in plan["blocks"]) else 0.0  # 与放大图的底色隔开
+    top = area[1] + area[3] + gap
+    area[3] += tall + 3.0 + gap
     mid = area[0] + area[2] / 2
     pill = {
         "kind": "shape",
@@ -2545,7 +2567,7 @@ def build(
         look = LINKS[ln["meaning"]]
         name = link_name(ln)
         if ln["blocks"]:
-            p, q = _block_arrow(blocks[ln["from"]], blocks[ln["to"]])
+            p, q = _block_arrow(*_facing(plan, blocks, ln))
             ends_mm = (p, q)
             ends = [_pinned([v[0] - origin[0], v[1] - origin[1]]) for v in (p, q)]
         else:
@@ -2836,7 +2858,7 @@ def _reseated(plan: dict, kept: list[dict], res: dict, found: list[dict]) -> dic
         return {}
     ids = {i: n for n, got in res["item_ids"].items() for i in got}
     edge = _union([_doc_box(o) for o in res["changed"] if ids.get(o["id"]) == f"{FRAME}__box"])
-    taken, mine = [], {}
+    taken, mine, ground = [], {}, []
     for o in res["changed"]:
         name = ids.get(o["id"], "")
         if name in move or name == "border" or name == f"{FRAME}__box":
@@ -2844,6 +2866,9 @@ def _reseated(plan: dict, kept: list[dict], res: dict, found: list[dict]) -> dic
                 mine.setdefault(name, o)
             continue
         if name.endswith(("·panel", "·zoom")):
+            continue
+        if _pale(o):
+            ground.append((name.split("·")[0], _doc_box(o)))
             continue
         weight = drawlabels.WORDS if o["type"] == "text" else 1.0
         taken += [(b, weight) for b in drawlabels.solid(o)]
@@ -2882,6 +2907,8 @@ def _reseated(plan: dict, kept: list[dict], res: dict, found: list[dict]) -> dic
         rivals = [b for b in rivals if not link and b != target and not _nested(b, target)]
         rivals = [b for b in rivals if name not in notes and not _nested(target, b)]
         off = [(v, 0.5) for v in strangers(who)]
+        # 浅色的大背景：包着这个东西的，名字可以写在上面；别的照样算挡着
+        off += [(b, 0.01 if n != who and drawlabels.holds(b, target) else 1.0) for n, b in ground]
         got, which, near, gap = drawlabels.seat(
             spots, sizes, taken + off, area, who in plain, rivals
         )
@@ -2894,8 +2921,18 @@ def _reseated(plan: dict, kept: list[dict], res: dict, found: list[dict]) -> dic
         out[name] = {"text": texts[which], "at": at, "attach": "center", "place": None}
         # 离得远、或者读者可能认错主人的，都拉一条引线指到自己身上
         doubt = who in home and drawlabels.unclear(got, target, others(who))
+        # 写在包着它的大背景上：不指一下，就像是那片背景的名字
+        upon = any(
+            n != who and drawlabels.holds(b, target) and drawlabels.holds(b, got) for n, b in ground
+        )
+        doubt = doubt or upon
         if gap > drawlabels.LEAD_MM or doubt:
             tail, tip = drawlabels.lead(got, near)
+            short = math.dist(tail, tip) < drawlabels.STUB_MM
+            if short and gap <= drawlabels.LEAD_MM and not upon:
+                continue
+            if not link and name not in notes:
+                tip = _on_edge([o for o in res["changed"] if ids.get(o["id"]) == who], tail, tip)
             mid = _centre(near)
             if doubt:  # 指进里面一点：贴着边的话，里外两层分不清说的是哪层
                 far = math.dist(tip, mid) or 1.0
@@ -2911,6 +2948,27 @@ def _reseated(plan: dict, kept: list[dict], res: dict, found: list[dict]) -> dic
             out[name]["_lead"] = _place(line, [0.0, 0.0])
             taken += [(b, 1.0) for b in drawlabels._dots([tail, tip])]
     return out
+
+
+def _on_edge(own: list[dict], tail: list[float], tip: list[float]) -> list[float]:
+    """引线指到轮廓上：形状不规则时，外接框的边上什么也没有。"""
+    if len(own) != 1 or own[0]["type"] != "path" or own[0].get("fill") in (None, "none"):
+        return tip
+    rim = [_centre(b) for b in drawlabels.solid({**own[0], "fill": None})]
+    return min(rim, key=lambda q: math.dist(q, tail), default=tip)
+
+
+def _pale(o: dict) -> bool:
+    """一大片浅色的底（地层、液体、外壳里面）：深色的字写在上面看得清。"""
+    c = o.get("fill")
+    return (
+        o["type"] in ("shape", "path")
+        and isinstance(c, str)
+        and len(c) == 7
+        and sum(int(c[k : k + 2], 16) for k in (1, 3, 5)) > 480
+        and min(o["w"], o["h"]) > 8.0
+        and o["w"] * o["h"] > 400.0
+    )
 
 
 def _plain(name: str, ids: dict[str, str], objs: list[dict]) -> bool:

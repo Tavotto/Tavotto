@@ -1612,3 +1612,23 @@ def test_a_bed_said_to_have_many_grains_is_filled_but_a_few_stay_as_counted():
 
     assert drawn(16)[0] > 8 and drawn(16)[1] == []
     assert drawn(6)[0] == 8
+
+
+def test_a_downward_step_arrow_stops_above_the_next_heading():
+    raw = {
+        "size_mm": [80, 110],
+        "blocks": [
+            {"name": "A", "box": [0, 0, 60, 45], "heading": "One"},
+            {"name": "B", "box": [0, 62, 60, 45], "heading": "Two"},
+        ],
+        "parts": [
+            {"name": "甲", "block": "A", "box": [5, 12, 50, 28]},
+            {"name": "乙", "block": "B", "box": [5, 74, 50, 28]},
+        ],
+        "links": [{"from": "A", "to": "B", "meaning": "flow", "label": "Cool"}],
+    }
+    plan = dp.check_plan(raw, PAGE)
+    ln = next(v for v in plan["links"] if v["blocks"])
+    p, q = dp._block_arrow(*dp._facing(plan, dp._step_boxes(plan), ln))
+    head = dp._heading_box(plan, plan["blocks"][1])
+    assert p[1] < q[1] <= head[1]

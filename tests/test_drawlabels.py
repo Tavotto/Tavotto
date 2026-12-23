@@ -52,3 +52,12 @@ def test_a_name_nearer_to_something_else_is_unclear():
     assert not dl.unclear([25, 14.5, 10, 3], core, [shell])  # 写在自己里面
     ground = [0, 0, 100, 100]
     assert not dl.unclear([10, 60, 8, 3], [20, 60, 8, 3], [ground])  # 都在大背景上
+
+
+def test_a_leader_avoids_running_across_other_things():
+    # 正上方要穿过一排东西，右侧同样远但没有遮挡
+    target, area = [50, 50, 6, 6], [0, 0, 120, 120]
+    ring = [[44, 44, 18, 4], [44, 58, 18, 4], [40, 44, 4, 18]]
+    got, *_ = dl.seat([target], [(20, 4)], [(r, 1.0) for r in ring], area)
+    tail, tip = dl.lead(got, target)
+    assert not any(dl.overlap(d, r) for d in dl._dots([tail, tip]) for r in ring)

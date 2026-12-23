@@ -9,6 +9,8 @@ import math
 #: 离目标由近到远试这几档（mm）；到 `LEAD_MM` 以外要加一条引线
 STEPS = (0.8, 2.0, 4.0, 7.0, 11.0, 16.0)
 LEAD_MM = 4.5
+#: 比这还短的引线只是一个小黑点，不画（mm）
+STUB_MM = 1.6
 #: 文字四周留的空（mm）
 PAD = 0.4
 
@@ -86,7 +88,7 @@ def _dots(line: list) -> list[Box]:
     return out
 
 
-def _holds(a: Box, b: Box) -> bool:
+def holds(a: Box, b: Box) -> bool:
     return (
         a[0] <= b[0] + 0.1
         and a[1] <= b[1] + 0.1
@@ -97,12 +99,10 @@ def _holds(a: Box, b: Box) -> bool:
 
 def unclear(word: Box, own: Box, others: list[Box]) -> bool:
     """这个名字读者会不会认错主人：离别的东西比离自己的还近（或一样近）。两者都在里面的大背景不算。"""
-    if _holds(own, word):
+    if holds(own, word):
         return False
     d = apart(word, own)
-    return any(
-        apart(word, r) <= d + 0.3 for r in others if not (_holds(r, word) and _holds(r, own))
-    )
+    return any(apart(word, r) <= d + 0.3 for r in others if not (holds(r, word) and holds(r, own)))
 
 
 def lead(box: Box, near: Box) -> tuple[list[float], list[float]]:
@@ -149,6 +149,13 @@ def seat(
                     overlap(d, r) for d in _dots(list(lead([x, y, w, h], b))) for r in words
                 ):  # 引线会从别的字上划过去
                     score += 4.0
+                if gap > LEAD_MM:  # 引线穿过的东西越多越难认
+                    line = _dots(list(lead([x, y, w, h], b)))
+                    score += 0.2 * sum(
+                        any(k >= 1.0 and overlap(d, r) for r, k in taken)
+                        for d in line
+                        if not overlap(d, b)
+                    )
                 if best is None or score < best[0] - 1e-9:
                     best = (score, [x, y, w, h], n, b, gap)
     assert best is not None
