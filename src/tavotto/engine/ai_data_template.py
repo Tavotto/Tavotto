@@ -449,11 +449,12 @@ def category_labels(d, p, with_n):
 
 
 # ---- 变化趋势（trend）
-def trend_data(header, rows, x, ys, group, facet, unit, x_is_date, err=None):
+def trend_data(header, rows, x, ys, group, facet, unit, x_is_date, err=None, by_row=False):
     """每个（分面, 分组, y 列, 个体）一条序列 `(xs, vals)`，按 x 稳定排序（同 x 保持行序）。x 不是值（日期格式不对 / 非数）、
     分组 / 分面 / 个体为空的行不画；y 不是数 → NaN（折线在这里断开，不插值不填 0）。
     `err`（误差列名，配方的 `err`：单个 y 是一个列名，多个 y 是与 `ys` 等长的列名数组，每个 y 配各自的）：另给 `d["errs"]`——每个（分面, 分组, y 列）一条 `(xs, ys, 误差)`，只含 x 与 y 都有值的行，按 x 稳定排序；
-    误差格是空 / NaN / 文字 / 负数 = NaN（这个点没有误差线）。不给 `err` 时返回的字典里没有 `errs`。"""
+    误差格是空 / NaN / 文字 / 负数 = NaN（这个点没有误差线）。不给 `err` 时返回的字典里没有 `errs`。
+    `by_row`：横轴来回扫描的曲线，序列按行的先后、不按 x 排序。"""
     xi = header.index(x)
     yis = [header.index(y) for y in ys]
     gi = header.index(group) if group else None
@@ -492,7 +493,8 @@ def trend_data(header, rows, x, ys, group, facet, unit, x_is_date, err=None):
                 )
     out = {}
     for key, pairs in series.items():
-        pairs = sorted(pairs, key=lambda t: t[0])
+        if not by_row:
+            pairs = sorted(pairs, key=lambda t: t[0])
         out[key] = ([a for a, _ in pairs], [b for _, b in pairs])
     result = {
         "panels": distinct(panels) or [""],
@@ -3167,7 +3169,8 @@ def _render_trend(entry, recipe, data_rel, stem, style) -> str:
         ]
     L += [
         "    d = trend_data(header, rows, X, YS, GROUP, FACET, UNIT, X_IS_DATE"
-        + (", ERR)" if recipe.err is not None else ")"),
+        + (", ERR" if recipe.err is not None else "")
+        + (", by_row=True)" if recipe.order == "by_row" else ")"),
         "    groups, panels = d['groups'], d['panels']",
     ]
     L += _rc_lines(style, True)
@@ -4520,6 +4523,7 @@ def _expected_trend(values, recipe, fits: list | None = None) -> list[dict]:
         recipe.facet,
         recipe.unit,
         x_is_date,
+        by_row=recipe.order == "by_row",
     )
     tags = _layer_tags(recipe)
     out = []
