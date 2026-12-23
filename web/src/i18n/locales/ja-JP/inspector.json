@@ -153,19 +153,15 @@
     "presetGroup": "ページのプリセット",
     "presets": {
       "double": {
-        "hint": "{{w}} mm（現在のジャーナル規定の 2 段幅）",
         "label": "2 段幅"
       },
       "full": {
-        "hint": "180×240 mm（1 ページ分の版面）",
         "label": "1 ページ"
       },
       "single": {
-        "hint": "{{w}} mm（現在のジャーナル規定の 1 段幅）",
         "label": "1 段幅"
       },
       "square": {
-        "hint": "100×100 mm",
         "label": "正方形"
       }
     },

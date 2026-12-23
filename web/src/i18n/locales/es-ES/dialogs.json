@@ -287,7 +287,6 @@
       "unavailable": "En este momento no se puede generar EPS para esta figura."
     },
     "exported": "Exportación completada: {{files}}",
-    "signoffReady": "Exportado · {{formats}}",
     "filenameError": {
       "control_char": "El nombre de archivo contiene caracteres invisibles. Vuelva a escribirlo.",
       "dot_only": "“.” y “..” no pueden usarse como nombre de archivo.",
@@ -3404,7 +3403,6 @@
       "journal_unknown": "Esta revista no está en la biblioteca de revistas.",
       "nothing": "No hay figuras que revisar."
     },
-    "journalHintPicked": "Se revisa según las directrices para autores de {{journal}}",
     "back": "Atrás",
     "close": "Cerrar",
     "files": {
@@ -3420,7 +3418,6 @@
     "report": {
       "kicker": "Informe de revisión previa al envío",
       "open": "Ver informe",
-      "desc": "Se guarda en la carpeta junto con las figuras.",
       "meta_one": "{{date}} · {{count}} figura",
       "meta_many": "{{date}} · {{count}} figuras",
       "meta_other": "{{date}} · {{count}} figuras",
@@ -3447,7 +3444,6 @@
       "pendingTip": "Primero elija un ancho de columna para la figura {{n}}",
       "pickTitle": "Elija una carpeta para los archivos del envío",
       "title": "Guardando",
-      "desc": "Se están escribiendo las figuras y el informe en la carpeta elegida.",
       "running": "Guardando",
       "checklistTitle": "Guardando los archivos del envío",
       "step": {

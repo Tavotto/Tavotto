@@ -153,19 +153,15 @@
     "presetGroup": "页面预设",
     "presets": {
       "double": {
-        "hint": "{{w}} mm，按当前出版规范的双栏宽",
         "label": "双栏"
       },
       "full": {
-        "hint": "180×240 mm，整页版心",
         "label": "整页"
       },
       "single": {
-        "hint": "{{w}} mm，按当前出版规范的单栏宽",
         "label": "单栏"
       },
       "square": {
-        "hint": "100×100 mm",
         "label": "方形"
       }
     },

@@ -10,7 +10,6 @@
 import { colormapGradient } from '@/components/inspector/controls/colormapStops'
 import { useEffect, useRef, useState } from 'react'
 import { Markdown } from '@/components/ai/Markdown'
-import { Badge } from '@/components/ui/Badge'
 import { Button, IconButton } from '@/components/ui/Button'
 import { NumberField } from '@/components/ui/Input'
 import { ICON_SIZE, IconSlot } from '@/components/ui/Icon'
@@ -44,9 +43,9 @@ function OptionRow({ title, detail, recommended, colors, gradient, onPick, point
         <span className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
           <span className="type-reading font-medium text-ink">{title}</span>
           {recommended && (
-            <Badge tone="accent" data-answer-recommended>
+            <span className="type-meta text-ink-2" data-answer-recommended>
               {cp('answer.recommended')}
-            </Badge>
+            </span>
           )}
         </span>
         <span className="ml-auto flex shrink-0 items-center gap-1.5">

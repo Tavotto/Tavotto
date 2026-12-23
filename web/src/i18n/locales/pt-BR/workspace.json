@@ -2465,7 +2465,7 @@
       "fit": "Ajustar ao conteúdo"
     },
     "previewTitle": "Layout automático",
-    "previewBody": "Organiza as figuras, alinha os eixos e uniformiza os tamanhos de fonte. Disponível no {{pro}}.",
+    "previewBody": "Organiza as figuras, alinha os eixos e uniformiza os tamanhos de fonte.",
     "learnPro": "Saiba mais sobre o {{pro}}",
     "widthLockedTip": "Ao manter o tamanho da prancheta, a largura acompanha a prancheta",
     "gutterTip": "Arraste para ajustar as proporções"

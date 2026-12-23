@@ -2465,7 +2465,7 @@
       "fit": "Ajuster au contenu"
     },
     "previewTitle": "Mise en page auto",
-    "previewBody": "Dispose les figures, aligne leurs axes et harmonise les tailles de police. Disponible avec {{pro}}.",
+    "previewBody": "Dispose les figures, aligne leurs axes et harmonise les tailles de police.",
     "learnPro": "Découvrir {{pro}}",
     "widthLockedTip": "La largeur suit celle du canevas lorsque sa taille est conservée",
     "gutterTip": "Faites glisser pour ajuster les proportions"

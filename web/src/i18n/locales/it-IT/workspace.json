@@ -2465,7 +2465,7 @@
       "fit": "Adatta al contenuto"
     },
     "previewTitle": "Layout automatico",
-    "previewBody": "Dispone le figure, ne allinea gli assi e uniforma le dimensioni dei font. Disponibile con {{pro}}.",
+    "previewBody": "Dispone le figure, ne allinea gli assi e uniforma le dimensioni dei font.",
     "learnPro": "Scopri {{pro}}",
     "widthLockedTip": "Se mantieni le dimensioni della tela, la larghezza segue quella della tela",
     "gutterTip": "Trascina per regolare le proporzioni"

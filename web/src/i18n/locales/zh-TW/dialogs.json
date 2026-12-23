@@ -259,7 +259,6 @@
       "unavailable": "目前無法為這張圖產生 EPS。"
     },
     "exported": "已匯出：{{files}}",
-    "signoffReady": "已匯出 · {{formats}}",
     "filenameError": {
       "control_char": "檔案名稱含有看不見的字元，請重新輸入。",
       "dot_only": "「.」和「..」不能作為檔案名稱。",
@@ -3318,7 +3317,6 @@
       "journal_unknown": "期刊庫中沒有此期刊。",
       "nothing": "沒有可檢查的圖。"
     },
-    "journalHintPicked": "依 {{journal}} 作者指南檢查",
     "back": "返回",
     "close": "關閉",
     "files": {
@@ -3334,7 +3332,6 @@
     "report": {
       "kicker": "投稿檢查報告",
       "open": "檢視報告",
-      "desc": "會與圖一起儲存到資料夾中。",
       "meta_other": "{{date}} · {{count}} 張圖",
       "colFile": "檔案",
       "colSize": "大小",
@@ -3359,7 +3356,6 @@
       "pendingTip": "請先為圖 {{n}} 選擇欄寬",
       "pickTitle": "選擇存放投稿檔案的資料夾",
       "title": "正在儲存",
-      "desc": "正在將圖與報告寫入您選擇的資料夾。",
       "running": "正在儲存",
       "checklistTitle": "正在儲存投稿檔案",
       "step": {

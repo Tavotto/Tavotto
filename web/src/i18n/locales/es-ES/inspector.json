@@ -163,19 +163,15 @@
     "presetGroup": "Preajustes de página",
     "presets": {
       "double": {
-        "hint": "{{w}} mm: ancho a dos columnas del perfil de publicación actual",
         "label": "Dos columnas"
       },
       "full": {
-        "hint": "180 × 240 mm: caja de texto de página completa",
         "label": "Página completa"
       },
       "single": {
-        "hint": "{{w}} mm: ancho a una columna del perfil de publicación actual",
         "label": "Una columna"
       },
       "square": {
-        "hint": "100 × 100 mm",
         "label": "Cuadrada"
       }
     },

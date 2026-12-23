@@ -273,7 +273,6 @@
       "unavailable": "Für diese Abbildung kann derzeit keine EPS-Datei erzeugt werden."
     },
     "exported": "Exportiert: {{files}}",
-    "signoffReady": "Exportiert · {{formats}}",
     "filenameError": {
       "control_char": "Der Dateiname enthält unsichtbare Zeichen. Geben Sie ihn bitte erneut ein.",
       "dot_only": "„.“ und „..“ sind als Dateiname nicht zulässig.",
@@ -3361,7 +3360,6 @@
       "journal_unknown": "Dieses Journal ist nicht in der Journalbibliothek enthalten.",
       "nothing": "Es gibt keine Abbildungen zum Prüfen."
     },
-    "journalHintPicked": "Geprüft anhand der Autorenrichtlinien von {{journal}}",
     "back": "Zurück",
     "close": "Schließen",
     "files": {
@@ -3377,7 +3375,6 @@
     "report": {
       "kicker": "Bericht der Einreichungsprüfung",
       "open": "Bericht anzeigen",
-      "desc": "Wird im Ordner mit den Abbildungen gespeichert.",
       "meta_one": "{{date}} · {{count}} Abbildung",
       "meta_other": "{{date}} · {{count}} Abbildungen",
       "colFile": "Datei",
@@ -3403,7 +3400,6 @@
       "pendingTip": "Wählen Sie zuerst eine Spaltenbreite für Abbildung {{n}}",
       "pickTitle": "Ordner für die Einreichungsdateien auswählen",
       "title": "Wird gespeichert",
-      "desc": "Die Abbildungen und der Bericht werden in den ausgewählten Ordner geschrieben.",
       "running": "Wird gespeichert",
       "checklistTitle": "Einreichungsdateien werden gespeichert",
       "step": {

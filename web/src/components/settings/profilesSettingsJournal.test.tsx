@@ -102,7 +102,7 @@ describe('规范库里的「按期刊」条目', () => {
   it('按期刊检查时默认看它：值是本项目实际在用的，期刊没写的说「未规定」并给出实际按多少', async () => {
     selectJournal('fx-beta')
     await mount()
-    expect(libraryTrigger()!.textContent).toContain('Fixture Beta · 期刊 · 本项目在用')
+    expect(libraryTrigger()!.textContent).toBe('Fixture Beta · 期刊')
     const identity = q('[data-profile-journal]')!
     expect(identity.textContent).toContain('Fixture Beta')
     expect(identity.textContent).toContain('期刊要求 · 只读')

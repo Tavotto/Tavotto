@@ -158,19 +158,15 @@
     "presetGroup": "Seitenformate",
     "presets": {
       "double": {
-        "hint": "{{w}} mm – zweispaltige Breite gemäß den aktuellen Publikationsvorgaben",
         "label": "Zweispaltig"
       },
       "full": {
-        "hint": "180 × 240 mm – Satzspiegel einer ganzen Seite",
         "label": "Ganze Seite"
       },
       "single": {
-        "hint": "{{w}} mm – einspaltige Breite gemäß den aktuellen Journalvorgaben",
         "label": "Einspaltig"
       },
       "square": {
-        "hint": "100 × 100 mm",
         "label": "Quadratisch"
       }
     },
