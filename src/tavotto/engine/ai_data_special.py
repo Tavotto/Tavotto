@@ -350,18 +350,15 @@ def ridges3_shapes(header, rows, cols):
             )
     if focal is not None:
         i = header.index(focal)
-        for r, p, n in zip(rows, places, names_of):
-            if r[i].strip():
-                spot = (parse_cell(r[i])[1], p, 0.0)
+        for k, n in enumerate(names):  # 一个条件一个图元：填了几个定位点都在里面
+            spots = [
+                (parse_cell(r[i])[1], p, 0.0)
+                for r, p, m in zip(rows, places, names_of)
+                if m == n and r[i].strip()
+            ]
+            if spots:
                 shapes.append(
-                    {
-                        "k": "line3",
-                        "name": n,
-                        "panel": focal,
-                        "color": names.index(n),
-                        "dash": "",
-                        "xy": [spot],
-                    }
+                    {"k": "line3", "name": n, "panel": focal, "color": k, "dash": "", "xy": spots}
                 )
     return {"shapes": shapes, "names": names, "at": sorted(set(places))}
 
