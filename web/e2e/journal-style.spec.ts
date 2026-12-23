@@ -53,9 +53,9 @@ test(
 
     await row.locator('[data-style-journal-adjust]').click()
     await expect(row).toHaveCount(0, { timeout: 30_000 })
-    // 跟随的是一份新样式（名字就是期刊名）：画布档顶上的「这张画布跟随〔样式〕」选择器写着它（ADR 0081 §十四）
+    // 这张图只有字号不合规：逐处改图上的值，不新建样式、画布仍不跟随任何样式（ADR 0155 §12 的 2026-12-22 修订）
     await page.locator('[data-style-scope-switch] [role="radio"][data-value="canvas"]').click()
-    await expect(page.locator('[data-style-apply] [role="combobox"]')).toContainText('Fixture Zeta')
+    await expect(page.locator('[data-style-apply] [role="combobox"]')).toContainText(/未跟随样式|No style followed/)
 
     await page.keyboard.press('ControlOrMeta+z')
     await expect(row).toBeVisible({ timeout: 30_000 })

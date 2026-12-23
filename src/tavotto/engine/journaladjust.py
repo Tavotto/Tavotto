@@ -288,16 +288,15 @@ def journal_edits(
         entries: dict = {}
 
         def note(to, start) -> None:
-            entries.setdefault(
-                to,
-                {
-                    "kind": "element",
-                    "role": role,
-                    "prop": prop,
-                    "value": to,
-                    "from": _round2(start),
-                },
-            )
+            if to in entries:
+                return
+            entries[to] = {
+                "kind": "element",
+                "role": role,
+                "prop": prop,
+                "value": to,
+                "from": _round2(start),
+            }
 
         for e in elements:
             if e["role"] != role or e["prop"] != prop:
