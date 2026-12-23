@@ -44,6 +44,7 @@ from . import (
     ai_data_conventions as conventions,
     ai_data_figure as adf,
     ai_data_recipe as recipe_mod,
+    ai_data_special as special_mod,
     xlsxread,
 )
 from .ai_data_figure import (
@@ -1639,6 +1640,8 @@ def fit_category_ticks(fig, floor=None):
     lowest = 5.0 if floor is None else max(5.0, floor)
     axes = []
     for ax in fig.axes:
+        if ax.name == "polar":  # 名字绕着圆排，没有「相邻的一行」可言
+            continue
         # 固定位置 + 写死的文字（`set_xticks` + `set_xticklabels`；matplotlib 3.11 起后者是 FuncFormatter，更早是 FixedFormatter）：类别名。
         # 数值轴（自动定位器、或 set_xticks 之后还是默认的数字格式）不是
         if type(ax.xaxis.get_major_locator()).__name__ == "FixedLocator" and type(
@@ -2068,6 +2071,7 @@ RUNTIME_FUNCTIONS = (
     field_data,
     matrix_data,
     interval_data,
+    *special_mod.SPECIAL_FUNCTIONS,
     constant_value,
     field_key,
     field_grid,
@@ -2630,6 +2634,7 @@ def parse_source_comment(head: str) -> dict | None:
 RUNTIME_SOURCE_MODULES = (
     "tavotto.engine.ai_data_figure",
     "tavotto.engine.ai_data_template",
+    "tavotto.engine.ai_data_special",
     "tavotto.engine.xlsxread",
 )
 
@@ -2872,6 +2877,7 @@ MARKS_COMPOSITION = ("stacked_bar", "bar")
 MARKS_PAIRED = ("paired_lines", "points", "hline_summary")
 MARKS_MATRIX = ("heatmap",)
 MARKS_INTERVAL = ("errorbar", "points")
+MARKS_SPECIAL = ("points", "line")
 #: distribution 里「值在横轴」的图元（不带类别 x，按颜色分组）；其余图元值在纵轴、类别在横轴
 VALUE_ON_X = frozenset({"hist", "ecdf", "density"})
 MARKS_RENDERED = {
@@ -2883,6 +2889,7 @@ MARKS_RENDERED = {
     "paired": MARKS_PAIRED,
     "matrix": MARKS_MATRIX,
     "interval": MARKS_INTERVAL,
+    "special": MARKS_SPECIAL,
 }
 
 
@@ -4286,6 +4293,7 @@ RENDERERS = {
     "paired": _render_paired,
     "matrix": _render_matrix,
     "interval": _render_interval,
+    "special": special_mod.render,
 }
 if set(RENDERERS) != set(
     recipe_mod.RENDERABLE
@@ -4651,6 +4659,8 @@ def expected_fingerprints(values: adf.DataSummary, recipe: recipe_mod.FigureReci
         return _expected_matrix(values, recipe)
     if recipe.family == "interval":
         return _expected_interval(values, recipe)
+    if recipe.family == "special":
+        return special_mod.expected(values, recipe)
     return _expected_trend(values, recipe)
 
 

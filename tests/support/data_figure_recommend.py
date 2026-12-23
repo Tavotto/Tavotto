@@ -190,6 +190,16 @@ METHODS: dict[str, tuple[str, str, str]] = {
     "peak_fit": ("coded", "trend", "分峰拟合图：原始点 + 背景、包络线、各个峰"),
     "peak_fit_raised": ("coded", "trend", "分峰拟合图，峰叠到背景上"),
     "forest": ("coded", "interval", "森林图：估计值 + 表里现成的置信区间"),
+    "bubble": ("coded", "special", "气泡图：面积 = 第三个量"),
+    "event_raster": ("coded", "special", "事件栅格"),
+    "beeswarm": ("coded", "special", "SHAP 蜂群"),
+    "signal_stack": ("coded", "special", "信号堆叠"),
+    "ridgeline": ("coded", "special", "山脊图"),
+    "radar": ("coded", "special", "雷达图"),
+    "sankey": ("coded", "special", "桑基图"),
+    "network": ("coded", "special", "环形网络图"),
+    "pie": ("coded", "special", "饼图（只作备选）"),
+    "curves_3d": ("coded", "special", "三维曲线"),
     "trajectories": ("no_template", "trajectories", "逐个体轨迹 + 汇总线"),
     # missing：规则与模板都没有
     "scatter_identity": ("coded", "relationship", "等比例坐标轴 + y = x 参考线的散点（G-026）"),
@@ -281,6 +291,8 @@ def classify(rec: dict | r.FigureRecipe) -> str | None:
         return None
     if fam == "matrix" and d.get("matrix_kind"):
         return f"heatmap_{d['matrix_kind']}"
+    if fam == "special":
+        return d.get("special")
     other = {
         "paired": "paired_lines",
         "matrix": "heatmap",
