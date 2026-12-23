@@ -573,6 +573,8 @@ def set_run_environment(ctx: FixContext, args: dict) -> ToolResult:
         # 不脱敏：用户批准的就是这些原文（凭据形状的键名在 `runenv.check_key` 已拒绝）
         details=_run_env_details(root, shown, bool(clear), note_pythonpath),
         note_pythonpath=note_pythonpath,
+        # 写完什么都不剩 = 清除：卡片标题不能还说「设置」
+        **({} if any(new.values()) else {"template": "env_clear"}),
     )
     if denied is not None:
         return denied

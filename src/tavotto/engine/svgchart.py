@@ -502,6 +502,10 @@ def _add_chart_axes(
 
         axes_class = chartrotated.RotatedAxes
         axes_options["frame_rotation"] = ax_cfg["rotation"]
+    elif ax_cfg.get("kind") == "polar":
+        from . import chartpolar
+
+        axes_class = chartpolar.WorksheetPolarAxes
     ax = (
         host.twinx()
         if host is not None
@@ -522,6 +526,8 @@ def _add_chart_axes(
     if host is not None:
         for spine in ax.spines.values():
             spine.set_visible(False)  # The host owns the shared frame.
+    if ax_cfg.get("kind") == "polar":
+        chartpolar.configure(ax, ax_cfg["polar"], columns, ax_cfg.get("inner_angular_axis"))
     ax.set_gid(f"tv-axes-{ax_cfg['id']}")
     # 背景属于保留的原场景，不是刻度/网格等要嫁接的轴家具。
     # 显式角色让组合端无需按 patch 序号或白色填充猜测。
@@ -775,6 +781,7 @@ def _scaffold_fragment(
                 **{dim + "label": chartmodel.axis_label(cfg, dim, metadata) for dim in links},
             }
     axes, ownership, linked_frames, points = {}, {}, {}, {}
+    sector_centers, sector_labels, sector_mappables = {}, {}, {}
     for key, cfg in configs.items():
         axes[key], linked = _add_chart_axes(
             fig,
@@ -824,7 +831,9 @@ def _scaffold_fragment(
                 caption = chartbars.format_row_number(number, cell["number_format"])
             if value := item.get("bar_value"):
                 sr = bars_by_id[value["series"]]
-                cell = model["dataset"]["columns"][sr["x"]][value["row"]]
+                cell = model["dataset"]["columns"][sr["y" if "radial_bars" in sr else "x"]][
+                    value["row"]
+                ]
                 if key := value.get("end_label_column"):
                     caption = model["dataset"]["columns"][key][value["row"]]
                 elif fmt := value.get("number_format"):
@@ -971,12 +980,27 @@ def _scaffold_fragment(
             shared_ink.setdefault(owner, [owner]).append((sr["id"], prop))
         series_styles[sr["id"]] = style
         role = f"tv-series-{sr['id']}"
-        if kind in ("image", "contour") or "stroke_scale" in sr:
+        if kind in ("image", "contour") or "stroke_scale" in sr or "scale" in sr.get("pie", {}):
             # Only the series that declares the scale creates a colour bar.
             spec = chartmodel.series_color_scale(sr)
             scale = spec
             palette, norm = _binned_palette(spec) if spec else (None, None)
-            if kind == "contour":
+            if kind == "pie":
+                from matplotlib.cm import ScalarMappable
+
+                from . import chartsectors
+
+                mappable = ScalarMappable(norm=norm, cmap=palette)
+                sector_mappables[sr["id"]] = mappable
+                wedges, labels, sector_centers[sr["id"]] = chartsectors.add(
+                    ax, sr, columns, render_scale, mappable
+                )
+                sector_labels[sr["id"]] = labels
+                members = [*wedges, *(label for label, _, _ in labels)]
+                ownership["series:" + sr["id"]] = members
+                for j, artist in enumerate(members):
+                    artist.set_gid(f"{role}-{j + 1}" if j else role)
+            elif kind == "contour":
                 from .chartcontours import FilledContours
 
                 mappable = FilledContours(
@@ -1043,8 +1067,9 @@ def _scaffold_fragment(
                     chartcells.label_grid(ax, mappable, {**grid, "values": rows}, decimals)
             if scale and not scale.get("category_color"):
                 binned_scales.append((mappable, cbar, scale))
-            mappable.set_gid(role)
-            ownership[f"series:{sr['id']}"] = mappable if kind == "image" else [mappable]
+            if kind != "pie":
+                mappable.set_gid(role)
+                ownership[f"series:{sr['id']}"] = mappable if kind == "image" else [mappable]
             if cbar is None:
                 continue
             if title := scale.get("colorbar_style", {}).get("title"):
@@ -1240,6 +1265,11 @@ def _scaffold_fragment(
                 spec = sr["fill_scale"]
                 palette, norm = _binned_palette(spec)
                 kwargs["facecolor"] = palette(norm(model["dataset"]["columns"][spec["column"]]))
+            if spec := sr.get("radial_bars"):
+                palette = spec["colors"]
+                slots = chartbars.category_slots(columns[spec["group_column"]], len(palette))
+                kwargs["facecolor"] = [palette[slot] for slot in slots]
+                category_fills["series:" + sr["id"]] = (slots, list(palette))
             if spec := sr.get("grouped_intervals"):
                 groups = columns[spec.get("group_column", sr["y"])]
                 palette = spec["colors"]
@@ -1297,6 +1327,11 @@ def _scaffold_fragment(
                 panel_groups[sr["axes"]] = (levels, header)
             else:
                 artists = ax.bar(xs, ys, yerr=yerr, label=label or None, **kwargs)
+            if spec := sr.get("radial_bars"):
+                first_rows = {}
+                for row, group in enumerate(columns[spec["group_column"]]):
+                    first_rows.setdefault(group, row)
+                artists._tavotto_group_rows = list(first_rows.items())
             if anchor_stack:
                 chartbars.position_anchored_bars(
                     ax, artists.patches, columns[sr["x"]], columns[anchor_stack["anchor_y"]]
@@ -1346,6 +1381,14 @@ def _scaffold_fragment(
                             empty_bars.add(bar)
                         else:
                             bar.set_visible(False)
+        elif kind == "pie":
+            from . import chartsectors
+
+            wedges, labels, sector_centers[sr["id"]] = chartsectors.add(
+                ax, sr, model["dataset"]["columns"], render_scale
+            )
+            sector_labels[sr["id"]] = labels
+            artists = [*wedges, *(label for label, _, _ in labels)]
         elif kind == "region":
             from . import chartregions
 
@@ -1479,15 +1522,21 @@ def _scaffold_fragment(
                     strokes = chartconnections.event_strokes(
                         span["axis"], span.get("length"), baseline=span.get("baseline")
                     )
+                calibrated = "angle_scale" in configs[sr["axes"]].get("polar", {})
                 if head := span.get("head_pt"):
                     chartconnections.draw_endpoint_heads(
                         artists[0],
                         span["axis"],
                         *(size / render_scale for size in head),
                         at_start="baseline" in span,
-                        filled_head=span.get("filled_head"),
+                        filled_head=span.get("filled_head", True if calibrated else None),
                     )
                 artists[0].set_transform(strokes + data_transform)
+                if calibrated:
+                    # Viewer intersects the layer rectangle with a sector. The
+                    # shaft and its endpoint head share this graphics context.
+                    artists[0].set_clip_path(ax._angular_clip)
+                    artists[0].set_clip_box(ax.bbox)
             if anchor and anchor.get("gaps"):
                 bars = ownership["series:" + anchor["series"]].patches
                 artists[0].set_transform(chartconnections.gap_strokes(bars) + data_transform)
@@ -1732,6 +1781,23 @@ def _scaffold_fragment(
             inherited_tick_inks.append((ax, dimension, "both", source, "labelcolor"))
         for spine in ax.spines.values():
             spine.set_linewidth(0.8 / render_scale)
+        if rim := ax_cfg.get("polar", {}).get("angular_ticks", {}).get("rim"):
+            width = rim["linewidth"] / render_scale
+            for spine in ax.spines.values():
+                spine.set_linewidth(width)
+            ax.tick_params(axis="x", which="both", width=width)
+        if "rulers" in ax_cfg.get("polar", {}):
+            for dim, side in (("x", "top"), ("y", "left")):
+                marks = ax_cfg["tick_marks"][dim + "_major"]
+                ax.spines[side].set_linewidth(marks["width"])
+                ax.spines[side].set_edgecolor(marks["color"])
+                ax.tick_params(axis=dim, which="minor", direction=marks["direction"])
+        if angular := ax_cfg.get("inner_angular_axis"):
+            ax.spines["bottom"].set_linewidth(angular["linewidth"] / render_scale)
+        if "sector_column" in ax_cfg.get("polar", {}):
+            ax.spines["polar"].set_linewidth(
+                ax_cfg["tick_marks"]["x_major"]["width"] / render_scale
+            )
         if ax_cfg.get("xlabel"):
             ax.set_xlabel(str(ax_cfg["xlabel"]), fontsize=10.0 / render_scale)
         if ax_cfg.get("ylabel"):
@@ -1967,6 +2033,12 @@ def _scaffold_fragment(
             series_anchors=anchors,
             linked_line_styles=shared_ink,
             bar_value_labels=bar_value_labels,
+            sector_label_inks=[
+                (label, wedge, ink_for)
+                for labels in sector_labels.values()
+                for label, wedge, ink_for in labels
+                if ink_for is not None
+            ],
             line_label_colors={
                 "text:" + note["id"]: ownership["series:" + note["series_end"]][0]
                 for note in model.get("texts", [])
@@ -2046,7 +2118,10 @@ def _scaffold_fragment(
         if sr["kind"] in ("line", "scatter"):
             artist = ownership[f"series:{sr['id']}"][0]
             transform = artist.get_transform()
-        if "bridge" in sr:
+        if sr["id"] in sector_centers:
+            circle, centers = sector_centers[sr["id"]]
+            disp = circle.transform(centers)
+        elif "bridge" in sr:
             disp = [
                 bar.get_transform().transform((0.5, 1))
                 for bar in ownership["series:" + sr["id"]].patches
@@ -2056,7 +2131,8 @@ def _scaffold_fragment(
         points[sr["id"]] = [
             {"x": (p[0] - ax_disp_left) / ax_w_px, "y": (p[1] - ax_disp_bottom) / ax_h_px}
             for p in disp
-            if "missing_rows" not in sr or all(math.isfinite(component) for component in p)
+            if ("missing_rows" not in sr and sr.get("region", {}).get("shape") != "radar_polygon")
+            or all(math.isfinite(component) for component in p)
         ]
 
     axes_facts = {
@@ -2095,11 +2171,15 @@ def _scaffold_fragment(
                     if choices:
                         field["options"] = list(dict.fromkeys([*field["options"], *choices]))
         for sr in model["series"]:
-            if "row_groups" in sr:
+            if "row_groups" in sr or sr["kind"] == "pie":
                 role = "series:" + sr["id"]
                 members = ownership[role]
+                if sr["kind"] == "pie":
+                    members = [m for m in members if hasattr(m, "_tavotto_sector_rows")]
                 gids = [member.get_gid() for member in members]
                 facts.setdefault("grouped_series_gids", {})[role] = gids
+                if sector_labels.get(sr["id"]):
+                    paired["roles"][role]["data_gids"] = gids
         for prop in (
             "title_anchors",
             "fixed_title_y",
@@ -2155,6 +2235,10 @@ def _scaffold_fragment(
                 ]
         for key, ax in axes.items():
             marks = {}
+            if "rulers" in configs[key].get("polar", {}):
+                axes_facts[key]["linked_ruler_pens"] = True
+                if key == first["id"]:
+                    facts["linked_ruler_pens"] = True
             axes_facts[key]["tick_marks"] = marks
             for dimension in ("x", "y"):
                 axis = getattr(ax, dimension + "axis")
@@ -2188,7 +2272,9 @@ def _scaffold_fragment(
             spec = chartmodel.series_color_scale(owner)
             if spec:
                 image = ownership[f"series:{sr['id']}"]
-                if sr["kind"] != "image":
+                if sr["id"] in sector_mappables:
+                    image = sector_mappables[sr["id"]]
+                elif sr["kind"] != "image":
                     image = image[0]
                 levels = image.norm.boundaries.tolist()
                 swatches = _palette_facts(image.get_cmap(), image.norm, levels)
@@ -2400,7 +2486,11 @@ def _grid_image(ax, series, rows, columns, style, render_scale, mapping, figure_
         options["linewidth"] = style.get("linewidth", 0) / render_scale
     if "masked_value" in spec:
         values = np.ma.masked_equal(values, spec["masked_value"])
-    if "cell_groups" in spec or "cell_gaps" in spec:
+    if getattr(ax, "_matrix_sectors", False):
+        from . import chartcells
+
+        image = chartcells.draw_sectors(ax, values, spec["extent"], palette, norm, options)
+    elif "cell_groups" in spec or "cell_gaps" in spec:
         from . import chartcells
 
         image = chartcells.draw(
@@ -2780,6 +2870,13 @@ def _scaffold_legends(
             if "member" in entry:
                 members = ownership[f"series:{sid}"]
                 ordinal = entry["member"]
+                groups = getattr(members, "_tavotto_group_rows", None)
+                if groups is not None and ordinal < len(groups):
+                    name, row = groups[ordinal]
+                    handles.append(members[row])
+                    labels.append(name if entry.get("group_label") else entry["label"])
+                    series_roles.append((f"series:{sid}", row))
+                    continue
                 swatches = getattr(members[0], "_tavotto_category_labels", None)
                 if swatches is not None and ordinal < len(swatches):
                     from matplotlib.patches import Patch
@@ -2790,7 +2887,12 @@ def _scaffold_legends(
                     labels.append(name if entry.get("group_label") else entry["label"])
                     series_roles.append(entry)
                     continue
-                if ordinal >= len(members):
+                if (
+                    groups is not None
+                    or ordinal >= len(members)
+                    or getattr(members[ordinal], "_tavotto_sector_depth", 0) > 1
+                    or hasattr(members[ordinal], "_tavotto_sector_label_row")
+                ):
                     labels.append(entry["label"])
                     handles.append(Line2D([], [], linestyle="none", marker="none"))
                     series_roles.append(None)

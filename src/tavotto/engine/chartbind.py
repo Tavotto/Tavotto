@@ -219,6 +219,9 @@ def _edited_columns(model, text):
         for key in ax.get("row_tick_labels", {}).values()
         if isinstance(key, str)
     )
+    literals.update(
+        ax["polar"]["spoke_column"] for ax in model["axes"] if "spoke_column" in ax.get("polar", {})
+    )
     literals.update(ax["y_category_column"] for ax in model["axes"] if "y_category_column" in ax)
     literals.update(
         value["end_label_column"]
@@ -227,9 +230,20 @@ def _edited_columns(model, text):
     )
     sparse = {}
     mixed = {}
+    for axis in model["axes"]:
+        polar = axis.get("polar", {})
+        if "sector_column" in polar:
+            literals.add(polar["sector_column"])
+        if "angular_category" in polar:
+            literals.update((polar["angular_category"], polar["radial_category"]))
     for series in model["series"]:
         if links := series.get("stroke_scale", {}).get("links"):
             literals.update(links[k] for k in ("node_keys", "source", "target"))
+        if "radial_bars" in series:
+            literals.update((series["x"], series["radial_bars"]["group_column"]))
+        if series["kind"] == "pie":
+            literals.add(series["x"])
+            literals.update(series["pie"].get("subcategories", []))
         for field in ("grouped_intervals", "bridge", "sample_histogram"):
             if group := series.get(field, {}).get("group_column"):
                 literals.add(group)

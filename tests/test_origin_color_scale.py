@@ -111,7 +111,7 @@ def test_outline_color_changes_only_the_scale_frame_and_survives_hiding(project,
 
 @pytest.mark.parametrize(
     ("name", "axis"),
-    [("HeatmapGroup", "y")],
+    [("HeatmapGroup", "y"), ("csunburst", "y")],
 )
 def test_hidden_scale_row_can_be_shown_after_native_reopen(project, name, axis):
     client, _ = project
@@ -213,9 +213,10 @@ def _strip(svg, horizontal):
     ("name", "page", "group", "size", "width", "bounds"),
     [
         # Near/far edges in the edited Copy Page metafiles at 600 dpi. The
-        # horizontal worksheet colour scale grows upwards.
+        # horizontal worksheet colour scale grows upwards, the polar guide down.
         ("ColormapLine", "Graph1", "yticks", 16, 2.5, (5418, 5746)),
         ("HeatmapLabel", "Graph2", "yticks", 16.8, 2.1, (5173, 5433)),
+        ("PolarHeatmap", "Graph1", "xticks", 16, None, (4405, 4700)),
     ],
 )
 def test_scale_size_and_pen_share_the_live_tick_group(
@@ -432,7 +433,7 @@ def test_archived_scale_rebinds_without_overwriting_the_original(
 
 @pytest.mark.parametrize(
     ("name", "page", "caps", "ticks"),
-    [("Climate", "Graph4", "both", (893, 3460))],
+    [("Climate", "Graph4", "both", (893, 3460)), ("csunburst", "Graph1", "max", (1511, 4079))],
 )
 def test_restore_end_swatches_without_rescaling_values(
     project, monkeypatch, name, page, caps, ticks
@@ -820,6 +821,28 @@ def test_archived_matrix_scale_previews_its_new_layout_before_saving(project, mo
     )
 
 
+def test_archived_scale_bold_face_requires_preview_and_unknown_font_never_publishes(
+    project, monkeypatch
+):
+    client, _ = project
+    raw = (FIXTURES / "csunburst.opju").read_bytes()
+    with monkeypatch.context() as mp:
+        mp.setattr(originscaleaxis, "label_style", lambda _: {})
+        body = _import(client, raw)
+    _, res = _save(client, body)
+    assert res.status_code == 409 and res.json["code"] == "origin_copy_axis_font", res.json
+    assert res.json["params"]["patches"] == [dict(gid="axes_1.yticks", prop="weight", value="bold")]
+    body["patches"].extend(res.json["params"]["patches"])
+    unknown = dict(gid="axes_1.yticks", prop="fontfamily", value="DejaVu Sans")
+    _, res = _save(client, {**body, "patches": [*body["patches"], unknown]})
+    assert res.status_code == 409 and res.json["code"] == "origin_copy_unavailable", res.json
+    assert not list(app.project_export_dir().glob("*.opju"))
+    hot, res = _save(client, body)
+    _copy(res)
+    group = next(e for e in hot["manifest"]["elements"] if e["gid"] == "axes_1.yticks")
+    assert next(f["value"] for f in group["editable"] if f["prop"] == "weight") == "bold"
+
+
 def test_scale_thickness_uses_the_matching_device_cell_when_the_family_changes(
     monkeypatch, tmp_path
 ):
@@ -914,6 +937,8 @@ def _assert_attachment(copy, body, expected):
         ("WindVectorStick", (6049, 2749), (1098, 699, 1694, 798), (1098, 682, 1694, 815)),
         # Copy Page of the same three native copies that exposed the 1–3
         # unit discrepancy when only the final font height was rounded.
+        ("PolarHeatmap", (6432, 4923), (4140, 4281, 5157, 4493), (4140, 4281, 5157, 4468)),
+        ("pColormapLine", (6432, 4923), (5224, 628, 5514, 4058), (5224, 628, 6067, 4058)),
         ("triHeatmap", (6432, 4923), (5105, 681, 5358, 3851), (5105, 681, 5621, 3851)),
     ],
 )
@@ -1016,6 +1041,37 @@ def test_scale_font_grid_matches_viewer_after_layer_scaling(name, measurements):
             {**cell, "strip_percent": 100}, nominal * factor
         )[0]
         assert width == pytest.approx(units * UNIT), nominal
+
+
+def test_archived_font_grid_preserves_the_old_scale_until_preview(project, monkeypatch):
+    client, _ = project
+    raw = (FIXTURES / "PolarHeatmap.opju").read_bytes()
+    read = originchart.import_view
+
+    def archived(*args, **kwargs):
+        result = read(*args, **kwargs)
+        spec = chartmodel.series_color_scale(result[1]["model"]["series"][0])
+        spec["colorbar_rect"][3] = 185 * UNIT
+        del spec["colorbar_style"]["label_cell"]["em_scale"]
+        return result
+
+    with monkeypatch.context() as mp:
+        mp.setattr(originchart, "import_view", archived)
+        body = _import(client, raw)
+    body["patches"].append(dict(gid="axes_1.colorbar", prop="outline_width", value=2.5))
+    old, res = _save(client, body)
+    assert res.status_code == 409 and res.json["code"] == "origin_copy_axis_layout", res.json
+    assert not list(app.project_export_dir().glob("*.opju"))
+    series = body["chart"]["model"]["series"][0]
+    spec = chartmodel.series_color_scale(series)
+    spec.update(res.json["params"]["scales"][series["id"]])
+    hot, res = _save(client, body)
+    cold = _import(client, _copy(res))
+    replay = _render(client, cold["chart"], cold["patches"], file=cold["id"])
+    assert _position(old)[3] == pytest.approx(185 / 4923)
+    assert _position(hot)[3] == pytest.approx(187 / 4923)
+    assert _position(replay) == _position(hot)
+    assert cold["chart"]["model"]["dataset"] == body["chart"]["model"]["dataset"]
 
 
 @pytest.mark.parametrize(
@@ -1171,6 +1227,7 @@ def test_scale_end_switches_preserve_layout_border_and_dormant_bits():
         ("TriContourNoLine", "neither", False, (558, 4092)),
         ("WindVectorStick", "min", True, (1268, 2054)),
         ("WindVectorStick", "max", True, (1224, 2010)),
+        ("PolarHeatmap", "min", True, (4292, 5517)),
     ],
 )
 def test_native_scale_ends_keep_the_numbered_ticks_and_outer_title(
@@ -1214,6 +1271,59 @@ def test_native_scale_ends_keep_the_numbered_ticks_and_outer_title(
     assert _render(client, cold["chart"], cold["patches"], file=cold["id"])["svg"] == hot["svg"]
 
 
+def test_one_sided_ring_scale_follows_its_layer_even_when_switching_ends(project):
+    client, _ = project
+    body = _import(client, (FIXTURES / "csunburst.opju").read_bytes())
+    # A 201-unit layer shift moves the originally upper-only guide by the
+    # same amount in Viewer, even with an unchanged annotation cache.
+    body["patches"].extend(
+        [
+            dict(
+                gid="axes_0", prop="position", value=_rectangle((5421, 4682), -300, 334, 4709, 4335)
+            ),
+            dict(gid="axes_1.colorbar", prop="extend", value="min"),
+        ]
+    )
+    hot, res = _save(client, body)
+    assert _strip(hot["svg"], False) == pytest.approx([4407 * UNIT, 4605 * UNIT])
+    cold = _import(client, _copy(res))
+    assert _render(client, cold["chart"], cold["patches"], file=cold["id"])["svg"] == hot["svg"]
+
+
+def test_old_ring_panel_previews_recovered_attachment_when_its_layer_moves(project, monkeypatch):
+    client, _ = project
+    read = originchart.import_view
+
+    def archived(*args, **kwargs):
+        result = read(*args, **kwargs)
+        scale = chartmodel.series_color_scale(result[1]["model"]["series"][0])
+        del scale["colorbar_style"]["layer_anchor"]
+        return result
+
+    with monkeypatch.context() as mp:
+        mp.setattr(originchart, "import_view", archived)
+        body = _import(client, (FIXTURES / "csunburst.opju").read_bytes())
+    series = body["chart"]["model"]["series"][0]
+    scale = chartmodel.series_color_scale(series)
+    body["patches"].extend(
+        [
+            dict(
+                gid="axes_0", prop="position", value=_rectangle((5421, 4682), -300, 334, 4709, 4335)
+            ),
+            dict(gid="axes_1.colorbar", prop="extend", value="min"),
+        ]
+    )
+    _, res = _save(client, body)
+    assert res.status_code == 409 and res.json["code"] == "origin_copy_axis_layout", res.json
+    assert not list(app.project_export_dir().glob("*.opju"))
+    fields = res.json["params"]["scales"][series["id"]]
+    assert fields["colorbar_rect"] == scale["colorbar_rect"]
+    scale["colorbar_style"]["layer_anchor"] = fields["colorbar_style"]["layer_anchor"]
+    hot, res = _save(client, body)
+    cold = _import(client, _copy(res))
+    assert _render(client, cold["chart"], cold["patches"], file=cold["id"])["svg"] == hot["svg"]
+
+
 def _selected_boundaries(raw, first):
     _, at = opju.varint(raw, first.span[0])
     packet = opju.sparse(raw[at : first.span[1]], 0, first.expanded_size)
@@ -1227,6 +1337,7 @@ def _selected_boundaries(raw, first):
     [
         # Four selected boundaries, as drawn by Copy Page at 600 dpi.
         ("ColormapLine", "y", ["−1.000", "−0.3333", "0.5000", "1.000"]),
+        ("csunburst", "y", ["10.00", "16.80", "25.19", "30.40"]),
     ],
 )
 def test_scale_tick_selection_uses_the_existing_fixed_locator(project, name, dimension, labels):
@@ -1241,6 +1352,10 @@ def test_scale_tick_selection_uses_the_existing_fixed_locator(project, name, dim
             data, dict(tavotto="t", matplotlib="m", numpy="n"), page="Graph1", fields=fields
         )
         _, (sid, table), _ = fields[gid, "major_values"]
+        if name == "csunburst":
+            _, rings, kind = fields["colorbar:" + sid, "cmap"]
+            assert kind == "ring_palettes" and rings[0] == table and len(rings) == 3
+            return rings
         return (table,)
 
     first, *unused = tables(raw)
@@ -1416,6 +1531,8 @@ def test_counted_scale_tick_selection_preserves_both_pens_across_varint_sizes():
                 "1.000",
             ],
         ),
+        ("PolarHeatmap", "x", 3, ["5.200", "10.880"]),
+        ("csunburst", "y", 0, ["10", "12", "14", "16", "18", "20", "22", "24", "26", "28", "30"]),
     ],
 )
 def test_scale_number_format_is_a_live_tick_edit(project, name, axis, places, labels):
@@ -1489,6 +1606,33 @@ def test_fixed_scale_numbers_match_viewer_copy_page(source, page, dim, expected)
     formatter = svgchart._scale_number_formatter(scale)
     ticks = chartmanifest.scale_ticks(scale, scale["levels"])
     assert [formatter(v) for v in ticks] == expected
+
+
+def test_scale_inheritance_overrides_an_explicit_dormant_token():
+    raw = (FIXTURES / "PolarHeatmap.opju").read_bytes()
+    fields = {}
+    engine = dict(tavotto="t", matplotlib="m", numpy="n")
+    originchart.import_page(raw, engine, fields=fields)
+    span, edges, _ = fields["axes_1.xticks", "format"]
+    body = bytearray(opju.lz4_object(raw, *span, limit=8192))
+    other = body[edges["left"].start : edges["left"].end]
+    # Copy Page shows 5.200 and 10.88 with inherited numbers even when
+    # the label edge contains a complete, but dormant, ".3" token.
+    originscaleaxis.write_edges(body, edges, dict(format="%.3f"))
+    updated = originscaleaxis.read(body)
+    assert body[updated["left"].start : updated["left"].end] == other
+
+    assert _scale_from_settings(raw, span, body)["colorbar_decimal_places"] == 3
+    body[24] |= originscaleaxis.INHERIT_FORMAT
+    inherited = _scale_from_settings(raw, span, body)
+    assert inherited["colorbar_significant_digits"] == 4
+    assert "colorbar_decimal_places" not in inherited
+    # A damaged length must not absorb a decoration or borrow the other
+    # edge's valid number format.
+    right = updated["right"]
+    offset = right.end - len(right.suffix) + right.number_format().start + 1
+    body[offset] = 255
+    assert originscaleaxis.read(body)["right"].number_format() is None
 
 
 def test_scale_auto_restores_the_source_precision_when_saving_another_edit(project):
