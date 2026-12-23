@@ -55,29 +55,34 @@ function ElementQuickInner({
 
   if (role === 'line' || role === 'linecoll') {
     const ls = w.fieldOf('linestyle')
+    // 只画标记的曲线：线条的颜色 / 线宽此刻改了不起作用（判据与属性页同源），两个位置让给标记的颜色与大小
+    const markersOnly = !w.shown('linewidth') && w.shown('markersize')
+    const hollow = String(w.read('markerfacecolor') ?? 'none').toLowerCase() === 'none'
+    const ink = w.shown('color') || !markersOnly ? 'color' : hollow ? 'markeredgecolor' : 'markerfacecolor'
+    const size = markersOnly ? 'markersize' : 'linewidth'
     return (
       <span className="flex items-center gap-1">
-        {w.has('color') && (
+        {w.has(ink) && (
           <ColorField
-            ariaLabel={propLabel('color', role)}
-            value={String(w.read('color') ?? '#000000')}
-            onChange={(v) => w.write('color', v, true)}
+            ariaLabel={propLabel(ink, role)}
+            value={String(w.read(ink) ?? '#000000')}
+            onChange={(v) => w.write(ink, v, true)}
             onGestureEnd={w.endGesture}
           />
         )}
-        {w.has('linewidth') && (
+        {w.has(size) && (
           <NumberField
             fill
             className="w-[76px] shrink-0"
             // 读数、界、收进来的值都是页面上的 pt（写入器过 `pagePtLens`，与属性页同一个换算）
-            value={Number(w.read('linewidth') ?? 1)}
-            min={w.pageBound('linewidth', 0.1)}
-            max={w.pageBound('linewidth', 12)}
-            step={0.1}
+            value={Number(w.read(size) ?? 1)}
+            min={w.pageBound(size, markersOnly ? 0 : 0.1)}
+            max={w.pageBound(size, markersOnly ? 20 : 12)}
+            step={markersOnly ? 0.5 : 0.1}
             precision={2}
             unit="pt"
-            title={propLabel('linewidth', role)}
-            onChange={(v) => w.write('linewidth', v)}
+            title={propLabel(size, role)}
+            onChange={(v) => w.write(size, v)}
             onScrubStart={w.beginGesture}
             onScrubEnd={w.endGesture}
           />

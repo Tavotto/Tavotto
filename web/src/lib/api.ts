@@ -4171,6 +4171,8 @@ export interface EditableField {
    * 这个颜色没有单独设过、跟着同一元素的另一条属性走（标记颜色跟线条颜色、描边跟填充）。
    * 改了那一条、画面还没回来时，界面据此显示新值。缺席 = 各是各的；老引擎不发它。
    */
+  /** 这个颜色只管连线：标记的颜色另有取值，不画连线时改它没有效果 */
+  line_only?: boolean
   follows?: string
   /** Current layout units per stored data unit, e.g. columns sharing a category. */
   display_scale?: number

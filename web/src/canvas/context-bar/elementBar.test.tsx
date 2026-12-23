@@ -238,3 +238,45 @@ describe('图例浮动栏的位置名', () => {
     expect(trigger.textContent).toBe('右侧上')
   })
 })
+
+describe('只画标记的曲线：浮动栏给标记的颜色与大小', () => {
+  const lineEl = (over: Record<string, unknown>, only = true): ManifestElement => ({
+    gid: 'axes_0.title', // 与夹具的挂载目标同一个 gid
+    role: 'line',
+    label: '曲线',
+    bbox: [0.3, 0.02, 0.3, 0.07],
+    draggable: false,
+    editable: [
+      f('color', 'color', '#1f77b4', only ? { line_only: true } : {}),
+      f('linewidth', 'number', over.linewidth ?? 1.5, { unit: 'pt' }),
+      f('linestyle', 'enum', over.linestyle ?? 'None', { options: ['-', '--'] }),
+      f('marker', 'enum', over.marker ?? 's', { options: ['s', 'None'] }),
+      f('markersize', 'number', 8, { unit: 'pt' }),
+      f('markerfacecolor', 'color', over.face ?? 'none'),
+      f('markeredgecolor', 'color', '#c0392b'),
+    ],
+  })
+  const mountLine = async (el: ManifestElement) => {
+    useRenderStore.getState().patch(renderKeyOf(livePanel()), {
+      manifest: { ...manifest, elements: [manifest.elements[0], el] },
+    })
+    await mount()
+    return (['颜色', '标记填充', '标记描边'] as const).filter((l) => byLabel(`${l}：取色盘`))
+  }
+  const size = () => document.querySelector<HTMLInputElement>('input[inputmode="decimal"]')
+
+  it('空心标记给描边色，实心给填充色，数值是标记大小', async () => {
+    expect(await mountLine(lineEl({}))).toEqual(['标记描边'])
+    expect(size()!.ariaLabel ?? size()!.getAttribute('aria-label')).toContain('标记大小')
+    expect(size()!.value).toBe('8')
+  })
+  it('实心标记给填充色', async () => {
+    expect(await mountLine(lineEl({ face: '#00aa00' }))).toEqual(['标记填充'])
+  })
+  it('标记跟着曲线颜色走：仍是「颜色」；有连线时一切照旧', async () => {
+    expect(await mountLine(lineEl({}, false))).toEqual(['颜色'])
+    await act(async () => root.unmount())
+    expect(await mountLine(lineEl({ linestyle: '-' }))).toEqual(['颜色'])
+    expect(size()!.ariaLabel ?? size()!.getAttribute('aria-label')).toContain('线宽')
+  })
+})

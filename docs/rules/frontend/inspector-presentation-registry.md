@@ -162,6 +162,13 @@ order: 90
 - 小图示此刻的样子只经 `pendingGlyph.ts`：引擎的 `glyph` 叠上还没画出来的取值；「修改」列表与图例卡都用它。
 - 看护 `tests/test_field_follows.py`、`web/src/components/inspector/pendingGlyph.test.tsx`。
 
+## 没有连线的曲线（2026-12-23，维护者选定）
+
+- `linestyle` 为 None / 空：线宽收起；颜色带不动标记时也收起。带不带得动由引擎说（只读事实 `field.line_only`，`manifest._line_only`），界面不推算；
+  图例项同一条规则，但与线同色的标记会一起改（`legendmodel.markers_in_line_color`）。用户改过的照旧留着。
+- 浮动工具条经 `ElementWriter.shown` 用同一条判据，空出的两格给标记颜色（空心给描边、实心给填充）与标记大小，宽度不变。
+- 看护 `tests/test_line_only_color.py`（逐条核对图真的变没变）、`registry.test.ts`、`elementBar.test.tsx`。
+
 ## 速查表原要点（2026-09-25 迁入，#608）
 
 `web/AGENTS.md` 那一行的「必守要点」从这天起只留索引（Codex 自动拼接的 32 KiB 上限，#608）。

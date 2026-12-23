@@ -102,6 +102,7 @@ from legendmodel import (
     legend_proxy_names,
     legend_style_mismatch,
     legend_verified_gid,
+    markers_in_line_color,
     proxy_series_match,
     series_label_key,
     series_parts_index,
@@ -2736,6 +2737,17 @@ def _follows(raw, word: str, prop: str) -> dict:
     return {"follows": prop} if isinstance(raw, str) and raw == word else {}
 
 
+def _line_only(ln, *, matching: bool = False) -> dict:
+    """这条线的颜色带不带得动标记：标记填充 / 描边都另有取值时发 `line_only`，不画连线时改颜色就没有效果。
+    `matching`：图例示意线改色时，与线同色的标记也一起改（`legendmodel._line_set_color`），算带得动。"""
+    raws = (ln._markerfacecolor, ln._markeredgecolor)  # noqa: SLF001
+    if any(isinstance(raw, str) and raw == "auto" for raw in raws):
+        return {}
+    if matching and markers_in_line_color(ln):
+        return {}
+    return {"line_only": True}
+
+
 def _line_fields(ln, state: FigState, gid: str) -> list[dict]:
     lab = str(ln.get_label())
     current = ln.get_marker()
@@ -2754,7 +2766,12 @@ def _line_fields(ln, state: FigState, gid: str) -> list[dict]:
     )
     return [
         {"prop": "label", "type": "text", "value": "" if lab.startswith("_") else lab},
-        {"prop": "color", "type": "color", "value": to_hex(ln.get_color())},
+        {
+            "prop": "color",
+            "type": "color",
+            "value": to_hex(ln.get_color()),
+            **_line_only(ln),
+        },
         {
             "prop": "linewidth",
             "type": "number",
@@ -3920,6 +3937,7 @@ def _legend_entry_fields(t, state: FigState, gid: str) -> list[dict]:
                     model.cell_color(j) if model.cell_color(j) is not None else _handle_color_of(h)
                 ),
                 "group": "图例项",
+                **(_line_only(h, matching=True) if isinstance(h, Line2D) else {}),
             }
         )
     if "handle_linestyle" in props:
