@@ -51,6 +51,7 @@ from . import (
     mechgroup,
     pathedit as pedit,
     prousage,
+    scenecurves,
     styletokens,
     vecops,
     vectorcheck,
@@ -140,6 +141,8 @@ def error_hint(err: dict) -> str:
             f"找不到「{t}」：本批里没有这个名字，画布上也没有同名对象；请改用本批先声明的条目名，或场景里给的名字。"
             f' "{t}" does not exist in this batch or on the canvas; use a name declared earlier in the batch, or a name from the scene.'
         )
+    if code == "bad_item" and field and isinstance(err.get("detail"), str):
+        return f"条目「{field}」写法不对的地方：{err['detail']}。"
     if (
         code == "out_of_range"
         and err.get("item")
@@ -161,6 +164,12 @@ def error_hint(err: dict) -> str:
             f' Item "{item}": {field} is out of range; it must be {en}.'
         )
     return ""
+
+
+def _solve_detail(err: dict) -> dict:
+    """求解错误里帮 Agent 改对的那几项；写法不对的另带具体是哪里（`error_hint` 念出来）。"""
+    keys = ("target", "forward", *(("detail",) if err.get("code") == "bad_item" else ()))
+    return {k: err[k] for k in keys if k in err}
 
 
 def _new_object_error(e: dict, to_check: list, i: int) -> "EditError":
@@ -192,7 +201,7 @@ OPS_DOC = (
     "trim/merge/crop}；offset {id, delta_mm, join?: miter/round/bevel}；outline_stroke {id}；simplify {id, tolerance_pt?}；"
     "convert_to_path {ids}（形状 / 箭头换成同 id 的路径）。布尔 / 偏移收路径与封闭形状，轮廓化另收直线 / 箭头，简化只收 path。"
     "rename_group {group, name}（改组名，写同组全部成员；name 空串 = 去掉名字；组 id 取场景 vector_objects 的 group）；"
-    "add {items: [条目…]}（在画布上新增标注：箭头 / 文字 / 括号 / 外框 / 连线 / 形状；一个 add 是一步；"
+    "add {items: [条目…]}（在画布上新增标注：箭头 / 文字 / 括号 / 外框 / 连线 / 形状 / 自由曲线，形状与曲线可以成批重复；一个 add 是一步；"
     "item 锚点可以引用本批里先声明的条目，也可以引用画布上已落地的对象——用场景里给的名字（对象显示名或组名），不要求同批声明）。"
     + vectorscene.ITEMS_DOC
     + mechanism.ITEMS_DOC
@@ -1894,6 +1903,22 @@ def _label_obstacles(
             p0 = vectorgeom.rotate_about((x + a["rx"] * w, y + a["ry"] * h), c, deg)
             p1 = vectorgeom.rotate_about((x + b["rx"] * w, y + b["ry"] * h), c, deg)
             obs.append(labelavoid.Obstacle(name, seg=(p0, p1), refs=refs))
+        elif o.get("type") == "path" and (
+            lines := [scenecurves.flatten(sp) for sp in vectorgeom.world_subpaths(o)]
+        ):
+            # 自由曲线 / 折线：按真实走向挡，不拿外接框（一条拱形的膜不该把它下面的空地全占了）
+            ring = lines[0] if len(lines) == 1 and o.get("fill") else None
+            for k, line in enumerate(lines):
+                obs.append(
+                    labelavoid.Obstacle(
+                        name,
+                        line=line,
+                        filled=bool(o.get("fill")) and (ring is not None or k == 0),
+                        refs=refs,
+                        shape="path" if ring is not None else None,
+                        stroke_pt=float(o.get("strokePt") or 0.0),
+                    )
+                )
         elif all(k in o for k in ("x", "y", "w", "h")):
             obs.append(
                 labelavoid.Obstacle(
@@ -1935,7 +1960,12 @@ def _avoid_labels(s: _State, i: int, items: list[dict], prep, solved: dict) -> t
         if it.get("kind") == "text" and "place" in it:
             if not labelavoid.valid_place(it["place"]) or not labelavoid.anchored_on_item(it):
                 raise EditError("bad_item", i, str(it.get("name")))
-    batch_names = {*mechanism.anchor_boxes(prep), *(str(o.get("id")) for o in solved["objects"])}
+    repeat_box = {n: r["box"] for n, r in (solved.get("repeats") or {}).items()}
+    batch_names = {
+        *mechanism.anchor_boxes(prep),
+        *(str(o.get("id")) for o in solved["objects"]),
+        *repeat_box,
+    }
     table = vectorgeom.canvas_name_table(s.live())  # 画布上已落地对象的可引用名 → 外接框（#2434）
     resolved = solved.get("resolutions") or {}
 
@@ -1956,7 +1986,7 @@ def _avoid_labels(s: _State, i: int, items: list[dict], prep, solved: dict) -> t
     ]
     moving = {str(it["name"]) for it in movers}
     obj_box = {str(o.get("id")): vectorgeom.rotated_box(o) for o in solved["objects"]}
-    boxes = {**mechanism.anchor_boxes(prep), **obj_box}
+    boxes = {**mechanism.anchor_boxes(prep), **obj_box, **repeat_box}
     frame_obj = next(
         (
             o
@@ -2061,6 +2091,7 @@ def _avoid_labels(s: _State, i: int, items: list[dict], prep, solved: dict) -> t
         canvas_items=vectorgeom.canvas_name_table(
             s.live()
         ),  # 跨批锚点（#2434）：重解也要认画布上的命名对象
+        canvas_objects=s.live(),
     )
     if not solved2["ok"]:
         err = solved2["errors"][0]
@@ -2069,7 +2100,7 @@ def _avoid_labels(s: _State, i: int, items: list[dict], prep, solved: dict) -> t
             code if code in ERROR_CODES else "bad_item",
             i,
             err.get("item") or err.get("detail"),
-            {k: err[k] for k in ("target", "forward") if k in err},
+            _solve_detail(err),
         )
     # 终验：重新解出来的几何下，参与的标签有没有压到东西（引用它的箭头随它移动，所以要用新几何核，不是第一次的）
     obstacles2 = _label_obstacles(
@@ -2217,6 +2248,7 @@ def _op_add(s: _State, i: int, op: dict) -> None:
             page=s.page,
             known_items=mechanism.anchor_boxes(prep),
             canvas_items=vectorgeom.canvas_name_table(live),
+            canvas_objects=live,
         )
         vectorgeom.stamp_canvas_refs(solved, items, live)
         if solved["ok"] and any(labelavoid.participates(it) for it in items):
@@ -2234,9 +2266,11 @@ def _op_add(s: _State, i: int, op: dict) -> None:
             code if code in ERROR_CODES else "bad_item",
             i,
             err.get("item") or err.get("detail"),
-            {k: err[k] for k in ("target", "forward") if k in err},
+            _solve_detail(err),
         )
     free_locals = {o.get("id") for o in solved["objects"]}
+    member_of = solved.get("member_of") or {}
+    mechanism.spread_repeats(prep, member_of)
     # 机理图对象在前（框 = 背景），其余条目的对象（箭头、文字）在后：叠放顺序 背景 → 其余
     to_check = [
         *prep.objects,
@@ -2258,6 +2292,7 @@ def _op_add(s: _State, i: int, op: dict) -> None:
     refs = {
         pid: (e.get("panel") or {}).get("id") for pid, e in s.panels.items() if isinstance(e, dict)
     }
+    group_of = vectorscene.repeat_groups(solved, checked)
     new_ids: dict[str, str] = {}
     minted: list[tuple[str, dict]] = []
     for obj in checked["objects"]:
@@ -2274,12 +2309,17 @@ def _op_add(s: _State, i: int, op: dict) -> None:
                 spec = entry.get("item")
                 if isinstance(spec, dict) and "id" not in spec and "group" not in spec:
                     tid = new_ids.get(prep.anchor_ids.get(spec.get("name"), spec.get("name")))
-                    if tid:
+                    if spec.get("name") in group_of:  # 锚在批量重复的整批上：目标是那个组
+                        spec["group"] = group_of[spec["name"]]
+                    elif tid:
                         spec["local_id"] = tid
         made = {**final.get(local, obj), "id": nid, **({"anchor": anchor} if anchor else {})}
         if local in prep.canvas_members:  # 跨批归入画布上已有的示意图框：沿用那个框的组链与组名
-            made.update(mechanism.canvas_group_fields(prep.canvas_members[local]))
-        refs_here = {**(made.get("styleRefs") or {}), **s.refmap.get(local, {})}
+            made.update(mechanism.canvas_group_fields(prep.canvas_members[local], made))
+        refs_here = {
+            **(made.get("styleRefs") or {}),
+            **s.refmap.get(member_of.get(local, local), {}),
+        }
         if refs_here:
             made["styleRefs"] = refs_here  # 校验之后才挂：字段表里没有它，Agent 不能直接写
         minted.append((local, made))
@@ -2315,15 +2355,16 @@ def _op_add(s: _State, i: int, op: dict) -> None:
         s.reindex()
         nid = new["id"]
         s.touched.add(nid)
+        item = member_of.get(local, local)
         deps = sorted(
             {
                 real
                 for pid in dep_panels.get(
-                    local, set().union(*dep_panels.values()) if dep_panels else set()
+                    item, set().union(*dep_panels.values()) if dep_panels else set()
                 )
                 if (real := refs.get(pid))
             }
-            | canvas_deps.get(local, set())
+            | canvas_deps.get(item, set())
         )
         change: dict = {"id": nid, "added": True}
         if deps:

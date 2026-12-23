@@ -69,14 +69,15 @@ ERROR_CODES = (
 
 #: 标注条目的写法说明（给内置助手看；插件 `server._LAYOUT_ITEMS` 是另一份字面量，`test_agent_layout_tools` 钉两份一致）
 ITEMS_DOC = (
-    "要加的元素（场景描述，不是坐标）。每项 {kind, name, …}：kind ∈ arrow / text / shape / bracket / connector / box；"
+    "要加的元素（场景描述，不是坐标）。每项 {kind, name, …}：kind ∈ arrow / text / shape / curve / bracket / connector / box；"
     "位置一律写锚点 {anchor: {data|element|panel|item: …}, offset_mm?}——"
     "data = {panel, axes, x, y}（数据坐标，引擎从这次导出实测）、element = {panel, gid, point}（场景里的元素）、"
     "panel = {id, point}（子图框的方位点 nw/n/ne/w/center/e/sw/s/se）、item = {name, point}（本批里另一个元素）。"
     "box 例：{kind: box, name: frame, fit: [{panel: {id: P1}}], padding_mm: 1.5}（fit 是目标列表，每个目标是单键对象）。"
     'shape 例：{kind: shape, name: star1, shape: star, at: {anchor: {panel: {id: P1, point: nw}}, offset_mm: [8, 8]}, size_mm: [6, 6], fill: "#FFDE00", stroke: false, rotationDeg: 20}'
     "（shape 取 rect / ellipse / triangle / diamond / polygon / star；polygon、star 的 sides 3–12，star 的 starRatio 0.05–0.95，rotationDeg −360–360）。"
-    "显著性星号 / n.s. / p 值 / n 必须写 provenance: user（用户说的）或 data（数据里算出来的），否则整批要用户确认。"
+    + vectorscene.CURVE_DOC
+    + "显著性星号 / n.s. / p 值 / n 必须写 provenance: user（用户说的）或 data（数据里算出来的），否则整批要用户确认。"
 )
 
 
@@ -389,6 +390,7 @@ _KIND_WORD = {
     "arrow": "箭头",
     "text": "文字",
     "shape": "形状",
+    "curve": "曲线",
     "bracket": "显著性括号",
     "connector": "连线",
     "box": "外框",
@@ -415,7 +417,9 @@ def describe(items: list, solved: dict, panels: dict) -> list[dict]:
     for it in items:
         name = it.get("name")
         parts = []
-        for rec in by_item.get(name, []):
+        # 批量重复：整批只说一条，锚点按第一个成员说
+        members = ((solved.get("repeats") or {}).get(name) or {}).get("members")
+        for rec in by_item.get(members[0] if members else name, []):
             said = _say_anchor(rec["anchor"], panels)
             said["role"] = rec.get("role")
             parts.append(said)
@@ -426,6 +430,8 @@ def describe(items: list, solved: dict, panels: dict) -> list[dict]:
         head = _KIND_WORD.get(it.get("kind"), it.get("kind"))
         if it.get("kind") == "text":
             head += f"「{it.get('text')}」"
+        if members:
+            head += f"「{name}」× {len(members)}"
         body = "；".join(f"{_ROLE_WORD.get(p['role'], p['role'] or '')} {p['text']}" for p in parts)
         out.append(
             {
@@ -521,7 +527,11 @@ def _plan(lay: Layout, canvas: dict, items: list, measure: Measure, fingerprint,
     # `item` 锚点：本批里没有这个名字时，找画布上已落地的对象（显示名 / 组名，与矢量编辑的 `add` 同一套解析，ADR 0223 第 2 期先决 ①）
     live = [o for o in canvas.get("objects") or [] if isinstance(o, dict)]
     solved = vectorscene.solve(
-        items, panels, page=page, canvas_items=vectorgeom.canvas_name_table(live)
+        items,
+        panels,
+        page=page,
+        canvas_items=vectorgeom.canvas_name_table(live),
+        canvas_objects=live,
     )
     if not solved["ok"]:
         return {"ok": False, "errors": solved["errors"], "unmeasured": unmeasured}
@@ -545,6 +555,7 @@ def _plan(lay: Layout, canvas: dict, items: list, measure: Measure, fingerprint,
     )
     echo = describe(items, solved, panels)
     objects = []
+    group_of = vectorscene.repeat_groups(solved, checked)
     by_real = {real: local for local, real in checked["id_map"].items()}
     for obj in checked["objects"]:
         a = _persisted_anchor(by_real.get(obj["id"], ""), solved, refs)
@@ -553,7 +564,9 @@ def _plan(lay: Layout, canvas: dict, items: list, measure: Measure, fingerprint,
                 "item"
             )  # 同批目标：补记它落成的对象 id（引线跟随靠它，与矢量编辑的 `add` 同一个字段）
             if isinstance(spec, dict) and "id" not in spec and "group" not in spec:
-                if tid := checked["id_map"].get(spec.get("name")):
+                if spec.get("name") in group_of:  # 锚在批量重复的整批上：目标是那个组
+                    spec["group"] = group_of[spec["name"]]
+                elif tid := checked["id_map"].get(spec.get("name")):
                     spec["local_id"] = tid
         objects.append({**obj, **({"anchor": a} if a else {})})
     failed = [f for f in verdict["facts"] if f["status"] == "fail"]
