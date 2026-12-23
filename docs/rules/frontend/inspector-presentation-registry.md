@@ -155,13 +155,6 @@ order: 90
 - 没有这一笔颜色（空心散点的填充、`fill_between` 默认的描边）报 `NO_COLOR`，不报黑色。
 - 看护 `tests/test_field_mixed_and_no_color.py`、`web/src/components/inspector/fieldMixedFact.test.tsx`。
 
-## 刚改完、画面还没回来：`field.follows` 与 `pendingGlyph.ts`（2026-12-23）
-
-- 标记颜色没单独设过时跟着线条颜色、散点描边跟着填充，引擎给字段加只读事实 `follows: "<prop>"`（`manifest._follows`）。界面读当前值
-  只经 `textStyleModel.fieldOverride`：自己的 override 优先，其次是所跟随那一条的。不许按「两个颜色相等」去猜跟随。
-- 小图示此刻的样子只经 `pendingGlyph.ts`：引擎的 `glyph` 叠上还没画出来的取值；「修改」列表与图例卡都用它。
-- 看护 `tests/test_field_follows.py`、`web/src/components/inspector/pendingGlyph.test.tsx`。
-
 ## 速查表原要点（2026-09-25 迁入，#608）
 
 `web/AGENTS.md` 那一行的「必守要点」从这天起只留索引（Codex 自动拼接的 32 KiB 上限，#608）。

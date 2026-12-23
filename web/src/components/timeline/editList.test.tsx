@@ -16,8 +16,7 @@ import { seedExactRender } from '@/test/renderFixtures'
 import { emptyProject, type PanelObject, type PanelOverride } from '@/types/document'
 import { engineLabel } from '../inspector/roles/registry'
 import { TooltipProvider } from '../ui/Tooltip'
-import { sampleValues } from '../inspector/pendingGlyph'
-import { editGroups, editValue } from './editListModel'
+import { editGroups, editValue, sampleValues } from './editListModel'
 import { TimelineTab } from './TimelineTab'
 
 globalThis.IS_REACT_ACT_ENVIRONMENT = true

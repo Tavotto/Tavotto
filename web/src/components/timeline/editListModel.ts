@@ -95,3 +95,13 @@ export function editGroups(panel: PanelObject, manifest: Manifest | null): EditG
   })
   return [...groups.values()].reverse()
 }
+
+/** 小样张取值：元素此刻的值；柱形系列的填充色取每根柱子自己的颜色 */
+export function sampleValues(gid: string, manifest: Manifest | null): (prop: string) => unknown {
+  const value = (g: string, prop: string) => manifest?.elements.find((e) => e.gid === g)?.editable.find((f) => f.prop === prop)?.value
+  return (prop) => {
+    if (prop !== 'facecolor') return value(gid, prop)
+    const bars = (manifest?.elements ?? []).filter((e) => e.gid.startsWith(`${gid}.bar_`)).map((e) => value(e.gid, prop))
+    return bars.length ? bars : value(gid, prop)
+  }
+}

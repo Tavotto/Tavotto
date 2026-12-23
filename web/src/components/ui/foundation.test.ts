@@ -326,7 +326,7 @@ const RULES: Rule[] = [
       '/src/components/inspector/CanvasPage.tsx': { count: 2, why: '文档数据：页面底色缺省 #FFFFFF' },
       '/src/components/inspector/TextSection.tsx': { count: 2, why: '文档数据：文字框底色 / 边框色的缺省值' },
       '/src/components/inspector/ElementInspector.tsx': { count: 2, why: '文档数据：取色框没有值时的 #000000' },
-      '/src/components/inspector/pendingGlyph.ts': { count: 1, why: '文档数据：图例句柄与线条颜色缺省 #000000（随取值从 LegendCard 搬来）' },
+      '/src/components/inspector/LegendCard.tsx': { count: 1, why: '文档数据：图例句柄颜色缺省 #000000' },
       '/src/components/inspector/controls/ColorbarPickers.tsx': { count: 2, why: '文档数据：色条样张的兜底色标' },
       '/src/components/inspector/controls/SpineFrameCard.tsx': { count: 2, why: '文档数据：边框 / 刻度颜色缺省 #000000' },
       '/src/components/inspector/controls/TypographyControls.tsx': { count: 1, why: '文档数据：文字颜色缺省 #000000' },

@@ -104,14 +104,6 @@ describe('一个元素内部的「多个值」', () => {
     expect(fieldMixed(panelWith([]), el, 'alpha')).toBe(true)
   })
 
-  it('跟随另一条属性的字段：带着那条修改画出来仍标 mixed 就照实说', () => {
-    const at = (value: unknown) => panelWith([{ gid: GID, prop: 'facecolor', value }])
-    const el = { ...scatter(false), editable: [{ prop: 'edgecolor', type: 'color', value: '#111111', mixed: true, follows: 'facecolor' }] } as ManifestElement
-    seedExactRender(at('#00ff00'), { stem: 'F', size_mm: [80, 60], elements: [el] } as unknown as Manifest)
-    expect(fieldMixed(at('#00ff00'), el, 'edgecolor')).toBe(true)
-    expect(fieldMixed(at('#0000ff'), el, 'edgecolor')).toBe(false)
-  })
-
   it('收起的「字体与颜色」摘要不写第一个刻度的字体', () => {
     const f = { prop: 'fontfamily', type: 'enum', value: 'serif', options: ['serif'] } as EditableField
     const fold = { spec: { id: 'fontcolor', labelKey: 'x', props: ['fontfamily'] }, fields: [f] } as unknown as Parameters<typeof foldValue>[0]

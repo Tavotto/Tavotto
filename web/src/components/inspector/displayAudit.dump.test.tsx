@@ -18,9 +18,9 @@ import { useUiStore } from '@/store/uiStore'
 import { seedExactRender } from '@/test/renderFixtures'
 import { queryAllOf, queryAtMostOne } from '@/test/requireOne'
 import { emptyProject, type PanelObject } from '@/types/document'
+import { sampleValues } from '@/components/timeline/editListModel'
 import { ElementInspector } from './ElementInspector'
 import { ElementSample } from './ElementSample'
-import { pendingElementGlyph, sampleValues } from './pendingGlyph'
 
 vi.mock('@/lib/api', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/api')>()),
@@ -97,7 +97,7 @@ describe.skipIf(!DIR)('显示一致性排查：界面取样', () => {
               root.render(
                 <TooltipProvider>
                   <ElementInspector panel={panel} />
-                  <div data-sample><ElementSample role={el.role} v={sampleValues(el.gid, fig.manifest, panel)} glyph={pendingElementGlyph(panel, el)} /></div>
+                  <div data-sample><ElementSample role={el.role} v={sampleValues(el.gid, fig.manifest)} glyph={el.glyph} /></div>
                 </TooltipProvider>,
               )
             })
