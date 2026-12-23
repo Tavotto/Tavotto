@@ -766,6 +766,10 @@
         "title": "Heatmap",
         "why": "Rows and columns are the same items; each cell's color shows the value between them."
       },
+      "forest": {
+        "title": "Forest plot",
+        "why": "Each row is one item; the square marks its estimate and the line shows the confidence interval given in your table."
+      },
       "hist": {
         "title": "Histogram",
         "why": "Shows where the values cluster and how widely they spread."

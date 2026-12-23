@@ -762,6 +762,10 @@
         "title": "Mapa de calor",
         "why": "Linhas e colunas são os mesmos itens; a cor de cada célula indica o valor entre eles."
       },
+      "forest": {
+        "title": "Gráfico de floresta",
+        "why": "Cada linha é um item; o quadrado indica a estimativa e o traço, o intervalo de confiança informado na tabela."
+      },
       "hist": {
         "title": "Histograma",
         "why": "Mostra onde os valores se concentram e quão dispersos estão."

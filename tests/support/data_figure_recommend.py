@@ -187,7 +187,7 @@ METHODS: dict[str, tuple[str, str, str]] = {
     "heatmap_square": ("coded", "matrix", "方阵热图"),
     "stacked_bar": ("coded", "composition", "堆叠柱（构成）"),
     "grouped_bar": ("coded", "composition", "同一整体的各部分并排的柱（构成）"),
-    "interval_errorbar": ("no_template", "interval", "点 + 给定上下限的区间线"),
+    "forest": ("coded", "interval", "森林图：估计值 + 表里现成的置信区间"),
     "trajectories": ("no_template", "trajectories", "逐个体轨迹 + 汇总线"),
     # missing：规则与模板都没有
     "scatter_identity": ("coded", "relationship", "等比例坐标轴 + y = x 参考线的散点（G-026）"),
@@ -283,7 +283,7 @@ def classify(rec: dict | r.FigureRecipe) -> str | None:
         "paired": "paired_lines",
         "matrix": "heatmap",
         "composition": "stacked_bar",
-        "interval": "interval_errorbar",
+        "interval": "forest",
         "trajectories": "trajectories",
     }
     if fam == "composition":
