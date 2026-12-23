@@ -22,6 +22,9 @@ _TABLE = Path(__file__).resolve().parent.parent / "profiles" / "style_tokens.jso
 
 PRESETS = ("color", "gray")
 ROLES = ("membrane", "membrane_protein", "soluble", "nucleic", "organelle", "accent")
+#: 给模型 / Agent 看的颜色名 → 上面的角色。角色的键是历史名字（文档里已经存着，不改），只在内部用：
+#: 说明里只讲颜色 1–5 与强调色，不带任何学科的意思（2026-12-23 维护者：通用绘图，不偏某一领域）
+SWATCHES = {**{f"color{i + 1}": r for i, r in enumerate(ROLES[:5])}, "accent": "accent"}
 #: 条目的 `role` 简写除了上面的角色，还认这几个中性槽（只给文字 / 箭头用）
 NEUTRAL_ROLES = ("text", "text.muted", "arrow", "arrow_accent", "container")
 
@@ -168,6 +171,7 @@ def bind(field: str, path: object, eff: dict) -> tuple[Any, dict]:
 def role_refs(role: object, item_kind: str) -> dict[str, str]:
     """`role` 简写 → {字段: token 路径}。形状用「填充 + 线色 + 线宽」，文字只管颜色，箭头 / 连线管线色 + 线宽。
     `container`（容器：示意图框外框、细胞外壳这类包住别的东西的框）：示意图框只管线色 + 线宽（填充缺省不涂，要涂另写引用）；形状三项都管。"""
+    role = SWATCHES.get(role, role) if isinstance(role, str) else role
     if role == "container":
         if item_kind == "frame":
             return {"color": "container.line", "strokePt": "container.stroke"}

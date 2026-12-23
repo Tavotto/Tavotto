@@ -1,0 +1,457 @@
+"""从零画的整张图落到画布时，把路径整理成人手好改的样子（ADR 0223 修订 2026-12-23）。画面不变，只换表达：
+
+1. 锚点数量与位置：去掉直线中间多余的锚点与重合的锚点；曲线凸出锚点之外的地方补一个锚点（切开，曲线一点不变）；
+   两侧手柄成一条直线的锚点标成「平滑」，拖手柄时不折出尖角。
+2. 一样东西一个对象：一条路径里几段不相连的线 / 几个分开的图形拆开；细小的纹理短线（一段不到 `MARK_MM`）仍合成一条。
+3. 箭头是真箭头：线端接着的实心小三角换成这根线自己的箭头头，拖线端时头跟着走。箭头头只有三档大小，取最近的一档，
+   尖端位置不变；差得太多的不换。
+4. 圆角矩形换成原生矩形，圆角可以直接调。
+
+纯函数，坐标是页面毫米，对象是 `svgimport` 的画布对象（未旋转）。"""
+
+from __future__ import annotations
+
+import math
+
+from ..rendercore import geometry
+from . import mechcheck, pathquality, scenecurves, vectorgeom
+
+PT = 25.4 / 72
+#: 偏离直线多少 mm 以内的锚点算多余
+FLAT_MM = 0.005
+#: 每段都短于它的多段路径是纹理，不拆
+MARK_MM = 4.0
+#: 实心三角与原生箭头头（长 4 倍线宽、半宽 1.7 倍线宽，三档大小）差多少还能换
+HEAD_RATIO = (0.55, 1.35)
+HEAD_ASPECT = (0.55, 1.3)
+#: 原生箭头头宽 / 长
+_NATIVE_ASPECT = 2 * 1.7 / 4.0
+
+
+def _d(a, b) -> float:
+    return math.dist(a, b)
+
+
+def _straight(a: dict, b: dict) -> bool:
+    return _d(a["out"], a["p"]) < 1e-6 and _d(b["in"], b["p"]) < 1e-6
+
+
+# ------------------------------------------------------------------ 锚点
+def _speck(a: dict, b: dict) -> bool:
+    return all(_d(a["p"], q) < pathquality.EPS_MM for q in (a["out"], b["in"], b["p"]))
+
+
+def _drop_spare(sub: dict) -> dict:
+    """重合的锚点并成一个；直线中间的锚点去掉。"""
+    nodes = [dict(n) for n in sub["nodes"]]
+    closed = sub["closed"]
+    if not closed and len(nodes) > 3 and _d(nodes[0]["p"], nodes[-1]["p"]) < pathquality.EPS_MM:
+        closed = True  # 首尾重合：本来就是闭合的
+    i = 0
+    while len(nodes) > 2 and i < len(nodes):
+        j = (i + 1) % len(nodes)
+        # 两个锚点重合、中间也没有绕出去的弧（花瓣、水滴的起点与终点也重合，那是画出来的东西）
+        if (j or closed) and _speck(nodes[i], nodes[j]):
+            nodes[i]["out"] = nodes[j]["out"]
+            nodes.pop(j)
+            continue
+        i += 1
+    least = 3 if closed else 2
+    i = 0
+    while len(nodes) > least and i < len(nodes):
+        if not closed and i in (0, len(nodes) - 1):
+            i += 1
+            continue
+        a, n, b = nodes[i - 1], nodes[i], nodes[(i + 1) % len(nodes)]
+        if _straight(a, n) and _straight(n, b) and _between(a["p"], n["p"], b["p"]):
+            nodes.pop(i)
+            continue
+        i += 1
+    return {"closed": closed, "nodes": nodes}
+
+
+def _between(a, p, b) -> bool:
+    ab = _d(a, b)
+    if ab < pathquality.EPS_MM:
+        return False
+    ux, uy = (b[0] - a[0]) / ab, (b[1] - a[1]) / ab
+    along = (p[0] - a[0]) * ux + (p[1] - a[1]) * uy
+    off = abs((p[0] - a[0]) * uy - (p[1] - a[1]) * ux)
+    return off <= FLAT_MM and 0 <= along <= ab
+
+
+#: 两侧手柄差不到这么多（弧度，10°）= 想画平滑；对齐后曲线挪动不超过 `_UNSEEN_MM` 才对齐
+_NEARLY_SMOOTH = math.radians(10)
+_UNSEEN_MM = 0.35
+#: 弯箭头延长到尖上时，原来的弧线最多偏这么多
+_ON_CURVE_MM = 0.1
+
+
+def _mark_smooth(sub: dict) -> dict:
+    """两侧手柄成一条直线的锚点 = 平滑点。"""
+    for n in sub["nodes"]:
+        a = (n["p"][0] - n["in"][0], n["p"][1] - n["in"][1])
+        b = (n["out"][0] - n["p"][0], n["out"][1] - n["p"][1])
+        la, lb = math.hypot(*a), math.hypot(*b)
+        if la < pathquality.EPS_MM or lb < pathquality.EPS_MM:
+            continue
+        turn = math.degrees(math.atan2(a[0] * b[1] - a[1] * b[0], a[0] * b[0] + a[1] * b[1]))
+        n["smooth"] = abs(turn) <= pathquality.SMOOTH_WARN_DEG
+    return sub
+
+
+def _line_up(sub: dict) -> dict:
+    """看着平滑、两侧手柄却差几度的锚点：转到一条直线上。
+
+    不转的话拖一侧手柄另一侧不跟着走，一改就折出尖角。短的一侧多转、长的少转，两侧手柄端移动一样多；
+    差得多的是真拐角、曲线会挪得看得出来的，都不动。"""
+    nodes = []
+    for n in sub["nodes"]:
+        a = (n["in"][0] - n["p"][0], n["in"][1] - n["p"][1])
+        b = (n["out"][0] - n["p"][0], n["out"][1] - n["p"][1])
+        la, lb = math.hypot(*a), math.hypot(*b)
+        if min(la, lb) >= pathquality.EPS_MM:
+            turn = math.atan2(b[0] * a[1] - b[1] * a[0], -(a[0] * b[0] + a[1] * b[1]))
+            # 一段的两个手柄都挪 d 时，曲线最多挪 3t(1-t)·d ≤ 3/4 d
+            moved = abs(turn) * la * lb / (la + lb) * 3 / 4
+            if abs(turn) <= _NEARLY_SMOOTH and moved <= _UNSEEN_MM:
+                ta, tb = turn * lb / (la + lb), -turn * la / (la + lb)
+                n = {**n, "in": _turned(n["p"], a, ta), "out": _turned(n["p"], b, tb)}
+        nodes.append(n)
+    return {**sub, "nodes": nodes}
+
+
+def _turned(p: tuple, v: tuple, t: float) -> tuple[float, float]:
+    c, s = math.cos(t), math.sin(t)
+    return (p[0] + v[0] * c - v[1] * s, p[1] + v[0] * s + v[1] * c)
+
+
+def _anchors(sub: dict) -> dict:
+    return _mark_smooth(scenecurves.with_extrema(_line_up(_drop_spare(sub))))
+
+
+# ------------------------------------------------------------------ 拆开
+def _box(sub: dict) -> tuple[float, float, float, float]:
+    pts = scenecurves.flatten(sub)
+    xs, ys = [p[0] for p in pts], [p[1] for p in pts]
+    return min(xs), min(ys), max(xs), max(ys)
+
+
+def _apart(boxes: list[tuple], gap: float) -> bool:
+    return all(
+        a[2] + gap < b[0] or b[2] + gap < a[0] or a[3] + gap < b[1] or b[3] + gap < a[1]
+        for i, a in enumerate(boxes)
+        for b in boxes[i + 1 :]
+    )
+
+
+def _separable(o: dict, subs: list[dict]) -> bool:
+    """拆开后画面不变：没有渐变；半透明的、有填充的（可能是孔）要各在各处。"""
+    if len(subs) < 2 or o.get("fillGradient") or o.get("strokeGradient"):
+        return False
+    solid = all(o.get(k) in (None, 1) for k in ("opacity", "strokeOpacity", "fillOpacity"))
+    if not o.get("fill") and solid:
+        return True
+    gap = 0.0 if o.get("stroke") is False else float(o["strokePt"]) * PT
+    return _apart([_box(s) for s in subs], gap)
+
+
+def _pieces(o: dict, always: bool) -> list[dict]:
+    subs = [s for s in vectorgeom.path_to_mm(o) if len(s["nodes"]) >= 2]
+    if not _separable(o, subs):
+        return [o]
+    if not always and all(max(b[2] - b[0], b[3] - b[1]) < MARK_MM for b in map(_box, subs)):
+        return [o]
+    made = [vectorgeom.path_from_mm({**o, "id": f"{o['id']}_{k}"}, [s]) for k, s in enumerate(subs)]
+    return [o] if any(m is None for m in made) else made
+
+
+# ------------------------------------------------------------------ 箭头
+def _head(o: dict) -> tuple | None:
+    """单个实心等腰三角 → `(底边中点, 长, 宽, 单位方向, 颜色)`。"""
+    if o.get("type") != "path" or not o.get("fill") or o.get("fillGradient"):
+        return None
+    if o.get("stroke") is not False and o.get("color") != o["fill"]:
+        return None
+    subs = vectorgeom.path_to_mm(o)
+    if len(subs) != 1:
+        return None
+    sub = _drop_spare({**subs[0], "closed": True})
+    n = sub["nodes"]
+    if len(n) != 3 or not all(_straight(n[k], n[(k + 1) % 3]) for k in range(3)):
+        return None
+    p = [q["p"] for q in n]
+    best = None
+    for k in range(3):
+        tip, b, c = p[k], p[(k + 1) % 3], p[(k + 2) % 3]
+        s, t, wide = _d(tip, b), _d(tip, c), _d(b, c)
+        mid = ((b[0] + c[0]) / 2, (b[1] + c[1]) / 2)
+        long = _d(tip, mid)
+        if long < 1e-3 or abs(s - t) > 0.06 * max(s, t):
+            continue
+        fit = abs(math.log(max(wide / long, 1e-6) / _NATIVE_ASPECT))
+        if best is None or fit < best[0]:
+            u = ((tip[0] - mid[0]) / long, (tip[1] - mid[1]) / long)
+            best = (fit, (mid, long, wide, u, o["fill"], tip))
+    return best[1] if best else None
+
+
+def _line_ends(o: dict) -> list[tuple]:
+    """开放的线的两端 → `(哪一端, 点, 朝外的单位方向)`。"""
+    if o.get("type") == "arrow":
+        a, b = (
+            (o["x"] + o[k]["rx"] * o["w"], o["y"] + o[k]["ry"] * o["h"]) for k in ("start", "end")
+        )
+        back = [a, b]
+    elif o.get("type") == "path" and not o.get("fill") and len(o["subpaths"]) == 1:
+        sub = vectorgeom.path_to_mm(o)[0]
+        if sub["closed"] or len(sub["nodes"]) < 2:
+            return []
+        back = scenecurves.flatten(sub)
+    else:
+        return []
+    out = []
+    for name, line in (("End", back), ("Start", back[::-1])):
+        tip = line[-1]
+        prev = next((q for q in reversed(line) if _d(q, tip) > 1e-3), None)
+        if prev is not None:
+            long = _d(prev, tip)
+            out.append((name, tip, ((tip[0] - prev[0]) / long, (tip[1] - prev[1]) / long)))
+    return out
+
+
+def _size(o: dict, long: float, wide: float) -> str | None:
+    ratio = long / (4.0 * float(o["strokePt"]) * PT)
+    aspect = wide / long / _NATIVE_ASPECT
+    name, factor = min(
+        geometry.HEAD_SIZE_FACTOR.items(), key=lambda kv: abs(math.log(ratio / kv[1]))
+    )
+    near = HEAD_RATIO[0] <= ratio / factor <= HEAD_RATIO[1]
+    return name if near and HEAD_ASPECT[0] <= 1 / aspect <= HEAD_ASPECT[1] else None
+
+
+def _run_on(curve: tuple, tip, trim: float) -> tuple | None:
+    """一段弯的箭杆 + 尖端 `tip` → 新的两个手柄，尖端就是新的端点。到不了回 None。
+
+    画的时候端点与手柄会一起沿切线缩回 `trim`（`geometry.path_segments`），所以先顺着原来的弯延长（或截短）到
+    「离尖 `trim`」的地方，再把端点与手柄推出去 `trim`：**画出来的**弧线与原来重合，偏差不超过 `_ON_CURVE_MM`。"""
+
+    def at(p, q, t):
+        return (p[0] + (q[0] - p[0]) * t, p[1] + (q[1] - p[1]) * t)
+
+    best = None
+    for k in range(141):
+        t = 0.8 + k / 200
+        a, b, c = (at(curve[i], curve[i + 1], t) for i in range(3))
+        d, e = at(a, b, t), at(b, c, t)
+        end = at(d, e, t)
+        long = _d(d, end)
+        if long < pathquality.EPS_MM:
+            continue
+        push = ((end[0] - d[0]) / long * trim, (end[1] - d[1]) / long * trim)
+        off = (tip[0] - end[0] - push[0], tip[1] - end[1] - push[1])
+        far = math.hypot(*off)
+        if best is None or far < best[0]:
+            best = (far, a, (d[0] + push[0] + off[0], d[1] + push[1] + off[1]))
+    return best[1:] if best is not None and best[0] <= _ON_CURVE_MM else None
+
+
+def _reach(o: dict, which: str, tip, size: str) -> dict | None:
+    """线的这一端伸到三角的尖上（箭头头按尖端画，线自己会回缩）。"""
+    if o["type"] == "arrow":
+        ends = {
+            k: (o["x"] + o[k]["rx"] * o["w"], o["y"] + o[k]["ry"] * o["h"])
+            for k in ("start", "end")
+        }
+        ends[which.lower()] = tip
+        (ax, ay), (bx, by) = ends["start"], ends["end"]
+        x, y = min(ax, bx), min(ay, by)
+        w, h = max(abs(ax - bx), 0.01), max(abs(ay - by), 0.01)
+        at = {
+            k: {"rx": round((q[0] - x) / w, 6), "ry": round((q[1] - y) / h, 6)}
+            for k, q in ends.items()
+        }
+        return {**o, "x": round(x, 6), "y": round(y, 6), "w": round(w, 6), "h": round(h, 6), **at}
+    trim = (
+        4.0 * float(o["strokePt"]) * PT
+        * geometry.HEAD_SIZE_FACTOR[size] * geometry.HEAD_TRIM["triangle"]
+    )  # fmt: skip
+    sub = vectorgeom.path_to_mm(o)[0]
+    nodes = sub["nodes"]
+    end, mate, near, far = (
+        (nodes[-1], nodes[-2], "in", "out") if which == "End" else (nodes[0], nodes[1], "out", "in")
+    )
+    if _straight(*((mate, end) if which == "End" else (end, mate))):
+        end["p"] = end[near] = end[far] = tip
+    elif (longer := _run_on((mate["p"], mate[far], end[near], end["p"]), tip, trim)) is not None:
+        mate[far], end[near] = longer
+        end["p"] = end[far] = tip
+    else:  # 顺着弯到不了尖上：接一小段直的，原来的弧线不动
+        new = {"p": tip, "in": tip, "out": tip, "smooth": False}
+        nodes.insert(len(nodes) if which == "End" else 0, new)
+    return vectorgeom.path_from_mm(o, [sub])
+
+
+def _extent(o: dict) -> tuple[float, float, float, float]:
+    """画到的范围（mm，算上描边与已经接上的箭头头）。"""
+    pad = (
+        0.0
+        if o.get("type") == "text" or o.get("stroke") is False
+        else float(o.get("strokePt") or 0)
+    )
+    headed = any((o.get(f"head{w}") or "none") != "none" for w in ("Start", "End"))
+    pad *= PT * (2.5 if headed else 0.5)
+    return o["x"] - pad, o["y"] - pad, o["x"] + o["w"] + pad, o["y"] + o["h"] + pad
+
+
+def _covers(between: list[dict], head: dict) -> bool:
+    """中间画的东西有没有和三角叠在一起：叠着的话，把三角挪到线那一层会换掉谁盖住谁。"""
+    box = _extent(head)
+    return any(not _apart([box, _extent(o)], -0.01) for o in between)
+
+
+def _join_heads(objs: list[dict]) -> list[dict]:
+    """线端 + 实心三角 → 带箭头头的线。只在同一个组里、颜色相同、方向一致、紧挨着、合并不换遮挡时。"""
+    lines: dict[tuple, list[int]] = {}
+    for i, o in enumerate(objs):
+        if o.get("strokeOpacity") in (None, 1) and _line_ends(o):
+            lines.setdefault((tuple(o.get("groupPath") or ()), o["color"]), []).append(i)
+    heads = {i: h for i, o in enumerate(objs) if (h := _head(o)) is not None}
+    # 两个三角叠在一起是给箭头镶边：换成三档大小就对不齐了，两层都不动
+    edged = {
+        i
+        for i, a in heads.items()
+        for j, b in heads.items()
+        if i != j
+        and _d(a[0], b[0]) < 0.6 * max(a[1], b[1])
+        and a[3][0] * b[3][0] + a[3][1] * b[3][1] > 0.9
+    }
+    gone: set[int] = set()
+    for i, head in heads.items():
+        o = objs[i]
+        if i in edged or o.get("fillOpacity") not in (None, 1):
+            continue
+        mid, long, wide, u, color, tip = head
+        best = None
+        for k in lines.get((tuple(o.get("groupPath") or ()), color), ()):
+            line = objs[k]
+            size = _size(line, long, wide)
+            if size is None or line.get("opacity") != o.get("opacity"):
+                continue
+            if _covers(objs[min(i, k) + 1 : max(i, k)], o):
+                continue
+            for which, at, out in _line_ends(line):
+                if (line.get(f"head{which}") or "none") != "none":
+                    continue
+                dx, dy = at[0] - mid[0], at[1] - mid[1]
+                along, off = dx * u[0] + dy * u[1], abs(dx * u[1] - dy * u[0])
+                # 线端在底边附近到尖之间，横向不偏，方向差不到 15°
+                if not (-0.25 * long <= along <= 1.02 * long) or off > 0.12 * wide:
+                    continue
+                if out[0] * u[0] + out[1] * u[1] < 0.966:
+                    continue
+                if best is None or off + abs(along) < best[0]:
+                    best = (off + abs(along), k, which, size)
+        if best is None:
+            continue
+        _far, k, which, size = best
+        made = _reach(objs[k], which, tip, size)
+        if made is None:
+            continue
+        made[f"head{which}"] = "triangle"
+        if size != "medium":
+            made[f"headSize{which}"] = size
+        if made["type"] == "arrow":
+            made["head"] = "end"
+            made.setdefault("headStart", "none")
+        objs[k] = made
+        gone.add(i)
+    return [o for i, o in enumerate(objs) if i not in gone]
+
+
+# ------------------------------------------------------------------ 圆角矩形
+def _rounded(o: dict) -> dict:
+    """8 个锚点的圆角矩形 → 原生矩形 + 圆角半径；四角不一样大、不是圆弧的不动。"""
+    if o.get("type") != "path" or o.get("fillRule") or len(o["subpaths"]) != 1:
+        return o
+    sub = vectorgeom.path_to_mm(o)[0]
+    n = sub["nodes"]
+    if not sub["closed"] or len(n) != 8:
+        return o
+    first = 0 if _straight(n[0], n[1]) else 1
+    x0, y0, x1, y1 = o["x"], o["y"], o["x"] + o["w"], o["y"] + o["h"]
+    radii = []
+    for k in range(4):
+        a, b, c = n[(first + 2 * k) % 8], n[(first + 2 * k + 1) % 8], n[(first + 2 * k + 2) % 8]
+        if (
+            not _straight(a, b)
+            or min(abs(a["p"][0] - b["p"][0]), abs(a["p"][1] - b["p"][1])) > 0.02
+        ):
+            return o
+        rx, ry = abs(b["p"][0] - c["p"][0]), abs(b["p"][1] - c["p"][1])
+        corner = min(
+            ((x, y) for x in (x0, x1) for y in (y0, y1)),
+            key=lambda q: _d(q, b["p"]) + _d(q, c["p"]),
+        )
+        # 两个端点都落在边上，手柄指着角，长度是圆弧的
+        for e, key in ((b, "out"), (c, "in")):
+            r = _d(e["p"], corner)
+            want = tuple(e["p"][i] + (corner[i] - e["p"][i]) * mechcheck._KAPPA for i in (0, 1))  # noqa: SLF001
+            if abs(r - rx) > 0.05 or _d(e[key], want) > 0.05:
+                return o
+        radii += [rx, ry]
+    if max(radii) - min(radii) > 0.05:
+        return o
+    made = mechcheck.as_shape(o, "rect")
+    made.pop("lineJoin", None)  # 圆角处处相切，拐角样式画不出区别
+    return {**made, "cornerRadius": round(sum(radii) / 8, 3)}
+
+
+# ------------------------------------------------------------------ 总入口
+def _tidied(o: dict) -> dict:
+    return vectorgeom.path_from_mm(o, [_anchors(s) for s in vectorgeom.path_to_mm(o)]) or o
+
+
+def tidy_paths(objs: list[dict], budget: int) -> list[dict]:
+    """→ 整理后的对象。`budget` = 一次最多落多少个对象：拆开会超出就不拆。"""
+
+    def split(always: bool) -> list[dict]:
+        out = []
+        for o in objs:
+            parts = _pieces(o, always) if o.get("type") == "path" else [o]
+            out += [mechcheck.as_native(p) for p in parts]
+        return out
+
+    # 锚点先整理好：接上箭头头以后再切曲线，画的时候缩回去的那一段就对不上原来的弯了
+    objs = [_tidied(o) if o.get("type") == "path" else o for o in objs]
+    # 先全拆开认箭头；认完以后，没变成箭头的纹理短线按原样放回一条
+    done = _join_heads(split(True))
+    done = _regroup(objs, done)
+    if len(done) > budget:
+        done = list(objs)
+    return [_rounded(mechcheck.as_native(o)) if o.get("type") == "path" else o for o in done]
+
+
+def _regroup(before: list[dict], after: list[dict]) -> list[dict]:
+    """拆开的一条路径若全是细小的短线、又一段都没用上（没成为箭头），还用原来那一条。"""
+    keep: dict[str, dict] = {}
+    for o in before:
+        if o.get("type") == "path" and len(o["subpaths"]) > 1 and len(_pieces(o, False)) == 1:
+            keep[o["id"]] = o
+    made: dict[str, list[dict]] = {}
+    for o in after:
+        made.setdefault(o["id"].rpartition("_")[0], []).append(o)
+    out, put = [], set()
+    for o in after:
+        root = o["id"].rpartition("_")[0]
+        whole = keep.get(root)
+        if whole is None or o["id"] in keep:
+            out.append(o)
+        elif len(made[root]) < len(whole["subpaths"]) or any(
+            (m.get(f"head{w}") or "none") != "none" for m in made[root] for w in ("Start", "End")
+        ):
+            out.append(o)
+        elif root not in put:
+            put.add(root)
+            out.append(whole)
+    return out
