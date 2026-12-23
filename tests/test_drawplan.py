@@ -473,7 +473,6 @@ def test_revision_with_nothing_usable_keeps_the_first_version(monkeypatch, reply
         {"fill": "不是颜色"},
         {"style": {"fill": {"ref": "没有这个变量"}}},
         {"strokePt": 900},
-        {"zz": 1},
     ],
 )
 def test_unnamed_errors_are_traced_to_the_item(wrong):

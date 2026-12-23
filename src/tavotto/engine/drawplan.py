@@ -839,7 +839,9 @@ def _part_items(part: dict, raw: list) -> list[dict]:
         if _num(it.get("strokePt")) and it["strokePt"] <= 0:  # 线宽写 0 = 不描边
             del it["strokePt"]
             it["stroke"] = False
-        for k in set(it) - vectorscene.ITEM_KEYS[it["kind"]]:  # 多写的键不认：去掉它，不丢整条
+        for k in (
+            set(it) - vectorscene.ITEM_KEYS[it["kind"]] - {"role", "style"}
+        ):  # 多写的键不认：去掉它，不丢整条
             del it[k]
         out.append(it)
         if hatch is not None:
