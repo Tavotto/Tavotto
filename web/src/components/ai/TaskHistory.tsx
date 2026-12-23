@@ -16,6 +16,7 @@ import {
   pinAiHistory,
   type AiHistoryEntry,
 } from '@/lib/api'
+import { historyWord } from '@/lib/aiDoneSummary'
 import { parseRenames } from '@/lib/overrideIdentity'
 import { currentProjectId } from '@/lib/session'
 import { cn } from '@/lib/utils'
@@ -26,6 +27,7 @@ import { Button, IconButton } from '../ui/Button'
 import { EmptyState } from '../ui/EmptyState'
 import { LegacyHistoryLine } from './LegacyHistoryLine'
 import { SearchInput } from '../ui/SearchInput'
+import { SentButFailed } from './SentButFailed'
 import { Select } from '../ui/Select'
 import { statusLabel } from './transcriptModel'
 import { AgentBadge, HistoryDetailsCard, HoverPopover, RevertConflictCard } from './historyRowCards'
@@ -237,9 +239,10 @@ function HistoryRow({
   const failed = entry.status === 'failed' || entry.status === 'timeout' || entry.status === 'interrupted'
   const running = entry.status === 'running'
   // 状态点 + 一个词：完成的任务说「有改动 / 没有改动」（不再单独说「完成」），其余照状态说
-  const tone = failed ? 'danger' : running ? 'accent' : entry.status === 'done' && (entry.changed || entry.layout_written || entry.exports?.length) ? 'ok' : 'neutral'
+  const tone = failed ? 'danger' : running ? 'accent' : entry.status === 'done' && (entry.changed || entry.layout_written || entry.exports?.length || entry.run_settings_written || entry.outward?.length) ? 'ok' : 'neutral'
+  const baseKey = entry.changed ? 'history.state.changed' : entry.layout_written ? (entry.run_settings_written ? 'history.state.layoutRunSettingsChanged' : 'history.state.layoutChanged') : entry.exports?.length ? (entry.run_settings_written ? 'history.state.runSettingsChangedExported' : 'history.state.exported') : entry.run_settings_written ? 'history.state.runSettingsChanged' : null
   const word =
-    entry.status === 'done' ? ai(entry.changed ? 'history.state.changed' : entry.layout_written ? 'history.state.layoutChanged' : entry.exports?.length ? 'history.state.exported' : 'history.state.unchanged') : statusLabel(entry.status)
+    entry.status === 'done' ? (historyWord(baseKey && ai(baseKey), entry.outward) ?? ai('history.state.unchanged')) : statusLabel(entry.status)
   // 「整张图」是默认范围，不说；改的是子图 / 元素才写出来
   const scope = entry.scope && entry.scope !== 'figure' ? entry.target || ai(`scope.${entry.scope}`) : null
   // 历史里的 provider 是**当时**用的那个 Agent id：显示名从当前 capabilities 查，查不到就原样显示 id
@@ -254,6 +257,7 @@ function HistoryRow({
       className="group/hrow relative rounded-md px-2 py-1.5 transition-colors duration-fast focus-within:bg-surface-hover hover:bg-surface-hover"
     >
       <p className="line-clamp-2 text-sm leading-relaxed text-ink">{entry.prompt}</p>
+      <SentButFailed status={entry.status} outward={entry.outward} className="m-0 mt-0.5 break-words text-xs text-ink-2" />
       <div data-ai-history-meta className={cn('mt-0.5 flex h-5 min-w-0 items-center gap-1.5 text-xs text-ink-3', confirming ? 'pe-36' : 'pe-20')}>
         <AgentBadge entry={entry} agent={agent} name={agentName} pj={pj} />
         <HoverPopover

@@ -1054,6 +1054,72 @@ def test_origin_error_caps_inside_markers_and_zero_magnitudes(project):
         assert tip == pytest.approx(native_tip * 0.12, abs=0.061)
 
 
+def test_horizontal_ranges_keep_native_categories_strokes_and_worksheet_edits(project):
+
+    client, _ = project
+    fixture = Path(__file__).parent / "fixtures/origin/originlab/BarStick.opju"
+    original = fixture.read_bytes()
+
+    upload = partial(import_origin_page, client, "BarStick.opju")
+
+    def verify(view, xs, limits, category):
+        root = ET.fromstring(view["svg"])
+        boxes = root.find(".//*[@id='axes_0.fill_0']").findall("{*}path")
+        assert len(boxes) == 5
+        # Origin keeps drawing major marks above the last category, without text.
+        tick_groups = [el for el in root.iter() if re.fullmatch(r"ytick_\d+", el.get("id", ""))]
+        assert len(tick_groups) == int(limits[1])
+        assert [node.text for node in root.findall(".//*[@id='axes_0.yticklabels_1']/{*}text")] == [
+            category
+        ]
+        # Native EMF records are in 600 dpi page units. These bounds are the
+        # actual layer rectangle in the reference, before and after changing Y.
+        left, top, right, bottom = [v * 0.12 for v in (1406, 394, 5917, 4261)]
+        for i, key in enumerate(("A", "B", "C", "D", "E"), 1):
+            path = root.find(f".//*[@id='axes_0.lines_{i - 1}']/{{*}}path")
+            strokes = path.get("d").strip().split("M")[1:]
+            assert len(strokes) == 87
+            for stroke, x in zip(strokes, xs["Book1_" + key], strict=True):
+                assert stroke.count("L") == 1
+                x1, y1, x2, y2 = map(float, NUMBER.findall(stroke))
+                x_pt = left + (x - 2.7) * (right - left) / 1.6
+                bottom_pt = bottom - (i - 0.2 - limits[0]) * (bottom - top) / (
+                    limits[1] - limits[0]
+                )
+                top_pt = bottom - (i + 0.2 - limits[0]) * (bottom - top) / (limits[1] - limits[0])
+                assert [x1, y1, x2, y2] == pytest.approx([x_pt, bottom_pt, x_pt, top_pt], abs=1e-5)
+
+    asset, page = upload(original)
+    chart = page["chart"]
+    cols = copy.deepcopy(chart["model"]["dataset"]["columns"])
+    verify(_render(client, chart, page["overrides"], file=asset), cols, [0.5, 5.5], "Midwest")
+    cols["Book1_A"][26] = 3.025  # The original native bin contains zero observations.
+    table = worksheet_tsv(cols, pad=True)
+    response = post_origin_binding(client, asset, chart, dataset_text=table)
+    assert response.status_code == 200, response.get_json()
+    chart = response.get_json()
+    patch = page["overrides"] + [
+        {"gid": "axes_0.yticklabels_1", "prop": "text", "value": "Central Region"},
+        {"gid": "axes_0.lines_2", "prop": "color", "value": "#833199"},
+        {"gid": "axes_0.fill_0", "prop": "facecolor", "value": "#f17e30"},
+        {"gid": "axes_0.lines_3", "prop": "linewidth", "value": 2.0},
+        {"gid": "axes_0", "prop": "ylim", "value": [0.5, 7.5]},
+    ]
+    hot = _render(client, chart, patch, file=asset)
+    verify(hot, cols, [0.5, 7.5], "Central Region")
+    response = post_origin_copy(client, asset, page, chart=chart, patches=patch, render=hot)
+    assert response.status_code == 201, response.get_json()
+    stamp = response.get_json()
+    saved = read_origin_copy(stamp)
+    asset, reopened = upload(saved)
+    cold = _render(client, reopened["chart"], reopened["overrides"], file=asset)
+    verify(cold, reopened["chart"]["model"]["dataset"]["columns"], [0.5, 7.5], "Central Region")
+    assert reopened["chart"]["model"]["dataset"]["columns"] == cols
+    _, _, records = opju.read_graphs(saved)
+    assert opju.worksheet_labels(saved, records["Book1_B"].labels)[1] == "Central Region"
+    assert fixture.read_bytes() == original
+
+
 def test_origin_signed_columns_follow_worksheet_and_native_colour_classes(project):
     client, _ = project
     fixture = Path(__file__).parent / "fixtures/origin/originlab/PosNegBar.opju"

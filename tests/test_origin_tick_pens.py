@@ -23,6 +23,10 @@ def _read(raw, page):
     [
         ("BarStyle", "Graph1", "y", 10, 16),
         ("gradbars", "Graph1", "y", 11, 16),
+        ("WindVectorStick", "Graph1", "y", 13, 21),
+        ("Climate", "Graph4", "x", 10, 23),
+        ("TriContourNoLine", "Graph1", "y", 13, 23),
+        ("DistributionArea", "Graph2", "x", 10, 34),
         ("ErrorRectangle", "Graph2", "y", 10, 34),
         ("RngLabelsHisto", "Graph1", "y", 13, 35),
     ],
@@ -105,8 +109,11 @@ def _save(client, body, hot):
         # Visible red major and blue minor segments in Viewer Copy Page.
         ("BarStyle", "Graph1", "y", (8, 8)),
         ("gradbars", "Graph1", "x", (8, 31)),
+        ("HorBox", "Graph2", "y", (5, 0)),
+        ("BoxHist", "Graph2", "y", (7, 0)),
         ("Gantt", "Graph1", "x", (6, 5)),
         ("RngLabelsHisto", "Graph1", "y", (5, 5)),
+        ("TriContourNoLine", "Graph1", "y", (5, 5)),
     ],
 )
 def test_shared_tick_edits_match_native_visible_marks_and_replay(project, name, page, dim, counts):
@@ -117,7 +124,7 @@ def test_shared_tick_edits_match_native_visible_marks_and_replay(project, name, 
     gid = "axes_0." + dim + "ticks"
     axis = body["chart"]["model"]["axes"][0]
     assert axis["tick_marks"][dim + "_major"]["color"] == "spine"
-    if name in ("Gantt",):
+    if name in ("HorBox", "BoxHist", "Gantt"):
         # Gantt's lower bound maps to the top edge. The first population
         # panel has a reversed X scale, putting the upper bound on the left.
         side = "bottom" if name == "Gantt" else "left"
@@ -151,7 +158,7 @@ def test_shared_tick_edits_match_native_visible_marks_and_replay(project, name, 
     assert (root / body["id"]).read_bytes() == original
 
 
-@pytest.mark.parametrize("name", ["BarStyle", "YSharedDoubleX"])
+@pytest.mark.parametrize("name", ["BarStyle", "WindVectorStick", "YSharedDoubleX"])
 def test_archived_tick_controls_upgrade_only_on_preview_and_retain_user_edits(
     project, monkeypatch, name
 ):

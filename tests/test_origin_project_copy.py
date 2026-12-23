@@ -299,6 +299,7 @@ def test_scaled_opposite_ruler_keeps_automatic_pens_until_explicitly_edited(proj
     "name,linewidth,length,fontsize,grid,scale",
     [
         ("MeanRef", 1.32, 7.04, 15.84, 0.44, None),
+        ("MeanConnBox", 1.9, 7.6, 17.1, 0.475, None),
         ("gStackedCol", 1.245, 6.64, 14.94, 0.415, None),
         ("gLine", 0.855, 4.56, 10.26, 0.285, 0.57),
         ("clusterscatters", 0.855, 4.56, 10.26, 0.285, 0.57),
@@ -455,6 +456,186 @@ def _grid_value(client, panel, value):
     )
     assert bound.status_code == 200, bound.get_json()
     return _display(client, {**panel, "chart": bound.get_json()})
+
+
+def test_show_one_masked_title_and_relabel_the_shared_group_on_canvas(project):
+
+    client, root = project
+    raw = (FIXTURES / "DistBoxData.opju").read_bytes()
+    panel = _page(client, raw, "Groups.opju", "Graph1")
+    original = panel["chart"]["model"]["dataset"]
+    title = "axes_1.xlabel"
+    tick = "axes_0.yticklabels_0"
+    panel["patches"].extend(
+        [
+            dict(gid=title, prop="visible", value=True),
+            dict(gid=tick, prop="text", value="Batch A"),
+        ]
+    )
+    for i in range(2):
+        expected = "Batch A" if i == 0 else "Batch A (kg)"
+        if i:
+            chart = panel["chart"]
+            response = post_origin_binding(
+                client, panel["id"], chart, depth_headers={"Book1_A": {"unit": "kg"}}
+            )
+            assert response.status_code == 200, response.get_json()
+            panel["chart"] = response.get_json()
+        hot = _render(client, panel["chart"], panel["patches"], file=panel["id"])
+        assert _values(_element(hot, title))["text"] == expected
+        assert _values(_element(hot, tick))["text"] == "Batch A"
+        result = client.post(
+            "/api/assets/origin-copy", json={**panel, "chart_revision": hot["chart_revision"]}
+        )
+        assert result.status_code == 201, result.get_json()
+        path = root / "tavottofile/export" / result.get_json()["file"]
+        data = path.read_bytes()
+        (_, _, layers, end), _, records, _ = originchart.select_page(data, "Graph1")
+        assert opju.worksheet_labels(data, records["Book1_A"].labels)[1:3] == (
+            "Batch A",
+            "kg" if i else "",
+        )
+        assert opju.sparse(data, layers[1], 3)[2] == 0x47
+        # Exchanged axes draw the native left ordinate horizontally.
+        titles = originchart._texts(data, layers[1], end, {}, {})
+        assert (titles["YL"][0], titles["XB"][0]) == ("%(?Y)", "%(?X)")
+        panel = _page(client, data, path.name, "Graph1")
+        assert panel["chart"]["model"]["dataset"] == original
+        cold = _render(client, panel["chart"], panel["patches"], file=panel["id"])
+        assert _values(_element(cold, title))["text"] == expected
+        assert _values(_element(cold, title))["visible"] is True
+        for gid in ("axes_0.xlabel", "axes_1.legend", "axes_1.ylabel"):
+            assert _values(_element(cold, gid))["visible"] is False
+
+
+@pytest.mark.parametrize(
+    ("name", "page", "gid"),
+    [
+        ("HorBox", "Graph2", "axes_0.xlabel"),
+    ],
+)
+def test_archived_worksheet_titles_keep_native_links_after_a_style_edit(
+    project, monkeypatch, name, page, gid
+):
+
+    client, root = project
+    raw = (FIXTURES / (name + ".opju")).read_bytes()
+    reader = originchart.import_selected_page
+    with monkeypatch.context() as old:
+        old.setattr(
+            originchart,
+            "import_selected_page",
+            lambda *args, **kw: reader(*args, **{**kw, "native_worksheet_titles": False}),
+        )
+        panel = _page(client, raw, name + ".opju", page)
+    before = panel["chart"]["model"]["axes"][0]
+    assert "axis_label_links" not in before
+    panel["patches"].append(dict(gid=gid, prop="color", value="#286899"))
+    saved = client.post("/api/assets/origin-copy", json=_display(client, panel))
+    assert saved.status_code == 201, saved.get_json()
+    path = root / "tavottofile/export" / saved.get_json()["file"]
+    fresh = _page(client, path.read_bytes(), path.name, page)
+    assert fresh["chart"]["model"]["dataset"] == panel["chart"]["model"]["dataset"]
+    axis = fresh["chart"]["model"]["axes"][0]
+    link = axis["axis_label_links"]["x"]
+    assert link["column"] == "Book1_A"
+    actual = _render(client, fresh["chart"], fresh["patches"], file=fresh["id"])
+    assert _values(_element(actual, gid))["color"].lower() == "#286899"
+
+
+def test_save_shared_native_column_only_when_every_displayed_page_agrees(project, monkeypatch):
+    client, root = project
+    raw = (FIXTURES / "HeatmapGroup_Preview.opju").read_bytes()
+    a, b, unrelated = [
+        _page(client, raw, "Heat.opju", name) for name in ("Graph4", "Graph2", "Graph6")
+    ]
+    a = _grid_value(client, a, 1050)
+    unrelated = _display(client, unrelated)
+    directory = root / "tavottofile/export"
+
+    # A conflicting write fails on its record. A stale, unedited view supplies no
+    # record to conflict with: only replaying the merged project can catch it.
+    for other, reason in [
+        (_grid_value(client, b, 1001), "origin_copy_shared_conflict"),
+        (_display(client, b), "origin_copy_unavailable"),
+    ]:
+        failure = client.post("/api/assets/origin-copy", json={"pages": [a, other]})
+        assert failure.status_code == 409, failure.get_json()
+        error = failure.get_json()
+        assert error["code"] == "origin_copy_page_failed"
+        assert error["params"]["page"] == "Graph2"
+        assert error["params"]["reason"] == reason
+        if reason == "origin_copy_unavailable":
+            assert "Source data differs after replay" in error["params"]["cause"]["detail"]
+        assert not list(directory.glob("*.opju"))
+
+    b = _grid_value(client, b, 1050)
+    # Share the archive index only within this save. Every displayed panel,
+    # including both snapshots of Graph2, must re-read the final copy.
+    scans = []
+    read = originchart._project_pages
+
+    def observe(data):
+        scans.append(sha256(data).digest())
+        return read(data)
+
+    panels = [unrelated, a, b, b]
+    with monkeypatch.context() as mp:
+        mp.setattr(originchart, "_project_pages", observe)
+        result = client.post("/api/assets/origin-copy", json={"pages": panels})
+    assert result.status_code == 201, result.get_json()
+    receipt = result.get_json()
+    assert receipt["preview"] == "unchanged"
+    assert receipt["pages"] == ["Graph6", "Graph4", "Graph2"]
+    assert receipt["sibling_previews"] == dict.fromkeys(
+        ["Graph1", "Graph2", "Graph3", "Graph4", "Graph5"], "updated"
+    )
+    (saved,) = directory.glob("*.opju")
+    assert saved.name == receipt["file"] == "Heat-edited.opju"
+    assert scans.count(sha256(raw).digest()) == 1
+    assert scans[-len(panels) :] == [sha256(saved.read_bytes()).digest()] * len(panels)
+    for graph, expected in (("Graph2", 1050), ("Graph4", 1050), ("Graph6", 990)):
+        cold = _page(client, saved.read_bytes(), saved.name, graph)
+        assert cold["chart"]["model"]["dataset"]["grids"]["grid1"]["values"][1][2] == expected
+    (archive,) = root.rglob(sha256(raw).hexdigest() + ".opju")
+    assert archive.read_bytes() == raw
+
+
+def test_independent_y_scales_preview_and_reopen_both_minor_intervals(project):
+    client, root = project
+    raw = (FIXTURES / "BeAf2Ys.opju").read_bytes()
+    panel = _page(client, raw, "Two scales.opju", "Graph1")
+    left, right = "axes_0.yticks", "axes_1.yticks"
+    panel["patches"].extend(
+        [
+            dict(gid=left, prop="minor_step", value=0.82),
+            dict(gid=right, prop="minor_step", value=0.041),
+        ]
+    )
+    response = client.post("/api/assets/origin-copy", json=_display(client, panel))
+    assert response.status_code == 409 and response.json["code"] == "origin_copy_minor_step"
+    assert not list((root / "tavottofile/export").glob("*.opju"))
+    edits = response.json["params"]["patches"]
+    # 2 / 0.82 is closer to 2 than 3, but 2/3 is closer to 0.82 than 2/2.
+    assert edits == [
+        dict(gid=left, prop="minor_step", value=2 / 3),
+        dict(gid=right, prop="minor_step", value=0.1 / 3),
+    ]
+    panel["patches"].extend(edits)
+    response = client.post("/api/assets/origin-copy", json=_display(client, panel))
+    assert response.status_code == 201, response.json
+    data = (root / "tavottofile/export" / response.json["file"]).read_bytes()
+    cold = _page(client, data, "Updated.opju", "Graph1")
+    assert cold["chart"]["model"]["dataset"] == panel["chart"]["model"]["dataset"]
+    assert cold["chart"]["model"]["axes"][1]["linear_ticks"]["y"]["minor_count"] == 2
+    opened = _render(client, cold["chart"], cold["patches"], file=cold["id"])
+    for gid, step in ((left, 2), (right, 0.1)):
+        values = _values(_element(opened, gid))
+        assert values["major_step"] == step
+        assert values["minor_mode"] == "step"
+        assert values["minor_step"] == round(step / 3, 6)
+    (archive,) = root.rglob(sha256(raw).hexdigest() + ".opju")
+    assert archive.read_bytes() == raw
 
 
 def test_opposite_subdivisions_use_the_visible_step_and_preserve_the_authored_one(project):
