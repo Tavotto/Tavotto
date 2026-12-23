@@ -5,7 +5,7 @@ import json
 
 import pytest
 
-from tavotto.engine import ai_catalog, fixsession
+from tavotto.engine import ai_catalog, ai_structured, fixsession
 from tavotto.engine.agent_runner import messages_stream as ms
 from tavotto.engine.agent_runner.wires import AnthropicWire, RunnerFailure
 
@@ -129,3 +129,15 @@ def test_a_chunked_stream_cut_short_is_an_unfinished_answer():
     with pytest.raises(RunnerFailure) as exc:
         ms.fold_messages(Cut(_sse(EVENTS[:-1]).getvalue()))
     assert exc.value.detail == "stream_incomplete"
+
+
+def test_only_measured_models_think_lightly_and_only_on_long_answers():
+    kimi = {"base_url": GO, "wire": "anthropic", "model": "kimi-k3.1-pro"}
+    light = {"thinking": "adaptive", "effort": "low"}
+    assert ai_structured._effort_kwargs({**kimi, "long": True}, None) == light
+    assert ai_structured._effort_kwargs(kimi, None) == {}
+    assert ai_structured._effort_kwargs({**kimi, "long": True, "think": False}, None) == {
+        "thinking": "off"
+    }
+    for other in ({"model": "qwen4-max"}, {"base_url": "https://gateway.example.com"}):
+        assert ai_structured._effort_kwargs({**kimi, **other, "long": True}, None) == {}

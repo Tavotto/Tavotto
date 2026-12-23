@@ -858,7 +858,14 @@ def _reach(items: list[dict]) -> float:
 
 def _port(items: list[dict], side: str) -> list[float] | None:
     """箭头接在部件的哪一点：主体**真实轮廓**在这一侧中间的点，相对主体外框那一侧中点的偏移。
-    外框本来就贴着轮廓的（圆、方）回 None。"""
+    外框本来就贴着轮廓的（圆、方）回 None。主体只占整个部件一小块的（一束线、一把散件），接在整个部件的外框上。"""
+    if len(items) > 1 and (whole := _extent(items)) and (main := _extent(items[:1])):
+        if min(main[2] / max(whole[2], 0.1), main[3] / max(whole[3], 0.1)) < 0.6:
+            (ax, ay), (bx, by) = (
+                (b[0] + b[2] * _SIDE_AT[side][0], b[1] + b[3] * _SIDE_AT[side][1])
+                for b in (main, whole)
+            )
+            return [round(bx - ax, 3), round(by - ay, 3)]
     line = _outline(items[0]) if items else []
     if not line:
         return None
@@ -2124,7 +2131,7 @@ def _bend(
                 off = sum(not _inside(z, area) for z in pts) / max(len(pts), 1)
                 ways.append(
                     (
-                        round(hit + off, 2),
+                        round(hit + 10 * off, 2),  # 跑出去的会压到图例、外框，比穿过图形更糟
                         abs(bend) > 0.25,
                         (s, t) != best,
                         math.dist(p, q),

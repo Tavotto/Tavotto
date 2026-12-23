@@ -1656,3 +1656,24 @@ def test_names_and_steps_are_grouped_without_changing_the_picture(monkeypatch):
         if o["type"] == "text" and o["text"] in said
     ]
     assert inner and any(said[text] == group for text, group in inner)
+
+
+def test_a_curved_link_would_rather_cross_a_part_than_leave_the_picture():
+    # 真模型试画：从放大图到右上角的弧线整个绕到下面的图例上
+    a, b = [69.0, 73.4, 46.0, 15.3], [137.0, 34.3, 36.0, 13.8]
+    area = [5.0, 5.0, 170.0, 87.0]
+    others = [[135.0, 48.1, 40.0, 4.3], [66.0, 72.4, 52.0, 17.3], [139.0, 36.9, 32.0, 9.5]]
+    s, t, lean = dp._bend(a, b, others, area)
+    at = {"n": (0.5, 0), "s": (0.5, 1), "w": (0, 0.5), "e": (1, 0.5)}
+    p, q = ([r[0] + r[2] * at[k][0], r[1] + r[3] * at[k][1]] for r, k in ((a, s), (b, t)))
+    line = dp.scenecurves.flatten(dp.scenecurves.bent(p, q, lean))
+    assert max(v[1] for v in line) < 92.5 and max(v[0] for v in line) < 175.5
+
+
+def test_a_link_leaves_a_bundle_of_lines_from_the_bundle_not_its_first_line():
+    lines = [
+        {"kind": "curve", "name": "束", "points": [[20, 0], [20, 10]]},
+        {"kind": "curve", "name": "束二", "points": [[0, 0], [40, 10]]},
+    ]
+    assert dp._port(lines, "e") == [20.0, 0.0]
+    assert dp._port(lines, "w") == [-20.0, 0.0]

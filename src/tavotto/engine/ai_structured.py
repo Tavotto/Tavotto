@@ -248,6 +248,12 @@ def _effort_kwargs(conn: dict, effort: str | None) -> dict:
         where = str(conn.get("base_url") or ""), str(conn.get("wire") or "")
         if ai_catalog.can_skip_thinking(*where, str(conn.get("model") or "")):
             return {"thinking": "off"}
+    if conn.get("long") and not effort:
+        from . import ai_catalog
+
+        where = str(conn.get("base_url") or ""), str(conn.get("wire") or "")
+        if ai_catalog.thinks_lightly(*where, str(conn.get("model") or "")):
+            return {"thinking": "adaptive", "effort": "low"}
     if not effort:
         return {}
     try:
