@@ -13,7 +13,7 @@ import re
 
 from .. import richtext
 from ..rendercore import svgimport
-from . import agentobjects, drawclean, mechcheck
+from . import agentobjects, drawclean, mechcheck, scenecurves, vectorgeom
 
 PT = svgimport.MM_PER_PT
 #: 组最多几层、一条虚线最多几段（与 `profiles/agent_objects.json` 的预算同一个数，超出的收拢，不为它退回整张图）
@@ -21,6 +21,8 @@ MAX_DEPTH = 4
 MAX_DASH = 12
 MIN_STROKE_PT, MAX_STROKE_PT = 0.1, 20.0
 MIN_TEXT_PT, MAX_TEXT_PT = 3.0, 200.0
+#: 淡到这个程度的线当底纹，字压在上面不算毛病
+FAINT = 0.35
 
 
 class SvgDrawError(ValueError):
@@ -371,12 +373,54 @@ def _ink(o: dict) -> tuple[float, float, float, float]:
 
 
 def _segments(o: dict) -> list[tuple[float, float, float, float]]:
+    """看得见的线：直线、曲线与折线、图形的描边。淡得像底纹的不算。"""
     if o.get("type") == "arrow":
         ends = [
             (o["x"] + o[k]["rx"] * o["w"], o["y"] + o[k]["ry"] * o["h"]) for k in ("start", "end")
         ]
         return [(*ends[0], *ends[1])]
-    return []
+    faint = min(
+        float(o.get(k) if o.get(k) is not None else 1) for k in ("opacity", "strokeOpacity")
+    )
+    if o.get("type") not in ("path", "shape") or o.get("stroke") is False or faint < FAINT:
+        return []
+    path = o if o["type"] == "path" else vectorgeom.to_path_object(o)
+    out = []
+    for s in vectorgeom.path_to_mm(path) if path else ():
+        line = scenecurves.flatten(s)
+        if s["closed"] and line:
+            line = [*line, line[0]]
+        out += [(*a, *b) for a, b in zip(line, line[1:])]
+    return out
+
+
+def _seen_from(o: dict, segs: list[tuple]) -> list[tuple]:
+    """转过角度的文字：把线转到文字自己的方向上再比。"""
+    deg = float(o.get("rotationDeg") or 0)
+    if not deg:
+        return segs
+    mid = (o["x"] + o["w"] / 2, o["y"] + o["h"] / 2)
+    return [
+        (*vectorgeom.rotate_about(s[:2], mid, -deg), *vectorgeom.rotate_about(s[2:], mid, -deg))
+        for s in segs
+    ]
+
+
+def _grown(box: tuple, line: dict) -> tuple:
+    """线有粗细：框往外放半个线宽，等于让线带着粗细去碰。"""
+    r = float(line.get("strokePt") or 0) * PT / 2
+    return box[0] - r, box[1] - r, box[2] + r, box[3] + r
+
+
+def _near(o: dict, text: dict) -> bool:
+    """外框挨得着才细算（转过的文字按对角线放宽）。"""
+    pad = max(text["w"], text["h"]) / 2 if text.get("rotationDeg") else 0.0
+    return (
+        o["x"] <= text["x"] + text["w"] + pad
+        and text["x"] - pad <= o["x"] + o["w"]
+        and o["y"] <= text["y"] + text["h"] + pad
+        and text["y"] - pad <= o["y"] + o["h"]
+    )
 
 
 def _crosses(seg: tuple, box: tuple) -> bool:
@@ -413,24 +457,30 @@ def _shielded(between: list[dict], box: tuple) -> bool:
 
 
 def findings(objs: list[dict], page: dict | None, most: int = 12) -> list[str]:
-    """画布对象里确定的毛病：字超出页面、字压字、直线穿过字、字太小。看不准的不说。"""
+    """画布对象里确定的毛病：字超出页面、字压字、线（直的弯的、图形的描边）穿过字、字太小。看不准的不说。"""
     pw, ph = _page(page)
-    texts = [o for o in objs if o.get("type") == "text" and not o.get("rotationDeg")]
+    texts = [o for o in objs if o.get("type") == "text"]
     out = []
     boxes = [(_plain(o), _ink(o), o) for o in texts]
-    lines = [(k, s) for k, o in enumerate(objs) for s in _segments(o)]
+    lines = [(k, o, s) for k, o in enumerate(objs) if (s := _segments(o))]
     order = {id(o): k for k, o in enumerate(objs)}
     for n, (said, b, o) in enumerate(boxes):
-        if b[0] < 0 or b[1] < 0 or b[2] > pw or b[3] > ph:
+        turned = bool(o.get("rotationDeg"))
+        if not turned and (b[0] < 0 or b[1] < 0 or b[2] > pw or b[3] > ph):
             out.append(f"「{said}」超出页面")
         if float(o["sizePt"]) < 5.5:
             out.append(f"「{said}」只有 {o['sizePt'] * PT:.1f} mm，印出来看不清")
-        for other, c, _o in boxes[n + 1 :]:
+        for other, c, q in boxes[n + 1 :]:
+            if turned or q.get("rotationDeg"):
+                continue
             if min(b[2], c[2]) - max(b[0], c[0]) > 0.2 and min(b[3], c[3]) - max(b[1], c[1]) > 0.2:
                 out.append(f"「{said}」与「{other}」重叠")
         core = (b[0], b[1] + 0.2, b[2], b[3] - 0.2)
         if any(
-            _crosses(s, core) and not _shielded(objs[k + 1 : order[id(o)]], core) for k, s in lines
+            _near(line, o)
+            and any(_crosses(s, _grown(core, line)) for s in _seen_from(o, segs))
+            and not _shielded(objs[k + 1 : order[id(o)]], core)
+            for k, line, segs in lines
         ):
             out.append(f"有线从「{said}」上穿过")
     return out[:most]

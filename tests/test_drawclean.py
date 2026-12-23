@@ -43,6 +43,13 @@ def test_spare_anchors_go_and_corners_stay():
     assert sub["closed"] and len(sub["nodes"]) == 4
 
 
+def test_a_petal_that_returns_to_its_start_is_kept():
+    (o,) = _draw(
+        "<path d='M40 40C40 20 60 20 40 40C20 60 40 70 40 40L80 60' fill='none' stroke='#000'/>"
+    )
+    assert min(p[1] for p in _line(o)) < 27 and max(p[1] for p in _line(o)) > 57
+
+
 def test_a_smooth_joint_is_marked_smooth_and_a_corner_is_not():
     (o,) = _draw("<path d='M10 50 C10 40 20 30 30 30 S50 40 50 50 S60 20 70 20' fill='none' stroke='#000'/>")  # fmt: skip
     flags = {

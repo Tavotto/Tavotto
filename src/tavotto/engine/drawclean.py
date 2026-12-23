@@ -37,6 +37,10 @@ def _straight(a: dict, b: dict) -> bool:
 
 
 # ------------------------------------------------------------------ 锚点
+def _speck(a: dict, b: dict) -> bool:
+    return all(_d(a["p"], q) < pathquality.EPS_MM for q in (a["out"], b["in"], b["p"]))
+
+
 def _drop_spare(sub: dict) -> dict:
     """重合的锚点并成一个；直线中间的锚点去掉。"""
     nodes = [dict(n) for n in sub["nodes"]]
@@ -46,7 +50,8 @@ def _drop_spare(sub: dict) -> dict:
     i = 0
     while len(nodes) > 2 and i < len(nodes):
         j = (i + 1) % len(nodes)
-        if (j or closed) and _d(nodes[i]["p"], nodes[j]["p"]) < pathquality.EPS_MM:
+        # 两个锚点重合、中间也没有绕出去的弧（花瓣、水滴的起点与终点也重合，那是画出来的东西）
+        if (j or closed) and _speck(nodes[i], nodes[j]):
             nodes[i]["out"] = nodes[j]["out"]
             nodes.pop(j)
             continue
@@ -78,6 +83,8 @@ def _between(a, p, b) -> bool:
 #: 两侧手柄差不到这么多（弧度，10°）= 想画平滑；对齐后曲线挪动不超过 `_UNSEEN_MM` 才对齐
 _NEARLY_SMOOTH = math.radians(10)
 _UNSEEN_MM = 0.35
+#: 弯箭头延长到尖上时，原来的弧线最多偏这么多
+_ON_CURVE_MM = 0.1
 
 
 def _mark_smooth(sub: dict) -> dict:
@@ -105,8 +112,8 @@ def _line_up(sub: dict) -> dict:
         la, lb = math.hypot(*a), math.hypot(*b)
         if min(la, lb) >= pathquality.EPS_MM:
             turn = math.atan2(b[0] * a[1] - b[1] * a[0], -(a[0] * b[0] + a[1] * b[1]))
-            # 手柄端挪 d，曲线最多挪 4/9 d
-            moved = abs(turn) * la * lb / (la + lb) * 4 / 9
+            # 一段的两个手柄都挪 d 时，曲线最多挪 3t(1-t)·d ≤ 3/4 d
+            moved = abs(turn) * la * lb / (la + lb) * 3 / 4
             if abs(turn) <= _NEARLY_SMOOTH and moved <= _UNSEEN_MM:
                 ta, tb = turn * lb / (la + lb), -turn * la / (la + lb)
                 n = {**n, "in": _turned(n["p"], a, ta), "out": _turned(n["p"], b, tb)}
@@ -223,7 +230,33 @@ def _size(o: dict, long: float, wide: float) -> str | None:
     return name if near and HEAD_ASPECT[0] <= 1 / aspect <= HEAD_ASPECT[1] else None
 
 
-def _reach(o: dict, which: str, tip) -> dict | None:
+def _run_on(curve: tuple, tip, trim: float) -> tuple | None:
+    """一段弯的箭杆 + 尖端 `tip` → 新的两个手柄，尖端就是新的端点。到不了回 None。
+
+    画的时候端点与手柄会一起沿切线缩回 `trim`（`geometry.path_segments`），所以先顺着原来的弯延长（或截短）到
+    「离尖 `trim`」的地方，再把端点与手柄推出去 `trim`：**画出来的**弧线与原来重合，偏差不超过 `_ON_CURVE_MM`。"""
+
+    def at(p, q, t):
+        return (p[0] + (q[0] - p[0]) * t, p[1] + (q[1] - p[1]) * t)
+
+    best = None
+    for k in range(141):
+        t = 0.8 + k / 200
+        a, b, c = (at(curve[i], curve[i + 1], t) for i in range(3))
+        d, e = at(a, b, t), at(b, c, t)
+        end = at(d, e, t)
+        long = _d(d, end)
+        if long < pathquality.EPS_MM:
+            continue
+        push = ((end[0] - d[0]) / long * trim, (end[1] - d[1]) / long * trim)
+        off = (tip[0] - end[0] - push[0], tip[1] - end[1] - push[1])
+        far = math.hypot(*off)
+        if best is None or far < best[0]:
+            best = (far, a, (d[0] + push[0] + off[0], d[1] + push[1] + off[1]))
+    return best[1:] if best is not None and best[0] <= _ON_CURVE_MM else None
+
+
+def _reach(o: dict, which: str, tip, size: str) -> dict | None:
     """线的这一端伸到三角的尖上（箭头头按尖端画，线自己会回缩）。"""
     if o["type"] == "arrow":
         ends = {
@@ -239,21 +272,23 @@ def _reach(o: dict, which: str, tip) -> dict | None:
             for k, q in ends.items()
         }
         return {**o, "x": round(x, 6), "y": round(y, 6), "w": round(w, 6), "h": round(h, 6), **at}
+    trim = (
+        4.0 * float(o["strokePt"]) * PT
+        * geometry.HEAD_SIZE_FACTOR[size] * geometry.HEAD_TRIM["triangle"]
+    )  # fmt: skip
     sub = vectorgeom.path_to_mm(o)[0]
     nodes = sub["nodes"]
     end, mate, near, far = (
         (nodes[-1], nodes[-2], "in", "out") if which == "End" else (nodes[0], nodes[1], "out", "in")
     )
-    move = (tip[0] - end["p"][0], tip[1] - end["p"][1])
-    if math.hypot(*move) > 0.35 * _d(end["p"], mate["p"]) and not _straight(
-        *((mate, end) if which == "End" else (end, mate))
-    ):
-        # 末段太短、又是弯的：整段跟着挪会变形，接一小段直的
+    if _straight(*((mate, end) if which == "End" else (end, mate))):
+        end["p"] = end[near] = end[far] = tip
+    elif (longer := _run_on((mate["p"], mate[far], end[near], end["p"]), tip, trim)) is not None:
+        mate[far], end[near] = longer
+        end["p"] = end[far] = tip
+    else:  # 顺着弯到不了尖上：接一小段直的，原来的弧线不动
         new = {"p": tip, "in": tip, "out": tip, "smooth": False}
         nodes.insert(len(nodes) if which == "End" else 0, new)
-    else:
-        end[near] = (end[near][0] + move[0], end[near][1] + move[1])
-        end["p"] = end[far] = tip
     return vectorgeom.path_from_mm(o, [sub])
 
 
@@ -300,7 +335,7 @@ def _join_heads(objs: list[dict]) -> list[dict]:
         if best is None:
             continue
         _far, k, which, size = best
-        made = _reach(objs[k], which, tip)
+        made = _reach(objs[k], which, tip, size)
         if made is None:
             continue
         made[f"head{which}"] = "triangle"
@@ -351,6 +386,10 @@ def _rounded(o: dict) -> dict:
 
 
 # ------------------------------------------------------------------ 总入口
+def _tidied(o: dict) -> dict:
+    return vectorgeom.path_from_mm(o, [_anchors(s) for s in vectorgeom.path_to_mm(o)]) or o
+
+
 def tidy_paths(objs: list[dict], budget: int) -> list[dict]:
     """→ 整理后的对象。`budget` = 一次最多落多少个对象：拆开会超出就不拆。"""
 
@@ -361,19 +400,14 @@ def tidy_paths(objs: list[dict], budget: int) -> list[dict]:
             out += [mechcheck.as_native(p) for p in parts]
         return out
 
+    # 锚点先整理好：接上箭头头以后再切曲线，画的时候缩回去的那一段就对不上原来的弯了
+    objs = [_tidied(o) if o.get("type") == "path" else o for o in objs]
     # 先全拆开认箭头；认完以后，没变成箭头的纹理短线按原样放回一条
     done = _join_heads(split(True))
     done = _regroup(objs, done)
     if len(done) > budget:
         done = list(objs)
-    out = []
-    for o in done:
-        if o.get("type") == "path":
-            subs = [_anchors(s) for s in vectorgeom.path_to_mm(o)]
-            o = vectorgeom.path_from_mm(o, subs) or o
-            o = _rounded(mechcheck.as_native(o))
-        out.append(o)
-    return out
+    return [_rounded(mechcheck.as_native(o)) if o.get("type") == "path" else o for o in done]
 
 
 def _regroup(before: list[dict], after: list[dict]) -> list[dict]:

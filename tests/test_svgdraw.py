@@ -129,6 +129,24 @@ def test_a_line_under_a_labelled_disc_does_not_cross_the_label():
     assert said(line, text) == said(disc, text, line) == ["有线从「ion」上穿过"]
 
 
+@pytest.mark.parametrize(
+    ("line", "text", "hit"),
+    [
+        ("<path d='M20 40C40 60 60 60 90 40' fill='none' stroke='#000'/>", "x='50' y='55.5'", True),  # 弯箭头、曲线
+        ("<path d='M20 40L55 70V20' fill='none' stroke='#000'/>", "x='50' y='50'", True),  # 折线
+        ("<rect x='20' y='20' width='32' height='60' fill='#eef' stroke='#000'/>", "x='50' y='50'", True),  # 骑在边上
+        ("<rect x='20' y='20' width='90' height='60' fill='#eef' stroke='#000'/>", "x='50' y='50'", False),  # 整个在框里
+        ("<path d='M20 40L55 70V20' fill='none' stroke='#000' opacity='.2'/>", "x='50' y='50'", False),  # 淡的底纹
+        ("<line x1='20' y1='50' x2='90' y2='50' stroke='#000'/>", "x='50' y='51' transform='rotate(-90 50 51)'", True),
+        ("<line x1='56' y1='20' x2='56' y2='90' stroke='#000'/>", "x='50' y='51' transform='rotate(-90 50 51)'", False),  # 竖排的字旁边
+    ],
+)  # fmt: skip
+def test_any_visible_line_over_a_word_is_named(line, text, hit):
+    svg = f"<svg viewBox='0 0 180 120'>{line}<text {text} font-size='3' font-family='Arial'>notch here</text></svg>"
+    got = svgdraw.findings(_land(svg), PAGE)
+    assert got == (["有线从「notch here」上穿过"] if hit else [])
+
+
 def test_edits_apply_only_when_the_place_is_certain():
     svg = "<g><a/><b/><b/></g>"
     edits = [
