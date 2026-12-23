@@ -760,6 +760,10 @@
         "title": "Enxame SHAP",
         "why": "Cada ponto é uma amostra posicionada pela contribuição para a previsão; a cor vai de valores baixos a altos da variável."
       },
+      "volcano": {
+        "title": "Gráfico de vulcão",
+        "why": "Logaritmo da variação em função de −log10 da significância. As cores seguem as classes da sua tabela; nenhum limiar é adicionado."
+      },
       "offset_lines": {
         "title": "Espectros deslocados",
         "why": "Os espectros são deslocados para não se sobreporem; não são redimensionados, e há uma barra de escala à direita."

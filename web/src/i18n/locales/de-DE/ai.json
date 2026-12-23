@@ -747,6 +747,10 @@
         "title": "SHAP-Schwarmdiagramm",
         "why": "Jeder Punkt ist eine Probe, angeordnet nach ihrem Beitrag zur Vorhersage; die Farbe zeigt niedrige bis hohe Merkmalswerte."
       },
+      "volcano": {
+        "title": "Volcano-Plot",
+        "why": "Logarithmische Änderung gegen −log10 der Signifikanz. Die Farben folgen den Klassen in Ihrer Tabelle; es wird kein Schwellenwert ergänzt."
+      },
       "offset_lines": {
         "title": "Versetzte Spektren",
         "why": "Die Spektren sind gegeneinander versetzt, damit sie sich nicht überdecken; nur verschoben, nicht skaliert, mit Maßstabsbalken rechts."

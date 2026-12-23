@@ -204,6 +204,7 @@ METHODS: dict[str, tuple[str, str, str]] = {
     "shap_dashboard": ("coded", "special", "SHAP 组合图"),
     "tauc": ("coded", "special", "Tauc 图"),
     "offset_lines": ("coded", "special", "谱线上下错开（只作备选）"),
+    "volcano": ("coded", "special", "差异倍数对显著性（列名写明）"),
     "trajectories": ("no_template", "trajectories", "逐个体轨迹 + 汇总线"),
     # missing：规则与模板都没有
     "scatter_identity": ("coded", "relationship", "等比例坐标轴 + y = x 参考线的散点（G-026）"),
@@ -325,6 +326,8 @@ def method_of(it: dict) -> str | None:
     col = error_columns_of(it)
     if it["title_code"] in ("ranking_points", "ranking_bar"):
         return it["title_code"]
+    if it["title_code"] == "volcano":  # 就是散点，只是颜色与轴名按差异分析的惯例
+        return "scatter"
     return classify({**it["values"], **({"err": col} if col else {})})
 
 

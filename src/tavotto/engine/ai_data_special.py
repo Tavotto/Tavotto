@@ -431,6 +431,38 @@ def shap_shapes(header, rows, cols):
     return {"shapes": shapes, "names": names, "groups": shares, "top": max(mean.values())}
 
 
+def volcano_shapes(header, rows, cols):
+    """火山图：`cols` = 对数差异倍数、分类列（可没有）、一列或几列显著性。显著性列名里没有 log 的是 P 值，取负对数；几列显著性
+    是按分类拆开的同一个量，每行只填一列。颜色只来自表里的分类，说「不显著」的那一类画灰色、垫在最下面。"""
+    fc, group, *ps = cols
+    xs, kinds = special_columns(header, rows, (fc, group))
+    at = [header.index(p) for p in ps]
+    shapes, names = {}, []
+    for i, r in enumerate(rows):
+        j = next(k for k, c in enumerate(at) if r[c].strip())
+        v = parse_cell(r[at[j]])[1]
+        y = v if "log" in ps[j].lower() else -math.log10(v)
+        name = ps[j].rpartition(" · ")[0] if len(ps) > 1 else (kinds[i] if group else "")
+        shapes.setdefault(name, []).append((xs[i], y))
+    quiet = ("ns", "n.s.", "none", "no", "no change", "unchanged", "stable", "non-significant")
+    quiet += (
+        "not significant",
+        "nonsignificant",
+        "not sig",
+        "notsig",
+        "不显著",
+        "无差异",
+        "无变化",
+    )
+    names = sorted(shapes, key=lambda n: n.strip().lower() not in quiet)
+    out, k = [], 0
+    for n in names:
+        grey = n.strip().lower() in quiet
+        out.append({"k": "points", "name": n, "color": None if grey else k, "xy": shapes[n]})
+        k += not grey
+    return {"shapes": out, "names": names}
+
+
 def tauc_shapes(header, rows, cols):
     """Tauc 图：光子能量对 Tauc 值，表里给了拟合线、带隙就一起画（都不替用户算）；有波长与吸光度时左边再画一格吸收光谱。空着的格子跳过。"""
     wave, absorb, energy, value, fit, gap = cols
@@ -470,6 +502,7 @@ SPECIAL_FUNCTIONS = (
     ring_piece,
     shap_shapes,
     tauc_shapes,
+    volcano_shapes,
 )
 
 
@@ -525,6 +558,18 @@ _SPECTRUM = re.compile(
     re.I,
 )
 
+_LOG_FC = re.compile(
+    r"^(?:avg[\s_]*|mean[\s_]*)?log[\s_]*2?[\s_]*[(（]?[\s_]*(?:fold[\s_]*change|fc)\b", re.I
+)
+_LOG_P = re.compile(r"log[\s_]*(?:10)?[\s_(（]*(?:p|q|fdr|adj)(?![a-z]*(?:h|rotein|eptide))", re.I)
+_P_ADJ = _named(
+    r"p[\s_.\-]*(?:val(?:ue)?[\s_.\-]*)?adj(?:usted)?|adj(?:usted)?[\s_.\-]*p(?:[\s_.\-]*val(?:ue)?)?|fdr|q[\s_.\-]*val(?:ue)?|校正后?[\s_]*p[\s_]*值"
+)
+_P_RAW = _named(r"p[\s_.\-]*val(?:ue)?|p|p[\s_]*值")
+_DE_CLASS = _named(
+    r"sig(?:nificance|nificant)?|regulat(?:ion|ed)|(?:diff[\s_]*)?expressed|change|direction|status|class|group|显著性|上下调|调控|类别|分组"
+)
+
 SPECIALS = (
     "bubble",
     "event_raster",
@@ -540,6 +585,7 @@ SPECIALS = (
     "shap_dashboard",
     "tauc",
     "offset_lines",
+    "volcano",
 )
 #: 只作备选、排在最后的：同一张表有更好比较的画法
 ALTERNATIVE_ONLY = frozenset({"pie", "offset_lines"})
@@ -573,6 +619,11 @@ def readings(s: adf.DataSummary | None) -> list[tuple[str, tuple]]:
         return set(used) - {None} == set(s.columns)
 
     out: list[tuple[str, tuple]] = []
+
+    # 火山图：别的列（基因名、平均表达量）用不上也照给
+    volcano = _volcano_columns(s, num, text, col)
+    if volcano:
+        return [("volcano", volcano)]
 
     # 桑基 / 网络
     a, b = one(_SOURCE, text), one(_TARGET, text)
@@ -715,6 +766,39 @@ def readings(s: adf.DataSummary | None) -> list[tuple[str, tuple]]:
     return out
 
 
+def _volcano_columns(s, num, text, col) -> tuple | None:
+    """差异分析表 → `(对数差异倍数, 分类列 | None, 显著性列…)`；认不准 = None。差异倍数要有正有负；显著性优先用负对数，其次校正后的 P 值，
+    再次原始 P 值（都要在 (0, 1] 内，出现 0 就取不了对数）；同一个量按分类拆成几列时，每行恰好填一列。至少 20 行。"""
+    fcs = [c for c in num if _LOG_FC.match(c.strip())]
+    if len(fcs) != 1 or len(s.rows) < 20 or not min(col(fcs[0])) < 0 < max(col(fcs[0])):
+        return None
+    fc = fcs[0]
+    logs = [c for c in s.columns if c != fc and _LOG_P.search(c)]
+    told = [c for c in text if _DE_CLASS.match(c.strip()) and 2 <= len(set(col(c))) <= 5]
+    group = told[0] if len(told) == 1 else None
+    if len(logs) == 1:
+        good = logs[0] in num and min(col(logs[0])) >= 0 < max(col(logs[0]))
+        return (fc, group, logs[0]) if good else None
+    if 2 <= len(logs) <= 5:
+        parts = [adf.layer_of(c) for c in logs]
+        if None in parts or len({p[1] for p in parts}) != 1 or group:
+            return None
+        at = [s.columns.index(c) for c in logs]
+        if any(sum(bool(r[i].strip()) for i in at) != 1 for r in s.rows):
+            return None
+        vals = [_numbers_in(s, c) for c in logs]
+        if any(not v or min(v.values()) < 0 for v in vals):
+            return None
+        return (fc, None, *logs)
+    if logs:
+        return None
+    for pattern in (_P_ADJ, _P_RAW):
+        found = [c for c in num if pattern.match(c.strip())]
+        if len(found) == 1 and 0 < min(col(found[0])) and max(col(found[0])) <= 1:
+            return (fc, group, found[0])
+    return None
+
+
 def _signs_read(signs, weights) -> bool:
     """正负列每一格都读得懂（±1，或以正 / 负、pos / neg、+ / − 开头的字），且不与权重自己的负号打架。"""
     for v, w in zip(signs, weights):
@@ -853,6 +937,7 @@ _TITLES = {
     "shap_dashboard": "SHAP 组合图",
     "tauc": "Tauc 图",
     "offset_lines": "谱线错开图",
+    "volcano": "火山图",
 }
 _CALLS = {
     "bubble": "bubble_shapes(header, rows, COLS)",
@@ -869,6 +954,7 @@ _CALLS = {
     "shap_dashboard": "shap_shapes(header, rows, COLS)",
     "tauc": "tauc_shapes(header, rows, COLS)",
     "offset_lines": "offset_shapes(header, rows, COLS)",
+    "volcano": "volcano_shapes(header, rows, COLS)",
 }
 _NEEDS = {
     "event_raster": "LineCollection",
@@ -1094,6 +1180,27 @@ def render(entry, recipe, data_rel, stem, style) -> str:
             f"    ax.plot([1.03, 1.03], [0, d['bar']], transform=end, color='black', linewidth={lw[-1]!r}, clip_on=False, label='_scale')",
             f"    ax.text(1.05, d['bar'] / 2, (f'{{d[\"bar\"]:g}} ' + {unit!r}).strip(), transform=end,",
             f"            va='center', fontsize={small!r})",
+        ]
+    elif kind == "volcano":
+        p = cols[2]
+        if len(cols) > 3:
+            p = adf.layer_of(p)[1]
+        y = axis(p) if "log" in p.lower() else f"−log10({p})"
+        L += [
+            *one,
+            each[0],
+            "        color = '0.72' if s['color'] is None else PALETTE[s['color'] % len(PALETTE)]",
+            f"        ax.scatter(*zip(*s['xy']), color=color, s=7, alpha=0.75, linewidths=0, label={label})",
+            f"    ax.axvline(0, color='0.6', linewidth={lw[0]!r}, linestyle='--', zorder=0, label='_zero')",
+            "    ax.set_ylim(bottom=0)",
+            f"    ax.set_xlabel({axis(cols[0])!r})",
+            f"    ax.set_ylabel({y!r})",
+            "    if len(d['names']) > 1:",
+            "        ax.legend(handles=[",
+            "            plt.Line2D([], [], linestyle='', marker='o', markersize=3, label=s['name'],",
+            "                       color='0.72' if s['color'] is None else PALETTE[s['color'] % len(PALETTE)])",
+            "            for s in d['shapes']",
+            "        ], loc='center left', bbox_to_anchor=(1.02, 0.5))",
         ]
     elif kind == "radar":
         L += [

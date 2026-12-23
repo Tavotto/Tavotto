@@ -3130,13 +3130,15 @@ def _special_recipe(entry, kind: str, cols: tuple) -> FigureRecipe:
         x, y, group = cols[1], (cols[3],), cols[2]
     elif kind in ("curves_3d", "ridges_3d"):
         x, y, group = cols[0], (cols[2],), cols[3]
+    elif kind == "volcano":
+        x, y, group = cols[0], cols[2:], cols[1]
     elif kind == "tauc":
         x, y = cols[2], (cols[3],)
     elif kind in ("beeswarm", "shap_dashboard"):
         x, y = cols[0], (cols[1],)
     else:  # 雷达、饼：名字列 + 数值列
         x, y = cols[0], cols[1:]
-    mark = "points" if kind in ("bubble", "event_raster", "beeswarm") else "line"
+    mark = "points" if kind in ("bubble", "event_raster", "beeswarm", "volcano") else "line"
     return _recipe(
         entry,
         kind,
