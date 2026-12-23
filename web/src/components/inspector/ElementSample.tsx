@@ -30,8 +30,10 @@ const ON_LINE = [[5, 27], [19, 17.5], [39, 9]]
  */
 export function ElementSample({ role, v, glyph }: { role: string; v: (p: string) => unknown; glyph?: GlyphFact }) {
   const num = (p: string, d: number) => (typeof v(p) === 'number' ? (v(p) as number) : d)
-  const at = (p: string, k: number) => { const x = v(p); return Array.isArray(x) && isColor(x[k % x.length]) ? legible(x[k % x.length] as string) : col(p) }
-  const col = (p: string, d = 'var(--color-ink-2)') => { const x = v(p), c = Array.isArray(x) ? x[0] : x; return isColor(c) ? legible(c) : d }
+  /** `none` = 没有这一笔，照样不画；说不出颜色才用墨色顶上 */
+  const paint = (c: unknown, d: string) => (c === 'none' ? 'none' : isColor(c) ? legible(c) : d)
+  const col = (p: string, d = 'var(--color-ink-2)') => { const x = v(p); return paint(Array.isArray(x) ? x[0] : x, d) }
+  const at = (p: string, k: number) => { const x = v(p); return Array.isArray(x) && x.length ? paint(x[k % x.length], col(p)) : col(p) }
   const w = (p: string, d = 1) => Math.min(4, Math.max(0.6, num(p, d) * 1.3))
   const svg = (children: ReactNode) => <svg viewBox="0 0 44 36" className="h-full w-full" fill="none" aria-hidden>{children}</svg>
   let body: ReactNode

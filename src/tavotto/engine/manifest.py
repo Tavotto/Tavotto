@@ -2731,6 +2731,11 @@ def _marker_original(state: FigState, gid: str, prop: str, to_shape) -> dict | N
         return None
 
 
+def _follows(raw, word: str, prop: str) -> dict:
+    """这个颜色没有单独设过、跟着 `prop` 走（matplotlib 的 `"auto"` / `"face"`）：界面在画面回来之前据此推算新值。"""
+    return {"follows": prop} if isinstance(raw, str) and raw == word else {}
+
+
 def _line_fields(ln, state: FigState, gid: str) -> list[dict]:
     lab = str(ln.get_label())
     current = ln.get_marker()
@@ -2792,12 +2797,14 @@ def _line_fields(ln, state: FigState, gid: str) -> list[dict]:
             "type": "color",
             "value": to_hex(ln.get_markerfacecolor()),
             "group": "线条与标记",
+            **_follows(ln._markerfacecolor, "auto", "color"),  # noqa: SLF001
         },
         {
             "prop": "markeredgecolor",
             "type": "color",
             "value": to_hex(ln.get_markeredgecolor()),
             "group": "线条与标记",
+            **_follows(ln._markeredgecolor, "auto", "color"),  # noqa: SLF001
         },
         layer_order_field(round(float(ln.get_zorder()), 1)),
     ]
@@ -3009,6 +3016,8 @@ def _collection_fields(coll, state: FigState, gid: str, *, label: bool) -> list[
     )
     _mark_mixed(stroke[0], _rgba_differ(ec))
     _mark_mixed(stroke[1], len(lw) > 1 and np.ptp(lw) > 0.005)
+    if "fill" in caps:
+        stroke[0].update(_follows(getattr(coll, "_original_edgecolor", None), "face", "facecolor"))
     fields += [
         # 描边：`TriMesh` 连边都不画（`draw_gouraud_triangles` 只接顶点颜色），
         # 判据 `overrides.honours_stroke`
