@@ -53,6 +53,10 @@ INTERNAL: dict[str, tuple[str, list[str]]] = {
         "内置 Agent 的工具调用结果：作为 tool result 回给模型，不经 HTTP 错误体、不进界面",
         ["bad_arguments", "tool_crashed", "unknown_tool"],
     ),
+    "engine/agenttools/suggesttools.py": (
+        "内置助手建议组的工具结果：回给模型，不经 HTTP 错误体、不进界面",
+        ["bad_todos"],
+    ),
     "engine/bridge.py": (
         "native bridge 的进程间控制通道（BridgeError）：由 nativesession 折成 `native_*` 稳定码（有文案）后才到界面",
         [
