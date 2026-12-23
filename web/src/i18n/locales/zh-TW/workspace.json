@@ -1033,7 +1033,7 @@
     "journalMismatch": "可依據 {{journal}} 的記錄調整：{{count}} 項",
     "journalAdjust": "依記錄調整",
     "journalAnnotation": "畫布文字",
-    "journalAdjusted": "已參考 {{journal}} 的記錄調整樣式。您可以復原此動作。",
+    "journalAdjusted": "已參考 {{journal}} 的記錄調整。您可以復原此動作。",
     "journalRetry": "再試一次",
     "journalProp": {
       "fontsize": "字型大小",
@@ -1922,6 +1922,8 @@
       }
     },
     "aiFix": {
+      "envClearTitle": "要清除此專案腳本的環境變數嗎？之後每次執行都會生效，可以復原。",
+      "envTitle": "要為此專案的腳本設定環境變數嗎？之後每次執行都會帶上，可以復原。",
       "taskTitle": "AI 修正",
       "round": "第 {{n}} 輪",
       "steps": {

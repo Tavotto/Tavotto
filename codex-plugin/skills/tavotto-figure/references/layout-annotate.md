@@ -43,9 +43,15 @@
 | `arrow` | `from`、`to`；`head`（`end` / `both` / `none`）、`headEnd`（`triangle` / `open` / `bar` / `dot` / `diamond` / `stealth`）、`strokePt`、`color` |
 | `text` | `text`、`at`、`attach`（框上哪个方位点对到 `at`，缺省 `w`）、`sizePt`、`bold`、`italic`、`fontFamily`、`color`、`provenance`、`place`（见下「标签让位」）|
 | `shape` | `shape`（`ellipse`〔缺省〕/ `rect` / `triangle` / `diamond` / `polygon` / `star`）、`at`、`size_mm`、`attach`、`fill`、`strokePt`、`color`、`stroke`（`false` = 无描边）、`rotationDeg`（−360–360，绕中心顺时针）、`sides`（`polygon` 缺省 6、`star` 缺省 5；3–12）、`starRatio`（只 `star`，0.05–0.95，缺省 0.382 = 正五角星） |
+| `curve` | `points`（曲线依次经过的点 `[[x, y], …]`，毫米、y 向下，至少 3 个；尖角写 `[x, y, "corner"]`）、`at`、`attach`、`closed`、`smooth`（`false` = 全是直线段）、`size_mm`（可省，写了按它缩放）、`fill` / `fillOpacity`（闭合时）、`stroke`、`dash`、`headStart` / `headEnd`（不闭合时）、`rotationDeg`、`strokePt`、`color` |
 | `bracket` | `between`（两个位置）、`side`（`above` / `below`，缺省 `above`）、`gap_mm`、`tick_mm` |
-| `connector` | `from`、`to`、`route`（`straight` / `elbow-h` / `elbow-v`）、`headEnd` |
+| `connector` | `from`、`to`、`route`（`straight` / `elbow-h` / `elbow-v` / `curve`）、`bend`（只 `curve`：拱高 / 两端距离，−1–1，缺省 0.25，正数往行进方向左侧弯）、`headEnd` |
 | `box` | `fit`（本批里要框住的元素名）、`padding_mm`、`dash`、`cornerRadius` |
+
+**一条画很多个**：`shape` / `curve` 可带 `repeat`，每个都是独立对象、合成一组，只算一条。
+- 成片：`"repeat": {"cols": 8, "rows": 3, "gap_mm": [1, 1], "stagger": true, "jitter_mm": 0.3}`，`at` / `attach` 说的是整片；
+- 沿线：`"repeat": {"along": "mem", "gap_mm": 0.2, "side_mm": 2, "turn": true}`，不写 `at`；`along` 是本批先声明的曲线 / 形状，或画布上已有对象的名字；`count` 与 `gap_mm` 二选一；`side_mm` 正数往左侧（闭合的往外侧）离开。
+锚在条目名上 = 整批，锚在 `"名字 3"` 上 = 第 3 个。
 
 写错的键不会被悄悄丢掉：整批回 `bad_item`。字号、字体不写就照图里的。故意压在数据上的标注写 `over_data: true`。
 
@@ -88,12 +94,13 @@
 
 | op | 键 |
 | --- | --- |
-| `set` | `id`、`set`（字段表里这一类的键 + `x y w h rotationDeg name locked hidden`；值有上下限） |
-| `move` | `id` + `by_mm: [dx, dy]`，或 `to`（锚点，同上）+ `attach`（方位点；箭头可写 `from` / `to` = 把箭尾 / 箭头尖对过去）。锚在它上面的箭头、连接线、标签自动重新对准，不用另写；同一批里点名移动过的以你写的为准 |
-| `delete` | `id` |
+| `set` | `id`（多个对象改成一样写 `ids`）、`set`（字段表里这一类的键 + `x y w h rotationDeg name locked hidden`；值有上下限） |
+| `move` | `id`（或 `ids`）+ `by_mm: [dx, dy]`，或 `to`（锚点，同上）+ `attach`（方位点；箭头可写 `from` / `to` = 把箭尾 / 箭头尖对过去）。锚在它上面的箭头、连接线、标签自动重新对准，不用另写；同一批里点名移动过的以你写的为准 |
+| `resize` | `id`（或 `ids`）+ `scale`（倍数），或 `w` / `h`（毫米）；中心不动，`keep`（方位点）可换成别的点不动。不收文字（字号用 `set sizePt`） |
+| `delete` | `id` 或 `ids` |
 | `align` | `ids`、`mode`（`left hcenter right top vcenter bottom`）、`to`（缺省 `"selection"`；`"page"`、`{"key": id}`、`{"panel": "P1"}`） |
 | `distribute` | `ids`（≥ 3；给 `gap_mm` 时 ≥ 2）、`axis`（`h` / `v`）、`gap_mm` |
-| `order` | `id`、`to`（`front back forward backward`） |
+| `order` | `id`、`to`（`front back forward backward`）；组里的对象默认整组一起动，`alone: true` = 只动它、不越出所在的组。或 `to: {"above": id}` / `{"below": id}`：只动它，放到那个对象紧上 / 紧下 |
 | `group` / `ungroup` | `ids` + `name` / `group`（组 id，取 `vector_objects` 的 `group`） |
 | `rename_group` | `group`（组 id，取 `vector_objects` 的 `group`）、`name`（空串 = 去掉名字）：同组每个成员一起写；场景里 `group_names` 是 `{组 id: 名字}`；`group` 的 `name` 也真存下来 |
 | `rotate` | `id`、`deg`（绝对角度，顺时针为正，绕框中心） |

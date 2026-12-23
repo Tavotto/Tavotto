@@ -280,7 +280,7 @@ describe('importAndPlace', () => {
       computed_frame: { version: 1, source: 'computed-svg', edit_basis: 'source-viewport-pt',
         source_viewport_pt: [100, 80], rect_pt: [-1, -2, 40 * 72 / 25.4, (withLook ? 36 : 30) * 72 / 25.4] },
       presentation: withLook ? { frame_mm: [40, 36], crop, rotation: 90, flip_v: true, opacity: 0.6, pad_mm: [2, 2, 2, 2] } : undefined,
-    } as unknown as NonNullable<ImportedAsset['imported_chart']>
+    } as NonNullable<ImportedAsset['imported_chart']>
     imports.importAsset.mockResolvedValueOnce(asset('again.svg', { kind: 'svg', imported_chart }))
     const state = useDocumentStore.getState
     const before = state().doc
@@ -296,6 +296,17 @@ describe('importAndPlace', () => {
     expect(state().doc).toEqual(before)
     state().redo()
     expect(state().doc).toEqual(after)
+  })
+
+  it('reports stored group counts even when all native objects are present', async () => {
+    const vector = chartVectors.vectors.find(v => v.name === 'stored-group-count-current')!
+    const payload = { chart: { model: vector.model, binding: vector.binding }, omissions: [], overrides: [],
+      origin_source: { sha256: 'a'.repeat(64), page: 'Graph1' } } as unknown as NonNullable<ImportedAsset['imported_chart']>
+    imports.importAsset.mockResolvedValueOnce(asset('counts.svg', { imported_chart: payload, kind: 'svg' }))
+    const result = await importAndPlace([file('counts.opju')])
+    expect(result.storedHistogramCounts).toEqual(['counts.opju'])
+    reportImageResult(result)
+    expect(say()).toContain('直方图沿用工程保存的计数')
   })
 
   it('opens all chosen pages in order and retains successful pages around a failed page', async () => {
@@ -615,10 +626,11 @@ describe('说给用户的那一句', () => {
     expect(say()).toContain('tips.opju')
     expect(say()).toContain('柱宽')
     reportImageResult({ placed: ['tips.svg', 'iris.svg'], problems: [], aborted: false,
-      approximateBoxLayouts: ['penguins.opju'], estimatedBarWidths: ['tips.opju'], axisFormatDefaults: ['iris.opju'],
+      approximateBoxLayouts: ['penguins.opju'], estimatedBarWidths: ['tips.opju'], axisFormatDefaults: ['iris.opju'], colorbarStyleDefaults: ['flights.opju'],
       missingReferenceLines: ['response.opju'] })
     expect(say()).toContain('response.opju')
     expect(say()).toContain('penguins.opju')
+    expect(say()).toContain('flights.opju')
     expect(say()).toContain('tips.opju')
     expect(say()).toContain('iris.opju')
   })

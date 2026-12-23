@@ -116,3 +116,21 @@ def test_picking_another_column_puts_the_forest_plot_away(project):
     assert "forest" not in codes(out)
     out = ask(client, figs, header, rows, answers={"x": "Study", "y": "Odds ratio"})
     assert codes(out)[0] == "forest"
+
+
+@pytest.mark.parametrize(
+    ("hint", "forest"),
+    [
+        ("Plot Weight on the y axis and Odds ratio on the x axis", False),
+        ("plot Weight for each study", False),
+        ("forest plot with Odds ratio on the x axis", True),
+        ("show Odds ratio with CI Low and CI High", True),
+        ("forest plot using CI Low and CI High", True),
+    ],
+)
+def test_columns_named_in_the_request_are_honoured(project, hint, forest):
+    """话里点名的列与右栏选的列同样算数（M-27）：点了森林图画不到的列，就不拿森林图顶掉。"""
+    _m, client, figs, _s = project
+    rows = [(*r, w) for r, w in zip(ROWS, (12, 9, 6, 49))]
+    out = ask(client, figs, ["Study", "Odds ratio", "CI Low", "CI High", "Weight"], rows, hint=hint)
+    assert (codes(out)[0] == "forest") is forest, out

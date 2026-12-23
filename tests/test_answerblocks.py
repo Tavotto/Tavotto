@@ -248,7 +248,17 @@ def test_colormaps_only_with_its_own_switch_and_only_whitelisted_names(monkeypat
             "ai": {
                 "answer_blocks": {
                     k: False
-                    for k in ("point", "tune", "sketch", "vision", "fit", "journals", "steps")
+                    for k in (
+                        "point",
+                        "tune",
+                        "sketch",
+                        "vision",
+                        "fit",
+                        "journals",
+                        "steps",
+                        "previews",
+                        "relations",
+                    )
                 }
             }
         },

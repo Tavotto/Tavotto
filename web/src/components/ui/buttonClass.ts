@@ -2,15 +2,15 @@ import { cn } from '@/lib/utils'
 
 /**
  * 按钮层级（docs/ux/DESIGN_CONSTITUTION.md 第五节）：
- *   primary       近黑键帽、surface 色字。每个上下文最多一个（顶栏=导出、助手=发送、弹窗=确认）。
- *   secondary     暖灰键帽、无实色边线。工具类操作的默认形态。
+ *   primary       哑光墨色、surface 色字。每个上下文最多一个（顶栏=导出、助手=发送、弹窗=确认）。
+ *   secondary     纸面 + 1px 细边。工具类操作的默认形态。
  *   ghost         无边无底，hover 才浮出一层 surface-hover。工具栏、行内动作、图标钮。
  *   danger        红字 ghost。行内 / 菜单旁的不可逆操作。
  *   danger-tinted 危险浅底胶囊：danger-surface 底 + danger-border 内描边 + danger-content 字 + 600。
  *                 **只给对话框页脚**的破坏性确认（「删除」「不保存」）——红字 ghost 比灰底「取消」还轻，
  *                 实心红又太吵（2026-10-07 设计审计 §10.2，用户拍板：永远不用实心红）。配 size="lg"。
  * 蓝色不出现在任何一档里：它只属于焦点、AI、画布选择框。
- * 材质（2026-12-22 用户批准）：`btn-*` 类在 index.css 的 components 层——光泽、高光、暗边、接触影，悬停抬升、
+ * 材质（哑光纸面，2026-12-23）：`btn-*` 类在 index.css 的 components 层——没有渐变光泽，细边 + 极短接触影，悬停边线加深、
  * 按下下沉 1px 内凹；这里只引用类名，值全在 index.css。
  */
 export type Variant = 'ghost' | 'secondary' | 'primary' | 'danger' | 'danger-tinted'
@@ -35,7 +35,7 @@ const VARIANTS: Record<Variant, string> = {
   // 浮层开着的期间底色常驻，浮层与它的按钮才看得出因果（2026-09-15 审计 B01）
   ghost: 'btn-quiet text-ink hover:bg-surface-hover active:bg-surface-active data-[state=open]:bg-surface-active',
   secondary:
-    'btn-key bg-key text-ink hover:bg-key-hover active:bg-key-hover data-[state=open]:bg-surface-active',
+    'btn-key bg-key text-ink hover:bg-key-hover active:bg-key-active data-[state=open]:bg-surface-active',
   // 主动作用近黑色；字是 surface 色而不是写死的白（暗色主题只换 token）
   primary: 'btn-primary bg-ink text-surface hover:bg-btn-primary-hover active:bg-btn-primary-active',
   danger: 'btn-quiet text-danger hover:bg-danger-surface active:bg-danger-surface-hover',

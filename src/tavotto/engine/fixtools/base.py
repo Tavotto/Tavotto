@@ -57,6 +57,15 @@ R_SESSION_TOOLS: frozenset[str] = frozenset(
         "finish",
     }
 )
+#: 插件（宿主）里的 R 修复会话（ADR 0248 第 8 期）：只看环境、自检、改 Tavotto 记住的 Rscript / 包库。装包、清锁、
+#: 请用户安装和只为它们服务的 `propose_fix` 都不给
+R_HOST_SESSION_TOOLS: frozenset[str] = R_SESSION_TOOLS - {
+    "install_r_packages",
+    "clear_r_install_lock",
+    "ask_user_to_install",
+    "propose_fix",
+    "prepare_diagnostics",
+}
 #: 只在 R 修复会话里出现的工具（`rtools.R_TOOLS` 的名字；`tests/test_fix_rtools.py` 对拍）
 R_ONLY_TOOLS: frozenset[str] = frozenset(
     {
@@ -80,7 +89,7 @@ def offered(name: str, ctx) -> bool:
     if getattr(ctx, "host", False) and name in HOST_WITHHELD:
         return False
     if getattr(ctx, "r_runtime", None) is not None:
-        return name in R_SESSION_TOOLS
+        return name in (R_HOST_SESSION_TOOLS if getattr(ctx, "host", False) else R_SESSION_TOOLS)
     return name not in R_ONLY_TOOLS
 
 
