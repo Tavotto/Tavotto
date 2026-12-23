@@ -399,6 +399,7 @@ export default interface Resources {
           "out_of_range": "值超出范围，这次没动",
           "panel_transformed": "这张图旋转或翻转过，只能按外框放，这次没动",
           "provenance_data": "这条统计标注要有数据才能核，这里没有，这次没动",
+          "selection_too_large": "其余 {{count}} 个对象暂未修改，可分批选中",
           "too_many_steps": "一次最多改 {{max}} 步，其余 {{count}} 步这次没动",
           "unknown_object": "找不到对应的对象，这次没动",
           "unknown_ref": "标注指向的图或元素不存在，这次没动"
@@ -512,6 +513,7 @@ export default interface Resources {
         "screenshotSent": "截图会发给你连接的 AI，Tavotto 不保存。",
         "screenshotSentTitle": "画图时，每一轮画好后这一块画布的截图会发给你连接的 AI，它才能看图修改；截图只在这次会话里使用，Tavotto 不会另外保存或上传。",
         "style": "样式",
+        "subjectMany": "{{first}}等 {{count}} 个对象",
         "toPath": "转为路径",
         "ungroup": "取消编组",
         "unmeasured": "{{panels}}这次没量成，标注先按图框放",
@@ -1223,6 +1225,7 @@ export default interface Resources {
         "changed": "有改动",
         "exported": "导出了文件",
         "layoutChanged": "修改了排版",
+        "runSettingsChanged": "修改了运行参数",
         "unchanged": "没有改动"
       },
       "title": "任务历史",
@@ -1385,6 +1388,7 @@ export default interface Resources {
       "doneExported": "已完成，导出了文件",
       "doneLayout": "已完成，修改了排版",
       "doneNoChange": "已完成，脚本没有变化",
+      "doneRunSettings": "已完成，修改了运行参数",
       "restoredNote": "已接回仍在运行的任务；此前的输出不再显示，结束后会更新结果。",
       "reverted": "已回滚，脚本已恢复到修改前。",
       "revertedStatus": "已回滚助手的修改，正在重建图…",
@@ -1425,6 +1429,7 @@ export default interface Resources {
       "aiFailed": "AI 任务失败",
       "aiLayoutChanged": "助手已完成，排版已修改",
       "aiNoChange": "助手已完成，脚本没有改动",
+      "aiRunSettingsChanged": "已完成，修改了运行参数",
       "aiSuperseded": "这条指令已被改写后的新指令取代，不会再执行。",
       "aiTaskFailedChanged": "助手已修改脚本，但核对没通过，可以回滚",
       "aiTaskPartial": "助手已修改脚本，部分检查没能完成",
@@ -10669,7 +10674,7 @@ export default interface Resources {
       "groupText": "文字",
       "italicOf": "{{row}}倾斜",
       "journalAdjust": "参考记录调整",
-      "journalAdjusted": "已参考 {{journal}} 的记录调整样式，可撤销",
+      "journalAdjusted": "已参考 {{journal}} 的记录调整，可撤销",
       "journalAnnotation": "画布文字",
       "journalMismatch": "可根据 {{journal}} 的记录调整 {{count}} 项",
       "journalProp": {

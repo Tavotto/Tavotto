@@ -262,3 +262,32 @@ def test_local_only_save_checks_actual_bound_nodes(client, tmp_path, endpoint):
         assert path.read_bytes() == before
     else:
         assert client.get("/api/versions/d_bound").get_json()["versions"] == []
+
+
+@pytest.mark.parametrize("chosen", [None, True, "yes"])
+def test_package_route_hands_the_origin_project_choice_to_the_writer(
+    client, tmp_path, monkeypatch, chosen
+):
+    """`include_origin_projects` 默认关、原样交给写包函数；非布尔拒绝（装包代码在 engine，开关在路由）。"""
+    from tavotto.engine import chartpackage
+
+    seen = []
+
+    def write(out, *_args, **kwargs):
+        seen.append(kwargs["include_origin_projects"])
+        return {"chart_sources": 0}
+
+    monkeypatch.setattr(chartpackage, "write_chart_package", write)
+    project = tmp_path / "project"
+    project.mkdir()
+    m.open_project(str(project))
+    doc = _schema3_document()
+    doc["schema"] = documents.SCHEMA_CHART_PROJECT
+    body = {"doc": doc} if chosen is None else {"doc": doc, "include_origin_projects": chosen}
+    response = client.post("/api/package", json=body)
+    if chosen == "yes":
+        assert response.get_json()["code"] == "invalid_document"
+        assert seen == []
+    else:
+        assert response.status_code == 200, response.get_json()
+        assert seen == [chosen is True]

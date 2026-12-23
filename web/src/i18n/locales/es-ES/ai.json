@@ -1283,6 +1283,7 @@
       "on": "activado",
       "off": "desactivado",
       "lineOf": "{{subject}}: {{label}}",
+      "subjectMany": "{{first}} y otros ({{count}} en total)",
       "blocked": "Depende del paso anterior; se desmarcó junto con él",
       "group": "Agrupado",
       "ungroup": "Desagrupado",
@@ -1707,7 +1708,8 @@
         "bad_point": "La posición de esta anotación no es válida, por lo que no se modificó nada",
         "not_editable": "Este diagrama sería difícil de editar una vez dibujado (quedaría fragmentado o con nombres incoherentes), por lo que no se hizo ningún cambio.",
         "kernel_unavailable": "Falta un componente en este equipo, por lo que este tipo de cambio no se puede hacer aquí. No se modificó nada",
-        "too_many_steps": "Un plan admite como máximo {{max}} pasos; los otros {{count}} no se aplicaron"
+        "too_many_steps": "Un plan admite como máximo {{max}} pasos; los otros {{count}} no se aplicaron",
+        "selection_too_large": "{{count}} objetos sin procesar; seleccione menos"
       }
     },
     "draft": {

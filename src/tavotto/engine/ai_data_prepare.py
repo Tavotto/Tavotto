@@ -53,6 +53,7 @@ from pathlib import Path
 
 from . import (
     ai_data_figure,
+    ai_data_prepare_omission,
     ai_data_prepare_reading,
     ai_data_task,
     ai_data_template,
@@ -126,6 +127,8 @@ MAX_CHECKS = prepare_tools.MAX_CHECKS
 #: 报告里 `reason` 的长度、`dropped` 的条数上限
 REASON_MAX = 80
 DROPPED_MAX = 50
+#: 疑似漏数时，剩下的墙钟至少这么多（另加三遍运行）才退回让模型改
+MISSING_RETRY_S = 120.0
 #: 给模型看的脚本输出（单次）
 OUTPUT_CLIP_CHARS = 6000
 #: 模型建议的默认纵轴最多几列（与「读懂数据」对 `picks.y` 的上限同一个量级）
@@ -818,6 +821,16 @@ def judge_run(run: TrialRun, out_path: str | os.PathLike | None) -> tuple[str, s
     return "", "", {"report": report, "table": table}
 
 
+def _missing_text(m: ai_data_prepare_omission.Missing) -> str:
+    """漏数退回给模型的话：只有坐标与个数，不回显数据。"""
+    return (
+        f"The output was taken from {m.region} of sheet {readscope.scrub_secret_shapes(m.sheet)!r}, but {m.count} number(s) of that block are not in it: "
+        f"{', '.join(m.places)}. They are filled cells, not blanks; usually a column was miscounted. Take columns by name "
+        "from the `read_with` call of look_table and run check again. If they are left out on purpose, say so in the "
+        "summary and call finish again. This check did not count."
+    )
+
+
 # --------------------------------------------------------------------------- 检查与试跑回调
 class Checker:
     """一次任务里父进程这一侧的 `run_script` / `check` 回调（`PrepareHooks` 的实现）。"""
@@ -835,6 +848,11 @@ class Checker:
         self._map: list[tuple[str, str]] | None = None
         #: 按 `reading` 写的脚本 → 它的 sha256 与应读出的表（`script_from_reading`）；模型之后改过脚本就不再适用
         self._reading: tuple[str, ai_data_prepare_reading.ReadingScript] | None = None
+        #: 漏数检查（ADR 0249 修订 2026-12-23）：一次任务只退回一次
+        self._omission = ai_data_prepare_omission.Watch(cand.source.path)
+        self._told_missing = False
+        #: 与 `PrepareHooks.extras` 同一个（`make_hooks`）：告诉工具这一次检查不占次数
+        self.extras: dict = {}
 
     # ---- 文本整理 ----
     def _mapping(self) -> list[tuple[str, str]]:
@@ -973,6 +991,18 @@ class Checker:
                     "The table written from this reading does not read back the same; write the script yourself.",
                     first,
                 )
+            missing = None  # Tavotto 照读法写的脚本逐格照抄，上面已核
+        else:
+            missing = self._omission.look(first.out_copy, report)
+        # 剩下的时间不够改完再核一遍就不退回：宁可带着提醒交出，也不让整理因此失败
+        if (
+            missing is not None
+            and not self._told_missing
+            and self.remaining() > MISSING_RETRY_S + 3 * first.seconds
+        ):
+            self._told_missing = True  # 只退回一次：可能是有意不要，再交就放行
+            self.extras["check_free"] = True
+            return False, self._fail("values_missing", _missing_text(missing), first)
         # 第二遍：确定性（不同的 PYTHONHASHSEED）。第一遍太慢（或文件很大）就在前缀样本上比两次
         if first.seconds > DETERMINISM_FULL_S and cand.source.size > SAMPLE_CHECK_BYTES:
             determinism = "sample_only"
@@ -1032,6 +1062,7 @@ class Checker:
             "accounting": "reconciled" if reconciled(report) else "not_reconciled",
             "source_sha256": cand.extras["source_sha256"],
         }
+        cand.extras["missing"] = self.extras["missing"] = missing
         msg = (
             f"check passed: wrote {table['rows']} rows, {len(table['columns'])} columns "
             f"({len(table['numeric_columns'])} numeric); the script reported rows_in={report['rows_in']}, "
@@ -1119,6 +1150,7 @@ def make_hooks(
 ) -> PrepareHooks:
     """`resume`：「接着说」的第二轮及以后（`PrepareHooks.resume`）；没有 = 第一轮。"""
     checker = Checker(cand, remaining=remaining, cancel=cancel)
+    checker.extras["checker"] = checker
     return PrepareHooks(
         sources={cand.source.label: cand.source},
         run_script=checker.run_script,
@@ -1127,7 +1159,7 @@ def make_hooks(
         script_from_reading=checker.script_from_reading,
         environment_note=probe_environment(cand.python, cand.project_root),
         runtime_module=runtime_module()[0].removesuffix(".py"),
-        extras={"checker": checker},
+        extras=checker.extras,
         resume=resume,
     )
 

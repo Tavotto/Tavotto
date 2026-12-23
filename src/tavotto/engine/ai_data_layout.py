@@ -11,6 +11,7 @@ import csv
 import io
 import re
 from pathlib import Path
+from types import SimpleNamespace
 
 from . import ai_data_figure as adf, xlsxread
 
@@ -22,6 +23,8 @@ LAYOUT_CELL_CHARS = 40
 BLOCK_NAMES = 6
 #: 文本表分块分析只看开头这么多条记录（整份读会随文件大小涨内存）
 TEXT_BLOCK_ROWS = 2000
+#: 整张表读不成时，最多给几块数据各带一份读法
+BLOCK_READINGS = 6
 #: 规则读法里列名最多列几个
 READING_COLUMNS = 40
 
@@ -68,9 +71,46 @@ def parse_window(window: str | None, used: tuple[int, int, int, int]) -> tuple[i
     return r0, c0, r1, c1
 
 
-def _reading(path: Path, sheet: str | None) -> dict:
+class _OneRead:
+    """同一本工作簿的一张表按几个范围各读一次：格子只解析一遍（每次给一份新的行，读表会就地改百分比格子）。"""
+
+    def __init__(self, book: xlsxread.XlsxBook):
+        self._book = book
+        self._rows: dict = {}
+
+    def __getattr__(self, name):
+        return getattr(self._book, name)
+
+    def read(self, sheet=None, *, percent_cell=None):
+        key = (self._book.resolve(sheet).index, percent_cell)
+        if key not in self._rows:
+            rows = self._book.read(sheet, percent_cell=percent_cell)
+            self._rows = {key: rows}
+        return [list(r) for r in self._rows[key]]
+
+
+def _call(s, path: Path, module: str) -> str | None:
+    """脚本里读出这张表的那一句（与规则读表生成的画图脚本同一个 `_xlsx_reader_expr` / `_reader_expr`）：几层表头、分隔列、单位行都已写好。"""
+    from . import ai_data_template  # 延后 import：只有整理任务用得到
+
+    if s.large is not None:
+        return None
+    entry = SimpleNamespace(summary=s, path=str(path))
+    if s.kind == "xlsx":
+        expr = f"{module}.{ai_data_template._xlsx_reader_expr(entry, 'path', repr(s.sheet))}"
+    else:  # 脚本里的 `path` 是字符串，读字节要先打开；嵌套的运行时函数也得带模块名
+        expr = ai_data_template._reader_expr(
+            entry, False, "path", prefix=f"{module}.", raw="open(path, 'rb').read()"
+        )
+    return f"header, rows = {expr}"
+
+
+def _reading(path: Path, sheet: str | None, module: str | None = None, book=None, region=None):
     try:
-        s = adf.inspect_data_source(path, sheet, v2=True, allow_large=True)
+        if book is None:
+            s = adf.inspect_data_source(path, sheet, v2=True, allow_large=True)
+        else:
+            s = adf._summarize_book(book, sheet, parse=adf.parse_cell, region=region)
     except adf.DataSourceError as exc:
         return {"ok": False, "code": exc.code}
     cols = list(s.columns)
@@ -85,7 +125,21 @@ def _reading(path: Path, sheet: str | None) -> dict:
     }
     if len(cols) > READING_COLUMNS:
         out["more_columns"] = len(cols) - READING_COLUMNS
+    if module and (call := _call(s, path, module)):
+        out["read_with"] = call
     return out
+
+
+def _block_readings(book, sheet: str, path: Path, blocks: list[dict], module: str | None) -> None:
+    """整张表读不成时，每一块数据各按规则读一遍（ADR 0249 修订 2026-12-23）：读得成的块带上自己的 `reading`。就地改 `blocks`。"""
+    for b in [b for b in blocks if b["data"]][:BLOCK_READINGS]:
+        got = _reading(path, sheet, module, book, b["range"])
+        if got["ok"]:
+            b["reading"] = {
+                k: got[k]
+                for k in ("header_row", "rows", "columns", "more_columns", "read_with")
+                if k in got
+            }
 
 
 def _grid(
@@ -146,8 +200,13 @@ def _grid(
     }
 
 
-def table_layout(path: str | Path, sheet: str | None = None, window: str | None = None) -> dict:
-    """一张表的结构视图（见模块说明）。读不了的文件 → `{"ok": False, "code": …}`；参数错 → `LayoutError`。"""
+def table_layout(
+    path: str | Path,
+    sheet: str | None = None,
+    window: str | None = None,
+    module: str | None = None,
+) -> dict:
+    """一张表的结构视图（见模块说明）。`module`（整理 agent 给，脚本里读表模块的名字）：读得成的读法多带一句能照抄的 `read_with`。读不了的文件 → `{"ok": False, "code": …}`；参数错 → `LayoutError`。"""
     p = Path(path)
     if adf.table_kind(p) == "xlsx":
         try:
@@ -160,11 +219,17 @@ def table_layout(path: str | Path, sheet: str | None = None, window: str | None 
                 rows = book.read(info.name)
                 numbers = list(book.row_numbers)
                 merges = list(book.merges)
+                out = {"ok": True, "kind": "xlsx", "sheets": sheets, "sheet": info.name}
+                out.update(_grid(rows, numbers, merges, info, window, p, info.name))
+                one = _OneRead(book)
+                out["reading"] = _reading(p, info.name, module, one)
+                if out["reading"]["ok"] and len(out["blocks"]) == 1:
+                    # 每列不到 `BLOCK_MIN_NUMBERS` 个数的小表：整张都读得成，就不能同时说这一块不是数据
+                    out["blocks"][0]["data"] = True
+                if out["reading"].get("code") == "data_header_invalid":
+                    _block_readings(one, info.name, p, out["blocks"], module)
         except xlsxread.XlsxError as exc:
             return {"ok": False, "code": exc.code}
-        out = {"ok": True, "kind": "xlsx", "sheets": sheets, "sheet": info.name}
-        out.update(_grid(rows, numbers, merges, info, window, p, info.name))
-        out["reading"] = _reading(p, info.name)
         return out
     # 文本表：按规则读法的分隔符切开（读不成时按逗号）；窗口里是文件的物理行
     info = adf.read_text_table(p)
@@ -206,5 +271,5 @@ def table_layout(path: str | Path, sheet: str | None = None, window: str | None 
     used = None if first is None else (first, 0, last, max(width, 1) - 1)
     out = {"ok": True, "kind": "text", "sheets": [], "sheet": None}
     out.update(_grid(rows, numbers, (), None, window, p, None, used, fetch))
-    out["reading"] = _reading(p, None)
+    out["reading"] = _reading(p, None, module)
     return out

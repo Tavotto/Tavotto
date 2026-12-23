@@ -1283,6 +1283,7 @@
       "on": "attivo",
       "off": "disattivato",
       "lineOf": "{{subject}}: {{label}}",
+      "subjectMany": "{{first}} e altri ({{count}} in totale)",
       "blocked": "Dipende dal passaggio precedente ed è stato deselezionato insieme a esso",
       "group": "Raggruppa",
       "ungroup": "Separa",
@@ -1707,7 +1708,8 @@
         "bad_point": "La posizione di questa annotazione non è valida: nessuna modifica apportata",
         "not_editable": "Una volta disegnato, questo diagramma sarebbe difficile da modificare (scomposto o con nomi incoerenti), quindi non è stata apportata alcuna modifica.",
         "kernel_unavailable": "Su questo computer manca un componente, quindi questo tipo di modifica non è disponibile qui. Nessuna modifica apportata",
-        "too_many_steps": "Massimo {{max}} passaggi per piano; gli altri {{count}} non sono stati eseguiti"
+        "too_many_steps": "Massimo {{max}} passaggi per piano; gli altri {{count}} non sono stati eseguiti",
+        "selection_too_large": "{{count}} oggetti non elaborati; ne selezioni meno"
       }
     },
     "draft": {

@@ -3676,10 +3676,19 @@ def _xlsx_reader_expr(entry, data: str, sheet: str) -> str:
     return f"read_xlsx({data}, {sheet})" if row is None else f"read_xlsx({data}, {sheet}, {row!r})"
 
 
-def _reader_expr(entry, is_xlsx: bool, data: str = "DATA", sheet: str = "SHEET") -> str:
+def _reader_expr(
+    entry,
+    is_xlsx: bool,
+    data: str = "DATA",
+    sheet: str = "SHEET",
+    *,
+    prefix: str = "",
+    raw: str | None = None,
+) -> str:
     """脚本里读表那一句。文本表格的读法（编码 + 分隔符 + 显式表头行）取自摘要（`read_text_table` 嗅探 / 调用方指定的结果），以字面量写进脚本——
     脚本不嗅探；Tavotto 算期望值读表用的是同一组参数（同一个 `table_from_text`），所以脚本读出来的和预览 / 资格判定读出来的是同一张表。
-    老读法（首行表头、按后缀分隔）写成 `read_delimited(DATA, ',')`，与此前生成的脚本逐字相同。"""
+    老读法（首行表头、按后缀分隔）写成 `read_delimited(DATA, ',')`，与此前生成的脚本逐字相同。
+    `prefix` / `raw` 只给「模块别名 + 字符串路径」的调用方（整理 agent 的 `read_with`）：嵌套的运行时函数名前缀、取原始字节的表达式；不给 = 生成脚本的写法。"""
     merge = _merge_of(entry)
     if merge is not None:
         return _merged_reader_expr(merge)
@@ -3693,18 +3702,20 @@ def _reader_expr(entry, is_xlsx: bool, data: str = "DATA", sheet: str = "SHEET")
     if s.no_header:  # 同上：只在嗅探到没有表头行时才多写
         args = [args[0], repr(s.header_row), "False", "True"]
     codec = adf.script_codec(s.encoding)
+    raw = raw or f"{data}.read_bytes()"
     if entry.path.lower().endswith(adf.XVG_SUFFIXES):
         # `.xvg`：列名在 `@` 指令里，先经运行时函数 `xvg_text` 改写成带表头行的制表符文本（父进程读表是同一个函数），再按嗅探出的读法读
-        text = f"{data}.read_bytes().decode({(codec or 'utf-8-sig')!r})"
-        return f"table_from_text(xvg_text({text}), {', '.join(args)})[:2]"
+        text = f"{raw}.decode({(codec or 'utf-8-sig')!r})"
+        return f"{prefix}table_from_text({prefix}xvg_text({text}), {', '.join(args)})[:2]"
     if entry.path.lower().endswith(adf.JSONL_SUFFIXES):
         # `.jsonl` / `.ndjson`：只认 UTF-8（可带 BOM）；先经运行时函数 `jsonl_text` 改写成带表头行的 CSV 文本（父进程读表是同一个函数），读法固定为逗号、表头第 1 行
-        return f"table_from_text(jsonl_text({data}.read_bytes().decode('utf-8-sig')), ',')[:2]"
+        text = f"{prefix}jsonl_text({raw}.decode('utf-8-sig'))"
+        return f"{prefix}table_from_text({text}, ',')[:2]"
     if codec is not None:
         # 非 UTF-8（GB18030 / 有 BOM 的 UTF-16）：编码由父进程定下、以字面量写进脚本，脚本不探测。字节原样 `decode`（不经平台换行转换），
         # 再交给公共模块里同一个 `table_from_text`——与父进程读出的是同一张表；公共模块不变（哈希不换）。
-        return f"table_from_text({data}.read_bytes().decode({codec!r}), {', '.join(args)})[:2]"
-    return f"read_delimited({data}, {', '.join(args)})"
+        return f"{prefix}table_from_text({raw}.decode({codec!r}), {', '.join(args)})[:2]"
+    return f"{prefix}read_delimited({data}, {', '.join(args)})"
 
 
 def _group_legend(style) -> list[str]:

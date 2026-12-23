@@ -1235,6 +1235,7 @@
       "on": "켬",
       "off": "끔",
       "lineOf": "{{subject}}: {{label}}",
+      "subjectMany": "{{first}} 등 개체 {{count}}개",
       "blocked": "이전 단계에 따라 함께 선택 해제됨",
       "group": "그룹화됨",
       "ungroup": "그룹 해제됨",
@@ -1597,7 +1598,8 @@
         "bad_point": "이 주석의 위치가 올바르지 않아 변경하지 않았습니다",
         "not_editable": "이 다이어그램은 그린 후 편집하기 어려운 형태(분리되거나 이름이 일관되지 않음)라 변경하지 않았습니다.",
         "kernel_unavailable": "이 컴퓨터에 필요한 구성 요소가 없어 이 유형의 변경은 할 수 없습니다. 변경된 내용은 없습니다",
-        "too_many_steps": "한 번에 최대 {{max}}단계까지 적용할 수 있어 나머지 {{count}}단계는 변경하지 않았습니다"
+        "too_many_steps": "한 번에 최대 {{max}}단계까지 적용할 수 있어 나머지 {{count}}단계는 변경하지 않았습니다",
+        "selection_too_large": "{{count}}개 미처리. 나누어 선택해 주세요"
       }
     },
     "draft": {

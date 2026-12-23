@@ -197,3 +197,9 @@ it('按宿主写名字：Codex / Claude Code；「先不改」在底行最右', 
   await render()
   expect(q('[data-suggestion-from-agent]')?.textContent).toBe('来自 Claude Code')
 })
+
+it('内置助手给的建议卡是窗口自己的助手出的：不标来源（ADR 0248 第 13 期）', async () => {
+  put(entry('a', { agent: { host: 'builtin' } }))
+  await render()
+  expect(q('[data-suggestion-from-agent]')).toBeNull()
+})

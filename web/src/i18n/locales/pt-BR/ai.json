@@ -1283,6 +1283,7 @@
       "on": "ativado",
       "off": "desativado",
       "lineOf": "{{subject}}: {{label}}",
+      "subjectMany": "{{first}} e outros ({{count}} no total)",
       "blocked": "Depende da etapa anterior; desmarcado junto com ela",
       "group": "Agrupado",
       "ungroup": "Desagrupado",
@@ -1707,7 +1708,8 @@
         "bad_point": "A posição desta anotação não é válida, por isso nada foi alterado",
         "not_editable": "Este diagrama seria difícil de editar depois de desenhado (fragmentado ou com nomes inconsistentes), por isso nenhuma alteração foi feita.",
         "kernel_unavailable": "Falta um componente neste computador, por isso esse tipo de alteração não pode ser feito aqui. Nada foi alterado",
-        "too_many_steps": "No máximo {{max}} etapas por plano; as outras {{count}} não foram aplicadas"
+        "too_many_steps": "No máximo {{max}} etapas por plano; as outras {{count}} não foram aplicadas",
+        "selection_too_large": "{{count}} objetos não processados; selecione menos"
       }
     },
     "draft": {

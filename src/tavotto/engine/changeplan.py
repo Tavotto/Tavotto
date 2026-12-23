@@ -3556,6 +3556,15 @@ def agent_plan_settled(plan: dict) -> bool:
     return bool(plan.get("applied") or plan.get("agent_applied"))
 
 
+def recent_plans(project: str) -> list[dict]:
+    """这个项目里没过期的方案（不论谁出的）。"""
+    try:
+        children = [c for c in _project_dir(project).iterdir() if c.is_dir() and not c.is_symlink()]
+    except (OSError, ValueError):
+        return []
+    return [p for p in (load(project, c.name) for c in children if PLAN_ID.match(c.name)) if p]
+
+
 def list_agent_plans(project: str) -> list[dict]:
     """这个项目里桌面该出卡的 Agent 方案（ADR 0217 §五）：绑定会话出的（带 `agent.panel`）、没过期、没落定；最新的在前，最多 `MAX_PLANS_PER_PROJECT` 份。
     只给最小字段——卡片的内容再按 id 读完整方案。"""
@@ -3586,7 +3595,7 @@ def list_agent_plans(project: str) -> list[dict]:
                 "panel": agent["panel"],
                 "layout": agent.get("layout"),
                 "host": agent.get("host")
-                if agent.get("host") in ("codex", "claude_code")
+                if agent.get("host") in ("codex", "claude_code", "builtin")
                 else "other",
                 "created": agent.get("at") if isinstance(agent.get("at"), (int, float)) else 0,
                 "todos": len(todos) if isinstance(todos, list) else 0,
@@ -3923,9 +3932,13 @@ def _validate_vector_ops(
     measure,
     locale: str | None = None,
     reference: bool = False,
+    selected: list[str] | None = None,
+    unlisted: list[str] | None = None,
 ) -> dict:
     vectormeasure.new_pass(measure)  # 模型答题期间数据可能变了：干跑重新取输入状态，不沿用答题前的
-    return vectorplan.validate_ops(obj, canvas, instruction, measure, locale, reference)
+    return vectorplan.validate_ops(
+        obj, canvas, instruction, measure, locale, reference, selected, unlisted
+    )
 
 
 def ask_vector_edits(
@@ -3951,7 +3964,7 @@ def ask_vector_edits(
     回包多 `outline` / `coverage`（形状核对过的；写得不对只丢掉那一项，不拖垮整个方案）。"""
     if measured is None and measure is not None:
         measured = vectorplan.measure_scene(canvas, measure)
-    system, user = vectorplan.build_prompt(
+    system, user, unlisted = vectorplan.build_prompt(
         instruction,
         canvas,
         selected,
@@ -3965,7 +3978,9 @@ def ask_vector_edits(
         user = f"{user}\n{review}"
 
     def validate(obj):
-        return _validate_vector_ops(obj, canvas, instruction, measure, locale, reference)
+        return _validate_vector_ops(
+            obj, canvas, instruction, measure, locale, reference, selected, unlisted
+        )
 
     out = _structured(
         system,
@@ -3981,10 +3996,12 @@ def ask_vector_edits(
     # 不带图时；看图修正那轮与参考图复刻不再加问）。新的一版「改写法能过的错」更少、收下的操作不更少才换上；再问失败照用第一版
     rejected = vectorplan.repairable(out.get("unhandled") or [])
     if rejected and review is None and not images:
+        shown = vectorplan.collapse_selection(out.get("ops") or [], selected, canvas)
+        bad = vectorplan.collapse_selection([u["op"] for u in rejected], selected, canvas)
         try:
             again = _structured(
                 system,
-                f"{user}\n{vectorplan.repair_block(out.get('ops') or [], rejected)}",
+                f"{user}\n{vectorplan.repair_block(shown, [{**u, 'op': one} for u, one in zip(rejected, bad)])}",
                 validate,
                 selection,
                 max_output_tokens=VECTOR_MAX_OUTPUT_TOKENS,
