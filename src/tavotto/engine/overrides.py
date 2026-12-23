@@ -7343,6 +7343,21 @@ def apply(state: FigState, patches: list[dict]) -> list[str]:
         _stamp_hatch_colors(state)
 
 
+def _settle_aspects(fig) -> None:
+    """不画图，只把每个子图的长宽比落到轴框上（与 `Figure.draw` 开头那一步相同）。
+
+    冷重放里 `aspect="equal"` 刚写下、还没画过，轴框仍是原来的宽度；热会话早已画过。不先落实的话，
+    两边按不同的轴长数自动刻度，同一份修改冻出两套刻度。撤掉长宽比时同理：先放回原来的轴框。
+    """
+    renderer = fig._get_renderer()  # noqa: SLF001
+    for ax in ordered_axes(fig)[0]:
+        try:
+            locator = ax.get_axes_locator()
+            ax.apply_aspect(locator(ax, renderer) if locator else None)
+        except Exception:  # noqa: BLE001 — 落不下的留给真正 draw 时报
+            continue
+
+
 def _apply(state: FigState, patches: list[dict]) -> list[str]:
     """把全量 patch 列表同步到 Figure。返回 warning 列表（孤儿 gid 等）。
 
@@ -7591,6 +7606,7 @@ def _apply(state: FigState, patches: list[dict]) -> list[str]:
                 _snapshot(_k[0])
 
     drawn_after_geometry = False
+    frames_settled = False
     try:
         for key, value in sorted(new.items(), key=_rank):
             gid, prop = key
@@ -7640,6 +7656,10 @@ def _apply(state: FigState, patches: list[dict]) -> list[str]:
                         state.fig.draw_without_rendering()
                 except Exception:  # noqa: BLE001 — 布局刷新失败不拦渲染
                     pass
+            # 刻度两档要数「此刻有几条自动刻度」，条数随轴长变；长宽比却要到 draw 才收窄轴框
+            if not frames_settled and _apply_rank(prop, artist, gid) >= _RANK_TICK_MODEL:
+                frames_settled = True
+                _settle_aspects(state.fig)
             # **判据是「上次应用过 **且** 值没变」，不是 `.get(key) == value`**：
             # 后者把「这个 key 从没应用过」（`.get` 回 None）与「这一次的值
             # 就是 null」当成了同一件事，于是任何 null 取值的 override 在
