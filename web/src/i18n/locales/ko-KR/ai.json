@@ -1217,7 +1217,6 @@
       "confirm": "확인",
       "usePalette": "색상을 {{name}} 팔레트({{colors}})로 변경",
       "useColormap": "컬러바의 컬러맵을 {{name}}(으)로 변경",
-      "tuneStop": "미리보기 중지",
       "tuneSample": "가",
       "tuneDown": "줄이기",
       "tuneUp": "늘리기",

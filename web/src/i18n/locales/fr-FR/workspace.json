@@ -668,7 +668,6 @@
     "widthPrefix": "L "
   },
   "panelBadge": {
-    "tunePreview": "Aperçu, non appliqué",
     "approxPreview": "Aperçu approximatif",
     "approxPreviewHint": "Le canevas affiche pour l’instant l’original enregistré sur le disque — vos modifications de la figure n’y apparaissent pas encore.",
     "error": "Échec du rendu",

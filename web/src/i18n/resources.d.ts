@@ -93,7 +93,6 @@ export default interface Resources {
         },
         "tuneDown": "减小",
         "tuneSample": "字",
-        "tuneStop": "取消预览",
         "tuneUp": "增大",
         "useColormap": "把色条的色带换成 {{name}}",
         "usePalette": "把配色换成 {{name}}（{{colors}}）",
@@ -9507,8 +9506,7 @@ export default interface Resources {
       "stale": "脚本已更新",
       "stop": "停止",
       "stopHint": "停止本次构建，之后可重新运行。",
-      "stopped": "已停止",
-      "tunePreview": "预览，尚未应用"
+      "stopped": "已停止"
     },
     "pathfinder": {
       "blockedEmbedded": "在这里用不了，请在 Tavotto 桌面版或浏览器里打开",

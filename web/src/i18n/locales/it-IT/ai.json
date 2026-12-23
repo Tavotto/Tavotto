@@ -1259,7 +1259,6 @@
       "confirm": "Conferma",
       "usePalette": "Cambia i colori in {{name}} ({{colors}})",
       "useColormap": "Cambia la mappa di colori della barra dei colori in {{name}}",
-      "tuneStop": "Interrompi anteprima",
       "tuneSample": "Aa",
       "tuneDown": "Diminuisci",
       "tuneUp": "Aumenta",

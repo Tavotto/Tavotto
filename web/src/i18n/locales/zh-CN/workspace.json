@@ -646,7 +646,6 @@
     "widthPrefix": "宽 "
   },
   "panelBadge": {
-    "tunePreview": "预览，尚未应用",
     "approxPreview": "近似预览",
     "approxPreviewHint": "画布暂显示磁盘上的原图，未反映图内修改。",
     "error": "渲染失败",

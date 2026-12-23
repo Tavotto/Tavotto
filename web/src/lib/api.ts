@@ -5990,10 +5990,10 @@ export interface ChangePlanAnswerField {
 }
 
 /** 回答里的第几个方案（`plan_id` = 那份回答的方案 id） */
-export type ChangePlanOptionRef =
-  | { plan_id: string; index: number }
-  /** 可调数值点「确定」：按顺序带调好的数，改哪些元素取后端存档 */
-  | { plan_id: string; values: number[] }
+export interface ChangePlanOptionRef {
+  plan_id: string
+  index: number
+}
 
 /** 提问回答的结构块（ADR 0245）：一句结论 + 至多一块主体 + 下一步 + 出处；可点的东西都只带「替用户说的那句话」 */
 export interface ChangePlanAnswer {
@@ -6095,10 +6095,6 @@ export interface ChangePlanAnswerTune {
   from?: number
   unit: 'pt' | 'mm' | ''
   sample?: 'text' | 'line'
-  /** 这个数值管到的元素（后端核过）；有它才能在画布上预览、直接套用 */
-  targets?: { gid: string; prop: string }[]
-  min?: number
-  max?: number
 }
 
 export interface ChangePlan {

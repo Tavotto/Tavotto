@@ -440,31 +440,3 @@ def test_sketch_written_inside_main_is_still_used():
         sketch=True,
     )
     assert out["sketch"] == "sd-sem" and "sketch" not in out["main"]
-
-
-def test_tune_targets_are_all_or_nothing_and_need_their_switch(monkeypatch):
-    good = [{"gid": "a", "prop": "fontsize"}, {"gid": "b", "prop": "fontsize"}]
-
-    def one(targets, live=True):
-        main = {"kind": "tune", "items": [{"label": "字号", "to": 8, "targets": targets}]}
-        out, _, dropped = ab.clean(
-            {"lead": "x", "main": main}, gids=frozenset("ab"), tune=True, tune_live=live
-        )
-        return out["main"]["items"][0].get("targets"), dropped
-
-    assert one([*good, good[0]]) == (good, [])
-    assert one(good, live=False) == (None, [])
-    assert one([good[0], {"gid": "zz", "prop": "fontsize"}]) == (None, ["gid:zz"])
-    assert one(good * 9)[0] is None and one("a")[0] is None and one([{"gid": "a"}])[0] is None
-    monkeypatch.setattr(ab.config, "load", lambda: {})
-    assert ab.TUNE_LIVE_RULE not in ab.prompt_rules(), "评测达标前默认关"
-
-
-def test_tune_targets_one_level_up_count_only_for_a_single_value():
-    row, tg = {"label": "字号", "to": 8}, [{"gid": "a", "prop": "fontsize"}]
-    for n, want in ((1, tg), (2, None)):
-        main = {"kind": "tune", "items": [dict(row) for _ in range(n)], "targets": tg}
-        out, _, _ = ab.clean(
-            {"lead": "x", "main": main}, gids=frozenset("a"), tune=True, tune_live=True
-        )
-        assert [it.get("targets") for it in out["main"]["items"]] == [want] * n

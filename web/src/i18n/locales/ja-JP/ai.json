@@ -1217,7 +1217,6 @@
       "confirm": "確定",
       "usePalette": "配色を {{name}}（{{colors}}）に変更",
       "useColormap": "カラーバーのカラーマップを {{name}} に変更",
-      "tuneStop": "プレビューをやめる",
       "tuneSample": "字",
       "tuneDown": "小さく",
       "tuneUp": "大きく",
