@@ -132,6 +132,10 @@ order: 239
   `ask_model` 只在助手来源、带结构块且对应开关（`ai.answer_blocks.vision` / `fit` / `journals`，12-22 起默认开）开着时调 `answerfacts.build`（色觉另要这句话问到颜色 / 打印 / 整体检查，`vision_topic`）：事实句并进 `<figure_facts>`，数据经 `validate_proposal(answer_ctx=…)` 交给 `answerblocks.clean`；
   算不出来（不到两种系列颜色 / 缺图宽或栏宽 / 话里不到两本库里的期刊）就没有那一项、只留结论。`steps`（默认开）/ `looks`（方案行小示意，默认关）同样各自开关。 方案缩略图 `previews`（12-22 起默认开）：方案附的 `changes` 由 `changeplan.option_changes` 过同一份守卫、一条不过整组不要；缩略图在方案任务里由 `option_render` 画、与点击同一套（守卫 → `adjust_proposal` → 默认勾选 → 腾边距），整组做不到就不画（状态中立快照、总时长 ≤ 1.5 s 靠单独线程到点丢弃、全有或全无），点了带 `from_option` 直接按存档改动出方案卡、不问模型。开关全关时提示逐字节不变、不算任何事实。
   看护 `tests/test_answerfacts.py`、`web/src/components/changePlan/AnswerBlocks.test.tsx`。
+- **回答跟着图走（ADR 0245，12-22）**：对话最后一项的回答在图改过后由前端注明（`useLiveAnswer`，判据就是方案卡的 `effectiveStatus`，不另立）；
+  色觉 / 印刷尺寸由 `POST /api/change-plans/answer-facts` → `answerfacts.refresh` 按画布此刻那一版自己的元素表（`exactPanelRender`）重算，
+  与回答时同一个函数，**不问模型、不碰 worker**；算不出来 = `null`，界面留原数据。模型写的结论不改字。新增「程序算数」的主体时决定它是否进 `LIVE_KINDS`，前端 `FIGURE_KINDS` 同步。
+  看护：`tests/test_answerfacts.py`、`tests/test_changeplan_endpoints.py`、`web/src/components/changePlan/liveAnswer.test.tsx`。
 - **结构块暂停（ADR 0245「看护」，12-21）**：每周看护同一条判据连续两周没过、维护者在 Desk 批准后，内置 AI 网关在改图任务（`figure_edit`）回包里下发 `"answer_blocks": "off"`（只认字面 `"off"`），
   `hosted_ai.answer_blocks_paused()` 记最近一次成功开的改图任务给的值（别的任务类型、开任务失败都不改它；进程刚启动 = 不暂停）。`_change_plan_compute` 在这次提问走内置 AI（`changeplan.uses_hosted`，不联网）时不带结构块规则；
   自填 Key / 订阅连接不受影响，用户的 `ai.answer_blocks.enabled` 不动。看护：`tests/test_changeplan_endpoints.py`（`gateway_pause`）、`tests/test_changeplan_relay_route.py`、`tests/test_request_spend_cap.py`、`tests/test_answer_blocks_guard.py`。

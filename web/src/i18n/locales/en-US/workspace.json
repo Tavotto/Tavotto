@@ -1390,6 +1390,7 @@
     "previewOriginDrawings": "Preview in Origin",
     "previewOriginColumns": "Preview in Origin",
     "previewOriginAxes": "Preview in Origin",
+    "previewOriginSectorLabels": "Preview in Origin",
     "previewOriginCaptions": "Preview in Origin",
     "openOriginGraph": "Open Origin graph…",
     "exportCanvasPackage": "Package current canvas only",
@@ -2089,6 +2090,8 @@
       }
     },
     "aiFix": {
+      "envClearTitle": "Clear the environment variables for this project's scripts? This applies to every later run, and you can undo this.",
+      "envTitle": "Set environment variables for this project's scripts? They apply to every later run, and you can undo this.",
       "taskTitle": "AI fix",
       "round": "Round {{n}}",
       "steps": {
@@ -2393,7 +2396,15 @@
     "matrixValue": "Value (NA for missing)",
     "invalidCell": "Enter a finite number or NA for a missing cell.",
     "gridLabels": "Cell labels (tab-separated)",
+    "ringLayout": "Rings in panel {{panel}}",
+    "rootPalette": "Root category colors",
+    "paletteSlot": "Palette color {{index}}",
+    "sectorRadius": "Outer radius (% of inscribed circle)",
+    "sectorSweep": "Total sector angle (°)",
     "fillVectorHead": "Fill arrowhead for series {{index}}",
+    "ringHole": "Center hole (% of outer radius)",
+    "minSectorLabelPercent": "Hide labels below (% of total)",
+    "ringGap": "Ring spacing (% of ring width)",
     "gridData": "Grid data (one numeric row per line)",
     "original": "Original",
     "computed": "Recomputed",

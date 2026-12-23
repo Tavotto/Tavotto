@@ -490,6 +490,9 @@ def read_page(
         for name in (
             "source_scale_layouts",
             "previous_scale_layouts",
+            "ring_frames",
+            "single_rings",
+            "vector_heads",
         ):
             layout[name] = {
                 item["prefix"] + key: value
@@ -505,7 +508,7 @@ def read_page(
             consumers = [
                 item["layout"] for item in layers if key in item["layout"]["worksheet_views"]
             ]
-            for kind in ("xy_row_ranges",):
+            for kind in ("xy_row_ranges", "radar_row_ranges", "spoke_axes"):
                 if all(key in child.get(kind, {}) for child in consumers):
                     layout.setdefault(kind, {})[key] = [
                         entry for child in consumers for entry in child[kind][key]
@@ -577,6 +580,23 @@ def read_page(
             and set(tops) == child_bars
             and len(child_series) == len(tops) + len(child_bars)
         )
+        dial_overlay = (
+            endpoints == set()
+            and len(axes) == 2
+            and "angle_scale" in axes[1].get("polar", {})
+            and parent_bars
+            and all(s["kind"] == "pie" for s in parent_bars)
+        )
+        if dial_overlay and "radial_grid" in axes[1]["polar"]:
+            # Copy Page draws both axes before the sectors; the pointer stays above them.
+            owner = "axes:" + axes[1]["id"]
+            slot = next(entry["node"] for entry in entries if entry["object"] == owner)
+            frame = next(node for node in root if node.get("id") == slot)
+            sector_slots = {s["node"] for s in parent_bars}
+            root.remove(frame)
+            root.insert(
+                next(i for i, node in enumerate(root) if node.get("id") in sector_slots), frame
+            )
         if (
             not shared_x
             and translated is None
@@ -588,6 +608,7 @@ def read_page(
                     for s in child_series
                 )
             )
+            and not dial_overlay
             and not stacked_overlays
             and not (all("indexed_stack" in item for item in series) and endpoints == set())
         ):

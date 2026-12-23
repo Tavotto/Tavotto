@@ -1,7 +1,5 @@
 /**
- * 「让 AI 整理数据」隐私说明（`PrivacyNote`）的首次自动展开（ADR 0215 2026-12-04 修订，默认开的配套条件）：
- * 这台机器上第一次看到整理输入框时是展开的；成功发送过一次整理要求、或手动收起之后，以后再进入默认折叠；
- * 本机存储读写抛错时按「没看过」处理（展开）且不报错。接口全 mock，不用计时断言。
+ * 「让 AI 整理数据」隐私说明（`PrivacyNote`）：默认收起，点入口才展开（ADR 0215 修订 2026-12-23）；按连接种类选句。接口全 mock，不用计时断言。
  */
 import { act } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
@@ -11,7 +9,6 @@ import { aiDataPrepareAvailable, aiDataPrepareGet, aiDataPrepareStart, aiDataPre
 import { setCurrentProjectId } from '@/lib/session'
 import { useDataFigureStore } from '@/store/dataFigureStore'
 import { usePrepareStore } from '@/store/dataPrepareStore'
-import { PREPARE_NOTICE_KEY, readPrepareNoticeSeen, usePrepareNoticeStore } from '@/store/prepareNoticeStore'
 import { DataPanel } from './DataPanel'
 
 declare global {
@@ -97,64 +94,18 @@ afterEach(async () => {
   vi.useRealTimers()
 })
 
-describe('隐私说明首次自动展开', () => {
-  it('这台机器上没看过：第一次看到整理输入框就是展开的', async () => {
+describe('隐私说明默认收起', () => {
+  it('第一次看到整理输入框、发送之后都是收起的；入口一直在，点了才展开', async () => {
     seed()
     await mount()
-    expect(details().open).toBe(true)
-    await unmount()
-  })
-
-  it('成功发送过一次整理要求：记为看过，下次再进入是折叠的（浮层形态下发送后不再悬在对话上方）', async () => {
-    seed()
-    await mount()
-    expect(details().open).toBe(true)
+    expect(details().open).toBe(false)
+    expect(document.querySelector('[data-prepare-privacy-text]')).toBeNull()
     await sendOnce()
     expect(start).toHaveBeenCalledTimes(1)
-    expect(window.localStorage.getItem(PREPARE_NOTICE_KEY)).toBe('1')
-    await unmount()
-    await mount()
     expect(details().open).toBe(false)
-    await unmount()
-  })
-
-  it('发送没成功（接口报错）：不算看过，下次仍展开', async () => {
-    start.mockRejectedValue(new Error('x'))
-    seed()
-    await mount()
-    await sendOnce()
-    expect(usePrepareNoticeStore.getState().seen).toBe(false)
-    await unmount()
-    await mount()
-    expect(details().open).toBe(true)
-    await unmount()
-  })
-
-  it('手动收起之后：下次再进入是折叠的；只是展开着没动则不算', async () => {
-    seed()
-    await mount()
-    expect(usePrepareNoticeStore.getState().seen).toBe(false)
+    await toggle(true)
+    expect(details().textContent).not.toBe('')
     await toggle(false)
-    expect(usePrepareNoticeStore.getState().seen).toBe(true)
-    expect(window.localStorage.getItem(PREPARE_NOTICE_KEY)).toBe('1')
-    await unmount()
-    await mount()
-    expect(details().open).toBe(false)
-    await unmount()
-  })
-
-  it('本机存储读写都抛错：按没看过展开、不报错；发送后只在这次会话内记住', async () => {
-    vi.spyOn(Storage.prototype, 'getItem').mockImplementation(() => { throw new Error('blocked') })
-    vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => { throw new Error('blocked') })
-    expect(readPrepareNoticeSeen()).toBe(false)
-    seed()
-    await mount()
-    expect(details().open).toBe(true)
-    await expect(sendOnce()).resolves.toBeUndefined()
-    expect(usePrepareNoticeStore.getState().seen).toBe(true)
-    expect(() => usePrepareNoticeStore.getState().markSeen()).not.toThrow()
-    await unmount()
-    await mount()
     expect(details().open).toBe(false)
     await unmount()
   })

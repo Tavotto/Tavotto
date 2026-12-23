@@ -37,6 +37,10 @@ for (const { title, run } of originWorksheets([
     cell: { column: 'Book1_B', row: 270, value: 1470.37, linkedColumns: ['Book1_B'] },
   },
   {
+    file: 'originlab/pColormapLine', field: 'data-chart-data', title: 'polar line with radius-bound colours',
+    cell: { column: 'Book1_B', row: 90, value: 28, linkedColumns: ['Book1_B'] },
+  },
+  {
     file: 'originlab/Schoeller', field: 'data-chart-data', title: 'worksheet-linked well profiles',
     cell: { column: 'Book1_A', row: 4, value: 'P-05α', linkedColumns: ['Book1_A'] },
   },

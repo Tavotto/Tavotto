@@ -10,6 +10,7 @@ from . import (  # noqa: F401
     journaltools,
     layouttools,
     referencetools,
+    reviewtools,
     runsettingstools,
     suggesttools,
 )

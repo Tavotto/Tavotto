@@ -182,6 +182,19 @@ CANVAS_TOOLS = (
 )
 
 
+def _add_diagnostics_params(health: dict) -> None:
+    """`tavotto_health` 的诊断参数（ADR 0248 第 11 期）：旧引擎没有组装服务时不加，原有功能照常。"""
+    health["description"] += "用户要排障或反馈时带 diagnostics：脱敏，只在本机，不发送。"
+    health["inputSchema"]["properties"].update(
+        diagnostics={
+            "type": "string",
+            "enum": list(bridge.DIAGNOSTICS_MODES),
+            "description": "summary 回可粘贴的文字；bundle 存诊断包 zip",
+        },
+        project_path={"type": "string", "description": "诊断哪个项目（目录）"},
+    )
+
+
 def _tools() -> list[dict]:
     ui = widget.available()
     tools = [
@@ -733,6 +746,8 @@ def _tools() -> list[dict]:
         tools.append(_data_prepare_tool())
     if bridge.project_overview_available():
         tools.append(_project_tool())
+    if bridge.diagnostics_export_available():
+        _add_diagnostics_params(tools[0])
     if bridge.palette_available():
         tools.append(_palette_tool())
     return tools
@@ -5583,8 +5598,28 @@ def _engine_behind_plugin_check(
     }
 
 
+def _diagnostics_lines(out: dict) -> list[str]:
+    if out["mode"] == "summary":
+        tail = (
+            ["（摘要太长，后面的部分在诊断包里：diagnostics=bundle）"] if out["truncated"] else []
+        )
+        return ["诊断摘要（已脱敏，没有发送）：", out["text"], *tail]
+    names = "、".join(f"{e['name']}（{e['bytes']} 字节）" for e in out["entries"])
+    return [
+        f"诊断包存在本机：{out['path']}",
+        f"{out['size']} 字节，sha256 {out['sha256']}。包内：{names}。",
+        "没有发送。要发给作者，请用户在 Tavotto 应用的「联系作者」里自己附上这个文件。",
+    ]
+
+
 def _call_health(args: dict) -> dict:
     """能力自检：引擎 / 画布 / 项目根，一次说清。**先体检再出图**（便宜）。"""
+    if args.get("diagnostics") is not None:
+        diag = bridge.diagnostics_export(args["diagnostics"], args.get("project_path"))
+        return {
+            "content": _text(*_diagnostics_lines(diag)),
+            "structuredContent": {"ok": True, "diagnostics": diag},
+        }
     import time as _time
 
     t0 = _time.monotonic()

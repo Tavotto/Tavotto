@@ -1291,6 +1291,7 @@ def render_scaffold(
     grouped_lines: dict | None = None,
     linked_line_styles: dict | None = None,
     bar_value_labels=(),
+    sector_label_inks=(),
     line_label_colors: dict | None = None,
     linked_error_pens: set | None = None,
     grid_strokes=(),
@@ -1427,6 +1428,14 @@ def render_scaffold(
             if defaults := getattr(axis, "_tavotto_scale_defaults", None):
                 scale_defaults[axis] = defaults
                 edits = defaults.scale_edits(edits, f"axes_{index}", dim, axis)
+        if getattr(ax, "_rulers", None):
+            from .chartmodel import linked_ruler_edits
+
+            edits = list(linked_ruler_edits(edits, f"axes_{index}", expand=True))
+        if rim := (getattr(ax, "_angular_ticks", None) or {}).get("rim"):
+            from .chartmodel import linked_arc_edits
+
+            edits = list(linked_arc_edits(edits, f"axes_{index}", rim["minor_ratio"], expand=True))
     if mirrored_axis_pens:
         # Apply shared properties through the ordinary override path, so the
         # inspector and the rendered stroke report the same accepted value.
@@ -1696,6 +1705,9 @@ def render_scaffold(
         for note, bar in bar_value_labels:
             label = ownership["text:" + note["id"]]
             chartbars.position_value_label(label, note, bar, state.applied)
+    for label, wedge, ink_for in sector_label_inks:
+        if (label.get_gid(), "color") not in state.applied:
+            label.set_color(ink_for(wedge.get_facecolor()))
     if line_label_colors:
         explicit = {gid_roles.get(gid) for gid, prop in state.applied if prop == "color"}
         for role, line in line_label_colors.items():

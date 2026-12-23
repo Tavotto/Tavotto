@@ -21,6 +21,7 @@ from . import (
     originlegend,
     originmarks,
     originmatrix,
+    originpie,
     originscaleaxis,
     origintext,
 )
@@ -748,7 +749,7 @@ def _field(gid, prop, fields, scaffold):
             # The interval table belongs to the same semantic scale as its
             # palette. Indexed category lists have no numeric limits.
             palette = fields.get((owner, "cmap"))
-            if palette and palette[2] == "palette":
+            if palette and palette[2] in ("palette", "ring_palettes"):
                 field = palette
         if scaffold["roles"][owner]["primary_gid"] == gid or (
             field and field[2] in ("signed_bar_fill", "bridge_bar_fill", "category_bar_fill")
@@ -811,6 +812,161 @@ def opaque_text_preview(fields, scaffold, requested, manifest):
         )
         gids.remove(gid)
     return [] if gids else patches
+
+
+def _sector_label_record(name, style, template, scale, radial, bounds=None, *, centered=False):
+    """Create a worksheet-linked, unframed-text caption in a 2-D native sector layer."""
+    if style.keys() - {"text", "fontsize", "color", "visible", "weight", "style", "fontfamily"}:
+        raise OriginFormatError("Unsupported native sector label property")
+    header = bytearray(159)
+    if bounds is not None:
+        header[3:11] = bounds
+    header[40:42] = (
+        _encode("object_visible", style.get("visible", True), bytes([226 if radial else 34]))
+        + b"\x01"
+    )
+    header[68] = 16
+    name = name.encode()
+    header[70 : 70 + len(name)] = name
+    # Origin assigns the object ID. The row name and association flags attach
+    # the caption to its sector when the worksheet is regrouped.
+    header[113:115] = originpie.CAPTION_ATTACHMENT
+    ink = opju.AUTO_COLOR
+    header[107:111] = _encode("color", style["color"], ink) if "color" in style else ink
+    fmt = bytearray(111)
+    if "fontsize" in style:
+        struct.pack_into("<H", fmt, 4, _scaled_sector_size(style["fontsize"], scale))
+    # Native plain-text style with the default unboxed pen and background.
+    frame = originpie.CENTERED_CAPTION_FRAME if centered else originpie.PLAIN_CAPTION_FRAME
+    for offset, value in frame:
+        fmt[offset : offset + len(value)] = value
+    fmt[86:94] = b"|\0|\0|\0|\0"
+    text = template.encode()
+    if "text" in style:
+        left, right = origintext.parse(template).span
+        text = text[:left] + _sector_text(style["text"]) + text[right:]
+    face = {key: style[key] for key in ("weight", "style", "fontfamily") if key in style}
+    text, _ = origintext.edited(text, 1, face)
+    origintext.parse(text.decode())
+    header, fmt = _literal_runs(header), _literal_runs(fmt)
+    return (
+        b"\x80"
+        + _varbytes(len(header))
+        + header
+        + b"\0\x80"
+        + _varbytes(len(fmt))
+        + fmt
+        + _varbytes(len(text) + 1)
+        + text
+        + b"\0\n\0\0\0"
+    )
+
+
+_SECTOR_LABEL = re.compile(r"axes_0\.(?:sector|ring_([1-9][0-9]?))_label_([0-9]{1,7})")
+
+
+def _new_sector_labels(raw, edits, fields, columns, new_ring_labels):
+    """Materialize per-row label objects only when an edit needs a native owner."""
+    pending, existing = {}, []
+    for depth, row in new_ring_labels or ():
+        pending.setdefault(depth, {})[row] = {}
+    for edit in edits:
+        gid = edit["gid"]
+        match = _SECTOR_LABEL.fullmatch(gid)
+        if match and match[1] and edit["prop"] == "visible":
+            policy = fields.get((f"ring:{match[1]}", "label_anchor"))
+            if policy and policy[2] == "automatic_ring_label_anchor":
+                raise OriginFormatError(
+                    "Native radial label visibility follows the minimum percentage of total weight"
+                )
+        if not match or (gid, "text") in fields:
+            existing.append(edit)
+        else:
+            depth, row = int(match[1] or 0), int(match[2])
+            pending.setdefault(depth, {}).setdefault(row, {})[edit["prop"]] = edit["value"]
+    if not pending:
+        return edits, None
+    result = bytearray()
+    for depth, styles in pending.items():
+        owner = f"ring:{depth}" if depth else "series:pie"
+        anchor = fields.get((owner, "label_anchor"))
+        if not anchor:
+            raise OriginFormatError("Unresolved native sector label attachment")
+        header, definition, encoding = anchor
+        keys, prefix, template, scale = definition
+        first_rows = {}
+        for i, path in enumerate(zip(*(columns[key] for key in keys), strict=True)):
+            first_rows.setdefault(path, i)
+        if styles.keys() - set(first_rows.values()):
+            raise OriginFormatError("The edited sector label has no plotted worksheet row")
+        for row, style in styles.items():
+            result.extend(
+                _sector_label_record(
+                    f"{prefix}{row + 1}",
+                    style,
+                    template,
+                    scale,
+                    bool(depth),
+                    (new_ring_labels or {}).get((depth, row)),
+                    centered=encoding == "centered_sector_label_anchor",
+                )
+            )
+    frame = record_frame(raw, header[0])
+    if not frame or frame[1] != header[1]:
+        raise OriginFormatError("Unframed native sector label")
+    return existing, (frame, header[0], result)
+
+
+def _sector_text(value):
+    if not origintext.literal_label(value):
+        raise OriginFormatError("Unsupported literal sector caption")
+    return value.replace("\n", "\r\n").encode()
+
+
+def _sector_sizes(value, scale):
+    if type(value) not in (int, float) or not 0 < value <= 1000:
+        raise OriginFormatError("Invalid sector label size")
+    nominal = value / scale
+    if not math.isfinite(nominal) or nominal > 1000:
+        raise OriginFormatError("Invalid nominal sector label size")
+    size = _sector_fontsize(max(1, math.floor(nominal + 0.5)))
+    displayed = origintext.page_points(size, scale)
+    if displayed > 1000:
+        raise OriginFormatError("Invalid scaled sector label size")
+    return displayed, size
+
+
+def sector_size_preview(fields, gid, value):
+    """Existing labels and labels created for new rows share the layer scale."""
+    match = _SECTOR_LABEL.fullmatch(gid)
+    if not match:
+        return None
+    field = fields.get((gid, "fontsize"))
+    if field is not None:
+        if field[2] != "sector_fontsize":
+            return None
+        scale = field[1]
+    else:
+        owner = f"ring:{match[1]}" if match[1] else "series:pie"
+        anchor = fields.get((owner, "label_anchor"))
+        if not anchor:
+            return None
+        scale = anchor[1][-1]
+    displayed, _ = _sector_sizes(value, scale)
+    return displayed if not math.isclose(displayed, value, abs_tol=1e-9, rel_tol=0) else None
+
+
+def _scaled_sector_size(value, scale):
+    displayed, size = _sector_sizes(value, scale)
+    if not math.isclose(displayed, value, abs_tol=1e-9, rel_tol=0):
+        raise OriginFormatError("Unrepresentable native sector label font size")
+    return size
+
+
+def _sector_fontsize(value):
+    if type(value) not in (int, float) or not 0 < value <= 1000 or int(value) != value:
+        raise OriginFormatError("Native sector label font size requires whole points")
+    return int(value)
 
 
 def viewport_bounds(page_size, value):
@@ -1016,6 +1172,10 @@ def _edit_fields(requested, canonical, fields, scaffold, grid_frames, grid_scale
                 yield gid, prop, value, ((start, end), offset, encoding)
             continue
         field = _field(gid, prop, fields, scaffold)
+        if prop == "major_step" and requested.get((gid, "major_mode")) == "auto":
+            mode_field = fields.get((gid, "major_mode"))
+            if mode_field and mode_field[2] == "radial_tick_mode":
+                continue  # Automatic positions do not use a manual interval.
         if field is None:
             raise OriginFormatError(f"Native save is not available for {gid}.{prop}")
         if field[2] == "paired_tick":
@@ -1087,10 +1247,14 @@ def plan_records(
     worksheet_plan=None,
     isolated_layer_span=None,
     fixed_page_edit=None,
+    plot_header_changes=None,
     plot_order=None,
+    ring_setting_edits=(),
+    root_inks=None,
     **options,
 ):
-    plan = partial(_record_changes, column_metadata=column_metadata)
+    insertions = []
+    plan = partial(_record_changes, label_insertions=insertions, column_metadata=column_metadata)
     if plot_order is not None:
         edits, moved = plot_order.prepare(edits, scaffold, options.get("hot_manifest"))
     if worksheet_plan is not None:
@@ -1120,11 +1284,28 @@ def plan_records(
             columns=options.get("columns"),
         )
     else:
-        changes, slots = plan(raw, fields, scaffold, baseline, edits, **options)
+        changes, slots = plan(
+            raw, fields, scaffold, baseline, edits, root_inks=root_inks, **options
+        )
+    for frame, offset, previous, wanted in ring_setting_edits:
+        # Ring geometry, label thresholds and palettes can share a single settings record.
+        message = "Native sector settings differ from the displayed source"
+        packet = _framed_packet(raw, changes, frame, message)
+        if sparse(packet, 0, offset + len(previous))[offset:] != previous:
+            raise OriginFormatError(message)
+        _replace_sparse(packet, offset, wanted, allow_resize=True)
+        changes[frame] = _varbytes(len(packet)) + packet
     if worksheet_plan is not None:
         worksheet_plan.apply_plot_ranges(raw, changes)
+    for frame, edits in (plot_header_changes or {}).items():
+        replace_header_fields(raw, changes, frame, edits)
     if plot_order is not None and moved:
         plot_order.reorder(raw, changes, moved, _rewrite_text)
+    # Attach new records after every edit to the original anchor frame has
+    # been composed. Its length prefix is part of any whole-frame replacement.
+    for frame, header_start, labels in insertions:
+        span = frame if frame in changes else (frame[0], header_start)
+        changes[span] = labels + (changes[span] if span in changes else raw[slice(*span)])
     changes = {
         (a, b): data
         for (a, b), data in changes.items()
@@ -1167,6 +1348,9 @@ def _record_changes(
     baseline,
     edits,
     *,
+    label_insertions,
+    new_ring_labels=None,
+    root_inks=None,
     legend_box=None,
     grid_frames=None,
     grid_scale=1,
@@ -1200,6 +1384,11 @@ def _record_changes(
     """Resolve concrete destinations from the same worker ownership map that drew the chart."""
 
     def by_key(items):
+        if scaffold.get("facts", {}).get("linked_ruler_pens"):
+            items = chartmodel.linked_ruler_edits(items, "axes_0", expand=False)
+        if fields.get(("axes_0.xticks", "direction"), (None, None, None))[2] == "rim_directions":
+            ratio = fields["axes_0.xticks", "minor_length"][1][1]
+            items = chartmodel.linked_arc_edits(items, "axes_0", ratio, expand=False)
         return {(item["gid"], item["prop"]): item["value"] for item in items}
 
     fields = dict(fields)
@@ -1215,6 +1404,7 @@ def _record_changes(
             if owner == "panel_strip":
                 for gid in strip[:1] if prop == "facecolor" else strip[1:]:
                     fields[gid, prop] = control
+    edits, new_labels = _new_sector_labels(raw, edits, fields, columns, new_ring_labels)
     if cartesian is not None and hot_tick_marks:
         for dim in ("x", "y"):
             edge = cartesian.edges.get((dim, "near"))
@@ -1225,9 +1415,19 @@ def _record_changes(
                         (dim, slot),
                         "named_tick_label",
                     )
+    uniform_brushes = {}
     for role, gids in (grouped_series_gids or {}).items():
         color = fields.get((role, "color"))
+        brush = fields.get((role, "facecolor"))
+        offsets = (
+            brush[1].offsets(columns, len(gids)) if brush and brush[2] == "sector_brush" else []
+        )
         for ordinal, gid in enumerate(gids):
+            if offsets:
+                header, inks, _ = brush
+                fields[gid, "facecolor"] = inks.frame, offsets[ordinal], "point_color"
+                if inks.uniform is not None:
+                    uniform_brushes[inks.frame] = header, inks
             if color and color[2] == "member_color":
                 span, (slot, cycle, start), _ = color
                 fields[gid, "color"] = span, slot + 4 * ((ordinal + start) % cycle), "point_color"
@@ -1271,7 +1471,7 @@ def _record_changes(
     scale_pens = {}
     scale_labels = {}
     scale_titles = {}
-    point_inks, category_slots = {}, {}
+    point_inks, category_slots = dict(root_inks or {}), {}
     for edit in edits:
         control = _field(edit["gid"], edit["prop"], fields, scaffold)
         if control and control[2] == "box_symbol":
@@ -1376,6 +1576,7 @@ def _record_changes(
                                 "edge_minor_length",
                                 "edge_major_length",
                                 "edge_tick_direction",
+                                "angular_axis_position",
                                 "drop_inks",
                                 "frame_visible",
                                 "text_color",
@@ -1384,6 +1585,7 @@ def _record_changes(
                                 "axis_reverse",
                                 "numeric_scale",
                                 "tick_labels",
+                                "tick_white_out",
                                 "label_visible",
                                 "end_label",
                                 "column_caption",
@@ -1424,6 +1626,17 @@ def _record_changes(
 
         before = displayed_values(original_manifest, canonical)
         after = displayed_values(hot_manifest, requested)
+        angular = ("axes_0", "angular_axis_position")
+        if angular in before and angular not in after:
+            # An archived radial-bar panel did not draw this axis. Preserve its
+            # native pen until the shared axis-layout preview restores the object.
+            for prop in (
+                "angular_axis_position",
+                "spine_bottom",
+                "spine_bottom_color",
+                "spine_bottom_linewidth",
+            ):
+                before.pop(("axes_0", prop), None)
         for dim, other, anchored in (("x", "y", x_at_y_min), ("y", "x", y_at_x_min)):
             inverted = ("axes_0", "invert_" + other)
             if not anchored:
@@ -1604,6 +1817,17 @@ def _record_changes(
             canonical[key] = not sparse(raw, span[0], offset + 1)[offset] & 16
             requested.setdefault(key, False)
     for (frame, end), inks in point_inks.items():
+        if uniform := uniform_brushes.get((frame, end)):
+            header, brushes = uniform
+            if all(value.lower() == brushes.uniform.lower() for value in inks.values()):
+                continue
+            # The inactive list can contain an unrelated template palette. When a
+            # single sector gains its own brush, initialize its peers from the live pen.
+            inks = {brushes.first + 4 * i: brushes.uniform for i in range(brushes.count)} | inks
+            record = edit_record(header)
+            _replace_sparse(
+                record, originpie.FILL_OFFSET, originpie.INDEXED_FILL, allow_resize=True
+            )
         _, start = varint(raw, frame)
         packet = bytearray(raw[start:end])
         for offset, value in inks.items():
@@ -1749,6 +1973,8 @@ def _record_changes(
                 "arrow_width",
                 "arrow_color",
                 "object_visible",
+                "sector_color",
+                "sector_visible",
                 "legend_anchor",
                 "table_anchor",
                 "note_anchor",
@@ -1816,12 +2042,41 @@ def _record_changes(
         other_edits, canonical, fields, scaffold, grid_frames, grid_scale
     ):
         (start, end), offset, encoding = field
+        if encoding == "radial_legend_height":
+            # Row spacing is encoded by the measured box below, along with font edits.
+            continue
         if encoding == "image_display":
             plane, slot = offset
             plane.update(raw, changes, display=(slot, value))
             continue
         if encoding == "drawing_style":
             drawings[offset][prop] = value
+            continue
+        if encoding == "angular_axis_position":
+            envelope, slot = offset
+            body = bytearray(envelope[-1])
+            mode = 2 if body[slot] == 2 else 1
+            struct.pack_into("<Bd", body, slot, mode, float(value))
+            span, packet = opju.replace_axis_object(raw, *envelope[:-1], body)
+            changes[span] = packet
+            continue
+        if encoding in ("counted_tick_mode", "radial_tick_mode"):
+            mode_at, step_at, original_step = offset
+            if encoding == "radial_tick_mode" and value == "auto":
+                packet = edit_record((start, end))
+                _replace_sparse(
+                    packet, step_at, struct.pack("<d", 0), allow_resize=True, prefix_size=3
+                )
+                continue
+            if value != "step":
+                raise OriginFormatError("Select an increment to replace the native tick count")
+            packet = edit_record((start, end))
+            flags = sparse(packet, 0, mode_at + 1)[mode_at]
+            _replace_sparse(packet, mode_at, bytes([flags & ~3]), allow_resize=True, prefix_size=3)
+            interval = requested.get((gid, "major_step"), original_step)
+            _replace_sparse(
+                packet, step_at, _encode("step", interval, None), allow_resize=True, prefix_size=3
+            )
             continue
         if encoding == "scale_position":
             scale_positions[start, end] = offset, value
@@ -2209,7 +2464,14 @@ def _record_changes(
         if encoding == "axis_reverse":
             directions[field] = value
             continue
-        if encoding == "text_format":
+        if encoding in ("sector_fontsize", "scaled_text_size"):
+            text_sizes[start, end] = _scaled_sector_size(value, offset)
+            text_changes.setdefault(((start, end), "text"), {})
+            continue
+        if encoding == "sector_text":
+            text_changes.setdefault(((start, end), "text"), {})[offset] = _sector_text(value)
+            continue
+        if encoding in ("text_format", "sector_format"):
             if prop == "fontsize" and offset is not None:
                 # Text runs store the nominal size before the layer's scale.
                 if type(value) not in (int, float) or not math.isfinite(value):
@@ -2230,11 +2492,13 @@ def _record_changes(
             caption_styles.setdefault((start, end), {}).setdefault(offset, {})[prop] = value
             text_changes.setdefault(((start, end), "text"), {})
             continue
-        if encoding in ("text_color", "arrow_color"):
+        if encoding in ("text_color", "sector_color", "arrow_color"):
             encoding = "color"
         if encoding == "tick_label_ink":
             offset, _ = offset
             encoding = "color"
+        if encoding == "sector_visible":
+            encoding = "object_visible"
         if encoding in ("group_color", "group_marker", "group_hatch"):
             offset, slot = offset
             value = palette_values.get(slot, value)
@@ -2318,14 +2582,14 @@ def _record_changes(
             _replace_sparse(packet, at, ink, allow_resize=True, prefix_size=0)
             changes[start, end] = _varbytes(len(packet)) + packet
             continue
-        if encoding in ("palette", "scale_ticks"):
+        if encoding in ("palette", "ring_palettes", "scale_ticks"):
             if encoding == "scale_ticks":
                 series_id, table = offset
                 tables = (table,)
                 prop = "scale_ticks"
             else:
                 series_id = scaffold["gid_roles"][gid].split(":", 1)[1]
-                tables = (offset,)
+                tables = offset if encoding == "ring_palettes" else (offset,)
             facts = (image_palettes or {}).get(series_id)
             if not facts:
                 raise OriginFormatError("Missing rendered colour scale")
@@ -2843,4 +3107,6 @@ def _record_changes(
             raw, style_updates, _varbytes, mean_edits=mean_edits, stroke_edits=stroke_edits
         )
         changes[span] = packet
+    if new_labels:
+        label_insertions.append(new_labels)
     return changes, group_slots

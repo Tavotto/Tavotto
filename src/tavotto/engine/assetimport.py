@@ -59,6 +59,8 @@ ERRORS = {
     "asset_import_unreadable": "这个文件打不开，可能已损坏或设了密码",
     "origin_page_required": "请选择要打开的 Origin 图页",
     "origin_copy_unavailable": "无法验证 Origin 副本",
+    "origin_copy_sector_size": "请先预览 Origin 图层能保存的扇区标签字号，再保存工程副本。",
+    "origin_copy_sector_labels": "请预览饼图标签，再保存 Origin 工程副本。",
     "origin_copy_symbol_layout": "请预览 Origin 的标记样式，再保存工程副本。",
     "origin_copy_drawing_layout": "请预览新增的可编辑轮廓，再保存 Origin 工程副本。",
     "origin_copy_column_styles": "请先预览旧图中各根柱子的颜色和显示状态，再保存 Origin 工程副本。",
