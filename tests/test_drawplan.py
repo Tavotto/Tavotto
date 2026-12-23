@@ -1496,5 +1496,9 @@ def test_a_step_over_a_block_in_between_goes_around_it():
     }  # fmt: skip
     ln = dp.check_plan(raw, PAGE)["links"][0]
     assert (ln["from"], ln["to"], ln["blocks"], ln["label"]) == ("甲", "丙", False, "Release")
+    # 箭头正好落在中间那块的两样东西之间的空当里，也算
+    raw["parts"][1]["box"] = [60, 15, 6, 20]
+    raw["parts"].append({**raw["parts"][1], "name": "丁", "box": [98, 15, 6, 20]})
+    assert not dp.check_plan(raw, PAGE)["links"][0]["blocks"]
     raw["links"][0]["to"] = "中"
     assert dp.check_plan(raw, PAGE)["links"][0]["blocks"]

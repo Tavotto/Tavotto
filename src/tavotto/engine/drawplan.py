@@ -408,9 +408,11 @@ def _steps_around(plan: dict) -> None:
         mark[k] -= half
         mark[k + 2] += 2 * half
         between = [
-            r for r in plan["parts"] if r["block"] not in (ln["from"], ln["to"])
-            and drawlabels.overlap(mark, r["box"]) > 0.5
-        ]  # fmt: skip
+            name
+            for name in boxes
+            if name not in (ln["from"], ln["to"])
+            and drawlabels.overlap(mark, _union([r["box"] for r in parts_of(plan, name)])) > 0.5
+        ]
         if not between:
             continue
         a, b = parts_of(plan, ln["from"]), parts_of(plan, ln["to"])
