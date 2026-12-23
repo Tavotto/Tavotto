@@ -75,6 +75,9 @@ export function JournalPicker({
   disabled,
   anchor,
   renderTrigger,
+  open: openProp,
+  onOpenChange,
+  returnFocusTo,
 }: {
   target?: JournalPickTarget
   triggerClassName?: string
@@ -86,6 +89,11 @@ export function JournalPicker({
    * `journal` = 此刻已选的刊名（等待取包时是正在选的那一本）；没选为 null。返回的元素要是一个能接 ref 与点击的真按钮。
    */
   renderTrigger?: (state: { journal: string | null; pending: boolean; disabled: boolean; anchorProps: Record<string, string> }) => ReactElement
+  /** 由别处展开（导出窗口「规范」下拉里的那一项）时受控 */
+  open?: boolean
+  onOpenChange?: (open: boolean) => void
+  /** 浮层收起后焦点交给谁（触发器是摆位用的、不该拿焦点时） */
+  returnFocusTo?: () => HTMLElement | null
 } = {}) {
   useTranslation('dialogs')
   const catalog = useJournalCatalogStore((s) => s.catalog)
@@ -94,13 +102,18 @@ export function JournalPicker({
   const write = target ?? DOC_TARGET
   const originOf = write.origin
   const sameOrigin = (o: string) => originOf() === o
-  const [open, setOpen] = useState(false)
+  const [innerOpen, setInnerOpen] = useState(false)
+  const open = openProp ?? innerOpen
+  const setOpen = (v: boolean) => {
+    setInnerOpen(v)
+    onOpenChange?.(v)
+  }
   const [query, setQuery] = useState('')
   // 外部请求展开（助手回答里的「选期刊」）：只有问题页签那一行（带锚点、写当前文档）接
   const openRequested = useJournalPickerRequest((s) => s.pending)
   useEffect(() => {
     if (!openRequested || target || anchor !== 'data-issues-journal-picker' || disabled) return
-    if (useJournalPickerRequest.getState().consume()) setOpen(true)
+    if (useJournalPickerRequest.getState().consume()) setInnerOpen(true)
   }, [openRequested, target, anchor, disabled])
   const canTip = useContactStore((s) => journalTipsAvailable(s.capability))
   const [pending, setPending] = useState<{ seq: number; label: string } | null>(null)
@@ -202,6 +215,7 @@ export function JournalPicker({
       }}
       width={320}
       align="end"
+      returnFocusTo={returnFocusTo}
       ariaLabel={jt('title')}
       trigger={
         renderTrigger ? (

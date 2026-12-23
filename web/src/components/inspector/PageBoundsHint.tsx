@@ -1,9 +1,9 @@
 import { useEffect, useLayoutEffect, useRef, type FocusEvent } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Button } from '@/components/ui/Button'
+import { CardClose } from '@/components/ui/CardClose'
 import { ICON_SIZE, IconSlot } from '@/components/ui/Icon'
-import { Lightbulb, X } from '@/components/ui/icons'
-import { t as translate } from '@/i18n'
+import { Lightbulb } from '@/components/ui/icons'
 import { rescueFocus } from '@/lib/focusRescue'
 import { hintDismissTimer, useHintStore } from '@/lib/onboarding/hints'
 import { DURATION, usePresence } from '@/lib/motion'
@@ -72,17 +72,17 @@ export function PageBoundsHint() {
         }
       }}
       className={cn(
-        'absolute inset-x-3 top-12 z-popover flex items-start gap-2 rounded-lg bg-surface px-3 py-2 text-sm text-ink shadow-pop',
+        'absolute inset-x-3 top-12 z-popover flex items-center gap-2 rounded-lg bg-surface px-3 py-2 text-sm text-ink shadow-pop',
         'data-[state=open]:animate-rise-in data-[state=closed]:animate-rise-out',
       )}
     >
       <IconSlot><Lightbulb size={ICON_SIZE.sm} className="shrink-0 text-ink-3" aria-hidden /></IconSlot>
-      <div className="flex min-w-0 flex-1 flex-col items-start gap-1">
-        <p>{t('hints.layout_page_bounds')}</p>
+      <div className="flex min-w-0 flex-1 items-center gap-2">
+        <p className="min-w-0 flex-1 text-pretty">{t('hints.layout_page_bounds')}</p>
         <Button
           variant="ghost"
           size="sm"
-          className="-ml-2 text-ink"
+          className="shrink-0 text-ink"
           onClick={() => {
             useUiStore.getState().setRightTab('canvas')
             useHintStore.getState().dismiss()
@@ -91,14 +91,7 @@ export function PageBoundsHint() {
           {t('hints.pageBoundsOpen')}
         </Button>
       </div>
-      <Button
-        size="icon-xs"
-        onClick={() => useHintStore.getState().dismiss()}
-        aria-label={translate('actions.close')}
-        className="shrink-0 text-ink-3 hover:text-ink"
-      >
-        <X size={ICON_SIZE.sm} />
-      </Button>
+      <CardClose onClick={() => useHintStore.getState().dismiss()} className="-mr-0.5" />
     </div>
   )
 }

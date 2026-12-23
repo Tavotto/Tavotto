@@ -102,12 +102,20 @@ order: 300
     不改响应。后者绝不许并进替换循环的 `except OSError`（也就是不许直接换成
     `atomicio.publish_file`）：那会回滚别的目标、独独留下刚换好的这一个，还对
     用户报「已回滚」。
+    **发布身份先封存，未知不授权回滚（2026-12-22）**：全部暂存文件的 `(mtime_ns, size, sha1)` 在备份与首个
+    replace 之前一次量好，有一份量不出就整件事不做（409 `write_back_persist_failed`，原件零改动）。`_rollback`
+    只在「发布身份已知、目标当前身份已知、两者相等」时才拿备份恢复；其余（外部改过、读不出来）一律保留现状与备份，
+    列进 `kept_external`。以前两次都读不出时 `None == None` 会放行，拿旧备份盖掉外部新版。
     第 2+ 个撞锁时**把已经换掉的从本次备份恢复回去**（PDF 新 / PNG 旧比整件事失败糟糕得多），
     响应带 `rolled_back` / `rollback_failed`，`updated` 的语义是「仍处于已被
     换掉状态的文件」（回滚成功即为空）。落盘后用 `probe_asset` 比页面尺寸与
     重放 manifest 的 size_mm（容差 0.5mm），不符只记 ERROR + 响应
     `post_check: "size_mismatch"`——**此时不再自动回滚**，文件已换、备份仍在，
     如实报告就是最有用的。
+  * **回执只认本次发布的那一版（2026-12-22）**：`source_sha1` 与随基线入账的 `files` 身份取自首个 replace 前封存的
+    暂存身份，**不许从目标路径重读**——替换之后外部又改了它，重读会把别人的文件连同本次 patches 记成基线。发布后另量
+    一次目标只用于留痕与决定尺寸自检量谁（不是我们的就不量），外改 / 删掉都不改变「这次写回已完成」的结论。
+    同一原则在模型侧是 `DocumentPublish.OwnReceipt`。
   * 成功响应（update_source 与 history/restore 同构）：`updated` /
     `backup_dir` / `warnings: []` / `patch_hash`（patchspec 权威）/
     `source_sha1` / `manifest_hash`（canonical JSON 的 sha256）/

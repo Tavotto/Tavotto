@@ -916,8 +916,8 @@
       "useSub": "Analisar com {{name}}"
     },
     "ai": {
-      "thinking": "A IA está analisando os dados e em breve sugerirá um gráfico mais adequado",
-      "scripting": "A IA está escrevendo e executando um script de análise; o gráfico aparecerá aqui quando ela terminar",
+      "thinking": "A IA está analisando os dados…",
+      "scripting": "A IA está escrevendo e executando um script de análise…",
       "applied": "Gráfico ajustado com base na análise da IA",
       "confirmed": "A IA verificou os dados; este gráfico é adequado"
     },
@@ -1181,7 +1181,39 @@
       "tuneSample": "Aa",
       "tuneDown": "Diminuir",
       "tuneUp": "Aumentar",
-      "sketch": { "linear": "Linear", "log": "Logarítmica", "data": "Dados brutos" }
+      "sketch": { "linear": "Linear", "log": "Logarítmica", "data": "Dados brutos" },
+      "vision": {
+        "normal": "Visão típica",
+        "deutan": "Deuteranomalia",
+        "protan": "Protanomalia",
+        "gray": "Impressão em tons de cinza",
+        "pair": "{{a}} e {{b}}",
+        "sep": "; ",
+        "hint": "Difíceis de distinguir: {{pairs}}"
+      },
+      "fit": {
+        "now": "Agora",
+        "single": "Coluna simples",
+        "double": "Coluna dupla",
+        "sample": "Aa 0.5 1.0",
+        "nowPt": "Agora {{pt}} pt",
+        "shrunk": "{{col}}: {{pt}} pt",
+        "grown": "{{col}}: {{pt}} pt",
+        "limit": "Mínimo {{pt}} pt",
+        "source": "O texto de amostra aparece em tamanho aproximado na tela; as larguras de coluna vêm do padrão de publicação atual.",
+        "sourceJournal": "O texto de amostra aparece em tamanho aproximado na tela; as larguras de coluna vêm de {{name}}."
+      },
+      "journals": {
+        "unset": "Não especificado",
+        "source": "Da biblioteca de normas de periódicos do Tavotto.",
+        "rows": {
+          "single_mm": "Coluna simples",
+          "double_mm": "Coluna dupla",
+          "min_font_pt": "Tamanho mínimo de fonte",
+          "fonts": "Fontes",
+          "min_dpi": "Resolução raster"
+        }
+      }
     },
     "sourceDiffers": {
       "title": "O arquivo da figura difere da saída do script",
@@ -1666,8 +1698,6 @@
         "anchor_unresolvable": "Não foi possível determinar onde posicionar esta anotação, por isso nada foi alterado",
         "panel_transformed": "Esta figura foi girada ou espelhada, por isso as anotações só podem se basear no quadro externo; nada foi alterado",
         "bad_point": "A posição desta anotação não é válida, por isso nada foi alterado",
-        "pro_required": "Glifos e diagramas de vias exigem o {{pro}} e não foram desenhados. Quadros, setas e anotações de texto não são afetados.",
-        "pro_unavailable": "O componente de glifos do {{pro}} não está instalado ou está desatualizado, por isso nada foi desenhado. Quadros, setas e anotações de texto continuam funcionando.",
         "not_editable": "Este diagrama seria difícil de editar depois de desenhado (fragmentado ou com nomes inconsistentes), por isso nenhuma alteração foi feita.",
         "kernel_unavailable": "Falta um componente neste computador, por isso esse tipo de alteração não pode ser feito aqui. Nada foi alterado",
         "too_many_steps": "No máximo {{max}} etapas por plano; as outras {{count}} não foram aplicadas"

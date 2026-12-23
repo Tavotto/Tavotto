@@ -79,7 +79,7 @@
 | op | 键 |
 | --- | --- |
 | `set` | `id`、`set`（字段表里这一类的键 + `x y w h rotationDeg name locked hidden`；值有上下限） |
-| `move` | `id` + `by_mm: [dx, dy]`，或 `to`（锚点，同上）+ `attach`（方位点；箭头可写 `from` / `to` = 把箭尾 / 箭头尖对过去） |
+| `move` | `id` + `by_mm: [dx, dy]`，或 `to`（锚点，同上）+ `attach`（方位点；箭头可写 `from` / `to` = 把箭尾 / 箭头尖对过去）。锚在它上面的箭头、连接线、标签自动重新对准，不用另写；同一批里点名移动过的以你写的为准 |
 | `delete` | `id` |
 | `align` | `ids`、`mode`（`left hcenter right top vcenter bottom`）、`to`（缺省 `"selection"`；`"page"`、`{"key": id}`、`{"panel": "P1"}`） |
 | `distribute` | `ids`（≥ 3；给 `gap_mm` 时 ≥ 2）、`axis`（`h` / `v`）、`gap_mm` |
@@ -144,12 +144,12 @@
 
 画机理图 / 示意图时**不要自己挑色值、线宽**：条目写 `role`，改一个变量整幅图跟着变。
 
-- `role`（形状 / 图元）：`membrane`（膜）、`membrane_protein`（膜蛋白）、`soluble`（可溶分子）、`nucleic`（核酸）、`organelle`（细胞器）、`accent`（强调）；文字另有 `text` / `text.muted`，箭头 / 连线另有 `arrow` / `arrow_accent`。图元（glyph）不写 `style` 就按种类的角色落（膜蛋白类、可溶分子类…），不用你写。
+- `role`（形状）：`membrane`（膜）、`membrane_protein`（膜蛋白）、`soluble`（可溶分子）、`nucleic`（核酸）、`organelle`（细胞器）、`accent`（强调）；文字另有 `text` / `text.muted`，箭头 / 连线另有 `arrow` / `arrow_accent`。
 - 想精确指一个变量：`style: {fill | color | strokePt | sizePt: {"ref": "roles.accent.fill"}}`（路径如 `roles.<角色>.fill|line|stroke`、`stroke.thin|normal|bold`、`text.color`、`arrow.line`）。**直接写的字面值永远压过 role**。未知角色 / 变量、颜色字段引用了线宽变量会点名拒绝（`unknown_role` / `unknown_token` / `bad_ref`）。
 - 改变量：`edit_plan` / `edit_apply` 的补丁 `{"op": "set_tokens", "tokens": {路径: 值}, "preset"?: "color" | "gray", "reset"?: [路径]}`（`gray` = 灰阶预设；`reset` 回缺省）。引用它的对象一起重写，**一次写入、一个 undo_token**；用户手改过的对象保留原值、不再跟变量走，复述里会写「N 处因为被手动改过而保留」——照实告诉用户。
 - `set` 一个引用着变量的字段：写字面值 = 断开，写 `{"ref": 路径}` = 重新挂回。缺省配色是白底、无暖调的配色 C；用户要黑白就 `preset: "gray"`，不要逐个改色。
 - **示意图框与框级覆盖**：示意图框默认是 `container` 角色（线色 `container.line`、线宽 `container.stroke`，不涂底；要涂底写 `style: {fill: {"ref": "container.fill"}}`），直接写 `color` / `strokePt` 字面值压过它；形状也可以写 `role: "container"`。框条目可带 `tokens: {"preset"?: "gray", "values"?: {路径: 值}}`——只对这个框和框里的条目生效（叠在画布级之上，存在外框线上）；对已有的框改它，用补丁 `{"op": "set_tokens", "frame": "示意图框 · 名字", "tokens": {…}}`（`reset` 回到画布级的值）。这样「这一幅按期刊 A 的样式、那一幅按海报样式」不用逐个改色。
-- **整幅示意图 vs 标注**：`tavotto_layout_annotate_plan / apply` 只收箭头 / 文字等标注条目，条目里带 `frame` / `glyph` / `graph` 会被拒（稳定码 `scene_needs_edit_plan`，回包 `next` 指向 `tavotto_layout_edit_plan` 的 `add`，条目原样搬过去；这是用法错误，不占方案轮数）。画整幅示意图一律走 `edit_plan` 的 `add`。
+- **整幅示意图 vs 标注**：`tavotto_layout_annotate_plan / apply` 只收箭头 / 文字等标注条目，条目里带 `frame` 会被拒（稳定码 `scene_needs_edit_plan`，回包 `next` 指向 `tavotto_layout_edit_plan` 的 `add`，条目原样搬过去；这是用法错误，不占方案轮数）。画整幅示意图一律走 `edit_plan` 的 `add`。
 
 ## 想清楚「几张图怎么排」：`tavotto_layout_story`
 
