@@ -25,7 +25,7 @@ import statistics
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 
-from . import ai_data_figure as adf, ai_data_said as said_mod
+from . import ai_data_conventions as conventions, ai_data_figure as adf, ai_data_said as said_mod
 
 # --------------------------------------------------------------------------- 阈值（全部具名）
 #: 每个箱 / 小提琴至少要有多少个值，否则分位数不可信
@@ -825,6 +825,8 @@ class FigureRecipe:
     #: [−1, 1]、对称）：红蓝发散色、色阶固定 −1..1、0 为白；`square` = 其他方阵：顺序色、色阶取最小 / 最大。两种都画正方格。
     #: 只有规则写（模型写不出这个键）；None = 与从前逐字相同（「名字列 × 样本列」的热图）。
     matrix_kind: str | None = None
+    #: 趋势类按领域惯例的画法（`ai_data_conventions.CONVENTIONS`：横轴反向、阻抗谱、0–1 对角线、决策曲线）。只有规则写（`_with_conventions`），不改数据角色；空 = 与从前逐字相同
+    convention: str | None = None
 
     @property
     def err_cols(self) -> tuple[str, ...]:
@@ -948,6 +950,7 @@ class FigureRecipe:
             **({"whole": self.whole} if self.whole is not None else {}),
             **({"one_whole": True} if self.one_whole else {}),
             **({"matrix_kind": self.matrix_kind} if self.matrix_kind is not None else {}),
+            **({"convention": self.convention} if self.convention is not None else {}),
         }
 
 
@@ -1299,6 +1302,8 @@ def panel_columns(s: adf.DataSummary, ys: list[str] | tuple[str, ...]) -> tuple[
     if not 2 <= len(ys) <= PANEL_MAX_Y:
         return None
     units = [_unit_of(c, s) for c in ys]
+    if conventions.decision_curve(ys):  # 各条都是净获益，同一格才能比
+        return (0,) * len(ys)
     if all(units):
         keys: list = list(units)
     elif any(units):
@@ -1321,6 +1326,21 @@ def panel_columns(s: adf.DataSummary, ys: list[str] | tuple[str, ...]) -> tuple[
     if not 2 <= len(order) <= MAX_PANELS:
         return None
     return tuple(order.index(k) for k in keys)
+
+
+def _curves_only(values: adf.DataSummary | None, hint: str | None, picks: dict) -> dict:
+    """宽表里有几列不是对着第一列画的曲线（`conventions.not_curves`：Tauc 图的数据、校准分箱的样本数）→ 纵轴只取其余几列。
+    用户点过纵轴 / 横轴 / 分组、或话里点名了其中一列 = 照他说的，不动。"""
+    s = values
+    if s is None or s.layout != "wide" or len(s.columns) < 3:
+        return picks
+    if any(picks.get(k) not in (None, "unsure") for k in ("x", "y", "group", "unit")):
+        return picks
+    x, rest = s.columns[0], s.columns[1:]
+    side = conventions.not_curves(x, rest)
+    if not side or set(side) & set(adf._mentioned(hint or "", s.columns)):
+        return picks
+    return {**picks, "y": [c for c in rest if c not in side][:MULTI_Y_MAX]}
 
 
 def panels_default(
@@ -2563,7 +2583,7 @@ def _value_problems(
         and r.unit is None
         and not r.panels
         and r.err is None
-        and sweep_x(v.keys([r.group, r.facet]), v.nums(r.x))
+        and (conventions.nyquist(r.x, r.y) or sweep_x(v.keys([r.group, r.facet]), v.nums(r.x)))
     ):
         P.append(Problem("roles_invalid", "order", "by_row"))
     if r.scale in ("log_y", "log_xy") and any(y <= 0 for y in finite_y):
@@ -2942,6 +2962,11 @@ def validate_recipe(
         # 「整体」列只属于构成族的「类别列 + 一个部分列」写法（`share_default`），且是另一个数值列
         P.append(Problem("roles_invalid", "whole"))
         cols_ok = False
+    elif recipe.convention is not None and (
+        recipe.convention not in conventions.CONVENTIONS
+        or (values is not None and recipe.convention != convention_of(recipe, values))
+    ):
+        P.append(Problem("roles_invalid", "convention"))
     elif recipe.matrix_kind is not None and (
         spec.key != "matrix" or recipe.matrix_kind not in MATRIX_KINDS
     ):
@@ -5214,6 +5239,37 @@ def _field_candidates(
     return Candidates(entry.path, entry.sheet, items, tuple(dropped), (), confirmed, roles)
 
 
+def convention_of(recipe: FigureRecipe, values: adf.DataSummary | None) -> str | None:
+    """这份配方该按哪条领域惯例画（`ai_data_conventions`）；没有 = None。横轴、纵轴已经定下，这里只看它们的名字与取值。"""
+    if values is None or recipe.family != "trend" or recipe.stack or recipe.x is None:
+        return None
+    x, ys = recipe.x, recipe.y
+    if conventions.reversed_x(x, ys):
+        return "reversed_x"
+    if recipe.scale != "linear" or recipe.panels or values.large is not None or not values.rows:
+        return None
+    v = _Values(values)
+    if conventions.nyquist(x, ys):
+        return "nyquist_negated" if conventions.negated_imag(x, ys, v.nums(ys[0])) else "nyquist"
+    if conventions.unit_diagonal(x, ys):
+        cols = [[a for a in v.nums(c) if a is not None] for c in (x, *ys)]
+        if all(c and min(c) >= 0 and max(c) <= 1 for c in cols):
+            return "unit_diagonal"
+    if conventions.decision_curve(ys):
+        return "decision_curve"
+    return None
+
+
+def _with_conventions(cands: Candidates, values: adf.DataSummary | None) -> Candidates:
+    items = []
+    for item in cands.items:
+        found = convention_of(item.recipe, values)
+        items.append(
+            replace(item, recipe=replace(item.recipe, convention=found)) if found else item
+        )
+    return replace(cands, items=tuple(items))
+
+
 def default_candidates(
     profile: adf.FolderProfile,
     *,
@@ -5236,6 +5292,8 @@ def default_candidates(
         picks=picks,
         cells=cells,
     )
+    if isinstance(out, Candidates) and out.items:
+        out = _with_conventions(out, values)
     if isinstance(out, Candidates) and out.items and not cells:
         return _with_heatmap(profile, out, confirmed, hint, values, dict(picks or {}))
     if (
@@ -5423,6 +5481,7 @@ def _default_candidates_core(
         )
         if as_parts:
             return as_parts
+        picks = _curves_only(values, hint, picks)
         split = panels_default(values, hint, picks)
         if split and not any(split[2]):  # 同一个量：不分格，但这几列照样全画，不退回「默认前 3 列」
             picks, split = {**picks, "y": list(split[1])}, None
@@ -5949,7 +6008,12 @@ def _default_candidates_core(
                     )
                 )
             # 来回扫描的横轴：按行的先后连线；汇总线会把去程与回程平均掉，不给
-            sweep = unit is None and view_entry is entry and _is_sweep(values, roles, x)
+            # 阻抗谱同样按行（频率）的先后连：低频段实部会往回走
+            sweep = (
+                unit is None
+                and view_entry is entry
+                and (_is_sweep(values, roles, x) or conventions.nyquist(x, roles.ys))
+            )
             alts += [
                 (
                     "line_points",
@@ -5988,7 +6052,25 @@ def _default_candidates_core(
             grp(*alts)
             if unit:  # 个体线之外再给一张跨个体的汇总
                 grp(alts[-1])
-        if roles.x_numeric and "relationship" in ok_families:
+        # 阻抗谱的弧线配一条回归直线没有意义：不给
+        arc = conventions.nyquist(x, roles.ys)
+        if arc and x_independent:
+            # 折线已经拿掉（横轴判为测量值）：留一张不带拟合线的散点，不出零备选
+            grp(
+                (
+                    "scatter",
+                    _recipe(
+                        entry,
+                        "scatter",
+                        "relationship",
+                        [("points", "none", "main")],
+                        [y],
+                        x=x,
+                        **({"group": cats[0]} if cats else {}),
+                    ),
+                )
+            )
+        if roles.x_numeric and "relationship" in ok_families and not arc:
             if identity:
                 grp(
                     (
