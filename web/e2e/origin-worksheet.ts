@@ -933,7 +933,7 @@ async function editAndReopen(sample: WorksheetSample, page: Page, app: typeof st
     }
     if (cornerHistogram) {
       expect(receipt.preview).toBe('updated_with_secondary')
-      await expect(page.getByText(/深色缩略图仍显示原图|dark thumbnail still shows the original/)).toBeVisible()
+      await expect(page.getByText(/深色模式缩略图沿用原样|dark-mode thumbnail is unchanged/)).toBeVisible()
     }
     if (sample.file === 'originlab/clusterscatters') {
       expect(receipt.preview).toBe('retained')

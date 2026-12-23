@@ -306,7 +306,7 @@ describe('importAndPlace', () => {
     const result = await importAndPlace([file('counts.opju')])
     expect(result.storedHistogramCounts).toEqual(['counts.opju'])
     reportImageResult(result)
-    expect(say()).toContain('直方图显示工程保存的计数')
+    expect(say()).toContain('直方图沿用工程保存的计数')
   })
 
   it('opens all chosen pages in order and retains successful pages around a failed page', async () => {
