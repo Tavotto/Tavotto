@@ -190,6 +190,7 @@ describe('写失败', () => {
     expect(q('[data-prepare-input]')).not.toBeNull()
     expect(useDataFigureStore.getState().understandingChoice?.prepare).toBe(true)
     expect(useUiStore.getState().status).not.toBeNull()
+    expect(useUiStore.getState().statusTone).toBe('error')
   })
 
   it('等回复的时候勾选先跟着点（不卡顿）', async () => {

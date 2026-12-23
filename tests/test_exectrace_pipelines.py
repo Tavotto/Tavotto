@@ -258,9 +258,9 @@ def test_the_runner_tool_vocabulary_matches_every_tool_the_runner_defines():
     """词表只认静态注册表：`agent_runner/tools.py` 里每个 `Tool("…")` 的名字都在 `TOOL_NAMES` 里（AST，不是子串）。"""
     from tavotto.engine.agent_runner import tools
 
-    # 工具集分在两个文件里（`data_prepare` 在 prepare_tools.py）：两处的 `Tool("…")` 合起来 == `TOOL_NAMES`
+    # 工具集分在几个文件里（`data_prepare` 在 prepare_tools.py；`more_tools` 元工具在 ondemand.py）：两处的 `Tool("…")` 合起来 == `TOOL_NAMES`
     defined = set()
-    for rel in ("tools.py", "prepare_tools.py", "data_figure_tools.py"):
+    for rel in ("tools.py", "prepare_tools.py", "data_figure_tools.py", "ondemand.py"):
         tree = ast.parse(
             (ROOT / "src/tavotto/engine/agent_runner" / rel).read_text(encoding="utf-8")
         )

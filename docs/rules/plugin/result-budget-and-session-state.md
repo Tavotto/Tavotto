@@ -10,7 +10,7 @@
 sheet: codex-plugin/AGENTS.md
 order: 60
 改到: 工具结果体积、`CANVAS_INLINE_BUDGET_BYTES`、`APPLY_SUMMARY_BUDGET_BYTES`、`tavotto_session_state`、`web/src/mcp/boot.ts`
-主题: 工具结果的体积预算与画布取件 → `result-budget-and-session-state.md`
+主题: 工具结果体积预算与画布取件 → `result-budget-and-session-state.md`
 必守要点: 单图 open 与显式 apply 摘要量紧凑 UTF-8；旧 apply 默认完整；取件只读不重渲染；画布启动三路都不自己发起 open
 -->
 

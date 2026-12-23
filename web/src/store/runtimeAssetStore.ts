@@ -43,8 +43,8 @@ interface RuntimeAssetStore {
   assetsError: string | null
   /** cache 预览的换代计数：重跑刷新了 cache 后 +1，<img> 据此换 src */
   previewNonce: Record<string, number>
-  /** 重取清单（只读端点，绝不触发脚本执行）；幂等去重 */
-  loadAssets: () => Promise<void>
+  /** 挂载和首开共用在途请求。发生变更传 refresh，等变更后的那份清单。 */
+  loadAssets: (mode?: 'refresh') => Promise<void>
   /** 「从素材中移除」孤儿 runtime 素材（后端摘登记 + 删 cache），成功后重取清单；失败抛 ApiError */
   removeAsset: (id: string, usedIds: string[]) => Promise<void>
   bumpPreview: (ids: string[]) => void
@@ -57,8 +57,9 @@ interface RuntimeAssetStore {
   clear: () => void
 }
 
-const inflight = new Set<string>()
+const inflight = new Map<string, AbortController>()
 let assetsInflight: Promise<void> | null = null
+let assetsInvalidated = false
 /** 项目代际：`clear()`（切项目）加一。模块级的 in-flight 请求活得比一次
  *  Zustand reset 长——A 项目的响应落进 B 项目的清单就是靠这个挡的
  *  （与 scriptRunStore 的 epoch 同一条纪律）。 */
@@ -68,6 +69,7 @@ const generation = new Map<string, number>()
 const genOf = (id: string) => generation.get(id) ?? 0
 const bump = (id: string) => {
   generation.set(id, genOf(id) + 1)
+  inflight.get(id)?.abort()
   inflight.delete(id) // 下一次 ensure() 要能重新发请求
 }
 
@@ -94,6 +96,28 @@ function reconcileStatus(
   return next
 }
 
+/** 只读查询。查看另一项目的排版时复用解析逻辑，结果留在该面板，不进入当前项目的素材表。 */
+export async function readRuntimeAssetState(
+  panel: PanelObject, signal: AbortSignal, pj?: string | null,
+): Promise<RuntimeAssetState> {
+  const source = panel.source ? {
+    script: panel.source.script,
+    stem: panel.source.stem,
+    ...(panel.source.runConfig ? { run_config: panel.source.runConfig } : {}),
+  } : undefined
+  try {
+    const st = await fetchRuntimeStatus(panel.fileId, source, signal, pj)
+    return {
+      status: st.status, cached: st.cached, registered: st.registered,
+      profile: st.execution_profile === 'native' ? 'native' : 'safe', checked: true,
+    }
+  } catch {
+    // 只有后端成功响应且明确 registered:false 才是「不认」。传输失败记为未知，
+    // 否则单图导出会被静默降级到画布。失败不能猜成新鲜或有缓存。
+    return { status: 'needs_rerun', cached: false, registered: null, profile: 'safe', checked: true }
+  }
+}
+
 export const useRuntimeAssetStore = create<RuntimeAssetStore>((set, get) => ({
   byId: {},
   assets: null,
@@ -101,35 +125,49 @@ export const useRuntimeAssetStore = create<RuntimeAssetStore>((set, get) => ({
   assetsError: null,
   previewNonce: {},
 
-  loadAssets: () => {
-    if (assetsInflight) return assetsInflight
+  loadAssets: (mode) => {
+    if (assetsInflight) {
+      if (mode === 'refresh') assetsInvalidated = true
+      return assetsInflight
+    }
     const started = epoch
-    // 请求发出那一刻各 id 的代次：期间 markFresh / invalidate 过的，清单里的判定比它旧，不许覆盖
-    const gens = new Map(generation)
+    const load = async () => {
+      try {
+        do {
+          // 在途期间的变更合并成一次补问。所有等清单的调用方（尤其是 URL 交接）
+          // 都等到补问结束。已知过期的成功和失败均不发布。
+          assetsInvalidated = false
+          const gens = new Map(generation)
+          try {
+            const r = await fetchRuntimeAssets()
+            if (epoch !== started) return
+            if (assetsInvalidated) continue
+            set((s) => ({ assets: r.assets, assetsError: null, byId: reconcileStatus(s.byId, r.assets, gens) }))
+          } catch (e) {
+            if (epoch !== started) return
+            if (assetsInvalidated) continue
+            // 网络或服务错误：给空清单 + 错误，不留 null 骨架。旧端点不支持由 API 层单独识别。
+            set({ assets: [], assetsError: e instanceof Error ? e.message : String(e) })
+          }
+        } while (epoch === started && assetsInvalidated)
+      } finally {
+        if (epoch === started) {
+          assetsInflight = null
+          set({ assetsLoading: false })
+        }
+      }
+    }
+    const promise = load()
+    assetsInflight = promise
     set({ assetsLoading: true })
-    assetsInflight = fetchRuntimeAssets()
-      .then((r) => {
-        if (epoch !== started) return // 切过项目：旧项目的清单作废
-        set((s) => ({ assets: r.assets, assetsError: null, byId: reconcileStatus(s.byId, r.assets, gens) }))
-      })
-      .catch((e) => {
-        if (epoch !== started) return
-        // 清单取不到（旧后端 404 / 网络）：给空清单 + 错误，不留 null 骨架
-        set({ assets: [], assetsError: e instanceof Error ? e.message : String(e) })
-      })
-      .finally(() => {
-        if (epoch !== started) return // 新项目自己的 inflight 不归旧响应管
-        assetsInflight = null
-        set({ assetsLoading: false })
-      })
-    return assetsInflight
+    return promise
   },
 
   removeAsset: async (id, usedIds) => {
     const started = epoch
     await removeRuntimeAsset(id, usedIds)
     if (epoch !== started) return
-    await get().loadAssets()
+    await get().loadAssets('refresh')
   },
 
   bumpPreview: (ids) =>
@@ -143,52 +181,17 @@ export const useRuntimeAssetStore = create<RuntimeAssetStore>((set, get) => ({
     if (!isRuntimePanel(panel)) return
     const id = panel.fileId
     if (get().byId[id]?.checked || inflight.has(id)) return
-    inflight.add(id)
+    const controller = new AbortController()
+    inflight.set(id, controller)
     const started = epoch
     const gen = genOf(id)
-    const source = panel.source
-      ? {
-          script: panel.source.script,
-          stem: panel.source.stem,
-          ...(panel.source.runConfig ? { run_config: panel.source.runConfig } : {}),
-        }
-      : undefined
-    void fetchRuntimeStatus(id, source)
-      .then((st) => {
-        if (epoch !== started || genOf(id) !== gen) return // 切过项目 / 期间失效或刷新过：旧答案作废
-        set((s) => ({
-          byId: {
-            ...s.byId,
-            [id]: {
-              status: st.status,
-              cached: st.cached,
-              registered: st.registered,
-              profile: st.execution_profile === 'native' ? 'native' : 'safe',
-              checked: true,
-            },
-          },
-        }))
-      })
-      .catch(() => {
+    void readRuntimeAssetState(panel, controller.signal)
+      .then(state => {
         if (epoch !== started || genOf(id) !== gen) return
-        // 查询失败（网络 / 5xx / 非 2xx）：按「需要重跑、没有缓存」处理——面板显示占位与提示，绝不猜成新鲜；
-        // 但**注册状态是未知（null），不是「不认」**：只有后端成功响应且明确 registered:false 才是 false。
-        // 把传输失败存成 false，单图导出会被静默降级到画布（低保真）——前端预测失败不得静默换口径。
-        set((s) => ({
-          byId: {
-            ...s.byId,
-            [id]: {
-              status: 'needs_rerun',
-              cached: false,
-              registered: null,
-              profile: 'safe',
-              checked: true,
-            },
-          },
-        }))
+        set(s => ({ byId: { ...s.byId, [id]: state } }))
       })
       .finally(() => {
-        if (genOf(id) === gen) inflight.delete(id) // 代次变了：marker 已被 bump 清掉，别误删新请求的
+        if (inflight.get(id) === controller) inflight.delete(id)
       })
   },
 
@@ -234,7 +237,9 @@ export const useRuntimeAssetStore = create<RuntimeAssetStore>((set, get) => ({
   clear: () => {
     // 换代：在途请求（清单 / 逐面板 status）从此落不进新项目
     epoch += 1
+    assetsInvalidated = false
     assetsInflight = null
+    for (const controller of inflight.values()) controller.abort()
     inflight.clear()
     generation.clear()
     set({ byId: {}, assets: null, assetsLoading: false, assetsError: null, previewNonce: {} })

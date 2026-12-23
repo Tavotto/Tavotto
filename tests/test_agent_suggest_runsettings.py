@@ -1,0 +1,212 @@
+"""内置助手按需取的建议组与运行设置组（ADR 0248 第 13 期 C）。"""
+
+# ruff: noqa: F811 —— 夹具从别的测试模块导入后在形参里同名使用
+import json
+import threading
+import time
+
+import pytest
+
+from tavotto.engine import changeplan as cp, runconfig, runenv
+from tavotto.engine.agenttools import (
+    builtin_groups,  # noqa: F401
+    ondemand as od,
+    runsettingstools,
+    suggesttools,
+)
+from test_vector_edit_measure_e2e import _panel, project as vector_project  # noqa: F401
+
+
+class Agent:
+    def __init__(self, ctx, group):
+        self.session = od.Session("figure_edit", context=ctx)
+        self.n = 0
+        assert self.send("more_tools", "load", {"group": group})["ok"]
+
+    def send(self, name, mode, args):
+        self.n += 1
+        msg = {"type": "tool_request", "id": f"r{self.n}", "name": name, "mode": mode, "args": args}
+        return od.handle(self.session, msg)[0]
+
+    def call(self, name, **args):
+        reply = self.send(name, "call", args)
+        try:
+            reply["json"] = json.loads(reply["content"])
+        except ValueError:
+            reply["json"] = None
+        return reply
+
+
+# ---------------------------------------------------------------- 分工
+def test_the_suggest_group_says_who_answers_what_can_be_improved():
+    blurb = od.GROUP_BLURBS["suggest"]
+    assert len(blurb) <= od.MAX_BLURB_CHARS
+    assert '"What can be improved"' in blurb and '"apply your suggestions"' in blurb
+    assert "app's own card, not this" in blurb
+    assert (
+        "Never for what was asked"
+        in od.registered()["builtin:figure_edit:suggest_plan"].description
+    )
+    assert not [k for k in od.registered() if k.endswith(":suggest_apply")]
+
+
+def test_suggest_group_is_absent_without_a_figure_or_with_the_plan_card_switched_off(monkeypatch):
+    ctx = od.Context(project="p", script="a.py", open_layout_host=lambda: None)
+    assert "suggest" not in od.groups_for("figure_edit", ctx)
+    ctx.figure = {"id": "o1", "fileId": "f.pdf", "overrides": []}
+    assert "suggest" in od.groups_for("figure_edit", ctx)
+    monkeypatch.setattr(cp, "enabled", lambda: False)
+    assert "suggest" not in od.groups_for("figure_edit", ctx)
+
+
+# ---------------------------------------------------------------- 建议卡（真 worker）
+def test_suggestions_become_one_card_after_the_task_and_are_never_offered_twice(vector_project):
+    from tavotto import app as m
+
+    ctx = m.current_ctx()
+
+    def context():
+        return od.Context(
+            project=str(ctx.path),
+            script="figm.py",
+            project_id=ctx.id,
+            figure={"id": "o_panel001", "fileId": "FigM.pdf", "overrides": []},
+            open_layout_host=lambda: m._AgentLayoutHost(ctx),  # noqa: SLF001
+        )
+
+    host = m._AgentLayoutHost(ctx)  # noqa: SLF001
+    try:
+        manifest = host.measure(_panel(), [])["draw_manifest"]
+    finally:
+        host.close()
+    line = next(e["gid"] for e in manifest["elements"] if ".lines_" in e["gid"])
+    todo = {"label": "加粗曲线", "changes": [{"gid": line, "prop": "linewidth", "value": 3.0}]}
+
+    first = context()
+    agent = Agent(first, "suggest")
+    assert agent.call("suggest_plan", todos=[todo])["ok"]
+    assert cp.list_agent_plans(ctx.id) == []  # 任务还没收尾：没有卡
+    first.finish()
+    (card,) = cp.list_agent_plans(ctx.id)
+    assert (card["host"], card["panel"], card["target"]) == ("builtin", "o_panel001", "FigM.pdf")
+    assert card["todos"] == 1
+    seen = agent.call("suggest_status")["json"]["cards"]
+    assert seen == [{"todos": ["加粗曲线"], "state": "open"}]
+
+    again = context()
+    assert Agent(again, "suggest").call("suggest_plan", todos=[todo])["ok"]
+    again.finish()
+    assert len(cp.list_agent_plans(ctx.id)) == 1
+
+
+def test_script_todos_are_refused():
+    ctx = od.Context(
+        project="p",
+        script="a.py",
+        figure={"id": "o1", "fileId": "f.pdf"},
+        open_layout_host=lambda: None,
+    )
+    reply = Agent(ctx, "suggest").call("suggest_plan", todos=[{"label": "x", "kind": "script"}])
+    assert not reply["ok"] and reply["json"]["code"] == "bad_todos"
+    assert not ctx.on_finish
+
+
+# ---------------------------------------------------------------- 运行设置
+@pytest.fixture
+def settings(tmp_path):
+    (tmp_path / "fig.py").write_text("print(1)\n", encoding="utf-8")
+    root = str(tmp_path.resolve())
+    runsettingstools._PLANS.clear()  # noqa: SLF001
+    runsettingstools._UNDO.clear()  # noqa: SLF001
+    retired = []
+    ctx = od.Context(project=root, script="fig.py", retire=lambda: retired.append(1))
+    yield ctx, root, retired
+    runenv.write(root, None)
+    runconfig.set_default(root, "fig.py", None)
+
+
+def _argv(root):
+    cfg = runconfig.default_config(root, "fig.py")
+    return list(cfg.argv) if cfg else []
+
+
+def test_arguments_are_written_directly_and_can_be_undone_by_a_later_task(settings):
+    ctx, root, retired = settings
+    agent = Agent(ctx, "run_settings")
+    plan = agent.call("run_settings_plan", argv=["--password", "FakePw1", "--n", "2"])["json"]
+    assert "FakePw1" not in json.dumps(plan)
+    done = agent.call("run_settings_apply", echo_digest=plan["echo_digest"])
+    assert done["ok"], done
+    assert _argv(root) == ["--password", "FakePw1", "--n", "2"]
+    assert retired and ctx.run_settings_dirty
+
+    later = od.Context(project=root, script="fig.py")
+    assert Agent(later, "run_settings").call("run_settings_undo")["ok"]
+    assert _argv(root) == []
+
+
+def test_environment_is_compared_but_never_written(settings):
+    ctx, root, _ = settings
+    runenv.write(root, {"set": {"PROXY": "http://u:FakePw2@h"}, "path_prepend": [], "dll_dirs": []})
+    agent = Agent(ctx, "run_settings")
+    plan = agent.call("run_settings_plan", env_set={"NEW": "FakeValue3"}, argv=["--n", "1"])
+    body = plan["json"]
+    assert "FakePw2" not in plan["content"] and "FakeValue3" not in plan["content"]
+    assert body["changes"]["env_set"]["current"] == {"PROXY": "已设置"}
+    assert "no screen" in body["env_note"]
+    refused = agent.call("run_settings_apply", echo_digest=body["echo_digest"])
+    assert not refused["ok"] and refused["json"]["code"] == "confirmation_required"
+    assert runenv.for_project(root)["set"] == {"PROXY": "http://u:FakePw2@h"}
+    assert _argv(root) == []
+
+
+def test_stale_baseline_and_outside_paths_are_refused(settings):
+    ctx, root, _ = settings
+    agent = Agent(ctx, "run_settings")
+    for argv in (["--out", "/etc/x"], ["--out=../x"], ["$HOME/x"], ["@args.txt"]):
+        reply = agent.call("run_settings_plan", argv=argv)
+        assert reply["json"]["code"] == "argv_outside_project", argv
+    plan = agent.call("run_settings_plan", argv=["--n", "2"])["json"]
+    cfg = runconfig.put(root, "fig.py", ["--n", "9"], source="test")
+    runconfig.set_default(root, "fig.py", cfg.id)
+    reply = agent.call("run_settings_apply", echo_digest=plan["echo_digest"])
+    assert reply["json"]["code"] == "run_settings_changed"
+    assert _argv(root) == ["--n", "9"]
+
+
+def test_rooted_paths_count_as_outside_where_isabs_says_no(monkeypatch, tmp_path):
+    """Windows 上 Python 3.13 起 `os.path.isabs("/etc/x")` 是 False，但它仍指到当前盘的根。"""
+    from tavotto.engine.agenttools import runsettingstools
+
+    monkeypatch.setattr(runsettingstools.os.path, "isabs", lambda _v: False)
+    assert runsettingstools._outside_project(["--out", "/etc/x"], str(tmp_path))
+    assert runsettingstools._outside_project(["--out=/etc/x"], str(tmp_path))
+    inside = (tmp_path / "out").as_posix()
+    assert not runsettingstools._outside_project(["--out", inside, "--n", "2"], str(tmp_path))
+
+
+def test_a_read_only_task_does_not_get_the_group():
+    assert suggesttools and "run_settings" not in od.groups_for(
+        "figure_edit", od.Context(project="p", script="a.py", writable=False)
+    )
+
+
+def test_a_hung_card_render_is_given_up_after_the_limit_and_saves_nothing(monkeypatch):
+    monkeypatch.setattr(od, "FINISH_TIMEOUT_S", 0.3)
+    release, released, saved = threading.Event(), threading.Event(), []
+    ctx = od.Context()
+
+    def hung():
+        release.wait(30)
+        with ctx.commit_lock:
+            if not ctx.abandoned:
+                saved.append(1)
+
+    ctx.on_finish.append(hung)
+    ctx.on_abandon.append(released.set)
+    ctx.finish()
+    assert ctx.abandoned, "没到时限就放弃等待：真等到 hung 返回的话，这里是 False"
+    assert released.wait(5), "占着的 worker 要收掉"
+    release.set()
+    time.sleep(0.1)
+    assert saved == []

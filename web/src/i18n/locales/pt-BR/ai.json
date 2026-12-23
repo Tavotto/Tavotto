@@ -916,8 +916,8 @@
       "useSub": "Analisar com {{name}}"
     },
     "ai": {
-      "thinking": "A IA está analisando os dados e em breve sugerirá um gráfico mais adequado",
-      "scripting": "A IA está escrevendo e executando um script de análise; o gráfico aparecerá aqui quando ela terminar",
+      "thinking": "A IA está analisando os dados…",
+      "scripting": "A IA está escrevendo e executando um script de análise…",
       "applied": "Gráfico ajustado com base na análise da IA",
       "confirmed": "A IA verificou os dados; este gráfico é adequado"
     },
@@ -1328,6 +1328,7 @@
       "on": "ativado",
       "off": "desativado",
       "lineOf": "{{subject}}: {{label}}",
+      "subjectMany": "{{first}} e outros ({{count}} no total)",
       "blocked": "Depende da etapa anterior; desmarcado junto com ela",
       "group": "Agrupado",
       "ungroup": "Desagrupado",
@@ -1750,11 +1751,10 @@
         "anchor_unresolvable": "Não foi possível determinar onde posicionar esta anotação, por isso nada foi alterado",
         "panel_transformed": "Esta figura foi girada ou espelhada, por isso as anotações só podem se basear no quadro externo; nada foi alterado",
         "bad_point": "A posição desta anotação não é válida, por isso nada foi alterado",
-        "pro_required": "Glifos e diagramas de vias exigem o {{pro}} e não foram desenhados. Quadros, setas e anotações de texto não são afetados.",
-        "pro_unavailable": "O componente de glifos do {{pro}} não está instalado ou está desatualizado, por isso nada foi desenhado. Quadros, setas e anotações de texto continuam funcionando.",
         "not_editable": "Este diagrama seria difícil de editar depois de desenhado (fragmentado ou com nomes inconsistentes), por isso nenhuma alteração foi feita.",
         "kernel_unavailable": "Falta um componente neste computador, por isso esse tipo de alteração não pode ser feito aqui. Nada foi alterado",
-        "too_many_steps": "No máximo {{max}} etapas por plano; as outras {{count}} não foram aplicadas"
+        "too_many_steps": "No máximo {{max}} etapas por plano; as outras {{count}} não foram aplicadas",
+        "selection_too_large": "{{count}} objetos não processados; selecione menos"
       }
     },
     "draft": {

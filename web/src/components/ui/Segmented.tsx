@@ -51,7 +51,7 @@ const KEY_DELTA: Record<string, number> = { ArrowRight: 1, ArrowDown: 1, ArrowLe
 
 /**
  * 分段选择器（segmented control）：一组**互斥的取值**排成 28px 的一行，灰容器
- * （surface-active）里一枚白色 thumb 滑到选中项下面（shadow-thumb，批次 A T6），
+ * （浅凹槽 seg-track）里一枚浮起的 thumb 滑到选中项下面（seg-thumb），
  * 选中项 600 + ink、未选中 ink-3。整组默认撑满容器宽度，各档按字宽起步再平分多出的空间（字一样宽时就是等分）；`value` 为 null
  * （多选取值不一）时没有一档被标成选中。
  *
@@ -115,7 +115,7 @@ export function Segmented<T extends string>({
       className={cn(
         // 精密仪器外槽（md 8 = 滑块 sm 6 + 内边距 2，与 OptionGrid 同心圆角法则一致）
         // min-w-fit：整组至少与各档文字一样宽——放进按内容收缩的格子里（设置行的控件格）也不把字挤出去
-        'relative flex w-full min-w-fit items-stretch rounded-md in-data-capsule:rounded-full p-0.5',
+        'seg-track relative flex w-full min-w-fit items-stretch rounded-md in-data-capsule:rounded-full p-0.5',
         compact ? 'h-6 bg-surface-hover/60' : 'h-7 bg-surface-hover',
         className,
       )}
@@ -126,7 +126,7 @@ export function Segmented<T extends string>({
           aria-hidden
           data-segmented-thumb
           className={cn(
-            'pointer-events-none absolute inset-y-0.5 left-0 rounded-sm in-data-capsule:rounded-full bg-thumb shadow-thumb',
+            'pointer-events-none absolute inset-y-0.5 left-0 rounded-sm in-data-capsule:rounded-full bg-thumb seg-thumb',
             thumb.animate && 'transition-[transform,width] duration-base ease-snap',
           )}
           style={thumb.style}

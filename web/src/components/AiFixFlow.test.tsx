@@ -21,6 +21,8 @@ import { useDiagSendStore } from '@/store/diagSendStore'
 import { visibleBlocks, visiblePrimaryButtons, visibleSentenceCount } from '@/test/visibleBlocks'
 
 let host: HTMLDivElement
+// 有些用例把 store 的 answer 换成桩；要走真实实现的用例用这一份
+const realAnswer = useAiFixStore.getState().answer
 let root: Root
 
 const REF = { session_id: 's', script: 'plot.py', attemptId: null }
@@ -37,6 +39,7 @@ function Harness({ e }: { e: AiFixEntry }) {
       {ui?.details ? <details data-details>{ui.details}</details> : null}
       {ui?.primary}
       {ui?.ghost}
+      {ui?.note}
     </section>
   )
 }
@@ -272,6 +275,25 @@ describe('回答', () => {
     const ghost = Array.from(card.querySelectorAll('button')).find((b) => b.textContent === decline) as HTMLElement
     await act(async () => ghost.click())
     expect(answer).toHaveBeenLastCalledWith('script:plot.py', 'no')
+  })
+
+  it('别的浏览器里发起的卡：被拒后按钮下方出一句灰字；换了卡就没了', async () => {
+    await setLocale('zh-CN')
+    const realFetch = globalThis.fetch
+    globalThis.fetch = (async () =>
+      new Response(JSON.stringify({ code: 'fix_confirm_other_page' }), { status: 403, headers: { 'Content-Type': 'application/json' } })) as typeof fetch
+    try {
+      const e = { ...entry(CARDS.approve), fixId: 'fx_1' }
+      useAiFixStore.setState({ answer: realAnswer, entries: { 'script:plot.py': e } })
+      await act(async () => useAiFixStore.getState().answer('script:plot.py', 'yes'))
+      const after = useAiFixStore.getState().entries['script:plot.py']
+      const card = await render(after)
+      expect(card.querySelector('[data-ai-fix-other-page]')?.textContent).toBe('这次修复是在别的浏览器里发起的。请回到那里确认，或取消后重新发起。')
+      const next = await render({ ...after, card: { ...after.card!, id: 'c2' } })
+      expect(next.querySelector('[data-ai-fix-other-page]')).toBeNull()
+    } finally {
+      globalThis.fetch = realFetch
+    }
   })
 
   it('修复 / 取消：回 yes / no；详情里有查看过哪些文件，没有「没读」固定行', async () => {

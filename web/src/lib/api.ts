@@ -1,4 +1,5 @@
 import { PRODUCT_NAME } from './brand'
+import { effectiveOverride } from './effectiveOverride'
 import type { ChartSourceReceipt } from './chartSourceReceipts'
 import { figureSnapshotPreviewIdentity, sameFigureSnapshotReference } from './figureSnapshotPreview'
 import { figureOriginIdentity, sameFigureOrigin, validFigureOrigin, validFigureSnapshot } from './figureSnapshot'
@@ -8,6 +9,8 @@ import type { ProjectLayoutResult, ProjectWriteSpec } from './autosaveProject'
 import { classifyArtifactFailure } from '@/lib/artifactReason'
 import type { RenderPurpose } from '@/lib/renderPurpose'
 import { ArtifactValidationError, FIGSIZE_SOURCE_POLICY, verifiedSource, type ArtifactRequestFields } from '@/lib/artifactValidation'
+import { captureProjectEpoch } from '@/lib/projectEpoch'
+import { BOOT_REQUEST_TIMEOUT_MS, isConnectFailure, readStartup, STARTUP_PROBE_TIMEOUT } from '@/lib/startupProbe'
 import { apiUrl, apiUrlFor, currentProjectId, withProject, withProjectFor } from '@/lib/session'
 import { formatMessage, i18n, literal, msg, t, type UiMessage } from '@/i18n'
 import { currentReviewLine } from '@/lib/reviewLine'
@@ -15,17 +18,20 @@ import type { ExportRoute } from '@/lib/exportRoute'
 import type { FontCatalog } from '@/lib/fontCatalog'
 import type { Remedy } from '@/lib/fixRemedy'
 import type { FigureExecutionProof } from '@/lib/figureExecutionProof'
-import type { CanvasObject, ChartSourceRef, FigureDocument, FigureOrigin, FigureSnapshot, LayoutGroup, PanelChartState, PanelOverride, ProjectDocument, SourceFont, StyleTokens } from '@/types/document'
+import type { CanvasObject, ChartSourceRef, ColorKeyOwned, FigureDocument, FigureOrigin, FigureSnapshot, LayoutGroup, PanelChartState, PanelObject, PanelOverride, ProjectDocument, SourceFont, StyleTokens } from '@/types/document'
 import { SCHEMA_CURRENT } from '@/types/document'
+import { identityBytes, validateChartBinding, validateChartModel, type ChartAxes, type ChartLegendBinding } from '@/types/chartModel'
 import type { PublicationProfile } from '@/lib/profile'
 import type { ManifestFrame } from '@/lib/figureFrame'
 import type { ComputedRenderFrame } from '@/lib/chartFrame'
+import type { ChartPresentation } from '@/lib/chartPresentation'
 import type { IdentityRename } from '@/lib/overrideIdentity'
 import type { PreviewMetadata } from '@/lib/previewBudget'
 import type { ScriptArgsSchema } from '@/lib/scriptArgsForm'
 import type { ThumbObject, ThumbPage } from '@/types/thumb'
 
 export interface PanelInfo {
+  imported_chart?: ImportedChart
   id: string
   name: string
   /**
@@ -376,6 +382,10 @@ export function backendCodeMsg(
   // 用 exists 而不是 defaultValue 判「有没有这条」：i18n 那边的
   // parseMissingKeyHandler 会把缺失的 key 原样吐回来（界面上看得见是哪条），
   // 那样 defaultValue 永远轮不到，缺文案时用户看到的就是 `backend.xxx`。
+  if (code === 'origin_copy_page_failed' && typeof params?.reason === 'string' && params.reason !== code) {
+    const detail = backendCodeMsg(params.reason, params.cause as Record<string, unknown> | undefined, params.reason)
+    return msg('backend.origin_copy_page_failed', { page: params.page, detail }, 'errors')
+  }
   if (code === 'artifact_source_unavailable') return artifactErrorMsg({ params })
   // T03：用户给了参数但脚本仍因参数停下——同一个稳定码，文案不能再说"没带参数"
   if (code === 'script_needs_arguments' && Number(params?.argv_count) > 0) {
@@ -403,16 +413,22 @@ export function backendCodeMsg(
  * import projectStore：那边 import 了本模块，反向再引一次就成了循环依赖。
  */
 let noProjectHandler: (() => void) | null = null
-/** 节流：一屏十几个请求会同时 409，恢复动作只能跑一次 */
-let noProjectFired = false
+/** 一次认领只恢复一次。A → B → A 时，同一个项目 id 也已是另一次认领。 */
+let recovery: { fired: boolean; startup?: { until: number; started: Set<string> } } = { fired: false }
+
+/** 必须在发送前捕获。等到读取完错误体再问当前项目，会把旧请求的 409 算给新项目。 */
+function projectClaim(pj: string | null = currentProjectId(), signal?: AbortSignal | null) {
+  return { pj, session: captureProjectEpoch(() => recovery), signal }
+}
 
 export function setNoProjectHandler(fn: (() => void) | null): void {
   noProjectHandler = fn
 }
 
 /** 重新认领到项目后调用：下一次项目失效时还要能把用户送回选择器 */
-export function armNoProjectRecovery(): void {
-  noProjectFired = false
+export function armNoProjectRecovery(opts?: { startup: true }): void {
+  recovery = { fired: false }
+  if (opts?.startup) recovery.startup = { until: performance.now() + BOOT_REQUEST_TIMEOUT_MS, started: new Set() }
 }
 
 /**
@@ -423,15 +439,14 @@ export function armNoProjectRecovery(): void {
 function noteProjectGone(
   status: number,
   body: Record<string, unknown>,
-  /** 发出请求时的项目；缺省 = 当前项目。 */
-  pj: string | null = currentProjectId(),
+  claim: ReturnType<typeof projectClaim>,
 ): void {
   if (status !== 409 || body?.code !== 'no_project') return
   // 只有**当前项目**失效才把用户送回选择器：离开时的缩略图 / 别的项目的归档预览
   // 迟到回来报 no_project，不该把已经切过去、活得好好的项目一起甩出画布。
-  if (pj !== currentProjectId()) return
-  if (noProjectFired || !noProjectHandler) return
-  noProjectFired = true
+  if (claim.signal?.aborted || !claim.session.still() || claim.pj !== currentProjectId()) return
+  if (recovery.fired || !noProjectHandler) return
+  recovery.fired = true
   try {
     noProjectHandler()
   } catch {
@@ -468,11 +483,12 @@ const errorBody = (res: Response): Promise<Record<string, unknown>> =>
  * `pj` 显式给出时用它，不用全局当前项目：见 `session.apiUrlFor` 的说明——
  * 排队稍后才发出的写入，属于**排队那一刻**的项目。`undefined` = 用全局的。
  */
-async function jsonFetch<T>(url: string, init?: RequestInit, pj?: string | null, recoverProject = true): Promise<T> {
+async function jsonFetch<T>(url: string, init?: RequestInit, pj?: string | null, recoverProject = true, send: typeof fetch = fetch): Promise<T> {
+  const claim = projectClaim(pj, init?.signal)
   const res =
     pj === undefined
-      ? await fetch(apiUrl(url), withProject(init))
-      : await fetch(apiUrlFor(url, pj), withProjectFor(init, pj))
+      ? await send(apiUrl(url), withProject(init))
+      : await send(apiUrlFor(url, pj), withProjectFor(init, pj))
   if (!res.ok) {
     let detail = `HTTP ${res.status}`
     let body: Record<string, unknown> = {}
@@ -482,14 +498,14 @@ async function jsonFetch<T>(url: string, init?: RequestInit, pj?: string | null,
     } catch {
       /* 非 JSON 错误体，保留状态码 */
     }
-    if (recoverProject) noteProjectGone(res.status, body, pj)
-    noteEngine500(res.status, body, init?.method, url)
+    if (recoverProject) noteProjectGone(res.status, body, claim)
+    if (!claim.signal?.aborted) noteEngine500(res.status, body, init?.method, url)
     throw new ApiError(detail, res.status, body, res.headers?.get('X-Tavotto-Diagnostic-Ref') || null)
   }
   return res.json() as Promise<T>
 }
 
-export const fetchPanels = () => jsonFetch<PanelsResponse>('/api/panels')
+export const fetchPanels = () => projectMetadata<PanelsResponse>('/api/panels')
 
 /** 磁盘素材文件 id → 注册表认的 stem（后端 `Registry.artifact_stem`，#1251）：权威值，清单里没有这个文件也答得出。 */
 export const fetchPanelStem = (id: string) =>
@@ -519,8 +535,10 @@ export interface PanelSourceFacts {
   original_spec: AssetOriginalSpec
 }
 
-export const fetchPanelSourceFacts = (id: string, pj?: string | null) =>
-  jsonFetch<PanelSourceFacts>(`/api/panel-stem?id=${encodeURIComponent(id)}&original_spec=1`, undefined, pj)
+export const fetchPanelSourceFacts = (id: string, pj: string | null = currentProjectId(), owner?: AbortSignal) =>
+  readPreview((signal, send) => jsonFetch<PanelSourceFacts>(
+    `/api/panel-stem?id=${encodeURIComponent(id)}&original_spec=1`, { signal }, pj, true, send,
+  ), owner)
 
 /**
  * 项目接入就绪度。**只读诊断**：后端不跑用户脚本、不 probe、不写盘、不发事件。
@@ -742,11 +760,15 @@ export const RECENT_THUMB_MAX_PANELS = 6
 export const recentThumbPanelUrl = (path: string, rev: string, index: number) =>
   `/api/projects/thumb/image?path=${encodeURIComponent(path)}&panel=${index}&rev=${encodeURIComponent(rev)}`
 
-export const fetchProject = () => jsonFetch<ProjectStatus>('/api/project')
+export const fetchProject = (signal?: AbortSignal) => jsonFetch<ProjectStatus>('/api/project', { signal })
+
+/** 切回排版原项目之前，按明确归属核对已打开的项目，沿用项目读取的时限。 */
+export const fetchLayoutProject = (pj: string, owner: AbortSignal) =>
+  projectFileRequest(signal => jsonFetch<ProjectStatus>('/api/project', { signal }, pj), { owner })
 
 /** 后端进程里打开着的全部项目（多标签页各开各的时用来做快速切换） */
-export const fetchOpenProjects = () =>
-  jsonFetch<{ projects: ProjectStatus[]; default: string | null }>('/api/projects').then(
+export const fetchOpenProjects = (signal?: AbortSignal) =>
+  jsonFetch<{ projects: ProjectStatus[]; default: string | null }>('/api/projects', { signal }).then(
     (r) => r.projects,
   )
 
@@ -781,8 +803,8 @@ export const addViewScopeScript = (script: string) =>
  * 最近与收藏两份列表（同一个端点、同一种条目）。收藏是左栏「工作区」抽屉的；
  * 老后端没有这个字段——当成「没有收藏」，而不是整份请求失败。
  */
-export const fetchProjectLists = () =>
-  jsonFetch<{ recent: RecentProject[]; pinned?: RecentProject[] }>('/api/projects/recent').then(
+export const fetchProjectLists = (signal?: AbortSignal) =>
+  jsonFetch<{ recent: RecentProject[]; pinned?: RecentProject[] }>('/api/projects/recent', { signal }).then(
     (r) => ({ recent: r.recent, pinned: r.pinned ?? [] }),
   )
 
@@ -999,15 +1021,18 @@ export async function fetchRuntimePreviewForState(
   signal?: AbortSignal,
   pj: string | null = currentProjectId(),
 ): Promise<{ blob: Blob; exact: boolean } | null> {
-  const res = await fetch(apiUrlFor('/api/runtime/preview', pj), withProjectFor({
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ id, patches }),
-    signal,
-  }, pj))
-  if (res.status === 404) return null
-  if (!res.ok) throw new Error(`runtime preview ${res.status}`)
-  return { blob: await res.blob(), exact: res.headers.get('X-Tavotto-Preview-Exact') === '1' }
+  const payload = JSON.stringify({ id, patches })
+  return readPreview(async (requestSignal, send) => {
+    const res = await send(apiUrlFor('/api/runtime/preview', pj), withProjectFor({
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: payload,
+      signal: requestSignal,
+    }, pj))
+    if (res.status === 404) return null
+    if (!res.ok) throw new Error(`runtime preview ${res.status}`)
+    return { blob: await res.blob(), exact: res.headers.get('X-Tavotto-Preview-Exact') === '1' }
+  }, signal)
 }
 
 /**
@@ -1082,6 +1107,7 @@ export interface FetchedLayout {
 
 export async function fetchLayout(name: string, pj?: string | null): Promise<FetchedLayout> {
   const path = `/api/layouts/${encodeURIComponent(name)}`
+  const claim = projectClaim(pj)
   const res = pj === undefined ? await fetch(apiUrl(path), withProject())
     : await fetch(apiUrlFor(path, pj), withProjectFor(undefined, pj))
   if (!res.ok) {
@@ -1091,7 +1117,7 @@ export async function fetchLayout(name: string, pj?: string | null): Promise<Fet
     } catch {
       /* 非 JSON 错误体，保留状态码 */
     }
-    noteProjectGone(res.status, body, pj)
+    noteProjectGone(res.status, body, claim)
     throw new ApiError(typeof body?.error === 'string' ? body.error : `HTTP ${res.status}`, res.status, body)
   }
   const file = res.headers.get('X-Tavotto-Layout-File')
@@ -1118,6 +1144,9 @@ export interface AgentCanvasDiff {
   layout_groups?: { before: LayoutGroup[] | null; after: LayoutGroup[] | null }
   /** 画布级样式变量也被 Agent 改了（`set_tokens`，ADR 0223 §五）：改前 / 改后（没有 = 缺省） */
   style_tokens?: { before: StyleTokens | null | undefined; after: StyleTokens | null | undefined }
+  /** 插件配色写色的登记（`colorKeys.owned` / 画布的 `paletteOwned`）改前改后 */
+  color_owned?: { before: ColorKeyOwned[]; after: ColorKeyOwned[] }
+  palette_owned?: { before: ColorKeyOwned[] | null; after: ColorKeyOwned[] | null }
 }
 
 export interface AgentAdditions {
@@ -1220,6 +1249,8 @@ export const REVISION_ABSENT = 'absent'
  * `owner_unknown` = 这次请求的项目身份已失效，归属没记。旧后端不发 = `undefined`（不知道，不当 `ok`）。
  */
 export interface PutAutosaveResult {
+  /** Source IDs whose edited document was saved without a verified export pair. */
+  svg_snapshot_warnings?: string[]
   /** 带了 `project_write` 且后端开着开关时：这次写进项目的结局 */
   project_layout?: ProjectLayoutResult
   project_file?: ProjectFileResult
@@ -1296,17 +1327,81 @@ function validProjectFileResult(value: unknown): ProjectFileResult {
  */
 const PROJECT_FILE_TIMEOUT_MS = 30_000
 
-/** 元信息等待有界；宿主忽略 abort 时也释放保存链，正文 API 的行为不变。 */
-async function projectFileRequest<T>(request: (signal: AbortSignal) => Promise<T>): Promise<T> {
+/** 包括读取响应体在内。宿主忽略 abort 时也要释放等待者，正文写入 API 不走这里。 */
+async function projectFileRequest<T>(
+  request: (signal: AbortSignal) => Promise<T>,
+  { owner, ms = PROJECT_FILE_TIMEOUT_MS, timeout }: { owner?: AbortSignal; ms?: number; timeout?: Error } = {},
+): Promise<T> {
+  if (owner?.aborted) throw owner.reason ?? new DOMException('Aborted', 'AbortError')
+  if (ms <= 0) throw timeout ?? new Error('project_file_timeout')
   const controller = new AbortController()
   let timer: ReturnType<typeof setTimeout> | undefined
-  const timeout = new Promise<never>((_resolve, reject) => {
-    timer = setTimeout(() => { controller.abort(); reject(new Error('project_file_timeout')) }, PROJECT_FILE_TIMEOUT_MS)
+  let cancel!: () => void
+  const stopped = new Promise<never>((_resolve, reject) => {
+    const stop = (reason: unknown) => {
+      reject(reason)
+      controller.abort()
+    }
+    cancel = () => stop(owner?.reason ?? new DOMException('Aborted', 'AbortError'))
+    owner?.addEventListener('abort', cancel, { once: true })
+    timer = setTimeout(() => stop(timeout ?? new Error('project_file_timeout')), ms)
   })
   try {
-    return await Promise.race([request(controller.signal), timeout])
+    return await Promise.race([request(controller.signal), stopped])
   } finally {
     clearTimeout(timer)
+    owner?.removeEventListener('abort', cancel)
+  }
+}
+
+const PREVIEW_READ_TIMEOUT = new Error('preview_read_timeout')
+
+// 限定于读已有图源和缓存。两次尝试共用项目读取的 30 s，不能在此重跑脚本或重发写入。
+// HTTP 失败从收到响应头就终止补读资格，即使随后错误正文卡住。
+async function readPreview<T>(
+  read: (signal: AbortSignal, send: typeof fetch) => Promise<T>,
+  owner?: AbortSignal,
+): Promise<T> {
+  const session = captureProjectEpoch(() => recovery)
+  const deadline = performance.now() + PROJECT_FILE_TIMEOUT_MS
+  let retryable = false
+  const send: typeof fetch = async (url, init) => {
+    // 等能力协商等异步前提时，项目可能已换代。过期读取连第一次请求也不发。
+    if (init?.signal?.aborted || !session.still()) throw new DOMException('Aborted', 'AbortError')
+    retryable = true
+    const response = await fetch(url, init)
+    retryable = response.ok
+    return response
+  }
+  const attempt = (ms: number) => projectFileRequest(signal => read(signal, send), { owner, ms, timeout: PREVIEW_READ_TIMEOUT })
+  try {
+    return await attempt(PROJECT_FILE_TIMEOUT_MS / 2)
+  } catch (err) {
+    if (!retryable || owner?.aborted || !session.still() || recovery.fired
+      || (err !== PREVIEW_READ_TIMEOUT && !isConnectFailure(err))) throw err
+    return attempt(deadline - performance.now())
+  }
+}
+
+// 清单和恢复证据同样可能卡在连接池或响应体。只限定这一批只读请求；
+// 请求与 JSON 读取共用同一时限，过期回复不能触发 no_project。
+async function projectMetadata<T>(url: string, pj = currentProjectId()): Promise<T> {
+  const read = (signal: AbortSignal) => jsonFetch<T>(url, { signal }, pj)
+  const startup = recovery.startup
+  const path = url.split('?')[0]
+  if (!startup || !pj || pj !== currentProjectId() || startup.started.has(path) || performance.now() >= startup.until) {
+    return projectFileRequest(read)
+  }
+  // 只在冷启动对每类清单的第一次请求留一次换连接的机会。总时限仍为 30 s。
+  // 后续分页、刷新、连接池拥挤时的补问均按正常时限，不能反复退回队尾。
+  startup.started.add(path)
+  const owner = captureProjectEpoch(() => recovery)
+  const deadline = performance.now() + PROJECT_FILE_TIMEOUT_MS
+  try {
+    return await readStartup(read, 2_000)
+  } catch (e) {
+    if (e !== STARTUP_PROBE_TIMEOUT || !owner.still() || recovery.fired) throw e
+    return readStartup(read, deadline - performance.now())
   }
 }
 
@@ -1390,13 +1485,14 @@ export async function fetchAutosave(
   pj?: string | null,
 ): Promise<FetchedAutosave | null> {
   const path = `/api/autosave/${encodeURIComponent(docId)}`
+  const claim = projectClaim(pj)
   const res =
     pj === undefined
       ? await fetch(apiUrl(path), withProject())
       : await fetch(apiUrlFor(path, pj), withProjectFor(undefined, pj))
   if (res.status === 404) return null
   if (!res.ok) {
-    noteProjectGone(res.status, await errorBody(res), pj)
+    noteProjectGone(res.status, await errorBody(res), claim)
     throw new Error(`HTTP ${res.status}`)
   }
   return { doc: await res.json(), revision: res.headers.get('X-Tavotto-Revision') }
@@ -1419,32 +1515,32 @@ export type AutosaveProbe =
  * 纯读：问后端这个槽位里有什么，**不抛、不记 revision、不碰任何本机状态**。恢复流程遍历候选时
  * 用它（`fetchAutosave` 把 5xx 与「没有」都折成抛 / null，且 400 的原因丢了）。`pj` 见 putAutosave。
  */
-export async function probeAutosave(docId: string, pj?: string | null): Promise<AutosaveProbe> {
+export async function probeAutosave(docId: string, pj?: string | null, owner?: AbortSignal): Promise<AutosaveProbe> {
   const path = `/api/autosave/${encodeURIComponent(docId)}`
-  let res: Response
   try {
-    res =
-      pj === undefined
-        ? await fetch(apiUrl(path), withProject())
-        : await fetch(apiUrlFor(path, pj), withProjectFor(undefined, pj))
+    return await projectFileRequest<AutosaveProbe>(async signal => {
+      const claim = projectClaim(pj, signal)
+      const res = pj === undefined
+        ? await fetch(apiUrl(path), withProject({ signal }))
+        : await fetch(apiUrlFor(path, pj), withProjectFor({ signal }, pj))
+      if (res.status === 404) return { kind: 'missing' }
+      if (!res.ok) {
+        const body = await errorBody(res)
+        noteProjectGone(res.status, body, claim)
+        if (res.status === 400 || res.status === 422) {
+          return { kind: 'invalid', code: typeof body.code === 'string' ? body.code : null }
+        }
+        return { kind: 'unavailable', status: res.status }
+      }
+      try {
+        return { kind: 'found', doc: await res.json(), revision: res.headers.get('X-Tavotto-Revision') }
+      } catch {
+        // 响应体中途断开也不代表磁盘文件已损坏。真坏的文件由后端返回 400。
+        return { kind: 'unavailable', status: res.status }
+      }
+    }, { owner })
   } catch {
     return { kind: 'unavailable', status: null }
-  }
-  if (res.status === 404) return { kind: 'missing' }
-  if (!res.ok) {
-    const body = await errorBody(res)
-    noteProjectGone(res.status, body, pj)
-    if (res.status === 400 || res.status === 422) {
-      return { kind: 'invalid', code: typeof body.code === 'string' ? body.code : null }
-    }
-    return { kind: 'unavailable', status: res.status }
-  }
-  try {
-    return { kind: 'found', doc: await res.json(), revision: res.headers.get('X-Tavotto-Revision') }
-  } catch {
-    // 200 但读不出 JSON：多半是连接中途断了，重读一次就会好。按「坏文件」算会把好文件说成坏的，
-    // 所以归「不可用」（真坏的文件后端会回 400）
-    return { kind: 'unavailable', status: res.status }
   }
 }
 
@@ -1544,7 +1640,7 @@ const INDEX_STATUSES: readonly SessionIndexStatus[] = ['ok', 'missing', 'degrade
 
 export async function fetchLayoutSessionResult(pj?: string | null, opts?: { includeOpenIntent: true }): Promise<SessionFetch> {
   try {
-    const body = await jsonFetch<Record<string, unknown>>(`/api/layout-session${opts?.includeOpenIntent ? '?include_open_intent=1' : ''}`, undefined, pj)
+    const body = await projectMetadata<Record<string, unknown>>(`/api/layout-session${opts?.includeOpenIntent ? '?include_open_intent=1' : ''}`, pj)
     const index = INDEX_STATUSES.find((s) => s === body?.index) ?? 'ok'
     return {
       kind: 'ok',
@@ -1621,9 +1717,8 @@ export async function fetchLayoutOwnerEvidence(
   pj?: string | null,
 ): Promise<OwnerEvidence | 'unsupported' | 'unavailable'> {
   try {
-    const body = await jsonFetch<{ owner?: unknown; evidence?: unknown; verified?: unknown; revision?: unknown }>(
+    const body = await projectMetadata<{ owner?: unknown; evidence?: unknown; verified?: unknown; revision?: unknown }>(
       `/api/layout-session/owner?doc_id=${encodeURIComponent(docId)}`,
-      undefined,
       pj,
     )
     const owner = body?.owner === 'this' || body?.owner === 'other' ? body.owner : 'unknown'
@@ -1742,9 +1837,8 @@ export async function fetchRecoveryCandidates(
   const q = new URLSearchParams({ scope, limit: String(limit) })
   if (cursor) q.set('cursor', cursor)
   try {
-    const body = await jsonFetch<Record<string, unknown>>(
+    const body = await projectMetadata<Record<string, unknown>>(
       `/api/layout-session/candidates?${q.toString()}`,
-      undefined,
       pj,
     )
     const items = Array.isArray(body?.items)
@@ -1834,7 +1928,7 @@ export async function fetchProjectHistory(
   pj: string | null,
 ): Promise<{ items: ProjectHistoryItem[]; index: SessionIndexStatus; truncated: boolean } | 'unsupported' | 'unavailable'> {
   try {
-    const body = await jsonFetch<Record<string, unknown>>('/api/layout-session/project-history', undefined, pj)
+    const body = await projectMetadata<Record<string, unknown>>('/api/layout-session/project-history', pj)
     const items = Array.isArray(body?.items)
       ? body.items.map(parseHistoryItem).filter((x): x is ProjectHistoryItem => x !== null)
       : []
@@ -2323,7 +2417,7 @@ export const deleteVersion = (docId: string, vid: string) =>
  * 409 + 磁盘现值，界面据此告诉用户「这条已经被改过」。**不传 = 放弃这条
  * 保证**，而放弃它的表现是「我改的东西不见了」且没有任何报错。
  */
-export type ProfileKind = 'style' | 'spec'
+export type ProfileKind = 'style' | 'spec' | 'brush'
 
 export interface ProfileRecord {
   id: string
@@ -2672,6 +2766,8 @@ export interface ExportRequest {
   include_edited_script?: boolean
   /** 「EPS 按不透明导出」：EPS 里的画布标注把半透明压成 100%，其余格式照旧；不选时不带这个键（ADR 0046 / 0174） */
   eps_opaque?: boolean
+  /** 「文字转为轮廓」：这次的 SVG 不写 `<text>`，文字画成字形轮廓；不选时不带这个键（ADR 0144 修订） */
+  svg_outline_text?: boolean
   pdf_panel_bookmarks?: boolean
   pdf_panel_layers?: boolean
   pdf_annotation_layer?: boolean
@@ -3048,6 +3144,8 @@ export const CHART_PACKAGE_FORMAT = 'v4'
 
 export interface PackageResult {
   name: string
+  /** 包实际写入的文件夹（后端选定的导出文件夹）；旧后端没有这一项 */
+  dir?: string
   url: string
   assets: number
   missing: string[]
@@ -3064,12 +3162,22 @@ export const createPackage = (
   stem: string,
   doc: FigureDocument | ProjectDocument,
   settings: Record<string, unknown>,
-  opts?: { pj?: string | null; canvasId?: string; canvasIds?: readonly string[] },
+  opts?: {
+    pj?: string | null
+    canvasId?: string
+    canvasIds?: readonly string[]
+    includeOriginProjects?: boolean
+  },
 ) =>
   jsonFetch<PackageResult>('/api/package', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ stem, doc, settings, canvas_id: opts?.canvasId, canvas_ids: opts?.canvasIds }),
+    body: JSON.stringify({
+      stem, doc, settings,
+      canvas_id: opts?.canvasId,
+      canvas_ids: opts?.canvasIds,
+      include_origin_projects: opts?.includeOriginProjects,
+    }),
   }, opts?.pj)
 
 export interface PackageOpenResult {
@@ -3100,7 +3208,19 @@ export interface PackageOpenResult {
  * 后端按**内容**判类型、清洗文件名、同名同内容复用 / 异内容改名、不覆盖；`id` 与 `/api/panels` 的素材 id 同一个值。
  * `pj` = 发起那一刻的项目（切项目的窗口里文件绝不写进别的项目）。
  */
+export interface ImportedChart {
+  /** 自包含 SVG 通过冷重放后才有。/2 的框来自这次重放，呈现来自 v3 包。 */
+  computed_frame?: ComputedRenderFrame
+  presentation?: ChartPresentation
+  chart_source?: ChartSourceRef
+  origin_source?: PanelObject['originProject']
+  chart: PanelChartState
+  overrides: PanelOverride[]
+  omissions: string[]
+}
+
 export interface ImportedAsset {
+  imported_chart?: ImportedChart
   id: string
   name: string
   file: string
@@ -3112,10 +3232,709 @@ export interface ImportedAsset {
   bytes: number
 }
 
-export function importAsset(file: Blob, name: string, pj?: string | null): Promise<ImportedAsset> {
+/** Recover a page-local preview only when the batch identifies one submitted panel. */
+export function originCopyPageError(err: unknown, pages: PanelObject[]) {
+  if (!(err instanceof ApiError) || err.status !== 409 || err.body.code !== 'origin_copy_page_failed') return null
+  const params = err.body.params as { page?: unknown; reason?: unknown; cause?: unknown } | undefined
+  if (typeof params?.page !== 'string' || !params.page || typeof params.reason !== 'string' ||
+    !params.cause || typeof params.cause !== 'object' || Array.isArray(params.cause)) return null
+  const owners = pages.filter(p => p.originProject?.page === params.page)
+  if (owners.length !== 1) return null
+  return { panel: owners[0], cause: new ApiError(err.message, err.status, {
+    code: params.reason, params: params.cause,
+  }, err.diagnosticRef) }
+}
+
+export function originSolidTextEdits(err: unknown): PanelOverride[] | null {
+  if (!(err instanceof ApiError) || err.status !== 409 || err.body.code !== 'origin_copy_text_opacity') return null
+  const patches = (err.body.params as { patches?: unknown } | null)?.patches
+  if (!Array.isArray(patches) || !patches.length || patches.length % 2) return null
+  const seen = new Set<string>()
+  const out: PanelOverride[] = []
+  for (let i = 0; i < patches.length; i += 2) {
+    const color = patches[i]
+    const reset = patches[i + 1]
+    if (!color || !reset || typeof color.gid !== 'string' ||
+      !/^(?:axes_\d+\.[xy]label|fig\.texts_\d+)$/.test(color.gid) || seen.has(color.gid) ||
+      color.prop !== 'color' || typeof color.value !== 'string' || !/^#[a-f0-9]{6}$/i.test(color.value) ||
+      reset.gid !== color.gid || reset.prop !== 'alpha' || reset.value !== 1) return null
+    seen.add(color.gid)
+    out.push({ gid: color.gid, prop: 'color', value: color.value }, { gid: color.gid, prop: 'alpha', value: 1 })
+  }
+  return out
+}
+
+export function originLegendLayoutEdits(err: unknown): PanelOverride[] | null {
+  if (!(err instanceof ApiError)) return null
+  const heading = err.body.code === 'origin_copy_legend_title'
+  if (err.status === 409 && (heading || err.body.code === 'origin_copy_legend_frame')) {
+    const patches = (err.body.params as LegendPreview | null)?.patches
+    if (!Array.isArray(patches) || !patches.length) return null
+    return patches.every(p => {
+      if (!p || typeof p.gid !== 'string' || !/^axes_\d+\.legend$/.test(p.gid)) return false
+      if (heading) return p.prop === 'title_fontsize' && Number.isFinite(p.value) && p.value >= 3 && p.value <= 200
+      if (p.prop === 'frame_linewidth') return Number.isFinite(p.value) && p.value >= 0 && p.value <= 4
+      return (p.prop === 'facecolor' || p.prop === 'edgecolor') &&
+        typeof p.value === 'string' && /^#[a-f0-9]{6}$/i.test(p.value)
+    }) ? patches.map(({ gid, prop, value }) => ({ gid, prop, value })) : null
+  }
+  const size = err.body.code === 'origin_copy_legend_size'
+  if (!size && err.body.code !== 'origin_copy_legend_layout') return null
+  return legendPreviewEdits(err.body.params as LegendPreview | null, size)
+}
+
+type LegendPreview = { patches?: unknown; sample_layouts?: unknown; legend_scales?: unknown; half_point_legends?: unknown }
+
+function legendPreviewEdits(params: LegendPreview | null, size: boolean): PanelOverride[] | null {
+  const patches = params?.patches
+  if (!Array.isArray(patches) || !patches.length) return null
+  const scales = params?.legend_scales
+  if (scales !== undefined && (!scales || typeof scales !== 'object' || Array.isArray(scales))) return null
+  const halves = params?.half_point_legends ?? []
+  if (!Array.isArray(halves) || !halves.every(gid => typeof gid === 'string' && scales && Object.hasOwn(scales, gid))) return null
+  return patches.every(p => {
+    if (!p || typeof p.gid !== 'string') return false
+    if (params?.sample_layouts && !size) {
+      if (p.prop === 'fontfamily') return /^axes_\d+\.legend\.texts_\d+$/.test(p.gid) && typeof p.value === 'string'
+      if (!/^axes_\d+\.legend$/.test(p.gid)) return false
+      if (p.prop === 'facecolor' || p.prop === 'edgecolor') return typeof p.value === 'string' && /^(none|#[0-9a-f]{6})$/i.test(p.value)
+      if (p.prop === 'frame_rounded' || p.prop === 'frameon') return typeof p.value === 'boolean'
+      if (p.prop === 'framealpha') return Number.isFinite(p.value) && p.value >= 0 && p.value <= 1
+      if (p.prop === 'frame_linewidth' || p.prop === 'borderpad') return Number.isFinite(p.value) && p.value >= 0
+    }
+    if (!/^axes_\d+\.legend$/.test(p.gid)) return false
+    if (size || (params?.sample_layouts && p.prop === 'fontsize')) {
+      if (typeof p.value !== 'number' || !Number.isFinite(p.value) || p.value < 0 || p.value > 32767) return false
+      const scale = (scales as Record<string, unknown> | undefined)?.[p.gid]
+      if (scale === undefined) return p.prop === 'fontsize' && Number.isInteger(p.value * 2) && p.value >= 1
+      if (typeof scale !== 'number' || !Number.isFinite(scale) || scale <= 0 || scale > 100) return false
+      const matches = (nominal: number) => Math.abs(nominal * scale - p.value) <= 2 * Number.EPSILON * p.value
+      if (p.prop === 'frame_linewidth') {
+        const units = Math.round(p.value / scale * 500)
+        return units <= 65535 && matches(units / 500)
+      }
+      const step = halves.includes(p.gid) ? 0.5 : 1
+      const nominal = Math.round(p.value / scale / step) * step
+      return p.prop === 'fontsize' && nominal >= step && nominal <= 32767 && matches(nominal)
+    }
+    if (p.prop === 'ncol') return Number.isInteger(p.value) && p.value >= 1 && p.value <= 6
+    if (p.prop === 'columnspacing') return Number.isFinite(p.value) && p.value >= 0 && p.value <= 6
+    if (p.prop === 'loc_frac') return Array.isArray(p.value) && p.value.length === 2 && p.value.every(Number.isFinite)
+    return ['handlelength', 'handletextpad', 'labelspacing'].includes(p.prop) && Number.isFinite(p.value) && p.value >= 0
+  }) ? patches.map(({ gid, prop, value }) => ({ gid, prop, value })) : null
+}
+
+function originAxisFontDefault(p: PanelOverride) {
+  const ticks = /^axes_\d+\.[xy]ticks$/.test(p.gid)
+  const bar = /^axes_\d+\.colorbar$/.test(p.gid)
+  if (ticks && p.prop === 'fontfamily') return typeof p.value === 'string' && p.value.trim().length > 0
+  if (ticks && p.prop === 'weight') return p.value === 'bold'
+  if (ticks && p.prop === 'style') return p.value === 'italic'
+  if (bar && p.prop === 'tick_color') return typeof p.value === 'string' && /^#[0-9a-f]{6}$/i.test(p.value)
+  if (typeof p.value !== 'number' || !Number.isFinite(p.value) || p.value <= 0 || p.value > 32767) return false
+  return bar ? p.prop === 'tick_fontsize' : (ticks || /^axes_\d+\.[xy]label$/.test(p.gid)) && p.prop === 'fontsize'
+}
+
+// Mirror svgchart._scaffold_legends. Only the first key on an axis receives
+// axes_N.legend. Keys spanning separate axes belong to the figure unless anchored.
+function originAxisLegends({ model, binding }: PanelChartState) {
+  const result = new Map<string, ChartLegendBinding>()
+  if (!binding.legend?.length) return result
+  const hosts = new Map(model.axes.map(ax => [ax.id, ax.right_y_of ?? ax.id]))
+  const series = new Map(model.series.map(s => [s.id, hosts.get(s.axes)]))
+  for (const key of binding.legend) {
+    let owner = key.axes
+    if (!owner) {
+      const samples = new Set(key.entries.flatMap(e => e.series ? [series.get(e.series)] : []))
+      if (samples.size > 1) continue
+      owner = samples.size ? [...samples][0] : model.axes[0].id
+    }
+    if (owner && !result.has(owner)) result.set(owner, key)
+  }
+  return result
+}
+
+export function originSourceLayoutEdit(err: unknown, fileId: string, previous?: PanelChartState): {
+  chart: PanelChartState
+  source: ChartSourceRef
+  patches: PanelOverride[]
+  resetLegendAnchors?: Set<string>
+  resetAnnotations?: Set<string>
+} | null {
+  if (!(err instanceof ApiError)) return null
+  const annotations = err.body.code === 'origin_copy_annotation_layout'
+  const symbols = err.body.code === 'origin_copy_symbol_layout'
+  if (!annotations && !symbols && err.body.code !== 'origin_copy_drawing_layout' && err.body.code !== 'origin_copy_axis_layout') return null
+  const grid = err.body.code === 'origin_copy_axis_layout'
+  const data = err.body.params as { chart?: PanelChartState; source?: ChartSourceRef; patches?: PanelOverride[]; reset_legend_anchors?: unknown; reset_annotations?: unknown } | null
+  const chart = data?.chart, source = data?.source, patches = data?.patches
+  if (!chart || !source || source.schema !== 1 || source.sourceId !== fileId || !/^[a-f0-9]{64}$/.test(source.bytesSha256) ||
+    !Number.isSafeInteger(source.sizeBytes) || source.sizeBytes <= 0 || !validateChartModel(chart.model).ok ||
+    source.sceneDigest !== chart.model.scene_digest || !validateChartBinding(chart.binding, chart.model).ok ||
+    !Array.isArray(patches)) return null
+  const legends = originAxisLegends(chart)
+  const measured = new Set<string>()
+  const before = previous?.model
+  const samePlots = before && before.data_digest === chart.model.data_digest && before.scene_digest === source.sceneDigest &&
+    before.series.length === chart.model.series.length && before.series.every((old, i) => {
+      const s = chart.model.series[i]
+      return s.id === old.id && s.kind === old.kind && s.axes === old.axes && s.x === old.x && s.y === old.y
+    })
+  // A restored symbol and a scaled text box can live in different layers.
+  // Only the same free legend may adopt its native anchor on another layer.
+  const inherited = new Set<string>()
+  if ((annotations || symbols) && samePlots && previous) {
+    const old = originAxisLegends(previous)
+    for (const [axis, key] of legends) {
+      const prior = old.get(axis)
+      if (key.anchor && prior?.id === key.id && !prior.anchor) inherited.add(axis)
+    }
+  }
+  const withLegendSettings = (axes: Set<string>, settings: PanelOverride[]) => {
+    const owners = new Set(chart.model.axes.flatMap((axis, i) =>
+      axes.has(axis.id) && legends.get(axis.id)?.anchor ? [`axes_${i}.legend`] : []))
+    if (settings.length && (!legendPreviewEdits({ ...data, patches: settings, sample_layouts: true }, false) ||
+        !settings.every(p => owners.has(p.gid.split('.texts_')[0]) ||
+          (measured.has(p.gid) && ['handlelength', 'handletextpad', 'labelspacing', 'loc_frac'].includes(p.prop))))) return null
+    const resets = data?.reset_legend_anchors ?? []
+    if (!Array.isArray(resets) || !resets.every(gid => owners.has(gid))) return null
+    return { chart, source, patches, ...(resets.length ? { resetLegendAnchors: new Set<string>(resets) } : {}) }
+  }
+  if (symbols) {
+    const groups = new Set(chart.model.series.flatMap(s => (s.kind === 'scatter' || (s.kind === 'line' && !s.bar_anchor && s.style?.marker)) &&
+      s.style_sources?.markersize && s.style_sources.markersize === s.style_sources.linewidth ? [s.axes] : []))
+    // Older imports could link a whole layer even when each scatter owns
+    // its pen. Only the same worksheet and the same plots may detach it.
+    if (samePlots) {
+      const owners = new Map(before.series.filter(s => s.kind === 'scatter').map(s => [s.id, s.axes]))
+      chart.model.series.forEach((s, i) => {
+        const prior = before.series[i], old = prior.style_sources
+        const detached = s.kind === 'scatter' && old?.markersize && old.markersize === old.linewidth &&
+          !s.style_sources?.markersize && !s.style_sources?.linewidth && s.style?.marker &&
+          s.style.markersize !== undefined && s.style.linewidth !== undefined && owners.get(old.markersize) === s.axes
+        const open = (s.kind === 'scatter' || s.kind === 'line') && s.style?.marker &&
+          s.style.marker === prior.style?.marker && (
+            (!prior.style.markerfacecolor && s.style.markerfacecolor === '#FFFFFF') ||
+            (s.style.markerfacecolor === prior.style.markerfacecolor && !prior.marker_geometry &&
+              s.marker_geometry?.some(m => m.shape === s.style?.marker && m.interior === 'open'))
+          )
+        if (detached || open) groups.add(s.axes)
+      })
+      // Restoring a linked label can change the measured gap even in a
+      // freely positioned legend. It never authorizes resetting the anchor.
+      chart.model.axes.forEach((axis, i) => {
+        if (groups.has(axis.id) && legends.get(axis.id)?.entries.some(e => e.worksheet_label)) measured.add(`axes_${i}.legend`)
+      })
+    }
+    return err.status === 409 && groups.size ? withLegendSettings(new Set([...groups, ...inherited]), patches) : null
+  }
+  if (annotations) {
+    // Numbered notes can shift when one of them becomes a legend. The
+    // backend has checked the previous defaults against the displayed page.
+    const ids = data?.reset_annotations
+    const annotation = (gid: unknown) => typeof gid === 'string' &&
+      /^(?:fig\.texts_\d+|axes_\d+\.legend(?:\.texts_\d+)?)$/.test(gid)
+    if (err.status !== 409 || !chart.binding.legend?.length ||
+      !Array.isArray(ids) || !ids.every(annotation)) return null
+    if (data?.reset_legend_anchors !== undefined) {
+      if (!inherited.size || ids.length) return null
+      const layout = withLegendSettings(inherited, patches)
+      return layout && { ...layout, resetAnnotations: new Set<string>() }
+    }
+    const valid = patches.every(p => {
+      if (!p || !annotation(p.gid)) return false
+      if (p.prop === 'text') return validOriginCaptions([p], chart)
+      const note = /^fig\.texts_(\d+)$/.exec(p.gid)
+      if (note) {
+        if (!chart.model.texts?.[Number(note[1])]) return false
+        if (p.prop === 'visible') return typeof p.value === 'boolean'
+        if (p.prop === 'fontfamily') return typeof p.value === 'string' && p.value.length > 0
+        if (p.prop === 'rotation') return Number.isFinite(p.value)
+        if (p.prop === 'fontsize') return typeof p.value === 'number' && p.value > 0 && p.value <= 32767
+        return p.prop === 'pos_frac' && Array.isArray(p.value) && p.value.length === 2 && p.value.every(Number.isFinite)
+      }
+      const axis = chart.model.axes[Number(p.gid.split('.')[0].slice(5))]
+      if (!axis) return false
+      const row = /\.texts_(\d+)$/.exec(p.gid)
+      const key = legends.get(axis.id)
+      if (!key || (row && !key.entries.some(e => e.index === Number(row[1])))) return false
+      return p.prop === 'visible' ? typeof p.value === 'boolean' : !!legendPreviewEdits({ ...data, patches: [p], sample_layouts: true }, false)
+    })
+    return valid ? { chart, source, patches, resetAnnotations: new Set<string>(ids) } : null
+  }
+  if (grid) {
+    if (validOriginCaptions(patches, chart) && (chart.model.series.some(s => s.row_x_start !== undefined) ||
+      chart.model.axes.some(ax => Object.values(ax.log_ticks ?? {}).some(t => t?.linear_region || t?.linear_break)))) return { chart, source, patches }
+    const [matrix] = chart.model.series
+    const frame = chart.model.axes[0]?.mirrored_axis_pens
+    const guide = matrix?.cbar_node && matrix.image_spec?.colorbar_style?.label_cell && !matrix.image_spec.horizontal_endcap_pt
+    if (chart.model.axes.length === 1 && chart.model.series.length === 1 && matrix.kind === 'image' && (guide || frame)) {
+      const linkedPen = (p: PanelOverride) => {
+        if (p.gid !== 'axes_0' || !frame) return false
+        const side = /^spine_(top|bottom|left|right)(?:_(color|linewidth))?$/.exec(p.prop)
+        if (!side) return false
+        const [near, far, pen] = side[1] === 'top' || side[1] === 'bottom'
+          ? ['bottom', 'top', frame.x] as const : ['left', 'right', frame.y] as const
+        if (!pen) return false
+        if (side[2] === 'color') return typeof p.value === 'string' && /^#[0-9a-f]{6}$/i.test(p.value)
+        if (side[2] === 'linewidth') return typeof p.value === 'number' && Number.isFinite(p.value) && p.value >= 0
+        return side[1] === (pen.source === 'near' ? far : near) && typeof p.value === 'boolean'
+      }
+      return patches.every(p => p && (linkedPen(p) || guide && (p.gid === 'axes_1.colorbar' || p.gid === 'axes_1.yticks') && originAxisFontDefault(p)))
+        ? { chart, source, patches } : null
+    }
+    // Older Cartesian panels stored nominal widths beside the scaled text.
+    // Only restore physical sizes for the axes present on this source page.
+    // Child tick axes follow the data axes and colour bars in renderer order.
+    const rulers = new Map<string, ChartAxes>()
+    let child = chart.model.axes.length + chart.model.series.filter(s => s.cbar_node).length
+    for (const ax of chart.model.axes) {
+      for (const dim of ['x', 'y'] as const) {
+        if (ax.secondary_ticks?.[dim]) rulers.set(`axes_${child++}.${dim}ticks`, ax)
+      }
+      if (ax.tick_label_table) child++
+    }
+    const axisSizes = patches.filter(p => typeof p?.gid === 'string' && !p.gid.includes('.legend'))
+    const legendSizes = patches.filter(p => typeof p?.gid === 'string' && p.gid.includes('.legend'))
+    if (axisSizes.length && axisSizes.length + legendSizes.length === patches.length && axisSizes.every(p => {
+      if (!p || typeof p.gid !== 'string' || typeof p.prop !== 'string' ||
+          typeof p.value !== 'number' || !Number.isFinite(p.value) || p.value < 0) return false
+      const match = /^axes_(0|[1-9]\d*)(?:\.([xy])(ticks|label))?$/.exec(p.gid)
+      if (!match) return false
+      const ruler = rulers.get(p.gid)
+      const axis = ruler ?? chart.model.axes[Number(match[1])]
+      if (!axis?.tick_marks || !axis.gridlines) return false
+      if (ruler) return p.prop === 'fontsize' ? p.value > 0 : /^(minor_)?(length|width)$/.test(p.prop)
+      if (!match[2]) return /^spine_(top|bottom|left|right)_linewidth$/.test(p.prop)
+      if (match[3] === 'ticks' && p.prop === 'minor_length') {
+        const key = match[2] === 'x' ? 'x_minor' : 'y_minor'
+        return !!axis.tick_geometry && !!axis.tick_marks[key]
+      }
+      return (match[3] === 'ticks' && p.prop === 'length') || (p.prop === 'fontsize' && p.value > 0)
+    })) {
+      return withLegendSettings(new Set(chart.model.axes.filter(axis => axis.tick_marks).map(axis => axis.id)), legendSizes)
+    }
+    const bottomText = new Set(chart.model.axes.flatMap((ax, i) =>
+      ax.xlabel_tick_clearance?.offset_pt && !ax.xlabel_tick_clearance.alignment
+        ? [`axes_${i}.xticks`, `axes_${i}.xlabel`] : []))
+    const bottomFont = (p: PanelOverride) => p && bottomText.has(p.gid) &&
+      p.prop === 'fontfamily' && typeof p.value === 'string' && p.value.length > 0
+    // A restored pen is part of the axis model. No override should
+    // replace an edit the user already has on that tick group.
+    const tickPens = chart.model.axes.some(ax => ax.tick_geometry !== undefined || ax.spine_fill_links !== undefined ||
+      Object.values(ax.tick_marks ?? {}).some(mark => mark?.color !== undefined) ||
+      Object.keys(ax.tick_label_spines ?? {}).length > 0)
+    if ((!(tickPens && !patches.length) && !patches.some(bottomFont)) || !patches.every(p => p && bottomFont(p))) return null
+  } else if (chart.model.axes.some(ax => ax.direction_arrows?.some(line => line.space)) ||
+    (patches.some(p => p?.prop === 'text') && chart.model.axes.some(ax => ax.series_order))) {
+    if (!validOriginCaptions(patches, chart)) return null
+  } else if (!patches.every(p => p && /^axes_0\.(?:fill|lines)_\d+$/.test(p.gid) && p.prop === 'visible' && p.value === false)) return null
+  return { chart, source, patches }
+}
+
+export function originLegendMetricEdit(err: unknown, chart: PanelChartState | undefined): PanelChartState | null {
+  const legends = chart?.binding.legend
+  if (!chart || !legends || !(err instanceof ApiError) || err.body.code !== 'origin_copy_legend_layout') return null
+  const params = err.body.params as { typographic_legends?: unknown; sample_layouts?: unknown; patches?: unknown } | null
+  const ids = params?.typographic_legends ?? []
+  if (!Array.isArray(ids) || new Set(ids).size !== ids.length) return null
+  const eligible = new Set(legends.filter(leg => !leg.label_metrics).map(leg => leg.id))
+  if (!ids.every(id => eligible.has(id))) return null
+  const layouts = params?.sample_layouts ?? {}
+  if (!layouts || typeof layouts !== 'object' || Array.isArray(layouts)) return null
+  const samples = new Map<string, Partial<ChartLegendBinding>>()
+  for (const [id, layout] of Object.entries(layouts)) {
+    const current = legends.find(leg => leg.id === id)
+    if (!current || !layout || typeof layout !== 'object' || Array.isArray(layout)) return null
+    const keys = Object.keys(layout)
+    const frameKeys = keys.filter(k => k !== 'column_layout' || k in current)
+    const replacesFrame = frameKeys.length === 2 && frameKeys.includes('row_padding') && frameKeys.includes('frame_outset')
+      && current.row_padding !== undefined && (current.frame_outset ?? 0) > 0
+      && 'frame_outset' in layout && layout.frame_outset === 0
+    if (!keys.length || !replacesFrame && !keys.every(k => k === 'rect'
+      ? 'frame_outset' in layout && !('frame_outset' in current)
+      : ['anchor', 'handle_height', 'row_padding', 'frame_over_keys', 'frame_outset', 'column_layout'].includes(k) && !(k in current))) return null
+    samples.set(id, layout)
+  }
+  if ((!ids.length && !samples.size) || !Array.isArray(params?.patches) || (params.patches.length && !originLegendLayoutEdits(err))) return null
+  const legend = legends.map(leg => ({ ...leg, ...samples.get(leg.id), ...(ids.includes(leg.id) ? { label_metrics: 'typographic' as const } : {}) }))
+  const binding = { ...chart.binding, legend }
+  return validateChartBinding(binding, chart.model).ok ? { ...chart, binding } : null
+}
+
+export function originAxisStyleEdits(err: unknown, chart?: PanelChartState): PanelOverride[] | null {
+  if (!(err instanceof ApiError)) return null
+  if (err.body.code === 'origin_copy_column_styles') {
+    const patches = (err.body.params as { patches?: unknown } | null)?.patches
+    if (err.status !== 409 || !chart || !Array.isArray(patches) || !patches.length) return null
+    const { axes, series, dataset } = chart.model
+    // Row annotations are only resolved on axes with one bar series.
+    const rows = new Map<string, number>()
+    for (const s of series) {
+      if (s.kind === 'bar') rows.set(s.axes, rows.has(s.axes) ? 0 : dataset.columns[s.y]?.length ?? 0)
+    }
+    const seen = new Set<string>()
+    const edits: PanelOverride[] = []
+    for (const p of patches) {
+      const match = typeof p?.gid === 'string' && /^axes_(0|[1-9]\d*)\.barseries_0\.bar_(0|[1-9]\d*)$/.exec(p.gid)
+      if (!match || Number(match[2]) >= (rows.get(axes[Number(match[1])]?.id) ?? 0)) return null
+      const hide = p.prop === 'visible' && p.value === false
+      const color = (p.prop === 'facecolor' || p.prop === 'edgecolor') &&
+        typeof p.value === 'string' && /^#[a-f0-9]{6}$/i.test(p.value)
+      const key = p.gid + '.' + p.prop
+      if ((!hide && !color) || seen.has(key)) return null
+      seen.add(key)
+      edits.push({ gid: p.gid, prop: p.prop, value: p.value })
+    }
+    return edits
+  }
+  if (err.body.code === 'origin_copy_minor_step') {
+    const patches = (err.body.params as { patches?: unknown } | null)?.patches
+    if (!Array.isArray(patches) || !patches.length) return null
+    const seen = new Set<string>()
+    const edits: PanelOverride[] = []
+    for (const p of patches) {
+      if (!p || typeof p.gid !== 'string' || !/^axes_\d+\.[xy]ticks$/.test(p.gid) || seen.has(p.gid) ||
+        p.prop !== 'minor_step' || !Number.isFinite(p.value) || p.value <= 0) return null
+      seen.add(p.gid)
+      edits.push({ gid: p.gid, prop: p.prop, value: p.value })
+    }
+    return edits
+  }
+  if (err.body.code === 'origin_copy_scale_ticks') {
+    const patches = (err.body.params as { patches?: unknown } | null)?.patches
+    if (!Array.isArray(patches) || !patches.length || patches.length % 3) return null
+    const seen = new Set<string>()
+    const edits: PanelOverride[] = []
+    for (let i = 0; i < patches.length; i += 3) {
+      const [mode, step, ticks] = patches.slice(i, i + 3)
+      const gid = mode?.gid
+      if (typeof gid !== 'string' || !/^axes_\d+\.[xy]ticks$/.test(gid) || seen.has(gid) ||
+        mode.prop !== 'major_mode' || mode.value !== 'fixed' ||
+        step?.gid !== gid || step.prop !== 'major_step' || step.value !== 0 ||
+        ticks?.gid !== gid || ticks.prop !== 'major_values' ||
+        !Array.isArray(ticks.value) || !ticks.value.length || ticks.value.length > 1025 ||
+        !ticks.value.every((v: number, j: number) => Number.isFinite(v) && (!j || v > ticks.value[j - 1]))) return null
+      seen.add(gid)
+      edits.push(...[mode, step, ticks].map(({ prop, value }) => ({ gid, prop, value })))
+    }
+    return edits
+  }
+  const font = err.body.code === 'origin_copy_axis_font'
+  const width = err.body.code === 'origin_copy_scale_tick_width'
+  const points = err.body.code === 'origin_copy_axis_points'
+  if (!font && !width && !points && err.body.code !== 'origin_copy_scale_tick_length') return null
+  const patches = (err.body.params as { patches?: unknown } | null)?.patches
+  if (!Array.isArray(patches) || !patches.length) return null
+  return patches.every(p => {
+    if (!p || typeof p.gid !== 'string') return false
+    if (font) {
+      const label = /^axes_(\d+)\.texts_(\d+)$/.exec(p.gid)
+      if (!label) return originAxisFontDefault(p)
+      if (!chart || p.prop !== 'fontsize' || !Number.isInteger(p.value) || p.value < 1 || p.value > 256) return false
+      const axis = chart.model.axes[Number(label[1])]
+      const strip = axis && chart.model.series.find(s => s.axes === axis.id && s.bridge?.panel_header)?.bridge
+      const groups = strip?.group_column && chart.model.dataset.columns[strip.group_column]
+      return !!groups && Number(label[2]) < new Set(groups).size
+    }
+    if (!Number.isFinite(p.value)) return false
+    if (points) return typeof p.prop === 'string' && p.value >= 0 && (
+      (/^axes_\d+$/.test(p.gid) && /^(?:spine_(?:left|right|top|bottom)|grid)_linewidth$/.test(p.prop)) ||
+      (/^axes_\d+\.lines_\d+$/.test(p.gid) && ['linewidth', 'markersize'].includes(p.prop)) ||
+      (/^axes_\d+\.[xy]ticks$/.test(p.gid) && /^(minor_)?(length|width)$/.test(p.prop)))
+    if (width) return /^axes_\d+\.[xy]ticks$/.test(p.gid) && ['axline_width', 'width', 'minor_width'].includes(p.prop) && p.value > 0
+    return /^axes_\d+\.[xy]ticks$/.test(p.gid) && ['length', 'minor_length'].includes(p.prop) && p.value >= 0
+  }) ? patches.map(({ gid, prop, value }) => ({ gid, prop, value })) : null
+}
+
+export function originPositionEdits(err: unknown): PanelOverride[] | null {
+  if (!(err instanceof ApiError)) return null
+  const viewport = err.body.code === 'origin_copy_viewport'
+  if (!viewport && err.body.code !== 'origin_copy_title_position') return null
+  const patches = (err.body.params as { patches?: unknown } | null)?.patches
+  if (!Array.isArray(patches) || !patches.length) return null
+  return patches.every(p => {
+    if (!p || typeof p.gid !== 'string' || !Array.isArray(p.value) || !p.value.every(Number.isFinite)) return false
+    return viewport
+      ? /^axes_\d+$/.test(p.gid) && p.prop === 'position' && p.value.length === 4 && p.value[2] > 0 && p.value[3] > 0
+      : /^(?:axes_\d+\.[xy]label|fig\.texts_\d+)$/.test(p.gid) && p.prop === 'pos_frac' && p.value.length === 2
+  }) ? patches.map(({ gid, prop, value }) => ({ gid, prop, value })) : null
+}
+
+function validOriginCaptions(patches: PanelOverride[], page: PanelChartState, layerPreview = false) {
+  const text = new Map<string, string>()
+  let legends: Map<string, ChartLegendBinding> | undefined
+  for (const p of patches) {
+    if (p?.prop === 'text' && typeof p.value === 'string') text.set(p.gid, p.value)
+  }
+  return patches.every(p => {
+    if (!p || typeof p.gid !== 'string') return false
+    const axis = /^axes_(\d+)\.(?:[xy]label|legend\.texts_(\d+))$/.exec(p.gid)
+    if (axis) {
+      const owner = page.model.axes[Number(axis[1])]
+      if (!owner) return false
+      if (axis[2] !== undefined) {
+        legends ??= originAxisLegends(page)
+        return p.prop === 'text' && typeof p.value === 'string' &&
+          legends.get(owner.id)?.entries.some(entry => entry.index === Number(axis[2]))
+      }
+    } else {
+      const note = /^fig\.texts_(\d+)$/.exec(p.gid)
+      if (!note || !page.model.texts?.[Number(note[1])]) return false
+    }
+    if (p.prop === 'text') return typeof p.value === 'string'
+    const multiline = !axis && text.get(p.gid)?.includes('\n')
+    // caption_preview can restore missing emphasis even when the text is already current.
+    if (layerPreview) {
+      if (p.prop === 'weight') return p.value === 'bold'
+      if (p.prop === 'style') return p.value === 'italic'
+      if (p.prop === 'color') return text.has(p.gid) && typeof p.value === 'string' && /^#[0-9a-f]{6}$/i.test(p.value)
+    }
+    if (p.prop === 'fontsize' && (multiline || (layerPreview && text.has(p.gid)))) {
+      return typeof p.value === 'number' && p.value > 0 && p.value <= 32767
+    }
+    return multiline && p.prop === 'pos_frac' && Array.isArray(p.value) && p.value.length === 2 && p.value.every(Number.isFinite)
+  })
+}
+
+export function originLayerCaptionEdits(err: unknown, chart: PanelChartState | undefined): PanelOverride[] | null {
+  if (!chart || !(err instanceof ApiError) || err.status !== 409 || err.body.code !== 'origin_copy_layer_captions') return null
+  const patches = (err.body.params as { patches?: unknown } | null)?.patches
+  if (!Array.isArray(patches) || !patches.length) return null
+  return validOriginCaptions(patches, chart, true)
+    ? patches.map(({ gid, prop, value }) => ({ gid, prop, value })) : null
+}
+
+// Releasing a cached rotation is part of the same undoable axis upgrade.
+// Restrict it to captions just attached to a line, with the old angle intact.
+export function originGuideRotationResets(err: unknown, previous: PanelChartState | undefined, next: PanelChartState, overrides: PanelOverride[]) {
+  const reset = new Set<string>()
+  if (!previous || !(err instanceof ApiError) || (err.body.code !== 'origin_copy_axis_layout' && err.body.code !== 'origin_copy_symbol_layout')) return reset
+  const values = (err.body.params as { reset_guide_rotations?: unknown } | null)?.reset_guide_rotations
+  if (!values || typeof values !== 'object' || Array.isArray(values)) return reset
+  const ids = new Set(next.model.axes.flatMap((axis, i) =>
+    previous.model.axes[i]?.id === axis.id && !previous.model.axes[i].power_guides
+      ? (axis.power_guides ?? []).map(g => g.caption) : []))
+  const notes = next.model.texts?.filter(note => !('series_end' in note)) ?? []
+  for (const [gid, angle] of Object.entries(values)) {
+    const match = /^fig\.texts_(0|[1-9]\d*)$/.exec(gid)
+    const note = match && notes[Number(match[1])]
+    if (note && ids.has(note.id) && typeof angle === 'number' && Number.isFinite(angle) &&
+      effectiveOverride(overrides, gid, 'rotation')?.value === angle) reset.add(gid)
+  }
+  return reset
+}
+
+export function originAxesLayoutEdit(err: unknown, chart: PanelChartState | undefined) {
+  if (!chart || !(err instanceof ApiError)) return null
+  const titleOnly = err.body.code === 'origin_copy_title_layout'
+  const markers = err.body.code === 'origin_copy_symbol_layout'
+  if (!titleOnly && !markers && err.body.code !== 'origin_copy_axis_layout') return null
+  const params = err.body.params as { axes?: Record<string, unknown>; scales?: Record<string, unknown>; symbols?: Record<string, unknown> } | null
+  const values = params?.axes
+  const scales = params?.scales
+  if (!values || typeof values !== 'object' || Array.isArray(values) || (!Object.keys(values).length && !scales && !markers)) return null
+  const series = [...chart.model.series]
+  if (markers) {
+    const changes = params?.symbols
+    if (!changes || typeof changes !== 'object' || Array.isArray(changes) || !Object.keys(changes).length) return null
+    for (const [id, fields] of Object.entries(changes)) {
+      const i = series.findIndex(s => s.id === id)
+      if (i < 0 || !fields || typeof fields !== 'object' || Array.isArray(fields)) return null
+      const keys = Object.keys(fields)
+      const sr = series[i]
+      if (keys.length === 1 && 'bar_anchor' in fields) {
+        const old = sr.bar_anchor
+        const next = fields.bar_anchor
+        if (sr.kind !== 'line' || !old || old.order !== 'x' || old.markers || old.stem_profiles ||
+          !next || typeof next !== 'object' || !('series' in next) || next.series !== old.series ||
+          !('order' in next) || next.order !== old.order || !('stem_profiles' in next) ||
+          Object.keys(next).length !== 3) return null
+        // Only accept the measured clearance. Retain this line's column and ink.
+        series[i] = { ...sr, bar_anchor: { ...old, stem_profiles: next.stem_profiles as typeof old.stem_profiles } }
+        continue
+      }
+      if (keys.length !== 2) return null
+      if ('marker_geometry' in fields && 'style' in fields && (sr.kind === 'scatter' || sr.kind === 'line') && !sr.marker_geometry) {
+        const style = fields.style
+        const geometry = fields.marker_geometry
+        if (!style || typeof style !== 'object' || !Array.isArray(geometry)) return null
+        if (sr.kind === 'scatter' && 'markeredgewidth' in style && style.markeredgewidth === 0) {
+          series[i] = { ...sr, marker_geometry: geometry, style: { ...sr.style, markeredgewidth: 0 } }
+        } else if (err.status === 409 && !('markeredgewidth' in style) && sr.style?.marker &&
+          'marker' in style && style.marker === sr.style.marker &&
+          geometry.some(m => m?.shape === sr.style?.marker && m?.stroke_width)) {
+          // Only adopt measured strokes. Keep both the series ink and any independent fill.
+          series[i] = { ...sr, marker_geometry: geometry }
+        } else return null
+      } else if ('style_sources' in fields && 'row_groups' in fields && sr.row_groups?.symbols) {
+        const group = fields.row_groups
+        if (!group || typeof group !== 'object' || !('symbols' in group) || ('zorder' in group && typeof group.zorder !== 'number')) return null
+        series[i] = { ...sr, style_sources: fields.style_sources as typeof sr.style_sources, row_groups: { ...sr.row_groups, ...('zorder' in group ? { zorder: group.zorder as number } : {}), symbols: group.symbols as typeof sr.row_groups.symbols } }
+      } else return null
+    }
+  }
+  if (scales !== undefined) {
+    if (titleOnly || !scales || typeof scales !== 'object' || Array.isArray(scales) || !Object.keys(scales).length) return null
+    for (const [id, fields] of Object.entries(scales)) {
+      const index = series.findIndex(s => s.id === id)
+      if (index < 0 || !fields || typeof fields !== 'object' ||
+        !('colorbar_rect' in fields) || !('colorbar_style' in fields)) return null
+      // A fixed decimal count stands alone. Only a trimming formatter also
+      // supplies the flag. validateChartModel checks the reconstructed scale.
+      const trim = 'colorbar_trim_zeros' in fields && fields.colorbar_trim_zeros === true
+      const precision = 'colorbar_decimal_places' in fields && typeof fields.colorbar_decimal_places === 'number'
+        ? { colorbar_decimal_places: fields.colorbar_decimal_places, ...(trim && { colorbar_trim_zeros: true }) } : null
+      const cap = 'colorbar_extend' in fields ? fields.colorbar_extend : undefined
+      if (cap !== undefined && cap !== 'min' && cap !== 'max' && cap !== 'both') return null
+      if (Object.keys(fields).length !== 2 + (precision ? Object.keys(precision).length : 0) + (cap ? 1 : 0)) return null
+      const sr = series[index]
+      const key = sr.image_spec ? 'image_spec' : sr.contour_scale ? 'contour_scale' : 'stroke_scale'
+      const spec = sr[key]
+      if (!spec?.colorbar_rect || (precision && spec.colorbar_decimal_places !== undefined)) return null
+      if (cap && spec.colorbar_extend !== 'neither') return null
+      const upgraded = fields.colorbar_style as typeof spec.colorbar_style
+      let style = upgraded
+      if (spec.colorbar_style) {
+        const rect = fields.colorbar_rect
+        if (!upgraded || !Array.isArray(rect)) return null
+        const moved = spec.colorbar_rect.some((v, i) => v !== rect[i])
+        const title = !spec.colorbar_style.title && upgraded.title
+        // The cached rectangle can be identical to the layer-relative one
+        // until the plot moves. Restore the relationship independently.
+        const anchor = !spec.colorbar_style.layer_anchor && upgraded.layer_anchor
+        const previousCell = spec.colorbar_style.label_cell
+        const edges = !spec.colorbar_style.edges && upgraded.edges
+        const inset = previousCell?.left_tick_scale === undefined ? upgraded.label_cell?.left_tick_scale : undefined
+        const restoredMetrics = edges && previousCell?.include_leading === undefined &&
+          upgraded.label_cell?.include_leading === false
+        const cell = !previousCell ? upgraded.label_cell :
+          inset !== undefined || restoredMetrics
+            ? {
+              ...previousCell,
+              ...(inset !== undefined && { left_tick_scale: inset }),
+              ...(restoredMetrics && { include_leading: false }),
+            } : undefined
+        const minus = spec.colorbar_style.minus_sign === undefined && upgraded.minus_sign === '−' &&
+          (spec.colorbar_decimal_places !== undefined || precision)
+        if (!title && !cell && !moved && !cap && !edges && !anchor && !precision && !minus) return null
+        style = {
+          ...spec.colorbar_style, ...(title && { title }), ...(cell && { label_cell: cell }), ...(edges && { edges }),
+          ...(anchor && { layer_anchor: anchor }),
+          ...(minus && { minus_sign: upgraded.minus_sign }),
+          ...(restoredMetrics && upgraded.label_pad !== undefined && { label_pad: upgraded.label_pad }),
+        }
+      }
+      const updates = {
+        colorbar_rect: fields.colorbar_rect as typeof spec.colorbar_rect, colorbar_style: style, ...precision,
+        ...(cap && { colorbar_extend: cap as 'min' | 'max' | 'both' }),
+      }
+      series[index] = { ...sr, [key]: { ...spec, ...updates } }
+    }
+  }
+  const axes = [...chart.model.axes]
+  for (const [id, value] of Object.entries(values)) {
+    const index = axes.findIndex(ax => ax.id === id)
+    const fields = titleOnly ? { xlabel_tick_clearance: value } : value
+    if (index < 0 || !fields || typeof fields !== 'object' || Array.isArray(fields)) return null
+    const keys = Object.keys(fields)
+    const previous = axes[index]
+    if (!keys.length || !keys.every(k => {
+      if (k === 'log_ticks' && previous.log_ticks) {
+        const updated = (fields as Partial<ChartAxes>).log_ticks
+        const old = previous.log_ticks
+        return !!updated && typeof updated === 'object' && (['x', 'y'] as const).every(dim => {
+          const a = old[dim], b = updated[dim]
+          if (!a || !b) return a === b
+          return a.increment === b.increment && a.max_ticks === b.max_ticks && a.linear_decades === b.linear_decades &&
+            a.minor_count === b.minor_count && a.label_from === b.label_from &&
+            JSON.stringify(a.decade_subs) === JSON.stringify(b.decade_subs) &&
+            (!a.label_subs || JSON.stringify(a.label_subs) === JSON.stringify(b.label_subs))
+        }) && (['x', 'y'] as const).some(dim => !old[dim]?.label_subs && updated[dim]?.label_subs)
+      }
+      if (k === 'tick_marks' || k === 'tick_label_spines' || k === 'minor_tick_length_ratio') {
+        if (!series.some(s => s.axes === id && s.bridge?.panel_header)) return false
+        const prior = previous[k] ?? {}
+        const complete = (fields as Record<string, unknown>)[k]
+        if (!complete || typeof complete !== 'object' || Array.isArray(complete)) return false
+        const updated = complete as Record<string, unknown>
+        const added = Object.keys(updated).filter(p => !Object.hasOwn(prior, p))
+        return added.length > 0 && added.every(p => k === 'tick_marks' ? p === 'x_major' || p === 'x_minor' : p === 'x')
+          && Object.entries(prior).every(([p, value]) => updated[p] !== undefined && identityBytes(updated[p]) === identityBytes(value))
+      }
+      if (k === 'tick_label_pad' && previous.tick_label_pad) {
+        const updated = (fields as Partial<ChartAxes>).tick_label_pad
+        const old = previous.tick_label_pad
+        return !!updated && typeof updated === 'object' && Object.keys(updated).length > Object.keys(old).length &&
+          (['x', 'y'] as const).every(dim => {
+            const a = old[dim], b = updated[dim]
+            return a === undefined || a === b || (typeof a === 'object' && typeof b === 'object' && b !== null &&
+              a.inward === b.inward && a.outward === b.outward &&
+              ('anchor' in a ? a.anchor : undefined) === ('anchor' in b ? b.anchor : undefined))
+          })
+      }
+      if (k === 'tick_divisors') return !titleOnly && !markers && err.status === 409 && !Object.hasOwn(previous, k)
+      if (!titleOnly && !markers && err.status === 409 &&
+        (k === 'xlabel_tick_clearance' || k === 'left_ylabel_layout' || k === 'right_ylabel_layout')) {
+        const prior = previous[k]
+        const next = (fields as Partial<ChartAxes>)[k]
+        if (prior?.offset_pt && Array.isArray(next?.offset_pt) &&
+          identityBytes(prior.offset_pt) !== identityBytes(next.offset_pt) &&
+          identityBytes({ ...next, offset_pt: prior.offset_pt }) === identityBytes(prior)) return true
+      }
+      if (k === 'xlabel_tick_clearance' && previous.xlabel_tick_clearance) {
+        const gap = (fields as Partial<ChartAxes>).xlabel_tick_clearance
+        return !!gap?.alignment && !previous.xlabel_tick_clearance.alignment &&
+          gap.outward === previous.xlabel_tick_clearance.outward && gap.inward === previous.xlabel_tick_clearance.inward
+      }
+      if (k === 'xlabel' || k === 'ylabel') {
+        const label = (fields as Partial<ChartAxes>)[k]
+        return typeof previous[k] === 'string' && typeof label === 'string' && label !== previous[k]
+      }
+      return ['xlabel_tick_clearance', 'top_xlabel_layout', 'left_ylabel_layout', 'secondary_minor_tick_length_ratio', 'mean_lines', 'identity_line', 'power_guides', 'bound_guides', 'mean_markers', 'bar_frame', 'line_frame', 'tick_label_pad', 'date_tick_unit_pt', 'named_ticks'].includes(k) && !Object.hasOwn(previous, k)
+    })) return null
+    axes[index] = { ...axes[index], ...fields }
+  }
+  if (!validateChartModel({ ...chart.model, axes, series }).ok) return null
+  return { ...chart, model: { ...chart.model, axes, series } } as PanelChartState
+}
+
+type OriginPreviewStatus = 'updated' | 'updated_with_secondary' | 'retained' | 'absent' | 'unchanged'
+
+type OriginCopyReceipt = {
+  file: string
+  export_dir: string
+  preview?: OriginPreviewStatus
+  sibling_previews?: Record<string, OriginPreviewStatus>
+  widened_columns?: string[]
+  pages?: string[]
+}
+
+function originPageEdits(panel: PanelObject, revision: string) {
+  return {
+    id: panel.fileId, origin_source: panel.originProject, chart: panel.chart,
+    patches: panel.overrides, chart_revision: revision, chart_source: panel.chartSource,
+    render_profile: panel.chartFrame?.renderProfile,
+  }
+}
+
+export function saveOriginCopy(panel: PanelObject, revision: string, pj: string | null, siblings?: { panel: PanelObject; revision: string }[]) {
+  const selected = originPageEdits(panel, revision)
+  const body = siblings ? { pages: [selected, ...siblings.map(s => originPageEdits(s.panel, s.revision))] } : selected
+  return jsonFetch<OriginCopyReceipt>('/api/assets/origin-copy', {
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
+  }, pj)
+}
+
+export function importAsset(file: Blob | { originSha256: string }, name: string, pj?: string | null, page?: string, layer?: number): Promise<ImportedAsset> {
+  const params = new URLSearchParams({ name })
+  if (page) params.set('page', page)
+  if (layer) params.set('layer', String(layer))
+  const archived = 'originSha256' in file
+  if (archived) params.set('origin_sha256', file.originSha256)
   return jsonFetch<ImportedAsset>(
-    `/api/assets/import?name=${encodeURIComponent(name)}`,
-    { method: 'POST', headers: { 'Content-Type': 'application/octet-stream' }, body: file },
+    `/api/assets/import?${params}`,
+    { method: 'POST', headers: { 'Content-Type': 'application/octet-stream' }, body: archived ? undefined : file },
     pj,
   )
 }
@@ -3323,6 +4142,8 @@ export interface EditableField {
     | 'number_list'
     | 'gradient'
   value: unknown
+  /** Current layout units per stored data unit, e.g. columns sharing a category. */
+  display_scale?: number
   min?: number
   max?: number
   step?: number
@@ -3554,6 +4375,10 @@ export interface LegendCoverFact {
   handles?: [number, number, number, number][]
 }
 
+export type TextCoordinateScale = 'linear' | 'log' | 'logit'
+  | { linthresh: number; logstep: number; positive_only?: true }
+  | { low: number; high: number; gap: number }
+
 export interface ManifestElement {
   gid: string
   role: string
@@ -3663,6 +4488,8 @@ export interface ManifestElement {
    * 消费者只有 `lib/interference.ts` 的 `legendCoverRects`。
    */
   legend_cover?: LegendCoverFact
+  /** 源系列被隐藏时，未收起图例行的宽、高，按画布分数计。 */
+  legend_full_size?: [number, number]
   /** 该 axes 其实是色条轴；属性页应改用它的色条元素 */
   is_colorbar?: boolean
   colorbar_gid?: string
@@ -3762,6 +4589,13 @@ export interface ManifestElement {
    */
   anchor?: [number, number]
   drag_prop?: string
+  /** Data limits followed by their displayed text-anchor fractions, in the measured output frame. */
+  data_coordinates?: {
+    x: [number, number, number, number]
+    y: [number, number, number, number]
+    xscale: TextCoordinateScale
+    yscale: TextCoordinateScale
+  }
   /**
    * 图内箭头的两个端点 [尾, 头]（figure 分数、y 向下）：脚本 add_patch 的独立
    * FancyArrowPatch，以及纯箭头注释 `annotate("", xy=…, xytext=…)`（引擎改的是注释的
@@ -3937,6 +4771,10 @@ export interface FigureRelations {
 }
 
 export interface Manifest {
+  /** 已应用且仍有目标的修改，没有独立元素行的 gid（例如隐藏了文字的刻度组）。 */
+  unlisted_override_gids?: string[]
+  /** Immutable source order, by axis, with inseparable group members sharing a position. */
+  series_orders?: string[][][]
   stem: string
   size_mm: [number, number]
   elements: ManifestElement[]
@@ -4228,6 +5066,7 @@ export async function engineRender(
   opts: EngineRenderOptions = {},
 ): Promise<EngineRenderResponse> {
   const origin = checkedFigureOrigin(id, opts.figure_origin, opts)
+  const claim = projectClaim(undefined, opts.signal)
   const res = await fetch(apiUrl('/api/engine/render'), withProject({
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
@@ -4251,7 +5090,7 @@ export async function engineRender(
   }))
   const body = await res.json().catch(() => ({}) as Record<string, unknown>)
   if (!res.ok) {
-    noteProjectGone(res.status, body)
+    noteProjectGone(res.status, body, claim)
     throw new EngineError(
       (body.error as string) || t('render.failed', { ns: 'errors', status: res.status }),
       (body.traceback as string) || '',
@@ -4396,6 +5235,7 @@ export async function engineSpecfix(
   pj: string | null = currentProjectId(),
 ): Promise<SpecFixResponse> {
   const origin = checkedFigureOrigin(id, source.figure_origin, source)
+  const claim = projectClaim(pj)
   const res = await fetch(apiUrlFor('/api/engine/specfix', pj), withProjectFor({
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
@@ -4403,7 +5243,7 @@ export async function engineSpecfix(
   }, pj))
   const body = await res.json().catch(() => ({}) as Record<string, unknown>)
   if (!res.ok) {
-    noteProjectGone(res.status, body, pj)
+    noteProjectGone(res.status, body, claim)
     throw new EngineError(
       (body.error as string) || t('render.failed', { ns: 'errors', status: res.status }),
       (body.traceback as string) || '',
@@ -4642,6 +5482,7 @@ function isQuickLayoutResponse(body: Record<string, unknown>): boolean {
  * 失败体（`ok: false`）是正常返回；传输 / 形状不对才抛（调用方当「不知道」处理并重放）。
  */
 export async function quickLayoutPlan(body: QuickLayoutRequest): Promise<QuickLayoutResponse> {
+  const claim = projectClaim()
   const res = await fetch(apiUrl('/api/pro/quick-layout/plan'), withProject({
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
@@ -4649,7 +5490,7 @@ export async function quickLayoutPlan(body: QuickLayoutRequest): Promise<QuickLa
   }))
   const out = await res.json().catch(() => ({}) as Record<string, unknown>)
   if (!res.ok) {
-    noteProjectGone(res.status, out)
+    noteProjectGone(res.status, out, claim)
     throw new EngineError(
       (out.error as string) || t('render.failed', { ns: 'errors', status: res.status }),
       (out.traceback as string) || '',
@@ -4805,6 +5646,7 @@ function isSubmissionCheckResponse(body: Record<string, unknown>): boolean {
  * 由前端逐块画布 commit。失败体（`ok: false`）是正常返回；传输 / 形状不对才抛（调用方当「不知道」处理并重放）。
  */
 export async function submissionCheckPlan(body: SubmissionCheckRequest): Promise<SubmissionCheckResponse> {
+  const claim = projectClaim()
   const res = await fetch(apiUrl('/api/pro/submission-check/plan'), withProject({
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
@@ -4812,7 +5654,7 @@ export async function submissionCheckPlan(body: SubmissionCheckRequest): Promise
   }))
   const out = await res.json().catch(() => ({}) as Record<string, unknown>)
   if (!res.ok) {
-    noteProjectGone(res.status, out)
+    noteProjectGone(res.status, out, claim)
     throw new EngineError(
       (out.error as string) || t('render.failed', { ns: 'errors', status: res.status }),
       (out.traceback as string) || '',
@@ -5233,10 +6075,11 @@ export interface ChangePlanStandard {
 }
 
 async function changePlanFetch(path: string, init?: RequestInit): Promise<Record<string, unknown>> {
+  const claim = projectClaim(undefined, init?.signal)
   const res = await fetch(apiUrl(path), withProject(init ?? {}))
   const out = await res.json().catch(() => ({}) as Record<string, unknown>)
   if (!res.ok) {
-    noteProjectGone(res.status, out)
+    noteProjectGone(res.status, out, claim)
     throw new EngineError(
       (out.error as string) || t('render.failed', { ns: 'errors', status: res.status }),
       (out.traceback as string) || '',
@@ -5313,6 +6156,7 @@ export async function fetchLayoutPreviewPng(
   options?: { background: 'transparent'; pj: string | null },
 ): Promise<Blob> {
   const pj = options ? options.pj : currentProjectId()
+  const claim = projectClaim(pj, signal)
   const res = await fetch(
     apiUrlFor('/api/change-plans/layout-preview', pj),
     withProjectFor({
@@ -5322,7 +6166,7 @@ export async function fetchLayoutPreviewPng(
   )
   if (!res.ok) {
     const out = (await res.json().catch(() => ({}))) as Record<string, unknown>
-    noteProjectGone(res.status, out, pj)
+    noteProjectGone(res.status, out, claim)
     throw new EngineError((out.error as string) || t('render.failed', { ns: 'errors', status: res.status }), '', (out.code as string) || '', '')
   }
   return res.blob()
@@ -5332,7 +6176,7 @@ export async function fetchLayoutPreviewPng(
 export interface VectorEditUnhandled {
   reason: string
   code?: string
-  /** `too_many_steps`：没收下的步数与上限 */
+  /** `too_many_steps`：没收下的步数与上限；`selection_too_large`：选中但没处理的对象数 */
   count?: number
   max?: number
   /** `add` 的错误：需要确认 / 不收的那个条目名（卡上「按我说的加」点名它）与被丢掉的整条补丁（点了之后补进补丁再算） */
@@ -5579,7 +6423,7 @@ export async function getChangePlan(planId: string): Promise<ChangePlanView> {
 }
 
 /** 出方案的宿主（后端闭集；其它 / 缺省都当 `other`） */
-export type AgentHost = 'codex' | 'claude_code' | 'other'
+export type AgentHost = 'codex' | 'claude_code' | 'other' | 'builtin'
 
 /** 桌面发现的 Agent 建议（`GET /api/change-plans?agent=1` 的一行，最小字段） */
 export interface AgentPlanRef {
@@ -5689,6 +6533,7 @@ export async function discardChangePlan(planId: string): Promise<{ discarded: bo
  * 或没有会话可杀）——调用方的「已停止」仍成立：本地在途请求已经丢弃。
  */
 export async function engineStop(id: string): Promise<{ stopped: boolean; reason?: string }> {
+  const claim = projectClaim()
   const res = await fetch(apiUrl('/api/engine/stop'), withProject({
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
@@ -5696,7 +6541,7 @@ export async function engineStop(id: string): Promise<{ stopped: boolean; reason
   }))
   const body = await res.json().catch(() => ({}) as Record<string, unknown>)
   if (!res.ok) {
-    noteProjectGone(res.status, body)
+    noteProjectGone(res.status, body, claim)
     throw new Error(
       (body.error as string) || t('render.failed', { ns: 'errors', status: res.status }),
     )
@@ -5713,6 +6558,7 @@ export async function engineStop(id: string): Promise<{ stopped: boolean; reason
 export async function engineInvalidate(
   id: string,
 ): Promise<{ invalidated: boolean; reason?: string }> {
+  const claim = projectClaim()
   const res = await fetch(apiUrl('/api/engine/invalidate'), withProject({
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
@@ -5720,7 +6566,7 @@ export async function engineInvalidate(
   }))
   const body = await res.json().catch(() => ({}) as Record<string, unknown>)
   if (!res.ok) {
-    noteProjectGone(res.status, body)
+    noteProjectGone(res.status, body, claim)
     throw new Error(
       (body.error as string) || t('render.failed', { ns: 'errors', status: res.status }),
     )
@@ -5750,8 +6596,18 @@ export async function enginePreviewPng(
     const png = snapshot.url.slice(snapshot.url.indexOf(',') + 1)
     return new Blob([Uint8Array.from(atob(png), c => c.charCodeAt(0))], { type: 'image/png' })
   }
+  if (archived) {
+    // 既有快照由服务端直接读取。正在执行用户脚本的预览仍只请求一次。
+    const input = structuredClone({ patches, source })
+    return readPreview(async (requestSignal, send) => {
+      const res = await previewPngResponse(id, input.patches, bucket, requestSignal, false, input.source, pj, send)
+      const blob = await res.blob()
+      if (!blob.size) throw invalidFigureSnapshotPreview()
+      return blob
+    }, signal)
+  }
   const blob = await (await previewPngResponse(id, patches, bucket, signal, false, source, pj)).blob()
-  if ((archived || source.figure_origin !== undefined) && !blob.size) throw invalidFigureSnapshotPreview()
+  if (source.figure_origin !== undefined && !blob.size) throw invalidFigureSnapshotPreview()
   return blob
 }
 
@@ -5780,24 +6636,31 @@ export async function fetchFigureSnapshotPreview(
 ): Promise<FigureSnapshotPreview> {
   if (!validFigureSnapshot(reference, id) || figureSnapshotPreviewIdentity(reference) === null) throw invalidFigureSnapshotPreview()
   const frozen = structuredClone(reference)
-  const res = await fetch(apiUrlFor('/api/figure-preview', pj), withProjectFor({
-    method: 'POST', headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ id, patches, figure_snapshot: frozen }), signal,
-  }, pj))
-  if (!res.ok) {
-    const body = await errorBody(res)
-    noteProjectGone(res.status, body, pj)
-    throw new EngineError((body.error as string) || t('render.previewPngFailed', { ns: 'errors', status: res.status }),
-      (body.traceback as string) || '', (body.code as string) || '', (body.module as string) || '',
-      body.project_env as ProjectEnvFailure | undefined, body.dependency_repair as DependencyRepairOffer | undefined,
-      { params: body.params as Record<string, unknown> | undefined })
-  }
-  const value = await res.json().catch(() => null) as FigureSnapshotPreview | null
-  if (!value || value.preview_source !== 'figure_snapshot' || typeof value.svg !== 'string' || !value.svg.trim()
-    || !Array.isArray(value.size_mm) || value.size_mm.length !== 2
-    || !value.size_mm.every(size => typeof size === 'number' && Number.isFinite(size) && size > 0)
-    || !sameFigureSnapshotReference(frozen, value.figure_snapshot)) throw invalidFigureSnapshotPreview()
-  return value
+  const payload = JSON.stringify({ id, patches, figure_snapshot: frozen })
+  return readPreview(async (requestSignal, send) => {
+    const claim = projectClaim(pj, requestSignal)
+    const res = await send(apiUrlFor('/api/figure-preview', pj), withProjectFor({
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: payload, signal: requestSignal,
+    }, pj))
+    if (!res.ok) {
+      const body = await errorBody(res)
+      noteProjectGone(res.status, body, claim)
+      throw new EngineError((body.error as string) || t('render.previewPngFailed', { ns: 'errors', status: res.status }),
+        (body.traceback as string) || '', (body.code as string) || '', (body.module as string) || '',
+        body.project_env as ProjectEnvFailure | undefined, body.dependency_repair as DependencyRepairOffer | undefined,
+        { params: body.params as Record<string, unknown> | undefined })
+    }
+    const value = await res.json().catch((err: unknown) => {
+      if (isConnectFailure(err)) throw err
+      return null
+    }) as FigureSnapshotPreview | null
+    if (!value || value.preview_source !== 'figure_snapshot' || typeof value.svg !== 'string' || !value.svg.trim()
+      || !Array.isArray(value.size_mm) || value.size_mm.length !== 2
+      || !value.size_mm.every(size => typeof size === 'number' && Number.isFinite(size) && size > 0)
+      || !sameFigureSnapshotReference(frozen, value.figure_snapshot)) throw invalidFigureSnapshotPreview()
+    return value
+  }, signal)
 }
 
 export async function enginePreviewPngSnapshot(
@@ -5825,14 +6688,15 @@ export async function enginePreviewPngSnapshot(
 
 async function previewPngResponse(
   id: string, patches: unknown[], bucket: number, signal?: AbortSignal, withManifest = false, source: EnginePngOptions = {},
-  pj: string | null = currentProjectId(),
+  pj: string | null = currentProjectId(), send: typeof fetch = fetch,
 ): Promise<Response> {
   const origin = checkedFigureOrigin(id, source.figure_origin, source)
   const archived = source.figure_snapshot !== undefined
   const reference = archived ? structuredClone(source.figure_snapshot) : undefined
   if (archived && (withManifest || source.chart !== undefined || source.chart_source !== undefined
     || !validFigureSnapshot(reference, id) || figureSnapshotPreviewIdentity(reference) === null)) throw invalidFigureSnapshotPreview()
-  const res = await fetch(apiUrlFor('/api/engine/preview_png', pj), withProjectFor({
+  const claim = projectClaim(pj, signal)
+  const res = await send(apiUrlFor('/api/engine/preview_png', pj), withProjectFor({
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ id, patches, w: bucket, ...source, ...(origin === undefined ? {} : { figure_origin: origin }), ...(withManifest ? { with_manifest: true } : {}) }),
@@ -5840,7 +6704,7 @@ async function previewPngResponse(
   }, pj))
   if (!res.ok) {
     const body = await errorBody(res)
-    noteProjectGone(res.status, body, pj)
+    noteProjectGone(res.status, body, claim)
     throw new EngineError(
       (body.error as string) || t('render.previewPngFailed', { ns: 'errors', status: res.status }),
       (body.traceback as string) || '',
@@ -6718,8 +7582,25 @@ export const deleteFixMemory = (id?: string) =>
     method: 'DELETE',
   })
 
-export const fetchAiCapabilities = (refresh = false) =>
-  jsonFetch<AiCapabilities>(`/api/ai/capabilities${refresh ? '?refresh=1' : ''}`)
+// 画布和数据出图开关在同一次挂载里都会读能力。WebKit 会把两次 GET 一起送到
+// 后端，冷启动时两边都起一轮 CLI。只合并这段同步代码里的普通读取，第一次
+// 让出执行权就忘掉请求。设置变更后的读取和「重新检测」必须亲自问后端。
+let capsRead: { still: () => boolean; request: Promise<AiCapabilities> } | undefined
+
+export function fetchAiCapabilities(refresh = false): Promise<AiCapabilities> {
+  if (refresh) {
+    capsRead = undefined
+    return jsonFetch<AiCapabilities>('/api/ai/capabilities?refresh=1')
+  }
+  if (capsRead?.still()) return capsRead.request
+  const { still } = captureProjectEpoch()
+  const request = jsonFetch<AiCapabilities>('/api/ai/capabilities')
+  capsRead = { still, request }
+  queueMicrotask(() => {
+    if (capsRead?.request === request) capsRead = undefined
+  })
+  return request
+}
 
 /**
  * 通用 Agent 设置。两个字段都可选：
@@ -6788,6 +7669,12 @@ export interface AiHistoryEntry {
   prompt: string
   diff: string
   changed: boolean
+  /** 这一轮写过排版文件（脚本可以没动）；老后端没有 */
+  layout_written?: boolean
+  /** 脚本没动，但这一轮改了它的运行参数且没撤掉 */
+  run_settings_written?: boolean
+  /** 这一轮导出过的文件；老后端没有 */
+  exports?: AiExport[]
   status: string
   error: string | null
   started_ms: number
@@ -6862,6 +7749,8 @@ export interface AiRunRequest {
   gid?: string | null
   label?: string | null
   overrides?: unknown[]
+  /** 发起时那张图的对象 id；内置助手的建议卡出给它 */
+  panel?: string
   model?: string | null
   effort?: string | null
   scope?: string
@@ -7007,6 +7896,18 @@ export const acceptAiPending = (rid: string, file: string, pj: string | null) =>
  * 是「脚本确实改了，但核对没通过」。前端只翻译这里的值，不判断检查本身。
  * 老后端 / `ai.taf.enabled` 关着时整个字段都没有（`undefined`），界面照旧逻辑。
  */
+/** 改图助手一次整页导出的事实（后端给，不靠模型的回话） */
+export interface AiExport {
+  dir: string
+  files: string[]
+  /** 要了但没成功的格式 */
+  failed: string[]
+  /** 导出前检查的问题类数 */
+  errors: number
+  warnings: number
+  not_verifiable: number
+}
+
 export interface AiTaskSummary {
   task_type: string
   outcome: 'completed' | 'partial' | 'needs_input' | 'failed' | 'cancelled' | 'interrupted' | null
@@ -7022,6 +7923,12 @@ export interface AiTaskSummary {
    * 还没有 = read；`round` = 1 + 已自动修正的次数。只有进行中的转换会话有；老后端没有
    */
   stage?: { step: 'read' | 'write' | 'verify'; round: number } | null
+  /** 这一轮助手写过项目里的排版文件（脚本可以一行没动）；没有写过时没有这个键 */
+  layout_written?: boolean
+  /** 脚本没动，但这一轮改了它的运行参数且没撤掉 */
+  run_settings_written?: boolean
+  /** 这一轮导出过的文件；老后端没有 */
+  exports?: AiExport[]
   /** 收尾时：自动修正了几轮（0 = 一次就过了检查）；老后端没有 */
   corrections?: number
   /** 收尾时的跟进建议（后端闭集；老后端 / 没有可建议的时候没有这个字段）。只在改图任务成功时才可能有 */
@@ -8509,14 +9416,14 @@ export interface WorkdirGrant {
   /** 这个项目决定过没有（选沙盒也算决定过，只是没有授权） */
   decided: boolean
   /** 没决定过而默认不是沙盒时的理由：用户自己的 Python（ADR 0107 §二）或运行时证据说数据在脚本目录里（ADR 0047 修订）→ 默认脚本目录 */
-  implied_by?: 'user_interpreter' | 'runtime_evidence' | null
+  implied_by?: 'user_interpreter' | 'runtime_evidence' | 'probe_tiebreak' | null
 }
 export interface WorkdirState {
   mode: WorkdirMode
   modes: string[]
   decided?: boolean
   /** 同 `WorkdirGrant.implied_by`：界面据此说「跟随你自己的 Python」 */
-  implied_by?: 'user_interpreter' | 'runtime_evidence' | null
+  implied_by?: 'user_interpreter' | 'runtime_evidence' | 'probe_tiebreak' | null
   grant?: WorkdirGrant
 }
 
@@ -10547,32 +11454,35 @@ export const ENGINE_FEATURE_SCRIPT_ARGV = 'script-argv'
 /** 引擎没宣告所需能力时的稳定码（与后端 / MCP 桥同一个） */
 export const ENGINE_CAPABILITY_MISSING = 'engine_capability_missing'
 
-let engineFeaturesPromise: Promise<ReadonlySet<string>> | null = null
+let engineFeatures: { controller: AbortController; promise: Promise<ReadonlySet<string>> } | null = null
 
 /**
  * 引擎宣告的能力（`/api/version` 的 `features`；公开端点、不带项目）。一个标签页问一次：引擎升级后旧标签页
  * 由同一端点的 `build` 发现过期并刷新。网络失败与非 2xx 都不缓存（下次再问）；端点在、却没有 `features` = 旧引擎，一个都没有。
  */
 export function fetchEngineFeatures(): Promise<ReadonlySet<string>> {
-  engineFeaturesPromise ??= fetch(apiUrl('/api/version'), { cache: 'no-store' })
-    .then(async (res) => {
-      // 404 = 更早的引擎根本没有这个端点（旧引擎，一个特性都没有）；其余非 2xx（启动期代理 502/503 等）是
-      // 暂时失败、不是「没有特性」：reject 走下面的 catch 清掉缓存，允许重试
-      if (!res.ok && res.status !== 404) throw new Error(`/api/version ${res.status}`)
-      const body = res.ok ? ((await res.json()) as { features?: unknown }) : {}
-      const list = Array.isArray(body?.features) ? body.features : []
-      return new Set(list.filter((f): f is string => typeof f === 'string'))
-    })
-    .catch((err: unknown) => {
-      engineFeaturesPromise = null
-      throw err
-    })
-  return engineFeaturesPromise
+  if (engineFeatures) return engineFeatures.promise
+  const controller = new AbortController()
+  const promise = projectFileRequest(async signal => {
+    const res = await fetch(apiUrl('/api/version'), { cache: 'no-store', signal })
+    // 404 表示旧引擎不提供能力清单，临时故障则清掉本次缓存，允许重新查询。
+    if (!res.ok && res.status !== 404) throw new Error(`/api/version ${res.status}`)
+    const body = res.ok ? ((await res.json()) as { features?: unknown }) : {}
+    const list = Array.isArray(body?.features) ? body.features : []
+    return new Set(list.filter((f): f is string => typeof f === 'string'))
+  }, { owner: controller.signal, ms: BOOT_REQUEST_TIMEOUT_MS, timeout: STARTUP_PROBE_TIMEOUT }).catch((err: unknown) => {
+    if (engineFeatures?.controller === controller) engineFeatures = null
+    throw err
+  })
+  engineFeatures = { controller, promise }
+  return promise
 }
 
-/** 测试与重连用：忘掉问过的能力。 */
+/** 测试与重连用。断开旧连接下的等待者，旧回包不能再授权执行。 */
 export function resetEngineFeatures(): void {
-  engineFeaturesPromise = null
+  const previous = engineFeatures
+  engineFeatures = null
+  previous?.controller.abort()
 }
 
 /**
@@ -10581,7 +11491,10 @@ export function resetEngineFeatures(): void {
  * 一次请求都不发（绝不先「试一次无参数」）。
  */
 async function requireEngineFeature(feature: string): Promise<void> {
-  if ((await fetchEngineFeatures()).has(feature)) return
+  const request = fetchEngineFeatures()
+  const features = await request
+  if (request !== engineFeatures?.promise) throw new DOMException('Aborted', 'AbortError')
+  if (features.has(feature)) return
   throw new ApiError('本机 Tavotto 引擎不支持这项功能，请升级后再试', 409, {
     code: ENGINE_CAPABILITY_MISSING,
     params: { feature },
@@ -10892,6 +11805,8 @@ export interface PreparationReport {
     run_config?: string
     argv_count?: number
   }
+  /** 计划里界面用到的一小段（后端 `plan.to_payload()` 一直带着它）：授权记录的派生理由 `implied_by`（准备卡「数据按脚本所在目录读取」那一行据此出） */
+  plan?: { grant?: WorkdirGrant }
   /** 语义修订：目标 / 参数 / 环境 / 授权 / 数据变了才 +1；认领动作时原样交回 */
   config_revision: number
   /** 观察序号：进度变化只动它（同一修订内只许前进，倒退的是迟到的旧响应） */
@@ -11328,14 +12243,21 @@ export interface RuntimeStatus {
 export const fetchRuntimeStatus = async (
   id: string,
   source?: { script: string; stem: string; run_config?: string },
+  owner?: AbortSignal,
+  pj: string | null = currentProjectId(),
 ) => {
-  // 带运行配置引用的判定，旧引擎会忽略 run_config 去比无参数那份：先过能力协商（r4221289208）
-  if (source?.run_config) await requireEngineFeature(ENGINE_FEATURE_SCRIPT_ARGV)
-  return jsonFetch<RuntimeStatus>('/api/runtime/status', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ id, source }),
-  })
+  const body = JSON.stringify({ id, source })
+  const needsConfig = !!source?.run_config
+  return readPreview(async (signal, send) => {
+    // 带运行配置引用的判定，旧引擎会忽略 run_config 去比无参数那份：先过能力协商（r4221289208）
+    if (needsConfig) await requireEngineFeature(ENGINE_FEATURE_SCRIPT_ARGV)
+    return jsonFetch<RuntimeStatus>('/api/runtime/status', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body,
+      signal,
+    }, pj, true, send)
+  }, owner)
 }
 
 /**
@@ -11375,8 +12297,17 @@ export const descriptorName = (d: Pick<CapturedFigureDescriptor, 'capture_source
 }
 
 /** runtime 素材清单。**只读**：后端绝不因此执行脚本。 */
-export const fetchRuntimeAssets = () =>
-  jsonFetch<{ assets: RuntimeAssetInfo[] }>('/api/runtime/assets')
+export async function fetchRuntimeAssets(): Promise<{ assets: RuntimeAssetInfo[] }> {
+  try {
+    const data = await projectMetadata<{ assets: RuntimeAssetInfo[] }>('/api/runtime/assets')
+    if (!Array.isArray(data?.assets)) throw new Error('invalid_runtime_assets')
+    return data
+  } catch (e) {
+    // 旧后端没有运行时清单；网络失败或 5xx 不能据此选中同名磁盘旧样本。
+    if (e instanceof ApiError && (e.status === 404 || e.status === 405)) return { assets: [] }
+    throw e
+  }
+}
 
 /**
  * 「从素材中移除」：脚本已不在磁盘上的 runtime 素材，摘掉它的登记与物化 cache（绝不动用户文件）。
@@ -11953,6 +12884,10 @@ export const fetchLicenseAccount = () => jsonFetch<LicenseAccount>('/api/license
  */
 export interface LicenseUsage {
   agent_used: number | null
+  /** 这是哪段时间的额度：`refill` = `at` 起补充（带 `front_days` = 前这么多天的已一次发放，之后按天补），`daily` = 已在每日补充，`until` = 不再补充、可用到 `at`。UTC 秒；老服务端没有 */
+  period?: { kind: 'refill'; at: number; front_days?: number } | { kind: 'until'; at: number } | { kind: 'daily' }
+  /** 今日上限已到时才有：恢复时刻，UTC 秒 */
+  day_reset_at?: number
 }
 export const fetchLicenseUsage = () => jsonFetch<LicenseUsage>('/api/license/usage')
 
@@ -11986,7 +12921,7 @@ export type AiPrepareStepCode = 'reading' | 'writing' | 'running' | 'checking'
 export type AiPrepareTranscriptItem =
   | { kind: 'user'; round: number; text: string; default: boolean }
   | { kind: 'step'; round: number; code: AiPrepareStepCode; ok: boolean; n: number }
-  | { kind: 'ai'; round: number; text: string; role: 'note' | 'question' | 'summary'; /** 选择题：2–4 个短语；没有 = 开放题 */ options?: string[] }
+  | { kind: 'ai'; round: number; text: string; role: 'note' | 'question' | 'summary'; /** 选择题：2–4 个短语；没有 = 开放题 */ options?: string[]; /** 一次问几件事：「先问清」表单（ADR 0245 第三期） */ fields?: ChangePlanAnswerField[] }
   /** `connection`：登录失败（`auth`）且知道是哪一个连接时，它的显示名 */
   | { kind: 'end'; round: number; ok: boolean; reason: string; connection?: string }
 export interface AiPrepareTranscript {
@@ -12023,7 +12958,7 @@ export interface AiDataChatAvailability {
 
 export type AiDataChatItem =
   | { kind: 'user'; text: string }
-  | { kind: 'ai'; text: string; options: string[] }
+  | { kind: 'ai'; text: string; options: string[]; /** 一次问几件事：「先问清」表单（ADR 0245 第三期） */ fields?: ChangePlanAnswerField[] }
   | { kind: 'handoff'; file: { path: string; sheet: string | null }; picks: Record<string, string | string[]> }
 
 export interface AiDataChatHandoff {

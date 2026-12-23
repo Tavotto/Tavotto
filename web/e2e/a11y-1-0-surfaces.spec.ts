@@ -29,7 +29,7 @@ import {
   headingOrderCheckedByOurselves,
 } from './a11yKit'
 import { lowContrastNodes } from './contrast'
-import { addSecondFigure, expect, ONBOARDING_FLOW_VERSION, test, waitForFigureEdit } from './fixtures'
+import { addSecondFigure, expect, ONBOARDING_FLOW_VERSION, test, waitForEdgeResize, waitForFigureEdit } from './fixtures'
 
 const REPO = path.resolve(import.meta.dirname, '..', '..')
 
@@ -67,7 +67,13 @@ async function openDataDrawer(page: Page, baseURL: string) {
   await page.goto(baseURL)
   const rail = page.locator('[data-rail="data"]')
   await expect(rail).toBeVisible({ timeout: 30_000 })
+  // 只有数据、没有图的项目打开时数据抽屉自己就是开的（useDataFirstTab）：先等它开好，再用键盘收起、重新打开——
+  // 直接按一下 Enter 会把它关上（#3177 合并组 windows-exe-smoke (6) 两次都红在这里）
+  await expect(rail).toHaveAttribute('aria-expanded', 'true', { timeout: 30_000 })
   await rail.focus()
+  await page.keyboard.press('Enter')
+  await expect(rail).toHaveAttribute('aria-expanded', 'false')
+  await rail.focus() // 按下轨道按钮后焦点会掉到 body（既有行为），重新聚焦再按
   await page.keyboard.press('Enter') // 键盘打开
   await expect(rail).toHaveAttribute('aria-expanded', 'true')
   // first-ok: 抽屉里任一份数据文件都行（扫的是抽屉整体），这里只要一份可见的来点开
@@ -179,6 +185,7 @@ test('情景提示卡（拖边后出「按住 ⌥ 裁剪」卡）：axe 干净 +
   await page.locator('[data-object-id]').first().click()
   const handle = page.locator('[data-handle="e"]')
   await expect(handle).toHaveCount(1)
+  await waitForEdgeResize(page)
   const b = (await handle.boundingBox())!
   const x = b.x + b.width / 2
   const y = b.y + b.height / 2

@@ -148,7 +148,7 @@ describe('两个选择', () => {
       expect(b.className).toContain('text-base')
       expect(b.className).toContain('rounded-full')
     }
-    expect(decline.className).toContain('bg-surface-hover')
+    expect(decline.className).toContain('bg-key')
     expect(decline.parentElement).toBe(allow.parentElement)
   })
 
@@ -185,19 +185,23 @@ describe('两个选择', () => {
     expect(q()!.textContent).toContain(PRO_NAME)
   })
 
-  it('重新同意的说明按上次同意的版本分支：7 只讲多出的一项，更早的讲四项', () => {
+  it('重新同意的说明按上次同意的版本分支：8 只讲多出的一项，更早的讲四项', () => {
     const q = () => document.querySelector('[data-telemetry-reconsent-delta]')
     useTelemetryStore.setState({ settings: settings({ consent: 'unset' }), askOpen: true })
     openDetails()
     act(() => useTelemetryStore.setState({
+      settings: settings({ consent: 'enabled', saved_consent_version: 8, needs_reconsent: true }),
+    }))
+    expect(q()!.textContent).toBe(dlg('reconsentDeltaOne', { pro: PRO_NAME }))
+    act(() => useTelemetryStore.setState({
       settings: settings({ consent: 'enabled', saved_consent_version: 7, needs_reconsent: true }),
     }))
-    expect(q()!.textContent).toBe(dlg('reconsentDeltaOne'))
+    expect(q()!.textContent).toBe(dlg('reconsentDelta', { pro: PRO_NAME }))
     act(() => useTelemetryStore.setState({
       settings: settings({ consent: 'enabled', saved_consent_version: 4, needs_reconsent: true }),
     }))
     expect(q()!.textContent).toBe(dlg('reconsentDelta', { pro: PRO_NAME }))
-    expect(dlg('reconsentDeltaOne')).not.toBe(dlg('reconsentDelta', { pro: PRO_NAME }))
+    expect(dlg('reconsentDeltaOne', { pro: PRO_NAME })).not.toBe(dlg('reconsentDelta', { pro: PRO_NAME }))
   })
 
   it('详情默认折叠；点开后「会发送 / 绝不发送」与隐私政策链接才出现', () => {

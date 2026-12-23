@@ -48,7 +48,8 @@
     "runtimeCardTitle": "{{stem}}\naus {{script}}",
     "runtimeFromScript": "aus dem Skript {{script}}",
     "runtimeNeedsRun": "Führen Sie das Skript aus, um eine Vorschau zu sehen.",
-    "runtimeNoFile": "Diese Abbildung entsteht beim Ausführen eines Skripts und hat noch keine Originaldatei. Beim Exportieren wird eine neue Datei erstellt.",
+    "runtimeZoomNeedsRun": "Führen Sie das Skript aus, um eine Vorschau zu sehen.",
+    "runtimeNoFile": "Von einem Skript erzeugt; beim Exportieren wird eine neue Datei erstellt.",
     "runtimeRunAria": "{{script}} ausführen und Abbildungen erfassen",
     "runtimeSiblingOf": "Gleiche Quelle wie {{name}}",
     "scriptBadgeTitle": "Bearbeitbar",
@@ -84,6 +85,11 @@
     "staleOtherWindow": "Ein anderes Fenster hat eine neuere Version gespeichert."
   },
   "boot": {
+    "checkingProject": "Aktuelles Projekt wird geladen…",
+    "projectUnavailable": "Das aktuelle Projekt konnte nicht geladen werden. Versuchen Sie es erneut oder wählen Sie ein Projekt aus.",
+    "projectTimeout": "Zeitüberschreitung beim Laden des aktuellen Projekts.",
+    "chooseProject": "Projekt auswählen",
+    "retryProject": "Erneut versuchen",
     "desktopSessionFailed": "Die Tavotto-Desktopsitzung konnte nicht gestartet werden. Schließen Sie dieses Fenster und öffnen Sie die App erneut.",
     "browserLinkSpent": "Dieser Link wurde bereits verwendet und kann nicht erneut geöffnet werden. Führen Sie {{product}} im Terminal erneut aus, um einen neuen Link im Browser zu öffnen.",
     "sessionUnauthenticated": "Diese Seite hat keine Tavotto-Sitzung. Starten Sie Tavotto erneut über das Terminal oder die App und öffnen Sie dann den dabei ausgegebenen Link mit Zugangsdaten.",
@@ -220,8 +226,7 @@
     "frameCornerUniformDetail": "Schriftgröße unverändert · für freies Seitenverhältnis {{alt}} gedrückt halten"
   },
   "unexpectedError": {
-    "text": "Bei Tavotto ist ein unerwartetes Problem aufgetreten",
-    "body": "Mit anonymisierten Diagnosedaten helfen Sie uns, die Ursache zu finden."
+    "text": "Bei Tavotto ist ein unerwartetes Problem aufgetreten"
   },
   "exitNotice": {
     "engine": {
@@ -259,6 +264,8 @@
     "overwriteConfirmTitle": "Kopie auf dem Datenträger mit der Version dieses Fensters überschreiben?",
     "recover": "Wiederherstellen",
     "recoveryBody": "{{name}} · {{canvases}} Zeichenflächen · {{objects}} Objekte · gespeichert {{time}}",
+    "recoveryChanged": "Die lokale Kopie hat sich geändert. Die Zeichenfläche bleibt unverändert. Prüfen Sie die neue Kopie und wählen Sie erneut.",
+    "recoveryUnavailable": "Diese Kopie kann nicht verwendet werden. Speichern Sie das aktuelle Layout unter einem neuen Namen und versuchen Sie es erneut.",
     "recoveryTitle": "Nicht wiederhergestellte Änderungen",
     "reload": "Neu laden",
     "retry": "Speichern erneut versuchen",
@@ -583,7 +590,7 @@
     "allowMcpEditing": "MCP-Bearbeitung erlauben",
     "mcpEditingReady": "MCP kann diese R-Abbildung öffnen – für eine Stunde oder bis Sie zu R zurückkehren.",
     "mcpEditingFailed": "Die MCP-Bearbeitung konnte nicht aktiviert werden. Prüfen Sie, ob die R-Abbildung noch in Tavotto geöffnet ist.",
-    "assetConflict": "Diese Abbildungen gehören zu einer anderen laufenden Sitzung und wurden bei diesem Durchlauf nicht übernommen: {{stems}}",
+    "assetConflict": "{{stems}}: wird von einer anderen Sitzung verwendet und wurde nicht übernommen.",
     "cardAria": "Tavotto-Run-Sitzung: {{target}}",
     "detach": "Lösen",
     "resume": "Skript fortsetzen",
@@ -1051,7 +1058,7 @@
     "journalMismatch": "Anpassungen anhand der Angaben für {{journal}}: {{count}}",
     "journalAdjust": "Anhand der Angaben anpassen",
     "journalAnnotation": "Text auf der Zeichenfläche",
-    "journalAdjusted": "Stil anhand der Angaben für {{journal}} angepasst. Dies lässt sich widerrufen.",
+    "journalAdjusted": "Anhand der Angaben für {{journal}} angepasst. Dies lässt sich widerrufen.",
     "journalRetry": "Erneut versuchen",
     "journalProp": {
       "fontsize": "Schriftgröße",
@@ -1059,7 +1066,7 @@
       "linewidth": "Linienstärke"
     },
     "canvasFollows": "Diese Zeichenfläche folgt",
-    "canvasUnbound": "Diese Zeichenfläche folgt keinem Stil",
+    "canvasUnbound": "Kein Stil übernommen",
     "modeLabel": "Geltungsbereich des Stils",
     "modeCanvas": "Zeichenfläche",
     "modeFigure": "Abbildung",
@@ -1080,6 +1087,7 @@
   "status": {
     "dragSyncCancelled": "Die Abbildung konnte nicht synchronisiert werden, daher wurde das anschließende Ziehen nicht übernommen. Versuchen Sie es erneut.",
     "chartFrameStale": "Das zugehörige Rendering für dieses berechnete Diagramm ist noch nicht bereit, daher wurde die letzte Änderung nicht übernommen. Versuchen Sie es erneut, sobald das Rendern abgeschlossen ist.",
+    "chartPositionInvalid": "Für diese Position gibt es keine passenden Datenkoordinaten. Die Änderung wurde nicht übernommen. Wählen Sie eine andere Position.",
     "alignAllLocked": "Alle ausgewählten Objekte sind gesperrt; entsperren Sie sie, um sie anzuordnen",
     "alignLockedSkipped_one": "{{count}} gesperrtes Objekt übersprungen",
     "alignLockedSkipped_other": "{{count}} gesperrte Objekte übersprungen",
@@ -1299,6 +1307,13 @@
     "packageCanvasDescription": "Wählen Sie die Zeichenflächen aus, die das Paket enthalten soll. Die von ihnen verwendeten Ressourcen werden mit aufgenommen.",
     "exportTip": "PNG / PDF exportieren",
     "fitCanvas": "An Fenster anpassen",
+    "foreignExport": {
+      "body": "Dieses Layout gehört zu einem anderen Projekt. Wechsle zurück und prüfe vor dem Export die Abbildungen und den Exportordner.",
+      "checking": "Das ursprüngliche Projekt und das Layout werden geprüft…",
+      "confirm": "Wechseln und prüfen",
+      "failed": "Das Layout konnte nicht geprüft werden. Öffne es im ursprünglichen Projekt und versuche es erneut.",
+      "title": "Zum Exportieren das Projekt wechseln?"
+    },
     "foreignOpen": {
       "body": "Dieses Layout gehört zum Projekt „{{name}}“. Wird es hier geöffnet, können die darin verwendeten Abbildungen aus Skripten nicht gefunden werden.",
       "bodyUnnamed": "Dieses Layout gehört zu einem anderen Projekt. Wird es hier geöffnet, können die darin verwendeten Abbildungen aus Skripten nicht gefunden werden.",
@@ -1388,10 +1403,10 @@
   "hints": {
     "panel_editable": "Zum Bearbeiten innerhalb der Abbildung doppelklicken.",
     "panel_layout_only": "Diese Abbildung lässt sich platzieren. Verknüpfen Sie ihr Quellskript, um ihre Elemente zu bearbeiten.",
-    "fast_edit_entered": "Ihre Änderungen werden in diesem Layout gespeichert. Die Originaldatei bleibt unverändert.",
+    "fast_edit_entered": "Änderungen werden in diesem Layout gespeichert.",
     "multi_select": "Mit der schwebenden Leiste neben der Auswahl ausrichten und verteilen.",
-    "problem_found": "Wählen Sie links unter „Probleme“ einen Eintrag aus, um zur betreffenden Abbildung und Einstellung zu gelangen.",
-    "layout_page_bounds": "Die weiße Seite entspricht der Größe der exportierten Abbildung. Einspaltige und zweispaltige Breite richten sich nach den aktuellen Vorgaben; Sie können sie rechts im Tab „Zeichenfläche“ anpassen.",
+    "problem_found": "Wählen Sie links unter „Probleme“ einen Eintrag aus, um die Stelle zu finden.",
+    "layout_page_bounds": "Die Seite entspricht der Exportgröße",
     "fit_canvas": "Zum Einpassen auf eine leere Stelle doppelklicken",
     "edge_crop": "Kante ziehen, um die Größe zu ändern; {{alt}} gedrückt halten, um zuzuschneiden",
     "ruler_guides": "Hilfslinie aus dem Lineal ziehen",
@@ -1405,7 +1420,7 @@
     "shift_multi": "Mit ⇧+Klick mehrere auswählen und gemeinsam ändern",
     "shortcut_help": "Mit ? alle Tastenkombinationen anzeigen",
     "shortcutHelpOpen": "Öffnen",
-    "pageBoundsOpen": "Tab „Zeichenfläche“ öffnen",
+    "pageBoundsOpen": "Anpassen",
     "quick_layout": "Abstände zwischen den Abbildungen ziehen, um den Platz neu aufzuteilen"
   },
   "renderFailure": {
@@ -1825,7 +1840,7 @@
       "stoppedLate": "Die Umwandlung war bereits abgeschlossen; das Stoppen kam zu spät. Vergleichen Sie und übernehmen Sie das Ergebnis, wenn es Ihnen zusagt.",
       "adopted": "Übernommen. Neue Version wird geöffnet …",
       "original": "Original",
-      "redrawn": "Neu gezeichnete Version",
+      "redrawn": "Neue Version",
       "noPreview": "Keine Vorschau",
       "aspectDiffers": "Das Seitenverhältnis weicht um ca. {{pct}} % vom Original ab",
       "fail": {
@@ -1867,14 +1882,8 @@
         "r": "Dies ist ein R-Skript. {{product}} kann eine separate, direkt bearbeitbare Matplotlib-Version schreiben; das Original bleibt unverändert.",
         "matlab": "Dies ist ein MATLAB-Skript. {{product}} kann eine separate, direkt bearbeitbare Matplotlib-Version schreiben; das Original bleibt unverändert."
       },
-      "unverified": "{{product}} hat R / MATLAB nicht ausgeführt. Vergleichen Sie beide Versionen nebeneinander, bevor Sie sie verwenden.",
-      "outputEvidence": "Dass eine Abbildung erfasst wurde, belegt nicht, dass die ursprünglichen Tabellen, Protokolle oder anderen Ausgaben erhalten geblieben sind. Prüfen Sie dies vor der Übernahme.",
-      "outputSourceReferences": "Im Original erwähnte Dateinamen (können Eingaben enthalten): {{files}}",
-      "outputWriteAttempts": "Umgeleitete Schreibversuche während des Testlaufs (kein Nachweis eines abgeschlossenen Schreibvorgangs): {{files}}",
-      "outputNoAttempts": "Für diese Ausführung wurden keine umgeleiteten Schreibversuche erfasst.",
-      "outputAttemptsUnavailable": "Für diese Ausführung liegen keine Schreibprotokolle vor.",
-      "outputEvidenceTruncated": "Es gibt zu viele Dateinamen, um alle Einträge anzuzeigen.",
-      "outputEvidenceLimits": "Diese Hinweise sind möglicherweise unvollständig; dynamische Pfade, temporäre Dateien und externe Prozesse werden unter Umständen nicht erfasst.",
+      "unverified": "R / MATLAB wurde nicht ausgeführt. Prüfen Sie Abbildung, Tabellen und Protokolle",
+      "outputEvidence": "Prüfen Sie Tabellen, Protokolle und andere Ausgaben selbst",
       "files": {
         "state": {
           "match": "Gleich",
@@ -1904,8 +1913,6 @@
         "adoptAnyway": "Trotzdem übernehmen",
         "adoptAsIs": "Unverändert übernehmen"
       },
-      "adoptAdds": "Beim Übernehmen wird nur {{files}} hinzugefügt; Ihr Originalskript bleibt unverändert",
-      "installed": "{{names}} für dieses Projekt installiert",
       "btn": {
         "start": "Bearbeitbare Version erstellen",
         "adopt": "Neue Version übernehmen",
@@ -1945,6 +1952,13 @@
         "placeholder": "Ein Pfad relativ zum Projekt pro Zeile",
         "disclosure": "Wenn Sie es erneut versuchen, werden diese Dateien der ausgewählten KI als Referenz bereitgestellt.",
         "retry": "Mit Referenzen erneut versuchen"
+      },
+      "info": {
+        "mentioned": "Im Skript genannte Dateien",
+        "written": "Schreibversuche",
+        "adds": "Wird hinzugefügt",
+        "installed": "Installiert",
+        "partial": "Die Liste ist möglicherweise unvollständig: dynamische Pfade und temporäre Dateien fehlen."
       }
     },
     "envNotUsed": {
@@ -2108,11 +2122,12 @@
         "network": "Der KI-Dienst ist nicht erreichbar. Versuchen Sie es später erneut.",
         "refused": "Der KI-Dienst hat diese Anfrage abgelehnt",
         "other": "Die KI konnte das Problem diesmal nicht beheben"
-      }
+      },
+      "otherPage": "Diese Reparatur wurde in einem anderen Browser gestartet. Bestätigen Sie sie dort, oder brechen Sie sie ab und starten Sie neu."
     },
     "inputs": {
       "title": "Erfasste Eingaben",
-      "hint": "Wählen Sie die Eingaben aus, die bei der nächsten ausdrücklich gestarteten Ausführung erfasst werden sollen. Beim Speichern wird nur erneut geprüft; das Skript wird nicht ausgeführt.",
+      "hint": "Wählen Sie die Eingaben aus, die bei der nächsten Ausführung erfasst werden sollen.",
       "projectFiles": "Projektdateien",
       "chooseFile": "Datei auswählen …",
       "pathPlaceholder": "Projektrelativer Pfad oder Dateipfad",
@@ -2403,8 +2418,7 @@
     "scheme": "Farbschema",
     "search": "Farbschemata durchsuchen",
     "noMatch": "Kein passendes Farbschema",
-    "notChosen": "Noch kein Farbschema",
-    "intro": "Wählen Sie ein Farbschema aus, damit gleichnamige Gruppen in allen Abbildungen dieselbe Farbe erhalten. Bei einem späteren Wechsel des Schemas behält jede Gruppe ihren Platz.",
+    "original": "Originalfarben",
     "groupFits": "Passend für diese Zeichenfläche",
     "groupMore": "Weitere",
     "styleBadge": "Stil",
@@ -2437,7 +2451,7 @@
     "nameSep": "“, „",
     "vision": "Farbsehen",
     "visionPreview": "Vorschau für Farbsehen",
-    "visionHint": "Nur Vorschau: Die Zeichenfläche wird so dargestellt, wie sie bei dieser Form des Farbsehens erscheint. Layout und Exporte bleiben unverändert.",
+    "visionHint": "Nur Vorschau; der Export bleibt unverändert.",
     "groups": "Gruppen",
     "groupCount_one": "{{count}} Gruppe",
     "groupCount_other": "{{count}} Gruppen",

@@ -1,8 +1,12 @@
+import { t } from '@/i18n'
+import { confirmLoss, ProjectSwitchCancelled } from './documentDeparture'
 import { setProjectWriteCapability } from '@/lib/autosaveProject'
 import { create } from 'zustand'
 import { emitActivity } from '@/lib/activity'
+import { LOCKED_WRITE_OWNER_PREFIX, resetLockedWriteNotices } from '@/lib/lockedWriteNotice'
 import { newId } from '@/lib/id'
 import {
+  ApiError,
   armNoProjectRecovery,
   backendErrorMsg,
   fetchOpenProjects,
@@ -27,31 +31,34 @@ import {
 import { isForeignDocument } from '@/lib/docOwnership'
 import { currentProjectId, setCurrentProjectId } from '@/lib/session'
 import {
+  BOOT_REQUEST_TIMEOUT_MS,
   cancelStartupProbe,
-  isConnectFailure,
+  readStartup,
   retryOnConnectFailure,
   STARTUP_PROBE_CANCELLED,
+  STARTUP_PROBE_TIMEOUT,
   startupProbeEpoch,
+  waitForStartupExtras,
 } from '@/lib/startupProbe'
 import { pushPickerEntry } from '@/lib/pickerHistory'
-import { cancelActivePointerGesture, finishActiveGesture } from '@/store/gestureCoordinator'
+import { cancelActivePointerGesture, finishActiveGesture, finishFocusedRichText } from '@/store/gestureCoordinator'
 import { markMoment } from '@/lib/timelineCheckpoint'
 import { useTimelineStore } from '@/store/timelineStore'
 import { openRecentDocument } from '@/store/actions'
 import {
-  captureClues,
+  prepareRestoreClues,
   beginStartupRestore,
   continueNew,
   resolveProjectDocument,
   retryRestore,
   settlePrepared,
-  type RestoreClues,
 } from '@/store/documentRestore'
 import { useAssetBrowseStore } from '@/store/assetBrowseStore'
 import {
   armRestoreToken,
   beginRestore,
   flushAutosave,
+  flushForReplacement,
   isDocumentPlaceholder,
   onDocumentClaimed,
   onDocumentPersisted,
@@ -103,6 +110,9 @@ import { fitStageNow } from '@/store/zoomToSelection'
  */
 export interface ProjectState {
   phase: 'loading' | 'open' | 'none'
+  /** 读取当前项目失败时保留标签页的项目归属。重试只读项目，不重新登录。 */
+  startupIssue: 'timeout' | 'unavailable' | 'session' | null
+  chooseProjectAfterFailure: () => void
   project: ProjectStatus | null
   recent: RecentProject[]
   /** 收藏的项目，按用户排的顺序（左栏「工作区」抽屉）；与最近列表互相独立 */
@@ -213,6 +223,7 @@ export interface ProjectState {
  */
 function settleGesturesBeforeLeaving(): void {
   cancelActivePointerGesture()
+  finishFocusedRichText()
   finishActiveGesture()
 }
 
@@ -230,15 +241,10 @@ function settleAndMarkLeaving(leaving: boolean): void {
  * 换项目时把属于旧项目的前端会话状态全部丢掉，并把**恢复门关上**、换上一份占位空白文档。
  * 返回这一轮恢复的令牌（持它才能在门关着时安装文档）。
  *
- * 顺序是硬的：先收手势、**先冲刷旧文档**（此刻门还开着，旧文档的最后一笔照常落盘，DiskWriter
- * 已排的队也不清），再设门，最后才换占位。线索（currentDoc / 项目缓存 / 内存文档身份）由调用方在
- * 调这里**之前**捕获——占位文档不写 currentDoc，但捕获不依赖这条细节。
+ * 调用方先收手势、捕获线索、确认旧文档可离开，再认领新项目。这里才关门、换占位。
+ * 保留 DiskWriter 已排的队，不能用新项目身份再冲刷旧文档。
  */
 async function resetForNewProject(pj: string | null): Promise<RestoreToken> {
-  // 1. 冲刷当前文档的自动保存（切走的文档可从「最近文档」取回）；手势先收掉，
-  //    否则松手那一笔会落进换上来的空白文档
-  settleGesturesBeforeLeaving()
-  flushAutosave()
   const token = beginRestore(pj)
   // 2. 清选择 / 图内编辑态 / 渲染缓存
   useSelectionStore.getState().set([])
@@ -326,7 +332,9 @@ async function resetForNewProject(pj: string | null): Promise<RestoreToken> {
   useUiStore.getState().setGuideCard('closed')
   // 通知轨上说旧项目的事的 toast 撤掉：错误 toast 不会自己消失，而它们的撤销事件（`render.done` 等）按 pj 过滤、
   // 新项目收不到。事件按项目过滤，此刻挂着的只可能是旧项目的
-  for (const prefix of ['project.error:', 'export.result', 'png.admit:', 'source.review:', 'workdir.hint:']) ui.clearStatusOwnedByPrefix(prefix)
+  for (const prefix of ['project.error:', 'export.result', 'png.admit:', 'source.review:', 'workdir.hint:', LOCKED_WRITE_OWNER_PREFIX]) ui.clearStatusOwnedByPrefix(prefix)
+  // 「本次未写入」是常驻提示：撤掉的同时清账，切回来再被拒时还能说
+  resetLockedWriteNotices()
   // 导出作业的**前端状态**跟着丢：结果里的 `/exports/<name>` 是裸路径，
   // 渲染时由 `apiUrl()` 补上**当前**项目的 pj——不清的话，切完项目再打开
   // 导出面板会看到旧项目的结果，而那些链接指向的是新项目的导出目录（不是
@@ -386,10 +394,30 @@ let pinnedRev = 0
  */
 let listSeq = 0
 
-const fetchProjectOnConnect = (): Promise<ProjectStatus> =>
-  retryOnConnectFailure(fetchProject, (e) => !isConnectFailure(e))
-
 export const useProjectStore = create<ProjectState>((set, get) => {
+  // 最近项目会逐个探测目录是否存在（可能是离线的网络盘）。这两份列表只供导航，
+  // 不能决定已确认的项目能否打开。失败各自保留旧快照，未取得列表不等于列表为空。
+  const refreshLists = async (cancelled?: () => boolean): Promise<void> => {
+    const rev = pinnedRev
+    const seq = ++listSeq
+    const pj = currentProjectId()
+    const current = () => !cancelled?.() && seq === listSeq && pj === currentProjectId()
+    // 两份列表互不依赖。即使只有「最近」一直在等离线目录，也能切到已打开的项目。
+    await Promise.all([
+      readStartup(fetchProjectLists).catch(() => null).then((lists) => {
+        if (!lists || !current()) return
+        set({
+          recent: lists.recent,
+          listsLoaded: true,
+          ...(rev === pinnedRev && { pinned: lists.pinned }),
+        })
+      }),
+      readStartup(fetchOpenProjects).catch(() => null).then((opened) => {
+        if (opened && current()) set({ opened })
+      }),
+    ])
+  }
+
   /** 切项目的前端换代本体；对外的两个入口都经 `switchQueue` 串行地调它 */
   const adoptNow: ProjectState['adoptOpenedProject'] = async (status, opts) => {
     // 排版时间线（ADR 0101）：从一个开着的项目**直接**切到另一个，是在关掉前一个。
@@ -424,9 +452,18 @@ export const useProjectStore = create<ProjectState>((set, get) => {
   ): Promise<ProjectStatus> => {
     // 认领新项目之前把内存里这份排版的归属钉在旧项目上：下面换代时那次冲刷写的是旧项目的排版
     pinDocumentOwner()
-    // 线索在任何 reset / currentDoc 写入**之前**捕获（currentDoc、内存文档身份、一次性的开空白标记）：
-    // 重置会改写它们，恢复协调不能从已经被覆盖的状态里再去读候选
-    const clues: RestoreClues = captureClues(status.id ?? null)
+    const takeClues = prepareRestoreClues(status.id ?? null)
+    // 换项目会用占位文档替换整个工作区。只有本机副本写不进时才等磁盘，
+    // 仍没有落盘证据才问。取消或有了新的编辑，项目身份和文档都留在原处。
+    const { current, diskOnly, verifyBackup } = flushForReplacement()
+    const unsaved = () => new Error(t('confirm.docLossTitle', { ns: 'workspace' }))
+    if (diskOnly && !(await diskOnly())) {
+      // 启动探测页没有确认框。返回选择器后可以重试，不能把切换队列留在无人回答的等待中。
+      if (!current() || get().phase === 'loading') throw unsaved()
+      if (!(await confirmLoss())) throw new ProjectSwitchCancelled()
+    }
+    if (!current() || (verifyBackup && !verifyBackup())) throw unsaved()
+    const clues = takeClues()
     if (status.id) setCurrentProjectId(status.id)
     // 「最近文档」要在条目上标出所属项目（审计 T04）；名字的权威在这里，
     // documentStore 只读那份投影（否则两个 store 互相 import 成环）
@@ -474,7 +511,7 @@ export const useProjectStore = create<ProjectState>((set, get) => {
     // 三个入口（open / adoptOpenedProject / switchTransaction）都经此；init 自己不走 runSwitch
     cancelStartupProbe()
     inFlight += 1
-    set({ switching: true })
+    set({ switching: true, startupIssue: null })
     return switchQueue(fn)
       .catch((e: unknown) => {
         // 开局 init 已被上面作废：切换又失败、phase 仍是 loading 时没有别的路径会落定它，
@@ -515,6 +552,13 @@ export const useProjectStore = create<ProjectState>((set, get) => {
 
   return {
   phase: 'loading',
+  startupIssue: null,
+  chooseProjectAfterFailure: () => {
+    const { startupIssue, phase, switching } = get()
+    if (!startupIssue || startupIssue === 'session' || phase !== 'loading' || switching) return
+    set({ phase: 'none', startupIssue: null })
+    void refreshLists()
+  },
   project: null,
   recent: [],
   pinned: [],
@@ -525,74 +569,56 @@ export const useProjectStore = create<ProjectState>((set, get) => {
 
   init: async () => {
     // 代次贯穿整个 init：任何 await 回来发现已被取消 / 取代，就静默退出，不再写 store 或起副作用
+    cancelStartupProbe()
     const mine = startupProbeEpoch()
     const cancelled = (): boolean => mine !== startupProbeEpoch()
+    const deadline = performance.now() + BOOT_REQUEST_TIMEOUT_MS
+    const requested = currentProjectId()
+    if (get().startupIssue) set({ startupIssue: null })
     try {
-      let project: ProjectStatus
-      try {
-        project = await fetchProjectOnConnect()
-      } catch (e) {
-        // 被取代（组件卸载 / 重新 init）：静默退出，不把 phase 落到 none
-        if (e === STARTUP_PROBE_CANCELLED) return
-        // 连接层重试用尽：后端就是没起来，忘掉项目 id 也救不了，交给外层落到 Picker
-        if (isConnectFailure(e)) throw e
-        // 收到了响应但失败（ApiError / 非 JSON 体等）：
-        // 本标签页记着的项目在后端已不存在（进程重启/项目已关闭）：
-        // 忘掉它退回默认项目，绝不继续拿一个失效 id 去请求
-        if (!currentProjectId()) throw e
-        setCurrentProjectId(null)
-        project = await fetchProjectOnConnect()
+      // 有 pj 的读取必须仍然属于它。临时错误或异常回包都不能证明该项目已关闭，
+      // 更不能清掉 pj 再问默认项目。只有 409 no_project 经过 API 的归属校验后会回选择器。
+      const project = await retryOnConnectFailure(fetchProject, deadline)
+      if (cancelled() || requested !== currentProjectId()) return
+      const matches = project?.open === true
+        ? typeof project.id === 'string' && !!project.id && (!requested || project.id === requested)
+        : project?.open === false && !requested
+      if (!matches) {
+        if (get().phase === 'loading') set({ startupIssue: 'unavailable' })
+        return
       }
-      if (cancelled()) return
       if (project.open && project.id) {
         setCurrentProjectId(project.id)
-        armNoProjectRecovery()
+        armNoProjectRecovery({ startup: true })
         // 先关上恢复门、再发布 phase:'open'：否则 open 与工作台挂载之间到达的交接看到的是初值的 ready，落进马上被恢复换掉的空白
         beginStartupRestore(project.id)
       }
       setCurrentProjectLabel(project.open ? project.name : null)
-      const rev = pinnedRev
-      const seq = ++listSeq
-      const pj = currentProjectId()
-      const [{ recent, pinned }, opened] = await Promise.all([
-        fetchProjectLists(),
-        fetchOpenProjects().catch(() => []),
-      ])
-      if (cancelled()) return
-      // 列表过期（期间又发过一次、或换了项目）时项目与阶段照常认，只是不写旧列表
-      const fresh = seq === listSeq && pj === currentProjectId()
-      set({
-        project,
-        phase: project.open ? 'open' : 'none',
-        ...(fresh ? { recent, opened, listsLoaded: true } : {}),
-        ...(fresh && rev === pinnedRev ? { pinned } : {}),
-      })
-      // 启动恢复：应用重启 / 刷新页面后项目还开着——后端按 pj 复用或重开一轮扫描（与认领同一个入口）
-      if (project.open && project.tutorial !== true) {
+      if (!project.open) {
+        // 新手引导另等 listsLoaded，不能因慢盘阻塞整个首页。
+        await waitForStartupExtras(refreshLists(cancelled), 100)
+        if (!cancelled()) set({ project, phase: 'none' })
+        return
+      }
+      // 项目归属与恢复门已就绪。列表可能很慢或断连，不能挡住工作台、扫描与环境探测。
+      set({ project, phase: 'open' })
+      if (project.tutorial !== true) {
         void useProjectScanStore.getState().start({ reason: 'restore' })
       }
+      void refreshLists(cancelled)
     } catch (e) {
       if (e === STARTUP_PROBE_CANCELLED || cancelled()) return
-      // 后端不可达（连接层重试用尽）时也进 Picker：它是现有的可恢复界面，用户点打开 / 新建即再试一次
+      // 409 no_project 的统一出口或其他任务可能已经完成换代，不碰新的界面。
+      if (get().phase !== 'loading' || requested !== currentProjectId()) return
+      if (e === STARTUP_PROBE_TIMEOUT) return set({ startupIssue: 'timeout' })
+      if (e instanceof ApiError && e.status === 401) return set({ startupIssue: 'session' })
+      if (requested) return set({ startupIssue: 'unavailable' })
+      // 没有认领过项目，连接失败仍可直接选择项目。
       set({ phase: 'none' })
     }
   },
 
-  refreshRecent: async () => {
-    try {
-      const rev = pinnedRev
-      const seq = ++listSeq
-      const pj = currentProjectId()
-      const [{ recent, pinned }, opened] = await Promise.all([
-        fetchProjectLists(),
-        fetchOpenProjects().catch(() => []),
-      ])
-      if (seq !== listSeq || pj !== currentProjectId()) return
-      set({ recent, opened, listsLoaded: true, ...(rev === pinnedRev ? { pinned } : {}) })
-    } catch {
-      /* 列表刷新失败不致命 */
-    }
-  },
+  refreshRecent: () => refreshLists(),
 
   open: (path, create = false, entry) =>
     runSwitch(async () => adoptNow(await openProjectApi(path, create, entry))),
@@ -662,7 +688,7 @@ export const useProjectStore = create<ProjectState>((set, get) => {
     // 去 Picker = 工作台整个卸载：自动保存的防抖计时器被取消、beforeunload 兜底被摘掉，
     // 开着的手势（拖动、改字号的安静计时器）不会自己收尾。所以离开之前先把它们收干净、
     // 再立刻冲刷一次——防抖窗口里的最后一下改动，不能等到用户在 Picker 上关掉窗口才发现没了。
-    // 与切项目（`resetForNewProject`）、`dropProject` 是同一句 `flushAutosave()`。
+    // 这里只换界面，内存文档仍然保留。真正切走时 adoptSteps 要再确认最后一笔。
     // 排版时间线的关键时刻（ADR 0101）：回主页 = 离开这份排版（先收手势、再打点）
     settleAndMarkLeaving(get().phase === 'open')
     flushAutosave()
@@ -685,14 +711,15 @@ export const useProjectStore = create<ProjectState>((set, get) => {
     // 幂等：api.ts 已经节流过一次，这里再兜一层（已经在选择器上就什么都不做）
     if (get().phase === 'none' && !get().project && !currentProjectId()) return
     // 编辑中的文档先落本机兜底副本。此刻磁盘那一份必然写不进去（同样 409），
-    // 但 flushAutosave 绝不会因为写盘失败去清本机副本，改动不会丢。
+    // 本机也写不进则保留内存文档，下一次认领项目时须通过离开检查。
     settleGesturesBeforeLeaving()
+    pinDocumentOwner()
     flushAutosave()
     // 先冲刷再忘掉 pj：反过来的话这份自动保存会落到后端的默认项目里去。
     setCurrentProjectId(null)
     // 项目没了：这个项目上还在等的恢复不再有人等（等待者拿 superseded）
     releaseRestoreGate()
-    set({ project: null, phase: 'none', lastDocumentIssue: null })
+    set({ project: null, phase: 'none', lastDocumentIssue: null, startupIssue: null })
     // 选择器要用「最近 / 已打开」两份列表；这两个端点与项目无关，不会再 409
     void get().refreshRecent()
   },

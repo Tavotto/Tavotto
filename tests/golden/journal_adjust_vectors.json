@@ -1,0 +1,2812 @@
+{
+ "_note": "按期刊调整样式（只改不合要求的）的同源向量：tests/test_journaladjust.py 与 web/src/store/journalAdjust.golden.test.ts 两侧对拍",
+ "page_pt_props": [
+  "arrow_head",
+  "arrow_width",
+  "axline_width",
+  "bbox_linewidth",
+  "cap_thickness",
+  "capsize",
+  "fontsize",
+  "frame_linewidth",
+  "grid_linewidth",
+  "handle_linewidth",
+  "handle_markersize",
+  "labelpad",
+  "length",
+  "linewidth",
+  "markersize",
+  "minor_length",
+  "minor_width",
+  "mutation_scale",
+  "outline_width",
+  "spine_bottom_linewidth",
+  "spine_left_linewidth",
+  "spine_linewidth",
+  "spine_right_linewidth",
+  "spine_top_linewidth",
+  "stroke_width",
+  "tick_fontsize",
+  "title_fontsize",
+  "width"
+ ],
+ "cases": [
+  {
+   "name": "没跟随样式：按页面 pt 抬下限压上限、换字体、藏起来的线不动、子图序号不动",
+   "canvas": {
+    "id": "c",
+    "page": {
+     "w": 180,
+     "h": 80,
+     "bg": "#ffffff"
+    },
+    "objects": [
+     {
+      "id": "a",
+      "type": "panel",
+      "fileId": "Fig_a",
+      "fileKind": "pdf",
+      "script": "a.py",
+      "name": "a",
+      "nativeW": 80,
+      "nativeH": 60,
+      "x": 0,
+      "y": 0,
+      "w": 48,
+      "h": 36.0,
+      "overrides": [
+       {
+        "gid": "axes_0.title",
+        "prop": "fontsize",
+        "value": 20
+       }
+      ],
+      "figureFrame": 1
+     },
+     {
+      "id": "b",
+      "type": "panel",
+      "fileId": "Fig_b",
+      "fileKind": "pdf",
+      "script": "b.py",
+      "name": "b",
+      "nativeW": 80,
+      "nativeH": 60,
+      "x": 0,
+      "y": 0,
+      "w": 80,
+      "h": 60.0,
+      "overrides": [],
+      "figureFrame": 1
+     },
+     {
+      "id": "t1",
+      "type": "text",
+      "x": 1,
+      "y": 1,
+      "w": 20,
+      "h": 5,
+      "text": "note",
+      "sizePt": 5
+     },
+     {
+      "id": "t2",
+      "type": "text",
+      "x": 1,
+      "y": 1,
+      "w": 20,
+      "h": 5,
+      "text": "(a)",
+      "sizePt": 5
+     },
+     {
+      "id": "t3",
+      "type": "text",
+      "x": 1,
+      "y": 1,
+      "w": 20,
+      "h": 5,
+      "text": "big",
+      "sizePt": 14
+     }
+    ],
+    "profile": {
+     "id": "journal-base-v1",
+     "journalRef": {
+      "id": "fx",
+      "label": "Fixture J",
+      "catalogRev": 1,
+      "retrieved": "2026-01-01"
+     },
+     "journalSources": {
+      "min_effective_font_size_pt": {
+       "value": 7
+      },
+      "max_font_size_pt": {
+       "value": 9
+      },
+      "font_family.latin_accepted": {
+       "value": [
+        "Helvetica",
+        "Arial"
+       ]
+      },
+      "info.min_line_width_pt": {
+       "value": 0.5
+      }
+     }
+    }
+   },
+   "manifests": {
+    "a": {
+     "stem": "Fig",
+     "size_mm": [
+      80,
+      60
+     ],
+     "elements": [
+      {
+       "gid": "axes_0.title",
+       "role": "title",
+       "label": "axes_0.title",
+       "bbox": [
+        0,
+        0,
+        1,
+        1
+       ],
+       "draggable": false,
+       "editable": [
+        {
+         "prop": "fontsize",
+         "type": "number",
+         "value": 20,
+         "value_original": 12
+        },
+        {
+         "prop": "fontfamily",
+         "type": "enum",
+         "value": "Comic Sans MS",
+         "options": [
+          "serif",
+          "sans-serif",
+          "monospace",
+          "Comic Sans MS",
+          "Arial"
+         ]
+        }
+       ]
+      },
+      {
+       "gid": "axes_0.xlabel",
+       "role": "axis_label",
+       "label": "axes_0.xlabel",
+       "bbox": [
+        0,
+        0,
+        1,
+        1
+       ],
+       "draggable": false,
+       "editable": [
+        {
+         "prop": "fontsize",
+         "type": "number",
+         "value": 8
+        },
+        {
+         "prop": "fontfamily",
+         "type": "enum",
+         "value": "Arial",
+         "options": [
+          "serif",
+          "sans-serif",
+          "monospace",
+          "Comic Sans MS",
+          "Arial"
+         ]
+        }
+       ]
+      },
+      {
+       "gid": "axes_0.xticks",
+       "role": "ticks",
+       "label": "axes_0.xticks",
+       "bbox": [
+        0,
+        0,
+        1,
+        1
+       ],
+       "draggable": false,
+       "editable": [
+        {
+         "prop": "fontsize",
+         "type": "number",
+         "value": 10
+        },
+        {
+         "prop": "width",
+         "type": "number",
+         "value": 0.8
+        },
+        {
+         "prop": "fontfamily",
+         "type": "enum",
+         "value": "Comic Sans MS",
+         "options": [
+          "serif",
+          "sans-serif",
+          "monospace",
+          "Comic Sans MS",
+          "Arial"
+         ]
+        }
+       ]
+      },
+      {
+       "gid": "axes_0.line_0",
+       "role": "line",
+       "label": "axes_0.line_0",
+       "bbox": [
+        0,
+        0,
+        1,
+        1
+       ],
+       "draggable": false,
+       "editable": [
+        {
+         "prop": "linewidth",
+         "type": "number",
+         "value": 0.6
+        }
+       ]
+      },
+      {
+       "gid": "axes_0.err_0",
+       "role": "errorbar",
+       "label": "axes_0.err_0",
+       "bbox": [
+        0,
+        0,
+        1,
+        1
+       ],
+       "draggable": false,
+       "editable": [
+        {
+         "prop": "linewidth",
+         "type": "number",
+         "value": 0
+        }
+       ]
+      },
+      {
+       "gid": "axes_0",
+       "role": "axes",
+       "label": "axes_0",
+       "bbox": [
+        0,
+        0,
+        1,
+        1
+       ],
+       "draggable": false,
+       "editable": [
+        {
+         "prop": "spine_linewidth",
+         "type": "number",
+         "value": 0.4
+        }
+       ]
+      }
+     ],
+     "font_families": [
+      "Arial",
+      "Comic Sans MS"
+     ]
+    },
+    "b": {
+     "stem": "Fig",
+     "size_mm": [
+      80,
+      60
+     ],
+     "elements": [
+      {
+       "gid": "axes_0.xticks",
+       "role": "ticks",
+       "label": "axes_0.xticks",
+       "bbox": [
+        0,
+        0,
+        1,
+        1
+       ],
+       "draggable": false,
+       "editable": [
+        {
+         "prop": "fontsize",
+         "type": "number",
+         "value": 7
+        },
+        {
+         "prop": "width",
+         "type": "number",
+         "value": 0.8
+        },
+        {
+         "prop": "fontfamily",
+         "type": "enum",
+         "value": "Arial",
+         "options": [
+          "serif",
+          "sans-serif",
+          "monospace",
+          "Comic Sans MS",
+          "Arial"
+         ]
+        }
+       ]
+      },
+      {
+       "gid": "axes_0.line_0",
+       "role": "line",
+       "label": "axes_0.line_0",
+       "bbox": [
+        0,
+        0,
+        1,
+        1
+       ],
+       "draggable": false,
+       "editable": [
+        {
+         "prop": "linewidth",
+         "type": "number",
+         "value": 1.2
+        }
+       ]
+      }
+     ],
+     "font_families": [
+      "Arial",
+      "Comic Sans MS"
+     ]
+    }
+   },
+   "records": [],
+   "expected": {
+    "edits": [
+     {
+      "kind": "element",
+      "role": "title",
+      "prop": "fontsize",
+      "value": 9,
+      "from": 12
+     },
+     {
+      "kind": "element",
+      "role": "axis_label",
+      "prop": "fontsize",
+      "value": 7,
+      "from": 4.8
+     },
+     {
+      "kind": "element",
+      "role": "ticks",
+      "prop": "fontsize",
+      "value": 7,
+      "from": 6
+     },
+     {
+      "kind": "annotation",
+      "prop": "sizePt",
+      "value": 7,
+      "from": 5
+     },
+     {
+      "kind": "element",
+      "role": "line",
+      "prop": "linewidth",
+      "value": 0.5,
+      "from": 0.36
+     },
+     {
+      "kind": "element",
+      "role": "axes",
+      "prop": "spine_linewidth",
+      "value": 0.5,
+      "from": 0.24
+     },
+     {
+      "kind": "element",
+      "role": "ticks",
+      "prop": "width",
+      "value": 0.5,
+      "from": 0.48
+     },
+     {
+      "kind": "element",
+      "role": "title",
+      "prop": "fontfamily",
+      "value": "Arial",
+      "from": "Comic Sans MS"
+     },
+     {
+      "kind": "element",
+      "role": "ticks",
+      "prop": "fontfamily",
+      "value": "Arial",
+      "from": "Comic Sans MS"
+     }
+    ],
+    "kept": [],
+    "data": {
+     "element": {
+      "title": {
+       "fontfamily": "Arial"
+      },
+      "ticks": {
+       "fontfamily": "Arial"
+      }
+     },
+     "palette": [],
+     "pt_basis": "page"
+    },
+    "objects": [
+     {
+      "id": "a",
+      "type": "panel",
+      "fileId": "Fig_a",
+      "fileKind": "pdf",
+      "script": "a.py",
+      "name": "a",
+      "nativeW": 80,
+      "nativeH": 60,
+      "x": 0,
+      "y": 0,
+      "w": 48,
+      "h": 36.0,
+      "overrides": [
+       {
+        "gid": "axes_0.title",
+        "prop": "fontsize",
+        "value": 15
+       },
+       {
+        "gid": "axes_0.title",
+        "prop": "fontfamily",
+        "value": "Arial"
+       },
+       {
+        "gid": "axes_0.xticks",
+        "prop": "fontfamily",
+        "value": "Arial"
+       },
+       {
+        "gid": "axes_0.xlabel",
+        "prop": "fontsize",
+        "value": 11.67
+       },
+       {
+        "gid": "axes_0.xticks",
+        "prop": "fontsize",
+        "value": 11.67
+       },
+       {
+        "gid": "axes_0.line_0",
+        "prop": "linewidth",
+        "value": 0.83
+       },
+       {
+        "gid": "axes_0",
+        "prop": "spine_linewidth",
+        "value": 0.83
+       },
+       {
+        "gid": "axes_0.xticks",
+        "prop": "width",
+        "value": 0.83
+       }
+      ],
+      "figureFrame": 1
+     },
+     {
+      "id": "b",
+      "type": "panel",
+      "fileId": "Fig_b",
+      "fileKind": "pdf",
+      "script": "b.py",
+      "name": "b",
+      "nativeW": 80,
+      "nativeH": 60,
+      "x": 0,
+      "y": 0,
+      "w": 80,
+      "h": 60.0,
+      "overrides": [],
+      "figureFrame": 1
+     },
+     {
+      "id": "t1",
+      "type": "text",
+      "x": 1,
+      "y": 1,
+      "w": 20,
+      "h": 5,
+      "text": "note",
+      "sizePt": 7
+     },
+     {
+      "id": "t2",
+      "type": "text",
+      "x": 1,
+      "y": 1,
+      "w": 20,
+      "h": 5,
+      "text": "(a)",
+      "sizePt": 5
+     },
+     {
+      "id": "t3",
+      "type": "text",
+      "x": 1,
+      "y": 1,
+      "w": 20,
+      "h": 5,
+      "text": "big",
+      "sizePt": 14
+     }
+    ],
+    "page": {
+     "w": 180,
+     "h": 80,
+     "bg": "#ffffff"
+    },
+    "style": {
+     "snapshot": {
+      "element": {
+       "title": {
+        "fontfamily": "Arial"
+       },
+       "ticks": {
+        "fontfamily": "Arial"
+       }
+      },
+      "palette": [],
+      "pt_basis": "page"
+     },
+     "owned": {
+      "a@Fig_a": {
+       "axes_0.title": {
+        "fontfamily": {
+         "value": "Arial",
+         "base": "Comic Sans MS"
+        },
+        "fontsize": {
+         "value": 15,
+         "base": 12
+        }
+       },
+       "axes_0.xticks": {
+        "fontfamily": {
+         "value": "Arial",
+         "base": "Comic Sans MS"
+        },
+        "fontsize": {
+         "value": 11.67,
+         "base": 10
+        },
+        "width": {
+         "value": 0.83,
+         "base": 0.8
+        }
+       },
+       "axes_0.xlabel": {
+        "fontsize": {
+         "value": 11.67,
+         "base": 8
+        }
+       },
+       "axes_0.line_0": {
+        "linewidth": {
+         "value": 0.83,
+         "base": 0.6
+        }
+       },
+       "axes_0": {
+        "spine_linewidth": {
+         "value": 0.83,
+         "base": 0.4
+        }
+       }
+      }
+     }
+    },
+    "new_style": true
+   }
+  },
+  {
+   "name": "跟随着样式：写成新样式的内容；手改的不动、样式写的跟着变、图例没有字号落到图例项",
+   "canvas": {
+    "id": "c",
+    "page": {
+     "w": 180,
+     "h": 80,
+     "bg": "#ffffff"
+    },
+    "objects": [
+     {
+      "id": "a",
+      "type": "panel",
+      "fileId": "Fig_a",
+      "fileKind": "pdf",
+      "script": "a.py",
+      "name": "a",
+      "nativeW": 80,
+      "nativeH": 60,
+      "x": 0,
+      "y": 0,
+      "w": 80,
+      "h": 60.0,
+      "overrides": [
+       {
+        "gid": "axes_0.title",
+        "prop": "fontsize",
+        "value": 12
+       },
+       {
+        "gid": "axes_0.xlabel",
+        "prop": "fontsize",
+        "value": 13
+       },
+       {
+        "gid": "axes_0.xticks",
+        "prop": "fontsize",
+        "value": 6
+       }
+      ],
+      "figureFrame": 1
+     },
+     {
+      "id": "t1",
+      "type": "text",
+      "x": 1,
+      "y": 1,
+      "w": 20,
+      "h": 5,
+      "text": "note",
+      "sizePt": 8,
+      "color": "#000000"
+     }
+    ],
+    "profile": {
+     "id": "journal-base-v1",
+     "journalRef": {
+      "id": "fx",
+      "label": "Fixture J",
+      "catalogRev": 1,
+      "retrieved": "2026-01-01"
+     },
+     "journalSources": {
+      "min_effective_font_size_pt": {
+       "value": 7
+      },
+      "max_font_size_pt": {
+       "value": 9
+      },
+      "font_family.latin_accepted": {
+       "value": [
+        "Helvetica",
+        "Arial"
+       ]
+      },
+      "info.min_line_width_pt": {
+       "value": 0.5
+      }
+     }
+    },
+    "style": {
+     "id": "s1",
+     "snapshot": {
+      "element": {
+       "title": {
+        "fontsize": 12
+       },
+       "legend": {
+        "fontsize": 5
+       },
+       "axis_label": {
+        "fontsize": 8
+       },
+       "ticks": {
+        "fontsize": 6
+       },
+       "legend_text": {
+        "fontfamily": "Comic Sans MS"
+       }
+      },
+      "annotation": {
+       "sizePt": 8,
+       "color": "#112233"
+      },
+      "pt_basis": "page"
+     },
+     "owned": {
+      "a@Fig_a": {
+       "axes_0.xticks": {
+        "fontsize": {
+         "value": 6,
+         "base": 10
+        }
+       }
+      }
+     }
+    }
+   },
+   "manifests": {
+    "a": {
+     "stem": "Fig",
+     "size_mm": [
+      80,
+      60
+     ],
+     "elements": [
+      {
+       "gid": "axes_0.title",
+       "role": "title",
+       "label": "axes_0.title",
+       "bbox": [
+        0,
+        0,
+        1,
+        1
+       ],
+       "draggable": false,
+       "editable": [
+        {
+         "prop": "fontsize",
+         "type": "number",
+         "value": 12,
+         "value_original": 11
+        }
+       ]
+      },
+      {
+       "gid": "axes_0.xlabel",
+       "role": "axis_label",
+       "label": "axes_0.xlabel",
+       "bbox": [
+        0,
+        0,
+        1,
+        1
+       ],
+       "draggable": false,
+       "editable": [
+        {
+         "prop": "fontsize",
+         "type": "number",
+         "value": 13,
+         "value_original": 10
+        }
+       ]
+      },
+      {
+       "gid": "axes_0.xticks",
+       "role": "ticks",
+       "label": "axes_0.xticks",
+       "bbox": [
+        0,
+        0,
+        1,
+        1
+       ],
+       "draggable": false,
+       "editable": [
+        {
+         "prop": "fontsize",
+         "type": "number",
+         "value": 6,
+         "value_original": 10
+        }
+       ]
+      },
+      {
+       "gid": "axes_0.legend",
+       "role": "legend",
+       "label": "axes_0.legend",
+       "bbox": [
+        0,
+        0,
+        1,
+        1
+       ],
+       "draggable": false,
+       "editable": [
+        {
+         "prop": "title",
+         "type": "text",
+         "value": "T"
+        }
+       ]
+      },
+      {
+       "gid": "axes_0.legend.text_0",
+       "role": "legend_text",
+       "label": "axes_0.legend.text_0",
+       "bbox": [
+        0,
+        0,
+        1,
+        1
+       ],
+       "draggable": false,
+       "editable": [
+        {
+         "prop": "fontsize",
+         "type": "number",
+         "value": 5
+        },
+        {
+         "prop": "fontfamily",
+         "type": "enum",
+         "value": "Comic Sans MS",
+         "options": [
+          "serif",
+          "sans-serif",
+          "monospace",
+          "Comic Sans MS",
+          "Arial"
+         ]
+        }
+       ]
+      }
+     ],
+     "font_families": [
+      "Arial",
+      "Comic Sans MS"
+     ]
+    }
+   },
+   "records": [
+    {
+     "id": "s1",
+     "display_name": "投稿用",
+     "data": {
+      "element": {
+       "title": {
+        "fontsize": 12
+       },
+       "legend": {
+        "fontsize": 5
+       },
+       "axis_label": {
+        "fontsize": 8
+       },
+       "ticks": {
+        "fontsize": 6
+       },
+       "legend_text": {
+        "fontfamily": "Comic Sans MS"
+       }
+      },
+      "annotation": {
+       "sizePt": 8,
+       "color": "#112233"
+      },
+      "pt_basis": "page"
+     }
+    }
+   ],
+   "expected": {
+    "edits": [
+     {
+      "kind": "element",
+      "role": "title",
+      "prop": "fontsize",
+      "value": 9,
+      "from": 12
+     },
+     {
+      "kind": "element",
+      "role": "ticks",
+      "prop": "fontsize",
+      "value": 7,
+      "from": 6
+     },
+     {
+      "kind": "element",
+      "role": "legend",
+      "prop": "fontsize",
+      "value": 7,
+      "from": 5
+     },
+     {
+      "kind": "element",
+      "role": "legend_text",
+      "prop": "fontfamily",
+      "value": "Arial",
+      "from": "Comic Sans MS"
+     }
+    ],
+    "kept": [
+     [
+      "a",
+      "axes_0.title",
+      "fontsize"
+     ],
+     [
+      "a",
+      "axes_0.xlabel",
+      "fontsize"
+     ]
+    ],
+    "data": {
+     "element": {
+      "title": {
+       "fontsize": 9
+      },
+      "legend": {
+       "fontsize": 7
+      },
+      "axis_label": {
+       "fontsize": 8
+      },
+      "ticks": {
+       "fontsize": 7
+      },
+      "legend_text": {
+       "fontfamily": "Arial"
+      }
+     },
+     "palette": [],
+     "annotation": {
+      "sizePt": 8,
+      "color": "#112233"
+     },
+     "pt_basis": "page"
+    },
+    "objects": [
+     {
+      "id": "a",
+      "type": "panel",
+      "fileId": "Fig_a",
+      "fileKind": "pdf",
+      "script": "a.py",
+      "name": "a",
+      "nativeW": 80,
+      "nativeH": 60,
+      "x": 0,
+      "y": 0,
+      "w": 80,
+      "h": 60.0,
+      "overrides": [
+       {
+        "gid": "axes_0.title",
+        "prop": "fontsize",
+        "value": 12
+       },
+       {
+        "gid": "axes_0.xlabel",
+        "prop": "fontsize",
+        "value": 13
+       },
+       {
+        "gid": "axes_0.xticks",
+        "prop": "fontsize",
+        "value": 7
+       },
+       {
+        "gid": "axes_0.legend.text_0",
+        "prop": "fontfamily",
+        "value": "Arial"
+       },
+       {
+        "gid": "axes_0.legend.text_0",
+        "prop": "fontsize",
+        "value": 7
+       }
+      ],
+      "figureFrame": 1
+     },
+     {
+      "id": "t1",
+      "type": "text",
+      "x": 1,
+      "y": 1,
+      "w": 20,
+      "h": 5,
+      "text": "note",
+      "sizePt": 8,
+      "color": "#000000"
+     }
+    ],
+    "page": {
+     "w": 180,
+     "h": 80,
+     "bg": "#ffffff"
+    },
+    "style": {
+     "snapshot": {
+      "element": {
+       "title": {
+        "fontsize": 9
+       },
+       "legend": {
+        "fontsize": 7
+       },
+       "axis_label": {
+        "fontsize": 8
+       },
+       "ticks": {
+        "fontsize": 7
+       },
+       "legend_text": {
+        "fontfamily": "Arial"
+       }
+      },
+      "palette": [],
+      "annotation": {
+       "sizePt": 8,
+       "color": "#112233"
+      },
+      "pt_basis": "page"
+     },
+     "owned": {
+      "a@Fig_a": {
+       "axes_0.xticks": {
+        "fontsize": {
+         "value": 7,
+         "base": 10
+        }
+       },
+       "axes_0.legend.text_0": {
+        "fontfamily": {
+         "value": "Arial",
+         "base": "Comic Sans MS"
+        },
+        "fontsize": {
+         "value": 7,
+         "base": 5
+        }
+       }
+      }
+     }
+    },
+    "new_style": true
+   }
+  },
+  {
+   "name": "跟随旧口径样式：升级成页面 pt，整份重算（配色与底色一起）",
+   "canvas": {
+    "id": "c",
+    "page": {
+     "w": 180,
+     "h": 80,
+     "bg": "#ffffff"
+    },
+    "objects": [
+     {
+      "id": "a",
+      "type": "panel",
+      "fileId": "Fig_a",
+      "fileKind": "pdf",
+      "script": "a.py",
+      "name": "a",
+      "nativeW": 80,
+      "nativeH": 60,
+      "x": 0,
+      "y": 0,
+      "w": 40,
+      "h": 30.0,
+      "overrides": [
+       {
+        "gid": "axes_0.xticks",
+        "prop": "fontsize",
+        "value": 6
+       },
+       {
+        "gid": "axes_0.line_0",
+        "prop": "color",
+        "value": "#111111"
+       },
+       {
+        "gid": "axes_0.line_1",
+        "prop": "color",
+        "value": "#222222"
+       }
+      ],
+      "figureFrame": 1
+     }
+    ],
+    "profile": {
+     "id": "journal-base-v1",
+     "journalRef": {
+      "id": "fx",
+      "label": "Fixture J",
+      "catalogRev": 1,
+      "retrieved": "2026-01-01"
+     },
+     "journalSources": {
+      "min_effective_font_size_pt": {
+       "value": 7
+      },
+      "max_font_size_pt": {
+       "value": 9
+      },
+      "font_family.latin_accepted": {
+       "value": [
+        "Helvetica",
+        "Arial"
+       ]
+      },
+      "info.min_line_width_pt": {
+       "value": 0.5
+      }
+     }
+    },
+    "style": {
+     "id": "s2",
+     "snapshot": {
+      "element": {
+       "ticks": {
+        "fontsize": 6
+       }
+      },
+      "palette": [
+       "#111111",
+       "#222222"
+      ],
+      "background": "#fafafa"
+     },
+     "owned": {
+      "a@Fig_a": {
+       "axes_0.xticks": {
+        "fontsize": {
+         "value": 6,
+         "base": 10
+        }
+       },
+       "axes_0.line_0": {
+        "color": {
+         "value": "#111111",
+         "base": "#000000"
+        }
+       },
+       "axes_0.line_1": {
+        "color": {
+         "value": "#222222",
+         "base": "#000000"
+        }
+       }
+      }
+     }
+    }
+   },
+   "manifests": {
+    "a": {
+     "stem": "Fig",
+     "size_mm": [
+      80,
+      60
+     ],
+     "elements": [
+      {
+       "gid": "axes_0.xticks",
+       "role": "ticks",
+       "label": "axes_0.xticks",
+       "bbox": [
+        0,
+        0,
+        1,
+        1
+       ],
+       "draggable": false,
+       "editable": [
+        {
+         "prop": "fontsize",
+         "type": "number",
+         "value": 6,
+         "value_original": 10
+        }
+       ]
+      },
+      {
+       "gid": "axes_0.line_0",
+       "role": "line",
+       "label": "axes_0.line_0",
+       "bbox": [
+        0,
+        0,
+        1,
+        1
+       ],
+       "draggable": false,
+       "editable": [
+        {
+         "prop": "color",
+         "type": "color",
+         "value": "#111111",
+         "value_original": "#000000"
+        }
+       ]
+      },
+      {
+       "gid": "axes_0.line_1",
+       "role": "line",
+       "label": "axes_0.line_1",
+       "bbox": [
+        0,
+        0,
+        1,
+        1
+       ],
+       "draggable": false,
+       "editable": [
+        {
+         "prop": "color",
+         "type": "color",
+         "value": "#222222",
+         "value_original": "#000000"
+        }
+       ]
+      },
+      {
+       "gid": "axes_0.line_2",
+       "role": "line",
+       "label": "axes_0.line_2",
+       "bbox": [
+        0,
+        0,
+        1,
+        1
+       ],
+       "draggable": false,
+       "editable": [
+        {
+         "prop": "color",
+         "type": "color",
+         "value": "#000000"
+        }
+       ],
+       "palette_series": false
+      }
+     ],
+     "font_families": [
+      "Arial",
+      "Comic Sans MS"
+     ]
+    }
+   },
+   "records": [
+    {
+     "id": "s2",
+     "display_name": "旧样式",
+     "data": {
+      "element": {
+       "ticks": {
+        "fontsize": 6
+       }
+      },
+      "palette": [
+       "#111111",
+       "#222222"
+      ],
+      "background": "#fafafa"
+     }
+    }
+   ],
+   "expected": {
+    "edits": [
+     {
+      "kind": "element",
+      "role": "ticks",
+      "prop": "fontsize",
+      "value": 7,
+      "from": 3
+     }
+    ],
+    "kept": [],
+    "data": {
+     "element": {
+      "ticks": {
+       "fontsize": 7
+      }
+     },
+     "palette": [
+      "#111111",
+      "#222222"
+     ],
+     "background": "#fafafa",
+     "pt_basis": "page"
+    },
+    "objects": [
+     {
+      "id": "a",
+      "type": "panel",
+      "fileId": "Fig_a",
+      "fileKind": "pdf",
+      "script": "a.py",
+      "name": "a",
+      "nativeW": 80,
+      "nativeH": 60,
+      "x": 0,
+      "y": 0,
+      "w": 40,
+      "h": 30.0,
+      "overrides": [
+       {
+        "gid": "axes_0.xticks",
+        "prop": "fontsize",
+        "value": 14
+       },
+       {
+        "gid": "axes_0.line_0",
+        "prop": "color",
+        "value": "#111111"
+       },
+       {
+        "gid": "axes_0.line_1",
+        "prop": "color",
+        "value": "#222222"
+       }
+      ],
+      "figureFrame": 1
+     }
+    ],
+    "page": {
+     "w": 180,
+     "h": 80,
+     "bg": "#ffffff"
+    },
+    "style": {
+     "snapshot": {
+      "element": {
+       "ticks": {
+        "fontsize": 7
+       }
+      },
+      "palette": [
+       "#111111",
+       "#222222"
+      ],
+      "background": "#fafafa",
+      "pt_basis": "page"
+     },
+     "owned": {
+      "a@Fig_a": {
+       "axes_0.xticks": {
+        "fontsize": {
+         "value": 14,
+         "base": 10
+        }
+       },
+       "axes_0.line_0": {
+        "color": {
+         "value": "#111111",
+         "base": "#000000"
+        }
+       },
+       "axes_0.line_1": {
+        "color": {
+         "value": "#222222",
+         "base": "#000000"
+        }
+       }
+      }
+     }
+    },
+    "new_style": true
+   }
+  },
+  {
+   "name": "样式已脱离：按没跟随处理",
+   "canvas": {
+    "id": "c",
+    "page": {
+     "w": 180,
+     "h": 80,
+     "bg": "#ffffff"
+    },
+    "objects": [
+     {
+      "id": "a",
+      "type": "panel",
+      "fileId": "Fig_a",
+      "fileKind": "pdf",
+      "script": "a.py",
+      "name": "a",
+      "nativeW": 80,
+      "nativeH": 60,
+      "x": 0,
+      "y": 0,
+      "w": 80,
+      "h": 60.0,
+      "overrides": [],
+      "figureFrame": 1
+     }
+    ],
+    "profile": {
+     "id": "journal-base-v1",
+     "journalRef": {
+      "id": "fx",
+      "label": "Fixture J",
+      "catalogRev": 1,
+      "retrieved": "2026-01-01"
+     },
+     "journalSources": {
+      "min_effective_font_size_pt": {
+       "value": 7
+      },
+      "max_font_size_pt": {
+       "value": 9
+      },
+      "font_family.latin_accepted": {
+       "value": [
+        "Helvetica",
+        "Arial"
+       ]
+      },
+      "info.min_line_width_pt": {
+       "value": 0.5
+      }
+     }
+    },
+    "style": {
+     "id": "s1",
+     "snapshot": {
+      "element": {
+       "title": {
+        "fontsize": 12
+       },
+       "legend": {
+        "fontsize": 5
+       },
+       "axis_label": {
+        "fontsize": 8
+       },
+       "ticks": {
+        "fontsize": 6
+       },
+       "legend_text": {
+        "fontfamily": "Comic Sans MS"
+       }
+      },
+      "annotation": {
+       "sizePt": 8,
+       "color": "#112233"
+      },
+      "pt_basis": "page"
+     },
+     "detached": true
+    }
+   },
+   "manifests": {
+    "a": {
+     "stem": "Fig",
+     "size_mm": [
+      80,
+      60
+     ],
+     "elements": [
+      {
+       "gid": "axes_0.xticks",
+       "role": "ticks",
+       "label": "axes_0.xticks",
+       "bbox": [
+        0,
+        0,
+        1,
+        1
+       ],
+       "draggable": false,
+       "editable": [
+        {
+         "prop": "fontsize",
+         "type": "number",
+         "value": 6
+        }
+       ]
+      }
+     ],
+     "font_families": [
+      "Arial",
+      "Comic Sans MS"
+     ]
+    }
+   },
+   "records": [
+    {
+     "id": "s1",
+     "display_name": "投稿用",
+     "data": {
+      "element": {
+       "title": {
+        "fontsize": 12
+       },
+       "legend": {
+        "fontsize": 5
+       },
+       "axis_label": {
+        "fontsize": 8
+       },
+       "ticks": {
+        "fontsize": 6
+       },
+       "legend_text": {
+        "fontfamily": "Comic Sans MS"
+       }
+      },
+      "annotation": {
+       "sizePt": 8,
+       "color": "#112233"
+      },
+      "pt_basis": "page"
+     }
+    }
+   ],
+   "expected": {
+    "edits": [
+     {
+      "kind": "element",
+      "role": "ticks",
+      "prop": "fontsize",
+      "value": 7,
+      "from": 6
+     }
+    ],
+    "kept": [],
+    "data": {
+     "element": {
+      "title": {
+       "fontsize": 12
+      },
+      "legend": {
+       "fontsize": 5
+      },
+      "axis_label": {
+       "fontsize": 8
+      },
+      "ticks": {
+       "fontsize": 6
+      },
+      "legend_text": {
+       "fontfamily": "Comic Sans MS"
+      }
+     },
+     "annotation": {
+      "sizePt": 8,
+      "color": "#112233"
+     },
+     "pt_basis": "page"
+    },
+    "objects": [
+     {
+      "id": "a",
+      "type": "panel",
+      "fileId": "Fig_a",
+      "fileKind": "pdf",
+      "script": "a.py",
+      "name": "a",
+      "nativeW": 80,
+      "nativeH": 60,
+      "x": 0,
+      "y": 0,
+      "w": 80,
+      "h": 60.0,
+      "overrides": [
+       {
+        "gid": "axes_0.xticks",
+        "prop": "fontsize",
+        "value": 7
+       }
+      ],
+      "figureFrame": 1
+     }
+    ],
+    "page": {
+     "w": 180,
+     "h": 80,
+     "bg": "#ffffff"
+    },
+    "style": {
+     "snapshot": {
+      "element": {
+       "title": {
+        "fontsize": 12
+       },
+       "legend": {
+        "fontsize": 5
+       },
+       "axis_label": {
+        "fontsize": 8
+       },
+       "ticks": {
+        "fontsize": 6
+       },
+       "legend_text": {
+        "fontfamily": "Comic Sans MS"
+       }
+      },
+      "annotation": {
+       "sizePt": 8,
+       "color": "#112233"
+      },
+      "pt_basis": "page"
+     },
+     "detached": true
+    },
+    "new_style": false
+   }
+  },
+  {
+   "name": "都合要求：什么都不改",
+   "canvas": {
+    "id": "c",
+    "page": {
+     "w": 180,
+     "h": 80,
+     "bg": "#ffffff"
+    },
+    "objects": [
+     {
+      "id": "a",
+      "type": "panel",
+      "fileId": "Fig_a",
+      "fileKind": "pdf",
+      "script": "a.py",
+      "name": "a",
+      "nativeW": 80,
+      "nativeH": 60,
+      "x": 0,
+      "y": 0,
+      "w": 80,
+      "h": 60.0,
+      "overrides": [],
+      "figureFrame": 1
+     }
+    ],
+    "profile": {
+     "id": "journal-base-v1",
+     "journalRef": {
+      "id": "fx",
+      "label": "Fixture J",
+      "catalogRev": 1,
+      "retrieved": "2026-01-01"
+     },
+     "journalSources": {
+      "min_effective_font_size_pt": {
+       "value": 7
+      },
+      "max_font_size_pt": {
+       "value": 9
+      },
+      "font_family.latin_accepted": {
+       "value": [
+        "Helvetica",
+        "Arial"
+       ]
+      },
+      "info.min_line_width_pt": {
+       "value": 0.5
+      }
+     }
+    }
+   },
+   "manifests": {
+    "a": {
+     "stem": "Fig",
+     "size_mm": [
+      80,
+      60
+     ],
+     "elements": [
+      {
+       "gid": "axes_0.xticks",
+       "role": "ticks",
+       "label": "axes_0.xticks",
+       "bbox": [
+        0,
+        0,
+        1,
+        1
+       ],
+       "draggable": false,
+       "editable": [
+        {
+         "prop": "fontsize",
+         "type": "number",
+         "value": 7
+        },
+        {
+         "prop": "width",
+         "type": "number",
+         "value": 0.8
+        },
+        {
+         "prop": "fontfamily",
+         "type": "enum",
+         "value": "Arial",
+         "options": [
+          "serif",
+          "sans-serif",
+          "monospace",
+          "Comic Sans MS",
+          "Arial"
+         ]
+        }
+       ]
+      },
+      {
+       "gid": "axes_0.line_0",
+       "role": "line",
+       "label": "axes_0.line_0",
+       "bbox": [
+        0,
+        0,
+        1,
+        1
+       ],
+       "draggable": false,
+       "editable": [
+        {
+         "prop": "linewidth",
+         "type": "number",
+         "value": 1.2
+        }
+       ]
+      }
+     ],
+     "font_families": [
+      "Arial",
+      "Comic Sans MS"
+     ]
+    }
+   },
+   "records": [],
+   "expected": {
+    "edits": [],
+    "kept": []
+   }
+  },
+  {
+   "name": "只改不合要求的：标注 5 / 5 / 14、同一角色字号有合有不合、线宽 0.3 / 1.2 混合、合要求的不动",
+   "canvas": {
+    "id": "c",
+    "page": {
+     "w": 180,
+     "h": 80,
+     "bg": "#ffffff"
+    },
+    "objects": [
+     {
+      "id": "a",
+      "type": "panel",
+      "fileId": "Fig_a",
+      "fileKind": "pdf",
+      "script": "a.py",
+      "name": "a",
+      "nativeW": 80,
+      "nativeH": 60,
+      "x": 0,
+      "y": 0,
+      "w": 80,
+      "h": 60.0,
+      "overrides": [],
+      "figureFrame": 1
+     },
+     {
+      "id": "t1",
+      "type": "text",
+      "x": 1,
+      "y": 1,
+      "w": 20,
+      "h": 5,
+      "text": "x",
+      "sizePt": 5
+     },
+     {
+      "id": "t2",
+      "type": "text",
+      "x": 1,
+      "y": 1,
+      "w": 20,
+      "h": 5,
+      "text": "y",
+      "sizePt": 5
+     },
+     {
+      "id": "t3",
+      "type": "text",
+      "x": 1,
+      "y": 1,
+      "w": 20,
+      "h": 5,
+      "text": "z",
+      "sizePt": 14
+     }
+    ],
+    "profile": {
+     "id": "journal-base-v1",
+     "journalRef": {
+      "id": "fx",
+      "label": "Fixture J",
+      "catalogRev": 1,
+      "retrieved": "2026-01-01"
+     },
+     "journalSources": {
+      "min_effective_font_size_pt": {
+       "value": 7
+      },
+      "max_font_size_pt": {
+       "value": 9
+      },
+      "font_family.latin_accepted": {
+       "value": [
+        "Helvetica",
+        "Arial"
+       ]
+      },
+      "info.min_line_width_pt": {
+       "value": 0.5
+      }
+     }
+    }
+   },
+   "manifests": {
+    "a": {
+     "stem": "Fig",
+     "size_mm": [
+      80,
+      60
+     ],
+     "elements": [
+      {
+       "gid": "axes_0.title",
+       "role": "title",
+       "label": "axes_0.title",
+       "bbox": [
+        0,
+        0,
+        1,
+        1
+       ],
+       "draggable": false,
+       "editable": [
+        {
+         "prop": "fontsize",
+         "type": "number",
+         "value": 8
+        },
+        {
+         "prop": "fontfamily",
+         "type": "enum",
+         "value": "Arial",
+         "options": [
+          "serif",
+          "sans-serif",
+          "monospace",
+          "Comic Sans MS",
+          "Arial"
+         ]
+        }
+       ]
+      },
+      {
+       "gid": "axes_0.text_0",
+       "role": "text",
+       "label": "axes_0.text_0",
+       "bbox": [
+        0,
+        0,
+        1,
+        1
+       ],
+       "draggable": false,
+       "editable": [
+        {
+         "prop": "fontsize",
+         "type": "number",
+         "value": 5
+        },
+        {
+         "prop": "fontfamily",
+         "type": "enum",
+         "value": "Arial",
+         "options": [
+          "serif",
+          "sans-serif",
+          "monospace",
+          "Comic Sans MS",
+          "Arial"
+         ]
+        }
+       ]
+      },
+      {
+       "gid": "axes_0.text_1",
+       "role": "text",
+       "label": "axes_0.text_1",
+       "bbox": [
+        0,
+        0,
+        1,
+        1
+       ],
+       "draggable": false,
+       "editable": [
+        {
+         "prop": "fontsize",
+         "type": "number",
+         "value": 8
+        },
+        {
+         "prop": "fontfamily",
+         "type": "enum",
+         "value": "Arial",
+         "options": [
+          "serif",
+          "sans-serif",
+          "monospace",
+          "Comic Sans MS",
+          "Arial"
+         ]
+        }
+       ]
+      },
+      {
+       "gid": "axes_0.text_2",
+       "role": "text",
+       "label": "axes_0.text_2",
+       "bbox": [
+        0,
+        0,
+        1,
+        1
+       ],
+       "draggable": false,
+       "editable": [
+        {
+         "prop": "fontsize",
+         "type": "number",
+         "value": 14
+        },
+        {
+         "prop": "fontfamily",
+         "type": "enum",
+         "value": "Arial",
+         "options": [
+          "serif",
+          "sans-serif",
+          "monospace",
+          "Comic Sans MS",
+          "Arial"
+         ]
+        }
+       ]
+      },
+      {
+       "gid": "axes_0.line_0",
+       "role": "line",
+       "label": "axes_0.line_0",
+       "bbox": [
+        0,
+        0,
+        1,
+        1
+       ],
+       "draggable": false,
+       "editable": [
+        {
+         "prop": "linewidth",
+         "type": "number",
+         "value": 0.3
+        }
+       ]
+      },
+      {
+       "gid": "axes_0.line_1",
+       "role": "line",
+       "label": "axes_0.line_1",
+       "bbox": [
+        0,
+        0,
+        1,
+        1
+       ],
+       "draggable": false,
+       "editable": [
+        {
+         "prop": "linewidth",
+         "type": "number",
+         "value": 1.2
+        }
+       ]
+      },
+      {
+       "gid": "axes_0.line_2",
+       "role": "line",
+       "label": "axes_0.line_2",
+       "bbox": [
+        0,
+        0,
+        1,
+        1
+       ],
+       "draggable": false,
+       "editable": [
+        {
+         "prop": "linewidth",
+         "type": "number",
+         "value": 0
+        }
+       ]
+      }
+     ],
+     "font_families": [
+      "Arial",
+      "Comic Sans MS"
+     ]
+    }
+   },
+   "records": [],
+   "expected": {
+    "edits": [
+     {
+      "kind": "element",
+      "role": "text",
+      "prop": "fontsize",
+      "value": 7,
+      "from": 5
+     },
+     {
+      "kind": "element",
+      "role": "text",
+      "prop": "fontsize",
+      "value": 9,
+      "from": 14
+     },
+     {
+      "kind": "annotation",
+      "prop": "sizePt",
+      "value": 7,
+      "from": 5
+     },
+     {
+      "kind": "element",
+      "role": "line",
+      "prop": "linewidth",
+      "value": 0.5,
+      "from": 0.3
+     }
+    ],
+    "kept": [],
+    "data": null,
+    "objects": [
+     {
+      "id": "a",
+      "type": "panel",
+      "fileId": "Fig_a",
+      "fileKind": "pdf",
+      "script": "a.py",
+      "name": "a",
+      "nativeW": 80,
+      "nativeH": 60,
+      "x": 0,
+      "y": 0,
+      "w": 80,
+      "h": 60.0,
+      "overrides": [
+       {
+        "gid": "axes_0.text_0",
+        "prop": "fontsize",
+        "value": 7
+       },
+       {
+        "gid": "axes_0.text_2",
+        "prop": "fontsize",
+        "value": 9
+       },
+       {
+        "gid": "axes_0.line_0",
+        "prop": "linewidth",
+        "value": 0.5
+       }
+      ],
+      "figureFrame": 1
+     },
+     {
+      "id": "t1",
+      "type": "text",
+      "x": 1,
+      "y": 1,
+      "w": 20,
+      "h": 5,
+      "text": "x",
+      "sizePt": 7
+     },
+     {
+      "id": "t2",
+      "type": "text",
+      "x": 1,
+      "y": 1,
+      "w": 20,
+      "h": 5,
+      "text": "y",
+      "sizePt": 7
+     },
+     {
+      "id": "t3",
+      "type": "text",
+      "x": 1,
+      "y": 1,
+      "w": 20,
+      "h": 5,
+      "text": "z",
+      "sizePt": 14
+     }
+    ],
+    "page": {
+     "w": 180,
+     "h": 80,
+     "bg": "#ffffff"
+    },
+    "style": null,
+    "new_style": false
+   }
+  },
+  {
+   "name": "缩放 0.5 的子图：按页面上的值判，写回脚本值",
+   "canvas": {
+    "id": "c",
+    "page": {
+     "w": 180,
+     "h": 80,
+     "bg": "#ffffff"
+    },
+    "objects": [
+     {
+      "id": "a",
+      "type": "panel",
+      "fileId": "Fig_a",
+      "fileKind": "pdf",
+      "script": "a.py",
+      "name": "a",
+      "nativeW": 80,
+      "nativeH": 60,
+      "x": 0,
+      "y": 0,
+      "w": 40,
+      "h": 30.0,
+      "overrides": [],
+      "figureFrame": 1
+     }
+    ],
+    "profile": {
+     "id": "journal-base-v1",
+     "journalRef": {
+      "id": "fx",
+      "label": "Fixture J",
+      "catalogRev": 1,
+      "retrieved": "2026-01-01"
+     },
+     "journalSources": {
+      "min_effective_font_size_pt": {
+       "value": 7
+      },
+      "max_font_size_pt": {
+       "value": 9
+      },
+      "font_family.latin_accepted": {
+       "value": [
+        "Helvetica",
+        "Arial"
+       ]
+      },
+      "info.min_line_width_pt": {
+       "value": 0.5
+      }
+     }
+    }
+   },
+   "manifests": {
+    "a": {
+     "stem": "Fig",
+     "size_mm": [
+      80,
+      60
+     ],
+     "elements": [
+      {
+       "gid": "axes_0.xticks",
+       "role": "ticks",
+       "label": "axes_0.xticks",
+       "bbox": [
+        0,
+        0,
+        1,
+        1
+       ],
+       "draggable": false,
+       "editable": [
+        {
+         "prop": "fontsize",
+         "type": "number",
+         "value": 10
+        },
+        {
+         "prop": "width",
+         "type": "number",
+         "value": 0.8
+        },
+        {
+         "prop": "fontfamily",
+         "type": "enum",
+         "value": "Arial",
+         "options": [
+          "serif",
+          "sans-serif",
+          "monospace",
+          "Comic Sans MS",
+          "Arial"
+         ]
+        }
+       ]
+      },
+      {
+       "gid": "axes_0.yticks",
+       "role": "ticks",
+       "label": "axes_0.yticks",
+       "bbox": [
+        0,
+        0,
+        1,
+        1
+       ],
+       "draggable": false,
+       "editable": [
+        {
+         "prop": "fontsize",
+         "type": "number",
+         "value": 16
+        },
+        {
+         "prop": "width",
+         "type": "number",
+         "value": 1.2
+        },
+        {
+         "prop": "fontfamily",
+         "type": "enum",
+         "value": "Arial",
+         "options": [
+          "serif",
+          "sans-serif",
+          "monospace",
+          "Comic Sans MS",
+          "Arial"
+         ]
+        }
+       ]
+      },
+      {
+       "gid": "axes_0.title",
+       "role": "title",
+       "label": "axes_0.title",
+       "bbox": [
+        0,
+        0,
+        1,
+        1
+       ],
+       "draggable": false,
+       "editable": [
+        {
+         "prop": "fontsize",
+         "type": "number",
+         "value": 20
+        },
+        {
+         "prop": "fontfamily",
+         "type": "enum",
+         "value": "Arial",
+         "options": [
+          "serif",
+          "sans-serif",
+          "monospace",
+          "Comic Sans MS",
+          "Arial"
+         ]
+        }
+       ]
+      }
+     ],
+     "font_families": [
+      "Arial",
+      "Comic Sans MS"
+     ]
+    }
+   },
+   "records": [],
+   "expected": {
+    "edits": [
+     {
+      "kind": "element",
+      "role": "title",
+      "prop": "fontsize",
+      "value": 9,
+      "from": 10
+     },
+     {
+      "kind": "element",
+      "role": "ticks",
+      "prop": "fontsize",
+      "value": 7,
+      "from": 5
+     },
+     {
+      "kind": "element",
+      "role": "ticks",
+      "prop": "width",
+      "value": 0.5,
+      "from": 0.4
+     }
+    ],
+    "kept": [],
+    "data": null,
+    "objects": [
+     {
+      "id": "a",
+      "type": "panel",
+      "fileId": "Fig_a",
+      "fileKind": "pdf",
+      "script": "a.py",
+      "name": "a",
+      "nativeW": 80,
+      "nativeH": 60,
+      "x": 0,
+      "y": 0,
+      "w": 40,
+      "h": 30.0,
+      "overrides": [
+       {
+        "gid": "axes_0.title",
+        "prop": "fontsize",
+        "value": 18
+       },
+       {
+        "gid": "axes_0.xticks",
+        "prop": "fontsize",
+        "value": 14
+       },
+       {
+        "gid": "axes_0.xticks",
+        "prop": "width",
+        "value": 1
+       }
+      ],
+      "figureFrame": 1
+     }
+    ],
+    "page": {
+     "w": 180,
+     "h": 80,
+     "bg": "#ffffff"
+    },
+    "style": null,
+    "new_style": false
+   }
+  },
+  {
+   "name": "跟随着合要求的样式：样式不动，只写画布上不合的那几处",
+   "canvas": {
+    "id": "c",
+    "page": {
+     "w": 180,
+     "h": 80,
+     "bg": "#ffffff"
+    },
+    "objects": [
+     {
+      "id": "a",
+      "type": "panel",
+      "fileId": "Fig_a",
+      "fileKind": "pdf",
+      "script": "a.py",
+      "name": "a",
+      "nativeW": 80,
+      "nativeH": 60,
+      "x": 0,
+      "y": 0,
+      "w": 80,
+      "h": 60.0,
+      "overrides": [],
+      "figureFrame": 1
+     },
+     {
+      "id": "t1",
+      "type": "text",
+      "x": 1,
+      "y": 1,
+      "w": 20,
+      "h": 5,
+      "text": "x",
+      "sizePt": 5
+     }
+    ],
+    "profile": {
+     "id": "journal-base-v1",
+     "journalRef": {
+      "id": "fx",
+      "label": "Fixture J",
+      "catalogRev": 1,
+      "retrieved": "2026-01-01"
+     },
+     "journalSources": {
+      "min_effective_font_size_pt": {
+       "value": 7
+      },
+      "max_font_size_pt": {
+       "value": 9
+      },
+      "font_family.latin_accepted": {
+       "value": [
+        "Helvetica",
+        "Arial"
+       ]
+      },
+      "info.min_line_width_pt": {
+       "value": 0.5
+      }
+     }
+    },
+    "style": {
+     "id": "s3",
+     "snapshot": {
+      "element": {
+       "ticks": {
+        "fontsize": 8
+       }
+      },
+      "pt_basis": "page"
+     }
+    }
+   },
+   "manifests": {
+    "a": {
+     "stem": "Fig",
+     "size_mm": [
+      80,
+      60
+     ],
+     "elements": [
+      {
+       "gid": "axes_0.title",
+       "role": "title",
+       "label": "axes_0.title",
+       "bbox": [
+        0,
+        0,
+        1,
+        1
+       ],
+       "draggable": false,
+       "editable": [
+        {
+         "prop": "fontsize",
+         "type": "number",
+         "value": 8
+        },
+        {
+         "prop": "fontfamily",
+         "type": "enum",
+         "value": "Arial",
+         "options": [
+          "serif",
+          "sans-serif",
+          "monospace",
+          "Comic Sans MS",
+          "Arial"
+         ]
+        }
+       ]
+      },
+      {
+       "gid": "axes_0.text_0",
+       "role": "text",
+       "label": "axes_0.text_0",
+       "bbox": [
+        0,
+        0,
+        1,
+        1
+       ],
+       "draggable": false,
+       "editable": [
+        {
+         "prop": "fontsize",
+         "type": "number",
+         "value": 5
+        },
+        {
+         "prop": "fontfamily",
+         "type": "enum",
+         "value": "Arial",
+         "options": [
+          "serif",
+          "sans-serif",
+          "monospace",
+          "Comic Sans MS",
+          "Arial"
+         ]
+        }
+       ]
+      },
+      {
+       "gid": "axes_0.text_1",
+       "role": "text",
+       "label": "axes_0.text_1",
+       "bbox": [
+        0,
+        0,
+        1,
+        1
+       ],
+       "draggable": false,
+       "editable": [
+        {
+         "prop": "fontsize",
+         "type": "number",
+         "value": 8
+        },
+        {
+         "prop": "fontfamily",
+         "type": "enum",
+         "value": "Arial",
+         "options": [
+          "serif",
+          "sans-serif",
+          "monospace",
+          "Comic Sans MS",
+          "Arial"
+         ]
+        }
+       ]
+      },
+      {
+       "gid": "axes_0.text_2",
+       "role": "text",
+       "label": "axes_0.text_2",
+       "bbox": [
+        0,
+        0,
+        1,
+        1
+       ],
+       "draggable": false,
+       "editable": [
+        {
+         "prop": "fontsize",
+         "type": "number",
+         "value": 14
+        },
+        {
+         "prop": "fontfamily",
+         "type": "enum",
+         "value": "Arial",
+         "options": [
+          "serif",
+          "sans-serif",
+          "monospace",
+          "Comic Sans MS",
+          "Arial"
+         ]
+        }
+       ]
+      },
+      {
+       "gid": "axes_0.line_0",
+       "role": "line",
+       "label": "axes_0.line_0",
+       "bbox": [
+        0,
+        0,
+        1,
+        1
+       ],
+       "draggable": false,
+       "editable": [
+        {
+         "prop": "linewidth",
+         "type": "number",
+         "value": 0.3
+        }
+       ]
+      },
+      {
+       "gid": "axes_0.line_1",
+       "role": "line",
+       "label": "axes_0.line_1",
+       "bbox": [
+        0,
+        0,
+        1,
+        1
+       ],
+       "draggable": false,
+       "editable": [
+        {
+         "prop": "linewidth",
+         "type": "number",
+         "value": 1.2
+        }
+       ]
+      },
+      {
+       "gid": "axes_0.line_2",
+       "role": "line",
+       "label": "axes_0.line_2",
+       "bbox": [
+        0,
+        0,
+        1,
+        1
+       ],
+       "draggable": false,
+       "editable": [
+        {
+         "prop": "linewidth",
+         "type": "number",
+         "value": 0
+        }
+       ]
+      }
+     ],
+     "font_families": [
+      "Arial",
+      "Comic Sans MS"
+     ]
+    }
+   },
+   "records": [
+    {
+     "id": "s3",
+     "display_name": "合规样式",
+     "data": {
+      "element": {
+       "ticks": {
+        "fontsize": 8
+       }
+      },
+      "pt_basis": "page"
+     }
+    }
+   ],
+   "expected": {
+    "edits": [
+     {
+      "kind": "element",
+      "role": "text",
+      "prop": "fontsize",
+      "value": 7,
+      "from": 5
+     },
+     {
+      "kind": "element",
+      "role": "text",
+      "prop": "fontsize",
+      "value": 9,
+      "from": 14
+     },
+     {
+      "kind": "annotation",
+      "prop": "sizePt",
+      "value": 7,
+      "from": 5
+     },
+     {
+      "kind": "element",
+      "role": "line",
+      "prop": "linewidth",
+      "value": 0.5,
+      "from": 0.3
+     }
+    ],
+    "kept": [],
+    "data": {
+     "element": {
+      "ticks": {
+       "fontsize": 8
+      }
+     },
+     "pt_basis": "page"
+    },
+    "objects": [
+     {
+      "id": "a",
+      "type": "panel",
+      "fileId": "Fig_a",
+      "fileKind": "pdf",
+      "script": "a.py",
+      "name": "a",
+      "nativeW": 80,
+      "nativeH": 60,
+      "x": 0,
+      "y": 0,
+      "w": 80,
+      "h": 60.0,
+      "overrides": [
+       {
+        "gid": "axes_0.text_0",
+        "prop": "fontsize",
+        "value": 7
+       },
+       {
+        "gid": "axes_0.text_2",
+        "prop": "fontsize",
+        "value": 9
+       },
+       {
+        "gid": "axes_0.line_0",
+        "prop": "linewidth",
+        "value": 0.5
+       }
+      ],
+      "figureFrame": 1
+     },
+     {
+      "id": "t1",
+      "type": "text",
+      "x": 1,
+      "y": 1,
+      "w": 20,
+      "h": 5,
+      "text": "x",
+      "sizePt": 7
+     }
+    ],
+    "page": {
+     "w": 180,
+     "h": 80,
+     "bg": "#ffffff"
+    },
+    "style": {
+     "snapshot": {
+      "element": {
+       "ticks": {
+        "fontsize": 8
+       }
+      },
+      "pt_basis": "page"
+     },
+     "owned": {
+      "a@Fig_a": {
+       "axes_0.text_0": {
+        "fontsize": {
+         "value": 7,
+         "base": 5
+        }
+       },
+       "axes_0.text_2": {
+        "fontsize": {
+         "value": 9,
+         "base": 14
+        }
+       },
+       "axes_0.line_0": {
+        "linewidth": {
+         "value": 0.5,
+         "base": 0.3
+        }
+       }
+      }
+     }
+    },
+    "new_style": false
+   }
+  }
+ ]
+}

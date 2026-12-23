@@ -948,3 +948,35 @@ describe('2026-10-07 设计审计 §4.2：叙事句 / 卡片网格 / 拖放接�
     expect(zone.className).toContain('bg-accent-subtle')
   })
 })
+
+describe('导入中：发起的那个入口说「打开中」', () => {
+  it('拖放区换标题、不变淡；最近项目卡发起的打开不借用它', async () => {
+    let done!: (s: ProjectStatus) => void
+    const pending = vi.fn(() => new Promise<ProjectStatus>((r) => (done = r)))
+    useProjectStore.setState({
+      open: (async (..._a: unknown[]) => {
+        useProjectStore.setState({ switching: true })
+        const r = await pending()
+        useProjectStore.setState({ switching: false })
+        return r
+      }) as never,
+    })
+    await mount()
+    const dz = () => host.querySelector<HTMLButtonElement>('[data-home-dropzone]')!
+    const idle = dz().textContent!
+    expect(idle).not.toContain('打开中')
+
+    await click(dz())
+    expect(dz().textContent).toContain('打开中')
+    expect(dz().getAttribute('aria-busy')).toBe('true')
+    expect(dz().className).not.toContain('disabled:opacity-40')
+    await act(async () => done({ open: false }))
+    expect(dz().textContent).toBe(idle)
+
+    // 点的是最近项目卡：拖放区只是暂时点不动，不改标题
+    await click(host.querySelector<HTMLButtonElement>('[data-recent-path="/Users/me/Projects/kinetics"] button, button[data-recent-path="/Users/me/Projects/kinetics"]') ?? buttonByText('kinetics')!)
+    expect(dz().textContent).toBe(idle)
+    expect(dz().className).toContain('disabled:opacity-40')
+    await act(async () => done({ open: false }))
+  })
+})

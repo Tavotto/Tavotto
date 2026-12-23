@@ -99,10 +99,10 @@ class ProtocolError(Exception):
 
 
 def fatal_error_of(exc: BaseException) -> "ProtocolError | None":
-    """异常自带协议码（`protocol_code`，目前只有 `preview_poisoned`）→ 不重试的 `ProtocolError`。
+    """将异常自带的协议码转成不可重试的请求错误，保留原始分类。
 
-    这类错误意味着执行侧的磁盘产物对读方不可信：不能被归成 `internal`（会被 supervisor
-    重启后重试）或 `script_error`，父进程要凭这个码判死会话。
+    父进程按码决定会话去留。preview_poisoned 使会话作废，preview_superseded
+    只终止旧请求。归为可重试的 internal 会让旧请求重启后覆盖新结果。
     """
     code = getattr(exc, "protocol_code", None)
     if not isinstance(code, str) or not code:

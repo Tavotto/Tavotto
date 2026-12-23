@@ -54,6 +54,9 @@ tavotto codex install     # 修：把已装副本的启动命令钉到一个验�
 带 `explicit_confirm=true` 再调才执行（参数改一个字要重新预览，不要替用户点头）。`ask_user` 的问题同样原样交给用户。
 修完用 `tavotto_open_figure` 重新打开确认——这里没有验证运行，`finish` 回的 `verified:false` 就是这个意思；不修了用 `mode=finish` 结束会话。
 开始前先告诉用户：修复时读到的日志和文件内容，会交给你在编辑器里使用的 AI。
+`.R` 脚本运行失败（缺 R、缺包、包库不对）：`mode=start` 传这个 `.R`，只能查 R 环境（`run_r_selftest` 不用确认）和改 Tavotto 记住的
+Rscript / 包库（`set_r_runtime`，两步确认）；插件不运行脚本、没有那次失败的记录（问用户 Tavotto 里显示了什么）、不装包。
+改完要用户在 Tavotto 里重新「用 R 运行」才生效。
 没有文件选择框（`pick_file`）：要用户指认文件就让他把路径告诉你，再放进 `arguments`。工具列表里没有 `tavotto_fix` 时（旧版 Tavotto）才回到上面「告诉用户装哪个包」。
 
 ## 工具在、引擎不可用（`tavotto_health` 回 `ok: false`）

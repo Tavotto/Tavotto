@@ -516,6 +516,6 @@ def test_endpoint_sits_behind_the_session_guard(tmp_path):
         srv.shutdown()
         thread.join(timeout=5)
         m.app.config.pop(security.STATE_KEY, None)
-        session_client.remove_secret(port)
+        session_client.remove_secret(port, expected=state.api_secret)
         m.reset_projects()
         project_watch.stop()

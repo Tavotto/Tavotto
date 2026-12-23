@@ -22,6 +22,8 @@ import { useAssetStore } from '@/store/assetStore'
 import { useExitNoticeStore } from '@/store/exitNoticeStore'
 import { useDocumentStore } from '@/store/documentStore'
 import { useHintStore } from '@/lib/onboarding/hints'
+import { useInteractionStore } from '@/store/interactionStore'
+import { useSelectionStore } from '@/store/selectionStore'
 import { useUiStore } from '@/store/uiStore'
 import { addFigureToLayout, openFastEdit, startWorkspaceModeSync, useWorkspaceStore } from '@/store/workspace'
 import { emptyProject } from '@/types/document'
@@ -90,6 +92,29 @@ const objectIds = () =>
   )
 
 describe('快速编辑这一屏', () => {
+  it('面板选中框只认选中，单图没有缩放手柄，悬停不算选中', async () => {
+    act(() => openFastEdit('a.pdf'))
+    await mount()
+    const id = useWorkspaceStore.getState().activePanelId!
+    const outlines = () => [...container.querySelectorAll('[data-selected-panel-outline]')]
+    act(() => {
+      useUiStore.getState().setElementPanel(null)
+      useSelectionStore.getState().clear()
+      useInteractionStore.getState().setHover(id)
+    })
+    expect(outlines()).toHaveLength(0)
+    act(() => useSelectionStore.getState().set([id]))
+    expect(container.querySelector('[data-handle]')).toBeNull()
+    expect(outlines()).toHaveLength(1)
+    expect(outlines()[0].getAttribute('data-selected-panel-outline')).toBe(id)
+    expect(outlines()[0].getAttribute('stroke')).toBe('var(--color-sel)')
+    act(() => {
+      useSelectionStore.getState().clear()
+      useInteractionStore.getState().setHover(null)
+    })
+    expect(outlines()).toHaveLength(0)
+  })
+
   it('画这张画布上的全部对象（图 + 标注），页面纸让开', async () => {
     act(() => openFastEdit('a.pdf'))
     act(() => {

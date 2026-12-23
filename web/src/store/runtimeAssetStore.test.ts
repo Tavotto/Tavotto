@@ -42,6 +42,30 @@ beforeEach(() => {
 })
 
 describe('runtimeAssetStore', () => {
+  it('A 的旧查询结束不能删除 B 的同名请求，切换与刷新应及时取消读取', async () => {
+    let finish!: () => void
+    mockFetch.mockImplementationOnce(() => new Promise(resolve => {
+      finish = () => resolve({ status: 'fresh', cached: true } as never)
+    })).mockImplementation(() => new Promise(() => {}))
+    const st = useRuntimeAssetStore.getState()
+    const panel = runtimePanel()
+    st.ensure(panel)
+    st.clear()
+    st.ensure(panel)
+    finish()
+    await flush()
+    st.ensure(panel)
+    expect(mockFetch).toHaveBeenCalledTimes(2)
+    expect(mockFetch.mock.calls[0][2]?.aborted).toBe(true)
+    expect(mockFetch.mock.calls[1][2]?.aborted).toBe(false)
+    st.invalidate([panel.fileId])
+    expect(mockFetch.mock.calls[1][2]?.aborted).toBe(true)
+    st.ensure(panel)
+    st.markFresh(panel.fileId)
+    expect(mockFetch.mock.calls[2][2]?.aborted).toBe(true)
+    expect(useRuntimeAssetStore.getState().byId[panel.fileId].status).toBe('fresh')
+  })
+
   it('ensure 只查询一次并带上文档描述块（恢复线索）', async () => {
     mockFetch.mockResolvedValue({
       id: 'runtime:fig.py#fig', status: 'fresh', script: 'fig.py',
@@ -56,7 +80,7 @@ describe('runtimeAssetStore', () => {
     expect(mockFetch).toHaveBeenCalledWith('runtime:fig.py#fig', {
       script: 'fig.py',
       stem: 'fig',
-    })
+    }, expect.any(AbortSignal), undefined)
     expect(useRuntimeAssetStore.getState().byId['runtime:fig.py#fig']).toEqual({
       status: 'fresh', cached: true, registered: true, checked: true, profile: 'safe',
     })

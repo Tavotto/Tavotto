@@ -41,12 +41,14 @@
 | shadow-edge | `shadow-edge`（只在投影 token 里） | = shadow | 投影的 1px 环；暗色换白（暗底上的黑环看不见，第二十八节） |
 | paper | `paper` | `#ffffff` | **纸**：画布上的页面、图的缩略图底。文档内容的颜色，两套主题同值（第二十八节） |
 | paper-ink | `paper-ink` | `#1b1b18` | 界面画在纸上的记号（网格、透明棋盘格、占位框的字）。同上，不跟主题走 |
+| key | `key` / `key-hover` | `#ebeae6` / `#e0ded8` | 次级按钮的实体面（暖灰键帽，静止 / 悬停）；暗色 `#33312d` / `#45433e`，纸上回到浅色（第五节 Button） |
 | thumb | `thumb` | = surface | 浮起的那一块：分段 / 选项格的选中 thumb、开关钮、滑杆钮（配 `shadow-thumb`）；暗色比面板亮一档 |
 
 工具类名沿用旧名（不为了改名动七百处调用），对照表也写在 index.css 顶部。
 
 规矩：蓝色不做任何大块背景、不做按钮填色（主按钮是近黑 `bg-ink`、字是 `surface` 色）；持久表面里只有「真的是一张卡」的
-东西（`shadow-card`，**只经 `ui/Card` 一处**）与画布上的白色纸面（`shadow-page`，柔和漫射纸影，不含 1px 环）有投影，分区 / 列表行 / 输入框仍是平的；
+东西（`shadow-card`，**只经 `ui/Card` 一处**）与画布上的白色纸面（`shadow-page`，柔和漫射纸影，不含 1px 环）有投影，分区 / 列表行 / 输入框仍是平的
+（按钮与分段控件的键帽材质是按钮自己的一套，见第五节，不是给表面加抬升）；
 浮层只有 `shadow-pop`（菜单 / popover / 浮条）与 `shadow-dialog`（对话框 / 命令面板）两种，都是
 「1px 半透明环 + 一层大模糊」（`shadow-pop` 另加一层贴边接触阴影），浮层**不再画实色 border**；Tooltip 是 ink 底白字；surface 之间靠极轻的
 明度差与半透明 hairline 分层，不靠框。
@@ -93,11 +95,19 @@ Tavotto 是「紧凑工具」那一档：**控件一律 28px（`h-7`）**——�
 
 ## 五、控件
 
-- **Button**：五档 `primary`（近黑填色、surface 色字，每个上下文最多一个）/ `secondary`（灰底胶囊，
+- **Button**：五档 `primary`（近黑键帽、surface 色字，每个上下文最多一个）/ `secondary`（暖灰键帽 `key` 底，
   工具操作默认）/ `ghost`（无边无底）/ `danger`（红字 ghost，行内 / 菜单旁）/ `danger-tinted`（**只给对话框页脚**的
-  破坏性确认：danger-surface 底 + danger-border 内描边 + danger-content 字 + 600，配 `size="lg"`；永远不用实心红，
+  破坏性确认：danger-surface 底的浅红键帽 + 0.5px 红环 + danger-content 字 + 600，配 `size="lg"`；永远不用实心红，
   2026-10-07）。高度 28（sm / md）与 32（`lg`，对话框页脚 / 页面 CTA）。`active` 是 selected 轻 tint +
   字重。忙碌态自带。层级落在 `data-variant` 上，用例认它，不认类名。
+- **按钮材质**（2026-12-22，用户看原型批准全站一起换；`index.css` 的 `.btn-*`，components 层）：
+  primary / secondary / danger-tinted 是实体键——面上一道自上而下到透明的光泽、上沿 1px 高光、下沿 1px 暗边、接触影
+  （secondary 与 danger-tinted 另有 0.5px 细环）。悬停：投影加深加远，键抬起来（不位移；danger-tinted 只换底色）；
+  按下：**下沉 1px + 内凹**。ghost / 红字 danger 静止与悬停是平的，按下只出一道内凹槽、不下沉。
+  规矩：三态的投影层数与内外逐层对应（否则过渡会跳）；时长 `fast`；禁用（含 `aria-disabled`）不抬升不下沉；
+  选中（`active` / `aria-pressed`）与开着浮层的触发器（`data-state=open`）压平；`[data-on-paper]` 用浅色那一份；
+  forced-colors 下补系统色边框。材质值只在 `index.css`（浅深两套 `--btn-*`），组件与页面不手写投影或渐变。
+  这是「交互态不位移」的又一处登记豁免（只有 1px 纵向、只在按下）。
 - **IconButton**：`label` 既是可达名也是气泡，一份文案两处用。**圆形**（`rounded-full`，2026-10-07）：28（md / sm）、
   32（`iconSize="lg"`）、20（`xs`，只给行内）。
 - **可编辑框只有一副**（`ui/fieldBox.ts`，2026-09-14 审计 S8）：`field` 底、静态无边，hover 底加深一档，
@@ -137,9 +147,9 @@ Tavotto 是「紧凑工具」那一档：**控件一律 28px（`h-7`）**——�
   ← → Home End 换页并当场切换；`Tab` 传 `panelId` 得到 id / `aria-controls`，内容区套
   `TabPanel`。右栏三个模式是同一个 tablist 的三个页签（ADR 0010 §3 的 2026-09-14 修订）。
 - **Segmented**：分段选择器，**一组互斥的取值**——对齐、刻度方向、纵横比、布局方向、
-  作用范围（含导出对话框的输出范围）。28px 一行、容器 `surface-active` 8% 灰、无外框、内边距 2；选中项是**白色浮起的 thumb**
-  （`shadow-thumb`：ring 6% + 0 1px 2px 8%）+ 600 + ink，未选中 ink-3、hover ink（2026-09-15 打磨批次 A：
-  此前白底外框 + `selected` 灰 tint，与列表行的选中同形；OpenAI 与 Claude 的分段控件都是灰容器 + 白 thumb）。
+  作用范围（含导出对话框的输出范围）。28px 一行、容器 `surface-hover` 浅灰 + 一道内影（浅凹槽，`.seg-track`）、无外框、内边距 2；
+  选中项是**浮起的键帽 thumb**（`bg-thumb` + `.seg-thumb`：上沿高光 + 0.5px 环 + 0 1px 3px；2026-12-22）+ 600 + ink，未选中 ink-3、hover ink（2026-09-15 打磨批次 A：
+  此前白底外框 + `selected` 灰 tint，与列表行的选中同形；OpenAI 与 Claude 的分段控件都是灰容器 + 白 thumb）。OptionGrid 仍是原来的 `shadow-thumb`。
   那块 thumb 是整组**唯一的一块**，换值时滑到新的一格（二审 E2；各格等分，字重变化不会挪动邻居）。页签负责切换视图，不负责属性取值（2026-09-13 审计 §6「控件语法」）：
   此前它也是下划线页签，选一个值长得像在切换页面。互斥取值超过四五档、或标签很长时用 `Select`。
   **键盘**（2026-09-14 审计 S3）：整组只占一个 Tab 停靠点（选中项），← → Home End 换值并带
@@ -161,9 +171,14 @@ Tavotto 是「紧凑工具」那一档：**控件一律 28px（`h-7`）**——�
   surface-2 填充框）；左侧放大镜固定列，有内容才出清除钮；Esc 先清空再失焦。
 - **说明条 `Notice`**（2026-10-07 恢复为原语，第二十六节；2026-09-15 那次删除作废；**2026-10-16 改版为「一行中性提示」**）：`tone` neutral / info / ok /
   warn / danger，8 圆角、`surface-hover` 底、**无边框**、最小高 30，**文字永远 ink 一族**（`title` 之下的 `children` 是次要灰字 ink-2），图标 14px 单色 ink-3、
-  **只有 danger 档图标染 danger 色**，图标按语气（阻断圆叹号 / 警告三角 / 信息圆 / 完成对勾），可选 `title`、右侧**一颗 ghost** `action`、折叠的 `detail`
-  （「详情 ›」+ 等宽灰底块 +「复制」）。对话框里放在页脚上方（加载错误放顶部）；设置组里作为组内最后一行。设置页的 `InlineWarning` 逐页迁到它。
+  **只有 danger 档图标染 danger 色**，图标按语气（阻断圆叹号 / 警告三角 / 信息圆 / 完成对勾），可选 `title`、**至多一个** `action`、折叠的 `detail`
+  （「详情 ›」+ 等宽灰底块 +「复制」）。对话框里放在页脚上方（加载错误放顶部）；设置组里作为组内最后一行。`InlineWarning` 已删除，全产品只用它。**单个动作不是条里再放一颗钮**（2026-12-22 用户裁决）：条的右侧一整段（`stacked` = 底部一整条）
+  就是按钮，底色深一档，不分主次 variant、不出现黑色实心钮。正文长、宽度窄的一律 `stacked`，不让动作把正文挤成细柱。
   细则与门禁见 `docs/rules/frontend/ui-visual-discipline.md`「说明条与不推挤」。
+- **记号与图标对首行**：复选框 / 单选 / 待办记号 / 批注编号与图标一样，行容器 `items-start`，记号包进 `IconSlot`（槽高 = 首行行高，
+  行内文字带自己的字号档时给槽同一档，如 `className="text-sm"`）；不许写 `mt-*` 凑（门禁 `iconography.test.tsx`）。
+- **CardClose**（浮动卡片右上角的关闭钮，唯一一份）：与标题同一个 flex 行的末尾，20px 圆钮居中于标题首行；不许 `absolute top/right` 或 `-mt-*` 摆关闭钮。
+  对话框标题栏的关闭钮仍归 `Dialog`。
 - **StatusPill**：20px 胶囊、11 / 500、锚点派生的底与字，可选锚点色圆点。**状态**（就绪 / 需要登录 / 失败）用它，计数与版本号仍是 `Badge`。
 - **Card**：`appearance` raised（白 + shadow-card）/ subtle（surface-2 填充）/ plain；`padding` none / sm 8 / md 12；
   `interactive`（hover 画 1px outline，offset -1，几何不变；`lift` 是登记豁免，见下条）/ `selected`（border-strong outline + selected 底）；可交互的卡
@@ -283,6 +298,10 @@ Tailwind 自带的 150ms——`foundation.test` 抓 `duration-150` 字面量，�
 （载入已激活、刷新、续费都不放），`prefers-reduced-motion` 下不模糊、不抖、不滑、不出粒子、状态直接换。关键帧与超出 token 的
 三个时长（抖动 420ms、光标闪烁 1.06s、礼花 950ms）只在 `license/codeCapsule.css` / `burst.ts`，别处不许照抄。
 
+**对比玻璃板入场是登记豁免**（维护者 2026-12-22 批）：修改方案弹窗的「滑动」对比打开时，玻璃板从图的右边滑到中间，一次，
+`SLAB_IN_MS` 520ms（`changePlan/GlassCompare`，经 `lib/motion.tween`）。它演示的是「这块板可以拖」，所以走满半张图。前提：用户一碰
+把手就停在用户的位置；新版刚出来（已有旧图淡出）时不播；`prefers-reduced-motion` 下直接落在中间。别处不许照抄这个时长。
+
 **跟随选中项滑动的指示物用 `--ease-snap`**（2026-10-15）：Segmented 的 thumb 与 Tabs 的下划线 = `duration-base ease-snap`，
 `cubic-bezier(0.32, 0.72, 0, 1)`，不过冲、终点 y = 1；JS 侧同一份是 `lib/motion.ts` 的 `EASE_SNAP`（`motion.test` 逐字节看护）。
 
@@ -356,7 +375,7 @@ Tailwind 自带的 150ms——`foundation.test` 抓 `duration-150` 字面量，�
   换页时新的一列淡入一次（只有进场，减弱动效时不播）。不给每一页自己随意布局。
 - **分组是 `ui/FormSection` + `ui/FieldGroup`**（2026-10-07 修订；此前的 `SettingSection` 已删）：分区标题 13 / 600 +
   可选一句说明，下面一个或几个 12 圆角、ink 3% 底的字段组，行内边距 12 / 16、行间一条左右各内缩 16 的 hairline。
-  组里的说明条是 `ui/Notice`（`GroupNotice`，作为组内最后一行；`InlineWarning` 设置页不再用）。原地展开的低频内容是组里的
+  组里的说明条是 `ui/Notice`（`GroupNotice`，作为组内最后一行；`InlineWarning` 已删除）。原地展开的低频内容是组里的
   一行（`DiagnosticDisclosure variant="row"`：13px 名字 + 行尾当前值 + ›）。**不是卡片**——组底只是分组，不画边框、不投影。
 - **SettingRow**：`标题 [?] / 说明 / 现状 ‖ 控件` 的两列网格——标题列弹性，**控件列定宽
   `SETTING_CONTROL_WIDTH` = 240**，开关 / 下拉 / 按钮 / 数字框在列内**贴右缘对齐**（2026-09-15 打磨批次 A，
@@ -791,6 +810,12 @@ UI 正文 14 / 控件字最小 12、台阶 2px；强调至少高一档且配深�
   元素自己身上（外层做 opacity / transform / filter 时背景模糊取不到画布）；不支持背景模糊或系统开了「减少透明度」时回到
   surface 实底。不做折射：维护者 2026-12-14 看过真页面演示后决定不做（中间透明处背后的图会搅乱浮条上的字；
   SVG 位移滤镜进 backdrop-filter 在 WKWebView 不成立，两端做不一致）。
+- **对比舞台玻璃**（维护者 2026-12-22 看过原型后批，ADR 0206 修订）：修改方案弹窗里，「滑动」是一块与图等大的玻璃板盖在图上（板下 =
+  修改后），「切换」是与图等大的磨砂蒙版、只在改动处开清晰的窗。这里**做折射**，与上一条「不做折射」不冲突：上一条否的是浮条
+  （背后的图搅乱条上的字、且 WKWebView 不画 backdrop 位移滤镜）；这里玻璃上没有字，两张图是我们自己的，按像素取样
+  （`lib/glassLens`），两端逐像素一致。**数据保真是硬线**：只有边缘一圈弯，中间逐像素原样、不加底色与光泽；位移不折返，同一个刻度或
+  数据点不会被映出第二份；开窗不把旁边的字切成两半。改动占图面六成以上不蒙。玻璃压在纸上，两套主题同值，颜色只用 `paper` / `paper-ink`。
+  画不了（无画布、减少透明度）时退回分隔线与细框。样式只在 `changePlan/glassCompare.css`。
 - **真的是一张卡的东西才有抬升**：`--shadow-card` = 1px 环 4% + 0 2px 8px 4%（Codex 浅色抬升的前两层），比 `shadow-pop` 低一档（卡在面上，
   不是浮在面上）。给谁：素材卡（`left/AssetBrowser` 的 cardClass：hover `ring-1 ring-border`、选中
   `ring-border-strong` + 名字加粗，环走 ring 不走 border，三种状态卡片尺寸不变）、改图助手的**一轮对话**
@@ -877,8 +902,7 @@ reduced-motion 契约）；68/85 命中 `foundation.test`（533 处）；弹簧 
   赋值，没有 smooth 竞态。
 - **看到了但不学**：spring + blur 的进出场、gooey popover、clip-morph 菜单、morphing modal / tabs /
   search、到处玻璃（第二十二节只给浮在流上的 composer 与画布浮层的浮条）、diff 完成即自动收起（改动直接落盘，diff 是
-  唯一证据）、消息导航 rail、Loader 十七种（第十八节：进行中只有一个信号）、shiki 高亮、toast 堆叠
-  （第二十三节刚把单轨做对）、Approval Card（协议没有这一环）。
+  唯一证据）、消息导航 rail、Loader 十七种（第十八节：进行中只有一个信号）、shiki 高亮、Approval Card（协议没有这一环）。
 - 看护：`components/CommandPalette.test`「高亮行按身份记」四条（换查询回首行 / ↓↓ 后再打字回车不执行
   第 3 行 / 方向键仍按行走 / 多词任意顺序）；`ai/assistantMotion.test`「底边不经过 store 也长」三条
   （输入框长高跟到底 / 内容长高跟到底 / 翻上去了都不拽），jsdom 用假 ResizeObserver 记「谁在观察谁」，
@@ -902,8 +926,8 @@ reduced-motion 契约）；68/85 命中 `foundation.test`（533 处）；弹簧 
   蓝字，≥4.5:1）、`sel` `#4685e2`（画布选择框 / 参考线，对纸白与画布灰 ≥3:1）；浅底 `accent-subtle` `#ebf2fc`。
   **链接不再是蓝字**：`ink-2` + 悬停变 ink 加下划线。蓝色只剩选择与焦点（唯一例外：改图助手回答里的链接，见第十八节「2026-10-07 重做」）。
 - **分段控件未选中的字是 `ink-2`**（此前 ink-3）：槽是 ink 5% 叠在灰桌面上，ink-3 只剩 4.14:1（e2e 的 axe 在问题面板里量到）。
-- **形状**：带字的按钮、分段控件是胶囊（`rounded-full`）；次按钮 = 灰底（`surface-hover`）无边线，与黑色主按钮
-  一浅一深两档；输入框与图标钮 `rounded-md`。控件高仍是 28。
+- **形状**：带字的按钮、分段控件是胶囊（`rounded-full`）；次按钮 = 灰底无边线，与黑色主按钮
+  一浅一深两档（底色与材质自 2026-12-22 起见第五节「按钮材质」）；输入框与图标钮 `rounded-md`。控件高仍是 28。
 - **属性栏的身份块**：页签条之下一块「上面一行灰字 + 下面一行大号名字」——图内元素时灰字是祖先路径（每级可点、
   不重复名字、分隔是 chevron 图标），画布对象时灰字是类型（同时是类型切换）；名字 15/500，左边 28px 的角色图标方块；
   下缘一条 hairline。选中一张图时，第一件事「改图里的内容」是整行宽的次按钮。
@@ -1079,8 +1103,12 @@ reduced-motion 契约）；68/85 命中 `foundation.test`（533 处）；弹簧 
 - 文档 / 项目级的事**不再有提示条**（2026-10 设计审计第二轮）：它们在顶栏的两个锚点里（见上）。2026-10-16 起工作面板里**一条提示条都没有**
   （`BannerStack` 删除）：「构建版本不一致」是顶栏右侧的状态芯片 `BuildMismatchChip`（点开一句话 + 一个「刷新」），不再把画布往下推。
   冲突的三个出口（在文档芯片的说明块里）：重新加载（主）、另存为（次）、覆盖（⋯ 里的危险项 + 确认）。
-- 通知轨按出现先后排，**最新的一条最靠近底边**，宽 ≤ 360、最多三条；错误 toast = 胶囊（danger 圆叹号 +「这一步没有完成：」+ 一行原因 + 「复制详情」），
+- 通知轨在底部居中，展开时同一档里**最新的一条最靠近底边**，宽 ≤ 360、最多三条；错误 toast = 胶囊（danger 圆叹号 +「这一步没有完成：」+ 一行原因 + 「复制详情」），
   常驻到用户关；成功类 4 秒收。
+- **两条以上叠成一叠**（2026-12-22 用户提出，`components/toastStack`）：最前面那条完整可读，后面的各露 8px 一道边、轻微模糊；悬停 / 键盘焦点 / 触屏点按展开成一列，
+  展开期间都不走表。最前面依次是：到时自己走的提示、引擎退出、错误、其余；同一档后来的在前。所以错误最多被普通提示盖住几秒，随后自己回到最前。
+- **胶囊左右留白看上去相等**：左 14；右侧按最后一件算（文字 14，× 10 + 图形缩进 4，动作钮 4 + 钮的内边距）。
+- **要读的话不被顶掉**：常驻的错误 / 提醒遇到后来的提示时两条并排在轨上（仍在三条以内），带撤销的提示遇到错误时保留按钮。
 
 ### 键盘与语义
 - **快捷键只有一个出处**：`web/src/lib/keymap.ts`。快捷键帮助、Tip / MenuItem 右侧的键位、命令面板都从它取；
@@ -1152,7 +1180,7 @@ reduced-motion 契约）；68/85 命中 `foundation.test`（533 处）；弹簧 
 - **`ui/CountChip`**：「N 项要改 / N 项留意 / N 条建议」这类**数量摘要**一律是它——26 高（`size="sm"` 24 高，窄处用）、全圆角、
   `surface-hover` 底、数字 tabular-nums；**颜色只在 6px 圆点上**（danger = 要改、warn = 留意，其余灰），字永远是 ink，
   「建议」永不染色。有 `onClick` 是按钮（可带 `pressed`），没有是只读 span；`lead` 换掉圆点（问题面板用等级记号），`hideLabel` 把文字留给读屏。
-- 用在：导出对话框「检查」行（芯片 + 一个「在问题面板中查看」；范围「整个画布 / 仅此图」进 tooltip）、问题面板摘要条的等级开关、
+- 用在：导出对话框「检查」行（芯片 + 一个「查看」；范围「整个画布 / 仅此图」进 tooltip）、问题面板摘要条的等级开关、
   属性栏标题行的「N 个问题」、接入状态对话框顶部的「可编辑 / 待连接 / 仅版面」。**不再有整行红字、红底红字的胶囊、三种次级文字混排。**
 - **清单每条一行**：「对象 · 属性 · 当前值 → 要求」，值用等宽数字，行尾一个动作（定位 / 修复）；先露 3 条，其余「还有 N 项 · 在问题面板中查看全部」。
   长说明（边界句「当前值实际略低，显示已四舍五入」）进 title / 技术详情，行内只留要求本身（`expectationHead`）。问题面板的组头只有一颗圆点带色；

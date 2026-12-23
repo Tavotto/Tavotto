@@ -53,7 +53,10 @@ from pathlib import Path
 
 from . import (
     ai_data_figure,
+    ai_data_prepare_omission,
+    ai_data_prepare_reading,
     ai_data_task,
+    ai_data_template,
     ai_tasks,
     atomicio,
     config,
@@ -77,6 +80,36 @@ RETAIN_S = 24 * 3600
 META_NAME = "meta.json"
 SCRIPT_NAME = prepare_tools.SCRIPT_NAME
 OUT_NAME = "out.csv"
+
+
+def runtime_module() -> tuple[str, bytes]:
+    """（ADR 0249 第 2 期）整理脚本可以 import 的 Tavotto 读表模块：就是生成的画图脚本用的那份公共运行时模块（`tavotto_plot_<8 位>.py`，
+    `ai_data_template.runtime_module`，只用标准库、不含数据）。试跑时放在 `prepare.py` 旁边，采用时与脚本一起落进 `tavotto_figures/`（不存在就建、字节相同就复用）。"""
+    return ai_data_template.runtime_module()
+
+
+def runtime_imports(script: bytes) -> set[str]:
+    """脚本里 import 的 `tavotto_plot_*` 模块名（顶层名，按 AST 找，含函数里的 import）。解析不了 = 空集（这样的脚本本来就过不了检查）。"""
+    try:
+        tree = ast.parse(script)
+    except (SyntaxError, ValueError):
+        return set()
+    names: set[str] = set()
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Import):
+            mods = [a.name for a in node.names]
+        elif isinstance(node, ast.ImportFrom) and not node.level and node.module:
+            mods = [node.module]
+        else:
+            continue
+        names.update(
+            top
+            for m in mods
+            if (top := m.split(".")[0]).startswith(ai_data_template.RUNTIME_PREFIX)
+        )
+    return names
+
+
 _SID = re.compile(r"[0-9a-f]{12}")
 
 #: 准备脚本输出表的上限（整理好的表应当小；要整份读进内存采用，所以不放大）
@@ -94,6 +127,8 @@ MAX_CHECKS = prepare_tools.MAX_CHECKS
 #: 报告里 `reason` 的长度、`dropped` 的条数上限
 REASON_MAX = 80
 DROPPED_MAX = 50
+#: 疑似漏数时，剩下的墙钟至少这么多（另加三遍运行）才退回让模型改
+MISSING_RETRY_S = 120.0
 #: 给模型看的脚本输出（单次）
 OUTPUT_CLIP_CHARS = 6000
 #: 模型建议的默认纵轴最多几列（与「读懂数据」对 `picks.y` 的上限同一个量级）
@@ -516,10 +551,11 @@ def _make_sample(src: Source, dest_dir: Path, nbytes: int) -> Path:
 
 
 def _stray_files(trial_dir: Path, sample_name: str | None) -> list[str]:
-    """试跑目录里「不该有」的产物：`work/`、`in/`、`out/` 里除脚本、指定输出、输入样本、守卫握手文件外的一切（含子目录与链接），
+    """试跑目录里「不该有」的产物：`work/`、`in/`、`out/` 里除脚本、读表模块、指定输出、输入样本、守卫握手文件外的一切（含子目录与链接），
     以及试跑目录顶层的陌生名字。`tmp/`、`mpl/` 是草稿区，不计。"""
     allowed = {
         ("work", SCRIPT_NAME),
+        ("work", runtime_module()[0]),
         ("work", OUT_NAME),
         ("out", "result.json"),
         *([("in", sample_name)] if sample_name else []),
@@ -597,6 +633,10 @@ def _run_in(
     work = trial_dir / "work"
     copy_to = work / "prepare.py"  # 试跑目录里的副本（Tavotto 自己的缓存，不是用户脚本）
     copy_to.write_bytes(script_bytes)
+    module_name, module_bytes = (
+        runtime_module()
+    )  # 读表模块放在脚本旁边：`import tavotto_plot_xxxxxxxx` 与采用后在 `tavotto_figures/` 里一样
+    (work / module_name).write_bytes(module_bytes)
     input_path, sample_name = cand.source.path, None
     if sample_bytes is not None and sample_bytes < cand.source.size:
         made = _make_sample(cand.source, trial_dir / "in", sample_bytes)
@@ -781,6 +821,16 @@ def judge_run(run: TrialRun, out_path: str | os.PathLike | None) -> tuple[str, s
     return "", "", {"report": report, "table": table}
 
 
+def _missing_text(m: ai_data_prepare_omission.Missing) -> str:
+    """漏数退回给模型的话：只有坐标与个数，不回显数据。"""
+    return (
+        f"The output was taken from {m.region} of sheet {readscope.scrub_secret_shapes(m.sheet)!r}, but {m.count} number(s) of that block are not in it: "
+        f"{', '.join(m.places)}. They are filled cells, not blanks; usually a column was miscounted. Take columns by name "
+        "from the `read_with` call of look_table and run check again. If they are left out on purpose, say so in the "
+        "summary and call finish again. This check did not count."
+    )
+
+
 # --------------------------------------------------------------------------- 检查与试跑回调
 class Checker:
     """一次任务里父进程这一侧的 `run_script` / `check` 回调（`PrepareHooks` 的实现）。"""
@@ -796,6 +846,13 @@ class Checker:
         self.remaining = remaining
         self.cancel = cancel or threading.Event()
         self._map: list[tuple[str, str]] | None = None
+        #: 按 `reading` 写的脚本 → 它的 sha256 与应读出的表（`script_from_reading`）；模型之后改过脚本就不再适用
+        self._reading: tuple[str, ai_data_prepare_reading.ReadingScript] | None = None
+        #: 漏数检查（ADR 0249 修订 2026-12-23）：一次任务只退回一次
+        self._omission = ai_data_prepare_omission.Watch(cand.source.path)
+        self._told_missing = False
+        #: 与 `PrepareHooks.extras` 同一个（`make_hooks`）：告诉工具这一次检查不占次数
+        self.extras: dict = {}
 
     # ---- 文本整理 ----
     def _mapping(self) -> list[tuple[str, str]]:
@@ -877,6 +934,18 @@ class Checker:
             "run ok" if ok else f"run failed ({code})",
         )
 
+    # ---- 只交读法（ADR 0249 第 3 期）----
+    def script_from_reading(self, reading: dict) -> HookReply:
+        """`finish(reading=…)` → Tavotto 写的 `prepare.py` 全文（`HookReply.text`）；读不成 = `ok=False` + 稳定码。不写任何文件。"""
+        try:
+            made = ai_data_prepare_reading.build(
+                self.cand.source.path, reading, runtime_module()[0].removesuffix(".py")
+            )
+        except ai_data_prepare_reading.ReadingError as exc:
+            return HookReply(False, "", exc.code)
+        self._reading = (_sha256_bytes(made.script.encode("utf-8")), made)
+        return HookReply(True, made.script)
+
     # ---- check ----
     def check(self) -> tuple[bool, str]:
         cand = self.cand
@@ -914,6 +983,26 @@ class Checker:
         if code:
             return False, self._fail(code, detail, first)
         report, table = facts["report"], facts["table"]
+        if self._reading is not None and self._reading[0] == _sha256_bytes(source):
+            want = self._reading[1]
+            if (tuple(table["columns"]), table["rows"]) != (want.columns, want.rows):
+                return False, self._fail(
+                    "reading_changed",
+                    "The table written from this reading does not read back the same; write the script yourself.",
+                    first,
+                )
+            missing = None  # Tavotto 照读法写的脚本逐格照抄，上面已核
+        else:
+            missing = self._omission.look(first.out_copy, report)
+        # 剩下的时间不够改完再核一遍就不退回：宁可带着提醒交出，也不让整理因此失败
+        if (
+            missing is not None
+            and not self._told_missing
+            and self.remaining() > MISSING_RETRY_S + 3 * first.seconds
+        ):
+            self._told_missing = True  # 只退回一次：可能是有意不要，再交就放行
+            self.extras["check_free"] = True
+            return False, self._fail("values_missing", _missing_text(missing), first)
         # 第二遍：确定性（不同的 PYTHONHASHSEED）。第一遍太慢（或文件很大）就在前缀样本上比两次
         if first.seconds > DETERMINISM_FULL_S and cand.source.size > SAMPLE_CHECK_BYTES:
             determinism = "sample_only"
@@ -973,6 +1062,7 @@ class Checker:
             "accounting": "reconciled" if reconciled(report) else "not_reconciled",
             "source_sha256": cand.extras["source_sha256"],
         }
+        cand.extras["missing"] = self.extras["missing"] = missing
         msg = (
             f"check passed: wrote {table['rows']} rows, {len(table['columns'])} columns "
             f"({len(table['numeric_columns'])} numeric); the script reported rows_in={report['rows_in']}, "
@@ -1060,13 +1150,16 @@ def make_hooks(
 ) -> PrepareHooks:
     """`resume`：「接着说」的第二轮及以后（`PrepareHooks.resume`）；没有 = 第一轮。"""
     checker = Checker(cand, remaining=remaining, cancel=cancel)
+    checker.extras["checker"] = checker
     return PrepareHooks(
         sources={cand.source.label: cand.source},
         run_script=checker.run_script,
         check=checker.check,
         suggest=checker.suggest,
+        script_from_reading=checker.script_from_reading,
         environment_note=probe_environment(cand.python, cand.project_root),
-        extras={"checker": checker},
+        runtime_module=runtime_module()[0].removesuffix(".py"),
+        extras=checker.extras,
         resume=resume,
     )
 
@@ -1085,7 +1178,9 @@ def _check(cid: str, stage: str, role: str, verdict: str, reason: str | None = N
     )
 
 
-_CAND_FILES = frozenset({SCRIPT_NAME, OUT_NAME, META_NAME, OUT_NAME + ".tmp"})
+#: 宿主整理（`preparehost`）放在自己候选目录里的空标记：`PREPARE_DIR` 桌面与宿主共用，宿主只清带它的目录
+HOST_MARK = ".tavotto-host"
+_CAND_FILES = frozenset({SCRIPT_NAME, OUT_NAME, META_NAME, OUT_NAME + ".tmp", HOST_MARK})
 
 
 class PrepareAdapter:
@@ -1453,6 +1548,8 @@ class AdoptPlan:
     script_bytes: bytes
     table_bytes: bytes  # 已带来源 `#` 行（≥ 2 列时）
     src_path: Path
+    #: 脚本 import 了读表模块时 = `(文件名, 字节)`：与脚本一起落进 `figures_dir`（不存在就建、字节相同就复用）；没 import = None
+    runtime: tuple[str, bytes] | None = None
 
     @property
     def script_path(self) -> Path:
@@ -1524,6 +1621,13 @@ def plan_adopt(sid: str, project: str | Path, *, expected: dict | None = None) -
             raise PrepareError("prepare_candidate_changed", 409)
     except OSError:
         raise PrepareError("prepare_candidate_changed", 409) from None
+    runtime = None
+    if imported := runtime_imports(script_bytes):
+        # 试跑放的是当前这一版读表模块；脚本 import 的是别的版本（检查之后 Tavotto 升级过）就采用不了，重新整理即可
+        module_name, module_bytes = runtime_module()
+        if imported != {module_name.removesuffix(".py")}:
+            raise PrepareError("prepare_candidate_changed", 409)
+        runtime = (module_name, module_bytes)
     src = meta["source"]
     real_src = datalink.resolve(root, src["label"])
     try:
@@ -1547,17 +1651,48 @@ def plan_adopt(sid: str, project: str | Path, *, expected: dict | None = None) -
         head = "\n".join(provenance_lines(meta, script_name, table_name, src_path.name)) + "\n"
         table_bytes = head.encode("utf-8") + table_bytes
     return AdoptPlan(
-        cdir, meta, root, figures_dir, script_name, table_name, script_bytes, table_bytes, src_path
+        cdir,
+        meta,
+        root,
+        figures_dir,
+        script_name,
+        table_name,
+        script_bytes,
+        table_bytes,
+        src_path,
+        runtime,
     )
 
 
+def _place_runtime(path: Path, data: bytes, created: list[tuple[Path, bytes]]) -> None:
+    """读表模块落进 `tavotto_figures/`：不存在就新建（记进 `created`，失败时一起撤回）、字节相同就复用；被改过 / 是链接 = 不覆盖，采用失败。"""
+    with scriptlock.script_guard(path):
+        state = ai_data_task.common_module_state(path, data)
+        if state == "conflict":
+            raise PrepareError("prepare_target_exists", 409)
+        if state == "absent":
+            try:
+                scriptlock.create_script(path, data)
+            except FileExistsError:
+                raise PrepareError("prepare_target_exists", 409) from None
+            created.append((path, data))
+
+
 def adopt(
-    sid: str, project: str | Path, *, info: dict | None = None, expected: dict | None = None
+    sid: str,
+    project: str | Path,
+    *,
+    info: dict | None = None,
+    expected: dict | None = None,
+    names: tuple[str, str] | None = None,
 ) -> dict:
-    """用户采用：把准备脚本（候选字节原样）与整理好的表新建进 `<数据文件夹>/tavotto_figures/`。只新建、永不覆盖；
+    """用户采用：把准备脚本（候选字节原样）与整理好的表新建进 `<数据文件夹>/tavotto_figures/`（脚本 import 了读表模块时连同模块，见 `_place_runtime`）。只新建、永不覆盖；
     任一件已存在 / 写失败就回滚本次已建的（字节仍是自己的才删）。回项目相对 POSIX 路径。画图脚本不在这里（与出图合并的采用见 `ai_data_prepare_figure`）。
+    `names`（可选）：用户确认过的（脚本名, 表名）。写入前重新选出来的名字与它不同（别的进程占了）= `prepare_target_exists`，不改名写。
     `info`（可选）：给了就往里填 `{table_sha256, table_size, facts}`（落盘的那张表的字节身份与来源证明事实），供会话记下「已采用的表」。"""
     plan = plan_adopt(sid, project, expected=expected)
+    if names is not None and (plan.script_name, plan.table_name) != names:
+        raise PrepareError("prepare_target_exists", 409)
     if info is not None:
         info.update(
             table_sha256=_sha256_bytes(plan.table_bytes),
@@ -1589,6 +1724,8 @@ def adopt(
                             except FileExistsError:
                                 raise PrepareError("prepare_target_exists", 409) from None
                             created.append((path, data))
+                        if plan.runtime is not None:
+                            _place_runtime(figures_dir / plan.runtime[0], plan.runtime[1], created)
             except BaseException as exc:
                 for path, data in reversed(created):
                     with contextlib.suppress(OSError):

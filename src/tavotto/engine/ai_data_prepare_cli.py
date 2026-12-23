@@ -52,7 +52,7 @@ _STDERR_REASON = {"auth": "auth", "network": "network"}
 CLI_ADDENDUM = """\
 
 You are running inside a command-line AI agent, but you have NO shell, no file access and no web of your own in this task: \
-the only tools you can use are the ones Tavotto lists to you (list_dir, read_file, sample_file, create_file, append_file, \
+the only tools you can use are the ones Tavotto lists to you (list_dir, read_file, sample_file, look_table, create_file, append_file, \
 edit_file, run_python, check, ask_user, finish; your client may show them with a prefix such as mcp__tavotto_prepare__). \
 Use only these. Do not try to read, write or run anything any other way. A round ends only when you call finish (or ask_user); \
 text alone does not finish it.
@@ -297,6 +297,7 @@ def run_round(
     sess: dict = {"exited": threading.Event()}
     code: int | None = None
     stderr_cat = ["other"]
+    said = [""]
     reason = "internal"
     try:
         try:
@@ -322,11 +323,21 @@ def run_round(
             return finish(_done(False, "internal", detail="launch"))
         sess["proc"] = proc
 
+        # 助手的「从数据出图」（换了名字的工具集）有自己的收尾规矩，不取
+        agent = (
+            ai_agents.get_agent(str(conn.get("agent") or "")) if mcp_name == SERVER_NAME else None
+        )
+
         def drain_stdout() -> None:
-            # 结构化输出不当结论、不入日志；不读会把管道写满
+            # 结构化输出不当结论、不入日志；不读会把管道写满。只在内存里留最后一段话：没交卷就结束时它是唯一的交代
             try:
-                for _ in proc.stdout:
-                    pass
+                for raw in proc.stdout:
+                    if agent is None:
+                        continue
+                    line = raw if isinstance(raw, str) else raw.decode("utf-8", "replace")
+                    text = agent.prepare_said(line)
+                    if text is not None:
+                        said[0] = text.strip()
             except (OSError, ValueError):
                 pass
 
@@ -395,7 +406,13 @@ def run_round(
     if not run.listed and not run.calls:
         LOG.warning("data prepare cli exited before Tavotto's tools reached it")
         return finish(_done(False, "internal", detail="cli_no_tools", elapsed_ms=elapsed))
-    # CLI 正常退出但没有 finish / ask_user：与内置循环里「模型只回了文字」同一处理（成功结束，之后由 `cand.checked` 判）
+    # CLI 正常退出但没有 finish / ask_user：与内置循环里「模型只回了文字」同一处理（成功结束，之后由 `cand.checked` 判）；
+    # 那段文字也与内置循环一样发出去（是不是在问用户由 `ai_data_prepare_session._agent_via` 判）
+    if said[0]:
+        try:
+            emit({"type": "text", "text": said[0]})
+        except Exception:  # noqa: BLE001 - 丢了不影响结局
+            pass
     return finish(_done(True, "completed", detail="cli_no_finish", elapsed_ms=elapsed))
 
 

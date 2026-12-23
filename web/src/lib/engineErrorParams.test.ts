@@ -79,6 +79,15 @@ describe('系统安全策略拦下编译扩展（TVD-4H2M）', () => {
   })
 })
 
+it('A newer preview replaces the request without displaying an internal failure', () => {
+  const raw = 'PreviewSuperseded request_id=old'
+  const err = new EngineError(raw, 'private detail', 'preview_superseded')
+  const text = formatMessage(engineErrorMsg(err))
+  expect(text).toContain('预览')
+  expect(text).not.toMatch(/request_id|private detail|预览不可靠|重新打开|重试/)
+  expect(err.message).toBe(raw)
+})
+
 describe('进程级失败不再把内部原话直出（SIGKILL / 退出码 / request_id）', () => {
   const raw = '渲染进程退出了：被信号 SIGKILL 结束（0xC0000005）。request_id=r-123'
   it.each(['session_dead', 'protocol_mismatch', 'workerd_dead', 'workerd_unavailable', 'non_finite_response', 'preview_poisoned'])(

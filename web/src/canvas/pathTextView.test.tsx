@@ -88,7 +88,8 @@ afterEach(async () => {
 
 describe('画布照后端的字形画', () => {
   it('先用 textPath 顶着，结果回来换成后端的轮廓；发的是挪到原点、不带旋转的对象', async () => {
-    const o = obj({ rotationDeg: 20, text: 'Tavotto' })
+    // 此例检查首次取轮廓。位置和旋转不进轮廓缓存键，要用独立的对象 id 才不会借到其他用例的热结果。
+    const o = obj({ id: 'pt-initial-outline', rotationDeg: 20, text: 'Tavotto' })
     await seed([o])
     await mount(<ObjectView obj={o} />)
     expect(el.querySelector('[data-path-text-fallback]')?.textContent).toBe('Tavotto')
@@ -105,7 +106,7 @@ describe('画布照后端的字形画', () => {
     const sent = (calls[0] as { objects: Record<string, unknown>[] }).objects[0]
     expect([sent.type, sent.x_mm, sent.y_mm, sent.rotation_deg, sent.text]).toEqual(['pathText', 0, 0, undefined, 'Tavotto'])
     // 外层 div 带着旋转（与其它标注同一套），命中交给沿路径的透明带
-    const div = el.querySelector<HTMLElement>('[data-object-id="pt"]')!
+    const div = el.querySelector<HTMLElement>('[data-object-id="pt-initial-outline"]')!
     expect(div.style.transform).toBe('rotate(20deg)')
     expect(div.style.pointerEvents).toBe('none')
     expect(el.querySelector('[data-hit-path]')).not.toBeNull()

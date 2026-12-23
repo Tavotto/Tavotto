@@ -2,9 +2,9 @@ import { execFileSync } from 'node:child_process'
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
 import type { Page } from '@playwright/test'
-import { expect, test } from './fixtures'
+import { expect, figurePython, test } from './fixtures'
 
-const python = process.env.TAVOTTO_WORKER_PYTHON || process.env.TAVOTTO_PYTHON || (process.platform === 'win32' ? 'python' : 'python3')
+const python = figurePython()
 // At 127 dpi this width falls on a half pixel. The dialog must show the actual output dimensions.
 const pageWidth = 150.5
 const pageHeight = 112.5

@@ -16,11 +16,13 @@ import {
   cancelProjectEnvironmentCheck,
   checkProjectEnvironment,
   fetchEngineEnvironment,
+  fetchInputRemap,
   installEngineEnvironment,
   setEngineEnvironment,
   setProjectEnvironment,
   setProjectWorkdir,
   type EngineEnvironment,
+  type ProjectEnvironment,
   type EnvCandidate,
   type UserEnvironmentSource,
   type WorkdirConfirmation,
@@ -203,7 +205,7 @@ interface EnvState {
    */
   resetProject: () => void
   /** SSE 推进度时调用 */
-  onProgress: (p: { state: string; log: string; error: string | null }) => void
+  onProgress: (p: { state: string; log: string; error: string | null; boot?: string; attempt?: number }) => void
 }
 
 /** 「已改用你的环境」那条提示多久自己走（指针 / 焦点停在上面不走表，见 `NotificationRail`） */
@@ -266,6 +268,15 @@ type BootstrapState = keyof typeof BOOTSTRAP_RANK
 let bootstrapKnown: { boot?: string; attempt: number; state: BootstrapState } = { attempt: 0, state: 'idle' }
 /** 待定：点击那一刻已知的 attempt；null = 不在待定 */
 let pendingFloor: number | null = null
+// boot 是随机身份，不能比较大小。记住本页已经换下的进程，避免迟到的消息让它重新成为当前进程。
+const retiredBoots = new Set<string>()
+let installRequest = 0
+
+// 同一个页面首次得知进程身份时，已有的 GET / POST 可能仍属于另一个进程。
+function bootChangedInFlight(sent: string | undefined, reply: string | undefined): boolean {
+  return reply !== undefined && sent !== bootstrapKnown.boot && reply !== bootstrapKnown.boot
+}
+
 let pendingTimer: ReturnType<typeof setTimeout> | null = null
 
 function clearPending(): void {
@@ -277,19 +288,22 @@ function clearPending(): void {
 /** 只给测试用：把模块级的 bootstrap 账本清零 */
 export function resetBootstrapForTests(): void {
   bootstrapKnown = { attempt: 0, state: 'idle' }
+  retiredBoots.clear()
+  installRequest++
   clearPending()
 }
 
 /**
- * bootstrap 快照的唯一入口。回 `adopted`（采用了新信息）与 `terminal`（这次采用让状态进入了终态）。
+ * bootstrap 快照的唯一入口。回 `stale`（不能采用这份环境）与 `terminal`（这次采用让状态进入了终态）。
  * `installing` = 已知状态是 running，或仍在待定。
  */
 function applyBootstrap(
   snap: { boot?: string; attempt?: number; state?: string; log?: string; error?: string | null },
   set: (p: Partial<EnvState>) => void,
-): { adopted: boolean; terminal: boolean } {
+): { stale: boolean; terminal: boolean } {
+  if (snap.boot !== undefined && retiredBoots.has(snap.boot)) return { stale: true, terminal: false }
   const state = snap.state as BootstrapState | undefined
-  if (!state || !(state in BOOTSTRAP_RANK)) return { adopted: false, terminal: false }
+  if (!state || !Object.hasOwn(BOOTSTRAP_RANK, state)) return { stale: false, terminal: false }
   const legacy = typeof snap.attempt !== 'number'
   const attempt = legacy ? bootstrapKnown.attempt : (snap.attempt as number)
   const known = bootstrapKnown
@@ -298,6 +312,7 @@ function applyBootstrap(
   // （点击发出去的那个进程已经没了）。第一次见到 boot 只是「学会它」，不算换了
   const newBoot = snap.boot !== undefined && known.boot !== undefined && snap.boot !== known.boot
   if (newBoot) {
+    retiredBoots.add(known.boot!)
     adopted = true
     clearPending()
   } else if (attempt > known.attempt) adopted = true
@@ -306,7 +321,12 @@ function applyBootstrap(
     const k = BOOTSTRAP_RANK[known.state]
     adopted = r > k || (r === k && state === 'running') // 终态锁定；running 的重复只收日志
   }
-  if (!adopted) return { adopted: false, terminal: false }
+  if (!adopted) {
+    // 第一次见到 idle 也要记住进程。相同终态可以带回更新的环境内容，倒退的快照连同环境一起丢弃。
+    const stale = !legacy && (attempt < known.attempt || state !== known.state)
+    if (!stale && known.boot === undefined && snap.boot !== undefined) bootstrapKnown = { ...known, boot: snap.boot }
+    return { stale, terminal: false }
+  }
   const wasTerminal = !newBoot && BOOTSTRAP_RANK[known.state] === 2 && attempt === known.attempt
   bootstrapKnown = { boot: snap.boot ?? known.boot, attempt, state }
   if (pendingFloor !== null) {
@@ -319,7 +339,7 @@ function applyBootstrap(
     ...(snap.log !== undefined ? { log: snap.log } : {}),
     ...(state === 'failed' && snap.error ? { log: snap.error } : {}),
   })
-  return { adopted: true, terminal }
+  return { stale: false, terminal }
 }
 
 /**
@@ -362,6 +382,75 @@ async function restaleProjectRenders(
   // PNG 准入尚未加入 renderStore；回答数据位置 / 运行目录之后重新校验源，只放行本次作废。
   if (retryEntry) retryArtifactEntry({ from: previousRenderEpoch, to: nextRenderEpoch })
   return true
+}
+
+type EnvironmentSetting = 'global' | 'project' | 'workdir'
+const writing = new Map<EnvironmentSetting, { reconcile: boolean }>()
+
+// 同一设置的被动刷新也会新建对象。它不能吞掉这次针对特定脚本的检查结果。
+function sameInterpreter(a: EngineEnvironment | null, b: EngineEnvironment | null): boolean {
+  return a?.python === b?.python && a?.source === b?.source &&
+    a?.project?.python === b?.project?.python && a?.project?.source === b?.project?.source &&
+    a?.project?.consent === b?.project?.consent &&
+    a?.project?.recommendation?.decision?.current_id === b?.project?.recommendation?.decision?.current_id
+}
+
+/** 全局解释器、项目解释器和运行目录各自按用户操作排序，但回包都包含整份项目快照。
+ * 另一项已经写过 / 引擎已换代时只补读，不用晚回的旧快照覆盖新选择。
+ * 写入不能撤回：早一次保存成功、后一次失败时也要读回实际设置，重新按它画图。 */
+async function writeEnvironment(
+  setting: EnvironmentSetting,
+  save: () => Promise<{ global: EngineEnvironment } | { project: ProjectEnvironment }>,
+  redraw = true,
+): Promise<boolean> {
+  const epoch = projectEpoch
+  const seen = useEnvStore.getState().env
+  const progress = bootstrapKnown
+  const mine = { reconcile: writing.get(setting)?.reconcile ?? false }
+  writing.set(setting, mine)
+  const reconcile = async () => {
+    if (await restaleProjectRenders(epoch, { retryEntry: true })) await useEnvStore.getState().refresh()
+  }
+  try {
+    const result = await save()
+    if (epoch !== projectEpoch) {
+      // 全局设置也影响新项目。只取当前项目的快照，不能采用响应里的旧项目。
+      if (setting === 'global') await useEnvStore.getState().refresh()
+      return false
+    }
+    const latest = writing.get(setting)
+    if (latest !== mine) {
+      if (latest) {
+        // A 已写入、B 仍在体检。不能展示 A 的回包，也不能让切换前的图在等待时重新生效。
+        latest.reconcile = true
+        if (redraw) await restaleProjectRenders(epoch, { retryEntry: true })
+      } else await reconcile()
+      return false
+    }
+    let patch: Partial<EnvState> = {}
+    if (seen === useEnvStore.getState().env) {
+      if ('global' in result) {
+        const env = result.global
+        if (!bootChangedInFlight(progress.boot, env.boot) && !applyBootstrap(env, (p) => { patch = p }).stale)
+          patch.env = env
+      } else if (seen && progress === bootstrapKnown) {
+        patch.env = { ...seen, project: result.project }
+      }
+    }
+    if (patch.env) useEnvStore.setState(patch)
+    // 切换已提交：先撤掉旧画面的权威性，不让慢速补读给旧渲染留下回写窗口。
+    if ((redraw || mine.reconcile) && !(await restaleProjectRenders(epoch, { retryEntry: true }))) return false
+    if (!patch.env?.project && writing.get(setting) === mine) await useEnvStore.getState().refresh()
+    return epoch === projectEpoch && writing.get(setting) === mine
+  } catch (error) {
+    if (epoch !== projectEpoch || writing.get(setting) !== mine) return false
+    const code = error instanceof ApiError ? error.body?.code : undefined
+    if (mine.reconcile || code === 'environment_selection_changed' || code === 'environment_locked') await reconcile()
+    if (epoch !== projectEpoch || writing.get(setting) !== mine) return false
+    throw error
+  } finally {
+    if (writing.get(setting) === mine) writing.delete(setting)
+  }
 }
 
 export const useEnvStore = create<EnvState>((set, get) => ({
@@ -463,6 +552,8 @@ export const useEnvStore = create<EnvState>((set, get) => ({
             : msg('engine.rewriteDone', { script: res.script }, 'errors'),
           // 改写做成了打 ✓；没确认落盘的那句是提醒，留 ⓘ
           res.durable === false ? 'info' : 'done',
+          // 「没确认落盘」不许几秒后自己消失
+          { sticky: res.durable === false },
         )
       return null
     } catch (e) {
@@ -494,6 +585,8 @@ export const useEnvStore = create<EnvState>((set, get) => ({
             ? msg('engine.scriptEditNotDurable', { script: backup.script }, 'errors')
             : msg('engine.scriptBackupRestored', { script: backup.script }, 'errors'),
           res.durable === false ? 'info' : 'done',
+          // 「没确认落盘」不许几秒后自己消失
+          { sticky: res.durable === false },
         )
       const { useRenderStore } = await import('@/store/renderStore')
       if (epoch !== projectEpoch) return null
@@ -590,13 +683,12 @@ export const useEnvStore = create<EnvState>((set, get) => ({
   },
   revertAdoptedEnvironment: async () => {
     const epoch = projectEpoch
+    const notice = get().adoptedEnvironment
     const error = await get().setProjectPython(null)
     // 「改回」记在 A 上；切到 B 之后才回来的话，B 的提示与面板一个都不动
     if (epoch !== projectEpoch) return null
     if (error) return error
-    get().dismissAdoptedEnvironment()
-    // 后端已关掉本项目的会话；每个在用的面板都要按原来的环境重建（不只是失败的那些）
-    await restaleProjectRenders(epoch)
+    if (get().adoptedEnvironment === notice) get().dismissAdoptedEnvironment()
     return null
   },
 
@@ -638,17 +730,20 @@ export const useEnvStore = create<EnvState>((set, get) => ({
     // 再读的那份在路上又被写过就不落地——store 里已经是更晚到的事实
     for (let attempt = 0; attempt < 2; attempt++) {
       const seen = get().env
+      const boot = bootstrapKnown.boot
       try {
         const env = await fetchEngineEnvironment()
+        if (bootChangedInFlight(boot, env.boot)) return
         if (epoch !== projectEpoch) return // 响应里的 project 是发请求那个项目的
         if (get().env !== seen) {
           if (attempt === 0) continue
           return
         }
-        set({ env })
-        // 安装进度主要靠 SSE：断线期间丢了终态事件，`installing` 会永久为真——环境状态里的 `{ attempt, state }`
-        // 与 SSE 同一个入口、同一套规则（旧 / 同序的快照自动丢弃，不用在这里猜先后）
-        applyBootstrap(env, (p) => set(p))
+        // 进度和环境来自同一快照。先判时序，一起发布，防止进度没倒退但解释器被旧 GET 换回去。
+        let progress: Partial<EnvState> = {}
+        if (applyBootstrap(env, (p) => { progress = p }).stale) return
+        set({ env, ...progress })
+        if (epoch !== projectEpoch) return
         // 改指表的代次（ADR 0106 §五）：重连 / 页面恢复的补拉就是这一次刷新
         const g = env.project?.input_remap?.generation
         if (typeof g === 'number') get().noteInputRemapGeneration(g)
@@ -662,13 +757,27 @@ export const useEnvStore = create<EnvState>((set, get) => ({
 
   install: async () => {
     if (get().installing) return
+    const request = ++installRequest
+    const boot = bootstrapKnown.boot
     pendingFloor = bootstrapKnown.attempt
     set({ installing: true, log: '' })
     try {
       const res = await installEngineEnvironment()
-      // 响应本身就是一份快照（带新 attempt；终态响应立即应用）。老后端没有 attempt：待定留到观察到 running / 终态
-      // 或 30 s 兜底
-      applyBootstrap(res, (p) => set(p))
+      if (request !== installRequest) return
+      const { stale, terminal } = bootChangedInFlight(boot, res.boot)
+        ? { stale: true, terminal: false }
+        : applyBootstrap(res, (p) => set(p))
+      if (stale) {
+        // 这次点击只收到旧快照。若没有更新的事件接手，结束待定并核对当前状态。
+        if (pendingFloor !== null) {
+          clearPending()
+          set({ installing: bootstrapKnown.state === 'running' })
+          void get().refresh()
+        }
+        return
+      }
+      // POST 先于事件报终态，或安装前已经可用。与事件共用同一个终态判定，只补一次完整项目状态。
+      if (terminal || ('ok' in res && res.ok === true)) void get().refresh()
       if (pendingFloor !== null && typeof res.attempt === 'number') {
         // 响应带着 (boot, attempt)：它就是这次点击的结算。attempt 比点击时更大 = 开出了新的一次（上面已采用并解除）；
         // 没变 = 这次点击没开出新尝试（已经在跑 / 装不了）——按响应里的状态说话，待定到此为止，不再等一个永远不来的新 attempt
@@ -686,6 +795,8 @@ export const useEnvStore = create<EnvState>((set, get) => ({
         }, INSTALL_PENDING_TIMEOUT_MS)
       }
     } catch (e) {
+      // 另一轮点击，或事件 / GET 已经确认这轮的进度。传输失败不能把正在进行的安装改成失败。
+      if (request !== installRequest || pendingFloor === null) return
       clearPending()
       set({
         installing: false,
@@ -697,18 +808,7 @@ export const useEnvStore = create<EnvState>((set, get) => ({
   setPython: async (path) => {
     const epoch = projectEpoch
     try {
-      const env = await setEngineEnvironment(path)
-      // 全局解释器已经改了（它不属于哪个项目），但响应里带着发请求那个项目的 `project`，切过就不写它。
-      // 也不能就此丢掉（#606 第 4 条）：切项目时那次 refresh 可能比这次 PATCH 先回，B 显示的还是旧的全局
-      // 解释器——这里按**此刻的**项目重新问一次（refresh 自己按代际判，属于 B）
-      if (epoch !== projectEpoch) {
-        await get().refresh()
-        return null
-      }
-      set({ env })
-      // PATCH 的响应现在与 GET 同形（带 `project`）；老服务端没带的话整体替换会把
-      // 受管环境 / 工作目录那几行藏到下一次无关刷新——补一次 GET（Codex 评审 P2）
-      if (!env.project) await get().refresh()
+      await writeEnvironment('global', async () => ({ global: await setEngineEnvironment(path) }))
       return null
     } catch (e) {
       if (epoch !== projectEpoch) return null
@@ -720,35 +820,34 @@ export const useEnvStore = create<EnvState>((set, get) => ({
   setProjectPython: async (path, module) => {
     const epoch = projectEpoch
     try {
-      const res = await setProjectEnvironment(path, module)
-      // A 的项目环境不写进 B 的 env（#605 评审 P1）；A 的错误也不在 B 上说
-      if (epoch !== projectEpoch) return null
-      // 项目那半边变了，全局状态里的 project 换成后端刚算出来的那份
-      const env = get().env
-      if (env) set({ env: { ...env, project: res.project } })
-      else await get().refresh()
+      await writeEnvironment('project', () => setProjectEnvironment(path, module))
       return null
     } catch (e) {
       if (epoch !== projectEpoch) return null
-      return e instanceof Error ? e.message : t('engine.setPythonFailed', { ns: 'errors' })
+      return e instanceof Error ? backendErrorText(e) : t('engine.setPythonFailed', { ns: 'errors' })
     }
   },
 
   checkEnvironment: async (opts) => {
     if (get().checkingEnvironment) return null
     const epoch = projectEpoch
+    const seen = get().env
+    const boot = bootstrapKnown.boot
+    const generation = get().probeResultsGeneration
+    const current = () =>
+      epoch === projectEpoch && boot === bootstrapKnown.boot &&
+      generation === get().probeResultsGeneration && sameInterpreter(seen, get().env)
     set({ checkingEnvironment: true })
     try {
       const res = await checkProjectEnvironment(opts)
-      // 检查结论属于发请求那个项目：A 的建议不摆到 B 上
-      if (epoch !== projectEpoch) return null
+      // 结论只属于原来的项目和解释器，不能把旧建议装到用户刚选好的环境上。
+      if (!current()) return null
       const env = get().env
       if (env?.project) set({ env: { ...env, project: { ...env.project, recommendation: res.recommendation } } })
       else await get().refresh()
       return null
     } catch (e) {
-      if (epoch !== projectEpoch) return null
-      return backendErrorText(e)
+      return current() ? backendErrorText(e) : null
     } finally {
       // 换了项目时清空已由 `resetProject` 做过；这里只收自己这一次
       if (epoch === projectEpoch) set({ checkingEnvironment: false })
@@ -766,14 +865,7 @@ export const useEnvStore = create<EnvState>((set, get) => ({
   adoptCandidate: async (candidate, script, module) => {
     const epoch = projectEpoch
     try {
-      const res = await adoptEnvironmentCandidate(candidate, script, module)
-      // 采用记在 A 上；B 的环境状态、面板与建议一个都不动
-      if (epoch !== projectEpoch) return null
-      const env = get().env
-      if (env) set({ env: { ...env, project: res.project } })
-      else await get().refresh()
-      // 后端已关掉本项目的会话；每个在用的面板按新环境重建（成功画过的也可能是按旧环境画的）
-      await restaleProjectRenders(epoch)
+      await writeEnvironment('project', () => adoptEnvironmentCandidate(candidate, script, module))
       return null
     } catch (e) {
       if (epoch !== projectEpoch) return null
@@ -785,6 +877,7 @@ export const useEnvStore = create<EnvState>((set, get) => ({
   },
 
   setWorkdirMode: async (mode, opts) => {
+    const epoch = projectEpoch
     const current = get().env?.project?.workdir?.mode ?? 'sandbox'
     // 「决定过」与「模式相同」是两件事：首开确认框里选「继续沙盒」时模式没变，但要把
     // 这个决定记下来（否则下一张图又问一遍）——那时 `confirmed` 为真，照样发 PATCH
@@ -805,21 +898,12 @@ export const useEnvStore = create<EnvState>((set, get) => ({
               confirmLabel: msg('engine.workdirConfirmOk', undefined, 'errors'),
             },
       )
-      if (!ok) return null
+      if (!ok || epoch !== projectEpoch) return null
     }
-    const epoch = projectEpoch
     try {
-      const res = await setProjectWorkdir(mode)
-      // 模式记在 A 上；B 的环境行、确认框、渲染重排、状态栏一个都不动
-      if (epoch !== projectEpoch) return null
-      const env = get().env
-      if (env) set({ env: { ...env, project: res.project } })
-      else await get().refresh()
-      if (epoch !== projectEpoch) return null
+      if (!(await writeEnvironment('workdir', () => setProjectWorkdir(mode), mode !== current))) return null
       set({ workdirConfirmation: null })
-      // cwd 改变会影响所有图：成功但缺数据的图也要重建，旧在途响应与捕获结果不能继续当权威。
-      // 只记下「继续当前目录」的决定时不作废成功图，仍由下面的门禁恢复接着跑。
-      if (mode !== current && !(await restaleProjectRenders(epoch, { retryEntry: true }))) return null
+      // 只确认当前目录也要恢复被门禁挡住的渲染。
       const { useRenderStore } = await import('@/store/renderStore')
       if (epoch !== projectEpoch) return null
       useRenderStore.getState().retryEnvironmentFailures()
@@ -840,6 +924,8 @@ export const useEnvStore = create<EnvState>((set, get) => ({
   resetProject: () => {
     // 换代**排在清空与重取之前**：之前发出的请求作废，下面这次 refresh 属于新项目
     projectEpoch += 1
+    writing.clear()
+    startupRead = null
     const env = get().env
     // 首开确认框属于旧项目：A 项目问的问题不能由 B 项目回答；已见的改指表代次也是旧项目的——
     // 新项目的第一次刷新重新记起点
@@ -881,3 +967,46 @@ export const useEnvStore = create<EnvState>((set, get) => ({
     if (terminal) void get().refresh()
   },
 }))
+
+// 启动时项目已认领，环境探测与第一条事件流可能重叠。只让这一次开流
+// 复用尚在途的读取。后续重连、恢复可见、安装与用户操作仍按原路径完整重读。
+let startupRead: {
+  epoch: number
+  pj: string | null
+  previous: EngineEnvironment | null
+  ready: Promise<void>
+} | null = null
+
+export async function refreshStartupEnvironment() {
+  const { env, refresh } = useEnvStore.getState()
+  const read = { epoch: projectEpoch, pj: currentProjectId(), previous: env, ready: refresh() }
+  startupRead = read
+  try {
+    await read.ready
+  } finally {
+    if (startupRead === read) startupRead = null
+  }
+}
+
+export async function refreshOnStreamOpen() {
+  const read = startupRead
+  startupRead = null
+  const current = () => read && read.epoch === projectEpoch && read.pj === currentProjectId()
+  if (!read?.pj || !current()) return useEnvStore.getState().refresh()
+
+  // 事件流建立前可能漏过改指。独立补拉代次，等较早的环境快照建立起点后
+  // 再比较，不能让抢先回来的新代次成了起点，漏掉作废旧图的那一步。
+  const remap = await fetchInputRemap(read.pj).catch(() => null)
+  await read.ready
+  if (!current()) return
+  const state = useEnvStore.getState()
+  if (
+    state.env === read.previous ||
+    !state.env?.project?.open ||
+    state.inputRemapSeen === null ||
+    typeof remap?.generation !== 'number'
+  ) {
+    return state.refresh()
+  }
+  state.noteInputRemapGeneration(remap.generation)
+}

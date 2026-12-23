@@ -6,12 +6,13 @@
  */
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { literal } from '@/i18n'
+import { recoveryKey } from '@/lib/docOwnership'
 import { setProjectWriteCapability } from '@/lib/autosaveProject'
 import { forgetLayoutRevisions } from '@/lib/layoutRevision'
 import { bindingForReuse, readProjectFile } from '@/lib/projectFile'
 import { setCurrentProjectId } from '@/lib/session'
 import { emptyProject, type TextObject } from '@/types/document'
-import { saveNowWithResult, startAutosave, useDocumentStore } from './documentStore'
+import { flushAutosaveBeforeQuit, loadAutosavedDocument, noteReconciledRevision, recoverLocalCopy, saveNow, saveNowWithResult, setProjectFile, startAutosave, useDocumentStore } from './documentStore'
 
 const text = (id: string): TextObject => ({
   id, type: 'text', text: id, sizePt: 9, bold: false,
@@ -24,6 +25,7 @@ const server = {
   known: false, axis: null as Axis, revision: 'legacy' as string | null,
   binding: null as null | { sequence: number; name: string; file: string; revision: string | null; dirty: boolean },
   intent: 0, confirms: 0, failConfirm: false, layoutUnavailable: false,
+  late: null as null | { gate: Promise<void>; state: 'unavailable' | 'bound' },
   puts: [] as { projectWrite: string | null; recovery: boolean }[],
 }
 const view = () => ({
@@ -44,6 +46,16 @@ globalThis.fetch = (async (url: unknown, init?: RequestInit) => {
     const revision = revisionOf(body)
     if (!edit) return json({ ok: true, saved_at: 1, revision, metadata: 'ok' })
     server.known = true; server.axis = edit.axis; server.revision = revision
+    if (server.late && u.searchParams.has('project_write')) {
+      const { gate, state } = server.late
+      server.late = null
+      if (state === 'bound') server.binding = { ...server.binding!, revision: 'L2' }
+      const result = json({ ok: true, saved_at: 1, revision, metadata: 'ok',
+        project_layout: { state: 'saved', name: '排版一', file: 'tavottofile/排版一.json', revision: 'L2' },
+        project_file: state === 'bound' ? { state, ...view() } : { state } })
+      await gate
+      return result
+    }
     if (server.layoutUnavailable && u.searchParams.has('project_write')) {
       // 项目里的工作副本写成了（L2），但 commit_project_layout 的元信息没落下
       return json({ ok: true, saved_at: 1, revision, metadata: 'ok',
@@ -81,7 +93,7 @@ beforeEach(async () => {
   await s().switchDocument({ ...emptyProject(), project: { id: 'p0', name: '空白' } }, 'd_blank')
   await settle()
   localStorage.clear()
-  Object.assign(server, { known: false, axis: null, revision: 'legacy', binding: null, intent: 0, confirms: 0, failConfirm: false, layoutUnavailable: false, puts: [] })
+  Object.assign(server, { known: false, axis: null, revision: 'legacy', binding: null, intent: 0, confirms: 0, failConfirm: false, layoutUnavailable: false, late: null, puts: [] })
   forgetLayoutRevisions()
   setCurrentProjectId('pjA')
   setProjectWriteCapability(true)
@@ -170,6 +182,27 @@ describe('项目文件写成、元信息没落下', () => {
     await settle()
   }
 
+  it.each(['unavailable', 'bound'] as const)('项目回执 %s 迟于同文件的新修订，不把刚并进来的版本退回去', async (state) => {
+    await reopenWithKnownAxis()
+    expect(server.binding?.revision).toBe('named1')
+    let release!: () => void
+    const gate = new Promise<void>((resolve) => { release = resolve })
+    server.late = { gate, state }
+    edit('before')
+    const saving = saveNowWithResult()
+    await settle()
+    expect(JSON.parse(server.puts.at(-1)!.projectWrite!).base).toBe('named1')
+    // 回执仍在路上时，用户采纳了同一文件的外部编辑，走 agentMerge 同一套对账。
+    edit('after')
+    noteReconciledRevision('d_open', 'named1', 'merged')
+    setProjectFile({ ...readProjectFile('d_open')!, revision: 'merged', dirty: true })
+    release()
+    await saving
+    expect(readProjectFile('d_open')).toMatchObject({ revision: 'merged', dirty: true })
+    await saveNowWithResult()
+    expect(JSON.parse(server.puts.at(-1)!.projectWrite!).base).toBe('merged')
+  })
+
   it('project_layout 回 saved(L2) 而 project_file 是 unavailable：本机基线跟到 L2，下一次写项目不自撞 external_change', async () => {
     await reopenWithKnownAxis()
     expect(server.binding?.revision).toBe('named1')
@@ -183,5 +216,68 @@ describe('项目文件写成、元信息没落下', () => {
     edit('b')
     await saveNowWithResult()
     expect(JSON.parse(server.puts.at(-1)!.projectWrite!).base).toBe('L2')
+  })
+})
+
+describe('打开绑定的确认仍在途时，保存只属于入口那次载入', () => {
+  it.each(['saveNowWithResult', 'saveNow'] as const)('%s 不能替换另一份排版的主稿或消耗它的恢复副本', async (entry) => {
+    // 初次打开尚未确认。服务恢复后，故意将 A 的补确认阻塞到 B 的恢复稿已在屏幕上。
+    expect(s().restoreMetaIssue?.docId).toBe('d_open')
+    Object.assign(server, { known: true, axis: { editor_id: 'editor_x', sequence: 1 }, revision: null })
+    const id = 'd_review'
+    const original = emptyProject()
+    original.canvases[0].objects.push(text('disk'))
+    const edited = structuredClone(original)
+    edited.canvases[0].objects = [text('recovered')]
+    const key = recoveryKey(id)
+    const backup = JSON.stringify(edited)
+    localStorage.setItem(key, backup)
+    let arrived!: () => void
+    const confirming = new Promise<void>((resolve) => { arrived = resolve })
+    let release!: () => void
+    const response = new Promise<void>((resolve) => { release = resolve })
+    const originalFetch = globalThis.fetch
+    const writes: string[] = []
+    globalThis.fetch = async (url, init) => {
+      const path = new URL(String(url), 'http://x').pathname
+      if (path.endsWith('/confirm') && init?.method === 'POST') {
+        arrived()
+        await response
+      }
+      if (path === '/api/autosave/' + id) {
+        if (init?.method === 'PUT') writes.push(String(init.body))
+        else return json(original, 200, { 'X-Tavotto-Revision': 'review-base' })
+      }
+      return originalFetch(url, init)
+    }
+    try {
+      const saving = entry === 'saveNow' ? saveNow() : saveNowWithResult(true)
+      await confirming
+      expect((await loadAutosavedDocument(id)).loaded).toBe(true)
+      expect(s().doc.objects[0].id).toBe('disk')
+      expect(recoverLocalCopy()).toBe(true)
+      expect(s().doc.objects[0].id).toBe('recovered')
+      const seq = s().loadSeq
+      // 打开 B 本来就有一次主稿快照。只数它完成之后的写入。
+      await flushAutosaveBeforeQuit()
+      expect(writes.map((raw) => JSON.parse(raw).canvases[0].objects[0].id)).toEqual(['disk'])
+      writes.length = 0
+      expect(localStorage.getItem(key)).toBe(backup)
+      release()
+      const result = await saving
+      expect(s().loadSeq).toBe(seq)
+      expect(writes.map((raw) => JSON.parse(raw).canvases[0].objects[0].id)).toEqual([])
+      expect(localStorage.getItem(key)).toBe(backup)
+      expect(s().saveState).toBe('dirty')
+      if (entry === 'saveNowWithResult') expect(result).toMatchObject({ wrote: false })
+      // 正对照：这次操作明确属于 B，才可以接替恢复副本。
+      expect(await saveNowWithResult()).toMatchObject({ wrote: true })
+      expect(writes).toHaveLength(1)
+      expect(JSON.parse(writes[0]).canvases[0].objects[0].id).toBe('recovered')
+      expect(localStorage.getItem(key)).toBeNull()
+    } finally {
+      release()
+      globalThis.fetch = originalFetch
+    }
   })
 })

@@ -4,7 +4,7 @@
 > 正文一字未改。速查行在 `codex-plugin/AGENTS.md` 的「按改动路径找细则」表里；这里是这一主题的**唯一全文**，
 > 改规则改这里，并同步那一行。
 > 看护用例（`codex-plugin/AGENTS.md` 那一行原「看护」格，2026-10-23 迁入；速查表不再列用例，加用例改这里）：`scripts/ci/check_generated_untracked.py`、`web/e2e/mcp-canvas.spec.ts`、`docs/acceptance/codex-desktop-canvas.md`
-> `codex-plugin/AGENTS.md`「必守要点」压缩前原文（2026-10-24，与正文同等有效）：画布 = Tavotto 前端那一份代码、唯一改动是 `engineTransport` 的可选覆盖；产物不进 git；不用「开浏览器」冒充；不发遥测
+> `codex-plugin/AGENTS.md`「必守要点」压缩前原文（2026-10-24，与正文同等有效）：画布 = Tavotto 前端那一份代码、唯一改动是 `engineTransport` 的可选覆盖；产物不进 git；不用开浏览器冒充；不发遥测
 
 <!-- agents-route
 sheet: codex-plugin/AGENTS.md
@@ -37,3 +37,9 @@ order: 130
   工具 metadata；缺一项就继续写“未验证”。
 - **内嵌 Codex 画布不发遥测**（widget 打包同一份前端代码，但没人调
   `setTelemetryEnabled`）——这是决定，不是疏漏。
+- **画布的 apply 带账本基线 `base_patches`**（`web/src/mcp/session.ts`）：画布账本只在打开时种一次，之后模型换配色 /
+  改图、桌面改子图它都看不见。会话与基线不一致时 `bridge.apply_overrides` 只叠画布相对基线改了什么（同一条画布赢），
+  不整份替换；一致时照旧全量语义。规范化结果另有修改合同挡着（ADR 0051）。看护 `tests/test_mcp_palette.py`、
+  `web/src/mcp/session.test.ts`。
+  撤销回到画过的版本时同步器认缓存、不发请求，画布传输层补发一次（`session.ts` 的 `resyncLedger`），否则会话与
+  导出停在撤销之前。

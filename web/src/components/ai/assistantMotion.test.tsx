@@ -371,7 +371,7 @@ describe('过程与正文', () => {
 describe('改图任务清单（ai_bridge._EditStage 的事实）', () => {
   const stepStates = () => [...host.querySelectorAll<HTMLElement>('[data-ai-edit-steps] [data-task-step]')].map((x) => `${x.dataset.taskStep}:${x.dataset.stepState}`)
 
-  it('进行中按 stage 勾，自动修正第 2 轮在「改脚本」上挂轮次；改成功收尾全勾、清单留着', async () => {
+  it('进行中按 stage 勾，自动修正第 2 轮在「改脚本」上挂轮次；改成功收尾清单收掉、只剩一行状态', async () => {
     await mount([session()])
     expect(stepStates()).toEqual(['read:active', 'edit:pending', 'verify:pending'])
     await act(async () => useAiStore.getState().setStage('s1', { step: 'verify', round: 1 }))
@@ -380,7 +380,8 @@ describe('改图任务清单（ai_bridge._EditStage 的事实）', () => {
     expect(stepStates()).toEqual(['read:done', 'edit:active', 'verify:pending'])
     expect(host.querySelector('[data-task-meta]')!.textContent).toBe(ai('session.round', { n: 2 }))
     await act(async () => useAiStore.getState().finish({ session: 's1', status: 'done', changed: true, diff: '-a\n+b' }))
-    expect(stepStates()).toEqual(['read:done', 'edit:done', 'verify:done'])
+    expect(host.querySelector('[data-ai-edit-steps]')).toBeNull()
+    expect(statusLine().closest('[data-ai-finished]')).not.toBeNull()
   })
 
   it('失败收尾：清单收掉，那句话回到状态行', async () => {

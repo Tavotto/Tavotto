@@ -4,7 +4,8 @@
  */
 import AxeBuilder from '@axe-core/playwright'
 import type { Page } from '@playwright/test'
-import { expect, test } from '@playwright/test'
+import { expect } from '@playwright/test'
+import { tabKey } from './keyboardNavigation'
 import { lowContrastNodes } from './contrast'
 import { resolveScanned, type ScannedNode } from './scannedNodes'
 
@@ -85,6 +86,58 @@ export const contrastCoveredByOurOwnRuler: IncompleteAllowance = {
       unreachable,
       'color-contrast 的 incomplete 里有自算判据也覆盖不到的节点——不能按规则 id 放行',
     ).toEqual([])
+  },
+}
+
+/**
+ * 键帽按钮（`.btn-primary` / `.btn-key` / `.btn-danger-key`）的底上叠着一层渐变光泽，axe 对
+ * `background-image` 判不出背景色 → color-contrast 进 incomplete。自算判据只叠 `background-color`，
+ * 也看不见渐变，所以这里自己做：节点必须落在键帽里，文字色对「键底色 + 渐变的每个色标」逐一算够 4.5:1。
+ */
+export const contrastOverKeyGradient: IncompleteAllowance = {
+  rule: 'color-contrast',
+  why: '键帽的渐变光泽让 axe 算不出背景色；这里逐节点把每个色标叠到键底色上自己算对比度',
+  verify: async (page, nodes) => {
+    const found = await resolveScanned(page, nodes)
+    const unparseable = found.filter((f) => f.found === 'unparseable').map((f) => `${f.target}（选择器解析不了）`)
+    const bad = await page.evaluate((targets) => {
+      const canvas = document.createElement('canvas')
+      canvas.width = canvas.height = 1
+      const ctx = canvas.getContext('2d', { willReadFrequently: true })!
+      // 依次叠上各层颜色后读像素；浏览器解不出的颜色返回 null（`fillStyle` 认不出时静默不改值）
+      const paint = (layers: string[]): number[] | null => {
+        ctx.clearRect(0, 0, 1, 1)
+        for (const color of layers) {
+          ctx.fillStyle = '#010203'
+          ctx.fillStyle = color
+          if (ctx.fillStyle === '#010203') return null
+          ctx.fillRect(0, 0, 1, 1)
+        }
+        return [...ctx.getImageData(0, 0, 1, 1).data]
+      }
+      const lin = (c: number) => ((c /= 255) <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4)
+      const lum = (c: number[]) => 0.2126 * lin(c[0]) + 0.7152 * lin(c[1]) + 0.0722 * lin(c[2])
+      return targets.flatMap((target) => {
+        const el = document.querySelector(target)
+        const key = el?.closest('.btn-primary, .btn-key, .btn-danger-key')
+        if (!el || !key) return [`${target}（不在键帽按钮里）`]
+        const { backgroundColor, backgroundImage } = getComputedStyle(key)
+        const base = paint([backgroundColor])
+        if (!base || base[3] < 255) return [`${target}（键底色不是不透明的：${backgroundColor}）`]
+        const stops = backgroundImage.match(/(?:rgba?|color|oklab|oklch)\([^()]*\)/g)
+        if (!stops) return [`${target}（键上没有可读的渐变色标：${backgroundImage}）`]
+        const color = getComputedStyle(el).color
+        return stops.flatMap((stop) => {
+          const bg = paint([backgroundColor, stop])
+          const fg = paint([backgroundColor, stop, color])
+          if (!bg || !fg) return [`${target}（颜色解析不了：${stop} / ${color}）`]
+          const [hi, lo] = [lum(fg), lum(bg)].sort((a, b) => b - a)
+          const ratio = (hi + 0.05) / (lo + 0.05)
+          return ratio < 4.5 ? [`${target} 在色标 ${stop} 上只有 ${ratio.toFixed(2)}:1`] : []
+        })
+      })
+    }, found.filter((f) => f.found === 'same').map((f) => f.target))
+    expect([...unparseable, ...bad], '键帽渐变上的 color-contrast 没过自算核对').toEqual([])
   },
 }
 
@@ -227,9 +280,6 @@ export async function expectAccessible(
   ).toEqual([])
 }
 
-
-/** macOS 的 WebKit 默认 Tab 不落在按钮 / 摘要上（只有 Option+Tab 才逐项走），与 keyboard-golden-path.spec.ts 的 `tabKey` 同一个约定 */
-const tabKey = () => (test.info().project.name.includes('webkit') ? 'Alt+Tab' : 'Tab')
 
 /**
  * 键盘可达：从 `root` 紧前面按 Tab 走进 `root`，再连按 Tab，直到焦点走出 `root` 或走满 `limit` 次；

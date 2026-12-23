@@ -287,11 +287,16 @@ describe('多选浮层', () => {
     await click(row('c.csv'), { metaKey: true })
     expect(menu()!.className).toContain('fixed')
     expect(menu()!.parentElement).toBe(document.body)
+    // 在行的右边：从左上角出来
+    expect(menu()!.getAttribute('data-side')).toBe('right')
+    expect(menu()!.classList.contains('origin-top-left')).toBe(true)
     const w = window.innerWidth
     Object.defineProperty(window, 'innerWidth', { configurable: true, value: 100 })
     await act(async () => void window.dispatchEvent(new Event('resize')))
     expect(menu()!.className).toContain('absolute')
     expect(menu()!.parentElement).not.toBe(document.body)
+    expect(['top', 'bottom']).toContain(menu()!.getAttribute('data-side'))
+    expect(menu()!.classList.contains('origin-top-left')).toBe(false)
     Object.defineProperty(window, 'innerWidth', { configurable: true, value: w })
   })
 

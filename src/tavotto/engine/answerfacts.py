@@ -15,7 +15,7 @@ import re
 import unicodedata
 from dataclasses import dataclass, field
 
-from . import journals as journals_mod
+from . import journals as journals_mod, preflight
 
 # --------------------------------------------------------------------------- 系列颜色
 #: 与前端 `stylePresets.PALETTE_PROP` 同一份：系列承接颜色的属性
@@ -67,6 +67,19 @@ def _name(el: dict) -> str:
     return str(el.get("label") or "")[:40]
 
 
+def _bar_group_sources(el: dict, groups: list, by_gid: dict) -> list[dict | None]:
+    """逐柱分了颜色的柱组：manifest 的 `palette_groups` 是**每根柱一个整数组号**（`[0, 1, 0]`），
+    第 k 根柱的 gid 是 `${el.gid}.bar_${k}`；每个组号取第一根在清单里的柱。同口径 `barColorGroups`（stylePresets.ts）。"""
+    first: dict[int, dict | None] = {}
+    for k, g in enumerate(groups):
+        if isinstance(g, bool) or not isinstance(g, int) or g < 0:
+            continue
+        bar = by_gid.get(f"{el.get('gid')}.bar_{k}")
+        if bar is not None and g not in first:
+            first[g] = bar
+    return [first[g] for g in sorted(first)]
+
+
 def series_colors(manifest: object) -> list[dict]:
     """图里参与配色的系列颜色 `[{name, color}]`（去重、按出现顺序、至多 `MAX_SERIES` 种）。取法同前端 `canvasPaletteColors`：
     折线 / 散点 / 柱组的承接属性，装饰线（`palette_series: false`）不算，逐柱分了颜色的柱组每种颜色算一种，`none` 不算。"""
@@ -80,13 +93,7 @@ def series_colors(manifest: object) -> list[dict]:
             continue
         groups = el.get("palette_groups") if el.get("role") == "bar_series" else None
         sources = (
-            [
-                by_gid.get(g[0])
-                for g in groups
-                if isinstance(g, list) and g and isinstance(g[0], str)
-            ]
-            if isinstance(groups, list) and groups
-            else [el]
+            _bar_group_sources(el, groups, by_gid) if isinstance(groups, list) and groups else [el]
         )
         for src in sources:
             if src is None:
@@ -204,9 +211,6 @@ def vision_fact(v: dict) -> str:
 
 
 # --------------------------------------------------------------------------- 印刷尺寸
-_FONT_PROPS = ("fontsize", "tick_fontsize", "title_fontsize")
-
-
 def _num(v: object) -> float | None:
     if isinstance(v, bool) or not isinstance(v, (int, float)):
         return None
@@ -225,15 +229,17 @@ def figure_width_mm(manifest: object) -> float | None:
 
 
 def min_font_pt(manifest: object) -> float | None:
-    vals = []
-    for el in _elements(manifest):
-        if _hidden(el):
-            continue
-        fs = _fields(el)
-        for p in _FONT_PROPS:
-            n = _num(fs.get(p, {}).get("value"))
-            if n is not None:
-                vals.append(n)
+    """画出来的文字里最小的字号。与预检同一个判据与迭代器（`preflight._iter_font_elements`：
+    只量画出来的文字元素，不量图例 / 色条容器上的字号设置器，整体藏起来的图例里的条目也不算）。"""
+    if not isinstance(manifest, dict):
+        return None
+    vals = [
+        n
+        for _el, size in preflight._iter_font_elements(
+            manifest, preflight._hidden_legends(manifest)
+        )
+        if (n := _num(size)) is not None
+    ]
     return min(vals) if vals else None
 
 
@@ -366,24 +372,38 @@ def journal_table(ids: list[str]) -> dict | None:
         if jid not in listed:
             continue
         try:
-            p = journals_mod.journal_profile(jid)
+            o = journals_mod.journal_override(jid)
         except Exception:  # noqa: BLE001
             continue
-        widths = p.get("widths_mm") or {}
-        ff = p.get("font_family") or {}
+        # 只读期刊自己（连同出版社）写下的值：`journal_profile` 会并入 journal-base 的兜底值（如 300 dpi），
+        # 那不是这本刊的规定，没写的项保持 None（界面写「未规定」）
+        widths = o.get("widths_mm") or {}
+        ff = o.get("font_family") or {}
         fonts = [
             f
             for f in [ff.get("latin"), *(ff.get("latin_accepted") or [])]
             if isinstance(f, str) and f
         ]
+        body_min = next(
+            (
+                a.get("value_pt")
+                for a in o.get("advisories") or []
+                if isinstance(a, dict)
+                and a.get("check") == "font-size-recommended"
+                and a.get("role") == "body_min"
+            ),
+            None,
+        )
         cols.append({"id": jid, "label": listed[jid]})
         rows_by["single_mm"].append(_num(widths.get("single")))
         rows_by["double_mm"].append(_num(widths.get("double")))
         rows_by["min_font_pt"].append(
-            _num(p.get("min_effective_font_size_pt")) or _num(p.get("absolute_min_font_size_pt"))
+            _num(o.get("min_effective_font_size_pt"))
+            or _num(o.get("absolute_min_font_size_pt"))
+            or _num(body_min)
         )
         rows_by["fonts"].append(" / ".join(dict.fromkeys(fonts))[:60] or None)
-        rows_by["min_dpi"].append(_num(p.get("min_raster_dpi")))
+        rows_by["min_dpi"].append(_num(o.get("min_raster_dpi")))
     if len(cols) < 2:
         return None
     rows = []
@@ -651,8 +671,10 @@ def relations_fact(d: dict) -> str:
 #: 色觉事实只在这句话问到颜色、打印，或要整体检查 / 改进时才交给模型（Desk c-0fbb29fd4f）：
 #: 一直带着时，问字号、线宽、图例位置的回答也会顺带一句「另外，……几乎分不开」（12-22 评测：顺带提及 32% → 49%）
 VISION_TOPIC = re.compile(
-    r"色|打印|灰度|检查|核对|问题|投|期刊|审稿|改进|优化|好看|建议|合规|要改"
-    r"|colou?r|palette|print|gr[ae]y|blind|check|review|problem|issue|submi|journal|improve",
+    r"色|红绿|黑白|灰|打印|检查|核对|问题|投|期刊|审稿|改进|优化|好看|建议|合规|要改"
+    r"|分得清|分不清|分辨|区分|辨认|看得清|看不清"
+    r"|colou?r|palette|print|gr[ae]y|blind|deuter|protan|tritan|monochrom|black.{0,3}white"
+    r"|distinguish|differentiat|tell apart|check|review|problem|issue|submi|journal|improve",
     re.IGNORECASE,
 )
 

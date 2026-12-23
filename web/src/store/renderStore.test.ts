@@ -226,7 +226,7 @@ describe('building：文件级的构建提示不写进变体条目', () => {
 })
 
 describe('building：SSE 终局事件丢了也不会一直挂着「首次构建中」', () => {
-  const ok = () => ({ rev: 1, manifest: manifest('Fig1'), warnings: [], preview: { mode: 'vector' } })
+  const ok = () => ({ rev: 1, manifest: manifest('Fig1'), svg: '<svg/>', warnings: [], preview: { mode: 'vector' } })
 
   it('渲染响应回来、没有 render.done：响应落定时撤掉文件级 building', async () => {
     const store = useRenderStore.getState()
@@ -331,6 +331,7 @@ describe('native 图与文档不一致（Codex #549 第八轮）：文件级，�
   const ok = (unrestored?: number) => ({
     rev: 1,
     manifest: manifest('Fig1'),
+    svg: '<svg/>',
     warnings: [],
     ...(unrestored === undefined ? {} : { unrestored }),
   })
