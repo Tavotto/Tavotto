@@ -142,6 +142,7 @@ from overrides import (
     COPY_LABEL_SUFFIX,
     HATCHES,
     LINE_POINTS_MAX,
+    NO_COLOR,
     FigState,
     SeriesGroup,
     _arrow_style,
@@ -2780,6 +2781,38 @@ def _gradient_legend_value(coll, gid: str) -> dict:
     }
 
 
+def _mark_mixed(field: dict, mixed) -> dict:
+    """一个元素里有多个成员、它们的取值并不相同时，字段带只读事实 `mixed: true`（加字段协议，老前端忽略）。
+
+    `value` 仍是第一个成员（或平均）的值，给取色盘 / 拖动当起点；界面看到 `mixed` 就写「多个值」，
+    不拿其中一个冒充全体。只在真的不同时才出现，缺席 = 全体一致。"""
+    if mixed:
+        field["mixed"] = True
+    return field
+
+
+def _differ(values) -> bool:
+    """一组可直接比较的取值是不是不全相同。"""
+    it = iter(values)
+    first = next(it, None)
+    return any(v != first for v in it)
+
+
+def _rgba_differ(rgba) -> bool:
+    """逐行颜色**显示出来**是不是不全相同：口径同 `to_hex`——比 RGB 与「有没有颜色」，不比半透明的程度
+    （不透明度另有字段）。整列向量化：几万个点的散点每次出清单都要问一遍。"""
+    import numpy as np  # noqa: PLC0415 — worker 侧有科学栈
+
+    a = np.asarray(rgba, dtype=float)
+    if a.ndim != 2 or len(a) < 2 or a.shape[1] != 4:
+        return False
+    drawn = a[:, 3] != 0
+    if drawn.all():
+        # 半级 8 位以内的差在色号上看不出来
+        return bool((np.abs(a[:, :3] - a[0, :3]) > 0.5 / 255).any())
+    return bool(drawn.any())  # 有的画、有的不画
+
+
 def _collection_fields(coll, state: FigState, gid: str, *, label: bool) -> list[dict]:
     """Collection family 的字段表——**由能力探针驱动，不由类名驱动**。
 
@@ -2830,10 +2863,20 @@ def _collection_fields(coll, state: FigState, gid: str, *, label: bool) -> list[
             )
         else:
             fc = collection_face_rgba(coll)
-            fields.append(fill_color_field(to_hex(fc[0]) if len(fc) else "#000000"))
+            # 一行都没有 = 没有填充（空心散点），不是黑色（与 `to_hex` 对透明色的口径一致）
+            fields.append(
+                _mark_mixed(
+                    fill_color_field(to_hex(fc[0]) if len(fc) else NO_COLOR), _rgba_differ(fc)
+                )
+            )
     if "sizes" in caps:
         sizes = collection_sizes(coll)
-        fields.append(point_size_field(round(float(np.mean(sizes)), 1) if len(sizes) else 20.0))
+        fields.append(
+            _mark_mixed(
+                point_size_field(round(float(np.mean(sizes)), 1) if len(sizes) else 20.0),
+                len(sizes) > 1 and np.ptp(sizes) > 0.05,
+            )
+        )
     if "marker" in caps:
         # marker 形状可整体替换（set_paths）；"original" = 脚本原始路径。
         # **`"original"` 说不出形状**——它是「继承脚本」这一档，不是一个图形。
@@ -2852,17 +2895,16 @@ def _collection_fields(coll, state: FigState, gid: str, *, label: bool) -> list[
                 _marker_original(state, gid, "marker", _marker_shape_of_paths),
             )
         )
+    # 没有边色 = 没有描边（`fill_between` 的默认就是这样），不是一条黑边
+    stroke = collection_stroke_fields(
+        to_hex(ec[0]) if len(ec) else NO_COLOR, lw[0] if len(lw) else 0.0
+    )
+    _mark_mixed(stroke[0], _rgba_differ(ec))
+    _mark_mixed(stroke[1], len(lw) > 1 and np.ptp(lw) > 0.005)
     fields += [
         # 描边：`TriMesh` 连边都不画（`draw_gouraud_triangles` 只接顶点颜色），
         # 判据 `overrides.honours_stroke`
-        *(
-            collection_stroke_fields(
-                to_hex(ec[0]) if len(ec) else "#000000",
-                lw[0] if len(lw) else 0.0,
-            )
-            if "stroke" in caps
-            else []
-        ),
+        *(stroke if "stroke" in caps else []),
         # **显示值与 handler 的 getter 必须同源**：这一族的 linestyle 走
         # `_get_linecoll_ls`（未缩放规格），所以反查也只能用 Collection 那条
         # `_linecoll_linestyle_name`。用 Line2D 那条 `_linestyle_name` 的话，
@@ -3165,20 +3207,26 @@ def _linecoll_fields(coll) -> list[dict]:
     colors = np.atleast_2d(coll.get_color())
     lw = coll.get_linewidths()
     return [
-        {
-            "prop": "color",
-            "type": "color",
-            "value": to_hex(colors[0]) if len(colors) else "#000000",
-        },
-        {
-            "prop": "linewidth",
-            "type": "number",
-            "value": round(float(lw[0]), 2) if len(lw) else 1.0,
-            "min": 0,
-            "max": 8,
-            "step": 0.1,
-            "unit": "pt",
-        },
+        _mark_mixed(
+            {
+                "prop": "color",
+                "type": "color",
+                "value": to_hex(colors[0]) if colors.size else NO_COLOR,
+            },
+            _rgba_differ(colors),
+        ),
+        _mark_mixed(
+            {
+                "prop": "linewidth",
+                "type": "number",
+                "value": round(float(lw[0]), 2) if len(lw) else 1.0,
+                "min": 0,
+                "max": 8,
+                "step": 0.1,
+                "unit": "pt",
+            },
+            len(lw) > 1 and np.ptp(lw) > 0.005,
+        ),
         {
             "prop": "linestyle",
             "type": "enum",
@@ -3199,7 +3247,8 @@ def _bar_series_fields(grp) -> list[dict]:
     lab = str(grp.container.get_label() or "") if grp.container is not None else ""
     horizontal = getattr(grp.container, "orientation", None) == "horizontal"
     shapes = getattr(r0, "_tavotto_bar_shapes", ())
-    return [
+    alphas = [1.0 if r.get_alpha() is None else round(float(r.get_alpha()), 2) for r in rects]
+    fields = [
         {"prop": "label", "type": "text", "value": "" if lab.startswith("_") else lab},
         *bar_paint_fields(
             {
@@ -3224,10 +3273,21 @@ def _bar_series_fields(grp) -> list[dict]:
         ),
         bar_width_field(r0.get_width()),
         *([bar_width_field(r0.get_height(), horizontal=True)] if horizontal else []),
-        opacity_field(1.0 if r0.get_alpha() is None else round(float(r0.get_alpha()), 2)),
+        opacity_field(alphas[0]),
         {"prop": "visible", "type": "bool", "value": bool(r0.get_visible())},
         layer_order_field(round(float(r0.get_zorder()), 1)),
     ]
+    # 整组的一行说的是全体柱：有一根不同就不能拿第一根冒充（单根柱另有自己的字段）
+    differ = {
+        "facecolor": _differ(_patch_face_hex(r) for r in rects),
+        "edgecolor": _differ(to_hex(r.get_edgecolor()) for r in rects),
+        "linewidth": _differ(round(float(r.get_linewidth()), 2) for r in rects),
+        "alpha": _differ(alphas),
+        "visible": _differ(bool(r.get_visible()) for r in rects),
+    }
+    for f in fields:
+        _mark_mixed(f, differ.get(f["prop"]))
+    return fields
 
 
 def _script_bar_colors(grp, gid: str, state: FigState) -> list:
@@ -3843,7 +3903,7 @@ def _handle_color_of(h):
         c = h.get_color()
         return c[0] if len(c) else "#000000"
     fc = h.get_facecolor()
-    return fc[0] if len(fc) else "#000000"
+    return fc[0] if len(fc) else NO_COLOR  # 空心示意没有填充，不是黑色
 
 
 def _tick_family_field(ts: TickSet) -> dict:
@@ -4038,6 +4098,19 @@ def _tick_fields(ts: TickSet) -> list[dict]:
             "group": "刻度定位",
         },
     ]
+    # 整组刻度文字的一行说的是全体：有一个不同就标 `mixed`，不拿第一个冒充
+    labels = ts.labels
+    differ = {
+        "fontsize": lambda t: round(float(t.get_fontsize()), 2),
+        "fontfamily": lambda t: tuple(t.get_fontfamily() or ()),
+        "weight": lambda t: str(t.get_fontweight()),
+        "style": lambda t: str(t.get_fontstyle()),
+        "color": lambda t: to_hex(t.get_color()),
+    }
+    for f in fields:
+        read = differ.get(f["prop"])
+        if read is not None:
+            _mark_mixed(f, _differ(read(t) for t in labels))
     if line is not None:
         fields.extend(_axis_line_fields(line))
     if hasattr(axis, "_tavotto_tick_background_visible"):

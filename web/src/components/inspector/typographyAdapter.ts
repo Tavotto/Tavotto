@@ -45,7 +45,7 @@ import type { PanelObject, SourceFace, TextObject } from '@/types/document'
 // 画布标注上的撤销粒度会不一样，而两处都「看起来对」。
 import { GESTURE_QUIET_MS, idleSessionOpen } from './elementWrite'
 import { useTextStyleAdapter } from './textStyleAdapter'
-import type { OverrideState } from './textStyleModel'
+import { fieldMixed, type OverrideState } from './textStyleModel'
 
 /**
  * 排版控件的**唯一数据接口**（ADR 0032）。
@@ -190,6 +190,8 @@ export function useFigureTypography(
     const values = fontValues(part)
     if (!values.length || !mergedFamily) return { kind: 'unsupported', reason: 'not_in_manifest' }
     if (values.some((v) => v !== values[0])) return { kind: 'mixed' }
+    // 一条轴的刻度文字各用各的字体：第一个的字体不冒充整组
+    if (part === 'primary' && elements.some((e) => fieldMixed(panel, e, 'fontfamily'))) return { kind: 'mixed' }
     return { kind: 'uniform', value: values[0] }
   }
   const latinOnly = new Set(displayManifest?.font_latin_only_families ?? [])

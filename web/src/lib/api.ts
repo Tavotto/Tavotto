@@ -4142,6 +4142,11 @@ export interface EditableField {
     | 'number_list'
     | 'gradient'
   value: unknown
+  /**
+   * 这一个元素里有多个成员（散点的各个点、柱组的各根柱、一条轴的各个刻度文字），它们的取值并不相同。
+   * 此时 `value` 只是第一个成员（点大小是平均）的值，界面写「多个值」。缺席 = 全体一致；老引擎不发它。
+   */
+  mixed?: boolean
   /** Current layout units per stored data unit, e.g. columns sharing a category. */
   display_scale?: number
   min?: number
