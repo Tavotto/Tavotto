@@ -12,6 +12,8 @@ matplotlib 会把 `⁵` `⁻` 画成 .notdef 方框（实测三个字符画出�
 装没装字体」，不是判据。回退链自己的兑现凭据在 `tests/test_cjk_figure_text.py`。
 """
 
+import subprocess
+
 import pytest
 
 from tavotto.engine import pool
@@ -127,37 +129,52 @@ def test_tick_labels_and_legend_text_are_measured_too(library):
     assert legend.get("glyphs_missing") == ["样", "品"]
 
 
-def test_named_family_without_the_glyphs_reports_them(library):
-    """脚本/用户选了 Times New Roman 时，`⁻` `²` 这类要么缺、要么退到别的脸。
+@pytest.fixture(scope="module", params=["STIXGeneral", "Times New Roman"])
+def named_primary(request):
+    """在 worker 的解释器里单独问 FreeType。不能用被测的缺字报告决定是否跳过。"""
+    family = request.param
+    probe = """
+import sys
+from matplotlib import font_manager as fm
+try:
+    path = fm.findfont(fm.FontProperties(family=[sys.argv[1]]), fallback_to_default=False)
+except ValueError:
+    print("absent")
+else:
+    print("covered" if fm.get_font(path).get_char_index(0x207B) else "fallback")
+"""
+    status = subprocess.run(
+        [WORKER_PY, "-c", probe, family],
+        capture_output=True,
+        check=True,
+        encoding="utf-8",
+        errors="replace",
+        timeout=60,
+    ).stdout.strip()
+    if family == "Times New Roman" and status == "absent":
+        pytest.skip("worker 解释器的字体表里没有 Times New Roman")
+    assert status in {"covered", "fallback"}
+    if family == "STIXGeneral":
+        # matplotlib 自带的对照字体：必须走到真正的逐字形回退，所有平台都要测。
+        assert status == "fallback"
+    return family, status == "fallback"
 
-    两种都必须被报出来，而且**分成两张单子**：一张是方框，一张是「画出来了
-    但不是这张脸」。压成一句的话，用户看到红灯却发现图上好好的。
-    """
-    man = _manifest(
-        library, [{"gid": "axes_0.xlabel", "prop": "fontfamily", "value": "Times New Roman"}]
-    )
+
+def test_named_family_without_the_glyphs_reports_them(library, named_primary):
+    """用户选的族不变，主字体缺少的上标负号必须报告，已有的不能误报。"""
+    family, needs_fallback = named_primary
+    man = _manifest(library, [{"gid": "axes_0.xlabel", "prop": "fontfamily", "value": family}])
     el = _el(man, "axes_0.xlabel")
     reported = set(el.get("glyphs_missing") or []) | set(el.get("glyphs_fallback") or [])
-    if not reported:
-        pytest.skip("这台机器上没装 Times New Roman（选项表里也就不会有它）")
-    assert "⁻" in reported
-    # 用户选的那个族仍然是 manifest 报的那个——回退尾巴不许改变「当前值」
+    assert ("⁻" in reported) == needs_fallback
     fam = next(f["value"] for f in el["editable"] if f["prop"] == "fontfamily")
-    assert fam == "Times New Roman"
+    assert fam == family
 
 
-def test_fallback_tail_keeps_the_glyphs_out_of_the_missing_list(library):
-    """回退尾巴的**兑现凭据**：换成 Times New Roman 之后 `⁻` 不该是方框。
-
-    只设一个字体名时它就是方框（那正是改造前的行为）；`_family_chain()`
-    带上 DejaVu Sans 之后 matplotlib 逐字形退过去。所以这里断言的是
-    「它出现在 fallback 那张单子上，而不是 missing 那张」。
-    """
-    man = _manifest(
-        library, [{"gid": "axes_0.xlabel", "prop": "fontfamily", "value": "Times New Roman"}]
-    )
+def test_fallback_tail_keeps_the_glyphs_out_of_the_missing_list(library, named_primary):
+    """DejaVu Sans 尾巴盖得住上标负号，即使主字体缺它也不许画方框。"""
+    family, needs_fallback = named_primary
+    man = _manifest(library, [{"gid": "axes_0.xlabel", "prop": "fontfamily", "value": family}])
     el = _el(man, "axes_0.xlabel")
-    if not (el.get("glyphs_fallback") or el.get("glyphs_missing")):
-        pytest.skip("这台机器上没装 Times New Roman")
     assert "⁻" not in (el.get("glyphs_missing") or [])
-    assert "⁻" in (el.get("glyphs_fallback") or [])
+    assert ("⁻" in (el.get("glyphs_fallback") or [])) == needs_fallback

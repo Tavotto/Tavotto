@@ -10,7 +10,8 @@ import { useRetryingSrc } from '@/lib/imgRetry'
 import { drillKey, type IssueItem, type PassedFigure, type ProblemDrill } from '@/lib/problemList'
 import type { SubplotPart } from '@/lib/subplotParts'
 import { cn } from '@/lib/utils'
-import type { ValidationIssue } from '@/lib/validation'
+import { Badge } from '@/components/ui/Badge'
+import { ruleDomain, type ValidationIssue } from '@/lib/validation'
 import { issueAriaLabel, issueDetailText, issueTitle, issueValues, sharedTarget, subjectName } from '@/lib/validationText'
 import { useAssetStore } from '@/store/assetStore'
 import { useDocumentStore } from '@/store/documentStore'
@@ -240,6 +241,10 @@ export function IssueItemRow({ item, level }: { item: IssueItem; level: 'needs' 
       .join(' · ')
   }
   const meta = [subject, detail].filter(Boolean).join(' · ')
+  const domain = level === 'suggest' ? ruleDomain(item.ruleCode) : null
+  const domainText = domain ? pr(domain === 'science' ? 'domainScience' : 'domainSpec') : null
+  // 读屏也要听到行尾的类型标注（aria-label 会盖住按钮里的可见文字）
+  const withDomain = (label: string) => (domainText ? `${label} · ${domainText}` : label)
   const title = issueTitle(issue)
   const acts = single || fixable.length > 0
   const showActs = hot || selected || techOpen
@@ -259,9 +264,19 @@ export function IssueItemRow({ item, level }: { item: IssueItem; level: 'needs' 
   const body = (
     <>
       <ProblemThumb objectId={item.objectId} part={item.part} size="lg" fallback={item.objectId ? Image : LayoutGrid} />
-      <span className="flex min-w-0 flex-1 flex-col justify-center" style={fade}>
-        <span className="truncate text-base leading-[18px]">{title}</span>
-        <span data-problem-item-meta className={cn(rowMetaClass(selected), 'truncate leading-[15px]')}>
+      {/* 带类型徽章的行：悬停按钮下移到第二行右侧（维护者 Desk 定），渐隐只作用于第二行，标题与徽章始终完整；
+          文字块贴上沿（pt-1）给第二行右侧的按钮让出高度 */}
+      <span className={cn('flex min-w-0 flex-1 flex-col', domainText ? 'justify-start pt-1' : 'justify-center')} style={domainText ? undefined : fade}>
+        <span className="flex min-w-0 items-center gap-2">
+          <span className="min-w-0 flex-1 truncate text-base leading-[18px]">{title}</span>
+          {/* 建议档：第一行右端一枚中性圆角矩形徽章（各行右对齐），标明是「科学表达」还是「图片规范」；不收缩，标题先被省略 */}
+          {domainText && (
+            <Badge data-problem-domain={domain} tone="neutral" className="rounded-md">
+              {domainText}
+            </Badge>
+          )}
+        </span>
+        <span data-problem-item-meta className={cn(rowMetaClass(selected), 'truncate leading-[15px]')} style={domainText ? fade : undefined}>
           {meta}
         </span>
       </span>
@@ -278,28 +293,35 @@ export function IssueItemRow({ item, level }: { item: IssueItem; level: 'needs' 
       className={cn('relative', ROW_DIVIDER, DIVIDER_FROM[level])}
     >
       {single ? (
-        <button
-          type="button"
-          {...rowBind}
-          data-issue-row
-          // 稳定的机器标识（规则码 + 画布对象 id），新手教程按它找那一行；aria-label 是本地化文案，不能当选择器
-          data-issue-rule={issue.ruleCode}
-          data-issue-object={item.objectId ?? undefined}
-          aria-current={selected ? 'true' : undefined}
-          aria-label={issueAriaLabel(issue)}
-          title={issueDetailText(issue)}
-          onClick={() => tree.onLocate(issue)}
-          className={rowClass}
-        >
-          {body}
-        </button>
+        <TechPopover
+          issue={issue}
+          open={techOpen}
+          onOpenChange={setTechOpen}
+          trigger={
+            <button
+              type="button"
+              {...rowBind}
+              data-issue-row
+              // 稳定的机器标识（规则码 + 画布对象 id），新手教程按它找那一行；aria-label 是本地化文案，不能当选择器
+              data-issue-rule={issue.ruleCode}
+              data-issue-object={item.objectId ?? undefined}
+              aria-current={selected ? 'true' : undefined}
+              aria-label={withDomain(issueAriaLabel(issue))}
+              title={issueDetailText(issue)}
+              onClick={() => tree.onLocate(issue)}
+              className={rowClass}
+            >
+              {body}
+            </button>
+          }
+        />
       ) : (
         <button
           type="button"
           {...rowBind}
           onClick={() => tree.toggle(drill, false)}
           aria-expanded={open}
-          aria-label={pr('itemAria', { title, subject, count: item.issues.length })}
+          aria-label={withDomain(pr('itemAria', { title, subject, count: item.issues.length }))}
           title={meta}
           className={rowClass}
         >
@@ -311,7 +333,8 @@ export function IssueItemRow({ item, level }: { item: IssueItem; level: 'needs' 
           {...rowBind}
           data-problem-trail
           className={cn(
-            'absolute right-2 top-0 flex h-12 items-center justify-end gap-0.5 transition-opacity duration-fast',
+            'absolute right-2 flex items-center justify-end gap-0.5 transition-opacity duration-fast',
+            domainText ? 'bottom-0 h-6 [&_button]:h-6' : 'top-0 h-12',
             showActs ? 'opacity-100' : 'opacity-0',
           )}
         >
@@ -320,7 +343,6 @@ export function IssueItemRow({ item, level }: { item: IssueItem; level: 'needs' 
               <IssueJournalSource issue={issue} />
               <RasterKindConfirm issue={issue} activeCanvasId={tree.activeCanvasId} />
               <FixButton issue={issue} variant="secondary" />
-              <TechPopover issue={issue} open={techOpen} onOpenChange={setTechOpen} />
             </>
           ) : (
             <FixCountButton issues={fixable} variant="secondary" />

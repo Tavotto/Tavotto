@@ -259,12 +259,12 @@ describe('每个状态 × 每个语种：一句话 + 至多一个主按钮', () 
       await act(async () => review()!.click())
       const d = dialog()!
       expect(visibleBlocks(d).map((b) => b.text)).toEqual([
-        ot('dialog.heading'),
+        ot('dialog.headingConfirm'),
         ot('dialog.confirmUnverified', { count: 1 }),
         'lab_tools',
+        'lab-tools>=1.2',
         t('engine.repairDetails', { ns: 'errors' }),
         ot('btn.back'),
-        t('prep.btn.later', { ns: 'workspace' }),
         ot('btn.confirmInstall'),
       ])
       expect(visibleSentenceCount(d, lng)).toBe(1)
@@ -337,7 +337,9 @@ describe('提交与确认', () => {
     expect(row.textContent).toContain('lab-tools>=1.2')
     expect(row.querySelector('[data-origin-trust="user_specified_unverified"]')?.textContent).toBe(ot('detail.userSpecifiedBadge'))
     expect(dialog()!.querySelector('[data-origin-place]')?.textContent).toBe(`${t('prep.detail.installTo', { ns: 'workspace' })} · ${t('prep.install.managedPlace', { ns: 'workspace', product: PRODUCT_NAME })}`)
-    expect((dialog()!.querySelector('[data-origin-confirmed="lab_tools"]') as HTMLInputElement).readOnly).toBe(true)
+    // 第二步的包名是只读文字、不是输入框；底部没有「稍后」
+    expect(dialog()!.querySelector('[data-origin-confirmed="lab_tools"]')?.tagName).toBe('SPAN')
+    expect(dialog()!.querySelector('[data-origin-later]')).toBeNull()
     await act(async () => (dialog()!.querySelector('[data-origin-back]') as HTMLButtonElement).click())
     expect(useDepRepairStore.getState().originPlan).toBeNull()
     expect(input('lab_tools')!.value).toBe('lab-tools>=1.2')

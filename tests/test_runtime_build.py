@@ -11,12 +11,14 @@ macos-x86_64）。分层的意义只有一条：一个平台的 wheel 绝不能�
 """
 
 import ast
+import base64
 import json
 import os
 import re
 import shutil
 import subprocess
 import sys
+import xml.etree.ElementTree as ET
 from pathlib import Path
 from textwrap import dedent
 
@@ -789,6 +791,117 @@ def test_prune_removes_test_dirs_only(tmp_path, kind, rel):
 
 
 # ---------------- 预编译 ------------------------------------------------------
+def test_startup_stdlib_probe_uses_target_and_ignores_host(tmp_path, monkeypatch):
+    import venv
+
+    root = tmp_path / "目标 环境"
+    venv.EnvBuilder(with_pip=False).create(root)
+    exe = root / ("Scripts/python.exe" if os.name == "nt" else "bin/python")
+    site = Path(
+        subprocess.check_output(
+            [
+                exe,
+                "-I",
+                "-B",
+                "-c",
+                "import sys, sysconfig; sys.stdout.buffer.write(sysconfig.get_path('purelib').encode())",
+            ],
+            text=True,
+            encoding="utf-8",
+        ).strip()
+    )
+    site.mkdir(parents=True, exist_ok=True)
+    module = site / "matplotlib.py"
+    module.write_text(
+        """import html.parser, os, sys
+assert sys.dont_write_bytecode and sys.flags.isolated
+assert os.path.samefile(os.environ['MPLCONFIGDIR'], os.getcwd())
+assert os.environ['MPLBACKEND'] == 'Agg'
+assert 'MATPLOTLIBRC' not in os.environ
+""",
+        encoding="utf-8",
+    )
+    (tmp_path / "matplotlib.py").write_text("raise RuntimeError('host')\n", encoding="utf-8")
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("PYTHONPATH", str(tmp_path))
+    monkeypatch.setenv("MPLCONFIGDIR", str(tmp_path))
+    monkeypatch.setenv("MATPLOTLIBRC", str(tmp_path))
+    modules = brt._startup_stdlib_modules(exe)
+    assert any(p.parts[-2:] == ("html", "parser.py") for p in modules)
+    assert module not in modules
+    assert not list(site.rglob("*.pyc"))
+
+
+@pytest.mark.parametrize("target_name", ALL_TARGETS)
+def test_precompile_reuses_only_observed_bundled_stdlib(tmp_path, target_name, lock, monkeypatch):
+    import importlib.util
+    import marshal
+
+    target = lock["targets"][target_name]
+    root = tmp_path / "运行 目录"
+    site = brt.site_packages(root, target)
+    site.mkdir(parents=True)
+    library = site.parent
+    used = library / "sample_module.py"
+    cold = library / "unused.py"
+    dependency = site / "external.py"
+    outside = tmp_path / "outside.py"
+    for parent in [used, cold, dependency, outside]:
+        parent.write_text("value = 1\n", encoding="utf-8")
+
+    def cache(src):
+        return Path(importlib.util.cache_from_source(str(src)))
+
+    calls = []
+
+    def observe(exe):
+        calls.append(exe)
+        return [used, used, dependency, outside, library / "no.py", library / "data.txt"]
+
+    exe = Path(sys.executable)
+    monkeypatch.setattr(brt, "interpreter", lambda *_: exe)
+    monkeypatch.setattr(brt, "_startup_stdlib_modules", observe)
+    brt.precompile(root, target)
+    assert not cache(outside).exists() and not cache(cold).exists()
+    # Third-party packages keep their established build policy.
+    assert int.from_bytes(cache(dependency).read_bytes()[4:8], "little") == 1
+    if target["kind"] == brt.KIND_WINDOWS:
+        assert calls == [] and not cache(used).exists()
+        return
+
+    header = cache(used).read_bytes()
+    assert calls == [exe]
+    assert header[:4] == importlib.util.MAGIC_NUMBER
+    assert int.from_bytes(header[4:8], "little") == 3
+    assert header[8:16] == importlib.util.source_hash(used.read_bytes())
+    assert Path(marshal.loads(header[16:]).co_filename) == used.relative_to(root)
+    # A copied runtime must read the cache across mtime changes, and still
+    # reject a stale cache if the source is replaced with equal-sized text.
+    moved = tmp_path / "moved"
+    root.rename(moved)
+    actual = moved / used.relative_to(root)
+    timestamp = actual.stat().st_mtime + 1234
+    os.utime(actual, (timestamp, timestamp))
+    code = """
+import importlib.machinery, sys
+def reject(*args, **kwargs):
+    raise RuntimeError('unexpected compile')
+if sys.argv[2] == '1':
+    importlib.machinery.SourceFileLoader.source_to_code = reject
+sys.path.insert(0, sys.argv[1])
+import sample_module
+assert sample_module.value == int(sys.argv[2])
+"""
+    for value in (1, 2):
+        if value == 2:
+            actual.write_text("value = 2\n", encoding="utf-8")
+            os.utime(actual, (timestamp, timestamp))
+        subprocess.run(
+            [exe, "-I", "-B", "-S", "-c", code, str(actual.parent), str(value)], check=True
+        )
+        assert cache(actual).read_bytes() == header
+
+
 def test_precompile_uses_hash_invalidation_not_timestamps():
     """运行时带 `-B` 起（安装目录零写入），所以 .pyc 必须在构建期编好。
 
@@ -974,6 +1087,74 @@ def _engine_source_datas(*, include_chart=False):
     return datas
 
 
+def test_frozen_engine_bytecode_is_checked_and_read_only(tmp_path):
+    """Use the actual spec addition, load without compiling, then replace equal-sized source."""
+    from types import SimpleNamespace
+
+    spec = REPO / "packaging" / "tavotto.spec"
+    tree = ast.parse(spec.read_text(encoding="utf-8"))
+    (block,) = [
+        node
+        for node in tree.body
+        if isinstance(node, ast.If)
+        and isinstance(node.test, ast.Compare)
+        and isinstance(node.test.left, ast.Name)
+        and node.test.left.id == "_RUNTIME_AFTER_ANALYSIS"
+    ]
+    source = tmp_path / "设计 root" / "sample.py"
+    source.parent.mkdir()
+    source.write_bytes(b"value = 12\n")
+    package = tmp_path / "dist" / "tavotto" / "engine"
+    package.mkdir(parents=True)
+    installed = package / source.name
+    shutil.copyfile(source, installed)
+    analysis = SimpleNamespace(
+        datas=[
+            (str(installed.relative_to(tmp_path / "dist")), str(source), "DATA"),
+            ("tavotto/resources/sample.py", str(source), "DATA"),
+        ]
+    )
+    namespace = {
+        **vars(brt),
+        "_RUNTIME_AFTER_ANALYSIS": tmp_path,
+        "_info": {},
+        "a": analysis,
+        "Tree": lambda *args, **kwargs: [],
+        "workpath": str(tmp_path / "build"),
+        "interpreter": lambda *args: Path(sys.executable),
+    }
+    exec(compile(ast.Module(body=[block], type_ignores=[]), str(spec), "exec"), namespace)
+    [(relative, cache_file, kind)] = [item for item in analysis.datas if item[0].endswith(".pyc")]
+    assert kind == "DATA"
+    cache = tmp_path / "dist" / relative
+    assert cache.parent == package / "__pycache__"
+    cache.parent.mkdir()
+    shutil.copyfile(cache_file, cache)
+    assert list(source.parent.iterdir()) == [source]
+    original = cache.read_bytes()
+    code = dedent("""
+        import importlib.machinery, sys
+        if sys.argv[2] == "12":
+            def fail(*args, **kwargs):
+                raise AssertionError("worker recompiled the packaged source")
+            importlib.machinery.SourceFileLoader.source_to_code = fail
+        sys.path.insert(0, sys.argv[1])
+        import sample
+        assert str(sample.value) == sys.argv[2]
+    """)
+    for value in (12, 34):
+        if value == 34:
+            stamp = installed.stat()
+            installed.write_bytes(b"value = 34\n")
+            os.utime(installed, ns=(stamp.st_atime_ns, stamp.st_mtime_ns))
+        subprocess.run(
+            [sys.executable, "-I", "-S", "-B", "-c", code, str(package), str(value)],
+            check=True,
+            timeout=30,
+        )
+        assert cache.read_bytes() == original
+
+
 def _stage_engine_sources(internal, *, include_chart=False):
     """Copy the engine sources and the palette data from the spec into an isolated tree."""
     spec = REPO / "packaging" / "tavotto.spec"
@@ -1085,6 +1266,24 @@ def test_spec_ships_every_module_the_worker_imports():
     shipped = {Path(source).name for source, _ in _engine_source_datas()}
     missing = siblings - shipped
     assert not missing, f"packaging/tavotto.spec 漏了 worker 要用的模块: {missing}"
+
+
+def test_fixed_chart_worker_ships_its_plot_specific_package_imports():
+    # Each axis or series kind can import additional helpers only when actually drawn.
+    sources = {Path(path) for path, _ in _engine_source_datas(include_chart=True)}
+    engine = REPO / "src/tavotto/engine"
+    required = set()
+    for path in sources:
+        if path.parent != engine or not (path.stem.startswith("chart") or path.stem == "svgchart"):
+            continue
+        for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
+            if not isinstance(node, ast.ImportFrom):
+                continue
+            if node.module == "tavotto.engine" or (node.level == 1 and not node.module):
+                required.update(engine / (alias.name + ".py") for alias in node.names)
+            elif node.level == 1 or (node.module or "").startswith("tavotto.engine."):
+                required.add(engine / (node.module.rsplit(".", 1)[-1] + ".py"))
+    assert required <= sources, sorted(str(p.relative_to(REPO)) for p in required - sources)
 
 
 @pytest.fixture(scope="module")
@@ -1244,9 +1443,18 @@ def test_packaged_engine_sources_execute_without_checkout_fallback(
         assert facts["owner_thread"] == facts["main_thread"]
 
 
-@pytest.mark.parametrize("omit_source", [None, "engine/chartwire.py", "__init__.py"])
+@pytest.mark.parametrize(
+    "case, omit_source",
+    [
+        ("computed", None),
+        ("missing-wire", "engine/chartwire.py"),
+        ("missing-fields", "engine/chartfields.py"),
+        ("missing-package", "__init__.py"),
+        ("origin-dual-x", None),
+    ],
+)
 def test_packaged_fixed_chart_renders_from_spec_sources(
-    tmp_path, _scientific_interpreter, omit_source
+    tmp_path, _scientific_interpreter, case, omit_source
 ):
     """chart 子进程是**另一个真解释器**按路径读 spec 的 datas，不是 PYZ。
 
@@ -1259,7 +1467,7 @@ def test_packaged_fixed_chart_renders_from_spec_sources(
     `tavotto/__init__.py` 都没进包。源码模式一切正常，所以只有真起一个外部解释器、
     真按 datas 铺树才抓得到。
 
-    `omit_source` 是反证侧：删掉 chartwire / 包骨架之后必须真红，且错误里点到它。
+    `omit_source` 是反证侧：删掉 chartwire / chartfields / 包骨架之后必须真红，且错误里点到它。
     """
     from tavotto.engine import chartprofile
     from test_chart_native import setup_chart
@@ -1283,6 +1491,26 @@ def test_packaged_fixed_chart_renders_from_spec_sources(
             "render_profile": chartprofile.COMPLETE_PROFILE,
         },
     }
+    if case.startswith("origin-"):
+        from tavotto import app, svgscene
+        from tavotto.engine import originchart
+
+        fixture = {
+            "origin-dual-x": "YSharedDoubleX",
+        }[case]
+        raw = (REPO / "tests/fixtures/origin/originlab" / (fixture + ".opju")).read_bytes()
+        source, chart, patches, _ = originchart.import_page(raw, model["engine"])
+        if case == "origin-dual-x":
+            # A scripted caption loads the native text parser inside the external worker.
+            chart["model"]["texts"][0]["text"] = r"X\-(2)"
+            patches = [*patches, dict(gid="fig.texts_0", prop="text", value=r"X$_{3}$")]
+        request["payload"].update(
+            model=chart["model"],
+            frame=app._chart_source_frame(source, svgscene.scene_inventory(source)),
+            render_profile=chartprofile.NATIVE_PROFILE,
+            patches=patches,
+            legend=chart["binding"].get("legend", []),
+        )
     python, dependencies = _scientific_interpreter
     sandbox = tmp_path / "sandbox"
     sandbox.mkdir()
@@ -1331,6 +1559,7 @@ def test_packaged_fixed_chart_renders_from_spec_sources(
         # 「`ok` 为假、且消息点到被删的那个名字」上，与冒烟腿看到的形态一致。
         expected = {
             "engine/chartwire.py": "chartwire",
+            "engine/chartfields.py": "chartfields",
             "__init__.py": "tavotto",
         }[omit_source]
         reply = json.loads(result.stdout)
@@ -1342,7 +1571,15 @@ def test_packaged_fixed_chart_renders_from_spec_sources(
     reply = json.loads(result.stdout)
     assert reply["ok"], reply
     assert reply["fragment_b64"]
-    assert reply["manifest"]["render_frame"]["edit_basis"] == "source-viewport-pt"
+    if case.startswith("origin-"):
+        gids = {e["gid"] for e in reply["manifest"]["elements"]}
+        if case == "origin-dual-x":
+            assert {"axes_0.lines_0", "axes_0.xticks", "axes_1.xticks", "fig.texts_0"} <= gids
+            svg = ET.fromstring(base64.b64decode(reply["fragment_b64"]))
+            spans = svg.findall(".//*[@id='fig.texts_0']//{*}tspan")
+            assert [t.text for t in spans] == ["X", "3"]
+    else:
+        assert reply["manifest"]["render_frame"]["edit_basis"] == "source-viewport-pt"
 
 
 def test_spec_ships_every_backend_the_contract_layer_can_select():
@@ -1702,7 +1939,9 @@ def test_built_runtime_is_usable_by_the_engine_and_really_renders():
     assert st["valid"] is True, f"engine 认为这份 runtime 不可用: {st}"
     py = st["python"]
 
-    got = runtime.probe_packages(py, ["numpy", "matplotlib", "pandas", "scipy", "seaborn", "PIL"])
+    got = runtime.probe_packages(
+        py, ["numpy", "matplotlib", "pandas", "scipy", "seaborn", "PIL"], bundled=True
+    )
     missing = [n for n, v in got.items() if not v]
     assert not missing, f"这些包 import 不到: {missing}"
 

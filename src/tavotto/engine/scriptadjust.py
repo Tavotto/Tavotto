@@ -174,7 +174,7 @@ _RESHAPES_AXES = ("size_mm", "frame", "position", "orientation", "extend")
 #: 几何键留作重放时它们也留给重放（`_translate` 的 `places_by_geometry`），否则重放再改几何，点就离开用户放的位置
 _PLACED_BY_FRACTION = ("pos_frac", "loc_frac", "endpoints_frac")
 #: 引擎里和 `_PLACED_BY_FRACTION` 同在 `_RANK_REST` 档、会改变数据坐标 ↔ 屏幕换算的键（`_apply_rank` 里没有单列的）
-_MOVES_COORDS = ("xlim", "ylim", "invert_x", "invert_y")
+_MOVES_COORDS = ("xlim", "ylim", "zlim", "invert_x", "invert_y")
 _TICK_MODEL = (
     "major_mode",
     "major_step",
@@ -242,6 +242,7 @@ WRITES: dict[tuple[str, str], str | None] = {
     ("artist", "zorder"): "{o}.set_zorder({v})",
     ("axes", "xlim"): "{o}.set_xlim({x})",
     ("axes", "ylim"): "{o}.set_ylim({x})",
+    ("axes", "zlim"): "{o}.set_zlim({x})",  # 只有 3D 轴的 manifest 发这条
     ("axes", "xscale"): "{o}.set_xscale({v})",
     ("axes", "yscale"): "{o}.set_yscale({v})",
     ("axes", "invert_x"): "{o}.xaxis.set_inverted({v})",
@@ -272,6 +273,8 @@ WRITES: dict[tuple[str, str], str | None] = {
         for s in _SIDES
     },
     ("ticks", "fontsize"): "{o}.params(labelsize={v})",
+    ("ticks", "weight"): "{o}.font('weight', {v})",
+    ("ticks", "style"): "{o}.font('style', {v})",
     ("ticks", "color"): "{o}.params(labelcolor={v})",
     ("ticks", "rotation"): "{o}.params(labelrotation={v})",
     ("ticks", "direction"): "{o}.params(direction={v})",
@@ -279,6 +282,8 @@ WRITES: dict[tuple[str, str], str | None] = {
     ("ticks", "width"): "{o}.params(which='major', width={v})",
     ("ticks", "minor_length"): "{o}.params(which='minor', length={v})",
     ("ticks", "minor_width"): "{o}.params(which='minor', width={v})",
+    ("ticks", "mark_color"): "{o}.params(which='major', color={v})",
+    ("ticks", "minor_mark_color"): "{o}.params(which='minor', color={v})",
     ("ticks", "visible"): None,
     **{("ticks", p): None for p in _TICK_MODEL},
     ("ticklabel", "text"): None,
@@ -372,12 +377,19 @@ NOT_WRITABLE: dict[str, str] = {
     "legend": "entry_order",
     # `visible`（条目级的隐藏整项）与 `pos_frac` 沿用 ① 的结论，不在文字描边与底框这一族里；
     # `labelpad` 只有 3D 轴标签有，图例项的文字从来不发这条，写进表里也永远采不到、验不了
-    "legend_text": "visible pos_frac labelpad",
+    # pos_data uses a worksheet-bound transform installed by the shared chart renderer.
+    # Native project copies persist it through the chart adapter.
+    "text": "pos_data",
+    "legend_text": "visible pos_frac pos_data labelpad",
     "patch": "pos_frac size_frac",
     # artist = `ax.add_artist` 放进来的锚定框 / 插框（AnchoredText、比例尺……）与表格。显隐、层次写得进；
     # 位置要改锚框的 loc / bbox_to_anchor / xybox，各类各一套（引擎 `_place_offsetbox`），不写
     "artist": "pos_frac",
     "line": "pos_frac points_frac",
+    # These controls belong to artists installed by the shared chart renderer.
+    # Their edit requests have no counterpart in the original matplotlib script.
+    "bar_series": "bar_shape",
+    "ticks": "bbox_visible axline_color axline_width",
     "axes": "visible position aspect elev azim roll "
     "proj_type axis_arrows arrow_color arrow_width arrow_head axline_color "
     "axline_width pane_visible pane_color",
@@ -841,6 +853,21 @@ def _hold_copies(live: list[tuple[dict, str]], residual: list[dict], patches: li
     return moved
 
 
+def _ordered_limits(el: dict | None, prop: str, value) -> list:
+    """坐标范围的端点按引擎实际落下的方向排（manifest 是改完之后的状态）。
+
+    引擎里范围只管两个数，方向另由脚本原样的翻转 / `invert_*` 决定（`overrides._set_axes_lim`）；
+    `set_[xyz]lim` 却用端点顺序表达方向，照用户输入的升序写会把脚本里的 `invert_zaxis()` 抹掉。
+    """
+    lo, hi = value
+    shown = next(
+        (f["value"] for f in (el or {}).get("editable", []) if f.get("prop") == prop), None
+    )
+    if shown is None or (float(shown[0]) > float(shown[1])) == (float(lo) > float(hi)):
+        return [lo, hi]
+    return [hi, lo]
+
+
 def _statement(
     el: dict | None, gid: str, prop: str, value, patches, encoding: str, manifest: dict
 ) -> str:
@@ -944,6 +971,8 @@ def _statement(
         if gid.endswith(".arrow"):  # annotate 的箭头：落在注释本身的锚点上，不是 patch
             return f"_ann_to({_selector(gid.removesuffix('.arrow'), None)}, fig, {f!r})"
         return f"_arrow_to({obj}, fig, {f!r})"
+    if cls == "axes" and prop in ("xlim", "ylim", "zlim"):
+        value = _ordered_limits(el, prop, value)
     tmpl = WRITES[(cls, prop)]
     assert tmpl is not None
     return tmpl.format(
@@ -1283,6 +1312,13 @@ class _TickSet:
     def params(self, which="both", **kw):
         self.ax.tick_params(axis=self.which, which=which, **kw)
 
+    def font(self, prop, value):
+        axis = getattr(self.ax, self.which + "axis")
+        for ticks in (axis.majorTicks, axis.minorTicks):
+            for tick in ticks:
+                for label in (tick.label1, tick.label2):
+                    getattr(label, "set_font" + prop)(value)
+
     def show_labels(self):
         # Each side keeps what the axis had (a colorbar or twinx has its labels on the
         # right); only when no major side has them do they go bottom / left. A tick the
@@ -1342,6 +1378,13 @@ def _tick_model(ax, which, spec):
 
     axis = getattr(ax, which + "axis")
     mode = spec.get("major_mode") or "auto"
+    # A list given for ticks the script already fixed needs no separate mode switch.
+    if (
+        spec.get("major_mode") is None
+        and spec.get("major_values")
+        and isinstance(axis.get_major_locator(), mt.FixedLocator)
+    ):
+        mode = "fixed"
     if mode in ("fixed", "step"):
         try:
             locs = [float(v) for v in axis.get_majorticklocs()]

@@ -35,6 +35,13 @@ function launchCommand(offline = false, planModel?: string, dataChatModel = fals
   }
 }
 
+/** 像素对照要和实际重画共用解释器。源码启动时 PATH 上的 python3 可能是另一版 Matplotlib。
+ * 测打包产物时保留外部夹具的解释器选择，绝不把应用可执行文件当成 Python。 */
+export function figurePython(): string {
+  return process.env.TAVOTTO_WORKER_PYTHON || process.env.TAVOTTO_PYTHON ||
+    (process.env.TAVOTTO_EXE ? (process.platform === 'win32' ? 'python' : 'python3') : launchCommand().cmd)
+}
+
 export async function freePort(): Promise<number> {
   return new Promise((resolve, reject) => {
     const srv = net.createServer()
@@ -402,6 +409,21 @@ export async function waitForDocumentReady(page: Page): Promise<void> {
   await expect(stage).toHaveAttribute('data-document-state', 'ready', { timeout: 60_000 })
 }
 
+/** 同一浏览器任务中选取并测量屏幕上唯一的当前节点。两步之间若恰好重挂 SVG，
+ * 先拿到的旧句柄会脱离文档，返回全零矩形，伪装成整幅图移动了一次。 */
+export function liveElementBox(page: Page, target: string | { selector: string }) {
+  return page.evaluate((current) => {
+    const selector = typeof current === 'string'
+      ? `[data-element-svg] [id="${CSS.escape(current)}"]`
+      : current.selector
+    const nodes = document.querySelectorAll(selector)
+    if (nodes.length !== 1) throw new Error(`${selector} 应只有一个挂载节点，实际 ${nodes.length}`)
+    const { x, y, width, height } = nodes[0].getBoundingClientRect()
+    if (!(width > 0 && height > 0)) throw new Error(`${selector} 的屏幕矩形为空`)
+    return { x, y, width, height }
+  }, target)
+}
+
 /** 素材预览 PNG 可早于快速编辑与引擎正文到达，不能拿它当图内编辑已就绪。 */
 export async function waitForFigureEdit(page: Page): Promise<void> {
   await waitForDocumentReady(page)
@@ -455,6 +477,18 @@ export async function addSecondFigure(page: Page, cardId = 'Fig2_correlation.pdf
     await expect(page.locator('[data-page-sheet]')).toHaveCount(1, { timeout: 4_000 })
   }).toPass({ timeout: 90_000 })
   await expect(page.locator('[data-view-tweening]')).toHaveCount(0, { timeout: 30_000 })
+}
+
+/**
+ * 排版里拖图的边之前等「按下去会改图幅」。引擎位图挂上到 `onLoad` 之间没有精确 manifest（几何只认屏上这张图），这时按下
+ * 拖边只会裁剪，「按住 ⌥ 裁剪」卡也就不出（#3294 合并组 windows-exe-smoke：按下鼠标与位图到达撞在一起，两次都裁了）。
+ * 分两步等：位图还在路上时屏上是 SVG、手柄已报 `size`，它随时可能在按下那一刻到达，所以先等没有待换的位图
+ * （`data-engine-bitmap="pending"`），再等手柄上的 `data-edge-action`（与手势同一个判据；`img.complete` 在 `onLoad`
+ * 之前就是 true，不能拿它等）。先点选了图再调。
+ */
+export async function waitForEdgeResize(page: Page): Promise<void> {
+  await expect(page.locator('[data-engine-bitmap="pending"]')).toHaveCount(0)
+  await expect(page.locator('[data-handle="e"]')).toHaveAttribute('data-edge-action', 'size')
 }
 
 /**

@@ -48,7 +48,6 @@ from . import (
     interference,
     layoutarrange,
     license as engine_license,
-    mechanism,
     normalize,
     patchspec,
     projectroot,
@@ -1683,6 +1682,25 @@ def preset_proposal(
     )
 
 
+def adjust_proposal(proposal: dict, manifest: object) -> dict:
+    """提议落成候选之前统一过的三步（模型给的与方案附的同一份）：改成对数轴而下限 ≤ 0 的把下限一并改成正数（卡片再问用户要不要），
+    免得出一张坍掉的图；改一个系列的颜色 / 标记 / 线型时图例示意、误差线、同名系列作为联动行并进同一组（ADR 0219 §五）；图内覆盖改不全
+    这个系列（点层 / 代理图例没跟着改）的整条意见改走脚本，不交一张半截的方案（ADR 0219 修订 2026-12-14）。"""
+    proposal = require_log_lower_limits(proposal, manifest)
+    proposal = link_changes(proposal, manifest)
+    return route_partial_series(proposal, manifest)
+
+
+def _whole_preset(changes: list, manifest: object, **guard) -> dict | None:
+    """方案附的改动整组过得了守卫 → 提议；**一条不过整组不要**（None）。"""
+    try:
+        got = preset_proposal(changes, manifest, **guard)
+    except ValueError:
+        return None
+    kept = got["groups"][0]["changes"] if got["groups"] else []
+    return got if kept and not got["unhandled"] and len(kept) == len(changes) else None
+
+
 def option_changes(
     answer: dict,
     manifest: object,
@@ -1701,19 +1719,53 @@ def option_changes(
         if not changes:
             continue
         said = "\n".join(x for x in (instruction, row.get("title"), row.get("say")) if x)
-        try:
-            got = preset_proposal(
-                changes,
-                manifest,
-                instruction=said,
-                column_widths=column_widths,
-                aspect_ratios=aspect_ratios,
-            )
-        except ValueError:
-            continue
-        kept = got["groups"][0]["changes"] if got["groups"] else []
-        if kept and not got["unhandled"] and len(kept) == len(changes):
-            row["changes"] = kept
+        got = _whole_preset(
+            changes,
+            manifest,
+            instruction=said,
+            column_widths=column_widths,
+            aspect_ratios=aspect_ratios,
+        )
+        if got is not None:
+            row["changes"] = got["groups"][0]["changes"]
+
+
+def option_render(
+    base: list,
+    changes: list,
+    manifest: object,
+    snapshot: Callable[[list], tuple[bytes, dict]],
+    **guard,
+) -> tuple[bytes, dict] | None:
+    """点这个方案会得到的那张图（缩略图用）与要圈出的地方（`option_marks`，按最终那张图的 manifest 和实际画上的改动）：守卫 → `adjust_proposal` → 默认勾选的改动 → 腾边距，与点了之后出方案卡同一套；
+    整组做不到（守卫不过、要改走脚本、有改动渲染出来没生效）→ None。`guard` 与点击时 `preset_proposal` 收到的同一组。"""
+    got = _whole_preset(changes, manifest, **guard)
+    if got is None:
+        return None
+    got = adjust_proposal(got, manifest)
+    if got["unhandled"]:
+        return None
+    # 按名字推断的联动行卡上默认不勾（`link.certain` 为假），缩略图不画它
+    got = {
+        **got,
+        "groups": [
+            {
+                **g,
+                "changes": [c for c in g["changes"] if (c.get("link") or {}).get("certain", True)],
+            }
+            for g in got["groups"]
+        ],
+    }
+    cand, got = candidate_patches(base, got, manifest)
+    png, after = snapshot(cand)
+    if effective_changes(manifest, after, got)[1]:
+        return None
+    if not any(c["prop"] == "position" for g in got["groups"] for c in g["changes"]):
+        # 快照不回 warnings：腾边距只看出界有没有进步
+        room = make_room(manifest, after, cand, base, lambda p: snapshot(p)[1])
+        if room is not None:
+            png, after = snapshot(room.candidate)
+    return png, option_marks(after, [c for g in got["groups"] for c in g["changes"]])
 
 
 def option_preset(plan: object, index: object) -> list[dict] | None:
@@ -3876,14 +3928,6 @@ def _validate_vector_ops(
     return vectorplan.validate_ops(obj, canvas, instruction, measure, locale, reference)
 
 
-def _mechanism_catalog() -> str | None:
-    """图元清单的文字版（只在已授权时有；任何失败都当没有——改图助手不因为高级版组件有问题而画不了免费的东西）。"""
-    try:
-        return mechanism.catalog_prompt()
-    except Exception:  # noqa: BLE001
-        return None
-
-
 def ask_vector_edits(
     instruction: str,
     canvas: dict,
@@ -3914,7 +3958,6 @@ def ask_vector_edits(
         max_chars=MODEL_MAX_INPUT_CHARS,
         locale=locale,
         measured=measured,
-        catalog=_mechanism_catalog(),
     )
     if reference and not review:
         user = f"{user}\n{vectorplan.reference_block()}"
@@ -4019,6 +4062,8 @@ class Task:
     sid: str | None = None
     #: 随方案一起落盘的缩略图（`option-1` … → PNG 字节）；结构块方案有缩略图时才有
     extra_images: dict = field(default_factory=dict)
+    #: 落定时回调一次（`finish`，锁外）：批注重改的匿名统计（`prousage`）。被替代时交给接手的那一代，放弃的不调
+    on_finish: Callable[["Task"], None] | None = field(default=None, repr=False)
 
 
 _TASKS: dict[str, Task] = {}
@@ -4063,6 +4108,7 @@ def begin(
                 pass  # 复制不成：新一代当没附（与来源没目录同一结果），不挡追加消息
             running.superseded = True
             task = Task(new_id, project, figure, rid, kind=kind)
+            task.on_finish, running.on_finish = running.on_finish, None
         else:
             task = Task(new_plan_id(), project, figure, rid, kind=kind)
             if supersede is not None and supersede.project == project:
@@ -4088,7 +4134,12 @@ def finish(task: Task, *, code: str = "", detail: str = "", params: dict | None 
             attach_remove(task.project, task.id)  # 新一代已经复制走了自己的一份
         if _BY_FIGURE.get((task.project, task.figure)) == task.id:
             _BY_FIGURE.pop((task.project, task.figure), None)
+        done, task.on_finish = task.on_finish, None
+        if task.cancelled:
+            done = None
         task.done.set()
+    if done is not None:
+        done(task)
 
 
 def stop(project: str, plan_id: str) -> Task | None:

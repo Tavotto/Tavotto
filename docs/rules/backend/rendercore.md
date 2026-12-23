@@ -134,7 +134,7 @@ order: 330
   写入器再次核 canonical 源与 companion 的字节 hash；只有第一张源页，opaque PDF 明确拒绝、不解析成猜测的路径、
   不自动栅格。导入 SVG 的 viewBox 归一到源可见框后复用 `placement.place()`，crop / rotation / flip 顺序不另写一份。
   每个实例前缀化所有 ID 与内部引用，CSS 选择器限定在该实例内，组 opacity 不分摊给 children。
-  导入伴随件里的 `<text>` 在 text 策略下原样保留（`imported_text_elements`），outlines 策略下仍以 `svg_source_text_not_outlined` 拒收。
+  导入伴随件里的 `<text>` 在 text 策略下原样保留（`imported_text_elements`），outlines 策略下伴随件里的 `<text>` 仍以 `svg_source_text_not_outlined` 拒收；用户自己的原生 SVG 文件里的 `<text>` 照原样保留并计数（ADR 0144 修订 2026-12-21，导出开关「SVG 文字转为轮廓」）。
   配对生成、`require_built` 与持久化约束分别在 `export-pipeline.md` / `layout-versions-and-documents.md`。
 - **SVG 安全与检查共用一处（X03）**：纯标准库 `svgcheck.parse_svg` 是导入和 `inspector` 的有界 XML / CSS 闸，
   拒绝 DTD / entities / 脚本 / 事件 / 外链 / 远程字体、危险 CSS，以及重复、悬空、循环资源引用；内嵌图片也受预算。
@@ -153,7 +153,7 @@ order: 330
 - **native（PDFium）调用只在 render child 里，父进程一把锁串行**（ADR 0066，`renderchild.py` / `renderhost.py`）：probe / size /
   render / inspect 四种 op 都经 `RenderHost`（只要可见尺寸的调用走 `size`：`FPDF_GetPageSizeByIndexF` 不加载页、不解析内容流，
   与 `probe` 的尺寸逐项相同）（一个进程一个 child，`renderhost.shared()`；有界等待队列 `max_waiting`，
-  满了立刻 `render_queue_full`——背压不堆积）；像素预算**父子两侧都判**（整页超过单张预算时按行带渲染：`banded.py`，带高只由宽度定、上下各多渲 `BAND_OVERLAP` 行只交中间、每带受单张预算、整页另有 `max_total_pixels`，预算以内一律整页一次、逐字节同从前，ADR 0077 P2）；每请求一个 deadline 管到底（等锁超时不打断正在忙的 child），收响应到点 kill → `wait()` reap →
+  满了立刻 `render_queue_full`——背压不堆积）；像素预算**父子两侧都判**（整页超过单张预算时按行带渲染：`banded.py`，带高只由宽度定、上下各多渲 `BAND_OVERLAP` 行只交中间、每带受单张预算、整页另有 `max_total_pixels`（只防失控尺寸，25 亿 ≈ A0 @ `PPI_MAX` 的 2.23 G 向上取整），预算以内一律整页一次、逐字节同从前，ADR 0077 P2；`DEFAULT_MAX_PIXELS` 是整页 / 分带的**分界**、固定 64 M 且与机器无关，不是拒绝线，2026-12-21 修订）；每请求一个 deadline 管到底（等锁超时不打断正在忙的 child），收响应到点 kill → `wait()` reap →
   本次 `render_child_timeout` → 下一次自动重启；child 崩溃 / 外杀 → `render_child_died` → 下一次重启；起不来（exe 不在 / 冻结产物命令写错）→ `Popen` 的
   OSError 翻译成 `render_child_spawn_failed`（结构化，job 落到该格式的 `format_failed`）；像素文件的长度核对与
   整个 `RasterBuffer` 的构造都在 `request()` 的**锁内**做（`verify` 回调），bytes 对得上而尺寸不成一张图同样是
@@ -166,7 +166,7 @@ order: 330
   原点平移每轴至多半像素。带与整页共用该矩阵，每带只额外减去起始行（含重叠）。看护 `test_rendercore_renderchild.py`、
   `test_rendercore_banded.py`、`test_export_original_look.py`。
   child 里 doc / page / bitmap 在 `finally` 关，像素在关之前**直接从 native 缓冲写进文件**（ADR 0077 P1，不再先复制成
-  `bytes`）——父进程读回的是它自己的字节，`RasterBuffer` 不共享 native 句柄。`RLIMIT_AS` 只在 Linux 生效（macOS 内核不强制、Windows 无 resource），像素预算是那两处唯一护栏——不假装。
+  `bytes`）——父进程读回的是它自己的字节，`RasterBuffer` 不共享 native 句柄。`RLIMIT_AS`（物理内存总量的 75%，不低于 2 GiB）只在 Linux 生效（macOS 内核不强制、Windows 无 resource），像素预算是那两处唯一护栏——不假装。
   child 是应用运行时的一部分，绝不装进用户的科学环境；冻结产物里同一个 exe 以 `--render-child` 再起自己
   （`renderchild.child_argv()`；配方 `scripts/dev/u07_freeze_child.py`，产品打包 / 签名归 U10 / U11）。
 - **PNG 与 TIFF 从同一个 `RasterBuffer` 编码，RasterBuffer 只从 Canonical PDF 来**（RC-052 / RC-053）：`job.produce`
@@ -263,7 +263,7 @@ order: 330
 - 静态源不跑脚本、读前核 sha256
 - 面板落位顺序只在 `placement.place()`（crop → 翻转 → 顺时针旋转 → 填满）
 - 外来页是 Form XObject（页盒 / Rotate / UserUnit 由 qpdf 折进 /Matrix、恰好一次）、opacity 是透明组、镜像是负缩放、不退位图、源编码照搬
-- 位图源经 `rasterio` 成 straight-alpha 的 `RasterBuffer`，两级像素预算在解码前记账
+- 位图源经 `rasterio` 成 straight-alpha 的 `RasterBuffer`，两级像素预算在解码前记账。**两级预算不是写死的数**（2026-12-21）：`raster.SOURCE_MAX_PIXELS` = 物理内存总量 ×25% ÷ 20 B/px（单张解码峰值，实测 17），`DOCUMENT_MAX_PIXELS` = ×25% ÷ 4 B/px（解完留在 pikepdf 里的 RGB + alpha），各自不低于从前的 6400 万 / 1.6 亿；总量由 `tavotto/hostmemory.py` 纯标准库读（不是可用量：导不导得出不随此刻开了几个程序而变）。`engine/referenceimage.MAX_PIXELS` 取同一个值；Pillow 自己的炸弹闸（默认 1.79 亿报错）由 `rasterio._open` 在打开期间抬到预算并还原。看护 `tests/test_rendercore_pixel_budget.py`。`engine/figcapture.py` 里有一份就地写的同名内存读取（worker 里平铺 import 不能依赖本包），两份逻辑相同、改一份同步另一份
 - 写入器再核一次字节 sha256
 - PDFium 只在 render child 里、父进程一把锁串行 + 有界队列、超时 kill/reap/重启
 - PNG 与 TIFF 从同一个 RasterBuffer 编码、只从 Canonical PDF 来

@@ -1,6 +1,6 @@
 """高级功能运行结果的一条匿名统计 `pro_feature_result`（CONSENT_VERSION 7）：词表、属性与路由装饰器。
 
-出处只有一个：`/api/pro/` 下「算方案」那几条路由的**视图边界**（`app.py` 里的 `_pro_recorded` 装饰器，Flask 与发送都在那里；本模块只有纯函数与词表）——一次运行走到终点（成功，或带稳定码失败）发一条。
+一键排版与投稿核对的出处只有一个：`/api/pro/` 下「算方案」那几条路由的**视图边界**（`app.py` 里的 `_pro_recorded` 装饰器，Flask 与发送都在那里；本模块只有纯函数与词表）——一次运行走到终点（成功，或带稳定码失败）发一条。
 装饰器只读响应里的 `ok` 与 `code` 两个字段，不碰 `error` / `refs` / 方案内容；不在 return 语句上逐个埋点，
 所以路由以后多出新的出口（如 #2771 在面板循环里加的那条 `render_failed`）也自动覆盖，且与改这些 return 的 PR 没有文本冲突。
 
@@ -8,7 +8,8 @@
 没同意 / 同意的是旧版本 / 硬开关 / 引导舞台副本：**连属性都不算**（先问 `telemetry.enabled()`）；记录出任何错一律吞掉，响应原样返回，不阻塞。
 
 出去的只有闭集枚举、布尔与有界整数（白名单没有 dict / list）：
-* `feature`：`quick_layout_multi` / `quick_layout_figure`（一键排版：多图 / 单张图内）/ `submission_check`（投稿核对）；
+* `feature`：`quick_layout_multi` / `quick_layout_figure`（一键排版：多图 / 单张图内）/ `submission_check`（投稿核对）/
+  `change_plan_revise`（批注重改）/ `mechanism_diagram`（机理图）/ `review_share`（带 Pro 加量凭证新建的审阅链接）——后三项由 `prousage` 记，失败原因一律 `other`；
 * `outcome`：`done` / `failed`；`reason`：已有失败码的闭集，闭集外一律 `other`，**绝不是原文**；
 * `figures`：这次涉及的图数（有界）；`elapsed_bucket`：耗时分档；
 * `unmet_*`：只在一键排版 `not_converged` 时，哪几类指标没达标（布尔）。
@@ -21,7 +22,15 @@ from __future__ import annotations
 
 EVENT = "pro_feature_result"
 
-FEATURES = ("quick_layout_multi", "quick_layout_figure", "submission_check")
+#: 前三项出自 `/api/pro/…/plan` 的视图边界；后三项（CONSENT_VERSION 9）的终点不在那类路由上，由 `prousage` 记
+FEATURES = (
+    "quick_layout_multi",
+    "quick_layout_figure",
+    "submission_check",
+    "change_plan_revise",
+    "mechanism_diagram",
+    "review_share",
+)
 OUTCOMES = ("done", "failed")
 
 #: 失败原因码闭集（`none` = 没有失败；`other` = 闭集外）。来源（`tests/test_protelemetry.py` 用 AST 对着源码逐一核对）：

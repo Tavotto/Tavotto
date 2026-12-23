@@ -85,9 +85,21 @@ pub const fn chrome() -> &'static str {
     }
 }
 
+// 与 Python updater 的语义相同：环境值非空即停用。只给本机主窗口一个布尔值，
+// 不把环境变量原文带进页面，也不依赖偏好请求成功。手动检查仍走原来的命令。
+const NO_UPDATE_CHECK_GLOBAL: &str = "__TAVOTTO_NO_UPDATE_CHECK__";
+
+fn main_window_script(no_update_check: Option<&std::ffi::OsStr>) -> String {
+    let disabled = no_update_check.is_some_and(|value| !value.is_empty());
+    format!(
+        "window.{MARKER_GLOBAL} = '{}'; window.{NO_UPDATE_CHECK_GLOBAL} = {disabled};",
+        chrome()
+    )
+}
+
 /// 注进主窗口每一次导航（壳自带页面与 sidecar 页面）的标记脚本。
 pub fn marker_script() -> String {
-    format!("window.{MARKER_GLOBAL} = '{}';", chrome())
+    main_window_script(std::env::var_os("TAVOTTO_NO_UPDATE_CHECK").as_deref())
 }
 
 /// 红绿灯（关闭钮）在窗口里的位置，逻辑像素：x 是关闭钮左缘，y 决定标题栏容器高
@@ -174,6 +186,21 @@ mod tests {
             assert!(script.contains(CHROME_OVERLAY));
         } else {
             assert!(script.contains(CHROME_MENU_BUTTON));
+        }
+    }
+
+    #[test]
+    fn startup_check_is_enabled_by_default_and_never_interpolates_the_value() {
+        use std::ffi::OsStr;
+        for value in [None, Some(OsStr::new(""))] {
+            assert!(
+                main_window_script(value).ends_with("window.__TAVOTTO_NO_UPDATE_CHECK__ = false;")
+            );
+        }
+        for value in ["1", "0", "do not expose 'this'"] {
+            let script = main_window_script(Some(OsStr::new(value)));
+            assert!(script.ends_with("window.__TAVOTTO_NO_UPDATE_CHECK__ = true;"));
+            assert!(!script.contains(value));
         }
     }
 

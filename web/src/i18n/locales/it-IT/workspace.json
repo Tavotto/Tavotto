@@ -50,7 +50,8 @@
     "runtimeCardTitle": "{{stem}}\nda {{script}}",
     "runtimeFromScript": "dallo script {{script}}",
     "runtimeNeedsRun": "Esegui lo script per visualizzare l’anteprima.",
-    "runtimeNoFile": "Questa figura è generata dall’esecuzione di uno script e non ha ancora un file originale; l’esportazione crea un nuovo file.",
+    "runtimeZoomNeedsRun": "Esegui lo script per visualizzare l’anteprima.",
+    "runtimeNoFile": "Generata da uno script; l’esportazione crea un nuovo file.",
     "runtimeRunAria": "Esegui {{script}} e rileva le figure",
     "runtimeSiblingOf": "Stessa origine di {{name}}",
     "scriptBadgeTitle": "Modificabile",
@@ -87,6 +88,11 @@
     "staleOtherWindow": "Un’altra finestra ha salvato una versione più recente."
   },
   "boot": {
+    "checkingProject": "Caricamento del progetto corrente…",
+    "projectUnavailable": "Impossibile caricare il progetto corrente. Riprova o scegli un progetto.",
+    "projectTimeout": "Tempo scaduto durante il caricamento del progetto corrente.",
+    "chooseProject": "Scegli un progetto",
+    "retryProject": "Riprova",
     "desktopSessionFailed": "Impossibile avviare una sessione desktop di Tavotto. Chiudi questa finestra e riapri l’app.",
     "browserLinkSpent": "Questo link è già stato usato e non può essere riaperto. Esegui di nuovo {{product}} nel terminale per aprire un nuovo link nel browser.",
     "sessionUnauthenticated": "Questa pagina non ha una sessione di Tavotto. Avvia di nuovo Tavotto dal terminale o dall’app, poi apri il link autenticato che ti viene fornito.",
@@ -231,8 +237,7 @@
     "frameCornerUniformDetail": "dimensione del testo invariata · tieni premuto {{alt}} per proporzioni libere"
   },
   "unexpectedError": {
-    "text": "Tavotto ha riscontrato un problema imprevisto",
-    "body": "Inviando dati diagnostici anonimizzati ci aiuti a individuarne la causa."
+    "text": "Tavotto ha riscontrato un problema imprevisto"
   },
   "exitNotice": {
     "engine": {
@@ -270,6 +275,8 @@
     "overwriteConfirmTitle": "Vuoi sovrascrivere la copia su disco con la versione di questa finestra?",
     "recover": "Recupera",
     "recoveryBody": "{{name}} · {{canvases}} tele · {{objects}} oggetti · salvato {{time}}",
+    "recoveryChanged": "La copia locale è cambiata. L’area di disegno è rimasta invariata. Verifica la nuova copia e scegli di nuovo.",
+    "recoveryUnavailable": "Impossibile usare questa copia. Salva il layout attuale con un altro nome e riprova.",
     "recoveryTitle": "Modifiche non recuperate",
     "reload": "Ricarica",
     "retry": "Riprova a salvare",
@@ -605,7 +612,7 @@
     "allowMcpEditing": "Consenti modifica tramite MCP",
     "mcpEditingReady": "MCP può aprire questa figura R per un’ora o finché non torni a R.",
     "mcpEditingFailed": "Impossibile attivare la modifica tramite MCP. Verifica che la figura R sia ancora aperta in Tavotto.",
-    "assetConflict": "Queste figure sono associate a un’altra sessione in esecuzione, quindi questa esecuzione non le ha acquisite: {{stems}}",
+    "assetConflict": "{{stems}}: in uso in un’altra sessione, non acquisito.",
     "cardAria": "Sessione Tavotto Run: {{target}}",
     "detach": "Scollega",
     "resume": "Continua lo script",
@@ -1105,7 +1112,7 @@
       "linewidth": "spessore linea"
     },
     "canvasFollows": "Questa tela segue",
-    "canvasUnbound": "Questa tela non segue alcuno stile",
+    "canvasUnbound": "Nessuno stile seguito",
     "modeLabel": "Ambito dello stile",
     "modeCanvas": "Tela",
     "modeFigure": "Figura",
@@ -1126,6 +1133,7 @@
   "status": {
     "dragSyncCancelled": "Impossibile sincronizzare la figura, quindi il trascinamento successivo non è stato applicato. Riprova.",
     "chartFrameStale": "Il rendering abbinato di questo grafico calcolato non è ancora pronto, quindi l’ultima modifica non è stata applicata. Riprova al termine del rendering.",
+    "chartPositionInvalid": "Questa posizione non corrisponde a coordinate dei dati valide. La modifica non è stata applicata. Prova un’altra posizione.",
     "alignAllLocked": "Tutti gli oggetti selezionati sono bloccati; sbloccali per disporli",
     "alignLockedSkipped_one": "{{count}} oggetto bloccato ignorato",
     "alignLockedSkipped_many": "{{count}} oggetti bloccati ignorati",
@@ -1373,6 +1381,13 @@
     "packageCanvasDescription": "Scegli le tele da includere: il pacchetto conterrà anche le risorse a cui fanno riferimento.",
     "exportTip": "Esporta PNG / PDF",
     "fitCanvas": "Adatta alla finestra",
+    "foreignExport": {
+      "body": "Questa impaginazione appartiene a un altro progetto. Torna al progetto originale per controllare le figure e la cartella di destinazione prima di esportare.",
+      "checking": "Verifica del progetto originale e dell’impaginazione…",
+      "confirm": "Torna e verifica",
+      "failed": "Impossibile verificare questa impaginazione. Aprila nel progetto originale e riprova.",
+      "title": "Cambiare progetto per esportare?"
+    },
     "foreignOpen": {
       "body": "Questo layout appartiene al progetto “{{name}}”. Se lo apri qui, le figure generate dagli script che utilizza non verranno trovate.",
       "bodyUnnamed": "Questo layout appartiene a un altro progetto. Se lo apri qui, le figure generate dagli script che utilizza non verranno trovate.",
@@ -1464,10 +1479,10 @@
   "hints": {
     "panel_editable": "Fai doppio clic per modificare all’interno della figura.",
     "panel_layout_only": "Puoi disporre questa figura nel layout; collega lo script di origine per modificarne gli elementi.",
-    "fast_edit_entered": "Le modifiche vengono salvate in questo layout. Il file originale resta invariato.",
+    "fast_edit_entered": "Le modifiche vengono salvate in questo layout.",
     "multi_select": "Usa la barra mobile accanto alla selezione per allineare e distribuire.",
-    "problem_found": "Seleziona una voce in “Problemi” a sinistra per passare alla figura e all’impostazione corrispondenti.",
-    "layout_page_bounds": "La pagina bianca ha le dimensioni della figura esportata. Le larghezze a colonna singola e doppia seguono il profilo attuale; puoi modificarle nella scheda “Tela” a destra.",
+    "problem_found": "Seleziona una voce in “Problemi” a sinistra per individuarla.",
+    "layout_page_bounds": "La pagina è la dimensione di esportazione",
     "fit_canvas": "Fai doppio clic su uno spazio vuoto per adattare la vista",
     "edge_crop": "Trascina un bordo per ridimensionare; tieni premuto {{alt}} per ritagliare",
     "ruler_guides": "Trascina una guida fuori dal righello",
@@ -1481,7 +1496,7 @@
     "shift_multi": "⇧+clic per selezionare più oggetti e modificarli insieme",
     "shortcut_help": "Premi ? per vedere tutte le scorciatoie",
     "shortcutHelpOpen": "Apri",
-    "pageBoundsOpen": "Apri la scheda “Tela”",
+    "pageBoundsOpen": "Regola",
     "quick_layout": "Trascina gli spazi tra le figure per cambiare lo spazio assegnato a ciascuna"
   },
   "renderFailure": {
@@ -1917,7 +1932,7 @@
       "stoppedLate": "La conversione era già terminata: l’interruzione è arrivata troppo tardi. Confronta le versioni e adotta quella nuova, se ti serve",
       "adopted": "Adottata. Apertura della nuova versione…",
       "original": "Originale",
-      "redrawn": "Versione ridisegnata",
+      "redrawn": "Nuova versione",
       "noPreview": "Nessuna anteprima",
       "aspectDiffers": "Le proporzioni differiscono dall’originale di circa il {{pct}}%",
       "fail": {
@@ -1959,14 +1974,8 @@
         "r": "Questo è uno script R: {{product}} può scrivere una versione Matplotlib separata e direttamente modificabile, lasciando invariato l’originale.",
         "matlab": "Questo è uno script MATLAB: {{product}} può scrivere una versione Matplotlib separata e direttamente modificabile, lasciando invariato l’originale."
       },
-      "unverified": "{{product}} non ha eseguito R / MATLAB. Confronta le due versioni affiancate prima di usarla",
-      "outputEvidence": "L’acquisizione di una figura non dimostra che tabelle, log o altri output dell’originale siano stati conservati. Verifica prima di adottarla.",
-      "outputSourceReferences": "Nomi di file citati nell’originale (possono includere file di input): {{files}}",
-      "outputWriteAttempts": "Tentativi di scrittura reindirizzati durante la verifica (non provano che la scrittura sia stata completata): {{files}}",
-      "outputNoAttempts": "Per questa esecuzione non è stato registrato alcun tentativo di scrittura reindirizzato.",
-      "outputAttemptsUnavailable": "Per questa esecuzione non è disponibile alcun registro delle scritture.",
-      "outputEvidenceTruncated": "I nomi di file sono troppi per mostrarli tutti.",
-      "outputEvidenceLimits": "Questi indizi potrebbero essere incompleti: percorsi dinamici, file temporanei e processi esterni potrebbero non essere registrati.",
+      "unverified": "R / MATLAB non è stato eseguito. Controlla figura, tabelle e log",
+      "outputEvidence": "Controlla tabelle, log e altri output",
       "files": {
         "state": {
           "match": "Uguale",
@@ -1997,8 +2006,6 @@
         "adoptAnyway": "Adotta comunque",
         "adoptAsIs": "Adotta così com’è"
       },
-      "adoptAdds": "L’adozione aggiunge solo {{files}}; lo script originale resta invariato",
-      "installed": "Installato per questo progetto: {{names}}",
       "btn": {
         "start": "Crea versione modificabile",
         "adopt": "Usa la nuova versione",
@@ -2038,6 +2045,13 @@
         "placeholder": "Un percorso relativo al progetto per riga",
         "disclosure": "Quando riprovi, questi file verranno forniti come riferimento all’IA selezionata.",
         "retry": "Riprova con i riferimenti"
+      },
+      "info": {
+        "mentioned": "File citati dallo script",
+        "written": "Tentativi di scrittura",
+        "adds": "Verrà aggiunto",
+        "installed": "Installato",
+        "partial": "L’elenco può essere incompleto: percorsi dinamici e file temporanei non sono inclusi."
       }
     },
     "envNotUsed": {
@@ -2201,11 +2215,12 @@
         "network": "Impossibile raggiungere il servizio di IA; riprova più tardi",
         "refused": "Il servizio di IA ha rifiutato questa richiesta",
         "other": "Questa volta l’IA non è riuscita a correggere il problema"
-      }
+      },
+      "otherPage": "Questa riparazione è stata avviata in un altro browser. Confermala lì, oppure annullala e ricomincia."
     },
     "inputs": {
       "title": "Input acquisiti",
-      "hint": "Scegli gli input da registrare alla prossima esecuzione esplicita. Il salvataggio ripete solo la verifica, senza eseguire lo script.",
+      "hint": "Scegli gli input da registrare alla prossima esecuzione.",
       "projectFiles": "File del progetto",
       "chooseFile": "Scegli file…",
       "pathPlaceholder": "Percorso relativo al progetto o percorso del file",
@@ -2503,8 +2518,7 @@
     "scheme": "Schema",
     "search": "Cerca schemi",
     "noMatch": "Nessuno schema corrispondente",
-    "notChosen": "Nessuno schema scelto",
-    "intro": "Scegli uno schema: i gruppi con lo stesso nome avranno lo stesso colore in tutte le figure. Se in seguito cambi schema, l’associazione tra gruppi e colori resta invariata.",
+    "original": "Colori originali",
     "groupFits": "Adatti a questa tela",
     "groupMore": "Altri",
     "styleBadge": "Stile",
@@ -2543,7 +2557,7 @@
     "nameSep": "”, “",
     "vision": "Visione",
     "visionPreview": "Anteprima della visione dei colori",
-    "visionHint": "Solo anteprima: la tela viene mostrata come la vede chi ha questo tipo di visione dei colori; layout ed esportazioni restano invariati.",
+    "visionHint": "Solo anteprima; l’esportazione non cambia.",
     "groups": "Gruppi",
     "groupCount_one": "{{count}} gruppo",
     "groupCount_many": "{{count}} gruppi",

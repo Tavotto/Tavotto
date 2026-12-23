@@ -8,6 +8,7 @@ import {
   subscribeEvents,
   type ServerEvent,
 } from '@/lib/api'
+import { checkAgentAdditions } from '@/lib/agentMerge'
 import { hintAiRev, setAiRenameRebinder, setAiSettledNotifier, useAiStore, type DonePayload } from '@/store/aiStore'
 import { rebindRenamedIdentities } from '@/store/aiRenameRebind'
 import { parseRenames } from '@/lib/overrideIdentity'
@@ -15,7 +16,7 @@ import { useAiFixStore } from '@/store/aiFixStore'
 import { useDepRepairStore } from '@/store/depRepairStore'
 import { usePackageStore } from '@/store/packageStore'
 import { useDocumentStore } from '@/store/documentStore'
-import { useEnvStore } from '@/store/envStore'
+import { refreshOnStreamOpen, useEnvStore } from '@/store/envStore'
 import { applyExportJob } from '@/store/exportStore'
 import { recoverAfterReconnect, refreshAssetsAndSync, refreshProjectNow } from '@/store/liveSync'
 import { retryOrFeedback } from '@/store/failureExit'
@@ -211,7 +212,7 @@ export function handleServerEvent(ev: ServerEvent) {
       // 「尚未运行」的运行时卡与同名 PDF 卡会并排挂到下一次注册表变化为止
       // （UI 审计 T06 看到的正是这一幕）。
       const runtimeAssets = useRuntimeAssetStore.getState()
-      if (runtimeAssets.assets !== null) void runtimeAssets.loadAssets()
+      if (runtimeAssets.assets !== null || runtimeAssets.assetsLoading) void runtimeAssets.loadAssets('refresh')
       break
     }
 
@@ -260,9 +261,10 @@ export function handleServerEvent(ev: ServerEvent) {
       // ——但只重取**已经取过的**，没打开过素材面板的标签页不必为别人的
       // 登记发请求
       const lib = useScriptLibraryStore.getState()
-      if (lib.loaded) void lib.load()
+      // 首次读取在途时也可能已经拿到变更前的快照。真实通知需要补问，挂载不用。
+      if (lib.loaded || lib.loading) void lib.load()
       const runtime = useRuntimeAssetStore.getState()
-      if (runtime.assets !== null) void runtime.loadAssets()
+      if (runtime.assets !== null || runtime.assetsLoading) void runtime.loadAssets('refresh')
       // 素材清单 + 画布上已有面板的派生元数据（`script` 就在这一步原地变的）。
       // 这里**不看 `conflicts`**：缺席 = 这一轮没跑静态扫描，不是"没有冲突"，
       // 拿它去改界面等于把"没测量"当成"测量结果是零"。
@@ -315,6 +317,8 @@ export function handleServerEvent(ev: ServerEvent) {
       hintAiRev(ev.rev)
       if (!handled) break
       announceAiDone(ev)
+      // 助手改了排版：不等回到前台 / 定时那一轮，现在就并进画布
+      if (ev.task?.layout_written) void checkAgentAdditions()
       break
     }
   }
@@ -375,6 +379,11 @@ function announceAiDone(ev: DonePayload) {
   // 任务结局（TAF）：只翻译 `task.outcome`；刷新失败那条优先级最高，在上面已经返回。
   // completed + 没改动有意走下面的 `aiNoChange`（没写回 = 没做渲染层核对，不能说「核对一致」；转录 `statusText` 同一口径）
   const outcome = ev.task?.outcome
+  // 只改了排版、脚本没动：不能说成「没有改动」，也不能说「项目未改动」
+  if (!ev.changed && ev.task?.layout_written && ev.status === 'done' && outcome !== 'partial') {
+    setStatus(msg('status.aiLayoutChanged', undefined, 'ai'), 'done')
+    return
+  }
   const taskKey =
     ev.status === 'done' && ev.changed && outcome === 'completed'
       ? 'status.aiTaskVerified'
@@ -382,7 +391,7 @@ function announceAiDone(ev: DonePayload) {
         ? 'status.aiTaskPartial'
         : ev.status === 'done' && ev.changed && outcome === 'failed'
           ? 'status.aiTaskFailedChanged'
-          : ev.status === 'failed' && !ev.changed && outcome === 'failed'
+          : ev.status === 'failed' && !ev.changed && outcome === 'failed' && !ev.task?.layout_written
             ? 'status.aiTaskRejected'
             : null
   if (taskKey) {
@@ -429,7 +438,7 @@ export function useServerEvents() {
         // 准备会话（T09）：断线期间的进展以 GET 为准补拉；后端重启过的会话 404 → 重建只读检查，不重跑
         useProjectPreparationStore.getState().refreshAll()
         // 断线期间可能丢了 `input_remap_changed`：拉一次此刻的代次，落后就补一次作废（ADR 0106 §五）
-        catchUpInputRemap()
+        if (useProjectStore.getState().phase === 'open') void refreshOnStreamOpen()
         // 依赖安装 / 引擎 bootstrap 的进度也只走 SSE：丢了终态事件就以实况为准收尾
         reconcileInstalls()
         // 后端仍在跑的 AI 会话接回来；断线期间结束的收尾（`ai.done` 没收到）

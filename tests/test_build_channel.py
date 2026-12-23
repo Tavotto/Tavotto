@@ -133,7 +133,7 @@ def test_self_signed_token_on_loopback_only_in_a_non_frozen_process(lic_env, mon
     monkeypatch.setattr(bc, "is_frozen", lambda: frozen)
     _install_self_signed_token(monkeypatch)
     got = _all_features()
-    assert len(got) == 6
+    assert len(got) == 7
     assert all(got.values()) is (not frozen)
     assert any(got.values()) is (not frozen)
 
@@ -326,7 +326,9 @@ def test_only_the_ci_windows_exe_leg_declares_the_acceptance_channel():
         doc = yaml.safe_load(f.read_text(encoding="utf-8"))
         if bc.ENV_BUILD_CHANNEL in _env_keys(doc):
             declaring.append(f.name)
-    assert declaring == ["ci.yml"]  # 发行链（desktop-tauri / release-publish / nightly）都不声明
+    # post-merge-suite.yml 是 ci.yml 那条腿的生成镜像（tests/test_post_merge_suite.py 逐步对拍）。
+    # 发行链（desktop-tauri / release-publish / nightly）都不声明
+    assert declaring == ["ci.yml", "post-merge-suite.yml"]
     doc = yaml.safe_load((wf / "ci.yml").read_text(encoding="utf-8"))
     hits = []
     for job_id, job in doc["jobs"].items():

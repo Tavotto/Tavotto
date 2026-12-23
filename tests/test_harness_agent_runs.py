@@ -7,6 +7,7 @@
 from __future__ import annotations
 
 import json
+import os
 import sys
 from pathlib import Path
 
@@ -117,15 +118,22 @@ def test_rescore_refuses_a_row_that_has_no_run_id(results):
         hx_agent.cmd_rescore(None)
 
 
-def test_run_refuses_c_tasks_instead_of_starting_from_the_answer(results, capsys):
-    class A:
-        only = "C-s01-halve-membrane"
-        timeout = 5
-        budget_in = 0
-
-    assert hx_agent.cmd_run(A) == 2
-    assert "C 题" in capsys.readouterr().out
-    assert not (results / "runs").exists()  # 什么都没起
+@pytest.mark.skipif(
+    not os.environ.get("TAVOTTO_FONTS_DIR"),
+    reason="要批准字体目录（TAVOTTO_FONTS_DIR）：文字量宽要",
+)
+def test_every_c_task_starts_from_the_unedited_drawing_not_from_the_answer(tmp_path):
+    """C 题（改参数）的 agent 拿到的起始排版还没改：原样交回必须判没过，而且认得出什么都没写。"""
+    corpus = hx_agent.load_corpus()
+    tasks = [t for t in corpus["tasks"] if t["type"] == "C"]
+    assert tasks
+    for t in tasks:
+        project, ids = hx_agent.make_project(corpus, t, tmp_path / t["id"])
+        start = hx_agent.edit_start(corpus, t, project)
+        objects = hx_agent.final_objects(project)
+        assert [o["id"] for o in objects] == ids, t["id"]
+        got = hx_agent.score_edit(corpus, t, start, objects, 0)
+        assert not got["success"] and not got["gate"]["ok"], t["id"]
 
 
 # ------------------------------------------------------------------ 项目目录隔离（r2 发现：项目在仓库工作树里，agent 顺着路径读了源码）

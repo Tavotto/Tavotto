@@ -20,6 +20,7 @@ import pytest
 
 from tavotto import app as m
 from tavotto.engine import exportjob, figcapture, pool, project_watch
+from tavotto.rendercore import fonts
 
 BODY = """    fig, ax = plt.subplots(figsize=(3, 2))
     ax.plot([0, 1, 2], [0, 1, 0], color="black")
@@ -29,9 +30,8 @@ BODY = """    fig, ax = plt.subplots(figsize=(3, 2))
     fig.tight_layout()
     fig.savefig("F.pdf")
 """
-NOTO = (
-    Path(__file__).resolve().parents[1] / "src/tavotto/resources/fonts/noto/NotoSansSC-Regular.otf"
-)
+# Windows Lab 把校验过的批准字体放在工作树外。和渲染进程遵守同一份排他目录设置。
+NOTO = fonts.fonts_dir().resolve() / "noto" / "NotoSansSC-Regular.otf"
 
 VARIANTS = {
     # 脚本不设字体策略：matplotlib 默认 pdf.fonttype = 3

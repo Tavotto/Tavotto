@@ -20,6 +20,9 @@ package / smoke 加合并队列（v0.19.2 两个，约 3 小时）。这个脚�
 * **不含 `UNRELEASED.md` 与 `unreleased/` 片段目录**：`tests/test_claude_plugin.py` /
   `test_dsh_bundle.py` / `test_install_commands_from_brand.py` 会读它们断言「待发说明里有
   安装那一行」，改它们可能让 backend 的测试红，不能跳过那些测试；
+* **不含 1.0.4 起由生成器产出的版本**（ADR 0232 §二）：`vX.Y.Z/` 来源目录（片段与 intro.yml）
+  与 `vX.Y.Z.md` / `.zh-CN.md` / `.summary.md` 生成物。`tests/test_release_notes_build.py`
+  按来源重新生成并逐字比对，跳过它，手改的生成物或改坏的片段就进了 main；
 * 改名 / 移动：旧路径与新路径**都**要在范围内（把别处的文件挪进来也是改动）；
 * 一个文件都没有 → 不是 docs-only（空 diff 不该拿到快车道）。
 队列里多个 PR 组合成的候选：`base_sha..head_sha` 里**任一**文件在范围外就不是 docs-only。
@@ -48,6 +51,7 @@ import argparse
 import json
 import os
 import posixpath
+import re
 import subprocess
 import sys
 from pathlib import Path
@@ -61,6 +65,9 @@ SCOPE_PREFIX = "docs/release-notes/"
 EXCLUDED = frozenset({"docs/release-notes/UNRELEASED.md"})
 #: 同上：待发片段目录（每个 PR 一个文件），与 UNRELEASED.md 同等对待。
 EXCLUDED_PREFIXES = ("docs/release-notes/unreleased/",)
+#: 同上：从这一版起，更新日志由 scripts/build_release_notes.py 生成，来源与生成物都有测试读
+GENERATED_SINCE = (1, 0, 4)
+_VERSIONED = re.compile(r"^docs/release-notes/v(\d+)\.(\d+)\.(\d+)[./]")
 KNOWN_EVENTS = ("pull_request", "merge_group")
 
 #: e2e 腿的输入：目录前缀与单文件。`web/playwright.perf.config.ts` 不在内——它只驱动 nightly 的
@@ -81,7 +88,10 @@ def in_scope(path: str) -> bool:
         return False
     if not path.startswith(SCOPE_PREFIX) or not path.endswith(".md"):
         return False
-    return path not in EXCLUDED and not path.startswith(EXCLUDED_PREFIXES)
+    if path in EXCLUDED or path.startswith(EXCLUDED_PREFIXES):
+        return False
+    m = _VERSIONED.match(path)
+    return not (m and tuple(int(x) for x in m.groups()) >= GENERATED_SINCE)
 
 
 def is_e2e_input(path: str) -> bool:

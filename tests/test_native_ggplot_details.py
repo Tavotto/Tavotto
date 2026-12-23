@@ -3871,3 +3871,187 @@ def test_unavailable_font_name_keeps_the_element_and_does_not_fail_the_render(tm
             "native_font_unavailable: Tavotto Missing Face 9000" in note
             for note in exported["warnings"]
         ), exported["warnings"]
+
+
+# ---- legend title and entries follow the canvas style font (ADR 0224 revision, #2902) ----
+
+FONT_LEGEND_R_PLOT = """
+rows <- data.frame(x = 1:6, y = c(1, 2, 4, 3, 5, 6), g = rep(c("Control", "Treated"), 3))
+plot <- ggplot2::ggplot(rows, ggplot2::aes(x, y, colour = g)) + ggplot2::geom_point() +
+  ggplot2::labs(title = "Growth", x = "time (h)", y = "OD600", colour = "Group") +
+  ggplot2::theme_classic(base_size = 7)
+"""
+
+
+def _legend_overrides(manifest, **props):
+    return [
+        {"gid": el["gid"], "identity": el.get("identity"), "prop": prop, "value": value}
+        for el in manifest["elements"]
+        if el["role"] == "legend_text" and el["gid"].startswith("legend.")
+        for prop, value in props.items()
+    ]
+
+
+def _inside(inner, outer, slack=1e-6):
+    x, y, w, h = inner
+    ox, oy, ow, oh = outer
+    return (
+        x >= ox - slack
+        and y >= oy - slack
+        and x + w <= ox + ow + slack
+        and y + h <= oy + oh + slack
+    )
+
+
+def _apart(a, b):
+    return (
+        a[0] + a[2] <= b[0] + 1e-6
+        or b[0] + b[2] <= a[0] + 1e-6
+        or a[1] + a[3] <= b[1] + 1e-6
+        or b[1] + b[3] <= a[1] + 1e-6
+    )
+
+
+def _by_prop(element):
+    return {f["prop"]: f for f in element["editable"]}
+
+
+def _legend_layout(result):
+    elements = {el["gid"]: el for el in result["manifest"]["elements"]}
+    return elements, elements["legend.right"], elements["axes_0"]
+
+
+def test_legend_font_size_lays_the_legend_out_again(tmp_path):
+    project = tmp_path / "Legend"
+    project.mkdir()
+    (project / "growth.R").write_text(FONT_LEGEND_R_PLOT, encoding="utf-8")
+    with sidecar_app(project, tmp_path / "hot") as app:
+        figure = _run_ggplot(app, "growth.R", _rscript_with_capture_packages(), _library())
+        base = _render(app, figure, [])
+        before, box, axes = _legend_layout(base)
+        title_fields = _by_prop(before["legend.right.1.title"])
+        assert {"fontsize", "fontfamily"} <= set(title_fields)
+        assert title_fields["fontfamily"]["installed_family"] is True
+        edits = _legend_overrides(base["manifest"], fontsize=12)
+        assert len(edits) == 3  # the title and two entries
+        styled = _render(app, figure, edits)
+        assert styled["warnings"] == []
+        after, new_box, new_axes = _legend_layout(styled)
+        for gid in ("legend.right.1.title", "legend.right.1.entry.1.2", "legend.right.1.entry.3.2"):
+            assert _by_prop(after[gid])["fontsize"]["value"] == 12
+            assert _by_prop(after[gid])["fontsize"]["value_original"] == pytest.approx(
+                _by_prop(before[gid])["fontsize"]["value"]
+            )
+            assert _inside(after[gid]["bbox"], new_box["bbox"])
+        # bigger text makes a bigger legend; the panel gives way instead of being covered
+        assert new_box["bbox"][2] > box["bbox"][2] and new_box["bbox"][3] > box["bbox"][3]
+        assert new_axes["bbox"][2] < axes["bbox"][2]
+        assert _apart(new_box["bbox"], new_axes["bbox"])
+        assert _inside(new_box["bbox"], [0, 0, 1, 1])
+        # columns, order and the em-based spacing stay what the figure had
+        old, new = _by_prop(box), _by_prop(new_box)
+        assert set(old) == set(new)
+        for name, field in old.items():
+            if isinstance(field["value"], float):
+                assert new[name]["value"] == pytest.approx(field["value"], rel=1e-6), name
+            else:
+                assert new[name]["value"] == field["value"], name
+        assert _render(app, figure, [])["svg"] == base["svg"]
+
+
+def test_legend_entry_weight_and_style_stay_on_the_addressed_entry(tmp_path):
+    project = tmp_path / "Legend"
+    project.mkdir()
+    (project / "growth.R").write_text(FONT_LEGEND_R_PLOT, encoding="utf-8")
+    with sidecar_app(project, tmp_path / "hot") as app:
+        figure = _run_ggplot(app, "growth.R", _rscript_with_capture_packages(), _library())
+        manifest = _render(app, figure, [])["manifest"]
+        entry_one, entry_two = "legend.right.1.entry.1.2", "legend.right.1.entry.3.2"
+        edits = [
+            {"gid": el["gid"], "identity": el.get("identity"), "prop": prop, "value": value}
+            for el in manifest["elements"]
+            for gid, prop, value in (
+                (entry_one, "weight", "bold"),
+                (entry_two, "style", "italic"),
+            )
+            if el["gid"] == gid
+        ]
+        assert len(edits) == 2
+        styled = _render(app, figure, edits)
+        fields = _legend_layout(styled)[0]
+        assert _by_prop(fields[entry_one])["weight"]["value"] == "bold"
+        assert _by_prop(fields[entry_one])["style"]["value"] == "normal"
+        assert _by_prop(fields[entry_two])["style"]["value"] == "italic"
+        assert _by_prop(fields[entry_two])["weight"]["value"] == "normal"
+        assert _by_prop(fields["legend.right.1.title"])["weight"]["value"] == "normal"
+
+
+def _mixed_legend_pdf(app, figure, mpl_asset, edits, name):
+    result = _render(app, figure, edits)
+    w, h = result["manifest"]["size_mm"]
+    mpl_original = _render(app, mpl_asset, [])
+    mw, mh = mpl_original["manifest"]["size_mm"]
+    r_panel = {**_panel("r", figure, 10 + mw, edits, native_width=w), "h": h, "nativeH": h}
+    mpl_panel = {**_panel("mpl", mpl_asset, 5, [], native_width=mw), "h": mh, "nativeH": mh}
+    doc = {
+        "schema": 3,
+        "project": {"id": "legend-fonts", "name": "Legend"},
+        "activeCanvasId": "main",
+        "canvases": [
+            {
+                "id": "main",
+                "name": "Main",
+                "schema": 2,
+                "page": {"w": mw + w + 15, "h": max(h, mh) + 10},
+                "objects": [r_panel, mpl_panel],
+                "guides": [],
+            }
+        ],
+    }
+    assert app.call("/api/layouts/Legend?target=project", doc)[1]["ok"]
+    saved = app.call("/api/layouts/Legend")[1]
+    return _pdf_font_names(_export_files(app, _canvas_export_request(saved, name))["pdf"])
+
+
+@pytest.mark.skipif(
+    sys.platform not in {"darwin", "win32"}, reason="needs a system Times New Roman"
+)
+def test_legend_font_name_keeps_the_mixed_pdf_to_one_font_set(tmp_path):
+    project = tmp_path / "Legend"
+    project.mkdir()
+    (project / "growth.R").write_text(FONT_LEGEND_R_PLOT, encoding="utf-8")
+    (project / "mpl_response.py").write_text(FONT_MPL_SCRIPT, encoding="utf-8")
+    with sidecar_app(project, tmp_path / "hot") as app:
+        figure = _run_ggplot(app, "growth.R", _rscript_with_capture_packages(), _library())
+        registry = app.call("/api/registry/probe", {"script": "mpl_response.py"}, timeout=120)[1]
+        (mpl,) = [item for item in registry["descriptors"] if item["stem"] == "Signal"]
+        manifest = _render(app, figure, [])["manifest"]
+        legend = _legend_overrides(manifest, fontfamily=TNR)
+        assert len(legend) == 3
+        edits = _font_overrides(manifest, TNR) + legend
+        # without the legend entries the R figure still draws a second font set
+        partial = _mixed_legend_pdf(
+            app, figure, mpl["asset_id"], _font_overrides(manifest, TNR), "Partial"
+        )
+        assert len(partial) > 1, partial
+        assert _mixed_legend_pdf(app, figure, mpl["asset_id"], edits, "Regular") == {
+            "TimesNewRomanPSMT"
+        }
+        bold = [
+            *edits,
+            *[
+                {
+                    "gid": el["gid"],
+                    "identity": el.get("identity"),
+                    "prop": "weight",
+                    "value": "bold",
+                }
+                for el in manifest["elements"]
+                if el["gid"] == "legend.right.1.title"
+            ],
+        ]
+        styled = _render(app, figure, bold)
+        title = _by_prop(_legend_layout(styled)[0]["legend.right.1.title"])
+        assert title["weight"]["value"] == "bold" and title["fontfamily"]["drawn_family"] == TNR
+        names = _mixed_legend_pdf(app, figure, mpl["asset_id"], bold, "Bold")
+        assert names == {"TimesNewRomanPSMT", "TimesNewRomanPS-BoldMT"}, names

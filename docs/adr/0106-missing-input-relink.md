@@ -155,6 +155,8 @@ ovito `import_file`、h5py / netCDF 的原生打开、`exists` / `glob` / `listd
   `input_remap_changed{pj, generation, reason}`，同项目的其它窗口据此作废；③ 事件流重连、页面恢复可见时
   拉一次环境（里面带当前代次，`noteInputRemapGeneration`），落后就补一次作废——事件丢了也不漏。刚开项目
   （已见代次为空）拉到的只记作起点。
+  首次开流若与同一项目、同一代际的启动环境请求重叠，可共用该次环境读取。开流后仍要独立补拉改指代次，
+  等环境起点落定再比较。任一读取不可用都补查完整环境。后续重连、恢复可见、用户刷新及安装结束仍重读完整环境。
 - **前端**：后端代次是唯一权威。渲染回包 `input_remap_changed` 当 stale 重排、试运行重跑一次，不报失败；
   `renderStore.invalidateInflight()`（与换项目同一个代际）只是收到事件时提前 abort 在途请求，不是第二套判据。
 - **绝对路径保留绝对身份**：worker 里落在 cwd 里的绝对路径（`cwd_mode=project` / `project_root` 时常见），只有
