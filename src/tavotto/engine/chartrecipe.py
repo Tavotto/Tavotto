@@ -60,7 +60,13 @@ def recipe_from_model(
     if any("y_stack" in ax for ax in model.get("axes", [])):
         return None
     if not series or any(
-        sr.get("kind") == "image" or sr.get("y_offset") or "indexed_stack" in sr for sr in series
+        sr.get("kind") == "image"
+        or sr.get("y_offset")
+        or "indexed_stack" in sr
+        or "notched_box" in sr
+        or "quartile_box" in sr
+        or "sample_means" in sr
+        for sr in series
     ):
         return None
     kinds = {sr.get("kind") for sr in series}
@@ -209,10 +215,13 @@ def chart_fingerprints(model: dict, roles: dict) -> list[dict]:
         elif kind == "band":
             # fill_between forms a closed polygon in data coordinates, including
             # both end caps. Compare the actual collection paths by ownership gid.
-            xs = list(range(len(categories))) if categorical else columns[sr["x"]]
-            ys = columns[sr["y"]]
+            if "histogram_normal" in sr:
+                xs, ys = chartmodel.series_coordinates(sr, columns, axes)
+            else:
+                xs = list(range(len(categories))) if categorical else columns[sr["x"]]
+                ys = columns[sr["y"]]
             first = list(zip(xs, ys))
-            other = columns[sr["y2"]]
+            other = [0] * len(xs) if "histogram_normal" in sr else columns[sr["y2"]]
             second = list(zip(xs, other))
             vertices = [second[0], *first, second[-1], *reversed(second), second[0]]
             flat = [float(value) for xy in vertices for value in xy]
