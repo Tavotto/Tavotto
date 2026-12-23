@@ -886,6 +886,7 @@
     "color": "Cor",
     "columnspacing": "Espaçamento entre colunas",
     "direction": "Direção das marcas",
+    "ecolor": "Cor das barras de erro",
     "edgecolor": "Cor do traçado",
     "elev": "Elevação",
     "endpoints_frac": "Posição",
