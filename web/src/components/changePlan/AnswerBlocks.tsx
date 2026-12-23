@@ -38,12 +38,15 @@ function OptionRow({ title, detail, recommended, colors, gradient, onPick, point
   const text = (
     <>
       <span className="flex items-center gap-2">
-        <span className="type-reading font-medium text-ink">{title}</span>
-        {recommended && (
-          <Badge tone="accent" data-answer-recommended>
-            {cp('answer.recommended')}
-          </Badge>
-        )}
+        {/* 窄栏里放不下时「推荐」落到下一行，不把标题挤成一字一行 */}
+        <span className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
+          <span className="type-reading font-medium text-ink">{title}</span>
+          {recommended && (
+            <Badge tone="accent" data-answer-recommended>
+              {cp('answer.recommended')}
+            </Badge>
+          )}
+        </span>
         <span className="ml-auto flex shrink-0 items-center gap-1.5">
           {gradient && <span className="h-3 w-16 rounded-xs inset-ring inset-ring-border" style={{ background: gradient }} aria-hidden />}
           {colors && colors.length > 0 && (

@@ -1809,7 +1809,13 @@ def test_no_thumbnails_when_an_option_needs_the_script_on_click(env, monkeypatch
     assert all("preview" not in it for it in plan["answer"]["main"]["items"])
 
 
-def test_previews_off_keeps_options_without_changes(env):
+def test_previews_off_keeps_options_without_changes(env, monkeypatch):
+    from tavotto.engine import answerblocks
+
+    real = answerblocks.sub_enabled
+    monkeypatch.setattr(
+        answerblocks, "sub_enabled", lambda k: False if k == "previews" else real(k)
+    )
     _m, client, _figs, worker, model, _retired = env
     model.result = _options_answer(
         [ch("ax0.line0", "linewidth", 2)], [ch("ax0.line0", "linewidth", 3)]
