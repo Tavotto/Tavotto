@@ -1201,6 +1201,7 @@
       "on": "开",
       "off": "关",
       "lineOf": "{{subject}}：{{label}}",
+      "subjectMany": "{{first}}等 {{count}} 个对象",
       "blocked": "依赖前一步，已一起取消",
       "group": "编组",
       "ungroup": "取消编组",
@@ -1484,7 +1485,8 @@
         "bad_point": "标注的方位写得不对，这次没动",
         "not_editable": "该机理图绘制后不便编辑（被拆散或命名不规范），本次未作改动。",
         "kernel_unavailable": "这台电脑上缺一个组件，这类改动做不了，这次没动",
-        "too_many_steps": "一次最多改 {{max}} 步，其余 {{count}} 步这次没动"
+        "too_many_steps": "一次最多改 {{max}} 步，其余 {{count}} 步这次没动",
+        "selection_too_large": "另有 {{count}} 个对象未处理，请分批选中"
       }
     },
     "draft": {

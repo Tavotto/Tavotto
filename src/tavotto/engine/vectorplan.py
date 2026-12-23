@@ -34,8 +34,10 @@ MAX_OPS = 200
 MAX_MODEL_OPS = 60
 MAX_UNHANDLED = 20
 MAX_REASON_CHARS = 200
-#: 选区最多收多少个 id
-MAX_SELECTION = 200
+#: 选区最多收多少个 id：画布上能有多少就收多少（全选是正常用法）
+MAX_SELECTION = MAX_OBJECTS
+#: 模型在 `ids` 里写这个词 = 用户选中的全部对象（服务端展开，不用抄几百个 id）
+SELECTION_WORD = "selection"
 
 _CONTROL = re.compile(r"[\x00-\x1f\x7f-\x9f  ]")
 
@@ -123,7 +125,14 @@ def snapshot(
     scene = ve.memory_scene(canvas)
     if sel:
         # 选中的对象一定在快照里、排在最前：整表有上限，选中的可能排在上限之外（Codex #2303）
-        picked = ve.memory_scene(canvas, {"ids": sel})["vector_objects"]
+        picked: list[dict] = []
+        while True:
+            page = ve.scene_objects(
+                canvas, scene.get("panels_by_ref", {}), {"ids": sel}, len(picked)
+            )
+            picked += page["vector_objects"]
+            if not page["vector_objects"] or len(picked) >= page["vector_objects_total"]:
+                break
         have = {o["id"] for o in picked}
         scene["vector_objects"] = picked + [
             o for o in scene["vector_objects"] if o["id"] not in have
@@ -198,10 +207,13 @@ def system_prompt(locale: str | None = None) -> str:
         "- `<instruction>`：用户的原话。\n"
         "- `<scene>`：画布快照（JSON）：`page`（页面毫米尺寸）、`panels_by_ref`（子图短号 → 子图对象 id）、`panels`（子图短号 → 画布毫米外框 `box_mm`、`measured`；`measured: false` 的子图没量过〔`unmeasured` 是原因码〕，新增标注只能锚在它的外框上）、`scene`（量过的子图：`panels[].axes`〔gid、毫米框、xlim / ylim〕、`elements`〔gid、角色、标签、毫米墨迹框〕、`free` 空白区、`style`；没有这一项 = 一张都没量过）、"
         "`vector_objects`（每个对象的 `id`、`type`、`name`、`text`、毫米框 `box_mm`、锁定 / 隐藏 / 所在组、`style`（字号、线宽、颜色、填充等当前值，「加倍 / 加粗」照它算目标值）；路径另带 `subpaths` 与 `anchors`）、"
-        "`selection`（用户此刻选中的对象 id，指令多半说的就是它们；为空 = 没选）。\n\n"
+        "`selection`（用户此刻选中的对象 id，指令多半说的就是它们；为空 = 没选）。\n"
+        '  选中的对象很多时，`selection` 写成 "selection"，选中的对象改列在 `selected_table`（`columns` 是列名，`rows` 每行一个对象，`style` 列是 `styles` 里的下标；'
+        "`not_listed` = 还有多少个选中的没列出来）。\n\n"
         "## 补丁怎么写\n"
         f"{ve.OPS_DOC}\n\n"
         "- `id` / `ids` / `group` 只能逐字取 `<scene>` 里 `vector_objects` 的 `id`（组 id 取对象的 `group`），不许编造。\n"
+        '- 选中的**全部**对象做同样的改动（`set` / `delete` / `move` 的 `by_mm` / `align` / `distribute` / `group`）：写 `"ids": "selection"`，不要逐个抄 id（`set` 会自动跳过没有这一项的对象）；只改其中一部分才列 id。\n'
         "- 画简单图形（如旗帜）：整体锚在用户指的那张子图的方位点上（没指就取第一张），用 `shape` 条目：底色块用 `rect` 加 `fill` 与 `stroke: false`，"
         "星形用 `star`（`sides` 默认 5 即五角星，`rotationDeg` 顺时针，星的一个角默认朝上），"
         "各部件的位置都写成相对同一个锚点的 `offset_mm`，尺寸按旗面比例（国旗 3:2）换算成毫米，别超出页面（`page`）。\n"
@@ -210,7 +222,7 @@ def system_prompt(locale: str | None = None) -> str:
         "星 `fill` #FFDE00 无描边，坐标原点 (0, 0) 是旗面左上角，各部件锚在同一个子图方位点上、`offset_mm` = 旗面左上角偏移 + 表中坐标 × 缩放。\n"
         "- 不要自己算好坐标写进 `x` / `y`：挪位置用 `move`（`by_mm` 或 `to`），对齐 / 等距用 `align` / `distribute`；"
         "但字号、线宽、颜色、文字这类字段用 `set` 直接给目标值。\n"
-        "- 改动要小而准，指令没要求的不动；指令说「所有 / 全部」就把每个符合的对象都列出来。\n"
+        "- 改动要小而准，指令没要求的不动；指令说「所有 / 全部」就一个不漏；同样的改动合成一条，用 `ids` 列出对象。\n"
         "- 做不到的（要改图内数据元素、要新增标注与简单几何图形之外的东西（照片、复杂插画、要自由曲线的图形）、要改脚本或数据、要锚在图里数据点 / 元素上而这张图的 `measured` 是 false、看不懂、已经满足）不要硬凑操作，"
         "放进 `unhandled`，`reason` 写一句话说明原因。\n\n"
         "## 本次调用的方式\n"
@@ -251,6 +263,27 @@ def _dumps(obj: object) -> str:
     return json.dumps(obj, ensure_ascii=False, separators=(",", ":")).replace("<", "\\u003c")
 
 
+#: 选中的不到这么多个时不换精简表（几个对象就超预算多半是文字很长，列全更有用）
+DENSE_FROM = 20
+#: 精简表的列：选中的对象太多、逐个写全放不下时用。样式相同的对象共用 `styles` 里的一份（改「加倍 / 加粗」仍看得到现值）
+DENSE_COLUMNS = ("id", "type", "name", "text", "box_mm", "group", "locked", "hidden", "style")
+
+
+def _dense(objs: list[dict], total: int) -> dict:
+    """选中的对象 → 一张表 `{columns, rows, styles}`；路径的锚点清单不带。`total` > 行数时写明还有多少个没列。"""
+    styles: dict[str, int] = {}
+    rows = []
+    for o in objs:
+        key = json.dumps(o.get("style") or {}, ensure_ascii=False, sort_keys=True)
+        row = {**o, "style": styles.setdefault(key, len(styles))}
+        row["box_mm"] = [round(v, 1) for v in o["box_mm"]]
+        rows.append([row.get(c) or (0 if c in ("locked", "hidden", "style") else None) if c != "box_mm" else row[c] for c in DENSE_COLUMNS])  # fmt: skip
+    out = {"columns": list(DENSE_COLUMNS), "rows": rows, "styles": [json.loads(k) for k in styles]}
+    if total > len(rows):
+        out["not_listed"] = total - len(rows)
+    return out
+
+
 def build_prompt(
     instruction: str,
     canvas: dict,
@@ -259,8 +292,8 @@ def build_prompt(
     max_chars: int,
     locale: str | None = None,
     measured: dict | None = None,
-) -> tuple[str, str]:
-    """→ `(system, user)`。快照太长时从对象表尾丢（`vector_objects_total` 如实写总数，模型看得出被截了）。
+) -> tuple[str, str, list[str]]:
+    """→ `(system, user, 没列出来的选中对象 id)`。快照太长时先丢没选中的，再把选中的换成精简表，最后才少列几行。
     `measured`（`measure_scene` 的结果，可缺省）给了就把量过的子图场景一并放进 `<scene>`。"""
     system = system_prompt(locale)
     scene = snapshot(canvas, selection, measured)
@@ -268,9 +301,9 @@ def build_prompt(
     keep = [o for o in scene["vector_objects"] if o["id"] in sel]
     rest = [o for o in scene["vector_objects"] if o["id"] not in sel]
     shown = keep + rest
-    while True:
-        view = {**scene, "vector_objects": shown}
-        user = "\n".join(
+
+    def render(view: dict) -> str:
+        return "\n".join(
             [
                 "下面是用户的指令和画布快照。请按系统提示给出修改补丁。",
                 "<instruction>",
@@ -281,11 +314,31 @@ def build_prompt(
                 "</scene>",
             ]
         )
-        if len(system) + len(user) <= max_chars or not rest:
-            return system, user
-        # 只从没选中的那部分尾上丢：选中的是指令的对象，丢了就改不了（Codex #2303）
-        rest = rest[: len(rest) * 3 // 4]
-        shown = keep + rest
+
+    while True:
+        user = render({**scene, "vector_objects": shown})
+        if len(system) + len(user) <= max_chars:
+            return system, user, []
+        if rest:
+            # 先从没选中的那部分尾上丢：选中的是指令的对象，丢了就改不了（Codex #2303）
+            rest = rest[: len(rest) * 3 // 4]
+            shown = keep + rest
+            continue
+        if len(keep) < DENSE_FROM:
+            return system, user, []
+        break
+    # 选中的对象逐个写全放不下：换成一张表；还放不下就从表尾少列几行，写明少了多少（整批的改动仍可以用 "selection" 一次改到）
+    listed = len(keep)
+    while True:
+        table = _dense(keep[:listed], len(keep))
+        view = {**scene, "vector_objects": [], "selection": SELECTION_WORD, "selected_table": table}
+        user = render(view)
+        if len(system) + len(user) <= max_chars or listed <= 1:
+            return system, user, [o["id"] for o in keep[listed:]]
+        room = max_chars - len(system) - len(user)
+        # 按每行平均长度估一次要少列几行，再实测；至少少一行
+        per = max(1, len(_dumps(table["rows"])) // listed)
+        listed = max(1, min(listed - 1, listed + room // per))
 
 
 # ------------------------------------------------------------------ 校验
@@ -362,6 +415,30 @@ def repair_block(kept: list, rejected: list[dict]) -> str:
     return "\n".join(lines)
 
 
+def _expand_selection(op: object, selection: list[str] | None, canvas: dict) -> object:
+    """`ids: "selection"` → 用户选中的全部对象；`set` 只留有这几项属性的（全选里混着文字和形状，「填充改蓝」不该因为文字没有填充而整条作废）。
+    没有选区、或一个都不适用时按原样 / 全部展开，由干跑照旧拒掉。
+    收下的补丁里都是展开后的 id：方案卡取消某几步后重算、应用时都不再依赖当时的选区。"""
+    if not (isinstance(op, dict) and op.get("ids") == SELECTION_WORD and selection):
+        return op
+    ids = list(dict.fromkeys(selection))
+    fields = op.get("set")
+    if op.get("op") == "set" and isinstance(fields, dict):
+        by = {o.get("id"): o for o in canvas.get("objects") or []}
+        fit = [v for v in ids if v in by and all(ve.has_field(by[v], k) for k in fields)]
+        ids = fit or ids
+    return {**op, "ids": ids}
+
+
+def collapse_selection(ops: list, selection: list[str] | None, canvas: dict) -> list:
+    """`_expand_selection` 的反向：再问模型时把上一版补丁给它看，几百个 id 写回 "selection"。"""
+    out = []
+    for op in ops:
+        word = {**op, "ids": SELECTION_WORD} if isinstance(op, dict) and "ids" in op else None
+        out.append(word if word and _expand_selection(word, selection, canvas) == op else op)
+    return out
+
+
 def _drop_nulls(op: object) -> object:
     """操作本身与 `add` 的每个条目里值为 null 的键去掉（只去最外两层：操作、条目；条目里更深的结构原样）。"""
     if not isinstance(op, dict):
@@ -382,6 +459,8 @@ def validate_ops(
     measure=None,
     locale: str | None = None,
     reference: bool = False,
+    selection: list[str] | None = None,
+    unlisted: list[str] | None = None,
 ) -> dict:
     """模型的 JSON → `{ops: 过了干跑的操作, unhandled: [{reason, code?, op?}]}`。
 
@@ -395,7 +474,8 @@ def validate_ops(
         raise ValueError("vector ops shape")
     # 模型常把「没有的可选键」写成 null（真机：add 操作带了 `"frame": null` 整批被拒、什么都没画）：null 当没写；只对模型回包这一路，
     # 直接给补丁（`plan(canvas, ops)`）与插件仍是严格的闭集
-    obj = {**obj, "ops": [_drop_nulls(op) for op in obj["ops"]]}
+    asked = [_drop_nulls(op) for op in obj["ops"]]
+    obj = {**obj, "ops": [_expand_selection(op, selection, canvas) for op in asked]}
     objects = canvas.get("objects") or []
     page = la._page(canvas)  # noqa: SLF001
     # 子图要量：`add` 的数据锚点要这批描述的数据点（`ve._needs_panels`）；没给 `measure` 就只有外框（内存路径）
@@ -434,6 +514,21 @@ def validate_ops(
         reason = u.get("reason") if isinstance(u, dict) else None
         if isinstance(reason, str) and reason.strip():
             unhandled.append({"reason": _clip(reason, MAX_REASON_CHARS)})
+    # 选中的太多、没能列给模型的：整批的改动（"selection"）改到了就不提，没改到的如实说有几个
+    whole = any(
+        isinstance(a, dict) and a.get("ids") == SELECTION_WORD and any(op is k for k in kept)
+        for a, op in zip(asked, ops)
+    )
+    hit = {v for op in kept for v in (op.get("ids") if isinstance(op.get("ids"), list) else [])}
+    missed = [] if whole else [v for v in unlisted or [] if v not in hit]
+    if missed:
+        unhandled.append(
+            {
+                "code": "selection_too_large",
+                "count": len(missed),
+                "reason": f"另有 {len(missed)} 个选中的对象未处理，请分批选中",
+            }
+        )
     extra: dict = {}
     if reference:
         # 模型这一轮**给出**的操作条数：调用方拿它与保留下来的条数比，少了就是有操作被丢（不靠每条被丢的都带码）

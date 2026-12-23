@@ -21101,6 +21101,7 @@ def _vector_edit_thread(
                     reference=ref if ref_seen else None,
                     outline=outline,
                     reference_sent_first=ref_seen,
+                    shown_ops=engine_vectorplan.collapse_selection(ops, selected, canvas),
                 )
                 ops, unhandled, result = looked["ops"], looked["unhandled"], looked["plan"]
                 review, screenshots_sent = looked["review"], looked["screenshots_sent"]

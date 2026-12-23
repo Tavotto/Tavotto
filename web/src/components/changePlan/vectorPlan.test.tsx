@@ -1157,3 +1157,22 @@ it('没量到的子图上放的标注，说「放在第 N 张图外框…」', a
   await openDialog(key)
   expect(qa('[data-change-group]')[0].textContent).toContain('放在第 1 张图外框')
 })
+
+it('一步改了很多个对象：只点名第一个，相同的改动合成一行写几处', async () => {
+  const { changeGroups } = await import('@/lib/vectorChanges')
+  const many = Array.from({ length: 269 }, (_, i) => obj({ id: `m${i}`, type: 'shape', x: i, y: 0, w: 1, h: 1, strokePt: 1, name: `珠子${i + 1}` }))
+  const snap = snapshotOf({ ...useDocumentStore.getState().doc, objects: many } as never, 'c')
+  const changes = many.map((o, i) => ({ id: o.id, field: 'fill', before: i < 200 ? '#ffffff' : '#000000', after: '#ff0000', op: 0 }))
+  const [g, ...rest] = changeGroups(snap, { ...RESULT, objects: many, changes, unhandled: [] })
+  expect(rest).toEqual([])
+  expect(g.subject).toContain('珠子1')
+  expect(g.subject).not.toContain('珠子2')
+  expect(g.subject).toContain('269')
+  expect(g.lines.map((l) => [l.before?.text, l.extra])).toEqual([['#FFFFFF', '200 处'], ['#000000', '69 处']])
+})
+
+it('选中的太多、有几个没处理：卡上按码说一句，带数量', () => {
+  const [u] = unhandledViews({ kind: 'vector', vector: { result: { ...RESULT, unhandled: [{ code: 'selection_too_large', reason: 'x', count: 931 }] } } } as never)
+  expect(u.text).toContain('931')
+  expect(u.text).toContain('分批选中')
+})
