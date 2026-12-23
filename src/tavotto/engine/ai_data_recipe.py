@@ -6053,11 +6053,24 @@ def _default_candidates_core(
             if unit:  # 个体线之外再给一张跨个体的汇总
                 grp(alts[-1])
         # 阻抗谱的弧线配一条回归直线没有意义：不给
-        if (
-            roles.x_numeric
-            and "relationship" in ok_families
-            and not conventions.nyquist(x, roles.ys)
-        ):
+        arc = conventions.nyquist(x, roles.ys)
+        if arc and x_independent:
+            # 折线已经拿掉（横轴判为测量值）：留一张不带拟合线的散点，不出零备选
+            grp(
+                (
+                    "scatter",
+                    _recipe(
+                        entry,
+                        "scatter",
+                        "relationship",
+                        [("points", "none", "main")],
+                        [y],
+                        x=x,
+                        **({"group": cats[0]} if cats else {}),
+                    ),
+                )
+            )
+        if roles.x_numeric and "relationship" in ok_families and not arc:
             if identity:
                 grp(
                     (

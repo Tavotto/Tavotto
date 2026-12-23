@@ -3198,7 +3198,7 @@ def _render_trend(entry, recipe, data_rel, stem, style) -> str:
     if len(recipe.y) > 1 and not recipe.panels and not ylabel:
         quantity = conventions.shared_quantity(recipe.y)
         if quantity:
-            ylabel, legend_names = quantity
+            ylabel, legend_names = _with_units(recipe.y, *quantity, entry.summary)
     legend_units = (
         replace(entry.summary, col_units={})
         if len(recipe.y) > 1 and ylabel and adf.shared_row_unit(recipe.y, entry.summary)
@@ -3759,6 +3759,15 @@ def _legend_names(ys, summary, ylabel) -> list[str]:
     if not ylabel and adf.shared_row_unit(ys, summary):
         return [adf.axis_label(y, summary) for y in ys]
     return list(ys)
+
+
+def _with_units(ys, title, names, summary) -> tuple[str, list[str]]:
+    """图例缩成短名之后，列名之外带来的单位（单位行、百分数）不能跟着丢：每条都是同一个就写进轴标题，否则逐条留在图例里。"""
+    units = [adf.axis_label(y, summary).removeprefix(y) for y in ys]
+    units = [u if u.startswith(" (") else "" for u in units]
+    if len(set(units)) == 1:
+        return title + units[0], names
+    return title, [n + u for n, u in zip(names, units)]
 
 
 def _value_label(recipe, summary) -> str:
