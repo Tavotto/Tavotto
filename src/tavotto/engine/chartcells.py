@@ -1,4 +1,4 @@
-"""Scalar cells on rectangular axes, including grouped worksheet blocks."""
+"""Scalar cells on rectangular and polar axes, including grouped worksheet blocks."""
 
 from functools import cache
 from itertools import groupby
@@ -39,6 +39,35 @@ def visible_indices(rows, cols, triangle):
         for r in range(rows)
         for c in (range(r + 1) if triangle == "lower" else range(r, cols))
     )
+
+
+def draw_sectors(ax, values, extent, cmap, norm, style):
+    """Paint the scalar grid as annular sectors on the live polar data transform."""
+    import numpy as np
+    from matplotlib.collections import PolyCollection
+
+    rows, cols = values.shape
+    angles = np.linspace(np.pi / 2, -3 * np.pi / 2, cols + 1)
+    radii = np.linspace(*extent[2:], rows + 1)
+    vertices = [
+        [(a, lo), (a, hi), (b, hi), (b, lo), (a, lo)]
+        for lo, hi in zip(radii[:-1], radii[1:], strict=True)
+        for a, b in zip(angles[:-1], angles[1:], strict=True)
+    ]
+    cells = PolyCollection(
+        vertices,
+        array=values.ravel(),
+        cmap=cmap,
+        norm=norm,
+        edgecolors="none",
+        linewidths=0,
+        **style,
+    )
+    for path in cells.get_paths():
+        # PolarTransform turns constant-radius segments into true circular arcs.
+        path._interpolation_steps = 2
+    ax.add_collection(cells, autolim=False)
+    return cells
 
 
 def draw(ax, values, extent, groups, cmap, norm, style, *, columns=None, cell_gaps=None):

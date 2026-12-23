@@ -1055,7 +1055,11 @@ def instrument(state: FigState) -> None:
             if t.get_text():
                 _register(
                     state,
-                    f"axes_{i}.texts_{j}",
+                    f"axes_{i}.ring_{t._tavotto_ring_level}_label_{t._tavotto_sector_label_row}"
+                    if hasattr(t, "_tavotto_ring_level")
+                    else f"axes_{i}.sector_label_{t._tavotto_sector_label_row}"
+                    if hasattr(t, "_tavotto_sector_label_row")
+                    else f"axes_{i}.texts_{j}",
                     t,
                     "text",
                     f"文字 “{_snippet(t.get_text())}”",
@@ -4397,6 +4401,16 @@ def _axes_fields(ax, el: dict | None = None) -> list[dict]:
         ),
         axis_facecolor_field(to_hex(ax.get_facecolor())),
     ]
+    if hasattr(ax, "_tavotto_angular_axis_units"):
+        fields.append(
+            {
+                "prop": "angular_axis_position",
+                "type": "number",
+                "value": ax.angular_axis_position,
+                "step": 1,
+                **({"unit": "%"} if ax._tavotto_angular_axis_units == "percent" else {}),
+            }
+        )
     if getattr(ax, "_tavotto_view_angles", False):
         fields.extend(_view_angle_fields(ax))
     return [f for f in fields if _axes_prop_drawn(ax, f["prop"])]
@@ -4424,6 +4438,10 @@ def _axes_prop_drawn(ax, prop: str) -> bool:
     if prop.startswith("grid_") and getattr(ax, "shared_major_grid", False):
         # The projected guide draws this pen even when the flat axis is off.
         return True
+    if hasattr(ax, "_tavotto_angular_axis_units") and (
+        prop.startswith("spine_") or prop == "facecolor"
+    ):
+        return prop in ("spine_bottom", "spine_bottom_color", "spine_bottom_linewidth")
     which = _AXIS_OF_PROP.get(prop)
     if which is not None:
         return axis_drawn(ax, which)
@@ -4847,6 +4865,8 @@ def _fingerprint_parts(artist) -> list[tuple[str, object]] | None:
             marker = artist.artists.get("marker")
             return [("xy", marker.get_xydata())] if marker is not None else None
         return None
+    if isinstance(artist, Patch) and hasattr(artist, "_tavotto_sector_rows"):
+        return [("rows", np.asarray(artist._tavotto_sector_rows))]
     if isinstance(artist, Line2D):
         if hasattr(artist, "get_data_3d"):
             return [("xyz", np.column_stack(artist.get_data_3d()))]

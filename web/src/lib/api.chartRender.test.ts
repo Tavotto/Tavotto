@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { ApiError, enginePreviewPng, enginePreviewPngSnapshot, engineRender, originAxesLayoutEdit, originGuideRotationResets, originCopyPageError, originLayerCaptionEdits, originSolidTextEdits, originLegendLayoutEdits, originLegendMetricEdit, originPositionEdits, originAxisStyleEdits, originSourceLayoutEdit } from './api'
+import { ApiError, enginePreviewPng, enginePreviewPngSnapshot, engineRender, originAxesLayoutEdit, originGuideRotationResets, originCopyPageError, originLayerCaptionEdits, originSolidTextEdits, originLegendLayoutEdits, originLegendMetricEdit, originPositionEdits, originAxisStyleEdits, originSectorLabelsEdit, originSectorSizeEdits, originSourceLayoutEdit } from './api'
 import { setCurrentProjectId } from './session'
 import chartVectors from '../../../tests/golden/chart_model_vectors.json'
 import type { PanelChartState, PanelObject } from '@/types/document'
@@ -173,6 +173,19 @@ it('retains fixed minor lengths only on the upgraded Cartesian tick owner', () =
   expect(preview(-1)).toBeNull()
   delete axis.tick_geometry
   expect(preview(2)).toBeNull()
+})
+
+it('restores a frozen polar grid only for the matching asset and tick owners', () => {
+  const vector = chartVectors.vectors.find(v => v.name === 'calibrated-grid-native')!
+  const chart = { model: vector.model, binding: vector.binding }
+  const source = { schema: 1, sourceId: 'dial.svg', bytesSha256: 'a'.repeat(64), sizeBytes: 120, sceneDigest: chart.model.scene_digest }
+  const patch = { gid: 'axes_0.yticks', prop: 'major_step', value: 12.5 }
+  const error = (patches: unknown[]) => new ApiError('preview', 409, { code: 'origin_copy_axis_layout', params: { chart, source, patches } })
+  expect(originSourceLayoutEdit(error([patch]), 'dial.svg')).toEqual({ chart, source, patches: [patch] })
+  expect(originSourceLayoutEdit(error([]), 'dial.svg')?.patches).toEqual([])
+  expect(originSourceLayoutEdit(error([patch]), 'different.svg')).toBeNull()
+  expect(originSourceLayoutEdit(error([{ ...patch, gid: 'axes_1.yticks' }]), 'dial.svg')).toBeNull()
+  expect(originSourceLayoutEdit(error([{ ...patch, value: -1 }]), 'dial.svg')).toBeNull()
 })
 
 it('accepts only matrix guide defaults with an authenticated layout reference', () => {
@@ -1002,6 +1015,35 @@ it('previews the native column keys on an older legend without replacing its ent
   expect(originLegendMetricEdit(preview({ frame_outset: 0, row_padding: {} }), prior)).toBeNull()
   const paintOnly = originLegendMetricEdit(preview({ frame_over_keys: true }), chart)!
   expect(paintOnly.binding.legend).toEqual([{ ...original, frame_over_keys: true }])
+})
+
+it('previews sector labels from the archived project without replacing worksheet edits', () => {
+  const vector = chartVectors.vectors.find(v => v.name === 'pie-weighted-repeated-category')!
+  const old = structuredClone({ model: vector.model, binding: vector.binding }) as unknown as PanelChartState
+  const labels = { fontsize: 18, decimals: 1, distance: 1.01, rows: { '0': { text: 'Sample' } } }
+  const response = (params: Record<string, unknown>) => new ApiError('preview', 409, { code: 'origin_copy_sector_labels', params })
+  const id = old.model.series[0].id
+  const next = originSectorLabelsEdit(response({ labels: { [id]: labels } }), old)
+  expect(next?.model.series[0].pie?.labels).toEqual(labels)
+  expect(old.model.series[0].pie?.labels).toBeUndefined()
+  expect(next?.model.dataset).toBe(old.model.dataset)
+  expect(originSectorLabelsEdit(response({ labels: { missing: labels } }), old)).toBeNull()
+  expect(originSectorLabelsEdit(response({ labels: { [id]: { ...labels, fontsize: -2 } } }), old)).toBeNull()
+  expect(originSectorLabelsEdit(response({ labels: { [id]: labels } }), next!)).toBeNull()
+})
+
+it('previews only sector label sizes when the native layer rounds the font', () => {
+  const patch = { gid: 'axes_0.ring_1_label_0', prop: 'fontsize', value: 15.6 }
+  const preview = (patches: unknown[]) => originSectorSizeEdits(new ApiError('preview', 409, {
+    code: 'origin_copy_sector_size', params: { patches },
+  }))
+  const pie = { ...patch, gid: 'axes_0.sector_label_5', value: 18 }
+  expect(preview([patch, pie])).toEqual([patch, pie])
+  expect(preview([])).toBeNull()
+  for (const invalid of [{ gid: 'axes_0.xticks' }, { gid: 'axes_0.ring_0_label_3' }, { prop: 'text' },
+    { value: NaN }, { value: 0 }, { value: 1001 }, { value: '15' }]) {
+    expect(preview([pie, { ...patch, ...invalid }])).toBeNull()
+  }
 })
 
 it('previews native rounded lengths and widths together, without other overrides', () => {
