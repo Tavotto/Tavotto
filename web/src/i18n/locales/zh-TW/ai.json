@@ -1168,6 +1168,51 @@
         "standard": "出版規範已更換，本回答依據原規範。",
         "standardData": "出版規範已更換：下方資料已更新，結論仍依據原規範。"
       },
+      "relations": {
+        "axis": {
+          "fix": "改成「{{name}}」的顏色",
+          "say": "把{{side}}的標籤和刻度改成「{{name}}」的顏色",
+          "title": "{{side}}用了「{{with}}」的顏色，它的資料是「{{name}}」"
+        },
+        "condition": {
+          "fix": "統一成子圖 {{from}} 的樣式",
+          "say": "把子圖 {{to}} 裡「{{name}}」的{{props}}改成與子圖 {{from}} 一致",
+          "title": "「{{name}}」在子圖 {{from}} 與子圖 {{to}} 裡{{props}}不同"
+        },
+        "dataSide": "資料",
+        "errorbar": {
+          "fix": "改成「{{name}}」的顏色",
+          "say": "把「{{name}}」的誤差棒改成「{{name}}」自己的顏色",
+          "title": "「{{name}}」的誤差棒用了「{{with}}」的顏色"
+        },
+        "errorbarSide": "誤差棒",
+        "legend": {
+          "fix": "改成與資料一致",
+          "say": "把圖例「{{name}}」的樣式改成與資料一致",
+          "title": "圖例「{{name}}」與資料的{{props}}不同"
+        },
+        "legendSide": "圖例",
+        "more": "另有 {{n}} 處",
+        "ok": {
+          "colorbar": "色條範圍涵蓋全部資料",
+          "errorbar": "誤差棒都與所屬資料同色",
+          "legend": "圖例都與資料一致"
+        },
+        "panel": "子圖 {{n}}",
+        "props": {
+          "color": "顏色",
+          "linestyle": "線型",
+          "marker": "標記",
+          "style": "樣式"
+        },
+        "seePlan": "檢視方案：{{fix}}",
+        "side": {
+          "bottom": "下軸",
+          "left": "左軸",
+          "right": "右軸",
+          "top": "上軸"
+        }
+      },
       "recommended": "建議",
       "confirm": "確認",
       "usePalette": "將配色改為 {{name}}（{{colors}}）",

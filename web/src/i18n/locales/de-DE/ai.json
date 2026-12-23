@@ -1189,6 +1189,51 @@
         "standard": "Der Publikationsstandard wurde geändert. Diese Antwort folgt dem früheren Standard.",
         "standardData": "Der Publikationsstandard wurde geändert. Die Daten unten sind aktuell; das Fazit folgt dem früheren Standard."
       },
+      "relations": {
+        "axis": {
+          "fix": "Farbe von „{{name}}“ verwenden",
+          "say": "{{side}}: Ändere Beschriftung und Skalenwerte auf die Farbe von „{{name}}“",
+          "title": "{{side}} hat die Farbe von „{{with}}“, zeigt aber „{{name}}“"
+        },
+        "condition": {
+          "fix": "an Teilabbildung {{from}} anpassen",
+          "say": "Passe „{{name}}“ in Teilabbildung {{to}} an Teilabbildung {{from}} an ({{props}})",
+          "title": "„{{name}}“ unterscheidet sich zwischen Teilabbildung {{from}} und {{to}}: {{props}}"
+        },
+        "dataSide": "Daten",
+        "errorbar": {
+          "fix": "Farbe von „{{name}}“ verwenden",
+          "say": "Ändere die Fehlerbalken von „{{name}}“ auf die Farbe von „{{name}}“",
+          "title": "Die Fehlerbalken von „{{name}}“ haben die Farbe von „{{with}}“"
+        },
+        "errorbarSide": "Fehlerbalken",
+        "legend": {
+          "fix": "an die Daten anpassen",
+          "say": "Passe den Legendeneintrag „{{name}}“ an seine Daten an",
+          "title": "Legende „{{name}}“ weicht von den Daten ab: {{props}}"
+        },
+        "legendSide": "Legende",
+        "more": "{{n}} weitere",
+        "ok": {
+          "colorbar": "Die Farbskala deckt alle Daten ab",
+          "errorbar": "Fehlerbalken haben die Farbe ihrer Daten",
+          "legend": "Die Legende stimmt mit den Daten überein"
+        },
+        "panel": "Teilabbildung {{n}}",
+        "props": {
+          "color": "Farbe",
+          "linestyle": "Linienart",
+          "marker": "Markierung",
+          "style": "Stil"
+        },
+        "seePlan": "Vorschlag ansehen: {{fix}}",
+        "side": {
+          "bottom": "Untere Achse",
+          "left": "Linke Achse",
+          "right": "Rechte Achse",
+          "top": "Obere Achse"
+        }
+      },
       "recommended": "Empfohlen",
       "confirm": "Bestätigen",
       "usePalette": "Farben auf {{name}} umstellen ({{colors}})",

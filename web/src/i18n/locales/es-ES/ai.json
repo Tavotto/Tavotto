@@ -1210,6 +1210,51 @@
         "standard": "La norma de publicación ha cambiado. Esta respuesta sigue la norma anterior.",
         "standardData": "La norma de publicación ha cambiado. Los datos de abajo están actualizados; la conclusión sigue la norma anterior."
       },
+      "relations": {
+        "axis": {
+          "fix": "usar el color de «{{name}}»",
+          "say": "{{side}}: cambia la etiqueta y las marcas al color de «{{name}}»",
+          "title": "{{side}}: usa el color de «{{with}}», pero sus datos son «{{name}}»"
+        },
+        "condition": {
+          "fix": "igualar al panel {{from}}",
+          "say": "En el panel {{to}}, iguala «{{name}}» al panel {{from}} ({{props}})",
+          "title": "«{{name}}» difiere entre los paneles {{from}} y {{to}}: {{props}}"
+        },
+        "dataSide": "Datos",
+        "errorbar": {
+          "fix": "usar el color de «{{name}}»",
+          "say": "Cambia las barras de error de «{{name}}» al color de «{{name}}»",
+          "title": "Las barras de error de «{{name}}» usan el color de «{{with}}»"
+        },
+        "errorbarSide": "Barra de error",
+        "legend": {
+          "fix": "igualar a los datos",
+          "say": "Haz que la entrada de leyenda «{{name}}» coincida con sus datos",
+          "title": "La leyenda «{{name}}» no coincide con sus datos: {{props}}"
+        },
+        "legendSide": "Leyenda",
+        "more": "{{n}} más",
+        "ok": {
+          "colorbar": "La barra de color cubre todos los datos",
+          "errorbar": "Las barras de error tienen el color de sus datos",
+          "legend": "La leyenda coincide con los datos"
+        },
+        "panel": "Panel {{n}}",
+        "props": {
+          "color": "color",
+          "linestyle": "estilo de línea",
+          "marker": "marcador",
+          "style": "estilo"
+        },
+        "seePlan": "Ver la propuesta: {{fix}}",
+        "side": {
+          "bottom": "Eje inferior",
+          "left": "Eje izquierdo",
+          "right": "Eje derecho",
+          "top": "Eje superior"
+        }
+      },
       "recommended": "Recomendada",
       "confirm": "Confirmar",
       "usePalette": "Cambiar los colores a {{name}} ({{colors}})",

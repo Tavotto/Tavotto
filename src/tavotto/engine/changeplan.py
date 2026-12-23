@@ -1624,7 +1624,7 @@ def validate_proposal(
                 # ADR 0245：结构块合格就用它，`reply` 换成由它生成的 Markdown（插件 / 上一轮对话 / 退回显示都读 `reply`）；
                 # 不合格（没有结论也没有主体）就退回模型自己写的 `reply`
                 answer, md, dropped = answerblocks.clean(
-                    obj.get("answer"), gids=frozenset(by_gid), ctx=answer_ctx
+                    answerblocks.answer_of(obj), gids=frozenset(by_gid), ctx=answer_ctx
                 )
                 if answer:
                     option_changes(
@@ -3872,6 +3872,7 @@ def ask_model(
                 vision_on=answerblocks.sub_enabled("vision"),
                 fit_on=answerblocks.sub_enabled("fit"),
                 journals_on=answerblocks.sub_enabled("journals"),
+                relations_on=answerblocks.sub_enabled("relations"),
             )
         except Exception:  # noqa: BLE001  只是辅助，算不出就不带
             LOG.warning("answerfacts failed", exc_info=True)
