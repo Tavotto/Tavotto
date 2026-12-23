@@ -468,7 +468,7 @@
     "origin_copy_page_unready": "图页 {{page}} 还在绘制，请稍后再保存。",
     "origin_copy_layer_scope": "此项修改涉及其他图层，请切至整页后再保存。",
     "origin_layer_required": "请选择 {{page}} 中可编辑的图层。",
-    "origin_copy_unavailable": "未能保存 Origin 副本。",
+    "origin_copy_unavailable": "未能保存 Origin 副本，编辑仍在，可先保存排版。",
     "origin_copy_text_opacity": "有些设置 Origin 只能存为最接近的值，请先预览再保存。",
     "origin_copy_legend_frame": "有些设置 Origin 只能存为最接近的值，请先预览再保存。",
     "origin_copy_legend_layout": "有些设置 Origin 只能存为最接近的值，请先预览再保存。",

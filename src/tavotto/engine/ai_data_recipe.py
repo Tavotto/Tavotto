@@ -515,7 +515,7 @@ FAMILIES: dict[str, FamilySpec] = {
             y_types=("num",),
             y_min=3,
             y_max=3,
-            marks=("errorbar", "points", "hline_summary"),
+            marks=("errorbar", "points"),
             primary=("errorbar",),
             group=False,
             facet=False,
@@ -583,10 +583,11 @@ RENDERABLE: tuple[str, ...] = (
     "composition",
     "paired",
     "matrix",
+    "interval",
 )
 #: 只由规则写的族（ADR 0178 修订 2026-12-15）：热图只作规则给的备选，模型写的这一族的配方在解析时丢掉（`ai_data_model`），
 #: 告诉模型「哪些族能画」时也不列它（`family_eligibility` 的 `renderable`）
-RULE_ONLY_FAMILIES = frozenset({"matrix"})
+RULE_ONLY_FAMILIES = frozenset({"matrix", "interval"})
 
 
 def renderable(family: str) -> bool:
@@ -825,6 +826,8 @@ class FigureRecipe:
     #: [−1, 1]、对称）：红蓝发散色、色阶固定 −1..1、0 为白；`square` = 其他方阵：顺序色、色阶取最小 / 最大。两种都画正方格。
     #: 只有规则写（模型写不出这个键）；None = 与从前逐字相同（「名字列 × 样本列」的热图）。
     matrix_kind: str | None = None
+    #: 散点图上的水平参考线：表里整列同一个数的几列（`agreement_columns`：偏倚与一致性界限）。只有规则写；空 = 与从前逐字相同
+    ref_lines: tuple[str, ...] = ()
     #: 趋势类按领域惯例的画法（`ai_data_conventions.CONVENTIONS`：横轴反向、阻抗谱、0–1 对角线、决策曲线）。只有规则写（`_with_conventions`），不改数据角色；空 = 与从前逐字相同
     convention: str | None = None
 
@@ -950,6 +953,7 @@ class FigureRecipe:
             **({"whole": self.whole} if self.whole is not None else {}),
             **({"one_whole": True} if self.one_whole else {}),
             **({"matrix_kind": self.matrix_kind} if self.matrix_kind is not None else {}),
+            **({"ref_lines": list(self.ref_lines)} if self.ref_lines else {}),
             **({"convention": self.convention} if self.convention is not None else {}),
         }
 
@@ -1461,6 +1465,53 @@ def heatmap_columns(values: adf.DataSummary | None) -> tuple[str, tuple[str, ...
     if len({u for u in (_unit_of(c, s) for c in nums) if u}) > 1:
         return None
     return text[0], tuple(nums)
+
+
+#: 森林图最多几行（再多一张图里看不清）
+MAX_INTERVAL_ROWS = 40
+
+
+def interval_columns(
+    values: adf.DataSummary | None,
+) -> tuple[str, tuple[str, str, str]] | None:
+    """每行一个对象、已有估计值与置信区间 → `(名字列, (估计值, 下限, 上限))`；认不准 = None。名字判据见 `conventions.interval_names`，
+    另要求：小表、第一个文字列每行一个不同的名字、2–`MAX_INTERVAL_ROWS` 行、三列每格都是有限的数且 下限 ≤ 估计值 ≤ 上限。"""
+    s = values
+    if s is None or s.large is not None or not 2 <= len(s.rows) <= MAX_INTERVAL_ROWS:
+        return None
+    text = [c for c in s.columns if s.per_column[c].kind == "text"]
+    found = conventions.interval_names([c for c in s.columns if s.per_column[c].kind == "numeric"])
+    if not text or found is None:
+        return None
+    v = _Values(s)
+    names = [c.strip() for c in v.cells(text[0])]
+    if any(not n for n in names) or len(set(names)) != len(names):
+        return None
+    for e, lo, hi in zip(*(v.nums(c) for c in found)):
+        if any(a is None or not math.isfinite(a) for a in (e, lo, hi)) or not lo <= e <= hi:
+            return None
+    return text[0], found
+
+
+def agreement_columns(
+    values: adf.DataSummary | None,
+) -> tuple[str, str, tuple[str, str, str]] | None:
+    """Bland-Altman 的表 → `(均值列, 差值列, (偏倚, 下界限, 上界限))`；认不准 = None。名字判据见 `conventions.agreement_names`；
+    后三列要各自整列同一个数（只写在头一行、其余留空也算），且 下界限 ≤ 偏倚 ≤ 上界限。"""
+    s = values
+    if s is None or s.large is not None or not s.rows:
+        return None
+    found = conventions.agreement_names([c for c in s.columns if s.per_column[c].kind == "numeric"])
+    if found is None:
+        return None
+    v = _Values(s)
+    levels = [{a for a in v.nums(c) if a is not None} for c in found[2:]]
+    if any(len(got) != 1 for got in levels):
+        return None
+    bias, lower, upper = (next(iter(got)) for got in levels)
+    if not all(math.isfinite(a) for a in (bias, lower, upper)) or not lower <= bias <= upper:
+        return None
+    return found[0], found[1], (found[2], found[3], found[4])
 
 
 #: 方阵热图的两种（`FigureRecipe.matrix_kind`）
@@ -2967,6 +3018,19 @@ def validate_recipe(
         or (values is not None and recipe.convention != convention_of(recipe, values))
     ):
         P.append(Problem("roles_invalid", "convention"))
+    elif recipe.ref_lines and (
+        spec.key != "relationship"
+        or recipe.group
+        or recipe.facet
+        or recipe.scale != "linear"
+        or [layer.mark for layer in recipe.layers] != ["points"]
+        or (
+            values is not None
+            and agreement_columns(values) != (recipe.x, recipe.y[0], recipe.ref_lines)
+        )
+    ):
+        P.append(Problem("roles_invalid", "ref_lines"))
+        cols_ok = False
     elif recipe.matrix_kind is not None and (
         spec.key != "matrix" or recipe.matrix_kind not in MATRIX_KINDS
     ):
@@ -3550,6 +3614,7 @@ CANDIDATE_CODES = (
     "heatmap",
     "heatmap_corr",  # 方阵热图（ADR 0178 修订 2026-12-17）：相关系数矩阵
     "heatmap_square",  # 其他方阵
+    "forest",  # 每行一个估计值 + 现成的置信区间（`interval_columns`）：森林图，排最前
 )
 #: 备选为空时的原因码（`Candidates.reasons`；备选被护栏剔除的原因另在 `dropped` 里，用 `REJECTIONS` 的码）
 NOTHING_REASONS = (
@@ -5241,6 +5306,15 @@ def _field_candidates(
 
 def convention_of(recipe: FigureRecipe, values: adf.DataSummary | None) -> str | None:
     """这份配方该按哪条领域惯例画（`ai_data_conventions`）；没有 = None。横轴、纵轴已经定下，这里只看它们的名字与取值。"""
+    if values is not None and recipe.family == "interval" and len(recipe.y) == 3:
+        v = _Values(values)
+        lows = v.nums(recipe.y[1])
+        own = [
+            conventions.null_column(c, v.nums(c), lows)
+            for c in values.columns
+            if c not in recipe.y and values.per_column[c].kind == "numeric"
+        ]
+        return next((k for k in own if k), None) or conventions.null_value(recipe.y[0], lows)
     if values is None or recipe.family != "trend" or recipe.stack or recipe.x is None:
         return None
     x, ys = recipe.x, recipe.y
@@ -5293,6 +5367,9 @@ def default_candidates(
         cells=cells,
     )
     if isinstance(out, Candidates) and out.items:
+        if not cells:
+            out = _with_forest(profile, out, confirmed, hint, values, dict(picks or {}))
+            out = _with_agreement(profile, out, confirmed, values, dict(picks or {}))
         out = _with_conventions(out, values)
     if isinstance(out, Candidates) and out.items and not cells:
         return _with_heatmap(profile, out, confirmed, hint, values, dict(picks or {}))
@@ -5304,6 +5381,114 @@ def default_candidates(
     ):
         return _square_heatmap(profile, out, confirmed, values, dict(picks or {}))
     return out
+
+
+def _with_forest(
+    profile: adf.FolderProfile,
+    cands: Candidates,
+    confirmed: Confirmed,
+    hint: str | None,
+    values: adf.DataSummary | None,
+    picks: dict,
+) -> Candidates:
+    """表里已有估计值与置信区间（`interval_columns`）：森林图排第一，其余画法照旧在后。右栏选了或话里点名了别的列、或过不了校验 = 原样返回。"""
+    found = interval_columns(values)
+    if found is None or confirmed.design in ("paired", "repeated"):
+        return cands
+    name, cols = found
+    said = _hint_picks(values, hint, picks)
+    # 话里直接点名的数值列（`_hint_picks` 不一定落成横轴 / 纵轴）：点了森林图画不到的列 = 照他说的画
+    named = {
+        c
+        for c in adf._mentioned(hint or "", values.columns)
+        if numeric_like(values.per_column[c]) and not conventions.null_column(c, [0.0], [-1.0])
+    }
+    if named - set(cols):
+        return cands
+    y = said.get("y")
+    if "y" not in picks and isinstance(y, list) and set(y) <= set(cols):
+        said = {**said, "y": None}
+    # 话里说「估计值放横轴」正是森林图的画法
+    if "x" not in picks and said.get("x") == cols[0] and said.get("y") in (None, cols[0]):
+        said = {**said, "x": None}
+    picks, y = said, said.get("y")
+    if isinstance(y, list) and cols[0] in y and set(y) <= set(cols):
+        picks = {**picks, "y": None}
+    elif y == cols[0]:
+        picks = {**picks, "y": None}
+    if not _heatmap_picks_ok(picks, name, cols):
+        return cands
+    entry = next(
+        (
+            t
+            for t in profile.tables
+            if t.path == cands.table
+            and t.sheet == cands.sheet
+            and getattr(t, "merge", None) is None
+        ),
+        None,
+    )
+    if entry is None:
+        return cands
+    layers = [("errorbar", "none", "main"), ("points", "none", "overlay")]
+    rec = _recipe(entry, "forest", "interval", layers, list(cols), x=name)
+    if validate_recipe(
+        profile,
+        replace(rec, convention=convention_of(rec, values)),
+        confirmed=confirmed,
+        values=values,
+    ):
+        return cands
+    # 没画估计值的备选（拿权重、参考值这些附带的列画的）不留；右栏写的横轴 / 纵轴跟着森林图走
+    rest = [c for c in cands.items if cols[0] in c.recipe.y]
+    roles = cands.roles and {**cands.roles, "x": name, "y": [cols[0]], "group": None}
+    return replace(cands, items=(Candidate("forest", rec), *rest)[:MAX_CANDIDATES], roles=roles)
+
+
+def _with_agreement(
+    profile: adf.FolderProfile,
+    cands: Candidates,
+    confirmed: Confirmed,
+    values: adf.DataSummary | None,
+    picks: dict,
+) -> Candidates:
+    """Bland-Altman 的表（`agreement_columns`）：只给「差值对均值的散点 + 三条水平线」。右栏选了别的列 / 不要横轴 / 别的数据排布、
+    或过不了校验 = 原样返回。"""
+    found = agreement_columns(values)
+    if found is None or confirmed.design in ("paired", "repeated"):
+        return cands
+    # 「数据排布」成立才算数（不成立当没点，与 `_default_candidates_core` 同一口径）
+    wide = picks.get("wide")
+    if (wide == "groups" and wide_groups(values)) or (
+        wide == "xy_pairs" and (cands.roles or {}).get("wide") == "xy_pairs"
+    ):
+        return cands
+    if picks.get("x") == "none":  # `_heatmap_picks_ok` 把它当不冲突，这里横轴就是均值列
+        return cands
+    x, y, refs = found
+    if picks.get("y") == y:
+        picks = {**picks, "y": None}
+    if not _heatmap_picks_ok(picks, x, (y,)):
+        return cands
+    entry = next(
+        (
+            t
+            for t in profile.tables
+            if t.path == cands.table
+            and t.sheet == cands.sheet
+            and getattr(t, "merge", None) is None
+        ),
+        None,
+    )
+    if entry is None:
+        return cands
+    rec = _recipe(
+        entry, "scatter", "relationship", [("points", "none", "main")], [y], x=x, ref_lines=refs
+    )
+    if validate_recipe(profile, rec, confirmed=confirmed, values=values):
+        return cands
+    roles = cands.roles and {**cands.roles, "x": x, "y": [y], "group": None}
+    return replace(cands, items=(Candidate("scatter", rec),), roles=roles)
 
 
 def _square_heatmap(
@@ -5364,6 +5549,9 @@ def _with_heatmap(
     found = heatmap_columns(values)
     if (
         found is None
+        or any(
+            c.recipe.family == "interval" for c in cands.items
+        )  # 估计值与上下限不是同一种量的样本
         # 只有确认成配对 / 重复测量才不给（那是同一对象的前后，热图读不出配对）；确认「彼此独立」不影响（Codex #2963）
         or confirmed.design in ("paired", "repeated")
         or any(c.recipe.family == "matrix" for c in cands.items)

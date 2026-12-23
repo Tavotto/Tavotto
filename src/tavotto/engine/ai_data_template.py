@@ -860,6 +860,35 @@ def matrix_data(header, rows, x, ys):
     return {"names": names, "cols": list(ys), "z": z, "lo": lo, "hi": hi}
 
 
+def interval_data(header, rows, x, ys):
+    """森林图的数据：每行一个对象（名字在 `x` 列）、`ys` = 估计值 / 下限 / 上限，按表里的先后从上到下。
+    → `{"names", "est", "pos", "seg_x", "seg_y"}`；`seg_*` 是全部区间线连成的一条折线，两条之间以 NaN 断开。"""
+    xi = header.index(x)
+    ei, li, hi = (header.index(c) for c in ys)
+    out = {"names": [], "est": [], "pos": [], "seg_x": [], "seg_y": []}
+    for r in rows:
+        got = [parse_cell(r[i]) for i in (ei, li, hi)]
+        if any(kind != "numeric" for kind, _v in got):
+            continue
+        p = float(len(out["pos"]))
+        out["names"].append(r[xi].strip())
+        out["est"].append(got[0][1])
+        out["pos"].append(p)
+        out["seg_x"] += [got[1][1], got[2][1], math.nan]
+        out["seg_y"] += [p, p, math.nan]
+    return out
+
+
+def constant_value(header, rows, col):
+    """整列同一个数的那个数（`ref_lines`）：取第一个有数的格子；整列没有数 = None。"""
+    i = header.index(col)
+    for r in rows:
+        kind, v = parse_cell(r[i])
+        if kind == "numeric":
+            return v
+    return None
+
+
 def field_spacing(xs, ys, w, h, xlim, ylim):
     """点与它最近的邻点的距离的中位数，量的是**画出来的**尺寸（pt）：坐标区 `w` × `h` pt、范围 `xlim` / `ylim`。用格子哈希找最近邻，近线性；
     重合的点（距离 0）不算；点太多时只抽一部分点当「查询点」（邻点仍从全部点里找）。不到两个有效点回 0。"""
@@ -2022,6 +2051,8 @@ RUNTIME_FUNCTIONS = (
     paired_cells,
     field_data,
     matrix_data,
+    interval_data,
+    constant_value,
     field_key,
     field_grid,
     field_limits,
@@ -2389,6 +2420,33 @@ def _check(entry: adf.TableEntry, recipe: recipe_mod.FigureRecipe) -> None:
         or _merge_of(entry) is not None
     ):  # 热图只有「名字列 + 几个数值列、原值上色」这一种写法（`heatmap_columns` 同一口径）
         raise TemplateError("template_option_unsupported", "matrix")
+    if recipe.family == "interval" and (
+        recipe.x is None
+        or len(recipe.y) != 3
+        or recipe.scale != "linear"
+        or any(layer.summary != "none" for layer in recipe.layers)
+        or any(v is not None for v in (recipe.group, recipe.facet, recipe.unit, recipe.err))
+        or recipe.stack
+        or recipe.numcat
+        or recipe.keep_levels
+        or recipe.cells
+        or recipe.orient == "h"
+        or entry.summary.large is not None
+        or _merge_of(entry) is not None
+    ):  # 森林图只有「名字列 + 估计值、下限、上限」这一种写法（`interval_columns` 同一口径）
+        raise TemplateError("template_option_unsupported", "interval")
+    if recipe.ref_lines and (
+        recipe.family != "relationship"
+        or recipe_mod.is_field_recipe(recipe)
+        or recipe.scale != "linear"
+        or recipe.group
+        or recipe.facet
+        or recipe.cells
+        or any(c not in cols for c in recipe.ref_lines)
+        or entry.summary.large is not None
+        or _merge_of(entry) is not None
+    ):  # 水平参考线只有小表、不分组的散点图实现（`agreement_columns` 同一口径）
+        raise TemplateError("template_option_unsupported", "ref_lines")
     if recipe.paired != (
         recipe.family == "paired"
     ):  # 配对标记只属于配对族（`validate_recipe` 同一口径）
@@ -2758,6 +2816,7 @@ MARKS_DISTRIBUTION = ("hist", "ecdf", "density", "box", "violin", "jitter", "poi
 MARKS_COMPOSITION = ("stacked_bar", "bar")
 MARKS_PAIRED = ("paired_lines", "points", "hline_summary")
 MARKS_MATRIX = ("heatmap",)
+MARKS_INTERVAL = ("errorbar", "points")
 #: distribution 里「值在横轴」的图元（不带类别 x，按颜色分组）；其余图元值在纵轴、类别在横轴
 VALUE_ON_X = frozenset({"hist", "ecdf", "density"})
 MARKS_RENDERED = {
@@ -2768,6 +2827,7 @@ MARKS_RENDERED = {
     "composition": MARKS_COMPOSITION,
     "paired": MARKS_PAIRED,
     "matrix": MARKS_MATRIX,
+    "interval": MARKS_INTERVAL,
 }
 
 
@@ -3608,6 +3668,9 @@ def _render_relationship(entry, recipe, data_rel, stem, style) -> str:
         "            color = PALETTE[gi % len(PALETTE)]",
         "            xs, ys = relationship_pairs(d, p, g)",
     ]
+    if recipe.ref_lines:  # 表里现成的常数（偏倚、一致性界限），不是我们算的；名字写在线的右端
+        L.insert(main_at - 3, f"REFS = {list(recipe.ref_lines)!r}")
+        main_at += 1
     identity = any(layer.mark == "identity_line" for layer in recipe.layers)
     for layer, tag in zip(recipe.layers, _layer_tags(recipe)):
         if layer.mark == "identity_line":
@@ -3633,6 +3696,15 @@ def _render_relationship(entry, recipe, data_rel, stem, style) -> str:
             "        ax.set(xlim=lims, ylim=lims, aspect='equal')",
             "        ax.set_xticks(ax.get_yticks())  # 两轴刻度相同",
             "        ax.set_xlim(*lims)",
+        ]
+    if recipe.ref_lines:
+        L += [
+            "        for i, name in enumerate(REFS):",
+            "            v = constant_value(header, rows, name)",
+            f"            ax.axhline(v, color='0.35', linewidth={lw[0]!r}, linestyle='--' if i else '-', zorder=0,",
+            "                       label=make_label('ref_line', name, p))",
+            "            ax.text(1.02, v, name, transform=ax.get_yaxis_transform(), va='center', color='0.35',",
+            f"                    fontsize={style['min_font_pt']!r})",
         ]
     L += [
         "        ax.set_xlabel(XLABEL)",
@@ -4033,6 +4105,73 @@ def _render_paired(entry, recipe, data_rel, stem, style) -> str:
     return "\n".join(L[:main_at] + _via_runtime(L[main_at:]))
 
 
+def _render_interval(entry, recipe, data_rel, stem, style) -> str:
+    """森林图：每行一个对象，名字在左、按表里的先后从上到下；横线是给出的置信区间、点是估计值，虚线是「没有效应」（`recipe.convention`）。
+    比值用对数轴：0.5 与 2 离 1 一样远。区间不是我们算的，也不排序。"""
+    is_xlsx = _is_xlsx(entry)
+    lw = style["line_widths_pt"]
+    L = _header(entry, recipe, data_rel, "森林图", is_xlsx)
+    if is_xlsx:
+        L.append(f"SHEET = {recipe.sheet!r}")
+    L += [
+        f"X = {recipe.x!r}",
+        f"Y = {list(recipe.y)!r}  # 估计值、下限、上限",
+        f"XLABEL = {adf.axis_label(recipe.y[0], entry.summary)!r}",
+        f"PALETTE = {list(PALETTE)!r}",
+        "",
+        "",
+        "def main():",
+    ]
+    main_at = len(L)
+    if recipe.convention == "null_one":
+        L += ["    from matplotlib.ticker import MaxNLocator, NullLocator, ScalarFormatter", ""]
+    L += _read_lines(recipe, _reader_expr(entry, is_xlsx))
+    L += ["    d = interval_data(header, rows, X, Y)", "    n = len(d['names'])"]
+    L += _rc_lines(style, False)
+    L += [
+        f"    w, h = {_figsize(style, '1')}",
+        "    fig, ax = plt.subplots(figsize=(w, max(h, 0.6 + 0.2 * n)))",
+    ]
+    null = {"null_zero": 0, "null_one": 1}.get(recipe.convention)
+    if null is not None:
+        L += [
+            f"    ax.axvline({null}, color='0.5', linewidth={lw[0]!r}, linestyle='--', zorder=1, label='_null')",
+        ]
+    for layer, tag in zip(recipe.layers, _layer_tags(recipe)):
+        if layer.mark == "errorbar":
+            L += [
+                f"    ax.plot(d['seg_x'], d['seg_y'], color=PALETTE[0], linewidth={lw[min(1, len(lw) - 1)]!r}, marker='|',",
+                f"            markersize=5, zorder=2, label=make_label({tag!r}))",
+            ]
+        else:
+            L += [
+                "    ax.scatter(d['est'], d['pos'], s=20, marker='s', color=PALETTE[0], linewidths=0, zorder=3,",
+                f"               label=make_label({tag!r}))",
+            ]
+    if recipe.convention == "null_one":
+        L += [
+            "    ax.set_xscale('log')",
+            "    lo, hi = ax.get_xlim()",
+            "    ticks = [m * 10.0**k for k in range(-6, 7) for m in (1, 2, 5) if lo <= m * 10.0**k <= hi]",
+            "    if len(ticks) >= 3:",
+            "        ax.set_xticks(ticks)",
+            "    else:",
+            "        ax.xaxis.set_major_locator(MaxNLocator(5))",
+            "    ax.xaxis.set_major_formatter(ScalarFormatter())",
+            "    ax.xaxis.set_minor_locator(NullLocator())",
+        ]
+    L += [
+        "    ax.set_yticks(d['pos'])",
+        "    ax.set_yticklabels(d['names'])",
+        "    ax.tick_params(axis='y', length=0)",
+        "    ax.set_ylim(n - 0.5, -0.5)  # 第一行在最上面",
+        "    ax.set_xlabel(XLABEL)",
+    ]
+    L += _footer(recipe, style)
+    L += _tail(stem)
+    return "\n".join(L[:main_at] + _via_runtime(L[main_at:]))
+
+
 RENDERERS = {
     "comparison": _render_comparison,
     "trend": _render_trend,
@@ -4041,6 +4180,7 @@ RENDERERS = {
     "composition": _render_composition,
     "paired": _render_paired,
     "matrix": _render_matrix,
+    "interval": _render_interval,
 }
 if set(RENDERERS) != set(
     recipe_mod.RENDERABLE
@@ -4144,7 +4284,9 @@ def fingerprint_coverage(recipe: recipe_mod.FigureRecipe) -> Coverage:
     raw = False
     for i, layer in enumerate(recipe.layers):
         m = layer.mark
-        if m in _UNCHECKED:
+        if (
+            m in _UNCHECKED and recipe.family != "interval"
+        ):  # 森林图的区间线是带 label 的折线，核得了
             out.append(LayerCoverage(i, m, False, _UNCHECKED[m]))
             continue
         out.append(LayerCoverage(i, m, True, ""))
@@ -4402,6 +4544,8 @@ def expected_fingerprints(values: adf.DataSummary, recipe: recipe_mod.FigureReci
         return _expected_paired(values, recipe)
     if recipe.family == "matrix":
         return _expected_matrix(values, recipe)
+    if recipe.family == "interval":
+        return _expected_interval(values, recipe)
     return _expected_trend(values, recipe)
 
 
@@ -4414,6 +4558,22 @@ def _expected_matrix(values, recipe) -> list[dict]:
     return [
         _entry(make_label(_layer_tags(recipe)[0]), "array", flat, (len(d["z"]), len(d["cols"])))
     ]
+
+
+def _expected_interval(values, recipe) -> list[dict]:
+    """森林图：估计值的点与全部区间线（上下限），与脚本调用同一个 `interval_data`。"""
+    d = interval_data(values.columns, values.rows, recipe.x, list(recipe.y))
+    if not d["est"]:
+        return []
+    out = []
+    for layer, tag in zip(recipe.layers, _layer_tags(recipe)):
+        if layer.mark == "errorbar":
+            flat = _interleave(d["seg_x"], d["seg_y"])
+            out.append(_entry(make_label(tag), "xy", flat, (len(d["seg_x"]), 2)))
+        else:
+            flat = _interleave(d["est"], d["pos"])
+            out.append(_entry(make_label(tag), "offsets", flat, (len(d["est"]), 2)))
+    return out
 
 
 def _expected_paired(values, recipe) -> list[dict]:
@@ -4596,6 +4756,9 @@ def _expected_relationship(values, recipe, fits: list | None = None) -> list[dic
             out.append(
                 _entry(make_label("identity_line", "", p), "xy", _interleave(lims, lims), (2, 2))
             )
+        for name in recipe.ref_lines:
+            v = constant_value(values.columns, values.rows, name)
+            out.append(_entry(make_label("ref_line", name, p), "xy", [0.0, v, 1.0, v], (2, 2)))
     return out
 
 
