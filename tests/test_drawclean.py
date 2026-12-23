@@ -112,6 +112,35 @@ def test_a_triangle_that_is_not_this_lines_head_is_left_alone(head):
     assert len(got) == 2 and got[0]["headEnd"] == "none"
 
 
+_SHAFT = "<path d='M50 10V30' stroke='#c00000' stroke-width='1' fill='none'/>"
+_HEAD = "<path d='M48.3 30h3.4L50 34Z' fill='#c00000'/>"
+_OVER = "<rect x='40' y='20' width='20' height='20' fill='#abcdef'/>"
+
+
+@pytest.mark.parametrize("parts", [(_SHAFT, _OVER, _HEAD), (_HEAD, _OVER, _SHAFT)])
+def test_a_head_is_not_moved_across_something_that_overlaps_it(parts):
+    got = _draw(f"<g id='x'>{''.join(parts)}</g>")
+    assert len(got) == 3
+    assert all((o.get("headEnd") or "none") == "none" for o in got)
+
+
+def test_something_elsewhere_between_shaft_and_head_does_not_stop_the_join():
+    far = "<rect x='90' y='20' width='20' height='20' fill='#abcdef'/>"
+    got = _draw(f"<g id='x'>{_SHAFT}{far}{_HEAD}</g>")
+    assert [o.get("headEnd") for o in got if o["type"] == "arrow"] == ["triangle"]
+
+
+@pytest.mark.parametrize("join", [None, "bevel", "round"])
+def test_a_native_rect_keeps_its_corners_and_dash_ends(join):
+    attr = f" stroke-linejoin='{join}'" if join else ""
+    (o,) = _draw(
+        "<path d='M20 30H60V50H20Z' fill='#dde' stroke='#234' stroke-width='2' "
+        f"stroke-dasharray='4 2'{attr}/>"
+    )
+    assert (o["type"], o["lineCap"]) == ("shape", "butt")
+    assert o.get("lineJoin", "round") == (join or "miter")  # SVG 缺省尖角，原生形状缺省圆角
+
+
 def test_an_outlined_arrow_keeps_both_layers():
     halo = (
         "<path d='M20 10V30' stroke='#ffffff' stroke-width='2' fill='none'/>"

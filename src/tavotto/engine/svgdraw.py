@@ -176,18 +176,58 @@ def apply_edits(svg: str, edits: object) -> str:
 
 # ------------------------------------------------------------------ 收干净
 _DROP = "filter|mask|pattern|image|foreignObject|script|style|animate|animateTransform|animateMotion|set|metadata"
-_DROP_FULL = re.compile(rf"<({_DROP})\b[^>]*?(?:/>|>.*?</\1\s*>)", re.S)
+_DROP_OPEN = re.compile(rf"<({_DROP})\b")
+_DROP_CLOSE = {name: re.compile(rf"</{name}\s*>") for name in _DROP.split("|")}
 _DROP_ATTR = re.compile(r"""\s(?:filter|mask|clip-path|class|on\w+)\s*=\s*(?:"[^"]*"|'[^']*')""")
 _ROOT = re.compile(r"<svg\b([^>]*)>", re.S)
-_ID = re.compile(r"""(\sid\s*=\s*)(["'])(.*?)\2""", re.S)
+# 引号里的值写成「不含本引号」而不是 `.*?`：后者遇到没闭合的写法会平方级回溯
+_VALUE = r"""(?:"([^"]*)"|'([^']*)')"""
+_ID = re.compile(rf"(\sid\s*=\s*){_VALUE}")
 _REF = re.compile(r"""(url\(\s*["']?#)([^)"']+)|(\s(?:xlink:)?href\s*=\s*["']#)([^"']+)""")
 _AMP = re.compile(r"&(?!(?:amp|lt|gt|quot|apos|#\d+|#x[0-9A-Fa-f]+);)")
 _ENTITY = re.compile(r"&([A-Za-z][A-Za-z0-9]*);")
 
 
 def _attr(attrs: str, name: str) -> str | None:
-    m = re.search(rf"""(?<![\w-]){name}\s*=\s*(["'])(.*?)\1""", attrs, re.S)
-    return m.group(2) if m else None
+    m = re.search(rf"(?<![\w-]){name}\s*=\s*{_VALUE}", attrs)
+    return m.group(m.lastindex) if m else None
+
+
+def _drop_comments(text: str) -> str:
+    """去掉 `<!-- … -->`。逐段往后找：正则在一串没闭合的 `<!--` 上是平方级。"""
+    out, i = [], 0
+    while (a := text.find("<!--", i)) >= 0 and (b := text.find("-->", a + 4)) >= 0:
+        out.append(text[i:a])
+        i = b + 3
+    out.append(text[i:])
+    return "".join(out)
+
+
+def _drop_elements(text: str) -> str:
+    """去掉 `_DROP` 里的元素（自闭合的，或到它的第一个结束标签为止）；没闭合的留着。一遍扫完。"""
+    out, i, gt = [], 0, -1
+    unclosed: set[str] = set()  # 找过一次没有结束标签的，后面的同名标签也不会有
+    for m in _DROP_OPEN.finditer(text):
+        if m.start() < i:
+            continue
+        if gt < m.end():
+            gt = text.find(">", m.end())
+            if gt < 0:
+                break
+        name = m.group(1)
+        if text[gt - 1] == "/":
+            end = gt + 1
+        elif name in unclosed:
+            continue
+        elif close := _DROP_CLOSE[name].search(text, gt + 1):
+            end = close.end()
+        else:
+            unclosed.add(name)
+            continue
+        out.append(text[i : m.start()])
+        i = end
+    out.append(text[i:])
+    return "".join(out)
 
 
 def _entities(text: str) -> str:
@@ -209,9 +249,11 @@ def _safe_ids(text: str) -> tuple[str, dict[str, str]]:
 
     def define(m: re.Match) -> str:
         new = f"n{len(names) + 1}"
-        names[new] = html.unescape(m.group(3)).strip()
-        first.setdefault(m.group(3), new)
-        return f"{m.group(1)}{m.group(2)}{new}{m.group(2)}"
+        old = m.group(m.lastindex)
+        names[new] = html.unescape(old).strip()
+        first.setdefault(old, new)
+        quote = m.group(0)[len(m.group(1))]  # 原来用哪种引号照旧
+        return f"{m.group(1)}{quote}{new}{quote}"
 
     text = _ID.sub(define, text)
 
@@ -229,8 +271,7 @@ def tidy(svg: object, page: dict | None) -> tuple[str, dict[str, str]]:
     a, b = svg.find("<svg"), svg.rfind("</svg>")
     if a < 0 or b < a:
         raise SvgDrawError("没有完整的 <svg>…</svg>")
-    text = re.sub(r"<!--.*?-->", "", svg[a : b + 6], flags=re.S)
-    text = _DROP_ATTR.sub("", _DROP_FULL.sub("", text))
+    text = _DROP_ATTR.sub("", _drop_elements(_drop_comments(svg[a : b + 6])))
     text, names = _safe_ids(_entities(text))
     root = _ROOT.match(text)
     if root is None:
@@ -245,7 +286,7 @@ def tidy(svg: object, page: dict | None) -> tuple[str, dict[str, str]]:
     if k == 1.0:  # 只写了页面里的一块：补成整页，位置不变
         box = [0.0, 0.0, max(pw, box[0] + box[2]), max(ph, box[1] + box[3])]
     for name in ("viewBox", "width", "height", "preserveAspectRatio", "xmlns", "x", "y"):
-        attrs = re.sub(rf"""(?<![\w:-]){name}\s*=\s*(["']).*?\1""", "", attrs, flags=re.S)
+        attrs = re.sub(rf"(?<![\w:-]){name}\s*=\s*{_VALUE}", "", attrs)
     head = (
         f"<svg xmlns='http://www.w3.org/2000/svg' viewBox='{' '.join(f'{v:g}' for v in box)}' "
         f"width='{box[2] * k:g}mm' height='{box[3] * k:g}mm' {attrs.strip().rstrip('/')}>"

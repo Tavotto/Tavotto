@@ -1721,6 +1721,9 @@ def option_changes(
     """结构块方案附的改动（`answerblocks._option_changes` 只核了形状）逐条过改图方案同一份守卫：**一条不过整组不要**
     （缩略图只画能整组做到的方案，免得画出来的与文字对不上）；就地改 `answer`。图幅的「用户提没提尺寸」按用户原话加这个方案自己的话判。"""
     main = answer.get("main")
+    if isinstance(main, dict) and main.get("kind") == "tune":
+        _tune_targets(main, manifest, instruction)
+        return
     if not isinstance(main, dict) or main.get("kind") != "options":
         return
     for row in main.get("items") or []:
@@ -1775,6 +1778,68 @@ def option_render(
         if room is not None:
             png, after = snapshot(room.candidate)
     return png, option_marks(after, [c for g in got["groups"] for c in g["changes"]])
+
+
+def _tune_targets(main: dict, manifest: object, instruction: str | None) -> None:
+    """可调数值附的目标元素（`answerblocks._tune_targets` 只核了形状）：建议值要逐个过改图方案同一份守卫、属性要是数字，
+    且说的「现值」真是其中某个元素此刻的值（对错了属性就对不上）；不过就去掉这一项的目标。过了的带上这些属性共同的取值范围。"""
+    by_gid = _by_gid(manifest)
+    taken: set[tuple[str, str]] = set()
+    accepted: list[dict] = []
+    for row in main.get("items") or []:
+        targets = row.pop("targets", None)
+        # 两个数值管同一处：后一个不认（点「确定」时不能一处写两个值）
+        if not targets or any((t["gid"], t["prop"]) in taken for t in targets):
+            continue
+        fields = [_fields(by_gid.get(t["gid"]) or {}).get(t["prop"]) for t in targets]
+        now = [f.get("value") if isinstance(f, dict) else None for f in fields]
+        if not all(_finite(v) and not isinstance(v, bool) for v in now):
+            continue
+        if "from" in row and not any(abs(v - row["from"]) <= 0.05 for v in now):
+            continue
+        changes = [{"gid": t["gid"], "prop": t["prop"], "value": row["to"]} for t in targets]
+        try:
+            got = preset_proposal(changes, manifest, instruction=instruction)
+        except ValueError:
+            continue
+        kept = got["groups"][0]["changes"] if got["groups"] else []
+        if got["unhandled"] or kept != changes:
+            continue
+        row["targets"] = targets
+        taken.update((t["gid"], t["prop"]) for t in targets)
+        lows = [f["min"] for f in fields if _finite(f.get("min"))]
+        highs = [f["max"] for f in fields if _finite(f.get("max"))]
+        if lows:
+            row["min"] = max(lows)
+        if highs:
+            row["max"] = min(highs)
+        accepted += changes
+    if not accepted:
+        return
+    # 点「确定」是把几项并成一组过守卫：单项能过、合起来超条数上限时只会改一部分，与预览对不上 → 整张卡不给目标
+    try:
+        got = preset_proposal(accepted, manifest, instruction=instruction)
+    except ValueError:
+        got = {"groups": [], "unhandled": []}
+    if got["unhandled"] or not got["groups"] or got["groups"][0]["changes"] != accepted:
+        for row in main.get("items") or []:
+            for key in ("targets", "min", "max"):
+                row.pop(key, None)
+
+
+def tune_preset(plan: object, values: list) -> list[dict] | None:
+    """已存的「可调数值」回答 + 用户调好的数 → 改动（目标元素取后端存档，请求里只有数）；有一项没有目标 / 数目不对 → None（交给模型）。"""
+    main = ((plan.get("answer") if isinstance(plan, dict) else None) or {}).get("main")
+    items = main.get("items") if isinstance(main, dict) and main.get("kind") == "tune" else None
+    if not isinstance(items, list) or len(items) != len(values):
+        return None
+    if not all(isinstance(it, dict) and it.get("targets") for it in items):
+        return None
+    return [
+        {"gid": t["gid"], "prop": t["prop"], "value": v}
+        for it, v in zip(items, values, strict=True)
+        for t in it["targets"]
+    ]
 
 
 def option_preset(plan: object, index: object) -> list[dict] | None:

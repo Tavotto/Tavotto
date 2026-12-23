@@ -91,6 +91,27 @@ def _cb_tick_color(p: "ColorbarProxy"):
     return labs[0].get_color() if labs else "#000000"
 
 
+def _cb_tick_original(prop: str):
+    """`cb.ax.tick_params` 一次写两条轴的全部刻度；脚本可能给某一条单独设过，原样逐条记。"""
+    snap, put_back = tickmodel.LABEL_ORIGINALS[prop]
+
+    def ticks(p):
+        return [tickmodel.TickSet(p.cb.ax, which) for which in ("x", "y")]
+
+    def snapshot(p):
+        return [snap(ts) for ts in ticks(p)]
+
+    def restore(p, original):
+        for ts, saved in zip(ticks(p), original, strict=True):
+            put_back(ts, saved)
+
+    return snapshot, restore
+
+
+_cb_tick_sizes, _restore_cb_tick_fontsize = _cb_tick_original("fontsize")
+_cb_tick_colors, _restore_cb_tick_color = _cb_tick_original("color")
+
+
 # ---------------------------------------------------------------------------
 # 色条方向：一次**就地**的结构改造，不是普通 setter
 #
@@ -1618,10 +1639,10 @@ HANDLERS: dict[tuple[str, str], tuple] = {
         lambda p, v: p.cb.mappable.set_clim(vmax=(None if v is None else float(v))),
     ),
     ("colorbar", "tick_fontsize"): (
-        _cb_tick_fontsize,
+        _cb_tick_sizes,
         lambda p, v: p.cb.ax.tick_params(labelsize=float(v)),
     ),
-    ("colorbar", "tick_color"): (_cb_tick_color, lambda p, v: p.cb.ax.tick_params(labelcolor=v)),
+    ("colorbar", "tick_color"): (_cb_tick_colors, lambda p, v: p.cb.ax.tick_params(labelcolor=v)),
     ("colorbar", "outline_visible"): (
         lambda p: bool(p.cb.outline.get_visible()),
         lambda p, v: p.cb.outline.set_visible(bool(v)),
@@ -1648,4 +1669,6 @@ RESTORE: dict[tuple[str, str], object] = {
     ("colorbar", "cmap"): _restore_cb_cmap,
     ("colorbar", "orientation"): _restore_cb_orientation,
     ("colorbar", "extend"): _restore_cb_extend,
+    ("colorbar", "tick_fontsize"): _restore_cb_tick_fontsize,
+    ("colorbar", "tick_color"): _restore_cb_tick_color,
 }

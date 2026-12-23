@@ -2,6 +2,10 @@
 
 from __future__ import annotations
 
+import random
+import re
+import time
+
 import pytest
 
 from tavotto.engine import changeplan as cp, svgdraw, vectorplan as vp
@@ -272,3 +276,42 @@ def test_the_prompt_teaches_no_field_and_no_fixed_look():
     for word in ("细胞", "受体", "药物", "蛋白", "晶体", "电池", "轨道", "粉色", "圆角外框"):
         assert word not in text
     assert "风格由你按题目选" in text
+
+
+_OLD_DROP = re.compile(rf"<({svgdraw._DROP})\b[^>]*?(?:/>|>.*?</\1\s*>)", re.S)
+_PIECES = (
+    "<filter",
+    "<animate",
+    "<animateTransform",
+    "</filter>",
+    "</animate >",
+    "</animateTransform>",
+    "<!--",
+    "-->",
+    ">",
+    "/>",
+    "/",
+    " x='1'",
+    "<g>",
+    "a",
+)
+
+
+def test_linear_scans_match_the_regexes_they_replaced():
+    rng = random.Random(3366)
+    for _ in range(3000):
+        text = "".join(rng.choice(_PIECES) for _ in range(rng.randrange(14)))
+        assert svgdraw._drop_comments(text) == re.sub(r"<!--.*?-->", "", text, flags=re.S), text
+        assert svgdraw._drop_elements(text) == _OLD_DROP.sub("", text), text
+
+
+@pytest.mark.parametrize(
+    "repeated", ["<!--", '\tid="a', "<filter>", "<filter ", " width='", '<style a="']
+)
+def test_unclosed_markup_repeated_many_times_stays_fast(repeated):
+    body = repeated * 40_000
+    svg = f"<svg viewBox='0 0 10 10' {body}></svg>" if "width" in repeated else None
+    svg = svg or f"<svg viewBox='0 0 10 10'>{body}</svg>"
+    start = time.process_time()  # CPU 时间：合并组的调度停顿不算进来（L-090）
+    svgdraw.tidy(svg, None)
+    assert time.process_time() - start < 2.0
