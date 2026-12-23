@@ -54,6 +54,17 @@ def _counts(cells) -> bool:
     return len(vals) >= 3 and all(b - a == 1 for a, b in zip(vals, vals[1:]))
 
 
+def _heading_rows(book, index: int, region: str, filled: list[int]) -> set[int]:
+    """这一块里规则读法认作表头的行号（两层表头里的重复号 `1 2 3` 是列名，不是数据）。读不成 = 空集。"""
+    try:
+        s = adf._summarize_book(book, index, keep_rows=False, parse=adf.parse_cell, region=region)
+    except adf.DataSourceError:
+        return set()
+    first = s.header_row if s.header_row is not None else filled[0]
+    depth = s.header_layers[0] if s.header_layers else 1
+    return set([n for n in filled if n >= first][:depth])
+
+
 def _blocks(path: str):
     """→ `[(工作表名, 首列, 首行, 末列, 末行, {(行号, 列): 键}), …]`"""
     out = []
@@ -62,12 +73,22 @@ def _blocks(path: str):
             rows = book.read(info.index)
             numbers = list(book.row_numbers)
             for r0, c0, r1, c1, _data in adf.xlsx_blocks(rows, numbers, book.merges):
+                filled = [
+                    n
+                    for n, r in zip(numbers, rows)
+                    if r0 <= n <= r1 and any(x.strip() for x in r[c0 : c1 + 1])
+                ]
+                region = f"{_ref((r0, c0))}:{_ref((r1, c1))}"
+                heading = _heading_rows(book, info.index, region, filled)
                 cells: dict[tuple[int, int], str] = {}
                 for c in range(c0, c1 + 1):
                     col = [
                         (n, k)
                         for n, r in zip(numbers, rows)
-                        if r0 <= n <= r1 and c < len(r) and (k := _key(r[c])) is not None
+                        if r0 <= n <= r1
+                        and n not in heading
+                        and c < len(r)
+                        and (k := _key(r[c])) is not None
                     ]
                     if not _counts(col):
                         cells.update({(n, c): k for n, k in col})
