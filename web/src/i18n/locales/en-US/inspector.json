@@ -937,6 +937,7 @@
     "color": "Color",
     "columnspacing": "Column spacing",
     "direction": "Tick direction",
+    "ecolor": "Error bar color",
     "edgecolor": "Edge color",
     "elev": "Elevation",
     "endpoints_frac": "Position",

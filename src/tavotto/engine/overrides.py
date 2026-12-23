@@ -3811,6 +3811,37 @@ def _eb_color_handler():
     return (g, s), r
 
 
+def _eb_ecolor_handler():
+    """带数据线的误差棒单独改误差线（竖线组 + 横杠）的颜色，数据线不动。
+
+    与整条的 `color` 写的是同一批成员：`color` 是广播、这条是窄的（`ALIAS_GROUPS`），两条都设过时这条说了算。"""
+
+    def g(grp):
+        return {
+            "caps": [
+                (c.get_color(), getattr(c, "_markeredgecolor", c.get_markeredgecolor()))
+                for c in grp.artists["caps"]
+            ],
+            "bars": [b.get_color() for b in grp.artists["bars"]],
+        }
+
+    def s(grp, v):
+        for c in grp.artists["caps"]:
+            c.set_color(v)
+            c.set_markeredgecolor(v)
+        for b in grp.artists["bars"]:
+            b.set_color(v)
+
+    def r(grp, orig):
+        for c, (color, edge) in zip(grp.artists["caps"], orig["caps"]):
+            c.set_color(color)
+            c.set_markeredgecolor(edge)
+        for b, color in zip(grp.artists["bars"], orig["bars"]):
+            b.set_color(color)
+
+    return (g, s), r
+
+
 def errorbar_linewidth_members(grp):
     """The data line and interval strokes. Cap thickness is a separate field."""
     line = grp.artists.get("line")
@@ -6207,6 +6238,7 @@ HANDLERS[("bar_series", "label")] = (
 
 for _prop, _pair in [
     ("color", _eb_color_handler()),
+    ("ecolor", _eb_ecolor_handler()),
     (
         "linewidth",
         _eb_handler(
@@ -6960,8 +6992,8 @@ def _alias_same_element(narrow_prop: str):
 #: **不在表里的，各有各的理由**（往里加之前先确认narrow 端真的是登记元素）：
 #:   * `spine_*` 与 `ticks` 的模型类 prop —— 它们是「写进 cfg 再整体重建」的
 #:     路数，撤销一条 = 退回未表态，天然没有快照问题；
-#:   * `errorbar.*` —— 它写的成员（line / caps / bars）**没有单独登记**，
-#:     不存在能和它打架的窄 gid；
+#:   * `errorbar.*`（`color` 除外，见下面同元素那一组）—— 它写的成员（line / caps / bars）
+#:     **没有单独登记**，不存在能和它打架的窄 gid；
 #:   * 3D 的 `axline_* / pane_*` —— 同上，x/y/z 轴对象不是登记元素；
 #:   * `ticks.*` → `ticklabel.text` —— 刻度文字只暴露 `text` 一个 prop，与
 #:     刻度模型不同名，而且它俩的先后已经由 `_RANK_TICK_TEXT` + `_must_replay`
@@ -7051,6 +7083,9 @@ for _mkey in ("collection", "image"):
 # ---------------------------------------------------------------------------
 for _fkey in ("patch", "bar"):
     ALIAS_GROUPS[(_fkey, "fill")] = _alias_same_element("facecolor")
+# 误差棒整条的 `color` 连误差线一起写，`ecolor` 只写误差线
+ALIAS_GROUPS[("errorbar", "color")] = _alias_same_element("ecolor")
+ALIAS_GROUPS[("errorbar", "color")]._part_of_original = True  # 见 apply() 里代采原样那段
 for _axis in ("x", "y"):
     ALIAS_GROUPS[("axes", f"{_axis}scale")] = _alias_same_element(f"{_axis}lim")
     ALIAS_GROUPS[("axes", f"invert_{_axis}")] = _alias_same_element(f"{_axis}lim")
@@ -7699,6 +7734,16 @@ def _apply(state: FigState, patches: list[dict]) -> list[str]:
                                 # （Codex #972 r4251097939）
                                 if _mem and _mem[0] in state.original_values:
                                     state.original_values[key] = state.original_values[_mem[0]]
+                        # 误差棒：整条的原样里含着误差线那一份。`ecolor` 先改过的话，此刻读到的误差线已是改后的
+                        # 颜色，要换成它记下的脚本原样，否则两条都撤时误差线停在改后的颜色
+                        if getattr(
+                            ALIAS_GROUPS.get((_cls_key(artist), key[1])), "_part_of_original", False
+                        ):
+                            for m in _alias_members(key, artist):
+                                state.originals[key] = {
+                                    **state.originals[key],
+                                    **state.originals.get(m, {}),
+                                }
                     else:
                         # 借来的原样（对等广播端 / 组员采的，同名 prop、指着同一个值）：`value_original`
                         # 也借它那一份——此刻自己的实况已经被对方改过，读不得。不借的话热会话（先改了对方）

@@ -1341,6 +1341,11 @@ def test_colorbar_edits_combine_like_the_editor(cbar_project, patches, residual)
             {"gid": _ERR, "prop": "linewidth", "value": 3.0},
             {"gid": _ERR, "prop": "alpha", "value": 0.5},
         ],
+        # 误差线自己的颜色盖在整条的颜色上，与先后无关
+        [
+            {"gid": _ERR, "prop": "ecolor", "value": "#000000"},
+            {"gid": _ERR, "prop": "color", "value": "#d62728"},
+        ],
         # 茎叶、散点的示意线一格不止一个 artist / 大小现算：同样靠整份重排
         [
             {"gid": _STEMS, "prop": "color", "value": "#9467bd"},
@@ -1371,6 +1376,7 @@ def test_colorbar_edits_combine_like_the_editor(cbar_project, patches, residual)
         "errorbar-alone-legend-follows",
         "errorbar-then-legend",
         "legend-then-errorbar",
+        "errorbar-own-color-over-series",
         "stem-and-scatter-legend-follow",
         "scatter-marker-stem-style",
         "rename-last",

@@ -189,7 +189,7 @@ export const ROLE_PROFILES: Record<string, RoleProfile> = {
     },
   },
   errorbar: {
-    primary: ['color', 'linewidth', 'capsize', 'cap_thickness', 'alpha'],
+    primary: ['color', 'ecolor', 'linewidth', 'capsize', 'cap_thickness', 'alpha'],
     more: ['visible'],
   },
   arrow: {

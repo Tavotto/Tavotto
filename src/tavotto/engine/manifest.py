@@ -122,6 +122,7 @@ from manifest_fields import (
     bar_width_field,
     collection_stroke_fields,
     errorbar_cap_fields,
+    errorbar_ecolor_field,
     errorbar_stroke_fields,
     fill_color_field,
     hatch_paint_fields,
@@ -3258,6 +3259,29 @@ def _bar_fields(rect) -> list[dict]:
     ]
 
 
+def _first_color(color):
+    """线组的颜色是一列：取第一条的。"""
+    if (
+        hasattr(color, "__len__")
+        and not isinstance(color, str)
+        and len(color)
+        and not isinstance(color[0], (int, float))
+    ):
+        return color[0]
+    return color
+
+
+def _errorbar_drawn_color(grp):
+    """误差线画出来的颜色；没有误差线成员 = None。
+
+    横帽是 marker，画出来的是 marker 边色，它的 `color` 是没人看得见的循环色（黑误差线会报成蓝色）
+    ——写入端早就这么分（`overrides._eb_color_handler`）。"""
+    bars, caps = grp.artists["bars"], grp.artists["caps"]
+    if bars and len(bars[0].get_color()):
+        return _first_color(bars[0].get_color())
+    return caps[0].get_markeredgecolor() if caps else None
+
+
 def _errorbar_fields(grp) -> list[dict]:
     line = grp.artists.get("line")
     caps = grp.artists["caps"]
@@ -3266,29 +3290,21 @@ def _errorbar_fields(grp) -> list[dict]:
         probe = grp.artists["bars"][0]
     if probe is None:
         return []
-    # 没有数据线（柱图 `yerr`、`fmt="none"`）：颜色读误差线本身。横帽是 marker，画出来的是 marker 边色，
-    # 它的 `color` 是没人看得见的循环色（黑误差线会报成蓝色）——写入端早就这么分（`overrides._eb_color_handler`）
-    bars = grp.artists["bars"]
-    if line is not None:
-        color = line.get_color()
-    elif bars and len(bars[0].get_color()):
-        color = bars[0].get_color()
-    else:
-        color = caps[0].get_markeredgecolor() if caps else "none"
-    if (
-        hasattr(color, "__len__")
-        and not isinstance(color, str)
-        and len(color)
-        and not isinstance(color[0], (int, float))
-    ):
-        color = color[0]
+    drawn = _errorbar_drawn_color(grp)
+    color = (
+        _first_color(line.get_color()) if line is not None else ("none" if drawn is None else drawn)
+    )
     cap0 = caps[0] if caps else None
     stroke = next(iter(errorbar_linewidth_members(grp)), probe)
     lw = stroke.get_linewidth()
     if hasattr(lw, "__len__"):
         lw = lw[0] if len(lw) else 1.0
+    color_field, *stroke_fields = errorbar_stroke_fields(to_hex(color), lw)
     return [
-        *errorbar_stroke_fields(to_hex(color), lw),
+        color_field,
+        # 带数据线的：`color` 是整条（报线色），误差线自己的颜色另给一条
+        *([errorbar_ecolor_field(to_hex(drawn))] if line is not None and drawn is not None else []),
+        *stroke_fields,
         *errorbar_cap_fields(
             cap0.get_markersize() if cap0 is not None else 0.0,
             cap0.get_markeredgewidth() if cap0 is not None else 1.0,

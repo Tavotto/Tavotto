@@ -149,7 +149,8 @@ order: 90
 - 散点 / 纯 marker 线 / 柱逐个描，超过 `MAX_MARKERS` 整组退回 bbox
 - 彩色网格只描外轮廓 + 裁剪框，不逐 cell
 - 误差棒报的颜色必须是画出来的那个：有数据线读线色，没有（柱图 `yerr`、`fmt="none"`）读误差线本体；横帽是 marker，
-  只看边色，它的 `color` 是看不见的循环色。看护 `tests/test_errorbar_cap_color.py`
+  只看边色，它的 `color` 是看不见的循环色。带数据线的另给 `ecolor`（误差线自己的颜色）：`color` 是广播、它是窄的，两条都设过时它说了算；
+  整条的「脚本原样」里误差线那一份借 `ecolor` 记下的。看护 `tests/test_errorbar_cap_color.py`
 - 误差棒 / 茎叶出成员几何的并，一个成员给不出整组退回；Patch 全家族描路径；注释文字框不含箭头（ADR 0086）
 
 - **预览几何与最终 SVG 同源（2026-10-01，柱顶数字首拖少走）**：初始 Agg 排版与
