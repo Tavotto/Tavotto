@@ -144,6 +144,10 @@ def _finish_session(
     layout_written = od_context is not None and od_context.layout_writes > 0
     if layout_written and isinstance(sess.get("task"), dict):
         sess["task"] = {**sess["task"], "layout_written": True}
+    # 导出过文件同理：界面要说得出导出了什么、在哪里，不靠模型的回话
+    exports = list(od_context.exports) if od_context is not None else []
+    if exports and isinstance(sess.get("task"), dict):
+        sess["task"] = {**sess["task"], "exports": exports}
     if error is not None:
         sess["error"] = error
     for k in SESSION_TERMINAL_FIELDS:
@@ -159,6 +163,7 @@ def _finish_session(
             refresh=sess["refresh"],
             task_result=task_result,
             layout_written=layout_written,
+            exports=exports,
         )
     )
     if (
@@ -2287,6 +2292,17 @@ def _run(
             writable=not plan_only,
             vision=not ai_attachments.known_text_only(model or (endpoint or {}).get("model")),
         )
+        if attachment_count and convert is None:
+            # 参考图复刻只认这次任务里用户附的文件（放进哪里见 `_attach_attachments`）
+            folder = (
+                Path(cand.dir) / ai_attachments.ATTACHMENTS_DIRNAME
+                if cand is not None
+                else ai_attachments.session_dir(sid)
+            )
+            if folder.is_dir():
+                od_context.attachments = tuple(
+                    f for f in sorted(folder.iterdir()) if f.is_file() and not f.is_symlink()
+                )
         od_state: dict = {"session": agenttools_ondemand.Session(od_task, context=od_context)}
 
         def stdin_for(text: str) -> str | None:
@@ -2896,7 +2912,7 @@ def _run(
                     "rev": sess.get("rev"),
                     **(
                         {"task": dict(sess["task"])}
-                        if (sess.get("task") or {}).get("layout_written")
+                        if (sess.get("task") or {}).keys() & {"layout_written", "exports"}
                         else {}
                     ),
                 },
@@ -3352,7 +3368,8 @@ def _restored_task(hist: dict | None) -> dict:
     重建。只在确有改名时给一个最小的 `task`（类型 + 结局 + `renamed`），其余情形与重启前后端一样不带 `task`。"""
     renamed = _renamed_of((hist or {}).get("verification"))
     layout_written = bool((hist or {}).get("layout_written"))
-    if not renamed and not layout_written:
+    exports = (hist or {}).get("exports")
+    if not renamed and not layout_written and not exports:
         return {}
     return {
         "task": {
@@ -3360,6 +3377,7 @@ def _restored_task(hist: dict | None) -> dict:
             "outcome": hist.get("outcome"),
             **({"renamed": renamed} if renamed else {}),
             **({"layout_written": True} if layout_written else {}),
+            **({"exports": exports} if exports else {}),
         }
     }
 

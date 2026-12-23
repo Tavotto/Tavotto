@@ -474,6 +474,38 @@ def skipped_checks(canvas: dict) -> list[str]:
     return skipped
 
 
+def raster_export_issues(profile: dict, formats: list[str], dpi: float) -> list[dict]:
+    """「这次导出请求本身」带来的检查项：位图格式的 dpi 够不够规范（`preflight.run` 判的是面板素材）。
+
+    插件侧 `bridge.export_raster_issues` 是同一判据（插件要兼容旧引擎，不能调这里），对拍见 `tests/test_agent_export_reference.py`。"""
+    from . import profiles
+
+    raster = {
+        str(f).lower() for f in ((profile.get("preferred_formats") or {}).get("raster") or ())
+    }
+    hit = [f for f in formats if f in raster]
+    try:
+        min_dpi, got = float(profile.get("min_raster_dpi") or 0), float(dpi)
+    except (TypeError, ValueError):
+        return []
+    if not hit or not min_dpi or got >= min_dpi:
+        return []
+    return [
+        {
+            "id": "raster-dpi",
+            "severity": profiles.severity_of(profile, "raster-dpi"),
+            "text": f"导出 {'/'.join(hit)} 用的 {got:g}dpi 低于规范的 {min_dpi:g}dpi",
+            "message": {
+                "key": "exportRasterDpi",
+                "params": {"formats": "/".join(hit), "dpi": f"{got:g}", "min": f"{min_dpi:g}"},
+            },
+            "object_ids": [],
+            "gids": [],
+            "detail": {"dpi": got, "min_dpi": min_dpi, "formats": hit},
+        }
+    ]
+
+
 def preflight_report(
     state: Any,
     profile: dict,
