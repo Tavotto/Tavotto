@@ -9429,6 +9429,10 @@ export default interface Resources {
       "widthPrefix": "宽 "
     },
     "palettePanel": {
+      "copyAll": "复制全部",
+      "copyColor": "复制 {{color}}",
+      "copyColorHint": "{{color}} · 点击复制",
+      "copyPalette": "复制配色",
       "dropNeutral": "取消中性",
       "figures_other": "{{count}} 张图",
       "groupCount_other": "{{count}} 组",
