@@ -4290,6 +4290,11 @@ export interface EditableField {
    * 此时 `value` 只是第一个成员（点大小是平均）的值，界面写「多个值」。缺席 = 全体一致；老引擎不发它。
    */
   mixed?: boolean
+  /**
+   * 这个颜色没有单独设过、跟着同一元素的另一条属性走（标记颜色跟线条颜色、描边跟填充）。
+   * 改了那一条、画面还没回来时，界面据此显示新值。缺席 = 各是各的；老引擎不发它。
+   */
+  follows?: string
   /** Current layout units per stored data unit, e.g. columns sharing a category. */
   display_scale?: number
   min?: number
@@ -7206,6 +7211,8 @@ export interface AiCapabilities {
   data_feedback_available?: boolean
   /** 「改图助手 / 一键排版先出修改方案卡」的开关（`ai.change_plan.enabled`，默认开）；老后端没有 = 当开着（但方案路径本身要新后端，老后端会回 invalid_change_plan 落到旧路径） */
   change_plan_enabled?: boolean
+  /** 从零绘制机理图：`early_access` = Pro 超前体验，`open` = 人人可用；老后端没有 = 入口不出现 */
+  mechanism_draw?: 'early_access' | 'open'
   /** 提问回答用结构块（ADR 0245，`ai.answer_blocks.enabled`，默认关）；老后端没有这一键 */
   answer_blocks_enabled?: boolean
   /**

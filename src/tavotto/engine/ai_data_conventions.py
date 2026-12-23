@@ -166,6 +166,29 @@ def null_value(est: str, lows: Sequence[float | None]) -> str | None:
     return "null_zero" if _DIFFERENCE.search(est) else None
 
 
+# --------------------------------------------------------------------------- Bland-Altman（两种方法的差值对均值）
+_AGREE_MEAN = re.compile(r"^(?:mean|average|avg)(?![a-z])(?!.*diff)|^(?:均值|平均)(?!.*差)", re.I)
+_AGREE_DIFF = re.compile(r"^diff(?:erence)?s?(?![a-z])|^差值?(?!异)", re.I)
+_AGREE_BIAS = re.compile(r"^bias(?![a-z])|^mean[\s_]*diff|^偏倚|^平均差", re.I)
+_AGREE_LIMIT = re.compile(r"(?<![a-z])loa(?![a-z])|limits?[\s_]*of[\s_]*agreement|一致性界限", re.I)
+
+
+def agreement_names(nums: Sequence[str]) -> tuple[str, str, str, str, str] | None:
+    """`(均值, 差值, 偏倚, 下界限, 上界限)` 五列的名字，各恰好一列；缺一个就 = None——界限不替用户算。"""
+    limits = [c for c in nums if _AGREE_LIMIT.search(c)]
+    found = [
+        [c for c in nums if c not in limits and _AGREE_MEAN.search(c.strip())],
+        [c for c in nums if c not in limits and _AGREE_DIFF.search(c.strip())],
+        [c for c in nums if c not in limits and _AGREE_BIAS.search(c.strip())],
+        [c for c in limits if _LOW.search(c) and not _HIGH.search(c)],
+        [c for c in limits if _HIGH.search(c) and not _LOW.search(c)],
+    ]
+    if any(len(f) != 1 for f in found):
+        return None
+    mean, diff, bias, lower, upper = (f[0] for f in found)
+    return mean, diff, bias, lower, upper
+
+
 # --------------------------------------------------------------------------- 几条曲线之间的关系（只看列名）
 _BRACKET_TAIL = re.compile(r"\s*[(（\[【]([^()（）\[\]【】]*)[)）\]】]\s*$")
 _FIT_TAIL = re.compile(r"[\s_\-]*[(（\[]?(?:fit|fitted|fitting|拟合|拟合曲线)[)）\]]?\s*$", re.I)
