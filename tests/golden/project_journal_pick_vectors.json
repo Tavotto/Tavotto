@@ -1,0 +1,899 @@
+{
+ "note": "选期刊写下的画布内容（engine/projectjournal.apply_pick ↔ store/actions.selectJournal）。目录用 journal_vectors.json；snapshot / snapshotVersion 是内置中性底原文，两侧另行核对，不入向量。",
+ "cases": [
+  {
+   "name": "fresh_canvas_follows_nearest_column",
+   "canvas": {
+    "page": {
+     "w": 120,
+     "h": 80
+    }
+   },
+   "picks": [
+    "fx-cols-inherit"
+   ],
+   "expected": {
+    "page": {
+     "w": 121,
+     "h": 80
+    },
+    "profile": {
+     "id": "journal-base-v1",
+     "journal": {
+      "widths_mm": {
+       "single": 57,
+       "double": 184
+      },
+      "page_columns": [
+       {
+        "id": "col1",
+        "label": {
+         "zh": "1 栏",
+         "en": "1 column"
+        },
+        "width_mm": 57,
+        "qualifier": "exact"
+       },
+       {
+        "id": "col2",
+        "label": {
+         "zh": "2 栏",
+         "en": "2 columns"
+        },
+        "width_mm": 121
+       },
+       {
+        "id": "col3",
+        "label": {
+         "zh": "3 栏",
+         "en": "3 columns"
+        },
+        "width_mm": 184,
+        "qualifier": "exact"
+       }
+      ],
+      "severity": {
+       "page-width": "warn"
+      }
+     },
+     "journalRef": {
+      "id": "fx-cols-inherit",
+      "catalogRev": 1,
+      "retrieved": "2000-04-04",
+      "label": "Fixture Columns Inherit"
+     },
+     "journalSources": {
+      "page_columns": {
+       "value": [
+        {
+         "id": "col1",
+         "label": {
+          "zh": "1 栏",
+          "en": "1 column"
+         },
+         "width_mm": 57,
+         "qualifier": "exact"
+        },
+        {
+         "id": "col2",
+         "label": {
+          "zh": "2 栏",
+          "en": "2 columns"
+         },
+         "width_mm": 121
+        },
+        {
+         "id": "col3",
+         "label": {
+          "zh": "3 栏",
+          "en": "3 columns"
+         },
+         "width_mm": 184,
+         "qualifier": "exact"
+        }
+       ],
+       "value_alt": null,
+       "qualifier": "exact",
+       "stage": "any",
+       "mark": "",
+       "derivation": "",
+       "snapshot": null,
+       "unset": false,
+       "quote": "FIXTURE usually 5.7 cm, 12.1 cm or 18.4 cm",
+       "src": "s11",
+       "rule_scope": "publisher",
+       "source_scope": "publisher",
+       "coverage": "publisher_general",
+       "affects": "preflight",
+       "url": "https://example.invalid/fx-cols/figures",
+       "link": "https://example.invalid/fx-cols/figures",
+       "anchor": "",
+       "kind": "html",
+       "page": null,
+       "retrieved": "2000-04-04",
+       "archive_url": "",
+       "overrides": null
+      },
+      "widths_mm.single": {
+       "value": 999,
+       "value_alt": null,
+       "qualifier": "exact",
+       "stage": "any",
+       "mark": "",
+       "derivation": "",
+       "snapshot": null,
+       "unset": false,
+       "quote": "FIXTURE ignored: page_columns wins",
+       "src": "s11",
+       "rule_scope": "publisher",
+       "source_scope": "publisher",
+       "coverage": "publisher_general",
+       "affects": "preflight",
+       "url": "https://example.invalid/fx-cols/figures",
+       "link": "https://example.invalid/fx-cols/figures",
+       "anchor": "",
+       "kind": "html",
+       "page": null,
+       "retrieved": "2000-04-04",
+       "archive_url": "",
+       "overrides": null
+      }
+     },
+     "journalPrev": {
+      "profile": null,
+      "pageW": 120,
+      "setW": 121
+     }
+    }
+   }
+  },
+  {
+   "name": "journal_without_widths_keeps_page",
+   "canvas": {
+    "page": {
+     "w": 120,
+     "h": 80
+    }
+   },
+   "picks": [
+    "fx-delta"
+   ],
+   "expected": {
+    "page": {
+     "w": 120,
+     "h": 80
+    },
+    "profile": {
+     "id": "journal-base-v1",
+     "journalRef": {
+      "id": "fx-delta",
+      "catalogRev": 1,
+      "retrieved": "",
+      "label": "Fixture Delta"
+     },
+     "journalSources": {},
+     "journalPrev": {
+      "profile": null,
+      "pageW": 120,
+      "setW": 120
+     }
+    }
+   }
+  },
+  {
+   "name": "existing_spec_is_remembered_and_follow_kept",
+   "canvas": {
+    "page": {
+     "w": 150,
+     "h": 90
+    },
+    "profile": {
+     "id": "lab-publication-v1",
+     "snapshot": {
+      "profile_id": "lab-publication-v1"
+     },
+     "snapshotVersion": "1",
+     "follow": true
+    }
+   },
+   "picks": [
+    "fx-beta"
+   ],
+   "expected": {
+    "page": {
+     "w": 180,
+     "h": 90
+    },
+    "profile": {
+     "id": "journal-base-v1",
+     "journal": {
+      "widths_mm": {
+       "single": 85,
+       "double": 180
+      },
+      "min_raster_dpi": 300,
+      "line_widths_pt": [
+       0.5,
+       1.0
+      ],
+      "severity": {
+       "page-width": "error",
+       "line-width-off-preset": "warn",
+       "font-family-substituted": "warn",
+       "figure-font-inconsistent": "warn"
+      },
+      "min_effective_font_size_pt": 7,
+      "preferred_formats": {
+       "export_default": [
+        "tiff"
+       ]
+      },
+      "font_family": {
+       "latin_accepted": [
+        "Arial",
+        "Helvetica"
+       ]
+      }
+     },
+     "journalRef": {
+      "id": "fx-beta",
+      "catalogRev": 1,
+      "retrieved": "2026-10-31",
+      "label": "Fixture Beta"
+     },
+     "journalSources": {
+      "font_family.latin_accepted": {
+       "value": [
+        "Arial",
+        "Helvetica"
+       ],
+       "value_alt": null,
+       "qualifier": "exact",
+       "stage": "any",
+       "mark": "",
+       "derivation": "",
+       "snapshot": null,
+       "unset": false,
+       "quote": "FIXTURE Arial or Helvetica",
+       "src": "s9",
+       "rule_scope": "journal",
+       "source_scope": "journal",
+       "coverage": "single_journal_sample",
+       "affects": "preflight",
+       "url": "https://example.invalid/fx-beta/author",
+       "link": "https://example.invalid/fx-beta/author",
+       "anchor": "",
+       "kind": "html",
+       "page": null,
+       "retrieved": "2000-02-02",
+       "archive_url": "",
+       "overrides": null
+      },
+      "info.max_height_mm": {
+       "value": 230,
+       "value_alt": null,
+       "qualifier": "max",
+       "stage": "any",
+       "mark": "23 cm",
+       "derivation": "23 cm -> 230 mm",
+       "snapshot": {
+        "file": "snapshots/b884e3345464d614a90400b84e3ec3df8ca6f820a9473de261ae3cc7a63bcb4e.webp",
+        "width": 520,
+        "height": 150
+       },
+       "unset": false,
+       "quote": "FIXTURE height must not exceed 23 cm",
+       "src": "s1",
+       "rule_scope": "publisher",
+       "source_scope": "publisher",
+       "coverage": "publisher_general",
+       "affects": "info",
+       "url": "https://example.invalid/fx-press/artwork",
+       "link": "https://example.invalid/fx-press/artwork",
+       "anchor": "",
+       "kind": "html",
+       "page": null,
+       "retrieved": "2000-01-01",
+       "archive_url": "https://example.invalid/archive/fx-press/artwork",
+       "overrides": null
+      },
+      "info.one_half_mm": {
+       "value": 120,
+       "value_alt": 136,
+       "qualifier": "typical",
+       "stage": "any",
+       "mark": "",
+       "derivation": "",
+       "snapshot": null,
+       "unset": false,
+       "quote": "FIXTURE 1.5 columns 120 mm or 136 mm",
+       "src": "s9",
+       "rule_scope": "journal",
+       "source_scope": "journal",
+       "coverage": "single_journal_sample",
+       "affects": "info",
+       "url": "https://example.invalid/fx-beta/author",
+       "link": "https://example.invalid/fx-beta/author",
+       "anchor": "",
+       "kind": "html",
+       "page": null,
+       "retrieved": "2000-02-02",
+       "archive_url": "",
+       "overrides": null
+      },
+      "line_widths_pt": {
+       "value": [
+        0.5,
+        1.0
+       ],
+       "value_alt": null,
+       "qualifier": "exact",
+       "stage": "any",
+       "mark": "",
+       "derivation": "",
+       "snapshot": null,
+       "unset": false,
+       "quote": "FIXTURE lines",
+       "src": "s2",
+       "rule_scope": "publisher",
+       "source_scope": "publisher",
+       "coverage": "publisher_general",
+       "affects": "preflight",
+       "url": "https://example.invalid/fx-press/guide.pdf",
+       "link": "https://example.invalid/fx-press/guide.pdf#page=12",
+       "anchor": "",
+       "kind": "pdf",
+       "page": 12,
+       "retrieved": "2000-01-01",
+       "archive_url": "",
+       "strength": "required",
+       "overrides": null
+      },
+      "min_effective_font_size_pt": {
+       "value": 7,
+       "value_alt": null,
+       "qualifier": "min",
+       "stage": "any",
+       "mark": "",
+       "derivation": "",
+       "snapshot": null,
+       "unset": false,
+       "quote": "FIXTURE 7 pt minimum",
+       "src": "s1",
+       "rule_scope": "journal",
+       "source_scope": "publisher",
+       "coverage": "publisher_general",
+       "affects": "preflight",
+       "url": "https://example.invalid/fx-press/artwork",
+       "link": "https://example.invalid/fx-press/artwork",
+       "anchor": "",
+       "kind": "html",
+       "page": null,
+       "retrieved": "2000-01-01",
+       "archive_url": "https://example.invalid/archive/fx-press/artwork",
+       "overrides": null
+      },
+      "min_raster_dpi": {
+       "value": 300,
+       "value_alt": null,
+       "qualifier": "min",
+       "stage": "any",
+       "mark": "300 dpi",
+       "derivation": "",
+       "snapshot": {
+        "file": "snapshots/e3cefe9a0318f03739f98697ec7075ca9a82312f25b42bcbe4fb257a80c4d204.webp",
+        "width": 1080,
+        "height": 408
+       },
+       "unset": false,
+       "quote": "Figure panels should be prepared at a minimum resolution of 300 dpi",
+       "src": "s10",
+       "rule_scope": "journal",
+       "source_scope": "journal",
+       "coverage": "journal_specific",
+       "affects": "preflight",
+       "url": "https://www.nature.com/nenergy/submission-guidelines/aip-and-formatting",
+       "link": "https://www.nature.com/nenergy/submission-guidelines/aip-and-formatting#:~:text=minimum%20resolution%20of%20300%20dpi",
+       "anchor": "#:~:text=minimum%20resolution%20of%20300%20dpi",
+       "kind": "html",
+       "page": null,
+       "retrieved": "2026-10-31",
+       "archive_url": "",
+       "overrides": null
+      },
+      "preferred_formats.export_default": {
+       "value": [
+        "tiff"
+       ],
+       "value_alt": null,
+       "qualifier": "exact",
+       "stage": "production",
+       "mark": "",
+       "derivation": "",
+       "snapshot": null,
+       "unset": false,
+       "quote": "FIXTURE tiff only",
+       "src": "s9",
+       "rule_scope": "journal",
+       "source_scope": "journal",
+       "coverage": "single_journal_sample",
+       "affects": "preflight",
+       "url": "https://example.invalid/fx-beta/author",
+       "link": "https://example.invalid/fx-beta/author",
+       "anchor": "",
+       "kind": "html",
+       "page": null,
+       "retrieved": "2000-02-02",
+       "archive_url": "",
+       "overrides": null
+      },
+      "severity.page-width": {
+       "value": "error",
+       "value_alt": null,
+       "qualifier": "exact",
+       "stage": "any",
+       "mark": "",
+       "derivation": "",
+       "snapshot": null,
+       "unset": false,
+       "quote": "FIXTURE width is mandatory",
+       "src": "s1",
+       "rule_scope": "publisher",
+       "source_scope": "publisher",
+       "coverage": "publisher_general",
+       "affects": "preflight",
+       "url": "https://example.invalid/fx-press/artwork",
+       "link": "https://example.invalid/fx-press/artwork",
+       "anchor": "",
+       "kind": "html",
+       "page": null,
+       "retrieved": "2000-01-01",
+       "archive_url": "https://example.invalid/archive/fx-press/artwork",
+       "overrides": null
+      },
+      "widths_mm.double": {
+       "value": 180,
+       "value_alt": null,
+       "qualifier": "exact",
+       "stage": "any",
+       "mark": "18 cm",
+       "derivation": "18 cm -> 180 mm",
+       "snapshot": {
+        "file": "snapshots/b884e3345464d614a90400b84e3ec3df8ca6f820a9473de261ae3cc7a63bcb4e.webp",
+        "width": 520,
+        "height": 150
+       },
+       "unset": false,
+       "quote": "FIXTURE beta double 18 cm",
+       "src": "s9",
+       "rule_scope": "journal",
+       "source_scope": "journal",
+       "coverage": "single_journal_sample",
+       "affects": "preflight",
+       "url": "https://example.invalid/fx-beta/author",
+       "link": "https://example.invalid/fx-beta/author",
+       "anchor": "",
+       "kind": "html",
+       "page": null,
+       "retrieved": "2000-02-02",
+       "archive_url": "",
+       "overrides": null
+      },
+      "widths_mm.single": {
+       "value": 85,
+       "value_alt": null,
+       "qualifier": "exact",
+       "stage": "any",
+       "mark": "",
+       "derivation": "",
+       "snapshot": null,
+       "unset": false,
+       "quote": "FIXTURE single column 85",
+       "src": "s1",
+       "rule_scope": "publisher",
+       "source_scope": "publisher",
+       "coverage": "publisher_general",
+       "affects": "preflight",
+       "url": "https://example.invalid/fx-press/artwork",
+       "link": "https://example.invalid/fx-press/artwork#:~:text=FIXTURE%20single",
+       "anchor": "#:~:text=FIXTURE%20single",
+       "kind": "html",
+       "page": null,
+       "retrieved": "2000-01-01",
+       "archive_url": "https://example.invalid/archive/fx-press/artwork",
+       "overrides": null
+      }
+     },
+     "journalPrev": {
+      "profile": {
+       "id": "lab-publication-v1",
+       "snapshot": {
+        "profile_id": "lab-publication-v1"
+       },
+       "snapshotVersion": "1",
+       "follow": true
+      },
+      "pageW": 150,
+      "setW": 180
+     },
+     "follow": true
+    }
+   }
+  },
+  {
+   "name": "second_journal_keeps_first_way_back",
+   "canvas": {
+    "page": {
+     "w": 120,
+     "h": 80
+    },
+    "profile": {
+     "id": "lab-publication-v1",
+     "snapshot": {
+      "profile_id": "lab-publication-v1"
+     },
+     "snapshotVersion": "1",
+     "follow": true
+    }
+   },
+   "picks": [
+    "fx-cols-inherit",
+    "fx-beta"
+   ],
+   "expected": {
+    "page": {
+     "w": 85,
+     "h": 80
+    },
+    "profile": {
+     "id": "journal-base-v1",
+     "journal": {
+      "widths_mm": {
+       "single": 85,
+       "double": 180
+      },
+      "min_raster_dpi": 300,
+      "line_widths_pt": [
+       0.5,
+       1.0
+      ],
+      "severity": {
+       "page-width": "error",
+       "line-width-off-preset": "warn",
+       "font-family-substituted": "warn",
+       "figure-font-inconsistent": "warn"
+      },
+      "min_effective_font_size_pt": 7,
+      "preferred_formats": {
+       "export_default": [
+        "tiff"
+       ]
+      },
+      "font_family": {
+       "latin_accepted": [
+        "Arial",
+        "Helvetica"
+       ]
+      }
+     },
+     "journalRef": {
+      "id": "fx-beta",
+      "catalogRev": 1,
+      "retrieved": "2026-10-31",
+      "label": "Fixture Beta"
+     },
+     "journalSources": {
+      "font_family.latin_accepted": {
+       "value": [
+        "Arial",
+        "Helvetica"
+       ],
+       "value_alt": null,
+       "qualifier": "exact",
+       "stage": "any",
+       "mark": "",
+       "derivation": "",
+       "snapshot": null,
+       "unset": false,
+       "quote": "FIXTURE Arial or Helvetica",
+       "src": "s9",
+       "rule_scope": "journal",
+       "source_scope": "journal",
+       "coverage": "single_journal_sample",
+       "affects": "preflight",
+       "url": "https://example.invalid/fx-beta/author",
+       "link": "https://example.invalid/fx-beta/author",
+       "anchor": "",
+       "kind": "html",
+       "page": null,
+       "retrieved": "2000-02-02",
+       "archive_url": "",
+       "overrides": null
+      },
+      "info.max_height_mm": {
+       "value": 230,
+       "value_alt": null,
+       "qualifier": "max",
+       "stage": "any",
+       "mark": "23 cm",
+       "derivation": "23 cm -> 230 mm",
+       "snapshot": {
+        "file": "snapshots/b884e3345464d614a90400b84e3ec3df8ca6f820a9473de261ae3cc7a63bcb4e.webp",
+        "width": 520,
+        "height": 150
+       },
+       "unset": false,
+       "quote": "FIXTURE height must not exceed 23 cm",
+       "src": "s1",
+       "rule_scope": "publisher",
+       "source_scope": "publisher",
+       "coverage": "publisher_general",
+       "affects": "info",
+       "url": "https://example.invalid/fx-press/artwork",
+       "link": "https://example.invalid/fx-press/artwork",
+       "anchor": "",
+       "kind": "html",
+       "page": null,
+       "retrieved": "2000-01-01",
+       "archive_url": "https://example.invalid/archive/fx-press/artwork",
+       "overrides": null
+      },
+      "info.one_half_mm": {
+       "value": 120,
+       "value_alt": 136,
+       "qualifier": "typical",
+       "stage": "any",
+       "mark": "",
+       "derivation": "",
+       "snapshot": null,
+       "unset": false,
+       "quote": "FIXTURE 1.5 columns 120 mm or 136 mm",
+       "src": "s9",
+       "rule_scope": "journal",
+       "source_scope": "journal",
+       "coverage": "single_journal_sample",
+       "affects": "info",
+       "url": "https://example.invalid/fx-beta/author",
+       "link": "https://example.invalid/fx-beta/author",
+       "anchor": "",
+       "kind": "html",
+       "page": null,
+       "retrieved": "2000-02-02",
+       "archive_url": "",
+       "overrides": null
+      },
+      "line_widths_pt": {
+       "value": [
+        0.5,
+        1.0
+       ],
+       "value_alt": null,
+       "qualifier": "exact",
+       "stage": "any",
+       "mark": "",
+       "derivation": "",
+       "snapshot": null,
+       "unset": false,
+       "quote": "FIXTURE lines",
+       "src": "s2",
+       "rule_scope": "publisher",
+       "source_scope": "publisher",
+       "coverage": "publisher_general",
+       "affects": "preflight",
+       "url": "https://example.invalid/fx-press/guide.pdf",
+       "link": "https://example.invalid/fx-press/guide.pdf#page=12",
+       "anchor": "",
+       "kind": "pdf",
+       "page": 12,
+       "retrieved": "2000-01-01",
+       "archive_url": "",
+       "strength": "required",
+       "overrides": null
+      },
+      "min_effective_font_size_pt": {
+       "value": 7,
+       "value_alt": null,
+       "qualifier": "min",
+       "stage": "any",
+       "mark": "",
+       "derivation": "",
+       "snapshot": null,
+       "unset": false,
+       "quote": "FIXTURE 7 pt minimum",
+       "src": "s1",
+       "rule_scope": "journal",
+       "source_scope": "publisher",
+       "coverage": "publisher_general",
+       "affects": "preflight",
+       "url": "https://example.invalid/fx-press/artwork",
+       "link": "https://example.invalid/fx-press/artwork",
+       "anchor": "",
+       "kind": "html",
+       "page": null,
+       "retrieved": "2000-01-01",
+       "archive_url": "https://example.invalid/archive/fx-press/artwork",
+       "overrides": null
+      },
+      "min_raster_dpi": {
+       "value": 300,
+       "value_alt": null,
+       "qualifier": "min",
+       "stage": "any",
+       "mark": "300 dpi",
+       "derivation": "",
+       "snapshot": {
+        "file": "snapshots/e3cefe9a0318f03739f98697ec7075ca9a82312f25b42bcbe4fb257a80c4d204.webp",
+        "width": 1080,
+        "height": 408
+       },
+       "unset": false,
+       "quote": "Figure panels should be prepared at a minimum resolution of 300 dpi",
+       "src": "s10",
+       "rule_scope": "journal",
+       "source_scope": "journal",
+       "coverage": "journal_specific",
+       "affects": "preflight",
+       "url": "https://www.nature.com/nenergy/submission-guidelines/aip-and-formatting",
+       "link": "https://www.nature.com/nenergy/submission-guidelines/aip-and-formatting#:~:text=minimum%20resolution%20of%20300%20dpi",
+       "anchor": "#:~:text=minimum%20resolution%20of%20300%20dpi",
+       "kind": "html",
+       "page": null,
+       "retrieved": "2026-10-31",
+       "archive_url": "",
+       "overrides": null
+      },
+      "preferred_formats.export_default": {
+       "value": [
+        "tiff"
+       ],
+       "value_alt": null,
+       "qualifier": "exact",
+       "stage": "production",
+       "mark": "",
+       "derivation": "",
+       "snapshot": null,
+       "unset": false,
+       "quote": "FIXTURE tiff only",
+       "src": "s9",
+       "rule_scope": "journal",
+       "source_scope": "journal",
+       "coverage": "single_journal_sample",
+       "affects": "preflight",
+       "url": "https://example.invalid/fx-beta/author",
+       "link": "https://example.invalid/fx-beta/author",
+       "anchor": "",
+       "kind": "html",
+       "page": null,
+       "retrieved": "2000-02-02",
+       "archive_url": "",
+       "overrides": null
+      },
+      "severity.page-width": {
+       "value": "error",
+       "value_alt": null,
+       "qualifier": "exact",
+       "stage": "any",
+       "mark": "",
+       "derivation": "",
+       "snapshot": null,
+       "unset": false,
+       "quote": "FIXTURE width is mandatory",
+       "src": "s1",
+       "rule_scope": "publisher",
+       "source_scope": "publisher",
+       "coverage": "publisher_general",
+       "affects": "preflight",
+       "url": "https://example.invalid/fx-press/artwork",
+       "link": "https://example.invalid/fx-press/artwork",
+       "anchor": "",
+       "kind": "html",
+       "page": null,
+       "retrieved": "2000-01-01",
+       "archive_url": "https://example.invalid/archive/fx-press/artwork",
+       "overrides": null
+      },
+      "widths_mm.double": {
+       "value": 180,
+       "value_alt": null,
+       "qualifier": "exact",
+       "stage": "any",
+       "mark": "18 cm",
+       "derivation": "18 cm -> 180 mm",
+       "snapshot": {
+        "file": "snapshots/b884e3345464d614a90400b84e3ec3df8ca6f820a9473de261ae3cc7a63bcb4e.webp",
+        "width": 520,
+        "height": 150
+       },
+       "unset": false,
+       "quote": "FIXTURE beta double 18 cm",
+       "src": "s9",
+       "rule_scope": "journal",
+       "source_scope": "journal",
+       "coverage": "single_journal_sample",
+       "affects": "preflight",
+       "url": "https://example.invalid/fx-beta/author",
+       "link": "https://example.invalid/fx-beta/author",
+       "anchor": "",
+       "kind": "html",
+       "page": null,
+       "retrieved": "2000-02-02",
+       "archive_url": "",
+       "overrides": null
+      },
+      "widths_mm.single": {
+       "value": 85,
+       "value_alt": null,
+       "qualifier": "exact",
+       "stage": "any",
+       "mark": "",
+       "derivation": "",
+       "snapshot": null,
+       "unset": false,
+       "quote": "FIXTURE single column 85",
+       "src": "s1",
+       "rule_scope": "publisher",
+       "source_scope": "publisher",
+       "coverage": "publisher_general",
+       "affects": "preflight",
+       "url": "https://example.invalid/fx-press/artwork",
+       "link": "https://example.invalid/fx-press/artwork#:~:text=FIXTURE%20single",
+       "anchor": "#:~:text=FIXTURE%20single",
+       "kind": "html",
+       "page": null,
+       "retrieved": "2000-01-01",
+       "archive_url": "https://example.invalid/archive/fx-press/artwork",
+       "overrides": null
+      }
+     },
+     "journalPrev": {
+      "profile": {
+       "id": "lab-publication-v1",
+       "snapshot": {
+        "profile_id": "lab-publication-v1"
+       },
+       "snapshotVersion": "1",
+       "follow": true
+      },
+      "pageW": 120,
+      "setW": 85
+     },
+     "follow": true
+    }
+   }
+  },
+  {
+   "name": "widthless_second_journal_keeps_set_width",
+   "canvas": {
+    "page": {
+     "w": 120,
+     "h": 80
+    }
+   },
+   "picks": [
+    "fx-cols-inherit",
+    "fx-delta"
+   ],
+   "expected": {
+    "page": {
+     "w": 121,
+     "h": 80
+    },
+    "profile": {
+     "id": "journal-base-v1",
+     "journalRef": {
+      "id": "fx-delta",
+      "catalogRev": 1,
+      "retrieved": "",
+      "label": "Fixture Delta"
+     },
+     "journalSources": {},
+     "journalPrev": {
+      "profile": null,
+      "pageW": 120,
+      "setW": 121
+     }
+    }
+   }
+  }
+ ]
+}

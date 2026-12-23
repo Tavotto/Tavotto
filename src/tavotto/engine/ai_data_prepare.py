@@ -53,6 +53,7 @@ from pathlib import Path
 
 from . import (
     ai_data_figure,
+    ai_data_prepare_reading,
     ai_data_task,
     ai_data_template,
     ai_tasks,
@@ -832,6 +833,8 @@ class Checker:
         self.remaining = remaining
         self.cancel = cancel or threading.Event()
         self._map: list[tuple[str, str]] | None = None
+        #: 按 `reading` 写的脚本 → 它的 sha256 与应读出的表（`script_from_reading`）；模型之后改过脚本就不再适用
+        self._reading: tuple[str, ai_data_prepare_reading.ReadingScript] | None = None
 
     # ---- 文本整理 ----
     def _mapping(self) -> list[tuple[str, str]]:
@@ -913,6 +916,18 @@ class Checker:
             "run ok" if ok else f"run failed ({code})",
         )
 
+    # ---- 只交读法（ADR 0249 第 3 期）----
+    def script_from_reading(self, reading: dict) -> HookReply:
+        """`finish(reading=…)` → Tavotto 写的 `prepare.py` 全文（`HookReply.text`）；读不成 = `ok=False` + 稳定码。不写任何文件。"""
+        try:
+            made = ai_data_prepare_reading.build(
+                self.cand.source.path, reading, runtime_module()[0].removesuffix(".py")
+            )
+        except ai_data_prepare_reading.ReadingError as exc:
+            return HookReply(False, "", exc.code)
+        self._reading = (_sha256_bytes(made.script.encode("utf-8")), made)
+        return HookReply(True, made.script)
+
     # ---- check ----
     def check(self) -> tuple[bool, str]:
         cand = self.cand
@@ -950,6 +965,14 @@ class Checker:
         if code:
             return False, self._fail(code, detail, first)
         report, table = facts["report"], facts["table"]
+        if self._reading is not None and self._reading[0] == _sha256_bytes(source):
+            want = self._reading[1]
+            if (tuple(table["columns"]), table["rows"]) != (want.columns, want.rows):
+                return False, self._fail(
+                    "reading_changed",
+                    "The table written from this reading does not read back the same; write the script yourself.",
+                    first,
+                )
         # 第二遍：确定性（不同的 PYTHONHASHSEED）。第一遍太慢（或文件很大）就在前缀样本上比两次
         if first.seconds > DETERMINISM_FULL_S and cand.source.size > SAMPLE_CHECK_BYTES:
             determinism = "sample_only"
@@ -1101,6 +1124,7 @@ def make_hooks(
         run_script=checker.run_script,
         check=checker.check,
         suggest=checker.suggest,
+        script_from_reading=checker.script_from_reading,
         environment_note=probe_environment(cand.python, cand.project_root),
         runtime_module=runtime_module()[0].removesuffix(".py"),
         extras={"checker": checker},
@@ -1122,7 +1146,9 @@ def _check(cid: str, stage: str, role: str, verdict: str, reason: str | None = N
     )
 
 
-_CAND_FILES = frozenset({SCRIPT_NAME, OUT_NAME, META_NAME, OUT_NAME + ".tmp"})
+#: 宿主整理（`preparehost`）放在自己候选目录里的空标记：`PREPARE_DIR` 桌面与宿主共用，宿主只清带它的目录
+HOST_MARK = ".tavotto-host"
+_CAND_FILES = frozenset({SCRIPT_NAME, OUT_NAME, META_NAME, OUT_NAME + ".tmp", HOST_MARK})
 
 
 class PrepareAdapter:
@@ -1621,12 +1647,20 @@ def _place_runtime(path: Path, data: bytes, created: list[tuple[Path, bytes]]) -
 
 
 def adopt(
-    sid: str, project: str | Path, *, info: dict | None = None, expected: dict | None = None
+    sid: str,
+    project: str | Path,
+    *,
+    info: dict | None = None,
+    expected: dict | None = None,
+    names: tuple[str, str] | None = None,
 ) -> dict:
     """用户采用：把准备脚本（候选字节原样）与整理好的表新建进 `<数据文件夹>/tavotto_figures/`（脚本 import 了读表模块时连同模块，见 `_place_runtime`）。只新建、永不覆盖；
     任一件已存在 / 写失败就回滚本次已建的（字节仍是自己的才删）。回项目相对 POSIX 路径。画图脚本不在这里（与出图合并的采用见 `ai_data_prepare_figure`）。
+    `names`（可选）：用户确认过的（脚本名, 表名）。写入前重新选出来的名字与它不同（别的进程占了）= `prepare_target_exists`，不改名写。
     `info`（可选）：给了就往里填 `{table_sha256, table_size, facts}`（落盘的那张表的字节身份与来源证明事实），供会话记下「已采用的表」。"""
     plan = plan_adopt(sid, project, expected=expected)
+    if names is not None and (plan.script_name, plan.table_name) != names:
+        raise PrepareError("prepare_target_exists", 409)
     if info is not None:
         info.update(
             table_sha256=_sha256_bytes(plan.table_bytes),

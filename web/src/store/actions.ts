@@ -103,6 +103,8 @@ import {
   reloadFromDisk,
   saveNowWithResult,
   isProjectConflictActive,
+  externalChangeMark,
+  externalChangeMergedSince,
   setProjectFile,
   useDocumentStore,
   withProjectCentering,
@@ -295,6 +297,7 @@ export function addPanel(info: PanelInfo, atX?: number, atY?: number, opts?: Add
     // 继承「写回原始文件」的基线，这样编辑态看到的就是文件当前的样子
     ...(imported ? { chart: structuredClone(imported.chart) } : {}),
     ...(imported?.chart_source ? { chartSource: structuredClone(imported.chart_source) } : {}),
+    ...(imported?.origin_source ? { originProject: structuredClone(imported.origin_source) } : {}),
     overrides: structuredClone(imported?.overrides ?? info.baked_overrides ?? []),
     name: info.name,
     figureFrame: FIGURE_FRAME_VERSION,
@@ -965,7 +968,10 @@ async function runNameVersion(openNaming: boolean): Promise<void> {
   finishFocusedRichText()
   finishActiveGesture()
   const ctx = captureSaveContext()
+  const mark = externalChangeMark()
   const { state } = await saveNowWithResult()
+  // 冲刷撞上助手刚写的改动时，自动并入还在路上：等它有结论，再看冲突与「并完没写回」
+  const merged = await externalChangeMergedSince(mark)
   // 「还是同一份排版、同一个项目」：**不比绑定的文件**——这一刻的冲刷本来就可能第一次把工作副本写进项目、建立绑定
   const cur = useDocumentStore.getState()
   if (!ctx.still()) {
@@ -973,6 +979,12 @@ async function runNameVersion(openNaming: boolean): Promise<void> {
     return
   }
   if (reportSaveTrouble(state, ctx)) return
+  if (merged) {
+    // ⌘S = 并进来接着保存：把并好的那份写回项目，不弹命名框
+    const now = captureSaveContext()
+    if (now.file && activeProjectFile()?.dirty) await writeBoundProjectFile(now)
+    return
+  }
   if (ctx.pj !== null && isProjectConflictActive(cur)) {
     if (cur.projectConflict?.recovery) {
       reportProjectRecovery(captureSaveContext())
@@ -1000,7 +1012,9 @@ export async function saveLayoutForScriptWrite(): Promise<boolean> {
   finishActiveGesture()
   const ctx = captureSaveContext()
   if (!ctx.file) return false
+  const mark = externalChangeMark()
   const { state } = await saveNowWithResult()
+  await externalChangeMergedSince(mark)
   if (!stillCurrent(ctx)) return false
   if (reportSaveTrouble(state, ctx)) return false
   if (activeProjectFile()?.dirty && !(await writeBoundProjectFile(ctx))) return false
@@ -1043,7 +1057,9 @@ async function runLegacyManualSave(): Promise<void> {
   const ui = useUiStore.getState()
   // 按下 ⌘S 那一刻的排版 / 项目 / 绑定：整条链只用它（`saveContext.ts`）
   const ctx = captureSaveContext()
+  const mark = externalChangeMark()
   const { state, wrote } = await saveNowWithResult()
+  await externalChangeMergedSince(mark)
   // 在绑定确认时就切走，可能连本机写入都还没开始。已写成的本机快照只记在原排版名下。
   if (!stillCurrent(ctx)) {
     if (ctx.pj === null && wrote) emitLayoutSaved('local', { moment: ctx.moment })

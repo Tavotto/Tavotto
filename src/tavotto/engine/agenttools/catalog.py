@@ -65,6 +65,8 @@ GATES = frozenset(
         "fix_host",
         "versions",
         "convert_host",
+        "project_journal",
+        "data_prepare",
         "r_session",
     }
 )
@@ -106,11 +108,11 @@ class ToolSpec:
     pair: str = ""  # 另一条路线上同一能力的 key
     note: str = ""
     #: 内置路线：True = 不在任务的默认工具组里，模型经 `more_tools` 按需取（ADR 0248 §三；`agenttools/ondemand.py`）。
-    #: 目前没有条目：第 13 期补齐其余组时才有（隐私句定稿后）。
+    #: 第 13 期逐组补齐。
     on_demand: bool = False
 
 
-# --------------------------------------------------------------------------- 宿主 MCP（48：第 0 期清点的 43 + 第 1 期整页预检 / 导出 2 + 第 2 期 tavotto_fix 1 + 第 3 期 tavotto_convert 1 + 第 4 期 tavotto_versions 1）
+# --------------------------------------------------------------------------- 宿主 MCP（逐名清单与引入期号见 `tests/test_agent_tool_parity.py` 的 `HOST_TOOLS`，这里不写总数）
 _SERVER = "codex-plugin/mcp/tavotto_mcp/server.py"
 
 
@@ -155,8 +157,22 @@ _HOST: tuple[ToolSpec, ...] = (
     # 期刊
     _h("fix_to_journal", "journal", "tavotto", "_fix_to_journal_tool", "fix_to_journal"),
     _h("make_journal_ready", "journal", "tavotto", "_make_journal_ready_tool", "fix_to_journal"),
-    _h("list_journals", "journal", "observe", "_add_journal_catalog_tools", "journals"),
-    _h("get_journal_facts", "journal", "observe", "_add_journal_catalog_tools", "journals"),
+    _h(
+        "list_journals",
+        "journal",
+        "observe",
+        "_add_journal_catalog_tools",
+        "journals",
+        pair=f"{BUILTIN}:figure_edit:list_journals",
+    ),
+    _h(
+        "get_journal_facts",
+        "journal",
+        "observe",
+        "_add_journal_catalog_tools",
+        "journals",
+        pair=f"{BUILTIN}:figure_edit:get_journal_facts",
+    ),
     _h(
         "report_journal_issue", "journal", "outward", "_report_journal_issue_tool", "journal_report"
     ),
@@ -166,18 +182,95 @@ _HOST: tuple[ToolSpec, ...] = (
     _h("reply_review", "review", "outward", "_review_feedback_tools", "review_feedback"),
     _h("resolve_review", "review", "outward", "_review_feedback_tools", "review_feedback"),
     # 排版
-    _h("layout_scene", "layout", "observe", "_layout_annotate_tools", "layout_annotate"),
-    _h("layout_annotate_plan", "layout", "observe", "_layout_annotate_tools", "layout_annotate"),
-    _h("layout_annotate_apply", "layout", "tavotto", "_layout_annotate_tools", "layout_annotate"),
-    _h("layout_annotate_undo", "layout", "tavotto", "_layout_annotate_tools", "layout_annotate"),
-    _h("layout_story", "layout", "observe", "_layout_story_tools", "layout_story"),
-    _h("layout_arrange_plan", "layout", "observe", "_layout_arrange_tools", "layout_arrange"),
-    _h("layout_arrange_apply", "layout", "tavotto", "_layout_arrange_tools", "layout_arrange"),
-    _h("layout_edit_plan", "layout", "observe", "_layout_edit_tools", "layout_edit"),
-    _h("layout_edit_apply", "layout", "tavotto", "_layout_edit_tools", "layout_edit"),
-    _h("layout_render", "layout", "observe", "_layout_render_tool", "layout_render"),
+    _h(
+        "layout_scene",
+        "layout",
+        "observe",
+        "_layout_annotate_tools",
+        "layout_annotate",
+        pair=f"{BUILTIN}:figure_edit:layout_scene",
+    ),
+    _h(
+        "layout_annotate_plan",
+        "layout",
+        "observe",
+        "_layout_annotate_tools",
+        "layout_annotate",
+        pair=f"{BUILTIN}:figure_edit:layout_annotate_plan",
+    ),
+    _h(
+        "layout_annotate_apply",
+        "layout",
+        "tavotto",
+        "_layout_annotate_tools",
+        "layout_annotate",
+        pair=f"{BUILTIN}:figure_edit:layout_annotate_apply",
+    ),
+    _h(
+        "layout_annotate_undo",
+        "layout",
+        "tavotto",
+        "_layout_annotate_tools",
+        "layout_annotate",
+        pair=f"{BUILTIN}:figure_edit:layout_annotate_undo",
+    ),
+    _h(
+        "layout_story",
+        "layout",
+        "observe",
+        "_layout_story_tools",
+        "layout_story",
+        pair=f"{BUILTIN}:figure_edit:layout_story",
+    ),
+    _h(
+        "layout_arrange_plan",
+        "layout",
+        "observe",
+        "_layout_arrange_tools",
+        "layout_arrange",
+        pair=f"{BUILTIN}:figure_edit:layout_arrange_plan",
+    ),
+    _h(
+        "layout_arrange_apply",
+        "layout",
+        "tavotto",
+        "_layout_arrange_tools",
+        "layout_arrange",
+        pair=f"{BUILTIN}:figure_edit:layout_arrange_apply",
+    ),
+    _h(
+        "layout_edit_plan",
+        "layout",
+        "observe",
+        "_layout_edit_tools",
+        "layout_edit",
+        pair=f"{BUILTIN}:figure_edit:layout_edit_plan",
+    ),
+    _h(
+        "layout_edit_apply",
+        "layout",
+        "tavotto",
+        "_layout_edit_tools",
+        "layout_edit",
+        pair=f"{BUILTIN}:figure_edit:layout_edit_apply",
+    ),
+    _h(
+        "layout_render",
+        "layout",
+        "observe",
+        "_layout_render_tool",
+        "layout_render",
+        pair=f"{BUILTIN}:figure_edit:layout_render",
+    ),
     # 整页预检与导出（ADR 0248 第 1 期）
-    _h("layout_preflight", "layout", "observe", "_layout_export_tools", "layout_export"),
+    _h(
+        "layout_preflight",
+        "layout",
+        "observe",
+        "_layout_export_tools",
+        "layout_export",
+        pair=f"{BUILTIN}:figure_edit:layout_preflight",
+    ),
     _h("layout_export", "layout", "tavotto", "_layout_export_tools", "layout_export"),
     # 参考图复刻
     _h("reference_attach", "reference", "tavotto", "_reference_tools", "reference"),
@@ -235,6 +328,15 @@ _HOST: tuple[ToolSpec, ...] = (
         "versions",
         note="与桌面 ⌘S 命名版本、版本时间线同一份存储（engine/versiontimeline）；restore 两步确认，先存「恢复前」",
     ),
+    # 项目目标期刊（第 6 期）：mode = status | set；set 与桌面「选期刊」写同一份画布绑定，回撤销副本
+    _h(
+        "project_journal",
+        "journal",
+        "tavotto",
+        "_project_journal_tool",
+        "project_journal",
+        note="绑定组装与页宽联动在 engine/projectjournal（与 journalPick 同源）；「按期刊调整样式」尚未开放",
+    ),
     # 转成可编辑（第 3 期）：mode = start | status | adopt | discard；改写由宿主模型做，content 经 convertwrite.write 进候选
     _h(
         "convert",
@@ -244,11 +346,20 @@ _HOST: tuple[ToolSpec, ...] = (
         "convert_host",
         note="adopt 先预览、用户同意后带 explicit_confirm 才新建进项目；不接依赖钩子（缺包交 tavotto_fix）；对应内置 convert_script / 转换循环见 VIA_MERGED、LOOP_NATIVE",
     ),
+    # 整理数据（第 7 期）：mode = start | status | continue | adopt | discard（ADR 0236 §二）；脚本由宿主模型写，Tavotto 试跑校验
+    _h(
+        "data_prepare",
+        "prepare",
+        "tavotto",
+        "_data_prepare_tool",
+        "data_prepare",
+        note="adopt 先预览、用户同意后带 explicit_confirm 才新建；对应内置整理数据循环的原语见 LOOP_NATIVE",
+    ),
 )
 
 
 # --------------------------------------------------------------------------- 内置路线
-# 注意：本节（含上面宿主 47 个）的 `tier` 是登记值，运行时未使用，第 2 期起接入时复核；
+# 注意：本节（含上面的宿主工具）的 `tier` 是登记值，运行时未使用，第 2 期起接入时复核；
 # 只有 fix 工具的档与 `fixtools.REGISTRY` 对拍。
 _RUNNER = "src/tavotto/engine/agent_runner"
 
@@ -262,6 +373,7 @@ def _b(
     gate: str = "",
     pair: str = "",
     note: str = "",
+    on_demand: bool = False,
 ) -> ToolSpec:
     return ToolSpec(
         key=f"{BUILTIN}:{task}:{name}",
@@ -275,6 +387,7 @@ def _b(
         impl=impl,
         pair=pair,
         note=note,
+        on_demand=on_demand,
     )
 
 
@@ -282,6 +395,22 @@ _FE = f"{_RUNNER}/tools.py::FigureEditToolset.tools"
 _CV = f"{_RUNNER}/tools.py::ConvertToEditableToolset.tools"
 _DF = f"{_RUNNER}/data_figure_tools.py::DataFigureToolset.tools"
 _PR = f"{_RUNNER}/prepare_tools.py::DataPrepareToolset.tools"
+_JN = "src/tavotto/engine/agenttools/journaltools.py"
+_LY = "src/tavotto/engine/agenttools/layouttools.py"
+#: 内置按需取的排版组（与宿主同名工具配对）：名字 → 档
+_LAYOUT_ROWS = (
+    ("layout_scene", "observe"),
+    ("layout_story", "observe"),
+    ("layout_annotate_plan", "observe"),
+    ("layout_annotate_apply", "tavotto"),
+    ("layout_annotate_undo", "tavotto"),
+    ("layout_arrange_plan", "observe"),
+    ("layout_arrange_apply", "tavotto"),
+    ("layout_edit_plan", "observe"),
+    ("layout_edit_apply", "tavotto"),
+    ("layout_render", "observe"),
+    ("layout_preflight", "observe"),
+)
 
 _BUILTIN_RUNNER: tuple[ToolSpec, ...] = (
     # figure_edit（6）
@@ -298,6 +427,48 @@ _BUILTIN_RUNNER: tuple[ToolSpec, ...] = (
     _b("figure_edit", "edit_file", "figure", "tavotto", _FE),
     _b("figure_edit", "write_file", "figure", "tavotto", _FE),
     _b("figure_edit", "check", "figure", "run", _FE),
+    # figure_edit 按需取（第 13 期；`more_tools` 加载，不在默认组里）
+    _b(
+        "figure_edit",
+        "list_journals",
+        "journal",
+        "observe",
+        _JN,
+        "journals",
+        pair=f"{HOST}:{HOST_PREFIX}list_journals",
+        on_demand=True,
+    ),
+    _b(
+        "figure_edit",
+        "get_journal_facts",
+        "journal",
+        "observe",
+        _JN,
+        "journals",
+        pair=f"{HOST}:{HOST_PREFIX}get_journal_facts",
+        on_demand=True,
+    ),
+    *(
+        _b(
+            "figure_edit",
+            name,
+            "layout",
+            tier,
+            _LY,
+            pair=f"{HOST}:{HOST_PREFIX}{name}",
+            on_demand=True,
+        )
+        for name, tier in _LAYOUT_ROWS
+    ),
+    _b(
+        "figure_edit",
+        "layout_edit_reference",
+        "layout",
+        "observe",
+        _LY,
+        on_demand=True,
+        note="排版补丁完整词汇的只读取回；宿主侧同一份词汇直接写在 tavotto_layout_edit_plan 的说明里",
+    ),
     # convert_to_editable（8）
     _b("convert_to_editable", "read_image", "convert", "observe", _CV),
     _b("convert_to_editable", "read_file", "convert", "observe", _CV),
@@ -491,8 +662,13 @@ _NATIVE_FIGURE_EDIT = "宿主 Agent 自带读写项目文件与跑脚本的能�
 _NATIVE_CONVERT = "转换循环的候选文件原语：宿主 Agent 自带读写文件；任务级入口由第 3 期 tavotto_convert（start / status / adopt / discard）提供。"
 _NATIVE_PREPARE = "整理数据循环的原语：宿主 Agent 自带读写文件与跑脚本；任务级入口由第 7 期 tavotto_data_prepare 提供。"
 LOOP_NATIVE: dict[str, str] = {
-    **{s.key: _NATIVE_FIGURE_EDIT for s in _BUILTIN_RUNNER if s.task == "figure_edit"},
+    **{
+        s.key: _NATIVE_FIGURE_EDIT
+        for s in _BUILTIN_RUNNER
+        if s.task == "figure_edit" and not s.on_demand
+    },
     **{s.key: _NATIVE_CONVERT for s in _BUILTIN_RUNNER if s.task == "convert_to_editable"},
+    "builtin:figure_edit:layout_edit_reference": "宿主不缺：排版补丁的完整词汇本来就在 tavotto_layout_edit_plan 的工具定义里；内置为省每轮字数改成按需取回。",
     **{s.key: _NATIVE_PREPARE for s in _BUILTIN_RUNNER if s.task == "data_prepare" and not s.pair},
     "builtin:data_figure_chat:ask_user": "对话循环的收尾原语：宿主改用 next: ask_user 把问题交给用户。",
     "builtin:fix:ask_user": "修复会话的提问：宿主落成 next: ask_user（同一个确认，换成宿主自己的问答）。",
@@ -509,6 +685,8 @@ FIX_MERGED_HOST = f"{HOST}:{HOST_PREFIX}fix"
 #: 第 3 期：转成可编辑的宿主工具。内置 fix 任务的 `convert_script`（修复会话里的「重建为可编辑图」入口）在宿主里由它覆盖
 #: （宿主修复会话仍不给 `convert_script` 本身——`fixhost.WITHHELD_ROUTES` 指向这个工具）；内置转换任务本身是它在内置路线上的对应，不是缺口。
 CONVERT_HOST = f"{HOST}:{HOST_PREFIX}convert"
+#: 第 7 期：整理数据的宿主工具。内置整理数据任务本身（`LOOP_NATIVE` 那一组）是它在内置路线上的对应，不是缺口。
+PREPARE_HOST = f"{HOST}:{HOST_PREFIX}data_prepare"
 #: 宿主修复会话里扣下的工具（`fixtools.base.HOST_WITHHELD`）→ 期号。`pick_file` 在 EXCLUDED，不在这里；
 #: `convert_script` 已由 `tavotto_convert` 覆盖（`VIA_MERGED`），不在这里。
 _FIX_HOST_WITHHELD: dict[str, str] = {"prepare_diagnostics": "11"}
@@ -530,6 +708,8 @@ def _via_merged() -> dict[str, str]:
 VIA_MERGED: dict[str, str] = _via_merged()
 
 
+# 第 13 期里还没给内置的宿主工具都是「要补、分批做」，没有一项是不给：整页导出与参考图三件下一个分支；
+# 运行参数三件与建议待办三件再下一个（维护者 Desk 卡 c-eb1057f3ab）；审阅与报期刊线索（对外档）要等确认卡。
 def _gaps() -> dict[str, tuple[str, str]]:
     """key → (期号, 缺在哪条路线)。"""
     out: dict[str, tuple[str, str]] = {}
@@ -538,7 +718,7 @@ def _gaps() -> dict[str, tuple[str, str]]:
             continue
         out[s.key] = (_FIX_HOST_WITHHELD.get(s.name, _P_FIX_R), HOST)
     for s in _HOST:
-        if s.pair or s.key in EXCLUDED or s.key in (FIX_MERGED_HOST, CONVERT_HOST):
+        if s.pair or s.key in EXCLUDED or s.key in (FIX_MERGED_HOST, CONVERT_HOST, PREPARE_HOST):
             continue
         out[s.key] = (_P13, BUILTIN)
     return out
@@ -552,6 +732,4 @@ GAP_MISSING_ROUTE: dict[str, str] = {k: v[1] for k, v in _GAPS.items()}
 #: ADR §分期 里还没有对应现有工具的新工具（只给读者对照；不进目录、不参与对拍，但不许与现有名字重名）。
 PLANNED_TOOLS: dict[str, tuple[str, ...]] = {
     "5": ("tavotto_palette",),
-    "6": ("tavotto_project_journal",),
-    "7": ("tavotto_data_prepare",),
 }

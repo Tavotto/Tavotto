@@ -516,6 +516,26 @@
       "allowed_diff": null
     },
     {
+      "id": "styleops_lib",
+      "doc_row": "样式刷套用规则内核（ADR 0250，2026-12-22",
+      "authoritative": [
+        "styleops/src/plan.rs",
+        "styleops/src/lib.rs"
+      ],
+      "consumers": [
+        "web/src/lib/styleops/styleops.wasm",
+        "web/src/lib/styleops/kernel.ts",
+        "web/src/lib/styleBrush.ts"
+      ],
+      "entries": [],
+      "checks": [
+        "styleops/src/proofs.rs",
+        "styleops/tests/rules.rs",
+        "web/src/lib/styleBrush.test.ts"
+      ],
+      "allowed_diff": null
+    },
+    {
       "id": "converttopath",
       "doc_row": "「转为路径」（ADR 0185 §二 ↔ ADR 0212，2026-11-26）：前端 `we",
       "authoritative": [
@@ -1013,6 +1033,7 @@
         "src-tauri/src/i18n.rs",
         "src-tauri/shell/splash.html",
         "src-tauri/shell/error.html",
+        "src-tauri/shell/page-failed.html",
         "src-tauri/shell/connect.html",
         "web/index.html",
         "src/tavotto/engine/locales.py",

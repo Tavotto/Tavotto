@@ -132,12 +132,15 @@ for name in ("worker.py", "executionfact.py", "inputdeclaration.py", "manifest.p
              # 漏一个的表现是 chart worker 一起来就死、`POST /api/svg/chart/bind` 回 503，而源码模式完全正常。
              "chartwire.py", "svgchart.py", "chartmanifest.py", "chartmodel.py",
              "chartfields.py", "chartprofile.py", "chartframe.py",
-             "chartbars.py",
+             "chartbars.py", "chartcalendar.py",
              "chartconnections.py",
              "chartgradient.py",
-             "chartlogticks.py",
-             "chartplanetext.py", "chartregions.py",
+             "chartlogticks.py", "chartnamedticks.py",
+             "chartplanetext.py", "chartregions.py", "chartrotated.py",
              "chartstacks.py",
+             # 带上下标的图注由 chartmanifest 延后调用原生文字解析器。
+             "origintext.py", "opju.py", "origincolumns.py", "origincategories.py",
+             "originstrings.py", "originpack.py",
              "bridge_runner.py", "bridgeboot.py", "mathtext_child.py"):
     datas.append((str(PKG / "engine" / name), "tavotto/engine"))
 

@@ -229,6 +229,11 @@ pub const DENY_EDITING_UNKNOWN: &str = "editing_state_unknown";
 /// 壳自带的失败页：`tauri://localhost/error.html`（macOS / Linux）或 `http://tauri.localhost/error.html`（Windows）。
 /// 主机名**整串相等**（`tauri.localhost.evil.com` 不算），路径只能是 `/error.html`；query / fragment 不看。
 pub fn trusted_page(label: &str, url: &url::Url) -> bool {
+    shell_page(label, url, "/error.html")
+}
+
+/// 主窗口此刻就在壳自带的 `path` 这一页上（`page_failure.rs` 的失败页共用同一套比对）。
+pub(crate) fn shell_page(label: &str, url: &url::Url, path: &str) -> bool {
     if label != crate::MAIN_WINDOW {
         return false;
     }
@@ -236,7 +241,7 @@ pub fn trusted_page(label: &str, url: &url::Url) -> bool {
         (url.scheme(), url.host_str()),
         ("tauri", Some("localhost")) | ("http" | "https", Some("tauri.localhost"))
     );
-    origin_ok && url.path() == "/error.html"
+    origin_ok && url.path() == path
 }
 
 /// 纯判据：谁在调、页面在哪、有没有进过编辑态。

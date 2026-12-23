@@ -43,14 +43,14 @@ it('retains a committed 9pt local draft after duplicate completes before the fir
     const url = String(input)
     if (init?.method === 'POST' && url.endsWith('/duplicate')) return json({ profile: copy })
     expect(init?.method ?? 'GET').toBe('GET')
-    const initial = ++lists <= 2
+    const initial = ++lists <= 3
     if (initial) await gate
-    return json({ profiles: url.endsWith('/style') ? [] : initial ? specs : [...specs, copy] })
+    return json({ profiles: !url.endsWith('/spec') ? [] : initial ? specs : [...specs, copy] })
   })
   vi.stubGlobal('fetch', fetcher)
   const onDirty = vi.fn()
   await act(async () => root.render(<TooltipProvider><ProfilesSettings kind="spec" onDirtyChange={onDirty} /></TooltipProvider>))
-  expect(lists).toBe(2)
+  expect(lists).toBe(3)
   expect(useProfileStore.getState().loaded).toBe(false)
   // The read-only action group contains exactly one icon-bearing duplicate button, selected by its stable group anchor.
   await act(async () => button('[data-profile-readonly] button:has(svg)').click())
@@ -77,7 +77,7 @@ it('retains a committed 9pt local draft after duplicate completes before the fir
   expect(useProfileStore.getState().get('spec', copy.id)?.data.min_effective_font_size_pt).toBe(7)
   await act(async () => { release(); await gate })
   await act(async () => {})
-  expect(lists).toBe(4)
+  expect(lists).toBe(6)
   expect(useProfileStore.getState().loaded).toBe(true)
   expect(host.querySelector('[data-profile-library]')?.textContent).toContain(copy.display_name)
   expect(field.isConnected).toBe(true)

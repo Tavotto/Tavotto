@@ -12,7 +12,7 @@
 import { currentLocale, t } from '@/i18n'
 import { CodexShellError } from '@/lib/codexInstall'
 import { HostShellError } from '@/lib/hostConnect'
-import { BOOT_REQUEST_TIMEOUT_MS } from '@/lib/startupProbe'
+import { BOOT_REQUEST_TIMEOUT_MS, isConnectFailure, PROJECT_CONNECT_RETRY_DELAYS_MS } from '@/lib/startupProbe'
 
 /**
  * 运行在 Tavotto 桌面壳里（Tauri 2 注入的 IPC 标记在）——不管引擎在哪台机器上。
@@ -96,6 +96,11 @@ function bootFetch(url: string, init?: RequestInit): Promise<Response> {
   return fetch(url, { ...init, signal: ctl.signal }).finally(() => clearTimeout(timer))
 }
 
+const BOOTSTRAP_RETRY_DELAYS_MS = PROJECT_CONNECT_RETRY_DELAYS_MS.slice(0, 3)
+
+/** 已从地址栏取下、服务端还没有答复过的 nonce。只在内存里 */
+let unspentNonce: string | null = null
+
 export async function bootstrapDesktopSession(): Promise<BootstrapResult> {
   const m = /[#&]dnonce=([A-Za-z0-9_-]+)/.exec(window.location.hash)
   if (!m) {
@@ -108,18 +113,47 @@ export async function bootstrapDesktopSession(): Promise<BootstrapResult> {
     return 'skipped'
   }
   history.replaceState(null, '', window.location.pathname + window.location.search)
+  unspentNonce = m[1]
   try {
-    const res = await bootFetch('/api/session/bootstrap', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ nonce: m[1] }),
-    })
+    const res = await redeemNonce(m[1])
+    if (res.ok || res.status === 403) unspentNonce = null
     if (res.ok) return 'ok'
     const ping = await bootFetch('/api/session/ping')
     return ping.ok ? 'ok' : 'failed'
   } catch {
     return 'failed'
   }
+}
+
+/**
+ * 连接断开（没有收到任何响应）时用同一枚 nonce 再试几次。服务端在一把锁内核对并作废（`security.redeem`），
+ * 同一枚至多兑换一次：首个请求其实已送达时重试只会得到 403，由上面的 ping 判断 cookie 是否已经落地。
+ * 迟迟没有回应的不自动重发：服务端可能正在处理，中止它只会丢掉那份 cookie。
+ */
+async function redeemNonce(nonce: string): Promise<Response> {
+  for (let attempt = 0; ; attempt += 1) {
+    try {
+      return await bootFetch('/api/session/bootstrap', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ nonce }),
+      })
+    } catch (e) {
+      const delay = BOOTSTRAP_RETRY_DELAYS_MS[attempt]
+      if (!isConnectFailure(e) || delay === undefined) throw e
+      await new Promise((resolve) => setTimeout(resolve, delay))
+    }
+  }
+}
+
+/**
+ * 会话失败页的「重新加载」之前调：凭据没有得到服务端答复时放回 fragment，重新加载后再兑换一次；
+ * 否则地址里已经没有凭据，点多少次都只会回到失败页。已兑换或被拒绝的不放回。
+ */
+export function restoreUnspentCredential(): boolean {
+  if (unspentNonce === null) return false
+  history.replaceState(null, '', `${window.location.pathname}${window.location.search}#dnonce=${unspentNonce}`)
+  return true
 }
 
 /**

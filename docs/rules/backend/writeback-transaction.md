@@ -112,6 +112,10 @@ order: 300
     重放 manifest 的 size_mm（容差 0.5mm），不符只记 ERROR + 响应
     `post_check: "size_mismatch"`——**此时不再自动回滚**，文件已换、备份仍在，
     如实报告就是最有用的。
+  * **回执只认本次发布的那一版（2026-12-22）**：`source_sha1` 与随基线入账的 `files` 身份取自首个 replace 前封存的
+    暂存身份，**不许从目标路径重读**——替换之后外部又改了它，重读会把别人的文件连同本次 patches 记成基线。发布后另量
+    一次目标只用于留痕与决定尺寸自检量谁（不是我们的就不量），外改 / 删掉都不改变「这次写回已完成」的结论。
+    同一原则在模型侧是 `DocumentPublish.OwnReceipt`。
   * 成功响应（update_source 与 history/restore 同构）：`updated` /
     `backup_dir` / `warnings: []` / `patch_hash`（patchspec 权威）/
     `source_sha1` / `manifest_hash`（canonical JSON 的 sha256）/
