@@ -1206,7 +1206,7 @@ class _FirstBar:
 def _look(bar):
     return (
         bar.get_facecolor(), bar.get_edgecolor(), bar.get_linewidth(), bar.get_linestyle(),
-        bar.get_hatch(), bar.get_alpha(), bar.get_visible(),
+        bar.get_hatch(), bar.get_alpha(), bar.get_fill(), bar.get_visible(),
     )
 
 
@@ -2551,18 +2551,20 @@ def _insert(src: bytes, block: str, encoding: str, newline: str) -> bytes:
 
 
 def _first_bar_steps(steps: list, patches: list[dict]) -> list:
-    """第一根柱的语句带上「这一组里被逐根改过的柱」：图例跟不跟它，与引擎的 `LegendEntries._bar_source` 同一条规则。"""
+    """图例跟不跟第一根柱，与引擎的 `LegendEntries._bar_source` 同一条规则。
+
+    引擎按**改动之前**的样子认同组里哪些柱长得一样，所以脚本里这一问排在所有语句之前（`_bar` 记住首次的答案）：
+    排在整组改色之后问，原本不同色的柱会被看成一样。"""
     restyled: dict[str, set[int]] = {}
     for p in patches:
         if mm := re.fullmatch(r"(.+\.barseries_\d+)\.bar_(\d+)", p["gid"]):
             restyled.setdefault(mm.group(1), set()).add(int(mm.group(2)))
-    out = []
-    for where, code in steps:
-        if mm := re.match(r"(.+\.barseries_\d+)\.bar_0\.", where):
-            sel = _selector(f"{mm.group(1)}.bar_0", None)
-            code = code.replace(sel, f"{sel[:-1]}, {sorted(restyled[mm.group(1)])!r})")
-        out.append((where, code))
-    return out
+    asks = []
+    for series, bars in restyled.items():
+        if 0 in bars:
+            sel = _selector(f"{series}.bar_0", None)
+            asks.append((f"{series}.bar_0.as_drawn", f"{sel[:-1]}, {sorted(bars)!r})"))
+    return asks + steps
 
 
 def build(

@@ -1393,6 +1393,47 @@ def test_series_edits_combine_like_the_editor(series_project, patches):
 
 
 @real_worker
+@pytest.mark.parametrize(
+    "patches",
+    [
+        # 原本不同色的两根：整组先改成同色、再单独改第一根，图例仍跟第一根（引擎按改动之前认同组）
+        [
+            {"gid": _BARS, "prop": "facecolor", "value": "#2ca02c"},
+            {"gid": f"{_BARS}.bar_0", "prop": "facecolor", "value": "#ff00ff"},
+        ],
+        # 整份重排图例时，只改过第一根柱的组仍不跟着变
+        [
+            {"gid": f"{_BARS}.bar_0", "prop": "facecolor", "value": "#ff00ff"},
+            {"gid": "axes_0.legend", "prop": "ncol", "value": 2},
+        ],
+    ],
+    ids=["coloured-apart-then-series", "first-bar-then-legend-rebuild"],
+)
+@pytest.mark.parametrize("colours", ["['#aa0000', '#0000aa', '#0000aa']", "'#4477aa'"])
+def test_first_bar_legend_rule_matches_the_editor(tmp_path, monkeypatch, colours, patches):
+    script = f"""\
+import matplotlib.pyplot as plt
+
+def main():
+    fig, ax = plt.subplots()
+    ax.bar([0, 1, 2], [3, 6, 4], color={colours}, label="bars")
+    ax.plot([0, 1, 2], [1, 2, 3], label="line")
+    ax.legend()
+    fig.savefig("Fig1.pdf")
+
+if __name__ == "__main__":
+    main()
+"""
+    m, figs = _open_project(tmp_path, monkeypatch, script)
+    try:
+        body = _export(m.app.test_client(), patches, formats=[])
+        assert body["status"] == "done", body
+        assert _script_output(body)["script_report"]["written"] == len(patches)
+    finally:
+        _close_project(m, figs)
+
+
+@real_worker
 def test_horizontal_bar_thickness_replays_identically(tmp_path, monkeypatch):
     script = """\
 import matplotlib.pyplot as plt
