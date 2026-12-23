@@ -1,0 +1,17 @@
+case	text	center_x	baseline	rgb	height	weight
+Names	Excellent	6020.0	3550	000000	-158	700
+Names	Good	5674.5	2715	ffffff	-158	700
+Names	Average	3806.0	1941	ffffff	-158	700
+Names	Poor	2268.0	3254	000000	-158	700
+Compact	Excellent	5429.0	4109	000000	-158	700
+Compact	Good	5402.5	3482	ffffff	-158	700
+Compact	Average	4365.0	2532	ffffff	-158	700
+Compact	Poor	3048.0	3024	000000	-158	700
+Offset	Excellent	6165.0	3527	000000	-158	700
+Offset	Good	5793.5	2629	ffffff	-158	700
+Offset	Average	3783.0	1796	ffffff	-158	700
+Offset	Poor	2128.0	3209	000000	-158	700
+Font	Excellent	6020.0	3550	000000	-158	700
+Font	Good	5674.5	2724	ffffff	-184	700
+Font	Average	3806.0	1973	ffffff	-250	700
+Font	Poor	2268.5	3245	000000	-133	700

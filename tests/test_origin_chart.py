@@ -50,15 +50,9 @@ def test_imported_pages_bind_existing_scene_nodes_and_replay(path):
     pages = originchart._project_pages(raw)
     assert pages
     for name, selected in pages.items():
-        if (path.name, name) in {
-            ("3DMap.opju", "Graph1"),
-            ("TerDensity.opju", "Graph1"),
-            ("pColormapLine.opju", "Graph1"),
-            ("PolarHeatmap.opju", "Graph1"),
-            ("Speedometer.opju", "Graph1"),
-        }:
+        if (path.name, name) in {("3DMap.opju", "Graph1"), ("TerDensity.opju", "Graph1")}:
             # These pages are outside the supported chart types. Their projects stay for
-            # the image-window, matrix-cell, project-parser and unsupported-page-preview tests.
+            # the image-window and unsupported-page-preview tests.
             with pytest.raises(opju.OriginFormatError):
                 originchart.import_page(raw, ENGINE, page=name, fields={}, layout={})
             continue
@@ -207,7 +201,7 @@ def test_native_layer_bounds_preserve_large_positive_and_negative_coordinates():
         opju.layer_bounds(layer[:350])
 
 
-@pytest.mark.parametrize("filename", ["iris.opju"])
+@pytest.mark.parametrize("filename", ["iris.opju", "originlab/pColormapLine.opju"])
 def test_off_page_layer_decodes_both_words_of_each_device_coordinate(filename):
 
     raw = (FIXTURES / filename).read_bytes()
@@ -5159,6 +5153,25 @@ def test_direct_matrix_declared_output_and_recalculation_identify_its_source(mon
     monkeypatch.setattr(opju, "worksheet_annotations", lambda *_: [(b"B", 0)])
     with pytest.raises(opju.OriginFormatError, match="worksheet formula"):
         edited_cells(op)
+
+
+def test_polar_heatmap_binds_each_matrix_column_to_its_native_angular_tick_source():
+    raw = (FIXTURES / "originlab/PolarHeatmap.opju").read_bytes()
+    fields, layout = {}, {}
+    _, chart, _, _ = originchart.import_page(raw, ENGINE, fields=fields, layout=layout)
+    model = chart["model"]
+    axis = model["axes"][0]
+    series = model["series"][0]
+    assert axis["kind"] == "polar"
+    assert series["kind"] == "image"
+    assert axis["ylim"] == [0.5, 7.5]
+    values = model["dataset"]["grids"][series["grid"]]["values"]
+    assert (len(values), len(values[0])) == (7, 15)
+    name = axis["polar"]["sector_column"]
+    assert model["dataset"]["columns"][name][::7] == ["LHPP", "HOXA10", "CDA"]
+    assert layout["worksheet_views"][name][0].labels.sheet == "PolarTickLabels"
+    assert series["image_spec"]["horizontal_endcap_pt"] == 0
+    assert series["image_spec"]["colorbar_ticks"] == [5.2, 10.88]
 
 
 def test_float_matrix_declares_first_missing_cell_without_reclassifying_other_values():

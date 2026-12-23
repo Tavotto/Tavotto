@@ -155,7 +155,7 @@ def test_a_table_with_unnamed_replicate_columns_has_a_way_through(tmp_path, monk
     assert got[-1] == "KO,TAC,3,9.0"
 
 
-def test_a_readable_sheet_gets_no_next_step(tmp_path, monkeypatch):
+def test_a_readable_sheet_is_told_to_go_on(tmp_path, monkeypatch):
     monkeypatch.setattr(dp, "PREPARE_DIR", tmp_path / "cache" / "ai_prepare")
     root = tmp_path / "project"
     (root / "data").mkdir(parents=True)
@@ -164,7 +164,8 @@ def test_a_readable_sheet_gets_no_next_step(tmp_path, monkeypatch):
     hooks = dp.make_hooks(p.cand, remaining=lambda: 600.0)
     look = {t.name: t for t in tools.TOOLSETS["data_prepare"].tools(envelope(p, hooks))}
     out = json.loads(look["look_table"].handler({"path": "source/data/ok.xlsx"}).content)
-    assert out["reading"]["ok"] is True and "next_step" not in out["reading"]
+    assert out["reading"]["ok"] is True
+    assert out["reading"]["next_step"] == prepare_tools.LOOK_READ_HINT
 
 
 def test_the_prompt_teaches_the_reader_and_the_line_is_absent_without_a_module(xproj):

@@ -3503,7 +3503,7 @@ export function originSourceLayoutEdit(err: unknown, fileId: string, previous?: 
       if (!match) return false
       const ruler = rulers.get(p.gid)
       const axis = ruler ?? chart.model.axes[Number(match[1])]
-      if (!axis?.tick_marks || !axis.gridlines) return false
+      if (!axis?.tick_marks || !axis.gridlines || axis.polar) return false
       if (ruler) return p.prop === 'fontsize' ? p.value > 0 : /^(minor_)?(length|width)$/.test(p.prop)
       if (!match[2]) return /^spine_(top|bottom|left|right)_linewidth$/.test(p.prop)
       if (match[3] === 'ticks' && p.prop === 'minor_length') {
@@ -3514,6 +3514,7 @@ export function originSourceLayoutEdit(err: unknown, fileId: string, previous?: 
     })) {
       return withLegendSettings(new Set(chart.model.axes.filter(axis => axis.tick_marks).map(axis => axis.id)), legendSizes)
     }
+    const tickOwners = new Set(chart.model.axes.flatMap((ax, i) => ax.polar && 'radial_grid' in ax.polar ? [`axes_${i}.xticks`, `axes_${i}.yticks`] : []))
     const bottomText = new Set(chart.model.axes.flatMap((ax, i) =>
       ax.xlabel_tick_clearance?.offset_pt && !ax.xlabel_tick_clearance.alignment
         ? [`axes_${i}.xticks`, `axes_${i}.xlabel`] : []))
@@ -3524,7 +3525,12 @@ export function originSourceLayoutEdit(err: unknown, fileId: string, previous?: 
     const tickPens = chart.model.axes.some(ax => ax.tick_geometry !== undefined || ax.spine_fill_links !== undefined ||
       Object.values(ax.tick_marks ?? {}).some(mark => mark?.color !== undefined) ||
       Object.keys(ax.tick_label_spines ?? {}).length > 0)
-    if ((!(tickPens && !patches.length) && !patches.some(bottomFont)) || !patches.every(p => p && bottomFont(p))) return null
+    if ((!tickOwners.size && !(tickPens && !patches.length) && !patches.some(bottomFont)) || !patches.every(p => p && (bottomFont(p) || tickOwners.has(p.gid) && (
+      (p.prop === 'major_mode' && ['auto', 'step'].includes(String(p.value))) ||
+      (['major_step', 'fontsize', 'length'].includes(p.prop) && typeof p.value === 'number' && Number.isFinite(p.value) && p.value >= 0) ||
+      ((p.prop === 'visible' || (p.prop === 'bbox_visible' && p.gid.endsWith('.xticks'))) && typeof p.value === 'boolean') ||
+      (['fontfamily', 'color', 'weight', 'style'].includes(p.prop) && typeof p.value === 'string')
+    )))) return null
   } else if (chart.model.axes.some(ax => ax.direction_arrows?.some(line => line.space)) ||
     (patches.some(p => p?.prop === 'text') && chart.model.axes.some(ax => ax.series_order))) {
     if (!validOriginCaptions(patches, chart)) return null
@@ -3560,6 +3566,16 @@ export function originLegendMetricEdit(err: unknown, chart: PanelChartState | un
   const legend = legends.map(leg => ({ ...leg, ...samples.get(leg.id), ...(ids.includes(leg.id) ? { label_metrics: 'typographic' as const } : {}) }))
   const binding = { ...chart.binding, legend }
   return validateChartBinding(binding, chart.model).ok ? { ...chart, binding } : null
+}
+
+export function originSectorSizeEdits(err: unknown): PanelOverride[] | null {
+  if (!(err instanceof ApiError) || err.body.code !== 'origin_copy_sector_size') return null
+  const patches = (err.body.params as { patches?: unknown } | null)?.patches
+  if (!Array.isArray(patches) || !patches.length) return null
+  return patches.every(p => p && typeof p.gid === 'string' &&
+    /^axes_0\.(?:sector|ring_[1-9]\d?)_label_\d{1,7}$/.test(p.gid) &&
+    p.prop === 'fontsize' && Number.isFinite(p.value) && p.value > 0 && p.value <= 1000)
+    ? patches.map(({ gid, prop, value }) => ({ gid, prop, value })) : null
 }
 
 export function originAxisStyleEdits(err: unknown, chart?: PanelChartState): PanelOverride[] | null {
@@ -3705,6 +3721,21 @@ export function originLayerCaptionEdits(err: unknown, chart: PanelChartState | u
     ? patches.map(({ gid, prop, value }) => ({ gid, prop, value })) : null
 }
 
+export function originSectorLabelsEdit(err: unknown, chart: PanelChartState | undefined) {
+  if (!chart || !(err instanceof ApiError) || err.body.code !== 'origin_copy_sector_labels') return null
+  const changes = (err.body.params as { labels?: Record<string, unknown> } | null)?.labels
+  if (!changes || typeof changes !== 'object' || Array.isArray(changes) || !Object.keys(changes).length) return null
+  const series = [...chart.model.series]
+  for (const [id, labels] of Object.entries(changes)) {
+    const i = series.findIndex(s => s.id === id)
+    const pie = series[i]?.pie
+    if (!pie || pie.labels || !labels || typeof labels !== 'object' || Array.isArray(labels)) return null
+    series[i] = { ...series[i], pie: { ...pie, labels: labels as NonNullable<typeof pie.labels> } }
+  }
+  const model = { ...chart.model, series }
+  return validateChartModel(model).ok && validateChartBinding(chart.binding, model).ok ? { ...chart, model } : null
+}
+
 // Releasing a cached rotation is part of the same undoable axis upgrade.
 // Restrict it to captions just attached to a line, with the old angle intact.
 export function originGuideRotationResets(err: unknown, previous: PanelChartState | undefined, next: PanelChartState, overrides: PanelOverride[]) {
@@ -3790,7 +3821,7 @@ export function originAxesLayoutEdit(err: unknown, chart: PanelChartState | unde
       if (Object.keys(fields).length !== 2 + (precision ? Object.keys(precision).length : 0) + (cap ? 1 : 0)) return null
       const sr = series[index]
       const key = sr.image_spec ? 'image_spec' : sr.contour_scale ? 'contour_scale' : 'stroke_scale'
-      const spec = sr[key]
+      const spec = sr[key] ?? sr.pie?.scale
       if (!spec?.colorbar_rect || (precision && spec.colorbar_decimal_places !== undefined)) return null
       if (cap && spec.colorbar_extend !== 'neither') return null
       const upgraded = fields.colorbar_style as typeof spec.colorbar_style
@@ -3829,7 +3860,11 @@ export function originAxesLayoutEdit(err: unknown, chart: PanelChartState | unde
         colorbar_rect: fields.colorbar_rect as typeof spec.colorbar_rect, colorbar_style: style, ...precision,
         ...(cap && { colorbar_extend: cap as 'min' | 'max' | 'both' }),
       }
-      series[index] = { ...sr, [key]: { ...spec, ...updates } }
+      if (sr.pie?.scale) {
+        series[index] = { ...sr, pie: { ...sr.pie, scale: { ...sr.pie.scale, ...updates } } }
+      } else {
+        series[index] = { ...sr, [key]: { ...spec, ...updates } }
+      }
     }
   }
   const axes = [...chart.model.axes]
@@ -3891,7 +3926,7 @@ export function originAxesLayoutEdit(err: unknown, chart: PanelChartState | unde
         const label = (fields as Partial<ChartAxes>)[k]
         return typeof previous[k] === 'string' && typeof label === 'string' && label !== previous[k]
       }
-      return ['xlabel_tick_clearance', 'top_xlabel_layout', 'left_ylabel_layout', 'secondary_minor_tick_length_ratio', 'mean_lines', 'identity_line', 'power_guides', 'bound_guides', 'mean_markers', 'bar_frame', 'line_frame', 'tick_label_pad', 'date_tick_unit_pt', 'named_ticks'].includes(k) && !Object.hasOwn(previous, k)
+      return ['xlabel_tick_clearance', 'top_xlabel_layout', 'left_ylabel_layout', 'secondary_minor_tick_length_ratio', 'mean_lines', 'identity_line', 'power_guides', 'bound_guides', 'mean_markers', 'bar_frame', 'line_frame', 'inner_angular_axis', 'tick_label_pad', 'date_tick_unit_pt', 'named_ticks'].includes(k) && !Object.hasOwn(previous, k)
     })) return null
     axes[index] = { ...axes[index], ...fields }
   }
@@ -7297,7 +7332,7 @@ export interface AiFixCard {
   command?: string
   danger?: boolean
   /** `verify_candidate_environment` 的卡（ADR 0221 §四）：标题与按钮用界面文案，不显示后端那句英文 `summary` */
-  template?: 'adopt_candidate' | 'r_install' | 'r_runtime' | 'r_lock' | 'r_plan'
+  template?: 'adopt_candidate' | 'env_clear' | 'r_install' | 'r_runtime' | 'r_lock' | 'r_plan'
   reason?: string
   cwd?: 'scratch' | 'project'
   scripts?: number
@@ -7630,6 +7665,8 @@ export interface AiHistoryEntry {
   run_settings_written?: boolean
   /** 这一轮导出过的文件；老后端没有 */
   exports?: AiExport[]
+  /** 经确认卡做成了的对外动作与写环境变量；没做成 / 老后端没有 */
+  outward?: AiOutward[]
   status: string
   error: string | null
   started_ms: number
@@ -7725,6 +7762,37 @@ export interface AiRunRequest {
 
 /** 发送请求的等待上限：超时 = 「已发出、未收到确认」，不是失败（后端可能已经接受了） */
 export const AI_RUN_TIMEOUT_MS = 30_000
+
+/** 改图助手的确认卡（ADR 0248 §五）。`private`（变量值）只回给发起任务的页面 */
+export interface AiConfirmCard {
+  id: string
+  session: string
+  kind: 'share' | 'update' | 'reply' | 'env'
+  view: { title?: string; author?: string; body?: string; names?: string[] }
+  private?: Record<string, string>
+  figure?: { object_id: string; panel_id: string }
+  preview: boolean
+  needs_preview: boolean
+}
+
+const confirmPath = (sid: string, tail = '') => `/api/ai/confirm/${encodeURIComponent(sid)}${tail}`
+const confirmPost = (body: unknown): RequestInit => ({
+  method: 'POST',
+  headers: { 'Content-Type': 'application/json' },
+  body: JSON.stringify(body),
+})
+
+export const fetchAiConfirm = (sid: string, pj: string | null) =>
+  jsonFetch<{ card: AiConfirmCard | null }>(confirmPath(sid), undefined, pj)
+export const renderAiConfirm = (sid: string, pj: string | null, body: { card_id: string; render: unknown; line: string }) =>
+  jsonFetch<{ ok: boolean }>(confirmPath(sid, '/render'), confirmPost(body), pj)
+export const answerAiConfirm = (
+  sid: string,
+  pj: string | null,
+  body: { card_id: string; answer: 'yes' | 'no'; render?: unknown },
+) => jsonFetch<{ ok: boolean; outcome?: string }>(confirmPath(sid, '/answer'), confirmPost(body), pj)
+export const aiConfirmPreviewUrl = (sid: string, cardId: string, pj: string | null) =>
+  apiUrlFor(confirmPath(sid, `/preview?card=${encodeURIComponent(cardId)}`), pj)
 
 /**
  * `pj`：会话**所属**的项目（#589）。发起、撤销、中止都钉在它上面，不跟着「此刻认领的项目」走——
@@ -7851,6 +7919,8 @@ export const acceptAiPending = (rid: string, file: string, pj: string | null) =>
  * 是「脚本确实改了，但核对没通过」。前端只翻译这里的值，不判断检查本身。
  * 老后端 / `ai.taf.enabled` 关着时整个字段都没有（`undefined`），界面照旧逻辑。
  */
+export type AiOutward = 'review_shared' | 'review_updated' | 'reply_sent' | 'env_set'
+
 /** 改图助手一次整页导出的事实（后端给，不靠模型的回话） */
 export interface AiExport {
   dir: string
@@ -7884,6 +7954,8 @@ export interface AiTaskSummary {
   run_settings_written?: boolean
   /** 这一轮导出过的文件；老后端没有 */
   exports?: AiExport[]
+  /** 经确认卡做成了的对外动作与写环境变量；没做成 / 老后端没有 */
+  outward?: AiOutward[]
   /** 收尾时：自动修正了几轮（0 = 一次就过了检查）；老后端没有 */
   corrections?: number
   /** 收尾时的跟进建议（后端闭集；老后端 / 没有可建议的时候没有这个字段）。只在改图任务成功时才可能有 */
@@ -8853,6 +8925,15 @@ export type ServerEvent =
   | ({ kind: 'preparation.session'; session_id: string; config_revision: number } & ProjectScoped)
   /** AI 修复会话状态变了（新卡片 / 步骤 / 结束）：只是「重读」提示，不带内容；状态以 `GET /api/ai/fix/<fix_id>` 为准 */
   | ({ kind: 'ai.fix'; fix_id: string } & ProjectScoped)
+  /** 改图助手的确认卡出现 / 收起（`outcome` 只在收起时带）；事实以 `GET /api/ai/confirm/<sid>` 为准 */
+  | ({ kind: 'ai.confirm'; session: string; outcome?: string; cardKind?: string } & ProjectScoped)
+  /** 改图助手起草了一条期刊线索：打开反馈窗填好草稿，发不发由用户在窗里决定 */
+  | ({
+      kind: 'ai.journal_tip'
+      session: string
+      journal: Record<string, unknown>
+      body: string
+    } & ProjectScoped)
   /** 素材（PDF/PNG/JPG）变了：`ids` = 三类的并集，够用时不必再看细分 */
   | ({
       kind: 'assets.changed'
@@ -8992,6 +9073,8 @@ const EVENT_KINDS = [
   'export.progress',
   'ai.delta',
   'ai.task',
+  'ai.confirm',
+  'ai.journal_tip',
   'ai.stage',
   'ai.stalled',
   'ai.done',

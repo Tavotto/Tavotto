@@ -154,7 +154,11 @@ def paths(series, columns, *, source=None):
         for _, ring in prediction_paths(series, columns, source):
             yield ring
         return
-    if "notched_box" in series or "quartile_box" in series:
+    if (
+        "notched_box" in series
+        or "quartile_box" in series
+        or series.get("region", {}).get("shape") == "radar_polygon"
+    ):
         from . import chartmodel
 
         xs, ys = chartmodel.series_coordinates(series, columns)
@@ -304,7 +308,19 @@ def add(ax, series, columns, render_scale):
 
     style = series.get("style", {})
     shapes = list(paths(series, columns))
-    if shape == "polygon_exterior":
+    if shape == "radar_polygon":
+
+        class RadarPolygon(Regions):
+            def draw(self, renderer):
+                # The source joins the remaining spokes when a radius falls inside
+                # the inner limit. Keep the observation in its worksheet column.
+                inner = min(ax.get_ylim())
+                points = [point for point in shapes[0][:-1] if point[1] >= inner]
+                self.set_verts([points] if len(points) >= 2 else [], closed=True)
+                super().draw(renderer)
+
+        cls = RadarPolygon
+    elif shape == "polygon_exterior":
 
         class ExteriorRegion(Regions):
             def draw(self, renderer):
@@ -411,7 +427,12 @@ def legend_handler(center):
                 linewidth=source.get_linewidth()[0],
                 transform=trans,
             )
-            if source.region_shape == "ellipse":
+            if source.region_shape == "radar_polygon":
+                # Rectangle scales dash lengths by its own pen width. The public
+                # collection getter has already applied that scale once.
+                properties.update(facecolor=faces[0], linestyle=source._us_linestyles[0])
+                swatch = Rectangle((-xdescent, -ydescent), width, height, **properties)
+            elif source.region_shape == "ellipse":
                 swatch = Circle((x, y), height / 2, **properties)
             else:
                 side = height / math.sqrt(2)
