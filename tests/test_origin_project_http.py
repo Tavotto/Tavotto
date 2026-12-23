@@ -5,6 +5,7 @@ from __future__ import annotations
 import copy
 import json
 import re
+import struct
 import xml.etree.ElementTree as ET
 from functools import partial
 from pathlib import Path
@@ -984,6 +985,36 @@ def test_origin_page_picker_can_run_before_the_chart_interpreter_starts(project,
     assert resp.get_json()["code"] == "origin_page_required"
     assert resp.get_json()["params"] == {"pages": ["Graph1", "Graph2"]}
     assert not (root / "Two.svg").exists()
+
+
+def test_origin_picker_uses_each_graphs_own_png_and_excludes_workbook_previews(project):
+    import hashlib
+
+    client, _ = project
+    name = "HeatmapGroup_Preview.opju"
+    raw = (Path(__file__).parent / "fixtures" / "origin" / "originlab" / name).read_bytes()
+    response = client.post(f"/api/assets/import?name={name}", data=raw)
+    assert response.status_code == 422
+    params = response.get_json()["params"]
+    expected = {
+        "Graph1": "0f8ce62a2fca",
+        "Graph2": "9cad49c7254f",
+        "Graph3": "91883237892e",
+        "Graph4": "2457470a6c82",
+        "Graph5": "7e5b4b151753",
+        "Graph6": "cb25df60c96c",
+    }
+    assert set(params["pages"]) == expected.keys() == params["previews"].keys()
+    for page, (start, end) in params["previews"].items():
+        assert hashlib.sha256(raw[start:end]).hexdigest()[:12] == expected[page]
+
+    # An unusable picture must leave its page selectable, along with the other graphs.
+    start, _ = params["previews"]["Graph1"]
+    oversized = bytearray(raw)
+    struct.pack_into(">I", oversized, start + 16, 2**31)
+    retried = client.post(f"/api/assets/import?name={name}", data=bytes(oversized)).get_json()
+    assert retried["params"]["pages"] == params["pages"]
+    assert set(retried["params"]["previews"]) == expected.keys() - {"Graph1"}
 
 
 @pytest.mark.parametrize(

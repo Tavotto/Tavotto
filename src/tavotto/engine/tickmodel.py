@@ -1144,6 +1144,18 @@ def _applied_tick_texts(ax: Axes, which: str, state: EditState) -> dict[int, str
     return edits
 
 
+def replay_tick_model(ax: Axes, which: str, state: EditState, locator: mticker.Locator) -> None:
+    """Rebase edited ticks after a scale redraw, including individual label edits."""
+    gid = f"{ax.get_gid()}.{which}ticks"
+    edits = _applied_tick_texts(ax, which, state)
+    if not edits and not any((gid, key) in state.applied for key in _TICK_MODEL_PROPS):
+        return
+    tick_cfg(ax, which)["orig_major_locator"] = locator
+    apply_tick_model(ax, which)
+    if edits:
+        _freeze_tick_texts(ax, which, edits)
+
+
 def _set_ticklabel_text(tl: "TickLabel", value, state: EditState) -> None:
     """改单条刻度文字：先回到模型态，再把该轴上**全部**仍在生效的编辑一起冻上。
 

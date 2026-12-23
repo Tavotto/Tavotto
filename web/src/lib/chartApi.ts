@@ -3,7 +3,7 @@ import type { ChartPresentation } from '@/lib/chartPresentation'
 // svgcompose）；这里只做形状化的请求/响应与稳定错误码透传，不做第二份判定。
 import type { ApiError, Manifest } from './api'
 import { apiUrl, withProject } from '@/lib/session'
-import type { ChartBandGradient, ChartSeries, ChartBinding, ChartModel } from '../types/chartModel'
+import type { ChartBandGradient, ChartSeries, ChartBinding, ChartImageSpec, ChartModel } from '../types/chartModel'
 import type { ChartSourceRef, PanelChartState, PanelOverride } from '../types/document'
 
 export interface ChartComputeOptions {
@@ -69,6 +69,9 @@ interface ChartBindBaseRequest {
     y2_col?: string
     y_offset?: number
     yerr_col?: string
+    contour_scale?: ChartSeries['contour_scale']
+    stroke_scale?: ChartSeries['stroke_scale']
+    image_spec?: ChartImageSpec
     indexed_stack?: ChartSeries['indexed_stack']
     band_gradient?: ChartBandGradient
     cbar_node?: string
@@ -77,6 +80,8 @@ interface ChartBindBaseRequest {
   }[]
   dataset_text?: string
   grid_text?: string
+  grid?: import('@/types/chartModel').ChartGrid
+  grid_labels?: string
   completeness?: string
   /** N4 图例合同：有才发（缺省请求身份逐字节不变）。 */
   legend?: ChartBindLegendRequest[]
@@ -168,6 +173,10 @@ interface BoundTableRequest {
   existing_chart: PanelChartState
   depth_headers?: ChartModel['column_metadata']
   dataset_text?: string
+  grid_edits?: [number, number, number | null][]
+  grid_id?: string
+  grid_text?: string
+  grid_labels?: string
 }
 
 export function chartBind(request: ChartBindRequest | BoundTableRequest): Promise<PanelChartState> {
