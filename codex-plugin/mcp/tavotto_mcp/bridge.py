@@ -191,15 +191,17 @@ OPTIONAL_ENGINE_MODULES = (
     "layoutarrangeapply",
     "layoutdigest",
     "layoutexport",
-    "mechanism",
     "nativeedit",
     "nativefallback",
     "pkgentry",
+    "preparehost",
+    "projectjournal",
     "referenceimage",
     "reviewinbox",
     "reviewshare",
     "runconfig",
     "runenv",
+    "runsettings",
     "scriptargs",
     "session_client",
     "specfix",
@@ -2399,6 +2401,11 @@ class _ProjectCtx:
 
 def _is_r_source(path: str) -> bool:
     return os.path.splitext(path)[1].lower() == ".r"
+
+
+def is_r_session(session_id: str) -> bool:
+    session = _SESSIONS.get(session_id)
+    return session is not None and _is_r_source(session.script)
 
 
 def _resolve_project(target: str, stem: str | None) -> _ProjectCtx:
@@ -4948,6 +4955,48 @@ def _better(new: dict, old: dict) -> bool:
     return engine_normalize.better_candidate(new, old)
 
 
+#: 图幅「已经一致」的容差（mm）：与规范化尺寸判据同一个量级
+R_SIZE_TOL_MM = 0.05
+
+
+def _split_r_size(session: Session, targets: dict) -> tuple[dict, list[dict]]:
+    """R 图的图幅在「用 R 运行」时就定了（R 适配器不收 `figure.size_mm`，桌面同样改不了）：把图幅目标摘出来记成 `unmet`，
+    其余目标照做。已经一致的尺寸不算未达标。非 R 会话原样返回。"""
+    if not _is_r_source(session.script):
+        return targets, []
+    size = (session.manifest or {}).get("size_mm") or [0.0, 0.0]
+    unmet = []
+    given = {k: float(targets[k]) for k in ("width_mm", "height_mm") if k in targets}
+    wanted = list(size)
+    if given and min(size) > 0:
+        # 只给了一边时另一边按原图长宽比推，与非 R 图同一份推导（`normalize.plan_patches`）
+        wanted = engine_normalize.plan_patches({"targets": given}, {"size_mm": size})["size_mm"]
+    for axis, key, rule in ((0, "width_mm", "page-width"), (1, "height_mm", "page-aspect")):
+        if key in targets and abs(float(targets[key]) - float(size[axis])) > R_SIZE_TOL_MM:
+            unmet.append(
+                {
+                    "rule": rule,
+                    "dimension": key,
+                    "current_mm": round(float(size[axis]), 2),
+                    "target_mm": round(float(targets[key]), 2),
+                    "reason": "r_figure_size_fixed",
+                }
+            )
+    if unmet:
+        how = r_size_how(session, wanted)
+        for item in unmet:
+            item["how"] = how
+    return {k: v for k, v in targets.items() if k not in ("width_mm", "height_mm")}, unmet
+
+
+def r_size_how(session: Session, wanted: list) -> str:
+    return (
+        f"R 图的图幅在运行脚本时确定，此处无法修改。请在 Tavotto 中对 {session.script} 重新「用 R 运行」，"
+        f"将「宽度（mm）」设为 {float(wanted[0]):g}、「高度（mm）」设为 {float(wanted[1]):g}，"
+        "运行后点「允许 MCP 编辑」，再重新打开这张图。"
+    )
+
+
 @_synced
 def normalize_figure(session_id: str, **kwargs) -> dict:
     """`_normalize_figure` 的提交点：无论提交、回退还是异常回退，事务收尾后会话
@@ -5018,6 +5067,18 @@ def _normalize_figure(
         want = engine_normalize.normalize_targets(targets)
     except engine_normalize.NormalizeError as exc:
         raise BridgeError(str(exc), code=exc.code, **exc.extra) from exc
+    want, unmet = _split_r_size(session, want)
+    if unmet and not want:
+        # 只要了图幅：什么都没改，也不算做成
+        return {
+            "ok": False,
+            "exit": engine_normalize.EXIT_UNSUPPORTED,
+            "session_id": session.id,
+            "stem": session.stem,
+            "patch_hash": session.patch_hash(),
+            "unmet": unmet,
+            "files": [],
+        }
     profile = resolve_profile(session, profile_id, journal, journal_id)
     fmts = [f.lower().strip() for f in (formats or []) if str(f).strip()]
     bad = [f for f in fmts if f not in EXPORT_FORMATS]
@@ -5079,6 +5140,8 @@ def _normalize_figure(
         "rounds": [],
         "files": [],
     }
+    if unmet:
+        result["unmet"] = unmet
     if not plan["patches"]:
         result.update(
             {"ok": True, "exit": engine_normalize.EXIT_NOTHING_TO_DO, "patch_hash": b0_hash}
@@ -5518,7 +5581,11 @@ def _column_target(col: dict, w0: float) -> float:
     return col["width_mm"]
 
 
-def issue_fix(issue: dict, columns: list[dict] | None = None) -> dict:
+#: R 图上图幅类问题的处置提示（图幅只能在「用 R 运行」时定，`_split_r_size`）
+R_SIZE_HINT = "R 图的图幅在运行脚本时确定。请在 Tavotto 中按所需尺寸重新「用 R 运行」。"
+
+
+def issue_fix(issue: dict, columns: list[dict] | None = None, *, r_source: bool = False) -> dict:
     """一条预检问题「能不能自动修」（ADR 0180 §三）。**只在 MCP 整形层用**，不进 `preflight.run()` 的输出。
 
     `auto` 的集合就是 `specfix.FIXABLE_RULES`（唯一出处，不在这里抄第二份）。
@@ -5527,6 +5594,8 @@ def issue_fix(issue: dict, columns: list[dict] | None = None) -> dict:
     if issue.get("severity") == "not_verifiable":
         return {"kind": "verify"}
     if rid in FIX_SIZE_RULES:
+        if r_source:
+            return {"kind": "manual", "hint": R_SIZE_HINT}
         return {"kind": "size", **({"columns": columns} if columns else {})}
     engine = _fix_engine()
     if engine is not None and rid in engine.FIXABLE_RULES:
@@ -5537,7 +5606,7 @@ def issue_fix(issue: dict, columns: list[dict] | None = None) -> dict:
 _PREFLIGHT_ISSUE_LISTS = ("errors", "warnings", "not_verifiable", "suggestions")
 
 
-def annotate_preflight_fix(out: dict) -> dict:
+def annotate_preflight_fix(out: dict, *, r_source: bool = False) -> dict:
     """`tavotto_preflight` 结果每条问题加 `fix`；返回**副本**（会话上缓存的那份不带）。
     期刊库总开关关着 / 引擎没有事务时原样返回（ADR 0180 §一裁决 4：关着时不带 `fix`）。"""
     if not fix_to_journal_available():
@@ -5550,7 +5619,9 @@ def annotate_preflight_fix(out: dict) -> dict:
     shaped = dict(out)
     for key in _PREFLIGHT_ISSUE_LISTS:
         if isinstance(out.get(key), list):
-            shaped[key] = [{**item, "fix": issue_fix(item, columns)} for item in out[key]]
+            shaped[key] = [
+                {**item, "fix": issue_fix(item, columns, r_source=r_source)} for item in out[key]
+            ]
     return shaped
 
 
@@ -5570,13 +5641,13 @@ def _issue_index(issues: list[dict]) -> dict[tuple[str, str], dict]:
     return index
 
 
-def _issue_row(item: dict, columns: list[dict]) -> dict:
+def _issue_row(item: dict, columns: list[dict], *, r_source: bool = False) -> dict:
     return {
         "id": item["id"],
         "severity": item["severity"],
         "gids": list(item.get("gids") or [])[:6],
         "text": str(item.get("text") or "")[:200],
-        "fix": issue_fix(item, columns),
+        "fix": issue_fix(item, columns, r_source=r_source),
     }
 
 
@@ -5987,6 +6058,7 @@ def _fix_run(
     """两段事务的本体；回「是否可以提交」。不通过时**不回滚**（收尾统一在 `fix_to_journal`），
     但每个出口都把 `ok / exit` 写进 `result`。"""
     b0_manifest = session.manifest
+    r_source = _is_r_source(session.script)
     w0, h0 = (float(v) for v in b0_manifest["size_mm"][:2])
     columns = _fix_columns(profile)
     b0_issues = _journal_issues(session, profile)
@@ -6056,6 +6128,9 @@ def _fix_run(
         h_target = _aspect_height(profile, w0, h0, w_final)
         if h_target is not None and abs(h_target - h0 * w_final / w0) > 0.01:
             targets["height_mm"] = h_target
+    targets, unmet = _split_r_size(session, targets)
+    if unmet:
+        result["unmet"] = unmet
     size_changed = False
     if targets:
         norm = _normalize_figure(session.id, targets=targets, stage_only=True, **journal_args)
@@ -6137,9 +6212,11 @@ def _fix_run(
     remaining = [v for k, v in after_index.items() if k in b0_index]
     result["issues"] = {
         "fixed": sum(1 for k in b0_index if k not in after_index),
-        "remaining": [_issue_row(i, columns) for i in remaining[:FIX_LIST_CAP]],
+        "remaining": [_issue_row(i, columns, r_source=r_source) for i in remaining[:FIX_LIST_CAP]],
         "remaining_total": len(remaining),
-        "introduced": [_issue_row(i, columns) for i in introduced[:FIX_LIST_CAP]],
+        "introduced": [
+            _issue_row(i, columns, r_source=r_source) for i in introduced[:FIX_LIST_CAP]
+        ],
     }
     if any(i.get("severity") in engine.STRICT_SEVERITIES for i in introduced):
         return fail("constraint_conflict", stage="recheck")
@@ -6152,7 +6229,10 @@ def _fix_run(
     result["size"]["to_mm"] = list(session.manifest["size_mm"])
 
     # ---- 4. 导出（dry_run 不出文件）----
-    if formats and not dry_run:
+    if formats and unmet and not dry_run:
+        # 图幅没达标：不出「合规导出」，也不因此撤掉已经做好的修改；要不要照现在的尺寸导由用户定
+        result["export_skipped"] = "size_unmet"
+    elif formats and not dry_run:
         try:
             exported = export(
                 session.id,
@@ -6233,6 +6313,11 @@ def verify_replay(session_id: str) -> dict:
     session = get_session(session_id)
     if session.manifest is None:
         raise BridgeError("会话还没有 manifest", code="no_manifest")
+    if _is_r_source(session.script):
+        raise BridgeError(
+            "这张图来自 Tavotto 中正在运行的 R 会话。从零重放需要重新运行脚本，编辑器插件暂不支持。",
+            code=NATIVE_UNSUPPORTED,
+        )
     if session.native is not None:
         raise BridgeError(
             "这张图改用真实 Python 运行，从零重放要再执行一遍脚本，MCP 里不做这件事",
@@ -7836,7 +7921,7 @@ def _layout_profile(profile_id, journal, journal_id) -> dict | None:
     return resolve_profile(profile_id, journal, journal_id)
 
 
-#: 整幅示意图的条目种类：属于 `tavotto_layout_edit_plan` 的 `add`，标注类工具（annotate_plan / annotate_apply）不收
+#: 整幅示意图的条目种类（`glyph` / `graph` 已撤掉，照样指到编辑工具，由引擎说明改用什么）：属于 `tavotto_layout_edit_plan` 的 `add`，标注类工具（annotate_plan / annotate_apply）不收
 SCENE_ITEM_KINDS = ("frame", "glyph", "graph")
 
 
@@ -7856,7 +7941,7 @@ def _refuse_scene_items(items: object) -> None:
         raise BridgeError(
             f"这个工具只收箭头、文字等标注条目；{'、'.join(kinds)} 属于整幅示意图，请改用 tavotto_layout_edit_plan，"
             '在 ops 里写 {"op": "add", "items": [...]}，条目原样搬过去。 '
-            "Use tavotto_layout_edit_plan with an add op for whole diagrams (frame / glyph / graph items); "
+            "Use tavotto_layout_edit_plan with an add op for whole diagrams (a frame and its items); "
             "this tool only takes annotations such as arrows and text.",
             code="scene_needs_edit_plan",
             kinds=kinds,
@@ -7972,9 +8057,7 @@ def layout_commit(
     out["opened_sessions"] = opened
     if ds is not None and out.get("undo_token"):
         ds.charge(dkey, "writes")  # 真写进去才算一次写入
-        ds.record_write(
-            dkey, out["undo_token"], out.get("revision"), base_revision, **_pro_kw(ds, items)
-        )
+        ds.record_write(dkey, out["undo_token"], out.get("revision"), base_revision)
         _note_touched(ds, dkey, out)
     out["drawing"] = _drawing_status(ds, dkey)
     _attach_reference(out, ds, dkey)
@@ -8170,9 +8253,7 @@ def layout_edit_commit(
     out["opened_sessions"] = opened
     if ds is not None and out.get("undo_token"):
         ds.charge(dkey, "writes")
-        ds.record_write(
-            dkey, out["undo_token"], out.get("revision"), base_revision, **_pro_kw(ds, ops)
-        )
+        ds.record_write(dkey, out["undo_token"], out.get("revision"), base_revision)
         _note_touched(ds, dkey, out)
     out["drawing"] = _drawing_status(ds, dkey)
     _attach_reference(out, ds, dkey)
@@ -8314,6 +8395,31 @@ def _soften_raster_dpi_for_journal(profile: dict, issues: list[dict]) -> None:
             message["key"] += "JournalSourceUnverified"
 
 
+def _layout_checks(
+    state: _LayoutState,
+    profile: dict,
+    formats: list[str] | None = None,
+    dpi: int | None = None,
+) -> dict:
+    """整页预检（回包与 `run_preflight` 同形）；判据与回包在引擎 `layoutexport.preflight_report`。"""
+    report = getattr(require_layout_export(), "preflight_report", None)
+    if report is None:
+        return _layout_checks_without_engine_report(state, profile, formats, dpi)
+
+    def amend(issues: list[dict]) -> None:
+        issues += export_raster_issues(profile, formats, dpi)
+        _soften_raster_dpi_for_journal(profile, issues)
+
+    return report(
+        state,
+        profile,
+        stamp=_profile_stamp(profile),
+        amend=amend,
+        object_label=_layout_object_label,
+        blocking_note="有阻断项：tavotto_layout_export 会拒绝导出，除非用户明确要求（explicit_confirm=true）。",
+    )
+
+
 #: 整页预检里**没有核**的几类（认得的输入要么兑现、要么明说）：桌面问题面板有、这条入口还没接的判据
 def _layout_skipped_checks(canvas: dict) -> list[str]:
     objs = [o for o in canvas.get("objects") or [] if isinstance(o, dict) and not o.get("hidden")]
@@ -8326,13 +8432,14 @@ def _layout_skipped_checks(canvas: dict) -> list[str]:
     return skipped
 
 
-def _layout_checks(
+def _layout_checks_without_engine_report(
     state: _LayoutState,
     profile: dict,
     formats: list[str] | None = None,
     dpi: int | None = None,
 ) -> dict:
-    """整页预检（回包与 `run_preflight` 同形）：画布 spec → `preflight.run`（问题面板同一份判据）+ 这次导出的 dpi 检查。"""
+    """引擎没有 `layoutexport.preflight_report` 时（插件先于应用更新）照旧在这里做。回包与引擎那份逐字节相同
+    （`tests/test_mcp_compat.py`）。**删除条件**：插件支持的最低引擎版本包含 `preflight_report` 时，这一段整个删掉。"""
     lx = require_layout_export()
     render_errors = {
         p.id: p.why for p in state.plans if p.how == "refused" and p.why in _LAYOUT_RENDER_FAILURES
@@ -8771,7 +8878,6 @@ REFERENCE_IMAGE_API = (
     "compose_sheet",
     "validate_outline",
     "finish",
-    "edition",
     "ReferenceImageError",
 )
 REFERENCE_SESSION_API = (
@@ -8780,7 +8886,6 @@ REFERENCE_SESSION_API = (
     "set_outline",
     "get_outline",
     "reference_view",
-    "used_pro",
 )
 
 
@@ -8808,31 +8913,6 @@ def _require_reference():
             code="reference_unavailable",
         )
     return ri
-
-
-def _uses_paid(payload: object) -> bool:
-    """这份输入（标注 `items` 或编辑 `ops`）里有没有高级版条目（`glyph` / `graph`，recipe 与 embed 都在 glyph 里）：与引擎的权益判定同一份常量。"""
-    mech = _optional_engine("mechanism")
-    paid = (
-        getattr(mech, "PAID_KINDS", ("glyph", "graph")) if mech is not None else ("glyph", "graph")
-    )
-    if isinstance(payload, list):
-        return any(_uses_paid(x) for x in payload)
-    if isinstance(payload, dict):
-        return payload.get("kind") in paid or _uses_paid(payload.get("items"))
-    return False
-
-
-def _pro_kw(ds, payload: object) -> dict:
-    """只在真用到高级版条目、**且**引擎的 `record_write` 认 `used_pro` 时才传（新插件配旧引擎：旧签名没有这个参数，传了会在写盘、扣额度之后抛 TypeError，
-    结果报失败而文件已改、撤销令牌也没进链）。探测按签名，和本文件里其它版本差的写法一致。"""
-    if ds is None or not _uses_paid(payload):
-        return {}
-    try:
-        params = inspect.signature(ds.record_write).parameters
-    except (TypeError, ValueError):
-        return {}
-    return {"used_pro": True} if "used_pro" in params else {}
 
 
 def _note_touched(ds, dkey, out: dict) -> None:
@@ -8940,8 +9020,6 @@ def reference_attach(
         _raise_reference(exc)
     png = got.pop("png")
     view = ds.set_reference(dkey, {**got, "png": png})
-    mech = _optional_engine("mechanism")
-    licensed = bool(mech is not None and hasattr(mech, "licensed") and mech.licensed())
     out = {
         "reference": view,
         "source": {
@@ -8949,7 +9027,6 @@ def reference_attach(
             for k in ("source_kind", "source_bytes", "downscaled", "gradient_flattened")
         },
         "metadata_removed": {"exif": got["exif_removed"], "gps": got["gps_removed"]},
-        "edition": ri.edition(licensed=licensed, used_pro=False),
         "drawing": _drawing_status(ds, dkey),
         "preview": {"png_base64": base64.b64encode(png).decode("ascii")},
     }
@@ -9021,20 +9098,20 @@ def reference_finish(
             "还没有结构清单：先看参考图写清单，调 tavotto_reference_outline。",
             code="reference_not_attached",
         )
-    mech = _optional_engine("mechanism")
-    licensed = bool(mech is not None and hasattr(mech, "licensed") and mech.licensed())
     st = ds.status(dkey)
     try:
         out = ri.finish(
             outline,
             coverage,
             written=bool(st["written"]),
-            licensed=licensed,
-            used_pro=ds.used_pro(dkey),
+            # 旧引擎这两个是必填；新引擎忽略（没有收费条目了）
+            licensed=False,
+            used_pro=False,
             style_gaps=style_gaps,
         )
     except ri.ReferenceImageError as exc:
         _raise_reference(exc)
+    out.pop("edition", None)  # 旧引擎的口径还在推荐图元
     out["outline"] = outline
     out["drawing"] = st
     if hasattr(ri, "style_report"):
@@ -9158,6 +9235,12 @@ def suggest_plan(session_id: str, todos: object, *, user_request: object = None)
             f"todos 要是 1..{cp.MAX_TODOS} 条 {{label, why?, kind, changes?}} 的列表。",
             code="bad_todos",
         ) from None
+    if _is_r_source(session.script):
+        raise BridgeError(
+            "这张图来自 Tavotto 中正在运行的 R 会话，暂不支持先试渲染建议。"
+            "请逐条征得用户同意后，用 tavotto_apply_overrides 修改。",
+            code="suggest_native_unsupported",
+        )
     if session.native is not None:
         # 与桌面同一处置（`safe_only=True`）：真实 Python 进程里的图不拿来试渲染候选
         raise BridgeError(
@@ -9318,17 +9401,6 @@ def suggest_apply(
         {"by": "agent", "keys": [t["key"] for t in chosen], "at": time.time()},
     )
     return out
-
-
-def mechanism_catalog(family: object = None, search: object = None) -> dict:
-    """机理图图元清单（只读、免费，`engine/mechanism.catalog_view`）：旧引擎没有这个模块 → 说清要升级。"""
-    m = _optional_engine("mechanism")
-    if m is None or not hasattr(m, "catalog_view"):
-        raise BridgeError(
-            "这个 Tavotto 版本还不能画机理图；升级 Tavotto 后新开会话再试。",
-            code="layout_annotate_unavailable",
-        )
-    return m.catalog_view(family, search=search)
 
 
 @_synced
@@ -9540,7 +9612,165 @@ def _sensitive_refusal() -> BridgeError:
     )
 
 
+#: 冻结兜底：下面 `_legacy_*` 与 `_stdin_*` 这一段是引擎还没有 `runsettings` 时的旧实现，**只服务旧引擎，不再改**
+#: （唯一权威是 `engine/runsettings`）。插件支持的最旧引擎都带 `runsettings` 之后整段删掉（ADR 0248 第 12 期）。
+
+
+def _runsettings():
+    """引擎里的运行设置服务；旧引擎没有 → None（走下面的冻结实现）。"""
+    return _optional_engine("runsettings")
+
+
+def _engine_run_settings(rs, rc, call):
+    """引擎的拒绝 → 宿主的 `BridgeError`（码与话不变）。"""
+    try:
+        return call()
+    except rc.RunConfigError as exc:
+        raise _run_config_error(exc) from exc
+    except rs.RunSettingsError as exc:
+        message = exc.message
+        if exc.code == "run_settings_changed" and message.endswith("重新出一份方案再对照。"):
+            message = message.replace(
+                "重新出一份方案再对照。", "重新调 tavotto_run_settings_plan 再对照。"
+            )
+        extra = {"recovery": exc.recovery} if exc.recovery else {}
+        raise BridgeError(message, code=exc.code, **extra) from exc
+
+
+def _plan_unknown() -> BridgeError:
+    return BridgeError(
+        "没有这份运行设置方案（不是这个项目的、已过期或进程重启过）；重新调 tavotto_run_settings_plan。",
+        code="run_settings_plan_unknown",
+    )
+
+
+def _keep_plan(digest: str, project: str, script: str, proposed: dict) -> None:
+    _RUN_PLANS.pop(digest, None)
+    _RUN_PLANS[digest] = {"project": project, "script": script, "proposed": proposed}
+    while len(_RUN_PLANS) > RUN_SETTINGS_PLAN_LIMIT:
+        _RUN_PLANS.pop(next(iter(_RUN_PLANS)))
+
+
 def run_settings_plan(
+    target: str,
+    script: object,
+    *,
+    argv: object = None,
+    env_set: object = None,
+    env_clear: object = None,
+    stdin_text: object = None,
+) -> dict:
+    rc, _ = _require_run_settings()
+    rs = _runsettings()
+    if rs is None:
+        given = [*(argv if isinstance(argv, list) else []), stdin_text]
+        given += list(env_set.values()) if isinstance(env_set, dict) else []
+        if any(isinstance(v, str) and "***" in v for v in given):
+            raise BridgeError(
+                "「***」是遮掉的占位，不是原值；要改就给完整的新值。", code="bad_arguments"
+            )
+        out = _legacy_run_settings_plan(
+            target,
+            script,
+            argv=argv,
+            env_set=env_set,
+            env_clear=env_clear,
+            stdin_text=stdin_text,
+        )
+        # 旧引擎没有遮值的判据：对照里的值整个不给
+        out["changes"] = {
+            key: {side: _hidden(value) for side, value in pair.items()}
+            for key, pair in out["changes"].items()
+        }
+        return out
+    project = check_scope(target)
+    if not os.path.isdir(project):
+        raise BridgeError(f"不是一个项目目录: {project}", code="not_found")
+    rel = _run_settings_script(project, script)
+    if argv is not None:
+        _require_feature(SCRIPT_ARGV_FEATURE, "按精确参数运行脚本")
+    view, proposed = _engine_run_settings(
+        rs,
+        rc,
+        lambda: rs.plan(
+            project,
+            rel,
+            argv=argv,
+            env_set=env_set,
+            env_clear=env_clear,
+            stdin_text=stdin_text,
+            check_argv=lambda tokens: _check_argv_scope(tokens, project, rel),
+        ),
+    )
+    if view["echo_digest"]:
+        _keep_plan(view["echo_digest"], project, rel, proposed)
+    # 回给模型的对照遮掉值里的凭据；方案里存的、要写进去的仍是原值
+    return {"ok": True, **view, "changes": rs.mask_changes(view["changes"])}
+
+
+def run_settings_apply(target: str, echo_digest: object) -> dict:
+    rc, _ = _require_run_settings()
+    rs = _runsettings()
+    if rs is None:
+        return _legacy_run_settings_apply(target, echo_digest)
+    project = check_scope(target)
+    plan = _RUN_PLANS.get(echo_digest) if isinstance(echo_digest, str) else None
+    if plan is None or plan["project"] != project:
+        raise _plan_unknown()
+    script = plan["script"]
+    undo = _engine_run_settings(
+        rs,
+        rc,
+        lambda: rs.apply(project, script, plan["proposed"], echo_digest, source="mcp"),
+    )
+    if "stdin" in undo:
+        _invalidate_script_runs(project, script)
+    token = "rs_" + uuid.uuid4().hex[:16]
+    _RUN_UNDO[token] = undo
+    _RUN_PLANS.pop(echo_digest, None)
+    return {
+        "ok": True,
+        "script": script,
+        "applied": [k for k in ("argv", "env", "stdin") if k in undo],
+        "undo_token": token,
+    }
+
+
+def run_settings_undo(undo_token: object) -> dict:
+    rc, _ = _require_run_settings()
+    rs = _runsettings()
+    if rs is None:
+        return _legacy_run_settings_undo(undo_token)
+    undo = _RUN_UNDO.get(undo_token) if isinstance(undo_token, str) else None
+    if undo is None:
+        raise _unknown_undo()
+    # 授权按**现在**的根重新核对：宿主在 apply 之后收回了这个项目的访问，旧 token 不能绕过
+    project = check_scope(undo["project"])
+    script = undo["script"]
+    restored = _engine_run_settings(rs, rc, lambda: rs.undo({**undo, "project": project}))
+    if "stdin" in undo:
+        _invalidate_script_runs(project, script)
+    _RUN_UNDO.pop(undo_token, None)
+    return {"ok": True, "script": script, "restored": restored}
+
+
+def _hidden(value: object) -> object:
+    """对照里的值换成 `***`，只留变量名与项数。"""
+    if isinstance(value, dict):
+        return dict.fromkeys(value, "***")
+    if isinstance(value, list):
+        return ["***"] * len(value)
+    return "***" if value else value
+
+
+def _unknown_undo() -> BridgeError:
+    return BridgeError(
+        "没有这个 undo_token（已用过、不是这次进程里写的，或写错了）。",
+        code="run_settings_undo_unknown",
+    )
+
+
+def _legacy_run_settings_plan(
     target: str,
     script: object,
     *,
@@ -9633,7 +9863,7 @@ def run_settings_plan(
     return out
 
 
-def run_settings_apply(target: str, echo_digest: object) -> dict:
+def _legacy_run_settings_apply(target: str, echo_digest: object) -> dict:
     rc, re_ = _require_run_settings()
     project = check_scope(target)
     plan = _RUN_PLANS.get(echo_digest) if isinstance(echo_digest, str) else None
@@ -9705,7 +9935,7 @@ def _redo_run_settings(rc, re_, project: str, script: str, undo: dict, done: lis
         pass
 
 
-def run_settings_undo(undo_token: object) -> dict:
+def _legacy_run_settings_undo(undo_token: object) -> dict:
     rc, re_ = _require_run_settings()
     undo = _RUN_UNDO.get(undo_token) if isinstance(undo_token, str) else None
     if undo is None:
@@ -9852,6 +10082,11 @@ def _fix_error(exc) -> BridgeError:
         return BridgeError(
             "这个修复会话已经结束（完成、取消或超时）；要继续就重新 mode=start。",
             code="fix_session_ended",
+        )
+    if code == "fix_r_unsupported":
+        return BridgeError(
+            "AI 修复暂不支持 R 脚本，本次未开启修复会话。",
+            code="fix_r_unsupported",
         )
     if code == "fix_script_outside_project":
         return BridgeError(
@@ -10165,6 +10400,97 @@ def versions(
         raise _versions_error(exc, project_path, layout, version_id) from exc
 
 
+# ------------------------------- 项目目标期刊（ADR 0248 第 6 期） ---------------------------------
+# 只翻译：绑定怎么组装、页宽跟哪一栏、写与撤销全在 `engine/projectjournal`（与桌面「选期刊」同源）。
+PROJECT_JOURNAL_MODES = ("status", "set")
+
+
+def project_journal_available() -> bool:
+    """`tavotto_project_journal` 出现在 tools/list 的条件：引擎带 `projectjournal`、期刊库开着、排版读写能力齐全。"""
+    mod = _optional_engine("projectjournal")
+    return (
+        layout_annotate_available()
+        and journal_catalog_enabled()
+        and mod is not None
+        and all(hasattr(mod, n) for n in ("status", "set_journal"))
+    )
+
+
+def project_journal(
+    *,
+    mode: object,
+    project_path: object,
+    layout: object,
+    journal_id: object = None,
+    canvas_id: object = None,
+    base_revision: object = None,
+) -> dict:
+    """`tavotto_project_journal`：`mode = status`（只读）| `set`（把目标期刊写进排版画布，回 `undo_token`）。"""
+    if not project_journal_available():
+        raise BridgeError(
+            "这个 Tavotto 版本还不能在这里设置项目的目标期刊；升级 Tavotto 后新开会话再试。",
+            code="project_journal_unavailable",
+        )
+    pj = _optional_engine("projectjournal")
+    la = require_layout_annotate()
+    if mode not in PROJECT_JOURNAL_MODES:
+        raise BridgeError(
+            f"mode 只能是 {' / '.join(PROJECT_JOURNAL_MODES)}。", code="bad_arguments"
+        )
+    for key, val in (("project_path", project_path), ("layout", layout)):
+        if not isinstance(val, str) or not val.strip():
+            raise BridgeError(f"需要 {key}。", code="bad_arguments")
+    for key, val in (("canvas_id", canvas_id), ("base_revision", base_revision)):
+        if val is not None and not isinstance(val, str):
+            raise BridgeError(f"{key} 必须是字符串。", code="bad_arguments")
+    if mode == "set" and (not isinstance(journal_id, str) or not journal_id.strip()):
+        raise BridgeError("set 需要 journal_id（期刊 id、全名或缩写）。", code="bad_arguments")
+    project, _registry = _layout_project(project_path)
+    try:
+        if mode == "status":
+            return pj.status(project, layout, canvas_id=canvas_id)
+        catalog = None
+        remote = _journal_remote()
+        if remote is not None:
+            res = remote.agent_resolve(journal_id)
+            err = _journal_error(res)
+            if err is not None:
+                raise err
+            catalog = res.get("catalog")
+        out = pj.set_journal(
+            project,
+            layout,
+            journal_id,
+            _journal_agent_module().load_catalog(catalog),
+            canvas_id=canvas_id,
+            base_revision=base_revision,
+        )
+    except la.LayoutError as exc:
+        extra: dict = {}
+        if exc.code == "layout_changed":
+            from . import nextstep
+
+            extra["next"] = nextstep.tool_step(
+                "tavotto_project_journal",
+                {"mode": "status", "project_path": project_path, "layout": layout},
+                "排版在这期间被改过：先重新看现状，再决定要不要写。",
+            )
+        raise BridgeError(str(exc.code), code=exc.code, **exc.detail, **extra) from exc
+    except engine_profiles.ProfileError as exc:  # JournalCatalogError 是它的子类
+        raise BridgeError(str(exc), code=getattr(exc, "code", "unknown_profile")) from exc
+    if out.get("written"):
+        _forget_written_bindings(project, layout)
+        out["undo"] = {
+            "tool": "tavotto_layout_annotate_undo",
+            "args": {
+                "project_path": project_path,
+                "layout": layout,
+                "undo_token": out["undo_token"],
+            },
+        }
+    return out
+
+
 # ------------------------------- 转成可编辑开放给宿主（ADR 0248 第 3 期） ---------------------------------
 # 只翻译：候选、写入、校验、并排对照、留存与采用全在 `engine/converthost`（桌面转换任务同一份 `ai_convert` /
 # `convertwrite` / `convertrun`）。改写由宿主自己的模型做，宿主把整份新脚本作为 `content` 交来；本进程不替用户装包。
@@ -10312,6 +10638,169 @@ def convert_session(
             pass
     # `_project`：只给 server 拼 `next`（项目就是调用方自己授权的那个目录），不进回包
     return {**out, "_project": project}
+
+
+# ------------------------------- 整理数据开放给宿主（ADR 0248 第 7 期） ---------------------------------
+# 只翻译：候选、试跑、校验、改稿、两步确认与清理全在 `engine/preparehost`（运行与采用是桌面整理数据的同一份 `ai_data_prepare`）。
+# 整理脚本由宿主自己的模型写，整份作为 `content` 交来；本进程不调任何模型。
+PREPARE_MODES = ("start", "status", "continue", "adopt", "discard")
+#: prepare_id -> 项目目录：后续 mode 可以不再带 project_path；每次调用前按**当前**授权根重新核
+_PREPARE_PROJECTS: dict[str, str] = {}
+MAX_PREPARE_PROJECTS = 32
+
+
+def data_prepare_available() -> bool:
+    """`tavotto_data_prepare` 出现在 tools/list 的条件：引擎带 `preparehost`（旧引擎没有 = 不出现）且两道开关都开（ADR 0236 §二）。"""
+    mod = _optional_engine("preparehost")
+    try:
+        return (
+            mod is not None
+            and all(
+                hasattr(mod, n)
+                for n in ("start", "continue_", "status", "adopt", "discard", "available")
+            )
+            and bool(mod.available())
+        )
+    except Exception:  # noqa: BLE001 — 读不了开关 = 关
+        return False
+
+
+def _require_prepare_host():
+    if not data_prepare_available():
+        raise BridgeError(
+            "这个 Tavotto 版本还不能在这里整理数据（或设置里关掉了）；升级 Tavotto 后新开会话再试。",
+            code="data_prepare_unavailable",
+        )
+    return _optional_engine("preparehost")
+
+
+def _prepare_error(exc: Exception, prepare_id: object = None) -> BridgeError:
+    """引擎的稳定码 → 桥错误（每个码在这里字面出现，`next` 登记在 `nextstep`）；没列的码原样带出。"""
+    code = str(getattr(exc, "code", "") or "prepare_failed")
+    if code == "prepare_not_found":
+        if isinstance(prepare_id, str):
+            _PREPARE_PROJECTS.pop(prepare_id, None)
+        return BridgeError(
+            "没有这个整理会话（id 不对、不是这个项目的、进程重启过、已丢弃或过期）；重新 mode=start。",
+            code="prepare_not_found",
+        )
+    if code == "prepare_disabled":
+        return BridgeError("「整理数据」被设置关掉了，不是 Agent 能改的。", code="prepare_disabled")
+    if code == "prepare_not_ready":
+        return BridgeError(
+            "还没有通过校验的结果可以采用；先 mode=continue 交一版脚本。", code="prepare_not_ready"
+        )
+    if code == "prepare_attempts_exhausted":
+        return BridgeError(
+            "这个会话的提交次数或运行时间用完了；要继续就重新 mode=start。",
+            code="prepare_attempts_exhausted",
+        )
+    if code == "prepare_source_invalid":
+        return BridgeError(
+            "data 要是项目里（或已关联的数据文件夹里）的一份普通数据文件，相对项目目录；凭据类文件不收。",
+            code="prepare_source_invalid",
+        )
+    if code == "prepare_python_unavailable":
+        return BridgeError(
+            "这个项目选定的 Python 解释器现在用不了，请用户在 Tavotto 里检查运行环境。",
+            code="prepare_python_unavailable",
+        )
+    if code == "prepare_script_invalid":
+        return BridgeError(
+            "content 要是整份非空的 UTF-8 脚本，不超过 200 KB。", code="prepare_script_invalid"
+        )
+    if code == "prepare_candidate_changed":
+        return BridgeError(
+            "留存的候选在之后被改动过，不能采用；重新 mode=start。",
+            code="prepare_candidate_changed",
+        )
+    if code == "data_changed":
+        return BridgeError("原始数据文件在整理期间变了；重新 mode=start。", code="data_changed")
+    if code == "prepare_target_exists":
+        return BridgeError(
+            "要新建的文件刚被别处占用了；再调一次 mode=adopt 看新的预览。",
+            code="prepare_target_exists",
+        )
+    if code == "prepare_names_exhausted":
+        return BridgeError(
+            "tavotto_figures/ 里同名的整理结果编号用满了，请用户清理旧的。",
+            code="prepare_names_exhausted",
+        )
+    if code == "figures_dir_unusable":
+        return BridgeError(
+            "数据文件夹里的 tavotto_figures 不是一个普通文件夹，请用户处理。",
+            code="figures_dir_unusable",
+        )
+    if code == "bad_arguments":
+        return BridgeError("参数不对：continue 要 content（整份脚本）。", code="bad_arguments")
+    return BridgeError("整理数据没有成功。", code=code)
+
+
+def data_prepare(
+    *,
+    mode: object,
+    project_path: object = None,
+    data: object = None,
+    content: object = None,
+    prepare_id: object = None,
+    explicit_confirm: object = False,
+) -> dict:
+    """`tavotto_data_prepare`：`mode = start | status | continue | adopt | discard`（ADR 0236 §二）。
+
+    * `start`：项目目录 + 项目里的一份数据文件 → 回结构事实与做法说明；带 `content` 就直接校验；
+    * `continue`：交一版（改过的）整份脚本，Tavotto 在本机沙盒里试跑校验；
+    * `adopt`：第一次只回预览（会新建哪两个文件）；用户同意后带 `explicit_confirm=true` 才写；
+    * `status` / `discard`。"""
+    ph = _require_prepare_host()
+    if mode not in PREPARE_MODES:
+        raise BridgeError(f"mode 只能是 {' / '.join(PREPARE_MODES)}。", code="bad_arguments")
+    if not isinstance(explicit_confirm, bool):
+        raise BridgeError("explicit_confirm 必须是 true 或 false。", code="bad_arguments")
+    if mode == "start":
+        if not isinstance(data, str) or not data:
+            raise BridgeError("start 需要 data（项目里的数据文件）。", code="bad_arguments")
+        project, below = _data_project(project_path)
+        # `project_path` 指到图库里的子目录时，`data` 可以是相对那个子目录的（与 data_propose 同一口径）
+        if (
+            below
+            and not data.startswith("@")
+            and os.path.isfile(os.path.join(project, below, data))
+        ):
+            data = f"{below}/{data}"
+    else:
+        if not isinstance(prepare_id, str) or not prepare_id:
+            raise BridgeError(f"{mode} 需要 prepare_id（mode=start 回的）。", code="bad_arguments")
+        path = project_path if isinstance(project_path, str) and project_path.strip() else None
+        path = path or _PREPARE_PROJECTS.get(prepare_id)
+        if path is None:
+            raise _prepare_error(ph.PrepareHostError("prepare_not_found", 404), prepare_id)
+        project, _below = _data_project(path)
+    errors = (ph.PrepareHostError, ph.dp.PrepareError, ph.ai_data_prepare_session.SessionError)
+    try:
+        if mode == "start":
+            out = ph.start(project_root=project, data=data, content=content)
+        elif mode == "continue":
+            out = ph.continue_(project_root=project, prepare_id=prepare_id, content=content)
+        elif mode == "status":
+            out = ph.status(project_root=project, prepare_id=prepare_id)
+        elif mode == "adopt":
+            out = ph.adopt(
+                project_root=project, prepare_id=prepare_id, explicit_confirm=explicit_confirm
+            )
+        else:
+            out = ph.discard(project_root=project, prepare_id=prepare_id)
+    except errors as exc:
+        raise _prepare_error(exc, prepare_id) from exc
+    sid = out.get("prepare_id")
+    if isinstance(sid, str):
+        if out.get("status") == "discarded":
+            _PREPARE_PROJECTS.pop(sid, None)
+        else:
+            _PREPARE_PROJECTS[sid] = project
+            while len(_PREPARE_PROJECTS) > MAX_PREPARE_PROJECTS:
+                _PREPARE_PROJECTS.pop(next(iter(_PREPARE_PROJECTS)))
+    # `_project`：只给 server 拼 `next`（项目就是调用方自己授权的那个目录），不进回包
+    return {**out, "project_id": project_id(project), "_project": project}
 
 
 # ------------------------------- 从数据到图（ADR 0236 §二） ---------------------------------

@@ -91,14 +91,20 @@ export function ProjectPicker() {
 
   // 主页左卡「只有数据，还没有图」（实验开关 `ai.taf.enabled` 开着才画）：选一个文件夹，按「整个文件夹」打开，成功后开「数据」抽屉。
   // 成功后开「数据」抽屉（只有一个可读文件就直接开它的浮层）
+  // 是数据入口在打开（主页只让被点的那张卡说「打开中」）
+  const [dataOpening, setDataOpening] = useState(false)
+  const openDataFolder = (path: string) => {
+    setDataOpening(true)
+    return openPath(path, false, { entry: 'folder' }).finally(() => setDataOpening(false))
+  }
   const dataEntry = useProjectEntry((path) => {
-    void openPath(path, false, { entry: 'folder' }).then((ok) => {
+    void openDataFolder(path).then((ok) => {
       if (ok) useDataFigureStore.getState().enter()
     })
   })
   // 新手引导数据路收尾「选择数据文件夹」（ADR 0229）：同一条入口，进项目后有几张表都直接开第一张，不停在空画布
   const firstDataEntry = useProjectEntry((path) => {
-    void openPath(path, false, { entry: 'folder' }).then((ok) => {
+    void openDataFolder(path).then((ok) => {
       if (ok) useDataFigureStore.getState().enter({ openFirst: true })
     })
   })
@@ -122,6 +128,7 @@ export function ProjectPicker() {
           variant={variant}
           error={error}
           busyPath={busyPath}
+          dataOpening={dataOpening}
           openPath={(path, entry) => openPath(path, false, entry)}
           onOpenData={dataEntry.startOpen}
           onOpenDataFirstTable={firstDataEntry.startOpen}
@@ -194,6 +201,8 @@ function AllProjects({
   const hints = useMemo(() => disambiguateRecent(recent), [recent])
   const target = submitTargetFor(typed, available)
   const pathMode = looksLikePath(typed)
+  // 框里这条路径正在打开：按钮转圈，不只是置灰
+  const openingTyped = !!target && busyPath === (target.kind === 'path' ? target.path : target.entry.path)
   // 选目录 / 新建 = 明确打开整个文件夹（ADR 0184 §三）
   const entry = useProjectEntry((path, create) => void openPath(path, create, { entry: 'folder' }))
   const roving = useRovingList<HTMLDivElement>()
@@ -286,11 +295,13 @@ function AllProjects({
                   variant="secondary"
                   className={cn(FIELD_ACTION, 'text-ink-2')}
                   disabled={!target || switching}
+                  loading={openingTyped}
                   aria-label={
                     target?.kind === 'recent' ? t('picker.openMatch', { name: target.entry.name }) : undefined
                   }
                 >
-                  <CornerDownLeft size={ICON_SIZE.sm} aria-hidden />
+                  {/* 忙碌时转圈顶掉回车记号（同一档尺寸），按钮宽度不变 */}
+                  {!openingTyped && <CornerDownLeft size={ICON_SIZE.sm} aria-hidden />}
                   {t('picker.openButton')}
                 </Button>
               ) : (

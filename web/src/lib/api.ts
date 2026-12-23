@@ -17,7 +17,7 @@ import type { ExportRoute } from '@/lib/exportRoute'
 import type { FontCatalog } from '@/lib/fontCatalog'
 import type { Remedy } from '@/lib/fixRemedy'
 import type { FigureExecutionProof } from '@/lib/figureExecutionProof'
-import type { CanvasObject, ChartSourceRef, FigureDocument, FigureOrigin, FigureSnapshot, LayoutGroup, PanelChartState, PanelOverride, ProjectDocument, SourceFont, StyleTokens } from '@/types/document'
+import type { CanvasObject, ChartSourceRef, FigureDocument, FigureOrigin, FigureSnapshot, LayoutGroup, PanelChartState, PanelObject, PanelOverride, ProjectDocument, SourceFont, StyleTokens } from '@/types/document'
 import { SCHEMA_CURRENT } from '@/types/document'
 import type { PublicationProfile } from '@/lib/profile'
 import type { ManifestFrame } from '@/lib/figureFrame'
@@ -2408,7 +2408,7 @@ export const deleteVersion = (docId: string, vid: string) =>
  * 409 + 磁盘现值，界面据此告诉用户「这条已经被改过」。**不传 = 放弃这条
  * 保证**，而放弃它的表现是「我改的东西不见了」且没有任何报错。
  */
-export type ProfileKind = 'style' | 'spec'
+export type ProfileKind = 'style' | 'spec' | 'brush'
 
 export interface ProfileRecord {
   id: string
@@ -3157,6 +3157,7 @@ export const createPackage = (
     pj?: string | null
     canvasId?: string
     canvasIds?: readonly string[]
+    includeOriginProjects?: boolean
   },
 ) =>
   jsonFetch<PackageResult>('/api/package', {
@@ -3166,6 +3167,7 @@ export const createPackage = (
       stem, doc, settings,
       canvas_id: opts?.canvasId,
       canvas_ids: opts?.canvasIds,
+      include_origin_projects: opts?.includeOriginProjects,
     }),
   }, opts?.pj)
 
@@ -3202,6 +3204,7 @@ export interface ImportedChart {
   computed_frame?: ComputedRenderFrame
   presentation?: ChartPresentation
   chart_source?: ChartSourceRef
+  origin_source?: PanelObject['originProject']
   chart: PanelChartState
   overrides: PanelOverride[]
   omissions: string[]
@@ -3220,10 +3223,15 @@ export interface ImportedAsset {
   bytes: number
 }
 
-export function importAsset(file: Blob, name: string, pj?: string | null): Promise<ImportedAsset> {
+export function importAsset(file: Blob | { originSha256: string }, name: string, pj?: string | null, page?: string, layer?: number): Promise<ImportedAsset> {
+  const params = new URLSearchParams({ name })
+  if (page) params.set('page', page)
+  if (layer) params.set('layer', String(layer))
+  const archived = 'originSha256' in file
+  if (archived) params.set('origin_sha256', file.originSha256)
   return jsonFetch<ImportedAsset>(
-    `/api/assets/import?name=${encodeURIComponent(name)}`,
-    { method: 'POST', headers: { 'Content-Type': 'application/octet-stream' }, body: file },
+    `/api/assets/import?${params}`,
+    { method: 'POST', headers: { 'Content-Type': 'application/octet-stream' }, body: archived ? undefined : file },
     pj,
   )
 }
@@ -6903,6 +6911,8 @@ export interface AiHistoryEntry {
   prompt: string
   diff: string
   changed: boolean
+  /** 这一轮写过排版文件（脚本可以没动）；老后端没有 */
+  layout_written?: boolean
   status: string
   error: string | null
   started_ms: number
@@ -7137,6 +7147,8 @@ export interface AiTaskSummary {
    * 还没有 = read；`round` = 1 + 已自动修正的次数。只有进行中的转换会话有；老后端没有
    */
   stage?: { step: 'read' | 'write' | 'verify'; round: number } | null
+  /** 这一轮助手写过项目里的排版文件（脚本可以一行没动）；没有写过时没有这个键 */
+  layout_written?: boolean
   /** 收尾时：自动修正了几轮（0 = 一次就过了检查）；老后端没有 */
   corrections?: number
   /** 收尾时的跟进建议（后端闭集；老后端 / 没有可建议的时候没有这个字段）。只在改图任务成功时才可能有 */
@@ -12092,6 +12104,10 @@ export const fetchLicenseAccount = () => jsonFetch<LicenseAccount>('/api/license
  */
 export interface LicenseUsage {
   agent_used: number | null
+  /** 这是哪段时间的额度：`refill` = `at` 起补充（带 `front_days` = 前这么多天的已一次发放，之后按天补），`daily` = 已在每日补充，`until` = 不再补充、可用到 `at`。UTC 秒；老服务端没有 */
+  period?: { kind: 'refill'; at: number; front_days?: number } | { kind: 'until'; at: number } | { kind: 'daily' }
+  /** 今日上限已到时才有：恢复时刻，UTC 秒 */
+  day_reset_at?: number
 }
 export const fetchLicenseUsage = () => jsonFetch<LicenseUsage>('/api/license/usage')
 

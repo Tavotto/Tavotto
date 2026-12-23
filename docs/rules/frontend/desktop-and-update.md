@@ -53,6 +53,13 @@ ADR 0121 §九；前端拿到的 `source` 仍是实际下载来源，只进「�
   既有的 action 上，下载 / 升级中 `busy` 锁住关闭。**页脚不随进度撤掉**（2026-10-07 设计审计 §10.2）：
   进行中同一副按钮原位置灰，主按钮上写进度（「正在下载 42%」）；失败是一条危险 `Notice` + 收起的「日志」；
   发行说明（markdown）经助手同一份 `ai/Markdown` 渲染（不开裸 HTML）；Esc = 稍后。
+- **更新内容按语言分组（ADR 0232 §四，2026-12-21）**：`checkDesktop` 查到 `hasNotes` 的新版就不等待地调
+  `fetchDesktopUpdateNotes`，回来时**核对候选版本**再放进 `updateStore.releaseNotes`（换版本 / 无新版即清掉）。判据全在
+  `lib/releaseNotes.ts`（纯函数）：界面 `zh*` 读 `zh-CN`、其余读 `en`，单条缺语言只这一条回退；组序 升级前须知 → 新功能 →
+  改进 → 修复，安全修复置顶在修复组并标「安全」；多版合并时每条标版本。组名与「安全」取自日志 `labels`（与日志同语言）。
+  画面统一走 `components/ReleaseNotes.tsx`（弹窗与「设置 → 更新」共用，升级前须知默认展开、其余收起带条数，高度由外框
+  限定、不撑大卡片）；任何取不到 / 形状不对都**静默退回** `notes` 双语摘要。看护 `lib/releaseNotes.test.ts`、
+  `store/updateReleaseNotes.test.ts`、`components/UpdateNoticeDialog.test.tsx`。
 
 ## 速查表原要点（2026-09-25 迁入，#608）
 

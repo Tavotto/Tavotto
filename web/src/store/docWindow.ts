@@ -24,7 +24,7 @@ import {
   setWindowHold,
   useDocumentStore,
 } from './documentStore'
-import { useUiStore, type StatusAction } from './uiStore'
+import { statusActionShown, useUiStore, type StatusAction } from './uiStore'
 
 /** 卡上的按钮正在忙（接管等对面存盘最长几秒）：防连点、按钮置忙 */
 export const useDocWindowStore = create<{ busy: boolean }>(() => ({ busy: false }))
@@ -191,7 +191,7 @@ export async function saveCopyHere(): Promise<boolean> {
       label: msg('docBanner.retry', undefined, 'workspace'),
       run: () => {
         const ui = useUiStore.getState()
-        if (ui.statusAction === retry) ui.clearStatusOwnedBy(OWNER)
+        if (statusActionShown(retry)) ui.clearStatusOwnedBy(OWNER)
         if (current() && (!conflict || conflict.current())) void saveCopyHere()
       },
     }

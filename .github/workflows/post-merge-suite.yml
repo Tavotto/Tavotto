@@ -814,6 +814,13 @@ jobs:
       - run: cargo test --locked
       - name: 校验 vecops.wasm 与源码逐字节一致
         run: ./build.sh --check
+      - name: 校验样式刷内核：fmt / clippy / 用例 / wasm 与源码一致
+        working-directory: styleops
+        run: |
+          cargo fmt --check
+          cargo clippy --locked --all-targets --no-deps -- -D warnings
+          cargo test --locked
+          ./build.sh --check
 
   desktop-shell:
     if: ${{ github.ref == 'refs/heads/main' && needs.plan.outputs.run == 'true' }}
@@ -1234,6 +1241,7 @@ jobs:
 
       - name: 装 web 依赖与本片的浏览器（${{ matrix.browsers }}）
         working-directory: web
+        timeout-minutes: 10
         run: |
           pnpm install --frozen-lockfile
           pnpm exec playwright install ${{ matrix.browsers }}
@@ -1505,7 +1513,7 @@ jobs:
     permissions:
       contents: read
     runs-on: ubuntu-24.04
-    timeout-minutes: 45
+    timeout-minutes: 65
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
       - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
@@ -1544,6 +1552,35 @@ jobs:
       - name: 构建画布产物给 e2e 用
         run: python scripts/build_mcp_widget.py
 
+      - name: 装 web 依赖
+        working-directory: web
+        timeout-minutes: 3
+        run: pnpm install --frozen-lockfile
+
+      - name: 装 Playwright 系统依赖：列包并识别镜像
+        working-directory: web
+        timeout-minutes: 2
+        run: |
+          ../scripts/ci/playwright_linux_deps_list.sh "$RUNNER_TEMP/playwright-apt-packages.txt" chromium
+          echo "APT_IMAGE_KEY=${ImageOS}-${ImageVersion}" >> "$GITHUB_ENV"
+          echo "PLAYWRIGHT_APT_LIST_SHA=$(sha256sum "$RUNNER_TEMP/playwright-apt-packages.txt" | cut -c1-16)" >> "$GITHUB_ENV"
+      - name: 缓存 Playwright 系统依赖的 .deb 下载
+        uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25 # v5
+        with:
+          path: ${{ runner.temp }}/playwright-apt-debs/*.deb
+          key: playwright-apt-debs-v1-${{ env.APT_IMAGE_KEY }}-${{ env.PLAYWRIGHT_APT_LIST_SHA }}
+          restore-keys: playwright-apt-debs-v1-${{ env.APT_IMAGE_KEY }}-
+        id: playwright-apt-cache
+      - name: 装 Playwright 的系统依赖
+        timeout-minutes: 12
+        env:
+          APT_CACHE_HIT: ${{ steps.playwright-apt-cache.outputs.cache-hit }}
+        run: scripts/ci/install_tauri_linux_deps.sh "${RUNNER_TEMP}/playwright-apt-debs" "${RUNNER_TEMP}/playwright-apt-packages.txt"
+      - name: 装 Playwright 的浏览器
+        working-directory: web
+        timeout-minutes: 7
+        run: ../scripts/ci/retry_download.sh pnpm exec playwright install chromium
+
       - name: Playwright 黄金路径（真实界面 + python -m tavotto）
         working-directory: web
         env:
@@ -1551,11 +1588,6 @@ jobs:
           TAVOTTO_E2E_JSON: ${{ runner.temp }}/e2e-results.json
         timeout-minutes: 35
         run: |
-          pnpm install --frozen-lockfile
-          # `--with-deps` 自己跑 apt-get update，不经 install_tauri_linux_deps.sh 的换镜像；
-          # 先挑一个此刻连得上的 Ubuntu 镜像（azure 通就什么都不改）。
-          ../scripts/ci/apt_use_reachable_mirror.sh
-          pnpm exec playwright install --with-deps chromium
           # 先让 Playwright 报出本 shard 的预期用例，再真正执行；
           # 注册表校验以计划的身份集合为主语，不许因为没有执行就悄悄漏报。
           # 防止 config 的 TAVOTTO_E2E_JSON 把 --list 的 JSON 输到真实运行报告路径。

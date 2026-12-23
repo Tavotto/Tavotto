@@ -137,11 +137,29 @@ it('审阅意见卡：条数、审阅者；整体意见不画圆点', () => {
   expect(card.querySelectorAll('[data-review-mark]')).toHaveLength(1)
 })
 
+/** 类名 → px：圆角读 index.css 的档位，内边距是 4 的倍数 */
+const RADIUS: Record<string, number> = { xs: 4, sm: 6, md: 8, lg: 12 }
+const radiusOf = (el: Element) => RADIUS[[...el.classList].map((c) => c.match(/^rounded-(xs|sm|md|lg)$/)?.[1]).find(Boolean)!]
+const padOf = (el: Element) => 4 * Number([...el.classList].map((c) => c.match(/^p-([\d.]+)$/)?.[1]).find(Boolean))
+
+it('审阅意见卡的缩略图各层圆角同心（外 = 内 + 内边距）', () => {
+  put(entry('a'))
+  render(<ReviewNoteCard entry={useChangePlanStore.getState().entries.a} />)
+  const frame = q('[data-change-plan-frame-thumb]')!
+  const bubble = frame.parentElement!
+  const paper = frame.querySelector('.bg-paper')!
+  expect(radiusOf(bubble)).toBe(radiusOf(frame) + padOf(bubble))
+  expect(radiusOf(frame)).toBe(radiusOf(paper) + padOf(frame))
+})
+
 it('方案卡：生成中没有按钮；待确认「查看」实心 +「直接应用」次级，一句话说清改了几处与几条没改', () => {
   put(entry('a', { status: 'generating', plan: undefined, afterSrc: undefined, beforeSrc: undefined }))
   render(<ChangePlanCard entry={useChangePlanStore.getState().entries.a} />)
   const card = () => q('[data-change-plan-card]')!
   expect(card().dataset.changePlanCard).toBe('generating')
+  // 独立放置的缩略图：画框与纸同心
+  const frame = q('[data-change-plan-frame-thumb]')!
+  expect(radiusOf(frame)).toBe(radiusOf(frame.querySelector('.bg-paper')!) + padOf(frame))
   // 生成中：图下面三步清单，图的位置是坐标纸上的作图小画；不再放思考小球（用户 2026-11-26）
   expect(qa('[data-task-step]').map((x) => x.dataset.stepState)).toEqual(['active', 'pending', 'pending'])
   expect(q('[data-plot-sketch]')!.dataset.plotSketch).toBe('read')

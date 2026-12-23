@@ -25,6 +25,7 @@ export function PremiumLock({
   alignOffset,
   arrow,
   soft,
+  full,
   learn,
   panel,
 }: {
@@ -39,6 +40,8 @@ export function PremiumLock({
   arrow?: boolean
   /** 锁着的控件也是要读的字（分段里的「批注」）：置灰只降一小档 */
   soft?: boolean
+  /** 里面的控件撑满一行时给：锁着时也撑满，与解锁后同宽 */
+  full?: boolean
   /**
    * 给了 = 点一下**不跳设置**，只在原地弹 `tip` 那一句 + 这一行链接（「了解高级版 ›」，点它才去「关于与更新」）。
    * 悬停仍是 `tip` + 这一行。不给 = 原来的行为（点一下直接去授权行）。修改方案卡的批注入口用它（维护者 2026-11-28）
@@ -97,9 +100,9 @@ export function PremiumLock({
             press()
           }
         }}
-        className={cn('relative inline-flex outline-none focus-visible:focus-ring', soft ? 'opacity-80' : 'opacity-50')}
+        className={cn('relative outline-none focus-visible:focus-ring', full ? 'flex w-full' : 'inline-flex', soft ? 'opacity-80' : 'opacity-50')}
       >
-        <span className="pointer-events-none inline-flex" inert>
+        <span className={cn('pointer-events-none', full ? 'flex w-full' : 'inline-flex')} inert>
           {children}
         </span>
         {/* 点了才弹的那一句：锚在控件本身（隐藏锚点 + 受控打开），不与悬停气泡抢同一个触发器 */}

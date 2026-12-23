@@ -213,7 +213,7 @@ describe('显示：页面上的有效字号，四档不压扁', () => {
     await mount()
     expect(container.querySelector('[data-style-panel]')).toBeNull()
     expect(container.querySelector('[data-style-panel-canvas]')).not.toBeNull()
-    expect(container.querySelector('[data-style-apply] [role="combobox"]')!.textContent).toBe('这张画布没有跟随样式')
+    expect(container.querySelector('[data-style-apply] [role="combobox"]')!.textContent).toBe('未跟随样式')
     expect(container.querySelectorAll('[data-style-row]'), '没绑样式：没有可改的值').toHaveLength(0)
     expect(container.querySelectorAll('[role="combobox"][aria-label="跟随样式"]')).toHaveLength(1)
   })
@@ -449,17 +449,17 @@ describe('画布跟随样式（ADR 0081）：底部选择器 = 绑定，绑定�
     resetStyleBindingSession()
   }
 
-  it('没绑时选择器写「这张画布没有跟随样式」；绑上之后写「这张画布跟随」+ 样式名', async () => {
+  it('没绑时选择器写「未跟随样式」；绑上之后是样张 + 样式名', async () => {
     await seed()
     useSelectionStore.getState().clear()
     await mount()
     const combo = () => container.querySelector('[data-style-apply] [role="combobox"]')!
-    expect(combo().textContent).toBe('这张画布没有跟随样式')
+    expect(combo().textContent).toBe('未跟随样式')
     await act(async () => bindCanvasStyle('s1'))
-    expect(combo().textContent).toBe('这张画布跟随投稿用')
+    expect(combo().textContent).toContain('投稿用')
   })
 
-  it('已脱离（撤销过样式修改）：选择器写「已脱离「X」」、提示换成脱离那一句；选回那套样式恢复跟随', async () => {
+  it('已脱离（撤销过样式修改）：选择器写「已脱离「X」」、title 换成脱离那一句；选回那套样式恢复跟随', async () => {
     await seed()
     useSelectionStore.getState().clear()
     await mount()
@@ -469,10 +469,11 @@ describe('画布跟随样式（ADR 0081）：底部选择器 = 绑定，绑定�
     })
     const combo = () => container.querySelector('[data-style-apply] [role="combobox"]')!
     expect(combo().textContent).toBe('已脱离「投稿用」')
-    expect(container.querySelector('[data-style-bind-hint]')?.textContent).toBe('这张画布不再跟随样式；重新选中它即恢复。')
+    // 脱离那一句只在选择器的 title 里，不另占一行
+    expect(combo().getAttribute('title')).toBe('这张画布不再跟随样式；重新选中它即恢复。')
     await act(async () => bindCanvasStyle('s1'))
     expect(s().doc.style?.detached).toBeUndefined()
-    expect(combo().textContent).toBe('这张画布跟随投稿用')
+    expect(combo().textContent).toContain('投稿用')
   })
 
   it('绑定之后在面板里改轴标题字号：先存进样式库，画布上两张图一起变（按各自缩放比），一条历史', async () => {
@@ -634,7 +635,7 @@ describe('两层面板（2026-11-20 维护者拍板，ADR 0081 §十四）：画
     useSelectionStore.getState().clear()
     await mount()
     expect(container.querySelector('[data-style-panel]'), '没选中图：不是图层').toBeNull()
-    expect(container.querySelector('[data-style-apply] [role="combobox"]')!.textContent).toBe('这张画布跟随默认样式')
+    expect(container.querySelector('[data-style-apply] [role="combobox"]')!.textContent).toContain('默认样式')
     expect(container.querySelector('[data-style-bound-preview] svg'), '名字旁有小样张').not.toBeNull()
     expect(container.querySelector('[data-style-summary]')!.textContent).toBe('Times New Roman · 9/8 pt · 轴标题加粗 · 线 0.75 pt')
     // 行 = 样式里写着的值（不是某张图的）：轴标题 9、刻度 8、数据线宽 0.75；没写的格是空的
