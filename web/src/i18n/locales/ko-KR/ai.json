@@ -1163,6 +1163,51 @@
         "standard": "출판 규격이 변경되었습니다. 이 답변은 이전 규격을 기준으로 합니다.",
         "standardData": "출판 규격이 변경되었습니다. 아래 데이터는 최신이지만 결론은 이전 규격을 기준으로 합니다."
       },
+      "relations": {
+        "axis": {
+          "fix": "“{{name}}”의 색으로 바꾸기",
+          "say": "{{side}}의 레이블과 눈금을 “{{name}}”의 색으로 바꿔 주세요",
+          "title": "{{side}}에 “{{with}}”의 색이 쓰였지만 데이터는 “{{name}}”입니다"
+        },
+        "condition": {
+          "fix": "패널 {{from}}에 맞추기",
+          "say": "패널 {{to}}의 “{{name}}”을(를) 패널 {{from}}에 맞춰 주세요 ({{props}})",
+          "title": "“{{name}}”이(가) 패널 {{from}}과(와) 패널 {{to}}에서 다릅니다: {{props}}"
+        },
+        "dataSide": "데이터",
+        "errorbar": {
+          "fix": "“{{name}}”의 색으로 바꾸기",
+          "say": "“{{name}}”의 오차 막대를 “{{name}}”의 색으로 바꿔 주세요",
+          "title": "“{{name}}”의 오차 막대에 “{{with}}”의 색이 쓰였습니다"
+        },
+        "errorbarSide": "오차 막대",
+        "legend": {
+          "fix": "데이터에 맞추기",
+          "say": "범례 “{{name}}”의 스타일을 데이터에 맞춰 주세요",
+          "title": "범례 “{{name}}”이(가) 데이터와 다릅니다: {{props}}"
+        },
+        "legendSide": "범례",
+        "more": "{{n}}곳 더 있음",
+        "ok": {
+          "colorbar": "컬러바가 모든 데이터를 포함합니다",
+          "errorbar": "오차 막대가 해당 데이터와 같은 색입니다",
+          "legend": "범례가 데이터와 일치합니다"
+        },
+        "panel": "패널 {{n}}",
+        "props": {
+          "color": "색상",
+          "linestyle": "선 종류",
+          "marker": "마커",
+          "style": "스타일"
+        },
+        "seePlan": "수정안 보기: {{fix}}",
+        "side": {
+          "bottom": "아래쪽 축",
+          "left": "왼쪽 축",
+          "right": "오른쪽 축",
+          "top": "위쪽 축"
+        }
+      },
       "recommended": "권장",
       "confirm": "확인",
       "usePalette": "색상을 {{name}} 팔레트({{colors}})로 변경",
