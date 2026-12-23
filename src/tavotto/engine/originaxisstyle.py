@@ -7,6 +7,7 @@ from dataclasses import dataclass, field
 from decimal import Decimal
 
 from . import opju, originreference, origintext
+from .patchspec import make_patch
 
 # These fields share a varint encoding. The display block and counted formatter
 # have separate decoders. Preserve the entire suffix at the first unknown type.
@@ -19,6 +20,7 @@ INHERITED_INK = b"\xf7\xff\xff\xff"
 # belongs to other text attributes. Change only the bit owned by the edit.
 TICK_FACE_OFFSET = 26
 TICK_FACE = {"weight": (8, "bold"), "style": (2, "italic")}
+TICK_WHITE_OUT = 0x20
 
 
 def point_field(offset, scale, encoding):
@@ -26,6 +28,14 @@ def point_field(offset, scale, encoding):
     if scale == 1:
         return offset, encoding
     return (offset, scale, encoding), "scaled_points"
+
+
+def scaled_curve_pen(field, scale):
+    return (
+        field is not None
+        and field[2] in ("scaled_points", "shared_scaled_points")
+        and field[1][1:] == (scale, "points")
+    )
 
 
 def grid_pen(record, scale, *, visibility_mask=0xFF):
@@ -54,6 +64,292 @@ def grid_dash_pen(unit):
         unit_pt=unit,
         patterns={"--": [5.5, 5], ":": [1.75, 4.5], "-.": [6.5, 2.5, 1.75, 2.5]},
     )
+
+
+def scaled_font_preview(fields, defaults, archived, edits):
+    """Restore unedited nominal defaults and snap new edits in native units."""
+
+    def sizes(patches):
+        return {p["gid"]: p["value"] for p in patches if p["prop"] == "fontsize"}
+
+    native, before, requested = map(sizes, (defaults, archived, edits))
+    # Before layer scaling, a panel could display the renderer's fallback
+    # family without ever binding the native inherited face. Never replace
+    # a family that the user or the archived source has already selected.
+    families = {p["gid"] for p in (*archived, *edits) if p["prop"] == "fontfamily"}
+    inherited = {
+        p["gid"]: p
+        for p in defaults
+        if p["prop"] == "fontfamily" and p["value"] == origintext.INHERITED_FAMILY
+    }
+    updates = []
+    for gid, value in requested.items():
+        if gid not in native or not gid.endswith((".xticks", ".yticks", ".xlabel", ".ylabel")):
+            continue
+        field = fields.get((gid, "fontsize"))
+        if field is None:
+            continue
+        _, control, encoding = field
+        if encoding == "paired_tick":
+            _, control, encoding = control
+        if encoding == "scaled_points" and control[2] == "integer_points":
+            scale, units = control[1], 1
+        elif encoding == "text_format" and control is not None:
+            scale, units = control, 100
+        else:
+            continue
+        if scale == 1:
+            continue
+        if gid.endswith((".xticks", ".yticks")) and gid in inherited and gid not in families:
+            updates.append(inherited[gid])
+        if value == native[gid]:
+            continue
+        if value == before.get(gid) and math.isclose(value * scale, native[gid], rel_tol=1e-12):
+            result = native[gid]
+        else:
+            nominal = max(1, math.floor(value / scale * units + 0.5)) / units
+            result = origintext.page_points(nominal, scale)
+        if not math.isclose(value, result, rel_tol=1e-12):
+            updates.append(make_patch(gid, "fontsize", result))
+    return updates
+
+
+def missing_tick_inks(native, *saved):
+    """Find new native paint bindings absent from the given archived axes."""
+    marks = {
+        key: group["color"]
+        for key, group in native.get("tick_marks", {}).items()
+        if "color" in group
+        and all(
+            key in axis.get("tick_marks", {}) and "color" not in axis["tick_marks"][key]
+            for axis in saved
+        )
+    }
+    labels = {
+        dim: side
+        for dim, side in native.get("tick_label_spines", {}).items()
+        if all(dim not in axis.get("tick_label_spines", {}) for axis in saved)
+    }
+    return marks, labels
+
+
+def missing_bottom_anchor(native, *saved):
+    """Only upgrade panels that never specified a bottom tick placement."""
+    pad = native.get("tick_label_pad", {}).get("x")
+    if (
+        isinstance(pad, dict)
+        and pad.get("anchor") == "auto"
+        and all("x" not in axis.get("tick_label_pad", {}) for axis in saved)
+    ):
+        return pad
+    return None
+
+
+def _axis_layer(axis, layout):
+    for layer in layout.get("layers", ()):
+        if axis["id"].startswith(layer["prefix"]):
+            return layer
+    return {}
+
+
+def _axis_layout(axis, layout):
+    return _axis_layer(axis, layout).get("layout", layout)
+
+
+def missing_tick_groups(axes, layout):
+    return [
+        index
+        for index, axis in enumerate(axes)
+        if "tick_marks" not in axis and _axis_layout(axis, layout).get("tick_mark_frames")
+    ]
+
+
+def restore_tick_groups(restored, native, missing, manifest):
+    """Add the original scale bindings, keeping each displayed minor length fixed."""
+    owners = set()
+    for index in missing:
+        axis = native[index]
+        if "tick_geometry" not in axis:
+            continue
+        for key in ("tick_marks", "tick_geometry", "minor_tick_length_ratio", "tick_label_spines"):
+            if key in axis:
+                restored[index][key] = axis[key]
+        for dim in ("x", "y"):
+            if dim + "_minor" in axis["tick_marks"]:
+                owners.add(f"axes_{index}.{dim}ticks")
+    return [
+        make_patch(element["gid"], "minor_length", field["value"])
+        for element in manifest["elements"]
+        if element["gid"] in owners
+        for field in element["editable"]
+        if field["prop"] == "minor_length" and "value" in field
+    ]
+
+
+def cartesian_scales(axes, layout):
+    scales = {}
+    for i, axis in enumerate(axes):
+        layer = _axis_layer(axis, layout)
+        if factor := layer.get("layout", layout).get("cartesian_scale"):
+            scales[f"axes_{i}"] = factor
+            # Child rulers are numbered after the figure axes on composite pages.
+            for j in range(len(axis.get("secondary_ticks", ()))):
+                child = f"axes_{j + 1}"
+                scales[layer.get("owners", {}).get(child, child)] = factor
+    return scales
+
+
+def restore_page_points(live, modern, scales, archived, edits, defaults):
+    """Replace former nominal defaults only after the old source model matched."""
+    previous, current = (
+        {(p["gid"], p["prop"]): p["value"] for p in patches} for patches in (archived, edits)
+    )
+    axes = list(live)
+    for i, (axis, native) in enumerate(zip(live, modern, strict=True)):
+        if f"axes_{i}" not in scales:
+            continue
+        restored = restore_tick_styles(axis, native)
+        # These defaults live in the source model. User edits on top of them
+        # are separate overrides and must stay in physical page units.
+        for key in ("gridlines", "tick_marks", "tick_geometry"):
+            if key in native and key in axis:
+                restored[key] = native[key]
+        axes[i] = restored
+    extra = []
+    for patch in defaults:
+        gid, prop, value = patch["gid"], patch["prop"], patch["value"]
+        owner, _, role = gid.partition(".")
+        if owner not in scales or (gid, prop) not in previous:
+            continue
+        if not (
+            (not role and prop.startswith("spine_") and prop.endswith("_linewidth"))
+            or (
+                role in ("xticks", "yticks")
+                and prop in ("length", "minor_length", "width", "minor_width")
+            )
+            or (role in ("xticks", "yticks", "xlabel", "ylabel") and prop == "fontsize")
+        ):
+            continue
+        old = previous[gid, prop]
+        if current.get((gid, prop)) == old and old != value:
+            extra.append(patch)
+    return axes, extra
+
+
+def _tick_records(axis, layout):
+    cartesian = _axis_layout(axis, layout).get("cartesian")
+    return cartesian.edges if cartesian else {}
+
+
+def missing_axis_styles(native, *saved):
+    return {
+        key
+        for key in ("tick_geometry", "spine_fill_links")
+        if key in native and all(key not in axis and axis.get("tick_marks") for axis in saved)
+    }
+
+
+def needs_tick_preview(native, live, layout):
+    if missing_axis_styles(native, live):
+        return True
+    marks, labels = missing_tick_inks(native, live)
+    if labels or not marks:
+        return bool(labels)
+    edges = _tick_records(native, layout)
+    for name, color in marks.items():
+        dim, level = name.split("_")
+        group = live["tick_marks"][name]
+        edge = edges.get((dim, "far" if group["far"] else "near"))
+        # Panels that lacked both fields behind a formatter already
+        # preserve their displayed defaults through the measured pens.
+        # Replacing those defaults in a preview would change old widths.
+        if not (
+            color == "spine"
+            and "width" not in group
+            and isinstance(edge, Edge)
+            and edge.formatted_pen(level)
+        ):
+            return True
+    return False
+
+
+def archived_tick_widths(axis, archived, layout):
+    """Older axes can have known tick widths on one edge and implicit widths on another."""
+    groups = axis.get("tick_marks", {})
+    previous = archived.get("tick_marks", {})
+    missing = [
+        name
+        for name, mark in groups.items()
+        if "width" in mark and name in previous and "width" not in previous[name]
+    ]
+    if not missing:
+        return axis
+    edges = _tick_records(axis, layout)
+    if not edges:
+        return axis
+    groups = dict(groups)
+    ratios = dict(axis.get("minor_tick_length_ratio", {}))
+    for name in missing:
+        dim, level = name.split("_")
+        sides = [side for side in ("near", "far") if groups[name][side]] or ["near"]
+        for side in sides:
+            edge = edges.get((dim, side))
+            if not isinstance(edge, Edge):
+                continue
+            # A previously opaque display or formatter could hide explicit
+            # widths. Compact records could also hide the automatic pens.
+            if edge.compact or edge.formatted_pen(level):
+                groups[name] = {k: v for k, v in groups[name].items() if k != "width"}
+                if (
+                    edge.compact
+                    and level == "minor"
+                    and dim not in archived.get("minor_tick_length_ratio", {})
+                ):
+                    ratios.pop(dim, None)
+                break
+    restored = {**axis, "tick_marks": groups}
+    if ratios:
+        restored["minor_tick_length_ratio"] = ratios
+    else:
+        restored.pop("minor_tick_length_ratio", None)
+    return restored
+
+
+def restore_tick_styles(live, native):
+    """Merge previously unbound pen defaults into an editable layout preview."""
+    inks, labels = missing_tick_inks(native, live)
+    # A shared axis can expose only widths on one dimension. Upgrading
+    # the other dimension alone would leave a half-upgraded binding.
+    marks = inks.keys() | {
+        group
+        for group, mark in live.get("tick_marks", {}).items()
+        if "width" not in mark and "width" in native.get("tick_marks", {}).get(group, {})
+    }
+    restored = dict(live)
+    for key in missing_axis_styles(native, live):
+        restored[key] = native[key]
+    if marks:
+        restored["tick_marks"] = {
+            group: {**native["tick_marks"][group], **mark} if group in marks else mark
+            for group, mark in live["tick_marks"].items()
+        }
+        ratios = {
+            dim: ratio
+            for dim, ratio in native.get("minor_tick_length_ratio", {}).items()
+            if dim + "_minor" in marks
+        }
+        if ratios:
+            restored["minor_tick_length_ratio"] = {
+                **ratios,
+                **live.get("minor_tick_length_ratio", {}),
+            }
+        if "zero_lines" in native and "zero_lines" not in live:
+            restored["zero_lines"] = native["zero_lines"]
+    if labels:
+        restored["tick_label_spines"] = {**live.get("tick_label_spines", {}), **labels}
+    if pad := missing_bottom_anchor(native, live):
+        restored["tick_label_pad"] = {**live.get("tick_label_pad", {}), "x": pad}
+    return restored
 
 
 def tick_rotation(label):
@@ -164,6 +460,14 @@ def tick_formats(logarithmic):
     return modes
 
 
+def fixed_tick_places(fmt):
+    """Decimal count shared by native label edges and projected numeric axes."""
+    places = next((n for (_, n), name in tick_formats(False).items() if name == fmt), None)
+    if places is None:
+        raise opju.OriginFormatError("Unsupported fixed decimal tick format")
+    return places
+
+
 def numeric_edge(raw, frame, *, include_hidden=False):
     """Read an independent decimal tick label record with no worksheet label source."""
     span = frame[1:]
@@ -211,6 +515,19 @@ class TickLabelRow:
     font_start: int
     font_end: int
 
+    def write_category_size(self, display, value):
+        units = round(value * 20)
+        if not 1 <= units <= 65535 or not math.isclose(value * 20, units):
+            raise opju.OriginFormatError("Category font size requires native twentieths of a point")
+        size, _ = opju.varint(display, self.child_frame)
+        end = self.child_body + size
+        child = (
+            display[self.child_body : self.font_start]
+            + opju.encode_varint(units)
+            + display[self.font_end : end]
+        )
+        return display[: self.child_frame] + opju.encode_varint(len(child)) + child + display[end:]
+
 
 @dataclass(frozen=True)
 class NamedTick:
@@ -242,6 +559,9 @@ class Edge:
         if bit not in self.scalars:
             return INHERITED_INK
         return opju.varint(self.scalars[bit][start:end], 0)[0].to_bytes(4, "little")
+
+    def formatted_pen(self, level):
+        return (91 in self.scalars or 114 in self.scalars) and _FIELDS[level] in self.scalars
 
     def tick_color(self, level):
         ink = self.tick_ink(level)
@@ -296,6 +616,80 @@ class Edge:
             raise opju.OriginFormatError("Unsupported panel strip fill")
         return start, stop, struct.pack("<I", fill)
 
+    def replace(self, updates, varbytes):
+        scalars = self.scalars.copy()
+        mask = bytearray(self.membership)
+        # A compact axis can end at the last used field. Grow its bitmap
+        # only when the edit actually adds a pen beyond the original end.
+        if updates.keys() & {"tick_inks", "major", "minor"}:
+            mask = mask.ljust(_FIELDS["minor"] // 8 + 1, b"\0")
+        if inks := updates.get("tick_inks"):
+            # Replace the later ink first if both belong to the same packed field.
+            for level, value in sorted(
+                inks.items(), key=lambda item: self.ink_offsets[item[0]], reverse=True
+            ):
+                bit, start, end = self.ink_offsets[level]
+                packet = scalars.get(bit, b"")
+                mask[bit // 8] |= 1 << (bit % 8)
+                scalars[bit] = (
+                    packet[:start] + varbytes(int.from_bytes(value, "little")) + packet[end:]
+                )
+        # Both rows share one packet. Replace the later child first so that
+        # resizing either counted member preserves the other's original offset.
+        row = self.label_row
+        if not row and ("category_fontsize" in updates or "row_format" in updates):
+            raise opju.OriginFormatError("Unresolved native tick label table")
+        if row and "category_fontsize" in updates:
+            scalars[91] = row.write_category_size(scalars[91], updates["category_fontsize"])
+        if row and "row_format" in updates:
+            text = updates["row_format"]
+            packet = scalars[91]
+            scalars[91] = (
+                packet[: row.format_frame] + varbytes(len(text)) + text + packet[row.format_end :]
+            )
+        if labels := updates.get("named_labels"):
+            display = bytearray(scalars[91])
+            for index, text in sorted(labels.items(), reverse=True):
+                slot = self.named_ticks[index]
+                if not isinstance(text, str) or any(
+                    token in text for token in ("\\", "%(", "$(", "\0")
+                ):
+                    raise opju.OriginFormatError("Unsupported named tick label")
+                encoded = text.encode("utf-8")
+                display[slot.frame : slot.end] = varbytes(len(encoded)) + encoded
+            scalars[91] = bytes(display)
+        suffix = self.suffix
+        if "panel_fill" in updates:
+            begin, end, _ = self.panel_fill()
+            suffix = suffix[:begin] + varbytes(updates["panel_fill"]) + suffix[end:]
+        for prop, value in updates.items():
+            if prop in (
+                "row_format",
+                "category_fontsize",
+                "named_labels",
+                "tick_inks",
+                "panel_fill",
+            ):
+                continue
+            if prop == "minor_count" and self.independent_scale is not None:
+                scalars[24] = varbytes(value)
+                continue
+            if prop in ("min", "max", "increment") and self.independent_scale is not None:
+                bit = {"min": 19, "max": 20, "increment": 21}[prop]
+                scalars[bit] = opju.encode_number(value)
+                continue
+            bit = _FIELDS[prop]
+            if bit >= self.first_opaque:
+                raise opju.OriginFormatError(
+                    "Unknown native axis property before the edited tick style"
+                )
+            mask[bit // 8] |= 1 << (bit % 8)
+            scalars[bit] = varbytes(value)
+        membership = bytes([len(mask)]) + mask
+        packet = self.version + bytes([len(membership)]) + membership
+        packet += b"".join(raw for _, raw in sorted(scalars.items())) + suffix
+        return varbytes(len(packet)) + packet
+
 
 @dataclass
 class EdgeStroke:
@@ -309,6 +703,31 @@ class EdgeStroke:
 
     def value(self, prop):
         return self.tick_style.get(prop, AUTO)
+
+    def replace(self, visible, updates, varbytes):
+        # An empty line style suppresses the edge stroke independently of
+        # the edge's tick marks. Its native presence bit and payload agree.
+        mask = bytearray(self.mask)
+        if visible:
+            mask[21] &= 0x7F
+        else:
+            mask[21] |= 0x80
+        style = {**self.tick_style, **updates}
+        length = b""
+        if "minor_length" in style:
+            bit = _FIELDS["minor_length"]
+            mask[bit // 8] |= 1 << (bit % 8)
+            length = varbytes(style["minor_length"])
+        pens = bytearray()
+        for level in ("major", "minor"):
+            bit = _FIELDS[level]
+            if level in style:
+                mask[bit // 8] |= 1 << (bit % 8)
+                pens.extend(varbytes(style[level]))
+        membership = bytes([len(mask)]) + mask
+        payload = b"\x0a\x04" + bytes([len(membership)]) + membership
+        payload += length + (b"\x00" if visible else b"\x00\x00") + self.scale + pens + self.tail
+        return self.start, self.end, varbytes(len(payload)) + payload
 
 
 def _edge_stroke(bits, mask, values, start, end):
@@ -440,6 +859,30 @@ class Cartesian:
         else:
             conflicts.add("minor_length")
         return widths, fixed, conflicts
+
+    def write(self, raw, updates, varbytes, *, mean_edits=None, stroke_edits=None):
+        body = bytearray(self.body)
+        groups = {}
+        for key, edits in (mean_edits or {}).items():
+            line = self.sample_guides[key] if key in self.sample_guides else self.mean_lines[key]
+            groups.setdefault(line.group, []).append(line.edited_record(self.body, edits))
+        replacements = []
+        for (outer, start, end), rows in groups.items():
+            group = bytearray(self.body[start:end])
+            for left, right, replacement in sorted(rows, reverse=True):
+                group[left - start : right - start] = replacement
+            replacements.append((outer, end, varbytes(len(group)) + group))
+        stroke_edits = stroke_edits or {}
+        for key in updates.keys() | stroke_edits.keys():
+            edge = self.edges[key]
+            if key in self.stroke_fields:
+                visible = stroke_edits.get(key, edge.visible)
+                replacements.append(edge.replace(visible, updates.get(key, {}), varbytes))
+            else:
+                replacements.append((edge.start, edge.end, edge.replace(updates[key], varbytes)))
+        for start, stop, packet in sorted(replacements, reverse=True):
+            body[start:stop] = packet
+        return opju.replace_axis_object(raw, self.length_at, self.start, self.end, self.value, body)
 
 
 def _sample_row(text):

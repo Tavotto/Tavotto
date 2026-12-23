@@ -31,6 +31,70 @@ class PlotOrder:
     def canonical(self, items):
         return [item for _, item in sorted(zip(self.numbers, items, strict=True))]
 
+    def prepare(self, edits, scaffold, manifest):
+        """Read the effective ranks from the shared inspector, including linked boundaries."""
+        roles = scaffold.get("roles", {})
+        groups = self.series_order()
+        if not any(edit["prop"] == "zorder" for edit in edits):
+            return edits, ()
+        gids = {
+            sid: roles["series:" + sid]["primary_gid"]
+            for group in groups
+            for sid in group
+            if "series:" + sid in roles
+        }
+        ordered_gids = set(gids.values())
+        rest = [e for e in edits if e["prop"] != "zorder" or e["gid"] not in ordered_gids]
+        if len(rest) == len(edits):
+            return edits, ()
+        ranks = {
+            el["gid"]: f["value"]
+            for el in (manifest or {}).get("elements", ())
+            if el["gid"] in ordered_gids
+            for f in el["editable"]
+            if f["prop"] == "zorder" and "value" in f
+        }
+        slots = {}
+        for group, numbers in zip(groups, self.groups, strict=True):
+            selected = {ranks.get(gids.get(sid)) for sid in group}
+            if len(selected) != 1:
+                raise opju.OriginFormatError("The band and its edges must stay together")
+            rank = selected.pop()
+            if type(rank) is not int or not 1 <= rank <= len(groups) or rank in slots:
+                raise opju.OriginFormatError("Missing or ambiguous plot order")
+            slots[rank] = numbers
+        target = tuple(i for rank in sorted(slots) for i in slots[rank])
+        return rest, target if target != self.numbers else ()
+
+    def reorder(self, raw, changes, target, rewrite_text):
+        """Move whole records after all pen and worksheet edits have settled."""
+        if sorted(target) != sorted(self.numbers):
+            raise opju.OriginFormatError("Incomplete native plot order")
+        first, last = self.spans[0][0], self.spans[-1][1]
+        edits = iter(sorted((s, e) for s, e in changes if s < last and e > first))
+        edit = next(edits, None)
+        blocks = {}
+        for key, (start, stop) in zip(self.numbers, self.spans, strict=True):
+            data = bytearray()
+            pos = start
+            while edit and edit[0] < stop:
+                left, right = edit
+                if not pos <= left < right <= stop:
+                    raise opju.OriginFormatError("An edit crosses a DataPlot boundary")
+                data.extend(raw[pos:left])
+                data.extend(changes.pop(edit))
+                pos = right
+                edit = next(edits, None)
+            data.extend(raw[pos:stop])
+            blocks[key] = data
+        changes[first, last] = b"".join(blocks[key] for key in target)
+        if self.legend:
+            record = changes.get(self.legend, raw[slice(*self.legend)])
+            new_numbers = {number: index for index, number in enumerate(target, 1)}
+            changes[self.legend] = rewrite_text(
+                record, {}, legend_numbers=[new_numbers[key] for key in self.numbers]
+            )
+
 
 def _end(raw, at, stop):
     # The property list and settings packet follow the sparse header.

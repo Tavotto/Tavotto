@@ -13,7 +13,7 @@ from pathlib import Path
 
 import pytest
 
-from tavotto.engine import atomicio, execspec, layoutsession, runconfig
+from tavotto.engine import atomicio, execspec, filelock, layoutsession, runconfig
 
 CID = "rc_0123456789ab"
 TOKENS = ["", " ", "中文", "--", "-3", "--opt=value", '"quoted"', "--opt", "--opt"]
@@ -419,7 +419,7 @@ def test_success_fallback_on_unsupported_lock_preserves_original_noarg_contract(
     def unsupported(_fd):
         raise OSError(errno.ENOSYS, "filesystem has no advisory lock")
 
-    monkeypatch.setattr(layoutsession, "_try_file_lock", unsupported)
+    monkeypatch.setattr(filelock, "_try_file_lock", unsupported)
 
     def invoke():
         reference = cfg.id if with_config else None

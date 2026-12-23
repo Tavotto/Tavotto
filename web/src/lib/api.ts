@@ -1,4 +1,5 @@
 import { PRODUCT_NAME } from './brand'
+import { effectiveOverride } from './effectiveOverride'
 import type { ChartSourceReceipt } from './chartSourceReceipts'
 import { figureSnapshotPreviewIdentity, sameFigureSnapshotReference } from './figureSnapshotPreview'
 import { figureOriginIdentity, sameFigureOrigin, validFigureOrigin, validFigureSnapshot } from './figureSnapshot'
@@ -19,6 +20,7 @@ import type { Remedy } from '@/lib/fixRemedy'
 import type { FigureExecutionProof } from '@/lib/figureExecutionProof'
 import type { CanvasObject, ChartSourceRef, ColorKeyOwned, FigureDocument, FigureOrigin, FigureSnapshot, LayoutGroup, PanelChartState, PanelObject, PanelOverride, ProjectDocument, SourceFont, StyleTokens } from '@/types/document'
 import { SCHEMA_CURRENT } from '@/types/document'
+import { identityBytes, validateChartBinding, validateChartModel, type ChartAxes, type ChartLegendBinding } from '@/types/chartModel'
 import type { PublicationProfile } from '@/lib/profile'
 import type { ManifestFrame } from '@/lib/figureFrame'
 import type { ComputedRenderFrame } from '@/lib/chartFrame'
@@ -380,6 +382,10 @@ export function backendCodeMsg(
   // 用 exists 而不是 defaultValue 判「有没有这条」：i18n 那边的
   // parseMissingKeyHandler 会把缺失的 key 原样吐回来（界面上看得见是哪条），
   // 那样 defaultValue 永远轮不到，缺文案时用户看到的就是 `backend.xxx`。
+  if (code === 'origin_copy_page_failed' && typeof params?.reason === 'string' && params.reason !== code) {
+    const detail = backendCodeMsg(params.reason, params.cause as Record<string, unknown> | undefined, params.reason)
+    return msg('backend.origin_copy_page_failed', { page: params.page, detail }, 'errors')
+  }
   if (code === 'artifact_source_unavailable') return artifactErrorMsg({ params })
   // T03：用户给了参数但脚本仍因参数停下——同一个稳定码，文案不能再说"没带参数"
   if (code === 'script_needs_arguments' && Number(params?.argv_count) > 0) {
@@ -3226,6 +3232,700 @@ export interface ImportedAsset {
   bytes: number
 }
 
+/** Recover a page-local preview only when the batch identifies one submitted panel. */
+export function originCopyPageError(err: unknown, pages: PanelObject[]) {
+  if (!(err instanceof ApiError) || err.status !== 409 || err.body.code !== 'origin_copy_page_failed') return null
+  const params = err.body.params as { page?: unknown; reason?: unknown; cause?: unknown } | undefined
+  if (typeof params?.page !== 'string' || !params.page || typeof params.reason !== 'string' ||
+    !params.cause || typeof params.cause !== 'object' || Array.isArray(params.cause)) return null
+  const owners = pages.filter(p => p.originProject?.page === params.page)
+  if (owners.length !== 1) return null
+  return { panel: owners[0], cause: new ApiError(err.message, err.status, {
+    code: params.reason, params: params.cause,
+  }, err.diagnosticRef) }
+}
+
+export function originSolidTextEdits(err: unknown): PanelOverride[] | null {
+  if (!(err instanceof ApiError) || err.status !== 409 || err.body.code !== 'origin_copy_text_opacity') return null
+  const patches = (err.body.params as { patches?: unknown } | null)?.patches
+  if (!Array.isArray(patches) || !patches.length || patches.length % 2) return null
+  const seen = new Set<string>()
+  const out: PanelOverride[] = []
+  for (let i = 0; i < patches.length; i += 2) {
+    const color = patches[i]
+    const reset = patches[i + 1]
+    if (!color || !reset || typeof color.gid !== 'string' ||
+      !/^(?:axes_\d+\.[xy]label|fig\.texts_\d+)$/.test(color.gid) || seen.has(color.gid) ||
+      color.prop !== 'color' || typeof color.value !== 'string' || !/^#[a-f0-9]{6}$/i.test(color.value) ||
+      reset.gid !== color.gid || reset.prop !== 'alpha' || reset.value !== 1) return null
+    seen.add(color.gid)
+    out.push({ gid: color.gid, prop: 'color', value: color.value }, { gid: color.gid, prop: 'alpha', value: 1 })
+  }
+  return out
+}
+
+export function originLegendLayoutEdits(err: unknown): PanelOverride[] | null {
+  if (!(err instanceof ApiError)) return null
+  const heading = err.body.code === 'origin_copy_legend_title'
+  if (err.status === 409 && (heading || err.body.code === 'origin_copy_legend_frame')) {
+    const patches = (err.body.params as LegendPreview | null)?.patches
+    if (!Array.isArray(patches) || !patches.length) return null
+    return patches.every(p => {
+      if (!p || typeof p.gid !== 'string' || !/^axes_\d+\.legend$/.test(p.gid)) return false
+      if (heading) return p.prop === 'title_fontsize' && Number.isFinite(p.value) && p.value >= 3 && p.value <= 200
+      if (p.prop === 'frame_linewidth') return Number.isFinite(p.value) && p.value >= 0 && p.value <= 4
+      return (p.prop === 'facecolor' || p.prop === 'edgecolor') &&
+        typeof p.value === 'string' && /^#[a-f0-9]{6}$/i.test(p.value)
+    }) ? patches.map(({ gid, prop, value }) => ({ gid, prop, value })) : null
+  }
+  const size = err.body.code === 'origin_copy_legend_size'
+  if (!size && err.body.code !== 'origin_copy_legend_layout') return null
+  return legendPreviewEdits(err.body.params as LegendPreview | null, size)
+}
+
+type LegendPreview = { patches?: unknown; sample_layouts?: unknown; legend_scales?: unknown; half_point_legends?: unknown }
+
+function legendPreviewEdits(params: LegendPreview | null, size: boolean): PanelOverride[] | null {
+  const patches = params?.patches
+  if (!Array.isArray(patches) || !patches.length) return null
+  const scales = params?.legend_scales
+  if (scales !== undefined && (!scales || typeof scales !== 'object' || Array.isArray(scales))) return null
+  const halves = params?.half_point_legends ?? []
+  if (!Array.isArray(halves) || !halves.every(gid => typeof gid === 'string' && scales && Object.hasOwn(scales, gid))) return null
+  return patches.every(p => {
+    if (!p || typeof p.gid !== 'string') return false
+    if (params?.sample_layouts && !size) {
+      if (p.prop === 'fontfamily') return /^axes_\d+\.legend\.texts_\d+$/.test(p.gid) && typeof p.value === 'string'
+      if (!/^axes_\d+\.legend$/.test(p.gid)) return false
+      if (p.prop === 'facecolor' || p.prop === 'edgecolor') return typeof p.value === 'string' && /^(none|#[0-9a-f]{6})$/i.test(p.value)
+      if (p.prop === 'frame_rounded' || p.prop === 'frameon') return typeof p.value === 'boolean'
+      if (p.prop === 'framealpha') return Number.isFinite(p.value) && p.value >= 0 && p.value <= 1
+      if (p.prop === 'frame_linewidth' || p.prop === 'borderpad') return Number.isFinite(p.value) && p.value >= 0
+    }
+    if (!/^axes_\d+\.legend$/.test(p.gid)) return false
+    if (size || (params?.sample_layouts && p.prop === 'fontsize')) {
+      if (typeof p.value !== 'number' || !Number.isFinite(p.value) || p.value < 0 || p.value > 32767) return false
+      const scale = (scales as Record<string, unknown> | undefined)?.[p.gid]
+      if (scale === undefined) return p.prop === 'fontsize' && Number.isInteger(p.value * 2) && p.value >= 1
+      if (typeof scale !== 'number' || !Number.isFinite(scale) || scale <= 0 || scale > 100) return false
+      const matches = (nominal: number) => Math.abs(nominal * scale - p.value) <= 2 * Number.EPSILON * p.value
+      if (p.prop === 'frame_linewidth') {
+        const units = Math.round(p.value / scale * 500)
+        return units <= 65535 && matches(units / 500)
+      }
+      const step = halves.includes(p.gid) ? 0.5 : 1
+      const nominal = Math.round(p.value / scale / step) * step
+      return p.prop === 'fontsize' && nominal >= step && nominal <= 32767 && matches(nominal)
+    }
+    if (p.prop === 'ncol') return Number.isInteger(p.value) && p.value >= 1 && p.value <= 6
+    if (p.prop === 'columnspacing') return Number.isFinite(p.value) && p.value >= 0 && p.value <= 6
+    if (p.prop === 'loc_frac') return Array.isArray(p.value) && p.value.length === 2 && p.value.every(Number.isFinite)
+    return ['handlelength', 'handletextpad', 'labelspacing'].includes(p.prop) && Number.isFinite(p.value) && p.value >= 0
+  }) ? patches.map(({ gid, prop, value }) => ({ gid, prop, value })) : null
+}
+
+function originAxisFontDefault(p: PanelOverride) {
+  const ticks = /^axes_\d+\.[xy]ticks$/.test(p.gid)
+  const bar = /^axes_\d+\.colorbar$/.test(p.gid)
+  if (ticks && p.prop === 'fontfamily') return typeof p.value === 'string' && p.value.trim().length > 0
+  if (ticks && p.prop === 'weight') return p.value === 'bold'
+  if (ticks && p.prop === 'style') return p.value === 'italic'
+  if (bar && p.prop === 'tick_color') return typeof p.value === 'string' && /^#[0-9a-f]{6}$/i.test(p.value)
+  if (typeof p.value !== 'number' || !Number.isFinite(p.value) || p.value <= 0 || p.value > 32767) return false
+  return bar ? p.prop === 'tick_fontsize' : (ticks || /^axes_\d+\.[xy]label$/.test(p.gid)) && p.prop === 'fontsize'
+}
+
+// Mirror svgchart._scaffold_legends. Only the first key on an axis receives
+// axes_N.legend. Keys spanning separate axes belong to the figure unless anchored.
+function originAxisLegends({ model, binding }: PanelChartState) {
+  const result = new Map<string, ChartLegendBinding>()
+  if (!binding.legend?.length) return result
+  const hosts = new Map(model.axes.map(ax => [ax.id, ax.right_y_of ?? ax.id]))
+  const series = new Map(model.series.map(s => [s.id, hosts.get(s.axes)]))
+  for (const key of binding.legend) {
+    let owner = key.axes
+    if (!owner) {
+      const samples = new Set(key.entries.flatMap(e => e.series ? [series.get(e.series)] : []))
+      if (samples.size > 1) continue
+      owner = samples.size ? [...samples][0] : model.axes[0].id
+    }
+    if (owner && !result.has(owner)) result.set(owner, key)
+  }
+  return result
+}
+
+export function originSourceLayoutEdit(err: unknown, fileId: string, previous?: PanelChartState): {
+  chart: PanelChartState
+  source: ChartSourceRef
+  patches: PanelOverride[]
+  resetLegendAnchors?: Set<string>
+  resetAnnotations?: Set<string>
+} | null {
+  if (!(err instanceof ApiError)) return null
+  const annotations = err.body.code === 'origin_copy_annotation_layout'
+  const symbols = err.body.code === 'origin_copy_symbol_layout'
+  if (!annotations && !symbols && err.body.code !== 'origin_copy_drawing_layout' && err.body.code !== 'origin_copy_axis_layout') return null
+  const grid = err.body.code === 'origin_copy_axis_layout'
+  const data = err.body.params as { chart?: PanelChartState; source?: ChartSourceRef; patches?: PanelOverride[]; reset_legend_anchors?: unknown; reset_annotations?: unknown } | null
+  const chart = data?.chart, source = data?.source, patches = data?.patches
+  if (!chart || !source || source.schema !== 1 || source.sourceId !== fileId || !/^[a-f0-9]{64}$/.test(source.bytesSha256) ||
+    !Number.isSafeInteger(source.sizeBytes) || source.sizeBytes <= 0 || !validateChartModel(chart.model).ok ||
+    source.sceneDigest !== chart.model.scene_digest || !validateChartBinding(chart.binding, chart.model).ok ||
+    !Array.isArray(patches)) return null
+  const legends = originAxisLegends(chart)
+  const measured = new Set<string>()
+  const before = previous?.model
+  const samePlots = before && before.data_digest === chart.model.data_digest && before.scene_digest === source.sceneDigest &&
+    before.series.length === chart.model.series.length && before.series.every((old, i) => {
+      const s = chart.model.series[i]
+      return s.id === old.id && s.kind === old.kind && s.axes === old.axes && s.x === old.x && s.y === old.y
+    })
+  // A restored symbol and a scaled text box can live in different layers.
+  // Only the same free legend may adopt its native anchor on another layer.
+  const inherited = new Set<string>()
+  if ((annotations || symbols) && samePlots && previous) {
+    const old = originAxisLegends(previous)
+    for (const [axis, key] of legends) {
+      const prior = old.get(axis)
+      if (key.anchor && prior?.id === key.id && !prior.anchor) inherited.add(axis)
+    }
+  }
+  const withLegendSettings = (axes: Set<string>, settings: PanelOverride[]) => {
+    const owners = new Set(chart.model.axes.flatMap((axis, i) =>
+      axes.has(axis.id) && legends.get(axis.id)?.anchor ? [`axes_${i}.legend`] : []))
+    if (settings.length && (!legendPreviewEdits({ ...data, patches: settings, sample_layouts: true }, false) ||
+        !settings.every(p => owners.has(p.gid.split('.texts_')[0]) ||
+          (measured.has(p.gid) && ['handlelength', 'handletextpad', 'labelspacing', 'loc_frac'].includes(p.prop))))) return null
+    const resets = data?.reset_legend_anchors ?? []
+    if (!Array.isArray(resets) || !resets.every(gid => owners.has(gid))) return null
+    return { chart, source, patches, ...(resets.length ? { resetLegendAnchors: new Set<string>(resets) } : {}) }
+  }
+  if (symbols) {
+    const groups = new Set(chart.model.series.flatMap(s => (s.kind === 'scatter' || (s.kind === 'line' && !s.bar_anchor && s.style?.marker)) &&
+      s.style_sources?.markersize && s.style_sources.markersize === s.style_sources.linewidth ? [s.axes] : []))
+    // Older imports could link a whole layer even when each scatter owns
+    // its pen. Only the same worksheet and the same plots may detach it.
+    if (samePlots) {
+      const owners = new Map(before.series.filter(s => s.kind === 'scatter').map(s => [s.id, s.axes]))
+      chart.model.series.forEach((s, i) => {
+        const prior = before.series[i], old = prior.style_sources
+        const detached = s.kind === 'scatter' && old?.markersize && old.markersize === old.linewidth &&
+          !s.style_sources?.markersize && !s.style_sources?.linewidth && s.style?.marker &&
+          s.style.markersize !== undefined && s.style.linewidth !== undefined && owners.get(old.markersize) === s.axes
+        const open = (s.kind === 'scatter' || s.kind === 'line') && s.style?.marker &&
+          s.style.marker === prior.style?.marker && (
+            (!prior.style.markerfacecolor && s.style.markerfacecolor === '#FFFFFF') ||
+            (s.style.markerfacecolor === prior.style.markerfacecolor && !prior.marker_geometry &&
+              s.marker_geometry?.some(m => m.shape === s.style?.marker && m.interior === 'open'))
+          )
+        if (detached || open) groups.add(s.axes)
+      })
+      // Restoring a linked label can change the measured gap even in a
+      // freely positioned legend. It never authorizes resetting the anchor.
+      chart.model.axes.forEach((axis, i) => {
+        if (groups.has(axis.id) && legends.get(axis.id)?.entries.some(e => e.worksheet_label)) measured.add(`axes_${i}.legend`)
+      })
+    }
+    return err.status === 409 && groups.size ? withLegendSettings(new Set([...groups, ...inherited]), patches) : null
+  }
+  if (annotations) {
+    // Numbered notes can shift when one of them becomes a legend. The
+    // backend has checked the previous defaults against the displayed page.
+    const ids = data?.reset_annotations
+    const annotation = (gid: unknown) => typeof gid === 'string' &&
+      /^(?:fig\.texts_\d+|axes_\d+\.legend(?:\.texts_\d+)?)$/.test(gid)
+    if (err.status !== 409 || !chart.binding.legend?.length ||
+      !Array.isArray(ids) || !ids.every(annotation)) return null
+    if (data?.reset_legend_anchors !== undefined) {
+      if (!inherited.size || ids.length) return null
+      const layout = withLegendSettings(inherited, patches)
+      return layout && { ...layout, resetAnnotations: new Set<string>() }
+    }
+    const valid = patches.every(p => {
+      if (!p || !annotation(p.gid)) return false
+      if (p.prop === 'text') return validOriginCaptions([p], chart)
+      const note = /^fig\.texts_(\d+)$/.exec(p.gid)
+      if (note) {
+        if (!chart.model.texts?.[Number(note[1])]) return false
+        if (p.prop === 'visible') return typeof p.value === 'boolean'
+        if (p.prop === 'fontfamily') return typeof p.value === 'string' && p.value.length > 0
+        if (p.prop === 'rotation') return Number.isFinite(p.value)
+        if (p.prop === 'fontsize') return typeof p.value === 'number' && p.value > 0 && p.value <= 32767
+        return p.prop === 'pos_frac' && Array.isArray(p.value) && p.value.length === 2 && p.value.every(Number.isFinite)
+      }
+      const axis = chart.model.axes[Number(p.gid.split('.')[0].slice(5))]
+      if (!axis) return false
+      const row = /\.texts_(\d+)$/.exec(p.gid)
+      const key = legends.get(axis.id)
+      if (!key || (row && !key.entries.some(e => e.index === Number(row[1])))) return false
+      return p.prop === 'visible' ? typeof p.value === 'boolean' : !!legendPreviewEdits({ ...data, patches: [p], sample_layouts: true }, false)
+    })
+    return valid ? { chart, source, patches, resetAnnotations: new Set<string>(ids) } : null
+  }
+  if (grid) {
+    if (validOriginCaptions(patches, chart) && (chart.model.series.some(s => s.row_x_start !== undefined) ||
+      chart.model.axes.some(ax => Object.values(ax.log_ticks ?? {}).some(t => t?.linear_region || t?.linear_break)))) return { chart, source, patches }
+    const [matrix] = chart.model.series
+    const frame = chart.model.axes[0]?.mirrored_axis_pens
+    const guide = matrix?.cbar_node && matrix.image_spec?.colorbar_style?.label_cell && !matrix.image_spec.horizontal_endcap_pt
+    if (chart.model.axes.length === 1 && chart.model.series.length === 1 && matrix.kind === 'image' && (guide || frame)) {
+      const linkedPen = (p: PanelOverride) => {
+        if (p.gid !== 'axes_0' || !frame) return false
+        const side = /^spine_(top|bottom|left|right)(?:_(color|linewidth))?$/.exec(p.prop)
+        if (!side) return false
+        const [near, far, pen] = side[1] === 'top' || side[1] === 'bottom'
+          ? ['bottom', 'top', frame.x] as const : ['left', 'right', frame.y] as const
+        if (!pen) return false
+        if (side[2] === 'color') return typeof p.value === 'string' && /^#[0-9a-f]{6}$/i.test(p.value)
+        if (side[2] === 'linewidth') return typeof p.value === 'number' && Number.isFinite(p.value) && p.value >= 0
+        return side[1] === (pen.source === 'near' ? far : near) && typeof p.value === 'boolean'
+      }
+      return patches.every(p => p && (linkedPen(p) || guide && (p.gid === 'axes_1.colorbar' || p.gid === 'axes_1.yticks') && originAxisFontDefault(p)))
+        ? { chart, source, patches } : null
+    }
+    // Older Cartesian panels stored nominal widths beside the scaled text.
+    // Only restore physical sizes for the axes present on this source page.
+    // Child tick axes follow the data axes and colour bars in renderer order.
+    const rulers = new Map<string, ChartAxes>()
+    let child = chart.model.axes.length + chart.model.series.filter(s => s.cbar_node).length
+    for (const ax of chart.model.axes) {
+      for (const dim of ['x', 'y'] as const) {
+        if (ax.secondary_ticks?.[dim]) rulers.set(`axes_${child++}.${dim}ticks`, ax)
+      }
+      if (ax.tick_label_table) child++
+    }
+    const axisSizes = patches.filter(p => typeof p?.gid === 'string' && !p.gid.includes('.legend'))
+    const legendSizes = patches.filter(p => typeof p?.gid === 'string' && p.gid.includes('.legend'))
+    if (axisSizes.length && axisSizes.length + legendSizes.length === patches.length && axisSizes.every(p => {
+      if (!p || typeof p.gid !== 'string' || typeof p.prop !== 'string' ||
+          typeof p.value !== 'number' || !Number.isFinite(p.value) || p.value < 0) return false
+      const match = /^axes_(0|[1-9]\d*)(?:\.([xy])(ticks|label))?$/.exec(p.gid)
+      if (!match) return false
+      const ruler = rulers.get(p.gid)
+      const axis = ruler ?? chart.model.axes[Number(match[1])]
+      if (!axis?.tick_marks || !axis.gridlines) return false
+      if (ruler) return p.prop === 'fontsize' ? p.value > 0 : /^(minor_)?(length|width)$/.test(p.prop)
+      if (!match[2]) return /^spine_(top|bottom|left|right)_linewidth$/.test(p.prop)
+      if (match[3] === 'ticks' && p.prop === 'minor_length') {
+        const key = match[2] === 'x' ? 'x_minor' : 'y_minor'
+        return !!axis.tick_geometry && !!axis.tick_marks[key]
+      }
+      return (match[3] === 'ticks' && p.prop === 'length') || (p.prop === 'fontsize' && p.value > 0)
+    })) {
+      return withLegendSettings(new Set(chart.model.axes.filter(axis => axis.tick_marks).map(axis => axis.id)), legendSizes)
+    }
+    const bottomText = new Set(chart.model.axes.flatMap((ax, i) =>
+      ax.xlabel_tick_clearance?.offset_pt && !ax.xlabel_tick_clearance.alignment
+        ? [`axes_${i}.xticks`, `axes_${i}.xlabel`] : []))
+    const bottomFont = (p: PanelOverride) => p && bottomText.has(p.gid) &&
+      p.prop === 'fontfamily' && typeof p.value === 'string' && p.value.length > 0
+    // A restored pen is part of the axis model. No override should
+    // replace an edit the user already has on that tick group.
+    const tickPens = chart.model.axes.some(ax => ax.tick_geometry !== undefined || ax.spine_fill_links !== undefined ||
+      Object.values(ax.tick_marks ?? {}).some(mark => mark?.color !== undefined) ||
+      Object.keys(ax.tick_label_spines ?? {}).length > 0)
+    if ((!(tickPens && !patches.length) && !patches.some(bottomFont)) || !patches.every(p => p && bottomFont(p))) return null
+  } else if (chart.model.axes.some(ax => ax.direction_arrows?.some(line => line.space)) ||
+    (patches.some(p => p?.prop === 'text') && chart.model.axes.some(ax => ax.series_order))) {
+    if (!validOriginCaptions(patches, chart)) return null
+  } else if (!patches.every(p => p && /^axes_0\.(?:fill|lines)_\d+$/.test(p.gid) && p.prop === 'visible' && p.value === false)) return null
+  return { chart, source, patches }
+}
+
+export function originLegendMetricEdit(err: unknown, chart: PanelChartState | undefined): PanelChartState | null {
+  const legends = chart?.binding.legend
+  if (!chart || !legends || !(err instanceof ApiError) || err.body.code !== 'origin_copy_legend_layout') return null
+  const params = err.body.params as { typographic_legends?: unknown; sample_layouts?: unknown; patches?: unknown } | null
+  const ids = params?.typographic_legends ?? []
+  if (!Array.isArray(ids) || new Set(ids).size !== ids.length) return null
+  const eligible = new Set(legends.filter(leg => !leg.label_metrics).map(leg => leg.id))
+  if (!ids.every(id => eligible.has(id))) return null
+  const layouts = params?.sample_layouts ?? {}
+  if (!layouts || typeof layouts !== 'object' || Array.isArray(layouts)) return null
+  const samples = new Map<string, Partial<ChartLegendBinding>>()
+  for (const [id, layout] of Object.entries(layouts)) {
+    const current = legends.find(leg => leg.id === id)
+    if (!current || !layout || typeof layout !== 'object' || Array.isArray(layout)) return null
+    const keys = Object.keys(layout)
+    const frameKeys = keys.filter(k => k !== 'column_layout' || k in current)
+    const replacesFrame = frameKeys.length === 2 && frameKeys.includes('row_padding') && frameKeys.includes('frame_outset')
+      && current.row_padding !== undefined && (current.frame_outset ?? 0) > 0
+      && 'frame_outset' in layout && layout.frame_outset === 0
+    if (!keys.length || !replacesFrame && !keys.every(k => k === 'rect'
+      ? 'frame_outset' in layout && !('frame_outset' in current)
+      : ['anchor', 'handle_height', 'row_padding', 'frame_over_keys', 'frame_outset', 'column_layout'].includes(k) && !(k in current))) return null
+    samples.set(id, layout)
+  }
+  if ((!ids.length && !samples.size) || !Array.isArray(params?.patches) || (params.patches.length && !originLegendLayoutEdits(err))) return null
+  const legend = legends.map(leg => ({ ...leg, ...samples.get(leg.id), ...(ids.includes(leg.id) ? { label_metrics: 'typographic' as const } : {}) }))
+  const binding = { ...chart.binding, legend }
+  return validateChartBinding(binding, chart.model).ok ? { ...chart, binding } : null
+}
+
+export function originAxisStyleEdits(err: unknown, chart?: PanelChartState): PanelOverride[] | null {
+  if (!(err instanceof ApiError)) return null
+  if (err.body.code === 'origin_copy_column_styles') {
+    const patches = (err.body.params as { patches?: unknown } | null)?.patches
+    if (err.status !== 409 || !chart || !Array.isArray(patches) || !patches.length) return null
+    const { axes, series, dataset } = chart.model
+    // Row annotations are only resolved on axes with one bar series.
+    const rows = new Map<string, number>()
+    for (const s of series) {
+      if (s.kind === 'bar') rows.set(s.axes, rows.has(s.axes) ? 0 : dataset.columns[s.y]?.length ?? 0)
+    }
+    const seen = new Set<string>()
+    const edits: PanelOverride[] = []
+    for (const p of patches) {
+      const match = typeof p?.gid === 'string' && /^axes_(0|[1-9]\d*)\.barseries_0\.bar_(0|[1-9]\d*)$/.exec(p.gid)
+      if (!match || Number(match[2]) >= (rows.get(axes[Number(match[1])]?.id) ?? 0)) return null
+      const hide = p.prop === 'visible' && p.value === false
+      const color = (p.prop === 'facecolor' || p.prop === 'edgecolor') &&
+        typeof p.value === 'string' && /^#[a-f0-9]{6}$/i.test(p.value)
+      const key = p.gid + '.' + p.prop
+      if ((!hide && !color) || seen.has(key)) return null
+      seen.add(key)
+      edits.push({ gid: p.gid, prop: p.prop, value: p.value })
+    }
+    return edits
+  }
+  if (err.body.code === 'origin_copy_minor_step') {
+    const patches = (err.body.params as { patches?: unknown } | null)?.patches
+    if (!Array.isArray(patches) || !patches.length) return null
+    const seen = new Set<string>()
+    const edits: PanelOverride[] = []
+    for (const p of patches) {
+      if (!p || typeof p.gid !== 'string' || !/^axes_\d+\.[xy]ticks$/.test(p.gid) || seen.has(p.gid) ||
+        p.prop !== 'minor_step' || !Number.isFinite(p.value) || p.value <= 0) return null
+      seen.add(p.gid)
+      edits.push({ gid: p.gid, prop: p.prop, value: p.value })
+    }
+    return edits
+  }
+  if (err.body.code === 'origin_copy_scale_ticks') {
+    const patches = (err.body.params as { patches?: unknown } | null)?.patches
+    if (!Array.isArray(patches) || !patches.length || patches.length % 3) return null
+    const seen = new Set<string>()
+    const edits: PanelOverride[] = []
+    for (let i = 0; i < patches.length; i += 3) {
+      const [mode, step, ticks] = patches.slice(i, i + 3)
+      const gid = mode?.gid
+      if (typeof gid !== 'string' || !/^axes_\d+\.[xy]ticks$/.test(gid) || seen.has(gid) ||
+        mode.prop !== 'major_mode' || mode.value !== 'fixed' ||
+        step?.gid !== gid || step.prop !== 'major_step' || step.value !== 0 ||
+        ticks?.gid !== gid || ticks.prop !== 'major_values' ||
+        !Array.isArray(ticks.value) || !ticks.value.length || ticks.value.length > 1025 ||
+        !ticks.value.every((v: number, j: number) => Number.isFinite(v) && (!j || v > ticks.value[j - 1]))) return null
+      seen.add(gid)
+      edits.push(...[mode, step, ticks].map(({ prop, value }) => ({ gid, prop, value })))
+    }
+    return edits
+  }
+  const font = err.body.code === 'origin_copy_axis_font'
+  const width = err.body.code === 'origin_copy_scale_tick_width'
+  const points = err.body.code === 'origin_copy_axis_points'
+  if (!font && !width && !points && err.body.code !== 'origin_copy_scale_tick_length') return null
+  const patches = (err.body.params as { patches?: unknown } | null)?.patches
+  if (!Array.isArray(patches) || !patches.length) return null
+  return patches.every(p => {
+    if (!p || typeof p.gid !== 'string') return false
+    if (font) {
+      const label = /^axes_(\d+)\.texts_(\d+)$/.exec(p.gid)
+      if (!label) return originAxisFontDefault(p)
+      if (!chart || p.prop !== 'fontsize' || !Number.isInteger(p.value) || p.value < 1 || p.value > 256) return false
+      const axis = chart.model.axes[Number(label[1])]
+      const strip = axis && chart.model.series.find(s => s.axes === axis.id && s.bridge?.panel_header)?.bridge
+      const groups = strip?.group_column && chart.model.dataset.columns[strip.group_column]
+      return !!groups && Number(label[2]) < new Set(groups).size
+    }
+    if (!Number.isFinite(p.value)) return false
+    if (points) return typeof p.prop === 'string' && p.value >= 0 && (
+      (/^axes_\d+$/.test(p.gid) && /^(?:spine_(?:left|right|top|bottom)|grid)_linewidth$/.test(p.prop)) ||
+      (/^axes_\d+\.lines_\d+$/.test(p.gid) && ['linewidth', 'markersize'].includes(p.prop)) ||
+      (/^axes_\d+\.[xy]ticks$/.test(p.gid) && /^(minor_)?(length|width)$/.test(p.prop)))
+    if (width) return /^axes_\d+\.[xy]ticks$/.test(p.gid) && ['axline_width', 'width', 'minor_width'].includes(p.prop) && p.value > 0
+    return /^axes_\d+\.[xy]ticks$/.test(p.gid) && ['length', 'minor_length'].includes(p.prop) && p.value >= 0
+  }) ? patches.map(({ gid, prop, value }) => ({ gid, prop, value })) : null
+}
+
+export function originPositionEdits(err: unknown): PanelOverride[] | null {
+  if (!(err instanceof ApiError)) return null
+  const viewport = err.body.code === 'origin_copy_viewport'
+  if (!viewport && err.body.code !== 'origin_copy_title_position') return null
+  const patches = (err.body.params as { patches?: unknown } | null)?.patches
+  if (!Array.isArray(patches) || !patches.length) return null
+  return patches.every(p => {
+    if (!p || typeof p.gid !== 'string' || !Array.isArray(p.value) || !p.value.every(Number.isFinite)) return false
+    return viewport
+      ? /^axes_\d+$/.test(p.gid) && p.prop === 'position' && p.value.length === 4 && p.value[2] > 0 && p.value[3] > 0
+      : /^(?:axes_\d+\.[xy]label|fig\.texts_\d+)$/.test(p.gid) && p.prop === 'pos_frac' && p.value.length === 2
+  }) ? patches.map(({ gid, prop, value }) => ({ gid, prop, value })) : null
+}
+
+function validOriginCaptions(patches: PanelOverride[], page: PanelChartState, layerPreview = false) {
+  const text = new Map<string, string>()
+  let legends: Map<string, ChartLegendBinding> | undefined
+  for (const p of patches) {
+    if (p?.prop === 'text' && typeof p.value === 'string') text.set(p.gid, p.value)
+  }
+  return patches.every(p => {
+    if (!p || typeof p.gid !== 'string') return false
+    const axis = /^axes_(\d+)\.(?:[xy]label|legend\.texts_(\d+))$/.exec(p.gid)
+    if (axis) {
+      const owner = page.model.axes[Number(axis[1])]
+      if (!owner) return false
+      if (axis[2] !== undefined) {
+        legends ??= originAxisLegends(page)
+        return p.prop === 'text' && typeof p.value === 'string' &&
+          legends.get(owner.id)?.entries.some(entry => entry.index === Number(axis[2]))
+      }
+    } else {
+      const note = /^fig\.texts_(\d+)$/.exec(p.gid)
+      if (!note || !page.model.texts?.[Number(note[1])]) return false
+    }
+    if (p.prop === 'text') return typeof p.value === 'string'
+    const multiline = !axis && text.get(p.gid)?.includes('\n')
+    // caption_preview can restore missing emphasis even when the text is already current.
+    if (layerPreview) {
+      if (p.prop === 'weight') return p.value === 'bold'
+      if (p.prop === 'style') return p.value === 'italic'
+      if (p.prop === 'color') return text.has(p.gid) && typeof p.value === 'string' && /^#[0-9a-f]{6}$/i.test(p.value)
+    }
+    if (p.prop === 'fontsize' && (multiline || (layerPreview && text.has(p.gid)))) {
+      return typeof p.value === 'number' && p.value > 0 && p.value <= 32767
+    }
+    return multiline && p.prop === 'pos_frac' && Array.isArray(p.value) && p.value.length === 2 && p.value.every(Number.isFinite)
+  })
+}
+
+export function originLayerCaptionEdits(err: unknown, chart: PanelChartState | undefined): PanelOverride[] | null {
+  if (!chart || !(err instanceof ApiError) || err.status !== 409 || err.body.code !== 'origin_copy_layer_captions') return null
+  const patches = (err.body.params as { patches?: unknown } | null)?.patches
+  if (!Array.isArray(patches) || !patches.length) return null
+  return validOriginCaptions(patches, chart, true)
+    ? patches.map(({ gid, prop, value }) => ({ gid, prop, value })) : null
+}
+
+// Releasing a cached rotation is part of the same undoable axis upgrade.
+// Restrict it to captions just attached to a line, with the old angle intact.
+export function originGuideRotationResets(err: unknown, previous: PanelChartState | undefined, next: PanelChartState, overrides: PanelOverride[]) {
+  const reset = new Set<string>()
+  if (!previous || !(err instanceof ApiError) || (err.body.code !== 'origin_copy_axis_layout' && err.body.code !== 'origin_copy_symbol_layout')) return reset
+  const values = (err.body.params as { reset_guide_rotations?: unknown } | null)?.reset_guide_rotations
+  if (!values || typeof values !== 'object' || Array.isArray(values)) return reset
+  const ids = new Set(next.model.axes.flatMap((axis, i) =>
+    previous.model.axes[i]?.id === axis.id && !previous.model.axes[i].power_guides
+      ? (axis.power_guides ?? []).map(g => g.caption) : []))
+  const notes = next.model.texts?.filter(note => !('series_end' in note)) ?? []
+  for (const [gid, angle] of Object.entries(values)) {
+    const match = /^fig\.texts_(0|[1-9]\d*)$/.exec(gid)
+    const note = match && notes[Number(match[1])]
+    if (note && ids.has(note.id) && typeof angle === 'number' && Number.isFinite(angle) &&
+      effectiveOverride(overrides, gid, 'rotation')?.value === angle) reset.add(gid)
+  }
+  return reset
+}
+
+export function originAxesLayoutEdit(err: unknown, chart: PanelChartState | undefined) {
+  if (!chart || !(err instanceof ApiError)) return null
+  const titleOnly = err.body.code === 'origin_copy_title_layout'
+  const markers = err.body.code === 'origin_copy_symbol_layout'
+  if (!titleOnly && !markers && err.body.code !== 'origin_copy_axis_layout') return null
+  const params = err.body.params as { axes?: Record<string, unknown>; scales?: Record<string, unknown>; symbols?: Record<string, unknown> } | null
+  const values = params?.axes
+  const scales = params?.scales
+  if (!values || typeof values !== 'object' || Array.isArray(values) || (!Object.keys(values).length && !scales && !markers)) return null
+  const series = [...chart.model.series]
+  if (markers) {
+    const changes = params?.symbols
+    if (!changes || typeof changes !== 'object' || Array.isArray(changes) || !Object.keys(changes).length) return null
+    for (const [id, fields] of Object.entries(changes)) {
+      const i = series.findIndex(s => s.id === id)
+      if (i < 0 || !fields || typeof fields !== 'object' || Array.isArray(fields)) return null
+      const keys = Object.keys(fields)
+      const sr = series[i]
+      if (keys.length === 1 && 'bar_anchor' in fields) {
+        const old = sr.bar_anchor
+        const next = fields.bar_anchor
+        if (sr.kind !== 'line' || !old || old.order !== 'x' || old.markers || old.stem_profiles ||
+          !next || typeof next !== 'object' || !('series' in next) || next.series !== old.series ||
+          !('order' in next) || next.order !== old.order || !('stem_profiles' in next) ||
+          Object.keys(next).length !== 3) return null
+        // Only accept the measured clearance. Retain this line's column and ink.
+        series[i] = { ...sr, bar_anchor: { ...old, stem_profiles: next.stem_profiles as typeof old.stem_profiles } }
+        continue
+      }
+      if (keys.length !== 2) return null
+      if ('marker_geometry' in fields && 'style' in fields && (sr.kind === 'scatter' || sr.kind === 'line') && !sr.marker_geometry) {
+        const style = fields.style
+        const geometry = fields.marker_geometry
+        if (!style || typeof style !== 'object' || !Array.isArray(geometry)) return null
+        if (sr.kind === 'scatter' && 'markeredgewidth' in style && style.markeredgewidth === 0) {
+          series[i] = { ...sr, marker_geometry: geometry, style: { ...sr.style, markeredgewidth: 0 } }
+        } else if (err.status === 409 && !('markeredgewidth' in style) && sr.style?.marker &&
+          'marker' in style && style.marker === sr.style.marker &&
+          geometry.some(m => m?.shape === sr.style?.marker && m?.stroke_width)) {
+          // Only adopt measured strokes. Keep both the series ink and any independent fill.
+          series[i] = { ...sr, marker_geometry: geometry }
+        } else return null
+      } else if ('style_sources' in fields && 'row_groups' in fields && sr.row_groups?.symbols) {
+        const group = fields.row_groups
+        if (!group || typeof group !== 'object' || !('symbols' in group) || ('zorder' in group && typeof group.zorder !== 'number')) return null
+        series[i] = { ...sr, style_sources: fields.style_sources as typeof sr.style_sources, row_groups: { ...sr.row_groups, ...('zorder' in group ? { zorder: group.zorder as number } : {}), symbols: group.symbols as typeof sr.row_groups.symbols } }
+      } else return null
+    }
+  }
+  if (scales !== undefined) {
+    if (titleOnly || !scales || typeof scales !== 'object' || Array.isArray(scales) || !Object.keys(scales).length) return null
+    for (const [id, fields] of Object.entries(scales)) {
+      const index = series.findIndex(s => s.id === id)
+      if (index < 0 || !fields || typeof fields !== 'object' ||
+        !('colorbar_rect' in fields) || !('colorbar_style' in fields)) return null
+      // A fixed decimal count stands alone. Only a trimming formatter also
+      // supplies the flag. validateChartModel checks the reconstructed scale.
+      const trim = 'colorbar_trim_zeros' in fields && fields.colorbar_trim_zeros === true
+      const precision = 'colorbar_decimal_places' in fields && typeof fields.colorbar_decimal_places === 'number'
+        ? { colorbar_decimal_places: fields.colorbar_decimal_places, ...(trim && { colorbar_trim_zeros: true }) } : null
+      const cap = 'colorbar_extend' in fields ? fields.colorbar_extend : undefined
+      if (cap !== undefined && cap !== 'min' && cap !== 'max' && cap !== 'both') return null
+      if (Object.keys(fields).length !== 2 + (precision ? Object.keys(precision).length : 0) + (cap ? 1 : 0)) return null
+      const sr = series[index]
+      const key = sr.image_spec ? 'image_spec' : sr.contour_scale ? 'contour_scale' : 'stroke_scale'
+      const spec = sr[key]
+      if (!spec?.colorbar_rect || (precision && spec.colorbar_decimal_places !== undefined)) return null
+      if (cap && spec.colorbar_extend !== 'neither') return null
+      const upgraded = fields.colorbar_style as typeof spec.colorbar_style
+      let style = upgraded
+      if (spec.colorbar_style) {
+        const rect = fields.colorbar_rect
+        if (!upgraded || !Array.isArray(rect)) return null
+        const moved = spec.colorbar_rect.some((v, i) => v !== rect[i])
+        const title = !spec.colorbar_style.title && upgraded.title
+        // The cached rectangle can be identical to the layer-relative one
+        // until the plot moves. Restore the relationship independently.
+        const anchor = !spec.colorbar_style.layer_anchor && upgraded.layer_anchor
+        const previousCell = spec.colorbar_style.label_cell
+        const edges = !spec.colorbar_style.edges && upgraded.edges
+        const inset = previousCell?.left_tick_scale === undefined ? upgraded.label_cell?.left_tick_scale : undefined
+        const restoredMetrics = edges && previousCell?.include_leading === undefined &&
+          upgraded.label_cell?.include_leading === false
+        const cell = !previousCell ? upgraded.label_cell :
+          inset !== undefined || restoredMetrics
+            ? {
+              ...previousCell,
+              ...(inset !== undefined && { left_tick_scale: inset }),
+              ...(restoredMetrics && { include_leading: false }),
+            } : undefined
+        const minus = spec.colorbar_style.minus_sign === undefined && upgraded.minus_sign === '−' &&
+          (spec.colorbar_decimal_places !== undefined || precision)
+        if (!title && !cell && !moved && !cap && !edges && !anchor && !precision && !minus) return null
+        style = {
+          ...spec.colorbar_style, ...(title && { title }), ...(cell && { label_cell: cell }), ...(edges && { edges }),
+          ...(anchor && { layer_anchor: anchor }),
+          ...(minus && { minus_sign: upgraded.minus_sign }),
+          ...(restoredMetrics && upgraded.label_pad !== undefined && { label_pad: upgraded.label_pad }),
+        }
+      }
+      const updates = {
+        colorbar_rect: fields.colorbar_rect as typeof spec.colorbar_rect, colorbar_style: style, ...precision,
+        ...(cap && { colorbar_extend: cap as 'min' | 'max' | 'both' }),
+      }
+      series[index] = { ...sr, [key]: { ...spec, ...updates } }
+    }
+  }
+  const axes = [...chart.model.axes]
+  for (const [id, value] of Object.entries(values)) {
+    const index = axes.findIndex(ax => ax.id === id)
+    const fields = titleOnly ? { xlabel_tick_clearance: value } : value
+    if (index < 0 || !fields || typeof fields !== 'object' || Array.isArray(fields)) return null
+    const keys = Object.keys(fields)
+    const previous = axes[index]
+    if (!keys.length || !keys.every(k => {
+      if (k === 'log_ticks' && previous.log_ticks) {
+        const updated = (fields as Partial<ChartAxes>).log_ticks
+        const old = previous.log_ticks
+        return !!updated && typeof updated === 'object' && (['x', 'y'] as const).every(dim => {
+          const a = old[dim], b = updated[dim]
+          if (!a || !b) return a === b
+          return a.increment === b.increment && a.max_ticks === b.max_ticks && a.linear_decades === b.linear_decades &&
+            a.minor_count === b.minor_count && a.label_from === b.label_from &&
+            JSON.stringify(a.decade_subs) === JSON.stringify(b.decade_subs) &&
+            (!a.label_subs || JSON.stringify(a.label_subs) === JSON.stringify(b.label_subs))
+        }) && (['x', 'y'] as const).some(dim => !old[dim]?.label_subs && updated[dim]?.label_subs)
+      }
+      if (k === 'tick_marks' || k === 'tick_label_spines' || k === 'minor_tick_length_ratio') {
+        if (!series.some(s => s.axes === id && s.bridge?.panel_header)) return false
+        const prior = previous[k] ?? {}
+        const complete = (fields as Record<string, unknown>)[k]
+        if (!complete || typeof complete !== 'object' || Array.isArray(complete)) return false
+        const updated = complete as Record<string, unknown>
+        const added = Object.keys(updated).filter(p => !Object.hasOwn(prior, p))
+        return added.length > 0 && added.every(p => k === 'tick_marks' ? p === 'x_major' || p === 'x_minor' : p === 'x')
+          && Object.entries(prior).every(([p, value]) => updated[p] !== undefined && identityBytes(updated[p]) === identityBytes(value))
+      }
+      if (k === 'tick_label_pad' && previous.tick_label_pad) {
+        const updated = (fields as Partial<ChartAxes>).tick_label_pad
+        const old = previous.tick_label_pad
+        return !!updated && typeof updated === 'object' && Object.keys(updated).length > Object.keys(old).length &&
+          (['x', 'y'] as const).every(dim => {
+            const a = old[dim], b = updated[dim]
+            return a === undefined || a === b || (typeof a === 'object' && typeof b === 'object' && b !== null &&
+              a.inward === b.inward && a.outward === b.outward &&
+              ('anchor' in a ? a.anchor : undefined) === ('anchor' in b ? b.anchor : undefined))
+          })
+      }
+      if (k === 'tick_divisors') return !titleOnly && !markers && err.status === 409 && !Object.hasOwn(previous, k)
+      if (!titleOnly && !markers && err.status === 409 &&
+        (k === 'xlabel_tick_clearance' || k === 'left_ylabel_layout' || k === 'right_ylabel_layout')) {
+        const prior = previous[k]
+        const next = (fields as Partial<ChartAxes>)[k]
+        if (prior?.offset_pt && Array.isArray(next?.offset_pt) &&
+          identityBytes(prior.offset_pt) !== identityBytes(next.offset_pt) &&
+          identityBytes({ ...next, offset_pt: prior.offset_pt }) === identityBytes(prior)) return true
+      }
+      if (k === 'xlabel_tick_clearance' && previous.xlabel_tick_clearance) {
+        const gap = (fields as Partial<ChartAxes>).xlabel_tick_clearance
+        return !!gap?.alignment && !previous.xlabel_tick_clearance.alignment &&
+          gap.outward === previous.xlabel_tick_clearance.outward && gap.inward === previous.xlabel_tick_clearance.inward
+      }
+      if (k === 'xlabel' || k === 'ylabel') {
+        const label = (fields as Partial<ChartAxes>)[k]
+        return typeof previous[k] === 'string' && typeof label === 'string' && label !== previous[k]
+      }
+      return ['xlabel_tick_clearance', 'top_xlabel_layout', 'left_ylabel_layout', 'secondary_minor_tick_length_ratio', 'mean_lines', 'identity_line', 'power_guides', 'bound_guides', 'mean_markers', 'bar_frame', 'line_frame', 'tick_label_pad', 'date_tick_unit_pt', 'named_ticks'].includes(k) && !Object.hasOwn(previous, k)
+    })) return null
+    axes[index] = { ...axes[index], ...fields }
+  }
+  if (!validateChartModel({ ...chart.model, axes, series }).ok) return null
+  return { ...chart, model: { ...chart.model, axes, series } } as PanelChartState
+}
+
+type OriginPreviewStatus = 'updated' | 'updated_with_secondary' | 'retained' | 'absent' | 'unchanged'
+
+type OriginCopyReceipt = {
+  file: string
+  export_dir: string
+  preview?: OriginPreviewStatus
+  sibling_previews?: Record<string, OriginPreviewStatus>
+  widened_columns?: string[]
+  pages?: string[]
+}
+
+function originPageEdits(panel: PanelObject, revision: string) {
+  return {
+    id: panel.fileId, origin_source: panel.originProject, chart: panel.chart,
+    patches: panel.overrides, chart_revision: revision, chart_source: panel.chartSource,
+    render_profile: panel.chartFrame?.renderProfile,
+  }
+}
+
+export function saveOriginCopy(panel: PanelObject, revision: string, pj: string | null, siblings?: { panel: PanelObject; revision: string }[]) {
+  const selected = originPageEdits(panel, revision)
+  const body = siblings ? { pages: [selected, ...siblings.map(s => originPageEdits(s.panel, s.revision))] } : selected
+  return jsonFetch<OriginCopyReceipt>('/api/assets/origin-copy', {
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
+  }, pj)
+}
+
 export function importAsset(file: Blob | { originSha256: string }, name: string, pj?: string | null, page?: string, layer?: number): Promise<ImportedAsset> {
   const params = new URLSearchParams({ name })
   if (page) params.set('page', page)
@@ -5161,13 +5861,21 @@ export interface ChangePlanAnswerField {
   initial: string
 }
 
+/** 回答里的第几个方案（`plan_id` = 那份回答的方案 id） */
+export interface ChangePlanOptionRef {
+  plan_id: string
+  index: number
+}
+
 /** 提问回答的结构块（ADR 0245）：一句结论 + 至多一块主体 + 下一步 + 出处；可点的东西都只带「替用户说的那句话」 */
 export interface ChangePlanAnswer {
   lead: string
   main?:
     | { kind: 'checks'; items: { label: string; value: string; status?: 'ok' | 'warn' | 'fail'; hint?: string; gid?: string }[] }
     /** `look`（第三期）：方案左侧的小示意（`answerSketches.tsx` 的 `AnswerLook`）；要么每个方案都有、要么都没有 */
-    | { kind: 'options'; items: { title: string; detail: string; say: string; recommended?: boolean; gid?: string; look?: ChangePlanAnswerLook }[] }
+    /** `preview` / `changes`（方案缩略图，Desk c-9ae105af32）：后端按这张图画好的缩略图地址与这个方案的改动；要么每个方案都有缩略图、要么都没有。
+     *  `box` = 改到的元素在改完那张图里的框（分数坐标、原点左上，缩略图上圈出来），`aspect` = 图的宽高比 */
+    | { kind: 'options'; items: { title: string; detail: string; say: string; recommended?: boolean; gid?: string; look?: ChangePlanAnswerLook; preview?: string; changes?: unknown[]; box?: [number, number, number, number]; aspect?: number }[] }
     | { kind: 'palettes'; series: number; items: { id: string; name: string; colors: string[]; why: string; recommended?: boolean }[] }
     /** 第二期色带（ADR 0245，单独开关）：只给色图名，色标前端从 cmap 白名单离线表取 */
     | { kind: 'colormaps'; items: { id: string; family: 'sequential' | 'diverging'; why: string; recommended?: boolean }[] }
@@ -5183,7 +5891,7 @@ export interface ChangePlanAnswer {
   next?: { label: string; say: string }[]
   note?: string
   /** 第二期示意图：概念题解释下面的预画示意（`answerSketches.tsx`） */
-  sketch?: 'sd-sem' | 'linear-log'
+  sketch?: 'sd-sem' | 'linear-log' | 'err-styles' | 'sig-styles'
 }
 
 export type ChangePlanAnswerLook =
@@ -5191,6 +5899,10 @@ export type ChangePlanAnswerLook =
   | 'sig-stars'
   | 'sig-p'
   | 'legend-inside'
+  | 'legend-inside-tl'
+  | 'legend-inside-tr'
+  | 'legend-inside-bl'
+  | 'legend-inside-br'
   | 'legend-outside'
   | 'legend-top'
   | 'err-bar'
@@ -5318,6 +6030,8 @@ export interface CreateChangePlanBody {
   client_request_id?: string
   /** 助手来源（ADR 0245）：要提问回答的结构块；只有开关开着时桌面端才带，插件 / 其它调用方不带 */
   answer_blocks?: boolean
+  /** 点了带缩略图的方案（ADR 0245 方案缩略图）：改动取自这份回答的存档，不再问模型 */
+  from_option?: ChangePlanOptionRef
 }
 
 /** 助手来源方案请求里的出版标准（后端上限：名 ≤ 80、规则 ≤ 30 键、问题 ≤ 20 条 × ≤ 200 字） */
@@ -5417,7 +6131,7 @@ export async function fetchLayoutPreviewPng(
 export interface VectorEditUnhandled {
   reason: string
   code?: string
-  /** `too_many_steps`：没收下的步数与上限 */
+  /** `too_many_steps`：没收下的步数与上限；`selection_too_large`：选中但没处理的对象数 */
   count?: number
   max?: number
   /** `add` 的错误：需要确认 / 不收的那个条目名（卡上「按我说的加」点名它）与被丢掉的整条补丁（点了之后补进补丁再算） */
@@ -5664,7 +6378,7 @@ export async function getChangePlan(planId: string): Promise<ChangePlanView> {
 }
 
 /** 出方案的宿主（后端闭集；其它 / 缺省都当 `other`） */
-export type AgentHost = 'codex' | 'claude_code' | 'other'
+export type AgentHost = 'codex' | 'claude_code' | 'other' | 'builtin'
 
 /** 桌面发现的 Agent 建议（`GET /api/change-plans?agent=1` 的一行，最小字段） */
 export interface AgentPlanRef {
@@ -6912,6 +7626,10 @@ export interface AiHistoryEntry {
   changed: boolean
   /** 这一轮写过排版文件（脚本可以没动）；老后端没有 */
   layout_written?: boolean
+  /** 脚本没动，但这一轮改了它的运行参数且没撤掉 */
+  run_settings_written?: boolean
+  /** 这一轮导出过的文件；老后端没有 */
+  exports?: AiExport[]
   status: string
   error: string | null
   started_ms: number
@@ -6986,6 +7704,8 @@ export interface AiRunRequest {
   gid?: string | null
   label?: string | null
   overrides?: unknown[]
+  /** 发起时那张图的对象 id；内置助手的建议卡出给它 */
+  panel?: string
   model?: string | null
   effort?: string | null
   scope?: string
@@ -7131,6 +7851,18 @@ export const acceptAiPending = (rid: string, file: string, pj: string | null) =>
  * 是「脚本确实改了，但核对没通过」。前端只翻译这里的值，不判断检查本身。
  * 老后端 / `ai.taf.enabled` 关着时整个字段都没有（`undefined`），界面照旧逻辑。
  */
+/** 改图助手一次整页导出的事实（后端给，不靠模型的回话） */
+export interface AiExport {
+  dir: string
+  files: string[]
+  /** 要了但没成功的格式 */
+  failed: string[]
+  /** 导出前检查的问题类数 */
+  errors: number
+  warnings: number
+  not_verifiable: number
+}
+
 export interface AiTaskSummary {
   task_type: string
   outcome: 'completed' | 'partial' | 'needs_input' | 'failed' | 'cancelled' | 'interrupted' | null
@@ -7148,6 +7880,10 @@ export interface AiTaskSummary {
   stage?: { step: 'read' | 'write' | 'verify'; round: number } | null
   /** 这一轮助手写过项目里的排版文件（脚本可以一行没动）；没有写过时没有这个键 */
   layout_written?: boolean
+  /** 脚本没动，但这一轮改了它的运行参数且没撤掉 */
+  run_settings_written?: boolean
+  /** 这一轮导出过的文件；老后端没有 */
+  exports?: AiExport[]
   /** 收尾时：自动修正了几轮（0 = 一次就过了检查）；老后端没有 */
   corrections?: number
   /** 收尾时的跟进建议（后端闭集；老后端 / 没有可建议的时候没有这个字段）。只在改图任务成功时才可能有 */

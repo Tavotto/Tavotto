@@ -47,7 +47,11 @@ SUB_DEFAULTS = {
     "journals": True,
     "steps": True,
     "looks": False,
+    # 方案缩略图（12-22 Desk c-9ae105af32 选 A）：方案附一组图内改动，桌面端按这张图渲染缩略图、点了直接套用；评测达标前默认关
+    "previews": False,
 }
+#: 每个方案至多附几条改动（超了整组不要：方案该是一处小改动，不是一整张方案卡）
+MAX_OPTION_CHANGES = 6
 #: 第三期里由程序算数的三种主体（`answerfacts`）：模型只写 `{"kind": …}`，数据取本轮算好的 `AnswerContext`
 VISION_KIND, FIT_KIND, JOURNALS_KIND = "vision", "fit", "journals"
 FIT_TARGETS = ("single", "double")
@@ -59,6 +63,11 @@ LOOKS = (
     "sig-stars",
     "sig-p",
     "legend-inside",
+    # 图内四角（12-22 c-109fbfd9e3 A：「左上角」「右下角」不再只能配同一张「图内」）
+    "legend-inside-tl",
+    "legend-inside-tr",
+    "legend-inside-bl",
+    "legend-inside-br",
     "legend-outside",
     "legend-top",
     "err-bar",
@@ -71,6 +80,8 @@ TUNE_SAMPLES = ("text", "line")
 MAX_TUNE = 4
 #: 预画好的示意图（前端 `answerSketches.tsx`）：模型只挑 id
 SKETCHES = ("sd-sem", "linear-log")
+#: 概念题里讲误差表示 / 显著性标法时的三联示意（c-109fbfd9e3 B）：跟着 `looks` 开关走（评测达标前默认关）
+LOOK_SKETCHES = ("err-styles", "sig-styles")
 STATUSES = ("ok", "warn", "fail")
 # 纠正不丢字（ADR 0245 第三节）：提示里的字数（≤ 10 / 24 / 50 字……）只是给模型的写法要求，规整**不按它截断**——
 # 超长照原样留着、界面换行。下面只是防失控输出的安全上限，正常回答碰不到。
@@ -245,6 +256,7 @@ def _options(
     gids: frozenset[str] | None = None,
     dropped: list[str] | None = None,
     looks: bool = False,
+    previews: bool = False,
 ) -> list[dict]:
     out = []
     for it in _list(raw)[:MAX_OPTIONS]:
@@ -261,6 +273,10 @@ def _options(
             _point(row, it, gids, dropped)
         if looks and it.get("look") in LOOKS:
             row["look"] = it["look"]
+        if previews:
+            changes = _option_changes(it.get("changes"))
+            if changes:
+                row["changes"] = changes
         out.append(row)
     _first_true(out)
     # 示意要么都有、要么都没有：只有一部分方案带图时版面参差，全部去掉（文字照常）。
@@ -269,6 +285,24 @@ def _options(
     if any(looked) and (not all(looked) or len(set(looked)) < len(looked)):
         for r in out:
             r.pop("look", None)
+    return out
+
+
+def _option_changes(raw: object) -> list[dict]:
+    """方案附的改动只核形状（`{gid, prop, value}`，至多 `MAX_OPTION_CHANGES` 条，超了整组不要）；元素 / 属性 / 值由
+    `changeplan.option_changes` 按这张图的元素表与改图方案同一份守卫逐条再核。"""
+    if not isinstance(raw, list) or not raw or len(raw) > MAX_OPTION_CHANGES:
+        return []
+    out = []
+    for c in raw:
+        if not (
+            isinstance(c, dict)
+            and isinstance(c.get("gid"), str)
+            and isinstance(c.get("prop"), str)
+            and "value" in c
+        ):
+            return []
+        out.append({"gid": c["gid"], "prop": c["prop"], "value": c["value"]})
     return out
 
 
@@ -372,6 +406,7 @@ def clean(
     journals: bool | None = None,
     steps: bool | None = None,
     looks: bool | None = None,
+    previews: bool | None = None,
 ) -> tuple[dict | None, str, list[str]]:
     """模型的 `answer` → `(结构块或 None, 等价的 Markdown, 去掉的配色 / 色图 id 与编造的 gid)`。各开关缺省 = 现读配置；
     `gids` = 当前元素表（指向元素只认这里面的；None = 不知道，一律不带 gid）。
@@ -395,6 +430,7 @@ def clean(
     journals = sub_enabled("journals") if journals is None else journals
     steps = sub_enabled("steps") if steps is None else steps
     looks = sub_enabled("looks") if looks is None else looks
+    previews = sub_enabled("previews") if previews is None else previews
     ctx = ctx or AnswerContext()
     mk = main.get("kind") if isinstance(main, dict) else None
     pd = dropped if point else None  # 指向关着：gid 一律不带，也不计编造
@@ -437,7 +473,7 @@ def clean(
             if items:
                 out["main"] = {"kind": kind, "items": items}
         elif kind == "options":
-            items = _options(main.get("items"), gset, pd, looks)
+            items = _options(main.get("items"), gset, pd, looks, previews)
             if items:
                 out["main"] = {"kind": kind, "items": items}
         elif kind == "palettes":
@@ -471,7 +507,8 @@ def clean(
     sk = raw.get("sketch")
     if sk is None and isinstance(main, dict):
         sk = main.get("sketch")  # 模型常把 sketch 写进 main 里（12-21 评测 19/20 次）：一样认
-    if sketch and sk in SKETCHES and out.get("main", {}).get("kind", "text") == "text":
+    sk_ok = (sketch and sk in SKETCHES) or (looks and sk in LOOK_SKETCHES)
+    if sk_ok and out.get("main", {}).get("kind", "text") == "text":
         out["sketch"] = sk  # 只是插图：解释文字照常在 text 里，Markdown 不另写
     return out, to_markdown(out), dropped
 
@@ -646,7 +683,18 @@ STEPS_RULE = (
 )
 LOOKS_RULE = (
     "- "
-    + '`options` 的方案是下面这几种画法之一时，每个方案加 `"look": 示意 id`，界面在方案左边画一张小示意（要加就每个方案都加，且各方案的示意互不相同；几个方案只是同一种画法的不同位置时不加）：显著性标法 `sig-bracket`（括号加星号）/ `sig-stars`（只标星号）/ `sig-p`（写精确 p 值）；图例位置 `legend-inside`（图内）/ `legend-outside`（图外右侧）/ `legend-top`（图上方）；误差表示 `err-bar`（误差棒）/ `err-band`（误差带）/ `err-points`（叠加原始数据点）。'
+    + '`options` 的方案是下面这几种画法之一时，每个方案加 `"look": 示意 id`，界面在方案左边画一张小示意（要加就每个方案都加，且各方案的示意互不相同）：显著性标法 `sig-bracket`（括号加星号）/ `sig-stars`（只标星号）/ `sig-p`（写精确 p 值）；图例位置 `legend-inside-tl` / `legend-inside-tr` / `legend-inside-bl` / `legend-inside-br`（图内左上 / 右上 / 左下 / 右下）/ `legend-outside`（图外右侧）/ `legend-top`（图上方）；误差表示 `err-bar`（误差棒）/ `err-band`（误差带）/ `err-points`（叠加原始数据点）。'
+    + "\n- "
+    + '概念题（`main` 为 `text`）讲的是误差棒 / 误差带 / 原始数据点怎么选，或几种显著性标法的区别时，加 `"sketch": "err-styles"` 或 `"sig-styles"`，界面在解释下面画三联示意。'
+    + "\n"
+)
+
+
+PREVIEWS_RULE = (
+    "- "
+    + '`options` 的方案能用 `<elements>` 里的属性直接做到时（图例位置、字号、线宽、颜色、显隐等），每个方案加 `"changes": [{"gid": 元素gid, "prop": 属性, "value": 新值}]`'
+    + "（与 `groups` 里的改动同一格式，gid 逐字照抄，至多 6 条），界面按这张图画出改完的缩略图，用户点了直接套用。"
+    + "要改脚本或数据的方案（显著性标法、误差表示、加子图等）不加；只有一部分方案做得到时，做得到的加、其余不加。"
     + "\n"
 )
 
@@ -672,6 +720,7 @@ def prompt_rules(colormaps: bool | None = None) -> str:
         ("journals", JOURNALS_RULE),
         ("steps", STEPS_RULE),
         ("looks", LOOKS_RULE),
+        ("previews", PREVIEWS_RULE),
     ):
         extra += rule if sub_enabled(name) else ""
     return PROMPT_RULES_HEAD + extra + "- 配色目录 id：" + "、".join(palette_ids()) + "\n"

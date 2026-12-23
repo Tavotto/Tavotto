@@ -303,7 +303,7 @@ export const ROLE_PROFILES: Record<string, RoleProfile> = {
   // 字段本身两边照旧各有一份（同一份状态的两个 gid，改哪边另一边都跟着变）。
   colorbar: {
     primary: ['label', 'cmap', 'vmin', 'vmax', 'orientation', 'extend', 'tick_fontsize'],
-    more: ['tick_color', 'outline_visible', 'outline_width', 'visible'],
+    more: ['tick_color', 'outline_visible', 'outline_color', 'outline_width', 'visible'],
     pairRows: [['vmin', 'vmax']],
   },
   image: {

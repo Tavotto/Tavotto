@@ -1160,7 +1160,7 @@
       "tuneSample": "Aa",
       "tuneDown": "Verringern",
       "tuneUp": "Erhöhen",
-      "sketch": { "linear": "Linear", "log": "Logarithmisch", "data": "Rohdaten" },
+      "sketch": { "linear": "Linear", "log": "Logarithmisch", "data": "Rohdaten", "errBar": "Fehlerbalken", "errBand": "Fehlerband", "errPoints": "Rohdatenpunkte", "sigBracket": "Klammer mit Sternen", "sigStars": "Nur Sterne", "sigP": "Exakter p-Wert" },
       "vision": {
         "normal": "Normalsichtigkeit",
         "deutan": "Grünschwäche",
@@ -1252,6 +1252,7 @@
       "on": "ein",
       "off": "aus",
       "lineOf": "{{subject}}: {{label}}",
+      "subjectMany": "{{first}} und weitere (insgesamt {{count}})",
       "blocked": "Hängt vom vorherigen Schritt ab und wurde mit ihm abgewählt",
       "group": "Gruppiert",
       "ungroup": "Gruppierung aufgehoben",
@@ -1645,7 +1646,8 @@
         "bad_point": "Die Position dieser Beschriftung ist ungültig, daher wurde nichts geändert",
         "not_editable": "Dieses Diagramm wäre nach dem Zeichnen nur schwer zu bearbeiten (in Einzelteile zerlegt oder uneinheitlich benannt), daher wurden keine Änderungen vorgenommen.",
         "kernel_unavailable": "Auf diesem Computer fehlt eine Komponente, daher ist diese Art von Änderung hier nicht möglich. Es wurde nichts geändert",
-        "too_many_steps": "Je Plan sind höchstens {{max}} Schritte möglich. Die übrigen {{count}} wurden nicht ausgeführt"
+        "too_many_steps": "Je Plan sind höchstens {{max}} Schritte möglich. Die übrigen {{count}} wurden nicht ausgeführt",
+        "selection_too_large": "{{count}} Objekte nicht bearbeitet; bitte weniger auswählen"
       }
     },
     "draft": {

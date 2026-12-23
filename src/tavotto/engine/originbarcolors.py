@@ -46,6 +46,25 @@ def bind_points(raw, headers, stop, rows, patch, remember):
             remember(gid, prop, (at, at + size), offset, "bar_point")
 
 
+def point_colors(record, gid, requested):
+    """Write both inks together, preserving indexed colours and the native link."""
+    data = opju.sparse(record, 0, OUTLINE + 4)
+    fill, edge = data[FILL : FILL + 4], data[OUTLINE:]
+    linked = edge == LINKED
+
+    def ink(prop, original):
+        if (gid, prop) not in requested:
+            return original
+        value = requested[gid, prop]
+        return opju.AUTO_COLOR if value is None else opju.color_bytes(value, original)
+
+    face = ink("facecolor", fill)
+    pen = ink("edgecolor", fill if linked else edge)
+    if linked and face == pen != opju.AUTO_COLOR:
+        pen = LINKED
+    return FILL, face + data[FILL + 4 : OUTLINE] + pen
+
+
 def point_lists(packet, version):
     frame, body = packet
     tag = opju.POINT_LISTS

@@ -1755,10 +1755,10 @@
       "status": "active",
       "platform": "both",
       "summary": {
-        "zh-CN": "打开 Origin 工程（.opju），在 Tavotto 中查看并编辑支持的图页或图层，原文件保持不变",
-        "en-US": "Open an Origin project (.opju) and edit a supported graph page or layer in Tavotto; the original file stays unchanged"
+        "zh-CN": "打开 Origin 工程（.opju），编辑支持的图页或图层，将结果另存为可以重新打开的工程副本，保留原文件",
+        "en-US": "Open an Origin project (.opju), edit a supported graph page or layer, and save a copy that reopens with the edits while preserving the original file"
       },
-      "entry": "文档菜单 → 打开 Origin 图… → 编辑图页或图层",
+      "entry": "文档菜单 → 打开 Origin 图… → 编辑图页或图层 → 保存为 Origin 工程副本",
       "e2e": [
         {
           "spec": "chart-document.spec.ts",
@@ -1766,7 +1766,11 @@
         },
         {
           "spec": "origin-viewport.spec.ts",
-          "title": "compare the current iris fit with the author PNG and inspect an unsupported saved density page"
+          "title": "move the iris fit behind the points and reopen the ordered graph"
+        },
+        {
+          "spec": "origin-layer.spec.ts",
+          "title": "choose a scatter layer, resize its points and reopen its native copy"
         }
       ]
     },

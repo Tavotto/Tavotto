@@ -3,6 +3,7 @@ import os from 'node:os'
 import path from 'node:path'
 import type { Page } from '@playwright/test'
 import { expect, startApp, test, waitForDocumentReady } from './fixtures'
+import { openOriginMenu } from './origin'
 
 test.use({ actionTimeout: 20_000 })
 
@@ -433,7 +434,7 @@ test('opens an Origin project from the document menu and reopens its editable pa
       const body = r.request().postDataJSON()
       return body?.auto === true && Boolean(body.name) && !body.moment && body.doc?.schema === 3
     })
-    await page.locator('[data-document-menu]').click()
+    await openOriginMenu(page)
     const choosing = page.waitForEvent('filechooser')
     await page.getByRole('menuitem', { name: /打开 Origin 图|Open Origin graph/ }).click()
     const chooser = await choosing
@@ -460,6 +461,10 @@ test('opens an Origin project from the document menu and reopens its editable pa
     const object = page.locator('[data-canvas-stage] [data-object-id]:visible')
     await expect(object).toHaveCount(1)
     await object.dblclick()
+    await page.getByRole('treeitem', { name: /^图例（图例）/ }).click()
+    await page.locator('[data-legend-entry-menu="axes_0.legend.texts_0"]').click()
+    await page.locator('[data-legend-source="axes_0.lines_0"]').click()
+    await expect(page.locator('[data-gid="axes_0.lines_0"][data-prop="marker"]')).toBeVisible()
     const note = page.getByRole('treeitem').filter({ hasText: 'r = 0.87' })
     await note.click({ timeout: 30_000 })
     const input = page.locator('[data-gid="fig.texts_0"][data-prop="text"] [data-rich-text="field"]')
@@ -475,6 +480,15 @@ test('opens an Origin project from the document menu and reopens its editable pa
     const saved = await page.request.get(backup.toString())
     expect(saved.ok()).toBe(true)
     expect((await saved.json()).doc).toMatchObject({ schema: 3, canvases, activeCanvasId })
+    await openOriginMenu(page)
+    const save = page.locator('[data-save-origin-copy]')
+    await expect(save).toBeEnabled({ timeout: 90_000 })
+    const saving = page.waitForResponse(r => r.url().includes('/api/assets/origin-copy') && r.request().method() === 'POST', { timeout: 90_000 })
+    await save.click()
+    expect((await saving).status()).toBe(201)
+    const stored = readFileSync(path.join(project, 'tavottofile', 'export', 'iris-edited.opju'))
+    expect(stored.subarray(0, 6).toString()).toBe('CPYUA ')
+    expect(stored.includes(Buffer.from('Pearson correlation for 150 observations: r = 0.87'))).toBe(true)
   } finally {
     await instance?.stop()
     rmSync(project, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 })

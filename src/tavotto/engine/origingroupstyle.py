@@ -148,6 +148,17 @@ def _block(data, at):
     return data[start : start + size], start + size
 
 
+def _settings(raw):
+    frame, start, end = opju.project_style_frame(raw)
+    styles = opju.sparse_packet(
+        memoryview(raw)[start:end],
+        opju.MAX_PROJECT_STYLES,
+        oversized="Oversized Origin project styles",
+        invalid="Incomplete Origin project styles",
+    )
+    return (frame, start, end), styles
+
+
 def _style_lists(raw, owners, *, streaming=False):
     """Read the requested live bindings in a single pass over the project packet."""
     frame = opju.project_style_frame(raw, streaming=streaming)
@@ -825,6 +836,41 @@ def column_scale_owners(raw, locations, stop, *, secondary="right"):
     if set(owners) != {"axis", secondary}:
         raise OriginFormatError("Unresolved dual-axis column grouping")
     return owners
+
+
+def archived_column_brush(series, archived, requested):
+    """Recover the original width and pitch contract of an archived column chart."""
+    stack = series.get("indexed_stack", {})
+    if (
+        "span_steps" in stack
+        and "span_steps" not in archived.get("indexed_stack", {})
+        and "span_steps" not in requested.get("indexed_stack", {})
+    ):
+        series = {**series, "indexed_stack": {k: v for k, v in stack.items() if k != "span_steps"}}
+    style = series.get("style", {})
+    pitches = style.get("hatch_spacing_pt")
+    original = archived.get("style", {}).get("hatch_spacing_pt")
+    if (
+        isinstance(pitches, dict)
+        and type(original) in (float, int)
+        and original == pitches.get("/") == pitches.get("\\")
+        and requested.get("style", {}).get("hatch_spacing_pt") == original
+    ):
+        return {**series, "style": {**style, "hatch_spacing_pt": original}}
+    return series
+
+
+def archived_row_label_axis(axis, archived, series):
+    """Older indexed stacks formatted their own X column at integer row positions."""
+    binding = axis.get("row_tick_labels", {})
+    if "row_tick_labels" in archived or set(binding) != {"x"}:
+        return axis
+    source = binding["x"]
+    column = source.get("column") if isinstance(source, dict) else source
+    indexed = [s["x"] for s in series if s["axes"] == axis["id"] and "indexed_stack" in s]
+    if not indexed or any(name != column for name in indexed):
+        return axis
+    return {k: v for k, v in axis.items() if k != "row_tick_labels"}
 
 
 def column_groups_from_comments(layer, scale_owners):

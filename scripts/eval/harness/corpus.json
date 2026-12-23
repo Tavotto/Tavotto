@@ -13093,7 +13093,7 @@
    ],
    "counterexamples": [
     {
-     "name": "只缩膜，受体没挪回正中",
+     "name": "缩了膜，受体钉在原处",
      "category": "linkage",
      "ops": [
       {
@@ -13109,6 +13109,14 @@
        "set": {
         "w": 31.4
        }
+      },
+      {
+       "op": "move",
+       "id": "@id:rec",
+       "by_mm": [
+        0,
+        0
+       ]
       }
      ]
     },
@@ -16084,7 +16092,7 @@
    "type": "C",
    "tier": "medium",
    "ref": "n03-integrin-actin",
-   "instruction": "把肌动蛋白丝缩短到 6 颗珠子。",
+   "instruction": "把肌动蛋白丝缩短到 6 颗珠子，从哪一端去掉都可以。",
    "predicates": [
     {
      "t": "count_prefix",
@@ -16093,6 +16101,12 @@
     }
    ],
    "may_touch": [
+    "act1",
+    "act2",
+    "act3",
+    "act4",
+    "act5",
+    "act6",
     "act7",
     "act8",
     "act9",
@@ -16584,7 +16598,23 @@
      "color": "#222222"
     }
    ],
-   "final": [],
+   "final": [
+    {
+     "t": "run_kept",
+     "names": [
+      "act1",
+      "act2",
+      "act3",
+      "act4",
+      "act5",
+      "act6",
+      "act7",
+      "act8",
+      "act9",
+      "act10"
+     ]
+    }
+   ],
    "solution": [
     {
      "op": "delete",
@@ -16615,6 +16645,58 @@
       {
        "op": "delete",
        "id": "@id:act10"
+      }
+     ]
+    },
+    {
+     "name": "从中间挖掉四颗",
+     "category": "param",
+     "ops": [
+      {
+       "op": "delete",
+       "id": "@id:act3"
+      },
+      {
+       "op": "delete",
+       "id": "@id:act4"
+      },
+      {
+       "op": "delete",
+       "id": "@id:act5"
+      },
+      {
+       "op": "delete",
+       "id": "@id:act6"
+      }
+     ]
+    },
+    {
+     "name": "剩下的珠子挪了位置",
+     "category": "param",
+     "ops": [
+      {
+       "op": "delete",
+       "id": "@id:act7"
+      },
+      {
+       "op": "delete",
+       "id": "@id:act8"
+      },
+      {
+       "op": "delete",
+       "id": "@id:act9"
+      },
+      {
+       "op": "delete",
+       "id": "@id:act10"
+      },
+      {
+       "op": "move",
+       "id": "@id:act6",
+       "by_mm": [
+        3,
+        0
+       ]
       }
      ]
     }
