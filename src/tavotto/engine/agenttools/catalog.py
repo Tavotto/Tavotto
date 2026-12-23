@@ -402,14 +402,14 @@ _HOST: tuple[ToolSpec, ...] = (
         "project_journal",
         note="绑定组装与页宽联动在 engine/projectjournal（与 journalPick 同源）；按期刊调样式在 engine/journaladjust（与 journalStyle 同源，总是新建样式）",
     ),
-    # 项目概览（第 9 期，只读）：mode = overview；第 10 期项目包加在同一个工具上
+    # 项目概览（第 9 期）与项目包（第 10 期）：mode = overview | package
     _h(
         "project",
         "project",
-        "observe",
+        "tavotto",
         "_project_tool",
         "project_overview",
-        note="图的可编辑状态与桌面项目页同一份就绪度报告（engine/readiness），排版读取经 engine/layoutannotate；只读",
+        note="overview 只读（engine/readiness + layoutannotate）；package 与桌面「导出项目包」同一条链（engine/projectpackage），只写本地文件",
     ),
     # 推荐配色（第 5 期）：mode = list | apply；写入走 apply_overrides 同一条链路，项目内可撤销，不另加确认
     _h(

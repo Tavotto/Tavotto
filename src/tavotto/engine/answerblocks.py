@@ -47,8 +47,9 @@ SUB_DEFAULTS = {
     "journals": True,
     "steps": True,
     "looks": False,
-    # 方案缩略图（12-22 Desk c-9ae105af32 选 A）：方案附一组图内改动，桌面端按这张图渲染缩略图、点了直接套用；评测达标前默认关
-    "previews": False,
+    # 方案缩略图（12-22 Desk c-9ae105af32 选 A）：方案附一组图内改动，桌面端按这张图渲染缩略图、点了直接套用；
+    # 评测后 12-22 默认开（Desk c-f0ea981ae2），只有显式 `False` 才关
+    "previews": True,
 }
 #: 每个方案至多附几条改动（超了整组不要：方案该是一处小改动，不是一整张方案卡）
 MAX_OPTION_CHANGES = 6
