@@ -90,6 +90,7 @@ def test_tool_names_mirror_handlers_and_engine_enum():
             "tavotto_data_commit",
             "tavotto_fix",  # ADR 0248 第 2 期：AI 修复开放给宿主，同上，走 `other` 桶，不升同意版本
             "tavotto_convert",  # ADR 0248 第 3 期：转成可编辑开放给宿主，同上
+            "tavotto_palette",  # ADR 0248 第 5 期：推荐配色开放给宿主，同上，走 `other` 桶，不升同意版本
             "tavotto_versions",  # ADR 0248 第 4 期：版本时间线开放给宿主，同上，走 `other` 桶，不升同意版本
             "tavotto_project_journal",  # ADR 0248 第 6 期：项目目标期刊开放给宿主，同上
             "tavotto_data_prepare",  # ADR 0248 第 7 期：整理数据开放给宿主，同上

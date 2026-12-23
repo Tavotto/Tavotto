@@ -181,6 +181,13 @@
        "canvas"
       ],
       "description": "只有 Tavotto 内嵌画布自己发起的调用才带它；模型调用不要传。"
+     },
+     "base_patches": {
+      "type": "array",
+      "items": {
+       "type": "object"
+      },
+      "description": "只有内嵌画布带；模型调用不要传。"
      }
     },
     "required": [
@@ -2436,6 +2443,40 @@
     "required": [
      "mode",
      "project_path"
+    ],
+    "additionalProperties": false
+   }
+  },
+  {
+   "name": "tavotto_palette",
+   "title": "推荐配色（列 / 应用）",
+   "description": "给打开的图换一套推荐配色（与桌面同一份目录）。list 列配色（含色觉可分辨提示）和可上色的系列；apply 按 palette_id 写入当前会话。颜色不够或没有系列时不改；手改过的颜色保留；回包 undo 一步撤销。",
+   "inputSchema": {
+    "type": "object",
+    "properties": {
+     "session_id": {
+      "type": "string"
+     },
+     "mode": {
+      "type": "string",
+      "enum": [
+       "list",
+       "apply"
+      ],
+      "description": "list 只读；apply 写入。"
+     },
+     "palette_id": {
+      "type": "string",
+      "description": "apply 用：list 回的配色 id。"
+     },
+     "user_authorized": {
+      "type": "boolean",
+      "description": "会话已按修改约定规范化过时才需要（同 tavotto_apply_overrides）。"
+     }
+    },
+    "required": [
+     "session_id",
+     "mode"
     ],
     "additionalProperties": false
    }
