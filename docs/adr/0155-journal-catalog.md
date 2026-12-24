@@ -328,9 +328,19 @@ IEEE 原文是「彩色/灰度 >300 dpi」「线稿 >600 dpi」「One column wid
 引擎侧（常量出自 `check_catalog.yaml` 的 `engine_v2_binding`，判据改动）：
 - `prescriptive` 加 `unspecified`：原文没说必须 / 建议、但写成规定的，也按 §14 第 1 条折（无条件、方向相符）；按图类的下限（ADR 0227 §五）同样。示例 / 允许 / 通常照旧不折。全库只多 6 本 Wiley 刊的 `min_raster_dpi`（rev31 数据量）。
 - 新增 `foldable_by_column`：`width eq`、单位 mm / in（in × 25.4，保留 1 位）、`conditions` **只有**单值 `column`（single / double）、没有 `condition_text` → `widths_mm.single / .double`（exact，同 v1 栏宽）。1.5 栏、带别的条件、上限（`lte`）照旧进「需要你确认」。
+  **2026-12-24 补厘米**：换算表加 cm（× 10，保留 1 位），「需要你确认」的三项宽度也收 cm（按原文的厘米数列出，不换算）。数据照旧逐字存原文单位，换算只在折叠层做。影响：线上 rev32 没有刊变化；补缺候选 1,788 本里 164 本受益（53 本多出按栏宽度检查、126 本多列出宽度要求），没有原有规则消失或变值。
 - 新增 `foldable_font_interval`：`font_size interval pt`、无条件、含下界 → 下界折成 `min_effective_font_size_pt`，qualifier `recommended`——按 §3b 只生成建议性提示（`advisories` body_min），不是判据。
 - 前端：v2-only 刊选刊时按折出的栏宽跟页宽（同 v1 `pickJournal` 的最近一栏），没折出栏宽 = 页宽不动。
 
 全部检查仍叠在 `journal-base-v1` 上，严重级别最多 warn（`SEVERITY_BUMP`），不拦导出。影响（rev32 数据、正式 fold 逐本对比）：164 / 1,182 本刊多出规则（IEEE 133 + IEEE Computer Society 25 + Wiley 6），没有规则消失或变值；IEEE 刊「需要你确认」里 505 行改由预检判。
 **旧客户端（1.0.0 / 1.0.1）**不认这几种折叠；rev32 数据去掉了这些事实的 `condition_text`，旧客户端的「需要你确认」行里不再写「单栏 / 双栏 / 线稿」（点开出处卡仍有原文）——rev32 的上线时机由维护者定。
 看护：`tests/golden/journal_v2_fold_vectors.json`（`unspecified-strength-folds`、`column-*`、`font-interval-*`、`kind-unspecified-strength-folds`）、`tests/test_journalfacts_fold.py`、`tests/test_check_catalog.py` 钉值。
+
+**修订（2026-12-24，维护者拍板「支持」）：v2 来源可以是 http 网页或 Word 文档，这类刊只进扩展索引。** 起因：142 本中文刊里有 60 本的规定已复核一致，
+但投稿须知只有 http 网址，或是 Word 文档，v2 合同不收；实测 54 个 http 网址换成 https 只有 6 个能打开，重采解决不了。
+- `sources.url` 收 `http` / `https`，其余限制照旧（不带账号、不带 `#`）；`kind` 多一个 `doc`。来源网址只在用户点「打开原网页」时交给系统浏览器，Tavotto 自己从不去取；目录、刊包、截图的传输仍只走 https。`archive_url` 仍只收 https。v1 目录不变。出处卡不另标「Word」（维护者 2026-12-24 看图定）。
+- 前端取数与套用 v2 补丁时各过一次 v1 校验器，两处都只对 v2 放宽来源（`validateCatalog` 的 `v2Sources`）；漏一处，选中这类刊就会退回「选择期刊」。
+- 旧客户端会整包拒收这类刊，而索引是各版本共用的：直接列进去，旧版会列出一本点开就报错的刊。所以发布时出两份同 rev、同钥匙的索引：`index.signed.json` 不列这类刊，`ext-index.signed.json` 是全部。哪些刊算这一类只由 `journalfacts_contract.needs_extended_index()` 判。
+- 新客户端先取扩展索引，那一站回 404 才取普通索引；同一 rev 两份共有的条目逐字相同时保留刊更全的那份，共有条目有差异仍是 `index_conflict`。验签失败不改取另一份。
+- 上线次序：服务端与海外转发先支持新文件名，再随新版客户端发布，最后才签发含这类刊的目录。每次签发两份都要写。
+看护：`tests/test_journal_facts_v2.py`（来源与路由）、`tests/test_journalfacts_remote.py`（取用次序、保留更全的一份、冲突与验签）、`web/src/lib/journalV2.test.ts`（取数与套用都收、v1 照旧拒）。

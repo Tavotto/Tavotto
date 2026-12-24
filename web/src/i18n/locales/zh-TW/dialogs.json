@@ -2933,10 +2933,13 @@
       "v2_color_mode": "色彩模式",
       "v2_min_line_width_pt": "線寬",
       "v2_width_mm": "圖寬",
+      "v2_width_cm": "圖寬",
       "v2_width_in": "圖寬",
       "v2_figure_piece_width_mm": "單圖寬度",
+      "v2_figure_piece_width_cm": "單圖寬度",
       "v2_figure_piece_width_in": "單圖寬度",
       "v2_figure_size_max_mm": "圖幅上限",
+      "v2_figure_size_max_cm": "圖幅上限",
       "v2_figure_size_max_in": "圖幅上限",
       "widths_mm_single": "單欄",
       "widths_mm_double": "雙欄",
@@ -3165,6 +3168,7 @@
         "name": "附註修改",
         "line": "在圖上加入附註，由 AI 修改"
       },
+      "diagram": { "name": "機理圖繪製", "line": "從零畫一整張，超前體驗" },
       "submission": {
         "name": "投稿檢查",
         "line": "依期刊規範逐項檢查"

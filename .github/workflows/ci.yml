@@ -105,10 +105,10 @@ on:
 # 旧写法按 PR 号分组、PR 事件 cancel-in-progress=true：同一 SHA 上出现第二个 PR 事件
 # （推提交后补打 `full-ci`；`gh pr create --label a --label b` 的 opened + labeled；连打两个
 # 标签）就把已经起了 job 的第一个 run 整套取消。被取消的 run 里 `CI fast gate` /
-# `CI integration gate`（`if: always()`）会以 FAILURE / CANCELLED 留在这个 SHA 上，之后第二个
-# run 全绿，required rollup 仍是 FAILURE + SUCCESS → PR 一直 BLOCKED，重跑翻不绿，只能推空
-# 提交换 head（实证：#1664 #1714 #1745 #1748 #1751；#1745 在 72b52b2c9 上 run 41840570035 被
-# 41840677929 取消，29 job cancelled、gate FAILURE）。曾试过在 Gate 侧修（#1666，已关）：
+# `CI integration gate`（`if: always()`）会以 FAILURE / CANCELLED 留在这个 SHA 上，看着像真
+# 失败，引出误判与无谓的空提交（#1664 #1714 #1745 #1748 #1751）。必过检查其实只认最新一轮：
+# 它全绿，旧的红不挡合入（2026-12-24 实证 #3409）；它被取消，旧的全绿也没用（#3408）。所以
+# 同 SHA 多余的 run 只取消较旧的、保留最新的（docs/rules/ci/ci-lanes.md「白跑的 run」）。曾试过在 Gate 侧修（#1666，已关）：
 # 被取消 run 里的 Gate 被 GitHub 记为 CANCELLED 而非 skipped，rollup 照样失败，此路不通。
 #
 # 现在 group 带 head SHA、cancel-in-progress 恒为 false：同 SHA 的事件进同一个组，正在跑的
@@ -1272,12 +1272,8 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          jar="$RUNNER_TEMP/tla2tools.jar"
-          curl --proto '=https' --proto-redir '=https' --fail --silent --show-error --location \
-            --retry 3 --connect-timeout 10 --max-time 60 \
-            --output "$jar" https://github.com/tlaplus/tlaplus/releases/download/v1.8.0/tla2tools.jar
           PATH="$JAVA_HOME_21_X64/bin:$PATH" python -I -B scripts/dev/startup_models/check.py \
-            "$jar" "$RUNNER_TEMP/tavotto-models"
+            scripts/dev/startup_models/tla2tools-1.8.0.jar "$RUNNER_TEMP/tavotto-models"
       - name: 上传协议检查证据与反例
         if: always() && steps.protocol-models.outcome != 'skipped'
         continue-on-error: true
@@ -2499,19 +2495,22 @@ jobs:
     # 保留完整构建和冒烟。每片用 Playwright 的 --list 核对项目、用例并集和交集。
     # 每行的 others 按矩阵顺序列出其余各片，分隔符用 |（ci_baseline 按逗号解析）。
     # 2026-12-20：原第 3 片的工作表回归在 45 分钟被截断（run 50607583665）。
-    # Chromium 改分五片，另外两个 project 各一片。依据见 docs/rules/ci/playwright-shards.md。
+    # 2026-12-24：第 4 片平时 34–43 分钟，一台慢机器用满 45 分钟，90 条全过仍判红（run 见下面文档）。
+    # Chromium 改分七片，另外两个 project 各一片。依据见 docs/rules/ci/playwright-shards.md。
     name: windows-exe-smoke (${{ matrix.shard }})
     strategy:
       fail-fast: false
       matrix:
         include:
-          - { shard: 1, browsers: "chromium", projects: "--project=chromium --shard=1/5", others: "--project=chromium --shard=2/5|--project=chromium --shard=3/5|--project=chromium --shard=4/5|--project=chromium --shard=5/5|--project=webkit|--project=chromium-en" }
-          - { shard: 2, browsers: "chromium", projects: "--project=chromium --shard=2/5", others: "--project=chromium --shard=1/5|--project=chromium --shard=3/5|--project=chromium --shard=4/5|--project=chromium --shard=5/5|--project=webkit|--project=chromium-en" }
-          - { shard: 3, browsers: "chromium", projects: "--project=chromium --shard=3/5", others: "--project=chromium --shard=1/5|--project=chromium --shard=2/5|--project=chromium --shard=4/5|--project=chromium --shard=5/5|--project=webkit|--project=chromium-en" }
-          - { shard: 4, browsers: "chromium", projects: "--project=chromium --shard=4/5", others: "--project=chromium --shard=1/5|--project=chromium --shard=2/5|--project=chromium --shard=3/5|--project=chromium --shard=5/5|--project=webkit|--project=chromium-en" }
-          - { shard: 5, browsers: "chromium", projects: "--project=chromium --shard=5/5", others: "--project=chromium --shard=1/5|--project=chromium --shard=2/5|--project=chromium --shard=3/5|--project=chromium --shard=4/5|--project=webkit|--project=chromium-en" }
-          - { shard: 6, browsers: "webkit", projects: "--project=webkit", others: "--project=chromium --shard=1/5|--project=chromium --shard=2/5|--project=chromium --shard=3/5|--project=chromium --shard=4/5|--project=chromium --shard=5/5|--project=chromium-en" }
-          - { shard: 7, browsers: "chromium", projects: "--project=chromium-en", others: "--project=chromium --shard=1/5|--project=chromium --shard=2/5|--project=chromium --shard=3/5|--project=chromium --shard=4/5|--project=chromium --shard=5/5|--project=webkit" }
+          - { shard: 1, browsers: "chromium", projects: "--project=chromium --shard=1/7", others: "--project=chromium --shard=2/7|--project=chromium --shard=3/7|--project=chromium --shard=4/7|--project=chromium --shard=5/7|--project=chromium --shard=6/7|--project=chromium --shard=7/7|--project=webkit|--project=chromium-en" }
+          - { shard: 2, browsers: "chromium", projects: "--project=chromium --shard=2/7", others: "--project=chromium --shard=1/7|--project=chromium --shard=3/7|--project=chromium --shard=4/7|--project=chromium --shard=5/7|--project=chromium --shard=6/7|--project=chromium --shard=7/7|--project=webkit|--project=chromium-en" }
+          - { shard: 3, browsers: "chromium", projects: "--project=chromium --shard=3/7", others: "--project=chromium --shard=1/7|--project=chromium --shard=2/7|--project=chromium --shard=4/7|--project=chromium --shard=5/7|--project=chromium --shard=6/7|--project=chromium --shard=7/7|--project=webkit|--project=chromium-en" }
+          - { shard: 4, browsers: "chromium", projects: "--project=chromium --shard=4/7", others: "--project=chromium --shard=1/7|--project=chromium --shard=2/7|--project=chromium --shard=3/7|--project=chromium --shard=5/7|--project=chromium --shard=6/7|--project=chromium --shard=7/7|--project=webkit|--project=chromium-en" }
+          - { shard: 5, browsers: "chromium", projects: "--project=chromium --shard=5/7", others: "--project=chromium --shard=1/7|--project=chromium --shard=2/7|--project=chromium --shard=3/7|--project=chromium --shard=4/7|--project=chromium --shard=6/7|--project=chromium --shard=7/7|--project=webkit|--project=chromium-en" }
+          - { shard: 6, browsers: "chromium", projects: "--project=chromium --shard=6/7", others: "--project=chromium --shard=1/7|--project=chromium --shard=2/7|--project=chromium --shard=3/7|--project=chromium --shard=4/7|--project=chromium --shard=5/7|--project=chromium --shard=7/7|--project=webkit|--project=chromium-en" }
+          - { shard: 7, browsers: "chromium", projects: "--project=chromium --shard=7/7", others: "--project=chromium --shard=1/7|--project=chromium --shard=2/7|--project=chromium --shard=3/7|--project=chromium --shard=4/7|--project=chromium --shard=5/7|--project=chromium --shard=6/7|--project=webkit|--project=chromium-en" }
+          - { shard: 8, browsers: "webkit", projects: "--project=webkit", others: "--project=chromium --shard=1/7|--project=chromium --shard=2/7|--project=chromium --shard=3/7|--project=chromium --shard=4/7|--project=chromium --shard=5/7|--project=chromium --shard=6/7|--project=chromium --shard=7/7|--project=chromium-en" }
+          - { shard: 9, browsers: "chromium", projects: "--project=chromium-en", others: "--project=chromium --shard=1/7|--project=chromium --shard=2/7|--project=chromium --shard=3/7|--project=chromium --shard=4/7|--project=chromium --shard=5/7|--project=chromium --shard=6/7|--project=chromium --shard=7/7|--project=webkit" }
     # 快速失败步骤取消本 run 要 actions: write；其余保持顶层的只读（最小授权；ci-lanes.md「合并组快速失败」）。
     permissions:
       contents: read

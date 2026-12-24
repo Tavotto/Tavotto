@@ -468,7 +468,7 @@
     "origin_copy_page_unready": "Graph page {{page}} is still drawing. Save again in a moment.",
     "origin_copy_layer_scope": "This edit affects other layers. Open the whole page to save it.",
     "origin_layer_required": "Choose an editable layer from {{page}}.",
-    "origin_copy_unavailable": "Could not save the Origin copy.",
+    "origin_copy_unavailable": "Could not save the Origin copy. Your edits are kept; you can save the layout first.",
     "origin_copy_text_opacity": "Origin can only store the closest values for some settings. Preview them before saving.",
     "origin_copy_legend_frame": "Origin can only store the closest values for some settings. Preview them before saving.",
     "origin_copy_legend_layout": "Origin can only store the closest values for some settings. Preview them before saving.",

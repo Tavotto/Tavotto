@@ -3005,10 +3005,13 @@
       "v2_color_mode": "Modo de cor",
       "v2_min_line_width_pt": "Espessura da linha",
       "v2_width_mm": "Largura da figura",
+      "v2_width_cm": "Largura da figura",
       "v2_width_in": "Largura da figura",
       "v2_figure_piece_width_mm": "Largura de cada parte",
+      "v2_figure_piece_width_cm": "Largura de cada parte",
       "v2_figure_piece_width_in": "Largura de cada parte",
       "v2_figure_size_max_mm": "Tamanho máximo da figura",
+      "v2_figure_size_max_cm": "Tamanho máximo da figura",
       "v2_figure_size_max_in": "Tamanho máximo da figura",
       "widths_mm_single": "Uma coluna",
       "widths_mm_double": "Duas colunas",
@@ -3241,6 +3244,7 @@
         "name": "Revisão por comentários",
         "line": "Comente na figura e ela será revisada"
       },
+      "diagram": { "name": "Desenho de esquemas", "line": "Um esquema completo do zero, acesso antecipado" },
       "submission": {
         "name": "Verificação pré-submissão",
         "line": "Item por item, conforme o periódico"

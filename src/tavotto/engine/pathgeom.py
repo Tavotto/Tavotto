@@ -92,19 +92,24 @@ _ND = 5
 
 
 def stabilize_captured_layouts(
-    capture, savefig_calls, passthrough_figures=(), *, ordered_axes
+    capture, savefig_calls, passthrough_figures=(), *, ordered_axes, defining_save=None
 ) -> None:
-    """Solve supported layouts from their script inputs for one suppressed save.
+    """Solve supported layouts from their script inputs for suppressed saves.
 
     A first save can change tick density. Feeding its resulting subplot parameters
     into the next layout pass then changes margins, even with no edits. Manifest
     preparation, SVG output and later previews must not add those layout iterations.
 
-    This is deliberately narrower than disk-artifact equivalence: exactly one
-    observed, suppressed save for this Figure, and Matplotlib's standard persistent
-    tight engine or constrained engine with automatic colorbars. Multiple outputs,
-    passthrough saves, native sessions, custom layout engines and figures without
-    an observed save retain their existing semantics.
+    This is deliberately narrower than disk-artifact equivalence: only observed,
+    suppressed saves, and Matplotlib's standard persistent tight engine or
+    constrained engine with automatic colorbars. Several stems, passthrough saves,
+    native sessions, custom layout engines and figures without an observed save
+    retain their existing semantics.
+
+    One stem saved several times (`.pdf` then `.png`) is supported for the tight
+    engine. Each of the script's saves ran one more layout pass, so its n-th file is
+    n passes from the seed. `defining_save(stem)` gives the zero-based index of the
+    save which defines the figure (`figcapture.frame_call`), or None to opt out.
     PDF/PNG/SVG renderer metrics are not made identical by this policy.
 
     The session supplies the shared axes traversal authority. Keeping it injected
@@ -113,17 +118,23 @@ def stabilize_captured_layouts(
     by_figure = {}
     for stem, fig in capture.items():
         item = by_figure.setdefault(id(fig), (fig, []))
-        item[1].append(savefig_calls.get(stem))
-    for fig, calls in by_figure.values():
-        if id(fig) in passthrough_figures or len(calls) != 1:
+        item[1].append(stem)
+    for fig, stems in by_figure.values():
+        if id(fig) in passthrough_figures or len(stems) != 1:
             continue
-        if calls[0] is None or len(calls[0]) != 1:
+        calls = savefig_calls.get(stems[0])
+        if not calls:
             continue
+        index = 0
+        if len(calls) > 1:
+            index = defining_save(stems[0]) if defining_save is not None else None
+            if index is None:
+                continue
         # A subclass may carry extra state or supply its own layout algorithm.
         engine = fig.get_layout_engine()
         if type(engine) is TightLayoutEngine:
-            _stabilize_tight_layout(fig, engine, ordered_axes)
-        elif type(engine) is ConstrainedLayoutEngine:
+            _stabilize_tight_layout(fig, engine, ordered_axes, passes=index + 1)
+        elif type(engine) is ConstrainedLayoutEngine and len(calls) == 1:
             _stabilize_constrained_layout(fig, engine, ordered_axes)
 
 
@@ -232,7 +243,7 @@ def _subplot_parameters(fig):
     }
 
 
-def _stabilize_tight_layout(fig, engine, ordered_axes) -> None:
+def _stabilize_tight_layout(fig, engine, ordered_axes, *, passes=1) -> None:
     axes, _, _ = ordered_axes(fig)
     for ax in axes:
         ss = getattr(ax, "get_subplotspec", lambda: None)()
@@ -285,7 +296,8 @@ def _stabilize_tight_layout(fig, engine, ordered_axes) -> None:
             try:
                 native_adjust(**state[0])
                 with cbook._setattr_cm(f, subplots_adjust=adjusted):
-                    result = native_execute(f)
+                    for _ in range(state[2]):
+                        result = native_execute(f)
                 completed = True
                 return result
             finally:
@@ -301,7 +313,7 @@ def _stabilize_tight_layout(fig, engine, ordered_axes) -> None:
 
         engine.execute = execute
     if fig not in seeds:
-        seeds[fig] = [_subplot_parameters(fig), None]
+        seeds[fig] = [_subplot_parameters(fig), None, passes]
 
 
 class Budget:

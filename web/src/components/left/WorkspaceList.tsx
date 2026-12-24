@@ -21,6 +21,7 @@ import { RowMenu } from '../ui/RowMenu'
 import { SearchInput } from '../ui/SearchInput'
 import { useRowMenu } from '../ui/useRowMenu'
 import { DrawerHeaderActions } from './DrawerHeader'
+import { ProjectLayouts } from './ProjectLayouts'
 import { openInNewTab } from './projectActions'
 import { useRovingList } from './rovingList'
 
@@ -332,6 +333,7 @@ function CurrentProject({ project, pinned }: { project: ProjectStatus; pinned: b
           </MenuItem>
         </RowMenu>
       </Card>
+      <ProjectLayouts key={project.id ?? project.figures_dir} projectId={project.id ?? null} />
     </section>
   )
 }
