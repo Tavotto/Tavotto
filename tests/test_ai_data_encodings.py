@@ -262,7 +262,8 @@ def test_the_common_module_did_not_change_so_its_hash_and_name_stay_put():
 #: 2026-12-23 多了 `constant_value`（Bland-Altman 的水平线）
 #: 2026-12-23 `apply_stack` 多了 `errs`（几个系列各带误差列）
 #: 2026-12-23 `trend_data` 多了 `base`（分峰图里把峰叠到背景上）
-PINNED_RUNTIME_NAME = "tavotto_plot_fc5e5b1f.py"
+#: 2026-12-24 文本表里的一块 / 几层表头：公共模块多了 `text_grid` / `grid_table` / `read_grid`（`read_xlsx` 的后半段挪进 `grid_table`，读法不变；只有这种表的脚本才写 `read_grid`）
+PINNED_RUNTIME_NAME = "tavotto_plot_601da9e8.py"
 
 
 # =========================================================================== 接口

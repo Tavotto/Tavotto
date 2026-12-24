@@ -36,6 +36,7 @@ import unicodedata
 from collections import Counter
 from dataclasses import dataclass, field, replace
 from pathlib import Path
+from types import SimpleNamespace
 
 from . import ai_data_progress as progress, xlsxread
 
@@ -731,6 +732,16 @@ def layered_table(rows, depth, names, drop):
     return list(names), body
 
 
+def text_grid(text, delimiter):
+    """分隔符切开的整份文本 → `(行号, 格子)`，与工作表读出来的同一个形状：全空行丢掉、行号是起始物理行号、短的行右边补空格子
+    （ADR 0247 修订 2026-12-24）。**运行时函数**：父进程按它认表头与分块，脚本照抄范围。"""
+    records = delimited_records(text, delimiter)
+    width = max((len(r) for _, r in records), default=0)
+    if delimiter == ";":
+        records = [(n, [SemicolonCell(c) if "," in c else c for c in r]) for n, r in records]
+    return [n for n, _ in records], [r + [""] * (width - len(r)) for _, r in records]
+
+
 def region_cells(numbers, cells, region):
     """工作表里的一块（ADR 0247 P1）：`region` 是 `"B5:F11"` 这样的范围（含两端）→ `(行号, 格子)`，只留这几行这几列。**运行时函数**：
     父进程认块、脚本照抄范围；两边裁的是同一块。"""
@@ -1345,9 +1356,22 @@ def _rejoin(boxes, rows):
     return out
 
 
+class LineNumbers(list):
+    """文本表每条记录的起始物理行号，另记 `order`（第几条记录，空行也算一条）：格子里有换行时一条记录占几行物理行，行号会跳——
+    判「上下相连」要看记录，不看物理行号。"""
+
+    def __init__(self, numbers, order):
+        super().__init__(numbers)
+        self.order = order
+
+
 def xlsx_blocks(table, numbers, merges=()):
     """工作表里有几块（ADR 0247 P1）：有字的格子（横向合并的整段都算）上下左右相连的成一块；同一行起头、并排、按 `_apart` 不算两张表的几块
     （夹着空列的几组、样本数不同的单列组）并成一块。→ `[(首行, 首列, 末行, 末列, 是不是数据), …]`（行是工作表行号、列 0 起）。只看形状。"""
+    order = getattr(numbers, "order", None)
+    if order is not None:
+        line = dict(zip(order, numbers))
+        return [(line[a], b, line[c], d, e) for a, b, c, d, e in xlsx_blocks(table, order)]
     width = max((len(r) for r in table), default=0)
     spans: dict[int, list[tuple[int, int]]] = {}
     for row, c1, c2 in merges:
@@ -2451,6 +2475,10 @@ def read_text_table(
         return _unreadable("data_too_large")
     if st.st_size <= SMALL_BYTES:
         out = _read_small_text_table(p, header_row=header_row, keep_rows=keep_rows)
+        if out.summary is None and (
+            out.status == "unsure" or out.code in ("data_header_invalid", "data_ragged")
+        ):
+            out = _as_sheet(p, header_row=header_row, keep_rows=keep_rows) or out
         if not (out.status == "unreadable" and out.code == "data_too_long"):
             return out
     key = (str(p), st.st_size, st.st_mtime_ns, st.st_ino, header_row)
@@ -2800,8 +2828,8 @@ def inspect_data_source(
     `header_row` 是调用方指定的表头物理行号；编码认 UTF-8 / UTF-8 BOM / 有 BOM 的 UTF-16 / GB18030，见 `decode_text`），单元格规则认千分位（`1,000`）；读不了抛 `DataSourceError`（稳定码）。XLSX 的读法：`header_row`（工作表行号）给了就跳过它之前的行，没给时第一条非空行读不成表头才找标题行后面的列名行（`_summarize_book`）；
     同样认千分位的文字格。
 
-    `region`（ADR 0249 第 3 期，只认 v2 的 XLSX）：调用方点名的一块（`"B7:F40"`）——只读这一块，`header_row` 给了必须落在块里，没给 = 块里第一条非空行是列名行；
-    写法不对 / 不是 XLSX / 块是空的 `data_header_invalid`，表头行在块外 `data_header_row_invalid`。不给 = 与此前逐字相同。"""
+    `region`（ADR 0249 第 3 期，只认 v2；XLSX 与逗号 / 制表符 / 分号分隔的小文本表）：调用方点名的一块（`"B7:F40"`）——只读这一块，`header_row` 给了必须落在块里，没给 = 块里第一条非空行是列名行；
+    写法不对 / 这种文件没有块 / 块是空的 `data_header_invalid`，表头行在块外 `data_header_row_invalid`。不给 = 与此前逐字相同。"""
     p = Path(path)
     if region is not None and (not v2 or region_bounds(region) is None):
         raise DataSourceError("data_header_invalid")
@@ -2821,8 +2849,8 @@ def inspect_data_source(
                 )
         except xlsxread.XlsxError as exc:
             raise _from_xlsx_error(exc) from None
-    if region is not None:  # 文本表没有「块」：只认 XLSX
-        raise DataSourceError("data_header_invalid")
+    if region is not None:
+        return _read_text_region(p, region, header_row)
     if v2:
         info = read_text_table(p, header_row=header_row)
         if info.summary is None:
@@ -2841,6 +2869,131 @@ def inspect_data_source(
     )
 
 
+class TextBook:
+    """把逗号 / 制表符 / 分号分隔的一份小文本表当成只有一张工作表的工作簿（ADR 0247 修订 2026-12-24）：几层表头、分隔列、并排 / 上下几块的
+    判读（`_summarize_book`、`xlsx_blocks`）只写一份，文本表照用。文本里没有合并单元格的信息，`merges` 恒为空。只在父进程；只读。"""
+
+    kind = None
+    merges = ()
+    max_columns = MAX_COLUMNS
+
+    def __init__(self, name: str, raw: bytes, text: str, encoding: str, delimiter: str):
+        self.name = name
+        self.raw_sha256 = hashlib.sha256(raw).hexdigest()
+        self.size = len(raw)
+        self.text = text
+        self.encoding = encoding
+        self.delimiter = delimiter
+        numbers, self._cells = text_grid(text, delimiter)
+        rows = csv.reader(io.StringIO(text, newline=""), delimiter=delimiter)
+        order = [k for k, r in enumerate(rows, 1) if any(c.strip() for c in r)]
+        self.row_numbers = LineNumbers(numbers, order)
+        self._widths = {n: len(r) for n, r in delimited_records(text, delimiter)}
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *_exc):
+        return None
+
+    def resolve(self, sheet=None):
+        if sheet not in (None, 0):
+            raise DataSourceError("data_sheet_not_found")
+        return SimpleNamespace(index=0, name=None)
+
+    def read(self, sheet=None, *, percent_cell=None):
+        return [list(r) for r in self._cells]
+
+    def ragged(self, region: str | None = None) -> bool:
+        """范围里有字的行，格子个数够不够这几列：不够 = 少了一格，补在右边可能整行错位，不读。不给范围 = 整份。"""
+        width = max(self._widths.values(), default=0)
+        c0, r0, c1, r1 = (
+            region_bounds(region) if region else (0, 0, width - 1, max(self._widths, default=0))
+        )
+        return any(
+            r0 <= n <= r1 and self._widths[n] <= c1 and any(c.strip() for c in r[c0 : c1 + 1])
+            for n, r in zip(self.row_numbers, self._cells)
+        )
+
+
+def text_book(path: str | Path) -> TextBook | None:
+    """这份文本表的 `TextBook`；不是逗号 / 制表符 / 分号分隔的小表（大表、按空白切的、`.xvg` / `.jsonl`、解不开、二进制）= None。不抛异常。"""
+    p = Path(path)
+    suffix = _effective_suffix(p)
+    if suffix in XVG_SUFFIXES + JSONL_SUFFIXES or table_kind(p) not in ("csv", "tsv", "text"):
+        return None
+    try:
+        if p.stat().st_size > SMALL_BYTES:
+            return None
+        raw = p.read_bytes()
+        decoded = decode_text(raw)
+        if decoded is None or "\x00" in decoded[0] or _ctrl_heavy(decoded[0]):
+            return None
+        text, encoding = decoded
+        if text.count("\n") + text.count("\r") > 2 * SMALL_ROWS + 1000:
+            return None
+        layout = _detect(text, suffix)
+        delimiter = layout.delimiter if layout is not None else None
+        if delimiter is None:
+            if suffix not in CSV_SUFFIXES + TSV_SUFFIXES:
+                return None
+            delimiter = "\t" if suffix in TSV_SUFFIXES else ","
+        if delimiter == "ws":
+            return None
+        return TextBook(p.name, raw, text, encoding, delimiter)
+    except (OSError, csv.Error):
+        return None
+
+
+def _summarize_text_book(book: TextBook, **kw) -> DataSummary:
+    return replace(
+        _summarize_book(book, None, parse=parse_cell, **kw),
+        delimiter=book.delimiter,
+        encoding=book.encoding,
+    )
+
+
+def _read_text_region(p: Path, region: str, header_row: int | None) -> DataSummary:
+    book = text_book(p)
+    if book is None:
+        raise DataSourceError("data_header_invalid")
+    if book.ragged(region):
+        raise DataSourceError("data_ragged")
+    return _summarize_text_book(book, header_row=header_row, region=region)
+
+
+def _as_sheet(p: Path, *, header_row: int | None, keep_rows: bool) -> TextTable | None:
+    """原来的读法读不成的文本表，按工作表那一套再判一次：几层表头、整列为空的分隔列、旁边是说明的一块。读不成、列数对不齐 = None（照旧报原来的）。
+
+    出图与提交拿 `header_line` 重读同一份文件，所以先核对：从那一行起重读必须得到同一张表；原来的读法从那一行起读得成的（会把下一层列名当数据）不收。"""
+    book = text_book(p)
+    if book is None or book.ragged():
+        return None
+    try:
+        s = _summarize_text_book(book, header_row=header_row, keep_rows=keep_rows)
+        if s.region is None and (s.header_layers is None or s.header_layers[0] < 2):
+            return None  # 只有一层列名、整张读：原来的读法管（列名重复、中间空着一列照旧不收）
+        if header_row is None:
+            if _read_small_text_table(p, header_row=s.header_line, keep_rows=False).summary:
+                return None
+            again = _summarize_text_book(book, header_row=s.header_line, keep_rows=False)
+            same = ("columns", "header_layers", "region", "header_line")
+            if any(getattr(again, k) != getattr(s, k) for k in same):
+                return None
+    except DataSourceError:
+        return None
+    return TextTable(
+        "ok",
+        delimiter=book.delimiter,
+        header_line=s.header_line,
+        columns=len(s.columns),
+        rows=s.row_count if s.row_count is not None else len(s.rows),
+        summary=s,
+        lead=_lead(re.split(r"\r\n|\r|\n", book.text), s.header_line or 1),
+        encoding=book.encoding,
+    )
+
+
 def _summarize_book(
     book: xlsxread.XlsxBook,
     sheet: str | int | None,
@@ -2856,7 +3009,15 @@ def _summarize_book(
     info = book.resolve(sheet)
     v2 = parse is not None
     table = book.read(info.index, percent_cell=NumberCell if v2 else None)
-    numbers = list(getattr(book, "row_numbers", []))
+    kind = getattr(book, "kind", "xlsx")
+    numbers = getattr(book, "row_numbers", [])
+    if kind == "xlsx":
+        numbers = list(numbers)
+    delimiter = getattr(book, "delimiter", None)
+
+    def settled(header, body):
+        # 文本表没有「百分比格式」，按整列写法认（与 `table_from_text` 同一个 `tag_columns`）；工作簿照旧
+        return tag_columns(header, body, delimiter) if delimiter else settle_percent_scale(body)
 
     def layered(tbl, nums_all, found, region):
         # 两三层表头 / 分隔列（ADR 0246）：表从第一层起；列名与删掉的列由 `xlsx_layers` 定，读表用运行时的 `layered_table`（脚本照抄同一组参数）
@@ -2865,7 +3026,7 @@ def _summarize_book(
         header, body = layered_table(rows, depth, names, drop)
         return replace(
             _summarize(
-                [header, *settle_percent_scale(body)],
+                [header, *settled(header, body)],
                 row_numbers=[nums[depth - 1], *nums[depth:]],
                 path_name=book.name,
                 sha256=book.raw_sha256,
@@ -2877,7 +3038,7 @@ def _summarize_book(
                 header_row=first,
                 header_line=first,
             ),
-            kind="xlsx",
+            kind=kind,
             header_layers=(depth, tuple(names), tuple(drop)),
             region=region,
         )
@@ -2891,7 +3052,7 @@ def _summarize_book(
                 unit_cells = tuple(kept.pop(1)[1])
                 rows, nums = [r for _, r in kept], [n for n, _ in kept]
         if v2:
-            rows = [rows[0], *settle_percent_scale(rows[1:])] if rows else rows
+            rows = [rows[0], *settled(rows[0], rows[1:])] if rows else rows
         return replace(
             _summarize(
                 rows,
@@ -2908,7 +3069,7 @@ def _summarize_book(
                 units_row=bool(unit_cells),
                 unit_cells=unit_cells,
             ),
-            kind="xlsx",
+            kind=kind,
             region=region,
         )
 

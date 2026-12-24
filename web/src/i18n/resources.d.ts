@@ -791,6 +791,7 @@ export default interface Resources {
         "stop": "停止"
       },
       "blocks": {
+        "leadFile_other": "这个文件里有 {{count}} 块数据可以绘图，请选择一块。",
         "lead_other": "这张工作表里有 {{count}} 块数据可以绘图，请选择一块。",
         "row": "数据块"
       },

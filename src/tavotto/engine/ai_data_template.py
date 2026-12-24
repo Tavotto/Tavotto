@@ -81,6 +81,7 @@ from .ai_data_figure import (
     settle_percent_scale,
     table_from_text,
     tag_columns,
+    text_grid,
     xvg_label,
     xvg_text,
 )
@@ -138,6 +139,16 @@ def read_xlsx(path, sheet, header_row=None, units_row=False, layers=None, region
     with XlsxBook(path, WIDE_COLUMNS) as book:  # noqa: F821 - 由内嵌的 xlsxread 源码提供
         cells = book.read(sheet, percent_cell=NumberCell)
         numbers = book.row_numbers  # 与 `cells` 逐项对应的工作表行号（全空行已丢掉）
+    return grid_table(numbers, cells, header_row, units_row, layers, region)
+
+
+def grid_table(numbers, cells, header_row, units_row, layers, region, delimiter=None):
+    """格子（工作表读出来的，或 `text_grid` 切开的文本）→ `(表头, 数据行)`：先裁 `region`，再从 `header_row` 起找表头（各参数见 `read_xlsx`）。
+    `delimiter` 给了 = 文本表：百分号 / 小数逗号按整列写法认。"""
+
+    def settled(names, rows):
+        return tag_columns(names, rows, delimiter) if delimiter else settle_percent_scale(rows)  # noqa: F821
+
     if region is not None:
         numbers, cells = region_cells(numbers, cells, region)  # noqa: F821 - 公共模块里同源的那一份
     table = [
@@ -147,13 +158,19 @@ def read_xlsx(path, sheet, header_row=None, units_row=False, layers=None, region
     ]
     if layers is not None:
         header, body = layered_table(table, *layers)  # noqa: F821 - 公共模块里同源的那一份
-        return header, settle_percent_scale(body)
+        return header, settled(header, body)
     if units_row:
         del table[1]
     header, body = _trim_tail(
         fill_header([h.strip() for h in table[0]]), ((0, r) for r in table[1:])
     )
-    return header, settle_percent_scale([r for _, r in body])
+    return header, settled(header, [r for _, r in body])
+
+
+def read_grid(text, delimiter, header_row=None, units_row=False, layers=None, region=None):
+    """文本表里的一块 / 有几层表头的文本表 → `(表头, 数据行)`：切成格子后与工作表同一套读法（`grid_table`）；只在这种表上写进脚本。"""
+    numbers, cells = text_grid(text, delimiter)  # noqa: F821 - 公共模块里同源的那一份
+    return grid_table(numbers, cells, header_row, units_row, layers, region, delimiter)
 
 
 def group_key(label):
@@ -2000,6 +2017,7 @@ RUNTIME_FUNCTIONS = (
     jsonl_text,
     fill_header,
     layered_table,
+    text_grid,
     region_cells,
     NamelessTailData,
     nameless_tail,
@@ -2011,7 +2029,9 @@ RUNTIME_FUNCTIONS = (
     tag_columns,
     table_from_text,
     read_delimited,
+    grid_table,
     read_xlsx,
+    read_grid,
     apply_cells,
     apply_numcat,
     apply_stack,
@@ -3947,6 +3967,18 @@ def _reader_expr(
     s = entry.summary
     delim = s.delimiter or ("\t" if entry.path.lower().endswith((".tsv", ".tab")) else ",")
     args = [repr(delim)] + ([repr(s.header_row)] if s.header_row is not None else [])
+    if (
+        s.header_layers is not None or s.region is not None
+    ):  # 按格子读（ADR 0247）：同理，只在这种表上才写
+        text = f"{raw or f'{data}.read_bytes()'}.decode({(adf.script_codec(s.encoding) or 'utf-8-sig')!r})"
+        layers = None
+        if s.header_layers is not None:
+            depth, names, drop = s.header_layers
+            layers = (depth, list(names), list(drop))
+        return (
+            f"{prefix}read_grid({text}, {delim!r}, {s.header_row!r}, {bool(s.units_row)!r}, "
+            f"{layers!r}, {s.region!r})"
+        )
     if s.units_row:  # 只在嗅探到单位行时多写这一项：其余脚本逐字不变
         args = [*args[:1], repr(s.header_row), "True"]
     if s.no_header:  # 同上：只在嗅探到没有表头行时才多写

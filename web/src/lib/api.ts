@@ -8226,6 +8226,8 @@ export interface AiDataTable {
   preview?: { line: number; text: string }[]
   /** 大表标记（读过之后才有；没读过的靠文件大小判断） */
   large?: boolean
+  /** 整份读不成是因为里面放着几块数据：有几块可挑；其余没有这一项 */
+  blocks?: number
 }
 
 /** XLSX 的一张工作表；行列数 / status / code 全是 null = 没读（超出读取预算），不是读不了 */

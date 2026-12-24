@@ -206,7 +206,7 @@ export function DataList({
       case 'unsure':
         return { text: t('dataFigureV2.list.unsure'), title: t('dataFigureV2.list.unsureTitle') }
       case 'blocks':
-        return { text: t('dataFigureV2.list.blocks', { count: s.count }), title: t('dataFigureV2.blocks.lead', { count: s.count }) }
+        return { text: t('dataFigureV2.list.blocks', { count: s.count }), title: t(s.file ? 'dataFigureV2.blocks.leadFile' : 'dataFigureV2.blocks.lead', { count: s.count }) }
       case 'unreadable':
         return { text: t('dataFigureV2.list.unreadable'), title: t('dataFigureV2.list.unreadable') }
       default:
