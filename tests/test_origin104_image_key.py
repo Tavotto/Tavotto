@@ -1,15 +1,18 @@
 """The key Origin 2027 (10.4) puts on a new image plot: a colour strip over the matrix's name."""
 
+import struct
 from pathlib import Path
 
 import pytest
 
 from support.origin_http import post_origin_copy, read_origin_copy
+from tavotto.engine import opju, originchart, originpack, originwrite
 from test_chart_native_api import _render, project as _native_project
 
 project = _native_project
 SAMPLE = Path(__file__).parent / "fixtures/origin/origin104/image-key.opju"
 TEXT = "axes_0.legend.texts_0"
+ENGINE = {"tavotto": "test", "matplotlib": "test", "numpy": "test"}
 
 
 def _open(client, data, name):
@@ -68,3 +71,28 @@ def test_names_that_origin_would_wrap_are_refused(project, name):
     file, opened = _open(client, SAMPLE.read_bytes(), "key")
     response = _save(client, file, opened, [dict(gid=TEXT, prop="text", value=name)])
     assert response.status_code == 409, response.get_json()
+
+
+@pytest.mark.parametrize("tenths", [900, -300, 0])
+def test_a_rotated_key_is_refused(tenths):
+    """The strip and its name are drawn upright, so a turned key must not open as if it were not."""
+    raw = SAMPLE.read_bytes()
+    fields = {}
+    originchart.import_page(raw, ENGINE, fields=fields)
+    (start, end), _, _ = fields[TEXT, "text"]
+    assert raw[start] == 128
+    count, body = opju.varint(raw, start + 1)
+    packed = raw[body : body + count]
+    *_, (_, _, _, size) = opju.sparse_tokens(packed)
+    style = opju.sparse(packed, 0, size)
+    style[2:4] = struct.pack("<h", tenths)
+    style = originpack.literal_runs(style)
+    turned = originwrite._assemble(
+        raw,
+        {(start, end): b"\x80" + opju.encode_varint(len(style)) + style + raw[body + count : end]},
+    )
+    if tenths:
+        with pytest.raises(opju.OriginFormatError, match="image legend rotation"):
+            originchart.import_page(turned, ENGINE)
+    else:
+        originchart.import_page(turned, ENGINE)

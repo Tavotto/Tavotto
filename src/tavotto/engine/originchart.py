@@ -6521,6 +6521,9 @@ def _read_layer(
             )
             if auto and ("\r" in title or "\n" in title):
                 unreadable = "Unsupported Origin image legend caption"
+            elif rotations.get(legend_name):
+                # The strip and its name are drawn upright only.
+                unreadable = "Unsupported Origin image legend rotation"
             elif size <= 0 or (box[3] - box[1]) * unit > size * 2.5:
                 unreadable = "Unsupported Origin image legend layout"
             else:
