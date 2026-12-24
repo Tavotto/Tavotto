@@ -1995,6 +1995,7 @@ export default interface Resources {
     "announcement": {
       "badge": {
         "early": "{{pro}} 超前体验",
+        "experimental": "实验性",
         "pro": "{{pro}}"
       },
       "diagram": {
@@ -2004,9 +2005,23 @@ export default interface Resources {
         "title": "写下主题，画出整张矢量机理图"
       },
       "dismiss": "暂不",
+      "done": "完成",
+      "gallery": {
+        "body": "在图库里挑一张合适的图，换上自己的数据即可；本次新增十三种专业图。",
+        "title": "先看图，再换成你的数据"
+      },
       "learnPro": "了解 {{pro}}",
       "next": "下一项",
+      "origin": {
+        "body": "直接打开 .opju 工程，曲线与数据都可以修改，原文件保持不变。",
+        "title": "打开 Origin 图，接着修改"
+      },
       "page": "第 {{index}} 项，共 {{count}} 项",
+      "preview": {
+        "body": "连接 AI 后，改图助手的方案会先画在你的图上，选定后再修改。",
+        "sample": "推荐几套配色",
+        "title": "修改之前，先看到效果"
+      },
       "styleBrush": {
         "action": "打开样式刷",
         "body": "样式刷可以保存一张图的颜色、线条与字体，再点一下，套用到其他图。",

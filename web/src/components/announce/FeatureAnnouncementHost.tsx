@@ -7,10 +7,16 @@ import { useDialogLayerStore } from '@/store/dialogLayerStore'
 import { useOnboardingStore } from '@/store/onboardingStore'
 import { useTelemetryStore } from '@/store/telemetryStore'
 import { useUiStore } from '@/store/uiStore'
-import { FeatureCard } from './FeatureCard'
+import type { ConsentArtId } from '../telemetry/ConsentArt'
+import { CONSENT_VARIANTS, ConsentAllow, ConsentBody, ConsentDecline, consentText, pickConsentVariant } from '../telemetry/ConsentParts'
+import { Button } from '../ui/Button'
+import { FeatureCard, FeatureSheet } from './FeatureCard'
 
 /** 示意动画连同 vendor/stageshow 按需加载：不出卡的会话一个字节都不下 */
 const SCENES: Record<AnnouncementId, ComponentType<{ theme: 'light' | 'dark' }>> = {
+  gallery: lazy(() => import('../hints/GalleryScene')),
+  origin: lazy(() => import('../hints/OriginScene')),
+  preview: lazy(() => import('../hints/PreviewScene')),
   styleBrush: lazy(() => import('../hints/StyleBrushScene')),
   diagram: lazy(() => import('../hints/DiagramScene')),
 }
@@ -35,6 +41,11 @@ export function FeatureAnnouncementHost() {
   const [shown, setShown] = useState<Announcement[]>([])
   const [page, setPage] = useState(0)
   const [open, setOpen] = useState(false)
+  // 隐私同意有新项时占最后一页。卡开着才并进来；作答后留在原地，退场时不跳页
+  const askInCard = useTelemetryStore((s) => s.askInCard)
+  const [consent, setConsent] = useState(false)
+  const [variant] = useState<ConsentArtId>(() => pickConsentVariant())
+  if (open && askInCard && !consent) setConsent(true)
 
   useEffect(() => {
     let settled = false
@@ -72,29 +83,82 @@ export function FeatureAnnouncementHost() {
     return stop
   }, [])
 
+  if (!shown.length) return null
+  const count = shown.length + (consent ? 1 : 0)
+  const close = () => setOpen(false)
+  const pages = { index: page, count, onSelect: setPage }
+
+  if (page === shown.length)
+    return (
+      <FeatureCard
+        open={open}
+        onClose={close}
+        locked
+        title={consentText('title')}
+        body={consentText(CONSENT_VARIANTS[variant].lead)}
+        pages={pages}
+        buttons={
+          <>
+            <ConsentDecline onChosen={close} />
+            <ConsentAllow onChosen={close} />
+          </>
+        }
+      >
+        <ConsentBody variant={variant} inset="px-6" />
+      </FeatureCard>
+    )
+
   const item = shown[page]
-  if (!item) return null
   const Scene = SCENES[item.id]
+  const title = t(`announcement.${item.id}.title`)
+  const body = t(`announcement.${item.id}.body`)
+  // 多页只看动画、往下翻；只有一页时才带人去那个功能（维护者 2026-12-25）
+  const jump = count === 1 ? item.open : undefined
   const usable = item.usable?.() ?? true
+  const last = page === count - 1
   return (
     <FeatureCard
       open={open}
-      onClose={() => setOpen(false)}
-      badge={item.badge && t(`announcement.badge.${item.badge}`, { pro: PRO_NAME })}
-      title={t(`announcement.${item.id}.title`)}
-      body={t(`announcement.${item.id}.body`)}
-      action={usable ? t(`announcement.${item.id}.action`) : t('announcement.learnPro', { pro: PRO_NAME })}
-      pages={{ index: page, count: shown.length, onSelect: setPage }}
-      onAction={() => {
-        setOpen(false)
-        if (usable) item.open()
-        else useUiStore.getState().setProOpen(true)
-      }}
-      scene={
-        <Suspense fallback={null}>
-          <Scene key={item.id} theme={theme} />
-        </Suspense>
+      onClose={close}
+      title={title}
+      body={body}
+      pages={pages}
+      buttons={
+        jump ? (
+          <>
+            <Button variant="secondary" size="lg" data-feature-card-dismiss onClick={close}>
+              {t('announcement.dismiss')}
+            </Button>
+            <Button
+              variant="primary"
+              size="lg"
+              data-feature-card-action
+              onClick={() => {
+                close()
+                if (usable) jump()
+                else useUiStore.getState().setProOpen(true)
+              }}
+            >
+              {usable ? t(`announcement.${item.id as 'styleBrush' | 'diagram'}.action`) : t('announcement.learnPro', { pro: PRO_NAME })}
+            </Button>
+          </>
+        ) : (
+          <Button variant="primary" size="lg" data-feature-card-next={last ? undefined : ''} data-feature-card-done={last ? '' : undefined} onClick={() => (last ? close() : setPage(page + 1))}>
+            {t(last ? 'announcement.done' : 'announcement.next')}
+          </Button>
+        )
       }
-    />
+    >
+      <FeatureSheet
+        title={title}
+        body={body}
+        badge={item.badge && t(`announcement.badge.${item.badge}`, { pro: PRO_NAME })}
+        scene={
+          <Suspense fallback={null}>
+            <Scene key={item.id} theme={theme} />
+          </Suspense>
+        }
+      />
+    </FeatureCard>
   )
 }

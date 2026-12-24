@@ -115,6 +115,8 @@ order: 270
   pointermove；预览平面不 commit，因此天然不产生事件。`edit_kind` 由**历史
   标签的 key**（开发者写死的稳定标识）经闭表映射，查不到落 `other`——
   标签**文案**绝不能用，它被翻译过、还插值了用户的文件名与属性名。
+- **重新同意可以并进「新功能」卡的最后一页（ADR 0254）**：`needs_reconsent` 且有没看过的介绍 → `telemetryStore.askInCard`，独立弹窗不出；`unset` 的人永远走独立弹窗。
+  两处的文案与按钮只有一份（`components/telemetry/ConsentParts`）。没翻到那一页就关掉 = 没表态：不写、不发，下次启动由独立弹窗来问；一次运行里定下由谁问就不改判。
 - **CONSENT_VERSION 现在是 9**（2026-12-22：`pro_feature_result` 多三项功能；重新同意时 `saved_consent_version >= 8` 用 `reconsentDeltaOne`，否则用 `reconsentDelta`）。上一版 8（2026-12-14：新事件 `script_run_result`，8 里只有这一项；重新同意的说明按用户上次同意的版本分支：`saved_consent_version >= 7` 用 `reconsentDeltaOne`（只多这一项），否则用 `reconsentDelta`（从 4 升上来的四项：AI 修复记录 5、数据出图结果 6、Pro 功能结果 7、运行脚本的结果 8））。
   版本史：7 = `pro_feature_result`（2026-12-11）；6 = `data_figure_result`（ADR 0231 三期，2026-12-04）；5 = `ai_fix_session`（2026-12，ADR 0221 修订 §十三-7）；4 = `mcp_tool_call` 的工具名闭集加 `tavotto_list_journals`
   （2026-11-04，ADR 0155 §11，两侧 `EVENTS` + 代理 `contract.py` + 插件 `usage.TOOLS` 一起登记）。以 `telemetry.py` 的版本史注释为准。

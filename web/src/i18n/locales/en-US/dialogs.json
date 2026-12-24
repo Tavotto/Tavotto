@@ -2,7 +2,8 @@
   "announcement": {
     "badge": {
       "pro": "{{pro}}",
-      "early": "{{pro}} early access"
+      "early": "{{pro}} early access",
+      "experimental": "Experimental"
     },
     "diagram": {
       "title": "Draw a diagram from scratch",
@@ -11,9 +12,23 @@
       "sample": "How a heat pipe moves heat"
     },
     "dismiss": "Not now",
+    "done": "Done",
+    "gallery": {
+      "title": "Pick a chart, add your data",
+      "body": "Choose a chart from the gallery and switch it to your own data. Thirteen specialized chart types are new."
+    },
     "learnPro": "About {{pro}}",
     "next": "Next",
+    "origin": {
+      "title": "Open and edit Origin graphs",
+      "body": "Open an .opju project directly and edit its curves and data. The original file stays unchanged."
+    },
     "page": "{{index}} of {{count}}",
+    "preview": {
+      "title": "See changes before you apply them",
+      "body": "With AI connected, the assistant draws each suggestion on your own figure first. You choose what to apply.",
+      "sample": "Suggest some palettes"
+    },
     "styleBrush": {
       "title": "Reuse a figure style with one click",
       "body": "The style brush saves a figure’s colors, lines and fonts, then applies them to any other figure you click.",

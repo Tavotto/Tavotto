@@ -1,0 +1,63 @@
+/* 「新功能」卡 · 先看效果示意（ADR 0254）。纸沿用 styleBrushScene.css */
+.sb-sheet .pv-figure {
+  opacity: 0;
+  transition: opacity var(--duration-fast);
+}
+.sb-sheet .pv-figure[data-show] {
+  opacity: 1;
+}
+.pv-ask {
+  position: absolute;
+  right: 24px;
+  top: 54px;
+  padding: 8px 12px;
+  border-radius: 12px;
+  background: var(--color-surface-active);
+  color: var(--color-ink);
+  font: 500 12px/1.2 var(--font-sans);
+  white-space: nowrap;
+}
+.pv-list {
+  position: absolute;
+  right: 24px;
+  top: 96px;
+  width: 144px;
+  padding: 4px;
+  border-radius: 12px;
+  background: var(--color-surface);
+  box-shadow: var(--shadow-pop);
+  opacity: 0;
+  transition: opacity var(--duration-base);
+}
+.pv-list[data-show] {
+  opacity: 1;
+}
+.pv-row {
+  display: flex;
+  align-items: center;
+  height: 36px;
+  padding: 0 8px;
+  border-radius: 8px;
+}
+.pv-row[data-on] {
+  background: var(--color-surface-hover);
+}
+.pv-row i {
+  width: 20px;
+  height: 14px;
+}
+.pv-row i:first-child {
+  border-radius: 4px 0 0 4px;
+}
+.pv-row i:nth-child(4) {
+  border-radius: 0 4px 4px 0;
+}
+.pv-row b {
+  display: flex;
+  margin-left: auto;
+  color: var(--color-ink);
+  opacity: 0;
+}
+.pv-row b[data-show] {
+  opacity: 1;
+}
