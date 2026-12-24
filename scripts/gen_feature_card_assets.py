@@ -2,9 +2,13 @@
 
 样式刷那张卡用三张：`brush-source.svg`（被吸取样式的图）、`brush-before.svg`（目标图，matplotlib 默认外观）、
 `brush-after.svg`（同一份数据，换成源图的颜色、线宽、字体与坐标轴）。目标图两版只差样式，图幅与坐标范围相同，叠放时坐标框对得齐。
+「打开 Origin 图」用两张（`origin-before.svg` / `origin-after.svg`，Origin 常见外观，后一张只改了一条曲线的颜色与线宽），
+「先看效果」用四张（`preview-0..3.svg`，同一张图的原样与三套配色）。
 文字转成路径，不依赖本机字体；数据是固定的合成数据。
 
-用法：python scripts/gen_feature_card_assets.py
+图库那一页的「换成我的数据」（`gallery-mine.webp`）走产品自己的出图链路，要能 import tavotto：加 `--mine` 才重画。
+
+用法：python scripts/gen_feature_card_assets.py [--mine]
 """
 
 from __future__ import annotations
@@ -59,6 +63,91 @@ def _figure(name: str, series, labels, xlabel: str, ylabel: str, ylim, styled: b
         plt.close(fig)
 
 
+BASE = {
+    "svg.fonttype": "path",
+    "svg.hashsalt": "tavotto-feature-card",
+    "figure.facecolor": "white",
+    "font.family": ["Arial", "Helvetica", "DejaVu Sans"],
+}
+ORIGIN_COLORS = ("#000000", "#ff0000", "#0000ff")
+PREVIEW_COLORS = (
+    ("#1f77b4", "#ff7f0e", "#2ca02c", "#d62728"),
+    ("#264653", "#2a9d8f", "#e9c46a", "#e76f51"),
+    ("#3b4992", "#7a7fb8", "#b3a6cf", "#e2a6b5"),
+    ("#4d4d4d", "#7f9c96", "#c2a878", "#a65f4e"),
+)
+
+
+def _save(fig, name: str) -> None:
+    fig.savefig(OUT / f"{name}.svg", metadata={"Date": None, "Creator": None})
+    plt.close(fig)
+
+
+def _origin(name: str, edited: bool) -> None:
+    x = np.linspace(0, 100, 11)
+    curves = [80 * (1 - np.exp(-x / t)) * k + 6 for t, k in ((18, 1.0), (30, 0.8), (46, 0.6))]
+    with plt.rc_context({**BASE, "font.size": 8, "axes.linewidth": 1.1}):
+        fig = plt.figure(figsize=(2.88, 1.92))
+        ax = fig.add_axes((0.18, 0.2, 0.78, 0.74))
+        for i, (y, color, mark) in enumerate(zip(curves, ORIGIN_COLORS, "so^")):
+            hit = edited and i == 1
+            ax.plot(
+                x, y, marker=mark, ms=4.4 if hit else 3.4, lw=2.2 if hit else 1.1,
+                color="#e07a3f" if hit else color, label=f"Sample {'ABC'[i]}",
+            )  # fmt: skip
+        ax.set(xlabel="Time (min)", ylabel="Conversion (%)", xlim=(-3, 103), ylim=(0, 100))
+        ax.tick_params(direction="out", length=3.5, width=1.1)
+        ax.minorticks_on()
+        ax.tick_params(which="minor", length=2, width=0.8)
+        ax.legend(frameon=False, loc="lower right", fontsize=7, borderpad=0.1, labelspacing=0.25)
+        _save(fig, name)
+
+
+def _preview(name: str, colors) -> None:
+    groups = ("pH 5", "pH 6", "pH 7", "pH 8")
+    values = ((42, 55, 63, 48), (35, 47, 71, 60), (22, 39, 58, 66), (15, 24, 37, 44))
+    with plt.rc_context({**BASE, "font.size": 8, "axes.linewidth": 0.8}):
+        fig = plt.figure(figsize=(2.72, 2.04))
+        ax = fig.add_axes((0.15, 0.13, 0.82, 0.82))
+        for i, (row, color) in enumerate(zip(values, colors)):
+            ax.bar(np.arange(4) + (i - 1.5) * 0.2, row, 0.18, color=color, label=f"Cat. {i + 1}")
+        ax.set(xticks=range(4), xticklabels=groups, ylim=(0, 90), ylabel="Yield (%)")
+        ax.legend(
+            ncol=4, frameon=False, loc="upper center", fontsize=6.5, handlelength=0.9,
+            handletextpad=0.35, columnspacing=0.9, borderpad=0.1,
+        )  # fmt: skip
+        ax.spines[["top", "right"]].set_visible(False)
+        _save(fig, name)
+
+
+def _gallery_mine() -> None:
+    """图库里「分组随时间变化」那张换上另一份数据；与 `gen_chart_gallery` 同一条链路。"""
+    import math
+    import os
+    import random
+    import tempfile
+
+    import gen_chart_gallery as gallery
+
+    rnd = random.Random(21)
+    rows = [
+        (day, group, rep, round(60 + top * (math.exp(day / 9) - 1) + rnd.gauss(0, 9 + day), 1))
+        for group, top in (("Vehicle", 58), ("Drug A", 27), ("Drug A + B", 9))
+        for day in range(0, 22, 3)
+        for rep in range(1, 6)
+    ]
+    head = ["Day", "Group", "Mouse", "Tumor volume (mm³)"]
+    gallery.ITEMS = [("gallery-mine", "trend", "line_band", head, rows)]
+    gallery.OUT = OUT
+    sys.path.insert(0, str(gallery.ROOT / "src"))
+    with tempfile.TemporaryDirectory() as tmp:
+        os.environ.setdefault("TAVOTTO_DATA_DIR", tmp)
+        os.environ.setdefault("TAVOTTO_CONFIG_DIR", tmp)
+        problems = gallery.render(write_images=True)
+    if problems:
+        raise SystemExit("\n".join(problems))
+
+
 def main() -> None:
     OUT.mkdir(parents=True, exist_ok=True)
     x = np.linspace(0, 10, 60)
@@ -78,6 +167,12 @@ def main() -> None:
             (0, 80),
             styled,
         )
+    _origin("origin-before", False)
+    _origin("origin-after", True)
+    for i, colors in enumerate(PREVIEW_COLORS):
+        _preview(f"preview-{i}", colors)
+    if "--mine" in sys.argv[1:]:
+        _gallery_mine()
 
 
 if __name__ == "__main__":

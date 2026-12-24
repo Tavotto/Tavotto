@@ -635,8 +635,9 @@ function PanelRow({
       tabIndex={-1}
       data-panel-row={panel.id}
       className={cn(
-        '-mx-2 rounded-md px-2 py-2 outline-none transition-colors duration-fast focus-visible:focus-ring',
-        highlight && 'bg-selected',
+        // 行间有分隔线：行本身不带圆角、不外扩（圆角会把那条线两端带弯）；高亮用同色阴影左右各外扩 8
+        'py-2 outline-none transition-colors duration-fast focus-visible:focus-ring',
+        highlight && 'bg-selected shadow-[-8px_0_var(--color-selected),8px_0_var(--color-selected)]',
       )}
     >
       <div className="flex items-center gap-3">

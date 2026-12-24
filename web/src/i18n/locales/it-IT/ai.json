@@ -744,6 +744,14 @@
         "title": "Una linea per soggetto",
         "why": "Le misure ripetute dello stesso soggetto sono unite da una linea, così vedi come cambia ciascuno."
       },
+      "step_line": {
+        "title": "Linea a gradini",
+        "why": "Ogni valore resta invariato fino alla registrazione successiva e mostra come cala la sopravvivenza nel tempo."
+      },
+      "km_curve": {
+        "title": "Curve di sopravvivenza",
+        "why": "Sopravvivenza di Kaplan-Meier calcolata dalla registrazione di ogni individuo: 1 è un evento, 0 un dato censurato (segnato con una tacca)."
+      },
       "paired_lines": {
         "title": "Linee appaiate",
         "why": "Le misure di ciascun soggetto nelle due condizioni sono unite da una linea, per mostrare come è cambiato ogni soggetto."

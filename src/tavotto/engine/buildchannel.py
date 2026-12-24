@@ -20,6 +20,11 @@
   `TAVOTTO_PRO_TEST_RELEASE_PUBKEY`）在**任何冻结产物**里都不认——它们只给源码形态的开发 / 联调（`scripts/winlab/pro_smoke.py` 就是源码形态）。
 * wheel 判「非发行」：AGPL 源码本来就能改，wheel 里的标记文件在用户可写的 site-packages 里没有任何防护力，反而会挡住
   `package_smoke` 这类对 wheel 做的联调。目标是「官方冻结产物不能靠环境变量绕过」，wheel 上的残留写在 ADR 0193 修订节里。
+
+**产品通道是另一件事**（ADR 0234）：`stable` / `beta` 说的是「这是正式版还是测试版应用」（标识、名字、数据目录），上面的构建种类说的是
+「开发开关认不认」。两者写在同一个标记模块的两个变量里、各自独立：测试版同样是发行构建。运行时只从标记读，不看环境变量 / 命令行 / 配置；
+源码树与读不出合法值一律 `stable`（`build_desktop.py` 用 `--product-channel-selftest` 核真产物，标记没带上的测试版发不出去）。
+消费方不直接调这里，经 `engine/brand.py` 的派生值。
 """
 
 from __future__ import annotations
@@ -38,6 +43,13 @@ CHANNELS = (CHANNEL_RELEASE, CHANNEL_ACCEPTANCE)
 #: 打包时声明验收种类的环境变量（只在构建机上读，运行时不读）
 ENV_BUILD_CHANNEL = "TAVOTTO_BUILD_CHANNEL"
 
+#: 产品通道（ADR 0234）：标记模块里的变量名、闭集、打包时声明它的环境变量（只在构建机上读，运行时不读）
+PRODUCT_MARKER_ATTR = "PRODUCT_CHANNEL"
+PRODUCT_STABLE = "stable"
+PRODUCT_BETA = "beta"
+PRODUCT_CHANNELS = (PRODUCT_STABLE, PRODUCT_BETA)
+ENV_PRODUCT_CHANNEL = "TAVOTTO_PRODUCT_CHANNEL"
+
 #: PyInstaller 冻结导入器 / 装载器的类名前缀（6.x 里装载器叫 `PyiFrozenLoader`，查找器叫 `PyiFrozenImporter`）；标记模块必须由它装载。
 #: 前缀对不上时按「没有标记」处理 = 发行（fail closed）；真冻结探针（`--build-channel-selftest`）在构建与 CI 里会先红。
 _FROZEN_LOADER_PREFIX = "PyiFrozen"
@@ -49,8 +61,8 @@ def is_frozen() -> bool:
     return bool(getattr(sys, "frozen", False))
 
 
-def _marker_channel() -> str | None:
-    """冻结包里编进去的标记（`release` / `acceptance`）；没有 / 不是冻结导入器装的 / 值不在闭集 = None。永不抛。"""
+def _marker_value(attr: str, allowed: tuple[str, ...]) -> str | None:
+    """冻结包里编进去的标记模块的一个变量；没有 / 不是冻结导入器装的 / 值不在闭集 = None。永不抛。"""
     try:
         mod = importlib.import_module(MARKER_MODULE)
     except Exception:  # noqa: BLE001 — 缺失 / 损坏一律当没有标记（fail closed 到发行）
@@ -58,8 +70,20 @@ def _marker_channel() -> str | None:
     loader = getattr(getattr(mod, "__spec__", None), "loader", None)
     if not type(loader).__name__.startswith(_FROZEN_LOADER_PREFIX):
         return None
-    value = getattr(mod, MARKER_ATTR, None)
-    return value if value in CHANNELS else None
+    value = getattr(mod, attr, None)
+    return value if value in allowed else None
+
+
+def _marker_channel() -> str | None:
+    """构建种类标记（`release` / `acceptance`）；读不出 = None。"""
+    return _marker_value(MARKER_ATTR, CHANNELS)
+
+
+def product_channel() -> str:
+    """产品通道（`stable` / `beta`）。只有冻结产物可能是 `beta`；源码 / wheel / 读不出一律 `stable`。"""
+    if not is_frozen():
+        return PRODUCT_STABLE
+    return _marker_value(PRODUCT_MARKER_ATTR, PRODUCT_CHANNELS) or PRODUCT_STABLE
 
 
 def is_release_build(*, frozen: object = _UNSET, marker: object = _UNSET) -> bool:

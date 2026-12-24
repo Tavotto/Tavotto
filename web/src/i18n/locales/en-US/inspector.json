@@ -264,7 +264,13 @@
       "auto": "Auto",
       "equal": "Equal",
       "custom": "Custom"
-    }
+    },
+    "cmapMine": "My palettes",
+    "cmapSequential": "Sequential",
+    "cmapDiverging": "Diverging",
+    "cmapCyclic": "Cyclic",
+    "cmapBuiltin": "Matplotlib built-in",
+    "cmapReverse": "Reverse"
   },
   "brush": {
     "pick": "Pick up from “{{name}}”",

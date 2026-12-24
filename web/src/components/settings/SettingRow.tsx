@@ -197,16 +197,21 @@ export function SettingRow({
               {leading}
             </IconSlot>
           )}
-          <LabelTag
-            id={controlId ? settingRowLabelId(controlId) : undefined}
-            htmlFor={controlId}
-            className="min-w-0 break-words text-base leading-5 text-ink"
-          >
-            {label}
-          </LabelTag>
-          {help != null && (
-            <HelpTip label={helpLabel ?? st('helpAbout', { label: labelText })}>{help}</HelpTip>
-          )}
+          {/* 问号跟着标题最后一个字走：标题折行时不再飘到整块的右边（零宽连接符让它不单独落到下一行） */}
+          {/* 28px 的标题盒靠上下各 4px 撑出来：折成两行时第一行仍与右侧控件同一条中线 */}
+          <span className={cn('min-w-0 break-words text-base leading-5 text-ink', !(auto && (description != null || status != null || illustration != null)) && 'py-1')}>
+            <LabelTag id={controlId ? settingRowLabelId(controlId) : undefined} htmlFor={controlId}>
+              {label}
+            </LabelTag>
+            {help != null && (
+              <>
+                {'\u2060'}
+                <span className="ml-1 inline-flex h-5 align-top">
+                  <HelpTip label={helpLabel ?? st('helpAbout', { label: labelText })}>{help}</HelpTip>
+                </span>
+              </>
+            )}
+          </span>
         </span>
         {/* 说明 / 现状 / 示意图是标题下的**同一段**：负边距只收一次（把整段贴住 28px 的标题盒），
             带 `leading` 图标时整段缩进 26（图标 16 + 间距 10），与标题文字同一条左缘；段内各行之间是正的 gap。此前三段各自 `-mt-1`，说明一折成两行，现状那一段就被拽进

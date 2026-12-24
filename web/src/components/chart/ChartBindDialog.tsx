@@ -24,6 +24,15 @@ import { chartBindConfirmReady, chartBindPanelUnchanged, editableMatrix, hasBoun
 import type { ChartSeriesForm } from '@/store/chartBindStore'
 import { captureDocumentRevision, useDocumentStore } from '@/store/documentStore'
 
+/** 列信息表的属性：表头短名 + 每个框的可达名（带列名） */
+const HEADER_FIELDS = ['label', 'unit', 'parameter', 'comment'] as const
+const HEADER_FIELD = {
+  label: { short: 'chartBind.headerLabel', full: 'chartBind.depthFromLabel' },
+  unit: { short: 'chartBind.headerUnit', full: 'chartBind.depthFromUnit' },
+  parameter: { short: 'chartBind.headerParameter', full: 'chartBind.depthFromParameter' },
+  comment: { short: 'chartBind.headerComment', full: 'chartBind.depthFromComment' },
+} as const
+
 // Radix 的选项值不能是空串：色条是可选项，用哨兵值表示「不绑定」
 const NO_COLORBAR = '__none__'
 
@@ -146,6 +155,7 @@ export function ChartBindDialog() {
     const fields = s.form.depthHeaders?.[page?.column_views?.[key]?.column ?? key]
     return !!fields && 'label' in fields && 'unit' in fields
   }
+  const headerFields = HEADER_FIELDS.filter(field => Object.values(s.form.depthHeaders ?? {}).some(fields => fields[field] !== undefined))
   const byColumn = ([a]: [string, unknown], [b]: [string, unknown]) => columns.indexOf(a) - columns.indexOf(b)
   const columnOptions = (current: string) => [...new Set([...columns, ...(current ? [current] : [])])]
     .map(key => ({ value: key, label: columnNames.has(key) ? `${key} · ${columnNames.get(key)}` : key }))
@@ -238,18 +248,22 @@ export function ChartBindDialog() {
               </p>}
               {s.form.depthHeaders && <fieldset className="min-w-0 !mt-4">
                 <legend className="type-title pb-1">{t(worksheetCaptions ? 'chartBind.worksheetHeaders' : page?.axes.some(a => a.depth_projection?.camera?.floor_axes?.headers) ? 'chartBind.worksheetColumns' : 'chartBind.worksheetDepth')}</legend>
-                <div className="grid grid-cols-2 gap-2">
-                  {Object.entries(s.form.depthHeaders).sort(byColumn).flatMap(([column, fields]) =>
-                    Object.entries(fields).map(([field, value]) => {
+                {/* 一列一行、属性作表头：列名只写一次（此前每个框上都写「列名 · 属性」） */}
+                <div className="grid items-start gap-x-2 gap-y-1.5 text-xs" data-chart-header-table
+                  style={{ gridTemplateColumns: `fit-content(30%) repeat(${headerFields.length}, minmax(0, 1fr))` }}>
+                  <span aria-hidden />
+                  {headerFields.map(field => <span key={field} aria-hidden className="pl-2 text-ink-3">{t(HEADER_FIELD[field].short)}</span>)}
+                  {Object.entries(s.form.depthHeaders).sort(byColumn).map(([column, fields]) => <div key={column} className="contents">
+                    <span aria-hidden className="break-all pt-1.5 font-mono text-ink-2">{column}</span>
+                    {headerFields.map(field => {
+                      const value = fields[field]
+                      if (value === undefined) return <span key={field} aria-hidden className="pl-2 pt-1.5 text-ink-3">–</span>
                       const Input = field === 'comment' ? TextArea : TextInput
-                      const name = t(field === 'parameter' ? 'chartBind.depthFromParameter' : field === 'comment' ? 'chartBind.depthFromComment' : field === 'unit' ? 'chartBind.depthFromUnit' : 'chartBind.depthFromLabel', { column })
-                      return <label key={JSON.stringify([column, field])} className="min-w-0 space-y-1 text-xs">
-                        <span className="break-all">{name}</span>
-                        <Input data-chart-depth={column} data-header-field={field} aria-label={name} value={value}
-                          onChange={e => s.patchForm({ depthHeaders: { ...s.form.depthHeaders,
-                            [column]: { ...fields, [field]: e.target.value } } })} />
-                      </label>
-                    }))}
+                      return <Input key={field} data-chart-depth={column} data-header-field={field} aria-label={t(HEADER_FIELD[field].full, { column })} value={value}
+                        onChange={e => s.patchForm({ depthHeaders: { ...s.form.depthHeaders,
+                          [column]: { ...fields, [field]: e.target.value } } })} />
+                    })}
+                  </div>)}
                 </div>
               </fieldset>}
               {columns.some(key => columnNames.has(key) && !headerShown(key)) && <Details>

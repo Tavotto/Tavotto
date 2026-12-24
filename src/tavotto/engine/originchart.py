@@ -7130,6 +7130,11 @@ def _read_layer(
             or spatial_intervals
             or boxed_keys
         ) and border == 128
+        # 10.4 keeps the cached frame flag on a legend with no box at all.
+        if originlegend.states_paint(raw) and border in (128, 129):
+            native_frame_paints = True
+            if originlegend.shadowed(_title_style(raw, legend_payload)):
+                raise OriginFormatError("Unsupported Origin legend shadow")
         if text_sample or native_frame_paints or layer_samples:
             payload = legend_payload
             brush = _title_style(raw, payload)

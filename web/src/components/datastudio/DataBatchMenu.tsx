@@ -205,11 +205,11 @@ export function DataBatchMenu({
       aria-labelledby={labelId}
       data-studio-batch-menu
       data-phase={phase}
-      // 展开方位：抽屉外侧 = 在行的右边；清单里 = 行的下方，放不下翻到上方。入场从那一侧、那一角出来
+      // 展开方位：抽屉外侧 = 在行的右边；清单里 = 行的下方，放不下翻到上方。打开直接到位，没有入场动画
       data-side={pos?.mode === 'out' ? 'right' : pos?.flip ? 'top' : 'bottom'}
       onKeyDown={onKeyDown}
       style={pos?.mode === 'out' ? { top: pos.top, left: pos.left } : { top: pos?.top ?? 0, visibility: pos === null ? 'hidden' : undefined }}
-      className={`${pos?.mode === 'out' ? 'fixed' : 'absolute right-2'} ${pos?.mode === 'out' ? 'origin-top-left' : pos?.flip ? 'origin-bottom-right' : 'origin-top-right'} z-popover w-44 rounded-lg bg-surface p-1 shadow-pop animate-pop-in`}
+      className={`${pos?.mode === 'out' ? 'fixed' : 'absolute right-2'} ${pos?.mode === 'out' ? 'origin-top-left' : pos?.flip ? 'origin-bottom-right' : 'origin-top-right'} z-popover w-44 rounded-lg bg-surface p-1 shadow-pop`}
     >
       <div id={labelId} role="presentation" className="flex items-center gap-1.5 px-2 py-1 text-xs tabular-nums text-ink-3">
         {phase === 'running' && <Spinner size={ICON_SIZE.xs} />}

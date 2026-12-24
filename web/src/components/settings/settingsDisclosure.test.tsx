@@ -162,6 +162,10 @@ describe('各分区首屏没有说明文字墙', () => {
   it('通用分区只有「移动子图联动」那一个问号', async () => {
     await open('general')
     expect(body().querySelectorAll('[data-help-tip]')).toHaveLength(1)
+    // 问号跟着标题最后一个字走（同一行内流），不是并排的另一格：标题折行时才不会飘到右边；也不在 <label> 里（按钮不许嵌进标签）
+    const tip = body().querySelector('[data-help-tip]')!
+    expect(tip.closest('label')).toBeNull()
+    expect(tip.parentElement!.parentElement!.querySelector(':scope > label')).not.toBeNull()
   })
 
   /**

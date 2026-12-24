@@ -3451,11 +3451,12 @@ _ERROR_WORDS = {
     "se": "sem",
     "err": "unknown",
     "error": "unknown",
+    "uncertainty": "unknown",
     "ci": "ci",
     "ci95": "ci",
 }
 #: 整个列名就是这一个词时，单凭名字就算（`sem` / `se` / `std` / `ci` 不在里面：扫描电镜、硒、标准品、别的缩写）
-_ERROR_ALONE = frozenset({"sd", "stdev", "stddev", "stderr", "err", "error"})
+_ERROR_ALONE = frozenset({"sd", "stdev", "stddev", "stderr", "err", "error", "uncertainty"})
 _ERROR_CJK = (("标准差", "sd"), ("标准误", "sem"), ("置信区间", "ci"), ("误差", "unknown"))
 _MEAN_WORDS = frozenset({"mean", "avg", "average"})
 #: 中文里「这一列是均值」的词（长的在前：先去掉「平均值」再看「平均」）。只用于给中文误差列找搭档（`error_match`），不凭它认任何角色
@@ -3469,8 +3470,15 @@ _CJK_STAT_SUFFIX = re.compile(r"\s*(?:\(\s*([a-z0-9]+)\s*\)|（\s*([a-z0-9]+)\s*
 _DOTTED_ERROR = re.compile(r"(?<![A-Za-z0-9])([Ss])\.\s?([DdEe])(?:\.\s?([Mm]))?\.?(?![A-Za-z0-9])")
 
 
+#: `error bar(s)` 说的就是误差：去掉 bar，免得它被当成测量名的一部分
+_ERROR_BAR = re.compile(r"(?<![A-Za-z])(err(?:or)?)[\s_\-]*bars?(?![A-Za-z])", re.I)
+#: `Er±`、`Err +-`、`error +/-`：同样是误差
+_ERROR_PM = re.compile(r"(?<![A-Za-z])err?(?:or)?\s*(?:±|\+\s*/?\s*[-−])", re.I)
+
+
 def _name_tokens(name: str) -> list[str]:
     name = _DOTTED_ERROR.sub(lambda m: f" {''.join(g for g in m.groups() if g).upper()} ", name)
+    name = _ERROR_BAR.sub(r"\1", _ERROR_PM.sub("err", name))
     return [t for t in re.split(r"[^a-z0-9]+", _CAMEL.sub(" ", name).lower()) if t]
 
 
@@ -3999,6 +4007,46 @@ def profile_folder(root: str | Path, header_rows: dict[str, int] | None = None) 
 
 
 # --------------------------------------------------------------------------- 数值列里夹着的文字格：读表时套的规则
+def km_curves(header, rows, x, ys):
+    """逐个个体的记录 → 每组一条 Kaplan–Meier 曲线 `(时间, 生存率, 删失时间, 删失处的生存率, 个体数)`。
+    一行一个个体：`x` 是时间（≥ 0），`ys` 里恰好一列有值，1 = 事件、0 = 删失。同一时刻先算事件、再移除删失；从 (0, 1) 起，
+    延伸到该组最后一次观察。与表头逐格相同的行（表里重复写的表头）和空行不是个体；别的不合格行直接报错，不悄悄丢。
+    **这是运行时函数**：父进程算期望值与生成的脚本调用同一份源码。"""
+    xi = header.index(x)
+    yis = [header.index(y) for y in ys]
+    seen = [{} for _ in ys]
+    for row in rows:
+        cells = [c.strip() for c in row]
+        if cells == list(header) or not any(cells):
+            continue
+        kind, t = parse_cell(cells[xi])
+        have = [(j, parse_cell(cells[i])) for j, i in enumerate(yis) if cells[i]]
+        if kind != "numeric" or not 0 <= t < math.inf or len(have) != 1:
+            raise ValueError(f"not one record per row: {cells}")
+        j, (value_kind, event) = have[0]
+        if value_kind != "numeric" or event not in (0, 1):
+            raise ValueError(f"not an event (1) or censored (0) mark: {cells}")
+        at = seen[j].setdefault(t, [0, 0])
+        at[0 if event == 1 else 1] += 1
+    out = []
+    for counts in seen:
+        total = at_risk = sum(d + c for d, c in counts.values())
+        level = 1.0
+        times, surv, censor_times, censor_surv = [0.0], [1.0], [], []
+        for t in sorted(counts):
+            events, censored = counts[t]
+            if events:
+                level *= 1 - events / at_risk
+            times.append(t)
+            surv.append(level)
+            if censored:
+                censor_times.append(t)
+                censor_surv.append(level)
+            at_risk -= events + censored
+        out.append((times, surv, censor_times, censor_surv, total))
+    return out
+
+
 def apply_cells(header, rows, rules):
     """数值列里夹着的文字格（`<0.1`、`n/a`、`12.5*`）按用户选定的规则处理，**只改这次读到的内存里的副本，不碰文件**。
     **这是运行时函数**：父进程算期望值与生成的脚本调用同一份源码（`inspect.getsource` 内嵌进公共模块）。
@@ -4496,14 +4544,16 @@ def apply_stack(
     「几列是同一个条件的重复测量」时多两项：`labels`（与 `cols` 等长，每列属于哪个条件；只有一个条件时结果里不出现类别列）、`x`（横轴列，原样带在每行最前面）；
     有横轴时，一个条件在某一行的几次重复全空，那一行在长表里留一条空值（缺失照旧是缺失，线在那里断开）。
     `errs`（与 `cols` 等长，每个系列自己的误差列）：每行一个 `[x, 值, 误差, 系列]`，误差列叫 `error`；值空着的格子不进长表。
-    `factors`（与 `cols` 等长，列名写成「条件 | 组别」时的条件）：每行一个 `[条件, 值, 组别]`，条件列叫 `x_name`。"""
+    `factors`（与 `cols` 等长，列名写成「条件 | 组别」时的条件）：每行一个 `[条件, 值, 组别]`，条件列叫 `x_name`；
+    这时 `x` 给了 = 组别不在列名里，取自表里的这一列（没写组别的行不进长表）。"""
     idx = {h: i for i, h in enumerate(header)}
     out = []
     if factors is not None:
         for col, factor, label in zip(cols, factors, labels):
             for r in rows:
-                if parse_cell(r[idx[col]])[0] == "numeric":
-                    out.append([factor, r[idx[col]].strip(), label])
+                own = label if x is None else r[idx[x]].strip()
+                if own and parse_cell(r[idx[col]])[0] == "numeric":
+                    out.append([factor, r[idx[col]].strip(), own])
         return [x_name, value_name, cat_name], out
     if errs is not None:
         for col, err, label in zip(cols, errs, labels):

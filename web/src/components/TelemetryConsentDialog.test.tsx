@@ -14,7 +14,8 @@ vi.mock('@/lib/api', () => ({
 }))
 
 import { fetchTelemetrySettings, patchTelemetryConsent } from '@/lib/api'
-import { CONSENT_VARIANTS, pickConsentVariant, TelemetryConsentDialog } from '@/components/TelemetryConsentDialog'
+import { TelemetryConsentDialog } from '@/components/TelemetryConsentDialog'
+import { CONSENT_VARIANTS, pickConsentVariant } from '@/components/telemetry/ConsentParts'
 import { setLocale, t } from '@/i18n'
 import { setTelemetryEnabled } from '@/lib/telemetry'
 import { useTelemetryStore } from '@/store/telemetryStore'

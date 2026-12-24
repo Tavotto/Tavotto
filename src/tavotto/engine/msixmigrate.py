@@ -42,7 +42,7 @@ import threading
 import time
 from pathlib import Path
 
-from . import config, layoutsession, msixbreakaway
+from . import brand, config, layoutsession, msixbreakaway
 
 LOG = logging.getLogger("tavotto.msixmigrate")
 
@@ -129,8 +129,8 @@ def sources() -> list[tuple[Path | None, Path | None]]:
     found: list[tuple[float, Path | None, Path | None]] = []
     pattern = os.path.join(glob.escape(base), "Packages", "*", "LocalCache")
     for cache in glob.glob(pattern):
-        roaming = Path(cache) / "Roaming" / "Tavotto"
-        local = Path(cache) / "Local" / "Tavotto"
+        roaming = Path(cache) / "Roaming" / brand.app_dir_name()
+        local = Path(cache) / "Local" / brand.app_dir_name()
         r = roaming if roaming.is_dir() else None
         loc = local if local.is_dir() else None
         if r is None and loc is None:

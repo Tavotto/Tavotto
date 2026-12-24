@@ -2676,7 +2676,7 @@ describe('执行结束、捕获到图、首次编辑渲染是三件事', () => {
       expect(requireOne(fold, 'pre').textContent).not.toContain('figcapture')
       const writeText = vi.fn().mockResolvedValue(undefined)
       Object.assign(navigator, { clipboard: { writeText } })
-      const copyBtn = requireOne<HTMLButtonElement>(fold, 'pre + div button') // 「复制」在原文 <pre> 之后的那一格；折叠里另有诊断按钮
+      const copyBtn = requireOne<HTMLButtonElement>(fold, 'pre + button') // 「复制」在原文 <pre> 之后的那一格；折叠里另有诊断按钮
       await act(async () => copyBtn.click())
       expect(writeText).toHaveBeenCalledWith(TB)
     })

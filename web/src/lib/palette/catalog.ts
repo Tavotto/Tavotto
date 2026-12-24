@@ -38,6 +38,16 @@ export interface CatalogPalette {
   copyleft: boolean
 }
 
+/** 数值配色（热图、等高线、按数值着色的散点，ADR 0210 修订 2026-12-24）：与分类方案分开放，不混进 `PALETTES` */
+export interface CatalogColormap {
+  id: string
+  name: string
+  source: string
+  kind: 'sequential' | 'diverging' | 'cyclic'
+  /** 等距色标，相邻两个之间线性过渡 */
+  stops: readonly string[]
+}
+
 /** 首批默认推荐（ADR 0210 §五、§八：维护者可以改） */
 export const DEFAULT_SCHEME = 'crameri.batlowS'
 
@@ -63,6 +73,7 @@ interface RawDoc {
   neutral?: string
   sources: Record<string, RawSource>
   palettes: RawPalette[]
+  colormaps?: CatalogColormap[]
 }
 
 function build(docs: readonly [RawDoc, boolean][]) {
@@ -92,6 +103,9 @@ const BUILT = build([
   [permissiveDoc as RawDoc, false],
   [copyleftDoc as RawDoc, true],
 ])
+
+/** 目录里的数值配色，顺序 = 目录顺序 */
+export const COLORMAPS: readonly CatalogColormap[] = (permissiveDoc as RawDoc).colormaps ?? []
 
 /** 没有自带灰的方案用的中性对照色（目录顶层 `neutral`） */
 export const CATALOG_NEUTRAL: string = (permissiveDoc as RawDoc).neutral ?? '#A6A6A6'
