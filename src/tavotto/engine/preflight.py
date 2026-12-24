@@ -1465,7 +1465,7 @@ def _check_panel_axes(panel: dict, profile: dict, sink: _Sink) -> None:
                     detail={"direction": got, "want": want_dir},
                 )
 
-        if role == "ticklabel":
+        if role == "ticklabel" and _is_drawn(el, hidden_legends):
             tick_labels[gid.rsplit("_", 1)[0]] = tick_labels.get(gid.rsplit("_", 1)[0], 0) + 1
 
         if role in ("axes",):
@@ -1506,7 +1506,7 @@ def _check_panel_axes(panel: dict, profile: dict, sink: _Sink) -> None:
                         worse=min(abs(eff - v) for v in frame_lw),
                     )
 
-        if role == "axis_label" and label_re:
+        if role == "axis_label" and label_re and _is_drawn(el, hidden_legends):
             text = _field(el, "text")
             if isinstance(text, str) and text.strip() and not re.match(label_re, text.strip()):
                 sink.add(
