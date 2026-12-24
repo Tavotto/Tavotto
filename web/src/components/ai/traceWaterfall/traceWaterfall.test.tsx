@@ -111,11 +111,11 @@ describe('TraceWaterfall', () => {
     expect(bar.className).not.toMatch(/\bbg-(accent|sel|dim|danger)/)
   })
 
-  it('cost / tokens 为 null 时指标条写 —，不写 0', () => {
+  it('cost / tokens 为 null 时指标条不列这一项，不写 0', () => {
     render({ ...model, spans: spans.map((s) => ({ ...s, cost: null })) })
-    expect(q('[data-trace-metric="cost"] [data-value]')!.getAttribute('data-value')).toBe('—')
-    expect(q('[data-trace-metric="tokens"] [data-value]')!.getAttribute('data-value')).toBe('—')
-    // 有值时不再是 —
+    expect(q('[data-trace-metric="cost"]')).toBeNull()
+    expect(q('[data-trace-metric="tokens"]')).toBeNull()
+    // 有值时才出现
     render()
     expect(q('[data-trace-metric="cost"] [data-value]')!.getAttribute('data-value')).toBe('$0.02')
   })
@@ -131,8 +131,8 @@ describe('TraceWaterfall', () => {
     expect(q('[data-trace-metric="cost"] [data-value]')!.getAttribute('data-value')).toBe('$0.02')
   })
 
-  it('有不可观察的 Agent 时调用次数写 —；根的失败不与子的失败重复计', () => {
-    const v = (id: string) => q(`[data-trace-metric="${id}"] [data-value]`)!.getAttribute('data-value')
+  it('有不可观察的 Agent 时不列调用次数；根的失败不与子的失败重复计', () => {
+    const v = (id: string) => q(`[data-trace-metric="${id}"] [data-value]`)?.getAttribute('data-value') ?? null
     render({
       duration: 3,
       running: false,
@@ -141,8 +141,8 @@ describe('TraceWaterfall', () => {
         span({ id: 'x', parentId: 'r', name: 'Agent run', kind: 'agent', start: 0, end: 3, status: 'error', opaque: true }),
       ],
     })
-    expect(v('modelCalls')).toBe('—')
-    expect(v('toolCalls')).toBe('—')
+    expect(v('modelCalls')).toBeNull()
+    expect(v('toolCalls')).toBeNull()
     expect(v('errors')).toBe('1')
     // 只有根失败（进程没起来，没有子）：数根
     render({ duration: 1, running: false, spans: [span({ id: 'r', name: 'Task', kind: 'agent', start: 0, end: 1, status: 'error' })] })
@@ -229,8 +229,8 @@ describe('TraceWaterfall', () => {
     expect(cls).not.toContain('bg-ok')
   })
 
-  it('工具调用数：不可观察的 Agent 下，看得见的当下界（≥N）；一个都没看见才是 —；看得全就写准数', () => {
-    const v = (id: string) => q(`[data-trace-metric="${id}"] [data-value]`)!.getAttribute('data-value')
+  it('工具调用数：不可观察的 Agent 下，看得见的当下界（≥N）；一个都没看见就不列；看得全就写准数', () => {
+    const v = (id: string) => q(`[data-trace-metric="${id}"] [data-value]`)?.getAttribute('data-value') ?? null
     const tool = (id: string) => span({ id, parentId: 'x', name: '工具调用', detail: 'change_python', kind: 'tool', start: 1, end: 2, status: 'ok' })
     render({
       duration: 3,
@@ -243,7 +243,7 @@ describe('TraceWaterfall', () => {
       ],
     })
     expect(v('toolCalls')).toBe('≥2')
-    expect(v('modelCalls')).toBe('—')
+    expect(v('modelCalls')).toBeNull()
     render({
       duration: 3,
       running: false,
@@ -252,7 +252,7 @@ describe('TraceWaterfall', () => {
         span({ id: 'x', parentId: 'r', name: 'Agent run', kind: 'agent', start: 0, end: 3, status: 'ok', opaque: true }),
       ],
     })
-    expect(v('toolCalls')).toBe('—')
+    expect(v('toolCalls')).toBeNull()
     render({
       duration: 3,
       running: false,

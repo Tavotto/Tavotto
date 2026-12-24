@@ -392,6 +392,43 @@
     ]
   },
   {
+    "id": "offset_lines",
+    "purpose": "trend",
+    "code": "offset_lines",
+    "columns": [
+      "2Theta (deg)",
+      "Undoped Intensity (a.u.)",
+      "2% Fe Intensity (a.u.)",
+      "5% Fe Intensity (a.u.)"
+    ],
+    "rows": [
+      [
+        "20.00",
+        "40.0",
+        "45.0",
+        "45.5"
+      ],
+      [
+        "20.15",
+        "45.9",
+        "42.6",
+        "36.8"
+      ],
+      [
+        "20.30",
+        "38.5",
+        "34.3",
+        "35.4"
+      ],
+      [
+        "20.45",
+        "34.4",
+        "38.9",
+        "44.4"
+      ]
+    ]
+  },
+  {
     "id": "curves_3d",
     "purpose": "trend",
     "code": "curves_3d",
@@ -452,6 +489,43 @@
       [
         "7.4",
         "13.7"
+      ]
+    ]
+  },
+  {
+    "id": "volcano",
+    "purpose": "relationship",
+    "code": "volcano",
+    "columns": [
+      "Gene",
+      "Log2 FC",
+      "-Log10 adj. P",
+      "Significance"
+    ],
+    "rows": [
+      [
+        "G1",
+        "-1.590",
+        "3.002",
+        "Down"
+      ],
+      [
+        "G2",
+        "0.256",
+        "0.209",
+        "n.s."
+      ],
+      [
+        "G3",
+        "-0.302",
+        "0.480",
+        "n.s."
+      ],
+      [
+        "G4",
+        "1.983",
+        "4.010",
+        "Up"
       ]
     ]
   },

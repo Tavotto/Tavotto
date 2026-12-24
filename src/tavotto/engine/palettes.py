@@ -21,6 +21,8 @@ import re
 from functools import lru_cache
 from pathlib import Path
 
+from . import colorscale
+
 #: 开发态兜底：engine/ 的上一级就是包目录（装成 wheel 后走 `palettes_path` 里的 `importlib.resources`）
 PROFILES_DIR = Path(__file__).resolve().parent.parent / "profiles"
 PERMISSIVE_FILE = "palettes.json"
@@ -36,8 +38,11 @@ PERMISSIVE_LICENSES = frozenset(
 #: copyleft 那份里允许出现的许可
 COPYLEFT_LICENSES = frozenset({"GPL-3.0-or-later", "GPL-3.0-only"})
 
-#: 第一期只有分类色板；数值色图走现有的 cmap 白名单，目录色图注册是第二期（ADR 0210 §六）
+#: `palettes` 里只有分类色板；数值配色单独一张表 `colormaps`（热图、等高线、按数值上色的散点），
+#: 两种不混放：分类色板当不了连续渐变，反过来也一样（ADR 0210 修订 2026-12-24）
 KINDS = frozenset({"categorical"})
+#: 数值配色的类型：连续 / 发散 / 循环
+COLORMAP_KINDS = frozenset({"sequential", "diverging", "cyclic"})
 
 #: 一套方案至少几个颜色才算一套（再少就不是「配色」了）
 MIN_COLORS = 3
@@ -118,6 +123,28 @@ def validate(doc: dict, *, copyleft: bool, name: str = "<palettes>") -> None:
         nc = p.get("neutral")
         if nc is not None and not (isinstance(nc, str) and _HEX.match(nc)):
             raise PaletteCatalogError(f"{name}: {pid} 的 neutral 不是 #RRGGBB")
+    _validate_colormaps(doc.get("colormaps", []), sources, seen, name)
+
+
+def _validate_colormaps(maps: object, sources: dict, seen: set[str], name: str) -> None:
+    """数值配色：每条都得是 `colorscale.cmap_definition` 收得下的定义（写进图里的就是它）。"""
+    if not isinstance(maps, list):
+        raise PaletteCatalogError(f"{name}: colormaps 不是列表")
+    for m in maps:
+        mid = m.get("id")
+        if not isinstance(mid, str) or not _ID.match(mid):
+            raise PaletteCatalogError(f"{name}: 非法 id {mid!r}")
+        if mid in seen:
+            raise PaletteCatalogError(f"{name}: id {mid} 重复")
+        seen.add(mid)
+        if m.get("source") not in sources:
+            raise PaletteCatalogError(f"{name}: {mid} 的来源 {m.get('source')!r} 没登记")
+        if m.get("kind") not in COLORMAP_KINDS:
+            raise PaletteCatalogError(f"{name}: {mid} 的 kind {m.get('kind')!r} 不认识")
+        try:
+            colorscale.cmap_definition({"name": m.get("name"), "stops": m.get("stops")})
+        except ValueError as exc:
+            raise PaletteCatalogError(f"{name}: {mid} {exc}") from exc
 
 
 @lru_cache(maxsize=1)
@@ -182,3 +209,12 @@ def palette(pid: str, *, include_copyleft: bool | None = None) -> dict | None:
         if p["id"] == pid:
             return p
     return None
+
+
+def colormaps() -> list[dict]:
+    """目录里的数值配色，每条带来源的 `license`。全部在宽松那份里（GPL 那份只有分类色板）。"""
+    doc = _load_permissive()
+    return [
+        {**m, "stops": list(m["stops"]), "license": doc["sources"][m["source"]]["license"]}
+        for m in doc.get("colormaps", [])
+    ]

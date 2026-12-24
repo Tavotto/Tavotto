@@ -39,13 +39,13 @@ afterEach(async () => {
 })
 
 describe('失败态标题', () => {
-  it('data_ragged（数据读不成）：「这次没画出来。」', async () => {
+  it('data_ragged（数据读不成）：「出图失败。」', async () => {
     await show('data_ragged')
-    expect(title()).toBe('这次没画出来。')
+    expect(title()).toBe('出图失败。')
   })
   it.each(['propose_failed', 'figure_name_exhausted', 'data_changed', 'data_figure_recipe_invalid', null])('非读表原因 %s：仍是原句', async (code) => {
     await show(code)
-    expect(title()).toBe('这次没画出来，数据没问题。')
+    expect(title()).toBe('出图失败，数据没有问题。')
   })
   it('闭集里全是 data_ 开头、且不含整理 / 保存类与备选对不上的码', () => {
     expect(DATA_READ_FAILURE_CODES.every((c) => c.startsWith('data_'))).toBe(true)

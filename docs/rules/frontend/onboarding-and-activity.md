@@ -169,10 +169,10 @@ order: 150
 - 四个入口共用 `tutorial.ts`
 - 锚点是稳定 `data-*`（清单在细则里）
 - `data-status-live` 是唯一的播报区、`[role=status]` 绝不当选择器
-* **「新功能」卡（ADR 0254）**：升级后第一次进工作台时居中出现一张，介绍**一项**新功能：会动的示意 + 标题 + 一句话 + 「暂不」与一颗主按钮。
-  介绍什么、该不该出只在 `lib/featureAnnouncement.ts`（`CURRENT` 只有一个位置，没有就写 null）；外观只有 `components/announce/FeatureCard` 一副；
-  时机只在 `FeatureAnnouncementHost`。规则：① 每项只出一次，画出来就记账（`tavotto.announcement.seen`，存不下就不出）；② 用工作台的第一天算新用户，
+* **「新功能」卡（ADR 0254）**：升级后第一次进工作台时居中出现一张，**至多两页、每页一项**新功能：会动的示意 + 标题 + 一句话 + 「暂不」（前一页是「下一项」）与一颗主按钮。
+  介绍什么、该不该出只在 `lib/featureAnnouncement.ts`（`CURRENT` 按页序排，没有就写空数组）；外观只有 `components/announce/FeatureCard` 一副；
+  时机只在 `FeatureAnnouncementHost`。规则：① 每项只出一次，卡片打开就把整张各页一起记账（`tavotto.announcement.seen`，存不下就不出）；② 用工作台的第一天算新用户，
   不出并记成看过；③ 让位给一切对话框、新手引导与统计询问，等它们关掉；④ 用户已经在界面上点了或按了键就不打断，下次启动再说；
-  ⑤ 主按钮只把人带到功能那里，不改文档；⑥ 示意里的动作与真行为一致，场景放 `components/hints/`（stageshow 只许从那里引用）并按需加载；
-  ⑦ 没有遥测。换介绍 = 改 `CURRENT` + `AnnouncementId` + 场景 + 中英 `dialogs:announcement.<id>.*`。
+  ⑤ 主按钮只把人带到功能那里，不改文档；有没有 Pro 都出，用不了的那一页主按钮是「了解 Pro」（`usable`）；⑥ 示意里的动作与真行为一致，场景放 `components/hints/`（stageshow 只许从那里引用）并按需加载；
+  ⑦ 没有遥测。换介绍 = 改 `CURRENT` + `AnnouncementId` + e2e 夹具 `CURRENT_ANNOUNCEMENTS` + 场景 + 中英 `dialogs:announcement.<id>.*`。
   看护：`components/announce/featureAnnouncement.test.tsx`。

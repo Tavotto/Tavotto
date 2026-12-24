@@ -1432,6 +1432,8 @@
   },
   "render": {
     "failed": "Impossibile generare la figura (HTTP {{status}})",
+    "mathSymbol": "{{symbol}} nella formula non è riconosciuto. Controlli come è scritto.",
+    "unreachable": "Impossibile raggiungere il servizio locale. Riprovi tra poco.",
     "previewPngFailed": "Impossibile ottenere l’immagine di anteprima (HTTP {{status}})",
     "projectEnvSwitched": "Ora viene usato l’ambiente Python del progetto ({{path}})",
     "timeout": "Nessuna risposta dopo {{minutes}} minuti: l’attesa è stata interrotta. Riprova più tardi."

@@ -203,6 +203,8 @@ METHODS: dict[str, tuple[str, str, str]] = {
     "ridges_3d": ("coded", "special", "立体山脊图"),
     "shap_dashboard": ("coded", "special", "SHAP 组合图"),
     "tauc": ("coded", "special", "Tauc 图"),
+    "offset_lines": ("coded", "special", "谱线上下错开（只作备选）"),
+    "volcano": ("coded", "special", "差异倍数对显著性（列名写明）"),
     "trajectories": ("no_template", "trajectories", "逐个体轨迹 + 汇总线"),
     # missing：规则与模板都没有
     "scatter_identity": ("coded", "relationship", "等比例坐标轴 + y = x 参考线的散点（G-026）"),
@@ -322,8 +324,10 @@ def method_of(it: dict) -> str | None:
     """响应里的一张备选 → 画法。响应的 `values` 是界面回填用的那几项，不带误差列（在 `error_column`，多个 y 各配一列时在 `error_columns`），
     也不带 `order`（排序的两种按码认）。"""
     col = error_columns_of(it)
-    if it["title_code"] in ("ranking_points", "ranking_bar"):
+    if it["title_code"] in ("ranking_points", "ranking_bar", "ranking_dots"):
         return it["title_code"]
+    if it["title_code"] == "volcano":  # 就是散点，只是颜色与轴名按差异分析的惯例
+        return "scatter"
     return classify({**it["values"], **({"err": col} if col else {})})
 
 
