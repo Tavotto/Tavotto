@@ -2612,6 +2612,8 @@ class Worker(wireproto.V1Handler):
                 str(self.figures_dir),
                 str(overlay_dir),
                 on_handled=_overlay_handled,
+                # 脚本自己写打开存过的图、内容已落到项目里：与 `open('w')` 成功后一样清掉账本的嫌疑
+                on_landed=lambda path: ledger.opened(path, "w"),
                 suspended=lambda: ledger._busy,
             )
             ledger.quiet_if = writetripwire.in_internal

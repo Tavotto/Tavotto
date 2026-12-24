@@ -12,6 +12,7 @@
 # ruff: noqa: F811 — 夹具从兄弟文件导入复用
 from __future__ import annotations
 
+import json
 import subprocess
 import textwrap
 
@@ -27,6 +28,10 @@ from test_worker_overlay import (  # noqa: F401
     needs_worker,
     world,
 )
+
+
+def _seen(world) -> dict:
+    return json.loads(world[1].read_text())
 
 
 def _worker_has(module: str) -> bool:
@@ -217,6 +222,51 @@ note(v=open(P, "rb").read(4).decode())
     _worker, resp = _run(world, body)
     assert (root / "s.png").read_bytes() == b"mine\x89PNG"
     assert resp["runtime"]["fidelity"]["blocked"] == []
+
+
+APPEND = {
+    "open_ab": "with open(P, 'ab') as f:\n    f.write(b'tail')",
+    "open_r_plus": "with open(P, 'r+b') as f:\n    f.seek(0, 2); f.write(b'tail')",
+    "path_open": "with P.open('a+b') as f:\n    f.write(b'tail')",
+    "os_open": "fd = os.open(P, os.O_WRONLY | os.O_APPEND | getattr(os, 'O_BINARY', 0))\nos.write(fd, b'tail'); os.close(fd)",
+}
+
+
+@needs_worker
+@MODES
+@pytest.mark.parametrize("stale", [False, True], ids=["fresh", "stale"])
+@pytest.mark.parametrize("name", APPEND)
+def test_postprocessing_a_saved_figure_in_place_lands_in_the_project(
+    world, project_mode, stale, name
+):
+    """追加 / 读写打开存过的图：真实文件 = 这次存的图 + 脚本的改动，不能改在随后丢掉的副本上。"""
+    root, _ = world
+    if stale:
+        (root / "s.png").write_bytes(b"stale-old-image")
+    body = f"P = here / 's.png'\nfig.savefig(P)\nopen(P, 'rb').read()\n{APPEND[name]}\nnote(v=P.read_bytes()[-4:].decode())\n"
+    worker, resp = _run(world, body, project_mode=project_mode)
+    assert _seen(world) == {"v": "tail"}
+    data = (root / "s.png").read_bytes()
+    assert data.startswith(b"\x89PNG") and data.endswith(b"tail")
+    assert resp["runtime"]["fidelity"]["blocked"] == []
+
+
+@needs_worker
+def test_appending_after_deleting_a_saved_figure_starts_an_empty_file(world):
+    root, _ = world
+    (root / "s.png").write_bytes(b"stale-old-image")
+    body = """\
+P = here / "s.png"
+fig.savefig(P)
+open(P, "rb").read()
+os.remove(P)
+with open(P, "ab") as f:
+    f.write(b"new")
+note(v=open(P, "rb").read().decode())
+"""
+    worker, _resp = _run(world, body)
+    assert _seen(world) == {"v": "new"}
+    assert (root / "s.png").read_bytes() == b"new"
 
 
 SPAWN = "import subprocess\nsubprocess.run([sys.executable, '-c', 'pass'])\n"

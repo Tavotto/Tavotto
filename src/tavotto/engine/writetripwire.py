@@ -124,6 +124,7 @@ _state: dict = {
     "overlay_armed": False,  # 覆盖层的窗口开关（与绊线的 `armed` 分开：覆盖层模式不装审计钩子，不能借 `armed` 去开它）
     "touched": False,  # 覆盖层里此刻有没有任何东西（写过 / 白名单）：没有就读路径零开销
     "suspended": None,  # 覆盖层的「暂停」谓词（账本自己在记账 / 解析回退路径时为真：那时的探测要看真实的文件系统）
+    "on_landed": None,  # 存过的图被脚本自己写打开、内容落回项目后的回调 `(path)`
     "on_handled": None,  # 覆盖层成功接住一次操作后的回调 `(op, kind, paths, dests)`（worker 用它给守卫账本记一笔）
     "whiteouts": set(),  # 本窗口里被删除 / 改名走的项目路径（键 = normcase 的项目相对路径）
     "locked": [],  # 覆盖层模式：本窗口里「写已有文件被系统拒绝、改写进覆盖层」的项目相对路径（`locked_writes()`）
@@ -709,6 +710,44 @@ def _forget_saved(r) -> None:
             os.unlink(target)
 
 
+def _hand_back_saved(file, r, *, creates: bool, truncates: bool) -> None:
+    """脚本自己写打开它存过的图（后处理后写回原名，`w` / `a` / `r+` 都算）：把脚本此刻该看到的内容落到真实位置，之后这条路径
+    回到「脚本自己的写照旧落盘」（ADR 0239 裁决 1）。改的若是覆盖层里那份，运行结束就丢了，脚本却以为写成了。
+
+    追加 / 读写要先把存的那份复制过去（整份重写不用）；脚本删掉 / 改名走了它又新建时，真实位置上的旧图要先清掉。真实文件拒绝写入
+    时与 `_locked_target` 同一个处理：留在覆盖层里写，记进 `locked_writes()`。"""
+    rp, key, target = r
+    white = _white(key)
+    if white and not creates:
+        return  # 不新建就打不开：照旧 `FileNotFoundError`，不为一次失败的打开动真实文件
+    with _internal():
+        try:
+            if white:
+                if _ORIG["isfile"](rp):
+                    os.unlink(rp)
+            elif not truncates and _ORIG["isfile"](target):
+                _ORIG["copyfile"](target, rp)
+        except PermissionError:
+            parent = os.path.dirname(rp)
+            if (
+                key.startswith(_OUTSIDE)
+                or not _ORIG["isfile"](rp)
+                or not os.access(parent, os.W_OK | os.X_OK)
+            ):
+                raise
+            items = _state.setdefault("locked", [])
+            rel = os.path.relpath(rp, _state["redirect"][0]).replace(os.sep, "/")
+            if rel not in items and len(items) < _MAX_LOCKED:
+                items.append(rel)
+            return
+        except FileNotFoundError:
+            pass  # 父目录不在：接下来的打开用它原来的异常说话
+    _forget_saved(r)
+    landed = _state.get("on_landed")
+    if landed is not None:
+        landed(rp)  # 账本：这条路径上读到的从此是脚本该看到的那份
+
+
 def _mark_saved(key: str, path: str) -> None:
     _state["touched"] = True
     _state["saved"].add(key)
@@ -1006,9 +1045,10 @@ def _open_target(file, mode):
     m = mode if isinstance(mode, str) else "r"
     if any(c in m for c in "wax+"):
         r = _resolve(file)
-        if r is not None and "w" in m and _state["overlay"] and r[1] in _state["saved"]:
-            # 脚本自己整份重写它存过的图（后处理后另存回原名）：`open('w')` 真落盘的契约不因为它存过图而改变
-            _forget_saved(r)
+        if r is not None and _state["overlay"] and r[1] in _state["saved"]:
+            if "x" in m and not _white(r[1]):
+                raise FileExistsError(errno.EEXIST, os.strerror(errno.EEXIST), file)
+            _hand_back_saved(file, r, creates=any(c in m for c in "wax"), truncates="w" in m)
         if r is not None:
             if _state["overlay"] and not _ov_has(r):
                 # 覆盖层没接管过这条路径：`open('w')` 改写已有文件不拦的契约不变（改道只管覆盖层里已有状态的路径，
@@ -1088,6 +1128,11 @@ def _w_os_open(orig):
         if dir_fd is None and _redirect_on():
             if flags & _WRITE_FLAGS:
                 r = _resolve(path)
+                if r is not None and _state["overlay"] and r[1] in _state["saved"]:
+                    creates = bool(flags & os.O_CREAT)
+                    if creates and flags & os.O_EXCL and not _white(r[1]):
+                        raise FileExistsError(errno.EEXIST, os.strerror(errno.EEXIST), path)
+                    _hand_back_saved(path, r, creates=creates, truncates=bool(flags & os.O_TRUNC))
                 if r is not None and _state["overlay"] and not _ov_has(r):
                     r = None  # 覆盖层没接管过这条路径：写照旧落在项目里（与 `open('w')` 同一个契约；被拒时见下面的 `_locked_target`）
                 if r is not None:
@@ -1839,7 +1884,9 @@ def _ov(orig, fn):
     return wrapped
 
 
-def install_overlay(project: str, directory: str, *, on_handled=None, suspended=None) -> None:
+def install_overlay(
+    project: str, directory: str, *, on_handled=None, on_landed=None, suspended=None
+) -> None:
     """装暂存覆盖层（ADR 0063 之外的 safe worker 常规运行；#1813）。
 
     safe worker 的守卫把项目（真实图库）内的 `Path.write_text` / 改名 / 删除静默跳过，脚本随后读回受影响路径就是「看到的世界与
@@ -1871,6 +1918,7 @@ def install_overlay(project: str, directory: str, *, on_handled=None, suspended=
     _state["saved_names"] = set()
     _state["saved_used"] = _state["saved_spawned"] = False
     _state["overlay"] = True
+    _state["on_landed"] = on_landed
     _state["touched"] = False
     _state["on_handled"] = on_handled
     _state["suspended"] = suspended
