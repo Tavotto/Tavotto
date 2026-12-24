@@ -2,6 +2,8 @@
 
 from pathlib import Path
 
+import pytest
+
 from support.origin_http import post_origin_copy, read_origin_copy
 from test_chart_native_api import _render, project as _native_project
 
@@ -59,9 +61,10 @@ def test_key_name_and_colour_map_write_back(project):
     assert values[TEXT]["text"] == "Height"
 
 
-def test_words_that_origin_would_wrap_are_refused(project):
-    """Viewer wraps a spaced name beside the strip, which the preview cannot draw."""
+@pytest.mark.parametrize("name", ["Two words", "表面高度分布测量结果"])
+def test_names_that_origin_would_wrap_are_refused(project, name):
+    """Viewer wraps a spaced or a Chinese name beside the strip, which the preview cannot draw."""
     client, _ = project
     file, opened = _open(client, SAMPLE.read_bytes(), "key")
-    response = _save(client, file, opened, [dict(gid=TEXT, prop="text", value="Two words")])
+    response = _save(client, file, opened, [dict(gid=TEXT, prop="text", value=name)])
     assert response.status_code == 409, response.get_json()

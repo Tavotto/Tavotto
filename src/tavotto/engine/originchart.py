@@ -6517,9 +6517,11 @@ def _read_layer(
             # Two lines is the name wrapped under the strip; more is unread.
             elif size <= 0 or (box[3] - box[1]) * unit > size * 2.5:
                 unreadable = "Unsupported Origin image legend layout"
-            # In a box this narrow Viewer wraps words beside the strip, not the
-            # whole name under it.
-            elif (box[3] - box[1]) * unit > size * 1.4 and any(map(str.isspace, shown)):
+            # In a box this narrow Viewer wraps beside the strip, not the whole
+            # name under it: between words, and between any two CJK characters.
+            elif (box[3] - box[1]) * unit > size * 1.4 and any(
+                c.isspace() or c >= "\u2e80" for c in shown
+            ):
                 unreadable = "Unsupported Origin image legend layout"
         if hidden and (unreadable or not image_key):
             # A hidden key this reader cannot bind draws nothing: leave it be.
