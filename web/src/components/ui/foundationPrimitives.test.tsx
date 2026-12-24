@@ -185,7 +185,7 @@ describe('Notice / StatusPill', () => {
     expect(n.getAttribute('role')).toBe(tone === 'danger' ? 'alert' : null)
   })
 
-  it('StatusPill：20px 胶囊、500、中性底、文字 ink；语义色只在 6px 圆点（aria-hidden）上', async () => {
+  it('StatusPill：带圆点的不垫底色、只是一行灰字；不带圆点的是中性胶囊；语义色只在 6px 圆点（aria-hidden）上', async () => {
     await render(
       <>
         <StatusPill tone="ok" data-sp="ok">{T}</StatusPill>
@@ -194,10 +194,9 @@ describe('Notice / StatusPill', () => {
     )
     const p = q('[data-sp="ok"]')!
     expect(p.className).toMatch(/\bh-5\b/)
-    expect(p.className).toMatch(/\brounded-full\b/)
-    expect(p.className).toMatch(/\bfont-medium\b/)
-    expect(p.className).toContain('bg-surface-hover')
-    expect(p.className).toContain('text-ink')
+    expect(p.className).not.toMatch(/\bbg-/)
+    expect(p.className).toContain('text-ink-2')
+    expect(q('[data-sp="n"]')!.className).toMatch(/\brounded-full\b.*\bbg-surface-hover\b/)
     expect(p.className).not.toMatch(/(?:ok|warn|danger|info)-(?:surface|content|border)/)
     const dot = p.querySelector('[aria-hidden]')!
     expect(dot.className).toContain('bg-ok')

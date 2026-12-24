@@ -942,7 +942,7 @@
     "textPlaceholder": "輸入文字",
     "emptyFromData": "從資料製圖",
     "welcomeTitle_other": "此資料夾包含 {{count}} 張圖",
-    "welcomeNote_other": "將圖加入畫布後，即可排版與編輯。尚未產生的 {{count}} 張圖會在背景中繪製。",
+    "welcomeNote_other": "尚未產生的 {{count}} 張圖會在背景中繪製。",
     "welcomeAddAll": "全部加入畫布",
     "welcomeOpen": "開啟",
     "welcomeChoose": "選擇圖…",
