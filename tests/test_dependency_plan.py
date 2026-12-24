@@ -2419,7 +2419,7 @@ class TestExtraPathLayers:
         _write(absent, f"{module}.py", "")
         depplan.reset_cache()
         again = depplan.target_facts(str(python), use_cache=False)
-        assert str(absent) not in again.absent_roots and str(absent) in again.extra_roots
+        assert str(absent) not in again.absent_roots and str(absent) in again.path_order
         assert depplan.layer_digest(again) != before
         assert self._plan(tmp_path, again, f"import {module}\n").missing == ()
 
@@ -2437,7 +2437,8 @@ class TestExtraPathLayers:
         line = {"dangling": f"{gone}", "hook": "import sys; sys.flags", "indented": f"  {gone}"}[
             kind
         ]
-        _write(Path(_venv_site(python)), "x.pth", line + "\n")
+        # 不用 `_write`：它会去掉公共缩进，测不到带前导空白的那一条
+        (Path(_venv_site(python)) / "x.pth").write_text(line + "\n", encoding="utf-8")
         depplan.reset_cache()
         facts = depplan.target_facts(str(python), use_cache=False)
         assert depplan.static_index(facts).uncovered_paths == 1
