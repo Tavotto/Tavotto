@@ -1242,6 +1242,7 @@
       "changed": {
         "again": "Répondre à nouveau",
         "figure": "La figure a été modifiée. Cette réponse décrit la version précédente.",
+        "figureChecks": "La figure a été modifiée. La liste a été revérifiée, sauf les points à icône grise.",
         "figureData": "La figure a été modifiée. Les données ci-dessous sont à jour ; la conclusion décrit la version précédente.",
         "standard": "La norme de publication a changé. Cette réponse suit la norme précédente.",
         "standardData": "La norme de publication a changé. Les données ci-dessous sont à jour ; la conclusion suit la norme précédente."

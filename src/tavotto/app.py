@@ -89,6 +89,7 @@ from .engine import (
     ai_providers as engine_ai_providers,
     ai_tasks as engine_ai_tasks,
     answerblocks as engine_answerblocks,
+    answerchecks as engine_answerchecks,
     answerfacts as engine_answerfacts,
     artifactcontext as engine_artifactcontext,
     artifactinspect as engine_artifactinspect,
@@ -20381,13 +20382,17 @@ def api_change_plans_relay():
 @app.post("/api/change-plans/answer-facts")
 def api_change_plans_answer_facts():
     """回答卡跟着图走（ADR 0245）：`{kind: "vision" | "fit" | "relations", elements, relations?, standard?}` → `{data}`（形状同回答里那种主体；算不出来 = null）。
+    检查清单是 `{kind: "checks", rows, elements, standard?}` → `{data: {rows}}`，逐行对应（`answerchecks.refresh`）。
 
     纯计算：`elements` 是画布上此刻那一版自己的元素表，不碰 worker、不问模型、不落盘。"""
     body = request.get_json(force=True, silent=True)
     if (
         not isinstance(body, dict)
-        or set(body) - {"kind", "elements", "relations", "standard"}
-        or body.get("kind") not in engine_answerfacts.LIVE_KINDS
+        or set(body) - {"kind", "elements", "relations", "standard", "rows"}
+        or body.get("kind") not in (*engine_answerfacts.LIVE_KINDS, "checks")
+        or ("rows" in body) != (body.get("kind") == "checks")
+        or not isinstance(body.get("rows", []), list)
+        or len(body.get("rows", [])) > engine_answerblocks.MAX_CHECKS
         or not isinstance(body.get("elements"), list)
     ):
         return _change_plan_error("invalid_change_plan")
@@ -20397,7 +20402,11 @@ def api_change_plans_answer_facts():
         return _change_plan_error("invalid_change_plan")
     try:
         man = {"elements": body["elements"], "relations": body.get("relations")}
-        data = engine_answerfacts.refresh(body["kind"], man, standard)
+        data = (
+            {"rows": engine_answerchecks.refresh(body["rows"], man, standard)}
+            if body["kind"] == "checks"
+            else engine_answerfacts.refresh(body["kind"], man, standard)
+        )
     except (TypeError, ValueError, KeyError, AttributeError):
         LOG.warning("answer facts refresh failed", exc_info=True)
         data = None
