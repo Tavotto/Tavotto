@@ -53,6 +53,26 @@ it('没拿起、连续套用、已经在进行时都不出现', () => {
   expect(scopes()).toEqual([])
   act(() => useBrushStore.setState({ armed: { id: 'b1', keep: true } }))
   expect(scopes()).toEqual([])
-  act(() => useBrushStore.setState({ armed: { id: 'b1', keep: false }, batch: { phase: 'read', done: 0, total: 5 } }))
+  act(() => useBrushStore.setState({ armed: { id: 'b1', keep: false }, batch: { phase: 'read', done: 0, total: 5, marks: [], documentId: null } }))
   expect(scopes()).toEqual([])
+})
+
+it('批量的进度与结果画在缩略版面上：看得见的地方没有句子，细节在图的名称里，换了文档就不画', () => {
+  setup(2, 3)
+  const { activeCanvasId, documentId } = useDocumentStore.getState()
+  const marks = [
+    { canvas: activeCanvasId, id: 'x0', state: 'look' as const, result: { kind: 'failed' as const, name: 'x0' } },
+    { canvas: activeCanvasId, id: 'x1', state: 'done' as const },
+    { canvas: 'c2', id: 'y0', state: 'same' as const },
+    { canvas: 'c2', id: '已删除', state: 'done' as const },
+  ]
+  act(() => useBrushStore.setState({ armed: null, batch: { phase: 'read', done: 1, total: 4, marks, documentId } }))
+  expect([...document.querySelectorAll<HTMLElement>('[data-brush-mark]')].map((x) => [x.dataset.brushMark, x.getAttribute('aria-label')])).toEqual([
+    ['look', '未能读取「x0」，未作修改'], ['done', 'x1'], ['same', 'y0'],
+  ])
+  expect(document.querySelector('[data-brush-note]')!.className).toBe('sr-only')
+  act(() => document.querySelector<HTMLElement>('[data-brush-stop]')!.click())
+  expect(useBrushStore.getState().batch).toBeNull()
+  act(() => useBrushStore.setState({ batch: { phase: 'read', done: 1, total: 4, marks, documentId: 'other' } }))
+  expect(document.querySelector('[data-brush-mark]')).toBeNull()
 })

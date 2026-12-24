@@ -10,7 +10,7 @@ import type { BrushItem } from '@/lib/styleBrush'
 import { loadStyleops, setStyleopsSource } from '@/lib/styleops/kernel'
 import type { PanelObject, PanelOverride } from '@/types/document'
 import { setOverride } from './actions'
-import { applyBrushTo, applyBrushToAll, batchTargets, changeBrush, flushBrush, outcomeText, READ_MS, removeBrush, useBrushStore } from './brushStore'
+import { applyBrushTo, applyBrushToAll, batchTargets, changeBrush, flushBrush, outcomeText, READ_MS, removeBrush, useBrushStore, type BatchOutcome } from './brushStore'
 import { useDocumentStore } from './documentStore'
 import { registerGesture } from './gestureCoordinator'
 import { useLicenseStore } from './licenseStore'
@@ -333,6 +333,7 @@ describe('套用到整张画布 / 整份排版', () => {
     await reply()
     expect(overrides('a')).toEqual([])
     expect(s().batch).toMatchObject({ done: 1 })
+    expect(s().batch!.marks.map((m) => [m.id, m.state])).toEqual([['a', 'read'], ['b', 'busy']])
     await reply()
     expect([overrides('a').length, overrides('b').length]).toEqual([1, 1])
     while (calls.length) await reply()
@@ -402,6 +403,8 @@ describe('套用到整张画布 / 整份排版', () => {
     while (calls.length) await reply()
     expect([overrides('a').length, overrides('b').length]).toEqual([0, 1])
     expect(outcomeText(s().outcome!)).toBe('已应用于 1 张图，共 1 处；未能读取「a」，未作修改')
+    const { marks } = s().outcome as BatchOutcome
+    expect(marks.map((m) => [m.state, outcomeText(m.result!)])).toEqual([['look', '未能读取「a」，未作修改'], ['done', '已应用于「b」，共 1 处']])
   })
 
   it('全都读不到：只说未能读取，不说已是此样式', async () => {

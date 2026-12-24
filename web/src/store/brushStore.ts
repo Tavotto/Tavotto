@@ -40,10 +40,17 @@ export interface Brush {
 export type BrushFit = { moved: boolean; cut: number }
 
 /** 一次套用的结果：界面据此写一句话 */
-export type BrushOutcome =
+export type FigureOutcome =
   | { kind: 'done'; name: string; count: number; plan: BrushPlan; fit: BrushFit }
   | { kind: 'failed'; name: string }
-  | BatchOutcome
+export type BrushOutcome = FigureOutcome | BatchOutcome
+
+/** 缩略版面上的一张图：等着 / 正在处理 / 读到了 / 套好了 / 本来就是此样式 / 要看一眼（没读到，或仍有文字出界） */
+export interface BrushMark extends Target {
+  state: 'wait' | 'busy' | 'read' | 'done' | 'same' | 'look'
+  /** 写完才有：这一张的结果，悬停时说 */
+  result?: FigureOutcome
+}
 
 export type BrushScope = 'canvas' | 'layout'
 
@@ -62,6 +69,8 @@ export interface BatchOutcome {
   missed: number
   moved: number
   cut: number
+  marks: BrushMark[]
+  documentId: string | null
 }
 
 interface BrushState {
@@ -69,7 +78,7 @@ interface BrushState {
   /** 正在读取的图（点了但还没有精确元素表） */
   waiting: string[]
   /** 批量套用进行到哪里：读图（还没写）/ 写完后逐张核对文字是否出界 */
-  batch: { phase: 'read' | 'fit'; done: number; total: number } | null
+  batch: { phase: 'read' | 'fit'; done: number; total: number; marks: BrushMark[]; documentId: string | null } | null
   outcome: BrushOutcome | null
   /** 正在编辑的那一支 */
   editing: string | null
@@ -349,7 +358,20 @@ export async function applyBrushToAll(scope: BrushScope): Promise<void> {
   const names = new Map(targets.map((t) => [t, figureName(panelOf(t)!)]))
   const reads = new Map<Target, Reading>()
   const failed = new Set<Target>()
-  const show = (phase: 'read' | 'fit', done: number, total: number) => useBrushStore.setState({ batch: { phase, done, total } })
+  const documentId = useDocumentStore.getState().documentId
+  const results = new Map<Target, FigureOutcome>()
+  let busy: Target | undefined
+  const marks = (): BrushMark[] =>
+    targets.map((t) => {
+      const result = results.get(t)
+      const state =
+        t === busy ? 'busy'
+        : failed.has(t) || (result?.kind === 'done' && result.fit.cut) ? 'look'
+        : result?.kind === 'done' ? (result.count ? 'done' : 'same')
+        : reads.has(t) ? 'read' : 'wait'
+      return { ...t, state, result }
+    })
+  const show = (phase: 'read' | 'fit', done: number, total: number) => useBrushStore.setState({ batch: { phase, done, total, marks: marks(), documentId } })
   let outcome: BatchOutcome | null = null
   show('read', 0, targets.length)
   try {
@@ -360,10 +382,12 @@ export async function applyBrushToAll(scope: BrushScope): Promise<void> {
       const next = targets.find((t) => !failed.has(t) && panelOf(t) && !stillExact(t, reads.get(t)))
       if (next) {
         reads.delete(next)
+        busy = next
         show('read', reads.size + failed.size, targets.length)
         const read = await readFigure(next, alive)
         if (read) reads.set(next, read)
         else if (panelOf(next)) failed.add(next)
+        busy = undefined
       } else {
         await settleGestures(alive)
         if (alive() && targets.some((t) => reads.has(t) && panelOf(t) && !stillExact(t, reads.get(t)))) continue
@@ -388,6 +412,8 @@ export async function applyBrushToAll(scope: BrushScope): Promise<void> {
       if (setOverridesOnCanvas(canvas, label, mineHere.map(([t, p]) => ({ panelId: t.id, patches: p.patches })))) wrote.push(...mineHere.map(([t]) => t))
       else mineHere.forEach(([t]) => { failed.add(t); plans.delete(t) })
     }
+    for (const t of failed) results.set(t, { kind: 'failed', name: names.get(t)! })
+    for (const [t, plan] of plans) results.set(t, { kind: 'done', name: names.get(t)!, count: plan.patches.length, plan, fit: { moved: false, cut: 0 } })
     const all = [...plans.values()]
     const figures = (hit: (p: BrushPlan) => unknown) => all.filter(hit).length
     outcome = {
@@ -400,14 +426,20 @@ export async function applyBrushToAll(scope: BrushScope): Promise<void> {
       missed: all.length ? all[0].missed.filter((i) => all.every((p) => p.missed.some((x) => x.id === i.id))).length : 0,
       moved: 0,
       cut: 0,
+      marks: [],
+      documentId,
     }
     for (const [i, t] of wrote.entries()) {
+      busy = t
       show('fit', i, wrote.length)
       const fit = await fitAfter(t, reads.get(t)!.manifest, label, alive)
       if (!alive()) return
       outcome.moved += +fit.moved
       outcome.cut += fit.cut
+      results.set(t, { ...(results.get(t) as FigureOutcome & { kind: 'done' }), fit })
     }
+    busy = undefined
+    outcome.marks = marks()
   } finally {
     // 取消时已经清过，里面若有值是后来新开始的
     if (mine === generation) useBrushStore.setState({ batch: null, outcome: alive() ? outcome : null })

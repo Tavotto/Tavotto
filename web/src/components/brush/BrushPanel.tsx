@@ -20,9 +20,10 @@ import { Button, IconButton } from '../ui/Button'
 import { Card } from '../ui/Card'
 import { ColorFieldContext } from '../ui/colorPalette'
 import { ICON_SIZE } from '../ui/Icon'
-import { ChevronRight, Ellipsis, Paintbrush, Pencil, Pipette, Trash2 } from '../ui/icons'
+import { ChevronRight, Ellipsis, Paintbrush, Pencil, Pipette, Trash2, X } from '../ui/icons'
 import { TextInput } from '../ui/Input'
 import { Menu, MenuItem } from '../ui/Menu'
+import { BrushMap } from './BrushMap'
 import { AddChips, br, BrushCard, cardName, cardsOf, defaultProps, roleRank } from './BrushCard'
 
 const useStyleBrushUnlocked = () => useLicenseStore((s) => licenseHas(s.status, STYLE_BRUSH_FEATURE))
@@ -131,7 +132,7 @@ function PickButton() {
 
 /** 面板底部的一句话：此刻该做什么，或刚才套用的结果。拿着样式刷时附两个去处：整张画布、整份排版 */
 function BrushNote() {
-  const { armed, waiting, batch, outcome, saveError } = useBrushStore()
+  const { armed, waiting, batch, outcome, saveError, cancel } = useBrushStore()
   // 图数随文档变
   useDocumentStore((s) => s.doc.objects)
   useDocumentStore((s) => s.canvases)
@@ -154,9 +155,21 @@ function BrushNote() {
           : armed
             ? br(armed.keep ? 'armedKeep' : scopes.length ? 'armedOr' : 'armed')
             : null)
+  // 批量的进度与结果画在缩略版面上，那句话只留给读屏
+  const map = !saveError && !waiting.length ? (batch ?? (outcome?.kind === 'batch' ? outcome : null)) : null
   return (
     <div className="shrink-0 pt-2">
-      <p role="status" className="min-h-5 text-xs text-ink-2" data-brush-note>{text}</p>
+      <p role="status" className={map ? 'sr-only' : 'min-h-5 text-xs text-ink-2'} data-brush-note>{text}</p>
+      {map && (
+        <div className="flex items-start gap-1">
+          <div className="min-w-0 flex-1"><BrushMap marks={map.marks} documentId={map.documentId} /></div>
+          {batch && (
+            <IconButton label={br('cancel')} shortcut="Esc" iconSize="xs" variant="ghost" className="text-ink-3" data-brush-stop onClick={cancel}>
+              <X size={ICON_SIZE.xs} />
+            </IconButton>
+          )}
+        </div>
+      )}
       {scopes.length > 0 && !armed?.keep && (
         <div className="flex gap-2 pt-1">
           {scopes.map((x) => (
