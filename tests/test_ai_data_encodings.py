@@ -262,7 +262,8 @@ def test_the_common_module_did_not_change_so_its_hash_and_name_stay_put():
 #: 2026-12-23 多了 `constant_value`（Bland-Altman 的水平线）
 #: 2026-12-23 `apply_stack` 多了 `errs`（几个系列各带误差列）
 #: 2026-12-23 `trend_data` 多了 `base`（分峰图里把峰叠到背景上）
-PINNED_RUNTIME_NAME = "tavotto_plot_fc5e5b1f.py"
+#: 2026-12-23 `apply_stack` 多了 `factors`（列名「条件 | 组别」拆成两个因素）
+PINNED_RUNTIME_NAME = "tavotto_plot_ab26b9ea.py"
 
 
 # =========================================================================== 接口

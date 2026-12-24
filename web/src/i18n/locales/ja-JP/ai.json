@@ -331,7 +331,18 @@
     "useOther": "{{name}} を使う",
     "cardTitle": "模式図",
     "cardSummary": "各部分を編集できます",
-    "cardApplied": "キャンバスに配置しました"
+    "cardApplied": "キャンバスに配置しました",
+    "links": {
+      "open": "関係を確認",
+      "title": "図中の関係を一つずつご確認ください",
+      "outside": "図の外",
+      "issue": {
+        "missing": "対応する矢印が図に見つかりません",
+        "headless": "矢印の向きがはっきりしません",
+        "reversed": "矢印の向きが逆の可能性があります",
+        "far": "矢印が対象に届いていない可能性があります"
+      }
+    }
   },
   "dataChat": {
     "cards": {

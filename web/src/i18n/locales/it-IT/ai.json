@@ -351,7 +351,18 @@
     "useOther": "Usa {{name}}",
     "cardTitle": "Schema",
     "cardSummary": "Ogni parte resta modificabile",
-    "cardApplied": "Inserito nell’area di lavoro"
+    "cardApplied": "Inserito nell’area di lavoro",
+    "links": {
+      "open": "verifica le relazioni",
+      "title": "Verifica ogni relazione nella figura",
+      "outside": "Esterno",
+      "issue": {
+        "missing": "Nessuna freccia corrispondente nella figura",
+        "headless": "La direzione della freccia non è chiara",
+        "reversed": "La freccia potrebbe puntare nel verso sbagliato",
+        "far": "La freccia potrebbe non raggiungere la destinazione"
+      }
+    }
   },
   "dataChat": {
     "cards": {

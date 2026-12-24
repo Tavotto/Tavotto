@@ -351,7 +351,18 @@
     "useOther": "Usar {{name}}",
     "cardTitle": "Esquema",
     "cardSummary": "Cada parte se puede editar",
-    "cardApplied": "Colocado en el lienzo"
+    "cardApplied": "Colocado en el lienzo",
+    "links": {
+      "open": "revisar relaciones",
+      "title": "Compruebe cada relación de la figura",
+      "outside": "Exterior",
+      "issue": {
+        "missing": "No se encontró la flecha correspondiente en la figura",
+        "headless": "La dirección de la flecha no está clara",
+        "reversed": "La flecha podría apuntar en sentido contrario",
+        "far": "La flecha podría no llegar a su destino"
+      }
+    }
   },
   "dataChat": {
     "cards": {

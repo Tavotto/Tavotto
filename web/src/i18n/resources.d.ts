@@ -1272,6 +1272,17 @@ export default interface Resources {
       "entry": "绘制机理图",
       "entryEarly": "绘制机理图 · {{pro}} 超前体验",
       "hint": "写下主题与要点，推荐选用智能程度较高的模型。",
+      "links": {
+        "issue": {
+          "far": "箭头可能未指到位",
+          "headless": "箭头方向不明确",
+          "missing": "图上未找到对应的箭头",
+          "reversed": "箭头方向可能相反"
+        },
+        "open": "查看关系",
+        "outside": "图外",
+        "title": "请逐条核对图中的关系"
+      },
       "ownAi": "{{agent}} 暂不支持绘制机理图，请使用你的 AI 订阅。",
       "placeholder": "例如：锂离子电池充放电时，离子与电子的流向",
       "title": "想画一张什么图？",
@@ -6982,7 +6993,6 @@ export default interface Resources {
       "safeAreaOff": "关闭",
       "safeAreaTip": "仅作参考，不影响导出",
       "show": "显示",
-      "singleEdit": "单图编辑",
       "size": "尺寸",
       "sizeMeta": "{{w}} × {{h}} mm",
       "snap": "自动对齐",
@@ -7032,7 +7042,10 @@ export default interface Resources {
       "swap": "横竖交换",
       "transparent": "透明",
       "transparentBg": "透明背景",
-      "viewAids": "辅助显示"
+      "viewAids": "辅助显示",
+      "viewFigure": "单图",
+      "viewMode": "显示方式",
+      "viewPage": "页面"
     },
     "closePanel": "关闭右侧面板",
     "control": {
@@ -9316,6 +9329,7 @@ export default interface Resources {
       "setJournal": "选择期刊",
       "setOpacity": "修改不透明度",
       "setPageSize": "修改画布尺寸",
+      "setPageView": "切换画布显示方式",
       "setProp": "修改{{prop}}",
       "setPublicationProfile": "设置出版规范",
       "setRasterKind": "修改图的种类",

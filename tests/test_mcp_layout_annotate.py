@@ -266,7 +266,7 @@ def test_arrange_without_a_licence_writes_nothing_over_real_stdio(client, projec
     path.write_text(json.dumps(doc, ensure_ascii=False), encoding="utf-8")
     before = path.read_bytes()
     listed = {t["name"] for t in client.call("tools/list")["result"]["tools"]}
-    assert {"tavotto_layout_arrange_plan", "tavotto_layout_arrange_apply"} <= listed
+    assert "tavotto_layout_arrange" in listed
     story = client.tool("tavotto_layout_story", {"project_path": str(project), "layout": "组图"})
     intent = {"order": ["P2", "P1"], "rationale": "先讲结果"}
     args = {

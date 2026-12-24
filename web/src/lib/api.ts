@@ -6382,6 +6382,18 @@ export interface VectorEditResult {
   reference_sent?: boolean
   /** 参考图没能给到模型（后端只在附了图而没发成时给）：unsupported = 订阅登录 / 不收图的型号，rejected = 带图请求被拒后无图重发，too_large / unreadable = 图没接收下来；方案照常出，卡上说一句 */
   reference_unseen?: 'unsupported' | 'rejected' | 'too_large' | 'unreadable'
+  /** 从零画的整张图：图中的关系（模型列、后端量），卡上「查看关系」逐条核对；没有清单 = 不给 */
+  links?: DrawingLink[]
+}
+
+/** 图中的一条关系：`from` / `to` 空串 = 图外；`issue` 是后端量出的疑点；`boxes` 是箭头占的地方（页面毫米 `[x, y, w, h]`） */
+export interface DrawingLink {
+  n: number
+  from: string
+  to: string
+  what: string
+  issue: 'missing' | 'headless' | 'reversed' | 'far' | null
+  boxes: [number, number, number, number][]
 }
 
 export interface VectorEditBody {

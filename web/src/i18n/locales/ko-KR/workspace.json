@@ -347,6 +347,7 @@
     "untitled": "제목 없는 레이아웃"
   },
   "history": {
+    "setPageView": "캔버스 보기 변경",
     "setFrameStyleTokens": "프레임 스타일 변수 편집",
     "setStyleTokens": "스타일 변수 편집",
     "addArrow": "화살표 추가",

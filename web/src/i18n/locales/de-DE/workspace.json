@@ -360,6 +360,7 @@
     "untitled": "Unbenanntes Layout"
   },
   "history": {
+    "setPageView": "Leinwandansicht ändern",
     "setFrameStyleTokens": "Stilvariablen des Rahmens bearbeiten",
     "setStyleTokens": "Stilvariablen bearbeiten",
     "addArrow": "Pfeil hinzufügen",

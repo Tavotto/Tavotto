@@ -151,6 +151,8 @@ export interface LayoutHandle {
 export interface VectorHandle extends LayoutHandle {
   /** 后端回的方案（复述 / 对象 / 核对 / 没能照做的）；生成中 / 失败时还没有 */
   result?: VectorEditResult
+  /** 对比图画的是页面上哪一块（毫米）：在缩略图上框出箭头用 */
+  view?: { x: number; y: number; w: number; h: number }
   /** 按对象分组、翻成界面语言的改动清单（`lib/vectorChanges`）；空 = 退回显示后端的复述原文 */
   groups?: ChangeGroup[]
   /** 没能照做的各条点名的对象叫法（与 `result.unhandled` 同序，null = 没点名）：那一行前面带上是谁 */
