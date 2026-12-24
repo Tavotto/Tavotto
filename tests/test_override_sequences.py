@@ -263,6 +263,20 @@ FIXED: list[tuple[str, str, list[list[dict]]]] = [
             ],
         ],
     ),
+    (
+        # 隐藏着的图例项改示意线：写进了脚本原样快照，清空之后再做一遍时 `marker_original` 报的是改过的
+        # 圆点。InvCont 随机种子 24（2026-12-23 夜跑）。修法：隐藏的项写它自己那份副本。
+        "seq24-edit-hidden-legend-handle",
+        "InvCont",
+        [
+            [_p(_T0, "visible", False), _p(_T0, "handle_marker", "o")],
+            [
+                _p(_T0, "visible", False),
+                _p(_T0, "handle_marker", "o"),
+                _p(_T0, "handle_markersize", 8.0),
+            ],
+        ],
+    ),
 ]
 
 

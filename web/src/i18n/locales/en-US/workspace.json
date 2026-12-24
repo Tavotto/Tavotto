@@ -2508,7 +2508,7 @@
       "fit": "Fit to content"
     },
     "previewTitle": "Auto layout",
-    "previewBody": "Arranges the figures, aligns their axes and unifies font sizes. Available with {{pro}}.",
+    "previewBody": "Arranges the figures, aligns their axes and unifies font sizes.",
     "learnPro": "Learn about {{pro}}",
     "widthLockedTip": "Width follows the canvas when keeping its size",
     "gutterTip": "Drag to adjust proportions"

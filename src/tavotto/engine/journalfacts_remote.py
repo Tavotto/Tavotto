@@ -33,6 +33,9 @@ _FACTS_URLS = (
     "https://tavotto.cn/v2/journal-catalog/",
     "https://www.tavotto.com/v2/journal-catalog/",
 )
+#: 扩展索引在前：它是普通索引的超集，多出来的刊来源是 http 网页或 Word 文档，旧客户端打不开
+#: （`contract.needs_extended_index`），所以另放一份、旧客户端看不到。那一站还没有它（404）就用普通索引。
+_INDEX_FILES = ("ext-index.signed.json", "index.signed.json")
 _FILE = re.compile(r"^snapshots/([0-9a-f]{64})\.webp$")
 MAX_INDEX_BYTES = 16 << 20
 MAX_SNAPSHOT_BYTES = 8 << 20
@@ -276,6 +279,16 @@ def cached_index() -> dict | None:
         raise FactsError("cache_error") from exc
 
 
+def _covers(big: dict, small: dict) -> bool:
+    """同一 rev 的两份索引，`big` 是不是只比 `small` 多列了刊（共有的部分逐字相同）。"""
+    head = ("schema", "kind", "catalog_rev", "issued")
+    return all(big[k] == small[k] for k in head) and all(
+        big[part].get(key) == value
+        for part in ("publishers", "journals")
+        for key, value in small[part].items()
+    )
+
+
 def _save_index(raw: bytes, index: dict, etag: str | None = None) -> bool:
     """Serialize compare-and-write with SQLite so concurrent clients cannot lower rev."""
     con = _connect()
@@ -287,11 +300,18 @@ def _save_index(raw: bytes, index: dict, etag: str | None = None) -> bool:
             if index["catalog_rev"] < old["catalog_rev"]:
                 raise FactsError("rev_rollback")
             if index["catalog_rev"] == old["catalog_rev"]:
-                if index != old:
+                if index == old:
+                    _write_meta(con, current[0], etag)
+                    con.commit()
+                    return False
+                if _covers(old, index):
+                    # 手里是扩展索引，这一站只给得出普通索引：保留刊更全的那份，ETag 也仍是它自己的
+                    meta = _meta(con, current[0])
+                    _write_meta(con, current[0], meta[0] if meta else None)
+                    con.commit()
+                    return False
+                if not _covers(index, old):
                     raise FactsError("index_conflict")
-                _write_meta(con, current[0], etag)
-                con.commit()
-                return False
         con.execute(
             "INSERT OR REPLACE INTO current_index VALUES (1, ?, ?)", (index["catalog_rev"], raw)
         )
@@ -374,9 +394,10 @@ def sync(ui_locale: str | None = None, *, force: bool = False) -> dict:
     last = FactsError("network")
     for base in _bases(ui_locale):
         try:
-            status, raw, got = _call_full(
-                "GET", base + "index.signed.json", MAX_INDEX_BYTES, request_headers
-            )
+            for name in _INDEX_FILES:
+                status, raw, got = _call_full("GET", base + name, MAX_INDEX_BYTES, request_headers)
+                if status != 404:
+                    break
             if status == 304 and conditional:
                 # 缓存在请求期间被别的进程换成了更新的已验签索引时 `_touch_meta` 回 False：以当前缓存为准
                 current = old if _touch_meta(old) else cached_index()
@@ -385,7 +406,8 @@ def sync(ui_locale: str | None = None, *, force: bool = False) -> dict:
                 raise _remote_error(journalremote._error_of(status, raw))
             index = verify_index(raw)
             changed = _save_index(raw, index, _clean_etag(got.get("etag")))
-            return {"state": "updated" if changed else "unchanged", "code": None, "index": index}
+            current = index if changed else cached_index()  # 没换 = 以手里那份为准（可能更全）
+            return {"state": "updated" if changed else "unchanged", "code": None, "index": current}
         except journalremote.RemoteCatalogError as exc:
             last = _remote_error(exc)
         except FactsError as exc:

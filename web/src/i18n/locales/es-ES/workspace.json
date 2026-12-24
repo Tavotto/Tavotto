@@ -2459,7 +2459,7 @@
       "fit": "Ajustar al contenido"
     },
     "previewTitle": "Disposición automática",
-    "previewBody": "Coloca las figuras, alinea sus ejes y unifica los tamaños de fuente. Disponible con {{pro}}.",
+    "previewBody": "Coloca las figuras, alinea sus ejes y unifica los tamaños de fuente.",
     "learnPro": "Más información sobre {{pro}}",
     "widthLockedTip": "Al mantener el tamaño del lienzo, el ancho es el del lienzo",
     "gutterTip": "Arrastrar para ajustar las proporciones"

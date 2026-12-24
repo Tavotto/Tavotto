@@ -346,9 +346,9 @@ function GeometrySection({ objs }: { objs: PanelObject[] }) {
         ghost 文字键、不撑满、同高同图标档——不是两个 CTA。
       */}
       <Row className="mt-1.5" label={pn('restore')} labelWidth={INSPECTOR_LABEL_W} align="start">
-        <div className="flex w-full min-w-0 flex-wrap gap-1.5">
+        <div className="-ml-2 flex min-w-0 flex-1 flex-wrap gap-1.5">
           <Tip label={pn('aspectTip')}>
-            <Button data-panel-restore="aspect" variant="ghost" size="sm" className="-ml-2" onClick={() => restorePanelAspect(ids)}>
+            <Button data-panel-restore="aspect" variant="ghost" size="sm" onClick={() => restorePanelAspect(ids)}>
               <Ratio size={ICON_SIZE.sm} className="text-ink-2" />
               {pn('aspect')}
             </Button>

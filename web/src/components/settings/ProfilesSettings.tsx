@@ -707,12 +707,13 @@ export function ProfilesSettings({
                 className="w-65 min-w-0 shrink"
                 options={[
                   ...(journalRef
-                    ? [{ value: JOURNAL_ENTRY, label: `${st('journalEntry', { name: journalRef.label })} · ${st('inUse')}` }]
+                    ? [{ value: JOURNAL_ENTRY, label: st('journalEntry', { name: journalRef.label }), hint: st('inUse') }]
                     : []),
                   ...records.map((r) => ({
                   value: r.id,
-                  label: [
-                    profileName(r),
+                  label: profileName(r),
+                  // 「内置 / 本项目在用」只在展开的列表里写；收起时下面那一行已经说了
+                  hint: [
                     r.built_in ? st('builtin') : null,
                     kind === 'spec' && inUseId === r.id ? st('inUse') : null,
                   ]
