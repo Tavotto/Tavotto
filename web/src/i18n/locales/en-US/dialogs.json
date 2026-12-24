@@ -273,7 +273,6 @@
       "unavailable": "EPS can’t be produced for this figure right now."
     },
     "exported": "Exported: {{files}}",
-    "signoffReady": "Exported · {{formats}}",
     "filenameError": {
       "control_char": "That file name contains invisible characters. Type it again.",
       "dot_only": "“.” and “..” can’t be used as a file name.",
@@ -3352,7 +3351,6 @@
       "journal_unknown": "This journal isn't in the journal library.",
       "nothing": "There are no figures to check."
     },
-    "journalHintPicked": "Checked against the {{journal}} author guidelines",
     "back": "Back",
     "close": "Close",
     "files": {
@@ -3368,7 +3366,6 @@
     "report": {
       "kicker": "Submission check report",
       "open": "View report",
-      "desc": "Saved into the folder with the figures.",
       "meta_one": "{{date}} · {{count}} figure",
       "meta_other": "{{date}} · {{count}} figures",
       "colFile": "File",
@@ -3394,7 +3391,6 @@
       "pendingTip": "Pick a column width for Figure {{n}} first",
       "pickTitle": "Choose a folder for the submission files",
       "title": "Saving",
-      "desc": "Writing the figures and the report into the folder you picked.",
       "running": "Saving",
       "checklistTitle": "Saving submission files",
       "step": {

@@ -287,7 +287,6 @@
       "unavailable": "Impossible de produire un EPS pour cette figure pour le moment."
     },
     "exported": "Exporté : {{files}}",
-    "signoffReady": "Exporté · {{formats}}",
     "filenameError": {
       "control_char": "Ce nom de fichier contient des caractères invisibles. Saisissez-le de nouveau.",
       "dot_only": "« . » et « .. » ne peuvent pas servir de nom de fichier.",
@@ -3405,7 +3404,6 @@
       "journal_unknown": "Cette revue ne figure pas dans la bibliothèque de revues.",
       "nothing": "Aucune figure à contrôler."
     },
-    "journalHintPicked": "Contrôle selon les recommandations aux auteurs de {{journal}}",
     "back": "Retour",
     "close": "Fermer",
     "files": {
@@ -3421,7 +3419,6 @@
     "report": {
       "kicker": "Rapport de contrôle avant soumission",
       "open": "Afficher le rapport",
-      "desc": "Enregistré dans le dossier, avec les figures.",
       "meta_one": "{{date}} · {{count}} figure",
       "meta_many": "{{date}} · {{count}} figures",
       "meta_other": "{{date}} · {{count}} figures",
@@ -3448,7 +3445,6 @@
       "pendingTip": "Choisissez d’abord une largeur de colonne pour la figure {{n}}",
       "pickTitle": "Choisissez un dossier pour les fichiers de soumission",
       "title": "Enregistrement",
-      "desc": "Écriture des figures et du rapport dans le dossier choisi.",
       "running": "Enregistrement",
       "checklistTitle": "Enregistrement des fichiers de soumission",
       "step": {

@@ -5437,13 +5437,12 @@ describe('按期刊检查时导出初值跟着期刊走（2026-11-11）', () => 
     expect(document.body.querySelector('[data-export-journal-dpi]')).toBeNull()
   })
 
-  it('预览台底栏签发印记与交付清单明细：干净完成时在尺寸行右侧亮出中性墨色格式印记（无绿色、零位移），状态槽对齐右栏、详情里带文件名与体积且不带日志复制钮', async () => {
+  it('交付清单明细：干净完成时预览上方不再重复「已导出」，状态槽对齐右栏、详情里带文件名与体积且不带日志复制钮', async () => {
     jobWarnings = []
     await setup(9)
-    expect(document.body.querySelector('[data-export-signoff]')).toBeNull()
     await click(button('开始导出')!)
-    // 浏览器版不自动收起：印记照旧在，结果与详情在对话框里
-    expect(document.body.querySelector('[data-export-signoff]')).not.toBeNull()
+    // 浏览器版不自动收起：结果与详情在对话框底部，预览上方只有尺寸
+    expect(document.body.querySelector('[data-export-preview-toolbar]')?.textContent).not.toContain('已导出')
     expect(document.body.querySelector('[data-export-status]')?.className).toContain('md:w-[500px]')
     await openResultDetail()
     expect(document.body.querySelector('[data-export-output-row]')?.textContent).toContain('.pdf')

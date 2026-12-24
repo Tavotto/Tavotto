@@ -259,7 +259,6 @@
       "unavailable": "지금은 이 그림을 EPS로 내보낼 수 없습니다."
     },
     "exported": "내보냄: {{files}}",
-    "signoffReady": "내보냄 · {{formats}}",
     "filenameError": {
       "control_char": "파일 이름에 보이지 않는 문자가 있습니다. 다시 입력하세요.",
       "dot_only": "파일 이름에는 “.”이나 “..”을 사용할 수 없습니다.",
@@ -3319,7 +3318,6 @@
       "journal_unknown": "이 학술지는 학술지 라이브러리에 없습니다.",
       "nothing": "검사할 그림이 없습니다."
     },
-    "journalHintPicked": "{{journal}} 저자 지침에 따라 검사함",
     "back": "뒤로",
     "close": "닫기",
     "files": {
@@ -3335,7 +3333,6 @@
     "report": {
       "kicker": "투고 전 검사 보고서",
       "open": "보고서 보기",
-      "desc": "그림과 함께 폴더에 저장됩니다.",
       "meta_other": "{{date}} · 그림 {{count}}개",
       "colFile": "파일",
       "colSize": "크기",
@@ -3360,7 +3357,6 @@
       "pendingTip": "먼저 그림 {{n}}의 단 너비를 선택하세요",
       "pickTitle": "투고 파일을 저장할 폴더 선택",
       "title": "저장 중",
-      "desc": "선택한 폴더에 그림과 보고서를 저장하는 중입니다.",
       "running": "저장 중",
       "checklistTitle": "투고 파일 저장 중",
       "step": {
