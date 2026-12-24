@@ -460,8 +460,8 @@
     "recoverKeepLooking": "这一批里还没有找到，可以继续往后找。",
     "recoverLoading": "正在查找…",
     "recoverMore": "加载更多",
-    "recoverOtherHint": "归属项目不确定；恢复会在本项目中新建副本。",
-    "recoverOtherTitle": "本机上其他排版（归属待确认）",
+    "recoverOtherHint": "无法确定属于哪个项目；恢复时会在本项目中新建副本。",
+    "recoverOtherTitle": "本机上的其他排版",
     "recoverProjectTitle": "这个项目的本机排版",
     "recoverReopened": "这份副本之前已经恢复过，已打开：{{name}}",
     "recoverRetry": "重试",
@@ -1787,7 +1787,6 @@
         "done": "完成",
         "retryInMinutes_other": "请在约 {{count}} 分钟后再试。",
         "retryInHours_other": "请在约 {{count}} 小时后再试。",
-        "failureHint": "你也可以先保存诊断包，自行发给维护者。",
         "failure": {
           "network": "连不上诊断服务。请检查网络后重试。",
           "timeout": "诊断服务没有及时响应。请稍后重试。",
