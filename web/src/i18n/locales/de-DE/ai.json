@@ -659,6 +659,18 @@
       "split": "Nach Datei und „{{column}}“ gruppiert",
       "by_file": "Nur nach Datei gruppiert"
     },
+    "gallery": {
+      "browse": "Galerie ansehen",
+      "title": "Galerie",
+      "useMine": "Eigene Daten verwenden",
+      "back": "Zurück",
+      "sample": "Beispieldaten",
+      "blandAltman": {
+        "title": "Bland-Altman-Diagramm",
+        "why": "Jeder Punkt ist die Differenz eines Messpaars; die Linien zeigen Bias und Übereinstimmungsgrenzen aus der Tabelle."
+      },
+      "notFit": "Diese Tabelle eignet sich nicht für „{{name}}“. Angezeigt wird die empfohlene Darstellung."
+    },
     "candidate": {
       "points_mean": {
         "title": "Punkte + Mittelwert",

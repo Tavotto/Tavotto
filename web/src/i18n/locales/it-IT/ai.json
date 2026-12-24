@@ -673,6 +673,18 @@
       "split": "Raggruppato per file + “{{column}}”",
       "by_file": "Raggruppato solo per file"
     },
+    "gallery": {
+      "browse": "Sfoglia la galleria",
+      "title": "Galleria",
+      "useMine": "Usa i miei dati",
+      "back": "Indietro",
+      "sample": "Dati di esempio",
+      "blandAltman": {
+        "title": "Grafico di Bland-Altman",
+        "why": "Ogni punto è la differenza di una coppia; le linee sono il bias e i limiti di concordanza riportati nella tabella."
+      },
+      "notFit": "Questa tabella non è adatta a «{{name}}»; viene mostrata la figura consigliata."
+    },
     "candidate": {
       "points_mean": {
         "title": "Punti + media",

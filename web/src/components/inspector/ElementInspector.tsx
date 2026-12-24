@@ -388,6 +388,7 @@ export function ElementInspector({ panel }: { panel: PanelObject }) {
               const f = element.editable.find((x) => x.prop === prop)
               return f ? currentValue(panel, element.gid, f) : undefined
             },
+            field: (prop) => element.editable.find((x) => x.prop === prop),
           },
         )
       : null

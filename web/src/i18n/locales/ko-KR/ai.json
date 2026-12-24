@@ -645,6 +645,18 @@
       "split": "파일 + “{{column}}” 기준으로 그룹화",
       "by_file": "파일 기준으로만 그룹화"
     },
+    "gallery": {
+      "browse": "갤러리 둘러보기",
+      "title": "갤러리",
+      "useMine": "내 데이터 사용",
+      "back": "뒤로",
+      "sample": "예시 데이터",
+      "blandAltman": {
+        "title": "Bland-Altman 그림",
+        "why": "점은 각 쌍의 차이, 가로선은 표에 있는 편향과 일치 한계를 나타냅니다."
+      },
+      "notFit": "이 표는 “{{name}}”에 적합하지 않아 추천 그림을 표시했습니다."
+    },
     "candidate": {
       "points_mean": {
         "title": "점 + 평균",

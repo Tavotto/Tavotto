@@ -1724,6 +1724,10 @@ def option_changes(
     if isinstance(main, dict) and main.get("kind") == "tune":
         _tune_targets(main, manifest, instruction)
         return
+    if isinstance(main, dict) and main.get("kind") in SWAP_KINDS:
+        if answerblocks.sub_enabled("previews"):
+            _swap_changes(main, manifest)
+        return
     if not isinstance(main, dict) or main.get("kind") != "options":
         return
     for row in main.get("items") or []:
@@ -1747,10 +1751,12 @@ def option_render(
     changes: list,
     manifest: object,
     snapshot: Callable[[list], tuple[bytes, dict]],
+    check: Callable[[dict], bool] | None = None,
     **guard,
 ) -> tuple[bytes, dict] | None:
     """点这个方案会得到的那张图（缩略图用）与要圈出的地方（`option_marks`，按最终那张图的 manifest 和实际画上的改动）：守卫 → `adjust_proposal` → 默认勾选的改动 → 腾边距，与点了之后出方案卡同一套；
-    整组做不到（守卫不过、要改走脚本、有改动渲染出来没生效）→ None。`guard` 与点击时 `preset_proposal` 收到的同一组。"""
+    整组做不到（守卫不过、要改走脚本、有改动渲染出来没生效）→ None。`guard` 与点击时 `preset_proposal` 收到的同一组。
+    `check(改完的 manifest)`：整套换颜色时代替「每条都要真的变了」——新配色里有一种恰好与原来同色是正常的，要核的是整套换没换上。"""
     got = _whole_preset(changes, manifest, **guard)
     if got is None:
         return None
@@ -1770,7 +1776,8 @@ def option_render(
     }
     cand, got = candidate_patches(base, got, manifest)
     png, after = snapshot(cand)
-    if effective_changes(manifest, after, got)[1]:
+    done = check(after) if check else not effective_changes(manifest, after, got)[1]
+    if not done:
         return None
     if not any(c["prop"] == "position" for g in got["groups"] for c in g["changes"]):
         # 快照不回 warnings：腾边距只看出界有没有进步
@@ -1778,6 +1785,56 @@ def option_render(
         if room is not None:
             png, after = snapshot(room.candidate)
     return png, option_marks(after, [c for g in got["groups"] for c in g["changes"]])
+
+
+#: 点一项 = 整套换颜色的主体：改动由程序按这张图算，不要模型写（ADR 0245「配色在图上预览」）
+SWAP_KINDS = ("palettes", "colormaps")
+
+
+#: 能带缩略图、点了直接按存档改动出方案卡的主体
+PICK_KINDS = ("options", *SWAP_KINDS)
+
+
+def _swap_changes(main: dict, manifest: object) -> None:
+    """配色 / 色带每一项 → 这张图上要改的格子，附在 `changes`。
+
+    系列此刻有几种颜色就取配色的前几色，按出现顺序一一对应（同色的仍同色）。算不准的一项不附：点它照旧把那句话交给模型。
+    算不准 = 图里的系列认不全（`answerfacts.palette_slots`）、色数不够、改动过不了守卫、或只在图内改不全（`route_partial_series`）。"""
+    cmap = main["kind"] == "colormaps"
+    targets = answerfacts.colormap_targets(manifest) if cmap else None
+    slots = None if cmap else answerfacts.palette_slots(manifest)
+    for row in main.get("items") or []:
+        if cmap:
+            changes = [{"gid": g, "prop": p, "value": row["id"]} for g, p in targets or []]
+        else:
+            colors = answerblocks.palette_colors(row["id"], len(slots)) if slots else None
+            if colors is None:
+                continue
+            row["colors"] = colors  # 色块画的就是会用上的那几种，不按模型说的系列数
+            changes = [
+                {"gid": g, "prop": p, "value": c}
+                for (_, cells), c in zip(slots, colors, strict=True)
+                for g, p in cells
+            ]
+        if not changes:
+            continue
+        try:
+            got = preset_proposal(changes, manifest)
+        except ValueError:
+            continue
+        kept = got["groups"][0]["changes"] if got["groups"] else []
+        if got["unhandled"] or len(kept) != len(changes):
+            continue
+        whole = route_partial_series(link_changes(got, manifest), manifest)
+        if whole["groups"] and not whole["unhandled"]:
+            # 图例示意、误差线这些认定的联动行一并记下：画布上的预览与缩略图、方案卡是同一组改动
+            row["changes"] = [
+                {k: c[k] for k in ("gid", "prop", "value")}
+                for c in whole["groups"][0]["changes"]
+                if default_on(c)
+            ]
+    if not cmap and slots:
+        main["series"] = len(slots)
 
 
 def _tune_targets(main: dict, manifest: object, instruction: str | None) -> None:
@@ -1847,7 +1904,7 @@ def option_preset(plan: object, index: object) -> list[dict] | None:
     if not isinstance(plan, dict) or isinstance(index, bool) or not isinstance(index, int):
         return None
     main = (plan.get("answer") or {}).get("main")
-    items = main.get("items") if isinstance(main, dict) and main.get("kind") == "options" else None
+    items = main.get("items") if isinstance(main, dict) and main.get("kind") in PICK_KINDS else None
     if not isinstance(items, list) or not 0 <= index < len(items):
         return None
     changes = items[index].get("changes") if isinstance(items[index], dict) else None
@@ -2143,16 +2200,12 @@ def route_partial_series(proposal: dict, manifest: object) -> dict:
         if isinstance(el, dict) and isinstance(el.get("legend_proxy_source"), str):
             proxy_of.setdefault(el["legend_proxy_source"], []).append(str(el.get("gid")))
 
-    def _required(ch: dict) -> bool:
-        # 按名字推断的联动行（`link.certain` 为假）卡上默认不勾，不算「必须改」，也不算已覆盖
-        link = ch.get("link")
-        return not (isinstance(link, dict) and not link.get("certain"))
-
     # 不动点：拿掉一条意见会让它改的部件不再算「已覆盖」，别的意见可能因此变成半截，要重算到不再变化（M-02）
     live = list(proposal["groups"])
     partial: set[str] = set()
     while True:
-        touched = {(c["gid"], c["prop"]) for g in live for c in g["changes"] if _required(c)}
+        # 默认不勾的联动行不算「必须改」，也不算已覆盖
+        touched = {(c["gid"], c["prop"]) for g in live for c in g["changes"] if default_on(c)}
         newly: set[str] = set()
         for g in live:
             for ch in g["changes"]:
@@ -2160,7 +2213,7 @@ def route_partial_series(proposal: dict, manifest: object) -> dict:
                 el = by_gid.get(ch["gid"])
                 if spec is None or el is None or el.get("role") not in ("line", "scatter"):
                     continue
-                if not _required(ch):
+                if not default_on(ch):
                     continue
                 part_props, handle_prop = spec
                 siblings = [x for x in el.get("same_label_gids") or [] if isinstance(x, str)]
@@ -2183,6 +2236,12 @@ def route_partial_series(proposal: dict, manifest: object) -> dict:
         "groups": [g for g in proposal["groups"] if g["comment_id"] not in partial],
         "unhandled": unhandled,
     }
+
+
+def default_on(change: dict) -> bool:
+    """这一条改动默认会不会写：按名字推断的联动行（`link.certain` 为假）卡上默认不勾，其余都写。"""
+    link = change.get("link")
+    return not (isinstance(link, dict) and not link.get("certain"))
 
 
 def default_link_keys(groups: list[dict]) -> set[str]:

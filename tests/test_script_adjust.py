@@ -1094,6 +1094,46 @@ def test_font_edits_replay_identically(project, patch):
     assert _script_output(body)["script_report"]["written"] == 1
 
 
+#: 标题与 x 轴名都带公式
+_FORMULA_LABELS = (
+    ('ax.set_xlabel("Time (s)")', 'ax.set_xlabel(r"OD$_{600}$ $\\mathrm{abc}$")'),
+    ('ax.set_title("Raw")', 'ax.set_title(r"T$_{1}$ $\\mathrm{xy}$")'),
+)
+
+
+@real_worker
+@pytest.mark.parametrize(
+    "rc, fonts",
+    [
+        ("", {"title": "DejaVu Serif", "xlabel": "DejaVu Sans Mono"}),
+        # 脚本自带 custom 公式字体，只改标题：另一处公式仍是脚本自己的
+        (
+            'plt.rcParams.update({"mathtext.fontset": "custom", "mathtext.rm": "DejaVu Sans"})\n',
+            {"title": "DejaVu Serif"},
+        ),
+    ],
+    ids=["two-fonts", "script-custom"],
+)
+def test_formula_fonts_stay_per_text_in_the_exported_script(tmp_path, monkeypatch, rc, fonts):
+    script = SCRIPT.replace(
+        "import matplotlib.pyplot as plt\n", "import matplotlib.pyplot as plt\n" + rc
+    )
+    for old, new in _FORMULA_LABELS:
+        assert old in script
+        script = script.replace(old, new)
+    m, figs = _open_project(tmp_path, monkeypatch, script)
+    try:
+        patches = [
+            {"gid": f"axes_0.{name}", "prop": "fontfamily", "value": family}
+            for name, family in fonts.items()
+        ]
+        body = _export(m.app.test_client(), patches, formats=[])
+        assert body["status"] == "done", body
+        assert _script_output(body)["script_report"]["written"] == len(patches)
+    finally:
+        _close_project(m, figs)
+
+
 _LEG = "axes_0.legend"
 
 
