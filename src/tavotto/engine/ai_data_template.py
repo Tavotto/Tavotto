@@ -3964,7 +3964,17 @@ def _value_label(recipe, summary) -> str:
         recipe.stack_factors and recipe.stack_x is not None
     ):  # 同一个量的两个条件：量名就是两列共同的那一截
         found = conventions.two_conditions(recipe.stack)
-        return adf.axis_label(found[1], None) if found and found[1] else ""
+        if not found or not found[1]:  # 没有共同的量名：轴标题不能只写一个单位（#2944）
+            return ""
+        label = adf.axis_label(found[1])
+        if label != found[1] or adf._NAME_BRACKET.search(label):  # 量名自己写着单位
+            return label
+        # 单位写在单位行里（两列共同的那一个）或格子里的百分号：跟着量名走
+        unit = adf.shared_row_unit(recipe.stack, summary)
+        columns = [summary.per_column[c] for c in recipe.stack]
+        if not unit and all(s.numeric and s.percent_numeric == s.numeric for s in columns):
+            unit = "%"
+        return f"{label} ({unit})" if unit and "%" not in label else label
     if recipe.stack and adf.unit_key(recipe.y[0]) is None:
         unit = adf.shared_row_unit(recipe.stack, summary)
         if unit:
