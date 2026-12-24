@@ -270,6 +270,7 @@
     "profile_bad_spec": "该规范缺少必需字段，或有取值不合法。",
     "profile_bad_style": "该样式的结构不合法。",
     "profile_bad_brush": "这支样式刷的内容不完整，未作修改",
+    "profile_bad_palette": "这套配色的内容不完整，未作修改",
     "brush_not_licensed": "样式刷是 {{pro}} 功能。已保存的样式刷仍可查看、导出与删除",
     "profile_limit_reached": "自定义配置的条数已达上限",
     "profile_no_origin": "该配置不是从内置复制来的，没有可恢复的默认值。",

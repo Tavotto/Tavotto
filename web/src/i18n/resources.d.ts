@@ -5882,6 +5882,7 @@ export default interface Resources {
       "profile_bad_journal": "期刊自定义覆盖应为对象。",
       "profile_bad_json": "文件不是合法的 JSON",
       "profile_bad_kind": "无法识别配置类型。",
+      "profile_bad_palette": "这套配色的内容不完整，未作修改",
       "profile_bad_payload": "请求内容不是合法的配置对象",
       "profile_bad_schema": "该配置来自更新的版本，当前版本无法读取。",
       "profile_bad_spec": "该规范缺少必需字段，或有取值不合法。",
