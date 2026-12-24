@@ -6817,7 +6817,8 @@ def _read_layer(
         # projected layers. Flat layers attach at the painted frame itself.
         column_keys = bool(
             not reader.legacy_captions
-            and stacks
+            # A 10.4 graph with one ungrouped column draws the same key.
+            and (stacks or style_104 and len(curves) == 1)
             and not scale_owners
             and plot_types == {203}
             and native_anchor
@@ -7001,7 +7002,9 @@ def _read_layer(
         elif bar_sample or inline:
             # Matplotlib removes a font-relative descent from handleheight. Native
             # rectangular samples are one Windows text line high, less the outline.
-            placement["handle_height"] = (1.09 - 0.35 * 0.7) / 0.65
+            # Arial samples saved by 10.4 show a key 1.01 em high.
+            line = 0.95 if style_104 and column_keys else 1.09
+            placement["handle_height"] = (line - 0.35 * 0.7) / 0.65
             if boxed_keys:
                 placement["frame_outset"] = 0.125 if plane_rows else 0.0
         elif paired_sample:
@@ -7089,6 +7092,9 @@ def _read_layer(
                 spacing["labelspacing"] = 0.145
             if volume_stack:
                 spacing["borderpad"] = 0
+            if style_104 and column_keys:
+                # Keeps the 1.23 em row pitch with the shorter key.
+                spacing["labelspacing"] = 0.205
             if boxed_keys and plane_rows:
                 spacing.update(borderpad=0, handletextpad=0.278)
             remember("axes_0.legend", "fontsize", legend_payload, 4, "legend_size")
