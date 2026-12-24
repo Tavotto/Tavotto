@@ -101,4 +101,17 @@ describe('进程级失败不再把内部原话直出（SIGKILL / 退出码 / req
       expect(err.traceback).toBe('tail line')
     },
   )
+
+  it('公式里认不出的命令：点名它，不露 pyparsing 原文；其余解析错误照旧透出末行', () => {
+    const bad = (last: string) => formatMessage(engineErrorMsg(new EngineError('x', `Traceback\n${last}`, 'script_error')))
+    const text = bad("ParseFatalException: Unknown symbol: \\nosuchcmd, found '\\'  (at char 0), (line:1, col:1)")
+    expect(text).toContain('\\nosuchcmd')
+    expect(text).not.toContain('ParseFatalException')
+    expect(bad('ParseException: Expected end of text')).toContain('Expected end of text')
+  })
+
+  it('请求没到本机服务：不露浏览器的英文原文；别的 TypeError 照旧', () => {
+    expect(formatMessage(engineErrorMsg(new TypeError('Failed to fetch')))).not.toContain('fetch')
+    expect(formatMessage(engineErrorMsg(new TypeError('x is not a function')))).toContain('x is not a function')
+  })
 })

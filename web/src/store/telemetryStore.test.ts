@@ -14,6 +14,8 @@ vi.mock('@/lib/api', () => ({
 import { fetchTelemetrySettings, patchTelemetryConsent } from '@/lib/api'
 import { telemetryEnabled, setTelemetryEnabled } from '@/lib/telemetry'
 import { useTelemetryStore } from '@/store/telemetryStore'
+import { CURRENT, markAnnouncementsSeen } from '@/lib/featureAnnouncement'
+import { useOnboardingStore } from './onboardingStore'
 
 const fetchMock = vi.mocked(fetchTelemetrySettings)
 const patchMock = vi.mocked(patchTelemetryConsent)
@@ -32,7 +34,9 @@ beforeEach(() => {
   fetchMock.mockReset()
   patchMock.mockReset()
   setTelemetryEnabled(false)
-  useTelemetryStore.setState({ settings: null, askOpen: false })
+  localStorage.clear()
+  useOnboardingStore.setState({ activeDays: 0 })
+  useTelemetryStore.setState({ settings: null, askOpen: false, askInCard: false, cardSkipped: false })
 })
 
 describe('load', () => {
@@ -65,6 +69,39 @@ describe('load', () => {
     await useTelemetryStore.getState().load()
     expect(useTelemetryStore.getState().askOpen).toBe(true)
     expect(telemetryEnabled()).toBe(false)
+  })
+
+  it('重新同意、又有没看过的「新功能」卡 → 并进卡里，独立弹窗不出，且不发（ADR 0254）', async () => {
+    useOnboardingStore.setState({ activeDays: 5 })
+    const old = settings({ consent: 'enabled', enabled: false, saved_consent_version: 1, needs_reconsent: true })
+    fetchMock.mockResolvedValue(old)
+    await useTelemetryStore.getState().load()
+    expect(useTelemetryStore.getState()).toMatchObject({ askOpen: false, askInCard: true })
+    expect(telemetryEnabled()).toBe(false)
+    // 卡打开即记账；同一次运行里再 load 不改判成单独问
+    markAnnouncementsSeen(CURRENT)
+    await useTelemetryStore.getState().load()
+    expect(useTelemetryStore.getState()).toMatchObject({ askOpen: false, askInCard: true })
+    // 下次启动：卡看过了、还没表态 → 独立弹窗来问
+    useTelemetryStore.setState({ settings: null, askOpen: false, askInCard: false })
+    await useTelemetryStore.getState().load()
+    expect(useTelemetryStore.getState()).toMatchObject({ askOpen: true, askInCard: false })
+  })
+
+  it('设置还没读回卡就被放弃了 → 读回后照样单独问', async () => {
+    useOnboardingStore.setState({ activeDays: 5 })
+    fetchMock.mockResolvedValue(settings({ consent: 'enabled', saved_consent_version: 1, needs_reconsent: true }))
+    useTelemetryStore.getState().skipCard()
+    expect(useTelemetryStore.getState().askOpen).toBe(false)
+    await useTelemetryStore.getState().load()
+    expect(useTelemetryStore.getState()).toMatchObject({ askOpen: true, askInCard: false })
+  })
+
+  it('从没问过的人（unset）不等「新功能」卡，照旧单独问', async () => {
+    useOnboardingStore.setState({ activeDays: 5 })
+    fetchMock.mockResolvedValue(settings())
+    await useTelemetryStore.getState().load()
+    expect(useTelemetryStore.getState()).toMatchObject({ askOpen: true, askInCard: false })
   })
 
   it('说过「不」的人升版之后不再被问——那是骚扰，不是征求同意', async () => {

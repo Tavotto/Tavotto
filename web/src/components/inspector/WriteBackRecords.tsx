@@ -140,7 +140,8 @@ export function WriteBackRecordsPage({
           options={files.map((f) => ({ value: f, label: stemOf(f) }))}
         />
       )}
-      <div className="flex max-h-[44vh] flex-col gap-1 overflow-y-auto">
+      {/* 四周留 2px：滚动容器会裁掉卡片的外环（此前只剩一道底边） */}
+      <div className="-m-0.5 flex max-h-[44vh] flex-col gap-1.5 overflow-y-auto p-0.5">
         {rows.map((v) => (
           <VersionRow
             key={v.n}
@@ -202,33 +203,30 @@ function VersionRow({
           <p className="truncate text-xs tabular-nums text-ink-3">{shortTs(version.ts)}</p>
         )}
         {!isCurrent && readOnly && (
-          <>
-            <Button
-              size="sm"
-              data-write-back="restore"
-              className="-ml-1 self-start text-ink-2"
-              disabled
-            >
-              {vh('restore')}
-            </Button>
-            <p data-write-back="restore-reason" className="text-xs text-ink-3">
-              {vh('readOnlyReason')}
-            </p>
-          </>
+          <p data-write-back="restore-reason" className="text-xs text-ink-3">
+            {vh('readOnlyReason')}
+          </p>
         )}
-        {!isCurrent && !readOnly && (
+      </div>
+      {/* 「恢复」在行尾、与整行居中：塞在名字下面时它的内边距让字比名字缩进一截 */}
+      {!isCurrent &&
+        (readOnly ? (
+          <Button variant="secondary" size="sm" data-write-back="restore" className="mr-1 shrink-0 self-center" disabled>
+            {vh('restore')}
+          </Button>
+        ) : (
           <Tip label={vh('restoreTip')} side="left">
             <Button
+              variant="secondary"
               size="sm"
               data-write-back="restore"
-              className="-ml-1 self-start text-ink-2"
+              className="mr-1 shrink-0 self-center"
               onClick={onRestore}
             >
               {vh('restore')}
             </Button>
           </Tip>
-        )}
-      </div>
+        ))}
     </div>
   )
 }

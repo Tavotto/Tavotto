@@ -328,6 +328,13 @@ export const CARD_HINTS = ['fit_canvas', 'edge_crop', 'ruler_guides', 'shift_axi
 const CARDS_LEARNED = Object.fromEntries(CARD_HINTS.map((k) => [k, { shows: 0, lastAt: 0, done: true }]))
 
 /**
+ * 「新功能」卡（ADR 0254）这一版介绍的那几项，必须等于 `web/src/lib/featureAnnouncement.ts` 的 `CURRENT` 各项 id
+ * （`src/lib/onboarding/e2eFlowVersion.test.ts` 看护）。它是一张居中的模态卡，用过两天以上的老用户一进工作台就会出、挡住画布，
+ * 所以夹具替每个用例记成看过；要测它的用例自己清掉那一格。没有要介绍的写空数组。
+ */
+export const CURRENT_ANNOUNCEMENTS = ['gallery', 'origin', 'preview', 'styleBrush', 'diagram'] as const
+
+/**
  * 老手的一格：新手引导走完过（`completed`），主页是老手版、不会自动出现引导。要「老手版主页」的用例直接用它，
  * 不要自己手写一格（缺 `schemaVersion` / 旧 `flowVersion` 的一格会被读成新手态，引导盖住页面）
  */
@@ -360,6 +367,15 @@ const WELCOME_SEEN = JSON.stringify({
 export const test = base.extend<{ app: (o?: AppOptions) => Promise<RunningApp>; firstRunWelcome: boolean }>({
   firstRunWelcome: [false, { option: true }],
   page: async ({ page, firstRunWelcome }, provide) => {
+    await page.addInitScript((ids) => {
+      try {
+        if (window.localStorage.getItem('tavotto.announcement.seen') === null) {
+          window.localStorage.setItem('tavotto.announcement.seen', JSON.stringify(ids))
+        }
+      } catch {
+        /* about:blank 之类没有 localStorage 的页面 */
+      }
+    }, [...CURRENT_ANNOUNCEMENTS])
     if (!firstRunWelcome) {
       await page.addInitScript((blob) => {
         try {

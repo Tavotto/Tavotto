@@ -23,6 +23,7 @@
     "editabilityPending": "Non associée",
     "emptyHint": "Placez des fichiers PDF ou PNG dans le dossier du projet pour les voir apparaître ici.",
     "emptyTitle": "Ce projet ne contient encore aucune figure",
+    "emptyNotRun": "Figures pas encore générées",
     "emptyAllTitle": "Ce projet ne contient encore ni figure ni script",
     "filterActiveAria_one": "Filtres ({{count}} actif)",
     "filterActiveAria_many": "Filtres ({{count}} actifs)",
@@ -83,7 +84,7 @@
     "zoomAlt": "Aperçu agrandi de {{name}}"
   },
   "autosave": {
-    "diskFailed": "Impossible d’enregistrer sur le disque.",
+    "diskFailed": "Impossible d’enregistrer sur le disque. Vos modifications sont conservées pour l’instant.",
     "docConflict": "Cette mise en page est ouverte dans une autre fenêtre. Si vous la modifiez dans les deux, l’une des versions écrasera l’autre.",
     "staleOtherWindow": "Une autre fenêtre a enregistré une version plus récente."
   },
@@ -333,7 +334,7 @@
     "lock": "Verrouiller (ignoré lors des clics sur le canevas)",
     "lockedState": "Verrouillé",
     "needRender": "La liste des éléments de « {{name}} » nécessite un rendu.",
-    "needRenderBusy": "La liste des éléments de « {{name}} » nécessite un rendu. {{progress}}",
+    "afterRender": "Les éléments s’afficheront ici une fois la figure rendue.",
     "noMatch": "Aucun élément correspondant",
     "readonly": "Lecture seule",
     "rowActions": "Actions pour {{label}}",
@@ -878,7 +879,7 @@
     "projectFailed": "Impossible d’enregistrer {{file}} dans le projet : {{reason}}",
     "projectBindingUnavailable": "Le lien avec le fichier du projet n’est pas confirmé ; aucun fichier nommé n’a été écrit cette fois-ci. Vos modifications restent sur cet ordinateur. Réessayez ou rouvrez la mise en page.",
     "projectBindingSuperseded": "{{file}} a été écrit, mais la destination du prochain enregistrement n’est pas confirmée. Toute destination choisie ultérieurement est conservée. Rouvrez cette mise en page avant de l’enregistrer de nouveau.",
-    "projectSkipped": "{{file}} n’a pas été écrit dans le projet : vous avez changé de mise en page ou de projet après avoir cliqué sur « Enregistrer ». Revenez à cette mise en page et enregistrez-la de nouveau.",
+    "projectSkipped": "{{file}} non enregistré. Revenez à cette mise en page et enregistrez de nouveau.",
     "reloadFailed": "Impossible de lire la version enregistrée sur le disque",
     "skippedSwitched": "Vous avez changé de mise en page ou de projet après avoir cliqué sur « Enregistrer » ; rien n’a donc été écrit dans le projet. Revenez à cette mise en page et enregistrez-la de nouveau."
   },
@@ -1917,7 +1918,6 @@
     },
     "progress": "En cours",
     "convert": {
-      "taskTitle": "Version modifiable",
       "round": "Tour {{n}}",
       "steps": {
         "read": "Lire le script d’origine",

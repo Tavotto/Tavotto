@@ -159,6 +159,7 @@ for chart_source in (
     "richtext.py",
     "engine/__init__.py",
     "engine/brand.py",
+    "engine/buildchannel.py",
     "rendercore/__init__.py",
     "rendercore/epscontainer.py",
     "rendercore/svgcheck.py",
@@ -425,6 +426,15 @@ from build_channel import prepare as _prepare_build_channel  # noqa: E402
 BUILD_CHANNEL_DIR, BUILD_CHANNEL = _prepare_build_channel(ROOT / "build")
 print(f"[tavotto.spec] 构建种类标记: {BUILD_CHANNEL}")
 
+# 产品通道（ADR 0234）：应用名与标识按它派生。sidecar 的可执行文件名跟着应用名（src-tauri/src/sidecar.rs 同源），
+# 目录名 dist/Tavotto 两版相同
+from build_channel import resolve_product_channel as _resolve_product_channel  # noqa: E402
+
+from tavotto.engine import brand as _brand  # noqa: E402
+
+PRODUCT_CHANNEL = _resolve_product_channel()
+APP_NAME = _brand.display_name(PRODUCT_CHANNEL)
+
 a = Analysis(
     [str(ROOT / "packaging" / "entry.py")],
     pathex=[str(ROOT / "src"), str(ROOT / "codex-plugin" / "mcp"), str(BUILD_CHANNEL_DIR)],
@@ -504,7 +514,7 @@ if sys.platform == "win32":
 
 pyz = PYZ(a.pure)
 
-ICON = str(ROOT / "assets" / "icon" /
+ICON = str(ROOT / "assets" / "icon" / ("beta" if PRODUCT_CHANNEL == _brand.CHANNEL_BETA else "") /
            ("icon.icns" if sys.platform == "darwin" else "icon.ico"))
 
 exe = EXE(
@@ -512,7 +522,7 @@ exe = EXE(
     a.scripts,
     [],
     exclude_binaries=True,
-    name="Tavotto",
+    name=APP_NAME,
     debug=False,
     bootloader_ignore_signals=False,
     strip=False,
@@ -550,12 +560,12 @@ coll = COLLECT(
 if sys.platform == "darwin":
     app = BUNDLE(
         coll,
-        name="Tavotto.app",
-        icon=str(ROOT / "assets" / "icon" / "icon.icns"),
-        bundle_identifier="com.tavotto.tavotto",
+        name=f"{APP_NAME}.app",
+        icon=ICON,
+        bundle_identifier=_brand.desktop_bundle_id(PRODUCT_CHANNEL),
         info_plist={
-            "CFBundleName": "Tavotto",
-            "CFBundleDisplayName": "Tavotto",
+            "CFBundleName": APP_NAME,
+            "CFBundleDisplayName": APP_NAME,
             "CFBundleShortVersionString": __import__(
                 "runpy").run_path(str(PKG / "__init__.py"))["__version__"],
             "CFBundleVersion": __import__(

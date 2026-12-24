@@ -404,7 +404,7 @@ order: 200
   正文回来时变了就放弃恢复（不写、不打「恢复前」），取不回来就把「加载中」预览收回。
   预览是 `timelineStore.preview` 上的模态对话框（`TimelinePreviewDialog`，默认焦点在对话框容器上、回车不触发恢复；
   页脚只有「恢复到这里」，关闭是右上角 ×——ADR 0101 2026-10-07 修订），抽屉一行一颗 ⋯（`ui/RowMenu`）；单击行弹出锚定的对比小卡片（`CompareCard`：那一刻 | 当前并排 + 一句摘要 + 「恢复到这里」；悬停不冒按钮；卡片角上「放大查看」才开模态预览——ADR 0101 2026-10-23 修订），
-  不进 documentStore、换项目时 `clear()`；「存为命名节点」只有 `saveNamedNode()` 一份（抽屉里「命名当前版本…」
+  不进 documentStore、换项目时 `clear()`；命名（界面一律称「版本」，不写「节点」）只有 `saveNamedNode()` 一份（抽屉里「命名当前版本…」
   点开展开输入；⌥⌘S / 命令面板在工作面板顶部就地弹 `NamedNodeQuickBox`、不开抽屉，顶栏没有书签钮）。自动间隔 15 s 停顿 / 2 分钟，e2e 只经
   `window.__TAVOTTO_TIMELINE_TIMING__` 注入，产品默认值不动。
   **入口形态（ADR 0101 2026-10-21 修订）**：时间线是右栏第四个页签（`RightTab 'timeline'`），不再有盖在画布上的浮板；

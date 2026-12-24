@@ -151,3 +151,6 @@ src/tavotto/resources/onboarding_stage/** -text
 # （PR #2824，1.0 清单 S9）。钉 LF 后 Windows 工作区与 macOS / Linux 字节一致；
 # 看护就是 desktop-shell 的 Windows 腿本身（它在必需检查里）。
 src-tauri/**/*.rs text eol=lf
+
+# 公开数据考卷里的 .txt 原始数据要求原样（`tests/fixtures/data_figure_cases/public/SOURCES.md`：一个字节不改），不做换行转换。
+tests/fixtures/data_figure_cases/public/*.txt -text

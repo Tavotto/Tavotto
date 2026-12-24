@@ -271,7 +271,7 @@ describe('命令集', () => {
     spy.mockRestore()
   })
 
-  it('排版时间线（ADR 0101）：「排版时间线…」打开抽屉；「把现在存为命名节点…」就地弹出命名小框（不开抽屉）', async () => {
+  it('排版时间线（ADR 0101）：「排版时间线…」打开抽屉；「命名当前版本…」就地弹出命名小框（不开抽屉）', async () => {
     const { useTimelineStore } = await import('@/store/timelineStore')
     useUiStore.setState({ rightTab: 'properties' })
     useTimelineStore.setState({ namingOpen: false })
@@ -280,7 +280,7 @@ describe('命令集', () => {
       Array.from(document.querySelectorAll<HTMLElement>('[data-cmd-id]')).find((b) =>
         b.textContent?.includes(t),
       ) as HTMLElement
-    act(() => find('把现在存为命名节点').click())
+    act(() => find('命名当前版本').click())
     expect(useTimelineStore.getState().namingOpen).toBe(true)
     expect(isTimelineOpen(useUiStore.getState())).toBe(false)
     useUiStore.setState({ rightTab: 'properties' })
@@ -422,7 +422,7 @@ describe('外壳（2026-10-07 设计审计 §10.1：Dialog chrome="palette"）',
 
   // Codex #833（comment 4211499735）：命令把焦点交给了另一个非模态表面（命名小框的 autoFocus），
   // 面板退场时的焦点归还不能把它再抢回打开前的元素——否则小框的 onBlur 当场把自己关掉，命令一闪而过
-  it('命令把焦点交给了别的表面（「把现在存为命名节点」）：关闭不抢回焦点，小框留着、焦点在它的输入框里', async () => {
+  it('命令把焦点交给了别的表面（「命名当前版本」）：关闭不抢回焦点，小框留着、焦点在它的输入框里', async () => {
     const { useTimelineStore } = await import('@/store/timelineStore')
     const { NamedNodeQuickBox } = await import('./NamedNodeQuickBox')
     useTimelineStore.setState({ namingOpen: false })

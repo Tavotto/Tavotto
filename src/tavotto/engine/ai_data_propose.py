@@ -111,6 +111,8 @@ MAX_REQUESTS = 64
 UNPLOTTED_CODE = "rows_not_plotted"
 #: 没画的行的原因之一：分组列（水平很多、只画了几个）里没被选中的水平的行（`FigureRecipe.keep_levels`）
 GROUP_NOT_SELECTED = "group_not_selected"
+#: 表里重复写的表头行（与表头逐格相同）：不是数据
+HEADER_REPEATED = "header_repeated"
 
 _ID = re.compile(r"[0-9a-f]{12}")
 _SESSION_ID = re.compile(r"[0-9a-f]{24}")
@@ -777,15 +779,37 @@ def candidate_facts(values: adf.DataSummary, recipe: recipe_mod.FigureRecipe) ->
     `{rows: 表里的行数, drawn: 画进去的行数, groups: 组数 | None, n_min / n_max: 每组（每个类别 × 分组 × 分面格子）的观测数范围 | None,
     x_values: 不同横轴取值的个数 | None, skipped_missing: 因为缺值（某一格是空的 / NaN）没画的行数, skipped_other: 因为那一格不是数（文字）没画的行数}`。
     两个 skipped 加起来就是 `unplotted_rows` 的总数（只画分组列的几个水平时，没被选中的水平的行另数在 `skipped_unselected`，三个相加才是总数）。大表不逐行数（None）；把列当分组的也先不给。"""
+    if recipe.convention == "kaplan_meier":
+        curves = adf.km_curves(values.columns, values.rows, recipe.x, list(recipe.y))
+        ns = [curve[-1] for curve in curves]
+        # 没画的只有重复写的表头行，条数在 `unplotted` 里；不写缺值 / 非数值两项，依据行只说「另有 N 行未计入」
+        return {
+            "rows": len(values.rows),
+            "drawn": sum(ns),
+            "groups": len(ns),
+            "n_min": min(ns),
+            "n_max": max(ns),
+            "x_values": None,
+        }
     if recipe.stack_labels and values.large is None:  # 重复测量：按转换后的长表数（每个条件几个值）
         flat = replace(recipe, stack=(), stack_labels=(), stack_x=None, stack_xs=())
         out = candidate_facts(recipe_mod.with_cells_applied(values, recipe), flat)
         if recipe.stack_err and out is not None:  # 类别 × 系列：每行一个类别，按原表的行报
             n = len(values.rows)
             return {**out, "rows": n, "drawn": n, "groups": None, "n_min": None, "n_max": None}
-        if (
-            recipe.stack_xs and out is not None
-        ):  # 每两列是一组 x / y：没画的按原表逐对数（与 `unplotted_rows` 同一份），长表里已经没有横轴不是数的那些点
+        by = recipe.stack_x if recipe.stack_factors else None
+        if by is not None and out is not None:  # 没写组别的行不进长表：它的测量值算进总数，不算画了
+            at = values.columns.index(by)
+            cols = [values.columns.index(c) for c in recipe.stack]
+            out["rows"] += sum(
+                adf.parse_cell(row[i])[0] == "numeric"
+                for row in values.rows
+                if not row[at].strip()
+                for i in cols
+            )
+        if out is not None and (
+            recipe.stack_xs or by is not None
+        ):  # 按对 / 按组别列：没画的按原表数（与 `unplotted_rows` 同一份），长表里已经没有那些行
             skipped = unplotted_rows(values, recipe)
             idx = {c: i for i, c in enumerate(values.columns)}
             out["skipped_missing"], out["skipped_other"] = _skipped_split(values, skipped, idx)
@@ -847,7 +871,12 @@ def candidate_facts(values: adf.DataSummary, recipe: recipe_mod.FigureRecipe) ->
 
 def _multi_y_trend(recipe: recipe_mod.FigureRecipe) -> bool:
     """`candidate_facts`（旧、按第一个 y）与 `series_facts`（按每个 y）的分界：只有「多个 y 的趋势图」改走新的；别的族（区间 / 构成 / 矩阵……）照旧。"""
-    return recipe.family == "trend" and bool(recipe.x) and len(recipe.y) > 1
+    return (
+        recipe.family == "trend"
+        and bool(recipe.x)
+        and len(recipe.y) > 1
+        and recipe.convention != "kaplan_meier"
+    )
 
 
 def _skipped_split(values: adf.DataSummary, skipped: list[dict], idx: dict) -> tuple[int, int]:
@@ -1075,7 +1104,11 @@ def unplotted_unmet(rows: list[dict]) -> int:
     return (
         unmet
         if unmet is not None
-        else sum(1 for r in rows if r.get("reason") not in ("y_missing", GROUP_NOT_SELECTED))
+        else sum(
+            1
+            for r in rows
+            if r.get("reason") not in ("y_missing", GROUP_NOT_SELECTED, HEADER_REPEATED)
+        )
     )
 
 
@@ -1104,6 +1137,15 @@ def unplotted_rows(values: adf.DataSummary, recipe) -> list[dict]:
 
     折线的纵轴空 / NaN 是缺失（线在那里断开，看得见），不算没画；夹着文字格的数值列用户已选了处理方式（`recipe.cells`）的，
     那些格子是用户明确决定过的，不在这里报（统计在 `cell_stats`）。大表只给总数与前 100 个行号，不逐行分原因（全都是横轴不是值记 `x_not_a_value`，全都是纵轴空着记 `y_missing`，混着的记 `row_not_plotted`；「有数据却没画上」的行数另记在 `Examples.unmet`）。"""
+    if recipe.special is not None:  # 用到的列不许缺格（`ai_data_special.readings`）：每一行都画了
+        return []
+    if recipe.convention == "kaplan_meier":  # 一行一个个体；只有重复写的表头行不是个体
+        header = list(values.columns)
+        return [
+            _unplotted(values, n, recipe.x, HEADER_REPEATED)
+            for n, row in enumerate(values.rows)
+            if [c.strip() for c in row] == header
+        ]
     if recipe.stack_xs:
         # 每两列是一组 x / y：逐对看，纵轴有数、横轴不是数 = 这个点画不到坐标里（`x_not_a_value`）；散点的横轴有数、纵轴空着 = 没有这个点（`y_missing`）。
         # 两格都空是这一对比别的对短（常见），不算；按原表的行报、每行只记第一个原因
@@ -1138,6 +1180,14 @@ def unplotted_rows(values: adf.DataSummary, recipe) -> list[dict]:
                 stack_x=None,
             ),
         )
+    if recipe.stack_factors and recipe.stack_x is not None:
+        # 两个条件 × 表里的分组列：没写组别的行归不到任何一组（`apply_stack` 同一个判据），两次测量都没画
+        by = values.columns.index(recipe.stack_x)
+        return [
+            _unplotted(values, n, recipe.stack_x, "group_empty")
+            for n, row in enumerate(values.rows)
+            if not row[by].strip()
+        ]
     if (
         recipe.stack
     ):  # 把列当分组：被转的列都是纯数值列，空格 / NaN 是缺失（不是「没画」），没有横轴
@@ -1704,15 +1754,18 @@ def _with_other_reading(res, profile, chosen, values, confirmed, hint, picks, ru
         and not any(k in asked for k in ("x", "y", "group"))
         and top.stack
     ):  # 列名说自己是一个组，推荐就是「每列是一组」：反过来给一张按列选的，要明写横轴与纵轴（空回答会回到推荐）
-        cols = list(values.columns)
+        cols = list(recipe_mod.named_groups(values) or ())  # 只在编号的列（`Mouse #`）不当横轴
         by_col = {"x": cols[0], "y": cols[1:4]}
         found.append(("columns", by_col, by_col))
     elif first is not None and asked.get("y") == first:
         if not any(k in asked for k in ("x", "group", "wide")):
-            found.append(("columns", {}, {}))
+            # 换回规则默认的那一张：列名说自己是组的表，默认就是「每列是一组」
+            found.append(("groups" if recipe_mod.named_groups(values) else "columns", {}, {}))
     elif not any(k in asked for k in ("x", "y", "group", "wide", "x_measure")) and not (
         # 规则其实有把握的两种：两列是同一个量的两次测量（已画 y = x 参照线）、纵轴配着现成的误差列
-        top.err is not None or any(c.code == "scatter_identity" for c in res.items)
+        top.err is not None
+        or top.stack_factors  # 列名已经说清两列是同一个量的两个条件
+        or any(c.code == "scatter_identity" for c in res.items)
     ):
         if recipe_mod.groups_reading(values):
             found.append(("groups", {"wide": "groups"}, {"wide": "groups"}))
@@ -1815,6 +1868,7 @@ def _read_merged(
 
 def item_to_dict(sess: Session, item: Item, recommended: bool) -> dict:
     r = item.recipe
+    by = r.stack_x if r.stack_factors else None  # 两个条件 × 表里的分组列：那一列是组别，不是横轴
     return {
         "id": item.id,
         "title_code": item.code,
@@ -1824,18 +1878,20 @@ def item_to_dict(sess: Session, item: Item, recommended: bool) -> dict:
             "sheet": r.sheet,
             "family": r.family,
             # 把列当分组：`y` 是被当分组的那几列（与响应里 `roles.y` 一致），配方里转换后的值 / 类别列是内部的，不对外；多一项 `stack` 标明
-            "x": r.stack_x if r.stack else r.x,
+            "x": None if by else r.stack_x if r.stack else r.x,
             "y": list(r.stack or r.y),
-            "group": None if r.stack else r.group,
+            "group": by if r.stack else r.group,
             "facet": r.facet,
             "unit": r.unit,
             "layers": [layer.to_dict() for layer in r.layers],
             # 平面分布图：用颜色表示的数值列（`x` / `y[0]` 是两个坐标）；别的备选没有这一项
             **({"color": r.color} if r.color is not None else {}),
             **({"stack": list(r.stack)} if r.stack and not r.stack_labels else {}),
-            **({"replicates": True} if r.stack_labels and not r.stack_err else {}),
+            **({"replicates": True} if r.stack_labels and not r.stack_err and not by else {}),
             # 坐标刻度：线性是缺省，不写（别的响应逐字不变）
             **({"scale": r.scale} if r.scale != "linear" else {}),
+            # 横过来画（名字在左、数值在横轴）：界面把数值列那一行写成「数值」
+            **({"orient": r.orient} if r.orient == "h" else {}),
             # 只画分组列的几个水平（列名在响应的 `group_levels.column`）：这张图画的水平，按缺省顺序；没用到子集的备选没有这一项
             **({"group_keep": list(r.keep_levels)} if r.keep_levels else {}),
             # 上下分格：与 `y` 等长，每列画在第几格（0 起、自上而下）；不分格的备选没有这一项

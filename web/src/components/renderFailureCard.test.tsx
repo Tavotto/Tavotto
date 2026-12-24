@@ -27,7 +27,7 @@ vi.mock('@/lib/api', async (importOriginal) => ({
 }))
 
 import { createDependencyPlan, fetchEngineEnvironment, installDependencyPlan, type DependencyRepairOffer, type DependencyRepairPlan } from '@/lib/api'
-import { RenderFailureCard } from '@/components/RenderFailureCard'
+import { RenderFailureCard, useFailureCardCovers } from '@/components/RenderFailureCard'
 import { RepairEnvironmentDialog } from '@/components/RepairEnvironmentDialog'
 import { i18n, literal, msg, t } from '@/i18n'
 import { __resetDepRepairParkingForTests, useDepRepairStore } from '@/store/depRepairStore'
@@ -411,6 +411,73 @@ describe('不同原因 / 其他失败类型', () => {
     })
     expect(q('[data-render-failure-body]')!.textContent).toContain('openpyxl')
     expect(q('[data-render-failure-more]')).toBeNull()
+  })
+
+  it('属性栏让位：卡说全了才让；卡关掉、错误块另有出口时照旧显示', async () => {
+    const seen: Record<string, boolean> = {}
+    const Probe = ({ id }: { id: string }) => {
+      seen[id] = useFailureCardCovers(id)
+      return null
+    }
+    const b = panel('pb', 'Fig_b.pdf')
+    seed(b)
+    const probeHost = document.createElement('div')
+    const probeRoot = createRoot(probeHost)
+    await act(async () => probeRoot.render(<><Probe id="pb" /><Probe id="other" /></>))
+    expect(seen).toEqual({ pb: false, other: false })
+    fail(b, { code: 'script_error', module: '', dependencyRepair: null, error: literal('出错') })
+    await act(async () => {})
+    expect(seen).toEqual({ pb: true, other: false })
+    await click(q('[data-render-failure-close]'))
+    expect(seen.pb, '卡关掉了').toBe(false)
+    fail(b, { code: 'no_figures_captured', module: '', dependencyRepair: null, error: literal('没出图') })
+    await act(async () => {})
+    expect(seen.pb, '错误块里有换运行目录的出口').toBe(false)
+    fail(b, { code: 'no_worker_python', module: '', dependencyRepair: null, error: literal('出错') })
+    await act(async () => {})
+    expect(seen.pb, '环境类的出口在属性栏').toBe(false)
+    await act(async () => probeRoot.unmount())
+  })
+
+  it('同组里脚本或调用栈与卡上那张不同的图：属性栏照旧显示它自己的详情', async () => {
+    const seen: Record<string, boolean> = {}
+    const Probe = ({ id }: { id: string }) => {
+      seen[id] = useFailureCardCovers(id)
+      return null
+    }
+    const a = panel('pa', 'Fig_a.pdf')
+    const b = panel('pb', 'Fig_b.pdf')
+    seed(a, b)
+    const probeRoot = createRoot(document.createElement('div'))
+    await act(async () => probeRoot.render(<><Probe id="pa" /><Probe id="pb" /></>))
+    const same = { code: 'script_error', module: '', dependencyRepair: null, error: literal('出错') }
+    fail(a, { ...same, traceback: 'line 1' })
+    fail(b, { ...same, traceback: 'line 1' })
+    await act(async () => {})
+    expect(q('[data-render-failure-card]')!.getAttribute('data-failure-count'), '两张并成一组').toBe('2')
+    expect(seen).toEqual({ pa: true, pb: true })
+    fail(a, { ...same, traceback: 'line 9' })
+    await act(async () => {})
+    expect(Object.values(seen).filter(Boolean), '只有卡上说的那张让位').toHaveLength(1)
+    await act(async () => probeRoot.unmount())
+  })
+
+  it('没装这张卡的应用（试用版、MCP 内嵌画布）里，属性栏不让位：失败与重试只有它能说', async () => {
+    let covers: boolean | undefined
+    const Probe = () => {
+      covers = useFailureCardCovers('pb')
+      return null
+    }
+    const b = panel('pb', 'Fig_b.pdf')
+    seed(b)
+    const probeRoot = createRoot(document.createElement('div'))
+    await act(async () => probeRoot.render(<Probe />))
+    fail(b, { code: 'script_error', module: '', dependencyRepair: null, error: literal('出错') })
+    await act(async () => {})
+    expect(covers, '卡在场').toBe(true)
+    await act(async () => root.render(null))
+    expect(covers, '失败组还在，卡没装').toBe(false)
+    await act(async () => probeRoot.unmount())
   })
 
   it('「查看详情」选中那张图（右侧属性栏的入口）：环境类失败它是主按钮', async () => {

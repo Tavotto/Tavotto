@@ -90,6 +90,8 @@ order: 90
   （`sharedCmapFacts`，与 `sharedMarkerShape` 同一条纪律）。色条的方向 / 延伸小色条
   预览同样吃 `cmap_current`（`cmapFacts`），不再对自定义色图退回灰阶。
   看护 `colorScalePanels.test.tsx` 的「脚本自定义的色图」一组。
+  **`cmap` 的取值可能是对象（自带色标的定义，ADR 0210 修订 2026-12-24）**：读它一律经 `lib/palette/colormapValue`（`cmapName` / `cmapFactsOf` / `isCmapDefinition`），不许 `String(value)`；
+  目录与自建配色只在引擎发 `accepts_definition` 时摆，写的是定义而不是名字。看护同文件「目录里的数值配色与自建配色」一组、`e2e/custom-palettes.spec.ts`。
 * **字体下拉并上本机字体族（2026-09-13）**：引擎按元素发的 `fontfamily.options` 只有
   首选项，本机的几百个族在 manifest **顶层** `font_families`（整份只发一次）。并表
   **只在 `lib/typography.withMachineFamilies` 一处**——`useFigureTypography` 的 `fieldOf`
@@ -115,7 +117,7 @@ order: 90
   「名字 + 当前值 + ›」的唯一形状——通用的「更多」、角色模板点名的 `folds`、「源文件」、层级 / 旋转翻转透明度 /
   换一张图、多选的分布 / 间距成组 / 复制样式、图例间距、画布页的各分区全走它；同类的第二套（带 chevron 的
   分区头、不带 chevron 的文字链接）已删。`GroupToggle`（文字链接）只留给**嵌在某张卡里的小尾巴**
-  （分别设置各边 / 技术详情 / 隐藏元素 / 同角色多选里的分组）。
+  （分别设置各边 / 技术详情 / 同角色多选里的分组）。
   * 右边**只写当前值或项数**，不写内容清单、不写括号清单；展开后右值收起；没有值就不画。
     （2026-10-07 设计审计 §9.2）行高 32、12/400 ink + ink-3 右值，chevron 坐在 20px 状态槽里；**行与行之间不画线**，
     一串摘要行只在第一行上面有一条内缩线（index.css `[data-section] + [data-summary-row]`）。画布页的折叠行互不排斥、

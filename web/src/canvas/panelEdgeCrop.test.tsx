@@ -507,7 +507,7 @@ describe('排版：没裁剪过的图从图边往外拖 = 改图幅（ADR 0161 �
     fire('pointermove', [20, 0])
     const status = useInteractionStore.getState().dragStatus!
     expect(formatMessage(status.main)).toBe('到图边 · 右未裁剪')
-    expect(status.detail && formatMessage(status.detail)).toBe('这张图现在改不了图幅')
+    expect(status.detail && formatMessage(status.detail)).toBe('这张图暂时无法调整图幅')
     fire('pointerup', [20, 0])
     expect(sizeOverride()).toBeUndefined()
   })

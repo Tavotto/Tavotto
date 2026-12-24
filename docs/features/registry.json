@@ -587,6 +587,22 @@
         {
           "spec": "golden-paths.spec.ts",
           "title": "打开项目 → 发现图片 → 渲染 → 修改 → 撤销 → 重启恢复"
+        },
+        {
+          "spec": "label-follows-text.spec.ts",
+          "title": "贴字的标注：改长不折行、改短收回，锚点不动，撤销一次还原（escape）"
+        },
+        {
+          "spec": "label-follows-text.spec.ts",
+          "title": "贴字的标注：改长不折行、改短收回，锚点不动，撤销一次还原（click-away）"
+        },
+        {
+          "spec": "label-follows-text.spec.ts",
+          "title": "贴字的标注：在属性页改大字号也不折行（转过的一样）"
+        },
+        {
+          "spec": "label-follows-text.spec.ts",
+          "title": "用户拉宽的文字框照旧折行；贴字的标注长到页边为止再折行"
         }
       ]
     },
@@ -2241,6 +2257,26 @@
         {
           "spec": "recommended-palette.spec.ts",
           "title": "推荐配色：画布档里有「配色」一节，选一套方案后图里的线换成方案的颜色，一次撤销回去"
+        }
+      ]
+    },
+    {
+      "id": "style.custom-palettes",
+      "status": "active",
+      "platform": "both",
+      "summary": {
+        "zh-CN": "热图、等高线与按数值着色的散点可选用目录里的数值配色（Crameri、Paul Tol、ColorBrewer）；粘贴颜色或导入文件新建自己的配色，图内色图与画布「配色」两处都能用",
+        "en-US": "Heatmaps, contours and value-coloured scatters can use the catalogue's colormaps (Crameri, Paul Tol, ColorBrewer); paste colours or import a file to make your own palette, usable both for colormaps and in the canvas Palette section"
+      },
+      "entry": "图内编辑 › 属性 › 色图；样式面板 › 画布 › 配色 › 新建配色 / 配色库",
+      "e2e": [
+        {
+          "spec": "custom-palettes.spec.ts",
+          "title": "热图选用目录里的数值配色、粘贴颜色新建一套并用上，一次撤销回到前一套"
+        },
+        {
+          "spec": "custom-palettes.spec.ts",
+          "title": "折线图新建一套分类配色并选用，线换成它的第一个颜色"
         }
       ]
     },

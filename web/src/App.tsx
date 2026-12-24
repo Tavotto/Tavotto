@@ -30,6 +30,7 @@ import { WorkspaceFrame } from '@/components/WorkspaceFrame'
 import { StyleDialog } from '@/components/StyleDialog'
 import { NotificationRail } from '@/components/StatusBar'
 import { FeedbackCorner } from '@/components/FeedbackCorner'
+import { FeatureAnnouncementHost } from '@/components/announce/FeatureAnnouncementHost'
 import { UpdateNoticeDialog } from '@/components/UpdateNoticeDialog'
 import { DependencyPrepareDialog } from '@/components/DependencyPrepareDialog'
 import { ImportOriginDialog } from '@/components/ImportOriginDialog'
@@ -88,6 +89,7 @@ import { initExitNotices } from '@/lib/exitNotices'
 import { cancelStartupProbe, startupProbeEpoch } from '@/lib/startupProbe'
 import { SourceBackedReviewDialog } from '@/components/SourceBackedReviewDialog'
 import { SubmitDialog } from '@/components/submit/SubmitDialog'
+import { PaletteLibraryDialog } from '@/components/palette/PaletteLibraryDialog'
 import { fitStageNow } from '@/store/zoomToSelection'
 
 /** 只重复项目探测。会话已经建立，不能重载页面、重放登录凭证或重启引擎。 */
@@ -219,7 +221,7 @@ export function App() {
         {/* 通知轨也挂在这一层（它自己 absolute 贴底）：引擎退出的修复卡 / 上次没正常退出的提示卡
             不能等用户先打开项目才看得见。Workspace 分支里它在画布角位里，两个分支互斥，不会挂两份 */}
         <div data-picker-notification-host className="pointer-events-none fixed inset-0 z-canvas-chrome">
-          <NotificationRail announceRole={null} />
+          <NotificationRail announceRole={null} onPicker />
         </div>
         {/* 右下角的问题反馈卡同理：上次没正常退出的那张要在选择页就看得见 */}
         <FeedbackCorner />
@@ -345,6 +347,7 @@ function Workspace() {
         <SourceBackedReviewDialog />
         {/* 投稿核对（ADR 0216，高级功能 submission-pack）：入口在导出对话框左下与命令面板 */}
         <SubmitDialog />
+        <PaletteLibraryDialog />
         {/* 脚本里的 input()（ADR 0099）：等作答的问 + 记住的答案 */}
         <ScriptInputDialog />
         <ScriptAnswersDialog />
@@ -361,6 +364,8 @@ function Workspace() {
         {/* 动画卡提示（ADR 0177）：同一个角、同一个宽度；反馈卡与失败卡在场时让位 */}
         <HintCard />
         <UpdateNoticeDialog />
+        {/* 升级后介绍一项新功能（ADR 0254）：只出一次，让位给上面所有对话框 */}
+        <FeatureAnnouncementHost />
         <CommandPalette />
         <ShortcutHelp />
         <ConfirmDialog />

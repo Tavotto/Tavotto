@@ -34,13 +34,30 @@ def same_top(a, b):
 
 
 def test_replicates_side_by_side_are_also_drawn_as_groups(project):
-    """鼠标编号列不算数据：其余几列当作几组比较，紧跟在推荐后面；推荐仍是原来那张。"""
+    """鼠标编号列不算数据，列名说自己是组（`WT`）：推荐就是几组比较；按列选的那张紧跟在后面，不拿编号列当横轴（修订 2026-12-23）。"""
     out = run(project, MICE)
-    assert out["items"][0]["recommended"] and "reading" not in out["items"][0]
+    top, alt = out["items"][:2]
+    assert top["recommended"] and "reading" not in top
+    assert top["values"]["y"] == ["WT", "Mut", "WT ctrl", "Mut ctrl"]
+    assert alt["reading"] == {
+        "code": "columns",
+        "answers": {"x": "WT", "y": ["Mut", "WT ctrl", "Mut ctrl"]},
+    }
+    taken = run(project, MICE, **alt["reading"]["answers"])
+    assert same_top(
+        alt | {"recommended": True, "reading": None}, taken["items"][0] | {"reading": None}
+    )
+
+
+def test_replicates_whose_names_say_nothing_keep_the_recommendation(project):
+    """列名没说自己是组：几组比较只作备选，推荐仍是原来那张。"""
+    plain = (
+        MICE.replace("WT ctrl", "C").replace("Mut ctrl", "D").replace("WT", "A").replace("Mut", "B")
+    )
+    out = run(project, plain)
     alt = out["items"][1]
     assert alt["reading"] == {"code": "groups", "answers": {"wide": "groups"}}
-    assert alt["values"]["y"] == ["WT", "Mut", "WT ctrl", "Mut ctrl"]
-    taken = run(project, MICE, **alt["reading"]["answers"])
+    taken = run(project, plain, **alt["reading"]["answers"])
     assert same_top(
         alt | {"recommended": True, "reading": None}, taken["items"][0] | {"reading": None}
     )
@@ -95,7 +112,7 @@ def test_the_offered_figure_can_be_committed_as_it_is(project):
     """插件里的 Agent 直接按 id 提交这一张：与别的备选同一条路，数据核对照过。"""
     _m, client, _figs, _s = project
     out = run(project, MICE)
-    alt = readings(out)["groups"]
+    alt = readings(out)["columns"]
     assert client.get(alt["thumbnail_url"]).status_code == 200
     done = commit(client, out["session"], alt["id"])
     assert done.status_code == 200 and done.get_json()["data_check"] == "verified"

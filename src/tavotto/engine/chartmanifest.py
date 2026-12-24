@@ -1832,6 +1832,7 @@ def render_scaffold(
             series_anchors,
             ownership,
             {gid_roles.get(gid) for gid, prop in state.applied if prop == "color"},
+            {gid_roles.get(gid) for gid, prop in state.applied if prop == "points_frac"},
         )
     for axis, positions, step in unlabelled_ticks:
         _extend_unlabelled_ticks(axis, positions, step)

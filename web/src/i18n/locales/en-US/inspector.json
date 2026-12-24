@@ -204,6 +204,7 @@
     "customColormap": "Custom colormap ({{value}})",
     "customColormapName": "Custom",
     "customLineStyle": "Custom line style ({{value}})",
+    "customLineStylePlain": "Custom line style",
     "hatch": {
       "back": "Backslash",
       "backDense": "Dense backslash",
@@ -263,7 +264,13 @@
       "auto": "Auto",
       "equal": "Equal",
       "custom": "Custom"
-    }
+    },
+    "cmapMine": "My palettes",
+    "cmapSequential": "Sequential",
+    "cmapDiverging": "Diverging",
+    "cmapCyclic": "Cyclic",
+    "cmapBuiltin": "Matplotlib built-in",
+    "cmapReverse": "Reverse"
   },
   "brush": {
     "pick": "Pick up from “{{name}}”",
@@ -310,7 +317,27 @@
     "colors_other": "{{count}} colors",
     "colorN": "Color {{n}}",
     "dropColor": "Remove color {{n}}",
-    "addColor": "Add a color"
+    "addColor": "Add a color",
+    "armedOr": "Click the target figure, or apply to all figures in:",
+    "toCanvas": "Canvas",
+    "toLayout": "Layout",
+    "figures_one": "{{count}} figure",
+    "figures_other": "{{count}} figures",
+    "batchReading": "Reading figure {{n}} of {{total}}. Press Esc to cancel",
+    "batchFitting": "Checking for text past the figure edge ({{n}}/{{total}})",
+    "batchApplied_one": "Applied to {{count}} figure, {{total}} changes in total",
+    "batchApplied_other": "Applied to {{count}} figures, {{total}} changes in total",
+    "batchUnchanged": "Every figure already has this style",
+    "quoted": "“{{name}}”",
+    "nameJoin": ", ",
+    "batchFailed": "{{names}} couldn’t be read; left unchanged",
+    "batchFailedMany": "{{names}} and others ({{total}} in total) couldn’t be read; left unchanged",
+    "batchByOrder_one": "{{count}} figure has settings matched by order",
+    "batchByOrder_other": "{{count}} figures have settings matched by order",
+    "batchKept_one": "{{count}} figure kept some of its colors",
+    "batchKept_other": "{{count}} figures kept some of their colors",
+    "batchFitted_one": "margins adjusted on {{count}} figure to fit the text",
+    "batchFitted_other": "margins adjusted on {{count}} figures to fit the text"
   },
   "editList": {
     "copy": "Copied text",
@@ -386,13 +413,13 @@
     "foldTickMinor": "Minor ticks",
     "foldTickPlacement": "Tick placement",
     "groupFrame": "Frame",
+    "spineAllSides": "All sides",
     "groupTicksGrid": "Ticks and grid",
     "hatchFollowEdge": "Follow the edge",
-    "hiddenElements_one": "Hidden elements ({{count}})",
     "hint": {
       "scatterSize": "The value is an area (pt²); doubling it makes dots about 1.4× wider."
     },
-    "hiddenElements_other": "Hidden elements ({{count}})",
+    "hiddenElements": "Hidden elements",
     "invert": "Invert",
     "invertAria": "Invert axes",
     "keptPrevious": "Showing the previous image.",
@@ -484,6 +511,8 @@
     "colourbarTickLabels": "Colorbar tick labels “{{value}}”",
     "bar": "Bar {{value}}",
     "barSeries": "Bar series {{value}}",
+    "frameEdges": "Frame {{value}}",
+    "dataUnit": "data units",
     "barSeriesNamed": "Bar series “{{value}}”",
     "colorbar": "Colorbar",
     "colorbarAxes": "Colorbar axes",
@@ -812,8 +841,6 @@
     "membersTitle": "Members"
   },
   "objectActions": "Object actions",
-  "overlay": "Overlay",
-  "overlayTip": "The window is narrow, so the right panel overlays the canvas",
   "panel": {
     "appearance": "Appearance",
     "aspect": "Original ratio",
@@ -1458,14 +1485,14 @@
     "rerender": "Re-render",
     "sizeMismatch": "The page size after writing back isn’t what was expected. The file was replaced; the original is in the backup folder above.",
     "sourceChanged": "{{file}} changed outside this tool. Reload the figure library, then write back.",
-    "statusPlain": "Written back to the original files: {{files}} (backup in {{dir}})",
-    "statusWithAnnotations_one": "Written back to the original files: {{files}} ({{count}} annotation). Backup in {{dir}}.",
-    "statusWithAnnotations_other": "Written back to the original files: {{files}} (including {{count}} annotations; backup in {{dir}})",
+    "statusPlain": "Written back to the original files: {{files}}",
+    "statusBackup": "Backup in {{dir}}",
+    "statusWithAnnotations_one": "Written back to the original files: {{files}} ({{count}} annotation)",
+    "statusWithAnnotations_other": "Written back to the original files: {{files}} (including {{count}} annotations)",
     "summaryMany_one": "Writing {{count}} figure edit back into the original files of {{panels}} figures",
     "summaryMany_other": "Writing {{count}} figure edits back into the original files of {{panels}} figures",
     "summaryOne_one": "Writing {{count}} figure edit back into the original files of “{{stem}}”",
     "summaryOne_other": "Writing {{count}} figure edits back into the original files of “{{stem}}”",
-    "targetsLabel": "These files in the “{{dir}}” folder will be overwritten",
     "targetsLabelNoDir": "These files will be overwritten",
     "title": "Write back to the original file",
     "topBarReadOnly": "“Allow writing back to original files” is off for this project. Turn it on in project settings.",
@@ -1537,6 +1564,7 @@
     "modeShort": "TeX",
     "formatBar": "Text formatting",
     "preview": "Formula preview",
+    "previewUnknown": "{{symbol}} isn’t recognized",
     "previewNoRuntime": "No typesetting environment available"
   },
   "gradientStops": {

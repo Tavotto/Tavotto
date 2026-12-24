@@ -882,12 +882,12 @@ def test_nightly_packaging_does_not_need_a_signing_key():
 def test_uninstall_writes_reinstall_marker_only_when_not_updating():
     """卸载记号（ADR 0136 修订 2026-10-21）：非 /UPDATE 的卸载才写，更新不写。
 
-    记号文件名、目录与后端 `engine/reinstall_marker` / `config_dir()`（Windows：%APPDATA%\\Tavotto）
-    同源；写在 `$UpdateMode <> 1` 守卫里，否则应用内更新也会让用户被当成新手。
+    记号文件名、目录与后端 `engine/reinstall_marker` / `config_dir()`（Windows：%APPDATA%\\<应用名>，
+    正式版与测试版各写各的，ADR 0234）同源；写在 `$UpdateMode <> 1` 守卫里，否则应用内更新也会让用户被当成新手。
     """
     from tavotto.engine import reinstall_marker
 
-    target = f'"$APPDATA\\Tavotto\\{reinstall_marker.MARKER_NAME}"'
+    target = f'"$APPDATA\\${{PRODUCTNAME}}\\{reinstall_marker.MARKER_NAME}"'
     assert target in SECTION_UNINSTALL
     assert reinstall_marker.MARKER_NAME not in SECTION_INSTALL
     write = SECTION_UNINSTALL.index(target)

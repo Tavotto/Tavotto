@@ -22,7 +22,7 @@ import re
 import tokenize
 from dataclasses import dataclass, field
 
-from . import brand
+from . import brand, colorscale
 
 BEGIN = f"# >>> {brand.PRODUCT_NAME} adjustments >>>"
 END = f"# <<< {brand.PRODUCT_NAME} adjustments <<<"
@@ -523,6 +523,20 @@ def _literal(value, encoding: str) -> str:
     return text
 
 
+def _cmap_literal(value, encoding: str) -> str:
+    """色图取值的源码写法：名字就是字符串；自带色标的定义写成造它的那一句（与 `colorscale.resolve_cmap` 同口径）。"""
+    if not isinstance(value, dict):
+        return _literal(value, encoding)
+    try:
+        d = colorscale.cmap_definition(value)
+    except ValueError as exc:
+        raise _Unsupported("cmap") from exc
+    name, stops = _literal(d["name"], encoding), _literal(d["stops"], encoding)
+    if d["discrete"]:
+        return f"_mpl.colors.ListedColormap({stops}, name={name})"
+    return f"_mpl.colors.LinearSegmentedColormap.from_list({name}, {stops})"
+
+
 def _position(el: dict | None, gid: str, obj: str, value) -> str:
     fx, fy = float(value[0]), float(value[1])
     role = (el or {}).get("role")
@@ -980,7 +994,7 @@ def _statement(
     assert tmpl is not None
     return tmpl.format(
         o=obj,
-        v=_literal(value, encoding),
+        v=_cmap_literal(value, encoding) if prop == "cmap" else _literal(value, encoding),
         x=", ".join(_literal(x, encoding) for x in (value or ())) if "{x}" in tmpl else "",
     )
 
@@ -1232,6 +1246,62 @@ def _bar(ax, j, k, restyled=()):
     return _FirstBar(bar, container) if container._tavotto_first_leads else bar
 
 
+def _drawn_caps(container):
+    # End caps for a series the script drew without them (capsize=0).
+    size = getattr(container, "_tv_capsize", None)
+    if not size or size <= 0:
+        return []
+    thickness = getattr(container, "_tv_capthick", None)
+    if thickness is None:
+        thickness = _mpl.rcParams.get("errorbar.capthick")  # absent in 3.10 and older
+    if thickness is None:
+        thickness = _mpl.rcParams["lines.markeredgewidth"]
+    caps = []
+    for index, coll in enumerate(container.lines[2]):
+        along_x = container.has_xerr and index == 0
+        segments = [seg for seg in coll.get_segments() if len(seg) == 2]
+        if not segments or not coll.get_visible():
+            continue
+        colour = tuple(coll.get_color()[0])
+        for end in (0, 1):
+            cap = _mpl.lines.Line2D(
+                [seg[end][0] for seg in segments],
+                [seg[end][1] for seg in segments],
+                linestyle="none",
+                marker="|" if along_x else "_",
+                markersize=size,
+                markeredgewidth=thickness,
+                color=colour,
+                markeredgecolor=colour,
+                alpha=coll.get_alpha(),
+                zorder=coll.get_zorder(),
+            )
+            cap.set_figure(coll.figure)
+            cap.axes = coll.axes
+            cap.set_transform(coll.get_transform())
+            cap.set_clip_path(coll.axes.patch)
+            cap.set_clip_on(coll.get_clip_on())
+            cap.set_rasterized(coll.get_rasterized())
+            caps.append(cap)
+    return caps
+
+
+def _hook_caps(container):
+    # Painted right after the last error bar lines, where matplotlib puts its own.
+    last = container.lines[2][-1]
+    if not getattr(last, "_tv_caps_hooked", False):
+        draw_bars = last.draw
+
+        def draw(renderer):
+            draw_bars(renderer)
+            for cap in _drawn_caps(container):
+                cap.draw(renderer)
+
+        last.draw = draw
+        last._tv_caps_hooked = True
+    last.stale = True
+
+
 class _Err:
     # An errorbar container: the data line, the caps and the bar lines, the same
     # parts the editor restyles together.
@@ -1263,10 +1333,16 @@ class _Err:
             part.set_linewidth(width)
 
     def set_capsize(self, size):
+        if not self.caps:
+            self.container._tv_capsize = float(size)
+            _hook_caps(self.container)
         for cap in self.caps:
             cap.set_markersize(float(size))
 
     def set_cap_thickness(self, width):
+        if not self.caps:
+            self.container._tv_capthick = float(width)
+            _hook_caps(self.container)
         for cap in self.caps:
             cap.set_markeredgewidth(float(width))
 

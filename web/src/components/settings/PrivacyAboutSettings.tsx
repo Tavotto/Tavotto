@@ -44,24 +44,26 @@ const st = (key: string, values?: Record<string, unknown>) =>
 export function PrivacyAboutSettings() {
   useTranslation('dialogs')
   const statusVersion = useUpdateStore((s) => s.status?.current)
+  const statusName = useUpdateStore((s) => s.status?.app_name)
   // 更新接口失败时 status 取不到——那时恰恰最需要看到版本号（排错、报 bug）。
   // 退回 `/api/version`（后端同一个 `current_version()`），status 取到之后仍以它为准
-  const [fallbackVersion, setFallbackVersion] = useState<string | undefined>()
+  const [fallback, setFallback] = useState<{ version?: string; app_name?: string }>({})
   useEffect(() => {
     if (statusVersion) return
     let live = true
     fetchBuildVersion()
-      .then((r) => live && setFallbackVersion(r.version))
+      .then((r) => live && setFallback(r))
       .catch(() => {})
     return () => {
       live = false
     }
   }, [statusVersion])
-  const version = statusVersion ?? fallbackVersion
+  const version = statusVersion ?? fallback.version
+  const name = statusName ?? fallback.app_name ?? PRODUCT_NAME
   // 分区之间的间距由外壳统一给（`display: contents`）
   return (
     <div className="contents">
-      <ProductBlock version={version} />
+      <ProductBlock name={name} version={version} />
       {/* Pro：一行链接（内容在 Pro 页）；入口没开（PRODUCTION_LIVE = False）时整块不渲染（ADR 0193 §八） */}
       <ProLinkRow />
       {/* 「更新」并进这一页（2026-09-30）：版本在上、检查更新紧随其后，再是隐私 */}
@@ -74,7 +76,7 @@ export function PrivacyAboutSettings() {
   )
 }
 
-function ProductBlock({ version }: { version?: string }) {
+function ProductBlock({ name, version }: { name: string; version?: string }) {
   // 「关于」是牌面（2026-12-17 用户：删掉不必要的说明文字，干净有质感）：居中的一块——标志、名字、版本、支持。
   // 一句话的产品描述去掉；许可与源代码链接移到页底一行小字（`LicenseFooter`），不删
   return (
@@ -83,7 +85,7 @@ function ProductBlock({ version }: { version?: string }) {
         {/* About 是标志唯一允许的 full 档界面位置（54px，弹窗白底用默认灰） */}
         <BrandMark size={54} />
         <div className="flex flex-col items-center gap-0.5">
-          <p className="type-heading">{PRODUCT_NAME}</p>
+          <p className="type-heading">{name}</p>
           {version && <p className="text-sm tabular-nums text-ink-3" data-about-version>{`v${version}`}</p>}
         </div>
       </div>
@@ -141,6 +143,7 @@ function CreditsFold() {
   }
   return (
     <div ref={ref} onClick={reveal}>
+    <FieldGroup>
     <DiagnosticDisclosure variant="row" data-about-credits title={st('about.creditsTitle')}>
       <p className="type-caption" data-about-palette-credits>
         {st('about.paletteCredits')}
@@ -155,6 +158,7 @@ function CreditsFold() {
         )}
       </p>
     </DiagnosticDisclosure>
+    </FieldGroup>
     </div>
   )
 }
@@ -198,6 +202,7 @@ function PrivacyBlock() {
         {/* 一句话摘要是这一行的说明（常驻，不折叠）：它是隐私承诺，不是说明文字 */}
         <SettingRow
           label={st('about.telemetry.title')}
+          control="auto"
           description={st('about.telemetry.summary')}
           status={
             hard ? (

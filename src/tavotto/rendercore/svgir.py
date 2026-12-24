@@ -851,7 +851,6 @@ class _Translator:
         nodes = list(definition.iter())
         if (
             self.in_pattern
-            or (_tag(el) != "rect" and any(seg[0] not in ("M", "L", "Z") for seg in segments))
             or definition.get("patternUnits") != "userSpaceOnUse"
             or definition.get("patternContentUnits", "userSpaceOnUse") != "userSpaceOnUse"
             or definition.attrib.keys() - allowed
@@ -877,7 +876,8 @@ class _Translator:
             x, y, w, h = bounds(el, st)
         else:
             # Tile the bounding box, then clip to the original compound path (including holes).
-            points = [seg[1:] for seg in segments if seg[0] != "Z"]
+            # A cubic stays inside the hull of its control points, so their box covers it.
+            points = [seg[i : i + 2] for seg in segments for i in range(1, len(seg), 2)]
             if not points:
                 return ir.Group(())
             xs, ys = zip(*points, strict=True)

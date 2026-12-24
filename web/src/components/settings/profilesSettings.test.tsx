@@ -270,7 +270,7 @@ describe('吸底保存条（2026-10-07 设计审计 §9.1 P0）', () => {
     await pickProfile('投稿用')
     expect(bar()).toBeTruthy()
     expect(bar()!.className).toMatch(/\bsticky\b/)
-    expect(bar()!.className).toMatch(/\bbottom-0\b/)
+    expect(bar()!.className).toMatch(/-bottom-6\b.*-mb-6\b/)
     const discard = bar()!.querySelector<HTMLButtonElement>('[data-profile-discard]')!
     const save = bar()!.querySelector<HTMLButtonElement>('[data-profile-save]')!
     expect(discard.className).toMatch(/\bh-8\b/)
@@ -302,11 +302,13 @@ describe('吸底保存条（2026-10-07 设计审计 §9.1 P0）', () => {
 })
 
 describe('规范页「正在使用」组：四栏关键数 + 跟随更新（2026-10-07 设计审计 §9.1）', () => {
-  it('四个关键数是一条四栏的统计条，数字 17 / 600', async () => {
+  it('没按期刊选：规范没写的两格栏宽不显示，剩下两格各占一半，数字 17 / 600', async () => {
     await mount('spec')
     const rules = document.body.querySelector('[data-spec-key-rules]')!
-    expect(rules.className).toMatch(/\bgrid-cols-4\b/)
-    expect(rules.querySelectorAll('dd')).toHaveLength(4)
+    expect(rules.className).toMatch(/\bgrid-cols-2\b/)
+    expect(rules.className).not.toMatch(/\bgrid-cols-4\b/)
+    expect(rules.querySelectorAll('dd')).toHaveLength(2)
+    expect(rules.textContent).not.toContain('未规定')
     for (const dd of rules.querySelectorAll('dd')) expect(dd.className).toMatch(/\btype-heading\b/)
     // 统计条在「正在使用」组里，不在库那一组里
     expect(rules.closest('[data-spec-binding]')).toBeTruthy()
@@ -789,11 +791,11 @@ describe('样式页与左栏样式面板同一张行表：字体 / 字号 / 粗�
     expect(pressed('axis_label', 'style')).toBe('true')
     // 悬停说出原值，并说清按原值写
     expect(await tipOf('title', 'weight')).toBe(
-      '粗体：样式里写的是「semibold」，算加粗——应用时照原值写（点一下改为一律不加粗）',
+      '粗体：样式里写的是「semibold」，算加粗——应用时照原值写（点击改为一律不加粗）',
     )
     expect(await tipOf('legend', 'weight')).toContain('「600」')
     expect(await tipOf('axis_label', 'weight')).toBe(
-      '粗体：样式里写的是「light」，不算加粗——应用时照原值写（点一下改为加粗）',
+      '粗体：样式里写的是「light」，不算加粗——应用时照原值写（点击改为加粗）',
     )
     expect(await tipOf('axis_label', 'style')).toContain('「oblique」')
 
@@ -985,9 +987,9 @@ describe('样式页与左栏样式面板同一张行表：字体 / 字号 / 粗�
       await act(async () => toggle('title', 'weight')!.click())
     }
     expect(tips).toEqual([
-      '粗体：未设置——应用时保留图里原来的粗细（点一下改为加粗）',
-      '粗体：加粗（点一下改为一律不加粗）',
-      '粗体：一律不加粗——应用时去掉图里的加粗（点一下回到未设置）',
+      '粗体：未设置——应用时保留图里原来的粗细（点击改为加粗）',
+      '粗体：加粗（点击改为一律不加粗）',
+      '粗体：一律不加粗——应用时去掉图里的加粗（点击回到未设置）',
     ])
   })
 
@@ -1210,7 +1212,7 @@ describe('样式页字体下拉的「未安装」标记（Codex #703）', () => 
     await mount()
     await pickProfile('投稿用')
     const cell = (row: string) => document.body.querySelector(`[data-style-cell="${row}.family"]`)!
-    const hint = '这台电脑没装这个字体，图上用的是别的字体。'
+    const hint = '未安装，已用其他字体代替。'
     // 当前值留着，下面一句 warning；别的行（没设字体）没有
     expect(cell('title').textContent).toContain('Comic Neue')
     expect(cell('title').textContent).toContain(hint)
@@ -1286,7 +1288,7 @@ describe('样式里写着、却没有哪张图请求过的未安装字体（Code
     }) as unknown as Manifest
   const renderOf = (m: Manifest) =>
     ({ fileId: 'f', rev: 1, manifest: m, svg: null, svgBytes: 0, status: 'ready' }) as unknown as PanelRender
-  const hint = '这台电脑没装这个字体，图上用的是别的字体。'
+  const hint = '未安装，已用其他字体代替。'
 
   it('figureFamilyOptions 报本机表是否已知：每一张图都带完整本机表才算，混着一个老引擎就不算', () => {
     expect(figureFamilyOptions({ a: modern(['Arial']) }).machineKnown).toBe(true)

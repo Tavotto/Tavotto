@@ -50,7 +50,7 @@ import { canPasteFromMenu, copyFigureElements, pasteObjects, peekClipboardHasObj
 import { isCopyableText } from '@/lib/figureTextCopy'
 import { copyStyleOverrides, isCopyGid, isDuplicableElement } from '@/lib/figureElementCopy'
 import { keyOf } from '@/lib/keymap'
-import { usePresence } from '@/lib/motion'
+import { DURATION, usePresence } from '@/lib/motion'
 
 /**
  * 右键快捷编辑：光标处的小弹层。
@@ -108,12 +108,12 @@ export function QuickEdit() {
     }
   }, [target, close])
 
-  // 图内元素的弹层是自己写的条件渲染，没有 Radix 的 Presence：用 usePresence 保活 exit 那一档，
-  // 让 pop-out 播完再卸载（对象右键菜单是 Radix 菜单，自带退场）。退场期间弹层读的是**最后一个**元素目标
+  // 图内元素的弹层是自己写的条件渲染，没有 Radix 的 Presence：用 usePresence 保活 fast 那一档，
+  // 让淡出（menu-out）播完再卸载；打开与别的菜单一样没有入场动画（对象右键菜单是 Radix 菜单，自带退场）。退场期间弹层读的是**最后一个**元素目标
   const elementTarget = target?.kind === 'element' ? target : null
   const [last, setLast] = useState<{ target: ElementTarget; at: { x: number; y: number } } | null>(null)
   if (elementTarget && (last?.target !== elementTarget || last.at !== at)) setLast({ target: elementTarget, at })
-  const { mounted, state } = usePresence(elementTarget !== null)
+  const { mounted, state } = usePresence(elementTarget !== null, DURATION.fast)
 
   if (target?.kind === 'object') return <ObjectContextMenu id={target.id} at={at} close={close} />
   const shown = elementTarget ?? (mounted ? last?.target : null)
@@ -236,7 +236,7 @@ function ElementPopover({
       className={cn(
         'fixed z-dialog w-[288px] rounded-lg bg-surface p-1',
         // 12px：与菜单项同档（M2）。此前整块 11，而里面的数字框是 12
-        'text-sm text-ink shadow-pop data-[state=open]:animate-pop-in data-[state=closed]:pointer-events-none data-[state=closed]:animate-pop-out',
+        'text-sm text-ink shadow-pop data-[state=closed]:pointer-events-none data-[state=closed]:animate-menu-out',
       )}
     >
       <ElementQuick target={target} close={close} />

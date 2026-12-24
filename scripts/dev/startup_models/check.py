@@ -1042,6 +1042,29 @@ def cases():
     yield "StyleBrush", "fit-reached", base, "NeverFits", "Settles", "NeverFits"
 
     base = dict(
+        CheckDocument=True,
+        CheckCancel=True,
+        Recheck=True,
+        WaitRelease=True,
+        AllAtOnce=True,
+        SkipBroken=True,
+        Deadline=True,
+    )
+    inv = "OwnDocument NoWriteAfterCancel ExactBasis OwnTransaction NothingHalfDone"
+    for tag, change, result in [
+        ("candidate", {}, "pass"),
+        ("any-document", dict(CheckDocument=False), "OwnDocument"),
+        ("write-after-esc", dict(CheckCancel=False), "NoWriteAfterCancel"),
+        ("read-once", dict(Recheck=False), "ExactBasis"),
+        ("write-in-drag", dict(WaitRelease=False), "OwnTransaction"),
+        ("one-by-one", dict(AllAtOnce=False), "NothingHalfDone"),
+        ("stop-at-broken", dict(SkipBroken=False), "Settles"),
+        ("no-deadline", dict(Deadline=False), "Settles"),
+    ]:
+        yield "StyleBrushBatch", tag, base | change, inv, "Settles", result
+    yield "StyleBrushBatch", "partial-reached", base, "NeverPartial", "Settles", "NeverPartial"
+
+    base = dict(
         Crashes=2,
         Tag='"process"',
         OwnPending=True,

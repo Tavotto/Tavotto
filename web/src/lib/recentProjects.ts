@@ -66,6 +66,16 @@ export function disambiguateRecent(entries: readonly RecentLike[]): Map<string, 
 }
 
 /**
+ * 一行里项目名旁边的「在哪」：不含项目自己的文件夹名。平时是上一级文件夹；同名的几个用 `disambiguateRecent`
+ * 给的最短可辨认后缀（去掉省略号与末段）。完整路径在悬停提示里，行上不再印整条路径。
+ */
+export function projectPlace(path: string, hint?: string): string {
+  const segs = pathSegments(hint ?? path).filter((s) => s !== '…')
+  const parents = segs.slice(0, -1)
+  return hint ? parents.join(separatorOf(path)) : (parents[parents.length - 1] ?? '')
+}
+
+/**
  * 输入框里的这段文字是「要打开的路径」还是「筛选词」。
  * 只认绝对路径与 `~`：相对路径打开出来的目录取决于后端进程的 cwd，
  * 用户看不见那个 cwd，所以不当路径处理。
