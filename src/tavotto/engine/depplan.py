@@ -323,6 +323,36 @@ for entry in sys.path:
 # site_roots 里 Python 的 `site` 真会处理 `.pth` 的那几层（getsitepackages / 启用的 user site）；经 PYTHONPATH 或 `.pth` 路径行进来的
 # 目录不处理它的 `.pth`，那里的行不会被执行。只是路径列表
 pth_roots = [p for p in site_roots if os.path.normcase(p) in known]
+# `.pth` 路径行里**明确不存在**的目录：Python 的 `site` 只把存在的目录加进 sys.path，这样的行什么都不提供（conda-forge 的 python 包自带的
+# `conda-site.pth` 就是两行多半不存在的目录）。在这里查，是因为解释器启动时 `site` 刚查过同一批路径；宿主的静态索引照旧不 stat 它们。
+# 只认「没有这个文件」：权限错误、断掉的链接、读不动或不是 UTF-8 的 `.pth`、带前导空白的行都不报，宿主照旧当「没看全」
+absent_roots = []
+for root in pth_roots:
+    try:
+        names = sorted(n for n in os.listdir(root) if n.endswith(".pth"))[:200]
+    except Exception:
+        continue
+    for name in names:
+        try:
+            with open(os.path.join(root, name), "rb") as f:
+                text = f.read(65537)
+            if len(text) > 65536:
+                continue
+            lines = text.decode("utf-8").splitlines()
+        except Exception:
+            continue
+        for line in lines:
+            line = line.rstrip()
+            if not line or line[0].isspace() or line.startswith(("#", "import ", "import\t")):
+                continue
+            path = os.path.abspath(os.path.join(root, line))
+            try:
+                os.lstat(path)
+            except (FileNotFoundError, NotADirectoryError):
+                if path not in absent_roots and len(absent_roots) < 200:
+                    absent_roots.append(path)
+            except Exception:
+                pass
 # site_roots 与 extra_roots 合起来**按 sys.path 的原顺序**排成一份（#929）：静态索引按它给各层定先后，谁遮蔽谁才和真实 import 一致
 # （PYTHONPATH / `.pth` 目录排在 site-packages 前面时，前面的同名模块先被 import）。只是路径列表；成员与上面两份一致，不另做筛选
 path_order = []
@@ -346,6 +376,7 @@ sys.stdout.write(json.dumps({
     "pth_roots": pth_roots,
     "path_order": path_order,
     "skipped_roots": skipped_roots,
+    "absent_roots": absent_roots,
 }))
 """
 )
@@ -390,6 +421,9 @@ class TargetFacts:
     #: 的 `.pth` 路径行算已跟进（不计 `uncovered_paths`）。不进 `digest()` / `to_payload()`，也不进 `layer_digest`：它们由解释器
     #: 的安装布局决定，不是会在确认窗口里变的 import 层（要变的话 site / extra / path_order 会先变）。空 = 没量到。
     skipped_roots: tuple[str, ...] = ()
+    #: `.pth` 路径行指向、而目标解释器确认**不存在**的目录：`site` 不会把它加进 `sys.path`，指向它的行不算「没跟进」。
+    #: 目录后来出现了会进 `extra_roots`，层指纹随之变化，旧计划照旧过期
+    absent_roots: tuple[str, ...] = ()
     #: `layer_digest` 在**量事实的同一刻**算好的值（真探测才有；与静态索引同一刻读，计划与它描述同一个时间点）。空 = 没量到，
     #: `layer_digest(facts)` 退回现算。不进 `digest()` / `to_payload()`。
     layers: str = ""
@@ -612,6 +646,7 @@ def _probe_facts(python: str, *, use_cache: bool, base_only: bool) -> TargetFact
         pth_roots=tuple(str(x) for x in data.get("pth_roots") or () if isinstance(x, str)),
         path_order=tuple(str(x) for x in data.get("path_order") or () if isinstance(x, str)),
         skipped_roots=tuple(str(x) for x in data.get("skipped_roots") or () if isinstance(x, str)),
+        absent_roots=tuple(str(x) for x in data.get("absent_roots") or () if isinstance(x, str)),
     )
     if base_only:
         facts = dataclasses.replace(facts, context=ctx)
@@ -684,7 +719,7 @@ def static_index(facts: TargetFacts | None) -> distmeta.Index | None:
         ext_suffixes=facts.ext_suffixes or None,
         pth_paths=facts.pth_roots or None,
         layer_order=facts.path_order or None,
-        skipped_paths=facts.skipped_roots,
+        skipped_paths=(*facts.skipped_roots, *facts.absent_roots),
     )
     if not index.checked:
         return None
@@ -2039,6 +2074,7 @@ def fresh_venv_facts(
         pth_roots=(),
         path_order=(),
         skipped_roots=(),
+        absent_roots=(),
         layers="",
     )
 

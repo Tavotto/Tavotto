@@ -2402,6 +2402,48 @@ class TestExtraPathLayers:
         plan = self._plan(tmp_path, facts, f"import {module}\n")
         assert plan.missing == () and plan.requirements == ()
 
+    def test_a_pth_line_to_a_directory_that_does_not_exist_hides_nothing(self, tmp_path):
+        """conda-forge 的 python 包自带 `conda-site.pth`，两行目录通常都不存在：`site` 会忽略它们，缺的包照样要报缺。"""
+        venv, python = _sys_site_venv(tmp_path)
+        module, dist = _free_import(depplan.target_facts(str(python), use_cache=False).installed)
+        absent = tmp_path / "lib" / "python" / "site-packages"
+        _write(Path(_venv_site(python)), "conda-site.pth", f"{absent}\n")
+        depplan.reset_cache()
+        facts = depplan.target_facts(str(python), use_cache=False)
+        assert str(absent) in facts.absent_roots
+        assert depplan.static_index(facts).uncovered_paths == 0
+        plan = self._plan(tmp_path, facts, f"import {module}\n")
+        assert [m["import_name"] for m in plan.missing] == [module]
+        # 目录后来出现、里面正好有这个模块：重新量到的层变了（旧计划过期），也不再报缺
+        before = depplan.layer_digest(facts)
+        _write(absent, f"{module}.py", "")
+        depplan.reset_cache()
+        again = depplan.target_facts(str(python), use_cache=False)
+        assert str(absent) not in again.absent_roots and str(absent) in again.extra_roots
+        assert depplan.layer_digest(again) != before
+        assert self._plan(tmp_path, again, f"import {module}\n").missing == ()
+
+    @pytest.mark.parametrize("kind", ["dangling", "hook", "indented"])
+    def test_pth_lines_that_may_still_provide_something_stay_uncovered(self, tmp_path, kind):
+        """只放行「确认不存在」：断掉的链接、没建模的 import 行、带前导空白的行都照旧算没看全，不报缺。"""
+        venv, python = _sys_site_venv(tmp_path)
+        module, _dist = _free_import(depplan.target_facts(str(python), use_cache=False).installed)
+        gone = tmp_path / "gone"
+        if kind == "dangling":
+            try:
+                gone.symlink_to(tmp_path / "nowhere", target_is_directory=True)
+            except OSError:
+                pytest.skip("这个账户不能建符号链接")
+        line = {"dangling": f"{gone}", "hook": "import sys; sys.flags", "indented": f"  {gone}"}[
+            kind
+        ]
+        _write(Path(_venv_site(python)), "x.pth", line + "\n")
+        depplan.reset_cache()
+        facts = depplan.target_facts(str(python), use_cache=False)
+        assert depplan.static_index(facts).uncovered_paths == 1
+        plan = self._plan(tmp_path, facts, f"import {module}\n")
+        assert plan.missing == () and [o["reason"] for o in plan.origins] == ["unverified"]
+
     def test_extra_directories_without_the_module_still_report_it_missing(self, tmp_path):
         prefix, site = _env(tmp_path)
         other = tmp_path / "vendor"
