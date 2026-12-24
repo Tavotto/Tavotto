@@ -14,6 +14,7 @@ import pytest
 from tavotto.engine import (
     ai_data_figure as adf,
     ai_data_layout as layout,
+    ai_data_recipe as rec,
     ai_data_roles as roles,
     ai_data_template as tpl,
 )
@@ -228,3 +229,38 @@ def test_a_block_of_a_text_file_is_listed_picked_and_committed(project):
     (script,) = (figs / "data" / "tavotto_figures").glob("*_figure*.py")
     text = script.read_text(encoding="utf-8")
     assert "read_grid(" in text and "D1:E8" in text
+
+
+@pytest.mark.parametrize("same", [True, False])
+def test_an_axis_written_again_for_each_group_is_not_drawn_as_data(tmp_path, same):
+    """`smooth · s | smooth · fMT | rough · s | rough · fMT`：两组的 `s` 逐行相同，是横轴；不相同就没有这条证据。"""
+    xs = [0.18, 0.08, -0.01, -0.06, -0.09]
+    text = "smooth,,,rough,\ns,fMT,,s,fMT\n" + "".join(
+        f"{x},{0.4 - i * 0.05},,{x if same else x + 0.3 * i},{0.04 - i * 0.01}\n"
+        for i, x in enumerate(xs)
+    )
+    s = adf.inspect_data_source(put(tmp_path, text), None, v2=True)
+    assert rec.named_xy_pairs(s) is same
+    entry = adf.TableEntry(s.path_name, None, False, s)
+    got = rec.default_candidates(
+        adf.FolderProfile((entry,), (), False, None), table=s.path_name, sheet=None,
+        confirmed=rec.Confirmed(), values=s, picks={}, hint=None,
+    )  # fmt: skip
+    first = got.items[0].recipe
+    if same:
+        assert first.stack == ("smooth · fMT", "rough · fMT")
+        assert first.stack_xs == ("smooth · s", "rough · s")
+        assert first.stack_labels == ("smooth", "rough")
+    else:
+        assert not first.stack_xs
+
+
+@pytest.mark.parametrize("same", [True, False])
+def test_an_axis_repeated_under_the_same_heading_is_not_drawn_as_data(tmp_path, same):
+    """`wt · Timing | wt · Apical | wt · Timing | wt · Basal`：同名、同值的那一列是重写的横轴。"""
+    text = "wt,,,wt,\nTiming (h),Apical (um),,Timing (h),Basal (um)\n" + "".join(
+        f"{t},{1 + t * 0.3},,{t if same else t * 1.5 + 1},{2 - t * 0.1}\n" for t in (0, 2, 4, 6, 8)
+    )
+    s = adf.inspect_data_source(put(tmp_path, text), None, v2=True)
+    assert len(s.columns) == 4
+    assert rec.named_xy_pairs(s) is same
