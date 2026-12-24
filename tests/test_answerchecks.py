@@ -152,7 +152,11 @@ def test_specs_from_the_page_are_shape_checked(live):
     assert ac.refresh([{"live": live, "value": "6 pt"}, 3], fig(), STD) == [None, None]
 
 
-@pytest.mark.parametrize("text", ["0" * 20000, "0" + "\t" * 20000, "0 " * 10000, "0." * 10000])
+@pytest.mark.parametrize(
+    "text",
+    ["0" * 20000, "0" + "\t" * 20000, "0 " * 10000, "0." * 10000],
+    ids=["digits", "tabs", "spaced", "dotted"],
+)
 def test_long_digit_runs_do_not_stall_the_number_patterns(text):
     """模型的文字不限长：不封顶时一串两万个 0 要匹配几十秒。"""
     start = time.process_time()
