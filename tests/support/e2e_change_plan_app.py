@@ -124,16 +124,20 @@ def _fake_arrange_call(**kw):
 
 
 DRAW_SVG = (
-    "<svg viewBox='0 0 180 120' font-family='Arial'><g id='Pump'><rect x='30' y='40' width='40' height='30' "
+    "<svg viewBox='0 0 180 120' font-family='Arial'><desc>1 | Pump -> Tank | water</desc><g id='Pump'><rect x='30' y='40' width='40' height='30' "
     "rx='3' fill='#dbe7f3' stroke='#2b5b8a'/><text x='50' y='57' font-size='5' text-anchor='middle'>Pump</text></g>"
     "<g id='Tank'><rect x='110' y='40' width='40' height='30' rx='3' fill='#f3e6d6' stroke='#a4682a'/>"
-    "<text x='130' y='57' font-size='5' text-anchor='middle'>Tank</text></g></svg>"
+    "<text x='130' y='57' font-size='5' text-anchor='middle'>Tank</text></g>"
+    "<g id='Flow' data-link='1'><path d='M72 55H102' fill='none' stroke='#2b5b8a'/>"
+    "<path d='M102 52.5L108 55L102 57.5Z' fill='#2b5b8a'/></g></svg>"
 )
 
 
 def _fake_draw_call(**kw):
     """`draw` 模式：点了「绘制机理图」才回整段 SVG；没带那个标记 = 不画（用例据此核标记真的到了提示词里）。"""
-    if svgdraw.SURE in kw["user"]:
+    if "data-o='" in kw["user"] and ">Tank<" in kw["user"]:  # 画好以后又说了一句：只改储罐的名字
+        obj = {"edits": [{"old": ">Tank<", "new": ">Reservoir<"}], "unhandled": [], "links": []}
+    elif svgdraw.SURE in kw["user"]:
         obj = {"ops": [{"op": "draw_svg", "svg": DRAW_SVG}], "unhandled": []}
     else:
         obj = {"edits": [], "ops": [], "unhandled": []}

@@ -29,7 +29,7 @@ use std::path::{Path, PathBuf};
 
 /// 转储文件名里的 exe 名：与 `tauri.conf.json` 的 `mainBinaryName` + `.exe` 同源
 /// （[`tests::dump_exe_name_matches_main_binary_name`] 比对）。
-pub const DUMP_EXE: &str = "Tavotto.exe";
+pub const DUMP_EXE: &str = concat!(env!("TAVOTTO_DISPLAY_NAME"), ".exe");
 
 /// 目录里最多留几份（含这一次崩溃写的那份）。
 pub const MAX_DUMPS: usize = 5;
@@ -282,7 +282,7 @@ mod tests {
             let got = String::from_utf16(&buf[..n]).unwrap();
             let want = format!(
                 "C:\\x\\CrashDumps\\{}",
-                dump_file_name(DUMP_EXE, pid, stamp)
+                dump_file_name("Tavotto.exe", pid, stamp)
             );
             assert_eq!(got, want);
             assert_eq!(buf[n], 0, "没有 NUL 结尾");
@@ -368,7 +368,7 @@ mod tests {
         touch(&dir, "python.exe.9.dmp", 9000);
         touch(&dir, "readme.txt", 9000);
 
-        assert_eq!(rotate(&dir, DUMP_EXE, 4), 2);
+        assert_eq!(rotate(&dir, "Tavotto.exe", 4), 2);
         let mut left: Vec<String> = std::fs::read_dir(&dir)
             .unwrap()
             .map(|e| e.unwrap().file_name().into_string().unwrap())
@@ -387,8 +387,8 @@ mod tests {
             ]
         );
         // 已经不超就不动；目录不存在当作没有
-        assert_eq!(rotate(&dir, DUMP_EXE, 4), 0);
-        assert_eq!(rotate(&dir.join("nope"), DUMP_EXE, 0), 0);
+        assert_eq!(rotate(&dir, "Tavotto.exe", 4), 0);
+        assert_eq!(rotate(&dir.join("nope"), "Tavotto.exe", 0), 0);
         let _ = std::fs::remove_dir_all(&dir);
     }
 
@@ -396,8 +396,12 @@ mod tests {
     /// 诊断包才认得出（`_OWN_PROCESS` 以 tavotto 开头）。
     #[test]
     fn dump_exe_name_matches_main_binary_name() {
-        let conf: serde_json::Value =
-            serde_json::from_str(&lf(include_str!("../tauri.conf.json"))).unwrap();
+        // 两版各有自己的主程序名（ADR 0234）；编出来的是哪一版就比哪一份配置
+        let raw = match env!("TAVOTTO_CHANNEL") {
+            "beta" => include_str!("../tauri.beta.conf.json"),
+            _ => include_str!("../tauri.conf.json"),
+        };
+        let conf: serde_json::Value = serde_json::from_str(&lf(raw)).unwrap();
         let name = conf["mainBinaryName"].as_str().unwrap();
         assert_eq!(DUMP_EXE, format!("{name}.exe"));
         assert!(DUMP_EXE.to_ascii_lowercase().starts_with("tavotto"));

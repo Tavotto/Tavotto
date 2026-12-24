@@ -1,4 +1,5 @@
 import { PRODUCT_NAME } from './brand'
+import { unknownMathSymbol } from './mathError'
 import { effectiveOverride } from './effectiveOverride'
 import type { ChartSourceReceipt } from './chartSourceReceipts'
 import { figureSnapshotPreviewIdentity, sameFigureSnapshotReference } from './figureSnapshotPreview'
@@ -336,6 +337,13 @@ export function backendTextKey(code: string, params?: Record<string, unknown>): 
 }
 
 export function engineErrorMsg(err: unknown): UiMessage {
+  // 请求没到本机服务（浏览器各写各的英文原文：Failed to fetch / Load failed / NetworkError…）
+  if (err instanceof TypeError && /failed to fetch|load failed|networkerror/i.test(err.message)) {
+    return msg('render.unreachable', {}, 'errors')
+  }
+  // matplotlib 公式解析：末行是 pyparsing 的英文长句，点名那个认不出的命令就够；原文仍在详情里
+  const symbol = err instanceof EngineError ? unknownMathSymbol(err.traceback) : undefined
+  if (symbol) return msg('render.mathSymbol', { symbol }, 'errors')
   if (err instanceof ArtifactValidationError || (err instanceof EngineError && err.code === 'artifact_source_unavailable')) {
     return artifactErrorMsg(err)
   }
@@ -2417,7 +2425,7 @@ export const deleteVersion = (docId: string, vid: string) =>
  * 409 + 磁盘现值，界面据此告诉用户「这条已经被改过」。**不传 = 放弃这条
  * 保证**，而放弃它的表现是「我改的东西不见了」且没有任何报错。
  */
-export type ProfileKind = 'style' | 'spec' | 'brush'
+export type ProfileKind = 'style' | 'spec' | 'brush' | 'palette'
 
 export interface ProfileRecord {
   id: string
@@ -4290,6 +4298,8 @@ export interface EditableField {
    * 此时 `value` 只是第一个成员（点大小是平均）的值，界面写「多个值」。缺席 = 全体一致；老引擎不发它。
    */
   mixed?: boolean
+  /** 这个颜色只管连线：标记的颜色另有取值，不画连线时改它没有效果 */
+  line_only?: boolean
   /**
    * 这个颜色没有单独设过、跟着同一元素的另一条属性走（标记颜色跟线条颜色、描边跟填充）。
    * 改了那一条、画面还没回来时，界面据此显示新值。缺席 = 各是各的；老引擎不发它。
@@ -4302,6 +4312,8 @@ export interface EditableField {
   step?: number
   unit?: string
   options?: string[]
+  /** `cmap` 字段专有：除了 `options` 里的名字，还收自带色标的定义。原生适配器与老引擎不发 */
+  accepts_definition?: boolean
   /** This renderer only accepts the listed values for this field. */
   strict_options?: boolean
   /** 接受本机已安装的具体字体名（原生 R 图的 fontfamily，ADR 0224 修订）：引擎核对，不在 options 里也可写 */
@@ -4469,6 +4481,8 @@ export interface ColormapFacts {
   discrete: boolean
   /** Normalized edges of discrete bins whose widths are given by the source guide. */
   boundaries?: number[]
+  /** 这张是写进去的定义（目录里的 / 用户自建的），不是脚本自定义的；老引擎不发 */
+  definition?: { name: string; stops: string[]; discrete: boolean }
 }
 
 /** manifest 里一张脸的文件级身份（`engine/manifest._face_source`） */
@@ -6035,7 +6049,8 @@ export interface AnswerPreview {
 export interface ChangePlanAnswer {
   lead: string
   main?:
-    | { kind: 'checks'; items: { label: string; value: string; status?: 'ok' | 'warn' | 'fail'; hint?: string; gid?: string }[] }
+    /** `live`：程序认领的行（后端 `answerchecks.bind`），图改过之后原样带回去重新量、重新判；界面不解读它 */
+    | { kind: 'checks'; items: { label: string; value: string; status?: 'ok' | 'warn' | 'fail'; hint?: string; gid?: string; live?: unknown }[] }
     /** `look`（第三期）：方案左侧的小示意（`answerSketches.tsx` 的 `AnswerLook`）；要么每个方案都有、要么都没有 */
     | { kind: 'options'; items: ({ title: string; detail: string; say: string; recommended?: boolean; gid?: string; look?: ChangePlanAnswerLook } & AnswerPreview)[] }
     | { kind: 'palettes'; series: number; items: ({ id: string; name: string; colors: string[]; why: string; recommended?: boolean } & AnswerPreview)[] }
@@ -6121,6 +6136,11 @@ export interface ChangePlanAnswerRelations {
   /** 全部比过且一致的 */
   ok: { type: 'legend' | 'errorbar' | 'colorbar'; count: number }[]
   more?: number
+}
+
+/** 检查清单重新量过的结果，逐行对应：`{}` = 与原来一样；`ok` 缺席 = 没有判据，只有新数值；null = 这一行没认领或已量不出来 */
+export interface ChangePlanAnswerCheckRows {
+  rows: ({ value?: string; ok?: boolean } | null)[]
 }
 
 export interface ChangePlanAnswerTune {
@@ -6261,17 +6281,18 @@ async function changePlanFetch(path: string, init?: RequestInit): Promise<Record
 
 /** 回答卡跟着图走（ADR 0245）：按画布上此刻那一版的元素表在本机重算色觉 / 印刷尺寸 / 对应关系，不问模型；算不出来 = null */
 export async function refreshAnswerFacts(body: {
-  kind: 'vision' | 'fit' | 'relations'
+  kind: 'vision' | 'fit' | 'relations' | 'checks'
   elements: readonly unknown[]
   relations?: FigureRelations
   standard?: ChangePlanStandard
-}): Promise<ChangePlanAnswerVision | ChangePlanAnswerFit | ChangePlanAnswerRelations | null> {
+  rows?: readonly { live?: unknown; value: string; status?: string }[]
+}): Promise<ChangePlanAnswerVision | ChangePlanAnswerFit | ChangePlanAnswerRelations | ChangePlanAnswerCheckRows | null> {
   const out = await changePlanFetch('/api/change-plans/answer-facts', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(body),
   })
-  return out.data && typeof out.data === 'object' ? (out.data as ChangePlanAnswerVision | ChangePlanAnswerFit | ChangePlanAnswerRelations) : null
+  return out.data && typeof out.data === 'object' ? (out.data as ChangePlanAnswerVision | ChangePlanAnswerFit | ChangePlanAnswerRelations | ChangePlanAnswerCheckRows) : null
 }
 
 /** 生成一份修改方案：立刻回任务（202）；同一 `client_request_id` 回同一个任务。失败（native / 没连 AI / 同图忙…）抛带稳定 code 的 `EngineError`。 */
@@ -6348,6 +6369,8 @@ export interface VectorEditUnhandled {
   /** `add` 的错误：需要确认 / 不收的那个条目名（卡上「按我说的加」点名它）与被丢掉的整条补丁（点了之后补进补丁再算） */
   field?: string
   op?: unknown
+  /** 已经照做，只是提醒用户核对的一句（一句话改整张图）：不算「没改」 */
+  done?: boolean
 }
 
 /** `/api/vector-edit/plan` 回的方案（`engine/vectorplan.plan` + 指令模式多出的 `ops` / `unhandled`）；全部是后端算好的，前端只翻译与落位 */
@@ -6373,6 +6396,18 @@ export interface VectorEditResult {
   reference_sent?: boolean
   /** 参考图没能给到模型（后端只在附了图而没发成时给）：unsupported = 订阅登录 / 不收图的型号，rejected = 带图请求被拒后无图重发，too_large / unreadable = 图没接收下来；方案照常出，卡上说一句 */
   reference_unseen?: 'unsupported' | 'rejected' | 'too_large' | 'unreadable'
+  /** 从零画的整张图：图中的关系（模型列、后端量），卡上「查看关系」逐条核对；没有清单 = 不给 */
+  links?: DrawingLink[]
+}
+
+/** 图中的一条关系：`from` / `to` 空串 = 图外；`issue` 是后端量出的疑点；`boxes` 是箭头占的地方（页面毫米 `[x, y, w, h]`） */
+export interface DrawingLink {
+  n: number
+  from: string
+  to: string
+  what: string
+  issue: 'missing' | 'headless' | 'reversed' | 'far' | null
+  boxes: [number, number, number, number][]
 }
 
 export interface VectorEditBody {
@@ -9428,7 +9463,7 @@ export const restoreHistory = async (id: string, n: number, expectedMtime?: numb
 /* ------------------------------ 构建版本 ---------------------------------- */
 
 /** 服务器上 dist/index.html 当前引用的 bundle 名（如 index-DaQsrMg2） */
-export const fetchBuildVersion = () => jsonFetch<{ build: string; version?: string }>('/api/version')
+export const fetchBuildVersion = () => jsonFetch<{ build: string; version?: string; app_name?: string }>('/api/version')
 
 /**
  * 「按脚本重画并编辑 PNG」实验开关（ADR 0139 PR2）是否开着：问后端、不缓存（用户改 config.json 后不必重启）。
@@ -9511,6 +9546,10 @@ export const syncOverrides = async (fromId: string, toId: string, patches: unkno
 export interface UpdateStatus {
   /** 正在跑的版本 */
   current: string
+  /** 产品通道（ADR 0234）：构建时写进产物，前端只从后端拿、不自己猜；老后端没有 = 正式版 */
+  channel?: 'stable' | 'beta'
+  /** 应用自己的名字（测试版 `Tavotto Beta`）；只用在应用名出现处，老后端没有就用 `PRODUCT_NAME` */
+  app_name?: string
   /** 桌面模式：Python updater 停用，升级归安装包；界面只给 Releases 链接 */
   desktop?: boolean
   /** GitHub Releases 上的最新 tag（离线或从未检查过时缺席） */

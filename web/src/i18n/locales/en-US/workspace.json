@@ -22,6 +22,7 @@
     "editabilityPending": "Unlinked",
     "emptyHint": "Put PDF/PNG files in the project folder and they show up here.",
     "emptyTitle": "No figures in this project yet",
+    "emptyNotRun": "Figures not generated yet",
     "emptyAllTitle": "No figures or scripts in this project yet",
     "filterActiveAria_one": "Filter ({{count}} active)",
     "filterActiveAria_other": "Filter ({{count}} active)",
@@ -80,7 +81,7 @@
     "zoomAlt": "Large preview of {{name}}"
   },
   "autosave": {
-    "diskFailed": "Couldn’t save to disk.",
+    "diskFailed": "Couldn’t save to disk. Your changes are kept for now.",
     "docConflict": "This layout is open in another window. Editing in both overwrites one of them.",
     "staleOtherWindow": "Another window saved a newer version."
   },
@@ -224,7 +225,6 @@
     "frameFigureStaysSize": "figure stays put · {{size}}",
     "layoutFitContent": "Fit content",
     "layoutFitContentTip": "Crop all four sides to the content edge and remove the surrounding whitespace",
-    "layoutFitContentNone": "This figure has no content-edge information yet (needs a newer render service), so Fit content is unavailable",
     "layoutFollow_one": "{{count}} annotation scales with it",
     "layoutFollow_other": "{{count}} annotations scale with it",
     "layoutFollowNone": "Annotations stay put",
@@ -345,7 +345,7 @@
     "lock": "Lock (canvas clicks skip it)",
     "lockedState": "Locked",
     "needRender": "The element list for “{{name}}” needs one render.",
-    "needRenderBusy": "The element list for “{{name}}” needs one render. {{progress}}",
+    "afterRender": "Elements appear here once the figure renders.",
     "noMatch": "No matching element",
     "readonly": "Read-only",
     "rowActions": "Actions for {{label}}",
@@ -360,10 +360,10 @@
     "count_one": "{{count}} element",
     "count_other": "{{count}} elements",
     "deleteCopy": "Delete copy",
-    "noPanelTitle": "Select an editable figure to see its elements",
+    "noPanelTitle": "No editable figure selected",
     "noEditableTitle": "No editable figure on the canvas yet",
     "noEditableHint": "Only script-generated figures expose their objects",
-    "locateEditable": "Select an editable figure"
+    "locateEditable": "Select one"
   },
   "fastEdit": {
     "added": "{{name}} added to the canvas",
@@ -384,6 +384,7 @@
     "untitled": "Untitled layout"
   },
   "history": {
+    "setPageView": "Change canvas view",
     "setFrameStyleTokens": "Edit frame style variables",
     "setStyleTokens": "Edit style variables",
     "addArrow": "Add arrow",
@@ -870,7 +871,7 @@
     "projectFailed": "Couldn’t save {{file}} in the project: {{reason}}",
     "projectBindingUnavailable": "The project file link is not confirmed. No named file was written this time. Your changes remain on this computer; retry or reopen the layout.",
     "projectBindingSuperseded": "Wrote {{file}}, but the destination for the next save is not confirmed. Any later destination is preserved. Reopen this layout before saving again.",
-    "projectSkipped": "{{file}} in the project wasn’t written: you switched layouts or projects after pressing Save. Go back to that layout and save again.",
+    "projectSkipped": "{{file}} wasn’t saved. Go back to that layout and save again.",
     "reloadFailed": "Couldn’t read the version on disk",
     "skippedSwitched": "You switched layouts or projects after pressing Save, so nothing was written to the project. Go back to that layout and save again."
   },
@@ -1922,7 +1923,6 @@
     },
     "progress": "In progress",
     "convert": {
-      "taskTitle": "Editable version",
       "round": "Round {{n}}",
       "steps": {
         "read": "Read the original script",
@@ -2283,7 +2283,7 @@
     "selectAll": "Select all",
     "rulers": "Rulers",
     "grid": "Grid",
-    "safeArea": "Safe area"
+    "safeArea": "Safe margin"
   },
   "restore": {
     "autoAdopted": "Opened the layout “{{name}}” found on this computer",
@@ -2448,6 +2448,10 @@
     "tableSize": "Rows {{rows}} · Columns {{cols}}",
     "worksheetHeaders": "Worksheet column headers",
     "worksheetDepth": "Curve depth (Z)",
+    "headerParameter": "User parameter",
+    "headerComment": "Comment",
+    "headerLabel": "Long name",
+    "headerUnit": "Unit",
     "depthFromParameter": "{{column}} · user parameter",
     "depthFromComment": "{{column}} · comment",
     "depthFromLabel": "{{column}} · long name",
@@ -2508,7 +2512,7 @@
       "fit": "Fit to content"
     },
     "previewTitle": "Auto layout",
-    "previewBody": "Arranges the figures, aligns their axes and unifies font sizes. Available with {{pro}}.",
+    "previewBody": "Arranges the figures, aligns their axes and unifies font sizes.",
     "learnPro": "Learn about {{pro}}",
     "widthLockedTip": "Width follows the canvas when keeping its size",
     "gutterTip": "Drag to adjust proportions"
@@ -2598,7 +2602,8 @@
     "copyPalette": "Copy palette colors",
     "copyColor": "Copy {{color}}",
     "copyColorHint": "{{color}} · Click to copy",
-    "copyAll": "Copy all"
+    "copyAll": "Copy all",
+    "groupMine": "My palettes"
   },
   "buildList": {
     "title": "Preparing figures",

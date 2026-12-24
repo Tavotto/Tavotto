@@ -107,6 +107,10 @@ REGISTER_EXEMPT: dict[tuple[str, str], str] = {
         "web:en-US",
         "ai:dataFigureV2.reason.figures_dir_unusable",
     ): "tavotto_figures 是用户磁盘上真实存在的文件夹名，说明里必须点名它",
+    (
+        "web:zh-CN",
+        "dialogs:announcement.gallery.title",
+    ): "维护者亲拟定稿的新功能卡标题（Desk c-a0331f400d）：「图表库」按原文保留",
 }
 
 

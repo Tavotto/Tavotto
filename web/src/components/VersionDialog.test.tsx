@@ -140,7 +140,7 @@ let root: Root
 async function mount(
   list: LayoutVersionMeta[],
   budget?: TimelineBudget,
-  // 默认把命名输入展开（多数用例要敲名字）；`false` = 抽屉刚打开时的样子：只有「给现在存个名字…」按钮
+  // 默认把命名输入展开（多数用例要敲名字）；`false` = 抽屉刚打开时的样子：只有「命名当前版本…」按钮
   naming = true,
   // 列表响应里额外的顶层字段（后端新存储带的 `legacy_unreadable` 等）
   extra: Partial<Awaited<ReturnType<typeof fetchTimeline>>> = {},
@@ -840,6 +840,11 @@ describe('按天分组、类型标记、只看命名', () => {
     )
   })
 
+  it('一个版本都没有：不出现「已命名」筛选（没什么可筛的）', async () => {
+    await mount([], undefined, false)
+    expect($('[data-timeline-filter]')).toBeNull()
+  })
+
   it('「命名」视图：只留命名节点，空组整组不出现', async () => {
     await mount([
       meta({ id: 'y', ts: NOW - DAY }),
@@ -867,11 +872,11 @@ describe('按天分组、类型标记、只看命名', () => {
 /* ------------------------------ 命名 -------------------------------------- */
 
 describe('命名与改名', () => {
-  it('抽屉刚打开：只有「给现在存个名字…」按钮，没有一直开着的输入框；点开才展开，说明在悬停里', async () => {
+  it('抽屉刚打开：只有「命名当前版本…」按钮，没有一直开着的输入框；点开才展开，说明在悬停里', async () => {
     await mount([meta()], undefined, false)
     expect($('[data-timeline-name-input]')).toBeNull()
     const open = $<HTMLButtonElement>('[data-timeline-name-open]')!
-    expect(open.textContent).toContain('给现在存个名字')
+    expect(open.textContent).toContain('命名当前版本')
     await act(async () => open.click())
     await flush()
     await act(async () => {
@@ -1279,7 +1284,7 @@ describe('换项目 / 换排版：旧上下文的列表当场不再显示', () =
       () => new Promise((r) => (finishDup = () => r({ version: meta({ id: 'a2' }) }))),
     )
     await openMenuOf('a1')
-    await act(async () => menuItem('复制节点').click())
+    await act(async () => menuItem('复制版本').click())
     await flush()
     expect(duplicateVersion).toHaveBeenCalledWith('d_versions', 'a1')
     const releaseB = holdNextList()
@@ -1298,7 +1303,7 @@ describe('换项目 / 换排版：旧上下文的列表当场不再显示', () =
   it('确认删除的时候换了排版：确认之后一个请求都不发', async () => {
     await mount([meta({ id: 'a1' })])
     await openMenuOf('a1')
-    await act(async () => menuItem('删除节点').click())
+    await act(async () => menuItem('删除版本').click())
     await flush()
     const confirm = useUiStore.getState().confirm
     expect(confirm).not.toBeNull()
@@ -1430,7 +1435,7 @@ describe('A 里发起、换到 B 之后才完成：不改 B 的任何本地状�
       start: async () => {
         const dup = pending<{ version: LayoutVersionMeta }>()
         vi.mocked(duplicateVersion).mockImplementationOnce(() => dup.promise)
-        await openMenuItem('a1', '复制节点')
+        await openMenuItem('a1', '复制版本')
         return async () => act(async () => dup.reject(new Error('复制失败了')))
       },
       check: () => expect($('[data-timeline-error]')).toBeNull(),
@@ -1438,7 +1443,7 @@ describe('A 里发起、换到 B 之后才完成：不改 B 的任何本地状�
     {
       name: '删除：确认框开着时换了排版，确认之后不发删除',
       start: async () => {
-        await openMenuItem('a1', '删除节点')
+        await openMenuItem('a1', '删除版本')
         const confirm = useUiStore.getState().confirm
         expect(confirm).not.toBeNull()
         return async () => act(async () => confirm!.resolve(true))
@@ -1571,7 +1576,7 @@ describe('A 在飞 → B 自己出错 → A 才完成：B 的错误留着', () =
     })
     await flush()
     const item = [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find(
-      (m) => m.textContent === '复制节点',
+      (m) => m.textContent === '复制版本',
     )!
     await act(async () => item.click())
     await flush()
@@ -1709,7 +1714,7 @@ describe('换项目 / 换排版：用户正在编辑的草稿与确认框当场�
         })
         await flush()
         const item = [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find(
-          (m) => m.textContent === '删除节点',
+          (m) => m.textContent === '删除版本',
         )!
         await act(async () => item.click())
         await flush()
@@ -1780,7 +1785,7 @@ describe('行操作失败：错误留在抽屉里，紧跟着的列表刷新不�
     {
       name: '复制命名节点（命名节点已满）',
       fail: () => vi.mocked(duplicateVersion).mockRejectedValueOnce(budgetFull()),
-      run: () => menu('n1', '复制节点'),
+      run: () => menu('n1', '复制版本'),
     },
     {
       name: '改名',
@@ -1804,7 +1809,7 @@ describe('行操作失败：错误留在抽屉里，紧跟着的列表刷新不�
       name: '删除节点',
       fail: () => vi.mocked(deleteVersion).mockRejectedValueOnce(new Error('删不掉节点')),
       run: async () => {
-        await menu('n1', '删除节点')
+        await menu('n1', '删除版本')
         await act(async () => useUiStore.getState().confirm!.resolve(true))
         await flush()
       },
@@ -1827,7 +1832,7 @@ describe('行操作失败：错误留在抽屉里，紧跟着的列表刷新不�
   it('命名节点已满说的是那句话本身；再刷新一次也还在', async () => {
     await mount([meta({ id: 'n1', named: true, kind: 'named', name: '投稿前', auto: false })])
     vi.mocked(duplicateVersion).mockRejectedValueOnce(budgetFull())
-    await menu('n1', '复制节点')
+    await menu('n1', '复制版本')
     const text = () => $('[data-timeline-error-kind="action"]')?.textContent ?? ''
     expect(text()).toContain('24')
     await act(async () => useTimelineStore.getState().bump())
@@ -1838,10 +1843,10 @@ describe('行操作失败：错误留在抽屉里，紧跟着的列表刷新不�
   it('对照：下一次操作成功就清掉操作的错误', async () => {
     await mount([meta({ id: 'n1', named: true, kind: 'named', name: '投稿前', auto: false })])
     vi.mocked(duplicateVersion).mockRejectedValueOnce(budgetFull())
-    await menu('n1', '复制节点')
+    await menu('n1', '复制版本')
     expect($('[data-timeline-error-kind="action"]')).not.toBeNull()
     vi.mocked(duplicateVersion).mockResolvedValueOnce({ version: meta({ id: 'n2' }) })
-    await menu('n1', '复制节点')
+    await menu('n1', '复制版本')
     expect($('[data-timeline-error-kind="action"]')).toBeNull()
   })
 
@@ -1991,7 +1996,7 @@ describe('预览取正文失败：下一次预览把这句话作废（Codex #679
     })
     await flush()
     const item = [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find(
-      (m) => m.textContent === '复制节点',
+      (m) => m.textContent === '复制版本',
     )!
     // 菜单已经卸载，焦点归还还在排队。立即打开卡片后再交付这次归还。
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
@@ -2219,7 +2224,7 @@ describe('每张画布各有自己的时间线（beta 0.19.0b3 反馈：不同�
     await twoCanvases()
     await mount([meta({ id: 'theirs', canvasId: 'c_two', canvasName: 'Fig 2' })])
     expect(nodeIds()).toEqual([])
-    expect($('[data-timeline-panel]')!.textContent).toContain('这张画布还没有节点')
+    expect($('[data-timeline-panel]')!.textContent).toContain('这张画布暂无版本')
     expect($('[data-timeline-panel]')!.textContent).toContain('1')
     await showAllCanvases()
     expect(nodeIds()).toEqual(['theirs'])
@@ -2462,7 +2467,7 @@ describe('每张图各有自己的时间线：同一张画布上先后放过几�
     await withFigures('c')
     await mount([meta({ id: 'vA', figures: ['a'] })])
     expect(nodeIds()).toEqual([])
-    expect($('[data-timeline-panel]')!.textContent).toContain('这张图还没有节点')
+    expect($('[data-timeline-panel]')!.textContent).toContain('这张图暂无版本')
     expect($('[data-timeline-panel]')!.textContent).not.toContain('另有')
     await showAll()
     expect(nodeIds()).toEqual(['vA'])

@@ -1411,10 +1411,54 @@ def _scale_breaks(packet):
     return tuple(rows)
 
 
+def _positioned_axis(body):
+    """Whether a compact axis record places its line at a value inside the plot.
+
+    Bit 120 of such a record is zero for an axis along the frame. A graph whose
+    X axis Origin draws at Y = 0 stores a mode and a number there instead.
+    """
+    length, p = opju.varint(body, 0)
+    p += length
+    if body[p : p + 2] != b"\0\x02":
+        return False
+    p += 2
+    for _dim in ("x", "y"):
+        length, start = opju.varint(body, p)
+        p = start + length
+        if body[p : p + 2] != b"\0\x02":
+            return False
+        p += 2
+        for _side in ("near", "far"):
+            length, start = opju.varint(body, p)
+            end = start + length
+            if end >= len(body) or body[end] or length < 3:
+                return False
+            p = end + 1
+            payload = body[start:end]
+            if payload[:2] != b"\x0d\x04" or 3 + payload[2] > length:
+                continue
+            mask = opju.property_mask(memoryview(body)[start:end])
+            if mask is None or list(opju.property_bits(mask)) != [28, 120, 165]:
+                continue
+            values = payload[3 + payload[2] :]
+            _, at = opju.varint(values, 0)
+            if opju.varint(values, at)[0]:
+                return True
+        p += 1
+    return False
+
+
 def read(raw, layer, stop, *, linestyles=(), breaks=None):
     obj = opju.layer_axis_object(raw, layer, stop, opju.CARTESIAN_AXIS_OBJECT)
     if obj is not None:
         at, start, end, value, body = obj
+        try:
+            positioned = _positioned_axis(body)
+        except (opju.OriginFormatError, IndexError):
+            positioned = False
+        if positioned:
+            # Dropping the record would draw the axis along the frame.
+            raise opju.OriginFormatError("Unsupported Origin axis position")
         try:
             edges, means, strokes, scales = _properties(body, linestyles)
             if breaks is not None:

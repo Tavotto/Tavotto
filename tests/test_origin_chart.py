@@ -38,7 +38,12 @@ FIXTURES = Path(__file__).parent / "fixtures" / "origin"
 ENGINE = {"tavotto": "test", "matplotlib": "test", "numpy": "test"}
 
 
-@pytest.mark.parametrize("path", sorted(FIXTURES.rglob("*.opju")), ids=lambda path: path.name)
+# ``refused`` holds samples with pages that must not open; their own tests say which.
+@pytest.mark.parametrize(
+    "path",
+    sorted(p for p in FIXTURES.rglob("*.opju") if p.parent.name != "refused"),
+    ids=lambda path: path.name,
+)
 def test_imported_pages_bind_existing_scene_nodes_and_replay(path):
     """Check every named page against the emitted SVG, including legend regions."""
     import hashlib

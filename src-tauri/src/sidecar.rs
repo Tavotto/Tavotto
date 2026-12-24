@@ -115,11 +115,13 @@ pub struct Sidecar {
     pub log_path: PathBuf,
 }
 
+/// 打包 sidecar 的可执行文件名 = 应用名（测试版是 `Tavotto Beta`，与 `packaging/tavotto.spec` 同源）。目录名 `sidecar/Tavotto`
+/// 两版相同。为什么文件名要分开：Windows 安装器**按进程名**关掉正在运行的程序，同名的话装 / 卸一版会把另一版的渲染服务一起结束。
 fn bundled_exe_name() -> &'static str {
     if cfg!(windows) {
-        "Tavotto.exe"
+        concat!(env!("TAVOTTO_DISPLAY_NAME"), ".exe")
     } else {
-        "Tavotto"
+        env!("TAVOTTO_DISPLAY_NAME")
     }
 }
 
@@ -1324,11 +1326,7 @@ mod tests {
     }
 
     fn write_bundled(res: &Path, body: &[u8]) {
-        let exe = res.join("sidecar").join("Tavotto").join(if cfg!(windows) {
-            "Tavotto.exe"
-        } else {
-            "Tavotto"
-        });
+        let exe = res.join("sidecar").join("Tavotto").join(bundled_exe_name());
         std::fs::create_dir_all(exe.parent().unwrap()).unwrap();
         std::fs::write(&exe, body).unwrap();
         #[cfg(unix)]
@@ -1496,7 +1494,7 @@ mod tests {
         // 清单里列的 .pyd 不在了 → missing
         let res = scratch("res");
         bundled(&res, body);
-        manifest(&res, &["Tavotto", "_internal/_socket.pyd"]);
+        manifest(&res, &[bundled_exe_name(), "_internal/_socket.pyd"]);
         let e = start_in(&res, &scratch("logs"));
         assert_eq!(
             (e.info.code, e.info.install_check),
@@ -1505,7 +1503,7 @@ mod tests {
         // 都在 → intact（崩溃不是文件的事，不放行重装）
         let res = scratch("res");
         bundled(&res, body);
-        manifest(&res, &["Tavotto", "_internal/_socket.pyd"]);
+        manifest(&res, &[bundled_exe_name(), "_internal/_socket.pyd"]);
         std::fs::write(res.join("sidecar/Tavotto/_internal/_socket.pyd"), b"x").unwrap();
         let e = start_in(&res, &scratch("logs"));
         assert_eq!(e.info.install_check, Some(install_check::INTACT));
@@ -1519,7 +1517,7 @@ mod tests {
         bundled(&res, b"x");
         {
             use std::os::unix::fs::PermissionsExt;
-            let exe = res.join("sidecar").join("Tavotto").join("Tavotto");
+            let exe = res.join("sidecar").join("Tavotto").join(bundled_exe_name());
             std::fs::set_permissions(&exe, std::fs::Permissions::from_mode(0o644)).unwrap();
         }
         let e = start_in(&res, &scratch("logs"));
@@ -1625,7 +1623,7 @@ mod tests {
         #[cfg(unix)]
         {
             use std::os::unix::fs::PermissionsExt;
-            let exe = res.join("sidecar").join("Tavotto").join("Tavotto");
+            let exe = res.join("sidecar").join("Tavotto").join(bundled_exe_name());
             std::fs::set_permissions(&exe, std::fs::Permissions::from_mode(0o644)).unwrap();
         }
         let e = start_in(&res, &scratch("logs"));

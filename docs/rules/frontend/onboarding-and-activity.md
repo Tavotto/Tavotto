@@ -62,7 +62,7 @@ order: 150
 * **按任务触发的提示 `layout_page_bounds`（P04，2026-10-20）**：第一次因第二张图进来而**进入多图排版**
   （`store/workspace.startWorkspaceModeSync` 发唯一一枪 `workspace.entered_layout`，无 payload；换文档 / 切画布 / 删光 / 启动恢复
   的切换不发，所以「启动时恢复到 layout」不触发）→ 一条非模态说明「白色纸面就是导出的
-  Figure 尺寸，单栏 / 双栏宽按当前规范」，**锚在右栏页签条下**（`components/inspector/PageBoundsHint`，一颗「打开画布页」）。
+  Figure 尺寸，单栏 / 双栏宽按当前规范」，**落在右栏底部**，不盖住对象名（`components/inspector/PageBoundsHint`，一颗「调整」）；对话框开着、反馈卡 / 失败卡在场时不画也不走表。
   规则：① 带锚点的提示（`hints.ANCHORED_HINTS`）不进通知轨，仍占 `useHintStore.current` 这一个槽位，与轨上的提示互斥不叠；
   ② 锚点判据读 store（`hints.anchorAvailable` = `uiStore.rightOpen`），不读 DOM；锚点不在（右栏收起 / 窄屏抽屉互斥收掉）
   **不出现、也不记看过**，已出的随右栏收起一并收掉（`startHintEngine` 订阅 uiStore）；③ 看过记在 `onboardingStore.hintSeen`
@@ -169,3 +169,10 @@ order: 150
 - 四个入口共用 `tutorial.ts`
 - 锚点是稳定 `data-*`（清单在细则里）
 - `data-status-live` 是唯一的播报区、`[role=status]` 绝不当选择器
+* **「新功能」卡（ADR 0254）**：升级后第一次进工作台时居中出现一张，**每页一项**新功能（人人能用的在前、Pro 的在后）：会动的示意 + 标题 + 一句话。**多页不带跳转**：只有「下一项」，末页「完成」；**只有一页时**才是「暂不」+ 跳转主按钮。
+  介绍什么、该不该出只在 `lib/featureAnnouncement.ts`（`CURRENT` 按页序排，没有就写空数组）；外观只有 `components/announce/FeatureCard` 一副；
+  时机只在 `FeatureAnnouncementHost`。规则：① 每项只出一次，卡片打开就把整张各页一起记账（`tavotto.announcement.seen`，存不下就不出）；② 用工作台的第一天算新用户，
+  不出并记成看过；③ 让位给一切对话框、新手引导与统计询问，等它们关掉；④ 用户已经在界面上点了或按了键就不打断，下次启动再说；
+  ⑤ 单页的主按钮只把人带到功能那里，不改文档；有没有 Pro 都出，用不了的主按钮是「了解 Pro」（`usable`）；⑥ 示意里的动作与真行为一致，场景放 `components/hints/`（stageshow 只许从那里引用）并按需加载；
+  ⑦ 没有遥测；⑧ 统计要重新同意时占最后一页（`telemetryStore.askInCard`，规则见 `docs/rules/backend/telemetry.md`）。换介绍 = 改 `CURRENT` + `AnnouncementId` + e2e 夹具 `CURRENT_ANNOUNCEMENTS` + 场景 + 中英 `dialogs:announcement.<id>.*`。
+  看护：`components/announce/featureAnnouncement.test.tsx`。

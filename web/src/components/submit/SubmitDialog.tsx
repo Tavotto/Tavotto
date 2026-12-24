@@ -108,7 +108,7 @@ function useDialogTarget(): JournalPickTarget {
 }
 
 function FieldLabel({ children }: { children: React.ReactNode }) {
-  return <span className="w-14 shrink-0 pt-1 text-sm text-ink-3">{children}</span>
+  return <span className="flex h-7 w-14 shrink-0 items-center text-sm text-ink-3">{children}</span>
 }
 
 /**
@@ -134,10 +134,10 @@ function Setup({ running }: { running: boolean }) {
         <FieldLabel>{st('field.journal')}</FieldLabel>
         <div className="flex min-w-0 flex-1 flex-col gap-1">
           <JournalPicker target={target} disabled={running} anchor="data-submit-journal" />
-          <span className="text-xs text-ink-3">{journal ? st('journalHintPicked', { journal: journal.label }) : st('journalHint')}</span>
+          {!journal && <span className="text-xs text-ink-3">{st('journalHint')}</span>}
         </div>
       </div>
-      <div className="flex items-start gap-3">
+      <div className="flex items-start gap-3 [&>span]:h-auto">
         <FieldLabel>{st('field.figures')}</FieldLabel>
         <ol
           className={cn(
@@ -149,10 +149,11 @@ function Setup({ running }: { running: boolean }) {
             const live = c.id === activeId ? { page: doc.page, objects: doc.objects } : c
             return (
               <li key={c.id} className="flex min-w-0 flex-col gap-1.5" data-submit-figure={c.id}>
-                <div className="relative">
-                  <CanvasThumb page={live.page} objects={live.objects} editedPanel={archivedPanelOf} className={cn('aspect-[4/3] h-auto w-full', running && 'opacity-60')} />
+                {/* 底框的左缘就是这一列的左缘：缩略图自带一圈留白、页面比例又不一，直接摆会比上下两行缩进一截 */}
+                <div className="rounded-md bg-surface-2 p-1">
+                  <CanvasThumb page={live.page} objects={live.objects} editedPanel={archivedPanelOf} className={cn('block aspect-[4/3] h-auto w-full', running && 'opacity-60')} />
                 </div>
-                <div className="flex min-w-0 items-baseline gap-1.5 px-0.5">
+                <div className="flex min-w-0 items-baseline gap-1.5">
                   <span className="text-sm font-medium text-ink">{st('figure', { n: i + 1 })}</span>
                   <span className="min-w-0 truncate text-xs text-ink-3">{c.name}</span>
                 </div>
@@ -178,10 +179,10 @@ function FilesRow() {
   const first = outputName(bases[0], format)
   const label = bases.length > 1 ? `${first} … ${outputName(bases[bases.length - 1], format)}` : first
   return (
-    <div className="flex items-start gap-3">
+    <div className="flex items-start gap-3 [&>span]:h-8">
       <FieldLabel>{st('field.files')}</FieldLabel>
       <SummaryRow
-        className="min-w-0 flex-1"
+        className="-mr-1 ml-0 min-w-0 flex-1"
         label={<span className="truncate text-sm text-ink">{label}</span>}
         value={format === 'pdf' ? st('files.vector') : st('files.ppi', { ppi })}
         open={open}
@@ -687,15 +688,13 @@ export function SubmitDialog() {
             : st('title')
   const description =
     view === 'saving'
-      ? conflict
-        ? undefined
-        : st('save.desc')
+      ? undefined
       : view === 'saved'
         ? files.some((f) => f.status !== 'done')
           ? st('save.doneDescPartial')
           : st('save.doneDesc')
         : view === 'report'
-          ? st('report.desc')
+          ? undefined
           : saveFailure
             ? st(`save.failure.${saveFailure}`, { pro: PRO_NAME })
             : failure

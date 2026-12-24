@@ -90,7 +90,7 @@ describe('AI 网页沙箱模块修复卡', () => {
     Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true })
     await mount(SANDBOX, 'artifact_tool')
     expect(host.querySelector('[data-repair-not-pip-sentence]')?.textContent).toBe(
-      'artifact_tool 只在 ChatGPT 网页里有、本机装不了，请让 AI 去掉它重新生成脚本。',
+      'artifact_tool 只在 ChatGPT 网页里有、本机无法安装，请让 AI 去掉它重新生成脚本。',
     )
     expect(host.querySelector(PKG_INPUT())).toBeNull()
     // 选环境只剩收起的「高级」里那一颗备选（和别的卡一样），不是主按钮

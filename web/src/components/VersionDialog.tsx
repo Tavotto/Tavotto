@@ -63,7 +63,6 @@ import {
 import { TimelineScrubber } from './TimelineScrubber'
 import { CropFrame, thumbDisplayBox, VersionThumbImage } from './versionThumbCrop'
 import { contentBox, unionBox } from '@/lib/versionThumbBox'
-import { Badge } from './ui/Badge'
 import { Card } from './ui/Card'
 import { Notice } from './ui/Notice'
 import { RowMenu } from './ui/RowMenu'
@@ -532,7 +531,7 @@ export function TimelinePanel() {
                 <span className="truncate">{vd('nameNow')}</span>
               </Button>
             </Tip>
-            {!scopeKind && (
+            {!scopeKind && (scoped.length > 0 || filter === 'named') && (
               <Button
                 variant="ghost"
                 size="sm"
@@ -572,17 +571,20 @@ export function TimelinePanel() {
             </Menu>
           )}
           <span className="flex-1" />
-          <Button
-            variant="ghost"
-            size="sm"
-            active={filter === 'named'}
-            aria-pressed={filter === 'named'}
-            data-timeline-filter={filter}
-            onClick={() => setFilter((f) => (f === 'named' ? 'all' : 'named'))}
-          >
-            <Bookmark size={ICON_SIZE.sm} filled={filter === 'named'} />
-            {vd('filterNamed')}
-          </Button>
+          {/* 当前范围里一个版本都没有时没什么可筛的：不出现 */}
+          {(scoped.length > 0 || filter === 'named') && (
+            <Button
+              variant="ghost"
+              size="sm"
+              active={filter === 'named'}
+              aria-pressed={filter === 'named'}
+              data-timeline-filter={filter}
+              onClick={() => setFilter((f) => (f === 'named' ? 'all' : 'named'))}
+            >
+              <Bookmark size={ICON_SIZE.sm} filled={filter === 'named'} />
+              {vd('filterNamed')}
+            </Button>
+          )}
         </div>
       )}
       {loaded && strip.length > 1 && (
@@ -685,21 +687,21 @@ function TimelineDay({ group, children }: { group: TimelineGroup; children: Reac
   )
 }
 
-/** 节点的类型标记：命名 = accent 胶囊；关键时刻 = 中性胶囊写是什么时刻；自动 / 手动 = 元数据词 */
+/** 节点的类型标记：一律灰字，不垫底色；命名节点名字前已有书签，词只留给读屏；关键时刻写是什么时刻 */
 function KindMark({ meta }: { meta: LayoutVersionMeta }) {
   const kind = versionKind(meta)
   if (kind === 'named') {
     return (
-      <Badge tone="accent" data-timeline-kind="named">
+      <span className="sr-only" data-timeline-kind="named">
         {vd('kind.named')}
-      </Badge>
+      </span>
     )
   }
   if (kind === 'moment' && meta.moment) {
     return (
-      <Badge data-timeline-kind="moment" data-timeline-moment={meta.moment}>
+      <span className="shrink-0 type-meta" data-timeline-kind="moment" data-timeline-moment={meta.moment}>
         {vd(`moment.${meta.moment}`)}
-      </Badge>
+      </span>
     )
   }
   return (
@@ -1517,6 +1519,8 @@ function NodeDiff({ versionDoc, currentDoc }: { versionDoc: FigureDocument; curr
   const diff = useMemo(() => diffDocs(versionDoc, currentDoc), [versionDoc, currentDoc])
   if (diff.length === 0) return <p className="type-caption">{vd('noDiff')}</p>
   return (
+    <>
+    <h3 className="type-section pb-1.5">{vd('diffTitle')}</h3>
     <ul data-timeline-diff>
       {diff.map((d, i) => (
         <li key={i} className="flex items-start gap-1.5 py-0.5 text-sm text-ink-2">
@@ -1533,6 +1537,7 @@ function NodeDiff({ versionDoc, currentDoc }: { versionDoc: FigureDocument; curr
         </li>
       ))}
     </ul>
+    </>
   )
 }
 
@@ -1740,7 +1745,6 @@ function PreviewBody({
           )}
         </div>
         <aside className="w-64 shrink-0 overflow-y-auto border-l border-border px-3 py-2">
-          <h3 className="type-section pb-1.5">{vd('diffTitle')}</h3>
           {momentDoc ? <NodeDiff versionDoc={momentDoc} currentDoc={currentDoc} /> : null}
         </aside>
       </div>

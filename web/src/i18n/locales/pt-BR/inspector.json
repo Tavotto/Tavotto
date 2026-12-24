@@ -64,9 +64,7 @@
     "spacingV": "Espaçamento vertical",
     "spacingVTitle": "Espaçamento vertical; o primeiro objeto permanece fixo",
     "title": "Alinhar à prancheta",
-    "titleMulti_one": "Organizar · {{count}} selecionado",
-    "titleMulti_many": "Organizar · {{count}} selecionados",
-    "titleMulti_other": "Organizar · {{count}} selecionados",
+    "titleMulti": "Organizar",
     "ungroup": "Desagrupar",
     "ungroupTip": "Desfazer os grupos da seleção",
     "uniform": "Igualar",
@@ -163,19 +161,15 @@
     "presetGroup": "Predefinições de página",
     "presets": {
       "double": {
-        "hint": "{{w}} mm — largura de duas colunas do perfil de publicação atual",
         "label": "Duas colunas"
       },
       "full": {
-        "hint": "180×240 mm — mancha gráfica de página inteira",
         "label": "Página inteira"
       },
       "single": {
-        "hint": "{{w}} mm — largura de uma coluna do perfil de publicação atual",
         "label": "Uma coluna"
       },
       "square": {
-        "hint": "100×100 mm",
         "label": "Quadrado"
       }
     },
@@ -196,7 +190,9 @@
     "transparent": "Transparente",
     "transparentBg": "Fundo transparente",
     "viewAids": "Recursos de exibição",
-    "singleEdit": "Edição de figura única",
+    "viewMode": "Exibição",
+    "viewFigure": "Figura",
+    "viewPage": "Página",
     "sizeMeta": "{{w}} × {{h}} mm",
     "preset": "Predefinição",
     "presetCustom": "Personalizado",
@@ -212,6 +208,7 @@
     "customColormap": "Mapa de cores personalizado ({{value}})",
     "customColormapName": "Personalizado",
     "customLineStyle": "Estilo de linha personalizado ({{value}})",
+    "customLineStylePlain": "Estilo de linha personalizado",
     "hatch": {
       "back": "Barra invertida",
       "backDense": "Barra invertida densa",
@@ -251,7 +248,7 @@
     "resetDiagram_other": "Redefinir marcas de escala e bordas conforme o script ({{count}} itens)",
     "spinePerSide": "Definir cada lado separadamente",
     "spineSidesDiffer": "Lados diferentes",
-    "legendPositionWithin": "Em relação a {{label}}",
+    "legendPositionWithin": "Dentro de {{label}}",
     "viewAngle": "Vista: elevação {{elev}}°, azimute {{azim}}°, rolagem {{roll}}°",
     "legendOutsideAria": "Posição externa",
     "legendPreviewAria": "Pré-visualização da posição: os limites do contêiner e o local da legenda",
@@ -340,11 +337,10 @@
     "foldTickMinor": "Marcas secundárias",
     "foldTickPlacement": "Posição das marcas",
     "groupFrame": "Bordas",
+    "spineAllSides": "Todos os lados",
     "groupTicksGrid": "Marcas de escala e grade",
     "hatchFollowEdge": "Seguir a borda",
-    "hiddenElements_one": "Elementos ocultos ({{count}})",
-    "hiddenElements_many": "Elementos ocultos ({{count}})",
-    "hiddenElements_other": "Elementos ocultos ({{count}})",
+    "hiddenElements": "Elementos ocultos",
     "hint": {
       "scatterSize": "O valor é uma área (pt²); ao dobrá-lo, os pontos ficam cerca de 1,4× mais largos."
     },
@@ -443,6 +439,8 @@
     "colourbarTickLabels": "Rótulos da barra de cores “{{value}}”",
     "bar": "Barra {{value}}",
     "barSeries": "Série de barras {{value}}",
+    "frameEdges": "Moldura {{value}}",
+    "dataUnit": "unidades de dados",
     "barSeriesNamed": "Série de barras “{{value}}”",
     "colorbar": "Barra de cores",
     "colorbarAxes": "Eixo da barra de cores",
@@ -455,6 +453,12 @@
     "legendTitleNamed": "Título da legenda “{{value}}”",
     "line": "Linha {{value}}",
     "lineNamed": "Linha “{{value}}”",
+    "summaryLine": "Linha de resumo",
+    "summaryLineNamed": "Linha de resumo “{{value}}”",
+    "fitLine": "Linha de ajuste",
+    "fitLineNamed": "Linha de ajuste “{{value}}”",
+    "identityLine": "Linha y = x",
+    "identityLineNamed": "Linha y = x “{{value}}”",
     "scatterNamed": "Dispersão “{{value}}”",
     "scatterSeries": "Série de dispersão {{value}}",
     "shape": "Forma {{value}}",
@@ -757,8 +761,6 @@
     "membersTitle": "Membros"
   },
   "objectActions": "Ações do objeto",
-  "overlay": "Sobreposição",
-  "overlayTip": "A janela está estreita, por isso o painel direito se sobrepõe à prancheta",
   "panel": {
     "appearance": "Aparência",
     "aspect": "Proporção original",
@@ -797,8 +799,8 @@
     "morePanels_one": "Mais {{count}} figura não exibida",
     "morePanels_many": "Mais {{count}} figuras não exibidas",
     "morePanels_other": "Mais {{count}} figuras não exibidas",
-    "native": "Original: {{size}}",
-    "nativeMixed": "Vários tamanhos originais",
+    "native": "Orig. {{size}}",
+    "nativeMixed": "Vários",
     "nativeSize": "Tamanho original",
     "nativeSizeTip": "Voltar ao tamanho do material em mm",
     "nativeTip": "Tamanho do próprio material: {{w}} × {{h}} cm",
@@ -1173,7 +1175,6 @@
   "tabsLabel": "Modo do painel direito",
   "text": {
     "addBackground": "Adicionar fundo",
-    "effectNone": "Nenhum",
     "addBorder": "Adicionar traçado",
     "align": "Alinhar",
     "alignCenter": "Centralizar",
@@ -1406,17 +1407,17 @@
     "rerender": "Renderizar novamente",
     "sizeMismatch": "O tamanho da página após a gravação não é o esperado. O arquivo foi substituído; o original está na pasta de backup acima.",
     "sourceChanged": "{{file}} foi alterado fora deste aplicativo. Recarregue a biblioteca de figuras e grave novamente.",
-    "statusPlain": "Gravado nos arquivos originais: {{files}} (backup em {{dir}})",
-    "statusWithAnnotations_one": "Gravado nos arquivos originais: {{files}} (incluindo {{count}} anotação; backup em {{dir}})",
-    "statusWithAnnotations_many": "Gravado nos arquivos originais: {{files}} (incluindo {{count}} anotações; backup em {{dir}})",
-    "statusWithAnnotations_other": "Gravado nos arquivos originais: {{files}} (incluindo {{count}} anotações; backup em {{dir}})",
+    "statusPlain": "Gravado nos arquivos originais: {{files}}",
+    "statusBackup": "Backup em {{dir}}",
+    "statusWithAnnotations_one": "Gravado nos arquivos originais: {{files}} (incluindo {{count}} anotação)",
+    "statusWithAnnotations_many": "Gravado nos arquivos originais: {{files}} (incluindo {{count}} anotações)",
+    "statusWithAnnotations_other": "Gravado nos arquivos originais: {{files}} (incluindo {{count}} anotações)",
     "summaryMany_one": "Gravando {{count}} alteração nos arquivos originais de {{panels}} figuras",
     "summaryMany_many": "Gravando {{count}} alterações nos arquivos originais de {{panels}} figuras",
     "summaryMany_other": "Gravando {{count}} alterações nos arquivos originais de {{panels}} figuras",
     "summaryOne_one": "Gravando {{count}} alteração nos arquivos originais de “{{stem}}”",
     "summaryOne_many": "Gravando {{count}} alterações nos arquivos originais de “{{stem}}”",
     "summaryOne_other": "Gravando {{count}} alterações nos arquivos originais de “{{stem}}”",
-    "targetsLabel": "Estes arquivos da pasta “{{dir}}” serão substituídos",
     "targetsLabelNoDir": "Estes arquivos serão substituídos",
     "title": "Gravar no arquivo original",
     "topBarReadOnly": "A opção “Permitir gravação nos arquivos originais” está desativada neste projeto. Ative-a nas configurações do projeto.",
@@ -1491,6 +1492,7 @@
     "modeShort": "TeX",
     "formatBar": "Formatação do texto",
     "preview": "Pré-visualização da fórmula",
+    "previewUnknown": "{{symbol}} não reconhecido",
     "previewNoRuntime": "Nenhum ambiente de composição tipográfica disponível"
   },
   "gradientStops": {

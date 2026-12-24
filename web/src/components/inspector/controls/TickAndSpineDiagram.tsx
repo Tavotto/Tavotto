@@ -81,7 +81,7 @@ export const TICK_SPINE_PROPS = [
 type Side = 'top' | 'bottom' | 'left' | 'right'
 const SIDES: Side[] = ['top', 'right', 'bottom', 'left']
 
-/** 中央坐标框（viewBox 220×148）：四周留出内外两条命中带的余量 */
+/** 中央坐标框（viewBox 220×124；上下最外几格只有悬停底色，溢出到间距里）：四周留出内外两条命中带的余量 */
 const BOX = { x: 38, y: 22, w: 144, h: 100 }
 
 const spinePath = (side: Side): string => {
@@ -411,9 +411,9 @@ export function TickAndSpineDiagram({ adapter }: { adapter: TickSpineAdapter }) 
 
   return (
     <div className="flex flex-col gap-2">
-      <div className="relative flex justify-center pb-2 pt-1">
+      <div className="relative flex justify-center">
         <svg
-          viewBox="0 0 220 148"
+          viewBox="0 10 220 124"
           className="w-full max-w-[220px] overflow-visible text-ink"
           aria-label={ctl('tickSpineDiagram')}
           aria-describedby={hintId}

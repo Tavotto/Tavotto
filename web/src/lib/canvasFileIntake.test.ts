@@ -610,7 +610,7 @@ describe('说给用户的那一句', () => {
     expect(say()).toContain('custom.opju')
     expect(say()).toContain('引用表达式')
     expect(say()).toContain('labels.opju')
-    expect(say()).toContain('格式代码')
+    expect(say()).toContain('Origin 代码')
   })
 
   it('分别提示已导入的报表外观与未解析的单元格', () => {

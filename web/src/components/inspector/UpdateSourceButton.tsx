@@ -4,7 +4,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Check, FileUp, RotateCcwClock, ShieldAlert, TriangleAlert } from '@/components/ui/icons'
 import { Details, Summary } from '../ui/Details'
-import { PathSentence } from '../ui/MiddleEllipsis'
+import { MiddleEllipsis, PathSentence } from '../ui/MiddleEllipsis'
 import { ICON_SIZE, IconSlot } from '@/components/ui/Icon'
 import { ApiError, backendErrorMsg, updateSourceFiles, type WriteBackDiff } from '@/lib/api'
 import { formatMessage, msg, t as translate } from '@/i18n'
@@ -439,15 +439,19 @@ export function WriteBackDialog({
           useAnn
             ? msg(
                 'writeBack.statusWithAnnotations',
-                { files: listJoin(res.updated), count: annCount, dir: res.backup_dir },
+                { files: listJoin(res.updated), count: annCount },
                 'inspector',
               )
             : msg(
                 'writeBack.statusPlain',
-                { files: listJoin(res.updated), dir: res.backup_dir },
+                { files: listJoin(res.updated) },
                 'inspector',
               ),
           'done',
+          // 备份位置放第二行、路径中间省略（与「导出完成」同一种提示），不把整条绝对路径塞进正文
+          res.backup_dir
+            ? { subline: msg('writeBack.statusBackup', undefined, 'inspector'), sublinePath: res.backup_dir }
+            : undefined,
         )
     } catch (e) {
       // 框开着期间原图被换过：后端已拒绝且零改动；把素材列表刷新到最新，用户关掉重开即以新版为基线
@@ -501,11 +505,9 @@ result ? (
           <div className="flex flex-col gap-2 rounded-lg bg-group p-3">
             <p className="flex items-center gap-1.5 text-xs font-medium text-ink-2">
               <TriangleAlert size={ICON_SIZE.xs} aria-hidden className="shrink-0 text-ink-3" />
-              {figuresDir ? (
-                <PathSentence sentence={(slot) => wb('targetsLabel', { dir: slot })} path={figuresDir} className="flex-1" />
-              ) : (
-                wb('targetsLabelNoDir')
-              )}
+              <span className="shrink-0">{wb('targetsLabelNoDir')}</span>
+              {/* 目录靠右、中间省略：不嵌进句子中间，长路径省略后句尾不会空出一截 */}
+              {figuresDir && <MiddleEllipsis text={figuresDir} kind="path" className="flex-1 text-right font-normal text-ink-3" />}
             </p>
             <ul className="flex flex-col gap-1">
               {targetFiles.map((f) => (
@@ -579,7 +581,8 @@ result ? (
               data-write-back="confirm"
               variant="primary"
               size="lg"
-              disabled={editCount === 0 || readOnly}
+              // 当前版本写不回去：再点一次结果一样，不留一颗点了没用的主按钮
+              disabled={editCount === 0 || readOnly || error?.api?.body?.code === 'write_back_future_props'}
               title={readOnly ? wb('readOnlyTitle') : undefined}
               loading={busy}
               loadingLabel={wb('rewriting')}

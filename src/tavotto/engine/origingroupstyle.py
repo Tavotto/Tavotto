@@ -125,6 +125,7 @@ class StyleSlot:
     frame: tuple[int, int, int]
     offset: int
     activate: IncrementActivation | None = None
+    short: bool = False  # from a 10.4 group with a two or three word increment table
 
     def original(self, raw):
         if self.activate:
@@ -279,9 +280,42 @@ def independent_scatter_group(curves):
     )
 
 
+def _short_scatter_group(raw, curves):
+    """A 10.4 scatter group: every point set draws its head's symbol (black if automatic).
+
+    The group advances the line colour, which a scatter does not paint, and ignores
+    the members' own colour and shape.
+    """
+    head = curves[0][0]
+    uid = _word(head, 386)
+    if (
+        not uid
+        or head[24]
+        or head[302:306] != opju.AUTO_COLOR
+        or any(r[76] != 201 for r, *_ in curves)
+    ):
+        return {}
+    lists = _style_lists(raw, {uid}, streaming=True)
+    style = lists[uid][1]
+    if (_word(style, 4), _word(style, 12)) != (0x10004, 31):
+        return {}
+    _sequential_slots(raw, curves, ((0,),), line_styles=lists)
+    shape = opju.MARKERS.get(head[23])
+    if shape is None:
+        raise OriginFormatError("Unsupported Origin marker")
+    ink = "#000000" if head[306:310] == opju.AUTO_COLOR else opju.color(head, 306)
+    return {
+        (i + 1, prop): (value, None)
+        for i in range(len(curves))
+        for prop, value in (("color", ink), ("marker", shape))
+    }
+
+
 def linked_symbols(raw, curves, *, scatter_groups=False, layout=None, detailed=True):
     """Resolve the project-owned inks and marker shapes for a sequential plot group."""
     sequential = sequential_group(curves)
+    if sequential and len(curves) > 1 and (shared := _short_scatter_group(raw, curves)):
+        return shared
     if (
         detailed
         and sequential
@@ -332,7 +366,10 @@ def linked_symbols(raw, curves, *, scatter_groups=False, layout=None, detailed=T
     if not sequential or any(
         r[76] != 202 or r[24] or r[302:310] != opju.AUTO_COLOR * 2 for r, *_ in curves
     ):
-        raise OriginFormatError("Unsupported Origin line and symbol colour binding")
+        raise OriginFormatError(
+            "Unsupported Origin line and symbol colour binding: symbol colours set apart "
+            "from the line colours cannot be restored yet"
+        )
     return _sequential_slots(raw, curves, ((0,), (0, 3)), solid_symbols=True)
 
 
@@ -491,8 +528,9 @@ def _group_slots_with_mode(
         or _word(style, 8)
         or (
             count != 23
+            and (version, count) != (0x10004, 31)
             and not early_flat
-            and (line_styles is None or (version, count) not in ((0x10001, 19), (0x10004, 31)))
+            and (line_styles is None or (version, count) != (0x10001, 19))
         )
     ):
         raise OriginFormatError("Unknown Origin increment list")
@@ -515,11 +553,29 @@ def _group_slots_with_mode(
     patterned = column_group and active == (1, 6)
     symbol_tops = column_group and active == (4, 1, 3)
     column_tops = column_group and (12 in active or symbol_tops)
-    if column_group:
+    flags = _word(style, at)
+    # Origin 2027 (10.4) group block, against the 23-list form:
+    #   +4   version 0x10004 (both exist; only this one carries 31 lists)
+    #   +12  list count 31: lists 23..30 are appended. A default group selects
+    #        list 0 or 1 only, so none of the appended lists is ever read.
+    #   end  increment table of 8 or 12 bytes (was one word per list): word i is 1
+    #        when list i advances. Subgroup table is all zero, flags are 5.
+    # Anything else in the block still refuses.
+    # The closing selector block tells it apart from an older 31-list group that
+    # happens to pad its increment table to the same size.
+    short = (
+        (version, count) == (0x10004, 31)
+        and _word(style, at + 4) in (8, 12)
+        and style[-len(_selector_tail(8)) :] == _selector_tail(8)
+    )
+    if short:
+        group_flags = 5
+    elif count == 31 and line_styles is None:
+        raise OriginFormatError("Unknown Origin increment list")
+    elif column_group:
         group_flags = 5 if active == (1,) or patterned or column_tops else 3
     elif spectrum_indices is not None or line_styles is not None:
         group_flags = (3, 5)
-    flags = _word(style, at)
     if group_flags is not None and flags not in (
         group_flags if isinstance(group_flags, tuple) else (group_flags,)
     ):
@@ -528,7 +584,27 @@ def _group_slots_with_mode(
     increments, at = _block(style, at + 4)  # skip the native group flags
     subgroups, at = _block(style, at)
     slots_by_field = {}
-    if early_flat and solid_symbols:
+    if short:
+        # Only what the 10.4 controls show: colour (and column fill) advance by
+        # one, every other field follows the group's head. The eight appended
+        # lists are never selected here, so their contents are not read.
+        name, tail = _block(style, at)
+        if (
+            active not in ((0,), (0, 1))
+            or outlined
+            or waterfall
+            or binned_fill
+            or group_fill
+            or spectrum_indices is not None
+            or depth_palette is not None
+            or name not in (b"\0", b"<auto>\0")
+            or style[tail:] != _selector_tail(8)
+            or subgroups != bytes(len(increments))
+            or [v[0] for v in struct.iter_unpack("<I", increments)]
+            != [int(i in active) for i in range(len(increments) // 4)]
+        ):
+            raise OriginFormatError("Unsupported Origin 10.4 group increments")
+    elif early_flat and solid_symbols:
         # Early line + symbol groups share the stroke palette. With no
         # subgroups the two active selectors advance together.
         name, tail = _block(style, at)
@@ -618,9 +694,13 @@ def _group_slots_with_mode(
             or style[at:] != _selector_tail(8 if symbol_tops else 0)
         ):
             raise OriginFormatError("Unsupported native column-top subgroup selector")
-    elif (outlined or (column_group and active != (1,))) and bytes(style[at:]) != b"\x01\0\0\0\0":
+    elif (
+        not short
+        and (outlined or (column_group and active != (1,)))
+        and bytes(style[at:]) != b"\x01\0\0\0\0"
+    ):
         raise OriginFormatError("Unsupported indexed column subgroup settings")
-    if column_group and active == (1,):
+    if column_group and active == (1,) and not short:
         name, at = _block(style, at)
         single_stack = name == b"<auto>\0" and style[at:] == _selector_tail(8)
         if single_stack:
@@ -715,6 +795,18 @@ def _group_slots_with_mode(
         required = max(indices) + 1 if indices is not None else len(curves)
         if len(values) % 4 or (index in active and len(values) < 4 * required):
             raise OriginFormatError("Origin group increments reuse a style slot")
+        if index not in active and short:
+            # The table is too short to switch this list on, and Origin ignores a
+            # member's own setting: every plot shows the head's, with no slot.
+            if index == 3:
+                fields.update(
+                    {
+                        (i + 1, prop): (GROUP_SYMBOLS[_word(defaults[3], 0)], None)
+                        for i in range(len(curves))
+                    }
+                )
+                continue
+            raise OriginFormatError("Missing native group increment field")
         if index not in active:
             if len(increments) < (index + 1) * 4:
                 raise OriginFormatError("Missing native group increment field")
@@ -755,7 +847,7 @@ def _group_slots_with_mode(
                 if code not in GROUP_SYMBOLS or (code == 14 and not (solid_symbols or outlined)):
                     raise OriginFormatError("Unsupported Origin group marker")
                 value = GROUP_SYMBOLS[code]
-            fields[i + 1, prop] = value, StyleSlot(frame, start + offset + at, activate)
+            fields[i + 1, prop] = value, StyleSlot(frame, start + offset + at, activate, short)
     return fields, flags
 
 
@@ -990,10 +1082,15 @@ def column_body(
     pigment, slot = paints[i, "facecolor"]
     remember(owner, "facecolor", record, (194, slot), "group_color")
     if (i, "color") in paints:
-        if head[FILL_FLAGS] != 12:
-            raise OriginFormatError("Unsupported indexed column brush settings")
         style["edgecolor"], outline = paints[i, "color"]
         remember(owner, "edgecolor", record, (210, outline), "group_color")
+        # 10.4 leaves the flag byte clear on a default column. Both transparencies
+        # are then zero, so there is no opacity whose meaning would be open.
+        plain = outline.short and not any(
+            head[at] for at in (FILL_FLAGS, FILL_TRANSPARENCY, LINE_TRANSPARENCY)
+        )
+        if not plain and head[FILL_FLAGS] != 12:
+            raise OriginFormatError("Unsupported indexed column brush settings")
         style["fill_opacity"] = (OPACITY_STEPS - head[FILL_TRANSPARENCY]) / OPACITY_STEPS
         if pigment is None:
             style["face_tint"] = 65

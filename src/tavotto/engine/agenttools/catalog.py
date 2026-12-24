@@ -8,7 +8,7 @@
 * 修复：`fixtools.REGISTRY`（44 个，`fix` 任务；R 修复会话另限 `R_SESSION_TOOLS`），以及 fix-mcp 转换模式的
   `write_conversion_target`（`fix_convert` 任务）。
 
-**目录的条目 = 一个「路线 × 任务」里的一个工具**。同名不同义的（内置 `read_file` 在 `figure_edit` 与 `fix` 里不是一回事，
+**目录的条目 = 一个「路线 × 任务」里的一个工具**（宿主合并成组的，一个 `mode` 一条：`key` 用合并前的名字，`wire_name` 是对外名）。同名不同义的（内置 `read_file` 在 `figure_edit` 与 `fix` 里不是一回事，
 `ask_user` / `finish` 各任务各一份）按任务拆成不同条目，**不要合并**。对外名：宿主 = `tavotto_<name>`，内置 = `<name>`；
 宿主 `tavotto_x` 与内置 `x` 是同一个能力时用 `pair` 互相指认（数据出图的两个，与看表结构 `tavotto_data_layout` ↔ `look_table`）。
 
@@ -102,7 +102,7 @@ TIERS = frozenset({"observe", "run", "tavotto", "listed", "user_env", "outward"}
 class ToolSpec:
     key: str  # 目录内唯一：宿主 `host:<对外名>`，内置 `<task>:<对外名>`
     name: str  # 基名：宿主去掉 `tavotto_` 前缀，内置原名
-    wire_name: str  # 模型 / 宿主实际看到的名字
+    wire_name: str  # 模型 / 宿主实际看到的名字（宿主合并过的几条共用一个，见 `mode`）
     route: str  # HOST | BUILTIN
     task: str  # 内置：TASKS 之一；宿主：""
     group: str
@@ -114,6 +114,37 @@ class ToolSpec:
     #: 内置路线：True = 不在任务的默认工具组里，模型经 `more_tools` 按需取（ADR 0248 §三；`agenttools/ondemand.py`）。
     #: 第 13 期逐组补齐。
     on_demand: bool = False
+    #: 宿主路线：合并成组的工具里这条能力对应的 `mode`（ADR 0248 §二，第 12 期）；没合并的为空。
+    mode: str = ""
+
+
+#: 合并前的基名 → (对外基名, mode)。与插件的 `tavotto_mcp/merged.GROUPS` 对拍（插件要能配更早的引擎，不能从这里取）。
+HOST_MERGED: dict[str, tuple[str, str]] = {
+    "layout_annotate_plan": ("layout_annotate", "plan"),
+    "layout_annotate_apply": ("layout_annotate", "apply"),
+    "layout_annotate_undo": ("layout_annotate", "undo"),
+    "layout_edit_plan": ("layout_edit", "plan"),
+    "layout_edit_apply": ("layout_edit", "apply"),
+    "layout_arrange_plan": ("layout_arrange", "plan"),
+    "layout_arrange_apply": ("layout_arrange", "apply"),
+    "layout_draw_plan": ("layout_draw", "plan"),
+    "layout_draw_apply": ("layout_draw", "apply"),
+    "suggest_plan": ("suggest", "plan"),
+    "suggest_apply": ("suggest", "apply"),
+    "suggest_status": ("suggest", "status"),
+    "run_settings_plan": ("run_settings", "plan"),
+    "run_settings_apply": ("run_settings", "apply"),
+    "run_settings_undo": ("run_settings", "undo"),
+    "reference_attach": ("reference", "attach"),
+    "reference_outline": ("reference", "outline"),
+    "reference_finish": ("reference", "finish"),
+    "share_review": ("review_link", "share"),
+    "review_feedback": ("review_link", "feedback"),
+    "reply_review": ("review_link", "reply"),
+    "resolve_review": ("review_link", "resolve"),
+    "list_journals": ("journals", "list"),
+    "get_journal_facts": ("journals", "facts"),
+}
 
 
 # --------------------------------------------------------------------------- 宿主 MCP（逐名清单与引入期号见 `tests/test_agent_tool_parity.py` 的 `HOST_TOOLS`，这里不写总数）
@@ -129,11 +160,11 @@ def _h(
     pair: str = "",
     note: str = "",
 ) -> ToolSpec:
-    wire = HOST_PREFIX + name
+    public, mode = HOST_MERGED.get(name, (name, ""))
     return ToolSpec(
-        key=f"{HOST}:{wire}",
+        key=f"{HOST}:{HOST_PREFIX}{name}",
         name=name,
-        wire_name=wire,
+        wire_name=HOST_PREFIX + public,
         route=HOST,
         task="",
         group=group,
@@ -142,10 +173,11 @@ def _h(
         impl=f"{_SERVER}::{builder}",
         pair=pair,
         note=note,
+        mode=mode,
     )
 
 
-_T = "_tools"
+_T = "_inner_tools"
 _HOST: tuple[ToolSpec, ...] = (
     _h("health", "project", "observe", _T),
     _h("feedback", "project", "outward", "_feedback_tool", "feedback"),
@@ -593,7 +625,7 @@ _BUILTIN_RUNNER: tuple[ToolSpec, ...] = (
         "observe",
         _LY,
         on_demand=True,
-        note="排版补丁完整词汇的只读取回；宿主侧同一份词汇直接写在 tavotto_layout_edit_plan 的说明里",
+        note="排版补丁完整词汇的只读取回；宿主侧同一份词汇直接写在 tavotto_layout_edit 的说明里",
     ),
     # 期刊线索与外部审阅（第 13 期 D）：线索只打开填好的反馈窗、由用户提交，故记 tavotto（ADR 0248 §五 修订）
     _b(
@@ -841,7 +873,7 @@ def specs(route: str | None = None, task: str | None = None) -> list[ToolSpec]:
 EXCLUDED: dict[str, str] = {
     "host:tavotto_suggest_apply": "内置不给：应用建议由用户在窗口里的待办卡上点「改这 N 项」完成，不让模型替用户勾选。",
     "host:tavotto_layout_draw_plan": "内置不给：从零画整张图要用用户自己连的模型（Pro），内置 AI 的额度不包含；桌面改图助手连自己的模型时直接回 draw_svg。",
-    "host:tavotto_layout_draw_apply": "内置不给：同 tavotto_layout_draw_plan。",
+    "host:tavotto_layout_draw_apply": "内置不给：同上一条。",
     "host:tavotto_health": "内置不给：引擎就在本进程里，没有「插件连不上引擎」这回事；说明写进提示词。",
     "host:tavotto_guide": "内置不给：引擎就在本进程里；使用说明写进内置提示词，不再经工具取回。",
     "host:tavotto_refresh_project": "内置不给：界面自己会刷新。",
@@ -861,7 +893,7 @@ LOOP_NATIVE: dict[str, str] = {
         if s.task == "figure_edit" and not s.on_demand
     },
     **{s.key: _NATIVE_CONVERT for s in _BUILTIN_RUNNER if s.task == "convert_to_editable"},
-    "builtin:figure_edit:layout_edit_reference": "宿主不缺：排版补丁的完整词汇本来就在 tavotto_layout_edit_plan 的工具定义里；内置为省每轮字数改成按需取回。",
+    "builtin:figure_edit:layout_edit_reference": "宿主不缺：排版补丁的完整词汇本来就在 tavotto_layout_edit 的工具定义里；内置为省每轮字数改成按需取回。",
     **{s.key: _NATIVE_PREPARE for s in _BUILTIN_RUNNER if s.task == "data_prepare" and not s.pair},
     "builtin:data_figure_chat:ask_user": "对话循环的收尾原语：宿主改用 next: ask_user 把问题交给用户。",
     "builtin:fix:ask_user": "修复会话的提问：宿主落成 next: ask_user（同一个确认，换成宿主自己的问答）。",

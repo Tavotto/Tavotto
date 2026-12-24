@@ -202,11 +202,36 @@ Enter / 点选写入文档（一次 commit、一步撤销），Esc 关上画布�
 - 版本节点与版本恢复带着它；复制画布时面板 id 一起换。打开着的排版并入插件写色时，登记按条三方合并。
 - 旧版本打开：当不认识的键原样保留；那几格在换配色时被当作手改跳过，不会给别的图上色。
 
+## 修订（2026-12-24）：数值配色与自建配色的数据层
+
+维护者 2026-12-24 同意开工「热图等数值配色，以及导入、自建配色」。这一节只定引擎、目录与存储；界面入口另开 PR，先过 Desk。
+
+- **不注册名字，写定义**：`cmap` override 多收一种取值 `{"name", "stops": ["#rrggbb", …], "discrete": bool}`（`colorscale.cmap_definition` 是唯一判据：2–256 色、
+  名字不超过 80 字；不合规这一条应用失败并说明，不截断）。原计划「四处注册同一份定义」作废：注册名要求热态、冷重放、写回子进程、
+  用户自己的解释器、换一台机器都先装好同一张表，漏一处就是「未知色图」；色标跟着值走，这些地方读到的是同一份，目录以后更新也不动已存下的图。名字字符串照旧可用。
+- **一处落地**：`colorscale.resolve_cmap` 把定义造成 `LinearSegmentedColormap` / `ListedColormap`，只在 `colorbarmodel.set_member_cmap` 调——色阶组广播、图像、色条都经它。
+  导出脚本由 `scriptadjust._cmap_literal` 写成同样的那一句 matplotlib 代码，用户的解释器不需要装 Tavotto。
+- **manifest**：`cmap` 字段加 `accepts_definition: true`（matplotlib 路径才发；原生适配器与老引擎不发，前端据此决定摆不摆）；`cmap_current` / `cmap_original` 是写进来的定义时带
+  `definition`，与脚本自己的自定义色图分开。加字段，不升协议版本。
+- **目录**：`palettes.json` 加顶层数组 `colormaps`（`kind`: `sequential` / `diverging` / `cyclic`，色标在 `stops`）。与 `palettes`（只有 `categorical`）分开放：连续色图不许混进分类配色里。
+  来源只用已登记的 Crameri、Paul Tol、ColorBrewer。色标数由生成脚本按误差挑：按 matplotlib 的线性插值还原，任一通道与原色图相差不超过 1.1/255。
+- **自建配色**：`profilestore` 加 kind `palette`，内容 `{use: "categorical" | "colormap", colors, discrete}`；颜色与色图定义同一条判据，存得下的就用得上。跨项目，在用户数据目录，不进项目。
+- **界面（第二个 PR）**：
+  - 属性栏「色图」：引擎说 `accepts_definition` 才分组列（我的配色 → 连续 → 发散 → 循环 → Matplotlib 内置），底部一排小图标「反转方向」「新建配色」「配色库」；否则与从前逐项相同。
+    反转：定义把色标倒过来、名字加 `_r`（再反一次去掉）；注册名写 matplotlib 自带的 `<名字>_r`；脚本自定义的不给。
+  - 画布「配色」的方案列表多一组「我的配色」。`colorKeys.scheme` 写 `user.<id>.<修订号>`，同时把名字与颜色快照写进 `colorKeys.custom`：换机器、删掉那套之后文档仍知道自己用的颜色；
+    换回目录方案时快照去掉。改过颜色的配色是新 id，用着旧颜色的画布不会被说成「已经是这一套」。
+  - 新建对话框两处共用（`components/palette/PaletteLibraryDialog.tsx`），识别在 `lib/palette/parseColors.ts`：hex、`rgb()`、R / Python 列表、数字表、ParaView / Plotly `.json`、`.cpt`、`.gpl`、RIFF `.pal`。
+    认不出就说认不出，不猜一半；不等距的重采样成等距。没有后端的地方（演练场、内嵌画布）不摆「新建」。
+    新建从图上现在的颜色起步（连续色图取五个）；「再加一种」由 `lib/palette/nextColor.ts` 推出，加号里就是那种颜色，悬停时色带先预览。
+  - 「配色库」与新建在同一个对话框里：自建的可编辑、删除（可撤销），点一下就用上；分组由打开它的地方给（`store/paletteLibraryStore.ts`）。
+  - 图片取色仍未做。
+- 已知边界：等高线的色图改动写不进导出脚本（对注册名同样如此，既有限制），照旧列进未写出的清单。
+
 ## 不做（留给后续期）
 
-- 数值色图（热图、等高线、`c=数组`）的目录色图注册：worker、冷重放、导出 .py、写回四处要注册同一份定义，第二期。
 - 「按原色替换」（seaborn hue、箱线；逐柱着色已由 2026-12-11 修订处理，小提琴 / 箱线主体已于 2026-12-10 修订做完），伴随元素（误差带、误差棒）挂到主元素；有序组走色阶、成对组走深浅，第二期。
-- 自定义 / 导入（粘贴 hex、图片取色、.json，#1487）、从原图修复、预检里的一致性体检、导出成代码，第三期。
+- 自定义 / 导入（粘贴 hex、图片取色、.json，#1487）的界面、从原图修复、预检里的一致性体检、导出成代码，第三期（数据层见 2026-12-24 修订）。
 - 跨画布导入色键表、Agent / MCP 工具，第四期。
 
 ## 后果

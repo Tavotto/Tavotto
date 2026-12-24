@@ -149,6 +149,9 @@ METHODS: dict[str, tuple[str, str, str]] = {
     "line_points": ("coded", "trend", "原始点 + 连线（有序横轴）"),
     "line_band": ("coded", "trend", "汇总线 + 误差带 + 原始点"),
     "line_units": ("coded", "trend", "逐个体连线（需确认个体编号）"),
+    # 已经算好的生存率表（ADR 0178 修订 2026-12-24）
+    "step_line": ("coded", "trend", "阶梯线"),
+    "km_curve": ("coded", "trend", "生存曲线（逐个体记录算 Kaplan–Meier）"),
     "scatter_fit": ("coded", "relationship", "散点 + 描述性拟合线"),
     "scatter": ("coded", "relationship", "散点"),
     # 平面分布图（ADR 0178 修订 2026-12-11）：两个位置坐标 + 颜色量；规则只在坐标名字成对、位置几乎不重复时给，现成用例里只有显微坐标那一条（HO-15）是它的形状
@@ -172,7 +175,6 @@ METHODS: dict[str, tuple[str, str, str]] = {
     "bar_points": ("legal_uncoded", "comparison", "均值柱 + 原始点"),
     "median_points": ("legal_uncoded", "comparison", "抖动点 + 中位数 / IQR"),
     "points_mean_logy": ("legal_uncoded", "comparison", "抖动点 + 均值线，纵轴取对数"),
-    "step_line": ("legal_uncoded", "trend", "阶梯线"),
     # 下面两个没有自己的码：横轴按倍数取值时规则给的就是它们（`ai_data_recipe._geometric_x`），候选码仍是 `line_points` / `line_band`
     "line_points_logx": ("legal_uncoded", "trend", "原始点 + 连线，横轴取对数"),
     "line_band_logx": ("legal_uncoded", "trend", "汇总线 + 误差带，横轴取对数"),
@@ -190,6 +192,21 @@ METHODS: dict[str, tuple[str, str, str]] = {
     "peak_fit": ("coded", "trend", "分峰拟合图：原始点 + 背景、包络线、各个峰"),
     "peak_fit_raised": ("coded", "trend", "分峰拟合图，峰叠到背景上"),
     "forest": ("coded", "interval", "森林图：估计值 + 表里现成的置信区间"),
+    "bubble": ("coded", "special", "气泡图：面积 = 第三个量"),
+    "event_raster": ("coded", "special", "事件栅格"),
+    "beeswarm": ("coded", "special", "SHAP 蜂群"),
+    "signal_stack": ("coded", "special", "信号堆叠"),
+    "ridgeline": ("coded", "special", "山脊图"),
+    "radar": ("coded", "special", "雷达图"),
+    "sankey": ("coded", "special", "桑基图"),
+    "network": ("coded", "special", "环形网络图"),
+    "pie": ("coded", "special", "饼图（只作备选）"),
+    "curves_3d": ("coded", "special", "三维曲线"),
+    "ridges_3d": ("coded", "special", "立体山脊图"),
+    "shap_dashboard": ("coded", "special", "SHAP 组合图"),
+    "tauc": ("coded", "special", "Tauc 图"),
+    "offset_lines": ("coded", "special", "谱线上下错开（只作备选）"),
+    "volcano": ("coded", "special", "差异倍数对显著性（列名写明）"),
     "trajectories": ("no_template", "trajectories", "逐个体轨迹 + 汇总线"),
     # missing：规则与模板都没有
     "scatter_identity": ("coded", "relationship", "等比例坐标轴 + y = x 参考线的散点（G-026）"),
@@ -281,6 +298,8 @@ def classify(rec: dict | r.FigureRecipe) -> str | None:
         return None
     if fam == "matrix" and d.get("matrix_kind"):
         return f"heatmap_{d['matrix_kind']}"
+    if fam == "special":
+        return d.get("special")
     other = {
         "paired": "paired_lines",
         "matrix": "heatmap",
@@ -307,8 +326,10 @@ def method_of(it: dict) -> str | None:
     """响应里的一张备选 → 画法。响应的 `values` 是界面回填用的那几项，不带误差列（在 `error_column`，多个 y 各配一列时在 `error_columns`），
     也不带 `order`（排序的两种按码认）。"""
     col = error_columns_of(it)
-    if it["title_code"] in ("ranking_points", "ranking_bar"):
+    if it["title_code"] in ("ranking_points", "ranking_bar", "ranking_dots"):
         return it["title_code"]
+    if it["title_code"] == "volcano":  # 就是散点，只是颜色与轴名按差异分析的惯例
+        return "scatter"
     return classify({**it["values"], **({"err": col} if col else {})})
 
 

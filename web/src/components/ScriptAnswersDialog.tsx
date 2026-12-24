@@ -242,7 +242,7 @@ function AnswersManager({ script, open }: { script: string; open: boolean }) {
             ))}
           </FieldGroup>
         )}
-        {location && <p className="text-sm text-ink-3">{si('manageWhere', { path: location })}</p>}
+        {location && <p className="text-sm text-ink-3" title={location}>{si('manageWhere')}</p>}
       </div>
     </Dialog>
   )

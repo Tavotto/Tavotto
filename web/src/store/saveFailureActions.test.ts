@@ -357,7 +357,7 @@ describe('⌘S 保存', () => {
     autosavePut = 409
     edit('mine')
     await runManualSave()
-    expect(statusText()).toContain('这次没存上')
+    expect(statusText()).toContain('未保存')
     expect(actionLabel()).toBe('重新加载')
 
     ui().statusAction!.run()

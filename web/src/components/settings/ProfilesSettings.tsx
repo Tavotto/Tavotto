@@ -63,6 +63,7 @@ import {
 import { StyleSamplePreview } from './StyleSamplePreview'
 import { StyleProfileFields } from './StyleProfileFields'
 import { derivePageColumns, type PageColumnSpec } from '@/lib/profile'
+import { cn } from '@/lib/utils'
 import { clearPath, rawValueText, readPath, writePath } from './profilePath'
 
 const st = (key: string, values?: Record<string, unknown>) =>
@@ -223,9 +224,19 @@ function KeyRules({
   // 期刊有自己的栏位表（Science 的 1 / 2 / 3 栏……）：单栏宽 + 双栏宽两格并成一格「栏宽」，列出它自己的全部栏位
   const cols = derivePageColumns(profile as never)
   const ownColumns = journal && Array.isArray(profile.page_columns) && profile.page_columns.length > 0 && cols.length > 0
-  const keys = ownColumns ? (['minFont', 'columns', 'minDpi'] as const) : KEY_RULES
+  // 没按期刊选时，规范没写的那几格不占位置（一排大字「未规定」没有信息）；按期刊选过就照旧说清期刊写没写
+  const keys = ownColumns
+    ? (['minFont', 'columns', 'minDpi'] as const)
+    : journal
+      ? KEY_RULES
+      : KEY_RULES.filter((k) => readPath(profile, SPEC_FIELDS.find((x) => x.labelKey === k)!.path) != null)
+  if (keys.length === 0) return null
   return (
-    <dl data-spec-key-rules className="grid grid-cols-4 gap-x-4 gap-y-2 @max-[424px]:grid-cols-2 @max-[424px]:gap-y-3">
+    <dl
+      data-spec-key-rules
+      // 只剩两格时各占一半，不在右边留空洞
+      className={cn('grid gap-x-4 gap-y-2', keys.length === 2 ? 'grid-cols-2' : 'grid-cols-4 @max-[424px]:grid-cols-2 @max-[424px]:gap-y-3')}
+    >
       {keys.map((key) => {
         if (key === 'columns') {
           return (
@@ -707,12 +718,13 @@ export function ProfilesSettings({
                 className="w-65 min-w-0 shrink"
                 options={[
                   ...(journalRef
-                    ? [{ value: JOURNAL_ENTRY, label: `${st('journalEntry', { name: journalRef.label })} · ${st('inUse')}` }]
+                    ? [{ value: JOURNAL_ENTRY, label: st('journalEntry', { name: journalRef.label }), hint: st('inUse') }]
                     : []),
                   ...records.map((r) => ({
                   value: r.id,
-                  label: [
-                    profileName(r),
+                  label: profileName(r),
+                  // 「内置 / 本项目在用」只在展开的列表里写；收起时下面那一行已经说了
+                  hint: [
                     r.built_in ? st('builtin') : null,
                     kind === 'spec' && inUseId === r.id ? st('inUse') : null,
                   ]
@@ -1036,10 +1048,11 @@ export function ProfilesSettings({
               「放弃 / 保存」与保存失败的原因都在眼前（此前保存键在身份行、错误在页尾，隔着一整屏）。
               没改过时两颗钮停用、不写「有未保存的修改」；常驻而不是改了才冒出来：第一次改动时页面不跳。
               切分区 / 关设置时外壳另有一道放弃确认 + 导航蓝点（`onDirtyChange`）。 */}
+          {/* 负边距与 -bottom-6 抵掉内容区的 py-6：吸底位置按内边距之内算，写 0 时条下面还会露出一截字段 */}
           {editable && (
             <div
               data-profile-savebar
-              className="sticky bottom-0 z-sticky -mb-5 flex flex-col gap-2 border-t border-border bg-surface pb-4 pt-3"
+              className="sticky -bottom-6 z-sticky -mb-6 flex flex-col gap-2 border-t border-border bg-surface pb-4 pt-3"
             >
               {conflict && <Notice tone="danger">{st('conflict', { name: profileName(conflict) })}</Notice>}
               {error && !conflict && <Notice tone="danger">{error.message}</Notice>}

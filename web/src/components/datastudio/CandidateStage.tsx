@@ -1,6 +1,5 @@
 import { useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { Badge } from '@/components/ui/Badge'
 import { Button } from '@/components/ui/Button'
 import { ICON_SIZE } from '@/components/ui/Icon'
 import { Check, ChevronRight, Sparkles } from '@/components/ui/icons'
@@ -15,9 +14,9 @@ import { DataFeedbackLink } from './DataFeedbackLink'
 import { FigureThumb } from './FigureThumb'
 
 const KNOWN_CANDIDATES = [
-  'field_map', 'heatmap', 'heatmap_corr', 'heatmap_square', 'forest', 'peak_fit', 'peak_fit_raised', 'ranking_dots', 'ranking_points', 'ranking_bar',
+  'field_map', 'heatmap', 'heatmap_corr', 'heatmap_square', 'forest', 'bubble', 'event_raster', 'beeswarm', 'signal_stack', 'ridgeline', 'radar', 'sankey', 'network', 'pie', 'curves_3d', 'ridges_3d', 'shap_dashboard', 'tauc', 'offset_lines', 'volcano', 'peak_fit', 'peak_fit_raised', 'ranking_dots', 'ranking_points', 'ranking_bar',
   'points_mean', 'box_points', 'violin_points', 'ecdf_groups', 'bar_error', 'line_points', 'line_band',
-  'line_units', 'points_err', 'line_err', 'bar_err', 'trend_facets', 'paired_lines', 'stacked_bar', 'grouped_bar', 'scatter_identity', 'scatter_fit', 'scatter', 'hist', 'ecdf', 'density', 'box_points_single',
+  'line_units', 'step_line', 'km_curve', 'points_err', 'line_err', 'bar_err', 'trend_facets', 'paired_lines', 'stacked_bar', 'grouped_bar', 'scatter_identity', 'scatter_fit', 'scatter', 'hist', 'ecdf', 'density', 'box_points_single',
 ]
 
 /** 依据行里的行内切换（改用线性刻度 / 分别绘制各列）：跟在句子后面的带下划线文字，不另占一行 */
@@ -252,7 +251,7 @@ export function CandidateStage({
       <div>
         <div className="flex items-center gap-2">
           <span data-candidate-title className="min-w-0 text-base font-medium text-ink">{title(sel.title_code)}</span>
-          {sel.id === items[0]?.id && <Badge>{t('dataFigureV2.pick.recommended')}</Badge>}
+          {sel.id === items[0]?.id && <span className="type-meta text-ink-2">{t('dataFigureV2.pick.recommended')}</span>}
           <span className="flex-1" />
           {red && (
             <span data-candidate-reduced className="shrink-0 whitespace-nowrap text-xs tabular-nums text-ink-3" title={red.hint}>

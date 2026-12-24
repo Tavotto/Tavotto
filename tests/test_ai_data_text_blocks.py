@@ -117,6 +117,33 @@ def test_percent_columns_in_a_block_are_numbers(tmp_path, runtime):
     assert s.per_column["share"].kind == "numeric"
 
 
+COND = "".join(f"{i},{i * 1.5},{i * 2}\n" for i in range(1, 7))
+
+
+@pytest.mark.parametrize(
+    "text, region, columns",
+    [
+        # `name` / `unit` 标签行
+        ("name,Time,OD\nunit,h,a.u.\n" + "".join(f",{i},{i * 2}\n" for i in range(1, 7)), "A1:C8",
+         ["Time", "OD"]),
+        # 实验条件行下面才是列名
+        ("V=1mL,T=20,\nt,a,b\n" + COND, "A1:C8", ["t", "a", "b"]),
+        # 一格里的估计值与区间
+        ("name,OR (95% CI),,t,OD\n"
+         + "".join(f"g{i},\"{i}.5 (0.{i}, {i + 1})\",,{i},{i * 2}\n" for i in range(1, 7)), "A1:B7",
+         ["name", "OR estimate", "OR 95% CI low", "OR 95% CI high"]),
+    ],
+    ids=["name-unit", "condition", "interval"],
+)  # fmt: skip
+def test_header_shapes_shared_with_worksheets_read_the_same_in_the_script(
+    tmp_path, runtime, text, region, columns
+):
+    p = put(tmp_path, text)
+    s = adf.inspect_data_source(p, None, v2=True, region=region)
+    assert s.columns == columns and len(s.rows) == 6
+    assert script_table(runtime, p, s) == (s.columns, [[str(c) for c in r] for r in s.rows])
+
+
 @pytest.mark.parametrize(
     "text",
     [

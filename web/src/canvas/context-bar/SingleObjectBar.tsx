@@ -8,7 +8,7 @@ import { Button } from '@/components/ui/Button'
 import { ColorField, NumberField } from '@/components/ui/Input'
 import { Tip } from '@/components/ui/Tooltip'
 import { isContentFit, fitContentCrop } from '@/lib/panelEdgeCrop'
-import { useCanEditPanel } from '@/lib/panelEditability'
+import { useCanEditPanel, useChartOpening } from '@/lib/panelEditability'
 import {
   beginCrop,
   enterElementEdit,
@@ -79,6 +79,7 @@ export function CanvasTextQuick({ objs, compact }: { objs: TextObject[]; compact
 
 function PanelObjectActions({ obj }: { obj: PanelObject }) {
   const editable = useCanEditPanel(obj)
+  const opening = useChartOpening(obj)
   // 这张图在**项目里**的接入状态（`/api/panels` 的投影，与就绪度同一次计算）。
   // runtime 面板不在就绪度的 id 空间里（ADR 0013），拿不到也不该有。
   const cap = useAssetStore((s) => s.byId[obj.fileId]?.capability)
@@ -86,7 +87,9 @@ function PanelObjectActions({ obj }: { obj: PanelObject }) {
   // 编辑入口（文档记着的），`cap.status !== 'editable'` = 项目里它确实还没连上
   // （后端说的）。只看后者的话，派生同步还没跑完的那一瞬间会同时出现
   // 「编辑图内元素」与「为什么不能编辑？」两个按钮。
-  const explainable = !editable && !!cap && cap.status !== 'editable'
+  // 单图编辑里顶部那一行已写着「仅可排版 · 连接源脚本」（同一个去处），这里不再重复
+  const inFastEdit = useWorkspaceStore((s) => s.mode === 'fast_edit')
+  const explainable = !inFastEdit && !editable && !opening && !!cap && cap.status !== 'editable'
   return (
     <div className="flex items-center gap-1">
       {/* 单图编辑：画布尺寸与留白（ADR 0161）；排版里不挂 */}
@@ -134,7 +137,8 @@ function PanelObjectActions({ obj }: { obj: PanelObject }) {
 
 /**
  * 多图排版里选中一张面板（不在拖动）时，胶囊里的裁剪两件事（ADR 0161）：
- * 「贴合内容」一次把四边裁到内容边缘（缺 `ink_bbox` 或已贴合时置灰）、「取消裁剪」（`resetPanelCrop`）。
+ * 「贴合内容」一次把四边裁到内容边缘、「取消裁剪」（`resetPanelCrop`）。
+ * 用不上的那件不画（没有内容边缘信息 / 已贴合 / 没裁过）：浮条短一截，不压到旁边的图。
  * 图里的标注跟不跟着图走按位置自动定（`lib/annotationScale`），没有开关。单图编辑里不出。
  */
 function LayoutPanelActions({ obj }: { obj: PanelObject }) {
@@ -144,30 +148,30 @@ function LayoutPanelActions({ obj }: { obj: PanelObject }) {
   const ink = manifest?.elements.find((e) => e.gid === 'figure')?.ink_bbox
   const target = fitContentCrop(ink)
   const fitted = isContentFit(obj.crop, ink)
+  const canFit = !!target && !fitted
+  if (!canFit && !obj.crop) return null
   return (
     <>
       <Sep />
-      <Tip label={target ? qb('layoutFitContentTip') : qb('layoutFitContentNone')} side="bottom">
+      {canFit && <Tip label={qb('layoutFitContentTip')} side="bottom">
         <Button
           size="md"
           data-layout-action="fit-content"
-          disabled={!target || fitted}
           onClick={() => fitPanelsToContent([obj.id])}
         >
           {qb('layoutFitContent')}
         </Button>
-      </Tip>
-      <Tip label={qb('layoutResetCropTip')} side="bottom">
+      </Tip>}
+      {obj.crop && <Tip label={qb('layoutResetCropTip')} side="bottom">
         <Button
           size="md"
           data-layout-action="reset-crop"
-          disabled={!obj.crop}
           onClick={() => resetPanelCrop([obj.id])}
         >
           <RotateCcw size={ICON_SIZE.sm} />
           {qb('layoutResetCrop')}
         </Button>
-      </Tip>
+      </Tip>}
     </>
   )
 }

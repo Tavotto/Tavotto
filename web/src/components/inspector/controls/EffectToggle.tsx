@@ -1,7 +1,6 @@
 import { Plus } from '@/components/ui/icons'
 import { Button } from '@/components/ui/Button'
 import { ICON_SIZE } from '@/components/ui/Icon'
-import { t as translate } from '@/i18n'
 import { Toggle } from '@/components/ui/Toggle'
 
 /**
@@ -46,10 +45,9 @@ export function EffectToggle({
   }
   // 关着：一个行内值「无」+ 一颗 ghost「添加背景」（二审 A7）。此前是整行宽的 secondary 按钮，
   // 是检查器里唯一一颗整行宽的钮，视觉分量高过它上面的所有属性行；低频入口不该更重。
-  // 值列窄（13px 字号 + 英文 320 宽）放不下「None ＋ Add background」时，按钮折到下一行而不是撑破属性栏
+  // 只给入口，与值列左缘对齐：「＋添加背景」本身就说明现在没有，不再写「无」
   return (
-    <span className="flex min-h-7 w-full min-w-0 flex-wrap items-center justify-between gap-x-1.5 gap-y-0.5 pl-2">
-      <span className="type-control text-ink-3">{translate('text.effectNone', { ns: 'inspector' })}</span>
+    <span className="flex min-h-7 w-full min-w-0 items-center">
       <Button
         variant="secondary"
         size="sm"

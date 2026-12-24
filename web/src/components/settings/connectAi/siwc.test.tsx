@@ -146,7 +146,7 @@ describe('Continue with ChatGPT', () => {
     expect(connected.map((c) => c.id)).toEqual(['siwc:chatgpt'])
   })
 
-  it('登录时没允许订阅额度：一句话；重试就是那个按钮本身；本机没装 Codex 就没有「改用 Codex 登录」，不算连上', async () => {
+  it('登录时没允许订阅额度：一句话；重试就是那个按钮本身；本机未安装 Codex 就没有「改用 Codex 登录」，不算连上', async () => {
     vi.useFakeTimers()
     flowStates = ['plan_disabled']
     await render()

@@ -848,13 +848,10 @@
     "useOtherHintAfter": " e si limita ad avviarlo per generare le figure.",
     "useOtherHintBefore": "Passa a un tuo ambiente quando uno script richiede pacchetti assenti in quello integrato. Applica con il campo vuoto per tornare all’ambiente predefinito. {{product}}",
     "useOtherHintStrong": " non modifica mai l’ambiente che scegli",
-    "workdirChooseAmbiguous": "{{script}} legge un file di dati presente sia nella cartella dello script sia nella cartella principale del progetto, con contenuti diversi. Scegli una cartella di lavoro: per questo progetto te lo chiederemo una sola volta.",
     "workdirChooseButton": "Scegli la cartella di lavoro…",
     "workdirChooseConflicts": "File diversi tra le due cartelle: {{files}}",
     "workdirChooseLater": "Più tardi",
-    "workdirChooseRootEvidence": "I dati letti da {{script}} si trovano solo nella cartella principale del progetto. Scegli una cartella di lavoro: per questo progetto te lo chiederemo una sola volta.",
     "workdirChooseConfirm": "Usa questa cartella",
-    "workdirChooseScriptDirEvidence": "{{script}} cerca i file di dati nella cartella corrente, ma nella sandbox non li trova: lo script va eseguito nella sua cartella. Scegli una cartella di lavoro: per questo progetto te lo chiederemo una sola volta.",
     "lockedWriteSkipped": "Il file {{file}} è in uso o in sola lettura e questa volta non è stato scritto",
     "lockedWriteSkippedMany": "{{n}} file, tra cui {{file}}, sono in uso o in sola lettura e questa volta non sono stati scritti",
     "workdirHintEmptyFigure": "In questa figura potrebbero mancare dati: {{script}} cerca dati che non si trovano nella sandbox, ma nella cartella dello script.",
@@ -1047,7 +1044,8 @@
     "rewritePreviewTimeout": "La generazione dell’anteprima ha richiesto troppo tempo ed è stata interrotta. Lo script non è stato modificato; puoi riprovare.",
     "rewriteApply": "Modifica script",
     "scriptEditNotDurable": "Lo script {{script}} è stato riscritto, ma il disco non ha confermato la scrittura (un’interruzione di corrente potrebbe annullarla). Lo script è ora nella versione modificata; per sicurezza, conservane una copia.",
-    "rewriteDone": "Percorsi dei dati modificati in “{{script}}”; nuova esecuzione in corso. Puoi ripristinare l’originale in Impostazioni → “Aiuto e diagnostica”.",
+    "rewriteDone": "Percorsi dei dati modificati in “{{script}}”; nuova esecuzione in corso",
+    "rewriteDoneHint": "Ripristina l’originale in Impostazioni › Aiuto e diagnostica",
     "rewriteSkippedTitle": "Non modificati:",
     "rewriteSkip": {
       "fstring": "il percorso è composto con una f-string, che non viene riscritta automaticamente",
@@ -1434,6 +1432,8 @@
   },
   "render": {
     "failed": "Impossibile generare la figura (HTTP {{status}})",
+    "mathSymbol": "{{symbol}} nella formula non è riconosciuto. Controlli come è scritto.",
+    "unreachable": "Impossibile raggiungere il servizio locale. Riprovi tra poco.",
     "previewPngFailed": "Impossibile ottenere l’immagine di anteprima (HTTP {{status}})",
     "projectEnvSwitched": "Ora viene usato l’ambiente Python del progetto ({{path}})",
     "timeout": "Nessuna risposta dopo {{minutes}} minuti: l’attesa è stata interrotta. Riprova più tardi."

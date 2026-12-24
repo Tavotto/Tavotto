@@ -5,12 +5,16 @@
 
 from __future__ import annotations
 
+import sys
+import types
+
 import pytest
 
 from tavotto.engine import (
     ai_data_figure as adf,
     ai_data_layout as layout,
     ai_data_merge as merge_tables_mod,
+    ai_data_template as tpl,
 )
 from tests.test_ai_data_propose import commit, project, propose  # noqa: F401
 
@@ -160,3 +164,52 @@ def test_merging_does_not_decide_to_fill_again(tmp_path):
     entry, merged = merge_tables_mod.build(sources, values, "")
     assert entry.summary.fill_down == merged.fill_down == ()
     assert [r[0] for r in merged.rows] == [r[0] for v in values for r in v.rows]
+
+
+def script_rows(p, s):
+    """按生成脚本里读表那一句（含 `fill_groups`）读一遍。"""
+    m = types.ModuleType("_groups_once_rt")
+    sys.modules[m.__name__] = m
+    try:
+        exec(tpl.runtime_module()[1].decode("utf-8"), m.__dict__)
+        scope = {"rt": m, "path": str(p)}
+        exec(layout._call(s, p, "rt"), scope)
+        header, rows = scope["header"], scope["rows"]
+    finally:
+        del sys.modules[m.__name__]
+    return list(header), [[str(c) for c in r] for r in rows]
+
+
+LONG = [[g, i, i * k] for g, k in (("WT", 1), ("KO", 2)) for i in range(1, 6)]
+
+
+@pytest.mark.parametrize("kind", ["xlsx", "csv"])
+@pytest.mark.parametrize(
+    "rows, region, columns",
+    [
+        # 并排两块，只读一块
+        ([[*HEAD, "", "t", "v"], *([*r, "", i, i] for i, r in enumerate(once(LONG)))], "A1:C11", HEAD),
+        # 条件行下面才是列名
+        ([["V=1mL", "T=20", ""], HEAD, *once(LONG)], "A1:C12", HEAD),
+        # `name` / `unit` 标签行：标签列删掉之后，组名才是第一列
+        ([["name", *HEAD], ["unit", "", "h", "a.u."], *(["", *r] for r in once(LONG))], "A1:D12", HEAD),
+        # 一格里的区间先拆列，再补组名
+        (
+            [["Group", "Time", "OR (95% CI)"],
+             *([g, t, f"{v}.5 ({v}.1; {v + 1})"] for g, t, v in once(LONG))],
+            None,
+            None,
+        ),
+    ],
+    ids=["block", "condition", "name-unit", "interval"],
+)  # fmt: skip
+def test_filled_once_in_every_reading(tmp_path, kind, rows, region, columns):
+    """各种读法都只在 `_summarize` 补一次；脚本读出的与摘要是同一张表。"""
+    p = put(tmp_path, rows, kind)
+    s = read(p, **({"region": region} if region else {}))
+    assert s.fill_down == (0,)
+    assert columns is None or s.columns == columns
+    assert [r[0] for r in s.rows] == ["WT"] * 5 + ["KO"] * 5
+    assert layout._call(s, p, "rt").count("fill_groups(") == 1
+    assert script_rows(p, s) == (s.columns, [[str(c) for c in r] for r in s.rows])
+    assert not adf._groups_once(s.rows), "补好的表再判一次不会再补"

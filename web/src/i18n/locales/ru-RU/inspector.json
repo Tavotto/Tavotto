@@ -64,10 +64,7 @@
     "spacingV": "Интервал по вертикали",
     "spacingVTitle": "Интервал по вертикали; первый объект остаётся на месте",
     "title": "Выравнивание по холсту",
-    "titleMulti_one": "Расположение · выбрано: {{count}}",
-    "titleMulti_few": "Расположение · выбрано: {{count}}",
-    "titleMulti_many": "Расположение · выбрано: {{count}}",
-    "titleMulti_other": "Расположение · выбрано: {{count}}",
+    "titleMulti": "Расположение",
     "ungroup": "Разгруппировать",
     "ungroupTip": "Расформировать группы в выделении",
     "uniform": "Уравнять",
@@ -168,19 +165,15 @@
     "presetGroup": "Шаблоны страниц",
     "presets": {
       "double": {
-        "hint": "{{w}} мм — ширина в две колонки по текущим требованиям журнала",
         "label": "Две колонки"
       },
       "full": {
-        "hint": "180 × 240 мм — полоса набора на всю страницу",
         "label": "Вся страница"
       },
       "single": {
-        "hint": "{{w}} мм — ширина в одну колонку по текущим требованиям журнала",
         "label": "Одна колонка"
       },
       "square": {
-        "hint": "100 × 100 мм",
         "label": "Квадрат"
       }
     },
@@ -201,7 +194,9 @@
     "transparent": "Прозрачный",
     "transparentBg": "Прозрачный фон",
     "viewAids": "Вспомогательные элементы",
-    "singleEdit": "Редактирование одного рисунка",
+    "viewMode": "Вид",
+    "viewFigure": "Рисунок",
+    "viewPage": "Страница",
     "sizeMeta": "{{w}} × {{h}} мм",
     "preset": "Шаблон",
     "presetCustom": "Другое",
@@ -217,6 +212,7 @@
     "customColormap": "Своя цветовая карта ({{value}})",
     "customColormapName": "Своя",
     "customLineStyle": "Свой тип линии ({{value}})",
+    "customLineStylePlain": "Свой тип линии",
     "hatch": {
       "back": "Обратные косые линии",
       "backDense": "Частые обратные косые линии",
@@ -349,12 +345,10 @@
     "foldTickMinor": "Промежуточные деления",
     "foldTickPlacement": "Расположение делений",
     "groupFrame": "Рамка",
+    "spineAllSides": "Все стороны",
     "groupTicksGrid": "Деления и сетка",
     "hatchFollowEdge": "Как у обводки",
-    "hiddenElements_one": "Скрытые элементы ({{count}})",
-    "hiddenElements_few": "Скрытые элементы ({{count}})",
-    "hiddenElements_many": "Скрытые элементы ({{count}})",
-    "hiddenElements_other": "Скрытые элементы ({{count}})",
+    "hiddenElements": "Скрытые элементы",
     "hint": {
       "scatterSize": "Значение задаёт площадь (pt²): при удвоении точки становятся шире примерно в 1,4 раза."
     },
@@ -458,6 +452,8 @@
     "colourbarTickLabels": "Подписи делений цветовой шкалы «{{value}}»",
     "bar": "Столбец {{value}}",
     "barSeries": "Ряд столбцов {{value}}",
+    "frameEdges": "Рамка {{value}}",
+    "dataUnit": "ед. данных",
     "barSeriesNamed": "Ряд столбцов «{{value}}»",
     "colorbar": "Цветовая шкала",
     "colorbarAxes": "Оси цветовой шкалы",
@@ -470,6 +466,12 @@
     "legendTitleNamed": "Заголовок легенды «{{value}}»",
     "line": "Кривая {{value}}",
     "lineNamed": "Кривая «{{value}}»",
+    "summaryLine": "Сводная линия",
+    "summaryLineNamed": "Сводная линия «{{value}}»",
+    "fitLine": "Линия аппроксимации",
+    "fitLineNamed": "Линия аппроксимации «{{value}}»",
+    "identityLine": "Линия y = x",
+    "identityLineNamed": "Линия y = x «{{value}}»",
     "scatterNamed": "Точки «{{value}}»",
     "scatterSeries": "Ряд точек {{value}}",
     "shape": "Фигура {{value}}",
@@ -773,8 +775,6 @@
     "membersTitle": "Элементы"
   },
   "objectActions": "Действия с объектом",
-  "overlay": "Поверх холста",
-  "overlayTip": "Окно слишком узкое, поэтому правая панель временно отображается поверх холста",
   "panel": {
     "appearance": "Внешний вид",
     "aspect": "Исходные пропорции",
@@ -814,8 +814,8 @@
     "morePanels_few": "Ещё {{count}} рисунка не показаны",
     "morePanels_many": "Ещё {{count}} рисунков не показано",
     "morePanels_other": "Ещё {{count}} рисунка не показаны",
-    "native": "Исходный: {{size}}",
-    "nativeMixed": "Разные исходные размеры",
+    "native": "Исх. {{size}}",
+    "nativeMixed": "Разные",
     "nativeSize": "Исходный размер",
     "nativeSizeTip": "Вернуть собственный размер материала в мм",
     "nativeTip": "Собственный размер материала: {{w}} × {{h}} см",
@@ -832,7 +832,7 @@
     "ptHintBad": "{{base}} pt в оригинале × масштаб {{scale}}%: эффективный размер меньше 6 pt — слишком мелко для печати",
     "replace": "Заменить материал",
     "replacePicture": "Заменить изображение",
-    "rotateFlipOpacity": "Поворот, отражение, непрозрачность",
+    "rotateFlipOpacity": "Поворот и прозрачность",
     "rotationMixed": "Разные",
     "replaceDescription": "Правки рисунка нельзя перенести на новый материал; перед их удалением появится запрос.",
     "replaceTitle": "Заменить материал",
@@ -1198,7 +1198,6 @@
   "tabsLabel": "Режим правой панели",
   "text": {
     "addBackground": "Добавить фон",
-    "effectNone": "Нет",
     "addBorder": "Добавить обводку",
     "align": "Выравнивание",
     "alignCenter": "По центру",
@@ -1434,11 +1433,12 @@
     "rerender": "Перерисовать",
     "sizeMismatch": "Размер страницы после обратной записи отличается от ожидаемого. Файл заменён; оригинал находится в папке резервных копий, указанной выше.",
     "sourceChanged": "Файл {{file}} изменён вне приложения. Перезагрузите библиотеку рисунков и повторите обратную запись.",
-    "statusPlain": "Записано обратно в исходные файлы: {{files}} (резервная копия: {{dir}})",
-    "statusWithAnnotations_one": "Записано обратно в исходные файлы: {{files}} (аннотаций: {{count}}). Резервная копия: {{dir}}.",
-    "statusWithAnnotations_few": "Записано обратно в исходные файлы: {{files}} (аннотаций: {{count}}). Резервная копия: {{dir}}.",
-    "statusWithAnnotations_many": "Записано обратно в исходные файлы: {{files}} (аннотаций: {{count}}). Резервная копия: {{dir}}.",
-    "statusWithAnnotations_other": "Записано обратно в исходные файлы: {{files}} (аннотаций: {{count}}). Резервная копия: {{dir}}.",
+    "statusPlain": "Записано обратно в исходные файлы: {{files}}",
+    "statusBackup": "Резервная копия: {{dir}}",
+    "statusWithAnnotations_one": "Записано обратно в исходные файлы: {{files}} (аннотаций: {{count}})",
+    "statusWithAnnotations_few": "Записано обратно в исходные файлы: {{files}} (аннотаций: {{count}})",
+    "statusWithAnnotations_many": "Записано обратно в исходные файлы: {{files}} (аннотаций: {{count}})",
+    "statusWithAnnotations_other": "Записано обратно в исходные файлы: {{files}} (аннотаций: {{count}})",
     "summaryMany_one": "Правок для обратной записи: {{count}}; рисунков: {{panels}}",
     "summaryMany_few": "Правок для обратной записи: {{count}}; рисунков: {{panels}}",
     "summaryMany_many": "Правок для обратной записи: {{count}}; рисунков: {{panels}}",
@@ -1447,7 +1447,6 @@
     "summaryOne_few": "Правок для обратной записи в исходные файлы «{{stem}}»: {{count}}",
     "summaryOne_many": "Правок для обратной записи в исходные файлы «{{stem}}»: {{count}}",
     "summaryOne_other": "Правок для обратной записи в исходные файлы «{{stem}}»: {{count}}",
-    "targetsLabel": "Эти файлы в папке «{{dir}}» будут перезаписаны",
     "targetsLabelNoDir": "Эти файлы будут перезаписаны",
     "title": "Обратная запись в исходный файл",
     "topBarReadOnly": "Для этого проекта отключён параметр «Разрешить обратную запись в исходные файлы». Включите его в настройках проекта.",
@@ -1525,6 +1524,7 @@
     "modeShort": "TeX",
     "formatBar": "Форматирование текста",
     "preview": "Предпросмотр формулы",
+    "previewUnknown": "{{symbol}} не распознано",
     "previewNoRuntime": "Среда для набора формул недоступна"
   },
   "gradientStops": {

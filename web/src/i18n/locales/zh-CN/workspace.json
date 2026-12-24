@@ -21,6 +21,7 @@
     "editabilityPending": "待关联",
     "emptyHint": "把 PDF/PNG 放进项目目录即可出现在这里。",
     "emptyTitle": "项目里还没有图",
+    "emptyNotRun": "图尚未生成",
     "emptyAllTitle": "项目里还没有图和脚本",
     "filterActiveAria_other": "筛选（{{count}} 项生效）",
     "filterAria": "筛选",
@@ -77,7 +78,7 @@
     "zoomAlt": "{{name}} 大图预览"
   },
   "autosave": {
-    "diskFailed": "没能保存到磁盘。",
+    "diskFailed": "没能保存到磁盘，改动已暂存。",
     "docConflict": "这份排版已在另一个窗口打开，同时编辑会互相覆盖。",
     "staleOtherWindow": "另一个窗口保存了更新的版本。"
   },
@@ -137,7 +138,7 @@
     "originUnresolvedCaptions": "「{{names}}」的部分轴标题或图例仍显示工作表引用表达式。可以直接编辑这些文字。",
     "originUnresolvedTables": "「{{names}}」中有工作表的单元格或报表引用尚未读出。",
     "originTableAppearance": "「{{names}}」中的报表保留原结果，改数据不会重算。",
-    "originTextAppearance": "请核对「{{names}}」的文字外观。部分文字使用了近似样式或保留了 Origin 格式代码。",
+    "originTextAppearance": "「{{names}}」的部分文字为近似样式或含 Origin 代码，请核对。",
     "originDrawingOverlays": "{{names}} 中的部分绘图对象保留在 Origin 工程内，当前画布尚未显示这些对象。",
     "originDensityEstimate": "{{names}} 的点色根据三元数据重新估算。修改数据后会重新计算，颜色可能与 Origin 有差异。",
     "originColorbarStyleDefaults": "{{names}} 的色条宽度、刻度样式和标题字体使用近似值。",
@@ -198,7 +199,7 @@
     "layoutCropTrim": "裁掉留白 · {{side}} {{mm}} mm",
     "layoutGrowCropped": "取消裁剪后才能改图幅",
     "layoutGrowHeight": "改图幅 · 高 {{from}} → {{to}} mm",
-    "layoutGrowUnavailable": "这张图现在改不了图幅",
+    "layoutGrowUnavailable": "这张图暂时无法调整图幅",
     "layoutGrowWidth": "改图幅 · 宽 {{from}} → {{to}} mm",
     "layoutShrinkFitText": "缩小到 {{pct}}%",
     "layoutShrinkTextOverflow": "文字放不下了，要等比缩小吗？",
@@ -215,7 +216,6 @@
     "frameFigureStaysSize": "图不动 · {{size}}",
     "layoutFitContent": "贴合内容",
     "layoutFitContentTip": "把四边一次裁到内容边缘，去掉四周留白",
-    "layoutFitContentNone": "这张图还没有内容边缘信息（需要更新的渲染服务），暂时不能贴合内容",
     "layoutFollow_other": "标注 {{count}} 个一起缩放",
     "layoutFollowNone": "标注不动",
     "layoutResetCrop": "取消裁剪",
@@ -294,7 +294,7 @@
     "moreActions": "其他处理方式"
   },
   "docWindow": {
-    "choose": "先在画布上选一下。",
+    "choose": "请先在画布上选择。",
     "entryDropped": "已换了排版，刚才的操作没有执行。",
     "openElsewhere": "这份排版已在另一个窗口打开。",
     "saveCopy": "存成副本",
@@ -335,7 +335,7 @@
     "lock": "锁定（画布点击跳过）",
     "lockedState": "已锁定",
     "needRender": "「{{name}}」的元素清单需要渲染一次。",
-    "needRenderBusy": "「{{name}}」的元素清单需要渲染一次。{{progress}}",
+    "afterRender": "渲染成功后，这里会显示图内元素。",
     "noMatch": "没有匹配的元素",
     "readonly": "只读",
     "rowActions": "{{label}} 的操作",
@@ -347,10 +347,10 @@
     "unhide": "恢复显示",
     "unlock": "解锁",
     "unsupportedTip": "{{title}}暂不支持：{{reason}}",
-    "noPanelTitle": "选择一张可编辑的图以查看图内元素",
+    "noPanelTitle": "尚未选中可编辑的图",
     "noEditableTitle": "画布上还没有可编辑的图",
     "noEditableHint": "由脚本生成的图才能改图内对象",
-    "locateEditable": "选中一张可编辑的图"
+    "locateEditable": "选中一张"
   },
   "fastEdit": {
     "added": "{{name}} 已加入画布",
@@ -371,6 +371,7 @@
     "untitled": "未命名排版"
   },
   "history": {
+    "setPageView": "切换画布显示方式",
     "setFrameStyleTokens": "修改示意图框的样式变量",
     "setStyleTokens": "修改样式变量",
     "addArrow": "添加箭头",
@@ -622,19 +623,19 @@
       "missing": "还缺 {{packages}}",
       "more": "{{first}} 等 {{total}} 个包",
       "self": "我自己装",
-      "selfHint": "自己在 R 里运行：{{command}}（点一下复制）",
+      "selfHint": "自己在 R 里运行：{{command}}（点击复制）",
       "install": "安装这些包",
       "installing": "正在安装 {{packages}}…",
       "retry": "重试",
       "copy": "复制安装命令",
-      "running": "装好了，正在运行…",
-      "ready": "{{packages}} 装好了",
+      "running": "安装完成，正在运行…",
+      "ready": "{{packages}} 已安装",
       "rerun": "重新运行",
       "failed": {
         "unavailable": "CRAN 上没有 {{packages}}",
-        "offline": "没连上 R 包镜像",
-        "timeout": "{{packages}} 还没装完",
-        "failed": "{{packages}} 没装上"
+        "offline": "无法连接 R 包镜像",
+        "timeout": "{{packages}} 尚未安装完成",
+        "failed": "{{packages}} 安装失败"
       }
     }
   },
@@ -829,18 +830,18 @@
     }
   },
   "save": {
-    "conflict": "排版已在别处改过，这次没存上。",
+    "conflict": "排版已在别处修改，未保存。",
     "doneLocal": "已保存在本机（没有打开项目）",
     "doneProject": "已保存到项目文件夹：{{file}}",
     "failed": "无法保存。改动仍在，请检查磁盘空间后重试。",
-    "projectConflict": "项目里的 {{file}} 已在别处改过，这次没有写入。请在弹出的对话框里决定。",
-    "projectConflictElsewhere": "项目里的 {{file}} 已在别处改过，这次没有写入。回到那份排版再保存，就能决定怎么处理。",
+    "projectConflict": "项目中的 {{file}} 已在别处修改，未写入。请在对话框中选择。",
+    "projectConflictElsewhere": "项目中的 {{file}} 已在别处修改，未写入。请回到该排版重新保存。",
     "projectFailed": "没能存进项目里的 {{file}}：{{reason}}",
     "projectBindingUnavailable": "项目文件关联尚未确认，本次还没有写入命名文件。改动仍在本机，请重试或重新打开排版。",
     "projectBindingSuperseded": "已写入 {{file}}，但下次保存目标尚未确认。较晚选择的目标会保留，请重新打开这份排版后继续保存。",
-    "projectSkipped": "没有写入项目里的 {{file}}：按下保存之后切换了排版或项目。回到那份排版再保存一次。",
+    "projectSkipped": "{{file}} 未保存，请回到该排版重新保存。",
     "reloadFailed": "没能读到磁盘上的那一版",
-    "skippedSwitched": "按下保存之后切换了排版或项目，这次没有写进项目。回到那份排版再保存一次。"
+    "skippedSwitched": "保存途中切换了排版或项目，未写入项目。请回到原排版重新保存。"
   },
   "scrim": {
     "collapse": "收起侧栏"
@@ -954,7 +955,7 @@
     "contextBarLabel": "工作区位置",
     "crumbsLabel": "当前对象",
     "emptyHint": "从素材库选一张图放到画布上。",
-    "emptyHintNoAssets": "把 PDF/PNG 或绘图脚本放进项目目录，就会出现在素材库。",
+    "emptyHintNoAssets": "把图片或绘图脚本放进项目文件夹即可。",
     "emptyTitle": "画布是空的",
     "pickLayoutOnly": "只能整体移动、缩放、裁剪",
     "pickNote": "点按一张图即可添加，也可以从左侧素材库拖入。",
@@ -1049,7 +1050,7 @@
     "nativeGapOffline": "{{count}} 张 R 图已结束运行，请重新「用 R 运行」以应用样式。",
     "mismatch_other": "{{count}} 处与样式不一致",
     "align": "对齐",
-    "waitingRender": "这张图的这一版还在渲染，渲染完才能改",
+    "waitingRender": "正在渲染，完成后即可编辑",
     "previewPending": "图形预览正在同步，画面可能尚未更新。",
     "previewFailed": "图形预览更新失败，画面可能不是最新状态。",
     "pendingSizeCancelled": "字号调整未应用：图形状态已变化或渲染失败，请重试。",
@@ -1105,12 +1106,12 @@
     "documentLoaded_other": "已载入：{{name}}（{{count}} 张画布）",
     "documentReopened_other": "已切回：{{name}}（{{count}} 张画布）",
     "dragNotMovable": {
-      "annotationArrow": "标注的箭头尖指向数据点、尾巴跟着文字走：拖标注的文字即可挪动它",
+      "annotationArrow": "标注的箭头尖指向数据点、尾巴跟着文字走：拖标注的文字即可移动它",
       "axisLabel3d": "3D 坐标轴标题的位置由视角决定，不能拖；可在属性页调它离坐标轴的距离",
       "hostPlaced": "「{{label}}」的位置由宿主子图决定，会跟着宿主走；拖宿主子图即可",
-      "legendEntry": "图例项跟着图例走：拖图例本身即可挪动",
-      "pixelCoords": "「{{label}}」按像素或别的对象定位，拖动后位置会漂，暂不支持拖动",
-      "series": "「{{label}}」的位置由数据决定，不能拖；要挪整个子图，请拖子图空白处",
+      "legendEntry": "图例项跟着图例走：拖图例本身即可移动",
+      "pixelCoords": "「{{label}}」按像素或其他对象定位，暂不支持拖动",
+      "series": "「{{label}}」的位置由数据决定，不能拖动；拖空白处可移动子图",
       "ticks": "刻度文字跟着刻度走，不能单独拖；刻度的位置与方向在属性页修改",
       "unsupported": "暂不支持拖动「{{label}}」这类对象"
     },
@@ -1187,7 +1188,7 @@
     "copiedDetails": "已复制",
     "eyedropperNothing": "这里没有能吸的颜色",
     "eyedropperNoTarget": "先选中要上色的形状、路径或箭头",
-    "pathfinderUnavailable": "这里用不了路径查找器",
+    "pathfinderUnavailable": "此处无法使用路径查找器",
     "pathfinderEmpty": "算出来是空的，没有改动",
     "simplifyNothing": "已经很简单了，没有可删的锚点",
     "clipNeedTwo": "至少选中 2 个对象才能建立剪切蒙版",
@@ -1224,8 +1225,8 @@
       "other": "其他样式"
     },
     "quickLayoutPageTooSmall": "当前画布放不下这几张图，可让画布随内容调整。",
-    "quickLayoutProOutdated": "先更新一下 {{pro}}",
-    "quickLayoutFigureObstacle": "有元素放不下，这次没排",
+    "quickLayoutProOutdated": "请先更新 {{pro}}",
+    "quickLayoutFigureObstacle": "有元素放不下，未排版",
     "quickLayoutNoteInFigure": "这次排的是图内子图",
     "quickLayoutIntentGroup": "要比较的几张图排不到同一行或同一列，已按位置顺序排好",
     "quickLayoutIntentSpan": "主图放不下跨格，已按普通网格排好",
@@ -1260,7 +1261,7 @@
     "ellipse": "拖动画出椭圆；Esc 取消",
     "eyedropper": "点画布上的东西，把它的颜色给选中的对象；Esc 退出",
     "line": "拖动画出直线；Esc 取消",
-    "pen": "点一下加尖角点，按住拖拉出平滑点；点起点闭合，Enter / Esc 结束",
+    "pen": "点击加尖角点，按住拖拉出平滑点；点起点闭合，Enter / Esc 结束",
     "polygon": "拖动画出多边形；Esc 取消",
     "rect": "拖动绘制矩形；Esc 取消",
     "star": "拖动画出星形；Esc 取消",
@@ -1291,7 +1292,7 @@
     "originEditedPreviewLoading": "正在渲染当前编辑结果…",
     "originEditedPreviewFailed": "无法显示当前编辑结果。",
     "chooseOriginLayer": "打开图层",
-    "originLayerScope": "{{page}} 共 {{total}} 层，可逐层编辑；改共享工作表需打开整页保存。",
+    "originLayerScope": "{{page}} 共 {{total}} 层，请选择要编辑的图层。如需修改共享工作表，请打开整页。",
     "originLayerNumber": "第 {{number}} 层",
     "saveOriginPages": "将全部 {{total}} 个图页存为 Origin 工程副本",
     "saveOriginPageCopy": "将「{{page}}」存为 Origin 工程副本",
@@ -1329,7 +1330,7 @@
       "body": "这份排版属于项目「{{name}}」，在这里打开，里面用到的脚本图会找不到。",
       "bodyUnnamed": "这份排版属于另一个项目，在这里打开，里面用到的脚本图会找不到。",
       "confirm": "仍然打开",
-      "title": "打开别的项目的排版"
+      "title": "打开其他项目的排版"
     },
     "fromOtherProject": "· 其他项目",
     "fromProject": "· 项目 {{name}}",
@@ -1474,13 +1475,13 @@
       "cancelled": "已停止",
       "envLocked": "设置里固定的 Python 缺组件",
       "envLockedMissing": "设置里固定的 Python 缺 {{names}}",
-      "texCommand": "没找到 {{command}}。装好 TeX 后重启 Tavotto 再试。",
-      "texPackage": "缺 LaTeX 宏包 {{file}}，装好后再试。",
+      "texCommand": "没找到 {{command}}。安装 TeX 后重启 Tavotto 再试。",
+      "texPackage": "缺 LaTeX 宏包 {{file}}，安装后再试。",
       "envChoice": "用项目里自带的那套运行？",
       "envChoiceOpen": "要先选用哪一套运行",
       "workdir": "在哪个目录运行？",
       "depsScope": "组件版本冲突",
-      "depsUnknown": "Tavotto 装不了 {{module}}，请选一个装了它的 Python 环境",
+      "depsUnknown": "Tavotto 无法安装 {{module}}，请选一个装了它的 Python 环境",
       "depsStdlib": "Tavotto 自带的环境里没有 {{module}}",
       "depsStdlibOther": "当前用的 Python 里没有 {{module}}",
       "depsPlatform": "{{module}} 是其他系统专用模块，这个脚本无法在当前系统运行",
@@ -1491,7 +1492,7 @@
       "needsArgs": "脚本要运行参数",
       "fileOpsConfirm": "这个脚本需要真正把文件写到磁盘上，才能运行完成",
       "fileOpsConfirmNamed": "{{name}} 需要在当前项目文件夹中保存文件，才能继续生成",
-      "folderUnreadable": "脚本用到的文件夹“{{folder}}”读不了，需要修复它的权限",
+      "folderUnreadable": "脚本用到的文件夹“{{folder}}”无法读取，需要修复它的权限",
       "folderAbi": "脚本自带的“{{folder}}”文件夹是为 Python {{abi}} 装的，和当前环境（Python {{current}}）不兼容",
       "cacheDenied": "这个 Python 环境无法在 {{product}} 的缓存中新建文件夹，脚本未能运行",
       "fileOpsBlocked": "脚本需要先写入文件再读取，安全运行下无法完成，所以没有出图",
@@ -1506,7 +1507,7 @@
       "expired": "上次的记录没了",
       "unknown": "有一项没查清",
       "blocked": "现在还不能运行",
-      "depsFailed": "没装好，原有文件没动",
+      "depsFailed": "安装未完成，原有文件未改动",
       "failed": "未能生成图",
       "feedback": "此脚本暂时无法运行，可将问题报告发送给我们。",
       "aiUnavailable": "这个问题 AI 暂时还不会修",
@@ -1660,7 +1661,7 @@
       "builtin": "Tavotto 自带的",
       "project": "项目自带的那套",
       "user": "你电脑上已有的",
-      "managed": "Tavotto 为这个项目装好的",
+      "managed": "Tavotto 为此项目安装",
       "locked": "设置里指定的",
       "switched": "（原环境不可用，已自动切换）"
     },
@@ -1769,8 +1770,8 @@
       "distFailed": "装完后核对发现，装上的包和你确认的计划不一致。",
       "detail": {
         "listIntro": "这些库的来源暂时无法确定，{{product}} 不会替你安装：",
-        "notPip": "这个脚本需要 {{name}}，内置 Python 装不了，请用装有它的环境。",
-        "notPipAiSandbox": "这个脚本需要 {{name}}，它只在 ChatGPT 网页里有，本机装不了。",
+        "notPip": "这个脚本需要 {{name}}，内置 Python 无法安装它，请用装有它的环境。",
+        "notPipAiSandbox": "这个脚本需要 {{name}}，它只在 ChatGPT 网页里有，本机无法安装。",
         "localMissing": "找不到本地模块 {{name}}（脚本把 {{dirs}} 加进了搜索路径，请确认这个文件夹在）。",
         "userSpecifiedBadge": "用户指定，未经核实",
         "trustNote": "你填写的包名不算可信来源：{{product}} 无法核实，所以安装之前会请你再确认一次。",
@@ -1810,7 +1811,7 @@
         "module_missing_in_target_environment": "Tavotto 准备好的环境里还没有它。",
         "module_import_failed_in_target_environment": "准备好的环境里装了它，但导入时出错。",
         "environment_not_checked": "这套 Python 还没检查过。",
-        "environment_unusable": "这套 Python 本身跑不起来。",
+        "environment_unusable": "这套 Python 本身无法运行。",
         "unknown": "暂时说不清这套 Python 的情况。"
       },
       "dist": {
@@ -1818,12 +1819,11 @@
         "distribution_version_mismatch": "装上的版本不符合要求。",
         "distribution_does_not_provide_import": "装上的包里没有脚本要用的库，包名可能填错了。",
         "distribution_unverifiable": "无法读取这个包的内容，也就无法确认它是否正确。",
-        "unknown": "装上的东西和计划对不上。"
+        "unknown": "安装的内容与计划不符。"
       }
     },
     "progress": "进行中",
     "convert": {
-      "taskTitle": "生成可编辑版本",
       "round": "第 {{n}} 轮",
       "steps": {
         "read": "读懂原脚本",
@@ -1834,8 +1834,8 @@
       "runningElapsed": "正在生成可编辑版本…（已用 {{minutes}} 分钟）",
       "writingLong": "正在生成较长的文件…",
       "writingLongElapsed": "正在生成较长的文件…（已用 {{minutes}} 分钟）",
-      "ready": "新版本生成好了，对照一下再决定",
-      "stoppedLate": "转换已经完成，停止来得太晚。对照一下，要用就采用",
+      "ready": "新版本已生成，请对照后决定",
+      "stoppedLate": "停止前转换已完成，请对照后决定是否采用",
       "adopted": "已采用，正在打开新版本…",
       "original": "原图",
       "redrawn": "新版本",
@@ -1866,7 +1866,7 @@
         "render_not_wired": "暂时无法校验新版本",
         "budget_exhausted": "尝试次数用完了",
         "missing_dependency": "新版本要用的 Python 包未能装上（自动安装已关闭，或这些包无法自动安装），请手动安装后重试",
-        "dependency_install_failed": "新版本要用的 Python 包没装成功，请稍后重试",
+        "dependency_install_failed": "新版本所需的 Python 包安装失败，请稍后重试",
         "needs_input": "这份脚本里有一步在 Python 里没有可靠的对应，没有生成新版本",
         "needs_input_reason": "没有生成新版本：{{reason}}",
         "convert_source_changed": "原脚本在这期间被改过，这份新版本是按旧版本写的，请重新生成",
@@ -1921,23 +1921,23 @@
         "askOnce": "要给这个环境（{{env}}）装缺的包吗？",
         "askOnceManaged": "要给这个环境（{{env}}）装缺的包吗（会装进 {{product}} 为本项目建的独立环境，不改动它）？",
         "uncommon": "{{names}} 这个包不常见，确认是你要的再装。",
-        "system": "这个 Python 是系统自带的，往里面装包可能弄坏系统工具。请给项目换一个环境。",
+        "system": "这个 Python 是系统自带的，在其中安装包可能影响系统工具。请给项目换一个环境。",
         "askSystem": "这个 Python 是系统自带的，不往里装包。{{product}} 会为这个项目自动准备一个独立环境，并装上 {{names}}{{size}}",
         "uncommonManaged": "{{names}} 这个包不常见，确认是你要的再装（会装进 {{product}} 为本项目准备的独立环境）。",
         "askBuiltin": "内置环境不往里装包。{{product}} 会为这个项目自动准备一个独立环境，并装上 {{names}}{{size}}",
         "downloadSize": "（需先下载约 {{mb}} MB 的 Python）",
-        "resuming": "正在装 {{names}}，装好后接着生成…",
+        "resuming": "正在安装 {{names}}，完成后继续生成…",
         "replanning": "正在按新环境重新检查…",
         "continuing": "正在继续检查新版本…",
         "stopping": "正在停止…",
-        "installedLate": "依赖已经装好了（停止来得太晚，没能撤回）。",
+        "installedLate": "依赖已安装完成（停止时已来不及撤回）。",
         "env": {
           "managed": "{{product}} 的项目环境"
         },
         "btn": {
           "installAlways": "装，以后这个环境都自动装",
           "prepareEnv": "自动准备并安装",
-          "otherEnv": "选别的环境",
+          "otherEnv": "选择其他环境",
           "installOnce": "确认，装上",
           "decline": "不装",
           "continue": "继续",
@@ -1965,17 +1965,17 @@
       "import_failed": "{{label}} 里装了脚本要用的 {{names}}，但载入失败，所以未使用它。",
       "import_failed_unnamed": "{{label}} 里装了脚本要用的包，但载入失败，所以未使用它。",
       "python_out_of_range": "{{label}} 的 Python 版本不在 {{product}} 支持的范围内，所以没用它。",
-      "no_matplotlib": "{{label}} 里没有 matplotlib，画不了图，所以没用它。",
-      "worker_chain_failed": "{{product}} 的渲染组件在 {{label}} 里启动不了，所以没用它。",
+      "no_matplotlib": "{{label}} 里没有 matplotlib，无法绘图，所以没有采用。",
+      "worker_chain_failed": "{{product}} 的渲染组件在 {{label}} 里无法启动，所以没用它。",
       "activation_failed": "{{label}} 是 Conda 环境，但激活失败，所以未使用它。",
-      "probe_timeout": "检查 {{label}} 花的时间太长了，这次没用它。",
+      "probe_timeout": "检查 {{label}} 超时，未使用。",
       "unusable": "{{label}} 无法正常启动，已跳过。",
       "cache_denied": "{{label}} 无法在 {{product}} 的缓存中新建文件夹，所以未使用它。",
-      "not_checked": "{{label}} 要等到运行时才能确认，这次没用它。",
+      "not_checked": "{{label}} 需在运行时确认，未使用。",
       "outranked": "{{label}} 也能用，只是有更合适的环境排在前面。",
       "root_python_mismatch": "这份 {{root}} 是为另一个 Python 版本编译的，和这个环境的 Python 版本不一致，所以没用它。",
       "root_python_mismatch_versions": "这份 {{root}} 是为 Python {{built}} 编译的，这个环境是 Python {{env}}，所以没用它。",
-      "root_needs_msvc": "{{root}} 在 Windows 上要装 Visual Studio 的 C++ 工具才能运行，这台电脑还没装，所以没用它。"
+      "root_needs_msvc": "{{root}} 在 Windows 上需要 Visual Studio C++ 工具，此电脑未安装，因此未使用。"
     },
     "pythonChange": {
       "stage": {
@@ -2000,7 +2000,7 @@
         "verify": "运行验证",
         "finish": "收尾"
       },
-      "repairFolder": "脚本用到的项目外文件夹读不了，需要修复它的权限",
+      "repairFolder": "脚本用到的项目外文件夹无法读取，需要修复它的权限",
       "running": "AI 正在查找原因…",
       "cancel": "取消",
       "confirm": "修复",
@@ -2016,7 +2016,7 @@
       "outsideBackup": "运行前会备份项目里的脚本，出问题可以恢复。",
       "sysInstallTitle": "允许 AI 安装{{title}}（接下来系统会弹出授权框）？",
       "sysInstallConfirm": "允许安装",
-      "sysManualDone": "装好了",
+      "sysManualDone": "已安装",
       "sysManualSkip": "先不装",
       "skip": "跳过",
       "useIt": "用它",
@@ -2099,7 +2099,7 @@
         "ignore_import_folder": "正在跳过这个文件夹",
         "run_command": "正在运行命令…",
         "install_system_component": "正在安装系统组件",
-        "ask_user_to_install": "正在等你装好",
+        "ask_user_to_install": "正在等待你完成安装",
         "rollback": "正在撤销刚才的改动",
         "propose_fix": "正在准备修复方案",
         "ask_user": "正在向你提问",
@@ -2117,20 +2117,20 @@
         "cli_tool_not_delivered": "AI 的请求没有送达，可停止后重试。",
         "stalled": "AI 暂时没有响应，稍后会自动停止。"
       },
-      "notFixed": "这次没能修好",
+      "notFixed": "未能修复",
       "failed": {
         "cli_waiting_approval": "AI 卡在它自己的审批上，已自动停止",
         "cli_tool_not_delivered": "AI 的一次调用没送达，已自动停止",
-        "cli_no_tools": "修复工具没能连上 AI，这次什么也没改",
-        "stalled": "AI 太久没有动静，已自动停止",
-        "budget": "AI 在限定的步数内没能修好",
+        "cli_no_tools": "修复工具未能连接 AI，未作改动",
+        "stalled": "AI 长时间没有响应，已自动停止",
+        "budget": "AI 未能在限定步数内修复",
         "auth": "AI 密钥无效，请在设置中检查",
         "quota": "AI 的额度用完了",
         "network": "连不上 AI 服务，稍后再试",
         "refused": "AI 服务拒绝了这次请求",
-        "other": "AI 这次没能修好"
+        "other": "AI 未能修复"
       },
-      "otherPage": "这次修复是在别的浏览器里发起的。请回到那里确认，或取消后重新发起。"
+      "otherPage": "此修复由其他浏览器发起。请回到该处确认，或取消后重新发起。"
     },
     "inputs": {
       "title": "捕获输入",
@@ -2173,7 +2173,7 @@
       "icloud": "iCloud 云盘"
     },
     "library": {
-      "partial": "只查了一部分文件，可能还有别的脚本调用它",
+      "partial": "仅检查了部分文件，可能还有其他脚本调用它",
       "openFailed": "没能打开那个文件夹"
     }
   },
@@ -2183,45 +2183,45 @@
     "selectAll": "全选",
     "rulers": "标尺",
     "grid": "网格",
-    "safeArea": "安全区"
+    "safeArea": "安全边距"
   },
   "restore": {
     "autoAdopted": "已打开本机找到的排版“{{name}}”",
-    "autoNew": "上次的排版“{{name}}”打不开，已开了一份新排版。",
-    "autoNewUnnamed": "上次的排版打不开，已开了一份新排版。",
+    "autoNew": "上次的排版“{{name}}”无法打开，已新建一份排版。",
+    "autoNewUnnamed": "上次的排版无法打开，已新建一份排版。",
     "blockedWrite": "先在画布上选一份排版。",
     "choose": "选一份打开",
     "continueNew": "用新排版",
     "entrySuperseded": "项目已切换，这次操作没有执行。",
-    "heldChoose": "先在画布上选一下，刚才的操作会接着做。",
-    "indexDegraded": "上次的恢复记录读不了，先开了一份空白排版。旧排版还在，可以在“打开排版”里找。",
+    "heldChoose": "请先在画布上选择一份，刚才的操作会继续。",
+    "indexDegraded": "上次的恢复记录无法读取，先开了一份空白排版。旧排版还在，可以在“打开排版”里找。",
     "meta": {
-      "pill": "下次自动恢复信息没更新",
-      "retry": "再存一次",
-      "title": "排版已经存好，但“下次自动恢复”要用的记录没更新成功。"
+      "pill": "恢复记录未更新",
+      "retry": "重新保存",
+      "title": "排版已保存，但恢复记录没能更新，下次可能不会自动打开它。"
     },
     "openAlt": "打开“{{name}}”",
     "openLocal": "打开本机副本“{{name}}”（可能不是最新）",
     "pill": {
       "chartSource": "计算图表来源缺失或损坏",
       "choose": "从上次离开的地方继续",
-      "indexDegraded": "恢复记录读不了",
-      "invalid": "上次的排版读不出来",
+      "indexDegraded": "恢复记录无法读取",
+      "invalid": "上次的排版无法读取",
       "missing": "上次的排版不在原文件内，可能已被移出",
       "prepareFailed": "示例排版没能打开",
       "tooNew": "上次的排版来自更新版本",
-      "unavailable": "暂时接不上上次的排版"
+      "unavailable": "暂时无法打开上次的排版"
     },
     "retry": "重试",
     "title": {
       "chartSource": "上次的排版“{{name}}”的计算图表来源缺失或损坏。",
       "choose": "找到了几份排版，选一份打开。",
-      "indexDegraded": "上次的恢复记录读不了，旧排版还在。",
-      "invalid": "上次的排版“{{name}}”读不出来。",
+      "indexDegraded": "上次的恢复记录无法读取，旧排版还在。",
+      "invalid": "上次的排版“{{name}}”无法读取。",
       "missing": "上次的排版“{{name}}”不在原文件内，可能已被移出。",
       "prepareFailed": "示例排版没能打开。",
-      "tooNew": "上次的排版“{{name}}”来自更新版本的 Tavotto，这个版本打不开。",
-      "unavailable": "暂时接不上上次的排版。"
+      "tooNew": "上次的排版“{{name}}”来自更新版本的 Tavotto，这个版本无法打开。",
+      "unavailable": "暂时无法打开上次的排版。"
     }
   },
   "renderProgress": {
@@ -2260,7 +2260,7 @@
     "apply": "绑定计算图表",
     "menu": "用数据重算这张图",
     "beforeUpgrade": "计算图表升级前（{{time}}）",
-    "confirmFailed": "这次没有写入计算图表：{{error}}",
+    "confirmFailed": "未写入计算图表：{{error}}",
     "dataFallback": "数据或校准信息有误，请检查后重试。",
     "scaleLinear": "线性",
     "scaleLog": "对数",
@@ -2284,7 +2284,7 @@
     "categoriesCol": "类别数据列",
     "seriesType": "系列类型",
     "removeSeries": "移除系列",
-    "addSeries": "再加一条",
+    "addSeries": "添加一条",
     "colorbarNode": "色条",
     "xColumn": "X 列",
     "zColumn": "Z 列",
@@ -2348,12 +2348,16 @@
     "tableSize": "{{rows}} 行 · {{cols}} 列",
     "worksheetHeaders": "工作表列信息",
     "worksheetDepth": "曲线深度（Z）",
+    "headerParameter": "用户参数",
+    "headerComment": "注释",
+    "headerLabel": "长名称",
+    "headerUnit": "单位",
     "depthFromParameter": "{{column}} · 用户参数",
     "depthFromComment": "{{column}} · 注释",
     "depthFromLabel": "{{column}} · 长名称",
     "depthFromUnit": "{{column}} · 单位",
-    "stepSeries": "选要重算的线",
-    "stepAxes": "对上原图的坐标轴",
+    "stepSeries": "选择要重算的线",
+    "stepAxes": "对齐原图坐标轴",
     "worksheetColumns": "工作表列名与单位",
     "to": "到",
     "more": "更多设置",
@@ -2375,7 +2379,7 @@
     "count_other": "{{count}} 个数据文件"
   },
   "pathfinder": {
-    "blockedEmbedded": "在这里用不了，请在 Tavotto 桌面版或浏览器里打开",
+    "blockedEmbedded": "此处无法使用，请在 Tavotto 桌面版或浏览器里打开",
     "blockedFailed": "这台电脑上没能加载路径查找器"
   },
   "isolation": {
@@ -2409,7 +2413,7 @@
     "widthLockedTip": "保持画布大小时用画布的宽度",
     "gutterTip": "拖动调整比例",
     "previewTitle": "一键排版",
-    "previewBody": "自动排列各图、对齐坐标轴并统一字号。此功能属于 {{pro}}。",
+    "previewBody": "自动排列各图、对齐坐标轴并统一字号。",
     "learnPro": "了解 {{pro}}"
   },
   "svgImport": {
@@ -2431,8 +2435,8 @@
       "not_svg": "内容不是 SVG",
       "too_large": "文件太大",
       "too_many_elements": "元素太多",
-      "unreadable": "读不出来",
-      "unsupported_element": "用了 Tavotto 画不了的元素（比如滤镜）",
+      "unreadable": "无法读取",
+      "unsupported_element": "用了 Tavotto 不支持的元素（比如滤镜）",
       "script": "带脚本或事件",
       "reference_cycle": "有循环引用",
       "timeout": "太复杂、读不完"
@@ -2472,7 +2476,7 @@
     "mergeInto": "并入 {{name}}",
     "pending_other": "{{count}} 张图还没有画好，暂时没有换色",
     "raster_other": "{{count}} 张图为位图，无法更换配色。",
-    "skipped_other": "{{count}} 条系列的颜色是你手改过的，没有动",
+    "skipped_other": "{{count}} 条系列的颜色已手动修改，保持不变",
     "uncolored_other": "{{count}} 组超出这套方案的色数，没有上色",
     "unidentified_other": "有 {{count}} 张图无法确定数据系列，未应用配色。",
     "nameSep": "」「",
@@ -2485,7 +2489,8 @@
     "copyPalette": "复制配色",
     "copyColor": "复制 {{color}}",
     "copyColorHint": "{{color}} · 点击复制",
-    "copyAll": "复制全部"
+    "copyAll": "复制全部",
+    "groupMine": "我的配色"
   },
   "buildList": {
     "title": "正在准备图",

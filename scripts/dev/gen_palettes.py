@@ -20,6 +20,10 @@
 Crameri 的 S 系列每套 100 色、按区分度排好序，但里面混着很浅的颜色（对白底对比度不到 2:1），
 画成细线和小点几乎看不见。目录只收**对白底对比度 ≥ 3:1** 的那些（保留原顺序），每套最多 12 个；
 够不上 6 个的那一套不收。
+
+数值配色（`colormaps`：热图、等高线、按数值上色的散点）存的是等距色标，不是整张 256 格的表：每张取
+`STOP_COUNTS` 里最少的那一档，使 matplotlib 按色标插值出来的 256 格与原表逐通道相差不超过
+`MAX_STOP_ERROR`；哪一档都做不到就报错，不收走样的。
 """
 
 from __future__ import annotations
@@ -42,6 +46,40 @@ MAX_COLORS = 12
 MIN_COLORS = 6
 MIN_CONTRAST = 3.0
 NEUTRAL = "#A6A6A6"
+
+#: 数值配色的色标数候选与允许误差（0–255 口径，单个通道）
+STOP_COUNTS = (9, 11, 17, 23, 33, 52)
+MAX_STOP_ERROR = 1.1
+
+#: (目录 id 前缀, 来源, 名字, 类型)。顺序 = 界面上的顺序
+COLORMAPS = [
+    ("crameri", "batlow", "sequential"),
+    ("crameri", "lipari", "sequential"),
+    ("crameri", "lajolla", "sequential"),
+    ("crameri", "oslo", "sequential"),
+    ("crameri", "davos", "sequential"),
+    ("crameri", "acton", "sequential"),
+    ("crameri", "imola", "sequential"),
+    ("crameri", "tokyo", "sequential"),
+    ("tol", "YlOrBr", "sequential"),
+    ("tol", "iridescent", "sequential"),
+    ("colorbrewer", "Blues", "sequential"),
+    ("colorbrewer", "Greens", "sequential"),
+    ("colorbrewer", "YlGnBu", "sequential"),
+    ("colorbrewer", "YlOrRd", "sequential"),
+    ("crameri", "vik", "diverging"),
+    ("crameri", "roma", "diverging"),
+    ("crameri", "cork", "diverging"),
+    ("crameri", "bam", "diverging"),
+    ("crameri", "berlin", "diverging"),
+    ("tol", "sunset", "diverging"),
+    ("tol", "BuRd", "diverging"),
+    ("colorbrewer", "RdYlBu", "diverging"),
+    ("colorbrewer", "PuOr", "diverging"),
+    ("colorbrewer", "BrBG", "diverging"),
+    ("crameri", "romaO", "cyclic"),
+    ("crameri", "vikO", "cyclic"),
+]
 
 
 def _lin(c: float) -> float:
@@ -124,6 +162,45 @@ def colorbrewer() -> list[dict]:
                 "source": "colorbrewer",
                 "kind": "categorical",
                 "colors": colors,
+            }
+        )
+    return out
+
+
+def colormaps() -> list[dict]:
+    import cmcrameri
+    import matplotlib as mpl
+    import numpy as np
+    import tol_colors as tc
+
+    def table(source: str, name: str):
+        if source == "crameri":
+            path = Path(cmcrameri.__file__).parent / "cmaps" / f"{name}.txt"
+            return np.loadtxt(path)[:, :3]
+        cm = tc.colormaps[name] if source == "tol" else mpl.colormaps[name]
+        return cm(np.arange(256))[:, :3]
+
+    out = []
+    grid = np.linspace(0, 1, 256)
+    for source, name, kind in COLORMAPS:
+        want = table(source, name)
+        for count in STOP_COUNTS:
+            at = np.linspace(0, 1, count)
+            stops = [
+                _hex(row) for row in np.stack([np.interp(at, grid, c) for c in want.T], axis=1)
+            ]
+            got = mpl.colors.LinearSegmentedColormap.from_list(name, stops)(np.arange(256))[:, :3]
+            if np.abs(got - want).max() * 255 <= MAX_STOP_ERROR:
+                break
+        else:
+            raise SystemExit(f"{source}.{name}: {STOP_COUNTS[-1]} 个色标仍超出误差")
+        out.append(
+            {
+                "id": f"{source}.{name}",
+                "name": f"Tol {name}" if source == "tol" else name,
+                "source": source,
+                "kind": kind,
+                "stops": stops,
             }
         )
     return out
@@ -237,6 +314,7 @@ def build() -> tuple[dict, dict]:
         "neutral": NEUTRAL,
         "sources": SOURCES,
         "palettes": okabe_ito() + tol() + colorbrewer() + crameri(),
+        "colormaps": colormaps(),
     }
     copyleft = {
         "$comment": "GPL-3.0-or-later 的期刊风格色板（ADR 0210 §三）：与 AGPL 的开源版兼容，但闭源高级版组件不许读这份文件。",
@@ -257,7 +335,11 @@ def main(argv: list[str]) -> int:
         text = json.dumps(data, ensure_ascii=False, indent=2) + "\n"
         if args.write:
             (OUT / name).write_text(text, encoding="utf-8")
-            print(f"wrote {os.path.relpath(OUT / name, ROOT)} ({len(data['palettes'])} palettes)")
+            maps = len(data.get("colormaps", ()))
+            print(
+                f"wrote {os.path.relpath(OUT / name, ROOT)} "
+                f"({len(data['palettes'])} palettes, {maps} colormaps)"
+            )
         else:
             sys.stdout.write(text)
     return 0

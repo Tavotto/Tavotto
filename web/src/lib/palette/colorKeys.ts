@@ -396,8 +396,21 @@ export function setNeutral(table: ColorKeyTable, key: string, on: boolean): Colo
   }
 }
 
-export function setScheme(table: ColorKeyTable, scheme: string): ColorKeyTable {
-  return table.scheme === scheme ? table : { ...table, scheme }
+/** 换方案。`custom` = 自建配色的快照；目录方案不带，换走时旧快照一起去掉 */
+export function setScheme(table: ColorKeyTable, scheme: string, custom?: ColorKeyTable['custom']): ColorKeyTable {
+  if (table.scheme === scheme) return table
+  const { custom: _old, ...rest } = table
+  return { ...rest, scheme, ...(custom ? { custom } : {}) }
+}
+
+const HEX6 = /^#[0-9a-f]{6}$/i
+
+function readCustom(raw: unknown): ColorKeyTable['custom'] {
+  const c = raw as { name?: unknown; colors?: unknown } | null | undefined
+  if (!c || typeof c !== 'object' || typeof c.name !== 'string' || !Array.isArray(c.colors)) return undefined
+  return c.colors.length && c.colors.every((x): x is string => typeof x === 'string' && HEX6.test(x))
+    ? { name: c.name, colors: [...c.colors] }
+    : undefined
 }
 
 /**
@@ -431,5 +444,6 @@ export function readColorKeys(raw: unknown): ColorKeyTable | null {
       typeof o === 'object' &&
       ['panel', 'gid', 'prop', 'value'].every((f) => typeof (o as Record<string, unknown>)[f] === 'string'),
   )
-  return { version: 1, scheme: r.scheme, keys, owned }
+  const custom = readCustom(r.custom)
+  return { version: 1, scheme: r.scheme, ...(custom ? { custom } : {}), keys, owned }
 }

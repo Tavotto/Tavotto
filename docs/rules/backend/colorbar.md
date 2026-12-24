@@ -162,6 +162,10 @@ order: 110
   旧手动共享 cax 的 orientation + 明确 position 可重放；其他共享翻转仍 warning，不开放控件。
   看护 `tests/test_colorbar_groups.py`、`tests/test_colorbar_capture.py`（像素、布局、数组与调用形态）。
 
+- **`cmap` 的取值有两种（ADR 0210 修订 2026-12-24）**：注册名，或自带色标的定义 `{name, stops, discrete}`。定义只在 `colorbarmodel.set_member_cmap` 经 `colorscale.resolve_cmap`
+  造成 Colormap——新增写色图的路径必须走它，不许自己 `set_cmap(取值)`；不注册名字。manifest `accepts_definition` 说这条字段收不收定义，事实里的 `definition` 说这张是写进来的。
+  看护 `tests/test_cmap_definition.py`（热态 = 冷重放、撤销、色条与图像联动、导出脚本在没有 Tavotto 的解释器里同一张查找表）。
+
 ## 速查表原要点（2026-09-25 迁入，#608）
 
 `src/tavotto/AGENTS.md` 那一行的「必守要点」从这天起只留索引（Codex 自动拼接的 32 KiB 上限，#608）。

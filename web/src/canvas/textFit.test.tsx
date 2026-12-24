@@ -13,7 +13,7 @@ import { useInteractionStore } from '@/store/interactionStore'
 import { mmToWorld, useViewportStore } from '@/store/viewportStore'
 import { emptyProject, type TextObject } from '@/types/document'
 import { MM_PER_PT } from '@/lib/units'
-import { FIT_MARGIN_EM, FIT_MARGIN_RATIO, fitBeforeRotate } from './textFit'
+import { FIT_MARGIN_EM, FIT_MARGIN_RATIO, fitBeforeRotate, fitWidthMm, measureLabel } from './textFit'
 import { startRotateDrag } from './rotateDrag'
 
 const text = (over: Partial<TextObject> = {}): TextObject => ({
@@ -121,5 +121,17 @@ describe('不收的情况', () => {
     const o = text({ rotationDeg: 30 })
     mount(o, 18)
     expect(fitBeforeRotate(o)).toBeNull()
+  })
+})
+
+describe('贴字的标注：只认单行', () => {
+  it.each([
+    ['Hello', true],
+    ['AAAA\nBBBB', false],
+  ])('框宽贴着最长一行，%j → snug = %s', (value, snug) => {
+    const o = text({ text: value, w: fitWidthMm(18, 12) })
+    mount(o, 18)
+    const el = host.querySelector<HTMLElement>('[data-text-body]')!
+    expect(measureLabel(o, el, 120).snug).toBe(snug)
   })
 })

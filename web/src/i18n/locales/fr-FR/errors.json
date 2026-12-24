@@ -848,13 +848,10 @@
     "useOtherHintAfter": " — il se contente de le lancer pour le rendu.",
     "useOtherHintBefore": "Passez à votre propre environnement lorsqu’un script nécessite des paquets absents de l’environnement intégré. Appliquez avec le champ vide pour revenir au réglage par défaut. {{product}}",
     "useOtherHintStrong": " ne modifie jamais l’environnement que vous choisissez",
-    "workdirChooseAmbiguous": "{{script}} lit un fichier de données présent à la fois dans le dossier du script et à la racine du projet, avec un contenu différent. Choisissez un dossier de travail ; la question n’est posée qu’une fois par projet.",
     "workdirChooseButton": "Choisir le dossier de travail…",
     "workdirChooseConflicts": "Fichiers différents entre les deux emplacements : {{files}}",
     "workdirChooseLater": "Plus tard",
-    "workdirChooseRootEvidence": "Les données lues par {{script}} se trouvent uniquement à la racine du projet. Choisissez un dossier de travail ; la question n’est posée qu’une fois par projet.",
     "workdirChooseConfirm": "Utiliser ce dossier",
-    "workdirChooseScriptDirEvidence": "{{script}} cherche ses fichiers de données dans le dossier courant, où le bac à sable ne contient rien ; il doit s’exécuter dans son propre dossier. Choisissez un dossier de travail ; la question n’est posée qu’une fois par projet.",
     "lockedWriteSkipped": "{{file}} est en cours d’utilisation ou en lecture seule ; il n’a pas été écrit cette fois-ci",
     "lockedWriteSkippedMany": "{{n}} fichiers, dont {{file}}, sont en cours d’utilisation ou en lecture seule ; ils n’ont pas été écrits cette fois-ci",
     "workdirHintEmptyFigure": "Il manque peut-être des données à cette figure : {{script}} cherche des données absentes du bac à sable, mais présentes dans le dossier du script.",
@@ -1047,7 +1044,8 @@
     "rewritePreviewTimeout": "La génération de l’aperçu a pris trop de temps et a été interrompue. Le script n’a pas été modifié ; vous pouvez réessayer.",
     "rewriteApply": "Modifier le script",
     "scriptEditNotDurable": "{{script}} a été réécrit, mais le disque n’a pas confirmé l’écriture (une coupure de courant pourrait l’annuler). Le script est désormais dans sa version modifiée ; par précaution, conservez-en une copie.",
-    "rewriteDone": "Les chemins de données de « {{script}} » ont été modifiés et le script est en cours de réexécution. Vous pouvez restaurer l’original dans Réglages > « Aide et diagnostic ».",
+    "rewriteDone": "Chemins de données de « {{script}} » modifiés ; réexécution en cours",
+    "rewriteDoneHint": "Original à restaurer dans Réglages › Aide et diagnostic",
     "rewriteSkippedTitle": "Non modifié :",
     "rewriteSkip": {
       "fstring": "le chemin est construit avec une f-string, qui n’est pas réécrite automatiquement",
@@ -1434,6 +1432,8 @@
   },
   "render": {
     "failed": "Échec du rendu (HTTP {{status}})",
+    "mathSymbol": "{{symbol}} n’est pas reconnu dans la formule. Vérifiez son écriture.",
+    "unreachable": "Impossible de joindre le service local. Réessayez dans un instant.",
     "previewPngFailed": "Impossible de récupérer l’image d’aperçu (HTTP {{status}})",
     "projectEnvSwitched": "L’environnement Python du projet est désormais utilisé ({{path}})",
     "timeout": "Toujours aucune réponse après {{minutes}} minutes ; l’attente a été interrompue. Réessayez plus tard."

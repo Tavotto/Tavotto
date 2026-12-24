@@ -320,9 +320,12 @@ export function Turn({
     />
   )
 
+  const errorNotice = !outcomeCard && !failedWritten && !unconfirmedCard && (failed || !!session.error)
+  // 提示卡的标题已经写了「失败」：下面的状态行只画 agent 与耗时，不把同一个词再说一遍
+  const statusInNotice = errorNotice && !rejected && !fixedByConnection(agentError)
   return (
     // 新的一轮落位：淡入 + 4px 上浮 + 0.985 缩放，弹簧收尾（settle-in，宪法第十八节）
-    <div data-ai-session={session.status} className="flex animate-settle-in flex-col gap-(--item-gap)">
+    <div data-ai-session={session.status} data-ai-session-id={session.id} className="flex animate-settle-in flex-col gap-(--item-gap)">
       <UserBubble session={session} onResend={onResend} canResend={canResend} />
 
       {steps && (
@@ -416,7 +419,7 @@ export function Turn({
         </Notice>
       )}
 
-      {!outcomeCard && !failedWritten && !unconfirmedCard && (failed || session.error) && (
+      {errorNotice && (
         <Notice
           tone="danger"
           data-ai-error="session"
@@ -424,7 +427,7 @@ export function Turn({
           stacked={!!agentError && AGENT_ERROR_ACTION[agentError] === 'update_cli'}
           {...(rejected ? { 'data-ai-task-outcome': 'failed' } : {})}
           // 连接类失败的一句话自带「谁 + 什么事」，不再前缀「失败 ·」（下面的状态行已写失败），好让它单行放得下
-          title={rejected || fixedByConnection(agentError) ? undefined : statusLabel(session.status)}
+          title={statusInNotice ? statusLabel(session.status) : undefined}
           // 一句话留在正文；长的 / 多行的整段进「详情」（带复制）
           detail={
             manualDetail
@@ -510,11 +513,13 @@ export function Turn({
         {/* 有任务清单时那句话在清单标题上（不说两遍）；这一行只留执行器与耗时 */}
         <span className="shrink-0">
           {sessionAgentLabel(caps, session)}
-          {!steps && ' ·'}
+          {!steps && !statusInNotice && ' ·'}
         </span>
         {!steps && (
           <SwapText
             text={status}
+            // 提示卡标题已经写了「失败」：画面上不重复，读屏与 `data-ai-status` 照旧
+            className={statusInNotice ? 'sr-only' : undefined}
             textClassName={shimmer ? 'text-shimmer' : 'text-ink-3'}
             data-ai-status={session.status}
           />

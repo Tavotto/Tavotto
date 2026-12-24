@@ -1,0 +1,80 @@
+/* 「新功能」卡 · 样式刷示意（ADR 0254）。纸与图两套主题同值；色点是图里那三条线的颜色（文档内容，不是界面色） */
+.sb-sheet {
+  position: absolute;
+  background: var(--color-paper);
+  border-radius: 4px;
+  overflow: hidden;
+  outline: 1.5px solid transparent;
+  outline-offset: 3px;
+  box-shadow: var(--shadow-page), 0 0 0 1px color-mix(in srgb, var(--color-paper-ink) 8%, transparent);
+  transition: outline-color var(--duration-fast);
+}
+.sb-sheet[data-over] {
+  outline-color: var(--color-accent);
+}
+.sb-sheet img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  user-select: none;
+}
+/* 新样式从左往右刷上去，盖住原来那版 */
+.sb-after {
+  clip-path: inset(0 100% 0 0);
+}
+.sb-after[data-show] {
+  clip-path: inset(0);
+  transition: clip-path 700ms var(--ease-snap);
+}
+.sb-brush {
+  position: absolute;
+  left: 50%;
+  top: 212px;
+  height: 40px;
+  padding: 0 16px;
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  white-space: nowrap;
+  border-radius: 20px;
+  background: var(--color-surface);
+  color: var(--color-ink);
+  font: 500 13px/1 var(--font-sans);
+  box-shadow: var(--shadow-pop);
+  transition:
+    box-shadow var(--duration-fast),
+    scale var(--duration-fast);
+}
+.sb-brush:has([data-pressed]) {
+  scale: 0.97;
+}
+.sb-brush b {
+  display: flex;
+}
+.sb-brush[data-armed] {
+  box-shadow: var(--shadow-pop), 0 0 0 1.5px var(--color-ink);
+}
+.sb-brush i {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  /* 深色主题里墨绿点贴着暗底，靠一圈随主题的细边认得出 */
+  box-shadow: 0 0 0 1px var(--color-border-strong);
+  background: #1f5a62;
+}
+.sb-brush i[data-tone='2'] {
+  background: #d5795a;
+}
+.sb-brush i[data-tone='3'] {
+  background: #dcae5c;
+}
+.sb-brush span {
+  margin-right: 4px;
+}
+@media (prefers-reduced-motion: reduce) {
+  .sb-after[data-show] {
+    transition: none;
+  }
+}

@@ -87,6 +87,17 @@ describe('关键帧的形态约束', () => {
     expect(CSS).not.toMatch(/@keyframes[\s\S]*?translate\(-50%/)
   })
 
+  it('菜单与下拉打开没有入场动画，关闭只淡出；对话框用自己的一档，命令面板沿用 pop-in', () => {
+    expect(cssToken('animate-menu-out')).toBe('fade-out var(--duration-fast) var(--ease-exit)')
+    expect(cssToken('animate-dialog-in')).toBe('dialog-in var(--duration-base) var(--ease-spring)')
+    const src = (p: string) => readFileSync(resolve(process.cwd(), 'src', p), 'utf8')
+    for (const p of ['components/ui/Menu.tsx', 'components/ui/Select.tsx', 'canvas/QuickEdit.tsx']) {
+      expect(src(p), p).toContain('data-[state=closed]:animate-menu-out')
+      expect(src(p), p).not.toMatch(/animate-pop-in|animate-pop-out/)
+    }
+    expect(src('components/ui/Dialog.tsx')).toMatch(/palette \? 'data-\[state=open\]:animate-pop-in' : 'data-\[state=open\]:animate-dialog-in'/)
+  })
+
   it('EASE_POP 与 index.css 的 --ease-pop 逐字节相同', () => {
     // WAAPI 只认字符串缓动，JS 侧只能自己带一份；带了就必须钉住
     expect(cssToken('ease-pop')).toBe(EASE_POP)

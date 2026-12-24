@@ -105,6 +105,7 @@ import {
 import type { PanelObject } from '@/types/document'
 import {
   engineLabel,
+  engineUnit,
   groupLabel,
   groupRank,
   optionLabel,
@@ -144,6 +145,7 @@ import type { PresentedField, PresentedFold } from './presentation/types'
 import { cjkFontShortName } from './controls/fontShortName'
 import { ArrowStylePicker } from './controls/ArrowPickers'
 import { ColormapPicker } from './controls/ColormapPicker'
+import { cmapFactsOf, cmapName, isCmapDefinition } from '@/lib/palette/colormapValue'
 import { colormapAliasGids } from '@/lib/colormapAlias'
 import { propertyPathOf, withMachineFamilies } from '@/lib/typography'
 import { ColorbarExtendPicker, ColorbarOrientationPicker } from './controls/ColorbarPickers'
@@ -209,6 +211,7 @@ import { patchBoundsOf } from '@/lib/patchResize'
 import { PatchSizeControls } from './PatchSizeControls'
 import { useRenderProgress } from '@/hooks/useRenderProgress'
 import { MiddleEllipsis } from '../ui/MiddleEllipsis'
+import { useFailureCardCovers } from '../RenderFailureCard'
 
 /** 本文件的文案都在 inspector:element.* 下 */
 const el = (key: string, values?: Record<string, unknown>) =>
@@ -249,6 +252,7 @@ export function ElementInspector({ panel }: { panel: PanelObject }) {
   const selectedGids = useUiStore((s) => s.selectedGids)
   // 显示用：列元素、认 role、画角标。可能来自上一版（画布也正显示那一版）
   const manifest = usePanelInspectorManifest(panel) ?? undefined
+  const failureCardCovers = useFailureCardCovers(panel.id)
   /**
    * 几何权威：只有它能喂给对齐、成组缩放、孤儿判定这些**写几何**的地方。
    * null = 这一版还没画出来（改完字号的那 600ms、脚本刚变过），此时那些
@@ -388,6 +392,7 @@ export function ElementInspector({ panel }: { panel: PanelObject }) {
               const f = element.editable.find((x) => x.prop === prop)
               return f ? currentValue(panel, element.gid, f) : undefined
             },
+            field: (prop) => element.editable.find((x) => x.prop === prop),
           },
         )
       : null
@@ -417,7 +422,7 @@ export function ElementInspector({ panel }: { panel: PanelObject }) {
           <EngineEnvironmentCard compact />
         </Section>
       ) : (
-        render?.error && (
+        render?.error && !failureCardCovers && (
           <ErrorBlock
             error={render.error}
             traceback={render.traceback}
@@ -464,7 +469,8 @@ export function ElementInspector({ panel }: { panel: PanelObject }) {
         {manifest && element && <ColorScaleLink manifest={manifest} element={element} />}
         {!manifest ? (
           // 正在构建是「进行中的字」：text-shimmer（宪法第七节的加载方言之一），等待态是静止的 ink-3
-          <ElementBuildMessage fileId={panel.fileId} rendering={render?.status === 'rendering'} />
+          // 已经失败时不说「等待」：失败由右下角的卡或上面的错误块说
+          render?.status !== 'error' && <ElementBuildMessage fileId={panel.fileId} rendering={render?.status === 'rendering'} />
         ) : !element?.editable.length || !buckets ? (
           <>
             <p className="text-xs text-ink-3">{el('clickToEdit')}</p>
@@ -970,7 +976,7 @@ function PairRow({
           max={w.fieldOf(field.prop)?.max ?? field.max}
           step={field.step ?? 1}
           precision={2}
-          unit={field.unit}
+          unit={engineUnit(field.unit)}
           onChange={(v) => w.write(field.prop, v)}
           onScrubStart={() => w.beginGesture()}
           onScrubEnd={w.endGesture}
@@ -1995,7 +2001,7 @@ function BatchFieldRow({
             max={bounds('max')}
             step={field.step ?? 1}
             precision={2}
-            unit={field.unit}
+            unit={engineUnit(field.unit)}
             onChange={(v) => write(v)}
             onScrubStart={gesture.start}
             onScrubEnd={gesture.end}
@@ -2109,7 +2115,8 @@ function BatchFieldRow({
               // 「脚本原样」清的是每个成员（连同它的色条 / mappable）上的 override
               return (
                 <ColormapPicker
-                  value={v}
+                  value={mixed ? null : isCmapDefinition(first) ? first : String(first ?? '')}
+                  acceptsDefinition={elements.every((item) => fieldOf(item).accepts_definition)}
                   options={opts}
                   onChange={writeOnce}
                   ariaLabel={label}
@@ -2315,7 +2322,8 @@ function FieldRow({
     return other ? currentValue(panel, element.gid, other) : undefined
   }
   /** 同一个元素上 `cmap` 字段的只读事实：白名单之外的色图，小色条预览靠它上色 */
-  const siblingCmapFacts = () => field.cmap_current ?? element.editable.find((x) => x.prop === 'cmap')?.cmap_current
+  const siblingCmapFacts = () =>
+    cmapFactsOf(siblingValue('cmap'), field.cmap_current ?? element.editable.find((x) => x.prop === 'cmap')?.cmap_current)
   // 只有图例项的绑定控件要看别的元素（源对象的名字）；显示用，上一版也行
   const rowManifest = usePanelInspectorManifest(panel) ?? undefined
   const backgroundOriginal = artifactBackgroundOriginal(panel, useExactPanelManifest(panel))
@@ -2526,7 +2534,8 @@ function FieldRow({
       // 状态落在哪儿的 override——色条 ↔ mappable 两个 gid 一起清
       return wrap(
         <ColormapPicker
-          value={enumValue}
+          value={isCmapDefinition(value) ? value : enumValue}
+          acceptsDefinition={field.accepts_definition}
           options={enumOptions}
           onChange={writeOnce}
           ariaLabel={label}
@@ -2564,7 +2573,7 @@ function FieldRow({
           options={enumOptions}
           onChange={writeOnce}
           ariaLabel={label}
-          cmap={String(siblingValue('cmap') ?? field.cmap_current?.name ?? '')}
+          cmap={cmapName(siblingValue('cmap') ?? field.cmap_current?.name)}
           cmapFacts={siblingCmapFacts()}
           reversed={element.colorbar_reversed}
         />,
@@ -2576,7 +2585,7 @@ function FieldRow({
           options={enumOptions}
           onChange={writeOnce}
           ariaLabel={label}
-          cmap={String(siblingValue('cmap') ?? field.cmap_current?.name ?? '')}
+          cmap={cmapName(siblingValue('cmap') ?? field.cmap_current?.name)}
           cmapFacts={siblingCmapFacts()}
           orientation={colorbarOrientationOf(panel, element)}
           reversed={element.colorbar_reversed}
@@ -2789,12 +2798,12 @@ function FieldRow({
             max={pageField.max == null ? undefined : pageField.max * displayScale(field)}
             step={field.step ?? 1}
             precision={2}
-            unit={field.unit}
+            unit={engineUnit(field.unit)}
             // 可达名：标签只是**旁边的一段文字**，没有任何东西把它和这个输入框
             // 连起来——走查的 AX 树里这些框读出来就是「编辑框 1.1」，用户听不出
             // 改的是线宽还是端帽长度（axe 的 label 规则按 critical 报）。带单位，
             // 与成对数值框的写法一致（`axisAriaLabel`）。
-            ariaLabel={field.unit ? `${label} (${field.unit})` : label}
+            ariaLabel={field.unit ? `${label} (${engineUnit(field.unit)})` : label}
             // 短提示同时挂在输入框上：标签那个气泡只有鼠标够得着，`title`
             // 是这个控件的**描述**，键盘与读屏都拿得到
             title={hint}
@@ -3483,15 +3492,17 @@ function HiddenElements({ panel, manifest }: { panel: PanelObject; manifest?: Ma
   if (!hidden.length) return null
 
   return (
-    <Section>
-      <GroupToggle open={open} onToggle={() => setOpen((v) => !v)}>
-        {el('hiddenElements', { count: hidden.length })}
-      </GroupToggle>
-      {open && (
-        <ul className="mt-1 flex flex-col gap-0.5">
+    <SummaryRow
+      data-hidden-elements=""
+      label={el('hiddenElements')}
+      value={hidden.length}
+      open={open}
+      onToggle={() => setOpen((v) => !v)}
+    >
+        <ul className="flex flex-col gap-0.5 pb-1">
           {hidden.map((item) => (
             <li key={item.gid} className="flex items-center gap-1.5">
-              <span className="min-w-0 flex-1 truncate text-xs text-ink-3" title={item.gid}>
+              <span className="min-w-0 flex-1 truncate text-sm text-ink-2" title={item.gid}>
                 {engineLabel(item.label)}
               </span>
               <Button
@@ -3504,7 +3515,6 @@ function HiddenElements({ panel, manifest }: { panel: PanelObject; manifest?: Ma
             </li>
           ))}
         </ul>
-      )}
-    </Section>
+    </SummaryRow>
   )
 }

@@ -351,7 +351,18 @@
     "useOther": "Utiliser {{name}}",
     "cardTitle": "Schéma",
     "cardSummary": "Chaque élément reste modifiable",
-    "cardApplied": "Placé sur le canevas"
+    "cardApplied": "Placé sur le canevas",
+    "links": {
+      "open": "vérifier les relations",
+      "title": "Veuillez vérifier chaque relation de la figure",
+      "outside": "Extérieur",
+      "issue": {
+        "missing": "Aucune flèche correspondante dans la figure",
+        "headless": "Le sens de la flèche n’est pas clair",
+        "reversed": "La flèche pointe peut-être dans le mauvais sens",
+        "far": "La flèche n’atteint peut-être pas sa cible"
+      }
+    }
   },
   "dataChat": {
     "cards": {
@@ -665,6 +676,18 @@
       "split": "Groupé par fichier + « {{column}} »",
       "by_file": "Groupé par fichier uniquement"
     },
+    "gallery": {
+      "browse": "Parcourir la galerie",
+      "title": "Galerie",
+      "useMine": "Utiliser mes données",
+      "back": "Retour",
+      "sample": "Données d’exemple",
+      "blandAltman": {
+        "title": "Graphique de Bland-Altman",
+        "why": "Chaque point est la différence d’une paire ; les lignes sont le biais et les limites d’agrément fournis dans le tableau."
+      },
+      "notFit": "Ce tableau ne convient pas à « {{name}} » ; la figure recommandée est affichée."
+    },
     "candidate": {
       "points_mean": {
         "title": "Points + moyenne",
@@ -724,6 +747,14 @@
         "title": "Une courbe par sujet",
         "why": "Les mesures répétées d’un même sujet sont reliées : vous voyez l’évolution de chacun."
       },
+      "step_line": {
+        "title": "Courbe en escalier",
+        "why": "Chaque valeur est conservée jusqu’au relevé suivant et montre la baisse de la survie au fil du temps."
+      },
+      "km_curve": {
+        "title": "Courbes de survie",
+        "why": "Survie de Kaplan-Meier calculée à partir de l’observation de chaque individu : 1 = événement, 0 = censure (marquée d’un trait)."
+      },
       "paired_lines": {
         "title": "Lignes appariées",
         "why": "Les mesures de chaque sujet dans les deux conditions sont reliées par un segment, ce qui montre l’évolution de chacun."
@@ -771,6 +802,66 @@
       "forest": {
         "title": "Graphique en forêt",
         "why": "Chaque ligne correspond à un élément ; le carré indique l’estimation et le trait l’intervalle de confiance fourni dans le tableau."
+      },
+      "bubble": {
+        "title": "Graphique à bulles",
+        "why": "Chaque point est une ligne ; son aire est proportionnelle à la troisième grandeur."
+      },
+      "event_raster": {
+        "title": "Raster d’événements",
+        "why": "Chaque ligne est un essai et chaque trait un événement ; les essais d’une même condition sont regroupés."
+      },
+      "beeswarm": {
+        "title": "Essaim SHAP",
+        "why": "Chaque point est un échantillon placé selon sa contribution à la prédiction ; la couleur va des valeurs faibles aux valeurs élevées de la variable."
+      },
+      "volcano": {
+        "title": "Graphique en volcan",
+        "why": "Logarithme du ratio de variation et −log10 de la significativité. Les couleurs suivent les classes de votre tableau ; aucun seuil n’est ajouté."
+      },
+      "offset_lines": {
+        "title": "Spectres décalés",
+        "why": "Les spectres sont décalés pour ne pas se superposer ; ils ne sont pas remis à l’échelle, et une barre d’échelle figure à droite."
+      },
+      "signal_stack": {
+        "title": "Signaux empilés",
+        "why": "Chaque ligne est un canal, décalé sans changement d’échelle, avec une barre d’échelle à droite."
+      },
+      "ridgeline": {
+        "title": "Graphique en crêtes",
+        "why": "Chaque courbe est la distribution d’une condition, décalée pour comparer facilement formes et positions."
+      },
+      "radar": {
+        "title": "Graphique radar",
+        "why": "Chaque direction est un indicateur ; tous partagent la même échelle à partir de 0."
+      },
+      "sankey": {
+        "title": "Diagramme de Sankey",
+        "why": "La largeur de chaque flux est proportionnelle à sa quantité, d’étape en étape de gauche à droite."
+      },
+      "network": {
+        "title": "Réseau circulaire",
+        "why": "Les lignes vont de la source à la cible ; la largeur indique le poids et la couleur le signe."
+      },
+      "pie": {
+        "title": "Diagramme circulaire",
+        "why": "Les parts forment un tout. Si elles sont nombreuses ou proches, un graphique à points se compare plus facilement."
+      },
+      "curves_3d": {
+        "title": "Courbes 3D",
+        "why": "Les courbes sont disposées d’avant en arrière selon leur position, pour mieux voir l’évolution."
+      },
+      "ridges_3d": {
+        "title": "Crêtes en 3D",
+        "why": "Chaque courbe est la distribution d’une condition, placée en profondeur à sa position réelle."
+      },
+      "shap_dashboard": {
+        "title": "Tableau SHAP",
+        "why": "À gauche, la contribution absolue moyenne de chaque variable ; à droite, celle de chaque échantillon. Avec des groupes de variables, un anneau montre leur part."
+      },
+      "tauc": {
+        "title": "Diagramme de Tauc",
+        "why": "Énergie des photons et valeur de Tauc. La droite d’ajustement et la bande interdite viennent de votre tableau et ne sont pas calculées ici."
       },
       "peak_fit": {
         "title": "Ajustement des pics",
@@ -1233,6 +1324,7 @@
       "changed": {
         "again": "Répondre à nouveau",
         "figure": "La figure a été modifiée. Cette réponse décrit la version précédente.",
+        "figureChecks": "La figure a été modifiée. La liste a été revérifiée, sauf les points à icône grise.",
         "figureData": "La figure a été modifiée. Les données ci-dessous sont à jour ; la conclusion décrit la version précédente.",
         "standard": "La norme de publication a changé. Cette réponse suit la norme précédente.",
         "standardData": "La norme de publication a changé. Les données ci-dessous sont à jour ; la conclusion suit la norme précédente."
@@ -1755,6 +1847,7 @@
       "stageScript": "Modifications du script",
       "scriptMeta": "Modifications du script · +{{added}} −{{removed}}",
       "scriptBackupNote": "Modifié uniquement lorsque vous appliquez, après une sauvegarde",
+      "untouched": "Non modifiés",
       "vectorRecomputeFailed": "Impossible de mettre à jour. Vous pouvez réessayer",
       "vectorHeading_one": "Modifications · {{count}} objet",
       "vectorHeading_many": "Modifications · {{count}} objets",
@@ -1767,47 +1860,47 @@
       "vectorChecks_other": "{{count}} contrôles ont échoué ; consultez la comparaison avant d’appliquer"
     },
     "unhandled": {
-      "needs_canvas_annotation": "Nécessite une annotation sur le canevas ; aucune modification cette fois",
-      "needs_script": "Nécessite une modification du script ; aucune modification cette fois",
-      "unclear": "Demande trop imprécise ; aucune modification cette fois",
-      "out_of_scope": "Hors de ce qui peut être modifié dans la figure ; aucune modification cette fois",
-      "no_change_needed": "Aucun changement ne semble nécessaire ; aucune modification cette fois",
-      "unknown_element": "Élément introuvable ; aucune modification cette fois",
-      "not_editable": "Modification directe impossible ; aucune modification cette fois",
-      "bad_value": "La modification proposée est inutilisable ; aucune modification cette fois",
-      "over_limit": "Trop de modifications ; celle-ci n’a pas été appliquée",
-      "conflict": "En conflit avec une autre modification ; aucune modification cette fois",
-      "not_applied": "Modification sans effet ; aucune modification cette fois",
-      "no_effect": "Aucune différence visible ; aucune modification cette fois",
+      "needs_canvas_annotation": "Nécessite une annotation sur le canevas",
+      "needs_script": "Nécessite une modification du script",
+      "unclear": "Demande trop imprécise",
+      "out_of_scope": "Hors de ce qui peut être modifié dans la figure",
+      "no_change_needed": "Aucun changement ne semble nécessaire",
+      "unknown_element": "Élément introuvable",
+      "not_editable": "Modification directe impossible",
+      "bad_value": "La modification proposée est inutilisable",
+      "over_limit": "Trop de modifications",
+      "conflict": "En conflit avec une autre modification",
+      "not_applied": "Modification sans effet",
+      "no_effect": "Aucune différence visible",
       "not_addressed": "Cet élément n’a pas été traité",
       "merged_log": "Sa plage a été intégrée au passage en échelle logarithmique",
-      "hides_data": "Cela masquerait une partie des données ; rien n’a été modifié",
-      "size_locked": "La taille de la figure suit la largeur de colonne de la revue ; rien n’a été modifié",
+      "hides_data": "Cela masquerait une partie des données",
+      "size_locked": "La taille de la figure suit la largeur de colonne de la revue",
       "dense_curve": "Il s’agit d’une courbe continue : un marqueur sur chaque point la rendrait illisible. Rien n’a été modifié",
-      "render_warning": "Cette modification aurait altéré la figure ; elle n’a pas été appliquée",
+      "render_warning": "Cette modification aurait altéré la figure",
       "partialSeries": "Cette modification n’a pas pu être appliquée entièrement dans la figure ; le script a donc été modifié à la place.",
-      "unclearAssistant": "La demande était trop imprécise ; rien n’a été modifié",
-      "log_limit_declined": "La limite de l’axe logarithmique a été conservée ; cet élément n’a pas été modifié",
+      "unclearAssistant": "La demande était trop imprécise",
+      "log_limit_declined": "La limite de l’axe logarithmique a été conservée",
       "vector": {
-        "bad_op": "Cet élément est mal formulé ; rien n’a été modifié",
+        "bad_op": "Cet élément est mal formulé",
         "no_reason": "Cet élément ne peut pas être traité pour le moment ; le canevas n’a pas été modifié.",
-        "unknown_object": "Objet introuvable ; rien n’a été modifié",
-        "not_vector": "Cet objet ne peut pas être modifié ici ; rien n’a été modifié",
-        "bad_field": "Ce type d’objet ne dispose pas de ce réglage ; rien n’a été modifié",
-        "bad_value": "Cette valeur est inutilisable ; rien n’a été modifié",
-        "out_of_range": "La valeur est hors limites ; rien n’a été modifié",
-        "duplicate_target": "Le même objet a été modifié deux fois ; rien n’a été modifié",
-        "label_no_room": "Impossible de placer une étiquette sans masquer un autre élément ; rien n’a été modifié",
-        "needs_measurement": "Cette annotation doit être ancrée à un point de données ou à un élément, mais cette figure n’a pas été mesurée ; rien n’a été modifié",
-        "needs_confirmation": "Cette annotation statistique ne figure pas dans votre demande ; rien n’a été modifié",
-        "provenance_data": "Cette annotation statistique ne peut être vérifiée sans données, et aucune n’est disponible ici ; rien n’a été modifié",
-        "bad_item": "Cette annotation est mal formulée ; rien n’a été modifié",
-        "duplicate_name": "Deux annotations du même lot portent le même nom ; rien n’a été modifié",
-        "unknown_ref": "La figure ou l’élément visé par l’annotation n’existe pas ; rien n’a été modifié",
-        "ambiguous_ref": "Le nom visé par l’annotation correspond à plusieurs objets du canevas ; rien n’a été modifié",
-        "anchor_unresolvable": "Impossible de déterminer l’emplacement de cette annotation ; rien n’a été modifié",
+        "unknown_object": "Objet introuvable",
+        "not_vector": "Cet objet ne peut pas être modifié ici",
+        "bad_field": "Ce type d’objet ne dispose pas de ce réglage",
+        "bad_value": "Cette valeur est inutilisable",
+        "out_of_range": "La valeur est hors limites",
+        "duplicate_target": "Le même objet a été modifié deux fois",
+        "label_no_room": "Impossible de placer une étiquette sans masquer un autre élément",
+        "needs_measurement": "Cette annotation doit être ancrée à un point de données ou à un élément, mais cette figure n’a pas été mesurée",
+        "needs_confirmation": "Cette annotation statistique ne figure pas dans votre demande",
+        "provenance_data": "Cette annotation statistique ne peut être vérifiée sans données, et aucune n’est disponible ici",
+        "bad_item": "Cette annotation est mal formulée",
+        "duplicate_name": "Deux annotations du même lot portent le même nom",
+        "unknown_ref": "La figure ou l’élément visé par l’annotation n’existe pas",
+        "ambiguous_ref": "Le nom visé par l’annotation correspond à plusieurs objets du canevas",
+        "anchor_unresolvable": "Impossible de déterminer l’emplacement de cette annotation",
         "panel_transformed": "Cette figure a été pivotée ou retournée : les annotations ne peuvent s’appuyer que sur son contour. Rien n’a été modifié",
-        "bad_point": "La position de cette annotation n’est pas valide ; rien n’a été modifié",
+        "bad_point": "La position de cette annotation n’est pas valide",
         "not_editable": "Ce schéma serait difficile à modifier une fois dessiné (fragmenté ou nommé de façon incohérente) ; aucune modification n’a été apportée.",
         "kernel_unavailable": "Il manque un composant sur cet ordinateur : ce type de modification est impossible ici. Aucune modification n’a été apportée",
         "too_many_steps": "{{max}} étapes au maximum par proposition ; les {{count}} autres n’ont pas été appliquées",

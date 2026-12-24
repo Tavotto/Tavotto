@@ -848,13 +848,10 @@
     "useOtherHintAfter": "描画のために起動するだけです。",
     "useOtherHintBefore": "同梱の環境にないパッケージがスクリプトに必要な場合は、お使いの環境に切り替えてください。欄を空にして適用すると、デフォルトに戻ります。{{product}}",
     "useOtherHintStrong": " は選択した環境を一切変更しません。",
-    "workdirChooseAmbiguous": "{{script}} が読み込むデータファイルは、スクリプトのフォルダーとプロジェクトのルートフォルダーの両方にあり、内容が異なります。作業フォルダーを選択してください。このプロジェクトで確認するのは今回だけです。",
     "workdirChooseButton": "作業フォルダーを選択…",
     "workdirChooseConflicts": "両者で内容が異なるファイル：{{files}}",
     "workdirChooseLater": "後で",
-    "workdirChooseRootEvidence": "{{script}} が読み込むデータは、プロジェクトのルートフォルダーの下にしかありません。作業フォルダーを選択してください。このプロジェクトで確認するのは今回だけです。",
     "workdirChooseConfirm": "このフォルダーを使用",
-    "workdirChooseScriptDirEvidence": "{{script}} はデータファイルを現在のフォルダーから探しますが、サンドボックス内には見つかりません。スクリプト自身のフォルダーで実行する必要があります。作業フォルダーを選択してください。このプロジェクトで確認するのは今回だけです。",
     "lockedWriteSkipped": "{{file}} は使用中か読み取り専用のため、今回は書き込まれませんでした",
     "lockedWriteSkippedMany": "{{file}} など {{n}} 個のファイルは使用中か読み取り専用のため、今回は書き込まれませんでした",
     "workdirHintEmptyFigure": "この図はデータが不足している可能性があります。{{script}} が探しているデータはサンドボックス内にはありませんが、スクリプトのフォルダーにはあります。",
@@ -1041,7 +1038,8 @@
     "rewritePreviewTimeout": "プレビューの作成に時間がかかりすぎたため、中止しました。スクリプトは変更されていません。もう一度試すことができます。",
     "rewriteApply": "スクリプトを変更",
     "scriptEditNotDurable": "{{script}} を書き換えましたが、ディスクへの書き込みを確認できませんでした（電源が切れると変更が失われる可能性があります）。スクリプトは変更後の状態になっています。念のため、コピーを保存してください。",
-    "rewriteDone": "“{{script}}”内のデータのパスを変更し、再実行しています。元のスクリプトは「設定」→「ヘルプと診断」で復元できます。",
+    "rewriteDone": "“{{script}}”のデータのパスを変更し、再実行しています",
+    "rewriteDoneHint": "元のスクリプトは「設定 › ヘルプと診断」で復元できます",
     "rewriteSkippedTitle": "変更されなかった箇所：",
     "rewriteSkip": {
       "fstring": "パスが f 文字列で組み立てられているため、自動では書き換えられません",
@@ -1390,6 +1388,8 @@
   },
   "render": {
     "failed": "描画できませんでした（HTTP {{status}}）",
+    "mathSymbol": "数式の {{symbol}} を認識できません。記述を確認してください。",
+    "unreachable": "ローカルサービスに接続できません。しばらくしてからもう一度お試しください。",
     "previewPngFailed": "プレビュー画像を取得できませんでした（HTTP {{status}}）",
     "projectEnvSwitched": "このプロジェクトの Python 環境（{{path}}）を使用しています",
     "timeout": "{{minutes}} 分以上応答がないため、待機を中止しました。しばらくしてからもう一度お試しください。"

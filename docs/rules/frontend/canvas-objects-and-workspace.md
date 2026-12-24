@@ -225,6 +225,10 @@ order: 210
   画进 PDF、PNG 由注好的 PDF 重栅格化（两载体同源）；只有 PNG 的素材回
   `annotations_need_pdf`。写回成功后画布原件移除（可撤销）。面板带旋转/
   翻转不支持（UI 给原因）。
+- 欢迎状态一行卡都放不下时（`pickRows` 为 0）只留标题与按钮，不让内容撑出纸面。计算图表（`panel.chart`）第一次打开、还在渲染时（`lib/panelEditability.chartOpening`）不说「仅可排版」「由脚本生成的图」，占位写「正在准备图…」。
+- 已作为计算图表打开的素材（`lib/chartFiles.ts`：任一画布里带 `panel.chart` 的 `fileId`）后端仍报 `layout_only`，顶栏胶囊（`figureGroup.chartsEditable`）、素材卡标签与「可编辑 / 仅排版」筛选一律按可编辑算；图还在打开时选中条与右键菜单不出「为什么不能编辑？」。
+- 画布工具提示（`StatusBar.CanvasHud`）与底部工具条、通知轨同一条中线；有通知时上移让位。
+- 上下文浮条（`WorkspaceContextBar`）始终一行，装不下时截断面包屑，不折行；单图编辑里给右上角的缩放胶囊留出位置，不互相遮挡。
 - **首次打开的欢迎状态与批量生成（体验报告 v3.1 第 1 条，ADR 0124 修订 §八）**：空画布中央（`canvas/EmptyPickCards.tsx`）列出**这个文件夹的全部图**，清单只有一份——`lib/welcomeItems.ts`（已有的图 `visibleFigureCards` ∪ 扫描里 `role==='plot'` 且素材清单里没有它的图的脚本；**不用 `registered` 判待生成**，后端会按静态推断把没跑过的脚本也登记上）；标题计数、摆出的项数、「以及另外 N 张」、右下角「准备」卡「欢迎状态可见时不自动弹出（仍记已弹过）」都从它出（`hooks/useWelcome.ts` 的 `useWelcomeState`，素材清单已回来且恢复已落定才下结论），**计数与列出的项数恒等**。主按钮：≥ 2 项「全部添加到画布」（`store/welcomeActions.ts`：已有的图经 `addFigureToLayout` 依次加入并 `squashTop` 成一条历史；待生成的交 `store/batchPrepareStore.ts`），1 项「打开」（`openFastEdit` / 现有「打开并运行」，不先放进画布）。批量队列：并发 2、逐个 `open(…, { run: true, batch: true, show: false, placeIn })`（`batch` = 不抢聚焦、不走自动进入编辑）、需要回答的归「需要处理」不弹卡、409 名额满放回队列、落地只调 `addRuntimePanelToCanvas`（**不调 `openFastEdit`**、不新建 / 不切换画布；用户在别的画布上就等回到那张画布再落，目标画布没了就放弃）、`clear()` 随换项目换代。**归属**：出错 / 需要处理的脚本批结束后仍归本批（脚本 → 发起画布 + 原格，内存里，刷新页面即失效）：之后从**任何入口**（出错卡重跑、查看打开的卡、脚本列表 ▷、素材卡、AI 修复后重跑）跑成功，图回到原画布的原格（`projectPreparationStore.setPrepOwnerCheck` 让自动进入编辑让路；用户在别的画布上就悄悄切过去放完切回，状态行给「查看」；原格被占走常规避让），自成一步历史，撤销它即释放归属；用户有拖动 / 连续编辑 / 事务开着时（`gestureCoordinator` 与 `txn`，同 `useJournalV2Sync`）落图一律推迟到收尾后、条目落进文档前不算 placed；原画布删了 / 批被撤销 / 换项目 / 图已被用户手动加上则失效，不重复加。看护：`canvas/emptyStart.test.tsx`、`lib/welcomeItems.test.ts`、`store/batchPrepareStore.test.ts`、`e2e/first-open-welcome.spec.ts`。
 - **空状态**：一律用 `components/ui/EmptyState`（图标+短标题+≤1 句+≤1 动作
   +≤1 条**次级文字链接**）。次级那一条只给「起步」空态用（画布空时的
@@ -251,7 +255,8 @@ order: 210
   `fit`，否 → `setView` 瞬时落回并退出模式；直写 `zoom / pan` 会把上一张画布的
   `fitted` / `lastFit` 原样留下，下一次侧栏开合就按别的画布的取景框把还原出来的视口
   重算掉。**取景算法只有 `fitTarget` 一处，所有入口（⌘1 / 打开画布 / 换页面尺寸 / 加图取景）都走它**；
-  画布底部的浮动工具条显示时，下边距不小于 `TOOLBAR_FIT_CLEARANCE`（取景框底边落在工具条顶边
+  画布底部的浮动工具条显示时，单图编辑的顶部浮条在时上边距不小于 `CONTEXT_BAR_FIT_CLEARANCE`（`setFitTopClear`，图标题不被「退出图内编辑」盖住），
+  下边距不小于 `TOOLBAR_FIT_CLEARANCE`（取景框底边落在工具条顶边
   之上，#770 评审 P2；`setFitBottomClear` 由 `CanvasToolbar` 随它的显示判据设，隐藏即 0、回到
   上下对称留白，适应模式里变化会按同一取景框重算）。空画布的起步提示按 `lib/emptyStateAnchor` 落在**纸面可见部分**的中心并
   钳进视口，永远不出屏。**e2e 量取景几何要等补间落定**：`viewportStore.tweening` 挂在
@@ -427,7 +432,7 @@ order: 210
   位置（框中心）/ 尺寸 / `lib/annotationScale.ANNOTATION_SCALED_FIELDS` 里的页面 pt / mm 量（不按对象类型 switch；每帧从起手快照现算），同一事务一条历史；
   没有开关；同一批标注在拖动 / 方向键移动面板时一起平移（`draggableSelection` → `withFollowers`，历史标签按选中个数）；非等比那一帧（⌥ 反转锁定）标注留在原处。拖动含义由手势每帧写进 `interaction.dragStatus`（`DragStatus {tone, main, detail?, box}`，描述符；构造在 `lib/dragStatus`，`end()` 清；单图编辑复用同一个形状），
   `ContextBar` 里的 `DragStatusBar`（`data-drag-status` / `data-drag-tone`）只读不判，贴在 `box` 下方（放不下贴上方），不受「拖动即藏」影响；没有 dragStatus 时其余手势照旧拖动即藏。字号下限读 `resolveDocumentSpec(...).min_effective_font_size_pt`，
-  规范库没载入 / 读不到 = 不判。选中面板不拖时胶囊多「贴合内容」（`actions.fitPanelsToContent`，缺 ink_bbox 置灰）「取消裁剪」。
+  规范库没载入 / 读不到 = 不判。选中面板不拖时胶囊多「贴合内容」（`actions.fitPanelsToContent`）「取消裁剪」；用不上的那颗不画（缺 ink_bbox / 已贴合 / 没裁过），不留置灰的占位。
   **图边往外 = 改图幅（ADR 0161 修订 2026-11-06）**：`figureFrameFacts` 有值（未裁剪、精确 manifest、`size_mm` 可编辑）时越过吸附半径走纯函数 `planEdgeGrow`：只改被拖那一维，两轴各按自己的缩放比换算（被拉伸过的老面板），缩放比不变所以文字 pt 不变。
   拖动中写 `interaction.figureEdgeBox`，虚线框由 `PageEdgeResize.LayoutFramePreview` 画（只挂在排版；预览与松手后的 `figureFramePending` 占位共用，缺了它 `PanelView` 收起旧图时画布上什么都不剩）；松手先丢裁剪事务再 `setFigureFrame` + `holdPlaceholder`，一条历史。裁剪过 / 不可编辑时停在图边，`cropDragStatus.growBlocked` 说原因。回到未裁剪用 `delete o.crop`：`= undefined` 会给什么都没变的拖动留一条空历史。
   **图边往里也 = 改图幅、⌥ = 裁剪（ADR 0161 修订 2026-11-09）**：`figureFrameFacts` 有值时不按 ⌥ 两个方向都走 `planEdgeGrow`（`outMm` 可负，钳到 `size_mm` 的 min / max），按住 ⌥ 才走 `planEdgeDepth` 裁剪（`alt` 同时放行越过内容边缘）；拖动中按 / 松 ⌥ 即时切换。裁剪过 / 图幅不可编辑的面板边柄照旧只裁剪。

@@ -324,6 +324,9 @@ export function NumberField({
       ? String(Number(value.toFixed(precision)))
       : ''
 
+  /** 框里只有占位的「多个值」：后面不跟单位；开始输入就回来 */
+  const blankMixed = !!mixed && !text
+
   useEffect(() => {
     if (!focused) setText(display)
   }, [display, focused])
@@ -442,7 +445,8 @@ export function NumberField({
       className={cn(
         'group flex h-7 items-center gap-1.5',
         fill && 'w-full min-w-0',
-        half && 'w-[calc((100%-0.375rem)/2)] min-w-0 shrink-0',
+        // 单位是一个词（「数据单位」）时半宽放不下数字，占满一列
+        half && (unitText.length > 3 ? 'w-full min-w-0' : 'w-[calc((100%-0.375rem)/2)] min-w-0 shrink-0'),
         // 不用 pointer-events-none（宪法第五节）：它会把 title 与 tooltip 一起吞掉；
         // 点击本来就被原生 disabled 挡住，拖动改数在 startScrub 里自己判 disabled
         disabled && 'cursor-not-allowed opacity-40',
@@ -550,8 +554,8 @@ export function NumberField({
         />
         {unit != null && (
           /* 单位列至少 2 个字符宽：pt / mm / px / ° / % 的框在同一列里才一样宽、右缘对齐 */
-          <span className="type-number min-w-[2ch] shrink-0 select-none whitespace-nowrap pr-2 text-right text-ink-3">
-            {unit}
+          <span className={cn('type-number shrink-0 select-none whitespace-nowrap pr-2 text-right text-ink-3', !blankMixed && 'min-w-[2ch]')}>
+            {!blankMixed && unit}
           </span>
         )}
       </div>
@@ -573,6 +577,7 @@ export function ColorField({
   swatchOnly,
   popoverAlign = 'start',
   onPalette,
+  dataProp,
 }: {
   value: string
   onChange: (v: string) => void
@@ -618,6 +623,8 @@ export function ColorField({
    * 用 `end`，否则面板伸出右边被裁掉一截
    */
   popoverAlign?: 'start' | 'end'
+  /** 中性的稳定定位属性（data-inspector-prop），与 `NumberField` 同名——测试与引导用 */
+  dataProp?: string
 }) {
   // 引擎报 `none` = 这条没有颜色（没设边色的形状、`fill` 关着的面、空心 marker），
   // 不是黑色（#427 之前 `to_hex` 丢掉 alpha，透明黑显示成 #000000，检查器摆出一条
@@ -662,6 +669,7 @@ export function ColorField({
   return (
     <div
       data-color-field
+      data-inspector-prop={dataProp}
       className={cn('flex h-7 min-w-0 items-center gap-1.5', rich && !swatchOnly && 'flex-1', disabled && 'opacity-40', className)}
     >
       <div

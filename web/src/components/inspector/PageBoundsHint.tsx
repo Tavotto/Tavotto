@@ -8,18 +8,26 @@ import { rescueFocus } from '@/lib/focusRescue'
 import { hintDismissTimer, useHintStore } from '@/lib/onboarding/hints'
 import { DURATION, usePresence } from '@/lib/motion'
 import { cn } from '@/lib/utils'
+import { useDialogLayerStore } from '@/store/dialogLayerStore'
+import { useFailureCardShowing, useFeedbackCornerBusy } from '@/store/feedbackCorner'
 import { useUiStore } from '@/store/uiStore'
 
 /**
- * 「页面尺寸与纸面边界」提示（`layout_page_bounds`）：**锚在右栏的页签条下**——「画布」页签就在
- * 它正上方，一颗「打开画布页」把人带到页面尺寸那一页。非模态、不抢焦点、可关、到时自己收；
+ * 「页面尺寸与纸面边界」提示（`layout_page_bounds`）：**落在右栏底部**——不盖住对象名与第一行控件
+ * （此前压在页签条下，正好挡住标题），一颗「调整」把人带到页面尺寸那一页。对话框开着、反馈卡 / 失败卡占着
+ * 右下角时不画、也不走表，之后回来（与 `HintCard` 同一条规则）。非模态、不抢焦点、可关、到时自己收；
  * 右栏不在（收起 / 窄屏抽屉被互斥收掉）时 `hints.ts` 根本不出这一条，已出的也随之收起，
  * 不会留一座悬浮孤岛。它与通知轨上的提示共用 `useHintStore.current` 一个槽位，所以不会叠。
  * 出现 / 退场动画走 `usePresence`（reduced-motion 下立即卸载）与 `animate-rise-*`（同一条媒体查询关掉）。
  */
 export function PageBoundsHint() {
   const { t } = useTranslation('workspace')
-  const open = useHintStore((s) => s.current === 'layout_page_bounds')
+  const active = useHintStore((s) => s.current === 'layout_page_bounds')
+  const overModal = useDialogLayerStore((s) => s.open > 0)
+  const feedbackBusy = useFeedbackCornerBusy()
+  const failureBusy = useFailureCardShowing()
+  const yielding = overModal || feedbackBusy || failureBusy
+  const open = active && !yielding
   const token = useHintStore((s) => s.token)
   const presence = usePresence(open, DURATION.fast)
   const held = useRef(new Set<string>())
@@ -52,6 +60,14 @@ export function PageBoundsHint() {
     },
     [],
   )
+  useEffect(() => {
+    if (!active || !yielding) return
+    // 卡被摘掉后 pointerleave / blur 不会再来：先放掉它们的 hold
+    for (const r of held.current) hintDismissTimer.release(r)
+    held.current.clear()
+    hintDismissTimer.hold('page-bounds-hidden')
+    return () => hintDismissTimer.release('page-bounds-hidden')
+  }, [active, yielding])
   if (!presence.mounted) return null
   return (
     <div
@@ -72,7 +88,7 @@ export function PageBoundsHint() {
         }
       }}
       className={cn(
-        'absolute inset-x-3 top-12 z-popover flex items-center gap-2 rounded-lg bg-surface px-3 py-2 text-sm text-ink shadow-pop',
+        'absolute inset-x-3 bottom-3 z-popover flex items-center gap-2 rounded-lg bg-surface px-3 py-2 text-sm text-ink shadow-pop',
         'data-[state=open]:animate-rise-in data-[state=closed]:animate-rise-out',
       )}
     >

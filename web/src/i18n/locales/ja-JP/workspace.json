@@ -21,6 +21,7 @@
     "editabilityPending": "関連付け待ち",
     "emptyHint": "PDF/PNG ファイルをプロジェクトフォルダーに入れると、ここに表示されます。",
     "emptyTitle": "このプロジェクトにはまだ図がありません",
+    "emptyNotRun": "図はまだ生成されていません",
     "emptyAllTitle": "このプロジェクトにはまだ図もスクリプトもありません",
     "filterActiveAria_other": "絞り込み（{{count}} 件適用中）",
     "filterAria": "絞り込み",
@@ -77,7 +78,7 @@
     "zoomAlt": "{{name}} の拡大プレビュー"
   },
   "autosave": {
-    "diskFailed": "ディスクに保存できませんでした。",
+    "diskFailed": "ディスクに保存できませんでした。変更内容は一時的に保持されています。",
     "docConflict": "このレイアウトは別のウィンドウで開かれています。両方で編集すると、一方の内容が上書きされます。",
     "staleOtherWindow": "別のウィンドウでより新しいバージョンが保存されました。"
   },
@@ -192,7 +193,6 @@
     "frameFigureStaysSize": "図はそのまま · {{size}}",
     "layoutFitContent": "内容に合わせる",
     "layoutFitContentTip": "四辺を内容の端までトリミングし、周囲の余白を取り除きます",
-    "layoutFitContentNone": "この図にはまだ内容の端の情報がないため（新しい描画サービスが必要です）、「内容に合わせる」は使用できません",
     "layoutFollow_other": "{{count}} 件の注釈も一緒に拡大・縮小",
     "layoutFollowNone": "注釈はそのまま",
     "layoutResetCrop": "トリミングを解除",
@@ -310,7 +310,7 @@
     "lock": "ロック（キャンバス上でクリックしても選択されません）",
     "lockedState": "ロック中",
     "needRender": "“{{name}}”の要素リストを表示するには、一度描画する必要があります。",
-    "needRenderBusy": "“{{name}}”の要素リストを表示するには、一度描画する必要があります。{{progress}}",
+    "afterRender": "描画に成功すると、図内の要素がここに表示されます。",
     "noMatch": "一致する要素はありません",
     "readonly": "読み取り専用",
     "rowActions": "{{label}}の操作",
@@ -324,10 +324,10 @@
     "unsupportedTip": "{{title}}はまだサポートされていません：{{reason}}",
     "count_other": "{{count}} 個の要素",
     "deleteCopy": "コピーを削除",
-    "noPanelTitle": "編集可能な図を選択すると、その要素が表示されます",
+    "noPanelTitle": "編集可能な図が選択されていません",
     "noEditableTitle": "キャンバスに編集可能な図はまだありません",
     "noEditableHint": "スクリプトで生成された図のみ、図内のオブジェクトを編集できます",
-    "locateEditable": "編集可能な図を選択"
+    "locateEditable": "図を選択"
   },
   "fastEdit": {
     "added": "{{name}} をキャンバスに追加しました",
@@ -348,6 +348,7 @@
     "untitled": "名称未設定のレイアウト"
   },
   "history": {
+    "setPageView": "キャンバスの表示を変更",
     "setFrameStyleTokens": "枠のスタイル変数を編集",
     "setStyleTokens": "スタイル変数を編集",
     "addArrow": "矢印を追加",
@@ -713,12 +714,12 @@
     "settings": "設定",
     "short": {
       "elements": "要素",
-      "outline": "アウトライン",
+      "outline": "構成",
       "assets": "素材",
       "problems": "問題",
       "settings": "設定",
       "style": "スタイル",
-      "workspace": "プロジェクト",
+      "workspace": "フォルダ",
       "data": "データ",
       "pro": "{{pro}}"
     },
@@ -814,7 +815,7 @@
     "projectFailed": "プロジェクト内の {{file}} を保存できませんでした：{{reason}}",
     "projectBindingUnavailable": "プロジェクトファイルとの関連付けを確認できないため、今回は名前付きのファイルに書き込みませんでした。変更内容はこのコンピューターに保持されています。再試行するか、レイアウトを開き直してください。",
     "projectBindingSuperseded": "{{file}} に書き込みましたが、次回の保存先を確認できません。後から選択された保存先は保持されます。もう一度保存する前に、このレイアウトを開き直してください。",
-    "projectSkipped": "プロジェクト内の {{file}} は書き込まれていません。保存の操作後に、レイアウトまたはプロジェクトが切り替えられました。そのレイアウトに戻って、もう一度保存してください。",
+    "projectSkipped": "{{file}} は保存されていません。元のレイアウトに戻って保存し直してください。",
     "reloadFailed": "ディスク上のバージョンを読み込めませんでした",
     "skippedSwitched": "保存の操作後にレイアウトまたはプロジェクトが切り替えられたため、プロジェクトには何も書き込まれていません。そのレイアウトに戻って、もう一度保存してください。"
   },
@@ -1733,7 +1734,6 @@
     },
     "progress": "進行中",
     "convert": {
-      "taskTitle": "編集可能なバージョン",
       "round": "{{n}} 回目",
       "steps": {
         "read": "元のスクリプトを読み込む",
@@ -2085,7 +2085,7 @@
     "selectAll": "すべてを選択",
     "rulers": "定規",
     "grid": "グリッド",
-    "safeArea": "セーフエリア"
+    "safeArea": "セーフマージン"
   },
   "restore": {
     "autoAdopted": "このコンピューターで見つかったレイアウト“{{name}}”を開きました",
@@ -2271,7 +2271,7 @@
       "fit": "内容に合わせる"
     },
     "previewTitle": "自動レイアウト",
-    "previewBody": "図を配置し、座標軸を揃えて、フォントサイズを統一します。{{pro}} で利用できます。",
+    "previewBody": "図を配置し、座標軸を揃えて、フォントサイズを統一します。",
     "learnPro": "{{pro}} の詳細を見る",
     "widthLockedTip": "キャンバスのサイズを保持する場合、幅はキャンバスに合わせられます",
     "gutterTip": "ドラッグして比率を調整"

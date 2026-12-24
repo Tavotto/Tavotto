@@ -18,7 +18,7 @@ import {
 import { ICON_SIZE } from '@/components/ui/Icon'
 import { useExactPanelManifest, usePanelRender } from '@/store/renderStore'
 import { frameSwitchAvailable, frameSwitchPatch } from '@/lib/figureFrame'
-import { useCanEditPanel } from '@/lib/panelEditability'
+import { useCanEditPanel, useChartOpening } from '@/lib/panelEditability'
 import { msg, t as translate, type UiMessage } from '@/i18n'
 import { formatQuantity } from '@/i18n/format'
 import { BASE_FONT_PT, effectiveDpi, effectivePt, formatCm, formatMm, round1 } from '@/lib/units'
@@ -119,7 +119,8 @@ export function PanelCapabilityNote({ panel }: { panel: PanelObject }) {
   const editable = useCanEditPanel(panel)
   useTranslation('inspector')
   const cap = useAssetStore((s) => s.byId[panel.fileId]?.capability)
-  const show = !editable && !!cap && cap.status !== 'editable'
+  const opening = useChartOpening(panel)
+  const show = !editable && !opening && !!cap && cap.status !== 'editable'
   return (
     // 能力是异步到的：事后才出现的说明条不硬插，包 NoticeReveal（下面的控件顺着滑下去，不瞬间跳一格）
     <NoticeReveal open={show}>
@@ -342,19 +343,19 @@ function GeometrySection({ objs }: { objs: PanelObject[] }) {
 
       {/*
         「原始比例 / 原始尺寸」改的就是上面那两个数，所以它们跟着 W/H 与缩放走
-        （审计 T26 验收：不混淆裁剪、原图尺寸和画布缩放）。两颗都是次级操作：
-        ghost 文字键、不撑满、同高同图标档——不是两个 CTA。
+        （审计 T26 验收：不混淆裁剪、原图尺寸和画布缩放）。两颗都是次级操作，
+        与下面「适配」那两颗同一副：同底、同高、放得下就平分一行。
       */}
       <Row className="mt-1.5" label={pn('restore')} labelWidth={INSPECTOR_LABEL_W} align="start">
-        <div className="flex w-full min-w-0 flex-wrap gap-1.5">
+        <div className="flex min-w-0 flex-1 flex-wrap gap-1.5">
           <Tip label={pn('aspectTip')}>
-            <Button data-panel-restore="aspect" variant="ghost" size="sm" className="-ml-2" onClick={() => restorePanelAspect(ids)}>
+            <Button data-panel-restore="aspect" variant="secondary" size="sm" className="grow basis-[calc(50%-3px)]" onClick={() => restorePanelAspect(ids)}>
               <Ratio size={ICON_SIZE.sm} className="text-ink-2" />
               {pn('aspect')}
             </Button>
           </Tip>
           <Tip label={pn('nativeSizeTip')}>
-            <Button data-panel-restore="size" variant="ghost" size="sm" onClick={() => restorePanelNativeSize(ids)}>
+            <Button data-panel-restore="size" variant="secondary" size="sm" className="grow basis-[calc(50%-3px)]" onClick={() => restorePanelNativeSize(ids)}>
               <Scaling size={ICON_SIZE.sm} className="text-ink-2" />
               {pn('nativeSize')}
             </Button>
@@ -519,16 +520,17 @@ function ImageOpsSection({ objs }: { objs: PanelObject[] }) {
           </Button>
         </Tip>
       </Row>
-      <Row className="mt-1.5" label={pn('fitRow')} labelWidth={INSPECTOR_LABEL_W}>
-        <div className="grid min-w-0 flex-1 grid-cols-2 gap-1.5">
+      <Row className="mt-1.5" label={pn('fitRow')} labelWidth={INSPECTOR_LABEL_W} align="start">
+        {/* 两颗放得下就平分一行；外语文字长，放不下时换行，不让字溢出按钮 */}
+        <div className="flex min-w-0 flex-1 flex-wrap gap-1.5">
         <Tip label={pn('fitTip')}>
-          <Button variant="secondary" size="sm" className="w-full justify-center" onClick={() => fitPanels(ids)}>
+          <Button variant="secondary" size="sm" className="grow basis-[calc(50%-3px)]" onClick={() => fitPanels(ids)}>
             <Minimize2 size={ICON_SIZE.sm} className="text-ink-2" />
             {pn('fit')}
           </Button>
         </Tip>
         <Tip label={pn('fillTip')}>
-          <Button variant="secondary" size="sm" className="w-full justify-center" onClick={() => fillPanels(ids)}>
+          <Button variant="secondary" size="sm" className="grow basis-[calc(50%-3px)]" onClick={() => fillPanels(ids)}>
             <Maximize2 size={ICON_SIZE.sm} className="text-ink-2" />
             {pn('fill')}
           </Button>

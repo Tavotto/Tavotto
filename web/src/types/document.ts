@@ -978,8 +978,10 @@ export interface ColorKeyOwned {
 
 export interface ColorKeyTable {
   version: 1
-  /** 当前方案的目录 id */
+  /** 当前方案的目录 id；自建配色是 `user.` 开头的 id，颜色在 `custom` */
   scheme: string
+  /** 自建配色的快照（ADR 0210 修订 2026-12-24）：换一台机器、删掉那套配色之后，文档仍知道自己用的是什么颜色 */
+  custom?: { name: string; colors: string[] }
   keys: ColorKey[]
   owned: ColorKeyOwned[]
 }
@@ -1008,6 +1010,8 @@ export interface FigureDocument {
   paletteOwned?: ColorKeyOwned[]
   /** 画布级样式变量（ADR 0223 §五）：只存改过的值；缺省 = 全按缺省表，旧文档逐字不变 */
   styleTokens?: StyleTokens
+  /** 只有一张图时仍按页面显示与导出（ADR 0253）；缺省 = 一张图即单图编辑。两张以上时不看它 */
+  pageView?: true
 }
 
 /**
@@ -1052,6 +1056,8 @@ export interface CanvasData {
   paletteOwned?: ColorKeyOwned[]
   /** 每张画布各自的样式变量（ADR 0223 §五）；缺省 = 没改过 */
   styleTokens?: StyleTokens
+  /** 只有一张图时仍按页面显示与导出（ADR 0253）；缺省 = 一张图即单图编辑。两张以上时不看它 */
+  pageView?: true
 }
 
 /**
@@ -1125,11 +1131,11 @@ export function futureSchemaOf(raw: unknown): number | null {
  */
 const CANVAS_KEYS = {
   id: true, name: true, page: true, objects: true, guides: true, layoutGroups: true, profile: true,
-  style: true, framePad: true, framePadTight: true, quickLayout: true, colorKeys: true, paletteOwned: true, styleTokens: true,
+  style: true, framePad: true, framePadTight: true, quickLayout: true, colorKeys: true, paletteOwned: true, styleTokens: true, pageView: true,
 } as const satisfies Record<keyof CanvasData, true>
 const DOC_KEYS = {
   schema: true, name: true, page: true, objects: true, guides: true, layoutGroups: true, profile: true,
-  style: true, framePad: true, framePadTight: true, quickLayout: true, colorKeys: true, paletteOwned: true, styleTokens: true,
+  style: true, framePad: true, framePadTight: true, quickLayout: true, colorKeys: true, paletteOwned: true, styleTokens: true, pageView: true,
 } as const satisfies Record<keyof FigureDocument, true>
 const PROJECT_KEYS = {
   schema: true, requires: true, project: true, canvases: true, activeCanvasId: true, textBoxCentering: true,
@@ -1205,6 +1211,7 @@ export function canvasToDoc(c: CanvasData): FigureDocument {
     ...(c.colorKeys ? { colorKeys: c.colorKeys } : {}),
     ...(c.paletteOwned?.length ? { paletteOwned: c.paletteOwned } : {}),
     ...(c.styleTokens ? { styleTokens: c.styleTokens } : {}),
+    ...(c.pageView === true ? { pageView: true as const } : {}),
   }
 }
 
@@ -1225,6 +1232,7 @@ export function docToCanvas(doc: FigureDocument, id: string): CanvasData {
     ...(doc.colorKeys ? { colorKeys: doc.colorKeys } : {}),
     ...(doc.paletteOwned?.length ? { paletteOwned: doc.paletteOwned } : {}),
     ...(doc.styleTokens ? { styleTokens: doc.styleTokens } : {}),
+    ...(doc.pageView === true ? { pageView: true as const } : {}),
   }
 }
 

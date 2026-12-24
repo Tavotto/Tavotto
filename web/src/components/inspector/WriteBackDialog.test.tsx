@@ -425,7 +425,7 @@ describe('写回成功的回执', () => {
     stubFetch(200, { ...OK_BODY, post_check: 'size_mismatch' })
     render()
     await confirm()
-    expect(text()).toContain('页面尺寸和预期对不上')
+    expect(text()).toContain('页面尺寸与预期不符')
     expect(text()).toContain('备份')
     expect(text()).not.toContain('开发者')
   })
@@ -631,7 +631,8 @@ describe('确认页的信息结构', () => {
     const items = [...document.body.querySelectorAll('li')].map((li) => li.textContent)
     expect(items).toContain('Fig1.pdf')
     expect(items).toContain('Fig1.png')
-    expect(text()).toContain('将覆盖「/p/figures」里的这些文件')
+    expect(text()).toContain('将覆盖这些文件')
+    expect(text()).toContain('/p/figures')
   })
 
   it('多个面板时摘要报「几张图」，清单把每张图的两个后缀都列出来', async () => {

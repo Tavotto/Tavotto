@@ -2,7 +2,8 @@
 
 用例在 `tests/fixtures/data_figure_cases/public_cases.json`，原始文件原样放在同目录 `public/`，出处与许可逐条记在 `public/SOURCES.md`。
 维护者 2026-12-17 在 Desk 上批的方案：只收 CC0 / CC BY；**答案先写定再跑**（作者原图的画法默认算对，违反 firm 级准则的除外）；
-开发集（`split = dev`，可以据它改规则：PX-01～PX-15）与留出集（`holdout`，只量不调：2026-12-21 Desk 定补到 60 张时新收的 45 张全进留出集）。与另两套的分工：`recommend_cases` 是自建的整洁表、带标准角色；
+开发集（`split = dev`，可以据它改规则：PX-01～PX-85）与留出集（`holdout`，只量不调：PX-86～PX-114，2026-12-24 收；**查看它们的内容——表、答案、判卷明细——要维护者批准**）。
+PX-16～PX-60 原是留出集，2026-12-24 经维护者批准转为开发题：此后它们的分数不再代表没见过的表。与另两套的分工：`recommend_cases` 是自建的整洁表、带标准角色；
 `layout_cases` 是评审合成的版式；这里是**真实文件**——多级表头、标题行、空列分隔、一个 sheet 里几块、多 sheet……
 
 **用例字段**：`id`（`PX-`）/ `title` / `source`（`{doi, article, figure, file_url, license}`）/ `file`（`public/` 下的文件名）/
@@ -181,6 +182,40 @@ def structure_misses(case: dict, got: dict) -> list[str]:
     return out
 
 
+#: 按组画出每个重复样本、或画出它们的误差的画法
+SHOWS_REPEATS = frozenset(
+    {
+        "points_mean",
+        "box_points",
+        "bar_points",
+        "violin_points",
+        "points_err",
+        "line_err",
+        "line_band",
+    }
+)
+
+
+def shows_repeats(case: dict, got: dict) -> bool:
+    """第一张图按**答案里的分组**画出了每个重复样本或误差：每行一个样本的长表、每列一组的宽表不走「重复列」那条配方（`replicates`），
+    这样画同样是「按重复测量处理」（维护者 2026-12-25 批准，Desk c-ad32adf9f9）。分组画错了、或答案没写分组 = 不算。"""
+    groups = (case.get("structure") or {}).get("groups")
+    if got.get("top") not in SHOWS_REPEATS or not groups:
+        return False
+    if isinstance(groups, str):
+        return any(got.get(k) and _same(got[k], groups) for k in ("x", "group"))
+    stack = got.get("stack") or []
+    return len(stack) == len(groups) and all(any(_same(d, g) for d in stack) for g in groups)
+
+
+def all_misses(case: dict, got: dict) -> list[str]:
+    """第一张图不合答案的全部几处（期望 + 结构）。"""
+    misses = LAY._misses(case.get("expect") or {}, got) + structure_misses(case, got)
+    if shows_repeats(case, got):
+        misses = [m for m in misses if m != LAY.NOT_MERGED]
+    return misses
+
+
 def layout_misses(misses) -> list[str]:
     """读表 / 列角色这一层的错（横轴、纵轴、合并重复……）：判据里不是画法（`top=`）、也不是画不出的那些。"""
     return [m for m in misses if not m.startswith("top=") and not m.startswith("画不出")]
@@ -213,7 +248,7 @@ def judge(case: dict, root: Path, *, render: bool = True) -> dict:
             "got": got,
             "rendered": None,
         }
-    misses = LAY._misses(case.get("expect") or {}, got) + structure_misses(case, got)
+    misses = all_misses(case, got)
     cause = _cause(case, got, misses)
     rendered = render_top(got) if render else NOT_RENDERED
     if cause is None and rendered not in (None, NOT_RENDERED):
@@ -253,7 +288,7 @@ def judge_model(
             "got": got,
             "rendered": None,
         }
-    misses = LAY._misses(case.get("expect") or {}, got) + structure_misses(case, got)
+    misses = all_misses(case, got)
     cause = _cause(case, got, misses)
     rendered = render_top(got) if render else NOT_RENDERED
     if cause is None and rendered not in (None, NOT_RENDERED):

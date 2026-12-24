@@ -176,7 +176,12 @@ def stack_recipe(tmp_path, rows=None, picks=None, **kw):
 
 
 def test_rules_never_stack_and_the_response_is_unchanged_without_picks(tmp_path):
-    for rows in (wide_rows(), wide_rows(label="sample"), wide_rows(("t", "a", "b"))):
+    """列名没说自己是组的表：没点名就不当分组（列名说了的见 `test_ai_data_more_charts.py`，ADR 0178 修订 2026-12-23）。"""
+    for rows in (
+        wide_rows(("a", "b", "c")),
+        wide_rows(("a", "b", "c"), label="sample"),
+        wide_rows(("t", "a", "b")),
+    ):
         for picks in (None, {"x": "none"}, {"y": "unsure"}):
             res, _p, _v = cands(tmp_path, rows, picks=picks)
             if not isinstance(res, R.Candidates):
@@ -331,7 +336,7 @@ def test_recipe_round_trips_and_rejects_a_malformed_stack(tmp_path):
     assert R.FigureRecipe.from_dict(json.loads(json.dumps(r.to_dict()))) == r
     plain = dataclasses.replace(r, stack=())
     assert "stack" not in plain.to_dict()
-    for bad in ("ctrl", [1], [""], ["a"] * 9):
+    for bad in ("ctrl", [1], [""], ["a"] * (R.STACK_NAMED_MAX + 1)):
         with pytest.raises(R.RecipeError) as e:
             R.FigureRecipe.from_dict({**r.to_dict(), "stack": bad})
         assert e.value.code == "recipe_malformed"
@@ -494,8 +499,8 @@ def test_xlsx_sheets_are_stacked_too(project):
 @needs_worker
 def test_without_naming_the_response_has_no_stack(project):
     m, client, figs, _ = project
-    put(figs, "data/w.csv", wide_rows(label="sample"))
-    body = propose(client, render="lazy", answers={"y": "ctrl"}).get_json()
+    put(figs, "data/w.csv", wide_rows(("a", "b", "c"), label="sample"))
+    body = propose(client, render="lazy", answers={"y": "a"}).get_json()
     assert body["kind"] == "candidates", body
     assert "stack" not in body["roles"]
     assert all("stack" not in i["values"] for i in body["items"])

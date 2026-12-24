@@ -21,6 +21,7 @@ import { useProjectStore } from '@/store/projectStore'
 import { useDiagSendStore } from '@/store/diagSendStore'
 import { useUiStore } from '@/store/uiStore'
 import { WorkspaceList } from './WorkspaceList'
+import { requireOne } from '@/test/requireOne'
 
 /** 桌面能力由 `lib/desktop` 决定；这里按用例切「桌面 / 浏览器」，并记下 reveal 了哪条路径 */
 const desktop = vi.hoisted(() => ({ can: false, is: false, ok: true, revealed: [] as string[] }))
@@ -268,7 +269,8 @@ describe('当前项目按本标签页的项目认', () => {
       section('pinned')!.querySelector<HTMLButtonElement>(`button[title="${path}"]`)
     // 当前项目只在顶上的卡里（审计 §10.3：此前收藏了的当前项目一屏画两次选中）
     expect(btn(CURRENT), '当前项目不在收藏区重复').toBeNull()
-    expect(section('current')!.querySelector('[data-workspace-current]')!.getAttribute('data-card')).toBe('subtle')
+    const current = requireOne(section('current')!, '[data-workspace-current]').closest('[data-card]')!
+    expect(current.querySelectorAll('[data-project-layouts]'), '排版画在当前项目那张卡里').toHaveLength(1)
     expect(btn('/a/Supplementary')!.disabled).toBe(false)
     expect(btn('/a/Supplementary')!.hasAttribute('aria-current')).toBe(false)
   })
@@ -570,8 +572,50 @@ describe('键位契约与拖放落点（2026-10-07 设计审计 §10.3）', () =
     })
   const opens = () => [...host.querySelectorAll<HTMLButtonElement>('[data-workspace-open]')]
 
+  it('当前项目下展开「项目里的排版」：正开着的标为当前，其余点一下按名字打开；可收起', async () => {
+    const names = { layouts: ['Fig 2', 'Fig 1'], modified: { 'Fig 2': 1 } }
+    const real = globalThis.fetch
+    const asked: string[] = []
+    globalThis.fetch = (async (url: string) => {
+      asked.push(String(url))
+      return String(url).endsWith('/api/layouts')
+        ? new Response(JSON.stringify(names), { status: 200 })
+        : new Response(JSON.stringify({ error: 'x', code: 'not_found', params: {} }), { status: 404 })
+    }) as typeof fetch
+    try {
+      await mount()
+      const rows = () => [...host.querySelectorAll<HTMLButtonElement>('[data-project-layout]')]
+      expect(rows().map((r) => r.dataset.projectLayout)).toEqual(['Fig 2', 'Fig 1'])
+      expect(host.querySelectorAll('[data-project-layout-current][aria-current="true"]')).toHaveLength(1)
+      await act(async () => rows()[1]!.click())
+      expect(asked.some((u) => u.includes('/api/layouts/Fig%201'))).toBe(true)
+      act(() => requireOne<HTMLButtonElement>(host, '[data-project-layouts-toggle]').click())
+      expect(rows()).toHaveLength(0)
+    } finally {
+      globalThis.fetch = real
+    }
+  })
+
+  it('项目行只写所在文件夹：同名的几个给出能区分的那一段，整条路径只在悬停提示里', async () => {
+    useProjectStore.setState({
+      pinned: [],
+      recent: [entryOf('/r/A/图/figs'), entryOf('/r/B/图/figs'), entryOf('/r/基金/本子'), entryOf('/gone/x', { exists: false })],
+    })
+    await mount()
+    // 同一条路径只许一行、一行只许一个位置：重复画出来要当场红，不能悄悄读第一个
+    const row = (p: string) => requireOne(host, `[data-workspace-row][data-project-path="${p}"]`)
+    const place = (p: string) => requireOne(row(p), '[data-project-place]').textContent
+    expect(place('/r/A/图/figs')).toBe('A/图')
+    expect(place('/r/B/图/figs')).toBe('B/图')
+    expect(place('/r/基金/本子')).toBe('基金')
+    expect(row('/gone/x').querySelectorAll('[data-project-place]'), '失效的行写状态，不写位置').toHaveLength(0)
+    expect(row('/gone/x').textContent).toContain('不存在')
+  })
+
   it('一列一个 Tab 停靠点：↑↓ 在行间走，焦点到哪一行哪一行就是停靠点', async () => {
     await mount()
+    // 当前项目下的排版列表也在这一列里：量整列
+    const opens = () => [...host.querySelectorAll<HTMLButtonElement>('[data-roving]')]
     const tabbable = () => opens().filter((b) => b.tabIndex === 0)
     expect(tabbable()).toHaveLength(1)
     act(() => opens()[0].focus())
@@ -607,10 +651,11 @@ describe('键位契约与拖放落点（2026-10-07 设计审计 §10.3）', () =
 
   it('当前项目卡的「⋯」在 Tab 顺序里（卡本身不可聚焦）；⇧F10 在它上面开出菜单（Codex #832）', async () => {
     await mount()
-    const card = host.querySelector<HTMLElement>('[data-workspace-current]')!
-    const more = card.querySelector<HTMLButtonElement>('[data-row-menu-trigger]')!
-    // 卡里没有别的可聚焦后代：⋯ 不进 Tab 顺序的话，收藏 / 新标签页 / 接入状态键盘一个都够不着
-    expect([...card.querySelectorAll<HTMLElement>('button, [tabindex]')].filter(reachable)).toEqual([more])
+    const card = requireOne(host, '[data-workspace-current]')
+    const more = requireOne<HTMLButtonElement>(card, '[data-row-menu-trigger]')
+    // ⋯ 不进 Tab 顺序的话，收藏 / 新标签页 / 接入状态键盘一个都够不着；另一个是展开 / 收起排版的项目行（漫游列表的一站）
+    const toggle = requireOne<HTMLButtonElement>(card, '[data-project-layouts-toggle]')
+    expect([...card.querySelectorAll<HTMLElement>('button, [tabindex]')].filter(reachable)).toEqual([toggle, more])
     act(() => more.focus())
     key(more, 'F10', { shiftKey: true })
     expect(document.querySelector('[role="menu"]')).not.toBeNull()

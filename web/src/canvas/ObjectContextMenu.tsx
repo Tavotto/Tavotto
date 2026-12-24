@@ -113,7 +113,7 @@ import type { CanvasObject, PanelObject } from '@/types/document'
 import { objectLabel, panelRotation } from '@/types/document'
 import { isAdoptedPanel } from '@/lib/artifactValidation'
 import { needsPngAdmission } from '@/lib/scriptedBitmaps'
-import { useCanEditPanel } from '@/lib/panelEditability'
+import { useCanEditPanel, useChartOpening } from '@/lib/panelEditability'
 
 /**
  * 画布对象的右键菜单（Prompt 18）。
@@ -356,7 +356,8 @@ function LayoutOnlyPanelItems({
   run: (fn: () => void) => () => void
 }) {
   const cap = useAssetStore((s) => s.byId[panel.fileId]?.capability)
-  const explainable = !panel.script && !!cap && cap.status !== 'editable'
+  const opening = useChartOpening(panel)
+  const explainable = !opening && !panel.script && !!cap && cap.status !== 'editable'
   const connectable = explainable && (cap.can_probe || cap.can_manual_link)
   const focus = run(() => useProjectReadinessStore.getState().focusPanel(panel.fileId, 'quickedit'))
   const rotated = panelRotation(panel) !== 0

@@ -1,6 +1,7 @@
 import { readFileSync, readdirSync } from 'node:fs'
 import path from 'node:path'
 import { describe, expect, it } from 'vitest'
+import { CURRENT } from '@/lib/featureAnnouncement'
 import { ONBOARDING_FLOW_VERSION } from '@/store/onboardingStore'
 import { CARD_HINTS } from './hints'
 
@@ -54,5 +55,14 @@ describe('e2e 默认把动画卡提示记成学会了（ADR 0177）', () => {
     expect(m, 'fixtures.ts 缺 CARD_HINTS').not.toBeNull()
     const listed = [...m![1].matchAll(/'([a-z_]+)'/g)].map((x) => x[1])
     expect(listed.sort()).toEqual([...CARD_HINTS].sort())
+  })
+})
+
+describe('e2e 默认把「新功能」卡记成看过（ADR 0254）', () => {
+  it('fixtures.ts 的 CURRENT_ANNOUNCEMENTS 等于这一版介绍的那几项——换介绍要同步，否则它会盖住老用户用例的画布', () => {
+    const src = readFileSync(path.join(E2E_DIR, 'fixtures.ts'), 'utf-8')
+    const m = /export const CURRENT_ANNOUNCEMENTS = \[([^\]]*)\] as const/.exec(src)
+    expect(m, 'fixtures.ts 缺 CURRENT_ANNOUNCEMENTS').not.toBeNull()
+    expect([...m![1].matchAll(/'([^']+)'/g)].map((x) => x[1])).toEqual(CURRENT.map((a) => a.id))
   })
 })

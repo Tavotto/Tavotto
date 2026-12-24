@@ -848,13 +848,10 @@
     "useOtherHintAfter": "，只會啟動它來繪圖。",
     "useOtherHintBefore": "若指令碼需要內建環境所沒有的套件，可改用您自己的環境。將欄位留空並套用，即可恢復預設值。{{product}}",
     "useOtherHintStrong": " 絕不會變更您選擇的環境",
-    "workdirChooseAmbiguous": "{{script}} 讀取的資料檔在指令碼所在資料夾與專案根目錄中各有一份，且內容不同。請選擇工作目錄；每個專案只會詢問一次。",
     "workdirChooseButton": "選擇工作目錄…",
     "workdirChooseConflicts": "兩處內容不同的檔案：{{files}}",
     "workdirChooseLater": "稍後",
-    "workdirChooseRootEvidence": "{{script}} 讀取的資料只存在於專案根目錄下。請選擇工作目錄；每個專案只會詢問一次。",
     "workdirChooseConfirm": "使用此資料夾",
-    "workdirChooseScriptDirEvidence": "{{script}} 會在目前目錄中尋找資料檔，但在沙箱中找不到；它需要在自己所在的資料夾中執行。請選擇工作目錄；每個專案只會詢問一次。",
     "lockedWriteSkipped": "{{file}} 正在使用中或為唯讀，此次未寫入",
     "lockedWriteSkippedMany": "{{file}} 等 {{n}} 個檔案正在使用中或為唯讀，此次未寫入",
     "workdirHintEmptyFigure": "這張圖可能缺少資料：{{script}} 要尋找的資料不在沙箱中，而是在指令碼所在的資料夾中。",
@@ -1041,7 +1038,8 @@
     "rewritePreviewTimeout": "產生預覽的時間過長，已停止。指令碼未變更；您可以再試一次。",
     "rewriteApply": "修改指令碼",
     "scriptEditNotDurable": "已改寫 {{script}}，但磁碟未確認寫入完成（若此時斷電，變更可能遺失）。指令碼目前為修改後的狀態；為求保險，請另存一份副本。",
-    "rewriteDone": "已變更「{{script}}」中的資料路徑，正在重新執行。您可以在「設定」→「說明與診斷」中還原原始指令碼。",
+    "rewriteDone": "已變更「{{script}}」的資料路徑，正在重新執行",
+    "rewriteDoneHint": "可在「設定 › 說明與診斷」中還原原始指令碼",
     "rewriteSkippedTitle": "未變更：",
     "rewriteSkip": {
       "fstring": "路徑是以 f-string 組成，不會自動改寫",
@@ -1390,6 +1388,8 @@
   },
   "render": {
     "failed": "無法繪製圖（HTTP {{status}}）",
+    "mathSymbol": "無法辨識公式中的 {{symbol}}，請檢查寫法。",
+    "unreachable": "無法連線至本機服務，請稍後再試。",
     "previewPngFailed": "無法取得預覽點陣圖（HTTP {{status}}）",
     "projectEnvSwitched": "已改用此專案的 Python 環境（{{path}}）",
     "timeout": "超過 {{minutes}} 分鐘仍無回應，已停止等候。請稍後再試。"

@@ -20,6 +20,11 @@ CONVENTIONS = (
     "decision_curve",
     "null_zero",
     "null_one",
+    "zero_line",
+    "phasor",
+    "subjects",
+    "survival",
+    "kaplan_meier",
 )
 
 _BINDING = re.compile(r"binding[\s_]*energ|结合能", re.I)
@@ -102,6 +107,24 @@ def decision_curve(ys: Sequence[str]) -> bool:
     )
 
 
+_RECALL = re.compile(r"^(?:recall|sensitivity|召回率|灵敏度)\b", re.I)
+_NO_SKILL = re.compile(
+    r"^(?:prevalence|no[\s_-]*skill|chance(?:[\s_-]*level)?|患病率|随机水平)$", re.I
+)
+
+
+def reference_curves(x: str | None, ys: Sequence[str]) -> dict[int, str]:
+    """几条曲线里哪几条只是参照（决策曲线的 Treat all / none、PR 曲线的患病率）→ `{第几条: 线型}`；没有 = 空。画成灰色虚线，与要比较的模型分开。"""
+    if decision_curve(ys):
+        out = {i: "--" for i, y in enumerate(ys) if _TREAT_ALL.search(y.strip())}
+        out |= {i: ":" for i, y in enumerate(ys) if _TREAT_NONE.search(y.strip())}
+    elif x and _RECALL.search(x.strip()):
+        out = {i: "--" for i, y in enumerate(ys) if _NO_SKILL.search(y.strip())}
+    else:
+        out = {}
+    return out if len(out) < len(ys) else {}
+
+
 def not_curves(x: str | None, ys: Sequence[str]) -> tuple[str, ...]:
     """这几列不是「对着横轴画的曲线」：① 对波长画吸光度的表里另放的 Tauc 图数据（光子能量、Tauc 值、带隙，它们有自己的横轴）；
     ② 校准曲线每个分箱的样本数。去掉它们之后至少还有一列，否则一列都不去。"""
@@ -111,6 +134,486 @@ def not_curves(x: str | None, ys: Sequence[str]) -> tuple[str, ...]:
     elif calibration(x, ys):
         out = tuple(y for y in ys if _BIN_COUNT.search(y.strip()) and not _OBSERVED.search(y))
     return out if len(out) < len(ys) else ()
+
+
+# --------------------------------------------------------------------------- 列名说自己是一个组
+_GROUP_NAME = re.compile(
+    r"^(?:control|ctrl|treat(?:ment|ed)|untreated|baseline|reference|wild[\s_-]?type|wt|mutant|sham|mock|placebo|vehicle|pbs|naive|saline)(?![a-z])"
+    r"|^(?:对照|处理|实验|模型|空白|假手术|安慰剂)组?",
+    re.I,
+)
+
+
+def group_named(col: str) -> bool:
+    """这一列的名字说的是一个组（对照、处理、基线、野生型……）：它是一组观测，不是横轴。"""
+    return _GROUP_NAME.search(col.strip()) is not None
+
+
+_LEVEL = re.compile(r"^(?P<n>\d+(?:\.\d+)?)\s*(?P<unit>[A-Za-zµμ%°][^\d]*)")
+
+
+def zero_level(cols: Sequence[str]) -> bool:
+    """每个列名都以「数 + 单位」开头（`0 ng/ml Dox`、`0.5 ng/mL Dox`），单位相同，而且第一列是 0：各列是各剂量 / 各时间点的一组观测，
+    第一列是没加药的对照，不是横轴。"""
+    found = [_LEVEL.match(c.strip()) for c in cols]
+    if len(found) < 2 or not all(found):
+        return False
+    units = {(m["unit"].split() or [""])[0].lower() for m in found if m}
+    return len(units) == 1 and float(found[0]["n"]) == 0 and any(float(m["n"]) for m in found)
+
+
+#: 以加了 / 没加什么开头（`-drug`、`+Ypt10`），或以浓度 / 剂量加处理名开头（`5 µM EFV`、`250nM GDI-Ypt7 …`）
+_SIGNED = re.compile(r"^[-+−–±]\s?[A-Za-z]")
+_DOSED = re.compile(
+    r"^\d+(?:\.\d+)?\s?(?:[pnuµμm]?M|(?:[pnuµμmk]?g)(?:/(?:[muµμ]?[lL]|kg))?|%)\s+[^\W\d]"
+)
+_UNTREATED = re.compile(
+    r"^(?:uninfected|infected|uninduced|induced|mock|no[\s_-](?:drug|treatment))\b", re.I
+)
+
+
+def all_conditions(cols: Sequence[str]) -> bool:
+    """至少三列，而且**每一个**列名都在说一种处理条件，其中至少两个写明加了什么（`-drug, uninfected, 5 µM EFV, 20 µM EFV`）：
+    一列横轴都没有，各列是各条件的一组观测。只要有一列说的不是条件（时间、波长、编号）就不算。"""
+    treated = [bool(_SIGNED.match(c.strip()) or _DOSED.match(c.strip())) for c in cols]
+    return (
+        len(cols) >= 3
+        and sum(treated) >= 2
+        and all(t or group_named(c) or _UNTREATED.match(c.strip()) for t, c in zip(treated, cols))
+    )
+
+
+def _levels(names) -> bool:
+    """全是数、又不是从 1 起连着的编号（`24`、`48`、`72`）：是时间点 / 剂量这样的水平。"""
+    if not all(re.fullmatch(r"\d+(?:\.\d+)?", n) for n in names):
+        return False
+    return sorted(float(n) for n in names) != [float(k) for k in range(1, len(names) + 1)]
+
+
+def level_grid(cols: Sequence[str]) -> bool:
+    """每列是「组别 × 水平」的一格，水平是一串数（时间点、剂量）：各列必然是同一个量，量级差多少都一样。"""
+    pairs = two_factors(cols)
+    return pairs is not None and _levels({b for _, b in pairs})
+
+
+def two_factors(cols: Sequence[str]) -> tuple[tuple[str, str], ...] | None:
+    """每个列名都写成 `条件 | 组别`，或分层表头拼成的 `条件 · 组别`，而且两边恰好配成完整网格 → 逐列的 `(条件, 组别)`；否则 None。
+    分层表头的下层是重复编号（`Sham · 1`）或在说横轴 / 坐标（`时间`、`x`）的不算；是别的一串数（`KPWT (hpi) · 24`、`· 48`、`· 72`）算水平。"""
+    for sep in ("|", " · "):
+        parts = [tuple(p.strip() for p in c.split(sep)) for c in cols]
+        if any(len(p) != 2 or not all(p) for p in parts) or len(set(parts)) != len(parts):
+            continue
+        firsts, seconds = {a for a, _ in parts}, {b for _, b in parts}
+        if len(firsts) < 2 or len(seconds) < 2 or len(firsts) * len(seconds) != len(parts):
+            continue
+        if sep != "|" and any(_NOT_A_GROUP.search(b) for b in seconds) and not _levels(seconds):
+            continue
+        return tuple((a, b) for a, b in parts)
+    return None
+
+
+#: 分层表头的下层是重复编号、坐标 / 时间，或统计量：不是组别
+_NOT_A_GROUP = re.compile(
+    r"^\W*(?:[\d.]+|[xyz]|n|p|time|dose|conc\w*|mean|average|avg|median|sd|sem|se|std|min|max|ci)(?![a-z])"
+    r"|\d$|^(?:时间|剂量|浓度|均值|平均|标准|中位|最大|最小)",
+    re.I,
+)
+
+
+#: 重名列补上的表格列号（`Depth (µm) (B)`）
+_COLUMN_MARK = re.compile(r"\s\(([A-Z]{1,3})\)$")
+#: 只有一列末尾带大写字母时分不出先后：这几个当单位（牛、开、伏、安、瓦、焦、特斯拉）
+_UNIT_LETTERS = frozenset("NKVAWJT")
+_NUMBERED_SUBJECT = re.compile(
+    r"^(?:animal|mouse|rat|fish|fly|larva|embryo|worm|plant|donor|patient|participant|subject|cell|neuron|动物|小鼠|大鼠|患者|被试|受试者|供体|植株|细胞)[\s_#\-]*\d+$",
+    re.I,
+)
+#: 分层表头的下层在说横轴，不是测量的量
+_AXIS_LEAF = re.compile(
+    r"^(?:time|t|x|dose|conc\w*|wavelength|wavenumbers?|frequency|distance|depth from|age|ph|时间|剂量|浓度|波长|波数|频率|距离)(?![a-z])",
+    re.I,
+)
+
+
+#: 成对的两列里，前一列说的是横轴的量。只在「每两列一组」的名字证据里用：这些量单独出现时也常是测量值，不能放进 `_AXIS_LEAF`
+_PAIR_AXIS = re.compile(
+    r"^(?:potential|voltage|bias|strain|displacement|chemical shift|binding energy|photon energy|energy|raman shift|2\s*-?\s*(?:theta|θ)|q|angle|temperature"
+    r"|电位|电势|电压|应变|位移|化学位移|结合能|拉曼位移|角度|温度)(?![a-z])",
+    re.I,
+)
+
+
+def pair_axis(leaf: str) -> bool:
+    return bool(_AXIS_LEAF.match(leaf) or _PAIR_AXIS.match(leaf))
+
+
+def unmarked(cols: Sequence[str]) -> list[str]:
+    """去掉重名列补上的列号，留下同样写法的单位（`力 (N)`、`温度 (K)`）。列号按表里的顺序递增，隔开的列数不会少于这里隔开的列数；
+    几列写着同一个字母、或字母对不上先后的是单位，一个都不去。"""
+    names = [c.strip() for c in cols]
+    marks = [(i, m[1]) for i, c in enumerate(names) if (m := _COLUMN_MARK.search(c))]
+    at = []
+    for i, letters in marks:
+        n = 0
+        for ch in letters:
+            n = n * 26 + ord(ch) - 64
+        at.append(n - i)
+    if any(b < a for a, b in zip(at, at[1:])) or (at and at[0] < 1):
+        return names
+    if len(marks) == 1 and marks[0][1] in _UNIT_LETTERS:
+        return names
+    return [_COLUMN_MARK.sub("", c) for c in names]
+
+
+def same_leaf(cols: Sequence[str]) -> tuple[str, tuple[str, ...]] | None:
+    """两层表头里下层全都相同（`WT · 速度 (µm/s)`、`KO · 速度 (µm/s)`）→ `(下层, 各列的上层)`；有一列没分层、下层不同或上层重名 = None。"""
+    parts = [c.rpartition(" · ") for c in unmarked(cols)]
+    heads = tuple(h.strip() for h, _sep, _leaf in parts)
+    if len(cols) < 2 or not all(heads) or len(set(heads)) != len(heads):
+        return None
+    leaves = {leaf.strip() for _h, _sep, leaf in parts}
+    return (leaves.pop(), heads) if len(leaves) == 1 else None
+
+
+def numbered_subjects(cols: Sequence[str]) -> bool:
+    """至少三列，每一列都是一个编了号的个体（`Animal1`、`小鼠 2`，或上层这样写、下层是同一个量）：同一个条件下的重复，不是几个条件。"""
+    found = same_leaf(cols)
+    names = found[1] if found else tuple(c.strip() for c in cols)
+    return len(names) >= 3 and all(_NUMBERED_SUBJECT.match(n) for n in names)
+
+
+def one_quantity_groups(cols: Sequence[str]) -> bool:
+    """至少三列，两层表头的下层是同一个写了单位的量、上层各是一个名字（不是编号、不是编了号的个体）：每列是一组观测。"""
+    found = same_leaf(cols)
+    if found is None or len(cols) < 3 or numbered_subjects(cols):
+        return False
+    leaf, heads = found
+    if not _NAME_UNIT.search(leaf) or _AXIS_LEAF.match(leaf):
+        return False
+    return not any(re.search(r"^\W*[\d.]+\W*$", h) for h in heads)
+
+
+_NTH_ROW = re.compile(r"^(?P<word>[^\W\d][\w .\-]*?)\s*=\s*(?P<n>\d+)$")
+#: 不写等号的只认专指重复的词：`Sample 1`、`Day 1` 可能是要比较的对象
+_NTH_REPLICATE = re.compile(
+    r"^(?P<word>(?:(?:biological|technical|bio|tech)[\s_]+)?rep(?:licate|eat)?s?|(?:生物学|技术)?重复)[\s_.#-]*(?P<n>\d+)$",
+    re.I,
+)
+_COMPARED_TO = re.compile(
+    r"^\W*(?:wt|wild[\s\-]?type|controls?|ctrl|ctl|sham|vehicle|placebo|untreated|mock|对照组?|野生型|假手术组?|安慰剂组?)(?![a-z])",
+    re.I,
+)
+
+
+def nth_rows(cells: Sequence[str]) -> bool:
+    """这一列每格都写着第几个样本（`n = 1`、`n = 2`…，`axon = 1`…，`Replicate 1`、`重复 2`…，从 1 起连着编号，至少两行）：行只是样本，不是横轴。"""
+    found = [_NTH_ROW.match(c.strip()) or _NTH_REPLICATE.match(c.strip()) for c in cells]
+    return (
+        len(found) >= 2
+        and all(found)
+        and len({m["word"].casefold() for m in found}) == 1
+        and [int(m["n"]) for m in found] == list(range(1, len(found) + 1))
+    )
+
+
+def _bare(names: Sequence[str]) -> bool:
+    """都是光秃秃的名字：没写单位、不是编号 / 统计量 / 坐标，也不重复。"""
+    return len(set(names)) == len(names) and not any(
+        _NAME_UNIT.search(n) or _NOT_A_GROUP.search(n) for n in names
+    )
+
+
+def one_heading(cols: Sequence[str]) -> tuple[str, tuple[str, ...]] | None:
+    """至少两列，上层是同一个量、下层各是一个组名（`Axons (%) · WT`、`Axons (%) · KO`）→ `(量, 组名)`；下层自己带单位（各是一个量）= None。"""
+    parts = [c.rsplit(" · ", 1) for c in cols]
+    if len(parts) < 2 or any(len(p) != 2 for p in parts) or len({p[0] for p in parts}) != 1:
+        return None
+    names = tuple(p[1].strip() for p in parts)
+    return (parts[0][0], names) if _bare(names) else None
+
+
+def headed_groups(cols: Sequence[str]) -> bool:
+    """`one_heading`，而且上层写了单位：它说的是量，不是样品名（`Sample A · Stress`、`Sample A · Strain` 不算）。"""
+    found = one_heading(cols)
+    return found is not None and bool(_NAME_UNIT.search(found[0]))
+
+
+_STAT_LEAF = re.compile(
+    r"^\W*(?:[\d.]+$|(?:[xyz]|n|p|time|mean|average|avg|median|sd|sem|se|std|s\.d|s\.e|min|max|ci)(?![a-z]))"
+    r"|^(?:时间|均值|平均|标准|中位|最大|最小)",
+    re.I,
+)
+
+
+def sampled_groups(cols: Sequence[str]) -> bool:
+    """各行已知只是第几个样本时，各列是不是几组：不重复、没写单位的名字（同一个量下面的组名也行，`pH6.8` 这样以数字结尾的也算），没有一列是统计量或坐标。"""
+    parts = [c.rsplit(" · ", 1) for c in cols]
+    heads = {p[0] for p in parts if len(p) == 2}
+    if len(cols) < 2 or len({len(p) for p in parts}) != 1 or len(heads) > 1:
+        return False
+    names = [p[-1].strip() for p in parts]
+    return len(set(names)) == len(names) and not any(
+        _NAME_UNIT.search(n) or _STAT_LEAF.search(n) for n in names
+    )
+
+
+_GROUP_HEADING = re.compile(
+    r"^(?:(?:treatment|study|experimental)[\s_]*)?(?:groups?|grp|arm)(?:[\s_]*(?:id|no\.?|code))?$"
+    r"|^(?:组别|分组|组|处理组)(?:编码|编号)?$",
+    re.I,
+)
+
+
+def group_heading(col: str) -> bool:
+    """列名整个就是「组别」（`Group`、`Treatment group`、`组别`）：里面的 1 / 2 / 3 是组的编码，不是数值。"""
+    return _GROUP_HEADING.match(col.strip()) is not None
+
+
+def compared_pair(cols: Sequence[str]) -> bool:
+    """只有两列，第一列明说是对照（`WT | KO`、`Control | Drug`），两列都没写单位：两组观测，不是一列随另一列变。"""
+    return (
+        len(cols) == 2
+        and bool(_COMPARED_TO.match(cols[0].strip()))
+        and _bare([c.strip() for c in cols])
+    )
+
+
+_COUNT_OR_P = re.compile(r"^(?:n\s*\(.*\)|p[\s_.\-]*val(?:ue)?s?\W*|p[\s_.\-]*adj)$", re.I)
+
+
+def count_or_p(col: str) -> bool:
+    """样本量或 P 值列（`n(cells)`、`P value*`）：统计附带的数，不是测量值。"""
+    return _COUNT_OR_P.match(col.strip()) is not None
+
+
+def common_leaf(cols: Sequence[str]) -> str | None:
+    """各列两层表头的下层全都相同 → 那个下层（上层重名也行）；否则 None。"""
+    parts = [c.rpartition(" · ") for c in unmarked(cols)]
+    leaves = {leaf.strip() for _h, _sep, leaf in parts}
+    return leaves.pop() if parts and all(h for h, _s, _l in parts) and len(leaves) == 1 else None
+
+
+def named_segments(cols: Sequence[str]) -> tuple[tuple[str, str, str], ...] | None:
+    """一块表里左右并排放着几个条件，每个条件自己带一列横轴、后面跟着编了号的个体（`A · 时间, Animal1 · 深度, …, B · 时间, Animal1 · 深度, …`）
+    → 逐列的 `(横轴列, 数值列, 条件名)`；否则 None。各条件的横轴同名、测量同名，条件不重名，每个条件至少三个个体。"""
+    leaf_of = [c.rpartition(" · ")[2].strip() for c in unmarked(cols)]
+    starts = [i for i, leaf in enumerate(leaf_of) if _AXIS_LEAF.match(leaf)]
+    if len(starts) < 2 or starts[0] != 0:
+        return None
+    axes = same_leaf([cols[i] for i in starts])
+    if axes is None:
+        return None
+    out = []
+    for name, i, j in zip(axes[1], starts, [*starts[1:], len(cols)]):
+        members = cols[i + 1 : j]
+        if not numbered_subjects(members) or same_leaf(members) is None:
+            return None
+        out += [(cols[i], c, name) for c in members]
+    return tuple(out) if common_leaf([c for _x, c, _n in out]) else None
+
+
+def columns_are_groups(cols: Sequence[str]) -> bool:
+    """列名本身就证明了每列是一组观测：全是处理条件、同一个量的各组，或「条件 | 组别」的完整网格。"""
+    return all_conditions(cols) or one_quantity_groups(cols) or two_factors(cols) is not None
+
+
+def repeated_axis(cols: Sequence[str]) -> str | None:
+    """同一个横轴名在表头里重复写了几次（读表时加了列标：`化学位移 (ppm) (A)`、`化学位移 (ppm) (C)`）→ 那个名字；否则 None。"""
+    names = set(unmarked(cols))
+    return (
+        next(iter(names)) if len(cols) > 1 and len(names) == 1 and pair_axis(min(names)) else None
+    )
+
+
+_CODED_GROUP = re.compile(r"(?<![\w.])(\d+)\s*[:：=]\s*[^\W\d]")
+
+
+def coded_levels(col: str) -> frozenset[int]:
+    """列名里写明了各个编码代表哪一组（`Group (0:placebo 1:L-Dopa)`）→ 那些编码；没写 = 空集。"""
+    found = [int(m.group(1)) for m in _CODED_GROUP.finditer(col)]
+    return frozenset(found) if len(found) >= 2 and len(set(found)) == len(found) else frozenset()
+
+
+_LONGITUDE = re.compile(r"(?<![a-z])(?:lon|long|longitude)(?![a-z])|经度", re.I)
+_LATITUDE = re.compile(r"(?<![a-z])(?:lat|latitude)(?![a-z])|纬度", re.I)
+
+
+def map_points(x: str | None, y: str) -> bool:
+    """横轴是经度、纵轴是纬度：画的是位置，不是两个量的关系。"""
+    return bool(x and _LONGITUDE.search(x) and _LATITUDE.search(y))
+
+
+def repeated_names(cols: Sequence[str]) -> tuple[tuple[str, str], ...] | None:
+    """同一个列名在表头里连着写了几次（读表时加了列标：`Day 0 (E)`、`Day 0 (F)`、`Day 0 (G)`）→ `((列, 名字), …)`：同名的几列是同一个条件的重复。
+    每一列都带列标、每个名字至少连着两列、不隔开再出现，才算；名字说的是横轴的不算（`时间 (A)`、`时间 (C)` 是几条曲线各自的横轴）。"""
+    names = unmarked(cols)
+    if any(n == c.strip() or not n or pair_axis(n) for n, c in zip(names, cols)):
+        return None
+    runs = [n for i, n in enumerate(names) if i == 0 or n != names[i - 1]]
+    if len(set(runs)) != len(runs) or any(names.count(n) < 2 for n in runs):
+        return None
+    return tuple(zip(cols, names))
+
+
+_NTH = re.compile(r"^(?P<name>.+) · n\s*=\s*(?P<n>\d+)$", re.I)
+
+
+def nth_subjects(cols: Sequence[str]) -> tuple[tuple[str, str], ...] | None:
+    """表头最下层写着第几个个体（`WT · n = 1`、`WT · n = 2`…，每个条件从 1 起连着编号）→ `((列, 条件), …)`；否则 None。"""
+    out: list[tuple[str, str]] = []
+    seen: dict[str, int] = {}
+    for c in cols:
+        m = _NTH.match(c.strip())
+        if m is None or int(m["n"]) != seen.get(m["name"], 0) + 1:
+            return None
+        if out and out[-1][1] != m["name"] and m["name"] in seen:
+            return None
+        seen[m["name"]] = int(m["n"])
+        out.append((c, m["name"]))
+    return tuple(out) if out and min(seen.values()) >= 2 else None
+
+
+_COUNT_OF = re.compile(r"^(?:#|no\.?|num|number|count)\s*of\s", re.I)
+
+
+def count_of(col: str) -> bool:
+    """列名在说「有几个……」（`# of Wingbeats`）：表里另有测量值时，不先画它。"""
+    return bool(_COUNT_OF.match(col.strip()))
+
+
+_REPEAT_COLUMN = re.compile(r"^(?:n|r|rep|replicate|repeat|重复)[\s_.\-#]*(\d+)$", re.I)
+
+
+def repeat_columns(cols: Sequence[str]) -> bool:
+    """至少三列，名字只有「第几次重复」（`n_1`、`n_2`…，序号从 1 起连续）。"""
+    found = [_REPEAT_COLUMN.match(c.strip()) for c in cols]
+    return (
+        len(cols) >= 3 and all(found) and [int(m[1]) for m in found] == [*range(1, len(cols) + 1)]
+    )
+
+
+def named_pairs(cols: Sequence[str]) -> tuple[str, ...] | None:
+    """两层表头写明了每两列是一组 x / y（`A · 波数, A · 吸光度, B · 波数, B · 吸光度`）→ 各组的名字；否则 None。
+    每一组的两列上层相同，各组的横轴下层相同且说的是横轴，纵轴下层相同，各组不重名。"""
+    if len(cols) < 4 or len(cols) % 2:
+        return None
+    xs, ys = same_leaf(cols[0::2]), same_leaf(cols[1::2])
+    if xs is None and (repeated_axis(cols[0::2]) is not None):
+        names = tuple(unmarked(cols[1::2]))
+        told = len(set(names)) == len(names) and not any(pair_axis(n) for n in names)
+        return names if told else None
+    if xs is None or ys is None or xs[1] != ys[1] or not pair_axis(xs[0]):
+        return None
+    return None if _AXIS_LEAF.match(ys[0]) else xs[1]
+
+
+#: 同一个量在两个条件下各测一次时，列名里分开两列的那一对词（各自归到「先 / 后」）
+_FIRST_WORDS = frozenset(
+    "before pre baseline initial 前 之前 术前 治疗前 用药前 给药前 干预前 训练前".split()
+)
+_THEN_WORDS = frozenset(
+    "after post followup endpoint final 后 之后 术后 治疗后 用药后 给药后 干预后 训练后".split()
+)
+_DAY_WORD = re.compile(r"(day|week|month|visit|session|d|w)\s*\d+", re.I)
+_NAME_UNIT = re.compile(r"[)\]）】]\s*$")  # 以括号收尾：写着单位或说明
+
+
+def _condition_pair(a: str, b: str) -> bool:
+    x, y = a.casefold().replace("-", ""), b.casefold().replace("-", "")
+    if {x, y} & _FIRST_WORDS and {x, y} & _THEN_WORDS:
+        return True
+    p, q = _DAY_WORD.fullmatch(a), _DAY_WORD.fullmatch(b)
+    return p is not None and q is not None and p[1].lower() == q[1].lower()
+
+
+def two_conditions(cols: Sequence[str]) -> tuple[tuple[str, str], str] | None:
+    """两列是同一个量的两个条件吗 → `((条件一, 条件二), 量名)`；名字证明不了 = None。只认两种写法：
+    ① 两层表头，上一层是同一个带单位的量（`Movement (cm) · CD`、`Movement (cm) · TD`），下一层是条件名（不是数字、不是带单位的另一个量）；
+    ② 列名只差一个词，而且那一对词说的是先后（`score_pre` / `score_post`、`Day 1` / `Day 8`）。"""
+    if len(cols) != 2 or cols[0] == cols[1]:
+        return None
+    heads = [c.rpartition(" · ") for c in cols]
+    if heads[0][0] and heads[0][0] == heads[1][0]:
+        a, b = heads[0][2].strip(), heads[1][2].strip()
+        named = _NAME_UNIT.search(heads[0][0]) or _condition_pair(a, b)
+        plain = not any(_NOT_A_GROUP.search(t) or _NAME_UNIT.search(t) for t in (a, b))
+        return ((a, b), heads[0][0].strip()) if named and plain else None
+    if all(_DAY_WORD.fullmatch(c.strip()) for c in cols):
+        a, b = cols[0].strip(), cols[1].strip()
+        return ((a, b), "") if _condition_pair(a, b) else None
+    parts = [re.split(r"([\s_]+)", c.strip()) for c in cols]
+    if len(parts[0]) != len(parts[1]):
+        return None
+    differ = [i for i, (p, q) in enumerate(zip(*parts)) if p != q]
+    if len(differ) != 1:
+        return None
+    k = differ[0]
+    a, b = parts[0][k], parts[1][k]
+    if not _condition_pair(a, b):
+        return None
+    left = "".join(parts[0][:k]).rstrip(" _")
+    right = "".join(parts[0][k + 1 :]).lstrip(" _")
+    joint = parts[0][1] if len(parts[0]) > 1 else ""
+    return (a, b), f"{left}{joint}{right}" if left and right else left or right
+
+
+_SUBJECT = re.compile(
+    r"^(?P<who>subject|subj|patient|participant|volunteer|animal|mouse|rat|donor|受试者|被试|患者|病人|志愿者|个体|动物|小鼠|大鼠|供体)[\s_\-#]*(?P<n>\d{1,4})$",
+    re.I,
+)
+
+
+def subjects(cols: Sequence[str]) -> bool:
+    """这几列（至少四列）是同一批对象的编号（`Subject 01`、`Subject 02`……）：每列是一个对象自己的轨迹。"""
+    found = [_SUBJECT.match(c.strip()) for c in cols]
+    if len(found) < 4 or not all(found):
+        return False
+    return len({m["who"].lower() for m in found}) == 1 and len({int(m["n"]) for m in found}) == len(
+        found
+    )
+
+
+_TOTAL_ERROR = re.compile(
+    r"^(?:total|sum|overall)[\s_]*(?:sd|sem|se|std|error)$|^(?:合计|总计|总和|总量)[\s_]*(?:标准差|标准误|误差|sd|sem)$",
+    re.I,
+)
+
+
+def total_error(col: str) -> bool:
+    """各部分合计的误差（`Total_SD`）：画在堆叠柱的顶上。"""
+    return _TOTAL_ERROR.search(col.strip()) is not None
+
+
+def phasor(x: str | None, y: str) -> bool:
+    """荧光寿命的相量图：横轴就叫 `G`、纵轴就叫 `S`（大写单字母）。取值在单位圆里由调用方核。"""
+    return x == "G" and y == "S"
+
+
+_TIME_AXIS = re.compile(
+    r"(?<![a-z])(?:time|days?|weeks?|months?|years?|hours?|hrs?|elapsed|follow[\s_-]*up)(?![a-z])"
+    r"|时间|随访|小时|[天周月年]数|^[天周月年]$|[(（]\s*[天周月年时]\s*[)）]",
+    re.I,
+)
+# `survivin` 是一种蛋白，不是生存
+_SURVIVAL = re.compile(r"surviv(?!in)|生存|存活", re.I)
+
+
+def time_axis(x: str) -> bool:
+    """横轴名在说时间（天 / 周 / 月 / 年 / 时 / elapsed / follow-up）。"""
+    return _TIME_AXIS.search(x) is not None
+
+
+# 只用于随访的时间列名：单凭它就认逐个体记录是生存记录
+_FOLLOW_UP = re.compile(r"days?[\s_-]*elapsed|follow[\s_-]*up|随访|存活天数|生存天数", re.I)
+
+
+def follow_up_axis(x: str) -> bool:
+    return _FOLLOW_UP.search(x) is not None
+
+
+def survival_named(names: Sequence[str | None]) -> bool:
+    """列名 / 工作表名 / 文件名里有一个写着生存、存活。"""
+    return any(_SURVIVAL.search(n) for n in names if n)
 
 
 # --------------------------------------------------------------------------- 分峰拟合（原始数据、背景、包络线、各个峰都在表里）
@@ -366,6 +869,7 @@ __all__ = [
     "calibration",
     "decision_curve",
     "fit_pairs",
+    "reference_curves",
     "negated_imag",
     "not_curves",
     "nyquist",

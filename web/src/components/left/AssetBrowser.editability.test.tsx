@@ -42,6 +42,7 @@ import {
   resetReadinessBookkeeping,
   useProjectReadinessStore,
 } from '@/store/projectReadinessStore'
+import { useDocumentStore } from '@/store/documentStore'
 import { useAssetBrowseStore } from '@/store/assetBrowseStore'
 import { useRuntimeAssetStore } from '@/store/runtimeAssetStore'
 import { useScriptRunStore } from '@/store/scriptRunStore'
@@ -168,6 +169,24 @@ describe('能不能编辑的胶囊筛选', () => {
     expect(shown().sort()).toEqual(['Photo.pdf', 'Scan.png'])
     await pick('all')
     expect(shown()).toHaveLength(3)
+  })
+
+  it('已作为计算图表打开的 Origin 图：不标「仅可排版」，归在「可编辑」', async () => {
+    const { doc } = useDocumentStore.getState()
+    useDocumentStore.setState({
+      doc: { ...doc, objects: [{ id: 'o1', type: 'panel', fileId: 'Origin.svg', fileKind: 'svg', chart: {} } as never] },
+    })
+    try {
+      await mount([...mixed(), panel('Origin.svg', { kind: 'svg', capability: cap('layout_only') })])
+      expect(host.querySelector('[data-card="Origin.svg"]')!.textContent).not.toContain('仅可排版')
+      expect(host.querySelector('[data-card="Photo.pdf"]')!.textContent).toContain('仅可排版')
+      await pick('editable')
+      expect(shown().sort()).toEqual(['Edit.pdf', 'Origin.svg'])
+      await pick('layout')
+      expect(shown().sort()).toEqual(['Photo.pdf', 'Scan.png'])
+    } finally {
+      useDocumentStore.setState({ doc })
+    }
   })
 
   it('待关联脚本的四档自成一组，不被并进「仅可排版」；没有这类图时那一档不出现', async () => {

@@ -105,13 +105,13 @@ def _share(sid: str, **over) -> dict:
 def test_tool_is_absent_and_refuses_while_review_share_is_off(project, worker, monkeypatch):
     """硬关（TAVOTTO_NO_REVIEW_SHARE=1，conftest 整个测试进程的默认）= 工具不出现；调用回 `review_share_disabled`。"""
     monkeypatch.setenv(reviewshare.ENV_HARD_OFF, "1")
-    assert TOOL not in [t["name"] for t in server._tools()]
+    assert TOOL not in [t["name"] for t in server._inner_tools()]
     res = _share("nope", title="t", explicit_confirm=True)
     assert res["isError"] is True and _body(res)["code"] == "review_share_disabled"
 
 
 def test_tool_appears_when_review_share_is_on(on):
-    tools = {t["name"]: t for t in server._tools()}
+    tools = {t["name"]: t for t in server._inner_tools()}
     schema = tools[TOOL]["inputSchema"]
     assert schema["required"] == ["session_id"] and schema["additionalProperties"] is False
     assert schema["properties"]["update"]["enum"] == ["auto", "new"]
@@ -122,7 +122,7 @@ def test_tool_appears_when_review_share_is_on(on):
 def test_old_engine_without_the_renderer_parameter_counts_as_off(on, monkeypatch):
     monkeypatch.setattr(reviewshare, "start_share", lambda body, *, scope=None, project="": None)
     assert not bridge.review_share_available()
-    assert TOOL not in [t["name"] for t in server._tools()]
+    assert TOOL not in [t["name"] for t in server._inner_tools()]
 
 
 # --------------------------------------------------------------------------- 不带确认：零网络
@@ -279,7 +279,10 @@ def test_timeout_returns_in_progress_and_a_retry_does_not_send_twice(
     res = _share(sid, title="t", explicit_confirm=True)
     body = _body(res)
     assert not res.get("isError") and body["status"] == "in_progress"
-    assert body["next"]["tool"] == TOOL and body["next"]["args"]["session_id"] == sid
+    assert (body["next"]["tool"], body["next"]["args"]["mode"]) == (
+        "tavotto_review_link",
+        "share",
+    ) and body["next"]["args"]["session_id"] == sid
     # 另一张图 / 别的参数在这期间调用：不并发发
     other = _share(sid, title="换个标题", explicit_confirm=True)
     assert other["isError"] is True and _body(other)["code"] == "review_in_progress"
@@ -311,7 +314,10 @@ def test_a_render_failure_is_reported_with_the_adr_failure_code(on, project, wor
     body = _body(res)
     assert res["isError"] is True and body["code"] == "review_network"
     assert body["failure"] == "network" and body["retryable"] is True
-    assert body["next"]["tool"] == TOOL and body["next"]["args"]["explicit_confirm"] is True
+    assert (body["next"]["tool"], body["next"]["args"]["mode"]) == (
+        "tavotto_review_link",
+        "share",
+    ) and body["next"]["args"]["explicit_confirm"] is True
 
 
 def test_missing_pynacl_is_named_before_any_network_not_a_generic_client_error(

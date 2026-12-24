@@ -848,13 +848,10 @@
     "useOtherHintAfter": " – sie wird nur zum Rendern gestartet.",
     "useOtherHintBefore": "Wechseln Sie zu Ihrer eigenen Umgebung, wenn ein Skript Pakete benötigt, die in der integrierten Umgebung fehlen. Lassen Sie das Feld leer und wählen Sie „Anwenden“, um zur Standardeinstellung zurückzukehren. {{product}}",
     "useOtherHintStrong": " verändert die ausgewählte Umgebung nie",
-    "workdirChooseAmbiguous": "{{script}} liest eine Datendatei, die sowohl im Skriptordner als auch im Projektstammordner vorhanden ist, jedoch mit unterschiedlichem Inhalt. Wählen Sie einen Arbeitsordner aus; diese Frage wird pro Projekt nur einmal gestellt.",
     "workdirChooseButton": "Arbeitsordner auswählen …",
     "workdirChooseConflicts": "Unterschiedliche Dateien: {{files}}",
     "workdirChooseLater": "Später",
-    "workdirChooseRootEvidence": "Die Daten, die {{script}} liest, befinden sich nur im Projektstammordner. Wählen Sie einen Arbeitsordner aus; diese Frage wird pro Projekt nur einmal gestellt.",
     "workdirChooseConfirm": "Diesen Ordner verwenden",
-    "workdirChooseScriptDirEvidence": "{{script}} sucht seine Datendateien im aktuellen Ordner und findet in der Sandbox nichts; es muss in seinem eigenen Ordner ausgeführt werden. Wählen Sie einen Arbeitsordner aus; diese Frage wird pro Projekt nur einmal gestellt.",
     "lockedWriteSkipped": "{{file}} wird verwendet oder ist schreibgeschützt und wurde diesmal nicht geschrieben",
     "lockedWriteSkippedMany": "{{n}} Dateien, darunter {{file}}, werden verwendet oder sind schreibgeschützt und wurden diesmal nicht geschrieben",
     "workdirHintEmptyFigure": "Dieser Abbildung fehlen möglicherweise Daten: {{script}} sucht Daten, die nicht in der Sandbox, aber im Ordner des Skripts liegen.",
@@ -1044,7 +1041,8 @@
     "rewritePreviewTimeout": "Das Erstellen der Vorschau hat zu lange gedauert und wurde abgebrochen. Das Skript wurde nicht verändert; Sie können es erneut versuchen.",
     "rewriteApply": "Skript ändern",
     "scriptEditNotDurable": "{{script}} wurde geändert, der Datenträger hat das Schreiben aber nicht bestätigt (bei einem Stromausfall könnte die Änderung verloren gehen). Das Skript liegt jetzt in der geänderten Fassung vor; sichern Sie zur Sicherheit eine Kopie.",
-    "rewriteDone": "Die Datenpfade in „{{script}}“ wurden geändert; das Skript wird erneut ausgeführt. Sie können das Original unter Einstellungen → „Hilfe und Diagnose“ wiederherstellen.",
+    "rewriteDone": "Datenpfade in „{{script}}“ geändert; Skript wird erneut ausgeführt",
+    "rewriteDoneHint": "Original wiederherstellen: Einstellungen › Hilfe und Diagnose",
     "rewriteSkippedTitle": "Nicht geändert:",
     "rewriteSkip": {
       "fstring": "Der Pfad wird mit einem f-String gebildet und daher nicht automatisch geändert",
@@ -1412,6 +1410,8 @@
   },
   "render": {
     "failed": "Rendern fehlgeschlagen (HTTP {{status}})",
+    "mathSymbol": "{{symbol}} in der Formel wird nicht erkannt. Prüfen Sie die Schreibweise.",
+    "unreachable": "Der lokale Dienst ist nicht erreichbar. Versuchen Sie es in Kürze erneut.",
     "previewPngFailed": "Das Vorschaubild konnte nicht geladen werden (HTTP {{status}})",
     "projectEnvSwitched": "Die Python-Umgebung dieses Projekts wird jetzt verwendet ({{path}})",
     "timeout": "Nach {{minutes}} Minuten lag noch keine Antwort vor, daher wurde das Warten beendet. Sie können es später erneut versuchen."
