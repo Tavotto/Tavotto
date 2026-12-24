@@ -49,7 +49,8 @@ import { runTutorialEntry, tutorialEntry } from '@/lib/onboarding/tutorial'
 import { refreshProjectNow } from '@/store/liveSync'
 import { bannerReport, useProjectReadinessStore } from '@/store/projectReadinessStore'
 import { allEditable, pendingCount } from '@/lib/readinessText'
-import { scopeReadiness } from '@/lib/figureGroup'
+import { useChartFileIds } from '@/lib/chartFiles'
+import { chartsEditable, scopeReadiness } from '@/lib/figureGroup'
 import {
   discardLocalCopy,
   captureDocumentPreviewOwner,
@@ -1389,9 +1390,11 @@ export function ProjectStatusPill() {
   const centerOpen = useUiStore((s) => s.registryOpen)
   const [open, setOpen] = useState(false)
   // 按看得见的图计数（ADR 0184）：同一张图的几份文件算一张；从脚本进来时范围外的散图不算、也不出胶囊
+  const chartFiles = useChartFileIds()
+  // 已作为计算图表打开的 Origin 图改得动，不算「仅可排版」
   const report = useMemo(
-    () => (fullReport ? scopeReadiness(fullReport, assetPanels, viewScope) : null),
-    [fullReport, assetPanels, viewScope],
+    () => (fullReport ? chartsEditable(scopeReadiness(fullReport, assetPanels, viewScope), chartFiles) : null),
+    [fullReport, assetPanels, viewScope, chartFiles],
   )
   if (!report || centerOpen || report.summary.total <= 0 || allEditable(report.summary)) return null
   const { total, editable, layout_only: layoutOnly } = report.summary

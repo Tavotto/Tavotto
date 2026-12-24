@@ -208,6 +208,7 @@
     "customColormap": "Carte de couleurs personnalisée ({{value}})",
     "customColormapName": "Personnalisée",
     "customLineStyle": "Style de ligne personnalisé ({{value}})",
+    "customLineStylePlain": "Style de ligne personnalisé",
     "hatch": {
       "back": "Obliques inverses",
       "backDense": "Obliques inverses denses",
@@ -336,11 +337,10 @@
     "foldTickMinor": "Graduations secondaires",
     "foldTickPlacement": "Placement des graduations",
     "groupFrame": "Cadre",
+    "spineAllSides": "Tous les côtés",
     "groupTicksGrid": "Graduations et grille",
     "hatchFollowEdge": "Suivre le contour",
-    "hiddenElements_one": "Éléments masqués ({{count}})",
-    "hiddenElements_many": "Éléments masqués ({{count}})",
-    "hiddenElements_other": "Éléments masqués ({{count}})",
+    "hiddenElements": "Éléments masqués",
     "hint": {
       "scatterSize": "La valeur est une aire (pt²) : la doubler rend les points environ 1,4 fois plus larges."
     },
@@ -439,6 +439,8 @@
     "colourbarTickLabels": "Étiquettes de la barre de couleurs « {{value}} »",
     "bar": "Barre {{value}}",
     "barSeries": "Série de barres {{value}}",
+    "frameEdges": "Cadre {{value}}",
+    "dataUnit": "unités de données",
     "barSeriesNamed": "Série de barres « {{value}} »",
     "colorbar": "Barre de couleurs",
     "colorbarAxes": "Sous-graphique de la barre de couleurs",
@@ -759,8 +761,6 @@
     "membersTitle": "Membres"
   },
   "objectActions": "Actions sur l’objet",
-  "overlay": "Superposé",
-  "overlayTip": "La fenêtre est étroite : le volet droit se superpose au canevas",
   "panel": {
     "appearance": "Apparence",
     "aspect": "Proportions d’origine",
@@ -1492,6 +1492,7 @@
     "modeShort": "TeX",
     "formatBar": "Mise en forme du texte",
     "preview": "Aperçu de la formule",
+    "previewUnknown": "{{symbol}} non reconnu",
     "previewNoRuntime": "Aucun environnement de composition disponible"
   },
   "gradientStops": {

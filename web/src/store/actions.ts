@@ -196,7 +196,7 @@ const commit = (label: UiMessage, recipe: (d: FigureDocument) => void, opts?: Co
   useDocumentStore.getState().commit(label, recipe, opts)
 const select = (ids: string[]) => useSelectionStore.getState().set(ids)
 /** 语气必填（Codex #821 P1）：可选会让包装层把 undefined 透传下去，静默落回 info */
-const status = (message: UiMessage, tone: StatusTone, opts?: { owner?: string; action?: StatusAction; dismissMs?: number }) =>
+const status = (message: UiMessage, tone: StatusTone, opts?: { owner?: string; action?: StatusAction; dismissMs?: number; background?: boolean }) =>
   useUiStore.getState().setStatus(message, tone, opts)
 
 /** 失败提示上「再试一次」的次数（按动作 + 对象记）：重放途中又失败时，下一条提示据此换成「发给我们看看」；重放一结束就忘 */
@@ -2528,6 +2528,32 @@ export function setOverrides(
   return true
 }
 
+/**
+ * 给一块画布上的几张图各写一批 override，**合成那块画布的一条历史**（样式刷批量套用，ADR 0250）。画布不必是激活的那块。
+ * 与 `setOverrides` 同一个写入器；只用于样式类 override（没有要按外框换算的位置量）。改到的图请求重画。
+ */
+export function setOverridesOnCanvas(
+  canvasId: string,
+  label: UiMessage,
+  writes: readonly { panelId: string; patches: { gid: string; prop: string; value: unknown }[] }[],
+): boolean {
+  const byId = new Map(writes.filter((w) => w.patches.length).map((w) => [w.panelId, w.patches]))
+  if (!byId.size) return false
+  const store = useDocumentStore.getState()
+  const wrote = store.commitCanvas(canvasId, label, (d) => {
+    for (const o of d.objects) {
+      const patches = o.type === 'panel' ? byId.get(o.id) : undefined
+      if (o.type === 'panel' && patches) withOwnedRelease(d, o, () => upsertOverrides(o, patches))
+    }
+  })
+  if (!wrote) return false
+  const now = useDocumentStore.getState()
+  const objects = canvasId === now.activeCanvasId ? now.doc.objects : now.canvases.find((c) => c.id === canvasId)?.objects
+  for (const o of objects ?? []) if (o.type === 'panel' && byId.has(o.id)) requestRender(o, true)
+  for (const prop of new Set([...byId.values()].flat().map((p) => p.prop))) emitActivity({ kind: 'element.property_changed', prop })
+  return true
+}
+
 /** Update one component of a figure's font choice in a single undo step. */
 export function setFigureFontChoice(
   panelId: string,
@@ -3213,6 +3239,7 @@ export function redrawPdfOriginalsWithScript(
     const sourceDoc = at.documentId
     const entry = at.past.at(-1)
     status(msg('artifact.redrawnAuto', undefined, 'errors'), 'done', {
+      background: true,
       action: {
         label: msg('artifact.undoRedraw', undefined, 'errors'),
         run: () => {

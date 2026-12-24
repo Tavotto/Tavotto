@@ -186,7 +186,7 @@ def test_commit_records_only_batches_with_paid_items(project, got, monkeypatch, 
 
 @pytest.mark.parametrize("kind", mechanism.RETIRED_KINDS)
 def test_retired_mechanism_items_are_refused_so_nothing_is_recorded(project, got, kind):
-    """隐私说明只写两项（不再提机理图）：撤掉的条目必须真的拒收，这条统计才确实不会发出。"""
+    """撤掉的图元条目必须真的拒收、不记；机理图这一项现在只由「从零画整张图」记（隐私说明写三项）。"""
     path = project / "tavottofile" / "组图.json"
     before = path.read_bytes()
     ops = [{"op": "add", "items": [{"kind": kind, "name": "m"}]}]

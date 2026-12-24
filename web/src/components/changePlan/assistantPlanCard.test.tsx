@@ -141,7 +141,7 @@ it('助手来源：一个用户气泡（原话）+ 方案卡；没有审阅意�
   expect(q('[data-change-plan-user]')?.textContent).toBe('把线条加粗，再换成对数坐标')
   expect(q('[data-change-plan-note-card]')).toBeNull()
   const card = q('[data-change-plan-card="ready"]')!
-  expect(card.textContent).toContain('改了 1 处，剩下的要改脚本，这次没动')
+  expect(card.textContent).toContain('已改 1 处，其余需修改脚本，未改动')
   expect(card.textContent).not.toContain('意见')
 })
 

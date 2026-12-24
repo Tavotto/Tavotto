@@ -59,11 +59,11 @@ const HUD_BOX =
   'inline-flex min-h-7 max-w-full items-center rounded-full glass-chrome px-3 py-1 text-sm text-ink-2 shadow-pop'
 
 /** 工具提示与它上方 / 下方那条通知之间留的缝（px） */
-export const HUD_NOTICE_GAP = 6
+export const HUD_NOTICE_GAP = 12
 
 /**
  * 工具提示要不要为底部通知轨让位、让多少：轨上有在场通知（`noticeTop` = 最上面那条的顶边，窗口坐标）时，提示整块抬到
- * 那条通知的上方——两者同在画布底边、一个靠左一个居中，画布一窄（左右栏都开着）长一点的提示就伸进通知底下
+ * 那条通知的上方——两者同在画布底边、都居中，不让位就叠在一起
  * （2026-11-14 实测：文字工具 300px、钢笔 388px 的提示在 708px 宽的画布里都被「问题」提示卡压住）。
  * 回的是 `bottom`（px，相对提示所在的定位容器）；没有通知 / 量不到容器 = null（按工具条位置的缺省落）。纯函数，用例直接喂数。
  */
@@ -84,7 +84,7 @@ export function CanvasHud() {
   // 定位容器的底边（窗口坐标）：通知轨的顶边是窗口坐标，换成相对容器的 bottom 要它。窗口尺寸变了重量
   const [containerBottom, setContainerBottom] = useState<number | null>(null)
 
-  // 拖动 / 微调进行中不说工具提示：那时读数在选区旁边（MeasureChip），左下角安静
+  // 拖动 / 微调进行中不说工具提示：那时读数在选区旁边（MeasureChip），底部安静
   const interacting = kind !== 'none' || !!nudge
   const hint = !interacting && tool !== 'select' ? t(`toolHint.${tool}`, { alt: ALT, mod: MOD }) : null
 
@@ -106,10 +106,10 @@ export function CanvasHud() {
       ref={ref}
       data-canvas-hud
       data-hud-lifted={lift != null || undefined}
-      // 左下角位：12px 内距；画布底部有浮动工具条时抬到它上面去（读数 / 提示与工具条同在底边会叠在一起）；
+      // 与底部工具条、通知轨同一条中线；画布底部有浮动工具条时抬到它上面去（读数 / 提示与工具条同在底边会叠在一起）；
       // 底部通知轨有通知时再抬到通知上方（`hudLift`）。窄画布里长提示折行，不越过画布右边
       className={cn(
-        'pointer-events-none absolute left-3 z-sticky flex max-w-[calc(100%-1.5rem)] flex-col items-start',
+        'pointer-events-none absolute inset-x-3 z-sticky flex flex-col items-center',
         lift == null && (toolbarUp ? 'bottom-16' : 'bottom-3'),
       )}
       style={lift != null ? { bottom: lift } : undefined}
@@ -360,8 +360,11 @@ function useArrivalOrder() {
 export function NotificationRail({
   announceRole = 'alert',
   besideInspector = false,
+  onPicker = false,
 }: {
   announceRole?: 'alert' | null
+  /** 挂在项目列表上：画布的「已在新画布里打开 · 撤销」不在这里说 */
+  onPicker?: boolean
   /** 挂在工作面板的画布列里（属性栏就在右边）：属性栏以覆盖层开着时让开它盖住的那段 */
   besideInspector?: boolean
 } = {}) {
@@ -460,7 +463,7 @@ export function NotificationRail({
   // 刚用「数据」画出来的图：说明与「撤销」都并进画布上的那枚「换个画法」胶囊（`RedrawPill`），这里不再弹
   const fromData = useDataFigureStore((s) => s.fresh !== null)
   const justAdded = useWorkspaceStore(
-    (s) => s.addedForEdit !== null && s.addedForEdit === s.activePanelId && !fromData,
+    (s) => s.addedForEdit !== null && s.addedForEdit === s.activePanelId && !fromData && !onPicker,
   )
   // 「撤销」= 撤销加入那一步；只在撤销栈还停在加入那一刻时给（之后再改了别的，撤销撤的就是
   // 别的了）。用户 2026-10-31 拍板写「撤销」（行为与顶栏撤销同一条栈，按钮在提示条里、靠 data 钩子认）

@@ -1432,6 +1432,8 @@
   },
   "render": {
     "failed": "Échec du rendu (HTTP {{status}})",
+    "mathSymbol": "{{symbol}} n’est pas reconnu dans la formule. Vérifiez son écriture.",
+    "unreachable": "Impossible de joindre le service local. Réessayez dans un instant.",
     "previewPngFailed": "Impossible de récupérer l’image d’aperçu (HTTP {{status}})",
     "projectEnvSwitched": "L’environnement Python du projet est désormais utilisé ({{path}})",
     "timeout": "Toujours aucune réponse après {{minutes}} minutes ; l’attente a été interrompue. Réessayez plus tard."

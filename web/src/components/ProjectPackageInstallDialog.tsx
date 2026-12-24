@@ -118,7 +118,7 @@ export function ProjectPackageInstallDialog() {
             <>
               <div className="flex flex-col gap-0.5">
               <p className="type-reading">{inspection.doc.project.name}</p>
-              <p className="type-caption">{t('packageInstall.contents', { canvases: inspection.doc.canvases.length, resources: inspection.resources.length, snapshots: inspection.figure_snapshots })}</p>
+              <p className="type-caption">{t('packageInstall.contents', { canvases: inspection.doc.canvases.length, resources: inspection.resources.length })}</p>
               </div>
               <label className="flex flex-col gap-2">
                 <span>{t('packageInstall.destination')}</span>

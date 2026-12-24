@@ -121,7 +121,9 @@ describe('ScriptAnswersDialog', () => {
     useScriptInputStore.getState().openManager('pick.py')
     render()
     expect(dialog()!.textContent).toContain('numbers: ')
-    expect(dialog()!.textContent).toContain('tavottofile/_script_inputs.json')
+    // 正文只说一句，具体文件放悬停
+    expect(dialog()!.textContent).toContain('答案保存在项目文件夹里')
+    expect(dialog()!.querySelector('[title="tavottofile/_script_inputs.json"]')).not.toBeNull()
     const box = dialog()!.querySelector<HTMLInputElement>('input')!
     await act(async () => {
       Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(box, '2')
