@@ -375,7 +375,8 @@ def best_next_step(best: dict | None) -> str:
             "每一轮都没能通过核对，也没有能写的简化版：这次什么都不要写入（不留半成品）。"
             "对用户如实说明哪里卡住了，并说『可以说「把 X 改成 Y」，或者先在属性栏里手动摆一个』。"
         )
-    tool = best["apply_tool"]
+    # 插件把写入工具合并后（ADR 0248 §二）另带 `mode`；更早的插件只给工具名
+    tool = best["apply_tool"] + (f" mode={best['mode']}" if best.get("mode") else "")
     what = (
         "最好的一版（核对已经过了）"
         if best["source"] == "candidate"

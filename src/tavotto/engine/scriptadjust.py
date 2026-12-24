@@ -127,6 +127,8 @@ def _narrower(r: dict, els: dict) -> set[tuple[str, str]]:
     if prop in _CB_TICK_NARROW and gid.endswith(".colorbar"):  # 色条刻度 → 色条轴上的刻度组
         ax = gid[: -len(".colorbar")]
         return {(f"{ax}.{w}ticks", _CB_TICK_NARROW[prop]) for w in "xy"}
+    if prop == "color" and (els.get(gid) or {}).get("role") == "errorbar":  # 整条 → 误差线自己
+        return {(gid, "ecolor")}
     if prop in _CLIM and (m := (els.get(gid) or {}).get("mappable_gid")):  # 色条 → 它的 mappable
         return {(m, prop)}
     return set()
@@ -324,7 +326,7 @@ WRITES: dict[tuple[str, str], str | None] = {
     # 误差棒 / 茎叶是容器：一条 override 落到它的每个成员上（成员与引擎 `SeriesGroup.members()` 同一批）
     **{
         ("errorbar", p): f"{{o}}.set_{p}({{v}})"
-        for p in ("color", "linewidth", "capsize", "cap_thickness", "alpha", "visible")
+        for p in ("color", "ecolor", "linewidth", "capsize", "cap_thickness", "alpha", "visible")
     },
     **{
         ("stem_series", p): f"{{o}}.set_{p}({{v}})"
@@ -393,7 +395,7 @@ NOT_WRITABLE: dict[str, str] = {
     "ticks": "bbox_visible axline_color axline_width",
     "axes": "visible position aspect elev azim roll "
     "proj_type axis_arrows arrow_color arrow_width arrow_head axline_color "
-    "axline_width pane_visible pane_color",
+    "axline_width pane_visible pane_color angular_axis_position",
     # `pos_frac`（transAxes 位图的平移）与线 / 形状同一结论：落位要改 transform，不写
     "image": "gradient_color origin pos_frac",
     "figure": "size_mm frame transparent",
@@ -1051,7 +1053,11 @@ def _kind(cls: str, prop: str) -> str | None:
         return "rebuild"
     if cls == "legend_text" and prop == "binding":
         return "detach"
-    if (cls == "colorbar" and prop in _CLIM) or (cls == "bar_series" and prop in _BAR_BROADCAST):
+    if (
+        (cls == "colorbar" and prop in _CLIM)
+        or (cls == "bar_series" and prop in _BAR_BROADCAST)
+        or (cls, prop) == ("errorbar", "color")
+    ):
         return "broadcast"
     if cls == "ticks" and prop in _TICK_MODEL:
         return "tick_model"
@@ -1191,7 +1197,7 @@ def _bars(ax, j):
 
 
 class _FirstBar:
-    # The first bar of a series is what the series' legend key is drawn from.
+    # A first bar that stands for its series: the legend key follows it.
     def __init__(self, bar, container):
         self._bar, self._container = bar, container
         self.axes = bar.axes
@@ -1203,10 +1209,27 @@ class _FirstBar:
         return getattr(self._bar, name)
 
 
-def _bar(ax, j, k):
+def _look(bar):
+    return (
+        bar.get_facecolor(), bar.get_edgecolor(), bar.get_linewidth(), bar.get_linestyle(),
+        bar.get_hatch(), bar.get_alpha(), bar.get_fill(), bar.get_visible(),
+    )
+
+
+def _bar(ax, j, k, restyled=()):
+    # The legend key shows the whole series. It follows the first bar only when no other bar
+    # with the same look is left alone (`restyled`: the bars this file changes one by one).
     container = _at(ax.containers, j)
     bar = _at(container.patches, k)
-    return _FirstBar(bar, container) if k == 0 else bar
+    if k != 0:
+        return bar
+    if not hasattr(container, "_tavotto_first_leads"):
+        container._tavotto_first_leads = not any(
+            _look(other) == _look(bar)
+            for i, other in enumerate(container.patches)
+            if i != 0 and i not in restyled
+        )
+    return _FirstBar(bar, container) if container._tavotto_first_leads else bar
 
 
 class _Err:
@@ -1225,6 +1248,12 @@ class _Err:
     def set_color(self, color):
         # A cap is drawn by its marker edge.
         for part in self.parts:
+            part.set_color(color)
+        for cap in self.caps:
+            cap.set_markeredgecolor(color)
+
+    def set_ecolor(self, color):
+        for part in self.caps + self.bars:
             part.set_color(color)
         for cap in self.caps:
             cap.set_markeredgecolor(color)
@@ -1655,21 +1684,63 @@ def _legend_rebuild(ax, loc, anchor, spec):
 
 
 def _math_custom(family):
-    # Formulas use one font set per process, so the last font chosen wins.
+    # The math font set to give a text so that its formulas match the family.
     name = family
     if family in ("serif", "sans-serif", "cursive", "fantasy", "monospace"):
         names = _mpl.rcParams["font." + family]
         name = names[0] if names else None
     if not name:
-        return False
+        return None
     try:
         # A family is a literal name, not a Fontconfig program: Matplotlib
         # escapes it, so punctuation such as "-" or ":file=" stays in the name.
-        _mpl.rcParams["mathtext.rm"] = _math_pattern(name)
-        _mpl.rcParams["mathtext.it"] = _math_pattern(name, style="italic")
-        _mpl.rcParams["mathtext.bf"] = _math_pattern(name, weight="bold")
-        _mpl.rcParams["mathtext.sf"] = _math_pattern(name)
+        patterns = {
+            "rm": _math_pattern(name),
+            "it": _math_pattern(name, style="italic"),
+            "bf": _math_pattern(name, weight="bold"),
+            "sf": _math_pattern(name),
+        }
+        key = "tavotto-custom:" + patterns["rm"]
+        if _math_set(key, patterns):
+            return key
+        # Fallback: one font set per process, so the last font chosen wins.
+        for part, pattern in patterns.items():
+            _mpl.rcParams["mathtext." + part] = pattern
     except (ValueError, KeyError):
+        return None
+    return "custom"
+
+
+def _math_set(key, patterns):
+    # A math font set per family, so each text keeps its own formula font.
+    # It needs private Matplotlib hooks; without them, report False.
+    try:
+        from matplotlib._mathtext import UnicodeFonts
+        from matplotlib.font_manager import FontProperties, findfont
+        from matplotlib.mathtext import MathTextParser
+        from matplotlib.rcsetup import _validators
+
+        table = MathTextParser._font_type_mapping
+        valid = _validators["mathtext.fontset"].valid
+        if table["custom"] is not UnicodeFonts:
+            return False
+        if key not in table:
+
+            class Fonts(UnicodeFonts):
+                def __init__(self, *args, **kwargs):
+                    super().__init__(*args, **kwargs)
+                    for part, pattern in patterns.items():
+                        self.fontmap[part] = findfont(pattern)
+
+            try:
+                table[key] = Fonts
+                valid[key] = key
+                MathTextParser("path").parse("$a$", prop=FontProperties(math_fontfamily=key))
+            except Exception:
+                table.pop(key, None)
+                valid.pop(key, None)
+                raise
+    except Exception:
         return False
     return True
 
@@ -1688,8 +1759,9 @@ def _math_pattern(name, style=None, weight=None):
 def _font_to(t, chain, family):
     # The chain falls back glyph by glyph, so symbols and CJK text keep drawing.
     t.set_fontfamily(chain)
-    if _math_custom(family):
-        t.set_math_fontfamily("custom")
+    math_set = _math_custom(family)
+    if math_set:
+        t.set_math_fontfamily(math_set)
 
 
 def _tick_labels(ts):
@@ -1698,9 +1770,10 @@ def _tick_labels(ts):
 
 def _tick_font(ts, chain, family):
     ts.params(labelfontfamily=chain)
-    if _math_custom(family):
+    math_set = _math_custom(family)
+    if math_set:
         for t in _tick_labels(ts):
-            t.set_math_fontfamily("custom")
+            t.set_math_fontfamily(math_set)
 
 
 def _has_font(name):
@@ -1724,16 +1797,18 @@ def _picked(families, primary, fallback):
 
 def _font_pick(t, primary, fallback):
     t.set_fontfamily(_picked(t.get_fontfamily(), primary, fallback))
-    if primary is not None and _math_custom(primary):
-        t.set_math_fontfamily("custom")
+    math_set = None if primary is None else _math_custom(primary)
+    if math_set:
+        t.set_math_fontfamily(math_set)
 
 
 def _tick_font_pick(ts, primary, fallback):
     labels = _tick_labels(ts)
     ts.params(labelfontfamily=_picked(labels[0].get_fontfamily() if labels else [], primary, fallback))
-    if primary is not None and _math_custom(primary):
+    math_set = None if primary is None else _math_custom(primary)
+    if math_set:
         for t in labels:
-            t.set_math_fontfamily("custom")
+            t.set_math_fontfamily(math_set)
 
 
 def _stroke(t, enabled, color, width):
@@ -2381,7 +2456,14 @@ def _translate(
             syn = {"gid": p["gid"], "prop": "binding"}
             tags[id(syn)] = "detach"
             kept.append((syn, d))
-    kept.sort(key=lambda s: 0.5 if id(s[0]) in refresh else _rank(s[0]["prop"], tags.get(id(s[0]))))
+    # 同在 0.5 档里也是广播先落（误差棒整条的 `color` 先于误差线自己的 `ecolor`）
+    kept.sort(
+        key=lambda s: (
+            (0.5, tags.get(id(s[0])) != "broadcast")
+            if id(s[0]) in refresh
+            else (_rank(s[0]["prop"], tags.get(id(s[0]))), False)
+        )
+    )
     out: list[tuple[str, str]] = []
     first: dict[str, int] = {}
     for p, stmt in kept:
@@ -2533,6 +2615,23 @@ def _insert(src: bytes, block: str, encoding: str, newline: str) -> bytes:
     return data
 
 
+def _first_bar_steps(steps: list, patches: list[dict]) -> list:
+    """图例跟不跟第一根柱，与引擎的 `LegendEntries._bar_source` 同一条规则。
+
+    引擎按**改动之前**的样子认同组里哪些柱长得一样，所以脚本里这一问排在所有语句之前（`_bar` 记住首次的答案）：
+    排在整组改色之后问，原本不同色的柱会被看成一样。"""
+    restyled: dict[str, set[int]] = {}
+    for p in patches:
+        if mm := re.fullmatch(r"(.+\.barseries_\d+)\.bar_(\d+)", p["gid"]):
+            restyled.setdefault(mm.group(1), set()).add(int(mm.group(2)))
+    asks = []
+    for series, bars in restyled.items():
+        if 0 in bars:
+            sel = _selector(f"{series}.bar_0", None)
+            asks.append((f"{series}.bar_0.as_drawn", f"{sel[:-1]}, {sorted(bars)!r})"))
+    return asks + steps
+
+
 def build(
     src: bytes,
     stem: str,
@@ -2549,6 +2648,7 @@ def build(
     encoding, newline, indent = _detect(src)
     patches = _effective([p for p in patches if isinstance(p, dict)])
     steps, residual = _translate(patches, manifest, encoding)
+    steps = _first_bar_steps(steps, patches)
     labels = {e["gid"]: e.get("label") or "" for e in manifest.get("elements", [])}
     skipped = [
         {"gid": p["gid"], "prop": p["prop"], "label": labels.get(p["gid"], "")} for p in residual

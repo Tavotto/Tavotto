@@ -149,6 +149,16 @@ class FieldAdjuster:
             if f in sent and f not in self.dropped and names_field(status, body, f):
                 self.dropped.append(f)
                 changed = True
+        if (
+            self.wire == "openai-responses"
+            and "strict" not in self.dropped
+            and any("strict" in t for t in sent.get("tools") or ())
+            and names_field(
+                status, re.sub(rb"tools(?:\[\d+\]|\.\d+)\.strict", b"strict", body), "strict"
+            )
+        ):  # 它在每个工具里，不在顶层：报错多写成 `tools[0].strict`
+            self.dropped.append("strict")
+            changed = True
         return changed
 
     def apply(self, body: dict[str, Any]) -> dict[str, Any]:
@@ -162,6 +172,8 @@ class FieldAdjuster:
             if current:
                 other = _TOKEN_FIELDS[1 - _TOKEN_FIELDS.index(current)]
                 body[other] = body.pop(current)
+        if self.wire == "openai-responses" and "strict" in self.dropped and body.get("tools"):
+            body["tools"] = [{k: v for k, v in t.items() if k != "strict"} for t in body["tools"]]
         if self.wire == "openai-responses" and "include" in self.dropped:
             # 没有 `include: reasoning.encrypted_content`，回放里的 reasoning 条目没有加密内容，
             # `store=false` 下会被拒（第二轮才炸，那时工具已经执行了）：一并剥掉

@@ -56,6 +56,7 @@ export function standardRules(p: PublicationProfile): Record<string, RuleValue> 
   strs('raster_formats', p.preferred_formats?.raster)
   if (Array.isArray(p.line_widths_pt) && p.line_widths_pt.length) out.line_widths_pt = p.line_widths_pt.filter(isNum).map(String)
   num('legend_min_font_size_pt', p.legend_policy?.min_font_size_pt)
+  num('legend_max_font_size_pt', p.legend_policy?.max_font_size_pt)
   if (Array.isArray(p.allowed_aspect_ratios) && p.allowed_aspect_ratios.length) {
     out.allowed_aspect_ratios = p.allowed_aspect_ratios.map((a) => a.id).filter(Boolean)
   }
@@ -118,3 +119,7 @@ export function currentStandard(panelId: string | null | undefined): ChangePlanS
   const scoped = panelId ? issuesInScope(all, 'figure', panelId) : []
   return buildStandard(ds.doc.profile, toCatalog(useProfileStore.getState().specs), scoped)
 }
+
+/** 规范本身（名称 + 数值）规范化成一个串，判「回答之后是不是换了规范」；问题清单不算——改图本来就会让它变 */
+export const standardKeyOf = (s: ChangePlanStandard): string =>
+  JSON.stringify([s.name, Object.entries(s.rules).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))])

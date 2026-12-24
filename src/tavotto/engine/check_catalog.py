@@ -218,6 +218,7 @@ V2_COLUMN_FOLD_CONDITION_KEY = "column"
 V2_COLUMN_FOLD_QUALIFIER = "exact"
 V2_COLUMN_FOLD_UNITS: dict[str, float] = {
     "mm": 1.0,
+    "cm": 10.0,
     "in": 25.4,
 }
 V2_COLUMN_FOLD_PATHS: dict[str, str] = {
@@ -232,9 +233,9 @@ V2_FONT_INTERVAL_TARGET = ("min_effective_font_size_pt", "recommended")
 V2_CONFIRM_UNITS: dict[str, tuple[str, ...]] = {
     "raster_dpi": ("dpi",),
     "min_line_width": ("pt",),
-    "width": ("mm", "in"),
-    "figure_piece_width": ("mm", "in"),
-    "figure_size_max": ("mm", "in"),
+    "width": ("mm", "cm", "in"),
+    "figure_piece_width": ("mm", "cm", "in"),
+    "figure_size_max": ("mm", "cm", "in"),
     "font_size": ("pt",),
 }
 

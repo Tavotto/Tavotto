@@ -95,6 +95,23 @@ function attachPoint(o: CanvasObject, e: AgentAnchorRole): XY {
   return rotateAbout(at(o, name), centerOf(o), objectRotation(o))
 }
 
+/** 形状中心与目标中心差多少以内算「原来居中」（mm） */
+const CENTERED = 0.05
+
+/** 画在目标里面的形状的新位置（`a` / `b` = 目标改前 / 改后的外接框）；不在里面 = null。规则见后端 `anchorfollow` 开头 */
+function placeInside(o: CanvasObject, base: CanvasObject, a: Rect, b: Rect): { x: number; y: number } | null {
+  const c = centerOf(base)
+  if (!(a.x + EPS < c[0] && c[0] < a.x + a.w - EPS && a.y + EPS < c[1] && c[1] < a.y + a.h - EPS)) return null
+  const axis = (mid: number, pos: number, size: number, a0: number, a1: number, b0: number, b1: number) => {
+    if (Math.abs(mid - (a0 + a1 / 2)) <= CENTERED) return round(mid + (b0 + b1 / 2) - (a0 + a1 / 2) - size / 2, 6)
+    // 两条边同向 = 整体移动，跟挪得少的那边；否则只是改尺寸，不动
+    const lo = b0 - a0
+    const hi = b0 + b1 - (a0 + a1)
+    return round(pos + (lo * hi <= 0 ? 0 : Math.abs(hi) < Math.abs(lo) ? hi : lo), 6)
+  }
+  return { x: axis(c[0], base.x, o.w, a.x, a.w, b.x, b.w), y: axis(c[1], base.y, o.h, a.y, a.h, b.y, b.h) }
+}
+
 function arrowEnds(o: ArrowObject): [XY, XY] {
   const one = (p: { rx: number; ry: number }) => rotateAbout([o.x + p.rx * o.w, o.y + p.ry * o.h], centerOf(o), objectRotation(o))
   return [one(o.start), one(o.end)]
@@ -213,6 +230,16 @@ export function anchorFollow(
     } else {
       const s = shift(entries[0], attachPoint(base, entries[0]))
       if (!s || own?.has(o.id)) return null
+      const ids = anchorTargetIds(entries[0], after).filter((t) => was.has(t) && now.has(t))
+      if (entries[0].item && (base.type === 'shape' || base.type === 'path') && !ids.some((t) => (was.get(t) as { frameBox?: unknown }).frameBox)) {
+        const a = boundsOf(ids.map((t) => visualBounds(was.get(t)!)))!
+        const b = boundsOf(ids.map((t) => visualBounds(current(t))))!
+        const got = placeInside(o, base, a, b)
+        if (got) {
+          const still = (['x', 'y', 'w', 'h'] as const).every((k) => Math.abs(a[k] - b[k]) < EPS)
+          return still || (Math.abs(got.x - base.x) < EPS && Math.abs(got.y - base.y) < EPS) ? back(base) : got
+        }
+      }
       if (Math.abs(s.d[0]) < EPS && Math.abs(s.d[1]) < EPS) return back(base)
       return { x: round(base.x + s.d[0], 6), y: round(base.y + s.d[1], 6) }
     }

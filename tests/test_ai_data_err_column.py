@@ -1062,3 +1062,23 @@ def test_model_picks_of_means_with_their_own_errors_are_not_stacked(tmp_path):
     plain = [[c for j, c in enumerate(r) if j not in (2, 4)] for r in rows]
     entry = read(tmp_path / "plain", plain)[2]
     assert not roles._multi_y_without_x(entry, None, {"x": "none", "group": "none"}, "y", pick)
+
+
+def test_a_layered_error_without_a_measure_in_its_group_stays_unpaired(tmp_path):
+    """这一组只有统计列、没有测量列：它的 SE 不许配给别组的测量值。"""
+    rows = [["g", "A · n", "A · SE", "B · value"]] + [
+        [k, 5 + i, 0.1 + i / 10, 1.5 + i] for i, k in enumerate("abcd")
+    ]
+    assert R.error_owners(read(tmp_path, rows)[2].summary) == {"A · SE": None}
+    res = candidates(tmp_path, rows, picks={"y": "B · value"})
+    assert all(c.recipe.err is None for c in res.items)
+
+
+def test_a_picked_statistic_column_stays_the_grouping(tmp_path):
+    """默认不拿 P 值列分组；用户 / 模型点名它分组时照用。"""
+    rows = [["Genotype", "A · value", "A · n", "A · SE", "A · p-value"]] + [
+        [f"g{i}", 1.5 + i, 5 + i, 0.1, p] for i, p in enumerate(("ns", "*", "ns", "*", "ns", "*"))
+    ]
+    res = candidates(tmp_path, rows, picks={"y": "A · value", "group": "A · p-value"})
+    assert res.items[0].recipe.group == "A · p-value" or res.items[0].recipe.x == "A · p-value"
+    assert "A · p-value" in res.roles["options"]["group"]

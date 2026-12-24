@@ -8,13 +8,21 @@ import type { AiDataFileEntry, AiDataOption, AiDataOverview } from '@/lib/api'
 export interface TableRef {
   path: string
   sheet: string | null
+  /** 只读这张工作表里的一块（`"D1:H80"`，用户挑的）；没有 = 整张。清单里的行永远没有它 */
+  region?: string
 }
 
+/** 清单里对应的那一行：去掉块 */
+export const sheetRefOf = (r: TableRef): TableRef => (r.region ? { path: r.path, sheet: r.sheet } : r)
+
+/** 工作表里一块的名字：它自己的标题（`Figure 6C`）；没有就用列名 */
+export const blockName = (b: { title: string | null; columns: string[] }): string => b.title ?? b.columns.join('、')
+
 /** 作 Map / Record 的键用：JSON 数组，不会因路径或工作表名里的字符撞车 */
-export const tableKey = (r: TableRef): string => JSON.stringify([r.path, r.sheet])
+export const tableKey = (r: TableRef): string => JSON.stringify(r.region ? [r.path, r.sheet, r.region] : [r.path, r.sheet])
 
 export const sameTable = (a: TableRef | null, b: TableRef | null): boolean =>
-  a != null && b != null && a.path === b.path && a.sheet === b.sheet
+  a != null && b != null && a.path === b.path && a.sheet === b.sheet && (a.region ?? null) === (b.region ?? null)
 
 export const isWorkbook = (path: string): boolean => /\.xls[xm]$/i.test(path)
 
@@ -55,6 +63,8 @@ export function reducedNumbers(r: { rows: number; kept: number } | null | undefi
 export type RowStatus =
   | { kind: 'table'; rows: number; columns: number }
   | { kind: 'unsure' }
+  /** 一张工作表里放着几块数据：点开后挑一块 */
+  | { kind: 'blocks'; count: number }
   | { kind: 'unreadable'; code: string | null }
   /** 超出读取预算没读（`table: null` / 工作表四项全 null）：不是「读不了」 */
   | { kind: 'unread' }
@@ -89,6 +99,8 @@ export function fileRows(entries: AiDataFileEntry[]): DataFileRow[] {
             status:
               s.status === 'ok' && s.rows != null && s.columns != null
                 ? { kind: 'table', rows: s.rows, columns: s.columns }
+                : s.status === 'unreadable' && s.blocks
+                  ? { kind: 'blocks', count: s.blocks }
                 : s.status === 'unreadable'
                   ? { kind: 'unreadable', code: s.code }
                   : { kind: 'unread' },
@@ -116,6 +128,7 @@ export function fileRows(entries: AiDataFileEntry[]): DataFileRow[] {
 /** 用户指定了「每列的名字」那一行并重读成功后，清单里这一行改说重读后的行列数 */
 export function withOverview(row: DataRow, ov: AiDataOverview | undefined): RowStatus {
   if (!ov || ov.path !== row.ref.path || (ov.sheet ?? null) !== row.ref.sheet) return row.status
+  if (ov.blocks?.length) return { kind: 'blocks', count: ov.blocks.length }
   if (ov.status === 'ok' && ov.rows != null && ov.columns != null) return { kind: 'table', rows: ov.rows, columns: ov.columns }
   // 重读后仍读不了但还有原文行：还是「没认准」（可以接着点别的行）；没有原文行才是真读不了
   if (ov.status === 'unreadable') return (ov.raw_lines?.length ?? 0) > 0 ? { kind: 'unsure' } : { kind: 'unreadable', code: ov.code }

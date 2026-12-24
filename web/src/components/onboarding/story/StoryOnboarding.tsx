@@ -82,8 +82,8 @@ const EXPORT_BUTTON_MS = 1300
 
 /** 离线脚本路的两个图例位置（与舞台快照 S3 的两份写法同序） */
 const LEGEND_OPTS = [
-  { name: 'onboarding.story.legend.opt0', hint: 'onboarding.story.legend.opt0Hint', spot: 'lower-right' },
-  { name: 'onboarding.story.legend.opt1', hint: 'onboarding.story.legend.opt1Hint', spot: 'lower-center' },
+  { name: 'onboarding.story.legend.opt0', spot: 'lower-right' },
+  { name: 'onboarding.story.legend.opt1', spot: 'lower-center' },
 ] as const
 
 export interface StoryOnboardingProps {
@@ -602,7 +602,6 @@ function StoryFlow({ onFinish, onLeave, returnTo = null, onReturn, onStationDone
                   onClick={() => pickLabel(i)}
                   icon={<LegendIcon spot={o.spot} />}
                   title={t(o.name)}
-                  hint={t(o.hint)}
                   data-story-option={`legend-${i}`}
                 />
               ))}
@@ -807,7 +806,7 @@ function Route({ stations, station, finished, results }: { stations: readonly St
                   data-story-station-result=""
                   data-i={i}
                   aria-hidden={!resultsFit || undefined}
-                  className={cn('absolute top-full left-0 mt-0.5 w-max animate-fade-in text-xs leading-4 whitespace-nowrap text-ink-3', !resultsFit && 'invisible')}
+                  className={cn('absolute top-full left-0 mt-1.5 w-max animate-fade-in text-xs leading-4 whitespace-nowrap text-ink-3', !resultsFit && 'invisible')}
                   title={result}
                 >
                   {result}
@@ -874,15 +873,12 @@ function OptionRow({
   onClick,
   icon,
   title,
-  hint,
   ...rest
 }: {
   selected: boolean
   onClick: () => void
   icon: ReactNode
   title: ReactNode
-  /** 名称下面的一句说明（精修站的图例位置有；第 1 站两个来源没有） */
-  hint?: string
   'data-story-option'?: string
 }) {
   return (
@@ -906,11 +902,6 @@ function OptionRow({
         </span>
         <span className="flex min-w-0 flex-1 flex-col gap-[3px]">
           <span className="text-lg leading-[1.35] font-medium text-ink">{title}</span>
-          {hint != null && (
-            <span title={hint} className="text-sm leading-[1.5] text-ink-3 [@media(max-height:720px)]:line-clamp-1">
-              {hint}
-            </span>
-          )}
         </span>
         <span
           aria-hidden

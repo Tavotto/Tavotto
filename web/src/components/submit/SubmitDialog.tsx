@@ -134,7 +134,7 @@ function Setup({ running }: { running: boolean }) {
         <FieldLabel>{st('field.journal')}</FieldLabel>
         <div className="flex min-w-0 flex-1 flex-col gap-1">
           <JournalPicker target={target} disabled={running} anchor="data-submit-journal" />
-          <span className="text-xs text-ink-3">{journal ? st('journalHintPicked', { journal: journal.label }) : st('journalHint')}</span>
+          {!journal && <span className="text-xs text-ink-3">{st('journalHint')}</span>}
         </div>
       </div>
       <div className="flex items-start gap-3">
@@ -687,15 +687,13 @@ export function SubmitDialog() {
             : st('title')
   const description =
     view === 'saving'
-      ? conflict
-        ? undefined
-        : st('save.desc')
+      ? undefined
       : view === 'saved'
         ? files.some((f) => f.status !== 'done')
           ? st('save.doneDescPartial')
           : st('save.doneDesc')
         : view === 'report'
-          ? st('report.desc')
+          ? undefined
           : saveFailure
             ? st(`save.failure.${saveFailure}`, { pro: PRO_NAME })
             : failure

@@ -4,7 +4,6 @@ import type { WorkdirMode } from '@/lib/api'
 import { useEnvStore } from '@/store/envStore'
 import { scriptRunEpoch, useScriptRunStore } from '@/store/scriptRunStore'
 import { currentProjectId } from '@/lib/session'
-import { Badge } from './ui/Badge'
 import { Button } from './ui/Button'
 import { Card } from './ui/Card'
 import { Dialog } from './ui/Dialog'
@@ -84,13 +83,6 @@ export function WorkdirConfirmDialog() {
       // Esc = 稍后（只关框，错误块里还能再打开）
       onEscape={dismiss}
       title={en('engine.workdirChooseTitle')}
-      description={
-        payload.reason === 'ambiguous_data'
-          ? en('engine.workdirChooseAmbiguous', { script: payload.script })
-          : payload.reason === 'script_dir_evidence'
-            ? en('engine.workdirChooseScriptDirEvidence', { script: payload.script })
-            : en('engine.workdirChooseRootEvidence', { script: payload.script })
-      }
       size="md"
       busy={busy}
       anchor="workdir-confirm"
@@ -129,7 +121,7 @@ export function WorkdirConfirmDialog() {
                 selected={selected}
                 data-workdir-option={opt.mode}
               >
-                <label className="flex items-start gap-2.5 px-3 py-2.5">
+                <label title={en(OPTION_HINT[opt.mode])} className="flex items-start gap-2.5 px-3 py-2.5">
                   <IconSlot>
                     <Radio
                       name="workdir-choice"
@@ -142,12 +134,11 @@ export function WorkdirConfirmDialog() {
                     <span className="flex items-center gap-1.5 text-ink">
                       {en(OPTION_LABEL[opt.mode])}
                       {opt.recommended && (
-                        <Badge tone="ok" data-workdir-recommended>
+                        <span className="type-meta text-ink-2" data-workdir-recommended>
                           {en('engine.workdirRecommended')}
-                        </Badge>
+                        </span>
                       )}
                     </span>
-                    <span className="text-sm text-ink-3">{en(OPTION_HINT[opt.mode])}</span>
                     {/* 找得到的文件是用户自己的数据名，不翻译 */}
                     <span className="break-all font-mono text-sm text-ink-2">
                       {opt.found.length

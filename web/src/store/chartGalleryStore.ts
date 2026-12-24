@@ -13,6 +13,8 @@ export interface WantedChart {
   guard: ProjectEpochGuard
   /** 点「使用我的数据」时已经开着的那次出图：它画不了不算数，继续等用户点开的下一张表 */
   before: string | null
+  /** 已经为它换过一次理解（`takeReading`）：只换一次，换完还是画不了就照常说一句 */
+  switched?: boolean
 }
 
 export const useChartGalleryStore = create<{

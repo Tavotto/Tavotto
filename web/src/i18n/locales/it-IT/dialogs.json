@@ -255,7 +255,7 @@
     "canvasObjects_one": "{{count}} oggetto",
     "canvasObjects_many": "{{count}} oggetti",
     "canvasObjects_other": "{{count}} oggetti",
-    "checkLabel": "Verifiche",
+    "checkLabel": "Esito",
     "chipError_one": "da correggere",
     "chipError_many": "da correggere",
     "chipError_other": "da correggere",
@@ -287,7 +287,6 @@
       "unavailable": "Al momento non è possibile generare l’EPS per questa figura."
     },
     "exported": "Esportati: {{files}}",
-    "signoffReady": "Esportazione completata · {{formats}}",
     "filenameError": {
       "control_char": "Il nome del file contiene caratteri invisibili. Digitalo di nuovo.",
       "dot_only": "“.” e “..” non possono essere usati come nome di file.",
@@ -300,7 +299,7 @@
     },
     "filenameLabel": "Nome file",
     "filenamePlaceholder": "Figura 1",
-    "formatLabel": "Formato",
+    "formatLabel": "Tipi di file",
     "jobLost": "L’esportazione è stata interrotta. Alcuni file potrebbero essere già stati salvati: controlla la cartella di esportazione o esporta di nuovo.",
     "mmSize": "{{w}} × {{h}} mm",
     "canvasScaleNote": "Ridimensionata al {{percent}}% sulla tela; viene esportata nelle dimensioni originali",
@@ -2152,7 +2151,7 @@
       "sourceUpgrade": "Per un checkout del codice sorgente, esegui",
       "upgrading": "Aggiornamento…",
       "lastCheckedNoUpdate": "{{time}} · Nessuna nuova versione",
-      "lastCheckedUnknown": "Nessun controllo effettuato: non è possibile sapere se è l’ultima versione",
+      "lastCheckedUnknown": "Nessun controllo effettuato",
       "title": "Aggiornamenti",
       "notesTitle": "Novità",
       "autoDownload": "Scarica gli aggiornamenti in background",
@@ -2216,6 +2215,7 @@
       "later": "Più tardi",
       "more": "Altre IA…",
       "other": "Altro endpoint compatibile…",
+      "otherRow": "Altro endpoint compatibile",
       "getKey": "Ottieni una chiave su {{name}} ↗",
       "keyLabel": "Chiave API",
       "keyPlaceholder": "Incolla la chiave API",
@@ -2524,7 +2524,7 @@
     "neverTitle": "Cosa non viene mai inviato",
     "policy": "Informativa sulla privacy",
     "reconsentDelta": "Quattro nuove voci dall’ultimo consenso: l’esito delle riparazioni con l’IA (con nome e versione del pacchetto, se si tratta di un pacchetto pubblico noto), i risultati della creazione di figure dai dati, i risultati delle funzioni {{pro}} e i risultati dell’esecuzione degli script. Contengono solo categorie, codici, conteggi e intervalli, mai nomi di file, percorsi, testo delle figure o dati.",
-    "reconsentDeltaOne": "Una nuova voce dall’ultimo consenso: quante volte vengono usate tre funzioni {{pro}} (revisione in base alle annotazioni, diagrammi dei meccanismi e revisione esterna), se sono state completate e una fascia di durata. Mai annotazioni, link, nomi di file, testo delle figure o dati.",
+    "reconsentDeltaOne": "Una nuova voce dall’ultimo consenso: quante volte vengono usate due funzioni {{pro}} (revisione in base alle annotazioni e revisione esterna), se sono state completate e una fascia di durata. Mai annotazioni, link, nomi di file, testo delle figure o dati.",
     "sendsErrorSummary": "un riepilogo dell’errore (senza contenuti) quando invii tu stesso una segnalazione",
     "sendsFeatures": "quali funzioni usi",
     "sendsOutcome": "l’esito della verifica pre-invio e dell’esportazione",
@@ -2590,7 +2590,7 @@
     "fromUnknownCanvas": "Versione precedente, tela sconosciuta",
     "listLabel": "Versioni della cronologia",
     "loadingSnapshot": "Caricamento del layout in questo momento…",
-    "namePlaceholder": "Assegna un nome a questo momento, ad es. “Prima dell’invio”",
+    "namePlaceholder": "Nome della versione, ad es. “Prima dell’invio”",
     "nameHint": "Una volta assegnato un nome, non verrà eliminata automaticamente.",
     "nameNow": "Assegna un nome a questo momento…",
     "noDiff": "Nessuna differenza rispetto alla tela corrente",
@@ -2755,9 +2755,7 @@
         "lead": "La legenda copre le curve dei dati.",
         "rest": "Scegli una posizione che lasci visibili i dati.",
         "opt0": "In basso a destra",
-        "opt0Hint": "L’angolo vuoto in basso a destra all’interno del sottografico",
-        "opt1": "In basso al centro",
-        "opt1Hint": "L’area vuota in basso al centro all’interno del sottografico"
+        "opt1": "In basso al centro"
       },
       "assistant": {
         "lead": "Collega la tua IA.",
@@ -2892,7 +2890,6 @@
     "manageAria": "Rivedi e modifica gli input memorizzati per {{script}}",
     "manageTip": "Input memorizzati",
     "manageTitle": "Input memorizzati · {{script}}",
-    "manageIntro": "Modifica le risposte o contrassegnale per la rimozione, poi scegli “Salva ed esegui di nuovo”: lo script verrà eseguito di nuovo una sola volta.",
     "manageWhere": "Le risposte sono salvate in {{path}} nella cartella del progetto e la seguono se viene copiata o condivisa; i pacchetti di progetto non le includono.",
     "manageEmpty": "Nessun input memorizzato per questo script.",
     "manageConfig": "Configurazione di esecuzione {{config}}",
@@ -3009,10 +3006,13 @@
       "v2_color_mode": "Modalità colore",
       "v2_min_line_width_pt": "Spessore linea",
       "v2_width_mm": "Larghezza figura",
+      "v2_width_cm": "Larghezza figura",
       "v2_width_in": "Larghezza figura",
       "v2_figure_piece_width_mm": "Larghezza singola figura",
+      "v2_figure_piece_width_cm": "Larghezza singola figura",
       "v2_figure_piece_width_in": "Larghezza singola figura",
       "v2_figure_size_max_mm": "Dimensioni max. figura",
+      "v2_figure_size_max_cm": "Dimensioni max. figura",
       "v2_figure_size_max_in": "Dimensioni max. figura",
       "widths_mm_single": "Colonna singola",
       "widths_mm_double": "Doppia colonna",
@@ -3114,7 +3114,6 @@
     "remapRelink": "Alcune istantanee delle figure sono state acquisite con la mappatura degli input di un altro computer. Dopo aver aperto il progetto, ricollega quelle figure ai rispettivi file originali; i percorsi precedenti non verranno riutilizzati.",
     "entry": "Installa pacchetto di progetto in una nuova cartella…",
     "title": "Installa pacchetto di progetto",
-    "description": "Esamina le risorse, poi installa un nuovo progetto. All’apertura, il layout originale viene mantenuto.",
     "inspecting": "Analisi del pacchetto di progetto…",
     "installing": "Installazione delle risorse. Se chiudi questa finestra, il progetto non verrà aperto automaticamente, ma il risultato dell’installazione verrà mantenuto.",
     "opening": "Apertura del progetto e salvataggio della copia di lavoro…",
@@ -3131,7 +3130,6 @@
     "destination": "Nuova cartella del progetto",
     "chooseDestination": "Scegli posizione…",
     "pickParent": "Scegli la cartella superiore del nuovo progetto",
-    "newDirectory": "Inserisci il percorso completo di una cartella che non esiste ancora.",
     "missing_one": "Nel pacchetto manca {{count}} risorsa. Aggiungila ed esporta di nuovo il pacchetto.",
     "missing_many": "Nel pacchetto mancano {{count}} risorse. Aggiungile ed esporta di nuovo il pacchetto.",
     "missing_other": "Nel pacchetto mancano {{count}} risorse. Aggiungile ed esporta di nuovo il pacchetto.",
@@ -3247,6 +3245,7 @@
         "name": "Revisione da commenti",
         "line": "Commenta la figura per ottenerne una versione rivista"
       },
+      "diagram": { "name": "Disegno di schemi", "line": "Uno schema completo da zero, accesso anticipato" },
       "submission": {
         "name": "Verifica pre-invio",
         "line": "Confronto con le norme della rivista"
@@ -3408,7 +3407,6 @@
       "journal_unknown": "Questa rivista non è presente nella libreria delle riviste.",
       "nothing": "Nessuna figura da verificare."
     },
-    "journalHintPicked": "Verifica secondo le linee guida per gli autori di {{journal}}",
     "back": "Indietro",
     "close": "Chiudi",
     "files": {
@@ -3424,7 +3422,6 @@
     "report": {
       "kicker": "Report della verifica pre-invio",
       "open": "Visualizza report",
-      "desc": "Viene salvato nella cartella insieme alle figure.",
       "meta_one": "{{date}} · {{count}} figura",
       "meta_many": "{{date}} · {{count}} figure",
       "meta_other": "{{date}} · {{count}} figure",
@@ -3451,7 +3448,6 @@
       "pendingTip": "Scegli prima una larghezza di colonna per la figura {{n}}",
       "pickTitle": "Scegli una cartella per i file da inviare",
       "title": "Salvataggio",
-      "desc": "Scrittura delle figure e del report nella cartella scelta.",
       "running": "Salvataggio",
       "checklistTitle": "Salvataggio dei file da inviare",
       "step": {

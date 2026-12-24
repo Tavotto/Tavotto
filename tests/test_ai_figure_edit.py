@@ -10,11 +10,13 @@ import os
 import sys
 import threading
 import time
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
 
 from tavotto.engine import (
+    agentconfirm,
     ai_bridge,
     ai_convert,
     ai_figure_edit,
@@ -572,6 +574,22 @@ def test_after_receives_the_sha256_of_the_committed_bytes(env):
     _wait(sid)
     disk = (Path(env["figs"]) / "fig1.py").read_bytes()
     assert expecteds == [hashlib.sha256(disk).hexdigest()]
+
+
+def test_waiting_for_a_confirmation_does_not_use_up_the_task_deadline(env, monkeypatch):
+    """整段运行都记成在等确认卡：Task Core 的墙钟预算再小也不该判超时、丢掉改好的候选。"""
+    real = ai_figure_edit.envelope_for
+
+    def tight(**kw):
+        envelope = real(**kw)
+        return replace(envelope, budget=replace(envelope.budget, max_wall_s=0.5))
+
+    monkeypatch.setattr(ai_figure_edit, "envelope_for", tight)
+    monkeypatch.setattr(agentconfirm, "waited", lambda _sid: time.monotonic())
+    env["code"] = "time.sleep(1); " + EDIT
+    sid, _ = _run(env)
+    sess = _wait(sid)
+    assert sess["status"] == "done" and '"new"' in _project_text(env)
 
 
 # --------------------------------------------------------------------------- 有界修正（Phase 4）

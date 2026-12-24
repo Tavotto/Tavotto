@@ -140,9 +140,8 @@ def adjustable(tmp_path, monkeypatch):
             encoding="utf-8"
         )
     )
-    case = next(c for c in vectors["cases"] if c["name"] == "样式已脱离：按没跟随处理")
+    case = next(c for c in vectors["cases"] if c["name"].startswith("没跟随样式："))
     canvas = {**case["canvas"], "id": "c_main0001", "name": "图版 1", "guides": []}
-    canvas.pop("style")
     doc = {"schema": 3, "project": {"id": "p_test0001", "name": "t"}, "canvases": [canvas]}
     root = tmp_path / "p"
     (root / "tavottofile").mkdir(parents=True)

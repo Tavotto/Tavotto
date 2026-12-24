@@ -8,10 +8,10 @@
 
 1. `tavotto_layout_scene`：读场景。回每张子图（短号 `P1`、`P2`…）、坐标轴（`gid`、毫米框、范围）、元素（`gid`、角色、显示名）、
    空白区（`free`）、图里的字体 / 字号 / 线宽，以及 `base_revision` 与 `scene.fingerprint`。`unmeasured` 里的子图只有外框。
-2. `tavotto_layout_annotate_plan`：用**描述**（不是坐标）说要加什么，回核对结果、**复述**（`echo`）和一张局部图。不写盘。
+2. `tavotto_layout_annotate mode=plan`：用**描述**（不是坐标）说要加什么，回核对结果、**复述**（`echo`）和一张局部图。不写盘。
 3. 拿复述逐条对照用户的原话。对不上就改描述，回到第 2 步。
-4. `tavotto_layout_annotate_apply`：`items` 与第 2 步**一字不差**，带回 `echo_digest`。写完把复述原话告诉用户，并说明可以撤销。
-   用户要撤销：`tavotto_layout_annotate_undo`（带 `undo_token`）。
+4. `tavotto_layout_annotate mode=apply`：`items` 与第 2 步**一字不差**，带回 `echo_digest`。写完把复述原话告诉用户，并说明可以撤销。
+   用户要撤销：`tavotto_layout_annotate mode=undo`（带 `undo_token`）。
 
 ### 矢量对象很多时分页读
 
@@ -43,9 +43,15 @@
 | `arrow` | `from`、`to`；`head`（`end` / `both` / `none`）、`headEnd`（`triangle` / `open` / `bar` / `dot` / `diamond` / `stealth`）、`strokePt`、`color` |
 | `text` | `text`、`at`、`attach`（框上哪个方位点对到 `at`，缺省 `w`）、`sizePt`、`bold`、`italic`、`fontFamily`、`color`、`provenance`、`place`（见下「标签让位」）|
 | `shape` | `shape`（`ellipse`〔缺省〕/ `rect` / `triangle` / `diamond` / `polygon` / `star`）、`at`、`size_mm`、`attach`、`fill`、`strokePt`、`color`、`stroke`（`false` = 无描边）、`rotationDeg`（−360–360，绕中心顺时针）、`sides`（`polygon` 缺省 6、`star` 缺省 5；3–12）、`starRatio`（只 `star`，0.05–0.95，缺省 0.382 = 正五角星） |
+| `curve` | `points`（曲线依次经过的点 `[[x, y], …]`，毫米、y 向下，至少 3 个；尖角写 `[x, y, "corner"]`）、`at`、`attach`、`closed`、`smooth`（`false` = 全是直线段）、`size_mm`（可省，写了按它缩放）、`fill` / `fillOpacity`（闭合时）、`stroke`、`dash`、`headStart` / `headEnd`（不闭合时）、`rotationDeg`、`strokePt`、`color` |
 | `bracket` | `between`（两个位置）、`side`（`above` / `below`，缺省 `above`）、`gap_mm`、`tick_mm` |
-| `connector` | `from`、`to`、`route`（`straight` / `elbow-h` / `elbow-v`）、`headEnd` |
+| `connector` | `from`、`to`、`route`（`straight` / `elbow-h` / `elbow-v` / `curve`）、`bend`（只 `curve`：拱高 / 两端距离，−1–1，缺省 0.25，正数往行进方向左侧弯）、`headEnd` |
 | `box` | `fit`（本批里要框住的元素名）、`padding_mm`、`dash`、`cornerRadius` |
+
+**一条画很多个**：`shape` / `curve` 可带 `repeat`，每个都是独立对象、合成一组，只算一条。
+- 成片：`"repeat": {"cols": 8, "rows": 3, "gap_mm": [1, 1], "stagger": true, "jitter_mm": 0.3}`，`at` / `attach` 说的是整片；
+- 沿线：`"repeat": {"along": "mem", "gap_mm": 0.2, "side_mm": 2, "turn": true}`，不写 `at`；`along` 是本批先声明的曲线 / 形状，或画布上已有对象的名字；`count` 与 `gap_mm` 二选一；`side_mm` 正数往左侧（闭合的往外侧）离开。
+锚在条目名上 = 整批，锚在 `"名字 3"` 上 = 第 3 个。
 
 写错的键不会被悄悄丢掉：整批回 `bad_item`。字号、字体不写就照图里的。故意压在数据上的标注写 `over_data: true`。
 
@@ -71,11 +77,11 @@
 | `layout_annotate_unavailable` | 这个 Tavotto 版本没有这项能力：请用户升级后新开会话 |
 | `bad_select` | `tavotto_layout_scene` 的 `select` 写错了（`detail.field` 指出哪一项）：改了重读 |
 
-## 改已有的（`tavotto_layout_edit_plan` → `tavotto_layout_edit_apply`）
+## 改已有的（`tavotto_layout_edit mode=plan` → `tavotto_layout_edit mode=apply`）
 
 同样三步：`tavotto_layout_scene` 读场景（`vector_objects` 列出能改的对象：id、类型、名字、文字、毫米框、是不是 Agent 加的、
-锁定 / 隐藏、所在组；`select` 筛，如 `{"types": ["arrow"], "anchored_to": "P1"}`）→ `tavotto_layout_edit_plan` 出方案 →
-对照复述 → `tavotto_layout_edit_apply`（`ops` 一字不差 + `echo_digest`）。撤销同样用 `tavotto_layout_annotate_undo`。
+锁定 / 隐藏、所在组；`select` 筛，如 `{"types": ["arrow"], "anchored_to": "P1"}`）→ `tavotto_layout_edit mode=plan` 出方案 →
+对照复述 → `tavotto_layout_edit mode=apply`（`ops` 一字不差 + `echo_digest`）。撤销同样用 `tavotto_layout_annotate mode=undo`。
 
 `ops` 是一列操作，按顺序执行、整批成或整批不动。服务端重算，**不要自己算坐标**：
 
@@ -88,12 +94,13 @@
 
 | op | 键 |
 | --- | --- |
-| `set` | `id`、`set`（字段表里这一类的键 + `x y w h rotationDeg name locked hidden`；值有上下限） |
-| `move` | `id` + `by_mm: [dx, dy]`，或 `to`（锚点，同上）+ `attach`（方位点；箭头可写 `from` / `to` = 把箭尾 / 箭头尖对过去）。锚在它上面的箭头、连接线、标签自动重新对准，不用另写；同一批里点名移动过的以你写的为准 |
-| `delete` | `id` |
+| `set` | `id`（多个对象改成一样写 `ids`）、`set`（字段表里这一类的键 + `x y w h rotationDeg name locked hidden`；值有上下限） |
+| `move` | `id`（或 `ids`）+ `by_mm: [dx, dy]`，或 `to`（锚点，同上）+ `attach`（方位点；箭头可写 `from` / `to` = 把箭尾 / 箭头尖对过去）。锚在它上面的箭头、连接线、标签自动重新对准，不用另写；同一批里点名移动过的以你写的为准 |
+| `resize` | `id`（或 `ids`）+ `scale`（倍数），或 `w` / `h`（毫米）；中心不动，`keep`（方位点）可换成别的点不动。不收文字（字号用 `set sizePt`） |
+| `delete` | `id` 或 `ids` |
 | `align` | `ids`、`mode`（`left hcenter right top vcenter bottom`）、`to`（缺省 `"selection"`；`"page"`、`{"key": id}`、`{"panel": "P1"}`） |
 | `distribute` | `ids`（≥ 3；给 `gap_mm` 时 ≥ 2）、`axis`（`h` / `v`）、`gap_mm` |
-| `order` | `id`、`to`（`front back forward backward`） |
+| `order` | `id`、`to`（`front back forward backward`）；组里的对象默认整组一起动，`alone: true` = 只动它、不越出所在的组。或 `to: {"above": id}` / `{"below": id}`：只动它，放到那个对象紧上 / 紧下 |
 | `group` / `ungroup` | `ids` + `name` / `group`（组 id，取 `vector_objects` 的 `group`） |
 | `rename_group` | `group`（组 id，取 `vector_objects` 的 `group`）、`name`（空串 = 去掉名字）：同组每个成员一起写；场景里 `group_names` 是 `{组 id: 名字}`；`group` 的 `name` 也真存下来 |
 | `rotate` | `id`、`deg`（绝对角度，顺时针为正，绕框中心） |
@@ -142,7 +149,7 @@
 - **方案轮数用完、还没写入过**时，拒绝回包里多一个 `best_version`：引擎在这幅图的每一轮里留着核过的方案，按「核对全过 > 相似度 > 轮次靠后」选出最好的一版；
   把它的 `ops`（标注那条路是 `items`）、`base_revision`、`echo_digest` **原样**交给回包里 `apply_tool` 指的那个现有写入工具即可（仍算一次写入、仍会重算重核；排版在这期间被改过就不会给）。
   写完把 `note_draft` 那句话告诉用户，并补上具体哪一处还不对。一份核过的都没有时，引擎把最近一次有内容的输入削成「示意图框 + 文字 + 箭头」的简化版重新核过再给（用掉的就是上面那唯一一次退路名额）；削不出 / 核不过就不给，名额还在就照上面那条自己出一次退路方案，名额也没了就什么都不要写，如实告诉用户。
-- **回到开始**：`tavotto_layout_annotate_undo` 加 `session: true`，由新到旧把这次绘图会话里自己写入的几步全部撤掉；撤到某一步发现排版被用户 / 桌面改过就停在那里，回包写明撤了几步、停在哪，**不要硬退**，把情况告诉用户；某一步的撤销备份被清理 / 读不到时（`stopped.code = undo_backup_unavailable`）也是停下、不当作退完（只有能证明文档已回到那次写入之前才算），让用户在编辑器里手动撤销或说『把 X 改成 Y』。
+- **回到开始**：`tavotto_layout_annotate mode=undo` 加 `session: true`，由新到旧把这次绘图会话里自己写入的几步全部撤掉；撤到某一步发现排版被用户 / 桌面改过就停在那里，回包写明撤了几步、停在哪，**不要硬退**，把情况告诉用户；某一步的撤销备份被清理 / 读不到时（`stopped.code = undo_backup_unavailable`）也是停下、不当作退完（只有能证明文档已回到那次写入之前才算），让用户在编辑器里手动撤销或说『把 X 改成 Y』。
 - 这幅图接收过参考图（`references/reference-replicate.md`）时，本工具缺省回**对照图**（左参考、右此刻的画布，同样大的框，仍只占一张截图额度）；`with_reference: false` 只要截图。plan / apply / render 回包的 `reference.outline` 是你写的结构清单，每一轮照它对照。
 - 看不了图的宿主 / 模型：用 `facts`（对象名、毫米框、交叠的对）代替图，照样能判断「标签压没压住、有没有出框」。
 
@@ -159,16 +166,16 @@
 - 改变量：`edit_plan` / `edit_apply` 的补丁 `{"op": "set_tokens", "tokens": {路径: 值}, "preset"?: "color" | "gray", "reset"?: [路径]}`（`gray` = 灰阶预设；`reset` 回缺省）。引用它的对象一起重写，**一次写入、一个 undo_token**；用户手改过的对象保留原值、不再跟变量走，复述里会写「N 处因为被手动改过而保留」——照实告诉用户。
 - `set` 一个引用着变量的字段：写字面值 = 断开，写 `{"ref": 路径}` = 重新挂回。缺省配色是白底、无暖调的配色 C；用户要黑白就 `preset: "gray"`，不要逐个改色。
 - **示意图框与框级覆盖**：示意图框默认是 `container` 角色（线色 `container.line`、线宽 `container.stroke`，不涂底；要涂底写 `style: {fill: {"ref": "container.fill"}}`），直接写 `color` / `strokePt` 字面值压过它；形状也可以写 `role: "container"`。框条目可带 `tokens: {"preset"?: "gray", "values"?: {路径: 值}}`——只对这个框和框里的条目生效（叠在画布级之上，存在外框线上）；对已有的框改它，用补丁 `{"op": "set_tokens", "frame": "示意图框 · 名字", "tokens": {…}}`（`reset` 回到画布级的值）。这样「这一幅按期刊 A 的样式、那一幅按海报样式」不用逐个改色。
-- **整幅示意图 vs 标注**：`tavotto_layout_annotate_plan / apply` 只收箭头 / 文字等标注条目，条目里带 `frame` 会被拒（稳定码 `scene_needs_edit_plan`，回包 `next` 指向 `tavotto_layout_edit_plan` 的 `add`，条目原样搬过去；这是用法错误，不占方案轮数）。画整幅示意图一律走 `edit_plan` 的 `add`。
+- **整幅示意图 vs 标注**：`tavotto_layout_annotate mode=plan / apply` 只收箭头 / 文字等标注条目，条目里带 `frame` 会被拒（稳定码 `scene_needs_edit_plan`，回包 `next` 指向 `tavotto_layout_edit mode=plan` 的 `add`，条目原样搬过去；这是用法错误，不占方案轮数）。画整幅示意图一律走 `edit_plan` 的 `add`。
 
 ## 想清楚「几张图怎么排」：`tavotto_layout_story`
 
 用户说「帮我把这几张图排成一个故事」时，先 `tavotto_layout_story`（只读、免费）读摘要：每张图的短号、毫米框、图型、轴标题与范围、系列名、有无图例与色条、与上一张是否一致；`measured: false` 的图只有外框，别替它编内容。
 然后用文字回答：先讲哪张、哪几张放一起比较、哪张是主结果，**以及为什么**。只给意图，不要编毫米坐标；目的不明（看不出要比较什么、哪张是主结果）就先问用户，别猜。真正排版与写入在 Tavotto 里的排版助手完成。
 
-## 直接排：`tavotto_layout_arrange_plan` / `tavotto_layout_arrange_apply`（高级版）
+## 直接排：`tavotto_layout_arrange mode=plan` / `tavotto_layout_arrange mode=apply`（高级版）
 
-想清楚意图之后（见上一节），要真排：用 `tavotto_layout_story` 回的 `base_revision` 与短号，调 `tavotto_layout_arrange_plan`，`intent` 给 `order`（每张图恰好一次）、`compare`（要比较的几组）、`emphasis`（主图）与必填的 `rationale`；用户说了主图占几行几列、放哪一侧时，再给 `span: [行数, 列数]` 与 `placement`（left / top / right / bottom；「其余放右边」= 主图在左），没说就省略、按自动规则排。它**只算不写**，回复述 `echo` 与 `echo_digest`：对照用户的话核一遍，再带同一份 `intent`、`base_revision` 与 `echo_digest` 调 `tavotto_layout_arrange_apply`。写入回 `undo_token`，撤销用 `tavotto_layout_annotate_undo`。
+想清楚意图之后（见上一节），要真排：用 `tavotto_layout_story` 回的 `base_revision` 与短号，调 `tavotto_layout_arrange mode=plan`，`intent` 给 `order`（每张图恰好一次）、`compare`（要比较的几组）、`emphasis`（主图）与必填的 `rationale`；用户说了主图占几行几列、放哪一侧时，再给 `span: [行数, 列数]` 与 `placement`（left / top / right / bottom；「其余放右边」= 主图在左），没说就省略、按自动规则排。它**只算不写**，回复述 `echo` 与 `echo_digest`：对照用户的话核一遍，再带同一份 `intent`、`base_revision` 与 `echo_digest` 调 `tavotto_layout_arrange mode=apply`。写入回 `undo_token`，撤销用 `tavotto_layout_annotate mode=undo`。
 - 没有高级版授权：回结构化 `pro_required`（不是错误，一个字没写），把那句话转给用户即可，不必重试。
 - 意图没排成（`intent.applied=false`）：方案是按图的位置排的，写不写问用户。
 - 向用户说版面只转述 `echo` 里「实际版面」那一行（按求解结果算的），不要按意图或自己的推断说位置；主图超过 2×2 或整版三分之二时排不成，照实说。

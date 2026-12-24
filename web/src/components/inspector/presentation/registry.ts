@@ -144,6 +144,8 @@ export interface PresentOptions {
   isOverridden: (prop: string) => boolean
   /** 当前值读取（override 优先），供条件显示判断 */
   read: (prop: string) => unknown
+  /** 引擎发来的字段本体：判断要用到取值以外的事实时读它（如 `line_only`） */
+  field?: (prop: string) => EditableField | undefined
 }
 
 /** 桶内排序的大偏移：显式点名的排前（0..n），兜底的按引擎组序 + 出现序跟在后面 */
@@ -157,7 +159,7 @@ const FALLBACK_BASE = 1000
  */
 export function fieldVisible(role: string, prop: string, opts: PresentOptions): boolean {
   const cond = ROLE_PROFILES[role]?.visibleWhen?.[prop]
-  return !cond || cond(opts.read) || opts.isOverridden(prop)
+  return !cond || cond(opts.read, opts.field ?? (() => undefined)) || opts.isOverridden(prop)
 }
 
 /**

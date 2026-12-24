@@ -136,8 +136,6 @@ test('流程 C2：图例放到子图外面（外侧锚点），检查随即报�
   // 外侧带在首屏（不用展开任何折叠组），六个位各是一个 radio
   const rightTop = panel.getByRole('radio', { name: '右侧上' })
   await expect(rightTop).toBeVisible({ timeout: 15_000 })
-  // 图内摆着的时候不说那句「可能超出图幅」——那时它是句噪音
-  await expect(panel.getByText(/可能超出图幅/)).toHaveCount(0)
 
   await rightTop.click()
   await expect(rightTop).toHaveAttribute('aria-checked', 'true', { timeout: 15_000 })
@@ -148,7 +146,6 @@ test('流程 C2：图例放到子图外面（外侧锚点），检查随即报�
   await expect(refine).toHaveAttribute('aria-expanded', 'false')
   await refine.click()
   await expect(panel.getByRole('textbox', { name: /锚点 x/ })).toHaveValue('1.02')
-  await expect(panel.getByText(/可能超出图幅/)).toBeVisible()
 
   // **真的跑到图幅外面了**：预检的 element-outside-figure 报出来（审计 T14）。
   // 这一条是 jsdom 量不到的那半——它要真的渲染一遍、真的量元素的框。
@@ -173,9 +170,8 @@ test('流程 C2：图例放到子图外面（外侧锚点），检查随即报�
   if (await collapsed.count()) await collapsed.first().click()
   await expect(legendOutside).toHaveCount(1, { timeout: 30_000 })
 
-  // 点回九宫格 = 回到子图内侧：那句提示与图例超出图幅的问题一起消失
+  // 点回九宫格 = 回到子图内侧：图例超出图幅的问题消失
   await panel.getByRole('radio', { name: '左上' }).click()
-  await expect(panel.getByText(/可能超出图幅/)).toHaveCount(0)
   await expect(legendOutside).toHaveCount(0, { timeout: 30_000 })
 })
 

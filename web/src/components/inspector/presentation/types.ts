@@ -104,7 +104,10 @@ export interface RoleProfile {
    * 用于「主刻度间距只在 step 模式下有意义」这类模式从属字段——
    * 摆一个此刻写了也不生效的控件，比藏起来更不诚实。
    */
-  visibleWhen?: Record<string, (read: (prop: string) => unknown) => boolean>
+  visibleWhen?: Record<
+    string,
+    (read: (prop: string) => unknown, field: (prop: string) => EditableField | undefined) => boolean
+  >
   /**
    * 并排成一行的字段对（「色阶下限 / 上限」）。两条仍是各自的 manifest 字段、
    * 各写各的 override；只在两条都在同一个桶里时并排，缺一条就各画各的。

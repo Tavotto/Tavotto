@@ -190,6 +190,7 @@ __all__ = [
     "savefig_calls_of",
     "SavefigObservations",
     "savefig_metadata_reader",
+    "defining_save_index",
     "frame_call",
     "savefig_background",
     "frame_extra_artists",
@@ -4508,6 +4509,12 @@ def frame_call(calls, original_artifact: str | None):
         if match is not None:
             return match
     return calls[0]
+
+
+def defining_save_index(calls, original_artifact: str | None) -> int | None:
+    """`frame_call` 挑中的那次保存在 `calls` 里是第几次（从 0 数）；没有调用回 None。"""
+    call = frame_call(calls, original_artifact)
+    return next((i for i, c in enumerate(calls or ()) if c is call), None)
 
 
 def defines_frame(capture_source: str | None, calls) -> bool:
