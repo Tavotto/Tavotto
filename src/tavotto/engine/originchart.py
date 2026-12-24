@@ -211,8 +211,11 @@ def _sector_legend(raw, notes, series, columns, *, unit, page, frame_rect, scale
     location = notes.locations["Legend"]
     anchor = notes.anchors.get("Legend")
     font = notes.families.get("Legend")
-    if notes.rotations.get("Legend") and not opju.sparse(raw, location[1][0], 41)[40] & 16:
-        raise OriginFormatError("Unsupported rotated Origin legend")
+    hidden = opju.sparse(raw, location[1][0], 41)[40] & 16
+    if notes.rotations.get("Legend"):
+        if not hidden:
+            raise OriginFormatError("Unsupported rotated Origin legend")
+        return None  # Offering it for re-display would draw it upright.
     if not anchor or anchor[0] not in (0, 2, 8) or border != 128 or font is None or size <= 0:
         return None
     word, header = location
@@ -267,12 +270,15 @@ def _sector_legend(raw, notes, series, columns, *, unit, page, frame_rect, scale
     if corner == 8:
         style["loc_frac"] = [left / w, top / h]
     patches = [make_patch(gid, k, v) for k, v in style.items()]
+    if hidden:
+        patches.append(make_patch(gid, "visible", False))
     for item in items:
         text_gid = f"{gid}.texts_{item['index']}"
         patches.append(make_patch(text_gid, "fontfamily", font or origintext.INHERITED_FAMILY))
         if fields is not None:
             fields[text_gid, "fontfamily"] = word, 0, "legend_family"
     if fields is not None:
+        fields[gid, "visible"] = header, 40, "object_visible"
         fields[gid, "loc_frac"] = header, (w / width, h / height, corner, word), "legend_anchor"
         fields[gid, "fontsize"] = word, scale, "scaled_text_size"
         fields[gid, "frame_linewidth"] = word, 40, "legend_pen_width"
