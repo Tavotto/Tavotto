@@ -321,6 +321,18 @@
     "timeout": "タイムアウト"
   },
   "tabLabel": "AI",
+  "draw": {
+    "entry": "模式図を描く",
+    "entryEarly": "模式図を描く · {{pro}} 先行体験",
+    "title": "どのような図を描きますか？",
+    "hint": "テーマと要点を入力してください。高性能なモデルの使用をおすすめします。",
+    "placeholder": "例：リチウムイオン電池の充放電時のイオンと電子の流れ",
+    "ownAi": "{{agent}} は模式図の作成にまだ対応していません。ご自身の AI サブスクリプションをご利用ください。",
+    "useOther": "{{name}} を使う",
+    "cardTitle": "模式図",
+    "cardSummary": "各部分を編集できます",
+    "cardApplied": "キャンバスに配置しました"
+  },
   "dataChat": {
     "cards": {
       "made": "図を作成し、キャンバスで開きました。",
@@ -609,6 +621,10 @@
       "skip_other": "この {{count}} 行は描画しない",
       "extract": "含まれる数値のみを使用"
     },
+    "blocks": {
+      "lead_other": "このシートには作図できる表が {{count}} 個あります。1 つ選択してください。",
+      "row": "表"
+    },
     "reading": {
       "groups": "各列を 1 グループとする",
       "first_result": "“{{column}}”を縦軸にする",
@@ -617,6 +633,18 @@
     "variant": {
       "split": "ファイルと“{{column}}”でグループ分け",
       "by_file": "ファイルのみでグループ分け"
+    },
+    "gallery": {
+      "browse": "ギャラリーを見る",
+      "title": "ギャラリー",
+      "useMine": "自分のデータを使う",
+      "back": "戻る",
+      "sample": "サンプルデータ",
+      "blandAltman": {
+        "title": "Bland-Altman プロット",
+        "why": "点は各ペアの差、横線は表にあるバイアスと一致限界を示します。"
+      },
+      "notFit": "この表は「{{name}}」に適していないため、おすすめの図を表示しています。"
     },
     "candidate": {
       "points_mean": {
@@ -721,6 +749,18 @@
         "title": "ヒートマップ",
         "why": "行と列は同じ項目です。各セルの色で項目間の値を示します。"
       },
+      "forest": {
+        "title": "フォレストプロット",
+        "why": "各行が 1 つの項目です。四角は推定値、横線は表にある信頼区間を示します。"
+      },
+      "peak_fit": {
+        "title": "ピークフィッティング",
+        "why": "点は生データ、線は表にあるバックグラウンド、包絡線、各ピークを示します。"
+      },
+      "peak_fit_raised": {
+        "title": "ピークフィッティング",
+        "why": "点は生データ、線は表にあるバックグラウンド、包絡線、各ピークを示します。各ピークはバックグラウンドに重ねて描いています。"
+      },
       "hist": {
         "title": "ヒストグラム",
         "why": "値がどこに集中し、どの程度ばらついているかを示します。"
@@ -813,6 +853,7 @@
       "heading": "データ",
       "fileMeta": "{{rows}} 行 · {{columns}} 列",
       "sheets_other": "{{count}} 枚のシート",
+      "blocks_other": "{{count}} 個の表",
       "unsure": "未確定",
       "unreadable": "読み込み不可",
       "unread": "未読み込み",
@@ -1208,6 +1249,7 @@
       "confirm": "確定",
       "usePalette": "配色を {{name}}（{{colors}}）に変更",
       "useColormap": "カラーバーのカラーマップを {{name}} に変更",
+      "tuneStop": "プレビューをやめる",
       "tuneSample": "字",
       "tuneDown": "小さく",
       "tuneUp": "大きく",

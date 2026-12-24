@@ -44,6 +44,7 @@ GATE_FUNCS = (
     "layout_story_available",
     "layout_arrange_available",
     "layout_edit_available",
+    "layout_draw_available",
     "layout_render_available",
     "layout_export_available",
     "reference_available",

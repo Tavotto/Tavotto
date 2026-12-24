@@ -846,6 +846,22 @@ def test_layout_preview_bad_bodies_are_a_stable_400(env, body):
     assert resp.status_code == 400 and resp.get_json()["code"] == "invalid_change_plan"
 
 
+def test_layout_preview_takes_as_many_objects_as_a_drawing_may_have(env, monkeypatch):
+    """从零画的一张图常有几百个对象（实测 408–628）：预览的上限低于绘图的预算，方案就永远出不来。"""
+    from tavotto.engine import agentobjects
+
+    m, client, *_ = env
+    monkeypatch.setattr(m, "_export_png_bytes", lambda *_a: (PNG, None))
+    budget = agentobjects.table()["budgets"]["max_objects"]
+
+    def post(n):
+        canvas = _canvas(objects=[{"type": "shape"}] * n)
+        return client.post("/api/change-plans/layout-preview", json={"canvas": canvas}).status_code
+
+    assert post(budget) == 200
+    assert post(budget + 1) == 400
+
+
 def test_layout_preview_render_failure_is_a_stable_code_not_a_500(env, monkeypatch):
     m, client, *_ = env
 
@@ -1676,6 +1692,85 @@ def test_options_with_changes_get_thumbnails_and_clicking_one_applies_it_without
     assert [(c["target_gid"], c["after"]) for c in group["changes"]] == [("ax0.line0", 3)]
 
 
+def test_a_thumbnail_leaves_out_the_links_that_are_off_by_default(env, monkeypatch):
+    """按名字对上的同名系列卡上默认不勾：缩略图不画它，画的与点了之后默认写的是同一组。"""
+    _previews_on(monkeypatch)
+    _m, client, _figs, worker, model, _retired = env
+    base = json.loads(json.dumps(BASE))
+    for gid in ("ax0.line0", "ax1.line0"):
+        base["elements"] = [e for e in base["elements"] if e["gid"] != gid]
+        base["elements"].append(
+            {
+                "gid": gid,
+                "role": "line",
+                "label": "曲线",
+                "bbox": [0.1, 0.2, 0.3, 0.1],
+                "editable": [{"prop": "color", "type": "color", "value": "#1f77b4"}],
+            }
+        )
+    link = {"type": "same_condition", "from": "ax1.line0", "to": "ax0.line0"}
+    base["relations"] = {"status": "ok", "relations": [{**link, "confidence": "inferred"}]}
+    monkeypatch.setitem(globals(), "BASE", base)
+    model.result = _options_answer(
+        [ch("ax0.line0", "color", "#d62728")], [ch("ax0.line0", "color", "#2ca02c")]
+    )
+    plan = run_assistant(client, instruction="换什么颜色好？", answer_blocks=True)["plan"]
+    thumb = [p for k, p in worker.calls if k == "snap"][-1]
+    ref = {"plan_id": plan["id"], "index": 1}
+    out = run_assistant(client, instruction="换成绿色", from_option=ref)["plan"]
+    (group,) = out["groups"]
+    assert [c.get("default_off") for c in group["changes"]] == [None, True], "联动行照旧列在卡上"
+    rows = [
+        sorted(x, key=lambda p: (p["gid"], p["prop"])) for x in (thumb, out["candidate_patches"])
+    ]
+    assert rows[0] == rows[1]
+    assert [p["gid"] for p in thumb if p["prop"] == "color"] == ["ax0.line0"]
+
+
+def _palettes_answer():
+    items = [{"id": "okabe-ito", "why": ""}, {"id": "tol.bright", "why": ""}]
+    main = {"kind": "palettes", "series": 5, "items": items}  # 系列数模型说错了也不要紧
+    return {
+        "intent": "question",
+        "groups": [],
+        "unhandled": [],
+        "answer": {"lead": "换一套。", "main": main},
+    }
+
+
+def test_palettes_are_computed_by_the_program_and_applied_without_the_model(env, monkeypatch):
+    """配色卡：改动由程序按这张图算、缩略图照它画，点一套不问模型（ADR 0245「配色在图上预览」）。"""
+    _previews_on(monkeypatch)
+    _m, client, _figs, worker, model, _retired = env
+    model.result = _palettes_answer()
+    plan = run_assistant(client, instruction="换什么配色好？", answer_blocks=True)["plan"]
+    main = plan["answer"]["main"]
+    assert main["series"] == len(main["items"][0]["colors"])
+    for i, it in enumerate(main["items"]):
+        assert it["preview"] == f"/api/change-plans/{plan['id']}/option-{i + 1}.png"
+        assert {c["value"] for c in it["changes"]} == set(it["colors"]) and "box" not in it
+    assert "override" not in [k for k, _ in worker.calls], "只出快照，不碰热态"
+    calls = model.calls
+    ref = {"plan_id": plan["id"], "index": 1}
+    out = run_assistant(client, instruction="换成 Tol Bright", from_option=ref)
+    assert model.calls == calls
+    (group,) = out["plan"]["groups"]
+    want = {(c["gid"], c["prop"], c["value"]) for c in main["items"][1]["changes"]}
+    assert {(c["target_gid"], c["prop"], c["after"]) for c in group["changes"]} == want
+
+
+def test_a_palette_that_did_not_take_is_left_to_the_model(env, monkeypatch):
+    """画出来核对不上（还有旧颜色）：缩略图与直接套用都不给，点了照旧问模型。"""
+    _previews_on(monkeypatch)
+    m, client, _figs, _worker, model, _retired = env
+    monkeypatch.setattr(m.engine_answerfacts, "shows_palette", lambda *_a: False)
+    model.result = _palettes_answer()
+    plan = run_assistant(client, instruction="换什么配色好？", answer_blocks=True)["plan"]
+    assert all(
+        "changes" not in it and "preview" not in it for it in plan["answer"]["main"]["items"]
+    )
+
+
 def test_one_option_without_valid_changes_means_no_thumbnails_at_all(env, monkeypatch):
     _previews_on(monkeypatch)
     _m, client, _figs, worker, model, _retired = env
@@ -1827,6 +1922,95 @@ def test_previews_off_keeps_options_without_changes(env, monkeypatch):
     )
 
 
+def _tune(*items):
+    main = {"kind": "tune", "items": list(items), "say": "按这些数值改"}
+    return {"intent": "question", "answer": {"lead": "可以粗一点。", "main": main}}
+
+
+def _tune_on(monkeypatch):
+    from tavotto.engine import answerblocks
+
+    real = answerblocks.sub_enabled
+    monkeypatch.setattr(answerblocks, "sub_enabled", lambda k: k == "tune_live" or real(k))
+
+
+def _width(target="ax0.line0", prop="linewidth", **kw):
+    row = {"label": "线宽", "unit": "pt", "to": 2, "targets": [{"gid": target, "prop": prop}]}
+    return {**row, **kw}
+
+
+def test_tuned_values_are_applied_to_the_stored_targets_without_the_model(env, monkeypatch):
+    _tune_on(monkeypatch)
+    _m, client, _figs, _worker, model, _retired = env
+    model.result = _tune(_width())
+    plan = run_assistant(client, instruction="线宽多少合适？", answer_blocks=True)["plan"]
+    assert plan["answer"]["main"]["items"][0]["targets"] == [
+        {"gid": "ax0.line0", "prop": "linewidth"}
+    ]
+    calls = model.calls
+    ref = {"plan_id": plan["id"], "values": [3.5]}
+    out = run_assistant(client, instruction="按这些数值改（线宽：3.5 pt）", from_option=ref)
+    assert model.calls == calls, "看到什么就改成什么，不再问模型"
+    (group,) = out["plan"]["groups"]
+    assert [(c["target_gid"], c["after"]) for c in group["changes"]] == [("ax0.line0", 3.5)]
+
+
+def test_two_tuned_values_never_share_one_target(env, monkeypatch):
+    _tune_on(monkeypatch)
+    _m, client, _figs, _worker, model, _retired = env
+    model.result = _tune(_width(), _width(label="粗细"))
+    plan = run_assistant(client, instruction="线宽多少合适？", answer_blocks=True)["plan"]
+    assert ["targets" in it for it in plan["answer"]["main"]["items"]] == [True, False]
+
+
+@pytest.mark.parametrize(("per_item", "kept"), [(15, True), (16, False)])
+def test_tune_targets_over_the_combined_change_limit_drop_for_the_whole_card(per_item, kept):
+    """单项都过、合起来超过一组的条数上限：点「确定」只会改一部分，整张卡不给目标。"""
+    from tavotto.engine import changeplan
+
+    field = {"prop": "linewidth", "type": "number", "value": 1.0, "min": 0.0, "max": 20.0}
+    gids = [f"ax0.line{i}" for i in range(4 * per_item)]
+    manifest = {"elements": [{"gid": g, "role": "line", "editable": [dict(field)]} for g in gids]}
+    items = [
+        {
+            "label": str(n),
+            "to": 2,
+            "targets": [{"gid": g, "prop": "linewidth"} for g in gids[n::4]],
+        }
+        for n in range(4)
+    ]
+    answer = {"main": {"kind": "tune", "items": items}}
+    changeplan.option_changes(answer, manifest)
+    assert all(("targets" in it) == kept and ("max" in it) == kept for it in items)
+    assert (changeplan.tune_preset({"answer": answer}, [3, 3, 3, 3]) is not None) == kept
+
+
+@pytest.mark.parametrize(
+    "row",
+    [
+        _width("ax0.nope"),
+        _width(prop="nope"),
+        _width(prop="color"),
+        _width(**{"from": 77}),  # 说的现值不是这个属性此刻的值：多半对错了属性
+    ],
+)
+def test_tune_targets_that_do_not_fit_the_figure_are_dropped(env, monkeypatch, row):
+    _tune_on(monkeypatch)
+    _m, client, _figs, _worker, model, _retired = env
+    model.result = _tune(row)
+    plan = run_assistant(client, instruction="线宽多少合适？", answer_blocks=True)["plan"]
+    assert "targets" not in plan["answer"]["main"]["items"][0]
+    # 没有目标：点「确定」照旧交给模型
+    calls = model.calls
+    model.result = {
+        "groups": [{"comment_id": "a1", "changes": [ch("ax0.line0", "linewidth", 3)]}],
+        "unhandled": [],
+    }
+    ref = {"plan_id": plan["id"], "values": [3]}
+    run_assistant(client, instruction="线宽改为 3 pt", from_option=ref)
+    assert model.calls == calls + 1
+
+
 @pytest.mark.parametrize(
     "ref",
     [
@@ -1834,6 +2018,11 @@ def test_previews_off_keeps_options_without_changes(env, monkeypatch):
         {"plan_id": "../x", "index": 0},
         "p",
         {"plan_id": "a" * 32, "index": 0, "x": 1},
+        {"plan_id": "a" * 32, "index": 0, "values": [1]},
+        {"plan_id": "a" * 32, "values": []},
+        {"plan_id": "a" * 32, "values": [True]},
+        {"plan_id": "a" * 32, "values": ["1"]},
+        {"plan_id": "a" * 32, "values": [1, 2, 3, 4, 5]},
     ],
 )
 def test_from_option_shape_is_checked(env, ref):

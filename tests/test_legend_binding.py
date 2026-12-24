@@ -513,3 +513,61 @@ def test_rebuild_keeps_the_title_font_size(hot):
     man = _man(hot, [{"gid": LEG, "prop": "ncol", "value": 2}])
     assert _val(man, "axes_0.legend.title", "fontsize") == 12.0
     _man(hot)
+
+
+# ---------------------------------------------------------------------------
+# 隐藏着的项改示意线：写的是它自己那份，不许写进脚本原样快照
+# ---------------------------------------------------------------------------
+@pytest.mark.parametrize("j", [0, 2, 5], ids=["follows-source", "script-styled", "proxy"])
+@pytest.mark.parametrize(
+    "prop,value",
+    [("handle_marker", "D"), ("handle_color", "#ff00ff"), ("handle_linewidth", 5.0)],
+)
+def test_editing_a_hidden_entry_never_touches_the_script_original(library, j, prop, value):
+    gid = f"axes_0.legend.texts_{j}"
+    hide = {"gid": gid, "prop": "visible", "value": False}
+    edit = {"gid": gid, "prop": prop, "value": value}
+    w = _worker(library)
+    try:
+        before, png = _man(w), _png(w, [], "hidden-before")
+        first = _man(w, [hide, edit])
+        assert _val(first, gid, prop) == value
+        # 全部撤销：图与清单都回到脚本原样
+        assert _man(w) == before
+        assert _png(w, [], "hidden-undone") == png
+        # 再做一遍，与第一遍同一份清单
+        assert _man(w, [hide, edit]) == first
+        # 只撤示意线这一条，再恢复显示：仍是脚本原样
+        assert _val(_man(w, [hide]), gid, prop) == _val(before, gid, prop)
+        assert _man(w) == before
+    finally:
+        pool.discard(w)
+
+
+def test_a_hidden_entry_reports_its_edits_in_either_order(library):
+    """先改后藏、先藏后改、一次给齐：清单里报的都是文档里那个值。"""
+    gid = "axes_0.legend.texts_0"
+    hide = {"gid": gid, "prop": "visible", "value": False}
+    edit = {"gid": gid, "prop": "handle_marker", "value": "D"}
+    w = _worker(library)
+    try:
+        _man(w, [edit])
+        for patches in ([hide, edit], [edit, hide]):
+            assert _val(_man(w, patches), gid, "handle_marker") == "D"
+            _man(w)
+            assert _val(_man(w, patches), gid, "handle_marker") == "D"
+        # 恢复显示：改过的样子还在
+        shown = _man(w, [edit])
+        assert _val(shown, gid, "handle_marker") == "D"
+        assert _png(w, [edit], "shown-again") == _png_fresh(library, [edit])
+    finally:
+        pool.discard(w)
+
+
+def _png_fresh(library, patches):
+    w = _worker(library)
+    try:
+        _man(w, patches)
+        return _png(w, patches, "fresh")
+    finally:
+        pool.discard(w)

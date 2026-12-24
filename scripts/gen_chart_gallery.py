@@ -1,0 +1,215 @@
+"""图库（数据抽屉「浏览图库」）的示例数据与样张：`python scripts/gen_chart_gallery.py [--check]`。
+
+每条 = 一份自己写的确定性合成数据 + 用产品自己的出图链路渲染的一张图，写进 `web/src/components/datastudio/chartGallery/`
+（`gallery.json` 与 `<id>.webp`）。用户在图库里看到的就是拿自己的数据会得到的样子；示例数据画不出那种画法时脚本报错退出。
+`--check` 只核 `gallery.json` 与各条能否画出，不重写图片（位图随字体与 matplotlib 版本变，不比字节）。
+"""
+
+from __future__ import annotations
+
+import csv
+import io
+import json
+import math
+import os
+import random
+import sys
+import tempfile
+from pathlib import Path
+
+# 两条流都钉成 UTF-8：Windows 上被捕获/重定向时中文输出否则会丢（同 scripts/build_frontend.py）
+for _stream in (sys.stdout, sys.stderr):
+    if hasattr(_stream, "reconfigure"):
+        _stream.reconfigure(encoding="utf-8", errors="replace")
+
+ROOT = Path(__file__).resolve().parents[1]
+OUT = ROOT / "web/src/components/datastudio/chartGallery"
+WIDTH_PX = 720
+#: 示例表在界面上露出的行数
+HEAD_ROWS = 4
+#: 从第几行起露出（谱的开头几行各个峰都是 0，看不出列里是什么）
+FIRST_ROW = {"peak_fit": 60}
+
+
+def _groups(names, means, sd, n, seed):
+    rnd = random.Random(seed)
+    return [(g, round(rnd.gauss(m, sd), 2)) for g, m in zip(names, means) for _ in range(n)]
+
+
+def _time_course():
+    rnd = random.Random(5)
+    rows = []
+    for group, top in (("Control", 1.4), ("Treated", 2.6)):
+        for t in range(0, 25, 3):
+            for rep in (1, 2, 3, 4):
+                y = 0.3 + top * (1 - math.exp(-t / 8)) + rnd.gauss(0, 0.11)
+                rows.append((t, group, rep, round(y, 3)))
+    return rows
+
+
+def _peaks():
+    rnd = random.Random(8)
+    rows = []
+    for i in range(121):
+        x = 292 - i / 12
+        bg = 900 + 2.2 * i
+        parts = [
+            h * math.exp(-(((x - c) / w) ** 2))
+            for h, c, w in ((4200, 284.8, 0.75), (1700, 286.3, 0.8), (900, 288.7, 0.8))
+        ]
+        fit = bg + sum(parts)
+        rows.append(tuple(round(v, 1) for v in (fit + rnd.gauss(0, 45), bg, fit, *parts)))
+        rows[-1] = (round(x, 3), *rows[-1])
+    return rows
+
+
+def _agreement():
+    rnd = random.Random(3)
+    pairs = [(rnd.uniform(60, 140), rnd.gauss(1.2, 4)) for _ in range(48)]
+    diff = [round(d, 2) for _, d in pairs]
+    bias = sum(diff) / len(diff)
+    sd = math.sqrt(sum((d - bias) ** 2 for d in diff) / (len(diff) - 1))
+    fixed = tuple(round(v, 2) for v in (bias, bias + 1.96 * sd, bias - 1.96 * sd))
+    return [(round(m, 1), d, *fixed) for (m, _), d in zip(pairs, diff)]
+
+
+def _matrix():
+    rows = []
+    for i in range(8):
+        row = [round(2.2 * math.sin((i - 1.2 * j) / 2.1), 2) for j in range(6)]
+        rows.append((f"Gene {i + 1}", *row))
+    return rows
+
+
+def _scatter():
+    rnd = random.Random(12)
+    xs = [round(rnd.uniform(2, 40), 1) for _ in range(46)]
+    return [(x, round(8 + 0.9 * x + rnd.gauss(0, 4.2), 1)) for x in xs]
+
+
+def _sizes(seed=4, n=180):
+    rnd = random.Random(seed)
+    return [(round(rnd.lognormvariate(3.0, 0.32), 1),) for _ in range(n)]
+
+
+#: (id, 目的, 画法码, 表头, 行)
+ITEMS = [
+    ("points_mean", "compare_groups", "points_mean", ["Group", "Expression (a.u.)"],
+     _groups(["Control", "Low", "High"], [2.1, 3.0, 4.4], 0.45, 8, 1)),
+    ("box_points", "compare_groups", "box_points", ["Diet", "Body weight (g)"],
+     _groups(["Standard", "High fat", "Low carb"], [24, 31, 26], 2.4, 24, 2)),
+    ("points_err", "compare_groups", "points_err",
+     ["Dose", "Wild type", "Wild type SD", "Mutant", "Mutant SD"],
+     [("0 nM", 12.1, 1.1, 11.8, 1.3), ("10 nM", 18.4, 1.6, 13.0, 1.2),
+      ("50 nM", 27.9, 2.1, 15.7, 1.5), ("100 nM", 33.2, 2.4, 17.1, 1.6)]),
+    ("forest", "compare_groups", "forest", ["Subgroup", "Hazard ratio", "95% CI lower", "95% CI upper"],
+     [("Overall", 0.78, 0.67, 0.91), ("Age < 65", 0.71, 0.57, 0.88), ("Age ≥ 65", 0.86, 0.69, 1.07),
+      ("Female", 0.74, 0.58, 0.94), ("Male", 0.82, 0.66, 1.02)]),
+    ("line_band", "trend", "line_band", ["Time (h)", "Group", "Replicate", "Signal (a.u.)"], _time_course()),
+    ("line_err", "trend", "line_err", ["Temperature (°C)", "Yield (%)", "Yield SD (%)"],
+     [(20, 31.2, 2.0), (30, 42.8, 2.6), (40, 58.1, 2.2), (50, 71.6, 3.1), (60, 76.9, 2.4), (70, 69.3, 3.0)]),
+    ("peak_fit", "trend", "peak_fit_raised",
+     ["Binding Energy (eV)", "Raw", "Background", "Envelope", "C–C", "C–O", "C=O"], _peaks()),
+    ("scatter_fit", "relationship", "scatter_fit", ["Leaf area (cm²)", "Biomass (g)"], _scatter()),
+    ("bland_altman", "relationship", "scatter",
+     ["Mean", "Difference", "Bias", "Upper LoA", "Lower LoA"], _agreement()),
+    ("heatmap", "relationship", "heatmap", ["Gene", "S1", "S2", "S3", "S4", "S5", "S6"], _matrix()),
+    ("hist", "distribution", "hist", ["Particle size (nm)"], _sizes()),
+    ("density", "distribution", "density", ["Particle size (nm)"], _sizes()),
+    ("ecdf", "distribution", "ecdf", ["Particle size (nm)"], _sizes()),
+]  # fmt: skip
+
+
+def table_text(header, rows) -> str:
+    buf = io.StringIO()
+    writer = csv.writer(buf, lineterminator="\n")
+    writer.writerow(header)
+    writer.writerows(rows)
+    return buf.getvalue()
+
+
+def _head(ident: str, rows) -> list[list[str]]:
+    """界面上露出的几行；同一列的小数位补齐，数字才对得上。"""
+    first = FIRST_ROW.get(ident, 0)
+    cols = []
+    for col in zip(*rows[first : first + HEAD_ROWS]):
+        places = max(
+            (len(str(v).partition(".")[2]) for v in col if isinstance(v, float)), default=0
+        )
+        cols.append([v if isinstance(v, str) else f"{v:.{places}f}" for v in col])
+    return [list(r) for r in zip(*cols)]
+
+
+def manifest() -> list[dict]:
+    return [
+        {
+            "id": ident,
+            "purpose": purpose,
+            "code": code,
+            "columns": header,
+            "rows": _head(ident, rows),
+        }
+        for ident, purpose, code, header, rows in ITEMS
+    ]
+
+
+def render(write_images: bool) -> list[str]:
+    from tavotto.engine import ai_data_propose as propose
+
+    problems = []
+    with tempfile.TemporaryDirectory(dir=os.environ["TAVOTTO_DATA_DIR"]) as tmp:
+        for ident, _purpose, code, header, rows in ITEMS:
+            folder = Path(tmp) / ident
+            folder.mkdir()
+            (folder / f"{ident}.csv").write_text(table_text(header, rows), encoding="utf-8")
+            out = propose.propose(
+                folder,
+                project=ident,
+                folder="",
+                table=f"{ident}.csv",
+                understand=False,
+                render="lazy",
+            )
+            items = out.get("items") or []
+            hit = next((i for i in items if i["title_code"] == code), None)
+            if hit is None:
+                problems.append(
+                    f"{ident}: 备选里没有 {code}，有 {[i['title_code'] for i in items]}"
+                )
+                continue
+            if not write_images:
+                continue
+            from PIL import Image
+
+            propose.ensure_thumbnail(ident, out["session"], hit["id"])
+            img = Image.open(propose.thumbnail_path(ident, out["session"], hit["id"])).convert(
+                "RGB"
+            )
+            img.thumbnail((WIDTH_PX, WIDTH_PX))
+            img.save(OUT / f"{ident}.webp", quality=88, method=6)
+    return problems
+
+
+def main(argv: list[str]) -> int:
+    check = "--check" in argv
+    sys.path.insert(0, str(ROOT / "src"))
+    with tempfile.TemporaryDirectory() as tmp:
+        os.environ.setdefault("TAVOTTO_DATA_DIR", tmp)
+        os.environ.setdefault("TAVOTTO_CONFIG_DIR", tmp)
+        text = json.dumps(manifest(), ensure_ascii=False, indent=2) + "\n"
+        path = OUT / "gallery.json"
+        problems = []
+        if check:
+            if not path.is_file() or path.read_text("utf-8") != text:
+                problems.append("gallery.json 与脚本不一致：重跑 scripts/gen_chart_gallery.py")
+        else:
+            OUT.mkdir(parents=True, exist_ok=True)
+            path.write_text(text, encoding="utf-8")
+        problems += render(write_images=not check)
+    for p in problems:
+        print(p, file=sys.stderr)
+    return 1 if problems else 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main(sys.argv[1:]))

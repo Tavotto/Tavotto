@@ -205,6 +205,8 @@ export function DataList({
         return { text: t('dataFigureV2.list.rows', { rows: s.rows }), title: t('dataFigureV2.list.fileMeta', { rows: s.rows, columns: s.columns }) }
       case 'unsure':
         return { text: t('dataFigureV2.list.unsure'), title: t('dataFigureV2.list.unsureTitle') }
+      case 'blocks':
+        return { text: t('dataFigureV2.list.blocks', { count: s.count }), title: t('dataFigureV2.blocks.lead', { count: s.count }) }
       case 'unreadable':
         return { text: t('dataFigureV2.list.unreadable'), title: t('dataFigureV2.list.unreadable') }
       default:

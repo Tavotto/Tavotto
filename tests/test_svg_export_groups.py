@@ -14,6 +14,7 @@ from __future__ import annotations
 import hashlib
 import importlib.util
 import json
+import math
 import re
 import sys
 from pathlib import Path
@@ -493,6 +494,33 @@ def test_an_unnamed_object_and_an_unnamed_group_write_no_id(tmp_path, provider):
     assert not [e for e in root.iter() if e.get("id")]
     (group,) = [g for g in root.iter(f"{{{SVG}}}g") if _is_doc_group(g)]
     assert len(group) == 2
+
+
+@needs_rc
+def test_a_single_path_in_a_group_is_not_wrapped_again(tmp_path, provider):
+    """组里的无名图形直接是 `<path>`：外面再套一层组，在 Illustrator 里就要多点一层才碰得到锚点。"""
+    objs = [_rect("a", group_path=["g"]), _rect("b", group_path=["g"], x_mm=40)]
+    _, root, _ = _svg(tmp_path, objs, provider)
+    (group,) = [g for g in root.iter(f"{{{SVG}}}g") if _is_doc_group(g)]
+    assert [_local(e) for e in group] == ["path", "path"]
+
+
+def test_rounding_does_not_turn_a_smooth_joint_into_a_corner():
+    from tavotto.rendercore import svgwriter
+
+    def turn(segs):
+        (_, _, _, ax, ay, px, py), (_, bx, by, *_) = segs[1], segs[2]
+        u, v = (px - ax, py - ay), (bx - px, by - py)
+        return abs(math.atan2(u[0] * v[1] - u[1] * v[0], u[0] * v[0] + u[1] * v[1]))
+
+    def path(dy):
+        return (("M", 0, 0), ("C", 0, 5, 10, 10, 20, 20), ("C", 50, 50 + dy, 60, 60, 70, 90))
+
+    assert 1e-6 < turn(path(1e-3))
+    fixed = svgwriter._straight_joints(path(1e-3))
+    assert turn(fixed) < 1e-12
+    assert max(abs(a - b) for s, t in zip(fixed, path(1e-3)) for a, b in zip(s[1:], t[1:])) < 1e-3
+    assert svgwriter._straight_joints(path(1.0)) == path(1.0)  # 真拐角不动
 
 
 @needs_rc

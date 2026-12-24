@@ -268,6 +268,26 @@
       "source": "https://developers.openai.com/api/docs/guides/reasoning（2026-10-25 核对：reasoning.effort 取值 none/minimal/low/medium/high/xhigh/max 且按型号不同，页面没有完整清单；保守取交集 low/medium/high，不给 none/minimal/xhigh/max，直到逐型号核实；gpt-5-chat 等非推理型号不给。2026-11-21 逐型号向 API 核对了三个：gpt-6-luna 与 gpt-6.1-terra 认 none/low/medium/high/xhigh/max（不认 minimal），gpt-6.2-sol 认 low/medium/high/xhigh/max（none、minimal 都不认）；这三个在更宽的 gpt-6 前缀之前单列，界面可选的档位仍是 low/medium/high（xhigh / max 未核 wire 与界面，不加），none 记在 hidden_efforts：界面没有它的文案，只有结构化调用经 structured_small 能发；其余 GPT-6 / 5.6 型号未逐个核，仍用 gpt-6 / gpt-5 前缀的保守交集）"
     }
   ],
+  "long_effort": [
+    {
+      "origin": "https://opencode.ai/inference/go/anthropic",
+      "wire": "anthropic",
+      "prefix": "kimi-k3.1-pro",
+      "source": "2026-12-23 实测（同一道排版小题各一次）：output_config.effort=low：7.8 s / 892 token；不带时 32.9 s / 3746 token；不带时整图两次超过 360 s；用低档后两张整图 209 s、273 s 画完。通义 qwen4-max、智谱 glm-5.4 也认得低档，但整图明显变差、缺省档画得完，不登记"
+    }
+  ],
+  "long_stream": [
+    {
+      "origin": "https://api.anthropic.com",
+      "wire": "anthropic",
+      "source": "官方文档「Streaming messages」：输出很长的请求要用流式，否则可能撞上 HTTP 超时（platform.claude.com/docs/en/build-with-claude/streaming，2026-12-23 登记，待真模型试画核对）"
+    },
+    {
+      "origin": "https://opencode.ai/inference/go/anthropic",
+      "wire": "anthropic",
+      "source": "2026-12-23 实测：非流式的长回答等 90–180 秒后被断开（RemoteDisconnected，两轮试画 14 次）；事件形状见 https://platform.claude.com/docs/en/build-with-claude/streaming"
+    }
+  ],
   "structured_small": [
     {
       "origin": "https://api.openai.com",

@@ -4203,14 +4203,23 @@ def apply_numcat(header, rows, cols):
     return out
 
 
-def apply_stack(header, rows, cols, value_name, cat_name, x=None, labels=None, x_name=None):
+def apply_stack(
+    header, rows, cols, value_name, cat_name, x=None, labels=None, x_name=None, errs=None
+):
     """「把这几列当分组」读表后的转换（宽表 → 长表，只在内存里的副本上做，不碰文件）：返回 `([value_name, cat_name], 行)`——一列「值」、一列「类别」（= 原来的列名原文）。
     **按列逐列**取（先 `cols[0]` 的全部、再 `cols[1]` 的……），所以类别的首次出现顺序恒等于 `cols` 的顺序，与哪一行先有值无关；只取数值格（空格子 / `nan` 不是观测，
     那一格不产生行），值保留去首尾空白的原文（之后与别的路径一样由 `parse_cell` 解析）。其余列不进结果。**这是运行时函数**：父进程算期望值与生成的脚本调用同一份源码。
     「几列是同一个条件的重复测量」时多两项：`labels`（与 `cols` 等长，每列属于哪个条件；只有一个条件时结果里不出现类别列）、`x`（横轴列，原样带在每行最前面）；
-    有横轴时，一个条件在某一行的几次重复全空，那一行在长表里留一条空值（缺失照旧是缺失，线在那里断开）。"""
+    有横轴时，一个条件在某一行的几次重复全空，那一行在长表里留一条空值（缺失照旧是缺失，线在那里断开）。
+    `errs`（与 `cols` 等长，每个系列自己的误差列）：每行一个 `[x, 值, 误差, 系列]`，误差列叫 `error`；值空着的格子不进长表。"""
     idx = {h: i for i, h in enumerate(header)}
     out = []
+    if errs is not None:
+        for col, err, label in zip(cols, errs, labels):
+            for r in rows:
+                if parse_cell(r[idx[col]])[0] == "numeric":
+                    out.append([r[idx[x]].strip(), r[idx[col]].strip(), r[idx[err]].strip(), label])
+        return [x, value_name, "error", cat_name], out
     if isinstance(x, (list, tuple)):
         # 每两列是一组 x / y（ADR 0178 修订 2026-12-13）：每个被转的列带自己的横轴列（`x[i]` 配 `cols[i]`），长表的横轴列叫 `x_name`。
         # 横轴那一格不是数的行不进长表（那个点画不到坐标里）；横轴有数、纵轴空着的留一行空值（线在那里断开）

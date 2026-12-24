@@ -3242,6 +3242,7 @@
         "name": "Revisione da commenti",
         "line": "Commenta la figura per ottenerne una versione rivista"
       },
+      "diagram": { "name": "Disegno di schemi", "line": "Uno schema completo da zero, accesso anticipato" },
       "submission": {
         "name": "Verifica pre-invio",
         "line": "Confronto con le norme della rivista"

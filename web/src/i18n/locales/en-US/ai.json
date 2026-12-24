@@ -349,6 +349,18 @@
     "timeout": "Timed out"
   },
   "tabLabel": "AI",
+  "draw": {
+    "entry": "Draw a diagram",
+    "entryEarly": "Draw a diagram · {{pro}} early access",
+    "title": "What would you like to draw?",
+    "hint": "Describe the topic and key points. A highly capable model is recommended.",
+    "placeholder": "For example: where ions and electrons go as a lithium-ion battery charges and discharges",
+    "ownAi": "{{agent}} doesn’t support drawing diagrams yet. Please use your own AI subscription.",
+    "useOther": "Use {{name}}",
+    "cardTitle": "Diagram",
+    "cardSummary": "Every part stays editable",
+    "cardApplied": "Placed on the canvas"
+  },
   "dataChat": {
     "cards": {
       "made": "Created and opened on the canvas.",
@@ -640,6 +652,11 @@
       "skip_other": "Don’t plot these {{count}} rows",
       "extract": "Use only the numbers inside"
     },
+    "blocks": {
+      "lead_one": "{{count}} table in this sheet can be plotted. Choose it to start.",
+      "lead_other": "{{count}} tables in this sheet can be plotted. Choose one to start.",
+      "row": "Table"
+    },
     "reading": {
       "groups": "Each column is a group",
       "first_result": "“{{column}}” as the y-axis",
@@ -648,6 +665,18 @@
     "variant": {
       "split": "Grouped by file + “{{column}}”",
       "by_file": "Grouped by file only"
+    },
+    "gallery": {
+      "browse": "Browse gallery",
+      "title": "Gallery",
+      "useMine": "Use my data",
+      "back": "Back",
+      "sample": "Sample data",
+      "blandAltman": {
+        "title": "Bland-Altman plot",
+        "why": "Each dot is the difference within one pair; lines are the bias and limits of agreement given in your table."
+      },
+      "notFit": "This table does not suit “{{name}}”, so the recommended figure is shown."
     },
     "candidate": {
       "points_mean": {
@@ -752,6 +781,18 @@
         "title": "Heatmap",
         "why": "Rows and columns are the same items; each cell's color shows the value between them."
       },
+      "forest": {
+        "title": "Forest plot",
+        "why": "Each row is one item; the square marks its estimate and the line shows the confidence interval given in your table."
+      },
+      "peak_fit": {
+        "title": "Peak fitting",
+        "why": "Dots are the raw data; lines are the background, envelope and individual peaks given in your table."
+      },
+      "peak_fit_raised": {
+        "title": "Peak fitting",
+        "why": "Dots are the raw data; lines are the background, envelope and individual peaks given in your table. The peaks are drawn on top of the background."
+      },
       "hist": {
         "title": "Histogram",
         "why": "Shows where the values cluster and how widely they spread."
@@ -845,6 +886,8 @@
       "fileMeta": "{{rows}} rows · {{columns}} columns",
       "sheets_one": "{{count}} sheet",
       "sheets_other": "{{count}} sheets",
+      "blocks_one": "{{count}} table",
+      "blocks_other": "{{count}} tables",
       "unsure": "Not sure",
       "unreadable": "Can’t read",
       "unread": "Not read",
@@ -1248,6 +1291,7 @@
       "confirm": "Confirm",
       "usePalette": "Switch the colors to {{name}} ({{colors}})",
       "useColormap": "Switch the colorbar colormap to {{name}}",
+      "tuneStop": "Stop preview",
       "tuneSample": "Aa",
       "tuneDown": "Decrease",
       "tuneUp": "Increase",
