@@ -3004,6 +3004,7 @@ def _grid_image(ax, series, rows, columns, style, render_scale, mapping, figure_
             options,
             columns=columns,
             cell_gaps=spec.get("cell_gaps"),
+            render_scale=render_scale,
         )
     else:
         # Keep every cell in vector exports when the matrix exceeds its display

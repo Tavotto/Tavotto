@@ -1,0 +1,148 @@
+"""Touching heatmap cells must not show a pale seam in vector viewers."""
+
+import io
+
+import matplotlib
+import pytest
+from matplotlib.figure import Figure
+from matplotlib.patches import Rectangle
+
+from tavotto.engine import chartcells
+
+
+def _cells(style, cell_gaps=(0, 0)):
+    figure = Figure()
+    ax = figure.add_axes((0, 0, 1, 1))
+    ax.set(xlim=(0, 2), ylim=(0, 2))
+    cells = chartcells.draw(
+        ax,
+        [[1.0, 2.0], [3.0, 4.0]],
+        (0, 2, 0, 2),
+        {},
+        matplotlib.colormaps["viridis"],
+        matplotlib.colors.Normalize(1, 4),
+        dict(style),
+        cell_gaps=list(cell_gaps),
+    )
+    cells.set_gid("cells")
+    ax.add_patch(Rectangle((0, 0), 0, 0))
+    out = io.BytesIO()
+    with matplotlib.rc_context({"svg.fonttype": "none"}):
+        figure.savefig(out, format="svg")
+    svg = out.getvalue().decode()
+    group = svg[svg.index('id="cells"') :]
+    return cells, group[: group.index("</g>")]
+
+
+def test_opaque_touching_cells_are_stroked_in_their_own_colour():
+    cells, svg = _cells({"linewidth": 0})
+    assert svg.count("stroke-width: 0.25") == 4
+    for colour in ("#440154", "#fde725"):
+        assert f"fill: {colour}; stroke: {colour}" in svg
+    assert cells.touching
+    # Only while painting: the border facts stay what the project states.
+    assert not any(cells.get_linewidth())
+
+
+@pytest.mark.parametrize(
+    ("style", "gaps"),
+    [
+        ({"linewidth": 0, "alpha": 0.5}, (0, 0)),
+        ({"linewidth": 2, "edgecolor": "#ff0000"}, (0, 0)),
+        ({"linewidth": 0}, (0.1, 0.1)),
+    ],
+    ids=["translucent", "bordered", "spaced"],
+)
+def test_other_cells_keep_their_own_pen(style, gaps):
+    cells, svg = _cells(style, gaps)
+    assert "stroke-width: 0.25" not in svg
+    # Translucent cells still meet, so SVG viewers are still told to keep hard edges.
+    assert cells.touching == (style.get("alpha") == 0.5)
+
+
+def test_the_preview_asks_for_hard_edges_on_an_origin_heatmap(tmp_path):
+    from pathlib import Path
+
+    from tavotto import app
+
+    (tmp_path / "p").mkdir()
+    app.open_project(str(tmp_path / "p"))
+    raw = (Path(__file__).parent / "fixtures/origin/origin104/default-matrix.opju").read_bytes()
+    with app.app.test_request_context():
+        svg = app._origin_render(raw, None, "Heatmap")[4]
+    assert svg.count(b'shape-rendering="crispEdges"') == 1
+
+
+def _cell_paths(pdf_path):
+    """Return the fill colour, stroke colour, pen width and bounds of each filled path."""
+    import ctypes
+
+    import pypdfium2
+    import pypdfium2.raw as raw
+
+    def colour(getter, obj):
+        rgba = [ctypes.c_uint() for _ in range(4)]
+        assert getter(obj, *rgba)
+        return tuple(v.value for v in rgba)
+
+    found = []
+    with pypdfium2.PdfDocument(pdf_path) as pdf:
+        page = pdf[0]
+        for obj in page.get_objects(filter=[raw.FPDF_PAGEOBJ_PATH], max_depth=4):
+            fill, stroke, width = ctypes.c_int(), ctypes.c_int(), ctypes.c_float()
+            assert raw.FPDFPath_GetDrawMode(obj, fill, stroke)
+            assert raw.FPDFPageObj_GetStrokeWidth(obj, width)
+            if fill.value and stroke.value:
+                found.append(
+                    (
+                        colour(raw.FPDFPageObj_GetFillColor, obj),
+                        colour(raw.FPDFPageObj_GetStrokeColor, obj),
+                        round(width.value, 3),
+                    )
+                )
+        page.close()
+    return found
+
+
+def test_an_exported_origin_heatmap_strokes_each_cell_in_its_own_colour(tmp_path):
+    from pathlib import Path
+
+    from tavotto import app
+    from tavotto.engine import chartprofile
+
+    (tmp_path / "p").mkdir()
+    app.open_project(str(tmp_path / "p"))
+    client = app.app.test_client()
+    # An 8 x 8 triangle heatmap saved by an earlier Origin: 36 touching cells.
+    raw = (Path(__file__).parent / "fixtures/origin/originlab/triHeatmap.opju").read_bytes()
+    response = client.post("/api/assets/import?name=cells.opju", data=raw)
+    assert response.status_code == 201, response.get_json()
+    file, panel = response.get_json()["id"], response.get_json()["imported_chart"]
+    body = {"id": file, "chart": panel["chart"], "patches": panel["overrides"], "inline_svg": True}
+    manifest = client.post("/api/engine/render", json=body).get_json()["manifest"]
+    cells = next(e for e in manifest["elements"] if e["gid"] == "axes_0.fill_0")
+    # The border width the editor offers stays what the project states.
+    assert {f["prop"]: f["value"] for f in cells["editable"]}["linewidth"] == 0
+    exported = client.post(
+        "/api/export",
+        json={
+            "scope": "original",
+            "filename": "Cells",
+            "formats": ["pdf"],
+            "original": {
+                "figure_id": file,
+                "source_kind": "vector",
+                "w_mm": manifest["size_mm"][0],
+                "h_mm": manifest["size_mm"][1],
+                "chart": panel["chart"],
+                "chart_render_profile": chartprofile.NATIVE_PROFILE,
+                "overrides": panel["overrides"],
+            },
+        },
+    )
+    result = exported.get_json()
+    assert exported.status_code == 200 and result["status"] == "done", result
+    paths = _cell_paths(Path(result["export_dir"]) / result["outputs"][0]["name"])
+    sealed = [(fill, stroke) for fill, stroke, width in paths if width == 0.25]
+    assert len(sealed) == 36
+    assert all(fill == stroke for fill, stroke in sealed)

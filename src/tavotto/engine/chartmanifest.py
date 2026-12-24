@@ -2036,12 +2036,21 @@ def render_scaffold(
     gid_roles = _owners(state, claims, runtime)
     fragment = strip_matplotlib_doctype(stream.getvalue())
     svg = parse_svg(fragment)
-    if key_layers or scripted_notes:
+    # Cells that meet (chartcells) must not be antialiased apart by SVG viewers.
+    hard = {
+        artist.get_gid()
+        for ax in fig.axes
+        for artist in ax.collections
+        if getattr(artist, "touching", False) and artist.get_gid()
+    }
+    if key_layers or scripted_notes or hard:
         from xml.etree import ElementTree as ET
 
         # Keep matplotlib's measured boxes and the live series bindings. Only
         # the vector paint order differs: keys, then frame, then captions.
         for group in svg.iter():
+            if group.get("id") in hard:
+                group.set("shape-rendering", "crispEdges")
             if group.get("id") in scripted_notes:
                 for text in group.findall(".//{*}text"):
                     text[:] = list(_script_spans(text))

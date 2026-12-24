@@ -83,7 +83,13 @@ def draw_sectors(ax, values, extent, cmap, norm, style):
     return cells
 
 
-def draw(ax, values, extent, groups, cmap, norm, style, *, columns=None, cell_gaps=None):
+#: Final width of the hairline that closes the seam between touching cells.
+_SEAL_PT = 0.25
+
+
+def draw(
+    ax, values, extent, groups, cmap, norm, style, *, columns=None, cell_gaps=None, render_scale=1
+):
     import numpy as np
     from matplotlib.collections import PolyCollection
     from matplotlib.ticker import FuncFormatter, Locator
@@ -122,15 +128,46 @@ def draw(ax, values, extent, groups, cmap, norm, style, *, columns=None, cell_ga
         # different aspect ratio. Hit testing and drawing must use the same paths.
         last_gap = None
         painting = False
+        #: Cells meet with no gap and no border; the SVG then asks for hard edges.
+        touching = False
 
         def draw(self, renderer):
             self.painting = True
+            # Collection.draw reads the stored widths, not the getter.
+            widths = self._linewidths
+            self.touching = self.borderless()
+            if self.sealed():
+                self._linewidths = [_SEAL_PT / render_scale]
             try:
                 super().draw(renderer)
             finally:
+                self._linewidths = widths
                 self.painting = False
 
+        def borderless(self):
+            if gap_x or (cell_gaps and cell_gaps[1]) or y_gap():
+                return False
+            return not (
+                np.any(super().get_linewidth()) and np.any(super().get_edgecolor()[..., 3:])
+            )
+
+        def sealed(self):
+            """Opaque borderless cells that touch: each needs a hairline of its own colour.
+
+            Viewers antialias neighbouring paths separately, which leaves a pale seam.
+            SVG viewers are told not to antialias them; PDF has no such switch, so
+            the hairline covers the seam. Translucent cells keep none, their
+            overlap would print darker.
+            """
+            if not self.painting or not self.borderless():
+                return False
+            self.update_scalarmappable()
+            alpha = self.get_facecolor()[:, 3]
+            return bool(np.all((alpha == 0) | (alpha == 1)))
+
         def get_edgecolor(self):
+            if self.sealed():
+                return self.get_facecolor()
             edges = super().get_edgecolor()
             if self.painting and len(edges):
                 # A transparent palette slot omits the tile, including its pen.
