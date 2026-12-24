@@ -438,3 +438,179 @@ def test_chart_axes_do_not_cover_series(axis_count, axes_after_series, reverse_b
         for value in (rect[0] + x / 10 * rect[2], rect[1] + (1 - y / 100) * rect[3])
     ]
     assert coords == pytest.approx(expected, abs=1e-6)
+
+
+def test_compose_scene_parent_map_reparenting_and_hoist_consistency():
+    """嵌套变换组内连续替换系列、退役轴并插入家具组时，parent_map 与外部 defs 上提保持一致。"""
+    scene = (
+        b'<svg xmlns="http://www.w3.org/2000/svg" width="100pt" height="100pt" viewBox="0 0 100 100">'
+        b'<rect id="ext_badge" width="5" height="5" fill="url(#kept_grad)"/>'
+        b'<g id="outer" transform="translate(10, 5)">'
+        b'<g id="inner" transform="scale(2, 2)">'
+        b'<g id="old_axis"><defs><linearGradient id="kept_grad"/>'
+        b'<linearGradient id="local_only"/></defs><path d="M0 100H100"/></g>'
+        b'<path id="curve" d="M0 100L100 0" fill="none" stroke="blue"/>'
+        b"</g></g></svg>"
+    )
+    out, frame = bind(
+        scene,
+        dataset="x,y\n0,0\n1,1\n",
+        xlim=(0, 1),
+        ylim=(0, 1),
+        axes_nodes=["old_axis"],
+    )
+    frag = svgchart.scaffold_fragment(out["model"], frame)
+    result = compose_scene(scene, out["binding"], frag["fragment"], out["model"])
+    root = parse(result)
+    inner = by_id(root, "inner")
+    assert inner is not None
+    children = list(inner)
+    # 轴家具必须插在系列包装组之前，且两者都补偿了 outer+inner 祖先变换。
+    assert [c.get("data-tavotto") for c in children] == ["axes:ax1", "series:s1"]
+    assert children[0].get("transform") == children[1].get("transform")
+    assert children[0].get("transform") is not None
+    # 仅被区域外 ext_badge 引用的 kept_grad 上提到根 defs，未被外部引用的 local_only 不上提。
+    root_defs = root.find(f"{SVG_NS}defs")
+    assert root_defs is not None
+    def_ids = {c.get("id") for c in root_defs}
+    assert "kept_grad" in def_ids
+    assert "local_only" not in def_ids
+
+
+def test_compose_native_scene_parses_source_once_and_preserves_slot_order(monkeypatch):
+    """compose_native_scene 对 source_svg 只经 svgcheck 解析一次，且非共享槽位替换顺序准确。"""
+    from tavotto import svgscene
+    from tavotto.svgcompose import compose_native_scene
+
+    source = (
+        b'<svg xmlns="http://www.w3.org/2000/svg" width="100pt" height="100pt" viewBox="0 0 100 100">'
+        b'<defs><clipPath id="c0"><path d="M0 0L100 0L100 100L0 100Z"/></clipPath></defs>'
+        b'<rect id="ext_ref" width="4" height="4" fill="url(#hoisted_def)"/>'
+        b'<g id="host" transform="translate(4, 6)" clip-path="url(#c0)">'
+        b'<g id="oldaxis"><defs><linearGradient id="hoisted_def"/></defs><path d="M10 10V90H90"/></g>'
+        b'<rect id="keep_mid_1" x="1" y="1" width="2" height="2"/>'
+        b'<path id="curve1" d="M10 70H90"/>'
+        b'<rect id="keep_mid_2" x="3" y="3" width="2" height="2"/>'
+        b'<path id="curve2" d="M10 30H90"/>'
+        b"</g></svg>"
+    )
+    inv = scene_inventory(source)
+    data = {"columns": {"x": [0, 1], "y1": [0.2, 0.8], "y2": [0.8, 0.2]}}
+    model = {
+        "schema": chartmodel.MODEL_SCHEMA,
+        "rev": 1,
+        "axes": [
+            {
+                "id": "ax1",
+                "rect": [10, 10, 80, 80],
+                "xlim": [0, 1],
+                "ylim": [0, 1],
+                "xscale": "linear",
+                "yscale": "linear",
+                "invert_x": False,
+                "invert_y": False,
+            }
+        ],
+        "series": [
+            {
+                "id": f"s{i}",
+                "kind": "line",
+                "axes": "ax1",
+                "node": f"curve{i}",
+                "x": "x",
+                "y": f"y{i}",
+                "style": {"color": color, "linewidth": 2},
+            }
+            for i, color in [(1, "red"), (2, "blue")]
+        ],
+        "dataset": data,
+        "scene_digest": inv["scene_digest"],
+        "data_digest": chartmodel.digest_of(data),
+        "engine": ENGINE,
+    }
+    binding = {
+        "model_rev": 1,
+        "scene_digest": inv["scene_digest"],
+        "entries": [
+            {"object": "axes:ax1", "node": "oldaxis"},
+            {"object": "series:s1", "node": "curve1"},
+            {"object": "series:s2", "node": "curve2"},
+        ],
+    }
+    scaffold = {
+        "fragment": (
+            b'<svg xmlns="http://www.w3.org/2000/svg" width="100pt" height="100pt" viewBox="0 0 100 100">'
+            b'<g id="axes_0"><g id="axes_0.spines"><path d="M10 10V90H90"/></g>'
+            b'<g id="axes_0.lines_0"><path d="M10 80L90 20"/></g>'
+            b'<g id="axes_0.lines_1"><path d="M10 20L90 80"/></g></g></svg>'
+        ),
+        "coordinates": {
+            "kind": "scene-viewport-figure-fraction",
+            "composed": False,
+            "scene_size_pt": [100.0, 100.0],
+            "fragment_to_scene_user": [1.0, 0.0, 0.0, 1.0, 0.0, 0.0],
+        },
+        "roles": {
+            "axes:ax1": {"primary_gid": "axes_0", "gids": ["axes_0"], "svg_ids": ["axes_0"]},
+            "series:s1": {
+                "primary_gid": "axes_0.lines_0",
+                "gids": ["axes_0.lines_0"],
+                "svg_ids": ["axes_0.lines_0"],
+            },
+            "series:s2": {
+                "primary_gid": "axes_0.lines_1",
+                "gids": ["axes_0.lines_1"],
+                "svg_ids": ["axes_0.lines_1"],
+            },
+        },
+        "svg_members": {
+            "axes_0": ["axes_0"],
+            "axes_0.lines_0": ["axes_0.lines_0"],
+            "axes_0.lines_1": ["axes_0.lines_1"],
+        },
+        "manifest": {
+            "elements": [
+                {"gid": "axes_0", "role": "axes", "bbox": [0.1, 0.1, 0.8, 0.8], "editable": []},
+                {
+                    "gid": "axes_0.lines_0",
+                    "role": "series",
+                    "bbox": [0.1, 0.2, 0.8, 0.6],
+                    "editable": [],
+                },
+                {
+                    "gid": "axes_0.lines_1",
+                    "role": "series",
+                    "bbox": [0.1, 0.2, 0.8, 0.6],
+                    "editable": [],
+                },
+            ]
+        },
+    }
+
+    source_parses = 0
+    real_parse_svg = svgscene.parse_svg
+
+    def counting_parse(data_bytes, *args, **kwargs):
+        nonlocal source_parses
+        if data_bytes == source:
+            source_parses += 1
+        return real_parse_svg(data_bytes, *args, **kwargs)
+
+    monkeypatch.setattr(svgscene, "parse_svg", counting_parse)
+    res = compose_native_scene(source, binding, scaffold, model)
+    assert source_parses == 1, f"source_svg parsed {source_parses} times (expected 1)"
+
+    root = parse(res["svg"])
+    host = next(e for e in root.iter() if (e.get("id") or "").endswith("_host"))
+    # 5 个槽位严格保持原交错次序：[axes 包装, keep_mid_1, s1 包装, keep_mid_2, s2 包装]
+    kids = list(host)
+    assert len(kids) == 5
+    assert "data-tavotto-native-viewport-pt" in kids[0].attrib
+    assert kids[1].get("id", "").endswith("_keep_mid_1")
+    assert "data-tavotto-native-viewport-pt" in kids[2].attrib
+    assert kids[3].get("id", "").endswith("_keep_mid_2")
+    assert "data-tavotto-native-viewport-pt" in kids[4].attrib
+    # 被外部引用的 hoisted_def 已上提到根 defs
+    root_defs = root.find(f"{SVG_NS}defs")
+    assert root_defs is not None
+    assert any((c.get("id") or "").endswith("_hoisted_def") for c in root_defs)
