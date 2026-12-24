@@ -9,7 +9,7 @@ sheet: web/AGENTS.md
 order: 260
 改到: `store/workspace.ts`、`openFastEdit` / `addFigureToLayout` / `focusLayoutPanel`、`lib/originalSpec.ts`
 主题: 两条工作流与原图规格 → `workflows-and-original-spec.md`
-必守要点: 模式由画布图数推出（1 张=单图编辑，画布带 `pageView` 时按页面显示），`settleMode` 唯一写入点；三个稳定动作是唯一出口
+必守要点: 模式由图数 + `pageView` 推出，`settleMode` 唯一写入点；三个稳定动作是唯一出口
 -->
 
 ```text

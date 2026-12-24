@@ -66,7 +66,7 @@
 | `NativeConfirmDialog`、`nativeSessionStore`、`nativePanelState`、`?native=` / `tavotto:open` 的 `native` | `tavotto run` 的桌面面 → `tavotto-run-desktop-side.md` | 前端只提交不透明 `native_id`；确认屏是闸（`blockDismiss`）；事件按 `sequence` 判序；未知不等于 native |
 | `lib/readinessText.ts`、项目接入 / 扫描 / 准备 store、左栏（偏好、样式面板、`ElementTree`）、工作目录与依赖准备对话框、`lib/importOrigin.ts`（完整清单见细则） | 接入状态与左侧外壳 → `readiness-and-left-shell.md` | 句子只有 `statusLabel()` / `reasonText()`；界面不执行动作；自动让位绝不写回偏好；来源未定的 import 前端零解析 |
 | `lib/exportRequest.ts`、`store/exportStore.ts`、`lib/exportFigures.ts`、`lib/exportName.ts`、`lib/artifactInspection.ts`、`lib/imgRetry.ts`、导出对话框 | 统一导出管线 → `export-pipeline.md` | 载荷只由 `buildExportRequest()` 构造；文件名规则严格同源对；产物核验的解读只有 `inspectionState()` 一处 |
-| `store/workspace.ts`、`openFastEdit` / `addFigureToLayout` / `focusLayoutPanel`、`lib/originalSpec.ts` | 两条工作流与原图规格 → `workflows-and-original-spec.md` | 模式由画布图数推出（1 张=单图编辑，画布带 `pageView` 时按页面显示），`settleMode` 唯一写入点；三个稳定动作是唯一出口 |
+| `store/workspace.ts`、`openFastEdit` / `addFigureToLayout` / `focusLayoutPanel`、`lib/originalSpec.ts` | 两条工作流与原图规格 → `workflows-and-original-spec.md` | 模式由图数 + `pageView` 推出，`settleMode` 唯一写入点；三个稳定动作是唯一出口 |
 | `lib/desktop.ts`、`hooks/menuActions.ts`、`lib/updateNotice.ts`、`UpdateNoticeDialog` | 桌面感知与更新 → `desktop-and-update.md` | 组件不得直接 import `@tauri-apps/*`；只查一条更新通道；菜单转发与键盘同一个让位判据 |
 | `web/src/i18n/`、`UiMessage`、`errors.json`、`backendErrorText()`、`lib/stylePresets.ts` / `specBinding.ts` / `exportDefaults.ts` | 多语言 → `i18n.md` | 资源静态 import；code 一旦发布不能改名；`pnpm i18n:check` 是硬门禁；界面名词只有项目 / 排版 / 画布 / 项目包 |
 | `web/src/playground/`、`pyodide.worker.ts`、`prewarm.ts`、`examples/*.py` | 浏览器 playground（网站 /try） → `browser-playground.md` | Pyodide 版本与包白名单钉在 `packaging/playground-runtime.json`；一个文件 = 一个 Worker |
