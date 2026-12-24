@@ -27,6 +27,8 @@ TEXT_BLOCK_ROWS = 2000
 BLOCK_READINGS = 6
 #: 界面列给用户挑的几块最多读几块（给模型看的是 `BLOCK_READINGS`，那是为了少发字）
 PICK_BLOCKS = 40
+#: 并排几张表：各自的横轴至少这么多个不同的值（几行的表碰巧排好序，不算证据）
+SIDE_MIN_ROWS = 5
 #: 规则读法里列名最多列几个
 READING_COLUMNS = 40
 
@@ -346,6 +348,93 @@ def table_layout(
     return out
 
 
+def _numbers_as_names(columns: list[str]) -> bool:
+    """这一块没有自己的列名，第一行数据被当成了列名：列名里有带小数的数，并且第一格是日期、几个数没有顺序、或大半带四位以上小数。
+    写出来的剂量 / 年份（`0 | 0.1 | 1 | 10`、`2019 | 2020`）有顺序、位数少，不算。"""
+    nums = [(c.strip(), v) for c in columns if (v := adf.parse_cell(c)[1]) is not None]
+    if all(c.isdigit() for c, _v in nums):
+        return False
+    vals = [v for _c, v in nums]
+    long = sum(1 for c, _v in nums if re.search(r"\.\d{4}", c))
+    return (
+        re.match(r"\d{4}-\d{2}-\d{2}", columns[0].strip()) is not None
+        or vals not in (sorted(vals), sorted(vals, reverse=True))
+        or long * 2 > len(columns)
+    )
+
+
+def _side_tables(path: Path, sheet: str) -> list[dict]:
+    """整张读得成、其实并排放着几张表（ADR 0247 修订 2026-12-24）：空列隔开的每一段都以**同名、排好序的数值列**开头（各有各的 `Time (h)`），后面还有别的列。
+
+    `mean | sd |（空）| mean | sd` 这类一张表里的几组不算：开头那列没有顺序，或名字本身是统计量。每一段都要单独读得成，否则 = 空（照旧读整张）。"""
+    with xlsxread.XlsxBook(path) as book:
+        one = _OneRead(book)
+        try:
+            s = adf._summarize_book(one, sheet, parse=adf.parse_cell)
+        except adf.DataSourceError:
+            return []
+        if not s.header_layers or not s.header_layers[2] or s.region is not None:
+            return []
+        depth, _names, drop = s.header_layers
+        table = [
+            (n, r)
+            for n, r in zip(book.row_numbers, one.read(sheet, percent_cell=adf.NumberCell))
+            if n >= s.header_line and any(c.strip() for c in r)
+        ]
+        width = max(len(r) for _n, r in table)
+        segs: list[list[int]] = [[]]
+        for j in range(width):
+            if j not in drop:
+                segs[-1].append(j)
+            elif segs[-1]:
+                segs.append([])
+
+        def cell(r, j):
+            return r[j].strip() if j < len(r) else ""
+
+        # 下面没有数据的列（图号单独占一列：`Fig.4d`）不算哪张表的列
+        segs = [[j for j in g if any(cell(r, j) for _n, r in table[depth:])] for g in segs]
+        segs = [g for g in segs if g]
+        if len(segs) < 2 or any(len(g) < 2 for g in segs):
+            return []
+
+        leaf = {cell(table[depth - 1][1], g[0]).casefold() for g in segs}
+        if (
+            len(leaf) != 1
+            or not (name := leaf.pop())
+            or adf._stat_name(name)
+            or name in adf._MEAN_WORDS
+        ):
+            return []
+        out = []
+        for g in segs:
+            axis = [adf.parse_cell(v)[1] for _n, r in table[depth:] if (v := cell(r, g[0]))]
+            if len(axis) < SIDE_MIN_ROWS or None in axis or len(set(axis)) < SIDE_MIN_ROWS:
+                return []
+            if axis not in (sorted(axis), sorted(axis, reverse=True)):
+                return []
+            last = max(n for n, r in table if any(cell(r, j) for j in g))
+            region = _span(s.header_line, g[0], last, g[-1])
+            got = _reading(path, sheet, None, one, region)
+            if not got["ok"]:
+                return []
+            top = [c for j in g if (c := cell(table[0][1], j))] if depth > 1 else []
+            if (
+                len(top) != 1
+            ):  # 没有自己的标题：横轴之外的几列量的是同一个量，就用它的名字（`Depth (µm)`）
+                top = list(dict.fromkeys(cell(table[depth - 1][1], j) for j in g[1:]))
+            out.append(
+                {
+                    "region": region,
+                    "title": _cell(top[0]) if len(top) == 1 and top[0] else None,
+                    "rows": got["rows"],
+                    "columns": [_cell(c) for c in got["columns"]],
+                    "width": len(got["columns"]) + got.get("more_columns", 0),
+                }
+            )
+        return out
+
+
 def data_blocks(path: str | Path, sheet: str | None = None) -> list[dict]:
     """整张工作表读不成、因为里面放着几块数据时：读得成的那几块 `[{region, title, rows, columns, width}]`，给用户挑（ADR 0247 修订 2026-12-23）。
 
@@ -356,7 +445,11 @@ def data_blocks(path: str | Path, sheet: str | None = None) -> list[dict]:
         lay = table_layout(path, sheet, pick=True)
     except (LayoutError, adf.DataSourceError, xlsxread.XlsxError):
         return []
-    if not lay.get("ok") or (lay.get("reading") or {}).get("code") != "data_header_invalid":
+    if not lay.get("ok"):
+        return []
+    if lay["reading"]["ok"]:
+        return _side_tables(Path(path), lay["sheet"])
+    if lay["reading"].get("code") != "data_header_invalid":
         return []
     found = [b for b in lay["blocks"] if b["data"]]
     if len(found) < 2:
@@ -364,7 +457,7 @@ def data_blocks(path: str | Path, sheet: str | None = None) -> list[dict]:
     out = []
     for b in found:
         got = b.get("reading")
-        if not got:
+        if not got or _numbers_as_names(got["columns"]):
             continue
         out.append(
             {

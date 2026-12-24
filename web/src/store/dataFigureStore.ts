@@ -1189,8 +1189,13 @@ export const useDataFigureStore = create<DataFigureStore>((set, get) => {
       set({ phase: 'failed', error: null })
       return
     }
+    // 几块数据：整张读不成，或读得成、其实并排几张表（各有各的横轴）
+    if (ov.blocks?.length) {
+      set({ phase: 'pickblock' })
+      return
+    }
     if (ov.status === 'unreadable') {
-      set({ phase: ov.blocks?.length ? 'pickblock' : (ov.raw_lines?.length ?? 0) > 0 ? 'pickrow' : 'unreadable' })
+      set({ phase: (ov.raw_lines?.length ?? 0) > 0 ? 'pickrow' : 'unreadable' })
       return
     }
     if (ov.status === 'ok' && !hasNumericColumn(ov)) {
