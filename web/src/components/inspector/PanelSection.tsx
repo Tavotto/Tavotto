@@ -519,16 +519,17 @@ function ImageOpsSection({ objs }: { objs: PanelObject[] }) {
           </Button>
         </Tip>
       </Row>
-      <Row className="mt-1.5" label={pn('fitRow')} labelWidth={INSPECTOR_LABEL_W}>
-        <div className="grid min-w-0 flex-1 grid-cols-2 gap-1.5">
+      <Row className="mt-1.5" label={pn('fitRow')} labelWidth={INSPECTOR_LABEL_W} align="start">
+        {/* 两颗放得下就平分一行；外语文字长，放不下时换行，不让字溢出按钮 */}
+        <div className="flex min-w-0 flex-1 flex-wrap gap-1.5">
         <Tip label={pn('fitTip')}>
-          <Button variant="secondary" size="sm" className="w-full justify-center" onClick={() => fitPanels(ids)}>
+          <Button variant="secondary" size="sm" className="grow basis-[calc(50%-3px)]" onClick={() => fitPanels(ids)}>
             <Minimize2 size={ICON_SIZE.sm} className="text-ink-2" />
             {pn('fit')}
           </Button>
         </Tip>
         <Tip label={pn('fillTip')}>
-          <Button variant="secondary" size="sm" className="w-full justify-center" onClick={() => fillPanels(ids)}>
+          <Button variant="secondary" size="sm" className="grow basis-[calc(50%-3px)]" onClick={() => fillPanels(ids)}>
             <Maximize2 size={ICON_SIZE.sm} className="text-ink-2" />
             {pn('fill')}
           </Button>

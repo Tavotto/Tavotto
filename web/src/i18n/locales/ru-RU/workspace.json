@@ -362,10 +362,10 @@
     "count_many": "{{count}} элементов",
     "count_other": "{{count}} элемента",
     "deleteCopy": "Удалить копию",
-    "noPanelTitle": "Выберите редактируемый рисунок, чтобы увидеть его элементы",
+    "noPanelTitle": "Редактируемый рисунок не выбран",
     "noEditableTitle": "На холсте пока нет редактируемых рисунков",
     "noEditableHint": "Элементы доступны только у рисунков, созданных скриптом",
-    "locateEditable": "Выбрать редактируемый рисунок"
+    "locateEditable": "Выбрать"
   },
   "fastEdit": {
     "added": "Добавлено на холст: {{name}}",
@@ -790,11 +790,11 @@
     "problemsCount_other": "Проблемы · {{count}}",
     "settings": "Настройки",
     "short": {
-      "elements": "Элементы",
-      "outline": "Структура",
+      "elements": "Детали",
+      "outline": "Состав",
       "assets": "Файлы",
-      "problems": "Проблемы",
-      "settings": "Настройки",
+      "problems": "Проверка",
+      "settings": "Опции",
       "style": "Стиль",
       "workspace": "Проект",
       "data": "Данные",

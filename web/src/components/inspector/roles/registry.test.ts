@@ -331,3 +331,18 @@ describe('字体选项的显示名', () => {
     translator.mockRestore()
   })
 })
+
+describe('从数据出图的对象名', () => {
+  it('去掉开头的图元代号，汇总线 / 拟合线用自己的叫法', () => {
+    expect(engineLabel('散点 “jitter | 对照组”')).toBe('散点 “对照组”')
+    expect(engineLabel('曲线 “hline_summary | 对照组”')).toBe('汇总线 “对照组”')
+    expect(engineLabel('曲线 “line@raw | WT | 37 °C”')).toBe('曲线 “WT · 37 °C”')
+    expect(engineLabel('曲线 “fit_line”')).toBe('拟合线')
+  })
+  it('数据文字里转义过的竖线与反斜杠还原', () => {
+    expect(engineLabel('散点 “points | a \\| b\\\\c”')).toBe('散点 “a | b\\c”')
+  })
+  it('用户自己起的名字一个字不动', () => {
+    for (const l of ['曲线 “Catalyst | 25 °C”', '曲线 “line”', '散点 “jitter”', '曲线 “baseline | A”']) expect(engineLabel(l)).toBe(l)
+  })
+})
