@@ -3319,6 +3319,8 @@ def _id_name(name: str) -> bool:
         return True
     if len(tokens) == 2 and tokens[0] in _ID_WORDS and tokens[1] in _ID_SUFFIX_WORDS:
         return True
+    if len(tokens) == 2 and tokens[1] == "no" and name.rstrip().endswith("."):
+        return True  # `Tree No.`、`Plot No.`
     return any(w in name for w in _ID_CJK)
 
 
@@ -3643,7 +3645,17 @@ def _cjk_partners(name: str, others: list[str]) -> list[str]:
             ok = mean_core is not None or bool(_MEAN_WORDS & set(_name_tokens(other)))
         if ok and other not in out:
             out.append(other)
-    return out
+    # 光秃秃的「标准差」：表里恰好有一列就叫「均值」时就是它，「平均相对差分」这类只是名字里带着「平均」
+    exact = [o for o in out if _drop_unit_suffix(o).strip() in _MEAN_CJK]
+    return exact if not rest and len(exact) == 1 else out
+
+
+def summary_name(name: str) -> bool:
+    """整个列名就是一个汇总统计量（`Average`、`SE`、`均值`、`标准差`、`n`）。"""
+    tokens = _name_tokens(name)
+    if len(tokens) == 1:
+        return tokens[0] in _MEAN_WORDS or tokens[0] in _ERROR_WORDS or tokens[0] in _LAYER_STATS
+    return _drop_unit_suffix(name).strip() in (*_MEAN_CJK, *(w for w, _k in _ERROR_CJK))
 
 
 def error_kind(name: str, others: list[str]) -> str | None:

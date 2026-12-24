@@ -138,7 +138,7 @@ def not_curves(x: str | None, ys: Sequence[str]) -> tuple[str, ...]:
 
 # --------------------------------------------------------------------------- 列名说自己是一个组
 _GROUP_NAME = re.compile(
-    r"^(?:control|ctrl|treat(?:ment|ed)|untreated|baseline|reference|wild[\s_-]?type|wt|mutant|sham|placebo|vehicle|pbs|naive|saline)(?![a-z])"
+    r"^(?:control|ctrl|treat(?:ment|ed)|untreated|baseline|reference|wild[\s_-]?type|wt|mutant|sham|mock|placebo|vehicle|pbs|naive|saline)(?![a-z])"
     r"|^(?:对照|处理|实验|模型|空白|假手术|安慰剂)组?",
     re.I,
 )
@@ -220,6 +220,18 @@ _AXIS_LEAF = re.compile(
 )
 
 
+#: 成对的两列里，前一列说的是横轴的量。只在「每两列一组」的名字证据里用：这些量单独出现时也常是测量值，不能放进 `_AXIS_LEAF`
+_PAIR_AXIS = re.compile(
+    r"^(?:potential|voltage|bias|strain|displacement|chemical shift|binding energy|photon energy|energy|raman shift|2\s*-?\s*(?:theta|θ)|q|angle|temperature"
+    r"|电位|电势|电压|应变|位移|化学位移|结合能|拉曼位移|角度|温度)(?![a-z])",
+    re.I,
+)
+
+
+def pair_axis(leaf: str) -> bool:
+    return bool(_AXIS_LEAF.match(leaf) or _PAIR_AXIS.match(leaf))
+
+
 def same_leaf(cols: Sequence[str]) -> tuple[str, tuple[str, ...]] | None:
     """两层表头里下层全都相同（`WT · 速度 (µm/s)`、`KO · 速度 (µm/s)`）→ `(下层, 各列的上层)`；有一列没分层、下层不同或上层重名 = None。"""
     parts = [_COLUMN_MARK.sub("", c.strip()).rpartition(" · ") for c in cols]
@@ -287,13 +299,92 @@ def columns_are_groups(cols: Sequence[str]) -> bool:
     return all_conditions(cols) or one_quantity_groups(cols) or two_factors(cols) is not None
 
 
+def repeated_axis(cols: Sequence[str]) -> str | None:
+    """同一个横轴名在表头里重复写了几次（读表时加了列标：`化学位移 (ppm) (A)`、`化学位移 (ppm) (C)`）→ 那个名字；否则 None。"""
+    names = {_COLUMN_MARK.sub("", c.strip()) for c in cols}
+    return (
+        next(iter(names)) if len(cols) > 1 and len(names) == 1 and pair_axis(min(names)) else None
+    )
+
+
+_CODED_GROUP = re.compile(r"(?<![\w.])(\d+)\s*[:：=]\s*[^\W\d]")
+
+
+def coded_levels(col: str) -> frozenset[int]:
+    """列名里写明了各个编码代表哪一组（`Group (0:placebo 1:L-Dopa)`）→ 那些编码；没写 = 空集。"""
+    found = [int(m.group(1)) for m in _CODED_GROUP.finditer(col)]
+    return frozenset(found) if len(found) >= 2 and len(set(found)) == len(found) else frozenset()
+
+
+_LONGITUDE = re.compile(r"(?<![a-z])(?:lon|long|longitude)(?![a-z])|经度", re.I)
+_LATITUDE = re.compile(r"(?<![a-z])(?:lat|latitude)(?![a-z])|纬度", re.I)
+
+
+def map_points(x: str | None, y: str) -> bool:
+    """横轴是经度、纵轴是纬度：画的是位置，不是两个量的关系。"""
+    return bool(x and _LONGITUDE.search(x) and _LATITUDE.search(y))
+
+
+def repeated_names(cols: Sequence[str]) -> tuple[tuple[str, str], ...] | None:
+    """同一个列名在表头里连着写了几次（读表时加了列标：`Day 0 (E)`、`Day 0 (F)`、`Day 0 (G)`）→ `((列, 名字), …)`：同名的几列是同一个条件的重复。
+    每一列都带列标、每个名字至少连着两列、不隔开再出现，才算；名字说的是横轴的不算（`时间 (A)`、`时间 (C)` 是几条曲线各自的横轴）。"""
+    names = [_COLUMN_MARK.sub("", c.strip()).strip() for c in cols]
+    if any(n == c.strip() or not n or pair_axis(n) for n, c in zip(names, cols)):
+        return None
+    runs = [n for i, n in enumerate(names) if i == 0 or n != names[i - 1]]
+    if len(set(runs)) != len(runs) or any(names.count(n) < 2 for n in runs):
+        return None
+    return tuple(zip(cols, names))
+
+
+_NTH = re.compile(r"^(?P<name>.+) · n\s*=\s*(?P<n>\d+)$", re.I)
+
+
+def nth_subjects(cols: Sequence[str]) -> tuple[tuple[str, str], ...] | None:
+    """表头最下层写着第几个个体（`WT · n = 1`、`WT · n = 2`…，每个条件从 1 起连着编号）→ `((列, 条件), …)`；否则 None。"""
+    out: list[tuple[str, str]] = []
+    seen: dict[str, int] = {}
+    for c in cols:
+        m = _NTH.match(c.strip())
+        if m is None or int(m["n"]) != seen.get(m["name"], 0) + 1:
+            return None
+        if out and out[-1][1] != m["name"] and m["name"] in seen:
+            return None
+        seen[m["name"]] = int(m["n"])
+        out.append((c, m["name"]))
+    return tuple(out) if out and min(seen.values()) >= 2 else None
+
+
+_COUNT_OF = re.compile(r"^(?:#|no\.?|num|number|count)\s*of\s", re.I)
+
+
+def count_of(col: str) -> bool:
+    """列名在说「有几个……」（`# of Wingbeats`）：表里另有测量值时，不先画它。"""
+    return bool(_COUNT_OF.match(col.strip()))
+
+
+_REPEAT_COLUMN = re.compile(r"^(?:n|r|rep|replicate|repeat|重复)[\s_.\-#]*(\d+)$", re.I)
+
+
+def repeat_columns(cols: Sequence[str]) -> bool:
+    """至少三列，名字只有「第几次重复」（`n_1`、`n_2`…，序号从 1 起连续）。"""
+    found = [_REPEAT_COLUMN.match(c.strip()) for c in cols]
+    return (
+        len(cols) >= 3 and all(found) and [int(m[1]) for m in found] == [*range(1, len(cols) + 1)]
+    )
+
+
 def named_pairs(cols: Sequence[str]) -> tuple[str, ...] | None:
     """两层表头写明了每两列是一组 x / y（`A · 波数, A · 吸光度, B · 波数, B · 吸光度`）→ 各组的名字；否则 None。
     每一组的两列上层相同，各组的横轴下层相同且说的是横轴，纵轴下层相同，各组不重名。"""
     if len(cols) < 4 or len(cols) % 2:
         return None
     xs, ys = same_leaf(cols[0::2]), same_leaf(cols[1::2])
-    if xs is None or ys is None or xs[1] != ys[1] or not _AXIS_LEAF.match(xs[0]):
+    if xs is None and (repeated_axis(cols[0::2]) is not None):
+        names = tuple(_COLUMN_MARK.sub("", c.strip()) for c in cols[1::2])
+        told = len(set(names)) == len(names) and not any(pair_axis(n) for n in names)
+        return names if told else None
+    if xs is None or ys is None or xs[1] != ys[1] or not pair_axis(xs[0]):
         return None
     return None if _AXIS_LEAF.match(ys[0]) else xs[1]
 

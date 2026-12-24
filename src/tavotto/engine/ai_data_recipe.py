@@ -1243,6 +1243,27 @@ REPLICATE_MAX_RATIO = 5.0
 REPLICATE_MAX_COLUMNS = 48
 
 
+def _individual_columns(
+    s: adf.DataSummary, x: str | None, rest: list[str]
+) -> tuple[tuple[str, str], ...] | None:
+    """表里既有算好的均值与误差、又有逐个个体的数据列 → 个体数据那几列与各自的条件名；认不准 = None。
+    均值 / 误差列得两两配得上，剩下的列得全是 `conventions.nth_subjects` 或 `repeated_names`；条件名只留各条件不同的那一层。"""
+    owners = error_owners(s)
+    if x is None or not owners or None in owners.values():
+        return None
+    done = {*owners, *owners.values()}
+    own = [c for c in rest if c not in done]
+    found = conventions.nth_subjects(own) or conventions.repeated_names(own)
+    if found is None:
+        return None
+    names = list(dict.fromkeys(n for _c, n in found))
+    layers = [n.rpartition(adf.LAYER_SEP) for n in names]
+    if len(names) > 1 and len({h for h, _sep, _leaf in layers}) == 1:
+        short = {n: leaf for n, (_h, _sep, leaf) in zip(names, layers)}
+        return tuple((c, short[n]) for c, n in found)
+    return found
+
+
 def replicate_columns(s: adf.DataSummary) -> tuple[str | None, tuple[tuple[str, str], ...]] | None:
     """宽表里「条件 × 重复」的几列（ADR 0178 修订 2026-12-11，维护者准许看列名）→ `(横轴列 | None, ((列名, 条件名), …))`；认不准 = None。**全部满足才认**：
     ① 带行数据的小表，首列是数值 / 日期横轴时它不算在内，其余列**全都**是纯数值列、都有重复序号——混着别的列就不猜；
@@ -1262,6 +1283,8 @@ def replicate_columns(s: adf.DataSummary) -> tuple[str | None, tuple[tuple[str, 
         s.per_column[c].kind != "numeric" or s.per_column[c].numeric < STACK_MIN_N for c in rest
     ):
         return None
+    if (individual := _individual_columns(s, x, rest)) is not None:
+        return x, individual
     found: dict[str, list[tuple[int, str]]] = {}
     if conventions.numbered_subjects(
         rest
@@ -1974,13 +1997,20 @@ def row_groups_columns(s: adf.DataSummary | None) -> tuple[str, tuple[tuple[str,
         return None
     cols = list(s.columns)
     label, rest = cols[0], cols[1:]
+    kept = [c for c in rest if not adf.summary_name(c)]
+    repeats = conventions.repeat_columns(kept)
+    if repeats:  # `n_1`…`n_11` 后面跟着算好的均值与误差：画原始数据，算好的那几列不用
+        rest = kept
     if s.per_column[label].kind != "text" or not 2 <= len(rest) <= REPLICATE_MAX_COLUMNS:
         return None
     if not 2 <= len(s.rows) <= ROW_GROUPS_MAX:
         return None
-    if any(s.per_column[c].kind != "numeric" for c in rest) or error_columns(s):
+    if any(s.per_column[c].kind != "numeric" for c in rest) or (error_columns(s) and not repeats):
         return None
-    members = numbered_replicates(s, rest)
+    if repeats:
+        members = tuple((c, label) for c in rest)
+    else:
+        members = numbered_replicates(s, rest) or conventions.repeated_names(rest)
     if members is None:
         return None
     v = _Values(s)
@@ -2078,6 +2108,8 @@ def stack_x_name(xs) -> str:
     """每两列是一组 x / y 转成长表后横轴列的名字：几个横轴列去掉重复序号后同名（`strain_1`、`strain_2` → `strain`）就用它，否则 `x`。"""
     if (layered := conventions.common_leaf(xs)) is not None:
         return layered
+    if (repeated := conventions.repeated_axis(xs)) is not None:
+        return repeated
     stems = set()
     for c in xs:
         m = _REP_SUFFIX.match(c)
@@ -2090,7 +2122,9 @@ def named_groups(s: adf.DataSummary | None) -> tuple[str, ...] | None:
     """宽表里「每列是一组」有**名字证据**（ADR 0178 修订 2026-12-23）→ 那几列；否则 None。`groups_reading` 成立、至少三列（两列也可能是同一批样品的两种测法），
     而且第一列的名字说的是一个组（对照、基线、参照……，它就不是横轴），或各列名是从 0 开始的剂量 / 时间点（`0 ng/mL Dox`），或每个列名都写成「条件 | 组别」。没有这份证据的照旧只作备选。
     每个列名都在说处理条件（`conventions.all_conditions`）时一列横轴都没有，不再要求各列像同一种量（计数表里没处理的几组可以全是 0，几行的小表也常碰巧有序）。"""
-    if s is None or s.large is not None or not s.rows or s.layout != "wide":
+    if s is None or s.large is not None or not s.rows:
+        return None
+    if s.layout != "wide" and not any(_blank_column(s, c) for c in s.columns):
         return None
     cols = wide_groups(s)
     if cols is None or len(cols) < 3 or error_columns(s):
@@ -2102,6 +2136,31 @@ def named_groups(s: adf.DataSummary | None) -> tuple[str, ...] | None:
     named = conventions.group_named(cols[0]) or conventions.zero_level(cols)
     named = named or conventions.one_quantity_groups(cols)
     return cols if named or conventions.two_factors(cols) else None
+
+
+def _mean_with_error(s: adf.DataSummary | None) -> tuple[str, str] | None:
+    """逐点汇总好的表：第一列是数值横轴，恰好一列就叫「均值」、恰好一列误差配着它 → `(横轴, 均值列)`；否则 None。其余列（变异系数、相对差分）是另算的量。"""
+    if s is None or s.large is not None or not s.rows or s.layout != "wide":
+        return None
+    x, owners = s.columns[0], error_owners(s)
+    if s.per_column[x].kind != "numeric" or len(owners) != 1:
+        return None
+    mean = next(iter(owners.values()))
+    return (x, mean) if mean not in (None, x) and adf.summary_name(mean) else None
+
+
+def coded_group(s: adf.DataSummary | None) -> str | None:
+    """整数编码的列，列名里写明了每个编码是哪一组（`Group (0:placebo 1:L-Dopa)`），取值又都在这些编码里 → 那一列；没有或不止一列 = None。"""
+    if s is None or s.large is not None or not s.rows:
+        return None
+    found = [
+        c
+        for c in s.columns
+        if numcat_pick_ok(s, c)
+        and (told := conventions.coded_levels(c))
+        and {int(n) for n in _numbers(s, c)} <= told
+    ]
+    return found[0] if len(found) == 1 else None
 
 
 def named_xy_pairs(s: adf.DataSummary | None) -> bool:
@@ -2116,7 +2175,7 @@ def named_xy_pairs(s: adf.DataSummary | None) -> bool:
 def wide_groups(s: adf.DataSummary) -> tuple[str, ...] | None:
     """「每列是一组」可选吗：带行数据的小表，去掉只在编号的列（`Mouse #`、`Replicates` 1 2 3…：`id_like` / 行号 / 重复号）之后，
     每一列都是纯数值列、合起来能当分组（`stack_ok`）→ 那几列；否则 None。"""
-    cols = tuple(c for c in s.columns if not _only_counts(s, c))
+    cols = tuple(c for c in s.columns if not _only_counts(s, c) and not _blank_column(s, c))
     if (
         s.rows and s.large is None
     ):  # 整列同一个时间点（`Time` 全是 30），其余列名都在说处理条件：它不是一组
@@ -2124,6 +2183,12 @@ def wide_groups(s: adf.DataSummary) -> tuple[str, ...] | None:
         if len(rest) < len(cols) and conventions.all_conditions(rest):
             cols = rest
     return cols if s.rows and stack_ok(s, cols) else None
+
+
+def _blank_column(s: adf.DataSummary, c: str) -> bool:
+    """一格内容都没有的列（表从第二列写起，第一列只是空着）。"""
+    j = s.columns.index(c)
+    return bool(s.rows) and all(not str(r[j]).strip() for r in s.rows)
 
 
 def _time_name(c: str) -> bool:
@@ -2886,6 +2951,40 @@ SWEEP_MIN_STEPS = 5
 SWEEP_MAX_RUNS = 60
 
 
+#: 仪器连续记录的一条曲线：至少这么多行、这么多个不同的横坐标
+LOGGED_MIN_ROWS = 200
+LOGGED_MIN_X = 50
+#: 相邻两行纵轴之差的中位数，不超过纵轴标准差的这个比例（一条连续的曲线；各测各的几次重复，差得远不止这么点）
+LOGGED_MAX_STEP = 0.05
+
+
+def logged_x(keys, xs, ys) -> bool:
+    """仪器连续记录的曲线，横坐标因为取整连着重复了几行：同一个横坐标的几行不是重复测量，按行连线，不算均值。
+    每一组都得够长、横坐标几乎只连着重复（个别点往回跳一格可以），而且各处重复的次数不一样多（重复测量是各处一样多，或只差一两次）；
+    纵轴还得逐行连续（`LOGGED_MAX_STEP`）——每个站点测了几株、横轴是站点均值的表，横坐标也这样连着重复，那是真的重复测量。"""
+    series: dict = {}
+    for k, a, y in zip(keys, xs, ys):
+        if a is not None and y is not None:
+            series.setdefault(k, []).append((a, y))
+    uneven = False
+    for pairs in series.values():
+        one, heights = [a for a, _y in pairs], [y for _a, y in pairs]
+        runs = [1]
+        for a, b in zip(one, one[1:]):
+            if a == b:
+                runs[-1] += 1
+            else:
+                runs.append(1)
+        distinct = len(set(one))
+        if len(one) < LOGGED_MIN_ROWS or distinct < LOGGED_MIN_X or len(runs) > 1.1 * distinct:
+            return False
+        steps = sorted(abs(b - a) for a, b in zip(heights, heights[1:]))
+        if steps[len(steps) // 2] > LOGGED_MAX_STEP * statistics.pstdev(heights):
+            return False
+        uneven |= max(runs) > 2 and max(runs) >= 3 * min(runs)
+    return bool(series) and uneven
+
+
 def sweep_x(keys, xs) -> bool:
     """横轴是不是**来回扫描**的（循环伏安、磁滞、加载卸载）：按行的先后看，每一条曲线（`keys` 相同的行）的横轴先往一个方向走、再折回来，
     每一段至少 `SWEEP_MIN_STEPS` 步。这种表同一个横轴值有去程与回程两个数，按横轴排序连线会在两程之间来回跳，取平均则两程相互抵消。
@@ -3017,7 +3116,11 @@ def _value_problems(
         and r.unit is None
         and not r.panels
         and r.err is None
-        and (conventions.nyquist(r.x, r.y) or sweep_x(v.keys([r.group, r.facet]), v.nums(r.x)))
+        and (
+            conventions.nyquist(r.x, r.y)
+            or sweep_x(v.keys([r.group, r.facet]), v.nums(r.x))
+            or all(logged_x(v.keys([r.group, r.facet]), v.nums(r.x), v.nums(y)) for y in r.y)
+        )
     ):
         P.append(Problem("roles_invalid", "order", "by_row"))
     if r.scale in ("log_y", "log_xy") and any(y <= 0 for y in finite_y):
@@ -4921,6 +5024,8 @@ def _resolve_roles_raw(
     ynums = [c for c in nums if c not in dz]
     if not ynums:
         ynums = nums
+    if any(not conventions.count_of(c) for c in ynums):
+        ynums = [c for c in ynums if not conventions.count_of(c)]
     # --- y
     ys: list[str]
     wide_many: list[str] | None = None
@@ -5302,6 +5407,16 @@ def _is_sweep(values: adf.DataSummary | None, roles: _Roles, x: str) -> bool:
             if len(set(names)) == len(names) == len(values.rows):
                 return False
     return sweep_x(v.keys([*roles.cats]), v.nums(x))
+
+
+def _logged_curve(values: adf.DataSummary | None, roles: _Roles, x: str) -> bool:
+    """这张表的横轴 `x` 是不是仪器连续记录、取整后连着重复的（`logged_x`，按分组列各看各的）；大表 / 没有行数据 / 日期横轴不判。"""
+    if values is None or values.large is not None or not values.rows:
+        return False
+    if values.per_column[x].kind != "numeric":
+        return False
+    v = _Values(values)
+    return all(logged_x(v.keys([*roles.cats]), v.nums(x), v.nums(y)) for y in roles.ys)
 
 
 def _geometric_x(
@@ -6038,6 +6153,10 @@ def default_candidates(
     elif unasked and named_groups(values) is not None:
         # 列名说自己是一个组：等于替用户点了「每列是一组」
         picks = {**(picks or {}), "wide": "groups"}
+    elif unasked and (coded := coded_group(values)) is not None:
+        picks = {**(picks or {}), "x": "none", "group": coded}
+    elif unasked and (summed := _mean_with_error(values)) is not None:
+        picks = {**(picks or {}), "x": summed[0], "y": summed[1]}
 
     events = unasked and event_table(values) is not None
 
@@ -6086,6 +6205,8 @@ def default_candidates(
         if not cells and (picks or {}).get("wide") == "groups":
             out = _with_two_factors(profile, out, confirmed, values)
             out = _with_group_names(profile, out, values)
+        if not cells:
+            out = _with_map_points(profile, out, values)
         out = _with_conventions(out, values)
         if not cells:
             out = _with_long_names_sideways(out, profile, values)
@@ -6858,6 +6979,22 @@ def _with_phasor(
     return replace(cands, items=(Candidate("scatter", rec),), roles=roles)
 
 
+def _with_map_points(
+    profile: adf.FolderProfile, cands: Candidates, values: adf.DataSummary | None
+) -> Candidates:
+    """横轴是经度、纵轴是纬度：只画位置，不配拟合线、不连线。"""
+    items = []
+    for item in cands.items:
+        rec = item.recipe
+        if rec.family == "relationship" and rec.y and conventions.map_points(rec.x, rec.y[0]):
+            points = replace(rec, layers=(Layer("points", "none", "main"),), why="scatter")
+            if not validate_recipe(profile, points, confirmed=cands.confirmed, values=values):
+                item = Candidate("scatter", points)
+        if item.recipe not in [i.recipe for i in items]:
+            items.append(item)
+    return replace(cands, items=tuple(items))
+
+
 def _square_heatmap(
     profile: adf.FolderProfile,
     cands: Candidates,
@@ -7582,7 +7719,11 @@ def _default_candidates_core(
             sweep = (
                 unit is None
                 and view_entry is entry
-                and (_is_sweep(values, roles, x) or conventions.nyquist(x, roles.ys))
+                and (
+                    _is_sweep(values, roles, x)
+                    or _logged_curve(values, roles, x)
+                    or conventions.nyquist(x, roles.ys)
+                )
             )
             alts += [
                 (
