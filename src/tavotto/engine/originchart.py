@@ -7,7 +7,7 @@ import re
 import struct
 import xml.etree.ElementTree as ET
 from dataclasses import dataclass
-from functools import cached_property, partial
+from functools import cached_property, partial, wraps
 from itertools import chain
 
 from . import (
@@ -1538,12 +1538,34 @@ def _single_series_page(
     )
 
 
+def _listing_refusals(read):
+    """Report every unsupported setting of a layer at once.
+
+    A setting the reader recognises but cannot draw is collected while the read
+    goes on, so the person does not have to fix them one refused import at a
+    time. Anything that stops the read itself still raises where it is found.
+    """
+
+    @wraps(read)
+    def listed(*args, **kwargs):
+        refusals: list[tuple[str, str]] = []
+        result = read(*args, refusals=refusals, **kwargs)
+        if refusals:
+            messages, codes = zip(*dict.fromkeys(refusals))
+            raise OriginFormatError("; ".join(messages), codes=codes)
+        return result
+
+    return listed
+
+
+@_listing_refusals
 def _read_layer(
     raw: bytes,
     selected,
     engine: dict,
     *,
     reader: originreplay.ReadOptions,
+    refusals: list[tuple[str, str]],
     fields,
     layout,
     linked_pair=False,
@@ -2122,6 +2144,7 @@ def _read_layer(
             grid_sources,
             matrix_coordinates,
             read_colorbar=read_colorbar,
+            refusals=refusals,
         )
         curves, columns = [], {}
         if second:
@@ -2156,6 +2179,7 @@ def _read_layer(
             grid_sources=grid_sources,
             captions=matrix_captions if matrix_image else None,
             coordinates=matrix_coordinates,
+            refusals=refusals,
         )
         if matrix_image or polar_matrix:
             values, scale, table, _ = matrix
@@ -2198,8 +2222,8 @@ def _read_layer(
             default_titles = True
             # No 10.4 sample shows how a heading on an image's scale is placed.
             if originscaleaxis.title_shown(matrix_coordinates.get("scale_settings", b"")):
-                raise OriginFormatError(
-                    "Unsupported Origin 10.4 colour scale title", code="origin_scale_title"
+                refusals.append(
+                    ("Unsupported Origin 10.4 colour scale title", "origin_scale_title")
                 )
     tick_strings = {}
     tick_columns = {}
@@ -6705,8 +6729,11 @@ def _read_layer(
                     layout.setdefault("sample_layers", {})[len(items)] = int(owner)
                 number = int(number)
                 if not number or (not empty_cartesian and number > plot_count):
+                    # Rebuilding the legend restores a curve's entry, not an
+                    # image's extra lines, so the two are worded apart.
                     raise OriginFormatError(
-                        "Unresolved Origin legend entry", code="origin_legend_entry"
+                        "Unresolved Origin legend entry",
+                        code="origin_image_legend_entry" if matrix_image else "origin_legend_entry",
                     )
                 if plot_order:
                     number = plot_order.numbers[number - 1]
@@ -7075,9 +7102,7 @@ def _read_layer(
                 or opju.optional_color(brush, 42) != "none"
                 and opju.uint16(brush, 40)
             ):
-                raise OriginFormatError(
-                    "Unsupported Origin image legend frame", code="origin_key_frame"
-                )
+                refusals.append(("Unsupported Origin image legend frame", "origin_key_frame"))
             patch("axes_0.legend", "frameon", False)
             # Measured on Viewer exports at 14 and 36 pt: the strip is two
             # font sizes long, and starts at the box's left edge.

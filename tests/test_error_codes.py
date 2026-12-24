@@ -253,6 +253,11 @@ def test_declared_codes_keep_literal_response_and_legacy_assignment_shapes(sourc
 # code——审计 P1-02：错误尾部不许泄漏中文，所以每个 code 都要有两种语言的
 # 文案，且占位符与 params 对得上）
 USER_VISIBLE_CODES = {
+    # Settings an Origin import names in its "put back to default" sentence.
+    "origin_heatmap_labels": set(),
+    "origin_image_transparency": set(),
+    "origin_key_frame": set(),
+    "origin_legend_entry": set(),
     # S5「停止」`POST /api/engine/stop` 之后，还在准备阶段的旧渲染拿到 409：本页发起的请求已被中止、读不到它，
     # 但别的窗口或之后的读取仍可能看到，所以给正式文案
     "render_stopped": set(),

@@ -394,11 +394,16 @@ export function backendCodeMsg(
     const detail = backendCodeMsg(params.reason, params.cause as Record<string, unknown> | undefined, params.reason)
     return msg('backend.origin_copy_page_failed', { page: params.page, detail }, 'errors')
   }
-  // An Origin refusal with its own sentence says which part of the graph is not
-  // supported; one without keeps the general sentence and its English detail.
-  if ((code === 'origin_import_unsupported' || code === 'origin_copy_unavailable')
-    && typeof params?.reason === 'string' && i18n.exists(`backend.${params.reason}`, { ns: 'errors' })) {
-    return msg(backendTextKey(params.reason, params), params, 'errors')
+  // Only settings that reopen once put back to their default carry a
+  // `backend.<reason>` name; anything else keeps the general sentence.
+  if (code === 'origin_import_unsupported' && Array.isArray(params?.reasons)) {
+    const keys = params.reasons.map((reason) => `backend.${String(reason)}`)
+    if (keys.length && keys.every((key) => i18n.exists(key, { ns: 'errors' }))) {
+      const items = keys
+        .map((key) => msg(key, undefined, 'errors'))
+        .reduce((first, second) => msg('originRefusal.pair', { first, second }, 'errors'))
+      return msg('originRefusal.resettable', { items }, 'errors')
+    }
   }
   if (code === 'artifact_source_unavailable') return artifactErrorMsg({ params })
   // T03：用户给了参数但脚本仍因参数停下——同一个稳定码，文案不能再说"没带参数"

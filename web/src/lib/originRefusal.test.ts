@@ -1,0 +1,21 @@
+import { describe, expect, it } from 'vitest'
+import { formatMessage } from '@/i18n'
+import { backendCodeMsg } from './api'
+
+const words = (reasons?: string[]) =>
+  formatMessage(backendCodeMsg('origin_import_unsupported', { detail: 'English detail', reasons }, 'fallback'))
+
+describe('Origin import refusal', () => {
+  it('names every setting that reopens once reset', () => {
+    expect(words(['origin_image_transparency', 'origin_key_frame'])).toBe(
+      '这份 Origin 工程暂时无法打开。在 Origin 中将图像图的透明度和图例的边框恢复为默认后，可再次尝试。',
+    )
+  })
+
+  it.each([[undefined], [['origin_matrix_settings']], [['origin_key_frame', 'origin_key_layout']]])(
+    'keeps the general sentence for %j',
+    (reasons) => {
+      expect(words(reasons)).toBe('这份 Origin 工程中有暂不支持的设置，未能打开。原文件没有改动。')
+    },
+  )
+})

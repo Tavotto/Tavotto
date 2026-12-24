@@ -1419,9 +1419,9 @@ def _import_error(code: str, status: int, params: dict | None = None):
 
 def _origin_refusal(exc: BaseException) -> dict:
     """The English detail, plus the code the interface words in its own language."""
-    reason = getattr(exc, "code", None)
-    known = isinstance(reason, str) and reason.startswith("origin_")
-    return {"detail": str(exc), **({"reason": reason} if known else {})}
+    codes = getattr(exc, "codes", ())
+    reasons = [c for c in codes if isinstance(c, str) and c.startswith("origin_")]
+    return {"detail": str(exc), **({"reasons": reasons} if reasons else {})}
 
 
 def _import_write_error(exc: BaseException):

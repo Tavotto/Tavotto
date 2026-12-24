@@ -342,6 +342,7 @@ def read_heatmap(
     captions=None,
     coordinates=None,
     prefixes=opju.framed_prefixes,
+    refusals,
 ):
     plot, _, end = next(plots, (None, None, None))
     if (
@@ -381,8 +382,8 @@ def read_heatmap(
             _check_10_4_cells(body, tag)
             kind = bytes.fromhex("06000100")
             if plot[_TRANSPARENCY]:
-                raise OriginFormatError(
-                    "Unsupported Origin 10.4 image transparency", code="origin_image_transparency"
+                refusals.append(
+                    ("Unsupported Origin 10.4 image transparency", "origin_image_transparency")
                 )
             # Its untouched axis titles read like a heatmap's, not as literals.
             scale["automatic_titles"] = True
@@ -438,7 +439,9 @@ def _check_10_4_cells(body, tag):
         )
 
 
-def read_matrix_cells(raw, plot, limit, records, grid_sources, coordinates, *, read_colorbar):
+def read_matrix_cells(
+    raw, plot, limit, records, grid_sources, coordinates, *, read_colorbar, refusals
+):
     header, _, end = plot
     if opju.uint16(header, 35) or header[17] != 0x81 or header[38] != 0x60:
         raise OriginFormatError("Unresolved matrix cell plot")
@@ -461,12 +464,10 @@ def read_matrix_cells(raw, plot, limit, records, grid_sources, coordinates, *, r
         _check_10_4_cells(body, table.first - _FIRST_INTERVAL)
         # Both switches live in the plot record. A new 10.4 heatmap has neither.
         if header[372] & 16:
-            raise OriginFormatError(
-                "Unsupported Origin 10.4 heatmap labels", code="origin_heatmap_labels"
-            )
+            refusals.append(("Unsupported Origin 10.4 heatmap labels", "origin_heatmap_labels"))
         if header[_TRANSPARENCY]:
-            raise OriginFormatError(
-                "Unsupported Origin 10.4 heatmap transparency", code="origin_heatmap_transparency"
+            refusals.append(
+                ("Unsupported Origin 10.4 heatmap transparency", "origin_heatmap_transparency")
             )
     if (
         version not in (0x74, 0x7C)
@@ -488,9 +489,7 @@ def read_matrix_cells(raw, plot, limit, records, grid_sources, coordinates, *, r
     # placement is not decoded, so do not open the page without it.
     if version == 0x7C and settings and not scale["colorbar_title"]:
         if originscaleaxis.title_shown(settings):
-            raise OriginFormatError(
-                "Unsupported Origin 10.4 colour scale title", code="origin_scale_title"
-            )
+            refusals.append(("Unsupported Origin 10.4 colour scale title", "origin_scale_title"))
     if version == 0x7C and not header[491] & 64:
         scale["cell_edges"] = False  # taken out again by the caller
     if grid_sources is not None:

@@ -5897,10 +5897,14 @@ export default interface Resources {
       "origin_copy_title_position": "部分设置只能近似保存，请先预览。",
       "origin_copy_unavailable": "未能保存 Origin 副本，编辑仍在，可先保存排版。",
       "origin_copy_viewport": "部分设置只能近似保存，请先预览。",
+      "origin_heatmap_labels": "热图的数据标签",
+      "origin_image_transparency": "图像图的透明度",
       "origin_import_source_invalid": "这份 Origin 工程的原件引用无效。",
       "origin_import_source_unavailable": "当前工作区中找不到对应的 Origin 工程原件。",
-      "origin_import_unsupported": "这份 Origin 工程暂时无法完整读入。{{detail}}",
+      "origin_import_unsupported": "这份 Origin 工程中有暂不支持的设置，未能打开。原文件没有改动。",
+      "origin_key_frame": "图例的边框",
       "origin_layer_required": "请选择 {{page}} 中可编辑的图层。",
+      "origin_legend_entry": "图例",
       "origin_page_required": "请选择工程中的一张图页。",
       "output_folder_read_only": "因为 {{product}} 没有该文件夹的写入权限，因此某些输出文件未生成。",
       "package_destination_invalid": "项目包导出位置与配置不符。请检查项目的导出目录。",
@@ -6609,6 +6613,10 @@ export default interface Resources {
       "writeBackFutureNotice": "此图包含新版本所做的修改，当前版本无法写回。原文件未改动。",
       "writeBackMultipagePdfExport": "导出",
       "writeBackMultipagePdfNotice": "{{file}} 是脚本用 PdfPages 写的多页 PDF，写回只能写进一张图，不会覆盖它，原文件没有改动。编辑后的图请从导出里拿。"
+    },
+    "originRefusal": {
+      "pair": "{{first}}和{{second}}",
+      "resettable": "这份 Origin 工程暂时无法打开。在 Origin 中将{{items}}恢复为默认后，可再次尝试。"
     },
     "preflight": {
       "annotationTargetHidden": "标注指向的位置超出了坐标范围，该标注（文字与箭头）因此未被绘制。",

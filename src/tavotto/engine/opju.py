@@ -24,12 +24,14 @@ class OriginFormatError(ValueError):
     """A project cannot be decoded faithfully within the supported record grammar.
 
     ``code`` names a refusal the interface can describe in the user's language;
-    the message stays the English detail.
+    the message stays the English detail. ``codes`` lists every code when one
+    page is refused for several settings at once.
     """
 
-    def __init__(self, *args, code: str | None = None):
+    def __init__(self, *args, code: str | None = None, codes: tuple[str, ...] = ()):
         super().__init__(*args)
-        self.code = code
+        self.codes = codes or ((code,) if code else ())
+        self.code = self.codes[0] if self.codes else None
 
 
 class LinePen(NamedTuple):
