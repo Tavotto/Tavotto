@@ -339,6 +339,29 @@ def sampled_groups(cols: Sequence[str]) -> bool:
     )
 
 
+_BLANK_NAME = re.compile(
+    r"^\W*(?:[a-z]|col(?:umn)?|rep(?:licate|eat)?|sample|series|group|data|value|var|重复|样本|样品|数据|列)?[\s_.\-]*\d*\W*$",
+    re.I,
+)
+
+
+def telling_names(cols: Sequence[str]) -> bool:
+    """每个列名都有含义：单个字母（`A`、`B`）、编号（`rep1`、`Sample 2`）说不出这一列是什么。"""
+    return not any(_BLANK_NAME.match(c.rsplit(" · ", 1)[-1].strip()) for c in cols)
+
+
+_GROUP_HEADING = re.compile(
+    r"^(?:(?:treatment|study|experimental)[\s_]*)?(?:groups?|grp|arm)(?:[\s_]*(?:id|no\.?|code))?$"
+    r"|^(?:组别|分组|组|处理组)(?:编码|编号)?$",
+    re.I,
+)
+
+
+def group_heading(col: str) -> bool:
+    """列名整个就是「组别」（`Group`、`Treatment group`、`组别`）：里面的 1 / 2 / 3 是组的编码，不是数值。"""
+    return _GROUP_HEADING.match(col.strip()) is not None
+
+
 def compared_pair(cols: Sequence[str]) -> bool:
     """只有两列，第一列明说是对照（`WT | KO`、`Control | Drug`），两列都没写单位：两组观测，不是一列随另一列变。"""
     return (

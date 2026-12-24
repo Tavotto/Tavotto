@@ -23,6 +23,7 @@ import math
 import re
 import statistics
 from collections import Counter
+from collections.abc import Sequence
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 
@@ -2144,7 +2145,36 @@ def named_groups(s: adf.DataSummary | None) -> tuple[str, ...] | None:
         return None
     named = conventions.group_named(cols[0]) or conventions.zero_level(cols)
     named = named or conventions.one_quantity_groups(cols)
+    # 名字没说是组，但有含义、不像坐标或统计量，而且各列互不相关：每行不是同一个对象，拿其中一列当横轴连线没有意义
+    named = named or (
+        conventions.sampled_groups(cols)
+        and conventions.telling_names(cols)
+        and not _related_columns(s, cols)
+    )
     return cols if named or conventions.two_factors(cols) else None
+
+
+#: 两列的相关系数经 Fisher 变换后超过几倍标准误，才算明显相关（约等于双侧 P < 0.01）
+RELATED_Z = 2.58
+
+
+def _related_columns(s: adf.DataSummary, cols: Sequence[str]) -> bool:
+    """有没有两列明显相关（只算两列都有数的行）：有 = 每行多半是同一个对象的几项测量（评分、投诉、晋升），不是几组各自独立的样本。
+    两列都有数的不到 5 行时说不出相关，算没有。"""
+    at = [s.columns.index(c) for c in cols]
+    rows = []
+    for r in s.rows:
+        cells = [adf.parse_cell(r[j]) for j in at]
+        rows.append([v if cls == "numeric" else None for cls, v in cells])
+    for a in range(len(at)):
+        for b in range(a + 1, len(at)):
+            pairs = [(r[a], r[b]) for r in rows if r[a] is not None and r[b] is not None]
+            if len(pairs) < 5 or any(len({p[k] for p in pairs}) < 2 for k in (0, 1)):
+                continue
+            r = statistics.correlation(*zip(*pairs))
+            if abs(r) >= 1 or abs(math.atanh(r)) * math.sqrt(len(pairs) - 3) > RELATED_Z:
+                return True
+    return False
 
 
 def _mean_with_error(s: adf.DataSummary | None) -> tuple[str, str] | None:
@@ -2158,16 +2188,29 @@ def _mean_with_error(s: adf.DataSummary | None) -> tuple[str, str] | None:
     return (x, mean) if mean not in (None, x) and adf.summary_name(mean) else None
 
 
+def _codes_told(s: adf.DataSummary, c: str, codes: set[int]) -> bool:
+    """列名里写明了每个编码是哪一组，取值都在里面；或者列名整个就是「组别 / Group」，取值是从 0 或 1 起连续的几个编码，
+    而且表里没有文字分组列（有的话它多半是同一个分组的编码）。"""
+    told = conventions.coded_levels(c)
+    if told:
+        return codes <= told
+    n = len(codes)
+    return (
+        not s.groups
+        and conventions.group_heading(c)
+        and codes in (set(range(n)), set(range(1, n + 1)))
+    )
+
+
 def coded_group(s: adf.DataSummary | None) -> str | None:
-    """整数编码的列，列名里写明了每个编码是哪一组（`Group (0:placebo 1:L-Dopa)`），取值又都在这些编码里 → 那一列；没有或不止一列 = None。"""
+    """整数编码的列，列名里写明了每个编码是哪一组（`Group (0:placebo 1:L-Dopa)`），取值又都在这些编码里；或列名就是「组别」（`_codes_told`）→ 那一列；
+    没有或不止一列 = None。"""
     if s is None or s.large is not None or not s.rows:
         return None
     found = [
         c
         for c in s.columns
-        if numcat_pick_ok(s, c)
-        and (told := conventions.coded_levels(c))
-        and {int(n) for n in _numbers(s, c)} <= told
+        if numcat_pick_ok(s, c) and _codes_told(s, c, {int(n) for n in _numbers(s, c)})
     ]
     return found[0] if len(found) == 1 else None
 
