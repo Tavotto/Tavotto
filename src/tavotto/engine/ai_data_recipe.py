@@ -2212,10 +2212,36 @@ def coded_group(s: adf.DataSummary | None) -> str | None:
     return found[0] if len(found) == 1 else None
 
 
+def _pair_heads(xs, ys) -> tuple[str, ...] | None:
+    """各组的两列上层同名、下层各是一个名字（`smooth · s, smooth · fMT, rough · s, rough · fMT`）→ 各组的名字；否则 None。"""
+    a, b = conventions.same_leaf(xs), conventions.same_leaf(ys)
+    return a[1] if a and b and a[1] == b[1] and a[0] != b[0] else None
+
+
+def _same_axis_twice(s: adf.DataSummary) -> bool:
+    """各组的第一列名字相同、数值逐行也完全相同（至少三个不同的数）：同一根横轴在每组里重写了一遍，不是测量。列名是不是横轴的叫法不用认得；
+    同一批对象先后各测一次的两列（`前`、`后`）不会逐行相同。"""
+    cols = list(s.columns)
+    if not s.rows or len(cols) < 4 or len(cols) % 2:
+        return False
+    names = conventions.unmarked(cols)
+    # 上层也同名（`wt · 时间 (A) | wt · 顶端 | wt · 时间 (D) | wt · 基底`）：横轴名逐字相同、各组的数值列不重名
+    again = len(set(names[0::2])) == 1 and len(set(names[1::2])) == len(cols) // 2
+    if not again and _pair_heads(cols[0::2], cols[1::2]) is None:
+        return False
+    if any(s.per_column[c].kind != "numeric" for c in cols):
+        return False
+    xs = [[r[j].strip() for r in s.rows] for j in range(0, len(cols), 2)]
+    first = [adf.parse_cell(v) for v in xs[0]]
+    return len(set(first)) >= 3 and all([adf.parse_cell(v) for v in x] == first for x in xs[1:])
+
+
 def named_xy_pairs(s: adf.DataSummary | None) -> bool:
     """「每两列是一组 x / y」有名字证据（`conventions.named_pairs`）而且形状也成立（`xy_pairs`）：不必等用户点。"""
     if s is None or not (
-        conventions.named_pairs(s.columns) or conventions.named_segments(s.columns)
+        conventions.named_pairs(s.columns)
+        or conventions.named_segments(s.columns)
+        or _same_axis_twice(s)
     ):
         return False
     return xy_pairs(s) is not None
@@ -2499,7 +2525,7 @@ def xy_pair_labels(xs, cols) -> tuple[str, ...]:
         heads = dict(zip(names, found[1] if found else names))
         return tuple(heads[x] for x in xs)
     names = [c for pair in zip(xs, cols) for c in pair]
-    return conventions.named_pairs(names) or tuple(cols)
+    return conventions.named_pairs(names) or _pair_heads(xs, cols) or tuple(cols)
 
 
 def _xy_pair_candidates(
