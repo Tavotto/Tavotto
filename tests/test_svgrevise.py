@@ -293,6 +293,9 @@ def test_a_reminder_is_not_counted_as_undone(canvas, model):
         '<!DOCTYPE svg [<!ENTITY a "aaaa"><!ENTITY b "&a;&a;">]>',
         "<!doctype svg SYSTEM 'file:///etc/hosts'>",
         "<! DOCTYPE svg>",
+        # HTML 实体拼出来的声明：`_entities` 换完字才成形
+        '<&excl;DOCTYPE svg [<&excl;ENTITY a "aaaa">]>',
+        "&LT;&excl;DOCTYPE svg>",
     ],
 )
 def test_a_draft_with_a_dtd_is_refused_before_parsing(canvas, monkeypatch, dtd):
