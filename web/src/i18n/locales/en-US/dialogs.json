@@ -3467,5 +3467,32 @@
       "conflictTitle": "Files with these names already exist",
       "namesMore": "{{names}} and {{rest}} more files"
     }
+  },
+  "paletteLibrary": {
+    "titleNew": "New palette",
+    "titleEdit": "Edit palette",
+    "titleBrowse": "Palette library",
+    "mine": "My palettes",
+    "name": "Name",
+    "colors": "Colors",
+    "color": "Color {{index}}",
+    "addColor": "Add color",
+    "removeColor": "Remove color {{index}}",
+    "paste": "Paste color codes",
+    "fromFile": "Import from file",
+    "transition": "Transition",
+    "smooth": "Smooth",
+    "stepped": "Stepped",
+    "reverse": "Reverse",
+    "count_one": "{{count}} color",
+    "count_other": "{{count}} colors",
+    "unreadable": "No colors were recognized. Check the text and try again.",
+    "fileUnreadable": "No colors were recognized in “{{name}}”. Paste the color codes instead.",
+    "save": "Save",
+    "saveUse": "Save and use",
+    "edit": "Edit",
+    "delete": "Delete",
+    "deleted": "Deleted “{{name}}”",
+    "undo": "Undo"
   }
 }

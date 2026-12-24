@@ -3420,5 +3420,31 @@
       "conflictTitle": "文件夹里已经有同名文件",
       "namesMore": "{{names}} 等另外 {{rest}} 个文件"
     }
+  },
+  "paletteLibrary": {
+    "titleNew": "新建配色",
+    "titleEdit": "编辑配色",
+    "titleBrowse": "配色库",
+    "mine": "我的配色",
+    "name": "名称",
+    "colors": "颜色",
+    "color": "颜色 {{index}}",
+    "addColor": "添加颜色",
+    "removeColor": "去掉颜色 {{index}}",
+    "paste": "粘贴色号或颜色代码",
+    "fromFile": "从文件导入",
+    "transition": "过渡",
+    "smooth": "平滑",
+    "stepped": "分段",
+    "reverse": "反转方向",
+    "count_other": "共 {{count}} 种颜色",
+    "unreadable": "未能识别其中的颜色，请检查内容后重试。",
+    "fileUnreadable": "未能从「{{name}}」中识别出颜色，请改为粘贴色号。",
+    "save": "保存",
+    "saveUse": "保存并使用",
+    "edit": "编辑",
+    "delete": "删除",
+    "deleted": "已删除「{{name}}」",
+    "undo": "撤销"
   }
 }

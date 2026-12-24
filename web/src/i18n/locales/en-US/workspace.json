@@ -2602,7 +2602,8 @@
     "copyPalette": "Copy palette colors",
     "copyColor": "Copy {{color}}",
     "copyColorHint": "{{color}} · Click to copy",
-    "copyAll": "Copy all"
+    "copyAll": "Copy all",
+    "groupMine": "My palettes"
   },
   "buildList": {
     "title": "Preparing figures",
