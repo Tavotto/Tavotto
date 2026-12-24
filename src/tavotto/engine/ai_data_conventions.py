@@ -208,7 +208,9 @@ _NOT_A_GROUP = re.compile(
 
 
 #: 重名列补上的表格列号（`Depth (µm) (B)`）
-_COLUMN_MARK = re.compile(r"\s\([A-Z]{1,3}\)$")
+_COLUMN_MARK = re.compile(r"\s\(([A-Z]{1,3})\)$")
+#: 只有一列末尾带大写字母时分不出先后：这几个当单位（牛、开、伏、安、瓦、焦、特斯拉）
+_UNIT_LETTERS = frozenset("NKVAWJT")
 _NUMBERED_SUBJECT = re.compile(
     r"^(?:animal|mouse|rat|fish|fly|larva|embryo|worm|plant|donor|patient|participant|subject|cell|neuron|动物|小鼠|大鼠|患者|被试|受试者|供体|植株|细胞)[\s_#\-]*\d+$",
     re.I,
@@ -220,9 +222,27 @@ _AXIS_LEAF = re.compile(
 )
 
 
+def unmarked(cols: Sequence[str]) -> list[str]:
+    """去掉重名列补上的列号，留下同样写法的单位（`力 (N)`、`温度 (K)`）。列号按表里的顺序递增，隔开的列数不会少于这里隔开的列数；
+    几列写着同一个字母、或字母对不上先后的是单位，一个都不去。"""
+    names = [c.strip() for c in cols]
+    marks = [(i, m[1]) for i, c in enumerate(names) if (m := _COLUMN_MARK.search(c))]
+    at = []
+    for i, letters in marks:
+        n = 0
+        for ch in letters:
+            n = n * 26 + ord(ch) - 64
+        at.append(n - i)
+    if any(b < a for a, b in zip(at, at[1:])) or (at and at[0] < 1):
+        return names
+    if len(marks) == 1 and marks[0][1] in _UNIT_LETTERS:
+        return names
+    return [_COLUMN_MARK.sub("", c) for c in names]
+
+
 def same_leaf(cols: Sequence[str]) -> tuple[str, tuple[str, ...]] | None:
     """两层表头里下层全都相同（`WT · 速度 (µm/s)`、`KO · 速度 (µm/s)`）→ `(下层, 各列的上层)`；有一列没分层、下层不同或上层重名 = None。"""
-    parts = [_COLUMN_MARK.sub("", c.strip()).rpartition(" · ") for c in cols]
+    parts = [c.rpartition(" · ") for c in unmarked(cols)]
     heads = tuple(h.strip() for h, _sep, _leaf in parts)
     if len(cols) < 2 or not all(heads) or len(set(heads)) != len(heads):
         return None
@@ -258,7 +278,7 @@ def count_or_p(col: str) -> bool:
 
 def common_leaf(cols: Sequence[str]) -> str | None:
     """各列两层表头的下层全都相同 → 那个下层（上层重名也行）；否则 None。"""
-    parts = [_COLUMN_MARK.sub("", c.strip()).rpartition(" · ") for c in cols]
+    parts = [c.rpartition(" · ") for c in unmarked(cols)]
     leaves = {leaf.strip() for _h, _sep, leaf in parts}
     return leaves.pop() if parts and all(h for h, _s, _l in parts) and len(leaves) == 1 else None
 
@@ -266,7 +286,7 @@ def common_leaf(cols: Sequence[str]) -> str | None:
 def named_segments(cols: Sequence[str]) -> tuple[tuple[str, str, str], ...] | None:
     """一块表里左右并排放着几个条件，每个条件自己带一列横轴、后面跟着编了号的个体（`A · 时间, Animal1 · 深度, …, B · 时间, Animal1 · 深度, …`）
     → 逐列的 `(横轴列, 数值列, 条件名)`；否则 None。各条件的横轴同名、测量同名，条件不重名，每个条件至少三个个体。"""
-    leaf_of = [_COLUMN_MARK.sub("", c.strip()).rpartition(" · ")[2].strip() for c in cols]
+    leaf_of = [c.rpartition(" · ")[2].strip() for c in unmarked(cols)]
     starts = [i for i, leaf in enumerate(leaf_of) if _AXIS_LEAF.match(leaf)]
     if len(starts) < 2 or starts[0] != 0:
         return None

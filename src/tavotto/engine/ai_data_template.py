@@ -4123,7 +4123,10 @@ def _value_label(recipe, summary) -> str:
     # 每两列是一组 x / y：值列是合成的。几个纵轴列去掉重复序号后同名（`stress_MPa_1..3` → `stress_MPa`）就按它写，否则按多条纵轴那一套；
     # 列名里没写单位、单位写在单位行里（几列共同的那一个）→ 补上，不丢（Codex #2843）
     if recipe.stack and (layered := conventions.common_leaf(recipe.stack)) is not None:
-        return adf.axis_label(layered, None)  # 两层表头的下层就是量名
+        # 两层表头的下层就是量名；下层没写单位、单位写在单位行里（几列共同的那一个）→ 补上
+        unit = adf.unit_key(layered) is None and not adf._NAME_BRACKET.search(layered)
+        unit = adf.shared_row_unit(recipe.stack, summary) if unit else None
+        return f"{layered} ({unit})" if unit else adf.axis_label(layered, None)
     if recipe.stack_xs:
         stem = recipe_mod.stack_x_name(recipe.stack)
         if stem == "x":
