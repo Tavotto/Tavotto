@@ -452,7 +452,7 @@
     "recoverLoading": "Buscando…",
     "recoverMore": "Mostrar más",
     "recoverOtherHint": "No se sabe a qué proyecto pertenecen; al restaurar se crea una copia en este proyecto.",
-    "recoverOtherTitle": "Otras composiciones de este equipo (propietario sin confirmar)",
+    "recoverOtherTitle": "Otras composiciones de este equipo",
     "recoverProjectTitle": "Composiciones de este proyecto en este equipo",
     "recoverReopened": "Esta copia ya se había restaurado y ahora está abierta: {{name}}",
     "recoverRetry": "Reintentar",
@@ -1810,7 +1810,6 @@
         "retryInHours_one": "Vuelva a intentarlo dentro de aproximadamente {{count}} hora.",
         "retryInHours_many": "Vuelva a intentarlo dentro de aproximadamente {{count}} horas.",
         "retryInHours_other": "Vuelva a intentarlo dentro de aproximadamente {{count}} horas.",
-        "failureHint": "También puede guardar el paquete y enviarlo usted mismo a los responsables.",
         "failure": {
           "network": "No se pudo conectar con el servicio de diagnóstico. Compruebe la red y vuelva a intentarlo.",
           "timeout": "El servicio de diagnóstico no respondió a tiempo. Vuelva a intentarlo más tarde.",

@@ -452,7 +452,7 @@
     "recoverLoading": "Ricerca…",
     "recoverMore": "Mostra altro",
     "recoverOtherHint": "Il progetto di appartenenza è incerto; il ripristino crea una copia in questo progetto.",
-    "recoverOtherTitle": "Altri layout su questo computer (appartenenza non confermata)",
+    "recoverOtherTitle": "Altri layout su questo computer",
     "recoverProjectTitle": "Layout di questo progetto su questo computer",
     "recoverReopened": "Questa copia era già stata ripristinata ed è ora aperta: {{name}}",
     "recoverRetry": "Riprova",
@@ -1810,7 +1810,6 @@
         "retryInHours_one": "Riprova tra circa {{count}} ora.",
         "retryInHours_many": "Riprova tra circa {{count}} ore.",
         "retryInHours_other": "Riprova tra circa {{count}} ore.",
-        "failureHint": "Puoi anche salvare il pacchetto e inviarlo personalmente agli sviluppatori.",
         "failure": {
           "network": "Impossibile raggiungere il servizio di diagnostica. Controlla la connessione di rete e riprova.",
           "timeout": "Il servizio di diagnostica non ha risposto in tempo. Riprova più tardi.",

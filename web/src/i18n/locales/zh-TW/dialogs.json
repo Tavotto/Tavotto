@@ -424,7 +424,7 @@
     "recoverLoading": "正在尋找…",
     "recoverMore": "顯示更多",
     "recoverOtherHint": "無法確定所屬專案；還原時會在此專案中建立副本。",
-    "recoverOtherTitle": "這部電腦上的其他版面（所屬專案未確認）",
+    "recoverOtherTitle": "這部電腦上的其他版面",
     "recoverProjectTitle": "此專案在這部電腦上的版面",
     "recoverReopened": "此副本先前已還原過，現已開啟：{{name}}",
     "recoverRetry": "重試",
@@ -1748,7 +1748,6 @@
         "done": "完成",
         "retryInMinutes_other": "請於約 {{count}} 分鐘後再試一次。",
         "retryInHours_other": "請於約 {{count}} 小時後再試一次。",
-        "failureHint": "您也可以儲存診斷資訊包，再自行傳送給維護者。",
         "failure": {
           "network": "無法連線至診斷服務。請檢查網路後再試一次。",
           "timeout": "診斷服務未及時回應。請稍後再試。",

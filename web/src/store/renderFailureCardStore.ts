@@ -4,12 +4,14 @@ import { renderKeyOf, useRenderStore } from '@/store/renderStore'
 import { collectFailureGroups, type FailureGroup } from '@/lib/renderFailureCard'
 
 /**
- * 右下角图渲染失败卡（`components/RenderFailureCard`）的本地状态。**只有两样**：
+ * 右下角图渲染失败卡（`components/RenderFailureCard`）的本地状态。**只有三样**：
  *
  *  - `dismissed`：用户关掉的失败——原因组 key → 关掉那一刻该组最新一次失败的发生序号（`PanelRender.failSeq`）。
  *    之后同一次失败不重弹；重新触发同样的失败（序号变大）才再弹。成功后条目不再是 error，组本身消失，
  *    记着的序号留着无害（下一次失败的序号一定更大）。
  *  - `dialogGroup`：「准备环境」对话框此刻为哪一组开着（单包修复的一键修复入口，见 `RepairEnvironmentDialog`）。
+ *  - `mounted`：这个应用里装没装这张卡。浏览器试用版与 MCP 内嵌画布复用同一个属性栏、同样会攒出失败组，却没有这张卡——
+ *    属性栏据此决定要不要自己把失败说出来，不能只看「有没有失败组」。
  *
  * 失败本身不存这里：卡是渲染态与文档的一份投影（`lib/renderFailureCard`），所以图渲染成功 / 被删 / 切项目时
  * 卡自己没了，没有第二份账要同步。**项目代际**：`clear()` 由 `resetForNewProject` 调（换项目丢掉关闭记录，
@@ -20,6 +22,7 @@ interface RenderFailureCardState {
   groups: readonly FailureGroup[]
   dismissed: Readonly<Record<string, number>>
   dialogGroup: string | null
+  mounted: boolean
   dismiss: (group: FailureGroup) => void
   openDialog: (groupKey: string) => void
   closeDialog: () => void
@@ -30,6 +33,7 @@ export const useRenderFailureCardStore = create<RenderFailureCardState>((set) =>
   groups: [],
   dismissed: {},
   dialogGroup: null,
+  mounted: false,
   dismiss: (group) => set((s) => ({ dismissed: { ...s.dismissed, [group.key]: group.seq } })),
   openDialog: (groupKey) => set({ dialogGroup: groupKey }),
   closeDialog: () => set({ dialogGroup: null }),
