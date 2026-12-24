@@ -1,5 +1,5 @@
 /**
- * 从零画的整张图：「谁作用于谁」逐条核对（ADR 0223 修订 2026-12-24）。卡片那句话后面一个链接，点开是清单；
+ * 从零画的整张图，以及画完后一句话改过的：「谁作用于谁」逐条核对（ADR 0223 修订 2026-12-24）。卡片那句话后面一个链接，点开是清单；
  * 指到哪一条，缩略图上就框出它的箭头。清单与疑点都来自后端（`svgdraw.shown_links`），这里只翻译。
  */
 import { useRef, useState } from 'react'
@@ -15,7 +15,7 @@ import { SUBTLE_LINK_CLASS } from '../ui/subtleLink'
 
 const dt = (k: string) => translate(`draw.links.${k}` as 'draw.links.open', { ns: 'ai' })
 
-export const drawingLinks = (e: Pick<PlanEntry, 'draw' | 'vector'>): DrawingLink[] => (e.draw ? (e.vector?.result?.links ?? []) : [])
+export const drawingLinks = (e: Pick<PlanEntry, 'vector'>): DrawingLink[] => e.vector?.result?.links ?? []
 
 interface ListProps {
   links: DrawingLink[]

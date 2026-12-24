@@ -159,6 +159,31 @@ def _arcs():
     ]
 
 
+def _tauc():
+    rows = []
+    for i in range(20):
+        e = round(2.4 + 0.08 * i, 2)
+        rows.append((300 + 20 * i, round(0.06 + 0.92 / (1 + math.exp((i - 5) / 0.9)), 3), e,
+                     round(0.02 + 5.2 * max(0.0, e - 3.0) ** 1.6, 3),
+                     round(5.5 * (e - 3.19), 3) if 9 <= i <= 17 else "", 3.19 if i == 0 else ""))  # fmt: skip
+    return rows
+
+
+def _swarm_groups():
+    group = {
+        "Age": "Patient",
+        "BMI": "Patient",
+        "Height": "Patient",
+        "Dose": "Treatment",
+        "Smoking": "Lifestyle",
+    }
+    return [(*r, group[r[0]]) for r in _swarm()]
+
+
+def _ridges_at():
+    return [(x, day, int(day.split()[1]), y) for x, day, y in _ridges()]
+
+
 #: (id, 目的, 画法码, 表头, 行)
 ITEMS = [
     ("points_mean", "compare_groups", "points_mean", ["Group", "Expression (a.u.)"],
@@ -182,6 +207,8 @@ ITEMS = [
      [(20, 31.2, 2.0), (30, 42.8, 2.6), (40, 58.1, 2.2), (50, 71.6, 3.1), (60, 76.9, 2.4), (70, 69.3, 3.0)]),
     ("peak_fit", "trend", "peak_fit_raised",
      ["Binding Energy (eV)", "Raw", "Background", "Envelope", "C–C", "C–O", "C=O"], _peaks()),
+    ("tauc", "trend", "tauc",
+     ["Wavelength (nm)", "Absorbance (a.u.)", "Photon energy (eV)", "Tauc value", "Tauc fit", "Band gap (eV)"], _tauc()),
     ("signal_stack", "trend", "signal_stack", ["Time (s)", "Channel", "Amplitude (µV)"], _channels()),
     ("curves_3d", "trend", "curves_3d", ["Zreal (Ω)", "Position (mm)", "-Zimag (Ω)", "Series"], _arcs()),
     ("scatter_fit", "relationship", "scatter_fit", ["Leaf area (cm²)", "Biomass (g)"], _scatter()),
@@ -191,6 +218,8 @@ ITEMS = [
     ("bubble", "relationship", "bubble", ["Exposure", "Response", "Sample size"],
      [(0.8, 1.1, 8), (1.6, 1.9, 24), (2.4, 1.7, 12), (3.1, 2.9, 40), (4.2, 3.6, 18), (5.0, 3.2, 30), (6.1, 4.8, 55)]),
     ("beeswarm", "relationship", "beeswarm", ["Feature", "SHAP value", "Feature value"], _swarm()),
+    ("shap_dashboard", "relationship", "shap_dashboard",
+     ["Feature", "SHAP value", "Feature value", "Feature group"], _swarm_groups()),
     ("sankey", "relationship", "sankey", ["Source", "Target", "Value"],
      [("Screened", "Enrolled", 80), ("Screened", "Excluded", 40), ("Enrolled", "Drug", 42), ("Enrolled", "Placebo", 38),
       ("Drug", "Responder", 30), ("Drug", "Non-responder", 12), ("Placebo", "Responder", 11),
@@ -203,6 +232,7 @@ ITEMS = [
     ("ecdf", "distribution", "ecdf", ["Particle size (nm)"], _sizes()),
     ("event_raster", "distribution", "event_raster", ["Time (s)", "Trial", "Condition"], _raster()),
     ("ridgeline", "distribution", "ridgeline", ["Score", "Visit", "Density"], _ridges()),
+    ("ridges_3d", "distribution", "ridges_3d", ["Score", "Visit", "Time (day)", "Density"], _ridges_at()),
 ]  # fmt: skip
 
 
