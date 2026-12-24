@@ -6831,13 +6831,12 @@ def _read_layer(
             and not rotations.get(legend_name)
         )
         if legend_name in font_families:
-            family = display_family(font_families[legend_name])
-            if (grouped_xyz or inline_columns or text_sample or boxed_keys) and family == "":
-                family = origintext.INHERITED_FAMILY
+            # The application font is named like the axis text's, or the legend
+            # would fall back to the drawing library's own face.
+            family = font_families[legend_name] or origintext.INHERITED_FAMILY
             for item in items:
                 gid = f"axes_0.legend.texts_{item['index']}"
-                if family:
-                    patch(gid, "fontfamily", family)
+                patch(gid, "fontfamily", family)
                 remember(gid, "fontfamily", legend_payload, 0, "legend_family")
         anchor = None if reader.legacy_captions else native_anchor
         if anchor and anchor[0] == 128:
