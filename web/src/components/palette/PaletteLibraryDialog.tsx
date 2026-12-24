@@ -2,6 +2,8 @@ import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import type { ProfileRecord } from '@/lib/api'
 import { MAX_COLORS, MAX_PALETTE_NAME, MIN_COLORS } from '@/lib/palette/colormapValue'
+import { contrastRatio } from '@/lib/palette/cvd'
+import { nextColor } from '@/lib/palette/nextColor'
 import { PALETTE_FILE_ACCEPT, parseColorFile, parseColors } from '@/lib/palette/parseColors'
 import { paletteData, STARTER_COLORS, userPalettesOf, userScheme, type PaletteUse, type UserPaletteData } from '@/lib/palette/userPalettes'
 import { cn } from '@/lib/utils'
@@ -15,6 +17,7 @@ import { ArrowLeftRight, Check, FolderOpen, Pencil, Plus, Trash2, X } from '../u
 import { TextInput } from '../ui/Input'
 import { Notice } from '../ui/Notice'
 import { Segmented } from '../ui/Segmented'
+import { Tip } from '../ui/Tooltip'
 
 /** 逐个改颜色最多摆几颗；更多的（导入的 256 级色图）只看整条 */
 const MAX_DOTS = 12
@@ -111,7 +114,7 @@ function PaletteGallery({ request, onPick, onEdit }: { request: PaletteLibraryRe
           onClick={() => onEdit('new')}
           className="group/new flex flex-col gap-1.5 rounded-lg p-2 text-left outline-none transition-colors hover:bg-surface-hover focus-visible:focus-ring"
         >
-          <span className="flex h-12 w-full items-center justify-center rounded-md border border-dashed border-border-strong text-ink-3 transition-colors group-hover/new:text-ink">
+          <span className="flex h-10 w-full items-center justify-center rounded-md border border-dashed border-border-strong text-ink-3 transition-colors group-hover/new:text-ink">
             <Plus size={ICON_SIZE.md} aria-hidden />
           </span>
           <span className="flex h-6 items-center text-sm">{t('paletteLibrary.titleNew')}</span>
@@ -175,7 +178,7 @@ function PaletteCard({ recordId, use, name, colors, discrete, active, onPick, ac
   return (
     <div data-palette-card={name} data-palette-record={recordId} className={cn('group/card relative rounded-lg transition-colors', active ? 'bg-selected' : 'hover:bg-surface-hover')}>
       <button type="button" aria-pressed={active} aria-label={name} title={name} onClick={onPick} className="flex w-full flex-col gap-1.5 rounded-lg p-2 text-left outline-none focus-visible:focus-ring">
-        <PaletteStrip use={use} colors={colors} discrete={discrete} className="h-12" />
+        <PaletteStrip use={use} colors={colors} discrete={discrete} className="h-10" />
         <span className={cn('flex h-6 w-full items-center gap-1 text-sm', actions && 'group-focus-within/card:pr-12 group-hover/card:pr-12')}>
           <span className="min-w-0 truncate">{name}</span>
           {active && <Check size={ICON_SIZE.xs} aria-hidden className="shrink-0" />}
@@ -190,11 +193,23 @@ function PaletteCard({ recordId, use, name, colors, discrete, active, onPick, ac
   )
 }
 
+/** 停在色点上时外圈一层同色的柔光（与画布配色一节的色点同一个手势） */
+function Halo({ color, className }: { color: string; className: string }) {
+  return (
+    <span
+      aria-hidden
+      className={cn('pointer-events-none absolute inset-0 rounded-full opacity-0 transition-opacity duration-base', className)}
+      style={{ boxShadow: `0 0 0 3px color-mix(in srgb, ${color} 30%, transparent)` }}
+    />
+  )
+}
+
 /** 一颗颜色：点开系统取色盘；悬停或聚焦时右上角可以去掉它 */
 function ColorDot({ color, label, removeLabel, onChange, onRemove }: { color: string; label: string; removeLabel: string; onChange: (c: string) => void; onRemove?: () => void }) {
   return (
-    <span data-palette-dot-edit className="group/dot relative size-7 shrink-0">
-      <span className="absolute inset-0 rounded-full inset-ring inset-ring-border-strong transition-transform focus-within:focus-ring group-hover/dot:scale-110" style={{ background: color }}>
+    <span data-palette-dot-edit className="group/dot relative size-7 shrink-0 animate-settle-in">
+      <Halo color={color} className="group-hover/dot:opacity-100" />
+      <span className="absolute inset-0 rounded-full inset-ring inset-ring-border-strong focus-within:focus-ring" style={{ background: color }}>
         <input
           type="color"
           aria-label={label}
@@ -225,6 +240,29 @@ function ColorDot({ color, label, removeLabel, onChange, onRemove }: { color: st
   )
 }
 
+/** 再加一种：圆里就是将要加上的那种颜色，平时淡、停上去变实，点了落成新的一颗 */
+function AddDot({ color, label, onPreview, onAdd }: { color: string; label: string; onPreview: (on: boolean) => void; onAdd: () => void }) {
+  return (
+    <Tip label={label}>
+      <button
+        type="button"
+        data-palette-add={color}
+        aria-label={label}
+        onClick={onAdd}
+        onPointerEnter={() => onPreview(true)}
+        onPointerLeave={() => onPreview(false)}
+        onFocus={(e) => onPreview(e.currentTarget.matches(':focus-visible'))}
+        onBlur={() => onPreview(false)}
+        className="group/add relative grid size-7 shrink-0 place-items-center rounded-full outline-none focus-visible:focus-ring"
+      >
+        <Halo color={color} className="group-hover/add:opacity-100" />
+        <span aria-hidden className="absolute inset-0 rounded-full opacity-35 transition-[opacity,background-color] duration-base group-hover/add:opacity-100 group-focus-visible/add:opacity-100" style={{ background: color }} />
+        <Plus size={ICON_SIZE.sm} aria-hidden className={cn('relative text-ink transition-[rotate,color] duration-base ease-spring group-hover/add:rotate-90', contrastRatio(color) < 3 ? 'group-hover/add:text-paper-ink group-focus-visible/add:text-paper-ink' : 'group-hover/add:text-paper group-focus-visible/add:text-paper')} />
+      </button>
+    </Tip>
+  )
+}
+
 function PaletteEditor({ open, request, record, onClose, onCancel, onSaved }: {
   open: boolean
   request: PaletteLibraryRequest
@@ -241,6 +279,8 @@ function PaletteEditor({ open, request, record, onClose, onCancel, onSaved }: {
   const [discrete, setDiscrete] = useState(initial?.discrete ?? (use === 'colormap' && !!request.seed?.discrete))
   const [code, setCode] = useState('')
   const [problem, setProblem] = useState<string | null>(null)
+  const [previewing, setPreviewing] = useState(false)
+  const next = useMemo(() => nextColor(colors, use), [colors, use])
   const file = useRef<HTMLInputElement>(null)
   const records = useProfileStore((s) => s.palettes)
   const storeError = useProfileStore((s) => s.error)
@@ -314,7 +354,15 @@ function PaletteEditor({ open, request, record, onClose, onCancel, onSaved }: {
     >
       <div className="flex flex-col gap-4">
         {storeError && <Notice tone="danger">{storeError.message}</Notice>}
-        <PaletteStrip use={use} colors={colors} discrete={discrete} className="h-20 rounded-lg" />
+        {/* 停在加号上：加了之后的样子淡入盖在现在的上面 */}
+        <div className="relative">
+          <PaletteStrip use={use} colors={colors} discrete={discrete} className="h-12" />
+          {colors.length < MAX_DOTS && (
+            <span data-palette-preview={previewing || undefined} className={cn('absolute inset-0 transition-opacity duration-base', previewing ? 'opacity-100' : 'opacity-0')}>
+              <PaletteStrip use={use} colors={[...colors, next]} discrete={discrete} className="h-12" />
+            </span>
+          )}
+        </div>
         <div className="flex min-h-7 items-center gap-2">
           {colors.length <= MAX_DOTS ? (
             <div role="group" aria-label={t('paletteLibrary.colors')} className="flex min-w-0 flex-1 flex-wrap items-center gap-1.5">
@@ -329,9 +377,16 @@ function PaletteEditor({ open, request, record, onClose, onCancel, onSaved }: {
                 />
               ))}
               {colors.length < MAX_DOTS && (
-                <IconButton label={t('paletteLibrary.addColor')} variant="ghost" iconSize="sm" className="rounded-full border border-dashed border-border-strong" data-palette-add onClick={() => setColors((cur) => [...cur, cur[cur.length - 1]])}>
-                  <Plus size={ICON_SIZE.sm} />
-                </IconButton>
+                <AddDot
+                  color={next}
+                  label={t('paletteLibrary.addColor')}
+                  onPreview={setPreviewing}
+                  onAdd={() => {
+                    // 加完先收起预览：不然鼠标还停着，色带接着就演下一种，看着像多加了一个
+                    setPreviewing(false)
+                    setColors((cur) => [...cur, next])
+                  }}
+                />
               )}
             </div>
           ) : (

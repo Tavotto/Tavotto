@@ -223,6 +223,8 @@ Enter / 点选写入文档（一次 commit、一步撤销），Esc 关上画布�
     换回目录方案时快照去掉。改过颜色的配色是新 id，用着旧颜色的画布不会被说成「已经是这一套」。
   - 新建对话框两处共用（`components/palette/PaletteLibraryDialog.tsx`），识别在 `lib/palette/parseColors.ts`：hex、`rgb()`、R / Python 列表、数字表、ParaView / Plotly `.json`、`.cpt`、`.gpl`、RIFF `.pal`。
     认不出就说认不出，不猜一半；不等距的重采样成等距。没有后端的地方（演练场、内嵌画布）不摆「新建」。
+    新建从图上现在的颜色起步（连续色图取五个）；「再加一种」由 `lib/palette/nextColor.ts` 推出，加号里就是那种颜色，悬停时色带先预览。
+  - 「配色库」与新建在同一个对话框里：自建的可编辑、删除（可撤销），点一下就用上；分组由打开它的地方给（`store/paletteLibraryStore.ts`）。
   - 图片取色仍未做。
 - 已知边界：等高线的色图改动写不进导出脚本（对注册名同样如此，既有限制），照旧列进未写出的清单。
 

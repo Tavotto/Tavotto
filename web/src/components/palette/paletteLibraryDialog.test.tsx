@@ -77,6 +77,19 @@ describe('新建', () => {
     expect(create).toHaveBeenCalledWith('palette', '我的配色', { use: 'colormap', colors: ['#0000bf', '#000080', '#ff0000', '#000000'], discrete: false })
   })
 
+  it('加号里就是将要加上的颜色：停上去色带先演给看，点了加的正是它', async () => {
+    await show({ use: 'categorical', seed: { colors: ['#33658a', '#e07a5f'] } })
+    const add = () => one('[data-palette-add]')
+    const promised = add().dataset.paletteAdd
+    await act(async () => add().dispatchEvent(new MouseEvent('pointerover', { bubbles: true })))
+    expect(queryAtMostOne(document.body, '[data-palette-preview]')).not.toBeNull()
+    expect(dotColors()).toHaveLength(2)
+    await click(add())
+    expect(dotColors()).toEqual(['#33658a', '#e07a5f', promised])
+    expect(queryAtMostOne(document.body, '[data-palette-preview]')).toBeNull()
+    expect(add().dataset.paletteAdd).not.toBe(promised)
+  })
+
   it('色号敲在框里没按回车就保存：一起存；认不出的停下说明，不悄悄丢掉', async () => {
     const create = vi.fn(async () => record())
     useProfileStore.setState({ create: create as never })
