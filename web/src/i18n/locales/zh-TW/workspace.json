@@ -323,10 +323,10 @@
     "unsupportedTip": "尚不支援{{title}}：{{reason}}",
     "count_other": "{{count}} 個元素",
     "deleteCopy": "刪除副本",
-    "noPanelTitle": "選取一張可編輯的圖，即可檢視其中的元素",
+    "noPanelTitle": "尚未選取可編輯的圖",
     "noEditableTitle": "畫布上還沒有可編輯的圖",
     "noEditableHint": "只有由指令碼產生的圖，才能編輯圖內物件",
-    "locateEditable": "選取可編輯的圖"
+    "locateEditable": "選取一張"
   },
   "fastEdit": {
     "added": "已將 {{name}} 加入畫布",
