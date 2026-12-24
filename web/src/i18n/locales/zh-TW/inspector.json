@@ -153,19 +153,15 @@
     "presetGroup": "頁面預設集",
     "presets": {
       "double": {
-        "hint": "{{w}} mm：目前出版規範的雙欄寬度",
         "label": "雙欄"
       },
       "full": {
-        "hint": "180×240 mm：整頁版心",
         "label": "整頁"
       },
       "single": {
-        "hint": "{{w}} mm：目前出版規範的單欄寬度",
         "label": "單欄"
       },
       "square": {
-        "hint": "100×100 mm",
         "label": "正方形"
       }
     },

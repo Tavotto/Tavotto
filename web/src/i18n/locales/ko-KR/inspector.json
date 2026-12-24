@@ -153,19 +153,15 @@
     "presetGroup": "페이지 사전 설정",
     "presets": {
       "double": {
-        "hint": "{{w}} mm, 현재 출판 규격의 2단 너비",
         "label": "2단"
       },
       "full": {
-        "hint": "180×240 mm, 전체 페이지 본문 영역",
         "label": "전체 페이지"
       },
       "single": {
-        "hint": "{{w}} mm, 현재 출판 규격의 1단 너비",
         "label": "1단"
       },
       "square": {
-        "hint": "100×100 mm",
         "label": "정사각형"
       }
     },

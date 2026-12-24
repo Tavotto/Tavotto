@@ -46,7 +46,7 @@ export function QuickLayoutPreview() {
             {PRO_NAME}
           </span>
         </div>
-        <p className="type-caption text-ink-2">{t('quickLayout.previewBody', { pro: PRO_NAME })}</p>
+        <p className="type-caption text-ink-2">{t('quickLayout.previewBody')}</p>
       </div>
       {/* 舞台高度固定（按设计比例预留），懒加载期间浮层不变大 */}
       <div

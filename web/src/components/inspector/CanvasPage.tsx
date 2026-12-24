@@ -138,9 +138,11 @@ export function CanvasPage() {
             options={[
               ...PRESETS.map((p) => ({
                 value: p.id,
-                hint: p.label
-                      ? `${Math.round(p.w * 10) / 10} mm`
-                      : cv(`presets.${p.id}.hint`, { w: Math.round(p.w * 10) / 10 }),
+                // 右侧只写尺寸：期刊栏宽与单 / 双栏只有宽度，整页与方形写宽 × 高
+                hint:
+                  p.label || p.id === 'single' || p.id === 'double'
+                    ? `${Math.round(p.w * 10) / 10} mm`
+                    : `${p.w} × ${p.h} mm`,
                 label: (
                   <span data-page-preset={p.id} className="flex min-w-0 items-center gap-2">
                     <PageThumb w={p.w} h={p.h} />

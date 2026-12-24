@@ -268,7 +268,6 @@
       "unavailable": "这张图现在无法导出 EPS。"
     },
     "exported": "导出完成：{{files}}",
-    "signoffReady": "已导出 · {{formats}}",
     "filenameError": {
       "control_char": "文件名里有不可见字符，请重新输入。",
       "dot_only": "「.」和「..」不能用作文件名。",
@@ -3318,7 +3317,6 @@
       "journal_unknown": "期刊库里没有这本期刊。",
       "nothing": "没有能核对的图。"
     },
-    "journalHintPicked": "按 {{journal}} 的作者指南检查",
     "back": "返回",
     "close": "关闭",
     "files": {
@@ -3334,7 +3332,6 @@
     "report": {
       "kicker": "投稿核对报告",
       "open": "看核对报告",
-      "desc": "保存时和图一起放进文件夹。",
       "meta_other": "{{date}} · {{count}} 张图",
       "colFile": "文件",
       "colSize": "尺寸",
@@ -3359,7 +3356,6 @@
       "pendingTip": "先给图 {{n}} 选栏宽",
       "pickTitle": "把投稿文件放到哪个文件夹",
       "title": "保存中",
-      "desc": "图和核对报告写进你选的文件夹。",
       "running": "保存中",
       "checklistTitle": "保存投稿文件",
       "step": {

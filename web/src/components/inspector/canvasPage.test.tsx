@@ -306,7 +306,7 @@ describe('CanvasPage 页面预设宽度读当前出版规范', () => {
     bind({ ...d, widths_mm: { ...d.widths_mm, single: 90 } })
     const opts = await openOptions()
     const single = opts.find((x) => x.querySelector('[data-page-preset="single"]'))!
-    expect(single.textContent).toContain('90 mm')
+    expect(single.textContent).toBe('单栏90 mm')
     await act(async () => single.click())
     expect(useDocumentStore.getState().doc.page.w).toBe(90)
   })
@@ -383,9 +383,9 @@ describe('CanvasPage 页面预设跟着所选期刊（ADR 0155）', () => {
     const opts = await openOptions()
     const text = opts.map((o) => o.textContent).join('|')
     expect(text).toContain('1 栏')
-    expect(text).toContain('57 mm')
+    expect(text).toContain('57 mm')
     expect(text).toContain('2 栏')
-    expect(text).toContain('121 mm')
+    expect(text).toContain('121 mm')
     expect(text).not.toContain('单栏')
   })
 
