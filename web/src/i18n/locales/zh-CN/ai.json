@@ -349,7 +349,18 @@
     "useOther": "改用 {{name}}",
     "cardTitle": "机理图",
     "cardSummary": "每个部分都可以继续修改",
-    "cardApplied": "已放入画布"
+    "cardApplied": "已放入画布",
+    "links": {
+      "open": "查看关系",
+      "title": "请逐条核对图中的关系",
+      "outside": "图外",
+      "issue": {
+        "missing": "图上未找到对应的箭头",
+        "headless": "箭头方向不明确",
+        "reversed": "箭头方向可能相反",
+        "far": "箭头可能未指到位"
+      }
+    }
   },
   "dataChat": {
     "cards": {

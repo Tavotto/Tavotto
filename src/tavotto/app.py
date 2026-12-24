@@ -21194,6 +21194,8 @@ def _vector_edit_thread(
                     "changes": [],
                 }
             result = {**result, "ops": ops, "unhandled": unhandled, "unmeasured": unmeasured}
+            if drawing and (links := engine_changeplan.drawing_links(ops, canvas.get("page"))):
+                result["links"] = links  # 图中的关系，卡片上「查看关系」逐条核对
             if review is not None:
                 result["review"] = review
             if screenshots_sent:

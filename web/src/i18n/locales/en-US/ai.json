@@ -359,7 +359,18 @@
     "useOther": "Use {{name}}",
     "cardTitle": "Diagram",
     "cardSummary": "Every part stays editable",
-    "cardApplied": "Placed on the canvas"
+    "cardApplied": "Placed on the canvas",
+    "links": {
+      "open": "review relationships",
+      "title": "Please check each relationship in the figure",
+      "outside": "Outside",
+      "issue": {
+        "missing": "No matching arrow found in the figure",
+        "headless": "The arrow’s direction is unclear",
+        "reversed": "The arrow may point the wrong way",
+        "far": "The arrow may stop short of its target"
+      }
+    }
   },
   "dataChat": {
     "cards": {

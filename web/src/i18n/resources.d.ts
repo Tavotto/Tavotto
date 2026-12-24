@@ -1272,6 +1272,17 @@ export default interface Resources {
       "entry": "绘制机理图",
       "entryEarly": "绘制机理图 · {{pro}} 超前体验",
       "hint": "写下主题与要点，推荐选用智能程度较高的模型。",
+      "links": {
+        "issue": {
+          "far": "箭头可能未指到位",
+          "headless": "箭头方向不明确",
+          "missing": "图上未找到对应的箭头",
+          "reversed": "箭头方向可能相反"
+        },
+        "open": "查看关系",
+        "outside": "图外",
+        "title": "请逐条核对图中的关系"
+      },
       "ownAi": "{{agent}} 暂不支持绘制机理图，请使用你的 AI 订阅。",
       "placeholder": "例如：锂离子电池充放电时，离子与电子的流向",
       "title": "想画一张什么图？",
