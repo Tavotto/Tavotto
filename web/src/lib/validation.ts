@@ -32,7 +32,7 @@ import type { ExportRoute } from './exportRoute'
 import { formatMessage, msg, type UiMessage } from '@/i18n'
 import type { Manifest, PanelInfo } from './api'
 import { exactPanelRender, type PanelRender } from '@/store/renderStore'
-import { figuresOf } from './figuresOf'
+import { singleFigureOf } from './figuresOf'
 import { fixOptions, fixRoute, LEGEND_FOLLOW_RULE, planFix } from './issueFix'
 import { legendFollowTarget } from './legendModel'
 import { severityOf, type PublicationProfile, type Severity } from './profile'
@@ -335,10 +335,10 @@ export function validateCanvas(
   sources?: PanelSourceEvidence,
 ): CanvasResult {
   const result = resultOf(input, documentId, buildSpec(input.doc, assets, render, sources), render)
-  // 单图编辑（画布上恰好一张图，隐藏的也计）没有页面：舞台不画页面纸、导出是图本身（ADR 0028 / 0031 §original），
+  // 单图编辑（画布上恰好一张图，隐藏的也计，且没有标记按页面显示）没有页面：舞台不画页面纸、导出是图本身（ADR 0028 / 0031 §original），
   // 文档里留着的页面尺寸（默认 150 × 100…）与这张图比没有意义——画布摆放类规则（越界 / 页边距 / 重叠）不判，
   // 否则一张没动过的大图一打开就被「超出页面范围」阻断。第二张图进来就是排版，规则原样回来。
-  if (figuresOf(input.doc.objects).length !== 1) return result
+  if (!singleFigureOf(input.doc)) return result
   const keep = (code: string) => appliesToOriginal(code)
   return {
     ...result,

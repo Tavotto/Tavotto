@@ -6,6 +6,7 @@ export default interface Resources {
         "changed": {
           "again": "重新回答",
           "figure": "图已修改，本回答基于修改前的图。",
+          "figureChecks": "图已修改：清单已重新核对，灰色图标的项未能核对。",
           "figureData": "图已修改：下方数据已更新，结论仍基于修改前的图。",
           "standard": "出版规范已更换，本回答基于原规范。",
           "standardData": "出版规范已更换：下方数据已更新，结论仍基于原规范。"
@@ -93,6 +94,7 @@ export default interface Resources {
         },
         "tuneDown": "减小",
         "tuneSample": "字",
+        "tuneStop": "取消预览",
         "tuneUp": "增大",
         "useColormap": "把色条的色带换成 {{name}}",
         "usePalette": "把配色换成 {{name}}（{{colors}}）",
@@ -790,6 +792,10 @@ export default interface Resources {
         "showDone": "查看素材",
         "stop": "停止"
       },
+      "blocks": {
+        "lead_other": "这张工作表里有 {{count}} 块数据可以绘图，请选择一块。",
+        "row": "数据块"
+      },
       "candidate": {
         "bar_err": {
           "title": "柱 + 误差棒",
@@ -799,6 +805,10 @@ export default interface Resources {
           "title": "柱 + 误差棒",
           "why": "各组均值一目了然，误差棒是{{error}}；个别点会藏在柱里。"
         },
+        "beeswarm": {
+          "title": "SHAP 蜂群图",
+          "why": "每个圆点为一个样本，横轴为对预测的贡献；颜色表示该特征取值由低到高。"
+        },
         "box_points": {
           "title": "箱线 + 原始点",
           "why": "看每组的中位数和分布范围，点保留了每个观测。"
@@ -806,6 +816,14 @@ export default interface Resources {
         "box_points_single": {
           "title": "箱线 + 原始点",
           "why": "看中位数和分布范围，点保留了每个观测。"
+        },
+        "bubble": {
+          "title": "气泡图",
+          "why": "每个圆点为一行数据，圆的面积与第三个量成正比。"
+        },
+        "curves_3d": {
+          "title": "三维曲线图",
+          "why": "每条曲线按其所在位置前后排开，便于观察随位置的变化。"
         },
         "density": {
           "title": "密度曲线",
@@ -819,9 +837,17 @@ export default interface Resources {
           "title": "累积分布",
           "why": "不分箱地比较各组的整体分布。"
         },
+        "event_raster": {
+          "title": "事件栅格图",
+          "why": "每行为一次试验，每条短竖线为一个事件；同一条件的试验排在一起。"
+        },
         "field_map": {
           "title": "平面分布图",
           "why": "按数值为每个位置着色，直观呈现该量在平面上的分布。"
+        },
+        "forest": {
+          "title": "森林图",
+          "why": "每行表示一个对象，方块为估计值，横线为表中给出的置信区间。"
         },
         "grouped_bar": {
           "title": "分组柱",
@@ -859,6 +885,10 @@ export default interface Resources {
           "title": "每个对象一条线",
           "why": "同一对象的重复测量连成线，看每个对象各自怎么变。"
         },
+        "network": {
+          "title": "环形网络图",
+          "why": "连线由来源指向目标，线宽表示权重大小，颜色区分正负。"
+        },
         "other": {
           "title": "这种画法",
           "why": "用这份数据画出来的一种样子。"
@@ -867,6 +897,18 @@ export default interface Resources {
           "title": "配对连线",
           "why": "同一对象在两种条件下的测量值以线段相连，便于观察各对象的变化。"
         },
+        "peak_fit": {
+          "title": "分峰拟合图",
+          "why": "圆点为原始数据，曲线为表中给出的背景、包络线与各个峰。"
+        },
+        "peak_fit_raised": {
+          "title": "分峰拟合图",
+          "why": "圆点为原始数据，曲线为表中给出的背景、包络线与各个峰；各峰已叠加背景后绘制。"
+        },
+        "pie": {
+          "title": "饼图",
+          "why": "各部分合计为一个整体；部分较多或相差不大时，点图更便于比较。"
+        },
         "points_err": {
           "title": "点 + 误差棒",
           "why": "表里已经是各组的均值，直接画出来。"
@@ -874,6 +916,10 @@ export default interface Resources {
         "points_mean": {
           "title": "原始点 + 均值",
           "why": "每个点都画出来，再标出各组均值，能同时看到差别和离散程度。"
+        },
+        "radar": {
+          "title": "雷达图",
+          "why": "每个方向为一个指标，所有指标共用从 0 起的同一刻度。"
         },
         "ranking_bar": {
           "title": "排序柱图",
@@ -889,6 +935,18 @@ export default interface Resources {
           "why": "每个类别一个值，从高到低排好，看谁高谁低。",
           "why_multi": "每个类别的几个值并排在同一列，按第一列从高到低排好，看谁高谁低。"
         },
+        "ridgeline": {
+          "title": "山脊图",
+          "why": "每条曲线为一个条件下的分布，依次错开排列，便于比较形状与位置。"
+        },
+        "ridges_3d": {
+          "title": "立体山脊图",
+          "why": "每条曲线为一个条件下的分布，按各条件的实际位置前后排开。"
+        },
+        "sankey": {
+          "title": "桑基图",
+          "why": "流的宽度与数量成正比，从左到右依次经过各个阶段。"
+        },
         "scatter": {
           "title": "散点",
           "why": "每个点是一个观测，看两个量的关系。"
@@ -901,9 +959,21 @@ export default interface Resources {
           "title": "散点 + y = x 参考线",
           "why": "两列对应同一指标，两轴等比例显示；点离参考线越远，两者差异越大。"
         },
+        "shap_dashboard": {
+          "title": "SHAP 组合图",
+          "why": "左侧为各特征的平均绝对贡献，右侧为每个样本的贡献；有特征分组时，圆环表示各组占比。"
+        },
+        "signal_stack": {
+          "title": "信号堆叠图",
+          "why": "每条线为一个通道，依次错开排列；只平移、不缩放，右侧附比例尺。"
+        },
         "stacked_bar": {
           "title": "堆叠柱",
           "why": "每根柱表示一个整体，分段显示各组成部分所占的比例。"
+        },
+        "tauc": {
+          "title": "Tauc 图",
+          "why": "横轴为光子能量，纵轴为 Tauc 值；拟合线与带隙均取自表中，不另行计算。"
         },
         "trend_facets": {
           "title": "上下分格折线",
@@ -967,6 +1037,18 @@ export default interface Resources {
       "feedback": {
         "entry": "反馈绘图问题"
       },
+      "gallery": {
+        "back": "返回",
+        "blandAltman": {
+          "title": "Bland-Altman 图",
+          "why": "圆点为每对测量的差值，横线为表中给出的偏倚与一致性界限。"
+        },
+        "browse": "浏览图库",
+        "notFit": "这张表不适合画成「{{name}}」，已显示推荐的画法。",
+        "sample": "示例数据",
+        "title": "图库",
+        "useMine": "使用我的数据"
+      },
       "glyphGap": "图中部分文字缺少可用字体，将显示为方框。",
       "groupLevels": {
         "filter": "筛选",
@@ -1001,6 +1083,7 @@ export default interface Resources {
         "reconnect": "重新连接"
       },
       "list": {
+        "blocks_other": "{{count}} 块数据",
         "connect": "连接数据文件夹",
         "empty": "项目里还没有数据文件",
         "fileMeta": "{{rows}} 行 · {{columns}} 列",
@@ -1234,6 +1317,29 @@ export default interface Resources {
       "title": "脚本改动",
       "unchanged_other": "未改动 {{count}} 行",
       "zoomTip": "放大查看完整 diff"
+    },
+    "draw": {
+      "cardApplied": "已放入画布",
+      "cardSummary": "每个部分都可以继续修改",
+      "cardTitle": "机理图",
+      "entry": "绘制机理图",
+      "entryEarly": "绘制机理图 · {{pro}} 超前体验",
+      "hint": "写下主题与要点，推荐选用智能程度较高的模型。",
+      "links": {
+        "issue": {
+          "far": "箭头可能未指到位",
+          "headless": "箭头方向不明确",
+          "missing": "图上未找到对应的箭头",
+          "reversed": "箭头方向可能相反"
+        },
+        "open": "查看关系",
+        "outside": "图外",
+        "title": "请逐条核对图中的关系"
+      },
+      "ownAi": "{{agent}} 暂不支持绘制机理图，请使用你的 AI 订阅。",
+      "placeholder": "例如：锂离子电池充放电时，离子与电子的流向",
+      "title": "想画一张什么图？",
+      "useOther": "改用 {{name}}"
     },
     "duration": {
       "minutes": "{{m}}m {{s}}s",
@@ -1887,6 +1993,15 @@ export default interface Resources {
     }
   },
   "dialogs": {
+    "announcement": {
+      "dismiss": "暂不",
+      "styleBrush": {
+        "action": "打开样式刷",
+        "body": "样式刷可以保存一张图的颜色、线条与字体，点击即可套用到其他图。",
+        "sample": "论文样式",
+        "title": "喜欢的样式，一点即可套用"
+      }
+    },
     "closeGuard": {
       "body": "关闭前要保存吗？不保存的话，本机草稿也会留着，下次打开可以恢复。",
       "discard": "不保存",
@@ -2354,8 +2469,10 @@ export default interface Resources {
         "preferred_formats_export_default": "默认导出格式",
         "text_weight_policy": "字重",
         "v2_color_mode": "色彩模式",
+        "v2_figure_piece_width_cm": "单图宽",
         "v2_figure_piece_width_in": "单图宽",
         "v2_figure_piece_width_mm": "单图宽",
+        "v2_figure_size_max_cm": "图幅上限",
         "v2_figure_size_max_in": "图幅上限",
         "v2_figure_size_max_mm": "图幅上限",
         "v2_file_format": "文件格式",
@@ -2363,6 +2480,7 @@ export default interface Resources {
         "v2_font_size_pt": "字号",
         "v2_min_line_width_pt": "线宽",
         "v2_raster_dpi_dpi": "位图",
+        "v2_width_cm": "图宽",
         "v2_width_in": "图宽",
         "v2_width_mm": "图宽",
         "widths_mm_double": "双栏",
@@ -3235,6 +3353,10 @@ export default interface Resources {
         "brush": {
           "line": "一张图的样式，点击套到其他图",
           "name": "样式刷"
+        },
+        "diagram": {
+          "line": "从零画一整张，超前体验",
+          "name": "机理图绘制"
         },
         "quickLayout": {
           "line": "几张图，排成一版",
@@ -5698,7 +5820,7 @@ export default interface Resources {
       "origin_copy_text_opacity": "部分设置只能近似保存，请先预览。",
       "origin_copy_title_layout": "部分设置只能近似保存，请先预览。",
       "origin_copy_title_position": "部分设置只能近似保存，请先预览。",
-      "origin_copy_unavailable": "未能保存 Origin 副本。",
+      "origin_copy_unavailable": "未能保存 Origin 副本，编辑仍在，可先保存排版。",
       "origin_copy_viewport": "部分设置只能近似保存，请先预览。",
       "origin_import_source_invalid": "这份 Origin 工程的原件引用无效。",
       "origin_import_source_unavailable": "当前工作区中找不到对应的 Origin 工程原件。",
@@ -6938,7 +7060,6 @@ export default interface Resources {
       "safeAreaOff": "关闭",
       "safeAreaTip": "仅作参考，不影响导出",
       "show": "显示",
-      "singleEdit": "单图编辑",
       "size": "尺寸",
       "sizeMeta": "{{w}} × {{h}} mm",
       "snap": "自动对齐",
@@ -6988,7 +7109,10 @@ export default interface Resources {
       "swap": "横竖交换",
       "transparent": "透明",
       "transparentBg": "透明背景",
-      "viewAids": "辅助显示"
+      "viewAids": "辅助显示",
+      "viewFigure": "单图",
+      "viewMode": "显示方式",
+      "viewPage": "页面"
     },
     "closePanel": "关闭右侧面板",
     "control": {
@@ -8178,6 +8302,7 @@ export default interface Resources {
       "color": "颜色",
       "font": "字体",
       "fontFromGeneric": "来自脚本里的「{{generic}}」字体设置",
+      "fontMissingDrawn": "本机未安装此字体，图中实际使用 {{face}}。",
       "fontMissingHint": "未安装，已用其他字体代替。",
       "fontMissingTag": "（未安装）",
       "fontNoMatch": "没有匹配的字体",
@@ -8475,13 +8600,13 @@ export default interface Resources {
     },
     "workspace": {
       "createFailed": "未成功新建「{{name}}」。",
-      "current": "当前",
       "currentActions": "当前项目的更多操作",
       "emptyRecent": "打开过的项目会出现在这里",
       "filter": "按名称或路径筛选",
       "filterLabel": "筛选项目",
       "hint": "项目是你的脚本文件夹；一个项目可以有多份排版。",
       "hintLabel": "关于项目与排版",
+      "layoutCount_other": "{{count}} 份排版",
       "listLabel": "{{section}}项目",
       "moveDown": "下移",
       "moveUp": "上移",
@@ -8491,7 +8616,6 @@ export default interface Resources {
       "openFolder": "打开文件夹…",
       "openInNewTab": "在新标签页打开",
       "openMissing": "无法找到「{{name}}」文件夹。",
-      "openedElsewhere": "已打开",
       "pin": "收藏",
       "pinLabel": "收藏 {{name}}",
       "pinned": "收藏",
@@ -8506,7 +8630,6 @@ export default interface Resources {
       "revealInFileManager": "在文件管理器中打开",
       "revealInFinder": "在 Finder 中打开",
       "rowActions": "{{name}} 的更多操作",
-      "scriptCount_other": "{{count}} 个已关联脚本",
       "unpin": "取消收藏",
       "unpinLabel": "取消收藏 {{name}}"
     }
@@ -8774,22 +8897,21 @@ export default interface Resources {
     "chartBind": {
       "addSeries": "添加一条",
       "apply": "绑定计算图表",
-      "axesHint": "填原图坐标轴两端的刻度值",
       "axesNodes": "要替换的轴区域节点（每行一个）",
       "axesNodesHelp": "选择原图中的轴、刻度和标签区域；这些区域会按数据重算。未选择的注释与装饰保持原样。",
-      "axesRead": "已从原图读出，请核对",
       "axesReadOne": "{{read}} 轴已从原图读出，{{todo}} 轴请填两端的刻度值",
       "axis": {
         "x": "X 轴校准（两个参考值）",
         "y": "Y 轴校准（两个参考值）"
       },
       "beforeUpgrade": "计算图表升级前（{{time}}）",
+      "binGridTitle": "分箱矩阵",
+      "binMatrixTitle": "分箱矩阵 · {{rows}} × {{cols}}",
       "cancel": "取消",
       "categorical": "类别轴",
       "categoriesCol": "类别数据列",
-      "colorbarNode": "色条区域节点",
+      "colorbarNode": "色条",
       "columnDifference": "{{result}} = {{left}} − {{right}}。修改任一输入列后，差值会自动更新。",
-      "columnsFound_other": "已读入 {{count}} 行 · {{columns}}",
       "computed": "重算预览",
       "confirm": "应用到图上",
       "confirmFailed": "未写入计算图表：{{error}}",
@@ -8808,6 +8930,7 @@ export default interface Resources {
       "generating": "正在计算…",
       "gridData": "网格数据（每行一行数值）",
       "gridLabels": "单元格标签（用制表符分列）",
+      "gridTitle": "数值矩阵",
       "headerComment": "注释",
       "headerLabel": "长名称",
       "headerParameter": "用户参数",
@@ -8841,12 +8964,14 @@ export default interface Resources {
         "title": "图例区域（重算后的条目跟随各自的系列）"
       },
       "manualBinning": "柱高对应下方矩阵数值，修改单元格即可调整。",
-      "matrixCells": "矩阵（{{rows}} 行 × {{cols}} 列）",
+      "matrixCells": "数值矩阵 · {{rows}} × {{cols}}",
       "matrixColumn": "列",
       "matrixRow": "行",
-      "matrixValue": "数值（NA 表示缺测）",
+      "matrixValue": "值",
+      "matrixValueHelp": "填 NA 表示缺测",
       "menu": "用数据重算这张图",
-      "minSectorLabelPercent": "隐藏占比低于此值的标签（%）",
+      "minSectorLabelPercent": "标签下限",
+      "minSectorLabelPercentHelp": "占比低于此值的扇区不显示标签",
       "more": "更多设置",
       "nodesLabel": "节点数",
       "numeric": "数值轴",
@@ -8854,15 +8979,10 @@ export default interface Resources {
       "otherBoundary": "另一条 Y 边界",
       "otherMarks": "其他图元",
       "paletteSlot": "调色板第 {{index}} 色",
-      "panelBindings": "各面板使用的数据列",
-      "panelColumns": "面板 {{panel}} · {{columns}}",
-      "panelInspector": "在画布上选中坐标轴、曲线或图例即可编辑。",
       "pasteFirst": "先粘贴数据",
       "pickColumn": "选一列",
       "preview": "预览效果",
-      "previewHere": "填写右侧内容后，点击「预览效果」对照",
       "previewNeeds": "先粘贴数据并选好 X、Y 列",
-      "previewReady": "点击「预览效果」对照",
       "rect": "绘图区（x y 宽 高）",
       "rectHeight": "绘图区高度",
       "rectWidth": "绘图区宽度",
@@ -8872,8 +8992,10 @@ export default interface Resources {
       "restoredHelp": "数据、坐标轴与系列已预填。检查对照预览，确认后应用到当前图。",
       "restoredTitle": "已从图里读出上次的数据，核对后即可应用",
       "retryScene": "重新读取原图",
-      "ringGap": "环间距（环厚的 %）",
-      "ringHole": "中心孔（外半径的 %）",
+      "ringGap": "环间距",
+      "ringGapHelp": "占环厚的百分比",
+      "ringHole": "中心孔",
+      "ringHoleHelp": "占外半径的百分比",
       "ringLayout": "绘图区 {{panel}} 的圆环",
       "rootPalette": "一级分类配色",
       "savedBoxStatistics": "部分组的箱线沿用原统计值，改数据仅更新散点。",
@@ -8882,14 +9004,16 @@ export default interface Resources {
       "scaleLog": "对数",
       "secondPosition": "参考位置 2（轴比例）",
       "secondValue": "参考数值 2",
-      "sectorRadius": "外半径（绘图区内切圆的 %）",
-      "sectorSweep": "扇区总角度（°）",
+      "sectorRadius": "外半径",
+      "sectorRadiusHelp": "占绘图区内切圆的百分比",
+      "sectorSweep": "扇区总角度",
       "series": "系列（节点 / x 列 / y 列）",
       "seriesNode": "原图里的线",
       "seriesType": "系列类型",
       "stepAxes": "对齐原图坐标轴",
       "stepData": "粘贴数据",
       "stepSeries": "选择要重算的线",
+      "tableSize": "{{rows}} 行 · {{cols}} 列",
       "tag": {
         "axis": "坐标轴",
         "group": "组合",
@@ -9278,6 +9402,7 @@ export default interface Resources {
       "setJournal": "选择期刊",
       "setOpacity": "修改不透明度",
       "setPageSize": "修改画布尺寸",
+      "setPageView": "切换画布显示方式",
       "setProp": "修改{{prop}}",
       "setPublicationProfile": "设置出版规范",
       "setRasterKind": "修改图的种类",
@@ -9494,7 +9619,8 @@ export default interface Resources {
       "stale": "脚本已更新",
       "stop": "停止",
       "stopHint": "停止本次构建，之后可重新运行。",
-      "stopped": "已停止"
+      "stopped": "已停止",
+      "tunePreview": "预览，尚未应用"
     },
     "pathfinder": {
       "blockedEmbedded": "此处无法使用，请在 Tavotto 桌面版或浏览器里打开",

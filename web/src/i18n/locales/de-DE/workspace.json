@@ -361,6 +361,7 @@
     "untitled": "Unbenanntes Layout"
   },
   "history": {
+    "setPageView": "Leinwandansicht ändern",
     "setFrameStyleTokens": "Stilvariablen des Rahmens bearbeiten",
     "setStyleTokens": "Stilvariablen bearbeiten",
     "addArrow": "Pfeil hinzufügen",
@@ -645,6 +646,7 @@
     "widthPrefix": "B "
   },
   "panelBadge": {
+    "tunePreview": "Vorschau, nicht angewendet",
     "approxPreview": "Ungefähre Vorschau",
     "approxPreviewHint": "Vorerst wird das Original vom Datenträger angezeigt – Ihre Änderungen an der Abbildung sind darin noch nicht berücksichtigt.",
     "error": "Rendern fehlgeschlagen",
@@ -2310,8 +2312,6 @@
     "stepData": "Daten einfügen",
     "stepSeries": "Neu zu berechnende Linien auswählen",
     "stepAxes": "Ursprüngliche Achsen abgleichen",
-    "columnsFound_one": "{{count}} Zeile · {{columns}}",
-    "columnsFound_other": "{{count}} Zeilen · {{columns}}",
     "to": "bis",
     "more": "Weitere Einstellungen",
     "tag": {
@@ -2323,14 +2323,10 @@
       "axis": "Achse"
     },
     "pickColumn": "Spalte auswählen",
-    "axesHint": "Geben Sie die Teilstrichwerte an beiden Enden jeder Achse des Originals ein",
-    "axesRead": "Aus dem Original gelesen – bitte nur noch prüfen",
     "axesReadOne": "Achse {{read}} wurde aus dem Original gelesen; geben Sie für Achse {{todo}} die Teilstrichwerte ein",
     "otherMarks": "Weitere Elemente",
     "pasteFirst": "Zuerst Daten einfügen",
-    "previewNeeds": "Fügen Sie zuerst Daten ein und wählen Sie die x- und y-Spalte aus",
-    "previewHere": "Füllen Sie die rechte Seite aus und wählen Sie dann „Vorschau“, um hier zu vergleichen",
-    "previewReady": "Wählen Sie „Vorschau“, um hier zu vergleichen"
+    "previewNeeds": "Fügen Sie zuerst Daten ein und wählen Sie die x- und y-Spalte aus"
   },
   "dataDrawer": {
     "count_one": "{{count}} Datendatei",

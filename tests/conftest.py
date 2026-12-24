@@ -20,6 +20,7 @@ import pytest
 
 from support import (
     hang_watchdog as _hang,
+    product_timers as _product_timers,
     render_children as _render_children,
     shard as _shard,
     system_fonts_shim as _system_fonts_shim,
@@ -408,6 +409,16 @@ def _stop_ai_owner_loop_started_by_this_test():
         return
     sys.modules["tavotto.engine.ai_bridge"].stop_owner_loop(10)
     assert not mine.is_alive(), "本用例起的 AI 属主心跳线程停不下来"
+
+
+@pytest.fixture(autouse=True)
+def _cancel_product_timers_started_by_this_test():
+    """产品起的延时回调（受管安装 30 分钟后回收旧代等）不留给后面的用例，见 `support/product_timers.py`。
+    只取消这条用例起的。"""
+    before = _product_timers.live()
+    yield
+    stuck = _product_timers.cancel(_product_timers.live() - before)
+    assert not stuck, f"本用例起的 Timer 停不下来：{stuck}"
 
 
 @pytest.fixture(autouse=True)

@@ -439,6 +439,24 @@ describe('不同原因 / 其他失败类型', () => {
     await act(async () => probeRoot.unmount())
   })
 
+  it('没装这张卡的应用（试用版、MCP 内嵌画布）里，属性栏不让位：失败与重试只有它能说', async () => {
+    let covers: boolean | undefined
+    const Probe = () => {
+      covers = useFailureCardCovers('pb')
+      return null
+    }
+    const b = panel('pb', 'Fig_b.pdf')
+    seed(b)
+    const probeRoot = createRoot(document.createElement('div'))
+    await act(async () => probeRoot.render(<Probe />))
+    fail(b, { code: 'script_error', module: '', dependencyRepair: null, error: literal('出错') })
+    await act(async () => {})
+    expect(covers, '卡在场').toBe(true)
+    await act(async () => root.render(null))
+    expect(covers, '失败组还在，卡没装').toBe(false)
+    await act(async () => probeRoot.unmount())
+  })
+
   it('「查看详情」选中那张图（右侧属性栏的入口）：环境类失败它是主按钮', async () => {
     const b = panel('pb', 'Fig_b.pdf')
     seed(b)

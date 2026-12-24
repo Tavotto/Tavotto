@@ -56,6 +56,7 @@ export function standardRules(p: PublicationProfile): Record<string, RuleValue> 
   strs('raster_formats', p.preferred_formats?.raster)
   if (Array.isArray(p.line_widths_pt) && p.line_widths_pt.length) out.line_widths_pt = p.line_widths_pt.filter(isNum).map(String)
   num('legend_min_font_size_pt', p.legend_policy?.min_font_size_pt)
+  num('legend_max_font_size_pt', p.legend_policy?.max_font_size_pt)
   if (Array.isArray(p.allowed_aspect_ratios) && p.allowed_aspect_ratios.length) {
     out.allowed_aspect_ratios = p.allowed_aspect_ratios.map((a) => a.id).filter(Boolean)
   }

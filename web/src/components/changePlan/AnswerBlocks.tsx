@@ -8,7 +8,7 @@
  * 版式守设计宪法第十八节：回答是阅读面不装卡；正文 `type-reading`；整段至多一颗实心主按钮；状态只用图标颜色，不用底色块与左侧竖线。
  */
 import { colormapGradient } from '@/components/inspector/controls/colormapStops'
-import { useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useId, useRef, useState } from 'react'
 import { Markdown } from '@/components/ai/Markdown'
 import { Button, IconButton } from '@/components/ui/Button'
 import { NumberField } from '@/components/ui/Input'
@@ -17,14 +17,17 @@ import { Segmented } from '@/components/ui/Segmented'
 import { Select } from '@/components/ui/Select'
 import { Check as CheckIcon, ChevronRight, Minus, Plus, TriangleAlert, X } from '@/components/ui/icons'
 import { listRowClass } from '@/components/ui/listRow'
-import type { ChangePlanAnswer, ChangePlanAnswerField, ChangePlanAnswerFit, ChangePlanAnswerJournals, ChangePlanAnswerLook, ChangePlanOptionRef, ChangePlanAnswerTune, ChangePlanAnswerVision } from '@/lib/api'
+import type { AnswerPreview, ChangePlanAnswer, ChangePlanAnswerField, ChangePlanAnswerFit, ChangePlanAnswerJournals, ChangePlanAnswerLook, ChangePlanOptionRef, ChangePlanAnswerTune, ChangePlanAnswerVision } from '@/lib/api'
 import { FigureThumb } from './FigureThumb'
 import { useInteractionStore } from '@/store/interactionStore'
 import { useUiStore } from '@/store/uiStore'
 import { cn } from '@/lib/utils'
 import { AnswerLook, AnswerSketch } from './answerSketches'
+import { renderKeyOf } from '@/store/renderStore'
+import { useDocumentStore } from '@/store/documentStore'
+import { canTunePreview, useTunePreviewStore } from '@/store/tunePreviewStore'
 import { AnswerRelations } from './AnswerRelations'
-import type { AnswerChanged } from './useLiveAnswer'
+import type { AnswerChanged, LiveCheck } from './useLiveAnswer'
 import { cp } from './changePlanModel'
 
 const STATUS = {
@@ -149,7 +152,7 @@ export function AskForm({ fields, say, onSay }: { fields: ChangePlanAnswerField[
   )
 }
 
-type PointProps = { onMouseEnter: () => void; onMouseLeave: () => void; onFocus: () => void; onBlur: () => void; 'data-answer-point': string }
+type PointProps = { onMouseEnter: () => void; onMouseLeave: () => void; onFocus: () => void; onBlur: () => void; 'data-answer-point'?: string }
 
 /**
  * 指向图中元素（第二期）：行上带 gid（后端只放当前元素表里的）时，鼠标停上 / 键盘聚焦 = 画布上那个元素的悬停框（同画布自己的 hover）。
@@ -182,11 +185,32 @@ const fmt = (v: number) => String(Math.round(v * 100) / 100)
 const stepOf = (t: ChangePlanAnswerTune) => (t.unit === 'mm' ? 1 : 0.5)
 
 // 可调数值（第二期）：建议值进步进框，可再调；右边是真实大小的样字 / 线；「确定」把调好的值接在那句话后面发回助手
-function Tune({ items, say, onSay }: { items: ChangePlanAnswerTune[]; say: string; onSay?: (t: string) => void }) {
+function Tune({ items, say, onSay, panelId, planId }: { items: ChangePlanAnswerTune[]; say: string; onSay?: (t: string, fromOption?: ChangePlanOptionRef) => void; panelId?: string; planId?: string }) {
   const [values, setValues] = useState<number[]>(() => items.map((t) => t.to))
+  // 每一项都对得上图里的元素：调数时画布照着重画，点「确定」按这些数直接出方案、不问模型。有一项对不上就都照旧（只画一半会骗人）
+  const direct = !!planId && items.every((t) => t.targets?.length)
+  const owner = useId()
+  const previewing = useTunePreviewStore((s) => s.active?.owner === owner)
+  const canPreview = direct && !!panelId && !!onSay
+  const tune = (i: number, next: (x: number) => number) => {
+    const clamp = (v: number) => Math.min(items[i].max ?? Infinity, Math.max(items[i].min ?? 0, v))
+    const now = values.map((x, j) => (j === i ? clamp(next(x)) : x))
+    setValues(now)
+    if (!canPreview) return
+    const panel = useDocumentStore.getState().doc.objects.find((o) => o.id === panelId)
+    if (panel?.type !== 'panel' || !canTunePreview(panel)) return
+    useTunePreviewStore.getState().show({
+      owner,
+      panelId,
+      docKey: renderKeyOf(panel),
+      changes: items.flatMap((t, j) => (t.targets ?? []).map((x) => ({ ...x, value: now[j] }))),
+    })
+  }
+  // 离开这条回答（发了下一句、换图、收起助手）：画布恢复原样
+  useEffect(() => () => useTunePreviewStore.getState().stop(owner), [owner, canPreview, panelId])
   const submit = () => {
     const picked = items.map((t, i) => `${t.label}：${fmt(values[i])}${t.unit ? ` ${t.unit}` : ''}`).join('；')
-    onSay?.(say ? `${say}（${picked}）` : picked)
+    onSay?.(say ? `${say}（${picked}）` : picked, direct ? { plan_id: planId, values } : undefined)
   }
   return (
     <div className="flex flex-col gap-1.5 py-1" role="group" data-answer-tune>
@@ -196,39 +220,51 @@ function Tune({ items, say, onSay }: { items: ChangePlanAnswerTune[]; say: strin
           <span className="type-meta w-14 shrink-0 text-right">{t.from !== undefined ? `${fmt(t.from)}${t.unit ? ` ${t.unit}` : ''} →` : ''}</span>
           {onSay ? (
             <span className="flex items-center gap-0.5">
-              <IconButton label={cp('answer.tuneDown')} iconSize="sm" variant="ghost" onClick={() => setValues((old) => old.map((x, j) => (j === i ? Math.max(0, x - stepOf(t)) : x)))} data-answer-tune-down>
+              <IconButton label={cp('answer.tuneDown')} iconSize="sm" variant="ghost" onClick={() => tune(i, (x) => x - stepOf(t))} data-answer-tune-down>
                 <Minus size={ICON_SIZE.sm} />
               </IconButton>
               <NumberField
                 value={values[i]}
-                onChange={(v) => setValues((old) => old.map((x, j) => (j === i ? v : x)))}
+                onChange={(v) => tune(i, () => v)}
                 step={stepOf(t)}
-                min={0}
-                max={t.unit === 'mm' ? 500 : 100}
+                min={t.min ?? 0}
+                max={t.max ?? (t.unit === 'mm' ? 500 : 100)}
                 precision={2}
                 unit={t.unit || undefined}
                 ariaLabel={t.label}
                 className="w-20"
               />
-              <IconButton label={cp('answer.tuneUp')} iconSize="sm" variant="ghost" onClick={() => setValues((old) => old.map((x, j) => (j === i ? x + stepOf(t) : x)))} data-answer-tune-up>
+              <IconButton label={cp('answer.tuneUp')} iconSize="sm" variant="ghost" onClick={() => tune(i, (x) => x + stepOf(t))} data-answer-tune-up>
                 <Plus size={ICON_SIZE.sm} />
               </IconButton>
             </span>
           ) : (
             <span className="type-number text-ink">{fmt(t.to)}{t.unit ? ` ${t.unit}` : ''}</span>
           )}
-          {/* 样字 / 样线紧挨着步进框：调数 → 旁边跟着变（agy 审后） */}
+          {/* 样字 / 样线紧挨着步进框：调数 → 旁边跟着变（agy 审后）；画布能照着重画时不再画 */}
           <span className="ml-3 flex h-7 min-w-10 shrink-0 items-center" aria-hidden>
-            {t.sample === 'text' && t.unit === 'pt' && <span className="leading-none text-ink" style={{ fontSize: `${values[i]}pt` }}>{cp('answer.tuneSample')}</span>}
-            {t.sample === 'line' && t.unit === 'pt' && <span className="w-10 rounded-full bg-ink" style={{ height: `${values[i]}pt` }} />}
+            {!canPreview && t.sample === 'text' && t.unit === 'pt' && <span className="leading-none text-ink" style={{ fontSize: `${values[i]}pt` }}>{cp('answer.tuneSample')}</span>}
+            {!canPreview && t.sample === 'line' && t.unit === 'pt' && <span className="w-10 rounded-full bg-ink" style={{ height: `${values[i]}pt` }} />}
           </span>
         </div>
       ))}
       {onSay && (
-        <div className="pt-1">
+        <div className="flex items-center gap-1 pt-1">
           <Button variant="primary" onClick={submit} data-answer-submit>
             {cp('answer.confirm')}
           </Button>
+          {previewing && (
+            <Button
+              variant="ghost"
+              onClick={() => {
+                setValues(items.map((t) => t.to))
+                useTunePreviewStore.getState().stop(owner)
+              }}
+              data-answer-tune-stop
+            >
+              {cp('answer.tuneStop')}
+            </Button>
+          )}
         </div>
       )}
     </div>
@@ -372,6 +408,38 @@ function Steps({ items }: { items: { text: string; done?: boolean }[] }) {
   )
 }
 
+/**
+ * 配色 / 色带：鼠标停在（或键盘走到）哪一项，画布上那张图就先换成哪一项给人看，移开还原。只改显示，与可调数值的预览同一条路
+ * （`tunePreviewStore`，真渲染，图例与色条都准）。停一小会儿才画，鼠标扫过去不闪。
+ */
+function useTryOn(panelId: string | undefined, enabled: boolean) {
+  const owner = useId()
+  const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
+  const off = useCallback(() => {
+    clearTimeout(timer.current)
+    useTunePreviewStore.getState().stop(owner)
+  }, [owner])
+  // 不能再点了（发了下一句）、换图、收起助手：画布恢复原样
+  useEffect(() => off, [off, enabled, panelId])
+  return (changes: AnswerPreview['changes']) => {
+    if (!enabled || !panelId || !changes?.length) return undefined
+    const on = () => {
+      clearTimeout(timer.current)
+      timer.current = setTimeout(() => {
+        const panel = useDocumentStore.getState().doc.objects.find((o) => o.id === panelId)
+        if (panel?.type !== 'panel' || !canTunePreview(panel)) return
+        useTunePreviewStore.getState().show({ owner, panelId, docKey: renderKeyOf(panel), changes })
+      }, 120)
+    }
+    // 移到下一行时不先闪回原图：等一小会儿再还原，期间停到另一行就接着换
+    const leave = () => {
+      clearTimeout(timer.current)
+      timer.current = setTimeout(off, 160)
+    }
+    return { onMouseEnter: on, onMouseLeave: leave, onFocus: on, onBlur: leave }
+  }
+}
+
 export function AnswerBlocks({
   answer,
   onSay,
@@ -395,8 +463,14 @@ export function AnswerBlocks({
 }) {
   const point = usePoint(panelId)
   const say = (t: string) => onSay?.(t)
+  // 带改动的一项（方案 / 配色 / 色带）：点了照存档的改动出方案卡，不再问模型（Desk c-9ae105af32）；没带就把那句话交给模型
+  const pick = (text: string, i: number, changes?: unknown[]) =>
+    changes?.length && planId ? onSay?.(text, { plan_id: planId, index: i }) : say(text)
+  const thumbOf = (it: AnswerPreview) =>
+    it.preview && imageSrc ? { src: imageSrc(it.preview), box: it.box, aspect: it.aspect } : undefined
   const off = !interactive || !onSay
   const main = answer.main
+  const tryOn = useTryOn(panelId, !off && !!planId)
   const hasPrimary = main?.kind === 'ask' || main?.kind === 'tune'
   return (
     <div className="flex w-full flex-col gap-2" data-answer-blocks={main?.kind ?? 'lead'}>
@@ -421,14 +495,14 @@ export function AnswerBlocks({
       )}
       {main?.kind === 'checks' && (
         <div className="divide-y divide-border border-y border-border">
-          {main.items.map((c, i) => {
+          {main.items.map((c: LiveCheck, i) => {
             const st = c.status ? STATUS[c.status] : undefined
             const pt = point(c.gid)
             return (
-              <div key={i} className={cn('flex items-start gap-2 py-1.5', pt && 'rounded-sm outline-none focus-visible:focus-ring')} data-answer-check={c.status ?? 'none'} tabIndex={pt ? 0 : undefined} {...pt}>
+              <div key={i} className={cn('flex items-start gap-2 py-1.5', pt && 'rounded-sm outline-none focus-visible:focus-ring')} data-answer-check={c.status ?? 'none'} data-answer-check-stale={c.stale || undefined} tabIndex={pt ? 0 : undefined} {...pt}>
                 {st ? (
                   <IconSlot className="text-sm">
-                    <st.Icon size={ICON_SIZE.sm} className={st.cls} />
+                    <st.Icon size={ICON_SIZE.sm} className={c.stale ? 'text-ink-faint' : st.cls} />
                   </IconSlot>
                 ) : (
                   <span className="size-4 shrink-0" />
@@ -453,33 +527,32 @@ export function AnswerBlocks({
               title={o.title}
               detail={o.detail}
               recommended={o.recommended}
-              // 带改动的方案（缩略图）：点了照存档的改动出方案卡，不再问模型（Desk c-9ae105af32）
-              onPick={off ? undefined : () => (o.changes?.length && planId ? onSay?.(o.say, { plan_id: planId, index: i }) : say(o.say))}
+              onPick={off ? undefined : () => pick(o.say, i, o.changes)}
               point={point(o.gid)}
               look={o.look}
-              thumb={o.preview && imageSrc ? { src: imageSrc(o.preview), box: o.box, aspect: o.aspect } : undefined}
+              thumb={thumbOf(o)}
             />
           ))}
         </div>
       )}
       {main?.kind === 'palettes' && (
         <div className="flex flex-col">
-          {main.items.map((p) => (
-            // 点一套 = 用户说「换成这套」，色值写进话里：助手按这几个颜色出方案卡
-            <OptionRow key={p.id} title={p.name} detail={p.why} recommended={p.recommended} colors={p.colors} onPick={off ? undefined : () => say(cp('answer.usePalette', { name: p.name, colors: p.colors.join('、') }))} />
+          {main.items.map((p, i) => (
+            // 点一套 = 用户说「换成这套」，色值写进话里：没带改动时助手按这几个颜色出方案卡
+            <OptionRow key={p.id} title={p.name} detail={p.why} recommended={p.recommended} colors={p.colors} onPick={off ? undefined : () => pick(cp('answer.usePalette', { name: p.name, colors: p.colors.join('、') }), i, p.changes)} thumb={thumbOf(p)} point={tryOn(p.changes)} />
           ))}
         </div>
       )}
       {main?.kind === 'colormaps' && (
         <div className="flex flex-col">
-          {main.items.map((c) => (
+          {main.items.map((c, i) => (
             // 点一条 = 用户说「把色条的色带换成 X」：助手按名字改色图（色图名就是 matplotlib 的名字，原样写进话里）
-            <OptionRow key={c.id} title={c.id} detail={c.why} recommended={c.recommended} gradient={colormapGradient(c.id)} onPick={off ? undefined : () => say(cp('answer.useColormap', { name: c.id }))} />
+            <OptionRow key={c.id} title={c.id} detail={c.why} recommended={c.recommended} gradient={colormapGradient(c.id)} onPick={off ? undefined : () => pick(cp('answer.useColormap', { name: c.id }), i, c.changes)} thumb={thumbOf(c)} point={tryOn(c.changes)} />
           ))}
         </div>
       )}
       {main?.kind === 'ask' && <AskForm fields={main.fields} say={main.say} onSay={off ? undefined : say} />}
-      {main?.kind === 'tune' && <Tune items={main.items} say={main.say} onSay={off ? undefined : say} />}
+      {main?.kind === 'tune' && <Tune items={main.items} say={main.say} onSay={off ? undefined : onSay} panelId={panelId} planId={planId} />}
       {main?.kind === 'vision' && <Vision data={main} />}
       {main?.kind === 'fit' && <Fit data={main} target={main.target} />}
       {main?.kind === 'journals' && <Journals data={main} />}

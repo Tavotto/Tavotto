@@ -61,7 +61,7 @@ ADR 0005 的「skills-only / 不做 MCP server」这一条**已被 ADR 0006 推�
   `{action: "ask_user", question, options}`（要用户决定，Agent 不替用户猜、不替用户授权）。
 - **码 → `next` 的映射只在 `tavotto_mcp/nextstep.py`**，挂接点只有一处：`server.call_tool` 把 `BridgeError` 变成结果的地方
   （`nextstep.attach`）；不散在各个 raise 点。`BridgeError` 自己显式带了 `next` 的不覆盖。
-- **参数能补全就补全**：重新 open 带当次调用的 `project_path` / `script_path` / `stem`；期刊不认识带 `query` 去 `tavotto_list_journals`；
+- **参数能补全就补全**：重新 open 带当次调用的 `project_path` / `script_path` / `stem`；期刊不认识带 `query` 去 `tavotto_journals mode=list`；
   栏位 / stem / 会话候选直接来自错误的 extra。补不全就写 `<...>` 占位，**不编造值**；拿不到足够上下文时宁可不给 `next`。
 - **每个码要么有映射（`BUILDERS`），要么在显式的「没有可行下一步」清单（`NO_NEXT`，每项一句理由）里**。看护用例按 AST 收集
   `bridge.py` / `server.py` / `roots.py` 里出现的全部码（`code=` / `error_code=` / `default_code=` 关键字、模块级常量、引擎常量、
@@ -89,7 +89,7 @@ ADR 0005 的「skills-only / 不做 MCP server」这一条**已被 ADR 0006 推�
   `journal_resolved: {from, id}`；多个 → `journal_ambiguous` + `candidates`（≤ 8）；没有 → `journal_unknown` + 最接近的
   `candidates`（≤ 8）。与手写 `profile_id` / `journal` 同给时不解析（引擎报 `journal_id_conflict`）；总开关关着 / 旧引擎 /
   非字符串原样放行。`journal_ambiguous` / 带候选的 `journal_unknown` 的 `next` 是 `ask_user`，选项就是候选
-  （`nextstep._pick_journal` / `_journal_not_found`）；`journal_unknown` 没候选时照旧指向 `tavotto_list_journals`。
+  （`nextstep._pick_journal` / `_journal_not_found`）；`journal_unknown` 没候选时照旧指向 `tavotto_journals mode=list`。
   先只查本机（种子 + 已缓存索引，不联网）：精确 id 与唯一命中不等远程同步；本机没唯一命中才同步一次再查。
   同步后仍没命中、且远程目录取不到（没有缓存索引）时原样放行，由 `journal_selection` 报 `journal_offline`，
   不断言「库里没有」。

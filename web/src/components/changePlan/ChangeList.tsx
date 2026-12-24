@@ -66,7 +66,7 @@ export function ChangeList({
         <span className="h-px w-2 bg-ink-faint" />
       </IconSlot>
       <div className="flex min-w-0 flex-1 flex-col gap-0.5">
-        <span className={u.action ? 'text-sm text-ink-3' : 'truncate text-sm text-ink-3'}>
+        <span className={u.action || u.note ? 'text-sm text-ink-3' : 'truncate text-sm text-ink-3'}>
           {u.text}
         </span>
         {(u.reviewer || u.reason) && <span className="type-meta text-pretty">{[u.reviewer, u.reason].filter(Boolean).join(' · ')}</span>}
