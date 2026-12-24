@@ -710,11 +710,12 @@ def _forget_saved(r) -> None:
             os.unlink(target)
 
 
-def _hand_back_saved(file, r, *, creates: bool, truncates: bool) -> None:
+def _hand_back_saved(file, r, *, creates: bool) -> None:
     """脚本自己写打开它存过的图（后处理后写回原名，`w` / `a` / `r+` 都算）：把脚本此刻该看到的内容落到真实位置，之后这条路径
     回到「脚本自己的写照旧落盘」（ADR 0239 裁决 1）。改的若是覆盖层里那份，运行结束就丢了，脚本却以为写成了。
 
-    追加 / 读写要先把存的那份复制过去（整份重写不用）；脚本删掉 / 改名走了它又新建时，真实位置上的旧图要先清掉。真实文件拒绝写入
+    不按打开方式区分，一律先把存的那份复制过去，截断 / 追加交给随后的真实打开：少复制一种，那种方式就两边都没有文件（不带
+    `O_CREAT` 的截断打开要求文件已经在）。脚本删掉 / 改名走了它又新建时，真实位置上的旧图要先清掉。真实文件拒绝写入
     时与 `_locked_target` 同一个处理：留在覆盖层里写，记进 `locked_writes()`。"""
     rp, key, target = r
     white = _white(key)
@@ -725,7 +726,7 @@ def _hand_back_saved(file, r, *, creates: bool, truncates: bool) -> None:
             if white:
                 if _ORIG["isfile"](rp):
                     os.unlink(rp)
-            elif not truncates and _ORIG["isfile"](target):
+            elif _ORIG["isfile"](target):
                 _ORIG["copyfile"](target, rp)
         except PermissionError:
             parent = os.path.dirname(rp)
@@ -1048,7 +1049,7 @@ def _open_target(file, mode):
         if r is not None and _state["overlay"] and r[1] in _state["saved"]:
             if "x" in m and not _white(r[1]):
                 raise FileExistsError(errno.EEXIST, os.strerror(errno.EEXIST), file)
-            _hand_back_saved(file, r, creates=any(c in m for c in "wax"), truncates="w" in m)
+            _hand_back_saved(file, r, creates=any(c in m for c in "wax"))
         if r is not None:
             if _state["overlay"] and not _ov_has(r):
                 # 覆盖层没接管过这条路径：`open('w')` 改写已有文件不拦的契约不变（改道只管覆盖层里已有状态的路径，
@@ -1132,7 +1133,7 @@ def _w_os_open(orig):
                     creates = bool(flags & os.O_CREAT)
                     if creates and flags & os.O_EXCL and not _white(r[1]):
                         raise FileExistsError(errno.EEXIST, os.strerror(errno.EEXIST), path)
-                    _hand_back_saved(path, r, creates=creates, truncates=bool(flags & os.O_TRUNC))
+                    _hand_back_saved(path, r, creates=creates)
                 if r is not None and _state["overlay"] and not _ov_has(r):
                     r = None  # 覆盖层没接管过这条路径：写照旧落在项目里（与 `open('w')` 同一个契约；被拒时见下面的 `_locked_target`）
                 if r is not None:

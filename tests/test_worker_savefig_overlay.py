@@ -251,6 +251,28 @@ def test_postprocessing_a_saved_figure_in_place_lands_in_the_project(
     assert resp["runtime"]["fidelity"]["blocked"] == []
 
 
+# 截断重写：不带 `O_CREAT` 的那种要求真实文件已经在（原先只删了覆盖层副本，打开直接 FileNotFoundError）
+TRUNCATE = {
+    "open_wb": "with open(P, 'wb') as f:\n    f.write(b'tail')",
+    "os_open_no_creat": "fd = os.open(P, os.O_WRONLY | os.O_TRUNC | getattr(os, 'O_BINARY', 0))\nos.write(fd, b'tail'); os.close(fd)",
+}
+
+
+@needs_worker
+@MODES
+@pytest.mark.parametrize("stale", [False, True], ids=["fresh", "stale"])
+@pytest.mark.parametrize("name", TRUNCATE)
+def test_rewriting_a_saved_figure_in_place_lands_in_the_project(world, project_mode, stale, name):
+    root, _ = world
+    if stale:
+        (root / "s.png").write_bytes(b"stale-old-image")
+    body = f"P = here / 's.png'\nfig.savefig(P)\nopen(P, 'rb').read()\n{TRUNCATE[name]}\nnote(v=P.read_bytes().decode())\n"
+    worker, resp = _run(world, body, project_mode=project_mode)
+    assert _seen(world) == {"v": "tail"}
+    assert (root / "s.png").read_bytes() == b"tail"
+    assert resp["runtime"]["fidelity"]["blocked"] == []
+
+
 @needs_worker
 def test_appending_after_deleting_a_saved_figure_starts_an_empty_file(world):
     root, _ = world
