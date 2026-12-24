@@ -1907,6 +1907,23 @@ def fit_fonts(fig, floor=None, step=0.5, max_width=None):
         if not moved:
             break
         fig.tight_layout()
+    # 图例在上方、比坐标区宽：坐标区先前被它挤窄过，`tight_layout` 每排一次只还回一截（一次还多少，matplotlib 各版本不同）。
+    # 排到不再变宽为止，结果不取决于前面碰巧排了几次
+    for _ in range(40):
+        fig.draw_without_rendering()
+        narrow = [
+            ax
+            for ax in outside
+            if ax.get_legend() is not None
+            and getattr(ax, "_tavotto_legend", None) in (None, "above")
+            and ax.get_legend().get_window_extent().width > ax.bbox.width + 1
+        ]
+        if not narrow:
+            break
+        before = [ax.bbox.width for ax in narrow]
+        fig.tight_layout()
+        if all(ax.bbox.width <= was + 1 for ax, was in zip(narrow, before)):
+            break
 
 
 def rank_more_cells(header, rows, x, ys, cats):
