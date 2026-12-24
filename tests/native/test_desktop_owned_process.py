@@ -942,6 +942,8 @@ def test_the_default_session_dir_stays_directly_under_the_cache_root(tmp_path):
     try:
         root = Path(config.data_path("cache", "native")).resolve()
         assert session.out_dir.resolve().parent == root
+        # 目录名不带会话 id：它加上预览占位文件名（33 字符）要给较深的数据目录留出 Windows 260 字符的余量
+        assert len(session.out_dir.name) <= 32 and session.session_id.endswith(session.out_dir.name)
     finally:
         session.owned.wait(30)
 

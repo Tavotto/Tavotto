@@ -298,7 +298,22 @@
     "colors_other": "{{count}} 种颜色",
     "colorN": "第 {{n}} 种颜色",
     "dropColor": "去掉第 {{n}} 种颜色",
-    "addColor": "增加一种颜色"
+    "addColor": "增加一种颜色",
+    "armedOr": "请点击目标图，或套用到：",
+    "toCanvas": "整张画布",
+    "toLayout": "整份排版",
+    "figures_other": "{{count}} 张图",
+    "batchReading": "正在读取第 {{n}} 张图，共 {{total}} 张，按 Esc 取消",
+    "batchFitting": "正在核对文字是否超出图幅（{{n}}/{{total}}）",
+    "batchApplied_other": "已应用于 {{count}} 张图，共 {{total}} 处",
+    "batchUnchanged": "各图已是此样式",
+    "quoted": "「{{name}}」",
+    "nameJoin": "、",
+    "batchFailed": "未能读取{{names}}，未作修改",
+    "batchFailedMany": "未能读取{{names}}等 {{total}} 张图，未作修改",
+    "batchByOrder_other": "{{count}} 张图有设置按次序对应",
+    "batchKept_other": "{{count}} 张图有颜色保持原样",
+    "batchFitted_other": "已为 {{count}} 张图调整边距以容纳文字"
   },
   "editList": {
     "copy": "复制的文字",

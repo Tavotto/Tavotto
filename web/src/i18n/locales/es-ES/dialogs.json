@@ -2523,7 +2523,7 @@
     "neverTitle": "Qué no se envía nunca",
     "policy": "Política de privacidad",
     "reconsentDelta": "Hay cuatro elementos nuevos desde la última vez que dio su consentimiento: cómo transcurrió la reparación con IA (con el nombre y la versión del paquete cuando se trata de un paquete público conocido), los resultados de las figuras a partir de datos, los resultados de las funciones de {{pro}} y los resultados de la ejecución de scripts. Solo contienen categorías, códigos, recuentos e intervalos; nunca nombres de archivo, rutas, texto de las figuras ni datos.",
-    "reconsentDeltaOne": "Hay un elemento nuevo desde la última vez que dio su consentimiento: cuántas veces se usan dos funciones de {{pro}} (la revisión a partir de anotaciones y la revisión externa), si terminaron y un intervalo de duración. Nunca anotaciones, enlaces, nombres de archivo, texto de las figuras ni datos.",
+    "reconsentDeltaOne": "Hay un elemento nuevo desde la última vez que dio su consentimiento: cuántas veces se usan tres funciones de {{pro}} (la revisión a partir de anotaciones, los diagramas de mecanismos y la revisión externa), si terminaron y un intervalo de duración. Nunca anotaciones, enlaces, nombres de archivo, texto de las figuras ni datos.",
     "sendsErrorSummary": "un resumen del error (sin contenido) cuando envía comentarios por iniciativa propia",
     "sendsFeatures": "qué funciones usa",
     "sendsOutcome": "el resultado de la revisión previa al envío y de la exportación",

@@ -22,7 +22,7 @@ import re
 import tokenize
 from dataclasses import dataclass, field
 
-from . import brand
+from . import brand, colorscale
 
 BEGIN = f"# >>> {brand.PRODUCT_NAME} adjustments >>>"
 END = f"# <<< {brand.PRODUCT_NAME} adjustments <<<"
@@ -523,6 +523,20 @@ def _literal(value, encoding: str) -> str:
     return text
 
 
+def _cmap_literal(value, encoding: str) -> str:
+    """色图取值的源码写法：名字就是字符串；自带色标的定义写成造它的那一句（与 `colorscale.resolve_cmap` 同口径）。"""
+    if not isinstance(value, dict):
+        return _literal(value, encoding)
+    try:
+        d = colorscale.cmap_definition(value)
+    except ValueError as exc:
+        raise _Unsupported("cmap") from exc
+    name, stops = _literal(d["name"], encoding), _literal(d["stops"], encoding)
+    if d["discrete"]:
+        return f"_mpl.colors.ListedColormap({stops}, name={name})"
+    return f"_mpl.colors.LinearSegmentedColormap.from_list({name}, {stops})"
+
+
 def _position(el: dict | None, gid: str, obj: str, value) -> str:
     fx, fy = float(value[0]), float(value[1])
     role = (el or {}).get("role")
@@ -980,7 +994,7 @@ def _statement(
     assert tmpl is not None
     return tmpl.format(
         o=obj,
-        v=_literal(value, encoding),
+        v=_cmap_literal(value, encoding) if prop == "cmap" else _literal(value, encoding),
         x=", ".join(_literal(x, encoding) for x in (value or ())) if "{x}" in tmpl else "",
     )
 
