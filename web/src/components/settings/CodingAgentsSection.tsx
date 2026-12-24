@@ -277,7 +277,8 @@ export function CodingAgentsSection() {
           onToggle={(e) => setAdvancedOpen(e.currentTarget.open)}
           className="flex flex-col gap-6"
         >
-          <Summary className="w-fit text-base font-medium text-ink">{cx('advanced')}</Summary>
+          {/* 与上面「其他兼容接口」同一种卡片行：箭头在右 */}
+          <Summary className="min-h-12 w-full flex-row-reverse justify-between rounded-lg bg-group px-4 text-base text-ink inset-ring inset-ring-border/70">{cx('advanced')}</Summary>
           <div className="mt-3 flex flex-col gap-6">{legacy}</div>
         </Details>
       </div>

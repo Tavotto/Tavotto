@@ -840,6 +840,11 @@ describe('按天分组、类型标记、只看命名', () => {
     )
   })
 
+  it('一个版本都没有：不出现「已命名」筛选（没什么可筛的）', async () => {
+    await mount([], undefined, false)
+    expect($('[data-timeline-filter]')).toBeNull()
+  })
+
   it('「命名」视图：只留命名节点，空组整组不出现', async () => {
     await mount([
       meta({ id: 'y', ts: NOW - DAY }),

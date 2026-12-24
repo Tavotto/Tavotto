@@ -454,14 +454,14 @@ describe('LegendPositionPicker', () => {
       radioByLabel('左上')!.click()
     })
     expect(onChange).toHaveBeenCalledWith('upper left')
-    // 2026-09-15 打磨：它是这一组的第十格，与九宫格同一副 32px 方格。
+    // 2026-09-15 打磨：它是这一组的第十格；2026-12-24 起与属性栏其他控件同高（28），不再是 32px 方块。
     // **名字仍是「最佳位置」**（ADR 0034：`best` 是按数据避让，不是无上下文的
-    // 「自动」）——同组那九格连可见文字都没有，可达名是唯一那一份；格子里
-    // 那两个字只是方格塞得下的短写。两条一起断言，少一条都能被「把可达名也
+    // 「自动」）——同组那九格连可见文字都没有，可达名是唯一那一份；按钮上
+    // 那两个字只是短写。两条一起断言，少一条都能被「把可达名也
     // 改成自动」这条变异绕过去
     const best = radioByLabel('最佳位置')!
-    expect(best.className).toContain('h-8')
-    expect(best.className).toContain('w-8')
+    expect(best.className).toContain('h-7')
+    expect(best.className).toContain('px-2.5')
     expect(best.textContent).toBe('自动')
     await act(async () => {
       best.click()

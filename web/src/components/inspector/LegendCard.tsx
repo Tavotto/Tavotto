@@ -402,7 +402,8 @@ function HandleSwatch({ panel, entry }: { panel: PanelObject; entry: LegendEntry
       viewBox="0 0 24 12"
       aria-hidden
       data-legend-swatch={el.gid}
-      className={cn('shrink-0', entry.hidden && 'opacity-40')}
+      // 样张画的是印在白纸上的线：垫一小片压暗一档的纸色（浅色主题里看不出来，深色里不刺眼），深色主题下深蓝 / 黑线才看得见
+      className={cn('box-content shrink-0 rounded-xs bg-paper/85 px-0.5', entry.hidden && 'opacity-40')}
     >
       {hasLine ? (
         <>

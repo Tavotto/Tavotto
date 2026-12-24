@@ -343,19 +343,19 @@ function GeometrySection({ objs }: { objs: PanelObject[] }) {
 
       {/*
         「原始比例 / 原始尺寸」改的就是上面那两个数，所以它们跟着 W/H 与缩放走
-        （审计 T26 验收：不混淆裁剪、原图尺寸和画布缩放）。两颗都是次级操作：
-        ghost 文字键、不撑满、同高同图标档——不是两个 CTA。
+        （审计 T26 验收：不混淆裁剪、原图尺寸和画布缩放）。两颗都是次级操作，
+        与下面「适配」那两颗同一副：同底、同高、放得下就平分一行。
       */}
       <Row className="mt-1.5" label={pn('restore')} labelWidth={INSPECTOR_LABEL_W} align="start">
-        <div className="-ml-2 flex min-w-0 flex-1 flex-wrap gap-1.5">
+        <div className="flex min-w-0 flex-1 flex-wrap gap-1.5">
           <Tip label={pn('aspectTip')}>
-            <Button data-panel-restore="aspect" variant="ghost" size="sm" onClick={() => restorePanelAspect(ids)}>
+            <Button data-panel-restore="aspect" variant="secondary" size="sm" className="grow basis-[calc(50%-3px)]" onClick={() => restorePanelAspect(ids)}>
               <Ratio size={ICON_SIZE.sm} className="text-ink-2" />
               {pn('aspect')}
             </Button>
           </Tip>
           <Tip label={pn('nativeSizeTip')}>
-            <Button data-panel-restore="size" variant="ghost" size="sm" onClick={() => restorePanelNativeSize(ids)}>
+            <Button data-panel-restore="size" variant="secondary" size="sm" className="grow basis-[calc(50%-3px)]" onClick={() => restorePanelNativeSize(ids)}>
               <Scaling size={ICON_SIZE.sm} className="text-ink-2" />
               {pn('nativeSize')}
             </Button>

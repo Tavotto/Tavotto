@@ -531,7 +531,7 @@ export function TimelinePanel() {
                 <span className="truncate">{vd('nameNow')}</span>
               </Button>
             </Tip>
-            {!scopeKind && (
+            {!scopeKind && (scoped.length > 0 || filter === 'named') && (
               <Button
                 variant="ghost"
                 size="sm"
@@ -571,17 +571,20 @@ export function TimelinePanel() {
             </Menu>
           )}
           <span className="flex-1" />
-          <Button
-            variant="ghost"
-            size="sm"
-            active={filter === 'named'}
-            aria-pressed={filter === 'named'}
-            data-timeline-filter={filter}
-            onClick={() => setFilter((f) => (f === 'named' ? 'all' : 'named'))}
-          >
-            <Bookmark size={ICON_SIZE.sm} filled={filter === 'named'} />
-            {vd('filterNamed')}
-          </Button>
+          {/* 当前范围里一个版本都没有时没什么可筛的：不出现 */}
+          {(scoped.length > 0 || filter === 'named') && (
+            <Button
+              variant="ghost"
+              size="sm"
+              active={filter === 'named'}
+              aria-pressed={filter === 'named'}
+              data-timeline-filter={filter}
+              onClick={() => setFilter((f) => (f === 'named' ? 'all' : 'named'))}
+            >
+              <Bookmark size={ICON_SIZE.sm} filled={filter === 'named'} />
+              {vd('filterNamed')}
+            </Button>
+          )}
         </div>
       )}
       {loaded && strip.length > 1 && (

@@ -2604,7 +2604,7 @@
     "noneHereHint": "项目里另有 {{n}} 个版本（来自其他画布或来源未知），切到「全部画布」可以看到。",
     "filterLabel": "显示哪些版本",
     "filterAll": "全部",
-    "filterNamed": "命名",
+    "filterNamed": "已命名",
     "compareLabel": "对比这一版与现在",
     "previewTitle": "预览：{{time}} {{name}}",
     "viewMoment": "这一刻",
