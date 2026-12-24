@@ -773,6 +773,14 @@
         "title": "Forest plot",
         "why": "Each row is one item; the square marks its estimate and the line shows the confidence interval given in your table."
       },
+      "peak_fit": {
+        "title": "Peak fitting",
+        "why": "Dots are the raw data; lines are the background, envelope and individual peaks given in your table."
+      },
+      "peak_fit_raised": {
+        "title": "Peak fitting",
+        "why": "Dots are the raw data; lines are the background, envelope and individual peaks given in your table. The peaks are drawn on top of the background."
+      },
       "hist": {
         "title": "Histogram",
         "why": "Shows where the values cluster and how widely they spread."

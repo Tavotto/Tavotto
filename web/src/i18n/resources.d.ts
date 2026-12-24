@@ -876,6 +876,14 @@ export default interface Resources {
           "title": "配对连线",
           "why": "同一对象在两种条件下的测量值以线段相连，便于观察各对象的变化。"
         },
+        "peak_fit": {
+          "title": "分峰拟合图",
+          "why": "圆点为原始数据，曲线为表中给出的背景、包络线与各个峰。"
+        },
+        "peak_fit_raised": {
+          "title": "分峰拟合图",
+          "why": "圆点为原始数据，曲线为表中给出的背景、包络线与各个峰；各峰已叠加背景后绘制。"
+        },
         "points_err": {
           "title": "点 + 误差棒",
           "why": "表里已经是各组的均值，直接画出来。"
@@ -2671,9 +2679,7 @@ export default interface Resources {
         "legend": {
           "lead": "图例遮挡了数据曲线。",
           "opt0": "右下角",
-          "opt0Hint": "坐标区内右下方的空白处",
           "opt1": "下方居中",
-          "opt1Hint": "坐标区内下方中部的空白处",
           "rest": "请为图例选择一个不遮挡数据的位置。"
         },
         "live": {
@@ -3715,7 +3721,6 @@ export default interface Resources {
       "manageForget": "删除",
       "manageForgetStaged": "保存时删除这个答案",
       "manageForgetUndo": "撤销",
-      "manageIntro": "改好答案或标记删除后点「保存并重新运行」，脚本只重新运行一次。",
       "manageNoPrompt": "第 {{index}} 个问题（读取标准输入）",
       "managePrompt": "第 {{index}} 个问题：{{prompt}}",
       "manageRerunFailed": "{{script}} 重新运行失败（{{configs}}）；其余配置已照常运行",
@@ -4203,6 +4208,7 @@ export default interface Resources {
         "needsAuth": "需要重新登录",
         "needsInstall": "需先安装",
         "other": "其他兼容接口…",
+        "otherRow": "其他兼容接口",
         "probe": {
           "no_model": "没有这个模型",
           "quota": "额度用完了",
@@ -10669,7 +10675,7 @@ export default interface Resources {
       "welcomeChoose": "选择要添加的图…",
       "welcomeChooseTitle": "选择要添加的图",
       "welcomeMore_other": "以及另外 {{count}} 张",
-      "welcomeNote_other": "添加后即可排版与编辑。尚未生成的 {{count}} 张图将在后台绘制。",
+      "welcomeNote_other": "尚未生成的 {{count}} 张图将在后台绘制。",
       "welcomeOpen": "打开",
       "welcomePendingNote": "所选图将在添加后自动生成并放入画布",
       "welcomeTitle_other": "此文件夹包含 {{count}} 张图"

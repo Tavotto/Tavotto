@@ -2216,6 +2216,7 @@
       "later": "Più tardi",
       "more": "Altre IA…",
       "other": "Altro endpoint compatibile…",
+      "otherRow": "Altro endpoint compatibile",
       "getKey": "Ottieni una chiave su {{name}} ↗",
       "keyLabel": "Chiave API",
       "keyPlaceholder": "Incolla la chiave API",
@@ -2755,9 +2756,7 @@
         "lead": "La legenda copre le curve dei dati.",
         "rest": "Scegli una posizione che lasci visibili i dati.",
         "opt0": "In basso a destra",
-        "opt0Hint": "L’angolo vuoto in basso a destra all’interno del sottografico",
-        "opt1": "In basso al centro",
-        "opt1Hint": "L’area vuota in basso al centro all’interno del sottografico"
+        "opt1": "In basso al centro"
       },
       "assistant": {
         "lead": "Collega la tua IA.",
@@ -2892,7 +2891,6 @@
     "manageAria": "Rivedi e modifica gli input memorizzati per {{script}}",
     "manageTip": "Input memorizzati",
     "manageTitle": "Input memorizzati · {{script}}",
-    "manageIntro": "Modifica le risposte o contrassegnale per la rimozione, poi scegli “Salva ed esegui di nuovo”: lo script verrà eseguito di nuovo una sola volta.",
     "manageWhere": "Le risposte sono salvate in {{path}} nella cartella del progetto e la seguono se viene copiata o condivisa; i pacchetti di progetto non le includono.",
     "manageEmpty": "Nessun input memorizzato per questo script.",
     "manageConfig": "Configurazione di esecuzione {{config}}",

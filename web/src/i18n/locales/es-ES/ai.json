@@ -769,6 +769,14 @@
         "title": "Diagrama de bosque",
         "why": "Cada fila es un elemento; el cuadrado indica la estimación y la línea, el intervalo de confianza que figura en la tabla."
       },
+      "peak_fit": {
+        "title": "Ajuste de picos",
+        "why": "Los puntos son los datos originales; las líneas, el fondo, la envolvente y los picos que figuran en la tabla."
+      },
+      "peak_fit_raised": {
+        "title": "Ajuste de picos",
+        "why": "Los puntos son los datos originales; las líneas, el fondo, la envolvente y los picos que figuran en la tabla. Los picos se dibujan sobre el fondo."
+      },
       "hist": {
         "title": "Histograma",
         "why": "Muestra dónde se concentran los valores y cuánto se dispersan."
