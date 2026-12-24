@@ -727,8 +727,6 @@
     "membersTitle": "구성 요소"
   },
   "objectActions": "객체 작업",
-  "overlay": "오버레이",
-  "overlayTip": "창이 좁아 오른쪽 패널을 캔버스 위에 겹쳐 표시합니다",
   "panel": {
     "appearance": "모양",
     "aspect": "원본 비율",

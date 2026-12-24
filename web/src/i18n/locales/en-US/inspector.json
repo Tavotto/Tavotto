@@ -810,8 +810,6 @@
     "membersTitle": "Members"
   },
   "objectActions": "Object actions",
-  "overlay": "Overlay",
-  "overlayTip": "The window is narrow, so the right panel overlays the canvas",
   "panel": {
     "appearance": "Appearance",
     "aspect": "Original ratio",

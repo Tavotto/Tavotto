@@ -1144,7 +1144,7 @@ describe('缺依赖三类：可安装 / 装不了 / 标准库缺了——各一�
     await mount()
     await openWith(report(STATES.depsUnresolvable))
     expect(panel().dataset.prepState).toBe('deps_unknown')
-    expect(panel().querySelector('[data-prep-line]')?.textContent).toBe('Tavotto 装不了 ROOT，请选一个装了它的 Python 环境')
+    expect(panel().querySelector('[data-prep-line]')?.textContent).toBe('Tavotto 无法安装 ROOT，请选一个装了它的 Python 环境')
     expect(primary()?.dataset.prepPrimary).toBe('pick_environment')
     expect(primary()?.textContent).toBe('换用我的 Python')
     await act(async () => primary()!.click())
@@ -2009,7 +2009,7 @@ describe('执行结束、捕获到图、首次编辑渲染是三件事', () => {
 
     it('系统 Python：不装，一句话说明 + 主按钮打开现有的「选择运行环境」入口；没有「装」动作', async () => {
       await begin(system)
-      expect(line()).toBe('这个 Python 是系统自带的，往里面装包可能弄坏系统工具。请给项目换一个环境。')
+      expect(line()).toBe('这个 Python 是系统自带的，在其中安装包可能影响系统工具。请给项目换一个环境。')
       expect(foreignCard()?.querySelector('[data-convert-deps-install]')).toBeNull()
       const btn = foreignCard()?.querySelector('[data-convert-choose-env]') as HTMLButtonElement
       expect(btn.textContent).toBe('选择运行环境')
@@ -2090,7 +2090,7 @@ describe('执行结束、捕获到图、首次编辑渲染是三件事', () => {
       await act(async () => (foreignCard()?.querySelector('[data-convert-deps-install]') as HTMLButtonElement).click())
       await settle()
       expect(foreignCard()?.dataset.convertPhase).toBe('installed')
-      expect(line()).toBe('依赖已经装好了（停止来得太晚，没能撤回）。')
+      expect(line()).toBe('依赖已安装完成（停止时已来不及撤回）。')
       const btn = foreignCard()?.querySelector('[data-convert-continue]') as HTMLButtonElement
       expect(btn.textContent).toBe('继续')
       expect(visiblePrimaryButtons(foreignCard()!)).toBe(1)
@@ -2135,7 +2135,7 @@ describe('执行结束、捕获到图、首次编辑渲染是三件事', () => {
       expect(line()).toBe('正在停止…')
       await settle()
       expect(foreignCard()?.dataset.convertPhase).toBe('installed')
-      expect(line()).toBe('依赖已经装好了（停止来得太晚，没能撤回）。')
+      expect(line()).toBe('依赖已安装完成（停止时已来不及撤回）。')
       expect(foreignCard()?.querySelector('[data-convert-continue]')).not.toBeNull()
     })
 
@@ -4012,7 +4012,7 @@ describe('打开并运行 + 后端会话内回退的呈现（V2 PR4）', () => {
       await mount()
       await openWith(tex('tex_command_missing', { command: 'latex' }))
       const line = panel().querySelector('[data-prep-line]')!.textContent ?? ''
-      expect(line).toBe('没找到 latex。装好 TeX 后重启 Tavotto 再试。')
+      expect(line).toBe('没找到 latex。安装 TeX 后重启 Tavotto 再试。')
       expect(panel().querySelector('[data-prep-primary]')?.textContent).toBe('再试一次')
       expect(panel().querySelector('[data-prep-ai-fix], [data-prep-primary="ai_fix"]')).toBeNull()
     })
@@ -4020,7 +4020,7 @@ describe('打开并运行 + 后端会话内回退的呈现（V2 PR4）', () => {
     it('tex_package_missing：短句，长说明在详情里', async () => {
       await mount()
       await openWith(tex('tex_package_missing', { file: 'foo.sty' }))
-      expect(panel().querySelector('[data-prep-line]')!.textContent).toBe('缺 LaTeX 宏包 foo.sty，装好后再试。')
+      expect(panel().querySelector('[data-prep-line]')!.textContent).toBe('缺 LaTeX 宏包 foo.sty，安装后再试。')
       await act(async () => { panel().querySelector<HTMLElement>('[data-prep-details-toggle]')!.click() })
       expect(panel().querySelector('[data-prep-tex-why]')!.textContent).toContain('不是 Python 包')
     })
@@ -4328,7 +4328,7 @@ describe('打开并运行 + 后端会话内回退的呈现（V2 PR4）', () => {
       await openWith(unreadable())
       expect(panel().dataset.prepState).toBe('folder_unreadable')
       const line = panel().querySelector('[data-prep-line]')!.textContent ?? ''
-      expect(line).toBe('脚本用到的文件夹“.work_sensor_plot_deps_20261030”读不了，需要修复它的权限')
+      expect(line).toBe('脚本用到的文件夹“.work_sensor_plot_deps_20261030”无法读取，需要修复它的权限')
       expect(visiblePrimaryButtons(panel())).toBe(1)
       expect(primary()?.dataset.prepPrimary).toBe('repair_folder')
       expect(primary()?.textContent).toBe('修复权限')
@@ -4396,7 +4396,7 @@ describe('打开并运行 + 后端会话内回退的呈现（V2 PR4）', () => {
       expect(panel().querySelector('[data-prep-line]')?.textContent).toContain('没能获得管理员权限')
       vi.mocked(repairImportFolder).mockRejectedValueOnce(new ApiError('x', 500, { code: 'repair_failed', params: {} }))
       await act(async () => primary()!.click())
-      expect(panel().querySelector('[data-prep-line]')?.textContent).toBe('修复没有成功，文件夹仍然读不了。')
+      expect(panel().querySelector('[data-prep-line]')?.textContent).toBe('修复没有成功，文件夹仍然无法读取。')
       expect(mockAct).not.toHaveBeenCalled()
     })
   })

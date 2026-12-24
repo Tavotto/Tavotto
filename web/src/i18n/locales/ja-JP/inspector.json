@@ -727,8 +727,6 @@
     "membersTitle": "メンバー"
   },
   "objectActions": "オブジェクトの操作",
-  "overlay": "オーバーレイ",
-  "overlayTip": "ウィンドウの幅が狭いため、右パネルをキャンバスに重ねて表示しています",
   "panel": {
     "appearance": "外観",
     "aspect": "元の比率",

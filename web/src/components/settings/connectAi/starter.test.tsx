@@ -167,12 +167,12 @@ describe('命令行 AI 一句话一按钮', () => {
     expect(q('[role="alert"]')!.textContent).toBe('无法下载 Codex。检查网络后重试；已有的 Codex 不受影响。')
   })
 
-  it('broken：「找到了 Codex，但打不开」+「重新安装」', async () => {
+  it('broken：「找到了 Codex，但无法打开」+「重新安装」', async () => {
     serverCaps = withAgent('broken')
     useAiStore.setState({ caps: serverCaps })
     await render(<ConnectAiDialog open list="all" onClose={() => {}} />)
     const r = q('[data-connect-vendor="chatgpt"]')!
-    expect(r.textContent).toContain('找到了 Codex，但打不开')
+    expect(r.textContent).toContain('找到了 Codex，但无法打开')
     expect(r.querySelector('[data-connect-action="reinstall"]')!.textContent).toBe('重新安装')
   })
 })

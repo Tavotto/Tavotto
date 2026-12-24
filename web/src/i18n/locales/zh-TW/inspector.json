@@ -727,8 +727,6 @@
     "membersTitle": "成員"
   },
   "objectActions": "物件動作",
-  "overlay": "覆蓋顯示",
-  "overlayTip": "視窗較窄，右側面板會覆蓋在畫布上",
   "panel": {
     "appearance": "外觀",
     "aspect": "原始比例",

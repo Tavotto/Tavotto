@@ -305,7 +305,7 @@ describe('nothing 的新原因与改写的原因', () => {
   it.each([
     ['x_serial_like', undefined, '所选横轴的取值形似编号，按数值排序会打乱编号的顺序，未能出图。'],
     ['rank_too_many_labels', { max: 200 }, '所选横轴的取值超过 200 个，一张图放不下，未能出图。'],
-    ['x_not_categorical', undefined, '所选横轴当不了类别横轴，未能出图。'],
+    ['x_not_categorical', undefined, '所选横轴不能作为类别横轴，未能出图。'],
   ] as const)('%s：界面上就是批准的那一句', async (code, params, text) => {
     nothing([code], params as Record<string, number> | undefined)
     await mount(<DataDraft />)

@@ -789,11 +789,11 @@ describe('样式页与左栏样式面板同一张行表：字体 / 字号 / 粗�
     expect(pressed('axis_label', 'style')).toBe('true')
     // 悬停说出原值，并说清按原值写
     expect(await tipOf('title', 'weight')).toBe(
-      '粗体：样式里写的是「semibold」，算加粗——应用时照原值写（点一下改为一律不加粗）',
+      '粗体：样式里写的是「semibold」，算加粗——应用时照原值写（点击改为一律不加粗）',
     )
     expect(await tipOf('legend', 'weight')).toContain('「600」')
     expect(await tipOf('axis_label', 'weight')).toBe(
-      '粗体：样式里写的是「light」，不算加粗——应用时照原值写（点一下改为加粗）',
+      '粗体：样式里写的是「light」，不算加粗——应用时照原值写（点击改为加粗）',
     )
     expect(await tipOf('axis_label', 'style')).toContain('「oblique」')
 
@@ -985,9 +985,9 @@ describe('样式页与左栏样式面板同一张行表：字体 / 字号 / 粗�
       await act(async () => toggle('title', 'weight')!.click())
     }
     expect(tips).toEqual([
-      '粗体：未设置——应用时保留图里原来的粗细（点一下改为加粗）',
-      '粗体：加粗（点一下改为一律不加粗）',
-      '粗体：一律不加粗——应用时去掉图里的加粗（点一下回到未设置）',
+      '粗体：未设置——应用时保留图里原来的粗细（点击改为加粗）',
+      '粗体：加粗（点击改为一律不加粗）',
+      '粗体：一律不加粗——应用时去掉图里的加粗（点击回到未设置）',
     ])
   })
 

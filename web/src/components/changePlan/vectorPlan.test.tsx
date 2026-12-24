@@ -950,7 +950,7 @@ it('没量到：卡上一行灰字，子图用界面叫法；冻结的说「量�
   expect(q('[data-change-plan-unmeasured]')!.textContent).toBe('第 1 张图这次没量成，标注先按图框放')
   const { vectorUnmeasuredLine } = await import('./changePlanModel')
   const line = (unmeasured: Record<string, string>) => vectorUnmeasuredLine({ vector: { result: { ...RESULT, unmeasured } } as never })
-  expect(line({ P2: 'composed_from_snapshot', P3: 'no_script' })).toBe('第 2 张图和第 3 张图量不了（冻结或没有脚本），标注先按图框放')
+  expect(line({ P2: 'composed_from_snapshot', P3: 'no_script' })).toBe('第 2 张图和第 3 张图无法测量（冻结或没有脚本），标注先按图框放')
   expect(line({ P2: 'composed_from_snapshot', P3: 'export_failed' })).toBe('第 2 张图和第 3 张图这次没量成，标注先按图框放')
   expect(line({})).toBeNull()
 })

@@ -203,8 +203,9 @@ export function CodingAgentsSection() {
       <FormSection title={ag('useInProduct')} action={rescanAction} data-settings-anchor="ai.agents">
         <FieldGroup data-agent-section="in-app">
           {error && (
-            <GroupNotice tone="danger">
-              {ag('refreshFailed')} {error}
+            // 系统原文（如 Failed to fetch）不进正文，折在「详情」里
+            <GroupNotice tone="danger" detail={error}>
+              {ag('refreshFailed')}
             </GroupNotice>
           )}
           {caps === null ? (

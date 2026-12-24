@@ -65,7 +65,7 @@
 正文写入、revision、owner + `owner_revisions` + pending 晋升都在同一把 `_document_lock` 里提交；全局锁顺序**文档锁 → 会话锁**。
 这只保证并发提交顺序，**不是**跨文件崩溃事务：进程死在两个文件之间时，`owner_revisions` 与槽位 revision 对不上 → 该归属按
 「待核对」处理（不当别人的、也不当本项目的）；元数据写失败时 autosave 仍 200，回 `metadata:"failed"` 与真实 revision，
-前端在顶栏单独说「下次自动恢复信息没更新」（与保存进度正交），下次保存补记。旧记录（无 owner_revision）按原样信任——兼容边界。
+前端在顶栏单独说「恢复记录未更新」（与保存进度正交），下次保存补记。旧记录（无 owner_revision）按原样信任——兼容边界。
 
 ### 五、索引损坏 ≠ 首次空状态
 

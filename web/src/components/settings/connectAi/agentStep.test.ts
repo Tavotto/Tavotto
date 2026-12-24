@@ -7,7 +7,7 @@ describe('agentStep', () => {
   it('每种状态一句话 + 一个动作', async () => {
     await setLocale('zh-CN')
     expect(agentStep('not_installed', 'Codex')).toMatchObject({ text: '没装 Codex', action: 'install', actionLabel: '安装并登录' })
-    expect(agentStep('broken', 'Codex')).toMatchObject({ text: '找到了 Codex，但打不开', action: 'reinstall', actionLabel: '重新安装' })
+    expect(agentStep('broken', 'Codex')).toMatchObject({ text: '找到了 Codex，但无法打开', action: 'reinstall', actionLabel: '重新安装' })
     expect(agentStep('needs_auth', 'Codex')).toMatchObject({ text: '还没登录', action: 'login', actionLabel: '登录' })
     expect(agentStep('disabled', 'Codex')).toMatchObject({ text: '已断开', action: 'enable', actionLabel: '重新连接' })
     expect(agentStep('ready', 'Codex')).toMatchObject({ text: '已连接', action: null })

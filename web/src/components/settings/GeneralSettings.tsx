@@ -132,13 +132,13 @@ function Sidebars() {
     : layout === 'medium'
       ? st('sidebars.pinLimitedMedium')
       : undefined
+  // 限制对两行都成立，只在组头说一次
   return (
-    <FormSection title={st('general.groupSidebars')}>
+    <FormSection title={st('general.groupSidebars')} description={pinLimit}>
       <FieldGroup>
         <SettingRow
           label={st('sidebars.leftPinned')}
           controlId="setting-left-pinned"
-          status={pinLimit}
           data-settings-anchor="general.leftPinned"
         >
           <Toggle
@@ -152,7 +152,6 @@ function Sidebars() {
         <SettingRow
           label={st('sidebars.rightPinned')}
           controlId="setting-right-pinned"
-          status={pinLimit}
           data-settings-anchor="general.rightPinned"
         >
           <Toggle

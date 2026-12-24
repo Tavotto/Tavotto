@@ -757,8 +757,6 @@
     "membersTitle": "Miembros"
   },
   "objectActions": "Acciones del objeto",
-  "overlay": "Superpuesto",
-  "overlayTip": "La ventana es estrecha, por lo que el panel derecho se superpone al lienzo",
   "panel": {
     "appearance": "Apariencia",
     "aspect": "Proporción original",

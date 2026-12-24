@@ -264,7 +264,7 @@
     "unreadable": "无法读取这张图的样式",
     "defaultName": "{{name}} 样式",
     "useTip": "单击套用一次，双击连续套用",
-    "lockTip": "样式刷是 {{pro}} 功能。\n吸取一张图的样式，点一下套用到其他图。",
+    "lockTip": "样式刷是 {{pro}} 功能。\n吸取一张图的样式，点击套用到其他图。",
     "items_other": "{{count}} 项",
     "edit": "编辑",
     "delete": "删除样式刷",
@@ -787,8 +787,6 @@
     "membersTitle": "成员"
   },
   "objectActions": "对象操作",
-  "overlay": "覆盖层",
-  "overlayTip": "窗口太窄，右栏暂时覆盖在画布上",
   "panel": {
     "appearance": "外观",
     "aspect": "原始比例",
@@ -1402,7 +1400,7 @@
     "buttonLabel": "写回原始文件",
     "confirm": "写回原始文件",
     "copyBackupDir": "复制备份目录",
-    "divergenceBody": "：现在的修改和重新打开后的样子对不上，原文件没有动。",
+    "divergenceBody": "：现在的修改和重新打开后的样子不一致，原文件没有动。",
     "divergenceTitle": "写回已阻断",
     "done": "完成",
     "failed": "无法写回 {{stem}}：{{error}}",
@@ -1418,7 +1416,7 @@
     "rewriting": "正在重新渲染…",
     "scriptChanged": "生成脚本 {{script}} 已改动，现在看到的还是旧图。",
     "rerender": "重新渲染",
-    "sizeMismatch": "写回后的页面尺寸和预期对不上。文件已替换，原件在上面的备份目录里。",
+    "sizeMismatch": "写回后的页面尺寸与预期不符。文件已替换，原件在上面的备份目录里。",
     "sourceChanged": "素材 {{file}} 已在外部改动。重新加载图库后再写回。",
     "statusPlain": "已写回原始文件：{{files}}",
     "statusBackup": "备份在 {{dir}}",
@@ -1560,7 +1558,7 @@
   "relink": {
     "choose": "选脚本接回",
     "linked": "已接到 {{script}}",
-    "note": "可能挪走或删了，仍显示上一版",
+    "note": "可能已移动或删除，仍显示上一版",
     "otherScripts": "其他脚本",
     "to": "接回 {{target}}",
     "toRoot": "接回 项目根目录"

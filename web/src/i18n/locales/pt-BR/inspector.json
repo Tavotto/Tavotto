@@ -757,8 +757,6 @@
     "membersTitle": "Membros"
   },
   "objectActions": "Ações do objeto",
-  "overlay": "Sobreposição",
-  "overlayTip": "A janela está estreita, por isso o painel direito se sobrepõe à prancheta",
   "panel": {
     "appearance": "Aparência",
     "aspect": "Proporção original",

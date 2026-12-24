@@ -157,7 +157,7 @@
       "quota": "{{name}} 额度用完了",
       "no_model": "{{name}} 没有这个模型",
       "unreachable": "{{name}} 连不上这个地址",
-      "hosted": "{{name}} 暂时用不了"
+      "hosted": "{{name}} 暂时无法使用"
     },
     "refillKey": "重填密钥",
     "switchAi": "换个 AI",
@@ -172,7 +172,7 @@
     "dataFigurePartial": "有些行不是数字，没有画出来；脚本已新建，结果未经完整核对。",
     "dataFigureNeedsInput": "没能判断哪列做横轴、哪列做纵轴。请在指令里点名这两列。",
     "dataFigureNeedsInputExample": "没能判断哪列做横轴、哪列做纵轴。请在指令里点名这两列，例如“画 {{y}} 随 {{x}} 的变化”。",
-    "dataFigureFailedWritten": "新脚本已写进项目，但画出来的数据与 CSV 对不上；不对的话可以删掉这份新脚本。",
+    "dataFigureFailedWritten": "新脚本已写进项目，但图中数据与 CSV 不一致；如不需要，可删除这份新脚本。",
     "dataFigureUnconfirmed": "没收到结果，可能已经生成了；先查询结果，别重复提交。",
     "dataFigureReconcile": "查询结果",
     "legendLabel": "图例里也写着「{{from}}」，要一起改成「{{to}}」吗？",
@@ -245,8 +245,8 @@
     "attachTip": "附文件 · 最多 6 个，也可粘贴或拖入",
     "attachRemove": "去掉这个文件",
     "attachChipAria": "附件 {{name}}",
-    "attachNoVision": "这个模型看不了图，",
-    "attachNoVisionOnly": "这个模型看不了图",
+    "attachNoVision": "这个模型不支持看图，",
+    "attachNoVisionOnly": "这个模型不支持看图",
     "attachSwitch": "换成 {{model}}",
     "attachAria": "附文件",
     "attachOffNoAgent": "请先连接 AI，再附加文件。",
@@ -329,7 +329,7 @@
     "aiTimeout": "AI 任务超时",
     "attachOverflow": "最多附 6 个文件，多的没收",
     "attachTooLarge": "有文件太大了（单个不超过 25 MB），没附上",
-    "attachUploadFailed": "文件没传上，再试一次",
+    "attachUploadFailed": "文件上传失败，请重试",
     "cancelled": "已取消",
     "done": "完成",
     "failed": "失败",
@@ -489,7 +489,7 @@
     "state": {
       "toggle": "执行记录",
       "loading": "正在读取执行记录…",
-      "error": "执行记录读不出来",
+      "error": "执行记录无法读取",
       "retry": "重试",
       "not_found": "这次任务没有执行记录（可能已超过保留期）",
       "disabled": "执行追踪已关闭",
@@ -789,11 +789,11 @@
       "table_not_found": "找不到你选的那张表。",
       "no_numeric_column": "这张表里没有数值列。",
       "group_limit_exceeded": "分组列「{{column}}」有 {{levels}} 个取值，超过一张图能分清的 {{max}} 个，未按它分组。",
-      "matrix_unsupported": "这种方阵形式的表暂时画不了。",
+      "matrix_unsupported": "暂不支持这种方阵形式的表。",
       "no_renderable_family": "这张表暂时没有能画的画法。",
       "all_candidates_rejected": "备选都没通过检查。",
       "too_few_points": "该表只有 {{n}} 个数据点，不足以绘图。",
-      "x_not_categorical": "所选横轴当不了类别横轴，未能出图。",
+      "x_not_categorical": "所选横轴不能作为类别横轴，未能出图。",
       "x_serial_like": "所选横轴的取值形似编号，按数值排序会打乱编号的顺序，未能出图。",
       "rank_too_many_labels": "所选横轴的取值超过 {{max}} 个，一张图放不下，未能出图。",
       "group_units_differ": "各取值的单位不一致，不宜画在同一张图里，请先在右侧选择要显示的取值。",
@@ -801,7 +801,7 @@
       "candidate_render_failed": "这个备选没能画出来。",
       "candidate_timeout": "这个备选画得太久，已放弃。",
       "candidate_thumbnail_failed": "这个备选的小图没生成出来。",
-      "candidate_fingerprint_mismatch": "画出来的数据和文件对不上，这个备选已去掉。",
+      "candidate_fingerprint_mismatch": "图中数据与文件不一致，已去掉这个备选。",
       "candidate_write_blocked": "这个备选想写到别处，已拦下。",
       "common_module_conflict": "同目录里那份公共文件被改过；为了不覆盖你的文件，这次没有生成。",
       "stem_taken": "这个图名刚被占用了，请再试一次。",
@@ -815,7 +815,7 @@
     "result": {
       "verified": "图画好了，数据和文件逐项对上。",
       "unverifiable": "图已生成，但这类图暂时无法逐项核对数据。",
-      "mismatch": "画出来的图和你的数据对不上，所以没有打开它。",
+      "mismatch": "生成的图与你的数据不一致，所以没有打开。",
       "unknown": "图画好了，数据核对没能完成。"
     },
     "link": {
@@ -836,7 +836,7 @@
       "unread": "未读取",
       "empty": "项目里还没有数据文件",
       "connect": "连接数据文件夹",
-      "loadFailed": "没能看清这个文件夹里有什么。",
+      "loadFailed": "没能读取这个文件夹的内容。",
       "rows": "{{rows}} 行",
       "unsureTitle": "表头位置尚未确认，点开后可以核对。",
       "menu": {
@@ -870,7 +870,7 @@
         "mixed": "混有文字",
         "id": "编号"
       },
-      "pickHint": "点一下每列名字所在的那一行。",
+      "pickHint": "点击每列名字所在的那一行。",
       "pickFailed": "以第{{n}}行作为表头时无法确认这张表格。",
       "pickFailedPrepare": "可在右侧输入要求，由 AI 整理该文件。"
     },
@@ -1159,7 +1159,7 @@
     "quota": "额度已用尽，请稍后再试",
     "quotaOn": "额度已用尽，请 {{when}} 再试",
     "daily": "今日额度已用尽，请明天再试",
-    "notEntitled": "这台电脑上的 {{name}} 暂时用不了。",
+    "notEntitled": "这台电脑上的 {{name}} 暂时无法使用。",
     "paused": "{{name}} 暂停服务，稍后恢复。",
     "unavailable": "{{name}} 暂时连不上，稍后再试。",
     "useOwnKey": "改用我自己的 Key",
@@ -1300,7 +1300,7 @@
       "referenceTooLarge": "所附图片超过 10 MB，本次未参照该图绘制；请缩小后重试。",
       "referenceUnreadable": "无法读取所附图片，本次未参照该图绘制。",
       "unmeasured": "{{panels}}这次没量成，标注先按图框放",
-      "unmeasuredFrozen": "{{panels}}量不了（冻结或没有脚本），标注先按图框放",
+      "unmeasuredFrozen": "{{panels}}无法测量（冻结或没有脚本），标注先按图框放",
       "none": "无",
       "style": "样式",
       "z": "层级",
@@ -1340,7 +1340,7 @@
       "reviseAgain": "再改一版",
       "reviseAgainTip": "在改好的图上标几处，再改一版",
       "discarded": "已放弃这一版",
-      "stale": "原图改过了，这版对不上",
+      "stale": "原图已修改，与这一版不一致",
       "superseded": "已应用后面的方案，这一版不再适用。",
       "regenerate": "重新生成",
       "thumbAlt": "修改后的图",
@@ -1416,7 +1416,7 @@
       "summaryVectorChecks_other": "改了 {{count}} 个对象，{{fails}} 处核对没过",
       "appliedVector_other": "已应用 · 改了 {{count}} 个对象",
       "generatingVector": "正在改选中的对象…",
-      "vectorKernel": "这台电脑上缺一个组件，合并、偏移、轮廓化这类改动做不了，图没有改动"
+      "vectorKernel": "这台电脑上缺一个组件，无法进行合并、偏移、轮廓化这类改动，图没有改动"
     },
     "todo": {
       "title": "建议",
@@ -1490,7 +1490,7 @@
       "noteSave": "记下",
       "noteCancel": "取消",
       "noteDelete": "删除",
-      "noteEdit": "点一下可以改",
+      "noteEdit": "点击可修改",
       "noteRemove": "删除批注",
       "noteRegion": "框选的一块",
       "noteOverall": "整体批注",
@@ -1559,7 +1559,7 @@
         "panel_transformed": "这张图旋转或翻转过，只能按外框放，这次没动",
         "bad_point": "标注的方位写得不对，这次没动",
         "not_editable": "该机理图绘制后不便编辑（被拆散或命名不规范），本次未作改动。",
-        "kernel_unavailable": "这台电脑上缺一个组件，这类改动做不了，这次没动",
+        "kernel_unavailable": "这台电脑上缺一个组件，无法进行这类改动，这次没动",
         "too_many_steps": "一次最多改 {{max}} 步，其余 {{count}} 步这次没动",
         "selection_too_large": "其余 {{count}} 个对象暂未修改，可分批选中"
       }

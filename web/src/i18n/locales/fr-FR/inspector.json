@@ -757,8 +757,6 @@
     "membersTitle": "Membres"
   },
   "objectActions": "Actions sur l’objet",
-  "overlay": "Superposé",
-  "overlayTip": "La fenêtre est étroite : le volet droit se superpose au canevas",
   "panel": {
     "appearance": "Apparence",
     "aspect": "Proportions d’origine",
