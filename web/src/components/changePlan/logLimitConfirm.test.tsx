@@ -157,7 +157,7 @@ it('「不改」而没有别的组：当作空方案，失败卡里写明这次�
   await act(async () => q('[data-change-plan-confirm-log="no"]')!.click())
   expect(cps().entries.a).toMatchObject({ status: 'failed', failure: { code: 'change_plan_empty' } })
   const card = q('[data-change-plan-card="failed"]')!
-  expect(card.textContent).toContain('对数轴下限没改，这次没动')
+  expect(card.textContent).toContain('按你的选择，保留原来的对数轴下限')
   expect(card.textContent).toContain('把纵轴改成对数坐标')
   expect(q('[data-change-plan-apply]')).toBeNull()
   expect(useDocumentStore.getState().doc.objects.find((o) => o.id === 'p1')).toMatchObject({ overrides: BASE })
@@ -177,7 +177,7 @@ it('「不改」而还有别的组：这一组整组不要（只应用剩下的�
   await render(<ChangePlanDialog />)
   expect(document.body.querySelectorAll('[data-change-group]').length).toBe(1)
   expect(document.body.querySelector('[data-change-group="g2"]')).toBeTruthy()
-  expect(q('[data-change-plan-unhandled="a1"]')?.textContent).toContain('对数轴下限没改，这次没动')
+  expect(q('[data-change-plan-unhandled="a1"]')?.textContent).toContain('按你的选择，保留原来的对数轴下限')
   await act(async () => {
     await new Promise((r) => setTimeout(r, 450)) // 出图防抖
   })

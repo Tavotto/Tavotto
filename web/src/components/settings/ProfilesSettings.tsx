@@ -1037,10 +1037,11 @@ export function ProfilesSettings({
               「放弃 / 保存」与保存失败的原因都在眼前（此前保存键在身份行、错误在页尾，隔着一整屏）。
               没改过时两颗钮停用、不写「有未保存的修改」；常驻而不是改了才冒出来：第一次改动时页面不跳。
               切分区 / 关设置时外壳另有一道放弃确认 + 导航蓝点（`onDirtyChange`）。 */}
+          {/* 负边距与 -bottom-6 抵掉内容区的 py-6：吸底位置按内边距之内算，写 0 时条下面还会露出一截字段 */}
           {editable && (
             <div
               data-profile-savebar
-              className="sticky bottom-0 z-sticky -mb-5 flex flex-col gap-2 border-t border-border bg-surface pb-4 pt-3"
+              className="sticky -bottom-6 z-sticky -mb-6 flex flex-col gap-2 border-t border-border bg-surface pb-4 pt-3"
             >
               {conflict && <Notice tone="danger">{st('conflict', { name: profileName(conflict) })}</Notice>}
               {error && !conflict && <Notice tone="danger">{error.message}</Notice>}

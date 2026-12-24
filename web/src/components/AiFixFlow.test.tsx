@@ -256,7 +256,7 @@ describe('R 修复会话第 15 期的两张卡', () => {
     const card = await render(entry(CARDS.rManual))
     expect(card.querySelector('[data-title]')?.textContent).toBe('这台电脑上没有找到 R，请从 CRAN 官方网站下载并安装。')
     expect(card.querySelector('[data-ai-fix-link]')?.getAttribute('href')).toBe('https://cran.r-project.org/')
-    expect(card.querySelector('[data-ai-fix-installed]')?.textContent).toBe('装好了')
+    expect(card.querySelector('[data-ai-fix-installed]')?.textContent).toBe('已安装')
   })
 })
 
@@ -303,7 +303,7 @@ describe('回答', () => {
       await act(async () => useAiFixStore.getState().answer('script:plot.py', 'yes'))
       const after = useAiFixStore.getState().entries['script:plot.py']
       const card = await render(after)
-      expect(card.querySelector('[data-ai-fix-other-page]')?.textContent).toBe('这次修复是在别的浏览器里发起的。请回到那里确认，或取消后重新发起。')
+      expect(card.querySelector('[data-ai-fix-other-page]')?.textContent).toBe('此修复由其他浏览器发起。请回到该处确认，或取消后重新发起。')
       const next = await render({ ...after, card: { ...after.card!, id: 'c2' } })
       expect(next.querySelector('[data-ai-fix-other-page]')).toBeNull()
     } finally {
@@ -461,7 +461,7 @@ describe('进度与卡住（D3）', () => {
 
   it('修复工具没接上 AI（CLI 一步没走就退出）单说一句，不落成笼统的「没能修好」', async () => {
     const t = (await render(entry({ phase: 'done', outcome: 'failed', reason: 'cli_no_tools' }))).querySelector('[data-title]')?.textContent
-    expect(t).toBe('修复工具没能连上 AI，这次什么也没改')
+    expect(t).toBe('修复工具未能连接 AI，未作改动')
   })
 })
 
@@ -508,7 +508,7 @@ describe.each(['zh-CN', 'en-US'] as const)('系统组件的卡（%s）', (lang) 
       expect(card.querySelector('[data-ai-fix-how]')?.textContent).toBe('sudo apt install build-essential python3-dev')
       expect(card.querySelector('[data-ai-fix-link]')).toBeNull()
     }
-    expect(card.querySelector('[data-ai-fix-installed]')?.textContent).toBe(lang === 'zh-CN' ? '装好了' : 'I’ve installed it')
+    expect(card.querySelector('[data-ai-fix-installed]')?.textContent).toBe(lang === 'zh-CN' ? '已安装' : 'I’ve installed it')
     expect(card.querySelector('[data-ai-fix-skip]')?.textContent).toBe(lang === 'zh-CN' ? '先不装' : 'Not now')
     expect(visibleSentenceCount(card, lang)).toBeLessThanOrEqual(1)
     await click('[data-ai-fix-installed]')
@@ -591,7 +591,7 @@ describe('没修好、原因是项目外文件夹读不了：结果卡给「修�
   it('有令牌：一句话 + 一个主按钮「修复权限」，不再是只有「知道了」，也不再转述让用户自己动手的话', async () => {
     onRepair = vi.fn().mockResolvedValue(null)
     const card = await render(unreadable())
-    expect(card.querySelector('[data-title]')?.textContent).toBe('脚本用到的项目外文件夹读不了，需要修复它的权限')
+    expect(card.querySelector('[data-title]')?.textContent).toBe('脚本用到的项目外文件夹无法读取，需要修复它的权限')
     expect(card.textContent).not.toContain('授予')
     expect(card.querySelector('[data-ai-fix-dismiss]')).toBeNull()
     const btn = card.querySelector('[data-ai-fix-repair-folder]') as HTMLButtonElement

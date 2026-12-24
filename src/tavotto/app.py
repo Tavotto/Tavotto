@@ -21107,6 +21107,8 @@ def _vector_edit_thread(
                 stopped=lambda: bool(task.cancelled),
             )
             drawing = proposal.get("drawing")  # 从零画的整张图：模型写的 SVG
+            revision = proposal.get("revision")  # 改一张已经画好的图：逐处替换
+            versions = [proposal]
             ref_seen = bool(
                 ref and sent1
             )  # 参考图真的发给了模型（订阅登录 / 不收图的型号 / 被拒后无图重发都不算）
@@ -21148,6 +21150,20 @@ def _vector_edit_thread(
                         images_sent=sent,
                     )
 
+                def look_again(_text, images, sent):
+                    versions.append(
+                        engine_changeplan.look_again(
+                            proposal,
+                            instruction,
+                            canvas,
+                            selection,
+                            locale,
+                            images=images,
+                            images_sent=sent,
+                        )
+                    )
+                    return versions[-1]
+
                 # 画-看-改：核对没过 / 没能确认 / 含新增时，把改后画布的截图发给用户连的模型再修正一轮（最多 1 轮，失败用第一版）
                 task.phase = "model"  # 前端只认 measure / model / plan：看图修正那轮仍是「问模型」
                 looked = engine_drawingreview.run(
@@ -21156,7 +21172,9 @@ def _vector_edit_thread(
                     ops=ops,
                     unhandled=unhandled,
                     first_plan=result,
-                    ask=revise_whole
+                    ask=look_again
+                    if revision
+                    else revise_whole
                     if drawing
                     else lambda text, images, sent: engine_changeplan.ask_vector_edits(
                         instruction,
@@ -21199,6 +21217,12 @@ def _vector_edit_thread(
             result = {**result, "ops": ops, "unhandled": unhandled, "unmeasured": unmeasured}
             if drawing and (links := engine_changeplan.drawing_links(ops, canvas.get("page"))):
                 result["links"] = links  # 图中的关系，卡片上「查看关系」逐条核对
+            if revision and ops:
+                last = next((v for v in reversed(versions) if v["ops"] == ops), proposal)
+                if links := engine_changeplan.revision_links(
+                    ops, last["revision"]["links"], canvas
+                ):
+                    result["links"] = links  # 这次新画、改了去向的箭头
             if review is not None:
                 result["review"] = review
             if screenshots_sent:

@@ -247,6 +247,21 @@ describe('带动作的状态 toast（导出关窗后的结果等）', () => {
     }
   })
 
+  it('画布后台自己发生的事（自动重画）：弹窗期间到的也留在遮罩下，不压住弹窗的按钮；关掉弹窗照样在', () => {
+    let off = () => {}
+    act(() => {
+      off = registerDialogOpen()
+    })
+    try {
+      act(() => useUiStore.getState().setStatus(literal('已重新生成'), 'done', { background: true, action: { label: literal('撤销'), run: () => {} } }))
+      expect(document.body.querySelector('body > [data-notification-rail] [data-toast-layout]')).toBeNull()
+      expect(container.querySelector('[data-toast-layout]')).not.toBeNull()
+    } finally {
+      act(() => off())
+    }
+    expect(container.querySelector('[data-toast-layout]')).not.toBeNull()
+  })
+
   it('打开模态前画布上遗留的普通状态留在遮罩下，不穿透弹窗；弹窗期间新发的与错误仍浮在弹窗上', () => {
     act(() => useUiStore.getState().setStatus(literal('已放入画布'), 'done'))
     expect(container.querySelector('[data-toast-layout]')).toBeTruthy()

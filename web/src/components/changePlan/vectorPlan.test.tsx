@@ -391,9 +391,12 @@ it('没能照做的一行点名了对象就带上对象叫法（与改动清单�
   const rows = qa('[data-change-plan-unhandled]').map((r) => r.textContent ?? '')
   expect(rows).toHaveLength(2)
   expect(rows[0]).toContain('文字「标题」')
-  expect(rows[0]).toContain('这类对象没有这一项，这次没动')
-  expect(rows[1]).toContain('这一条的写法不对，这次没动')
+  expect(rows[0]).toContain('这类对象没有这项设置')
+  expect(rows[1]).toContain('这条改动的写法有误')
   expect(rows[1]).not.toContain('：这一条') // 没点名对象：不带前缀
+  // 「没改」由小标题说一次，行里只写原因
+  expect(qa('[data-change-plan-untouched]').map((x) => x.textContent)).toEqual(['未改动'])
+  expect(rows.join()).not.toContain('没动')
 })
 
 it('全部被跳过（空方案卡）时没能照做的一行也点名对象（#2976，Codex P2）', async () => {
@@ -410,7 +413,7 @@ it('全部被跳过（空方案卡）时没能照做的一行也点名对象（#
   const rows = qa('[data-change-plan-unhandled]').map((r) => r.textContent ?? '')
   expect(rows).toHaveLength(1)
   expect(rows[0]).toContain('文字「标题」')
-  expect(rows[0]).toContain('这类对象没有这一项，这次没动')
+  expect(rows[0]).toContain('这类对象没有这项设置')
 })
 
 it('not_editable：普通改图方案显示通用句，矢量编辑（机理图）方案显示机理图那一句——两个键互不串', () => {
@@ -940,18 +943,18 @@ it('只有统计标注需要确认（别的都做不了）：失败卡里也有�
 it('统计标注来源写成「数据」：一句话说明本期不收，没有按钮', async () => {
   const key = await runToReady(addResult({ unhandled: [{ reason: 'x', code: 'provenance_data', field: 'sig', op: STAR_OP }] }))
   await openDialog(key)
-  expect(q('[data-change-plan-unhandled]')!.textContent).toContain('没有数据可核')
+  expect(q('[data-change-plan-unhandled]')!.textContent).toContain('缺少可核对的数据')
   expect(q('[data-change-plan-confirm-item]')).toBeNull()
 })
 
 it('没量到：卡上一行灰字，子图用界面叫法；冻结的说「量不了」', async () => {
   const key = await runToReady(addResult({ unmeasured: { P1: 'export_failed' } }))
   render(<Live k={key} />)
-  expect(q('[data-change-plan-unmeasured]')!.textContent).toBe('第 1 张图这次没量成，标注先按图框放')
+  expect(q('[data-change-plan-unmeasured]')!.textContent).toBe('第 1 张图测量失败，标注暂按图框放置')
   const { vectorUnmeasuredLine } = await import('./changePlanModel')
   const line = (unmeasured: Record<string, string>) => vectorUnmeasuredLine({ vector: { result: { ...RESULT, unmeasured } } as never })
-  expect(line({ P2: 'composed_from_snapshot', P3: 'no_script' })).toBe('第 2 张图和第 3 张图量不了（冻结或没有脚本），标注先按图框放')
-  expect(line({ P2: 'composed_from_snapshot', P3: 'export_failed' })).toBe('第 2 张图和第 3 张图这次没量成，标注先按图框放')
+  expect(line({ P2: 'composed_from_snapshot', P3: 'no_script' })).toBe('第 2 张图和第 3 张图无法测量（冻结或没有脚本），标注先按图框放')
+  expect(line({ P2: 'composed_from_snapshot', P3: 'export_failed' })).toBe('第 2 张图和第 3 张图测量失败，标注暂按图框放置')
   expect(line({})).toBeNull()
 })
 
@@ -1207,4 +1210,27 @@ it('只新增、不改旧对象的方案：写进去之后不再算「待确认�
     expect(baselineHolds(snap, added, now)).toBe(false)
     expect(landedHolds(snap, added, now)).toBe(true)
   }
+})
+
+it('一句话改整张机理图：预览画整页，提醒不算「没改」且整句显示，这次的关系可以核对', async () => {
+  const link = { n: 1, from: '泵', to: '储罐', what: '', issue: null, boxes: [[10, 10, 5, 1]] }
+  const note = '已按要求放在这里，但与常见结构不同，建议确认位置'
+  const key = await runToReady({ ...RESULT, ops: [{ op: 'edit_drawing', passes: [[]] }], unhandled: [{ reason: note, done: true }], links: [link] } as unknown as VectorEditResult)
+  const page = doc().doc.page
+  expect(previewPng).toHaveBeenCalledTimes(2)
+  for (const [seg] of previewPng.mock.calls) expect(seg).toMatchObject({ page_w_mm: page.w, page_h_mm: page.h })
+  render(
+    <>
+      <Live k={key} />
+      <ChangePlanDialog />
+    </>,
+  )
+  const card = q('[data-change-plan-card]')!
+  expect(card.textContent).toContain('改了 3 个对象')
+  expect(card.textContent).not.toContain('没改')
+  expect(q('[data-drawing-links-open]')).not.toBeNull()
+  act(() => useChangePlanStore.getState().openDialog(key))
+  const row = q('[data-change-plan-unhandled]')!
+  expect(row.textContent).toContain(note)
+  expect(row.querySelector('.truncate')).toBeNull()
 })

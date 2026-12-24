@@ -362,6 +362,8 @@ describe('「单独编辑」入口（#3004）：拖边改图幅 / ⌥ 拖边改�
     await mount()
     expect(alone()?.textContent).toBe(t('stage.editAlone', { ns: 'workspace' }))
     expect(backBtns()).toHaveLength(1)
+    // 只有一行：装不下时截断名字，不把这颗钮折到第二行
+    expect(alone()!.closest('.flex-wrap')).toBeNull()
     // 一句话说清去哪、能做什么（⌥ 的写法随平台，由 ALT 给）
     expect(alone()!.title).toContain(t('stage.editAloneTip', { ns: 'workspace', alt: 'ALT' }).split('ALT')[0])
   })

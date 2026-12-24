@@ -2116,7 +2116,7 @@ export function ExportDialog() {
     !!failure ||
     (!!job && job.status !== "conflict" && !cleanDone);
   const statusBlock = statusVisible ? (
-    <div data-export-status className="flex flex-col gap-2 md:ml-auto md:w-[500px] md:max-w-full">
+    <div data-export-status className="flex shrink-0 flex-col gap-2 md:ml-auto md:w-[500px] md:max-w-full md:overflow-y-hidden md:pr-1 md:[scrollbar-gutter:stable]">
       {busy && <ProgressRow job={running ? storeJob : null} batch={batchActive ? batch : null} />}
       {!!conflicts.length && (
         // 撞名：一句话说清是哪几个文件；两条出路在脚部（另存一份 / 覆盖），不在这里另摆一排小按钮
