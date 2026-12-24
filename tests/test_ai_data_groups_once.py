@@ -7,7 +7,11 @@ from __future__ import annotations
 
 import pytest
 
-from tavotto.engine import ai_data_figure as adf, ai_data_layout as layout
+from tavotto.engine import (
+    ai_data_figure as adf,
+    ai_data_layout as layout,
+    ai_data_merge as merge_tables_mod,
+)
 from tests.test_ai_data_propose import commit, project, propose  # noqa: F401
 
 openpyxl = pytest.importorskip("openpyxl")
@@ -139,3 +143,20 @@ def test_each_group_gets_its_own_line_and_the_script_agrees(project, kind):
     assert done.status_code == 200 and done.get_json()["data_check"] == "verified", done.get_json()
     (script,) = (figs / "data" / "tavotto_figures").glob("*_figure*.py")
     assert "fill_groups(" in script.read_text(encoding="utf-8")
+
+
+def test_merging_does_not_decide_to_fill_again(tmp_path):
+    """两份各只有一组（单份证据不够、不补），拼起来却像证据齐全：脚本按各份的读法读、不会补，摘要也不许补。"""
+    sources, values = [], []
+    for name, g in (("a", "s1"), ("b", "s2")):
+        folder = tmp_path / name
+        p = put(
+            folder, [["Subject", "Time", "OD"], *once([[g, i, i * 1.5] for i in range(5)])], "csv"
+        )
+        v = read(p)
+        assert v.fill_down == ()
+        sources.append(merge_tables_mod.Source(p.name, p.name, None, name, v.sha256, v.size, 1))
+        values.append(v)
+    entry, merged = merge_tables_mod.build(sources, values, "")
+    assert entry.summary.fill_down == merged.fill_down == ()
+    assert [r[0] for r in merged.rows] == [r[0] for v in values for r in v.rows]

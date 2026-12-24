@@ -3328,7 +3328,9 @@ def _summarize(
     unit_cells: tuple[str, ...] = (),
     no_header: bool = False,
     max_columns: int | None = None,
+    fill_once: bool = True,
 ) -> DataSummary:
+    #: `fill_once=False`：这张表是拼出来的（合画），各份读的时候已经判过补不补组名，脚本只按各份的读法补——这里不许再判一次
     #: 单元格规则：默认 v1 的（不认千分位）；v2 传 `parse_cell`
     v2 = parse is not None
     parse = parse or legacy_parse_cell
@@ -3365,7 +3367,7 @@ def _summarize(
     for r in rows:
         if len(r) != len(header):
             raise DataSourceError("data_ragged")
-    fill = (0,) if v2 and _groups_once(rows) else ()
+    fill = (0,) if v2 and fill_once and _groups_once(rows) else ()
     if fill:
         header, rows = fill_groups((header, rows), fill)
     per = {h: ColumnSummary(h) for h in header}
