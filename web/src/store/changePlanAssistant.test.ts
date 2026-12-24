@@ -449,7 +449,7 @@ describe('部分能改、部分要改脚本', () => {
     await tick()
     expect(start).not.toHaveBeenCalled()
     expect(cps().entries[key].status).toBe('ready')
-    expect(summaryLine(cps().entries[key])).toContain('剩下的要改脚本')
+    expect(summaryLine(cps().entries[key])).toContain('其余需修改脚本')
     expect(await cps().runScript(key)).toBe(true)
     expect(start).toHaveBeenCalledOnce()
     expect(cps().entries[key]).toMatchObject({ status: 'applied', scriptStarted: true }) // 点之前先应用了图内修改

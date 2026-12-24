@@ -12,7 +12,7 @@ from pathlib import Path
 
 import pytest
 
-from tavotto.engine import palettes as pal
+from tavotto.engine import colorscale, palettes as pal
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -145,4 +145,47 @@ def test_gpl_palette_rejected_from_permissive_file():
     doc["sources"]["ggsci"] = gpl["sources"]["ggsci"]
     doc["palettes"].append(gpl["palettes"][0])
     with pytest.raises(pal.PaletteCatalogError, match="ggsci"):
+        pal.validate(doc, copyleft=False)
+
+
+# ---------------------------------------------------------------- 数值配色
+def test_colormaps_cover_the_three_kinds_and_stay_out_of_the_categorical_list():
+    maps = pal.colormaps()
+    assert {m["kind"] for m in maps} == pal.COLORMAP_KINDS
+    assert all(m["license"] in pal.PERMISSIVE_LICENSES for m in maps)
+    ids = {m["id"] for m in maps}
+    assert "crameri.batlow" in ids and len(ids) == len(maps)
+    assert not ids & {p["id"] for p in pal.catalog(include_copyleft=True)["palettes"]}
+
+
+def test_every_catalog_colormap_is_a_writable_definition():
+    """目录里的每一条原样就是写得进图里的定义；名字不与内置色图撞（撞了界面上分不清是哪一张）。"""
+    for m in pal.colormaps():
+        d = colorscale.cmap_definition({"name": m["name"], "stops": m["stops"]})
+        assert d["discrete"] is False
+        assert m["name"] not in colorscale.CMAPS, m["id"]
+
+
+def test_cyclic_colormaps_close_and_others_do_not():
+    for m in pal.colormaps():
+        a, b = m["stops"][0], m["stops"][-1]
+        gap = max(abs(int(a[i : i + 2], 16) - int(b[i : i + 2], 16)) for i in (1, 3, 5))
+        assert (gap <= 8) is (m["kind"] == "cyclic"), (m["id"], gap)
+
+
+@pytest.mark.parametrize(
+    ("mutate", "needle"),
+    [
+        (lambda m: m.__setitem__("kind", "categorical"), "kind"),
+        (lambda m: m.__setitem__("source", "nowhere"), "没登记"),
+        (lambda m: m.__setitem__("stops", ["#000000"]), "colours"),
+        (lambda m: m.__setitem__("stops", ["#000000", "red"]), "#rrggbb"),
+        (lambda m: m.__setitem__("name", ""), "name"),
+        (lambda m: m.__setitem__("id", "okabe-ito"), "重复"),
+    ],
+)
+def test_validate_rejects_bad_colormaps(mutate, needle):
+    doc = _raw(pal.PERMISSIVE_FILE)
+    mutate(doc["colormaps"][0])
+    with pytest.raises(pal.PaletteCatalogError, match=needle):
         pal.validate(doc, copyleft=False)

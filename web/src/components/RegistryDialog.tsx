@@ -1065,7 +1065,7 @@ function ManualStems({
             才知道」的脚本，它们的图名此刻还不在任何清单里。 */}
         {options.length > 0 && (
           <Select
-            className="min-w-32 shrink-0 font-mono"
+            className="w-36 shrink-0"
             value=""
             onChange={(v) => setText(stems.concat(v).join(', '))}
             placeholder={rd('manualPick')}

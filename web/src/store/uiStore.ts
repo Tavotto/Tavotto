@@ -645,6 +645,8 @@ interface UiState extends Persisted {
        * 用户点 × 或它的主人撤掉（`clearStatusOwnedBy`）才走。
        */
       sticky?: boolean
+      /** 画布后台自己发生的事（自动重画）：弹窗开着时留在遮罩下的画布轨，不升到弹窗上面压住它的按钮；关掉弹窗照样看得到 */
+      background?: boolean
     },
   ) => void
   /** 通知上的 ×：只收掉点的那一条（`setStatus(null)` 是两条一起清，只在复位时用）（`main` = 最新那条，`beside` = 挤开留着的那条） */
@@ -984,7 +986,7 @@ export const useUiStore = create<UiState>((set, get) => ({
       statusOwner: opts?.owner ?? null,
       statusAction: opts?.action ?? null,
       statusSecondaryAction: opts?.secondaryAction ?? null,
-      statusModalEpoch: useDialogLayerStore.getState().epoch,
+      statusModalEpoch: opts?.background ? -1 : useDialogLayerStore.getState().epoch,
       statusCopyDetail: opts?.copyDetail ?? null,
       statusSubline: opts?.subline ?? null,
       statusSublinePath: opts?.sublinePath ?? null,

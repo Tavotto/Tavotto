@@ -74,7 +74,7 @@ describe('来源详情：装不了的包 / 本地模块缺失', () => {
     const text = await render([
       { ...base, import_name: 'ROOT', not_pip_installable: { label: 'ROOT', hint: 'own_env' } } as unknown as JointOrigin,
     ])
-    expect(text).toContain('这个脚本需要 ROOT，内置 Python 装不了，请用装有它的环境。')
+    expect(text).toContain('这个脚本需要 ROOT，内置 Python 无法安装它，请用装有它的环境。')
   })
 
   it('本地模块缺失：点名模块与被加进搜索路径的文件夹', async () => {

@@ -230,7 +230,7 @@ test(
     await expect(page.getByRole('dialog')).toHaveCount(0)
     await expect(stage.getByText('Agent note 2', { exact: true })).toBeVisible()
     await expect(page.locator('[data-project-file-dirty]')).toHaveCount(0)
-    await expect(page.getByText(/已在别处改过/)).toHaveCount(0)
+    await expect(page.getByText(/已在别处修改/)).toHaveCount(0)
   },
 )
 

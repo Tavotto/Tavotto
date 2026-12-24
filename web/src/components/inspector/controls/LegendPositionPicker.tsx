@@ -371,7 +371,7 @@ export function LegendPositionPicker({
                   disabled={!insideEnabled}
                   onClick={() => pickInside('best')}
                   className={cn(
-                    'flex h-8 w-8 shrink-0 items-center justify-center rounded-sm border text-xs outline-none transition-colors',
+                    'flex h-7 shrink-0 items-center justify-center rounded-sm border px-2.5 text-xs outline-none transition-colors',
                     'focus-visible:focus-ring disabled:opacity-40',
                     bestActive
                       ? 'border-transparent bg-selected font-medium text-ink'

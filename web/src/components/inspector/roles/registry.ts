@@ -251,6 +251,8 @@ const ENGINE_LABEL_PATTERNS: { re: RegExp; key: string }[] = [
   { re: /^填充区域 (\d+)$/, key: 'fillArea' },
   { re: /^形状 (\d+)$/, key: 'shape' },
   { re: /^箭头 (\d+)$/, key: 'arrow' },
+  // Origin 图页补画的绘图框（引擎 `svgchart.FrameEdges`），引擎按类名起名
+  { re: /^FrameEdges (\d+)$/, key: 'frameEdges' },
   { re: /^([XYZ]) 轴 “(.*)”$/s, key: 'axisLabelNamed' },
   { re: /^([XYZ]|Z2) 刻度文字$/, key: 'tickLabels' },
   { re: /^(左轴|右轴|上轴|下轴)刻度文字$/, key: 'axisSideTickLabels' },
@@ -275,6 +277,10 @@ export function engineLabel(label: string): string {
   return displayLabel(engineLabelRaw(label))
 }
 
+/** 引擎给的单位：物理单位各语言通用，只有「数据单位」是一个词，按当前语言说 */
+export const engineUnit = (unit: string | undefined): string | undefined =>
+  unit === '数据单位' ? t('engineLabel.dataUnit', { ns: 'inspector' }) : unit
+
 /** 图内副本的登记名（ADR 0207，引擎 `COPY_LABEL_SUFFIX`）：`<源的名字> 的副本` */
 const COPY_LABEL = /^([\s\S]+) 的副本$/
 
@@ -290,6 +296,8 @@ const TEMPLATE_BARE = /^曲线 “(hline_summary|fit_line|identity_line)(?:@\w+)
 const MARK_NAME_KEYS: Record<string, string> = { hline_summary: 'summaryLine', fit_line: 'fitLine', identity_line: 'identityLine' }
 const TYPE_NAMED_KEYS: Record<string, string> = { 曲线: 'lineNamed', 散点: 'scatterNamed', 柱形系列: 'barSeriesNamed' }
 
+const EMPTY_NAMED = / “\s*”$/
+
 function templateLabel(label: string): string | null {
   const bare = TEMPLATE_BARE.exec(label)
   if (bare) return t(`engineLabel.${MARK_NAME_KEYS[bare[1]]}`, { ns: 'inspector' })
@@ -302,6 +310,8 @@ function templateLabel(label: string): string | null {
 }
 
 function engineLabelRaw(label: string): string {
+  // 内容是空的（用户把图例项文字删掉了）：只说类型，不留一对空引号
+  if (EMPTY_NAMED.test(label)) return engineLabelRaw(label.replace(EMPTY_NAMED, ' “\u0000”')).replace(/\s*[“„«「]\s*\u0000.*$/s, '')
   const template = templateLabel(label)
   if (template) return template
   const copy = COPY_LABEL.exec(label)

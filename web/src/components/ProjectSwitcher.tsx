@@ -3,7 +3,7 @@ import { useTranslation } from 'react-i18next'
 import { Folder, House } from '@/components/ui/icons'
 import { ICON_SIZE } from '@/components/ui/Icon'
 import { useProjectStore } from '@/store/projectStore'
-import { useUiStore } from '@/store/uiStore'
+import { useUiStore, type StatusTone } from '@/store/uiStore'
 import { Button, IconButton } from './ui/Button'
 import { Tip } from './ui/Tooltip'
 import { SQUEEZE, useTopBarSqueeze } from './topBarSqueeze'
@@ -51,6 +51,8 @@ export function ProjectSwitcher() {
   )
 }
 
+const isPassing = (tone: StatusTone) => tone === 'info' || tone === 'done'
+
 /**
  * 顶栏最左端的「回到项目列表」：离开编辑器、回 Project Picker。
  *
@@ -61,7 +63,13 @@ export function ProjectSwitcher() {
 export function HomeButton({ children }: { children?: ReactNode } = {}) {
   const { t } = useTranslation('project')
   const switching = useProjectStore((s) => s.switching)
-  const go = () => useProjectStore.getState().showPicker()
+  const go = () => {
+    useProjectStore.getState().showPicker()
+    // 画布上那几句「已……」不跟到项目列表：说的事和旁边的「撤销」在那里都看不见了。报错与进行中的留着
+    const ui = useUiStore.getState()
+    if (ui.status && isPassing(ui.statusTone)) ui.dismissStatus('main')
+    if (ui.statusBeside && isPassing(ui.statusBeside.statusTone)) ui.dismissStatus('beside')
+  }
   // 顶栏把品牌并进这颗钮（2026-10-07 设计审计 §10.1 P2）：给了 children 就是一颗带字的胶囊（品牌标 + 产品名），
   // 可达名仍是「回到项目列表」——同一颗钮、同一个动作，只是不再在旁边另摆一个不能点的品牌
   if (children) {

@@ -1,4 +1,5 @@
 import { useDocumentPreviewOwner } from '@/hooks/useDocumentPreviewOwner'
+import { useChartOpening } from '@/lib/panelEditability'
 import type { PreviewOwner } from '@/lib/previewOwner'
 import { chartRequestIdentity, chartSourceFields } from '@/lib/chartSource'
 import { adoptionGuardOf, artifactRequestFields, artifactValidationIssue, ArtifactValidationError, isSourceBackedZeroEdit, isAdoptedPanel } from '@/lib/artifactValidation'
@@ -815,13 +816,19 @@ function BufferedImage({
             src={layerSrc}
             alt={isCur ? alt : ''}
             aria-hidden={isCur ? undefined : true}
-            onError={isCur || isPending ? () => {
-              if (latestSrc.current === layerSrc) onError?.()
-            } : undefined}
-            onLoad={(event) => loaded(k, layerSrc, event.currentTarget)}
+            onError={(event) => {
+              // 取不到图时不露出浏览器自带的裂图图标与替代文字（会和「渲染失败」角标叠在一起）
+              event.currentTarget.toggleAttribute('data-broken', true)
+              if ((isCur || isPending) && latestSrc.current === layerSrc) onError?.()
+            }}
+            onLoad={(event) => {
+              event.currentTarget.toggleAttribute('data-broken', false)
+              loaded(k, layerSrc, event.currentTarget)
+            }}
             draggable={false}
             className={cn(
               className,
+              'data-broken:invisible',
               !isCur && 'pointer-events-none',
             )}
             style={isCur ? style : { ...style, opacity: 0 }}
@@ -847,6 +854,7 @@ function PanelPlaceholder({ obj, layout, archive }: {
 }) {
   useLocale()
   const script = obj.source?.script ?? obj.script ?? ''
+  const opening = useChartOpening(obj)
   const rp = (key: string, values?: Record<string, unknown>) =>
     translate(`runtimePanel.${key}`, { ns: 'workspace', ...(values ?? {}) })
   return (
@@ -858,9 +866,9 @@ function PanelPlaceholder({ obj, layout, archive }: {
       className="absolute flex flex-col items-center justify-center gap-1 rounded-sm border border-dashed border-paper-ink/25 bg-paper-tint p-2 text-center"
       style={{ ...layout, maxWidth: 'none' }}
     >
-      {archive ? (
+      {archive || opening ? (
         <span className="text-xs text-paper-ink-2">
-          {archive === 'loading'
+          {archive !== 'failed'
             ? translate('renderProgress.preparing', { ns: 'workspace' })
             : translate('prep.convert.noPreview', { ns: 'workspace' })}
         </span>

@@ -54,7 +54,7 @@ for (const scheme of ['light', 'dark'] as const) {
         status: 409,
         contentType: 'application/json',
         body: JSON.stringify({
-          error: '这张图里有用更新版本做的修改，这一版写不回去，原文件没动。',
+          error: '此图包含新版本所做的修改，当前版本无法写回。原文件未改动。',
           code: 'write_back_future_props',
           props: ['axes_0.lines_0.bend_magic'],
         }),
@@ -87,7 +87,9 @@ for (const scheme of ['light', 'dark'] as const) {
     // 写回窗口里：一行灰字说清楚（不是红字报错），有出口时一个主按钮
     const notice = page.locator('[data-write-back-future]')
     await expect(notice).toBeVisible({ timeout: 30_000 })
-    await expect(notice).toContainText('更新版本')
+    await expect(notice).toContainText('新版本')
+    // 再点结果一样：主按钮不留着能点的样子
+    await expect(page.locator('[data-write-back="confirm"]')).toBeDisabled()
     await expect(page.getByRole('dialog').locator('.text-danger')).toHaveCount(0)
     const exit = notice.locator('[data-write-back-future-exit]')
     if (await exit.count()) await expect(exit).toBeVisible()

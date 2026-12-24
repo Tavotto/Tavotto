@@ -25,6 +25,8 @@ ENGINE = os.path.join(REPO, "src", "tavotto", "engine")
 FAMILIES: dict[str, tuple[str, ...]] = {
     "pathgeom": (),
     "axestraversal": (),
+    # 色图取值的判据与解析：不登记 handler，只作色条族的底座
+    "colorscale": (),
     "spinemodel": ("HANDLERS_STYLE", "HANDLERS_VISIBILITY"),
     "tickmodel": ("HANDLERS_TEXT", "HANDLERS_SIDES", "HANDLERS_MARKS"),
     "colorbarmodel": ("HANDLERS",),
