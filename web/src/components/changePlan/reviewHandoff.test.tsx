@@ -408,7 +408,7 @@ describe('回复草稿', () => {
     await flush()
     const box = (id: string) => q(`[data-review-comment="${id}"] [data-review-reply-draft-input]`) as HTMLTextAreaElement
     expect(box('c2').value).toBe('已把标题的字号从 9 pt 改到 11 pt')
-    expect(box('c3').value).toBe('已把图例挪到右下角')
+    expect(box('c3').value).toBe('已把图例移到右下角')
     expect(q('[data-review-reply-draft-send]')).toBeNull() // 没获焦 = 收拢，没有发送
     expect(replyReviewComment).not.toHaveBeenCalled()
 
@@ -435,8 +435,8 @@ describe('回复草稿', () => {
     expect(d(ch('ax.c', 'color', '#000', '#f00'))).toBe('已改了曲线的颜色')
     expect(d(ch('ax.legend', 'visible', true, false))).toBe('已隐藏图例')
     expect(d(ch('ax.legend', 'frameon', true, false))).toBe('已去掉图例的边框')
-    expect(d(ch('ax.legend', 'loc', 'upper right', 'lower right'))).toBe('已把图例挪到右下角')
-    expect(d(ch('ax.legend', 'loc', 1, 4))).toBe('已把图例挪到右下角')
+    expect(d(ch('ax.legend', 'loc', 'upper right', 'lower right'))).toBe('已把图例移到右下角')
+    expect(d(ch('ax.legend', 'loc', 1, 4))).toBe('已把图例移到右下角')
     expect(d(ch('ax.y', 'text', 'a', 'Stress (MPa)'))).toBe('已把 y 轴标签的文字改成「Stress (MPa)」')
     expect(d(ch('ax.y', 'weight', 'normal', 'bold'))).toBe('已把 y 轴标签加粗')
     expect(d(ch('ax.y', 'weird_prop', 1, 2))).toBe('已按意见调整')

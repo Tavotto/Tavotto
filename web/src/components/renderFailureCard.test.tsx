@@ -439,6 +439,29 @@ describe('不同原因 / 其他失败类型', () => {
     await act(async () => probeRoot.unmount())
   })
 
+  it('同组里脚本或调用栈与卡上那张不同的图：属性栏照旧显示它自己的详情', async () => {
+    const seen: Record<string, boolean> = {}
+    const Probe = ({ id }: { id: string }) => {
+      seen[id] = useFailureCardCovers(id)
+      return null
+    }
+    const a = panel('pa', 'Fig_a.pdf')
+    const b = panel('pb', 'Fig_b.pdf')
+    seed(a, b)
+    const probeRoot = createRoot(document.createElement('div'))
+    await act(async () => probeRoot.render(<><Probe id="pa" /><Probe id="pb" /></>))
+    const same = { code: 'script_error', module: '', dependencyRepair: null, error: literal('出错') }
+    fail(a, { ...same, traceback: 'line 1' })
+    fail(b, { ...same, traceback: 'line 1' })
+    await act(async () => {})
+    expect(q('[data-render-failure-card]')!.getAttribute('data-failure-count'), '两张并成一组').toBe('2')
+    expect(seen).toEqual({ pa: true, pb: true })
+    fail(a, { ...same, traceback: 'line 9' })
+    await act(async () => {})
+    expect(Object.values(seen).filter(Boolean), '只有卡上说的那张让位').toHaveLength(1)
+    await act(async () => probeRoot.unmount())
+  })
+
   it('没装这张卡的应用（试用版、MCP 内嵌画布）里，属性栏不让位：失败与重试只有它能说', async () => {
     let covers: boolean | undefined
     const Probe = () => {
