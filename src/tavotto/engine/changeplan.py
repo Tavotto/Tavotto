@@ -44,6 +44,7 @@ from . import (
     answerfacts,
     config,
     drawhost,
+    drawlinks,
     figure_facts as facts_mod,
     figureverify,
     interference,
@@ -4259,7 +4260,9 @@ def _edited_svg(
     def ask() -> dict:
         return _structured(
             svgdraw.revise_system(canvas.get("page")),
-            svgdraw.revise_prompt(svg, instruction, found, bool(images)),
+            svgdraw.revise_prompt(
+                svg, instruction, found, bool(images), svgdraw.links(svg, canvas.get("page"))
+            ),
             validate,
             selection,
             max_output_tokens=VECTOR_MAX_OUTPUT_TOKENS,
@@ -4275,6 +4278,13 @@ def _edited_svg(
             raise
         got = ask()
     return svgdraw.apply_edits(svg, got["edits"])
+
+
+def _links_worse(old: str, new: str, page: dict | None) -> bool:
+    """改过以后，「谁作用于谁」对不上的反而多了，或清单被整份删掉。第一版没写清单的不比。"""
+    was = svgdraw.links(old, page)
+    now = svgdraw.links(new, page)
+    return bool(was) and (not now or len(drawlinks.problems(now)) > len(drawlinks.problems(was)))
 
 
 def revise_drawing(
@@ -4300,7 +4310,7 @@ def revise_drawing(
     if len(new["ops"]) < len(ops):
         return first
     after = svgdraw.findings(svgdraw.to_objects(svg, page), page)
-    if len(after) > len(before):
+    if len(after) > len(before) or _links_worse(drawing["svg"], svg, page):
         return first
     return {**new, "unhandled": first["unhandled"], "drawing": {"svg": svg}}
 
