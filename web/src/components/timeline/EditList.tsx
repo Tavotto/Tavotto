@@ -18,7 +18,8 @@ import { IconButton } from '../ui/Button'
 import { EmptyState } from '../ui/EmptyState'
 import { ICON_SIZE } from '../ui/Icon'
 import { ChevronDown, RotateCcw } from '../ui/icons'
-import { editGroups, sampleValues, type EditGroup, type EditRow } from './editListModel'
+import { pendingElementGlyph, sampleValues } from '../inspector/pendingGlyph'
+import { editGroups, type EditGroup, type EditRow } from './editListModel'
 
 const FIGURE_GID = 'figure'
 
@@ -65,21 +66,22 @@ export function EditList() {
     <div className="flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto px-3 pb-3 pt-2.5" data-edit-list={panel.id}>
       {groups.map((g) => {
         const key = `${panel.id} ${g.gid}${g.gone ? ' gone' : ''}`
-        return <EditCard key={key} panelId={panel.id} group={g} manifest={manifest} open={open === key} onOpen={(v) => setOpen(v ? key : null)} />
+        return <EditCard key={key} panel={panel} group={g} manifest={manifest} open={open === key} onOpen={(v) => setOpen(v ? key : null)} />
       })}
     </div>
   )
 }
 
 /** 一个元素一张卡：只改了一项就直接写在卡上；多项先只说改了哪些，点开看改前改后、逐项撤回 */
-function EditCard({ panelId, group, manifest, open, onOpen }: {
-  panelId: string
+function EditCard({ panel, group, manifest, open, onOpen }: {
+  panel: PanelObject
   group: EditGroup
   manifest: Manifest | null
   open: boolean
   onOpen: (v: boolean) => void
 }) {
   const { t } = useTranslation('inspector')
+  const panelId = panel.id
   const name = group.gone ? t('editList.gone') : group.label ? engineLabel(group.label) : t('editList.other')
   const only = group.rows.length === 1 ? group.rows[0] : null
   // 收起时只说改了哪些：三项以内全写，多了写前两项再说总数
@@ -105,7 +107,7 @@ function EditCard({ panelId, group, manifest, open, onOpen }: {
             className="absolute inset-0 rounded-lg outline-none focus-visible:focus-ring"
           />
         )}
-        <ElementSample role={group.role ?? ''} v={sampleValues(group.gid, manifest)} glyph={manifest?.elements.find((e) => e.gid === group.gid)?.glyph} />
+        <ElementSample role={group.role ?? ''} v={sampleValues(group.gid, manifest, panel)} glyph={pendingElementGlyph(panel, manifest?.elements.find((e) => e.gid === group.gid))} />
         <span className="pointer-events-none relative min-w-0 flex-1">
           <span className="block truncate text-sm font-medium text-ink" title={name}>
             {name}
