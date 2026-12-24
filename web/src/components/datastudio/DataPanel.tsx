@@ -121,7 +121,7 @@ export function DataPanel() {
   // 请求在途时先显示用户刚选的纵轴（回来后以响应的 `roles.y` 为准）：`answers.y` 是字符串（单列）或数组（多列）
   const askedY = typeof answers.y === 'string' ? [answers.y] : Array.isArray(answers.y) ? (answers.y as string[]) : []
   const yShown = loading && askedY.length > 0 ? askedY : (roles?.yAll ?? [])
-  const yLabelKey = shownCand?.title_code === 'ranking_dots' || shownCand?.title_code === 'forest' ? 'dataFigureV2.groupLevels.value' : 'dataFigureV2.panel.y'
+  const yLabelKey = shownCand?.title_code === 'ranking_dots' || shownCand?.title_code === 'forest' || shownCand?.values?.orient === 'h' ? 'dataFigureV2.groupLevels.value' : 'dataFigureV2.panel.y'
   // 热图（ADR 0178 修订 2026-12-15）画的是名字列 × 全部数值列，与这里的横轴 / 纵轴不是同一回事：预览它时收起这两行，免得读成「只画了这两列」
   const heatmapShown = shownCand?.title_code.startsWith('heatmap') ?? false
   // 判据在 `lib/dataConfirm`（对话里的备选卡片读同一份）

@@ -105,6 +105,24 @@ def decision_curve(ys: Sequence[str]) -> bool:
     )
 
 
+_RECALL = re.compile(r"^(?:recall|sensitivity|召回率|灵敏度)\b", re.I)
+_NO_SKILL = re.compile(
+    r"^(?:prevalence|no[\s_-]*skill|chance(?:[\s_-]*level)?|患病率|随机水平)$", re.I
+)
+
+
+def reference_curves(x: str | None, ys: Sequence[str]) -> dict[int, str]:
+    """几条曲线里哪几条只是参照（决策曲线的 Treat all / none、PR 曲线的患病率）→ `{第几条: 线型}`；没有 = 空。画成灰色虚线，与要比较的模型分开。"""
+    if decision_curve(ys):
+        out = {i: "--" for i, y in enumerate(ys) if _TREAT_ALL.search(y.strip())}
+        out |= {i: ":" for i, y in enumerate(ys) if _TREAT_NONE.search(y.strip())}
+    elif x and _RECALL.search(x.strip()):
+        out = {i: "--" for i, y in enumerate(ys) if _NO_SKILL.search(y.strip())}
+    else:
+        out = {}
+    return out if len(out) < len(ys) else {}
+
+
 def not_curves(x: str | None, ys: Sequence[str]) -> tuple[str, ...]:
     """这几列不是「对着横轴画的曲线」：① 对波长画吸光度的表里另放的 Tauc 图数据（光子能量、Tauc 值、带隙，它们有自己的横轴）；
     ② 校准曲线每个分箱的样本数。去掉它们之后至少还有一列，否则一列都不去。"""
@@ -501,6 +519,7 @@ __all__ = [
     "calibration",
     "decision_curve",
     "fit_pairs",
+    "reference_curves",
     "negated_imag",
     "not_curves",
     "nyquist",

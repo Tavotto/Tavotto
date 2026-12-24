@@ -166,7 +166,16 @@ def test_values_that_do_not_fit_their_cells_are_left_out_together(project, monke
     assert cell_texts(project, out, monkeypatch) == []
 
 
-def test_the_gene_by_sample_heatmap_gets_no_cell_values(project, monkeypatch):
+def test_a_small_name_by_sample_heatmap_gets_cell_values(project, monkeypatch):
     from tests.test_ai_data_heatmap import GENES
 
-    assert cell_texts(project, run(project, GENES, "画个热图"), monkeypatch) == []
+    texts = cell_texts(project, run(project, GENES, "画个热图"), monkeypatch)
+    assert len(texts) == 42 and "13.1" in texts
+
+
+def test_a_heatmap_of_more_than_a_hundred_cells_gets_no_values(project, monkeypatch):
+    from tests.test_ai_data_heatmap import GENES
+
+    header, *rows = GENES.strip().split("\n")
+    large = "\n".join([header, *[f"x{k}{r}" for k in range(3) for r in rows]]) + "\n"
+    assert cell_texts(project, run(project, large, "画个热图"), monkeypatch) == []

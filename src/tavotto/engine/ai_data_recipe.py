@@ -1377,6 +1377,10 @@ def panel_columns(s: adf.DataSummary, ys: list[str] | tuple[str, ...]) -> tuple[
     列名末尾括号里写的是同一个单位（`150 C PL (a.u.)` / `175 C PL (a.u.)`）就是同一个量，不分：返回全 0，
     调用方据此把这几列画在同一根轴上（一列不少）。格数 2–`MAX_PANELS`、列数 2–`PANEL_MAX_Y`；有一列一个数都没有 = None。
     「取值范围相差 10 倍」不在判据里：它会把同一个量的几条宽表曲线拆开（ADR 修订节写明）。"""
+    # 名字说明是同一个量（`30 C Transmittance (%)`、`80 C Transmittance (%)`…）：同一根轴，一条不少，不退回默认的前 3 列
+    if DEFAULT_MULTI_Y < len(ys) <= MULTI_Y_MAX and conventions.shared_quantity(ys):
+        if len({_unit_of(c, s) for c in ys}) == 1:
+            return (0,) * len(ys)
     if not 2 <= len(ys) <= PANEL_MAX_Y:
         return None
     units = [_unit_of(c, s) for c in ys]
@@ -1441,11 +1445,14 @@ def panels_default(
     design = _effective_design(s)
     if any(c in design for c in rest):
         return None
+    falling = False
     if s.per_column[x].kind != "date":
         xs = _Values(s).nums(x)
         if s.per_column[x].kind != "numeric" or any(a is None for a in xs):
             return None
-        if any(b <= a for a, b in zip(xs, xs[1:])):  # type: ignore[operator]
+        steps = [b - a for a, b in zip(xs, xs[1:])]  # type: ignore[operator]
+        falling = all(d < 0 for d in steps)  # 从大到小记录的横轴（红外波数、结合能）
+        if not falling and any(d <= 0 for d in steps):
             return None
     if picks.get("x") not in (None, "unsure", x):
         return None
@@ -1471,6 +1478,8 @@ def panels_default(
             return None
         ys = [c for c in ys if c in named]
     panels = panel_columns(s, ys)
+    if falling and panels and any(panels):  # 递减的横轴只用来认「同一个量的几条曲线」，不据此分格
+        return None
     return (x, tuple(ys), panels) if panels else None
 
 
@@ -3863,10 +3872,11 @@ def _multi_ranked_ok(r: FigureRecipe) -> bool:
 
 
 def _horizontal_ok(r: FigureRecipe) -> bool:
-    """横向（`orient == "h"`）只给横向排序点图的形状：比较类、按值排序（`_is_ranked`）、只有一层「点」、一个 y（或同量纲的 2–3 个，`_multi_ranked_ok`）、没有分组 / 分面 / 个体 / 配对 / 把列当分组 / 整数编码。
+    """横向（`orient == "h"`）只给一个名字一个点的形状：比较类、按值排序（`_is_ranked`）或配着现成误差列、只有一层「点」、一个 y（或同量纲的 2–3 个，`_multi_ranked_ok`）、没有分组 / 分面 / 个体 / 配对 / 把列当分组 / 整数编码。
     别的形状要横着画是另一件事（箱线 / 柱 / 多组并排都有各自的读法），这里不放行。"""
     return (
-        _is_ranked(r)
+        r.family == "comparison"
+        and (_is_ranked(r) or isinstance(r.err, str))
         and r.x is not None
         and (len(r.y) == 1 or _multi_ranked_ok(r))
         and len(r.layers) == 1
@@ -3879,6 +3889,35 @@ def _horizontal_ok(r: FigureRecipe) -> bool:
         and not r.stack
         and not r.numcat
     )
+
+
+#: 类别名横排放不下、要斜过来时改成横向：最长的名字至少这么多个字宽（中文一字算两个），且「最长 × 个数」超过单栏放得下的字宽
+LONG_NAME = 12
+NAMES_IN_ONE_ROW = 56
+
+
+def _long_names(names) -> bool:
+    longest = max((sum(2 if ord(ch) > 0x2E7F else 1 for ch in n) for n in names), default=0)
+    return longest >= LONG_NAME and longest * len(set(names)) > NAMES_IN_ONE_ROW
+
+
+def _with_long_names_sideways(cands, profile, values):
+    """一个名字一个点的图（`points_err`、`ranking_points`）名字太长时横过来画：名字在左、逐行读，不用斜着看。先后与取值不变；过不了校验 = 原图。"""
+    if values is None or values.large is not None or not values.rows:
+        return cands
+    items = []
+    for c in cands.items:
+        r = c.recipe
+        if c.code in ("points_err", "ranking_points") and r.x in values.columns and not r.stack:
+            side = replace(r, orient="h")
+            if (
+                _horizontal_ok(side)
+                and _long_names([t for t in _Values(values).cells(r.x) if t])
+                and not validate_recipe(profile, side, confirmed=cands.confirmed, values=values)
+            ):
+                c = replace(c, recipe=side)
+        items.append(c)
+    return replace(cands, items=tuple(items))
 
 
 def _is_bar_only(r: FigureRecipe) -> bool:
@@ -5925,6 +5964,8 @@ def default_candidates(
             if (picks or {}).get("wide") == "groups":
                 out = _with_two_factors(profile, out, confirmed, values)
         out = _with_conventions(out, values)
+        if not cells:
+            out = _with_long_names_sideways(out, profile, values)
     if isinstance(out, Candidates) and out.items and not cells:
         return _with_heatmap(profile, out, confirmed, hint, values, dict(picks or {}))
     if (

@@ -1837,6 +1837,8 @@ def item_to_dict(sess: Session, item: Item, recommended: bool) -> dict:
             **({"replicates": True} if r.stack_labels and not r.stack_err and not by else {}),
             # 坐标刻度：线性是缺省，不写（别的响应逐字不变）
             **({"scale": r.scale} if r.scale != "linear" else {}),
+            # 横过来画（名字在左、数值在横轴）：界面把数值列那一行写成「数值」
+            **({"orient": r.orient} if r.orient == "h" else {}),
             # 只画分组列的几个水平（列名在响应的 `group_levels.column`）：这张图画的水平，按缺省顺序；没用到子集的备选没有这一项
             **({"group_keep": list(r.keep_levels)} if r.keep_levels else {}),
             # 上下分格：与 `y` 等长，每列画在第几格（0 起、自上而下）；不分格的备选没有这一项
