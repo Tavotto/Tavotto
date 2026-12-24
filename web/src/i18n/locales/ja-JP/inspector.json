@@ -64,7 +64,7 @@
     "spacingV": "垂直方向の間隔",
     "spacingVTitle": "垂直方向の間隔（最初のオブジェクトは固定）",
     "title": "キャンバスに整列",
-    "titleMulti_other": "整列 · {{count}} 個を選択中",
+    "titleMulti": "整列",
     "ungroup": "グループ解除",
     "ungroupTip": "選択項目内のグループを解除",
     "uniform": "揃える",
@@ -153,19 +153,15 @@
     "presetGroup": "ページのプリセット",
     "presets": {
       "double": {
-        "hint": "{{w}} mm（現在のジャーナル規定の 2 段幅）",
         "label": "2 段幅"
       },
       "full": {
-        "hint": "180×240 mm（1 ページ分の版面）",
         "label": "1 ページ"
       },
       "single": {
-        "hint": "{{w}} mm（現在のジャーナル規定の 1 段幅）",
         "label": "1 段幅"
       },
       "square": {
-        "hint": "100×100 mm",
         "label": "正方形"
       }
     },
@@ -186,7 +182,9 @@
     "transparent": "透明",
     "transparentBg": "透明な背景",
     "viewAids": "表示補助",
-    "singleEdit": "単一図の編集",
+    "viewMode": "表示",
+    "viewFigure": "図",
+    "viewPage": "ページ",
     "sizeMeta": "{{w}} × {{h}} mm",
     "preset": "プリセット",
     "presetCustom": "カスタム",
@@ -763,7 +761,7 @@
     "loading": "読み込み中…",
     "lockAspect": "縦横比を固定",
     "morePanels_other": "ほか {{count}} 枚の図は表示されていません",
-    "native": "元のサイズ {{size}}",
+    "native": "元 {{size}}",
     "nativeMixed": "元のサイズが複数",
     "nativeSize": "元のサイズ",
     "nativeSizeTip": "素材本来の mm サイズに戻す",
@@ -1123,7 +1121,6 @@
   "tabsLabel": "右パネルのモード",
   "text": {
     "addBackground": "背景を追加",
-    "effectNone": "なし",
     "addBorder": "線を追加",
     "align": "揃え",
     "alignCenter": "中央揃え",

@@ -140,6 +140,8 @@ def test_a_line_under_a_labelled_disc_does_not_cross_the_label():
         ("<path d='M20 40L55 70V20' fill='none' stroke='#000'/>", "x='50' y='50'", True),  # 折线
         ("<rect x='20' y='20' width='32' height='60' fill='#eef' stroke='#000'/>", "x='50' y='50'", True),  # 骑在边上
         ("<rect x='20' y='20' width='90' height='60' fill='#eef' stroke='#000'/>", "x='50' y='50'", False),  # 整个在框里
+        ("<circle cx='57' cy='49' r='8' fill='#fff' stroke='#000'/>", "x='50' y='50'", False),  # 小圆擦过字的四角
+        ("<circle cx='57' cy='49' r='4' fill='#fff' stroke='#000'/>", "x='50' y='50'", True),  # 字比圆宽
         ("<path d='M20 40L55 70V20' fill='none' stroke='#000' opacity='.2'/>", "x='50' y='50'", False),  # 淡的底纹
         ("<line x1='20' y1='50' x2='90' y2='50' stroke='#000'/>", "x='50' y='51' transform='rotate(-90 50 51)'", True),
         ("<line x1='56' y1='20' x2='56' y2='90' stroke='#000'/>", "x='50' y='51' transform='rotate(-90 50 51)'", False),  # 竖排的字旁边

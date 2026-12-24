@@ -72,7 +72,7 @@ def test_the_three_tools_are_absent_and_refuse_while_review_share_is_off(
     project, worker, monkeypatch
 ):
     monkeypatch.setenv(reviewshare.ENV_HARD_OFF, "1")
-    names = [t["name"] for t in server._tools()]
+    names = [t["name"] for t in server._inner_tools()]
     assert not [n for n in TOOLS if n in names]
     for name in TOOLS:
         res = _call(
@@ -84,7 +84,7 @@ def test_the_three_tools_are_absent_and_refuse_while_review_share_is_off(
 def test_the_three_tools_appear_with_the_switch_on_and_stay_out_of_telemetry(on):
     from tavotto_mcp import usage
 
-    tools = {t["name"]: t for t in server._tools()}
+    tools = {t["name"]: t for t in server._inner_tools()}
     for name in TOOLS:
         assert name in tools and name in server.HANDLERS and name not in usage.TOOLS
         assert tools[name]["inputSchema"]["additionalProperties"] is False
@@ -100,8 +100,9 @@ def test_no_link_says_so_and_points_at_share_review(on, project, worker):
     before = len(on.calls)
     body = _body(_feedback(sid))
     assert body["status"] == "no_share" and "还没有审阅链接" in body["message"]
-    assert body["next"]["tool"] == "tavotto_share_review" and body["next"]["args"] == {
-        "session_id": sid
+    assert body["next"]["tool"] == "tavotto_review" and body["next"]["args"] == {
+        "mode": "share",
+        "session_id": sid,
     }
     assert len(on.calls) == before  # 没有链接 = 一次网络都不发
 
@@ -181,7 +182,10 @@ def test_feedback_is_listed_by_version_and_every_third_party_text_has_a_source(o
         }
     ]
     assert "owner_token" not in json.dumps(res, ensure_ascii=False)
-    assert body["next"]["tool"] == RESOLVE  # 有未处理意见：当待办
+    assert (body["next"]["tool"], body["next"]["args"]["mode"]) == (
+        "tavotto_review",
+        "resolve",
+    )  # 有未处理意见：当待办
     assert "刻度字太小" not in json.dumps(body["next"], ensure_ascii=False)  # 第三方文字不进 next
 
 

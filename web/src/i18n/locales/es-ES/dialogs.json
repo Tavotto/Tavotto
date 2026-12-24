@@ -255,7 +255,7 @@
     "canvasObjects_one": "{{count}} objeto",
     "canvasObjects_many": "{{count}} objetos",
     "canvasObjects_other": "{{count}} objetos",
-    "checkLabel": "Comprobaciones",
+    "checkLabel": "Resultado",
     "chipError_one": "por corregir",
     "chipError_many": "por corregir",
     "chipError_other": "por corregir",
@@ -287,7 +287,6 @@
       "unavailable": "En este momento no se puede generar EPS para esta figura."
     },
     "exported": "Exportación completada: {{files}}",
-    "signoffReady": "Exportado · {{formats}}",
     "filenameError": {
       "control_char": "El nombre de archivo contiene caracteres invisibles. Vuelva a escribirlo.",
       "dot_only": "“.” y “..” no pueden usarse como nombre de archivo.",
@@ -300,7 +299,7 @@
     },
     "filenameLabel": "Nombre de archivo",
     "filenamePlaceholder": "Figura 1",
-    "formatLabel": "Formato",
+    "formatLabel": "Tipos de archivo",
     "jobLost": "Esta exportación se interrumpió. Puede que algunos archivos ya se hayan guardado; revise la carpeta de exportación o vuelva a exportar.",
     "mmSize": "{{w}} × {{h}} mm",
     "canvasScaleNote": "Escalado al {{percent}} % en el lienzo; se exporta a tamaño original",
@@ -2591,7 +2590,7 @@
     "fromUnknownCanvas": "Punto antiguo (lienzo desconocido)",
     "listLabel": "Puntos de la línea de tiempo",
     "loadingSnapshot": "Cargando la composición tal como estaba en ese momento…",
-    "namePlaceholder": "Nombre de este momento (p. ej., “Antes del envío”)",
+    "namePlaceholder": "Nombre de la versión (p. ej., “Antes del envío”)",
     "nameHint": "Una vez nombrada, no se eliminará automáticamente.",
     "nameNow": "Asignar nombre a este momento…",
     "noDiff": "No hay diferencias con el lienzo actual",
@@ -3405,7 +3404,6 @@
       "journal_unknown": "Esta revista no está en la biblioteca de revistas.",
       "nothing": "No hay figuras que revisar."
     },
-    "journalHintPicked": "Se revisa según las directrices para autores de {{journal}}",
     "back": "Atrás",
     "close": "Cerrar",
     "files": {
@@ -3421,7 +3419,6 @@
     "report": {
       "kicker": "Informe de revisión previa al envío",
       "open": "Ver informe",
-      "desc": "Se guarda en la carpeta junto con las figuras.",
       "meta_one": "{{date}} · {{count}} figura",
       "meta_many": "{{date}} · {{count}} figuras",
       "meta_other": "{{date}} · {{count}} figuras",
@@ -3448,7 +3445,6 @@
       "pendingTip": "Primero elija un ancho de columna para la figura {{n}}",
       "pickTitle": "Elija una carpeta para los archivos del envío",
       "title": "Guardando",
-      "desc": "Se están escribiendo las figuras y el informe en la carpeta elegida.",
       "running": "Guardando",
       "checklistTitle": "Guardando los archivos del envío",
       "step": {

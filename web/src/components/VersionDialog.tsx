@@ -63,7 +63,6 @@ import {
 import { TimelineScrubber } from './TimelineScrubber'
 import { CropFrame, thumbDisplayBox, VersionThumbImage } from './versionThumbCrop'
 import { contentBox, unionBox } from '@/lib/versionThumbBox'
-import { Badge } from './ui/Badge'
 import { Card } from './ui/Card'
 import { Notice } from './ui/Notice'
 import { RowMenu } from './ui/RowMenu'
@@ -685,21 +684,21 @@ function TimelineDay({ group, children }: { group: TimelineGroup; children: Reac
   )
 }
 
-/** 节点的类型标记：命名 = accent 胶囊；关键时刻 = 中性胶囊写是什么时刻；自动 / 手动 = 元数据词 */
+/** 节点的类型标记：一律灰字，不垫底色；命名节点名字前已有书签，词只留给读屏；关键时刻写是什么时刻 */
 function KindMark({ meta }: { meta: LayoutVersionMeta }) {
   const kind = versionKind(meta)
   if (kind === 'named') {
     return (
-      <Badge tone="accent" data-timeline-kind="named">
+      <span className="sr-only" data-timeline-kind="named">
         {vd('kind.named')}
-      </Badge>
+      </span>
     )
   }
   if (kind === 'moment' && meta.moment) {
     return (
-      <Badge data-timeline-kind="moment" data-timeline-moment={meta.moment}>
+      <span className="shrink-0 type-meta" data-timeline-kind="moment" data-timeline-moment={meta.moment}>
         {vd(`moment.${meta.moment}`)}
-      </Badge>
+      </span>
     )
   }
   return (

@@ -134,7 +134,8 @@ function PanelObjectActions({ obj }: { obj: PanelObject }) {
 
 /**
  * 多图排版里选中一张面板（不在拖动）时，胶囊里的裁剪两件事（ADR 0161）：
- * 「贴合内容」一次把四边裁到内容边缘（缺 `ink_bbox` 或已贴合时置灰）、「取消裁剪」（`resetPanelCrop`）。
+ * 「贴合内容」一次把四边裁到内容边缘、「取消裁剪」（`resetPanelCrop`）。
+ * 用不上的那件不画（没有内容边缘信息 / 已贴合 / 没裁过）：浮条短一截，不压到旁边的图。
  * 图里的标注跟不跟着图走按位置自动定（`lib/annotationScale`），没有开关。单图编辑里不出。
  */
 function LayoutPanelActions({ obj }: { obj: PanelObject }) {
@@ -144,30 +145,30 @@ function LayoutPanelActions({ obj }: { obj: PanelObject }) {
   const ink = manifest?.elements.find((e) => e.gid === 'figure')?.ink_bbox
   const target = fitContentCrop(ink)
   const fitted = isContentFit(obj.crop, ink)
+  const canFit = !!target && !fitted
+  if (!canFit && !obj.crop) return null
   return (
     <>
       <Sep />
-      <Tip label={target ? qb('layoutFitContentTip') : qb('layoutFitContentNone')} side="bottom">
+      {canFit && <Tip label={qb('layoutFitContentTip')} side="bottom">
         <Button
           size="md"
           data-layout-action="fit-content"
-          disabled={!target || fitted}
           onClick={() => fitPanelsToContent([obj.id])}
         >
           {qb('layoutFitContent')}
         </Button>
-      </Tip>
-      <Tip label={qb('layoutResetCropTip')} side="bottom">
+      </Tip>}
+      {obj.crop && <Tip label={qb('layoutResetCropTip')} side="bottom">
         <Button
           size="md"
           data-layout-action="reset-crop"
-          disabled={!obj.crop}
           onClick={() => resetPanelCrop([obj.id])}
         >
           <RotateCcw size={ICON_SIZE.sm} />
           {qb('layoutResetCrop')}
         </Button>
-      </Tip>
+      </Tip>}
     </>
   )
 }

@@ -1420,6 +1420,16 @@ NORMAL_TOOLS = (
     "tavotto_convert",
     "tavotto_data_prepare",
     "tavotto_palette",
+    # 合并成组的对外名（ADR 0248 §二）；上面带 _plan / _apply 之类的旧名字保留一个版本
+    "tavotto_layout_annotate",
+    "tavotto_layout_edit",
+    "tavotto_layout_arrange",
+    "tavotto_layout_draw",
+    "tavotto_suggest",
+    "tavotto_run_settings",
+    "tavotto_reference",
+    "tavotto_review",
+    "tavotto_journals",
 )
 
 

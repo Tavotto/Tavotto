@@ -39,6 +39,9 @@ def pro(monkeypatch, project):  # noqa: F811
     drawhost.reset_for_tests()
     drawingsession.reset()
     monkeypatch.setattr(drawhost.engine_license, "has", lambda f: f == "mechanism-diagram")
+    yield
+    # 进程内开的会话要收掉：留在池里，同一分片里断言「池是空的」的用例会红
+    bridge.shutdown_all()
 
 
 def _plan(proj, **kw):
@@ -62,7 +65,7 @@ def _file(proj, name="机理图"):
 def test_listed_but_needs_pro_over_real_stdio(client, project):  # noqa: F811
     """没有授权：工具看得见，调用回 pro_required，不是错误，也不留下任何文件。"""
     names = {t["name"] for t in client.call("tools/list", {})["result"]["tools"]}
-    assert {"tavotto_layout_draw_plan", "tavotto_layout_draw_apply"} <= names
+    assert "tavotto_layout_draw" in names
     target = {"project_path": str(project), "layout": "机理图"}
     for name, extra in (
         ("tavotto_layout_draw_plan", {}),

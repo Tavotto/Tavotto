@@ -765,4 +765,6 @@ def test_the_draw_entry_does_not_accept_the_built_in_ai(env, monkeypatch):  # no
     r = client.post("/api/vector-edit/plan", json={**body, "draw": True})
     assert (r.status_code, r.get_json()["code"]) == (409, "change_plan_unsupported_connection")
     assert seq.calls == []
+    # 只核「收不收」：不起后台线程，免得它在别的用例里才走到真 CLI
+    monkeypatch.setattr(m, "_vector_edit_thread", lambda *_a, **_k: None)
     assert client.post("/api/vector-edit/plan", json=body).status_code == 202

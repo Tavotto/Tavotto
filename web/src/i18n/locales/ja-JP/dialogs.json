@@ -235,7 +235,7 @@
     "cancelled": "エクスポートをキャンセルしました",
     "cancelledNote": "キャンセルしました。ファイルは保存されていません。",
     "canvasObjects_other": "{{count}} 個のオブジェクト",
-    "checkLabel": "チェック",
+    "checkLabel": "結果",
     "chipError_other": "件の修正点",
     "chipNotVerifiable_other": "件は検証不可",
     "chipSuggestion_other": "件の提案",
@@ -259,7 +259,6 @@
       "unavailable": "この図は現在 EPS でエクスポートできません。"
     },
     "exported": "エクスポートしました：{{files}}",
-    "signoffReady": "エクスポート済み · {{formats}}",
     "filenameError": {
       "control_char": "ファイル名に表示されない制御文字が含まれています。入力し直してください。",
       "dot_only": "“.”と“..”はファイル名に使用できません。",
@@ -272,7 +271,7 @@
     },
     "filenameLabel": "ファイル名",
     "filenamePlaceholder": "図 1",
-    "formatLabel": "フォーマット",
+    "formatLabel": "ファイル形式",
     "jobLost": "このエクスポートは中断されました。一部のファイルはすでに保存されている可能性があります。エクスポート先のフォルダーを確認するか、もう一度エクスポートしてください。",
     "mmSize": "{{w}} × {{h}} mm",
     "canvasScaleNote": "キャンバス上では {{percent}}% で表示。エクスポートは元のサイズで行われます",
@@ -2525,7 +2524,7 @@
     "fromUnknownCanvas": "以前のバージョン（キャンバス不明）",
     "listLabel": "タイムラインのバージョン",
     "loadingSnapshot": "この時点のレイアウトを読み込み中…",
-    "namePlaceholder": "この時点の名前（例：“投稿前”）",
+    "namePlaceholder": "バージョン名（例：“投稿前”）",
     "nameHint": "名前を付けると、自動的に削除されなくなります。",
     "nameNow": "この時点に名前を付ける…",
     "noDiff": "現在のキャンバスとの違いはありません",
@@ -3319,7 +3318,6 @@
       "journal_unknown": "このジャーナルはジャーナルライブラリにありません。",
       "nothing": "チェックできる図がありません。"
     },
-    "journalHintPicked": "{{journal}} の著者ガイドラインに沿ってチェックします",
     "back": "戻る",
     "close": "閉じる",
     "files": {
@@ -3335,7 +3333,6 @@
     "report": {
       "kicker": "投稿前チェックレポート",
       "open": "レポートを表示",
-      "desc": "図と一緒にフォルダーに保存されます。",
       "meta_other": "{{date}} · {{count}} 枚の図",
       "colFile": "ファイル",
       "colSize": "サイズ",
@@ -3360,7 +3357,6 @@
       "pendingTip": "先に図 {{n}} の段幅を選択してください",
       "pickTitle": "投稿用ファイルの保存先フォルダーを選択",
       "title": "保存中",
-      "desc": "選択したフォルダーに図とレポートを書き込んでいます。",
       "running": "保存中",
       "checklistTitle": "投稿用ファイルを保存中",
       "step": {

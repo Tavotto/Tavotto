@@ -20,6 +20,9 @@ CONVENTIONS = (
     "decision_curve",
     "null_zero",
     "null_one",
+    "zero_line",
+    "phasor",
+    "subjects",
 )
 
 _BINDING = re.compile(r"binding[\s_]*energ|结合能", re.I)
@@ -111,6 +114,62 @@ def not_curves(x: str | None, ys: Sequence[str]) -> tuple[str, ...]:
     elif calibration(x, ys):
         out = tuple(y for y in ys if _BIN_COUNT.search(y.strip()) and not _OBSERVED.search(y))
     return out if len(out) < len(ys) else ()
+
+
+# --------------------------------------------------------------------------- 列名说自己是一个组
+_GROUP_NAME = re.compile(
+    r"^(?:control|ctrl|treat(?:ment|ed)|untreated|baseline|reference|wild[\s_-]?type|wt|mutant|sham|placebo|vehicle|pbs|naive|saline)(?![a-z])"
+    r"|^(?:对照|处理|实验|模型|空白|假手术|安慰剂)组?",
+    re.I,
+)
+
+
+def group_named(col: str) -> bool:
+    """这一列的名字说的是一个组（对照、处理、基线、野生型……）：它是一组观测，不是横轴。"""
+    return _GROUP_NAME.search(col.strip()) is not None
+
+
+def two_factors(cols: Sequence[str]) -> tuple[tuple[str, str], ...] | None:
+    """每个列名都写成 `条件 | 组别`，而且两边恰好配成完整网格 → 逐列的 `(条件, 组别)`；否则 None。"""
+    parts = [tuple(p.strip() for p in c.split("|")) for c in cols]
+    if any(len(p) != 2 or not all(p) for p in parts) or len(set(parts)) != len(parts):
+        return None
+    firsts, seconds = {a for a, _ in parts}, {b for _, b in parts}
+    if len(firsts) < 2 or len(seconds) < 2 or len(firsts) * len(seconds) != len(parts):
+        return None
+    return tuple((a, b) for a, b in parts)
+
+
+_SUBJECT = re.compile(
+    r"^(?P<who>subject|subj|patient|participant|volunteer|animal|mouse|rat|donor|受试者|被试|患者|病人|志愿者|个体|动物|小鼠|大鼠|供体)[\s_\-#]*(?P<n>\d{1,4})$",
+    re.I,
+)
+
+
+def subjects(cols: Sequence[str]) -> bool:
+    """这几列（至少四列）是同一批对象的编号（`Subject 01`、`Subject 02`……）：每列是一个对象自己的轨迹。"""
+    found = [_SUBJECT.match(c.strip()) for c in cols]
+    if len(found) < 4 or not all(found):
+        return False
+    return len({m["who"].lower() for m in found}) == 1 and len({int(m["n"]) for m in found}) == len(
+        found
+    )
+
+
+_TOTAL_ERROR = re.compile(
+    r"^(?:total|sum|overall)[\s_]*(?:sd|sem|se|std|error)$|^(?:合计|总计|总和|总量)[\s_]*(?:标准差|标准误|误差|sd|sem)$",
+    re.I,
+)
+
+
+def total_error(col: str) -> bool:
+    """各部分合计的误差（`Total_SD`）：画在堆叠柱的顶上。"""
+    return _TOTAL_ERROR.search(col.strip()) is not None
+
+
+def phasor(x: str | None, y: str) -> bool:
+    """荧光寿命的相量图：横轴就叫 `G`、纵轴就叫 `S`（大写单字母）。取值在单位圆里由调用方核。"""
+    return x == "G" and y == "S"
 
 
 # --------------------------------------------------------------------------- 分峰拟合（原始数据、背景、包络线、各个峰都在表里）

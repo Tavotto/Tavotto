@@ -64,7 +64,7 @@
     "spacingV": "垂直間距",
     "spacingVTitle": "垂直間距；第一個物件位置不變",
     "title": "對齊至畫布",
-    "titleMulti_other": "排列 · 已選取 {{count}} 個",
+    "titleMulti": "排列",
     "ungroup": "取消群組",
     "ungroupTip": "取消所選項目中的群組",
     "uniform": "統一",
@@ -153,19 +153,15 @@
     "presetGroup": "頁面預設集",
     "presets": {
       "double": {
-        "hint": "{{w}} mm：目前出版規範的雙欄寬度",
         "label": "雙欄"
       },
       "full": {
-        "hint": "180×240 mm：整頁版心",
         "label": "整頁"
       },
       "single": {
-        "hint": "{{w}} mm：目前出版規範的單欄寬度",
         "label": "單欄"
       },
       "square": {
-        "hint": "100×100 mm",
         "label": "正方形"
       }
     },
@@ -186,7 +182,9 @@
     "transparent": "透明",
     "transparentBg": "透明背景",
     "viewAids": "輔助顯示",
-    "singleEdit": "單圖編輯",
+    "viewMode": "顯示方式",
+    "viewFigure": "單圖",
+    "viewPage": "頁面",
     "sizeMeta": "{{w}} × {{h}} mm",
     "preset": "預設集",
     "presetCustom": "自訂",
@@ -1123,7 +1121,6 @@
   "tabsLabel": "右側面板模式",
   "text": {
     "addBackground": "加入背景",
-    "effectNone": "無",
     "addBorder": "加入筆畫",
     "align": "對齊",
     "alignCenter": "置中",

@@ -201,7 +201,6 @@
     "frameFigureStaysSize": "Abbildung bleibt unverändert · {{size}}",
     "layoutFitContent": "An Inhalt anpassen",
     "layoutFitContentTip": "Alle vier Seiten bis zum Inhaltsrand zuschneiden und den umgebenden Leerraum entfernen",
-    "layoutFitContentNone": "Für diese Abbildung liegen noch keine Angaben zum Inhaltsrand vor (erfordert einen neueren Renderdienst), daher ist „An Inhalt anpassen“ nicht verfügbar",
     "layoutFollow_one": "{{count}} Beschriftung wird mitskaliert",
     "layoutFollow_other": "{{count}} Beschriftungen werden mitskaliert",
     "layoutFollowNone": "Beschriftungen bleiben unverändert",
@@ -361,6 +360,7 @@
     "untitled": "Unbenanntes Layout"
   },
   "history": {
+    "setPageView": "Leinwandansicht ändern",
     "setFrameStyleTokens": "Stilvariablen des Rahmens bearbeiten",
     "setStyleTokens": "Stilvariablen bearbeiten",
     "addArrow": "Pfeil hinzufügen",
@@ -2178,7 +2178,7 @@
     "selectAll": "Alles auswählen",
     "rulers": "Lineale",
     "grid": "Raster",
-    "safeArea": "Sicherheitsbereich"
+    "safeArea": "Sicherheitsabstand"
   },
   "restore": {
     "autoAdopted": "Das auf diesem Computer gefundene Layout „{{name}}“ wurde geöffnet",
@@ -2365,7 +2365,7 @@
       "fit": "An Inhalt anpassen"
     },
     "previewTitle": "Automatisches Layout",
-    "previewBody": "Ordnet die Abbildungen an, richtet ihre Achsen aus und vereinheitlicht die Schriftgrößen. Verfügbar mit {{pro}}.",
+    "previewBody": "Ordnet die Abbildungen an, richtet ihre Achsen aus und vereinheitlicht die Schriftgrößen.",
     "learnPro": "Mehr über {{pro}}",
     "widthLockedTip": "Beim Beibehalten der Größe richtet sich die Breite nach der Zeichenfläche",
     "gutterTip": "Ziehen, um die Proportionen anzupassen"

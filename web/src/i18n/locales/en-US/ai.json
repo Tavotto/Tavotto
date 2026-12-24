@@ -359,7 +359,18 @@
     "useOther": "Use {{name}}",
     "cardTitle": "Diagram",
     "cardSummary": "Every part stays editable",
-    "cardApplied": "Placed on the canvas"
+    "cardApplied": "Placed on the canvas",
+    "links": {
+      "open": "review relationships",
+      "title": "Please check each relationship in the figure",
+      "outside": "Outside",
+      "issue": {
+        "missing": "No matching arrow found in the figure",
+        "headless": "The arrow’s direction is unclear",
+        "reversed": "The arrow may point the wrong way",
+        "far": "The arrow may stop short of its target"
+      }
+    }
   },
   "dataChat": {
     "cards": {
@@ -667,6 +678,18 @@
     "variant": {
       "split": "Grouped by file + “{{column}}”",
       "by_file": "Grouped by file only"
+    },
+    "gallery": {
+      "browse": "Browse gallery",
+      "title": "Gallery",
+      "useMine": "Use my data",
+      "back": "Back",
+      "sample": "Sample data",
+      "blandAltman": {
+        "title": "Bland-Altman plot",
+        "why": "Each dot is the difference within one pair; lines are the bias and limits of agreement given in your table."
+      },
+      "notFit": "This table does not suit “{{name}}”, so the recommended figure is shown."
     },
     "candidate": {
       "points_mean": {
@@ -1228,6 +1251,7 @@
       "changed": {
         "again": "Answer again",
         "figure": "The figure has changed. This answer describes the earlier version.",
+        "figureChecks": "The figure has changed. The list has been rechecked, except items with a gray icon.",
         "figureData": "The figure has changed. The data below is up to date; the conclusion describes the earlier version.",
         "standard": "The publication standard has changed. This answer follows the earlier standard.",
         "standardData": "The publication standard has changed. The data below is up to date; the conclusion follows the earlier standard."

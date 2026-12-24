@@ -64,9 +64,7 @@
     "spacingV": "Espaçamento vertical",
     "spacingVTitle": "Espaçamento vertical; o primeiro objeto permanece fixo",
     "title": "Alinhar à prancheta",
-    "titleMulti_one": "Organizar · {{count}} selecionado",
-    "titleMulti_many": "Organizar · {{count}} selecionados",
-    "titleMulti_other": "Organizar · {{count}} selecionados",
+    "titleMulti": "Organizar",
     "ungroup": "Desagrupar",
     "ungroupTip": "Desfazer os grupos da seleção",
     "uniform": "Igualar",
@@ -163,19 +161,15 @@
     "presetGroup": "Predefinições de página",
     "presets": {
       "double": {
-        "hint": "{{w}} mm — largura de duas colunas do perfil de publicação atual",
         "label": "Duas colunas"
       },
       "full": {
-        "hint": "180×240 mm — mancha gráfica de página inteira",
         "label": "Página inteira"
       },
       "single": {
-        "hint": "{{w}} mm — largura de uma coluna do perfil de publicação atual",
         "label": "Uma coluna"
       },
       "square": {
-        "hint": "100×100 mm",
         "label": "Quadrado"
       }
     },
@@ -196,7 +190,9 @@
     "transparent": "Transparente",
     "transparentBg": "Fundo transparente",
     "viewAids": "Recursos de exibição",
-    "singleEdit": "Edição de figura única",
+    "viewMode": "Exibição",
+    "viewFigure": "Figura",
+    "viewPage": "Página",
     "sizeMeta": "{{w}} × {{h}} mm",
     "preset": "Predefinição",
     "presetCustom": "Personalizado",
@@ -797,7 +793,7 @@
     "morePanels_one": "Mais {{count}} figura não exibida",
     "morePanels_many": "Mais {{count}} figuras não exibidas",
     "morePanels_other": "Mais {{count}} figuras não exibidas",
-    "native": "Original: {{size}}",
+    "native": "Orig. {{size}}",
     "nativeMixed": "Vários tamanhos originais",
     "nativeSize": "Tamanho original",
     "nativeSizeTip": "Voltar ao tamanho do material em mm",
@@ -1173,7 +1169,6 @@
   "tabsLabel": "Modo do painel direito",
   "text": {
     "addBackground": "Adicionar fundo",
-    "effectNone": "Nenhum",
     "addBorder": "Adicionar traçado",
     "align": "Alinhar",
     "alignCenter": "Centralizar",
