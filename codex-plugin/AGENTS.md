@@ -39,7 +39,7 @@ ADR，再动手。看护用例在细则头部。下表是生成的：改细则�
 | `tavotto_(fix|convert|palette)` | 修复、转换、配色 → fix-for-hosts.md convert-for-hosts.md palette.md | 两步确认 |
 | `tavotto_(versions|project*)` | 版本时间线 → versions-for-hosts.md | 恢复两步 |
 | 工具结果体积、`CANVAS_INLINE_BUDGET_BYTES`、`APPLY_SUMMARY_BUDGET_BYTES`、`tavotto_session_state`、`web/src/mcp/boot.ts` | 工具结果体积预算与画布取件 → `result-budget-and-session-state.md` | 单图 open 与显式 apply 摘要量紧凑 UTF-8；旧 apply 默认完整；取件只读不重渲染；画布启动三路都不自己发起 open |
-| `tavotto_share_review` / `tavotto_review_feedback` / `tavotto_reply_review` / `tavotto_resolve_review`、`reviewshare` 的 `renderer=` / `_Spec.renderer`、`reviewinbox.file_lock` | Agent 发审阅 → `review-share.md`；期刊线索 → `journal-report.md` | 未确认零网络；comment_id 只认本图链接；第三方文字标 source；出图回调随分享走；收件箱写在锁里；figure id = stem |
+| `tavotto_review`、`reviewshare` 的 `renderer=` / `_Spec.renderer`、`reviewinbox.file_lock` | Agent 发审阅 → `review-share.md`；期刊线索 → `journal-report.md` | 未确认零网络；comment_id 只认本图链接；第三方文字标 source；出图回调随分享走；收件箱写在锁里；figure id = stem |
 | `tavotto_mcp/sessionjournal.py`、`_restore_session` | 会话跨进程恢复 → `session-journal.md` | 记录不能自证权限、越界拒在渲染之前；明确释放的不复活（草稿只经 open 带回）；落盘失败不致调用失败 |
 | `integrations/configure.py`、`HOSTS` 表、`RELOAD_HINT` / `RESTART_HOST`、`.claude-plugin/plugin.json` 与仓库根 `.claude-plugin/marketplace.json`、`package.json` 与 `dsh/`（DSH bundle） | 非 Codex 宿主 → `non-codex-hosts.md` | 同一份包 / 启动器 / Skill；不写任何文件；授权只来自 `--project-root`；不放别家自动读的 MCP 配置 |
 | `bridge.export`、`layout_export`、`layoutexport.py`、`_inspection_summary`、导出前预检 | 导出：先预检与产物核验 → `export-preflight-and-inspection.md` | error / `not_verifiable` 未确认不出；同 HTTP 导出检查器；未核验≠已核验；整页不忠实就拒 |
