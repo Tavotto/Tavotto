@@ -295,7 +295,7 @@ export interface JournalFieldSource {
   url: string
   link: string
   anchor: string
-  kind: 'html' | 'pdf'
+  kind: 'html' | 'pdf' | 'doc'
   page: number | null
   retrieved: string
   archive_url: string

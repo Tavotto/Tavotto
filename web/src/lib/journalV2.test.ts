@@ -165,6 +165,14 @@ describe('fetchJournalV2：取不到、被拒、不合法都是 null（预检照
     answer(200, patch({ confirm: [good, { ...good, id: 'b', relation: 'between' }, { ...good, id: 'c', value: 'x' }] as never }))
     expect((await fetchJournalV2('fx-beta'))?.confirm.map((r) => r.id)).toEqual(['a'])
   })
+
+  it('「需要你确认」的行：来源是 http 网页照收，别的协议丢掉', async () => {
+    const row = (id: string, url: string) => ({
+      id, subject: 'raster_dpi', relation: 'gte', value: 300, unit: 'dpi', condition: '照片', quote: 'q', stage: 'unknown', source: { ...V2_SRC, url },
+    })
+    answer(200, patch({ confirm: [row('a', 'http://example.invalid/a'), row('b', 'javascript:alert(1)'), row('c', 'ftp://example.invalid/c')] as never }))
+    expect((await fetchJournalV2('fx-beta'))?.confirm.map((r) => r.id)).toEqual(['a'])
+  })
 })
 
 describe('confirmEntries', () => {

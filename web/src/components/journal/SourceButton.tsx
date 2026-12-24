@@ -84,7 +84,7 @@ function SourceMeta({ source }: { source: JournalFieldSource }) {
   const parts = [
     v2 ? sourceHost(source.url).replace(/^www\./, '') : sourceHost(source.url),
     source.retrieved,
-    source.kind === 'pdf' ? 'PDF' : '',
+    source.kind === 'pdf' ? 'PDF' : source.kind === 'doc' ? 'Word' : '',
     v2 ? jt('card.fromV2') : '',
   ].filter(Boolean)
   return (

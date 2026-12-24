@@ -105,7 +105,7 @@ function checkPatch(raw: unknown): V2Patch | null {
       typeof r.quote === 'string' &&
       isObj(r.source) &&
       typeof r.source.url === 'string' &&
-      /^https:\/\//.test(r.source.url) &&
+      /^https?:\/\//.test(r.source.url) &&
       typeof r.source.retrieved === 'string',
   )
   return { ...patch, confirm: rows, thanks: cleanThanks(raw.thanks) }
