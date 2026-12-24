@@ -179,3 +179,12 @@ def test_a_heatmap_of_more_than_a_hundred_cells_gets_no_values(project, monkeypa
     header, *rows = GENES.strip().split("\n")
     large = "\n".join([header, *[f"x{k}{r}" for k in range(3) for r in rows]]) + "\n"
     assert cell_texts(project, run(project, large, "画个热图"), monkeypatch) == []
+
+
+def test_small_nonzero_values_are_never_written_as_zero(project, monkeypatch):
+    """小量级的测量值：三位小数全是 0.000，与上了色的格子对不上。改写有效数字，各格仍分得开。"""
+    rows = [f"g{r},{(3 * r + 1) * 1e-6},{(3 * r + 2) * 1e-6},{(3 * r + 3) * 1e-6}" for r in range(6)]
+    text = "gene,s1,s2,s3\n" + "\n".join(rows) + "\n"
+    texts = cell_texts(project, run(project, text, "画个热图"), monkeypatch)
+    assert len(texts) == 18 and len(set(texts)) == 18
+    assert all(float(t) != 0 for t in texts)

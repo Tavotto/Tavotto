@@ -3700,8 +3700,7 @@ def _render_field(entry, recipe, data_rel, stem, style) -> str:
 def _render_matrix(entry, recipe, data_rel, stem, style) -> str:
     """热图（ADR 0178 修订 2026-12-15）：每行一个对象、每列一个样本，颜色表示原值，带色条；第一行在最上面。
     亮度单调的顺序色图（sciviz G-022）、色阶取数据的最小 / 最大（G-023：中点要有语义，不凭有负数就发散）；不聚类、不标准化。
-    方阵（`recipe.matrix_kind`，ADR 0178 修订 2026-12-17）画正方格；相关系数矩阵（`corr`）的 0 有确定含义，才用红蓝发散色、色阶固定 −1..1。
-    `matrix_kind` 为 None 时脚本与从前逐字相同。"""
+    方阵（`recipe.matrix_kind`，ADR 0178 修订 2026-12-17）画正方格；相关系数矩阵（`corr`）的 0 有确定含义，才用红蓝发散色、色阶固定 −1..1。"""
     is_xlsx = _is_xlsx(entry)
     L = _header(entry, recipe, data_rel, "热图", is_xlsx)
     if is_xlsx:
@@ -3754,7 +3753,8 @@ def _render_matrix(entry, recipe, data_rel, stem, style) -> str:
                 "    import math",
                 "",
                 "    top = max(abs(v) for v in vals) or 1.0",
-                "    nd = min(3, max(0, 2 - math.floor(math.log10(top))))",
+                "    need = 2 - math.floor(math.log10(top))  # 最大值留三位有效数字要几位小数",
+                "    nd = min(3, max(0, need))",
                 "    nd = next((k for k in range(nd) if all(round(v, k) == v for v in vals)), nd)  # 不补多余的 0",
             ]
         ),
@@ -3767,7 +3767,16 @@ def _render_matrix(entry, recipe, data_rel, stem, style) -> str:
         "                continue",
         "            r, g, b, _ = art.cmap(art.norm(v))",
         "            ink = 'white' if 0.2126 * r + 0.7152 * g + 0.0722 * b < 0.45 else 'black'",
-        "            s = f'{v:.{nd}f}'.replace('-', '\\u2212')",
+        "            s = f'{v:.{nd}f}'",
+        *(
+            []
+            if recipe.matrix_kind == "corr"  # 相关系数的量级固定，两位小数就够
+            else [
+                "            if v and (need > 3 or not float(s)):  # 小数位不够：非零值不许写成 0",
+                "                s = f'{v:.2g}'",
+            ]
+        ),
+        "            s = s.replace('-', '\\u2212')",
         "            marks.append(ax.text(j + 0.5, i + 0.5, s, ha='center', va='center', color=ink,",
         f"                                 fontsize={style['min_font_pt']!r}))",
     ]
