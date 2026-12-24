@@ -1385,6 +1385,7 @@
         "doctor": "Relancer le diagnostic",
         "doneNewSession": "Installation terminée. Ouvrez une nouvelle session Codex : une session déjà ouverte ne voit pas les nouveaux outils.",
         "error": {
+          "beta_channel": "La version bêta ne peut pas être connectée aux éditeurs IA. Veuillez utiliser la version stable.",
           "bad_action": "Cette action n’est pas autorisée.",
           "bad_output": "La commande s’est terminée sans résultat lisible ; elle a peut-être été interrompue. Réessayez ; si le problème persiste, envoyez le diagnostic.",
           "canvas_incomplete": "Le plug-in installé est incomplet : son canevas intégré est manquant ou endommagé, ou ne correspond pas au manifeste fourni. Les outils fonctionnent toujours dans Codex, mais sans canevas. Réinstallez le plug-in (codex plugin remove tavotto@tavotto, puis codex plugin add tavotto@tavotto), puis relancez l’installation. Aucune modification n’a été apportée cette fois-ci.",
@@ -1416,6 +1417,7 @@
         "healthy": "Tout est en ordre. Aucune action n’est nécessaire.",
         "running": "Installation…",
         "step": {
+          "channel": "Version de l’application",
           "canvas": "Intégrité du canevas intégré",
           "codex_cli": "Ligne de commande Codex",
           "engine": "Moteur correspondant",
@@ -2097,6 +2099,7 @@
     "techDetails": "Détails techniques",
     "title": "Réglages",
     "update": {
+      "betaManual": "Les mises à jour automatiques ne sont pas encore disponibles dans la version bêta. Pour obtenir une version plus récente, veuillez télécharger à nouveau le programme d’installation.",
       "applyFailedRetry": "La mise à niveau n’a pas abouti ; votre version actuelle est inchangée. Vous pouvez cliquer de nouveau sur « Télécharger et mettre à niveau », ou consulter le journal ci-dessous.",
       "autoCheck": "Rechercher chaque jour",
       "autoCheckRetry": "Réessayer l’enregistrement",
@@ -2351,6 +2354,7 @@
         "failed": "Impossible d’effectuer l’opération."
       },
       "error": {
+        "beta_channel": "La version bêta ne peut pas être connectée aux éditeurs IA. Veuillez utiliser la version stable.",
         "app_not_in_applications": "Placez {{product}} dans le dossier Applications et ouvrez-le depuis cet emplacement, puis connectez votre éditeur IA.",
         "host_not_installed": "{{host}} est introuvable. Installez-le et ouvrez-le une fois, puis réessayez.",
         "mcp_server_not_bundled": "Cette copie de {{product}} est incomplète. Mettez à jour ou réinstallez {{product}}.",

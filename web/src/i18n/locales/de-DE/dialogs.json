@@ -1361,6 +1361,7 @@
         "doctor": "Diagnose erneut ausführen",
         "doneNewSession": "Installiert. Starten Sie eine neue Codex-Sitzung – eine bereits geöffnete erkennt die neuen Werkzeuge nicht.",
         "error": {
+          "beta_channel": "Die Beta-Version kann nicht mit KI-Editoren verbunden werden. Bitte verwenden Sie die stabile Version.",
           "bad_action": "Diese Aktion ist nicht zulässig.",
           "bad_output": "Der Befehl wurde ohne lesbares Ergebnis beendet; möglicherweise wurde er unterbrochen. Versuchen Sie es erneut. Falls das Problem weiterhin besteht, senden Sie die Diagnosedaten.",
           "canvas_incomplete": "Das installierte Plug-in ist unvollständig: Die eingebettete Zeichenfläche fehlt, ist beschädigt oder entspricht nicht dem mitgelieferten Manifest. Die Werkzeuge funktionieren in Codex weiterhin, nur ohne Zeichenfläche. Installieren Sie das Plug-in neu (codex plugin remove tavotto@tavotto, dann codex plugin add tavotto@tavotto), und führen Sie die Installation anschließend erneut aus. Diesmal wurde nichts geändert.",
@@ -1392,6 +1393,7 @@
         "healthy": "Alles in Ordnung. Es ist nichts zu tun.",
         "running": "Wird installiert …",
         "step": {
+          "channel": "App-Version",
           "canvas": "Integrität der eingebetteten Zeichenfläche",
           "codex_cli": "Codex-Befehlszeile",
           "engine": "Passende Engine",
@@ -2065,6 +2067,7 @@
     "techDetails": "Technische Details",
     "title": "Einstellungen",
     "update": {
+      "betaManual": "Automatische Updates sind in der Beta-Version noch nicht verfügbar. Für eine neuere Version laden Sie bitte das Installationspaket erneut herunter.",
       "applyFailedRetry": "Das Upgrade wurde nicht abgeschlossen; Ihre aktuelle Version bleibt unverändert. Sie können erneut auf „Herunterladen und aktualisieren“ klicken oder das Protokoll unten lesen.",
       "autoCheck": "Täglich nach Updates suchen",
       "autoCheckRetry": "Erneut speichern",
@@ -2319,6 +2322,7 @@
         "failed": "Der Vorgang konnte nicht abgeschlossen werden."
       },
       "error": {
+        "beta_channel": "Die Beta-Version kann nicht mit KI-Editoren verbunden werden. Bitte verwenden Sie die stabile Version.",
         "app_not_in_applications": "Verschieben Sie {{product}} in den Ordner „Programme“, öffnen Sie es von dort und verbinden Sie dann Ihren KI-Editor.",
         "host_not_installed": "{{host}} wurde nicht gefunden. Installieren Sie die App, öffnen Sie sie einmal und versuchen Sie es dann erneut.",
         "mcp_server_not_bundled": "Diese Kopie von {{product}} ist unvollständig. Aktualisieren Sie {{product}} oder installieren Sie es neu.",

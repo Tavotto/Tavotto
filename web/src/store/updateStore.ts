@@ -267,6 +267,11 @@ export const useUpdateStore = create<UpdateState>((set, get) => ({
 
   checkDesktop: async (opts) => {
     if (get().desktopPhase !== 'idle') return
+    if (isBetaBuild(get().status)) {
+      // 测试版没有更新通道（ADR 0234）：不调壳。记成一句说明而不是「没有新版本」——那等于说它是最新的
+      set({ desktopError: t('settings.update.betaManual', { ns: 'dialogs' }) })
+      return
+    }
     set({ desktopPhase: 'checking', desktopError: null, desktopAttempts: [] })
     try {
       let info: DesktopUpdateInfo | null
@@ -422,6 +427,9 @@ export async function fetchNewerDesktopBuild(): Promise<NewerBuildOutcome> {
   return now.desktopReady ? 'ready' : 'found'
 }
 
+/** 正在跑的是不是测试版（ADR 0234）。状态没拿到按正式版——壳与后端各自还会拒绝 */
+export const isBetaBuild = (status: UpdateStatus | null): boolean => status?.channel === 'beta'
+
 export function checkUpdateOnStartup(): void {
   const s = useUpdateStore.getState()
   if (!isDesktop()) {
@@ -432,6 +440,7 @@ export function checkUpdateOnStartup(): void {
     // 先取偏好（桌面下 /api/update/check 不联网，只回停用响应 + auto_download）；取不到按关（旧行为）
     await s.check(false)
     // 状态到位了：顺手同步已接入编辑器的技能（ADR 0170）；后台自动下载开着才连 Codex 插件一起更新。不等它
+    if (isBetaBuild(useUpdateStore.getState().status)) return // 测试版不查更新，也不同步编辑器（ADR 0234）
     const disabled = desktopStartupCheckDisabled()
     startHostSync(!disabled && autoDownloadOn(useUpdateStore.getState().status))
     if (disabled) return

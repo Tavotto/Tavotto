@@ -49,6 +49,8 @@ import os
 import sys
 import time
 
+from . import brand
+
 #: 交接协议版本。CLI 的命令行形状 / JSON 字段语义变了才 +1。
 PROTOCOL_VERSION = 1
 #: 清单文件名（在 config_dir() 下）
@@ -197,6 +199,8 @@ def manifest_dir(*, system: str | None = None, environ: dict | None = None) -> s
     这里**复刻**了 `config.config_dir()` 的规则而不是直接调它，只为一件事：
     在 macOS 上也能单测 Windows 的落点（`Path()` 做不到）。两者不许漂移，
     `tests/test_install_locate.py::test_manifest_dir_matches_config_dir` 看护。
+
+    **恒指正式版的配置目录**（ADR 0234）：外部程序只该找到正式版。测试版因此绝不许写或删这份清单，见 `owns_manifest`。
     """
     system = _sys(system)
     env = _env(environ)
@@ -219,6 +223,11 @@ def manifest_dir(*, system: str | None = None, environ: dict | None = None) -> s
 
 def manifest_path(*, system: str | None = None, environ: dict | None = None) -> str:
     return _join(_sys(system), manifest_dir(system=system, environ=environ), MANIFEST_NAME)
+
+
+def owns_manifest() -> bool:
+    """这份 Tavotto 可不可以写 / 删安装清单。测试版不可以：清单是正式版的，写了外部编辑器会接到测试版上，删了正式版就找不到了。"""
+    return not brand.is_beta()
 
 
 def _validate(data: object) -> dict | None:
@@ -277,7 +286,9 @@ def read_manifest(
 def write_manifest(
     info: dict, *, system: str | None = None, environ: dict | None = None, path: str | None = None
 ) -> str:
-    """原子写清单（先临时文件再 os.replace）。返回写到哪儿。"""
+    """原子写清单（先临时文件再 os.replace）。返回写到哪儿。测试版抛 `OSError`（调用方应先问 `owns_manifest`）。"""
+    if not owns_manifest():
+        raise OSError(f"{brand.ERR_BETA_CHANNEL}: the install manifest belongs to the stable app")
     target = path or manifest_path(system=system, environ=environ)
     folder = os.path.dirname(target)
     if folder:
@@ -303,7 +314,9 @@ def write_manifest(
 def remove_manifest(
     *, system: str | None = None, environ: dict | None = None, path: str | None = None
 ) -> bool:
-    """卸载时清掉清单。删不掉不是错误（本来就没有 / 目录只读）。"""
+    """卸载时清掉清单。删不掉不是错误（本来就没有 / 目录只读）。测试版不删：那是正式版的。"""
+    if not owns_manifest():
+        return False
     target = path or manifest_path(system=system, environ=environ)
     try:
         os.remove(target)
@@ -496,6 +509,8 @@ def refresh_manifest(*, source: str = "app", **kw) -> str | None:
     浏览器模式。所以这几个键**问不到就沿用上一份**（`read_manifest` 已经核实过
     里面的路径还在，沿用的不会是一条死路径）。
     """
+    if not owns_manifest():
+        return None
     try:
         info = describe_self(**kw)
         info["source"] = source

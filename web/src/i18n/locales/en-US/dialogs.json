@@ -1371,6 +1371,7 @@
         "doctor": "Run diagnostics again",
         "doneNewSession": "Installed. Start a new Codex session — an open one can't see the new tools.",
         "error": {
+          "beta_channel": "The beta can’t connect to AI editors. Please use the stable version.",
           "bad_action": "That action isn't allowed.",
           "bad_output": "The command finished without a readable result; it may have been interrupted. Try again; if the problem persists, send the diagnostics.",
           "canvas_incomplete": "The installed plugin is incomplete: its embedded canvas is missing or damaged, or doesn't match the bundled manifest. The tools still work in Codex, just without a canvas. Reinstall the plugin (codex plugin remove tavotto@tavotto, then codex plugin add tavotto@tavotto), then run the install again. Nothing was changed this time.",
@@ -1402,6 +1403,7 @@
         "healthy": "Everything checks out. Nothing to do.",
         "running": "Installing…",
         "step": {
+          "channel": "App version",
           "canvas": "Embedded canvas integrity",
           "codex_cli": "Codex command line",
           "engine": "Matching engine",
@@ -2076,6 +2078,7 @@
     "techDetails": "Technical details",
     "title": "Settings",
     "update": {
+      "betaManual": "Automatic updates aren’t available in the beta yet. To get a newer version, please download the installer again.",
       "applyFailedRetry": "The upgrade didn’t finish, so your current version is unchanged. You can press “Download and upgrade” again, or read the log below.",
       "autoCheck": "Check daily",
       "autoCheckRetry": "Retry saving",
@@ -2330,6 +2333,7 @@
         "failed": "The action couldn’t be completed."
       },
       "error": {
+        "beta_channel": "The beta can’t connect to AI editors. Please use the stable version.",
         "app_not_in_applications": "Move {{product}} to the Applications folder and open it from there, then connect your AI editor.",
         "host_not_installed": "{{host}} was not found. Install it and open it once, then try again.",
         "mcp_server_not_bundled": "This copy of {{product}} is incomplete. Update or reinstall {{product}}.",

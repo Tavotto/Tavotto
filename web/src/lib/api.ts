@@ -9447,7 +9447,7 @@ export const restoreHistory = async (id: string, n: number, expectedMtime?: numb
 /* ------------------------------ 构建版本 ---------------------------------- */
 
 /** 服务器上 dist/index.html 当前引用的 bundle 名（如 index-DaQsrMg2） */
-export const fetchBuildVersion = () => jsonFetch<{ build: string; version?: string }>('/api/version')
+export const fetchBuildVersion = () => jsonFetch<{ build: string; version?: string; app_name?: string }>('/api/version')
 
 /**
  * 「按脚本重画并编辑 PNG」实验开关（ADR 0139 PR2）是否开着：问后端、不缓存（用户改 config.json 后不必重启）。
@@ -9530,6 +9530,10 @@ export const syncOverrides = async (fromId: string, toId: string, patches: unkno
 export interface UpdateStatus {
   /** 正在跑的版本 */
   current: string
+  /** 产品通道（ADR 0234）：构建时写进产物，前端只从后端拿、不自己猜；老后端没有 = 正式版 */
+  channel?: 'stable' | 'beta'
+  /** 应用自己的名字（测试版 `Tavotto Beta`）；只用在应用名出现处，老后端没有就用 `PRODUCT_NAME` */
+  app_name?: string
   /** 桌面模式：Python updater 停用，升级归安装包；界面只给 Releases 链接 */
   desktop?: boolean
   /** GitHub Releases 上的最新 tag（离线或从未检查过时缺席） */

@@ -1337,6 +1337,7 @@
         "doctor": "진단 재실행",
         "doneNewSession": "설치했습니다. 새 Codex 세션을 시작하세요. 이미 열려 있는 세션에서는 새 도구가 보이지 않습니다.",
         "error": {
+          "beta_channel": "베타 버전은 AI 편집기에 연결할 수 없습니다. 정식 버전을 사용하세요.",
           "bad_action": "허용되지 않는 작업입니다.",
           "bad_output": "명령이 종료되었지만 읽을 수 있는 결과가 없습니다. 중단되었을 수 있습니다. 다시 시도하고, 문제가 계속되면 진단 정보를 보내세요.",
           "canvas_incomplete": "설치된 플러그인이 불완전합니다. 내장 캔버스가 없거나 손상되었거나, 함께 제공된 매니페스트와 일치하지 않습니다. Codex에서 도구는 계속 사용할 수 있지만 캔버스는 표시되지 않습니다. 플러그인을 다시 설치한 후(codex plugin remove tavotto@tavotto를 실행한 다음 codex plugin add tavotto@tavotto 실행) 설치를 다시 실행하세요. 이번에는 아무것도 변경하지 않았습니다.",
@@ -1368,6 +1369,7 @@
         "healthy": "모든 항목이 정상입니다. 따로 할 일이 없습니다.",
         "running": "설치 중…",
         "step": {
+          "channel": "앱 버전",
           "canvas": "내장 캔버스 무결성",
           "codex_cli": "Codex 명령줄 도구",
           "engine": "버전이 맞는 엔진",
@@ -2033,6 +2035,7 @@
     "techDetails": "기술 세부 정보",
     "title": "설정",
     "update": {
+      "betaManual": "베타 버전에서는 아직 자동 업데이트를 제공하지 않습니다. 새 버전이 필요하면 설치 파일을 다시 다운로드하세요.",
       "applyFailedRetry": "업그레이드를 완료할 수 없어 현재 버전은 그대로입니다. ‘다운로드 및 업그레이드’를 다시 누르거나 아래 로그를 확인하세요.",
       "autoCheck": "매일 확인",
       "autoCheckRetry": "다시 저장",
@@ -2287,6 +2290,7 @@
         "failed": "작업을 완료할 수 없습니다."
       },
       "error": {
+        "beta_channel": "베타 버전은 AI 편집기에 연결할 수 없습니다. 정식 버전을 사용하세요.",
         "app_not_in_applications": "{{product}}를 ‘응용 프로그램’ 폴더로 옮겨 그곳에서 연 다음 AI 편집기를 연결하세요.",
         "host_not_installed": "{{host}} 앱을 찾을 수 없습니다. 설치하고 한 번 연 다음 다시 시도하세요.",
         "mcp_server_not_bundled": "이 {{product}} 사본은 불완전합니다. {{product}}를 업데이트하거나 재설치하세요.",
