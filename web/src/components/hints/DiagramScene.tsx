@@ -61,16 +61,13 @@ export default function DiagramScene({ theme }: { theme: 'light' | 'dark' }) {
         <div className="hint-work" data-dg-scene>
           <div className="sb-sheet" style={{ left: 96, top: 12, width: 288, height: 192 }}>
             <img src={figure} alt="" draggable={false} className="sb-after" data-show={s.drawn || undefined} />
-            {/* 图里那支「Vapor」箭头：坐标取自原图 1500 × 1000 */}
-            <svg viewBox="0 0 1500 1000" className="dg-over">
-              <path d="M549 363H892V337L951 392L892 446V420H549Z" className="dg-tint" data-show={s.tinted || undefined} />
-              {s.selected && (
-                <g className="dg-frame">
-                  <rect x="536" y="324" width="428" height="135" />
-                  {[536, 964].flatMap((x) => [324, 459].map((y) => <rect key={`${x}-${y}`} x={x - 13} y={y - 13} width="26" height="26" data-handle />))}
-                </g>
-              )}
-            </svg>
+            {/* 图里那支「Vapor」箭头：上色与选中框的位置取自原图（见 diagramScene.css） */}
+            <i className="dg-tint" data-show={s.tinted || undefined} />
+            {s.selected && (
+              <div className="dg-frame">
+                <i /><i /><i /><i />
+              </div>
+            )}
             <i className="dg-arrow" data-target="dg-arrow" />
           </div>
           <div className="sb-brush dg-prompt">
