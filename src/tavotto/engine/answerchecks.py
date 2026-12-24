@@ -33,9 +33,12 @@ _LABEL = (
     (CMAP, re.compile(r"色带|色图|colou?r ?map", re.I)),
 )
 _LINE_OTHER = re.compile(r"边框|轴|刻度|网格|误差|spine|axis|axes|tick|grid|error", re.I)
-_PT = re.compile(r"(\d+(?:\.\d+)?)(?:\s*[–—~～-]\s*(\d+(?:\.\d+)?))?\s*(?:pt|磅)", re.I)
-_MM = re.compile(r"(\d+(?:\.\d+)?)\s*(?:mm|毫米)", re.I)
-_SIZE = re.compile(r"(\d+(?:\.\d+)?)\s*(?:mm)?\s*[×xX*]\s*(\d+(?:\.\d+)?)\s*(?:mm|毫米)")
+#: 模型写的文字不限长度：数字与空白都封顶，正则的耗时才不会随超长的数字串平方增长
+_N = r"(?<!\d)(\d{1,6}(?:\.\d{1,6})?)"
+_S = r"\s{0,4}"
+_PT = re.compile(rf"{_N}(?:{_S}[–—~～-]{_S}{_N})?{_S}(?:pt|磅)", re.I)
+_MM = re.compile(rf"{_N}{_S}(?:mm|毫米)", re.I)
+_SIZE = re.compile(rf"{_N}{_S}(?:mm)?{_S}[×xX*]{_S}{_N}{_S}(?:mm|毫米)")
 #: 提示里的目标：动词后面紧跟的那个数（「比刻度 10 pt 小，提到 8 pt」只认 8）
 _GOAL = re.compile(
     r"(?:提高到|加到|建议(?=\s*\d)|提升到|提到|调到|调至|调整到|改成|改为|改到|加大到|增大到|放大到|加粗到|统一到|统一为|统一成|缩到|减到|降到|至少|不小于|不低于|≥|increase to|raise to|reduce to|set to|at least)"

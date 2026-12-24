@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import time
+
 import pytest
 
 from tavotto.engine import answerchecks as ac
@@ -148,3 +150,11 @@ def test_a_thing_that_left_the_figure_is_unknown_not_ok():
 def test_specs_from_the_page_are_shape_checked(live):
     assert ac.clean_spec(live) is None
     assert ac.refresh([{"live": live, "value": "6 pt"}, 3], fig(), STD) == [None, None]
+
+
+@pytest.mark.parametrize("text", ["0" * 20000, "0" + "\t" * 20000, "0 " * 10000, "0." * 10000])
+def test_long_digit_runs_do_not_stall_the_number_patterns(text):
+    """模型的文字不限长：不封顶时一串两万个 0 要匹配几十秒。"""
+    start = time.perf_counter()
+    assert not any(p.search(text) for p in (ac._PT, ac._MM, ac._SIZE))
+    assert time.perf_counter() - start < 2
