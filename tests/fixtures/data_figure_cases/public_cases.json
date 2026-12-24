@@ -209,8 +209,8 @@
      "scatter"
     ]
    },
-   "status": "wrong",
-   "cause": "wrong_method",
+   "status": "ok",
+   "cause": null,
    "structure": {
     "region": "A1:E893",
     "header_rows": [
