@@ -2152,6 +2152,7 @@
       "later": "稍後",
       "more": "更多 AI…",
       "other": "其他相容端點…",
+      "otherRow": "其他相容端點",
       "getKey": "前往 {{name}} 取得金鑰 ↗",
       "keyLabel": "API 金鑰",
       "keyPlaceholder": "貼上您的 API 金鑰",
@@ -2683,9 +2684,7 @@
         "lead": "圖例遮住了資料曲線。",
         "rest": "請為圖例選擇不會遮住資料的位置。",
         "opt0": "右下角",
-        "opt0Hint": "子圖內右下角的空白處",
-        "opt1": "下方置中",
-        "opt1Hint": "子圖內下方中央的空白處"
+        "opt1": "下方置中"
       },
       "assistant": {
         "lead": "連接您自己的 AI。",
@@ -2820,7 +2819,6 @@
     "manageAria": "檢視並修改 {{script}} 記住的輸入",
     "manageTip": "記住的輸入",
     "manageTitle": "記住的輸入 · {{script}}",
-    "manageIntro": "編輯回答或標記要移除的項目，然後選擇「儲存並重新執行」——指令碼只會重新執行一次。",
     "manageWhere": "回答儲存在專案資料夾的 {{path}} 中，會隨資料夾一起移動；專案封裝檔不包含這些回答。",
     "manageEmpty": "此指令碼沒有記住的輸入。",
     "manageConfig": "執行設定 {{config}}",

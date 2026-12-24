@@ -217,7 +217,7 @@ ink-3 半速、仍在动）、发出后到第一个字之间状态行前那一�
   - 一次性消息 → 通知轨（见上）。预留不了、必须就地展开的（左栏刷新失败、问题面板「保留上一轮结果」、属性栏 `capability-note` /
     `frame-note`）→ 包 `NoticeReveal`（`Reveal` 的 0fr → 1fr + 淡入，退场期间留着最后一份内容），它长出来时下面的内容是顺着滑下去的。
   - 失败不能只靠 toast：错误类 toast 常驻到用户关（`STATUS_AUTO_DISMISS_MS` 只管非错误）。
-- **同一原则的其它落点**（第二轮盘点）：`ui/StatusPill` 中性底、文字 ink，语义色只在字前 6px 圆点（门禁在 `foundation.test`）；素材页 runtime 卡 stale
+- **同一原则的其它落点**（第二轮盘点）：`ui/StatusPill` 带圆点时只是「6px 圆点 + 灰字」、不垫底色，不带圆点（版本号、选区）才是中性底胶囊；语义色只在圆点（门禁在 `foundationPrimitives.test`）；素材页 runtime 卡 stale
   行文字 ink-3、只有 14px 图标染 danger；素材首次读不出是一行 Notice（原文进详情，不再整屏空态里摆原始文本）；导出脚部状态区的失败条
   **同时最多一条**（拒绝 / 启动 / 取消 / 状态 / 在文件夹中显示五路，后来的替换前一条，`ExportDialog` 的 `useLatestFailure`），标题是一句人话
   （「导出没有完成」），裸的「HTTP 500」、过长或多行的原文连同稳定码进详情；接入状态对话框的过期 / 错误条包 `NoticeReveal`、多条只留第一条在行上、
