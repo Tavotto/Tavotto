@@ -6,6 +6,12 @@ import type { CmapDefinition } from './colormapValue'
 
 export type PaletteUse = 'categorical' | 'colormap'
 
+/** 没有现成颜色可起步时的起点 */
+export const STARTER_COLORS: Record<PaletteUse, readonly string[]> = {
+  categorical: ['#33658a', '#e07a5f', '#81b29a', '#f2cc8f', '#6d597a'],
+  colormap: ['#1d3557', '#5b8fb9', '#f4f1ea', '#e39b7b', '#9d2f3f'],
+}
+
 export interface UserPaletteData extends Record<string, unknown> {
   use: PaletteUse
   colors: string[]

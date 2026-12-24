@@ -1,17 +1,18 @@
-import { Check } from '@/components/ui/icons'
+import { ArrowLeftRight, Check } from '@/components/ui/icons'
 import { ICON_SIZE } from '@/components/ui/Icon'
 import { Fragment, useEffect, useState } from 'react'
 import { t as translate } from '@/i18n'
 import type { ColormapFacts } from '@/lib/api'
 import { COLORMAPS, type CatalogColormap } from '@/lib/palette/catalog'
 import { cmapFactsOf, cmapName, definitionOf, reverseCmap, sameCmap, type CmapValue } from '@/lib/palette/colormapValue'
-import { userDefinition, userPalettesOf } from '@/lib/palette/userPalettes'
+import { userDefinition, userPalettesOf, userScheme } from '@/lib/palette/userPalettes'
 import { cn } from '@/lib/utils'
-import { usePaletteLibrary } from '@/store/paletteLibraryStore'
+import { usePaletteLibrary, type PaletteLibraryRequest } from '@/store/paletteLibraryStore'
 import { useProfileStore } from '@/store/profileStore'
-import { PaletteActionRow, PaletteLibraryRows } from '../../palette/PaletteLibraryRows'
+import { PaletteLibraryActions } from '../../palette/PaletteLibraryActions'
+import { IconButton } from '../../ui/Button'
 import { Popover } from '../../ui/Popover'
-import { colormapGradient } from './colormapStops'
+import { colormapGradient, registeredStops } from './colormapStops'
 import { PickerTrigger } from './PickerTrigger'
 
 /** 多选取值不一致时触发按钮上的占位文案（函数：常量会把语言定死在模块求值那一刻） */
@@ -43,7 +44,7 @@ const accessibleName = (name: string, facts?: ColormapFacts | null) =>
  * 写回去是另一张图）。
  *
  * `acceptsDefinition`（引擎的 `accepts_definition`）时按组列：我的配色 → 目录里的数值配色 → 内置名字；
- * 前两组写的是自带色标的定义（ADR 0210 修订 2026-12-24），底部多「反转」「新建」「管理」。
+ * 前两组写的是自带色标的定义（ADR 0210 修订 2026-12-24），底部一排小图标：反转、新建、配色库。
  */
 
 const KIND_LABEL: Record<CatalogColormap['kind'], () => string> = {
@@ -183,6 +184,31 @@ export function ColormapPicker({
   }
   // 反转要有东西可写：定义倒过来写，注册名写 `<名字>_r`；脚本自定义的两样都不是
   const reversible: CmapValue | null = !acceptsDefinition || !value ? null : (definition ?? (current?.custom ? null : value))
+  const openLibrary = (view: PaletteLibraryRequest['view']) => {
+    const stops = value === null ? undefined : current?.stops.length ? current.stops : registeredStops(value)
+    const own = mine.find((r) => sameCmap(userDefinition(r), definition))
+    usePaletteLibrary.getState().show({
+      use: 'colormap',
+      view,
+      seed: stops && { colors: stops, discrete: current?.discrete },
+      groups: [
+        ...(['sequential', 'diverging', 'cyclic'] as const).map((kind) => ({
+          label: KIND_LABEL[kind](),
+          items: COLORMAPS.filter((c) => c.kind === kind).map((c) => ({ key: c.id, name: c.name, colors: c.stops })),
+        })),
+        {
+          label: translate('control.cmapBuiltin', { ns: 'inspector' }),
+          items: options.map((name) => ({ key: name, name, colors: registeredStops(name) ?? [] })),
+        },
+      ],
+      current: own ? userScheme(own).id : (offered.find((e) => e.active)?.key ?? (custom || definition ? null : value)),
+      onPick: (p) => {
+        if ('revision' in p) return onChange(userDefinition(p))
+        const c = COLORMAPS.find((x) => x.id === p.key)
+        onChange(c ? definitionOf(c) : p.key)
+      },
+    })
+  }
   const originalTag = translate('control.scriptOriginal', { ns: 'inspector' })
 
   return (
@@ -268,23 +294,20 @@ export function ColormapPicker({
         })}
       </div>
       {(reversible || (acceptsDefinition && canCreate)) && (
-        <div className="mt-1 border-t border-border pt-1">
+        <div className="mt-1 flex items-center gap-1 border-t border-border pt-1">
           {reversible && (
-            <PaletteActionRow
+            <IconButton
               data-palette-action="reverse"
+              variant="ghost"
+              iconSize="sm"
               label={translate('control.cmapReverse', { ns: 'inspector' })}
               onClick={() => onChange(reverseCmap(reversible))}
-            />
+            >
+              <ArrowLeftRight size={ICON_SIZE.sm} />
+            </IconButton>
           )}
-          {canCreate && (
-            <PaletteLibraryRows
-              use="colormap"
-              hasMine={mine.length > 0}
-              onOpen={(view) =>
-                usePaletteLibrary.getState().open({ use: 'colormap', view, onCreated: (r) => onChange(userDefinition(r)) })
-              }
-            />
-          )}
+          <span className="flex-1" />
+          {canCreate && <PaletteLibraryActions onOpen={openLibrary} />}
         </div>
       )}
     </Popover>

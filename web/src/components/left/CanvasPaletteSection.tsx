@@ -17,7 +17,7 @@ import {
   setPaletteGroupNeutral,
   type PaletteApplyResult,
 } from '@/store/paletteActions'
-import { usePaletteLibrary } from '@/store/paletteLibraryStore'
+import { usePaletteLibrary, type PaletteLibraryRequest } from '@/store/paletteLibraryStore'
 import { useProfileStore } from '@/store/profileStore'
 import { structuralPanelManifest, useRenderStore } from '@/store/renderStore'
 import {
@@ -36,7 +36,7 @@ import { Section } from '../ui/Field'
 import { Select, type SelectOption } from '../ui/Select'
 import { SearchSelect } from '../ui/SearchSelect'
 import { displayLabel } from '../inspector/roles/mathtext'
-import { PaletteLibraryRows } from '../palette/PaletteLibraryRows'
+import { PaletteLibraryActions } from '../palette/PaletteLibraryActions'
 
 const pp = (key: string, values?: Record<string, unknown>) =>
   translate(`palettePanel.${key}`, { ns: 'workspace', ...(values ?? {}) })
@@ -311,19 +311,27 @@ export function CanvasPaletteSection() {
     if (keep) holdPalettePreview()
   }
 
-  // 弹层底部只留键位提示：它不随高亮项变，弹层高度固定，↑↓ 时列表不会跳（预览只在画布上看）
+  const openLibrary = (view: PaletteLibraryRequest['view']) =>
+    usePaletteLibrary.getState().show({
+      use: 'categorical',
+      view,
+      seed: { colors: paletteColors },
+      groups: [pp('groupFits'), pp('groupMore')].map((label) => ({
+        label,
+        items: options
+          .filter((o) => o.group === label)
+          .flatMap((o) => ranked.filter((r) => r.palette.id === o.value))
+          .map((r) => ({ key: r.palette.id, name: r.palette.name, colors: r.palette.colors })),
+      })),
+      current: chosen ?? null,
+      onPick: (p) => pick('revision' in p ? userScheme(p).id : p.key),
+    })
+
+  // 弹层底部只留键位提示与两颗小图标：它不随高亮项变，弹层高度固定，↑↓ 时列表不会跳（预览只在画布上看）
   const footer = (
-    <div data-palette-footer className="mt-1 border-t border-border pt-1">
-      {canCreate && (
-        <PaletteLibraryRows
-          use="categorical"
-          hasMine={userPalettesOf(records, 'categorical').length > 0}
-          onOpen={(view) =>
-            usePaletteLibrary.getState().open({ use: 'categorical', view, onCreated: (r) => pick(userScheme(r).id) })
-          }
-        />
-      )}
-      <p className="type-meta px-2 pt-0.5 text-ink-3">{pp('keysHint')}</p>
+    <div data-palette-footer className="mt-1 flex items-center gap-1 border-t border-border pt-1">
+      <p className="type-meta min-w-0 flex-1 px-2 text-ink-3">{pp('keysHint')}</p>
+      {canCreate && <PaletteLibraryActions onOpen={openLibrary} />}
     </div>
   )
 

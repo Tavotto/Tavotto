@@ -1,10 +1,10 @@
-/** 自建配色对话框（ADR 0210 修订 2026-12-24）：识别 → 保存 → 交回选择器；失败留在原处；管理里改与删 */
+/** 配色库（ADR 0210 修订 2026-12-24）：从现在的颜色起步 → 改 / 粘贴 → 保存并用上；失败留在原处；库里点一下就用、能改能删能撤销 */
 import { act } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { TooltipProvider } from '@/components/ui/Tooltip'
 import type { ProfileRecord } from '@/lib/api'
-import { usePaletteLibrary } from '@/store/paletteLibraryStore'
+import { usePaletteLibrary, type PaletteLibraryRequest } from '@/store/paletteLibraryStore'
 import { useProfileStore } from '@/store/profileStore'
 import { queryAtMostOne, requireOne } from '@/test/requireOne'
 import { PaletteLibraryDialog } from './PaletteLibraryDialog'
@@ -16,9 +16,18 @@ const record = (over: Partial<ProfileRecord> = {}): ProfileRecord =>
 
 let root: Root
 const one = <T extends Element = HTMLElement>(sel: string) => requireOne<T>(document.body, sel)
-const colorsBox = () => one<HTMLTextAreaElement>('[data-palette-colors]')
-const status = () => one('[data-palette-status]').textContent
+const codeBox = () => one<HTMLInputElement>('[data-palette-colors]')
+const dots = () => [...document.querySelectorAll<HTMLInputElement>('[data-palette-dot-edit] input')]
+const dotColors = () => dots().map((d) => d.value)
 const saveButton = () => one<HTMLButtonElement>('[data-palette-save]')
+const show = (over: Partial<PaletteLibraryRequest> = {}) =>
+  act(async () => usePaletteLibrary.getState().show({ use: 'colormap', view: 'new', groups: [], current: null, onPick: vi.fn(), ...over }))
+const paste = (el: HTMLElement, text: string) =>
+  act(async () => {
+    const e = new Event('paste', { bubbles: true, cancelable: true })
+    Object.assign(e, { clipboardData: { getData: () => text } })
+    el.dispatchEvent(e)
+  })
 const type = (el: HTMLInputElement | HTMLTextAreaElement, v: string) =>
   act(async () => {
     Object.getOwnPropertyDescriptor(Object.getPrototypeOf(el), 'value')!.set!.call(el, v)
@@ -41,73 +50,114 @@ afterEach(async () => {
 })
 
 describe('新建', () => {
-  it('粘贴 → 说出识别到几种 → 保存并用上，对话框关掉', async () => {
+  it('从图上现在的颜色起步；粘贴整套换掉；保存后交回去用上，对话框关掉', async () => {
     const create = vi.fn(async (_k: string, name: string, data: unknown) => record({ display_name: name, data: data as ProfileRecord['data'] }))
-    useProfileStore.setState({ create: create as never })
-    const onCreated = vi.fn()
-    await act(async () => usePaletteLibrary.getState().open({ use: 'colormap', view: 'new', onCreated }))
-    expect(saveButton().disabled).toBe(true)
-    expect(one('[role="dialog"]').textContent).toContain('取消')
-    await type(colorsBox(), '#000')
-    expect(saveButton().disabled).toBe(true)
-    await type(colorsBox(), 'c("#000000", "#FF0000", "#FFFFFF")')
-    expect(status()).toContain('3')
+    useProfileStore.setState({ create: create as never, palettes: [record({ display_name: '我的配色' })] })
+    const onPick = vi.fn()
+    await show({ seed: { colors: ['#000000', '#444444', '#888888'] }, onPick })
+    expect(dotColors()).toEqual(['#000000', '#444444', '#888888'])
+    // 一行一个颜色：单行框会吃掉换行，读的是剪贴板原文
+    await paste(codeBox(), '0 0 0\n255 0 0\n255 255 255')
+    expect(dotColors()).toEqual(['#000000', '#ff0000', '#ffffff'])
     await click(saveButton())
-    expect(create).toHaveBeenCalledWith('palette', '我的配色', { use: 'colormap', colors: ['#000000', '#ff0000', '#ffffff'], discrete: false })
-    expect(onCreated).toHaveBeenCalledOnce()
-    expect(queryAtMostOne(document.body, '[data-palette-save]')).toBeNull()
+    expect(create).toHaveBeenCalledWith('palette', '我的配色 2', { use: 'colormap', colors: ['#000000', '#ff0000', '#ffffff'], discrete: false })
+    expect(onPick).toHaveBeenCalledOnce()
+    expect(usePaletteLibrary.getState().open).toBe(false)
   })
 
-  it('存不进去：对话框留着、说原因、填的内容还在', async () => {
+  it('256 级的色图起步只取五个颜色；改一颗、去掉一颗、反转都进保存的内容', async () => {
+    const create = vi.fn(async () => record())
+    useProfileStore.setState({ create: create as never })
+    await show({ seed: { colors: Array.from({ length: 256 }, (_, i) => `#0000${i.toString(16).padStart(2, '0')}`) } })
+    expect(dotColors()).toEqual(['#000000', '#000040', '#000080', '#0000bf', '#0000ff'])
+    await type(dots()[1], '#ff0000')
+    await act(async () => dots()[4].dispatchEvent(new KeyboardEvent('keydown', { key: 'Delete', bubbles: true })))
+    await click(one('[data-palette-reverse]'))
+    await click(saveButton())
+    expect(create).toHaveBeenCalledWith('palette', '我的配色', { use: 'colormap', colors: ['#0000bf', '#000080', '#ff0000', '#000000'], discrete: false })
+  })
+
+  it('色号敲在框里没按回车就保存：一起存；认不出的停下说明，不悄悄丢掉', async () => {
+    const create = vi.fn(async () => record())
+    useProfileStore.setState({ create: create as never })
+    await show({ use: 'categorical', seed: { colors: ['#000000', '#111111'] } })
+    await type(codeBox(), 'hello')
+    await click(saveButton())
+    expect(one('[data-palette-status]').textContent).toContain('未能识别')
+    expect(create).not.toHaveBeenCalled()
+    await type(codeBox(), '#222222')
+    await click(saveButton())
+    expect(create).toHaveBeenCalledWith('palette', '我的配色', { use: 'categorical', colors: ['#000000', '#111111', '#222222'], discrete: false })
+  })
+
+  it('存不进去：对话框留着、说原因、颜色还在', async () => {
     useProfileStore.setState({
       create: (async () => {
         useProfileStore.setState({ error: { code: 'x', message: '磁盘已满' } })
         return null
       }) as never,
     })
-    const onCreated = vi.fn()
-    await act(async () => usePaletteLibrary.getState().open({ use: 'categorical', view: 'new', onCreated }))
-    await type(colorsBox(), '#000000 #ffffff')
+    const onPick = vi.fn()
+    await show({ use: 'categorical', seed: { colors: ['#000000', '#ffffff'] }, onPick })
     await click(saveButton())
     expect(document.body.textContent).toContain('磁盘已满')
-    expect(colorsBox().value).toBe('#000000 #ffffff')
-    expect(onCreated).not.toHaveBeenCalled()
+    expect(dotColors()).toEqual(['#000000', '#ffffff'])
+    expect(onPick).not.toHaveBeenCalled()
   })
 
-  it('读不出颜色的文件：说出文件名，不清掉已经填的', async () => {
-    await act(async () => usePaletteLibrary.getState().open({ use: 'colormap', view: 'new' }))
-    await type(colorsBox(), '#000000 #ffffff')
+  it('读不出颜色的文件：说出文件名，不动已有的颜色', async () => {
+    await show({ seed: { colors: ['#000000', '#ffffff'] } })
     const input = one<HTMLInputElement>('input[type="file"]')
     Object.defineProperty(input, 'files', { value: [new File(['hello'], 'notes.txt')], configurable: true })
     await act(async () => {
       input.dispatchEvent(new Event('change', { bubbles: true }))
       await new Promise((r) => setTimeout(r, 20))
     })
-    expect(status()).toContain('notes.txt')
-    expect(colorsBox().value).toBe('#000000 #ffffff')
+    expect(one('[data-palette-status]').textContent).toContain('notes.txt')
+    expect(dotColors()).toEqual(['#000000', '#ffffff'])
   })
 })
 
-describe('管理', () => {
-  it('只列这一种用途的；改颜色与改名都存；删除那一条', async () => {
+describe('配色库', () => {
+  const buttons = (id: string) => [...one(`[data-palette-record="${id}"]`).querySelectorAll('button')]
+
+  it('点一张现成的就用上并关掉；现在用着的那张标着', async () => {
+    const onPick = vi.fn()
+    const items = [{ key: 'a', name: 'A', colors: ['#000000', '#ffffff'] }, { key: 'b', name: 'B', colors: ['#111111', '#222222'] }]
+    await show({ view: 'browse', groups: [{ label: '连续', items }], current: 'a', onPick })
+    expect(one('[data-palette-card="A"] button').getAttribute('aria-pressed')).toBe('true')
+    expect(one('[data-palette-card="B"] button').getAttribute('aria-pressed')).toBe('false')
+    await click(one('[data-palette-card="B"] button'))
+    expect(onPick).toHaveBeenCalledWith(items[1])
+    expect(usePaletteLibrary.getState().open).toBe(false)
+  })
+
+  it('只列这一种用途的；改颜色与改名都存，存完回到库里', async () => {
     const save = vi.fn(async () => record({ revision: 2 }))
     const rename = vi.fn(async () => record({ revision: 3, display_name: '新名' }))
-    const remove = vi.fn(async () => true)
     useProfileStore.setState({
       palettes: [record(), record({ id: 'p2', data: { use: 'categorical', colors: ['#000000', '#111111'], discrete: false } })],
-      save: save as never, rename: rename as never, remove: remove as never,
+      save: save as never, rename: rename as never,
     })
-    await act(async () => usePaletteLibrary.getState().open({ use: 'colormap', view: 'manage' }))
-    const rows = [...document.querySelectorAll<HTMLElement>('[data-palette-record]')]
-    expect(rows.map((r) => r.dataset.paletteRecord)).toEqual(['p1'])
-    const [edit] = [...rows[0].querySelectorAll('button')]
-    await click(edit)
-    await type(one<HTMLInputElement>('input:not([type="file"])'), '新名')
+    await show({ view: 'browse' })
+    expect(queryAtMostOne(document.body, '[data-palette-record="p2"]')).toBeNull()
+    await click(buttons('p1')[1])
+    await type(one<HTMLInputElement>('[data-palette-name-input]'), '新名')
     await click(saveButton())
     expect(save).toHaveBeenCalledWith('palette', 'p1', { use: 'colormap', colors: ['#000000', '#ffffff'], discrete: false })
     expect(rename).toHaveBeenCalledWith('palette', 'p1', '新名')
     one('[data-palette-record="p1"]')
-    await click([...one('[data-palette-record="p1"]').querySelectorAll('button')][1])
+  })
+
+  it('删除后可以撤销：原来的名字与颜色一起回来', async () => {
+    const remove = vi.fn(async () => true)
+    const create = vi.fn(async () => record())
+    useProfileStore.setState({ palettes: [record()], remove: remove as never, create: create as never })
+    await show({ view: 'browse' })
+    await click(buttons('p1')[2])
     expect(remove).toHaveBeenCalledWith('palette', 'p1')
+    await click(one('[data-palette-restore]'))
+    expect(create).toHaveBeenCalledWith('palette', '旧名', record().data)
+    expect(queryAtMostOne(document.body, '[data-palette-restore]')).toBeNull()
   })
 })

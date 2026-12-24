@@ -1,19 +1,32 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import type { ProfileRecord } from '@/lib/api'
-import { MAX_PALETTE_NAME, MIN_COLORS } from '@/lib/palette/colormapValue'
+import { MAX_COLORS, MAX_PALETTE_NAME, MIN_COLORS } from '@/lib/palette/colormapValue'
 import { PALETTE_FILE_ACCEPT, parseColorFile, parseColors } from '@/lib/palette/parseColors'
-import { paletteData, userPalettesOf, type PaletteUse, type UserPaletteData } from '@/lib/palette/userPalettes'
+import { paletteData, STARTER_COLORS, userPalettesOf, userScheme, type PaletteUse, type UserPaletteData } from '@/lib/palette/userPalettes'
+import { cn } from '@/lib/utils'
 import { usePaletteLibrary, type PaletteLibraryRequest } from '@/store/paletteLibraryStore'
 import { useProfileStore } from '@/store/profileStore'
 import { gradientOfStops } from '../inspector/controls/colormapStops'
 import { Button, IconButton } from '../ui/Button'
 import { Dialog } from '../ui/Dialog'
 import { ICON_SIZE } from '../ui/Icon'
-import { Pencil, Trash2 } from '../ui/icons'
-import { TextArea, TextInput } from '../ui/Input'
+import { ArrowLeftRight, Check, FolderOpen, Pencil, Plus, Trash2, X } from '../ui/icons'
+import { TextInput } from '../ui/Input'
 import { Notice } from '../ui/Notice'
 import { Segmented } from '../ui/Segmented'
+
+/** 逐个改颜色最多摆几颗；更多的（导入的 256 级色图）只看整条 */
+const MAX_DOTS = 12
+
+/** 起点最多取五个颜色：256 级的色图摊开没法逐个改 */
+function starter(request: PaletteLibraryRequest): string[] {
+  const from = request.seed?.colors ?? []
+  if (from.length < MIN_COLORS) return [...STARTER_COLORS[request.use]]
+  if (request.use === 'categorical' || request.seed?.discrete) return from.slice(0, MAX_DOTS).map((c) => c.toLowerCase())
+  const n = Math.min(5, from.length)
+  return Array.from({ length: n }, (_, i) => from[Math.round((i * (from.length - 1)) / (n - 1))].toLowerCase())
+}
 
 /** 一套配色的样子：数值配色是一条渐变 / 分段，分类配色是并排的色块 */
 function PaletteStrip({ use, colors, discrete, className }: { use: PaletteUse; colors: readonly string[]; discrete: boolean; className: string }) {
@@ -21,107 +34,258 @@ function PaletteStrip({ use, colors, discrete, className }: { use: PaletteUse; c
     <span
       aria-hidden
       data-palette-strip={use}
-      className={`block overflow-hidden rounded-sm inset-ring inset-ring-border ${className}`}
+      className={cn('block w-full rounded-md inset-ring inset-ring-border', className)}
       style={{ background: gradientOfStops(colors, use === 'categorical' || discrete) ?? undefined }}
     />
   )
 }
 
 /**
- * 自建 / 导入配色（ADR 0210 修订 2026-12-24，#1487）。分类配色与数值配色共用一个对话框，用途由打开它的地方定。
- * 新建：粘贴或选文件 → 当场看到识别出的颜色 → 保存并用上；管理：改名、改颜色、删除（不影响已经用着的图，图里存的是颜色本身）。
+ * 配色库（ADR 0210 修订 2026-12-24，#1487）：一格一套，点一下就用上；自建的可以改、可以删（图里存的是颜色本身，不受影响）。
+ * 新建从图上现在的颜色起步，点色块就能换；有现成色号的粘进来或选文件。分类配色与数值配色共用，用途由打开它的地方定。
  */
 export function PaletteLibraryDialog() {
-  const request = usePaletteLibrary((s) => s.request)
+  const { request, open, seq } = usePaletteLibrary()
   if (!request) return null
-  return <LibraryDialog request={request} />
+  return <LibraryDialog key={seq} request={request} open={open} />
 }
 
-function LibraryDialog({ request }: { request: PaletteLibraryRequest }) {
+function LibraryDialog({ request, open }: { request: PaletteLibraryRequest; open: boolean }) {
   const { t } = useTranslation('dialogs')
   const close = usePaletteLibrary((s) => s.close)
   const [editing, setEditing] = useState<ProfileRecord | 'new' | null>(request.view === 'new' ? 'new' : null)
-  useEffect(() => useProfileStore.getState().clearError(), [])
+  useEffect(() => useProfileStore.getState().clearError(), [editing])
+  const pick: PaletteLibraryRequest['onPick'] = (p) => {
+    close()
+    request.onPick(p)
+  }
   if (editing) {
     return (
       <PaletteEditor
-        use={request.use}
+        open={open}
+        request={request}
         record={editing === 'new' ? null : editing}
+        onClose={close}
         onCancel={() => (request.view === 'new' ? close() : setEditing(null))}
-        onSaved={(r) => {
-          if (request.view === 'new') {
-            close()
-            request.onCreated?.(r)
-          } else setEditing(null)
-        }}
+        onSaved={(r) => (editing === 'new' ? pick(r) : setEditing(null))}
       />
     )
   }
   return (
-    <Dialog open onOpenChange={(v) => !v && close()} size="sm" title={t('paletteLibrary.titleManage')}>
-      <PaletteList use={request.use} onEdit={setEditing} />
+    <Dialog open={open} onOpenChange={(v) => !v && close()} size="xl" anchor="palette-library" title={t('paletteLibrary.titleBrowse')}>
+      <PaletteGallery request={request} onPick={pick} onEdit={setEditing} />
     </Dialog>
   )
 }
 
-function PaletteList({ use, onEdit }: { use: PaletteUse; onEdit: (r: ProfileRecord) => void }) {
+function PaletteGallery({ request, onPick, onEdit }: { request: PaletteLibraryRequest; onPick: PaletteLibraryRequest['onPick']; onEdit: (r: ProfileRecord | 'new') => void }) {
   const { t } = useTranslation('dialogs')
   const records = useProfileStore((s) => s.palettes)
   const error = useProfileStore((s) => s.error)
-  const mine = userPalettesOf(records, use)
+  const [removed, setRemoved] = useState<ProfileRecord | null>(null)
+  const { use, current } = request
+  const remove = async (r: ProfileRecord) => {
+    if (await useProfileStore.getState().remove('palette', r.id)) setRemoved(r)
+  }
+  const restore = async (r: ProfileRecord) => {
+    if (await useProfileStore.getState().create('palette', r.display_name, paletteData(r))) setRemoved(null)
+  }
+  // 卡片自带 8px 内边距：往外让出去，色带与标题左缘对齐
   return (
-    <div className="flex flex-col gap-2">
+    <div className="-mx-2 flex flex-col gap-5">
       {error && <Notice tone="danger">{error.message}</Notice>}
-      {!mine.length && <p className="text-sm text-ink-3">{t('paletteLibrary.empty')}</p>}
-      <ul className="flex flex-col">
-        {mine.map((r) => (
-          <li key={r.id} data-palette-record={r.id} className="flex h-9 items-center gap-2">
-            <PaletteStrip use={use} colors={paletteData(r).colors} discrete={paletteData(r).discrete} className="h-4 w-24 shrink-0" />
-            <span className="min-w-0 flex-1 truncate text-sm" title={r.display_name}>{r.display_name}</span>
-            <IconButton label={t('paletteLibrary.edit')} iconSize="sm" onClick={() => onEdit(r)}>
-              <Pencil size={ICON_SIZE.sm} />
-            </IconButton>
-            <IconButton label={t('paletteLibrary.delete')} iconSize="sm" onClick={() => void useProfileStore.getState().remove('palette', r.id)}>
-              <Trash2 size={ICON_SIZE.sm} />
-            </IconButton>
-          </li>
+      <GallerySection
+        label={t('paletteLibrary.mine')}
+        action={
+          removed && (
+            <span role="status" className="flex min-w-0 items-center gap-1 text-xs text-ink-3">
+              <span className="min-w-0 truncate">{t('paletteLibrary.deleted', { name: removed.display_name })}</span>
+              <Button size="sm" variant="ghost" data-palette-restore onClick={() => void restore(removed)}>{t('paletteLibrary.undo')}</Button>
+            </span>
+          )
+        }
+      >
+        <button
+          type="button"
+          data-palette-new
+          onClick={() => onEdit('new')}
+          className="group/new flex flex-col gap-1.5 rounded-lg p-2 text-left outline-none transition-colors hover:bg-surface-hover focus-visible:focus-ring"
+        >
+          <span className="flex h-12 w-full items-center justify-center rounded-md border border-dashed border-border-strong text-ink-3 transition-colors group-hover/new:text-ink">
+            <Plus size={ICON_SIZE.md} aria-hidden />
+          </span>
+          <span className="flex h-6 items-center text-sm">{t('paletteLibrary.titleNew')}</span>
+        </button>
+        {userPalettesOf(records, use).map((r) => (
+          <PaletteCard
+            key={r.id}
+            recordId={r.id}
+            use={use}
+            name={r.display_name}
+            colors={paletteData(r).colors}
+            discrete={paletteData(r).discrete}
+            active={userScheme(r).id === current}
+            onPick={() => onPick(r)}
+            actions={
+              <>
+                <IconButton label={t('paletteLibrary.edit')} variant="ghost" iconSize="xs" onClick={() => onEdit(r)}>
+                  <Pencil size={ICON_SIZE.sm} />
+                </IconButton>
+                <IconButton label={t('paletteLibrary.delete')} variant="ghost" iconSize="xs" onClick={() => void remove(r)}>
+                  <Trash2 size={ICON_SIZE.sm} />
+                </IconButton>
+              </>
+            }
+          />
         ))}
-      </ul>
+      </GallerySection>
+      {request.groups.filter((g) => g.items.length).map((g) => (
+        <GallerySection key={g.label} label={g.label}>
+          {g.items.map((p) => (
+            <PaletteCard key={p.key} use={use} name={p.name} colors={p.colors} discrete={false} active={p.key === current} onPick={() => onPick(p)} />
+          ))}
+        </GallerySection>
+      ))}
     </div>
   )
 }
 
-function PaletteEditor({ use, record, onCancel, onSaved }: {
+function GallerySection({ label, action, children }: { label: string; action?: ReactNode; children: ReactNode }) {
+  return (
+    <section aria-label={label} className="flex flex-col gap-1">
+      <div className="flex h-7 items-center justify-between gap-3 px-2">
+        <h3 className="shrink-0 text-xs text-ink-3">{label}</h3>
+        {action}
+      </div>
+      <div className="grid grid-cols-4 gap-1">{children}</div>
+    </section>
+  )
+}
+
+function PaletteCard({ recordId, use, name, colors, discrete, active, onPick, actions }: {
+  recordId?: string
   use: PaletteUse
+  name: string
+  colors: readonly string[]
+  discrete: boolean
+  active: boolean
+  onPick: () => void
+  actions?: ReactNode
+}) {
+  return (
+    <div data-palette-card={name} data-palette-record={recordId} className={cn('group/card relative rounded-lg transition-colors', active ? 'bg-selected' : 'hover:bg-surface-hover')}>
+      <button type="button" aria-pressed={active} aria-label={name} title={name} onClick={onPick} className="flex w-full flex-col gap-1.5 rounded-lg p-2 text-left outline-none focus-visible:focus-ring">
+        <PaletteStrip use={use} colors={colors} discrete={discrete} className="h-12" />
+        <span className={cn('flex h-6 w-full items-center gap-1 text-sm', actions && 'group-focus-within/card:pr-12 group-hover/card:pr-12')}>
+          <span className="min-w-0 truncate">{name}</span>
+          {active && <Check size={ICON_SIZE.xs} aria-hidden className="shrink-0" />}
+        </span>
+      </button>
+      {actions && (
+        <span className="absolute bottom-2 right-2 flex h-6 items-center gap-1 opacity-0 transition-opacity group-focus-within/card:opacity-100 group-hover/card:opacity-100">
+          {actions}
+        </span>
+      )}
+    </div>
+  )
+}
+
+/** 一颗颜色：点开系统取色盘；悬停或聚焦时右上角可以去掉它 */
+function ColorDot({ color, label, removeLabel, onChange, onRemove }: { color: string; label: string; removeLabel: string; onChange: (c: string) => void; onRemove?: () => void }) {
+  return (
+    <span data-palette-dot-edit className="group/dot relative size-7 shrink-0">
+      <span className="absolute inset-0 rounded-full inset-ring inset-ring-border-strong transition-transform focus-within:focus-ring group-hover/dot:scale-110" style={{ background: color }}>
+        <input
+          type="color"
+          aria-label={label}
+          title={color.toUpperCase()}
+          value={color}
+          onChange={(e) => onChange(e.target.value)}
+          onKeyDown={(e) => {
+            if (onRemove && (e.key === 'Delete' || e.key === 'Backspace')) {
+              e.preventDefault()
+              onRemove()
+            }
+          }}
+          className="absolute inset-0 size-full opacity-0"
+        />
+      </span>
+      {onRemove && (
+        <button
+          type="button"
+          tabIndex={-1}
+          aria-label={removeLabel}
+          onClick={onRemove}
+          className="absolute -right-1 -top-1 grid size-4 place-items-center rounded-full border border-border bg-surface text-ink-2 opacity-0 transition-opacity hover:text-ink group-focus-within/dot:opacity-100 group-hover/dot:opacity-100"
+        >
+          <X size={ICON_SIZE.xs} aria-hidden />
+        </button>
+      )}
+    </span>
+  )
+}
+
+function PaletteEditor({ open, request, record, onClose, onCancel, onSaved }: {
+  open: boolean
+  request: PaletteLibraryRequest
   record: ProfileRecord | null
+  onClose: () => void
   onCancel: () => void
   onSaved: (r: ProfileRecord) => void
 }) {
   const { t } = useTranslation('dialogs')
+  const { use } = request
   const initial = record && paletteData(record)
   const [name, setName] = useState(record?.display_name ?? '')
-  const [text, setText] = useState(initial?.colors.join(', ') ?? '')
-  const [discrete, setDiscrete] = useState(initial?.discrete ?? false)
-  const [fileError, setFileError] = useState<string | null>(null)
+  const [colors, setColors] = useState<string[]>(() => initial?.colors ?? starter(request))
+  const [discrete, setDiscrete] = useState(initial?.discrete ?? (use === 'colormap' && !!request.seed?.discrete))
+  const [code, setCode] = useState('')
+  const [problem, setProblem] = useState<string | null>(null)
   const file = useRef<HTMLInputElement>(null)
+  const records = useProfileStore((s) => s.palettes)
   const storeError = useProfileStore((s) => s.error)
-  const parsed = useMemo(() => parseColors(text), [text])
-  const colors = parsed?.colors ?? []
-  const enough = colors.length >= MIN_COLORS
+  // 不起名也能存：给一个不重名的，列表里两套「我的配色」分不出哪套是哪套
+  const fallback = useMemo(() => {
+    const taken = new Set(records.map((r) => r.display_name))
+    const base = t('paletteLibrary.mine')
+    let n = 1
+    while (taken.has(n === 1 ? base : `${base} ${n}`)) n++
+    return n === 1 ? base : `${base} ${n}`
+  }, [records, t])
+
+  /** 一串颜色换掉整套；只有一个就添在末尾 */
+  const take = (text: string): boolean => {
+    const got = parseColors(text)?.colors
+    if (!got) {
+      setProblem(t('paletteLibrary.unreadable'))
+      return false
+    }
+    setProblem(null)
+    setCode('')
+    setColors((cur) => (got.length >= MIN_COLORS ? got : [...cur, ...got].slice(0, MAX_COLORS)))
+    return true
+  }
 
   const load = async (f: File) => {
     const got = await parseColorFile(f).catch(() => null)
-    if (!got) return setFileError(t('paletteLibrary.fileUnreadable', { name: f.name }))
-    setFileError(null)
-    setText(got.colors.join(', '))
-    setDiscrete(got.discrete ?? false)
+    if (!got || got.colors.length < MIN_COLORS) return setProblem(t('paletteLibrary.fileUnreadable', { name: f.name }))
+    setProblem(null)
+    setColors(got.colors)
+    if (use === 'colormap') setDiscrete(got.discrete ?? false)
     // 用户已经起了名字就不动
     if (got.name) setName((cur) => cur || got.name!)
   }
 
   const save = async () => {
-    const data: UserPaletteData = { use, colors, discrete: use === 'colormap' && discrete }
-    const label = name.trim() || t('paletteLibrary.defaultName')
+    // 色号敲在框里还没按回车：先收进来，收不进来就停在这里说明，不悄悄丢掉
+    let list = colors
+    if (code.trim()) {
+      const got = parseColors(code)?.colors
+      if (!take(code) || !got) return
+      list = got.length >= MIN_COLORS ? got : [...colors, ...got].slice(0, MAX_COLORS)
+    }
+    const data: UserPaletteData = { use, colors: list, discrete: use === 'colormap' && discrete }
+    const label = name.trim() || record?.display_name || fallback
     const store = useProfileStore.getState()
     if (!record) {
       const made = await store.create('palette', label, data)
@@ -133,94 +297,112 @@ function PaletteEditor({ use, record, onCancel, onSaved }: {
     if (done) onSaved(done)
   }
 
-  const status = !text.trim()
-    ? t('paletteLibrary.hint')
-    : !parsed
-      ? t('paletteLibrary.unreadable')
-      : enough
-        ? t('paletteLibrary.count', { count: colors.length })
-        : t('paletteLibrary.tooFew')
+  const replace = (i: number, c: string) => setColors((cur) => cur.map((x, k) => (k === i ? c : x)))
+  const drop = (i: number) => setColors((cur) => cur.filter((_, k) => k !== i))
 
   return (
     <Dialog
-      open
-      onOpenChange={(v) => !v && onCancel()}
-      size="sm"
+      open={open}
+      onOpenChange={(v) => !v && onClose()}
+      size="md"
+      anchor="palette-editor"
       title={t(record ? 'paletteLibrary.titleEdit' : 'paletteLibrary.titleNew')}
       footer={{
         secondary: <Button size="lg" variant="secondary" onClick={onCancel}>{t('actions.cancel', { ns: 'common' })}</Button>,
-        primary: (
-          <Button size="lg" variant="primary" disabled={!enough} disabledReason={t('paletteLibrary.tooFew')} data-palette-save onClick={save}>
-            {t(record ? 'paletteLibrary.save' : 'paletteLibrary.saveUse')}
-          </Button>
-        ),
+        primary: <Button size="lg" variant="primary" data-palette-save onClick={save}>{t(record ? 'paletteLibrary.save' : 'paletteLibrary.saveUse')}</Button>,
       }}
     >
-      <div className="flex flex-col gap-3">
+      <div className="flex flex-col gap-4">
         {storeError && <Notice tone="danger">{storeError.message}</Notice>}
-        <label className="flex flex-col gap-1 text-sm">
-          {t('paletteLibrary.name')}
-          <TextInput value={name} maxLength={MAX_PALETTE_NAME} placeholder={t('paletteLibrary.defaultName')} onChange={(e) => setName(e.target.value)} />
-        </label>
-        <div className="flex flex-col gap-1 text-sm">
-          <div className="flex items-center justify-between">
-            <span id="palette-colors-label">{t('paletteLibrary.colors')}</span>
-            <Button size="sm" variant="secondary" onClick={() => file.current?.click()}>{t('paletteLibrary.fromFile')}</Button>
-          </div>
-          <TextArea
-            aria-labelledby="palette-colors-label"
-            data-palette-colors
-            className="font-mono text-xs"
-            rows={3}
-            maxRows={6}
-            spellCheck={false}
-            value={text}
-            placeholder={t('paletteLibrary.placeholder')}
-            onChange={(e) => {
-              setFileError(null)
-              setText(e.target.value)
-            }}
-          />
-          <input
-            ref={file}
-            type="file"
-            accept={PALETTE_FILE_ACCEPT}
-            className="hidden"
-            aria-hidden="true"
-            tabIndex={-1}
-            onChange={(e) => {
-              const f = e.target.files?.[0]
-              e.target.value = ''
-              if (f) void load(f)
-            }}
-          />
-          <p role="status" data-palette-status className="type-caption">{fileError ?? status}</p>
-        </div>
-        {/* 高度常驻：识别出颜色时对话框不跳 */}
-        <div className="flex h-7 items-center gap-2" aria-label={t('paletteLibrary.preview')} role="group">
-          {colors.length > 0 && (
-            <>
-              <PaletteStrip use={use} colors={colors} discrete={discrete} className="h-5 min-w-0 flex-1" />
-              {use === 'colormap' && (
-                <>
-                  <Segmented
-                    compact
-                    className="w-auto shrink-0"
-                    ariaLabel={t('paletteLibrary.transition')}
-                    value={discrete ? 'stepped' : 'smooth'}
-                    onChange={(v) => setDiscrete(v === 'stepped')}
-                    items={[
-                      { value: 'smooth', label: t('paletteLibrary.smooth') },
-                      { value: 'stepped', label: t('paletteLibrary.stepped') },
-                    ]}
-                  />
-                  <Button size="sm" variant="secondary" className="shrink-0" onClick={() => setText([...colors].reverse().join(', '))}>
-                    {t('paletteLibrary.reverse')}
-                  </Button>
-                </>
+        <PaletteStrip use={use} colors={colors} discrete={discrete} className="h-20 rounded-lg" />
+        <div className="flex min-h-7 items-center gap-2">
+          {colors.length <= MAX_DOTS ? (
+            <div role="group" aria-label={t('paletteLibrary.colors')} className="flex min-w-0 flex-1 flex-wrap items-center gap-1.5">
+              {colors.map((c, i) => (
+                <ColorDot
+                  key={i}
+                  color={c}
+                  label={t('paletteLibrary.color', { index: i + 1 })}
+                  removeLabel={t('paletteLibrary.removeColor', { index: i + 1 })}
+                  onChange={(v) => replace(i, v)}
+                  onRemove={colors.length > MIN_COLORS ? () => drop(i) : undefined}
+                />
+              ))}
+              {colors.length < MAX_DOTS && (
+                <IconButton label={t('paletteLibrary.addColor')} variant="ghost" iconSize="sm" className="rounded-full border border-dashed border-border-strong" data-palette-add onClick={() => setColors((cur) => [...cur, cur[cur.length - 1]])}>
+                  <Plus size={ICON_SIZE.sm} />
+                </IconButton>
               )}
-            </>
+            </div>
+          ) : (
+            <span data-palette-count className="min-w-0 flex-1 text-sm text-ink-3">{t('paletteLibrary.count', { count: colors.length })}</span>
           )}
+          <IconButton label={t('paletteLibrary.reverse')} variant="ghost" iconSize="sm" data-palette-reverse onClick={() => setColors((cur) => [...cur].reverse())}>
+            <ArrowLeftRight size={ICON_SIZE.sm} />
+          </IconButton>
+        </div>
+        <div className="flex items-center gap-2">
+          <TextInput aria-label={t('paletteLibrary.name')} data-palette-name-input value={name} maxLength={MAX_PALETTE_NAME} placeholder={record?.display_name ?? fallback} onChange={(e) => setName(e.target.value)} />
+          {use === 'colormap' && (
+            <Segmented
+              compact
+              className="w-auto shrink-0"
+              ariaLabel={t('paletteLibrary.transition')}
+              value={discrete ? 'stepped' : 'smooth'}
+              onChange={(v) => setDiscrete(v === 'stepped')}
+              items={[
+                { value: 'smooth', label: t('paletteLibrary.smooth') },
+                { value: 'stepped', label: t('paletteLibrary.stepped') },
+              ]}
+            />
+          )}
+        </div>
+        <div className="flex flex-col gap-1">
+          <div className="relative">
+            <TextInput
+              className="pr-8"
+              aria-label={t('paletteLibrary.paste')}
+              data-palette-colors
+              spellCheck={false}
+              value={code}
+              placeholder={t('paletteLibrary.paste')}
+              onChange={(e) => {
+                setProblem(null)
+                setCode(e.target.value)
+              }}
+              onPaste={(e) => {
+                // 单行框会把换行吃掉，一行一个颜色的表就读不出来了：直接拿剪贴板原文
+                const text = e.clipboardData.getData('text')
+                if (!code && parseColors(text)) {
+                  e.preventDefault()
+                  take(text)
+                }
+              }}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter' && !e.nativeEvent.isComposing && code.trim()) {
+                  e.preventDefault()
+                  take(code)
+                }
+              }}
+            />
+            <IconButton label={t('paletteLibrary.fromFile')} variant="ghost" iconSize="xs" className="absolute right-1 top-1" onClick={() => file.current?.click()}>
+              <FolderOpen size={ICON_SIZE.sm} />
+            </IconButton>
+            <input
+              ref={file}
+              type="file"
+              accept={PALETTE_FILE_ACCEPT}
+              className="hidden"
+              aria-hidden="true"
+              tabIndex={-1}
+              onChange={(e) => {
+                const f = e.target.files?.[0]
+                e.target.value = ''
+                if (f) void load(f)
+              }}
+            />
+          </div>
+          {problem && <p role="status" data-palette-status className="type-caption">{problem}</p>}
         </div>
       </div>
     </Dialog>

@@ -217,7 +217,7 @@ Enter / 点选写入文档（一次 commit、一步撤销），Esc 关上画布�
   来源只用已登记的 Crameri、Paul Tol、ColorBrewer。色标数由生成脚本按误差挑：按 matplotlib 的线性插值还原，任一通道与原色图相差不超过 1.1/255。
 - **自建配色**：`profilestore` 加 kind `palette`，内容 `{use: "categorical" | "colormap", colors, discrete}`；颜色与色图定义同一条判据，存得下的就用得上。跨项目，在用户数据目录，不进项目。
 - **界面（第二个 PR）**：
-  - 属性栏「色图」：引擎说 `accepts_definition` 才分组列（我的配色 → 连续 → 发散 → 循环 → Matplotlib 内置），底部「反转方向」「新建配色…」「管理我的配色…」；否则与从前逐项相同。
+  - 属性栏「色图」：引擎说 `accepts_definition` 才分组列（我的配色 → 连续 → 发散 → 循环 → Matplotlib 内置），底部一排小图标「反转方向」「新建配色」「配色库」；否则与从前逐项相同。
     反转：定义把色标倒过来、名字加 `_r`（再反一次去掉）；注册名写 matplotlib 自带的 `<名字>_r`；脚本自定义的不给。
   - 画布「配色」的方案列表多一组「我的配色」。`colorKeys.scheme` 写 `user.<id>.<修订号>`，同时把名字与颜色快照写进 `colorKeys.custom`：换机器、删掉那套之后文档仍知道自己用的颜色；
     换回目录方案时快照去掉。改过颜色的配色是新 id，用着旧颜色的画布不会被说成「已经是这一套」。

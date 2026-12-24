@@ -2252,7 +2252,7 @@
         "zh-CN": "热图、等高线与按数值着色的散点可选用目录里的数值配色（Crameri、Paul Tol、ColorBrewer）；粘贴颜色或导入文件新建自己的配色，图内色图与画布「配色」两处都能用",
         "en-US": "Heatmaps, contours and value-coloured scatters can use the catalogue's colormaps (Crameri, Paul Tol, ColorBrewer); paste colours or import a file to make your own palette, usable both for colormaps and in the canvas Palette section"
       },
-      "entry": "图内编辑 › 属性 › 色图；样式面板 › 画布 › 配色 › 新建配色…",
+      "entry": "图内编辑 › 属性 › 色图；样式面板 › 画布 › 配色 › 新建配色 / 配色库",
       "e2e": [
         {
           "spec": "custom-palettes.spec.ts",
