@@ -52,8 +52,8 @@ SUB_DEFAULTS = {
     "previews": True,
     # 对应关系核对（12-22 Desk c-d3514b44f1 定样子）：评测后 12-22 默认开（c-331bfcea6e），只有显式 `False` 才关
     "relations": True,
-    # 可调数值的画布即时预览（12-22 Desk c-675aae202d 选 A）：每个数值附它管到的元素；评测达标前默认关，只认显式 `True`
-    "tune_live": False,
+    # 可调数值的画布即时预览（12-22 Desk c-675aae202d 选 A）：每个数值附它管到的元素；评测后默认开（c-d96d2a1263）
+    "tune_live": True,
 }
 #: 每个方案至多附几条改动（超了整组不要：方案该是一处小改动，不是一整张方案卡）
 MAX_OPTION_CHANGES = 6
@@ -805,7 +805,9 @@ def prompt_rules(colormaps: bool | None = None) -> str:
         ("relations", RELATIONS_RULE),
         ("tune_live", TUNE_LIVE_RULE),
     ):
-        extra += rule if sub_enabled(name) else ""
+        # `tune_live` 只是给 `tune` 补一个字段：`tune` 关着时单独说它没有意义
+        on = sub_enabled(name) and (name != "tune_live" or sub_enabled("tune"))
+        extra += rule if on else ""
     head = PROMPT_RULES_HEAD
     # 对应关系的每一行本身就是可点的修正，不再另给按钮（12-22 Desk c-34186a8ba8）
     if sub_enabled("relations"):

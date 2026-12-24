@@ -3243,6 +3243,7 @@
         "name": "Revisar con notas",
         "line": "Añada notas a la figura y se revisará"
       },
+      "diagram": { "name": "Dibujo de esquemas", "line": "Un esquema completo desde cero, acceso anticipado" },
       "submission": {
         "name": "Revisión previa al envío",
         "line": "Comprobación según las normas de la revista"

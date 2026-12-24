@@ -879,6 +879,16 @@ def interval_data(header, rows, x, ys):
     return out
 
 
+def constant_value(header, rows, col):
+    """整列同一个数的那个数（`ref_lines`）：取第一个有数的格子；整列没有数 = None。"""
+    i = header.index(col)
+    for r in rows:
+        kind, v = parse_cell(r[i])
+        if kind == "numeric":
+            return v
+    return None
+
+
 def field_spacing(xs, ys, w, h, xlim, ylim):
     """点与它最近的邻点的距离的中位数，量的是**画出来的**尺寸（pt）：坐标区 `w` × `h` pt、范围 `xlim` / `ylim`。用格子哈希找最近邻，近线性；
     重合的点（距离 0）不算；点太多时只抽一部分点当「查询点」（邻点仍从全部点里找）。不到两个有效点回 0。"""
@@ -2042,6 +2052,7 @@ RUNTIME_FUNCTIONS = (
     field_data,
     matrix_data,
     interval_data,
+    constant_value,
     field_key,
     field_grid,
     field_limits,
@@ -2424,6 +2435,18 @@ def _check(entry: adf.TableEntry, recipe: recipe_mod.FigureRecipe) -> None:
         or _merge_of(entry) is not None
     ):  # 森林图只有「名字列 + 估计值、下限、上限」这一种写法（`interval_columns` 同一口径）
         raise TemplateError("template_option_unsupported", "interval")
+    if recipe.ref_lines and (
+        recipe.family != "relationship"
+        or recipe_mod.is_field_recipe(recipe)
+        or recipe.scale != "linear"
+        or recipe.group
+        or recipe.facet
+        or recipe.cells
+        or any(c not in cols for c in recipe.ref_lines)
+        or entry.summary.large is not None
+        or _merge_of(entry) is not None
+    ):  # 水平参考线只有小表、不分组的散点图实现（`agreement_columns` 同一口径）
+        raise TemplateError("template_option_unsupported", "ref_lines")
     if recipe.paired != (
         recipe.family == "paired"
     ):  # 配对标记只属于配对族（`validate_recipe` 同一口径）
@@ -3645,6 +3668,9 @@ def _render_relationship(entry, recipe, data_rel, stem, style) -> str:
         "            color = PALETTE[gi % len(PALETTE)]",
         "            xs, ys = relationship_pairs(d, p, g)",
     ]
+    if recipe.ref_lines:  # 表里现成的常数（偏倚、一致性界限），不是我们算的；名字写在线的右端
+        L.insert(main_at - 3, f"REFS = {list(recipe.ref_lines)!r}")
+        main_at += 1
     identity = any(layer.mark == "identity_line" for layer in recipe.layers)
     for layer, tag in zip(recipe.layers, _layer_tags(recipe)):
         if layer.mark == "identity_line":
@@ -3670,6 +3696,15 @@ def _render_relationship(entry, recipe, data_rel, stem, style) -> str:
             "        ax.set(xlim=lims, ylim=lims, aspect='equal')",
             "        ax.set_xticks(ax.get_yticks())  # 两轴刻度相同",
             "        ax.set_xlim(*lims)",
+        ]
+    if recipe.ref_lines:
+        L += [
+            "        for i, name in enumerate(REFS):",
+            "            v = constant_value(header, rows, name)",
+            f"            ax.axhline(v, color='0.35', linewidth={lw[0]!r}, linestyle='--' if i else '-', zorder=0,",
+            "                       label=make_label('ref_line', name, p))",
+            "            ax.text(1.02, v, name, transform=ax.get_yaxis_transform(), va='center', color='0.35',",
+            f"                    fontsize={style['min_font_pt']!r})",
         ]
     L += [
         "        ax.set_xlabel(XLABEL)",
@@ -4721,6 +4756,9 @@ def _expected_relationship(values, recipe, fits: list | None = None) -> list[dic
             out.append(
                 _entry(make_label("identity_line", "", p), "xy", _interleave(lims, lims), (2, 2))
             )
+        for name in recipe.ref_lines:
+            v = constant_value(values.columns, values.rows, name)
+            out.append(_entry(make_label("ref_line", name, p), "xy", [0.0, v, 1.0, v], (2, 2)))
     return out
 
 

@@ -341,6 +341,18 @@
     "timeout": "Délai expiré"
   },
   "tabLabel": "IA",
+  "draw": {
+    "entry": "Dessiner un schéma",
+    "entryEarly": "Dessiner un schéma · Accès anticipé {{pro}}",
+    "title": "Que souhaitez-vous dessiner ?",
+    "hint": "Décrivez le sujet et les points clés. Un modèle très performant est recommandé.",
+    "placeholder": "Par exemple : le trajet des ions et des électrons pendant la charge et la décharge d’une batterie lithium-ion",
+    "ownAi": "{{agent}} ne permet pas encore de dessiner des schémas. Utilisez votre propre abonnement IA.",
+    "useOther": "Utiliser {{name}}",
+    "cardTitle": "Schéma",
+    "cardSummary": "Chaque élément reste modifiable",
+    "cardApplied": "Placé sur le canevas"
+  },
   "dataChat": {
     "cards": {
       "made": "Figure créée et ouverte sur le canevas.",

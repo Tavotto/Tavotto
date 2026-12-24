@@ -714,6 +714,42 @@ def export_font_context(fmt: str, svg_fonttype: str = "path"):
 TIFF_PIL_KWARGS = {"compression": "tiff_adobe_deflate"}
 
 
+@contextmanager
+def _pdf_keeps_visible_cells(fmt: str):
+    """matplotlib 3.11.0 / 3.11.1 存 PDF 时会丢掉六边形分箱图（hexbin）里看得见的格子，导出期间绕开。
+
+    那两版新增「跳过画布外的标记」，拿偏移量当标记中心；hexbin 的图形自带平移、偏移量只是差值，
+    于是画布里的格子也被判成在外面（matplotlib #31999，3.11.2 已修）。图形不以原点为中心时改走
+    逐个写出的通用画法，其余（散点等）照旧。只在这两版、只在我们自己导出 PDF 时生效。
+    """
+    if str(fmt).lower() != "pdf" or matplotlib.__version_info__[:3] not in ((3, 11, 0), (3, 11, 1)):
+        yield
+        return
+    from matplotlib.backend_bases import RendererBase
+    from matplotlib.backends.backend_pdf import RendererPdf
+
+    native = RendererPdf.draw_path_collection
+
+    def around_origin(path, transform) -> bool:
+        if not len(path.vertices):
+            return True
+        box = path.get_extents(transform)
+        return box.x0 <= 0 <= box.x1 and box.y0 <= 0 <= box.y1
+
+    def draw(self, gc, master_transform, paths, all_transforms, *args, **kwargs):
+        shapes = self._iter_collection_raw_paths(master_transform, paths, all_transforms)
+        method = (
+            native if all(around_origin(*s) for s in shapes) else RendererBase.draw_path_collection
+        )
+        return method(self, gc, master_transform, paths, all_transforms, *args, **kwargs)
+
+    RendererPdf.draw_path_collection = draw
+    try:
+        yield
+    finally:
+        RendererPdf.draw_path_collection = native
+
+
 def _export_raster_px(fig, dpi: int, kwargs: dict) -> tuple[int, int]:
     """`savefig(dpi=dpi, **kwargs)` **最终**写出的那块 Agg 栅格的 (宽, 高) 像素——只量，不为它分配内存。
 
@@ -1588,6 +1624,20 @@ class LiveFigureSession:
             raise ArtifactSourceUnavailable("source_mismatch") from exc
         self.artifact_probe = {"initialized": str(path)}
 
+    def _frame_artifact(self, stem: str) -> str | None:
+        """挑「定义这张图的那次保存」时对照的磁盘原件；没有项目根（或没有原件）回 None。"""
+        if self.frame_project_root is None:
+            return None
+        return self.original_artifact(self.frame_project_root, stem)
+
+    def _defining_save_index(self, stem: str) -> int | None:
+        """定义这张图的那次保存是脚本里的第几次（`pathgeom.stabilize_captured_layouts` 按它决定排几遍）。"""
+        if self.artifact_source is not None:
+            return None  # 接管磁盘原件的会话另有自己的那次保存（`_artifact_save`），维持原行为
+        return figcapture.defining_save_index(
+            self.savefig_calls.get(stem), self._frame_artifact(stem)
+        )
+
     def establish_frame(self, stem: str, fig) -> str | None:
         """给这张图挂上图幅（ADR 0098）：定义它的那次 savefig 会裁到的框。
 
@@ -1600,11 +1650,8 @@ class LiveFigureSession:
             self.capture_source.get(stem), self.savefig_calls.get(stem)
         ):
             return
-        artifact = None
-        if self.frame_project_root is not None:
-            artifact = self.original_artifact(self.frame_project_root, stem)
         calls = self.savefig_calls.get(stem)
-        call = figcapture.frame_call(calls, artifact)
+        call = figcapture.frame_call(calls, self._frame_artifact(stem))
         extra = figcapture.frame_extra_artists(calls, self.savefig_extras.get(stem), call)
         if self.artifact_source is not None:
             row, _, _, extra = self._artifact_save
@@ -1679,6 +1726,7 @@ class LiveFigureSession:
                     self.savefig_calls,
                     self.passthrough_figures,
                     ordered_axes=ordered_axes,
+                    defining_save=self._defining_save_index,
                 )
         if fresh:
             # 字体回退尾巴（ADR 0045）：**脚本跑完之后、采 baseline 之前**给图上
@@ -2499,10 +2547,13 @@ class LiveFigureSession:
                             else nullcontext()
                         ) as tee_session:
                             with (
-                                manifest_mod.capture_preview_manifest(state, stem)
-                                if data_points is not None
-                                else _NULL_CTX
-                            ) as measured:
+                                (
+                                    manifest_mod.capture_preview_manifest(state, stem)
+                                    if data_points is not None
+                                    else _NULL_CTX
+                                ) as measured,
+                                _pdf_keeps_visible_cells(fmt),
+                            ):
                                 state.fig.savefig(
                                     fh,
                                     format=fmt,

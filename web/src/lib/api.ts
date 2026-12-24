@@ -7199,6 +7199,8 @@ export interface AiCapabilities {
   data_feedback_available?: boolean
   /** 「改图助手 / 一键排版先出修改方案卡」的开关（`ai.change_plan.enabled`，默认开）；老后端没有 = 当开着（但方案路径本身要新后端，老后端会回 invalid_change_plan 落到旧路径） */
   change_plan_enabled?: boolean
+  /** 从零绘制机理图：`early_access` = Pro 超前体验，`open` = 人人可用；老后端没有 = 入口不出现 */
+  mechanism_draw?: 'early_access' | 'open'
   /** 提问回答用结构块（ADR 0245，`ai.answer_blocks.enabled`，默认关）；老后端没有这一键 */
   answer_blocks_enabled?: boolean
   /**

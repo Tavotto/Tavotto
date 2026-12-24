@@ -3205,6 +3205,7 @@
         "name": "Per Kommentar überarbeiten",
         "line": "Abbildung kommentieren – sie wird überarbeitet"
       },
+      "diagram": { "name": "Schemazeichnung", "line": "Ein ganzes Schema von Grund auf, Vorabzugang" },
       "submission": {
         "name": "Einreichungsprüfung",
         "line": "Abgleich mit den Journalvorgaben"
