@@ -2008,7 +2008,7 @@ export default interface Resources {
       "done": "完成",
       "gallery": {
         "body": "在图库里挑一张合适的图，换上自己的数据即可；本次新增十三种专业图。",
-        "title": "先看图，再换成你的数据"
+        "title": "专业图表库上线，随心使用"
       },
       "learnPro": "了解 {{pro}}",
       "next": "下一项",
