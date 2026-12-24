@@ -57,7 +57,7 @@
 | `tavotto_suggest` | `_plan` / `_apply` / `_status` |
 | `tavotto_run_settings` | `_plan` / `_apply` / `_undo` |
 | `tavotto_reference` | `_attach` / `_outline` / `_finish` |
-| `tavotto_review` | `share_review` / `review_feedback` / `reply_review` / `resolve_review` |
+| `tavotto_review_link` | `share_review` / `review_feedback` / `reply_review` / `resolve_review` |
 | `tavotto_journals` | `list_journals` / `get_journal_facts` |
 
 - **修订（2026-12-24，第 12 期实施）**：`tavotto_layout_draw`（`_plan` / `_apply`，ADR 0223 修订 2026-12-24 新增）同样合并。
@@ -65,6 +65,9 @@
   两步确认等按名字判的规则都不变。各 `mode` 的必填与可收参数由服务端逐个核（`tool_mode_invalid` / `tool_mode_arguments`），
   因为并集 schema 表达不了。`deprecated_tool_name` 有两个例外不带：期刊事实与审阅意见的回包按字节封顶。
   宿主工具从 55 个降到 40 个，说明总量上限从临时的 12500 收回到 10500。内置 Agent 的工具名不变。
+- **修订（2026-12-24，合入后真模型评测）**：审阅那组的合并名从 `tavotto_review` 改为 `tavotto_review_link`（未发版，不留别名）。
+  Sonnet 跑 15 题 × 2 遍，14 题全过；「把图发给导师看看」两遍都没调审阅工具、改走了导出：宿主先只给模型看工具名字，
+  `tavotto_review` 看不出能把图发出去。开场说明同时点名这个用法。改后同一题复测 2 遍都通过（先预览、问用户，没有擅自发出）；评测的模拟服务端不带开场说明，所以这只证明改名有效。
 - `plan → apply` 的 `echo_digest`、`explicit_confirm` 两步确认语义不变，只是换成同一个工具的两个 `mode`。
 - **旧名字保留一个版本**：不进 `tools/list`，但按旧名调用照常执行并在回包带 `deprecated_tool_name`（与降级模式对旧名回结构化错误同一个先例）。
   下一个次版本移除。技能文件与 `references/` 同一个 PR 改成新名字。

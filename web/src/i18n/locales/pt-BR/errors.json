@@ -1044,7 +1044,8 @@
     "rewritePreviewTimeout": "A geração da pré-visualização demorou demais e foi interrompida. O script não foi alterado; você pode tentar novamente.",
     "rewriteApply": "Alterar script",
     "scriptEditNotDurable": "{{script}} foi reescrito, mas o disco não confirmou a gravação (uma queda de energia poderia desfazê-la). O script já está na versão alterada; por segurança, guarde uma cópia.",
-    "rewriteDone": "Os caminhos de dados em “{{script}}” foram alterados, e o script está sendo executado novamente. Você pode restaurar o original em Configurações → “Ajuda e diagnóstico”.",
+    "rewriteDone": "Caminhos de dados de “{{script}}” alterados; executando novamente",
+    "rewriteDoneHint": "Restaure o original em Configurações › Ajuda e diagnóstico",
     "rewriteSkippedTitle": "Não alterados:",
     "rewriteSkip": {
       "fstring": "o caminho é montado com uma f-string, que não é reescrita automaticamente",

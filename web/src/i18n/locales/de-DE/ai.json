@@ -778,6 +778,46 @@
         "title": "Forest-Plot",
         "why": "Jede Zeile steht für ein Element; das Quadrat zeigt den Schätzwert, die Linie das in der Tabelle angegebene Konfidenzintervall."
       },
+      "bubble": {
+        "title": "Blasendiagramm",
+        "why": "Jeder Punkt ist eine Zeile; seine Fläche ist proportional zur dritten Größe."
+      },
+      "event_raster": {
+        "title": "Ereignisraster",
+        "why": "Jede Zeile ist ein Durchgang, jeder Strich ein Ereignis; Durchgänge derselben Bedingung stehen zusammen."
+      },
+      "beeswarm": {
+        "title": "SHAP-Schwarmdiagramm",
+        "why": "Jeder Punkt ist eine Probe, angeordnet nach ihrem Beitrag zur Vorhersage; die Farbe zeigt niedrige bis hohe Merkmalswerte."
+      },
+      "signal_stack": {
+        "title": "Gestapelte Signale",
+        "why": "Jede Linie ist ein Kanal, nur verschoben und nicht skaliert, mit Maßstabsbalken rechts."
+      },
+      "ridgeline": {
+        "title": "Ridgeline-Diagramm",
+        "why": "Jede Kurve ist die Verteilung einer Bedingung, versetzt angeordnet, damit Form und Lage gut vergleichbar sind."
+      },
+      "radar": {
+        "title": "Netzdiagramm",
+        "why": "Jede Richtung ist eine Kennzahl; alle teilen dieselbe Skala ab 0."
+      },
+      "sankey": {
+        "title": "Sankey-Diagramm",
+        "why": "Die Breite jedes Flusses ist proportional zur Menge; die Stufen verlaufen von links nach rechts."
+      },
+      "network": {
+        "title": "Kreisförmiges Netzwerk",
+        "why": "Linien führen von der Quelle zum Ziel; die Breite zeigt das Gewicht, die Farbe das Vorzeichen."
+      },
+      "pie": {
+        "title": "Kreisdiagramm",
+        "why": "Die Teile ergeben zusammen ein Ganzes. Bei vielen oder ähnlich großen Teilen ist ein Punktdiagramm besser vergleichbar."
+      },
+      "curves_3d": {
+        "title": "3D-Kurven",
+        "why": "Die Kurven sind nach ihrer Position hintereinander angeordnet, sodass Veränderungen gut erkennbar sind."
+      },
       "peak_fit": {
         "title": "Peakanpassung",
         "why": "Punkte zeigen die Rohdaten, Linien den Untergrund, die Einhüllende und die einzelnen Peaks aus der Tabelle."

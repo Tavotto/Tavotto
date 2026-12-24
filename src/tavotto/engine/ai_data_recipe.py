@@ -25,7 +25,12 @@ import statistics
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 
-from . import ai_data_conventions as conventions, ai_data_figure as adf, ai_data_said as said_mod
+from . import (
+    ai_data_conventions as conventions,
+    ai_data_figure as adf,
+    ai_data_said as said_mod,
+    ai_data_special as special_mod,
+)
 
 # --------------------------------------------------------------------------- 阈值（全部具名）
 #: 每个箱 / 小提琴至少要有多少个值，否则分位数不可信
@@ -572,6 +577,21 @@ FAMILIES: dict[str, FamilySpec] = {
             primary=("line", "step", "points"),
             polar=True,
         ),
+        FamilySpec(
+            "special",
+            "固定列角色的专业图",
+            3,
+            when_use="列名写明了固定角色的表：气泡、事件栅格、SHAP 蜂群、信号堆叠、山脊、雷达、桑基、环形网络、饼、三维曲线。只由规则按列名与取值给出。",
+            when_not="列名没有写明角色，或表里有交代不了的列（用普通的比较 / 趋势 / 关系图）。",
+            x_types=("ord", "cat", "label"),
+            x_required=True,
+            y_types=("num",),
+            y_min=1,
+            y_max=6,
+            marks=("points", "line"),
+            primary=("points", "line"),
+            facet=False,
+        ),
     )
 }
 FAMILY_KEYS = tuple(FAMILIES)
@@ -588,10 +608,11 @@ RENDERABLE: tuple[str, ...] = (
     "paired",
     "matrix",
     "interval",
+    "special",
 )
 #: 只由规则写的族（ADR 0178 修订 2026-12-15）：热图只作规则给的备选，模型写的这一族的配方在解析时丢掉（`ai_data_model`），
 #: 告诉模型「哪些族能画」时也不列它（`family_eligibility` 的 `renderable`）
-RULE_ONLY_FAMILIES = frozenset({"matrix", "interval"})
+RULE_ONLY_FAMILIES = frozenset({"matrix", "interval", "special"})
 
 
 def renderable(family: str) -> bool:
@@ -839,6 +860,9 @@ class FigureRecipe:
     ref_lines: tuple[str, ...] = ()
     #: 堆叠柱顶上的误差线：表里「各部分合计的误差」那一列（`total_error_columns`，`Total_SD`）。只有规则写；空 = 与从前逐字相同
     total_err: str | None = None
+    #: 固定列角色的专业图（`ai_data_special.SPECIALS`）是哪一种，以及按那一种的次序排的列（没有的角色是 None）。只有规则写；空 = 与从前逐字相同
+    special: str | None = None
+    special_cols: tuple[str | None, ...] = ()
     #: 分峰拟合图（`peak_fit_columns`；`PEAK_FITS`）：`y` 依次是 原始、背景、包络线、各个峰。`relative` = 峰列不含背景，画的时候叠到背景上；`absolute` = 峰列已含背景；
     #: `as_given` = 说不清，按原值画线、不填充。只有规则写；空 = 与从前逐字相同
     peak_fit: str | None = None
@@ -971,6 +995,11 @@ class FigureRecipe:
             **({"matrix_kind": self.matrix_kind} if self.matrix_kind is not None else {}),
             **({"ref_lines": list(self.ref_lines)} if self.ref_lines else {}),
             **({"total_err": self.total_err} if self.total_err is not None else {}),
+            **(
+                {"special": self.special, "special_cols": list(self.special_cols)}
+                if self.special is not None
+                else {}
+            ),
             **({"peak_fit": self.peak_fit} if self.peak_fit is not None else {}),
             **({"convention": self.convention} if self.convention is not None else {}),
         }
@@ -3121,6 +3150,59 @@ def _large_problems(recipe: FigureRecipe, s: adf.DataSummary) -> list[Problem]:
     return out
 
 
+def _special_recipe(entry, kind: str, cols: tuple) -> FigureRecipe:
+    """专业图的配方：`special_cols` 是几何函数要的全部列，`x` / `y` / `group` 只是把角色报给右栏与说明。"""
+    group = None
+    if kind == "bubble":
+        x, y, group = cols[0], (cols[1],), cols[3]
+    elif kind == "event_raster":
+        x, y, group = cols[1], (cols[0],), cols[2]
+    elif kind in ("signal_stack", "ridgeline"):
+        x, y, group = cols[0], (cols[2],), cols[1]
+    elif kind == "sankey":
+        x, y, group = cols[0], (cols[2],), cols[1]
+    elif kind == "network":
+        x, y, group = cols[1], (cols[3],), cols[2]
+    elif kind == "curves_3d":
+        x, y, group = cols[0], (cols[2],), cols[3]
+    elif kind == "beeswarm":
+        x, y = cols[0], (cols[1],)
+    else:  # 雷达、饼：名字列 + 数值列
+        x, y = cols[0], cols[1:]
+    mark = "points" if kind in ("bubble", "event_raster", "beeswarm") else "line"
+    return _recipe(
+        entry,
+        kind,
+        "special",
+        [(mark, "none", "main")],
+        y,
+        x=x,
+        group=group,
+        special=kind,
+        special_cols=tuple(cols),
+    )
+
+
+def _special_problems(entry, recipe: FigureRecipe, values) -> list[Problem]:
+    """专业图的配方必须正是规则对这张表会写的那一份：角色由列名与取值共同定，改一处就不是它了。"""
+    if recipe.special not in special_mod.SPECIALS or recipe.family != "special":
+        return [Problem("roles_invalid", "special")]
+    s = entry.summary
+    if getattr(entry, "merge", None) is not None or s.large is not None:
+        return [Problem("roles_invalid", "special")]
+    if any(c is not None and c not in s.per_column for c in recipe.special_cols):
+        return [Problem("column_not_found", "special_cols")]
+    if replace(
+        _special_recipe(entry, recipe.special, recipe.special_cols), why=recipe.why
+    ) != replace(recipe, convention=None):
+        return [Problem("roles_invalid", "special_cols")]
+    if values is not None and (recipe.special, recipe.special_cols) not in _special_readings(
+        values
+    ):
+        return [Problem("roles_invalid", "special_cols")]
+    return []
+
+
 def validate_recipe(
     profile: adf.FolderProfile,
     recipe: FigureRecipe,
@@ -3137,6 +3219,8 @@ def validate_recipe(
     if entry is None:
         return [Problem("table_not_found", "table")]
     s = entry.summary
+    if recipe.family == "special" or recipe.special is not None:
+        return _special_problems(entry, recipe, values)
     if (
         recipe.cells
     ):  # 常数列按「套用处理规则之后实际会画的值」判（`constant_with_cells`），不看原始值
@@ -3864,6 +3948,7 @@ CANDIDATE_CODES = (
     "heatmap_square",  # 其他方阵
     "peak_fit",  # 原始、背景、包络线、各个峰都在表里（`peak_fit_columns`）：排最前
     "peak_fit_raised",  # 同上，峰列不含背景、画的时候叠到背景上
+    *special_mod.SPECIALS,  # 列名写明角色的专业图（`ai_data_special.readings`）：排最前，饼图排最后
     "forest",  # 每行一个估计值 + 现成的置信区间（`interval_columns`）：森林图，排最前
 )
 #: 备选为空时的原因码（`Candidates.reasons`；备选被护栏剔除的原因另在 `dropped` 里，用 `REJECTIONS` 的码）
@@ -5652,8 +5737,10 @@ def default_candidates(
         picks=picks,
         cells=cells,
     )
+    if not cells and (picks or {}).get("replicates") != "off":
+        out = _with_special(profile, out, table, sheet, confirmed, hint, values, dict(picks or {}))
     if isinstance(out, Candidates) and out.items:
-        if not cells and not laid_out:
+        if not cells and not laid_out and out.items[0].recipe.special is None:
             out = _with_forest(profile, out, confirmed, hint, values, dict(picks or {}))
             out = _with_agreement(profile, out, confirmed, values, dict(picks or {}))
             out = _with_grouped_error(profile, out, confirmed, values, dict(picks or {}))
@@ -5674,6 +5761,84 @@ def default_candidates(
     ):
         return _square_heatmap(profile, out, confirmed, values, dict(picks or {}))
     return out
+
+
+def _special_picks_ok(picks: dict, rec: FigureRecipe) -> bool:
+    """右栏的选择与这张专业图不冲突：没点，或正是它报出去的角色。"""
+    y = picks.get("y")
+    return (
+        picks.get("x") in (None, "unsure", rec.x)
+        and (y in (None, "unsure") or set([y] if isinstance(y, str) else y) == set(rec.y))
+        and picks.get("group") in (None, "unsure", rec.group)
+        and not any(
+            picks.get(k) not in (None, "unsure", "none") for k in ("facet", "unit", "wide", "merge")
+        )
+    )
+
+
+def _special_readings(values: adf.DataSummary | None) -> list[tuple[str, tuple]]:
+    """`ai_data_special.readings`，配上本模块的判据（那边不引用本模块）。"""
+    return special_mod.readings(values, error_columns=error_columns)
+
+
+def _with_special(
+    profile: adf.FolderProfile, out, table, sheet, confirmed: Confirmed, hint, values, picks: dict
+):
+    """列名写明角色的专业图（`ai_data_special.readings`）排第一；`KEEP_OTHERS` 里的保留其余画法，别的几种（桑基、网络、蜂群……）其余画法是把角色当普通列
+    画出来的，不留。饼图只排在最后。常规规则还在问列角色、或画不出时也由它接手。话里点名了列、右栏选了别的列、过不了校验 = 原样返回。"""
+    found = _special_readings(values)
+    if not found or confirmed.design in ("paired", "repeated"):
+        return out
+    if isinstance(out, Candidates):
+        table, sheet = out.table, out.sheet
+    entry = (
+        _find(profile, table, sheet)
+        if table is not None
+        else profile.tables[0]
+        if len(profile.tables) == 1
+        else None
+    )
+    if entry is None or adf._mentioned(hint or "", values.columns):
+        return out
+    first, last = [], []
+    for kind, cols in found:
+        rec = _special_recipe(entry, kind, cols)
+        if _special_picks_ok(picks, rec) and not validate_recipe(
+            profile, rec, confirmed=confirmed, values=values
+        ):
+            (last if kind in special_mod.ALTERNATIVE_ONLY else first).append(Candidate(kind, rec))
+    rest = list(out.items) if isinstance(out, Candidates) else []
+    if not first:
+        if not last or not rest:
+            return out
+        return replace(out, items=tuple([*rest[: MAX_CANDIDATES - len(last)], *last]))
+    top = first[0].recipe
+    if top.special not in special_mod.KEEP_OTHERS:
+        rest = []
+    if not isinstance(out, Candidates):
+        out = Candidates(entry.path, entry.sheet, (), confirmed=confirmed)
+    s = values
+    roles = {
+        "facet": None,
+        "unit": None,
+        "options": {
+            "x": list(s.columns),
+            "y": [c for c in s.columns if s.per_column[c].kind == "numeric"],
+            "group": [c for c in s.columns if c in s.groups],
+        },
+        **(out.roles or {}),
+        "x": top.x,
+        "y": list(top.y),
+        "group": top.group,
+    }
+    roles.pop("x_basis", None)
+    return replace(
+        out,
+        items=tuple([*first, *rest, *last][:MAX_CANDIDATES]),
+        reasons=(),
+        params={},
+        roles=roles,
+    )
 
 
 def _with_forest(
