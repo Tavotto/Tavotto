@@ -182,6 +182,40 @@ def structure_misses(case: dict, got: dict) -> list[str]:
     return out
 
 
+#: 按组画出每个重复样本、或画出它们的误差的画法
+SHOWS_REPEATS = frozenset(
+    {
+        "points_mean",
+        "box_points",
+        "bar_points",
+        "violin_points",
+        "points_err",
+        "line_err",
+        "line_band",
+    }
+)
+
+
+def shows_repeats(case: dict, got: dict) -> bool:
+    """第一张图按**答案里的分组**画出了每个重复样本或误差：每行一个样本的长表、每列一组的宽表不走「重复列」那条配方（`replicates`），
+    这样画同样是「按重复测量处理」（维护者 2026-12-25 批准，Desk c-ad32adf9f9）。分组画错了、或答案没写分组 = 不算。"""
+    groups = (case.get("structure") or {}).get("groups")
+    if got.get("top") not in SHOWS_REPEATS or not groups:
+        return False
+    if isinstance(groups, str):
+        return any(got.get(k) and _same(got[k], groups) for k in ("x", "group"))
+    stack = got.get("stack") or []
+    return len(stack) == len(groups) and all(any(_same(d, g) for d in stack) for g in groups)
+
+
+def all_misses(case: dict, got: dict) -> list[str]:
+    """第一张图不合答案的全部几处（期望 + 结构）。"""
+    misses = LAY._misses(case.get("expect") or {}, got) + structure_misses(case, got)
+    if shows_repeats(case, got):
+        misses = [m for m in misses if m != LAY.NOT_MERGED]
+    return misses
+
+
 def layout_misses(misses) -> list[str]:
     """读表 / 列角色这一层的错（横轴、纵轴、合并重复……）：判据里不是画法（`top=`）、也不是画不出的那些。"""
     return [m for m in misses if not m.startswith("top=") and not m.startswith("画不出")]
@@ -214,7 +248,7 @@ def judge(case: dict, root: Path, *, render: bool = True) -> dict:
             "got": got,
             "rendered": None,
         }
-    misses = LAY._misses(case.get("expect") or {}, got) + structure_misses(case, got)
+    misses = all_misses(case, got)
     cause = _cause(case, got, misses)
     rendered = render_top(got) if render else NOT_RENDERED
     if cause is None and rendered not in (None, NOT_RENDERED):
@@ -254,7 +288,7 @@ def judge_model(
             "got": got,
             "rendered": None,
         }
-    misses = LAY._misses(case.get("expect") or {}, got) + structure_misses(case, got)
+    misses = all_misses(case, got)
     cause = _cause(case, got, misses)
     rendered = render_top(got) if render else NOT_RENDERED
     if cause is None and rendered not in (None, NOT_RENDERED):

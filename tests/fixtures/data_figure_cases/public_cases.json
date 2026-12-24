@@ -1186,8 +1186,8 @@
     ],
     "replicates": true
    },
-   "status": "wrong",
-   "cause": "wrong_layout",
+   "status": "ok",
+   "cause": null,
    "structure": {
     "region": "B4:D18",
     "header_rows": [

@@ -50,3 +50,21 @@ def test_a_wrong_first_figure_is_reported_as_wrong(tmp_path):
     bad = {**case, "expect": {"acceptable_top": ["hist"]}}
     m = PUB.judge(bad, tmp_path)
     assert (m["verdict"], m["cause"]) == ("wrong", "wrong_method")
+
+
+@pytest.mark.parametrize(
+    ("groups", "got", "ok"),
+    [
+        ("ROI", {"top": "points_mean", "x": "ROI"}, True),
+        ("ROI", {"top": "points_mean", "x": "subject"}, False),  # 分组画错了
+        ("ROI", {"top": "scatter", "x": "ROI"}, False),  # 没有按组画出重复
+        (None, {"top": "points_mean", "x": "ROI"}, False),  # 答案没写分组
+        (["WT", "KO"], {"top": "box_points", "stack": ["WT", "KO"]}, True),
+        (["WT", "KO"], {"top": "points_mean", "x": "WT", "stack": []}, False),
+        (["WT", "KO"], {"top": "points_mean", "stack": ["WT", "KO", "SEM"]}, False),
+    ],
+)
+def test_repeats_drawn_by_the_recorded_groups_count_as_handled(groups, got, ok):
+    case = {"expect": {"replicates": True}, "structure": {"groups": groups}}
+    got = {"kind": "candidates", "y": [], "replicates": False, **got}
+    assert (PUB.all_misses(case, got) == []) is ok
