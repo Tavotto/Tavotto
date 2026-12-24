@@ -28,6 +28,8 @@ import {
 export const JOURNAL_BASE_PROFILE_ID = 'journal-base-v1'
 export const SCHEMA = 1
 const SOURCE_KINDS = ['html', 'pdf']
+/** v2 来源多一种 Word；同源对：`journalfacts_contract.py` 的 `SOURCE_KINDS` */
+const V2_SOURCE_KINDS = ['html', 'pdf', 'doc']
 export const COVERAGES = ['publisher_general', 'journal_specific', 'single_journal_sample'] as const
 export { QUALIFIERS }
 /** 原文语气标签，只给人看，不参与折叠与判定。同源对：`journals.py` 的 `STRENGTHS`。 */
@@ -166,6 +168,8 @@ const NOT_RULES = ['profile_id', 'version', 'label', 'source', 'listed', 'adviso
 // eslint-disable-next-line no-control-regex
 const URL_RE = /^https:\/\/[^\x00-\x20\x7f]+$/ // 无 m 标志：$ 只匹配串尾
 // eslint-disable-next-line no-control-regex
+const V2_URL_RE = /^https?:\/\/[^\x00-\x20\x7f]+$/
+// eslint-disable-next-line no-control-regex
 const ANCHOR_RE = /^#:~:text=[^\x00-\x20\x7f]+$/
 /** 快照图文件名：内容寻址，不许带路径或 URL。同源对：`journals.py` 的 `_SNAPSHOT_FILE_RE` */
 export const SNAPSHOT_FILE_RE = /^snapshots\/[0-9a-f]{64}\.webp$/
@@ -210,7 +214,8 @@ export type Coverage = (typeof COVERAGES)[number]
 
 export interface JournalSource {
   url: string
-  kind: 'html' | 'pdf'
+  /** 'doc' 只会出现在 v2 来源上 */
+  kind: 'html' | 'pdf' | 'doc'
   retrieved: string
   coverage?: Coverage
   archive_url?: string
@@ -295,7 +300,7 @@ export interface JournalFieldSource {
   url: string
   link: string
   anchor: string
-  kind: 'html' | 'pdf'
+  kind: 'html' | 'pdf' | 'doc'
   page: number | null
   retrieved: string
   archive_url: string
@@ -377,17 +382,18 @@ function checkPath(path: unknown, base: Obj, where: string): string[] {
   return parts
 }
 
-function checkSources(sources: unknown, where: string): Record<string, JournalSource> {
+function checkSources(sources: unknown, where: string, v2 = false): Record<string, JournalSource> {
   if (sources == null) return {}
   if (!isObj(sources)) return fail('journal_source_invalid', `${where}: sources 必须是对象`)
   for (const [sid, raw] of Object.entries(sources)) {
     const w = `${where}.sources.${sid}`
     if (!isObj(raw)) return fail('journal_source_invalid', `${w}: 必须是对象`)
-    if (typeof raw.url !== 'string' || !URL_RE.test(raw.url) || raw.url.includes('#')) {
-      fail('journal_source_invalid', `${w}: url 必须是不带 # 的 https:// 链接`)
+    if (typeof raw.url !== 'string' || !(v2 ? V2_URL_RE : URL_RE).test(raw.url) || raw.url.includes('#')) {
+      fail('journal_source_invalid', `${w}: url 必须是不带 # 的 ${v2 ? 'http(s)' : 'https'}:// 链接`)
     }
-    if (!inList(SOURCE_KINDS, raw.kind)) {
-      fail('journal_source_invalid', `${w}: kind 必须是 ${SOURCE_KINDS.join('|')}`)
+    const kinds = v2 ? V2_SOURCE_KINDS : SOURCE_KINDS
+    if (!inList(kinds, raw.kind)) {
+      fail('journal_source_invalid', `${w}: kind 必须是 ${kinds.join('|')}`)
     }
     if (!isIsoDate(raw.retrieved)) {
       fail('journal_source_invalid', `${w}: retrieved 必须是 ISO 日期 YYYY-MM-DD`)
@@ -671,8 +677,11 @@ function overrideOf(cat: JournalCatalog, journalId: string): JournalOverride {
   return out as JournalOverride
 }
 
-/** 校验一份期刊库文档；通过原样返回，否则抛带 `code` 的 `JournalCatalogError`（顺序同 Python）。 */
-export function validateCatalog(catalog: unknown): JournalCatalog {
+/**
+ * 校验一份期刊库文档；通过原样返回，否则抛带 `code` 的 `JournalCatalogError`（顺序同 Python）。
+ * `v2Sources` 只给 v2 补丁用：来源网址可以是 http、类型可以是 Word（v2 合同如此），其余规则不变。
+ */
+export function validateCatalog(catalog: unknown, { v2Sources = false } = {}): JournalCatalog {
   if (!isObj(catalog) || catalog.schema !== SCHEMA) {
     fail('journal_catalog_schema', `期刊库 schema 必须是 ${SCHEMA}`)
   }
@@ -687,7 +696,7 @@ export function validateCatalog(catalog: unknown): JournalCatalog {
   for (const [pid, pub] of Object.entries(cat.publishers)) {
     const w = `publisher ${pid}`
     if (!isObj(pub) || !nonBlank(pub.label)) fail('journal_catalog_schema', `${w}: 缺 label`)
-    const sources = checkSources(pub.sources, w)
+    const sources = checkSources(pub.sources, w, v2Sources)
     checkRules(pub.rules, sources, base, w, true)
   }
   for (const [pid, pub] of Object.entries(cat.publishers)) {
@@ -723,7 +732,7 @@ export function validateCatalog(catalog: unknown): JournalCatalog {
       seen.set(key, jid)
     }
     if (has(jr, 'issn') && !nonBlank(jr.issn)) fail('journal_catalog_schema', `${w}: issn 不能为空串`)
-    const own = checkSources(jr.sources, w)
+    const own = checkSources(jr.sources, w, v2Sources)
     const pub = cat.publishers[jr.publisher]
     checkRules(jr.rules, { ...(pub.sources ?? {}), ...own }, base, w, false, pub.rules ?? {}, jid)
   }
@@ -737,8 +746,8 @@ export function validateCatalog(catalog: unknown): JournalCatalog {
 }
 
 /** 取（并校验）期刊库。`catalog` 给定时校验它（测试 / golden 向量），否则用打进 bundle 的那份。 */
-export function loadCatalog(catalog?: unknown): JournalCatalog {
-  return validateCatalog(catalog === undefined ? catalogDoc : catalog)
+export function loadCatalog(catalog?: unknown, opts?: { v2Sources?: boolean }): JournalCatalog {
+  return validateCatalog(catalog === undefined ? catalogDoc : catalog, opts)
 }
 
 function requireJournal(cat: JournalCatalog, journalId: string): void {
@@ -771,8 +780,8 @@ export function listJournals(catalog?: unknown): JournalSummary[] {
 }
 
 /** 某本期刊折成嵌套的 `JournalOverride`；期刊没写的项不出现，`info.*` 与被 unset 的项不折进来。 */
-export function journalOverride(journalId: string, catalog?: unknown): JournalOverride {
-  const cat = loadCatalog(catalog)
+export function journalOverride(journalId: string, catalog?: unknown, opts?: { v2Sources?: boolean }): JournalOverride {
+  const cat = loadCatalog(catalog, opts)
   requireJournal(cat, journalId)
   return overrideOf(cat, journalId)
 }
@@ -830,8 +839,9 @@ function fieldSource(eff: EffectiveRule, path: string): Omit<JournalFieldSource,
 export function journalSources(
   journalId: string,
   catalog?: unknown,
+  opts?: { v2Sources?: boolean },
 ): Record<string, JournalFieldSource> {
-  const cat = loadCatalog(catalog)
+  const cat = loadCatalog(catalog, opts)
   requireJournal(cat, journalId)
   const out: Record<string, JournalFieldSource> = {}
   const entries = [...effectiveRules(cat, journalId)].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))

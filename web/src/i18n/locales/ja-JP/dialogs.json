@@ -2933,10 +2933,13 @@
       "v2_color_mode": "カラーモード",
       "v2_min_line_width_pt": "線幅",
       "v2_width_mm": "図の幅",
+      "v2_width_cm": "図の幅",
       "v2_width_in": "図の幅",
       "v2_figure_piece_width_mm": "個々の図の幅",
+      "v2_figure_piece_width_cm": "個々の図の幅",
       "v2_figure_piece_width_in": "個々の図の幅",
       "v2_figure_size_max_mm": "図の最大サイズ",
+      "v2_figure_size_max_cm": "図の最大サイズ",
       "v2_figure_size_max_in": "図の最大サイズ",
       "widths_mm_single": "1 段幅",
       "widths_mm_double": "2 段幅",
@@ -3165,6 +3168,7 @@
         "name": "メモで再修正",
         "line": "図にメモを付けると、それに沿って修正"
       },
+      "diagram": { "name": "模式図の作成", "line": "図全体をゼロから作成、先行体験" },
       "submission": {
         "name": "投稿前チェック",
         "line": "ジャーナル規定と照合"

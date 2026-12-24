@@ -608,7 +608,6 @@ def test_tspan_shift_that_is_not_a_script_is_unsupported_not_flattened():
         '<text x="5" y="20" font-size="12">Ca<tspan dy="-4" font-size="8">2+</tspan> ion</text>',  # dy 没复位，后面的字还在抬高
         '<text x="5" y="20"><tspan dy="1 2">ab</tspan></text>',  # 逐字 dy
         '<text x="5" y="20" font-size="12">x<tspan baseline-shift="middle">2</tspan></text>',
-        '<text x="5" y="20" font-size="12">x<tspan x="9" dy="-4" font-size="8">2</tspan></text>',  # 新起一段又带 dy
     ):
         assert imp(body)["unsupported"] == {"text_layout": 1}, body
 
@@ -969,3 +968,43 @@ def test_roundtrip_pixels_are_unchanged_by_dropping_the_duplicate_end_anchor(tmp
     assert len(nodes) == len(fixed[0]["subpaths"][0]["nodes"]) + 1
     a, b = _raster(fixed, tmp_path, "fixed"), _raster(old, tmp_path, "old")
     assert a.size == b.size and ImageChops.difference(a, b).getextrema()[1] <= 1
+
+
+def test_one_corner_radius_rounds_both_ways():
+    """只写 `rx`（最常见的写法）：两个方向一样圆，框不走样。"""
+    one = imp('<rect x="10" y="10" width="80" height="40" rx="8" fill="#eee"/>')["objects"][0]
+    both = imp('<rect x="10" y="10" width="80" height="40" rx="8" ry="8" fill="#eee"/>')["objects"][
+        0
+    ]
+    other = imp('<rect x="10" y="10" width="80" height="40" ry="8" fill="#eee"/>')["objects"][0]
+    assert one == both == other
+    assert all(0 <= v <= 1 for n in one["subpaths"][0]["nodes"] for v in n["p"])
+    assert one["h"] == pytest.approx(40 * 25.4 / 96, abs=1e-3)
+
+
+def test_lines_broken_with_x_and_dy_become_separate_texts():
+    got = imp(
+        '<text x="5" y="20" font-size="10"><tspan x="5">one</tspan><tspan x="5" dy="12">two</tspan>'
+        '<tspan x="5" dy="1.2em">three</tspan></text>'
+    )
+    assert not got["unsupported"]
+    assert [o["text"] for o in got["objects"]] == ["one", "two", "three"]
+    ys = [o["y"] for o in got["objects"]]
+    px = 25.4 / 96
+    assert ys[1] - ys[0] == pytest.approx(12 * px, abs=1e-3)
+    assert ys[2] - ys[1] == pytest.approx(12 * px, abs=1e-3)
+
+
+def test_text_baseline_matches_the_typesetter():
+    from tavotto.rendercore import typography
+
+    up, down = typography.line_box([], 1.0, svgimport.LINE_EM)
+    assert up == pytest.approx(svgimport.BASELINE_EM)
+    assert up + down == pytest.approx(svgimport.LINE_EM)
+
+
+def test_group_names_only_when_asked():
+    svg = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 9 9"><g id="pump"><path d="M0 0H5"  stroke="red"/><path d="M0 2H5" stroke="red"/></g><path d="M0 4H5" stroke="red"/></svg>'
+    assert "group_names" not in svgimport.import_svg(svg)
+    got = svgimport.import_svg(svg, names=True)
+    assert got["group_names"][got["objects"][0]["groupId"]] == "pump"

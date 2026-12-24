@@ -27,7 +27,7 @@ order: 57
 - **恢复的事务顺序**（两段，**不嵌套**——版本锁 `<sid>.versions` 与排版锁 `<name>.json` 可能落在同一个 doclock 条带，锁不可重入）：
   1. 版本锁内先把当前排版存成「恢复前」关键时刻节点（非命名、自动类，与桌面 `before_restore` 同类）；存不下就**不恢复**；
   2. 排版锁内复核 revision、校验恢复后的文档、写撤销副本（`layoutannotate.write_document`，与标注 / 矢量编辑同一套）、再原子写排版。
-  两段之间排版若被改，第二段回 `layout_changed`，留下一个无害的「恢复前」快照。成功回 `undo_token`，经 `tavotto_layout_annotate_undo` 一步撤销，也可再恢复「恢复前」。
+  两段之间排版若被改，第二段回 `layout_changed`，留下一个无害的「恢复前」快照。成功回 `undo_token`，经 `tavotto_layout_annotate mode=undo` 一步撤销，也可再恢复「恢复前」。
 - **恢复范围**：schema 3/4 节点整份换掉项目；schema 2（桌面 ⌘S 的单画布节点）只覆盖它记的那一张画布（`CANVAS_VERSION_KEYS` 与前端
   `canvasVersionRecipe.ts` 的 `OPTIONAL_KEYS` 同源，`tests/test_versionhost.py` 对拍）；记的画布已不在回 `restore_canvas_missing`（`next` 让用户选画布，带 `canvas_id` 重来）。
 - **看不到桌面窗口里未保存的改动**：恢复只作用在磁盘上的排版文件；预览里说明这一点。桌面自动保存会提示外部改动，由用户选择。不做前端的 `migrateFigureFrames`（桌面打开时迁移）。
@@ -48,7 +48,7 @@ order: 57
   （中性底 + 覆盖 + `journalRef` + 出处 + 快照 + `journalPrev`，页宽跟最近一栏、高度不动）。向量 `tests/golden/project_journal_pick_vectors.json` 两侧各自对拍，改一侧必改另一侧。
 - **只绑 v1，不叠 v2 事实**：等同桌面取不到 v2 时的路径；桌面打开项目时由 `useJournalV2Sync` 叠上。回包文字说明这一点。
 - **已经按这本刊 = 不写**（`written: false`）：避免盖掉桌面叠过的 v2 事实与用户改过的页宽。
-- **写入与撤销**：`layoutannotate.write_canvas`（同一把文档锁、撤销副本），回 `undo`（`tavotto_layout_annotate_undo`）；可带 `status` 回的 `base_revision`，排版变了回 `layout_changed`。写成功后清绑定会话记的「上次写了哪几条」。
+- **写入与撤销**：`layoutannotate.write_canvas`（同一把文档锁、撤销副本），回 `undo`（`tavotto_layout_annotate mode=undo`）；可带 `status` 回的 `base_revision`，排版变了回 `layout_changed`。写成功后清绑定会话记的「上次写了哪几条」。
 - **`set` 不改图**：字号 / 线宽 / 字体一个不动。
 - **按期刊调整样式（`adjust_plan` / `adjust_apply`）**：与桌面「按期刊调整样式」严格同源，全在 `engine/journaladjust`：判据 `lib/journalStyle`、取数 `store/journalStyle.observe`、
   可用字体 `figureFamilyOptions`、页面 pt 透镜与 `planStyle` / `effectiveChanges`（`lib/stylePresets`）、绑定写入与 `style.owned`（`store/styleBinding`）。
@@ -59,7 +59,7 @@ order: 57
     （维护者 Desk 卡 c-5f4436988c 确认「需要时才新建」，替代卡 c-ec90c64989 里「每次新建」的部分。）样式内容不用变（只有逐处的值要改）时两侧都只写画布：不建样式、绑定不动。没跟随样式时，只有要换字体才建样式（只含字体）。
   - **两步**：`adjust_plan` 只读，回每张图 / 每段画布文字从多少改到多少、改不了的项与原因、新样式名、`base_revision` 与 `echo_digest`；`adjust_apply` 重算并核这两个值，
     对不上回 `layout_changed` / `echo_mismatch`，`next` 指回 `adjust_plan`。没设目标期刊回 `journal_not_set`。
-  - **撤销**：仍是 `tavotto_layout_annotate_undo`。建了样式时撤销副本记着它，还原排版后删掉它；样式之后被改过（`revision` 变了）、或当前项目与最近项目里还有排版引用它，就保留并回 `kept_because`。
+  - **撤销**：仍是 `tavotto_layout_annotate mode=undo`。建了样式时撤销副本记着它，还原排版后删掉它；样式之后被改过（`revision` 变了）、或当前项目与最近项目里还有排版引用它，就保留并回 `kept_because`。
     不在最近列表里的项目查不到，它们靠绑定里的快照继续成立（ADR 0081）。
   - **不留半份**：先建样式、后写排版；写排版抛错就删掉刚建的样式。进程在两步之间被杀会留下一套没人用的样式，不会有指向不存在样式的绑定。
   - **与桌面的环境差异**：量不了的图（没脚本、打不开）只列进「改不了」，不记欠账；可用字体按当前这张画布的图算（桌面按渲染缓存里的全部图）；
