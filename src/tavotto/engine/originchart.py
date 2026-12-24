@@ -53,6 +53,7 @@ from . import (
     originreplay,
     originreports,
     originrowgroups,
+    originscaleaxis,
     originspatial,
     originspatialtitles,
     originsquares,
@@ -2191,6 +2192,13 @@ def _read_layer(
         drawings = available
         if incomplete_drawings:
             diagnostics.append("drawing_overlay")
+    default_titles = matrix_cells or empty_cartesian
+    if matrix_image and matrix is not None:
+        if matrix[1].pop("automatic_titles", False):
+            default_titles = True
+            # No 10.4 sample shows how a heading on an image's scale is placed.
+            if originscaleaxis.title_shown(matrix_coordinates.get("scale_settings", b"")):
+                raise OriginFormatError("Unsupported Origin 10.4 colour scale title")
     tick_strings = {}
     tick_columns = {}
     divisors = {}
@@ -2411,7 +2419,7 @@ def _read_layer(
             and bool(curves)
             and curves[0][1] is None
         )
-        if (matrix_cells or empty_cartesian) and (gid, native) in (
+        if default_titles and (gid, native) in (
             ("axes_0.xlabel", "%(?X)"),
             ("axes_0.ylabel", "%(?Y)"),
         ):

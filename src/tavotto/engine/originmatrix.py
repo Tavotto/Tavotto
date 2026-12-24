@@ -372,7 +372,16 @@ def read_heatmap(
     scale, table = palette(packet, cell_fills=True)
     if plot[76] == 220:
         tag = table.first - 426
-        if body[tag + 4 : tag + 8] != bytes.fromhex("04000100"):
+        kind = bytes.fromhex("04000100")
+        if opju.settings_child(body, tag, 0x7C) is not None:
+            # 10.4 numbers the colour table 6; the mask stays where it was.
+            _check_10_4_cells(body, tag)
+            kind = bytes.fromhex("06000100")
+            if plot[_TRANSPARENCY]:
+                raise OriginFormatError("Unsupported Origin 10.4 image transparency")
+            # Its untouched axis titles read like a heatmap's, not as literals.
+            scale["automatic_titles"] = True
+        if body[tag + 4 : tag + 8] != kind:
             raise OriginFormatError("Unresolved matrix image mask")
         mask = struct.unpack_from("<d", body, tag + 52)[0]
         if not math.isfinite(mask):
@@ -402,8 +411,11 @@ def read_heatmap(
 _CELLS_TAIL_10_4 = bytes.fromhex("000000010000000001000000000000000000000000010000000000")
 
 
+_TRANSPARENCY = 286  # plot record byte, in 255ths
+
+
 def _check_10_4_cells(body, tag):
-    """Accept the blocks Origin 2027 (10.4) added to a heatmap only as a default draws them.
+    """Accept the blocks Origin 2027 (10.4) added to matrix plots only as a default draws them.
 
     Against style 0x74, relative to the colour level table:
     -374, 16 bytes: two doubles, zero in a new graph and 0.025 in one converted from
@@ -416,7 +428,7 @@ def _check_10_4_cells(body, tag):
         or body[tag - 46 : tag - 34] != bytes.fromhex("00000000f401000101000000")
         or body[-27:] != _CELLS_TAIL_10_4
     ):
-        raise OriginFormatError("Unsupported Origin 10.4 heatmap settings")
+        raise OriginFormatError("Unsupported Origin 10.4 matrix settings")
 
 
 def read_matrix_cells(raw, plot, limit, records, grid_sources, coordinates, *, read_colorbar):
@@ -443,6 +455,8 @@ def read_matrix_cells(raw, plot, limit, records, grid_sources, coordinates, *, r
         # Both switches live in the plot record. A new 10.4 heatmap has neither.
         if header[372] & 16:
             raise OriginFormatError("Unsupported Origin 10.4 heatmap labels")
+        if header[_TRANSPARENCY]:
+            raise OriginFormatError("Unsupported Origin 10.4 heatmap transparency")
     if (
         version not in (0x74, 0x7C)
         or size != 1
