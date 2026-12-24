@@ -2583,24 +2583,6 @@ function SessionDetails({ entry, view, draftRef }: {
           )}
         </div>
       )}
-      {failed && (traceback && tbLines.length > 1 || attempt) && (
-        <Details data-prep-traceback>
-          <Summary className="type-meta">{pt('detail.errorFull')}</Summary>
-          <div className="mt-1.5 flex flex-col gap-1.5">
-            {traceback && tbLines.length > 1 && (
-              <>
-                <pre className="max-h-60 overflow-auto whitespace-pre-wrap break-words rounded-md bg-surface-2 px-2.5 py-2 font-mono text-xs text-ink-2">
-                  {displayTraceback(traceback)}
-                </pre>
-                {error?.traceback_truncated && <p className="type-caption">{pt('detail.errorTruncated')}</p>}
-                <CopyButton text={traceback} variant="secondary" className="self-start" />
-              </>
-            )}
-            {/* 那一次的诊断（T04）与发送问题反馈：给排查用的，收在「技术信息」末尾；快照内容不变 */}
-            {attempt && <TaskDiagnostic key={attempt} kind="preparation" refId={attempt} folded={false} />}
-          </div>
-        </Details>
-      )}
       {parseKind && (
         <Row
           k={pt('detail.parseKind')}
@@ -2689,27 +2671,42 @@ function SessionDetails({ entry, view, draftRef }: {
           attr="args"
         />
       )}
+      {/* 「重新检查」与「捕获输入」同一行、贴右缘：展开时内容仍占整宽，按钮留在标题那一行 */}
       {report && (
-        <InputDeclarationControls
-          pj={entry.pj ?? report.project_id}
-          sessionId={report.session_id}
-          configRevision={report.config_revision}
-          draftRef={draftRef}
-          disabled={entry.pending !== null || !report.actions.some((a) => a.kind === 'recheck')}
-          draftChanged={draftDiffers(entry.target)}
-          onSaved={async () => {
-            const current = useProjectPreparationStore.getState().entries[entry.key]
-            if (
-              !current || current.pj !== entry.pj || current.report?.session_id !== report.session_id ||
-              current.pending || !current.report.actions.some((a) => a.kind === 'recheck')
-            ) throw new Error('Input declaration recheck is no longer available')
-            await useProjectPreparationStore.getState().act(entry.key, 'recheck')
-            const next = useProjectPreparationStore.getState().entries[entry.key]
-            if (!next || next.pj !== entry.pj || next.connection !== 'ok' || next.rejection) {
-              throw new Error('Input declaration recheck did not complete')
-            }
-          }}
-        />
+        <div className={cn('relative', recheck && 'min-h-7 pt-1.5')}>
+          <InputDeclarationControls
+            pj={entry.pj ?? report.project_id}
+            sessionId={report.session_id}
+            configRevision={report.config_revision}
+            draftRef={draftRef}
+            disabled={entry.pending !== null || !report.actions.some((a) => a.kind === 'recheck')}
+            draftChanged={draftDiffers(entry.target)}
+            onSaved={async () => {
+              const current = useProjectPreparationStore.getState().entries[entry.key]
+              if (
+                !current || current.pj !== entry.pj || current.report?.session_id !== report.session_id ||
+                current.pending || !current.report.actions.some((a) => a.kind === 'recheck')
+              ) throw new Error('Input declaration recheck is no longer available')
+              await useProjectPreparationStore.getState().act(entry.key, 'recheck')
+              const next = useProjectPreparationStore.getState().entries[entry.key]
+              if (!next || next.pj !== entry.pj || next.connection !== 'ok' || next.rejection) {
+                throw new Error('Input declaration recheck did not complete')
+              }
+            }}
+          />
+          {recheck && (
+            <Button
+              variant="secondary"
+              size="sm"
+              data-prep-secondary="recheck"
+              disabled={entry.pending !== null}
+              className="absolute right-0 top-0"
+              onClick={() => void store.act(entry.key, 'recheck')}
+            >
+              {pt('btn.recheck')}
+            </Button>
+          )}
+        </div>
       )}
       {wdReq && <p>{pt('workdir.writes')}</p>}
       {wdReq?.kind === 'workdir_choice' && (wdReq.payload?.conflicts.length ?? 0) > 0 && (
@@ -2742,17 +2739,26 @@ function SessionDetails({ entry, view, draftRef }: {
           {formatMessage(backendCodeMsg(entry.failure.code, entry.failure.params, entry.failure.message))}
         </p>
       )}
-      {recheck && (
-        <Button
-          variant="secondary"
-          size="sm"
-          data-prep-secondary="recheck"
-          disabled={entry.pending !== null}
-          className="self-start"
-          onClick={() => void store.act(entry.key, 'recheck')}
-        >
-          {pt('btn.recheck')}
-        </Button>
+      {failed && (traceback && tbLines.length > 1 || attempt) && (
+        <Details data-prep-traceback>
+          <Summary className="type-meta">{pt('detail.errorFull')}</Summary>
+          <div className="mt-1.5 flex flex-col gap-1.5">
+            {traceback && tbLines.length > 1 && (
+              <>
+                {/* 「复制」住在原文块的右上角：它只管这一块，不再与下面的按钮竖着排成一列 */}
+                <div className="relative">
+                  <pre className="max-h-60 overflow-auto whitespace-pre-wrap break-words rounded-md bg-surface-2 py-2 pl-2.5 pr-9 font-mono text-xs text-ink-2">
+                    {displayTraceback(traceback)}
+                  </pre>
+                  <CopyButton text={traceback} appearance="icon" className="absolute right-1 top-1" />
+                </div>
+                {error?.traceback_truncated && <p className="type-caption">{pt('detail.errorTruncated')}</p>}
+              </>
+            )}
+            {/* 那一次的诊断（T04）与发送问题反馈：给排查用的，收在「技术信息」末尾；快照内容不变 */}
+            {attempt && <TaskDiagnostic key={attempt} kind="preparation" refId={attempt} folded={false} />}
+          </div>
+        </Details>
       )}
     </>
   )

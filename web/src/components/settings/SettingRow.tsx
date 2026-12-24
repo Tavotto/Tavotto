@@ -198,7 +198,8 @@ export function SettingRow({
             </IconSlot>
           )}
           {/* 问号跟着标题最后一个字走：标题折行时不再飘到整块的右边（零宽连接符让它不单独落到下一行） */}
-          <span className="min-w-0 break-words text-base leading-5 text-ink">
+          {/* 28px 的标题盒靠上下各 4px 撑出来：折成两行时第一行仍与右侧控件同一条中线 */}
+          <span className={cn('min-w-0 break-words text-base leading-5 text-ink', !(auto && (description != null || status != null || illustration != null)) && 'py-1')}>
             <LabelTag id={controlId ? settingRowLabelId(controlId) : undefined} htmlFor={controlId}>
               {label}
             </LabelTag>

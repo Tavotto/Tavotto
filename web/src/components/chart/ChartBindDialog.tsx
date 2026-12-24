@@ -249,12 +249,12 @@ export function ChartBindDialog() {
                 <div className="grid items-start gap-x-2 gap-y-1.5 text-xs" data-chart-header-table
                   style={{ gridTemplateColumns: `fit-content(30%) repeat(${headerFields.length}, minmax(0, 1fr))` }}>
                   <span aria-hidden />
-                  {headerFields.map(field => <span key={field} aria-hidden className="text-ink-3">{t(HEADER_FIELD[field].short)}</span>)}
+                  {headerFields.map(field => <span key={field} aria-hidden className="pl-2 text-ink-3">{t(HEADER_FIELD[field].short)}</span>)}
                   {Object.entries(s.form.depthHeaders).sort(byColumn).map(([column, fields]) => <div key={column} className="contents">
                     <span aria-hidden className="break-all pt-1.5 font-mono text-ink-2">{column}</span>
                     {headerFields.map(field => {
                       const value = fields[field]
-                      if (value === undefined) return <span key={field} aria-hidden />
+                      if (value === undefined) return <span key={field} aria-hidden className="pl-2 pt-1.5 text-ink-3">–</span>
                       const Input = field === 'comment' ? TextArea : TextInput
                       return <Input key={field} data-chart-depth={column} data-header-field={field} aria-label={t(HEADER_FIELD[field].full, { column })} value={value}
                         onChange={e => s.patchForm({ depthHeaders: { ...s.form.depthHeaders,

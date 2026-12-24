@@ -8,7 +8,6 @@ import { Button } from './ui/Button'
 import { Card } from './ui/Card'
 import { Dialog } from './ui/Dialog'
 import { Notice } from './ui/Notice'
-import { cn } from '@/lib/utils'
 import { Popover } from './ui/Popover'
 import { Radio } from './ui/Radio'
 import { IconSlot } from './ui/Icon'
@@ -141,7 +140,7 @@ export function WorkdirConfirmDialog() {
                       )}
                     </span>
                     {/* 找得到的文件是用户自己的数据名，不翻译 */}
-                    <span className={cn('text-sm text-ink-2', opt.found.length > 0 && 'break-all font-mono')}>
+                    <span className="break-all font-mono text-sm text-ink-2">
                       {opt.found.length
                         ? en('engine.workdirOptionFound', { files: opt.found.join(', ') })
                         : en('engine.workdirOptionFoundNone')}
