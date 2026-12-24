@@ -954,7 +954,13 @@ def _save_into_overlay(fig, fname, args, kwargs) -> None:
         with writetripwire.saving_figure(names[0]) as part:
             if part is None:
                 return
-            _REAL_SAVEFIG(fig, part, *args, **kwargs)
+            # 渲染自己会把图置脏；原生 savefig 里这些都发生在「存盘那一刻」之前，不是脚本存后又改（`mark_saved`）
+            dirty = getattr(fig, figcapture.DIRTY_SINCE_SAVE, None)
+            try:
+                _REAL_SAVEFIG(fig, part, *args, **kwargs)
+            finally:
+                if dirty is False:
+                    setattr(fig, figcapture.DIRTY_SINCE_SAVE, False)
         if SESSION is not None:
             # 真渲染过：自动布局已按脚本这次存盘走过一遍，与 savefig 进缓冲区同一档（见 `pathgeom.stabilize_captured_layouts`）
             SESSION.passthrough_figures.add(id(fig))

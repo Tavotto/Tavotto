@@ -31,7 +31,7 @@ from test_worker_overlay import (  # noqa: F401
 
 
 def _seen(world) -> dict:
-    return json.loads(world[1].read_text())
+    return json.loads(world[1].read_text(encoding="utf-8"))
 
 
 def _worker_has(module: str) -> bool:
