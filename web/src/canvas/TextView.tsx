@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, type CSSProperties } from 'react'
+import { useLayoutEffect, useRef, useState, type CSSProperties } from 'react'
 import { msg, t as translate } from '@/i18n'
 import { useLocale } from '@/i18n/react'
 import { cn } from '@/lib/utils'
@@ -21,7 +21,9 @@ import { MM_PER_PT } from '@/lib/units'
 import { canvasSelectionFor, groundInkFor, type CanvasSelection, type SelectionInk } from '@/lib/canvasSelection'
 import { useDocumentStore } from '@/store/documentStore'
 import { writeMeasured } from './measuredWriteback'
+import { labelRoomMm, measureLabel } from './textFit'
 import { registerGesture } from '@/store/gestureCoordinator'
+import { useSelectionStore } from '@/store/selectionStore'
 import { useUiStore } from '@/store/uiStore'
 import { mmToWorld, worldToMm } from '@/store/viewportStore'
 import { isSourceFont } from '@/lib/sourceFont'
@@ -111,6 +113,35 @@ export function TextView({
     return () => ro.disconnect()
     // editing 在依赖里：div 带着 key 随编辑态重建（见下），必须重新 observe 新节点
   }, [obj.id, editing, preview, vertical, columnPx])
+
+  /**
+   * 贴着字的标注跟着字变宽变窄（ADR 0163 第 4 条的补充）：把「馏出液」改成「塔顶产品」不该折成两行压住旁边的字。
+   * 只在选中时量（改它之前必先选中），改字 / 字号 / 粗斜 / 字体之后宽度不合才写回，并进触发它的那条历史。
+   * 宽度也变了的（拖柄、撤销）不跟：那是用户或历史定的框。
+   */
+  const selected = useSelectionStore((s) => !preview && s.ids.includes(obj.id))
+  const pageW = useDocumentStore((s) => s.doc.page.w)
+  const [snug, setSnug] = useState(false)
+  const label = useRef<{ w: number; snug: boolean; look: string } | null>(null)
+  const look = JSON.stringify([obj.text, obj.textFormat, obj.interpretation, obj.sizePt, obj.bold, obj.italic, obj.fontFamily, obj.sourceFont])
+  const follows = (selected || editing) && !preview && !vertical
+  useLayoutEffect(() => {
+    const el = ref.current
+    const was = label.current
+    // 点空白处收尾：先退出编辑、取消选中，文字随后才提交——上一次量的要留到那时用
+    if (!el || (!follows && (!was || was.look === look))) return
+    const now = measureLabel(obj, el, pageW)
+    if (was?.snug && was.look !== look && Math.abs(was.w - obj.w) < 0.01 && Math.abs(now.box.w - obj.w) > 0.05) {
+      writeMeasured(obj.id, (o) => Object.assign(o, now.box))
+      label.current = { w: now.box.w, snug: true, look }
+      return
+    }
+    label.current = { w: obj.w, snug: now.snug, look }
+    setSnug(now.snug)
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- 位置变了不用重量
+  }, [follows, editing, look, obj.w, obj.align, pageW])
+  // 打字时就跟着变宽，不等提交：框按对齐锚住，最宽到页面边缘
+  const growing = editing && snug && !vertical
 
   /**
    * 就地编辑（ADR 0152）：所见即所得文字框，Enter / Esc 提交，⌥/⌘/Ctrl+Enter 换行。
@@ -234,6 +265,16 @@ export function TextView({
               width: 'auto',
               height: '100%',
             } as CSSProperties)
+          : null),
+        ...(growing
+          ? {
+              width: 'max-content',
+              minWidth: '100%',
+              maxWidth: Number.isFinite(labelRoomMm(obj, pageW)) ? mmToWorld(labelRoomMm(obj, pageW)) : undefined,
+              left: obj.align === 'left' ? 0 : obj.align === 'right' ? 'auto' : '50%',
+              right: obj.align === 'right' ? 0 : undefined,
+              transform: obj.align === 'center' ? 'translateX(-50%)' : undefined,
+            }
           : null),
         cursor: editing ? 'text' : 'inherit',
         // 插入点是界面的东西，不是正文的颜色：accent（与所有可编辑框同一条规矩，宪法第二十六节）

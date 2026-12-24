@@ -94,11 +94,12 @@ test('打开后：确认之前零连接，点发送才连；失败说人话并�
     await expect(d2.locator('[data-diag-send-failure]')).toBeVisible({ timeout: 60_000 })
     expect(connections).toBeGreaterThan(0)
     await expect(d2.locator('[data-diag-send-confirm]')).toBeVisible() // 「重试」
-    await expect(d2.locator('[data-diag-send-save]')).toBeEnabled() // 保存到本地的退路
+    await expect(d2.locator('[data-diag-send-fallback-save]')).toBeEnabled() // 保存到本地的退路就在页脚
 
     // 关窗之后引擎不再有这个会话：不会自己继续
     const seen = connections
-    await d2.locator('[data-diag-send-dismiss]').click()
+    await page.keyboard.press('Escape')
+    await expect(d2).toHaveCount(0)
     await page.waitForTimeout(1500)
     expect(connections).toBe(seen)
   } finally {

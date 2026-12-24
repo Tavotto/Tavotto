@@ -78,7 +78,7 @@
     "zoomAlt": "{{name}} 的大型預覽"
   },
   "autosave": {
-    "diskFailed": "無法儲存到磁碟。",
+    "diskFailed": "無法儲存到磁碟，變更已暫時保留。",
     "docConflict": "此版面已在另一個視窗中開啟。若同時在兩處編輯，其中一方的內容會遭覆寫。",
     "staleOtherWindow": "另一個視窗已儲存較新的版本。"
   },
@@ -310,7 +310,7 @@
     "lock": "鎖定（在畫布上按一下時會略過）",
     "lockedState": "已鎖定",
     "needRender": "「{{name}}」的元素列表需要先繪製一次。",
-    "needRenderBusy": "「{{name}}」的元素列表需要先繪製一次。{{progress}}",
+    "afterRender": "繪製成功後，這裡會顯示圖內元素。",
     "noMatch": "沒有相符的元素",
     "readonly": "唯讀",
     "rowActions": "{{label}} 的動作",
