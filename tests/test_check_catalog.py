@@ -48,12 +48,13 @@ BEFORE = {
         ("min_line_width", "gte", "pt"): ("min_line_width_pt", "min"),
         ("font_family", "in", None): ("font_family.latin_accepted", "exact"),
     },
+    # 宽度三项 2026-12-24 补 cm（1788 本候选刊里 187 本用厘米写宽度）
     "CONFIRM_UNITS": {
         "raster_dpi": ("dpi",),
         "min_line_width": ("pt",),
-        "width": ("mm", "in"),
-        "figure_piece_width": ("mm", "in"),
-        "figure_size_max": ("mm", "in"),
+        "width": ("mm", "cm", "in"),
+        "figure_piece_width": ("mm", "cm", "in"),
+        "figure_size_max": ("mm", "cm", "in"),
         "font_size": ("pt",),
     },
     "CONFIRM_RELATIONS": ("gte", "lte", "eq"),
