@@ -40,6 +40,10 @@ def problems(s, y):
         ("Length A (Å)", "Length B (\u212b)", False),
         # 括号里是组名、统计量：不是单位
         ("Weight (M)", "Weight (F)", False),
+        ("Yield (A)", "Yield (B)", False),
+        # 同名、括号里各一个字母，但都是单位：不许同轴
+        ("Duration (s)", "Duration (h)", True),
+        ("Output (V)", "Output (A)", True),
         ("Signal (SD)", "Signal (mean)", False),
     ],
 )
@@ -84,6 +88,33 @@ def test_one_unformatted_cell_does_not_shrink_a_percent_column(tmp_path, name, u
     assert q["preview"][0]["extract"] is None
     rows, _n, _s = adf.apply_cells(s.columns, s.rows, [(name, "map", {"0.36": 36}, "skip")])
     assert adf.parse_cell(rows[3][1]) == ("numeric", 36.0)
+
+
+def layered(tmp_path, head):
+    rows = head + [[None, C("n", i, 0), C("n", v, st)] for i, (v, st) in enumerate(CELLS)]
+    path = make_xlsx(tmp_path / "t.xlsx", {"Sheet1": rows}, styles=STYLES)
+    s = adf.inspect_data_source(path, v2=True)
+    assert s.header_layers  # 走的确实是分层表头这条路
+    ns: dict = {}
+    exec(compile(tpl.runtime_module()[1], "runtime", "exec"), ns)
+    _h, rows = ns["read_xlsx"](path, "Sheet1", s.header_row, False, s.header_layers)
+    j = len(s.columns) - 1
+    return [adf.parse_cell(r[j]) for r in s.rows], [ns["parse_cell"](r[j]) for r in rows]
+
+
+@pytest.mark.parametrize("label", ["name", "variable"])
+def test_the_unit_row_of_a_name_unit_header_also_says_percent(tmp_path, label):
+    """`name` / `unit` 标签行：列名里没有 %，单位行里才有。只看列名会把 12% 退回 0.12，标题却仍写 (%)（Codex #3484 / #3485 P1）。"""
+    head = [["variable", "X", "Y"]] if label == "variable" else []
+    ours, script = layered(tmp_path, [*head, ["name", "Time", "Coverage"], ["unit", "s", "%"]])
+    assert ours == script
+    assert [v for k, v in ours if k == "numeric"] == pytest.approx([12, 18, 29, 45])
+    assert ours[3] == ("text", None)
+
+
+def test_a_name_unit_header_without_percent_still_reads_as_stored(tmp_path):
+    ours, script = layered(tmp_path, [["name", "Time", "Coverage"], ["unit", "s", "a.u."]])
+    assert ours == script == [("numeric", v) for v, _ in CELLS]
 
 
 @pytest.mark.parametrize("name", ["Coverage", "95% CI width", "percentile", "百分位"])

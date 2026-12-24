@@ -737,11 +737,16 @@ def fill_header(header):
 def layered_table(rows, depth, names, drop):
     """XLSX 表头有两三层（上一层是组名、下一层是各列）时的读法（ADR 0246）：`rows` 的前 `depth` 条是表头，不读；列名用父进程定下的 `names`；
     `drop` 里的列（0 起的下标）是整列为空的分隔列，删掉。→ `(表头, 数据行)`。**运行时函数**：父进程与生成的脚本读的是同一张表——
-    怎么拼名字只在父进程判一次（`xlsx_layers`），脚本照抄结果、不再判。"""
+    怎么拼名字只在父进程判一次（`xlsx_layers`），脚本照抄结果、不再判。百分数格也在这里定：单位可能写在表头的任何一层
+    （`name` 行下面的 `unit` 行），列名里不一定有，所以证据取列名加上这一列在各层表头里原来写的字。"""
     width = max((len(r) for r in rows), default=0)
     keep = [j for j in range(width) if j not in drop]
     body = [[r[j] if j < len(r) else "" for j in keep] for r in rows[depth:]]
-    return list(names), body
+    said = [
+        " ".join([name, *(r[j] for r in rows[:depth] if j < len(r))])
+        for name, j in zip(names, keep)
+    ]
+    return list(names), settle_percent_scale(body, said)
 
 
 def split_interval_cells(header, rows):
@@ -3129,7 +3134,7 @@ def _summarize_book(
         first, depth, names, drop = found
         rows, nums = skip(tbl, nums_all, first)
         header, body = layered_table(rows, depth, names, drop)
-        header, body = split_interval_cells(header, settle_percent_scale(body, header))
+        header, body = split_interval_cells(header, body)
         return replace(
             _summarize(
                 [header, *body],
@@ -5042,7 +5047,7 @@ def _unit_id(text: str) -> str:
 
 def _bracket_unit(column: str, columns=()) -> str | None:
     """列名末尾括号里的单位（规范写法）；括号里不是单位 = None。同一个名字、括号里各是一个字母的几列（`Weight (M)`、`Weight (F)`）写的是组名，
-    不是单位——开尔文与摄氏（`K` / `C`）除外。"""
+    不是单位：字母里有一个不是单位（`A` / `B`），或恰好是 `M` 与 `F`（性别）。都是单位的照单位算（`Duration (s)` 与 `Duration (h)`）。"""
     m = _NAME_BRACKET.search(column)
     inner = m.group(1).strip() if m else ""
     if not inner or not _unit_cell(inner):
@@ -5054,7 +5059,8 @@ def _bracket_unit(column: str, columns=()) -> str | None:
             for c in columns
             if (o := _NAME_BRACKET.search(c)) and c[: o.start()].strip().casefold() == stem
         }
-        if len(letters) > 1 and all(len(x) == 1 for x in letters) and letters != {"K", "C"}:
+        groups = letters == {"M", "F"} or not all(map(_unit_cell, letters))
+        if len(letters) > 1 and all(len(x) == 1 for x in letters) and groups:
             return None
     return _unit_id(inner)
 
