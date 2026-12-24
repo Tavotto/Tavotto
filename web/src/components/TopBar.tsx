@@ -3,6 +3,7 @@ import { useTranslation } from 'react-i18next'
 import {
   BookOpen,
   Check,
+  CircleDashed,
   ChevronDown,
   CircleAlert,
   Download,
@@ -692,7 +693,7 @@ export function SaveStateLabel() {
   // 已经存进项目且最新：点它没有事可做（不禁用——禁用钮会退出 Tab 顺序、气泡也更难出），点击空操作 + aria-disabled
   // 「始终保存」下状态只报告保存位置：落定了就没有事可做，只有还没写完 / 写失败时点它才有处理（冲刷 + 把话说完）
   const nothingToSave = legacySaveUi ? !!bound && !bound.dirty && settled && !revealPending : settled && !revealPending
-  // 收起（`topBarSqueeze` 第 1 级起）：图标（进行中是小圆点）+ 上次存在本机的时间；再挤就只剩图标。整句进读屏与气泡。
+  // 收起（`topBarSqueeze` 第 1 级起）：图标（进行中是虚线圆）+ 上次存在本机的时间；再挤就只剩图标。整句进读屏与气泡。
   // 时间用等宽数字，分钟变了格宽也不动；存进项目的那几句没有时间，第一级起就只留 ✓。
   // 收起与展开是同一颗按钮（同一个置灰条件、同一处点击），只换外形与里面的字
   const compact = squeeze >= SQUEEZE.saveTime
@@ -732,7 +733,7 @@ export function SaveStateLabel() {
       >
         <span aria-hidden className="flex size-4 shrink-0 items-center justify-center">
           {revealPending ? (
-            <span className={cn('size-1.5 rounded-full bg-ink-3', !compact && 'min-[900px]:hidden')} />
+            <CircleDashed size={ICON_SIZE.sm} />
           ) : (
             <SettledIcon size={ICON_SIZE.sm} />
           )}
@@ -758,7 +759,7 @@ export function SaveStateLabel() {
                   'min-[900px]:before:pointer-events-none min-[900px]:before:absolute min-[900px]:before:inset-y-0 min-[900px]:before:-left-8 min-[900px]:before:right-0 min-[900px]:before:rounded-full min-[900px]:before:transition-colors min-[900px]:before:duration-fast min-[900px]:group-hover/save:before:bg-surface-hover',
               )}
             >
-              <span className="min-[900px]:truncate">{text}</span>
+              <span className="-mt-px min-[900px]:truncate">{text}</span>
             </span>
             {reserve.map((r) => (
               <span

@@ -808,6 +808,14 @@
         "title": "SHAP beeswarm",
         "why": "Each dot is one sample placed by its contribution to the prediction; color runs from low to high feature values."
       },
+      "volcano": {
+        "title": "Volcano plot",
+        "why": "Log fold change against −log10 significance. Colors follow the classes in your table; no cutoff is added."
+      },
+      "offset_lines": {
+        "title": "Offset spectra",
+        "why": "Spectra are shifted apart so they do not overlap. They are not rescaled, and a scale bar is on the right."
+      },
       "signal_stack": {
         "title": "Stacked signals",
         "why": "Each line is one channel, shifted apart but not rescaled, with a scale bar on the right."

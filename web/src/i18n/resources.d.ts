@@ -336,7 +336,7 @@ export default interface Resources {
         "many": "这 {{count}} 处",
         "markersize": "已把{{el}}的标记改到 {{to}}",
         "more": "（另有 {{count}} 处）",
-        "move": "已把{{el}}挪到{{where}}",
+        "move": "已把{{el}}移到{{where}}",
         "moveOther": "已调整{{el}}的位置",
         "ncol": "已把{{el}}排成 {{to}} 列",
         "show": "已显示{{el}}",
@@ -889,6 +889,10 @@ export default interface Resources {
           "title": "环形网络图",
           "why": "连线由来源指向目标，线宽表示权重大小，颜色区分正负。"
         },
+        "offset_lines": {
+          "title": "谱线错开图",
+          "why": "各条谱线依次错开排列，避免互相遮挡；只平移、不缩放，右侧附比例尺。"
+        },
         "other": {
           "title": "这种画法",
           "why": "用这份数据画出来的一种样子。"
@@ -982,6 +986,10 @@ export default interface Resources {
         "violin_points": {
           "title": "小提琴 + 原始点",
           "why": "看每组数值分布的形状，点保留了每个观测。"
+        },
+        "volcano": {
+          "title": "火山图",
+          "why": "横轴为差异倍数的对数，纵轴为显著性的负对数；颜色取自表中的分类，不另设阈值。"
         }
       },
       "confirm": {
@@ -1996,6 +2004,7 @@ export default interface Resources {
     "announcement": {
       "badge": {
         "early": "{{pro}} 超前体验",
+        "experimental": "实验性",
         "pro": "{{pro}}"
       },
       "diagram": {
@@ -2005,9 +2014,23 @@ export default interface Resources {
         "title": "写下主题，画出整张矢量机理图"
       },
       "dismiss": "暂不",
+      "done": "完成",
+      "gallery": {
+        "body": "在图库里挑一张合适的图，换上自己的数据即可；本次新增十三种专业图。",
+        "title": "专业图表库上线，随心使用"
+      },
       "learnPro": "了解 {{pro}}",
       "next": "下一项",
+      "origin": {
+        "body": "直接打开 .opju 工程，曲线与数据都可以修改，原文件保持不变。",
+        "title": "打开 Origin 图，接着修改"
+      },
       "page": "第 {{index}} 项，共 {{count}} 项",
+      "preview": {
+        "body": "连接 AI 后，改图助手的方案会先画在你的图上，选定后再修改。",
+        "sample": "推荐几套配色",
+        "title": "修改之前，先看到效果"
+      },
       "styleBrush": {
         "action": "打开样式刷",
         "body": "样式刷可以保存一张图的颜色、线条与字体，点击即可套用到其他图。",
@@ -8964,6 +8987,10 @@ export default interface Resources {
       "gridData": "网格数据（每行一行数值）",
       "gridLabels": "单元格标签（用制表符分列）",
       "gridTitle": "数值矩阵",
+      "headerComment": "注释",
+      "headerLabel": "长名称",
+      "headerParameter": "用户参数",
+      "headerUnit": "单位",
       "invalidCell": "请输入有效数值，或用 NA 表示缺测。",
       "kind": {
         "band": "区间带",
@@ -10824,12 +10851,12 @@ export default interface Resources {
       "documentLoaded_other": "已载入：{{name}}（{{count}} 张画布）",
       "documentReopened_other": "已切回：{{name}}（{{count}} 张画布）",
       "dragNotMovable": {
-        "annotationArrow": "标注的箭头尖指向数据点、尾巴跟着文字走：拖标注的文字即可挪动它",
+        "annotationArrow": "标注的箭头尖指向数据点、尾巴跟着文字走：拖标注的文字即可移动它",
         "axisLabel3d": "3D 坐标轴标题的位置由视角决定，不能拖；可在属性页调它离坐标轴的距离",
         "hostPlaced": "「{{label}}」的位置由宿主子图决定，会跟着宿主走；拖宿主子图即可",
-        "legendEntry": "图例项跟着图例走：拖图例本身即可挪动",
+        "legendEntry": "图例项跟着图例走：拖图例本身即可移动",
         "pixelCoords": "「{{label}}」按像素或其他对象定位，暂不支持拖动",
-        "series": "「{{label}}」的位置由数据决定，不能拖；要挪整个子图，请拖子图空白处",
+        "series": "「{{label}}」的位置由数据决定，不能拖动；拖空白处可移动子图",
         "ticks": "刻度文字跟着刻度走，不能单独拖；刻度的位置与方向在属性页修改",
         "unsupported": "暂不支持拖动「{{label}}」这类对象"
       },

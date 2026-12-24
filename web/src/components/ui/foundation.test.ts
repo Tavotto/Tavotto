@@ -331,6 +331,7 @@ const RULES: Rule[] = [
       '/src/components/inspector/controls/SpineFrameCard.tsx': { count: 2, why: '文档数据：边框 / 刻度颜色缺省 #000000' },
       '/src/components/inspector/controls/TypographyControls.tsx': { count: 1, why: '文档数据：文字颜色缺省 #000000' },
       '/src/components/settings/StyleSamplePreview.tsx': { count: 9, why: '文档数据：样式样张是一张小图（印刷色，跟纸一起不随主题变）' },
+      '/src/components/hints/PreviewScene.tsx': { count: 12, why: '文档数据：三套示例配色的色块，与旁边那张图的柱子同色（gen_feature_card_assets.py 的 PREVIEW_COLORS）' },
       '/src/components/settings/AgentIcon.tsx': { count: 1, why: '第三方品牌色（编码助手的标）' },
       '/src/components/settings/brandLogoData.ts': { count: 23, why: '第三方品牌色（厂商彩色标志，取自 lobe-icons 的 -color 版；VS Code 取自 Simple Icons）' },
       '/src/canvas/context-bar/ElementBar.tsx': { count: 1, why: '文档数据：取色框没有值时的 #000000' },

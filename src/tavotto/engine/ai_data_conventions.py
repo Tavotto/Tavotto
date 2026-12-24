@@ -129,15 +129,41 @@ def group_named(col: str) -> bool:
     return _GROUP_NAME.search(col.strip()) is not None
 
 
+_LEVEL = re.compile(r"^(?P<n>\d+(?:\.\d+)?)\s*(?P<unit>[A-Za-zµμ%°][^\d]*)")
+
+
+def zero_level(cols: Sequence[str]) -> bool:
+    """每个列名都以「数 + 单位」开头（`0 ng/ml Dox`、`0.5 ng/mL Dox`），单位相同，而且第一列是 0：各列是各剂量 / 各时间点的一组观测，
+    第一列是没加药的对照，不是横轴。"""
+    found = [_LEVEL.match(c.strip()) for c in cols]
+    if len(found) < 2 or not all(found):
+        return False
+    units = {(m["unit"].split() or [""])[0].lower() for m in found if m}
+    return len(units) == 1 and float(found[0]["n"]) == 0 and any(float(m["n"]) for m in found)
+
+
 def two_factors(cols: Sequence[str]) -> tuple[tuple[str, str], ...] | None:
-    """每个列名都写成 `条件 | 组别`，而且两边恰好配成完整网格 → 逐列的 `(条件, 组别)`；否则 None。"""
-    parts = [tuple(p.strip() for p in c.split("|")) for c in cols]
-    if any(len(p) != 2 or not all(p) for p in parts) or len(set(parts)) != len(parts):
-        return None
-    firsts, seconds = {a for a, _ in parts}, {b for _, b in parts}
-    if len(firsts) < 2 or len(seconds) < 2 or len(firsts) * len(seconds) != len(parts):
-        return None
-    return tuple((a, b) for a, b in parts)
+    """每个列名都写成 `条件 | 组别`，或分层表头拼成的 `条件 · 组别`，而且两边恰好配成完整网格 → 逐列的 `(条件, 组别)`；否则 None。
+    分层表头的下层是数字（`Sham · 1`，重复编号）或在说横轴 / 坐标（`时间`、`x`）的不算。"""
+    for sep in ("|", " · "):
+        parts = [tuple(p.strip() for p in c.split(sep)) for c in cols]
+        if any(len(p) != 2 or not all(p) for p in parts) or len(set(parts)) != len(parts):
+            continue
+        firsts, seconds = {a for a, _ in parts}, {b for _, b in parts}
+        if len(firsts) < 2 or len(seconds) < 2 or len(firsts) * len(seconds) != len(parts):
+            continue
+        if sep != "|" and any(_NOT_A_GROUP.search(b) for b in seconds):
+            continue
+        return tuple((a, b) for a, b in parts)
+    return None
+
+
+#: 分层表头的下层是重复编号、坐标 / 时间，或统计量：不是组别
+_NOT_A_GROUP = re.compile(
+    r"^\W*(?:[\d.]+|[xyz]|n|p|time|dose|conc\w*|mean|average|avg|median|sd|sem|se|std|min|max|ci)(?![a-z])"
+    r"|\d$|^(?:时间|剂量|浓度|均值|平均|标准|中位|最大|最小)",
+    re.I,
+)
 
 
 _SUBJECT = re.compile(

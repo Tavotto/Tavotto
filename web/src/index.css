@@ -311,7 +311,7 @@
 
      进场比退场慢：退场是「让路」，拖沓会挡住用户的下一步动作。
      形态一律 opacity + ≤4px 位移 + scale(0.97~1)；回弹只有 --ease-spring 一条曲线
-     （峰值 5%，只给新内容落位的收尾），动画只是点缀，关掉（prefers-reduced-motion）
+     （峰值 5%，只给新内容落位的收尾与对话框入场），动画只是点缀，关掉（prefers-reduced-motion）
      不损失任何信息。
      -------------------------------------------------------------------------- */
   --duration-fast: 120ms;
@@ -341,9 +341,13 @@
      JS 侧同一份在 lib/motion.ts 的 EASE_SNAP。 */
   --ease-snap: cubic-bezier(0.32, 0.72, 0, 1);
 
-  /* 浮层：菜单 / popover / select / tooltip / dialog 主体 */
+  /* 浮层：popover / tooltip / 命令面板（菜单、下拉与对话框各有自己的一档，见下） */
   --animate-pop-in: pop-in var(--duration-fast) var(--ease-pop);
   --animate-pop-out: pop-out var(--duration-exit) var(--ease-exit);
+  /* 菜单与下拉（一天点几十上百次）：打开没有入场动画，直接到位；只在关闭时轻轻淡出 */
+  --animate-menu-out: fade-out var(--duration-fast) var(--ease-exit);
+  /* 对话框（低频）：从 96% 展开，不透明度先到位，末段极轻的回弹（4% 位移上的 5%，约 0.2%） */
+  --animate-dialog-in: dialog-in var(--duration-base) var(--ease-spring);
   /* 遮罩、角标这类只需要「在与不在」的 */
   --animate-fade-in: fade-in var(--duration-fast) var(--ease-pop);
   --animate-fade-out: fade-out var(--duration-exit) var(--ease-exit);
@@ -542,6 +546,20 @@
   from {
     opacity: 0;
     transform: scale(0.97) translate(var(--pop-x, 0px), var(--pop-y, -2px));
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@keyframes dialog-in {
+  from {
+    opacity: 0;
+    transform: scale(0.96);
+  }
+  50% {
+    opacity: 1;
   }
   to {
     opacity: 1;
