@@ -4,8 +4,9 @@ import math
 import random
 import statistics
 import struct
+from functools import partial
 
-from . import chartmodel, opju, originboxstorage
+from . import boxstats, chartmodel, opju, originboxstorage
 from .opju import OriginFormatError
 
 
@@ -72,7 +73,7 @@ def is_violin(config, *, rain=False):
     )
 
 
-def check_layer(raw, headers, stop, *, horizontal=False, spans=None):
+def _layer_configs(raw, headers, stop, spans=None):
     modes = []
     for hdr, _, end in headers(77):
         if hdr[:3] != b"\0\0\x23" or hdr[70:77] != b"__BCO2\0":
@@ -89,6 +90,40 @@ def check_layer(raw, headers, stop, *, horizontal=False, spans=None):
         # Box + Data Overlap uses ordinary vertical boxes with raw points and
         # both whiskers. Side histograms and box-only layers have different modes.
         modes.append(cfg)
+    return modes
+
+
+def bin_check(raw, headers, stop):
+    """A check of a histogram's cached intervals against its saved bin settings.
+
+    Origin keeps the result cache when the bin size or range changes, so a graph
+    can show other bins than its cache holds. The layer's configuration has the
+    settings in use: bin size, then end and begin, at bytes 16, 32 and 40.
+    """
+
+    def check(histogram, values):
+        configs = [c for c in _layer_configs(raw, headers, stop) if c is not None]
+        if len(configs) != 1 or len(configs[0]) < 48 or len(histogram) != 40:
+            raise OriginFormatError("Unresolved histogram bin settings")
+        step, _, end, begin = struct.unpack_from("<4d", configs[0], 16)
+        if not all(map(math.isfinite, (step, end, begin))) or step <= 0 or end <= begin:
+            raise OriginFormatError("Unresolved histogram bin settings")
+        low, high, cached = struct.unpack_from("<3d", histogram)
+        close = partial(math.isclose, rel_tol=1e-12, abs_tol=step * 1e-9)
+        if not (close(low, begin) and close(high, end) and close(cached, step)):
+            raise OriginFormatError("Stored histogram bins differ from the graph settings")
+        count = round((end - begin) / step)
+        # How Origin draws an observation outside the saved range is not established.
+        if any(
+            not 0 <= boxstats.bin_index(v, begin, step) < count for v in values if math.isfinite(v)
+        ):
+            raise OriginFormatError("Histogram data fall outside the graph's bin range")
+
+    return check
+
+
+def check_layer(raw, headers, stop, *, horizontal=False, spans=None):
+    modes = _layer_configs(raw, headers, stop, spans)
     if len(modes) != 1:
         raise OriginFormatError("Unsupported box layer drawing mode")
     config = modes[0]

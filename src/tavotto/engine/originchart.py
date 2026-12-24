@@ -4374,6 +4374,7 @@ def _read_layer(
             add,
             remember,
             layout if fields is not None else None,
+            check_bins=originbox.bin_check(raw, headers, stop),
         )
         if cartesian is None:
             raise OriginFormatError("Unresolved marginal reference-line layer")
@@ -4726,6 +4727,7 @@ def _read_layer(
             add,
             remember,
             layout,
+            check_bins=originbox.bin_check(raw, headers, stop),
         )
         individual_plots = ()
     elif distribution:
@@ -4741,6 +4743,7 @@ def _read_layer(
             layout if fields is not None else None,
             OPACITY_STEPS,
             LINESTYLES,
+            check_bins=originbox.bin_check(raw, headers, stop),
         )
         individual_plots = ()
     elif grouped_bars:

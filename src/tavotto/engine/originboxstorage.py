@@ -67,6 +67,8 @@ class Results:
     histogram: memoryview
     stats_at: int
     stats: memoryview
+    # A drawn histogram keeps the range saved in its graph settings.
+    fixed_bins: bool = False
 
     @classmethod
     def read(cls, block, frame, end):
@@ -316,9 +318,9 @@ class Results:
         bins = [0] * size
         for i in indices:
             bins[i - first] += 1
+        if (grouped or self.fixed_bins) and (first or size != count):
+            raise OriginFormatError("Histogram data fall outside its stored intervals")
         if grouped:
-            if first or size != count:
-                raise OriginFormatError("Histogram group falls outside its stored intervals")
             self._check_density(bins, frequencies, densities, len(before), step)
         elif check_density or (not inspect_only and (first or tuple(bins) != original)):
             self._check_density(original, frequencies, densities, len(before), step)
