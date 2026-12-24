@@ -154,7 +154,7 @@ C 的去重办法：进程内「最近一次尝试记录」按「项目 + 表」
 | `source` | enum | `direct`（项目里的表）/ `prepared`（读整理好的表，`sess.prepared`） |
 | `file_kind` | enum | 上节 8 类 |
 | `size_bucket` / `rows_bucket` / `cols_bucket` | enum | 上节分桶；B 出口取不到表摘要时记 `none` 桶 |
-| `family` | enum | `FAMILIES` 12 个 + `none`（B）+ `other` |
+| `family` | enum | `FAMILIES` 13 个 + `none`（B）+ `other` |
 | `mark` | enum | `MARKS` 18 个 + `none` + `other` |
 | `candidates` | int ≤ 50 | 该次提交所属候选会话里的备选数（`len(sess.items)`） |
 | `chosen_rank` | int ≤ 50 | 所选备选在推荐顺序里的序号，0 = 推荐的那张（`items` 的插入顺序即推荐顺序，`ai_data_propose.py` 的 `Session` 注释） |
