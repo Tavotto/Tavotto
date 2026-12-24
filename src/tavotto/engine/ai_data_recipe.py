@@ -4632,7 +4632,9 @@ def sample_size_columns(s: adf.DataSummary) -> list[str]:
         for c in s.columns
         if c not in cands
     ):  # 表里另有一列写明是均值：误差列夹着「-」认不成数值时也一样
-        return layered + [c for c in cands if c not in layered]
+        # 自己带着误差列的计数（`count`、`count_sd`）是测量值，不因为另有一列均值就不画
+        own = set(_owners(s, set(s.id_like)).values())
+        return layered + [c for c in cands if c not in layered and c not in own]
     if not cands or not error_columns(s):
         return layered
     owners = _owners(s, set(s.id_like))
