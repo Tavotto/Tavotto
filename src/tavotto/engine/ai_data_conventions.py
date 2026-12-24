@@ -183,9 +183,22 @@ def all_conditions(cols: Sequence[str]) -> bool:
     )
 
 
+def _levels(names) -> bool:
+    """全是数、又不是从 1 起连着的编号（`24`、`48`、`72`）：是时间点 / 剂量这样的水平。"""
+    if not all(re.fullmatch(r"\d+(?:\.\d+)?", n) for n in names):
+        return False
+    return sorted(float(n) for n in names) != [float(k) for k in range(1, len(names) + 1)]
+
+
+def level_grid(cols: Sequence[str]) -> bool:
+    """每列是「组别 × 水平」的一格，水平是一串数（时间点、剂量）：各列必然是同一个量，量级差多少都一样。"""
+    pairs = two_factors(cols)
+    return pairs is not None and _levels({b for _, b in pairs})
+
+
 def two_factors(cols: Sequence[str]) -> tuple[tuple[str, str], ...] | None:
     """每个列名都写成 `条件 | 组别`，或分层表头拼成的 `条件 · 组别`，而且两边恰好配成完整网格 → 逐列的 `(条件, 组别)`；否则 None。
-    分层表头的下层是数字（`Sham · 1`，重复编号）或在说横轴 / 坐标（`时间`、`x`）的不算。"""
+    分层表头的下层是重复编号（`Sham · 1`）或在说横轴 / 坐标（`时间`、`x`）的不算；是别的一串数（`KPWT (hpi) · 24`、`· 48`、`· 72`）算水平。"""
     for sep in ("|", " · "):
         parts = [tuple(p.strip() for p in c.split(sep)) for c in cols]
         if any(len(p) != 2 or not all(p) for p in parts) or len(set(parts)) != len(parts):
@@ -193,7 +206,7 @@ def two_factors(cols: Sequence[str]) -> tuple[tuple[str, str], ...] | None:
         firsts, seconds = {a for a, _ in parts}, {b for _, b in parts}
         if len(firsts) < 2 or len(seconds) < 2 or len(firsts) * len(seconds) != len(parts):
             continue
-        if sep != "|" and any(_NOT_A_GROUP.search(b) for b in seconds):
+        if sep != "|" and any(_NOT_A_GROUP.search(b) for b in seconds) and not _levels(seconds):
             continue
         return tuple((a, b) for a, b in parts)
     return None
@@ -281,6 +294,11 @@ def one_quantity_groups(cols: Sequence[str]) -> bool:
 
 
 _NTH_ROW = re.compile(r"^(?P<word>[^\W\d][\w .\-]*?)\s*=\s*(?P<n>\d+)$")
+#: 不写等号的只认专指重复的词：`Sample 1`、`Day 1` 可能是要比较的对象
+_NTH_REPLICATE = re.compile(
+    r"^(?P<word>(?:(?:biological|technical|bio|tech)[\s_]+)?rep(?:licate|eat)?s?|(?:生物学|技术)?重复)[\s_.#-]*(?P<n>\d+)$",
+    re.I,
+)
 _COMPARED_TO = re.compile(
     r"^\W*(?:wt|wild[\s\-]?type|controls?|ctrl|ctl|sham|vehicle|placebo|untreated|mock|对照组?|野生型|假手术组?|安慰剂组?)(?![a-z])",
     re.I,
@@ -288,8 +306,8 @@ _COMPARED_TO = re.compile(
 
 
 def nth_rows(cells: Sequence[str]) -> bool:
-    """这一列每格都写着第几个样本（`n = 1`、`n = 2`…，`axon = 1`…，从 1 起连着编号，至少两行）：行只是样本，不是横轴。"""
-    found = [_NTH_ROW.match(c.strip()) for c in cells]
+    """这一列每格都写着第几个样本（`n = 1`、`n = 2`…，`axon = 1`…，`Replicate 1`、`重复 2`…，从 1 起连着编号，至少两行）：行只是样本，不是横轴。"""
+    found = [_NTH_ROW.match(c.strip()) or _NTH_REPLICATE.match(c.strip()) for c in cells]
     return (
         len(found) >= 2
         and all(found)

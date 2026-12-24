@@ -1422,6 +1422,31 @@ def _counter_row(cells, below) -> bool:
     return steps_ok and nums.count(1) >= 2 and gap
 
 
+def _level_row(above, cells, below) -> bool:
+    """组名下面那一行是不是各组共用的水平（`KPWT | | | PBS | |` 下面 `24 48 72 24 48 72`）：每个组名管着从它起到下一个组名前的几格，
+    至少两组、每组至少两格，各组写的是**同一串**从小到大的数；组名左边空着；下一行（第一条观测）不是同样的写法。
+    只有一组、或各组不完全相同 = 说不准，照旧当数据。"""
+
+    def runs(row):
+        at = [j for j, c in enumerate(above) if c.strip()]
+        if len(at) < 2 or any(c.strip() for c in row[: at[0]]):
+            return None
+        out = []
+        for a, b in zip(at, [*at[1:], len(row)]):
+            vals = [c.strip() for c in row[a:b]]
+            while vals and not vals[-1]:
+                vals.pop()
+            nums = [parse_cell(v)[1] for v in vals]
+            if len(nums) < 2 or not all(isinstance(x, (int, float)) for x in nums):
+                return None
+            if any(y <= x for x, y in zip(nums, nums[1:])):
+                return None
+            out.append(tuple(nums))
+        return out if len(set(out)) == 1 else None
+
+    return runs(cells) is not None and runs(below) is None
+
+
 def _apart(spans) -> bool:
     """并排的几段（`[(列数, 末行), …]`）是不是互不相干的几张表：有一段不止一列、且各段止于不同的行。只有一列的段长短不一是各组样本数不同，
     算同一张表。`_side_by_side` 与 `xlsx_blocks` 共用这一条。"""
@@ -1765,8 +1790,11 @@ def xlsx_layers(table, numbers, merges=(), *, start=None, col0=0):
     width = max(len(r) for _, r in recs)
     recs = [(n, r + [""] * (width - len(r))) for n, r in recs]
     k = _header_end(recs, _numeric_columns(recs, width))
-    if 1 <= k < len(recs) - 1 and _counter_row(recs[k][1], recs[k + 1][1]):
-        k += 1  # 组名下面一行是各组的重复编号（`1 2 3 1 2 3`）：它也是表头
+    if 1 <= k < len(recs) - 1 and (
+        _counter_row(recs[k][1], recs[k + 1][1])
+        or _level_row(recs[k - 1][1], recs[k][1], recs[k + 1][1])
+    ):
+        k += 1  # 组名下面一行是各组的重复编号（`1 2 3 1 2 3`）或共用的水平（`24 48 72 24 48 72`）：它也是表头
     if k < 1 or k >= len(recs):
         return None
     head = recs[:k]

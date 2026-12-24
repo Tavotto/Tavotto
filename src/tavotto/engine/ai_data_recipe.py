@@ -2163,6 +2163,10 @@ def named_groups(s: adf.DataSummary | None) -> tuple[str, ...] | None:
         return None
     if conventions.all_conditions(cols):
         return cols
+    if conventions.level_grid(cols) and not any(
+        c in s.design or _sorted_column(s, c) for c in cols
+    ):
+        return cols
     if not groups_reading(s):
         return None
     named = conventions.group_named(cols[0]) or conventions.zero_level(cols)
