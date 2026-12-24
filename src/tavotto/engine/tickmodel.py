@@ -489,20 +489,60 @@ def tick_mark_color(ts, level):
     return line.get_markeredgecolor()
 
 
-def _tick_directions(ts):
+TICK_LINE_PROPS = ("length", "width", "minor_length", "minor_width", "direction")
+_LINE_KEYS = ("size", "width", "tickdir")
+
+
+def _line_levels(axis):
+    return (
+        (axis.majorTicks, axis._major_tick_kw),  # noqa: SLF001
+        (axis.minorTicks, axis._minor_tick_kw),  # noqa: SLF001
+    )
+
+
+def _tick_lines(ts):
+    """改其中任一项，Tick._apply_params 都会重设两侧的形状、长度和线宽。"""
     axis = _tick_axis(ts)
-    major = axis.get_major_ticks(1)[0].get_tickdir()
-    minor = axis.get_minor_ticks(1)[0].get_tickdir()
-    return major if major == minor else (major, minor)
+
+    def snapshot(tick):
+        lines = tuple(
+            (line._marker, line.get_markersize(), line.get_markeredgewidth())  # noqa: SLF001
+            for line in (tick.tick1line, tick.tick2line)
+        )
+        return tick._size, tick._width, tick.get_tickdir(), lines  # noqa: SLF001
+
+    levels = tuple(
+        ({k: kw[k] for k in _LINE_KEYS if k in kw}, tuple(map(snapshot, ticks)))
+        for ticks, kw in _line_levels(axis)
+    )
+    # 3D 轴每次 draw 都从这里取线宽，字典会被原地改写。
+    info = getattr(axis, "_axinfo", {}).get("tick", {})
+    lw = info.get("linewidth")
+    return levels, "linewidth" in info, lw.copy() if isinstance(lw, dict) else lw
 
 
-def _set_tick_directions(ts, value):
-    if isinstance(value, tuple):
-        major, minor = value
-        ts.tick_params(which="major", direction=major)
-        ts.tick_params(which="minor", direction=minor)
+def _restore_tick_lines(ts, original):
+    axis = _tick_axis(ts)
+    levels, had_lw, lw = original
+    for (ticks, kw), (params, saved) in zip(_line_levels(axis), levels, strict=True):
+        for key in _LINE_KEYS:
+            kw.pop(key, None)
+        kw.update(params)
+        for i, tick in enumerate(ticks):
+            size, width, direction, lines = saved[i] if i < len(saved) else saved[0]
+            # 先由 matplotlib 按长度和方向重算文字间距，再还原脚本单独改过的线。
+            tick._apply_params(size=size, width=width, tickdir=direction)  # noqa: SLF001
+            for line, (marker, length, edge) in zip(
+                (tick.tick1line, tick.tick2line), lines, strict=True
+            ):
+                line.set_marker(marker)
+                line.set_markersize(length)
+                line.set_markeredgewidth(edge)
+    info = getattr(axis, "_axinfo", {}).get("tick", {})
+    if had_lw:
+        info["linewidth"] = lw.copy() if isinstance(lw, dict) else lw
     else:
-        ts.tick_params(direction=value)
+        info.pop("linewidth", None)
 
 
 def _minor_tick_prop(ts: "TickSet", key: str, rc: str, default: float) -> float:
@@ -1297,27 +1337,27 @@ HANDLERS_MARKS: dict[tuple[str, str], tuple] = {
         lambda a: float(_tick_axis(a)._tavotto_projected_line.get_linewidth()),
         lambda a, v: _tick_axis(a)._tavotto_projected_line.set_linewidth(float(v)),
     ),
-    ("ticks", "direction"): (_tick_directions, _set_tick_directions),
+    ("ticks", "direction"): (_tick_lines, lambda a, v: a.tick_params(direction=v)),
     # 长度 / 线宽**按档写**：`length` / `width` 只动主刻度（与 matplotlib
     # `tick_params` 的默认 which="major" 同口径），次刻度另有 `minor_length` /
     # `minor_width`。两档写的是轴上不同的 kw，应用顺序因此不影响结果。
     # 曾经 which="both"：改主刻度长度会把次刻度一起拉长，「主 / 次」的区分
     # 在界面上就此消失（Prompt 16）。
     ("ticks", "length"): (
-        lambda a: float(getattr(_tick0(a), "_size", 3.5)),
+        _tick_lines,
         lambda a, v: a.tick_params(which="major", length=float(v)),
     ),
     # 刻度是 marker：线宽在 markeredgewidth 上，get_linewidth 是错误口径
     ("ticks", "width"): (
-        lambda a: float(_tick0(a).tick1line.get_markeredgewidth()) if _tick0(a) else 0.8,
+        _tick_lines,
         _set_tick_width,
     ),
     ("ticks", "minor_length"): (
-        lambda a: _minor_tick_prop(a, "size", "size", 2.0),
+        _tick_lines,
         lambda a, v: a.tick_params(which="minor", length=float(v)),
     ),
     ("ticks", "minor_width"): (
-        lambda a: _minor_tick_prop(a, "width", "width", 0.6),
+        _tick_lines,
         lambda a, v: a.tick_params(which="minor", width=float(v)),
     ),
     ("ticks", "mark_color"): _MARK_COLOR,
@@ -1335,6 +1375,7 @@ HANDLERS_MARKS: dict[tuple[str, str], tuple] = {
 
 #: 撤销：单条刻度文字回到模型态；模型 prop 退回未表态（`_mk_tick_model_restore`）。
 RESTORE: dict[tuple[str, str], object] = {
+    **{("ticks", prop): _restore_tick_lines for prop in TICK_LINE_PROPS},
     ("ticks", "weight"): _restore_weight,
     ("ticks", "style"): _restore_style,
     ("ticks", "fontsize"): _restore_label_size,

@@ -67,6 +67,21 @@ def main():
     one.set(color="red", fontsize=16, rotation=30, fontfamily="DejaVu Serif")
     fig.savefig("OneTick.pdf")
 
+    # 主次两档各改一侧，刻度内部的长度 / 线宽与实际画出的线也可以不同
+    fig, ax = plt.subplots(figsize=(4, 3))
+    ax.set_xticks([0, 0.5, 1])
+    ax.set_xticks([0.25, 0.75], minor=True)
+    ax.tick_params(axis="x", which="both", top=True)
+    fig.canvas.draw()
+    tick = ax.xaxis.get_major_ticks()[1]
+    tick._apply_params(tickdir="inout")
+    tick.tick1line.set_markersize(15)
+    tick.tick1line.set_markeredgewidth(4)
+    other = ax.xaxis.get_minor_ticks()[1].tick2line
+    other.set_markersize(10)
+    other.set_markeredgewidth(3)
+    fig.savefig("TickLines.pdf")
+
     fig, ax = plt.subplots(figsize=(4, 3))
     cb = fig.colorbar(ax.imshow(np.arange(20).reshape(4, 5)), ax=ax)
     fig.canvas.draw()
@@ -198,6 +213,25 @@ SEQUENCES = {
             "fontfamily": "DejaVu Sans Mono",
         }.items()
     },
+    **{
+        f"tick-lines-{prop}": ("TickLines", [[_set("axes_0.xticks", prop, v)], []])
+        for prop, v in {
+            "length": 8,
+            "width": 2,
+            "minor_length": 6,
+            "minor_width": 2,
+            "direction": "in",
+        }.items()
+    },
+    "tick-lines-mixed": (
+        "TickLines",
+        [
+            [_set("axes_0.xticks", "length", 9)],
+            [_set("axes_0.xticks", "length", 9), _set("axes_0.xticks", "direction", "in")],
+            [_set("axes_0.xticks", "direction", "in")],
+            [],
+        ],
+    ),
     # 后备字体走另一条应用路径，采的是同一份原样
     "one-tick-font-fallback": (
         "OneTick",
