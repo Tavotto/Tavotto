@@ -64,7 +64,7 @@ GROUPS: dict[str, tuple[str, str, dict[str, str]]] = {
             "finish": "tavotto_reference_finish",
         },
     ),
-    "tavotto_review": (
+    "tavotto_review_link": (
         "外部审阅",
         "外部审阅链接：发图、读意见、回复、标记已处理。share 与 reply 是对外动作，**永远先问用户**。",
         {

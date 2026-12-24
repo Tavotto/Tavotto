@@ -23,6 +23,7 @@
     "editabilityPending": "Não vinculadas",
     "emptyHint": "Coloque arquivos PDF ou PNG na pasta do projeto para que apareçam aqui.",
     "emptyTitle": "Ainda não há figuras neste projeto",
+    "emptyNotRun": "Figuras ainda não geradas",
     "emptyAllTitle": "Ainda não há figuras nem scripts neste projeto",
     "filterActiveAria_one": "Filtro ({{count}} ativo)",
     "filterActiveAria_many": "Filtro ({{count}} ativos)",
@@ -878,7 +879,7 @@
     "projectFailed": "Não foi possível salvar {{file}} no projeto: {{reason}}",
     "projectBindingUnavailable": "O vínculo com o arquivo do projeto não foi confirmado, por isso nenhum arquivo nomeado foi gravado desta vez. Suas alterações continuam neste computador; tente novamente ou reabra o layout.",
     "projectBindingSuperseded": "{{file}} foi gravado, mas o destino do próximo salvamento não foi confirmado. Qualquer destino escolhido depois será mantido. Reabra este layout antes de salvar novamente.",
-    "projectSkipped": "{{file}} não foi gravado no projeto: você trocou de layout ou de projeto depois de clicar em “Salvar”. Volte a esse layout e salve novamente.",
+    "projectSkipped": "{{file}} não foi salvo. Volte a esse layout e salve novamente.",
     "reloadFailed": "Não foi possível ler a versão do disco",
     "skippedSwitched": "Você trocou de layout ou de projeto depois de clicar em “Salvar”, por isso nada foi gravado no projeto. Volte a esse layout e salve novamente."
   },
@@ -1917,7 +1918,6 @@
     },
     "progress": "Em andamento",
     "convert": {
-      "taskTitle": "Versão editável",
       "round": "Rodada {{n}}",
       "steps": {
         "read": "Ler o script original",
