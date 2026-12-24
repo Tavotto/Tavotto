@@ -268,7 +268,8 @@ def test_the_common_module_did_not_change_so_its_hash_and_name_stay_put():
 #: 2026-12-24 `apply_stack` 的 `factors` 可以配表里的分组列（同一批对象在两个条件下各测一次）；别的图一个像素不变
 #: 2026-12-24 `legend_hits_data` 把图例的线段示意（高 0）也算进去：只有图例线段压住曲线的图会换图例位置
 #: 2026-12-24 新增运行时函数 `km_curves`（逐个个体记录的生存曲线）；别的图一个像素不变
-PINNED_RUNTIME_NAME = "tavotto_plot_544604e2.py"
+#: 2026-12-24 写明是百分数的列混着没设格式的数时不再整列退回小数：多了 `UnscaledCell` / `percent_named`
+PINNED_RUNTIME_NAME = "tavotto_plot_8f7e85b5.py"
 
 
 # =========================================================================== 接口
