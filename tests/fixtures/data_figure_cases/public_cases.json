@@ -3160,8 +3160,8 @@
      "scatter_fit"
     ]
    },
-   "status": "unreadable",
-   "cause": "unreadable",
+   "status": "wrong",
+   "cause": "wrong_method",
    "structure": {
     "region": "A1:F32",
     "header_rows": [
@@ -4284,8 +4284,8 @@
      "violin_points"
     ]
    },
-   "status": "unreadable",
-   "cause": "unreadable",
+   "status": "ok",
+   "cause": null,
    "structure": {
     "region": "A1:G138",
     "header_rows": [
@@ -4345,8 +4345,8 @@
      "Hours"
     ]
    },
-   "status": "unreadable",
-   "cause": "unreadable",
+   "status": "ok",
+   "cause": null,
    "structure": {
     "region": "A2:F15",
     "header_rows": [

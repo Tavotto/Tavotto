@@ -2676,6 +2676,121 @@
     "facts": [
      {
       "conditions": {
+       "column": "double"
+      },
+      "id": "a",
+      "origin": "journal",
+      "quote": "Quote a",
+      "relation": "eq",
+      "source": "s1",
+      "stage": "unknown",
+      "strength": "unspecified",
+      "subject": "width",
+      "unit": "cm",
+      "value": 18.2
+     },
+     {
+      "conditions": {
+       "column": "double"
+      },
+      "id": "b",
+      "origin": "journal",
+      "quote": "Quote b",
+      "relation": "eq",
+      "source": "s1",
+      "stage": "unknown",
+      "strength": "unspecified",
+      "subject": "width",
+      "unit": "mm",
+      "value": 182
+     }
+    ],
+    "sources": {
+     "s1": {
+      "kind": "html",
+      "retrieved": "2026-11-15",
+      "url": "https://example.invalid/guide"
+     }
+    }
+   },
+   "expected": {
+    "confirm": [],
+    "rules": {
+     "widths_mm.double": {
+      "fact_id": "a",
+      "qualifier": "exact",
+      "quote": "Quote a",
+      "src": "v2:s1:journal",
+      "stage": "any",
+      "strength": "unspecified",
+      "value": 182
+     }
+    },
+    "sources": {
+     "v2:s1:journal": {
+      "coverage": "journal_specific",
+      "kind": "html",
+      "retrieved": "2026-11-15",
+      "url": "https://example.invalid/guide"
+     }
+    }
+   },
+   "id": "column-width-cm-folds-to-mm"
+  },
+  {
+   "bundle": {
+    "facts": [
+     {
+      "id": "a",
+      "origin": "journal",
+      "quote": "Quote a",
+      "relation": "eq",
+      "source": "s1",
+      "stage": "unknown",
+      "strength": "unspecified",
+      "subject": "width",
+      "unit": "cm",
+      "value": 8.5
+     }
+    ],
+    "sources": {
+     "s1": {
+      "kind": "html",
+      "retrieved": "2026-11-15",
+      "url": "https://example.invalid/guide"
+     }
+    }
+   },
+   "expected": {
+    "rules": {},
+    "sources": {},
+    "confirm": [
+     {
+      "id": "a",
+      "subject": "width",
+      "relation": "eq",
+      "value": 8.5,
+      "unit": "cm",
+      "condition": "",
+      "quote": "Quote a",
+      "strength": "unspecified",
+      "stage": "any",
+      "source": {
+       "url": "https://example.invalid/guide",
+       "kind": "html",
+       "retrieved": "2026-11-15",
+       "coverage": "journal_specific"
+      }
+     }
+    ]
+   },
+   "id": "width-cm-without-column-confirms"
+  },
+  {
+   "bundle": {
+    "facts": [
+     {
+      "conditions": {
        "image_kind": "line_art"
       },
       "id": "a",

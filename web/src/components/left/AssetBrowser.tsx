@@ -649,8 +649,8 @@ export function AssetBrowser() {
               </EmptyLine>
             ) : (
               /* 整区空：与脚本区同一种空态（线稿 + 标题，2026-12-17 用户：一行小灰字像草稿）；
-                 「把文件放进目录」的说明不常驻 */
-              <EmptyState art="sheet" title={ab('emptyTitle')} data-asset-empty />
+                 「把文件放进目录」的说明不常驻。有脚本时不说「没有图」——画布正中同时写着「此文件夹包含 N 张图」 */
+              <EmptyState art="sheet" title={ab(scriptCount > 0 ? 'emptyNotRun' : 'emptyTitle')} data-asset-empty />
             )
           )}
 

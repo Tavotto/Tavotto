@@ -1,0 +1,226 @@
+{
+  "waterfallcolorfill": {
+    "Source": {
+      "emf_sha256": "67b5ce24373325574347381156fca52018691ba6a03f48454d007f2edf81fbfc",
+      "planes": {
+        "Book1_B": {
+          "vertices": 512,
+          "sha256": "66253a6d9161952816545040f74a68eaa7b14c3df529e3970c4294c44702dd75",
+          "floor": 2522
+        },
+        "Book1_C": {
+          "vertices": 512,
+          "sha256": "35d74c66ecbb08c1dda8db0abed0a010f4c3df129a26cf8ed483f56677cfdd7a",
+          "floor": 3385
+        },
+        "Book1_D": {
+          "vertices": 512,
+          "sha256": "212ea177a00dc65778d21f91a54973ec0989afb55829bae058abe91ec317e00b",
+          "floor": 4248
+        }
+      }
+    },
+    "Cell": {
+      "emf_sha256": "96812e8564d50f2f8860c4e4fb0b0a7e59fdd23093e199206d73cf312f9ee2f5",
+      "planes": {
+        "Book1_B": {
+          "vertices": 512,
+          "sha256": "66253a6d9161952816545040f74a68eaa7b14c3df529e3970c4294c44702dd75",
+          "floor": 2522
+        },
+        "Book1_C": {
+          "vertices": 512,
+          "sha256": "d9314f52f6843a951daca96e22c7bc56edd0d55243da3130ef5a149ddec3ac04",
+          "floor": 3385
+        },
+        "Book1_D": {
+          "vertices": 512,
+          "sha256": "212ea177a00dc65778d21f91a54973ec0989afb55829bae058abe91ec317e00b",
+          "floor": 4248
+        }
+      }
+    },
+    "Skew": {
+      "emf_sha256": "692bea599f119e4e5be1898bdaf974f819b391060edcdbd9c8425750404bce4e",
+      "planes": {
+        "Book1_B": {
+          "vertices": 512,
+          "sha256": "66253a6d9161952816545040f74a68eaa7b14c3df529e3970c4294c44702dd75",
+          "floor": 2522
+        },
+        "Book1_C": {
+          "vertices": 512,
+          "sha256": "a98c67fba1b27408bd8eb6de9317adda041080da6c80cb270172edf949897d48",
+          "floor": 2946
+        },
+        "Book1_D": {
+          "vertices": 512,
+          "sha256": "68b4b3fd5b64154a1e2388fccee93416f37f7c667be76f5db53bd7d68eabb1fd",
+          "floor": 3371
+        }
+      }
+    },
+    "Depth": {
+      "emf_sha256": "1b82c2eaa3959f51169a1a2b56c075b7cf7fb6291929242c9ef771f1eb71733c",
+      "planes": {
+        "Book1_B": {
+          "vertices": 512,
+          "sha256": "66253a6d9161952816545040f74a68eaa7b14c3df529e3970c4294c44702dd75",
+          "floor": 2522
+        },
+        "Book1_C": {
+          "vertices": 512,
+          "sha256": "fb1858da148f6b0cd0d4edcb34b69d376d43544b7a1e49ac37d0d80c9c4e7a94",
+          "floor": 2954
+        },
+        "Book1_D": {
+          "vertices": 512,
+          "sha256": "212ea177a00dc65778d21f91a54973ec0989afb55829bae058abe91ec317e00b",
+          "floor": 4248
+        }
+      }
+    }
+  },
+  "waterfallinset": {
+    "Source": {
+      "emf_sha256": "14ea762838402bd7ffe0b774c3d6a92fa1ccff73f6d66fb092c968a7a0505ce4",
+      "planes": {
+        "Book1_B": {
+          "vertices": 5805,
+          "sha256": "427df4f40640750966b3b2dce236988b81a16423f5b9f819c87866041141fb7f",
+          "floor": 2395
+        },
+        "Book1_C": {
+          "vertices": 5799,
+          "sha256": "735b5d082dfbbfc5d8fd1ffcc47088c466ca9c6aaf0342e819cc5c462f9bb8c3",
+          "floor": 2585
+        },
+        "Book1_D": {
+          "vertices": 5795,
+          "sha256": "af54def036eca53e4d82b4b957669284eeab52b683bf2e414f8b6b9ada6e1580",
+          "floor": 2966
+        },
+        "Book1_E": {
+          "vertices": 5795,
+          "sha256": "5008cb39e156230fa093c060fd3a1baf28dbb05c22eb1e7edf1142423ea11546",
+          "floor": 3347
+        },
+        "Book1_F": {
+          "vertices": 5793,
+          "sha256": "bb0e205e8f5dcd5ce89013cbe0df71923532093ce5d48d0dd4aee5be458340cf",
+          "floor": 3728
+        },
+        "Book1_G": {
+          "vertices": 5834,
+          "sha256": "a6aadece05ac5117c31d6fb39f1a3fe9a86ecfcef28ea96ab2dae2043b63eeb0",
+          "floor": 4109
+        }
+      }
+    },
+    "Cell": {
+      "emf_sha256": "a862ccac97b8b9f02c848e2c36d77de8424d06f065bb967e0bcf1174b00aceba",
+      "planes": {
+        "Book1_B": {
+          "vertices": 5805,
+          "sha256": "427df4f40640750966b3b2dce236988b81a16423f5b9f819c87866041141fb7f",
+          "floor": 2395
+        },
+        "Book1_C": {
+          "vertices": 5799,
+          "sha256": "3a230d217b035b6d6694214824dc6cae3a7b40e9f057f065a7a3ba5a9f8a3490",
+          "floor": 2585
+        },
+        "Book1_D": {
+          "vertices": 5795,
+          "sha256": "af54def036eca53e4d82b4b957669284eeab52b683bf2e414f8b6b9ada6e1580",
+          "floor": 2966
+        },
+        "Book1_E": {
+          "vertices": 5795,
+          "sha256": "5008cb39e156230fa093c060fd3a1baf28dbb05c22eb1e7edf1142423ea11546",
+          "floor": 3347
+        },
+        "Book1_F": {
+          "vertices": 5793,
+          "sha256": "bb0e205e8f5dcd5ce89013cbe0df71923532093ce5d48d0dd4aee5be458340cf",
+          "floor": 3728
+        },
+        "Book1_G": {
+          "vertices": 5834,
+          "sha256": "a6aadece05ac5117c31d6fb39f1a3fe9a86ecfcef28ea96ab2dae2043b63eeb0",
+          "floor": 4109
+        }
+      }
+    },
+    "Skew": {
+      "emf_sha256": "4c6a972e8b9680eaac17c131b23785cfd347a8c74ac352038f928516e1204622",
+      "planes": {
+        "Book1_B": {
+          "vertices": 5805,
+          "sha256": "427df4f40640750966b3b2dce236988b81a16423f5b9f819c87866041141fb7f",
+          "floor": 2395
+        },
+        "Book1_C": {
+          "vertices": 5797,
+          "sha256": "1cea11736491151c1cf14178cfccac746e1ae09b8d918933f203af129cdd533e",
+          "floor": 2489
+        },
+        "Book1_D": {
+          "vertices": 5805,
+          "sha256": "97176f3d757af78816054964a8bec3e77110f5636d14d03210906a765d4227b6",
+          "floor": 2676
+        },
+        "Book1_E": {
+          "vertices": 5810,
+          "sha256": "1ed8f06df7053c58aa2fdfe56626ec1c897bdc3813129939bbfb974e8036396b",
+          "floor": 2863
+        },
+        "Book1_F": {
+          "vertices": 5820,
+          "sha256": "24af9108fba3b698263b0e2cafdc45d076edf3bade6717d8ebff85cc0a7b79ac",
+          "floor": 3050
+        },
+        "Book1_G": {
+          "vertices": 5808,
+          "sha256": "1277ac99e46b0941c2ed48086253ff4fa1e8f11b02dabe9540a94a4c6857b71d",
+          "floor": 3237
+        }
+      }
+    },
+    "Depth": {
+      "emf_sha256": "af19018f7afb15c83dbe60cf4b09a9345a34ac9cfc188bf8f8a5318db435e90e",
+      "planes": {
+        "Book1_B": {
+          "vertices": 5805,
+          "sha256": "427df4f40640750966b3b2dce236988b81a16423f5b9f819c87866041141fb7f",
+          "floor": 2395
+        },
+        "Book1_D": {
+          "vertices": 5795,
+          "sha256": "af54def036eca53e4d82b4b957669284eeab52b683bf2e414f8b6b9ada6e1580",
+          "floor": 2966
+        },
+        "Book1_C": {
+          "vertices": 5802,
+          "sha256": "a01eda12114ad0dccce3898869a5c2e8fc511632165ee71809f8bc2ac987723e",
+          "floor": 3347
+        },
+        "Book1_E": {
+          "vertices": 5795,
+          "sha256": "5008cb39e156230fa093c060fd3a1baf28dbb05c22eb1e7edf1142423ea11546",
+          "floor": 3347
+        },
+        "Book1_F": {
+          "vertices": 5793,
+          "sha256": "bb0e205e8f5dcd5ce89013cbe0df71923532093ce5d48d0dd4aee5be458340cf",
+          "floor": 3728
+        },
+        "Book1_G": {
+          "vertices": 5834,
+          "sha256": "a6aadece05ac5117c31d6fb39f1a3fe9a86ecfcef28ea96ab2dae2043b63eeb0",
+          "floor": 4109
+        }
+      }
+    }
+  }
+}

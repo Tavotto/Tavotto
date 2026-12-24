@@ -76,6 +76,32 @@ def test_a_row_without_a_group_is_left_out(tmp_path):
     rows[3][1] = ""
     items = _items(tmp_path, HEAD, rows)
     assert items[0]["title_code"] == "points_mean" and items[0]["facts"]["drawn"] == 22
+    # 没画的那一行要数出来，不能报成「22 个全画了」
+    assert items[0]["unplotted"]["count"] == 1
+    assert (items[0]["facts"]["rows"], items[0]["facts"]["skipped_missing"]) == (24, 1)
+
+
+@pytest.mark.parametrize(
+    ("header", "units", "label"),
+    [
+        (["distance_pre", "distance_post"], ["cm", "cm"], "distance (cm)"),
+        (["distance_pre", "distance_post"], ["cm", "mm"], "distance"),
+        (["Movement (cm) · CD", "Movement (cm) · TD"], ["cm", "cm"], "Movement (cm)"),
+    ],
+)
+def test_the_shared_axis_label_keeps_the_unit_row(header, units, label):
+    from types import SimpleNamespace
+
+    from tavotto.engine import ai_data_template as T
+
+    summary = SimpleNamespace(
+        col_units=dict(zip(header, units)),
+        per_column={c: SimpleNamespace(numeric=3, percent_numeric=0) for c in header},
+    )
+    recipe = SimpleNamespace(
+        stack_xs=(), stack_err=(), stack_factors=("a", "b"), stack_x="g", stack=tuple(header)
+    )
+    assert T._value_label(recipe, summary) == label
 
 
 @pytest.mark.parametrize(

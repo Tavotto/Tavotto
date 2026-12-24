@@ -21,6 +21,7 @@
     "editabilityPending": "待关联",
     "emptyHint": "把 PDF/PNG 放进项目目录即可出现在这里。",
     "emptyTitle": "项目里还没有图",
+    "emptyNotRun": "图尚未生成",
     "emptyAllTitle": "项目里还没有图和脚本",
     "filterActiveAria_other": "筛选（{{count}} 项生效）",
     "filterAria": "筛选",
@@ -140,9 +141,13 @@
     "originTextAppearance": "请核对「{{names}}」的文字外观。部分文字使用了近似样式或保留了 Origin 格式代码。",
     "originDrawingOverlays": "{{names}} 中的部分绘图对象保留在 Origin 工程内，当前画布尚未显示这些对象。",
     "originDensityEstimate": "{{names}} 的点色根据三元数据重新估算。修改数据后会重新计算，颜色可能与 Origin 有差异。",
+    "originColorbarStyleDefaults": "{{names}} 的色条宽度、刻度样式和标题字体使用近似值。",
     "originSurfaceAppearances": "{{names}} 已读取工程中的高程矩阵、视角和配色。曲面明暗和投影刻度文字大小与 Origin 可能有差异。",
+    "originRasterDisplays": "{{names}} 已按工程灰度范围显示。",
     "originAxisBreaks": "{{names}} 的原图有断轴。当前画布按连续坐标绘制，请对照原图核对数据点的位置。",
     "originAxisFormatDefaults": "已放上画布。{{names}} 的部分坐标轴外观使用了默认样式。",
+    "originStoredBoxStatistics": "「{{names}}」的箱线沿用原统计值，改数据仅更新散点。",
+    "originStoredHistogramCounts": "「{{names}}」的直方图沿用工程保存的计数，改数据后按工作表重算。",
     "originRangeControls": "「{{names}}」的选区可拖动和拉宽，细节图和日期说明会随之更新。播放、预设时段和自动切换刻度模式需要在 Origin 中操作。",
     "originNumericDateAxes": "「{{names}}」含日期轴。当前画布使用工程中的天数绘图，日期标签和日历刻度间距尚未还原。",
     "originReferenceLines": "{{names}} 的参考线标签已导入，参考线本身仅保存在 Origin 工程中。",
@@ -211,7 +216,6 @@
     "frameFigureStaysSize": "图不动 · {{size}}",
     "layoutFitContent": "贴合内容",
     "layoutFitContentTip": "把四边一次裁到内容边缘，去掉四周留白",
-    "layoutFitContentNone": "这张图还没有内容边缘信息（需要更新的渲染服务），暂时不能贴合内容",
     "layoutFollow_other": "标注 {{count}} 个一起缩放",
     "layoutFollowNone": "标注不动",
     "layoutResetCrop": "取消裁剪",
@@ -343,10 +347,10 @@
     "unhide": "恢复显示",
     "unlock": "解锁",
     "unsupportedTip": "{{title}}暂不支持：{{reason}}",
-    "noPanelTitle": "选择一张可编辑的图以查看图内元素",
+    "noPanelTitle": "尚未选中可编辑的图",
     "noEditableTitle": "画布上还没有可编辑的图",
     "noEditableHint": "由脚本生成的图才能改图内对象",
-    "locateEditable": "选中一张可编辑的图"
+    "locateEditable": "选中一张"
   },
   "fastEdit": {
     "added": "{{name}} 已加入画布",
@@ -367,6 +371,7 @@
     "untitled": "未命名排版"
   },
   "history": {
+    "setPageView": "切换画布显示方式",
     "setFrameStyleTokens": "修改示意图框的样式变量",
     "setStyleTokens": "修改样式变量",
     "addArrow": "添加箭头",
@@ -642,6 +647,7 @@
     "widthPrefix": "宽 "
   },
   "panelBadge": {
+    "tunePreview": "预览，尚未应用",
     "approxPreview": "近似预览",
     "approxPreviewHint": "画布暂显示磁盘上的原图，未反映图内修改。",
     "error": "渲染失败",
@@ -783,7 +789,7 @@
   },
   "runtimePanel": {
     "placeholder": "由脚本生成的图",
-    "placeholderHint": "双击即可编辑，会运行 {{script}} 重新生成。"
+    "placeholderHint": "双击即可编辑"
   },
   "scan": {
     "line": {
@@ -833,7 +839,7 @@
     "projectFailed": "没能存进项目里的 {{file}}：{{reason}}",
     "projectBindingUnavailable": "项目文件关联尚未确认，本次还没有写入命名文件。改动仍在本机，请重试或重新打开排版。",
     "projectBindingSuperseded": "已写入 {{file}}，但下次保存目标尚未确认。较晚选择的目标会保留，请重新打开这份排版后继续保存。",
-    "projectSkipped": "没有写入项目里的 {{file}}：按下保存之后切换了排版或项目。回到那份排版再保存一次。",
+    "projectSkipped": "{{file}} 未保存，请回到该排版重新保存。",
     "reloadFailed": "没能读到磁盘上的那一版",
     "skippedSwitched": "按下保存之后切换了排版或项目，这次没有写进项目。回到那份排版再保存一次。"
   },
@@ -875,7 +881,6 @@
     "scriptErrorAt": "{{error}}（第 {{line}} 行）",
     "syntaxError": "脚本存在语法错误",
     "syntaxErrorAt": "脚本存在语法错误",
-    "runtimeNamesNote": "输出名称只能在运行后确定",
     "starting": "正在启动渲染环境…",
     "viewResults": "查看捕获结果",
     "groupInfraName": "工具与配置脚本",
@@ -964,7 +969,7 @@
     "emptyDataFigures_other": "此文件夹中的 {{count}} 张图 ›",
     "emptyFromData": "用数据画一张",
     "welcomeTitle_other": "此文件夹包含 {{count}} 张图",
-    "welcomeNote_other": "添加后即可排版与编辑。尚未生成的 {{count}} 张图将在后台绘制。",
+    "welcomeNote_other": "尚未生成的 {{count}} 张图将在后台绘制。",
     "welcomeAddAll": "全部添加到画布",
     "welcomeOpen": "打开",
     "welcomeChoose": "选择要添加的图…",
@@ -1055,7 +1060,7 @@
     "journalMismatch": "可根据 {{journal}} 的记录调整 {{count}} 项",
     "journalAdjust": "参考记录调整",
     "journalAnnotation": "画布文字",
-    "journalAdjusted": "已参考 {{journal}} 的记录调整样式，可撤销",
+    "journalAdjusted": "已参考 {{journal}} 的记录调整，可撤销",
     "journalRetry": "再试一次",
     "journalProp": {
       "fontsize": "字号",
@@ -1306,6 +1311,7 @@
     "previewOriginDrawings": "预览 Origin 效果",
     "previewOriginColumns": "预览 Origin 效果",
     "previewOriginAxes": "预览 Origin 效果",
+    "previewOriginSectorLabels": "预览 Origin 效果",
     "previewOriginCaptions": "预览 Origin 效果",
     "openOriginGraph": "打开 Origin 图…",
     "exportCanvasPackage": "仅打包当前画布",
@@ -1818,7 +1824,6 @@
     },
     "progress": "进行中",
     "convert": {
-      "taskTitle": "生成可编辑版本",
       "round": "第 {{n}} 轮",
       "steps": {
         "read": "读懂原脚本",
@@ -1985,6 +1990,8 @@
       }
     },
     "aiFix": {
+      "envClearTitle": "要清除这个项目脚本的环境变量吗？之后每次运行都会生效，可以撤销。",
+      "envTitle": "为这个项目的脚本设置环境变量？之后每次运行都会带上，可以撤销。",
       "taskTitle": "AI 修复",
       "round": "第 {{n}} 轮",
       "steps": {
@@ -2176,7 +2183,7 @@
     "selectAll": "全选",
     "rulers": "标尺",
     "grid": "网格",
-    "safeArea": "安全区"
+    "safeArea": "安全边距"
   },
   "restore": {
     "autoAdopted": "已打开本机找到的排版“{{name}}”",
@@ -2231,7 +2238,9 @@
     "notWrittenBack": "留白只在 Tavotto 导出时生效，不写回脚本"
   },
   "chartBind": {
+    "manualBinning": "柱高对应下方矩阵数值，修改单元格即可调整。",
     "columnDifference": "{{result}} = {{left}} − {{right}}。修改任一输入列后，差值会自动更新。",
+    "savedBoxStatistics": "部分组的箱线沿用原统计值，改数据仅更新散点。",
     "title": "用数据重算这张图",
     "fileLabel": "来源文件",
     "nodesLabel": "节点数",
@@ -2276,13 +2285,36 @@
     "seriesType": "系列类型",
     "removeSeries": "移除系列",
     "addSeries": "再加一条",
-    "colorbarNode": "色条区域节点",
+    "colorbarNode": "色条",
     "xColumn": "X 列",
+    "zColumn": "Z 列",
     "yColumn": "Y 列",
     "otherBoundary": "另一条 Y 边界",
     "errorColumn": "误差列",
+    "matrixCells": "数值矩阵 · {{rows}} × {{cols}}",
+    "binMatrixTitle": "分箱矩阵 · {{rows}} × {{cols}}",
+    "matrixRow": "行",
+    "matrixColumn": "列",
+    "matrixValue": "值",
+    "matrixValueHelp": "填 NA 表示缺测",
+    "invalidCell": "请输入有效数值，或用 NA 表示缺测。",
+    "gridLabels": "单元格标签（用制表符分列）",
+    "ringLayout": "绘图区 {{panel}} 的圆环",
+    "rootPalette": "一级分类配色",
+    "paletteSlot": "调色板第 {{index}} 色",
+    "sectorRadius": "外半径",
+    "sectorRadiusHelp": "占绘图区内切圆的百分比",
+    "sectorSweep": "扇区总角度",
     "fillVectorHead": "填充第 {{index}} 个数据系列的箭头",
+    "ringHole": "中心孔",
+    "ringHoleHelp": "占外半径的百分比",
+    "minSectorLabelPercent": "标签下限",
+    "minSectorLabelPercentHelp": "占比低于此值的扇区不显示标签",
+    "ringGap": "环间距",
+    "ringGapHelp": "占环厚的百分比",
     "gridData": "网格数据（每行一行数值）",
+    "gridTitle": "数值矩阵",
+    "binGridTitle": "分箱矩阵",
     "original": "原图",
     "computed": "重算预览",
     "legend": {
@@ -2307,24 +2339,22 @@
       "line": "折线",
       "scatter": "散点",
       "bar": "柱图",
+      "contour": "填色等值线",
       "band": "区间带",
       "errorbar": "误差棒",
       "image": "热图 / 网格"
     },
     "stepData": "粘贴数据",
+    "tableSize": "{{rows}} 行 · {{cols}} 列",
     "worksheetHeaders": "工作表列信息",
     "worksheetDepth": "曲线深度（Z）",
     "depthFromParameter": "{{column}} · 用户参数",
     "depthFromComment": "{{column}} · 注释",
     "depthFromLabel": "{{column}} · 长名称",
     "depthFromUnit": "{{column}} · 单位",
-    "panelBindings": "各面板使用的数据列",
-    "panelColumns": "面板 {{panel}} · {{columns}}",
-    "panelInspector": "在画布上选中坐标轴、曲线或图例即可编辑。",
     "stepSeries": "选要重算的线",
     "stepAxes": "对上原图的坐标轴",
     "worksheetColumns": "工作表列名与单位",
-    "columnsFound_other": "已读入 {{count}} 行 · {{columns}}",
     "to": "到",
     "more": "更多设置",
     "tag": {
@@ -2336,14 +2366,10 @@
       "axis": "坐标轴"
     },
     "pickColumn": "选一列",
-    "axesHint": "填原图坐标轴两端的刻度值",
-    "axesRead": "已从原图读出，核对一下就行",
     "axesReadOne": "{{read}} 轴已从原图读出，{{todo}} 轴请填两端的刻度值",
     "otherMarks": "其他图元",
     "pasteFirst": "先粘贴数据",
-    "previewNeeds": "先粘贴数据并选好 X、Y 列",
-    "previewHere": "填好右边，点「预览效果」在这里对照",
-    "previewReady": "点「预览效果」在这里对照"
+    "previewNeeds": "先粘贴数据并选好 X、Y 列"
   },
   "dataDrawer": {
     "count_other": "{{count}} 个数据文件"
@@ -2383,7 +2409,7 @@
     "widthLockedTip": "保持画布大小时用画布的宽度",
     "gutterTip": "拖动调整比例",
     "previewTitle": "一键排版",
-    "previewBody": "自动排列各图、对齐坐标轴并统一字号。此功能属于 {{pro}}。",
+    "previewBody": "自动排列各图、对齐坐标轴并统一字号。",
     "learnPro": "了解 {{pro}}"
   },
   "svgImport": {
@@ -2455,7 +2481,11 @@
     "visionHint": "仅为预览，不影响导出。",
     "groups": "组",
     "groupCount_other": "{{count}} 组",
-    "verdictFitsDetail": "四种色觉类型下均可区分，最小色差 ΔE {{de}}"
+    "verdictFitsDetail": "四种色觉类型下均可区分，最小色差 ΔE {{de}}",
+    "copyPalette": "复制配色",
+    "copyColor": "复制 {{color}}",
+    "copyColorHint": "{{color}} · 点击复制",
+    "copyAll": "复制全部"
   },
   "buildList": {
     "title": "正在准备图",

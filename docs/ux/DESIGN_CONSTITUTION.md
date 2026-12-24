@@ -41,14 +41,14 @@
 | shadow-edge | `shadow-edge`（只在投影 token 里） | = shadow | 投影的 1px 环；暗色换白（暗底上的黑环看不见，第二十八节） |
 | paper | `paper` | `#ffffff` | **纸**：画布上的页面、图的缩略图底。文档内容的颜色，两套主题同值（第二十八节） |
 | paper-ink | `paper-ink` | `#1b1b18` | 界面画在纸上的记号（网格、透明棋盘格、占位框的字）。同上，不跟主题走 |
-| key | `key` / `key-hover` | `#ebeae6` / `#e0ded8` | 次级按钮的实体面（暖灰键帽，静止 / 悬停）；暗色 `#33312d` / `#45433e`，纸上回到浅色（第五节 Button） |
+| key | `key` / `key-hover` / `key-active` | `#ffffff` / `#f8f7f4` / `#edebe6` | 次级按钮的纸面（静止 / 悬停 / 按下）；暗色 `#35332e` / `#3e3c36` / `#2c2b27`，纸上回到浅色（第五节 Button） |
 | thumb | `thumb` | = surface | 浮起的那一块：分段 / 选项格的选中 thumb、开关钮、滑杆钮（配 `shadow-thumb`）；暗色比面板亮一档 |
 
 工具类名沿用旧名（不为了改名动七百处调用），对照表也写在 index.css 顶部。
 
 规矩：蓝色不做任何大块背景、不做按钮填色（主按钮是近黑 `bg-ink`、字是 `surface` 色）；持久表面里只有「真的是一张卡」的
-东西（`shadow-card`，**只经 `ui/Card` 一处**）与画布上的白色纸面（`shadow-page`，柔和漫射纸影，不含 1px 环）有投影，分区 / 列表行 / 输入框仍是平的
-（按钮与分段控件的键帽材质是按钮自己的一套，见第五节，不是给表面加抬升）；
+东西（`shadow-card`，**只经 `ui/Card` 一处**）与画布上的白色纸面（`shadow-page`，柔和漫射纸影，不含 1px 环）有投影，分区 / 列表行仍是平的，输入框只有上沿一线极淡的微凹（`field-well`）
+（按钮与分段控件的材质是按钮自己的一套，见第五节，不是给表面加抬升）；
 浮层只有 `shadow-pop`（菜单 / popover / 浮条）与 `shadow-dialog`（对话框 / 命令面板）两种，都是
 「1px 半透明环 + 一层大模糊」（`shadow-pop` 另加一层贴边接触阴影），浮层**不再画实色 border**；Tooltip 是 ink 底白字；surface 之间靠极轻的
 明度差与半透明 hairline 分层，不靠框。
@@ -95,23 +95,25 @@ Tavotto 是「紧凑工具」那一档：**控件一律 28px（`h-7`）**——�
 
 ## 五、控件
 
-- **Button**：五档 `primary`（近黑键帽、surface 色字，每个上下文最多一个）/ `secondary`（暖灰键帽 `key` 底，
+- **Button**：五档 `primary`（哑光墨色、surface 色字，每个上下文最多一个）/ `secondary`（纸面 `key` 底 + 1px 细边，
   工具操作默认）/ `ghost`（无边无底）/ `danger`（红字 ghost，行内 / 菜单旁）/ `danger-tinted`（**只给对话框页脚**的
-  破坏性确认：danger-surface 底的浅红键帽 + 0.5px 红环 + danger-content 字 + 600，配 `size="lg"`；永远不用实心红，
+  破坏性确认：danger-surface 底 + 1px 红边 + danger-content 字 + 600，配 `size="lg"`；永远不用实心红，
   2026-10-07）。高度 28（sm / md）与 32（`lg`，对话框页脚 / 页面 CTA）。`active` 是 selected 轻 tint +
   字重。忙碌态自带。层级落在 `data-variant` 上，用例认它，不认类名。
-- **按钮材质**（2026-12-22，用户看原型批准全站一起换；`index.css` 的 `.btn-*`，components 层）：
-  primary / secondary / danger-tinted 是实体键——面上一道自上而下到透明的光泽、上沿 1px 高光、下沿 1px 暗边、接触影
-  （secondary 与 danger-tinted 另有 0.5px 细环）。悬停：投影加深加远，键抬起来（不位移；danger-tinted 只换底色）；
-  按下：**下沉 1px + 内凹**。ghost / 红字 danger 静止与悬停是平的，按下只出一道内凹槽、不下沉。
-  规矩：三态的投影层数与内外逐层对应（否则过渡会跳）；时长 `fast`；禁用（含 `aria-disabled`）不抬升不下沉；
+- **按钮材质：哑光纸面**（2026-12-23，用户指出 12-22 那版拟物键帽与首页、工作台的线稿插画和扁平控件不合，Gemini Neon 两轮评审后改；
+  `index.css` 的 `.btn-*`，components 层）：**全产品只有这一副**，不按页面分「扁平 / 立体」两套。没有渐变光泽。
+  primary = 哑光墨色 + 上沿一道极淡受光；secondary = 纸面 `key` + 1px 细边 + 下沿一线纸厚；两者下沿各有一层柔和内影、外面是两层短投影（同一盏顶光）。
+  力度以「不打扰但精致」为准（同日用户裁决：先选「加一层质感」，再要求略微减弱）；加重约 1.7 倍就会变回键帽，试过、不采用。danger-tinted = 浅红底 + 1px 红边。
+  悬停：细边加深、影略长（不位移）；按下：**下沉 1px + 内凹**、底色深一档。ghost / 红字 danger 静止与悬停是平的，按下只出一道内凹槽、不下沉。
+  墨色实底除主按钮外只有两处，2026-12-23 用户裁决保持原样：数据页浮动的「连接 AI」胶囊、工具条选中的工具。抽屉头里与图标钮同排的文字动作用 ghost。
+  规矩：三态的投影层数与内外逐层对应（否则过渡会跳）；时长 `fast`；禁用（含 `aria-disabled`）不变化不下沉；
   选中（`active` / `aria-pressed`）与开着浮层的触发器（`data-state=open`）压平；`[data-on-paper]` 用浅色那一份；
   forced-colors 下补系统色边框。材质值只在 `index.css`（浅深两套 `--btn-*`），组件与页面不手写投影或渐变。
   这是「交互态不位移」的又一处登记豁免（只有 1px 纵向、只在按下）。
 - **IconButton**：`label` 既是可达名也是气泡，一份文案两处用。**圆形**（`rounded-full`，2026-10-07）：28（md / sm）、
   32（`iconSize="lg"`）、20（`xs`，只给行内）。
 - **可编辑框只有一副**（`ui/fieldBox.ts`，2026-09-14 审计 S8）：`field` 底、静态无边，hover 底加深一档，
-  聚焦 / 打开不透明 accent 边，禁用 opacity-40（形态 2026-09-15 参考 Codex 改成「只换底色」，第二十二节）。
+  上沿一线极淡微凹（`field-well`，2026-12-23，与凸起的按钮一凹一凸），聚焦 / 打开不透明 accent 边，禁用 opacity-40（形态 2026-09-15 参考 Codex 改成「只换底色」，第二十二节）。
   TextInput / TextArea / NumberField / Select / SearchInput / 样张选择器触发器（`PickerTrigger`）全从这里取；
   改图助手的输入框是浮在对话流上的玻璃，另一副。
 - **TextInput**：`invalid`（红边 + aria-invalid）、`suffix`（**框内**后缀，数字自动右对齐）。
@@ -231,7 +233,7 @@ title 升 600、caption 升 12 / ink-3，第二十六节；2026-10-19 增 hero�
 | 角色 | 值 | 给谁 |
 | --- | --- | --- |
 | `type-hero` | 44 / 52 · 650 · 0.02em · ink（≥1280×760 为 56 / 64，矮窗口 36 / 44） | **只给**新手教程欢迎页那一句「直接在图上改」（ADR 0136）；别的页面不许挑 |
-| `type-display` | 24 / 30 · 600 · -0.02em · ink | 首页、空画布这类「一屏只有一件事」的大标题（取代 `text-[24px]` 一类例外） |
+| `type-display` | 24 / 30 · 600 · -0.02em · ink | 首页、空画布、「新功能」卡（ADR 0254）这类「一屏只有一件事」的大标题（取代 `text-[24px]` 一类例外） |
 | `type-heading` | 17 / 24 · 600 · -0.01em · ink | 属性栏对象名、设置页页头 |
 | `type-title` | 15 / 20 · 600 · ink | 对话框标题、空态标题（2026-09-15 从 14 抬到 15；2026-10-07 从 500 升 600） |
 | `type-reading` | 13 · 行距 1.6 · ink | 阅读面正文：改图助手回答、对话框正文（Dialog 默认给）、设置说明 |

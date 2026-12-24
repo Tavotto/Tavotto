@@ -21,6 +21,7 @@
     "editabilityPending": "関連付け待ち",
     "emptyHint": "PDF/PNG ファイルをプロジェクトフォルダーに入れると、ここに表示されます。",
     "emptyTitle": "このプロジェクトにはまだ図がありません",
+    "emptyNotRun": "図はまだ生成されていません",
     "emptyAllTitle": "このプロジェクトにはまだ図もスクリプトもありません",
     "filterActiveAria_other": "絞り込み（{{count}} 件適用中）",
     "filterAria": "絞り込み",
@@ -192,7 +193,6 @@
     "frameFigureStaysSize": "図はそのまま · {{size}}",
     "layoutFitContent": "内容に合わせる",
     "layoutFitContentTip": "四辺を内容の端までトリミングし、周囲の余白を取り除きます",
-    "layoutFitContentNone": "この図にはまだ内容の端の情報がないため（新しい描画サービスが必要です）、「内容に合わせる」は使用できません",
     "layoutFollow_other": "{{count}} 件の注釈も一緒に拡大・縮小",
     "layoutFollowNone": "注釈はそのまま",
     "layoutResetCrop": "トリミングを解除",
@@ -324,10 +324,10 @@
     "unsupportedTip": "{{title}}はまだサポートされていません：{{reason}}",
     "count_other": "{{count}} 個の要素",
     "deleteCopy": "コピーを削除",
-    "noPanelTitle": "編集可能な図を選択すると、その要素が表示されます",
+    "noPanelTitle": "編集可能な図が選択されていません",
     "noEditableTitle": "キャンバスに編集可能な図はまだありません",
     "noEditableHint": "スクリプトで生成された図のみ、図内のオブジェクトを編集できます",
-    "locateEditable": "編集可能な図を選択"
+    "locateEditable": "図を選択"
   },
   "fastEdit": {
     "added": "{{name}} をキャンバスに追加しました",
@@ -348,6 +348,7 @@
     "untitled": "名称未設定のレイアウト"
   },
   "history": {
+    "setPageView": "キャンバスの表示を変更",
     "setFrameStyleTokens": "枠のスタイル変数を編集",
     "setStyleTokens": "スタイル変数を編集",
     "addArrow": "矢印を追加",
@@ -622,6 +623,7 @@
     "widthPrefix": "幅 "
   },
   "panelBadge": {
+    "tunePreview": "プレビュー（未適用）",
     "approxPreview": "簡易プレビュー",
     "approxPreviewHint": "現在はディスク上の元の図を表示しています。図内の変更はまだ反映されていません。",
     "error": "描画失敗",
@@ -712,12 +714,12 @@
     "settings": "設定",
     "short": {
       "elements": "要素",
-      "outline": "アウトライン",
+      "outline": "構成",
       "assets": "素材",
       "problems": "問題",
       "settings": "設定",
       "style": "スタイル",
-      "workspace": "プロジェクト",
+      "workspace": "フォルダ",
       "data": "データ",
       "pro": "{{pro}}"
     },
@@ -763,7 +765,7 @@
   },
   "runtimePanel": {
     "placeholder": "スクリプトで生成された図",
-    "placeholderHint": "ダブルクリックすると編集できます。{{script}} を実行して図を再生成します"
+    "placeholderHint": "ダブルクリックすると編集できます"
   },
   "scan": {
     "line": {
@@ -813,7 +815,7 @@
     "projectFailed": "プロジェクト内の {{file}} を保存できませんでした：{{reason}}",
     "projectBindingUnavailable": "プロジェクトファイルとの関連付けを確認できないため、今回は名前付きのファイルに書き込みませんでした。変更内容はこのコンピューターに保持されています。再試行するか、レイアウトを開き直してください。",
     "projectBindingSuperseded": "{{file}} に書き込みましたが、次回の保存先を確認できません。後から選択された保存先は保持されます。もう一度保存する前に、このレイアウトを開き直してください。",
-    "projectSkipped": "プロジェクト内の {{file}} は書き込まれていません。保存の操作後に、レイアウトまたはプロジェクトが切り替えられました。そのレイアウトに戻って、もう一度保存してください。",
+    "projectSkipped": "{{file}} は保存されていません。元のレイアウトに戻って保存し直してください。",
     "reloadFailed": "ディスク上のバージョンを読み込めませんでした",
     "skippedSwitched": "保存の操作後にレイアウトまたはプロジェクトが切り替えられたため、プロジェクトには何も書き込まれていません。そのレイアウトに戻って、もう一度保存してください。"
   },
@@ -855,7 +857,6 @@
     "scriptErrorAt": "{{error}}（{{line}} 行目）",
     "syntaxError": "スクリプトに構文エラーがあります",
     "syntaxErrorAt": "スクリプトに構文エラーがあります",
-    "runtimeNamesNote": "出力名は実行後に表示されます。",
     "starting": "描画環境を起動中…",
     "viewResults": "取り込まれた図を表示",
     "groupInfraName": "ツールと設定のスクリプト",
@@ -942,7 +943,7 @@
     "textPlaceholder": "テキストを入力",
     "emptyFromData": "データから作図",
     "welcomeTitle_other": "このフォルダーには {{count}} 枚の図があります",
-    "welcomeNote_other": "キャンバスに追加すると、レイアウトと編集ができます。まだ生成されていない {{count}} 枚の図はバックグラウンドで描画されます。",
+    "welcomeNote_other": "まだ生成されていない {{count}} 枚の図はバックグラウンドで描画されます。",
     "welcomeAddAll": "すべてキャンバスに追加",
     "welcomeOpen": "開く",
     "welcomeChoose": "図を選択…",
@@ -1012,7 +1013,7 @@
     "journalMismatch": "{{journal}} の記録に基づく調整：{{count}} 件",
     "journalAdjust": "記録を参考に調整",
     "journalAnnotation": "キャンバスのテキスト",
-    "journalAdjusted": "{{journal}} の記録を参考にスタイルを調整しました。この操作は取り消せます。",
+    "journalAdjusted": "{{journal}} の記録を参考に調整しました。この操作は取り消せます。",
     "journalRetry": "もう一度試す",
     "journalProp": {
       "fontsize": "フォントサイズ",
@@ -1733,7 +1734,6 @@
     },
     "progress": "進行中",
     "convert": {
-      "taskTitle": "編集可能なバージョン",
       "round": "{{n}} 回目",
       "steps": {
         "read": "元のスクリプトを読み込む",
@@ -1900,6 +1900,8 @@
       }
     },
     "aiFix": {
+      "envClearTitle": "このプロジェクトのスクリプトの環境変数を消去しますか？以降の実行すべてに適用され、元に戻せます。",
+      "envTitle": "このプロジェクトのスクリプトに環境変数を設定しますか？以降の実行すべてに適用され、元に戻せます。",
       "taskTitle": "AI による修正",
       "round": "{{n}} 回目",
       "steps": {
@@ -2083,7 +2085,7 @@
     "selectAll": "すべてを選択",
     "rulers": "定規",
     "grid": "グリッド",
-    "safeArea": "セーフエリア"
+    "safeArea": "セーフマージン"
   },
   "restore": {
     "autoAdopted": "このコンピューターで見つかったレイアウト“{{name}}”を開きました",
@@ -2217,7 +2219,6 @@
     "stepData": "データをペースト",
     "stepSeries": "再計算する線を選択",
     "stepAxes": "元の座標軸に合わせる",
-    "columnsFound_other": "{{count}} 行 · {{columns}}",
     "to": "〜",
     "more": "その他の設定",
     "tag": {
@@ -2229,14 +2230,10 @@
       "axis": "座標軸"
     },
     "pickColumn": "列を選択",
-    "axesHint": "元の図の各軸について、両端の目盛り値を入力してください",
-    "axesRead": "元のグラフから読み取りました。念のため確認してください",
     "axesReadOne": "{{read}} 軸は元の図から読み取りました。{{todo}} 軸の目盛り値を入力してください",
     "otherMarks": "その他の要素",
     "pasteFirst": "先にデータをペーストしてください",
-    "previewNeeds": "先にデータをペーストし、X 列と Y 列を選択してください",
-    "previewHere": "右側を入力し、「プレビュー」を選択すると、ここで比較できます",
-    "previewReady": "「プレビュー」を選択すると、ここで比較できます"
+    "previewNeeds": "先にデータをペーストし、X 列と Y 列を選択してください"
   },
   "dataDrawer": {
     "count_other": "{{count}} 個のデータファイル"
@@ -2274,7 +2271,7 @@
       "fit": "内容に合わせる"
     },
     "previewTitle": "自動レイアウト",
-    "previewBody": "図を配置し、座標軸を揃えて、フォントサイズを統一します。{{pro}} で利用できます。",
+    "previewBody": "図を配置し、座標軸を揃えて、フォントサイズを統一します。",
     "learnPro": "{{pro}} の詳細を見る",
     "widthLockedTip": "キャンバスのサイズを保持する場合、幅はキャンバスに合わせられます",
     "gutterTip": "ドラッグして比率を調整"

@@ -297,3 +297,5 @@ order: 80
 - 画不画只问 `axis_drawn` / `frame_drawn`
 - 面状色图集合同位图代理宿主（3D 轴上的不代理）
 - 3D 数据图元与 2D 同族同 gid 规则、只放真生效的字段、zorder 被深度覆盖不放、面色 / 边色 / alpha 与顺序无关、隐藏的补投影
+- **曲线与网格线的线型原样（2026-12-23）**：`Line2D.get_linestyle()` 对自定义虚线只回 `'--'`，当原样会在撤销时把脚本的虚线换成标准虚线。
+  原样一律经 `overrides._get_line_ls` 取（自定义的回 `(offset, seq)`）。看护 `tests/test_undo_custom_dash.py`。

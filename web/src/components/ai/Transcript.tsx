@@ -6,18 +6,22 @@ import { ThinkingOrb, type OrbForm } from '@/components/ui/ThinkingOrb'
 import { TaskChecklist, type TaskStep } from '@/components/ui/TaskChecklist'
 import { SwapText } from '@/components/ui/SwapText'
 import { t as translate } from '@/i18n'
+import enAi from '@/i18n/locales/en-US/ai.json'
 import { formatTime } from '@/i18n/format'
 import { connectionAgent, type AiConnection } from '@/lib/api'
 import { useConnectionCheck } from '@/hooks/useConnectionCheck'
+import { doneSummary } from '@/lib/aiDoneSummary'
 import { actionForReason, reasonOfAgentError, type ConnAction } from '@/lib/connectionCheck'
 import { splitNoticeText } from '@/lib/noticeText'
 import { cn } from '@/lib/utils'
 import { DATA_FIGURE_TASK, sessionAgentLabel, useAiStore, type AiSession } from '@/store/aiStore'
+import { useAgentConfirmStore } from '@/store/agentConfirmStore'
 import { currentConnection, requestCheckConnection, requestConnectAi } from '@/store/connectAiStore'
 import { Button, IconButton } from '../ui/Button'
 import { Reveal } from '../ui/Field'
 import { Notice } from '../ui/Notice'
 import { AttachmentBubble } from './AttachCards'
+import { ConfirmCardSlot } from './ConfirmCard'
 import { CopyAction } from './CopyAction'
 import { DiffView } from './DiffView'
 import { EditDependencyNotice } from './EditDependencyNotice'
@@ -25,6 +29,7 @@ import { ExportedFiles } from './ExportedFiles'
 import { LegendLabelNotice } from './LegendLabelNotice'
 import { Markdown } from './Markdown'
 import { revertSession } from './revertSession'
+import { SentButFailed } from './SentButFailed'
 import { TraceDetails } from './TraceDetails'
 import { manualHow, startCliUpdate, updatableInApp, useCliUpdateError, useCliUpdateRunning } from './cliUpdate'
 import { agentErrorKey, AGENT_ERROR_ACTION, fixedByConnection, formatDuration, groupEntries, splitConclusion, spanOf, statusLabel, type Step } from './transcriptModel'
@@ -99,26 +104,24 @@ function ModelUnavailableAction({
 function statusText(s: AiSession): string {
   if (s.task?.task_type === DATA_FIGURE_TASK) return dataFigureStatusText(s)
   if (s.status === 'running' && s.stalledS != null) return ai('session.stalled', { seconds: s.stalledS })
-  if (s.status === 'running') return ai(s.task?.phase === 'correcting' ? 'session.correcting' : s.chat && !s.chatEdited && s.stage?.step !== 'edit' ? 'session.answering' : 'session.running')
+  if (s.status === 'running') return ai(s.task?.phase === 'correcting' ? 'session.correcting' : (onlySideTools(s) || (s.chat && !s.chatEdited)) && s.stage?.step !== 'edit' ? 'session.answering' : 'session.running')
   // 带任务结局时只翻译 `task.outcome`（检查本身在后端）；其余组合与无 task 一律走原逻辑。
   // completed + 没改动（Agent 判定不必改，后端 `test_unchanged_copy_commits_nothing`）**有意**落到 `doneNoChange`：
   // 「已完成，脚本没有变化」就是这个结局的准确翻译；没写回就没有渲染层核对，说「数据核对一致」反而是假话
   const outcome = s.task?.outcome
   if (outcome === 'needs_input' && s.task?.unmet?.some((item) => item.reason_code === 'dependency_decision')) return ai('dependency.waiting')
-  if (s.status === 'done' && s.changed) {
-    if (outcome === 'completed') {
-      const n = s.task?.corrections ?? 0
-      return n > 0 ? ai('session.taskVerifiedCorrected', { count: n }) : ai('session.taskVerified')
-    }
-    if (outcome === 'partial') return ai('session.taskPartial')
-    if (outcome === 'failed') return ai('session.taskFailedChanged')
-  }
-  // 只改了排版、脚本没动
-  if (s.status === 'done' && !s.changed && s.task?.layout_written) return ai('session.doneLayout')
-  if (s.status === 'done' && !s.changed && s.task?.exports?.length) return ai('session.doneExported')
+  if (s.status === 'done')
+    return doneSummary({
+      changed: s.changed,
+      outcome,
+      corrections: s.task?.corrections,
+      layout_written: s.task?.layout_written,
+      run_settings_written: s.task?.run_settings_written,
+      exports: s.task?.exports,
+      outward: s.task?.outward,
+    })
   // AI 这一侧没跑成的失败不是「没通过写回前检查」：走通用的「失败」
-  if (s.status === 'failed' && !s.changed && !s.task?.layout_written && !s.task?.exports?.length && outcome === 'failed' && !agentErrorKey(s.error)) return ai('session.taskRejected')
-  if (s.status === 'done') return ai(s.changed ? 'session.doneChanged' : 'session.doneNoChange')
+  if (s.status === 'failed' && !s.changed && !s.task?.layout_written && !s.task?.exports?.length && !s.task?.run_settings_written && !s.task?.outward?.length && outcome === 'failed' && !agentErrorKey(s.error)) return ai('session.taskRejected')
   if (s.status === 'reverted') return ai('session.reverted')
   return statusLabel(s.status)
 }
@@ -126,10 +129,20 @@ function statusText(s: AiSession): string {
 /** 从数据出图（TAF Phase 5c）的状态行：只翻译 `task.outcome`；失败走通用的「失败」 */
 const EDIT_STEPS = ['read', 'edit', 'verify'] as const
 
+/** 原生工具里读、改、跑脚本的那几个；其余登记了名字的是按需工具与问答 */
+const SCRIPT_TOOLS = new Set(['read_file', 'create_file', 'write_file', 'append_file', 'edit_file', 'check', 'run_python'])
+
+function onlySideTools(s: AiSession): boolean {
+  const used = (s.entries ?? []).filter((e) => e.kind === 'action').map((e) => parseAction(e.text).raw)
+  return used.some((name) => name === 'more_tools' || NAMED_TOOLS.has(name)) && !used.some((name) => SCRIPT_TOOLS.has(name))
+}
+
 /** 改图会话的三步（后端 `ai_bridge._EditStage` 的事实）：进行中按 `stage` 勾；改成功收尾 = 全勾（对话里改完后不再画它，见 `Turn` 的 `tidy`）；其余（没改 / 失败 / 历史里的旧会话）不画 */
 export function editSteps(s: AiSession): TaskStep[] | null {
   const ok = s.status === 'done' && s.changed && !!s.stage
   if (s.status !== 'running' && !ok) return null
+  // 只用过分享 / 回复 / 环境变量 / 查期刊这类按需工具、没碰脚本：不摆「读脚本 / 改脚本 / 出图核对」
+  if (!ok && onlySideTools(s) && s.stage?.step !== 'edit') return null
   // 聊天 / 提问落回来的一轮：真动了脚本（走到「改脚本」）才画清单，只是回答就不出一张一闪而过的清单
   if (s.chat && !ok && !s.chatEdited && s.stage?.step !== 'edit') return null
   const at = ok ? EDIT_STEPS.length : EDIT_STEPS.indexOf(s.stage?.step ?? 'read')
@@ -222,7 +235,16 @@ export function Turn({
   useTranslation('ai')
   const caps = useAiStore((s) => s.caps)
   const running = session.status === 'running'
-  const groups = groupEntries(session.entries, session.finishedAt)
+  // 正停在确认卡上：清单收起、状态行说「等待你确认」且不扫光（没有东西在跑）
+  const waiting = useAgentConfirmStore((s) => running && !!s.cards[session.id])
+  // 「取工具」那一步是内部动作，不给看
+  // 已归类的失败由失败卡用一句话说明：Codex 自拼的那句原始报错（`unexpected status 404…`，后端按同一个前缀归类）不在正文里重复，收进「详情」
+  const agentError = agentErrorKey(session.error)
+  const rawFailure = agentError ? session.entries.findLast((e) => e.kind === 'message' && /^unexpected status \d{3}\b/.test(e.text)) : undefined
+  const groups = groupEntries(
+    session.entries.filter((e) => e !== rawFailure && !(e.kind === 'action' && parseAction(e.text).raw === 'more_tools')),
+    session.finishedAt,
+  )
   const failed = failedStatus(session)
   const total = session.finishedAt != null ? session.finishedAt - session.startedAt : null
   let lastProcess = -1
@@ -243,8 +265,7 @@ export function Turn({
       : session.status === 'done' && outcome === 'failed' && session.changed
         ? 'failed'
         : null
-  // AI 这一侧没跑成（模型 / 连接 / Agent 进程 / 超时）：说具体原因，不落到「没通过写回前检查」——候选根本没写出来；原始码只进「详情」
-  const agentError = agentErrorKey(session.error)
+  // AI 这一侧没跑成（模型 / 连接 / Agent 进程 / 超时）：说具体原因，不落到「没通过写回前检查」——候选根本没写出来；原始码只进「详情」（`agentError` 在上面）
   const connCheck = useConnectionCheck()
   // 连接类失败：还没检查前按错误码说原因，检查过一次就按检查的结论说
   const connName = currentConnection()?.label ?? session.agentLabel
@@ -282,7 +303,9 @@ export function Turn({
   // 任务清单（用户 2026-11-26）：改脚本那条路进行中画三步；改成功了留着「全部做完」（卡不缩短），没改 / 失败就不画
   // 改完的一轮只留「一句结论 + 改动卡 + 一行状态」：清单、中间的话、思考与动作、执行记录都收进那一行（2026-12-22 用户）
   const tidy = !dataFigureTurn && ((session.status === 'done' && session.changed) || session.status === 'reverted')
-  const steps = dataFigureTurn || tidy ? null : editSteps(session)
+  const steps = dataFigureTurn || waiting || tidy ? null : editSteps(session)
+  const status = waiting ? ai('confirm.waiting') : statusText(session)
+  const shimmer = running && !waiting
   const lastMessage = tidy ? groups.findLastIndex((g) => g.type === 'message') : -1
   const finalText = groups[lastMessage]
   const conclusion = finalText?.type === 'message' ? splitConclusion(finalText.text) : null
@@ -297,6 +320,9 @@ export function Turn({
     />
   )
 
+  const errorNotice = !outcomeCard && !failedWritten && !unconfirmedCard && (failed || !!session.error)
+  // 提示卡的标题已经写了「失败」：下面的状态行只画 agent 与耗时，不把同一个词再说一遍
+  const statusInNotice = errorNotice && !rejected && !fixedByConnection(agentError)
   return (
     // 新的一轮落位：淡入 + 4px 上浮 + 0.985 缩放，弹簧收尾（settle-in，宪法第十八节）
     <div data-ai-session={session.status} className="flex animate-settle-in flex-col gap-(--item-gap)">
@@ -321,7 +347,7 @@ export function Turn({
 
       {tidy
         ? conclusion && <Markdown text={conclusion.lead} />
-        : groups.map((g, i) => <GroupView key={i} group={g} live={running && i === groups.length - 1} defaultOpen={failed && i === lastProcess} />)}
+        : groups.map((g, i) => <GroupView key={i} group={g} live={shimmer && i === groups.length - 1} defaultOpen={failed && i === lastProcess} />)}
 
       {/* 技术详情：完整执行追踪（ADR 0151），默认收起、展开才去取 */}
       {!tidy && trace}
@@ -393,19 +419,21 @@ export function Turn({
         </Notice>
       )}
 
-      {!outcomeCard && !failedWritten && !unconfirmedCard && (failed || session.error) && (
+      {errorNotice && (
         <Notice
           tone="danger"
           data-ai-error="session"
+          // 这一类自带「换回某型号 / 更新」的长按钮，右侧放不下：落到下面一行
+          stacked={!!agentError && AGENT_ERROR_ACTION[agentError] === 'update_cli'}
           {...(rejected ? { 'data-ai-task-outcome': 'failed' } : {})}
           // 连接类失败的一句话自带「谁 + 什么事」，不再前缀「失败 ·」（下面的状态行已写失败），好让它单行放得下
-          title={rejected || fixedByConnection(agentError) ? undefined : statusLabel(session.status)}
+          title={statusInNotice ? statusLabel(session.status) : undefined}
           // 一句话留在正文；长的 / 多行的整段进「详情」（带复制）
           detail={
             manualDetail
-              ? manualDetail
+              ? [manualDetail, rawFailure?.text].filter(Boolean).join('\n\n')
               : agentError
-              ? session.error
+              ? [session.error, rawFailure?.text].filter(Boolean).join('\n\n')
               : rejected
                 ? [unmetDetail, splitNoticeText(session.error).detail ?? splitNoticeText(session.error).inline]
                     .filter(Boolean)
@@ -455,6 +483,11 @@ export function Turn({
         </Notice>
       )}
 
+      <SentButFailed status={session.status} outward={session.task?.outward} className="m-0 break-words text-sm text-ink-2" />
+
+      {/* 不按 agent 名挑：走内置循环的任务在会话里记的是接口名（claude 等），不是 builtin */}
+      <ConfirmCardSlot session={session} />
+
       {tidy ? (
         <FinishedRow session={session} total={total} agentLabel={sessionAgentLabel(caps, session)}>
           {groups.map((g, i) =>
@@ -480,17 +513,19 @@ export function Turn({
         {/* 有任务清单时那句话在清单标题上（不说两遍）；这一行只留执行器与耗时 */}
         <span className="shrink-0">
           {sessionAgentLabel(caps, session)}
-          {!steps && ' ·'}
+          {!steps && !statusInNotice && ' ·'}
         </span>
         {!steps && (
           <SwapText
-            text={statusText(session)}
-            textClassName={running ? 'text-shimmer' : 'text-ink-3'}
+            text={status}
+            // 提示卡标题已经写了「失败」：画面上不重复，读屏与 `data-ai-status` 照旧
+            className={statusInNotice ? 'sr-only' : undefined}
+            textClassName={shimmer ? 'text-shimmer' : 'text-ink-3'}
             data-ai-status={session.status}
           />
         )}
         {total != null && !running && <span className="type-number shrink-0 text-ink-3">· {formatDuration(total)}</span>}
-        {running && session.stalledS != null && (
+        {shimmer && session.stalledS != null && (
           <span data-ai-stalled-actions className="ml-auto flex shrink-0 items-center gap-1">
             {onCancel && (
               <Button data-ai-stalled-cancel size="sm" onClick={() => onCancel(session)}>
@@ -523,18 +558,19 @@ function GroupView({ group, live, defaultOpen }: { group: ReturnType<typeof grou
 function FinishedRow({ session, total, agentLabel, children }: { session: AiSession; total: number | null; agentLabel: string; children: ReactNode }) {
   useTranslation('ai')
   const [open, setOpen] = useState(false)
+  const status = statusText(session)
   return (
     <div data-ai-finished>
       <button
         type="button"
         data-ai-finished-toggle
         aria-expanded={open}
-        title={agentLabel}
+        title={`${status} · ${agentLabel}`} // 窄面板里状态词会截断，悬停看全
         onClick={() => setOpen((v) => !v)}
         className={cn(ROW_BUTTON, 'h-7 text-sm text-ink-3 hover:text-ink-2')}
       >
         <span data-ai-turn-meta className="flex min-w-0 items-baseline gap-1">
-          <SwapText text={statusText(session)} textClassName="truncate" data-ai-status={session.status} />
+          <SwapText text={status} textClassName="truncate" data-ai-status={session.status} />
           {total != null && <span className="type-number shrink-0">· {formatDuration(total)}</span>}
         </span>
         <ChevronRight size={ICON_SIZE.sm} aria-hidden className={cn('shrink-0 transition-transform duration-fast', open && 'rotate-90')} />
@@ -645,16 +681,24 @@ function UserBubble({
  */
 const ACTION_MARK = /^([^\p{L}\p{N}\s])\s+(.*)$/su
 
-function parseAction(text: string): { Icon: IconComponent; verb: string; arg: string } {
+/** 按需取工具在过程行里的名字（`ai.toolName.*`）；没登记的工具照原样显示 */
+const NAMED_TOOLS = new Set(Object.keys(enAi.toolName))
+
+function parseAction(text: string): { Icon: IconComponent; verb: string; raw: string; arg: string } {
   const m = ACTION_MARK.exec(text)
-  if (m && m[1] === '$') return { Icon: Wrench, verb: ai('panel.stepRan'), arg: m[2] }
+  if (m && m[1] === '$') return { Icon: Wrench, verb: ai('panel.stepRan'), raw: '', arg: m[2] }
   if (m) {
     // 「<标记> 名字 目标」：名字是动词位，目标是参数；只有名字时参数为空
     const rest = m[2].trim()
     const sp = rest.indexOf(' ')
-    return { Icon: Pencil, verb: sp === -1 ? rest : rest.slice(0, sp), arg: sp === -1 ? '' : rest.slice(sp + 1) }
+    const raw = sp === -1 ? rest : rest.slice(0, sp)
+    const verb = NAMED_TOOLS.has(raw) ? ai(`toolName.${raw}`) : raw
+    const arg = sp === -1 ? '' : rest.slice(sp + 1)
+    // 失败只说「未完成」：后端那截是内部原因码，不给用户看
+    if (/^error(: [a-z0-9_]+)?$/.test(arg)) return { Icon: Pencil, verb: `${verb} · ${ai('process.notCompleted')}`, raw, arg: '' }
+    return { Icon: Pencil, verb, raw, arg }
   }
-  return { Icon: Pencil, verb: '', arg: text }
+  return { Icon: Pencil, verb: '', raw: '', arg: text }
 }
 
 /** 一行字的摘要（进行中那一行原位替换用） */

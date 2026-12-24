@@ -32,7 +32,7 @@ import { keyOf } from '@/lib/keymap'
 import { foreignProjectLabel } from '@/lib/projectLabel'
 import { apiUrlFor, currentProjectId } from '@/lib/session'
 import { focusLayoutPanel } from '@/store/workspace'
-import { ApiError, backendErrorMsg, engineRender, originCopyPageError, originAxesLayoutEdit, originGuideRotationResets, originSourceLayoutEdit, originLayerCaptionEdits, originSolidTextEdits, originLegendLayoutEdits, originLegendMetricEdit, originPositionEdits, originAxisStyleEdits, saveOriginCopy } from '@/lib/api'
+import { ApiError, backendErrorMsg, engineRender, originCopyPageError, originAxesLayoutEdit, originGuideRotationResets, originSourceLayoutEdit, originSpatialLayoutEdit, originLayerCaptionEdits, originSolidTextEdits, originSectorLabelsEdit, originSectorSizeEdits, originLegendLayoutEdits, originLegendMetricEdit, originPositionEdits, originAxisStyleEdits, saveOriginCopy } from '@/lib/api'
 import { msg } from '@/i18n'
 import { useSelectionStore } from '@/store/selectionStore'
 import { showOriginPageReference } from '@/store/originPageReference'
@@ -266,15 +266,18 @@ function SaveOriginCopyItem() {
       const cause = failed?.cause ?? err
       const refreshed = originSourceLayoutEdit(cause, owner.fileId, owner.chart)
       const metricChart = originLegendMetricEdit(cause, owner.chart)
-      const chart = refreshed?.chart ?? metricChart ?? originAxesLayoutEdit(cause, owner.chart)
+      const spatial = originSpatialLayoutEdit(cause, owner.chart)
+      const sectorLabels = originSectorLabelsEdit(cause, owner.chart)
+      const sectorSizes = originSectorSizeEdits(cause)
+      const chart = refreshed?.chart ?? spatial?.chart ?? metricChart ?? sectorLabels ?? originAxesLayoutEdit(cause, owner.chart)
       const legend = originLegendLayoutEdits(cause)
       const captions = originLayerCaptionEdits(cause, owner.chart)
       const solid = originSolidTextEdits(cause)
-      const patches = refreshed?.patches ?? solid ?? captions ?? legend ?? originAxisStyleEdits(cause, owner.chart) ?? originPositionEdits(cause)
+      const patches = refreshed?.patches ?? spatial?.patches ?? solid ?? captions ?? legend ?? sectorSizes ?? originAxisStyleEdits(cause, owner.chart) ?? originPositionEdits(cause)
       const symbols = cause instanceof ApiError && cause.body.code === 'origin_copy_symbol_layout'
       const label = msg(refreshed?.resetAnnotations ? 'topbar.previewOriginAnnotations'
         : cause instanceof ApiError && cause.body.code === 'origin_copy_column_styles' ? 'topbar.previewOriginColumns'
-        : solid ? 'topbar.previewOriginSolidText' : refreshed && cause instanceof ApiError && cause.body.code === 'origin_copy_drawing_layout' ? 'topbar.previewOriginDrawings' : captions ? 'topbar.previewOriginCaptions' : (legend || metricChart) ? 'topbar.previewOriginLegend' : symbols ? 'topbar.previewOriginSymbols' : 'topbar.previewOriginAxes', undefined, 'workspace')
+        : solid ? 'topbar.previewOriginSolidText' : refreshed && cause instanceof ApiError && cause.body.code === 'origin_copy_drawing_layout' ? 'topbar.previewOriginDrawings' : (sectorLabels || sectorSizes) ? 'topbar.previewOriginSectorLabels' : captions ? 'topbar.previewOriginCaptions' : (legend || metricChart) ? 'topbar.previewOriginLegend' : symbols ? 'topbar.previewOriginSymbols' : 'topbar.previewOriginAxes', undefined, 'workspace')
       useUiStore.getState().setStatus(backendErrorMsg(err), 'error', {
         copyDetail: detailOf(cause) ?? detailOf(err),
         action: chart || patches ? { label, run: () => {
@@ -457,12 +460,12 @@ function issueLook(issue: DocIssue, restoreKind: string | null): { tone: StatusT
   return { tone: ISSUE_TONE[issue], Icon: ISSUE_ICON[issue] }
 }
 
-/** 锚点色胶囊（24 高）：底 / 字 / 环都从状态锚点派生，与 `ui/StatusPill` 同一份配色，但它是一颗按钮 */
+/** 顶栏状态胶囊（24 高）：不铺彩底，字用正文灰、细描边，语义色只留在图标上；出错那一档字与环仍是危险色 */
 const PILL_TONE: Record<StatusTone, string> = {
   neutral: 'bg-surface-active text-ink-2 hover:bg-surface-hover',
-  info: 'bg-info-surface text-info-content inset-ring inset-ring-info-border',
-  ok: 'bg-ok-surface text-ok-content inset-ring inset-ring-ok-border',
-  warn: 'bg-warn-surface text-warn-content inset-ring inset-ring-warn-border',
+  info: 'text-ink-2 inset-ring inset-ring-border-strong hover:bg-surface-hover [&>svg]:text-info-content',
+  ok: 'text-ink-2 inset-ring inset-ring-border-strong hover:bg-surface-hover [&>svg]:text-ok-content',
+  warn: 'text-ink-2 inset-ring inset-ring-border-strong hover:bg-surface-hover [&>svg]:text-warn-content',
   // 只描红框、不铺红底（2026-11-11 用户裁定：红色填充太重）
   danger: 'text-danger-content inset-ring inset-ring-danger-border hover:bg-surface-hover',
 }

@@ -60,7 +60,7 @@ def _objs(path):
 
 def test_tools_are_listed(client):  # noqa: F811
     names = {t["name"] for t in client.call("tools/list", {})["result"]["tools"]}
-    assert {"tavotto_layout_edit_plan", "tavotto_layout_edit_apply"} <= names
+    assert "tavotto_layout_edit" in names
 
 
 def test_scene_plan_apply_undo_edit_over_real_stdio(client, project):  # noqa: F811
@@ -204,7 +204,7 @@ def test_retired_glyph_items_are_refused_by_name_and_nothing_is_written(client, 
     target = {"project_path": str(project), "layout": "组图"}
     scene = client.tool("tavotto_layout_scene", target)
     tools = {t["name"]: t for t in client.call("tools/list", {})["result"]["tools"]}
-    doc = tools["tavotto_layout_edit_plan"]["inputSchema"]["properties"]["ops"]["description"]
+    doc = tools["tavotto_layout_edit"]["inputSchema"]["properties"]["ops"]["description"]
     assert "frame" in doc and "glyph" not in doc and "pro_required" not in doc
     ops = [
         {

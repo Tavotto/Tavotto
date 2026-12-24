@@ -44,6 +44,7 @@ from pathlib import Path, PurePosixPath
 
 from . import (
     ai_data_figure as adf,
+    ai_data_layout as layout_mod,
     ai_data_merge as merge_mod,
     ai_data_progress as progress,
     ai_data_purpose as purpose_mod,
@@ -782,9 +783,19 @@ def candidate_facts(values: adf.DataSummary, recipe: recipe_mod.FigureRecipe) ->
         if recipe.stack_err and out is not None:  # 类别 × 系列：每行一个类别，按原表的行报
             n = len(values.rows)
             return {**out, "rows": n, "drawn": n, "groups": None, "n_min": None, "n_max": None}
-        if (
-            recipe.stack_xs and out is not None
-        ):  # 每两列是一组 x / y：没画的按原表逐对数（与 `unplotted_rows` 同一份），长表里已经没有横轴不是数的那些点
+        by = recipe.stack_x if recipe.stack_factors else None
+        if by is not None and out is not None:  # 没写组别的行不进长表：它的测量值算进总数，不算画了
+            at = values.columns.index(by)
+            cols = [values.columns.index(c) for c in recipe.stack]
+            out["rows"] += sum(
+                adf.parse_cell(row[i])[0] == "numeric"
+                for row in values.rows
+                if not row[at].strip()
+                for i in cols
+            )
+        if out is not None and (
+            recipe.stack_xs or by is not None
+        ):  # 按对 / 按组别列：没画的按原表数（与 `unplotted_rows` 同一份），长表里已经没有那些行
             skipped = unplotted_rows(values, recipe)
             idx = {c: i for i, c in enumerate(values.columns)}
             out["skipped_missing"], out["skipped_other"] = _skipped_split(values, skipped, idx)
@@ -1139,6 +1150,14 @@ def unplotted_rows(values: adf.DataSummary, recipe) -> list[dict]:
                 stack_x=None,
             ),
         )
+    if recipe.stack_factors and recipe.stack_x is not None:
+        # 两个条件 × 表里的分组列：没写组别的行归不到任何一组（`apply_stack` 同一个判据），两次测量都没画
+        by = values.columns.index(recipe.stack_x)
+        return [
+            _unplotted(values, n, recipe.stack_x, "group_empty")
+            for n, row in enumerate(values.rows)
+            if not row[by].strip()
+        ]
     if (
         recipe.stack
     ):  # 把列当分组：被转的列都是纯数值列，空格 / NaN 是缺失（不是「没画」），没有横轴
@@ -1566,11 +1585,15 @@ def with_explicit_table(
     )
     if rel is None:
         return profile
+    header_row = (header_rows or {}).get(rel)
+    if region is not None and header_row is None:
+        # 块的第一格是图号（`Figure 6B`）、第二格才是列名：与列出这一块时读到的是同一行表头
+        header_row = layout_mod.titled_header(folder / PurePosixPath(rel), sheet, region)
     values = adf.inspect_data_source(
         folder / PurePosixPath(rel),
         sheet,
         v2=True,
-        header_row=(header_rows or {}).get(rel),
+        header_row=header_row,
         allow_large=True,
         region=region,
     )
