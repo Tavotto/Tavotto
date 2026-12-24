@@ -371,6 +371,11 @@ function reportAiRefreshFailed(reason: string, attempt: number): void {
   })
 }
 
+/** 这一轮此刻是不是画在助手对话里（右栏开着、停在助手、且属于当前选中的图） */
+function sessionOnScreen(id: string): boolean {
+  return document.querySelector(`[data-ai-session-id="${CSS.escape(id)}"]`) !== null
+}
+
 /**
  * 一次 AI 会话收尾时对用户说的话（状态栏）。直达路径（`ai.done` 到的时候会话已经在）和
  * 「事件先于 `aiRun` 响应、会话建好后才回放」的路径共用这一份。
@@ -434,6 +439,8 @@ function announceAiDone(ev: DonePayload) {
     setStatus(msg(taskKey, undefined, 'ai'), taskKey === 'status.aiTaskVerified' || taskKey === 'status.aiTaskPartial' ? 'info' : 'error')
     return
   }
+  // 没做成、而这一轮正显示在助手里：那里已经写着失败原因与出口，底部不再重复一句
+  if (ev.status !== 'done' && sessionOnScreen(ev.session)) return
   setStatus(
     msg(
       ev.status === 'done'

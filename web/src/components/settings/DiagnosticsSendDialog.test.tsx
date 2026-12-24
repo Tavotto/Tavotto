@@ -435,7 +435,7 @@ describe('发送', () => {
     const body = q('[data-diag-send-status]')!.textContent
     expect(body).toContain(ds('failure.rate_limited'))
     expect(body).toContain(ds('retryInMinutes', { count: 10 }))
-    expect(body).toContain(ds('failureHint'))
+    expect(q('[data-diag-send-fallback-save]')!.textContent, '先存下来的退路是一颗按钮').toBe(ds('save'))
     expect(q('[data-diag-send-confirm]')!.textContent).toBe(ds('retry'))
     startMock.mockResolvedValue(status({}))
     await click(q('[data-diag-send-confirm]'))
@@ -450,6 +450,7 @@ describe('发送', () => {
     await tick()
     expect(q('[data-diag-send-confirm]')).toBeNull()
     expect(q('[data-diag-send-close]')).not.toBeNull()
+    expect(q('[data-diag-send-fallback-save]')).not.toBeNull()
   })
 
   it('引擎比界面新：不认识的失败码按「意外结果」说，不空白', async () => {

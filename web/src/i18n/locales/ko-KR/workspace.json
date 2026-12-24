@@ -78,7 +78,7 @@
     "zoomAlt": "{{name}} 크게 미리 보기"
   },
   "autosave": {
-    "diskFailed": "디스크에 저장할 수 없습니다.",
+    "diskFailed": "디스크에 저장할 수 없습니다. 변경 사항은 임시로 보관됩니다.",
     "docConflict": "이 레이아웃이 다른 창에서 열려 있습니다. 두 창에서 동시에 편집하면 한쪽의 내용을 덮어쓰게 됩니다.",
     "staleOtherWindow": "다른 창에서 더 최신 버전을 저장했습니다."
   },
@@ -310,7 +310,7 @@
     "lock": "잠금(캔버스에서 클릭해도 선택되지 않음)",
     "lockedState": "잠김",
     "needRender": "“{{name}}” 그림의 요소 목록을 보려면 한 번 렌더링해야 합니다.",
-    "needRenderBusy": "“{{name}}” 그림의 요소 목록을 보려면 한 번 렌더링해야 합니다. {{progress}}",
+    "afterRender": "렌더링이 완료되면 그림 요소가 여기에 표시됩니다.",
     "noMatch": "일치하는 요소 없음",
     "readonly": "읽기 전용",
     "rowActions": "{{label}}의 작업",

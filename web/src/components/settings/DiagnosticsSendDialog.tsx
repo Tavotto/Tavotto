@@ -30,7 +30,8 @@ import { Dialog } from '../ui/Dialog'
 import { FieldGroup } from '../ui/FormSection'
 import { TextArea } from '../ui/Input'
 import { Select } from '../ui/Select'
-import { IconSlot } from '../ui/Icon'
+import { ICON_SIZE, IconSlot } from '../ui/Icon'
+import { CircleAlert } from '../ui/icons'
 import { CopyButton } from './CopyButton'
 import { saveDiagnosticsZip } from './diagnosticsSave'
 import { WeComDirectLine } from './WeComContact'
@@ -361,6 +362,8 @@ export function DiagnosticsSendDialog({
   }
 
   const send = () => {
+    // 上一次「没能保存」不盖住这次发送的结果
+    setSaveState((v) => (v === 'failed' ? 'idle' : v))
     const id = idRef.current
     if (!id || refreshing || (phase !== 'ready' && phase !== 'failed')) return
     if (useProjectStore.getState().switching || packagePj.current !== currentProjectId()) {
@@ -439,17 +442,18 @@ export function DiagnosticsSendDialog({
 
   // 状态文字住在页脚左侧、与按钮同一行：固定行高（两行 12px），超出截断（完整文字在 title 与 textContent 里）。
   // 收起态对话框因此紧凑，异步结果只换这一格里的字，「发送」按钮不动。
-  const line = (tone: 'plain' | 'danger' | 'ok' | 'warn', text: string, extra?: Record<string, string>) => (
+  const line = (tone: 'plain' | 'danger' | 'failed' | 'ok' | 'warn', text: string, extra?: Record<string, string>) => (
     <p
       className={cn(
         'line-clamp-2 min-w-0 text-xs leading-4',
         tone === 'plain' && 'text-ink-3',
         tone === 'danger' && 'text-danger-content',
+        tone === 'failed' && 'text-ink-2',
         tone === 'ok' && 'text-ok-content',
         tone === 'warn' && 'text-warn-content',
       )}
       title={text}
-      role={tone === 'danger' ? 'alert' : 'status'}
+      role={tone === 'danger' || tone === 'failed' ? 'alert' : 'status'}
       {...extra}
     >
       {text}
@@ -458,7 +462,6 @@ export function DiagnosticsSendDialog({
   const failureLine = [
     packageGone ? ds('packageGone') : failureText(status?.code),
     retryText(status?.retry_after),
-    packageGone ? null : ds('failureHint'),
   ]
     .filter(Boolean)
     .join(' ')
@@ -473,7 +476,15 @@ export function DiagnosticsSendDialog({
       {phase === 'ready' && cancelledNotice && line('plain', ds('cancelled'))}
       {phase === 'sending' && line('plain', progress)}
       {phase === 'cancelling' && line('plain', ds('progress.cancelling'))}
-      {phase === 'failed' && line('danger', failureLine, { 'data-diag-send-failure': status?.code ?? '' })}
+      {/* 失败：颜色只在图标上，字用正文色；「先存下来」是旁边的一颗按钮，不再写成一句话 */}
+      {phase === 'failed' && (
+        <>
+          <IconSlot aria-hidden className="text-xs text-danger">
+            <CircleAlert size={ICON_SIZE.sm} />
+          </IconSlot>
+          {line('failed', saveState === 'failed' ? ds('saveFailed') : failureLine, { 'data-diag-send-failure': status?.code ?? '' })}
+        </>
+      )}
       {phase === 'unknown' && status?.report_id && (
         <>
           <p className="min-w-0 text-xs leading-4 text-warn-content" role="alert" title={ds('unknownOutcome')} data-diag-send-unknown>
@@ -533,7 +544,12 @@ export function DiagnosticsSendDialog({
           <Button variant="ghost" size="lg" onClick={cancelSending} disabled={phase === 'cancelling'} data-diag-send-cancel>
             {ds('cancelSending')}
           </Button>
-        ) : phase === 'done' || (!packageGone && (closeOnly || nonRetryableFailure)) ? undefined : (
+        ) : phase === 'failed' && !packageGone ? (
+          // 发不出去时的退路就在手边（右上角的 × 照样关闭），不用展开「附带诊断包」去找
+          <Button variant="ghost" size="lg" onClick={save} loading={refreshing} data-diag-send-fallback-save>
+            {saveState === 'saved' ? ds('saved') : ds('save')}
+          </Button>
+        ) : phase === 'done' || (!packageGone && closeOnly) ? undefined : (
           <Button variant="ghost" size="lg" onClick={() => onOpenChange(false)} data-diag-send-dismiss>
             {ds('close')}
           </Button>

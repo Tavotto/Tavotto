@@ -424,7 +424,7 @@
     "recoverLoading": "検索中…",
     "recoverMore": "さらに表示",
     "recoverOtherHint": "所属プロジェクトは不明です。復元すると、このプロジェクトにコピーが作成されます。",
-    "recoverOtherTitle": "このコンピューター上のその他のレイアウト（所属未確認）",
+    "recoverOtherTitle": "このコンピューター上のその他のレイアウト",
     "recoverProjectTitle": "このコンピューター上にあるこのプロジェクトのレイアウト",
     "recoverReopened": "このコピーは以前に復元済みのため、そのまま開きました：{{name}}",
     "recoverRetry": "再試行",
@@ -1748,7 +1748,6 @@
         "done": "完了",
         "retryInMinutes_other": "約 {{count}} 分後に、もう一度お試しください。",
         "retryInHours_other": "約 {{count}} 時間後に、もう一度お試しください。",
-        "failureHint": "診断データを保存して、開発者に直接送ることもできます。",
         "failure": {
           "network": "診断サービスに接続できませんでした。ネットワークを確認して、もう一度お試しください。",
           "timeout": "診断サービスから時間内に応答がありませんでした。しばらくしてから、もう一度お試しください。",
