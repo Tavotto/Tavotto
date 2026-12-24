@@ -187,7 +187,8 @@ order: 240
   看护：`components/left/elementTreeGroups.test.tsx`、`inspector/groupInspector.test.tsx`、
   `roles/hierarchy.test.ts`、`inspector/colorScalePanels.test.tsx`、`e2e/shared-colorbar-group.spec.ts`。
 - **左栏「项目」抽屉（2026-09-24；轨名 2026-10-07 起与短名同为「项目」）**：切项目的列表**只有一份**，住在
-  `components/left/WorkspaceList.tsx`（当前 · 收藏 · 最近，最近不截断）。**抽屉的行**：`ProjectPickerRow.ProjectRow`（44px；Project Picker「全部项目」自 2026-10-28 起不再用它——那一屏是手帐索引页，行是 `ProjectIndexRow`，
+  `components/left/WorkspaceList.tsx`（当前 · 收藏 · 最近，最近不截断）。当前项目卡下面是「项目里的排版」（`left/ProjectLayouts.tsx`，2026-12-24）：清单与「打开排版」同一份 `/api/layouts`，
+  打开也同走 `store/openProjectLayout`，不许另写一条读排版的路；行序跟清单走，正开着的那份只标选中、不挪位置，没存进项目的列在最前。**抽屉的行**：`ProjectPickerRow.ProjectRow`（44px；Project Picker「全部项目」自 2026-10-28 起不再用它——那一屏是手帐索引页，行是 `ProjectIndexRow`，
   「•」· 名字 · 虚点引线 · 短日期，单击 / 聚焦选中、双击 / Enter 打开，打开 / 在 Finder 中显示 / 从列表移除都在右栏详情卡里）。抽屉的行有菜单
   （`ui/RowMenu`：⋯ / 右键 / ⇧F10）、两处同一套键位（一列一个 Tab 停靠点 `left/rovingList`——每次渲染后归一，子组件自己展开挂出的新行（Picker 的失效组）由它对整列子树的 MutationObserver 再归一一次，Codex #832；↑↓ / Home / End 走行，Enter 打开，
   收藏行 ⌥↑ / ⌥↓ 与菜单的上移 / 下移、拖动同一个按路径的 move，拖动时画 `dropLineClass` 落点线）。当前项目是顶上一张
