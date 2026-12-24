@@ -1,9 +1,7 @@
-"""没有名字证据、但数据本身说得清的几种表（ADR 0178 修订 2026-12-25）：各列互不相关的宽表按「每列是一组」画，「组别」1 / 2 / 3 当分组，
+"""列名已经写明、原来没认出来的几种写法（ADR 0178 修订 2026-12-25）：「组别」1 / 2 / 3 当分组，
 火山图认得更多列名写法。每条都带反例。"""
 
 from __future__ import annotations
-
-import random
 
 import pytest
 
@@ -19,35 +17,6 @@ def summary(tmp_path, header, rows):
     p = tmp_path / "t.csv"
     p.write_text("\n".join(",".join(map(str, r)) for r in (header, *rows)) + "\n", encoding="utf-8")
     return adf.inspect_data_source(p, v2=True)
-
-
-def independent(n=20, k=3, seed=4):
-    rng = random.Random(seed)
-    return [[round(rng.gauss(10 + j, 2), 3) for j in range(k)] for _ in range(n)]
-
-
-def test_unrelated_columns_with_telling_names_are_groups(tmp_path):
-    s = summary(tmp_path, ["NP", "Stroma", "Marrow"], independent())
-    assert R.named_groups(s) == ("NP", "Stroma", "Marrow")
-
-
-@pytest.mark.parametrize("header", [["A", "B", "C"], ["rep1", "rep2", "rep3"]])
-def test_names_that_say_nothing_stay_an_alternative(tmp_path, header):
-    assert R.named_groups(summary(tmp_path, header, independent())) is None
-
-
-def test_related_columns_are_measurements_of_one_object(tmp_path):
-    rng = random.Random(1)
-    rows = []
-    for _ in range(30):
-        base = rng.gauss(60, 12)
-        rows.append([round(base + rng.gauss(0, 5), 2) for _ in range(3)])
-    s = summary(tmp_path, ["rating", "complaints", "learning"], rows)
-    assert R.groups_reading(s) and R.named_groups(s) is None
-
-
-def test_two_unrelated_columns_stay_an_alternative(tmp_path):
-    assert R.named_groups(summary(tmp_path, ["Stroma", "Marrow"], independent(k=2))) is None
 
 
 CODED = [[g, round(5 + g + i * 0.37 % 1, 2)] for g in (1, 2, 3) for i in range(6)]

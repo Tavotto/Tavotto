@@ -339,17 +339,6 @@ def sampled_groups(cols: Sequence[str]) -> bool:
     )
 
 
-_BLANK_NAME = re.compile(
-    r"^\W*(?:[a-z]|col(?:umn)?|rep(?:licate|eat)?|sample|series|group|data|value|var|重复|样本|样品|数据|列)?[\s_.\-]*\d*\W*$",
-    re.I,
-)
-
-
-def telling_names(cols: Sequence[str]) -> bool:
-    """每个列名都有含义：单个字母（`A`、`B`）、编号（`rep1`、`Sample 2`）说不出这一列是什么。"""
-    return not any(_BLANK_NAME.match(c.rsplit(" · ", 1)[-1].strip()) for c in cols)
-
-
 _GROUP_HEADING = re.compile(
     r"^(?:(?:treatment|study|experimental)[\s_]*)?(?:groups?|grp|arm)(?:[\s_]*(?:id|no\.?|code))?$"
     r"|^(?:组别|分组|组|处理组)(?:编码|编号)?$",
