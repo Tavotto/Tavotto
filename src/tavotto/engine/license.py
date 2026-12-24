@@ -305,11 +305,10 @@ def _store_dir():
     （Windows 安装目录里的许可证全文 `LICENSE`，不分大小写）→ 用 `pro-license/`。绝不动那个文件。
 
     **固定在正式版的数据目录下，与产品通道无关**（ADR 0234）：同一台电脑上正式版与测试版共用设备密钥与令牌，只占一个设备名额。"""
-    root = config.data_dir(channel=brand.CHANNEL_STABLE)
-    alt = root / ALT_DIR_NAME
+    alt = config.data_dir(channel=brand.CHANNEL_STABLE) / ALT_DIR_NAME
     if alt.is_dir():
         return alt
-    legacy = root / DIR_NAME
+    legacy = config.data_dir(channel=brand.CHANNEL_STABLE) / DIR_NAME
     if legacy.is_dir() or not legacy.exists():
         return legacy
     return alt
