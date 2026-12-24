@@ -481,7 +481,7 @@ test('试运行撞上依赖门：直接弹一键修复框，稍后可重开；�
   const dialog = page.locator('[data-dialog="dependency-prepare"]')
   await expect(dialog).toBeVisible()
   await expect(dialog).toBeInViewport()
-  await expect(dialog).toContainText('这个脚本还缺 adjusttext，点一下自动装好。')
+  await expect(dialog).toContainText('这个脚本缺少 adjusttext，可一键安装。')
   await expect(dialog.locator('[data-dependency-prepare-start]')).toHaveText('一键修复')
   await expect(page.getByText('可能需要原环境')).toHaveCount(0)
   expect(probes).toBe(1)
@@ -492,7 +492,7 @@ test('试运行撞上依赖门：直接弹一键修复框，稍后可重开；�
   await expect(reopen).toBeVisible()
   await reopen.click()
   await expect(dialog).toBeVisible()
-  await expect(dialog).toContainText('这个脚本还缺 adjusttext，点一下自动装好。')
+  await expect(dialog).toContainText('这个脚本缺少 adjusttext，可一键安装。')
   expect(probes).toBe(1)
 
   // 页脚 start 槽的「不准备，直接运行」（2026-10-07 设计审计 §10.2，不再埋在「详情」里）：真 `POST /api/engine/dependencies/skip`，
