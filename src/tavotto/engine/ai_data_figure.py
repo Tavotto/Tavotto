@@ -5073,23 +5073,42 @@ def _unit_id(text: str) -> str:
     return " ".join(f"{k}{v if v != 1 else ''}" for k, v in sorted(parts.items(), key=str)) or t
 
 
-def _bracket_unit(column: str, columns=()) -> str | None:
-    """列名末尾括号里的单位（规范写法）；括号里不是单位 = None。同一个名字、括号里各是一个字母的几列（`Weight (M)`、`Weight (F)`）写的是组名，
-    不是单位：字母里有一个不是单位（`A` / `B`），或恰好是 `M` 与 `F`（性别）。都是单位的照单位算（`Duration (s)` 与 `Duration (h)`）。"""
+def _sheet_letters(summary: DataSummary) -> dict[str, str]:
+    """每一列在原表里的列号（`B`、`AA`）：重名列加的就是它（`_unique_names`）。只读一块的从那一块的首列数起，删掉的分隔列也占一个列号。"""
+    start = re.match(r"[A-Z]+", summary.region or "")
+    col0 = 0
+    for ch in start.group() if start else "":
+        col0 = col0 * 26 + ord(ch) - 64
+    col0 = max(col0 - 1, 0)
+    names, drop = summary.header_layers[1:] if summary.header_layers else (summary.columns, ())
+    kept = (k for k in itertools.count() if k not in drop)
+    return {name: col_letter(col0 + k) for name, k in zip(names, kept)}
+
+
+def _bracket_unit(column: str, summary: DataSummary | None = None) -> str | None:
+    """列名末尾括号里的单位（规范写法）；括号里不是单位 = None。同一个名字的几列，括号里写的是下面几种时不是单位：各自在原表里的列号
+    （重名列由 `_unique_names` 加上的，`Signal (A)`、`Signal (C)`）；各一个字母、其中有一个不是单位（`A` / `B`）；恰好是 `M` 与 `F`（性别）。
+    其余照单位算（`Duration (s)` 与 `Duration (h)`）。"""
     m = _NAME_BRACKET.search(column)
     inner = m.group(1).strip() if m else ""
     if not inner or not _unit_cell(inner):
         return None
-    if len(inner) == 1:
+    if summary is not None and len(inner) == 1:
         stem = column[: m.start()].strip().casefold()
-        letters = {
-            o.group(1).strip()
-            for c in columns
+        same = {
+            c: o.group(1).strip()
+            for c in summary.columns
             if (o := _NAME_BRACKET.search(c)) and c[: o.start()].strip().casefold() == stem
         }
-        groups = letters == {"M", "F"} or not all(map(_unit_cell, letters))
-        if len(letters) > 1 and all(len(x) == 1 for x in letters) and groups:
-            return None
+        if len(set(same.values())) > 1:
+            letters = _sheet_letters(summary)
+            if all(letters.get(c) == x for c, x in same.items()):
+                return None
+            found = set(same.values())
+            if all(len(x) == 1 for x in found) and (
+                found == {"M", "F"} or not all(map(_unit_cell, found))
+            ):
+                return None
     return _unit_id(inner)
 
 
@@ -5099,7 +5118,7 @@ def column_unit(column: str, summary: DataSummary | None = None) -> str | None:
     key = unit_key(column)
     if key:
         return key
-    named = _bracket_unit(column, summary.columns if summary is not None else ())
+    named = _bracket_unit(column, summary)
     if named or summary is None or not summary.col_units:
         return named
     unit = summary.col_units.get(column)
@@ -5115,7 +5134,7 @@ def unit_shown(columns, summary: DataSummary | None) -> str:
     if unit_key(col):
         return unit
     m = _NAME_BRACKET.search(col)
-    if m and _bracket_unit(col, summary.columns if summary is not None else ()):
+    if m and _bracket_unit(col, summary):
         inner = m.group(1).strip()
         return UNITS.get(inner, inner)
     return summary.col_units.get(col, unit) if summary is not None else unit
