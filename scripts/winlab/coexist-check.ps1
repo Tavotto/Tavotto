@@ -152,6 +152,10 @@ try {
   Emit 'r1:both-running' ((Test-Alive $rs) -and (Test-Alive $rb)) "stable=$(Test-Alive $rs) beta=$(Test-Alive $rb)"
   Stop-App 'r1:stop:beta' $rb
   Emit 'r1:stable-running:beta-closed' ((Test-Alive $rs) -and -not $editor.HasExited) "app=$(Test-Alive $rs)"
+  # the beta is removed while the stable app and editor are in use: the very same processes must survive it
+  Uninstall 'r1-inuse' $B
+  Emit 'r1-inuse:stable-running:beta-uninstalled' ((Test-Alive $rs) -and -not $editor.HasExited) "app=$(Test-Alive $rs) editor=$(-not $editor.HasExited)"
+  Install 'r1-inuse' $B
   $editor.Kill($true); $editor.WaitForExit(10000) | Out-Null
   Stop-App 'r1:stop:stable' $rs
 

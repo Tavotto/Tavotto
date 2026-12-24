@@ -32,7 +32,7 @@ def _script_steps() -> list[str]:
     body = PS[PS.index("New-Item -ItemType Directory -Force $Evidence") :]
     out: list[str] = []
     pat = re.compile(
-        r"(?P<app>\b(?:Un)?[Ii]nstall) '(?P<rnd>r\d)' (?P<which>\$[SB])\b"
+        r"(?P<app>\b(?:Un)?[Ii]nstall) '(?P<rnd>r\d[\w-]*)' (?P<which>\$[SB])\b"
         r"|\b(?:Emit|Start-App|Stop-App|Test-StableOwns|Test-License|Test-Untouched) '(?P<step>[^']+)'"
     )
     for m in pat.finditer(body):
@@ -65,6 +65,13 @@ def test_both_orders_and_both_departures_are_covered():
     at = steps.index
     assert at("r1:install:stable") < at("r1:install:beta") < at("r1:uninstall:beta")
     assert at("r1:uninstall:beta") < at("r1:start:stable-after") < at("r1:uninstall:stable")
+    # 卸测试版时正式版与编辑器必须还开着（中间一停，卸载器结束它们也看不出来）
+    used = steps[at("r1:editor-connected") : at("r1-inuse:stable-running:beta-uninstalled")]
+    assert "r1-inuse:uninstall:beta" in used and "r1:stop:stable" not in used
+    assert at("r1-inuse:stable-running:beta-uninstalled") < at("r1:stop:stable")
+    assert PS.index("Uninstall 'r1-inuse' $B") < PS.index(
+        "$editor.Kill($true); $editor.WaitForExit"
+    )
     assert at("r2:install:beta") < at("r2:install:stable") < at("r2:uninstall:stable")
     assert at("r2:uninstall:stable") < at("r2:start:beta-after") < at("r2:uninstall:beta")
 
