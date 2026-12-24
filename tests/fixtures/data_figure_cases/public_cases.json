@@ -3435,8 +3435,8 @@
      "offset_lines"
     ]
    },
-   "status": "wrong",
-   "cause": "wrong_layout",
+   "status": "ok",
+   "cause": null,
    "structure": {
     "region": "B3:I2052",
     "header_rows": [
