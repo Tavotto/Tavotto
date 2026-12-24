@@ -251,12 +251,8 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          jar="$RUNNER_TEMP/tla2tools.jar"
-          curl --proto '=https' --proto-redir '=https' --fail --silent --show-error --location \
-            --retry 3 --connect-timeout 10 --max-time 60 \
-            --output "$jar" https://github.com/tlaplus/tlaplus/releases/download/v1.8.0/tla2tools.jar
           PATH="$JAVA_HOME_21_X64/bin:$PATH" python -I -B scripts/dev/startup_models/check.py \
-            "$jar" "$RUNNER_TEMP/tavotto-models"
+            scripts/dev/startup_models/tla2tools-1.8.0.jar "$RUNNER_TEMP/tavotto-models"
       - name: 上传协议检查证据与反例
         if: always() && steps.protocol-models.outcome != 'skipped'
         continue-on-error: true
@@ -991,13 +987,15 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { shard: 1, browsers: "chromium", projects: "--project=chromium --shard=1/5", others: "--project=chromium --shard=2/5|--project=chromium --shard=3/5|--project=chromium --shard=4/5|--project=chromium --shard=5/5|--project=webkit|--project=chromium-en" }
-          - { shard: 2, browsers: "chromium", projects: "--project=chromium --shard=2/5", others: "--project=chromium --shard=1/5|--project=chromium --shard=3/5|--project=chromium --shard=4/5|--project=chromium --shard=5/5|--project=webkit|--project=chromium-en" }
-          - { shard: 3, browsers: "chromium", projects: "--project=chromium --shard=3/5", others: "--project=chromium --shard=1/5|--project=chromium --shard=2/5|--project=chromium --shard=4/5|--project=chromium --shard=5/5|--project=webkit|--project=chromium-en" }
-          - { shard: 4, browsers: "chromium", projects: "--project=chromium --shard=4/5", others: "--project=chromium --shard=1/5|--project=chromium --shard=2/5|--project=chromium --shard=3/5|--project=chromium --shard=5/5|--project=webkit|--project=chromium-en" }
-          - { shard: 5, browsers: "chromium", projects: "--project=chromium --shard=5/5", others: "--project=chromium --shard=1/5|--project=chromium --shard=2/5|--project=chromium --shard=3/5|--project=chromium --shard=4/5|--project=webkit|--project=chromium-en" }
-          - { shard: 6, browsers: "webkit", projects: "--project=webkit", others: "--project=chromium --shard=1/5|--project=chromium --shard=2/5|--project=chromium --shard=3/5|--project=chromium --shard=4/5|--project=chromium --shard=5/5|--project=chromium-en" }
-          - { shard: 7, browsers: "chromium", projects: "--project=chromium-en", others: "--project=chromium --shard=1/5|--project=chromium --shard=2/5|--project=chromium --shard=3/5|--project=chromium --shard=4/5|--project=chromium --shard=5/5|--project=webkit" }
+          - { shard: 1, browsers: "chromium", projects: "--project=chromium --shard=1/7", others: "--project=chromium --shard=2/7|--project=chromium --shard=3/7|--project=chromium --shard=4/7|--project=chromium --shard=5/7|--project=chromium --shard=6/7|--project=chromium --shard=7/7|--project=webkit|--project=chromium-en" }
+          - { shard: 2, browsers: "chromium", projects: "--project=chromium --shard=2/7", others: "--project=chromium --shard=1/7|--project=chromium --shard=3/7|--project=chromium --shard=4/7|--project=chromium --shard=5/7|--project=chromium --shard=6/7|--project=chromium --shard=7/7|--project=webkit|--project=chromium-en" }
+          - { shard: 3, browsers: "chromium", projects: "--project=chromium --shard=3/7", others: "--project=chromium --shard=1/7|--project=chromium --shard=2/7|--project=chromium --shard=4/7|--project=chromium --shard=5/7|--project=chromium --shard=6/7|--project=chromium --shard=7/7|--project=webkit|--project=chromium-en" }
+          - { shard: 4, browsers: "chromium", projects: "--project=chromium --shard=4/7", others: "--project=chromium --shard=1/7|--project=chromium --shard=2/7|--project=chromium --shard=3/7|--project=chromium --shard=5/7|--project=chromium --shard=6/7|--project=chromium --shard=7/7|--project=webkit|--project=chromium-en" }
+          - { shard: 5, browsers: "chromium", projects: "--project=chromium --shard=5/7", others: "--project=chromium --shard=1/7|--project=chromium --shard=2/7|--project=chromium --shard=3/7|--project=chromium --shard=4/7|--project=chromium --shard=6/7|--project=chromium --shard=7/7|--project=webkit|--project=chromium-en" }
+          - { shard: 6, browsers: "chromium", projects: "--project=chromium --shard=6/7", others: "--project=chromium --shard=1/7|--project=chromium --shard=2/7|--project=chromium --shard=3/7|--project=chromium --shard=4/7|--project=chromium --shard=5/7|--project=chromium --shard=7/7|--project=webkit|--project=chromium-en" }
+          - { shard: 7, browsers: "chromium", projects: "--project=chromium --shard=7/7", others: "--project=chromium --shard=1/7|--project=chromium --shard=2/7|--project=chromium --shard=3/7|--project=chromium --shard=4/7|--project=chromium --shard=5/7|--project=chromium --shard=6/7|--project=webkit|--project=chromium-en" }
+          - { shard: 8, browsers: "webkit", projects: "--project=webkit", others: "--project=chromium --shard=1/7|--project=chromium --shard=2/7|--project=chromium --shard=3/7|--project=chromium --shard=4/7|--project=chromium --shard=5/7|--project=chromium --shard=6/7|--project=chromium --shard=7/7|--project=chromium-en" }
+          - { shard: 9, browsers: "chromium", projects: "--project=chromium-en", others: "--project=chromium --shard=1/7|--project=chromium --shard=2/7|--project=chromium --shard=3/7|--project=chromium --shard=4/7|--project=chromium --shard=5/7|--project=chromium --shard=6/7|--project=chromium --shard=7/7|--project=webkit" }
     permissions:
       contents: read
     runs-on: windows-latest
