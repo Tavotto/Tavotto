@@ -78,7 +78,7 @@
     "zoomAlt": "{{name}} 大图预览"
   },
   "autosave": {
-    "diskFailed": "没能保存到磁盘。",
+    "diskFailed": "没能保存到磁盘，改动已暂存。",
     "docConflict": "这份排版已在另一个窗口打开，同时编辑会互相覆盖。",
     "staleOtherWindow": "另一个窗口保存了更新的版本。"
   },
@@ -335,7 +335,7 @@
     "lock": "锁定（画布点击跳过）",
     "lockedState": "已锁定",
     "needRender": "「{{name}}」的元素清单需要渲染一次。",
-    "needRenderBusy": "「{{name}}」的元素清单需要渲染一次。{{progress}}",
+    "afterRender": "渲染成功后，这里会显示图内元素。",
     "noMatch": "没有匹配的元素",
     "readonly": "只读",
     "rowActions": "{{label}} 的操作",
@@ -955,7 +955,7 @@
     "contextBarLabel": "工作区位置",
     "crumbsLabel": "当前对象",
     "emptyHint": "从素材库选一张图放到画布上。",
-    "emptyHintNoAssets": "把 PDF/PNG 或绘图脚本放进项目目录，就会出现在素材库。",
+    "emptyHintNoAssets": "把图片或绘图脚本放进项目文件夹即可。",
     "emptyTitle": "画布是空的",
     "pickLayoutOnly": "只能整体移动、缩放、裁剪",
     "pickNote": "点按一张图即可添加，也可以从左侧素材库拖入。",
