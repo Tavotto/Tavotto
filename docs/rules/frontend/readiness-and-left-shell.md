@@ -271,11 +271,14 @@ order: 240
   - 哪一处写成什么只由 `styleops/` 的 WASM 内核定，前端只编码、解码；内核没加载出来就提示未能套用，不写第二份规则。
   - 原本不同的颜色不许变成一种，跨类（线与散点）与多项叠加也算，判在 `planBrush`；例外只有用户明确选的「统一颜色」。
   - 套用只在用户点图后渲染那一张。从读到元素表到写入之间不许有 `await`；等待中的图在按 Esc、切换文档后作废。
+  - 整张画布 / 整份排版（`applyBrushToAll`）：全部读完才写，写之前停下一处都不改；每块画布一条历史（`setOverridesOnCanvas`），
+    收边距用 `amendLast` 的 `canvasId` 并进去。没打开的排版不改，按钮不写「整个项目」。
+    进度与结果由 `BrushMap` 画成缩略版面，不写可见的句子；整句只进 `role="status"` 给读屏。
   - 收回边距时只比真正送去计算的输入（`fitInput`），不比面板对象本身：系统会写回出图快照等派生字段。
   - 卡片里有什么就套用什么：不加开关，不加「已选几项」。
   - 来源用的是内置色系时，目标图多出的颜色从同一色系接着取（`fillFromScheme`）；移除的那一条、用户自选的颜色都不补。
   - 看护：`lib/styleBrush.test.ts`、`store/brushStore.test.ts`、`e2e/style-brush.spec.ts`、
-    `scripts/dev/startup_models/StyleBrush.tla`、`styleops/src/proofs.rs`。
+    `scripts/dev/startup_models/StyleBrush.tla`、`StyleBrushBatch.tla`、`styleops/src/proofs.rs`。
 - **画布档的「配色」一节（ADR 0210 方向 A，入口 2026-11-30 起随 1.0 打开）**：`components/left/CanvasPaletteSection.tsx`，挂在
   `CanvasStyleLayer` 的行之后，只在 `lib/paletteUi.paletteUi()` 为真时渲染（总开关常量 `RECOMMENDED_PALETTE_UI = true`；
   开发键 `tavotto.dev.paletteUi = '1'` 保留，常量为 `false` 时才起作用）。方案下拉 = `ui/SearchSelect` 的 `grouped`
