@@ -110,7 +110,8 @@ export function LineStylePicker({
         <PickerTrigger
           ariaLabel={ariaLabel}
           mixed={current === undefined}
-          preview={current && <LinePreview style={current.value} />}
+          // 不画线时没有样张可看，不留空位，「无」与上下几行左对齐
+          preview={current && dashKey(current.value) !== 'none' && <LinePreview style={current.value} />}
         >
           {current?.label}
         </PickerTrigger>

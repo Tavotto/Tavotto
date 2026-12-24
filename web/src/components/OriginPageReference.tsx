@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { sniffImageMime } from '@/lib/aiAttachments'
 import { enginePreviewPngSnapshot } from '@/lib/api'
@@ -9,22 +9,25 @@ import type { PanelObject } from '@/types/document'
 import { Dialog } from './ui/Dialog'
 import { Button } from './ui/Button'
 
-function PageImage({ src, label, kind, caption = true }: {
+function PageImage({ src, label, kind, caption = true, action }: {
   src?: string; label: string; kind: 'native' | 'file' | 'edited'; caption?: boolean
+  /** 图下方的按钮；读不出图时跟着提示一起居中 */
+  action?: ReactNode
 }) {
   const { t } = useTranslation('workspace')
   const [failed, setFailed] = useState(false)
   return <figure className="flex w-full min-w-0 flex-col gap-2">
     {caption && <figcaption className="type-meta">{label}</figcaption>}
     {failed || !src
-      ? <p role="status" className="type-meta flex min-h-56 items-center justify-center">{kind === 'file' ? t('topbar.originReferencePngFailed')
-        : t(kind === 'native' ? 'topbar.originThumbnailUnavailable' : 'topbar.originEditedPreviewFailed')}</p>
+      ? <div className="flex min-h-56 flex-col items-center justify-center gap-3"><p role="status" className="type-meta">{kind === 'file' ? t('topbar.originReferencePngFailed')
+        : t(kind === 'native' ? 'topbar.originThumbnailUnavailable' : 'topbar.originEditedPreviewFailed')}</p>{action}</div>
       : <img data-origin-reference-image={kind === 'edited' ? 'edited' : 'native'} src={src} alt={label}
           className="block max-h-[60vh] w-full object-contain object-top" onError={() => setFailed(true)} />}
+    {!failed && src && action && <div>{action}</div>}
   </figure>
 }
 
-function LocalReference({ png, label, caption }: { png: Blob; label: string; caption?: boolean }) {
+function LocalReference({ png, label, caption, action }: { png: Blob; label: string; caption?: boolean; action?: ReactNode }) {
   const [image, setImage] = useState<{ png: Blob; url?: string }>()
   useEffect(() => {
     let active = true
@@ -50,24 +53,24 @@ function LocalReference({ png, label, caption }: { png: Blob; label: string; cap
     }
   }, [png])
   if (image?.png !== png) return null
-  return <PageImage src={image.url} kind={png instanceof File ? 'file' : 'native'} label={label} caption={caption} />
+  return <PageImage src={image.url} kind={png instanceof File ? 'file' : 'native'} label={label} caption={caption} action={action} />
 }
 
 function OriginalPage({ url }: { url: string }) {
   const { t } = useTranslation('workspace')
   const input = useRef<HTMLInputElement>(null)
   const [original, setOriginal] = useState<File>()
+  const choose = <Button variant="secondary" onClick={() => input.current?.click()}>{t('topbar.chooseOriginReferencePng')}</Button>
   return <div className="flex min-w-0 flex-col items-start gap-2">
     {original
-      ? <LocalReference png={original} label={original.name} />
-      : <PageImage src={url} kind="native" label={t('topbar.originSavedThumbnail')} />}
+      ? <LocalReference png={original} label={original.name} action={choose} />
+      : <PageImage src={url} kind="native" label={t('topbar.originSavedThumbnail')} action={choose} />}
     <input hidden ref={input} type="file" accept="image/png,.png" data-origin-reference-file
       onChange={event => {
         const file = event.target.files?.[0]
         if (file) setOriginal(file)
         event.target.value = ''
       }} />
-    <Button variant="secondary" onClick={() => input.current?.click()}>{t('topbar.chooseOriginReferencePng')}</Button>
   </div>
 }
 
