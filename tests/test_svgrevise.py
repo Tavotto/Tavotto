@@ -256,3 +256,23 @@ def test_new_relations_are_listed_for_the_user(canvas):
     ]
     assert all(k["boxes"] for k in got)
     assert cp.revision_links(ops, [], canvas) == []
+
+
+def test_relations_survive_the_second_look(canvas, model):
+    # 序号写在第一轮的稿子里；第二轮改了别处，箭头仍要认得出来（真模型 2026-12-24：六条全误报「没找到」）
+    said, answers = model
+    old = _tag(sr.write(canvas["objects"], PAGE), "<line")
+    listed = ["1 | 泵 -> 储罐 | 送水"]
+    answers.append(
+        {
+            "edits": [{"old": old, "new": old.replace("<line ", "<line data-link='1' ")}],
+            "links": listed,
+        }
+    )
+    first = cp.ask_vector_edits("标出流向", canvas)
+    answers.append({"edits": [{"old": ">Tank<", "new": ">Vessel<"}]})
+    better = cp.look_again(first, "标出流向", canvas)
+    assert listed[0] in said[-1][1] and "data-link='1'" in said[-1][1]
+    assert better["revision"]["links"] == listed
+    (link,) = cp.revision_links(better["ops"], listed, canvas)
+    assert link["issue"] is None and link["boxes"]
