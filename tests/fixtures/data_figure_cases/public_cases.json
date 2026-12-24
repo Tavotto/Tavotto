@@ -4013,8 +4013,8 @@
      "ecdf_groups"
     ]
    },
-   "status": "wrong",
-   "cause": "wrong_method",
+   "status": "ok",
+   "cause": null,
    "structure": {
     "region": "A3:E407",
     "header_rows": [

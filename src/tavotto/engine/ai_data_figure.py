@@ -3972,6 +3972,46 @@ def profile_folder(root: str | Path, header_rows: dict[str, int] | None = None) 
 
 
 # --------------------------------------------------------------------------- 数值列里夹着的文字格：读表时套的规则
+def km_curves(header, rows, x, ys):
+    """逐个个体的记录 → 每组一条 Kaplan–Meier 曲线 `(时间, 生存率, 删失时间, 删失处的生存率, 个体数)`。
+    一行一个个体：`x` 是时间（≥ 0），`ys` 里恰好一列有值，1 = 事件、0 = 删失。同一时刻先算事件、再移除删失；从 (0, 1) 起，
+    延伸到该组最后一次观察。与表头逐格相同的行（表里重复写的表头）和空行不是个体；别的不合格行直接报错，不悄悄丢。
+    **这是运行时函数**：父进程算期望值与生成的脚本调用同一份源码。"""
+    xi = header.index(x)
+    yis = [header.index(y) for y in ys]
+    seen = [{} for _ in ys]
+    for row in rows:
+        cells = [c.strip() for c in row]
+        if cells == list(header) or not any(cells):
+            continue
+        kind, t = parse_cell(cells[xi])
+        have = [(j, parse_cell(cells[i])) for j, i in enumerate(yis) if cells[i]]
+        if kind != "numeric" or not 0 <= t < math.inf or len(have) != 1:
+            raise ValueError(f"not one record per row: {cells}")
+        j, (value_kind, event) = have[0]
+        if value_kind != "numeric" or event not in (0, 1):
+            raise ValueError(f"not an event (1) or censored (0) mark: {cells}")
+        at = seen[j].setdefault(t, [0, 0])
+        at[0 if event == 1 else 1] += 1
+    out = []
+    for counts in seen:
+        total = at_risk = sum(d + c for d, c in counts.values())
+        level = 1.0
+        times, surv, censor_times, censor_surv = [0.0], [1.0], [], []
+        for t in sorted(counts):
+            events, censored = counts[t]
+            if events:
+                level *= 1 - events / at_risk
+            times.append(t)
+            surv.append(level)
+            if censored:
+                censor_times.append(t)
+                censor_surv.append(level)
+            at_risk -= events + censored
+        out.append((times, surv, censor_times, censor_surv, total))
+    return out
+
+
 def apply_cells(header, rows, rules):
     """数值列里夹着的文字格（`<0.1`、`n/a`、`12.5*`）按用户选定的规则处理，**只改这次读到的内存里的副本，不碰文件**。
     **这是运行时函数**：父进程算期望值与生成的脚本调用同一份源码（`inspect.getsource` 内嵌进公共模块）。

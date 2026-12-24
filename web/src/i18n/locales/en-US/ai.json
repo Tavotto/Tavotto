@@ -748,6 +748,14 @@
         "title": "One line per subject",
         "why": "Repeated measures of the same subject are joined, so you see how each one changes."
       },
+      "step_line": {
+        "title": "Step line",
+        "why": "Each value holds until the next record, showing how survival falls over time."
+      },
+      "km_curve": {
+        "title": "Survival curves",
+        "why": "Kaplan–Meier survival computed from the record of each subject: 1 is an event, 0 is censored (shown as a tick)."
+      },
       "paired_lines": {
         "title": "Paired lines",
         "why": "Each subject's measurements under the two conditions are joined by a line, showing how each subject changed."

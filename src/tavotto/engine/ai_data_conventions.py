@@ -23,6 +23,8 @@ CONVENTIONS = (
     "zero_line",
     "phasor",
     "subjects",
+    "survival",
+    "kaplan_meier",
 )
 
 _BINDING = re.compile(r"binding[\s_]*energ|结合能", re.I)
@@ -376,6 +378,33 @@ def total_error(col: str) -> bool:
 def phasor(x: str | None, y: str) -> bool:
     """荧光寿命的相量图：横轴就叫 `G`、纵轴就叫 `S`（大写单字母）。取值在单位圆里由调用方核。"""
     return x == "G" and y == "S"
+
+
+_TIME_AXIS = re.compile(
+    r"(?<![a-z])(?:time|days?|weeks?|months?|years?|hours?|hrs?|elapsed|follow[\s_-]*up)(?![a-z])"
+    r"|时间|随访|小时|[天周月年]数|^[天周月年]$|[(（]\s*[天周月年时]\s*[)）]",
+    re.I,
+)
+# `survivin` 是一种蛋白，不是生存
+_SURVIVAL = re.compile(r"surviv(?!in)|生存|存活", re.I)
+
+
+def time_axis(x: str) -> bool:
+    """横轴名在说时间（天 / 周 / 月 / 年 / 时 / elapsed / follow-up）。"""
+    return _TIME_AXIS.search(x) is not None
+
+
+# 只用于随访的时间列名：单凭它就认逐个体记录是生存记录
+_FOLLOW_UP = re.compile(r"days?[\s_-]*elapsed|follow[\s_-]*up|随访|存活天数|生存天数", re.I)
+
+
+def follow_up_axis(x: str) -> bool:
+    return _FOLLOW_UP.search(x) is not None
+
+
+def survival_named(names: Sequence[str | None]) -> bool:
+    """列名 / 工作表名 / 文件名里有一个写着生存、存活。"""
+    return any(_SURVIVAL.search(n) for n in names if n)
 
 
 # --------------------------------------------------------------------------- 分峰拟合（原始数据、背景、包络线、各个峰都在表里）

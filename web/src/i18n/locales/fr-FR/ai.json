@@ -744,6 +744,14 @@
         "title": "Une courbe par sujet",
         "why": "Les mesures répétées d’un même sujet sont reliées : vous voyez l’évolution de chacun."
       },
+      "step_line": {
+        "title": "Courbe en escalier",
+        "why": "Chaque valeur est conservée jusqu’au relevé suivant et montre la baisse de la survie au fil du temps."
+      },
+      "km_curve": {
+        "title": "Courbes de survie",
+        "why": "Survie de Kaplan-Meier calculée à partir de l’observation de chaque individu : 1 = événement, 0 = censure (marquée d’un trait)."
+      },
       "paired_lines": {
         "title": "Lignes appariées",
         "why": "Les mesures de chaque sujet dans les deux conditions sont reliées par un segment, ce qui montre l’évolution de chacun."

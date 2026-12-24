@@ -2992,7 +2992,8 @@ def _value_problems(
     if r.x is not None and any(
         layer.mark in POINTWISE_LINES and layer.summary == SUMMARY_NONE for layer in r.layers
     ):
-        if r.order != "by_row" and not (r.unit and confirmed_unit):
+        # 生存率表同一时刻可以连着几行（每个事件一行），按行序就是阶梯
+        if r.order != "by_row" and r.convention != "survival" and not (r.unit and confirmed_unit):
             xs = v.nums(r.x)
             gk = v.keys([r.group, r.facet])
             for c in r.y:
@@ -3373,6 +3374,12 @@ def validate_recipe(
     if entry is None:
         return [Problem("table_not_found", "table")]
     s = entry.summary
+    if recipe.convention == "kaplan_meier":  # 整份配方只有一种写法，取值由 `event_table` 把关
+        canonical = event_recipe(recipe.table, recipe.sheet, recipe.x, recipe.y)
+        ok = replace(recipe, why=canonical.why) == canonical and (
+            values is None or event_table(values) == (recipe.x, recipe.y)
+        )
+        return [] if ok else [Problem("roles_invalid", "convention")]
     if recipe.family == "special" or recipe.special is not None:
         return _special_problems(entry, recipe, values)
     if (
@@ -4122,6 +4129,8 @@ CANDIDATE_CODES = (
     "line_points",
     "line_band",
     "line_units",
+    "km_curve",  # 逐个个体记录的生存表（`event_table`）：算 Kaplan–Meier 曲线，排最前
+    "step_line",  # 已经算好的生存率表（`survival_columns`）：阶梯线，排最前
     "trend_facets",  # 几个纵轴列单位不同 / 有的是 [0, 1] 的比例：上下分格、共用横轴（`panel_columns`）
     "paired_lines",  # 用户确认是同一批对象、两个条件各测一次：每个对象一条连线（`Confirmed.design == "paired"`）
     "stacked_bar",  # 每行是一个整体、几列是它的组成部分（`composition_columns`）：堆叠柱，排最前
@@ -5963,6 +5972,13 @@ def convention_of(recipe: FigureRecipe, values: adf.DataSummary | None) -> str |
     if values is None or recipe.family != "trend" or recipe.stack or recipe.x is None:
         return None
     x, ys = recipe.x, recipe.y
+    if (
+        [layer.mark for layer in recipe.layers] == ["step"]
+        and recipe.scale == "linear"
+        and not (recipe.group or recipe.facet or recipe.unit or recipe.panels or recipe.err)
+        and survival_columns(values) == (x, ys)
+    ):
+        return "survival"
     if conventions.reversed_x(x, ys):
         return "reversed_x"
     if recipe.scale != "linear" or recipe.panels or values.large is not None or not values.rows:
@@ -6023,7 +6039,9 @@ def default_candidates(
         # 列名说自己是一个组：等于替用户点了「每列是一组」
         picks = {**(picks or {}), "wide": "groups"}
 
-    def core(p):
+    events = unasked and event_table(values) is not None
+
+    def core(p, rules=cells):
         return _default_candidates_core(
             profile,
             table=table,
@@ -6032,10 +6050,23 @@ def default_candidates(
             hint=hint,
             values=values,
             picks=p,
-            cells=cells,
+            cells=rules,
         )
 
     out = core(picks)
+    if unasked and isinstance(out, NeedsChoice) and (curves := survival_columns(values)):
+        # 生存率表的时间列与曲线列已经由名字和取值定下，不再问画哪一列
+        x, ys = curves
+        out = core({**(picks or {}), "x": x, "y": list(ys) if len(ys) > 1 else ys[0]})
+    if events:
+        x, ys = event_table(values)
+        answered = {**(picks or {}), "x": x, "y": list(ys) if len(ys) > 1 else ys[0]}
+        if isinstance(out, NeedsChoice):
+            out = core(answered)
+        if isinstance(out, MixedCells):  # 重复写的表头让数值列夹了文字：其余备选不画那几行
+            skip = {c["column"]: CellRule(c["column"], "skip") for c in out.columns}
+            out = core(answered, skip)
+        return _with_events(profile, out, table, sheet, confirmed, values, dict(picks or {}))
     if not cells:
         out = _with_named_rows(out, values, dict(picks or {}), hint, core)
     if not cells and (picks or {}).get("replicates") != "off":
@@ -6050,6 +6081,8 @@ def default_candidates(
             out = _with_subjects(profile, out, confirmed, values, dict(picks or {}))
             out = _with_total_error(profile, out, confirmed, values, dict(picks or {}))
             out = _with_conditions(profile, out, confirmed, hint, values, dict(picks or {}))
+            if unasked:  # 用户点过列、话里点了列名：不改首选
+                out = _with_survival(profile, out, confirmed, values, dict(picks or {}))
         if not cells and (picks or {}).get("wide") == "groups":
             out = _with_two_factors(profile, out, confirmed, values)
             out = _with_group_names(profile, out, values)
@@ -6437,6 +6470,172 @@ def _with_subjects(
     return replace(
         cands, items=(Candidate("line_units", rec), *cands.items)[:MAX_CANDIDATES], roles=roles
     )
+
+
+#: 生存曲线的起点至少到满值（1 或 100）的这一成
+SURVIVAL_START = 0.98
+
+
+def survival_columns(s: adf.DataSummary | None) -> tuple[str, tuple[str, ...]] | None:
+    """已经算好的生存率表 → `(时间列, (每条曲线…))`；不是 = None。
+    第一列名字说的是时间；其余每列一条曲线，按时间（同一时刻按行序）只降不升、从 1（或 100）附近开始、全表同一种刻度；
+    整张至少三个不同的值（0 / 1 事件列、全是 1 的逐个体记录都不是算好的生存率）；列名 / 工作表名 / 文件名写着生存、存活。"""
+    if s is None or s.large is not None or not s.rows or s.groups or len(s.columns) < 2:
+        return None
+    x, ys = s.columns[0], tuple(s.columns[1:])
+    if len(ys) > MULTI_Y_MAX or not conventions.time_axis(x):
+        return None
+    if any(s.per_column[c].kind != "numeric" for c in s.columns):
+        return None
+    if error_columns(s) or sample_size_columns(s):
+        return None
+    curves: list[list[tuple[float, float]]] = [[] for _ in ys]
+    for row in s.rows:
+        cells = [adf.parse_cell(c) for c in row]
+        have = [(j, v) for j, (kind, v) in enumerate(cells[1:]) if kind == "numeric"]
+        if not have:
+            continue
+        if cells[0][0] != "numeric":
+            return None
+        for j, v in have:
+            curves[j].append((cells[0][1], v))
+    if any(len(c) < 2 for c in curves):
+        return None
+    every = [v for c in curves for _t, v in c]
+    top = 1.0 if max(every) <= 1 else 100.0
+    if min(every) < 0 or max(every) > top or len(set(every)) < 3:
+        return None
+    for curve in curves:
+        vals = [v for _t, v in sorted(curve, key=lambda p: p[0])]  # 稳定排序：同一时刻按行序
+        if vals[0] < SURVIVAL_START * top or any(b > a for a, b in zip(vals, vals[1:])):
+            return None
+    if not conventions.survival_named((*s.columns, s.sheet, s.path_name)):
+        return None
+    return x, ys
+
+
+def _with_survival(
+    profile: adf.FolderProfile,
+    cands: Candidates,
+    confirmed: Confirmed,
+    values: adf.DataSummary | None,
+    picks: dict,
+) -> Candidates:
+    """已经算好的生存率表（`survival_columns`）：阶梯线排第一，原来的首选留作备选。要了对数纵轴、或过不了校验 = 原样返回。"""
+    found = survival_columns(values)
+    if found is None or confirmed.design in ("paired", "repeated") or picks.get("y_scale") == "log":
+        return cands
+    x, ys = found
+    entry = next(
+        (
+            t
+            for t in profile.tables
+            if t.path == cands.table
+            and t.sheet == cands.sheet
+            and getattr(t, "merge", None) is None
+        ),
+        None,
+    )
+    if entry is None:
+        return cands
+    rec = _recipe(entry, "step_line", "trend", [("step", "none", "main")], list(ys), x=x)
+    rec = replace(rec, convention="survival")
+    if validate_recipe(profile, rec, confirmed=confirmed, values=values):
+        return cands
+    roles = cands.roles and {
+        **{
+            k: v
+            for k, v in cands.roles.items()
+            if not k.startswith(("x_scale", "y_scale", "x_basis"))
+        },
+        "x": x,
+        "y": list(ys),
+        "group": None,
+    }
+    return replace(
+        cands, items=(Candidate("step_line", rec), *cands.items)[:MAX_CANDIDATES], roles=roles
+    )
+
+
+#: 逐个个体记录的生存表：至多几组、每组至少几个个体
+KM_MAX_GROUPS = 8
+KM_MIN_SUBJECTS = 3
+
+
+def event_table(s: adf.DataSummary | None) -> tuple[str, tuple[str, ...]] | None:
+    """逐个个体记录的生存表（GraphPad Prism 的写法）→ `(时间列, (各组…))`；不是 = None。
+    第一列名字说的是时间；其余 1–8 列各是一组，一行一个个体（`adf.km_curves` 的读法，不合格的行一行都不许有）；每组至少 3 个个体、
+    1 个事件。0 / 1 表本身不说明是生存：另要列名 / 工作表名 / 文件名写着生存、存活，或时间列名只用于随访（days elapsed、随访）。"""
+    if (
+        s is None
+        or s.large is not None
+        or not s.rows
+        or not 2 <= len(s.columns) <= KM_MAX_GROUPS + 1
+    ):
+        return None
+    x, ys = s.columns[0], tuple(s.columns[1:])
+    if not conventions.time_axis(x) or not (
+        conventions.follow_up_axis(x)
+        or conventions.survival_named((*s.columns, s.sheet, s.path_name))
+    ):
+        return None
+    try:
+        curves = adf.km_curves(s.columns, s.rows, x, ys)
+    except (ValueError, IndexError):
+        return None
+    if any(n < KM_MIN_SUBJECTS or surv[-1] >= 1 for _t, surv, _ct, _cs, n in curves):
+        return None
+    return x, ys
+
+
+def event_recipe(table: str, sheet: str | None, x: str, ys: tuple[str, ...]) -> FigureRecipe:
+    """生存曲线的配方只有这一种写法（`validate_recipe` 按它核对）。"""
+    return FigureRecipe(
+        table=table,
+        sheet=sheet,
+        family="trend",
+        layers=(Layer("step", "none", "main"),),
+        x=x,
+        y=ys,
+        convention="kaplan_meier",
+        why="km_curve",
+    )
+
+
+def _with_events(
+    profile: adf.FolderProfile,
+    cands,
+    table: str | None,
+    sheet: str | None,
+    confirmed: Confirmed,
+    values: adf.DataSummary,
+    picks: dict,
+):
+    """逐个个体记录的生存表（`event_table`）：算出的生存曲线排第一，原来的备选留在后面。要了对数纵轴 = 原样返回。"""
+    if (
+        not isinstance(cands, Candidates)
+        or confirmed.design in ("paired", "repeated")
+        or picks.get("y_scale") == "log"
+    ):
+        return cands
+    x, ys = event_table(values)
+    rec = event_recipe(cands.table, cands.sheet, x, ys)
+    if validate_recipe(profile, rec, confirmed=confirmed, values=values):
+        return cands
+    roles = {
+        **{
+            k: v
+            for k, v in (cands.roles or {}).items()
+            if not k.startswith(("x_scale", "y_scale", "x_basis"))
+        },
+        "x": x,
+        "y": list(ys),
+        "group": None,
+        "facet": None,
+        "unit": None,
+    }
+    items = (Candidate("km_curve", rec), *cands.items)[:MAX_CANDIDATES]
+    return replace(cands, items=items, reasons=(), roles=roles)
 
 
 def condition_columns(

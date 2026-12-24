@@ -20,6 +20,7 @@ order: 249
   规则 `canonical_digest`（形状 + 小端 float64、掩码 = NaN）与基准探针 / 标准库镜像逐字同一份；每张图 `FINGERPRINT_BUDGET`
   个数值，超出的元素记 `over_budget`（不截断、不扣配额）。指纹不进 `editable`、不参与 gid / identity（ADR 0083）、不进文档。
   L3 新版式问题只复用 `interference.detect` + `preflight.run`，只算改后新出现的。看护 `tests/test_figure_verifier.py`。
+- **生存表**（ADR 0178 修订 2026-12-24）：算好的生存率表（`survival_columns`，必须有生存字样）画 post 阶梯线；逐个个体的 0 / 1 记录（`event_table`，生存字样或随访列名；一行一个个体）由运行时函数 `adf.km_curves` 算 Kaplan–Meier。只跳过与表头逐格相同的重复行并如实计数；不算 p 值、置信带、中位数。看护 `tests/test_ai_data_survival.py`。
 - **数据出图 v2 的画法配方（`engine/ai_data_recipe.py`，ADR 0178，在 `ai.data_figure.enabled` 后面——`engine/ai_data_gate.py`，缺省跟随旧实验开关 `ai.taf.enabled`；v1 路由 `POST /api/ai/data-figure`（前端旧表单已由助手面板的「从数据出图」对话替换，ADR 0236 §三） 与候选副本 `ai_bridge._taf_enabled` 仍只认 `ai.taf.enabled`）**：被执行的脚本出自 Tavotto 模板，模型只交一份
   **闭集配方**（`FigureRecipe.from_dict` 严格：未知键 / 未知取值 / 层数 / `why` 不合格一律拒收，码是 `RecipeError.code`）；纯标准库、不执行、不写文件、
   不渲染（模板是后续 PR）。**唯一权威是三张表**：`MARK_RULES`（图元、汇总要求、是否露原始点、一句含义）、`REJECTIONS`（每个拒绝条件一个稳定码 + 一句话，

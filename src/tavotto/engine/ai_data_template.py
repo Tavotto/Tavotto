@@ -71,6 +71,7 @@ from .ai_data_figure import (
     iter_records,
     iter_table,
     jsonl_text,
+    km_curves,
     layered_table,
     nameless_tail,
     parse_cell,
@@ -2031,6 +2032,7 @@ RUNTIME_FUNCTIONS = (
     apply_cells,
     apply_numcat,
     apply_stack,
+    km_curves,
     apply_group_keep,
     group_key,
     merge_tables,
@@ -3172,6 +3174,7 @@ def _trend_layer_lines(
     logs=(False, False),
     with_line: bool = False,
     with_points: bool = False,
+    own_rows: bool = False,
 ) -> list[str]:
     m, s = layer.mark, layer.summary
     mid, thick = lw[min(1, len(lw) - 1)], lw[-1]
@@ -3197,7 +3200,10 @@ def _trend_layer_lines(
         if s == "none":
             return [
                 "for u, uxs, uvals in trend_units(d, p, g, y):",
-                "    ln = line_xy(uxs, uvals)",
+                # 生存率表各列只在自己的事件行有值：空格不断线
+                "    ln = line_xy(*finite_pairs(uxs, uvals))"
+                if own_rows
+                else "    ln = line_xy(uxs, uvals)",
                 "    if ln:",
                 "        iso = isolated_idx(ln[1])",
                 f"        {draw}(*ln, color=color, linestyle=ls, linewidth={width('uxs')}{extra}, marker='o' if iso else 'None', markersize=2.5, markevery=iso or None, label=make_label({tag_m!r}, g, p, {tag}, u))",
@@ -3491,7 +3497,13 @@ def _render_trend(entry, recipe, data_rel, stem, style) -> str:
             L.append(f"                if DRAW[yi] != {other!r}:")
         widths = lw[:1] if recipe.convention == "subjects" else lw  # 一条线一个对象：用最细的一档
         for line in _trend_layer_lines(
-            layer, tag, widths, logs, with_line and not draw, with_points
+            layer,
+            tag,
+            widths,
+            logs,
+            with_line and not draw,
+            with_points,
+            recipe.convention == "survival",
         ):
             if refs:
                 line = line.replace(
@@ -3587,6 +3599,8 @@ def _render_trend(entry, recipe, data_rel, stem, style) -> str:
             "        if all(float(x).is_integer() for xs, _vs in pools for x in xs):",
             "            ax.locator_params(axis='x', integer=True)  # 整数步（第几步、第几次）：不标半步",
         ]
+    if recipe.convention == "survival":  # 生存率从 0 起读
+        L.append("        ax.set_ylim(bottom=0)")
     if recipe.convention == "unit_diagonal":
         L += [
             "        ax.plot(",
@@ -3627,6 +3641,63 @@ def _render_trend(entry, recipe, data_rel, stem, style) -> str:
         "",
     ]
     return "\n".join(L[:main_at] + _via_runtime(L[main_at:]))
+
+
+# --------------------------------------------------------------------------- 生存曲线
+#: 删失竖线的长度与粗细（pt）
+CENSOR_SIZE = 6
+CENSOR_WIDTH = 1.0
+
+
+def _render_events(entry, recipe, data_rel, stem, style) -> str:
+    """逐个个体记录 → Kaplan–Meier 阶梯线（`km_curves` 在脚本里从原始记录算），删失处画竖线；图例写组名与个体数。"""
+    is_xlsx = _is_xlsx(entry)
+    L = _header(entry, recipe, data_rel, "生存曲线", is_xlsx)
+    if is_xlsx:
+        L.append(f"SHEET = {recipe.sheet!r}")
+    reader = _xlsx_reader_expr(entry, "DATA", "SHEET") if is_xlsx else _reader_expr(entry, False)
+    width = style["line_widths_pt"][-1]
+    L += [
+        f"X = {recipe.x!r}",
+        f"YS = {list(recipe.y)!r}  # 各组；每个非空格是一个个体：1 = 事件，0 = 删失",
+        f"XLABEL = {typeset_units(adf.axis_label(recipe.x, entry.summary))!r}",
+        f"PALETTE = {list(PALETTE)!r}",
+        "",
+        "",
+        "def main():",
+    ]
+    main_at = len(L)
+    L += _read_lines(recipe, reader)
+    L += _rc_lines(style, False)
+    L += [
+        f"    fig, ax = plt.subplots(figsize={_figsize(style, '1')})",
+        "    handles = []",
+        "    curves = km_curves(header, rows, X, YS)",
+        "    for i, (name, curve) in enumerate(zip(YS, curves)):",
+        "        times, surv, censor_times, censor_surv, n = curve",
+        "        color = PALETTE[i % len(PALETTE)]",
+        f"        ax.step(times, surv, where='post', color=color, linewidth={width!r}, label=make_label('step', name))",
+        "        if censor_times:",
+        f"            ax.plot(censor_times, censor_surv, linestyle='none', marker='|', markersize={CENSOR_SIZE}, markeredgewidth={CENSOR_WIDTH}, color=color, label=make_label('censor', name))",
+        f"        handles.append(plt.Line2D([], [], color=color, linewidth={width!r}, label=f'{{name}} (n={{n}})'))",
+        "    ax.set_ylim(0, 1.05)",
+        "    ax.set_xlabel(XLABEL)",
+        "    ax.set_ylabel('Survival probability')",
+        f"    ax.legend(handles=handles, frameon={bool(style['legend_frame'])!r})",
+    ]
+    L += _footer(recipe, style)
+    L += _tail(stem)
+    return "\n".join(L[:main_at] + _via_runtime(L[main_at:]))
+
+
+def _expected_events(values, recipe) -> list[dict]:
+    out = []
+    curves = km_curves(values.columns, values.rows, recipe.x, list(recipe.y))
+    for name, (times, surv, censor_times, censor_surv, _n) in zip(recipe.y, curves):
+        for mark, xs, ys in (("step", times, surv), ("censor", censor_times, censor_surv)):
+            if xs:
+                out.append(_entry(make_label(mark, name), "xy", _interleave(xs, ys), (len(xs), 2)))
+    return out
 
 
 # --------------------------------------------------------------------------- relationship
@@ -4457,7 +4528,11 @@ def render_recipe_script(
     `style` 缺省取 `profiles.load()` 的默认出版规范。调用方须先 `validate_recipe`；对不认识的组合抛 `TemplateError`。
     脚本里数据文字只以 `repr()` 字面量出现；公共模块不含任何数据。`fits`（可选，`fit_report` 的结果）：生成那一刻的拟合线系数，
     写成来源注释下面的一行注释（不给 / 为空时脚本逐字不变）。"""
-    _check(entry, recipe)
+    events = recipe.convention == "kaplan_meier"
+    if not events:
+        _check(entry, recipe)
+    elif recipe.table != entry.path or recipe.sheet != entry.sheet:
+        raise TemplateError("template_recipe_mismatch", "table")
     if style is None:
         style = style_from_profile()
     name, data = runtime_module()
@@ -4473,7 +4548,8 @@ def render_recipe_script(
                 col_units=view.col_units,
             ),
         )
-    script = RENDERERS[recipe.family](entry, recipe, data_rel, stem, style)
+    renderer = _render_events if events else RENDERERS[recipe.family]
+    script = renderer(entry, recipe, data_rel, stem, style)
     if fits:  # 拟合线的系数写在来源注释下面一行（`fit_report` 给的；内容是 ASCII JSON，不会把数据里的文字带出注释）
         lines = script.split("\n")
         at = next(i for i, ln in enumerate(lines) if ln.startswith(SOURCE_COMMENT_PREFIX))
@@ -4774,6 +4850,8 @@ def expected_fingerprints(values: adf.DataSummary, recipe: recipe_mod.FigureReci
     values = recipe_mod.with_cells_applied(
         values, recipe
     )  # 与脚本读表后套的是同一份规则、同一份源码
+    if recipe.convention == "kaplan_meier":
+        return _expected_events(values, recipe)
     if recipe.family in ("comparison", "distribution"):
         marks = {layer.mark for layer in recipe.layers}
         if marks & VALUE_ON_X:
@@ -5082,6 +5160,8 @@ def _expected_trend(values, recipe, fits: list | None = None) -> list[dict]:
                     elif m in ("line", "step"):
                         if s == "none":
                             for u, uxs, uvals in trend_units(d, p, g, y):
+                                if recipe.convention == "survival":
+                                    uxs, uvals = finite_pairs(uxs, uvals)
                                 ln = line_xy(uxs, uvals)
                                 if ln:
                                     out.append(
