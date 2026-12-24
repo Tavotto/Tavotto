@@ -113,9 +113,10 @@ def _style(o: dict, defs: _Defs) -> str:
         for k, name in (("lineCap", "stroke-linecap"), ("lineJoin", "stroke-linejoin")):
             if o.get(k):
                 out += f" {name}='{o[k]}'"
-    for k, name in _SIDES:
-        if o.get(k) and o[k] != "none":
-            out += f" {name}='{o[k]}'"
+    # 旧的 `head: end|both` 与新的端型字段同一个读法：稿子里要看得见画布上的头
+    for (_, name), kind in zip(_SIDES, vectorgeom.arrow_heads(o)):
+        if kind != "none":
+            out += f" {name}='{kind}'"
     return out + _alpha(o, "opacity")
 
 
@@ -321,7 +322,90 @@ def _import(leaves: list[_Leaf], root: ET.Element, defs: dict[str, str], page) -
     return [o for o in got if o.get("fill") != _PROP_FILL]
 
 
+def _lines(leaf: _Leaf) -> list[_Leaf]:
+    """一个多行 `<text>`（`_words` 的写法：换行的 tspan 带 `dy`、x 与整段相同）→ 每行一个单行的标签。"""
+    el = leaf.el
+    if el.tag != "text":
+        return [leaf]
+    first = ET.Element("text", el.attrib)
+    first.text = el.text
+    rows = [first]
+    for c in el:
+        if c.tag == "tspan" and c.get("dy") is not None and c.get("x") in (None, el.get("x")):
+            more = {k: v for k, v in c.attrib.items() if k not in ("x", "dy")}
+            row = ET.Element("text", {**el.attrib, **more})
+            row.text = c.text
+            row.extend(list(c))
+            if c.tail and c.tail.strip():
+                if len(row):
+                    row[-1].tail = (row[-1].tail or "") + c.tail
+                else:
+                    row.text = (row.text or "") + c.tail
+            rows.append(row)
+        else:
+            rows[-1].append(c)
+    return [_Leaf(row, leaf.outer) for row in rows] if len(rows) > 1 else [leaf]
+
+
+def _block(rows: list[dict | None]) -> dict | None:
+    """逐行落出来的文字对象（同一个落点，空行 = None）→ 一个多行对象。各行字号、颜色、字体不一 = None。"""
+    full = [r for r in rows if r]
+    if not full or any(
+        r["type"] != "text"
+        or any(r.get(k) != full[0].get(k) for k in ("sizePt", "color", "fontFamily"))
+        for r in full
+    ):
+        return None
+    bold, italic = all(r["bold"] for r in full), all(r["italic"] for r in full)
+    runs = [
+        [
+            x._replace(
+                bold=(x.bold or r["bold"]) and not bold,
+                italic=(x.italic or r["italic"]) and not italic,
+            )
+            for x in richtext.parse_runs(r["text"], r.get("textFormat"))
+        ]
+        if r
+        else []
+        for r in rows
+    ]
+    latex = any(r.get("textFormat") for r in full) or any(
+        x.bold or x.italic or x.script for row in runs for x in row
+    )
+    # 各行落点相同、对齐相同：最宽那行的框左右就是整块的框；往下（随旋转）接上其余各行
+    wide = max(full, key=lambda r: r["w"])
+    w, h = wide["w"], wide["h"]
+    turn = math.radians(float(wide.get("rotationDeg") or 0))
+    down = (len(rows) - 1) * h / 2
+    cx = wide["x"] + w / 2 - math.sin(turn) * down
+    cy = wide["y"] + h / 2 + math.cos(turn) * down
+    out = {
+        **wide,
+        "x": cx - w / 2,
+        "y": cy - h * len(rows) / 2,
+        "h": h * len(rows),
+        "text": "\n".join(
+            richtext.serialize_latex(row) if latex else "".join(x.text for x in row) for row in runs
+        ),
+        "bold": bold,
+        "italic": italic,
+    }
+    out["name"] = " ".join("".join(x.text for x in row) for row in runs if row)[:60]
+    if latex:
+        out["textFormat"] = "latex"
+    return out
+
+
 def _one(leaf: _Leaf, root, defs, page) -> dict | None:
+    lines = _lines(leaf)
+    if len(lines) > 1:
+        rows: list[dict | None] = []
+        for line in lines:
+            got = _import([line], root, defs, page) if "".join(line.el.itertext()).strip() else []
+            if len(got) > 1:
+                return None
+            rows.append(got[0] if got else None)
+        return _block(rows)
     got = _import([leaf], root, defs, page)
     if len(got) != 1:
         return None
@@ -365,7 +449,15 @@ def _merge(o: dict, was: dict, now: dict) -> dict | None:
     for k in _BOX:
         if abs(now[k] - was[k]) > _SAME_MM / 2:
             out[k] = o[k] + (now[k] - was[k])
+    if o["type"] == "arrow" and any(was.get(k) != now.get(k) for k, _ in _SIDES):
+        out.pop("head", None)  # 旧字段不再作数，免得删掉的头又从它那里冒出来
+        out.update({k: now.get(k, "none") for k, _ in _SIDES})
     if o["type"] == "text" and out.get("text") != o.get("text"):
+        # 文字与它的写法是一对：原对象是旧标记、稿子落出来的是 LaTeX 子集时不能只换文字
+        if now.get("textFormat"):
+            out["textFormat"] = now["textFormat"]
+        else:
+            out.pop("textFormat", None)
         out["name"] = now.get("name") or o.get("name")
     return out
 

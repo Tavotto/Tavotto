@@ -99,6 +99,34 @@ def test_moving_a_group_moves_all_its_members_and_keeps_scripts(canvas):
             }
 
 
+@pytest.mark.parametrize("deg", [0, 30])
+def test_a_multiline_label_stays_one_object_and_keeps_its_other_fields(deg):
+    o = {"id": "t1", "type": "text", "x": 20, "y": 30, "w": 30, "h": 12, "sizePt": 9, "bold": False,
+         "color": "#000000", "align": "center", "underline": True, "rotationDeg": deg,
+         "text": "Pump\n\nH_{2}O out_let"}  # fmt: skip
+    draft = sr.write([o], PAGE)
+    out = sr.read(draft, draft.replace("#000000", "#ff0000"), [o], PAGE)
+    assert out["rows"] == [{**o, "color": "#ff0000"}] and not out["added"] and not out["removed"]
+    out = sr.read(draft, draft.replace("Pump", "Pimp"), [o], PAGE)
+    (now,) = out["rows"]
+    assert out["changed"] == ["t1"] and not out["added"] and not out["removed"]
+    # 旧标记写的下标改走 LaTeX 子集：写法字段要跟着文字一起换
+    assert now["textFormat"] == "latex"
+    assert now["text"] == "Pimp\n\nH\\textsubscript{2}O out\\_let"
+    assert now["underline"] and now["y"] == pytest.approx(30, abs=0.02) and now["h"] == 12
+
+
+def test_a_legacy_arrowhead_is_in_the_draft_and_can_be_changed():
+    o = {"id": "a1", "type": "arrow", "x": 10, "y": 80, "w": 30, "h": 0.01, "head": "end",
+         "start": {"rx": 0, "ry": 0}, "end": {"rx": 1, "ry": 0}, "color": "#000000", "strokePt": 1}  # fmt: skip
+    draft = sr.write([o], PAGE)
+    assert "data-head-end='triangle'" in draft and "data-head-start" not in draft
+    (now,) = sr.read(draft, draft.replace("#000000", "#ff0000"), [o], PAGE)["rows"]
+    assert now == {**o, "color": "#ff0000"}
+    (now,) = sr.read(draft, draft.replace(" data-head-end='triangle'", ""), [o], PAGE)["rows"]
+    assert "head" not in now and (now["headStart"], now["headEnd"]) == ("none", "none")
+
+
 def test_new_things_join_the_group_and_new_arrows_have_heads(canvas):
     old = _tag(sr.write(canvas["objects"], PAGE), ">Tank<")
     new = (
