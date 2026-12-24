@@ -264,7 +264,9 @@ async function present(key: string, ctx: Ctx, snap: VectorSnapshot, result: Vect
   const pageW = doc.page.w
   const pageH = doc.page.h
   // 取景：对比图与卡片缩略图只画被改动的那一块（加留白），一眼看见改了什么；取消勾选重算后仍用这个框（改前那张不用重画）
-  const frame = previewFrame(doc.page, doc.objects, merged.objects, result)
+  // 改的是整张机理图（`edit_drawing`）时一律画整页：挪一层常牵动半张图，裁开会把两侧的字切断
+  const whole = allOps.some((o) => (o as { op?: string } | null)?.op === 'edit_drawing')
+  const frame = whole ? null : previewFrame(doc.page, doc.objects, merged.objects, result)
   const segment = (objects: CanvasObject[]) => canvasSegmentOf(cropToFrame({ page: { ...doc.page, w: pageW, h: pageH }, objects }, frame))
   const abort = new AbortController()
   const timer = setTimeout(() => abort.abort(), VECTOR_PREVIEW_TIMEOUT_MS)
@@ -383,7 +385,7 @@ async function present(key: string, ctx: Ctx, snap: VectorSnapshot, result: Vect
   }
   pub.afterSrc = afterSrc
   pub.afterSrc = afterSrc
-  patch(key, { status: 'ready', failure: undefined, phase: undefined, unchecked: carry ?? {}, plan: synthPlan(key, result, groups, beforeSrc, afterSrc), beforeSrc, afterSrc, vector: make({ recompute: (force) => void recompute(force) }) })
+  patch(key, { status: 'ready', failure: undefined, phase: undefined, unchecked: carry ?? {}, plan: synthPlan(key, result, groups, beforeSrc, afterSrc), beforeSrc, afterSrc, vector: make({ view: frame ?? { x: 0, y: 0, w: pageW, h: pageH }, recompute: (force) => void recompute(force) }) })
   if (carry && Object.keys(carry).length) void recompute(true) // 确认之前已经取消的步，仍然取消
 }
 

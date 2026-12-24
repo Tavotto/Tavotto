@@ -1460,6 +1460,7 @@ def test_renderable_follows_the_template_registry():
         "paired",
         "matrix",  # 热图：只由规则写（`RULE_ONLY_FAMILIES`），下面告诉模型的那句里不列
         "interval",  # 森林图：同上
+        "special",  # 专业图：同上
     }
     assert {k for k in R.FAMILIES if R.renderable(k)} == set(T.RENDERERS)
     # 每个渲染得了的族，允许的图元全部有实现（renderable 与 FAMILIES 口径一致，不留「允许但画不出」的图元）

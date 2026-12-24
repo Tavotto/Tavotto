@@ -6,6 +6,7 @@ export default interface Resources {
         "changed": {
           "again": "重新回答",
           "figure": "图已修改，本回答基于修改前的图。",
+          "figureChecks": "图已修改：清单已重新核对，灰色图标的项未能核对。",
           "figureData": "图已修改：下方数据已更新，结论仍基于修改前的图。",
           "standard": "出版规范已更换，本回答基于原规范。",
           "standardData": "出版规范已更换：下方数据已更新，结论仍基于原规范。"
@@ -803,6 +804,10 @@ export default interface Resources {
           "title": "柱 + 误差棒",
           "why": "各组均值一目了然，误差棒是{{error}}；个别点会藏在柱里。"
         },
+        "beeswarm": {
+          "title": "SHAP 蜂群图",
+          "why": "每个圆点为一个样本，横轴为对预测的贡献；颜色表示该特征取值由低到高。"
+        },
         "box_points": {
           "title": "箱线 + 原始点",
           "why": "看每组的中位数和分布范围，点保留了每个观测。"
@@ -810,6 +815,14 @@ export default interface Resources {
         "box_points_single": {
           "title": "箱线 + 原始点",
           "why": "看中位数和分布范围，点保留了每个观测。"
+        },
+        "bubble": {
+          "title": "气泡图",
+          "why": "每个圆点为一行数据，圆的面积与第三个量成正比。"
+        },
+        "curves_3d": {
+          "title": "三维曲线图",
+          "why": "每条曲线按其所在位置前后排开，便于观察随位置的变化。"
         },
         "density": {
           "title": "密度曲线",
@@ -822,6 +835,10 @@ export default interface Resources {
         "ecdf_groups": {
           "title": "累积分布",
           "why": "不分箱地比较各组的整体分布。"
+        },
+        "event_raster": {
+          "title": "事件栅格图",
+          "why": "每行为一次试验，每条短竖线为一个事件；同一条件的试验排在一起。"
         },
         "field_map": {
           "title": "平面分布图",
@@ -867,6 +884,10 @@ export default interface Resources {
           "title": "每个对象一条线",
           "why": "同一对象的重复测量连成线，看每个对象各自怎么变。"
         },
+        "network": {
+          "title": "环形网络图",
+          "why": "连线由来源指向目标，线宽表示权重大小，颜色区分正负。"
+        },
         "other": {
           "title": "这种画法",
           "why": "用这份数据画出来的一种样子。"
@@ -883,6 +904,10 @@ export default interface Resources {
           "title": "分峰拟合图",
           "why": "圆点为原始数据，曲线为表中给出的背景、包络线与各个峰；各峰已叠加背景后绘制。"
         },
+        "pie": {
+          "title": "饼图",
+          "why": "各部分合计为一个整体；部分较多或相差不大时，点图更便于比较。"
+        },
         "points_err": {
           "title": "点 + 误差棒",
           "why": "表里已经是各组的均值，直接画出来。"
@@ -890,6 +915,10 @@ export default interface Resources {
         "points_mean": {
           "title": "原始点 + 均值",
           "why": "每个点都画出来，再标出各组均值，能同时看到差别和离散程度。"
+        },
+        "radar": {
+          "title": "雷达图",
+          "why": "每个方向为一个指标，所有指标共用从 0 起的同一刻度。"
         },
         "ranking_bar": {
           "title": "排序柱图",
@@ -905,6 +934,18 @@ export default interface Resources {
           "why": "每个类别一个值，从高到低排好，看谁高谁低。",
           "why_multi": "每个类别的几个值并排在同一列，按第一列从高到低排好，看谁高谁低。"
         },
+        "ridgeline": {
+          "title": "山脊图",
+          "why": "每条曲线为一个条件下的分布，依次错开排列，便于比较形状与位置。"
+        },
+        "ridges_3d": {
+          "title": "立体山脊图",
+          "why": "每条曲线为一个条件下的分布，按各条件的实际位置前后排开。"
+        },
+        "sankey": {
+          "title": "桑基图",
+          "why": "流的宽度与数量成正比，从左到右依次经过各个阶段。"
+        },
         "scatter": {
           "title": "散点",
           "why": "每个点是一个观测，看两个量的关系。"
@@ -917,9 +958,21 @@ export default interface Resources {
           "title": "散点 + y = x 参考线",
           "why": "两列对应同一指标，两轴等比例显示；点离参考线越远，两者差异越大。"
         },
+        "shap_dashboard": {
+          "title": "SHAP 组合图",
+          "why": "左侧为各特征的平均绝对贡献，右侧为每个样本的贡献；有特征分组时，圆环表示各组占比。"
+        },
+        "signal_stack": {
+          "title": "信号堆叠图",
+          "why": "每条线为一个通道，依次错开排列；只平移、不缩放，右侧附比例尺。"
+        },
         "stacked_bar": {
           "title": "堆叠柱",
           "why": "每根柱表示一个整体，分段显示各组成部分所占的比例。"
+        },
+        "tauc": {
+          "title": "Tauc 图",
+          "why": "横轴为光子能量，纵轴为 Tauc 值；拟合线与带隙均取自表中，不另行计算。"
         },
         "trend_facets": {
           "title": "上下分格折线",
@@ -1044,9 +1097,9 @@ export default interface Resources {
         },
         "rows": "{{rows}} 行",
         "sheets_other": "{{count}} 张工作表",
-        "unread": "没读",
-        "unreadable": "读不了",
-        "unsure": "没认准",
+        "unread": "未读取",
+        "unreadable": "无法读取",
+        "unsure": "待确认",
         "unsureTitle": "表头位置尚未确认，点开后可以核对。"
       },
       "nothing": {
@@ -1271,6 +1324,17 @@ export default interface Resources {
       "entry": "绘制机理图",
       "entryEarly": "绘制机理图 · {{pro}} 超前体验",
       "hint": "写下主题与要点，推荐选用智能程度较高的模型。",
+      "links": {
+        "issue": {
+          "far": "箭头可能未指到位",
+          "headless": "箭头方向不明确",
+          "missing": "图上未找到对应的箭头",
+          "reversed": "箭头方向可能相反"
+        },
+        "open": "查看关系",
+        "outside": "图外",
+        "title": "请逐条核对图中的关系"
+      },
       "ownAi": "{{agent}} 暂不支持绘制机理图，请使用你的 AI 订阅。",
       "placeholder": "例如：锂离子电池充放电时，离子与电子的流向",
       "title": "想画一张什么图？",
@@ -1928,6 +1992,15 @@ export default interface Resources {
     }
   },
   "dialogs": {
+    "announcement": {
+      "dismiss": "暂不",
+      "styleBrush": {
+        "action": "打开样式刷",
+        "body": "样式刷可以保存一张图的颜色、线条与字体，再点一下，套用到其他图。",
+        "sample": "论文样式",
+        "title": "喜欢的样式，一点即可套用"
+      }
+    },
     "closeGuard": {
       "body": "关闭前要保存吗？不保存的话，本机草稿也会留着，下次打开可以恢复。",
       "discard": "不保存",
@@ -2114,7 +2187,7 @@ export default interface Resources {
       "canvasObjects_other": "{{count}} 个对象",
       "canvasScaleNote": "画布上已缩放至 {{percent}}%，导出仍保持原始尺寸",
       "changeLocationExport": "换个位置导出",
-      "checkLabel": "检查",
+      "checkLabel": "结果",
       "checkScopeCanvasNamed": "查整个画布「{{name}}」",
       "checkScopeFigureNamed": "仅查原图「{{name}}」",
       "checkScopeOffCanvas": "这张图不在画布上，未检查",
@@ -2158,7 +2231,7 @@ export default interface Resources {
       "filenamePlaceholder": "图 1",
       "findMissingSource": "重新找到这张图",
       "finish": "完成",
-      "formatLabel": "格式",
+      "formatLabel": "文件类型",
       "groupChecks": "检查",
       "groupFormat": "格式",
       "groupOutput": "输出",
@@ -2395,8 +2468,10 @@ export default interface Resources {
         "preferred_formats_export_default": "默认导出格式",
         "text_weight_policy": "字重",
         "v2_color_mode": "色彩模式",
+        "v2_figure_piece_width_cm": "单图宽",
         "v2_figure_piece_width_in": "单图宽",
         "v2_figure_piece_width_mm": "单图宽",
+        "v2_figure_size_max_cm": "图幅上限",
         "v2_figure_size_max_in": "图幅上限",
         "v2_figure_size_max_mm": "图幅上限",
         "v2_file_format": "文件格式",
@@ -2404,6 +2479,7 @@ export default interface Resources {
         "v2_font_size_pt": "字号",
         "v2_min_line_width_pt": "线宽",
         "v2_raster_dpi_dpi": "位图",
+        "v2_width_cm": "图宽",
         "v2_width_in": "图宽",
         "v2_width_mm": "图宽",
         "widths_mm_double": "双栏",
@@ -4582,7 +4658,7 @@ export default interface Resources {
           "aria": "{{pro}} 功能，了解 {{pro}}",
           "tip": "{{pro}} 功能，点一下了解"
         },
-        "none": "还没激活",
+        "none": "未激活",
         "open": "{{pro}} 与激活",
         "plate": {
           "defaultName": "早期同行者",
@@ -5231,7 +5307,7 @@ export default interface Resources {
       "diffTitle": "与当前画布相比",
       "drawerLabel": "排版时间线",
       "duplicate": "复制节点",
-      "emptyTitle": "还没有节点",
+      "emptyTitle": "暂无版本",
       "enlarge": "放大查看",
       "filterAll": "全部",
       "filterLabel": "显示哪些节点",
@@ -5258,14 +5334,14 @@ export default interface Resources {
       "more": "节点操作",
       "name": "命名…",
       "nameHint": "命名后不会被自动清理。",
-      "nameNow": "给现在存个名字…",
-      "namePlaceholder": "给现在起个名字，如「投稿前」",
+      "nameNow": "命名当前版本…",
+      "namePlaceholder": "版本名，如「投稿前」",
       "noDiff": "与当前画布没有差异",
       "noNamed": "还没有命名节点。给任意节点起个名字，它就不会被自动清理。",
-      "noneHere": "这张画布还没有节点",
-      "noneHereFigure": "这张图还没有节点",
+      "noneHere": "这张画布暂无版本",
+      "noneHereFigure": "这张图暂无版本",
       "noneHereHint": "项目里另有 {{n}} 个节点（来自其他画布或来源未知），切到「全部画布」可以看到。",
-      "noneHereLayout": "这个排版还没有节点",
+      "noneHereLayout": "这个排版暂无版本",
       "overlayHint": "底图 = 那一刻；描边 = 当前画布",
       "previewApproximate": "图内修改预览不可用，面板显示的是磁盘上的原图。",
       "previewCanvasMissing": "这个节点记录的画布不在它的排版里，无法预览或恢复。",
@@ -6346,7 +6422,8 @@ export default interface Resources {
       "rewriteChecksums": "同一文件夹里的 {{files}} 记着这个脚本的校验值，改完会对不上。",
       "rewriteConfirm": "我已查看以上改动，知道这会修改我的脚本",
       "rewriteCount": "要改 {{n}} 处路径，只换这几个字符串，别的不动：",
-      "rewriteDone": "已改写「{{script}}」里的数据路径，正在重新运行。可以在 设置 →「帮助与诊断」里恢复原脚本。",
+      "rewriteDone": "已改写「{{script}}」的数据路径，正在重新运行",
+      "rewriteDoneHint": "可在「设置 › 帮助与诊断」中恢复原脚本",
       "rewriteGitClean": "这个脚本受 git 管理，也可以用 git 恢复。",
       "rewriteGitDirty": "这个脚本受 git 管理，且有未提交的修改。也可以用 git 恢复。",
       "rewriteGitUntracked": "这个脚本在 git 仓库里，但没有被 git 跟踪。",
@@ -6879,7 +6956,7 @@ export default interface Resources {
       "spacingV": "垂直间距",
       "spacingVTitle": "垂直间距，第一个对象不动",
       "title": "对齐到画布",
-      "titleMulti_other": "排列 · 已选 {{count}} 个",
+      "titleMulti": "排列",
       "ungroup": "取消成组",
       "ungroupTip": "解散选区里的组",
       "uniform": "统一",
@@ -6981,7 +7058,6 @@ export default interface Resources {
       "safeAreaOff": "关闭",
       "safeAreaTip": "仅作参考，不影响导出",
       "show": "显示",
-      "singleEdit": "单图编辑",
       "size": "尺寸",
       "sizeMeta": "{{w}} × {{h}} mm",
       "snap": "自动对齐",
@@ -7031,7 +7107,10 @@ export default interface Resources {
       "swap": "横竖交换",
       "transparent": "透明",
       "transparentBg": "透明背景",
-      "viewAids": "辅助显示"
+      "viewAids": "辅助显示",
+      "viewFigure": "单图",
+      "viewMode": "显示方式",
+      "viewPage": "页面"
     },
     "closePanel": "关闭右侧面板",
     "control": {
@@ -7277,6 +7356,10 @@ export default interface Resources {
       "errorbar": "误差棒 {{value}}",
       "figure": "整张图",
       "fillArea": "填充区域 {{value}}",
+      "fitLine": "拟合线",
+      "fitLineNamed": "拟合线 “{{value}}”",
+      "identityLine": "y = x 参考线",
+      "identityLineNamed": "y = x 参考线 “{{value}}”",
       "image": "图像 {{value}}",
       "legend": "图例",
       "legendEntryNamed": "图例项 “{{value}}”",
@@ -7286,6 +7369,8 @@ export default interface Resources {
       "scatterNamed": "散点 “{{value}}”",
       "scatterSeries": "散点系列 {{value}}",
       "shape": "形状 {{value}}",
+      "summaryLine": "汇总线",
+      "summaryLineNamed": "汇总线 “{{value}}”",
       "textNamed": "文字 “{{value}}”",
       "tickLabels": "{{axis}} 轴刻度",
       "tickNamed": "刻度 “{{value}}”",
@@ -8080,9 +8165,9 @@ export default interface Resources {
       "strokeColor": "描边",
       "strokeOpacity": "描边不透明度"
     },
-    "summaryMarks_other": "{{count}} 标注",
+    "summaryMarks_other": "{{count}} 个标注",
     "summaryPanels_other": "{{count}} 张图",
-    "summaryTexts_other": "{{count}} 文字",
+    "summaryTexts_other": "{{count}} 段文字",
     "sync": {
       "back": "返回",
       "clampedNote_other": "{{count}} 项位置已按目标版面折算，可能需微调",
@@ -8130,7 +8215,6 @@ export default interface Resources {
       "caseTitle": "每个词首字母大写",
       "caseUpper": "全部大写",
       "color": "颜色",
-      "effectNone": "无",
       "fontSize": "字号",
       "glyphFallback": "这些字符会用另一种字体画：{{chars}}",
       "glyphMissing": "这些字符无法绘制，导出后是方框：{{chars}}",
@@ -8349,11 +8433,11 @@ export default interface Resources {
       "scriptChanged": "生成脚本 {{script}} 已改动，现在看到的还是旧图。",
       "sizeMismatch": "写回后的页面尺寸和预期对不上。文件已替换，原件在上面的备份目录里。",
       "sourceChanged": "素材 {{file}} 已在外部改动。重新加载图库后再写回。",
-      "statusPlain": "已写回原始文件：{{files}}（备份在 {{dir}}）",
-      "statusWithAnnotations_other": "已写回原始文件：{{files}}（含 {{count}} 条标注，备份在 {{dir}}）",
+      "statusBackup": "备份在 {{dir}}",
+      "statusPlain": "已写回原始文件：{{files}}",
+      "statusWithAnnotations_other": "已写回原始文件：{{files}}（含 {{count}} 条标注）",
       "summaryMany_other": "把 {{count}} 项修改写回 {{panels}} 张图的原始文件",
       "summaryOne_other": "把 {{count}} 项修改写回「{{stem}}」的原始文件",
-      "targetsLabel": "将覆盖「{{dir}}」里的这些文件",
       "targetsLabelNoDir": "将覆盖这些文件",
       "title": "写回原始文件",
       "topBarReadOnly": "项目已关闭「允许写回原始文件」，可在项目设置里打开。",
@@ -8459,7 +8543,7 @@ export default interface Resources {
         "dropHintPicker": "拖入 .py 后选择所在文件夹",
         "dropRelease": "松开即可导入",
         "dropTitle": "拖入脚本或项目文件夹",
-        "sample": "使用示例脚本试试看"
+        "sample": "打开示例项目"
       }
     },
     "picker": {
@@ -8644,6 +8728,7 @@ export default interface Resources {
       "editabilityPending": "待关联",
       "emptyAllTitle": "项目里还没有图和脚本",
       "emptyHint": "把 PDF/PNG 放进项目目录即可出现在这里。",
+      "emptyNotRun": "图尚未生成",
       "emptyTitle": "项目里还没有图",
       "filterActiveAria_other": "筛选（{{count}} 项生效）",
       "filterAria": "筛选",
@@ -8793,7 +8878,7 @@ export default interface Resources {
       "grid": "网格",
       "paste": "粘贴",
       "rulers": "标尺",
-      "safeArea": "安全区",
+      "safeArea": "安全边距",
       "selectAll": "全选"
     },
     "canvasTools": {
@@ -8980,7 +9065,6 @@ export default interface Resources {
       "layoutCropTight": "紧凑 · {{side}}贴合内容",
       "layoutCropTrim": "裁掉留白 · {{side}} {{mm}} mm",
       "layoutFitContent": "贴合内容",
-      "layoutFitContentNone": "这张图还没有内容边缘信息（需要更新的渲染服务），暂时不能贴合内容",
       "layoutFitContentTip": "把四边一次裁到内容边缘，去掉四周留白",
       "layoutFollowNone": "标注不动",
       "layoutFollow_other": "标注 {{count}} 个一起缩放",
@@ -9085,7 +9169,7 @@ export default interface Resources {
       "isolated": "只看：{{label}}",
       "listLabel": "图内元素",
       "load": "加载元素清单",
-      "locateEditable": "选中一张可编辑的图",
+      "locateEditable": "选中一张",
       "lock": "锁定（画布点击跳过）",
       "lockedState": "已锁定",
       "modifiedAfterSave": "与存盘文件不同",
@@ -9095,7 +9179,7 @@ export default interface Resources {
       "noEditableHint": "由脚本生成的图才能改图内对象",
       "noEditableTitle": "画布上还没有可编辑的图",
       "noMatch": "没有匹配的元素",
-      "noPanelTitle": "选择一张可编辑的图以查看图内元素",
+      "noPanelTitle": "尚未选中可编辑的图",
       "readonly": "只读",
       "rowActions": "{{label}} 的操作",
       "rowAria": "{{label}}（{{role}}）",
@@ -9311,6 +9395,7 @@ export default interface Resources {
       "setJournal": "选择期刊",
       "setOpacity": "修改不透明度",
       "setPageSize": "修改画布尺寸",
+      "setPageView": "切换画布显示方式",
       "setProp": "修改{{prop}}",
       "setPublicationProfile": "设置出版规范",
       "setRasterKind": "修改图的种类",
@@ -9887,7 +9972,6 @@ export default interface Resources {
           "write": "写 Python 版本"
         },
         "stoppedLate": "转换已经完成，停止来得太晚。对照一下，要用就采用",
-        "taskTitle": "生成可编辑版本",
         "unverified": "未运行 R / MATLAB，请核对图、表格与日志",
         "writingLong": "正在生成较长的文件…",
         "writingLongElapsed": "正在生成较长的文件…（已用 {{minutes}} 分钟）"
@@ -10475,7 +10559,7 @@ export default interface Resources {
       "projectConflict": "项目里的 {{file}} 已在别处改过，这次没有写入。请在弹出的对话框里决定。",
       "projectConflictElsewhere": "项目里的 {{file}} 已在别处改过，这次没有写入。回到那份排版再保存，就能决定怎么处理。",
       "projectFailed": "没能存进项目里的 {{file}}：{{reason}}",
-      "projectSkipped": "没有写入项目里的 {{file}}：按下保存之后切换了排版或项目。回到那份排版再保存一次。",
+      "projectSkipped": "{{file}} 未保存，请回到该排版重新保存。",
       "reloadFailed": "没能读到磁盘上的那一版",
       "skippedSwitched": "按下保存之后切换了排版或项目，这次没有写进项目。回到那份排版再保存一次。"
     },

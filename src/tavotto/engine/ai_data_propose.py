@@ -1104,6 +1104,8 @@ def unplotted_rows(values: adf.DataSummary, recipe) -> list[dict]:
 
     折线的纵轴空 / NaN 是缺失（线在那里断开，看得见），不算没画；夹着文字格的数值列用户已选了处理方式（`recipe.cells`）的，
     那些格子是用户明确决定过的，不在这里报（统计在 `cell_stats`）。大表只给总数与前 100 个行号，不逐行分原因（全都是横轴不是值记 `x_not_a_value`，全都是纵轴空着记 `y_missing`，混着的记 `row_not_plotted`；「有数据却没画上」的行数另记在 `Examples.unmet`）。"""
+    if recipe.special is not None:  # 用到的列不许缺格（`ai_data_special.readings`）：每一行都画了
+        return []
     if recipe.stack_xs:
         # 每两列是一组 x / y：逐对看，纵轴有数、横轴不是数 = 这个点画不到坐标里（`x_not_a_value`）；散点的横轴有数、纵轴空着 = 没有这个点（`y_missing`）。
         # 两格都空是这一对比别的对短（常见），不算；按原表的行报、每行只记第一个原因
@@ -1699,6 +1701,14 @@ def _with_other_reading(res, profile, chosen, values, confirmed, hint, picks, ru
     first = recipe_mod.first_as_result(values, ())
     if asked.get("wide") == "groups" and recipe_mod.wide_groups(values):
         found.append(("columns", {}, {}))
+    elif (
+        recipe_mod.named_groups(values)
+        and not any(k in asked for k in ("x", "y", "group"))
+        and top.stack
+    ):  # 列名说自己是一个组，推荐就是「每列是一组」：反过来给一张按列选的，要明写横轴与纵轴（空回答会回到推荐）
+        cols = list(values.columns)
+        by_col = {"x": cols[0], "y": cols[1:4]}
+        found.append(("columns", by_col, by_col))
     elif first is not None and asked.get("y") == first:
         if not any(k in asked for k in ("x", "group", "wide")):
             found.append(("columns", {}, {}))
@@ -2519,7 +2529,10 @@ def _propose(
     wide_opts = recipe_mod.wide_options(values) if merged is None and values.large is None else []
     if wide_opts and roles_out is not None:
         roles_out = {**roles_out, "wide_options": wide_opts}
-        if ans.get("wide") == "groups" and roles_out.get("stack"):
+        if roles_out.get("stack") and (
+            ans.get("wide") == "groups"
+            or (recipe_mod.named_groups(values) and not any(k in ans for k in ("x", "y", "group")))
+        ):
             roles_out["wide"] = "groups"
             # 每列是一组时没有横轴可换；横轴那一行仍要能换回按列选，所以给原表的数值列
             opts = dict(roles_out.get("options") or {})

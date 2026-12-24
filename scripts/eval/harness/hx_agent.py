@@ -278,7 +278,7 @@ def detect_limit(text: str) -> bool:
 
 PROMPT_B = """{instruction}
 
-这是一个 Tavotto 项目：目录 {project}（就是当前目录），排版名「{layout}」（第 1 页，画布 id {canvas}）。参考图文件：{png}（请先用 tavotto_reference_attach 附上它再复刻）。请在 Tavotto 里完成（只用免费功能：示意图框 / 形状 / 文字 / 箭头，没有高级版图元），做完回复 DONE。"""
+这是一个 Tavotto 项目：目录 {project}（就是当前目录），排版名「{layout}」（第 1 页，画布 id {canvas}）。参考图文件：{png}（请先用 tavotto_reference（mode=attach）附上它再复刻）。请在 Tavotto 里完成（只用免费功能：示意图框 / 形状 / 文字 / 箭头，没有高级版图元），做完回复 DONE。"""
 
 
 PROMPT_C = """{instruction}
@@ -478,12 +478,22 @@ def run_opencode(cwd: Path, prompt: str, timeout: int, config: str, log: Path) -
 # ---------------------------------------------------------------- 评分桥接
 
 
+def _is_mode(row: dict, tool: str, mode: str) -> bool:
+    """这一步调的是不是合并工具的某个 `mode`（ADR 0248 §二）；`<工具>_<mode>` 是合并前的旧名，旧轨迹里还有。"""
+    if row["tool"].endswith(f"{tool}_{mode}"):
+        return True
+    return row["tool"].endswith(tool) and bool(
+        re.search(rf'"mode"\s*:\s*"{mode}"', str(row["args"]))
+    )
+
+
 def _applied_batches(traj: list[dict]) -> list[dict]:
     """轨迹里**真写进去**的应用：`edit_apply` / `annotate_apply`，结果里 `written: true`。"""
     out = []
     for row in traj:
-        if row["tool"].endswith(
-            ("tavotto_layout_edit_apply", "tavotto_layout_annotate_apply")
+        if (
+            _is_mode(row, "tavotto_layout_edit", "apply")
+            or _is_mode(row, "tavotto_layout_annotate", "apply")
         ) and (
             re.search(r'"written"\\?\s*:\s*true', row["result"])
             # 结果文本被截到 1500 字，`written` 可能落在截断之后：成功回包的开头是「已改「…」」/「已加进「…」」，失败是「没有写入」
@@ -610,13 +620,13 @@ def _layout_json_reads(traj: list[dict]) -> dict:
 def _reference_flow(traj: list[dict]) -> dict:
     renders = [r for r in traj if r["tool"].endswith("tavotto_layout_render")]
 
-    def n(suffix: str) -> int:
-        return sum(r["tool"].endswith(suffix) for r in traj)
+    def n(mode: str) -> int:
+        return sum(_is_mode(r, "tavotto_reference", mode) for r in traj)
 
     return {
-        "attach": n("tavotto_reference_attach"),
-        "outline": n("tavotto_reference_outline"),
-        "finish": n("tavotto_reference_finish"),
+        "attach": n("attach"),
+        "outline": n("outline"),
+        "finish": n("finish"),
         "renders": len(renders),
         # with_reference 缺省开：附过参考图时 render 回包带「对照图」；显式关掉才没有
         "renders_with_reference_off": sum(

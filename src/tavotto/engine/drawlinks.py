@@ -169,6 +169,45 @@ def check(text: str, names: dict[str, str], land, arrows_of) -> list[dict]:
     return [{**k, "problem": _judge(k, d, arrows_of)} for k in _listed(d.root)]
 
 
+#: 毛病的话 → 界面用的稳定码（界面按码翻译，不显示给模型看的原文）
+_ISSUES = (("没有叫", "missing"), ("没有对应", "missing"), ("没有箭头头", "headless"), ("反了", "reversed"), ("还有", "far"))  # fmt: skip
+
+
+def shown(text: str, names: dict[str, str], land, links: list[dict]) -> list[dict]:
+    """给界面逐条核对用：`{n, from, to, what, issue, boxes}`。图外的那一头是空串；`boxes` 是箭头占的地方（页面毫米 `[x, y, w, h]`）。"""
+    d = _Drawing(text, names, land)
+
+    def box(el) -> list[float] | None:
+        objs = [o for o in d.objects([el]) if o.get("type") != "text"]
+        if not objs:
+            return None
+        x, y = min(o["x"] for o in objs), min(o["y"] for o in objs)
+        return [
+            round(v, 2)
+            for v in (
+                x,
+                y,
+                max(o["x"] + o["w"] for o in objs) - x,
+                max(o["y"] + o["h"] for o in objs) - y,
+            )
+        ]
+
+    def end(name: str) -> str:
+        return "" if name in OUTSIDE else re.sub(r"_+", " ", name).strip()
+
+    return [
+        {
+            "n": k["n"],
+            "from": end(k["from"]),
+            "to": end(k["to"]),
+            "what": k["what"],
+            "issue": next((c for w, c in _ISSUES if w in (k["problem"] or "")), None),
+            "boxes": [b for el in d.linked.get(k["n"], []) if (b := box(el))],
+        }
+        for k in links
+    ]
+
+
 def said(link: dict) -> str:
     ends = [link[k] if link[k] not in OUTSIDE else "图外" for k in ("from", "to")]
     return f"{link['n']}. {ends[0]} → {ends[1]}" + (f"：{link['what']}" if link["what"] else "")

@@ -9,12 +9,12 @@ sheet: web/AGENTS.md
 order: 260
 改到: `store/workspace.ts`、`openFastEdit` / `addFigureToLayout` / `focusLayoutPanel`、`lib/originalSpec.ts`
 主题: 两条工作流与原图规格 → `workflows-and-original-spec.md`
-必守要点: 模式由画布图数推出（1 张=单图编辑），`settleMode` 唯一写入点；三个稳定动作是唯一出口
+必守要点: 模式由图数 + `pageView` 推出，`settleMode` 唯一写入点；三个稳定动作是唯一出口
 -->
 
 ```text
-单图编辑（代码里叫 fast_edit）：画布上恰好 1 张图 → 修改 → 按原图规格导出
-多图排版（layout）          ：画布上 ≥2 张图 → 排列 → 按画布规格导出
+单图编辑（代码里叫 fast_edit）：画布上恰好 1 张图、没有 `pageView` → 修改 → 按原图规格导出
+多图排版（layout）          ：画布上 ≥2 张图，或 1 张图带 `pageView` → 排列 → 按画布规格导出
 ```
 
 **模式由激活画布上的图数推出，不是「这次怎么进来的」（2026-10-21，用户拍板）。** 1 张（面板，runtime
@@ -26,6 +26,13 @@ order: 260
 `fastEdit.enteredLayout` 浮动通知（`setStatus`，不是 BannerStack 横条）和一枪 `workspace.entered_layout`；删到只剩一张
 回单图编辑并取景那张图本身；删光回按页面取景。切画布 / 载入 / 换项目由各自的适配点取景，订阅不插手。页面尺寸 / 规范 / 序号
 留在文档里，删到一张只是不画页面，再加第二张原样回来。排版里双击图进图内编辑仍是排版的子状态（`uiStore.elementPanelId`）。
+
+**一张图也可以按页面显示：`pageView`（ADR 0253，2026-12-24，用户拍板）。** 画布级、持久化、可撤销的可选标记，缺省 = 上面的旧规则，
+旧文档显示不变。「恰好一张图且没有标记」的判据唯一出处是 `lib/figuresOf.singleFigureOf(doc)`，不许再写 `figuresOf(...).length === 1`。
+写标记的地方只有：拖入 / 加到画布（`addPanel` 等的 `page: true`，与放图同一条历史）、从 ≥2 张删到 1 张（`documentStore.produceStamped`
+里的 `keepPageOnShrink`，版本恢复不补）、画布页的「单图 / 页面」切换（`actions.setPageView`）。双击 / 「打开」/ 单独编辑传 `page: false`。
+因此上文「删到只剩一张回单图编辑」只剩切到「单图」与没有标记的旧画布这两种情形。`canvasVersionRecipe.OPTIONAL_KEYS` 与
+`versionhost.CANVAS_VERSION_KEYS` 同源带它。看护：`store/workspace.test.ts` 的「只有一张图也按页面显示」。
 
 **进图内编辑时静默转换 Type 3 / 缺字的 PDF 原件（2026-12-11，ADR 0139 修订；用户裁决「去掉左上角提示，开始渲染时自动完成转换」）**：
 画布上没有 PDF 字体角标（Type 3 / 缺字 / 暂缓都没有），选中也不去问 `/api/panel-font-facts`。转换只挂在 `actions.enterElementEdit`（用户动作进图内编辑的汇合点，`openFastEdit` 手动入口经它），

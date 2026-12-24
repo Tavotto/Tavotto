@@ -2756,9 +2756,11 @@ export function ExportDialog() {
               onToggle={(e) => {
                 // 程序改 open 属性也会触发 toggle：与当下有效值相同的不是用户操作，不记
                 const next = e.currentTarget.open;
-                if (next !== advancedOpen) setAdvancedUser(next);
-                // 展开后右栏自己滚到能看见新内容（卡片高度不变，只在右栏里滚）
-                if (next) {
+                const byUser = next !== advancedOpen;
+                if (byUser) setAdvancedUser(next);
+                // 用户展开后右栏自己滚到能看见新内容（卡片高度不变，只在右栏里滚）
+                // 打开对话框时就展开着的不滚：第一眼要从「导出内容」看起
+                if (next && byUser) {
                   const el = e.currentTarget;
                   // 滚到「检查」整张卡片的下边缘完整可见（含圆角），再留一段间距
                   const card = (el.closest("[data-export-group]") as HTMLElement | null) ?? el;

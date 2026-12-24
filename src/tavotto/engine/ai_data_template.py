@@ -36,6 +36,7 @@ import itertools
 import json
 import math
 import re
+import sys
 import threading
 import tokenize
 from dataclasses import dataclass, replace
@@ -44,6 +45,7 @@ from . import (
     ai_data_conventions as conventions,
     ai_data_figure as adf,
     ai_data_recipe as recipe_mod,
+    ai_data_special as special_mod,
     xlsxread,
 )
 from .ai_data_figure import (
@@ -1639,6 +1641,8 @@ def fit_category_ticks(fig, floor=None):
     lowest = 5.0 if floor is None else max(5.0, floor)
     axes = []
     for ax in fig.axes:
+        if ax.name == "polar":  # 名字绕着圆排，没有「相邻的一行」可言
+            continue
         # 固定位置 + 写死的文字（`set_xticks` + `set_xticklabels`；matplotlib 3.11 起后者是 FuncFormatter，更早是 FixedFormatter）：类别名。
         # 数值轴（自动定位器、或 set_xticks 之后还是默认的数字格式）不是
         if type(ax.xaxis.get_major_locator()).__name__ == "FixedLocator" and type(
@@ -2068,6 +2072,7 @@ RUNTIME_FUNCTIONS = (
     field_data,
     matrix_data,
     interval_data,
+    *special_mod.SPECIAL_FUNCTIONS,
     constant_value,
     field_key,
     field_grid,
@@ -2318,6 +2323,7 @@ def _check(entry: adf.TableEntry, recipe: recipe_mod.FigureRecipe) -> None:
             recipe.stack_labels,
             recipe.stack_xs,
             recipe.stack_err,
+            recipe.stack_factors,
         ).per_column
     if recipe.orient == "h" and not recipe_mod._horizontal_ok(recipe):
         raise TemplateError("template_option_unsupported", "orient")
@@ -2629,6 +2635,7 @@ def parse_source_comment(head: str) -> dict | None:
 RUNTIME_SOURCE_MODULES = (
     "tavotto.engine.ai_data_figure",
     "tavotto.engine.ai_data_template",
+    "tavotto.engine.ai_data_special",
     "tavotto.engine.xlsxread",
 )
 
@@ -2715,6 +2722,8 @@ def _read_lines(recipe, reader: str) -> list[str]:
         )
         if recipe.stack_err:
             more += ", errs=STACK_ERRS"
+        if recipe.stack_factors:
+            more += ", factors=STACK_FACTORS, x_name=X"
         out.append(f"    header, rows = apply_stack(header, rows, STACK, *STACK_NAMES{more})")
     return out
 
@@ -2772,6 +2781,8 @@ def _header(entry, recipe, data_rel, title, is_xlsx):
             cells.append(f"STACK_LABELS = {list(recipe.stack_labels)!r}")
             if recipe.stack_err:  # 每个系列自己的误差列（与 STACK 一一对应）
                 cells.append(f"STACK_ERRS = {list(recipe.stack_err)!r}")
+            if recipe.stack_factors:  # 列名「条件 | 组别」拆出来的条件（与 STACK 一一对应）
+                cells.append(f"STACK_FACTORS = {list(recipe.stack_factors)!r}")
     return [
         f'"""由 Tavotto 根据数据生成的图（data_to_figure v2：{title}）。之后就是一份普通的绘图脚本，可以随意修改。\n\n'
         f'读表、汇总、布局的函数在同目录的 {name}.py 里（Tavotto 生成，别改它；它不含数据）。"""',
@@ -2791,6 +2802,31 @@ def _header(entry, recipe, data_rel, title, is_xlsx):
 
 
 _RUNTIME_CALL = re.compile(r"\b(" + "|".join(f.__name__ for f in RUNTIME_FUNCTIONS) + r")\(")
+
+
+#: 名字 × 数值的热图：为放下行名最多长到多高；再放不下就隔几行写一个
+MATRIX_MAX_HEIGHT_MM = 200.0
+
+
+def _matrix_row_names(recipe) -> list[str]:
+    """行多时行名会叠在一起：先把图加高，到上限还放不下就隔几行写一个（格子一个不少）。行不多时什么都不做。"""
+    if recipe.matrix_kind:
+        return []
+    return [
+        "    fig.draw_without_rendering()",
+        "    room = ax.get_window_extent().height / len(d['names'])",
+        "    need = 1.05 * max(t.get_window_extent().height for t in ax.get_yticklabels())",
+        "    if need > room:  # 行名会叠在一起：先加高图，到上限还放不下就隔几行写一个",
+        "        w, h = fig.get_size_inches()",
+        f"        grow = min({MATRIX_MAX_HEIGHT_MM / _MM!r}, h + (need - room) * len(d['names']) / fig.dpi)",
+        "        fig.set_size_inches(w, max(h, grow))",
+        "        fig.tight_layout()",
+        "        fig.draw_without_rendering()",
+        "        room = ax.get_window_extent().height / len(d['names'])",
+        "        step = max(1, int(-(-need // room)))",
+        "        ax.set_yticks([i + 0.5 for i in range(0, len(d['names']), step)])",
+        "        ax.set_yticklabels(d['names'][::step])",
+    ]
 
 
 def _via_runtime(lines: list[str]) -> list[str]:
@@ -2842,6 +2878,7 @@ MARKS_COMPOSITION = ("stacked_bar", "bar")
 MARKS_PAIRED = ("paired_lines", "points", "hline_summary")
 MARKS_MATRIX = ("heatmap",)
 MARKS_INTERVAL = ("errorbar", "points")
+MARKS_SPECIAL = ("points", "line")
 #: distribution 里「值在横轴」的图元（不带类别 x，按颜色分组）；其余图元值在纵轴、类别在横轴
 VALUE_ON_X = frozenset({"hist", "ecdf", "density"})
 MARKS_RENDERED = {
@@ -2853,6 +2890,7 @@ MARKS_RENDERED = {
     "paired": MARKS_PAIRED,
     "matrix": MARKS_MATRIX,
     "interval": MARKS_INTERVAL,
+    "special": MARKS_SPECIAL,
 }
 
 
@@ -2933,7 +2971,7 @@ def _render_comparison(entry, recipe, data_rel, stem, style) -> str:
     # 把列当分组：类别轴是合成的占位列（`group`），不写轴标题；普通分组列 / numcat 不变
     xlabel = (
         ""
-        if recipe.stack and recipe.x == recipe_mod.STACK_CAT
+        if recipe.stack and recipe.x in (recipe_mod.STACK_CAT, recipe_mod.STACK_FACTOR)
         else adf.axis_label(recipe.x, entry.summary)
         if recipe.x
         else ""
@@ -3011,6 +3049,10 @@ def _render_comparison(entry, recipe, data_rel, stem, style) -> str:
             f"                    pos, centers, yerr=errs, fmt='none', ecolor=color, elinewidth={mid!r}, capsize=2, capthick={mid!r}, label=make_label('errorbar', g, p)",
             "                )",
         ]
+    if recipe.convention == "zero_line":  # 有正有负：画出 0，正负一眼分得开
+        L.append(
+            f"        ax.{'axvline' if horizontal else 'axhline'}(0, color='0.5', linewidth={lw[0]!r}, linestyle='--', zorder=0, label='_zero')"
+        )
     if horizontal:
         # 横向排序点图：名字在左（第 0 个 = 数值最高的在最上）、值在横轴；每行一条极淡的引导线；名字不省略（行距与图宽由收尾的 `fit_rank_rows` 按量到的名字定）
         L += [
@@ -3253,6 +3295,8 @@ def _series_palette(recipe) -> list[str]:
         return base
     if recipe.peak_fit:  # 原始数据与背景用灰、包络线用黑，颜色留给各个峰
         return ["0.55", "0.55", "#000000", *(base[i % len(base)] for i in range(len(recipe.y) - 3))]
+    if recipe.convention == "subjects":  # 每条线是一个对象，不分颜色
+        return [base[0]]
     if _series_draw(recipe):
         pairs = conventions.fit_pairs(recipe.y)
         slot: dict[int, str] = {}
@@ -3398,7 +3442,10 @@ def _render_trend(entry, recipe, data_rel, stem, style) -> str:
         if draw:  # 拟合值只画线、实测只画点（点再密也画：没有线替它）
             other = "line" if layer.mark == "points" else "points"
             L.append(f"                if DRAW[yi] != {other!r}:")
-        for line in _trend_layer_lines(layer, tag, lw, logs, with_line and not draw, with_points):
+        widths = lw[:1] if recipe.convention == "subjects" else lw  # 一条线一个对象：用最细的一档
+        for line in _trend_layer_lines(
+            layer, tag, widths, logs, with_line and not draw, with_points
+        ):
             L.append(("                    " if draw else "                ") + line)
     if recipe.peak_fit in ("relative", "absolute"):  # 各个峰填充到背景线
         L += [
@@ -3484,6 +3531,11 @@ def _render_trend(entry, recipe, data_rel, stem, style) -> str:
             "        if top > 0:",
             "            ax.set_ylim(-0.25 * top, 1.1 * top)",
         ]
+    if recipe.convention == "subjects" and not x_is_date and recipe.scale == "linear":
+        L += [
+            "        if all(float(x).is_integer() for xs, _vs in pools for x in xs):",
+            "            ax.locator_params(axis='x', integer=True)  # 第几次访视：不标半次",
+        ]
     if recipe.convention == "unit_diagonal":
         L += [
             "        ax.plot(",
@@ -3493,7 +3545,9 @@ def _render_trend(entry, recipe, data_rel, stem, style) -> str:
             "        ax.set(xlim=(-0.02, 1.02), ylim=(-0.02, 1.02), aspect='equal')",
         ]
     L += [
-        "    keys = groups if GROUP else (YLABELS if len(YS) > 1 else [])",
+        "    keys = groups if GROUP else (YLABELS if len(YS) > 1 else [])"
+        if recipe.convention != "subjects"
+        else "    keys = []  # 每条线是一个对象，编号不进图例",
         *([] if draw else _dots_line(with_line, with_points)),
         *_trend_legend_handle_lines(with_line, with_points, mid_lw, draw),
         "    if GROUP and len(YS) > 1:  # 线型按 y 列区分：图例里补「线型 ↔ y 列」",
@@ -3671,6 +3725,7 @@ def _render_matrix(entry, recipe, data_rel, stem, style) -> str:
             "        for t in marks:",
             "            t.remove()",
         ]
+    L += _matrix_row_names(recipe)
     L += _tail(stem)
     return "\n".join(L[:main_at] + _via_runtime(L[main_at:]))
 
@@ -3700,6 +3755,8 @@ def _render_relationship(entry, recipe, data_rel, stem, style) -> str:
     reader = _large_reader_expr(entry) if large else _reader_expr(entry, is_xlsx)
     L += ["", "", "def main():"]
     main_at = len(L)
+    if recipe.convention == "phasor":
+        L += ["    import math", ""]
     L += _read_lines(recipe, reader)
     L += [
         "    d = relationship_data(header, rows, X, Y, GROUP, FACET)",
@@ -3707,6 +3764,10 @@ def _render_relationship(entry, recipe, data_rel, stem, style) -> str:
     ]
     if any(layer.mark == "identity_line" for layer in recipe.layers):
         L.append("    lims = identity_limits(d)")
+    if recipe.convention == "phasor":  # 半圆最高到 0.5；观测点更高时纵轴跟着数据走，一个点也不裁掉
+        L.append(
+            "    top = max([0.6] + [v for p in panels for g in groups for v in relationship_pairs(d, p, g)[1]]) + 0.02"
+        )
     L += _rc_lines(style, True)
     L += [
         f"    fig, axes = plt.subplots(1, len(panels), sharex=True, sharey=True, figsize={_figsize(style, 'len(panels)')}, squeeze=False)",
@@ -3743,6 +3804,13 @@ def _render_relationship(entry, recipe, data_rel, stem, style) -> str:
             "        ax.set(xlim=lims, ylim=lims, aspect='equal')",
             "        ax.set_xticks(ax.get_yticks())  # 两轴刻度相同",
             "        ax.set_xlim(*lims)",
+        ]
+    if recipe.convention == "phasor":  # 单指数寿命都落在这条半圆上；两轴同一个量，等比例
+        L += [
+            "        arc = [i * math.pi / 180 for i in range(181)]",
+            "        ax.plot([0.5 + 0.5 * math.cos(a) for a in arc], [0.5 * math.sin(a) for a in arc],",
+            f"                color='0.5', linewidth={lw[0]!r}, zorder=0, label='_semicircle')",
+            "        ax.set(xlim=(-0.02, 1.02), ylim=(0, top), aspect='equal')",
         ]
     if recipe.ref_lines:
         L += [
@@ -3905,6 +3973,10 @@ def _value_label(recipe, summary) -> str:
         unit = adf.shared_row_unit(recipe.stack, summary)
         if unit:
             return f"{recipe.y[0]} ({unit})"
+        if (
+            recipe.y[0] == recipe_mod.STACK_VALUE
+        ):  # 合成的名字不写到图上：有共同量名就写量名，没有就留空
+            return _shared_label(recipe.stack, summary)
     return adf.axis_label(recipe.y[0], summary)
 
 
@@ -4064,6 +4136,7 @@ def _render_composition(entry, recipe, data_rel, stem, style) -> str:
         f"X = {recipe.x!r}",
         f"PARTS = {list(recipe.y)!r}",
         *([f"PART_NAMES = {part_names!r}"] if part_names != list(recipe.y) else []),
+        *([f"TOTAL_ERR = {recipe.total_err!r}"] if recipe.total_err is not None else []),
         f"XLABEL = {adf.axis_label(recipe.x, entry.summary)!r}",
         f"YLABEL = {ylabel!r}",
         f"PALETTE = {list(PALETTE)!r}",
@@ -4088,6 +4161,17 @@ def _render_composition(entry, recipe, data_rel, stem, style) -> str:
         "        # 柱高按表里的数原样设：matplotlib 按这一组第一根柱的底换算高度，叠在上面的段会差在最后一位",
         "        for bar, h in zip(drawn, heights):",
         "            bar.set_height(h)",
+        *(
+            [
+                "    # 顶上的误差线：表里给的各部分合计的误差",
+                "    tops = [sum(col) for col in zip(*(d['parts'][p] for p in PARTS))]",
+                "    errs = composition_data(header, rows, X, [TOTAL_ERR])['parts'][TOTAL_ERR]",
+                "    ax.errorbar(range(len(tops)), tops, yerr=errs, fmt='none', ecolor='black',",
+                f"                elinewidth={lw[min(1, len(lw) - 1)]!r}, capsize=2, capthick={lw[min(1, len(lw) - 1)]!r}, label='_total_err')",
+            ]
+            if recipe.total_err is not None
+            else []
+        ),
         "    ax.set_xticks(range(len(d['cats'])))",
         "    ax.set_xticklabels(d['cats'])",
         "    ax.set_xlabel(XLABEL)",
@@ -4152,6 +4236,10 @@ def _render_paired(entry, recipe, data_rel, stem, style) -> str:
     L += _footer(recipe, style)
     L += _tail(stem)
     return "\n".join(L[:main_at] + _via_runtime(L[main_at:]))
+
+
+def _render_special(entry, recipe, data_rel, stem, style) -> str:
+    return special_mod.render(entry, recipe, data_rel, stem, style, tpl=sys.modules[__name__])
 
 
 def _render_interval(entry, recipe, data_rel, stem, style) -> str:
@@ -4230,6 +4318,7 @@ RENDERERS = {
     "paired": _render_paired,
     "matrix": _render_matrix,
     "interval": _render_interval,
+    "special": _render_special,
 }
 if set(RENDERERS) != set(
     recipe_mod.RENDERABLE
@@ -4595,6 +4684,8 @@ def expected_fingerprints(values: adf.DataSummary, recipe: recipe_mod.FigureReci
         return _expected_matrix(values, recipe)
     if recipe.family == "interval":
         return _expected_interval(values, recipe)
+    if recipe.family == "special":
+        return special_mod.expected(values, recipe, tpl=sys.modules[__name__])
     return _expected_trend(values, recipe)
 
 

@@ -1,3 +1,4 @@
+import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { t as translate } from '@/i18n'
 import { requestConnectAi } from '@/store/connectAiStore'
@@ -17,6 +18,7 @@ import { TaskChecklist } from '../ui/TaskChecklist'
 import { ThinkingOrb } from '../ui/ThinkingOrb'
 import { formatAxisLimit } from '@/lib/logPower'
 import { useSuperseded, CHANGE_PLAN_FEATURE, canRevise, coverageLine, coverageShort, cp, effectiveStatus, useChangePlanAccess, vectorCannotApply, vectorUnmeasuredLine, vectorScreenshotLine, vectorScreenshotTitle, vectorReferenceUnseenLine, placesPhrase, failureAction, failureText, isScriptPlan, overreachFiles, planSteps, planTally, planTitle, sketchStageOf, summaryLine, unhandledViews } from './changePlanModel'
+import { DrawingLinkMarks, DrawingLinks, drawingLinks } from './DrawingLinks'
 import { FigureThumb } from './FigureThumb'
 import { SourceDiffersChoice } from './SourceDiffersChoice'
 import { SuggestionCard } from './SuggestionCard'
@@ -39,6 +41,7 @@ export function ChangePlanCard({ entry, latest = true }: { entry: PlanEntry; lat
   const status = effectiveStatus(entry, panel?.overrides ?? null, planSource)
   const superseded = useSuperseded(entry, status, panel?.overrides ?? null, planSource)
   const plan = entry.plan
+  const [activeLink, setActiveLink] = useState<number | null>(null)
   // 历史栈顶：「撤销」只在它还是应用那一次 commit 时给（订阅它，之后改了别的这里跟着收起）
   useDocumentStore((s) => s.past.at(-1))
   // 方案出来之后卡面用方案自己的两张图；只有还没有（生成中）/ 已放弃时才为缩略图出图
@@ -110,6 +113,8 @@ export function ChangePlanCard({ entry, latest = true }: { entry: PlanEntry; lat
   const scriptRest =
     status === 'applied' && !generating && !entry.scriptStarted && (entry.from === 'assistant' ? (plan?.unhandled ?? []).some((u) => u.reason === 'needs_script') || (!script && coverageShort(entry)) : reviewScriptIds(entry).length > 0)
 
+  const links = status === 'ready' || status === 'applied' ? drawingLinks(entry) : []
+
   return (
     <Card
       appearance={pending ? 'raised' : 'subtle'}
@@ -143,6 +148,7 @@ export function ChangePlanCard({ entry, latest = true }: { entry: PlanEntry; lat
               </StatusPill>
             </>
           )}
+          {showAfter && <DrawingLinkMarks link={links.find((k) => k.n === activeLink)} view={entry.vector?.view} />}
           {/* 生成中：坐标纸上一幅正在作图的小画，跟着清单走到的那一步（用户 2026-11-26：传达品牌、不重复上面的思考小球） */}
           {generating && (
             <span aria-hidden data-change-plan-frost className="absolute -inset-px overflow-hidden rounded-sm bg-paper">
@@ -197,6 +203,12 @@ export function ChangePlanCard({ entry, latest = true }: { entry: PlanEntry; lat
                     : ask?.confirm?.kind === 'log_lower_limit'
                       ? cp(`card.logLimitAsk`, { axis: cp(ask.confirm.axis === 'x' ? 'card.axisX' : 'card.axisY'), to: formatAxisLimit(ask.confirm.to, true) })
                       : summaryLine(entry)}
+            {links.length > 0 && (
+              <>
+                {cp('card.restJoin')}
+                <DrawingLinks links={links} active={activeLink} onActive={setActiveLink} />
+              </>
+            )}
             {scriptRest && (
               <>
                 {coverageShort(entry) ? ' ' : cp('card.restJoin')}

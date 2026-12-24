@@ -27,7 +27,7 @@ import { renderKeyOf } from '@/store/renderStore'
 import { useDocumentStore } from '@/store/documentStore'
 import { canTunePreview, useTunePreviewStore } from '@/store/tunePreviewStore'
 import { AnswerRelations } from './AnswerRelations'
-import type { AnswerChanged } from './useLiveAnswer'
+import type { AnswerChanged, LiveCheck } from './useLiveAnswer'
 import { cp } from './changePlanModel'
 
 const STATUS = {
@@ -495,14 +495,14 @@ export function AnswerBlocks({
       )}
       {main?.kind === 'checks' && (
         <div className="divide-y divide-border border-y border-border">
-          {main.items.map((c, i) => {
+          {main.items.map((c: LiveCheck, i) => {
             const st = c.status ? STATUS[c.status] : undefined
             const pt = point(c.gid)
             return (
-              <div key={i} className={cn('flex items-start gap-2 py-1.5', pt && 'rounded-sm outline-none focus-visible:focus-ring')} data-answer-check={c.status ?? 'none'} tabIndex={pt ? 0 : undefined} {...pt}>
+              <div key={i} className={cn('flex items-start gap-2 py-1.5', pt && 'rounded-sm outline-none focus-visible:focus-ring')} data-answer-check={c.status ?? 'none'} data-answer-check-stale={c.stale || undefined} tabIndex={pt ? 0 : undefined} {...pt}>
                 {st ? (
                   <IconSlot className="text-sm">
-                    <st.Icon size={ICON_SIZE.sm} className={st.cls} />
+                    <st.Icon size={ICON_SIZE.sm} className={c.stale ? 'text-ink-faint' : st.cls} />
                   </IconSlot>
                 ) : (
                   <span className="size-4 shrink-0" />

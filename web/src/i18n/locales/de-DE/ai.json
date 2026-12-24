@@ -341,7 +341,18 @@
     "useOther": "{{name}} verwenden",
     "cardTitle": "Schema",
     "cardSummary": "Jeder Teil bleibt bearbeitbar",
-    "cardApplied": "Auf der Leinwand platziert"
+    "cardApplied": "Auf der Leinwand platziert",
+    "links": {
+      "open": "Beziehungen prüfen",
+      "title": "Bitte prüfen Sie jede Beziehung in der Abbildung",
+      "outside": "Außerhalb",
+      "issue": {
+        "missing": "Kein passender Pfeil in der Abbildung gefunden",
+        "headless": "Die Pfeilrichtung ist unklar",
+        "reversed": "Der Pfeil zeigt möglicherweise in die falsche Richtung",
+        "far": "Der Pfeil erreicht sein Ziel möglicherweise nicht"
+      }
+    }
   },
   "dataChat": {
     "cards": {
@@ -766,6 +777,58 @@
       "forest": {
         "title": "Forest-Plot",
         "why": "Jede Zeile steht für ein Element; das Quadrat zeigt den Schätzwert, die Linie das in der Tabelle angegebene Konfidenzintervall."
+      },
+      "bubble": {
+        "title": "Blasendiagramm",
+        "why": "Jeder Punkt ist eine Zeile; seine Fläche ist proportional zur dritten Größe."
+      },
+      "event_raster": {
+        "title": "Ereignisraster",
+        "why": "Jede Zeile ist ein Durchgang, jeder Strich ein Ereignis; Durchgänge derselben Bedingung stehen zusammen."
+      },
+      "beeswarm": {
+        "title": "SHAP-Schwarmdiagramm",
+        "why": "Jeder Punkt ist eine Probe, angeordnet nach ihrem Beitrag zur Vorhersage; die Farbe zeigt niedrige bis hohe Merkmalswerte."
+      },
+      "signal_stack": {
+        "title": "Gestapelte Signale",
+        "why": "Jede Linie ist ein Kanal, nur verschoben und nicht skaliert, mit Maßstabsbalken rechts."
+      },
+      "ridgeline": {
+        "title": "Ridgeline-Diagramm",
+        "why": "Jede Kurve ist die Verteilung einer Bedingung, versetzt angeordnet, damit Form und Lage gut vergleichbar sind."
+      },
+      "radar": {
+        "title": "Netzdiagramm",
+        "why": "Jede Richtung ist eine Kennzahl; alle teilen dieselbe Skala ab 0."
+      },
+      "sankey": {
+        "title": "Sankey-Diagramm",
+        "why": "Die Breite jedes Flusses ist proportional zur Menge; die Stufen verlaufen von links nach rechts."
+      },
+      "network": {
+        "title": "Kreisförmiges Netzwerk",
+        "why": "Linien führen von der Quelle zum Ziel; die Breite zeigt das Gewicht, die Farbe das Vorzeichen."
+      },
+      "pie": {
+        "title": "Kreisdiagramm",
+        "why": "Die Teile ergeben zusammen ein Ganzes. Bei vielen oder ähnlich großen Teilen ist ein Punktdiagramm besser vergleichbar."
+      },
+      "curves_3d": {
+        "title": "3D-Kurven",
+        "why": "Die Kurven sind nach ihrer Position hintereinander angeordnet, sodass Veränderungen gut erkennbar sind."
+      },
+      "ridges_3d": {
+        "title": "3D-Ridgeline",
+        "why": "Jede Kurve ist die Verteilung einer Bedingung, hintereinander an ihrer tatsächlichen Position angeordnet."
+      },
+      "shap_dashboard": {
+        "title": "SHAP-Übersicht",
+        "why": "Links der mittlere absolute Beitrag jedes Merkmals, rechts der Beitrag jeder Probe. Bei Merkmalsgruppen zeigt ein Ring deren Anteile."
+      },
+      "tauc": {
+        "title": "Tauc-Diagramm",
+        "why": "Photonenenergie gegen den Tauc-Wert. Fitgerade und Bandlücke stammen aus Ihrer Tabelle und werden hier nicht berechnet."
       },
       "peak_fit": {
         "title": "Peakanpassung",
@@ -1219,6 +1282,7 @@
       "changed": {
         "again": "Neu beantworten",
         "figure": "Die Abbildung wurde geändert. Diese Antwort beschreibt die frühere Version.",
+        "figureChecks": "Die Abbildung wurde geändert. Die Liste wurde neu geprüft, außer Punkten mit grauem Symbol.",
         "figureData": "Die Abbildung wurde geändert. Die Daten unten sind aktuell; das Fazit beschreibt die frühere Version.",
         "standard": "Der Publikationsstandard wurde geändert. Diese Antwort folgt dem früheren Standard.",
         "standardData": "Der Publikationsstandard wurde geändert. Die Daten unten sind aktuell; das Fazit folgt dem früheren Standard."

@@ -23,6 +23,7 @@
     "editabilityPending": "Não vinculadas",
     "emptyHint": "Coloque arquivos PDF ou PNG na pasta do projeto para que apareçam aqui.",
     "emptyTitle": "Ainda não há figuras neste projeto",
+    "emptyNotRun": "Figuras ainda não geradas",
     "emptyAllTitle": "Ainda não há figuras nem scripts neste projeto",
     "filterActiveAria_one": "Filtro ({{count}} ativo)",
     "filterActiveAria_many": "Filtro ({{count}} ativos)",
@@ -210,7 +211,6 @@
     "frameFigureStaysSize": "a figura não se move · {{size}}",
     "layoutFitContent": "Ajustar ao conteúdo",
     "layoutFitContentTip": "Recortar os quatro lados até a borda do conteúdo e remover o espaço em branco ao redor",
-    "layoutFitContentNone": "Esta figura ainda não tem informações sobre a borda do conteúdo (requer um serviço de renderização mais recente), por isso “Ajustar ao conteúdo” não está disponível",
     "layoutFollow_one": "{{count}} anotação acompanha a escala",
     "layoutFollow_many": "{{count}} anotações acompanham a escala",
     "layoutFollow_other": "{{count}} anotações acompanham a escala",
@@ -350,10 +350,10 @@
     "count_many": "{{count}} elementos",
     "count_other": "{{count}} elementos",
     "deleteCopy": "Excluir cópia",
-    "noPanelTitle": "Selecione uma figura editável para ver seus elementos",
+    "noPanelTitle": "Nenhuma figura editável selecionada",
     "noEditableTitle": "Ainda não há figuras editáveis na prancheta",
     "noEditableHint": "Somente figuras geradas por script permitem editar seus objetos",
-    "locateEditable": "Selecionar uma figura editável"
+    "locateEditable": "Selecionar uma"
   },
   "fastEdit": {
     "added": "Adicionado à prancheta: {{name}}",
@@ -374,6 +374,7 @@
     "untitled": "Layout sem título"
   },
   "history": {
+    "setPageView": "Alterar exibição da tela",
     "setFrameStyleTokens": "Editar variáveis de estilo do quadro",
     "setStyleTokens": "Editar variáveis de estilo",
     "addArrow": "Adicionar seta",
@@ -878,7 +879,7 @@
     "projectFailed": "Não foi possível salvar {{file}} no projeto: {{reason}}",
     "projectBindingUnavailable": "O vínculo com o arquivo do projeto não foi confirmado, por isso nenhum arquivo nomeado foi gravado desta vez. Suas alterações continuam neste computador; tente novamente ou reabra o layout.",
     "projectBindingSuperseded": "{{file}} foi gravado, mas o destino do próximo salvamento não foi confirmado. Qualquer destino escolhido depois será mantido. Reabra este layout antes de salvar novamente.",
-    "projectSkipped": "{{file}} não foi gravado no projeto: você trocou de layout ou de projeto depois de clicar em “Salvar”. Volte a esse layout e salve novamente.",
+    "projectSkipped": "{{file}} não foi salvo. Volte a esse layout e salve novamente.",
     "reloadFailed": "Não foi possível ler a versão do disco",
     "skippedSwitched": "Você trocou de layout ou de projeto depois de clicar em “Salvar”, por isso nada foi gravado no projeto. Volte a esse layout e salve novamente."
   },
@@ -1917,7 +1918,6 @@
     },
     "progress": "Em andamento",
     "convert": {
-      "taskTitle": "Versão editável",
       "round": "Rodada {{n}}",
       "steps": {
         "read": "Ler o script original",
@@ -2271,7 +2271,7 @@
     "selectAll": "Selecionar tudo",
     "rulers": "Réguas",
     "grid": "Grade",
-    "safeArea": "Área de segurança"
+    "safeArea": "Margem de segurança"
   },
   "restore": {
     "autoAdopted": "Layout “{{name}}” encontrado neste computador e aberto",

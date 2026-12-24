@@ -45,7 +45,7 @@ const ITEMS: { id: LeftTab; icon: typeof Images }[] = [
  * 可达名仍是完整名（`rail.<id>`），短名 aria-hidden，读屏不会念两遍。
  */
 const RAIL_BUTTON =
-  'relative flex w-14 flex-col items-center gap-1 rounded-md pb-1.5 pt-2 outline-none transition-colors focus-visible:focus-ring'
+  'relative flex w-14 flex-col items-center gap-0.5 rounded-md pb-1 pt-2 outline-none transition-colors focus-visible:focus-ring'
 /** 只留图标时的竖向内距：图标上下对称 */
 const RAIL_BUTTON_ICON = 'py-2'
 const RAIL_IDLE = 'text-ink-2 hover:bg-surface-hover hover:text-ink'
@@ -125,7 +125,7 @@ export function LeftRail() {
           >
             <Icon size={ICON_SIZE.md} filled={active} />
             {!iconOnly && (
-              <span aria-hidden className="max-w-full truncate px-0.5 text-xs leading-none">
+              <span aria-hidden className="max-w-full truncate text-xs leading-tight">
                 {t(`rail.short.${id}`)}
               </span>
             )}
@@ -184,7 +184,7 @@ export function LeftRail() {
           >
             <ProRailMark active={proActive} />
             {!iconOnly && (
-              <span aria-hidden className="max-w-full truncate px-0.5 text-xs leading-none">
+              <span aria-hidden className="max-w-full truncate text-xs leading-tight">
                 {t('rail.short.pro', { pro: PRO_NAME })}
               </span>
             )}
@@ -200,7 +200,7 @@ export function LeftRail() {
         >
           <Settings size={ICON_SIZE.md} />
           {!iconOnly && (
-            <span aria-hidden className="max-w-full truncate px-0.5 text-xs leading-none">
+            <span aria-hidden className="max-w-full truncate text-xs leading-tight">
               {t('rail.short.settings')}
             </span>
           )}

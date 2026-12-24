@@ -125,7 +125,8 @@ def test_holdout_plain_tables_are_the_rules_territory_and_the_hard_ones_are_not(
     assert sum(hits[i] for i in plain) >= len(plain) - 1  # 普通表：规则几乎都对
     # 难例：规则仍有一半以上会错。2026-11-27 条件列 / 测量列线索（ADR 0178）让 HO-13 / HO-14 / HO-15 规则也对了：17 条里答错的由 13 条变 10 条，
     # 下限随之 2/3 → 1/2（不是放宽判据，是少了三条真的答对了的；这条量的是「这批难例对规则仍然难」）
-    assert sum(not hits[i] for i in hard) > len(hard) // 2
+    # 2026-12-23 列名写明是组的宽表（`named_groups`）规则也对了：答错的再减到 7 条，下限 1/2 → 1/3，道理同上
+    assert sum(not hits[i] for i in hard) > len(hard) // 3
 
 
 def test_the_rules_alone_get_most_of_the_new_cases_wrong_and_the_controls_right(tmp_path):

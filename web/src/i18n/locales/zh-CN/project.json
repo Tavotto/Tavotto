@@ -122,7 +122,7 @@
       "dropHintPicker": "拖入 .py 后选择所在文件夹",
       "dropRelease": "松开即可导入",
       "dropTitle": "拖入脚本或项目文件夹",
-      "sample": "使用示例脚本试试看"
+      "sample": "打开示例项目"
     },
     "entry": {
       "dataTitle": "只有数据，还没有图",

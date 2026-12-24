@@ -2031,6 +2031,39 @@ def test_from_option_shape_is_checked(env, ref):
     assert resp.status_code == 400 and resp.get_json()["code"] == "invalid_change_plan"
 
 
+def test_checklist_numbers_are_claimed_in_the_answer_and_rechecked_later(env):
+    """清单里的数由程序认领（`live`），图改过后界面原样带回来重新核（ADR 0245）。"""
+    _m, client, _figs, _worker, model, _retired = env
+    size = next(
+        f["value"]
+        for e in BASE["elements"]
+        if e["gid"] == "ax0.title"
+        for f in e["editable"]
+        if f["prop"] == "fontsize"
+    )
+    items = [
+        {"label": "标题字号", "value": f"{8} pt", "status": "warn", "hint": "提到 30 pt"},
+        {"label": "图例位置", "value": "右上", "status": "warn"},
+    ]
+    model.result = {
+        "intent": "question", "groups": [], "unhandled": [],
+        "answer": {"lead": "偏小。", "main": {"kind": "checks", "items": items}},
+    }  # fmt: skip
+    assert size != 8, "认领按图此刻（B0 之后）的字号，不是脚本原值"
+    rows = run_assistant(client, instruction="字号合适吗？", answer_blocks=True)["plan"]["answer"][
+        "main"
+    ]["items"]
+    assert rows[0]["live"]["goal"] == {"min": 30.0} and "live" not in rows[1]
+    els = [_facts_el("ax0.title", "title", fontsize=30)]
+    body = {
+        "kind": "checks",
+        "elements": els,
+        "rows": rows and [{k: r.get(k) for k in ("live", "value", "status")} for r in rows],
+    }
+    got = client.post("/api/change-plans/answer-facts", json=body).get_json()
+    assert got == {"data": {"rows": [{"value": "30 pt", "ok": True}, None]}}
+
+
 def test_from_option_is_refused_for_review_plans(env):
     _m, client, *_ = env
     resp = post(client, from_option={"plan_id": "a" * 32, "index": 0})
@@ -2074,6 +2107,10 @@ def test_answer_facts_recompute_without_the_model_or_the_worker(env):
         {"kind": "fit", "elements": {}},
         {"kind": "fit", "elements": [], "standard": {"name": 1}},
         {"kind": "fit", "elements": [], "id": "x"},
+        {"kind": "checks", "elements": []},
+        {"kind": "checks", "elements": [], "rows": {}},
+        {"kind": "checks", "elements": [], "rows": [{}] * 99},
+        {"kind": "fit", "elements": [], "rows": []},
     ],
 )
 def test_answer_facts_refuse_other_shapes(env, body):

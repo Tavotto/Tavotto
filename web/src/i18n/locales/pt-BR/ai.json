@@ -351,7 +351,18 @@
     "useOther": "Usar {{name}}",
     "cardTitle": "Esquema",
     "cardSummary": "Cada parte continua editável",
-    "cardApplied": "Colocado na tela"
+    "cardApplied": "Colocado na tela",
+    "links": {
+      "open": "conferir relações",
+      "title": "Confira cada relação da figura",
+      "outside": "Exterior",
+      "issue": {
+        "missing": "Nenhuma seta correspondente encontrada na figura",
+        "headless": "A direção da seta não está clara",
+        "reversed": "A seta pode estar apontando no sentido errado",
+        "far": "A seta pode não alcançar o destino"
+      }
+    }
   },
   "dataChat": {
     "cards": {
@@ -780,6 +791,58 @@
       "forest": {
         "title": "Gráfico de floresta",
         "why": "Cada linha é um item; o quadrado indica a estimativa e o traço, o intervalo de confiança informado na tabela."
+      },
+      "bubble": {
+        "title": "Gráfico de bolhas",
+        "why": "Cada ponto é uma linha e sua área é proporcional à terceira grandeza."
+      },
+      "event_raster": {
+        "title": "Raster de eventos",
+        "why": "Cada linha é um ensaio e cada traço, um evento; os ensaios da mesma condição ficam juntos."
+      },
+      "beeswarm": {
+        "title": "Enxame SHAP",
+        "why": "Cada ponto é uma amostra posicionada pela contribuição para a previsão; a cor vai de valores baixos a altos da variável."
+      },
+      "signal_stack": {
+        "title": "Sinais empilhados",
+        "why": "Cada linha é um canal, deslocado sem mudar a escala, com uma barra de escala à direita."
+      },
+      "ridgeline": {
+        "title": "Gráfico de cristas",
+        "why": "Cada curva é a distribuição de uma condição, deslocada para facilitar a comparação de formas e posições."
+      },
+      "radar": {
+        "title": "Gráfico de radar",
+        "why": "Cada direção é uma métrica e todas compartilham a mesma escala a partir de 0."
+      },
+      "sankey": {
+        "title": "Diagrama de Sankey",
+        "why": "A largura de cada fluxo é proporcional à quantidade e percorre as etapas da esquerda para a direita."
+      },
+      "network": {
+        "title": "Rede circular",
+        "why": "As linhas vão da origem ao destino; a largura mostra o peso e a cor, o sinal."
+      },
+      "pie": {
+        "title": "Gráfico de pizza",
+        "why": "As partes somam um todo. Quando são muitas ou parecidas, um gráfico de pontos facilita a comparação."
+      },
+      "curves_3d": {
+        "title": "Curvas 3D",
+        "why": "As curvas são dispostas da frente para trás conforme a posição, para facilitar a observação das mudanças."
+      },
+      "ridges_3d": {
+        "title": "Cristas em 3D",
+        "why": "Cada curva é a distribuição de uma condição, disposta em profundidade na sua posição real."
+      },
+      "shap_dashboard": {
+        "title": "Painel SHAP",
+        "why": "À esquerda, a contribuição absoluta média de cada variável; à direita, a de cada amostra. Com grupos de variáveis, um anel mostra a participação de cada um."
+      },
+      "tauc": {
+        "title": "Gráfico de Tauc",
+        "why": "Energia do fóton em função do valor de Tauc. A reta de ajuste e o band gap vêm da sua tabela e não são calculados aqui."
       },
       "peak_fit": {
         "title": "Ajuste de picos",
@@ -1242,6 +1305,7 @@
       "changed": {
         "again": "Responder novamente",
         "figure": "A figura foi alterada. Esta resposta descreve a versão anterior.",
+        "figureChecks": "A figura foi alterada. A lista foi verificada novamente, exceto os itens com ícone cinza.",
         "figureData": "A figura foi alterada. Os dados abaixo estão atualizados; a conclusão descreve a versão anterior.",
         "standard": "A norma de publicação foi alterada. Esta resposta segue a norma anterior.",
         "standardData": "A norma de publicação foi alterada. Os dados abaixo estão atualizados; a conclusão segue a norma anterior."
