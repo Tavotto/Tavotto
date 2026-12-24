@@ -116,7 +116,9 @@ def test_headed_groups(cols, ok):
 
 def two_columns(tmp_path, names, pairs):
     path = tmp_path / "t.csv"
-    path.write_text("\n".join([",".join(names), *(f"{a},{b}" for a, b in pairs)]) + "\n")
+    path.write_text(
+        "\n".join([",".join(names), *(f"{a},{b}" for a, b in pairs)]) + "\n", encoding="utf-8"
+    )
     return adf.inspect_data_source(path, None, v2=True)
 
 
