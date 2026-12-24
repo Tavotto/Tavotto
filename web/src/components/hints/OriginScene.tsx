@@ -20,6 +20,8 @@ const DONE: S = { opened: true, selected: true, edited: true }
 /** 被点中那条曲线上的几个点（占图幅的百分比），画成选中的样子 */
 const HANDLES = [[27.6, 62.1], [42.3, 45.6], [57.0, 37.1], [71.7, 32.8], [86.4, 30.6]]
 const REST = { x: 440, y: 244 }
+/** 示意用的工程文件名：文件名不翻译 */
+const FILE_NAME = 'Figure 3.opju'
 /** 演两遍后停在结果；指针移上来再演 */
 const LOOPS = 2
 
@@ -67,7 +69,7 @@ export default function OriginScene({ theme }: { theme: 'light' | 'dark' }) {
           </div>
           <div className="sb-brush" data-target="or-file" data-armed={s.opened || undefined}>
             <File size={ICON_SIZE.sm} />
-            <span>Figure 3.opju</span>
+            <span>{FILE_NAME}</span>
           </div>
         </div>
       )}
