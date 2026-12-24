@@ -265,7 +265,8 @@ def test_the_common_module_did_not_change_so_its_hash_and_name_stay_put():
 #: 2026-12-23 `apply_stack` 多了 `factors`（列名「条件 | 组别」拆成两个因素）
 #: 2026-12-23 多了专业图的几何函数（`ai_data_special.SPECIAL_FUNCTIONS`）；类别名防相碰跳过极坐标，别的图一个像素不变
 #: 2026-12-24 `plot_share` 认出「在上方且比坐标区还宽」的图例（只有这种图换到图例在右侧）
-PINNED_RUNTIME_NAME = "tavotto_plot_0f8c7a5d.py"
+#: 2026-12-24 写明是百分数的列混着没设格式的数时不再整列退回小数：多了 `UnscaledCell` / `percent_named`
+PINNED_RUNTIME_NAME = "tavotto_plot_7870facd.py"
 
 
 # =========================================================================== 接口
