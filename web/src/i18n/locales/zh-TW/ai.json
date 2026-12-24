@@ -330,6 +330,18 @@
     "timeout": "已逾時"
   },
   "tabLabel": "AI",
+  "draw": {
+    "entry": "繪製機理圖",
+    "entryEarly": "繪製機理圖 · {{pro}} 超前體驗",
+    "title": "想畫一張什麼圖？",
+    "hint": "寫下主題與要點，推薦選用智能程度較高的模型。",
+    "placeholder": "例如：鋰離子電池充放電時，離子與電子的流向",
+    "ownAi": "{{agent}} 暫不支援繪製機理圖，請使用您的 AI 訂閱。",
+    "useOther": "改用 {{name}}",
+    "cardTitle": "機理圖",
+    "cardSummary": "每個部分都可以繼續修改",
+    "cardApplied": "已放入畫布"
+  },
   "dataChat": {
     "cards": {
       "made": "已建立並在畫布上開啟。",
@@ -733,6 +745,10 @@
       "heatmap_square": {
         "title": "熱度圖",
         "why": "列與欄是同一組項目；每格的顏色表示兩者之間的數值。"
+      },
+      "forest": {
+        "title": "森林圖",
+        "why": "每列表示一個項目，方塊為估計值，橫線為表中提供的信賴區間。"
       },
       "hist": {
         "title": "直方圖",

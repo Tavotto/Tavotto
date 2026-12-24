@@ -358,6 +358,18 @@
     "timeout": "Timed out"
   },
   "tabLabel": "AI",
+  "draw": {
+    "entry": "Draw a diagram",
+    "entryEarly": "Draw a diagram · {{pro}} early access",
+    "title": "What would you like to draw?",
+    "hint": "Describe the topic and key points. A highly capable model is recommended.",
+    "placeholder": "For example: where ions and electrons go as a lithium-ion battery charges and discharges",
+    "ownAi": "{{agent}} doesn’t support drawing diagrams yet. Please use your own AI subscription.",
+    "useOther": "Use {{name}}",
+    "cardTitle": "Diagram",
+    "cardSummary": "Every part stays editable",
+    "cardApplied": "Placed on the canvas"
+  },
   "dataChat": {
     "cards": {
       "made": "Created and opened on the canvas.",
@@ -765,6 +777,10 @@
       "heatmap_square": {
         "title": "Heatmap",
         "why": "Rows and columns are the same items; each cell's color shows the value between them."
+      },
+      "forest": {
+        "title": "Forest plot",
+        "why": "Each row is one item; the square marks its estimate and the line shows the confidence interval given in your table."
       },
       "hist": {
         "title": "Histogram",

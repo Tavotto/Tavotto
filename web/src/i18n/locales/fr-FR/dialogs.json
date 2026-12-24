@@ -3247,6 +3247,7 @@
         "name": "Annoter pour réviser",
         "line": "Annotez la figure : elle est révisée en conséquence"
       },
+      "diagram": { "name": "Dessin de schémas", "line": "Un schéma complet à partir de zéro, accès anticipé" },
       "submission": {
         "name": "Contrôle avant soumission",
         "line": "Contrôle point par point selon la revue"

@@ -350,6 +350,18 @@
     "timeout": "Tempo scaduto"
   },
   "tabLabel": "IA",
+  "draw": {
+    "entry": "Disegna uno schema",
+    "entryEarly": "Disegna uno schema · Accesso anticipato {{pro}}",
+    "title": "Che cosa vuole disegnare?",
+    "hint": "Descriva l’argomento e i punti chiave. Si consiglia un modello molto capace.",
+    "placeholder": "Per esempio: il percorso di ioni ed elettroni durante la carica e la scarica di una batteria agli ioni di litio",
+    "ownAi": "{{agent}} non supporta ancora il disegno di schemi. Usi il proprio abbonamento IA.",
+    "useOther": "Usa {{name}}",
+    "cardTitle": "Schema",
+    "cardSummary": "Ogni parte resta modificabile",
+    "cardApplied": "Inserito nell’area di lavoro"
+  },
   "dataChat": {
     "cards": {
       "made": "Creata e aperta sulla tela.",
@@ -761,6 +773,10 @@
       "heatmap_square": {
         "title": "Mappa di calore",
         "why": "Righe e colonne sono gli stessi elementi; il colore di ogni cella indica il valore tra di essi."
+      },
+      "forest": {
+        "title": "Forest plot",
+        "why": "Ogni riga è un elemento; il quadrato indica la stima e la linea l’intervallo di confidenza riportato nella tabella."
       },
       "hist": {
         "title": "Istogramma",

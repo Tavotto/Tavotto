@@ -20,6 +20,7 @@ history），`ai_providers` 只负责第三方接口的存取与注入——两�
 
 from __future__ import annotations
 
+import contextlib
 import json
 import os
 import re
@@ -315,6 +316,8 @@ class StructuredRunContext:
     effort: str | None = None
     #: 调用方给的 JSON Schema（可选）。不给就不带 schema 参数，靠提示词 + 本地解析 / 校验
     schema: dict | None = None
+    #: 随用户内容一起发的图（`agent_runner.media.Image`）；只给 `structured_images` 为真的 CLI
+    images: tuple = ()
 
 
 @dataclass(frozen=True)
@@ -983,6 +986,9 @@ class AgentDefinition:
         """`build_prepare_command` 起的 CLI 的一行 stdout → 模型说的话；`""` = 之后又调了工具（之前的话不是结束语）；None = 与此无关。
         只用来在一轮**没有** `finish` / `ask_user` 就正常结束时取结束语，绝不当结论。**默认 None = 不取**。"""
         return None
+
+    #: 单轮结构化调用能不能带图
+    structured_images = False
 
     def build_structured_command(self, ctx: StructuredRunContext) -> StructuredSpec | None:
         """无工具单轮结构化调用的命令（ADR 0178）。**默认 None = 不支持**；覆写了才算支持（`supports_structured`）。
@@ -1929,15 +1935,20 @@ class ClaudeAgent(AgentDefinition):
             return None
         return text
 
+    structured_images = True
+
     def build_structured_command(self, ctx: StructuredRunContext) -> StructuredSpec | None:
         """`claude -p` 的无工具单轮：`--tools ""` 不给任何内置工具、不落会话、不读用户 / 项目 / 本地设置（`--setting-sources ""`）、
         不加载别处的 MCP 与技能、系统提示整体换成我们的（`--system-prompt`，固定文字、不含用户内容）、用户内容走 stdin。
-        **不用 `--bare`**：它不读 OAuth，订阅登录会失效。`--tools` 是变长参数，后面必须紧跟另一个 `--` 开头的参数。"""
+        **不用 `--bare`**：它不读 OAuth，订阅登录会失效。`--tools` 是变长参数，后面必须紧跟另一个 `--` 开头的参数。
+        带图时用户消息改用 `stream-json` 从 stdin 送（图是 base64，不落盘、不进 argv）；它要求输出也是 `stream-json`。"""
+        stream = ["--input-format", "stream-json", "--verbose"] if ctx.images else []
         cmd = [
             *ctx.argv,
             "-p",
+            *stream,
             "--output-format",
-            "json",
+            "stream-json" if ctx.images else "json",
             "--system-prompt",
             ctx.system,
             "--tools",
@@ -1954,7 +1965,18 @@ class ClaudeAgent(AgentDefinition):
             cmd += ["--effort", ctx.effort]
         if ctx.schema is not None:
             cmd += ["--json-schema", json.dumps(ctx.schema, ensure_ascii=False)]
-        return StructuredSpec(cmd, {}, {}, ctx.user, None)
+        if not ctx.images:
+            return StructuredSpec(cmd, {}, {}, ctx.user, None)
+        content = [
+            {
+                "type": "image",
+                "source": {"type": "base64", "media_type": i.mime_type, "data": i.data},
+            }
+            for i in ctx.images
+        ]
+        content.append({"type": "text", "text": ctx.user})
+        said = {"type": "user", "message": {"role": "user", "content": content}}
+        return StructuredSpec(cmd, {}, {}, json.dumps(said, ensure_ascii=False) + "\n", None)
 
     def parse_structured_output(
         self, stdout: str, output_text: str | None, exit_code: int
@@ -1963,8 +1985,12 @@ class ClaudeAgent(AgentDefinition):
         （带 `--json-schema` 时结果放这里，**未实测**），否则 `result` 字符串；`is_error` 的不当文字。"""
         try:
             data = json.loads(stdout)
-        except ValueError:
-            return StructuredReply()
+        except ValueError:  # 带图时是一行一个事件：取最后那条 `result`
+            data = []
+            for line in stdout.splitlines():
+                if '"result"' in line:
+                    with contextlib.suppress(ValueError):
+                        data.append(json.loads(line))
         if isinstance(data, list):
             data = next(
                 (e for e in reversed(data) if isinstance(e, dict) and e.get("type") == "result"),

@@ -828,6 +828,10 @@ export default interface Resources {
           "title": "平面分布图",
           "why": "按数值为每个位置着色，直观呈现该量在平面上的分布。"
         },
+        "forest": {
+          "title": "森林图",
+          "why": "每行表示一个对象，方块为估计值，横线为表中给出的置信区间。"
+        },
         "grouped_bar": {
           "title": "分组柱",
           "why": "将同一整体的各组成部分并列绘制，便于比较各部分的数值大小。"
@@ -1240,6 +1244,18 @@ export default interface Resources {
       "title": "脚本改动",
       "unchanged_other": "未改动 {{count}} 行",
       "zoomTip": "放大查看完整 diff"
+    },
+    "draw": {
+      "cardApplied": "已放入画布",
+      "cardSummary": "每个部分都可以继续修改",
+      "cardTitle": "机理图",
+      "entry": "绘制机理图",
+      "entryEarly": "绘制机理图 · {{pro}} 超前体验",
+      "hint": "写下主题与要点，推荐选用智能程度较高的模型。",
+      "ownAi": "{{agent}} 暂不支持绘制机理图，请使用你的 AI 订阅。",
+      "placeholder": "例如：锂离子电池充放电时，离子与电子的流向",
+      "title": "想画一张什么图？",
+      "useOther": "改用 {{name}}"
     },
     "duration": {
       "minutes": "{{m}}m {{s}}s",
@@ -3255,6 +3271,10 @@ export default interface Resources {
         "brush": {
           "line": "一张图的样式，点一下套到其他图",
           "name": "样式刷"
+        },
+        "diagram": {
+          "line": "从零画一整张，超前体验",
+          "name": "机理图绘制"
         },
         "quickLayout": {
           "line": "几张图，排成一版",
@@ -5722,7 +5742,7 @@ export default interface Resources {
       "origin_copy_text_opacity": "有些设置 Origin 只能存为最接近的值，请先预览再保存。",
       "origin_copy_title_layout": "有些设置 Origin 只能存为最接近的值，请先预览再保存。",
       "origin_copy_title_position": "有些设置 Origin 只能存为最接近的值，请先预览再保存。",
-      "origin_copy_unavailable": "未能保存 Origin 副本。",
+      "origin_copy_unavailable": "未能保存 Origin 副本，编辑仍在，可先保存排版。",
       "origin_copy_viewport": "有些设置 Origin 只能存为最接近的值，请先预览再保存。",
       "origin_import_source_invalid": "这份 Origin 工程的原件引用无效。",
       "origin_import_source_unavailable": "当前工作区中找不到对应的 Origin 工程原件。",
@@ -8797,22 +8817,21 @@ export default interface Resources {
     "chartBind": {
       "addSeries": "再加一条",
       "apply": "绑定计算图表",
-      "axesHint": "填原图坐标轴两端的刻度值",
       "axesNodes": "要替换的轴区域节点（每行一个）",
       "axesNodesHelp": "选择原图中的轴、刻度和标签区域；这些区域会按数据重算。未选择的注释与装饰保持原样。",
-      "axesRead": "已从原图读出，核对一下就行",
       "axesReadOne": "{{read}} 轴已从原图读出，{{todo}} 轴请填两端的刻度值",
       "axis": {
         "x": "X 轴校准（两个参考值）",
         "y": "Y 轴校准（两个参考值）"
       },
       "beforeUpgrade": "计算图表升级前（{{time}}）",
+      "binGridTitle": "分箱矩阵",
+      "binMatrixTitle": "分箱矩阵 · {{rows}} × {{cols}}",
       "cancel": "取消",
       "categorical": "类别轴",
       "categoriesCol": "类别数据列",
-      "colorbarNode": "色条区域节点",
+      "colorbarNode": "色条",
       "columnDifference": "{{result}} = {{left}} − {{right}}。修改任一输入列后，差值会自动更新。",
-      "columnsFound_other": "已读入 {{count}} 行 · {{columns}}",
       "computed": "重算预览",
       "confirm": "应用到图上",
       "confirmFailed": "这次没有写入计算图表：{{error}}",
@@ -8831,6 +8850,7 @@ export default interface Resources {
       "generating": "正在计算…",
       "gridData": "网格数据（每行一行数值）",
       "gridLabels": "单元格标签（用制表符分列）",
+      "gridTitle": "数值矩阵",
       "invalidCell": "请输入有效数值，或用 NA 表示缺测。",
       "kind": {
         "band": "区间带",
@@ -8860,12 +8880,14 @@ export default interface Resources {
         "title": "图例区域（重算后的条目跟随各自的系列）"
       },
       "manualBinning": "柱高对应下方矩阵数值，修改单元格即可调整。",
-      "matrixCells": "矩阵（{{rows}} 行 × {{cols}} 列）",
+      "matrixCells": "数值矩阵 · {{rows}} × {{cols}}",
       "matrixColumn": "列",
       "matrixRow": "行",
-      "matrixValue": "数值（NA 表示缺测）",
+      "matrixValue": "值",
+      "matrixValueHelp": "填 NA 表示缺测",
       "menu": "用数据重算这张图",
-      "minSectorLabelPercent": "隐藏占比低于此值的标签（%）",
+      "minSectorLabelPercent": "标签下限",
+      "minSectorLabelPercentHelp": "占比低于此值的扇区不显示标签",
       "more": "更多设置",
       "nodesLabel": "节点数",
       "numeric": "数值轴",
@@ -8873,15 +8895,10 @@ export default interface Resources {
       "otherBoundary": "另一条 Y 边界",
       "otherMarks": "其他图元",
       "paletteSlot": "调色板第 {{index}} 色",
-      "panelBindings": "各面板使用的数据列",
-      "panelColumns": "面板 {{panel}} · {{columns}}",
-      "panelInspector": "在画布上选中坐标轴、曲线或图例即可编辑。",
       "pasteFirst": "先粘贴数据",
       "pickColumn": "选一列",
       "preview": "预览效果",
-      "previewHere": "填好右边，点「预览效果」在这里对照",
       "previewNeeds": "先粘贴数据并选好 X、Y 列",
-      "previewReady": "点「预览效果」在这里对照",
       "rect": "绘图区（x y 宽 高）",
       "rectHeight": "绘图区高度",
       "rectWidth": "绘图区宽度",
@@ -8891,8 +8908,10 @@ export default interface Resources {
       "restoredHelp": "数据、坐标轴与系列已预填。检查对照预览，确认后应用到当前图。",
       "restoredTitle": "已从图里读出上次的数据，核对后即可应用",
       "retryScene": "重新读取原图",
-      "ringGap": "环间距（环厚的 %）",
-      "ringHole": "中心孔（外半径的 %）",
+      "ringGap": "环间距",
+      "ringGapHelp": "占环厚的百分比",
+      "ringHole": "中心孔",
+      "ringHoleHelp": "占外半径的百分比",
       "ringLayout": "绘图区 {{panel}} 的圆环",
       "rootPalette": "一级分类配色",
       "savedBoxStatistics": "部分组的箱线沿用原统计值，改数据仅更新散点。",
@@ -8901,14 +8920,16 @@ export default interface Resources {
       "scaleLog": "对数",
       "secondPosition": "参考位置 2（轴比例）",
       "secondValue": "参考数值 2",
-      "sectorRadius": "外半径（绘图区内切圆的 %）",
-      "sectorSweep": "扇区总角度（°）",
+      "sectorRadius": "外半径",
+      "sectorRadiusHelp": "占绘图区内切圆的百分比",
+      "sectorSweep": "扇区总角度",
       "series": "系列（节点 / x 列 / y 列）",
       "seriesNode": "原图里的线",
       "seriesType": "系列类型",
       "stepAxes": "对上原图的坐标轴",
       "stepData": "粘贴数据",
       "stepSeries": "选要重算的线",
+      "tableSize": "{{rows}} 行 · {{cols}} 列",
       "tag": {
         "axis": "坐标轴",
         "group": "组合",

@@ -348,6 +348,18 @@
     "timeout": "超时"
   },
   "tabLabel": "助手",
+  "draw": {
+    "entry": "绘制机理图",
+    "entryEarly": "绘制机理图 · {{pro}} 超前体验",
+    "title": "想画一张什么图？",
+    "hint": "写下主题与要点，推荐选用智能程度较高的模型。",
+    "placeholder": "例如：锂离子电池充放电时，离子与电子的流向",
+    "ownAi": "{{agent}} 暂不支持绘制机理图，请使用你的 AI 订阅。",
+    "useOther": "改用 {{name}}",
+    "cardTitle": "机理图",
+    "cardSummary": "每个部分都可以继续修改",
+    "cardApplied": "已放入画布"
+  },
   "dataChat": {
     "cards": {
       "made": "已新建，并已在画布上打开。",
@@ -751,6 +763,10 @@
       "heatmap_square": {
         "title": "热图",
         "why": "行与列是同一组对象，每格以颜色表示两者之间的数值。"
+      },
+      "forest": {
+        "title": "森林图",
+        "why": "每行表示一个对象，方块为估计值，横线为表中给出的置信区间。"
       },
       "hist": {
         "title": "直方图",

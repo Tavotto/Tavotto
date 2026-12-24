@@ -57,6 +57,7 @@ GATES = frozenset(
         "layout_story",
         "layout_arrange",
         "layout_edit",
+        "layout_draw",
         "layout_render",
         "layout_export",
         "reference",
@@ -316,6 +317,9 @@ _HOST: tuple[ToolSpec, ...] = (
         "layout_export",
         pair=f"{BUILTIN}:figure_edit:layout_export",
     ),
+    # 从零画整张机理图（Pro）；内置不给，见 EXCLUDED
+    _h("layout_draw_plan", "layout", "observe", "_layout_draw_tools", "layout_draw"),
+    _h("layout_draw_apply", "layout", "tavotto", "_layout_draw_tools", "layout_draw"),
     # 参考图复刻
     _h(
         "reference_attach",
@@ -836,6 +840,8 @@ def specs(route: str | None = None, task: str | None = None) -> list[ToolSpec]:
 #: ADR 0248 §五：明确不对齐的项（key → 原因）。
 EXCLUDED: dict[str, str] = {
     "host:tavotto_suggest_apply": "内置不给：应用建议由用户在窗口里的待办卡上点「改这 N 项」完成，不让模型替用户勾选。",
+    "host:tavotto_layout_draw_plan": "内置不给：从零画整张图要用用户自己连的模型（Pro），内置 AI 的额度不包含；桌面改图助手连自己的模型时直接回 draw_svg。",
+    "host:tavotto_layout_draw_apply": "内置不给：同 tavotto_layout_draw_plan。",
     "host:tavotto_health": "内置不给：引擎就在本进程里，没有「插件连不上引擎」这回事；说明写进提示词。",
     "host:tavotto_guide": "内置不给：引擎就在本进程里；使用说明写进内置提示词，不再经工具取回。",
     "host:tavotto_refresh_project": "内置不给：界面自己会刷新。",

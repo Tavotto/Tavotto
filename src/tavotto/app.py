@@ -126,6 +126,7 @@ from .engine import (
     doclock as engine_doclock,
     documentformat as engine_documentformat,
     documents as engine_documents,
+    drawhost as engine_drawhost,
     drawingreview as engine_drawingreview,
     drawingsession as engine_drawingsession,
     enginesession as engine_enginesession,
@@ -20942,7 +20943,7 @@ def api_vector_edit_plan():
       `{ok, errors, objects, deleted, order, echo, changes, checks, echo_digest, …}`；补丁不合格 `ok: false` + `errors: [{code, index?, field?}]`
       （码见 `vectoredit.ERROR_CODES`，整批没动）。内核不可用 = `kernel_unavailable`，其余操作照常。
     * `{canvas, instruction, selection?, connection?, model?, effort?, client_request_id?}`：先问模型出补丁再算 → 202 `{plan_id, state: "running"}`，
-      用 `GET /api/vector-edit/plan/<plan_id>` 轮询（模型连接与 `/api/change-plans` 助手出卡同一条路）。`selection` 是选中的对象 id 列表；`locale`（可缺省）是界面语言，模型写的 `unhandled.reason` 跟着它走。"""
+      用 `GET /api/vector-edit/plan/<plan_id>` 轮询（模型连接与 `/api/change-plans` 助手出卡同一条路）。`draw: true` = 用户点的是「绘制机理图」（从零画整张；用内置 AI 时回 `change_plan_unsupported_connection`，没有授权时照旧用免费画法）。`selection` 是选中的对象 id 列表；`locale`（可缺省）是界面语言，模型写的 `unhandled.reason` 跟着它走。"""
     body = request.get_json(force=True, silent=True)
     if not isinstance(body, dict):
         return _change_plan_error("invalid_change_plan")
@@ -20984,6 +20985,13 @@ def api_vector_edit_plan():
     selection = engine_changeplan.clean_selection(body)
     if selection is None:
         return _change_plan_error("invalid_change_plan")
+    # 绘制机理图不支持内置 AI：不退回免费画法凑一张，直接请用户换连接
+    if (
+        body.get("draw") is True
+        and engine_drawhost.licensed()
+        and engine_changeplan.uses_hosted(selection)
+    ):
+        return _change_plan_error("change_plan_unsupported_connection")
     failure = engine_changeplan.connection_failure(selection)
     if failure is not None:
         return _change_plan_error(failure)
@@ -20997,7 +21005,7 @@ def api_vector_edit_plan():
         threading.Thread(
             target=_vector_edit_thread,
             args=(ctx, task, canvas, comments[0]["text"], selected, selection, body.get("locale")),
-            kwargs={"reference_b64": reference_b64},
+            kwargs={"reference_b64": reference_b64, "draw": body.get("draw") is True},
             name=f"vector-edit-{task.id[:8]}",
             daemon=True,
         ).start()
@@ -21050,7 +21058,16 @@ def _vector_reference_intake(dkey, reference_b64):
 
 
 def _vector_edit_thread(
-    ctx, task, canvas, instruction, selected, selection, locale=None, *, reference_b64=None
+    ctx,
+    task,
+    canvas,
+    instruction,
+    selected,
+    selection,
+    locale=None,
+    *,
+    reference_b64=None,
+    draw=False,
 ) -> None:
     """后台线程：量子图 → 问模型 → 算方案 → 放进内存；任何结局都落成终态并放掉互斥。
 
@@ -21083,7 +21100,10 @@ def _vector_edit_thread(
                 images_sent=sent1,
                 images_unseen=unseen1,
                 reference=bool(ref),
+                draw=draw,
+                stopped=lambda: bool(task.cancelled),
             )
+            drawing = proposal.get("drawing")  # 从零画的整张图：模型写的 SVG
             ref_seen = bool(
                 ref and sent1
             )  # 参考图真的发给了模型（订阅登录 / 不收图的型号 / 被拒后无图重发都不算）
@@ -21111,6 +21131,20 @@ def _vector_edit_thread(
                     )
 
                 result = plan_fn(ops)
+
+                def revise_whole(_text, images, sent):
+                    # 整张图太长，不请模型整份重写：看着画面逐处改
+                    return engine_changeplan.revise_drawing(
+                        drawing,
+                        proposal,
+                        instruction,
+                        canvas,
+                        selection,
+                        locale,
+                        images=images,
+                        images_sent=sent,
+                    )
+
                 # 画-看-改：核对没过 / 没能确认 / 含新增时，把改后画布的截图发给用户连的模型再修正一轮（最多 1 轮，失败用第一版）
                 task.phase = "model"  # 前端只认 measure / model / plan：看图修正那轮仍是「问模型」
                 looked = engine_drawingreview.run(
@@ -21119,7 +21153,9 @@ def _vector_edit_thread(
                     ops=ops,
                     unhandled=unhandled,
                     first_plan=result,
-                    ask=lambda text, images, sent: engine_changeplan.ask_vector_edits(
+                    ask=revise_whole
+                    if drawing
+                    else lambda text, images, sent: engine_changeplan.ask_vector_edits(
                         instruction,
                         canvas,
                         selected,
@@ -21176,8 +21212,9 @@ def _vector_edit_thread(
                 result["reference"] = engine_drawingreview.delivery(outline, coverage)
             if not task.cancelled:
                 engine_vectorplan.keep_result(ctx.id, task.id, result)
-                if result.get("ok") and engine_prousage.has_paid_mechanism(
-                    ops, engine_mechanism.RETIRED_KINDS
+                if result.get("ok") and (
+                    drawing
+                    or engine_prousage.has_paid_mechanism(ops, engine_mechanism.RETIRED_KINDS)
                 ):
                     engine_prousage.note(
                         "mechanism_diagram",
@@ -23355,6 +23392,7 @@ def api_ai_capabilities():
             "data_feedback_available": engine_ai_data_gate.feedback_enabled(),
             # 「改图助手先出修改方案卡」的开关（ADR 0206 §一；默认开，`ai.change_plan.enabled = false` 才关）
             "change_plan_enabled": engine_changeplan.enabled(),
+            "mechanism_draw": engine_drawhost.access(),
             # 提问回答用结构块（ADR 0245；`ai.answer_blocks.enabled`，默认开）：设置里那一行的开关状态
             "answer_blocks_enabled": engine_changeplan.answer_blocks_enabled(),
             # 「使用你的 AI 来修复」的 AI 环境修复任务能不能真的跑（ADR 0148 / 0149）：有内置执行器能直接用的 API 连接，

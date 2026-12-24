@@ -350,6 +350,18 @@
     "timeout": "Tiempo agotado"
   },
   "tabLabel": "IA",
+  "draw": {
+    "entry": "Dibujar un esquema",
+    "entryEarly": "Dibujar un esquema · Acceso anticipado {{pro}}",
+    "title": "¿Qué quiere dibujar?",
+    "hint": "Describa el tema y los puntos clave. Se recomienda un modelo de alta capacidad.",
+    "placeholder": "Por ejemplo: el recorrido de iones y electrones al cargar y descargar una batería de iones de litio",
+    "ownAi": "{{agent}} aún no permite dibujar esquemas. Use su propia suscripción de IA.",
+    "useOther": "Usar {{name}}",
+    "cardTitle": "Esquema",
+    "cardSummary": "Cada parte se puede editar",
+    "cardApplied": "Colocado en el lienzo"
+  },
   "dataChat": {
     "cards": {
       "made": "Se creó y se abrió en el lienzo.",
@@ -761,6 +773,10 @@
       "heatmap_square": {
         "title": "Mapa de calor",
         "why": "Las filas y las columnas son los mismos elementos; el color de cada celda indica el valor entre ellos."
+      },
+      "forest": {
+        "title": "Diagrama de bosque",
+        "why": "Cada fila es un elemento; el cuadrado indica la estimación y la línea, el intervalo de confianza que figura en la tabla."
       },
       "hist": {
         "title": "Histograma",
