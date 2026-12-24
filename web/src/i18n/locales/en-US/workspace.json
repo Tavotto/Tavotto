@@ -359,10 +359,10 @@
     "count_one": "{{count}} element",
     "count_other": "{{count}} elements",
     "deleteCopy": "Delete copy",
-    "noPanelTitle": "Select an editable figure to see its elements",
+    "noPanelTitle": "No editable figure selected",
     "noEditableTitle": "No editable figure on the canvas yet",
     "noEditableHint": "Only script-generated figures expose their objects",
-    "locateEditable": "Select an editable figure"
+    "locateEditable": "Select one"
   },
   "fastEdit": {
     "added": "{{name}} added to the canvas",

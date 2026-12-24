@@ -346,10 +346,10 @@
     "unhide": "恢复显示",
     "unlock": "解锁",
     "unsupportedTip": "{{title}}暂不支持：{{reason}}",
-    "noPanelTitle": "选择一张可编辑的图以查看图内元素",
+    "noPanelTitle": "尚未选中可编辑的图",
     "noEditableTitle": "画布上还没有可编辑的图",
     "noEditableHint": "由脚本生成的图才能改图内对象",
-    "locateEditable": "选中一张可编辑的图"
+    "locateEditable": "选中一张"
   },
   "fastEdit": {
     "added": "{{name}} 已加入画布",

@@ -428,3 +428,7 @@ order: 240
 - 样式面板（ADR 0081）不判规范、不显示问题（2026-09-26 起问题只在问题面板里看）、数字是页面 pt（× `panelScale`，写入 ÷ 回去）、多个值不压扁
 - **应用样式只有绑定一条路**（`styleBinding`）：库写入一条队列、写文档前比代次、只认精确 manifest、欠账、写入前过 `effectiveChanges`（已合样式零 commit）、future 非空时不自动写、撤销只退画布并标「已脱离」（不推回库）
 - 重跑后脚本赢：不自动对齐，面板给「N 处不一致」+「对齐」，样式写的 override 登记在 `style.owned`、脚本改了（`value_original` ≠ 基线）就让位，用户写过的当场注销（ADR 0081 §十三）
+- **从数据出图的对象名**（2026-12-24）：模板给的 label 是 `图元@层 | 分组 | 分面`，引擎按它找数据，不许改。显示时由
+  `roles/registry.engineLabel` 去掉图元代号（`hline_summary` → 汇总线、`fit_line` → 拟合线、`identity_line` → y = x 参考线，其余保留「曲线 / 散点」）；
+  「名称」输入框仍是原始 label。只认登记过的图元代号。
+- **左轨短名不许被裁**（2026-12-24）：`leading-tight`（`leading-none` 会裁掉 j / p / р 的下半截）；新语言的 `rail.short.*` 放不下就换更短的词。

@@ -349,10 +349,10 @@
     "count_many": "{{count}} elementi",
     "count_other": "{{count}} elementi",
     "deleteCopy": "Elimina copia",
-    "noPanelTitle": "Seleziona una figura modificabile per vederne gli elementi",
+    "noPanelTitle": "Nessuna figura modificabile selezionata",
     "noEditableTitle": "Nessuna figura modificabile sulla tela",
     "noEditableHint": "Solo nelle figure generate da uno script puoi modificare i singoli oggetti",
-    "locateEditable": "Seleziona una figura modificabile"
+    "locateEditable": "Selezionane una"
   },
   "fastEdit": {
     "added": "Figura {{name}} aggiunta alla tela",
