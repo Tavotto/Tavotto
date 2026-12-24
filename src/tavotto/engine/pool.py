@@ -732,6 +732,40 @@ _workers: dict[tuple[str, ...], "EngineWorker"] = {}
 # Detached workerd handles whose supervisor close has not been confirmed. A
 # parent object's _dead flag does not prove its spawn-hash entry was removed.
 _pending_retirements: dict[tuple[str, ...], list["WorkerdWorker"]] = {}
+
+
+class _PendingSpawn:
+    """单个池键在池锁外执行 `_new_worker()` 时的 single-flight 占位。
+
+    由模块级 `_lock` 保护登记、摘除与作废位：
+    - 不同键的 `acquire()` 互不阻塞（冷启动与热命中并发执行）；
+    - 同键并发 `acquire()` 合并到同一次 `_new_worker()`，异常同样只触发一次并广播给同键等待者；
+    - 创建期间若收到作废 / 关停 / 强制取消 / 装包租约，通过 `invalidated` 让产出的旧会话在锁外
+      立即关闭，绝不泄漏进 `_workers`。
+    """
+
+    def __init__(
+        self,
+        key: tuple[str, ...],
+        entry: str,
+        python: str,
+        background: bool,
+        base: str = "",
+    ) -> None:
+        self.key = key
+        self.entry = entry
+        self.python = python
+        self.background = background
+        self.base = base
+        self.event = threading.Event()
+        self.worker: object | None = None
+        self.error: BaseException | None = None
+        self.invalidated: bool = False
+        self.invalidate_force: bool = False
+
+
+#: 正在池锁外创建会话的池键 → single-flight 占位（仅在 `_lock` 内读写）。
+_inflight: dict[tuple[str, ...], _PendingSpawn] = {}
 #: 名额被正在收尾的会话占着时，最多容忍多久**一条都没收完**（秒；每收完一条重新计）；到点才如实报「未确认关闭」。
 #: 大于 workerd 一次关闭的上限（`SHUTDOWN_TIMEOUT` + 5 s 余量）
 RETIRE_WAIT = 15.0
@@ -6248,8 +6282,12 @@ def prune_engine_cache(
     with _lock:
         # 池里挂着的一律豁免，不筛 alive()：崩掉的那个键还留在池里，下一次
         # 请求会**原地重建**（`get()`），期间把目录删了正好撞上重建的 mkdir。
-        # 一次性 worker（写回的干净重放）不在池里，但它的目录正在被写
-        busy = {str(w.base) for w in _workers.values()} | set(_oneshot_bases)
+        # 一次性 worker（写回的干净重放）与正在锁外创建的在飞会话目录同样豁免
+        busy = (
+            {str(w.base) for w in _workers.values()}
+            | {p.base for p in _inflight.values() if p.base}
+            | set(_oneshot_bases)
+        )
     try:
         entries = [p for p in ENGINE_CACHE.iterdir() if p.is_dir()]
     except OSError:  # 缓存目录还没建起来
@@ -6331,6 +6369,9 @@ def shutdown_workers_using(python: str) -> int:
     """
     with _lock:
         keys = [k for k, w in _workers.items() if same_python(w.python, python)]
+        for pending in _inflight.values():
+            if same_python(pending.python, python):
+                pending.invalidated = True
         victims = _detach_for_retirement(keys)
         _remember_retirements(victims)
     for key, w in victims:
@@ -6349,10 +6390,12 @@ def _worker_busy(w) -> bool:
 
 
 def busy_workers_using(python: str) -> int:
-    """池里用这条解释器、此刻有人在用的 worker 数（`_worker_busy`）。"""
+    """池里用这条解释器、此刻有人在用的 worker 数（`_worker_busy` 与未作废的在飞创建）。"""
     with _lock:
         return sum(
             1 for w in _workers.values() if same_python(w.python, python) and _worker_busy(w)
+        ) + sum(
+            1 for p in _inflight.values() if not p.invalidated and same_python(p.python, python)
         )
 
 
@@ -6362,6 +6405,8 @@ def retire_idle_workers_using(python: str) -> int | None:
     「判空闲」与「摘出池」在同一把 `_lock` 里：判定之后不会有调用方再从表里取到它们（取会话也走 `_lock`），
     不留「判完空闲、又来一个请求、随后被收掉」的窗口。收尾（优雅关停）与 `shutdown_workers_using` 同一条异步路径。"""
     with _lock:
+        if any(not p.invalidated and same_python(p.python, python) for p in _inflight.values()):
+            return None
         keys = [k for k, w in _workers.items() if same_python(w.python, python)]
         ws = [_workers[k] for k in keys]
         # 先立牌、再判在用——与请求方「先占（拿 `w.lock` / 进 `hold()`）、再看 `_evicted`」成对：两边都是先写后读，
@@ -6409,9 +6454,11 @@ def mutating_environment(
 
 
 def safe_workers_using(python: str) -> int:
-    """池里有几个 worker 在用这条解释器（`envlease.state_of` 的输入）。"""
+    """池里有几个 worker 在用这条解释器（`envlease.state_of` 的输入，含未作废的在飞创建）。"""
     with _lock:
-        return sum(1 for w in _workers.values() if same_python(w.python, python))
+        return sum(1 for w in _workers.values() if same_python(w.python, python)) + sum(
+            1 for p in _inflight.values() if not p.invalidated and same_python(p.python, python)
+        )
 
 
 def chart_session_lost(worker, error: WorkerError) -> bool:
@@ -6556,6 +6603,101 @@ def _eviction_order(candidates, visits):
     return [*reversed(ordered[:-1]), ordered[-1]]
 
 
+def _unconfirmed_ids_locked() -> set[int]:
+    """（须持 `_lock`）未确认关闭的退役句柄与围栏占位对象 id 集合。"""
+    unconfirmed = {id(old) for olds in _pending_retirements.values() for old in olds}
+    unconfirmed.update(id(old) for old in _workers.values() if is_fenced(old))
+    return unconfirmed
+
+
+def _finish_inflight_locked(
+    key: tuple[str, ...],
+    pending: _PendingSpawn,
+    *,
+    worker=None,
+    error: BaseException | None = None,
+) -> None:
+    """（须持 `_lock`）结束单次在飞创建：摘出 `_inflight`、写结果并唤醒同键等待者。"""
+    if _inflight.get(key) is pending:
+        del _inflight[key]
+    if worker is not None:
+        pending.worker = worker
+    if error is not None:
+        pending.error = error
+    pending.event.set()
+
+
+def _close_obsolete_worker(key: tuple[str, ...], worker, *, force: bool = False) -> None:
+    """在池锁外关闭已作废的在飞新建 worker；若为可退役句柄且确认关闭则销账并唤醒名额等待者。"""
+    try:
+        try:
+            close = getattr(worker, "force_kill", None) if force else None
+            if callable(close):
+                confirmed = close() is True
+            else:
+                confirmed = worker.shutdown() is True
+        except Exception:  # noqa: BLE001 — 收尾异常时保留退役屏障
+            LOG.warning(
+                "作废的在飞 worker 关停失败，保留会话退役屏障: %s",
+                getattr(worker, "script_name", "?"),
+            )
+            confirmed = False
+        if confirmed:
+            _forget_retirement(key, worker)
+    finally:
+        with _retire_done:
+            if hasattr(worker, "_retiring"):
+                worker._retiring = False
+            _retire_done.notify_all()
+
+
+def _finalize_acquire_locked(
+    key: tuple[str, ...],
+    w,
+    *,
+    cap: int,
+    background: bool,
+    created: bool,
+) -> int:
+    """（须持 `_lock`）更新租约 / LRU 时间并按上限执行淘汰，返回本次淘汰条数。"""
+    if not background:
+        # 只有前台取会话才刷新 LRU 时间并摘掉「仅后台用过」标记；邻居补渲染命中热会话时两样都不动
+        w.last_used = time.time()
+        w._background_only = False
+    w._lease_until = time.monotonic() + ACQUIRE_LEASE
+    evicted = 0
+    unconfirmed = _unconfirmed_ids_locked()
+    with _seg("evict_ms"):
+        alive = [(k, x) for k, x in _workers.items() if id(x) not in unconfirmed and x.alive()]
+        visits = () if background else _foreground_visits(w, key, alive)
+        available = max(0, cap - len(unconfirmed))
+        if len(alive) > available:
+            # 多收几条的内存压力、未确认的关闭和后台补图都不按轮转推断。
+            rotating = created and not unconfirmed and len(alive) == available + 1
+            stale = _eviction_order(
+                [(k, x) for k, x in alive if x is not w], visits if rotating else ()
+            )
+            for vkey, victim in stale:
+                if evicted >= len(alive) - available:
+                    break
+                if _is_fence_holder(victim):
+                    continue
+                if background and not getattr(victim, "_background_only", False):
+                    continue
+                # A busy oldest worker must not shield the entire idle
+                # tail. Make the claim atomic with hold() registration.
+                with _holds_lock:
+                    if _is_leased(victim):
+                        continue
+                    victim._evicted = True
+                LOG.info("worker LRU 淘汰: %s", victim.script_name)
+                victims = _detach_for_retirement([vkey])
+                _remember_retirements(victims)
+                threading.Thread(target=_shutdown_retired, args=(vkey, victim), daemon=True).start()
+                evicted += 1
+    return evicted
+
+
 def _acquire(
     script_name: str,
     figures_dir: str,
@@ -6692,193 +6834,272 @@ def _acquire(
                     launcher_mod.prewarm(want_python)
             except launcher_mod.LauncherUnavailable as exc:
                 raise _launcher_error(exc) from exc
+        wait_inflight: _PendingSpawn | None = None
+        pending: _PendingSpawn | None = None
+        old_w = None
+        why = ""
         with _pool_lock():
-            w = _workers.get(key)
-            why = ""
-            if w is not None and is_fenced(w):
-                # 上一次强制关闭未确认而保留的句柄（#837）：不能当「已死」丢掉再按同一规格重开——
-                # close 若没到达 workerd，open_session 会按 by_hash 复用旧会话和旧的已构建图。
-                # 先重试关闭（有界；对已关的会话是幂等成功），确认了才放行；仍未确认就如实拒绝。
-                # 关闭正由另一线程（force_cancel）进行中：不在池锁里阻塞等它，直接拒绝，让调用方稍后重试。
-                # 重试关闭走退役登记的同一条路（`_confirm_retirements`，在池锁 / 监视锁之外）：围栏句柄登记在
-                # `_pending_retirements`，确认后由它连同表里的占位一起摘掉。
-                if getattr(w, "_closing", False):
-                    raise WorkerError("旧渲染会话正在关闭，请重试", code="session_dead")
-                _remember_retirements([(key, w)])
-                retiring = tuple(_pending_retirements.get(key, ()))
-                continue
-            if w is not None:
-                if not w.alive():
-                    why = "已死"
-                elif w.entry != entry:
-                    why = "入口已变"
-                elif not same_python(w.python, want_python):
-                    # **worker 身份包含解释器**（ADR 0018）：项目自动切到 .venv 之后
-                    # 还复用那条内置 runtime 起的会话，用户看到的就是「明明切了环境，
-                    # 还是报缺包」。判据与 `entry` 那条同形，不另起一套 key。
-                    why = "渲染解释器已变"
-                elif generation_stale(w) or (pin is not None and not pin.matches_worker(w)):
-                    # 同一路径、环境却被原地重建过（r4232403630）：缓存的进程还握着旧 / 混合的包。拆掉它，
-                    # 重建出来的新会话再过下面「起出来的与钉下的对不上就 environment_changed」那一道
-                    why = "环境代已变"
-                elif getattr(w, "env_overlay_key", "") != rootenv.generation_of(
-                    _overlay_for(figures_dir, want_python, pin)
-                ):
-                    # 叠加环境（ROOT）变了：同一个解释器路径，带不带 / 带哪个 ROOT 起的进程不是同一个环境
-                    why = "叠加环境已变"
-                elif not _aliases_current(w, figures_dir, script_name):
-                    # 会话是按旧图名别名表起的（ADR 0162）：同名不同脚本刚被分开登记，这条会话里的图还叫原名，
-                    # 编辑请求按登记图名找不到它——重起一条按新别名收图的
-                    why = "图名别名已变"
-                elif not _remap_current(w, figures_dir):
-                    # 会话是按旧改指表起的（ADR 0106 §五）：`shutdown_all` 摘掉之后仍在起的那条，
-                    # 可能在改动之后才登记进池——复用它就是拿旧映射画图
-                    why = "改指表已变"
-            unconfirmed = {id(old) for olds in _pending_retirements.values() for old in olds}
-            unconfirmed.update(id(old) for old in _workers.values() if is_fenced(old))
-            if background and (w is None or why):
-                # 后台补渲染（邻居图）需要一条新会话：池里**别的**活会话已占满上限就不做——起它就得淘汰
-                # 一个前台会话，而这次渲染没有人在等。放在 `needs_watch_sync` 之前：被拒的请求不触碰观察者
-                if (
-                    sum(
-                        1
-                        for k, x in _workers.items()
-                        if k != key and id(x) not in unconfirmed and x.alive()
+            existing_inflight = _inflight.get(key)
+            if existing_inflight is not None:
+                # 同一键已有线程在锁外创建：出锁等待那一次完成，绝不重复起进程，也不阻塞别的键
+                wait_inflight = existing_inflight
+            else:
+                w = _workers.get(key)
+                if w is not None and is_fenced(w):
+                    # 上一次强制关闭未确认而保留的句柄（#837）：不能当「已死」丢掉再按同一规格重开——
+                    # close 若没到达 workerd，open_session 会按 by_hash 复用旧会话和旧的已构建图。
+                    # 先重试关闭（有界；对已关的会话是幂等成功），确认了才放行；仍未确认就如实拒绝。
+                    # 关闭正由另一线程（force_cancel）进行中：不在池锁里阻塞等它，直接拒绝，让调用方稍后重试。
+                    # 重试关闭走退役登记的同一条路（`_confirm_retirements`，在池锁 / 监视锁之外）：围栏句柄登记在
+                    # `_pending_retirements`，确认后由它连同表里的占位一起摘掉。
+                    if getattr(w, "_closing", False):
+                        raise WorkerError("旧渲染会话正在关闭，请重试", code="session_dead")
+                    _remember_retirements([(key, w)])
+                    retiring = tuple(_pending_retirements.get(key, ()))
+                    continue
+                if w is not None:
+                    if not w.alive():
+                        why = "已死"
+                    elif w.entry != entry:
+                        why = "入口已变"
+                    elif not same_python(w.python, want_python):
+                        # **worker 身份包含解释器**（ADR 0018）：项目自动切到 .venv 之后
+                        # 还复用那条内置 runtime 起的会话，用户看到的就是「明明切了环境，
+                        # 还是报缺包」。判据与 `entry` 那条同形，不另起一套 key。
+                        why = "渲染解释器已变"
+                    elif generation_stale(w) or (pin is not None and not pin.matches_worker(w)):
+                        # 同一路径、环境却被原地重建过（r4232403630）：缓存的进程还握着旧 / 混合的包。拆掉它，
+                        # 重建出来的新会话再过下面「起出来的与钉下的对不上就 environment_changed」那一道
+                        why = "环境代已变"
+                    elif getattr(w, "env_overlay_key", "") != rootenv.generation_of(
+                        _overlay_for(figures_dir, want_python, pin)
+                    ):
+                        # 叠加环境（ROOT）变了：同一个解释器路径，带不带 / 带哪个 ROOT 起的进程不是同一个环境
+                        why = "叠加环境已变"
+                    elif not _aliases_current(w, figures_dir, script_name):
+                        # 会话是按旧图名别名表起的（ADR 0162）：同名不同脚本刚被分开登记，这条会话里的图还叫原名，
+                        # 编辑请求按登记图名找不到它——重起一条按新别名收图的
+                        why = "图名别名已变"
+                    elif not _remap_current(w, figures_dir):
+                        # 会话是按旧改指表起的（ADR 0106 §五）：`shutdown_all` 摘掉之后仍在起的那条，
+                        # 可能在改动之后才登记进池——复用它就是拿旧映射画图
+                        why = "改指表已变"
+                unconfirmed = _unconfirmed_ids_locked()
+                if background and (w is None or why):
+                    # 后台补渲染（邻居图）需要一条新会话：池里**别的**活会话（含未作废的在飞创建）已占满上限就不做——
+                    # 起它就得淘汰一个前台会话，而这次渲染没有人在等。放在 `needs_watch_sync` 之前：被拒的请求不触碰观察者
+                    other_inflight = sum(
+                        1 for k, p in _inflight.items() if k != key and not p.invalidated
                     )
-                    + len(unconfirmed)
-                    >= cap
-                ):
-                    raise WorkerError(
-                        "后台补渲染暂缓：会话已满，保留旧画面",
-                        code=BACKGROUND_DEFERRED,
+                    if (
+                        sum(
+                            1
+                            for k, x in _workers.items()
+                            if k != key and id(x) not in unconfirmed and x.alive()
+                        )
+                        + len(unconfirmed)
+                        + other_inflight
+                        >= cap
+                    ):
+                        raise WorkerError(
+                            "后台补渲染暂缓：会话已满，保留旧画面",
+                            code=BACKGROUND_DEFERRED,
+                        )
+                if (w is None or why or getattr(w, "build_failed", False)) and not watcher_synced:
+                    needs_watch_sync = True
+                    continue
+                if w is None or why:
+                    retiring = tuple(_pending_retirements.get(key, ()))
+                    if retiring:
+                        continue  # bounded close confirmation is outside every pool/watch lock
+                    if len(unconfirmed) >= cap:
+                        # Unknown retirements count against cold-session capacity.
+                        # Never drop a fence merely to admit a different script.
+                        # 其中只是**正在正常收尾**的（刚被 LRU 淘汰）不是「关不掉」：出锁等它收完再来，名额照样不超。
+                        # 图数多过上限时整画布改样式，每张图都会走到这里。
+                        closing = [
+                            old
+                            for olds in _pending_retirements.values()
+                            for old in olds
+                            if getattr(old, "_retiring", False) is True
+                        ]
+                        if retire_deadline is None:
+                            retire_deadline = time.monotonic() + RETIRE_WAIT
+                        if closing and time.monotonic() < retire_deadline:
+                            continue
+                        raise WorkerError("旧渲染会话尚未确认关闭，请重试", code="session_dead")
+                if (w is None or why) and not decided:
+                    force_decide = True
+                    continue  # 出锁：决定要体检子进程，不能占着池锁
+                if w is not None and not why:
+                    if getattr(w, "build_failed", False):
+                        # 活着、上一次跑完的 build 失败了：下一次用它就是在它起会话时的 cwd 里**重跑整个脚本**——
+                        # 那是一次新的执行，要过与起新会话同一道门。门在它起会话之后变了（静态证据变了：数据出现在
+                        # 项目根 / 两处同名）时，这里就停下来问，与准备接口、新会话同一个 code（QA 2026-09-24 PATH-B3）。
+                        # 会话本身不动；用户答完 `PATCH /api/engine/workdir` 会收掉这个项目的全部会话。
+                        # 判据是 `build_failed` 不是 `not built`（Codex #599 P2）：**正在 build 的**会话 `built` 也是
+                        # False，第二个调用方只是在 worker 锁上排队、复用那次 build 的结果，不会重跑脚本，不该被拦。
+                        # 已 build 的热态会话同理不过门。已知边界：排在一次**将要失败**的 build 后面的调用方，进门时它还
+                        # 没失败，这里看不见——它随后会自己再跑一次 build；这一窗口与起会话本身的竞态同形，不在这里加锁。
+                        _workdir_gate(figures_dir, script_name)
+                    evicted = _finalize_acquire_locked(
+                        key, w, cap=cap, background=background, created=False
                     )
-            if (w is None or why or getattr(w, "build_failed", False)) and not watcher_synced:
-                needs_watch_sync = True
-                continue
-            if w is None or why:
-                retiring = tuple(_pending_retirements.get(key, ()))
-                if retiring:
-                    continue  # bounded close confirmation is outside every pool/watch lock
-                if len(unconfirmed) >= cap:
-                    # Unknown retirements count against cold-session capacity.
-                    # Never drop a fence merely to admit a different script.
-                    # 其中只是**正在正常收尾**的（刚被 LRU 淘汰）不是「关不掉」：出锁等它收完再来，名额照样不超。
-                    # 图数多过上限时整画布改样式，每张图都会走到这里。
-                    closing = [
-                        old
-                        for olds in _pending_retirements.values()
-                        for old in olds
-                        if getattr(old, "_retiring", False) is True
-                    ]
-                    if retire_deadline is None:
-                        retire_deadline = time.monotonic() + RETIRE_WAIT
-                    if closing and time.monotonic() < retire_deadline:
-                        continue
-                    raise WorkerError("旧渲染会话尚未确认关闭，请重试", code="session_dead")
-            if (w is None or why) and not decided:
-                force_decide = True
-                continue  # 出锁：决定要体检子进程，不能占着池锁
-            if w is not None and not why and getattr(w, "build_failed", False):
-                # 活着、上一次跑完的 build 失败了：下一次用它就是在它起会话时的 cwd 里**重跑整个脚本**——
-                # 那是一次新的执行，要过与起新会话同一道门。门在它起会话之后变了（静态证据变了：数据出现在
-                # 项目根 / 两处同名）时，这里就停下来问，与准备接口、新会话同一个 code（QA 2026-09-24 PATH-B3）。
-                # 会话本身不动；用户答完 `PATCH /api/engine/workdir` 会收掉这个项目的全部会话。
-                # 判据是 `build_failed` 不是 `not built`（Codex #599 P2）：**正在 build 的**会话 `built` 也是
-                # False，第二个调用方只是在 worker 锁上排队、复用那次 build 的结果，不会重跑脚本，不该被拦。
-                # 已 build 的热态会话同理不过门。已知边界：排在一次**将要失败**的 build 后面的调用方，进门时它还
-                # 没失败，这里看不见——它随后会自己再跑一次 build；这一窗口与起会话本身的竞态同形，不在这里加锁。
-                _workdir_gate(figures_dir, script_name)
-            if why:
-                cause = _REBUILD_REASON_CODES.get(why, "other")
+                    break
+                # 需要新建（或重建）会话：锁内再查一次装包租约（锁序 `_lock` → envlease 内部锁，没有反向嵌套），
+                # 登记 `_inflight[key]` 后立即释放 `_lock`，让慢启动（子进程 Popen / workerd 握手）在锁外进行。
+                _refuse_if_mutating(want_python)
+                if why:
+                    cause = _REBUILD_REASON_CODES.get(why, "other")
+                    old_w = w
+                    _workers.pop(key, None)
+                pending = _PendingSpawn(
+                    key=key,
+                    entry=entry,
+                    python=want_python,
+                    background=background,
+                    base=str(
+                        _worker_base(
+                            figures_dir,
+                            script_name,
+                            artifact_source,
+                            run,
+                            write_roots,
+                            **({"task": task} if task else {}),
+                        )
+                    ),
+                )
+                _inflight[key] = pending
+        if wait_inflight is not None:
+            with _seg("pool_wait_ms"):
+                wait_inflight.event.wait()
+            err = wait_inflight.error
+            compatible = wait_inflight.entry == entry and same_python(
+                wait_inflight.python, want_python
+            )
+            if err is not None and compatible:
+                raise err
+            continue
+        assert pending is not None
+        # ---- 池锁外执行旧会话关停与 `_new_worker()`，任何退出路径都清理 `_inflight[key]` ----
+        try:
+            if old_w is not None:
                 LOG.warning(
                     "worker %s，重建: %s", logsafe.known(why, _REBUILD_REASONS), script_name
                 )
-                if w.shutdown() is False:
-                    _remember_retirements([(key, w)])
-                    raise WorkerError("旧渲染会话尚未确认关闭，请重试", code="session_dead")
-                w = None
-            if w is None:
-                # 锁外那次租约检查到这里之间，装包的作业可能刚拿到这个环境的租约。**锁内再查一次**：
-                # 它先拿到 → 这里看得见；这里先登记 → 它的 `shutdown_workers_using()` 要等这把锁，
-                # 然后收掉这条会话，pip 在那之后才开始。锁序 `_lock` → envlease 内部锁，没有反向嵌套。
-                _refuse_if_mutating(want_python)
-                context = (
-                    {"artifact_source": artifact_source} if artifact_source is not None else {}
-                )
-                if task is not None:
-                    context["task"] = task
-                if run is not None:
-                    context["run"] = run
-                if write_roots is not None:
-                    context["write_roots"] = write_roots
-                # 锁外预热之后 Conda 环境被改了（conda install / 改 activate.d）：构造函数里的激活缓存没命中。
-                # 不在池锁里跑捕获（最长 60s，期间所有项目的取会话 / 关停都被挡住）——`no_capture` 让它抛
-                # `CaptureDeferred`，出锁重新预热再来；检查与使用是同一次查找，中间没有窗口
                 try:
-                    with launcher_mod.no_capture():
-                        w = _new_worker(script_name, figures_dir, entry, pinned=pin, **context)
-                except Exception as exc:
-                    # 构造途中的各道门（解释器解析、依赖门）会把激活失败转成各自的错误码；只要根因是“持锁时缓存
-                    # 没命中”（`CaptureDeferred` 在异常链上），就不是结论——出锁重新预热再来
-                    if not launcher_mod.is_capture_deferred(exc):
-                        raise
+                    closed = old_w.shutdown() is not False
+                except BaseException as exc:
+                    with _lock:
+                        _remember_retirements([(key, old_w)])
+                        _finish_inflight_locked(key, pending, error=exc)
+                    raise
+                if not closed:
+                    err = WorkerError("旧渲染会话尚未确认关闭，请重试", code="session_dead")
+                    with _lock:
+                        _remember_retirements([(key, old_w)])
+                        _finish_inflight_locked(key, pending, error=err)
+                    raise err
+                old_w = None
+                with _lock:
+                    stale_before_spawn = pending.invalidated
+                if stale_before_spawn:
+                    err = WorkerError(
+                        "旧渲染会话在启动期间已被作废或关闭，请重试", code="session_dead"
+                    )
+                    with _lock:
+                        _finish_inflight_locked(key, pending, error=err)
+                    raise err
+            context = {"artifact_source": artifact_source} if artifact_source is not None else {}
+            if task is not None:
+                context["task"] = task
+            if run is not None:
+                context["run"] = run
+            if write_roots is not None:
+                context["write_roots"] = write_roots
+            # 锁外预热之后 Conda 环境被改了（conda install / 改 activate.d）：构造函数里的激活缓存没命中。
+            # 不在起会话里跑捕获（最长 60s）——`no_capture` 让它抛 `CaptureDeferred`，退出占位重新预热再来；
+            # 检查与使用是同一次查找，中间没有窗口
+            try:
+                with launcher_mod.no_capture():
+                    w = _new_worker(script_name, figures_dir, entry, pinned=pin, **context)
+            except BaseException as exc:
+                # 构造途中的各道门（解释器解析、依赖门）会把激活失败转成各自的错误码；只要根因是“缓存
+                # 没命中”（`CaptureDeferred` 在异常链上），就不是结论——退出占位重新预热再来
+                if isinstance(exc, Exception) and launcher_mod.is_capture_deferred(exc):
                     rewarms += 1
                     if rewarms > 3:
-                        raise _launcher_error(
+                        err = _launcher_error(
                             launcher_mod.LauncherUnavailable(
                                 "这个 Conda 环境在起会话前反复被修改；请等它稳定后再试"
                             )
-                        ) from None
+                        )
+                        with _lock:
+                            _finish_inflight_locked(key, pending, error=err)
+                        raise err from None
+                    with _lock:
+                        _finish_inflight_locked(key, pending)
                     continue
-                if pin is not None and not pin.matches(getattr(w, "python", pin.python)):
-                    # 会话构造时解析到的不是这次检测钉下的那一个（记录在两次解析之间被换了 / 环境被重建）：
-                    # 不替用户悄悄换解释器——收掉这条刚起的会话，按 `environment_changed` 让调用方重新准备
-                    w.shutdown()
-                    raise WorkerError(
-                        "这个项目的解释器在检测之后变了，请重新准备再运行。",
-                        code=ENVIRONMENT_CHANGED,
+                with _lock:
+                    _finish_inflight_locked(key, pending, error=exc)
+                raise
+            if pin is not None and not pin.matches(getattr(w, "python", pin.python)):
+                # 会话构造时解析到的不是这次检测钉下的那一个（记录在两次解析之间被换了 / 环境被重建）：
+                # 不替用户悄悄换解释器——收掉这条刚起的会话，按 `environment_changed` 让调用方重新准备
+                with _lock:
+                    _remember_retirements([(key, w)])
+                _close_obsolete_worker(key, w, force=False)
+                with _lock:
+                    _finish_inflight_locked(key, pending)
+                raise WorkerError(
+                    "这个项目的解释器在检测之后变了，请重新准备再运行。",
+                    code=ENVIRONMENT_CHANGED,
+                )
+            obsolete_reason: tuple[str, bool] | None = None
+            with _pool_lock():
+                mutating_now = is_mutating(getattr(w, "python", want_python))
+                if pending.invalidated or mutating_now:
+                    # 启动期间收到了作废 / 关停 / 强制取消或环境进入装包租约：
+                    # 绝不放进 `_workers`，先在锁内登记退役屏障，再到锁外立即关闭。
+                    _remember_retirements([(key, w)])
+                    try:
+                        w._retiring = True
+                    except AttributeError:
+                        pass
+                    obsolete_reason = (
+                        (ENVIRONMENT_MUTATING, False)
+                        if mutating_now
+                        else ("session_dead", pending.invalidate_force)
                     )
-                _workers[key] = w
-                created = True
-                w._background_only = background
-            if not background:
-                # 只有前台取会话才刷新 LRU 时间并摘掉「仅后台用过」标记；邻居补渲染命中热会话时两样都不动
-                w.last_used = time.time()
-                w._background_only = False
-            w._lease_until = time.monotonic() + ACQUIRE_LEASE
-            with _seg("evict_ms"):
-                alive = [
-                    (k, x) for k, x in _workers.items() if id(x) not in unconfirmed and x.alive()
-                ]
-                visits = () if background else _foreground_visits(w, key, alive)
-                available = max(0, cap - len(unconfirmed))
-                if len(alive) > available:
-                    # 多收几条的内存压力、未确认的关闭和后台补图都不按轮转推断。
-                    rotating = created and not unconfirmed and len(alive) == available + 1
-                    stale = _eviction_order(
-                        [(k, x) for k, x in alive if x is not w], visits if rotating else ()
+                else:
+                    _workers[key] = w
+                    created = True
+                    w._background_only = background
+                    evicted = _finalize_acquire_locked(
+                        key, w, cap=cap, background=background, created=True
                     )
-                    for vkey, victim in stale:
-                        if evicted >= len(alive) - available:
-                            break
-                        if _is_fence_holder(victim):
-                            continue
-                        if background and not getattr(victim, "_background_only", False):
-                            continue
-                        # A busy oldest worker must not shield the entire idle
-                        # tail. Make the claim atomic with hold() registration.
-                        with _holds_lock:
-                            if _is_leased(victim):
-                                continue
-                            victim._evicted = True
-                        LOG.info("worker LRU 淘汰: %s", victim.script_name)
-                        victims = _detach_for_retirement([vkey])
-                        _remember_retirements(victims)
-                        threading.Thread(
-                            target=_shutdown_retired, args=(vkey, victim), daemon=True
-                        ).start()
-                        evicted += 1
-        break
+                    _finish_inflight_locked(key, pending, worker=w)
+            if obsolete_reason is not None:
+                code, force_close = obsolete_reason
+                _close_obsolete_worker(key, w, force=force_close)
+                err = (
+                    WorkerError(
+                        "这个 Python 环境正在安装依赖，请稍候再试。", code=ENVIRONMENT_MUTATING
+                    )
+                    if code == ENVIRONMENT_MUTATING
+                    else WorkerError(
+                        "旧渲染会话在启动期间已被作废或关闭，请重试", code="session_dead"
+                    )
+                )
+                with _lock:
+                    _finish_inflight_locked(key, pending, error=err)
+                raise err
+            break
+        finally:
+            # 兜底：保证任何意外退出都不会把占位留在 `_inflight` 或饿死同键等待者
+            if not pending.event.is_set():
+                with _lock:
+                    _finish_inflight_locked(key, pending)
     if not evicted:
         segments.pop("evict_ms", None)  # 没淘汰就不是这一段：热路径上不出现
     _record_health(created=created, evicted=evicted, cause=cause, segments=segments)
@@ -7555,6 +7776,32 @@ def _target_matches(target: WorkerTarget, key: tuple[str, ...], worker) -> bool:
     )
 
 
+def _key_matches_invalidate(
+    k: tuple[str, ...],
+    script_name: str,
+    figures_dir: str | None,
+    run,
+    *,
+    only_run: bool,
+    any_source: bool,
+    write_roots,
+) -> bool:
+    """判定池键 `k` 是否命中 `invalidate()` 的作用域（`_workers` 与 `_inflight` 共用）。"""
+    if figures_dir is None:
+        return k[1] == script_name
+    if only_run and any_source:
+        run_seg = f"run:{run.key}" if run is not None else None
+        prefix = (_norm_dir(figures_dir), script_name)
+        return k[:2] == prefix and (
+            run_seg in k[2:]
+            if run_seg is not None
+            else not any(isinstance(seg, str) and seg.startswith("run:") for seg in k[2:])
+        )
+    if run is not None or only_run:
+        return k == _worker_key(figures_dir, script_name, None, run, **_roots_kw(write_roots))
+    return k[:2] == (_norm_dir(figures_dir), script_name)
+
+
 def invalidate(
     script_name: str,
     figures_dir: str | None = None,
@@ -7590,30 +7837,38 @@ def invalidate(
     调用方随后经 `get()` 拿到同一条会话，等它那次 build 的结果（`owned is False` 的共享会话规则）。
     已 build 完的、build 失败的、已死的仍照常退役——那才是「重跑」要换掉的东西。
     """
+    inflight_hits: list[_PendingSpawn] = []
     with _lock:
-        if figures_dir is None:
-            keys = [k for k in _workers if k[1] == script_name]
-        elif only_run and any_source:
-            run_seg = f"run:{run.key}" if run is not None else None
-            prefix = (_norm_dir(figures_dir), script_name)
-            keys = [
-                k
-                for k in _workers
-                if k[:2] == prefix
-                and (
-                    run_seg in k[2:]
-                    if run_seg is not None
-                    else not any(isinstance(seg, str) and seg.startswith("run:") for seg in k[2:])
-                )
-            ]
-        elif run is not None or only_run:
-            keys = [
-                k
-                for k in _workers
-                if k == _worker_key(figures_dir, script_name, None, run, **_roots_kw(write_roots))
-            ]
-        else:
-            keys = [k for k in _workers if k[:2] == (_norm_dir(figures_dir), script_name)]
+        keys = [
+            k
+            for k in _workers
+            if _key_matches_invalidate(
+                k,
+                script_name,
+                figures_dir,
+                run,
+                only_run=only_run,
+                any_source=any_source,
+                write_roots=write_roots,
+            )
+        ]
+        if targets is None and not spare_unbuilt:
+            # 正在锁外创建的匹配会话标记作废：创建完成后立即关闭，不放进 `_workers`。
+            # `targets is not None` 只针对指定旧实例；`spare_unbuilt=True` 保留尚未首次 build 的新建会话。
+            for k, pending in _inflight.items():
+                if _key_matches_invalidate(
+                    k,
+                    script_name,
+                    figures_dir,
+                    run,
+                    only_run=only_run,
+                    any_source=any_source,
+                    write_roots=write_roots,
+                ):
+                    pending.invalidated = True
+                    if force:
+                        pending.invalidate_force = True
+                    inflight_hits.append(pending)
         if targets is not None:
             # Compare and detach under the same lock. An old delayed event must
             # not retire the replacement now occupying its original pool key.
@@ -7647,9 +7902,19 @@ def invalidate(
                     raise
                 _forget_retirement_locked(key, worker)
                 _workers.pop(key, None)
-            return
-        victims = _detach_for_retirement(keys)
-        _remember_retirements(victims)
+            if not inflight_hits:
+                return
+        else:
+            victims = _detach_for_retirement(keys)
+            _remember_retirements(victims)
+    if force:
+        # 锁外等待命中的在飞创建完成收尾（硬杀确认后再返回，保证 workerd by_hash 已清理）
+        for pending in inflight_hits:
+            pending.event.wait(timeout=_SHUTDOWN_JOIN_TIMEOUT)
+            with _lock:
+                if pending.key in _pending_retirements or not pending.event.is_set():
+                    raise WorkerError("无法确认旧渲染会话已关闭，请重试", code="session_dead")
+        return
     for key, worker in victims:
         threading.Thread(target=_shutdown_retired, args=(key, worker), daemon=True).start()
 
@@ -7686,6 +7951,10 @@ def invalidate_project(
                 for key in keys
                 if any(_target_matches(item, key, _workers[key]) for item in targets)
             ]
+        else:
+            for k, pending in _inflight.items():
+                if k[0] == target:
+                    pending.invalidated = True
         victims = _detach_for_retirement(keys)
         _remember_retirements(victims)
     for key, worker in victims:
@@ -7721,6 +7990,11 @@ def force_cancel(
         if expected_worker is not None and w is not expected_worker:
             return False
         if w is None:
+            pending = _inflight.get(key) if expected_worker is None else None
+            if pending is not None:
+                pending.invalidated = True
+                pending.invalidate_force = True
+                return True
             return False
         fenceable = hasattr(w, "_fenced")
         if fenceable:
@@ -7802,7 +8076,15 @@ def shutdown_all(figures_dir: str | None = None, wait: bool = False) -> None:
     （LRU 淘汰路径不动：那里 worker 还可能是正常在跑的慢脚本。）
     """
     target = _norm_dir(figures_dir) if figures_dir is not None else None
+    inflight_hits: list[_PendingSpawn] = []
     with _lock:
+        # 正在锁外创建的匹配会话一并标作废，创建完成即关闭，绝不泄漏进 `_workers`
+        for k, p in _inflight.items():
+            if target is None or k[0] == target:
+                p.invalidated = True
+                if wait or target is None:
+                    p.invalidate_force = True
+                inflight_hits.append(p)
         # Pending watcher closes belong to the project even after detachment.
         # Do not release another reference with a duplicate graceful close.
         pending = [
@@ -7826,6 +8108,21 @@ def shutdown_all(figures_dir: str | None = None, wait: bool = False) -> None:
     for _, _, thread in closing:
         thread.start()
     if wait:
+        for p in inflight_hits:
+            p.event.wait(timeout=_SHUTDOWN_JOIN_TIMEOUT)
+        if inflight_hits:
+            seen = {id(worker) for _, worker, _ in pending} | {
+                id(worker) for _, worker, _ in closing
+            }
+            with _lock:
+                extra_pending = [
+                    (key, worker, None)
+                    for key, workers in _pending_retirements.items()
+                    if target is None or key[0] == target
+                    for worker in workers
+                    if id(worker) not in seen
+                ]
+            pending = pending + extra_pending
         _finish_shutdown(pending + closing)
     else:
         # A project close/settings change must also eventually reclaim workerd
