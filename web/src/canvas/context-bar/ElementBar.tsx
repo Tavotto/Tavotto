@@ -65,6 +65,7 @@ function ElementQuickInner({
         {w.has(ink) && (
           <ColorField
             ariaLabel={propLabel(ink, role)}
+            dataProp={ink}
             value={String(w.read(ink) ?? '#000000')}
             onChange={(v) => w.write(ink, v, true)}
             onGestureEnd={w.endGesture}
@@ -82,6 +83,7 @@ function ElementQuickInner({
             precision={2}
             unit="pt"
             title={propLabel(size, role)}
+            dataProp={size}
             onChange={(v) => w.write(size, v)}
             onScrubStart={w.beginGesture}
             onScrubEnd={w.endGesture}

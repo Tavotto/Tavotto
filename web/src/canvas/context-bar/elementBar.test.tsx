@@ -17,6 +17,7 @@ import { MATPLOTLIB_SVG } from '@/lib/__fixtures__/matplotlibSvg'
 import type { EditableField, EngineRenderOptions, Manifest, ManifestElement } from '@/lib/api'
 import { TooltipProvider } from '@/components/ui/Tooltip'
 import { setOverride } from '@/store/actions'
+import { requireOne } from '@/test/requireOne'
 import { useDocumentStore } from '@/store/documentStore'
 import { renderKeyOf, useRenderStore } from '@/store/renderStore'
 import { useSelectionStore } from '@/store/selectionStore'
@@ -261,22 +262,23 @@ describe('只画标记的曲线：浮动栏给标记的颜色与大小', () => {
       manifest: { ...manifest, elements: [manifest.elements[0], el] },
     })
     await mount()
-    return (['颜色', '标记填充', '标记描边'] as const).filter((l) => byLabel(`${l}：取色盘`))
+    return requireOne(document, '[data-color-field]').getAttribute('data-inspector-prop')
   }
-  const size = () => document.querySelector<HTMLInputElement>('input[inputmode="decimal"]')
+  const size = () => requireOne<HTMLInputElement>(document, 'input[data-inspector-prop]')
+  const sizeProp = () => size().getAttribute('data-inspector-prop')
 
   it('空心标记给描边色，实心给填充色，数值是标记大小', async () => {
-    expect(await mountLine(lineEl({}))).toEqual(['标记描边'])
-    expect(size()!.ariaLabel ?? size()!.getAttribute('aria-label')).toContain('标记大小')
-    expect(size()!.value).toBe('8')
+    expect(await mountLine(lineEl({}))).toBe('markeredgecolor')
+    expect(sizeProp()).toBe('markersize')
+    expect(size().value).toBe('8')
   })
   it('实心标记给填充色', async () => {
-    expect(await mountLine(lineEl({ face: '#00aa00' }))).toEqual(['标记填充'])
+    expect(await mountLine(lineEl({ face: '#00aa00' }))).toBe('markerfacecolor')
   })
   it('标记跟着曲线颜色走：仍是「颜色」；有连线时一切照旧', async () => {
-    expect(await mountLine(lineEl({}, false))).toEqual(['颜色'])
+    expect(await mountLine(lineEl({}, false))).toBe('color')
     await act(async () => root.unmount())
-    expect(await mountLine(lineEl({ linestyle: '-' }))).toEqual(['颜色'])
-    expect(size()!.ariaLabel ?? size()!.getAttribute('aria-label')).toContain('线宽')
+    expect(await mountLine(lineEl({ linestyle: '-' }))).toBe('color')
+    expect(sizeProp()).toBe('linewidth')
   })
 })
