@@ -161,4 +161,5 @@ def test_long_digit_runs_do_not_stall_the_number_patterns(text):
     """模型的文字不限长：不封顶时一串两万个 0 要匹配几十秒。"""
     start = time.process_time()
     assert not any(p.search(text) for p in (ac._PT, ac._MM, ac._SIZE))
+    # wallclock-ok: 实测 CPU 时间最慢 3.6 ms ；上限 = 2 s（约 550 倍）；反证 = 不封顶时两万个 0 要几十秒
     assert time.process_time() - start < 2
