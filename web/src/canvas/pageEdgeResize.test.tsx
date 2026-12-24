@@ -11,6 +11,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { TooltipProvider } from '@/components/ui/Tooltip'
 import { literal } from '@/i18n'
 import { cancelActivePointerGesture } from '@/store/gestureCoordinator'
+import { setPageView } from '@/store/actions'
 import { useDocumentStore } from '@/store/documentStore'
 import { useInteractionStore } from '@/store/interactionStore'
 import { useUiStore } from '@/store/uiStore'
@@ -447,10 +448,11 @@ describe('画布上的拖边命中区与标注', () => {
   })
 
   it('单图编辑（fast_edit）没有拖边', async () => {
-    // 模式由画布图数推出（只剩一张图 = 单图编辑）：删掉第二张再对一次模式
+    // 删到一张保留页面（ADR 0253），切到「单图」才是单图编辑
     useDocumentStore.getState().commit(literal('x'), (d) => {
       d.objects = d.objects.filter((o) => o.id !== 'b')
     })
+    act(() => setPageView(false))
     act(() => settleMode())
     expect(useWorkspaceStore.getState().mode).toBe('fast_edit')
     await mount()

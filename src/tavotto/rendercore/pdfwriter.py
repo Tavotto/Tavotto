@@ -122,6 +122,13 @@ def _num(v: float, digits: int = 4) -> str:
     return s if s not in ("", "-0") else "0"
 
 
+def _reals(values) -> list[float]:
+    """放进 PDF 字典的一组数（渐变坐标、矩阵、包围盒）：按 pikepdf 写出的六位小数取整，负零归零。
+
+    -1e-9 会被写成 `-0`，重新打开读成 `0`：页面指纹（`pdfsemantic`）前后不同，整份 PDF 被判失败。"""
+    return [round(float(v), 6) + 0.0 for v in values]
+
+
 def _image_numbers(values: tuple[float, ...]) -> str:
     # 单位正方形内的数会放大到整张源图，沿用页面 pt 的四位小数会抹掉窄裁剪。
     return " ".join(_num(v, 10) for v in values)
@@ -738,7 +745,7 @@ class PdfWriter:
         mask = pikepdf.Stream(self.pdf, ("\n".join(mask_ops) + "\n").encode("ascii"))
         mask["/Type"] = pikepdf.Name.XObject
         mask["/Subtype"] = pikepdf.Name.Form
-        mask["/BBox"] = pikepdf.Array([float(v) for v in bbox])
+        mask["/BBox"] = pikepdf.Array(_reals(bbox))
         mask["/Resources"] = pikepdf.Dictionary()
         mask["/Group"] = pikepdf.Dictionary(
             S=pikepdf.Name.Transparency, CS=pikepdf.Name.DeviceGray, I=True, K=False
@@ -799,7 +806,7 @@ class PdfWriter:
             pikepdf.Dictionary(
                 ShadingType=kind,
                 ColorSpace=pikepdf.Name.DeviceGray if gray else pikepdf.Name.DeviceRGB,
-                Coords=[float(v) for v in coords],
+                Coords=_reals(coords),
                 Function=self._function(g.stops, gray),
                 Extend=[True, True],
             )
@@ -817,7 +824,7 @@ class PdfWriter:
                 Type=pikepdf.Name.Pattern,
                 PatternType=2,
                 Shading=self._shading(g, gray=False),
-                Matrix=[float(v) for v in m],
+                Matrix=_reals(m),
             )
         )
         self.facts.gradients += 1
@@ -834,7 +841,7 @@ class PdfWriter:
         form = pikepdf.Stream(self.pdf, b"/Sh0 sh\n")
         form["/Type"] = pikepdf.Name.XObject
         form["/Subtype"] = pikepdf.Name.Form
-        form["/BBox"] = [float(v) for v in bbox]
+        form["/BBox"] = _reals(bbox)
         form["/Resources"] = pikepdf.Dictionary(
             Shading=pikepdf.Dictionary({"/Sh0": self._shading(g, gray=True)})
         )
@@ -1163,7 +1170,7 @@ class PdfWriter:
         stream = pikepdf.Stream(self.pdf, self._serialize(form_rec))
         stream["/Type"] = pikepdf.Name.XObject
         stream["/Subtype"] = pikepdf.Name.Form
-        stream["/BBox"] = pikepdf.Array([float(v) for v in bbox])
+        stream["/BBox"] = pikepdf.Array(_reals(bbox))
         stream["/Resources"] = self._resources(form_rec)
         stream["/Group"] = pikepdf.Dictionary(
             S=pikepdf.Name.Transparency, CS=pikepdf.Name.DeviceRGB, I=True, K=False

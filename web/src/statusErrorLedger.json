@@ -50,10 +50,10 @@
       "reason": "保存排版时用户已切到别的项目，那次保存属于旧项目且已作废；原动作要回到原项目再做，提示已说明，没有按钮能代做。"
     },
     {
-      "file": "components/LayoutDialog.tsx",
-      "key": "layout.openSkipped",
+      "file": "components/left/ProjectLayouts.tsx",
+      "key": "backendErrorText()",
       "count": 1,
-      "reason": "打开排版读取期间用户切走了项目，没有装进去（不覆盖此刻的工作区）；用户在当前项目重新打开即可，提示已说「没打开」。"
+      "reason": "左栏列表里点排版、读取失败；后端原因写在句子里，那一行仍在原处且可点，再点一次就是原动作。"
     },
     {
       "file": "components/LayoutDialog.tsx",
@@ -276,6 +276,12 @@
       "key": "status.packageDrift",
       "count": 1,
       "reason": "项目包已经打开可用，这句只告知有几个文件与包内记录不一致，不阻塞后续操作。"
+    },
+    {
+      "file": "store/openProjectLayout.ts",
+      "key": "layout.openSkipped",
+      "count": 1,
+      "reason": "打开排版读取期间用户切走了项目，没有装进去（不覆盖此刻的工作区）；用户在当前项目重新打开即可，提示已说「没打开」。"
     },
     {
       "file": "store/actions.ts",

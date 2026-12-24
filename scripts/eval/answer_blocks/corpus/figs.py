@@ -66,11 +66,66 @@ def scatter():
     fig.savefig("Scatter.pdf")
 
 
+def rel_legend():
+    """对应关系：图例「Control」的示意线被单独改成了别的颜色；「低剂量」的误差棒用了「高剂量」的颜色。"""
+    x = np.arange(1, 7)
+    fig, ax = plt.subplots(figsize=(5, 3.4))
+    ax.plot(x, 1.0 + 0.10 * x, "-o", color="#d62728", label="Control")
+    ax.errorbar(
+        x,
+        1.6 + 0.22 * x,
+        yerr=0.12,
+        fmt="-s",
+        color="#ff7f0e",
+        ecolor="#2ca02c",
+        capsize=3,
+        label="Low dose",
+    )
+    ax.plot(x, 2.4 + 0.35 * x, "-^", color="#2ca02c", label="High dose")
+    leg = ax.legend(loc="upper left")
+    leg.get_lines()[0].set_color("#1f77b4")
+    ax.set_xlabel("Time (d)")
+    ax.set_ylabel("Relative expression")
+    fig.savefig("RelLegend.pdf")
+
+
+def rel_panels():
+    """对应关系：两个子图里同名的「WT」颜色不同。"""
+    x = np.linspace(0, 10, 12)
+    fig, axs = plt.subplots(1, 2, figsize=(7, 3))
+    for ax, wt, name in zip(axs, ("#0072B2", "#009E73"), ("Growth", "Survival"), strict=True):
+        ax.plot(x, 1 + 0.3 * x, "-s", color=wt, label="WT")
+        ax.plot(x, 1 + 0.18 * x, "-o", color="#CC79A7", label="KO")
+        ax.set_title(name)
+        ax.set_xlabel("Time (h)")
+        ax.set_ylabel("OD600")
+        ax.legend()
+    fig.tight_layout()
+    fig.savefig("RelPanels.pdf")
+
+
+def rel_twin():
+    """对应关系：右轴的标签与刻度着了左轴「温度」的颜色，右轴上的数据是「湿度」。"""
+    x = np.arange(0, 24, 2)
+    fig, ax = plt.subplots(figsize=(5, 3.2))
+    ax.plot(x, 18 + 6 * np.sin(x / 24 * 2 * np.pi), color="#d62728", label="Temperature")
+    ax.set_xlabel("Time (h)")
+    ax.set_ylabel("Temperature (°C)", color="#d62728")
+    bx = ax.twinx()
+    bx.plot(x, 60 - 15 * np.sin(x / 24 * 2 * np.pi), color="#1f77b4", label="Humidity")
+    bx.set_ylabel("Humidity (%)", color="#d62728")
+    bx.tick_params(axis="y", labelcolor="#d62728")
+    fig.savefig("RelTwin.pdf")
+
+
 def main():
     bars()
     growth()
     heat()
     scatter()
+    rel_legend()
+    rel_panels()
+    rel_twin()
 
 
 if __name__ == "__main__":

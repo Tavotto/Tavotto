@@ -110,3 +110,11 @@ def test_picking_fewer_curves_brings_the_usual_figure_back(project):
     out = ask(client, figs, HEADER, spectrum("relative"), answers={"y": ["Raw", "Envelope"]})
     assert out["roles"]["y"] == ["Raw", "Envelope"]
     assert not {"peak_fit", "peak_fit_raised"} & set(codes(out))
+
+
+def test_no_horizontal_axis_is_not_overridden(project):
+    _m, client, figs, _s = project
+    answers = {"x": "none", "y": "unsure"}
+    out = ask(client, figs, HEADER, spectrum("relative"), answers=answers)
+    assert not {"peak_fit", "peak_fit_raised"} & set(codes(out))
+    assert (out["roles"] or {}).get("x") != HEADER[0]

@@ -29,6 +29,8 @@ MAX_DESCRIPTION_CHARS = 4000
 #: 一个工具 schema 的上限（`json.dumps` 默认转义后的字节：中文一字 6 字节；排版补丁词汇约 34 KB）
 MAX_SCHEMA_BYTES = 48 * 1024
 MAX_ARGS_BYTES = 64 * 1024
+#: 一次请求最多认多少秒的等待（确认卡上限 600 s，留余量）
+MAX_WAITED_S = 3600
 #: 一次回复（一行）的字节上限：正文、工具定义与图片（图片另受 `media` 的张数 / 总量上限）
 MAX_REPLY_BYTES = 1024 * 1024 + MAX_CHECK_BYTES * 4 // 3
 _NAME = re.compile(r"[a-z][a-z0-9_]{0,63}")
@@ -67,6 +69,7 @@ class OnDemandClient:
         self._pending: list[Tool] = []
         self._known: set[str] = set()
         self._seq = 0
+        self._waited = 0.0
         self._lock = threading.Lock()
 
     # ---- 元工具
@@ -77,6 +80,12 @@ class OnDemandClient:
         """上一轮加载到的工具（取走即清空）。循环在发下一次模型请求前调用。"""
         with self._lock:
             out, self._pending = self._pending, []
+            return out
+
+    def take_waited(self) -> float:
+        """上一轮里父进程等用户确认花掉的秒数（取走即清零）：不算进本次运行的时限。"""
+        with self._lock:
+            out, self._waited = self._waited, 0.0
             return out
 
     # ---- 内部
@@ -100,6 +109,10 @@ class OnDemandClient:
             or reply.get("id") != rid
         ):
             return None
+        waited = reply.get("waited_s")
+        if isinstance(waited, (int, float)) and 0 < waited <= MAX_WAITED_S:
+            with self._lock:
+                self._waited += float(waited)
         return reply
 
     @staticmethod

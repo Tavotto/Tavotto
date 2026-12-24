@@ -167,3 +167,77 @@ def test_persisted_anchor_keeps_the_attach_point():
     )
     (label,) = [o for o in canvas["objects"] if o["type"] == "text"]
     assert label["anchor"]["anchors"][0]["attach"] == "w"
+
+
+def _membrane():
+    """膜 + 居中的膜芯 + 穿膜的杆（锚在膜的左上角，但画在膜中间）+ 膜上方的标签。"""
+    items = [
+        {
+            "kind": "shape",
+            "name": "mem",
+            "shape": "rect",
+            "at": {"anchor": {"panel": {"id": "P1", "point": "nw"}}, "offset_mm": [40, 40]},
+            "size_mm": [60, 6],
+        },
+        {
+            "kind": "shape",
+            "name": "core",
+            "shape": "rect",
+            "at": _at("mem", "center"),
+            "attach": "center",
+            "size_mm": [58, 2],
+        },
+        {
+            "kind": "shape",
+            "name": "rod",
+            "shape": "rect",
+            "at": _at("mem", "nw", (10, 3)),
+            "attach": "center",
+            "size_mm": [2, 12],
+        },
+        {
+            "kind": "text",
+            "name": "tag",
+            "text": "Rod",
+            "attach": "s",
+            "at": _at("rod", "n", (0, -1)),
+        },
+    ]
+    _r, canvas = _run(_canvas(), [{"op": "add", "items": items}])
+    shapes = [o["id"] for o in canvas["objects"] if o["type"] == "shape"]
+    ids = dict(zip(("mem", "core", "rod"), shapes, strict=True))
+    ids["tag"] = next(o["id"] for o in canvas["objects"] if o["type"] == "text")
+    return canvas, ids
+
+
+def _mid(canvas, oid):
+    o = _get(canvas, oid)
+    return round(o["y"] + o["h"] / 2, 4)
+
+
+def test_thickening_a_membrane_keeps_what_sits_in_it_centred():
+    canvas, ids = _membrane()
+    m, tag = _get(canvas, ids["mem"]), _get(canvas, ids["tag"])
+    # 上下对称加厚，膜芯同一批里只改高度：都仍居中，杆没动，杆上的标签也没动
+    ops = [
+        {"op": "set", "id": ids["mem"], "set": {"y": m["y"] - 2, "h": m["h"] + 4}},
+        {"op": "set", "id": ids["core"], "set": {"h": 4}},
+    ]
+    _r, after = _run(canvas, ops)
+    assert _mid(after, ids["core"]) == _mid(after, ids["rod"]) == _mid(after, ids["mem"])
+    assert _get(after, ids["core"])["h"] == 4
+    assert _get(after, ids["rod"]) == _get(canvas, ids["rod"])
+    assert _get(after, ids["tag"]) == tag
+
+
+def test_a_label_resized_in_the_same_batch_still_follows():
+    canvas, ids = _membrane()
+    rod, tag = _get(canvas, ids["rod"]), _get(canvas, ids["tag"])
+    ops = [
+        {"op": "set", "id": ids["rod"], "set": {"w": 3}},
+        {"op": "move", "id": ids["mem"], "by_mm": [0, 7]},
+    ]
+    _r, after = _run(canvas, ops)
+    assert _get(after, ids["rod"])["y"] == pytest.approx(rod["y"] + 7)
+    assert _get(after, ids["rod"])["w"] == 3
+    assert _get(after, ids["tag"])["y"] == pytest.approx(tag["y"] + 7)

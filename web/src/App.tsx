@@ -30,6 +30,7 @@ import { WorkspaceFrame } from '@/components/WorkspaceFrame'
 import { StyleDialog } from '@/components/StyleDialog'
 import { NotificationRail } from '@/components/StatusBar'
 import { FeedbackCorner } from '@/components/FeedbackCorner'
+import { FeatureAnnouncementHost } from '@/components/announce/FeatureAnnouncementHost'
 import { UpdateNoticeDialog } from '@/components/UpdateNoticeDialog'
 import { DependencyPrepareDialog } from '@/components/DependencyPrepareDialog'
 import { ImportOriginDialog } from '@/components/ImportOriginDialog'
@@ -361,6 +362,8 @@ function Workspace() {
         {/* 动画卡提示（ADR 0177）：同一个角、同一个宽度；反馈卡与失败卡在场时让位 */}
         <HintCard />
         <UpdateNoticeDialog />
+        {/* 升级后介绍一项新功能（ADR 0254）：只出一次，让位给上面所有对话框 */}
+        <FeatureAnnouncementHost />
         <CommandPalette />
         <ShortcutHelp />
         <ConfirmDialog />

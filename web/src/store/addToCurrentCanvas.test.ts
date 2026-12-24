@@ -114,8 +114,8 @@ describe('addFigureToLayout：只在当前画布去重', () => {
     expect(copy.crop).toEqual({ x: 0.1, y: 0.1, w: 0.5, h: 0.5 })
     expect(canvasJson(own)).toBe(ownBefore) // 来源画布一个字节不动
     expect(useSelectionStore.getState().ids).toEqual([copy.id])
-    // 单图 → 多图排版时说话的是既有的「已进入多图排版」，不另起新文案
-    expect(status()).toMatchObject({ key: 'fastEdit.enteredLayout' })
+    // 「图 1」本来就按页面显示，没有切模式：说的是「已加入」
+    expect(status()).toMatchObject({ key: 'fastEdit.added' })
   })
 
   it('一步撤销就拿掉这份副本，来源画布仍不动', () => {

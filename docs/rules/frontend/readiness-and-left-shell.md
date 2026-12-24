@@ -187,7 +187,8 @@ order: 240
   看护：`components/left/elementTreeGroups.test.tsx`、`inspector/groupInspector.test.tsx`、
   `roles/hierarchy.test.ts`、`inspector/colorScalePanels.test.tsx`、`e2e/shared-colorbar-group.spec.ts`。
 - **左栏「项目」抽屉（2026-09-24；轨名 2026-10-07 起与短名同为「项目」）**：切项目的列表**只有一份**，住在
-  `components/left/WorkspaceList.tsx`（当前 · 收藏 · 最近，最近不截断）。**抽屉的行**：`ProjectPickerRow.ProjectRow`（44px；Project Picker「全部项目」自 2026-10-28 起不再用它——那一屏是手帐索引页，行是 `ProjectIndexRow`，
+  `components/left/WorkspaceList.tsx`（当前 · 收藏 · 最近，最近不截断）。当前项目卡下面是「项目里的排版」（`left/ProjectLayouts.tsx`，2026-12-24）：清单与「打开排版」同一份 `/api/layouts`，
+  打开也同走 `store/openProjectLayout`，不许另写一条读排版的路；行序跟清单走，正开着的那份只标选中、不挪位置，没存进项目的列在最前。**抽屉的行**：`ProjectPickerRow.ProjectRow`（44px；Project Picker「全部项目」自 2026-10-28 起不再用它——那一屏是手帐索引页，行是 `ProjectIndexRow`，
   「•」· 名字 · 虚点引线 · 短日期，单击 / 聚焦选中、双击 / Enter 打开，打开 / 在 Finder 中显示 / 从列表移除都在右栏详情卡里）。抽屉的行有菜单
   （`ui/RowMenu`：⋯ / 右键 / ⇧F10）、两处同一套键位（一列一个 Tab 停靠点 `left/rovingList`——每次渲染后归一，子组件自己展开挂出的新行（Picker 的失效组）由它对整列子树的 MutationObserver 再归一一次，Codex #832；↑↓ / Home / End 走行，Enter 打开，
   收藏行 ⌥↑ / ⌥↓ 与菜单的上移 / 下移、拖动同一个按路径的 move，拖动时画 `dropLineClass` 落点线）。当前项目是顶上一张
@@ -428,3 +429,7 @@ order: 240
 - 样式面板（ADR 0081）不判规范、不显示问题（2026-09-26 起问题只在问题面板里看）、数字是页面 pt（× `panelScale`，写入 ÷ 回去）、多个值不压扁
 - **应用样式只有绑定一条路**（`styleBinding`）：库写入一条队列、写文档前比代次、只认精确 manifest、欠账、写入前过 `effectiveChanges`（已合样式零 commit）、future 非空时不自动写、撤销只退画布并标「已脱离」（不推回库）
 - 重跑后脚本赢：不自动对齐，面板给「N 处不一致」+「对齐」，样式写的 override 登记在 `style.owned`、脚本改了（`value_original` ≠ 基线）就让位，用户写过的当场注销（ADR 0081 §十三）
+- **从数据出图的对象名**（2026-12-24）：模板给的 label 是 `图元@层 | 分组 | 分面`，引擎按它找数据，不许改。显示时由
+  `roles/registry.engineLabel` 去掉图元代号（`hline_summary` → 汇总线、`fit_line` → 拟合线、`identity_line` → y = x 参考线，其余保留「曲线 / 散点」）；
+  「名称」输入框仍是原始 label。只认登记过的图元代号。
+- **左轨短名不许被裁**（2026-12-24）：`leading-tight`（`leading-none` 会裁掉 j / p / р 的下半截）；新语言的 `rail.short.*` 放不下就换更短的词。

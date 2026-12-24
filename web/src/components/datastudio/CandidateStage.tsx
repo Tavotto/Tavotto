@@ -1,6 +1,5 @@
 import { useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { Badge } from '@/components/ui/Badge'
 import { Button } from '@/components/ui/Button'
 import { ICON_SIZE } from '@/components/ui/Icon'
 import { Check, ChevronRight, Sparkles } from '@/components/ui/icons'
@@ -199,7 +198,7 @@ export function CandidateStage({
 
   if (pending) {
     return (
-      <div data-candidate-stage className="mx-auto flex max-w-[860px] flex-col gap-3">
+      <div data-candidate-stage className="mx-auto flex w-full min-w-0 max-w-[860px] flex-col gap-3">
         <div data-candidate-skeleton className="flex flex-col">
           <span aria-hidden className="block h-5 w-1/4 rounded-sm bg-surface-active" />
           <FigureThumb src={null} alt="" className="mt-3 aspect-16/10" />
@@ -248,11 +247,11 @@ export function CandidateStage({
   )
 
   return (
-    <div data-candidate-stage className="mx-auto flex max-w-[860px] flex-col gap-3">
+    <div data-candidate-stage className="mx-auto flex w-full min-w-0 max-w-[860px] flex-col gap-3">
       <div>
         <div className="flex items-center gap-2">
           <span data-candidate-title className="min-w-0 text-base font-medium text-ink">{title(sel.title_code)}</span>
-          {sel.id === items[0]?.id && <Badge>{t('dataFigureV2.pick.recommended')}</Badge>}
+          {sel.id === items[0]?.id && <span className="type-meta text-ink-2">{t('dataFigureV2.pick.recommended')}</span>}
           <span className="flex-1" />
           {red && (
             <span data-candidate-reduced className="shrink-0 whitespace-nowrap text-xs tabular-nums text-ink-3" title={red.hint}>

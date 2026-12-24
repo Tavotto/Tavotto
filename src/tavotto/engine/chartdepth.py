@@ -1,0 +1,258 @@
+"""Place worksheet-linked curves on parallel planes of a common pair of axes."""
+
+import math
+
+import numpy as np
+from matplotlib.artist import Artist
+from matplotlib.axes import Axes
+from matplotlib.collections import LineCollection, PolyCollection
+from matplotlib.lines import Line2D
+from matplotlib.path import Path
+from matplotlib.text import Text
+from matplotlib.transforms import (
+    Affine2D,
+    Bbox,
+    ScaledTranslation,
+    Transform,
+    TransformedBbox,
+    offset_copy,
+)
+
+from . import chartmodel
+
+
+def place(artist, ax, projection, level, *, ordinate=None):
+    # The visible foreground axes carry the ticks. The metadata selects a
+    # plane behind them. Compose in axes fractions so zooming changes only
+    # worksheet coordinates, and resizing moves the path and its clip together.
+    if level is None:
+        # The whole plane lies outside the displayed depth scale. Keep its
+        # worksheet and artist properties so bringing it back restores the edit.
+        artist.set_clip_box(TransformedBbox(Bbox.from_bounds(0, 0, 0, 0), ax.transAxes))
+        return
+    if camera := projection.get("camera"):
+        from . import chartspatial
+
+        chartspatial.place(artist, ax, camera, level, ordinate=ordinate)
+        return
+    dx, dy = ((level - 1) * v for v in projection["offset"])
+    plane = Affine2D().translate(dx, dy) + ax.transAxes
+    artist.set_transform(artist.get_transform() - ax.transAxes + plane)
+    artist.set_clip_box(TransformedBbox(Bbox.unit(), plane))
+    # Matplotlib preserves insertion order at equal zorder. A nearer fill
+    # occludes the preceding stroke, including at a tied worksheet depth.
+    artist.set_zorder(2 + 0.4 * level)
+
+
+def fill_to_floor(ax, xs, ys, *, ordinate=None, **kwargs):
+    band = PolyCollection([], **kwargs)
+    ax.add_collection(band, autolim=False)
+    band.end_sample = (xs[-1], ys[-1]) if len(xs) else None
+
+    def follow_limits(_):
+        if not len(xs):
+            band.set_verts([])
+            return
+        bottom = min((ordinate or ax).get_ylim())
+        band.set_verts([[(xs[0], bottom), *zip(xs, ys, strict=True), (xs[-1], bottom)]])
+
+    follow_limits(ax)
+    (ordinate or ax).callbacks.connect("ylim_changed", follow_limits)
+    return band
+
+
+def mapped_intervals(ax, xs, ys, *, fill, palette, norm, linewidth, alpha):
+    """A sample owns the colour until the next observation; the endpoints meet the axis floor."""
+    y = np.asarray(ys)
+    xy = np.column_stack((xs, y))
+    if fill:
+        artist = PolyCollection(
+            [],
+            cmap=palette,
+            norm=norm,
+            edgecolors="face",
+            linewidths=linewidth,
+            alpha=alpha,
+            closed=True,
+        )
+        artist.set_array(y[:-1])
+    else:
+        artist = LineCollection(
+            [],
+            cmap=palette,
+            norm=norm,
+            linewidths=linewidth,
+            alpha=alpha,
+            capstyle="butt",
+            joinstyle="round",
+        )
+        artist.set_array(y)
+    ax.add_collection(artist, autolim=False)
+
+    def follow_limits(_):
+        floor = min(ax.get_ylim())
+        if fill:
+            base = np.column_stack((xs, np.full(len(xs), floor)))
+            artist.set_verts(np.stack((base[:-1], xy[:-1], xy[1:], base[1:]), axis=1))
+        else:
+            artist.set_segments(list(chartmodel.floor_outline_segments(xs, ys, floor)))
+
+    follow_limits(ax)
+    ax.callbacks.connect("ylim_changed", follow_limits)
+    return artist
+
+
+class GridPlanes(Transform):
+    """Route one real Cartesian tick gridline onto its enabled projection planes."""
+
+    input_dims = output_dims = 2
+
+    def __init__(self, dimension, planes, offset):
+        super().__init__()
+        self.dim = dimension
+        self.planes = planes
+        self.offset = np.asarray(offset)
+
+    def transform_non_affine(self, values):
+        return np.asarray(values) - self.offset
+
+    def transform_path_non_affine(self, path):
+        first, last = path.vertices[[0, -1]]
+        back = first - self.offset
+        segments = []
+        if "xy" in self.planes:
+            segments.extend((back, last - self.offset))
+        if ("xz" if self.dim == "x" else "yz") in self.planes:
+            segments.extend((first, back))
+        vertices = np.asarray(segments, dtype=float).reshape(-1, 2)
+        return Path(vertices, [Path.MOVETO, Path.LINETO] * (len(segments) // 2))
+
+
+class ProjectedAxes(Axes):
+    """Foreground XY axes with their opposite edges on the back plane."""
+
+    def draw(self, renderer):
+        if hasattr(self, "depth_projection"):
+            self.position_guides()
+        return super().draw(renderer)
+
+    def position_guides(self):
+        dx, dy = self.depth_projection["offset"]
+        back = Affine2D().translate(-dx, -dy) + self.transAxes
+        for axis, dim, matrix, side in (
+            (self.xaxis, "x", (1, 0, -dx, -dy), "top"),
+            (self.yaxis, "y", (-dx, -dy, 0, 1), "right"),
+        ):
+            # Store the grid transform on each real Tick. Range edits can
+            # replace its locator and create fresh ticks before the next draw.
+            base = getattr(self, f"get_{dim}axis_transform")("grid") - self.transAxes
+            grid = base + Affine2D.from_values(*matrix, 0, 0) + self.transAxes
+            if "grid_planes" in self.depth_projection:
+                grid = (
+                    base
+                    + GridPlanes(dim, self.depth_projection["grid_planes"], (dx, dy))
+                    + self.transAxes
+                )
+            for tick in (*axis.get_major_ticks(), *axis.get_minor_ticks()):
+                tick.gridline.set_transform(grid)
+                tick.gridline.set_clip_on(False)
+            spine = self.spines[side]
+            spine.set_transform(spine.get_spine_transform() - self.transAxes + back)
+
+
+class DepthGrid(Artist):
+    def __init__(self, ax, spec, pen, scale):
+        super().__init__()
+        low, high = spec["limits"]
+        step = spec["step"]
+        planes = spec.get("grid_planes", ("xz", "yz"))
+        dx, dy = spec["offset"]
+        points = []
+        # Origin draws interior Z divisions. The surrounding edges belong to
+        # their respective axes and are styled and shown independently.
+        for i in range(math.floor(low / step) + 1, math.ceil(high / step)):
+            distance = (high - i * step) / (high - low)
+            x, y = -dx * distance, -dy * distance
+            if "xz" in planes:
+                points.extend(((x, y), (x + 1, y), (math.nan, math.nan)))
+            if "yz" in planes:
+                points.extend(((x, y), (x, y + 1), (math.nan, math.nan)))
+        coords = np.asarray(points).reshape(-1, 2)
+        self.line = Line2D(
+            *coords.T,
+            color=pen["color"],
+            linewidth=pen["linewidth"] / scale,
+            linestyle=pen["linestyle"],
+            solid_capstyle="butt",
+            transform=ax.transAxes,
+        )
+        self.line.set_figure(ax.figure)
+        self.line.set_clip_on(False)
+        self.set_in_layout(False)
+
+    def draw(self, renderer):
+        if self.get_visible():
+            renderer.open_group("depth_grid", gid=self.get_gid())
+            self.line.draw(renderer)
+            renderer.close_group("depth_grid")
+
+
+class DepthEdges(Artist):
+    """Projected axis edges and tick labels, attached to the same live XY frame."""
+
+    def __init__(self, ax, spec, scale):
+        super().__init__()
+        dx, dy = spec["offset"]
+        lo, hi = spec["limits"]
+        step = spec["step"]
+        self.parts = []
+        for side, (x, y), sign in (("near", (0, 1), -1), ("far", (1, 0), 1)):
+            edge = spec["edges"][side]
+            if not edge["visible"]:
+                continue
+            pen = dict(
+                color=edge["color"], linewidth=edge["linewidth"] / scale, solid_capstyle="butt"
+            )
+            self.parts.append(Line2D([x, x - dx], [y, y - dy], transform=ax.transAxes, **pen))
+            # The tick extends horizontally from the projected depth edge.
+            arm = sign * edge["length"] / scale
+            for tick in range(math.ceil(lo / step), math.floor(hi / step) + 1):
+                value = tick * step
+                distance = (hi - value) / (hi - lo)
+                tx, ty = x - dx * distance, y - dy * distance
+                if arm:
+                    line = Line2D([0, arm], [0, 0], **pen)
+                    # Data remain in points around a live axes-relative anchor.
+                    line.set_transform(
+                        Affine2D().scale(1 / 72)
+                        + ax.figure.dpi_scale_trans
+                        + ScaledTranslation(tx, ty, ax.transAxes)
+                    )
+                    self.parts.append(line)
+                if size := edge["label_size"]:
+                    label = Text(
+                        tx,
+                        ty,
+                        format(value, ".12g"),
+                        fontsize=size / scale,
+                        color=edge["label_color"],
+                        ha="left" if sign > 0 else "right",
+                        va="center",
+                    )
+                    label.set_transform(
+                        offset_copy(
+                            ax.transAxes, fig=ax.figure, x=arm + sign * 3 / scale, units="points"
+                        )
+                    )
+                    self.parts.append(label)
+        for part in self.parts:
+            part.set_figure(ax.figure)
+            part.set_clip_on(False)
+        self.set_in_layout(False)
+
+    def draw(self, renderer):
+        if self.get_visible():
+            renderer.open_group("depth_axis", gid=self.get_gid())
+            for part in self.parts:
+                part.draw(renderer)
+            renderer.close_group("depth_axis")

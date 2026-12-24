@@ -227,10 +227,10 @@ describe('不拖时选中面板：贴合内容 / 取消裁剪', () => {
   const action = (name: string) =>
     bar()!.querySelector(`[data-layout-action="${name}"]`) as HTMLButtonElement | null
 
-  it('有 ink_bbox：贴合内容可点，点一下四边裁到内容边缘（一条历史）；之后置灰', async () => {
+  it('有 ink_bbox：贴合内容可点，点一下四边裁到内容边缘（一条历史）；之后换成取消裁剪', async () => {
     await mountBar({ ink: true })
-    expect(action('fit-content')!.disabled).toBe(false)
-    expect(action('reset-crop')!.disabled).toBe(true) // 还没裁过
+    expect(action('fit-content')).not.toBeNull()
+    expect(action('reset-crop')).toBeNull() // 还没裁过：不画
     await act(async () => {
       action('fit-content')!.click()
     })
@@ -241,8 +241,8 @@ describe('不拖时选中面板：贴合内容 / 取消裁剪', () => {
     expect(p.w).toBeCloseTo(80, 9)
     expect(p.x).toBeCloseTo(20, 9) // 整图不动：10 + 100 × 0.1
     expect(useDocumentStore.getState().past).toHaveLength(1)
-    expect(action('fit-content')!.disabled).toBe(true)
-    expect(action('reset-crop')!.disabled).toBe(false)
+    expect(action('fit-content')).toBeNull() // 已贴合：不画
+    expect(action('reset-crop')).not.toBeNull()
     await act(async () => {
       action('reset-crop')!.click()
     })
@@ -251,14 +251,15 @@ describe('不拖时选中面板：贴合内容 / 取消裁剪', () => {
     expect(q.w).toBeCloseTo(100, 9)
   })
 
-  it('缺 ink_bbox（旧后端）：贴合内容置灰', async () => {
+  it('缺 ink_bbox（旧后端）：没裁过时两件都不画', async () => {
     await mountBar({ ink: false })
-    expect(action('fit-content')!.disabled).toBe(true)
+    expect(action('fit-content')).toBeNull()
+    expect(action('reset-crop')).toBeNull()
   })
 
   it('没有「连同标注」开关：图里的标注跟不跟按位置自动定（ADR 0161 修订 2026-11-04）', async () => {
     await mountBar({ ink: true })
-    expect(action('reset-crop')).not.toBeNull()
+    expect(action('fit-content')).not.toBeNull()
     expect(action('follow-annotations')).toBeNull()
   })
 

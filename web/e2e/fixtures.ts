@@ -72,7 +72,7 @@ export interface AppOptions {
    * 用 `tests/support/e2e_change_plan_app.py` 起：把修改方案的模型缝换成假件（e2e 绝不真调模型），模式见该文件。
    * 隐含 `changePlan: true`。只在源码形态（`python`）下可用，不能与 `TAVOTTO_EXE` 的打包产物一起用。
    */
-  planModel?: 'ok' | 'answer' | 'arrange' | 'log' | 'unsupported_sync' | 'unsupported_thread' | 'review'
+  planModel?: 'ok' | 'answer' | 'arrange' | 'log' | 'unsupported_sync' | 'unsupported_thread' | 'review' | 'draw'
   /**
    * 用 `tests/support/e2e_offline_app.py` 起（`python -m tavotto` 的同一个入口，只多套了「受管环境能在离线机器上建出来」
    * 的补丁，见该文件）。只在源码形态（`python`）下可用，不能与 `TAVOTTO_EXE` 的打包产物一起用。
@@ -328,6 +328,13 @@ export const CARD_HINTS = ['fit_canvas', 'edge_crop', 'ruler_guides', 'shift_axi
 const CARDS_LEARNED = Object.fromEntries(CARD_HINTS.map((k) => [k, { shows: 0, lastAt: 0, done: true }]))
 
 /**
+ * 「新功能」卡（ADR 0254）这一版介绍的那一项，必须等于 `web/src/lib/featureAnnouncement.ts` 的 `CURRENT?.id`
+ * （`src/lib/onboarding/e2eFlowVersion.test.ts` 看护）。它是一张居中的模态卡，用过两天以上的老用户一进工作台就会出、挡住画布，
+ * 所以夹具替每个用例记成看过；要测它的用例自己清掉那一格。没有要介绍的写 null。
+ */
+export const CURRENT_ANNOUNCEMENT: string | null = 'styleBrush'
+
+/**
  * 老手的一格：新手引导走完过（`completed`），主页是老手版、不会自动出现引导。要「老手版主页」的用例直接用它，
  * 不要自己手写一格（缺 `schemaVersion` / 旧 `flowVersion` 的一格会被读成新手态，引导盖住页面）
  */
@@ -360,6 +367,15 @@ const WELCOME_SEEN = JSON.stringify({
 export const test = base.extend<{ app: (o?: AppOptions) => Promise<RunningApp>; firstRunWelcome: boolean }>({
   firstRunWelcome: [false, { option: true }],
   page: async ({ page, firstRunWelcome }, provide) => {
+    await page.addInitScript((id) => {
+      try {
+        if (id && window.localStorage.getItem('tavotto.announcement.seen') === null) {
+          window.localStorage.setItem('tavotto.announcement.seen', JSON.stringify([id]))
+        }
+      } catch {
+        /* about:blank 之类没有 localStorage 的页面 */
+      }
+    }, CURRENT_ANNOUNCEMENT)
     if (!firstRunWelcome) {
       await page.addInitScript((blob) => {
         try {

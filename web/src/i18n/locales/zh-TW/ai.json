@@ -52,15 +52,6 @@
     "minutes": "{{m}} 分 {{s}} 秒",
     "seconds": "{{value}} 秒"
   },
-  "effortDesc": {
-    "high": "需要推敲的多步驟修改與排版",
-    "low": "簡單調整，數秒即可完成",
-    "max": "最為周密；明顯耗費更多時間與額度",
-    "medium": "兼顧速度與品質",
-    "minimal": "只做最直接的修改；速度最快",
-    "xhigh": "比「高」更深入；耗費更多時間與額度",
-    "ultra": "比「極高」更進一步；耗費最多時間與額度"
-  },
   "effortLabel": {
     "high": "高",
     "low": "低",
@@ -96,8 +87,14 @@
     "snapshotAvailableShort": "可還原",
     "snapshotClearedShort": "已清除",
     "state": {
+      "layoutRunSettingsChanged": "修改了排版和執行參數",
+      "runSettingsChangedExported": "修改了執行參數，匯出了檔案",
       "changed": "已變更",
-      "unchanged": "未變更"
+      "unchanged": "未變更",
+      "reviewShared": "產生了審閱連結",
+      "reviewUpdated": "更新了審閱連結",
+      "replySent": "傳送了回覆",
+      "envSet": "設定了環境變數"
     },
     "title": "任務記錄",
     "unpin": "取消釘選",
@@ -246,6 +243,7 @@
     "kindSubscription": "訂閱方案"
   },
   "process": {
+    "notCompleted": "未完成",
     "thought": "已思考 {{duration}}",
     "thoughtNoTime": "已思考"
   },
@@ -255,6 +253,8 @@
     "figure": "整張圖"
   },
   "session": {
+    "doneLayoutRunSettings": "已完成，修改了排版和執行參數",
+    "doneRunSettingsExported": "已完成，修改了執行參數，匯出了檔案",
     "doneChanged": "修改已寫入指令碼。",
     "doneNoChange": "已完成；指令碼未變更",
     "restoredNote": "已重新連接至仍在執行的任務。先前的輸出不會顯示；任務完成後會顯示結果。",
@@ -280,7 +280,22 @@
       "edit": "編輯指令碼",
       "verify": "繪製並檢查"
     },
-    "round": "第 {{n}} 輪"
+    "round": "第 {{n}} 輪",
+    "actionSep": "，",
+    "doneWith": "已完成，{{items}}",
+    "andDid": "{{head}}，{{items}}",
+    "did": {
+      "reviewShared": "產生了審閱連結",
+      "reviewUpdated": "更新了審閱連結",
+      "replySent": "傳送了回覆",
+      "envSet": "設定了環境變數"
+    },
+    "sentButFailed": {
+      "replySent": "回覆已經傳送，但任務沒有全部完成。無需重複傳送。",
+      "reviewShared": "審閱連結已經產生，但任務沒有全部完成。無需重複產生。",
+      "reviewUpdated": "審閱連結已經更新，但任務沒有全部完成。無需重複更新。",
+      "envSet": "環境變數已經設定，但任務沒有全部完成。無需重複設定。"
+    }
   },
   "status": {
     "aiAlreadyRan": "這則指示已執行過（其任務記錄已刪除），因此不會再次傳送。",
@@ -306,6 +321,29 @@
     "timeout": "已逾時"
   },
   "tabLabel": "AI",
+  "draw": {
+    "entry": "繪製機理圖",
+    "entryEarly": "繪製機理圖 · {{pro}} 超前體驗",
+    "title": "想畫一張什麼圖？",
+    "hint": "寫下主題與要點，推薦選用智能程度較高的模型。",
+    "placeholder": "例如：鋰離子電池充放電時，離子與電子的流向",
+    "ownAi": "{{agent}} 暫不支援繪製機理圖，請使用您的 AI 訂閱。",
+    "useOther": "改用 {{name}}",
+    "cardTitle": "機理圖",
+    "cardSummary": "每個部分都可以繼續修改",
+    "cardApplied": "已放入畫布",
+    "links": {
+      "open": "檢視關係",
+      "title": "請逐條核對圖中的關係",
+      "outside": "圖外",
+      "issue": {
+        "missing": "圖上未找到對應的箭頭",
+        "headless": "箭頭方向不明確",
+        "reversed": "箭頭方向可能相反",
+        "far": "箭頭可能未指到位"
+      }
+    }
+  },
   "dataChat": {
     "cards": {
       "made": "已建立並在畫布上開啟。",
@@ -594,6 +632,10 @@
       "skip_other": "不繪製這 {{count}} 列",
       "extract": "只使用其中的數字"
     },
+    "blocks": {
+      "lead_other": "這個工作表裡有 {{count}} 塊資料可以繪圖，請選擇一塊。",
+      "row": "資料塊"
+    },
     "reading": {
       "groups": "每一欄為一組",
       "first_result": "以「{{column}}」為縱軸",
@@ -874,6 +916,7 @@
       "heading": "資料",
       "fileMeta": "{{rows}} 列 · {{columns}} 欄",
       "sheets_other": "{{count}} 個工作表",
+      "blocks_other": "{{count}} 塊資料",
       "unsure": "不確定",
       "unreadable": "無法讀取",
       "unread": "未讀取",
@@ -1213,10 +1256,64 @@
   },
   "changePlan": {
     "answer": {
+      "changed": {
+        "again": "重新回答",
+        "figure": "圖已修改，本回答依據修改前的圖。",
+        "figureChecks": "圖已修改：清單已重新核對，灰色圖示的項目未能核對。",
+        "figureData": "圖已修改：下方資料已更新，結論仍依據修改前的圖。",
+        "standard": "出版規範已更換，本回答依據原規範。",
+        "standardData": "出版規範已更換：下方資料已更新，結論仍依據原規範。"
+      },
+      "relations": {
+        "axis": {
+          "fix": "改成「{{name}}」的顏色",
+          "say": "把{{side}}的標籤和刻度改成「{{name}}」的顏色",
+          "title": "{{side}}用了「{{with}}」的顏色，它的資料是「{{name}}」"
+        },
+        "condition": {
+          "fix": "統一成子圖 {{from}} 的樣式",
+          "say": "把子圖 {{to}} 裡「{{name}}」的{{props}}改成與子圖 {{from}} 一致",
+          "title": "「{{name}}」在子圖 {{from}} 與子圖 {{to}} 裡{{props}}不同"
+        },
+        "dataSide": "資料",
+        "errorbar": {
+          "fix": "改成「{{name}}」的顏色",
+          "say": "把「{{name}}」的誤差棒改成「{{name}}」自己的顏色",
+          "title": "「{{name}}」的誤差棒用了「{{with}}」的顏色"
+        },
+        "errorbarSide": "誤差棒",
+        "legend": {
+          "fix": "改成與資料一致",
+          "say": "把圖例「{{name}}」的樣式改成與資料一致",
+          "title": "圖例「{{name}}」與資料的{{props}}不同"
+        },
+        "legendSide": "圖例",
+        "more": "另有 {{n}} 處",
+        "ok": {
+          "colorbar": "色條範圍涵蓋全部資料",
+          "errorbar": "誤差棒都與所屬資料同色",
+          "legend": "圖例都與資料一致"
+        },
+        "panel": "子圖 {{n}}",
+        "props": {
+          "color": "顏色",
+          "linestyle": "線型",
+          "marker": "標記",
+          "style": "樣式"
+        },
+        "seePlan": "檢視方案：{{fix}}",
+        "side": {
+          "bottom": "下軸",
+          "left": "左軸",
+          "right": "右軸",
+          "top": "上軸"
+        }
+      },
       "recommended": "建議",
       "confirm": "確認",
       "usePalette": "將配色改為 {{name}}（{{colors}}）",
       "useColormap": "把色條的色帶換成 {{name}}",
+      "tuneStop": "取消預覽",
       "tuneSample": "字",
       "tuneDown": "減小",
       "tuneUp": "增大",
@@ -1309,6 +1406,7 @@
       "on": "開啟",
       "off": "關閉",
       "lineOf": "{{subject}}：{{label}}",
+      "subjectMany": "{{first}}等 {{count}} 個物件",
       "blocked": "相依於上一個步驟，已一併取消勾選",
       "group": "已組成群組",
       "ungroup": "已取消群組",
@@ -1671,7 +1769,8 @@
         "bad_point": "此標註的位置無效，因此未作變更",
         "not_editable": "此示意圖繪製後將難以編輯（會被拆散或命名不一致），因此未作任何變更。",
         "kernel_unavailable": "這部電腦缺少一個元件，無法在此執行這類修改，因此未作變更",
-        "too_many_steps": "每個方案最多 {{max}} 個步驟；其餘 {{count}} 個步驟未作變更"
+        "too_many_steps": "每個方案最多 {{max}} 個步驟；其餘 {{count}} 個步驟未作變更",
+        "selection_too_large": "其餘 {{count}} 個物件暫未修改，可分批選取"
       }
     },
     "draft": {
@@ -1711,5 +1810,77 @@
       },
       "many": "這 {{count}} 處"
     }
+  },
+  "toolName": {
+    "read_file": "讀取檔案",
+    "list_dir": "檢視資料夾",
+    "read_image": "檢視圖片",
+    "create_file": "新增腳本",
+    "write_file": "寫入腳本",
+    "append_file": "續寫腳本",
+    "edit_file": "修改腳本",
+    "check": "檢查變更結果",
+    "run_python": "執行程式碼",
+    "inspect_data": "檢視資料結構",
+    "sample_file": "抽看資料內容",
+    "look_table": "檢視表格",
+    "propose_figures": "提出出圖方案",
+    "ask_user": "提出問題",
+    "finish": "完成任務",
+    "list_journals": "檢視期刊清單",
+    "get_journal_facts": "查詢期刊要求",
+    "layout_scene": "讀取排版",
+    "layout_story": "讀取版面概況",
+    "layout_render": "檢視版面畫面",
+    "layout_preflight": "檢查排版",
+    "layout_export": "匯出排版",
+    "layout_edit_reference": "查閱排版寫法",
+    "mechanism_catalog": "檢視機制圖素材",
+    "layout_edit_plan": "擬定排版變更",
+    "layout_edit_apply": "套用排版變更",
+    "layout_annotate_plan": "擬定標註",
+    "layout_annotate_apply": "新增標註",
+    "layout_annotate_undo": "復原標註",
+    "layout_arrange_plan": "擬定排列",
+    "layout_arrange_apply": "套用排列",
+    "reference_attach": "載入參考圖",
+    "reference_outline": "梳理參考圖結構",
+    "reference_finish": "核對重現結果",
+    "suggest_plan": "列出改進建議",
+    "suggest_status": "檢視建議處理情況",
+    "run_settings_plan": "擬定執行參數",
+    "run_settings_apply": "套用執行參數",
+    "run_settings_undo": "復原執行參數",
+    "share_review": "建立審閱連結",
+    "review_feedback": "讀取審閱意見",
+    "reply_review": "回覆審閱意見",
+    "resolve_review": "標記意見已處理",
+    "report_journal_issue": "開啟期刊回饋視窗"
+  },
+  "confirm": {
+    "canvasChanged": "確認之前畫布有變更，所以沒有上傳。如仍需要，請重新告訴助手。",
+    "previewFailed": "未能產生要上傳的畫面，所以沒有上傳。請重新告訴助手，再試一次。",
+    "openCanvas": "這張圖不在目前的畫布上。請先開啟它所在的畫布，再確認。",
+    "shareTitle": "為這張圖建立審閱連結？",
+    "updateTitle": "用目前畫面更新審閱連結「{{title}}」？",
+    "titleNote": "標題：{{title}}",
+    "uploadNote": "只上傳畫面，腳本和資料不會離開本機。取得連結的人都能看到。",
+    "replyTitle": "將這則回覆傳給{{author}}？",
+    "replyNote": "取得審閱連結的人都能看到。",
+    "envTitle": "要為此專案的腳本設定環境變數嗎？",
+    "envNote": "之後每次執行都會帶上。",
+    "share": "建立連結",
+    "update": "更新連結",
+    "send": "傳送",
+    "set": "設定",
+    "notShare": "暫不建立",
+    "notUpdate": "暫不更新",
+    "notSend": "暫不傳送",
+    "notSet": "暫不設定",
+    "waiting": "等您確認",
+    "nothingSent": "等待確認超過 10 分鐘，已自動取消，未傳送任何內容。如仍需要，請重新告訴助手。",
+    "nothingChanged": "等待確認超過 10 分鐘，已自動取消，未做任何變更。如仍需要，請重新告訴助手。",
+    "otherPage": "這次操作是在另一個瀏覽器中發起的。請回到那裡確認，也可以在這裡取消。",
+    "preview": "要上傳的畫面"
   }
 }

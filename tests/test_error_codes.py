@@ -53,6 +53,8 @@ _SOURCE_FILES = (
     # `DocumentError("<code>")`（排版读写 / 命名）由 app 的 `DocumentError` 漏斗转成 JSON；S12 补进来：
     # 它的三个码（`reserved_name` / `figure_snapshot_invalid` / `schema_too_new`）此前没有任何文案
     "engine/documents.py",
+    # 项目包装包链（ADR 0248 第 10 期从 app 挪进引擎）：`DocumentError("<code>")` 由 app 的全局漏斗转成 JSON
+    "engine/projectpackage.py",
     "engine/exportreq.py",
     "engine/exportjob.py",
     # 离线教程（ADR 0039）：`TutorialError("<code>")` 由 app._tutorial_error 转成 JSON
@@ -1038,6 +1040,8 @@ DATA_ONLY_PARAMS = {
     "report_failed": {"error"},
     "report_write_failed": {"error"},
     "internal_error": {"reason"},
+    # 缺依赖 / 字体的异常原文只留在 params 里给诊断，那一句话只说重装
+    "backend_unavailable": {"reason"},
     "read_failed": {"reason"},
 }
 

@@ -142,7 +142,8 @@ describe('WorkdirConfirmDialog', () => {
     await render(<WorkdirConfirmDialog />)
     await act(async () => useEnvStore.getState().requestWorkdirConfirmation(rootEvidence()))
     expect(dialog()).not.toBeNull()
-    expect(text()).toContain(en('workdirChooseRootEvidence', { script: 'scripts/entry.py' }))
+    // 标题下不再挂说明：标题就是问题，每档下面写着找得到的文件（2026-12-24）
+    expect(text()).not.toContain('scripts/entry.py')
     expect(radio('project_root')!.checked).toBe(true)
     expect(radio('project')!.checked).toBe(false)
     expect(text()).toContain(en('workdirRecommended'))
@@ -150,11 +151,9 @@ describe('WorkdirConfirmDialog', () => {
     expect(text()).toContain(en('workdirOptionFoundNone'))
   })
 
-  it('探路调用只在脚本目录找得到：说清原因、预选脚本目录（ADR 0084）', async () => {
+  it('探路调用只在脚本目录找得到：预选脚本目录、列出找得到的文件（ADR 0084）', async () => {
     await render(<WorkdirConfirmDialog />)
     await act(async () => useEnvStore.getState().requestWorkdirConfirmation(scriptDirEvidence()))
-    expect(text()).toContain(en('workdirChooseScriptDirEvidence', { script: '长时间 数据/analysis.py' }))
-    expect(text()).not.toContain(en('workdirChooseRootEvidence', { script: '长时间 数据/analysis.py' }))
     expect(radio('project')!.checked).toBe(true)
     expect(radio('project_root')!.checked).toBe(false)
     expect(text()).toContain('run-*-*[Ll]ongrun.traj')
@@ -163,7 +162,6 @@ describe('WorkdirConfirmDialog', () => {
   it('歧义时不预选（机器不裁决），「运行」在选之前不可点', async () => {
     await render(<WorkdirConfirmDialog />)
     await act(async () => useEnvStore.getState().requestWorkdirConfirmation(ambiguous()))
-    expect(text()).toContain(en('workdirChooseAmbiguous', { script: 'sub/plot.py' }))
     expect(text()).toContain(en('workdirChooseConflicts', { files: 'data.csv' }))
     for (const m of ['project_root', 'project', 'sandbox']) expect(radio(m)!.checked).toBe(false)
     expect(text()).not.toContain(en('workdirRecommended'))
