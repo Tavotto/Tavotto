@@ -214,3 +214,17 @@ def set_heading(data: bytes, *, title, size, body) -> bytes:
             raise OriginFormatError("Ambiguous native legend heading")
         lines.insert(0, text + "\r\n")
     return "".join(lines).encode()
+
+
+def states_paint(raw):
+    """Whether this file's legend pen and brush alone say what box is painted.
+
+    Measured on Origin 2027 (10.4): a new graph's legend carries the cached
+    frame flag (128) with no ink, and Origin paints no box.
+    """
+    return raw.startswith(b"CPYUA 4.3836 ")
+
+
+def shadowed(brush):
+    """10.4 ``legend.background=2``: a solid offset shadow, which is not drawn here."""
+    return len(brush) < 60 or brush[59] != 0
