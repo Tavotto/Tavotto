@@ -22,6 +22,8 @@ const TREND = ['peak_fit', 'peak_fit_raised', 'line_points', 'line_band', 'line_
 const ERR_COLUMN = ['points_err', 'line_err', 'bar_err']
 /** 每个类别恰好一行、只画一个数值的排序图（无现成误差列）：主句与 `*_err` 同一套「每行一个点 / 一根柱」，没有「误差线取自…」那半句 */
 const RANKED = ['ranking_points', 'ranking_bar', 'ranking_dots']
+/** 列名写明角色的专业图：一行不一定是一个点（桑基是一条流、雷达是一个指标），同热图一样不写依据行 */
+const SPECIAL = ['bubble', 'event_raster', 'beeswarm', 'signal_stack', 'ridgeline', 'radar', 'sankey', 'network', 'pie', 'curves_3d', 'ridges_3d', 'shap_dashboard', 'tauc']
 /** 构成图（每行是一个整体）：堆叠柱「每行一根柱」，并排的柱「每行 K 根柱」 */
 const COMPOSITION = ['stacked_bar', 'grouped_bar']
 
@@ -58,7 +60,7 @@ export function basisOf(c: {
   error_missing_for?: string[]
 }): Basis | null {
   // 热图：格子数不是「行数」，现成的句子都说不准——不给依据行（不加新文案）
-  if (c.title_code.startsWith('heatmap')) return null
+  if (c.title_code.startsWith('heatmap') || SPECIAL.includes(c.title_code)) return null
   const sf = c.series_facts
   // 多个 y 的趋势图：有 `series_facts`、或趋势画法配方的 y 不止一列、或各配各的误差列（不能只看 `error_columns`：普通折线也可以多个 y）。
   // 别的族的多列纵轴（区间 / 构成 / 把列当分组……）不在此列，照旧按 `facts` 写；旧响应的多 y 趋势图有 `facts`（第一条线的数）而没有 `series_facts`

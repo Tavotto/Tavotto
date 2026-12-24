@@ -118,7 +118,8 @@ describe('写回记录页什么时候出现', () => {
     await mount(<WriteBackDialog panels={[panel()]} open onOpenChange={() => {}} />)
     expect(text()).toContain('A.pdf')
     expect(text()).not.toContain('A.png')
-    expect(text()).toContain(wb('targetsLabel', { dir: '/work/proj/plots' }))
+    expect(text()).toContain(wb('targetsLabelNoDir'))
+    expect(text()).toContain('/work/proj/plots')
     expect(text()).not.toContain('figures')
   })
 

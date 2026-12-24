@@ -21,6 +21,7 @@
     "editabilityPending": "미연결",
     "emptyHint": "프로젝트 폴더에 PDF/PNG 파일을 넣으면 여기에 표시됩니다.",
     "emptyTitle": "이 프로젝트에 아직 그림이 없음",
+    "emptyNotRun": "아직 생성된 그림이 없음",
     "emptyAllTitle": "이 프로젝트에 아직 그림이나 스크립트가 없음",
     "filterActiveAria_other": "필터({{count}}개 적용됨)",
     "filterAria": "필터",
@@ -814,7 +815,7 @@
     "projectFailed": "프로젝트의 {{file}} 파일을 저장할 수 없습니다: {{reason}}",
     "projectBindingUnavailable": "프로젝트 파일 연결이 확인되지 않아 이번에는 이름이 지정된 파일에 쓰지 않았습니다. 변경 사항은 이 컴퓨터에 보관되어 있습니다. 다시 시도하거나 레이아웃을 다시 여세요.",
     "projectBindingSuperseded": "{{file}} 파일에 썼지만 다음 저장 위치가 확인되지 않았습니다. 이후에 선택한 저장 위치는 유지됩니다. 다시 저장하기 전에 이 레이아웃을 다시 여세요.",
-    "projectSkipped": "프로젝트의 {{file}} 파일에 쓰지 않았습니다. ‘저장’을 누른 후 레이아웃이나 프로젝트를 전환했습니다. 해당 레이아웃으로 돌아가 다시 저장하세요.",
+    "projectSkipped": "{{file}} 저장 안 됨. 해당 레이아웃으로 돌아가 다시 저장하세요.",
     "reloadFailed": "디스크의 버전을 읽을 수 없음",
     "skippedSwitched": "‘저장’을 누른 후 레이아웃이나 프로젝트를 전환하여 프로젝트에 아무것도 쓰지 않았습니다. 해당 레이아웃으로 돌아가 다시 저장하세요."
   },
@@ -1733,7 +1734,6 @@
     },
     "progress": "진행 중",
     "convert": {
-      "taskTitle": "편집 가능한 버전",
       "round": "{{n}}차",
       "steps": {
         "read": "원본 스크립트 분석",
