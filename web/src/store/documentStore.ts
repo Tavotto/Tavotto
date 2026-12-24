@@ -783,8 +783,9 @@ interface DocumentState {
    * 一条、且没有进行中的事务时成立，否则什么都不做、返回 false——用户在那之后又
    * 做了别的（或撤销了它），补进去就会让一次撤销退掉两件不相干的事。
    * 用处：松手后按权威渲染的实测补正一次落点（图例整体缩放钉对角）。
+   * `canvasId`：那条历史在哪块画布上（配 `commitCanvas` 用）；不给 = 激活画布。
    */
-  amendLast: (entry: HistoryEntry, recipe: Recipe) => boolean
+  amendLast: (entry: HistoryEntry, recipe: Recipe, canvasId?: string) => boolean
   /**
    * 把撤销栈顶上的 `count` 条并成一条（标签换成 `label`）：撤销一次退掉这一整段。只在没有事务开着时做；不够两条什么都不做。
    * 用处：一次「编辑路径文字的路径」里拖了好几下锚点，整次编辑只记一步（ADR 0190）。
@@ -1056,17 +1057,23 @@ export const useDocumentStore = create<DocumentState>((set, get) => ({
     return true
   },
 
-  amendLast: (entry, recipe) => {
+  amendLast: (entry, recipe, canvasId) => {
     if (writesBlocked(false)) return false
     const state = get()
-    if (state.txn || state.past.at(-1) !== entry) return false
-    const [next, patches, inverse] = produceStamped(state.doc, recipe)
+    const away = canvasId !== undefined && canvasId !== state.activeCanvasId ? canvasId : null
+    const canvas = away === null ? null : state.canvases.find((c) => c.id === away)
+    if (away !== null && !canvas) return false
+    const base = canvas ? canvasToDoc(canvas) : state.doc
+    const session = away === null ? state : state.canvasSessions[away]
+    // 事务只属于激活画布，不挡别的画布
+    if ((away === null && state.txn) || !session || session.past.at(-1) !== entry) return false
+    const [next, patches, inverse] = produceStamped(base, recipe)
     if (!patches.length) return true
     // 撤销按 inverse 的顺序打回：后补的那笔先退，再退原来那条
     // 补的这笔若也改了面板 w/h（重排的统一宽高会改到别的成员），它们的原生图幅基准要
     // 一并记进条目，否则撤销 / 重做时这些面板的缩放比没法按条目那一侧换算。
     // 同一面板两边都有：before 取条目原来的，after 与页面包围盒 after 取补的这笔
-    const extra = sizeBasisOf(state.doc, next, patches)
+    const extra = sizeBasisOf(base, next, patches)
     let sizeBasis = entry.sizeBasis
     if (extra.length) {
       const list = [...(entry.sizeBasis ?? [])]
@@ -1093,7 +1100,15 @@ export const useDocumentStore = create<DocumentState>((set, get) => ({
       inverse: [...inverse, ...entry.inverse],
       ...(sizeBasis ? { sizeBasis } : {}),
     }
-    set({ doc: next, past: [...state.past.slice(0, -1), merged] })
+    const past = [...session.past.slice(0, -1), merged]
+    if (away !== null) {
+      set({
+        canvases: state.canvases.map((c) => (c.id === away ? docToCanvas(next, away) : c)),
+        canvasSessions: { ...state.canvasSessions, [away]: { past, future: session.future } },
+      })
+      return true
+    }
+    set({ doc: next, past })
     noteCommit(entry.label, state, next, patches, false)
     return true
   },

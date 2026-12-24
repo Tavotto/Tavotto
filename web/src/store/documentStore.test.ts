@@ -164,6 +164,34 @@ describe('多画布数据层', () => {
     expect([r.sizePt, r.bold]).toEqual([7, false])
   })
 
+  it('amendLast 补进非激活画布的那条历史：切过去一次撤销两笔都退；激活画布的事务不挡它', () => {
+    const s = () => useDocumentStore.getState()
+    const firstId = s().activeCanvasId
+    s().commit(literal('加字A'), (d) => {
+      d.objects.push(text('t1', 'A'))
+    })
+    const secondId = s().addCanvas()
+    s().commitCanvas(firstId, literal('改字号'), (d) => void ((d.objects[0] as TextObject).sizePt = 7))
+    const entry = s().canvasSessions[firstId].past.at(-1)!
+    const shown = s().doc
+    s().beginTxn(literal('拖动'))
+    expect(s().amendLast(entry, (d) => void ((d.objects[0] as TextObject).bold = true), firstId)).toBe(true)
+    s().endTxn({ discard: true })
+    expect(s().doc).toBe(shown)
+    // 已经换成合并后的那一条：旧的那条、别的画布都补不进去
+    expect(s().amendLast(entry, (d) => void d.objects.pop(), firstId)).toBe(false)
+    expect(s().amendLast(s().canvasSessions[firstId].past.at(-1)!, (d) => void d.objects.pop(), secondId)).toBe(false)
+    expect(s().amendLast(entry, (d) => void d.objects.pop(), 'nope')).toBe(false)
+    s().switchCanvas(firstId)
+    const t = () => s().doc.objects[0] as TextObject
+    expect([t().sizePt, t().bold]).toEqual([7, true])
+    expect(s().past).toHaveLength(2)
+    s().undo()
+    expect([t().sizePt, t().bold]).toEqual([9, false])
+    s().redo()
+    expect([t().sizePt, t().bold]).toEqual([7, true])
+  })
+
   it('commitCanvas 写非激活画布清掉它的重做栈', () => {
     const s = () => useDocumentStore.getState()
     const firstId = s().activeCanvasId
