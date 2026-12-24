@@ -102,6 +102,24 @@ def test_doses_and_years_written_as_names_are_names(tmp_path, names):
     assert blocks(p)[0][0] == "A1:C7"
 
 
+@pytest.mark.parametrize(
+    "names", [("sample", 0.5, 2.5), ("drug", 0.5, 2.5), (None, 0.5, 2.5), ("ctrl", 1, 10)]
+)
+def test_a_second_table_with_numbers_among_its_names_is_not_joined(tmp_path, names):
+    top = ["sample", 0.5, 2.5] if names[0] != "ctrl" else ["sample", 1, 10]
+    rows = [[f"s{i}", i + 1.5, i * 2 % 5 + 0.5] for i in range(8)]
+    more = [[f"t{i}", i + 2.5, i * 3 % 5 + 0.5] for i in range(6)]
+    p = book(tmp_path, {"A1": [top, *rows], "A11": [list(names), *more], "F1": OTHER["F1"]})
+    assert ("A1:C9", None, 8) in blocks(p)
+    assert all(r != "A1:C17" for r, _t, _n in blocks(p))
+
+
+def test_rows_repeating_a_category_still_belong_to_the_table_above(tmp_path):
+    rows = [["wt" if i % 2 else "ko", i + 1.5] for i in range(8)]
+    p = book(tmp_path, {"A1": [["group", "value"], *rows], "A11": rows[:6], **OTHER})
+    assert ("A1:B16", None, 14) in blocks(p)
+
+
 # ------------------------------------------------------------------ 列名离数据一行、各列长短不一
 def ragged(ns):
     return [
@@ -185,3 +203,12 @@ def test_a_units_row_in_a_block_is_still_units(tmp_path):
     p = book(tmp_path, {"A1": [["time", "signal"], ["min", "mV"], *xy(8)], **OTHER})
     s = read(p, region="A1:B10")
     assert list(s.columns) == ["time", "signal"] and len(s.rows) == 8 and s.units_row
+
+
+@pytest.mark.parametrize("mark", ["<0.1", "ND"])
+def test_a_first_observation_without_a_number_is_not_a_second_header(tmp_path, mark):
+    rows = [["sample", "value", "other"], ["Control", mark, mark]]
+    rows += [["B", 3, 1], ["C", 4, 2], ["D", 5, 3]]
+    p = book(tmp_path, {"A1": rows, **OTHER})
+    s = read(p, region="A1:C5")
+    assert list(s.columns) == ["sample", "value", "other"] and len(s.rows) == 4

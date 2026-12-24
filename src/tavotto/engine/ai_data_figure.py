@@ -1294,7 +1294,7 @@ REJOIN_MIN_ROWS = 5
 def _rejoin(boxes, rows):
     """空行切开的一段接回它上面那张表（ADR 0247 修订 2026-12-24）：这一段第一行就有数（没有自己的列名）、列都落在上面那块之内、两块之间没有别的块，并且
     上面那块是紧挨着空一行的列名（最后一行在这一段的每一列都有字、没有数），或同一列上下都是数、这一段够长（`REJOIN_MIN_ROWS`），而且
-    只隔一行空行、各列都有（或起点就在上面那块的行范围里：各组样本长短不一）。别的一律不接。"""
+    只隔一行空行、各列都有（或起点就在上面那块的行范围里：各组样本长短不一）。这一段第一行像另一张表的列名（`_own_header`）的也不接。别的一律不接。"""
 
     def cell(n, j):
         r = rows.get(n)
@@ -1309,11 +1309,25 @@ def _rejoin(boxes, rows):
     def headless(b):
         return any(_numlike(cell(b[0], j)) for j in range(b[1], b[3] + 1))
 
+    def own_header(up, b):
+        # 列名里也可以有数（`sample | 0.5 | 2.5`）：这一行有上面数据里没出现过的字（或文字列空着），或与上面的列名行一模一样 = 另一张表的列名
+        cols = range(up[1], up[3] + 1)
+        first = [cell(b[0], j) for j in cols]
+        if first == [cell(up[0], j) for j in cols]:
+            return True
+        for j, v in zip(cols, first):
+            if _numlike(v):
+                continue
+            seen = column([up[0] + 1, up[1], up[2], up[3]], j)
+            if (v and v not in seen) or (not v and seen and not numeric(seen)):
+                return True
+        return False
+
     def continues(up, b):
         cols = [j for j in range(b[1], b[3] + 1) if column(b, j)]
         if b[0] - up[2] == 2 and all((v := cell(up[2], j)) and not _numlike(v) for j in cols):
             return True
-        if b[2] - b[0] + 1 < REJOIN_MIN_ROWS:
+        if b[2] - b[0] + 1 < REJOIN_MIN_ROWS or own_header(up, b):
             return False
         # 起点还在上面那块的行范围里（各组样本长短不一），或只隔一行空行、上面有数的每一列它都有；隔得远、只占其中几列的是另一份数据
         if b[0] > up[2] and (
@@ -1343,6 +1357,31 @@ def _rejoin(boxes, rows):
         out.append(list(b))
         tops.append(list(b))
     return out
+
+
+#: 写在数值列里的「没测到 / 低于检出限」：重复出现也不是列名
+_VALUE_MARKS = frozenset({"nd", "n.d.", "n/d", "bdl", "lod", "-", "—", "–", "/"})
+
+
+def _label_layers(table, numbers, merges, start: int, depth: int) -> bool:
+    """表头第 2 层起是不是真的列名（而不是第一条观测：`Control | <0.1`）。每一层要有一样证据：上一层有横向合并的组名、上一层空着而这一层有字，
+    或这一层有重复的名字（`Depth (µm) | Depth (µm)`）。只凭「它下面才开始有数」不算。"""
+    head = [(n, r) for n, r in zip(numbers, table) if n >= start and any(c.strip() for c in r)][
+        :depth
+    ]
+    for (above_n, above), (_n, row) in zip(head, head[1:]):
+        if any(n == above_n and c2 > c1 for n, c1, c2 in merges):
+            continue
+        if any(c.strip() and (j >= len(above) or not above[j].strip()) for j, c in enumerate(row)):
+            continue
+        names = [
+            v
+            for c in row
+            if (v := c.strip()) and v[0] not in "<>≤≥~" and v.casefold() not in _VALUE_MARKS
+        ]
+        if len(set(names)) == len(names):
+            return False
+    return True
 
 
 def xlsx_blocks(table, numbers, merges=()):
@@ -2922,7 +2961,7 @@ def _summarize_book(
         if not v2 or region is None or len(nums_all) != len(tbl):
             return None
         found = xlsx_layers(tbl, nums_all, mg, start=hrow, col0=col0)
-        if found is None or found[1] < 2:
+        if found is None or found[1] < 2 or not _label_layers(tbl, nums_all, mg, *found[:2]):
             return None
         rows, _nums = skip(tbl, nums_all, found[0])
         return None if _units_below([r for r in rows if any(c.strip() for c in r)]) else found
