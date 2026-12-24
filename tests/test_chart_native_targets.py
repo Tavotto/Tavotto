@@ -9,7 +9,7 @@ import xml.etree.ElementTree as ET
 import pytest
 
 from tavotto.engine import chartmodel, chartprofile, preflight, svgchart
-from tavotto.svgcompose import compose_native_scene
+from tavotto.svgcompose import _restack, compose_native_scene
 from test_chart_native import chromium as chromium, element, native, setup_chart
 
 NS = "{http://www.w3.org/2000/svg}"
@@ -376,3 +376,12 @@ def test_auxiliary_colorbar_keeps_its_source_slot_when_native_role_order_differs
     order = [node.get("id") for node in root.iter()]
     assert order.index("axes_1") < order.index("axes_0") < order.index("axes_0.images_0")
     assert any(node.tag == NS + "image" for node in nodes["axes_0.images_0"].iter())
+
+
+@pytest.mark.parametrize("moved", [["a", "b"], ["b", "a"]])
+def test_restacking_several_roles_does_not_depend_on_edit_order(moved):
+    """还没挪到位的改过系列不算约束：源序 a,装饰,b,c 排成 c,a,b，先改谁都一样。"""
+    parent = ET.fromstring('<g><path id="a"/><path id="keep"/><path id="b"/><path id="c"/></g>')
+    slots = {node.get("id"): (parent, node) for node in parent if node.get("id") != "keep"}
+    assert _restack(slots, moved, ["c", "a", "b"])
+    assert [node.get("id") for node in parent] == ["keep", "c", "a", "b"]

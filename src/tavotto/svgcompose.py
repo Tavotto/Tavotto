@@ -629,7 +629,12 @@ def _restack(slots, moved, native_sequence):
     """
     rank = {role: index for index, role in enumerate(native_sequence)}
 
-    def bounds(role):
+    if any(role not in slots for role in moved):
+        return False
+    # Unmoved roles constrain; restacked ones join as they are placed, lowest
+    # native rank first, so a role still waiting to move cannot block another.
+    placed = {role for role in slots if role in rank and role not in moved}
+    for role in sorted(set(moved), key=rank.__getitem__):
         parent, node = slots[role]
         siblings = [child for child in parent if child is not node]
         low, high = -1, len(siblings)
@@ -637,31 +642,23 @@ def _restack(slots, moved, native_sequence):
             if other == role or other not in rank:
                 continue
             if other_parent is not parent:
-                return None
+                return False
+            if other not in placed:
+                continue
             index = siblings.index(other_node)
             if rank[other] < rank[role]:
                 low = max(low, index)
             else:
                 high = min(high, index)
-        return (parent, node, low, high) if low < high else None
-
-    def settled(role):
-        found = bounds(role) if role in slots else None
-        if found is None:
+        if low >= high:
             return False
-        parent, node, low, high = found
-        return low < list(parent).index(node) <= high
-
-    for role in moved:
-        if settled(role):
+        placed.add(role)
+        if low < list(parent).index(node) <= high:
             continue
-        if role not in slots or (found := bounds(role)) is None:
-            return False
-        parent, node, low, high = found
         # Just under the first role that belongs above, else over the last below.
         parent.remove(node)
         parent.insert(high if high < len(parent) else low + 1, node)
-    return all(settled(role) for role in moved)
+    return True
 
 
 def _native_series_sequence(fragment, roles, extra_roles=()):
