@@ -4,7 +4,7 @@ area: canvas
 ---
 ## [en] Styled multi-line text stays styled when saved to an Origin copy
 
-Bold, italic, colour and font settings on text with several lines now apply to every line in the saved Origin project, including pie sector labels. A line with unmatched parentheses that cannot be styled safely is not saved.
+Bold, italic, colour and font settings on text with several lines apply to every line in the saved Origin project, including pie sector labels. A line with unmatched parentheses that cannot be styled safely is not saved.
 
 ## [zh] 多行文字的样式可完整保存到 Origin 副本
 
