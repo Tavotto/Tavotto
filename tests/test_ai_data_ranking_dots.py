@@ -69,6 +69,12 @@ def _names(n: int, *, label="item_{:03d}") -> list[str]:
     return [label.format((i * 7) % n) for i in range(n)]
 
 
+def _words(n: int) -> list[str]:
+    """n 个互不相同、不是编号的名字（`Kabe`、`Lodu`…），行序同 `_names` 一样打乱。"""
+    a, b = [c + v for c in "KLMNPRST" for v in "aeiou"], ["be", "du", "fo", "gi", "ha", "ve"]
+    return [a[k % 40].capitalize() + b[k // 40] for k in ((i * 7) % n for i in range(n))]
+
+
 def _rows(names: list[str], *, scale: float = 1.0) -> list[list]:
     """数值互不相同（行序越靠后越大），所以「数值最高的 k 个」是最后 k 行。"""
     return [[nm, round(10 + i * 0.37 * scale, 3)] for i, nm in enumerate(names)]
@@ -113,7 +119,7 @@ def _script_of(resp: dict, code: str, tmp: Path | None = None) -> Path:
 def test_more_than_30_unique_names_with_one_value_column_draws_the_horizontal_dots_first(
     tmp_path, n
 ):
-    f = _table(tmp_path, f"n{n}", ["name", "value"], _rows(_names(n)))
+    f = _table(tmp_path, f"n{n}", ["name", "value"], _rows(_words(n)))
     out = _run(f)
     assert out["kind"] == "candidates", out.get("reasons")
     assert _shapes(out)[0] == ("ranking_dots", "name")
@@ -319,9 +325,11 @@ def test_shuffled_serial_names_are_let_through_by_design(tmp_path):
     """宁可放过、不错拒（维护者 2026-12-04）：编号的行序被打乱（按数值排过序的表就是这样）时 `serial_like` 不拦，照画。"""
     rows = _rows(_names(120, label="run_{:03d}"))
     f = _table(tmp_path, "shuf", ["name", "value"], rows)
-    for answers in ({}, {"x": "name"}):
-        out = _run(f, answers)
-        assert out["kind"] == "candidates" and _shapes(out)[0] == ("ranking_dots", "name")
+    # 名字只是编号：先看全部的分布，排序图仍在备选里（维护者 2026-12-24 Desk c-58a516dc98）；点了名字列就照点的画
+    codes = [c for c, _ in _shapes(_run(f))]
+    assert codes[0] == "hist" and "ranking_dots" in codes
+    out = _run(f, {"x": "name"})
+    assert out["kind"] == "candidates" and _shapes(out)[0] == ("ranking_dots", "name")
 
 
 def test_a_gap_in_the_numbering_is_let_through_by_design(tmp_path):
@@ -567,7 +575,7 @@ def test_the_script_is_standalone_and_the_source_comment_stays_parsable(tmp_path
 @needs_worker
 def test_end_to_end_renders_commits_and_verifies_the_data(project):
     _, client, figs, _ = project
-    rows = [["parameter", "value"], *_rows(_names(97, label="param_{:03d}"))]
+    rows = [["parameter", "value"], *_rows(_words(97))]
     put(figs, "data/params.csv", rows)
     out = propose(client, render="lazy").get_json()
     assert out["kind"] == "candidates", out

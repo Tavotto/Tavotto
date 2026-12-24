@@ -22,6 +22,7 @@ from __future__ import annotations
 import math
 import re
 import statistics
+from collections import Counter
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 
@@ -2092,7 +2093,7 @@ GROUPS_READING_RATIO = 10.0
 def groups_reading(s: adf.DataSummary) -> bool:
     """横轴 / 纵轴是规则猜的时，要不要把「每列是一组」也画出来给用户挑：选得了（`wide_groups`），而且各列像**同一种量**——没有一列是排好序的
     （时间、剂量）或带设计线索的，没有一部分列是整数编码而另一部分不是（区组号混在测量里），量级（绝对值的中位数）相差不到 `GROUPS_READING_RATIO` 倍
-    （温度与风速不放在一起比）。只决定多给一张备选，从不换掉推荐。"""
+    （温度与风速不放在一起比）。"""
     cols = wide_groups(s)
     if cols is None or any(c in s.design or _sorted_column(s, c) for c in cols):
         return False
@@ -2102,6 +2103,110 @@ def groups_reading(s: adf.DataSummary) -> bool:
     if len(mags) != len(cols) or min(mags) <= 0:
         return False
     return max(mags) <= GROUPS_READING_RATIO * min(mags)
+
+
+def coded_names(name: str, cells) -> bool:
+    """这一列名字只是编号吗（`TR44`、`5-3-22`、`S01`）：列名在说编号 / 样品，或八成以上的名字去掉数字与标点后剩下的都一样。基因名、物种名、盐的化学式不算。"""
+    tokens = adf._name_tokens(name)
+    if adf._id_name(name) or (tokens and tokens[0] in adf._ID_WORDS):
+        return True
+    stems = Counter(re.sub(r"[\W\d_]+", "", c).casefold() for c in cells)
+    return max(stems.values()) >= 0.8 * sum(stems.values())
+
+
+def row_names(s: adf.DataSummary | None) -> tuple[str, list[str]] | None:
+    """每行一个名字的表：带行数据的小表，恰好一列文字、每行都填、互不相同，也没有分组列 → `(列名, 名字)`；否则 None。"""
+    if s is None or s.large is not None or len(s.rows) < MIN_POINTS or s.groups:
+        return None
+    texts = [c for c in s.columns if s.per_column[c].kind not in ("numeric", "date")]
+    texts = [c for c in texts if not numeric_like(s.per_column[c])]
+    if len(texts) != 1:
+        return None
+    j = s.columns.index(texts[0])
+    names = [r[j].strip() for r in s.rows]
+    return (texts[0], names) if all(names) and len(set(names)) == len(names) else None
+
+
+def crossed_names(cols) -> bool:
+    """几列的名字是两个因素交叉出来的吗（`Urban.M`、`Urban.F`、`Rural.M`、`Rural.F`）：每个名字恰好两段，组合齐全、不重复，每个因素至少两个水平。"""
+    parts = [tuple(p for p in re.split(r"[.\s_|/\-·]+", c) if p) for c in cols]
+    if any(len(p) != 2 or any(q.isdigit() for q in p) for p in parts):
+        return False
+    a, b = {p[0] for p in parts}, {p[1] for p in parts}
+    return min(len(a), len(b)) >= 2 and len(set(parts)) == len(parts) == len(a) * len(b)
+
+
+def named_rows(s: adf.DataSummary | None, top: FigureRecipe) -> dict | None:
+    """每行是一个有名字的对象（物种、变量、地区），规则却拿另一列测量值当了横轴 → 改用的 `picks`；不是 = None（ADR 0178 修订 2026-12-24）。
+
+    全部满足才算：① `row_names` 成立，名字不是编号（`coded_names`：样品编号之间看两个量的关系是合理的）；② 推荐的是趋势 / 关系图，横轴是数值，没有顺序的证据
+    （不叫时间 / 剂量，不带设计线索，取值不是排好序的）；③ 测量列不是同一个量的重复（`WT · 1`、`WT · 2`）。各列的名字是两个因素交叉出来的（`crossed_names`）时每列是一组；
+    各列只是数值相近（`Urban`、`Rural`，也可能是身高、体重）、又没有 P 值列时说不准，不换；否则名字当类别轴，画第一个结果列——有现成误差列时先取配着误差的那一列，
+    P 值、步骤号、样本量不算结果。"""
+    found = row_names(s)
+    if found is None or top.family not in ("trend", "relationship") or coded_names(*found):
+        return None
+    x = top.x
+    if x is None or not numeric_like(s.per_column[x]):
+        return None
+    if grid_named(x) or x in s.design or _sorted_column(s, x):
+        return None
+    aside = {*error_columns(s), *sample_size_columns(s), *s.id_like, *s.row_index, *s.constant}
+    cols = [
+        c
+        for c in s.columns
+        if numeric_like(s.per_column[c])
+        and c not in aside
+        and not adf.layer_stat_leaf(c)
+        and not _sorted_column(s, c)
+        and not _counter_col(s, c)
+    ]
+    if not cols:
+        return None
+    if any(_REP_SUFFIX.match(c) or _LAYER_NUMBERED.match(c) for c in cols):
+        return None
+    owned = {o for o in error_owners(s).values() if o is not None}
+    if not owned and stack_ok(s, cols):
+        if crossed_names(cols):
+            return {"x": "none", "y": cols, "group": "none"}
+        # 旁边有 P 值列的是统计结果表（系数、t 值），各列本来就不是同一个量
+        tested = any(
+            adf.layer_stat_leaf(c) and c.strip().lower() not in SAMPLE_SIZE_NAMES for c in s.columns
+        )
+        mags = [statistics.median(map(abs, _numbers(s, c))) for c in cols]
+        if not tested and min(mags) > 0 and max(mags) <= GROUPS_READING_RATIO * min(mags):
+            return None
+    return {"x": found[0], "y": next((c for c in cols if c in owned), cols[0])}
+
+
+def _with_named_rows(out, values, picks: dict, hint: str | None, redo):
+    """`named_rows` 成立：照它重算一遍排在前面，原来的备选跟在后面；名字只是编号、又多到要挑着画的排序图让到分布图后面。用户点过列、话里点了列名 = 原样返回。"""
+    if (
+        not isinstance(out, Candidates)
+        or not out.items
+        or any(
+            picks.get(k) not in (None, "unsure")
+            for k in ("x", "y", "group", "unit", "wide", "facet", "group_keep")
+        )
+        or adf._mentioned(hint or "", values.columns if values is not None else [])
+    ):
+        return out
+    top = out.items[0].recipe
+    names = row_names(values)
+    if out.items[0].code == "ranking_dots" and names and coded_names(*names):
+        spread = [c for c in out.items if c.recipe.family == "distribution"]
+        rest = [c for c in out.items if c.recipe.family != "distribution"]
+        return replace(out, items=(*spread, *rest)) if spread else out
+    use = named_rows(values, top)
+    again = redo({**picks, **use}) if use else None
+    if not isinstance(again, Candidates) or not again.items:
+        return out
+    seen = {c.code for c in again.items}
+    # 原来那张连线图把没有先后的对象连了起来，不留；散点留着
+    kept = [c for c in out.items if c.code not in seen and c.recipe.family == "relationship"]
+    kept = kept[: max(1, MAX_CANDIDATES - len(again.items))]
+    items = (*again.items[: MAX_CANDIDATES - len(kept)], *kept)
+    return replace(again, items=items)
 
 
 def first_as_result(s: adf.DataSummary, ys) -> str | None:
@@ -5746,16 +5851,22 @@ def default_candidates(
     )
     if by_name:  # 列名说自己是一个组：等于替用户点了「每列是一组」
         picks = {**(picks or {}), "wide": "groups"}
-    out = _default_candidates_core(
-        profile,
-        table=table,
-        sheet=sheet,
-        confirmed=confirmed,
-        hint=hint,
-        values=values,
-        picks=picks,
-        cells=cells,
-    )
+
+    def core(p):
+        return _default_candidates_core(
+            profile,
+            table=table,
+            sheet=sheet,
+            confirmed=confirmed,
+            hint=hint,
+            values=values,
+            picks=p,
+            cells=cells,
+        )
+
+    out = core(picks)
+    if not cells:
+        out = _with_named_rows(out, values, dict(picks or {}), hint, core)
     if not cells and (picks or {}).get("replicates") != "off":
         out = _with_special(profile, out, table, sheet, confirmed, hint, values, dict(picks or {}))
     if isinstance(out, Candidates) and out.items:
