@@ -161,3 +161,46 @@ def test_n_is_set_aside_when_the_error_column_is_mostly_dashes(tmp_path):
 def test_n_alone_stays_an_ordinary_column(tmp_path):
     s = summary(tmp_path, table(["time", "n"], [(i, i * i + 3) for i in range(8)]))
     assert R.sample_size_columns(s) == []
+
+
+# ---- #3452 评审：计数列、写成大写字母的单位、单位行里的单位
+
+
+@pytest.mark.parametrize(
+    "cols, leaf",
+    [
+        (["A · Force (N)", "B · Force (N)"], "Force (N)"),
+        (["A · 温度 (K)", "B · 温度 (K)", "C · 温度 (K)"], "温度 (K)"),
+        (["A · Time (h) (B)", "B · Time (h) (D)"], "Time (h)"),
+    ],
+)
+def test_unit_letters_are_not_column_marks(cols, leaf):
+    assert C.same_leaf(cols)[0] == leaf
+
+
+def test_leaves_with_different_units_are_different():
+    assert C.same_leaf(["A · Load (N)", "B · Load (K)"]) is None
+    assert C.unmarked(["Load (N)", "Speed"]) == ["Load (N)", "Speed"]
+    assert C.unmarked(["Load (A)", "Load (C)"]) == ["Load", "Load"]
+
+
+def test_counts_with_their_own_error_stay_measurements(tmp_path):
+    rows = [[i, 5 + i % 3, 20 + i * 7 % 9, 1 + i % 2] for i in range(8)]
+    s = summary(tmp_path, table(["Stage", "Mean mass", "count", "count_sd"], rows))
+    assert "count" not in R.sample_size_columns(s)
+    # 没有自己的误差列：照旧是样本量
+    s = summary(tmp_path, table(["Stage", "Mean mass", "SEM", "count"], rows))
+    assert R.sample_size_columns(s) == ["count"]
+
+
+def test_shared_unit_in_the_units_row_reaches_the_axis(tmp_path):
+    from types import SimpleNamespace
+
+    from tavotto.engine import ai_data_template as T
+
+    cols = tuple(f"Animal{i} · Curvature" for i in (1, 2, 3))
+    rec = SimpleNamespace(stack=cols)
+    units = SimpleNamespace(col_units=dict.fromkeys(cols, "1/µm"))
+    assert T._value_label(rec, units) == "Curvature (1/µm)"
+    mixed = SimpleNamespace(col_units=dict(zip(cols, ("1/µm", "1/µm", "mm"))))
+    assert T._value_label(rec, mixed) == "Curvature"
