@@ -27,6 +27,8 @@ TEXT_BLOCK_ROWS = 2000
 BLOCK_READINGS = 6
 #: 界面列给用户挑的几块最多读几块（给模型看的是 `BLOCK_READINGS`，那是为了少发字）
 PICK_BLOCKS = 40
+#: 一块的标题后面最多补几个与别的块不同的实验条件
+BLOCK_CONDITIONS = 4
 #: 并排几张表：各自的横轴至少这么多个不同的值（几行的表碰巧排好序，不算证据）
 SIDE_MIN_ROWS = 5
 #: 规则读法里列名最多列几个
@@ -188,6 +190,7 @@ def _block_readings(
             }
             if pick:
                 b["labels"] = _labels_above(book, sheet, b["range"], got["header_row"])
+                b["conditions"] = _conditions_above(book, sheet, b["range"], got["header_row"])
 
 
 def _labels_above(book, sheet: str, region: str, header_row: int) -> list[str]:
@@ -201,6 +204,28 @@ def _labels_above(book, sheet: str, region: str, header_row: int) -> list[str]:
         if n >= r0 and len(cells) == 1:
             out.append(_cell(cells[0]))
     return out
+
+
+def _conditions_above(book, sheet: str, region: str, header_row: int) -> list[str]:
+    """块里列名上面紧挨着的实验条件行的各格（纯数字不要）；那一行不是条件行 = 空。"""
+    c0, r0, c1, _r1 = adf.region_bounds(region)
+    above = [
+        [c.strip() for c in row[c0 : c1 + 1]]
+        for n, row in zip(book.row_numbers, book.read(sheet))
+        if r0 <= n < header_row and any(c.strip() for c in row[c0 : c1 + 1])
+    ]
+    if not above or not adf._condition_row(above[-1]):
+        return []
+    return [_cell(c) for c in above[-1] if c and adf.parse_cell(c)[0] != "numeric"]
+
+
+def _telling(found: list[dict], block: dict) -> list[str]:
+    """这一块与别的块**不同**的实验条件（最多 `BLOCK_CONDITIONS` 个）：几块标题、日期、列名都一样时，用户靠它认出是哪一组。"""
+    sets = [set(b["conditions"]) for b in found if b.get("conditions")]
+    if len(sets) < 2:
+        return []
+    shared = set.intersection(*sets)
+    return [c for c in block.get("conditions", ()) if c not in shared][:BLOCK_CONDITIONS]
 
 
 def _grid(
@@ -462,7 +487,7 @@ def data_blocks(path: str | Path, sheet: str | None = None) -> list[dict]:
         out.append(
             {
                 "region": b["range"],
-                "title": " · ".join(b["labels"]) or None,
+                "title": " · ".join([*b["labels"], *_telling(found, b)]) or None,
                 "rows": got["rows"],
                 "columns": [_cell(c) for c in got["columns"]],
                 "width": len(got["columns"]) + got.get("more_columns", 0),
