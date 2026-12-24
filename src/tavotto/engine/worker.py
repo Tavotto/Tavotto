@@ -533,6 +533,8 @@ _SAVE_AS: "str | None" = None
 #: 守卫拦下的关键文件操作的账本（P01a）。同样要被模块级的 `_patched_savefig` 够到，所以走模块级引用；
 #: build 开始时换成新的一本，脚本跑完 `stop()`。
 BLOCKED_OPS: "figcapture.BlockedFileOps | None" = None
+#: 本次 build 跑的脚本源文件（`_reads_saved_files` 看它有没有读回写法）
+SCRIPT_SOURCE: str | None = None
 
 #: 协议常量的唯一出处在 `wireproto`；这里 re-export 是为了「手工 echo 一条
 #: 请求进来调试」时不必知道模块拆分（`worker.PROTOCOL_VERSION` 是老口径）。
@@ -915,6 +917,9 @@ def _patched_savefig(self, fname, *args, **kwargs):
             verify=figcapture.savefig_verifier(_REAL_SAVEFIG, self, fname, args, kwargs),
             observation=observation,
         )
+    if to_path:
+        # 放在最后：上面记的是脚本存盘那一刻的图，真渲染一遍会推进自动布局
+        _save_into_overlay(self, fname, args, kwargs)
     if not to_path:
         if SESSION is not None:
             SESSION.passthrough_figures.add(id(self))
@@ -933,6 +938,71 @@ def _patched_savefig(self, fname, *args, **kwargs):
             _PDF_PAGES.note(fname, self)
         return result
     return None
+
+
+def _save_into_overlay(fig, fname, args, kwargs) -> None:
+    """脚本会读回自己存的文件时，把这次被拦截的 savefig 在暂存覆盖层里真写一份（ADR 0239 D1 第 1 条）。
+
+    只在 `_reads_saved_files` 认出读回写法时才写：多渲染一遍要付真实的存盘时间，绝大多数脚本从不回头读。没认出 / 写失败都不改变
+    任何事——账本照旧记着这次拦截，读回仍判 `safe_file_operation_blocked`、由 ADR 0127 的回退兜底。永不抛。"""
+    if not writetripwire.overlay_active():
+        return
+    try:
+        names = figcapture.savefig_effective_names(fname, kwargs, getattr(fig, "canvas", None))
+        if len(names) != 1 or not _reads_saved_files(os.fsdecode(names[0])):
+            return
+        with writetripwire.saving_figure(names[0]) as part:
+            if part is None:
+                return
+            _REAL_SAVEFIG(fig, part, *args, **kwargs)
+        if SESSION is not None:
+            # 真渲染过：自动布局已按脚本这次存盘走过一遍，与 savefig 进缓冲区同一档（见 `pathgeom.stabilize_captured_layouts`）
+            SESSION.passthrough_figures.add(id(fig))
+    except Exception as exc:  # noqa: BLE001 —— 副本写不出来 = 与以前一样由账本判定
+        print(f"[overlay] savefig 副本没有写成: {type(exc).__name__}", file=sys.stderr)
+
+
+def _distrust_saved_copies(ledger, *, failed: bool) -> None:
+    """脚本用过存图的副本、但保证不了别的读者也看到它（`writetripwire.saved_copies_unreliable`）→ 按读回被拦的图处理。"""
+    if writetripwire.overlay_active() and writetripwire.saved_copies_unreliable(failed=failed):
+        ledger.observe_saved()
+
+
+#: 源文件 → 它有哪几类读回写法（`figcapture.saved_file_readers`）；每次 build 开始清空
+_SAVED_READERS: dict[str, frozenset] = {}
+_TEXT_FIGURE_EXTS = (".svg", ".eps", ".ps", ".pgf")
+
+
+def _reset_saved_readers(script_source) -> None:
+    """每次 build 开始：换成这次的脚本源，丢掉上一次扫过的结论（失败重试之间用户可能改了脚本或绘图库）。"""
+    global SCRIPT_SOURCE
+    SCRIPT_SOURCE = str(script_source)
+    _SAVED_READERS.clear()
+
+
+def _reads_saved_files(target: str) -> bool:
+    """脚本、或此刻已载入的用户本地模块里，有没有会读回 `target` 这类文件的写法。
+
+    存图与后处理常常不在脚本正文，而在它 import 的公共绘图库里，所以看已载入的模块而不只看脚本；标准库、site-packages 与引擎自己不看。"""
+    need = "text" if target.lower().endswith(_TEXT_FIGURE_EXTS) else "binary"
+    # 直接读 `__dict__`：对惰性模块 `getattr` 会触发它真正的 import
+    files = {getattr(m, "__dict__", {}).get("__file__") for m in list(sys.modules.values())}
+    files.add(SCRIPT_SOURCE)
+    for file in files:
+        if not isinstance(file, str):
+            continue
+        kinds = _SAVED_READERS.get(file)
+        if kinds is None:
+            kinds = frozenset()
+            if file == SCRIPT_SOURCE or figcapture.is_user_source(file):
+                try:
+                    kinds = frozenset(figcapture.saved_file_readers(Path(file).read_bytes()))
+                except OSError:
+                    pass
+            _SAVED_READERS[file] = kinds
+        if need in kinds:
+            return True
+    return False
 
 
 def _wrap_paper_style_save(native_save):
@@ -2176,12 +2246,7 @@ class Worker(wireproto.V1Handler):
         """本次运行要不要装暂存覆盖层：常规运行（无授权根）与 MCP 授权根运行都装；校验运行的改道层 / 写回的隔离重放
         各自有自己的写改道，不叠加。运维开关 `TAVOTTO_SAFE_OVERLAY=0`（同 `TAVOTTO_EXECUTION_FALLBACK` 的写法）整个关掉覆盖层，
         回到守卫「跳过 + 记账」的老行为（现场出问题时的退路，也是守卫 / 账本老用例的前提）。"""
-        if os.environ.get("TAVOTTO_SAFE_OVERLAY", "").strip().lower() in (
-            "0",
-            "false",
-            "off",
-            "no",
-        ):
+        if not writetripwire.overlay_enabled():
             return False
         if self.write_roots is None:
             return True
@@ -2554,6 +2619,7 @@ class Worker(wireproto.V1Handler):
 
         # 拦截必须发生在 import 脚本之前（多数脚本 from paper_style import save）
         mfigure.Figure.savefig = _patched_savefig
+        _reset_saved_readers(self.script_source)
         figcapture.install_colorbar_capture(mfigure)
         figcapture.install_legend_capture(mlegend)
         # 数据本身的含义（ADR 0219 §九）：只观察画图调用收到的变量名、与 pandas 读进来的列的摘要；每次 build 重置摘要账
@@ -2730,6 +2796,8 @@ class Worker(wireproto.V1Handler):
                     entry_fn()
             except SystemExit as exc:
                 if exc.code not in (None, 0):
+                    if not _raised_by_cli_parser(exc):
+                        _distrust_saved_copies(ledger, failed=True)
                     # 被拦下的操作之后观察到不同的世界而退出：原因是守卫，不是脚本自己想退（P01a）
                     # `savefig(p); if not exists(p): sys.exit(1)`：退出分支在直接运行里走不到——也是守卫造成的
                     if ledger.material() or (
@@ -2776,6 +2844,8 @@ class Worker(wireproto.V1Handler):
                 # 不是「数据找不到」（那会请用户去指认一个其实被我们拦下的路径）
                 # `savefig(p)` 之后 `os.replace(p, q)` / `getsize(p)` / `Path(p).stat()` / `os.open(p)` 落空同理：
                 # 这个 FileNotFoundError 是守卫不落盘造成的，不是脚本错误，更不是该请用户指认的"缺数据"
+                if not isinstance(exc, ImportError):  # 缺包走它自己的修复路，与存图无关
+                    _distrust_saved_copies(ledger, failed=True)
                 if ledger.explains(exc) or ledger.material():
                     raise _blocked_operations_error(
                         ledger.material(), cause=exc, fidelity=ledger.summary()
@@ -2800,6 +2870,8 @@ class Worker(wireproto.V1Handler):
                         extra={"argv_count": count} if count else {},
                     ) from exc
                 raise
+            else:
+                _distrust_saved_copies(ledger, failed=False)
             finally:
                 t_capture = time.perf_counter()
                 # 诊断包「脚本源码」要的：脚本自己加进 sys.path 的项目外目录里、实际加载过的本地模块（成功与失败都记）
