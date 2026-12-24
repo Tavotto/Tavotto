@@ -62,6 +62,10 @@ for (const { title, run } of originWorksheets([
     cell: { column: 'Book1_B', row: 0, value: 33, linkedColumns: ['Book1_B'] },
   },
   {
+    file: 'originlab/gpyramid', field: 'data-chart-data', title: 'a shared group column in two pyramid panels',
+    cell: { column: 'Book1_B@2', row: 2, value: 'G1', linkedColumns: ['Book1_B@2'] },
+  },
+  {
     file: 'originlab/StackedColMultiP', graphPage: 'Graph2', field: 'data-chart-data', title: 'a missing stack segment at its original worksheet row',
     cell: { column: 'Book1_D@2', row: 1, value: 0.2, linkedColumns: ['Book1_D@2'] },
   },

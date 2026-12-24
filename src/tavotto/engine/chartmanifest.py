@@ -1273,6 +1273,7 @@ def render_scaffold(
     date_tick_units=(),
     ylabels: dict | None = None,
     top_xlabels=(),
+    font_cells=None,
     guide_labels=(),
     label_tables=None,
     unlabelled_ticks=(),
@@ -1290,7 +1291,9 @@ def render_scaffold(
     series_anchors: dict | None = None,
     grouped_lines: dict | None = None,
     linked_line_styles: dict | None = None,
+    band_label_groups=(),
     bar_value_labels=(),
+    sector_label_inks=(),
     line_label_colors: dict | None = None,
     linked_error_pens: set | None = None,
     grid_strokes=(),
@@ -1427,6 +1430,14 @@ def render_scaffold(
             if defaults := getattr(axis, "_tavotto_scale_defaults", None):
                 scale_defaults[axis] = defaults
                 edits = defaults.scale_edits(edits, f"axes_{index}", dim, axis)
+        if getattr(ax, "_rulers", None):
+            from .chartmodel import linked_ruler_edits
+
+            edits = list(linked_ruler_edits(edits, f"axes_{index}", expand=True))
+        if rim := (getattr(ax, "_angular_ticks", None) or {}).get("rim"):
+            from .chartmodel import linked_arc_edits
+
+            edits = list(linked_arc_edits(edits, f"axes_{index}", rim["minor_ratio"], expand=True))
     if mirrored_axis_pens:
         # Apply shared properties through the ordinary override path, so the
         # inspector and the rendered stroke report the same accepted value.
@@ -1507,6 +1518,15 @@ def render_scaffold(
                 scale_font_sizes[ax.get_gid()] = size
         if pens := getattr(ax, "_tavotto_tick_pens", None):
             _sync_tick_pens(ax, pens, state.applied)
+        # Earlier projected charts stored the depth font on the ordinate. Inherit
+        # only the attributes absent from this replay, independent of patch order.
+        if source := getattr(getattr(ax, "zaxis", None), "_tavotto_font_source", None):
+            template = source.get_major_ticks(1)[0].label1
+            gid = f"{ax.get_gid()}.zticks"
+            if (gid, "fontsize") not in state.applied:
+                ax.zaxis.set_tick_params(labelsize=template.get_fontsize())
+            if (gid, "fontfamily") not in state.applied:
+                ax.zaxis.set_tick_params(labelfontfamily=template.get_fontfamily())
     if label_visibility_groups:
         membership = {
             label: index for index, group in enumerate(label_visibility_groups) for label in group
@@ -1696,6 +1716,27 @@ def render_scaffold(
         for note, bar in bar_value_labels:
             label = ownership["text:" + note["id"]]
             chartbars.position_value_label(label, note, bar, state.applied)
+    for label, wedge, ink_for in sector_label_inks:
+        if (label.get_gid(), "color") not in state.applied:
+            label.set_color(ink_for(wedge.get_facecolor()))
+    for labels in band_label_groups:
+        # Text and visibility are per member. A group pen has one effective
+        # value per property, following the last applied edit to any member.
+        by_gid = {label.get_gid(): label for label in labels}
+        latest = {}
+        for edit in edits:
+            gid, prop = edit["gid"], edit["prop"]
+            if (
+                gid in by_gid
+                and (gid, prop) in state.applied
+                and prop in ("fontsize", "weight", "color", "bbox_visible")
+            ):
+                latest[prop] = by_gid[gid]
+        for prop, source in latest.items():
+            read, apply = runtime.overrides.HANDLERS["text", prop]
+            value = read(source)
+            for label in labels:
+                apply(label, value)
     if line_label_colors:
         explicit = {gid_roles.get(gid) for gid, prop in state.applied if prop == "color"}
         for role, line in line_label_colors.items():
@@ -1841,6 +1882,31 @@ def render_scaffold(
     for line, label in guide_labels:
         line.place_caption(label, state.applied)
     fixed_title_y = []
+    for label, (x, y, edge, base, attachment) in (font_cells or {}).items():
+        if attachment:
+            # Only the anchor follows the axes. Label offsets and the distance
+            # to the baseline remain physical lengths when the axes resize.
+            host, before, anchor = attachment
+            after = host.get_position()
+            x += after.x0 - before.x0 + anchor["x"] * (after.width - before.width)
+            y -= after.y0 - before.y0 + anchor["y"] * (after.height - before.height)
+        if base:
+            from .chartmodel import ternary_base_clearance, tick_mark_arms
+
+            axis, unit = base
+            tick = axis.get_major_ticks(1)[0]
+            direction = tick.get_tickdir()
+            arm = tick.tick1line.get_markersize() / tick_mark_arms(direction)
+            outside = tick.tick1line.get_visible() and direction in ("out", "inout")
+            y += ternary_base_clearance(tick.label1.get_size(), arm, outside, unit) / (
+                72 * fig.get_figheight()
+            )
+        ascent, descent = font_box(label)
+        baseline = y + (ascent if edge == "top" else -descent) / (72 * fig.get_figheight())
+        gid = label.get_gid()
+        title_anchors[gid] = [x, baseline]
+        if (gid, "pos_frac") not in state.applied:
+            label.set_position((x, 1 - baseline))
     if xlabel_clearances or top_xlabels or ylabels or label_tables:
         from matplotlib.backends.backend_svg import RendererSVG
 

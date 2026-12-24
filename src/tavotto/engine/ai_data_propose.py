@@ -44,6 +44,7 @@ from pathlib import Path, PurePosixPath
 
 from . import (
     ai_data_figure as adf,
+    ai_data_layout as layout_mod,
     ai_data_merge as merge_mod,
     ai_data_progress as progress,
     ai_data_purpose as purpose_mod,
@@ -281,6 +282,8 @@ class Item:
     #: 合画且文件里原本有可再拆的分组列时，成对出现的两种画法各自的标记：`{"kind": "split", "column": 列名}`（按它再拆开）/
     #: `{"kind": "by_file"}`（不拆、只按文件比较）；没有成对的另一张（两种画法画出来一样）就是 None
     variant: dict | None = None
+    #: 这一张是按另一种理解画的（`Candidate.reading`）；其余 None（响应里没有这一项）
+    reading: dict | None = None
     #: 给界面「依据」那句话用的数（`candidate_facts`；大表 / 把列当分组 = None，响应里没有这一项）
     facts: dict | None = None
     #: 多个 y 的趋势图每条线各自的数（`series_facts`；单个 y / 大表 / 把列当分组 = None，响应里没有这一项）；有它时没有 `facts`
@@ -675,6 +678,16 @@ def error_stated_of(summary: adf.DataSummary, recipe: recipe_mod.FigureRecipe) -
 
 def error_columns_of(summary: adf.DataSummary, recipe: recipe_mod.FigureRecipe) -> list[dict]:
     """多个 y 各配各的现成误差列：逐列报告来源、种类与声明状态。"""
+    if recipe.stack_err:  # 每个系列自己的误差列：报表里真有的列名，不报转成长表后合成的那一列
+        return [
+            {
+                "y": y,
+                "column": c,
+                "kind": recipe.err_kind,
+                "stated": _stated(summary, c, recipe.err_kind),
+            }
+            for y, c in zip(recipe.stack, recipe.stack_err)
+        ]
     if recipe.err is None or isinstance(recipe.err, str):
         return []
     return [
@@ -767,6 +780,9 @@ def candidate_facts(values: adf.DataSummary, recipe: recipe_mod.FigureRecipe) ->
     if recipe.stack_labels and values.large is None:  # 重复测量：按转换后的长表数（每个条件几个值）
         flat = replace(recipe, stack=(), stack_labels=(), stack_x=None, stack_xs=())
         out = candidate_facts(recipe_mod.with_cells_applied(values, recipe), flat)
+        if recipe.stack_err and out is not None:  # 类别 × 系列：每行一个类别，按原表的行报
+            n = len(values.rows)
+            return {**out, "rows": n, "drawn": n, "groups": None, "n_min": None, "n_max": None}
         if (
             recipe.stack_xs and out is not None
         ):  # 每两列是一组 x / y：没画的按原表逐对数（与 `unplotted_rows` 同一份），长表里已经没有横轴不是数的那些点
@@ -1549,11 +1565,15 @@ def with_explicit_table(
     )
     if rel is None:
         return profile
+    header_row = (header_rows or {}).get(rel)
+    if region is not None and header_row is None:
+        # 块的第一格是图号（`Figure 6B`）、第二格才是列名：与列出这一块时读到的是同一行表头
+        header_row = layout_mod.titled_header(folder / PurePosixPath(rel), sheet, region)
     values = adf.inspect_data_source(
         folder / PurePosixPath(rel),
         sheet,
         v2=True,
-        header_row=(header_rows or {}).get(rel),
+        header_row=header_row,
         allow_large=True,
         region=region,
     )
@@ -1643,6 +1663,83 @@ def _with_file_only_variants(
     return replace(res, items=tuple(out))
 
 
+#: 决定「怎么理解这张表」的回答键：另一种理解从头定这几项，其余回答（刻度、目的……）照用
+_ROLE_KEYS = ("x", "y", "group", "wide", "x_measure", "axes", "group_keep")
+
+
+def _as_asked(res: recipe_mod.Candidates, ans: dict, hint: str):
+    """按用户点选（与那句话里明说的）调整一批备选：误差线种类、看图目的的顺序、热图优先。返回 `(备选, 看图目的)`。
+    推荐那一批与另一种理解那一批走同一份：点小图换过去时回答原样带着，换出来的推荐就得是小图上那一张。"""
+    if ans.get("error") in ERROR_SUMMARY:
+        # 用户点选了误差线 / 误差带画哪一种：换掉每个备选里「均值 ± 某种误差」的层（其余不动）
+        # 合画成对的标记长在候选上（`Candidate.variant`），`replace` 换配方时跟着走
+        swapped = [replace(c, recipe=with_error_summary(c.recipe, ans["error"])) for c in res.items]
+        res = replace(res, items=tuple(swapped))
+    # 看图目的：只重排（纯排列，不新增 / 不复活备选）；没点 `answers.purpose` 时是恒等，只多响应里的 `purpose` 一项
+    # 没点时看那句话里有没有明说（目前只认「看分布」，`said_purpose`）；明说的与点选同一档
+    purpose = purpose_mod.resolve(res.items, ans.get("purpose") or purpose_mod.said_purpose(hint))
+    res = replace(res, items=purpose.items)
+    # 话里明说热图 / 矩阵：热图排第一（ADR 0178 修订 2026-12-15），由那句话推出的看图目的不再把它挤下去（Codex #2963）；
+    # 用户在界面上点选的目的更晚、更明确，仍按点选的排
+    if not ans.get("purpose") and purpose_mod.said_heatmap(hint):
+        heat = [c for c in res.items if c.code == "heatmap"]
+        if heat:
+            res = replace(res, items=(*heat, *(c for c in res.items if c.code != "heatmap")))
+    return res, purpose
+
+
+def _with_other_reading(res, profile, chosen, values, confirmed, hint, picks, rules, asked, ans):
+    """横轴 / 纵轴是规则猜的（`asked` = 调用方原本给的回答里没有 x / y / 分组 / 排布）时，把别的说得通的理解各画一张首选图，紧跟在推荐后面，
+    `reading` 标明是哪一种（`READINGS`）与点它时该换成的回答。已经换成其中一种时反过来给一张规则默认的，好换回去。推荐的那一张不变。"""
+    if values.large is not None or not values.rows or rules:
+        return res
+    top = res.items[0].recipe
+    keep = {k: v for k, v in picks.items() if k not in _ROLE_KEYS}
+    found: list[tuple[str, dict, dict]] = []  # (哪一种, 点它时的回答, 出图用的 picks)
+    first = recipe_mod.first_as_result(values, ())
+    if asked.get("wide") == "groups" and recipe_mod.wide_groups(values):
+        found.append(("columns", {}, {}))
+    elif first is not None and asked.get("y") == first:
+        if not any(k in asked for k in ("x", "group", "wide")):
+            found.append(("columns", {}, {}))
+    elif not any(k in asked for k in ("x", "y", "group", "wide", "x_measure")) and not (
+        # 规则其实有把握的两种：两列是同一个量的两次测量（已画 y = x 参照线）、纵轴配着现成的误差列
+        top.err is not None or any(c.code == "scatter_identity" for c in res.items)
+    ):
+        if recipe_mod.groups_reading(values):
+            found.append(("groups", {"wide": "groups"}, {"wide": "groups"}))
+        if first is not None and first not in top.y:
+            found.append(("first_result", {"y": first}, {"y": first}))
+    seen = {_recipe_key(c.recipe) for c in res.items}
+    extra = []
+    for code, answers, other in found:
+        alt = None
+        for _ in range(len(_ROLE_KEYS) + 1):  # 与出备选的主循环同一条路：问到哪个角色就取「不确定」
+            alt = recipe_mod.default_candidates(
+                profile,
+                table=chosen.path,
+                sheet=chosen.sheet,
+                confirmed=confirmed,
+                hint=hint,
+                values=values,
+                picks={**keep, **other},
+                cells=rules,
+            )
+            if not isinstance(alt, recipe_mod.NeedsChoice) or alt.unsure is None:
+                break
+            other = {**other, **confirmed_from(dict(alt.unsure.answer))[1]}
+        if not isinstance(alt, recipe_mod.Candidates) or not alt.items:
+            continue
+        first_item = _as_asked(alt, ans, hint)[0].items[0]
+        key = _recipe_key(first_item.recipe)
+        if key in seen:
+            continue
+        seen.add(key)
+        extra.append(replace(first_item, reading=recipe_mod.Reading(code, answers)))
+    head, *rest_items = res.items
+    return replace(res, items=(head, *extra, *rest_items))
+
+
 def _read_merged(
     root: Path,
     folder_path: Path,
@@ -1728,7 +1825,7 @@ def item_to_dict(sess: Session, item: Item, recommended: bool) -> dict:
             # 平面分布图：用颜色表示的数值列（`x` / `y[0]` 是两个坐标）；别的备选没有这一项
             **({"color": r.color} if r.color is not None else {}),
             **({"stack": list(r.stack)} if r.stack and not r.stack_labels else {}),
-            **({"replicates": True} if r.stack_labels else {}),
+            **({"replicates": True} if r.stack_labels and not r.stack_err else {}),
             # 坐标刻度：线性是缺省，不写（别的响应逐字不变）
             **({"scale": r.scale} if r.scale != "linear" else {}),
             # 只画分组列的几个水平（列名在响应的 `group_levels.column`）：这张图画的水平，按缺省顺序；没用到子集的备选没有这一项
@@ -1758,12 +1855,13 @@ def item_to_dict(sess: Session, item: Item, recommended: bool) -> dict:
         **({"error": error_of(r)} if error_of(r) is not None else {}),
         # 误差线从哪来（`column` 现成的误差列 / `computed` 用重复值算的）；取自列的另带列名与「列名自己说明了是哪一种」
         **({"error_source": error_source(r)} if error_source(r) is not None else {}),
-        **({"error_column": r.err} if isinstance(r.err, str) else {}),
+        **({"error_column": r.err} if isinstance(r.err, str) and not r.stack_err else {}),
         **({"error_columns": item.error_columns} if item.error_columns else {}),
         **({"error_stated": True} if item.error_stated else {}),
         # 算出来的误差线 / 带里 n < 2 因而没有误差线的位置（标签与图上一致）
         **({"error_missing_for": item.error_missing} if item.error_missing else {}),
         **({"variant": item.variant} if sess.merge is not None and sess.merge.splittable else {}),
+        **({"reading": item.reading} if item.reading is not None else {}),
         **({"why_not": item.why_not} if item.why_not is not None and not recommended else {}),
     }
 
@@ -2271,6 +2369,7 @@ def _propose(
     # 编号列 / 常数列被拒的说明由这一层统一判（`x_rejection`）、统一挂到最终响应（出备选 / 出题 / nothing 都一样），不依赖每一轮里规则重新发现
     x_named = ans.get("x")
     y_named = ans.get("y")
+    asked = dict(ans)
 
     def x_notes(adopted: frozenset = frozenset()) -> list[dict]:
         """`adopted`：这次出的备选里真被用作横轴 / 分组 / 分面的列。点名的横轴已经被采用（名字像编号的文字列当类别横轴、排序点图的名字列）时不再附「未采用」——
@@ -2392,24 +2491,15 @@ def _propose(
     ):
         res = _with_file_only_variants(res, merged, values, confirmed, hint, picks, rules)
 
-    if ans.get("error") in ERROR_SUMMARY and res.items:
-        # 用户点选了误差线 / 误差带画哪一种：换掉每个备选里「均值 ± 某种误差」的层（其余不动）
-        # 合画成对的标记长在候选上（`Candidate.variant`），`replace` 换配方时跟着走
-        swapped = [replace(c, recipe=with_error_summary(c.recipe, ans["error"])) for c in res.items]
-        res = replace(res, items=tuple(swapped))
+    purpose = None
+    if res.items:
+        res, purpose = _as_asked(res, ans, hint)
 
-    # 看图目的：只重排（纯排列，不新增 / 不复活备选）；没点 `answers.purpose` 时是恒等，只多响应里的 `purpose` 一项
-    # 没点时看那句话里有没有明说（目前只认「看分布」，`said_purpose`）；明说的与点选同一档
-    asked_purpose = ans.get("purpose") or purpose_mod.said_purpose(hint)
-    purpose = purpose_mod.resolve(res.items, asked_purpose) if res.items else None
-    if purpose is not None:
-        res = replace(res, items=purpose.items)
-    # 话里明说热图 / 矩阵：热图排第一（ADR 0178 修订 2026-12-15），由那句话推出的看图目的不再把它挤下去（Codex #2963）；
-    # 用户在界面上点选的目的更晚、更明确，仍按点选的排
-    if not ans.get("purpose") and purpose_mod.said_heatmap(hint):
-        heat = [c for c in res.items if c.code == "heatmap"]
-        if heat:
-            res = replace(res, items=(*heat, *(c for c in res.items if c.code != "heatmap")))
+    if auto and merged is None and res.items:
+        # 放在按目的重排之后：另一种理解固定在第二张，不参与「为什么不是这张」
+        res = _with_other_reading(
+            res, profile, chosen, values, confirmed, hint, picks, rules, asked, ans
+        )
 
     gl = _group_levels_of(
         res,
@@ -2587,9 +2677,10 @@ def _propose(
             state="pending" if planned is not None else "ready",
             glyphs_missing=gaps,
             variant=cand.variant.to_dict() if cand.variant is not None else None,
+            reading=cand.reading.to_dict() if cand.reading is not None else None,
             why_not=(
                 None
-                if purpose is None or not order
+                if purpose is None or not order or cand.reading is not None
                 else purpose_mod.why_not(cand.code, purpose.code, purpose.source)
             ),
             fits=tpl.fit_report(values, cand.recipe),

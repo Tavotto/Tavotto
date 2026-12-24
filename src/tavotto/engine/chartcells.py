@@ -1,4 +1,4 @@
-"""Scalar cells on rectangular axes, including grouped worksheet blocks."""
+"""Scalar cells on rectangular and polar axes, including grouped worksheet blocks."""
 
 from functools import cache
 from itertools import groupby
@@ -8,6 +8,19 @@ def decimal_label(value, places):
     """Fixed decimal precision with trailing fractional zeros suppressed."""
     text = f"{value:.{places}f}"
     return text.rstrip("0").rstrip(".") if places else text
+
+
+def report_label(number, *, archived=False):
+    """Decimal places apply to the mantissa for small and large values."""
+    if archived:
+        # Bundles with no number format used five significant digits only
+        # when general formatting selected an exponent.
+        compact = format(number, ".5g")
+        return compact if "e" in compact else decimal_label(number, 5)
+    if number and not 1e-3 <= abs(number) < 1e7:
+        mantissa, exponent = f"{number:.5E}".split("E")
+        return mantissa.rstrip("0").rstrip(".") + "E" + str(int(exponent))
+    return decimal_label(number, 5)
 
 
 def _breaks(labels):
@@ -39,6 +52,35 @@ def visible_indices(rows, cols, triangle):
         for r in range(rows)
         for c in (range(r + 1) if triangle == "lower" else range(r, cols))
     )
+
+
+def draw_sectors(ax, values, extent, cmap, norm, style):
+    """Paint the scalar grid as annular sectors on the live polar data transform."""
+    import numpy as np
+    from matplotlib.collections import PolyCollection
+
+    rows, cols = values.shape
+    angles = np.linspace(np.pi / 2, -3 * np.pi / 2, cols + 1)
+    radii = np.linspace(*extent[2:], rows + 1)
+    vertices = [
+        [(a, lo), (a, hi), (b, hi), (b, lo), (a, lo)]
+        for lo, hi in zip(radii[:-1], radii[1:], strict=True)
+        for a, b in zip(angles[:-1], angles[1:], strict=True)
+    ]
+    cells = PolyCollection(
+        vertices,
+        array=values.ravel(),
+        cmap=cmap,
+        norm=norm,
+        edgecolors="none",
+        linewidths=0,
+        **style,
+    )
+    for path in cells.get_paths():
+        # PolarTransform turns constant-radius segments into true circular arcs.
+        path._interpolation_steps = 2
+    ax.add_collection(cells, autolim=False)
+    return cells
 
 
 def draw(ax, values, extent, groups, cmap, norm, style, *, columns=None, cell_gaps=None):
@@ -218,3 +260,106 @@ def label_grid(ax, image, grid, decimals=None):
     overlay = CellLabels()
     overlay.set_zorder(image.get_zorder() + 0.001)
     ax.add_artist(overlay)
+
+
+def square_color_values(series, columns):
+    values = columns[series["square_cells"]["scale"]["column"]]
+    return [float(v) if v != "" else float("nan") for v in values] + [float("nan")] * (
+        len(columns[series["x"]]) - len(values)
+    )
+
+
+def draw_squares(ax, series, columns, mapping, render_scale):
+    """Draw worksheet rows at X/Y, with square widths measured along the live X axis."""
+    import math
+
+    import numpy as np
+    from matplotlib.collections import PathCollection
+    from matplotlib.markers import MarkerStyle
+    from matplotlib.transforms import Affine2D, IdentityTransform, ScaledTranslation
+
+    from .chartsectors import contrast_color
+
+    spec = series["square_cells"]
+    label = spec["label"]
+    palette, norm = mapping
+    unit = spec["unit_pt"] / render_scale
+    edgewidth = spec["edgewidth"] / render_scale
+    xs, ys = columns[series["x"]], columns[series["y"]]
+    rows = []
+    marker = MarkerStyle("s")
+    dx, dy = (v / render_scale for v in label["offset_pt"])
+    right_edge = Affine2D()
+    label_transform = (
+        ax.transData + right_edge + ScaledTranslation(dx / 72, dy / 72, ax.figure.dpi_scale_trans)
+    )
+
+    class Squares(PathCollection):
+        fixed_area = None
+
+        def _tavotto_set_bound_area(self, value):
+            # Undo supplies the original array. Resume following the X axis.
+            self.fixed_area = float(value) if isinstance(value, (int, float)) else None
+
+        def draw(self, renderer):
+            left, right = ax.get_xlim()
+            points_wide = ax.get_window_extent().width / renderer.points_to_pixels(1)
+            diameter = spec["width_x"] * points_wide / abs(right - left)
+            side = unit * math.floor(diameter / unit + 0.5)
+            if self.fixed_area is None:
+                self.set_sizes([max(0, side - edgewidth) ** 2])
+            else:
+                self.set_sizes([self.fixed_area])
+                side = math.sqrt(self.fixed_area) + edgewidth
+            if label["anchor"] == "right":
+                right_edge.clear().translate(renderer.points_to_pixels(side / 2), 0)
+            super().draw(renderer)
+
+    points = Squares(
+        [marker.get_path().transformed(marker.get_transform())],
+        offsets=np.column_stack((xs, ys)),
+        offset_transform=ax.transData,
+        linewidths=edgewidth,
+        edgecolors=spec["edgecolor"],
+        facecolors=None if spec["fill"] == "scale" else "none",
+        cmap=palette,
+        norm=norm,
+        alpha=series.get("style", {}).get("alpha", 1),
+        zorder=2,
+    )
+    points.set_transform(IdentityTransform())
+    values = []
+    if palette is not None:
+        values = np.ma.masked_invalid(square_color_values(series, columns))
+        if spec["fill"] == "scale":
+            points.set_array(values)
+        points._tavotto_missing_color = spec["scale"]["missing_color"]
+    ax.add_collection(points, autolim=False)
+    for row, (x, y, value) in enumerate(zip(xs, ys, columns[label["column"]])):
+        if value == "":
+            continue
+        artist = ax.text(
+            x,
+            y,
+            value if isinstance(value, str) else format(value, ".15g"),
+            transform=label_transform,
+            ha="left" if label["anchor"] == "right" else "center",
+            va="baseline",
+            fontsize=label["fontsize"] / render_scale,
+            family=label["fontfamily"],
+            weight=label["fontweight"],
+            color="black" if label["color"] == "contrast" else label["color"],
+            parse_math=False,
+            zorder=2.1,
+        )
+        rows.append((artist, row))
+    if label["color"] == "contrast":
+
+        def recolor(changed):
+            inks = changed.to_rgba(values)
+            for artist, row in rows:
+                artist.set_color(contrast_color(inks[row]))
+
+        recolor(points)
+        points.callbacks.connect("changed", recolor)
+    return points, [artist for artist, _ in rows]

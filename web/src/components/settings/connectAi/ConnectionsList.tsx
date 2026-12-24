@@ -2,7 +2,8 @@ import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import type { AiCapabilities } from '@/lib/api'
 import { cn } from '@/lib/utils'
-import { Button } from '../../ui/Button'
+import { ChevronRight } from '@/components/ui/icons'
+import { ICON_SIZE } from '@/components/ui/Icon'
 import { FieldGroup, FormSection } from '../../ui/FormSection'
 import { CompatibleEndpoint } from './CompatibleEndpoint'
 import { ag, cx } from './copy'
@@ -87,13 +88,17 @@ export function ConnectionsList({ caps }: { caps: AiCapabilities }) {
           </FieldGroup>
         </FormSection>
       )}
-      {(
-        <div>
-          <Button variant="ghost" size="sm" data-connect-other onClick={() => setManual(true)}>
-            {cx('other')}
-          </Button>
-        </div>
-      )}
+      <FieldGroup>
+        <button
+          type="button"
+          data-connect-other
+          onClick={() => setManual(true)}
+          className="flex min-h-11 w-full items-center gap-3 px-4 text-left text-base text-ink outline-none hover:bg-surface-hover focus-visible:focus-ring"
+        >
+          <span className="min-w-0 flex-1 truncate">{cx('otherRow')}</span>
+          <ChevronRight size={ICON_SIZE.sm} aria-hidden className="shrink-0 text-ink-3" />
+        </button>
+      </FieldGroup>
       {manual && <CompatibleEndpoint onClose={() => setManual(false)} onSaved={() => setManual(false)} />}
     </div>
   )

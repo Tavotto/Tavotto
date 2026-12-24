@@ -645,6 +645,7 @@
     "widthPrefix": "B "
   },
   "panelBadge": {
+    "tunePreview": "Vorschau, nicht angewendet",
     "approxPreview": "Ungefähre Vorschau",
     "approxPreviewHint": "Vorerst wird das Original vom Datenträger angezeigt – Ihre Änderungen an der Abbildung sind darin noch nicht berücksichtigt.",
     "error": "Rendern fehlgeschlagen",
@@ -793,7 +794,7 @@
   },
   "runtimePanel": {
     "placeholder": "Vom Skript erzeugte Abbildung",
-    "placeholderHint": "Zum Bearbeiten doppelklicken – dabei wird {{script}} ausgeführt, um die Abbildung neu zu erzeugen"
+    "placeholderHint": "Zum Bearbeiten doppelklicken"
   },
   "scan": {
     "line": {
@@ -891,7 +892,6 @@
     "scriptErrorAt": "{{error}} (Zeile {{line}})",
     "syntaxError": "Das Skript enthält einen Syntaxfehler",
     "syntaxErrorAt": "Das Skript enthält einen Syntaxfehler",
-    "runtimeNamesNote": "Die Namen der Ausgaben stehen erst nach der Ausführung fest.",
     "starting": "Renderumgebung wird gestartet …",
     "viewResults": "Erfasste Abbildungen anzeigen",
     "groupInfraName": "Werkzeug- und Konfigurationsskripte",
@@ -979,8 +979,8 @@
     "emptyFromData": "Abbildung aus Daten erstellen",
     "welcomeTitle_one": "Dieser Ordner enthält {{count}} Abbildung",
     "welcomeTitle_other": "Dieser Ordner enthält {{count}} Abbildungen",
-    "welcomeNote_one": "Fügen Sie sie zur Zeichenfläche hinzu, um sie anzuordnen und zu bearbeiten. {{count}} noch nicht erzeugte Abbildung wird im Hintergrund gezeichnet.",
-    "welcomeNote_other": "Fügen Sie sie zur Zeichenfläche hinzu, um sie anzuordnen und zu bearbeiten. {{count}} noch nicht erzeugte Abbildungen werden im Hintergrund gezeichnet.",
+    "welcomeNote_one": "{{count}} noch nicht erzeugte Abbildung wird im Hintergrund gezeichnet.",
+    "welcomeNote_other": "{{count}} noch nicht erzeugte Abbildungen werden im Hintergrund gezeichnet.",
     "welcomeAddAll": "Alle zur Zeichenfläche hinzufügen",
     "welcomeOpen": "Öffnen",
     "welcomeChoose": "Abbildungen auswählen …",
@@ -1993,6 +1993,8 @@
       }
     },
     "aiFix": {
+      "envClearTitle": "Umgebungsvariablen für die Skripte dieses Projekts löschen? Das gilt für jeden weiteren Lauf und lässt sich rückgängig machen.",
+      "envTitle": "Umgebungsvariablen für die Skripte dieses Projekts setzen? Sie gelten für jeden weiteren Lauf und lassen sich rückgängig machen.",
       "taskTitle": "KI-Korrektur",
       "round": "Durchgang {{n}}",
       "steps": {
@@ -2310,8 +2312,6 @@
     "stepData": "Daten einfügen",
     "stepSeries": "Neu zu berechnende Linien auswählen",
     "stepAxes": "Ursprüngliche Achsen abgleichen",
-    "columnsFound_one": "{{count}} Zeile · {{columns}}",
-    "columnsFound_other": "{{count}} Zeilen · {{columns}}",
     "to": "bis",
     "more": "Weitere Einstellungen",
     "tag": {
@@ -2323,14 +2323,10 @@
       "axis": "Achse"
     },
     "pickColumn": "Spalte auswählen",
-    "axesHint": "Geben Sie die Teilstrichwerte an beiden Enden jeder Achse des Originals ein",
-    "axesRead": "Aus dem Original gelesen – bitte nur noch prüfen",
     "axesReadOne": "Achse {{read}} wurde aus dem Original gelesen; geben Sie für Achse {{todo}} die Teilstrichwerte ein",
     "otherMarks": "Weitere Elemente",
     "pasteFirst": "Zuerst Daten einfügen",
-    "previewNeeds": "Fügen Sie zuerst Daten ein und wählen Sie die x- und y-Spalte aus",
-    "previewHere": "Füllen Sie die rechte Seite aus und wählen Sie dann „Vorschau“, um hier zu vergleichen",
-    "previewReady": "Wählen Sie „Vorschau“, um hier zu vergleichen"
+    "previewNeeds": "Fügen Sie zuerst Daten ein und wählen Sie die x- und y-Spalte aus"
   },
   "dataDrawer": {
     "count_one": "{{count}} Datendatei",

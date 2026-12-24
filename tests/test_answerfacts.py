@@ -2,6 +2,12 @@
 
 from __future__ import annotations
 
+import copy
+import json
+from pathlib import Path
+
+import pytest
+
 from tavotto.engine import answerblocks as ab, answerfacts as af
 
 
@@ -54,19 +60,114 @@ def test_series_colors_follow_palette_props_and_skip_decorations_hidden_and_none
     assert got == [{"name": "甲", "color": "#d62728"}, {"name": "f", "color": "#aabbcc"}]
 
 
+def _bars():
+    """真 manifest 的形状：`palette_groups` 是每根柱的颜色序号，柱的 gid 是 `<组>.bar_<k>`，`-1` = 空心柱。"""
+    return [
+        {
+            **_el("ax.bs", "bar_series", facecolor="#111111", label="组"),
+            "palette_groups": [0, 0, 1, -1],
+        },
+        _el("ax.bs.bar_0", "bar", facecolor="#ff0000"),
+        _el("ax.bs.bar_1", "bar", facecolor="#ff0000"),
+        _el("ax.bs.bar_2", "bar", facecolor="#00ff00"),
+        _el("ax.bs.bar_3", "bar", facecolor="none"),
+    ]
+
+
 def test_bar_series_with_per_bar_colors_counts_each_color():
+    assert [s["color"] for s in af.series_colors({"elements": _bars()})] == ["#ff0000", "#00ff00"]
+
+
+# --------------------------------------------------------------------------- 整套换配色 / 换色带要改的格子
+def test_palette_slots_follow_bars_bands_and_errorbar_lines_but_leave_references():
+    rel = lambda a, b: {"type": "errorbar->series", "from": a, "to": b, "confidence": "certain"}  # noqa: E731
     m = {
         "elements": [
-            {
-                **_el("bars", "bar_series", facecolor="#111111", label="组"),
-                "palette_groups": [0, 0, 1],
-            },
-            _el("bars.bar_0", "bar", facecolor="#ff0000"),
-            _el("bars.bar_1", "bar", facecolor="#ff0000"),
-            _el("bars.bar_2", "bar", facecolor="#00ff00"),
-        ]
+            _el("ax.l0", "line", color="#ff0000", label="甲"),
+            _el("ax.l1", "line", color="#ff0000", label="甲（另一子图）"),  # 同色 = 同一格
+            _el("ax.ref", "line", color="#808080", label=""),  # 参考线
+            _el("ax.k", "line", color="#000000", label="乙"),  # 有名字的黑线是系列
+            _el("ax.e0", "errorbar", color="#0000ff"),  # 自己就是一条系列
+            _el("ax.e1", "errorbar", color="#00ffff"),  # 归甲，跟着甲走
+            _el("ax.f", "fill", facecolor="#ff0000"),
+        ],
+        "relations": {"relations": [rel("ax.e0", "ax.e0"), rel("ax.e1", "ax.l0")]},
+        "palette_unclaimed": 1,
     }
-    assert [s["color"] for s in af.series_colors(m)] == ["#ff0000", "#00ff00"]
+    assert af.palette_slots(m) == [
+        ("#ff0000", [("ax.l0", "color"), ("ax.l1", "color"), ("ax.f", "facecolor")]),
+        ("#000000", [("ax.k", "color")]),
+        ("#0000ff", [("ax.e0", "color")]),
+    ]
+    assert [c for c, _ in af.palette_slots({"elements": _bars()})] == ["#ff0000", "#00ff00"]
+
+
+@pytest.mark.parametrize(
+    "extra, top",
+    [
+        ({**_el("ax.v", "fill", facecolor="#123456"), "palette_body": True}, {}),  # 箱线 / 小提琴
+        (
+            _el("ax.f", "fill", facecolor="#123456"),
+            {"palette_unclaimed": 1},
+        ),  # 与哪条系列都不同色的面
+        (_el("ax.s", "scatter", facecolor="none", label="空心"), {}),  # 颜色不是一个色值
+    ],
+)
+def test_palette_slots_give_up_when_a_series_cannot_be_told(extra, top):
+    line = _el("ax.l", "line", color="#ff0000", label="甲")
+    assert af.palette_slots({"elements": [line]}) is not None
+    assert af.palette_slots({"elements": [line, extra], **top}) is None
+
+
+def test_a_figure_with_only_unnamed_black_lines_still_has_slots():
+    assert af.palette_slots({"elements": [_el("ax.l", "line", color="#000000", label="")]})
+
+
+def test_colormap_targets_prefer_the_colorbar():
+    img, bar = _el("a.im", "image", cmap="jet"), _el("b.cb", "colorbar", cmap="jet")
+    assert af.colormap_targets({"elements": [img, bar]}) == [("b.cb", "cmap")]
+    assert af.colormap_targets({"elements": [img]}) == [("a.im", "cmap")]
+    assert af.colormap_targets({"elements": []}) is None
+
+
+def test_shows_palette_rejects_leftover_old_colors():
+    def fig(line, handle):
+        return {
+            "elements": [
+                _el("a.l", "line", color=line, label="甲"),
+                _el("a.t", "legend_text", handle_color=handle),
+            ]
+        }
+
+    before, ch = fig("#ff0000", "#ff0000"), [{"gid": "a.l", "prop": "color", "value": "#0072B2"}]
+    assert af.shows_palette(before, fig("#0072b2", "#0072b2"), ch)
+    assert not af.shows_palette(before, fig("#0072b2", "#ff0000"), ch), "图例还是旧颜色"
+    assert not af.shows_palette(before, before, ch), "没换上"
+    heat = lambda *v: {"elements": [_el(f"a.{i}", "image", cmap=x) for i, x in enumerate(v)]}  # noqa: E731
+    cm = [{"gid": "a.0", "prop": "cmap", "value": "RdBu_r"}]
+    assert af.shows_palette(heat("jet", "jet"), heat("RdBu_r", "RdBu_r"), cm)
+    assert not af.shows_palette(heat("jet", "jet"), heat("RdBu_r", "jet"), cm), "漏了一张热图"
+
+
+def test_a_palette_sharing_one_color_with_the_figure_still_gets_a_thumbnail():
+    """新配色里有一种恰好就是原来的颜色：那一条「没变」是正常的，不能因此整张缩略图不画。"""
+    from tavotto.engine import changeplan as cp
+
+    def fig(a, b):
+        els = [_el("ax0.line0", "line", color=a), _el("ax0.line1", "line", color=b)]
+        for e in els:
+            e["editable"][0]["type"] = "color"
+        return {"elements": els}
+
+    before, after = fig("#0072b2", "#ff0000"), fig("#0072b2", "#e69f00")
+    changes = [
+        {"gid": "ax0.line0", "prop": "color", "value": "#0072b2"},
+        {"gid": "ax0.line1", "prop": "color", "value": "#e69f00"},
+    ]
+    draw = lambda _patches: (b"png", after)  # noqa: E731
+    took = lambda man: af.shows_palette(before, man, changes)  # noqa: E731
+    assert cp.option_render([], changes, before, draw, check=took)[0] == b"png"
+    assert cp.option_render([], changes, before, draw) is None, "普通方案仍要求每条都真的变了"
 
 
 # --------------------------------------------------------------------------- 色觉
@@ -213,9 +314,9 @@ def test_steps_and_looks():
     )
     assert a["main"]["items"] == [{"text": "拆成系列", "done": True}, {"text": "加右轴"}]
     assert "1. 拆成系列（已满足）" in md
-    assert ab.clean({"lead": "x", "main": {"kind": "steps", "items": ["只有一步"]}}, **_all_on())[
-        0
-    ] == {"lead": "x"}
+    # 不到两步不画成步骤，那一步的字留下
+    a, _, _ = ab.clean({"lead": "x", "main": {"kind": "steps", "items": ["只有一步"]}}, **_all_on())
+    assert a == {"lead": "x", "main": {"kind": "text", "text": "- 只有一步"}}
     opts = {
         "kind": "options",
         "items": [{"title": "括号", "look": "sig-bracket"}, {"title": "星号", "look": "sig-stars"}],
@@ -235,7 +336,19 @@ def test_steps_and_looks():
 
 
 def test_prompt_unchanged_when_third_phase_switches_are_off(monkeypatch):
-    off = {k: False for k in ("vision", "fit", "journals", "steps", "looks", "previews")}
+    off = {
+        k: False
+        for k in (
+            "vision",
+            "fit",
+            "journals",
+            "steps",
+            "looks",
+            "previews",
+            "relations",
+            "tune_live",
+        )
+    }
     monkeypatch.setattr(ab.config, "load", lambda: {"ai": {"answer_blocks": off}})
     base = ab.prompt_rules()
     assert "vision" not in base and "`steps`" not in base and "look" not in base
@@ -244,7 +357,11 @@ def test_prompt_unchanged_when_third_phase_switches_are_off(monkeypatch):
         "load",
         lambda: {
             "ai": {
-                "answer_blocks": {k: True for k in ("vision", "fit", "journals", "steps", "looks")}
+                "answer_blocks": {
+                    **{k: True for k in ("vision", "fit", "journals", "steps", "looks")},
+                    "tune_live": False,
+                    "relations": False,  # 它按批准的写法改前文一处（不另给按钮），另有自己的测试
+                }
             }
         },
     )
@@ -375,6 +492,147 @@ def test_option_marks_box_the_changed_element_and_skip_whole_figure_boxes():
     assert cp.option_marks(man, [{"gid": "lg"}]) == {"aspect": 1.5, "box": [0.1, 0.1, 0.2, 0.2]}
     assert cp.option_marks(man, [{"gid": "ax"}]) == {"aspect": 1.5}
     assert cp.option_marks({}, [{"gid": "lg"}]) == {}
+
+
+def test_refresh_recomputes_from_the_current_elements_with_the_same_functions():
+    """回答跟着图走（ADR 0245）：同一个函数、同一套阈值；期刊对照与图无关，不在能重算的里面。"""
+    assert af.LIVE_KINDS == ("vision", "fit", "relations")
+    assert af.refresh("vision", RED_GREEN, None) == af.vision(RED_GREEN)
+    assert af.refresh("fit", RED_GREEN, NATURE) == af.fit(RED_GREEN, NATURE)
+    assert af.refresh("fit", RED_GREEN, None) is None
+    assert af.refresh("journals", RED_GREEN, NATURE) is None
+
+
+# --------------------------------------------------------------------------- 对应关系核对
+#: 真 worker 的输出（`scripts/eval/answer_blocks/corpus/figs.py` 的三张图，只裁掉用不到的元素与属性）
+WORKER = json.loads(
+    (Path(__file__).parent / "fixtures" / "answer_relations_worker.json").read_text(
+        encoding="utf-8"
+    )
+)
+
+
+def test_relations_from_real_worker_output():
+    rows = {k: af.relations(m)["rows"] for k, m in WORKER.items()}
+    leg, err = rows["RelLegend"]
+    assert (leg["type"], leg["name"], leg["props"]) == ("legend", "Control", ["color"])
+    assert leg["a"] == {"shape": "line", "color": "#1f77b4", "marker": "o"}
+    assert leg["b"]["color"] == "#d62728"
+    # 误差棒自己没有系列名：用图例里的那个名字
+    assert (err["type"], err["name"], err["with"]) == ("errorbar", "Low dose", "High dose")
+    assert err["a"] == {"shape": "err", "color": "#2ca02c"} and err["b"]["color"] == "#ff7f0e"
+    (cond,) = rows["RelPanels"]
+    assert (cond["name"], cond["panels"], cond["props"]) == ("WT", [2, 1], ["color"])
+    assert (cond["a"]["color"], cond["b"]["color"]) == ("#009e73", "#0072b2")
+    (ax,) = rows["RelTwin"]
+    assert (ax["side"], ax["name"], ax["with"]) == ("right", "Humidity", "Temperature")
+    assert ax["a"]["color"] == "#d62728" and ax["b"]["color"] == "#1f77b4"
+
+
+def test_relations_ok_only_when_everything_was_compared():
+    """图例三项里有一项没比成（unchecked）、一项不一致：不说「图例都一致」；两个子图四项全比过才说。"""
+    assert af.relations(WORKER["RelLegend"])["ok"] == []
+    assert af.relations(WORKER["RelPanels"])["ok"] == [{"type": "legend", "count": 4}]
+    cut = copy.deepcopy(WORKER["RelPanels"])
+    cut["relations"]["truncated"] = ["relations"]
+    assert af.relations(cut)["ok"] == []
+
+
+def test_relations_unknown_is_none_and_rows_over_the_limit_are_counted():
+    bad = copy.deepcopy(WORKER["RelTwin"])
+    bad["relations"]["status"] = "unknown"
+    assert af.relations(bad) is None and af.relations({"elements": []}) is None
+    many = copy.deepcopy(WORKER["RelTwin"])
+    many["relations"]["findings"] *= 8
+    got = af.relations(many)
+    assert len(got["rows"]) == af.MAX_REL_ROWS and got["more"] == 2
+
+
+def test_relations_card_needs_the_switch_and_a_mismatch(monkeypatch):
+    ctx = af.build(WORKER["RelLegend"], None, "这张图有什么问题", relations_on=True)
+    assert ctx.relations and any(f.startswith("对应关系核对") for f in ctx.facts)
+    out, md, _ = ab.clean(
+        {"lead": "有 2 处。", "main": {"kind": "relations"}}, relations=True, ctx=ctx
+    )
+    assert out["main"]["kind"] == "relations" and len(out["main"]["rows"]) == 2
+    for r in ctx.relations["rows"]:
+        assert af.relation_text(r) in md
+    off, _, _ = ab.clean({"lead": "x", "main": {"kind": "relations"}}, relations=False, ctx=ctx)
+    assert "main" not in off
+    # 都对得上：没有卡、没有那句事实（模型看不到就不会用）
+    fine = copy.deepcopy(WORKER["RelPanels"])
+    fine["relations"]["findings"] = []
+    assert af.build(fine, None, "有什么问题", relations_on=True).relations is None
+    assert not af.build(WORKER["RelLegend"], None, "有什么问题").facts[1:]
+    # 12-22 评测后默认开（Desk c-331bfcea6e）：只有显式 False 才关，关着时提示与没有这种卡时一样
+    monkeypatch.setattr(ab.config, "load", lambda: {})
+    assert ab.RELATIONS_RULE in ab.prompt_rules()
+    assert "`ask` / `relations` 时不写" in ab.prompt_rules()
+    monkeypatch.setattr(ab.config, "load", lambda: {"ai": {"answer_blocks": {"relations": False}}})
+    assert ab.RELATIONS_RULE not in ab.prompt_rules()
+    assert ab.PROMPT_RULES_HEAD in ab.prompt_rules()
+
+
+def test_misplaced_fields_still_reach_the_user():
+    """12-22 评测里模型放错字段的两种原样输出：解释文字与结论都不能丢。"""
+    out, md, _ = ab.clean(
+        {
+            "lead": "由你定。",
+            "main": {"kind": "sketch", "sketch": "sd-sem", "text": "SD 是离散程度。"},
+        },
+        sketch=True,
+    )
+    assert out["main"] == {"kind": "text", "text": "SD 是离散程度。"} and out["sketch"] == "sd-sem"
+    assert "SD 是离散程度。" in md
+    flat = {"intent": "question", "lead": "有两处。", "main": {"kind": "relations"}, "note": "另外"}
+    assert ab.answer_of(flat) == {k: flat[k] for k in ("lead", "main", "note")}
+    assert ab.answer_of({"answer": {"lead": "a"}, "lead": "b"}) == {"lead": "a"}
+    assert ab.answer_of({"intent": "question", "reply": "原话", "lead": "b"}) is None
+
+
+def _scatter(gid, shape):
+    f = {"prop": "marker", "value": "original", "marker_current": shape}
+    return {"gid": gid, "role": "scatter", "label": "散点 “WT”", "editable": [f]}
+
+
+def test_relation_samples_draw_the_marker_on_the_figure_not_the_selected_value():
+    """散点没换过标记时 `value` 是 `original`；两端要画图上真实的形状（Codex #3236）。"""
+    path = {"kind": "path", "vertices": [[0, 0], [0.5, 0.5]], "codes": None}
+    f = {
+        "check": "condition-style-mismatch",
+        "subject": "axes_1.s",
+        "other": "axes_0.s",
+        "axes": "axes_1",
+        "props": ["marker"],
+        "detail": {"label": "WT"},
+    }
+    axes = [{"gid": f"axes_{i}", "role": "axes", "label": f"子图 {i + 1}"} for i in (0, 1)]
+
+    def ends(a, b):
+        els = [*axes, _scatter("axes_1.s", a), _scatter("axes_0.s", b)]
+        (r,) = af.relations({"elements": els, "relations": {"status": "ok", "findings": [f]}})[
+            "rows"
+        ]
+        return r["a"], r["b"]
+
+    named = {"kind": "named", "name": "^"}
+    assert ends(named, {"kind": "named", "name": "s"}) == (
+        {"shape": "mark", "marker": "^"},
+        {"shape": "mark", "marker": "s"},
+    )
+    a, b = ends(path, {"kind": "multiple"})
+    assert a == {"shape": "mark", "marker": "custom", "path": path}
+    assert b == {"shape": "bar"}, "说不出形状就只给色块"
+
+
+def test_errorbars_are_not_called_consistent_when_one_group_was_never_compared():
+    link = {"type": "errorbar->series", "confidence": "certain", "check": "consistent"}
+    ents = [{"gid": f"axes_0.errorbar_{i}", "kind": "errorbar"} for i in (0, 1)]
+    rel = {"status": "ok", "relations": [link], "entities": ents[:1]}
+    assert af.relations({"elements": [], "relations": rel})["ok"] == [
+        {"type": "errorbar", "count": 1}
+    ]
+    assert af.relations({"elements": [], "relations": {**rel, "entities": ents}})["ok"] == []
 
 
 def test_min_font_measures_drawn_text_not_legend_container():

@@ -470,6 +470,9 @@ def test_publish_yields_to_a_reader_holding_the_target_on_windows(cache, tmp_pat
     calls = {"n": 0}
 
     def locked_replace(s, d):
+        # `preview.os` 就是全局的 `os`：别的用例留下的后台线程也会走到这里，只锁、只数这一张图
+        if os.fspath(d) != os.fspath(a):
+            return real_replace(s, d)
         calls["n"] += 1
         raise PermissionError(5, "被读者拿着")
 

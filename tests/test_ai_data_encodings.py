@@ -254,7 +254,15 @@ def test_the_common_module_did_not_change_so_its_hash_and_name_stay_put():
 #: 2026-12-17 XLSX 表头有两三层 / 夹着整列为空的分隔列（ADR 0246）：公共模块多了 `layered_table`，`read_xlsx` 多一个可选的 `layers` 参数，内嵌的 `xlsxread` 记下横向合并的单元格（只在这种表上写进脚本；别的脚本文本与图都不变）→ 这一个
 #: 2026-12-21 xlsx 读表上限按真实约束（维护者 Desk c-65cd71fba6 / c-2848683918）：内嵌的 `xlsxread` 去掉成员数上限，文件大小 / 行数改按本机内存的
 #: 格子预算（`max_cells` / `max_unzipped`）；读得成的表读法不变，图一个像素不变 → 这一个
-PINNED_RUNTIME_NAME = "tavotto_plot_c119459e.py"
+#: 2026-12-23 整理脚本读得到超过 64 列的表（维护者 Desk c-1f50648b2c）：内嵌的 `xlsxread` 多了 `WIDE_COLUMNS` 与可选的 `max_columns`，`read_xlsx` 用它读；
+#: 64 列以内的表读法不变，图一个像素不变 → 这一个
+#: 2026-12-23 `trend_data` 多了 `by_row`（来回扫描的横轴按行的先后连线）
+#: 2026-12-23 `trend_data` 多了 `negate`（阻抗谱按惯例画 −Z″）
+#: 2026-12-23 多了 `interval_data`（森林图）
+#: 2026-12-23 多了 `constant_value`（Bland-Altman 的水平线）
+#: 2026-12-23 `apply_stack` 多了 `errs`（几个系列各带误差列）
+#: 2026-12-23 `trend_data` 多了 `base`（分峰图里把峰叠到背景上）
+PINNED_RUNTIME_NAME = "tavotto_plot_fc5e5b1f.py"
 
 
 # =========================================================================== 接口

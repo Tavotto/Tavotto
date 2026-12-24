@@ -58,6 +58,21 @@ def main():
     ax.minorticks_on()
     fig.savefig("Sides.pdf")
 
+    # 脚本给单独一条刻度文字设了样式：改整条轴再撤销，那一条要原样回来
+    fig, ax = plt.subplots(figsize=(4, 3))
+    ax.plot([0, 1, 2], [0, 1, 2])
+    ax.set_xticks([0, 1, 2], ["a", "b", "c"])
+    fig.canvas.draw()
+    one = ax.get_xticklabels()[1]
+    one.set(color="red", fontsize=16, rotation=30, fontfamily="DejaVu Serif")
+    fig.savefig("OneTick.pdf")
+
+    fig, ax = plt.subplots(figsize=(4, 3))
+    cb = fig.colorbar(ax.imshow(np.arange(20).reshape(4, 5)), ax=ax)
+    fig.canvas.draw()
+    cb.ax.get_yticklabels()[2].set(color="red", fontsize=16)
+    fig.savefig("OneCbarTick.pdf")
+
     # 脚本自己藏了主刻度文字（tick_params 默认只动主刻度）
     fig, ax = plt.subplots(figsize=(4, 3))
     ax.plot([0, 1], [0, 1])
@@ -133,12 +148,17 @@ def _color(gid, v):
     return {"gid": gid, "prop": "color", "value": v}
 
 
+def _set(gid, prop, v):
+    return {"gid": gid, "prop": prop, "value": v}
+
+
 def _alpha(gid, v):
     return {"gid": gid, "prop": "alpha", "value": v}
 
 
 ANN = "axes_0.texts_0.arrow"
 PATCH = "axes_0.arrows_0"
+CBAR = "axes_1.colorbar"
 
 #: (stem, 撤销栈依次经过的全量列表)。第一份列表都是「改了」，下面单独量它真的改了像素。
 SEQUENCES = {
@@ -168,6 +188,40 @@ SEQUENCES = {
     "edge-hide-show-undo": (
         "Edge",
         [[_vis("axes_0.xticks", False)], [_vis("axes_0.xticks", True)], []],
+    ),
+    **{
+        f"one-tick-{prop}": ("OneTick", [[_set("axes_0.xticks", prop, v)], []])
+        for prop, v in {
+            "color": "#00aa00",
+            "fontsize": 7.0,
+            "rotation": 60.0,
+            "fontfamily": "DejaVu Sans Mono",
+        }.items()
+    },
+    # 后备字体走另一条应用路径，采的是同一份原样
+    "one-tick-font-fallback": (
+        "OneTick",
+        [
+            [
+                _set(
+                    "axes_0.xticks",
+                    "fontfamily",
+                    {"primary": "DejaVu Sans Mono", "fallback": "auto"},
+                )
+            ],
+            [],
+        ],
+    ),
+    "one-cbar-tick-color": ("OneCbarTick", [[_set(CBAR, "tick_color", "#00aa00")], []]),
+    "one-cbar-tick-size": ("OneCbarTick", [[_set(CBAR, "tick_fontsize", 7.0)], []]),
+    # 先改刻度组、再改色条（写的是同一批刻度），一起撤
+    "one-cbar-tick-both": (
+        "OneCbarTick",
+        [
+            [_color("axes_1.yticks", "#0000ff")],
+            [_color("axes_1.yticks", "#0000ff"), _set(CBAR, "tick_color", "#00aa00")],
+            [],
+        ],
     ),
     "arrow-annotation": ("Arrow", [[_color(ANN, "#00ff00")], []]),
     "arrow-patch": ("Arrow", [[_color(PATCH, "#00ff00")], []]),

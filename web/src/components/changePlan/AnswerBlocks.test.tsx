@@ -127,7 +127,7 @@ it('tune (phase 2): the suggested value is editable and confirm sends the tuned 
   const sample = requireOne(host, '[data-answer-tune-row] [aria-hidden] span') as HTMLElement
   expect(sample.style.fontSize).toBe('7pt')
   click(requireOne(host, '[data-answer-submit]'))
-  expect(onSay).toHaveBeenCalledWith('按这些数值改（刻度字号：7 pt）')
+  expect(onSay).toHaveBeenCalledWith('按这些数值改（刻度字号：7 pt）', undefined)
   expect(primaries()).toBe(1)
 })
 
@@ -341,4 +341,55 @@ it('option thumbnails (c-9ae105af32): rows with a preview show the figure thumbn
   expect(onSay).toHaveBeenLastCalledWith('图例移到左上角', { plan_id: 'p1', index: 0 })
   click(rows[1])
   expect(onSay).toHaveBeenLastCalledWith('图例移到图外右侧')
+})
+
+// 数据是 `answerfacts.relations` 对真 worker 输出算出来的（tests/test_answerfacts.py 同一份夹具）
+const REL_ROWS = {
+  legend: {"type": "legend", "name": "Control", "props": ["color"], "gid": "axes_0.legend.texts_0", "a": {"shape": "line", "color": "#1f77b4", "marker": "o"}, "b": {"shape": "line", "color": "#d62728", "marker": "o"}},
+  errorbar: {"type": "errorbar", "name": "Low dose", "with": "High dose", "props": ["color"], "gid": "axes_0.errorbar_0", "a": {"shape": "err", "color": "#2ca02c"}, "b": {"shape": "line", "color": "#ff7f0e"}},
+  condition: {"type": "condition", "name": "WT", "panels": [2, 1], "props": ["color"], "gid": "axes_1.lines_0", "a": {"shape": "line", "color": "#009e73", "marker": "s"}, "b": {"shape": "line", "color": "#0072b2", "marker": "s"}},
+  axis: {"type": "axis", "side": "right", "name": "Humidity", "with": "Temperature", "props": ["color"], "gid": "axes_1.ylabel", "a": {"shape": "axis", "color": "#d62728"}, "b": {"shape": "line", "color": "#1f77b4"}},
+}
+const REL = { lead: '有 4 处对不上。', main: { kind: 'relations', rows: Object.values(REL_ROWS), ok: [{ type: 'colorbar', count: 1 }], more: 2 } } as ChangePlanAnswer
+const rel = (k: string, v?: Record<string, unknown>) => t(`changePlan.answer.relations.${k}`, { ns: 'ai', ...v }) as string
+
+it('relations: one row per mismatch with both real styles; clicking says the fix in words', () => {
+  const onSay = render(REL)
+  const rows = [...host.querySelectorAll<HTMLElement>('[data-answer-relation]')]
+  expect(rows.map((r) => r.dataset.answerRelation)).toEqual(['legend', 'errorbar', 'condition', 'axis'])
+  const colors = (r: HTMLElement) => [...r.querySelectorAll<HTMLElement>('[data-answer-relation-sample]')].map((e) => e.dataset.answerRelationSample)
+  expect(colors(rows[0])).toEqual(['#1f77b4', '#d62728'])
+  // 同名系列：作参照的那个子图画在左边
+  expect(colors(rows[2])).toEqual(['#0072b2', '#009e73'])
+  expect(rows[2].textContent).toContain(rel('panel', { n: 1 }))
+  for (const s of [rel('more', { n: 2 }), rel('ok.colorbar')]) expect(host.textContent).toContain(s)
+  // 每个占位符都填上了
+  expect(host.textContent).not.toMatch(/\{\{|undefined/)
+  click(rows[1])
+  expect(onSay).toHaveBeenLastCalledWith(rel('errorbar.say', { name: 'Low dose' }))
+  click(rows[3])
+  expect(onSay).toHaveBeenLastCalledWith(rel('axis.say', { side: rel('side.right'), name: 'Humidity' }))
+})
+
+it('relations: an old turn shows the rows but nothing to click', () => {
+  const onSay = render(REL, vi.fn(), false)
+  const rows = [...host.querySelectorAll('[data-answer-relation]')]
+  expect(rows.map((r) => r.tagName)).toEqual(['DIV', 'DIV', 'DIV', 'DIV'])
+  click(rows[0])
+  expect(onSay).not.toHaveBeenCalled()
+})
+
+it('relations: nothing left after a recompute draws no empty frame', () => {
+  render({ lead: '有 1 处对不上。', main: { kind: 'relations', rows: [], ok: [] } } as ChangePlanAnswer)
+  expect(host.querySelector('[data-answer-relations]')).toBeNull()
+  expect(host.textContent).toContain('有 1 处对不上。')
+})
+
+it('relations: markers are drawn from the shape on the figure, including unnamed ones', () => {
+  const path = { kind: 'path', vertices: [[-0.5, -0.5], [0.5, 0.5]], codes: null }
+  const row = { ...REL_ROWS.condition, props: ['marker'], a: { shape: 'mark', marker: 'custom', path }, b: { shape: 'mark', marker: 'x' } }
+  render({ lead: 'x', main: { kind: 'relations', rows: [row], ok: [] } } as unknown as ChangePlanAnswer)
+  const marks = [...host.querySelectorAll('[data-answer-relation-marker]')]
+  expect(marks.map((m) => m.getAttribute('data-answer-relation-marker'))).toEqual(['x', 'custom'])
+  expect(marks.every((m) => m.childElementCount > 0 && !m.querySelector('circle'))).toBe(true)
 })

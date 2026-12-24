@@ -68,7 +68,7 @@ order: 345
   代理工具被调时发 `mode=call`。runner 对回包的定义只收形状合规的整组（名字 / 说明 / schema 大小有上限、不许与现有工具或 `more_tools` 重名、不半收），关了 stdin / 回复畸形 → 工具错误 `tool_unavailable`，不挂起。
 - **父进程说了算**（`ondemand.handle`）：名字、组、模式、参数一律当不可信输入：组不在该任务的目录里 → `unknown_group`；没加载就调 → `not_loaded`（不替模型悄悄加载）；
   参数按 schema 校验一次（不认识的键拒绝）→ `bad_arguments`；每会话请求数有上限；引擎侧实现抛异常 → 稳定短码 `tool_crashed`，不带异常文本。
-- **档位不因按需取而降低**（ADR §五）：`listed` / `user_env` / `outward` 每次调用都问 `confirm` 回调，**不缓存、没有「本会话不再问」**；今天桥里 `confirm=None`（确认卡随第 13 期助手面板接上）= 这三档一律 `confirmation_required`、不执行。加载只让模型看见说明，不授予执行权。
+- **档位不因按需取而降低**（ADR §五）：`listed` / `user_env` / `outward` 每次调用都问 `confirm` 回调，**不缓存、没有「本会话不再问」**；工具经 `OnDemandTool.card` 给出冻结好的卡（`agentconfirm.Card` + `execute`），桥里 `ai_bridge._confirm_card` 挂卡等界面回答，同意了才执行；给不出卡、没有页面登录可认、只读任务 = `confirmation_required`、不执行。参数里不许有任何能代替点击的位。新增对外工具必须给卡。加载只让模型看见说明，不授予执行权。
 - **追踪**：每次请求记 `tool_requested` / `tool_returned` 事件，属性只有 `tool`（词表）、`tool_group`（词表 = 目录 `GROUPS`）、`exit_ok`；不含参数与内容。`more_tools` 在 `TOOL_NAMES` 里。
 - **token**：默认请求只多一个固定的元工具（与组数、组内工具体积无关），加载一组才多那一组的定义，同一组不重复发。量法与断言见 `tests/test_agent_ondemand.py::TestLoop`（判据 = 第一次模型请求 `tools` 的序列化字节数）。
 - 看护：`tests/test_agent_ondemand.py`（父进程 / 循环 / 真子进程握手 / 目录对拍）、`tests/test_ai_connections.py` 末尾三条（真 runner + 假网关经 `ai_bridge`）。parity 的「默认工具组对拍」排除 `on_demand` 条目。

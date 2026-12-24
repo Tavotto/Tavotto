@@ -79,6 +79,7 @@ interface ChartGridPen {
   linewidth: number
 }
 
+type FloorAxisEdge = 'none' | 'line' | 'labels' | 'both'
 interface WorksheetCaptionPart {
   column: string
   fallback: string
@@ -89,6 +90,9 @@ interface WorksheetCaptionPart {
 export interface ChartAxes {
   series_order?: string[][]
   grid_dash_stroke?: ChartDashStroke & { unit_pt?: number }
+  spatial_major_grid?: ChartGridPen & {
+    projection?: { faces: ('floor' | 'side' | 'opposite' | 'sections')[]; depth: boolean; depth_color?: string; dash_stroke?: ChartDashStroke }
+  }
   id: string
   rect: [number, number, number, number]
   xlim: [number, number]
@@ -105,10 +109,56 @@ export interface ChartAxes {
   ylabel?: string
   axis_label_links?: Partial<Record<'x' | 'y', WorksheetCaptionPart>>
   axis_label_sources?: Partial<Record<'x' | 'y', { series: string; fallback: string }[]>>
+  inner_angular_axis?: { units: 'percent' | 'radius'; position: number; visible: boolean; color: string; linewidth: number }
+  /** A polar worksheet supplies angles in degrees or ordered categories. Axis limits use radians. */
+  polar?:
+    | { angle_scale: { period: number; zero_deg: number; clockwise: boolean }; radial_grid?: { step: number; minor_count: number; count?: number }; angular_ticks?: { end: number; step: number; max_intervals: number; count?: number; automatic_step: number; inset_em: number; mark_offset: number; label_background?: string; rim?: { visible: boolean; color: string; linewidth: number; major: 'in' | 'out' | 'inout' | null; minor: 'in' | 'out' | 'inout' | null; minor_count: number; length_scale: number; outside_label_offset: number; minor_ratio: number } } }
+    | { angular_step_deg: number; radial_intervals: number; label_angle_deg: number }
+    | { bar_inner_ratio: number }
+    | { sector_column: string; rim_color: string }
+    | { spoke_column: string; radial_step: number; label_angle_deg: number; rulers?: { length_scale: number; unit_pt: number; inward: number; outward: number; x_offset_em: [number, number]; y_offset_em: [number, number] } }
+    | { angular_category: string; radial_category: string; angular_period: number; inner_ratio: number; radial_step: number }
   kind?: ChartAxisKind
   categories?: string[]
   category_column?: string
   y_category_column?: string
+  band_end_labels?: {
+    items: { series_end: string; text: string; visible: boolean }[]
+    fontsize: number; offset_em: [number, number]; color: string; bold: boolean; white_out: boolean
+  }
+  spatial_titles?: { axis: 'x' | 'y' | 'z'; sides: [number | 'front' | 'back', number | 'front' | 'back']; text: string; fontsize: number; rotation: number; visible: boolean; offset_em: [number, number]; tick_gap: number; orientation?: 'axis_plane' | 'screen'; tick_fontsize?: number; worksheet_label?: WorksheetCaptionPart; column?: string; header?: 'label' | 'unit' | 'comment' | 'parameter' }[]
+  depth_projection?: {
+    limits: [number, number]
+    step: number
+    offset?: [number, number]
+    source?: 'label' | 'unit' | 'comment' | 'parameter'
+    secondary_z?: { limits: [number, number]; step: number; minor_count?: number; sides: ['front' | 'back', 'front' | 'back'] }
+    camera?: {
+      base_xy_axes?: true
+      spatial_ticks?: { edges?: ['both' | 'line', 'none' | 'line'][]; length: number; inward: boolean; outward: boolean; marks_in_plane: boolean; labels_in_plane: boolean; minor?: { length: number; inward: boolean; outward: boolean; depth_count: number }; labels: 'numeric' | 'worksheet' | 'degrees_minutes' | 'auto_numeric' }
+      floor_axes?: { x: [FloorAxisEdge, FloorAxisEdge]; z: [FloorAxisEdge, FloorAxisEdge]; x_labels: 'numeric' | 'worksheet'; grid: ('x' | 'z')[]; headers?: { column: string; fallback: string }[] }
+      back_planes?: Partial<Record<'xy' | 'xz' | 'yz', string>>
+      floor_plane?: 'xy'
+      light?: { direction: [number, number, number]; rgb: [number, number, number] }
+      view?: { elev: number; azim: number; roll: number }
+      z_grid_faces?: ('xz' | 'yz')[]
+      axis_edges?: ['back' | 'front', 'back' | 'front' | 0 | 1][]
+      depth_labels?: boolean
+      marker_scale?: number
+      clip_margin?: number
+      clip_volume?: [[number, number], [number, number], [number, number]]
+      perspective?: { distance: number; clip: [number, number] }
+      basis: [number, number, number][]
+      anchor: [number, number]
+      extent: [number, number]
+      planes: ({ value: number; color: string } | { fraction: number; color: string })[]
+      floor: string
+      palette?: string[]
+      group_source?: 'comment' | 'unit' | 'label'
+    }
+    grid_planes?: ('xy' | 'yz' | 'xz')[]
+    edges?: Record<'near' | 'far', { visible: boolean; color: string; linewidth: number; length: number; label_size: number; label_color: string }>
+  }
   y_stack?: { group_starts: number[]; gap_fraction: number }
   calendar_ticks?: Partial<Record<'x' | 'y', { unix_day: number; interval: (typeof contract.DATE_INTERVALS)[number]; label: (typeof contract.DATE_LABELS)[number]; midpoint: boolean; include_end?: true; step_days?: number; week_start?: number }>>
   log_ticks?: Partial<Record<'x' | 'y', { increment: number, linear_decades: number, linear_region?: [number, number], linear_break?: { low: number, high: number, near_arm_pt?: number, far_arm_pt?: number }, max_ticks: number, minor_count?: number, decade_subs?: number[], label_subs?: number[], label_from?: 'lower' | 'upper', switchable?: true }>>
@@ -138,10 +188,11 @@ export interface ChartAxes {
   rotation?: number
   y_axis_side?: 'right'
   right_y_of?: string
-  direction_arrows?: { start: [number, number]; end: [number, number]; head_pt: [number, number]; pen: ChartGridPen; tick_axis?: 'x' | 'y'; space?: 'data' | 'figure' | 'axes'; dash_stroke?: ChartDashStroke & { unit_pt?: number } }[]
-  linear_ticks?: Partial<Record<'x' | 'y', { max_intervals: number; minor_count: number }>>
+  component_layout?: 'cyclic'
+  direction_arrows?: { start: [number, number]; end: [number, number]; head_pt: [number, number]; pen: ChartGridPen; tick_axis?: 'x' | 'y' | 'z'; space?: 'data' | 'figure' | 'axes'; dash_stroke?: ChartDashStroke & { unit_pt?: number } }[]
+  linear_ticks?: Partial<Record<'x' | 'y' | 'z', { max_intervals: number; minor_count: number }>>
   secondary_ticks?: Partial<Record<'x' | 'y', Record<'major' | 'minor', 'in' | 'out' | 'inout' | null>>>
-  tick_marks?: Partial<Record<'x_major' | 'x_minor' | 'y_major' | 'y_minor', {
+  tick_marks?: Partial<Record<'x_major' | 'x_minor' | 'y_major' | 'y_minor' | 'z_major' | 'z_minor', {
     near: boolean
     far: boolean
     direction: 'in' | 'out' | 'inout'
@@ -164,7 +215,7 @@ export interface ChartAxes {
   right_ylabel_layout?: ChartAxes['left_ylabel_layout']
   left_ylabel_layout?: AxisTitleLayout
   xlabel_tick_clearance?: (TickClearance & { alignment?: never; offset_pt?: [number, number] }) | (AxisTitleLayout & Required<Pick<AxisTitleLayout, 'alignment'>>)
-  gridlines?: Partial<Record<'x_major' | 'x_minor' | 'y_major' | 'y_minor', ChartGridPen>>
+  gridlines?: Partial<Record<'x_major' | 'x_minor' | 'y_major' | 'y_minor' | 'z_major' | 'z_minor', ChartGridPen>>
 }
 
 export interface ChartBandGradient {
@@ -235,6 +286,27 @@ function validChartPalette(spec: Partial<ChartPalette>): boolean {
   return Array.isArray(colors) && colors.length > 0 && colors.length <= 1024 && colors.every(isRgb)
     && Array.isArray(levels) && levels.length === colors.length + 1
     && levels.every((v, i) => isFiniteNumber(v) && (!i || v > levels[i - 1]))
+}
+
+const validSectorFont = (v: unknown) => isFiniteNumber(v) && v > 0 && v <= 1000
+
+function validSectorRows(rows: SectorLabelRows | undefined, rowCount: number): boolean {
+  if (rows !== undefined) {
+    if (!rows || typeof rows !== 'object' || Array.isArray(rows)) return false
+    for (const [row, style] of Object.entries(rows)) {
+      if (!/^(?:0|[1-9][0-9]{0,6})$/.test(row) || Number(row) >= rowCount) return false
+      if (style === null) continue
+      if (!keysAllowed(style, contract.SECTOR_LABEL_STYLE_KEYS) ||
+        ('bold' in style && typeof style.bold !== 'boolean') ||
+        ('italic' in style && typeof style.italic !== 'boolean') ||
+        ('fontfamily' in style && (typeof style.fontfamily !== 'string' || !style.fontfamily)) ||
+        ('fontsize' in style && !validSectorFont(style.fontsize)) ||
+        ('text' in style && (typeof style.text !== 'string' || [...style.text].length > 8192)) ||
+        ('color' in style && !isRgb(style.color)) ||
+        ('visible' in style && typeof style.visible !== 'boolean')) return false
+    }
+  }
+  return true
 }
 
 function validColorScaleLayout(spec: Partial<ChartColorScale>, hasNode: boolean): boolean {
@@ -320,22 +392,72 @@ function validColorScaleLayout(spec: Partial<ChartColorScale>, hasNode: boolean)
 }
 
 
+interface ChartVolumeSurface {
+  shape?: typeof contract.VOLUME_SHAPES[number]
+  shape_source?: string
+  face_shading?: [number, number][]
+  face_inset?: number
+}
+
+type SectorLabelRows = Record<string, { text?: string; color?: string; fontsize?: number; visible?: boolean; bold?: boolean; italic?: boolean; fontfamily?: string } | null>
+
+interface ChartChord {
+  weight: string
+  color_column: string
+  scale: Omit<ChartPalette, 'missing_color'>
+  colors: string[]
+  radius: number
+  thickness: number
+  start_angle: number
+  gap_angle: number
+  tick_step: number
+  tick_fontsize: number
+  label_fontsize: number
+  fontfamily: string
+  edgewidth: number
+  link_alpha: number
+  node_alpha: number
+}
 
 export interface ChartSeries {
   orientation?: 'horizontal'
   bar_gradient?: string[]
   dash_stroke?: ChartDashStroke & { unit_pt?: number }
+  radial_bars?: { group_column: string; gap_fraction: number; colors: string[] }
   grouped_intervals?: { gap_fraction: number; colors: string[]; labels_visible?: boolean; group_column?: string; row_label_colors?: string[]; row_labels_visible?: boolean }
   baseline_column?: string
   id: string
   kind: ChartSeriesKind
+  chord?: ChartChord
   axes: string
   node: string
   x: string
   y: string
   connection?: (typeof contract.LINE_CONNECTIONS)[number]
   event_span?: { axis: 'x' | 'y'; filled_head?: boolean } & ({ length: number; baseline?: never; end_column?: never; head_pt?: never } | { baseline: number; length?: never; end_column?: never; head_pt?: [number, number] } | { end_column: string; head_pt?: [number, number]; length?: never; baseline?: never })
-  region?: { shape: 'ellipse' | 'rectangle'; radius_x: string; radius_y: string; center_series?: string } | { shape: 'half_violin'; side: 'left' | 'right' | 'top' | 'bottom'; position: number; width: number; sample_bandwidth_sd?: number } | { shape: 'polygon' | 'polygon_exterior' } | { shape: 'prediction_ellipses'; source: string; level: number; tint: number }
+  pie?: {
+    radius: number; start_angle: number; sweep_angle?: number; color_by_row?: true; clockwise: boolean; colors?: string[]
+    subcategories?: string[]; scale?: ChartColorScale
+    sector_order?: Record<string, number[]>
+    /** These columns retain the same category order across parent sectors. */
+    global_categories?: string[]
+    sibling_lightness?: number[]
+    /** The final sector can continue the preceding ramp when it starts a new parent. */
+    continue_final_ramp?: boolean
+    /** Central hole as a fraction of the outer radius. */
+    hole_fraction?: number
+    /** Signed spacing in ring widths. At −1 the rings coincide. */
+    ring_gap?: number
+    min_label_percent?: number
+    ring_labels?: ({ content: 'category' | 'category_value'; decimals: number; fontsize: number; bold: boolean; fontfamily: string; radial_offset?: number; rows?: SectorLabelRows } | null)[]
+    labels?: {
+      fontsize: number; fontfamily?: string[]
+      line_box?: [number, number, number]
+      rows?: SectorLabelRows
+    } & ({ distance: number; decimals: number } | { content: 'category'; radial_offset: number; bold: boolean })
+  }
+  region?: { shape: 'ellipse' | 'rectangle'; radius_x: string; radius_y: string; center_series?: string } | { shape: 'half_violin'; side: 'left' | 'right' | 'top' | 'bottom'; position: number; width: number; sample_bandwidth_sd?: number } | { shape: 'polygon' | 'polygon_exterior' | 'radar_polygon' } | { shape: 'prediction_ellipses'; source: string; level: number; tint: number }
+  to_axis_floor?: true
   row_x_start?: number
   skip_missing?: true
   missing_rows?: 'break' | 'connect' | 'close'
@@ -366,13 +488,34 @@ export interface ChartSeries {
   }
   bridge?: { subtotal_rows: number[]; colors: string[]; group_column?: string; panel_header?: { label?: string; fontsize: number; fontfamily: string; color: string; fill: string; weight?: string; style?: string } }
   signed_fill?: { positive: string; negative: string }
+  square_cells?: {
+    width_x: number; unit_pt: number; edgewidth: number; edgecolor: string; fill: 'none' | 'scale'
+    scale?: ChartColorScale & { column: string; missing_color: string }
+    label: { column: string; anchor: 'center' | 'right'; offset_pt: [number, number]; fontsize: number; fontfamily: string; fontweight: 'normal' | 'bold'; color: string }
+  }
+  point_scale?: ChartColorScale & (
+    { density: 'simplex_kde'; diameter_step?: number; column?: never; size_column?: never } |
+    { density?: never; diameter_step?: never; column: string; size_column: string }
+  ) & {
+    diameter_factor: number
+    float32_diameter_unit?: number
+    category_color?: true
+    edgecolor?: string
+    edgewidth?: number
+    size_key?: { rect: [number, number, number, number]; values?: number[]; range_count?: number; fontsize: number; fontfamily?: string; visible: boolean }
+  }
+  interval_scale_source?: string
   contour_scale?: ChartColorScale & { column: string }
-  stroke_scale?: ChartColorScale & { column: string; vectors?: { direction: string; magnitude: string; factor: number; head_length_pt: number; head_angle: number; page_unit_pt?: number } }
+  stroke_scale?: ChartColorScale & { column: string; links?: { node_keys: string; source: string; target: string; markers: string; page_unit_pt: number; curvature: number; transparency_percent: [number, number] }; vectors?: { direction: string; magnitude: string; factor: number; head_length_pt: number; head_angle: number; page_unit_pt?: number } }
   fill_scale?: ChartPalette & { column: string }
+  height_surface?: { walls?: [string, string] }
   raster_extent?: [number, number, number, number]
   image_spec?: ChartImageSpec
   style_sources?: Partial<Record<'color' | 'linewidth' | 'linestyle' | 'marker' | 'markersize' | 'markerfacecolor' | 'markeredgecolor' | 'edgecolor' | 'alpha' | 'visible' | 'facecolor' | 'hatch' | 'hatch_linewidth' | 'hatchcolor', string>>
+  ternary?: { z: string, x_vertex: 'left' | 'right' }
   marker_geometry?: ChartMarker[]
+  bar_volume?: ChartVolumeSurface & { y_column: string; cell_grid?: { shape: [number, number]; extent: [number, number, number, number]; scale: ChartPalette; depth_fraction?: number; manual_bins?: Record<'x' | 'y', { column: string; start: number; step: number }> }; height_colors?: string[]; width_fraction?: number; width_source?: string; stack_by?: 'comment' | 'all'; depth_axis?: 'secondary' }
+  bar_plane?: ChartVolumeSurface & { axes: 'xy' | 'xz'; position: number; depth_width?: number } & ({ width_fraction: number } | { width_source: string })
   error_anchor?: { symbol: string, color?: 'edge', band_fill?: number | string }
   bar_anchor?: { series: string, gaps?: true, color?: 'edge' | 'face', order?: 'x', marker_edge?: string, markers?: ChartMarker[], stem_profiles?: ChartMarker[] }
   anchored_stack?: { anchor_y: string; members: string[]; width_fraction: number; height_fraction: number; normalize: boolean }
@@ -420,7 +563,8 @@ export interface ChartModel {
   range_views?: { overview: string, span: number, detail: string, date_caption?: string, resize_label?: { id: string, text: string } }[]
   translated_range?: { parent: string; child: string; dimension: 'x' | 'y'; offset: number }
   shared_x_ranges?: string[][]
-  texts?: { id: string, node: string, text: string, x: number, y: number, fontsize: number, color: string, caption_parts?: (string | WorksheetCaptionPart)[], series_end?: string, end_at_right?: true, cell_value?: { column: string, row: number, number_format: WorksheetNumberFormat }, bar_value?: { series: string, row: number, end_label_column?: string, number_format?: WorksheetNumberFormat & { minus_sign?: '-' | '−' }, page_unit_pt?: number, at_end?: true, x_max_factor?: number }, data_anchor?: { axes: string, x: number, y: number, space?: 'axes' } | { axes: string, sample: string, percentile: number, y: number, axis_fraction?: true, decimal_places?: number } | { axes: string, row: number, x_column: string, y_column: string, text_column: string } }[]
+  tables?: { id: string, node: string, axes?: string, number_format?: typeof contract.PAGE_TABLE_FORMAT, rect: number[], columns: string[], widths: number[], facecolor: string, merged_rows?: number[] }[]
+  texts?: { id: string, node: string, text: string, x: number, y: number, fontsize: number, color: string, caption_parts?: (string | WorksheetCaptionPart)[], font_cell_edge?: 'top' | 'bottom', font_cell_anchor?: { axes: string; x: number; y: number }, base_tick_clearance?: { axes: string; unit_pt: number }, series_end?: string, end_at_right?: true, cell_value?: { column: string, row: number, number_format: WorksheetNumberFormat }, bar_value?: { series: string, row: number, end_label_column?: string, number_format?: WorksheetNumberFormat & { minus_sign?: '-' | '−' }, page_unit_pt?: number, at_end?: true, x_max_factor?: number }, data_anchor?: { axes: string, x: number, y: number, space?: 'axes' } | { axes: string, sample: string, percentile: number, y: number, axis_fraction?: true, decimal_places?: number } | { axes: string, row: number, x_column: string, y_column: string, text_column: string } }[]
   series: ChartSeries[]
   dataset: ChartDataset
   column_views?: Record<string, { column: string, start: number }>
@@ -650,6 +794,21 @@ function validDashStroke(value: unknown, pageUnits = false): boolean {
       && !(d.length % 2) && d.every(v => isFiniteNumber(v) && v > 0))
 }
 
+function validSpatialGrid(grid: ChartAxes['spatial_major_grid'], camera: NonNullable<ChartAxes['depth_projection']>['camera']): boolean {
+  if (!camera || !grid || typeof grid !== 'object' || Array.isArray(grid)) return false
+  const { projection, ...pen } = grid
+  if (!validGridPen(pen)) return false
+  if (!('projection' in grid)) return true
+  if (!keysAllowed(projection, contract.GRID_PROJECTION_KEYS)
+    || ('dash_stroke' in projection && !validDashStroke(projection.dash_stroke))
+    || ['back_planes', 'floor_plane', 'base_xy_axes', 'floor_axes', 'z_grid_faces'].some(k => k in camera)) return false
+  const { faces, depth, depth_color: ink } = projection
+  return Array.isArray(faces) && faces.length > 0 && faces.every(f => ['floor', 'side', 'opposite', 'sections'].includes(f))
+    && new Set(faces).size === faces.length && faces.includes('sections') === !!camera.planes.length
+    && typeof depth === 'boolean' && (!depth || faces.some(f => f !== 'sections'))
+    && (!('depth_color' in projection) || (depth && isRgb(ink)))
+}
+
 function validGridPen(value: unknown): boolean {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return false
   const line = value as ChartGridPen
@@ -681,11 +840,12 @@ function keysAllowed<T>(obj: T, allowed: readonly string[]): obj is T & object {
     && Object.keys(obj).every(k => allowed.includes(k))
 }
 
-/** Header references shared by axis titles, group ticks and page text. */
+/** Header references shared by axis titles, projected titles, group ticks and page text. */
 export function worksheetCaptionParts(model: ChartModel): WorksheetCaptionPart[] {
   const parts = (model.texts ?? []).flatMap(title => title.caption_parts ?? [])
   for (const axis of model.axes) {
     parts.push(...Object.values(axis.axis_label_links ?? {}))
+    for (const title of axis.spatial_titles ?? []) if (title.worksheet_label) parts.push(title.worksheet_label)
     for (const source of Object.values(axis.row_tick_labels ?? {})) if (Array.isArray(source)) parts.push(...source)
   }
   return parts.filter((part): part is WorksheetCaptionPart => typeof part !== 'string')
@@ -713,6 +873,9 @@ export function validateChartModel(model: unknown): ChartVerdict {
   const axes = m.axes
   if (!Array.isArray(axes) || axes.length === 0) return invalid()
   const axesById = new Map<string, ChartAxes>()
+  const volumeAxes = new Set(Array.isArray(m.series)
+    ? m.series.filter(s => s && typeof s === 'object' && ('bar_volume' in s || 'height_surface' in s || (s.bar_plane && typeof s.bar_plane === 'object' && ('shape' in s.bar_plane || 'shape_source' in s.bar_plane)))).map(s => s.axes)
+    : [])
   const pairedHosts = new Set<string>()
   for (const raw of axes) {
     const ax = raw as Record<string, unknown>
@@ -727,6 +890,122 @@ export function validateChartModel(model: unknown): ChartVerdict {
       for (const [dim, part] of Object.entries(links)) {
         if (!isWorksheetCaptionPart(part) || typeof ax[dim + 'label'] !== 'string'
           || (dim === 'x' && 'right_y_of' in ax)) return invalid()
+      }
+    }
+    if ('spatial_titles' in ax) {
+      const titles = ax.spatial_titles as ChartAxes['spatial_titles']
+      if (!(ax.depth_projection as ChartAxes['depth_projection'])?.camera || !Array.isArray(titles) || !titles.length || titles.length > 6) return invalid()
+      for (const t of titles) {
+        if (!keysAllowed(t, contract.SPATIAL_TITLE_KEYS)
+          || ('worksheet_label' in t && (!isWorksheetCaptionPart(t.worksheet_label) || 'header' in t || 'column' in t))
+          || !['x', 'y', 'z'].includes(t.axis) || typeof t.text !== 'string' || typeof t.visible !== 'boolean'
+          || ('orientation' in t && ((t.orientation !== 'axis_plane' && t.orientation !== 'screen')
+            || !(ax.depth_projection as ChartAxes['depth_projection'])?.camera?.spatial_ticks || !Array.isArray(t.sides)
+            || ((ax.depth_projection as ChartAxes['depth_projection'])?.camera?.floor_axes
+              ? !['x', 'z'].includes(t.axis) || !t.sides.every(v => v === 0 || v === 1) || t.sides[t.axis === 'x' ? 0 : 1] !== 0
+              : !t.sides.includes('front') || !t.sides.includes('back'))))
+          || !isFiniteNumber(t.fontsize) || t.fontsize <= 0 || t.fontsize > 32767 || !isFiniteNumber(t.rotation) || !isFiniteNumber(t.tick_gap) || t.tick_gap < 0
+          || ('tick_fontsize' in t && (!isFiniteNumber(t.tick_fontsize) || t.tick_fontsize <= 0 || t.tick_fontsize > 32767))
+          || !Array.isArray(t.sides) || t.sides.length !== 2 || !t.sides.every(v => v === 'front' || v === 'back' || (isFiniteNumber(v) && v >= 0 && v <= 1))
+          || !Array.isArray(t.offset_em) || t.offset_em.length !== 2 || !t.offset_em.every(isFiniteNumber)
+          || (('column' in t || 'header' in t) && (typeof t.column !== 'string' || !t.column.length || !t.header || !['label', 'unit', 'comment', 'parameter'].includes(t.header)))) return invalid()
+      }
+    }
+    if ('depth_projection' in ax) {
+      const p = ax.depth_projection as ChartAxes['depth_projection']
+      if (!keysAllowed(p, contract.DEPTH_PROJECTION_KEYS)
+        || !(p.camera ? [p.limits] : [p.limits, p.offset]).every(pair => Array.isArray(pair) && pair.length === 2 && pair.every(isFiniteNumber))
+        || p.limits[0] >= p.limits[1] || !Number.isFinite(p.limits[1] - p.limits[0])
+        || !isFiniteNumber(p.step) || p.step <= 0 || (p.limits[1] - p.limits[0]) / p.step > 1000
+        || !p.limits.every(v => Number.isFinite(v / p.step)) || (('source' in p || !p.camera) && !['label', 'unit', 'comment', 'parameter'].includes(p.source as string))
+        || ((ax.kind ?? 'numeric') !== 'numeric' && !(ax.kind === 'categorical' && p.camera && volumeAxes.has(ax.id))) || 'y_stack' in ax || 'right_y_of' in ax) return invalid()
+      if ('secondary_z' in p) {
+        const z = p.secondary_z
+        if (!p.camera?.axis_edges || !keysAllowed(z, contract.SECONDARY_DEPTH_AXIS_KEYS) ||
+          ('minor_count' in z && (!p.camera.spatial_ticks?.minor || !Number.isInteger(z.minor_count) || z.minor_count! < 0 || z.minor_count! > 255)) ||
+          !Array.isArray(z.limits) || z.limits.length !== 2 || !z.limits.every(isFiniteNumber) ||
+          !isFiniteNumber(z.step) || z.step <= 0 || z.limits[0] >= z.limits[1] ||
+          (z.limits[1] - z.limits[0]) / z.step > 1000 || !z.limits.every(v => Number.isFinite(v / z.step)) ||
+          !Array.isArray(z.sides) || z.sides.length !== 2 || !z.sides.every(s => s === 'front' || s === 'back') ||
+          (p.camera.spatial_ticks && z.sides[0] === z.sides[1])) return invalid()
+      }
+      if ('camera' in p) {
+        const camera = p.camera
+        const vector = (v: unknown, n: number) => Array.isArray(v) && v.length === n && v.every(num => isFiniteNumber(num) && Math.abs(num) <= 100)
+        if (!keysAllowed(camera, contract.ORTHOGRAPHIC_CAMERA_KEYS)
+          || ('back_planes' in camera && (!camera.back_planes || !camera.axis_edges
+            || !keysAllowed(camera.back_planes, contract.CAMERA_BACKPLANES_KEYS) || !Object.keys(camera.back_planes).length
+            || Object.values(camera.back_planes).some(ink => typeof ink !== 'string' || (ink !== 'none' && !/^#[a-fA-F0-9]{8}$/.test(ink)))))
+          || ('floor_plane' in camera && camera.floor_plane !== 'xy')
+          || ('light' in camera && (!keysAllowed(camera.light, contract.DIRECTIONAL_LIGHT_KEYS) || !vector(camera.light.direction, 3) || camera.light.direction.some(v => Math.abs(v) > 1) || Math.abs(Math.hypot(...camera.light.direction) - 1) > 1e-6 || !vector(camera.light.rgb, 3) || camera.light.rgb.some(v => v < 0 || v > 1)))
+          || ('clip_margin' in camera && (!('clip_volume' in camera) || !isFiniteNumber(camera.clip_margin) || camera.clip_margin < 0))
+          || ('z_grid_faces' in camera && (!camera.axis_edges || !Array.isArray(camera.z_grid_faces) || camera.z_grid_faces.some(f => f !== 'xz' && f !== 'yz') || new Set(camera.z_grid_faces).size !== camera.z_grid_faces.length))
+          || ('axis_edges' in camera && (!Array.isArray(camera.axis_edges) || camera.axis_edges.length !== 3 || camera.axis_edges.some(pair =>
+            !Array.isArray(pair) || pair.length !== 2 || !['front', 'back'].includes(pair[0])
+            || (pair[1] !== 'front' && pair[1] !== 'back' && !(camera.spatial_ticks?.edges && (pair[1] === 0 || pair[1] === 1))))))
+          || ('depth_labels' in camera && typeof camera.depth_labels !== 'boolean')
+          || ('marker_scale' in camera && (!('clip_volume' in camera) || !isFiniteNumber(camera.marker_scale) || camera.marker_scale <= 0))
+          || ('clip_volume' in camera && (!Array.isArray(camera.clip_volume) || camera.clip_volume.length !== 3
+            || !camera.clip_volume.every(v => Array.isArray(v) && v.length === 2 && v.every(isFiniteNumber) && v[0] < v[1])))
+          || ('perspective' in camera && (!keysAllowed(camera.perspective, contract.PERSPECTIVE_CAMERA_KEYS)
+            || !isFiniteNumber(camera.perspective.distance) || camera.perspective.distance <= 0
+            || !Array.isArray(camera.perspective.clip) || camera.perspective.clip.length !== 2
+            || !camera.perspective.clip.every(isFiniteNumber) || !(0 < camera.perspective.clip[0] && camera.perspective.clip[0] < camera.perspective.clip[1])))
+          || ('view' in camera && (!keysAllowed(camera.view, contract.ORTHOGRAPHIC_VIEW_KEYS)
+            || !isFiniteNumber(camera.view.elev) || Math.abs(camera.view.elev) > 90
+            || !isFiniteNumber(camera.view.azim) || Math.abs(camera.view.azim) > 180
+            || !isFiniteNumber(camera.view.roll) || Math.abs(camera.view.roll) > 180))
+          || ['offset', 'edges', 'grid_planes'].some(key => key in p)
+          || !Array.isArray(camera.basis) || camera.basis.length !== 3 || !camera.basis.every(v => vector(v, 3))
+          || !vector(camera.anchor, 2) || !vector(camera.extent, 2) || camera.extent.some(v => v < 0.0001)
+          || (('group_source' in camera || 'palette' in camera) && (!['comment', 'label', 'unit'].includes(camera.group_source ?? '') || !Array.isArray(camera.palette) || !camera.palette.length || camera.palette.length > 1024 || !camera.palette.every(isRgb)))
+          || (camera.floor !== 'none' && !isRgb(camera.floor)) || !Array.isArray(camera.planes) || camera.planes.length > 1000
+          || !camera.planes.every(plane => keysAllowed(plane, contract.CAMERA_PLANE_KEYS) && (('value' in plane) !== ('fraction' in plane)) && isFiniteNumber('value' in plane ? plane.value : plane.fraction) && (plane.color === 'none' || isRgb(plane.color)))) return invalid()
+        if ('floor_axes' in camera) {
+          const f = camera.floor_axes
+          if (!keysAllowed(f, contract.FIXED_FLOOR_AXES_KEYS) || camera.axis_edges || !camera.spatial_ticks || camera.floor_plane
+            || !['numeric', 'worksheet'].includes(f.x_labels) || ![f.x, f.z].every(s => Array.isArray(s) && s.length === 2 && s.every(v => ['none', 'line', 'labels', 'both'].includes(v)))
+            || !Array.isArray(f.grid) || !f.grid.every(d => d === 'x' || d === 'z') || new Set(f.grid).size !== f.grid.length
+            || ('headers' in f && (!Array.isArray(f.headers) || !f.headers.length || f.headers.length > 1000
+              || !f.headers.every(h => keysAllowed(h, contract.DEPTH_LABEL_KEYS) && typeof h.column === 'string' && h.column && typeof h.fallback === 'string' && h.fallback)))) return invalid()
+        }
+        if ('base_xy_axes' in camera && (camera.base_xy_axes !== true || !camera.spatial_ticks || camera.floor_axes || camera.axis_edges)) return invalid()
+        if ('spatial_ticks' in camera) {
+          const t = camera.spatial_ticks
+          if ((!camera.floor_axes && !camera.axis_edges && !camera.base_xy_axes) || camera.axis_edges?.some(pair => pair[0] === pair[1])
+            || !keysAllowed(t, contract.PROJECTED_TICKS_KEYS)
+            || !isFiniteNumber(t.length) || t.length < 0 || t.length > 6553.5
+            || typeof t.inward !== 'boolean' || typeof t.outward !== 'boolean' || typeof t.marks_in_plane !== 'boolean' || typeof t.labels_in_plane !== 'boolean'
+            || (t.labels !== 'numeric' && !(t.labels === 'auto_numeric' && camera.axis_edges) && t.labels !== (camera.base_xy_axes ? 'degrees_minutes' : 'worksheet'))) return invalid()
+          if ('edges' in t && (!camera.axis_edges || p.secondary_z || camera.z_grid_faces || camera.back_planes
+            || 'depth_labels' in camera || camera.floor_plane || !Array.isArray(t.edges) || t.edges.length !== 3
+            || t.edges.some(pair => !Array.isArray(pair) || pair.length !== 2
+              || !['both', 'line'].includes(pair[0]) || !['none', 'line'].includes(pair[1]))
+            || !t.edges.some(pair => pair[0] === 'both'))) return invalid()
+          if ('minor' in t) {
+            const m = t.minor
+            if ((!camera.axis_edges && !camera.floor_axes) || !keysAllowed(m, contract.MINOR_TICKS_KEYS)
+              || !isFiniteNumber(m.length) || m.length < 0 || m.length > 6553.5
+              || typeof m.inward !== 'boolean' || typeof m.outward !== 'boolean'
+              || !Number.isInteger(m.depth_count) || m.depth_count < 0 || m.depth_count > 255) return invalid()
+          }
+        }
+        if ('clip_volume' in camera || 'axis_edges' in camera || 'floor_axes' in camera || 'base_xy_axes' in camera || volumeAxes.has(ax.id)) {
+          const [[a, b, c], [d, e, f], [g, h, i]] = camera.basis
+          const det = a * (e * i - f * h) - b * (d * i - f * g) + c * (d * h - e * g)
+          const norms = camera.basis.reduce((n, row) => n * Math.max(...row.map(Math.abs)), 1)
+          if (Math.abs(det) <= 1e-12 * norms) return invalid()
+        }
+      }
+      if ('grid_planes' in p && (!Array.isArray(p.grid_planes) || !p.grid_planes.every(v => ['xy', 'yz', 'xz'].includes(v)) || new Set(p.grid_planes).size !== p.grid_planes.length)) return invalid()
+      if ('edges' in p) {
+        if (!keysAllowed(p.edges, contract.DEPTH_EDGES_KEYS)) return invalid()
+        for (const side of ['near', 'far'] as const) {
+          const edge = p.edges[side]
+          if (!keysAllowed(edge, contract.DEPTH_EDGE_KEYS)
+            || typeof edge.visible !== 'boolean' || ![edge.color, edge.label_color].every(isRgb)
+            || ![edge.linewidth, edge.length, edge.label_size].every(v => isFiniteNumber(v) && v >= 0)) return invalid()
+        }
       }
     }
     if (typeof ax.id !== 'string' || !ID_RE.test(ax.id)) return invalid()
@@ -757,12 +1036,12 @@ export function validateChartModel(model: unknown): ChartVerdict {
       }
     }
     if ('rotation' in ax && (!isFiniteNumber(ax.rotation) || Math.abs(ax.rotation) > 180 ||
-      (ax.kind ?? 'numeric') !== 'numeric' || 'right_y_of' in ax)) return invalid()
+      (ax.kind ?? 'numeric') !== 'numeric' || 'right_y_of' in ax || 'depth_projection' in ax)) return invalid()
     if ('y_axis_side' in ax && (ax.y_axis_side !== 'right' || 'right_y_of' in ax)) return invalid()
     if ('right_y_of' in ax) {
       const hostId = ax.right_y_of
       const host = typeof hostId === 'string' ? axesById.get(hostId) : undefined
-      if (typeof hostId !== 'string' || !host || pairedHosts.has(hostId) || 'right_y_of' in host ||
+      if (typeof hostId !== 'string' || !host || pairedHosts.has(hostId) || 'right_y_of' in host || ('depth_projection' in host && !host.depth_projection?.camera) ||
         !['numeric', 'categorical'].includes(host.kind ?? 'numeric') ||
         (['rect', 'xlim', 'xscale', 'invert_x', 'kind', 'category_column', 'categories'] as const).some(k =>
           JSON.stringify(ax[k]) !== JSON.stringify(host[k]))) return invalid()
@@ -815,11 +1094,17 @@ export function validateChartModel(model: unknown): ChartVerdict {
     if ('direction_arrows' in ax) {
       const arrows = ax.direction_arrows
       if (!Array.isArray(arrows) || !arrows.length || arrows.length > 256) return invalid()
+      const linkedAxes = new Set<string>()
       for (const arrow of arrows) {
         if (!keysAllowed(arrow, contract.DIRECTION_ARROW_KEYS) || !validGridPen(arrow.pen)) return invalid()
         if ('space' in arrow && ((arrow.space !== 'data' && arrow.space !== 'figure' && arrow.space !== 'axes') || 'tick_axis' in arrow
-          || (ax.kind ?? 'numeric') !== 'numeric' || ax.xscale !== 'linear' || ax.yscale !== 'linear')) return invalid()
-        if ('tick_axis' in arrow) return invalid()
+          || (ax.kind ?? 'numeric') !== 'numeric' || ax.xscale !== 'linear' || ax.yscale !== 'linear'
+          || 'depth_projection' in ax)) return invalid()
+        if ('tick_axis' in arrow) {
+          const dim = arrow.tick_axis
+          if (ax.component_layout !== 'cyclic' || (dim !== 'x' && dim !== 'y' && dim !== 'z') || linkedAxes.has(dim)) return invalid()
+          linkedAxes.add(dim)
+        }
         for (const key of ['start', 'end', 'head_pt']) {
           const pair = arrow[key]
           if (!Array.isArray(pair) || pair.length !== 2 || !pair.every(isFiniteNumber)) return invalid()
@@ -830,11 +1115,14 @@ export function validateChartModel(model: unknown): ChartVerdict {
         if (arrow.start[0] === arrow.end[0] && arrow.start[1] === arrow.end[1]) return invalid()
       }
     }
+    if ('component_layout' in ax && (ax.kind !== 'ternary' || ax.component_layout !== 'cyclic'
+      || !ax.linear_ticks || typeof ax.linear_ticks !== 'object'
+      || !('x' in ax.linear_ticks && 'y' in ax.linear_ticks && 'z' in ax.linear_ticks))) return invalid()
     if ('linear_ticks' in ax) {
       const policies = ax.linear_ticks
-      if (!keysAllowed(policies, contract.XY_KEYS)) return invalid()
+      if (!keysAllowed(policies, ax.kind === 'ternary' ? contract.XYZ_KEYS : contract.XY_KEYS)) return invalid()
       for (const [dim, policy] of Object.entries(policies)) {
-        if (ax[dim + 'scale'] !== 'linear' || !keysAllowed(policy, contract.LINEAR_INTERVAL_POLICY_KEYS) || !Number.isInteger(policy.max_intervals) ||
+        if ((dim !== 'z' && ax[dim + 'scale'] !== 'linear') || !keysAllowed(policy, contract.LINEAR_INTERVAL_POLICY_KEYS) || !Number.isInteger(policy.max_intervals) ||
           policy.max_intervals < 2 || policy.max_intervals > 1000 || !Number.isInteger(policy.minor_count) ||
           policy.minor_count < 0 || policy.minor_count > 255) return invalid()
       }
@@ -931,7 +1219,7 @@ export function validateChartModel(model: unknown): ChartVerdict {
         || !isFiniteNumber(geometry.length_scale) || geometry.length_scale <= 0 || geometry.length_scale > 10
         || ('minor_arm_step' in geometry && (!isFiniteNumber(geometry.minor_arm_step) || geometry.minor_arm_step <= 0))
         || !ax.tick_marks || !Object.keys(ax.tick_marks).length
-        || !['numeric', 'categorical'].includes(String(ax.kind ?? 'numeric'))) return invalid()
+        || !['numeric', 'categorical'].includes(String(ax.kind ?? 'numeric')) || 'depth_projection' in ax) return invalid()
     }
     if ('date_tick_unit_pt' in ax && (
       !isFiniteNumber(ax.date_tick_unit_pt) || ax.date_tick_unit_pt < 0.001 || ax.date_tick_unit_pt > 72
@@ -972,23 +1260,31 @@ export function validateChartModel(model: unknown): ChartVerdict {
     if ('tick_label_spines' in ax) {
       const inks = ax.tick_label_spines
       if (!inks || typeof inks !== 'object' || Array.isArray(inks) || !Object.keys(inks).length
-        || !keysAllowed(inks, contract.XY_KEYS)) return invalid()
-      if (!['numeric', 'categorical'].includes(String(ax.kind ?? 'numeric'))
+        || !keysAllowed(inks, contract.XY_KEYS) || 'depth_projection' in ax) return invalid()
+      if (ax.kind === 'polar') {
+        if (!ax.polar || typeof ax.polar !== 'object' || !('rulers' in ax.polar)
+          || Object.entries(inks).some(([dim, side]) => side !== (dim === 'x' ? 'top' : 'left'))) return invalid()
+      } else if (!['numeric', 'categorical'].includes(String(ax.kind ?? 'numeric'))
         || Object.entries(inks).some(([dim, side]) =>
           !(dim === 'x' ? ['bottom', 'top'] : ['left', 'right']).includes(side))) return invalid()
     }
+    const baseTicks = ax.kind === 'ternary' && !!(ax.linear_ticks as ChartAxes['linear_ticks'])?.z
     if ('tick_marks' in ax) {
       const groups = ax.tick_marks
-      if (!keysAllowed(groups, contract.TICK_GROUP_KEYS)) return invalid()
+      const camera = (ax.depth_projection as ChartAxes['depth_projection'])?.camera
+      const depthTicks = !!camera?.spatial_ticks && !camera.base_xy_axes && camera.depth_labels !== false
+        && camera.spatial_ticks.edges?.[2]?.[0] !== 'line'
+      if (!keysAllowed(groups, baseTicks || depthTicks ? contract.DEPTH_TICK_GROUP_KEYS : contract.TICK_GROUP_KEYS)) return invalid()
       for (const [group, marks] of Object.entries(groups)) {
         if (!keysAllowed(marks, contract.TICK_MARKS_KEYS)
           || ('length' in marks && (!isFiniteNumber(marks.length) || marks.length < 0
             || (group.endsWith('_minor') && Object.keys(ax.minor_tick_length_ratio || {}).includes(group[0]))))
           || ('color' in marks && (marks.color === 'spine'
             ? (!['numeric', 'categorical'].includes(String(ax.kind ?? 'numeric'))
-              || (marks.near && marks.far))
+              || 'depth_projection' in ax || group.startsWith('z_') || (marks.near && marks.far))
             : !isRgb(marks.color)))
           || ('width' in marks && (!isFiniteNumber(marks.width) || marks.width < 0))
+          || (depthTicks && group.startsWith('z_') && marks.far)
           || typeof marks.near !== 'boolean' || typeof marks.far !== 'boolean'
           || !['in', 'out', 'inout'].includes(marks.direction)) return invalid()
       }
@@ -1018,11 +1314,12 @@ export function validateChartModel(model: unknown): ChartVerdict {
         || !isRgb(stroke.color)
         || !isFiniteNumber(stroke.linewidth) || stroke.linewidth < 0) return invalid()
     }
+    if ('spatial_major_grid' in ax && ('gridlines' in ax || !validSpatialGrid(ax.spatial_major_grid as ChartAxes['spatial_major_grid'], (ax.depth_projection as ChartAxes['depth_projection'])?.camera))) return invalid()
     if ('grid_dash_stroke' in ax && (!ax.gridlines || !Object.keys(ax.gridlines).length
-      || !validDashStroke(ax.grid_dash_stroke, true))) return invalid()
+      || 'depth_projection' in ax || ('polar' in ax && !(ax.polar && typeof ax.polar === 'object' && 'radial_grid' in ax.polar)) || !validDashStroke(ax.grid_dash_stroke, true))) return invalid()
     if ('gridlines' in ax) {
       const groups = ax.gridlines
-      if (!keysAllowed(groups, contract.TICK_GROUP_KEYS)) return invalid()
+      if (!keysAllowed(groups, baseTicks ? contract.DEPTH_TICK_GROUP_KEYS : 'depth_projection' in ax ? contract.PROJECTED_GRID_KEYS : contract.TICK_GROUP_KEYS)) return invalid()
       if (!Object.values(groups).every(validGridPen)) return invalid()
     }
     const rect = ax.rect
@@ -1056,6 +1353,89 @@ export function validateChartModel(model: unknown): ChartVerdict {
     }
     const axisKind = ('kind' in ax ? ax.kind : 'numeric') as ChartAxisKind
     if (!contract.AXIS_KINDS.includes(axisKind)) return invalid()
+    if ((axisKind === 'polar') !== ('polar' in ax)) return invalid()
+    if ('inner_angular_axis' in ax) {
+      const ring = ax.inner_angular_axis as Record<string, unknown> | null
+      if (axisKind !== 'polar' || !ax.polar || typeof ax.polar !== 'object' || !('bar_inner_ratio' in ax.polar)
+        || !keysAllowed(ring, contract.INNER_ANGULAR_AXIS_KEYS)
+        || (ring.units !== 'percent' && ring.units !== 'radius') || !isFiniteNumber(ring.position)
+        || typeof ring.visible !== 'boolean' || !isRgb(ring.color)
+        || !isFiniteNumber(ring.linewidth) || ring.linewidth < 0) return invalid()
+    }
+    if (axisKind === 'polar') {
+      if (!keysAllowed(ax, contract.POLAR_AXES_KEYS)) return invalid()
+      const p = ax.polar as Record<string, unknown> | null
+      if (!p || typeof p !== 'object' || (!('angle_scale' in p) && !('angular_category' in p) && !('sector_column' in p) && !('bar_inner_ratio' in p) && (!isFiniteNumber(p.label_angle_deg) || p.label_angle_deg < 0 || p.label_angle_deg >= 360))
+        || (ax.xlim as number[])[0] !== 0 || (ax.xlim as number[])[1] !== 2 * Math.PI
+        || ax.xscale !== 'linear' || ax.yscale !== 'linear' || ax.invert_x || ax.invert_y) return invalid()
+      const [lo, hi] = ax.ylim as number[]
+      if ('angle_scale' in p) {
+        const s = p.angle_scale as Record<string, unknown> | null
+        if (!keysAllowed(p, contract.CALIBRATED_POLAR_AXES_KEYS) || !keysAllowed(s, contract.ANGULAR_SCALE_KEYS)
+          || !isFiniteNumber(s.period) || s.period <= 0 || !isFiniteNumber(s.zero_deg) || s.zero_deg < 0 || s.zero_deg >= 360
+          || typeof s.clockwise !== 'boolean' || lo !== 0 || hi <= 0) return invalid()
+        if ('radial_grid' in p) {
+          const g = p.radial_grid as Record<string, unknown> | null
+          if (!keysAllowed(g, contract.RADIAL_GRID_KEYS) || !('angular_ticks' in p)
+            || !ax.gridlines || !Object.keys(ax.gridlines).length || !isFiniteNumber(g.step) || g.step < 0
+            || ('count' in g && (!isFiniteNumber(g.count) || !Number.isInteger(g.count) || g.count < 0 || g.count > 65535))
+            || !isFiniteNumber(g.minor_count) || !Number.isInteger(g.minor_count) || g.minor_count < 0 || g.minor_count > 255) return invalid()
+        }
+        if ('angular_ticks' in p) {
+          const t = p.angular_ticks as Record<string, unknown> | null
+          if (!keysAllowed(t, contract.ANGULAR_TICKS_KEYS)
+            || !isFiniteNumber(t.end) || !isFiniteNumber(t.step) || t.step <= 0 || !(t.end > 0 && t.end < s.period)
+            || ('label_background' in t && !isRgb(t.label_background))
+            || !isFiniteNumber(t.max_intervals) || !Number.isInteger(t.max_intervals) || t.max_intervals < 1 || t.max_intervals > 256
+            || ('count' in t && (!isFiniteNumber(t.count) || !Number.isInteger(t.count) || t.count < 0 || t.count > 65535))
+            || !isFiniteNumber(t.automatic_step) || !(t.automatic_step > 0 && t.automatic_step <= t.end) || t.end / t.automatic_step > t.max_intervals
+            || !isFiniteNumber(t.inset_em) || t.inset_em < 0 || t.inset_em > 20
+            || !isFiniteNumber(t.mark_offset) || t.mark_offset < 0 || t.mark_offset > 5) return invalid()
+          if ('rim' in t) {
+            const r = t.rim as Record<string, unknown> | null
+            if (!keysAllowed(r, contract.ANGULAR_RIM_KEYS)
+              || typeof r.visible !== 'boolean' || !isRgb(r.color)
+              || !isFiniteNumber(r.linewidth) || r.linewidth < 0
+              || ![r.major, r.minor].every(v => v === null || v === 'in' || v === 'out' || v === 'inout')
+              || !isFiniteNumber(r.minor_count) || !Number.isInteger(r.minor_count) || r.minor_count < 0 || r.minor_count > 255
+              || !isFiniteNumber(r.length_scale) || !(r.length_scale > 0 && r.length_scale <= 10)
+              || !isFiniteNumber(r.outside_label_offset) || r.outside_label_offset < 0 || r.outside_label_offset > 5
+              || !isFiniteNumber(r.minor_ratio) || r.minor_ratio <= 0 || r.minor_ratio > 1) return invalid()
+          }
+        }
+      } else if ('bar_inner_ratio' in p) {
+        if (!keysAllowed(p, contract.RADIAL_BAR_AXES_KEYS) || !isFiniteNumber(p.bar_inner_ratio)
+          || p.bar_inner_ratio < 0 || p.bar_inner_ratio > 1 || lo !== 0 || hi <= lo) return invalid()
+      } else if ('sector_column' in p) {
+        if (!keysAllowed(p, contract.MATRIX_POLAR_AXES_KEYS) || typeof p.sector_column !== 'string' || !p.sector_column
+          || !isRgb(p.rim_color)
+          || !isFiniteNumber((ax.tick_marks as ChartAxes['tick_marks'])?.x_major?.width) || lo < 0 || hi <= lo) return invalid()
+      } else if ('angular_category' in p) {
+        if (!keysAllowed(p, contract.CATEGORICAL_POLAR_KEYS)
+          || typeof p.angular_category !== 'string' || !p.angular_category || typeof p.radial_category !== 'string' || !p.radial_category
+          || !isFiniteNumber(p.angular_period) || !Number.isInteger(p.angular_period) || p.angular_period < 2 || p.angular_period > 360
+          || !isFiniteNumber(p.inner_ratio) || p.inner_ratio < 0 || p.inner_ratio > 1 || !isFiniteNumber(p.radial_step)
+          || p.radial_step < 1 || !Number.isInteger(p.radial_step) || hi <= lo || !Number.isFinite(hi - lo)) return invalid()
+      } else if ('spoke_column' in p) {
+        if (!keysAllowed(p, contract.RADAR_KEYS) || (typeof p.spoke_column !== 'string' || !p.spoke_column)
+          || !isFiniteNumber(p.radial_step) || p.radial_step < 0 || (!p.radial_step && !('rulers' in p)) || hi <= lo || !Number.isFinite(hi-lo)) return invalid()
+        if ('rulers' in p) {
+          const rulers = p.rulers as Record<string, unknown> | null
+          const marks = ax.tick_marks as ChartAxes['tick_marks']
+          if (!keysAllowed(rulers, contract.POLAR_RULERS_KEYS)
+            || !isFiniteNumber(rulers.unit_pt) || rulers.unit_pt < 0.001 || rulers.unit_pt > 72
+            || p.label_angle_deg !== 90 || !isFiniteNumber(rulers.length_scale) || rulers.length_scale <= 0 || rulers.length_scale > 10
+            || !marks?.x_major || !marks.y_major || Object.keys(marks).length !== 2 || marks.x_major.near || marks.y_major.far
+            || [marks.x_major, marks.y_major].some(m => m.color === undefined || m.width === undefined || m.length === undefined)
+            || [rulers.inward, rulers.outward].some(v => !isFiniteNumber(v) || v < 0 || v > 10)
+            || [rulers.x_offset_em, rulers.y_offset_em].some(pair => !Array.isArray(pair) || pair.length !== 2
+              || pair.some(v => !isFiniteNumber(v) || Math.abs(v) > 10))) return invalid()
+        }
+      } else if (!keysAllowed(p, contract.POLAR_INTERVALS_KEYS)
+        || !isFiniteNumber(p.angular_step_deg) || p.angular_step_deg < 1 || p.angular_step_deg > 360
+        || !isFiniteNumber(p.radial_intervals) || !Number.isInteger(p.radial_intervals) || p.radial_intervals < 1 || p.radial_intervals > 100
+        || lo !== 0 || hi <= 0) return invalid()
+    }
     if ('y_category_column' in ax && (ax.yscale !== 'linear'
       || typeof ax.y_category_column !== 'string')) return invalid()
     if ('category_column' in ax) {
@@ -1083,11 +1463,25 @@ export function validateChartModel(model: unknown): ChartVerdict {
     if (!Array.isArray(m.texts)) return invalid()
     for (const item of m.texts) {
       if (!keysAllowed(item, contract.PAGE_TEXT_KEYS)
+          || ('font_cell_anchor' in item && (
+            !item.font_cell_edge || !keysAllowed(item.font_cell_anchor, contract.FONT_CELL_ANCHOR_KEYS)
+            || !isFiniteNumber(item.font_cell_anchor.x) || !isFiniteNumber(item.font_cell_anchor.y)
+            || !axesById.has(item.font_cell_anchor.axes)
+          ))
+          || ('font_cell_edge' in item && ((item.font_cell_edge !== 'top' && item.font_cell_edge !== 'bottom') || ['series_end', 'data_anchor', 'bar_value', 'cell_value'].some(k => k in item)))
           || ('end_at_right' in item && (item.end_at_right !== true || !('series_end' in item)))
           || typeof item.id !== 'string' || !ID_RE.test(item.id) || typeof item.text !== 'string'
           || typeof item.node !== 'string' || !item.node || !isFiniteNumber(item.x) || !isFiniteNumber(item.y)
           || !isFiniteNumber(item.fontsize) || item.fontsize <= 0
           || !((('series_end' in item || 'bar_value' in item) && item.color === 'auto') || isRgb(item.color))) return invalid()
+      if ('base_tick_clearance' in item) {
+        const clear = item.base_tick_clearance
+        if (!keysAllowed(clear, contract.BASE_TICK_CLEARANCE_KEYS) || item.font_cell_edge !== 'top'
+          || (item.font_cell_anchor && item.font_cell_anchor.axes !== clear.axes)
+          || !isFiniteNumber(clear.unit_pt) || clear.unit_pt <= 0) return invalid()
+        const axis = axesById.get(clear.axes)
+        if (axis?.kind !== 'ternary' || !axis.linear_ticks?.z) return invalid()
+      }
       if ('caption_parts' in item) {
         const parts = item.caption_parts
         if (!Array.isArray(parts) || !parts.some(p => typeof p === 'object')
@@ -1201,11 +1595,22 @@ export function validateChartModel(model: unknown): ChartVerdict {
   if (!keysAllowed(ds, contract.DATASET_KEYS)) return invalid()
   const rawColumns = ds.columns
   if (typeof rawColumns !== 'object' || rawColumns === null || Array.isArray(rawColumns)) return invalid()
+  for (const axis of axes as ChartAxes[]) {
+    if (axis.depth_projection?.camera?.floor_axes?.headers?.some(h => !Object.hasOwn(rawColumns, h.column))) return invalid()
+  }
   const series = m.series
   if (!Array.isArray(series)) return invalid()
   const nullableColumns = new Set<string>()
+  if (Array.isArray(m.tables)) {
+    for (const t of m.tables) if (Array.isArray(t?.columns)) {
+      for (const k of t.columns) if (typeof k === 'string') nullableColumns.add(k)
+    }
+  }
   for (const s of series) {
     if (s?.kind === 'bar' && 'indexed_stack' in s && typeof s.y === 'string') nullableColumns.add(s.y)
+    if (s?.square_cells) {
+      for (const key of [s.square_cells.label?.column, s.square_cells.scale?.column]) if (typeof key === 'string') nullableColumns.add(key)
+    }
     if (s?.skip_missing === true || s?.missing_rows !== undefined) {
       if (typeof s.x === 'string') nullableColumns.add(s.x)
       if (typeof s.y === 'string') nullableColumns.add(s.y)
@@ -1294,12 +1699,12 @@ export function validateChartModel(model: unknown): ChartVerdict {
     if ('bound_guides' in ax) {
       const bounds = ax.bound_guides
       if (!keysAllowed(bounds, contract.AXIS_BOUNDARY_GUIDES_KEYS) || !Object.keys(bounds).length
-        || !['numeric', 'categorical'].includes(ax.kind ?? 'numeric')
+        || !['numeric', 'categorical'].includes(ax.kind ?? 'numeric') || 'depth_projection' in ax
         || !Object.values(bounds).every(validGridPen)) return invalid()
     }
     if ('power_guides' in ax) {
       const guides = ax.power_guides
-      if ((ax.kind ?? 'numeric') !== 'numeric' ||
+      if ((ax.kind ?? 'numeric') !== 'numeric' || 'depth_projection' in ax ||
         !Array.isArray(guides) || guides.length === 0 || guides.length > 256) return invalid()
       for (const guide of guides) {
         if (!keysAllowed(guide, contract.POWER_GUIDE_KEYS) ||
@@ -1311,7 +1716,7 @@ export function validateChartModel(model: unknown): ChartVerdict {
     if ('identity_line' in ax) {
       const line = ax.identity_line
       if (!keysAllowed(line, contract.IDENTITY_LINE_KEYS) ||
-        (ax.kind ?? 'numeric') !== 'numeric' || !validGridPen({ ...line, visible: true })) return invalid()
+        (ax.kind ?? 'numeric') !== 'numeric' || 'depth_projection' in ax || !validGridPen({ ...line, visible: true })) return invalid()
     }
     if ('mean_lines' in ax) {
       const lines = ax.mean_lines
@@ -1324,6 +1729,11 @@ export function validateChartModel(model: unknown): ChartVerdict {
           || !['-', '--', ':', '-.'].includes(line.linestyle) || !isFiniteNumber(line.linewidth) || line.linewidth < 0) return invalid()
         if ([...new Set(line.columns)].some(k => !hasColumn(k) || !columns[k].every(isFiniteNumber))) return reject('chart_data_invalid')
       }
+    }
+    if (ax.polar && 'angular_category' in ax.polar) {
+      const rows = [ax.polar.angular_category, ax.polar.radial_category].map(k => columns[k])
+      if (rows.some(col => !Array.isArray(col) || !col.length || new Set(col).size > 1024 ||
+        !col.every(v => typeof v === 'string' && v.length > 0)) || rows[0].length !== rows[1].length) return reject('chart_data_invalid')
     }
     if (ax.y_category_column !== undefined) {
       const values = columns[ax.y_category_column]
@@ -1390,6 +1800,37 @@ export function validateChartModel(model: unknown): ChartVerdict {
           || columns[name].some((v, i) => v !== columns[view.column][view.start + i])) return reject('chart_data_invalid')
     }
   }
+  if (m.tables !== undefined) {
+    if (!Array.isArray(m.tables)) return invalid()
+    const ids = new Set<string>()
+    let cells = 0
+    for (const v of m.tables) {
+      if (!keysAllowed(v, contract.PAGE_TABLE_KEYS)
+          || ('number_format' in v && v.number_format !== contract.PAGE_TABLE_FORMAT)
+          || ('axes' in v && (typeof v.axes !== 'string' || !axesById.has(v.axes)))
+          || typeof v.id !== 'string' || !ID_RE.test(v.id) || typeof v.node !== 'string' || !v.node
+          || !Array.isArray(v.rect) || v.rect.length !== 4 || !v.rect.every(isFiniteNumber)
+          || v.rect[2] <= 0 || v.rect[3] <= 0
+          || !Array.isArray(v.columns) || !v.columns.length || !v.columns.every(hasColumn)
+          || new Set(v.columns).size !== v.columns.length
+          || !Array.isArray(v.widths) || v.widths.length !== v.columns.length || !v.widths.every((x: unknown) => isFiniteNumber(x) && x > 0)
+          || !Number.isFinite(v.widths.reduce((sum: number, x: number) => sum + x, 0))
+          || !isRgb(v.facecolor)) return invalid()
+      if (ids.has(v.id)) return reject('chart_duplicate_id')
+      ids.add(v.id)
+      const rows = columns[v.columns[0]].length
+      if (!rows || !v.columns.every((k: string) => columns[k].length === rows)) return invalid()
+      cells += rows * v.columns.length
+      if (cells > 4096) return invalid()
+      if ('merged_rows' in v) {
+        const merged = v.merged_rows
+        if (v.columns.length < 3 || !Array.isArray(merged) || !merged.length || merged.length > rows ||
+          !merged.every((r, i) => Number.isInteger(r) && r >= 0 && r < rows && (!i || r > merged[i - 1]) &&
+            v.columns.slice(2).every((k: string) => columns[k][r] === ''))) return invalid()
+      }
+    }
+  }
+
   // 网格（热图/标量场）：矩形、有限数（engine/chartmodel.py grids 同款判据）
   const grids = ds.grids
   const gridWidths = new Map<string, number>()
@@ -1425,6 +1866,9 @@ export function validateChartModel(model: unknown): ChartVerdict {
   }
 
   const priorBars = new Map<string, ChartSeries>()
+  const volumeWidths = new Map<string, { axes: unknown; x: unknown; y: unknown; stack?: string }>()
+  const solidPlanes = new Set<string>()
+  const planeWidths = new Map<string, { axes: unknown; x: unknown }>()
   const lineStyles = new Map<string,object>()
   const bandStyles = new Map<string, object>()
   const groupedScatters = new Map<string, ChartSeries>()
@@ -1436,12 +1880,46 @@ export function validateChartModel(model: unknown): ChartVerdict {
   const indexedBars = new Map<string, { axes: unknown, x: unknown, y: unknown }>()
   const stackOwners = new Map<string, Map<string, string>>()
   const stackAxes = new Map<string, { x: unknown, span: number, steps?: number }>()
+  for (const axis of axes) {
+    const key = axis.polar?.spoke_column
+    if (key !== undefined) {
+      const labels = columns[key]
+      if (!labels || labels.length < 3 || labels.length > 360 || !labels.every(v => typeof v === 'string' && v.length > 0)) return reject('chart_data_invalid')
+    }
+  }
   const summaryTargets = new Set<string>(), summaryInputs = new Set<string>()
   for (const raw of series) {
     const sr = raw as Record<string, unknown> & Pick<ChartSeries, 'id' | 'axes' | 'node'>
     const axis = axesById.get(sr.axes)!
     const soleSeries = membersByAxis.get(sr.axes)!.length === 1
+    const projection = (axis.right_y_of ? axesById.get(axis.right_y_of) : axis)?.depth_projection
     if ('style' in sr && !keysAllowed(sr.style, contract.SERIES_STYLE_KEYS)) return invalid()
+    if ('square_cells' in sr) {
+      const cell = sr.square_cells as ChartSeries['square_cells']
+      const xy = [sr.x, sr.y]
+      if (sr.kind !== 'scatter' || (axis.kind ?? 'numeric') !== 'numeric' || axis.xscale !== 'linear' || axis.yscale !== 'linear'
+        || !keysAllowed(sr, contract.SQUARE_CELL_SERIES_KEYS)
+        || (sr.style !== undefined && (!keysAllowed(sr.style, contract.ALPHA_STYLE_KEYS)))
+        || !keysAllowed(cell, contract.SQUARE_CELLS_KEYS)
+        || !isFiniteNumber(cell.width_x) || cell.width_x < 0 || !isFiniteNumber(cell.unit_pt) || cell.unit_pt < 0.001 || cell.unit_pt > 72
+        || !isFiniteNumber(cell.edgewidth) || cell.edgewidth < 0 || !(cell.edgecolor === 'none' || isRgb(cell.edgecolor))
+        || !(cell.fill === 'none' || cell.fill === 'scale')) return invalid()
+      const label = cell.label
+      if (!keysAllowed(label, contract.SQUARE_LABEL_KEYS)
+        || !(label.anchor === 'center' || label.anchor === 'right') || !Array.isArray(label.offset_pt) || label.offset_pt.length !== 2 || !label.offset_pt.every(isFiniteNumber)
+        || !isFiniteNumber(label.fontsize) || label.fontsize <= 0 || label.fontsize > 512 || typeof label.fontfamily !== 'string' || !label.fontfamily
+        || !['normal', 'bold'].includes(label.fontweight) || !(label.color === 'contrast' || isRgb(label.color))) return invalid()
+      const scale = cell.scale
+      if (('scale' in cell) !== (cell.fill === 'scale' || label.color === 'contrast')) return invalid()
+      if ('scale' in cell && (!keysAllowed(scale, contract.SQUARE_PALETTE_KEYS)
+        || !('missing_color' in scale) || !validChartPalette(scale) || !validColorScaleLayout(scale,'cbar_node' in sr))) return invalid()
+      if ('cbar_node' in sr && !scale?.colorbar_rect) return invalid()
+      if (typeof label.column !== 'string' || !label.column || (scale && (typeof scale.column !== 'string' || !scale.column))) return invalid()
+      const n = columns[sr.x as string]?.length
+      if (!n || xy.some(key => !hasColumn(key) || columns[key].length !== n || !columns[key].every(isFiniteNumber))
+        || !hasColumn(label.column) || !columns[label.column].length || columns[label.column].length > n
+        || (scale && (!hasColumn(scale.column) || !columns[scale.column].length || columns[scale.column].length > n || !columns[scale.column].every(v => v === '' || isFiniteNumber(v))))) return reject('chart_data_invalid')
+    }
     if ('marker_geometry' in sr) {
       const geometry = sr.marker_geometry
       if ((sr.kind !== 'scatter' && sr.kind !== 'line') || !keysAllowed(sr, 'event_span' in sr ? contract.EVENT_SERIES_KEYS : contract.MARKER_GEOMETRY_SERIES_KEYS) || !validMarkers(geometry, true)) return invalid()
@@ -1462,10 +1940,18 @@ export function validateChartModel(model: unknown): ChartVerdict {
     }
     if ('connection' in sr && (sr.kind !== 'line' || !contract.LINE_CONNECTIONS.some(c => c === sr.connection)
       || (axis.kind ?? 'numeric') !== 'numeric')) return invalid()
+    if (sr.connection === 'akima') {
+      const a = sr.bar_anchor as ChartSeries['bar_anchor']
+      if (a?.color !== 'face') return invalid()
+      if (!hasColumn(sr.x)) return reject('chart_data_invalid')
+      const xs = columns[sr.x]
+      if (axis.row_tick_labels?.x !== sr.x &&
+          !(xs.every(isFiniteNumber) && (xs.every((x, i) => !i || x > xs[i-1]) || xs.every((x, i) => !i || x < xs[i-1])))) return reject('chart_data_invalid')
+    }
     if ('event_span' in sr) {
       const span = sr.event_span as Partial<NonNullable<ChartSeries['event_span']>> | null
       if (sr.kind !== 'line' || 'connection' in sr || 'y_offset' in sr || 'bar_anchor' in sr ||
-        !span || typeof span !== 'object' || (axis.kind ?? 'numeric') !== 'numeric' ||
+        !span || typeof span !== 'object' || ((axis.kind ?? 'numeric') !== 'numeric' && !(axis.polar && 'angle_scale' in axis.polar && span.axis === 'y' && 'baseline' in span)) ||
         !keysAllowed(span, contract.EVENT_SPAN_KEYS) || (span.axis !== 'x' && span.axis !== 'y') ||
         (axis[span.axis === 'x' ? 'xscale' : 'yscale'] ?? 'linear') !== 'linear' ||
         ['length', 'baseline', 'end_column'].filter(k => k in span).length !== 1 ||
@@ -1511,7 +1997,7 @@ export function validateChartModel(model: unknown): ChartVerdict {
         if (contourBudget < 0) return reject('chart_data_invalid')
         const axes = spec.contour_axes
         if (!Array.isArray(axes) || axes.length !== 2 || (axis.kind ?? 'numeric') !== 'numeric' || axis.xscale !== 'linear'
-          || 'masked_value' in spec || 'cell_groups' in spec || 'cell_gaps' in spec || 'labels' in grid) return invalid()
+          || 'height_surface' in sr || 'masked_value' in spec || 'cell_groups' in spec || 'cell_gaps' in spec || 'labels' in grid) return invalid()
         for (const [i, count] of [width, height].entries()) {
           const samples = axes[i]
           if (!Array.isArray(samples) || samples.length !== count || count < 2 || samples[0] !== spec.extent[2 * i] ||
@@ -1554,15 +2040,122 @@ export function validateChartModel(model: unknown): ChartVerdict {
     }
     if ('row_x_start' in sr) {
       if (!isFiniteNumber(sr.row_x_start) || !Number.isInteger(sr.row_x_start) || sr.row_x_start < 1 || sr.row_x_start > 2 ** 31 ||
-        !['bar', 'line', 'scatter'].includes(sr.kind as string) || (axis.kind ?? 'numeric') !== 'numeric' ||
+        !['bar', 'line', 'scatter'].includes(sr.kind as string) || projection || (axis.kind ?? 'numeric') !== 'numeric' ||
         axis.xscale !== 'linear' || !axis.row_tick_labels || !('x' in axis.row_tick_labels) ||
         sr.style && typeof sr.style === 'object' && 'bar_width_fraction' in sr.style ||
         !keysAllowed(sr, contract.ROW_POSITION_SERIES_KEYS)) return invalid()
       const ys = columns[sr.y as string]
       if (columns[sr.x as string].length !== ys.length || !ys.every(isFiniteNumber)) return reject('chart_data_invalid')
     }
-    if (sr.kind !== 'image' && axis.y_category_column
-      && (sr.orientation !== 'horizontal' || sr.y !== axis.y_category_column)) return reject('chart_data_invalid')
+    const surface = (sr.bar_volume ?? sr.bar_plane) as ChartSeries['bar_volume'] | ChartSeries['bar_plane']
+    if (surface && typeof surface === 'object') {
+      if (('shape_source' in surface && ('shape' in surface || !('width_source' in surface) || surface.shape_source !== surface.width_source)) ||
+          ('shape' in surface && !contract.VOLUME_SHAPES.includes(surface.shape!)) ||
+          ('face_shading' in surface && (!Array.isArray(surface.face_shading) || surface.face_shading.length !== 3 ||
+            surface.face_shading.some(pair => !Array.isArray(pair) || pair.length !== 2 || pair.some(v => !isFiniteNumber(v) || v < 0 || v > 1)))) ||
+          ('face_inset' in surface && (!isFiniteNumber(surface.face_inset) || surface.face_inset < 0 || surface.face_inset > 1))) return invalid()
+    }
+    if ('bar_volume' in sr) {
+      const spec = sr.bar_volume as ChartSeries['bar_volume']
+      if (!keysAllowed(spec, contract.BAR_VOLUME_KEYS) ||
+          !keysAllowed(sr, contract.BAR_VOLUME_SERIES_KEYS) ||
+          !keysAllowed(sr.style ?? {}, contract.BAR_VOLUME_STYLE_KEYS) ||
+          !projection?.camera || 'source' in projection || sr.kind !== 'bar' || ('width_fraction' in spec) === ('width_source' in spec) ||
+          ('height_colors' in spec && (!Array.isArray(spec.height_colors) || spec.height_colors.length < 2 || spec.height_colors.length > 256 ||
+            !spec.height_colors.every(isRgb))) ||
+          ('stack_by' in spec && ((spec.stack_by !== 'all' && spec.stack_by !== 'comment') || 'baseline_column' in sr || 'height_colors' in spec || 'depth_axis' in spec)) ||
+          ('depth_axis' in spec && (spec.depth_axis !== 'secondary' || !projection.secondary_z)) ||
+          axis.xscale !== 'linear' || axis.yscale !== 'linear' ||
+          ('width_fraction' in spec && (!isFiniteNumber(spec.width_fraction) || spec.width_fraction <= 0 || spec.width_fraction > 1)) ||
+          typeof spec.y_column !== 'string' || !spec.y_column) return invalid()
+      const xy = [columns[String(sr.x)], columns[spec.y_column], columns[String(sr.y)]]
+      if (!xy[0]?.length || xy.some(c => !c || c.length !== xy[0].length) || !xy[2].every(isFiniteNumber) ||
+          (axis.y_category_column && spec.y_column !== axis.y_category_column) ||
+          (sr.x !== axis.category_column && !xy[0].every(isFiniteNumber)) ||
+          (spec.y_column !== axis.y_category_column && !xy[1].every(isFiniteNumber))) return reject('chart_data_invalid')
+      if ('cell_grid' in spec) {
+        const grid = spec.cell_grid
+        if (!keysAllowed(grid, contract.MATRIX_COLUMN_GRID_KEYS)) return invalid()
+        if (!Array.isArray(grid.shape)
+          || grid.shape.length !== 2 || !grid.shape.every(n => Number.isInteger(n) && n >= 2)
+          || grid.shape[0] * grid.shape[1] !== xy[2].length || !Array.isArray(grid.extent)
+          || grid.extent.length !== 4 || !grid.extent.every(isFiniteNumber) || grid.extent[0] === grid.extent[1]
+          || grid.extent[2] === grid.extent[3] || sr.x !== sr.y || spec.y_column !== sr.y
+          || 'height_colors' in spec || 'stack_by' in spec || 'width_source' in spec || 'depth_axis' in spec
+          || 'baseline_column' in sr) return reject('chart_data_invalid')
+        if (!keysAllowed(grid.scale, contract.PALETTE_KEYS) || !validChartPalette(grid.scale)) return invalid()
+        if ('depth_fraction' in grid && (!isFiniteNumber(grid.depth_fraction) || grid.depth_fraction <= 0 || grid.depth_fraction > 1)) return invalid()
+        if ('manual_bins' in grid) {
+          const bins = grid.manual_bins
+          if (!keysAllowed(bins, contract.XY_KEYS)) return invalid()
+          for (const dim of ['x', 'y'] as const) {
+            const axis = bins[dim]
+            if (!keysAllowed(axis, contract.BINNING_AXIS_KEYS)) return invalid()
+            if (typeof axis.column !== 'string' || axis.column === sr.y || !Array.isArray(columns[axis.column])) return reject('chart_data_invalid')
+            if (!columns[axis.column].every(isFiniteNumber) || !isFiniteNumber(axis.start) || !isFiniteNumber(axis.step) || axis.step <= 0) return invalid()
+          }
+          if (columns[bins.x.column].length !== columns[bins.y.column].length) return reject('chart_data_invalid')
+        }
+      }
+      if ('width_fraction' in spec) volumeWidths.set(String(sr.id), { axes: sr.axes, x: sr.x, y: spec.y_column, stack: spec.stack_by })
+      else {
+        const owner = volumeWidths.get(spec.width_source ?? '')
+        if (!owner || owner.axes !== sr.axes || owner.x !== sr.x || owner.y !== spec.y_column || owner.stack !== spec.stack_by) return invalid()
+      }
+    } else if ('bar_plane' in sr) {
+      const plane = sr.bar_plane as ChartSeries['bar_plane']
+      if (!keysAllowed(plane, contract.BAR_PLANE_KEYS) ||
+          !keysAllowed(sr, contract.BAR_PLANE_SERIES_KEYS) ||
+          !projection?.camera || 'source' in projection || sr.kind !== 'bar' ||
+          !['xy', 'xz'].includes(plane.axes) || axis.xscale !== 'linear' || axis.yscale !== 'linear' ||
+          !isFiniteNumber(plane.position) || ('width_fraction' in plane) === ('width_source' in plane) ||
+          (sr.style && typeof sr.style === 'object' && ('bar_width' in sr.style || 'bar_width_fraction' in sr.style))) return invalid()
+      if (typeof sr.x !== 'string' || typeof sr.y !== 'string') return reject('chart_data_invalid')
+      if ('width_fraction' in plane) {
+        if (!isFiniteNumber(plane.width_fraction) || plane.width_fraction < 0 || plane.width_fraction > 1) return invalid()
+        planeWidths.set(String(sr.id), { axes: sr.axes, x: sr.x })
+      } else {
+        const owner = planeWidths.get(plane.width_source)
+        if (!owner || owner.axes !== sr.axes || owner.x !== sr.x) return invalid()
+      }
+      const xs = columns[String(sr.x)], ys = columns[String(sr.y)]
+      const solid = 'shape' in plane || 'shape_source' in plane
+      if (solid) {
+        if (plane.axes !== 'xy' || ('shape_source' in plane && !solidPlanes.has(plane.shape_source!))) return invalid()
+        if ('depth_width' in plane && (!isFiniteNumber(plane.depth_width) || plane.depth_width < 0)) return invalid()
+        solidPlanes.add(String(sr.id))
+        indexedBars.set(String(sr.id), { axes: sr.axes, x: sr.x, y: sr.y })
+      } else if ('depth_width' in plane || 'face_inset' in plane || 'face_shading' in plane) return invalid()
+      if (!xs?.length || xs.length !== ys?.length || !ys.every(isFiniteNumber) ||
+          ((!solid || (axis.row_tick_labels?.x !== sr.x && axis.category_column !== sr.x)) && !xs.every(isFiniteNumber))) return reject('chart_data_invalid')
+    } else if ('height_surface' in sr) {
+      const spec = sr.image_spec as ChartImageSpec | undefined
+      const grid = (ds.grids as ChartDataset['grids'])?.[sr.grid as string]
+      const surface = sr.height_surface as ChartSeries['height_surface']
+      if (!keysAllowed(sr, contract.HEIGHT_SURFACE_SERIES_KEYS) ||
+        !keysAllowed(surface, contract.HEIGHT_SURFACE_KEYS) ||
+        ('walls' in surface && (!Array.isArray(surface.walls) || surface.walls.length !== 2 || !surface.walls.every(c => c === 'none' || isRgb(c)))) ||
+        sr.kind !== 'image' || !soleSeries || !projection?.camera?.view || !spec || typeof spec !== 'object' || !grid ||
+        (axis.kind ?? 'numeric') !== 'numeric' || axis.xscale !== 'linear' || axis.yscale !== 'linear' || axis.right_y_of ||
+        'cell_gaps' in spec || 'cell_groups' in spec || 'masked_value' in spec || (grid && 'labels' in grid)) return invalid()
+    } else if (projection && (sr.bar_anchor as ChartSeries['bar_anchor'])?.color === 'face') {
+      if (!keysAllowed(sr, contract.COLUMN_TOP_SERIES_KEYS) ||
+          !keysAllowed(sr.bar_anchor as object, contract.COLUMN_TOP_ANCHOR_KEYS)) return invalid()
+    } else if (projection) {
+      if (!projection.source) return invalid()
+      if ('stroke_scale' in sr) {
+        const scale = sr.stroke_scale as ChartSeries['stroke_scale']
+        if (!scale || scale.column !== sr.y || 'vectors' in scale) return invalid()
+      }
+      if (!(projection.camera ? ['line', 'errorbar', 'band'] : ['line', 'band']).includes(sr.kind as string) || typeof sr.y !== 'string') return invalid()
+      if (!keysAllowed(sr, projection.camera ? contract.SPATIAL_CURVE_KEYS : contract.PROJECTED_CURVE_KEYS)) return invalid()
+      const header = (m.column_metadata as ChartModel['column_metadata'])?.[sr.y]?.[projection.source]
+      if (typeof header !== 'string' || !/^[+-]?(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)(?:[eE][+-]?[0-9]+)?$/.test(header)
+        || header.trim() !== header || !Number.isFinite(Number(header))) return reject('chart_data_invalid')
+      if (projection.camera && !Number.isFinite((Number(header) - projection.limits[0]) / (projection.limits[1] - projection.limits[0]))) return reject('chart_data_invalid')
+    }
+    if (sr.kind !== 'image' && !('bar_volume' in sr) && axis.y_category_column
+      && ((!('point_scale' in sr) && sr.orientation !== 'horizontal') || sr.y !== axis.y_category_column)) return reject('chart_data_invalid')
     if ('orientation' in sr) {
       if (sr.orientation !== 'horizontal' || sr.kind !== 'bar' || (axis.kind ?? 'numeric') !== 'numeric'
         || axis.xscale !== 'linear' || axis.yscale !== 'linear'
@@ -1598,6 +2191,51 @@ export function validateChartModel(model: unknown): ChartVerdict {
     }
     if ('bar_gradient' in sr && (sr.orientation !== 'horizontal' || 'fill_scale' in sr || !Array.isArray(sr.bar_gradient)
       || sr.bar_gradient.length < 2 || sr.bar_gradient.length > 256 || !sr.bar_gradient.every(isRgb))) return invalid()
+    const polarPolicy: Record<string, unknown> | undefined = axis.polar
+    const radar = (sr.region as Record<string, unknown> | undefined)?.shape === 'radar_polygon'
+    if (radar !== Boolean(polarPolicy && 'spoke_column' in polarPolicy)) return invalid()
+    if (radar) {
+      if (sr.kind !== 'region' || sr.x !== polarPolicy?.spoke_column || !keysAllowed(sr.region as object, contract.RADAR_POLYGON_KEYS) ||
+        !keysAllowed(sr, contract.RADAR_SERIES_KEYS)) return invalid()
+      if (columns[sr.x as string].length !== columns[sr.y as string].length || !columns[sr.y as string].every(isFiniteNumber)) return reject('chart_data_invalid')
+    } else if (polarPolicy && 'bar_inner_ratio' in polarPolicy) {
+      const spec = sr.radial_bars as Partial<NonNullable<ChartSeries['radial_bars']>> | undefined
+      if (sr.kind !== 'bar' || !keysAllowed(sr, contract.RADIAL_BAR_SERIES_KEYS)
+        || !keysAllowed(spec, contract.RADIAL_BAR_GROUPS_KEYS) || typeof spec.group_column !== 'string' || !spec.group_column
+        || !isFiniteNumber(spec.gap_fraction) || spec.gap_fraction < 0 || spec.gap_fraction >= 1 || !Array.isArray(spec.colors)
+        || !spec.colors.length || spec.colors.length > 1024 || !spec.colors.every(isRgb)) return invalid()
+      const xs = columns[sr.x as string], ys = columns[sr.y as string], gs = columns[spec.group_column]
+      if (!gs || xs.length < 2 || xs.length > 360 || xs.length !== ys.length || xs.length !== gs.length
+        || ![...xs, ...gs].every(v => typeof v === 'string' && v) || !ys.every(v => isFiniteNumber(v) && v >= 0)) return reject('chart_data_invalid')
+    } else if (polarPolicy && 'sector_column' in polarPolicy) {
+      const labels = columns[polarPolicy.sector_column as string]
+      const spec = sr.image_spec as ChartImageSpec | undefined
+      const grid = (ds.grids as ChartDataset['grids'])?.[sr.grid as string]
+      if (sr.kind !== 'image' || !grid || grid.labels || !spec?.extent || spec.cell_groups || spec.cell_gaps
+        || !Array.isArray(labels) || labels.length < 2 || labels.length > 360 || !labels.every(v => typeof v === 'string')
+        || gridWidths.get(sr.grid as string) !== labels.length || spec.extent[0] !== 0.5 || spec.extent[1] !== labels.length + 0.5
+        || spec.extent[2] < 0 || spec.extent[2] >= spec.extent[3]) return invalid()
+    } else if (polarPolicy && 'angular_category' in polarPolicy) {
+      if (sr.kind !== 'scatter' || (sr.point_scale as ChartSeries['point_scale'])?.category_color !== true
+        || sr.x !== polarPolicy.angular_category || sr.y !== polarPolicy.radial_category) return invalid()
+    } else if (polarPolicy) {
+      if ((sr.kind !== 'line' && sr.kind !== 'scatter') || !keysAllowed(sr, 'angle_scale' in polarPolicy ? contract.CALIBRATED_POLAR_SERIES_KEYS : contract.POLAR_SERIES_KEYS)) return invalid()
+      const xs = columns[sr.x as string], ys = columns[sr.y as string]
+      if (xs.length !== ys.length || !xs.every(isFiniteNumber) || !ys.every(isFiniteNumber)) return reject('chart_data_invalid')
+    }
+    if (('radial_bars' in sr) !== !!(polarPolicy && 'bar_inner_ratio' in polarPolicy)) return invalid()
+    if ((axis.kind === 'ternary') !== ('ternary' in sr)) return invalid()
+    if ('ternary' in sr) {
+      const spec = sr.ternary as Partial<NonNullable<ChartSeries['ternary']>> | null
+      if (sr.kind !== 'scatter' || !keysAllowed(spec, contract.TERNARY_SCATTER_KEYS) ||
+        (spec.x_vertex !== 'left' && spec.x_vertex !== 'right') ||
+        axis.xscale !== 'linear' || axis.yscale !== 'linear' || 'y_offset' in sr || 'yerr' in sr || 'bar_anchor' in sr) return invalid()
+      const names = [sr.x, sr.y, spec.z]
+      if (!names.every(hasColumn)) return reject('chart_data_invalid')
+      const [a, b, c] = names.map(key => columns[key])
+      if (!a.length || a.length !== b.length || a.length !== c.length ||
+        ![a, b, c].every(col => col.every(v => isFiniteNumber(v) && v >= 0))) return reject('chart_data_invalid')
+    }
     if ('sample_means' in sr) {
       const spec = sr.sample_means as Partial<NonNullable<ChartSeries['sample_means']>> | null
       if (!keysAllowed(spec, contract.SAMPLE_MEANS_KEYS) || sr.kind !== 'line' || (axis.kind ?? 'numeric') !== 'numeric'
@@ -1845,16 +2483,50 @@ export function validateChartModel(model: unknown): ChartVerdict {
     }
     const contour = sr.kind === 'contour'
     if (contour !== ('contour_scale' in sr)) return invalid()
-    if ('stroke_scale' in sr || contour) {
-      const field = contour ? 'contour_scale' : 'stroke_scale'
-      const scale = sr[field] as Partial<NonNullable<ChartSeries['stroke_scale']>> | null
-      if (!keysAllowed(scale, contour ? contract.CONTOUR_SCALE_KEYS : contract.STROKE_SCALE_KEYS) ||
+    if ('stroke_scale' in sr || 'point_scale' in sr || contour) {
+      const points = 'point_scale' in sr
+      const field = contour ? 'contour_scale' : points ? 'point_scale' : 'stroke_scale'
+      const scale = sr[field] as Partial<NonNullable<ChartSeries['point_scale']>> | null
+      const density = points && scale && typeof scale === 'object' && 'density' in scale
+      if (!keysAllowed(scale, points ? contract.POINT_SCALE_KEYS : contour ? contract.CONTOUR_SCALE_KEYS : contract.STROKE_SCALE_KEYS) ||
         !validChartPalette(scale) || !validColorScaleLayout(scale, 'cbar_node' in sr) ||
-        sr.kind !== (contour ? 'contour' : 'line') || (axis.kind ?? 'numeric') !== 'numeric' ||
-        !keysAllowed(sr, [...contract.MAPPED_SERIES_KEYS, field]) ||
-        (sr.style !== undefined && !keysAllowed(sr.style, contour ? contract.ALPHA_STYLE_KEYS : contract.LINE_ALPHA_STYLE_KEYS))) return invalid()
-      const numeric: unknown[] = [scale.column]
+        sr.kind !== (contour ? 'contour' : points ? 'scatter' : 'line') || (!points && !['numeric', 'polar'].includes(axis.kind ?? 'numeric')) ||
+        !keysAllowed(sr, [...(density ? contract.DENSITY_SERIES_KEYS : contract.MAPPED_SERIES_KEYS), field]) ||
+        (sr.style !== undefined && !keysAllowed(sr.style, points || contour ? contract.ALPHA_STYLE_KEYS : contract.LINE_ALPHA_STYLE_KEYS))) return invalid()
+      if ('diameter_step' in scale && (!density || !isFiniteNumber(scale.diameter_step) || scale.diameter_step < 1e-9 || scale.diameter_step > 1)) return invalid()
+      if (density && (scale.density !== 'simplex_kde' || !('ternary' in sr)
+        || ['column', 'size_column', 'size_key', 'float32_diameter_unit', 'category_color'].some(k => k in scale)
+        || !Number.isFinite(scale.levels![scale.levels!.length - 1] - scale.levels![0]))) return invalid()
+      const categorical = points && 'category_color' in scale
+      if (categorical) {
+        if (scale.category_color !== true || scale.column !== sr.y || !polarPolicy || !('angular_category' in polarPolicy)
+          || !scale.levels?.every((v, i) => v === i + 0.5)
+          || !isRgb(scale.edgecolor)
+          || !isFiniteNumber(scale.edgewidth) || scale.edgewidth < 0 || scale.edgewidth > 100) return invalid()
+      } else if ('edgewidth' in scale || 'edgecolor' in scale) return invalid()
+      const numeric: unknown[] = categorical || density ? [] : [scale.column]
       const stroke = sr.stroke_scale as Partial<NonNullable<ChartSeries['stroke_scale']>> | undefined
+      if (stroke && 'links' in stroke) {
+        const links = stroke.links
+        if (!keysAllowed(links, contract.LINKS_KEYS)
+          || !isFiniteNumber(links.curvature) || links.curvature < 0 || links.curvature > 0.5
+          || !Array.isArray(links.transparency_percent) || links.transparency_percent.length !== 2
+          || !links.transparency_percent.every(v => Number.isInteger(v) && v >= 0 && v <= 100)
+          || 'vectors' in stroke || (axis.kind ?? 'numeric') !== 'numeric' || axis.depth_projection
+          || axis.xscale !== 'linear' || axis.yscale !== 'linear' || !isFiniteNumber(links.page_unit_pt) || links.page_unit_pt <= 0) return invalid()
+        const marker = seriesById.get(links.markers)
+        if (!keysAllowed(marker, contract.BASE_SERIES_KEYS) || marker.kind !== 'line' || marker.axes !== sr.axes || marker.x !== sr.x || marker.y !== sr.y
+          || marker.style?.marker !== 'o' || marker.style?.linestyle !== 'none') return invalid()
+        const refs = [links.node_keys, links.source, links.target, stroke.column]
+        if (refs.some(key => !hasColumn(key))) return reject('chart_data_invalid')
+        const [names, starts, ends, weights] = refs.map(key => columns[key!])
+        const known = new Set(names)
+        if (names.length !== columns[sr.x as string].length || !names.every(k => typeof k === 'string' && k.length > 0)
+          || known.size !== names.length || !weights.length || starts.length !== weights.length || ends.length !== weights.length
+          || !weights.every(w => isFiniteNumber(w) && Math.abs(w) <= 1)
+          || starts.some((a, i) => !known.has(a) || !known.has(ends[i]))) return reject('chart_data_invalid')
+        numeric.length = 0
+      }
       const vectors = stroke?.vectors
       if (stroke && 'vectors' in stroke) {
         if (!keysAllowed(vectors, contract.VECTORS_KEYS)
@@ -1864,8 +2536,24 @@ export function validateChartModel(model: unknown): ChartVerdict {
           || !isFiniteNumber(vectors.head_angle) || vectors.head_angle <= 0 || vectors.head_angle >= 180) return invalid()
         numeric.push(vectors.direction, vectors.magnitude)
       }
-      numeric.push(sr.x)
-      numeric.push(sr.y)
+      if (points) {
+        const factor = scale.diameter_factor
+        if ('float32_diameter_unit' in scale && (!isFiniteNumber(scale.float32_diameter_unit) || scale.float32_diameter_unit <= 0)) return invalid()
+        if (!isFiniteNumber(factor) || factor <= 0) return invalid()
+        if ('size_key' in scale) {
+          const key = scale.size_key
+          if (!keysAllowed(key, contract.BUBBLE_SIZE_GUIDE_KEYS) ||
+            !Array.isArray(key.rect) || key.rect.length !== 4 || !key.rect.every(isFiniteNumber) || Math.min(...key.rect.slice(2)) <= 0 ||
+            ('range_count' in key ? ('values' in key || !isFiniteNumber(key.range_count) || !Number.isInteger(key.range_count) || key.range_count < 2 || key.range_count > 32)
+              : (!Array.isArray(key.values) || !key.values.length || key.values.length > 256 || !key.values.every(v => isFiniteNumber(v) && v >= 0 && Number.isFinite((v * factor) ** 2)))) ||
+            !isFiniteNumber(key.fontsize) || key.fontsize <= 0 || key.fontsize > 256 ||
+            ('fontfamily' in key && (typeof key.fontfamily !== 'string' || !key.fontfamily)) || typeof key.visible !== 'boolean') return invalid()
+        }
+        if (density && !Number.isFinite(factor * factor)) return invalid()
+        if (!density) numeric.push(scale.size_column)
+      }
+      if (!categorical && (!points || !axis.category_column)) numeric.push(sr.x)
+      if (!categorical && (!points || !axis.y_category_column)) numeric.push(sr.y)
       if (numeric.some(k => !hasColumn(k) || !columns[k].length ||
         columns[k].length !== columns[sr.x as string].length || !columns[k].every(isFiniteNumber))) return reject('chart_data_invalid')
       if (contour) {
@@ -1876,6 +2564,7 @@ export function validateChartModel(model: unknown): ChartVerdict {
           !xs.some((x, i) => (xs[1] - xs[0]) * (ys[i] - ys[0]) !== (ys[1] - ys[0]) * (x - xs[0]))) return reject('chart_data_invalid')
       }
       if (vectors && !(columns[vectors.magnitude] as number[]).every(v => v >= 0 && Number.isFinite(v * vectors.factor))) return reject('chart_data_invalid')
+      if (points && !density && !(columns[scale.size_column!] as number[]).every(v => v >= 0 && Number.isFinite((v * scale.diameter_factor!) ** 2))) return reject('chart_data_invalid')
     }
     if ('width_column' in sr || 'fill_scale' in sr) {
       if (sr.kind !== 'bar' || 'indexed_stack' in sr) return invalid()
@@ -1933,8 +2622,8 @@ export function validateChartModel(model: unknown): ChartVerdict {
         if (!['line', 'scatter', 'region'].includes(sr.kind as string) || ['hatch', 'hatch_linewidth', 'hatchcolor'].includes(prop) ||
           (prop === 'visible' && (sr.kind !== 'line' || (sr.bar_anchor as ChartSeries['bar_anchor'])?.color !== 'face')) ||
           (prop === 'facecolor' && (sr.kind !== 'region' || !regionIds.has(source))) ||
-          (sr.kind === 'region' && !['facecolor', 'edgecolor', 'linewidth', 'alpha'].includes(prop)) ||
-          (prop === 'edgecolor' && sr.kind !== 'region') || (prop === 'linestyle' && sr.kind !== 'line') ||
+          (sr.kind === 'region' && !['facecolor', 'edgecolor', 'linewidth', 'alpha'].includes(prop) && !(radar && prop === 'linestyle')) ||
+          (prop === 'edgecolor' && sr.kind !== 'region') || (prop === 'linestyle' && sr.kind !== 'line' && !radar) ||
           !Object.hasOwn(owner, sourceProp) || (sr.style && typeof sr.style === 'object' && prop in sr.style)) return invalid()
       }
     }
@@ -1943,7 +2632,7 @@ export function validateChartModel(model: unknown): ChartVerdict {
     if ((sr.kind === 'line' || sr.kind === 'scatter' || sr.kind === 'region') && sr.style && typeof sr.style === 'object') {
       if (sr.kind === 'region') regionIds.add(sr.id as string)
       lineStyles.set(sr.id as string, Object.fromEntries(Object.entries(sr.style).filter(([key]) =>
-        (sr.kind !== 'region' || ['facecolor', 'edgecolor', 'linewidth', 'alpha'].includes(key)) && (key !== 'linestyle' || sr.kind === 'line'))))
+        (sr.kind !== 'region' || ['facecolor', 'edgecolor', 'linewidth', 'alpha'].includes(key) || (radar && key === 'linestyle')) && (key !== 'linestyle' || sr.kind === 'line' || radar))))
     }
     const symbols = (sr.row_groups as ChartSeries['row_groups'])?.symbols
     if (symbols?.fixed_shape) {
@@ -1952,7 +2641,7 @@ export function validateChartModel(model: unknown): ChartVerdict {
     }
     if ('dash_stroke' in sr && (sr.kind !== 'line' || ['row_groups', 'stroke_scale', 'sample_means'].some(key => key in sr) || !validDashStroke(sr.dash_stroke, true))) return invalid()
     if ((sr.kind === 'scatter' || sr.kind === 'line') && keysAllowed(sr, contract.ERROR_SYMBOL_SERIES_KEYS) &&
-      !(sr.style && typeof sr.style === 'object' && 'marker_stride' in sr.style)) {
+      !(sr.style && typeof sr.style === 'object' && 'marker_stride' in sr.style) && !projection) {
       symbolParents.set(sr.id, sr as unknown as ChartSeries)
     }
     if ('error_anchor' in sr) {
@@ -1980,7 +2669,7 @@ export function validateChartModel(model: unknown): ChartVerdict {
         ('order' in a && (a.order !== 'x' || sr.kind !== 'line')) ||
         ('gaps' in a && (a.gaps !== true || sr.kind !== 'line' || !keysAllowed(a, contract.GAP_ANCHOR_KEYS) || 'connection' in sr)) ||
         ('marker_edge' in a && (typeof a.marker_edge !== 'string' || !a.marker_edge || sr.kind !== 'errorbar' || typeof sr.yerr !== 'string' || !sr.yerr)) ||
-        ('color' in a && (!(a.color === 'edge' && sr.kind === 'errorbar') ||
+        ('color' in a && (!((a.color === 'edge' && sr.kind === 'errorbar') || (a.color === 'face' && sr.kind === 'line' && solidPlanes.has(a.series))) ||
           (sr.style && typeof sr.style === 'object' && 'color' in sr.style)))) return invalid()
       if ('markers' in a || 'stem_profiles' in a) {
         if (sr.kind !== 'line' || a.order !== 'x' || ('markers' in a && 'stem_profiles' in a)) return invalid()
@@ -1996,7 +2685,7 @@ export function validateChartModel(model: unknown): ChartVerdict {
       const members = spec?.members
       if (!keysAllowed(sr, contract.ANCHORED_COLUMN_SERIES_KEYS) ||
           !keysAllowed(spec, contract.ANCHORED_STACK_KEYS) ||
-          sr.kind !== 'bar' || (axis.kind ?? 'numeric') !== 'numeric' ||
+          sr.kind !== 'bar' || (axis.kind ?? 'numeric') !== 'numeric' || projection ||
           axis.xscale !== 'linear' || axis.yscale !== 'linear' || typeof spec.anchor_y !== 'string' ||
           !Array.isArray(members) || !members.length || members.length > 64 || !members.every(k => typeof k === 'string') ||
           new Set(members).size !== members.length || !members.includes(sr.y as string) || typeof spec.normalize !== 'boolean' ||
@@ -2030,11 +2719,129 @@ export function validateChartModel(model: unknown): ChartVerdict {
     }
     if ('raster_extent' in sr) {
       const extent = sr.raster_extent
-      if (sr.kind !== 'image' || 'image_spec' in sr || 'cbar_node' in sr ||
+      if (sr.kind !== 'image' || 'image_spec' in sr || 'cbar_node' in sr || projection ||
         (axis.kind ?? 'numeric') !== 'numeric' || axis.xscale !== 'linear' || axis.yscale !== 'linear' ||
         !soleSeries ||
         !Array.isArray(extent) || extent.length !== 4 || !extent.every(isFiniteNumber) ||
         extent[0] >= extent[1] || extent[2] >= extent[3]) return invalid()
+    }
+    if (sr.kind === 'chord' || 'chord' in sr) {
+      const spec = sr.chord as ChartChord | undefined
+      if (sr.kind !== 'chord' || !spec || typeof spec !== 'object' || !keysAllowed(sr, contract.CHORD_SERIES_KEYS)
+        || !keysAllowed(spec, contract.CHORD_KEYS)
+        || (axis.kind ?? 'numeric') !== 'numeric' || projection || axis.xscale !== 'linear' || axis.yscale !== 'linear'
+        || !soleSeries
+        || !isFiniteNumber(spec.radius) || spec.radius <= 0 || spec.radius > 10
+        || !isFiniteNumber(spec.thickness) || spec.thickness <= 0 || spec.thickness >= 1
+        || ![spec.start_angle, spec.gap_angle].every(a => isFiniteNumber(a) && a >= 0 && a < 360)
+        || !isFiniteNumber(spec.tick_step) || spec.tick_step <= 0
+        || ![spec.tick_fontsize, spec.label_fontsize].every(a => isFiniteNumber(a) && a > 0 && a <= 512)
+        || !isFiniteNumber(spec.edgewidth) || spec.edgewidth < 0 || spec.edgewidth > 512
+        || ![spec.link_alpha, spec.node_alpha].every(a => isFiniteNumber(a) && a >= 0 && a <= 1)
+        || typeof spec.fontfamily !== 'string' || !spec.fontfamily.length || !keysAllowed(spec.scale, contract.PALETTE_KEYS) || !validChartPalette(spec.scale)
+        || !Array.isArray(spec.colors) || !spec.colors.length || spec.colors.length > 1024
+        || !spec.colors.every(isRgb)) return invalid()
+      const keys = [sr.x, sr.y, spec.weight, spec.color_column]
+      if (keys.some(k => typeof k !== 'string' || !k.length)) return invalid()
+      if (!keys.every(hasColumn) || new Set(keys).size !== 4) return reject('chart_data_invalid')
+      const [xs, ys, weights, signed] = keys.map(k => columns[k as string])
+      if (!xs.length || xs.length > 16384 || ![ys, weights, signed].every(col => col.length === xs.length)
+        || ![xs, ys].every(col => col.every(v => typeof v === 'string' && v.length))
+        || !weights.every(v => isFiniteNumber(v) && v >= 0) || !signed.every(isFiniteNumber)) return reject('chart_data_invalid')
+      const totals = new Map<unknown, number>()
+      const rows = new Map<unknown, Set<unknown>>()
+      for (let i = 0; i < xs.length; ++i) {
+        const a = xs[i]
+        const b = ys[i]
+        const destinations = rows.get(a) ?? new Set<unknown>()
+        if (destinations.has(b)) return reject('chart_data_invalid')
+        rows.set(a, destinations.add(b))
+        const weight = a === b ? 0 : Number(weights[i])
+        totals.set(a, (totals.get(a) ?? 0) + weight)
+      }
+      if (rows.size < 2 || rows.size > 128 || rows.size * spec.gap_angle >= 360
+        || [...rows].some(([a, ends]) => [...ends].some(b => !rows.get(b)?.has(a)))
+        || [...totals.values()].some(w => w <= 0) || !Number.isFinite([...totals.values()].reduce((sum, w) => sum + w, 0))) return reject('chart_data_invalid')
+    }
+    if (sr.kind === 'pie' || 'pie' in sr) {
+      const spec = sr.pie as ChartSeries['pie']
+      const pen = (sr.style ?? {}) as Record<string, unknown>
+      const levels = spec?.subcategories
+      const scale = spec?.scale
+      const colors = scale ? scale.colors : spec?.colors
+      if (sr.kind !== 'pie' || !keysAllowed(spec, contract.PIE_SECTORS_KEYS) ||
+        ('scale' in spec || 'sibling_lightness' in spec) !== ('subcategories' in spec) || ('colors' in spec) === ('scale' in spec) ||
+        ('sibling_lightness' in spec && ('scale' in spec || !Array.isArray(spec.sibling_lightness) || spec.sibling_lightness.length !== levels?.length ||
+          spec.sibling_lightness.some(step => !Number.isInteger(step) || Math.abs(step) > 240))) ||
+        ('scale' in spec && (!keysAllowed(scale, contract.COLOR_SCALE_KEYS) || !validChartPalette(scale) || !validColorScaleLayout(scale, 'cbar_node' in sr))) ||
+        ('cbar_node' in sr && !scale?.colorbar_rect) ||
+        ('subcategories' in spec && (!Array.isArray(levels) || !levels.length || levels.length > 15 ||
+          levels.some(key => !hasColumn(key)) || new Set([sr.x, sr.y, ...levels]).size !== levels.length + 2 || 'labels' in spec)) ||
+        !keysAllowed(sr, contract.PIE_SERIES_KEYS) || !keysAllowed(pen, contract.SECTOR_PEN_KEYS) ||
+        ('edgecolor' in pen && pen.edgecolor !== 'none' && !isRgb(pen.edgecolor)) ||
+        ('linewidth' in pen && (!isFiniteNumber(pen.linewidth) || pen.linewidth < 0)) ||
+        (axis.kind ?? 'numeric') !== 'numeric' || axis.xscale !== 'linear' || axis.yscale !== 'linear' ||
+        !soleSeries ||
+        !isFiniteNumber(spec.radius) || spec.radius <= 0 || spec.radius > 655.35 ||
+        ('sweep_angle' in spec && (!isFiniteNumber(spec.sweep_angle) || spec.sweep_angle <= 0 || spec.sweep_angle > 360)) ||
+        ('color_by_row' in spec && (spec.color_by_row !== true || levels || scale)) ||
+        !isFiniteNumber(spec.start_angle) || spec.start_angle < 0 || spec.start_angle >= 360 ||
+        ('hole_fraction' in spec && (!isFiniteNumber(spec.hole_fraction) || spec.hole_fraction < 0 || spec.hole_fraction >= 1)) ||
+        ('min_label_percent' in spec && (!levels || !isFiniteNumber(spec.min_label_percent) || spec.min_label_percent < 0 || spec.min_label_percent > 100)) ||
+        ('ring_gap' in spec && (!levels || !isFiniteNumber(spec.ring_gap) || spec.ring_gap < -1)) ||
+        typeof spec.clockwise !== 'boolean' || !Array.isArray(colors) || !colors.length || colors.length > 1024 ||
+        !colors.every(isRgb)) return invalid()
+      const xs = columns[sr.x as string], ys = columns[sr.y as string]
+      if (levels?.some(key => columns[key].length !== xs?.length || !columns[key].every(v => typeof v === 'string' && v))) return reject('chart_data_invalid')
+      if (!xs?.length || xs.length !== ys?.length || !xs.every(v => typeof v === 'string' && v.length > 0) ||
+        new Set(xs).size > 1024 || !ys.every(v => isFiniteNumber(v) && v >= 0) || !ys.some(v => isFiniteNumber(v) && v > 0)) return reject('chart_data_invalid')
+      if ('continue_final_ramp' in spec && (!('sibling_lightness' in spec) || typeof spec.continue_final_ramp !== 'boolean')) return invalid()
+      if ('global_categories' in spec) {
+        const keys = spec.global_categories
+        if (!Array.isArray(keys) || !keys.length || keys.some(key => ![sr.x, ...(levels ?? [])].includes(key)) ||
+          new Set(keys).size !== keys.length) return invalid()
+      }
+      if ('sector_order' in spec) {
+        const order = spec.sector_order
+        if (!order || typeof order !== 'object' || Array.isArray(order) || !Object.keys(order).length ||
+          Object.entries(order).some(([key, rows]) => ![sr.x, ...(levels ?? [])].includes(key) ||
+            !Array.isArray(rows) || !rows.length || rows.length > 1024 ||
+            rows.some(row => !Number.isInteger(row) || row < 0 || row >= xs.length) || new Set(rows).size !== rows.length)) return invalid()
+      }
+      if (levels) {
+        const paths = new Set<string>()
+        const sources = [xs, ...levels.map(key => columns[key])]
+        for (let row = 0; row < xs.length; row++) {
+          const prefix = []
+          for (const source of sources) {
+            prefix.push(source[row])
+            paths.add(JSON.stringify(prefix))
+          }
+          if (paths.size > 1024) return reject('chart_data_invalid')
+        }
+      }
+      if ('labels' in spec) {
+        const labels = spec.labels
+        if (!labels || typeof labels !== 'object' || Array.isArray(labels) ||
+          ('fontfamily' in labels && (!Array.isArray(labels.fontfamily) || !labels.fontfamily.length || labels.fontfamily.length > 16 ||
+            !labels.fontfamily.every(s => typeof s === 'string' && s.length > 0))) || !validSectorFont(labels.fontsize)) return invalid()
+        if ('content' in labels) {
+          if (!keysAllowed(labels, contract.CENTERED_SECTOR_LABEL_KEYS) || labels.content !== 'category' ||
+            typeof labels.bold !== 'boolean' || !isFiniteNumber(labels.radial_offset) || Math.abs(labels.radial_offset) > 328) return invalid()
+        } else if (!keysAllowed(labels, contract.SECTOR_LABEL_KEYS) || !isFiniteNumber(labels.distance) || labels.distance < 0 ||
+          labels.distance > 10 || !Number.isInteger(labels.decimals) || labels.decimals < 0 || labels.decimals > 12) return invalid()
+        if ('line_box' in labels && (!Array.isArray(labels.line_box) || labels.line_box.length !== 3 ||
+          !labels.line_box.every(n => isFiniteNumber(n) && n > 0 && n <= 10))) return invalid()
+        if (!validSectorRows(labels.rows, xs.length)) return invalid()
+      }
+      if ('ring_labels' in spec) {
+        const policies = spec.ring_labels
+        if (!levels || !Array.isArray(policies) || policies.length !== levels.length + 1 || !policies.every(p => p === null ||
+          (keysAllowed(p, contract.RING_LABELS_KEYS) &&
+           ['category', 'category_value'].includes(p.content) && typeof p.bold === 'boolean' && typeof p.fontfamily === 'string' && p.fontfamily.length > 0 &&
+           (!('radial_offset' in p) || (isFiniteNumber(p.radial_offset) && Math.abs(p.radial_offset) <= 328)) &&
+           Number.isInteger(p.decimals) && p.decimals >= 0 && p.decimals <= 12 && validSectorFont(p.fontsize) && validSectorRows(p.rows, xs.length)))) return invalid()
+      }
     }
     if ((sr.kind === 'bar' || sr.kind === 'errorbar') && 'yerr' in sr) {
       if (!hasColumn(sr.yerr)) return reject('chart_data_invalid')
@@ -2042,7 +2849,7 @@ export function validateChartModel(model: unknown): ChartVerdict {
       if (!errors.length || errors.length !== columns[sr.x as string].length || errors.length !== columns[sr.y as string].length ||
         !errors.every(v => isFiniteNumber(v) && v >= 0)) return reject('chart_data_invalid')
     }
-    if ((sr.kind === 'region' || 'region' in sr) && !('notched_box' in sr || 'quartile_box' in sr)) {
+    if (!radar && (sr.kind === 'region' || 'region' in sr) && !('notched_box' in sr || 'quartile_box' in sr)) {
       const spec = sr.region as Record<string, unknown> | undefined
       const polygon = spec?.shape === 'polygon' || spec?.shape === 'polygon_exterior'
       const violin = spec?.shape === 'half_violin'
@@ -2073,11 +2880,13 @@ export function validateChartModel(model: unknown): ChartVerdict {
     const observation = (v: unknown) => isFiniteNumber(v) || ((sr.skip_missing === true || 'missing_rows' in sr) && v === '')
     if ('missing_rows' in sr) {
       if (!['break', 'connect', 'close'].includes(sr.missing_rows as string) || (sr.missing_rows === 'close' && sr.kind !== 'line') || !['line', 'scatter', 'band'].includes(sr.kind as string) ||
-        (axis.kind ?? 'numeric') !== 'numeric' ||
+        (axis.kind ?? 'numeric') !== 'numeric' || projection ||
         ('connection' in sr && (sr.connection !== 'bspline' || sr.missing_rows === 'close')) ||
         !keysAllowed(sr, contract.MISSING_ROWS_SERIES_KEYS)) return invalid()
     }
-    if ('skip_missing' in sr) return invalid()
+    if ('skip_missing' in sr) {
+      if (sr.skip_missing !== true || !projection?.camera || !['line', 'band'].includes(sr.kind as string) || (sr.kind === 'band' && sr.to_axis_floor !== true)) return invalid()
+    }
     if ('skip_missing' in sr || 'missing_rows' in sr) {
       const xs = columns[sr.x as string], ys = columns[sr.y as string]
       if (!xs?.length || xs.length !== ys?.length || !xs.every(observation) || !ys.every(observation)) return reject('chart_data_invalid')
@@ -2092,9 +2901,18 @@ export function validateChartModel(model: unknown): ChartVerdict {
         if (vertices < 3) return reject('chart_data_invalid')
       }
     }
+    if ('interval_scale_source' in sr) {
+      if (typeof sr.interval_scale_source !== 'string') return invalid()
+      const owner = seriesById.get(sr.interval_scale_source)
+      if (!owner || !('stroke_scale' in owner) || !projection || owner.axes !== sr.axes ||
+        !['line', 'band'].includes(sr.kind as string) || (sr.kind === 'band' && sr.to_axis_floor !== true) ||
+        !keysAllowed(sr, sr.kind === 'band' ? contract.INTERVAL_BAND_KEYS : contract.INTERVAL_LINE_KEYS) || !keysAllowed(sr.style ?? {}, contract.LINE_ALPHA_STYLE_KEYS)) return invalid()
+    }
+    const floor = 'to_axis_floor' in sr
+    if (floor && (sr.to_axis_floor !== true || sr.kind !== 'band' || 'y2' in sr || 'boundary_series' in sr)) return invalid()
     if ('boundary_series' in sr && (sr.kind !== 'band' || !axis.y_stack)) return invalid()
     if (sr.kind === 'band') {
-      const y2 = 'histogram_normal' in sr ? sr.y : sr.y2
+      const y2 = floor || 'histogram_normal' in sr ? sr.y : sr.y2
       if (!hasColumn(y2)) return reject('chart_data_invalid')
       const xs = columns[sr.x as string], ys = columns[sr.y as string], other = columns[y2]
       if (!xs.length || xs.length !== ys.length || xs.length !== other.length) return reject('chart_data_invalid')
@@ -2175,7 +2993,7 @@ export function validateChartModel(model: unknown): ChartVerdict {
     if ('curve_inks' in ax) {
       const inks = ax.curve_inks
       if (!keysAllowed(inks, contract.CURVE_INK_KEYS) || !Object.keys(inks).length ||
-        'right_y_of' in ax || 'spine_fill_links' in ax) return invalid()
+        'right_y_of' in ax || 'depth_projection' in ax || 'spine_fill_links' in ax) return invalid()
       for (const id of Object.values(inks)) {
         const source = seriesById.get(id)
         if (source?.kind !== 'line' || 'row_groups' in source || source.axes !== ax.id ||
@@ -2185,7 +3003,7 @@ export function validateChartModel(model: unknown): ChartVerdict {
     if ('spine_fill_links' in ax) {
       const links = ax.spine_fill_links
       if (!links || typeof links !== 'object' || Array.isArray(links) || !Object.keys(links).length ||
-        !keysAllowed(links, contract.SIDES_KEYS) || 'right_y_of' in ax) return invalid()
+        !keysAllowed(links, contract.SIDES_KEYS) || 'right_y_of' in ax || 'depth_projection' in ax) return invalid()
       for (const link of Object.values(links)) {
         if (!keysAllowed(link, contract.SPINE_FILL_LINK_KEYS) ||
           !Number.isInteger(link.shade) || link.shade < 0 || link.shade > 100) return invalid()
@@ -2194,6 +3012,10 @@ export function validateChartModel(model: unknown): ChartVerdict {
           (axesById.get(source.axes)?.right_y_of ?? source.axes) !== ax.id ||
           !isRgb(source.style?.facecolor)) return invalid()
       }
+    }
+    if (ax.kind === 'ternary' && ax.linear_ticks) {
+      const vertices = new Set(membersByAxis.get(ax.id)!.map(sr => sr.ternary?.x_vertex))
+      if (vertices.size !== 1) return invalid()
     }
     if ('y_stack' in ax) {
       const spec = ax.y_stack
@@ -2212,7 +3034,7 @@ export function validateChartModel(model: unknown): ChartVerdict {
         || !isFiniteNumber(spec.gap_fraction) || spec.gap_fraction < 0
         || !Array.isArray(spec.group_starts) || spec.group_starts[0] !== 0
         || spec.group_starts.some((v, i, starts) => !Number.isInteger(v) || v >= traces.length || (i > 0 && v <= starts[i - 1]))
-        || traces.some(sr => sr.kind !== 'line' || (sr.event_span && !('baseline' in sr.event_span)) || ['y_offset', 'connection', 'bar_anchor', 'row_groups'].some(k => k in sr))) return invalid()
+        || traces.some(sr => sr.kind !== 'line' || (sr.event_span && !('baseline' in sr.event_span)) || ['y_offset', 'connection', 'bar_anchor', 'ternary', 'row_groups'].some(k => k in sr))) return invalid()
       if (traces.some(sr => !columns[sr.y].length)) return reject('chart_data_invalid')
     }
   }
@@ -2222,8 +3044,27 @@ export function validateChartModel(model: unknown): ChartVerdict {
     if (!sr.region || !('center_series' in sr.region)) continue
     if (typeof sr.region.center_series !== 'string') return invalid()
     const center = seriesById.get(sr.region.center_series)
-    if (center?.kind !== 'scatter' || 'bar_anchor' in center || 'y_offset' in center
+    if (center?.kind !== 'scatter' || 'ternary' in center || 'bar_anchor' in center || 'y_offset' in center
       || center.axes !== sr.axes || center.x !== sr.x || center.y !== sr.y) return invalid()
+  }
+  if ((axes as ChartAxes[]).some(ax => ax.spatial_titles?.some(t =>
+    (t.column !== undefined && !hasColumn(t.column)) ||
+    (t.worksheet_label && !hasColumn(t.worksheet_label.column))))) return reject('chart_data_invalid')
+  for (const ax of axes as ChartAxes[]) {
+    if (!('band_end_labels' in ax)) continue
+    const group = ax.band_end_labels
+    if (!group || !ax.depth_projection?.camera || !keysAllowed(group, contract.BAND_END_LABELS_KEYS)
+        || !isFiniteNumber(group.fontsize) || group.fontsize <= 0 || group.fontsize > 512
+        || !Array.isArray(group.offset_em) || group.offset_em.length !== 2 || group.offset_em.some(v => !isFiniteNumber(v) || Math.abs(v) > 328)
+        || !isRgb(group.color)
+        || typeof group.bold !== 'boolean' || typeof group.white_out !== 'boolean'
+        || !Array.isArray(group.items) || !group.items.length || group.items.length > seriesById.size
+        || group.items.some(t => {
+          if (!keysAllowed(t, contract.BAND_END_LABEL_KEYS) || typeof t.text !== 'string' || typeof t.visible !== 'boolean') return true
+          const source = seriesById.get(t.series_end)
+          return !source?.to_axis_floor || source.axes !== ax.id
+        })
+        || new Set(group.items.map(t => t.series_end)).size !== group.items.length) return invalid()
   }
   if ((axes as ChartAxes[]).some(ax => Object.values(ax.axis_label_links ?? {})
     .some(part => !hasColumn(part.column)))) return reject('chart_data_invalid')
@@ -2266,7 +3107,7 @@ export function validateChartModel(model: unknown): ChartVerdict {
       const bar = seriesById.get(value.series)
       if (value.end_label_column && typeof columns[value.end_label_column]?.[value.row] !== 'string') return reject('chart_data_invalid')
       if ('x_max_factor' in value && !bar?.grouped_intervals?.row_label_colors) return invalid()
-      if (!bar || bar.orientation !== 'horizontal' || value.row >= columns[bar.x].length) return reject('chart_data_invalid')
+      if (!bar || (bar.orientation !== 'horizontal' && !bar.radial_bars) || value.row >= columns[bar.x].length) return reject('chart_data_invalid')
     }
     const a = item.data_anchor
     if (a && 'sample' in a) {
@@ -2310,6 +3151,7 @@ export function validateChartBinding(binding: unknown, model: ChartModel): Chart
   if (!Array.isArray(entries) || entries.length === 0) return invalid()
   const pageNodes = new Map<string, string>()
   for (const t of model.texts ?? []) pageNodes.set(`text:${t.id}`, t.node)
+  for (const t of model.tables ?? []) pageNodes.set(`table:${t.id}`, t.node)
   const boundPageObjects = new Set<string>()
   const known = new Set([
     ...pageNodes.keys(),
@@ -2384,7 +3226,7 @@ export function validateChartBinding(binding: unknown, model: ChartModel): Chart
         if (typeof le.label !== 'string' || (!le.label && le.series === undefined && le.sample === undefined)) return invalid()
         const sourceSeries = typeof le.series === 'string' ? seriesById.get(le.series) : undefined
         if ('series' in le && (!sourceSeries || sourceSeries.kind === 'image')) return invalid()
-        const grouped = sourceSeries?.row_groups
+        const grouped = sourceSeries?.row_groups || sourceSeries?.radial_bars || sourceSeries?.point_scale?.category_color
         if ('worksheet_label' in le) {
           const link = le.worksheet_label as Partial<NonNullable<ChartLegendEntry['worksheet_label']>>
           if (!keysAllowed(link, contract.WORKSHEET_LEGEND_CAPTION_KEYS) || typeof link.column !== 'string'
@@ -2397,7 +3239,7 @@ export function validateChartBinding(binding: unknown, model: ChartModel): Chart
           if (!sourceSeries || fallback?.kind !== 'line' || fallback.bar_anchor?.series !== sourceSeries.id) return invalid()
         }
         if (grouped || 'member' in le || 'group_label' in le) {
-          if (!grouped || typeof le.member !== 'number' || !Number.isInteger(le.member) || le.member < 0 || le.member >= 1024
+          if ((!grouped && sourceSeries?.kind !== 'pie') || typeof le.member !== 'number' || !Number.isInteger(le.member) || le.member < 0 || le.member >= 1024
             || ('group_label' in le && le.group_label !== true)) return invalid()
         }
       }

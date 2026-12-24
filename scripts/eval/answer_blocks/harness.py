@@ -42,9 +42,9 @@ for _stream in (sys.stdout, sys.stderr):
 HERE = Path(__file__).resolve().parent
 FOUR = ("checks", "palettes", "ask", "options")
 #: 第三期的题类（ADR 0245 第七节）与它们对应的开关
-PHASE3 = ("vision", "fit", "journals", "steps", "looks")
+PHASE3 = ("vision", "fit", "journals", "steps", "looks", "relations")
 #: 由程序算数的主体：别的题里出现 = 用错（`answerfacts` 只在有数据时才让它们出卡，这里量的是模型挑错）
-COMPUTED = ("vision", "fit", "journals")
+COMPUTED = ("vision", "fit", "journals", "relations")
 #: 不怪结构块的失败（`call_structured` 的结局码）：连不上、超时、额度、认证
 INFRA_REASONS = ("transport", "timeout", "quota", "auth", "no_connection")
 #: 一周里这类失败超过这个比例 = 没跑完整，不判超线
@@ -52,7 +52,7 @@ MAX_INFRA_SHARE = 0.10
 
 
 def _tasks(split: str | None, ids: set[str] | None) -> list[dict]:
-    ts = json.loads((HERE / "tasks.json").read_text())["tasks"]
+    ts = json.loads((HERE / "tasks.json").read_text(encoding="utf-8"))["tasks"]
     return [t for t in ts if (not split or t["split"] == split) and (not ids or t["id"] in ids)]
 
 
@@ -93,7 +93,12 @@ def run(args: argparse.Namespace) -> None:
             feats[f] = True
     config.set_ai_settings({"answer_blocks": feats})
 
-    key = Path("~/.config/tavotto-eval/opencode-go.key").expanduser().read_text().strip()
+    key = (
+        Path("~/.config/tavotto-eval/opencode-go.key")
+        .expanduser()
+        .read_text(encoding="utf-8")
+        .strip()
+    )
     cid, err, _ = ai_connections.add_connection(
         {"vendor": "opencode-go", "api_key": key, "model": "deepseek-v4.1-flash"}
     )
@@ -101,7 +106,9 @@ def run(args: argparse.Namespace) -> None:
         sys.exit(f"connection: {err}")
     proj = tmp / "proj"
     proj.mkdir()
-    (proj / "figs.py").write_text((HERE / "corpus" / "figs.py").read_text())
+    (proj / "figs.py").write_text(
+        (HERE / "corpus" / "figs.py").read_text(encoding="utf-8"), encoding="utf-8"
+    )
     w = pool.one_shot("figs.py", str(proj), "main")
     w.ensure_built()
     tasks = _tasks(args.split, set(args.ids.split(",")) if args.ids else None)
@@ -131,7 +138,7 @@ def run(args: argparse.Namespace) -> None:
     changeplan._CALL = spy
     path = HERE / "results" / f"{args.mode}-{time.strftime('%Y%m%d-%H%M%S')}.jsonl"
     path.parent.mkdir(exist_ok=True)
-    with path.open("a") as out:
+    with path.open("a", encoding="utf-8") as out:
         for rep in range(args.reps):
             for t in tasks:
                 last.clear()
@@ -207,9 +214,12 @@ def _visible(raw: object) -> list[str]:
         if isinstance(n, dict):
             add(n.get("label"))
     m = raw.get("main")
+    if isinstance(m, (str, list)):  # 主体写成一段话 / 一串条目（没有外层对象）：里面的字一样该显示
+        m = {"text": m} if isinstance(m, str) else {"items": m}
     if isinstance(m, dict):
         add(m.get("text"))
         for it in m.get("items") or []:
+            add(it)
             if isinstance(it, dict):
                 for k in ("label", "value", "hint", "title", "detail", "why", "text"):
                     add(it.get(k))
@@ -217,6 +227,19 @@ def _visible(raw: object) -> list[str]:
             if isinstance(f, dict):
                 add(f.get("label"))
     return s
+
+
+def _raw_answer(row: dict) -> object:
+    """模型原样的回答；直接写成一段话 / 一串条目的，与 `answerblocks.answer_of` 一样当成主体（不然这种回答丢了字也量不到）。"""
+    raw = (row.get("raw") or {}).get("answer")
+    return {"main": raw} if raw and isinstance(raw, (str, list)) else raw
+
+
+def _raw_items(row: dict) -> list:
+    raw = _raw_answer(row)
+    main = raw.get("main") if isinstance(raw, dict) else None
+    items = main.get("items") if isinstance(main, dict) else None
+    return items if isinstance(items, list) else []
 
 
 def _kind(row: dict) -> str | None:
@@ -237,16 +260,23 @@ def _option_pairs(r: dict) -> list[tuple[dict, dict]]:
     """规整后的方案行与模型原样的方案行按标题配对（规整会丢掉没标题的行，不能按下标配）。"""
     if _kind(r) != "options":
         return []
-    raw = ((r.get("raw") or {}).get("answer") or {}).get("main") or {}
-    by_title = {it.get("title"): it for it in raw.get("items") or [] if isinstance(it, dict)}
+    by_title = {it.get("title"): it for it in _raw_items(r) if isinstance(it, dict)}
     return [(it, by_title.get(it["title"]) or {}) for it in r["answer"]["main"]["items"]]
 
 
 def report(args: argparse.Namespace) -> None:
     tasks = {t["id"]: t for t in _tasks(None, None)}
-    rows = [json.loads(line) for line in Path(args.file).read_text().splitlines() if line.strip()]
+    rows = [
+        json.loads(line)
+        for line in Path(args.file).read_text(encoding="utf-8").splitlines()
+        if line.strip()
+    ]
     plain = (
-        [json.loads(line) for line in Path(args.plain).read_text().splitlines() if line.strip()]
+        [
+            json.loads(line)
+            for line in Path(args.plain).read_text(encoding="utf-8").splitlines()
+            if line.strip()
+        ]
         if args.plain
         else []
     )
@@ -257,7 +287,7 @@ def report(args: argparse.Namespace) -> None:
             continue
         missing: list[dict] = []
         for r in rs:
-            raw = (r.get("raw") or {}).get("answer")
+            raw = _raw_answer(r)
             if not r.get("ok") or not r.get("answer") or not isinstance(raw, dict):
                 continue
             ids_dropped = set(r.get("dropped") or [])
@@ -266,12 +296,14 @@ def report(args: argparse.Namespace) -> None:
                 if _norm(s) not in md and not any(i in s for i in ids_dropped):
                     missing.append({"id": r["id"], "rep": r["rep"], "text": s[:60]})
         pal_items = sum(
-            len(((r.get("raw") or {}).get("answer") or {}).get("main", {}).get("items") or [])
+            len(_raw_items(r))
             for r in rs
-            if _kind(r) in ("palettes", "colormaps") or (r.get("dropped"))
+            if _kind(r) in ("palettes", "colormaps")
+            or any(not d.startswith("main:") for d in r.get("dropped") or [])
         )
         dropped = sum(
-            len([d for d in (r.get("dropped") or []) if not d.startswith("gid:")]) for r in rs
+            len([d for d in (r.get("dropped") or []) if not d.startswith(("gid:", "main:"))])
+            for r in rs
         )
         # 第二期：指向元素 / 可调数值 / 示意图
         gid_bad = sum(
@@ -323,6 +355,10 @@ def report(args: argparse.Namespace) -> None:
             "missing_text": len(missing),
             "missing_examples": missing[:5],
             "dropped_ids": f"{dropped}/{pal_items}",
+            # 主体画不成卡片、改按普通段落显示的次数（字没丢，但卡片没出来）
+            "loose_body": sum(
+                any(d.startswith("main:") for d in r.get("dropped") or []) for r in rs
+            ),
             "fallback": f"{len(fallback)}/{len(rs)}",
             "infra_errors": len(infra),
             "blocks_used": f"{len(used)}/{len(rs)}",
@@ -427,12 +463,19 @@ def report(args: argparse.Namespace) -> None:
             s["preview_coverage"] = f"{len(full)}/{len(pq)}"
             if pq:
                 ok["20 能落成改动的方案题每个方案都带改动 ≥ 70%"] = len(full) >= 0.70 * len(pq)
+        if "tune_live" in (args.features or "").split(","):
+            # 可调数值的画布预览（Desk c-675aae202d）：每个数值都对上了图里元素的回答占多少（对不上就照旧交给模型，不出错只是少了预览）
+            tq = [r for r in rs if _kind(r) == "tune"]
+            bound = [r for r in tq if all(it.get("targets") for it in r["answer"]["main"]["items"])]
+            s["tune_bound"] = f"{len(bound)}/{len(tq)}"
+            if tq:
+                ok["21 可调数值每项都对上图里的元素 ≥ 80%"] = len(bound) >= 0.80 * len(tq)
         s["pass"] = ok
         res["splits"][split] = s
     text = json.dumps(res, ensure_ascii=False, indent=1)
     print(text)
     if args.out:
-        Path(args.out).write_text(text + "\n")
+        Path(args.out).write_text(text + "\n", encoding="utf-8")
 
 
 def guard_verdict(cur: dict, prev: dict | None) -> dict:
@@ -461,12 +504,12 @@ def guard_verdict(cur: dict, prev: dict | None) -> dict:
 
 
 def guard(args: argparse.Namespace) -> None:
-    cur = json.loads(Path(args.report).read_text())
-    prev = json.loads(Path(args.prev).read_text()) if args.prev else None
+    cur = json.loads(Path(args.report).read_text(encoding="utf-8"))
+    prev = json.loads(Path(args.prev).read_text(encoding="utf-8")) if args.prev else None
     text = json.dumps(guard_verdict(cur, prev), ensure_ascii=False, indent=1)
     print(text)
     if args.out:
-        Path(args.out).write_text(text + "\n")
+        Path(args.out).write_text(text + "\n", encoding="utf-8")
 
 
 def _ctx_from(answer: dict | None):
@@ -482,9 +525,13 @@ def rescore(args: argparse.Namespace) -> None:
     """规整改了之后：拿存下的模型原样输出（`raw.answer`）重新过一遍 `answerblocks.clean`，写一份新结果——不再调模型。"""
     from tavotto.engine import answerblocks as ab
 
-    rows = [json.loads(line) for line in Path(args.file).read_text().splitlines() if line.strip()]
+    rows = [
+        json.loads(line)
+        for line in Path(args.file).read_text(encoding="utf-8").splitlines()
+        if line.strip()
+    ]
     for r in rows:
-        raw = (r.get("raw") or {}).get("answer")
+        raw = _raw_answer(r)
         if r.get("ok") and isinstance(raw, dict):
             feats = set((args.features or "").split(","))
             # 元素表没存：原结果里留下的 gid 都是当时校验过的，就拿它们当合法集合（编造的当时已去掉、记在 dropped 里）
@@ -511,7 +558,9 @@ def rescore(args: argparse.Namespace) -> None:
             if answer:
                 r["reply"] = md
     out = Path(args.out or str(args.file).replace(".jsonl", "-rescored.jsonl"))
-    out.write_text("".join(json.dumps(r, ensure_ascii=False) + "\n" for r in rows))
+    out.write_text(
+        "".join(json.dumps(r, ensure_ascii=False) + "\n" for r in rows), encoding="utf-8"
+    )
     print(out)
 
 

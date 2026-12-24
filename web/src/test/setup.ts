@@ -26,7 +26,6 @@ import { useInspectorPrefs } from '@/store/inspectorPrefs'
 import { __stopThinkingOrbsForTests } from '@/components/ui/thinkingOrb/loop'
 import { cancelPrepareTimer } from '@/lib/prepareTimer'
 import { cancelDataChatTimer } from '@/lib/dataChatTimer'
-import { PREPARE_NOTICE_KEY, usePrepareNoticeStore } from '@/store/prepareNoticeStore'
 
 const pinNavigator = () => {
   Object.defineProperty(navigator, 'language', {
@@ -49,9 +48,6 @@ beforeEach(async () => {
   // 属性栏摘要行的展开状态是会话内的模块级 store：上一条用例点开的行不该带到这一条
   // 的「默认收起」断言里（`moreOpen` 的持久化是被测行为，不在这里动）
   useInspectorPrefs.setState({ foldOpen: {} })
-  // 「让 AI 整理数据」隐私说明的「看过没有」是本机级记忆：每条用例都当作一台没看过的新机器开始（被测行为在 prepareNotice.test.tsx）
-  try { window.localStorage?.removeItem(PREPARE_NOTICE_KEY) } catch { /* 无存储环境 */ }
-  usePrepareNoticeStore.setState({ seen: false })
   pinNavigator()
   if (i18n.language !== DEFAULT_LOCALE) await i18n.changeLanguage(DEFAULT_LOCALE)
 })

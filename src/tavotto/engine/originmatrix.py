@@ -5,7 +5,7 @@ import re
 import struct
 from dataclasses import dataclass
 
-from . import chartmodel, opju, originmarks, originscaleaxis, origintext
+from . import chartmodel, opju, originmarks, originoperation, originscaleaxis, origintext
 from .opju import OriginFormatError
 from .patchspec import make_patch
 
@@ -270,6 +270,28 @@ def _matrix_source(raw, records, source_id, *, axis_labels=None, captions=None):
     if len(matches) != 1:
         raise OriginFormatError("Unresolved matrix plot source")
     return matches[0]
+
+
+def column_grid(raw, plot, records, stop):
+    r, _, end = plot
+    source = opju.uint16(r, 4)
+    if source != opju.uint16(r, 23):
+        raise OriginFormatError("Unresolved matrix column plot sources")
+    titles = {}
+    (values, extent), titles["z"], record = _matrix_source(raw, records, source, axis_labels=titles)
+    if struct.unpack_from("<II", r, 7) != (0, record.used) or any(
+        v is None for row in values for v in row
+    ):
+        raise OriginFormatError("Unsupported matrix column range or missing cell")
+    scale, _ = palette(opju.plot_settings(raw, end, stop))
+    grid = dict(shape=[len(values), len(values[0])], extent=extent, scale=scale)
+    depth_fraction = opju.uint16(r, opju.COLUMN_HALF_WIDTH + 2) / opju.SPATIAL_BAR_SPAN_STEPS
+    if depth_fraction != 1:
+        grid["depth_fraction"] = depth_fraction
+    if bins := originoperation.manual_bin_sources(raw, titles.pop("output"), records, grid):
+        grid["manual_bins"] = bins
+    key = next(k for k, rec in records.items() if rec == record)
+    return key, [v for row in values for v in row], grid, titles
 
 
 def _matrix(raw, dataset, layer, coordinate_spans, stop):

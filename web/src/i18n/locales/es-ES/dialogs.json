@@ -2152,7 +2152,7 @@
       "sourceUpgrade": "Si usa una copia del código fuente, ejecute",
       "upgrading": "Actualizando…",
       "lastCheckedNoUpdate": "{{time}} · No hay versiones nuevas",
-      "lastCheckedUnknown": "Sin comprobar; se desconoce si hay una versión más reciente",
+      "lastCheckedUnknown": "Sin comprobar",
       "title": "Actualizaciones",
       "notesTitle": "Novedades",
       "autoDownload": "Descargar actualizaciones en segundo plano",
@@ -2216,6 +2216,7 @@
       "later": "Más tarde",
       "more": "Otras IA…",
       "other": "Otro punto de conexión compatible…",
+      "otherRow": "Otro punto de conexión compatible",
       "getKey": "Obtener una clave en {{name}} ↗",
       "keyLabel": "Clave de API",
       "keyPlaceholder": "Pegue la clave de API",
@@ -2755,9 +2756,7 @@
         "lead": "La leyenda tapa las curvas de datos.",
         "rest": "Elija una posición que deje los datos a la vista.",
         "opt0": "Abajo a la derecha",
-        "opt0Hint": "El espacio libre de la esquina inferior derecha del subgráfico",
-        "opt1": "Abajo en el centro",
-        "opt1Hint": "El espacio libre de la parte inferior central del subgráfico"
+        "opt1": "Abajo en el centro"
       },
       "assistant": {
         "lead": "Conecte su propia IA.",
@@ -2892,7 +2891,6 @@
     "manageAria": "Revisar y cambiar las entradas recordadas de {{script}}",
     "manageTip": "Entradas recordadas",
     "manageTitle": "Entradas recordadas · {{script}}",
-    "manageIntro": "Edite las respuestas o márquelas para quitarlas y, después, elija “Guardar y volver a ejecutar”; el script se volverá a ejecutar una vez.",
     "manageWhere": "Las respuestas se guardan en {{path}}, dentro de la carpeta del proyecto, y viajan con ella; los paquetes de proyecto no las incluyen.",
     "manageEmpty": "Este script no tiene entradas recordadas.",
     "manageConfig": "Configuración de ejecución {{config}}",
@@ -3114,7 +3112,6 @@
     "remapRelink": "Algunas instantáneas de figura se capturaron con la asignación de entradas de otro equipo. Tras abrir el proyecto, vuelva a vincular esas figuras con sus archivos originales; no se reutilizarán las rutas antiguas.",
     "entry": "Instalar paquete de proyecto en una carpeta nueva…",
     "title": "Instalar paquete de proyecto de gráficos computacionales",
-    "description": "Revise los recursos y, después, instálelos en un proyecto nuevo. Al abrirlo, se conserva la composición actual.",
     "inspecting": "Revisando el paquete de proyecto…",
     "installing": "Instalando los recursos. Si cierra esta ventana, el proyecto no se abrirá automáticamente, pero se conservará el resultado de la instalación.",
     "opening": "Abriendo el proyecto y guardando su copia de trabajo…",
@@ -3131,7 +3128,6 @@
     "destination": "Carpeta del nuevo proyecto",
     "chooseDestination": "Elegir ubicación…",
     "pickParent": "Elija la carpeta superior del nuevo proyecto",
-    "newDirectory": "Escriba la ruta completa de una carpeta que aún no exista.",
     "missing_one": "Falta {{count}} recurso en el paquete. Añádalo y vuelva a exportar el paquete.",
     "missing_many": "Faltan {{count}} recursos en el paquete. Añádalos y vuelva a exportar el paquete.",
     "missing_other": "Faltan {{count}} recursos en el paquete. Añádalos y vuelva a exportar el paquete.",
@@ -3247,6 +3243,7 @@
         "name": "Revisar con notas",
         "line": "Añada notas a la figura y se revisará"
       },
+      "diagram": { "name": "Dibujo de esquemas", "line": "Un esquema completo desde cero, acceso anticipado" },
       "submission": {
         "name": "Revisión previa al envío",
         "line": "Comprobación según las normas de la revista"

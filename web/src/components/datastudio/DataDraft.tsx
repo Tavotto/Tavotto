@@ -5,7 +5,7 @@ import { MiddleEllipsis } from '@/components/ui/MiddleEllipsis'
 import { Segmented } from '@/components/ui/Segmented'
 import { canRevealInFileManager, revealProjectFile } from '@/lib/desktop'
 import { feedbackAction } from '@/lib/canvasFileIntake'
-import { DATA_READ_FAILURE_CODES, KNOWN_NOTHING_REASONS, isLargeFile, noteJoin } from '@/lib/dataFigure'
+import { DATA_READ_FAILURE_CODES, KNOWN_NOTHING_REASONS, isLargeFile, noteJoin, tableKey } from '@/lib/dataFigure'
 import { useFormatMessage } from '@/i18n/react'
 import { useDataBatchStore } from '@/store/dataBatchStore'
 import '@/lib/dataFigureHost'
@@ -17,8 +17,10 @@ import { useUiStore } from '@/store/uiStore'
 import { AiLine, CandidateStage, useDrawingLine } from './CandidateStage'
 import { groupBasisOf } from '@/lib/dataBasis'
 import { useStageNotes } from './useStageNotes'
+import { useWantedChart } from './useWantedChart'
 import { useConnectAiWatch } from './useConnectAi'
 import { DataFeedbackLink, INLINE_TEXT_BUTTON } from './DataFeedbackLink'
+import { BlockPicker } from './BlockPicker'
 import { DataStrip } from './DataStrip'
 import { useReadProgress } from './useReadProgress'
 import { usePrepareAvailable } from './usePrepareAvailable'
@@ -118,6 +120,7 @@ export function DataDraft() {
   const nothingMax = useDataFigureStore((s) => s.nothingMax)
   const xNotes = useDataFigureStore((s) => s.xNotes)
   const notes = useStageNotes()
+  useWantedChart()
   const error = useDataFigureStore((s) => s.error)
   const errorCode = useDataFigureStore((s) => s.errorCode)
   const drawingId = useDataFigureStore((s) => s.drawingId)
@@ -154,7 +157,7 @@ export function DataDraft() {
   }, [activeCanvasId])
 
   // 窄屏（左抽屉是覆盖式的）：点了文件、临时标签激活，抽屉就收起，免得盖住候选
-  const draftKey = active && selected ? `${selected.path}|${selected.sheet}` : null
+  const draftKey = active && selected ? tableKey(selected) : null
   useEffect(() => {
     if (!draftKey) return
     const ui = useUiStore.getState()
@@ -268,6 +271,9 @@ export function DataDraft() {
     top = <Line anchor="data-studio-unreadable">{t('dataFigureV2.draft.unreadable')}</Line>
   } else if (phase === 'text') {
     top = <Line anchor="data-studio-text-only">{t('dataFigureV2.draft.allText')}</Line>
+  } else if (phase === 'pickblock') {
+    centered = false
+    top = <BlockPicker sheet={selected} blocks={ov?.blocks ?? []} />
   } else if (phase === 'pickrow') {
     // 用户自己点过某一行、按它仍读不成表：说明是哪一行（AI 建议写入的表头行不算）；整理可用时再引导到右侧
     const picked = headerRows[selected.path]
@@ -344,7 +350,7 @@ export function DataDraft() {
   }
 
   // 读的是 AI 整理好的表时，底下那条是原文件的前几行与「把第几行当列名」的猜测，对这张表没有意义：不显示
-  const noStrip = preparedInfo != null || ((phase === 'unreadable' || phase === 'cancelled') && !ov?.raw_lines?.length)
+  const noStrip = preparedInfo != null || ((phase === 'unreadable' || phase === 'pickblock' || phase === 'cancelled') && !ov?.raw_lines?.length)
   return (
     <div
       ref={root}
@@ -354,7 +360,7 @@ export function DataDraft() {
       // z-sticky：盖住画布，但压在通知轨（z-canvas-chrome）与准备卡（z-drawer）下面，出图期间的通知不会被盖住
       className="absolute inset-0 z-sticky flex flex-col bg-surface"
     >
-      <div key={`top|${selected.path}|${selected.sheet}`} className="min-h-0 flex-1 animate-fade-in overflow-auto px-7 pb-6 pt-5" style={{ containerType: 'size' }}>
+      <div key={`top|${tableKey(selected)}`} className="min-h-0 flex-1 animate-fade-in overflow-auto px-7 pb-6 pt-5" style={{ containerType: 'size' }}>
         {centered ? (
           <div data-draft-centered className="flex min-h-full flex-col items-center justify-center text-center">
             {top}
@@ -365,7 +371,7 @@ export function DataDraft() {
       </div>
       {!noStrip && (
         <DataStrip
-          key={`strip|${selected.path}|${selected.sheet}`}
+          key={`strip|${tableKey(selected)}`}
           ov={ov}
           // 要用户点一行（没出候选）时不显示概览里猜的那一行：0 = 明确没有
           guessRow={phase === 'pickrow' ? 0 : group ? (src?.headerRow ?? null) : headerRowUsed}

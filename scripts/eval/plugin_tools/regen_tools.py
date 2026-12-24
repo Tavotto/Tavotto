@@ -44,6 +44,7 @@ GATE_FUNCS = (
     "layout_story_available",
     "layout_arrange_available",
     "layout_edit_available",
+    "layout_draw_available",
     "layout_render_available",
     "layout_export_available",
     "reference_available",
@@ -56,6 +57,8 @@ GATE_FUNCS = (
     "project_journal_available",
     "data_prepare_available",
     "project_overview_available",
+    "diagnostics_export_available",
+    "feedback_available",
     "project_package_available",
     "palette_available",
 )

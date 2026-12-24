@@ -17,7 +17,7 @@ import type { AiDataFacts, AiDataSeriesFacts } from '@/lib/api'
 
 /** 散点（relationship 一族）与折线 / 趋势（trend 一族）的画法码：族只在后端配方里，响应不带，所以按码认 */
 const SCATTER = ['scatter_identity', 'scatter', 'scatter_fit', 'field_map']
-const TREND = ['line_points', 'line_band', 'line_units', 'trend_facets']
+const TREND = ['peak_fit', 'peak_fit_raised', 'line_points', 'line_band', 'line_units', 'trend_facets']
 /** 表里现成的误差列画成误差线：已汇总的表，一行一个点，误差取自那一列；走专用句式（不按分组数句子），属比较（`points_err`）/ 趋势（`line_err`） */
 const ERR_COLUMN = ['points_err', 'line_err', 'bar_err']
 /** 每个类别恰好一行、只画一个数值的排序图（无现成误差列）：主句与 `*_err` 同一套「每行一个点 / 一根柱」，没有「误差线取自…」那半句 */
@@ -85,6 +85,8 @@ export function basisOf(c: {
       // 排序点图画了几个数值列（同一行几个颜色的点）：「每行 K 个点」；别的照旧
       const ys = Array.isArray(c.values?.y) ? c.values.y.length : 0
       if (ys > 1 && (c.title_code === 'ranking_dots' || c.title_code === 'ranking_points')) main.push({ key: 'rowsMulti', values: { n: f.drawn, k: ys } })
+      // 几个系列各带误差列：每行是一个类别、并排 K 个点 / K 根柱
+      else if (ys > 1 && viaColumn) main.push({ key: c.title_code === 'bar_err' ? 'rowsBars' : 'rowsMulti', values: { n: f.drawn, k: ys } })
       // 柱不是「点」：`bar_err` / `ranking_bar` 写「每行一根柱」
       else main.push({ key: c.title_code === 'bar_err' || c.title_code === 'ranking_bar' ? 'rowsBar' : 'rowsErr', values: { drawn: f.drawn } })
     } else if (SCATTER.includes(c.title_code)) {
