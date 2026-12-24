@@ -36,6 +36,7 @@ import itertools
 import json
 import math
 import re
+import sys
 import threading
 import tokenize
 from dataclasses import dataclass, replace
@@ -4237,6 +4238,10 @@ def _render_paired(entry, recipe, data_rel, stem, style) -> str:
     return "\n".join(L[:main_at] + _via_runtime(L[main_at:]))
 
 
+def _render_special(entry, recipe, data_rel, stem, style) -> str:
+    return special_mod.render(entry, recipe, data_rel, stem, style, tpl=sys.modules[__name__])
+
+
 def _render_interval(entry, recipe, data_rel, stem, style) -> str:
     """森林图：每行一个对象，名字在左、按表里的先后从上到下；横线是给出的置信区间、点是估计值，虚线是「没有效应」（`recipe.convention`）。
     比值用对数轴：0.5 与 2 离 1 一样远。区间不是我们算的，也不排序。"""
@@ -4313,7 +4318,7 @@ RENDERERS = {
     "paired": _render_paired,
     "matrix": _render_matrix,
     "interval": _render_interval,
-    "special": special_mod.render,
+    "special": _render_special,
 }
 if set(RENDERERS) != set(
     recipe_mod.RENDERABLE
@@ -4680,7 +4685,7 @@ def expected_fingerprints(values: adf.DataSummary, recipe: recipe_mod.FigureReci
     if recipe.family == "interval":
         return _expected_interval(values, recipe)
     if recipe.family == "special":
-        return special_mod.expected(values, recipe)
+        return special_mod.expected(values, recipe, tpl=sys.modules[__name__])
     return _expected_trend(values, recipe)
 
 

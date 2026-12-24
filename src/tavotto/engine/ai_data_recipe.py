@@ -3161,7 +3161,7 @@ def _special_problems(entry, recipe: FigureRecipe, values) -> list[Problem]:
         _special_recipe(entry, recipe.special, recipe.special_cols), why=recipe.why
     ) != replace(recipe, convention=None):
         return [Problem("roles_invalid", "special_cols")]
-    if values is not None and (recipe.special, recipe.special_cols) not in special_mod.readings(
+    if values is not None and (recipe.special, recipe.special_cols) not in _special_readings(
         values
     ):
         return [Problem("roles_invalid", "special_cols")]
@@ -5741,12 +5741,17 @@ def _special_picks_ok(picks: dict, rec: FigureRecipe) -> bool:
     )
 
 
+def _special_readings(values: adf.DataSummary | None) -> list[tuple[str, tuple]]:
+    """`ai_data_special.readings`，配上本模块的判据（那边不引用本模块）。"""
+    return special_mod.readings(values, error_columns=error_columns)
+
+
 def _with_special(
     profile: adf.FolderProfile, out, table, sheet, confirmed: Confirmed, hint, values, picks: dict
 ):
     """列名写明角色的专业图（`ai_data_special.readings`）排第一；`KEEP_OTHERS` 里的保留其余画法，别的几种（桑基、网络、蜂群……）其余画法是把角色当普通列
     画出来的，不留。饼图只排在最后。常规规则还在问列角色、或画不出时也由它接手。话里点名了列、右栏选了别的列、过不了校验 = 原样返回。"""
-    found = special_mod.readings(values)
+    found = _special_readings(values)
     if not found or confirmed.design in ("paired", "repeated"):
         return out
     if isinstance(out, Candidates):
