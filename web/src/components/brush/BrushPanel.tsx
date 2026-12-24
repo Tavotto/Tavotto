@@ -6,7 +6,7 @@ import { brushCatalogue, extractBrush, newBrushItemId, type BrushItem } from '@/
 import { readColorKeys } from '@/lib/palette/colorKeys'
 import { cn } from '@/lib/utils'
 import { enterElementEdit } from '@/store/actions'
-import { brushesOf, changeBrush, createBrush, figureName, flushBrush, outcomeText, removeBrush, STYLE_BRUSH_FEATURE, useBrushStore, type Brush } from '@/store/brushStore'
+import { applyBrushToAll, batchTargets, brushesOf, changeBrush, createBrush, figureName, flushBrush, outcomeText, removeBrush, STYLE_BRUSH_FEATURE, useBrushStore, type Brush } from '@/store/brushStore'
 import { useDocumentStore } from '@/store/documentStore'
 import { licenseHas, useLicenseStore } from '@/store/licenseStore'
 import { useProfileStore } from '@/store/profileStore'
@@ -129,11 +129,46 @@ function PickButton() {
   )
 }
 
-/** 面板底部的一句话：此刻该做什么，或刚才套用的结果 */
+/** 面板底部的一句话：此刻该做什么，或刚才套用的结果。拿着样式刷时附两个去处：整张画布、整份排版 */
 function BrushNote() {
-  const { armed, waiting, outcome, saveError } = useBrushStore()
-  const text = saveError ?? (waiting.length ? br('reading') : outcome ? outcomeText(outcome) : armed ? br(armed.keep ? 'armedKeep' : 'armed') : null)
-  return <p role="status" className="min-h-5 shrink-0 pt-2 text-xs text-ink-2" data-brush-note>{text}</p>
+  const { armed, waiting, batch, outcome, saveError } = useBrushStore()
+  // 图数随文档变
+  useDocumentStore((s) => s.doc.objects)
+  useDocumentStore((s) => s.canvases)
+  const idle = !!armed && !waiting.length && !batch && !saveError && !outcome
+  const canvas = idle ? batchTargets('canvas').length : 0
+  const layout = idle ? batchTargets('layout').length : 0
+  // 只有一张图时点图即可；排版里别处没有图时两档是一回事
+  const scopes = [
+    ...(canvas > 1 ? [{ scope: 'canvas' as const, label: br('toCanvas'), count: canvas }] : []),
+    ...(layout > canvas ? [{ scope: 'layout' as const, label: br('toLayout'), count: layout }] : []),
+  ]
+  const text =
+    saveError ??
+    (batch
+      ? br(batch.phase === 'read' ? 'batchReading' : 'batchFitting', { n: Math.min(batch.done + 1, batch.total), total: batch.total })
+      : waiting.length
+        ? br('reading')
+        : outcome
+          ? outcomeText(outcome)
+          : armed
+            ? br(armed.keep ? 'armedKeep' : scopes.length ? 'armedOr' : 'armed')
+            : null)
+  return (
+    <div className="shrink-0 pt-2">
+      <p role="status" className="min-h-5 text-xs text-ink-2" data-brush-note>{text}</p>
+      {scopes.length > 0 && !armed?.keep && (
+        <div className="flex gap-2 pt-1">
+          {scopes.map((x) => (
+            <Button key={x.scope} variant="secondary" className="min-w-0 flex-1" data-brush-scope={x.scope} onClick={() => void applyBrushToAll(x.scope)}>
+              <span className="truncate">{x.label}</span>
+              <span className="shrink-0 text-ink-3">{br('figures', { count: x.count })}</span>
+            </Button>
+          ))}
+        </div>
+      )}
+    </div>
+  )
 }
 
 function useCanvasFigures() {
