@@ -21,7 +21,15 @@ from .chartfields import MAX_JSON_NODES as MAX_JSON_NODES
 
 
 class OriginFormatError(ValueError):
-    """A project cannot be decoded faithfully within the supported record grammar."""
+    """A project cannot be decoded faithfully within the supported record grammar.
+
+    ``code`` names a refusal the interface can describe in the user's language;
+    the message stays the English detail.
+    """
+
+    def __init__(self, *args, code: str | None = None):
+        super().__init__(*args)
+        self.code = code
 
 
 class LinePen(NamedTuple):
@@ -709,7 +717,9 @@ def plot_column_bindings(raw, at, stop, ids, version, *, roles=None, probe_role=
     _, body = packet
     child = settings_child(body, len(body), version)
     if child is None:
-        raise OriginFormatError("Unknown worksheet-bound DataPlot settings")
+        raise OriginFormatError(
+            "Unknown worksheet-bound DataPlot settings", code="origin_plot_settings"
+        )
     parent = struct.unpack_from("<I", body)[0] + 28
     if count != struct.unpack_from("<I", body, parent + 12)[0]:
         raise OriginFormatError("Column appearance reference count differs")

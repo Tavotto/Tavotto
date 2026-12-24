@@ -381,7 +381,9 @@ def read_heatmap(
             _check_10_4_cells(body, tag)
             kind = bytes.fromhex("06000100")
             if plot[_TRANSPARENCY]:
-                raise OriginFormatError("Unsupported Origin 10.4 image transparency")
+                raise OriginFormatError(
+                    "Unsupported Origin 10.4 image transparency", code="origin_image_transparency"
+                )
             # Its untouched axis titles read like a heatmap's, not as literals.
             scale["automatic_titles"] = True
         if body[tag + 4 : tag + 8] != kind:
@@ -431,7 +433,9 @@ def _check_10_4_cells(body, tag):
         or body[tag - 46 : tag - 34] != bytes.fromhex("00000000f401000101000000")
         or body[-27:] != _CELLS_TAIL_10_4
     ):
-        raise OriginFormatError("Unsupported Origin 10.4 matrix settings")
+        raise OriginFormatError(
+            "Unsupported Origin 10.4 matrix settings", code="origin_matrix_settings"
+        )
 
 
 def read_matrix_cells(raw, plot, limit, records, grid_sources, coordinates, *, read_colorbar):
@@ -457,9 +461,13 @@ def read_matrix_cells(raw, plot, limit, records, grid_sources, coordinates, *, r
         _check_10_4_cells(body, table.first - _FIRST_INTERVAL)
         # Both switches live in the plot record. A new 10.4 heatmap has neither.
         if header[372] & 16:
-            raise OriginFormatError("Unsupported Origin 10.4 heatmap labels")
+            raise OriginFormatError(
+                "Unsupported Origin 10.4 heatmap labels", code="origin_heatmap_labels"
+            )
         if header[_TRANSPARENCY]:
-            raise OriginFormatError("Unsupported Origin 10.4 heatmap transparency")
+            raise OriginFormatError(
+                "Unsupported Origin 10.4 heatmap transparency", code="origin_heatmap_transparency"
+            )
     if (
         version not in (0x74, 0x7C)
         or size != 1
@@ -480,7 +488,9 @@ def read_matrix_cells(raw, plot, limit, records, grid_sources, coordinates, *, r
     # placement is not decoded, so do not open the page without it.
     if version == 0x7C and settings and not scale["colorbar_title"]:
         if originscaleaxis.title_shown(settings):
-            raise OriginFormatError("Unsupported Origin 10.4 colour scale title")
+            raise OriginFormatError(
+                "Unsupported Origin 10.4 colour scale title", code="origin_scale_title"
+            )
     if version == 0x7C and not header[491] & 64:
         scale["cell_edges"] = False  # taken out again by the caller
     if grid_sources is not None:

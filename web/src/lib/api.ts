@@ -394,6 +394,12 @@ export function backendCodeMsg(
     const detail = backendCodeMsg(params.reason, params.cause as Record<string, unknown> | undefined, params.reason)
     return msg('backend.origin_copy_page_failed', { page: params.page, detail }, 'errors')
   }
+  // An Origin refusal with its own sentence says which part of the graph is not
+  // supported; one without keeps the general sentence and its English detail.
+  if ((code === 'origin_import_unsupported' || code === 'origin_copy_unavailable')
+    && typeof params?.reason === 'string' && i18n.exists(`backend.${params.reason}`, { ns: 'errors' })) {
+    return msg(backendTextKey(params.reason, params), params, 'errors')
+  }
   if (code === 'artifact_source_unavailable') return artifactErrorMsg({ params })
   // T03：用户给了参数但脚本仍因参数停下——同一个稳定码，文案不能再说"没带参数"
   if (code === 'script_needs_arguments' && Number(params?.argv_count) > 0) {

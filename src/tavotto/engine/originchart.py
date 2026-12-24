@@ -2198,7 +2198,9 @@ def _read_layer(
             default_titles = True
             # No 10.4 sample shows how a heading on an image's scale is placed.
             if originscaleaxis.title_shown(matrix_coordinates.get("scale_settings", b"")):
-                raise OriginFormatError("Unsupported Origin 10.4 colour scale title")
+                raise OriginFormatError(
+                    "Unsupported Origin 10.4 colour scale title", code="origin_scale_title"
+                )
     tick_strings = {}
     tick_columns = {}
     divisors = {}
@@ -6520,25 +6522,33 @@ def _read_layer(
                 else image_key[1]
             )
             if auto and ("\r" in title or "\n" in title):
-                unreadable = "Unsupported Origin image legend caption"
+                unreadable = OriginFormatError(
+                    "Unsupported Origin image legend caption", code="origin_key_caption"
+                )
             elif rotations.get(legend_name):
                 # The strip and its name are drawn upright only.
-                unreadable = "Unsupported Origin image legend rotation"
+                unreadable = OriginFormatError(
+                    "Unsupported Origin image legend rotation", code="origin_key_rotation"
+                )
             elif size <= 0 or (box[3] - box[1]) * unit > size * 2.5:
-                unreadable = "Unsupported Origin image legend layout"
+                unreadable = OriginFormatError(
+                    "Unsupported Origin image legend layout", code="origin_key_layout"
+                )
             else:
                 # The saved box decides the layout; more than one line of name
                 # cannot be drawn here.
                 under = originlegend.key_position(shown, size, (box[2] - box[0]) * unit, auto=auto)
                 if under is None:
-                    unreadable = "Unsupported Origin image legend layout"
+                    unreadable = OriginFormatError(
+                        "Unsupported Origin image legend layout", code="origin_key_wrapped_name"
+                    )
                 else:
                     image_key_under = under
         if hidden and (unreadable or not image_key):
             # A hidden key this reader cannot bind draws nothing: leave it be.
             legend_name = image_key = None
         elif unreadable:
-            raise OriginFormatError(unreadable)
+            raise unreadable
     if legend_name is not None:
         text, box, size, border, _ = texts[legend_name]
         legend_payload, legend_header = text_locations[legend_name]
@@ -6695,7 +6705,9 @@ def _read_layer(
                     layout.setdefault("sample_layers", {})[len(items)] = int(owner)
                 number = int(number)
                 if not number or (not empty_cartesian and number > plot_count):
-                    raise OriginFormatError("Unresolved Origin legend entry")
+                    raise OriginFormatError(
+                        "Unresolved Origin legend entry", code="origin_legend_entry"
+                    )
                 if plot_order:
                     number = plot_order.numbers[number - 1]
                 single_space = single_space and match["gap"] == " "
@@ -7063,7 +7075,9 @@ def _read_layer(
                 or opju.optional_color(brush, 42) != "none"
                 and opju.uint16(brush, 40)
             ):
-                raise OriginFormatError("Unsupported Origin image legend frame")
+                raise OriginFormatError(
+                    "Unsupported Origin image legend frame", code="origin_key_frame"
+                )
             patch("axes_0.legend", "frameon", False)
             # Measured on Viewer exports at 14 and 36 pt: the strip is two
             # font sizes long, and starts at the box's left edge.
