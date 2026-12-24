@@ -54,6 +54,23 @@ def test_units_written_in_brackets_decide_whether_two_columns_share_an_axis(
     assert ("dual_axis_unsupported" in problems(s, [a, b])) is blocked
 
 
+@pytest.mark.parametrize("lead", [0, 2])
+def test_letters_added_to_tell_repeated_columns_apart_are_not_units(tmp_path, lead):
+    """A、C、F 也是单位的写法（安培、摄氏、法拉），但重名列后面加的是原表列号。前面空几列、中间夹着空列，列号都跟着变。"""
+    N = None
+    head = ["Shift", "Intensity", "Shift", "Intensity", N, "Shift", "Intensity"]
+    rows = [[*[N] * lead, *head]]
+    for i in range(6):
+        cells = [i, i * 2, i, i * 3, N, i, i * 5]
+        rows.append([*[N] * lead, *[c if c is N else C("n", c, 0) for c in cells]])
+    s = adf.inspect_data_source(
+        make_xlsx(tmp_path / "t.xlsx", {"Sheet1": rows}, styles=STYLES), v2=True
+    )
+    shifts = [c for c in s.columns if c.startswith("Shift")]
+    assert shifts == [f"Shift ({adf.col_letter(lead + k)})" for k in (0, 2, 5)]
+    assert {adf.column_unit(c, s) for c in s.columns} == {None}
+
+
 def book(tmp_path, name, cells, unit=None):
     rows = [["time_s", name]] + ([["s", unit]] if unit else [])
     rows += [[C("n", i, 0), C("n", v, st)] for i, (v, st) in enumerate(cells)]
