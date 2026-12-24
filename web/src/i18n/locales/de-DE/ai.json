@@ -53,15 +53,6 @@
     "minutes": "{{m}} min {{s}} s",
     "seconds": "{{value}} s"
   },
-  "effortDesc": {
-    "high": "Mehrstufige Änderungen und anspruchsvolle Layouts",
-    "low": "Einfache Anpassungen in wenigen Sekunden",
-    "max": "Am gründlichsten; deutlich mehr Zeit und Kontingent",
-    "medium": "Ausgewogen zwischen Geschwindigkeit und Qualität",
-    "minimal": "Nur die direkteste Änderung; am schnellsten",
-    "xhigh": "Gründlicher als „Hoch“; mehr Zeit und Kontingent",
-    "ultra": "Gründlicher als „Sehr hoch“; am meisten Zeit und Kontingent"
-  },
   "effortLabel": {
     "high": "Hoch",
     "low": "Niedrig",
@@ -763,6 +754,14 @@
       "forest": {
         "title": "Forest-Plot",
         "why": "Jede Zeile steht für ein Element; das Quadrat zeigt den Schätzwert, die Linie das in der Tabelle angegebene Konfidenzintervall."
+      },
+      "peak_fit": {
+        "title": "Peakanpassung",
+        "why": "Punkte zeigen die Rohdaten, Linien den Untergrund, die Einhüllende und die einzelnen Peaks aus der Tabelle."
+      },
+      "peak_fit_raised": {
+        "title": "Peakanpassung",
+        "why": "Punkte zeigen die Rohdaten, Linien den Untergrund, die Einhüllende und die einzelnen Peaks aus der Tabelle. Die Peaks sind auf den Untergrund aufgesetzt."
       },
       "hist": {
         "title": "Histogramm",

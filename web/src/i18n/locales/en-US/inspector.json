@@ -192,7 +192,6 @@
     "transparentBg": "Transparent background",
     "viewAids": "Display aids",
     "singleEdit": "Single-figure editing",
-    "singleNote": "Original size, not scaled",
     "sizeMeta": "{{w}} × {{h}} mm",
     "preset": "Preset",
     "presetCustom": "Custom",
@@ -232,7 +231,6 @@
     },
     "hatchPattern": "Hatch {{value}}",
     "scriptOriginal": "script value",
-    "legendCustomHint": "The legend is at a custom position; choose any preset to reset it.",
     "switchOff": "{{label}}: off (click to turn on)",
     "switchOn": "{{label}}: on (click to turn off)",
     "tickSpineDiagram": "Tick & frame diagram",
@@ -254,7 +252,6 @@
     "legendAnchorLabel": "Anchor",
     "legendAnchorX": "Anchor x (container fraction)",
     "legendAnchorY": "Anchor y (container fraction)",
-    "legendOutsideOverflowHint": "Placing it outside may run past the figure; the checks will say so.",
     "legendOutside": {
       "rightTop": "Right, top",
       "rightCenter": "Right, middle",

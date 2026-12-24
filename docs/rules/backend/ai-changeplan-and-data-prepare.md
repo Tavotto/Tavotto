@@ -141,6 +141,7 @@ order: 239
   看护：`tests/test_answerfacts.py`、`tests/test_changeplan_endpoints.py`、`web/src/components/changePlan/liveAnswer.test.tsx`。
 - 可调数值的画布预览（ADR 0245 末节，开关 `tune_live`，12-22 起默认开）：`tune` 每项的 `targets` 由 `changeplan._tune_targets` 按元素表过 `preset_proposal`，不过就去掉；各项合起来再过一次，超总条数上限则整张卡都不给 `targets`；「确定」只收 `from_option: {plan_id, values}`，
   元素取后端存档（`tune_preset`），请求里不许带 gid / prop；有一项没有目标就整张交给模型。预览只在前端内存（`tunePreviewStore`），不写文档、不进历史与导出。
+- **结构块不丢字（ADR 0245 第三节，12-23）**：主体画不成卡片时 `answerblocks._loose_text` 把给用户看的字按 `text` 留下，并在 `answer_dropped` 记 `main:<种类>`；加新种类时同步 `tests/test_answer_blocks_golden.py` 的样例并重写 golden（前端同一份）。
 - **结构块暂停（ADR 0245「看护」，12-21）**：每周看护同一条判据连续两周没过、维护者在 Desk 批准后，内置 AI 网关在改图任务（`figure_edit`）回包里下发 `"answer_blocks": "off"`（只认字面 `"off"`），
   `hosted_ai.answer_blocks_paused()` 记最近一次成功开的改图任务给的值（别的任务类型、开任务失败都不改它；进程刚启动 = 不暂停）。`_change_plan_compute` 在这次提问走内置 AI（`changeplan.uses_hosted`，不联网）时不带结构块规则；
   自填 Key / 订阅连接不受影响，用户的 `ai.answer_blocks.enabled` 不动。看护：`tests/test_changeplan_endpoints.py`（`gateway_pause`）、`tests/test_changeplan_relay_route.py`、`tests/test_request_spend_cap.py`、`tests/test_answer_blocks_guard.py`。

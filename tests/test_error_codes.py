@@ -1040,6 +1040,8 @@ DATA_ONLY_PARAMS = {
     "report_failed": {"error"},
     "report_write_failed": {"error"},
     "internal_error": {"reason"},
+    # 缺依赖 / 字体的异常原文只留在 params 里给诊断，那一句话只说重装
+    "backend_unavailable": {"reason"},
     "read_failed": {"reason"},
 }
 

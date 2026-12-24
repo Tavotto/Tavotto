@@ -1441,7 +1441,7 @@ def validate_proposal(
         blocks
         and advice
         and isinstance(obj, dict)
-        and isinstance(obj.get("answer"), dict)
+        and isinstance(answerblocks.answer_of(obj), dict)
         and "groups" not in obj
         and obj.get("intent") in (None, "question")
     ):

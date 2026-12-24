@@ -217,9 +217,9 @@ def test_steps_and_looks():
     )
     assert a["main"]["items"] == [{"text": "拆成系列", "done": True}, {"text": "加右轴"}]
     assert "1. 拆成系列（已满足）" in md
-    assert ab.clean({"lead": "x", "main": {"kind": "steps", "items": ["只有一步"]}}, **_all_on())[
-        0
-    ] == {"lead": "x"}
+    # 不到两步不画成步骤，那一步的字留下
+    a, _, _ = ab.clean({"lead": "x", "main": {"kind": "steps", "items": ["只有一步"]}}, **_all_on())
+    assert a == {"lead": "x", "main": {"kind": "text", "text": "- 只有一步"}}
     opts = {
         "kind": "options",
         "items": [{"title": "括号", "look": "sig-bracket"}, {"title": "星号", "look": "sig-stars"}],

@@ -15,7 +15,7 @@ import { DataFeedbackLink } from './DataFeedbackLink'
 import { FigureThumb } from './FigureThumb'
 
 const KNOWN_CANDIDATES = [
-  'field_map', 'heatmap', 'heatmap_corr', 'heatmap_square', 'forest', 'ranking_dots', 'ranking_points', 'ranking_bar',
+  'field_map', 'heatmap', 'heatmap_corr', 'heatmap_square', 'forest', 'peak_fit', 'peak_fit_raised', 'ranking_dots', 'ranking_points', 'ranking_bar',
   'points_mean', 'box_points', 'violin_points', 'ecdf_groups', 'bar_error', 'line_points', 'line_band',
   'line_units', 'points_err', 'line_err', 'bar_err', 'trend_facets', 'paired_lines', 'stacked_bar', 'grouped_bar', 'scatter_identity', 'scatter_fit', 'scatter', 'hist', 'ecdf', 'density', 'box_points_single',
 ]
@@ -199,7 +199,7 @@ export function CandidateStage({
 
   if (pending) {
     return (
-      <div data-candidate-stage className="mx-auto flex max-w-[860px] flex-col gap-3">
+      <div data-candidate-stage className="mx-auto flex w-full min-w-0 max-w-[860px] flex-col gap-3">
         <div data-candidate-skeleton className="flex flex-col">
           <span aria-hidden className="block h-5 w-1/4 rounded-sm bg-surface-active" />
           <FigureThumb src={null} alt="" className="mt-3 aspect-16/10" />
@@ -248,7 +248,7 @@ export function CandidateStage({
   )
 
   return (
-    <div data-candidate-stage className="mx-auto flex max-w-[860px] flex-col gap-3">
+    <div data-candidate-stage className="mx-auto flex w-full min-w-0 max-w-[860px] flex-col gap-3">
       <div>
         <div className="flex items-center gap-2">
           <span data-candidate-title className="min-w-0 text-base font-medium text-ink">{title(sel.title_code)}</span>
