@@ -1104,6 +1104,8 @@ def unplotted_rows(values: adf.DataSummary, recipe) -> list[dict]:
 
     折线的纵轴空 / NaN 是缺失（线在那里断开，看得见），不算没画；夹着文字格的数值列用户已选了处理方式（`recipe.cells`）的，
     那些格子是用户明确决定过的，不在这里报（统计在 `cell_stats`）。大表只给总数与前 100 个行号，不逐行分原因（全都是横轴不是值记 `x_not_a_value`，全都是纵轴空着记 `y_missing`，混着的记 `row_not_plotted`；「有数据却没画上」的行数另记在 `Examples.unmet`）。"""
+    if recipe.special is not None:  # 用到的列不许缺格（`ai_data_special.readings`）：每一行都画了
+        return []
     if recipe.stack_xs:
         # 每两列是一组 x / y：逐对看，纵轴有数、横轴不是数 = 这个点画不到坐标里（`x_not_a_value`）；散点的横轴有数、纵轴空着 = 没有这个点（`y_missing`）。
         # 两格都空是这一对比别的对短（常见），不算；按原表的行报、每行只记第一个原因
