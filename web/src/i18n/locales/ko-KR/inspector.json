@@ -200,6 +200,7 @@
     "customColormap": "사용자 지정 컬러맵({{value}})",
     "customColormapName": "사용자 지정",
     "customLineStyle": "사용자 지정 선 스타일({{value}})",
+    "customLineStylePlain": "사용자 지정 선 스타일",
     "hatch": {
       "back": "역사선",
       "backDense": "촘촘한 역사선",
@@ -320,9 +321,10 @@
     "foldTickMinor": "보조 눈금",
     "foldTickPlacement": "눈금 위치",
     "groupFrame": "축 테두리",
+    "spineAllSides": "모든 변",
     "groupTicksGrid": "눈금 및 격자",
     "hatchFollowEdge": "윤곽선 따르기",
-    "hiddenElements_other": "숨긴 요소({{count}})",
+    "hiddenElements": "숨긴 요소",
     "hint": {
       "scatterSize": "값은 면적(pt²)이며, 2배로 늘리면 점의 지름은 약 1.4배가 됩니다."
     },
@@ -411,6 +413,8 @@
     "colourbarTickLabels": "컬러바 눈금 레이블 “{{value}}”",
     "bar": "막대 {{value}}",
     "barSeries": "막대 계열 {{value}}",
+    "frameEdges": "테두리 {{value}}",
+    "dataUnit": "데이터 단위",
     "barSeriesNamed": "막대 계열 “{{value}}”",
     "colorbar": "컬러바",
     "colorbarAxes": "컬러바 축",
@@ -729,8 +733,6 @@
     "membersTitle": "구성 요소"
   },
   "objectActions": "객체 작업",
-  "overlay": "오버레이",
-  "overlayTip": "창이 좁아 오른쪽 패널을 캔버스 위에 겹쳐 표시합니다",
   "panel": {
     "appearance": "모양",
     "aspect": "원본 비율",
@@ -1426,6 +1428,7 @@
     "modeShort": "TeX",
     "formatBar": "텍스트 서식",
     "preview": "수식 미리 보기",
+    "previewUnknown": "{{symbol}}을(를) 인식할 수 없습니다",
     "previewNoRuntime": "사용 가능한 조판 환경 없음"
   },
   "gradientStops": {

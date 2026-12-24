@@ -743,7 +743,7 @@ describe('⌘S 链上每个 await 点之后切走', () => {
     expect(requests).toHaveLength(0)
     expect(useUiStore.getState().layoutOpen).toBe(false)
     expect(useUiStore.getState().statusTone).toBe('error')
-    expect(statusText()).toContain('这次没有写进项目')
+    expect(statusText()).toContain('未写入项目')
   })
 })
 

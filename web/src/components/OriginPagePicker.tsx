@@ -26,7 +26,7 @@ export function OriginPagePicker() {
         })}
       </div>
       {!request.layerCount && request.pages.length > 1 && (
-        <Button variant="secondary" data-open-all-origin-pages onClick={() => finishOriginPageChoice(request.pages)}>
+        <Button variant="secondary" data-open-all-origin-pages className="mt-3" onClick={() => finishOriginPageChoice(request.pages)}>
           {t('topbar.openAllOriginPages', { total: request.pages.length })}
         </Button>
       )}

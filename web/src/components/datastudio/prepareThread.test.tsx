@@ -349,14 +349,14 @@ describe('对话记录的取回与存放', () => {
 })
 
 describe('左边备选区的空 / 失败状态居中', () => {
-  it('「这次没画出来」连同原因、按钮一起居中；读表中不居中、仍从左上排', async () => {
+  it('「出图失败」连同原因、按钮一起居中；读表中不居中、仍从左上排', async () => {
     await mount()
     useDataFigureStore.setState({ phase: 'failed', error: null })
     await act(async () => root.render(<TooltipProvider><DataDraft /></TooltipProvider>))
     const box = q('[data-draft-centered]')!
     expect(box.className).toContain('justify-center')
     expect(box.className).toContain('text-center')
-    expect(box.querySelector('[data-studio-problem]')!.textContent).toContain('这次没画出来，数据没问题。')
+    expect(box.querySelector('[data-studio-problem]')!.textContent).toContain('出图失败，数据没有问题。')
     expect(box.querySelector('[data-studio-retry]')!.textContent).toBe('再试一次')
     await act(async () => useDataFigureStore.setState({ phase: 'reading' }))
     expect(q('[data-draft-centered]')).toBeNull()

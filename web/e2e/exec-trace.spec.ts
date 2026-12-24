@@ -83,8 +83,8 @@ test('执行追踪：运行中实时、失败归因到 Agent 运行、刷新后�
   const pop = page.locator('[data-trace-popover]')
   await expect(pop).toBeVisible()
   await expect(pop).toContainText('agent_exit_nonzero')
-  // Codex 内部看不见：调用次数是「—」（不知道），不是 0；根的失败不重复计
-  await expect(page.locator('[data-trace-metric="modelCalls"] dd')).toHaveAttribute('data-value', '—')
+  // Codex 内部看不见：不知道调用次数：不列这一项，也不写 0；根的失败不重复计
+  await expect(page.locator('[data-trace-metric="modelCalls"]')).toHaveCount(0)
   await expect(page.locator('[data-trace-metric="errors"] dd')).toHaveAttribute('data-value', '1')
   // 浮层挂在卡里：能点到它的关闭钮；Esc 只关浮层、不关宽卡
   await page.keyboard.press('Escape')

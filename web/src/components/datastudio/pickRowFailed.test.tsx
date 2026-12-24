@@ -58,7 +58,7 @@ describe('点了表头行仍读不成', () => {
   it('没点过行：仍是原句，没有引导', async () => {
     seed()
     await mount()
-    expect(q('[data-studio-pickrow]')!.textContent).toBe('点一下每列名字所在的那一行。')
+    expect(q('[data-studio-pickrow]')!.textContent).toBe('点击每列名字所在的那一行。')
     expect(q('[data-studio-pickrow-prepare]')).toBeNull()
   })
   it('用户点了第 5 行：换成指明行号的那句；整理可用时多一行引导', async () => {
@@ -82,6 +82,6 @@ describe('点了表头行仍读不成', () => {
   it('表头行是 AI 建议写入的（不是用户点的）：仍是原句', async () => {
     seed({ headerRows: { [PATH]: 5 }, autoHeaderRows: { [PATH]: 5 } })
     await mount()
-    expect(q('[data-studio-pickrow]')!.textContent).toBe('点一下每列名字所在的那一行。')
+    expect(q('[data-studio-pickrow]')!.textContent).toBe('点击每列名字所在的那一行。')
   })
 })

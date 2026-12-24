@@ -54,7 +54,7 @@ describe('hostedFailureMessage', () => {
 
   it('未授权一句；熔断 / 网络 / 网关出错 / 未知原因统一「暂时连不上」', async () => {
     await setLocale('zh-CN')
-    expect(formatMessage(hostedFailureMessage({ reason: 'not_entitled', retry_at: null }))).toBe(`这台电脑上的 ${NAME} 暂时用不了。`)
+    expect(formatMessage(hostedFailureMessage({ reason: 'not_entitled', retry_at: null }))).toBe(`这台电脑上的 ${NAME} 暂时无法使用。`)
     for (const reason of ['network', 'server', 'rate_limited', 'kind_disabled', 'client_error', 'disabled', 'something_new']) {
       expect(formatMessage(hostedFailureMessage({ reason, retry_at: null }))).toBe(`${NAME} 暂时连不上，稍后再试。`)
     }

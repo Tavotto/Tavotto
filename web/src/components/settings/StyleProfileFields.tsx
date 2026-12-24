@@ -454,9 +454,9 @@ const TEXT_GRID = 'grid min-h-8 items-center gap-x-3 @max-[560px]:gap-y-1.5'
 // 组宽（`FieldGroup` 是 @container）不足 560 时换成两行：名字与英文字体各占一整行，中文字体与字号 / B / I / × 排第三行
 // （设置窗收窄或缩放到 350–400 CSS px 时，七列的定宽轨道就要 316px，字体两列会被挤没、行尾控件越出被裁，Codex #3065 P2）
 const TEXT_COLS_EDIT =
-  'grid-cols-[4.5rem_minmax(0,1.25fr)_minmax(0,1fr)_5.5rem_1.75rem_1.75rem_1.75rem] @max-[560px]:grid-cols-[minmax(0,1fr)_5.5rem_1.75rem_1.75rem_1.75rem]'
+  'grid-cols-[5.5rem_minmax(0,1.25fr)_minmax(0,1fr)_5.5rem_1.75rem_1.75rem_1.75rem] @max-[560px]:grid-cols-[minmax(0,1fr)_5.5rem_1.75rem_1.75rem_1.75rem]'
 const TEXT_COLS_READ =
-  'grid-cols-[4.5rem_minmax(0,1.25fr)_minmax(0,1fr)_4rem_3.5rem_3.5rem] @max-[560px]:grid-cols-[minmax(0,1fr)_4rem_3.5rem_3.5rem]'
+  'grid-cols-[6rem_minmax(0,1.25fr)_minmax(0,1fr)_4rem_3.5rem_3.5rem] @max-[560px]:grid-cols-[minmax(0,1fr)_4rem_3.5rem_3.5rem]'
 /** 窄时独占一行的格：名字、英文字体 */
 const TEXT_WIDE_CELL = '@max-[560px]:col-span-full'
 
