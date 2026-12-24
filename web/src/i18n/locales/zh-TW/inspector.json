@@ -1223,6 +1223,7 @@
     "fontFromGeneric": "來自指令碼中的「{{generic}}」字型設定",
     "fontNoMatch": "沒有相符的字型",
     "fontSearch": "搜尋字型",
+    "fontMissingDrawn": "此字型未安裝，圖中實際使用 {{face}}。",
     "fontMissingHint": "此字型未安裝，因此圖中改用其他字型。",
     "fontMissingTag": "（未安裝）",
     "size": "大小"

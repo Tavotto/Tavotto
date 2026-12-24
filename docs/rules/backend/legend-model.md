@@ -107,6 +107,10 @@ order: 100
   `tests/test_worker_roundtrip.py::test_overlapping_override_undo_of_the_broadcast_keeps_the_narrow_one`、
   `tests/test_invariants_engine.py` 的 `A-legend-drop-broadcast`。
 
+- **柱系列的示意说的是整组（2026-12-23）**：matplotlib 的 handler 只看容器里的第一根柱。`LegendEntries._bar_source` 在第一根被单独
+  改过 / 隐藏时，换一根没被单独改过、脚本原样里长得一样的柱来派生；一样的几根全被单独改过才仍取第一根。改整组照旧跟随。
+  哪些柱「长得一样」在 `bind_source` 里按改动之前的样子记下，源一律经它登记。看护 `tests/test_legend_bar_group.py`。
+
 ## 速查表原要点（2026-09-25 迁入，#608）
 
 `src/tavotto/AGENTS.md` 那一行的「必守要点」从这天起只留索引（Codex 自动拼接的 32 KiB 上限，#608）。
