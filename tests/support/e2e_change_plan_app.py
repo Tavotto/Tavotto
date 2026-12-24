@@ -135,7 +135,9 @@ DRAW_SVG = (
 
 def _fake_draw_call(**kw):
     """`draw` 模式：点了「绘制机理图」才回整段 SVG；没带那个标记 = 不画（用例据此核标记真的到了提示词里）。"""
-    if svgdraw.SURE in kw["user"]:
+    if "data-o='" in kw["user"] and ">Tank<" in kw["user"]:  # 画好以后又说了一句：只改储罐的名字
+        obj = {"edits": [{"old": ">Tank<", "new": ">Reservoir<"}], "unhandled": [], "links": []}
+    elif svgdraw.SURE in kw["user"]:
         obj = {"ops": [{"op": "draw_svg", "svg": DRAW_SVG}], "unhandled": []}
     else:
         obj = {"edits": [], "ops": [], "unhandled": []}

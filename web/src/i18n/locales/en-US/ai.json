@@ -796,6 +796,58 @@
         "title": "Forest plot",
         "why": "Each row is one item; the square marks its estimate and the line shows the confidence interval given in your table."
       },
+      "bubble": {
+        "title": "Bubble chart",
+        "why": "Each dot is one row, and its area is proportional to the third quantity."
+      },
+      "event_raster": {
+        "title": "Event raster",
+        "why": "Each row is one trial and each tick is one event; trials of the same condition sit together."
+      },
+      "beeswarm": {
+        "title": "SHAP beeswarm",
+        "why": "Each dot is one sample placed by its contribution to the prediction; color runs from low to high feature values."
+      },
+      "signal_stack": {
+        "title": "Stacked signals",
+        "why": "Each line is one channel, shifted apart but not rescaled, with a scale bar on the right."
+      },
+      "ridgeline": {
+        "title": "Ridgeline plot",
+        "why": "Each curve is the distribution for one condition, shifted apart so shapes and positions are easy to compare."
+      },
+      "radar": {
+        "title": "Radar chart",
+        "why": "Each direction is one metric, and all metrics share the same scale starting at 0."
+      },
+      "sankey": {
+        "title": "Sankey diagram",
+        "why": "The width of each flow is proportional to its amount, moving through the stages from left to right."
+      },
+      "network": {
+        "title": "Circular network",
+        "why": "Lines run from source to target; width shows the weight and color separates positive from negative."
+      },
+      "pie": {
+        "title": "Pie chart",
+        "why": "The parts add up to a whole. With many or similar parts, a dot plot is easier to compare."
+      },
+      "curves_3d": {
+        "title": "3D curves",
+        "why": "Curves are placed front to back by position, so changes along it are easy to see."
+      },
+      "ridges_3d": {
+        "title": "3D ridgeline",
+        "why": "Each curve is the distribution for one condition, placed front to back at its actual position."
+      },
+      "shap_dashboard": {
+        "title": "SHAP dashboard",
+        "why": "Left: the mean absolute contribution of each feature. Right: the contribution of each sample. With feature groups, a ring shows each group’s share."
+      },
+      "tauc": {
+        "title": "Tauc plot",
+        "why": "Photon energy against the Tauc value. The fit line and band gap come from your table and are not calculated here."
+      },
       "peak_fit": {
         "title": "Peak fitting",
         "why": "Dots are the raw data; lines are the background, envelope and individual peaks given in your table."

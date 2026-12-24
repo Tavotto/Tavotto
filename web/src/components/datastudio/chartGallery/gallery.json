@@ -133,6 +133,65 @@
     ]
   },
   {
+    "id": "radar",
+    "purpose": "compare_groups",
+    "code": "radar",
+    "columns": [
+      "Metric",
+      "Baseline",
+      "Proposed"
+    ],
+    "rows": [
+      [
+        "Accuracy",
+        "0.72",
+        "0.91"
+      ],
+      [
+        "Recall",
+        "0.68",
+        "0.86"
+      ],
+      [
+        "Precision",
+        "0.80",
+        "0.88"
+      ],
+      [
+        "Speed",
+        "0.90",
+        "0.74"
+      ]
+    ]
+  },
+  {
+    "id": "pie",
+    "purpose": "compare_groups",
+    "code": "pie",
+    "columns": [
+      "Component",
+      "Share (%)"
+    ],
+    "rows": [
+      [
+        "Sand",
+        "46"
+      ],
+      [
+        "Silt",
+        "31"
+      ],
+      [
+        "Clay",
+        "15"
+      ],
+      [
+        "Organic",
+        "8"
+      ]
+    ]
+  },
+  {
     "id": "line_band",
     "purpose": "trend",
     "code": "line_band",
@@ -250,6 +309,122 @@
         "4.9",
         "1238.9",
         "2.4"
+      ]
+    ]
+  },
+  {
+    "id": "tauc",
+    "purpose": "trend",
+    "code": "tauc",
+    "columns": [
+      "Wavelength (nm)",
+      "Absorbance (a.u.)",
+      "Photon energy (eV)",
+      "Tauc value",
+      "Tauc fit",
+      "Band gap (eV)"
+    ],
+    "rows": [
+      [
+        "300",
+        "0.976",
+        "2.40",
+        "0.02",
+        "",
+        "3.19"
+      ],
+      [
+        "320",
+        "0.969",
+        "2.48",
+        "0.02",
+        "",
+        ""
+      ],
+      [
+        "340",
+        "0.948",
+        "2.56",
+        "0.02",
+        "",
+        ""
+      ],
+      [
+        "360",
+        "0.890",
+        "2.64",
+        "0.02",
+        "",
+        ""
+      ]
+    ]
+  },
+  {
+    "id": "signal_stack",
+    "purpose": "trend",
+    "code": "signal_stack",
+    "columns": [
+      "Time (s)",
+      "Channel",
+      "Amplitude (µV)"
+    ],
+    "rows": [
+      [
+        "0.00",
+        "Ch 1",
+        "-0.31"
+      ],
+      [
+        "0.02",
+        "Ch 1",
+        "0.61"
+      ],
+      [
+        "0.04",
+        "Ch 1",
+        "-0.27"
+      ],
+      [
+        "0.06",
+        "Ch 1",
+        "-0.38"
+      ]
+    ]
+  },
+  {
+    "id": "curves_3d",
+    "purpose": "trend",
+    "code": "curves_3d",
+    "columns": [
+      "Zreal (Ω)",
+      "Position (mm)",
+      "-Zimag (Ω)",
+      "Series"
+    ],
+    "rows": [
+      [
+        "1.000",
+        "20",
+        "0.000",
+        "20 mm"
+      ],
+      [
+        "1.005",
+        "20",
+        "0.105",
+        "20 mm"
+      ],
+      [
+        "1.022",
+        "20",
+        "0.208",
+        "20 mm"
+      ],
+      [
+        "1.049",
+        "20",
+        "0.309",
+        "20 mm"
       ]
     ]
   },
@@ -375,6 +550,171 @@
     ]
   },
   {
+    "id": "bubble",
+    "purpose": "relationship",
+    "code": "bubble",
+    "columns": [
+      "Exposure",
+      "Response",
+      "Sample size"
+    ],
+    "rows": [
+      [
+        "0.8",
+        "1.1",
+        "8"
+      ],
+      [
+        "1.6",
+        "1.9",
+        "24"
+      ],
+      [
+        "2.4",
+        "1.7",
+        "12"
+      ],
+      [
+        "3.1",
+        "2.9",
+        "40"
+      ]
+    ]
+  },
+  {
+    "id": "beeswarm",
+    "purpose": "relationship",
+    "code": "beeswarm",
+    "columns": [
+      "Feature",
+      "SHAP value",
+      "Feature value"
+    ],
+    "rows": [
+      [
+        "Age",
+        "0.307",
+        "55.0"
+      ],
+      [
+        "Age",
+        "-0.692",
+        "42.2"
+      ],
+      [
+        "Age",
+        "1.327",
+        "64.7"
+      ],
+      [
+        "Age",
+        "-1.468",
+        "33.4"
+      ]
+    ]
+  },
+  {
+    "id": "shap_dashboard",
+    "purpose": "relationship",
+    "code": "shap_dashboard",
+    "columns": [
+      "Feature",
+      "SHAP value",
+      "Feature value",
+      "Feature group"
+    ],
+    "rows": [
+      [
+        "Age",
+        "0.307",
+        "55.0",
+        "Patient"
+      ],
+      [
+        "Age",
+        "-0.692",
+        "42.2",
+        "Patient"
+      ],
+      [
+        "Age",
+        "1.327",
+        "64.7",
+        "Patient"
+      ],
+      [
+        "Age",
+        "-1.468",
+        "33.4",
+        "Patient"
+      ]
+    ]
+  },
+  {
+    "id": "sankey",
+    "purpose": "relationship",
+    "code": "sankey",
+    "columns": [
+      "Source",
+      "Target",
+      "Value"
+    ],
+    "rows": [
+      [
+        "Screened",
+        "Enrolled",
+        "80"
+      ],
+      [
+        "Screened",
+        "Excluded",
+        "40"
+      ],
+      [
+        "Enrolled",
+        "Drug",
+        "42"
+      ],
+      [
+        "Enrolled",
+        "Placebo",
+        "38"
+      ]
+    ]
+  },
+  {
+    "id": "network",
+    "purpose": "relationship",
+    "code": "network",
+    "columns": [
+      "Source",
+      "Target",
+      "Weight"
+    ],
+    "rows": [
+      [
+        "Soil",
+        "Root",
+        "0.8"
+      ],
+      [
+        "Root",
+        "Leaf",
+        "0.6"
+      ],
+      [
+        "Leaf",
+        "Yield",
+        "0.9"
+      ],
+      [
+        "Water",
+        "Root",
+        "0.7"
+      ]
+    ]
+  },
+  {
     "id": "hist",
     "purpose": "distribution",
     "code": "hist",
@@ -437,6 +777,107 @@
       ],
       [
         "24.2"
+      ]
+    ]
+  },
+  {
+    "id": "event_raster",
+    "purpose": "distribution",
+    "code": "event_raster",
+    "columns": [
+      "Time (s)",
+      "Trial",
+      "Condition"
+    ],
+    "rows": [
+      [
+        "0.007",
+        "C1",
+        "Control"
+      ],
+      [
+        "0.095",
+        "C1",
+        "Control"
+      ],
+      [
+        "0.113",
+        "C1",
+        "Control"
+      ],
+      [
+        "0.130",
+        "C1",
+        "Control"
+      ]
+    ]
+  },
+  {
+    "id": "ridgeline",
+    "purpose": "distribution",
+    "code": "ridgeline",
+    "columns": [
+      "Score",
+      "Visit",
+      "Density"
+    ],
+    "rows": [
+      [
+        "0.0",
+        "Day 0",
+        "0.0001"
+      ],
+      [
+        "0.1",
+        "Day 0",
+        "0.0003"
+      ],
+      [
+        "0.2",
+        "Day 0",
+        "0.0005"
+      ],
+      [
+        "0.3",
+        "Day 0",
+        "0.0008"
+      ]
+    ]
+  },
+  {
+    "id": "ridges_3d",
+    "purpose": "distribution",
+    "code": "ridges_3d",
+    "columns": [
+      "Score",
+      "Visit",
+      "Time (day)",
+      "Density"
+    ],
+    "rows": [
+      [
+        "0.0",
+        "Day 0",
+        "0",
+        "0.0001"
+      ],
+      [
+        "0.1",
+        "Day 0",
+        "0",
+        "0.0003"
+      ],
+      [
+        "0.2",
+        "Day 0",
+        "0",
+        "0.0005"
+      ],
+      [
+        "0.3",
+        "Day 0",
+        "0",
+        "0.0008"
       ]
     ]
   }

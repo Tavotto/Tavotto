@@ -1038,7 +1038,8 @@
     "rewritePreviewTimeout": "產生預覽的時間過長，已停止。指令碼未變更；您可以再試一次。",
     "rewriteApply": "修改指令碼",
     "scriptEditNotDurable": "已改寫 {{script}}，但磁碟未確認寫入完成（若此時斷電，變更可能遺失）。指令碼目前為修改後的狀態；為求保險，請另存一份副本。",
-    "rewriteDone": "已變更「{{script}}」中的資料路徑，正在重新執行。您可以在「設定」→「說明與診斷」中還原原始指令碼。",
+    "rewriteDone": "已變更「{{script}}」的資料路徑，正在重新執行",
+    "rewriteDoneHint": "可在「設定 › 說明與診斷」中還原原始指令碼",
     "rewriteSkippedTitle": "未變更：",
     "rewriteSkip": {
       "fstring": "路徑是以 f-string 組成，不會自動改寫",
