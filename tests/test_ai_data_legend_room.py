@@ -69,6 +69,8 @@ def isolate(tmp_path, monkeypatch):
     monkeypatch.setenv("TAVOTTO_DATA_DIR", str(tmp_path / "data"))
     monkeypatch.setenv("TAVOTTO_NO_TELEMETRY", "1")
     monkeypatch.setattr(P, "CANDIDATE_ROOT", tmp_path / "propose")
+    yield
+    P.reset_for_tests()
 
 
 def _trend_table(groups: list[str], ys: list[str], facets: list[str] | None = None, steps=20):
