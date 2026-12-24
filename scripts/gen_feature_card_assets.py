@@ -9,6 +9,7 @@
 
 from __future__ import annotations
 
+import sys
 from pathlib import Path
 
 import matplotlib
@@ -16,6 +17,11 @@ import matplotlib
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt  # noqa: E402
 import numpy as np  # noqa: E402
+
+# Windows 上输出被重定向时会退回系统区域编码，中文会丢或炸：两条流都钉成 UTF-8（同 scripts/build_frontend.py）
+for _stream in (sys.stdout, sys.stderr):
+    if hasattr(_stream, "reconfigure"):
+        _stream.reconfigure(encoding="utf-8", errors="replace")
 
 OUT = Path(__file__).resolve().parent.parent / "web/src/components/hints/featureCards"
 SIZE = (2.6, 1.95)
