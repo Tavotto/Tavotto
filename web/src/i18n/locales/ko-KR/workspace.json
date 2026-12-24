@@ -192,7 +192,6 @@
     "frameFigureStaysSize": "그림 크기 유지 · {{size}}",
     "layoutFitContent": "내용에 맞춤",
     "layoutFitContentTip": "네 변을 모두 내용 가장자리까지 잘라 주변 여백 제거",
-    "layoutFitContentNone": "이 그림에는 아직 내용 가장자리 정보가 없어(최신 렌더링 서비스 필요) ‘내용에 맞춤’을 사용할 수 없습니다",
     "layoutFollow_other": "주석 {{count}}개도 함께 크기 조절됨",
     "layoutFollowNone": "주석은 그대로 유지됨",
     "layoutResetCrop": "자르기 재설정",

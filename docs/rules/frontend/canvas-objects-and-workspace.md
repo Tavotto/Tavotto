@@ -427,7 +427,7 @@ order: 210
   位置（框中心）/ 尺寸 / `lib/annotationScale.ANNOTATION_SCALED_FIELDS` 里的页面 pt / mm 量（不按对象类型 switch；每帧从起手快照现算），同一事务一条历史；
   没有开关；同一批标注在拖动 / 方向键移动面板时一起平移（`draggableSelection` → `withFollowers`，历史标签按选中个数）；非等比那一帧（⌥ 反转锁定）标注留在原处。拖动含义由手势每帧写进 `interaction.dragStatus`（`DragStatus {tone, main, detail?, box}`，描述符；构造在 `lib/dragStatus`，`end()` 清；单图编辑复用同一个形状），
   `ContextBar` 里的 `DragStatusBar`（`data-drag-status` / `data-drag-tone`）只读不判，贴在 `box` 下方（放不下贴上方），不受「拖动即藏」影响；没有 dragStatus 时其余手势照旧拖动即藏。字号下限读 `resolveDocumentSpec(...).min_effective_font_size_pt`，
-  规范库没载入 / 读不到 = 不判。选中面板不拖时胶囊多「贴合内容」（`actions.fitPanelsToContent`，缺 ink_bbox 置灰）「取消裁剪」。
+  规范库没载入 / 读不到 = 不判。选中面板不拖时胶囊多「贴合内容」（`actions.fitPanelsToContent`）「取消裁剪」；用不上的那颗不画（缺 ink_bbox / 已贴合 / 没裁过），不留置灰的占位。
   **图边往外 = 改图幅（ADR 0161 修订 2026-11-06）**：`figureFrameFacts` 有值（未裁剪、精确 manifest、`size_mm` 可编辑）时越过吸附半径走纯函数 `planEdgeGrow`：只改被拖那一维，两轴各按自己的缩放比换算（被拉伸过的老面板），缩放比不变所以文字 pt 不变。
   拖动中写 `interaction.figureEdgeBox`，虚线框由 `PageEdgeResize.LayoutFramePreview` 画（只挂在排版；预览与松手后的 `figureFramePending` 占位共用，缺了它 `PanelView` 收起旧图时画布上什么都不剩）；松手先丢裁剪事务再 `setFigureFrame` + `holdPlaceholder`，一条历史。裁剪过 / 不可编辑时停在图边，`cropDragStatus.growBlocked` 说原因。回到未裁剪用 `delete o.crop`：`= undefined` 会给什么都没变的拖动留一条空历史。
   **图边往里也 = 改图幅、⌥ = 裁剪（ADR 0161 修订 2026-11-09）**：`figureFrameFacts` 有值时不按 ⌥ 两个方向都走 `planEdgeGrow`（`outMm` 可负，钳到 `size_mm` 的 min / max），按住 ⌥ 才走 `planEdgeDepth` 裁剪（`alt` 同时放行越过内容边缘）；拖动中按 / 松 ⌥ 即时切换。裁剪过 / 图幅不可编辑的面板边柄照旧只裁剪。
