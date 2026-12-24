@@ -10,7 +10,7 @@ import { useDocumentStore } from './documentStore'
 import { useUiStore } from './uiStore'
 import { useViewportStore } from './viewportStore'
 import { batchGridCells, fitInCell } from '@/lib/batchGrid'
-import { addFigureToCanvasAt, addFigureToLayout, startWorkspaceModeSync, useWorkspaceStore } from './workspace'
+import { addFigureToCanvasAt, addFigureToLayout, openFastEdit, startWorkspaceModeSync, useWorkspaceStore } from './workspace'
 
 globalThis.fetch = (async () => new Response('{}', { status: 200 })) as typeof fetch
 
@@ -70,7 +70,7 @@ describe('连加四张大图', () => {
   })
 
   it('重排这一档：说「画布空间不足，已缩小图片并重新排列」，不报数字（各图比例不同）', () => {
-    addFigureToLayout('f1.pdf')
+    openFastEdit('f1.pdf') // 单图编辑起步（加到画布的第一张图保留页面，ADR 0253）
     addFigureToLayout('f2.pdf')
     // 第二张进来把单图切成多图排版：主句是「已进入多图排版」，说明在它下面一行（单槽位胶囊）
     const ui = useUiStore.getState()

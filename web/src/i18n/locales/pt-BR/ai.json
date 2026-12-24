@@ -351,7 +351,18 @@
     "useOther": "Usar {{name}}",
     "cardTitle": "Esquema",
     "cardSummary": "Cada parte continua editável",
-    "cardApplied": "Colocado na tela"
+    "cardApplied": "Colocado na tela",
+    "links": {
+      "open": "conferir relações",
+      "title": "Confira cada relação da figura",
+      "outside": "Exterior",
+      "issue": {
+        "missing": "Nenhuma seta correspondente encontrada na figura",
+        "headless": "A direção da seta não está clara",
+        "reversed": "A seta pode estar apontando no sentido errado",
+        "far": "A seta pode não alcançar o destino"
+      }
+    }
   },
   "dataChat": {
     "cards": {
@@ -1242,6 +1253,7 @@
       "changed": {
         "again": "Responder novamente",
         "figure": "A figura foi alterada. Esta resposta descreve a versão anterior.",
+        "figureChecks": "A figura foi alterada. A lista foi verificada novamente, exceto os itens com ícone cinza.",
         "figureData": "A figura foi alterada. Os dados abaixo estão atualizados; a conclusão descreve a versão anterior.",
         "standard": "A norma de publicação foi alterada. Esta resposta segue a norma anterior.",
         "standardData": "A norma de publicação foi alterada. Os dados abaixo estão atualizados; a conclusão segue a norma anterior."

@@ -210,7 +210,6 @@
     "frameFigureStaysSize": "a figura não se move · {{size}}",
     "layoutFitContent": "Ajustar ao conteúdo",
     "layoutFitContentTip": "Recortar os quatro lados até a borda do conteúdo e remover o espaço em branco ao redor",
-    "layoutFitContentNone": "Esta figura ainda não tem informações sobre a borda do conteúdo (requer um serviço de renderização mais recente), por isso “Ajustar ao conteúdo” não está disponível",
     "layoutFollow_one": "{{count}} anotação acompanha a escala",
     "layoutFollow_many": "{{count}} anotações acompanham a escala",
     "layoutFollow_other": "{{count}} anotações acompanham a escala",
@@ -350,10 +349,10 @@
     "count_many": "{{count}} elementos",
     "count_other": "{{count}} elementos",
     "deleteCopy": "Excluir cópia",
-    "noPanelTitle": "Selecione uma figura editável para ver seus elementos",
+    "noPanelTitle": "Nenhuma figura editável selecionada",
     "noEditableTitle": "Ainda não há figuras editáveis na prancheta",
     "noEditableHint": "Somente figuras geradas por script permitem editar seus objetos",
-    "locateEditable": "Selecionar uma figura editável"
+    "locateEditable": "Selecionar uma"
   },
   "fastEdit": {
     "added": "Adicionado à prancheta: {{name}}",
@@ -374,6 +373,7 @@
     "untitled": "Layout sem título"
   },
   "history": {
+    "setPageView": "Alterar exibição da tela",
     "setFrameStyleTokens": "Editar variáveis de estilo do quadro",
     "setStyleTokens": "Editar variáveis de estilo",
     "addArrow": "Adicionar seta",
@@ -2271,7 +2271,7 @@
     "selectAll": "Selecionar tudo",
     "rulers": "Réguas",
     "grid": "Grade",
-    "safeArea": "Área de segurança"
+    "safeArea": "Margem de segurança"
   },
   "restore": {
     "autoAdopted": "Layout “{{name}}” encontrado neste computador e aberto",

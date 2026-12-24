@@ -169,7 +169,7 @@ def overview(root: str | Path, path, *, sheet=None, header_row=None, region=None
 
     `header_row`：调用方指定的「每列名字在第几行」（1 起的物理行号，与 propose 的 `header_rows` 同一判据）；只对文本表有意义，
     XLSX 的表头永远是第一条非空行，给了也不用（与 propose 一致）。`sheet`：XLSX 的工作表名，缺省 = 第一张可见表。
-    `region`：只读这张工作表里的一块（`"D1:H80"`，与 propose 的 `region` 同一口径）。整张表因为放着几块数据而读不成时，
+    `region`：只读这张工作表里的一块（`"D1:H80"`，与 propose 的 `region` 同一口径）。整张表因为放着几块数据而读不成、或读得成但其实并排几张表时，
     `blocks` 是读得成的那几块（`ai_data_layout.data_blocks`），给用户挑；其余情况没有这一项。
     读不了不抛：`status == "unreadable"` + 稳定码；请求本身不对（路径出界 / 文件不在 / 工作表不存在 / 参数形状）抛 `DataSourceError` /
     `ProposeError`。只读，用户文件一个字节不动。"""
@@ -204,6 +204,11 @@ def overview(root: str | Path, path, *, sheet=None, header_row=None, region=None
             return out
         out["sheet"] = summ.sheet
         _fill(out, summ, xlsx=True)
+        if region is None and summ.header_layers and summ.header_layers[2]:
+            # 整张读得成、其实并排几张表（各有各的横轴）：也列出来让用户挑
+            blocks = layout_mod.data_blocks(file, sheet)
+            if blocks:
+                out["blocks"] = blocks
         return out
     try:
         info = adf.read_text_table(file, header_row=hrow, use_cache=True)

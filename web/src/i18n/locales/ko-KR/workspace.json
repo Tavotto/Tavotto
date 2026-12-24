@@ -192,7 +192,6 @@
     "frameFigureStaysSize": "그림 크기 유지 · {{size}}",
     "layoutFitContent": "내용에 맞춤",
     "layoutFitContentTip": "네 변을 모두 내용 가장자리까지 잘라 주변 여백 제거",
-    "layoutFitContentNone": "이 그림에는 아직 내용 가장자리 정보가 없어(최신 렌더링 서비스 필요) ‘내용에 맞춤’을 사용할 수 없습니다",
     "layoutFollow_other": "주석 {{count}}개도 함께 크기 조절됨",
     "layoutFollowNone": "주석은 그대로 유지됨",
     "layoutResetCrop": "자르기 재설정",
@@ -324,10 +323,10 @@
     "unsupportedTip": "{{title}} 항목은 아직 지원되지 않습니다: {{reason}}",
     "count_other": "요소 {{count}}개",
     "deleteCopy": "사본 삭제",
-    "noPanelTitle": "요소를 보려면 편집 가능한 그림을 선택하세요",
+    "noPanelTitle": "선택된 편집 가능한 그림이 없습니다",
     "noEditableTitle": "캔버스에 아직 편집 가능한 그림이 없음",
     "noEditableHint": "스크립트로 생성한 그림만 그림 요소를 편집할 수 있습니다",
-    "locateEditable": "편집 가능한 그림 선택"
+    "locateEditable": "선택하기"
   },
   "fastEdit": {
     "added": "캔버스에 {{name}} 추가됨",
@@ -348,6 +347,7 @@
     "untitled": "제목 없는 레이아웃"
   },
   "history": {
+    "setPageView": "캔버스 보기 변경",
     "setFrameStyleTokens": "프레임 스타일 변수 편집",
     "setStyleTokens": "스타일 변수 편집",
     "addArrow": "화살표 추가",
@@ -2085,7 +2085,7 @@
     "selectAll": "모두 선택",
     "rulers": "눈금자",
     "grid": "격자",
-    "safeArea": "안전 영역"
+    "safeArea": "안전 여백"
   },
   "restore": {
     "autoAdopted": "이 컴퓨터에서 찾은 “{{name}}” 레이아웃을 열었습니다",

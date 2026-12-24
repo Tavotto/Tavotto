@@ -224,7 +224,6 @@
     "frameFigureStaysSize": "figure stays put · {{size}}",
     "layoutFitContent": "Fit content",
     "layoutFitContentTip": "Crop all four sides to the content edge and remove the surrounding whitespace",
-    "layoutFitContentNone": "This figure has no content-edge information yet (needs a newer render service), so Fit content is unavailable",
     "layoutFollow_one": "{{count}} annotation scales with it",
     "layoutFollow_other": "{{count}} annotations scale with it",
     "layoutFollowNone": "Annotations stay put",
@@ -360,10 +359,10 @@
     "count_one": "{{count}} element",
     "count_other": "{{count}} elements",
     "deleteCopy": "Delete copy",
-    "noPanelTitle": "Select an editable figure to see its elements",
+    "noPanelTitle": "No editable figure selected",
     "noEditableTitle": "No editable figure on the canvas yet",
     "noEditableHint": "Only script-generated figures expose their objects",
-    "locateEditable": "Select an editable figure"
+    "locateEditable": "Select one"
   },
   "fastEdit": {
     "added": "{{name}} added to the canvas",
@@ -384,6 +383,7 @@
     "untitled": "Untitled layout"
   },
   "history": {
+    "setPageView": "Change canvas view",
     "setFrameStyleTokens": "Edit frame style variables",
     "setStyleTokens": "Edit style variables",
     "addArrow": "Add arrow",
@@ -2283,7 +2283,7 @@
     "selectAll": "Select all",
     "rulers": "Rulers",
     "grid": "Grid",
-    "safeArea": "Safe area"
+    "safeArea": "Safe margin"
   },
   "restore": {
     "autoAdopted": "Opened the layout “{{name}}” found on this computer",

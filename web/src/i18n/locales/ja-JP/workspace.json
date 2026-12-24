@@ -192,7 +192,6 @@
     "frameFigureStaysSize": "図はそのまま · {{size}}",
     "layoutFitContent": "内容に合わせる",
     "layoutFitContentTip": "四辺を内容の端までトリミングし、周囲の余白を取り除きます",
-    "layoutFitContentNone": "この図にはまだ内容の端の情報がないため（新しい描画サービスが必要です）、「内容に合わせる」は使用できません",
     "layoutFollow_other": "{{count}} 件の注釈も一緒に拡大・縮小",
     "layoutFollowNone": "注釈はそのまま",
     "layoutResetCrop": "トリミングを解除",
@@ -324,10 +323,10 @@
     "unsupportedTip": "{{title}}はまだサポートされていません：{{reason}}",
     "count_other": "{{count}} 個の要素",
     "deleteCopy": "コピーを削除",
-    "noPanelTitle": "編集可能な図を選択すると、その要素が表示されます",
+    "noPanelTitle": "編集可能な図が選択されていません",
     "noEditableTitle": "キャンバスに編集可能な図はまだありません",
     "noEditableHint": "スクリプトで生成された図のみ、図内のオブジェクトを編集できます",
-    "locateEditable": "編集可能な図を選択"
+    "locateEditable": "図を選択"
   },
   "fastEdit": {
     "added": "{{name}} をキャンバスに追加しました",
@@ -348,6 +347,7 @@
     "untitled": "名称未設定のレイアウト"
   },
   "history": {
+    "setPageView": "キャンバスの表示を変更",
     "setFrameStyleTokens": "枠のスタイル変数を編集",
     "setStyleTokens": "スタイル変数を編集",
     "addArrow": "矢印を追加",
@@ -713,12 +713,12 @@
     "settings": "設定",
     "short": {
       "elements": "要素",
-      "outline": "アウトライン",
+      "outline": "構成",
       "assets": "素材",
       "problems": "問題",
       "settings": "設定",
       "style": "スタイル",
-      "workspace": "プロジェクト",
+      "workspace": "フォルダ",
       "data": "データ",
       "pro": "{{pro}}"
     },
@@ -2085,7 +2085,7 @@
     "selectAll": "すべてを選択",
     "rulers": "定規",
     "grid": "グリッド",
-    "safeArea": "セーフエリア"
+    "safeArea": "セーフマージン"
   },
   "restore": {
     "autoAdopted": "このコンピューターで見つかったレイアウト“{{name}}”を開きました",

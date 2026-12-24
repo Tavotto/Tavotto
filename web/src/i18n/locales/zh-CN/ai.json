@@ -349,7 +349,18 @@
     "useOther": "改用 {{name}}",
     "cardTitle": "机理图",
     "cardSummary": "每个部分都可以继续修改",
-    "cardApplied": "已放入画布"
+    "cardApplied": "已放入画布",
+    "links": {
+      "open": "查看关系",
+      "title": "请逐条核对图中的关系",
+      "outside": "图外",
+      "issue": {
+        "missing": "图上未找到对应的箭头",
+        "headless": "箭头方向不明确",
+        "reversed": "箭头方向可能相反",
+        "far": "箭头可能未指到位"
+      }
+    }
   },
   "dataChat": {
     "cards": {
@@ -1215,6 +1226,7 @@
       "changed": {
         "again": "重新回答",
         "figure": "图已修改，本回答基于修改前的图。",
+        "figureChecks": "图已修改：清单已重新核对，灰色图标的项未能核对。",
         "figureData": "图已修改：下方数据已更新，结论仍基于修改前的图。",
         "standard": "出版规范已更换，本回答基于原规范。",
         "standardData": "出版规范已更换：下方数据已更新，结论仍基于原规范。"

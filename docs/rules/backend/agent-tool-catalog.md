@@ -20,6 +20,9 @@ order: 345
 
 - 条目按「路线 × 任务」拆：同名不同义的（各任务的 `read_file`、`ask_user`、`finish`、`check`……）是不同条目，不许合并。
   key：宿主 `host:tavotto_x`，内置 `builtin:<task>:<name>`。
+- 宿主同组工具对外合并成一个带 `mode` 的（ADR 0248 §二）：目录仍一个 `mode` 一条，`key` / `name` 用合并前的名字，`wire_name` 是对外名、
+  `mode` 记子动作。合并表有两份：`catalog.HOST_MERGED` 与插件 `tavotto_mcp/merged.GROUPS`（插件要能配更早的引擎，不能从目录取），用例逐条对拍。
+  旧名字只保留一个版本：不列出、调用照常执行并回 `deprecated_tool_name`；**下一个次版本**连同 `NORMAL_TOOLS` 里的旧名一起删。看护 `tests/test_mcp_merged_tools.py`。
 - 宿主 `tavotto_x` 与内置 `x` 是同一能力时用 `pair` 互指（对称、跨路线、同组）。
 - 非 fix 工具的 `tier` 是登记值，运行时未使用，第 2 期起接入时复核；fix 工具的档与 `fixtools.REGISTRY` 对拍。
 

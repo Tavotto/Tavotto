@@ -6,6 +6,7 @@ import { act } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { NotificationRail } from '@/components/StatusBar'
+import { useDialogLayerStore } from '@/store/dialogLayerStore'
 import { HINT_AUTO_DISMISS_MS, showHint, startHintEngine, useHintStore } from '@/lib/onboarding/hints'
 import { configureOnboardingPersistence, useOnboardingStore } from '@/store/onboardingStore'
 import { useUiStore } from '@/store/uiStore'
@@ -81,6 +82,18 @@ describe('PageBoundsHint', () => {
     act(() => useUiStore.setState({ rightTab: 'canvas' }))
     tick(300)
     expect(note()).toBeNull()
+  })
+
+  it('对话框开着时不画、也不走表，关掉后回来', () => {
+    act(() => void showHint('layout_page_bounds'))
+    act(() => useDialogLayerStore.setState({ open: 1 }))
+    tick(HINT_AUTO_DISMISS_MS * 2)
+    expect(note()).toBeNull()
+    expect(useHintStore.getState().current).toBe('layout_page_bounds')
+    act(() => useDialogLayerStore.setState({ open: 0 }))
+    expect(note()).not.toBeNull()
+    tick(HINT_AUTO_DISMISS_MS + 1)
+    expect(useHintStore.getState().current).toBeNull()
   })
 
   it('不抢键盘焦点', () => {

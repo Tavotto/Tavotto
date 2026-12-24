@@ -210,7 +210,6 @@
     "frameFigureStaysSize": "la figura no se mueve · {{size}}",
     "layoutFitContent": "Ajustar al contenido",
     "layoutFitContentTip": "Recortar los cuatro lados hasta el borde del contenido y quitar el espacio en blanco que lo rodea",
-    "layoutFitContentNone": "Esta figura aún no tiene información sobre el borde del contenido (se necesita un servicio de renderizado más reciente), por lo que no se puede ajustar al contenido",
     "layoutFollow_one": "{{count}} anotación se escala con ella",
     "layoutFollow_many": "{{count}} anotaciones se escalan con ella",
     "layoutFollow_other": "{{count}} anotaciones se escalan con ella",
@@ -350,10 +349,10 @@
     "count_many": "{{count}} elementos",
     "count_other": "{{count}} elementos",
     "deleteCopy": "Eliminar copia",
-    "noPanelTitle": "Seleccione una figura editable para ver sus elementos",
+    "noPanelTitle": "Ninguna figura editable seleccionada",
     "noEditableTitle": "Aún no hay ninguna figura editable en el lienzo",
     "noEditableHint": "Solo las figuras generadas por script permiten editar sus objetos",
-    "locateEditable": "Seleccionar una figura editable"
+    "locateEditable": "Seleccionar una"
   },
   "fastEdit": {
     "added": "Se añadió {{name}} al lienzo",
@@ -374,6 +373,7 @@
     "untitled": "Composición sin título"
   },
   "history": {
+    "setPageView": "Cambiar vista del lienzo",
     "setFrameStyleTokens": "Editar variables de estilo del marco",
     "setStyleTokens": "Editar variables de estilo",
     "addArrow": "Añadir flecha",
@@ -2271,7 +2271,7 @@
     "selectAll": "Seleccionar todo",
     "rulers": "Reglas",
     "grid": "Cuadrícula",
-    "safeArea": "Área segura"
+    "safeArea": "Margen de seguridad"
   },
   "restore": {
     "autoAdopted": "Se abrió la composición “{{name}}”, encontrada en este equipo",
