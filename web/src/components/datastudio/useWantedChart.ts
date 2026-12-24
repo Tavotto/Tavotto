@@ -34,6 +34,6 @@ export function useWantedChart() {
     }
     if (session === wanted.before && !wanted.switched) return
     clearWanted()
-    useUiStore.getState().setStatus(msg('ai:dataFigureV2.gallery.notFit', { name: wanted.title }))
+    useUiStore.getState().setStatus(msg('ai:dataFigureV2.gallery.notFit', { name: wanted.title }), 'info')
   }, [wanted, phase, candidates, thumbs, group, session])
 }
