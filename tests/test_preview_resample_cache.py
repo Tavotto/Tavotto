@@ -183,23 +183,16 @@ def test_single_pixel_inplace_mutation_always_invalidates(probe, layout):
         assert r["changed_output"], f"{layout}[{pos}] 改动未影响输出（判据未活）"
 
 
-def test_readonly_immutability_chain_and_lifecycle(probe):
-    """底层可写的只读视图（单层 / 多层 base / bytearray）绝不信任只读标志；
-    真正只读不可变数组二次命中 O(1) 复用且 GC 后不泄漏。"""
-    im = probe["fast_key_adversarial"]["immutability"]
-    assert im["ro_view_rejected"], im
-    assert im["ro_nested_rejected"], im
-    assert im["bytearray_rejected"], im
-    assert im["ro_owned_accepted"], im
-    assert im["ro_bytes_accepted"], im
-    assert im["ro_view_invalidated"], im
-    assert im["ro_nested_invalidated"], im
-    assert im["bytearray_invalidated"], im
-    assert im["ro_owned_o1_hit"], im
-    assert im["ro_bytes_o1_hit"], im
-    assert im["cross_layout_digest_match"], im
-    assert im["toggle_rw_safe"], im
-    assert im["weakref_gc_evicted"], im
+def test_readonly_flags_and_aliases_never_serve_stale(probe):
+    """绝不信任 `flags.writeable=False`：两次绘制间切回可写改像素再切回只读、冻结前留下的
+    可写别名视图改写（即使 `b.base is None`）、可写 base 链与 `bytearray` 缓冲都必须失效。"""
+    ro = probe["fast_key_adversarial"]["readonly_safety"]
+    assert ro["toggle_between_draws_invalidated"], ro
+    assert ro["preexisting_alias_invalidated"], ro
+    assert ro["ro_view_invalidated"], ro
+    assert ro["ro_nested_invalidated"], ro
+    assert ro["bytearray_invalidated"], ro
+    assert ro["cross_layout_digest_match"], ro
 
 
 def test_same_raw_bytes_different_metadata_never_collide(probe):

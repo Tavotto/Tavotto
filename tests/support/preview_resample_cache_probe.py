@@ -10,7 +10,7 @@
 
 from __future__ import annotations
 
-import gc
+import hashlib
 import io
 import json
 import os
@@ -518,12 +518,14 @@ def _entry_cap():
 
 
 def _fast_key_adversarial():
-    """快速键（双校验和 + 只读不可变摘要缓存 + 非连续分块暂存）的对抗用例。
+    """分块流式 SHA-256（`<= 64 KiB` 复用暂存区）的对抗用例。
 
     覆盖四类风险：
     1. 原地改写 1 个像素（首 / 中 / 尾），涵盖 C 连续、3D 跨步、F 序、负步长；
-    2. 底层可写的只读视图（单层 / 多层 base 链 / bytearray 缓冲）绝不误判为不可变，改 base 必失效；
-       真正只读数组（自有缓冲 / bytes 缓冲）二次命中走 O(1) 缓存，改回可写或 GC 后正确失效/清理；
+    2. 绝不信任 `flags.writeable=False`：包含维护者在 #3470 指出的两个 NumPy 反例
+       （两次绘制之间 `write=True -> 改像素 -> write=False`；以及冻结前已存在可写别名视图
+       `v = b[:]; b.setflags(write=False); v[0] = 7`），以及可写 base 链与 `bytearray` 缓冲，
+       全部必须失效并产出更新后的像素；
     3. 相同原始字节但 shape / dtype / 逻辑排列 / mask 不同的数组永不碰撞，广播 0 步长视图不炸且同内容命中；
     4. 非连续数组算摘要的暂存缓冲严格受限于 `_RESAMPLE_NONCONTIG_SCRATCH_BYTES`（含超宽行递归路径）。
     """
@@ -538,6 +540,11 @@ def _fast_key_adversarial():
 
     def _byte_eq(a, b):
         return a.shape == b.shape and a.dtype == b.dtype and a.tobytes() == b.tobytes()
+
+    def _sha256_of(arr):
+        h = hashlib.sha256()
+        ph._hash_array(h, arr)
+        return h.digest()
 
     # ---- 1. 单像素原地改写（首 / 中 / 尾），每次必须失效且与原函数逐字节一致 ----
     single_pixel = {}
@@ -605,7 +612,37 @@ def _fast_key_adversarial():
         _bump_f32,
     )
 
-    # ---- 2. 只读视图背后的可写 base 链 + 真只读 O(1) 复用 + 生命周期 ----
+    # ---- 2. 绝不信任 writeable=False（含 #3470 两个 NumPy 绕过反例） ----
+    # 反例 A：两次 draw 之间切可写 -> 改值 -> 切回只读（期间不触发任何 draw）
+    toggle_between = rng.random((600, 700), dtype=np.float32)
+    toggle_between.setflags(write=False)
+    with ph.preview_resample_cache():
+        tb_before = wrapped(im, toggle_between, out_shape, tf)
+    toggle_between.setflags(write=True)
+    toggle_between[0, 0] = np.float32(toggle_between[0, 0] + 100.0)
+    toggle_between[300, 350] = np.float32(toggle_between[300, 350] + 100.0)
+    toggle_between.setflags(write=False)
+    with ph.preview_resample_cache():
+        COUNTER.calls = 0
+        tb_after = wrapped(im, toggle_between, out_shape, tf)
+        tb_calls = COUNTER.calls
+    tb_truth = original(im, toggle_between, out_shape, tf)
+
+    # 反例 B：冻结前留下的可写别名视图 v = b[:]；b.base is None 且 b.flags.writeable is False
+    b_owned = rng.random((600, 700), dtype=np.float32)
+    v_alias = b_owned[:]
+    b_owned.setflags(write=False)
+    with ph.preview_resample_cache():
+        alias_before = wrapped(im, b_owned, out_shape, tf)
+    v_alias[0, 0] = np.float32(7.0)
+    v_alias[300, 350] = np.float32(7.0)
+    with ph.preview_resample_cache():
+        COUNTER.calls = 0
+        alias_after = wrapped(im, b_owned, out_shape, tf)
+        alias_calls = COUNTER.calls
+    alias_truth = original(im, b_owned, out_shape, tf)
+
+    # 只读视图（单层 / 多层）背后可写 base
     w_base = rng.random((600, 700), dtype=np.float32)
     ro_view = w_base[:]
     ro_view.setflags(write=False)
@@ -626,7 +663,7 @@ def _fast_key_adversarial():
     ro_v_truth = original(im, ro_view, out_shape, tf)
     ro_n_truth = original(im, ro_nested, out_shape, tf)
 
-    # bytearray 底层缓冲即使视图标为只读也不可信
+    # bytearray 底层缓冲即使视图标为只读也绝不缓存旧图
     ba = bytearray(rng.integers(0, 255, 600 * 700, dtype=np.uint8).tobytes())
     ba_view = np.frombuffer(ba, dtype=np.uint8).reshape(600, 700)
     ba_view.setflags(write=False)
@@ -639,72 +676,25 @@ def _fast_key_adversarial():
         ba_calls = COUNTER.calls
     ba_truth = original(im, ba_view, out_shape, tf)
 
-    # 真正不可变数组（自有只读 / bytes 缓冲）：二次命中走 O(1) 摘要缓存，不重复扫缓冲区
+    # 同一内容：只读、可写 C 序、可写 F 序、只读 F 序必须算出完全一致的 SHA-256 摘要
     ro_owned = rng.random((600, 700), dtype=np.float32)
     ro_owned.setflags(write=False)
-    ro_bytes = np.frombuffer(ro_owned.tobytes(), dtype=np.float32).reshape(600, 700)
-    real_compute = ph._compute_array_digest
-    digest_calls = {"n": 0}
-
-    def spy_compute(a):
-        digest_calls["n"] += 1
-        return real_compute(a)
-
-    ph._compute_array_digest = spy_compute
-    try:
-        with ph.preview_resample_cache():
-            ro_owned_1 = wrapped(im, ro_owned, out_shape, tf)
-            ro_owned_2 = wrapped(im, ro_owned, out_shape, tf)
-        ro_owned_digest_calls = digest_calls["n"]
-        digest_calls["n"] = 0
-        with ph.preview_resample_cache():
-            ro_bytes_1 = wrapped(im, ro_bytes, out_shape, tf)
-            ro_bytes_2 = wrapped(im, ro_bytes, out_shape, tf)
-        ro_bytes_digest_calls = digest_calls["n"]
-    finally:
-        ph._compute_array_digest = real_compute
-
-    # 同一内容：只读、可写 C 序、可写 F 序、只读 F 序必须算出完全一致的摘要并共享缓存
     ro_f = np.asfortranarray(ro_owned)
     ro_f.setflags(write=False)
     mut_c = ro_owned.copy()
     mut_f = np.asfortranarray(ro_owned)
-    d_ro_c = ph._array_digest(ro_owned)
-    cross_layout_digest_match = (
-        d_ro_c == ph._array_digest(mut_c) == ph._array_digest(mut_f) == ph._array_digest(ro_f)
-    )
+    d_ro_c = _sha256_of(ro_owned)
+    cross_layout_digest_match = d_ro_c == _sha256_of(mut_c) == _sha256_of(mut_f) == _sha256_of(ro_f)
 
-    # 只读 -> 改回可写并原地修改 -> 再切回只读：不能返回旧图
-    toggle = rng.random((600, 700), dtype=np.float32)
-    toggle.setflags(write=False)
-    with ph.preview_resample_cache():
-        toggle_before = wrapped(im, toggle, out_shape, tf)
-    toggle.setflags(write=True)
-    toggle[300, 350] = np.float32(toggle[300, 350] + 60.0)
-    with ph.preview_resample_cache():
-        toggle_mid = wrapped(im, toggle, out_shape, tf)
-    toggle.setflags(write=False)
-    with ph.preview_resample_cache():
-        toggle_after = wrapped(im, toggle, out_shape, tf)
-    toggle_truth = original(im, toggle, out_shape, tf)
-
-    # weakref 回收：只读数组被 GC 后，摘要条目随下一次查表自动清理，不泄漏
-    ephemeral = rng.random((600, 700), dtype=np.float32)
-    ephemeral.setflags(write=False)
-    eph_id = id(ephemeral)
-    ph._array_digest(ephemeral)
-    present_while_alive = eph_id in ph._immutable_digest_cache
-    del ephemeral
-    gc.collect()
-    ph._array_digest(ro_owned)  # 触发 drain
-    evicted_after_gc = eph_id not in ph._immutable_digest_cache
-
-    immutability = {
-        "ro_view_rejected": not ph._is_truly_immutable(ro_view),
-        "ro_nested_rejected": not ph._is_truly_immutable(ro_nested),
-        "bytearray_rejected": not ph._is_truly_immutable(ba_view),
-        "ro_owned_accepted": ph._is_truly_immutable(ro_owned),
-        "ro_bytes_accepted": ph._is_truly_immutable(ro_bytes),
+    readonly_safety = {
+        "toggle_between_draws_invalidated": tb_calls >= 1
+        and _byte_eq(tb_after, tb_truth)
+        and not _byte_eq(tb_after, tb_before),
+        "preexisting_alias_invalidated": b_owned.base is None
+        and not b_owned.flags.writeable
+        and alias_calls >= 1
+        and _byte_eq(alias_after, alias_truth)
+        and not _byte_eq(alias_after, alias_before),
         "ro_view_invalidated": ro_v_calls >= 1
         and _byte_eq(ro_v_after, ro_v_truth)
         and not _byte_eq(ro_v_after, ro_v_before),
@@ -714,17 +704,7 @@ def _fast_key_adversarial():
         "bytearray_invalidated": ba_calls >= 1
         and _byte_eq(ba_after, ba_truth)
         and not _byte_eq(ba_after, ba_before),
-        "ro_owned_o1_hit": ro_owned_digest_calls == 1
-        and _byte_eq(ro_owned_1, ro_owned_2)
-        and _byte_eq(ro_owned_1, original(im, ro_owned, out_shape, tf)),
-        "ro_bytes_o1_hit": ro_bytes_digest_calls == 1
-        and _byte_eq(ro_bytes_1, ro_bytes_2)
-        and _byte_eq(ro_bytes_1, ro_owned_1),
         "cross_layout_digest_match": cross_layout_digest_match,
-        "toggle_rw_safe": _byte_eq(toggle_mid, toggle_truth)
-        and _byte_eq(toggle_after, toggle_truth)
-        and not _byte_eq(toggle_after, toggle_before),
-        "weakref_gc_evicted": present_while_alive and evicted_after_gc,
     }
 
     # ---- 3. 同字节不同 shape / dtype / 逻辑布局 / mask 永不碰撞 + 0 步长广播安全 ----
@@ -771,9 +751,7 @@ def _fast_key_adversarial():
         bcast_key_matches_contig = ph._resample_key(
             im, bcast_2d, out_shape, tf, (), {}
         ) == ph._resample_key(im, np.ascontiguousarray(bcast_2d), out_shape, tf, (), {})
-        bcast_1r_digest_matches = ph._compute_array_digest(bcast_1r) == ph._compute_array_digest(
-            np.ascontiguousarray(bcast_1r)
-        )
+        bcast_1r_digest_matches = _sha256_of(bcast_1r) == _sha256_of(np.ascontiguousarray(bcast_1r))
     finally:
         ph._resample_cache_on.reset(token)
 
@@ -793,21 +771,21 @@ def _fast_key_adversarial():
     wide_strided = rng.random((2, 400_000), dtype=np.float32)[:, ::2]  # 单行 800 KB > 64 KB
     np.empty = spy_empty
     try:
-        d_s3 = ph._compute_array_digest(strided_base[:, ::2])
-        d_wide = ph._compute_array_digest(wide_strided)
+        d_s3 = _sha256_of(strided_base[:, ::2])
+        d_wide = _sha256_of(wide_strided)
     finally:
         np.empty = real_empty
 
     scratch_ok = (
         max_scratch["n"] <= ph._RESAMPLE_NONCONTIG_SCRATCH_BYTES
-        and d_s3 == ph._compute_array_digest(np.ascontiguousarray(strided_base[:, ::2]))
-        and d_wide == ph._compute_array_digest(np.ascontiguousarray(wide_strided))
+        and d_s3 == _sha256_of(np.ascontiguousarray(strided_base[:, ::2]))
+        and d_wide == _sha256_of(np.ascontiguousarray(wide_strided))
     )
 
     plt.close(f)
     return {
         "single_pixel": single_pixel,
-        "immutability": immutability,
+        "readonly_safety": readonly_safety,
         "collisions": {
             "diff_shape_distinct": k_rect_a is not None and k_rect_a != k_rect_b,
             "diff_dtype_distinct": len({k_f32, k_u32, k_be}) == 3 and k_u8 != k_i8,
