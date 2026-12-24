@@ -156,6 +156,8 @@ function reasonText(fmt: (m: FailureGroup['error']) => string, g: FailureGroup):
 export function useFailureCardCovers(panelId: string): boolean {
   const cornerBusy = useFeedbackCornerBusy()
   const covers = useRenderFailureCardStore((s) => {
+    // 没装这张卡的应用（试用版、MCP 内嵌画布）：属性栏是唯一说得出失败的地方
+    if (!s.mounted) return false
     const top = visibleFailureGroups(s.groups, s.dismissed)[0]
     if (!top || !top.panels.some((p) => p.panel.id === panelId)) return false
     const r = top.lead.render
@@ -177,6 +179,10 @@ export function RenderFailureCard() {
   const overModal = useDialogLayerStore((s) => s.open > 0)
   const cornerBusy = useFeedbackCornerBusy()
   const cardRef = useRef<HTMLElement | null>(null)
+  useEffect(() => {
+    useRenderFailureCardStore.setState({ mounted: true })
+    return () => useRenderFailureCardStore.setState({ mounted: false })
+  }, [])
   const [copied, setCopied] = useState(false)
   useEffect(() => {
     if (!copied) return
