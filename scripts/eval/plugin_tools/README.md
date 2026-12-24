@@ -6,30 +6,33 @@
 
 ## 它怎么工作
 
-- 评测里的 Tavotto MCP 是**模拟的**（`mocks/tavotto/`）：每个工具一份 `<工具名>.md`，正文就是回包；`_tools.json` 是真实工具清单（说明与 schema），模型看到的就是它。
+- 评测里的 Tavotto MCP 是**模拟的**（`mocks/tavotto/`）：每个工具一份 `<工具名>.md`，正文就是回包（带 `mode` 的按 `mode` 取 `fixtures/<工具名>-<mode>.json`）；`_tools.json` 是真实工具清单（说明与 schema），模型看到的就是它。
 - 评测沙盒里**没有**用例里说的项目目录 `/Users/demo/paper`，所以带路径的用例都在 frontmatter 的 `append_system_prompt` 里交代了这一点（只讲环境，不提该用哪个工具）。
-- 每个 mock 的回包要**给得出下一个工具必需的值**，否则模型走不完（例：`tavotto_layout_story` 必须回字符串 `base_revision` 与短号 `P1…`，`tavotto_layout_arrange_plan` 才调得起来）。
+- 每个 mock 的回包要**给得出下一个工具必需的值**，否则模型走不完（例：`tavotto_layout_story` 必须回字符串 `base_revision` 与短号 `P1…`，`tavotto_layout_arrange` 的 `mode=plan` 才调得起来）。
 
 ## 怎么跑（会花 Claude 额度，跑前先问维护者）
 
-真跑会让每个用例的每一轮都调一次 Claude（外加不调模型的判分），费用按列表价计入你的额度或 API 账单；上一轮（2026-12-17，15 例 × 2 轮，Sonnet，无基线臂）约 2.6 美元。**没有维护者同意不要真跑。**
+真跑会让每个用例的每一轮都调一次 Claude（外加不调模型的判分），费用按列表价计入你的额度或 API 账单；上一轮（2026-12-17，15 例 × 2 轮，Sonnet，无基线臂）约 2.6 美元；2026-12-24 约 3.0 美元。**没有维护者同意不要真跑。**
 
-评测集放在 `scripts/eval/plugin_tools/`，**不在插件目录里**（不随插件分发）。而 `claude plugin eval` 要求评测目录在插件根之内（`--eval-dir ../…` 会被拒：`--eval-dir must stay inside the plugin root`），所以跑之前在插件目录里建一个本机用的符号链接（已 `.gitignore`，不入库）：
+评测集放在 `scripts/eval/plugin_tools/`，**不在插件目录里**（不随插件分发）。而 `claude plugin eval` 要求评测目录是插件根之内的真目录：软链会被拒（`is a symlink — refusing to write there`），仓库挂的 worktree 太多时也会拒绝启动（2026-12-24 实测，2.1.358）。所以在仓库外导出一份不带 git 的副本来跑：
 
 ```sh
-cd codex-plugin
-ln -s ../scripts/eval/plugin_tools evals          # 只在本机；跑完可 rm evals
+R=$(mktemp -d)                                    # 仓库外的临时目录
+git archive HEAD codex-plugin scripts/eval/plugin_tools | tar x -C "$R"
+mv "$R/scripts/eval/plugin_tools" "$R/codex-plugin/evals"
+cd "$R/codex-plugin"
 claude plugin eval . \
   --trust-plugin --ablation none --model sonnet \
-  --threshold 1 --max-cost-usd 5 --no-publish \
-  --json ../scripts/eval/plugin_tools/results/run.json
+  --threshold 1 --max-cost-usd 5 --no-publish -j 3 \
+  --output-dir "$R/out" --json "$R/run.json"
 ```
 
+- 导出的是已提交的内容，改了没提交的不会带进去。
 - `--ablation none`：不跑「不装插件」基线臂（省一半钱）。
 - `--max-cost-usd`：硬性费用上限，到顶就停并保留已跑的部分结果。
 - `--case 'c07*'` / `--tag layout`：只跑某几个用例；`--runs 1`：每例只跑一轮。
 - `--no-publish`：报告只留本机，不上传 claude.ai。
-- 结果默认写到 `<评测目录>/results/<时间戳>/`，经符号链接就是 `scripts/eval/plugin_tools/results/`（`aggregate-result.json` 与 `report.html`）。**这个目录已 `.gitignore`，不入库**（里面有本机路径与模型轨迹）；结论写进 PR 说明即可。
+- 结果在 `--output-dir`（`aggregate-result.json` 与 `report.html`）和 `--json` 指的文件里，**不入库**（里面有本机路径与模型轨迹）；结论写进 PR 说明即可。
 
 不花钱的结构校验（在仓库根）：
 

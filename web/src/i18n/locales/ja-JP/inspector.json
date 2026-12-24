@@ -182,7 +182,9 @@
     "transparent": "透明",
     "transparentBg": "透明な背景",
     "viewAids": "表示補助",
-    "singleEdit": "単一図の編集",
+    "viewMode": "表示",
+    "viewFigure": "図",
+    "viewPage": "ページ",
     "sizeMeta": "{{w}} × {{h}} mm",
     "preset": "プリセット",
     "presetCustom": "カスタム",
@@ -1224,6 +1226,7 @@
     "fontFromGeneric": "スクリプトの“{{generic}}”フォント設定に基づいています",
     "fontNoMatch": "一致するフォントはありません",
     "fontSearch": "フォントを検索",
+    "fontMissingDrawn": "このフォントはインストールされていないため、図では {{face}} が使用されています。",
     "fontMissingHint": "このフォントはインストールされていないため、図では別のフォントが使用されています。",
     "fontMissingTag": "（未インストール）",
     "size": "サイズ"

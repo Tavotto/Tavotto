@@ -180,7 +180,7 @@ import {
 } from './tickAdapter'
 import { useElementWriter } from './elementWrite'
 import { TypographyControls } from './controls/TypographyControls'
-import { fieldMixed, isTextLikeSelection } from './textStyleModel'
+import { fieldMixed, fieldOverride, isTextLikeSelection } from './textStyleModel'
 import { FIGURE_TEXT_BATCH_PROPS, useFigureTypography } from './typographyAdapter'
 import { fontFamilySelectModel } from './controls/fontFamilySelect'
 import { alignSelectedPanelElements } from '@/store/alignAction'
@@ -391,6 +391,7 @@ export function ElementInspector({ panel }: { panel: PanelObject }) {
               const f = element.editable.find((x) => x.prop === prop)
               return f ? currentValue(panel, element.gid, f) : undefined
             },
+            field: (prop) => element.editable.find((x) => x.prop === prop),
           },
         )
       : null
@@ -2256,7 +2257,7 @@ function isLogRange(prop: string, element: ManifestElement, panel: PanelObject):
 }
 
 function currentValue(panel: PanelObject, gid: string, field: EditableField): unknown {
-  const ov = readPanelOverride(panel, gid, field.prop)
+  const ov = fieldOverride(panel, gid, field.prop, field)
   return ov ? (field.prop === 'fontfamily' ? figurePrimaryValue(ov.value, field.value) : ov.value) : field.value
 }
 
@@ -2508,7 +2509,8 @@ function FieldRow({
         <MarkerPicker
           value={enumValue}
           options={enumOptions}
-          current={field.marker_current}
+          // 刚换了取值、画面还没回来：引擎给的形状说的是上一个取值
+          current={field.prop.endsWith('marker') && enumValue !== String(field.value ?? '') ? undefined : field.marker_current}
           original={field.marker_original}
           onChange={writeOnce}
           ariaLabel={label}

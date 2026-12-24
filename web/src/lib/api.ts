@@ -4219,6 +4219,9 @@ export async function installProjectPackage(
 
 /* --------------------------- 参数化渲染引擎 -------------------------------- */
 
+/** 半填充标记（matplotlib `fillstyle='left'` 等）填的是哪一半，另一半只有轮廓 */
+export type MarkerHalf = 'left' | 'right' | 'top' | 'bottom'
+
 /**
  * 标记（marker）这一族 enum 字段上的**只读事实**：图上此刻画的是什么形状。
  *
@@ -4242,14 +4245,31 @@ export async function installProjectPackage(
  *   与 `none`（这个对象确实没有标记）是两个不同的答案。
  */
 export type MarkerShape =
-  | { kind: 'named'; name: string }
-  | { kind: 'path'; vertices: [number, number][]; codes: number[] | null }
+  | { kind: 'named'; name: string; half?: MarkerHalf }
+  | { kind: 'path'; vertices: [number, number][]; codes: number[] | null; half?: MarkerHalf }
   /** 一个 collection 里混着两种以上形状：说不出「那一个」是什么 */
   | { kind: 'multiple' }
   /** 这个对象此刻不画标记 */
   | { kind: 'none' }
   /** 有一个叫不出名字的形状，但顶点太多，几何不搬进 manifest */
   | { kind: 'too_complex' }
+
+/**
+ * 一个图元**画出来长什么样**（引擎 `manifest._glyph_fact`，只读、不是 override、不进文档）。
+ * 图例卡的色样与小样张照它画；缺席 = 引擎说不出（老引擎、复合示意），退回按字段值画。
+ * 颜色 `"none"` = 没有这一笔；`line` / `marker` / `patch` 缺席 = 图上没有这一样。
+ */
+export interface GlyphFact {
+  line?: { color: string; style: string; width: number }
+  marker?: {
+    shape: MarkerShape
+    /** 图上不同的 `[填充色, 边色]`，按出现次序（最多五种） */
+    paints: [face: string, edge: string][]
+  }
+  patch?: { face: string; edge: string }
+  /** 只在不为 1 时出现 */
+  alpha?: number
+}
 
 /** manifest 里一个可编辑字段；ElementInspector 完全由它驱动，前端不硬编码属性名 */
 export interface EditableField {
@@ -4278,6 +4298,13 @@ export interface EditableField {
    * 此时 `value` 只是第一个成员（点大小是平均）的值，界面写「多个值」。缺席 = 全体一致；老引擎不发它。
    */
   mixed?: boolean
+  /** 这个颜色只管连线：标记的颜色另有取值，不画连线时改它没有效果 */
+  line_only?: boolean
+  /**
+   * 这个颜色没有单独设过、跟着同一元素的另一条属性走（标记颜色跟线条颜色、描边跟填充）。
+   * 改了那一条、画面还没回来时，界面据此显示新值。缺席 = 各是各的；老引擎不发它。
+   */
+  follows?: string
   /** Current layout units per stored data unit, e.g. columns sharing a category. */
   display_scale?: number
   min?: number
@@ -4519,6 +4546,8 @@ export interface ManifestElement {
   gid: string
   role: string
   label: string
+  /** 画出来的样子：只有曲线、散点与图例项有 */
+  glyph?: GlyphFact
   /**
    * 目标身份（ADR 0083）：脚本给这个对象显式起的 label 的摘要（`l1:` + 16 位十六进制），
    * 在 baseline 那一刻采、不随编辑变。没有显式 label 的元素缺席。产生者只有
@@ -5998,23 +6027,31 @@ export interface ChangePlanAnswerField {
 }
 
 /** 回答里的第几个方案（`plan_id` = 那份回答的方案 id） */
-export interface ChangePlanOptionRef {
-  plan_id: string
-  index: number
+export type ChangePlanOptionRef =
+  | { plan_id: string; index: number }
+  /** 可调数值点「确定」：按顺序带调好的数，改哪些元素取后端存档 */
+  | { plan_id: string; values: number[] }
+
+/** 方案 / 配色 / 色带的一项在这张图上的样子（方案缩略图，Desk c-9ae105af32）：后端画好的缩略图地址与这一项的改动，要么每项都有、要么都没有。
+ *  `box` = 改到的元素在改完那张图里的框（分数坐标、原点左上，缩略图上圈出来；整套换颜色不圈），`aspect` = 图的宽高比 */
+export interface AnswerPreview {
+  preview?: string
+  changes?: { gid: string; prop: string; value: unknown }[]
+  box?: [number, number, number, number]
+  aspect?: number
 }
 
 /** 提问回答的结构块（ADR 0245）：一句结论 + 至多一块主体 + 下一步 + 出处；可点的东西都只带「替用户说的那句话」 */
 export interface ChangePlanAnswer {
   lead: string
   main?:
-    | { kind: 'checks'; items: { label: string; value: string; status?: 'ok' | 'warn' | 'fail'; hint?: string; gid?: string }[] }
+    /** `live`：程序认领的行（后端 `answerchecks.bind`），图改过之后原样带回去重新量、重新判；界面不解读它 */
+    | { kind: 'checks'; items: { label: string; value: string; status?: 'ok' | 'warn' | 'fail'; hint?: string; gid?: string; live?: unknown }[] }
     /** `look`（第三期）：方案左侧的小示意（`answerSketches.tsx` 的 `AnswerLook`）；要么每个方案都有、要么都没有 */
-    /** `preview` / `changes`（方案缩略图，Desk c-9ae105af32）：后端按这张图画好的缩略图地址与这个方案的改动；要么每个方案都有缩略图、要么都没有。
-     *  `box` = 改到的元素在改完那张图里的框（分数坐标、原点左上，缩略图上圈出来），`aspect` = 图的宽高比 */
-    | { kind: 'options'; items: { title: string; detail: string; say: string; recommended?: boolean; gid?: string; look?: ChangePlanAnswerLook; preview?: string; changes?: unknown[]; box?: [number, number, number, number]; aspect?: number }[] }
-    | { kind: 'palettes'; series: number; items: { id: string; name: string; colors: string[]; why: string; recommended?: boolean }[] }
+    | { kind: 'options'; items: ({ title: string; detail: string; say: string; recommended?: boolean; gid?: string; look?: ChangePlanAnswerLook } & AnswerPreview)[] }
+    | { kind: 'palettes'; series: number; items: ({ id: string; name: string; colors: string[]; why: string; recommended?: boolean } & AnswerPreview)[] }
     /** 第二期色带（ADR 0245，单独开关）：只给色图名，色标前端从 cmap 白名单离线表取 */
-    | { kind: 'colormaps'; items: { id: string; family: 'sequential' | 'diverging'; why: string; recommended?: boolean }[] }
+    | { kind: 'colormaps'; items: ({ id: string; family: 'sequential' | 'diverging'; why: string; recommended?: boolean } & AnswerPreview)[] }
     | { kind: 'ask'; fields: ChangePlanAnswerField[]; say: string }
     /** 第二期可调数值：建议值可在步进框里再调，旁边是真实大小的样字 / 线 */
     | { kind: 'tune'; items: ChangePlanAnswerTune[]; say: string }
@@ -6097,12 +6134,21 @@ export interface ChangePlanAnswerRelations {
   more?: number
 }
 
+/** 检查清单重新量过的结果，逐行对应：`{}` = 与原来一样；`ok` 缺席 = 没有判据，只有新数值；null = 这一行没认领或已量不出来 */
+export interface ChangePlanAnswerCheckRows {
+  rows: ({ value?: string; ok?: boolean } | null)[]
+}
+
 export interface ChangePlanAnswerTune {
   label: string
   to: number
   from?: number
   unit: 'pt' | 'mm' | ''
   sample?: 'text' | 'line'
+  /** 这个数值管到的元素（后端核过）；有它才能在画布上预览、直接套用 */
+  targets?: { gid: string; prop: string }[]
+  min?: number
+  max?: number
 }
 
 export interface ChangePlan {
@@ -6231,17 +6277,18 @@ async function changePlanFetch(path: string, init?: RequestInit): Promise<Record
 
 /** 回答卡跟着图走（ADR 0245）：按画布上此刻那一版的元素表在本机重算色觉 / 印刷尺寸 / 对应关系，不问模型；算不出来 = null */
 export async function refreshAnswerFacts(body: {
-  kind: 'vision' | 'fit' | 'relations'
+  kind: 'vision' | 'fit' | 'relations' | 'checks'
   elements: readonly unknown[]
   relations?: FigureRelations
   standard?: ChangePlanStandard
-}): Promise<ChangePlanAnswerVision | ChangePlanAnswerFit | ChangePlanAnswerRelations | null> {
+  rows?: readonly { live?: unknown; value: string; status?: string }[]
+}): Promise<ChangePlanAnswerVision | ChangePlanAnswerFit | ChangePlanAnswerRelations | ChangePlanAnswerCheckRows | null> {
   const out = await changePlanFetch('/api/change-plans/answer-facts', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(body),
   })
-  return out.data && typeof out.data === 'object' ? (out.data as ChangePlanAnswerVision | ChangePlanAnswerFit | ChangePlanAnswerRelations) : null
+  return out.data && typeof out.data === 'object' ? (out.data as ChangePlanAnswerVision | ChangePlanAnswerFit | ChangePlanAnswerRelations | ChangePlanAnswerCheckRows) : null
 }
 
 /** 生成一份修改方案：立刻回任务（202）；同一 `client_request_id` 回同一个任务。失败（native / 没连 AI / 同图忙…）抛带稳定 code 的 `EngineError`。 */
@@ -6343,6 +6390,18 @@ export interface VectorEditResult {
   reference_sent?: boolean
   /** 参考图没能给到模型（后端只在附了图而没发成时给）：unsupported = 订阅登录 / 不收图的型号，rejected = 带图请求被拒后无图重发，too_large / unreadable = 图没接收下来；方案照常出，卡上说一句 */
   reference_unseen?: 'unsupported' | 'rejected' | 'too_large' | 'unreadable'
+  /** 从零画的整张图：图中的关系（模型列、后端量），卡上「查看关系」逐条核对；没有清单 = 不给 */
+  links?: DrawingLink[]
+}
+
+/** 图中的一条关系：`from` / `to` 空串 = 图外；`issue` 是后端量出的疑点；`boxes` 是箭头占的地方（页面毫米 `[x, y, w, h]`） */
+export interface DrawingLink {
+  n: number
+  from: string
+  to: string
+  what: string
+  issue: 'missing' | 'headless' | 'reversed' | 'far' | null
+  boxes: [number, number, number, number][]
 }
 
 export interface VectorEditBody {
@@ -7181,6 +7240,8 @@ export interface AiCapabilities {
   data_feedback_available?: boolean
   /** 「改图助手 / 一键排版先出修改方案卡」的开关（`ai.change_plan.enabled`，默认开）；老后端没有 = 当开着（但方案路径本身要新后端，老后端会回 invalid_change_plan 落到旧路径） */
   change_plan_enabled?: boolean
+  /** 从零绘制机理图：`early_access` = Pro 超前体验，`open` = 人人可用；老后端没有 = 入口不出现 */
+  mechanism_draw?: 'early_access' | 'open'
   /** 提问回答用结构块（ADR 0245，`ai.answer_blocks.enabled`，默认关）；老后端没有这一键 */
   answer_blocks_enabled?: boolean
   /**
@@ -8204,6 +8265,19 @@ export interface AiDataSheet {
   columns: number | null
   status: 'ok' | 'unreadable' | null
   code: string | null
+  /** 读不成是因为里面放着几块数据：有几块可挑；其余没有这一项 */
+  blocks?: number
+}
+
+/** 工作表里可挑的一块（后端 `ai_data_layout.data_blocks`） */
+export interface AiDataBlock {
+  region: string
+  title: string | null
+  rows: number
+  /** 列名（很多列时只有前几十个） */
+  columns: string[]
+  /** 实际列数 */
+  width: number
 }
 
 /** `GET /api/ai/data-files?formats=all` 的一项。`table: null` = 超出读取预算没读；`sheets: null` = 整本没读 / 读不开 */
@@ -8290,11 +8364,13 @@ export interface AiDataOverview {
   truncated: boolean
   lead_lines: { line: number; text: string }[]
   raw_lines: { line: number; text: string }[]
+  /** 工作表里放着几块数据（整张读不成，或读得成、其实并排几张表）：可挑的几块；其余没有这一项 */
+  blocks?: AiDataBlock[]
 }
 
 /** 一个数据文件（或 XLSX 的一张表）的概览；读不了不是 HTTP 错误（200 + `status: "unreadable"`） */
 export const aiDataOverview = (
-  q: { path: string; sheet?: string | null; headerRow?: number | null },
+  q: { path: string; sheet?: string | null; headerRow?: number | null; region?: string | null },
   pj?: string | null,
   signal?: AbortSignal,
   requestId?: string,
@@ -8302,6 +8378,7 @@ export const aiDataOverview = (
   const qs = new URLSearchParams({ path: q.path })
   if (requestId) qs.set('request_id', requestId)
   if (q.sheet) qs.set('sheet', q.sheet)
+  if (q.region) qs.set('region', q.region)
   if (q.headerRow != null) qs.set('header_row', String(q.headerRow))
   return jsonFetch<AiDataOverview>(`/api/ai/data-overview?${qs}`, signal ? { signal } : undefined, pj)
 }
@@ -8609,6 +8686,8 @@ export interface AiDataProposeBody {
   prepared?: string
   table?: string
   sheet?: string
+  /** 只读这张工作表里的一块（`"D1:H80"`） */
+  region?: string
   /** 合画一张：≥ 2 份表（每份文件是一组），与 `table` / `sheet` 二选一；其余字段同单份。几份列名不一致回 400 `tables_columns_differ`，份数超上限（最多 8 份）回 400 `tables_limit_exceeded` */
   tables?: { path: string; sheet?: string }[]
   answers?: Record<string, unknown>
@@ -8635,6 +8714,12 @@ export const aiDataFigurePropose = (body: AiDataProposeBody, pj?: string | null,
 
 /** 缩略图是 `<img>` 要直接请求的地址：`<img>` 发不了项目请求头，项目标识走查询串（`apiUrlFor`），钉在发起那一刻 */
 export const aiDataThumbnailUrl = (thumbnailUrl: string, pj: string | null) => apiUrlFor(thumbnailUrl, pj)
+
+/** 把缩略图的字节整个取回来（`src` = `aiDataThumbnailUrl` 的结果）：之后会话放掉了图还在。画不出（422）/ 取不到 = null */
+export async function aiDataThumbnailBlob(src: string, signal?: AbortSignal): Promise<Blob | null> {
+  const res = await fetch(src, signal ? { signal } : {})
+  return res.ok ? res.blob() : null
+}
 
 /** 缩略图画好之后才有的事实：`glyphs_missing` = 图上还有字形画不出的文字（会显示成方框）。只读已登记的候选，不触发渲染 */
 export const aiDataThumbnailFacts = (thumbnailUrl: string, pj?: string | null) =>

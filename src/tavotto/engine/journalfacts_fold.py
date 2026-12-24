@@ -109,7 +109,7 @@ def _kind_floor(fact: dict) -> tuple[str, float | int] | None:
 def _column_width(fact: dict) -> tuple[str, float] | None:
     """按栏的成图宽度（维护者 2026-12-16）→ (widths_mm.single / .double, 毫米数)；不符合就是 None。
 
-    只认：主语 / 比较对（width eq）、单位在换算表里（mm / in，in × 25.4、保留 1 位）、没有 `condition_text`、
+    只认：主语 / 比较对（width eq）、单位在换算表里（mm / cm / in，cm × 10、in × 25.4、保留 1 位）、没有 `condition_text`、
     `conditions` **只有**一个键 column 且值是 single / double（1.5 栏、带文章类型等别的条件一律不折）。"""
     if (
         fact.get("subject") != V2_COLUMN_FOLD_SUBJECT

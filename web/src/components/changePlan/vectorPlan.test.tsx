@@ -48,7 +48,7 @@ vi.mock('@/store/connectAiStore', async (importOriginal) => ({
 // 助手探测到的能力：方案卡开关开着（默认）
 import { useAiStore } from '@/store/aiStore'
 import { runVectorEdit } from '@/store/vectorPlanActions'
-import { VECTOR_TYPES, baselineHolds, diffOf, snapshotOf, vectorSelectionOf } from '@/lib/vectorEdit'
+import { VECTOR_TYPES, baselineHolds, diffOf, landedHolds, snapshotOf, vectorSelectionOf } from '@/lib/vectorEdit'
 import { TooltipProvider } from '../ui/Tooltip'
 import { ChangePlanCard } from './ChangePlanCard'
 import { ChangePlanDialog } from './ChangePlanDialog'
@@ -1197,4 +1197,17 @@ it('选中的太多、有几个没处理：卡上按码说一句，带数量', (
   const [u] = unhandledViews({ kind: 'vector', vector: { result: { ...RESULT, unhandled: [{ code: 'selection_too_large', reason: 'x', count: 931 }] } } } as never)
   expect(u.text).toContain('931')
   expect(u.text).toContain('分批选中')
+})
+
+it('只新增、不改旧对象的方案：写进去之后不再算「待确认」（否则能再应用一次、画出两份）；删掉其中一个仍算已应用，全撤回才回到待确认', () => {
+  const snap = snapshotOf(doc().doc, 'c1')
+  const base = doc().doc.objects
+  const fresh = ['n1', 'n2'].map((id) => ({ ...base.find((o) => o.type !== 'panel')!, id }))
+  const added = { ...RESULT, objects: fresh, deleted: [], changes: [], reordered: false, order: undefined } as unknown as typeof RESULT
+  expect(baselineHolds(snap, added, base)).toBe(true)
+  expect(landedHolds(snap, added, base)).toBe(false)
+  for (const now of [[...base, ...fresh], [...base, fresh[0]]]) {
+    expect(baselineHolds(snap, added, now)).toBe(false)
+    expect(landedHolds(snap, added, now)).toBe(true)
+  }
 })

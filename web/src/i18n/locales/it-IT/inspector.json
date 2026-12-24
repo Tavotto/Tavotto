@@ -190,7 +190,9 @@
     "transparent": "Trasparente",
     "transparentBg": "Sfondo trasparente",
     "viewAids": "Aiuti visivi",
-    "singleEdit": "Modifica di figura singola",
+    "viewMode": "Vista",
+    "viewFigure": "Figura",
+    "viewPage": "Pagina",
     "sizeMeta": "{{w}} × {{h}} mm",
     "preset": "Preimpostazione",
     "presetCustom": "Personalizzata",
@@ -1272,6 +1274,7 @@
     "fontFromGeneric": "Dall’impostazione font “{{generic}}” dello script",
     "fontNoMatch": "Nessun font corrispondente",
     "fontSearch": "Cerca font",
+    "fontMissingDrawn": "Questo font non è installato, quindi la figura usa {{face}}.",
     "fontMissingHint": "Questo font non è installato, quindi la figura ne usa un altro.",
     "fontMissingTag": " (non installato)",
     "size": "Dimensione"

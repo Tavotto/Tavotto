@@ -186,7 +186,9 @@
     "transparent": "Transparent",
     "transparentBg": "Transparent background",
     "viewAids": "Display aids",
-    "singleEdit": "Single-figure editing",
+    "viewMode": "View",
+    "viewFigure": "Figure",
+    "viewPage": "Page",
     "sizeMeta": "{{w}} × {{h}} mm",
     "preset": "Preset",
     "presetCustom": "Custom",
@@ -1324,6 +1326,7 @@
     "fontFromGeneric": "From the script’s “{{generic}}” font setting",
     "fontNoMatch": "No matching fonts",
     "fontSearch": "Search fonts",
+    "fontMissingDrawn": "That font isn’t installed, so the figure uses {{face}}.",
     "fontMissingHint": "That font isn’t installed, so the figure uses another one.",
     "fontMissingTag": " (not installed)",
     "size": "Size"
