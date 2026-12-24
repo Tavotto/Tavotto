@@ -31,6 +31,28 @@ export const FIT_MARGIN_RATIO = FIT_MARGIN_RATIO_PERCENT / 100
 export const fitWidthMm = (naturalMm: number, sizePt: number): number =>
   naturalMm * (1 + FIT_MARGIN_RATIO) + FIT_MARGIN_EM * sizePt * MM_PER_PT
 
+/** 这份文字此刻占的长度与不折行时的自然长度（世界 px，都含内边距与描边）。量完同一帧还原 */
+function measureLine(el: HTMLElement, vertical: boolean, rotated = false): { cur: number; natural: number } {
+  // 取小数长度（getBoundingClientRect 回屏幕 px，除缩放换回世界 px）：offsetWidth 是整数，向下取整会让收后的框
+  // 比字窄一丁点而折行
+  const zoom = useViewportStore.getState().zoom || 1
+  // 转过的文字，屏幕包围盒不是行长：退到不受变换影响的整数长度
+  const length = () =>
+    rotated ? el.offsetWidth : (vertical ? el.getBoundingClientRect().height : el.getBoundingClientRect().width) / zoom
+  const cur = length()
+  const prop = vertical ? 'height' : 'width'
+  const prev = { size: el.style[prop], min: el.style.minWidth, max: el.style.maxWidth, whiteSpace: el.style.whiteSpace }
+  el.style[prop] = 'max-content'
+  el.style.minWidth = el.style.maxWidth = '' // 就地编辑时跟着字变宽的上下限，量自然宽时不算
+  el.style.whiteSpace = 'pre'
+  const natural = length()
+  el.style[prop] = prev.size
+  el.style.minWidth = prev.min
+  el.style.maxWidth = prev.max
+  el.style.whiteSpace = prev.whiteSpace
+  return { cur, natural }
+}
+
 /** 收框的结果：横排收的是 x / w（行长是宽），竖排收的是 y / h（行长是高）——只含被改的那一对 */
 export type FitBox = { x: number; w: number } | { y: number; h: number }
 
@@ -45,18 +67,7 @@ export function fitSingleLineBox(o: TextObject): FitBox | null {
   )
   if (!el) return null
   const vertical = o.writingMode === WRITING_MODE_VERTICAL
-  // 取小数长度（getBoundingClientRect 回屏幕 px，除缩放换回世界 px）：offsetWidth 是整数，向下取整会让收后的框
-  // 比字窄一丁点而折行
-  const zoom = useViewportStore.getState().zoom || 1
-  const length = () => (vertical ? el.getBoundingClientRect().height : el.getBoundingClientRect().width) / zoom
-  const cur = length()
-  const prop = vertical ? 'height' : 'width'
-  const prev = { size: el.style[prop], whiteSpace: el.style.whiteSpace }
-  el.style[prop] = 'max-content'
-  el.style.whiteSpace = 'pre'
-  const natural = length()
-  el.style[prop] = prev.size
-  el.style.whiteSpace = prev.whiteSpace
+  const { cur, natural } = measureLine(el, vertical)
   if (!(natural > 0) || natural > cur + 0.5) return null
   // 余量 0.5 em：预览按浏览器 CSS 字体栈排，导出按 RenderCore 的 Liberation / Noto 排——Times New Roman / Arial
   // 与 Liberation 度量兼容，但机器上落到别的脸（Linux 无 TNR、中文落到 PingFang / Songti、标点宽度不同）时
@@ -73,4 +84,34 @@ export function fitSingleLineBox(o: TextObject): FitBox | null {
 export function fitBeforeRotate(o: CanvasObject): FitBox | null {
   if (o.type !== 'text' || (o.rotationDeg ?? 0) !== 0) return null
   return fitSingleLineBox(o)
+}
+
+/**
+ * 贴着字的横排标注最多能长到多宽：按对齐锚住的那一边（或中线）到页面边缘。转过的文字不限。
+ * 不小于现在的框宽——本来就伸出页面的不去缩它。
+ */
+export function labelRoomMm(o: TextObject, pageW: number): number {
+  if (o.rotationDeg) return Infinity
+  const mid = o.x + o.w / 2
+  const room = o.align === 'left' ? pageW - o.x : o.align === 'right' ? o.x + o.w : 2 * Math.min(mid, pageW - mid)
+  return Math.max(room, o.w)
+}
+
+/**
+ * 贴着字的横排标注（ADR 0163 第 4 条的补充）：框宽就是字宽加收框余量，不是用户拉出来的行宽。
+ * 这样的框在改字、改字号之后跟着字变（`TextView`）；框明显比字宽、或此刻正在折行的，框宽是用户定的，不跟。
+ * 返回此刻是不是贴着字，以及跟着字走时的新框（锚住 `align` 那一边；转过的沿文字方向挪，锚点在页面上不动）。
+ */
+export function measureLabel(
+  o: TextObject,
+  el: HTMLElement,
+  pageW: number,
+): { snug: boolean; box: { x: number; y: number; w: number } } {
+  const natural = worldToMm(measureLine(el, false, !!o.rotationDeg).natural)
+  const fit = fitWidthMm(natural, o.sizePt)
+  const snug = natural > 0 && natural <= o.w + 0.05 && o.w <= fit + 0.1
+  const w = Math.min(fit, labelRoomMm(o, pageW))
+  const d = (w - o.w) * (o.align === 'left' ? 0.5 : o.align === 'right' ? -0.5 : 0) // 框中心沿文字方向挪多少
+  const t = ((o.rotationDeg ?? 0) * Math.PI) / 180
+  return { snug, box: { x: o.x + o.w / 2 + d * Math.cos(t) - w / 2, y: o.y + d * Math.sin(t), w } }
 }
