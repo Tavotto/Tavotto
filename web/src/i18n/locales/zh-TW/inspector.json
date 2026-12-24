@@ -64,7 +64,7 @@
     "spacingV": "垂直間距",
     "spacingVTitle": "垂直間距；第一個物件位置不變",
     "title": "對齊至畫布",
-    "titleMulti_other": "排列 · 已選取 {{count}} 個",
+    "titleMulti": "排列",
     "ungroup": "取消群組",
     "ungroupTip": "取消所選項目中的群組",
     "uniform": "統一",
@@ -153,19 +153,15 @@
     "presetGroup": "頁面預設集",
     "presets": {
       "double": {
-        "hint": "{{w}} mm：目前出版規範的雙欄寬度",
         "label": "雙欄"
       },
       "full": {
-        "hint": "180×240 mm：整頁版心",
         "label": "整頁"
       },
       "single": {
-        "hint": "{{w}} mm：目前出版規範的單欄寬度",
         "label": "單欄"
       },
       "square": {
-        "hint": "100×100 mm",
         "label": "正方形"
       }
     },
@@ -186,8 +182,9 @@
     "transparent": "透明",
     "transparentBg": "透明背景",
     "viewAids": "輔助顯示",
-    "singleEdit": "單圖編輯",
-    "singleNote": "原始尺寸，未縮放",
+    "viewMode": "顯示方式",
+    "viewFigure": "單圖",
+    "viewPage": "頁面",
     "sizeMeta": "{{w}} × {{h}} mm",
     "preset": "預設集",
     "presetCustom": "自訂",
@@ -227,7 +224,6 @@
     },
     "hatchPattern": "紋路 {{value}}",
     "scriptOriginal": "指令碼原始值",
-    "legendCustomHint": "圖例位於自訂位置；選擇任一預設位置即可重設。",
     "switchOff": "{{label}}：關閉（按一下以開啟）",
     "switchOn": "{{label}}：開啟（按一下以關閉）",
     "tickSpineDiagram": "刻度與邊框示意圖",
@@ -248,7 +244,6 @@
     "legendAnchorLabel": "錨點",
     "legendAnchorX": "錨點 x（容器比例）",
     "legendAnchorY": "錨點 y（容器比例）",
-    "legendOutsideOverflowHint": "放在外部可能會超出圖的範圍；檢查時會提示。",
     "legendOutside": {
       "rightTop": "右側上方",
       "rightCenter": "右側中央",
@@ -428,6 +423,12 @@
     "legendTitleNamed": "圖例標題「{{value}}」",
     "line": "曲線 {{value}}",
     "lineNamed": "曲線「{{value}}」",
+    "summaryLine": "彙總線",
+    "summaryLineNamed": "彙總線「{{value}}」",
+    "fitLine": "擬合線",
+    "fitLineNamed": "擬合線「{{value}}」",
+    "identityLine": "y = x 參考線",
+    "identityLineNamed": "y = x 參考線「{{value}}」",
     "scatterNamed": "散佈點「{{value}}」",
     "scatterSeries": "散佈數列 {{value}}",
     "shape": "形狀 {{value}}",
@@ -850,6 +851,7 @@
     "color": "顏色",
     "columnspacing": "欄間距",
     "direction": "刻度方向",
+    "ecolor": "誤差線顏色",
     "edgecolor": "邊緣顏色",
     "elev": "仰角",
     "endpoints_frac": "位置",
@@ -1125,7 +1127,6 @@
   "tabsLabel": "右側面板模式",
   "text": {
     "addBackground": "加入背景",
-    "effectNone": "無",
     "addBorder": "加入筆畫",
     "align": "對齊",
     "alignCenter": "置中",
@@ -1225,6 +1226,7 @@
     "fontFromGeneric": "來自指令碼中的「{{generic}}」字型設定",
     "fontNoMatch": "沒有相符的字型",
     "fontSearch": "搜尋字型",
+    "fontMissingDrawn": "此字型未安裝，圖中實際使用 {{face}}。",
     "fontMissingHint": "此字型未安裝，因此圖中改用其他字型。",
     "fontMissingTag": "（未安裝）",
     "size": "大小"
@@ -1351,11 +1353,11 @@
     "rerender": "重新繪製",
     "sizeMismatch": "寫回後的頁面尺寸與預期不符。檔案已取代，原始檔案位於上方的備份資料夾中。",
     "sourceChanged": "{{file}} 已在此工具之外變更。請重新載入圖庫，然後再寫回。",
-    "statusPlain": "已寫回原始檔案：{{files}}（備份位於 {{dir}}）",
-    "statusWithAnnotations_other": "已寫回原始檔案：{{files}}（含 {{count}} 條標註；備份位於 {{dir}}）",
+    "statusPlain": "已寫回原始檔案：{{files}}",
+    "statusBackup": "備份位於 {{dir}}",
+    "statusWithAnnotations_other": "已寫回原始檔案：{{files}}（含 {{count}} 條標註）",
     "summaryMany_other": "將 {{count}} 項圖內修改寫回 {{panels}} 張圖的原始檔案",
     "summaryOne_other": "將 {{count}} 項圖內修改寫回「{{stem}}」的原始檔案",
-    "targetsLabel": "將覆寫「{{dir}}」資料夾中的下列檔案",
     "targetsLabelNoDir": "將覆寫下列檔案",
     "title": "寫回原始檔案",
     "topBarReadOnly": "此專案已關閉「允許寫回原始檔案」。請在專案設定中開啟。",

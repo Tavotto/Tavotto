@@ -781,3 +781,23 @@ def test_runner_accepts_only_siwc_efforts(monkeypatch, effort, ok):
         )
         is ok
     )
+
+
+def test_optional_tool_arguments_stay_optional_on_openai():
+    """不写 `strict` 时 Responses 接口会尽量改成严格模式、把可选参数全变必填（官方 function calling 指南）：明确写 false。
+    ChatGPT 登录的 namespace 形状没有真服务核对过带它，不带。"""
+    spec = wires.ToolSpec("look", "d", {"type": "object", "properties": {}, "required": []})
+    kw = dict(
+        base_url="https://api.openai.com/v1",
+        api_key="k",
+        model="m",
+        system="s",
+        history=[wires.Msg("user", "hi")],
+        effort=None,
+        tools=[spec],
+        max_output_tokens=100,
+    )
+    body = wires.OpenAIResponsesWire().build(**kw).body
+    assert [t["strict"] for t in body["tools"]] == [False]
+    packed = siwc_wire.SiwcResponsesWire().build(**kw).body["tools"]
+    assert all("strict" not in t for ns in packed for t in ns["tools"])

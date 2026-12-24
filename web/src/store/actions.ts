@@ -36,6 +36,7 @@ import { CHECK_PROFILE_ID } from '@/lib/profile'
 import { useJournalCatalogStore } from './journalCatalogStore'
 import { applyCanvasVersion } from './canvasVersionRecipe'
 import { fitInCell, rectsOverlap, type Cell } from '@/lib/batchGrid'
+import { markPageView } from '@/lib/figuresOf'
 import { announceAutoFit, applyMoves, planFigureAdd, type AutoFitPlan } from '@/lib/figureAutoFit'
 import {
   FIGURE_FRAME_VERSION,
@@ -262,8 +263,9 @@ export const selectedObjects = (): CanvasObject[] => {
 /**
  * 批量添加（「全部添加到画布」）的落点选项：`cell` = 这张图在本批网格里的格子（`lib/batchGrid`）——等比缩进格子、居中；
  * 格子里已经有用户自己的东西（生成途中用户加了图 / 挪了图）就不压它，退回常规摆放；`select: false` = 加完不选中它。
+ * `page`：往页面上摆（`true`，加图入口的缺省）还是打开来改（`false`），见 `lib/figuresOf.markPageView`。
  */
-export type AddPanelOpts = { cell?: Cell; select?: boolean }
+export type AddPanelOpts = { cell?: Cell; select?: boolean; page?: boolean }
 
 /**
  * 先按本批的格子放（批量自己的摆法，不经自动缩放）；格子被占了（用户动过）退回自动缩放的常规摆放。
@@ -305,6 +307,7 @@ export function addPanel(info: PanelInfo, atX?: number, atY?: number, opts?: Add
   }
   const statusBefore = useUiStore.getState().status
   commit(hist('addPanel', { name: info.name }), (d) => {
+    markPageView(d, opts?.page)
     applyMoves(d.objects, plan.moves) // 重排与加入同一条历史：一步撤销全部还原
     d.objects.push(obj)
     if (imported) applyRestoredPresentation(d, obj, imported.presentation, imported.computed_frame)
@@ -350,6 +353,7 @@ export function addRuntimePanel(desc: CapturedFigureDescriptor, atX?: number, at
   }
   const statusBefore = useUiStore.getState().status
   commit(hist('addPanel', { name: descriptorName(desc) }), (d) => {
+    markPageView(d, opts?.page)
     applyMoves(d.objects, plan.moves)
     d.objects.push(obj)
   })
@@ -1482,6 +1486,14 @@ export function clearJournal(): void {
 export function setPageSetup(patch: Partial<FigureDocument['page']>, label: UiMessage) {
   commit(label, (d) => {
     Object.assign(d.page, patch)
+  })
+}
+
+/** 画布上只有一张图时：按页面显示（`true`）还是单图编辑（`false`） */
+export function setPageView(page: boolean) {
+  commit(hist('setPageView'), (d) => {
+    if (page) d.pageView = true
+    else delete d.pageView
   })
 }
 

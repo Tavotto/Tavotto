@@ -4,11 +4,13 @@
 
 ## 复现
 
-使用 Python 3.10 以上、可从命令行运行的 Java 和 [TLA+ 1.8.0 的 tla2tools.jar](https://github.com/tlaplus/tlaplus/releases/tag/v1.8.0)。在仓库根目录执行，第二个参数指向一个尚不存在的输出目录。运行器只读本地文件，校验工具的 SHA-256，不下载依赖。
+使用 Python 3.10 以上、可从命令行运行的 Java。在仓库根目录执行，第二个参数指向一个尚不存在的输出目录。运行器只读本地文件，校验工具的 SHA-256，不下载依赖。
 
 ```sh
-python scripts/dev/startup_models/check.py /path/to/tla2tools.jar /tmp/tavotto-model-results
+python scripts/dev/startup_models/check.py scripts/dev/startup_models/tla2tools-1.8.0.jar /tmp/tavotto-model-results
 ```
+
+`tla2tools-1.8.0.jar` 是 [TLA+](https://github.com/tlaplus/tlaplus) 2026-12-16 构建的 1.8.0（提交 7c00e6c），原样存放，各组件的许可证在 jar 内。上游会用同一个网址更换 v1.8.0 的文件，2026-12-24 换过一次，合并队列因此停住，所以 CI 用仓库里的这一份。更换时把 jar 与 `check.py` 里的 SHA-256 一起改，并重跑全部模型。
 
 每组条件写出 `case.cfg` 和 `result.log`。根目录 `results.json` 记录源码、配置和工具摘要，另有判定、退出码、生成状态数和去重状态数。在 PR 上，`sha` 是实际受检的合并提交，`pr_head` 是待合入的分支提交。单独运行时缺少的标识保留为空。用一个 TLC 线程检查全部可达状态，每组最多运行 120 秒。解析失败、超时、状态数为零、负对照没有找到指定违例或候选模型出现错误都不能通过。
 

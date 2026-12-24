@@ -811,5 +811,5 @@ function placeNativeFigures(descriptors: CapturedFigureDescriptor[]): void {
     const saved = findFigurePanel(only.asset_id)
     if (saved && focusLayoutPanel(saved.panel.id)) return
   }
-  addRuntimePanelToCanvas(only)
+  addRuntimePanelToCanvas(only, undefined, undefined, { page: false }) // 交接过来的图是「打开」，不是往页面上摆
 }

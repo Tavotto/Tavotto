@@ -7,6 +7,7 @@ re-read and checked against the complete binding before writing a copy.
 
 from __future__ import annotations
 
+import copy
 import re
 from collections.abc import Collection
 from dataclasses import asdict, dataclass, replace
@@ -33,6 +34,7 @@ class _Standalone:
     legacy_text: bool = False
     omit_hidden_titles: Collection[str] = ()
     saved_note_positions: dict[str, tuple[float, float]] | None = None
+    legacy_group_rows: bool = False
     decimal_axes: dict | None = None
     log_tick_axes: dict | None = None
     native_tick_marks: bool = True
@@ -41,6 +43,7 @@ class _Standalone:
     native_plot_order: bool = True
     native_symbols: bool = True
     native_frame: bool = True
+    native_vertex_titles: bool = True
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -56,8 +59,12 @@ class ReadOptions(_Standalone):
     saved_column_pens: dict[str, tuple[bool, bool]] | None = None
     native_title_spacing: bool = True
     native_top_title_spacing: bool = True
+    native_vertex_anchors: bool = True
+    native_header_captions: bool = True
     native_cartesian_captions: bool = True
     native_worksheet_titles: bool = True
+    native_ternary_grid: bool = True
+    native_base_ticks: bool = True
     native_title_alignment: bool = True
     native_edge_lengths: bool = True
     native_mean_lines: bool = True
@@ -69,15 +76,32 @@ class ReadOptions(_Standalone):
     native_column_bodies: bool = True
     native_far_axes: bool = True
     native_axis_lines: bool = True
+    native_box_summaries: bool = True
+    native_mean_markers: bool = True
     native_calendar: bool = True
     native_y_stack: bool = True
+    native_spatial_view: bool = True
+    native_spatial_titles: bool = True
+    native_band_end_labels: bool = True
+    native_spatial_grid: bool = True
+    native_spatial_ticks: bool = True
+    native_floor_axes: bool = True
     native_worksheet_legends: bool = True
     native_ylabel_layout: bool = True
+    native_colorbar_style: bool = True
+    native_point_units: bool = True
     native_curve_gaps: bool = True
     native_drawing_polygons: bool = True
     native_drawing_outlines: bool = True
     saved_segments: dict[str, int] | None = None
+    native_palette: bool = True
+    native_cell_notes: bool = True
     saved_sample_notes: Collection[str] = ()
+    saved_table_columns: set[tuple[str, ...]] | None = None
+    archived_report_labels: bool = False
+    native_angular_ticks: bool = True
+    native_angular_rim: bool = True
+    native_radial_grid: bool = True
     legacy_caption_mode: str | None = None
 
     def for_composite(self):
@@ -98,6 +122,17 @@ def column_controls(saved, sid, layer):
     if saved is None:
         return True, True
     return layer_control(saved, sid, layer) or (False, False)
+
+
+def annotation_options(model):
+    """The fresh verification render keeps only the archived annotation bindings."""
+    polar = [ax["polar"] for ax in model["axes"] if "polar" in ax]
+    return dict(
+        native_cell_notes=any("cell_value" in t for t in model.get("texts", ())),
+        native_angular_ticks=any("angular_ticks" in p for p in polar),
+        native_angular_rim=any("rim" in p.get("angular_ticks", {}) or "rulers" in p for p in polar),
+        native_radial_grid=any("radial_grid" in p for p in polar),
+    )
 
 
 def annotation_records(scaffold, fields):
@@ -183,18 +218,20 @@ def annotation_preview(embedded, hot, modern, defaults, before, after):
     columns = new["dataset"]["columns"]
     previous = old["dataset"]["columns"]
     current = live["dataset"]["columns"]
+    reports = {k for t in new.get("tables", ()) for k in t["columns"]}
     if (
         live != {**old, "dataset": live["dataset"], "data_digest": live["data_digest"]}
         or hot.chart["binding"] != embedded.binding
         or previous.keys() != current.keys()
         or not previous.keys() <= columns.keys()
-        or columns.keys() - previous.keys()
-        or any(columns[k] != v for k, v in previous.items())
+        or columns.keys() - previous.keys() - reports
+        or any(columns[k] != v and k not in reports for k, v in previous.items())
+        or any(current[k] != previous[k] for k in reports & previous.keys())
     ):
         raise ValueError("Origin annotations conflict with the current worksheet or chart")
     dataset = {
         **live["dataset"],
-        "columns": {k: current[k] for k in columns},
+        "columns": {k: v if k in reports else current[k] for k, v in columns.items()},
     }
     model = {**new, "dataset": dataset, "data_digest": chartmodel.digest_of(dataset)}
     return model, patches, reset
@@ -208,14 +245,19 @@ def _source_options(embedded):
     entries = [
         entry for legend in embedded["binding"].get("legend", ()) for entry in legend["entries"]
     ]
+    ternary = {s["id"] for s in series if "ternary" in s}
+    axes = [ax for ax in model["axes"] if ax.get("kind") == "ternary"]
     bars = [s for s in series if s["kind"] == "bar"]
     # A hatch on one layer proves nothing about another layer's brushes.
     # Only restore the width record on a leader if a member used its pen.
     width_owners = {s.get("style_sources", {}).get("linewidth") for s in bars}
     return dict(
+        **annotation_options(model),
         # Old panels could expose a sample box as a note. Match it when
         # locating source fields, never when verifying a freshly opened copy.
         saved_sample_notes=frozenset(t["text"] for t in texts if r"\l(" in t.get("text", "")),
+        saved_table_columns={tuple(t["columns"]) for t in model.get("tables", ())},
+        archived_report_labels=any("number_format" not in t for t in model.get("tables", ())),
         saved_segments={
             ax["id"]: sum("space" in a for a in ax.get("direction_arrows", ()))
             for ax in model["axes"]
@@ -227,6 +269,12 @@ def _source_options(embedded):
             )
             for s in bars
         },
+        native_vertex_titles=any("font_cell_edge" in t for t in texts),
+        native_vertex_anchors=any("font_cell_anchor" in t for t in texts),
+        native_ternary_grid=any("linear_ticks" in ax for ax in axes),
+        native_base_ticks=any("z" in ax.get("linear_ticks", {}) for ax in axes),
+        native_header_captions=any("caption_parts" in t for t in texts)
+        or any(entry.get("series") in ternary and "worksheet_label" in entry for entry in entries),
         # Even pages with literal captions can have worksheet comments.
         native_worksheet_legends=any(entry.get("worksheet_label") for entry in entries)
         or any("comment" in info for info in model.get("column_metadata", {}).values()),
@@ -238,6 +286,11 @@ def _source_options(embedded):
 def _axis_options(axes, texts):
     first = axes[0]
     keys = {key for ax in axes for key in ax}
+    cameras = [
+        ax["depth_projection"]["camera"]
+        for ax in axes
+        if ax.get("depth_projection", {}).get("camera")
+    ]
     return dict(
         # Earlier layouts omitted dormant grids; visible native lines still have to agree.
         hidden_grids="gridlines" in first,
@@ -259,9 +312,17 @@ def _axis_options(axes, texts):
         native_power_guides="power_guides" in keys,
         native_panel_layout="bound_guides" in keys
         or any("x_major" in ax.get("tick_marks", {}) for ax in axes),
+        native_spatial_view=all("view" in camera for camera in cameras),
+        native_spatial_grid="spatial_major_grid" in keys
+        or any("z_major" in ax.get("gridlines", {}) for ax in axes),
+        native_floor_axes=any("floor_axes" in camera for camera in cameras),
+        native_spatial_ticks=any("spatial_ticks" in camera for camera in cameras),
+        native_spatial_titles="spatial_titles" in keys,
+        native_band_end_labels="band_end_labels" in keys,
         native_ylabel_layout=bool(keys & {"left_ylabel_layout", "right_ylabel_layout"}),
         native_y_stack="y_stack" in keys,
         native_calendar="calendar_ticks" in keys,
+        native_mean_markers="mean_markers" in keys,
         native_axis_lines="zero_lines" in keys,
         native_far_axes=bool(
             keys & {"mirrored_tick_labels", "secondary_ticks", "right_y_of", "y_axis_side"}
@@ -305,6 +366,12 @@ def archive_options(embedded, displayed):
             for t in texts
             if "x" in t and "y" in t and "data_anchor" not in t
         },
+        # Prior grouped matrices placed row one at the high end of the shared Y axis.
+        legacy_group_rows=any(
+            spec.get("cell_groups") and spec["extent"][2] > spec["extent"][3]
+            for s in series
+            if (spec := s.get("image_spec"))
+        ),
         native_row_positions=any("row_x_start" in s for s in series),
         native_column_widths=any("bar_width_fraction" in s.get("style", {}) for s in series),
         native_column_bodies=any(
@@ -312,6 +379,13 @@ def archive_options(embedded, displayed):
         ),
         native_curve_gaps=any(
             "missing_rows" in s for group in (embedded["model"]["series"], series) for s in group
+        ),
+        native_point_units=any("float32_diameter_unit" in s.get("point_scale", {}) for s in series),
+        native_colorbar_style=any(
+            "colorbar_style" in chartmodel.series_color_scale(s) for s in series
+        ),
+        native_box_summaries=any(
+            "box_summary" in s or "calculation" in s.get("stored_box_summary", {}) for s in series
         ),
         native_group_pens=any(
             "linewidth" in s.get("style_sources", {}) and "bar_anchor" not in s for s in series
@@ -538,6 +612,8 @@ class ArchivedPage:
         )
         if restored != self.expected:
             return False
+        if scales := changes.pop("source_scale_layouts", None):
+            layout.setdefault("source_scale_layouts", {}).update(scales)
         layout.update(changes)
         return True
 
@@ -576,6 +652,14 @@ class ArchivedPage:
             other = {k: v for k, v in axis.pop("tick_label_pad").items() if k != "x"}
             if other:
                 axis["tick_label_pad"] = other
+        if (
+            layout.get("matrix_frame")
+            and "mirrored_axis_pens" in axis
+            and "mirrored_axis_pens" not in old_ax
+            and "mirrored_axis_pens" not in live_ax
+        ):
+            axis = {key: v for key, v in axis.items() if key != "mirrored_axis_pens"}
+            changes["legacy_matrix_frame"] = True
         if missing_marks:
             axis = {
                 **axis,
@@ -595,6 +679,25 @@ class ArchivedPage:
             }
             if labels:
                 axis["tick_label_spines"] = labels
+        projection = axis.get("depth_projection", {})
+        camera = projection.get("camera", {})
+        ticks = camera.get("spatial_ticks", {})
+        if "minor" in ticks:
+            previous = {k: v for k, v in ticks.items() if k != "minor"}
+            if previous["labels"] == "auto_numeric":
+                previous["labels"] = "numeric"
+            if all(
+                ax.get("depth_projection", {}).get("camera", {}).get("spatial_ticks") == previous
+                for ax in (old_ax, live_ax)
+            ):
+                prior = {**projection, "camera": {**camera, "spatial_ticks": previous}}
+                # A pair with different subdivision counts previously omitted
+                # the entire minor group. Still compare both limits and steps.
+                if "minor_count" in projection.get("secondary_z", {}):
+                    prior["secondary_z"] = {
+                        k: v for k, v in projection["secondary_z"].items() if k != "minor_count"
+                    }
+                axis = {**axis, "depth_projection": prior}
         for key, (previous, displayed) in unbound_titles(layout, old_ax["id"]).items():
             if old_ax.get(key) == live_ax.get(key) in previous and axis.get(key) == displayed:
                 axis = {**axis, key: old_ax[key]}
@@ -603,6 +706,7 @@ class ArchivedPage:
             "axis_label_sources",
             "collapse_hidden_columns",
             "line_frame",
+            "inner_angular_axis",
             "tick_label_pad",
             "date_tick_unit_pt",
             "named_ticks",
@@ -629,7 +733,30 @@ def _series(native, archived, live_series, layout, changes):
             sr = _without_inherited(sr, old, live, "style", "visible", keep_empty=True)
         elif sr["kind"] == "line" and "visible" in sr.get("style_sources", {}):
             sr = _without_inherited(sr, old, live, "style_sources", "visible")
-        result.append(sr)
+        sr = _without_inherited(sr, old, live, "pie", "labels", keep_empty=True)
+        for prior in layout.get("previous_scale_layouts", {}).get(sr["id"], ()):
+            current = chartmodel.series_color_scale(sr)
+            if all(
+                all(chartmodel.series_color_scale(s).get(k) == v for k, v in prior.items())
+                for s in (old, live)
+            ):
+                changes.setdefault("source_scale_layouts", {})[sr["id"]] = {
+                    k: current[k] for k in prior
+                }
+                # Some scales belong to a nested matrix or ring definition.
+                sr = copy.deepcopy(sr)
+                archived_scale = chartmodel.series_color_scale(sr)
+                for key, value in prior.items():
+                    if value is None:
+                        archived_scale.pop(key, None)
+                    else:
+                        archived_scale[key] = value
+                break
+
+        # Earlier finite-only grids omitted the colour of missing cells.
+        result.append(
+            _without_inherited(sr, old, live, "image_spec", "missing_color", keep_empty=True)
+        )
     return result
 
 

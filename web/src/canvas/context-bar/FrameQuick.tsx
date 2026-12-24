@@ -37,12 +37,13 @@ export function FrameQuick({ obj }: { obj: PanelObject }) {
           <Info size={ICON_SIZE.sm} />
         </span>
       </Tip>
-      <Button size="md" disabled={!fittable} data-frame-action="fit" onClick={() => fitFrameToContent(obj.id)}>
+      {/* 此刻做不了的不摆灰按钮：两颗灰着常年占位，还把胶囊撑到压住右侧属性栏 */}
+      {fittable && <Button size="md" data-frame-action="fit" onClick={() => fitFrameToContent(obj.id)}>
         {t('frameDrag.fitContent')}
-      </Button>
-      <Button size="md" disabled={!padded} data-frame-action="clear" onClick={() => clearFramePad()}>
+      </Button>}
+      {padded && <Button size="md" data-frame-action="clear" onClick={() => clearFramePad()}>
         {t('frameDrag.clearPad')}
-      </Button>
+      </Button>}
       <Sep />
     </div>
   )

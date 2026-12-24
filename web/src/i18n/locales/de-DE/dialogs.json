@@ -245,7 +245,7 @@
     "cancelledNote": "Abgebrochen – es wurden keine Dateien geschrieben.",
     "canvasObjects_one": "{{count}} Objekt",
     "canvasObjects_other": "{{count}} Objekte",
-    "checkLabel": "Prüfungen",
+    "checkLabel": "Ergebnis",
     "chipError_one": "zu beheben",
     "chipError_other": "zu beheben",
     "chipNotVerifiable_one": "nicht prüfbar",
@@ -273,7 +273,6 @@
       "unavailable": "Für diese Abbildung kann derzeit keine EPS-Datei erzeugt werden."
     },
     "exported": "Exportiert: {{files}}",
-    "signoffReady": "Exportiert · {{formats}}",
     "filenameError": {
       "control_char": "Der Dateiname enthält unsichtbare Zeichen. Geben Sie ihn bitte erneut ein.",
       "dot_only": "„.“ und „..“ sind als Dateiname nicht zulässig.",
@@ -286,7 +285,7 @@
     },
     "filenameLabel": "Dateiname",
     "filenamePlaceholder": "Abbildung 1",
-    "formatLabel": "Format",
+    "formatLabel": "Dateitypen",
     "jobLost": "Dieser Export wurde unterbrochen. Einige Dateien wurden möglicherweise bereits gespeichert – prüfen Sie den Exportordner oder exportieren Sie erneut.",
     "mmSize": "{{w}} × {{h}} mm",
     "canvasScaleNote": "Auf der Zeichenfläche auf {{percent}} % skaliert; Export in Originalgröße",
@@ -2120,7 +2119,7 @@
       "sourceUpgrade": "Führen Sie bei einem Quellcode-Checkout Folgendes aus:",
       "upgrading": "Wird aktualisiert …",
       "lastCheckedNoUpdate": "{{time}} · Keine neue Version",
-      "lastCheckedUnknown": "Noch nie geprüft – die neueste Version ist unbekannt",
+      "lastCheckedUnknown": "Noch nie geprüft",
       "title": "Updates",
       "notesTitle": "Neuerungen",
       "autoDownload": "Updates im Hintergrund herunterladen",
@@ -2184,6 +2183,7 @@
       "later": "Später",
       "more": "Weitere KI-Dienste …",
       "other": "Anderer kompatibler Endpunkt …",
+      "otherRow": "Anderer kompatibler Endpunkt",
       "getKey": "Schlüssel bei {{name}} anfordern ↗",
       "keyLabel": "API-Schlüssel",
       "keyPlaceholder": "API-Schlüssel einfügen",
@@ -2491,7 +2491,7 @@
     "neverTitle": "Was niemals gesendet wird",
     "policy": "Datenschutzerklärung",
     "reconsentDelta": "Seit Ihrer letzten Zustimmung sind vier Punkte hinzugekommen: der Verlauf von KI-Reparaturen (mit Paketname und Version, wenn ein bekanntes öffentliches Paket betroffen ist), die Ergebnisse von Abbildungen aus Daten, die Ergebnisse von Funktionen in {{pro}} und die Ergebnisse von Skriptausführungen. Sie enthalten nur Kategorien, Codes, Anzahlen und grobe Wertebereiche, niemals Dateinamen, Pfade, Text aus Abbildungen oder Daten.",
-    "reconsentDeltaOne": "Seit Ihrer letzten Zustimmung ist ein Punkt hinzugekommen: wie oft drei Funktionen in {{pro}} genutzt werden (Überarbeitung anhand von Anmerkungen, Mechanismus-Diagramme und externe Durchsicht), ob sie abgeschlossen wurden und eine grob eingeteilte Dauer. Niemals Anmerkungen, Links, Dateinamen, Text aus Abbildungen oder Daten.",
+    "reconsentDeltaOne": "Seit Ihrer letzten Zustimmung ist ein Punkt hinzugekommen: wie oft zwei Funktionen in {{pro}} genutzt werden (Überarbeitung anhand von Anmerkungen und externe Durchsicht), ob sie abgeschlossen wurden und eine grob eingeteilte Dauer. Niemals Anmerkungen, Links, Dateinamen, Text aus Abbildungen oder Daten.",
     "sendsErrorSummary": "eine Fehlerzusammenfassung (ohne Inhalte), wenn Sie selbst Feedback senden",
     "sendsFeatures": "welche Funktionen Sie verwenden",
     "sendsOutcome": "wie Einreichungsprüfung und Export ausgegangen sind",
@@ -2557,7 +2557,7 @@
     "fromUnknownCanvas": "Älterer Stand – Zeichenfläche unbekannt",
     "listLabel": "Stände der Zeitleiste",
     "loadingSnapshot": "Layout zu diesem Zeitpunkt wird geladen …",
-    "namePlaceholder": "Diesen Stand benennen, z. B. „Vor der Einreichung“",
+    "namePlaceholder": "Versionsname, z. B. „Vor der Einreichung“",
     "nameHint": "Benannte Stände werden nicht automatisch bereinigt.",
     "nameNow": "Aktuellen Stand benennen …",
     "noDiff": "Keine Unterschiede zur aktuellen Zeichenfläche",
@@ -2719,9 +2719,7 @@
         "lead": "Die Legende verdeckt die Datenkurven.",
         "rest": "Wählen Sie eine Position, an der die Daten sichtbar bleiben.",
         "opt0": "Unten rechts",
-        "opt0Hint": "Die freie Ecke unten rechts im Teildiagramm",
-        "opt1": "Unten Mitte",
-        "opt1Hint": "Der freie Bereich unten in der Mitte des Teildiagramms"
+        "opt1": "Unten Mitte"
       },
       "assistant": {
         "lead": "Verbinden Sie Ihre eigene KI.",
@@ -2856,7 +2854,6 @@
     "manageAria": "Gespeicherte Eingaben für {{script}} prüfen und ändern",
     "manageTip": "Gespeicherte Eingaben",
     "manageTitle": "Gespeicherte Eingaben · {{script}}",
-    "manageIntro": "Bearbeiten Sie Antworten oder markieren Sie sie zum Entfernen, und wählen Sie dann „Speichern und erneut ausführen“ – das Skript wird einmal erneut ausgeführt.",
     "manageWhere": "Die Antworten werden im Projektordner unter {{path}} gespeichert und mit dem Ordner weitergegeben; Projektpakete enthalten sie nicht.",
     "manageEmpty": "Für dieses Skript sind keine Eingaben gespeichert.",
     "manageConfig": "Ausführungskonfiguration {{config}}",
@@ -2973,10 +2970,13 @@
       "v2_color_mode": "Farbmodus",
       "v2_min_line_width_pt": "Linienstärke",
       "v2_width_mm": "Abbildungsbreite",
+      "v2_width_cm": "Abbildungsbreite",
       "v2_width_in": "Abbildungsbreite",
       "v2_figure_piece_width_mm": "Breite der Einzelabbildung",
+      "v2_figure_piece_width_cm": "Breite der Einzelabbildung",
       "v2_figure_piece_width_in": "Breite der Einzelabbildung",
       "v2_figure_size_max_mm": "Maximale Abbildungsgröße",
+      "v2_figure_size_max_cm": "Maximale Abbildungsgröße",
       "v2_figure_size_max_in": "Maximale Abbildungsgröße",
       "widths_mm_single": "Einspaltig",
       "widths_mm_double": "Zweispaltig",
@@ -3078,7 +3078,6 @@
     "remapRelink": "Einige Momentaufnahmen von Abbildungen wurden mit der Eingabezuordnung eines anderen Computers erfasst. Verknüpfen Sie diese Abbildungen nach dem Öffnen des Projekts erneut mit ihren Originaldateien; die alten Pfade werden nicht übernommen.",
     "entry": "Projektpaket in neuem Ordner installieren …",
     "title": "Projektpaket installieren",
-    "description": "Prüfen Sie die Ressourcen, und installieren Sie dann ein neues Projekt. Ihr aktuelles Layout bleibt beim Öffnen erhalten.",
     "inspecting": "Projektpaket wird geprüft …",
     "installing": "Ressourcen werden installiert. Wenn Sie dieses Fenster schließen, wird das Projekt nicht automatisch geöffnet; das Installationsergebnis bleibt erhalten.",
     "opening": "Projekt wird geöffnet und Arbeitskopie gespeichert …",
@@ -3095,7 +3094,6 @@
     "destination": "Neuer Projektordner",
     "chooseDestination": "Ort auswählen …",
     "pickParent": "Übergeordneten Ordner für das neue Projekt auswählen",
-    "newDirectory": "Geben Sie einen vollständigen Ordnerpfad ein, der noch nicht existiert.",
     "missing_one": "Im Paket fehlt {{count}} Ressource. Fügen Sie sie hinzu, und exportieren Sie das Paket erneut.",
     "missing_other": "Im Paket fehlen {{count}} Ressourcen. Fügen Sie sie hinzu, und exportieren Sie das Paket erneut.",
     "dependencies": "Die Ausführungsabhängigkeiten sind nicht vollständig bestätigt. Bei der Installation werden keine Skripte aus dem Paket ausgeführt.",
@@ -3209,6 +3207,7 @@
         "name": "Per Kommentar überarbeiten",
         "line": "Abbildung kommentieren – sie wird überarbeitet"
       },
+      "diagram": { "name": "Schemazeichnung", "line": "Ein ganzes Schema von Grund auf, Vorabzugang" },
       "submission": {
         "name": "Einreichungsprüfung",
         "line": "Abgleich mit den Journalvorgaben"
@@ -3365,7 +3364,6 @@
       "journal_unknown": "Dieses Journal ist nicht in der Journalbibliothek enthalten.",
       "nothing": "Es gibt keine Abbildungen zum Prüfen."
     },
-    "journalHintPicked": "Geprüft anhand der Autorenrichtlinien von {{journal}}",
     "back": "Zurück",
     "close": "Schließen",
     "files": {
@@ -3381,7 +3379,6 @@
     "report": {
       "kicker": "Bericht der Einreichungsprüfung",
       "open": "Bericht anzeigen",
-      "desc": "Wird im Ordner mit den Abbildungen gespeichert.",
       "meta_one": "{{date}} · {{count}} Abbildung",
       "meta_other": "{{date}} · {{count}} Abbildungen",
       "colFile": "Datei",
@@ -3407,7 +3404,6 @@
       "pendingTip": "Wählen Sie zuerst eine Spaltenbreite für Abbildung {{n}}",
       "pickTitle": "Ordner für die Einreichungsdateien auswählen",
       "title": "Wird gespeichert",
-      "desc": "Die Abbildungen und der Bericht werden in den ausgewählten Ordner geschrieben.",
       "running": "Wird gespeichert",
       "checklistTitle": "Einreichungsdateien werden gespeichert",
       "step": {

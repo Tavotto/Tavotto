@@ -13,6 +13,7 @@ import {
   Minus,
   MoveHorizontal,
   Paperclip,
+  Shapes,
   Square,
   Type,
   type IconComponent,
@@ -31,14 +32,16 @@ import {
   type AiAgentId,
   type ManifestElement,
 } from '@/lib/api'
+import { PRO_NAME } from '@/lib/brand'
 import { cn } from '@/lib/utils'
 import { formatMessage, msg, t as translate } from '@/i18n'
 import { DURATION, usePresence } from '@/lib/motion'
 import { engineLabel } from '@/components/inspector/roles/registry'
-import { ApiError, type AiVendor } from '@/lib/api'
+import { ApiError, type AiVendor, type ChangePlanOptionRef } from '@/lib/api'
 import { useSiwcLogin } from '@/components/settings/connectAi/useSiwcLogin'
-import { hostedFailureMessage, hostedFailureOfError, hostedOwnKeyLabel, isWaitReason, type HostedFailure } from '@/lib/hostedAi'
+import { hostedAiName, hostedFailureMessage, hostedFailureOfError, hostedOwnKeyLabel, isWaitReason, type HostedFailure } from '@/lib/hostedAi'
 import { refreshProjectNow } from '@/store/liveSync'
+import { useAgentConfirmStore } from '@/store/agentConfirmStore'
 import { AiLedgerError, connectionInfo, effortsForModel, isDataFigureSession, isOpenSession, isSessionOf, modelDetail, resolveEffort, ProjectChangedError, submissionBlocks, useAiStore, type AiScope, type AiSession } from '@/store/aiStore'
 import { deferWhileWindowHeld } from '@/store/documentRestore'
 import { useDocumentStore } from '@/store/documentStore'
@@ -66,6 +69,7 @@ import { Tip } from '../ui/Tooltip'
 import { TaskHistory, TaskHistoryPopover } from './TaskHistory'
 import { BrandLogo } from '@/components/settings/BrandLogo'
 import { requestConnectAi } from '@/store/connectAiStore'
+import { openMechanismDraw, useMechanismAccess, useMechanismDrawStore } from '@/store/mechanismDrawStore'
 import { ConnectionModelList, FamilyIcon, ModelPicker, modelLabel } from './ModelPicker'
 import { INSTRUCTION_MAX_BYTES } from '@/lib/aiDraft'
 import { aiDataChatRoute, deleteAiDraftIf, importDataFile } from '@/lib/api'
@@ -78,6 +82,7 @@ import { useAiDraft } from './useAiDraft'
 import { Turn } from './Transcript'
 import { ChangePlanDialog } from '../changePlan/ChangePlanDialog'
 import { ChangePlanTurn, useLatestReadyKey, usePanelPlanEntries } from '../changePlan/ChangePlanTranscript'
+import { liveChecklistKeys } from '@/components/changePlan/useLiveAnswer'
 import { useHasChangePlans } from '../changePlan/usePlanFigure'
 import { assistantUsesPlan, MAX_ASSISTANT_INSTRUCTION } from '@/lib/assistantPlanRoute'
 import { vectorSelectionOf } from '@/lib/vectorEdit'
@@ -126,7 +131,8 @@ type SendSource = 'composer' | 'history'
 type SendRequest =
   // `decided`：去处已经定了是改当前的（模型判过的），不再按规则分流
   | { source: 'composer'; pinned?: SendTarget; decided?: 'edit' }
-  | { source: 'history'; text: string; pinned?: SendTarget }
+  // `fromOption`：点了回答里带缩略图的方案（ADR 0245）——后端照那个方案存档的改动出方案卡，不再问模型
+  | { source: 'history'; text: string; pinned?: SendTarget; fromOption?: ChangePlanOptionRef }
 
 /** 一次发送钉住的目标：作用范围 + 元素上下文（整张图时 gid / label 为空） */
 type SendTarget = { scope: AiScope; gid: string | null; label: string | null; target: string }
@@ -351,11 +357,46 @@ function NoPanelState({ canvas = false }: { canvas?: boolean }) {
   )
 }
 
+const NO_TARGET: ReturnType<typeof useAssistantTarget> = { panel: null, element: null, axes: null }
+
+/** 输入框工具行里的「绘制机理图」：唯一的入口，只有能用的人看得到。点一下开始，再点一下退出 */
+function DrawButton({ drawing, access }: { drawing: boolean; access: ReturnType<typeof useMechanismAccess> }) {
+  useTranslation('ai')
+  if (access === 'hidden') return null
+  const label = access === 'early' ? ai('draw.entryEarly', { pro: PRO_NAME }) : ai('draw.entry')
+  return (
+    <Tip label={label}>
+      <button
+        type="button"
+        data-ai-draw-entry={access}
+        aria-label={label}
+        aria-pressed={drawing}
+        onClick={() => (drawing ? useMechanismDrawStore.getState().set(false) : openMechanismDraw())}
+        className={cn(
+          'grid size-[26px] shrink-0 place-items-center rounded-sm border-0 outline-none transition-colors duration-fast focus-visible:focus-ring',
+          drawing ? 'bg-accent-subtle text-accent' : 'bg-transparent text-ink-2 hover:bg-surface-hover hover:text-ink',
+        )}
+      >
+        <Shapes size={ICON_SIZE.sm} aria-hidden />
+      </button>
+    </Tip>
+  )
+}
+
+/** 画布上的矢量对象到这么多 = 一张画好的图；与后端 `changeplan.REVISE_FROM` 同源 */
+const REVISE_FROM = 40
+/** 正开着「绘制机理图」时到这么多就是改这张图；同 `changeplan.REVISE_FROM_DRAWN` */
+const REVISE_FROM_DRAWN = 5
+
 function AssistantPanelBody() {
   useTranslation('ai')
   const sessions = useAiStore((s) => s.sessions)
   const storedScope = useAiStore((s) => s.scope)
-  const { panel, element, axes } = useAssistantTarget()
+  const target = useAssistantTarget()
+  // 正在绘制机理图：不对着任何一张图（画布上只有一张图时平常会自动对准它）；选中了别的东西 = 用户转去改它了，退出
+  const drawAccess = useMechanismAccess()
+  const drawing = useMechanismDrawStore((s) => s.active) && drawAccess !== 'hidden'
+  const { panel, element, axes } = drawing ? NO_TARGET : target
   const caps = useAiStore((s) => s.caps)
   // 草稿绑定「项目 × 面板文件」，右栏切页签 / 刷新之后还在（ADR 0132；落盘只是缓存）
   const {
@@ -449,7 +490,12 @@ function AssistantPanelBody() {
   // 画布矢量对象（文字 / 箭头 / 形状 / 路径）：没有目标图、选区里有它们时，助手改的就是它们（ADR 0212 第 6 期）。
   // 有目标图（含图内编辑中）的指令照旧；开关关着 / 内嵌画布没有后端事务，这条路不开
   const selectedIds = useSelectionStore((s) => s.ids)
-  const vectorSel = useMemo(() => (panel ? [] : vectorSelectionOf(docObjects, selectedIds)), [panel, docObjects, selectedIds])
+  const vectorSel = useMemo(() => (panel || drawing ? [] : vectorSelectionOf(docObjects, selectedIds)), [panel, drawing, docObjects, selectedIds])
+  const connectionId = useAiStore((s) => s.connection)
+  const vectorCount = useMemo(() => vectorSelectionOf(docObjects, docObjects.map((o) => o.id)).length, [docObjects])
+  useEffect(() => {
+    if (selectedIds.length > 0) useMechanismDrawStore.getState().set(false)
+  }, [selectedIds])
   // 矢量助手可用（开关开着、不是内嵌画布）：空选区时也认「拖入 / 选一张图」——附上图就进矢量助手（参考图复刻，ADR 0223 §四）
   const vectorAssistantOn = !panel && changePlanEnabled(caps) && !engineTransport()
   const [vprompt, setVprompt] = useState('')
@@ -457,7 +503,6 @@ function AssistantPanelBody() {
   const [vref, setVref] = useState<{ b64: string; item: AttachItem } | null>(null)
   const [vrefNote, setVrefNote] = useState<'replaced' | 'unreadable' | null>(null)
   // 有目标图（含回落到画布上唯一的可编辑面板）时就是脚本改图：留着的参考图不让 `vmode` 为真——输入框显示的与 `send()` 走的必须是同一个分支
-  const vmode = (vectorSel.length > 0 || (!panel && !!vref)) && changePlanEnabled(caps) && !engineTransport()
   // 整张画布（ADR 0235）：没有目标图、没选矢量对象、没附参考图，选中 ≥ 2 张可编辑的图（或没选而画布上有 ≥ 2 张）——判据在 `lib/layoutArrange.canvasTargetOf`
   const elementPanelId = useUiStore((s) => s.elementPanelId)
   const canvasTarget = useMemo(
@@ -470,11 +515,15 @@ function AssistantPanelBody() {
         panelResolved: !!panel,
         embedded: !!engineTransport(),
         enabled: changePlanEnabled(caps),
-        hasRef: !!vref,
+        hasRef: !!vref || drawing,
       }),
-    [docObjects, selectedIds, elementPanelId, vectorSel.length, panel, caps, vref],
+    [docObjects, selectedIds, elementPanelId, vectorSel.length, panel, caps, vref, drawing],
   )
   const cmode = !panel && !!canvasTarget
+  // 画布上就是一张画好的机理图、什么都没选：直接说就是改这张图（ADR 0223 修订 2026-12-24；后端 `changeplan.REVISE_FROM` 同一个数）
+  const figureMode =
+    !panel && !drawing && !cmode && drawAccess !== 'hidden' && selectedIds.length === 0 && effectiveConnection(connectionId, caps)?.hosted !== true && vectorCount >= REVISE_FROM
+  const vmode = (vectorSel.length > 0 || drawing || figureMode || (!panel && !!vref)) && changePlanEnabled(caps) && !engineTransport()
   const [cprompt, setCprompt] = useState('')
   const arrangeTurns = useLayoutArrangeStore((s) => s.turns)
   const arrangeOrder = useLayoutArrangeStore((s) => s.order)
@@ -500,6 +549,10 @@ function AssistantPanelBody() {
   useEffect(() => {
     if (vref) inputRef.current?.focus()
   }, [vref?.item.key]) // eslint-disable-line react-hooks/exhaustive-deps
+  // 点了「绘制机理图」：光标直接进输入框，接着写主题
+  useEffect(() => {
+    if (drawing) inputRef.current?.focus()
+  }, [drawing])
   // 贴底跟随（ChatGPT / Claude 的约定）：只在用户本来就看着底部时才跟着新内容滚（判据在下面的
   // syncStick）。pin 是唯一的「滚到底」出口——**盯的是内容尺寸，不只是 store**（2026-09-16，学 beUI
   // MessageScroller）：底边会长的来源有三个——新 delta（store）、过程 Reveal 展开（内容长高 180 ms）、
@@ -558,9 +611,19 @@ function AssistantPanelBody() {
   // 生成中的**脚本方案**例外——输入框照常可发，话并入当前修改（ADR 0243 §六 24，`requestFromAssistant` → supersede）
   const planBusy = planEntries.some((e) => e.status === 'generating' && !canSupplement(e))
   const mine = panel ? sessions.filter((s) => isSessionOf(s, panel)) : []
-  const turns = dataTurns.length
-    ? [...mine, ...dataTurns].sort((a, b) => a.startedAt - b.startedAt)
+  // 停在确认卡上的任务：没选中它那张图（点了空白处、换了画布）也留在对话里，否则卡看不见、等满时限就作废
+  const cards = useAgentConfirmStore((s) => s.cards)
+  const waitingTurns = sessions.filter((s) => s.status === 'running' && !!cards[s.id] && !mine.includes(s))
+  const turns = dataTurns.length || waitingTurns.length
+    ? [...mine, ...dataTurns, ...waitingTurns].sort((a, b) => a.startedAt - b.startedAt)
     : mine
+  // 刷新后接回来的任务可能正等着确认，而此时没有挂出它的那一轮：这里读一次
+  const runningKey = sessions.filter((s) => s.status === 'running' && !isDataFigureSession(s)).map((s) => s.id).join(' ')
+  useEffect(() => {
+    for (const s of useAiStore.getState().sessions) {
+      if (runningKey.split(' ').includes(s.id)) void useAgentConfirmStore.getState().refresh(s.id, s.project)
+    }
+  }, [runningKey])
   // 方案卡与改脚本的会话按发起时间穿插（先出卡再续走改脚本时，次序就是用户看到的次序）
   type Item = { at: number; turn: AiSession } | { at: number; plan: (typeof planEntries)[number] } | { at: number; canvas: (typeof canvasTurns)[number] }
   const items: Item[] = [
@@ -570,6 +633,7 @@ function AssistantPanelBody() {
   ].sort((a, b) => a.at - b.at)
   const lastItem = items.at(-1)
   const lastPlanKey = lastItem && 'plan' in lastItem ? lastItem.plan.key : undefined
+  const liveChecklists = liveChecklistKeys(planEntries)
   // 「从数据出图」（ADR 0236 第 3b 期）：跟随 `ai.data_figure.enabled`，且此刻有能用的 AI（数据页选了「不用 AI」/ 没连 AI = 不出现）
   const dataChatAvailable = useDataChatStore((s) => s.availability?.available === true && s.availability.pj === currentProjectId())
   const dataEntry = !!caps?.data_figure_enabled && dataChatAvailable
@@ -645,6 +709,9 @@ function AssistantPanelBody() {
   // 一个可用的编码 Agent 都没有：**探测出结果之后**才这么说
   // （caps 还是 null 时是「正在检测」，那时不该把输入区锁上）
   const noAgent = caps !== null && !hasUsableAi(caps)
+  // 从零画整张图用用户自己连的模型；当前选的是 Tavotto Agent 就先说清楚（后端也不收）
+  const drawNeedsOwnAi = hasConnectionView(caps) && effectiveConnection(connectionId, caps)?.hosted === true
+  const drawOther = drawNeedsOwnAi ? readyConnections(caps).find((c) => !c.hosted) : undefined
   // 输入框收不收拖入 / 粘贴的文件：有目标图收参考附件；没有目标图时，矢量助手收参考图、「从数据出图」收数据文件（整张画布的输入框不收）
   const dropBlocked = noAgent || (!panel && (cmode || !(vectorAssistantOn || dataEntry)))
   const attachOff = dropBlocked || (!!panel && refItems.length >= ATTACH_MAX)
@@ -726,7 +793,7 @@ function AssistantPanelBody() {
   // 附了参考图 / 文件：那是给改图的，说不清时按改当前的
   const attached = (!!panel && refItems.length > 0) || (!panel && !!vref)
   const unclear = named.length > 0 || (dataAsking && hasText)
-  const route: 'edit' | 'data' | 'judge' = !dataEntry
+  const route: 'edit' | 'data' | 'judge' = !dataEntry || (drawing && !dataAsking)
     ? 'edit'
     : dmode || named.some((f) => f.at)
       ? 'data'
@@ -795,11 +862,11 @@ function AssistantPanelBody() {
   /** 矢量编辑入口（没有目标图、选区里有矢量对象）的发送：不进脚本提交账本与草稿，卡片自己管失败与重来 */
   const sendVector = () => {
     const text = vprompt.trim()
-    if (!text || noAgent || planBusy || text.length > MAX_ASSISTANT_INSTRUCTION) return
+    if (!text || noAgent || (drawing && drawNeedsOwnAi) || planBusy || text.length > MAX_ASSISTANT_INSTRUCTION) return
     jumpToBottom()
     // 卡片立刻出现在对话里（生成中），输入框随即清空；失败有失败卡与下一步，不丢这句话
     // 附了参考图而空选区：直接从空白画布照图画（`allowEmpty`）；图随这一次请求带过去
-    if (runVectorEdit(text, vectorSel, vref ? { allowEmpty: vectorSel.length === 0, reference: vref.b64 } : {})) {
+    if (runVectorEdit(text, vectorSel, { allowEmpty: drawing || figureMode || (!!vref && vectorSel.length === 0), reference: vref?.b64, draw: drawing })) {
       setVprompt('')
       setVref(null) // 参考图用完即丢：只活在这一次请求里
       setVrefNote(null)
@@ -889,7 +956,7 @@ function AssistantPanelBody() {
   /** 把一句话转去改当前的（结果旁边「想改当前这张图？」）：不碰输入框与草稿，按「重新发送」那条路发 */
   const editWith = (text: string) => {
     if (panel) return void send({ source: 'history', text })
-    if (vmode) return void runVectorEdit(text, vectorSel, {})
+    if (vmode) return void runVectorEdit(text, vectorSel, { allowEmpty: figureMode })
     if (cmode && canvasTarget) void useLayoutArrangeStore.getState().run(text, canvasTarget.scope)
   }
 
@@ -924,6 +991,7 @@ function AssistantPanelBody() {
     const source = req.source
     const pinned = req.pinned
     const text = (req.source === 'history' ? req.text : prompt).trim()
+    const fromOption = req.source === 'history' ? req.fromOption : undefined
     if (!text || !canSend || !panel) return
     // 只读窗口里的内容可能是旧的：发出去的 override 会成为改图助手的上下文。记住、先选，选完再发（ADR 0181）
     if (deferWhileWindowHeld(() => void send(req))) return
@@ -1017,6 +1085,7 @@ function AssistantPanelBody() {
                 }
               : {}),
             ...(ctx.gid ? { target: ctx.gid } : {}),
+            ...(fromOption ? { fromOption } : {}),
             // 本图对话的上一轮（用户原话 + 助手回答 / 上一张建议卡的待办）：「按你的建议改」靠它落成具体待办（ADR 0214 §二）
             ...(() => {
               // 核对行按卡片同一个有效状态写（还没应用 / 撤销过的不说成「已改好」）
@@ -1208,7 +1277,18 @@ function AssistantPanelBody() {
           className="h-full overflow-y-auto px-3 pt-2"
           style={{ paddingBottom: 'calc(var(--composer-h, 0px) + 8px)' }}
         >
-          {vmode && vectorSel.length > 0 && turns.length === 0 && !hasPlans && !hasDataChat && !judgingText && !hintShown ? (
+          {drawing && !vref && !hasPlans && !hasDataChat ? (
+            <div data-ai-empty="draw" className="flex min-h-full flex-col items-center justify-center pb-4">
+              <div className="w-full">
+                <EmptyState
+                  art="pencil"
+                  figure={<ThinkingOrb form="searching" size="hero" tone="settled" />}
+                  title={ai('draw.title')}
+                  hint={ai('draw.hint')}
+                />
+              </div>
+            </div>
+          ) : vmode && vectorSel.length > 0 && turns.length === 0 && !hasPlans && !hasDataChat && !judgingText && !hintShown ? (
             <div data-ai-empty="vector" className="flex min-h-full flex-col items-center justify-center pb-4">
               <div className="w-full">
                 <EmptyState
@@ -1219,10 +1299,10 @@ function AssistantPanelBody() {
                 />
               </div>
             </div>
-          ) : !panel && !!vref && dataTurns.length === 0 && !hasPlans && !hasDataChat && !judgingText && !hintShown ? (
+          ) : !panel && !!vref && waitingTurns.length === 0 && dataTurns.length === 0 && !hasPlans && !hasDataChat && !judgingText && !hintShown ? (
             // 已附参考图、还没发：上方什么都不画（不再说「选中一张可编辑的图」）；去掉附件后又没选对象才回到那个空态
             <div data-ai-vector-ref-blank className="min-h-full" />
-          ) : !panel && dataTurns.length === 0 && !hasPlans && canvasTurns.length === 0 && !hasDataChat && !judgingText && !hintShown ? (
+          ) : !panel && waitingTurns.length === 0 && dataTurns.length === 0 && !hasPlans && canvasTurns.length === 0 && !hasDataChat && !judgingText && !hintShown ? (
             /* 「这里没有可干的活」是真正的空状态，留在中间；能从数据出图时多一句：直接在下面说 */
             <NoPanelState canvas={cmode} />
           ) : turns.length > 0 || hasPlans || canvasTurns.length > 0 || hasDataChat || !!judgingText || hintShown ? (
@@ -1251,9 +1331,10 @@ function AssistantPanelBody() {
                     key={it.plan.key}
                     entry={it.plan}
                     latest={it.plan.key === latestPlanKey}
+                    live={it.plan.key === lastPlanKey || liveChecklists.has(it.plan.key)}
                     panelId={panel?.id}
                     // 结构块（ADR 0245）只在对话的最后一项、且现在能发送时可点——与「最新一张可应用的方案卡」无关（回答没有可应用的状态）
-                    onSay={canSend && it.plan.key === lastPlanKey ? (text) => void send({ source: 'history', text }) : undefined}
+                    onSay={canSend && it.plan.key === lastPlanKey ? (text, fromOption) => void send({ source: 'history', text, ...(fromOption ? { fromOption } : {}) }) : undefined}
                   />
                 ),
               )}
@@ -1501,6 +1582,20 @@ function AssistantPanelBody() {
               )}
             </p>
           )}
+          {drawing && drawNeedsOwnAi && (
+            <p data-ai-draw-own-ai className="mb-1.5 px-1 text-center text-xs text-ink-3">
+              {ai('draw.ownAi', { agent: hostedAiName() })}{' '}
+              <button
+                type="button"
+                data-ai-draw-switch={drawOther?.id ?? 'connect'}
+                // 已经连着别的就一键换过去，没有才去连
+                onClick={() => (drawOther ? useAiStore.getState().setConnection(drawOther.id) : requestConnectAi())}
+                className="rounded-sm text-accent outline-none hover:underline focus-visible:focus-ring"
+              >
+                {drawOther ? ai('draw.useOther', { name: drawOther.label }) : ai('panel.connectAi')}
+              </button>
+            </p>
+          )}
           {panel && refItems.some((x) => x.kind === 'image') && <NoVisionNote />}
           {!panel && vref && (
             <>
@@ -1576,7 +1671,8 @@ function AssistantPanelBody() {
               // 弹性边挂着时（只在拖拽 / 回弹那一两秒）：底、投影、模糊与接收态都让给那层 SVG 画；停下就回到上面这套
               elastic.active && 'bg-transparent shadow-none backdrop-blur-none',
               // 能从数据出图时输入框总是可用（没有改图用的 AI 也能 `@` 数据文件来出新图；改图的话发不出去，发送钮照旧禁用）
-              !dataEntry && ((!panel && !vmode && !cmode) || noAgent) && 'opacity-40',
+              // 有「绘制机理图」图标时也不整块变淡：没选图时它就是能点的那一样
+              !dataEntry && ((!panel && !vmode && !cmode && drawAccess === 'hidden') || noAgent) && 'opacity-40',
             )}
           >
             {elastic.layer}
@@ -1621,7 +1717,7 @@ function AssistantPanelBody() {
               rows={1}
               disabled={dataEntry ? false : (!panel && !vmode && !cmode) || noAgent}
               readOnly={!!judgingText || (!!panel && !vmode && !cmode && draftLoading)}
-              placeholder={dataEntry && dataAsking ? ai('dataChat.answerPlaceholder') : cmode ? ai('panel.canvasPlaceholder', { count: canvasTarget?.scope.length ?? 0 }) : vmode ? (vectorSel.length > 0 ? ai('panel.vectorPlaceholder', { count: vectorSel.length }) : undefined) : panel ? (draftLoading ? ai('panel.draftLoading') : ai('panel.placeholder')) : dmode ? ai('dataChat.placeholder') : undefined}
+              placeholder={dataEntry && dataAsking ? ai('dataChat.answerPlaceholder') : cmode ? ai('panel.canvasPlaceholder', { count: canvasTarget?.scope.length ?? 0 }) : drawing ? ai(vectorCount >= REVISE_FROM_DRAWN ? 'panel.placeholder' : 'draw.placeholder') : vmode ? (vectorSel.length > 0 ? ai('panel.vectorPlaceholder', { count: vectorSel.length }) : figureMode ? ai('panel.placeholder') : undefined) : panel ? (draftLoading ? ai('panel.draftLoading') : ai('panel.placeholder')) : dmode ? ai('dataChat.placeholder') : undefined}
               aria-label={dmode ? ai('dataChat.inputLabel') : ai('panel.inputAria')}
               {...(dataEntry
                 ? {
@@ -1694,6 +1790,7 @@ function AssistantPanelBody() {
                 title={attachOff ? (noAgent ? ai('panel.attachOffNoAgent') : panel ? ai('panel.attachOffFull', { max: ATTACH_MAX }) : ai('panel.attachOffNoTarget')) : undefined}
                 onFiles={panel ? addRefFiles : addLooseFiles}
               />
+              <DrawButton drawing={drawing} access={drawAccess} />
               <AgentPills panel={panel} modelOnly={cmode || vmode} element={element} axes={axes} scope={scope} scopes={scopes} />
             </div>
             <div className="relative flex items-center self-end [grid-area:end]">
@@ -1716,7 +1813,7 @@ function AssistantPanelBody() {
                       : cmode
                       ? noAgent || arrangeBusy || !cprompt.trim() || cprompt.length > MAX_ASSISTANT_INSTRUCTION
                       : vmode
-                      ? noAgent || planBusy || !vprompt.trim() || vprompt.length > MAX_ASSISTANT_INSTRUCTION
+                      ? noAgent || (drawing && drawNeedsOwnAi) || planBusy || !vprompt.trim() || vprompt.length > MAX_ASSISTANT_INSTRUCTION
                       : !panel ||
                     (runningHere
                       ? false
@@ -1989,7 +2086,7 @@ function AgentPills({ panel, modelOnly, ...rest }: Omit<TargetProps, 'panel'> & 
 }
 
 /**
- * 推理强度菜单：每档一行「名称 + 一句说明」，当前档左侧一枚蓝色 ✓，默认档挂灰色「默认」小标。
+ * 推理强度菜单：每档一行、只写名称（2026-12-23 用户：每行下面不要说明），当前档左侧一枚 ✓，默认档挂灰色「默认」小标。
  * 档位来自 caps 的真实数组，一格一个值——选中写的就是 `efforts[i]`，绝不生成数组里没有的值。
  * 只有一档时菜单照开（一行，已选中），不装成能选的样子；一档都没有时胶囊整颗不出现。
  */
@@ -2004,7 +2101,7 @@ export function EffortPill() {
     <Menu
       align="start"
       side="top"
-      width={248}
+      width={168}
       fixedWidth
       trigger={
         <button type="button" data-ai-pill="effort" aria-label={ai('panel.effort')} className={COMPOSER_PILL_CLASS}>
@@ -2023,7 +2120,6 @@ export function EffortPill() {
             key={e}
             value={e}
             data-ai-effort-item={e}
-            description={effortDescription(e)}
             tag={e === defaultEffort ? ai('panel.effortDefault') : undefined}
           >
             {effortLabel(e)}
@@ -2146,12 +2242,6 @@ function AgentModelSection() {
 function effortLabel(value: string | undefined): string {
   if (!value) return ''
   return translate(`effortLabel.${value}`, { ns: 'ai', defaultValue: value })
-}
-
-/** 档位的一句说明；开集，表里没有的档位不编说明（菜单里只显示名称） */
-function effortDescription(value: string): string | undefined {
-  const text = translate(`effortDesc.${value}`, { ns: 'ai', defaultValue: '' })
-  return text || undefined
 }
 
 /** 旧名保留：右栏 tab 仍按 AiPanel 引用这个面板 */

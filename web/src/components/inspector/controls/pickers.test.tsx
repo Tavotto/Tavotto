@@ -460,7 +460,7 @@ describe('LegendPositionPicker', () => {
     expect(onChange).toHaveBeenCalledWith('best')
   })
 
-  it('manifest 没给的档位不渲染；custom 显示说明不显示假档位', async () => {
+  it('manifest 没给的档位不渲染；custom 不显示假档位、也不另摆说明', async () => {
     await mount(
       <LegendPositionPicker
         value="custom"
@@ -471,7 +471,7 @@ describe('LegendPositionPicker', () => {
     )
     expect(radioByLabel('左上')).toBeUndefined()
     expect(radioByLabel('右上')).toBeTruthy()
-    expect(host.textContent).toContain('在自定义位置')
+    expect(host.querySelector('p')).toBeNull()
   })
 
   // ------------------------------------------------------------------
@@ -571,22 +571,7 @@ describe('LegendPositionPicker', () => {
     expect(onPlace).toHaveBeenCalledWith({ loc: 'center left', anchor: [1.2, 0.5] })
   })
 
-  it('外侧时说一句「可能超出图幅」；内侧不说（那时它是句噪音）', async () => {
-    await mount(
-      <LegendPositionPicker
-        value="upper left"
-        options={LOCS}
-        onChange={() => {}}
-        onPlace={() => {}}
-        anchor={[1.02, 1]}
-        anchorSupported
-        ariaLabel="位置"
-      />,
-    )
-    expect(host.textContent).toContain('可能超出图幅')
-  })
-
-  it('内侧不出现那句提示，锚点输入框也不出现', async () => {
+  it('内侧不出现锚点输入框', async () => {
     await mount(
       <LegendPositionPicker
         value="upper left"
@@ -598,7 +583,6 @@ describe('LegendPositionPicker', () => {
         ariaLabel="位置"
       />,
     )
-    expect(host.textContent).not.toContain('可能超出图幅')
     expect(document.querySelector('input[aria-label="锚点 x（容器分数）"]')).toBeNull()
   })
 

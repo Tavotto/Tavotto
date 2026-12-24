@@ -506,6 +506,7 @@ _DF_FAMILIES = (
     "trajectories",
     "dose_response",
     "profile",
+    "special",
     "none",
     "other",
 )

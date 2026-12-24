@@ -88,7 +88,7 @@ def test_health_is_unchanged_and_still_listed():
     health = server._call_health({})["structuredContent"]
     assert health["ok"] is True and health["engine"]["available"] is True
     names = {t["name"] for t in _srv().dispatch("tools/list", {})["tools"]}
-    assert {"tavotto_health", "tavotto_guide", "tavotto_list_journals"} <= names
+    assert {"tavotto_health", "tavotto_guide", "tavotto_journals"} <= names
 
 
 # --------------------------------------------------------------- 期刊宽松解析（真种子目录）
@@ -275,7 +275,7 @@ def test_dispatch_does_not_resolve_when_a_manual_profile_is_also_given(spy_handl
 def test_every_journal_id_tool_is_covered_by_the_resolver():
     tools = {t["name"]: t for t in _srv().dispatch("tools/list", {})["tools"]}
     having = {n for n, t in tools.items() if "journal_id" in t["inputSchema"]["properties"]}
-    having.discard("tavotto_get_journal_facts")  # 事实目录另有 id 空间，不在宽松解析范围
+    having.discard("tavotto_journals")  # 事实目录另有 id 空间，不在宽松解析范围
     assert having == set(server.JOURNAL_RESOLVE_TOOLS)
 
 
@@ -344,4 +344,5 @@ def test_descriptions_stay_short():
     # 9000 → 9300（ADR 0236：新增「从数据到图」三个工具，合计约 260 字；开场前总量已是约 8970）
     # 9300 → 10500（ADR 0248 工具对齐，Desk 卡 c-6751033e3a；后续按 ADR 合并成组工具腾回字数）
     # 10500 → 12500（ADR 0248 第 4–11 期临时上调，Desk 卡 c-6e6357277b；第 12 期合并同类工具后收回）
-    assert sum(len(t) for t in desc.values()) <= 12500
+    # 12500 → 10500：第 12 期已合并，收回到临时上调之前
+    assert sum(len(t) for t in desc.values()) <= 10500

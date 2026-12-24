@@ -90,11 +90,11 @@ test('推理强度：点胶囊 → 点一档，一步完成；弹层在视口内
   expect(box.y).toBeGreaterThanOrEqual(0)
   expect(box.x + box.width).toBeLessThanOrEqual(vp.width)
   expect(box.y + box.height).toBeLessThanOrEqual(vp.height)
-  expect(Math.round(box.width)).toBe(248)
-  // 每行有第二行说明，且没有文字被横向挤出
+  expect(Math.round(box.width)).toBe(168)
+  // 每行只有名称、没有第二行说明（同一行高），且没有文字被横向挤出
   for (let i = 0; i < EFFORTS.length; i++) {
     const r = rows.nth(i)
-    expect(((await r.textContent()) ?? '').length).toBeGreaterThan(4)
+    expect((await r.boundingBox())!.height).toBeLessThanOrEqual(32)
     expect(await r.evaluate((el) => el.scrollWidth <= el.clientWidth + 1)).toBe(true)
   }
 

@@ -46,6 +46,10 @@ for (const { title, run } of originWorksheets([
     cell: { column: 'Book2_D[0:8]', row: 3, value: 444.5, linkedColumns: ['Book2_D', 'Book2_D[0:9]', 'Book2_D[0:8]'] },
   },
   {
+    file: 'originlab/WindVectorStick', field: 'data-chart-data', title: 'wind vectors linked to worksheet directions and magnitudes',
+    cell: { column: 'Book4_C@2', row: 9, value: 90, linkedColumns: ['Book4_C@2'] },
+  },
+  {
     file: 'originlab/arrow', field: 'data-chart-data', title: 'row arrows with two worksheet endpoints',
     cell: { column: 'Book1_C', row: 0, value: 32772, linkedColumns: ['Book1_C'] },
   },

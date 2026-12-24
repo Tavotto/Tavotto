@@ -21,6 +21,7 @@
     "editabilityPending": "미연결",
     "emptyHint": "프로젝트 폴더에 PDF/PNG 파일을 넣으면 여기에 표시됩니다.",
     "emptyTitle": "이 프로젝트에 아직 그림이 없음",
+    "emptyNotRun": "아직 생성된 그림이 없음",
     "emptyAllTitle": "이 프로젝트에 아직 그림이나 스크립트가 없음",
     "filterActiveAria_other": "필터({{count}}개 적용됨)",
     "filterAria": "필터",
@@ -192,7 +193,6 @@
     "frameFigureStaysSize": "그림 크기 유지 · {{size}}",
     "layoutFitContent": "내용에 맞춤",
     "layoutFitContentTip": "네 변을 모두 내용 가장자리까지 잘라 주변 여백 제거",
-    "layoutFitContentNone": "이 그림에는 아직 내용 가장자리 정보가 없어(최신 렌더링 서비스 필요) ‘내용에 맞춤’을 사용할 수 없습니다",
     "layoutFollow_other": "주석 {{count}}개도 함께 크기 조절됨",
     "layoutFollowNone": "주석은 그대로 유지됨",
     "layoutResetCrop": "자르기 재설정",
@@ -324,10 +324,10 @@
     "unsupportedTip": "{{title}} 항목은 아직 지원되지 않습니다: {{reason}}",
     "count_other": "요소 {{count}}개",
     "deleteCopy": "사본 삭제",
-    "noPanelTitle": "요소를 보려면 편집 가능한 그림을 선택하세요",
+    "noPanelTitle": "선택된 편집 가능한 그림이 없습니다",
     "noEditableTitle": "캔버스에 아직 편집 가능한 그림이 없음",
     "noEditableHint": "스크립트로 생성한 그림만 그림 요소를 편집할 수 있습니다",
-    "locateEditable": "편집 가능한 그림 선택"
+    "locateEditable": "선택하기"
   },
   "fastEdit": {
     "added": "캔버스에 {{name}} 추가됨",
@@ -348,6 +348,7 @@
     "untitled": "제목 없는 레이아웃"
   },
   "history": {
+    "setPageView": "캔버스 보기 변경",
     "setFrameStyleTokens": "프레임 스타일 변수 편집",
     "setStyleTokens": "스타일 변수 편집",
     "addArrow": "화살표 추가",
@@ -622,6 +623,7 @@
     "widthPrefix": "너비 "
   },
   "panelBadge": {
+    "tunePreview": "미리보기, 적용 전",
     "approxPreview": "근사 미리 보기",
     "approxPreviewHint": "현재 디스크의 원본을 표시하고 있으며, 그림 편집 내용은 아직 반영되지 않았습니다.",
     "error": "렌더링 실패",
@@ -763,7 +765,7 @@
   },
   "runtimePanel": {
     "placeholder": "스크립트로 생성한 그림",
-    "placeholderHint": "두 번 클릭하여 편집하면 {{script}} 스크립트를 실행하여 다시 생성합니다"
+    "placeholderHint": "두 번 클릭하여 편집"
   },
   "scan": {
     "line": {
@@ -813,7 +815,7 @@
     "projectFailed": "프로젝트의 {{file}} 파일을 저장할 수 없습니다: {{reason}}",
     "projectBindingUnavailable": "프로젝트 파일 연결이 확인되지 않아 이번에는 이름이 지정된 파일에 쓰지 않았습니다. 변경 사항은 이 컴퓨터에 보관되어 있습니다. 다시 시도하거나 레이아웃을 다시 여세요.",
     "projectBindingSuperseded": "{{file}} 파일에 썼지만 다음 저장 위치가 확인되지 않았습니다. 이후에 선택한 저장 위치는 유지됩니다. 다시 저장하기 전에 이 레이아웃을 다시 여세요.",
-    "projectSkipped": "프로젝트의 {{file}} 파일에 쓰지 않았습니다. ‘저장’을 누른 후 레이아웃이나 프로젝트를 전환했습니다. 해당 레이아웃으로 돌아가 다시 저장하세요.",
+    "projectSkipped": "{{file}} 저장 안 됨. 해당 레이아웃으로 돌아가 다시 저장하세요.",
     "reloadFailed": "디스크의 버전을 읽을 수 없음",
     "skippedSwitched": "‘저장’을 누른 후 레이아웃이나 프로젝트를 전환하여 프로젝트에 아무것도 쓰지 않았습니다. 해당 레이아웃으로 돌아가 다시 저장하세요."
   },
@@ -855,7 +857,6 @@
     "scriptErrorAt": "{{error}}({{line}}행)",
     "syntaxError": "스크립트에 구문 오류가 있습니다",
     "syntaxErrorAt": "스크립트에 구문 오류가 있습니다",
-    "runtimeNamesNote": "출력 이름은 실행한 후에만 표시됩니다.",
     "starting": "렌더링 환경 시작 중…",
     "viewResults": "캡처한 그림 보기",
     "groupInfraName": "도구 및 구성 스크립트",
@@ -942,7 +943,7 @@
     "textPlaceholder": "텍스트 입력",
     "emptyFromData": "데이터로 그림 만들기",
     "welcomeTitle_other": "이 폴더에 그림이 {{count}}개 있습니다",
-    "welcomeNote_other": "캔버스에 추가하여 배열하고 편집하세요. 아직 생성되지 않은 그림 {{count}}개는 백그라운드에서 그려집니다.",
+    "welcomeNote_other": "아직 생성되지 않은 그림 {{count}}개는 백그라운드에서 그려집니다.",
     "welcomeAddAll": "모두 캔버스에 추가",
     "welcomeOpen": "열기",
     "welcomeChoose": "그림 선택…",
@@ -1012,7 +1013,7 @@
     "journalMismatch": "{{journal}} 기록에 따른 조정 사항: {{count}}개",
     "journalAdjust": "기록을 참고하여 조정",
     "journalAnnotation": "캔버스 텍스트",
-    "journalAdjusted": "{{journal}} 기록을 참고하여 스타일을 조정했습니다. 실행 취소할 수 있습니다.",
+    "journalAdjusted": "{{journal}} 기록을 참고하여 조정했습니다. 실행 취소할 수 있습니다.",
     "journalRetry": "다시 시도",
     "journalProp": {
       "fontsize": "글꼴 크기",
@@ -1733,7 +1734,6 @@
     },
     "progress": "진행 중",
     "convert": {
-      "taskTitle": "편집 가능한 버전",
       "round": "{{n}}차",
       "steps": {
         "read": "원본 스크립트 분석",
@@ -1900,6 +1900,8 @@
       }
     },
     "aiFix": {
+      "envClearTitle": "이 프로젝트 스크립트의 환경 변수를 지울까요? 이후 모든 실행에 적용되며, 되돌릴 수 있습니다.",
+      "envTitle": "이 프로젝트의 스크립트에 환경 변수를 설정할까요? 이후 모든 실행에 적용되며, 되돌릴 수 있습니다.",
       "taskTitle": "AI 수정",
       "round": "{{n}}차",
       "steps": {
@@ -2083,7 +2085,7 @@
     "selectAll": "모두 선택",
     "rulers": "눈금자",
     "grid": "격자",
-    "safeArea": "안전 영역"
+    "safeArea": "안전 여백"
   },
   "restore": {
     "autoAdopted": "이 컴퓨터에서 찾은 “{{name}}” 레이아웃을 열었습니다",
@@ -2217,7 +2219,6 @@
     "stepData": "데이터 붙여넣기",
     "stepSeries": "다시 계산할 선 선택",
     "stepAxes": "원본 축 맞추기",
-    "columnsFound_other": "{{count}}행 · {{columns}}",
     "to": "~",
     "more": "기타 설정",
     "tag": {
@@ -2229,14 +2230,10 @@
       "axis": "축"
     },
     "pickColumn": "열 선택",
-    "axesHint": "원본 각 축 양 끝의 눈금 값을 입력하세요",
-    "axesRead": "원본 차트에서 읽어 왔습니다. 확인만 하세요",
     "axesReadOne": "{{read}}축은 원본에서 읽어 왔습니다. {{todo}}축의 눈금 값을 입력하세요",
     "otherMarks": "기타 요소",
     "pasteFirst": "먼저 데이터를 붙여넣으세요",
-    "previewNeeds": "먼저 데이터를 붙여넣고 X 열과 Y 열을 선택하세요",
-    "previewHere": "오른쪽을 채운 후 ‘미리 보기’를 클릭하면 여기에서 비교할 수 있습니다",
-    "previewReady": "‘미리 보기’를 클릭하면 여기에서 비교할 수 있습니다"
+    "previewNeeds": "먼저 데이터를 붙여넣고 X 열과 Y 열을 선택하세요"
   },
   "dataDrawer": {
     "count_other": "데이터 파일 {{count}}개"
@@ -2274,7 +2271,7 @@
       "fit": "내용에 맞춤"
     },
     "previewTitle": "자동 레이아웃",
-    "previewBody": "그림을 배열하고 축을 정렬하며 글꼴 크기를 통일합니다. {{pro}}에서 사용할 수 있습니다.",
+    "previewBody": "그림을 배열하고 축을 정렬하며 글꼴 크기를 통일합니다.",
     "learnPro": "{{pro}} 알아보기",
     "widthLockedTip": "캔버스 크기를 유지하면 너비는 캔버스를 따릅니다",
     "gutterTip": "드래그하여 비율 조절"

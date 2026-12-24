@@ -16,6 +16,7 @@
 from __future__ import annotations
 
 import difflib
+import functools
 import hashlib
 import json
 import logging
@@ -34,6 +35,7 @@ from dataclasses import replace
 from pathlib import Path
 
 from . import (
+    agentconfirm,
     ai_agents,
     ai_attachments,
     ai_connections,
@@ -128,26 +130,105 @@ def spawn_started() -> bool:
     return bool(getattr(_SPAWN_MARK, "started", False))
 
 
+def _finish_on_demand(sess: dict) -> None:
+    """脚本改动落定之后、`ai.done` 之前：做按需取工具记下的事（建议卡）。"""
+    od_context = sess.get("od_context")
+    if od_context is not None and sess["status"] == "done":
+        od_context.finish(sess["finishing"])
+
+
+#: 任务结局上「脚本没动，但做了别的」的事实（实时事件与历史行同名；`exports` 带内容，其余是真假）
+_SIDE_EFFECTS = ("layout_written", "run_settings_written", "exports", "outward")
+
+
+def _task_clock(sid: str):
+    """任务时限用的时钟：等用户点确认卡的时间不走字。Task Core 的期限与无输出提示共用这一份。"""
+    return lambda: time.monotonic() - agentconfirm.waited(sid)
+
+
+def _confirm_card(sess: dict, emit, card_request) -> tuple:
+    """挂出确认卡、等用户点；同意了才执行。超时 / 拒绝 / 取消 / 内容变了一律不执行（回给模型的话写明什么都没发生）。"""
+    card, sid = card_request.card, sess["id"]
+    card.session, card.owner = sid, sess["card_owner"]
+    card.project = sess.get("card_project", "")
+    # 用户在本任务里拒过的同一份内容不再弹卡：直接把「用户已拒绝」回给模型
+    content = json.dumps(
+        [card.kind, card.view, card.private, (card.figure or {}).get("object_id")],
+        sort_keys=True,
+        ensure_ascii=False,
+    )
+    declined = sess.setdefault("declined_cards", set())
+    if content in declined:
+        error = f"The user already declined this. {card_request.nothing} Do not ask again."
+        code = agentconfirm.DECLINED
+        return False, json.dumps({"code": code, "error": error}), code
+    proc = sess["proc"]
+    outcome = agentconfirm.ask(
+        card,
+        alive=lambda: sess["status"] == "running" and proc.poll() is None,
+        # 事件只是「再读一次」的提示；收起时带上结局，界面据此写「没有等到确认」
+        notify=lambda _card: emit(
+            "ai.confirm",
+            {
+                "session": sid,
+                "cardKind": card.kind,
+                **({"outcome": card.outcome} if card.done.is_set() else {}),
+            },
+        ),
+    )
+    if outcome == agentconfirm.APPROVED:
+        return card_request.execute(card)
+    if outcome == agentconfirm.DECLINED:
+        declined.add(content)
+    nothing = card_request.nothing
+    said = {
+        agentconfirm.DECLINED: f"The user declined. {nothing}",
+        agentconfirm.EXPIRED: f"No confirmation was given. {nothing}",
+        agentconfirm.CHANGED: f"The content changed while waiting. {nothing}",
+        agentconfirm.FAILED: f"The card could not be prepared ({card.failure}). {nothing}",
+    }.get(outcome, f"The task was cancelled. {nothing}")
+    return False, json.dumps({"code": outcome, "error": said}), outcome
+
+
 def _finish_session(
     sess: dict, *, error: str | None = None, task_result: dict | None = None
 ) -> None:
     """**终态字段的唯一写入点**：`SESSION_TERMINAL_FIELDS` 里的那一组同时落到内存会话和历史库，再置 `final`。
     `get()` 优先返回内存会话、重启后的合并路径整体以历史库为准——两边分叉（比如异常分支只把 error 写进历史库）会让对账拿到
     `final: true` 但没有 error 的快照，恢复后的失败提示就是空白的。清单只有一份：这里按它写、`get()` 按它读。"""
+    agentconfirm.forget(str(sess.get("id") or ""))
     od_context = sess.pop("od_context", None)
     if od_context is not None:
         try:
             od_context.close()
         except Exception:  # noqa: BLE001 —— 收临时 worker 失败不许拖住终态
             LOG.exception("收掉按需取工具的上下文失败（session %s）", sess.get("id"))
+        # 运行设置动过（任务成败、取消都一样）：告诉画布重建。脚本没变，走脚本刷新会被 watcher 的签名去重吞掉
+        if od_context.run_settings_dirty and od_context.settings_changed is not None:
+            try:
+                od_context.settings_changed()
+            except Exception:  # noqa: BLE001 —— 通知失败不许拖住终态
+                LOG.warning(
+                    "运行设置改动后通知画布失败（session %s）", sess.get("id"), exc_info=True
+                )
     # 只改了排版、脚本没动的任务不能说成「没有改动」：事实记在任务结局上（实时）与历史行上（重开 / 任务历史）
     layout_written = od_context is not None and od_context.layout_writes > 0
     if layout_written and isinstance(sess.get("task"), dict):
         sess["task"] = {**sess["task"], "layout_written": True}
+    run_settings_written = od_context is not None and bool(
+        od_context.run_writes - od_context.env_writes
+    )
+    if run_settings_written and isinstance(sess.get("task"), dict):
+        sess["task"] = {**sess["task"], "run_settings_written": True}
     # 导出过文件同理：界面要说得出导出了什么、在哪里，不靠模型的回话
     exports = list(od_context.exports) if od_context is not None else []
     if exports and isinstance(sess.get("task"), dict):
         sess["task"] = {**sess["task"], "exports": exports}
+    # 确认卡做成的对外动作与环境变量：只记做成了的。任务失败 / 超时 / 被停止也照记（否则用户会再发一遍），
+    # 所以没有 TAF 任务结局的会话也补一个只带它的 `task`
+    outward = list(od_context.outward) if od_context is not None else []
+    if outward:
+        sess["task"] = {**(sess.get("task") or {}), "outward": outward}
     if error is not None:
         sess["error"] = error
     for k in SESSION_TERMINAL_FIELDS:
@@ -163,7 +244,9 @@ def _finish_session(
             refresh=sess["refresh"],
             task_result=task_result,
             layout_written=layout_written,
+            run_settings_written=run_settings_written,
             exports=exports,
+            outward=outward,
         )
     )
     if (
@@ -1896,6 +1979,7 @@ def run(
     plan_only: bool = False,
     plan_start: bytes | None = None,
     attachment_files: list[Path] | None = None,
+    card_owner: str | None = None,
 ) -> str:
     """启动一次 AI 修改任务，返回 session id（编排见 `_run`）。
 
@@ -1932,6 +2016,7 @@ def run(
             plan_only=plan_only,
             plan_start=plan_start,
             attachment_files=attachment_files,
+            card_owner=card_owner,
             hosted=lease,
         )
     except BaseException:
@@ -1959,6 +2044,7 @@ def _run(
     plan_start: bytes | None = None,
     attachment_files: list[Path] | None = None,
     hosted: hosted_ai.Lease | None = None,
+    card_owner: str | None = None,
 ) -> str:
     """启动一次 AI 修改任务，返回 session id。
 
@@ -2291,7 +2377,16 @@ def _run(
             open_layout_host=(task_hooks or {}).get("layout_host"),
             writable=not plan_only,
             vision=not ai_attachments.known_text_only(model or (endpoint or {}).get("model")),
+            script=script,
+            project_id=str((context or {}).get("project_id") or ""),
+            figure=dict((context or {}).get("figure") or {}),
+            retire=(task_hooks or {}).get("retire"),
+            settings_changed=(task_hooks or {}).get("settings_changed"),
         )
+        od_context.stem = str((context or {}).get("stem") or "")
+        od_context.save_outward = lambda items: ai_history.set_outward(sid, items)
+        if on_event is not None:
+            od_context.ui = lambda event, data: on_event(event, {"session": sid, **data})
         if attachment_count and convert is None:
             # 参考图复刻只认这次任务里用户附的文件（放进哪里见 `_attach_attachments`）
             folder = (
@@ -2420,7 +2515,7 @@ def _run(
                 # `cancel()` 能看到会话时一定也能取消这个任务。
                 from . import ai_tasks
 
-                task_run = ai_tasks.begin_registered(sid, envelope)
+                task_run = ai_tasks.begin_registered(sid, envelope, clock=_task_clock(sid))
                 od_context.cancelled = task_run.cancel_event.is_set
                 if builtin_ipc:
                     # 内置执行器的 `check` 在 spawn 之后、消费它的输出期间就会跑校验（早于编排器的 `_render` 挂取消标记）：
@@ -2457,6 +2552,9 @@ def _run(
             "proc": proc,
             #: 按需取工具的上下文（量子图的临时 worker / 目录在它里面；`_finish_session` 收掉）
             "od_context": od_context,
+            #: 谁能回答本任务的确认卡（发起任务的页面登录，`app._card_login`）；None = 这条路不出卡
+            "card_owner": card_owner,
+            "card_project": od_context.project_id,
             #: 观察到进程（连同进程组）确实退出之后才置位；之前 `script_busy` 一律算忙
             "exited": threading.Event(),
             "started": time.time(),
@@ -2540,8 +2638,18 @@ def _run(
 
     def _answer_tool_request(msg: dict, run_span) -> None:
         """内置执行器的 `tool_request`（ADR 0248 §四）：按目录与档位判断能不能给，写回一行 `tool_reply`。
-        对外 / 写用户环境档的动作要确认卡；确认卡随第 13 期的助手面板接上，今天 `confirm=None` = 一律不执行。"""
-        reply, facts = agenttools_ondemand.handle(od_state["session"], msg, confirm=None)
+        对外 / 写用户环境档的动作要确认卡（`_confirm`）；没有页面登录可认的任务、只读任务 = 一律不执行。"""
+        before = agentconfirm.waited(sid)
+        reply, facts = agenttools_ondemand.handle(
+            od_state["session"],
+            msg,
+            confirm=None
+            if plan_only or sess["card_owner"] is None
+            else functools.partial(_confirm_card, sess, emit),
+        )
+        waited = agentconfirm.waited(sid) - before
+        if waited > 0:
+            reply["waited_s"] = round(waited, 1)  # 执行器据此把等待从自己的时限里扣掉
         trace_attrs = {
             k: v for k, v in (("tool", facts["tool"]), ("tool_group", facts["group"])) if v
         }
@@ -2635,16 +2743,26 @@ def _run(
         def expire():
             # A silent process (or one holding a partial line) never reaches a
             # timeout check inside the stdout iterator. Watch independently.
-            if not complete.is_set() and sess["proc"] is proc and sess["status"] == "running":
-                sess["status"] = "timeout"
-                _terminate(sess)
+            if complete.is_set() or sess["proc"] is not proc or sess["status"] != "running":
+                return
+            # 等用户确认的时间不算任务时限（卡自己另有上限）
+            left = limit_s + agentconfirm.waited(sid) - (time.time() - sess["started"])
+            if agentconfirm.waiting(sid) or left > 0.5:
+                _arm(max(left, 1.0))
+                return
+            sess["status"] = "timeout"
+            _terminate(sess)
+
+        def _arm(seconds: float) -> None:
+            timers[:] = [threading.Timer(seconds, expire)]
+            timers[0].daemon = True
+            timers[0].start()
 
         # 转换任务按源脚本规模放宽（`ai_convert.convert_timeout_s`，envelope_for 写进候选）；其它任务仍是基线
         limit_s = TIMEOUT_S + int(getattr(cand, "extras", {}).get("timeout_extra_s") or 0)
-        timer = threading.Timer(max(0.0, limit_s - (time.time() - sess["started"])), expire)
-        timer.daemon = True
-        timer.start()
-        silence = _SilenceWatch(sid, emit, complete)
+        timers: list[threading.Timer] = []
+        _arm(max(0.0, limit_s - (time.time() - sess["started"])))
+        silence = _SilenceWatch(sid, emit, complete, clock=_task_clock(sid))
         silence.start()
         try:
             for line in proc.stdout:
@@ -2701,7 +2819,7 @@ def _run(
                 _siwc_after_runner_error(endpoint, st["runner_error"])
         finally:
             complete.set()
-            timer.cancel()
+            timers[0].cancel()
             log_state["log"].close()
             if agent != ai_agents.BUILTIN_ID and proc.returncode:
                 try:
@@ -2852,6 +2970,8 @@ def _run(
                     and not sess.get("error")
                 ):
                     sess["error"] = sess["runner_error"]
+            # 从这里到终态之间 status 已经定了、界面还显示进行中：这段里点「停止」= 放弃收尾的事（建议卡），不改结局
+            sess["finishing"] = threading.Event()
             # 文件变了就接统一刷新——**不看 status**：CLI 超时 / 非零退出但文件
             # 已经改了，磁盘上的事实就是改了，watcher 迟早也会看到它。刷新在
             # `ai.done` 之前做完，前端收到那条事件时后端的注册表已经是新的。
@@ -2860,6 +2980,7 @@ def _run(
                 sess["refresh"] = cand.refresh or {"status": REFRESH_NOT_WIRED}
             else:
                 sess["refresh"] = refresh_outcome(on_changed, script, sess["changed"])
+            _finish_on_demand(sess)
             LOG.info(
                 "AI 会话结束: %s %s status=%s changed=%s refresh=%s exit=%s runner=%s runner_detail=%s "
                 "unmet=%s unmet_reasons=%s stderr_bytes=%s stderr_codes=%s "
@@ -2889,7 +3010,11 @@ def _run(
                     "rev": sess.get("rev"),
                     # 失败码随终态一起推（TVD-VSNF）：前端只靠这条事件收尾，缺了它「AI 没跑起来」会被说成「没通过写回前检查」
                     **({"error": sess["error"]} if sess.get("error") else {}),
-                    **({"task": dict(sess["task"])} if task is not None else {}),
+                    **(
+                        {"task": dict(sess["task"])}
+                        if task is not None or (sess.get("task") or {}).get("outward")
+                        else {}
+                    ),
                 },
             )
         except Exception as exc:  # noqa: BLE001
@@ -2912,7 +3037,7 @@ def _run(
                     "rev": sess.get("rev"),
                     **(
                         {"task": dict(sess["task"])}
-                        if (sess.get("task") or {}).keys() & {"layout_written", "exports"}
+                        if any((sess.get("task") or {}).get(k) for k in _SIDE_EFFECTS)
                         else {}
                     ),
                 },
@@ -3145,7 +3270,7 @@ def resume_figure_edit(
                 }
             )
             registered = True
-            task_run = ai_tasks.begin_registered(new_sid, envelope)
+            task_run = ai_tasks.begin_registered(new_sid, envelope, clock=_task_clock(new_sid))
         except BaseException:
             if registered:
                 ai_history.record_end(new_sid, "failed", error="resume_start_failed")
@@ -3367,17 +3492,15 @@ def _restored_task(hist: dict | None) -> dict:
     """后端重启后的会话详情没有内存里的 `task`，但改名（`task.renamed`）是撤销这次修改时要反向改回身份的依据：从历史库存着的验证段
     重建。只在确有改名时给一个最小的 `task`（类型 + 结局 + `renamed`），其余情形与重启前后端一样不带 `task`。"""
     renamed = _renamed_of((hist or {}).get("verification"))
-    layout_written = bool((hist or {}).get("layout_written"))
-    exports = (hist or {}).get("exports")
-    if not renamed and not layout_written and not exports:
+    side = {k: hist[k] for k in _SIDE_EFFECTS if (hist or {}).get(k)}
+    if not renamed and not side:
         return {}
     return {
         "task": {
             "task_type": hist.get("task_type"),
             "outcome": hist.get("outcome"),
             **({"renamed": renamed} if renamed else {}),
-            **({"layout_written": True} if layout_written else {}),
-            **({"exports": exports} if exports else {}),
+            **side,
         }
     }
 
@@ -3670,6 +3793,10 @@ SESSION_INTERNAL_KEYS: frozenset[str] = frozenset(
         "trace",
         "spend",
         "od_context",
+        "card_owner",
+        "card_project",
+        "declined_cards",
+        "finishing",
         "cli_runs",
         "cli_live",
     }
@@ -3920,6 +4047,9 @@ def changes(project: str, since: int) -> dict:
 def _cancel_local(sid: str) -> bool:
     """本进程内存里的会话：先问 TAF（`ai_tasks.cancel` 是「进入提交后不接受取消」的唯一权威），再终止进程组。"""
     sess = SESSIONS.get(sid)
+    if sess and not sess.get("final") and sess.get("finishing") is not None:
+        sess["finishing"].set()
+        return True
     if sess and sess["status"] == "running":
         if "taf" in sess:
             from . import ai_tasks
@@ -4064,6 +4194,8 @@ def interrupt_all() -> int:
     快照仍在磁盘上，revert 入口保持可用。"""
     n = 0
     for sess in SESSIONS.values():
+        if sess.get("finishing") is not None:
+            sess["finishing"].set()
         if sess["status"] == "running":
             if "taf" in sess:
                 from . import ai_tasks

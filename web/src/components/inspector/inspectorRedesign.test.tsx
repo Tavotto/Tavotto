@@ -27,6 +27,7 @@ import { TooltipProvider } from '@/components/ui/Tooltip'
 import { useDocumentStore } from '@/store/documentStore'
 import { useSelectionStore } from '@/store/selectionStore'
 import { useUiStore } from '@/store/uiStore'
+import { useWorkspaceStore } from '@/store/workspaceStore'
 import { useValidationStore } from '@/store/validationStore'
 import { emptyProject, type CanvasObject } from '@/types/document'
 import { Row } from '../ui/Field'
@@ -262,6 +263,17 @@ describe('身份头与右栏', () => {
     expect(card.querySelector('[data-document-summary-detail]')).not.toBeNull()
     await act(async () => q<HTMLButtonElement>('[data-document-summary-canvas]')!.click())
     expect(useUiStore.getState().rightTab).toBe('canvas')
+  })
+
+  it('单图编辑：摘要卡说的是这张图（名称 + 图幅），不是页面（ADR 0253）', async () => {
+    const p = { id: 'A', type: 'panel', name: 'Fig3', fileId: 'Fig3.pdf', nativeW: 180, nativeH: 43.5, x: 0, y: 90, w: 160, h: 38.7, overrides: [], locked: false } as unknown as CanvasObject
+    await seed([p], [])
+    useWorkspaceStore.getState().enterFastEdit('A')
+    await render(<Inspector />)
+    const card = document.querySelector('[data-document-summary]')!
+    expect(card.querySelector('h3')!.textContent).toBe('Fig3')
+    expect(card.textContent!.replace(/\s/g, ' ')).toContain('180 × 43.5 mm')
+    useWorkspaceStore.getState().clear()
   })
 
   it('页面预览只画图与纸的交集：出界的图不被整块挪进纸里，完全在纸外的不画（Codex #1471 P2）', async () => {
