@@ -23,7 +23,7 @@ async function open(page: Page, baseURL: string, objects: object[]) {
   await page.goto(baseURL)
   await waitForDocumentReady(page)
   await page.locator('[data-document-menu]').click()
-  await page.getByRole('menuitem', { name: /^(打开(文档|排版)|Open)/ }).first().click()
+  await page.getByRole('menuitem', { name: /^打开(文档|排版)/ }).click()
   await page.getByRole('dialog').locator('[data-layout-row="Labels"]').click()
   await expect(page.locator('[data-canvas-stage] [data-object-id="t"]')).toBeVisible()
   return (id: string) => objs.find((o) => o.id === id)!
@@ -70,7 +70,7 @@ test('贴字的标注：在属性页改大字号也不折行（转过的一样�
   for (const id of ['t', 'q']) {
     const before = { ...at(id) }
     await box(page, id).click()
-    const size = page.locator('[data-inspector] input, [data-inspector-panel] input, aside input').filter({ visible: true }).and(page.locator('[inputmode="decimal"]')).first()
+    const size = page.locator('[data-inspector-panel] [data-prop="sizePt"] input')
     await size.fill('14')
     await size.press('Enter')
     await expect.poll(() => at(id).w).toBeGreaterThan(before.w * 1.3)
