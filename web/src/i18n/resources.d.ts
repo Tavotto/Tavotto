@@ -1940,6 +1940,15 @@ export default interface Resources {
     }
   },
   "dialogs": {
+    "announcement": {
+      "dismiss": "暂不",
+      "styleBrush": {
+        "action": "打开样式刷",
+        "body": "样式刷可以保存一张图的颜色、线条与字体，再点一下，套用到其他图。",
+        "sample": "论文样式",
+        "title": "喜欢的样式，一点即可套用"
+      }
+    },
     "closeGuard": {
       "body": "关闭前要保存吗？不保存的话，本机草稿也会留着，下次打开可以恢复。",
       "discard": "不保存",
@@ -2407,8 +2416,10 @@ export default interface Resources {
         "preferred_formats_export_default": "默认导出格式",
         "text_weight_policy": "字重",
         "v2_color_mode": "色彩模式",
+        "v2_figure_piece_width_cm": "单图宽",
         "v2_figure_piece_width_in": "单图宽",
         "v2_figure_piece_width_mm": "单图宽",
+        "v2_figure_size_max_cm": "图幅上限",
         "v2_figure_size_max_in": "图幅上限",
         "v2_figure_size_max_mm": "图幅上限",
         "v2_file_format": "文件格式",
@@ -2416,6 +2427,7 @@ export default interface Resources {
         "v2_font_size_pt": "字号",
         "v2_min_line_width_pt": "线宽",
         "v2_raster_dpi_dpi": "位图",
+        "v2_width_cm": "图宽",
         "v2_width_in": "图宽",
         "v2_width_mm": "图宽",
         "widths_mm_double": "双栏",
@@ -7291,6 +7303,10 @@ export default interface Resources {
       "errorbar": "误差棒 {{value}}",
       "figure": "整张图",
       "fillArea": "填充区域 {{value}}",
+      "fitLine": "拟合线",
+      "fitLineNamed": "拟合线 “{{value}}”",
+      "identityLine": "y = x 参考线",
+      "identityLineNamed": "y = x 参考线 “{{value}}”",
       "image": "图像 {{value}}",
       "legend": "图例",
       "legendEntryNamed": "图例项 “{{value}}”",
@@ -7300,6 +7316,8 @@ export default interface Resources {
       "scatterNamed": "散点 “{{value}}”",
       "scatterSeries": "散点系列 {{value}}",
       "shape": "形状 {{value}}",
+      "summaryLine": "汇总线",
+      "summaryLineNamed": "汇总线 “{{value}}”",
       "textNamed": "文字 “{{value}}”",
       "tickLabels": "{{axis}} 轴刻度",
       "tickNamed": "刻度 “{{value}}”",
@@ -9097,7 +9115,7 @@ export default interface Resources {
       "isolated": "只看：{{label}}",
       "listLabel": "图内元素",
       "load": "加载元素清单",
-      "locateEditable": "选中一张可编辑的图",
+      "locateEditable": "选中一张",
       "lock": "锁定（画布点击跳过）",
       "lockedState": "已锁定",
       "modifiedAfterSave": "与存盘文件不同",
@@ -9107,7 +9125,7 @@ export default interface Resources {
       "noEditableHint": "由脚本生成的图才能改图内对象",
       "noEditableTitle": "画布上还没有可编辑的图",
       "noMatch": "没有匹配的元素",
-      "noPanelTitle": "选择一张可编辑的图以查看图内元素",
+      "noPanelTitle": "尚未选中可编辑的图",
       "readonly": "只读",
       "rowActions": "{{label}} 的操作",
       "rowAria": "{{label}}（{{role}}）",

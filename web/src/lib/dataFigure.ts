@@ -128,8 +128,8 @@ export function fileRows(entries: AiDataFileEntry[]): DataFileRow[] {
 /** 用户指定了「每列的名字」那一行并重读成功后，清单里这一行改说重读后的行列数 */
 export function withOverview(row: DataRow, ov: AiDataOverview | undefined): RowStatus {
   if (!ov || ov.path !== row.ref.path || (ov.sheet ?? null) !== row.ref.sheet) return row.status
-  if (ov.status === 'ok' && ov.rows != null && ov.columns != null) return { kind: 'table', rows: ov.rows, columns: ov.columns }
   if (ov.blocks?.length) return { kind: 'blocks', count: ov.blocks.length }
+  if (ov.status === 'ok' && ov.rows != null && ov.columns != null) return { kind: 'table', rows: ov.rows, columns: ov.columns }
   // 重读后仍读不了但还有原文行：还是「没认准」（可以接着点别的行）；没有原文行才是真读不了
   if (ov.status === 'unreadable') return (ov.raw_lines?.length ?? 0) > 0 ? { kind: 'unsure' } : { kind: 'unreadable', code: ov.code }
   return row.status

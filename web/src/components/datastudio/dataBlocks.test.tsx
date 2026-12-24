@@ -8,7 +8,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { TooltipProvider } from '@/components/ui/Tooltip'
 import { aiDataFigureDiscard, aiDataFigurePropose, aiDataOverview, aiDataThumbnailBlob, type AiDataFileEntry } from '@/lib/api'
 import { makeOrigin, readPanelOrigin, toPanelOrigin } from '@/lib/dataFigureOrigin'
-import { fileRows, sameTable, sheetRefOf, tableKey } from '@/lib/dataFigure'
+import { fileRows, sameTable, sheetRefOf, tableKey, withOverview } from '@/lib/dataFigure'
 import { setCurrentProjectId } from '@/lib/session'
 import { useDataFigureStore } from '@/store/dataFigureStore'
 import { DataDraft } from './DataDraft'
@@ -133,6 +133,24 @@ describe('几块数据让用户挑', () => {
     expect(qa('[data-block] img')).toHaveLength(9)
     expect(peak).toBe(1)
     expect(live.size).toBe(0)
+  })
+
+  it('整张读得成、其实并排几张表：同样先让用户挑，清单也说几块；挑过的那一块照常出备选', async () => {
+    await act(async () => useDataFigureStore.getState().closeDraft())
+    const whole = { status: 'ok', code: null, path: 'fig6.xlsx', sheet: 'S', rows: 8, columns: 4, fields: [{ name: 'x', kind: 'numeric' }], preview_rows: [], raw_lines: [], blocks: BLOCKS }
+    const base = overview.getMockImplementation()!
+    overview.mockImplementation(async (q, ...rest) => (q.region ? base(q, ...rest) : (whole as never)))
+    useDataFigureStore.setState({ overviews: {} })
+    await act(async () => useDataFigureStore.getState().select(SHEET))
+    await flush()
+    expect(useDataFigureStore.getState().phase).toBe('pickblock')
+    expect(qa('[data-block]')).toHaveLength(2)
+    const row = { ref: SHEET, status: { kind: 'table', rows: 8, columns: 4 } } as const
+    expect(withOverview(row, whole as never)).toEqual({ kind: 'blocks', count: 2 })
+    await act(async () => qa('[data-block="A1:A9"]')[0]!.click())
+    await flush()
+    expect(useDataFigureStore.getState().phase).toBe('ready')
+    expect(qa('[data-data-role="block"]')).toHaveLength(1)
   })
 
   it('两块是两份各自留存的草稿；没有块的表键不变', () => {

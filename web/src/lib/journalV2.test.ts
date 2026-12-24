@@ -258,6 +258,15 @@ describe('检查项清单的生成物（ADR 0218，web/src/lib/checkCatalog.ts�
     for (const path of paths) expect(fieldLabel(path), path).not.toMatch(/_/)
   })
 
+  it('闭集里的每个（主语 × 单位），值后面都带原文单位', () => {
+    for (const [subject, units] of Object.entries(V2_CONFIRM_UNITS)) {
+      for (const unit of units) {
+        const [path, s] = confirmEntries({ id: 'a', subject, relation: 'eq', value: 8.5, unit, condition: '', quote: 'q', stage: 'unknown', source: V2_SRC })
+        expect(valueText(path, s), path).toBe(`8.5 ${unit}`)
+      }
+    }
+  })
+
   it('确认行的阶段只认 v1 三档，其余按 any', () => {
     expect([...V1_STAGES]).toEqual(['any', 'submission', 'production'])
   })

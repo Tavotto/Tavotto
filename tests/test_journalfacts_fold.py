@@ -535,6 +535,16 @@ def test_column_fold_tolerates_structured_conditions_and_unit_spellings():
     assert same["confirm"] == []
 
 
+def test_centimetre_widths_fold_to_mm_and_are_listed_as_written():
+    """不少刊只用厘米写图宽（2026-12-24）：按栏的换算成毫米、与同宽的 mm 是同一个值；没写栏的按原文列出。"""
+    out = _case("column-width-cm-folds-to-mm")
+    assert {k: v["value"] for k, v in out["rules"].items()} == {"widths_mm.double": 182}
+    assert out["confirm"] == []
+    listed = _case("width-cm-without-column-confirms")
+    assert listed["rules"] == {}
+    assert [(r["value"], r["unit"]) for r in listed["confirm"]] == [(8.5, "cm")]
+
+
 def test_kind_floor_folds_unspecified_strength():
     out = _case("kind-unspecified-strength-folds")
     assert {k: v["value"] for k, v in out["rules"].items()} == {"min_raster_dpi_line_art": 600}
