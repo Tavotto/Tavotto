@@ -337,8 +337,9 @@ IEEE 原文是「彩色/灰度 >300 dpi」「线稿 >600 dpi」「One column wid
 
 **修订（2026-12-24，维护者拍板「支持」）：v2 来源可以是 http 网页或 Word 文档，这类刊只进扩展索引。** 起因：142 本中文刊里有 60 本的规定已复核一致，
 但投稿须知只有 http 网址，或是 Word 文档，v2 合同不收；实测 54 个 http 网址换成 https 只有 6 个能打开，重采解决不了。
-- `sources.url` 收 `http` / `https`，其余限制照旧（不带账号、不带 `#`）；`kind` 多一个 `doc`。来源网址只在用户点「打开原网页」时交给系统浏览器，Tavotto 自己从不去取；目录、刊包、截图的传输仍只走 https。`archive_url` 仍只收 https。v1 目录不变。
+- `sources.url` 收 `http` / `https`，其余限制照旧（不带账号、不带 `#`）；`kind` 多一个 `doc`。来源网址只在用户点「打开原网页」时交给系统浏览器，Tavotto 自己从不去取；目录、刊包、截图的传输仍只走 https。`archive_url` 仍只收 https。v1 目录不变。出处卡不另标「Word」（维护者 2026-12-24 看图定）。
+- 前端取数与套用 v2 补丁时各过一次 v1 校验器，两处都只对 v2 放宽来源（`validateCatalog` 的 `v2Sources`）；漏一处，选中这类刊就会退回「选择期刊」。
 - 旧客户端会整包拒收这类刊，而索引是各版本共用的：直接列进去，旧版会列出一本点开就报错的刊。所以发布时出两份同 rev、同钥匙的索引：`index.signed.json` 不列这类刊，`ext-index.signed.json` 是全部。哪些刊算这一类只由 `journalfacts_contract.needs_extended_index()` 判。
 - 新客户端先取扩展索引，那一站回 404 才取普通索引；同一 rev 两份共有的条目逐字相同时保留刊更全的那份，共有条目有差异仍是 `index_conflict`。验签失败不改取另一份。
 - 上线次序：服务端与海外转发先支持新文件名，再随新版客户端发布，最后才签发含这类刊的目录。每次签发两份都要写。
-看护：`tests/test_journal_facts_v2.py`（来源与路由）、`tests/test_journalfacts_remote.py`（取用次序、保留更全的一份、冲突与验签）。
+看护：`tests/test_journal_facts_v2.py`（来源与路由）、`tests/test_journalfacts_remote.py`（取用次序、保留更全的一份、冲突与验签）、`web/src/lib/journalV2.test.ts`（取数与套用都收、v1 照旧拒）。

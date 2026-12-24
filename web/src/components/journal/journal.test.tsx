@@ -322,7 +322,7 @@ describe('出处卡', () => {
     expect(script.coverage).toBeUndefined()
   })
 
-  it('来源是 http 网址上的 Word 文档：标「Word」，打开的就是原网址', async () => {
+  it('来源是 http 网址上的 Word 文档：不另标类型（维护者 2026-12-24），打开的就是原网址', async () => {
     const src = journalSources('fx-adv', loadCatalog(vectors.catalog)).min_effective_font_size_pt
     const url = 'http://word.invalid/guide.doc'
     await mount(<SourceButton journal="Selected Journal" name="字号" entries={[
@@ -330,7 +330,7 @@ describe('出处卡', () => {
     ]} />)
     await click(q('[data-journal-source]'))
     expect(q('[data-journal-meta]')?.textContent).toContain('word.invalid')
-    expect(q('[data-journal-meta]')?.textContent).toContain('Word')
+    expect(q('[data-journal-meta]')?.textContent).not.toContain('Word')
     expect(q('[data-journal-open]')?.getAttribute('href')).toBe(url)
   })
 
