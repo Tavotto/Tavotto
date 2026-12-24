@@ -6,22 +6,24 @@ import { Bookmark, ClipboardList, ExternalLink, FolderOpen, FolderPlus, Info } f
 import { ICON_SIZE } from '@/components/ui/Icon'
 import type { ProjectEntry, ProjectStatus } from '@/lib/api'
 import { canRevealInFileManager, isDesktop } from '@/lib/desktop'
-import { disambiguateRecent, matchesRecent, splitRecent } from '@/lib/recentProjects'
+import { disambiguateRecent, matchesRecent, projectPlace, splitRecent } from '@/lib/recentProjects'
 import { useProjectStore } from '@/store/projectStore'
 import { reportProjectOpenFailure } from '@/store/projectOpenFailure'
 import { useUiStore } from '@/store/uiStore'
-import { PathText, useProjectEntry } from '../ProjectPicker'
+import { useProjectEntry } from '../ProjectPicker'
 import { BookmarkFilled, ProjectRow, RevealItem } from '../ProjectPickerRow'
 import { Button, IconButton } from '../ui/Button'
 import { Card } from '../ui/Card'
 import { EmptyLine } from '../ui/EmptyLine'
 import { SEARCH_MIN_ITEMS } from '../ui/searchThreshold'
 import { MenuItem, MenuSeparator } from '../ui/Menu'
+import { MiddleEllipsis } from '../ui/MiddleEllipsis'
 import { RowMenu } from '../ui/RowMenu'
 import { SearchInput } from '../ui/SearchInput'
+import { TreeChevron } from '../ui/TreeRow'
 import { useRowMenu } from '../ui/useRowMenu'
 import { DrawerHeaderActions } from './DrawerHeader'
-import { ProjectLayouts } from './ProjectLayouts'
+import { ProjectLayouts, useProjectLayouts } from './ProjectLayouts'
 import { openInNewTab } from './projectActions'
 import { useRovingList } from './rovingList'
 
@@ -154,10 +156,15 @@ export function WorkspaceList() {
         onKeyDown={roving.onKeyDown}
         className="min-h-0 flex-1 overflow-y-auto pb-2"
       >
-        {project?.open && <CurrentProject project={project} pinned={pinnedPaths.has(currentPath ?? '')} />}
+        {project?.open && <CurrentProject
+            key={project.id ?? project.figures_dir}
+            project={project}
+            pinned={pinnedPaths.has(currentPath ?? '')}
+            hint={hints.get(currentPath ?? '')}
+          />}
 
         {pinnedRows.length > 0 && (
-          <Section id="pinned" label={ws('pinned')} count={pinnedRows.length}>
+          <Section id="pinned" label={ws('pinned')}>
             {pinnedRows.map((e) => {
               const index = pinnedIndex(e.path)
               return (
@@ -190,7 +197,7 @@ export function WorkspaceList() {
         )}
 
         {available.length + missing.length > 0 && (
-          <Section id="recent" label={ws('recent')} count={available.length + missing.length}>
+          <Section id="recent" label={ws('recent')}>
             {[...available, ...missing].map((e) => (
               <ProjectRow
                 key={e.path}
@@ -250,65 +257,61 @@ export function WorkspaceList() {
   )
 }
 
-/** 子节头：28px type-section + type-meta 计数（左栏各抽屉同一种写法，审计 §10.3） */
-function Section({
-  id,
-  label,
-  count,
-  children,
-}: {
-  id: string
-  label: string
-  count: number
-  children: React.ReactNode
-}) {
+/** 子节头：一行浅字，只负责分组，不与项目名抢（2026-12-24：四个同样粗的标题没有主次） */
+function Section({ id, label, children }: { id: string; label: string; children: React.ReactNode }) {
   return (
-    <section data-workspace-section={id} className="pt-2">
-      <h3 className="flex h-7 items-center gap-1.5 px-3">
-        <span className="type-section">{label}</span>
-        <span className="type-meta">{count}</span>
-      </h3>
+    <section data-workspace-section={id} className="px-1 pt-3">
+      <h3 className="flex h-6 items-center px-3 text-xs font-normal text-ink-3">{label}</h3>
       <ul aria-label={ws('listLabel', { section: label })}>{children}</ul>
     </section>
   )
 }
 
 /**
- * 顶上的当前项目：一张 subtle 卡（2026-10-07 审计 §10.3）——名字、路径、脚本数；项目级动作收在「⋯」里
- * （收藏、在新标签页打开、在文件管理器中打开、接入状态），右键 / ⇧F10 开同一份。⋯ 常驻 Tab 顺序（`tabbable`）。
- * 它不是一个可点的切换目标——已经在这个项目里了。
+ * 顶上的当前项目：一张白卡，项目名在上、它的排版在里面（2026-12-24），归属一眼看得出。
+ * 项目行点一下展开 / 收起排版——它不是切换目标，已经在这个项目里了。项目级动作收在「⋯」里
+ * （收藏、在新标签页打开、在文件管理器中打开、接入状态），右键 / ⇧F10 开同一份。
  */
-function CurrentProject({ project, pinned }: { project: ProjectStatus; pinned: boolean }) {
+function CurrentProject({ project, pinned, hint }: { project: ProjectStatus; pinned: boolean; hint?: string }) {
   useTranslation('project')
   const readOnly = project.settings?.allow_write_back === false
   const menu = useRowMenu()
+  const layouts = useProjectLayouts(project.id ?? null)
+  const [open, setOpen] = useState(true)
+  const place = project.tutorial
+    ? translate('picker.tutorialBadge', { ns: 'project' })
+    : project.figures_dir
+      ? projectPlace(project.figures_dir, hint)
+      : ''
   return (
     <section data-workspace-section="current" className="px-2 pt-1">
-      <h3 className="flex h-7 items-center px-1">
-        <span className="type-section">{ws('current')}</span>
-      </h3>
-      <Card
-        appearance="subtle"
-        padding="sm"
-        data-workspace-current
-        {...menu.rowProps}
-        tabIndex={-1}
-        className="group flex items-start gap-2 outline-none"
-      >
-        <div className="min-w-0 flex-1 pl-1" aria-current="true">
-          <span className="block truncate text-sm font-medium text-ink">{project.name}</span>
-          {project.tutorial ? (
-            <span className="block type-meta text-ink-2">{translate('picker.tutorialBadge', { ns: 'project' })}</span>
-          ) : (
-            project.figures_dir && <PathText path={project.figures_dir} className="text-ink-3" />
-          )}
-          <span className="block type-meta">
-            {ws('scriptCount', { count: project.scripts ?? 0 })}
-            {readOnly && ws('readOnlySuffix')}
-          </span>
-        </div>
-        {/* 卡本身 tabIndex -1（不是切换目标）：⋯ 常驻 Tab 顺序，是它唯一的键盘入口（Codex #832） */}
-        <RowMenu state={menu} label={ws('currentActions')} visible="always" tabbable width={220}>
+      <Card appearance="raised" padding="none">
+        <div data-workspace-current {...menu.rowProps} tabIndex={-1} className="group flex items-center gap-1 p-1 outline-none">
+          <button
+            type="button"
+            data-roving
+            data-project-layouts-toggle
+            aria-expanded={open}
+            aria-current="true"
+            title={project.tutorial ? undefined : (project.figures_dir ?? undefined)}
+            onClick={() => setOpen((v) => !v)}
+            className="flex min-w-0 flex-1 items-center gap-1 rounded-md py-1 pl-1 pr-2 text-left outline-none hover:bg-surface-hover focus-visible:focus-ring-inset"
+          >
+            <TreeChevron expanded={open} />
+            <FolderOpen size={ICON_SIZE.md} aria-hidden className="shrink-0 text-ink-2" />
+            <span className="ml-1 min-w-0 flex-1">
+              <MiddleEllipsis text={project.name ?? ''} title={false} className="block type-title" />
+              <span className="flex min-w-0 type-meta">
+                {place && <MiddleEllipsis text={place} kind={hint ? 'path' : 'name'} title={false} className="min-w-0 shrink" />}
+                <span className="shrink-0 whitespace-pre">
+                  {place && ' · '}
+                  {ws('layoutCount', { count: layouts.rows.length })}
+                  {readOnly && ws('readOnlySuffix')}
+                </span>
+              </span>
+            </span>
+          </button>
+          <RowMenu state={menu} label={ws('currentActions')} visible="always" tabbable width={220}>
           {project.figures_dir && (
             <MenuItem
               icon={pinned ? BookmarkFilled : Bookmark}
@@ -331,9 +334,10 @@ function CurrentProject({ project, pinned }: { project: ProjectStatus; pinned: b
           <MenuItem icon={ClipboardList} onSelect={() => useUiStore.getState().setRegistryOpen(true)}>
             {ws('registry')}
           </MenuItem>
-        </RowMenu>
+          </RowMenu>
+        </div>
+        {open && <ProjectLayouts layouts={layouts} />}
       </Card>
-      <ProjectLayouts key={project.id ?? project.figures_dir} projectId={project.id ?? null} />
     </section>
   )
 }
