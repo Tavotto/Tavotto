@@ -83,7 +83,10 @@ def test_tavotto_mcp_serves_the_plugin_tools_over_clean_stdio(tmp_path):
     assert all(m.get("jsonrpc") == "2.0" for m in out)
     assert by_id[1]["result"]["serverInfo"]["name"] == mcp_server.SERVER_NAME
     listed = {t["name"] for t in by_id[2]["result"]["tools"]}
-    assert listed == set(mcp_server.HANDLERS)  # 插件那一份，一个不多一个不少（不是降级 server）
+    public = set(mcp_server.HANDLERS) - set(mcp_server.merged.OLD_NAMES) | set(
+        mcp_server.merged.GROUPS
+    )
+    assert listed == public  # 插件那一份，一个不多一个不少（不是降级 server）
     health = by_id[10]["result"]
     assert not health.get("isError"), health
     text = json.dumps(health, ensure_ascii=False)
@@ -492,25 +495,38 @@ def test_installed_wheel_runs_tavotto_mcp_over_clean_stdio_without_the_source_tr
     # 落在 `packaging` 上（裸 venv 实测 `import tavotto.engine.preparehost` 报 No module named 'packaging'）
     # `tavotto_project` 跟着 `bridge.project_overview_available()` 走（第 9 期）：`engine/projectoverview` 经就绪度 / 排版读取
     # 导入到 `packaging` 等依赖，不带依赖装的 wheel 里导入不了时如实不出现
-    data_on, fix_on, convert_on, versions_on, journal_on, prepare_on, project_on = subprocess.run(
-        [
-            str(py),
-            "-c",
-            "from tavotto_mcp import bridge; print(bridge.data_figure_available(), bridge.fix_host_available(), bridge.convert_host_available(), bridge.versions_available(), bridge.project_journal_available(), bridge.data_prepare_available(), bridge.project_overview_available())",
-        ],
-        capture_output=True,
-        text=True,
-        encoding="utf-8",
-        cwd=str(work),
-        env=env,
-        check=True,
-        timeout=120,
-    ).stdout.split()
-    flags = (data_on, fix_on, convert_on, versions_on, journal_on, prepare_on, project_on)
-    assert all(v in ("True", "False") for v in flags), flags
-    expected = set(mcp_server.HANDLERS) - (
-        set() if data_on == "True" else set(mcp_server.DATA_FIGURE_TOOLS)
+    data_on, fix_on, convert_on, versions_on, journal_on, prepare_on, project_on, feedback_on = (
+        subprocess.run(
+            [
+                str(py),
+                "-c",
+                "from tavotto_mcp import bridge; print(bridge.data_figure_available(), bridge.fix_host_available(), bridge.convert_host_available(), bridge.versions_available(), bridge.project_journal_available(), bridge.data_prepare_available(), bridge.project_overview_available(), bridge.feedback_available())",
+            ],
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            cwd=str(work),
+            env=env,
+            check=True,
+            timeout=120,
+        ).stdout.split()
     )
+    flags = (
+        data_on,
+        fix_on,
+        convert_on,
+        versions_on,
+        journal_on,
+        prepare_on,
+        project_on,
+        feedback_on,
+    )
+    assert all(v in ("True", "False") for v in flags), flags
+    # 对外名 = 没合并的 + 合并后的（ADR 0248 §二）；旧名字调得到、但不列出
+    public = set(mcp_server.HANDLERS) - set(mcp_server.merged.OLD_NAMES) | set(
+        mcp_server.merged.GROUPS
+    )
+    expected = public - (set() if data_on == "True" else set(mcp_server.DATA_FIGURE_TOOLS))
     if fix_on != "True":
         expected.discard("tavotto_fix")
     if convert_on != "True":
@@ -523,7 +539,15 @@ def test_installed_wheel_runs_tavotto_mcp_over_clean_stdio_without_the_source_tr
         expected.discard("tavotto_data_prepare")
     if project_on != "True":
         expected.discard("tavotto_project")
+    if feedback_on != "True":
+        expected.discard("tavotto_feedback")
     assert {t["name"] for t in by_id[2]["result"]["tools"]} == expected
+    # 项目包（第 10 期）是同一个工具的第二个 mode：`engine/projectpackage` 导入得了就在（它只依赖概览已经要的东西）
+    if project_on == "True":
+        project_tool = next(
+            t for t in by_id[2]["result"]["tools"] if t["name"] == "tavotto_project"
+        )
+        assert project_tool["inputSchema"]["properties"]["mode"]["enum"] == ["overview", "package"]
     # wheel 里没有画布产物：工具不挂 `_meta.ui`（如实降级，不让宿主对着白框等）
     assert not any("_meta" in t for t in by_id[2]["result"]["tools"])
 

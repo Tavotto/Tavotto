@@ -97,6 +97,10 @@ class StringPool:
     bounds: tuple
     legacy_length: bool
 
+    @property
+    def last_row(self):
+        return struct.unpack_from("<i", self.prefix, 12)[0]
+
 
 def _column_parameters(packet, p, *, parameter_key):
     """Read the column's length-prefixed parameter arrays inside its SYSTEM group."""
@@ -313,7 +317,7 @@ def read(raw, rec, *, limit):
     return StringPool(strings, prefix, words, bounds, legacy_length)
 
 
-def intern(raw, rec, edits, *, pool):
+def intern(raw, rec, edits, *, pool, extend_rows=False):
     refs = {text: offset for offset, text in pool.strings.items()}
     words = bytearray(pool.words)
     count = len(pool.strings)
@@ -328,6 +332,8 @@ def intern(raw, rec, edits, *, pool):
         count += 1
     changes = {}
     prefix = pool.prefix
+    if extend_rows and edits and max(edits) > pool.last_row:
+        prefix = prefix[:12] + struct.pack("<i", max(edits))
     if count != len(pool.strings) or pool.legacy_length or prefix != pool.prefix:
         data = prefix + struct.pack("<II", len(words), count) + words + bytes(4)
         start, end, field, following, offset = pool.bounds

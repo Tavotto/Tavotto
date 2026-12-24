@@ -167,6 +167,9 @@ describe('触发', () => {
       ],
     })
     expect(current()).toBe('problem_found')
+    // 问题自动修好 / 改掉了：这句话不再成立，跟着收起
+    useValidationStore.setState({ ready: true, issues: [] })
+    expect(current()).toBeNull()
   })
 
   it('只有文档级问题（没有可定位的对象，如空画布）：不弹；之后出现落在对象上的第一个问题才弹', () => {

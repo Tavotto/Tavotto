@@ -52,7 +52,7 @@ def review_reason(ops: list, plan: dict) -> str | None:
         return "check_failed"
     if any(_real_unknown(c) for c in plan.get("checks") or []):
         return "unverified"
-    if any(isinstance(o, dict) and o.get("op") == "add" for o in ops):
+    if any(isinstance(o, dict) and o.get("op") in ("add", "draw_svg", "edit_drawing") for o in ops):
         return "adds"
     return None
 
@@ -309,6 +309,7 @@ def run(
     reference: dict | None = None,
     outline: dict | None = None,
     reference_sent_first: bool = False,
+    shown_ops: list | None = None,
 ) -> dict:
     """第一版已出方案之后调。→ `{ops, unhandled, plan, screenshots_sent, reference_sent, review, coverage?}`（`plan` 是最终采用那版的方案）。**永不抛**（任何异常退回第一版）。
 
@@ -398,7 +399,7 @@ def run(
     try:
         proposal = ask(
             review_block(
-                ops,
+                ops if shown_ops is None else shown_ops,  # 给模型看的写法（选区写回 "selection"）
                 first_plan,
                 bool(images),
                 holders,

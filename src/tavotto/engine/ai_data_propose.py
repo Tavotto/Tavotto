@@ -44,6 +44,7 @@ from pathlib import Path, PurePosixPath
 
 from . import (
     ai_data_figure as adf,
+    ai_data_layout as layout_mod,
     ai_data_merge as merge_mod,
     ai_data_progress as progress,
     ai_data_purpose as purpose_mod,
@@ -1584,11 +1585,15 @@ def with_explicit_table(
     )
     if rel is None:
         return profile
+    header_row = (header_rows or {}).get(rel)
+    if region is not None and header_row is None:
+        # 块的第一格是图号（`Figure 6B`）、第二格才是列名：与列出这一块时读到的是同一行表头
+        header_row = layout_mod.titled_header(folder / PurePosixPath(rel), sheet, region)
     values = adf.inspect_data_source(
         folder / PurePosixPath(rel),
         sheet,
         v2=True,
-        header_row=(header_rows or {}).get(rel),
+        header_row=header_row,
         allow_large=True,
         region=region,
     )

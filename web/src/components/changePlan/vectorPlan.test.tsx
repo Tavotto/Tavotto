@@ -48,7 +48,7 @@ vi.mock('@/store/connectAiStore', async (importOriginal) => ({
 // 助手探测到的能力：方案卡开关开着（默认）
 import { useAiStore } from '@/store/aiStore'
 import { runVectorEdit } from '@/store/vectorPlanActions'
-import { VECTOR_TYPES, baselineHolds, diffOf, snapshotOf, vectorSelectionOf } from '@/lib/vectorEdit'
+import { VECTOR_TYPES, baselineHolds, diffOf, landedHolds, snapshotOf, vectorSelectionOf } from '@/lib/vectorEdit'
 import { TooltipProvider } from '../ui/Tooltip'
 import { ChangePlanCard } from './ChangePlanCard'
 import { ChangePlanDialog } from './ChangePlanDialog'
@@ -144,6 +144,20 @@ afterEach(() => {
   act(() => root.unmount())
   host.remove()
   vi.useRealTimers()
+})
+
+it('后端还在跑就一直等：画一张图要连问几次模型，十几分钟后回来的方案照样出卡', async () => {
+  getPlan.mockResolvedValue({ plan_id: 'vp1', state: 'running', phase: 'model' })
+  const key = runVectorEdit('画一幅示意图', ['t1'])!
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(13 * 60 * 1000)
+  })
+  expect(useChangePlanStore.getState().entries[key]?.status).toBe('generating')
+  getPlan.mockResolvedValue({ plan_id: 'vp1', state: 'ready', plan: RESULT })
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(1500)
+  })
+  expect(useChangePlanStore.getState().entries[key]?.status).toBe('ready')
 })
 
 it('选区判据：只认文字 / 箭头 / 形状 / 路径，子图与别的类型不算', () => {
@@ -1156,4 +1170,64 @@ it('没量到的子图上放的标注，说「放在第 N 张图外框…」', a
   const key = await runToReady(addResult({ unmeasured: { P1: 'export_failed' } }))
   await openDialog(key)
   expect(qa('[data-change-group]')[0].textContent).toContain('放在第 1 张图外框')
+})
+
+it('一步改了很多个对象：只点名第一个，相同的改动合成一行', async () => {
+  const { changeGroups } = await import('@/lib/vectorChanges')
+  const many = Array.from({ length: 269 }, (_, i) => obj({ id: `m${i}`, type: 'shape', x: i, y: 0, w: 1, h: 1, strokePt: 1, name: `珠子${i + 1}` }))
+  const snap = snapshotOf({ ...useDocumentStore.getState().doc, objects: many } as never, 'c')
+  const changes = many.map((o, i) => ({ id: o.id, field: 'fill', before: i < 200 ? '#ffffff' : '#000000', after: '#ff0000', op: 0 }))
+  const [g, ...rest] = changeGroups(snap, { ...RESULT, objects: many, changes, unhandled: [] })
+  expect(rest).toEqual([])
+  expect(g.subject).toContain('珠子1')
+  expect(g.subject).not.toContain('珠子2')
+  expect(g.subject).toContain('269')
+  // 改之前颜色不一：只写结果一行；全部改到了，不再重复数量
+  expect(g.lines.map((l) => [l.before?.text, l.after?.text, l.extra])).toEqual([[undefined, '#FF0000', undefined]])
+  // 改之前都一样：前后都写；只有一部分改了某一项：写几处
+  const same = changes.map((c) => ({ ...c, before: '#ffffff' }))
+  const [h] = changeGroups(snap, { ...RESULT, objects: many, changes: [...same, { id: 'm0', field: 'strokePt', before: 1, after: 2, op: 0 }], unhandled: [] })
+  expect(h.lines.map((l) => [l.before?.text, l.after?.text, l.extra])).toEqual([['#FFFFFF', '#FF0000', undefined], ['1 pt', '2 pt', '1 处']])
+})
+
+it('选中的太多、有几个没处理：卡上按码说一句，带数量', () => {
+  const [u] = unhandledViews({ kind: 'vector', vector: { result: { ...RESULT, unhandled: [{ code: 'selection_too_large', reason: 'x', count: 931 }] } } } as never)
+  expect(u.text).toContain('931')
+  expect(u.text).toContain('分批选中')
+})
+
+it('只新增、不改旧对象的方案：写进去之后不再算「待确认」（否则能再应用一次、画出两份）；删掉其中一个仍算已应用，全撤回才回到待确认', () => {
+  const snap = snapshotOf(doc().doc, 'c1')
+  const base = doc().doc.objects
+  const fresh = ['n1', 'n2'].map((id) => ({ ...base.find((o) => o.type !== 'panel')!, id }))
+  const added = { ...RESULT, objects: fresh, deleted: [], changes: [], reordered: false, order: undefined } as unknown as typeof RESULT
+  expect(baselineHolds(snap, added, base)).toBe(true)
+  expect(landedHolds(snap, added, base)).toBe(false)
+  for (const now of [[...base, ...fresh], [...base, fresh[0]]]) {
+    expect(baselineHolds(snap, added, now)).toBe(false)
+    expect(landedHolds(snap, added, now)).toBe(true)
+  }
+})
+
+it('一句话改整张机理图：预览画整页，提醒不算「没改」且整句显示，这次的关系可以核对', async () => {
+  const link = { n: 1, from: '泵', to: '储罐', what: '', issue: null, boxes: [[10, 10, 5, 1]] }
+  const note = '已按要求放在这里，但与常见结构不同，建议确认位置'
+  const key = await runToReady({ ...RESULT, ops: [{ op: 'edit_drawing', passes: [[]] }], unhandled: [{ reason: note, done: true }], links: [link] } as unknown as VectorEditResult)
+  const page = doc().doc.page
+  expect(previewPng).toHaveBeenCalledTimes(2)
+  for (const [seg] of previewPng.mock.calls) expect(seg).toMatchObject({ page_w_mm: page.w, page_h_mm: page.h })
+  render(
+    <>
+      <Live k={key} />
+      <ChangePlanDialog />
+    </>,
+  )
+  const card = q('[data-change-plan-card]')!
+  expect(card.textContent).toContain('改了 3 个对象')
+  expect(card.textContent).not.toContain('没改')
+  expect(q('[data-drawing-links-open]')).not.toBeNull()
+  act(() => useChangePlanStore.getState().openDialog(key))
+  const row = q('[data-change-plan-unhandled]')!
+  expect(row.textContent).toContain(note)
+  expect(row.querySelector('.truncate')).toBeNull()
 })

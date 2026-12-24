@@ -887,7 +887,7 @@ def style_plan(outline: dict) -> dict:
     elif explicit is None and not mapped and st.get("palette"):
         plan["warning"] = (
             "style.palette 只列了参考图的颜色，没给 palette_map（角色 → 色值），没法照搬，这次按画布样式变量；"
-            "要照搬参考图配色，请补上 palette_map 再调一次 tavotto_reference_outline。"
+            "要照搬参考图配色，请补上 palette_map 再交一次结构清单。"
         )
     if mapped and explicit is False:
         plan["warning"] = (

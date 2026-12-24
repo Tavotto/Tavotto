@@ -408,6 +408,44 @@ def _extend_unlabelled_ticks(axis, positions, step):
         axis.set_major_formatter(FixedFormatter(labels + [""] * len(extras)))
 
 
+def apply_colorbar_edge_marks(ax, edges, changed=(), applied=()):
+    """Retain each edge's pen when a shared tick edit changes a different property."""
+    from matplotlib.lines import TICKDOWN, TICKLEFT, TICKRIGHT, TICKUP
+
+    horizontal = "top" in edges
+    axis = ax.xaxis if horizontal else ax.yaxis
+    neg, pos, both = (TICKDOWN, TICKUP, "|") if horizontal else (TICKLEFT, TICKRIGHT, "_")
+    for side, edge in edges.items():
+        if not edge["visible"] or edge["direction"] == "none":
+            continue
+        near = side in ("left", "bottom")
+        ticks = axis.get_major_ticks()
+        if not ticks:
+            continue
+        for tick in ticks:
+            mark = tick.tick1line if near else tick.tick2line
+            if "direction" not in changed:
+                marker = {
+                    "inout": both,
+                    "in": pos if near else neg,
+                    "out": neg if near else pos,
+                }[edge["direction"]]
+                mark.set_marker(marker)
+            if "length" not in changed:
+                mark.set_markersize(edge["length"])
+            if "width" not in changed:
+                mark.set_markeredgewidth(edge["width"])
+            if "mark_color" not in changed:
+                mark.set_markeredgecolor(edge["color"])
+        # These scale marks and their ruling share a pen. The independent
+        # swatch outline remains under the colourbar's outline controls.
+        mark = ticks[0].tick1line if near else ticks[0].tick2line
+        if "mark_color" in changed and (ax.get_gid(), f"spine_{side}_color") not in applied:
+            ax.spines[side].set_edgecolor(mark.get_markeredgecolor())
+        if "width" in changed and (ax.get_gid(), f"spine_{side}_linewidth") not in applied:
+            ax.spines[side].set_linewidth(mark.get_markeredgewidth())
+
+
 def apply_minor_tick_ratio(axis, ratio, geometry):
     from tavotto.engine.chartmodel import minor_tick_arm, tick_mark_arms
 
@@ -458,6 +496,106 @@ def typographic_extents(face_key):
     except (OSError, TTLibError, KeyError, IndexError, struct.error):
         pass
     return 0, 0
+
+
+@lru_cache(maxsize=128)
+def _device_extents(path, face_index, em):
+    """Square-pixel ascent and descent from the regular face."""
+    from fontTools.ttLib import TTFont, TTLibError
+
+    try:
+        with TTFont(path, fontNumber=face_index, lazy=True) as font:
+            if "VDMX" not in font:
+                return None
+            table = font["VDMX"]
+            for ratio in table.ratRanges:
+                if ratio["yStartRatio"] <= ratio["xRatio"] <= ratio["yEndRatio"]:
+                    group = table.groups[ratio["groupIndex"]]
+                    if em in group:
+                        top, bottom = group[em]
+                        height = top - bottom
+                        if 0 < em <= height <= 3 * em:
+                            return top, -bottom
+    except (OSError, TTLibError, KeyError, IndexError, struct.error):
+        pass
+    return None
+
+
+def _device_cell(path, face_index, em, *, include_leading=True):
+    extents = _device_extents(path, face_index, em)
+    if extents:
+        height = sum(extents)
+        return height + (height - em) if include_leading else height
+    return None
+
+
+def _scale_face(label):
+    """The regular family sets the strip geometry even for bold or italic labels."""
+    from matplotlib import font_manager
+
+    prop = font_manager.FontProperties(family=label.get_fontfamily())
+    try:
+        path = font_manager.findfont(prop, fallback_to_default=False)
+    except ValueError:
+        return None
+    return str(path), getattr(path, "face_index", 0)
+
+
+def scale_label_cell(label, em, *, include_leading=True):
+    if face := _scale_face(label):
+        return _device_cell(*face, em, include_leading=include_leading)
+    return None
+
+
+def place_scale_title(ax, gap, *, pinned=False):
+    # A single end swatch shifts the centre of the numbered mesh. The title
+    # belongs to the whole strip, including both extensions outside the axes.
+    bounds = ax.spines["outline"].get_path().get_extents()
+    center = (bounds.xmin + bounds.xmax) / 2
+    if not pinned:
+        ax.title.set_x(center)
+    if gap is None:
+        return
+    # Matplotlib anchors a title on its baseline. The shared style measures
+    # the clearance to the bottom of the font cell, including its descent.
+    if cell := getattr(ax.title, "_tavotto_scale_cell", None):
+        from matplotlib.transforms import ScaledTranslation
+
+        from .chartmodel import colorbar_font_metrics, device_font_em
+
+        unit = cell["unit_pt"]
+        metrics = colorbar_font_metrics(cell, ax.title.get_fontsize())
+        ascent, descent = (unit * n for n in metrics[:2])
+        # Displacements use the reference grid even when the title's own
+        # face has a different ascent (e.g. a serif title beneath a strip).
+        if getattr(ax.title, "_tavotto_below_scale", False) and (face := _scale_face(ax.title)):
+            em = device_font_em(ax.title.get_fontsize(), unit, cell.get("em_scale"))
+            extents = _device_extents(*face, em)
+            ascent = unit * (extents[0] if extents else round(font_box(ax.title)[0] / unit))
+        dx, dy = (unit * round(value * sum(metrics)) for value in cell["offset"])
+    elif pinned:
+        return
+    else:
+        ascent, descent = font_box(ax.title)
+    below = getattr(ax.title, "_tavotto_below_scale", False)
+    edge = bounds.ymin if below else bounds.ymax
+    clearance = -gap - ascent if below else gap + descent
+    if pinned:
+        # Save the undisplaced anchor after the final strip geometry and
+        # font edits. A drag pins the text but must not erase that reference.
+        # Resolve the same attachment and endcap shrink as the next draw.
+        locator = ax.get_axes_locator()
+        frame = locator(ax, None) if locator else ax.get_position()
+        x = frame.x0 + center * frame.width
+        y = frame.y0 + edge * frame.height + clearance / (72 * ax.figure.get_figheight())
+        return [x, 1 - y]
+    ax.title.set_y(edge)
+    ax._set_title_offset_trans(clearance)
+    if cell:
+        # The clearance belongs to the strip, while the signed displacement
+        # follows the live title size. Rebuild from the baseline on every replay.
+        shift = ScaledTranslation(dx / 72, -dy / 72, ax.figure.dpi_scale_trans)
+        ax.title.set_transform(ax.title.get_transform() + shift)
 
 
 def _tick_label_span(label, renderer):
@@ -688,7 +826,7 @@ def _install_bottom_titles(clearances):
         ax.xaxis.label = title
 
 
-def _place_bottom_xlabel(ax, clearance, renderer, *, automatic_spacing=True):
+def _place_bottom_xlabel(ax, clearance, renderer, extra_row=0, *, automatic_spacing=True):
     """Position the baseline using the live fonts and the near major tick's arm length."""
     from matplotlib.transforms import IdentityTransform, ScaledTranslation
 
@@ -721,7 +859,9 @@ def _place_bottom_xlabel(ax, clearance, renderer, *, automatic_spacing=True):
         return
 
     gap = max((_tick_label_span(label, renderer) for label in labels), default=0)
-    gap += _title_arm_clearance(major, major.tick2line if top_side else major.tick1line, clearance)
+    gap += extra_row + _title_arm_clearance(
+        major, major.tick2line if top_side else major.tick1line, clearance
+    )
     # The shared inspector edits a top-aligned Text. Translate its native
     # baseline to that anchor using the same vector font metrics as the SVG.
     probe = copy.copy(title)
@@ -922,6 +1062,68 @@ def hide_scale_marks(hidden_scales):
             axis.get_offset_text().set_visible(False)
 
 
+def _apply_binned_ranges(runtime, state, edits, scales):
+    """Let the shared handlers resolve both bounds before redrawing a discrete scale."""
+    from contextlib import ExitStack
+
+    import numpy as np
+    from matplotlib.ticker import FixedLocator
+
+    from .chartmodel import scaled_boundaries
+
+    # A single edit can move the whole range beyond the former maximum.
+    # A redraw between setters would make Matplotlib autoscale that temporary
+    # inverted pair, overwriting one of the two requested values.
+    affected = set()
+    for edit in edits:
+        if edit["prop"] in ("vmin", "vmax"):
+            artist = state.resolve(edit["gid"])
+            target = getattr(getattr(artist, "cb", None), "mappable", artist)
+            affected.add(getattr(target, "norm", None))
+    groups = {}
+    for image, bar, spec in scales:
+        if image.norm in affected:
+            groups.setdefault(image.norm, []).append((image, bar, spec))
+    with ExitStack() as stack:
+        for norm, members in groups.items():
+            stack.enter_context(norm.callbacks.blocked(signal="changed"))
+            for image, _, _ in members:
+                stack.enter_context(image.callbacks.blocked(signal="changed"))
+        warnings = runtime.overrides.apply(state, edits)
+
+    for norm, members in groups.items():
+        original = members[0][2]["levels"]
+        if (norm.vmin, norm.vmax) != (original[0], original[-1]):
+            try:
+                levels = scaled_boundaries(original, norm.vmin, norm.vmax)
+            except ValueError as exc:
+                raise ChartManifestError("chart_manifest_patches_invalid", str(exc)) from exc
+            norm.boundaries = np.asarray(levels)
+            for image, bar, spec in members:
+                if update := getattr(image, "_tavotto_set_levels", None):
+                    update(levels)
+                if bar is not None:
+                    ticks = scale_ticks(spec, levels)
+                    bar.locator = FixedLocator(ticks)
+        # All artists sharing this norm, including a colourbar and every
+        # linked series, now see the same complete limits and colour map.
+        norm.callbacks.process("changed")
+    return warnings
+
+
+def scale_ticks(spec, levels):
+    """Follow the selected boundary indices or a fixed number of divisions."""
+    if count := spec.get("colorbar_tick_count"):
+        from .chartmodel import evenly_spaced_ticks
+
+        return evenly_spaced_ticks(levels, count)
+    if "colorbar_ticks" in spec:
+        slots = dict(zip(spec["levels"], levels, strict=True))
+        return [slots[t] for t in spec["colorbar_ticks"]]
+    stride = max(1, (len(levels) - 1 + 5) // 6)
+    return [*levels[:-1:stride], levels[-1]]
+
+
 def _sync_tick_pens(ax, pens, applied):
     """Apply the current axis pen to linked marks and labels after all edits."""
     ax.grid_color_edited = (ax.get_gid(), "grid_color") in applied
@@ -1063,12 +1265,17 @@ def render_scaffold(
     axis_inks=(),
     tick_length_ratios: dict | None = None,
     tick_geometries: dict | None = None,
+    binned_scales=(),
+    independent_scale_edges: dict | None = None,
+    scale_title_gaps: dict | None = None,
     xlabel_clearances: dict | None = None,
     tick_clearances=(),
     date_tick_units=(),
     ylabels: dict | None = None,
     top_xlabels=(),
+    font_cells=None,
     guide_labels=(),
+    label_tables=None,
     unlabelled_ticks=(),
     row_tables=None,
     panel_ticks=None,
@@ -1084,14 +1291,19 @@ def render_scaffold(
     series_anchors: dict | None = None,
     grouped_lines: dict | None = None,
     linked_line_styles: dict | None = None,
+    band_label_groups=(),
     bar_value_labels=(),
+    sector_label_inks=(),
     line_label_colors: dict | None = None,
     linked_error_pens: set | None = None,
     grid_strokes=(),
     marker_geometry=(),
     column_symbols=(),
+    relative_marker_edges=(),
+    mean_marker_groups=(),
     range_views=(),
     shared_x_ranges=(),
+    translated_range=None,
     hidden_data_artists=(),
     empty_bars=(),
     hidden_scales=None,
@@ -1218,6 +1430,14 @@ def render_scaffold(
             if defaults := getattr(axis, "_tavotto_scale_defaults", None):
                 scale_defaults[axis] = defaults
                 edits = defaults.scale_edits(edits, f"axes_{index}", dim, axis)
+        if getattr(ax, "_rulers", None):
+            from .chartmodel import linked_ruler_edits
+
+            edits = list(linked_ruler_edits(edits, f"axes_{index}", expand=True))
+        if rim := (getattr(ax, "_angular_ticks", None) or {}).get("rim"):
+            from .chartmodel import linked_arc_edits
+
+            edits = list(linked_arc_edits(edits, f"axes_{index}", rim["minor_ratio"], expand=True))
     if mirrored_axis_pens:
         # Apply shared properties through the ordinary override path, so the
         # inspector and the rendered stroke report the same accepted value.
@@ -1251,12 +1471,23 @@ def render_scaffold(
             ):
                 edits[i] = with_patch_value(edit, opacity_level(value, steps) / steps)
     range_edits = []
+    if translated_range:
+        from .chartregions import translated_range_edits
+
+        range_edits = translated_range_edits(*translated_range, edits)
+        edits.extend(range_edits)
     if shared_x_ranges:
         from .chartregions import shared_x_edits
 
         range_edits = shared_x_edits(shared_x_ranges, edits)
         edits.extend(range_edits)
-    warnings = runtime.overrides.apply(state, edits)
+    for _, bar, _ in binned_scales:
+        if bar is not None and bar.ax in (independent_scale_edges or {}):
+            runtime.overrides.colorbarmodel.keep_tick_sides_on_update(bar)
+    if binned_scales and any(e["prop"] in ("vmin", "vmax") for e in edits):
+        warnings = _apply_binned_ranges(runtime, state, edits, binned_scales)
+    else:
+        warnings = runtime.overrides.apply(state, edits)
     if range_views:
         from .chartregions import constrain_range_heights, follow_range_views
 
@@ -1266,13 +1497,36 @@ def render_scaffold(
         range_edits = follow_range_views(range_views, state)
     for axis, defaults in scale_defaults.items():
         defaults.apply_break(axis, (tick_geometries or {}).get(axis, {}))
+    # Updating a mappable or the ends of its colour bar can reset the
+    # locator after the tick editor ran. Apply the shared tick model to the
+    # final boundaries, regardless of the order of the overrides.
+    for image, bar, spec in binned_scales:
+        if bar is not None and state.applied:
+            from matplotlib.ticker import FixedLocator
+
+            dim = "x" if bar.orientation == "horizontal" else "y"
+            original = scale_ticks(spec, image.norm.boundaries.tolist())
+            runtime.tickmodel.replay_tick_model(bar.ax, dim, state, FixedLocator(original))
+    scale_font_sizes = {}
     for ax in ordered_axes(fig)[0]:
         # A native scale can supply a family directly, bypassing font overrides.
         # Apply the shared fallback to the final text before measuring it.
         if runtime.manifest._CJK_CHAR.search(ax.title.get_text()):
             runtime.overrides.ensure_text_fallback(ax.title)
+        if layout_scale := getattr(ax, "_tavotto_scale_layout", None):
+            if (size := layout_scale(state.applied)) is not None:
+                scale_font_sizes[ax.get_gid()] = size
         if pens := getattr(ax, "_tavotto_tick_pens", None):
             _sync_tick_pens(ax, pens, state.applied)
+        # Earlier projected charts stored the depth font on the ordinate. Inherit
+        # only the attributes absent from this replay, independent of patch order.
+        if source := getattr(getattr(ax, "zaxis", None), "_tavotto_font_source", None):
+            template = source.get_major_ticks(1)[0].label1
+            gid = f"{ax.get_gid()}.zticks"
+            if (gid, "fontsize") not in state.applied:
+                ax.zaxis.set_tick_params(labelsize=template.get_fontsize())
+            if (gid, "fontfamily") not in state.applied:
+                ax.zaxis.set_tick_params(labelfontfamily=template.get_fontfamily())
     if label_visibility_groups:
         membership = {
             label: index for index, group in enumerate(label_visibility_groups) for label in group
@@ -1414,6 +1668,10 @@ def render_scaffold(
         if (gid, prop) not in state.applied:
             source = opposite_spines.get(spine, spine)
             ax.tick_params(axis=dim, which=level, **{attr: source.get_edgecolor()})
+    if mean_marker_groups:
+        from . import chartmeanmarkers
+
+        chartmeanmarkers.sync(mean_marker_groups, state, edits)
     if linked_line_styles or linked_error_pens:
         _apply_linked_pens(
             linked_line_styles or {},
@@ -1437,6 +1695,8 @@ def render_scaffold(
             )
         for line, markers in marker_geometry:
             chartconnections.apply_marker_geometry(line, markers)
+    for line, ratio in relative_marker_edges:
+        line.set_markeredgewidth(line.get_markersize() * ratio)
 
     if panel_ticks:
         from . import chartbars
@@ -1456,6 +1716,27 @@ def render_scaffold(
         for note, bar in bar_value_labels:
             label = ownership["text:" + note["id"]]
             chartbars.position_value_label(label, note, bar, state.applied)
+    for label, wedge, ink_for in sector_label_inks:
+        if (label.get_gid(), "color") not in state.applied:
+            label.set_color(ink_for(wedge.get_facecolor()))
+    for labels in band_label_groups:
+        # Text and visibility are per member. A group pen has one effective
+        # value per property, following the last applied edit to any member.
+        by_gid = {label.get_gid(): label for label in labels}
+        latest = {}
+        for edit in edits:
+            gid, prop = edit["gid"], edit["prop"]
+            if (
+                gid in by_gid
+                and (gid, prop) in state.applied
+                and prop in ("fontsize", "weight", "color", "bbox_visible")
+            ):
+                latest[prop] = by_gid[gid]
+        for prop, source in latest.items():
+            read, apply = runtime.overrides.HANDLERS["text", prop]
+            value = read(source)
+            for label in labels:
+                apply(label, value)
     if line_label_colors:
         explicit = {gid_roles.get(gid) for gid, prop in state.applied if prop == "color"}
         for role, line in line_label_colors.items():
@@ -1565,6 +1846,30 @@ def render_scaffold(
         distance = _arm_clearance(tick, line, clearance)
         axis.set_tick_params(which="major", pad=distance - tick.get_tick_padding())
     title_anchors = {}
+    for ax, (gap, pen) in (scale_title_gaps or {}).items():
+        gid = ax.title.get_gid()
+        if pen is not None:
+            gap += (ax.spines["outline"].get_linewidth() - pen) / 2
+        anchor = place_scale_title(ax, gap, pinned=(gid, "pos_frac") in state.applied)
+        if anchor is not None:
+            # The colourbar locator can still shrink the mesh for the
+            # endcaps at draw time. Keep a dragged title in page coordinates.
+            ax.title.set_transform(fig.transFigure)
+            runtime.overrides._place_text(ax.title, state.applied[gid, "pos_frac"])
+            title_anchors[gid] = anchor
+    # Matplotlib resets both markers to the common pen when tick_params changes
+    # just length, width or padding. Keep the independent properties after replay.
+    for ax, edges in (independent_scale_edges or {}).items():
+        dim = "x" if "top" in edges else "y"
+        tick_gid = f"{ax.get_gid()}.{dim}ticks"
+        changed = {prop for gid, prop in state.applied if gid == tick_gid}
+        apply_colorbar_edge_marks(ax, edges, changed, state.applied)
+        if state.applied.get((tick_gid, "visible")) is False and any(
+            edge["labels"] for edge in edges.values()
+        ):
+            # A bound scale keeps its labelled side even when all its
+            # numbers are switched off. Its grid can offer Show in the tree.
+            getattr(ax, dim + "axis")._tavotto_grid_locator_fields = {"visible"}
     if tick_length_ratios:
         # Read the actual major marker after replay. A direct minor-length edit
         # takes precedence over a source's automatic per-arm size relationship.
@@ -1577,7 +1882,32 @@ def render_scaffold(
     for line, label in guide_labels:
         line.place_caption(label, state.applied)
     fixed_title_y = []
-    if xlabel_clearances or top_xlabels or ylabels:
+    for label, (x, y, edge, base, attachment) in (font_cells or {}).items():
+        if attachment:
+            # Only the anchor follows the axes. Label offsets and the distance
+            # to the baseline remain physical lengths when the axes resize.
+            host, before, anchor = attachment
+            after = host.get_position()
+            x += after.x0 - before.x0 + anchor["x"] * (after.width - before.width)
+            y -= after.y0 - before.y0 + anchor["y"] * (after.height - before.height)
+        if base:
+            from .chartmodel import ternary_base_clearance, tick_mark_arms
+
+            axis, unit = base
+            tick = axis.get_major_ticks(1)[0]
+            direction = tick.get_tickdir()
+            arm = tick.tick1line.get_markersize() / tick_mark_arms(direction)
+            outside = tick.tick1line.get_visible() and direction in ("out", "inout")
+            y += ternary_base_clearance(tick.label1.get_size(), arm, outside, unit) / (
+                72 * fig.get_figheight()
+            )
+        ascent, descent = font_box(label)
+        baseline = y + (ascent if edge == "top" else -descent) / (72 * fig.get_figheight())
+        gid = label.get_gid()
+        title_anchors[gid] = [x, baseline]
+        if (gid, "pos_frac") not in state.applied:
+            label.set_position((x, 1 - baseline))
+    if xlabel_clearances or top_xlabels or ylabels or label_tables:
         from matplotlib.backends.backend_svg import RendererSVG
 
         renderer = RendererSVG(*scene_size, io.StringIO())
@@ -1589,12 +1919,24 @@ def render_scaffold(
                     ax.yaxis.set_label_coords(
                         point[0], 1 - point[1], transform=ax.figure.transFigure
                     )
+        table_heights = {}
+        for ax, (inner, padding_em) in (label_tables or {}).items():
+            major = ax.xaxis.get_major_ticks(1)[0]
+            labels = inner.xaxis.get_ticklabels()
+            arm = major.get_tick_padding() if major.tick1line.get_visible() else 0
+            pad = major.get_pad()
+            inset = padding_em * max((label.get_fontsize() for label in labels), default=0)
+            inner.tick_params(axis="x", which="major", pad=pad + arm + inset)
+            height = inset + max((_tick_label_span(label, renderer) for label in labels), default=0)
+            table_heights[ax] = height
+            ax.tick_params(axis="x", which="major", pad=pad + height)
         for ax, clearance in (xlabel_clearances or {}).items():
             gid = ax.xaxis.label.get_gid()
             if placement := _place_bottom_xlabel(
                 ax,
                 clearance,
                 renderer,
+                table_heights.get(ax, 0),
                 automatic_spacing=(gid, "linespacing") not in state.applied,
             ):
                 point, fixed_y = placement
@@ -1749,6 +2091,7 @@ def render_scaffold(
     _retain_owned_elements(manifest, gid_roles, state)
     result = {
         "fragment": fragment,
+        **({"scale_font_sizes": scale_font_sizes} if scale_font_sizes else {}),
         **({"title_anchors": title_anchors} if title_anchors else {}),
         **({"fixed_title_y": fixed_title_y} if fixed_title_y else {}),
         **({"range_view_edits": range_edits} if range_edits else {}),

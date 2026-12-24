@@ -3286,7 +3286,7 @@ def _special_problems(entry, recipe: FigureRecipe, values) -> list[Problem]:
         _special_recipe(entry, recipe.special, recipe.special_cols), why=recipe.why
     ) != replace(recipe, convention=None):
         return [Problem("roles_invalid", "special_cols")]
-    if values is not None and (recipe.special, recipe.special_cols) not in special_mod.readings(
+    if values is not None and (recipe.special, recipe.special_cols) not in _special_readings(
         values
     ):
         return [Problem("roles_invalid", "special_cols")]
@@ -4508,6 +4508,9 @@ def _owners(s: adf.DataSummary, skip: set[str]) -> dict[str, str | None]:
         elif adf._cjk_error_core(e):
             # 已写明修饰哪个测量量，但表里没有搭档；不能降级为通用误差列。
             out[e] = None
+        elif adf._layer_error(e, [o for o in s.columns if o != e])[0]:
+            # 分组表头下的误差列只修饰同一组的列；组里没有测量值就不配，不借别组的。
+            out[e] = None
         elif len(measures) == 1:
             # 唯一的「测量列」若叫 n / count，多半是样本量、误差列修饰的是别的列（`group, value, sd, n` 里 `value` 被当横轴 / 标签时）：不猜
             only = measures[0]
@@ -4778,7 +4781,10 @@ def _resolve_roles_raw(
         cats = [
             c
             for c in cats
-            if c in asked or (at := adf.layer_of(c)) is None or not adf.layer_stat_leaf(at[1])
+            if c in asked
+            or c == picks.get("group")  # 点名当分组的照用
+            or (at := adf.layer_of(c)) is None
+            or not adf.layer_stat_leaf(at[1])
         ]
     cats_all = list(cats)
     # 点名的横轴是文字列（模型建议 / 调用方给的 `picks.x`）：文字列不是有序横轴、更不是测量值——它只能当类别横轴（比较类图）。
@@ -5839,7 +5845,16 @@ def convention_of(recipe: FigureRecipe, values: adf.DataSummary | None) -> str |
         )
     if recipe.family == "relationship" and recipe.color is None and recipe.x is not None:
         points_only = [layer.mark for layer in recipe.layers] == ["points"]
-        return "phasor" if points_only and conventions.phasor(recipe.x, recipe.y[0]) else None
+        if not (points_only and conventions.phasor(recipe.x, recipe.y[0])):
+            return None
+        # 取值要在 0–1 里（右栏点出来的同名列也一样）：出了这个范围，半圆和它的坐标范围都说不通
+        if values is not None and values.large is None:
+            v = _Values(values)
+            if any(
+                a is not None and not 0 <= a <= 1 for c in (recipe.x, *recipe.y) for a in v.nums(c)
+            ):
+                return None
+        return "phasor"
     if values is None or recipe.family != "trend" or recipe.stack or recipe.x is None:
         return None
     x, ys = recipe.x, recipe.y
@@ -5883,6 +5898,12 @@ def default_candidates(
     cells: dict[str, CellRule] | None = None,
 ) -> Candidates | NeedsChoice | MixedCells:
     """见 `_default_candidates_core`；数值矩阵（`heatmap_columns`）在常规备选之后多给一张热图（`_with_heatmap`）。"""
+    # 用户在右栏点了「数据排布」且形状成立（不成立当没点，与 `_default_candidates_core` 一致）：按名字 / 形状换首选图的几条都让路
+    asked = (picks or {}).get("wide")
+    laid_out = values is not None and (
+        (asked == "groups" and wide_groups(values) is not None)
+        or (asked == "xy_pairs" and xy_pairs(values) is not None)
+    )
     by_name = (
         not cells
         and not any(
@@ -5913,8 +5934,8 @@ def default_candidates(
     if not cells and (picks or {}).get("replicates") != "off":
         out = _with_special(profile, out, table, sheet, confirmed, hint, values, dict(picks or {}))
     if isinstance(out, Candidates) and out.items:
-        if not cells and out.items[0].recipe.special is None:
-            out = _with_forest(profile, out, confirmed, values, dict(picks or {}))
+        if not cells and not laid_out and out.items[0].recipe.special is None:
+            out = _with_forest(profile, out, confirmed, hint, values, dict(picks or {}))
             out = _with_agreement(profile, out, confirmed, values, dict(picks or {}))
             out = _with_grouped_error(profile, out, confirmed, values, dict(picks or {}))
             out = _with_peak_fit(profile, out, confirmed, values, dict(picks or {}))
@@ -5922,8 +5943,8 @@ def default_candidates(
             out = _with_subjects(profile, out, confirmed, values, dict(picks or {}))
             out = _with_total_error(profile, out, confirmed, values, dict(picks or {}))
             out = _with_conditions(profile, out, confirmed, hint, values, dict(picks or {}))
-            if (picks or {}).get("wide") == "groups":
-                out = _with_two_factors(profile, out, confirmed, values)
+        if not cells and (picks or {}).get("wide") == "groups":
+            out = _with_two_factors(profile, out, confirmed, values)
         out = _with_conventions(out, values)
     if isinstance(out, Candidates) and out.items and not cells:
         return _with_heatmap(profile, out, confirmed, hint, values, dict(picks or {}))
@@ -5950,6 +5971,13 @@ def _special_picks_ok(picks: dict, rec: FigureRecipe) -> bool:
     )
 
 
+def _special_readings(values: adf.DataSummary | None) -> list[tuple[str, tuple]]:
+    """`ai_data_special.readings`，配上本模块的判据（那边不引用本模块）。"""
+    return special_mod.readings(
+        values, error_columns=error_columns, peak_fit_columns=peak_fit_columns
+    )
+
+
 def named_figure(
     entry: adf.TableEntry, values: adf.DataSummary | None, hint: str | None, picks: dict
 ) -> bool:
@@ -5971,7 +5999,7 @@ def named_figure(
         want.append((f[0], tuple(f[1])))
     if values.layout == "wide" and conventions.subjects(tuple(values.columns[1:])):
         want.append((values.columns[0], tuple(values.columns[1:])))
-    if not want and not special_mod.readings(values):
+    if not want and not _special_readings(values):
         return False
     if adf._mentioned(hint or "", values.columns):
         return False
@@ -6005,7 +6033,7 @@ def _with_special(
 ):
     """列名写明角色的专业图（`ai_data_special.readings`）排第一；`KEEP_OTHERS` 里的保留其余画法，别的几种（桑基、网络、蜂群……）其余画法是把角色当普通列
     画出来的，不留。饼图只排在最后。常规规则还在问列角色、或画不出时也由它接手。话里点名了列、右栏选了别的列、过不了校验 = 原样返回。"""
-    found = special_mod.readings(values)
+    found = _special_readings(values)
     if not found or confirmed.design in ("paired", "repeated"):
         return out
     if isinstance(out, Candidates):
@@ -6064,15 +6092,31 @@ def _with_forest(
     profile: adf.FolderProfile,
     cands: Candidates,
     confirmed: Confirmed,
+    hint: str | None,
     values: adf.DataSummary | None,
     picks: dict,
 ) -> Candidates:
-    """表里已有估计值与置信区间（`interval_columns`）：森林图排第一，其余画法照旧在后。右栏选了别的列、或过不了校验 = 原样返回。"""
+    """表里已有估计值与置信区间（`interval_columns`）：森林图排第一，其余画法照旧在后。右栏选了或话里点名了别的列、或过不了校验 = 原样返回。"""
     found = interval_columns(values)
     if found is None or confirmed.design in ("paired", "repeated"):
         return cands
     name, cols = found
-    y = picks.get("y")
+    said = _hint_picks(values, hint, picks)
+    # 话里直接点名的数值列（`_hint_picks` 不一定落成横轴 / 纵轴）：点了森林图画不到的列 = 照他说的画
+    named = {
+        c
+        for c in adf._mentioned(hint or "", values.columns)
+        if numeric_like(values.per_column[c]) and not conventions.null_column(c, [0.0], [-1.0])
+    }
+    if named - set(cols):
+        return cands
+    y = said.get("y")
+    if "y" not in picks and isinstance(y, list) and set(y) <= set(cols):
+        said = {**said, "y": None}
+    # 话里说「估计值放横轴」正是森林图的画法
+    if "x" not in picks and said.get("x") == cols[0] and said.get("y") in (None, cols[0]):
+        said = {**said, "x": None}
+    picks, y = said, said.get("y")
     if isinstance(y, list) and cols[0] in y and set(y) <= set(cols):
         picks = {**picks, "y": None}
     elif y == cols[0]:
@@ -6113,14 +6157,24 @@ def _with_agreement(
     values: adf.DataSummary | None,
     picks: dict,
 ) -> Candidates:
-    """Bland-Altman 的表（`agreement_columns`）：只给「差值对均值的散点 + 三条水平线」。右栏选了别的列、或过不了校验 = 原样返回。"""
+    """Bland-Altman 的表（`agreement_columns`）：只给「差值对均值的散点 + 三条水平线」。右栏选了别的列 / 不要横轴 / 别的数据排布、
+    或过不了校验 = 原样返回。"""
     found = agreement_columns(values)
     if found is None or confirmed.design in ("paired", "repeated"):
+        return cands
+    # 「数据排布」成立才算数（不成立当没点，与 `_default_candidates_core` 同一口径）
+    wide = picks.get("wide")
+    if (wide == "groups" and wide_groups(values)) or (
+        wide == "xy_pairs" and (cands.roles or {}).get("wide") == "xy_pairs"
+    ):
+        return cands
+    if picks.get("x") == "none":  # `_heatmap_picks_ok` 把它当不冲突，这里横轴就是均值列
         return cands
     x, y, refs = found
     if picks.get("y") == y:
         picks = {**picks, "y": None}
-    if not _heatmap_picks_ok(picks, x, (y,)):
+    # 横轴是数值轴：右栏明确「不要横轴」就不抢排第一（热图那类名字列作横轴的不受限）
+    if picks.get("x") == "none" or not _heatmap_picks_ok(picks, x, (y,)):
         return cands
     entry = next(
         (
@@ -6208,7 +6262,8 @@ def _with_peak_fit(
     if found is None or confirmed.design in ("paired", "repeated"):
         return cands
     x, ys, how = found
-    if not _heatmap_picks_ok(picks, x, ys):
+    # 同 `_with_agreement`：明确「不要横轴」不许被分峰图改回第一列
+    if picks.get("x") == "none" or not _heatmap_picks_ok(picks, x, ys):
         return cands
     entry = next(
         (
@@ -7244,11 +7299,24 @@ def _default_candidates_core(
                 grp(alts[-1])
         lines = groups[before_lines:]
         # 阻抗谱的弧线配一条回归直线没有意义：不给
-        if (
-            roles.x_numeric
-            and "relationship" in ok_families
-            and not conventions.nyquist(x, roles.ys)
-        ):
+        arc = conventions.nyquist(x, roles.ys)
+        if arc and x_independent:
+            # 折线已经拿掉（横轴判为测量值）：留一张不带拟合线的散点，不出零备选
+            grp(
+                (
+                    "scatter",
+                    _recipe(
+                        entry,
+                        "scatter",
+                        "relationship",
+                        [("points", "none", "main")],
+                        [y],
+                        x=x,
+                        **({"group": cats[0]} if cats else {}),
+                    ),
+                )
+            )
+        if roles.x_numeric and "relationship" in ok_families and not arc:
             if identity:
                 grp(
                     (

@@ -1,9 +1,9 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { t as translate } from '@/i18n'
 import { paletteById, paletteSource, type CatalogPalette } from '@/lib/palette/catalog'
 import { canvasSlots, type ColorGroup } from '@/lib/palette/colorKeys'
-import { VISIONS, type Vision } from '@/lib/palette/cvd'
+import { contrastRatio, VISIONS, type Vision } from '@/lib/palette/cvd'
 import { colorForSlot, evaluate, rankPalettes, type RankedPalette } from '@/lib/palette/rank'
 import { currentGroupColors, currentSeriesColors } from '@/lib/palette/currentColors'
 import { cn } from '@/lib/utils'
@@ -24,7 +24,11 @@ import {
 } from '@/store/palettePreviewStore'
 import { useCvdPreviewStore } from '@/store/cvdPreviewStore'
 import { Badge } from '../ui/Badge'
-import { Button } from '../ui/Button'
+import { Button, IconButton } from '../ui/Button'
+import { Popover } from '../ui/Popover'
+import { Tip } from '../ui/Tooltip'
+import { Check, Copy } from '@/components/ui/icons'
+import { ICON_SIZE } from '@/components/ui/Icon'
 import { Section } from '../ui/Field'
 import { Select, type SelectOption } from '../ui/Select'
 import { SearchSelect } from '../ui/SearchSelect'
@@ -74,17 +78,52 @@ function Swatches({ colors, max = 6 }: { colors: readonly string[]; max?: number
  * 一组的颜色：还没选方案时是它**此刻在图上的真实颜色**，几张图里用了不同颜色就叠成几颗（正是要统一的那几组）；
  * 选了方案是方案给它的颜色。读不出颜色 / 超出色数是一圈虚线。
  */
-function GroupDots({ colors }: { colors: readonly string[] }) {
-  return (
+function GroupDots({ colors, copied, onCopy }: {
+  colors: readonly string[]
+  copied: string | null
+  onCopy: (value: string) => void
+}) {
+  const value = colors.join(', ')
+  const first = colors[0]
+  const isCopied = !!first && copied === value
+  const dots = (
     <span aria-hidden data-palette-dot className="flex w-5 shrink-0 items-center -space-x-1">
       {colors.length ? (
-        colors.slice(0, 3).map((c) => (
-          <span key={c} className="size-3 shrink-0 rounded-full inset-ring inset-ring-border-strong" style={{ background: c }} />
+        colors.slice(0, 3).map((c, i) => (
+          <span
+            key={c}
+            className={cn('size-3 shrink-0 rounded-full inset-ring inset-ring-border-strong transition-transform', i === 0 && isCopied && 'scale-125')}
+            style={{ background: c }}
+          />
         ))
       ) : (
         <span className="size-3 shrink-0 rounded-full border border-dashed border-ink-faint" />
       )}
     </span>
+  )
+  if (!first) return dots
+  return (
+    <Tip label={pp('copyColorHint', { color: value })} tone="light">
+      <button
+        type="button"
+        data-palette-copy-dot
+        aria-label={pp('copyColor', { color: value })}
+        className="group/dot relative inline-flex h-5 w-5 shrink-0 items-center rounded-full"
+        onClick={() => onCopy(value)}
+      >
+        <span
+          aria-hidden
+          className="pointer-events-none absolute left-0 top-1/2 size-3 -translate-y-1/2 rounded-full opacity-0 transition-opacity group-hover/dot:opacity-100 group-focus-visible/dot:opacity-100"
+          style={{ boxShadow: `0 0 0 3px color-mix(in srgb, ${first} 30%, transparent)` }}
+        />
+        {dots}
+        {isCopied && (
+          <span aria-hidden data-palette-copy-dot-check className="pointer-events-none absolute left-0 top-1/2 grid size-3 -translate-y-1/2 place-items-center">
+            <Check className={contrastRatio(first) < 4.5 ? 'text-paper-ink' : 'text-paper'} size={ICON_SIZE.xs} />
+          </span>
+        )}
+      </button>
+    </Tip>
   )
 }
 
@@ -132,6 +171,37 @@ function CurrentPalette({ colors, name }: { colors: readonly string[]; name: str
   )
 }
 
+function copyPaletteValue(value: string): Promise<boolean> {
+  return Promise.resolve().then(() => navigator.clipboard.writeText(value)).then(() => true, () => false)
+}
+
+function PaletteCopyPopover({ colors, copied, onCopy }: { colors: readonly string[]; copied: string | null; onCopy: (value: string) => void }) {
+  const all = colors.join(', ')
+  return (
+    <Popover
+      width={136}
+      className="max-h-[var(--radix-popover-content-available-height)] overflow-y-auto"
+      ariaLabel={pp('copyPalette')}
+      trigger={<IconButton data-palette-copy-trigger className="shrink-0" iconSize="sm" label={pp('copyPalette')}><Copy size={ICON_SIZE.sm} /></IconButton>}
+    >
+      <div data-palette-copy-popover className="flex flex-col gap-0.5">
+        {colors.map((color, index) => (
+          <Button data-palette-copy-color={color} key={`${color}-${index}`} size="sm" variant="ghost" className="w-full justify-start gap-2 px-1.5 font-mono text-xs" aria-label={pp('copyColor', { color })} onClick={() => onCopy(color)}>
+            <span aria-hidden className="size-3 shrink-0 rounded-full inset-ring inset-ring-border" style={{ background: color }} />
+            <span className="min-w-0 flex-1 text-left">{color}</span>
+            {copied === color && <Check className="shrink-0" size={ICON_SIZE.sm} aria-hidden />}
+          </Button>
+        ))}
+        <div className="my-1 border-t border-border" />
+        <Button data-palette-copy-all size="sm" variant="ghost" className="w-full justify-start gap-2 px-1.5 text-xs" aria-label={pp('copyAll')} onClick={() => onCopy(all)}>
+          {copied === all ? <Check size={ICON_SIZE.sm} aria-hidden /> : <Copy size={ICON_SIZE.sm} aria-hidden />}
+          <span>{pp('copyAll')}</span>
+        </Button>
+      </div>
+    </Popover>
+  )
+}
+
 /**
  * 样式面板画布档里的「配色」一节（ADR 0210 方向 A）：当前配色 + 这张画布的组。
  *
@@ -145,6 +215,8 @@ function CurrentPalette({ colors, name }: { colors: readonly string[]; name: str
 export function CanvasPaletteSection() {
   useTranslation('workspace')
   const doc = useDocumentStore((s) => s.doc)
+  const documentId = useDocumentStore((s) => s.documentId)
+  const activeCanvasId = useDocumentStore((s) => s.activeCanvasId)
   const byKey = useRenderStore((s) => s.byKey)
   const latest = useRenderStore((s) => s.latest)
   const state = useMemo(() => canvasPaletteState(doc, { byKey, latest }), [doc, byKey, latest])
@@ -153,7 +225,27 @@ export function CanvasPaletteSection() {
   const ranked = useMemo(() => rankPalettes(slots), [slots])
   const [active, setActive] = useState<string | null>(null)
   const [last, setLast] = useState<PaletteApplyResult | null>(null)
+  const [copyFeedback, setCopyFeedback] = useState<{ value: string } | null>(null)
+  const copyScope = useRef(0)
+  const copied = copyFeedback?.value ?? null
   const vision = useCvdPreviewStore((s) => s.vision)
+  const scheme = paletteById(state.table.scheme)
+  const chosen = state.stored ? state.table.scheme : null
+  const manifestOf = (panelId: string) => {
+    const o = doc.objects.find((x) => x.id === panelId)
+    return o?.type === 'panel' ? structuralPanelManifest({ byKey, latest }, o) : null
+  }
+  const colorsNow = currentGroupColors(state.groups, manifestOf)
+  // 色带代表整张画布：没有图例名的系列不进组列表，但它们的颜色也在图上
+  const originalColors = currentSeriesColors([...state.groups.flatMap((g) => g.series), ...state.unlabeled], manifestOf)
+
+  const paletteColors = chosen && scheme ? scheme.colors : originalColors
+  const groupColors = state.groups.map((g) => {
+    const c = scheme && state.stored ? colorForSlot(g.slot, scheme) : null
+    return state.stored ? (c ? [c] : []) : (colorsNow.get(g.key) ?? [])
+  })
+  const copyScopeKey = JSON.stringify([documentId, activeCanvasId, chosen, paletteColors, state.groups.map((g, i) => [g.key, groupColors[i]])])
+
   // 色觉预览只是「看一眼」：这一节不在了（关面板、换到单图档）就回到正常色觉，不留一张悄悄变了色的画布
   useEffect(() => () => useCvdPreviewStore.getState().setVision('normal'), [])
   // 弹层里 ↑↓ / 悬停到哪一套，画布上所有面板先换成那套颜色（只改显示，ADR 0210 §六）；关弹层 / Esc 还原
@@ -162,10 +254,24 @@ export function CanvasPaletteSection() {
     else clearPalettePreview()
   }, [active])
   useEffect(() => () => clearPalettePreview(), [])
+  // The original colors and the chosen scheme can both change while a clipboard write is pending.
+  useEffect(() => {
+    setCopyFeedback(null)
+    return () => { copyScope.current += 1 }
+  }, [copyScopeKey])
+  useEffect(() => {
+    if (!copyFeedback) return
+    const timer = window.setTimeout(() => setCopyFeedback(null), 1500)
+    return () => window.clearTimeout(timer)
+  }, [copyFeedback])
+
+  const copy = async (value: string) => {
+    const scope = copyScope.current
+    if (await copyPaletteValue(value) && scope === copyScope.current) setCopyFeedback({ value })
+  }
 
   if (!state.groups.length && !state.unlabeled.length) return null
 
-  const scheme = paletteById(state.table.scheme)
   const current = scheme ? evaluate(scheme, slots) : null
   const options: SelectOption<string>[] = ranked.map((r) => {
     const fit = r.fits && !r.palette.styleOf
@@ -197,15 +303,6 @@ export function CanvasPaletteSection() {
     </div>
   )
 
-  const chosen = state.stored ? state.table.scheme : null
-  const manifestOf = (panelId: string) => {
-    const o = doc.objects.find((x) => x.id === panelId)
-    return o?.type === 'panel' ? structuralPanelManifest({ byKey, latest }, o) : null
-  }
-  const colorsNow = currentGroupColors(state.groups, manifestOf)
-  // 色带代表整张画布：没有图例名的系列不进组列表，但它们的颜色也在图上
-  const originalColors = currentSeriesColors([...state.groups.flatMap((g) => g.series), ...state.unlabeled], manifestOf)
-
   return (
     <Section
       title={pp('title')}
@@ -228,7 +325,7 @@ export function CanvasPaletteSection() {
         </p>
       )}
       {/* `data-palette-scheme`：方案下拉的稳定锚点（e2e 认它，不认可达名 / 译文） */}
-      <div data-palette-scheme className="flex min-w-0">
+      <div data-palette-scheme className="flex min-w-0 items-center gap-1">
         <SearchSelect
           className="h-auto min-w-0 flex-1 py-1.5 pl-1.5"
           ariaLabel={pp('scheme')}
@@ -250,21 +347,21 @@ export function CanvasPaletteSection() {
           footer={footer}
           onChange={(id) => void pick(id)}
         />
+        {paletteColors.length > 0 && <PaletteCopyPopover colors={paletteColors} copied={copied} onCopy={copy} />}
       </div>
       {state.groups.length > 0 && (
         <ul data-palette-groups aria-label={pp('groups')} className="mt-1.5 flex flex-col">
-          {state.groups.map((g) => {
-            const c = scheme && state.stored ? colorForSlot(g.slot, scheme) : null
-            return (
-              <GroupRow
-                key={g.key}
-                group={g}
-                colors={state.stored ? (c ? [c] : []) : (colorsNow.get(g.key) ?? [])}
-                mergeInto={state.merges.find((m) => m.from === g.key)}
-                editable={state.stored}
-              />
-            )
-          })}
+          {state.groups.map((g, i) => (
+            <GroupRow
+              key={g.key}
+              group={g}
+              colors={groupColors[i]}
+              mergeInto={state.merges.find((m) => m.from === g.key)}
+              editable={state.stored}
+              copied={copied}
+              onCopy={copy}
+            />
+          ))}
         </ul>
       )}
       {state.stored && current && (
@@ -287,11 +384,15 @@ function GroupRow({
   colors,
   mergeInto,
   editable,
+  copied,
+  onCopy,
 }: {
   group: ColorGroup
   colors: readonly string[]
   mergeInto?: { into: string; from: string; name: string }
   editable: boolean
+  copied: string | null
+  onCopy: (value: string) => void
 }) {
   const figures = new Set(group.series.map((s) => s.panelId)).size
   const neutral = group.slot === 'neutral'
@@ -305,7 +406,7 @@ function GroupRow({
   }
   return (
     <li data-palette-group={group.key} className="group/row flex h-7 min-w-0 items-center gap-2">
-      <GroupDots colors={colors} />
+      <GroupDots colors={colors} copied={copied} onCopy={onCopy} />
       <span className="min-w-0 truncate text-sm" title={displayLabel(group.name)}>
         {displayLabel(group.name) || <span className="text-ink-3">{pp('unnamed')}</span>}
       </span>

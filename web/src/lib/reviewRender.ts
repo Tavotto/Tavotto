@@ -24,13 +24,15 @@ const OBJECT_ID = /^[A-Za-z0-9_-]{1,64}$/
  * ——**原样取自 `buildExportRequest`**，不另拼。单图带标注 / 画布留白的取法与导出对话框同一份。
  * 取不出来（图的源文件不在等）返回 null，调用方按 `render_failed` 说。
  */
-export function buildReviewRender(): Pick<ExportRequest, 'original' | 'canvas'> | null {
+export function buildReviewRender(objectId?: string): Pick<ExportRequest, 'original' | 'canvas'> | null {
   const { doc, documentId } = useDocumentStore.getState()
   const ws = useWorkspaceStore.getState()
   const base = { formats: ['png'], filename: 'review', ppi: 300, documentId, doc } as const
   try {
-    if (ws.mode === 'fast_edit' && ws.activePanelId) {
-      const panel = doc.objects.find((o): o is PanelObject => o.id === ws.activePanelId && o.type === 'panel') ?? null
+    // `objectId`：指定要这一张图（改图助手的确认卡，与此刻在看排版还是单图无关）
+    const single = objectId ?? (ws.mode === 'fast_edit' ? ws.activePanelId : null)
+    if (single) {
+      const panel = doc.objects.find((o): o is PanelObject => o.id === single && o.type === 'panel') ?? null
       if (!panel) return null
       const av = originalAvailability(panel.fileId, { panel })
       if (!av.ok) return null

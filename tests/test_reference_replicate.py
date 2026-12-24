@@ -762,7 +762,10 @@ def test_a_path_outside_the_roots_is_refused_and_the_reply_points_at_the_content
     sc = out["structuredContent"]
     assert out["isError"] and sc["code"] in ("path_out_of_scope", "path_denied")
     nxt = sc["next"]
-    assert nxt["tool"] == "tavotto_reference_attach" and "data_base64" in nxt["args"]
+    assert (nxt["tool"], nxt["args"]["mode"]) == (
+        "tavotto_reference",
+        "attach",
+    ) and "data_base64" in nxt["args"]
     assert "不要让用户挪文件" in nxt["why"]
 
 
@@ -795,7 +798,9 @@ def test_outline_needs_an_attached_reference_and_is_validated(tool, project):
     early = tool("tavotto_reference_outline", outline=OUTLINE)
     assert early["isError"] and early["structuredContent"]["code"] == "reference_not_attached"
     nxt = early["structuredContent"]["next"]
-    assert nxt["tool"] == "tavotto_reference_attach" and nxt["args"]["layout"] == "组图"
+    assert (nxt["tool"], nxt["args"]["mode"]) == ("tavotto_reference", "attach") and nxt["args"][
+        "layout"
+    ] == "组图"
     _attach(tool, project)
     bad = tool("tavotto_reference_outline", outline={"parts": [{"name": "甲"}, {"name": "甲"}]})
     assert bad["isError"] and bad["structuredContent"]["code"] == "reference_outline_invalid"
@@ -1502,7 +1507,7 @@ def test_an_engine_missing_any_reference_api_hides_the_tools_and_leaves_the_old_
     monkeypatch.delattr(mod, attr)
     assert bridge.reference_available() is False
     names = {t["name"] for t in server._tools()}  # noqa: SLF001
-    assert "tavotto_layout_render" in names and "tavotto_reference_attach" not in names
+    assert "tavotto_layout_render" in names and "tavotto_reference" not in names
     out = tool("tavotto_reference_attach", data_base64="AAAA")
     assert out["isError"] and out["structuredContent"]["code"] == "reference_unavailable"
     # 旧流程照常：plan / apply 不带 reference 键、不报错
@@ -1520,7 +1525,7 @@ def test_tool_descriptions_state_the_privacy_facts_the_limits_and_no_tracing(too
     from tavotto_mcp import server
 
     tools = {t["name"]: t for t in server._tools()}  # noqa: SLF001
-    att = tools["tavotto_reference_attach"]["description"]
+    att = tools["tavotto_reference"]["description"]
     for needle in (
         "10 MB",
         "EXIF",
@@ -1532,7 +1537,7 @@ def test_tool_descriptions_state_the_privacy_facts_the_limits_and_no_tracing(too
         "不做位图描摹",
     ):
         assert needle in att, needle
-    assert "honesty_note" in tools["tavotto_reference_finish"]["description"]
+    assert "honesty_note" in tools["tavotto_reference"]["description"]
     doc = (
         Path(__file__).resolve().parents[1]
         / "codex-plugin/skills/tavotto-figure/references/reference-replicate.md"

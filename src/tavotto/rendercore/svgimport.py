@@ -49,6 +49,9 @@ MAX_CSS_SELECTORS = 10_000
 #: 渐变 `href` 继承链最多跟这么多跳（再长的链不是人写的；同时避免递归过深）
 MAX_HREF_HOPS = 32
 KAPPA_ARC_MAX = math.pi / 2
+#: 文字对象缺省行高（em）与框顶到第一行基线的距离（em）：与 `typography.line_box` 同一口径（`tests/test_svgimport.py` 看护）
+LINE_EM = 1.25
+BASELINE_EM = LINE_EM / 2 + 0.35
 
 #: 原因码（前端按它说一句原因）
 UNSUPPORTED_CODES = (
@@ -609,11 +612,13 @@ def parse_path_d(
 
 
 def _rect_d(x, y, w, h, rx, ry) -> list[dict]:
-    if rx <= 0 and ry <= 0:
+    # 只写了一个圆角半径（没写的那个传进来是负数）：两个方向一样
+    rx, ry = (ry if rx < 0 else rx), (rx if ry < 0 else ry)
+    if rx <= 0 or ry <= 0:
         pts = [(x, y), (x + w, y), (x + w, y + h), (x, y + h)]
         return [{"closed": True, "nodes": [{"p": p, "in": p, "out": p} for p in pts]}]
-    rx = min(rx or ry, w / 2)
-    ry = min(ry or rx, h / 2)
+    rx = min(rx, w / 2)
+    ry = min(ry, h / 2)
     k = 0.5522847498
     kx, ky = rx * k, ry * k
     n = [
@@ -759,6 +764,8 @@ class _Ctx:
     #: 原因码 → 一句建议（每个码只留第一条；有就随结果回去，没有就没有这个键）
     hints: dict[str, str] = field(default_factory=dict)
     parents: dict = field(default_factory=dict)
+    #: 组 id → 源里 `<g id>` 的名字（只给要名字的调用方）
+    group_names: dict[str, str] = field(default_factory=dict)
 
     def note(self, code: str, hint: str | None = None) -> None:
         self.notes[code] = self.notes.get(code, 0) + 1
@@ -980,8 +987,8 @@ def _paint_fields(
         if stroke_op < 1:
             out["strokeOpacity"] = _r(max(0.0, stroke_op))
         cap = st.get("stroke-linecap", "butt")
-        if cap in ("round", "square"):
-            out["lineCap"] = cap
+        # 画布上的线缺省圆头，SVG 缺省平头：平头要写明，不然粗线两端各长出半个线宽、短虚线糊成一条
+        out["lineCap"] = cap if cap in ("round", "square") else "butt"
         join = st.get("stroke-linejoin", "miter")
         # 路径的缺省拐角是圆角（`pathGeom.PATH_DEFAULT_JOIN`）：SVG 缺省尖角，所以尖角 / 斜角要写明
         if join in ("miter", "bevel"):
@@ -1017,9 +1024,12 @@ def _new_id(ctx: _Ctx) -> str:
     return f"s{ctx.seq}"
 
 
-def _new_gid(ctx: _Ctx) -> str:
+def _new_gid(ctx: _Ctx, el=None) -> str:
     ctx.gseq += 1
-    return f"sg{ctx.gseq}"
+    gid = f"sg{ctx.gseq}"
+    if el is not None and el.get("id"):
+        ctx.group_names[gid] = el.get("id")
+    return gid
 
 
 def _emit_shape(subs_user, st, ctm, ctx: _Ctx, path: list[str], opacity: float) -> dict | None:
@@ -1232,13 +1242,16 @@ class _Chunk:
     dy: float = 0.0  # 累计的 dy（向下为正）：SVG 里 dy 的偏移一直延续到下一个 dy
 
 
-def _collect(node, nst: dict, parent_fs: float, bs_up: float, chunk: _Chunk, ctx: _Ctx) -> None:
-    """一个 tspan（含嵌套）的文字按顺序收进 `chunk.segs`，每一段带自己的粗斜与上下标。做不准抛 `_TextLayout`。"""
+def _collect(
+    node, nst: dict, parent_fs: float, bs_up: float, chunk: _Chunk, ctx: _Ctx, placed: bool = False
+) -> None:
+    """一个 tspan（含嵌套）的文字按顺序收进 `chunk.segs`，每一段带自己的粗斜与上下标。做不准抛 `_TextLayout`。
+    `placed`：这个 tspan 自己的 dy 已经算进了 `chunk.y`（新起一行）。"""
     _check_clock(ctx)
     if any(node.get(a) for a in ("dx", "rotate", "textLength")):
         raise _TextLayout
     fs = _rel_size(nst.get("font-size"), parent_fs)
-    if node.get("dy"):
+    if node.get("dy") and not placed:
         m = _DY_RE.fullmatch(node.get("dy"))
         if not m or len(m.group(1)) > MAX_NUM_CHARS:
             raise _TextLayout  # 多值 dy（逐字下移）
@@ -1327,6 +1340,7 @@ def _emit_text(el, st, ctm, ctx: _Ctx, path: list[str], opacity: float) -> None:
     base_fs = _length(st.get("font-size", "16"), 16, 16)
     bold0, italic0 = _style_flags(st)
     chunks: list[_Chunk] = []
+    line_y = cy
     try:
         if el.text and el.text.strip():
             c0 = _Chunk(cx, cy, st, base_fs)
@@ -1349,14 +1363,23 @@ def _emit_text(el, st, ctm, ctx: _Ctx, path: list[str], opacity: float) -> None:
             tx, ty = (xs[0] if xs else None), (ys[0] if ys else None)
             if tx is None and ty is None and chunks:
                 # 同一行接着写：并到上一段（上下标等按上一段的正文字号判）
+                was = chunks[-1].dy
                 _collect(child, cst, base_fs, 0.0, chunks[-1], ctx)
+                line_y += chunks[-1].dy - was
                 tail_chunk = chunks[-1]
             else:
-                if child.get("dy"):
-                    raise _TextLayout  # 新起一段又带 dy：没有正文可比
                 fs = _rel_size(cst.get("font-size"), base_fs)
-                cc = _Chunk(tx if tx is not None else cx, ty if ty is not None else cy, cst, fs)
-                _collect(child, cst, base_fs, 0.0, cc, ctx)
+                # 没写 y：接着当前所在的高度（前面的 dy 一直算数）；dy 从那里再往下挪（SVG 里分行的常见写法）
+                down = line_y if ty is None else ty
+                if child.get("dy"):
+                    m = _DY_RE.fullmatch(child.get("dy"))
+                    if not m or len(m.group(1)) > MAX_NUM_CHARS:
+                        raise _TextLayout
+                    down += float(m.group(1)) * (fs if m.group(2) == "em" else 1.0)
+                cc = _Chunk(tx if tx is not None else cx, down, cst, fs)
+                line_y = down
+                _collect(child, cst, base_fs, 0.0, cc, ctx, placed=True)
+                line_y += cc.dy
                 if not any(s[0].strip() for s in cc.segs):
                     continue  # 空的 tspan 不成对象（与以前相同）
                 chunks.append(cc)
@@ -1405,13 +1428,13 @@ def _emit_text(el, st, ctm, ctx: _Ctx, path: list[str], opacity: float) -> None:
         align = {"middle": "center", "end": "right"}.get(anchor, "left")
         bx, by = apply(ctm, ck.x, ck.y)
         bx, by = bx * MM_PER_PX, by * MM_PER_PX
-        # 基线 → 框：框顶 = 基线 − 0.8 em（行高 1.2 的上半），左右按对齐方式
+        # 基线 → 框：框顶到第一行基线的距离与排字同一个数（`typography.line_box`），左右按对齐方式
         ux, uy = math.cos(math.radians(rot)), math.sin(math.radians(rot))
         vx, vy = -uy, ux
         off = {"left": 0.0, "center": -width_mm / 2, "right": -width_mm}[align]
-        tlx = bx + off * ux - 0.8 * size_mm * vx
-        tly = by + off * uy - 0.8 * size_mm * vy
-        h = size_mm * 1.2
+        tlx = bx + off * ux - BASELINE_EM * size_mm * vx
+        tly = by + off * uy - BASELINE_EM * size_mm * vy
+        h = size_mm * LINE_EM
         # 框是绕中心转的：由旋转后的左上角反推未旋转的 x / y
         cxm = tlx + ux * width_mm / 2 + vx * h / 2
         cym = tly + uy * width_mm / 2 + vy * h / 2
@@ -1962,7 +1985,7 @@ def _walk_inner(el, tag: str, st: dict, m: Matrix, path: list[str], ctx: _Ctx, o
             c for c in kids if _local(c.tag) not in ("title", "desc", "metadata", "defs", "style")
         ]
         # 只有一个子对象的组不成组（Illustrator 的「图层」包装一层很常见），两个以上才成组
-        inner = [*path, _new_gid(ctx)] if len(drawable) >= 2 and path is not None else path
+        inner = [*path, _new_gid(ctx, el)] if len(drawable) >= 2 and path is not None else path
         for c in kids:
             _walk(c, st, m, inner, ctx, op)
         return
@@ -2085,10 +2108,11 @@ class _Rejected(Exception):
         self.code = code
 
 
-def import_svg(svg_text: str) -> dict:
+def import_svg(svg_text: str, *, names: bool = False) -> dict:
     """SVG 文本 → `{objects, size_mm: [w, h], unsupported: {code: count}}`。
 
-    `unsupported` 非空 = 有做不准的东西，调用方应把整个 SVG 当图片放进来（`objects` 仍给出，只供诊断）。"""
+    `unsupported` 非空 = 有做不准的东西，调用方应把整个 SVG 当图片放进来（`objects` 仍给出，只供诊断）。
+    `names`：另回 `group_names`（组 id → 源里那个 `<g>` 的 id）。"""
     # 墙钟从入口起算：XML 解析、受限校验、CSS 清理与解析、换算共用这一份预算（Codex 线程 4656678188）
     deadline = time.monotonic() + DEADLINE_S
     try:
@@ -2147,6 +2171,8 @@ def import_svg(svg_text: str) -> dict:
         "size_mm": [_r(w * MM_PER_PX), _r(h * MM_PER_PX)],
         "unsupported": dict(sorted(ctx.notes.items())),
     }
+    if names:
+        out["group_names"] = dict(ctx.group_names)
     if ctx.hints:
         out["hints"] = dict(sorted(ctx.hints.items()))
     return out

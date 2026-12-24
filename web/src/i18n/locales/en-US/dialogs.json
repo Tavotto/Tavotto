@@ -1,4 +1,13 @@
 {
+  "announcement": {
+    "dismiss": "Not now",
+    "styleBrush": {
+      "title": "Reuse a figure style with one click",
+      "body": "The style brush saves a figure’s colors, lines and fonts, then applies them to any other figure you click.",
+      "action": "Open style brush",
+      "sample": "Paper style"
+    }
+  },
   "closeGuard": {
     "body": "Save before closing? If you don’t, the local draft is kept and can be restored next time.",
     "discard": "Don’t save",
@@ -245,7 +254,7 @@
     "cancelledNote": "Canceled — no files were written.",
     "canvasObjects_one": "{{count}} object",
     "canvasObjects_other": "{{count}} objects",
-    "checkLabel": "Checks",
+    "checkLabel": "Result",
     "chipError_one": "to fix",
     "chipError_other": "to fix",
     "chipNotVerifiable_one": "not verifiable",
@@ -273,7 +282,6 @@
       "unavailable": "EPS can’t be produced for this figure right now."
     },
     "exported": "Exported: {{files}}",
-    "signoffReady": "Exported · {{formats}}",
     "filenameError": {
       "control_char": "That file name contains invisible characters. Type it again.",
       "dot_only": "“.” and “..” can’t be used as a file name.",
@@ -286,7 +294,7 @@
     },
     "filenameLabel": "File name",
     "filenamePlaceholder": "Figure 1",
-    "formatLabel": "Format",
+    "formatLabel": "File types",
     "jobLost": "This export was interrupted. Some files may already be saved — check the export folder or export again.",
     "mmSize": "{{w}} × {{h}} mm",
     "canvasScaleNote": "Scaled to {{percent}}% on the canvas; exported at original size",
@@ -2122,7 +2130,7 @@
       "sourceUpgrade": "For a source checkout, run",
       "upgrading": "Upgrading…",
       "lastCheckedNoUpdate": "{{time}} · No new version",
-      "lastCheckedUnknown": "Never checked, so the latest version is unknown",
+      "lastCheckedUnknown": "Never checked",
       "title": "Updates",
       "notesTitle": "What’s new",
       "autoDownload": "Download updates in the background",
@@ -2186,6 +2194,7 @@
       "later": "Later",
       "more": "More AI…",
       "other": "Other compatible endpoint…",
+      "otherRow": "Other compatible endpoint",
       "getKey": "Get a key at {{name}} ↗",
       "keyLabel": "API key",
       "keyPlaceholder": "Paste your API key",
@@ -2495,7 +2504,7 @@
     "neverTitle": "What is never sent",
     "policy": "Privacy policy",
     "reconsentDelta": "Four new items since you last agreed: how AI repair went (with the package name and version when a well-known public package is involved), data-to-figure results, results of {{pro}} features, and script run results. They contain only categories, codes, counts and ranges, never file names, paths, figure text or data.",
-    "reconsentDeltaOne": "One new item since you last agreed: how often three {{pro}} features are used (revising from annotations, mechanism diagrams and external review), whether each run finished and a duration range. Never annotations, links, file names, figure text or data.",
+    "reconsentDeltaOne": "One new item since you last agreed: how often two {{pro}} features are used (revising from annotations and external review), whether each run finished and a duration range. Never annotations, links, file names, figure text or data.",
     "sendsErrorSummary": "an error summary (no content) when you send feedback yourself",
     "sendsFeatures": "which features you use",
     "sendsOutcome": "how the pre-submission check and export ended",
@@ -2556,14 +2565,14 @@
     },
     "drawerLabel": "Layout timeline",
     "duplicate": "Duplicate point",
-    "emptyTitle": "No points yet",
+    "emptyTitle": "No versions yet",
     "fromCanvas": "From canvas “{{name}}”",
     "fromUnknownCanvas": "Older point — canvas unknown",
     "listLabel": "Timeline points",
     "loadingSnapshot": "Loading the layout at this moment…",
-    "namePlaceholder": "Name this moment, e.g. “Before submission”",
+    "namePlaceholder": "Version name, e.g. “Before submission”",
     "nameHint": "Once named, it won’t be cleaned up automatically.",
-    "nameNow": "Name this moment…",
+    "nameNow": "Name this version…",
     "noDiff": "No differences from the current canvas",
     "enlarge": "View larger",
     "previewApproximate": "Figure-edit preview unavailable. Panels show the original files on disk.",
@@ -2723,9 +2732,7 @@
         "lead": "The legend covers the data curves.",
         "rest": "Choose a position that keeps the data visible.",
         "opt0": "Lower right",
-        "opt0Hint": "The empty lower-right corner inside the axes",
-        "opt1": "Lower center",
-        "opt1Hint": "The empty lower-center area inside the axes"
+        "opt1": "Lower center"
       },
       "assistant": {
         "lead": "Connect your own AI.",
@@ -2860,7 +2867,6 @@
     "manageAria": "Review and change the remembered input for {{script}}",
     "manageTip": "Remembered input",
     "manageTitle": "Remembered input · {{script}}",
-    "manageIntro": "Edit answers or mark them for removal, then choose “Save and rerun” — the script reruns once.",
     "manageWhere": "Answers are stored in {{path}} in the project folder and travel with it; project packages don’t include them.",
     "manageEmpty": "This script has no remembered input.",
     "manageConfig": "Run configuration {{config}}",
@@ -2977,10 +2983,13 @@
       "v2_color_mode": "Color mode",
       "v2_min_line_width_pt": "Line width",
       "v2_width_mm": "Figure width",
+      "v2_width_cm": "Figure width",
       "v2_width_in": "Figure width",
       "v2_figure_piece_width_mm": "Piece width",
+      "v2_figure_piece_width_cm": "Piece width",
       "v2_figure_piece_width_in": "Piece width",
       "v2_figure_size_max_mm": "Max figure size",
+      "v2_figure_size_max_cm": "Max figure size",
       "v2_figure_size_max_in": "Max figure size",
       "widths_mm_single": "Single column",
       "widths_mm_double": "Double column",
@@ -3082,7 +3091,6 @@
     "remapRelink": "Some figure snapshots were captured under another machine's input mapping. After opening the project, relink those figures to their original files; the old paths will not be reused.",
     "entry": "Install project package to a new folder…",
     "title": "Install computational chart package",
-    "description": "Inspect resources, then install a new project. Your current layout is preserved when opening it.",
     "inspecting": "Inspecting project package…",
     "installing": "Installing resources. Closing this window stops automatic opening; the installation result will be retained.",
     "opening": "Opening the project and saving its working copy…",
@@ -3099,7 +3107,6 @@
     "destination": "New project folder",
     "chooseDestination": "Choose location…",
     "pickParent": "Choose the parent folder for the new project",
-    "newDirectory": "Enter a full folder path that does not exist yet.",
     "missing_one": "The package is missing {{count}} resource. Add it and export the package again.",
     "missing_other": "The package is missing {{count}} resources. Add them and export the package again.",
     "dependencies": "Run dependencies are not fully confirmed. Installation will not run scripts from the package.",
@@ -3205,6 +3212,7 @@
       "quickLayout": { "name": "Auto layout", "line": "Figures into one page" },
       "annotate": { "name": "Comment to revise", "line": "Comment on the figure, it revises" },
       "brush": { "name": "Style Brush", "line": "One figure’s style, applied to others with a click" },
+      "diagram": { "name": "Diagram drawing", "line": "A whole diagram from scratch, early access" },
       "submission": { "name": "Submission check", "line": "Checked against the journal" },
       "review": { "name": "External review", "line": "20 links a day" }
     },
@@ -3355,7 +3363,6 @@
       "journal_unknown": "This journal isn't in the journal library.",
       "nothing": "There are no figures to check."
     },
-    "journalHintPicked": "Checked against the {{journal}} author guidelines",
     "back": "Back",
     "close": "Close",
     "files": {
@@ -3371,7 +3378,6 @@
     "report": {
       "kicker": "Submission check report",
       "open": "View report",
-      "desc": "Saved into the folder with the figures.",
       "meta_one": "{{date}} · {{count}} figure",
       "meta_other": "{{date}} · {{count}} figures",
       "colFile": "File",
@@ -3397,7 +3403,6 @@
       "pendingTip": "Pick a column width for Figure {{n}} first",
       "pickTitle": "Choose a folder for the submission files",
       "title": "Saving",
-      "desc": "Writing the figures and the report into the folder you picked.",
       "running": "Saving",
       "checklistTitle": "Saving submission files",
       "step": {
