@@ -3849,7 +3849,7 @@ def errorbar_drawn_caps(container) -> list[Line2D]:
         return []
     thickness = getattr(container, "_tv_capthick", None)
     if thickness is None:
-        thickness = mpl.rcParams["errorbar.capthick"]
+        thickness = mpl.rcParams.get("errorbar.capthick")  # 3.10 及更早没有这个键
     if thickness is None:
         thickness = mpl.rcParams["lines.markeredgewidth"]
     bars = container.lines[2]

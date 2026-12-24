@@ -1239,7 +1239,7 @@ def _drawn_caps(container):
         return []
     thickness = getattr(container, "_tv_capthick", None)
     if thickness is None:
-        thickness = _mpl.rcParams["errorbar.capthick"]
+        thickness = _mpl.rcParams.get("errorbar.capthick")  # absent in 3.10 and older
     if thickness is None:
         thickness = _mpl.rcParams["lines.markeredgewidth"]
     caps = []
