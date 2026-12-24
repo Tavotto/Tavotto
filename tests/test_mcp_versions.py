@@ -120,7 +120,7 @@ def test_restore_is_two_steps_and_the_first_one_writes_nothing(layout_project):
     second = _call("tavotto_versions", {**body["confirm_with"], "mode": "restore"})
     assert not second.get("isError"), second
     out = _body(second)
-    assert out["undo"]["tool"] == "tavotto_layout_annotate_undo"
+    assert (out["undo"]["tool"], out["undo"]["args"]["mode"]) == ("tavotto_layout_annotate", "undo")
     assert _layout_bytes(layout_project) != layout_before
     doc = json.loads(_layout_bytes(layout_project))
     assert len(doc["canvases"][0]["objects"]) == 1

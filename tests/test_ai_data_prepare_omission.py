@@ -2,8 +2,8 @@
 
 判据的主语：
 
-* **漏了就认得出**：少一整列、少一格、同一个数在别处也有——报的是原表坐标，不回显数；
-* **有意的不误报**：求均值、换单位、取整、只取一块、百分比写法、申报过丢掉的行、连续编号列；
+* **漏了就认得出**：少一整列、少一格、同一个数在别处也有、没有百分比依据却差了 100 倍——报的是原表坐标，不回显数；
+* **有意的不误报**：求均值、换单位、取整、只取一块、有依据的百分比写法、申报过丢掉的行、连续编号列；
 * **不卡死人**：只退回一次、不占检查次数；再交照样通过；剩下的时间不够就不退回；
 * **`read_with`**：`look_table` 给的那一句原样执行，读出的就是它报的列名与行数。
 夹具全是合成的小表。
@@ -27,6 +27,7 @@ from tavotto.engine.agent_runner import prepare_tools
 from tests.test_ai_data_prepare import call, dp, drive, turn
 from tests.test_ai_data_prepare_reading import project, session
 from tests.test_ai_data_prepare_runtime import MOD, two_blocks
+from tests.test_ai_data_profile import STYLES, C, make_xlsx
 from tests.test_ai_data_xlsx_layers import book
 
 NONE = {"rows_in": 0, "rows_out": 0, "dropped": []}
@@ -104,10 +105,97 @@ def test_deliberate_changes_are_not_called_missing(tmp_path):
         assert look(tmp_path, rows, out, merges) is None, name
 
 
-def test_percent_is_the_same_number_in_either_form(tmp_path):
-    rows = [["g", "a", "b"]] + [[f"g{k}", 0.113 + 0.071 * k, 3.17 + k * 1.3] for k in range(6)]
-    out = [rows[0]] + [[r[0], f"{r[1] * 100:.6g}", r[2]] for r in rows[1:]]
-    assert look(tmp_path, rows, out) is None
+FRACTIONS = [0.29, 0.31, 0.37, 0.41, 0.43, 0.47]
+
+
+def table(head, values, fmt=False):
+    cells = [C("n", v, style=1) if fmt else v for v in values]
+    return [["g", head, "b"]] + [[f"g{k}", v, 3.17 + k * 1.3] for k, v in enumerate(cells)]
+
+
+def compare(tmp_path, head, out_head, change, values=FRACTIONS, fmt=False):
+    """`head` 列的数经 `change` 写进输出的 `out_head` 列，别的列照抄。"""
+    rows = table(head, values, fmt)
+    styles = STYLES.replace('numFmtId="14"', 'numFmtId="10"')
+    src = make_xlsx(tmp_path / "p.xlsx", {"Raw": rows}, styles=styles)
+    dst = tmp_path / "out.csv"
+    with open(dst, "w", encoding="utf-8", newline="") as fh:
+        body = [[r[0], change(v), r[2]] for r, v in zip(rows[1:], values)]
+        csv.writer(fh).writerows([["g", out_head, "b"], *body])
+    return om.Watch(str(src)).look(dst, NONE)
+
+
+def points(v):
+    return f"{v * 100:.6g}"
+
+
+@pytest.mark.parametrize("head", ["d (nm)", "d_nm", "d / nm", "d", "length (nm), 95% CI (nm)"])
+def test_a_hundredfold_change_without_a_percent_basis_is_reported(tmp_path, head):
+    """0.29 nm 写成 29 nm：差 100 倍不等于百分比写法。"""
+    one = compare(tmp_path, head, head, lambda v: 29 if v == 0.29 else v)
+    assert (one.count, one.places) == (1, ("B2",))
+    every = compare(tmp_path, head, head, points)
+    assert (every.count, every.places) == (6, ("B2:B7",))
+    back = compare(tmp_path, head, head, lambda v: v / 100, [29, 31.5, 37, 41, 43, 47])
+    assert back.count == 6
+
+
+@pytest.mark.parametrize(
+    ("head", "out_head", "fmt", "change"),
+    [
+        ("yield", "yield", True, points),  # 百分比格式的格子
+        ("yield", "yield", True, lambda v: f"{points(v)}%"),  # 读表模块写进 CSV 的样子
+        ("yield", "yield", True, lambda v: v),
+        ("volume fraction", "value", False, points),
+        ("占比", "数值", False, points),
+        ("yield", "Yield (%)", False, points),
+        ("yield", "yield_percent", False, points),
+        ("yield", "percentage", False, points),
+        ("yield", "yield", False, lambda v: f"{points(v)}%"),
+    ],
+)
+def test_percent_is_the_same_number_when_something_says_so(tmp_path, head, out_head, fmt, change):
+    assert compare(tmp_path, head, out_head, change, fmt=fmt) is None
+
+
+@pytest.mark.parametrize("head", ["Yield (%)", "yield_pct", "产率（%）", "wt%"])
+def test_a_percent_column_may_become_a_fraction(tmp_path, head):
+    values = [29, 31.5, 37, 41, 43, 47]
+    assert compare(tmp_path, head, "value", lambda v: v / 100, values) is None
+    assert compare(tmp_path, head, "value", points, values).count == 6  # 方向反了
+
+
+def test_the_original_unit_outranks_a_percent_name_in_the_output(tmp_path):
+    assert compare(tmp_path, "d (nm)", "d (%)", points).count == 6
+    assert compare(tmp_path, "yield", "rank percentile", points).count == 6
+
+
+def test_a_percent_cell_does_not_vouch_for_the_other_columns(tmp_path):
+    """同一个 0.29 一处是百分比、一处是长度：只有百分比那一处能换写法。"""
+    same = [[3.17 + k * 1.3, 51.3 + k * 2.7] for k in range(6)]
+    rows = [["g", "yield", "d (nm)", "a", "b"]]
+    rows += [[f"g{k}", C("n", v, style=1), v, *same[k]] for k, v in enumerate(FRACTIONS)]
+    styles = STYLES.replace('numFmtId="14"', 'numFmtId="10"')
+    src = make_xlsx(tmp_path / "p.xlsx", {"Raw": rows}, styles=styles)
+    dst = tmp_path / "out.csv"
+    for both, lost in ((False, 0), (True, 6)):
+        with open(dst, "w", encoding="utf-8", newline="") as fh:
+            out = csv.writer(fh)
+            out.writerow(rows[0])
+            for k, v in enumerate(FRACTIONS):
+                out.writerow([f"g{k}", points(v), points(v) if both else v, *same[k]])
+        m = om.Watch(str(src)).look(dst, NONE)
+        assert (m.count if m else 0) == lost
+
+
+def test_a_units_row_and_a_long_unit_column_are_a_basis(tmp_path):
+    rows = table("yield", FRACTIONS)
+    pct = [rows[0], ["", "%", "nm"], *([r[0], r[1] * 100, r[2]] for r in rows[1:])]
+    out = [["g", "value"]] + [[r[0], v] for r in pct[2:] for v in (r[1] / 100, r[2])]
+    assert look(tmp_path, pct, out) is None
+    long = [["g", "value", "unit"]]
+    long += [[r[0], v, u] for r in rows[1:] for v, u in ((points(r[1]), "%"), (r[2], "nm"))]
+    assert look(tmp_path, rows, long) is None
 
 
 def test_other_blocks_and_row_numbers_are_left_alone(tmp_path):

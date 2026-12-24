@@ -111,6 +111,41 @@ def _path(segments: tuple) -> str:
     return " ".join(seg[0] + " ".join(_num(v) for v in seg[1:]) for seg in segments)
 
 
+#: 两侧手柄差不到这么多（弧度，约 0.01°）= 本来就是一条直线，差的是坐标取整
+_ROUNDING_TURN = 2e-4
+
+
+def _straight_joints(segments: tuple) -> tuple:
+    """平滑连接处两侧手柄严格共线。SVG 没有「平滑点」这个标记，Illustrator 只凭共线来认、几乎不留余量：
+    坐标取整差出的万分之几度就会让它当成拐角，拖一侧手柄另一侧不跟着动。挪动在 1e-3 pt 以内，画面不变。"""
+    segs = [list(s) for s in segments]
+    start = 0
+    joints: list[tuple[int, int]] = []
+    for i, s in enumerate(segs):
+        if s[0] == "M":
+            start = i
+        elif s[0] == "C":
+            if i + 1 < len(segs) and segs[i + 1][0] == "C":
+                joints.append((i, i + 1))
+            elif segs[start + 1][0] == "C" and s[5:7] == segs[start][1:3]:
+                joints.append((i, start + 1))  # 闭合处
+    for i, j in joints:
+        px, py = segs[i][5:7]
+        ax, ay = px - segs[i][3], py - segs[i][4]
+        bx, by = segs[j][1] - px, segs[j][2] - py
+        la, lb = math.hypot(ax, ay), math.hypot(bx, by)
+        if min(la, lb) < 1e-6:
+            continue
+        turn = math.atan2(ax * by - ay * bx, ax * bx + ay * by)
+        if not 0 < abs(turn) <= _ROUNDING_TURN:
+            continue
+        if la <= lb:  # 挪短的一侧
+            segs[i][3:5] = [px - bx / lb * la, py - by / lb * la]
+        else:
+            segs[j][1:3] = [px + ax / la * lb, py + ay / la * lb]
+    return tuple(tuple(s) for s in segs)
+
+
 def _element(parent: ET.Element, tag: str, **attrs: str) -> ET.Element:
     return ET.SubElement(parent, f"{{{SVG}}}{tag}", attrs)
 
@@ -137,6 +172,13 @@ def _isolate(root: ET.Element, prefix: str, scope: str) -> None:
     from tavotto.svgisolation import isolate_svg
 
     isolate_svg(root, prefix=prefix, scope=scope)
+
+
+def _has_structure(nodes) -> bool:
+    return any(
+        isinstance(n, ir.Group) and (n.semantic or n.label or _has_structure(n.children))
+        for n in nodes
+    )
 
 
 def xml_id(label: str) -> str | None:
@@ -186,6 +228,7 @@ class SvgWriter:
         self._counter = 0
         self._ids: set[str] = set()
         self._group_clips: dict[tuple, str] = {}
+        self._gradients: dict = {}
         self._faces: dict = {}
         self._font_facts: dict[str, dict] = {}
         self._glyph_sets: dict = {}
@@ -204,6 +247,9 @@ class SvgWriter:
             },
         )
         self.defs = _element(self.root, "defs")
+
+        #: 页面里有没有文档的组或对象名
+        self._structured = _has_structure(page.children)
 
     def _name(self, prefix: str) -> str:
         self._counter += 1
@@ -228,8 +274,10 @@ class SvgWriter:
 
     def _gradient(self, g) -> str:
         """渐变（ADR 0186）→ `<defs>` 里的 `<linearGradient>` / `<radialGradient>`，`userSpaceOnUse`：坐标就是引用它的
-        路径所在的框空间（随外层 `<g transform>` 走）。色标的 alpha 走 `stop-opacity`。回 id。"""
-        name = self._name("grad")
+        路径所在的框空间（随外层 `<g transform>` 走）。色标的 alpha 走 `stop-opacity`。回 id；一模一样的只写一份。"""
+        if g in self._gradients:
+            return self._gradients[g]
+        name = self._gradients[g] = self._name("grad")
         if isinstance(g, ir.LinearGradient):
             el = _element(
                 self.defs,
@@ -348,12 +396,13 @@ class SvgWriter:
                 self._emit(child, parent, name)
             return
         if (
-            name
+            (name or self._structured)
             and len(node.children) == 1
             and isinstance(node.children[0], ir.Path)
             and node.clip is None
         ):
-            # 一个对象 = 一个路径：名字、变换、不透明度都落在这条路径自己身上（不套一层无意义的组）
+            # 一个对象 = 一个路径：名字、变换、不透明度都落在这条路径自己身上（不套一层无意义的组：
+            # 在 Illustrator 里那是每个图形外面多一层）。既没有组也没有名字的页面照旧逐字节不变
             for operation in ir.operations_of(node.children[0]):
                 self._check(operation, node.children[0].object_id)
             self._paint_path(
@@ -412,7 +461,7 @@ class SvgWriter:
             **self._id(label),
             **({"transform": transform} if transform is not None else {}),
             **({"opacity": opacity} if opacity is not None else {}),
-            "d": _path(node.segments),
+            "d": _path(_straight_joints(node.segments) if self._structured else node.segments),
             "fill": "none",
             "stroke": "none",
             "fill-rule": node.fill_rule,

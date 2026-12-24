@@ -140,7 +140,7 @@ let root: Root
 async function mount(
   list: LayoutVersionMeta[],
   budget?: TimelineBudget,
-  // 默认把命名输入展开（多数用例要敲名字）；`false` = 抽屉刚打开时的样子：只有「给现在存个名字…」按钮
+  // 默认把命名输入展开（多数用例要敲名字）；`false` = 抽屉刚打开时的样子：只有「命名当前版本…」按钮
   naming = true,
   // 列表响应里额外的顶层字段（后端新存储带的 `legacy_unreadable` 等）
   extra: Partial<Awaited<ReturnType<typeof fetchTimeline>>> = {},
@@ -867,11 +867,11 @@ describe('按天分组、类型标记、只看命名', () => {
 /* ------------------------------ 命名 -------------------------------------- */
 
 describe('命名与改名', () => {
-  it('抽屉刚打开：只有「给现在存个名字…」按钮，没有一直开着的输入框；点开才展开，说明在悬停里', async () => {
+  it('抽屉刚打开：只有「命名当前版本…」按钮，没有一直开着的输入框；点开才展开，说明在悬停里', async () => {
     await mount([meta()], undefined, false)
     expect($('[data-timeline-name-input]')).toBeNull()
     const open = $<HTMLButtonElement>('[data-timeline-name-open]')!
-    expect(open.textContent).toContain('给现在存个名字')
+    expect(open.textContent).toContain('命名当前版本')
     await act(async () => open.click())
     await flush()
     await act(async () => {
@@ -2219,7 +2219,7 @@ describe('每张画布各有自己的时间线（beta 0.19.0b3 反馈：不同�
     await twoCanvases()
     await mount([meta({ id: 'theirs', canvasId: 'c_two', canvasName: 'Fig 2' })])
     expect(nodeIds()).toEqual([])
-    expect($('[data-timeline-panel]')!.textContent).toContain('这张画布还没有节点')
+    expect($('[data-timeline-panel]')!.textContent).toContain('这张画布暂无版本')
     expect($('[data-timeline-panel]')!.textContent).toContain('1')
     await showAllCanvases()
     expect(nodeIds()).toEqual(['theirs'])
@@ -2462,7 +2462,7 @@ describe('每张图各有自己的时间线：同一张画布上先后放过几�
     await withFigures('c')
     await mount([meta({ id: 'vA', figures: ['a'] })])
     expect(nodeIds()).toEqual([])
-    expect($('[data-timeline-panel]')!.textContent).toContain('这张图还没有节点')
+    expect($('[data-timeline-panel]')!.textContent).toContain('这张图暂无版本')
     expect($('[data-timeline-panel]')!.textContent).not.toContain('另有')
     await showAll()
     expect(nodeIds()).toEqual(['vA'])

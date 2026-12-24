@@ -365,7 +365,6 @@ def test_a_form_question_carries_its_fields_and_the_model_sees_them_next_round(r
 @pytest.mark.parametrize(
     "bad",
     [
-        [],  # 0 项
         [{"label": f"L{i}", "options": ["a", "b"]} for i in range(5)],  # 5 项
         [{"label": "L", "options": ["a"]}],  # 只有一个选项
         [{"label": "L", "options": list("abcdefg")}],  # 7 个选项

@@ -264,7 +264,7 @@ def test_the_common_module_did_not_change_so_its_hash_and_name_stay_put():
 #: 2026-12-23 `trend_data` 多了 `base`（分峰图里把峰叠到背景上）
 #: 2026-12-23 `apply_stack` 多了 `factors`（列名「条件 | 组别」拆成两个因素）
 #: 2026-12-23 多了专业图的几何函数（`ai_data_special.SPECIAL_FUNCTIONS`）；类别名防相碰跳过极坐标，别的图一个像素不变
-PINNED_RUNTIME_NAME = "tavotto_plot_56657a7e.py"
+PINNED_RUNTIME_NAME = "tavotto_plot_ad720bf1.py"
 
 
 # =========================================================================== 接口

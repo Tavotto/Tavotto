@@ -26,30 +26,6 @@
       "reason": "TODO(silent): 置灰条件 `has === false` 成立时，控件身边没有一句「为什么点不了、下一步做什么」；用 Button 的 disabledReason / 菜单项的 reason 补上（若旁边已有常驻小字，把它的 id 挂到 aria-describedby 并删掉本条）。"
     },
     {
-      "file": "canvas/context-bar/FrameQuick.tsx",
-      "key": "FrameQuick :: <Button disabled={!fittable}>",
-      "count": 1,
-      "reason": "TODO(silent): 置灰条件 `!fittable` 成立时，控件身边没有一句「为什么点不了、下一步做什么」；用 Button 的 disabledReason / 菜单项的 reason 补上（若旁边已有常驻小字，把它的 id 挂到 aria-describedby 并删掉本条）。"
-    },
-    {
-      "file": "canvas/context-bar/FrameQuick.tsx",
-      "key": "FrameQuick :: <Button disabled={!padded}>",
-      "count": 1,
-      "reason": "TODO(silent): 置灰条件 `!padded` 成立时，控件身边没有一句「为什么点不了、下一步做什么」；用 Button 的 disabledReason / 菜单项的 reason 补上（若旁边已有常驻小字，把它的 id 挂到 aria-describedby 并删掉本条）。"
-    },
-    {
-      "file": "canvas/context-bar/SingleObjectBar.tsx",
-      "key": "LayoutPanelActions :: <Button disabled={!obj.crop}>",
-      "count": 1,
-      "reason": "TODO(silent): 置灰条件 `!obj.crop` 成立时，控件身边没有一句「为什么点不了、下一步做什么」；用 Button 的 disabledReason / 菜单项的 reason 补上（若旁边已有常驻小字，把它的 id 挂到 aria-describedby 并删掉本条）。"
-    },
-    {
-      "file": "canvas/context-bar/SingleObjectBar.tsx",
-      "key": "LayoutPanelActions :: <Button disabled={!target || fitted}>",
-      "count": 1,
-      "reason": "TODO(silent): 置灰条件 `!target || fitted` 成立时，控件身边没有一句「为什么点不了、下一步做什么」；用 Button 的 disabledReason / 菜单项的 reason 补上（若旁边已有常驻小字，把它的 id 挂到 aria-describedby 并删掉本条）。"
-    },
-    {
       "file": "components/DependencyPrepareDialog.tsx",
       "key": "DependencyPrepareDialog :: <Button disabled={busy || !chosen || chosen.available === false}>",
       "count": 1,
@@ -435,9 +411,9 @@
     },
     {
       "file": "components/ai/AiPanel.tsx",
-      "key": "AssistantPanelBody :: <Button disabled={judgingText ? false : routesToData ? dataBusy || !composerText.trim() || composerText.length > MAX_ASSISTANT_INSTRUCTION : route === 'judge' ? !hasText || composerText.length > MAX_ASSISTANT_INSTRUCTION : cmode ? noAgent || arrangeBusy || !cprompt.trim() || cprompt.length > MAX_ASSISTANT_INSTRUCTION : vmode ? noAgent || planBusy || !vprompt.trim() || vprompt.length > MAX_ASSISTANT_INSTRUCTION : !panel || (runningHere ? false : noAgent || !!submission || finishingHere || planBusy || !prompt.trim() || ledgerState !== 'ok' || tooLarge)}>",
+      "key": "AssistantPanelBody :: <Button disabled={judgingText ? false : routesToData ? dataBusy || !composerText.trim() || composerText.length > MAX_ASSISTANT_INSTRUCTION : route === 'judge' ? !hasText || composerText.length > MAX_ASSISTANT_INSTRUCTION : cmode ? noAgent || arrangeBusy || !cprompt.trim() || cprompt.length > MAX_ASSISTANT_INSTRUCTION : vmode ? noAgent || (drawing && drawNeedsOwnAi) || planBusy || !vprompt.trim() || vprompt.length > MAX_ASSISTANT_INSTRUCTION : !panel || (runningHere ? false : noAgent || !!submission || finishingHere || planBusy || !prompt.trim() || ledgerState !== 'ok' || tooLarge)}>",
       "count": 1,
-      "reason": "TODO(silent): 置灰条件 `judgingText ? false : routesToData ? dataBusy || !composerText.trim() || composerText.length > MAX_ASSISTANT_INSTRUCTION : route === 'judge' ? !hasText || composerText.length > MAX_ASSISTANT_INSTRUCTION : cmode ? noAgent || arrangeBusy || !cprompt.trim() || cprompt.length > MAX_ASSISTANT_INSTRUCTION : vmode ? noAgent || planBusy || !vprompt.trim() || vprompt.length > MAX_ASSISTANT_INSTRUCTION : !panel || (runningHere ? false : noAgent || !!submission || finishingHere || planBusy || !prompt.trim() || ledgerState !== 'ok' || tooLarge)` 成立时，控件身边没有一句「为什么点不了、下一步做什么」；用 Button 的 disabledReason / 菜单项的 reason 补上（若旁边已有常驻小字，把它的 id 挂到 aria-describedby 并删掉本条）。"
+      "reason": "TODO(silent): 置灰条件 `judgingText ? false : routesToData ? dataBusy || !composerText.trim() || composerText.length > MAX_ASSISTANT_INSTRUCTION : route === 'judge' ? !hasText || composerText.length > MAX_ASSISTANT_INSTRUCTION : cmode ? noAgent || arrangeBusy || !cprompt.trim() || cprompt.length > MAX_ASSISTANT_INSTRUCTION : vmode ? noAgent || (drawing && drawNeedsOwnAi) || planBusy || !vprompt.trim() || vprompt.length > MAX_ASSISTANT_INSTRUCTION : !panel || (runningHere ? false : noAgent || !!submission || finishingHere || planBusy || !prompt.trim() || ledgerState !== 'ok' || tooLarge)` 成立时，控件身边没有一句「为什么点不了、下一步做什么」；用 Button 的 disabledReason / 菜单项的 reason 补上（若旁边已有常驻小字，把它的 id 挂到 aria-describedby 并删掉本条）。"
     },
     {
       "file": "components/ai/AiPanel.tsx",

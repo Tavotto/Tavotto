@@ -286,6 +286,42 @@ def _row_rules(ax, label, edges, width):
     return outline
 
 
+def regular_xy_positions(xs, ys):
+    """Each axis has uniform spacing; unoccupied grid cells are permitted."""
+    if len(xs) != len(ys) or not xs:
+        return False
+    levels = [sorted(set(c)) for c in (xs, ys)]
+    return len(set(zip(xs, ys))) == len(xs) and all(
+        all(math.isclose(b - a, col[1] - col[0], rel_tol=1e-9) for a, b in zip(col, col[1:]))
+        for col in levels
+    )
+
+
+def xy_spacings(xs, ys):
+    def step(column):
+        levels = sorted(set(column))
+        return min((b - a for a, b in zip(levels, levels[1:])), default=math.inf)
+
+    return step(xs), step(ys)
+
+
+def footprint_pitch(steps, xlim, ylim, lengths):
+    """Square footprint in the normalized XY plane, expressed in X data units."""
+    dx, dy = (abs(b - a) for a, b in (xlim, ylim))
+    pitch = min(steps[0] * lengths[0] / dx, steps[1] * lengths[1] / dy)
+    return dx / lengths[0] * (pitch if math.isfinite(pitch) else 1)
+
+
+def indexed_plane_spacings(xs, depth_step):
+    """A repeated X collapses the square footprint even for nonadjacent worksheet rows."""
+    return minimum_row_step(sorted(xs)), depth_step
+
+
+def minimum_row_step(positions):
+    """Smallest step between successive source rows, including coincident positions."""
+    return min((abs(b - a) for a, b in zip(positions, positions[1:])), default=1.0)
+
+
 def mean_x_interval(xs):
     """Mean interval between sorted positions, including repeated samples."""
     if len(xs) < 2:
@@ -294,6 +330,11 @@ def mean_x_interval(xs):
     intervals = len(xs) - 1
     span = high - low
     return span / intervals if math.isfinite(span) else high / intervals - low / intervals
+
+
+def interval_digits(step):
+    """Decimal places shared by source and live component tick labels."""
+    return len(f"{step:.9f}".partition(".")[2].rstrip("0"))
 
 
 def format_row_number(value, spec):
@@ -665,6 +706,43 @@ def follow_series_anchors(anchors, ownership, explicit_colors):
             strokes.set_segments(segments)
 
 
+def _place_radial_label(label, note, bar, applied):
+    from matplotlib.transforms import ScaledTranslation
+
+    gid = label.get_gid()
+    ax = bar.axes
+    theta = bar.get_x() + bar.get_width() / 2
+    outer = "end_label_column" in note["bar_value"]
+    rotation = theta if outer else theta - math.pi / 2
+    flip = math.cos(rotation) < 0
+    if flip:
+        rotation += math.pi
+    # Native text uses a radial baseline outside the tip for the category,
+    # and a centred tangent inside the tip for the numeric value.
+    size = label.get_fontsize()
+    distance = note["x"] - (0 if outer else 0.565 * size)
+    tangent = note["y"]
+    dx = distance * math.cos(theta) - tangent * math.sin(theta)
+    dy = distance * math.sin(theta) + tangent * math.cos(theta)
+    if not any((gid, prop) in applied for prop in ("pos_frac", "pos_data")):
+        label.set_position((theta, bar.get_y() + bar.get_height()))
+        label.set_transform(
+            ax.transData
+            + ScaledTranslation(
+                (dx + 0.35 * size * math.sin(rotation)) / 72,
+                (dy - 0.35 * size * math.cos(rotation)) / 72,
+                ax.figure.dpi_scale_trans,
+            )
+        )
+    if (gid, "rotation") not in applied:
+        label.set_rotation(round(math.degrees(rotation), 1))
+    label.set_rotation_mode("anchor")
+    if (gid, "ha") not in applied:
+        label.set_ha(("right" if flip else "left") if outer else "center")
+    if (gid, "va") not in applied:
+        label.set_va("baseline")
+
+
 def position_value_label(label, note, bar, applied):
     """Place a worksheet value just inside the baseline, including reversed horizontal axes."""
     from matplotlib.transforms import ScaledTranslation
@@ -672,6 +750,9 @@ def position_value_label(label, note, bar, applied):
     gid = label.get_gid()
     ax = bar.axes
     value = note["bar_value"]
+    if ax.name == "polar":
+        _place_radial_label(label, note, bar, applied)
+        return
     positive = (bar.get_width() >= 0) != ax.xaxis_inverted()
     pad_sign = 1 if positive else -1
     if unit := value.get("page_unit_pt"):

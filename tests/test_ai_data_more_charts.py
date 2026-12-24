@@ -3,6 +3,8 @@
 
 from __future__ import annotations
 
+from types import SimpleNamespace
+
 import pytest
 
 from tavotto.engine import ai_data_conventions as C
@@ -216,3 +218,28 @@ def test_phasor_needs_values_inside_the_circle(project, top, phasor):
     ]
     out = ask(client, figs, ["Group", "G", "S"], rows)
     assert ("label='_semicircle'" in drawn(client, figs, out)) is phasor
+
+
+def test_phasor_keeps_points_above_the_semicircle_in_view(project):
+    _m, client, figs, _s = project
+    rows = [
+        (g, round(c + 0.01 * (i % 5), 3), round(0.8 - 0.01 * (i % 7), 3))
+        for g, c in (("A", 0.3), ("B", 0.6))
+        for i in range(12)
+    ]
+    script = drawn(client, figs, ask(client, figs, ["Group", "G", "S"], rows))
+    assert "label='_semicircle'" in script and "ylim=(0, top)" in script
+    ys = [r[2] for r in rows]
+    pairs = lambda d, p, g: ([r[1] for r in rows], ys)  # noqa: E731
+    scope = {"d": None, "panels": [None], "groups": ["A", "B"], "relationship_pairs": pairs}
+    scope["tp"] = SimpleNamespace(relationship_pairs=pairs)  # 生成的脚本经辅助模块调用
+    exec(next(ln.strip() for ln in script.splitlines() if ln.strip().startswith("top = ")), scope)
+    assert scope["top"] > max(ys)
+
+
+def test_a_chosen_wide_layout_is_not_reread_as_trajectories(project):
+    _m, client, figs, _s = project
+    header = ["Visit", *(f"Subject {i:02d}" for i in range(1, 5))]
+    rows = [(v, *(round(1.0 + 0.1 * i + 0.3 * v, 3) for i in range(4))) for v in range(6)]
+    out = ask(client, figs, header, rows, answers={"wide": "groups"})
+    assert codes(out)[0] != "line_units"  # 备选里的那张可以留着，只是不抢首选

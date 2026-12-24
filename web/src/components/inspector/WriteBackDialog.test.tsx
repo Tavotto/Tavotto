@@ -631,7 +631,8 @@ describe('确认页的信息结构', () => {
     const items = [...document.body.querySelectorAll('li')].map((li) => li.textContent)
     expect(items).toContain('Fig1.pdf')
     expect(items).toContain('Fig1.png')
-    expect(text()).toContain('将覆盖「/p/figures」里的这些文件')
+    expect(text()).toContain('将覆盖这些文件')
+    expect(text()).toContain('/p/figures')
   })
 
   it('多个面板时摘要报「几张图」，清单把每张图的两个后缀都列出来', async () => {

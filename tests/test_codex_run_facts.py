@@ -588,3 +588,13 @@ def test_merge_keeps_the_last_known_fail_status(tmp_path):
     b.observe(_ev(type="turn.completed"))
     merged = ai_agents.merge_run_facts([a.snapshot(True), b.snapshot(True)])
     assert merged["fail_status"] == 400
+
+
+def test_a_failed_turn_shows_its_sentence_not_the_python_dict():
+    """`turn.failed` 的 error 是 {"message": …}：交给界面的是那句话，不是字典的 Python 写法。"""
+    said = "unexpected status 404 Not Found: model not found"
+    line = _ev(type="turn.failed", error={"message": said})
+    assert ai_bridge._classify("codex", line, {}) == [("message", said)]
+    assert ai_bridge._classify("codex", _ev(type="error", message="boom"), {}) == [
+        ("message", "boom")
+    ]

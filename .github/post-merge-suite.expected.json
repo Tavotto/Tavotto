@@ -84,7 +84,7 @@
     {
       "id": "windows-exe-smoke",
       "label": "windows-exe-smoke",
-      "cells": 7,
+      "cells": 9,
       "macos_cells": 0
     },
     {

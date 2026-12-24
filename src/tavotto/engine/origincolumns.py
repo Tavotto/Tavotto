@@ -56,6 +56,7 @@ def read_curves(
     y_category_key=None,
     implicit_floating_rows=False,
     grouped_bars=False,
+    spatial_categories=(),
 ):
     curves = []
     columns = {}
@@ -84,12 +85,12 @@ def read_curves(
         for key in (y,) if implicit_row else (x, y):
             if key not in columns:
                 rec = records[key]
-                if key == category_key or key == y_category_key:
+                if key == category_key or key == y_category_key or key in spatial_categories:
                     v = origincategories.read(
                         b,
                         rec,
                         remaining,
-                        worksheet_order=y_category_key is not None,
+                        worksheet_order=y_category_key is not None or key in spatial_categories,
                     )[0][: rec.used]
                 elif key == row_label_key or rec.mixed_cells:
                     v = opju._column(b, rec, remaining, strings=originstrings.resolver(b, rec))
@@ -123,6 +124,7 @@ def read_curves(
                 or category_key
                 or y_category_key
                 or row_label_key
+                or spatial_categories
             ):
                 raise OriginFormatError("Unsupported worksheet text in a numeric column")
             curve = _numeric_window(curve, columns, text_rows)

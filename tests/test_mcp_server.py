@@ -206,29 +206,19 @@ def test_tools_list_shape():
             "tavotto_guide",
             "tavotto_fix_to_journal",  # 同受期刊库总开关管（ADR 0180）
             "tavotto_make_journal_ready",  # 同上（ADR 0192 §1）
-            "tavotto_list_journals",  # 期刊库开关已打开（ADR 0155 §11）
-            "tavotto_get_journal_facts",
+            "tavotto_journals",  # 期刊库开关已打开（ADR 0155 §11）；合并工具见 ADR 0248 §二
             "tavotto_layout_scene",  # 排版标注（ADR 0208 第 2 期），缺省开
-            "tavotto_layout_annotate_plan",
-            "tavotto_layout_annotate_apply",
-            "tavotto_layout_annotate_undo",
+            "tavotto_layout_annotate",
             "tavotto_layout_story",
-            "tavotto_layout_arrange_plan",
-            "tavotto_layout_arrange_apply",
-            "tavotto_layout_edit_plan",  # 改已有矢量对象（ADR 0212 第 5 期）
-            "tavotto_layout_edit_apply",
+            "tavotto_layout_arrange",
+            "tavotto_layout_edit",  # 改已有矢量对象（ADR 0212 第 5 期）
+            "tavotto_layout_draw",  # 从零画整张机理图（Pro，ADR 0223 修订 2026-12-24）
             "tavotto_layout_render",  # 渲染截图（ADR 0223 §3.2）：只读，同样缺省开
             "tavotto_layout_preflight",  # 整页排版的预检 / 导出（ADR 0248 第 1 期）
             "tavotto_layout_export",
-            "tavotto_reference_attach",  # 参考图复刻（ADR 0223 §四）
-            "tavotto_reference_outline",
-            "tavotto_reference_finish",
-            "tavotto_suggest_plan",  # 建议待办（ADR 0214 第 3 期）
-            "tavotto_suggest_apply",
-            "tavotto_suggest_status",
-            "tavotto_run_settings_plan",  # 运行设置（ADR 0221 §十三-6）
-            "tavotto_run_settings_apply",
-            "tavotto_run_settings_undo",
+            "tavotto_reference",  # 参考图复刻（ADR 0223 §四）
+            "tavotto_suggest",  # 建议待办（ADR 0214 第 3 期）
+            "tavotto_run_settings",  # 运行设置（ADR 0221 §十三-6）
             "tavotto_data_inspect",  # 从数据到图（ADR 0236 §二），跟随 ai.data_figure.enabled（缺省开）
             "tavotto_data_layout",  # ADR 0249 第 3 期
             "tavotto_data_propose",
@@ -239,6 +229,7 @@ def test_tools_list_shape():
             "tavotto_project_journal",  # 项目目标期刊（ADR 0248 第 6 期）：引擎带 projectjournal、期刊库开着就出现
             "tavotto_data_prepare",  # 整理数据开放给宿主（ADR 0248 第 7 期）：引擎带 preparehost 且两道开关都开就出现
             "tavotto_project",  # 项目概览（ADR 0248 第 9 期）：引擎带 projectoverview 就出现
+            "tavotto_feedback",  # 发给作者（ADR 0248 第 11 期）：引擎带 agentsend 就出现
             "tavotto_palette",  # 推荐配色（ADR 0248 第 5 期）：引擎带 palettehost 就出现
         ]
     )
@@ -4579,7 +4570,7 @@ def journal_catalog_off(monkeypatch):
 
 def test_journal_surface_is_absent_while_the_switch_is_off(journal_catalog_off):
     tools = {t["name"]: t for t in server._tools()}
-    assert "tavotto_list_journals" not in tools
+    assert "tavotto_journals" not in tools
     for name in server.JOURNAL_ID_TOOLS:
         assert "journal_id" not in tools[name]["inputSchema"]["properties"]
 
@@ -4600,10 +4591,10 @@ def test_journal_id_is_refused_with_a_structured_code_while_off(
 
 def test_journal_surface_appears_when_the_switch_is_on(journal_catalog_on):
     tools = {t["name"]: t for t in server._tools()}
-    assert "tavotto_list_journals" in tools
+    assert "tavotto_journals" in tools
     for name in server.JOURNAL_ID_TOOLS:
         assert tools[name]["inputSchema"]["properties"]["journal_id"]["type"] == "string"
-    assert tools["tavotto_list_journals"]["inputSchema"]["additionalProperties"] is False
+    assert tools["tavotto_journals"]["inputSchema"]["additionalProperties"] is False
 
 
 def test_list_journals_tool_filters_and_reports_catalog_rev(journal_catalog_on):
@@ -4670,7 +4661,7 @@ def old_engine_journals(monkeypatch):
 
 def test_old_engine_journals_module_without_agent_api_means_off(old_engine_journals, project):
     tools = {t["name"]: t for t in server._tools()}  # 不抛 AttributeError
-    assert "tavotto_list_journals" not in tools
+    assert "tavotto_journals" not in tools
     assert "journal_id" not in tools["tavotto_preflight"]["inputSchema"]["properties"]
     res = _call("tavotto_list_journals", {})
     assert res["isError"] is True and _body(res)["code"] == "journal_catalog_disabled"
