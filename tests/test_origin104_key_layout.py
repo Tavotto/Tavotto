@@ -12,7 +12,8 @@ from tavotto.engine import originlegend
 from test_chart_native_api import project as _native_project
 
 project = _native_project
-FIXTURES = Path(__file__).parent / "fixtures/origin/origin104"
+# Pages of these are refused, so the every-page-opens test skips this folder.
+FIXTURES = Path(__file__).parent / "fixtures/origin/refused"
 
 AUTO, TYPED = True, False  # the matrix's own name (%(1)) or a typed caption
 BESIDE, UNDER = False, True
