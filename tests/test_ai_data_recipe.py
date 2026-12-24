@@ -235,7 +235,7 @@ def test_unregistered_codes_cannot_be_built():
 # --------------------------------------------------------------------------- 表自身的一致性（唯一权威）
 def test_tables_are_consistent():
     assert set(R.MARKS) == set(R.MARK_RULES) and len(R.MARKS) == 20
-    assert len(R.FAMILIES) == 12 and {f.batch for f in R.FAMILIES.values()} == {1, 2, 3}
+    assert len(R.FAMILIES) == 13 and {f.batch for f in R.FAMILIES.values()} == {1, 2, 3}
     seen: dict[str, str] = {}
     for f in R.FAMILIES.values():
         assert set(f.marks) <= set(R.MARKS) and set(f.primary) <= set(f.marks), f.key
@@ -263,12 +263,13 @@ def test_renderable_is_a_subset_of_batch_one():
         "paired",  # 外部评审 2026-12-11 P6-1：用户确认是同一批对象后才画
         "matrix",  # ADR 0178 修订 2026-12-15：热图只由规则写（`RULE_ONLY_FAMILIES`）
         "interval",  # ADR 0178 修订 2026-12-23：森林图，同样只由规则写
+        "special",  # 同日修订：列名写明角色的专业图，同样只由规则写
     }
-    assert R.RULE_ONLY_FAMILIES == {"matrix", "interval"}
+    assert R.RULE_ONLY_FAMILIES == {"matrix", "interval", "special"}
     assert all(
         R.FAMILIES[k].batch == 1
         for k in R.FAMILIES
-        if R.renderable(k) and k not in ("composition", "paired", "matrix", "interval")
+        if R.renderable(k) and k not in ("composition", "paired", "matrix", "interval", "special")
     )
     with pytest.raises(ValueError):
         R.renderable("sankey")

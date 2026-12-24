@@ -804,6 +804,10 @@ export default interface Resources {
           "title": "柱 + 误差棒",
           "why": "各组均值一目了然，误差棒是{{error}}；个别点会藏在柱里。"
         },
+        "beeswarm": {
+          "title": "SHAP 蜂群图",
+          "why": "每个圆点为一个样本，横轴为对预测的贡献；颜色表示该特征取值由低到高。"
+        },
         "box_points": {
           "title": "箱线 + 原始点",
           "why": "看每组的中位数和分布范围，点保留了每个观测。"
@@ -811,6 +815,14 @@ export default interface Resources {
         "box_points_single": {
           "title": "箱线 + 原始点",
           "why": "看中位数和分布范围，点保留了每个观测。"
+        },
+        "bubble": {
+          "title": "气泡图",
+          "why": "每个圆点为一行数据，圆的面积与第三个量成正比。"
+        },
+        "curves_3d": {
+          "title": "三维曲线图",
+          "why": "每条曲线按其所在位置前后排开，便于观察随位置的变化。"
         },
         "density": {
           "title": "密度曲线",
@@ -823,6 +835,10 @@ export default interface Resources {
         "ecdf_groups": {
           "title": "累积分布",
           "why": "不分箱地比较各组的整体分布。"
+        },
+        "event_raster": {
+          "title": "事件栅格图",
+          "why": "每行为一次试验，每条短竖线为一个事件；同一条件的试验排在一起。"
         },
         "field_map": {
           "title": "平面分布图",
@@ -868,6 +884,10 @@ export default interface Resources {
           "title": "每个对象一条线",
           "why": "同一对象的重复测量连成线，看每个对象各自怎么变。"
         },
+        "network": {
+          "title": "环形网络图",
+          "why": "连线由来源指向目标，线宽表示权重大小，颜色区分正负。"
+        },
         "other": {
           "title": "这种画法",
           "why": "用这份数据画出来的一种样子。"
@@ -884,6 +904,10 @@ export default interface Resources {
           "title": "分峰拟合图",
           "why": "圆点为原始数据，曲线为表中给出的背景、包络线与各个峰；各峰已叠加背景后绘制。"
         },
+        "pie": {
+          "title": "饼图",
+          "why": "各部分合计为一个整体；部分较多或相差不大时，点图更便于比较。"
+        },
         "points_err": {
           "title": "点 + 误差棒",
           "why": "表里已经是各组的均值，直接画出来。"
@@ -891,6 +915,10 @@ export default interface Resources {
         "points_mean": {
           "title": "原始点 + 均值",
           "why": "每个点都画出来，再标出各组均值，能同时看到差别和离散程度。"
+        },
+        "radar": {
+          "title": "雷达图",
+          "why": "每个方向为一个指标，所有指标共用从 0 起的同一刻度。"
         },
         "ranking_bar": {
           "title": "排序柱图",
@@ -906,6 +934,14 @@ export default interface Resources {
           "why": "每个类别一个值，从高到低排好，看谁高谁低。",
           "why_multi": "每个类别的几个值并排在同一列，按第一列从高到低排好，看谁高谁低。"
         },
+        "ridgeline": {
+          "title": "山脊图",
+          "why": "每条曲线为一个条件下的分布，依次错开排列，便于比较形状与位置。"
+        },
+        "sankey": {
+          "title": "桑基图",
+          "why": "流的宽度与数量成正比，从左到右依次经过各个阶段。"
+        },
         "scatter": {
           "title": "散点",
           "why": "每个点是一个观测，看两个量的关系。"
@@ -917,6 +953,10 @@ export default interface Resources {
         "scatter_identity": {
           "title": "散点 + y = x 参考线",
           "why": "两列对应同一指标，两轴等比例显示；点离参考线越远，两者差异越大。"
+        },
+        "signal_stack": {
+          "title": "信号堆叠图",
+          "why": "每条线为一个通道，依次错开排列；只平移、不缩放，右侧附比例尺。"
         },
         "stacked_bar": {
           "title": "堆叠柱",

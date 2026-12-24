@@ -14,7 +14,7 @@ import { DataFeedbackLink } from './DataFeedbackLink'
 import { FigureThumb } from './FigureThumb'
 
 const KNOWN_CANDIDATES = [
-  'field_map', 'heatmap', 'heatmap_corr', 'heatmap_square', 'forest', 'peak_fit', 'peak_fit_raised', 'ranking_dots', 'ranking_points', 'ranking_bar',
+  'field_map', 'heatmap', 'heatmap_corr', 'heatmap_square', 'forest', 'bubble', 'event_raster', 'beeswarm', 'signal_stack', 'ridgeline', 'radar', 'sankey', 'network', 'pie', 'curves_3d', 'peak_fit', 'peak_fit_raised', 'ranking_dots', 'ranking_points', 'ranking_bar',
   'points_mean', 'box_points', 'violin_points', 'ecdf_groups', 'bar_error', 'line_points', 'line_band',
   'line_units', 'points_err', 'line_err', 'bar_err', 'trend_facets', 'paired_lines', 'stacked_bar', 'grouped_bar', 'scatter_identity', 'scatter_fit', 'scatter', 'hist', 'ecdf', 'density', 'box_points_single',
 ]
