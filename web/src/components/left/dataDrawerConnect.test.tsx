@@ -89,13 +89,12 @@ afterEach(() => {
 })
 
 describe('脚本入口的项目也有「数据」', () => {
-  it('轨道上有「数据」，点开是空态：一句话 + 一个主按钮，没有清单、没有菜单', async () => {
+  it('轨道上有「数据」，点开是空态：一句话 + 一个主按钮 + 图库链接，没有清单、没有菜单', async () => {
     await mount()
     expect(q('[data-rail="data"]')).not.toBeNull()
     expect(q('[data-studio-no-files] [data-empty-state] p')!.textContent).toBe('项目里还没有数据文件')
     const buttons = document.querySelectorAll('[data-studio-no-files] button')
-    expect(buttons.length).toBe(1)
-    expect(buttons[0]!.textContent).toBe('连接数据文件夹')
+    expect([...buttons].map((b) => b.textContent)).toEqual(['连接数据文件夹', '浏览图库'])
     expect(q('[data-studio-data] ul[role=tree]')).toBeNull()
     expect(q('[data-studio-link-menu]')).toBeNull()
   })

@@ -324,6 +324,9 @@ export function NumberField({
       ? String(Number(value.toFixed(precision)))
       : ''
 
+  /** 框里只有占位的「多个值」：后面不跟单位；开始输入就回来 */
+  const blankMixed = !!mixed && !text
+
   useEffect(() => {
     if (!focused) setText(display)
   }, [display, focused])
@@ -550,8 +553,8 @@ export function NumberField({
         />
         {unit != null && (
           /* 单位列至少 2 个字符宽：pt / mm / px / ° / % 的框在同一列里才一样宽、右缘对齐 */
-          <span className="type-number min-w-[2ch] shrink-0 select-none whitespace-nowrap pr-2 text-right text-ink-3">
-            {unit}
+          <span className={cn('type-number shrink-0 select-none whitespace-nowrap pr-2 text-right text-ink-3', !blankMixed && 'min-w-[2ch]')}>
+            {!blankMixed && unit}
           </span>
         )}
       </div>
@@ -573,6 +576,7 @@ export function ColorField({
   swatchOnly,
   popoverAlign = 'start',
   onPalette,
+  dataProp,
 }: {
   value: string
   onChange: (v: string) => void
@@ -618,6 +622,8 @@ export function ColorField({
    * 用 `end`，否则面板伸出右边被裁掉一截
    */
   popoverAlign?: 'start' | 'end'
+  /** 中性的稳定定位属性（data-inspector-prop），与 `NumberField` 同名——测试与引导用 */
+  dataProp?: string
 }) {
   // 引擎报 `none` = 这条没有颜色（没设边色的形状、`fill` 关着的面、空心 marker），
   // 不是黑色（#427 之前 `to_hex` 丢掉 alpha，透明黑显示成 #000000，检查器摆出一条
@@ -662,6 +668,7 @@ export function ColorField({
   return (
     <div
       data-color-field
+      data-inspector-prop={dataProp}
       className={cn('flex h-7 min-w-0 items-center gap-1.5', rich && !swatchOnly && 'flex-1', disabled && 'opacity-40', className)}
     >
       <div

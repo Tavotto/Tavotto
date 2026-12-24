@@ -24,7 +24,13 @@ import pytest
 
 from support import linkkit
 from tavotto import app as m
-from tavotto.engine import atomicio, documents, layoutsession, project_watch as engine_watch
+from tavotto.engine import (
+    atomicio,
+    documents,
+    filelock,
+    layoutsession,
+    project_watch as engine_watch,
+)
 from test_chart_document_assets import (
     SCENE_DIGEST,
     SOURCE,
@@ -1010,9 +1016,9 @@ def test_c34_a_waiter_gets_the_lock_before_the_holder_can_take_it_again(data_dir
     waiter.start()
     # 等到它确实占住排队位再放锁：此刻它已经在等 `path`
     while True:
-        probe = os.open(layoutsession._queue_path(path), os.O_RDWR | os.O_CREAT)  # noqa: SLF001
+        probe = os.open(filelock._queue_path(path), os.O_RDWR | os.O_CREAT)  # noqa: SLF001
         try:
-            layoutsession._try_file_lock(probe)  # noqa: SLF001
+            filelock._try_file_lock(probe)  # noqa: SLF001
         except OSError:
             os.close(probe)
             break
@@ -1497,7 +1503,7 @@ def test_document_lock_held_by_another_process_times_out_with_503_and_writes_not
 def _enolcks(monkeypatch, only_session: bool = False):
     import errno
 
-    real_try = layoutsession._try_file_lock
+    real_try = filelock._try_file_lock
     if only_session:
         layoutsession.lock_path().parent.mkdir(parents=True, exist_ok=True)
         layoutsession.lock_path().touch()
@@ -1509,7 +1515,7 @@ def _enolcks(monkeypatch, only_session: bool = False):
                 return real_try(fd)
         raise OSError(errno.ENOLCK, "No locks available")
 
-    monkeypatch.setattr(layoutsession, "_try_file_lock", refuse)
+    monkeypatch.setattr(filelock, "_try_file_lock", refuse)
 
 
 @pytest.mark.skipif(

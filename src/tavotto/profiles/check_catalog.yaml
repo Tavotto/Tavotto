@@ -62,12 +62,12 @@ annotations:
       raw_condition_keys: "artifact_type figure_type object figure_kind"
       relations: "gte interval"
       paths: {line_art: min_raster_dpi_line_art, photo: min_raster_dpi_photo, combination: min_raster_dpi_combination}
-    # 按栏的成图宽度（维护者 2026-12-16）：width eq、单位 mm / in（in 换算成 mm，保留 1 位）、条件**只有**单值 column
+    # 按栏的成图宽度（维护者 2026-12-16）：width eq、单位 mm / cm / in（cm、in 换算成 mm，保留 1 位；cm 为 2026-12-24 补）、条件**只有**单值 column
     # （single / double），没有 condition_text → 折成 widths_mm.single / .double（exact，同 v1 栏宽）。
     foldable_by_column:
       subject: width
       relation: eq
-      units: {mm: 1, in: 25.4}
+      units: {mm: 1, cm: 10, in: 25.4}
       condition_key: column
       qualifier: exact
       check_item: width_final
@@ -85,9 +85,9 @@ annotations:
     confirm_units:
       raster_dpi: dpi
       min_line_width: pt
-      width: mm in
-      figure_piece_width: mm in
-      figure_size_max: mm in
+      width: mm cm in
+      figure_piece_width: mm cm in
+      figure_size_max: mm cm in
       font_size: pt
     confirm_relations: "gte lte eq"
     # 名单型要求：预检没有对应判据，只列出来给人看（用户 2026-11-17 批准）；词表 journal.field.v2_<主语>。

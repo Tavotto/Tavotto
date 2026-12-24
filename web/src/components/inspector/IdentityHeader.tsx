@@ -360,7 +360,7 @@ function ObjectIdentity({ objs }: { objs: CanvasObject[] }) {
         )
       }
       icon={<Icon size={ICON_SIZE.md} />}
-      name={title != null ? <NameHeading>{title}</NameHeading> : <ObjectKindSwitch objs={objs} />}
+      name={title != null ? <NameHeading>{title}</NameHeading> : <ObjectKindSwitch objs={objs} asTitle />}
       menu={
         <MoreMenu label={t('objectActions')}>
           <MenuItem shortcut={`${MOD}D`} onSelect={duplicateSelected} icon={Copy}>

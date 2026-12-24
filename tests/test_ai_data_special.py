@@ -349,6 +349,16 @@ def test_raster_condition_without_any_event(project):
     assert done["data_check"] == "verified", done
 
 
+def test_ridges_3d_with_several_focal_points_in_one_condition(project):
+    _m, client, figs, _s = project
+    header, rows = CASES["ridges_3d"]
+    rows = [(*r[:5], 0.5 if i in (0, 1) else r[5]) for i, r in enumerate(rows)]
+    out = ask(client, figs, header, rows)
+    assert codes(out)[0] == "ridges_3d"
+    done = commit(client, out["session"], out["items"][0]["id"]).get_json()
+    assert done["data_check"] == "verified", done
+
+
 def test_picking_other_columns_leaves_the_special_figure(project):
     _m, client, figs, _s = project
     header, rows = CASES["bubble"]

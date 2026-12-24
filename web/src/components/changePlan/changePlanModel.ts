@@ -56,6 +56,9 @@ export function useSuperseded(entry: PlanEntry, status: string, current: readonl
   return status === 'stale' && supersededBy(entry, entries, order, current, source)
 }
 
+/** 卡片标题：从「绘制机理图」来的说「机理图」，其余一律「修改方案」 */
+export const planTitle = (e: { draw?: boolean }) => (e.draw ? translate('draw.cardTitle', { ns: 'ai' }) : cp('card.title'))
+
 /** 修改方案的文案助手：命名空间 + 前缀固定在这一处，调用点只写最后一段 */
 export const cp = (key: string, values?: Record<string, unknown>) => translate(`changePlan.${key}`, { ns: 'ai', ...(values ?? {}) })
 
@@ -132,6 +135,8 @@ export interface UnhandledView {
   reason: string
   /** 这一行带的动作（矢量编辑方案：统计标注没核到原话，「按我说的加」） */
   action?: { kind: 'confirm'; item: string; op: unknown }
+  /** 已经照做、提醒用户核对的一句：整句显示，不截断 */
+  note?: boolean
 }
 
 /** 一条意见在界面上的编号：审阅页签给的（与页签一致）优先，没有就按这批意见里的位置 */
@@ -387,13 +392,14 @@ export function noteResults(e: PlanEntry): { notes: PlanNote[]; rows: NoteResult
 }
 
 /** 后端 `vectoredit.ERROR_CODES` 的闭集：每个码一句人话（后端那句是写给模型 / Agent 看的，不上界面） */
-const VECTOR_CODES = ['bad_op', 'unknown_object', 'not_vector', 'bad_field', 'bad_value', 'out_of_range', 'duplicate_target', 'kernel_unavailable', 'too_many_steps', 'needs_measurement', 'label_no_room', 'needs_confirmation', 'provenance_data', 'bad_item', 'duplicate_name', 'unknown_ref', 'ambiguous_ref', 'anchor_unresolvable', 'panel_transformed', 'bad_point', 'not_editable'] as const
+const VECTOR_CODES = ['bad_op', 'unknown_object', 'not_vector', 'bad_field', 'bad_value', 'out_of_range', 'duplicate_target', 'kernel_unavailable', 'too_many_steps', 'selection_too_large', 'needs_measurement', 'label_no_room', 'needs_confirmation', 'provenance_data', 'bad_item', 'duplicate_name', 'unknown_ref', 'ambiguous_ref', 'anchor_unresolvable', 'panel_transformed', 'bad_point', 'not_editable'] as const
 
 /** 矢量编辑方案里没能照做的几条：带码的按码翻成人话，没码的是模型自己写的一句原因，照显示 */
 function vectorUnhandledViews(e: PlanEntry): UnhandledView[] {
   // 一行一句原因（没有「谁说的」那一层，也不重复整条指令）
   const subjects = e.vector?.skipped ?? []
   return (e.vector?.result?.unhandled ?? []).map((u, i) => {
+    if (u.done) return { id: `u${i}`, text: u.reason, reviewer: '', reason: '', note: true }
     // 统计标注：没核到原话 = 一句话 + 「按我说的加」；来源写成「数据」本期不收（一句话、没有按钮）
     const said = ((u.op as { items?: { name?: string; text?: string }[] } | null | undefined)?.items ?? []).find((x) => x?.name === u.field)?.text
     const star = clip(said ?? '', 12)
@@ -578,8 +584,9 @@ export function summaryLine(e: PlanEntry): string {
     const count = touchedCount(e.vector.result)
     if (e.vector.failed) return cp('dialog.vectorRecomputeFailed')
     const fails = failedChecks(e.vector.result)
-    const rest = e.vector.result.unhandled?.length ?? 0
+    const rest = e.vector.result.unhandled?.filter((u) => !u.done).length ?? 0
     if (fails > 0) return cp('card.summaryVectorChecks', { count, fails })
+    if (e.draw && rest === 0) return translate('draw.cardSummary', { ns: 'ai' })
     return rest > 0 ? cp('card.summaryVectorRest', { count, rest }) : cp('card.summaryVector', { count })
   }
   if (e.from === 'assistant') {

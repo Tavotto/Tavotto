@@ -17,6 +17,14 @@ for (const { title, run } of originWorksheets([
     cell: { column: 'Book1_B@3', row: 2, value: 'G2', linkedColumns: ['Book1_B@3'] },
   },
   {
+    file: 'originlab/BeAfBar', markerGid: 'axes_2.lines_54', field: 'data-chart-data', title: 'paired scores and names across three panels',
+    cell: { column: 'Book1_D@2', row: 0, value: 19, linkedColumns: ['Book1_D@2'] },
+  },
+  {
+    file: 'originlab/BeAf2Ys', field: 'data-chart-data', title: 'paired observations on independent Y axes',
+    cell: { column: 'Book1_B', row: 2, value: 0.42, linkedColumns: ['Book1_B'] },
+  },
+  {
     file: 'originlab/2Ys_StackColLine', field: 'data-chart-data', title: 'a right-axis line on its own worksheet above patterned stacks',
     cell: { column: 'Book2_B@2', row: 1, value: 0.75, linkedColumns: ['Book2_B@2'] },
   },
@@ -27,6 +35,14 @@ for (const { title, run } of originWorksheets([
   {
     file: 'originlab/gradbars', field: 'data-chart-data', title: 'horizontal gradient bars following a changed worksheet maximum',
     cell: { column: 'Book1_B', row: 3, value: 750, linkedColumns: ['Book1_B'] },
+  },
+  {
+    file: 'originlab/IShape', field: 'data-chart-data', title: 'I-shaped boxes with worksheet-driven percentile marks',
+    cell: { column: 'Book1_A', row: 0, value: 89, linkedColumns: ['Book1_A'] },
+  },
+  {
+    file: 'originlab/BarStick', field: 'data-chart-data', title: 'horizontal observations in an originally empty bin',
+    cell: { column: 'Book1_A', row: 26, value: 3.025, linkedColumns: ['Book1_A'] },
   },
   {
     file: 'originlab/ColumnLine', field: 'data-chart-data', title: 'grouped columns with connected markers and errors',
@@ -44,6 +60,10 @@ for (const { title, run } of originWorksheets([
   {
     file: 'originlab/gStackedCol', field: 'data-chart-data', title: 'side-by-side stacked columns',
     cell: { column: 'Book1_B', row: 0, value: 33, linkedColumns: ['Book1_B'] },
+  },
+  {
+    file: 'originlab/gpyramid', field: 'data-chart-data', title: 'a shared group column in two pyramid panels',
+    cell: { column: 'Book1_B@2', row: 2, value: 'G1', linkedColumns: ['Book1_B@2'] },
   },
   {
     file: 'originlab/StackedColMultiP', graphPage: 'Graph2', field: 'data-chart-data', title: 'a missing stack segment at its original worksheet row',

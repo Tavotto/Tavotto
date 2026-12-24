@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { t as translate } from '@/i18n'
 import { optionLabel } from '../roles/registry'
+import { hasStroke } from '../GlyphMark'
 import { Popover } from '../../ui/Popover'
 import { OptionGrid, type GridOption } from './OptionGrid'
 import { PickerTrigger } from './PickerTrigger'
@@ -38,7 +39,7 @@ function LinePreview({ style }: { style: string }) {
         stroke="currentColor"
         strokeWidth="1.5"
         strokeLinecap={style === ':' ? 'round' : 'butt'}
-        strokeDasharray={known ? DASH[style] : '4 2 1 2 1 2'}
+        strokeDasharray={!hasStroke(style) ? DASH.none : known ? DASH[style] : '4 2 1 2 1 2'}
       />
     </svg>
   )
@@ -64,6 +65,7 @@ export function LineStylePicker({
 }) {
   const nameOf = (o: string): string => {
     if (labelOf) return labelOf(o)
+    if (!hasStroke(o)) return optionLabel('linestyle', 'none')
     const known = optionLabel('linestyle', o)
     return o in DASH || known !== o
       ? known
@@ -103,7 +105,8 @@ export function LineStylePicker({
         <PickerTrigger
           ariaLabel={ariaLabel}
           mixed={current === undefined}
-          preview={current && <LinePreview style={current.value} />}
+          // 「无」没有样张可画：名字直接靠左，不留一段空白
+          preview={current && hasStroke(current.value) && <LinePreview style={current.value} />}
         >
           {current?.label}
         </PickerTrigger>

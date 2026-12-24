@@ -25,7 +25,11 @@ import { useDocumentStore } from './documentStore'
 import { useSelectionStore } from './selectionStore'
 
 const POLL_MS = 1200
-const POLL_MAX_MS = 4 * 60 * 1000
+/**
+ * 绝对安全上限（防无限轮询，不是等待上限，与 `changePlanStore` 同一口径）：一条指令在后端可能量图 + 连问模型几次（改正写法、看图修正），
+ * 每次各有自己的时限；后端还在跑就一直等，只有它回终态才结束（M-05）
+ */
+const POLL_MAX_MS = 2 * 60 * 60 * 1000
 const POLL_ERRORS_MAX = 3
 /** 整版预览最多等多久（前后两份并行） */
 export const VECTOR_PREVIEW_TIMEOUT_MS = 45_000
@@ -84,7 +88,7 @@ const hist = (count: number) => msg('history.applyChangePlan', { count }, 'works
  * 发起一次矢量编辑方案。→ 方案卡的键；没发（没有选区矢量对象 / 已有一份在生成）= null。
  * 失败（没连 AI、请求被拒…）也留一张失败卡，带稳定码与可走的下一步，不报错卡住。
  */
-export function runVectorEdit(instruction: string, selection: readonly string[], opts: { followsKey?: string; allowEmpty?: boolean; reference?: string } = {}): string | null {
+export function runVectorEdit(instruction: string, selection: readonly string[], opts: { followsKey?: string; allowEmpty?: boolean; reference?: string; draw?: boolean } = {}): string | null {
   const store = useChangePlanStore.getState
   const doc = useDocumentStore.getState()
   const sel = vectorSelectionOf(doc.doc.objects, selection)
@@ -112,6 +116,7 @@ export function runVectorEdit(instruction: string, selection: readonly string[],
     instruction: text,
     // 接在图内卡后面：同一条指令只画一次用户气泡（`ChangePlanTurn`）
     ...(opts.followsKey ? { followsKey: opts.followsKey } : {}),
+    ...(opts.draw ? { draw: true } : {}),
     unchecked: {},
     request: { instruction: text },
     comments: [],
@@ -124,19 +129,19 @@ export function runVectorEdit(instruction: string, selection: readonly string[],
         // 重来按此刻的快照与选区（不是出发时的）：之前选的对象还在就还选它们，不在了就按此刻选中的
         const now = useDocumentStore.getState().doc.objects
         const keep = vectorSelectionOf(now, sel)
-        void runVectorEdit(text, keep.length ? keep : useSelectionStore.getState().ids, { allowEmpty: opts.allowEmpty, reference: opts.reference })
+        void runVectorEdit(text, keep.length ? keep : useSelectionStore.getState().ids, { allowEmpty: opts.allowEmpty, reference: opts.reference, draw: opts.draw })
       },
       holds: () => true,
       landed: () => false,
     },
   }
   store().addLayoutEntry(entry)
-  void drive(key, ctx, snap, sel, text, guard, opts.reference)
+  void drive(key, ctx, snap, sel, text, guard, opts.reference, opts.draw)
   return key
 }
 
 /** 发请求、轮询到方案、出卡（后台跑，卡片已经在对话里「生成中」了） */
-async function drive(key: string, ctx: Ctx, snap: VectorSnapshot, sel: string[], text: string, guard: ReturnType<typeof captureProjectEpoch>, reference?: string): Promise<void> {
+async function drive(key: string, ctx: Ctx, snap: VectorSnapshot, sel: string[], text: string, guard: ReturnType<typeof captureProjectEpoch>, reference?: string, draw?: boolean): Promise<void> {
   const store = useChangePlanStore.getState
   const alive = () => guard.still() && sameContext(ctx) && store().entries[key]?.status === 'generating'
   const fail = (code: string, params?: Record<string, unknown>) => {
@@ -157,6 +162,7 @@ async function drive(key: string, ctx: Ctx, snap: VectorSnapshot, sel: string[],
       selection: sel,
       locale: currentLocale(),
       ...(reference ? { reference: { data_base64: reference } } : {}),
+      ...(draw ? { draw: true } : {}),
       ...currentRunSelection(),
       client_request_id: key,
     })
@@ -258,7 +264,9 @@ async function present(key: string, ctx: Ctx, snap: VectorSnapshot, result: Vect
   const pageW = doc.page.w
   const pageH = doc.page.h
   // 取景：对比图与卡片缩略图只画被改动的那一块（加留白），一眼看见改了什么；取消勾选重算后仍用这个框（改前那张不用重画）
-  const frame = previewFrame(doc.page, doc.objects, merged.objects, result)
+  // 改的是整张机理图（`edit_drawing`）时一律画整页：挪一层常牵动半张图，裁开会把两侧的字切断
+  const whole = allOps.some((o) => (o as { op?: string } | null)?.op === 'edit_drawing')
+  const frame = whole ? null : previewFrame(doc.page, doc.objects, merged.objects, result)
   const segment = (objects: CanvasObject[]) => canvasSegmentOf(cropToFrame({ page: { ...doc.page, w: pageW, h: pageH }, objects }, frame))
   const abort = new AbortController()
   const timer = setTimeout(() => abort.abort(), VECTOR_PREVIEW_TIMEOUT_MS)
@@ -377,7 +385,7 @@ async function present(key: string, ctx: Ctx, snap: VectorSnapshot, result: Vect
   }
   pub.afterSrc = afterSrc
   pub.afterSrc = afterSrc
-  patch(key, { status: 'ready', failure: undefined, phase: undefined, unchecked: carry ?? {}, plan: synthPlan(key, result, groups, beforeSrc, afterSrc), beforeSrc, afterSrc, vector: make({ recompute: (force) => void recompute(force) }) })
+  patch(key, { status: 'ready', failure: undefined, phase: undefined, unchecked: carry ?? {}, plan: synthPlan(key, result, groups, beforeSrc, afterSrc), beforeSrc, afterSrc, vector: make({ view: frame ?? { x: 0, y: 0, w: pageW, h: pageH }, recompute: (force) => void recompute(force) }) })
   if (carry && Object.keys(carry).length) void recompute(true) // 确认之前已经取消的步，仍然取消
 }
 

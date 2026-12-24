@@ -36,6 +36,7 @@ import itertools
 import json
 import math
 import re
+import sys
 import threading
 import tokenize
 from dataclasses import dataclass, replace
@@ -2981,6 +2982,11 @@ def _render_comparison(entry, recipe, data_rel, stem, style) -> str:
         _shared_label(recipe.y, entry.summary) if multi else _value_label(recipe, entry.summary)
     )
     ys_names = _legend_names(recipe.y, entry.summary, ylabel) if multi else []
+    # 几个系列各带误差列、值轴标题又留空时：单位（单位行 / 列名后缀）写进图例名，不随合成的值列丢掉（M-17）
+    group_names = {}
+    if recipe.stack_err and not ylabel:
+        labels = {c: adf.axis_label(c, entry.summary) for c in recipe.stack}
+        group_names = {c: label for c, label in labels.items() if label != c}
     L += [
         f"X = {recipe.x!r}",
         f"Y = {recipe.y[0]!r}",
@@ -2988,6 +2994,7 @@ def _render_comparison(entry, recipe, data_rel, stem, style) -> str:
         *([f"YS = {list(recipe.y)!r}"] if multi else []),
         *([f"YS_NAMES = {ys_names!r}"] if multi and ys_names != list(recipe.y) else []),
         f"GROUP = {recipe.group!r}",
+        *([f"GROUP_NAMES = {group_names!r}"] if group_names else []),
         f"FACET = {recipe.facet!r}",
         f"ORDER = {recipe.order!r}",
         *([f"ERR = {recipe.err!r}"] if recipe.err is not None else []),
@@ -3088,10 +3095,11 @@ def _render_comparison(entry, recipe, data_rel, stem, style) -> str:
             L.append('        ax.set_yscale("log")')
     if any(layer.mark == "bar" for layer in recipe.layers):
         L.append("        ax.set_ylim(bottom=0)")
+    group_label = "GROUP_NAMES.get(name, name)" if group_names else "name"
     L += [
         "    if GROUP:",
         "        axes[0][0].legend(",
-        "            handles=[Patch(facecolor=PALETTE[i % len(PALETTE)], label=name) for i, name in enumerate(groups)],",
+        f"            handles=[Patch(facecolor=PALETTE[i % len(PALETTE)], label={group_label}) for i, name in enumerate(groups)],",
         f"            frameon={bool(style['legend_frame'])!r},",
         "        )",
     ]
@@ -3330,7 +3338,7 @@ def _render_trend(entry, recipe, data_rel, stem, style) -> str:
     if len(recipe.y) > 1 and not recipe.panels and not ylabel:
         quantity = conventions.shared_quantity(recipe.y)
         if quantity:
-            ylabel, legend_names = quantity
+            ylabel, legend_names = _with_units(recipe.y, *quantity, entry.summary)
     legend_units = (
         replace(entry.summary, col_units={})
         if len(recipe.y) > 1 and ylabel and adf.shared_row_unit(recipe.y, entry.summary)
@@ -3756,6 +3764,10 @@ def _render_relationship(entry, recipe, data_rel, stem, style) -> str:
     ]
     if any(layer.mark == "identity_line" for layer in recipe.layers):
         L.append("    lims = identity_limits(d)")
+    if recipe.convention == "phasor":  # 半圆最高到 0.5；观测点更高时纵轴跟着数据走，一个点也不裁掉
+        L.append(
+            "    top = max([0.6] + [v for p in panels for g in groups for v in relationship_pairs(d, p, g)[1]]) + 0.02"
+        )
     L += _rc_lines(style, True)
     L += [
         f"    fig, axes = plt.subplots(1, len(panels), sharex=True, sharey=True, figsize={_figsize(style, 'len(panels)')}, squeeze=False)",
@@ -3798,7 +3810,7 @@ def _render_relationship(entry, recipe, data_rel, stem, style) -> str:
             "        arc = [i * math.pi / 180 for i in range(181)]",
             "        ax.plot([0.5 + 0.5 * math.cos(a) for a in arc], [0.5 * math.sin(a) for a in arc],",
             f"                color='0.5', linewidth={lw[0]!r}, zorder=0, label='_semicircle')",
-            "        ax.set(xlim=(-0.02, 1.02), ylim=(0, 0.62), aspect='equal')",
+            "        ax.set(xlim=(-0.02, 1.02), ylim=(0, top), aspect='equal')",
         ]
     if recipe.ref_lines:
         L += [
@@ -3934,6 +3946,15 @@ def _legend_names(ys, summary, ylabel) -> list[str]:
     if not ylabel and adf.shared_row_unit(ys, summary):
         return [adf.axis_label(y, summary) for y in ys]
     return list(ys)
+
+
+def _with_units(ys, title, names, summary) -> tuple[str, list[str]]:
+    """图例缩成短名之后，列名之外带来的单位（单位行、百分数）不能跟着丢：每条都是同一个就写进轴标题，否则逐条留在图例里。"""
+    units = [adf.axis_label(y, summary).removeprefix(y) for y in ys]
+    units = [u if u.startswith(" (") else "" for u in units]
+    if len(set(units)) == 1:
+        return title + units[0], names
+    return title, [n + u for n, u in zip(names, units)]
 
 
 def _value_label(recipe, summary) -> str:
@@ -4217,6 +4238,10 @@ def _render_paired(entry, recipe, data_rel, stem, style) -> str:
     return "\n".join(L[:main_at] + _via_runtime(L[main_at:]))
 
 
+def _render_special(entry, recipe, data_rel, stem, style) -> str:
+    return special_mod.render(entry, recipe, data_rel, stem, style, tpl=sys.modules[__name__])
+
+
 def _render_interval(entry, recipe, data_rel, stem, style) -> str:
     """森林图：每行一个对象，名字在左、按表里的先后从上到下；横线是给出的置信区间、点是估计值，虚线是「没有效应」（`recipe.convention`）。
     比值用对数轴：0.5 与 2 离 1 一样远。区间不是我们算的，也不排序。"""
@@ -4293,7 +4318,7 @@ RENDERERS = {
     "paired": _render_paired,
     "matrix": _render_matrix,
     "interval": _render_interval,
-    "special": special_mod.render,
+    "special": _render_special,
 }
 if set(RENDERERS) != set(
     recipe_mod.RENDERABLE
@@ -4660,7 +4685,7 @@ def expected_fingerprints(values: adf.DataSummary, recipe: recipe_mod.FigureReci
     if recipe.family == "interval":
         return _expected_interval(values, recipe)
     if recipe.family == "special":
-        return special_mod.expected(values, recipe)
+        return special_mod.expected(values, recipe, tpl=sys.modules[__name__])
     return _expected_trend(values, recipe)
 
 

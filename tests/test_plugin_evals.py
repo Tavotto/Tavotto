@@ -103,7 +103,9 @@ def test_regen_gate_list_covers_every_gate_in_tools():
     regen = _load_regen()
     tree = ast.parse(SERVER_PY.read_text(encoding="utf-8"))
     fns = {n.name: n for n in ast.walk(tree) if isinstance(n, ast.FunctionDef)}
-    used = _bridge_gate_calls(fns["_tools"]) | _bridge_gate_calls(fns["_add_journal_catalog_tools"])
+    used = _bridge_gate_calls(fns["_inner_tools"]) | _bridge_gate_calls(
+        fns["_add_journal_catalog_tools"]
+    )
     assert used, "没解析到任何开关：_tools() 的写法变了，这条看护要跟着改"
     missing = sorted(used - set(regen.GATE_FUNCS))
     assert not missing, f"regen_tools.GATE_FUNCS 漏了这些开关: {missing}"
@@ -121,10 +123,27 @@ def test_every_tool_has_exactly_one_mock_and_no_orphans():
     assert mocks - tools == set(), f"这些 mock 对应的工具已不存在: {sorted(mocks - tools)}"
 
 
+#: 按入参分回包的写法（`claude plugin eval` 的替换语法）：整份正文 = 一个按某个入参取的夹具
+_BY_INPUT = re.compile(r"\{\{file:(fixtures/[A-Za-z0-9_.-]*)\{input\.(\w+)\}(\.json)\}\}\s*")
+
+
+def _mock_bodies(path: Path) -> list:
+    """一份 mock 可能回的每一种内容。按入参分回包时，schema 里那个入参的**每个**取值都要有夹具。"""
+    text = path.read_text(encoding="utf-8")
+    by_input = _BY_INPUT.fullmatch(text)
+    if not by_input:
+        return [json.loads(text)]
+    head, field, tail = by_input.groups()
+    tool = next(t for t in _tools() if t["name"] == path.stem)
+    values = tool["inputSchema"]["properties"][field]["enum"]
+    assert field in tool["inputSchema"]["required"], f"{path.name}: 按可省略的入参分回包"
+    return [json.loads((MOCKS / f"{head}{v}{tail}").read_text(encoding="utf-8")) for v in values]
+
+
 def test_mock_bodies_are_json_objects():
     for p in sorted(MOCKS.glob("tavotto_*.md")):
-        body = json.loads(p.read_text(encoding="utf-8"))
-        assert isinstance(body, dict), f"{p.name}: 回包要是 JSON 对象"
+        for body in _mock_bodies(p):
+            assert isinstance(body, dict), f"{p.name}: 回包要是 JSON 对象"
 
 
 def test_mock_base_revision_is_a_string_like_the_real_schema():
@@ -135,9 +154,9 @@ def test_mock_base_revision_is_a_string_like_the_real_schema():
         if "base_revision" in props:
             assert props["base_revision"]["type"] == "string", t["name"]
     for p in sorted(MOCKS.glob("tavotto_*.md")):
-        body = json.loads(p.read_text(encoding="utf-8"))
-        if "base_revision" in body:
-            assert isinstance(body["base_revision"], str), f"{p.name}: base_revision 要是字符串"
+        for body in _mock_bodies(p):
+            if "base_revision" in body:
+                assert isinstance(body["base_revision"], str), f"{p.name}: base_revision 要是字符串"
 
 
 def test_layout_story_mock_gives_the_values_arrange_plan_needs():

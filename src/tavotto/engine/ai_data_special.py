@@ -371,18 +371,15 @@ def ridges3_shapes(header, rows, cols):
             )
     if focal is not None:
         i = header.index(focal)
-        for r, p, n in zip(rows, places, names_of):
-            if r[i].strip():
-                spot = (parse_cell(r[i])[1], p, 0.0)
+        for k, n in enumerate(names):  # 一个条件一个图元：填了几个定位点都在里面
+            spots = [
+                (parse_cell(r[i])[1], p, 0.0)
+                for r, p, m in zip(rows, places, names_of)
+                if m == n and r[i].strip()
+            ]
+            if spots:
                 shapes.append(
-                    {
-                        "k": "line3",
-                        "name": n,
-                        "panel": focal,
-                        "color": names.index(n),
-                        "dash": "",
-                        "xy": [spot],
-                    }
+                    {"k": "line3", "name": n, "panel": focal, "color": k, "dash": "", "xy": spots}
                 )
     return {"shapes": shapes, "names": names, "at": sorted(set(places))}
 
@@ -547,8 +544,11 @@ ALTERNATIVE_ONLY = frozenset({"pie", "offset_lines"})
 KEEP_OTHERS = frozenset({"signal_stack"})
 
 
-def readings(s: adf.DataSummary | None) -> list[tuple[str, tuple]]:
-    """这张表能画成哪几种专业图 → `[(哪一种, 列…)]`，先认的在前；认不准 = 空。列名写明角色是必要条件，用到的列都不许缺格。"""
+def readings(
+    s: adf.DataSummary | None, *, error_columns, peak_fit_columns
+) -> list[tuple[str, tuple]]:
+    """这张表能画成哪几种专业图 → `[(哪一种, 列…)]`，先认的在前；认不准 = 空。列名写明角色是必要条件，用到的列都不许缺格。
+    `error_columns` 与 `peak_fit_columns` 由配方模块传进来（本模块不引用配方 / 模板：它们引用本模块，反过来引用就成环）。"""
     if s is None or s.large is not None or len(s.rows) < 2:
         return []
     kind = {c: s.per_column[c].kind for c in s.columns}
@@ -694,8 +694,6 @@ def readings(s: adf.DataSummary | None) -> list[tuple[str, tuple]]:
     # 气泡：两个数值轴之外的那一列叫「样本量 / 大小」
     size = one(_SIZE, num)
     if size and len(num) == 3 and len(text) <= 1 and whole(*num, *text) and 3 <= n <= 500:
-        from .ai_data_recipe import error_columns  # noqa: PLC0415 - 配方也引用本模块
-
         x, y = (c for c in num if c != size)
         axes_ok = not _ALONG.match(x.strip()) and not {x, y} & set(error_columns(s))
         group = text[0] if text else None
@@ -704,7 +702,7 @@ def readings(s: adf.DataSummary | None) -> list[tuple[str, tuple]]:
             out.append(("bubble", (x, y, size, group)))
 
     # 谱线错开：只作备选；第一列是谱图的横轴，其余 2–8 列是同一个量
-    if _is_spectra(s, num):
+    if _is_spectra(s, num, error_columns=error_columns, peak_fit_columns=peak_fit_columns):
         out.append(("offset_lines", tuple(s.columns)))
 
     # 饼：只作备选；几个部分、都为正
@@ -731,10 +729,9 @@ def _signs_read(signs, weights) -> bool:
     return True
 
 
-def _is_spectra(s, num) -> bool:
+def _is_spectra(s, num, *, error_columns, peak_fit_columns) -> bool:
     """第一列是谱图的横轴、逐行单调，其余 2–8 列写着同一个量与单位。拟合、误差、分峰、Tauc 这些有自己画法的列都不算。"""
     from . import ai_data_conventions as conventions  # noqa: PLC0415
-    from .ai_data_recipe import error_columns, peak_fit_columns  # noqa: PLC0415 - 配方也引用本模块
 
     x, *ys = s.columns
     if not (2 <= len(ys) <= 8 and len(s.rows) >= 30 and num == list(s.columns)):
@@ -885,9 +882,8 @@ def shapes_of(kind: str, header, rows, cols) -> dict:
     return fn(header, rows, cols, **({"ridge": True} if "ridge=True" in tail else {}))
 
 
-def expected(values, recipe) -> list[dict]:
-    from . import ai_data_template as tpl  # noqa: PLC0415 - 模板也引用本模块
-
+def expected(values, recipe, *, tpl) -> list[dict]:
+    """`tpl`：模板模块自己（脚本的公共片段在那里），由它调用时传进来。"""
     out = []
     seen: dict[str, int] = {}
     found = shapes_of(recipe.special, values.columns, values.rows, recipe.special_cols)["shapes"]
@@ -914,9 +910,8 @@ def expected(values, recipe) -> list[dict]:
     return out
 
 
-def render(entry, recipe, data_rel, stem, style) -> str:
-    from . import ai_data_template as tpl  # noqa: PLC0415 - 模板也引用本模块
-
+def render(entry, recipe, data_rel, stem, style, *, tpl) -> str:
+    """`tpl` 同 `expected`。"""
     kind, cols = recipe.special, recipe.special_cols
     is_xlsx = tpl._is_xlsx(entry)
     lw = style["line_widths_pt"]

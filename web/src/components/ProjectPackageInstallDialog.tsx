@@ -77,7 +77,6 @@ export function ProjectPackageInstallDialog() {
         onOpenChange={open => { if (!open) flow.cancel() }}
         onEscape={flow.cancel}
         title={t('packageInstall.title')}
-        description={t('packageInstall.description')}
         size="lg"
         anchor="project-package-install"
         status={
@@ -117,8 +116,10 @@ export function ProjectPackageInstallDialog() {
           {frozenPanels.length > 0 && <Notice detail={frozenPanels.map(w => w.id).join('\n')}>{t('packageInstall.frozenPanels')}</Notice>}
           {inspection && !published && (
             <>
+              <div className="flex flex-col gap-0.5">
               <p className="type-reading">{inspection.doc.project.name}</p>
               <p className="type-caption">{t('packageInstall.contents', { canvases: inspection.doc.canvases.length, resources: inspection.resources.length, snapshots: inspection.figure_snapshots })}</p>
+              </div>
               <label className="flex flex-col gap-2">
                 <span>{t('packageInstall.destination')}</span>
                 <span className="flex items-center gap-2">
@@ -126,7 +127,6 @@ export function ProjectPackageInstallDialog() {
                   <Button variant="secondary" data-project-package-choose-destination disabled={busy} onClick={() => void chooseDestination()}>{t('packageInstall.chooseDestination')}</Button>
                 </span>
               </label>
-              <p className="type-caption">{t('packageInstall.newDirectory')}</p>
               {inspection.missing.length > 0 && (
                 <Notice tone="warn" detail={inspection.missing.join('\n')}>{t('packageInstall.missing', { count: inspection.missing.length })}</Notice>
               )}
@@ -144,8 +144,10 @@ export function ProjectPackageInstallDialog() {
           )}
           {published && (
             <>
-              <p>{t('packageInstall.installedAt')}</p>
-              <PathText path={published.path} />
+              <div className="flex flex-col gap-0.5">
+                <p>{t('packageInstall.installedAt')}</p>
+                <PathText path={published.path} />
+              </div>
               {!flow.saved && <p className="type-caption">{t('packageInstall.documentPending')}</p>}
               {publishedRemapWarnings.length > 0 && (
                 <Notice

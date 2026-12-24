@@ -2110,18 +2110,6 @@ export function ExportDialog() {
   // 干净地全部成功：结果块不插进对话框（不位移），胶囊在对话框上面说「已导出 …」
   const cleanDone =
     !!job && !busy && job.job_id !== autoClosedJobId && exportResultClean(job, editedDuringExport);
-  // 预览台底栏的终稿就绪印记（不推挤，零位移）：不区分桌面 / 浏览器，只要本次全部写出且零警告 / 零核验失败 / 零中途编辑才亮出
-  const signoffClean =
-    finished &&
-    job?.status === "done" &&
-    !editedDuringExport &&
-    doneOutputs.length === job.outputs.length &&
-    (job.warnings?.length ?? 0) === 0 &&
-    !doneOutputs.some((o) => svgTextOutlined(o, job)) &&
-    !doneOutputs.some((o) => inspectionState(o.manifest).tone === "failed");
-  const signoffFormats = signoffClean
-    ? [...new Set(doneOutputs.map((o) => (o.format === "script" ? ".py" : o.format.toUpperCase())).filter(Boolean))].join(" · ")
-    : null;
   const statusVisible =
     busy ||
     conflicts.length > 0 ||
@@ -2322,7 +2310,6 @@ export function ExportDialog() {
         transparent={transparent && transparentApplies}
         flaggedObjectIds={flaggedObjectIds}
         pageFlagged={pageFlagged}
-        signoffFormats={signoffFormats}
         previewMode={previewMode}
         onPreviewModeChange={setPreviewMode}
         slotStep={slotStep}
@@ -2769,9 +2756,11 @@ export function ExportDialog() {
               onToggle={(e) => {
                 // 程序改 open 属性也会触发 toggle：与当下有效值相同的不是用户操作，不记
                 const next = e.currentTarget.open;
-                if (next !== advancedOpen) setAdvancedUser(next);
-                // 展开后右栏自己滚到能看见新内容（卡片高度不变，只在右栏里滚）
-                if (next) {
+                const byUser = next !== advancedOpen;
+                if (byUser) setAdvancedUser(next);
+                // 用户展开后右栏自己滚到能看见新内容（卡片高度不变，只在右栏里滚）
+                // 打开对话框时就展开着的不滚：第一眼要从「导出内容」看起
+                if (next && byUser) {
                   const el = e.currentTarget;
                   // 滚到「检查」整张卡片的下边缘完整可见（含圆角），再留一段间距
                   const card = (el.closest("[data-export-group]") as HTMLElement | null) ?? el;
@@ -3001,7 +2990,6 @@ function ExportPreviewPane({
   transparent,
   flaggedObjectIds,
   pageFlagged,
-  signoffFormats,
   previewMode,
   onPreviewModeChange,
   slotStep,
@@ -3028,8 +3016,6 @@ function ExportPreviewPane({
   transparent: boolean;
   flaggedObjectIds: ReadonlySet<string>;
   pageFlagged: boolean;
-  /** 干净完成时的格式签发摘要（如 "PDF · PNG"）；未完成或有任何瑕疵时为 null */
-  signoffFormats?: string | null;
   previewMode: ExportPreviewMode;
   onPreviewModeChange: (mode: ExportPreviewMode) => void;
   slotStep: number;
@@ -3131,7 +3117,7 @@ function ExportPreviewPane({
     <div data-export-preview className="relative min-w-0 md:h-full md:min-h-0">
      <div className="flex min-h-0 flex-col md:h-full">
       <ExportPreviewScope>
-      {/* 预览上方一行，两端对齐（agy：尺寸靠左、模式居中时左紧右空）：左端尺寸（+ 与磁盘原件不一致的 ⓘ）、预览状态与导完印记；
+      {/* 预览上方一行，两端对齐（agy：尺寸靠左、模式居中时左紧右空）：左端尺寸（+ 与磁盘原件不一致的 ⓘ）与预览状态；
           右端「换一个位置」与「原图预览 / 版面预览」，分别贴预览框的左右沿。尺寸原来在预览下面单占一行（2026-12-17 维护者），现在并进这一行 */}
       <div
         data-export-preview-toolbar
@@ -3161,12 +3147,6 @@ function ExportPreviewPane({
             )}
           </span>
           <PreviewLoadStatus onRetry={() => setPreviewAttempt(n => n + 1)} />
-          {signoffFormats && (
-            <span data-export-signoff className="inline-flex min-w-0 items-center gap-1 font-medium text-ink-2" title={ex("signoffReady", { formats: signoffFormats })}>
-              <Check size={ICON_SIZE.xs} className="shrink-0 text-ink-2" aria-hidden />
-              <span className="truncate">{ex("signoffReady", { formats: signoffFormats })}</span>
-            </span>
-          )}
         </span>
         <span className="flex shrink-0 items-center gap-1">
           {manuscriptLayout && manuscriptLayout.placement !== "overflow" && (
@@ -3917,6 +3897,8 @@ export function ResultBlock({
       <Notice
         tone="danger"
         data-export-failed
+        // 缺哪些字体 / 依赖是技术信息：收在「详情」里，正文只留一句话
+        detail={job.error?.code === "backend_unavailable" && job.error.params?.reason ? String(job.error.params.reason) : undefined}
         action={
           special ??
           (job.error?.recoverable !== false ? (

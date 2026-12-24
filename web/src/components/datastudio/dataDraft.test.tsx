@@ -93,9 +93,9 @@ describe('清单 DataList（文件树）', () => {
     expect(sub.getAttribute('aria-expanded')).toBe('true')
     expect(sub.querySelector('[data-tree-count]')!.textContent).toBe('3') // g.txt / b.dat / deep/d.csv
     expect(row('a.csv').textContent).toContain('32 行')
-    expect(row('g.txt').textContent).toContain('没认准')
-    expect(row('b.dat').textContent).toContain('读不了')
-    expect(row('big.csv').textContent).toContain('没读')
+    expect(row('g.txt').textContent).toContain('待确认')
+    expect(row('b.dat').textContent).toContain('无法读取')
+    expect(row('big.csv').textContent).toContain('未读取')
     // 列数不放在行上
     expect(row('a.csv').textContent).not.toContain('3 列')
     // 完整信息进 title

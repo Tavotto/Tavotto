@@ -251,7 +251,8 @@ order: 210
   `fit`，否 → `setView` 瞬时落回并退出模式；直写 `zoom / pan` 会把上一张画布的
   `fitted` / `lastFit` 原样留下，下一次侧栏开合就按别的画布的取景框把还原出来的视口
   重算掉。**取景算法只有 `fitTarget` 一处，所有入口（⌘1 / 打开画布 / 换页面尺寸 / 加图取景）都走它**；
-  画布底部的浮动工具条显示时，下边距不小于 `TOOLBAR_FIT_CLEARANCE`（取景框底边落在工具条顶边
+  画布底部的浮动工具条显示时，单图编辑的顶部浮条在时上边距不小于 `CONTEXT_BAR_FIT_CLEARANCE`（`setFitTopClear`，图标题不被「退出图内编辑」盖住），
+  下边距不小于 `TOOLBAR_FIT_CLEARANCE`（取景框底边落在工具条顶边
   之上，#770 评审 P2；`setFitBottomClear` 由 `CanvasToolbar` 随它的显示判据设，隐藏即 0、回到
   上下对称留白，适应模式里变化会按同一取景框重算）。空画布的起步提示按 `lib/emptyStateAnchor` 落在**纸面可见部分**的中心并
   钳进视口，永远不出屏。**e2e 量取景几何要等补间落定**：`viewportStore.tweening` 挂在
@@ -273,7 +274,7 @@ order: 210
   图内编辑 / 裁剪 / 非选择工具；输入框与对话框聚焦时（`inEditableTarget`）不抢。不要再往单图编辑里加「添加到画布」——
   `openFastEdit` 已把图放进文档。`App` 的画布标签行在单图编辑里隐藏，**但该文档还有别的画布时留着**（模式按画布各自判，
   隐藏了就切不走）。
-- **单图编辑时的右栏「画布」页（2026-10-31，UI 审计 B2）**：头部讲「单图编辑 + 导出尺寸」（`useOriginalSpec`）与一行「按原图尺寸，不缩放」，页面尺寸降成「多图排版页面」摘要行（点开仍能改）；预设清单在 `inspector/pagePreset.ts`。看护 `canvasPage.test.tsx`。画布上方没有状态条（用户验收后去掉，保留浮动的 `WorkspaceContextBar`）。
+- **单图编辑时的右栏「画布」页（2026-10-31，UI 审计 B2）**：头部讲「单图编辑 + 导出尺寸」（`useOriginalSpec`），页面尺寸降成「多图排版页面」摘要行（点开仍能改）；预设清单在 `inspector/pagePreset.ts`。看护 `canvasPage.test.tsx`。画布上方没有状态条（用户验收后去掉，保留浮动的 `WorkspaceContextBar`）。
 - **单图编辑与排版同一口径（2026-10-21，取代 Codex #833「快速编辑里只认正在编辑的那张图」整组不变量）**：单图编辑的舞台画这张画布上的
   全部对象（`CanvasLayers` 不再有 `only`），所以选区里的东西都看得见，不再有「看不见的版面对象被误删 / 误取景」的前提。
   **全选**只有 `store/actions.selectAll` → `selectAllIds` 一处（⌘A、命令面板 `select-all`、画布菜单「全选」同经它），收看得见且没锁的对象；
@@ -427,7 +428,7 @@ order: 210
   位置（框中心）/ 尺寸 / `lib/annotationScale.ANNOTATION_SCALED_FIELDS` 里的页面 pt / mm 量（不按对象类型 switch；每帧从起手快照现算），同一事务一条历史；
   没有开关；同一批标注在拖动 / 方向键移动面板时一起平移（`draggableSelection` → `withFollowers`，历史标签按选中个数）；非等比那一帧（⌥ 反转锁定）标注留在原处。拖动含义由手势每帧写进 `interaction.dragStatus`（`DragStatus {tone, main, detail?, box}`，描述符；构造在 `lib/dragStatus`，`end()` 清；单图编辑复用同一个形状），
   `ContextBar` 里的 `DragStatusBar`（`data-drag-status` / `data-drag-tone`）只读不判，贴在 `box` 下方（放不下贴上方），不受「拖动即藏」影响；没有 dragStatus 时其余手势照旧拖动即藏。字号下限读 `resolveDocumentSpec(...).min_effective_font_size_pt`，
-  规范库没载入 / 读不到 = 不判。选中面板不拖时胶囊多「贴合内容」（`actions.fitPanelsToContent`，缺 ink_bbox 置灰）「取消裁剪」。
+  规范库没载入 / 读不到 = 不判。选中面板不拖时胶囊多「贴合内容」（`actions.fitPanelsToContent`）「取消裁剪」；用不上的那颗不画（缺 ink_bbox / 已贴合 / 没裁过），不留置灰的占位。
   **图边往外 = 改图幅（ADR 0161 修订 2026-11-06）**：`figureFrameFacts` 有值（未裁剪、精确 manifest、`size_mm` 可编辑）时越过吸附半径走纯函数 `planEdgeGrow`：只改被拖那一维，两轴各按自己的缩放比换算（被拉伸过的老面板），缩放比不变所以文字 pt 不变。
   拖动中写 `interaction.figureEdgeBox`，虚线框由 `PageEdgeResize.LayoutFramePreview` 画（只挂在排版；预览与松手后的 `figureFramePending` 占位共用，缺了它 `PanelView` 收起旧图时画布上什么都不剩）；松手先丢裁剪事务再 `setFigureFrame` + `holdPlaceholder`，一条历史。裁剪过 / 不可编辑时停在图边，`cropDragStatus.growBlocked` 说原因。回到未裁剪用 `delete o.crop`：`= undefined` 会给什么都没变的拖动留一条空历史。
   **图边往里也 = 改图幅、⌥ = 裁剪（ADR 0161 修订 2026-11-09）**：`figureFrameFacts` 有值时不按 ⌥ 两个方向都走 `planEdgeGrow`（`outMm` 可负，钳到 `size_mm` 的 min / max），按住 ⌥ 才走 `planEdgeDepth` 裁剪（`alt` 同时放行越过内容边缘）；拖动中按 / 松 ⌥ 即时切换。裁剪过 / 图幅不可编辑的面板边柄照旧只裁剪。
@@ -438,6 +439,7 @@ order: 210
   **拖 / 粘贴文件进画布（ADR 0176）**：舞台 `onDrop` 的系统文件由 `useCanvasScriptDrop` 分派（图片 → `importAndPlace` → `addPanelToCanvas`，不绕过加图分层链；`.py` 的「打开并运行、图放进这张画布」不变）。
   单图编辑里拖进来的图与素材卡拖入一样：不带点、按常规规则摆放并切到多图排版。细则见 `asset-library.md` 末条。
 - **引线跟随**（ADR 0208 §六，2026-12-22）：带 `anchor` 的箭头 / 连接线 / 标签跟着目标走，规则在 `lib/anchorFollow`（与 `engine/anchorfollow.py` 严格同源）。
+  画在目标里面的形状改尺寸时跟中心、不跟边；箭头、文字和顶在边上的形状跟边。
   只挂在 `documentStore.produceStamped` 一处，拖动、缩放、方向键、属性栏、对齐都经过它，动作里不要另写。手势里每一帧都**从手势起点**算
   （`followGesture`），不按上一帧累加：拖动是按起手快照写绝对位置的，累加会把选区里的引线改歪。
   `overrides: 'restored'` 与 `anchors: 'asWritten'` 的提交原样写（存储里的一整份 / 后端算好的方案）。`annotationsInside` 不带走锚在图外对象上的标注。

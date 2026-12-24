@@ -147,7 +147,7 @@ describe('RuntimeAssetCard', () => {
       card.focus()
       card.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }))
     })
-    expect(mockAdd).toHaveBeenCalledWith(desc)
+    expect(mockAdd).toHaveBeenCalledWith(desc, undefined, undefined, { page: false }) // 打开 = 单图编辑（ADR 0253）
   })
 
   it('还没跑过的 runtime 素材：占位 + 主动作是运行，不给假尺寸假路径', async () => {
