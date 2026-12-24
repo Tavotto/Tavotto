@@ -23,8 +23,8 @@ async function open(page: Page, baseURL: string, objects: object[]) {
   await page.goto(baseURL)
   await waitForDocumentReady(page)
   await page.locator('[data-document-menu]').click()
-  await page.getByRole('menuitem', { name: /^打开(文档|排版)/ }).click()
-  await page.getByRole('dialog').locator('[data-layout-row="Labels"]').click()
+  await page.locator('[data-open-document]').click()
+  await page.locator('[data-layout-row="Labels"]').click()
   await expect(page.locator('[data-canvas-stage] [data-object-id="t"]')).toBeVisible()
   return (id: string) => objs.find((o) => o.id === id)!
 }

@@ -99,7 +99,8 @@ export function labelRoomMm(o: TextObject, pageW: number): number {
 
 /**
  * 贴着字的横排标注（ADR 0163 第 4 条的补充）：框宽就是字宽加收框余量，不是用户拉出来的行宽。
- * 这样的框在改字、改字号之后跟着字变（`TextView`）；框明显比字宽、或此刻正在折行的，框宽是用户定的，不跟。
+ * 这样的框在改字、改字号之后跟着字变（`TextView`）；框明显比字宽、正在折行、或正文带换行的，框宽是用户定的，不跟。
+ * （`pre` 量出的是带换行文字的最长一行，单凭宽度认不出多行。）
  * 返回此刻是不是贴着字，以及跟着字走时的新框（锚住 `align` 那一边；转过的沿文字方向挪，锚点在页面上不动）。
  */
 export function measureLabel(
@@ -109,7 +110,7 @@ export function measureLabel(
 ): { snug: boolean; box: { x: number; y: number; w: number } } {
   const natural = worldToMm(measureLine(el, false, !!o.rotationDeg).natural)
   const fit = fitWidthMm(natural, o.sizePt)
-  const snug = natural > 0 && natural <= o.w + 0.05 && o.w <= fit + 0.1
+  const snug = !o.text.includes('\n') && natural > 0 && natural <= o.w + 0.05 && o.w <= fit + 0.1
   const w = Math.min(fit, labelRoomMm(o, pageW))
   const d = (w - o.w) * (o.align === 'left' ? 0.5 : o.align === 'right' ? -0.5 : 0) // 框中心沿文字方向挪多少
   const t = ((o.rotationDeg ?? 0) * Math.PI) / 180
