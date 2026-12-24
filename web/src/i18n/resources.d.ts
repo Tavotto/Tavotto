@@ -1940,6 +1940,15 @@ export default interface Resources {
     }
   },
   "dialogs": {
+    "announcement": {
+      "dismiss": "暂不",
+      "styleBrush": {
+        "action": "打开样式刷",
+        "body": "样式刷可以保存一张图的颜色、线条与字体，再点一下，套用到其他图。",
+        "sample": "论文样式",
+        "title": "喜欢的样式，一点即可套用"
+      }
+    },
     "closeGuard": {
       "body": "关闭前要保存吗？不保存的话，本机草稿也会留着，下次打开可以恢复。",
       "discard": "不保存",
