@@ -298,6 +298,9 @@ class ColumnSummary:
     text_count: int = 0
     dates: int = 0
     percent_numeric: int = 0  # 整列百分号规则已识别的数值格；不进响应
+    unscaled: int = (
+        0  # `UnscaledCell` 的格数（计在 `text_count` 里，但它们是数、只差尺度）；不进响应
+    )
 
     @property
     def kind(self) -> str:
@@ -3067,6 +3070,7 @@ def _summarize(
                 s.text_count += 1
                 if date_of(cell) is not None:
                     s.dates += 1
+                s.unscaled += isinstance(cell, UnscaledCell)
                 if len(s.text) < TEXT_SAMPLES:
                     s.text.append(cell.strip())
                 lv = levels[h]
@@ -4486,7 +4490,15 @@ def row_unit(column: str, summary: DataSummary | None) -> str | None:
 
 _SUPERSCRIPT = str.maketrans("⁰¹²³⁴⁵⁶⁷⁸⁹⁻−µμ", "0123456789--uu")
 _UNIT_PIECE = re.compile(r"([/·*.\s]*)([^/·*.\s\d^+\-][^/·*.\s\d^+\-]*)\^?([+-]?\d+)?")
-_SAME_UNIT = {"℃": "°C", "degC": "°C", "℉": "°F", "degF": "°F", "Å": "A", "sec": "s", "hr": "h"}
+_SAME_UNIT = {
+    "℃": "°C",
+    "degC": "°C",
+    "℉": "°F",
+    "degF": "°F",
+    "\u212b": "Å",
+    "sec": "s",
+    "hr": "h",
+}
 
 
 def _unit_id(text: str) -> str:

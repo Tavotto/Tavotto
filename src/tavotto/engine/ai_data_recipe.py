@@ -1043,13 +1043,14 @@ def x_rejection(s: adf.DataSummary, named, constant) -> tuple[str, str] | None:
 def numeric_like(c: adf.ColumnSummary) -> bool:
     """这列能当数值列：全是数，或「数里夹着少量文字」——非数字的非空格子占比不超过 `MAX_TEXT_SHARE`、数值格子至少
     `MIN_NUMERIC_CELLS` 个（`<0.1`、`n/a` 这类检出限 / 缺失标记）。夹着的文字格那一行不画并逐行报告（`unplotted_rows`），
-    不让用户先去整理数据；超过阈值的列不当数值列（多半是文字列）。日期列不算（`kind` 是 `date`）。"""
+    不让用户先去整理数据；超过阈值的列不当数值列（多半是文字列）。日期列不算（`kind` 是 `date`）。
+    分不清百分数尺度的格子（`unscaled`）是数不是文字：多少格都不让整列落选，走「数值列混了文字」请用户定。"""
     if c.kind == "numeric":
         return True
     if c.kind != "mixed":
         return False
-    return c.numeric >= MIN_NUMERIC_CELLS and c.text_count <= MAX_TEXT_SHARE * (
-        c.numeric + c.text_count
+    return c.numeric + c.unscaled >= MIN_NUMERIC_CELLS and c.text_count - c.unscaled <= (
+        MAX_TEXT_SHARE * (c.numeric + c.text_count)
     )
 
 

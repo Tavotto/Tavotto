@@ -36,6 +36,8 @@ def problems(s, y):
         ("Dose A (mg/L)", "Dose B (mg/kg)", True),
         ("Conc A (µM)", "Conc B (uM)", False),
         ("Temp (K)", "Temp (C)", True),
+        ("Length (Å)", "Current (A)", True),
+        ("Length A (Å)", "Length B (\u212b)", False),
         # 括号里是组名、统计量：不是单位
         ("Weight (M)", "Weight (F)", False),
         ("Signal (SD)", "Signal (mean)", False),
@@ -147,3 +149,22 @@ def test_paired_columns_keep_the_quantity_and_unit_on_both_axes():
 def test_group_letters_after_an_underscore_do_not_prove_pairs(tmp_path):
     s = csv(tmp_path, "before_A,before_B,after_A,after_B", *PAIRED[1:])
     assert not first(s).stack_xs
+
+
+@pytest.mark.parametrize(
+    "cells",
+    [
+        [(0.12, 1), (0.18, 1), (0.29, 1), (0.36, 0), (0.45, 0)],
+        [(0.12, 1), (0.18, 0), (0.29, 0), (0.36, 0), (0.45, 0)],
+    ],
+)
+def test_a_percent_column_with_many_unformatted_cells_is_still_asked_about(tmp_path, cells):
+    s = adf.inspect_data_source(book(tmp_path, "Coverage (%)", cells), v2=True)
+    entry = adf.TableEntry(s.path_name, s.sheet, False, s)
+    profile = adf.FolderProfile((entry,), (), False, None)
+    got = rec.default_candidates(
+        profile, table=s.path_name, sheet=s.sheet, confirmed=rec.Confirmed(), values=s,
+        picks={"x": "time_s", "y": ["Coverage (%)"]},
+    )  # fmt: skip
+    assert isinstance(got, rec.MixedCells)
+    assert got.columns[0]["column"] == "Coverage (%)"
