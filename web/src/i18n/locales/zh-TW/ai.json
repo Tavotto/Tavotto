@@ -340,7 +340,18 @@
     "useOther": "改用 {{name}}",
     "cardTitle": "機理圖",
     "cardSummary": "每個部分都可以繼續修改",
-    "cardApplied": "已放入畫布"
+    "cardApplied": "已放入畫布",
+    "links": {
+      "open": "檢視關係",
+      "title": "請逐條核對圖中的關係",
+      "outside": "圖外",
+      "issue": {
+        "missing": "圖上未找到對應的箭頭",
+        "headless": "箭頭方向不明確",
+        "reversed": "箭頭方向可能相反",
+        "far": "箭頭可能未指到位"
+      }
+    }
   },
   "dataChat": {
     "cards": {

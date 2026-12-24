@@ -360,7 +360,18 @@
     "useOther": "Utiliser {{name}}",
     "cardTitle": "Schéma",
     "cardSummary": "Chaque élément reste modifiable",
-    "cardApplied": "Placé sur le canevas"
+    "cardApplied": "Placé sur le canevas",
+    "links": {
+      "open": "vérifier les relations",
+      "title": "Veuillez vérifier chaque relation de la figure",
+      "outside": "Extérieur",
+      "issue": {
+        "missing": "Aucune flèche correspondante dans la figure",
+        "headless": "Le sens de la flèche n’est pas clair",
+        "reversed": "La flèche pointe peut-être dans le mauvais sens",
+        "far": "La flèche n’atteint peut-être pas sa cible"
+      }
+    }
   },
   "dataChat": {
     "cards": {

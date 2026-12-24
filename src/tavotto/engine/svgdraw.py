@@ -436,19 +436,28 @@ def _arrows(objs: list[dict]) -> tuple[list[tuple], list[tuple], bool]:
     return out, tips, bare
 
 
-def links(svg: object, page: dict | None) -> list[dict]:
-    """模型写在图里的「谁作用于谁」，逐条对照图上的箭头（`drawlinks.check`）。读不进来的图 = 空。"""
-
+def _land_part(page: dict | None):
     def land(part: str) -> list[dict]:
         try:
             return _landed(part, {}, page)
         except SvgDrawError:
             return []
 
+    return land
+
+
+def links(svg: object, page: dict | None) -> list[dict]:
+    """模型写在图里的「谁作用于谁」，逐条对照图上的箭头（`drawlinks.check`）。读不进来的图 = 空。"""
     try:
-        return drawlinks.check(*tidy(svg, page), land, _arrows)
+        return drawlinks.check(*tidy(svg, page), _land_part(page), _arrows)
     except SvgDrawError:
         return []
+
+
+def shown_links(svg: object, page: dict | None) -> list[dict]:
+    """同一份清单，给界面逐条核对用（`drawlinks.shown`）；没有清单 = 空。"""
+    got = links(svg, page)
+    return drawlinks.shown(*tidy(svg, page), _land_part(page), got) if got else []
 
 
 def _why(text: str, code: str) -> str:

@@ -4177,6 +4177,16 @@ def _draw_op(proposal: dict) -> dict | None:
     return next((op for op in proposal.get("ops") or [] if op.get("op") == "draw_svg"), None)
 
 
+def drawing_links(ops: list[dict], page: dict | None) -> list[dict]:
+    """方案里那张整图的关系清单（给界面）。只是多给用户核对的东西：量不出来就不给，不连累方案。"""
+    op = _draw_op({"ops": ops})
+    try:
+        return svgdraw.shown_links(op["svg"], page) if op else []
+    except Exception:  # noqa: BLE001
+        LOG.warning("关系清单没有量出来", exc_info=True)
+        return []
+
+
 def _stop_if(stopped: Callable[[], bool] | None) -> None:
     if stopped is not None and stopped():
         raise PlanFailure("change_plan_failed", "cancelled")

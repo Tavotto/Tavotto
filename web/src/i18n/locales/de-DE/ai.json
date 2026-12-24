@@ -350,7 +350,18 @@
     "useOther": "{{name}} verwenden",
     "cardTitle": "Schema",
     "cardSummary": "Jeder Teil bleibt bearbeitbar",
-    "cardApplied": "Auf der Leinwand platziert"
+    "cardApplied": "Auf der Leinwand platziert",
+    "links": {
+      "open": "Beziehungen prüfen",
+      "title": "Bitte prüfen Sie jede Beziehung in der Abbildung",
+      "outside": "Außerhalb",
+      "issue": {
+        "missing": "Kein passender Pfeil in der Abbildung gefunden",
+        "headless": "Die Pfeilrichtung ist unklar",
+        "reversed": "Der Pfeil zeigt möglicherweise in die falsche Richtung",
+        "far": "Der Pfeil erreicht sein Ziel möglicherweise nicht"
+      }
+    }
   },
   "dataChat": {
     "cards": {

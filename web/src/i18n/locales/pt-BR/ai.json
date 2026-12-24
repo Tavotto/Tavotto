@@ -360,7 +360,18 @@
     "useOther": "Usar {{name}}",
     "cardTitle": "Esquema",
     "cardSummary": "Cada parte continua editável",
-    "cardApplied": "Colocado na tela"
+    "cardApplied": "Colocado na tela",
+    "links": {
+      "open": "conferir relações",
+      "title": "Confira cada relação da figura",
+      "outside": "Exterior",
+      "issue": {
+        "missing": "Nenhuma seta correspondente encontrada na figura",
+        "headless": "A direção da seta não está clara",
+        "reversed": "A seta pode estar apontando no sentido errado",
+        "far": "A seta pode não alcançar o destino"
+      }
+    }
   },
   "dataChat": {
     "cards": {

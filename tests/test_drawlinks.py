@@ -148,3 +148,21 @@ def test_a_revision_that_breaks_a_relation_is_not_taken(monkeypatch, new):
 def test_the_review_is_told_to_look_even_when_nothing_was_measured(monkeypatch):
     _first, _out, asked = _review(monkeypatch, _svg(ONE, _arrow(42, 98)), [])
     assert "程序没有量出毛病" in asked[0]["user"] and "方向要自己看" in asked[0]["user"]
+
+
+@pytest.mark.parametrize(
+    ("desc", "body", "issue"),
+    [
+        ("1 | 热源 -> 冷凝段 | 走", _arrow(42, 98), None),
+        ("1 | 冷凝段 -> 热源 | 走", _arrow(42, 98), "reversed"),
+        ("1 | 热源 -> 散热器 | 走", _arrow(42, 98), "missing"),
+        ("1 | 热源 -> 冷凝段 | 走", "", "missing"),
+        ("1 | 热源 -> 冷凝段 | 走", _arrow(42, 60), "far"),
+        ("1 | 热源 -> 冷凝段 | 走", _arrow(42, 98, head=False), "headless"),
+    ],
+)
+def test_the_card_gets_a_code_and_where_the_arrow_is(desc, body, issue):
+    """界面按码翻译：`drawlinks._judge` 的每种说法都要对得上一个码。"""
+    (k,) = svgdraw.shown_links(_svg(desc, body), PAGE)
+    assert k["issue"] == issue
+    assert bool(k["boxes"]) == bool(body)
