@@ -202,4 +202,13 @@ test('绘制机理图：点输入框里的图标 → 写主题 → 方案卡 →
   await page.locator('[data-change-plan-confirm]').click()
   await expect(card).toHaveAttribute('data-change-plan-card', 'applied')
   await expect.poll(() => names.sort(), { timeout: 30_000 }).toEqual(['Pump', 'Tank'])
+  // 不用选中，接着说一句就改这张图：只有说到的变了
+  await page.locator('[data-ai-input]').fill('把储罐的名字改成 Reservoir')
+  await page.locator('[data-ai-send="send"]').click()
+  await expect(card).toHaveCount(2)
+  await expect(card.last()).toHaveAttribute('data-change-plan-card', 'ready', { timeout: 60_000 })
+  await card.last().locator('[data-change-plan-view]').click()
+  await page.locator('[data-change-plan-confirm]').click()
+  await expect(card.last()).toHaveAttribute('data-change-plan-card', 'applied')
+  await expect.poll(() => names.sort(), { timeout: 30_000 }).toEqual(['Pump', 'Reservoir'])
 })

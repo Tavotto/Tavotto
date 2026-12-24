@@ -1314,7 +1314,8 @@ function ConvertSteps({ stage }: { stage: NonNullable<ConvertEntryStage> | null 
   const round = stage?.round ?? 1
   return (
     <TaskChecklist
-      title={pt('convert.taskTitle')}
+      // 卡片标题已经说了「正在生成可编辑版本…」，清单不再重复一遍标题行
+      bare
       data-convert-steps
       steps={CONVERT_STEPS.map((id, i) => ({
         id,
@@ -1617,8 +1618,9 @@ export function ForeignScriptCard() {
         slot={flow?.slot}
         details={flow?.details}
         ghost={flow?.ghost}
+        // 流水已经开始就只听它的：没有主按钮的相位（生成中 / 停止中）不许退回「生成可编辑版本」
         primary={
-          flow?.primary ?? (
+          flow ? flow.primary : (
             <Button
               variant="primary"
               size="md"
