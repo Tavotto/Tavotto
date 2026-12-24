@@ -3163,9 +3163,11 @@ def _special_recipe(entry, kind: str, cols: tuple) -> FigureRecipe:
         x, y, group = cols[0], (cols[2],), cols[1]
     elif kind == "network":
         x, y, group = cols[1], (cols[3],), cols[2]
-    elif kind == "curves_3d":
+    elif kind in ("curves_3d", "ridges_3d"):
         x, y, group = cols[0], (cols[2],), cols[3]
-    elif kind == "beeswarm":
+    elif kind == "tauc":
+        x, y = cols[2], (cols[3],)
+    elif kind in ("beeswarm", "shap_dashboard"):
         x, y = cols[0], (cols[1],)
     else:  # 雷达、饼：名字列 + 数值列
         x, y = cols[0], cols[1:]
