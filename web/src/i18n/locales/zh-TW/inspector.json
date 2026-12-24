@@ -1421,6 +1421,7 @@
     "modeShort": "TeX",
     "formatBar": "文字格式",
     "preview": "公式預覽",
+    "previewUnknown": "無法辨識 {{symbol}}",
     "previewNoRuntime": "沒有可用的排版環境"
   },
   "gradientStops": {

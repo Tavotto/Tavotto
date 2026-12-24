@@ -1487,6 +1487,7 @@
     "modeShort": "TeX",
     "formatBar": "Formatação do texto",
     "preview": "Pré-visualização da fórmula",
+    "previewUnknown": "{{symbol}} não reconhecido",
     "previewNoRuntime": "Nenhum ambiente de composição tipográfica disponível"
   },
   "gradientStops": {

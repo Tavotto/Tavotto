@@ -1421,6 +1421,7 @@
     "modeShort": "TeX",
     "formatBar": "텍스트 서식",
     "preview": "수식 미리 보기",
+    "previewUnknown": "{{symbol}}을(를) 인식할 수 없습니다",
     "previewNoRuntime": "사용 가능한 조판 환경 없음"
   },
   "gradientStops": {

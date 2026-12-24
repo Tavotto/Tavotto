@@ -1516,6 +1516,8 @@ function NodeDiff({ versionDoc, currentDoc }: { versionDoc: FigureDocument; curr
   const diff = useMemo(() => diffDocs(versionDoc, currentDoc), [versionDoc, currentDoc])
   if (diff.length === 0) return <p className="type-caption">{vd('noDiff')}</p>
   return (
+    <>
+    <h3 className="type-section pb-1.5">{vd('diffTitle')}</h3>
     <ul data-timeline-diff>
       {diff.map((d, i) => (
         <li key={i} className="flex items-start gap-1.5 py-0.5 text-sm text-ink-2">
@@ -1532,6 +1534,7 @@ function NodeDiff({ versionDoc, currentDoc }: { versionDoc: FigureDocument; curr
         </li>
       ))}
     </ul>
+    </>
   )
 }
 
@@ -1739,7 +1742,6 @@ function PreviewBody({
           )}
         </div>
         <aside className="w-64 shrink-0 overflow-y-auto border-l border-border px-3 py-2">
-          <h3 className="type-section pb-1.5">{vd('diffTitle')}</h3>
           {momentDoc ? <NodeDiff versionDoc={momentDoc} currentDoc={currentDoc} /> : null}
         </aside>
       </div>

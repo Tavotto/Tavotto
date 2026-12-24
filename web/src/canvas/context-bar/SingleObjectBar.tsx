@@ -86,7 +86,9 @@ function PanelObjectActions({ obj }: { obj: PanelObject }) {
   // 编辑入口（文档记着的），`cap.status !== 'editable'` = 项目里它确实还没连上
   // （后端说的）。只看后者的话，派生同步还没跑完的那一瞬间会同时出现
   // 「编辑图内元素」与「为什么不能编辑？」两个按钮。
-  const explainable = !editable && !!cap && cap.status !== 'editable'
+  // 单图编辑里顶部那一行已写着「仅可排版 · 连接源脚本」（同一个去处），这里不再重复
+  const inFastEdit = useWorkspaceStore((s) => s.mode === 'fast_edit')
+  const explainable = !inFastEdit && !editable && !!cap && cap.status !== 'editable'
   return (
     <div className="flex items-center gap-1">
       {/* 单图编辑：画布尺寸与留白（ADR 0161）；排版里不挂 */}

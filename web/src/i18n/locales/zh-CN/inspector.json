@@ -53,7 +53,7 @@
     "refTip": {
       "page": "以画布为基准。",
       "primary": "以最后选中的对象为基准",
-      "selection": "以选区的包围盒为基准"
+      "selection": "以选中内容的外框为基准"
     },
     "reflow": "重新排列",
     "reflowTitle": "按当前约束把全部成员归位",
@@ -1491,6 +1491,7 @@
     "modeShort": "TeX",
     "formatBar": "文字格式",
     "preview": "公式预览",
+    "previewUnknown": "无法识别 {{symbol}}",
     "previewNoRuntime": "没有可用的排版环境"
   },
   "gradientStops": {

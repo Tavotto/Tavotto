@@ -2282,7 +2282,7 @@
     "categoriesCol": "类别数据列",
     "seriesType": "系列类型",
     "removeSeries": "移除系列",
-    "addSeries": "再加一条",
+    "addSeries": "添加一条",
     "colorbarNode": "色条区域节点",
     "xColumn": "X 列",
     "zColumn": "Z 列",

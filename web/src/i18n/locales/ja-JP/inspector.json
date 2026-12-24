@@ -1421,6 +1421,7 @@
     "modeShort": "TeX",
     "formatBar": "テキストの書式",
     "preview": "数式のプレビュー",
+    "previewUnknown": "{{symbol}} を認識できません",
     "previewNoRuntime": "利用できる組版環境がありません"
   },
   "gradientStops": {

@@ -132,6 +132,8 @@ export interface UnhandledView {
   reason: string
   /** 这一行带的动作（矢量编辑方案：统计标注没核到原话，「按我说的加」） */
   action?: { kind: 'confirm'; item: string; op: unknown }
+  /** 其实照做了，只是换了地方（并进别的改动 / 改了脚本）：不列在「未改动」下面 */
+  elsewhere?: boolean
 }
 
 /** 一条意见在界面上的编号：审阅页签给的（与页签一致）优先，没有就按这批意见里的位置 */
@@ -334,18 +336,21 @@ export function unhandledViews(e: PlanEntry): UnhandledView[] {
   return [...unhandledViewsOf(e), ...declined]
 }
 
+const doneElsewhere = (u: { note?: string; reason: string }): boolean => u.note === 'partial_series' || u.reason === 'merged_log'
+
 function unhandledViewsOf(e: PlanEntry): UnhandledView[] {
   return (e.plan?.unhandled ?? []).map((u, i) => {
     const c = u.comment_id ? e.comments.find((x) => x.id === u.comment_id) : undefined
     if (e.from === 'assistant') {
       const reason = u.reason === 'unclear' ? cp('unhandled.unclearAssistant') : u.note === 'partial_series' ? cp('unhandled.partialSeries') : unhandledReason(u.reason)
-      return { id: u.comment_id ?? `u${i}`, text: clip(e.instruction ?? ''), reviewer: '', reason }
+      return { id: u.comment_id ?? `u${i}`, text: clip(e.instruction ?? ''), reviewer: '', reason, elsewhere: doneElsewhere(u) }
     }
     return {
       id: u.comment_id ?? `u${i}`,
       text: clip(c?.text ?? (u.comment_id ? e.noteTexts?.[u.comment_id] : '') ?? '') || cp('dialog.groupN', { n: i + 1 }),
       reviewer: c?.author ?? '',
       reason: u.note === 'partial_series' ? cp('unhandled.partialSeries') : unhandledReason(u.reason),
+      elsewhere: doneElsewhere(u),
     }
   })
 }

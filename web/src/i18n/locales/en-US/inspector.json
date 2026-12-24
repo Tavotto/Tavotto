@@ -1532,6 +1532,7 @@
     "modeShort": "TeX",
     "formatBar": "Text formatting",
     "preview": "Formula preview",
+    "previewUnknown": "{{symbol}} isn’t recognized",
     "previewNoRuntime": "No typesetting environment available"
   },
   "gradientStops": {

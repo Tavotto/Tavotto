@@ -391,9 +391,12 @@ it('没能照做的一行点名了对象就带上对象叫法（与改动清单�
   const rows = qa('[data-change-plan-unhandled]').map((r) => r.textContent ?? '')
   expect(rows).toHaveLength(2)
   expect(rows[0]).toContain('文字「标题」')
-  expect(rows[0]).toContain('这类对象没有这一项，这次没动')
-  expect(rows[1]).toContain('这一条的写法不对，这次没动')
+  expect(rows[0]).toContain('这类对象没有这项设置')
+  expect(rows[1]).toContain('这条改动的写法有误')
   expect(rows[1]).not.toContain('：这一条') // 没点名对象：不带前缀
+  // 「没改」由小标题说一次，行里只写原因
+  expect(qa('[data-change-plan-untouched]').map((x) => x.textContent)).toEqual(['未改动'])
+  expect(rows.join()).not.toContain('没动')
 })
 
 it('全部被跳过（空方案卡）时没能照做的一行也点名对象（#2976，Codex P2）', async () => {
@@ -410,7 +413,7 @@ it('全部被跳过（空方案卡）时没能照做的一行也点名对象（#
   const rows = qa('[data-change-plan-unhandled]').map((r) => r.textContent ?? '')
   expect(rows).toHaveLength(1)
   expect(rows[0]).toContain('文字「标题」')
-  expect(rows[0]).toContain('这类对象没有这一项，这次没动')
+  expect(rows[0]).toContain('这类对象没有这项设置')
 })
 
 it('not_editable：普通改图方案显示通用句，矢量编辑（机理图）方案显示机理图那一句——两个键互不串', () => {

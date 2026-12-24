@@ -1454,6 +1454,7 @@
     "modeShort": "TeX",
     "formatBar": "Textformatierung",
     "preview": "Formelvorschau",
+    "previewUnknown": "{{symbol}} nicht erkannt",
     "previewNoRuntime": "Keine Satzumgebung verfügbar"
   },
   "gradientStops": {

@@ -24,7 +24,7 @@ import { PlaybackBar, type PlaybackProps } from './PlaybackBar'
 import { MorphText } from './MorphText'
 import { SpanIcon } from './SpanIcon'
 import { SpanPopover } from './SpanPopover'
-import type { WaterfallModel } from './types'
+import type { WaterfallModel, WaterfallSpan } from './types'
 import {
   LANES,
   ROW,
@@ -281,7 +281,6 @@ export function TraceWaterfall({
 
   const empty = matches?.size === 0
   const detailsNode = details ? byId.get(details.id) : undefined
-  const dash = t('trace.ui.unknown')
 
   const branch = useMemo(
     () => ({ collapsed, matches, ticks, view, slowestId: metrics.slowestId, details, onToggle: toggle, onOpen: openDetails }),
@@ -339,35 +338,33 @@ export function TraceWaterfall({
           </div>
         )}
 
-        {/* 指标条：未知显示 —，绝不写 0。不画格子，只靠间距；左缘与下面的步骤列同在 px-4 那条线上 */}
+        {/* 指标条：未知的不列（一排「—」没有信息），绝不写 0。不画格子，只靠间距；左缘与下面的步骤列同在 px-4 那条线上 */}
         <dl data-trace-metrics className="flex shrink-0 flex-wrap gap-x-10 gap-y-2 border-b border-border px-4 py-3">
           <Metric id="duration" label={t('trace.ui.metric.duration')} value={formatSeconds(metrics.extent)} />
-          <Metric
-            id="cost"
-            label={metrics.costCurrency === 'CNY' ? t('trace.ui.metric.usage') : t('trace.ui.metric.cost')}
-            value={metrics.cost === null ? dash : formatCost(metrics.cost, metrics.costCurrency)}
-          />
-          <Metric
-            id="tokens"
-            label={t('trace.ui.metric.tokens')}
-            value={metrics.tokens === null ? dash : formatTokens(metrics.tokens)}
-          />
-          <Metric
-            id="modelCalls"
-            label={t('trace.ui.metric.modelCalls')}
-            value={metrics.llmCalls == null ? dash : String(metrics.llmCalls)}
-          />
-          <Metric
-            id="toolCalls"
-            label={t('trace.ui.metric.toolCalls')}
-            value={
-              metrics.toolCalls == null
-                ? dash
-                : metrics.toolCallsLowerBound
+          {metrics.cost !== null && (
+            <Metric
+              id="cost"
+              label={metrics.costCurrency === 'CNY' ? t('trace.ui.metric.usage') : t('trace.ui.metric.cost')}
+              value={formatCost(metrics.cost, metrics.costCurrency)}
+            />
+          )}
+          {metrics.tokens !== null && (
+            <Metric id="tokens" label={t('trace.ui.metric.tokens')} value={formatTokens(metrics.tokens)} />
+          )}
+          {metrics.llmCalls != null && (
+            <Metric id="modelCalls" label={t('trace.ui.metric.modelCalls')} value={String(metrics.llmCalls)} />
+          )}
+          {metrics.toolCalls != null && (
+            <Metric
+              id="toolCalls"
+              label={t('trace.ui.metric.toolCalls')}
+              value={
+                metrics.toolCallsLowerBound
                   ? t('trace.ui.metric.atLeast', { count: metrics.toolCalls })
                   : String(metrics.toolCalls)
-            }
-          />
+              }
+            />
+          )}
           <Metric id="errors" label={t('trace.ui.metric.errors')} value={String(metrics.errors)} />
         </dl>
 
@@ -501,7 +498,7 @@ export function TraceWaterfall({
         )}
 
         {/* 图例 */}
-        <Legend />
+        <Legend spans={model.spans} />
 
         {/* 回放条在最底部：不抢上面数字与步骤的视线 */}
         {playback && <PlaybackBar {...playback} fraction={Math.min(1, playback.total / whole)} />}
@@ -1063,44 +1060,70 @@ function Trigger({
   )
 }
 
-function Legend() {
+/** 图例只列这份记录里真出现的几种；按整份算，回放时不增减 */
+function Legend({ spans }: { spans: WaterfallSpan[] }) {
   const { t } = useTranslation('ai')
+  const solid = (type: SegType) => spans.some((s) => s.kind !== 'agent' && hasInterval(s) && leafType(s) === type)
+  const has = {
+    model: solid('model'),
+    tool: solid('tool'),
+    wait: solid('wait'),
+    handoff: spans.some((s) => s.kind === 'agent' && s.parentId != null),
+    failed: solid('failed'),
+    point: spans.some((s) => s.timing === 'point'),
+    unmeasured: spans.some((s) => s.timing === 'unmeasured'),
+  }
+  if (!Object.values(has).some(Boolean)) return null
   const swatch = 'h-2.5 w-4 rounded-xs'
   return (
     <ul
       data-trace-legend
       className="flex shrink-0 flex-wrap items-center gap-x-4 gap-y-1 border-t border-border px-4 py-2.5 text-xs text-ink-3"
     >
-      <li className="flex items-center gap-1.5">
-        <span aria-hidden className={cn(swatch, LANES[0].strong)} />
-        {t('trace.ui.legend.model')}
-      </li>
-      <li className="flex items-center gap-1.5">
-        <span aria-hidden className={cn(swatch, LANES[0].mid)} />
-        {t('trace.ui.legend.tool')}
-      </li>
-      <li className="flex items-center gap-1.5">
-        <span aria-hidden className={cn(swatch, 'border border-border-strong')} style={HATCH} />
-        {t('trace.ui.legend.wait')}
-      </li>
-      <li className="flex items-center gap-1.5">
-        <ArrowRight size={ICON_SIZE.sm} aria-hidden />
-        {t('trace.ui.legend.handoff')}
-      </li>
-      <li className="flex items-center gap-1.5">
-        <span aria-hidden className={cn('flex items-center justify-center bg-danger', swatch)}>
-          <X size={ICON_SIZE.xs} className="text-surface" />
-        </span>
-        {t('trace.ui.legend.failed')}
-      </li>
-      <li className="flex items-center gap-1.5">
-        <span aria-hidden className="size-2 rounded-full bg-ink-3" />
-        {t('trace.ui.legend.point')}
-      </li>
-      <li className="flex items-center gap-1.5">
-        <span aria-hidden className={cn(swatch, 'border border-dashed border-border-control')} />
-        {t('trace.ui.legend.unmeasured')}
-      </li>
+      {has.model && (
+        <li className="flex items-center gap-1.5">
+          <span aria-hidden className={cn(swatch, LANES[0].strong)} />
+          {t('trace.ui.legend.model')}
+        </li>
+      )}
+      {has.tool && (
+        <li className="flex items-center gap-1.5">
+          <span aria-hidden className={cn(swatch, LANES[0].mid)} />
+          {t('trace.ui.legend.tool')}
+        </li>
+      )}
+      {has.wait && (
+        <li className="flex items-center gap-1.5">
+          <span aria-hidden className={cn(swatch, 'border border-border-strong')} style={HATCH} />
+          {t('trace.ui.legend.wait')}
+        </li>
+      )}
+      {has.handoff && (
+        <li className="flex items-center gap-1.5">
+          <ArrowRight size={ICON_SIZE.sm} aria-hidden />
+          {t('trace.ui.legend.handoff')}
+        </li>
+      )}
+      {has.failed && (
+        <li className="flex items-center gap-1.5">
+          <span aria-hidden className={cn('flex items-center justify-center bg-danger', swatch)}>
+            <X size={ICON_SIZE.xs} className="text-surface" />
+          </span>
+          {t('trace.ui.legend.failed')}
+        </li>
+      )}
+      {has.point && (
+        <li className="flex items-center gap-1.5">
+          <span aria-hidden className="size-2 rounded-full bg-ink-3" />
+          {t('trace.ui.legend.point')}
+        </li>
+      )}
+      {has.unmeasured && (
+        <li className="flex items-center gap-1.5">
+          <span aria-hidden className={cn(swatch, 'border border-dashed border-border-control')} />
+          {t('trace.ui.legend.unmeasured')}
+        </li>
+      )}
     </ul>
   )
 }

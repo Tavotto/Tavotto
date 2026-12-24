@@ -801,13 +801,19 @@ function BufferedImage({
             src={layerSrc}
             alt={isCur ? alt : ''}
             aria-hidden={isCur ? undefined : true}
-            onError={isCur || isPending ? () => {
-              if (latestSrc.current === layerSrc) onError?.()
-            } : undefined}
-            onLoad={(event) => loaded(k, layerSrc, event.currentTarget)}
+            onError={(event) => {
+              // 取不到图时不露出浏览器自带的裂图图标与替代文字（会和「渲染失败」角标叠在一起）
+              event.currentTarget.toggleAttribute('data-broken', true)
+              if ((isCur || isPending) && latestSrc.current === layerSrc) onError?.()
+            }}
+            onLoad={(event) => {
+              event.currentTarget.toggleAttribute('data-broken', false)
+              loaded(k, layerSrc, event.currentTarget)
+            }}
             draggable={false}
             className={cn(
               className,
+              'data-broken:invisible',
               !isCur && 'pointer-events-none',
             )}
             style={isCur ? style : { ...style, opacity: 0 }}

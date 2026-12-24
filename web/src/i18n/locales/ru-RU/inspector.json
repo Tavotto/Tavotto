@@ -1520,6 +1520,7 @@
     "modeShort": "TeX",
     "formatBar": "Форматирование текста",
     "preview": "Предпросмотр формулы",
+    "previewUnknown": "{{symbol}} не распознано",
     "previewNoRuntime": "Среда для набора формул недоступна"
   },
   "gradientStops": {
