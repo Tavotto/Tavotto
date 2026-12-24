@@ -832,6 +832,18 @@
         "title": "Curve 3D",
         "why": "Le curve sono disposte in profondità in base alla posizione, per osservarne meglio i cambiamenti."
       },
+      "ridges_3d": {
+        "title": "Creste 3D",
+        "why": "Ogni curva è la distribuzione di una condizione, collocata in profondità nella sua posizione reale."
+      },
+      "shap_dashboard": {
+        "title": "Pannello SHAP",
+        "why": "A sinistra il contributo assoluto medio di ogni variabile, a destra quello di ogni campione. Con gruppi di variabili, un anello ne mostra la quota."
+      },
+      "tauc": {
+        "title": "Grafico di Tauc",
+        "why": "Energia dei fotoni rispetto al valore di Tauc. La retta di fit e il band gap provengono dalla tabella e non vengono calcolati qui."
+      },
       "peak_fit": {
         "title": "Fit dei picchi",
         "why": "I punti sono i dati grezzi; le linee mostrano il fondo, l’inviluppo e i singoli picchi riportati nella tabella."

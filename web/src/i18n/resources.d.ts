@@ -939,6 +939,10 @@ export default interface Resources {
           "title": "山脊图",
           "why": "每条曲线为一个条件下的分布，依次错开排列，便于比较形状与位置。"
         },
+        "ridges_3d": {
+          "title": "立体山脊图",
+          "why": "每条曲线为一个条件下的分布，按各条件的实际位置前后排开。"
+        },
         "sankey": {
           "title": "桑基图",
           "why": "流的宽度与数量成正比，从左到右依次经过各个阶段。"
@@ -955,6 +959,10 @@ export default interface Resources {
           "title": "散点 + y = x 参考线",
           "why": "两列对应同一指标，两轴等比例显示；点离参考线越远，两者差异越大。"
         },
+        "shap_dashboard": {
+          "title": "SHAP 组合图",
+          "why": "左侧为各特征的平均绝对贡献，右侧为每个样本的贡献；有特征分组时，圆环表示各组占比。"
+        },
         "signal_stack": {
           "title": "信号堆叠图",
           "why": "每条线为一个通道，依次错开排列；只平移、不缩放，右侧附比例尺。"
@@ -962,6 +970,10 @@ export default interface Resources {
         "stacked_bar": {
           "title": "堆叠柱",
           "why": "每根柱表示一个整体，分段显示各组成部分所占的比例。"
+        },
+        "tauc": {
+          "title": "Tauc 图",
+          "why": "横轴为光子能量，纵轴为 Tauc 值；拟合线与带隙均取自表中，不另行计算。"
         },
         "trend_facets": {
           "title": "上下分格折线",
@@ -8588,13 +8600,13 @@ export default interface Resources {
     },
     "workspace": {
       "createFailed": "未成功新建「{{name}}」。",
-      "current": "当前",
       "currentActions": "当前项目的更多操作",
       "emptyRecent": "打开过的项目会出现在这里",
       "filter": "按名称或路径筛选",
       "filterLabel": "筛选项目",
       "hint": "项目是你的脚本文件夹；一个项目可以有多份排版。",
       "hintLabel": "关于项目与排版",
+      "layoutCount_other": "{{count}} 份排版",
       "listLabel": "{{section}}项目",
       "moveDown": "下移",
       "moveUp": "上移",
@@ -8604,7 +8616,6 @@ export default interface Resources {
       "openFolder": "打开文件夹…",
       "openInNewTab": "在新标签页打开",
       "openMissing": "无法找到「{{name}}」文件夹。",
-      "openedElsewhere": "已打开",
       "pin": "收藏",
       "pinLabel": "收藏 {{name}}",
       "pinned": "收藏",
@@ -8619,7 +8630,6 @@ export default interface Resources {
       "revealInFileManager": "在文件管理器中打开",
       "revealInFinder": "在 Finder 中打开",
       "rowActions": "{{name}} 的更多操作",
-      "scriptCount_other": "{{count}} 个已关联脚本",
       "unpin": "取消收藏",
       "unpinLabel": "取消收藏 {{name}}"
     }

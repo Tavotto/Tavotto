@@ -1211,3 +1211,26 @@ it('只新增、不改旧对象的方案：写进去之后不再算「待确认�
     expect(landedHolds(snap, added, now)).toBe(true)
   }
 })
+
+it('一句话改整张机理图：预览画整页，提醒不算「没改」且整句显示，这次的关系可以核对', async () => {
+  const link = { n: 1, from: '泵', to: '储罐', what: '', issue: null, boxes: [[10, 10, 5, 1]] }
+  const note = '已按要求放在这里，但与常见结构不同，建议确认位置'
+  const key = await runToReady({ ...RESULT, ops: [{ op: 'edit_drawing', passes: [[]] }], unhandled: [{ reason: note, done: true }], links: [link] } as unknown as VectorEditResult)
+  const page = doc().doc.page
+  expect(previewPng).toHaveBeenCalledTimes(2)
+  for (const [seg] of previewPng.mock.calls) expect(seg).toMatchObject({ page_w_mm: page.w, page_h_mm: page.h })
+  render(
+    <>
+      <Live k={key} />
+      <ChangePlanDialog />
+    </>,
+  )
+  const card = q('[data-change-plan-card]')!
+  expect(card.textContent).toContain('改了 3 个对象')
+  expect(card.textContent).not.toContain('没改')
+  expect(q('[data-drawing-links-open]')).not.toBeNull()
+  act(() => useChangePlanStore.getState().openDialog(key))
+  const row = q('[data-change-plan-unhandled]')!
+  expect(row.textContent).toContain(note)
+  expect(row.querySelector('.truncate')).toBeNull()
+})

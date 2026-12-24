@@ -818,6 +818,18 @@
         "title": "3D-Kurven",
         "why": "Die Kurven sind nach ihrer Position hintereinander angeordnet, sodass Veränderungen gut erkennbar sind."
       },
+      "ridges_3d": {
+        "title": "3D-Ridgeline",
+        "why": "Jede Kurve ist die Verteilung einer Bedingung, hintereinander an ihrer tatsächlichen Position angeordnet."
+      },
+      "shap_dashboard": {
+        "title": "SHAP-Übersicht",
+        "why": "Links der mittlere absolute Beitrag jedes Merkmals, rechts der Beitrag jeder Probe. Bei Merkmalsgruppen zeigt ein Ring deren Anteile."
+      },
+      "tauc": {
+        "title": "Tauc-Diagramm",
+        "why": "Photonenenergie gegen den Tauc-Wert. Fitgerade und Bandlücke stammen aus Ihrer Tabelle und werden hier nicht berechnet."
+      },
       "peak_fit": {
         "title": "Peakanpassung",
         "why": "Punkte zeigen die Rohdaten, Linien den Untergrund, die Einhüllende und die einzelnen Peaks aus der Tabelle."

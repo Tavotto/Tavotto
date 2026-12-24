@@ -137,6 +137,8 @@ export interface UnhandledView {
   action?: { kind: 'confirm'; item: string; op: unknown }
   /** 其实照做了，只是换了地方（并进别的改动 / 改了脚本）：不列在「未改动」下面 */
   elsewhere?: boolean
+  /** 已经照做、提醒用户核对的一句：整句显示，不截断 */
+  note?: boolean
 }
 
 /** 一条意见在界面上的编号：审阅页签给的（与页签一致）优先，没有就按这批意见里的位置 */
@@ -402,6 +404,7 @@ function vectorUnhandledViews(e: PlanEntry): UnhandledView[] {
   // 一行一句原因（没有「谁说的」那一层，也不重复整条指令）
   const subjects = e.vector?.skipped ?? []
   return (e.vector?.result?.unhandled ?? []).map((u, i) => {
+    if (u.done) return { id: `u${i}`, text: u.reason, reviewer: '', reason: '', note: true, elsewhere: true }
     // 统计标注：没核到原话 = 一句话 + 「按我说的加」；来源写成「数据」本期不收（一句话、没有按钮）
     const said = ((u.op as { items?: { name?: string; text?: string }[] } | null | undefined)?.items ?? []).find((x) => x?.name === u.field)?.text
     const star = clip(said ?? '', 12)
@@ -586,7 +589,7 @@ export function summaryLine(e: PlanEntry): string {
     const count = touchedCount(e.vector.result)
     if (e.vector.failed) return cp('dialog.vectorRecomputeFailed')
     const fails = failedChecks(e.vector.result)
-    const rest = e.vector.result.unhandled?.length ?? 0
+    const rest = e.vector.result.unhandled?.filter((u) => !u.done).length ?? 0
     if (fails > 0) return cp('card.summaryVectorChecks', { count, fails })
     if (e.draw && rest === 0) return translate('draw.cardSummary', { ns: 'ai' })
     return rest > 0 ? cp('card.summaryVectorRest', { count, rest }) : cp('card.summaryVector', { count })
