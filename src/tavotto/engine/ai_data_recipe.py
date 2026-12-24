@@ -1405,6 +1405,12 @@ PANEL_MAX_Y = 6
 UNIT_RANGE_SLACK = 0.1
 
 
+def _same_bracket(ys) -> bool:
+    """几个列名末尾的括号里写的是同一个词（`cA3 (mAU)`、`WT + cA3 (mAU)`）：同一个量。"""
+    tails = {m[1].strip() if (m := adf._NAME_BRACKET.search(c)) else None for c in ys}
+    return len(tails) == 1 and None not in tails
+
+
 def panel_columns(s: adf.DataSummary, ys: list[str] | tuple[str, ...]) -> tuple[int, ...] | None:
     """几个纵轴列该不该上下分格（外部评审 2026-12-11 P6-4，ADR 0178 修订 2026-12-12）→ 与 `ys` 等长的格号（按第一次出现的顺序从 0 编）；不该 = None。
     **只认两种、从紧**（只看取值与列名里的单位）：① 每列都认得出单位、单位不止一种 → 按单位分格；② 每列都认不出单位、有的列全部取值在 [0, 1] 里、
@@ -1412,9 +1418,13 @@ def panel_columns(s: adf.DataSummary, ys: list[str] | tuple[str, ...]) -> tuple[
     列名末尾括号里写的是同一个单位（`150 C PL (a.u.)` / `175 C PL (a.u.)`）就是同一个量，不分：返回全 0，
     调用方据此把这几列画在同一根轴上（一列不少）。格数 2–`MAX_PANELS`、列数 2–`PANEL_MAX_Y`；有一列一个数都没有 = None。
     「取值范围相差 10 倍」不在判据里：它会把同一个量的几条宽表曲线拆开（ADR 修订节写明）。"""
-    # 名字说明是同一个量（`30 C Transmittance (%)`、`80 C Transmittance (%)`…）：同一根轴，一条不少，不退回默认的前 3 列
-    if DEFAULT_MULTI_Y < len(ys) <= MULTI_Y_MAX and conventions.shared_quantity(ys):
-        if len({_unit_of(c, s) for c in ys}) == 1:
+    # 名字说明是同一个量（`30 C Transmittance (%)`、`80 C Transmittance (%)`…），或每条都写明了同一个单位（`WT (mAU)`、`R112A (mAU)`…）：
+    # 同一根轴，一条不少，不退回默认的前 3 列
+    if DEFAULT_MULTI_Y < len(ys) <= MULTI_Y_MAX:
+        same = {_unit_of(c, s) for c in ys}
+        if len(same) == 1 and (
+            None not in same or _same_bracket(ys) or conventions.shared_quantity(ys)
+        ):
             return (0,) * len(ys)
     if not 2 <= len(ys) <= PANEL_MAX_Y:
         return None
@@ -1431,9 +1441,8 @@ def panel_columns(s: adf.DataSummary, ys: list[str] | tuple[str, ...]) -> tuple[
         if any(not col for col in cols):
             return None
         keys = [min(col) >= 0 and max(col) <= 1 for col in cols]
-        tails = {m[1].strip() if (m := adf._NAME_BRACKET.search(c)) else None for c in ys}
         if len(set(keys)) > 1 and (
-            (len(tails) == 1 and None not in tails)
+            _same_bracket(ys)
             or all(
                 min(col) >= -UNIT_RANGE_SLACK and max(col) <= 1 + UNIT_RANGE_SLACK for col in cols
             )

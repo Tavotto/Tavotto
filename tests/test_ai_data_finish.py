@@ -46,6 +46,19 @@ def test_every_curve_of_one_quantity_is_drawn(tmp_path, n, down):
     assert _items(tmp_path, header, rows)[0]["values"]["y"] == header[1:]
 
 
+def test_curves_that_state_one_unit_are_all_drawn(tmp_path):
+    """色谱图：每条曲线的名字不同，括号里写的是同一个单位。"""
+    header, rows = _spectra(5, down=False)
+    header = ["Time [min]", *[f"{n} (mAU)" for n in ("cA3", "WT+cA3", "R112A", "T13A", "H15A")]]
+    assert _items(tmp_path, header, rows)[0]["values"]["y"] == header[1:]
+
+
+def test_curves_that_state_different_units_are_not_piled_up(tmp_path):
+    header, rows = _spectra(4, down=False)
+    header = ["Time [min]", "UV (mAU)", "Pressure (bar)", "Flow (mL/min)", "Gradient (%B)"]
+    assert _items(tmp_path, header, rows)[0]["values"]["y"] != header[1:]
+
+
 def test_unrelated_columns_still_start_with_three(tmp_path):
     header, rows = _spectra(5)
     header[1:] = ["alpha", "beta", "gamma", "delta", "epsilon"]

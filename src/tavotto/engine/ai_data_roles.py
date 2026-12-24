@@ -738,17 +738,29 @@ def _rule_default(entry: adf.TableEntry, hint: str | None, loop: dict):
 
 
 def _drops_own_measures(
-    entry: adf.TableEntry, hint: str | None, loop: dict, roles: dict[str, str], y: list
+    entry: adf.TableEntry,
+    hint: str | None,
+    loop: dict,
+    roles: dict[str, str],
+    y: list,
+    values: adf.DataSummary | None = None,
 ) -> bool:
     """模型点的多列纵轴比规则默认的少，而少掉的那几列模型自己也判成测量值、话里也没点名（真机评测 LC-14：loss + acc 四列只点了两列 loss，
     acc 被丢掉，2026-12-15）——自相矛盾，不采纳这个子集、按规则默认。少掉的列被判成别的角色（误差 / 编号……）= 有理由，照旧采纳。"""
     if adf._mentioned(hint or "", entry.summary.columns):
         return False
-    res = _rule_default(entry, hint, loop)
-    if not isinstance(res, recipe_mod.Roles) or res.stack:
-        return False
-    gone = set(res.ys) - set(y)
-    return bool(gone) and set(y) < set(res.ys) and all(roles.get(c) == "measure" for c in gone)
+    panels = recipe_mod.panels_default(values, hint, loop)
+    if panels is not None and not any(panels[2]):
+        drawn = panels[
+            1
+        ]  # 同一个量的几条曲线，规则一条不少地画；提示词只让模型点 3 列，少掉的不是它的判断
+    else:
+        res = _rule_default(entry, hint, loop)
+        if not isinstance(res, recipe_mod.Roles) or res.stack:
+            return False
+        drawn = res.ys
+    gone = set(drawn) - set(y)
+    return bool(gone) and set(y) < set(drawn) and all(roles.get(c) == "measure" for c in gone)
 
 
 def _compares_groups(
@@ -864,7 +876,7 @@ def suggest(
         if isinstance(valid.get("y"), list):
             valid.pop("y")
     if isinstance(valid.get("y"), list) and _drops_own_measures(
-        entry, hint, loop, roles, valid["y"]
+        entry, hint, loop, roles, valid["y"], values
     ):
         valid.pop("y")
     # 「把列当分组」：模型把几列都判成测量值、且说没有有序横轴（或没提横轴而这几列之外没有横轴候选）——规则即使已落定了别的默认（如宽表第一列当横轴）也采纳；

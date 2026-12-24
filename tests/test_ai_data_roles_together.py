@@ -82,6 +82,19 @@ def test_no_axis_and_nothing_else_is_not_an_answer(tmp_path):
     assert _answers(entry, values, roles, {"x": "none", "y": [], "group": "none"}) == {}
 
 
+CURVES = ["Time [min]", *[f"{n} (mAU)" for n in ("cA3", "WT+cA3", "R112A", "T13A", "H15A")]]
+
+
+@pytest.mark.parametrize("odd_role", ["measure", "note"])
+def test_curves_of_one_quantity_are_not_cut_to_the_three_the_model_may_name(tmp_path, odd_role):
+    """模型最多点 3 列；其余几条它也判成测量值 = 没有不画的理由。判成别的角色 = 有理由，照旧采纳。"""
+    rows = [[i * 0.5, *[round(3 + k + (i * 7 % 11) / 5, 3) for k in range(5)]] for i in range(30)]
+    entry, values = _read(tmp_path, CURVES, rows)
+    roles = dict(zip(CURVES, ("time", "measure", "measure", "measure", "measure", odd_role)))
+    got = _answers(entry, values, roles, {"x": CURVES[0], "y": CURVES[1:4], "group": "none"})
+    assert ("y" not in got) == (odd_role == "measure")
+
+
 FIELD = (
     ["X coordinate (mm)", "Y coordinate (mm)", "Displacement (nm)"],
     [(i, j, round((i - 4) * (j - 3) * 0.11, 3)) for i in range(9) for j in range(8)],
