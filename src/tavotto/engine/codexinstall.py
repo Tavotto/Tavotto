@@ -1240,6 +1240,16 @@ def _step(name: str, *, ok: bool, skipped: bool = False, detail: str = "", code:
     return out
 
 
+def _beta_step() -> dict:
+    """测试版不装、不升级、也不移除 Codex 插件（ADR 0234）：插件是正式版接入的。`doctor` 只读，照常可用。"""
+    return _step(
+        "channel",
+        ok=False,
+        code=brand.ERR_BETA_CHANNEL,
+        detail=f"{brand.display_name()} 不管理 Codex 集成，请使用正式版。",
+    )
+
+
 def _marketplace_configured(codex: str) -> bool:
     """兼容入口：登记了才 True（unknown 也是 False——调用方要分档就用 `_marketplace_state`）。"""
     return _marketplace_state(codex)["state"] == "registered"
@@ -1758,6 +1768,9 @@ def _run_pipeline(*, apply: bool, upgrade: bool = False) -> tuple[bool, list[dic
         "canvas": None,
         "engine": None,
     }
+    if apply and brand.is_beta():
+        steps.append(_beta_step())
+        return False, steps, summary
     codex = _codex_or_fail(steps)
     if codex is None:
         return False, steps, summary
@@ -1790,6 +1803,9 @@ def _run_pipeline(*, apply: bool, upgrade: bool = False) -> tuple[bool, list[dic
 def uninstall_steps() -> tuple[bool, list[dict]]:
     """移除插件与 marketplace 项。**不碰引擎**——它可能还有别的用处。"""
     steps: list[dict] = []
+    if brand.is_beta():
+        steps.append(_beta_step())
+        return False, steps
     codex = _codex_or_fail(steps)
     if codex is None:
         return False, steps

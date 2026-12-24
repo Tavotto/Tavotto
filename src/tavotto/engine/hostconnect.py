@@ -61,8 +61,8 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 
-from . import config, hostskills
-from .brand import PRODUCT_NAME
+from . import brand, config, hostskills
+from .brand import ERR_BETA_CHANNEL, PRODUCT_NAME
 from .runtime import CREATE_NO_WINDOW
 
 #: 九个宿主（顺序 = 界面上的顺序）
@@ -202,6 +202,16 @@ def _step(name: str, *, ok: bool, skipped: bool = False, detail: str = "", code:
     if code:
         s["error_code"] = code
     return s
+
+
+def _beta_step() -> dict:
+    """测试版不改任何外部编辑器的配置（ADR 0234）：那里的 Tavotto 只有一条，指到测试版会让日常工作悄悄换版。断开也一样——那条是正式版的。"""
+    return _step(
+        "channel",
+        ok=False,
+        code=ERR_BETA_CHANNEL,
+        detail=f"{brand.display_name()} 不接入外部 AI 编辑器，请使用正式版。",
+    )
 
 
 def _result(host: str, action: str, steps: list[dict], **extra) -> dict:
@@ -779,8 +789,6 @@ def _plugin_provides(host: str) -> bool:
         root = Path(os.environ.get("CLAUDE_CONFIG_DIR") or Path.home() / ".claude")
     else:
         return False
-    from . import brand  # noqa: PLC0415
-
     ref = brand.CLAUDE_PLUGIN_REF
     had = _read_key(root / "plugins" / "installed_plugins.json", "plugins")
     on = _read_key(root / "settings.json", "enabledPlugins")
@@ -793,8 +801,6 @@ def _plugin_provides(host: str) -> bool:
 
 
 def _zcode_plugin_on(cli: Path) -> bool:
-    from . import brand  # noqa: PLC0415
-
     ref = brand.CLAUDE_PLUGIN_REF
     had = _read_key(cli / "plugins" / "installed_plugins.json", "plugins")
     if isinstance(had, dict):  # 它也收 Claude 那种「名字 → 记录」的写法
@@ -982,6 +988,8 @@ def health(launch: dict, env: dict) -> dict:
 
 
 def connect(host: str, project_root: str | None = None) -> dict:
+    if brand.is_beta():
+        return _result(host, "connect", [_beta_step()])
     if host not in HOST_IDS:
         return _result(host, "connect", [_step("host", ok=False, code=ERR_UNKNOWN_HOST)])
     if host == "codex":
@@ -1072,6 +1080,8 @@ def _skill_connect_step(host: str, steps: list[dict]) -> dict | None:
 def overwrite_skill(host: str, project_root: str | None = None) -> dict:
     """界面「覆盖」：只把改过的技能换回自带版本。**绝不重写 MCP 配置**：走 `connect` 会用默认 env 重写那一条，
     把用户 `--project-root` 限定的文件夹冲成 `TAVOTTO_MCP_SCOPE=local`，等于悄悄放宽授权。"""
+    if brand.is_beta():
+        return _result(host, "connect", [_beta_step()])
     if host not in HOST_IDS or not hostskills.supports(host):
         return _result(host, "connect", [_step("host", ok=False, code=ERR_UNKNOWN_HOST)])
     if project_root:
@@ -1130,6 +1140,8 @@ def migrate_legacy_root(launch: dict | None) -> list[dict]:
 
 
 def disconnect(host: str) -> dict:
+    if brand.is_beta():
+        return _result(host, "disconnect", [_beta_step()])
     if host not in HOST_IDS:
         return _result(host, "disconnect", [_step("host", ok=False, code=ERR_UNKNOWN_HOST)])
     if host == "codex":
@@ -1201,6 +1213,8 @@ def disconnect_all() -> dict:
     """卸载这一份 Tavotto 之前，把各编辑器里靠它起的那一条撤走（Windows 卸载器调）。一家出错不影响别家。
 
     写文件的在前、要起外部命令的在后：卸载器有总时限，被打断时快的那些已经做完了。"""
+    if brand.is_beta():
+        return {"ok": True, "action": "disconnect-all", "hosts": []}  # 测试版从没接入过，没有可撤的
     launch = mcp_launch()
     rows = []
     order = [*_FILE_HOSTS, "claude-code", "codex"]
@@ -1245,7 +1259,8 @@ def _plugin_lags(have: str | None) -> bool:
 
 def list_hosts() -> dict:
     launch = mcp_launch()
-    migrate_legacy_root(launch)
+    if not brand.is_beta():  # 迁移会改编辑器配置；测试版的 list 严格只读
+        migrate_legacy_root(launch)
     hosts = []
     for h in HOST_IDS:
         inst = installed(h)
@@ -1360,6 +1375,8 @@ def sync(*, upgrade_plugins: bool = False) -> dict:
     """桌面版启动时调：只处理**已接入**的宿主。指向已不存在的程序的先就地修好（`repair`，不起服务、不弹任何东西），
     再同步技能与插件。技能 missing / stale 补上（本机复制，不联网）；`modified` 不动、如实报；
     Codex 插件只有 `upgrade_plugins` 且没被关时才联网更新。每个宿主一条，失败带稳定 `error_code`，整体不抛。"""
+    if brand.is_beta():
+        return {"ok": True, "action": "sync", "hosts": []}  # 启动时静默调用：不修、不补、不联网
     launch = mcp_launch()
     can_repair = launch is not None and not running_from_temp_location(launch["command"])
     rows = []

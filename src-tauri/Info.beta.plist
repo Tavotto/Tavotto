@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!-- 测试版（ADR 0234）盖在 Info.plist 之上：不声明 tavotto:// 链接，它始终交给正式版（两版授权共用） -->
+<plist version="1.0">
+<dict>
+	<key>CFBundleURLTypes</key>
+	<array/>
+</dict>
+</plist>

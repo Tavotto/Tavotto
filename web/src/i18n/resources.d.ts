@@ -3966,6 +3966,7 @@ export default interface Resources {
           "error": {
             "bad_action": "不允许此操作。",
             "bad_output": "未读取到结果，安装可能被中断。请重试；如仍失败，请发送诊断信息。",
+            "beta_channel": "测试版不支持接入 AI 编辑器，请使用正式版。",
             "canvas_incomplete": "插件缺少画布文件，Codex 里的工具仍可使用，但不显示画布。请在终端依次运行 codex plugin remove tavotto@tavotto 和 codex plugin add tavotto@tavotto，再重新安装。",
             "cli_not_found": "找不到 Tavotto 命令行（tavotto-cli），安装包可能不完整。请重新安装桌面版。",
             "codex_cli_missing": "找不到 codex 命令。请先安装 Codex CLI，再重试。",
@@ -3997,6 +3998,7 @@ export default interface Resources {
           "running": "正在安装…",
           "step": {
             "canvas": "画布文件",
+            "channel": "应用版本",
             "codex_cli": "Codex 命令行",
             "engine": "Tavotto 引擎",
             "health": "运行检查",
@@ -4617,6 +4619,7 @@ export default interface Resources {
           "bad_args": "操作未能完成。请更新 {{product}} 后重试。",
           "bad_host": "操作未能完成。请更新 {{product}} 后重试。",
           "bad_output": "操作未能完成。请重试；如果问题持续，请重新打开 {{product}}。",
+          "beta_channel": "测试版不支持接入 AI 编辑器，请使用正式版。",
           "cli_not_found": "{{product}} 的组件不完整。请重新安装 {{product}}。",
           "codex_install_failed": "未能在 {{host}} 中安装 {{product}} 插件。请检查网络连接后重试。",
           "config_unreadable": "{{host}} 的设置文件中有无法识别的内容，为保护你的原有设置，{{product}} 未作修改。",
@@ -4948,6 +4951,7 @@ export default interface Resources {
         "autoCheckSaving": "正在保存…",
         "autoDownload": "后台下载新版本",
         "available": "有新版本",
+        "betaManual": "测试版暂不提供自动更新，如需新版本，请重新下载安装包。",
         "channelNote": "只查 GitHub Releases 的最新正式版。关掉自动检查就不会联网。",
         "check": "检查更新",
         "checkNow": "立即检查",
