@@ -10,6 +10,7 @@
 
 from __future__ import annotations
 
+import gc
 import io
 import json
 import os
@@ -516,6 +517,316 @@ def _entry_cap():
     }
 
 
+def _fast_key_adversarial():
+    """快速键（双校验和 + 只读不可变摘要缓存 + 非连续分块暂存）的对抗用例。
+
+    覆盖四类风险：
+    1. 原地改写 1 个像素（首 / 中 / 尾），涵盖 C 连续、3D 跨步、F 序、负步长；
+    2. 底层可写的只读视图（单层 / 多层 base 链 / bytearray 缓冲）绝不误判为不可变，改 base 必失效；
+       真正只读数组（自有缓冲 / bytes 缓冲）二次命中走 O(1) 缓存，改回可写或 GC 后正确失效/清理；
+    3. 相同原始字节但 shape / dtype / 逻辑排列 / mask 不同的数组永不碰撞，广播 0 步长视图不炸且同内容命中；
+    4. 非连续数组算摘要的暂存缓冲严格受限于 `_RESAMPLE_NONCONTIG_SCRATCH_BYTES`（含超宽行递归路径）。
+    """
+    from matplotlib.transforms import Affine2D
+
+    wrapped = mimage._resample
+    original = wrapped.__wrapped__
+    f, ax = plt.subplots()
+    im = ax.imshow(np.zeros((2, 2)), interpolation="lanczos")
+    out_shape = (120, 140)
+    tf = Affine2D().scale(140 / 700, 120 / 600)
+
+    def _byte_eq(a, b):
+        return a.shape == b.shape and a.dtype == b.dtype and a.tobytes() == b.tobytes()
+
+    # ---- 1. 单像素原地改写（首 / 中 / 尾），每次必须失效且与原函数逐字节一致 ----
+    single_pixel = {}
+    rng = np.random.default_rng(2026)
+
+    def _check_single_pixel(name, arr, positions, mutate_fn):
+        with ph.preview_resample_cache():
+            prev = wrapped(im, arr, out_shape, tf)
+            # 活的尺子：未改动前的第二次调用确实命中缓存
+            COUNTER.calls = 0
+            hit = wrapped(im, arr, out_shape, tf)
+            warm_hit = COUNTER.calls == 0 and _byte_eq(hit, prev)
+        per_pos = {}
+        for pos_name, idx in positions:
+            mutate_fn(arr, idx)
+            with ph.preview_resample_cache():
+                COUNTER.calls = 0
+                got = wrapped(im, arr, out_shape, tf)
+                calls = COUNTER.calls
+            truth = original(im, arr, out_shape, tf)
+            per_pos[pos_name] = {
+                "invalidated": calls >= 1,
+                "byte_identical": _byte_eq(got, truth),
+                "changed_output": not _byte_eq(got, prev),
+            }
+            prev = truth
+        single_pixel[name] = {"warm_hit": warm_hit, "positions": per_pos}
+
+    def _bump_f32(a, idx):
+        a[idx] = np.float32(a[idx] + 50.0)
+
+    def _flip_u8(a, idx):
+        a[idx] = np.uint8(int(a[idx]) ^ 0xFF)
+
+    _check_single_pixel(
+        "c_contig_f32",
+        rng.random((600, 700), dtype=np.float32),
+        [("first", (0, 0)), ("middle", (300, 350)), ("last", (599, 699))],
+        _bump_f32,
+    )
+    _check_single_pixel(
+        "c_contig_rgba_u8",
+        rng.integers(0, 255, (600, 700, 4), dtype=np.uint8),
+        [("first", (0, 0, 0)), ("middle", (300, 350, 1)), ("last", (599, 699, 2))],
+        _flip_u8,
+    )
+    strided_base = rng.integers(0, 255, (600, 1400, 4), dtype=np.uint8)
+    _check_single_pixel(
+        "strided_3d_u8",
+        strided_base[:, ::2],
+        [("first", (0, 0, 0)), ("middle", (300, 350, 2)), ("last", (599, 699, 0))],
+        _flip_u8,
+    )
+    _check_single_pixel(
+        "f_order_f32",
+        np.asfortranarray(rng.random((600, 700), dtype=np.float32)),
+        [("first", (0, 0)), ("middle", (300, 350)), ("last", (599, 699))],
+        _bump_f32,
+    )
+    neg_base = rng.random((600, 700), dtype=np.float32)
+    _check_single_pixel(
+        "neg_stride_f32",
+        neg_base[::-1, ::-1],
+        [("first", (0, 0)), ("middle", (300, 350)), ("last", (599, 699))],
+        _bump_f32,
+    )
+
+    # ---- 2. 只读视图背后的可写 base 链 + 真只读 O(1) 复用 + 生命周期 ----
+    w_base = rng.random((600, 700), dtype=np.float32)
+    ro_view = w_base[:]
+    ro_view.setflags(write=False)
+    ro_nested = ro_view[::-1, ::-1]
+    ro_nested.setflags(write=False)
+
+    with ph.preview_resample_cache():
+        ro_v_before = wrapped(im, ro_view, out_shape, tf)
+        ro_n_before = wrapped(im, ro_nested, out_shape, tf)
+    w_base[300, 350] = np.float32(w_base[300, 350] + 80.0)
+    with ph.preview_resample_cache():
+        COUNTER.calls = 0
+        ro_v_after = wrapped(im, ro_view, out_shape, tf)
+        ro_v_calls = COUNTER.calls
+        COUNTER.calls = 0
+        ro_n_after = wrapped(im, ro_nested, out_shape, tf)
+        ro_n_calls = COUNTER.calls
+    ro_v_truth = original(im, ro_view, out_shape, tf)
+    ro_n_truth = original(im, ro_nested, out_shape, tf)
+
+    # bytearray 底层缓冲即使视图标为只读也不可信
+    ba = bytearray(rng.integers(0, 255, 600 * 700, dtype=np.uint8).tobytes())
+    ba_view = np.frombuffer(ba, dtype=np.uint8).reshape(600, 700)
+    ba_view.setflags(write=False)
+    with ph.preview_resample_cache():
+        ba_before = wrapped(im, ba_view, out_shape, tf)
+    ba[300 * 700 + 350] ^= 0xFF
+    with ph.preview_resample_cache():
+        COUNTER.calls = 0
+        ba_after = wrapped(im, ba_view, out_shape, tf)
+        ba_calls = COUNTER.calls
+    ba_truth = original(im, ba_view, out_shape, tf)
+
+    # 真正不可变数组（自有只读 / bytes 缓冲）：二次命中走 O(1) 摘要缓存，不重复扫缓冲区
+    ro_owned = rng.random((600, 700), dtype=np.float32)
+    ro_owned.setflags(write=False)
+    ro_bytes = np.frombuffer(ro_owned.tobytes(), dtype=np.float32).reshape(600, 700)
+    real_compute = ph._compute_array_digest
+    digest_calls = {"n": 0}
+
+    def spy_compute(a):
+        digest_calls["n"] += 1
+        return real_compute(a)
+
+    ph._compute_array_digest = spy_compute
+    try:
+        with ph.preview_resample_cache():
+            ro_owned_1 = wrapped(im, ro_owned, out_shape, tf)
+            ro_owned_2 = wrapped(im, ro_owned, out_shape, tf)
+        ro_owned_digest_calls = digest_calls["n"]
+        digest_calls["n"] = 0
+        with ph.preview_resample_cache():
+            ro_bytes_1 = wrapped(im, ro_bytes, out_shape, tf)
+            ro_bytes_2 = wrapped(im, ro_bytes, out_shape, tf)
+        ro_bytes_digest_calls = digest_calls["n"]
+    finally:
+        ph._compute_array_digest = real_compute
+
+    # 同一内容：只读、可写 C 序、可写 F 序、只读 F 序必须算出完全一致的摘要并共享缓存
+    ro_f = np.asfortranarray(ro_owned)
+    ro_f.setflags(write=False)
+    mut_c = ro_owned.copy()
+    mut_f = np.asfortranarray(ro_owned)
+    d_ro_c = ph._array_digest(ro_owned)
+    cross_layout_digest_match = (
+        d_ro_c == ph._array_digest(mut_c) == ph._array_digest(mut_f) == ph._array_digest(ro_f)
+    )
+
+    # 只读 -> 改回可写并原地修改 -> 再切回只读：不能返回旧图
+    toggle = rng.random((600, 700), dtype=np.float32)
+    toggle.setflags(write=False)
+    with ph.preview_resample_cache():
+        toggle_before = wrapped(im, toggle, out_shape, tf)
+    toggle.setflags(write=True)
+    toggle[300, 350] = np.float32(toggle[300, 350] + 60.0)
+    with ph.preview_resample_cache():
+        toggle_mid = wrapped(im, toggle, out_shape, tf)
+    toggle.setflags(write=False)
+    with ph.preview_resample_cache():
+        toggle_after = wrapped(im, toggle, out_shape, tf)
+    toggle_truth = original(im, toggle, out_shape, tf)
+
+    # weakref 回收：只读数组被 GC 后，摘要条目随下一次查表自动清理，不泄漏
+    ephemeral = rng.random((600, 700), dtype=np.float32)
+    ephemeral.setflags(write=False)
+    eph_id = id(ephemeral)
+    ph._array_digest(ephemeral)
+    present_while_alive = eph_id in ph._immutable_digest_cache
+    del ephemeral
+    gc.collect()
+    ph._array_digest(ro_owned)  # 触发 drain
+    evicted_after_gc = eph_id not in ph._immutable_digest_cache
+
+    immutability = {
+        "ro_view_rejected": not ph._is_truly_immutable(ro_view),
+        "ro_nested_rejected": not ph._is_truly_immutable(ro_nested),
+        "bytearray_rejected": not ph._is_truly_immutable(ba_view),
+        "ro_owned_accepted": ph._is_truly_immutable(ro_owned),
+        "ro_bytes_accepted": ph._is_truly_immutable(ro_bytes),
+        "ro_view_invalidated": ro_v_calls >= 1
+        and _byte_eq(ro_v_after, ro_v_truth)
+        and not _byte_eq(ro_v_after, ro_v_before),
+        "ro_nested_invalidated": ro_n_calls >= 1
+        and _byte_eq(ro_n_after, ro_n_truth)
+        and not _byte_eq(ro_n_after, ro_n_before),
+        "bytearray_invalidated": ba_calls >= 1
+        and _byte_eq(ba_after, ba_truth)
+        and not _byte_eq(ba_after, ba_before),
+        "ro_owned_o1_hit": ro_owned_digest_calls == 1
+        and _byte_eq(ro_owned_1, ro_owned_2)
+        and _byte_eq(ro_owned_1, original(im, ro_owned, out_shape, tf)),
+        "ro_bytes_o1_hit": ro_bytes_digest_calls == 1
+        and _byte_eq(ro_bytes_1, ro_bytes_2)
+        and _byte_eq(ro_bytes_1, ro_owned_1),
+        "cross_layout_digest_match": cross_layout_digest_match,
+        "toggle_rw_safe": _byte_eq(toggle_mid, toggle_truth)
+        and _byte_eq(toggle_after, toggle_truth)
+        and not _byte_eq(toggle_after, toggle_before),
+        "weakref_gc_evicted": present_while_alive and evicted_after_gc,
+    }
+
+    # ---- 3. 同字节不同 shape / dtype / 逻辑布局 / mask 永不碰撞 + 0 步长广播安全 ----
+    token = ph._resample_cache_on.set(True)
+    try:
+        raw_sq = rng.random((600, 600), dtype=np.float32)
+        raw_rect = rng.random((600, 700), dtype=np.float32)
+        k_rect_a = ph._resample_key(im, raw_rect, out_shape, tf, (), {})
+        k_rect_b = ph._resample_key(im, raw_rect.reshape(700, 600), out_shape, tf, (), {})
+        k_f32 = ph._resample_key(im, raw_rect, out_shape, tf, (), {})
+        k_u32 = ph._resample_key(im, raw_rect.view(np.uint32), out_shape, tf, (), {})
+        k_be = ph._resample_key(im, raw_rect.view(np.dtype(">f4")), out_shape, tf, (), {})
+        raw_u8 = rng.integers(0, 127, (600, 700), dtype=np.uint8)
+        k_u8 = ph._resample_key(im, raw_u8, out_shape, tf, (), {})
+        k_i8 = ph._resample_key(im, raw_u8.view(np.int8), out_shape, tf, (), {})
+
+        k_sq = ph._resample_key(im, raw_sq, out_shape, tf, (), {})
+        k_sq_t = ph._resample_key(im, raw_sq.T, out_shape, tf, (), {})
+        k_sq_flip_y = ph._resample_key(im, raw_sq[::-1, :], out_shape, tf, (), {})
+        k_sq_flip_x = ph._resample_key(im, raw_sq[:, ::-1], out_shape, tf, (), {})
+        k_sq_f = ph._resample_key(im, np.asfortranarray(raw_sq), out_shape, tf, (), {})
+
+        # plain vs MaskedArray(nomask) vs MaskedArray(mask=all_False) vs MaskedArray(mask=1px)
+        k_plain = ph._resample_key(im, raw_rect, out_shape, tf, (), {})
+        k_nomask = ph._resample_key(im, np.ma.masked_array(raw_rect), out_shape, tf, (), {})
+        m_false = np.zeros(raw_rect.shape, dtype=bool)
+        k_mask_false = ph._resample_key(
+            im, np.ma.masked_array(raw_rect, mask=m_false), out_shape, tf, (), {}
+        )
+        m_first = m_false.copy()
+        m_first[0, 0] = True
+        k_mask_first = ph._resample_key(
+            im, np.ma.masked_array(raw_rect, mask=m_first), out_shape, tf, (), {}
+        )
+        m_last = m_false.copy()
+        m_last[-1, -1] = True
+        k_mask_last = ph._resample_key(
+            im, np.ma.masked_array(raw_rect, mask=m_last), out_shape, tf, (), {}
+        )
+
+        # 0 步长广播数组（2D 广播与 1-row 广播均不能在 memoryview.cast 上炸）
+        bcast_2d = np.broadcast_to(rng.random((1, 700), dtype=np.float32), (600, 700))
+        bcast_1r = np.broadcast_to(rng.random((700,), dtype=np.float32), (1, 700))
+        bcast_key_matches_contig = ph._resample_key(
+            im, bcast_2d, out_shape, tf, (), {}
+        ) == ph._resample_key(im, np.ascontiguousarray(bcast_2d), out_shape, tf, (), {})
+        bcast_1r_digest_matches = ph._compute_array_digest(bcast_1r) == ph._compute_array_digest(
+            np.ascontiguousarray(bcast_1r)
+        )
+    finally:
+        ph._resample_cache_on.reset(token)
+
+    with ph.preview_resample_cache():
+        bcast_cached = wrapped(im, bcast_2d, out_shape, tf)
+    bcast_truth = original(im, bcast_2d, out_shape, tf)
+
+    # ---- 4. 非连续暂存区严格受限于 _RESAMPLE_NONCONTIG_SCRATCH_BYTES（含超宽行） ----
+    max_scratch = {"n": 0}
+    real_empty = np.empty
+
+    def spy_empty(shape, dtype=float, *a, **k):
+        out_arr = real_empty(shape, dtype=dtype, *a, **k)
+        max_scratch["n"] = max(max_scratch["n"], out_arr.nbytes)
+        return out_arr
+
+    wide_strided = rng.random((2, 400_000), dtype=np.float32)[:, ::2]  # 单行 800 KB > 64 KB
+    np.empty = spy_empty
+    try:
+        d_s3 = ph._compute_array_digest(strided_base[:, ::2])
+        d_wide = ph._compute_array_digest(wide_strided)
+    finally:
+        np.empty = real_empty
+
+    scratch_ok = (
+        max_scratch["n"] <= ph._RESAMPLE_NONCONTIG_SCRATCH_BYTES
+        and d_s3 == ph._compute_array_digest(np.ascontiguousarray(strided_base[:, ::2]))
+        and d_wide == ph._compute_array_digest(np.ascontiguousarray(wide_strided))
+    )
+
+    plt.close(f)
+    return {
+        "single_pixel": single_pixel,
+        "immutability": immutability,
+        "collisions": {
+            "diff_shape_distinct": k_rect_a is not None and k_rect_a != k_rect_b,
+            "diff_dtype_distinct": len({k_f32, k_u32, k_be}) == 3 and k_u8 != k_i8,
+            "transpose_and_flips_distinct": len({k_sq, k_sq_t, k_sq_flip_y, k_sq_flip_x}) == 4,
+            "f_order_same_content_hits": k_sq == k_sq_f,
+            "mask_variants_distinct": len(
+                {k_plain, k_nomask, k_mask_false, k_mask_first, k_mask_last}
+            )
+            == 5,
+            "broadcast_safe_and_exact": bcast_key_matches_contig
+            and bcast_1r_digest_matches
+            and _byte_eq(bcast_cached, bcast_truth),
+        },
+        "scratch_bounded": scratch_ok,
+        "max_scratch_bytes": max_scratch["n"],
+        "scratch_limit": ph._RESAMPLE_NONCONTIG_SCRATCH_BYTES,
+    }
+
+
 def main():
     # 先装一次（第一次进 `preview_resample_cache` 时装），再测
     _svg(plt.figure(), cached=True)
@@ -529,6 +840,7 @@ def main():
         "store_gate": _store_gate(),
         "input_side": _input_side(),
         "entry_cap": _entry_cap(),
+        "fast_key_adversarial": _fast_key_adversarial(),
     }
     print(json.dumps(out))
 

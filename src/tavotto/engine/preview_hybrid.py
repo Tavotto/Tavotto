@@ -43,9 +43,10 @@ from __future__ import annotations
 import collections
 import contextlib
 import contextvars
-import hashlib
 import threading
 import time
+import weakref
+import zlib
 
 import preview_complexity
 import previewbudget
@@ -212,6 +213,12 @@ _RESAMPLE_CACHE_MAX_INPUT_BYTES = 256 << 20
 # `_resample` 在这两个边界之外会 warn 并降采样；命中缓存会吞掉那条 warning，不缓存
 _RESAMPLE_MAX_ROWS = 1 << 24
 _RESAMPLE_MAX_COLS = 1 << 23
+# 分块计算连续数组的双校验和（256 KiB 落在 L2 缓存内，crc32 + adler32 两遍都命中缓存）
+_RESAMPLE_HASH_BLOCK_BYTES = 256 << 10
+# 非连续视图按行块拷进复用暂存区再算摘要：额外内存严格受限于 64 KiB，且避免高维视图退化为逐像素循环
+_RESAMPLE_NONCONTIG_SCRATCH_BYTES = 64 << 10
+# 真正只读不可变数组的内容摘要缓存上限（只持 weakref，不延长数组生命周期）
+_IMMUTABLE_DIGEST_CACHE_MAX_ENTRIES = 64
 
 _resample_cache_on: contextvars.ContextVar[bool] = contextvars.ContextVar(
     "tavotto_preview_resample_cache", default=False
@@ -219,6 +226,17 @@ _resample_cache_on: contextvars.ContextVar[bool] = contextvars.ContextVar(
 _resample_cache: collections.OrderedDict = collections.OrderedDict()
 _resample_cache_bytes = 0
 _resample_lock = threading.Lock()
+# 仅用于严格只读不可变数组的摘要复用：arr_id -> (weakref, (data_ptr, shape, dtype_str, strides), (crc32, adler32))
+_immutable_digest_cache: collections.OrderedDict[
+    int,
+    tuple[
+        weakref.ref,
+        tuple[int, tuple[int, ...], str, tuple[int, ...]],
+        tuple[int, int],
+    ],
+] = collections.OrderedDict()
+# weakref 析构回调只往无锁 deque 记 (arr_id, dead_ref)，绝不在 GC 回调里抢 _resample_lock（防重入死锁）
+_dead_immutable_digests: collections.deque[tuple[int, weakref.ref]] = collections.deque()
 # None = 还没试过装；True / False = 装上了 / 这一版 matplotlib 不认、不装
 _resample_installed: bool | None = None
 
@@ -304,19 +322,23 @@ def _resample_key(image_obj, data, out_shape, transform, args, kwargs):
     resample = kwargs.get("resample")
     if resample is None:
         resample = image_obj.get_resample()
-    digest = hashlib.sha256()
-    digest.update(f"{data.dtype.str}|{data.shape}".encode())
-    _hash_array(digest, data)
-    if masked is not None:
+    data_digest = _array_digest(data)
+    if masked is None:
+        mask_key = None
+    else:
         mask = np.ma.getmask(masked)
         if mask is np.ma.nomask:
-            digest.update(b"|nomask|")
+            mask_key = "nomask"
+        elif type(mask) is np.ndarray:
+            mask_key = (mask.dtype.str, mask.shape, _array_digest(mask))
         else:
-            digest.update(b"|mask|")
-            _hash_array(digest, mask)
+            return None
     matrix = np.asarray(transform.get_matrix(), dtype=float)
     return (
-        digest.digest(),
+        data.dtype.str,
+        data.shape,
+        data_digest,
+        mask_key,
         tuple(int(n) for n in out_shape),
         matrix.tobytes(),
         float(alpha),
@@ -328,20 +350,146 @@ def _resample_key(image_obj, data, out_shape, transform, args, kwargs):
     )
 
 
-def _hash_array(digest, arr) -> None:
-    """按 C 顺序把数组内容喂给哈希，**不整份拷贝**：连续的直接喂内存；不连续的（切片 / 转置出来的视图）
-    逐行拷一行再喂——同样的内容不论内存布局都得到同一个摘要，额外内存只有一行（Codex #530：
-    `np.ascontiguousarray` 在每次调用、包括命中时都整份拷一遍源数组）。"""
+def _drain_dead_immutable_digests() -> None:
+    """清理已析构只读数组的摘要条目；调用方须已持有 `_resample_lock`。"""
+    while _dead_immutable_digests:
+        arr_id, dead_ref = _dead_immutable_digests.popleft()
+        entry = _immutable_digest_cache.get(arr_id)
+        if entry is not None and entry[0] is dead_ref:
+            del _immutable_digest_cache[arr_id]
+
+
+def _is_truly_immutable(arr) -> bool:
+    """仅当数组自身与整条 `base` 链全部严格只读时返回 True。
+
+    只读视图如果底层 `base` 仍可写，通过 `base` 原地改像素不会改变视图自身的
+    `writeable=False` 标志；`memmap` / `bytearray` / `memoryview` 等外部缓冲也可能被外部改动。
+    因此必须沿整条 `base` 链走到头：每一层都必须是严格只读的原生 `np.ndarray`，
+    末端拥有者只能是 `None`（自有缓冲）或不可变 `bytes`。
+    """
     import numpy as np
 
-    if arr.flags.c_contiguous:
-        digest.update(arr.view(np.uint8).data if arr.ndim else arr.tobytes())
-        return
-    for row in arr:
-        if row.ndim > 1:
-            _hash_array(digest, row)
+    cur = arr
+    while cur is not None:
+        if type(cur) is np.ndarray:
+            if cur.flags.writeable:
+                return False
+            cur = cur.base
+        elif type(cur) is bytes:
+            return True
         else:
-            digest.update(np.ascontiguousarray(row).tobytes())
+            return False
+    return True
+
+
+def _array_digest(arr) -> tuple[int, int]:
+    """返回数组按 C 顺序字节流的 64 位双校验和 `(crc32, adler32)`。
+
+    - 可变数组每次都全量扫描内容（绝不信任指针或对象 id），保证原地改写 1 个像素也必失效；
+    - 真正只读不可变数组在首次扫描后按 `(id, data_ptr, shape, dtype, strides)` + weakref 复用，
+      重复命中为 O(1)，且摘要值与全量扫描逐位一致，跨内存布局仍可共享缓存条目。
+    """
+    arr_id = id(arr)
+    if not _is_truly_immutable(arr):
+        # 若该对象曾被当作只读缓存过、之后又改回可写，先清掉旧摘要避免未来再切回只读时撞旧值
+        if _immutable_digest_cache:
+            with _resample_lock:
+                _drain_dead_immutable_digests()
+                entry = _immutable_digest_cache.get(arr_id)
+                if entry is not None and entry[0]() is arr:
+                    del _immutable_digest_cache[arr_id]
+        return _compute_array_digest(arr)
+
+    meta = (int(arr.ctypes.data), arr.shape, arr.dtype.str, arr.strides)
+    with _resample_lock:
+        _drain_dead_immutable_digests()
+        entry = _immutable_digest_cache.get(arr_id)
+        if entry is not None:
+            ref, cached_meta, cached_digest = entry
+            if ref() is arr and cached_meta == meta:
+                _immutable_digest_cache.move_to_end(arr_id)
+                return cached_digest
+            del _immutable_digest_cache[arr_id]
+
+    digest = _compute_array_digest(arr)
+    if not _is_truly_immutable(arr):
+        return digest
+
+    def _on_gc(dead_ref, _id=arr_id, _queue=_dead_immutable_digests):
+        _queue.append((_id, dead_ref))
+
+    try:
+        ref = weakref.ref(arr, _on_gc)
+    except TypeError:
+        return digest
+
+    with _resample_lock:
+        _drain_dead_immutable_digests()
+        _immutable_digest_cache[arr_id] = (ref, meta, digest)
+        _immutable_digest_cache.move_to_end(arr_id)
+        while len(_immutable_digest_cache) > _IMMUTABLE_DIGEST_CACHE_MAX_ENTRIES:
+            _immutable_digest_cache.popitem(last=False)
+    return digest
+
+
+def _compute_array_digest(arr) -> tuple[int, int]:
+    """按 C 顺序流式计算数组的 64 位双校验和 `(crc32, adler32)`，**不整份拷贝**。
+
+    - C 连续且无 0 步长：零拷贝分 256 KiB 块（落在 L2 缓存内）喂给 C 实现的 `zlib.crc32` 与
+      `zlib.adler32`（两个代数正交的 32 位校验和，对任意 1..4 字节连续改动有数学必然检出保证）；
+    - 非连续（切片 / 转置 / F 序 / 负步长 / 广播视图）：按行块拷进复用暂存区（≤ 64 KiB）再流式
+      计算，既保证额外内存有严格上界，又避免 3D 非连续视图退化到逐像素 Python 循环；同样的内容
+      不论内存布局都得到逐位一致的摘要。
+    """
+    crc = 0
+    adler = 1
+
+    def _update_bytes(mv: memoryview) -> None:
+        nonlocal crc, adler
+        n = len(mv)
+        if n <= _RESAMPLE_HASH_BLOCK_BYTES:
+            crc = zlib.crc32(mv, crc)
+            adler = zlib.adler32(mv, adler)
+            return
+        for offset in range(0, n, _RESAMPLE_HASH_BLOCK_BYTES):
+            chunk = mv[offset : offset + _RESAMPLE_HASH_BLOCK_BYTES]
+            crc = zlib.crc32(chunk, crc)
+            adler = zlib.adler32(chunk, adler)
+
+    def _feed(a) -> None:
+        if a.size == 0:
+            return
+        if a.flags.c_contiguous and 0 not in a.strides:
+            _update_bytes(memoryview(a.reshape(-1)).cast("B"))
+            return
+        import numpy as np
+
+        if a.ndim == 1:
+            step = max(1, _RESAMPLE_NONCONTIG_SCRATCH_BYTES // max(a.itemsize, 1))
+            n = a.shape[0]
+            buf = np.empty(min(step, n), dtype=a.dtype)
+            for i in range(0, n, step):
+                sl = a[i : i + step]
+                sub = buf[: len(sl)]
+                sub[:] = sl
+                _update_bytes(memoryview(sub).cast("B"))
+            return
+        row_bytes = a[0].nbytes
+        if row_bytes <= _RESAMPLE_NONCONTIG_SCRATCH_BYTES:
+            chunk_rows = max(1, _RESAMPLE_NONCONTIG_SCRATCH_BYTES // max(row_bytes, 1))
+            n = a.shape[0]
+            buf = np.empty((min(chunk_rows, n),) + a.shape[1:], dtype=a.dtype)
+            for i in range(0, n, chunk_rows):
+                sl = a[i : i + chunk_rows]
+                sub = buf[: len(sl)]
+                sub[:] = sl
+                _update_bytes(memoryview(sub.reshape(-1)).cast("B"))
+            return
+        for row in a:
+            _feed(row)
+
+    _feed(arr)
+    return crc, adler
 
 
 def _resample_lookup(key):

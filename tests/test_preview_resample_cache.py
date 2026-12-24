@@ -166,3 +166,55 @@ def test_entry_count_is_bounded(probe):
     g = probe["entry_cap"]
     assert g["peak"] == g["cap"], g  # 活的尺子：确实涨到了上限
     assert g["final"] <= g["cap"] and g["newest_kept"], g
+
+
+@pytest.mark.parametrize(
+    "layout",
+    ("c_contig_f32", "c_contig_rgba_u8", "strided_3d_u8", "f_order_f32", "neg_stride_f32"),
+)
+def test_single_pixel_inplace_mutation_always_invalidates(probe, layout):
+    """原地改写 1 个像素（首 / 中 / 尾），任何内存布局下都必须使缓存失效并逐字节匹配原函数。"""
+    case = probe["fast_key_adversarial"]["single_pixel"][layout]
+    assert case["warm_hit"], f"{layout} 未改动前的二次调用没有命中缓存"
+    for pos in ("first", "middle", "last"):
+        r = case["positions"][pos]
+        assert r["invalidated"], f"{layout}[{pos}] 原地改写 1 像素未使缓存失效"
+        assert r["byte_identical"], f"{layout}[{pos}] 缓存输出与原函数不逐字节一致"
+        assert r["changed_output"], f"{layout}[{pos}] 改动未影响输出（判据未活）"
+
+
+def test_readonly_immutability_chain_and_lifecycle(probe):
+    """底层可写的只读视图（单层 / 多层 base / bytearray）绝不信任只读标志；
+    真正只读不可变数组二次命中 O(1) 复用且 GC 后不泄漏。"""
+    im = probe["fast_key_adversarial"]["immutability"]
+    assert im["ro_view_rejected"], im
+    assert im["ro_nested_rejected"], im
+    assert im["bytearray_rejected"], im
+    assert im["ro_owned_accepted"], im
+    assert im["ro_bytes_accepted"], im
+    assert im["ro_view_invalidated"], im
+    assert im["ro_nested_invalidated"], im
+    assert im["bytearray_invalidated"], im
+    assert im["ro_owned_o1_hit"], im
+    assert im["ro_bytes_o1_hit"], im
+    assert im["cross_layout_digest_match"], im
+    assert im["toggle_rw_safe"], im
+    assert im["weakref_gc_evicted"], im
+
+
+def test_same_raw_bytes_different_metadata_never_collide(probe):
+    """相同原始字节但 shape / dtype / 逻辑布局 / mask 不同永不碰撞，0 步长广播视图安全且精确。"""
+    c = probe["fast_key_adversarial"]["collisions"]
+    assert c["diff_shape_distinct"], c
+    assert c["diff_dtype_distinct"], c
+    assert c["transpose_and_flips_distinct"], c
+    assert c["f_order_same_content_hits"], c
+    assert c["mask_variants_distinct"], c
+    assert c["broadcast_safe_and_exact"], c
+
+
+def test_noncontiguous_scratch_buffer_is_strictly_bounded(probe):
+    """非连续输入（含单行超 64 KiB 的宽数组）算摘要时暂存缓冲严格受限于 64 KiB。"""
+    g = probe["fast_key_adversarial"]
+    assert g["scratch_bounded"], g
+    assert g["max_scratch_bytes"] <= g["scratch_limit"], g
