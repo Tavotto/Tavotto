@@ -1006,8 +1006,8 @@
     "emptyFromData": "Draw from data",
     "welcomeTitle_one": "This folder contains {{count}} figure",
     "welcomeTitle_other": "This folder contains {{count}} figures",
-    "welcomeNote_one": "Add it to the canvas to arrange and edit. {{count}} figure not yet generated will be drawn in the background.",
-    "welcomeNote_other": "Add them to the canvas to arrange and edit. {{count}} figures not yet generated will be drawn in the background.",
+    "welcomeNote_one": "{{count}} figure not yet generated will be drawn in the background.",
+    "welcomeNote_other": "{{count}} figures not yet generated will be drawn in the background.",
     "welcomeAddAll": "Add all to canvas",
     "welcomeOpen": "Open",
     "welcomeChoose": "Choose figures…",
@@ -2508,7 +2508,7 @@
       "fit": "Fit to content"
     },
     "previewTitle": "Auto layout",
-    "previewBody": "Arranges the figures, aligns their axes and unifies font sizes. Available with {{pro}}.",
+    "previewBody": "Arranges the figures, aligns their axes and unifies font sizes.",
     "learnPro": "Learn about {{pro}}",
     "widthLockedTip": "Width follows the canvas when keeping its size",
     "gutterTip": "Drag to adjust proportions"

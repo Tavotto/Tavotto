@@ -2009,7 +2009,7 @@ def _layout_draw_tools() -> list[dict]:
             "title": "画机理图：出方案（不写入，Pro）",
             "description": (
                 "先只传 project_path 与 layout，拿写法说明、页面大小与已占的位置；再把整张图写成一段 SVG 传 svg。"
-                "回预览图与量出的毛病：**自己看图**，漏画、压字、错位、箭头指错就用 edits 逐处改。"
+                "回预览图、毛病与 links（「谁作用于谁」）：**自己看图**，逐条核对 links，漏画、压字、错位、箭头指错就用 edits 逐处改。"
                 "layout 可以是新名字。数据图不用这个画。"
             ),
             "inputSchema": {

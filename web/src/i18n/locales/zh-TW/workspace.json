@@ -942,7 +942,7 @@
     "textPlaceholder": "輸入文字",
     "emptyFromData": "從資料製圖",
     "welcomeTitle_other": "此資料夾包含 {{count}} 張圖",
-    "welcomeNote_other": "將圖加入畫布後，即可排版與編輯。尚未產生的 {{count}} 張圖會在背景中繪製。",
+    "welcomeNote_other": "尚未產生的 {{count}} 張圖會在背景中繪製。",
     "welcomeAddAll": "全部加入畫布",
     "welcomeOpen": "開啟",
     "welcomeChoose": "選擇圖…",
@@ -2293,7 +2293,7 @@
       "fit": "符合內容大小"
     },
     "previewTitle": "自動排版",
-    "previewBody": "自動排列各圖、對齊座標軸並統一字型大小。此功能需要 {{pro}}。",
+    "previewBody": "自動排列各圖、對齊座標軸並統一字型大小。",
     "learnPro": "瞭解 {{pro}}",
     "widthLockedTip": "保持畫布大小時，寬度會依畫布而定",
     "gutterTip": "拖移以調整比例"

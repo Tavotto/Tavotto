@@ -979,8 +979,8 @@
     "emptyFromData": "Abbildung aus Daten erstellen",
     "welcomeTitle_one": "Dieser Ordner enthält {{count}} Abbildung",
     "welcomeTitle_other": "Dieser Ordner enthält {{count}} Abbildungen",
-    "welcomeNote_one": "Fügen Sie sie zur Zeichenfläche hinzu, um sie anzuordnen und zu bearbeiten. {{count}} noch nicht erzeugte Abbildung wird im Hintergrund gezeichnet.",
-    "welcomeNote_other": "Fügen Sie sie zur Zeichenfläche hinzu, um sie anzuordnen und zu bearbeiten. {{count}} noch nicht erzeugte Abbildungen werden im Hintergrund gezeichnet.",
+    "welcomeNote_one": "{{count}} noch nicht erzeugte Abbildung wird im Hintergrund gezeichnet.",
+    "welcomeNote_other": "{{count}} noch nicht erzeugte Abbildungen werden im Hintergrund gezeichnet.",
     "welcomeAddAll": "Alle zur Zeichenfläche hinzufügen",
     "welcomeOpen": "Öffnen",
     "welcomeChoose": "Abbildungen auswählen …",
@@ -2365,7 +2365,7 @@
       "fit": "An Inhalt anpassen"
     },
     "previewTitle": "Automatisches Layout",
-    "previewBody": "Ordnet die Abbildungen an, richtet ihre Achsen aus und vereinheitlicht die Schriftgrößen. Verfügbar mit {{pro}}.",
+    "previewBody": "Ordnet die Abbildungen an, richtet ihre Achsen aus und vereinheitlicht die Schriftgrößen.",
     "learnPro": "Mehr über {{pro}}",
     "widthLockedTip": "Beim Beibehalten der Größe richtet sich die Breite nach der Zeichenfläche",
     "gutterTip": "Ziehen, um die Proportionen anzupassen"

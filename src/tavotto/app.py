@@ -20194,7 +20194,7 @@ def _change_plan_compute(
     return plan, before_png, after_png
 
 
-def _option_thumbnails(
+def _draw_option_thumbnails(
     answer: dict, base: list, manifest: dict, call, standard: dict | None
 ) -> dict:
     """结构块方案的缩略图 → `{option-1: PNG 字节, …}`，并在回答的方案上标 `preview: true`；要么每个方案都有，要么一张都没有。
@@ -20204,7 +20204,8 @@ def _option_thumbnails(
     线程里已发出的那次渲染自己跑完，之后的不再发。"""
     ec = engine_changeplan
     main = answer.get("main")
-    items = main.get("items") if isinstance(main, dict) and main.get("kind") == "options" else None
+    kind = main.get("kind") if isinstance(main, dict) else None
+    items = main.get("items") if kind in ec.PICK_KINDS else None
     if not items or not all(it.get("changes") for it in items):
         return {}
     ctx = current_ctx()
@@ -20227,6 +20228,15 @@ def _option_thumbnails(
                         it["changes"],
                         manifest,
                         snapshot,
+                        check=(
+                            (
+                                lambda after, ch=it["changes"]: engine_answerfacts.shows_palette(
+                                    manifest, after, ch
+                                )
+                            )
+                            if kind in ec.SWAP_KINDS
+                            else None
+                        ),
                         # 与点这个方案时一样：用户的话就是它的 `say`
                         instruction=it.get("say"),
                         column_widths=ec.standard_column_widths(standard),
@@ -20235,6 +20245,8 @@ def _option_thumbnails(
                     if got is None:
                         return
                     out[ec.option_image(i)], marks[i] = got
+                    if kind in ec.SWAP_KINDS:
+                        marks[i].pop("box", None)  # 整套换颜色：改的是整张图，不圈
         except Exception:  # noqa: BLE001 - 缩略图可有可无：任何失败都退回纯文字
             LOG.info("方案缩略图没画成", exc_info=True)
 
@@ -20249,11 +20261,27 @@ def _option_thumbnails(
     return out
 
 
+def _option_thumbnails(
+    answer: dict, base: list, manifest: dict, call, standard: dict | None
+) -> dict:
+    """画回答里各方案的缩略图（`_draw_option_thumbnails`）。整套换颜色的卡没画成就把改动也拿掉：没画出来核过的不直接套用，点了照旧交给模型。"""
+    out = _draw_option_thumbnails(answer, base, manifest, call, standard)
+    main = answer.get("main")
+    if not out and isinstance(main, dict) and main.get("kind") in engine_changeplan.SWAP_KINDS:
+        for it in main.get("items") or []:
+            it.pop("changes", None)
+    return out
+
+
 def _option_preview_urls(plan: dict, plan_id: str) -> dict:
     """存档里标了 `preview: true` 的方案 → 换成它那张缩略图的地址（与改前 / 改后两张图同一个路由）；没有就不动 `answer`。"""
     answer = plan.get("answer")
     main = answer.get("main") if isinstance(answer, dict) else None
-    items = main.get("items") if isinstance(main, dict) and main.get("kind") == "options" else None
+    items = (
+        main.get("items")
+        if isinstance(main, dict) and main.get("kind") in engine_changeplan.PICK_KINDS
+        else None
+    )
     if not isinstance(items, list) or not any(
         isinstance(it, dict) and it.get("preview") is True for it in items
     ):
@@ -20501,7 +20529,7 @@ def api_change_plans_layout_preview():
     objs = seg.get("objects") if isinstance(seg, dict) else None
     if (
         not isinstance(objs, list)
-        or len(objs) > 400
+        or len(objs) > engine_vectorplan.MAX_OBJECTS
         or not all(isinstance(o, dict) for o in objs)
         or not all(
             isinstance(seg.get(k), (int, float)) and not isinstance(seg.get(k), bool)

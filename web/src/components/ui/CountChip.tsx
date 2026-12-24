@@ -53,8 +53,13 @@ export function CountChip({
     className,
   )
   if (!onClick) {
+    // 点不了的只是一条状态：圆点 + 文字，不垫底色（与 StatusPill 同一条规矩）；能点的才是芯片
     return (
-      <span {...(rest as HTMLAttributes<HTMLSpanElement>)} data-count-chip={tone} className={box}>
+      <span
+        {...(rest as HTMLAttributes<HTMLSpanElement>)}
+        data-count-chip={tone}
+        className={cn('inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap', size === 'md' ? 'text-sm' : 'text-xs', className)}
+      >
         {body}
       </span>
     )

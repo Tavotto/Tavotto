@@ -163,19 +163,15 @@
     "presetGroup": "Preimpostazioni pagina",
     "presets": {
       "double": {
-        "hint": "{{w}} mm: larghezza a doppia colonna secondo il profilo di pubblicazione attuale",
         "label": "Doppia"
       },
       "full": {
-        "hint": "180×240 mm: gabbia di testo a pagina intera",
         "label": "Pagina intera"
       },
       "single": {
-        "hint": "{{w}} mm: larghezza a colonna singola secondo il profilo di pubblicazione attuale",
         "label": "Singola"
       },
       "square": {
-        "hint": "100×100 mm",
         "label": "Quadrata"
       }
     },

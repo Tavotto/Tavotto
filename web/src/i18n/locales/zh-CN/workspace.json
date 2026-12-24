@@ -968,7 +968,7 @@
     "emptyDataFigures_other": "此文件夹中的 {{count}} 张图 ›",
     "emptyFromData": "用数据画一张",
     "welcomeTitle_other": "此文件夹包含 {{count}} 张图",
-    "welcomeNote_other": "添加后即可排版与编辑。尚未生成的 {{count}} 张图将在后台绘制。",
+    "welcomeNote_other": "尚未生成的 {{count}} 张图将在后台绘制。",
     "welcomeAddAll": "全部添加到画布",
     "welcomeOpen": "打开",
     "welcomeChoose": "选择要添加的图…",
@@ -2409,7 +2409,7 @@
     "widthLockedTip": "保持画布大小时用画布的宽度",
     "gutterTip": "拖动调整比例",
     "previewTitle": "一键排版",
-    "previewBody": "自动排列各图、对齐坐标轴并统一字号。此功能属于 {{pro}}。",
+    "previewBody": "自动排列各图、对齐坐标轴并统一字号。",
     "learnPro": "了解 {{pro}}"
   },
   "svgImport": {

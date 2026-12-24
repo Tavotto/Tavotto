@@ -259,7 +259,6 @@
       "unavailable": "这张图现在无法导出 EPS。"
     },
     "exported": "导出完成：{{files}}",
-    "signoffReady": "已导出 · {{formats}}",
     "filenameError": {
       "control_char": "文件名里有不可见字符，请重新输入。",
       "dot_only": "「.」和「..」不能用作文件名。",
@@ -2154,6 +2153,7 @@
       "later": "稍后",
       "more": "更多 AI…",
       "other": "其他兼容接口…",
+      "otherRow": "其他兼容接口",
       "getKey": "去 {{name}} 获取 ↗",
       "keyLabel": "API Key",
       "keyPlaceholder": "粘贴 API Key",
@@ -2687,9 +2687,7 @@
         "lead": "图例遮挡了数据曲线。",
         "rest": "请为图例选择一个不遮挡数据的位置。",
         "opt0": "右下角",
-        "opt0Hint": "坐标区内右下方的空白处",
-        "opt1": "下方居中",
-        "opt1Hint": "坐标区内下方中部的空白处"
+        "opt1": "下方居中"
       },
       "assistant": {
         "lead": "接入自己的 AI。",
@@ -2824,7 +2822,6 @@
     "manageAria": "查看和修改 {{script}} 记住的输入",
     "manageTip": "记住的输入",
     "manageTitle": "记住的输入 · {{script}}",
-    "manageIntro": "改好答案或标记删除后点「保存并重新运行」，脚本只重新运行一次。",
     "manageWhere": "答案存在项目文件夹的 {{path}} 里，随文件夹一起复制或分享；项目包不含它。",
     "manageEmpty": "这个脚本没有记住的输入。",
     "manageConfig": "运行配置 {{config}}",
@@ -3311,7 +3308,6 @@
       "journal_unknown": "期刊库里没有这本期刊。",
       "nothing": "没有能核对的图。"
     },
-    "journalHintPicked": "按 {{journal}} 的作者指南检查",
     "back": "返回",
     "close": "关闭",
     "files": {
@@ -3327,7 +3323,6 @@
     "report": {
       "kicker": "投稿核对报告",
       "open": "看核对报告",
-      "desc": "保存时和图一起放进文件夹。",
       "meta_other": "{{date}} · {{count}} 张图",
       "colFile": "文件",
       "colSize": "尺寸",
@@ -3352,7 +3347,6 @@
       "pendingTip": "先给图 {{n}} 选栏宽",
       "pickTitle": "把投稿文件放到哪个文件夹",
       "title": "保存中",
-      "desc": "图和核对报告写进你选的文件夹。",
       "running": "保存中",
       "checklistTitle": "保存投稿文件",
       "step": {

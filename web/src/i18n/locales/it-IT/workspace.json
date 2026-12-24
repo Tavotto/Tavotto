@@ -1016,9 +1016,9 @@
     "welcomeTitle_one": "Questa cartella contiene {{count}} figura",
     "welcomeTitle_many": "Questa cartella contiene {{count}} figure",
     "welcomeTitle_other": "Questa cartella contiene {{count}} figure",
-    "welcomeNote_one": "Aggiungile alla tela per disporle e modificarle. {{count}} figura non ancora generata verrà disegnata in background.",
-    "welcomeNote_many": "Aggiungile alla tela per disporle e modificarle. {{count}} figure non ancora generate verranno disegnate in background.",
-    "welcomeNote_other": "Aggiungile alla tela per disporle e modificarle. {{count}} figure non ancora generate verranno disegnate in background.",
+    "welcomeNote_one": "{{count}} figura non ancora generata verrà disegnata in background.",
+    "welcomeNote_many": "{{count}} figure non ancora generate verranno disegnate in background.",
+    "welcomeNote_other": "{{count}} figure non ancora generate verranno disegnate in background.",
     "welcomeAddAll": "Aggiungi tutte alla tela",
     "welcomeOpen": "Apri",
     "welcomeChoose": "Scegli figure…",
@@ -2459,7 +2459,7 @@
       "fit": "Adatta al contenuto"
     },
     "previewTitle": "Layout automatico",
-    "previewBody": "Dispone le figure, ne allinea gli assi e uniforma le dimensioni dei font. Disponibile con {{pro}}.",
+    "previewBody": "Dispone le figure, ne allinea gli assi e uniforma le dimensioni dei font.",
     "learnPro": "Scopri {{pro}}",
     "widthLockedTip": "Se mantieni le dimensioni della tela, la larghezza segue quella della tela",
     "gutterTip": "Trascina per regolare le proporzioni"

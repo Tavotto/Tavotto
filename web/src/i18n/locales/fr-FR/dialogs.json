@@ -287,7 +287,6 @@
       "unavailable": "Impossible de produire un EPS pour cette figure pour le moment."
     },
     "exported": "Exporté : {{files}}",
-    "signoffReady": "Exporté · {{formats}}",
     "filenameError": {
       "control_char": "Ce nom de fichier contient des caractères invisibles. Saisissez-le de nouveau.",
       "dot_only": "« . » et « .. » ne peuvent pas servir de nom de fichier.",
@@ -2216,6 +2215,7 @@
       "later": "Plus tard",
       "more": "Autres IA…",
       "other": "Autre point d’accès compatible…",
+      "otherRow": "Autre point d’accès compatible",
       "getKey": "Obtenir une clé sur {{name}} ↗",
       "keyLabel": "Clé API",
       "keyPlaceholder": "Collez votre clé API",
@@ -2755,9 +2755,7 @@
         "lead": "La légende masque les courbes de données.",
         "rest": "Choisissez une position qui laisse les données visibles.",
         "opt0": "En bas à droite",
-        "opt0Hint": "Zone vide en bas à droite du sous-graphique",
-        "opt1": "En bas au centre",
-        "opt1Hint": "Zone vide en bas au centre du sous-graphique"
+        "opt1": "En bas au centre"
       },
       "assistant": {
         "lead": "Connectez votre propre IA.",
@@ -2892,7 +2890,6 @@
     "manageAria": "Consulter et modifier les réponses mémorisées pour {{script}}",
     "manageTip": "Réponses mémorisées",
     "manageTitle": "Réponses mémorisées · {{script}}",
-    "manageIntro": "Modifiez les réponses ou marquez-les pour suppression, puis choisissez « Enregistrer et réexécuter » — le script n’est réexécuté qu’une fois.",
     "manageWhere": "Les réponses sont stockées dans {{path}}, dans le dossier du projet, et le suivent lorsqu’il est copié ou partagé ; les archives de projet ne les incluent pas.",
     "manageEmpty": "Aucune réponse mémorisée pour ce script.",
     "manageConfig": "Configuration d’exécution {{config}}",
@@ -3407,7 +3404,6 @@
       "journal_unknown": "Cette revue ne figure pas dans la bibliothèque de revues.",
       "nothing": "Aucune figure à contrôler."
     },
-    "journalHintPicked": "Contrôle selon les recommandations aux auteurs de {{journal}}",
     "back": "Retour",
     "close": "Fermer",
     "files": {
@@ -3423,7 +3419,6 @@
     "report": {
       "kicker": "Rapport de contrôle avant soumission",
       "open": "Afficher le rapport",
-      "desc": "Enregistré dans le dossier, avec les figures.",
       "meta_one": "{{date}} · {{count}} figure",
       "meta_many": "{{date}} · {{count}} figures",
       "meta_other": "{{date}} · {{count}} figures",
@@ -3450,7 +3445,6 @@
       "pendingTip": "Choisissez d’abord une largeur de colonne pour la figure {{n}}",
       "pickTitle": "Choisissez un dossier pour les fichiers de soumission",
       "title": "Enregistrement",
-      "desc": "Écriture des figures et du rapport dans le dossier choisi.",
       "running": "Enregistrement",
       "checklistTitle": "Enregistrement des fichiers de soumission",
       "step": {

@@ -287,7 +287,6 @@
       "unavailable": "En este momento no se puede generar EPS para esta figura."
     },
     "exported": "Exportación completada: {{files}}",
-    "signoffReady": "Exportado · {{formats}}",
     "filenameError": {
       "control_char": "El nombre de archivo contiene caracteres invisibles. Vuelva a escribirlo.",
       "dot_only": "“.” y “..” no pueden usarse como nombre de archivo.",
@@ -2216,6 +2215,7 @@
       "later": "Más tarde",
       "more": "Otras IA…",
       "other": "Otro punto de conexión compatible…",
+      "otherRow": "Otro punto de conexión compatible",
       "getKey": "Obtener una clave en {{name}} ↗",
       "keyLabel": "Clave de API",
       "keyPlaceholder": "Pegue la clave de API",
@@ -2755,9 +2755,7 @@
         "lead": "La leyenda tapa las curvas de datos.",
         "rest": "Elija una posición que deje los datos a la vista.",
         "opt0": "Abajo a la derecha",
-        "opt0Hint": "El espacio libre de la esquina inferior derecha del subgráfico",
-        "opt1": "Abajo en el centro",
-        "opt1Hint": "El espacio libre de la parte inferior central del subgráfico"
+        "opt1": "Abajo en el centro"
       },
       "assistant": {
         "lead": "Conecte su propia IA.",
@@ -2892,7 +2890,6 @@
     "manageAria": "Revisar y cambiar las entradas recordadas de {{script}}",
     "manageTip": "Entradas recordadas",
     "manageTitle": "Entradas recordadas · {{script}}",
-    "manageIntro": "Edite las respuestas o márquelas para quitarlas y, después, elija “Guardar y volver a ejecutar”; el script se volverá a ejecutar una vez.",
     "manageWhere": "Las respuestas se guardan en {{path}}, dentro de la carpeta del proyecto, y viajan con ella; los paquetes de proyecto no las incluyen.",
     "manageEmpty": "Este script no tiene entradas recordadas.",
     "manageConfig": "Configuración de ejecución {{config}}",
@@ -3407,7 +3404,6 @@
       "journal_unknown": "Esta revista no está en la biblioteca de revistas.",
       "nothing": "No hay figuras que revisar."
     },
-    "journalHintPicked": "Se revisa según las directrices para autores de {{journal}}",
     "back": "Atrás",
     "close": "Cerrar",
     "files": {
@@ -3423,7 +3419,6 @@
     "report": {
       "kicker": "Informe de revisión previa al envío",
       "open": "Ver informe",
-      "desc": "Se guarda en la carpeta junto con las figuras.",
       "meta_one": "{{date}} · {{count}} figura",
       "meta_many": "{{date}} · {{count}} figuras",
       "meta_other": "{{date}} · {{count}} figuras",
@@ -3450,7 +3445,6 @@
       "pendingTip": "Primero elija un ancho de columna para la figura {{n}}",
       "pickTitle": "Elija una carpeta para los archivos del envío",
       "title": "Guardando",
-      "desc": "Se están escribiendo las figuras y el informe en la carpeta elegida.",
       "running": "Guardando",
       "checklistTitle": "Guardando los archivos del envío",
       "step": {

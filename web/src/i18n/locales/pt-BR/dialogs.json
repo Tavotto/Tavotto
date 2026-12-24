@@ -287,7 +287,6 @@
       "unavailable": "Não é possível gerar um arquivo EPS desta figura no momento."
     },
     "exported": "Exportado: {{files}}",
-    "signoffReady": "Exportado · {{formats}}",
     "filenameError": {
       "control_char": "O nome do arquivo contém caracteres invisíveis. Digite-o novamente.",
       "dot_only": "“.” e “..” não podem ser usados como nome de arquivo.",
@@ -2216,6 +2215,7 @@
       "later": "Mais tarde",
       "more": "Mais IAs…",
       "other": "Outro serviço compatível…",
+      "otherRow": "Outro serviço compatível",
       "getKey": "Obter uma chave em {{name}} ↗",
       "keyLabel": "Chave de API",
       "keyPlaceholder": "Cole a sua chave de API",
@@ -2755,9 +2755,7 @@
         "lead": "A legenda cobre as curvas de dados.",
         "rest": "Escolha uma posição que deixe os dados visíveis.",
         "opt0": "Canto inferior direito",
-        "opt0Hint": "O canto inferior direito vazio, dentro do subgráfico",
-        "opt1": "Inferior central",
-        "opt1Hint": "A área inferior central vazia, dentro do subgráfico"
+        "opt1": "Inferior central"
       },
       "assistant": {
         "lead": "Conecte sua própria IA.",
@@ -2892,7 +2890,6 @@
     "manageAria": "Revisar e alterar as entradas memorizadas de {{script}}",
     "manageTip": "Entradas memorizadas",
     "manageTitle": "Entradas memorizadas · {{script}}",
-    "manageIntro": "Edite as respostas ou marque-as para remoção e escolha “Salvar e executar novamente” — o script será executado novamente uma vez.",
     "manageWhere": "As respostas ficam armazenadas em {{path}}, na pasta do projeto, e acompanham a pasta; os pacotes de projeto não as incluem.",
     "manageEmpty": "Este script não tem entradas memorizadas.",
     "manageConfig": "Configuração de execução {{config}}",
@@ -3407,7 +3404,6 @@
       "journal_unknown": "Este periódico não está na biblioteca de periódicos.",
       "nothing": "Não há figuras para verificar."
     },
-    "journalHintPicked": "Verificado conforme as diretrizes para autores de {{journal}}",
     "back": "Voltar",
     "close": "Fechar",
     "files": {
@@ -3423,7 +3419,6 @@
     "report": {
       "kicker": "Relatório da verificação pré-submissão",
       "open": "Ver relatório",
-      "desc": "Salvo na pasta junto com as figuras.",
       "meta_one": "{{date}} · {{count}} figura",
       "meta_many": "{{date}} · {{count}} figuras",
       "meta_other": "{{date}} · {{count}} figuras",
@@ -3450,7 +3445,6 @@
       "pendingTip": "Escolha primeiro uma largura de coluna para a figura {{n}}",
       "pickTitle": "Escolha uma pasta para os arquivos da submissão",
       "title": "Salvando",
-      "desc": "Gravando as figuras e o relatório na pasta escolhida.",
       "running": "Salvando",
       "checklistTitle": "Salvando os arquivos da submissão",
       "step": {

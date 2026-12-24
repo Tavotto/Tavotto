@@ -983,6 +983,18 @@ export default interface Resources {
       "feedback": {
         "entry": "反馈绘图问题"
       },
+      "gallery": {
+        "back": "返回",
+        "blandAltman": {
+          "title": "Bland-Altman 图",
+          "why": "圆点为每对测量的差值，横线为表中给出的偏倚与一致性界限。"
+        },
+        "browse": "浏览图库",
+        "notFit": "这张表不适合画成「{{name}}」，已显示推荐的画法。",
+        "sample": "示例数据",
+        "title": "图库",
+        "useMine": "使用我的数据"
+      },
       "glyphGap": "图中部分文字缺少可用字体，将显示为方框。",
       "groupLevels": {
         "filter": "筛选",
@@ -2273,7 +2285,6 @@ export default interface Resources {
         "no_script": "这张图没有脚本"
       },
       "showInFolder": "在文件夹中显示",
-      "signoffReady": "已导出 · {{formats}}",
       "sizeDiskDiffers": "磁盘上的原文件为 {{dw}} × {{dh}} mm（脚本保存时已裁边），将按图幅 {{w}} × {{h}} mm 导出。",
       "sizeUnknownShort": "尺寸未知",
       "sourceStyle": {
@@ -2678,9 +2689,7 @@ export default interface Resources {
         "legend": {
           "lead": "图例遮挡了数据曲线。",
           "opt0": "右下角",
-          "opt0Hint": "坐标区内右下方的空白处",
           "opt1": "下方居中",
-          "opt1Hint": "坐标区内下方中部的空白处",
           "rest": "请为图例选择一个不遮挡数据的位置。"
         },
         "live": {
@@ -3722,7 +3731,6 @@ export default interface Resources {
       "manageForget": "删除",
       "manageForgetStaged": "保存时删除这个答案",
       "manageForgetUndo": "撤销",
-      "manageIntro": "改好答案或标记删除后点「保存并重新运行」，脚本只重新运行一次。",
       "manageNoPrompt": "第 {{index}} 个问题（读取标准输入）",
       "managePrompt": "第 {{index}} 个问题：{{prompt}}",
       "manageRerunFailed": "{{script}} 重新运行失败（{{configs}}）；其余配置已照常运行",
@@ -4210,6 +4218,7 @@ export default interface Resources {
         "needsAuth": "需要重新登录",
         "needsInstall": "需先安装",
         "other": "其他兼容接口…",
+        "otherRow": "其他兼容接口",
         "probe": {
           "no_model": "没有这个模型",
           "quota": "额度用完了",
@@ -5020,7 +5029,6 @@ export default interface Resources {
       "handleAll": "全部处理",
       "handleAllTip": "能改的 {{count}} 条照原文改，其余记为看过了",
       "journalHint": "选一本期刊，按它的作者指南检查",
-      "journalHintPicked": "按 {{journal}} 的作者指南检查",
       "lockTip": "投稿核对是{{pro}}功能。\n了解{{pro}} ›",
       "name": {
         "font_family": "字体",
@@ -5037,7 +5045,6 @@ export default interface Resources {
         "colFile": "文件",
         "colSize": "尺寸",
         "colVerify": "核验",
-        "desc": "保存时和图一起放进文件夹。",
         "exportFailed": "导出出错",
         "fileName": "投稿核对报告",
         "folio": "{page} / {pages}",
@@ -5072,7 +5079,6 @@ export default interface Resources {
         "checklistTitle": "保存投稿文件",
         "conflictTitle": "文件夹里已经有同名文件",
         "conflict_other": "{{names}} 已经在这个文件夹里了，替换还是换个文件夹？",
-        "desc": "图和核对报告写进你选的文件夹。",
         "doneDesc": "核对报告单独一份，和图放在一起。",
         "doneDescPartial": "没导出的图在核对报告里写明了原因。",
         "doneTitle": "投稿文件都在这个文件夹里了",
@@ -6409,13 +6415,10 @@ export default interface Resources {
       "userEnvUnchecked": "还没检查：点「检查并使用」时会先检查，装齐了才改用",
       "userEnvUse": "改用这个环境",
       "userEnvVersion": "Python {{version}}",
-      "workdirChooseAmbiguous": "{{script}} 读的数据文件在脚本目录和项目根目录各有一份，内容不同。选一个运行目录，这个项目只问这一次。",
       "workdirChooseButton": "选择运行目录…",
       "workdirChooseConfirm": "用这个目录",
       "workdirChooseConflicts": "两处内容不同的文件：{{files}}",
       "workdirChooseLater": "稍后",
-      "workdirChooseRootEvidence": "{{script}} 读的数据只有在项目根目录下才找得到。选一个运行目录，这个项目只问这一次。",
-      "workdirChooseScriptDirEvidence": "{{script}} 要在当前目录里找数据文件，沙盒里找不到，需要在它自己的目录里运行。选一个运行目录，这个项目只问这一次。",
       "workdirChooseSuggest": "这张图还没决定在哪个目录里运行。",
       "workdirChooseTitle": "脚本在哪个目录里运行？",
       "workdirChooseWrites": "在真实目录里运行时，脚本用相对路径写出的文件会落进项目目录，并改写同名文件；脚本里的 savefig 不会写出图片文件，项目里的文件被删除、改名和移动会被拦下。",
@@ -6961,19 +6964,15 @@ export default interface Resources {
       "presetGroup": "页面预设",
       "presets": {
         "double": {
-          "hint": "{{w}} mm，按当前出版规范的双栏宽",
           "label": "双栏"
         },
         "full": {
-          "hint": "180×240 mm，整页版心",
           "label": "整页"
         },
         "single": {
-          "hint": "{{w}} mm，按当前出版规范的单栏宽",
           "label": "单栏"
         },
         "square": {
-          "hint": "100×100 mm",
           "label": "方形"
         }
       },
@@ -10341,7 +10340,7 @@ export default interface Resources {
       "gapLabel": "图间距",
       "gutterTip": "拖动调整比例",
       "learnPro": "了解 {{pro}}",
-      "previewBody": "自动排列各图、对齐坐标轴并统一字号。此功能属于 {{pro}}。",
+      "previewBody": "自动排列各图、对齐坐标轴并统一字号。",
       "previewTitle": "一键排版",
       "target": {
         "double": "双栏",
@@ -10676,7 +10675,7 @@ export default interface Resources {
       "welcomeChoose": "选择要添加的图…",
       "welcomeChooseTitle": "选择要添加的图",
       "welcomeMore_other": "以及另外 {{count}} 张",
-      "welcomeNote_other": "添加后即可排版与编辑。尚未生成的 {{count}} 张图将在后台绘制。",
+      "welcomeNote_other": "尚未生成的 {{count}} 张图将在后台绘制。",
       "welcomeOpen": "打开",
       "welcomePendingNote": "所选图将在添加后自动生成并放入画布",
       "welcomeTitle_other": "此文件夹包含 {{count}} 张图"

@@ -942,7 +942,7 @@
     "textPlaceholder": "텍스트 입력",
     "emptyFromData": "데이터로 그림 만들기",
     "welcomeTitle_other": "이 폴더에 그림이 {{count}}개 있습니다",
-    "welcomeNote_other": "캔버스에 추가하여 배열하고 편집하세요. 아직 생성되지 않은 그림 {{count}}개는 백그라운드에서 그려집니다.",
+    "welcomeNote_other": "아직 생성되지 않은 그림 {{count}}개는 백그라운드에서 그려집니다.",
     "welcomeAddAll": "모두 캔버스에 추가",
     "welcomeOpen": "열기",
     "welcomeChoose": "그림 선택…",
@@ -2271,7 +2271,7 @@
       "fit": "내용에 맞춤"
     },
     "previewTitle": "자동 레이아웃",
-    "previewBody": "그림을 배열하고 축을 정렬하며 글꼴 크기를 통일합니다. {{pro}}에서 사용할 수 있습니다.",
+    "previewBody": "그림을 배열하고 축을 정렬하며 글꼴 크기를 통일합니다.",
     "learnPro": "{{pro}} 알아보기",
     "widthLockedTip": "캔버스 크기를 유지하면 너비는 캔버스를 따릅니다",
     "gutterTip": "드래그하여 비율 조절"

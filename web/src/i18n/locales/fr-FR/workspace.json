@@ -1016,9 +1016,9 @@
     "welcomeTitle_one": "Ce dossier contient {{count}} figure",
     "welcomeTitle_many": "Ce dossier contient {{count}} figures",
     "welcomeTitle_other": "Ce dossier contient {{count}} figures",
-    "welcomeNote_one": "Ajoutez-les au canevas pour les mettre en page et les modifier. {{count}} figure pas encore générée sera tracée en arrière-plan.",
-    "welcomeNote_many": "Ajoutez-les au canevas pour les mettre en page et les modifier. Les {{count}} figures pas encore générées seront tracées en arrière-plan.",
-    "welcomeNote_other": "Ajoutez-les au canevas pour les mettre en page et les modifier. Les {{count}} figures pas encore générées seront tracées en arrière-plan.",
+    "welcomeNote_one": "{{count}} figure pas encore générée sera tracée en arrière-plan.",
+    "welcomeNote_many": "Les {{count}} figures pas encore générées seront tracées en arrière-plan.",
+    "welcomeNote_other": "Les {{count}} figures pas encore générées seront tracées en arrière-plan.",
     "welcomeAddAll": "Tout ajouter au canevas",
     "welcomeOpen": "Ouvrir",
     "welcomeChoose": "Choisir des figures…",
@@ -2459,7 +2459,7 @@
       "fit": "Ajuster au contenu"
     },
     "previewTitle": "Mise en page auto",
-    "previewBody": "Dispose les figures, aligne leurs axes et harmonise les tailles de police. Disponible avec {{pro}}.",
+    "previewBody": "Dispose les figures, aligne leurs axes et harmonise les tailles de police.",
     "learnPro": "Découvrir {{pro}}",
     "widthLockedTip": "La largeur suit celle du canevas lorsque sa taille est conservée",
     "gutterTip": "Faites glisser pour ajuster les proportions"

@@ -662,6 +662,18 @@
       "split": "Agrupado por archivo y “{{column}}”",
       "by_file": "Agrupado solo por archivo"
     },
+    "gallery": {
+      "browse": "Explorar la galería",
+      "title": "Galería",
+      "useMine": "Usar mis datos",
+      "back": "Volver",
+      "sample": "Datos de ejemplo",
+      "blandAltman": {
+        "title": "Gráfico de Bland-Altman",
+        "why": "Cada punto es la diferencia de un par; las líneas son el sesgo y los límites de acuerdo que figuran en la tabla."
+      },
+      "notFit": "Esta tabla no es adecuada para «{{name}}»; se muestra la figura recomendada."
+    },
     "candidate": {
       "points_mean": {
         "title": "Puntos + media",

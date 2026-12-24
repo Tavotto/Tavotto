@@ -300,14 +300,16 @@ class Service:
         h = {k.lower(): v for k, v in headers.items()}
         now = int(self.clock())
 
-        if route == "/index.signed.json":
+        if route == "/index.signed.json" or (route == "/ext-index.signed.json" and facts_v2):
+            # 扩展索引（只在 v2 下有）：普通索引的超集，多列旧客户端打不开的刊。没有它回 404，客户端改取普通索引。
+            extended = route != "/index.signed.json"
             if method != "GET":
                 return _err(405, "method_not_allowed")
             response = self._file(
-                data_dir / "index.signed.json",
+                data_dir / route[1:],
                 "application/json",
                 "public, max-age=300",
-                missing=(503, "index_unavailable"),
+                missing=(404, "not_found") if extended else (503, "index_unavailable"),
             )
             if response[0] != 200:
                 return response

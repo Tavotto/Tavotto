@@ -273,7 +273,6 @@
       "unavailable": "EPS can’t be produced for this figure right now."
     },
     "exported": "Exported: {{files}}",
-    "signoffReady": "Exported · {{formats}}",
     "filenameError": {
       "control_char": "That file name contains invisible characters. Type it again.",
       "dot_only": "“.” and “..” can’t be used as a file name.",
@@ -2186,6 +2185,7 @@
       "later": "Later",
       "more": "More AI…",
       "other": "Other compatible endpoint…",
+      "otherRow": "Other compatible endpoint",
       "getKey": "Get a key at {{name}} ↗",
       "keyLabel": "API key",
       "keyPlaceholder": "Paste your API key",
@@ -2723,9 +2723,7 @@
         "lead": "The legend covers the data curves.",
         "rest": "Choose a position that keeps the data visible.",
         "opt0": "Lower right",
-        "opt0Hint": "The empty lower-right corner inside the axes",
-        "opt1": "Lower center",
-        "opt1Hint": "The empty lower-center area inside the axes"
+        "opt1": "Lower center"
       },
       "assistant": {
         "lead": "Connect your own AI.",
@@ -2860,7 +2858,6 @@
     "manageAria": "Review and change the remembered input for {{script}}",
     "manageTip": "Remembered input",
     "manageTitle": "Remembered input · {{script}}",
-    "manageIntro": "Edit answers or mark them for removal, then choose “Save and rerun” — the script reruns once.",
     "manageWhere": "Answers are stored in {{path}} in the project folder and travel with it; project packages don’t include them.",
     "manageEmpty": "This script has no remembered input.",
     "manageConfig": "Run configuration {{config}}",
@@ -3354,7 +3351,6 @@
       "journal_unknown": "This journal isn't in the journal library.",
       "nothing": "There are no figures to check."
     },
-    "journalHintPicked": "Checked against the {{journal}} author guidelines",
     "back": "Back",
     "close": "Close",
     "files": {
@@ -3370,7 +3366,6 @@
     "report": {
       "kicker": "Submission check report",
       "open": "View report",
-      "desc": "Saved into the folder with the figures.",
       "meta_one": "{{date}} · {{count}} figure",
       "meta_other": "{{date}} · {{count}} figures",
       "colFile": "File",
@@ -3396,7 +3391,6 @@
       "pendingTip": "Pick a column width for Figure {{n}} first",
       "pickTitle": "Choose a folder for the submission files",
       "title": "Saving",
-      "desc": "Writing the figures and the report into the folder you picked.",
       "running": "Saving",
       "checklistTitle": "Saving submission files",
       "step": {

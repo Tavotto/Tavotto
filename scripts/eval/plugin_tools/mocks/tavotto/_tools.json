@@ -1206,7 +1206,7 @@
   {
    "name": "tavotto_layout_draw",
    "title": "画机理图（Pro）",
-   "description": "用户要**从零画一整张**机理图、流程图、装置或结构示意图时用（Pro 超前体验；没有授权会回 pro_required）。\nmode=plan：先只传 project_path 与 layout，拿写法说明、页面大小与已占的位置；再把整张图写成一段 SVG 传 svg。回预览图与量出的毛病：**自己看图**，漏画、压字、错位、箭头指错就用 edits 逐处改。layout 可以是新名字。数据图不用这个画。\nmode=apply：把满意的那一版写进排版，带回 base_revision 与 echo_digest，不用再传 SVG。写完告诉用户画了什么、存在哪份排版，并给出 undo_token（tavotto_layout_annotate mode=undo 撤销）。",
+   "description": "用户要**从零画一整张**机理图、流程图、装置或结构示意图时用（Pro 超前体验；没有授权会回 pro_required）。\nmode=plan：先只传 project_path 与 layout，拿写法说明、页面大小与已占的位置；再把整张图写成一段 SVG 传 svg。回预览图、毛病与 links（「谁作用于谁」）：**自己看图**，逐条核对 links，漏画、压字、错位、箭头指错就用 edits 逐处改。layout 可以是新名字。数据图不用这个画。\nmode=apply：把满意的那一版写进排版，带回 base_revision 与 echo_digest，不用再传 SVG。写完告诉用户画了什么、存在哪份排版，并给出 undo_token（tavotto_layout_annotate mode=undo 撤销）。",
    "inputSchema": {
     "type": "object",
     "properties": {
