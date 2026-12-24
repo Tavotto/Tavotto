@@ -21,6 +21,8 @@ const SCENES: Record<AnnouncementId, ComponentType<{ theme: 'light' | 'dark' }>>
   diagram: lazy(() => import('../hints/DiagramScene')),
 }
 
+const skipCard = () => useTelemetryStore.getState().skipCard()
+
 /** 工作台先画稳再出卡 */
 export const SETTLE_MS = 900
 
@@ -33,6 +35,7 @@ const blocked = () =>
 /**
  * 「新功能」卡的唯一挂载点（工作台里；主页没有可以带用户去的地方，不挂）。
  * 只在刚进工作台、用户还没动手时出：先在界面上点了或按了键，这次就不打断，下次启动再说。
+ * 这次不出卡时，原本要并进卡里的统计询问改由独立弹窗问（`telemetryStore.skipCard`）。
  * 让位给别的对话框时等它关掉；在对话框里的点击不算动手。
  */
 export function FeatureAnnouncementHost() {
@@ -55,7 +58,7 @@ export function FeatureAnnouncementHost() {
       if (!settled || blocked()) return
       const next = pendingAnnouncements(useOnboardingStore.getState().activeDays)
       stop()
-      if (!next.length || !markAnnouncementsSeen(next)) return
+      if (!next.length || !markAnnouncementsSeen(next)) return skipCard()
       // 自己出现的卡没有打开者：先把焦点落在画布上，关掉后还给它（否则落到顶栏第一颗按钮、弹出它的气泡）
       if (document.activeElement === document.body) {
         document.querySelector<HTMLElement>('[data-canvas-stage]')?.focus({ preventScroll: true })
@@ -64,7 +67,13 @@ export function FeatureAnnouncementHost() {
       setOpen(true)
     }
     const busy = (e: Event) => {
-      if (!blocked() && !(e.target instanceof Element && e.target.closest('[role="dialog"]'))) stop()
+      if (blocked() || (e.target instanceof Element && e.target.closest('[role="dialog"]'))) return
+      stop()
+      // 等这一下点击 / 按键走完再放出独立询问：按下途中开弹窗会吞掉点击，回车还可能落到同意按钮上
+      window.addEventListener(e.type === 'keydown' ? 'keyup' : 'pointerup', () => window.setTimeout(skipCard), {
+        capture: true,
+        once: true,
+      })
     }
     const timer = window.setTimeout(() => {
       settled = true

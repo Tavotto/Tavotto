@@ -30,6 +30,10 @@ interface TelemetryState {
    * 什么都不写、也不发，下次启动卡已看过，由独立弹窗来问。
    */
   askInCard: boolean
+  /** 这次运行里卡被放弃了：之后的 load 也不再把询问并进卡里 */
+  cardSkipped: boolean
+  /** 卡出不来（用户先动了手、记不了账……）：本该并进卡里的询问改由独立弹窗问 */
+  skipCard: () => void
   load: () => Promise<void>
   /** 用户在首启弹窗或设置里做出选择 */
   choose: (consent: TelemetryConsent, source: 'first_run' | 'settings') => Promise<void>
@@ -45,12 +49,18 @@ export const useTelemetryStore = create<TelemetryState>((set, get) => ({
   settings: null,
   askOpen: false,
   askInCard: false,
+  cardSkipped: false,
+
+  skipCard: () => set((s) => ({ cardSkipped: true, askInCard: false, askOpen: s.askOpen || s.askInCard })),
 
   load: async () => {
     try {
       const settings = adopt(await fetchTelemetrySettings())
       // 卡打开就记账，之后再 load（设置页会）不能改判成「单独问」，所以这次运行里定下就不变
-      const askInCard = settings.needs_reconsent && (get().askInCard || announcementsWaiting(useOnboardingStore.getState().activeDays))
+      const askInCard =
+        settings.needs_reconsent &&
+        !get().cardSkipped &&
+        (get().askInCard || announcementsWaiting(useOnboardingStore.getState().activeDays))
       set({
         settings,
         // 两种情况都要问一次：**从没问过**（unset），以及**同意的是上一版

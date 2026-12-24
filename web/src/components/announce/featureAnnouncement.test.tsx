@@ -47,7 +47,7 @@ beforeEach(() => {
   configureOnboardingPersistence(null)
   useOnboardingStore.setState({ activeDays: 5, surface: 'none' })
   useDialogLayerStore.setState({ open: 0 })
-  useTelemetryStore.setState({ settings: null, askOpen: false, askInCard: false })
+  useTelemetryStore.setState({ settings: null, askOpen: false, askInCard: false, cardSkipped: false })
   useLicenseStore.setState({ status: { enabled: true, licensed: false, features: [] } as never })
   useAiStore.setState({ caps: null })
   useMechanismDrawStore.setState({ active: false })
@@ -240,6 +240,28 @@ describe('隐私同意并进最后一页', () => {
     escape()
     expect(card()).not.toBeNull()
     expect(choose).not.toHaveBeenCalled()
+  })
+
+  it.each([['pointerdown', 'pointerup'], ['keydown', 'keyup']])('用户先动了手（%s）：这一下走完后改由独立弹窗问', async (down, up) => {
+    ask()
+    mount()
+    act(() => { document.body.dispatchEvent(new Event(down, { bubbles: true })) })
+    await settle()
+    expect(useTelemetryStore.getState().askOpen).toBe(false)
+    act(() => { document.body.dispatchEvent(new Event(up, { bubbles: true })) })
+    await settle()
+    expect(card()).toBeNull()
+    expect(useTelemetryStore.getState()).toMatchObject({ askOpen: true, askInCard: false })
+    expect(choose).not.toHaveBeenCalled()
+  })
+
+  it('记不了账、卡出不来：改由独立弹窗问', async () => {
+    ask()
+    const spy = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => { throw new Error('quota') })
+    mount()
+    await settle()
+    spy.mockRestore()
+    expect(useTelemetryStore.getState()).toMatchObject({ askOpen: true, askInCard: false })
   })
 
   it('没翻到同意页就关掉：不替用户写任何选择', async () => {

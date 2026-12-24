@@ -36,7 +36,7 @@ beforeEach(() => {
   setTelemetryEnabled(false)
   localStorage.clear()
   useOnboardingStore.setState({ activeDays: 0 })
-  useTelemetryStore.setState({ settings: null, askOpen: false, askInCard: false })
+  useTelemetryStore.setState({ settings: null, askOpen: false, askInCard: false, cardSkipped: false })
 })
 
 describe('load', () => {
@@ -84,6 +84,15 @@ describe('load', () => {
     expect(useTelemetryStore.getState()).toMatchObject({ askOpen: false, askInCard: true })
     // 下次启动：卡看过了、还没表态 → 独立弹窗来问
     useTelemetryStore.setState({ settings: null, askOpen: false, askInCard: false })
+    await useTelemetryStore.getState().load()
+    expect(useTelemetryStore.getState()).toMatchObject({ askOpen: true, askInCard: false })
+  })
+
+  it('设置还没读回卡就被放弃了 → 读回后照样单独问', async () => {
+    useOnboardingStore.setState({ activeDays: 5 })
+    fetchMock.mockResolvedValue(settings({ consent: 'enabled', saved_consent_version: 1, needs_reconsent: true }))
+    useTelemetryStore.getState().skipCard()
+    expect(useTelemetryStore.getState().askOpen).toBe(false)
     await useTelemetryStore.getState().load()
     expect(useTelemetryStore.getState()).toMatchObject({ askOpen: true, askInCard: false })
   })
