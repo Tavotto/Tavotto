@@ -20529,7 +20529,7 @@ def api_change_plans_layout_preview():
     objs = seg.get("objects") if isinstance(seg, dict) else None
     if (
         not isinstance(objs, list)
-        or len(objs) > 400
+        or len(objs) > engine_vectorplan.MAX_OBJECTS
         or not all(isinstance(o, dict) for o in objs)
         or not all(
             isinstance(seg.get(k), (int, float)) and not isinstance(seg.get(k), bool)
