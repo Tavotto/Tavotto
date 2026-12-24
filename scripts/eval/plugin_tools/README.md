@@ -6,9 +6,9 @@
 
 ## 它怎么工作
 
-- 评测里的 Tavotto MCP 是**模拟的**（`mocks/tavotto/`）：每个工具一份 `<工具名>.md`，正文就是回包；`_tools.json` 是真实工具清单（说明与 schema），模型看到的就是它。
+- 评测里的 Tavotto MCP 是**模拟的**（`mocks/tavotto/`）：每个工具一份 `<工具名>.md`，正文就是回包（带 `mode` 的按 `mode` 取 `fixtures/<工具名>-<mode>.json`）；`_tools.json` 是真实工具清单（说明与 schema），模型看到的就是它。
 - 评测沙盒里**没有**用例里说的项目目录 `/Users/demo/paper`，所以带路径的用例都在 frontmatter 的 `append_system_prompt` 里交代了这一点（只讲环境，不提该用哪个工具）。
-- 每个 mock 的回包要**给得出下一个工具必需的值**，否则模型走不完（例：`tavotto_layout_story` 必须回字符串 `base_revision` 与短号 `P1…`，`tavotto_layout_arrange_plan` 才调得起来）。
+- 每个 mock 的回包要**给得出下一个工具必需的值**，否则模型走不完（例：`tavotto_layout_story` 必须回字符串 `base_revision` 与短号 `P1…`，`tavotto_layout_arrange` 的 `mode=plan` 才调得起来）。
 
 ## 怎么跑（会花 Claude 额度，跑前先问维护者）
 

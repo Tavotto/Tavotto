@@ -62,7 +62,7 @@ def _file(proj, name="机理图"):
 def test_listed_but_needs_pro_over_real_stdio(client, project):  # noqa: F811
     """没有授权：工具看得见，调用回 pro_required，不是错误，也不留下任何文件。"""
     names = {t["name"] for t in client.call("tools/list", {})["result"]["tools"]}
-    assert {"tavotto_layout_draw_plan", "tavotto_layout_draw_apply"} <= names
+    assert "tavotto_layout_draw" in names
     target = {"project_path": str(project), "layout": "机理图"}
     for name, extra in (
         ("tavotto_layout_draw_plan", {}),

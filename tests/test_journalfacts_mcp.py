@@ -29,7 +29,7 @@ def test_mcp_exposes_facts_with_sources_without_telemetry(isolated, monkeypatch)
     monkeypatch.setattr(facts, "_request", lambda *args: (200, raw))
     events = []
     monkeypatch.setattr(bridge, "note_tool_call", lambda event: events.append(event))
-    assert "tavotto_get_journal_facts" in {t["name"] for t in server._tools()}
+    assert "tavotto_get_journal_facts" in {t["name"] for t in server._inner_tools()}
     result = server.Server(conn=object())._call_tool_counted(
         "tavotto_get_journal_facts", {"journal_id": "fx-journal", "limit": 1}
     )
@@ -53,7 +53,7 @@ def test_mcp_facts_does_not_substitute_v1_or_seed(isolated, monkeypatch):
 
 def test_mcp_facts_respects_global_switch_and_old_engine(monkeypatch):
     monkeypatch.setattr(journals, "JOURNAL_CATALOG_AGENTS", False)
-    assert "tavotto_get_journal_facts" not in {t["name"] for t in server._tools()}
+    assert "tavotto_get_journal_facts" not in {t["name"] for t in server._inner_tools()}
     result = server.call_tool("tavotto_get_journal_facts", {"query": "fixture"})
     assert result["isError"] and result["structuredContent"]["code"] == "journal_catalog_disabled"
     monkeypatch.setattr(journals, "JOURNAL_CATALOG_AGENTS", True)
@@ -63,7 +63,7 @@ def test_mcp_facts_respects_global_switch_and_old_engine(monkeypatch):
         "_optional_engine",
         lambda name: None if name == "journalfacts_remote" else real(name),
     )
-    assert "tavotto_get_journal_facts" not in {t["name"] for t in server._tools()}
+    assert "tavotto_get_journal_facts" not in {t["name"] for t in server._inner_tools()}
     result = server.call_tool("tavotto_get_journal_facts", {"query": "fixture"})
     assert result["isError"] and result["structuredContent"]["code"] == "engine_capability_missing"
 

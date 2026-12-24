@@ -60,6 +60,11 @@
 | `tavotto_review` | `share_review` / `review_feedback` / `reply_review` / `resolve_review` |
 | `tavotto_journals` | `list_journals` / `get_journal_facts` |
 
+- **修订（2026-12-24，第 12 期实施）**：`tavotto_layout_draw`（`_plan` / `_apply`，ADR 0223 修订 2026-12-24 新增）同样合并。
+  合并只在协议层（`tavotto_mcp/merged.py`）：调用按 `mode` 换回合并前的名字再走原处理函数，所以用量闭集、期刊事实不计遥测、
+  两步确认等按名字判的规则都不变。各 `mode` 的必填与可收参数由服务端逐个核（`tool_mode_invalid` / `tool_mode_arguments`），
+  因为并集 schema 表达不了。`deprecated_tool_name` 有两个例外不带：期刊事实与审阅意见的回包按字节封顶。
+  宿主工具从 55 个降到 40 个，说明总量上限从临时的 12500 收回到 10500。内置 Agent 的工具名不变。
 - `plan → apply` 的 `echo_digest`、`explicit_confirm` 两步确认语义不变，只是换成同一个工具的两个 `mode`。
 - **旧名字保留一个版本**：不进 `tools/list`，但按旧名调用照常执行并在回包带 `deprecated_tool_name`（与降级模式对旧名回结构化错误同一个先例）。
   下一个次版本移除。技能文件与 `references/` 同一个 PR 改成新名字。
@@ -140,6 +145,7 @@
 第 1、2 期互不依赖，可并行；第 12 期在 1–11 都合入后做一次，避免每期都改两遍名字。
 
 第 12 期要一起看的兼容代码：`bridge._layout_checks_without_engine_report`（第 13 期把整页预检回包搬进 `layoutexport.preflight_report`，插件先于应用更新时仍走插件里的这份）。插件支持的最低引擎版本包含 `preflight_report` 时删掉它和它的对拍用例。
+第 12 期核过（2026-12-24）：插件声明的最低引擎是 0.16.0，已发布的 1.0.3 也不含 `runsettings` 与 `preflight_report`，现在删会让这些版本失去运行设置与整页预检，所以**这两段都没删**，等最低引擎版本抬上去再删。
 
 进度（2026-12-21）：第 0 期 #3090、第 1 期 #3092、第 2 期的宿主部分 #3094 已合入，随 1.0.3 发布。第 2 期的内置部分（子进程 runner 的 `tool_request` 通道与 `more_tools`）已实现：
 通道与元工具搭好，**目录里今天没有 `on_demand` 条目**（`catalog.ToolSpec.on_demand`，第 13 期随隐私句定稿逐组登记），所以没有可取的组时 runner 不装 `more_tools`，

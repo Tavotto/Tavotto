@@ -60,6 +60,9 @@ _NEEDS_INPUT = frozenset(
 )
 _REQUEST = frozenset(
     {
+        # 合并工具的 `mode` 不对 / 参数与 `mode` 对不上（ADR 0248 §二）
+        "tool_mode_invalid",
+        "tool_mode_arguments",
         "bad_format",
         "bad_dpi",
         "bad_patches",
