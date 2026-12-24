@@ -1548,11 +1548,11 @@ def _listing_refusals(read):
 
     @wraps(read)
     def listed(*args, **kwargs):
-        refusals: list[tuple[str, str]] = []
+        refusals: list[OriginFormatError] = []
         result = read(*args, refusals=refusals, **kwargs)
         if refusals:
-            messages, codes = zip(*dict.fromkeys(refusals))
-            raise OriginFormatError("; ".join(messages), codes=codes)
+            found = {e.code: str(e) for e in refusals}
+            raise OriginFormatError("; ".join(found.values()), codes=tuple(found))
         return result
 
     return listed
@@ -1565,7 +1565,7 @@ def _read_layer(
     engine: dict,
     *,
     reader: originreplay.ReadOptions,
-    refusals: list[tuple[str, str]],
+    refusals: list[OriginFormatError],
     fields,
     layout,
     linked_pair=False,
@@ -2223,7 +2223,9 @@ def _read_layer(
             # No 10.4 sample shows how a heading on an image's scale is placed.
             if originscaleaxis.title_shown(matrix_coordinates.get("scale_settings", b"")):
                 refusals.append(
-                    ("Unsupported Origin 10.4 colour scale title", "origin_scale_title")
+                    OriginFormatError(
+                        "Unsupported Origin 10.4 colour scale title", code="origin_scale_title"
+                    )
                 )
     tick_strings = {}
     tick_columns = {}
@@ -6731,9 +6733,12 @@ def _read_layer(
                 if not number or (not empty_cartesian and number > plot_count):
                     # Rebuilding the legend restores a curve's entry, not an
                     # image's extra lines, so the two are worded apart.
+                    if matrix_image:
+                        raise OriginFormatError(
+                            "Unresolved Origin legend entry", code="origin_image_legend_entry"
+                        )
                     raise OriginFormatError(
-                        "Unresolved Origin legend entry",
-                        code="origin_image_legend_entry" if matrix_image else "origin_legend_entry",
+                        "Unresolved Origin legend entry", code="origin_legend_entry"
                     )
                 if plot_order:
                     number = plot_order.numbers[number - 1]
@@ -7102,7 +7107,11 @@ def _read_layer(
                 or opju.optional_color(brush, 42) != "none"
                 and opju.uint16(brush, 40)
             ):
-                refusals.append(("Unsupported Origin image legend frame", "origin_key_frame"))
+                refusals.append(
+                    OriginFormatError(
+                        "Unsupported Origin image legend frame", code="origin_key_frame"
+                    )
+                )
             patch("axes_0.legend", "frameon", False)
             # Measured on Viewer exports at 14 and 36 pt: the strip is two
             # font sizes long, and starts at the box's left edge.

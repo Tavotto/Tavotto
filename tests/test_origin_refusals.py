@@ -9,9 +9,9 @@ from tavotto.engine.opju import OriginFormatError
 def test_recognised_settings_are_reported_together():
     @originchart._listing_refusals
     def read(*, refusals):
-        refusals.append(("first", "origin_key_frame"))
-        refusals.append(("second", "origin_image_transparency"))
-        refusals.append(("first", "origin_key_frame"))
+        refusals.append(OriginFormatError("first", code="origin_key_frame"))
+        refusals.append(OriginFormatError("second", code="origin_image_transparency"))
+        refusals.append(OriginFormatError("first", code="origin_key_frame"))
         return "page"
 
     with pytest.raises(OriginFormatError) as error:
