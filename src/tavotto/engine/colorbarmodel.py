@@ -23,6 +23,7 @@ from typing import Protocol
 import pathgeom
 import tickmodel
 from axestraversal import ordered_axes
+from colorscale import resolve_cmap
 
 
 class FollowState(Protocol):
@@ -299,7 +300,10 @@ def _get_cb_cmap(p: "ColorbarProxy"):
 
 
 def set_member_cmap(mappable, palette):
-    """A scalar grid can declare an independent fill for missing observations."""
+    """全部 cmap override 的唯一写入口：名字原样写，自带色标的定义先造成 Colormap（`colorscale.resolve_cmap`）。
+
+    A scalar grid can declare an independent fill for missing observations."""
+    palette = resolve_cmap(palette)
     if hasattr(mappable, "_tavotto_missing_color"):
         from matplotlib import colormaps
 
