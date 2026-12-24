@@ -62,15 +62,6 @@
     "minutes": "{{m}}m {{s}}s",
     "seconds": "{{value}}s"
   },
-  "effortDesc": {
-    "high": "Multi-step edits and layouts that need thought",
-    "low": "Simple tweaks, done in seconds",
-    "max": "Most thorough; noticeably more time and quota",
-    "medium": "Balances speed and quality",
-    "minimal": "Only the most direct change; fastest",
-    "xhigh": "Goes deeper than High; more time and quota",
-    "ultra": "Beyond Extra high; the most time and quota"
-  },
   "effortLabel": {
     "high": "High",
     "low": "Low",

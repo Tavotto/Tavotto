@@ -2296,7 +2296,12 @@ def _check(entry: adf.TableEntry, recipe: recipe_mod.FigureRecipe) -> None:
         ):
             raise TemplateError("template_option_unsupported", "stack")
         cols = recipe_mod.stack_view(
-            entry.summary, recipe.stack, recipe.stack_x, recipe.stack_labels, recipe.stack_xs
+            entry.summary,
+            recipe.stack,
+            recipe.stack_x,
+            recipe.stack_labels,
+            recipe.stack_xs,
+            recipe.stack_err,
         ).per_column
     if recipe.orient == "h" and not recipe_mod._horizontal_ok(recipe):
         raise TemplateError("template_option_unsupported", "orient")
@@ -2345,7 +2350,7 @@ def _check(entry: adf.TableEntry, recipe: recipe_mod.FigureRecipe) -> None:
         or len(recipe.err_cols) != len(recipe.y)
         or (len(recipe.y) > 1 and recipe.family != "trend")
         or recipe.unit is not None
-        or recipe.stack
+        or (recipe.stack and not recipe.stack_err)
         or entry.summary.large is not None
     ):
         raise TemplateError(
@@ -2692,6 +2697,8 @@ def _read_lines(recipe, reader: str) -> list[str]:
             if recipe.stack_xs
             else (", STACK_X, STACK_LABELS" if recipe.stack_labels else "")
         )
+        if recipe.stack_err:
+            more += ", errs=STACK_ERRS"
         out.append(f"    header, rows = apply_stack(header, rows, STACK, *STACK_NAMES{more})")
     return out
 
@@ -2747,6 +2754,8 @@ def _header(entry, recipe, data_rel, title, is_xlsx):
         elif recipe.stack_labels:  # 几列是重复测量：每列属于哪个条件，以及一起带过去的横轴列
             cells.append(f"STACK_X = {recipe.stack_x!r}")
             cells.append(f"STACK_LABELS = {list(recipe.stack_labels)!r}")
+            if recipe.stack_err:  # 每个系列自己的误差列（与 STACK 一一对应）
+                cells.append(f"STACK_ERRS = {list(recipe.stack_err)!r}")
     return [
         f'"""由 Tavotto 根据数据生成的图（data_to_figure v2：{title}）。之后就是一份普通的绘图脚本，可以随意修改。\n\n'
         f'读表、汇总、布局的函数在同目录的 {name}.py 里（Tavotto 生成，别改它；它不含数据）。"""',
@@ -2919,6 +2928,11 @@ def _render_comparison(entry, recipe, data_rel, stem, style) -> str:
         _shared_label(recipe.y, entry.summary) if multi else _value_label(recipe, entry.summary)
     )
     ys_names = _legend_names(recipe.y, entry.summary, ylabel) if multi else []
+    # 几个系列各带误差列、值轴标题又留空时：单位（单位行 / 列名后缀）写进图例名，不随合成的值列丢掉（M-17）
+    group_names = {}
+    if recipe.stack_err and not ylabel:
+        labels = {c: adf.axis_label(c, entry.summary) for c in recipe.stack}
+        group_names = {c: label for c, label in labels.items() if label != c}
     L += [
         f"X = {recipe.x!r}",
         f"Y = {recipe.y[0]!r}",
@@ -2926,6 +2940,7 @@ def _render_comparison(entry, recipe, data_rel, stem, style) -> str:
         *([f"YS = {list(recipe.y)!r}"] if multi else []),
         *([f"YS_NAMES = {ys_names!r}"] if multi and ys_names != list(recipe.y) else []),
         f"GROUP = {recipe.group!r}",
+        *([f"GROUP_NAMES = {group_names!r}"] if group_names else []),
         f"FACET = {recipe.facet!r}",
         f"ORDER = {recipe.order!r}",
         *([f"ERR = {recipe.err!r}"] if recipe.err is not None else []),
@@ -3022,10 +3037,11 @@ def _render_comparison(entry, recipe, data_rel, stem, style) -> str:
             L.append('        ax.set_yscale("log")')
     if any(layer.mark == "bar" for layer in recipe.layers):
         L.append("        ax.set_ylim(bottom=0)")
+    group_label = "GROUP_NAMES.get(name, name)" if group_names else "name"
     L += [
         "    if GROUP:",
         "        axes[0][0].legend(",
-        "            handles=[Patch(facecolor=PALETTE[i % len(PALETTE)], label=name) for i, name in enumerate(groups)],",
+        f"            handles=[Patch(facecolor=PALETTE[i % len(PALETTE)], label={group_label}) for i, name in enumerate(groups)],",
         f"            frameon={bool(style['legend_frame'])!r},",
         "        )",
     ]
@@ -3852,6 +3868,8 @@ def _value_label(recipe, summary) -> str:
             return _shared_label(recipe.stack, summary)
         unit = adf.shared_row_unit(recipe.stack, summary) if adf.unit_key(stem) is None else None
         return f"{stem} ({unit})" if unit else adf.axis_label(stem)
+    if recipe.stack_err:  # 几个系列各带误差列：共同的量名写成轴标题；没有就留空，不写合成的 `value`
+        return _shared_label(recipe.stack, summary)
     if recipe.stack and adf.unit_key(recipe.y[0]) is None:
         unit = adf.shared_row_unit(recipe.stack, summary)
         if unit:

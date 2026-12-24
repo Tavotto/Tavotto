@@ -422,9 +422,9 @@ export function MenuRadioItem({
       </DM.ItemIndicator>
       {Icon && <Icon size={ICON_SIZE.sm} className="shrink-0 text-ink-2" aria-hidden />}
       <span className="flex min-w-0 flex-1 flex-col">
-        <span className={cn(!description && 'truncate', description && 'flex items-center gap-1.5')}>
-          {children}
-          {tag && <span className="rounded-sm bg-surface-hover px-1.5 text-xs leading-4 text-ink-3">{tag}</span>}
+        <span className="flex min-w-0 items-center gap-1.5">
+          <span className="min-w-0 truncate">{children}</span>
+          {tag && <span className="shrink-0 rounded-sm bg-surface-hover px-1.5 text-xs leading-4 text-ink-3">{tag}</span>}
         </span>
         {description && <span className="text-xs leading-4 text-ink-3">{description}</span>}
         {reason && <span className="truncate text-xs leading-4 text-ink-3">{reason}</span>}
