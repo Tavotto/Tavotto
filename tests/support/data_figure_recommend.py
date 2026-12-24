@@ -187,6 +187,8 @@ METHODS: dict[str, tuple[str, str, str]] = {
     "heatmap_square": ("coded", "matrix", "方阵热图"),
     "stacked_bar": ("coded", "composition", "堆叠柱（构成）"),
     "grouped_bar": ("coded", "composition", "同一整体的各部分并排的柱（构成）"),
+    "peak_fit": ("coded", "trend", "分峰拟合图：原始点 + 背景、包络线、各个峰"),
+    "peak_fit_raised": ("coded", "trend", "分峰拟合图，峰叠到背景上"),
     "forest": ("coded", "interval", "森林图：估计值 + 表里现成的置信区间"),
     "trajectories": ("no_template", "trajectories", "逐个体轨迹 + 汇总线"),
     # missing：规则与模板都没有
