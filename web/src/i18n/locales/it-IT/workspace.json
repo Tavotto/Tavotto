@@ -824,7 +824,7 @@
   },
   "runtimePanel": {
     "placeholder": "Figura generata da uno script",
-    "placeholderHint": "Fai doppio clic per modificarla: verrà eseguito {{script}} per rigenerarla"
+    "placeholderHint": "Fai doppio clic per modificarla"
   },
   "scan": {
     "line": {
@@ -928,7 +928,6 @@
     "scriptErrorAt": "{{error}} (riga {{line}})",
     "syntaxError": "Lo script contiene un errore di sintassi",
     "syntaxErrorAt": "Lo script contiene un errore di sintassi",
-    "runtimeNamesNote": "I nomi dell’output sono visibili solo dopo l’esecuzione.",
     "starting": "Avvio dell’ambiente di esecuzione…",
     "viewResults": "Mostra figure acquisite",
     "groupInfraName": "Script di strumenti e configurazione",
@@ -1017,9 +1016,9 @@
     "welcomeTitle_one": "Questa cartella contiene {{count}} figura",
     "welcomeTitle_many": "Questa cartella contiene {{count}} figure",
     "welcomeTitle_other": "Questa cartella contiene {{count}} figure",
-    "welcomeNote_one": "Aggiungile alla tela per disporle e modificarle. {{count}} figura non ancora generata verrà disegnata in background.",
-    "welcomeNote_many": "Aggiungile alla tela per disporle e modificarle. {{count}} figure non ancora generate verranno disegnate in background.",
-    "welcomeNote_other": "Aggiungile alla tela per disporle e modificarle. {{count}} figure non ancora generate verranno disegnate in background.",
+    "welcomeNote_one": "{{count}} figura non ancora generata verrà disegnata in background.",
+    "welcomeNote_many": "{{count}} figure non ancora generate verranno disegnate in background.",
+    "welcomeNote_other": "{{count}} figure non ancora generate verranno disegnate in background.",
     "welcomeAddAll": "Aggiungi tutte alla tela",
     "welcomeOpen": "Apri",
     "welcomeChoose": "Scegli figure…",

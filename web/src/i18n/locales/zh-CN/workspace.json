@@ -788,7 +788,7 @@
   },
   "runtimePanel": {
     "placeholder": "由脚本生成的图",
-    "placeholderHint": "双击即可编辑，会运行 {{script}} 重新生成。"
+    "placeholderHint": "双击即可编辑"
   },
   "scan": {
     "line": {
@@ -880,7 +880,6 @@
     "scriptErrorAt": "{{error}}（第 {{line}} 行）",
     "syntaxError": "脚本存在语法错误",
     "syntaxErrorAt": "脚本存在语法错误",
-    "runtimeNamesNote": "输出名称只能在运行后确定",
     "starting": "正在启动渲染环境…",
     "viewResults": "查看捕获结果",
     "groupInfraName": "工具与配置脚本",
@@ -969,7 +968,7 @@
     "emptyDataFigures_other": "此文件夹中的 {{count}} 张图 ›",
     "emptyFromData": "用数据画一张",
     "welcomeTitle_other": "此文件夹包含 {{count}} 张图",
-    "welcomeNote_other": "添加后即可排版与编辑。尚未生成的 {{count}} 张图将在后台绘制。",
+    "welcomeNote_other": "尚未生成的 {{count}} 张图将在后台绘制。",
     "welcomeAddAll": "全部添加到画布",
     "welcomeOpen": "打开",
     "welcomeChoose": "选择要添加的图…",

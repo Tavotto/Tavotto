@@ -54,15 +54,6 @@
     "minutes": "{{m}} min {{s}} s",
     "seconds": "{{value}} s"
   },
-  "effortDesc": {
-    "high": "Modifications en plusieurs étapes et mises en page réfléchies",
-    "low": "Retouches simples, en quelques secondes",
-    "max": "Le plus minutieux ; nettement plus de temps et de quota",
-    "medium": "Équilibre entre rapidité et qualité",
-    "minimal": "Uniquement la modification la plus directe ; le plus rapide",
-    "xhigh": "Plus approfondi qu’« Élevé » ; plus de temps et de quota",
-    "ultra": "Au-delà de « Très élevé » ; le plus de temps et de quota"
-  },
   "effortLabel": {
     "high": "Élevé",
     "low": "Faible",
@@ -682,6 +673,18 @@
       "split": "Groupé par fichier + « {{column}} »",
       "by_file": "Groupé par fichier uniquement"
     },
+    "gallery": {
+      "browse": "Parcourir la galerie",
+      "title": "Galerie",
+      "useMine": "Utiliser mes données",
+      "back": "Retour",
+      "sample": "Données d’exemple",
+      "blandAltman": {
+        "title": "Graphique de Bland-Altman",
+        "why": "Chaque point est la différence d’une paire ; les lignes sont le biais et les limites d’agrément fournis dans le tableau."
+      },
+      "notFit": "Ce tableau ne convient pas à « {{name}} » ; la figure recommandée est affichée."
+    },
     "candidate": {
       "points_mean": {
         "title": "Points + moyenne",
@@ -788,6 +791,14 @@
       "forest": {
         "title": "Graphique en forêt",
         "why": "Chaque ligne correspond à un élément ; le carré indique l’estimation et le trait l’intervalle de confiance fourni dans le tableau."
+      },
+      "peak_fit": {
+        "title": "Ajustement des pics",
+        "why": "Les points sont les données brutes ; les courbes, le fond, l’enveloppe et les pics fournis dans le tableau."
+      },
+      "peak_fit_raised": {
+        "title": "Ajustement des pics",
+        "why": "Les points sont les données brutes ; les courbes, le fond, l’enveloppe et les pics fournis dans le tableau. Les pics sont tracés au-dessus du fond."
       },
       "hist": {
         "title": "Histogramme",

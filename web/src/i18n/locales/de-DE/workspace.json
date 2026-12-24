@@ -794,7 +794,7 @@
   },
   "runtimePanel": {
     "placeholder": "Vom Skript erzeugte Abbildung",
-    "placeholderHint": "Zum Bearbeiten doppelklicken – dabei wird {{script}} ausgeführt, um die Abbildung neu zu erzeugen"
+    "placeholderHint": "Zum Bearbeiten doppelklicken"
   },
   "scan": {
     "line": {
@@ -892,7 +892,6 @@
     "scriptErrorAt": "{{error}} (Zeile {{line}})",
     "syntaxError": "Das Skript enthält einen Syntaxfehler",
     "syntaxErrorAt": "Das Skript enthält einen Syntaxfehler",
-    "runtimeNamesNote": "Die Namen der Ausgaben stehen erst nach der Ausführung fest.",
     "starting": "Renderumgebung wird gestartet …",
     "viewResults": "Erfasste Abbildungen anzeigen",
     "groupInfraName": "Werkzeug- und Konfigurationsskripte",
@@ -980,8 +979,8 @@
     "emptyFromData": "Abbildung aus Daten erstellen",
     "welcomeTitle_one": "Dieser Ordner enthält {{count}} Abbildung",
     "welcomeTitle_other": "Dieser Ordner enthält {{count}} Abbildungen",
-    "welcomeNote_one": "Fügen Sie sie zur Zeichenfläche hinzu, um sie anzuordnen und zu bearbeiten. {{count}} noch nicht erzeugte Abbildung wird im Hintergrund gezeichnet.",
-    "welcomeNote_other": "Fügen Sie sie zur Zeichenfläche hinzu, um sie anzuordnen und zu bearbeiten. {{count}} noch nicht erzeugte Abbildungen werden im Hintergrund gezeichnet.",
+    "welcomeNote_one": "{{count}} noch nicht erzeugte Abbildung wird im Hintergrund gezeichnet.",
+    "welcomeNote_other": "{{count}} noch nicht erzeugte Abbildungen werden im Hintergrund gezeichnet.",
     "welcomeAddAll": "Alle zur Zeichenfläche hinzufügen",
     "welcomeOpen": "Öffnen",
     "welcomeChoose": "Abbildungen auswählen …",

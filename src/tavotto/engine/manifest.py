@@ -102,6 +102,7 @@ from legendmodel import (
     legend_proxy_names,
     legend_style_mismatch,
     legend_verified_gid,
+    markers_in_line_color,
     proxy_series_match,
     series_label_key,
     series_parts_index,
@@ -189,6 +190,7 @@ from overrides import (
     image_pixels_skipped,
     is_linecoll_family,
     legend_handle_props,
+    mathtext_roman_pattern,
     offsetbox_draggable,
     offsetbox_frame,
     on_axes3d,
@@ -2027,7 +2029,7 @@ def font_faces(text: str, families, math_family, file=None) -> dict:
     DejaVu 时它不响。
 
     `math_face` 只在文字里有 `$…$` 片段时出现：那些字由 mathtext 字体集画，
-    不是正文那张脸。`custom` 集按 rcParams 的 `mathtext.rm` 解析；内置集按
+    不是正文那张脸。custom 类字体集按它的正体模式解析（`mathtext_roman_pattern`）；内置集按
     `_MATHTEXT_SET_FACES`。对数轴的 `10^4` 整条都是 mathtext——正文族换了、
     `math_face` 没跟上，这一格就是最终产物里仍然混着 DejaVu 的原因。
     """
@@ -2036,8 +2038,8 @@ def font_faces(text: str, families, math_family, file=None) -> dict:
     if first is not None:
         out["face"] = str(first[2].family_name)
     if isinstance(text, str) and _MATH_SPAN.search(text):
-        if math_family == "custom":
-            rm = str(mpl.rcParams.get("mathtext.rm") or "")
+        rm = mathtext_roman_pattern(str(math_family))
+        if rm is not None:
             roman = next(_readable_faces(_pattern_families(rm)), None)
             if roman is not None:
                 out["math_face"] = str(roman[2].family_name)
@@ -2736,6 +2738,39 @@ def _marker_original(state: FigState, gid: str, prop: str, to_shape) -> dict | N
         return None
 
 
+def _follows(raw, word: str, prop: str) -> dict:
+    """这个颜色没有单独设过、跟着 `prop` 走（matplotlib 的 `"auto"` / `"face"`）：界面在画面回来之前据此推算新值。"""
+    return {"follows": prop} if isinstance(raw, str) and raw == word else {}
+
+
+def _marker_follows(ln, part: str) -> dict:
+    """`_follows` 之于曲线标记：`"auto"` 还要 matplotlib 此刻真的拿曲线颜色去画才算跟随。"""
+    import matplotlib as mpl  # noqa: PLC0415
+
+    hollow = ln.get_fillstyle() == "none"
+    if part == "face":
+        # 空心标记的面色恒为 'none'，与曲线颜色无关
+        return {} if hollow else _follows(ln._markerfacecolor, "auto", "color")  # noqa: SLF001
+    # classic 样式下填充型标记的 "auto" 描边是写死的黑色
+    black = (
+        mpl.rcParams["_internal.classic_mode"]
+        and not hollow
+        and ln.get_marker() not in (".", ",")
+        and ln._marker.is_filled()  # noqa: SLF001
+    )
+    return {} if black else _follows(ln._markeredgecolor, "auto", "color")  # noqa: SLF001
+
+
+def _line_only(ln, *, matching: bool = False) -> dict:
+    """这条线的颜色带不带得动标记：标记填充 / 描边都另有取值时发 `line_only`，不画连线时改颜色就没有效果。
+    `matching`：图例示意线改色时，与线同色的标记也一起改（`legendmodel._line_set_color`），算带得动。"""
+    if _marker_follows(ln, "face") or _marker_follows(ln, "edge"):
+        return {}
+    if matching and markers_in_line_color(ln):
+        return {}
+    return {"line_only": True}
+
+
 def _line_fields(ln, state: FigState, gid: str) -> list[dict]:
     lab = str(ln.get_label())
     current = ln.get_marker()
@@ -2754,7 +2789,12 @@ def _line_fields(ln, state: FigState, gid: str) -> list[dict]:
     )
     return [
         {"prop": "label", "type": "text", "value": "" if lab.startswith("_") else lab},
-        {"prop": "color", "type": "color", "value": to_hex(ln.get_color())},
+        {
+            "prop": "color",
+            "type": "color",
+            "value": to_hex(ln.get_color()),
+            **_line_only(ln),
+        },
         {
             "prop": "linewidth",
             "type": "number",
@@ -2797,12 +2837,14 @@ def _line_fields(ln, state: FigState, gid: str) -> list[dict]:
             "type": "color",
             "value": to_hex(ln.get_markerfacecolor()),
             "group": "线条与标记",
+            **_marker_follows(ln, "face"),
         },
         {
             "prop": "markeredgecolor",
             "type": "color",
             "value": to_hex(ln.get_markeredgecolor()),
             "group": "线条与标记",
+            **_marker_follows(ln, "edge"),
         },
         layer_order_field(round(float(ln.get_zorder()), 1)),
     ]
@@ -3014,6 +3056,8 @@ def _collection_fields(coll, state: FigState, gid: str, *, label: bool) -> list[
     )
     _mark_mixed(stroke[0], _rgba_differ(ec))
     _mark_mixed(stroke[1], len(lw) > 1 and np.ptp(lw) > 0.005)
+    if "fill" in caps:
+        stroke[0].update(_follows(getattr(coll, "_original_edgecolor", None), "face", "facecolor"))
     fields += [
         # 描边：`TriMesh` 连边都不画（`draw_gouraud_triangles` 只接顶点颜色），
         # 判据 `overrides.honours_stroke`
@@ -3942,6 +3986,7 @@ def _legend_entry_fields(t, state: FigState, gid: str) -> list[dict]:
                     model.cell_color(j) if model.cell_color(j) is not None else _handle_color_of(h)
                 ),
                 "group": "图例项",
+                **(_line_only(h, matching=True) if isinstance(h, Line2D) else {}),
             }
         )
     if "handle_linestyle" in props:

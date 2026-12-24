@@ -1580,10 +1580,8 @@ _RC_FAMILY_ADDED: list = []
 def _set_text_fontfamily(t: Text, v) -> None:
     """改字体连同 mathtext 一起改。set_fontfamily 只影响正文，$…$ 里的上下标
     仍按 mathtext 字体集渲染——同一个文字框里两种字体。把该 artist 的
-    math_fontfamily 切到 custom 字体集，再让 rcParams 的 mathtext.* 指向同一
-    字体，正文与上下标才一致。rcParams 是进程级：多个文字分别改成**不同**
-    字体时 custom 集只能指向最后一次的选择（明示的边界）；未改字体的文字
-    不在 custom 集上，不受影响。
+    math_fontfamily 切到指向同一字体的公式字体集（`_mathtext_font_set`），正文与
+    上下标才一致；只影响这一个 artist，多个文字可以各用各的。
 
     **正文字体按回退链设**（`_family_chain`）：只设一个名字时，那个字体缺的
     字形会画成方框；带上尾巴之后 matplotlib 逐字形退到 DejaVu Sans。用户选的
@@ -1600,9 +1598,10 @@ def _set_text_fontfamily(t: Text, v) -> None:
     # 画 `×10⁵` 的 `⁵` `⁻` 是三个一模一样的空心框；任何拉丁字体画汉字都是）。
     # `get_fontfamily()[0]` 仍然是用户选的那个，manifest / 预检报的都是它。
     t.set_fontfamily(_family_chain(fam))
-    if not _apply_mathtext_custom_set(fam):
+    math_set = _mathtext_font_set(fam)
+    if math_set is None:
         return  # 正文已经改好；上下标留在默认字体集
-    t.set_math_fontfamily("custom")
+    t.set_math_fontfamily(math_set)
 
 
 def _get_text_fontfamily(t: Text):
@@ -1616,24 +1615,86 @@ def _restore_text_fontfamily(t: Text, orig) -> None:
     t.set_math_fontfamily(math)
 
 
-def _apply_mathtext_custom_set(fam: str) -> bool:
-    """把 rcParams 的 custom mathtext 字体集指向 `fam`。指不过去回 False。
+#: 本进程登记过的公式字体集名 → 它的 rm / it / bf / sf 四个 Fontconfig 模式。
+_MATH_SETS: dict[str, dict[str, str]] = {}
 
-    `_set_text_fontfamily` 与刻度那条共用这一段：mathtext 只认具体字体名
-    （`_mathtext_font_name`），而 rcParams 是进程级的——多个文字分别改成
-    **不同**字体时 custom 集只能指向最后一次的选择（明示的边界）。
+
+def _mathtext_font_set(fam: str) -> str | None:
+    """给 `set_math_fontfamily` 用的公式字体集名，指向 `fam`；指不过去回 None。
+
+    正常是这个字体专属的一套（`_register_math_set`），只影响设了它名字的 artist。用到的
+    matplotlib 私有接口缺失或形状不符时退回写进程级 `rcParams["mathtext.*"]` 并回 `"custom"`
+    （多处改成不同字体时最后一次赢），不报错、不少字。同源：`scriptadjust._math_set` /
+    `_math_custom`，两边同一套判据。
     """
     math_name = _mathtext_font_name(fam)
     if not math_name:
-        return False
+        return None
+    patterns = {
+        "rm": math_name,
+        "it": _mathtext_font_name(fam, style="italic"),
+        "bf": _mathtext_font_name(fam, weight="bold"),
+        "sf": math_name,
+    }
+    key = f"tavotto-custom:{math_name}"
+    if _register_math_set(key, patterns):
+        return key
     try:
-        mpl.rcParams["mathtext.rm"] = math_name
-        mpl.rcParams["mathtext.it"] = _mathtext_font_name(fam, style="italic")
-        mpl.rcParams["mathtext.bf"] = _mathtext_font_name(fam, weight="bold")
-        mpl.rcParams["mathtext.sf"] = math_name
+        for name, pattern in patterns.items():
+            mpl.rcParams[f"mathtext.{name}"] = pattern
     except (ValueError, KeyError):
+        return None
+    return "custom"
+
+
+def _register_math_set(key: str, patterns: dict[str, str]) -> bool:
+    """把 `key` 登记成 matplotlib 认得的公式字体集：`custom` 集，rm / it / bf / sf 固定。
+
+    **不写 rcParams 的 `mathtext.*`**：那是进程级的，改一处会带动别处用 custom 集的文字，
+    撤销也还原不回来。名字进 `FontProperties` 的哈希，mathtext 的解析缓存按文字分得开。
+    没有 artist 带这个名字时登记项不起任何作用：撤销（含 native 放行前的 `apply([])`）写回
+    原字体集即完全还原。私有接口在这里按需取用，排一次试算核对形状；任何一步不成回 False，
+    登记过的撤回。
+    """
+    try:
+        from matplotlib._mathtext import UnicodeFonts
+        from matplotlib.font_manager import FontProperties, findfont
+        from matplotlib.mathtext import MathTextParser
+        from matplotlib.rcsetup import _validators
+
+        table = MathTextParser._font_type_mapping
+        valid = _validators["mathtext.fontset"].valid
+        if table["custom"] is not UnicodeFonts:
+            return False
+        if key not in table:
+
+            class _FamilyFonts(UnicodeFonts):
+                def __init__(self, *args, **kwargs):
+                    super().__init__(*args, **kwargs)
+                    for name, pattern in patterns.items():
+                        self.fontmap[name] = findfont(pattern)
+
+            try:
+                table[key] = _FamilyFonts
+                valid[key] = key
+                MathTextParser("path").parse("$a$", prop=FontProperties(math_fontfamily=key))
+            except Exception:
+                table.pop(key, None)
+                valid.pop(key, None)
+                raise
+    except Exception:  # noqa: BLE001 — 私有接口换了形状的任何表现都退回 rcParams 做法
         return False
+    _MATH_SETS[key] = patterns
     return True
+
+
+def mathtext_roman_pattern(math_family: str) -> str | None:
+    """这个公式字体集画正体字用的模式（manifest 报 `math_face`）；内置集回 None。"""
+    if math_family in _MATH_SETS:
+        return _MATH_SETS[math_family]["rm"]
+    if math_family == "custom":
+        return str(mpl.rcParams.get("mathtext.rm") or "")
+    return None
 
 
 def _get_ticks_fontfamily(ts: "TickSet"):
@@ -1663,16 +1724,17 @@ def _set_ticks_fontfamily(ts: "TickSet", v) -> None:
 
     **mathtext 那一半只盖得住已经存在的标签**：对数轴的 `10^4` 由 mathtext
     字体集画，`tick_params` 没有 math 家族的键，只能逐条
-    `set_math_fontfamily("custom")`；刻度**数量增长**后新建出来的那几条标签
+    `set_math_fontfamily`；刻度**数量增长**后新建出来的那几条标签
     仍在默认字体集上。这是明示的边界——manifest 的 `math_face` 与最终产物的
     字体清单（`engine/artifactcheck.py`）都量得出它，不会被报成「已换字体」。
     """
     fam = str(v[0]) if isinstance(v, (list, tuple)) else str(v)
     ts.tick_params(labelfontfamily=_family_chain(fam))
-    if not _apply_mathtext_custom_set(fam):
+    math_set = _mathtext_font_set(fam)
+    if math_set is None:
         return
     for t in ts.labels:
-        t.set_math_fontfamily("custom")
+        t.set_math_fontfamily(math_set)
 
 
 def _apply_family_selection(artist, value: dict, original) -> None:
@@ -1705,18 +1767,13 @@ def _apply_family_selection(artist, value: dict, original) -> None:
         chain = [chain[0], fallback, *(f for f in chain[1:] if f != fallback)]
     if isinstance(artist, TickSet):
         artist.tick_params(labelfontfamily=chain)
-        if primary is not None and _apply_mathtext_custom_set(primary):
-            for label in artist.labels:
-                label.set_math_fontfamily("custom")
-        elif primary is None:
-            for label in artist.labels:
-                label.set_math_fontfamily(math)
+        labels = artist.labels
     else:
         artist.set_fontfamily(chain)
-        if primary is not None and _apply_mathtext_custom_set(primary):
-            artist.set_math_fontfamily("custom")
-        elif primary is None:
-            artist.set_math_fontfamily(math)
+    math_set = math if primary is None else _mathtext_font_set(primary)
+    if math_set is not None:
+        for t in labels:
+            t.set_math_fontfamily(math_set)
 
 
 def _restore_ticks_fontfamily(ts: "TickSet", orig) -> None:
@@ -7343,6 +7400,21 @@ def apply(state: FigState, patches: list[dict]) -> list[str]:
         _stamp_hatch_colors(state)
 
 
+def _settle_aspects(fig) -> None:
+    """不画图，只把每个子图的长宽比落到轴框上（与 `Figure.draw` 开头那一步相同）。
+
+    冷重放里 `aspect="equal"` 刚写下、还没画过，轴框仍是原来的宽度；热会话早已画过。不先落实的话，
+    两边按不同的轴长数自动刻度，同一份修改冻出两套刻度。撤掉长宽比时同理：先放回原来的轴框。
+    """
+    renderer = fig._get_renderer()  # noqa: SLF001
+    for ax in ordered_axes(fig)[0]:
+        try:
+            locator = ax.get_axes_locator()
+            ax.apply_aspect(locator(ax, renderer) if locator else None)
+        except Exception:  # noqa: BLE001 — 落不下的留给真正 draw 时报
+            continue
+
+
 def _apply(state: FigState, patches: list[dict]) -> list[str]:
     """把全量 patch 列表同步到 Figure。返回 warning 列表（孤儿 gid 等）。
 
@@ -7591,6 +7663,7 @@ def _apply(state: FigState, patches: list[dict]) -> list[str]:
                 _snapshot(_k[0])
 
     drawn_after_geometry = False
+    frames_settled = False
     try:
         for key, value in sorted(new.items(), key=_rank):
             gid, prop = key
@@ -7640,6 +7713,10 @@ def _apply(state: FigState, patches: list[dict]) -> list[str]:
                         state.fig.draw_without_rendering()
                 except Exception:  # noqa: BLE001 — 布局刷新失败不拦渲染
                     pass
+            # 刻度两档要数「此刻有几条自动刻度」，条数随轴长变；长宽比却要到 draw 才收窄轴框
+            if not frames_settled and _apply_rank(prop, artist, gid) >= _RANK_TICK_MODEL:
+                frames_settled = True
+                _settle_aspects(state.fig)
             # **判据是「上次应用过 **且** 值没变」，不是 `.get(key) == value`**：
             # 后者把「这个 key 从没应用过」（`.get` 回 None）与「这一次的值
             # 就是 null」当成了同一件事，于是任何 null 取值的 override 在

@@ -824,7 +824,7 @@
   },
   "runtimePanel": {
     "placeholder": "Figura gerada por um script",
-    "placeholderHint": "Clique duas vezes para editar — isso executa {{script}} para gerá-la novamente"
+    "placeholderHint": "Clique duas vezes para editar"
   },
   "scan": {
     "line": {
@@ -928,7 +928,6 @@
     "scriptErrorAt": "{{error}} (linha {{line}})",
     "syntaxError": "O script contém um erro de sintaxe",
     "syntaxErrorAt": "O script contém um erro de sintaxe",
-    "runtimeNamesNote": "Os nomes das saídas só aparecem após a execução.",
     "starting": "Iniciando o ambiente de renderização…",
     "viewResults": "Ver figuras capturadas",
     "groupInfraName": "Scripts de ferramentas e configuração",
@@ -1017,9 +1016,9 @@
     "welcomeTitle_one": "Esta pasta contém {{count}} figura",
     "welcomeTitle_many": "Esta pasta contém {{count}} figuras",
     "welcomeTitle_other": "Esta pasta contém {{count}} figuras",
-    "welcomeNote_one": "Adicione-as à prancheta para organizá-las e editá-las. {{count}} figura ainda não gerada será desenhada em segundo plano.",
-    "welcomeNote_many": "Adicione-as à prancheta para organizá-las e editá-las. {{count}} figuras ainda não geradas serão desenhadas em segundo plano.",
-    "welcomeNote_other": "Adicione-as à prancheta para organizá-las e editá-las. {{count}} figuras ainda não geradas serão desenhadas em segundo plano.",
+    "welcomeNote_one": "{{count}} figura ainda não gerada será desenhada em segundo plano.",
+    "welcomeNote_many": "{{count}} figuras ainda não geradas serão desenhadas em segundo plano.",
+    "welcomeNote_other": "{{count}} figuras ainda não geradas serão desenhadas em segundo plano.",
     "welcomeAddAll": "Adicionar todas à prancheta",
     "welcomeOpen": "Abrir",
     "welcomeChoose": "Escolher figuras…",

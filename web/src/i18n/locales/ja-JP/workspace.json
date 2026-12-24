@@ -764,7 +764,7 @@
   },
   "runtimePanel": {
     "placeholder": "スクリプトで生成された図",
-    "placeholderHint": "ダブルクリックすると編集できます。{{script}} を実行して図を再生成します"
+    "placeholderHint": "ダブルクリックすると編集できます"
   },
   "scan": {
     "line": {
@@ -856,7 +856,6 @@
     "scriptErrorAt": "{{error}}（{{line}} 行目）",
     "syntaxError": "スクリプトに構文エラーがあります",
     "syntaxErrorAt": "スクリプトに構文エラーがあります",
-    "runtimeNamesNote": "出力名は実行後に表示されます。",
     "starting": "描画環境を起動中…",
     "viewResults": "取り込まれた図を表示",
     "groupInfraName": "ツールと設定のスクリプト",
@@ -943,7 +942,7 @@
     "textPlaceholder": "テキストを入力",
     "emptyFromData": "データから作図",
     "welcomeTitle_other": "このフォルダーには {{count}} 枚の図があります",
-    "welcomeNote_other": "キャンバスに追加すると、レイアウトと編集ができます。まだ生成されていない {{count}} 枚の図はバックグラウンドで描画されます。",
+    "welcomeNote_other": "まだ生成されていない {{count}} 枚の図はバックグラウンドで描画されます。",
     "welcomeAddAll": "すべてキャンバスに追加",
     "welcomeOpen": "開く",
     "welcomeChoose": "図を選択…",

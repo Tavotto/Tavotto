@@ -764,7 +764,7 @@
   },
   "runtimePanel": {
     "placeholder": "由指令碼產生的圖",
-    "placeholderHint": "按兩下即可編輯；這會執行 {{script}} 以重新產生圖"
+    "placeholderHint": "按兩下即可編輯"
   },
   "scan": {
     "line": {
@@ -856,7 +856,6 @@
     "scriptErrorAt": "{{error}}（第 {{line}} 行）",
     "syntaxError": "指令碼含有語法錯誤",
     "syntaxErrorAt": "指令碼含有語法錯誤",
-    "runtimeNamesNote": "輸出名稱要在執行後才會顯示。",
     "starting": "正在啟動繪圖環境…",
     "viewResults": "檢視擷取的圖",
     "groupInfraName": "工具與設定指令碼",
@@ -943,7 +942,7 @@
     "textPlaceholder": "輸入文字",
     "emptyFromData": "從資料製圖",
     "welcomeTitle_other": "此資料夾包含 {{count}} 張圖",
-    "welcomeNote_other": "將圖加入畫布後，即可排版與編輯。尚未產生的 {{count}} 張圖會在背景中繪製。",
+    "welcomeNote_other": "尚未產生的 {{count}} 張圖會在背景中繪製。",
     "welcomeAddAll": "全部加入畫布",
     "welcomeOpen": "開啟",
     "welcomeChoose": "選擇圖…",

@@ -824,7 +824,7 @@
   },
   "runtimePanel": {
     "placeholder": "Figure générée par un script",
-    "placeholderHint": "Double-cliquez pour la modifier — {{script}} sera exécuté pour la régénérer"
+    "placeholderHint": "Double-cliquez pour la modifier"
   },
   "scan": {
     "line": {
@@ -928,7 +928,6 @@
     "scriptErrorAt": "{{error}} (ligne {{line}})",
     "syntaxError": "Le script contient une erreur de syntaxe",
     "syntaxErrorAt": "Le script contient une erreur de syntaxe",
-    "runtimeNamesNote": "Les noms des sorties ne sont connus qu’après l’exécution.",
     "starting": "Démarrage de l’environnement de rendu…",
     "viewResults": "Afficher les figures capturées",
     "groupInfraName": "Scripts d’outillage et de configuration",
@@ -1017,9 +1016,9 @@
     "welcomeTitle_one": "Ce dossier contient {{count}} figure",
     "welcomeTitle_many": "Ce dossier contient {{count}} figures",
     "welcomeTitle_other": "Ce dossier contient {{count}} figures",
-    "welcomeNote_one": "Ajoutez-les au canevas pour les mettre en page et les modifier. {{count}} figure pas encore générée sera tracée en arrière-plan.",
-    "welcomeNote_many": "Ajoutez-les au canevas pour les mettre en page et les modifier. Les {{count}} figures pas encore générées seront tracées en arrière-plan.",
-    "welcomeNote_other": "Ajoutez-les au canevas pour les mettre en page et les modifier. Les {{count}} figures pas encore générées seront tracées en arrière-plan.",
+    "welcomeNote_one": "{{count}} figure pas encore générée sera tracée en arrière-plan.",
+    "welcomeNote_many": "Les {{count}} figures pas encore générées seront tracées en arrière-plan.",
+    "welcomeNote_other": "Les {{count}} figures pas encore générées seront tracées en arrière-plan.",
     "welcomeAddAll": "Tout ajouter au canevas",
     "welcomeOpen": "Ouvrir",
     "welcomeChoose": "Choisir des figures…",

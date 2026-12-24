@@ -111,7 +111,7 @@
     "annotations_need_pdf": "Este recurso no tiene un PDF vectorial. Las anotaciones aún no se pueden volcar en el original.",
     "artifact_rejected": "El archivo exportado no superó la comprobación {{policy}} ({{failed}}) y no se publicó.",
     "backend_retired": "TAVOTTO_RENDER_BACKEND={{value}} apunta al renderizador PyMuPDF, que ya no se admite. Elimine la variable para usar el renderizador predeterminado.",
-    "backend_unavailable": "El renderizador no está disponible (faltan dependencias o fuentes): {{reason}}. Reinstale la aplicación para repararlo.",
+    "backend_unavailable": "El renderizador no está disponible (faltan dependencias o fuentes). Reinstale la aplicación para repararlo.",
     "backend_unknown": "TAVOTTO_RENDER_BACKEND={{value}} no es un renderizador conocido. Elimine la variable para usar el renderizador predeterminado.",
     "bad_background": "Configuración de fondo desconocida: {{value}}.",
     "bad_filename": "No se puede usar ese nombre de archivo: {{reason}}. Pruebe con otro.",

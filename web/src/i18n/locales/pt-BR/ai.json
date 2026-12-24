@@ -54,15 +54,6 @@
     "minutes": "{{m}} min {{s}} s",
     "seconds": "{{value}} s"
   },
-  "effortDesc": {
-    "high": "Edições em várias etapas e layouts que exigem reflexão",
-    "low": "Ajustes simples, prontos em segundos",
-    "max": "O mais minucioso; consome bem mais tempo e cota",
-    "medium": "Equilíbrio entre velocidade e qualidade",
-    "minimal": "Apenas a alteração mais direta; o mais rápido",
-    "xhigh": "Mais aprofundado que “Alto”; mais tempo e cota",
-    "ultra": "Vai além de “Muito alto”; o máximo de tempo e cota"
-  },
   "effortLabel": {
     "high": "Alto",
     "low": "Baixo",
@@ -682,6 +673,18 @@
       "split": "Agrupado por arquivo + “{{column}}”",
       "by_file": "Agrupado apenas por arquivo"
     },
+    "gallery": {
+      "browse": "Ver galeria",
+      "title": "Galeria",
+      "useMine": "Usar meus dados",
+      "back": "Voltar",
+      "sample": "Dados de exemplo",
+      "blandAltman": {
+        "title": "Gráfico de Bland-Altman",
+        "why": "Cada ponto é a diferença de um par; as linhas são o viés e os limites de concordância informados na tabela."
+      },
+      "notFit": "Esta tabela não é adequada para “{{name}}”; a figura recomendada foi exibida."
+    },
     "candidate": {
       "points_mean": {
         "title": "Pontos + média",
@@ -788,6 +791,14 @@
       "forest": {
         "title": "Gráfico de floresta",
         "why": "Cada linha é um item; o quadrado indica a estimativa e o traço, o intervalo de confiança informado na tabela."
+      },
+      "peak_fit": {
+        "title": "Ajuste de picos",
+        "why": "Os pontos são os dados brutos; as linhas mostram o fundo, a envoltória e os picos informados na tabela."
+      },
+      "peak_fit_raised": {
+        "title": "Ajuste de picos",
+        "why": "Os pontos são os dados brutos; as linhas mostram o fundo, a envoltória e os picos informados na tabela. Os picos são desenhados sobre o fundo."
       },
       "hist": {
         "title": "Histograma",

@@ -1,12 +1,12 @@
 /**
- * 推理强度：输入框底栏的文字胶囊 + 带说明的菜单（2026-10-16，取代 StepSlider）。
+ * 推理强度：输入框底栏的文字胶囊 + 菜单（2026-10-16，取代 StepSlider；2026-12-23 用户：每行下面不要说明）。
  *
  * 要钉住的：
  *   1. 胶囊常驻底栏，写着当前档位；一档都没有（claude）时整颗不出现；
- *   2. 菜单一档一行（role=menuitemradio），名称 + 一句说明，当前档 aria-checked，默认档带「默认」小标；
+ *   2. 菜单一档一行（role=menuitemradio），只写名称，当前档 aria-checked，默认档带「默认」小标；
  *   3. 选一档写的就是 `efforts[i]`，一步完成、菜单随即关闭；键盘 ↑↓ Enter 同样可达；
- *   4. 开集：CLI 声明了表里没有的档位 → 名称回退原值、不编说明；记忆里的档位不在清单里 → 回落到第一档；
- *   5. 后端会给的档位（minimal/low/medium/high/max/xhigh）中英都有名称与说明。
+ *   4. 开集：CLI 声明了表里没有的档位 → 名称回退原值；记忆里的档位不在清单里 → 回落到第一档；
+ *   5. 后端会给的档位（minimal/low/medium/high/max/xhigh）中英都有名称。
  */
 import { act } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
@@ -99,7 +99,7 @@ describe('胶囊', () => {
 })
 
 describe('菜单', () => {
-  it('一档一行：名称 + 说明；当前档 aria-checked；默认档带小标；菜单角色正确', async () => {
+  it('一档一行，只有名称、没有第二行；当前档 aria-checked；默认档带小标；菜单角色正确', async () => {
     useAiStore.setState({ caps: capsOf(codexSix), agent: 'codex' })
     useAiStore.getState().setEffort('codex', 'high')
     await mount()
@@ -110,7 +110,9 @@ describe('菜单', () => {
     expect(rows.map((r) => r.getAttribute('aria-checked'))).toEqual(
       KNOWN.map((k) => String(k === 'high')),
     )
-    for (const r of rows) expect(r.textContent).toContain(i18n.t(`ai:effortDesc.${r.dataset.aiEffortItem}`))
+    expect(rows.map((r) => r.textContent)).toEqual(
+      KNOWN.map((k) => i18n.t(`ai:effortLabel.${k}`) + (k === 'medium' ? i18n.t('ai:panel.effortDefault') : '')),
+    )
     const tagged = rows.filter((r) => r.textContent?.includes('默认'))
     expect(tagged.map((r) => r.dataset.aiEffortItem)).toEqual(['medium'])
   })
@@ -158,7 +160,7 @@ describe('菜单', () => {
 })
 
 describe('开集与回退', () => {
-  it('CLI 声明了表里没有的档位：名称回退原值，不编说明', async () => {
+  it('CLI 声明了表里没有的档位：名称回退原值', async () => {
     useAiStore.setState({
       caps: capsOf(agentCaps({ efforts: ['low', 'turbo'], default_effort: 'turbo' })),
       agent: 'codex',
@@ -167,11 +169,7 @@ describe('开集与回退', () => {
     expect(pill()!.textContent).toBe('推理 turbo')
     await openByPointer()
     const turbo = items().find((r) => r.dataset.aiEffortItem === 'turbo')!
-    expect(turbo.textContent).toContain('turbo')
-    expect(turbo.textContent).toContain('默认')
-    expect(turbo.textContent).not.toContain('effortDesc')
-    // 只有名称 + 小标，没有第二行说明
-    expect(turbo.querySelectorAll('span.text-ink-3').length).toBe(1)
+    expect(turbo.textContent).toBe('turbo默认')
   })
 
   it('记忆里的档位已不在清单里：回落到默认档（2026-10-22 起；原先是第一档），菜单里选中的是它', async () => {
@@ -237,13 +235,11 @@ describe('开集与回退', () => {
 })
 
 describe('双语', () => {
-  it.each(['zh-CN', 'en-US'])('%s：每个后端会给的档位都有名称与说明（名称不回退成原值）', async (lng) => {
+  it.each(['zh-CN', 'en-US'])('%s：每个后端会给的档位都有名称（不回退成原值）', async (lng) => {
     await i18n.changeLanguage(lng)
     for (const e of KNOWN) {
       const name = i18n.t(`ai:effortLabel.${e}`)
-      const desc = i18n.t(`ai:effortDesc.${e}`, { defaultValue: '' })
       expect(name, `${lng} ${e} 名称`).not.toBe(e)
-      expect(desc, `${lng} ${e} 说明`).toBeTruthy()
     }
     expect(i18n.t('ai:panel.effortDefault')).toBeTruthy()
   })
@@ -255,7 +251,6 @@ describe('双语', () => {
     expect(pill()!.textContent).toBe('Reasoning Medium')
     await openByPointer()
     expect(menu()).toBeTruthy()
-    expect(items()[2].textContent).toContain('Balances speed and quality')
-    expect(items()[2].textContent).toContain('Default')
+    expect(items()[2].textContent).toBe('MediumDefault')
   })
 })
