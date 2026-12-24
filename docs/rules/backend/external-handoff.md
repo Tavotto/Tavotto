@@ -96,7 +96,7 @@ order: 310
   新进程却活过观察窗口不退，且**复查**时旧 pid 仍在（排除新进程自己；复查抛错 / None 保守放行，误杀健康的新实例比假成功更糟）→ 先 terminate / kill（kill 后有界等退出，不留僵尸）再回 `launch_failed` + `reason: "forward_stuck"`；
   原本没有实例的 `process_alive` 与查不出实例（None）的旧行为不变。
   看护同在 `tests/test_desktop_launch.py`。
-  sidecar 日志路径由 `handoff.sidecar_log_path()` 按 `brand.DESKTOP_BUNDLE_ID`
+  sidecar 日志路径由 `handoff.sidecar_log_path()` 按 `brand.desktop_bundle_id()`（随产品通道，ADR 0234）
   推导（与 tauri 的 app_log_dir 同源）。看护 `tests/test_desktop_launch.py`。
 - **Windows 拉起桌面版一律带「脱离包」策略（#1574）**：Codex 桌面版是 MSIX 包，从它继承包身份的进程在
   `%LOCALAPPDATA%` 下新建的文件会被重定向进 `Packages\<pfn>\LocalCache`（最近项目 / 设置 / 受管环境各一套）。

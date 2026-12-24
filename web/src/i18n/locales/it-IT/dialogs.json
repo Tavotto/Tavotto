@@ -1385,6 +1385,7 @@
         "doctor": "Esegui di nuovo la diagnostica",
         "doneNewSession": "Installazione completata. Avvia una nuova sessione di Codex: una sessione già aperta non vede i nuovi strumenti.",
         "error": {
+          "beta_channel": "La versione beta non può essere collegata agli editor IA. Usa la versione stabile.",
           "bad_action": "Questa azione non è consentita.",
           "bad_output": "Il comando è terminato senza un risultato leggibile; potrebbe essere stato interrotto. Riprova; se il problema persiste, invia la diagnostica.",
           "canvas_incomplete": "Il plugin installato è incompleto: la tela integrata manca, è danneggiata o non corrisponde al manifest incluso. Gli strumenti funzionano comunque in Codex, ma senza tela. Reinstalla il plugin (codex plugin remove tavotto@tavotto, poi codex plugin add tavotto@tavotto), quindi esegui di nuovo l’installazione. Questa volta non è stato modificato nulla.",
@@ -1416,6 +1417,7 @@
         "healthy": "È tutto a posto. Non è necessario fare nulla.",
         "running": "Installazione…",
         "step": {
+          "channel": "Versione dell’app",
           "canvas": "Integrità della tela integrata",
           "codex_cli": "Riga di comando di Codex",
           "engine": "Motore corrispondente",
@@ -2096,6 +2098,7 @@
     "techDetails": "Dettagli tecnici",
     "title": "Impostazioni",
     "update": {
+      "betaManual": "Gli aggiornamenti automatici non sono ancora disponibili nella versione beta. Per una versione più recente, scarica di nuovo il programma di installazione.",
       "applyFailedRetry": "L’aggiornamento non è stato completato, quindi la versione attuale non è cambiata. Puoi premere di nuovo “Scarica e aggiorna” o consultare il log qui sotto.",
       "autoCheck": "Controlla ogni giorno",
       "autoCheckRetry": "Riprova a salvare",
@@ -2350,6 +2353,7 @@
         "failed": "Impossibile completare l’operazione."
       },
       "error": {
+        "beta_channel": "La versione beta non può essere collegata agli editor IA. Usa la versione stabile.",
         "app_not_in_applications": "Sposta {{product}} nella cartella Applicazioni e aprilo da lì, poi collega l’editor IA.",
         "host_not_installed": "{{host}} non è stato trovato. Installalo e aprilo una volta, poi riprova.",
         "mcp_server_not_bundled": "Questa copia di {{product}} è incompleta. Aggiorna o reinstalla {{product}}.",

@@ -2,7 +2,8 @@
   "announcement": {
     "badge": {
       "pro": "{{pro}}",
-      "early": "{{pro}} 超前体验"
+      "early": "{{pro}} 超前体验",
+      "experimental": "实验性"
     },
     "diagram": {
       "title": "写下主题，画出整张矢量机理图",
@@ -11,9 +12,23 @@
       "sample": "热管如何传递热量"
     },
     "dismiss": "暂不",
+    "done": "完成",
+    "gallery": {
+      "title": "专业图表库上线，随心使用",
+      "body": "在图库里挑一张合适的图，换上自己的数据即可；本次新增十三种专业图。"
+    },
     "learnPro": "了解 {{pro}}",
     "next": "下一项",
+    "origin": {
+      "title": "打开 Origin 图，接着修改",
+      "body": "直接打开 .opju 工程，曲线与数据都可以修改，原文件保持不变。"
+    },
     "page": "第 {{index}} 项，共 {{count}} 项",
+    "preview": {
+      "title": "修改之前，先看到效果",
+      "body": "连接 AI 后，改图助手的方案会先画在你的图上，选定后再修改。",
+      "sample": "推荐几套配色"
+    },
     "styleBrush": {
       "title": "喜欢的样式，一点即可套用",
       "body": "样式刷可以保存一张图的颜色、线条与字体，点击即可套用到其他图。",
@@ -1360,6 +1375,7 @@
         "doctor": "重新诊断",
         "doneNewSession": "安装完成。请新开一个 Codex 会话，旧会话中没有新工具。",
         "error": {
+          "beta_channel": "测试版不支持接入 AI 编辑器，请使用正式版。",
           "bad_action": "不允许此操作。",
           "bad_output": "未读取到结果，安装可能被中断。请重试；如仍失败，请发送诊断信息。",
           "canvas_incomplete": "插件缺少画布文件，Codex 里的工具仍可使用，但不显示画布。请在终端依次运行 codex plugin remove tavotto@tavotto 和 codex plugin add tavotto@tavotto，再重新安装。",
@@ -1391,6 +1407,7 @@
         "healthy": "各项都没问题，不用做任何事。",
         "running": "正在安装…",
         "step": {
+          "channel": "应用版本",
           "canvas": "画布文件",
           "codex_cli": "Codex 命令行",
           "engine": "Tavotto 引擎",
@@ -2056,6 +2073,7 @@
     "techDetails": "技术详情",
     "title": "设置",
     "update": {
+      "betaManual": "测试版暂不提供自动更新，如需新版本，请重新下载安装包。",
       "applyFailedRetry": "升级未完成，当前版本未变。可以再点一次「下载并升级」，或查看下方日志排查。",
       "autoCheck": "每天自动检查",
       "autoCheckRetry": "重新保存",
@@ -2310,6 +2328,7 @@
         "failed": "操作未能完成。"
       },
       "error": {
+        "beta_channel": "测试版不支持接入 AI 编辑器，请使用正式版。",
         "app_not_in_applications": "请先将 {{product}} 拖到「应用程序」文件夹并从那里打开，再接入 AI 编辑器。",
         "host_not_installed": "未找到 {{host}}。请安装并打开一次 {{host}}，然后重试。",
         "mcp_server_not_bundled": "当前版本的 {{product}} 不完整。请更新或重新安装 {{product}}。",
@@ -3401,5 +3420,31 @@
       "conflictTitle": "文件夹里已经有同名文件",
       "namesMore": "{{names}} 等另外 {{rest}} 个文件"
     }
+  },
+  "paletteLibrary": {
+    "titleNew": "新建配色",
+    "titleEdit": "编辑配色",
+    "titleBrowse": "配色库",
+    "mine": "我的配色",
+    "name": "名称",
+    "colors": "颜色",
+    "color": "颜色 {{index}}",
+    "addColor": "添加颜色",
+    "removeColor": "去掉颜色 {{index}}",
+    "paste": "粘贴色号或颜色代码",
+    "fromFile": "从文件导入",
+    "transition": "过渡",
+    "smooth": "平滑",
+    "stepped": "分段",
+    "reverse": "反转方向",
+    "count_other": "共 {{count}} 种颜色",
+    "unreadable": "未能识别其中的颜色，请检查内容后重试。",
+    "fileUnreadable": "未能从「{{name}}」中识别出颜色，请改为粘贴色号。",
+    "save": "保存",
+    "saveUse": "保存并使用",
+    "edit": "编辑",
+    "delete": "删除",
+    "deleted": "已删除「{{name}}」",
+    "undo": "撤销"
   }
 }

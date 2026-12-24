@@ -8,6 +8,7 @@ import os
 import subprocess
 import sys
 import tempfile
+import time
 import uuid
 from contextlib import ExitStack, contextmanager
 from functools import lru_cache
@@ -34,6 +35,8 @@ _TOKEN_QUERY = 0x0008
 _TOKEN_USER = 1
 _TOKEN_IS_APP_CONTAINER = 29
 _ERROR_ACCESS_DENIED = 5
+_ERROR_FILE_NOT_FOUND = 2
+_SYNCHRONIZE = 0x00100000
 _ERROR_INSUFFICIENT_BUFFER = 122
 _WAIT_OBJECT_0 = 0
 _WAIT_TIMEOUT = 0x102
@@ -125,6 +128,10 @@ def _apis():
     kernel.LocalFree.restype = _POINTER
     kernel.GetCurrentProcess.restype = _POINTER
     kernel.CloseHandle.argtypes = [_POINTER]
+    kernel.CreateMutexW.argtypes = [_POINTER, ctypes.c_int, _WIN_STRING]
+    kernel.CreateMutexW.restype = _POINTER
+    kernel.OpenMutexW.argtypes = [_DWORD, ctypes.c_int, _WIN_STRING]
+    kernel.OpenMutexW.restype = _POINTER
     kernel.InitializeProcThreadAttributeList.argtypes = [
         _POINTER,
         _DWORD,
@@ -235,25 +242,76 @@ def available() -> bool:
     return True
 
 
+_PROFILE_PREFIX = "Tavotto.OfflineReplay."
+#: 没有存活标记的配置还要放这么久才删：旧版本的进程不立标记，给它们正在跑的重放留足时间
+_STALE_PROFILE_SECONDS = 3600
+
+
+@contextmanager
+def _alive(kernel, name: str):
+    """在用标记：按配置名立一个命名互斥体。进程一死系统就收掉它，不靠谁来清理。"""
+    handle = kernel.CreateMutexW(None, False, f"Global\\{name.lower()}")
+    _win_checked(handle)
+    try:
+        yield
+    finally:
+        kernel.CloseHandle(ctypes.c_void_p(handle))
+
+
+def _in_use(kernel, name: str) -> bool:
+    handle = kernel.OpenMutexW(_SYNCHRONIZE, False, f"Global\\{name.lower()}")
+    if handle:
+        kernel.CloseHandle(ctypes.c_void_p(handle))
+        return True
+    # 打不开但不是「没有这个对象」（比如无权访问）：当作还在用，宁可留着
+    return ctypes.get_last_error() != _ERROR_FILE_NOT_FOUND
+
+
+def _sweep_stale_profiles(kernel, userenv) -> None:
+    """删掉以前被强杀的进程留下的一次性配置（正常退出、超时都已当场删）。
+    只删本模块起的名字、没有进程还在用、且放了一阵的。"""
+    local = os.environ.get("LOCALAPPDATA")
+    if not local:
+        return
+    expired = time.time() - _STALE_PROFILE_SECONDS
+    prefix = _PROFILE_PREFIX.lower()  # Windows 按小写建这个目录
+    for folder in Path(local, "Packages").glob("*"):
+        name = folder.name.lower()
+        unique = name.removeprefix(prefix)
+        ours = (
+            name.startswith(prefix) and len(unique) == 32 and set(unique) <= set("0123456789abcdef")
+        )
+        try:
+            if ours and folder.stat().st_ctime < expired and not _in_use(kernel, name):
+                userenv.DeleteAppContainerProfile(folder.name)
+        except OSError:
+            continue  # 清不掉不耽误这一次重放，下次再试
+
+
 @contextmanager
 def _profile(kernel, userenv, security):
-    name = f"Tavotto.OfflineReplay.{uuid.uuid4().hex}"
+    _sweep_stale_profiles(kernel, userenv)
+    name = f"{_PROFILE_PREFIX}{uuid.uuid4().hex}"
     sid, label = _POINTER(), _WIN_STRING()
-    status = userenv.CreateAppContainerProfile(
-        name, name, "Tavotto offline replay", None, 0, ctypes.byref(sid)
-    )
-    if status:
-        raise Unavailable(f"Creating an AppContainer returned 0x{status & 0xFFFFFFFF:08x}.")
-    try:
-        _win_checked(security.ConvertSidToStringSidW(sid, ctypes.byref(label)))
-        yield sid, label.value
-    finally:
-        if label:
-            kernel.LocalFree(ctypes.cast(label, _POINTER))
-        security.FreeSid(sid)
-        status = userenv.DeleteAppContainerProfile(name)
+    # 标记先立、后撤：配置存在的整段时间里它都在
+    with _alive(kernel, name):
+        status = userenv.CreateAppContainerProfile(
+            name, name, "Tavotto offline replay", None, 0, ctypes.byref(sid)
+        )
         if status:
-            raise Unavailable(f"Deleting the AppContainer returned 0x{status & 0xFFFFFFFF:08x}.")
+            raise Unavailable(f"Creating an AppContainer returned 0x{status & 0xFFFFFFFF:08x}.")
+        try:
+            _win_checked(security.ConvertSidToStringSidW(sid, ctypes.byref(label)))
+            yield sid, label.value
+        finally:
+            if label:
+                kernel.LocalFree(ctypes.cast(label, _POINTER))
+            security.FreeSid(sid)
+            status = userenv.DeleteAppContainerProfile(name)
+            if status:
+                raise Unavailable(
+                    f"Deleting the AppContainer returned 0x{status & 0xFFFFFFFF:08x}."
+                )
 
 
 def _current_user_sid(kernel, security) -> str:

@@ -978,8 +978,10 @@ export interface ColorKeyOwned {
 
 export interface ColorKeyTable {
   version: 1
-  /** 当前方案的目录 id */
+  /** 当前方案的目录 id；自建配色是 `user.` 开头的 id，颜色在 `custom` */
   scheme: string
+  /** 自建配色的快照（ADR 0210 修订 2026-12-24）：换一台机器、删掉那套配色之后，文档仍知道自己用的是什么颜色 */
+  custom?: { name: string; colors: string[] }
   keys: ColorKey[]
   owned: ColorKeyOwned[]
 }

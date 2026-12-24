@@ -201,6 +201,7 @@ from build_worker_runtime import (  # noqa: E402
     diff_collected_runtime,
     runtime_source_dir,
 )
+from tavotto.engine import brand, buildchannel  # noqa: E402
 
 
 def _runtime_is_current() -> str:
@@ -321,7 +322,16 @@ def main() -> None:
         default="app,dmg" if sys.platform == "darwin" else "nsis",
         help="Tauri bundler 目标（默认按平台）",
     )
+    ap.add_argument(
+        "--channel",
+        choices=buildchannel.PRODUCT_CHANNELS,
+        default=buildchannel.PRODUCT_STABLE,
+        help="产品通道（ADR 0234）：beta 打出与正式版并存的「Tavotto Beta」",
+    )
     args = ap.parse_args()
+    # 一个开关管两侧：sidecar 的标记（spec 读这个变量）与壳的叠加配置（下面的 --config），不可能只改一半
+    os.environ[buildchannel.ENV_PRODUCT_CHANNEL] = args.channel
+    app_name = brand.display_name(args.channel)
 
     # 发行链不许声明验收构建（engine/buildchannel.py）：验收产物只许出自 CI 的 e2e 腿
     release_chain_guard()
@@ -351,7 +361,7 @@ def main() -> None:
         ]
     )
 
-    sidecar = ROOT / "dist" / "Tavotto" / ("Tavotto.exe" if sys.platform == "win32" else "Tavotto")
+    sidecar = ROOT / "dist" / "Tavotto" / (app_name + (".exe" if sys.platform == "win32" else ""))
     if not sidecar.is_file():
         raise SystemExit(f"sidecar 产物缺失: {sidecar}")
     # spec 里那条 binaries 真的落到 _internal/ 了没有——这一步只花一次 stat，
@@ -435,6 +445,16 @@ def main() -> None:
         raise SystemExit(
             f"tavotto-cli 报告本包不是发行构建（退出码 {probe.returncode}，输出 {probe.stdout.strip()!r}）："
             "发行链产物必须是发行构建，见 engine/buildchannel.py"
+        )
+
+    # 真产物自报产品通道：测试版的标记没带上时会报 stable——那种包会用正式版的数据目录，绝不能打出去
+    want = f"{args.channel} {brand.desktop_bundle_id(args.channel)}"
+    probe = subprocess.run(  # noqa: S603
+        [str(cli), "--product-channel-selftest"], capture_output=True, text=True, timeout=120
+    )
+    if probe.returncode != 0 or probe.stdout.strip() != want:
+        raise SystemExit(
+            f"tavotto-cli 报告的产品通道不对（退出码 {probe.returncode}，输出 {probe.stdout.strip()!r}，应为 {want!r}）"
         )
 
     # PyNaCl 的原生 CFFI 依赖只有成品里真验签才能验证，doctor 不触发它。
@@ -522,6 +542,7 @@ def main() -> None:
     if arch_config:
         print(f"* macOS x86_64：叠 {INTEL_TAURI_CONFIG.name}（最低系统 15.0）")
     cmd += arch_config
+    cmd += tauri_channel_config(args.channel)
     run(cmd)
     out = ROOT / "src-tauri" / "target" / "release" / "bundle"
     if sys.platform == "darwin":
@@ -596,6 +617,15 @@ def main() -> None:
 #: Intel 腿叠在 tauri.conf.json 上的配置（最低 macOS 15.0；ADR 0072 §2）。**与 desktop-tauri.yml 同一个文件**：
 #: CI 与本地构建走同一条判据，不然本地 Intel 构建拿到的是 Apple Silicon 的 14.0（Codex #539）。
 INTEL_TAURI_CONFIG = ROOT / "src-tauri" / "tauri.intel.conf.json"
+
+
+#: 测试版叠在 tauri.conf.json 上的配置（标识、应用名、图标、不带更新地址；ADR 0234）
+BETA_TAURI_CONFIG = ROOT / "src-tauri" / "tauri.beta.conf.json"
+
+
+def tauri_channel_config(channel: str) -> list[str]:
+    """按产品通道挑叠加配置：正式版什么都不叠。"""
+    return ["--config", str(BETA_TAURI_CONFIG)] if channel == buildchannel.PRODUCT_BETA else []
 
 
 def tauri_arch_config(system: str | None = None, machine: str | None = None) -> list[str]:

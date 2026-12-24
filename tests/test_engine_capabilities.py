@@ -85,8 +85,8 @@ def test_the_version_endpoint_advertises_every_capability_and_nothing_private(cl
         tavotto_app.DESKTOP_REMOTE_WINDOW_FEATURE,
         *capabilities.FEATURES,
     ]
-    # 公开端点：只说「这一版会什么」
-    assert set(body) == {"build", "version", "features"}
+    # 公开端点：只说「这一版是什么、会什么」（正式版 / 测试版与应用名是产物自己的常量，ADR 0234）
+    assert set(body) == {"build", "version", "channel", "app_name", "features"}
 
 
 def test_capability_names_are_stable_kebab_tokens():

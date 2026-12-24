@@ -259,7 +259,13 @@
       "auto": "自动",
       "equal": "等比",
       "custom": "自定义"
-    }
+    },
+    "cmapMine": "我的配色",
+    "cmapSequential": "连续",
+    "cmapDiverging": "发散",
+    "cmapCyclic": "循环",
+    "cmapBuiltin": "Matplotlib 内置",
+    "cmapReverse": "反转方向"
   },
   "brush": {
     "pick": "从「{{name}}」吸取",

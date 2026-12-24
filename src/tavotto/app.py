@@ -1364,6 +1364,9 @@ def api_version():
         {
             "build": build,
             "version": engine_updater.current_version(),
+            # 产品通道与应用名（ADR 0234）：关于页的版本兜底走这里
+            "channel": engine_brand.CHANNEL,
+            "app_name": engine_brand.display_name(),
             "features": [DESKTOP_REMOTE_WINDOW_FEATURE, *engine_capabilities.features()],
         }
     )
@@ -27366,6 +27369,8 @@ def _updater_disabled_in_desktop():
         return jsonify(
             {
                 "desktop": True,
+                "channel": engine_brand.CHANNEL,
+                "app_name": engine_brand.display_name(),
                 "auto_check": False,
                 # 唯一桌面还认的更新偏好：查到新版是否后台下载（壳侧下载，见 update-channel.md）
                 "auto_download": engine_updater.settings()["auto_download"],
@@ -27384,7 +27389,13 @@ def api_update_check():
     if resp := _updater_disabled_in_desktop():
         return resp
     force = request.args.get("force") in ("1", "true", "yes")
-    return jsonify(engine_updater.check(force=force))
+    return jsonify(
+        {
+            **engine_updater.check(force=force),
+            "channel": engine_brand.CHANNEL,
+            "app_name": engine_brand.display_name(),
+        }
+    )
 
 
 @app.patch("/api/update/settings")
