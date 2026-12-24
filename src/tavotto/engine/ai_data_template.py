@@ -1505,12 +1505,20 @@ def build_legend(ax, loc=None, outside=False, fontsize=None, ncol=None):
 
 def plot_share(fig, ax):
     """排完版（`tight_layout`）之后，绘图区占画布的比例：高度占画布高度的比例，与（每个坐标区的）宽度占画布宽度 / 坐标区个数的比例，取小的那个——
-    图例太宽把坐标区挤窄，同样算挤扁。只是量：量完把子图边距还原，图不因为这一问而变。"""
+    图例太宽把坐标区挤窄，同样算挤扁。放在上方的图例比坐标区还宽 = 0：它左对齐在坐标区上，
+    每排一次版坐标区就再让出一截，几次就缩成一条，第一次量到的大小不算数。只是量：量完把子图边距还原，图不因为这一问而变。"""
     names = ("left", "right", "bottom", "top", "wspace", "hspace")
     saved = {k: getattr(fig.subplotpars, k) for k in names}
     fig.tight_layout()
     fig.draw_without_rendering()
     share = min(ax.bbox.height / fig.bbox.height, ax.bbox.width * len(fig.axes) / fig.bbox.width)
+    leg = ax.get_legend()
+    if (
+        leg is not None
+        and getattr(ax, "_tavotto_legend", None) in (None, "above")
+        and leg.get_window_extent().width > ax.bbox.width + 1
+    ):
+        share = 0.0
     fig.subplots_adjust(**saved)
     return share
 
@@ -1597,6 +1605,10 @@ def place_legends(fig, floor=None, max_width=None):
             continue
         fig.draw_without_rendering()
         if not legend_hits_data(ax, leg):
+            box = leg.get_window_extent()
+            # 脚本先摆到上方的（几列并排的比较图）：不压数据，但比坐标区还宽，同样要换摆法
+            if box.y0 >= ax.bbox.y1 - 1 and box.width > ax.bbox.width + 1:
+                outside.append(ax)
             continue
         for loc in inside:
             leg = build_legend(ax, loc=loc)

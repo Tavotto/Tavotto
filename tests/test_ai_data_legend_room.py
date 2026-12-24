@@ -364,3 +364,59 @@ def test_when_even_the_capped_width_cannot_hold_the_legend_it_falls_back_to_abov
     assert _legend_clear(m)
     assert m["legends"][0]["box"][1] >= m["axes"][0][3] - 1  # 在坐标区上方
     assert m["legends"][0]["size"] >= 6.0
+
+
+LONG_NAMES = (
+    "normal · % of cells with indicated ER morphology",
+    "abnormal · % of cells with indicated ER morphology",
+)
+
+
+def _long_named_figure(max_width=None):
+    """两条很长的图例名、几个要斜放的类别名：图例比坐标区宽，坐标区一开始却仍占画布四成以上。返回 (画布 px, 坐标区框, 图例框, 图例字号)。"""
+    matplotlib = pytest.importorskip("matplotlib")
+    matplotlib.use("Agg")
+    import warnings
+
+    import matplotlib.pyplot as plt
+
+    from tavotto.engine import ai_data_template as tpl
+
+    with plt.rc_context({"font.size": 8, "legend.fontsize": 8}), warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        fig, ax = plt.subplots(figsize=(80 / 25.4, 60 / 25.4))
+        for k, name in enumerate(LONG_NAMES):
+            ax.plot(range(6), [90 - 80 * ((i + k) % 2) for i in range(6)], "o", label=name)
+        ax.set_xticks(range(6))
+        ax.set_xticklabels(["WT", "DKO", *(f"DKO+ATL1_{s}" for s in ("a", "S398Y", "N440T", "P"))])
+        ax.legend(frameon=False)
+        fig.tight_layout()
+        tpl.build_legend(ax, outside=True)
+        tpl.fit_fonts(fig, None if max_width is None else 6.0, max_width=max_width)
+        fig.draw_without_rendering()
+        leg = ax.get_legend()
+        out = (
+            fig.bbox.frozen(),
+            ax.bbox.frozen(),
+            leg.get_window_extent().frozen(),
+            leg.get_texts()[0].get_fontsize(),
+        )
+        assert [t.get_text() for t in leg.get_texts()] == list(LONG_NAMES)
+        plt.close("all")
+    return out
+
+
+def test_long_names_neither_leave_the_canvas_nor_squeeze_the_plot():
+    """图例比坐标区宽：每排一次版坐标区就再让出一截，最后缩成一条。换到右侧后坐标区保持宽度、图例整条在画布里。"""
+    canvas, plot, box, size = _long_named_figure()
+    assert plot.width / canvas.width >= LEAST and plot.height / canvas.height >= LEAST
+    assert box.x0 >= plot.x1 - 1 and box.x1 <= canvas.x1 + 1
+    assert size >= 6.0
+
+
+def test_long_names_under_a_width_cap_stay_inside_the_canvas():
+    """期刊写了图宽、右侧放不下：图例留在上方，退字号到不低于下限；画布不超过上限。"""
+    cap = 84 / 25.4
+    canvas, plot, _box, size = _long_named_figure(max_width=cap)
+    assert canvas.width <= cap * 100 + 1
+    assert size >= 6.0 and plot.width / canvas.width >= LEAST
