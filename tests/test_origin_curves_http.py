@@ -322,6 +322,33 @@ def _line_drawing(mode, xs, ys, *, head=0, tip=None, dash=0, width=1500):
     return frame(header) + b"\0" + frame(body) + bytes(4) + b"\n" + bytes(3)
 
 
+def _palette_drawing():
+    data = bytearray(180)
+    data[:12] = bytes.fromhex("6f627a340000010030000000")
+    data[24:28] = bytes.fromhex("02200030")
+    struct.pack_into("<I", data, 112, len(data) - 116)
+    data[116:128] = bytes.fromhex("69111111060001000c000000")
+    struct.pack_into("<6I", data, 144, 0, 2, 8, 0, 0, 12)
+    data[168:] = bytes.fromhex("9900ff01 00000000 ff000001")
+    header = bytearray(133)
+    header[2], header[35], header[40], header[41] = 0x23, 0x48, 1, 1
+    header[70:79] = b"SPECTRUM1"
+    struct.pack_into("<4h", header, 3, 100, 200, 200, 800)
+    struct.pack_into("<2d", header, 19, 0.75, 0.25)
+    struct.pack_into("<H", header, 37, len(data))
+    packet = originpack.literal_runs(header)
+    return (
+        b"\x80"
+        + opju.encode_varint(len(packet))
+        + packet
+        + b"\0\x80\0"
+        + opju.encode_lz4_object(data)
+        + bytes(4)
+        + b"\n"
+        + bytes(3)
+    )
+
+
 def _with_drawings(*lines):
     raw = (Path(__file__).parent / "fixtures/origin/originlab/XXXYPlots.opju").read_bytes()
     (_, _, (layer,), stop), *_ = originchart.select_page(raw, None)
@@ -731,11 +758,11 @@ def test_archived_scatter_page_owns_caption_mode_and_group_head_owns_pens(
     assert _render(client, cold["chart"], cold["overrides"], file=fresh)["svg"] == shown["svg"]
 
 
-@pytest.mark.parametrize("drawing", ["line", "arrow"])
+@pytest.mark.parametrize("drawing", ["palette", "line", "arrow"])
 def test_archived_line_page_adopts_its_drawings_before_saving(project, monkeypatch, drawing):
     client, _ = project
     line = _line_drawing(2, [9, 9], [0, 400])
-    parts = [line]
+    parts = [_palette_drawing()] if drawing == "palette" else [line]
     if drawing == "arrow":
         parts.insert(0, _line_drawing(2, [8, 4], [125, 520], tip=(2500, 5000)))
     raw = _with_drawings(*parts)
@@ -748,6 +775,7 @@ def test_archived_line_page_adopts_its_drawings_before_saving(project, monkeypat
                 *a,
                 **kw,
                 saved_segments={"axis": int(drawing == "arrow")},
+                native_palette=False,
             ),
         )
         file, panel = import_origin_page(client, "archive.opju", raw)
@@ -761,11 +789,21 @@ def test_archived_line_page_adopts_its_drawings_before_saving(project, monkeypat
     assert reply.status_code == 409 and reply.get_json()["code"] == "origin_copy_drawing_layout"
     upgrade = reply.get_json()["params"]
     fresh, cold, preview = _save_source_preview(client, file, panel, edits, upgrade)
-    lines = cold["chart"]["model"]["axes"][0]["direction_arrows"]
-    assert lines[0]["end"] == [9, 400]
-    if drawing == "arrow":
-        assert lines[0]["pen"]["linewidth"] == 4.5 and lines[0]["head_pt"] == [0, 0]
-        assert lines[1]["end"] == [4, 520] and lines[1]["pen"]["linewidth"] == 3
+    if drawing == "palette":
+        svg = ET.fromstring(preview["svg"])
+        cells = list(next(g for g in svg.iter() if g.get("id", "").endswith("_page_palette")))
+        assert [cell.get("fill") for cell in cells] == ["#9900FF", "#000000", "#FF0000"]
+        _, _, width, height = map(float, svg.get("viewBox").split())
+        assert float(cells[0].get("x")) + float(cells[0].get("width")) == pytest.approx(
+            width * 0.75
+        )
+        assert float(cells[0].get("y")) == pytest.approx(height * 0.25)
+    else:
+        lines = cold["chart"]["model"]["axes"][0]["direction_arrows"]
+        assert lines[0]["end"] == [9, 400]
+        if drawing == "arrow":
+            assert lines[0]["pen"]["linewidth"] == 4.5 and lines[0]["head_pt"] == [0, 0]
+            assert lines[1]["end"] == [4, 520] and lines[1]["pen"]["linewidth"] == 3
     assert cold["chart"]["model"]["series"][0]["style"]["color"] == "#7D29AB"
     assert _render(client, cold["chart"], cold["overrides"], file=fresh)["svg"] == preview["svg"]
 
@@ -2008,6 +2046,331 @@ def test_delaunay_topology_follows_observations_through_native_copy(project):
         new_edges,
     )
     assert fixture.read_bytes() == original
+
+
+def test_before_after_bars_keep_scores_names_and_native_group_style(project):
+    client, _ = project
+    raw = (Path(__file__).parent / "fixtures/origin/originlab/BeAfBar.opju").read_bytes()
+
+    def upload(name, data):
+        return import_origin_page(client, f"{name}.opju", data)
+
+    def check(rendered, changed):
+        root = ET.fromstring(rendered["svg"])
+
+        def element(gid, tag):
+            return root.find(f".//*[@id='{gid}']/{NS}{tag}")
+
+        # Independent native page coordinates from Origin Viewer's EMF, in points.
+        bounds = (
+            [[211.44, 506.04, 279.60, 523.20], [542.04, 508.08, 660.00, 521.04]]
+            if changed
+            else [[198.84, 506.04, 279.60, 523.20], [542.04, 506.04, 635.16, 523.20]]
+        )
+        for axis, expected in enumerate(bounds):
+            path = element(f"axes_{axis}.barseries_0.bar_0", "path")
+            numbers = [float(v) for v in path.get("d").split() if v not in ("M", "L", "z")]
+            xs, ys = numbers[::2], numbers[1::2]
+            assert [min(xs), min(ys), max(xs), max(ys)] == pytest.approx(expected, abs=0.12)
+        captions = [t.text for t in root.iter(NS + "text")]
+        assert len(captions) == 81
+        assert captions.count("Amy-L" if changed else "Amy") == 2
+        assert element("fig.texts_1", "text").text == ("13.5" if changed else "12")
+        assert element("fig.texts_22", "text").text == ("19" if changed else "15")
+        assert element("fig.texts_21", "text").text == (
+            "Updated score" if changed else "Post-module Score"
+        )
+        paint = [node.get("id") for node in root.iter() if node.get("id")]
+        outlines = [paint.index(f"axes_2.lines_{i}") for i in range(20, 60)]
+        connectors = [paint.index(f"axes_2.lines_{i}") for i in range(20)]
+        assert max(outlines) < min(connectors)
+        assert max(connectors) < min(paint.index(f"axes_2.lines_{i}") for i in (60, 61))
+        for index in (60, 61):
+            uses = list(root.find(f".//*[@id='axes_2.lines_{index}']").iter(NS + "use"))
+            assert len(uses) == 20
+            href = uses[0].get("{http://www.w3.org/1999/xlink}href")
+            glyph = root.find(f".//*[@id='{href[1:]}']")
+            assert "stroke:" not in uses[0].get("style", "") + glyph.get("style", "")
+            if index == 60 and changed:
+                # An independently edited name-bearing scatter keeps its own size and shape.
+                assert glyph.get("d").split().count("M") == 2
+            else:
+                # The native 1 pt circle spans ten 600-dpi device units and has no border.
+                radius = float(glyph.get("d").split()[2])
+                assert 2 * radius == pytest.approx(1.2, abs=0.05)
+        for i in range(20):
+            path = element(f"axes_2.lines_{i}", "path")
+            assert ("stroke: #912a45" if changed else "stroke: #000000") in path.get("style")
+        if changed:
+            assert element("fig.texts_2", "text").text == "13.12346"
+            assert element("fig.texts_23", "text").text == "1.23457E−4"
+            markers = [root.find(f".//*[@id='axes_2.lines_{i}']//{NS}use") for i in range(20, 60)]
+            elements = {e["gid"]: e for e in rendered["manifest"]["elements"]}
+            for i, marker in enumerate(markers):
+                fields = elements[f"axes_2.lines_{20 + i}"]["editable"]
+                choice = next(field for field in fields if field["prop"] == "marker")
+                assert choice["value"] == "*" and choice["marker_current"]["kind"] == "path"
+                assert ("#515151" if i < 20 else "#184eb2") in marker.get("style").lower()
+                href = marker.get("{http://www.w3.org/1999/xlink}href")
+                glyph = root.find(f".//*[@id='{href[1:]}']")
+                vertices = [float(v) for v in glyph.get("d").split() if v not in ("M", "L", "z")]
+                # The eighth native glyph has four component strokes. Both sets of
+                # twenty endpoints follow the final choice, keeping their own ink.
+                assert glyph.get("d").split().count("M") == 4
+                assert max(vertices[::2]) - min(vertices[::2]) == pytest.approx(3.645, abs=0.01)
+
+    asset, page = upload("BeforeAfter", raw)
+    chart, patches = page["chart"], page["overrides"].copy()
+    model = chart["model"]
+    assert len(model["axes"]) == 3
+    bars = [s for s in model["series"] if s.get("orientation") == "horizontal"]
+    assert [s["fill_scale"]["column"] for s in bars] == ["Book1_B@2", "Book1_D@2"]
+    (pairs,) = (s for s in model["series"] if "marker_gap" in s.get("row_groups", {}))
+    assert pairs["row_groups"]["profile_columns"] == ["Book1_E@2", "Book1_F@2"]
+    check(_render(client, chart, patches, file=asset), False)
+    columns = {
+        k: model["dataset"]["columns"][k].copy() for k in (f"Book1_{key}@2" for key in "ABCDEFGH")
+    }
+    columns["Book1_B@2"][0], columns["Book1_D@2"][0] = 13.5, 19
+    columns["Book1_B@2"][1], columns["Book1_D@2"][1] = 13.123456789012, 0.000123456789012
+    columns["Book1_A@2"][0] = columns["Book1_C@2"][7] = "Amy-L"
+    table = worksheet_tsv(columns)
+    bound = post_origin_binding(client, asset, chart, dataset_text=table)
+    assert bound.status_code == 200, bound.get_json()
+    chart = bound.get_json()
+    patches.extend(
+        dict(gid=gid, prop=prop, value=value)
+        for gid, prop, value in (
+            ("axes_0", "xlim", [0, 40]),
+            ("axes_1.barseries_0", "bar_thickness", 0.6),
+            ("fig.texts_21", "text", "Updated score"),
+            ("axes_2.lines_6", "color", "#912a45"),
+            ("axes_2.lines_12", "linewidth", 12),
+            ("axes_2.lines_23", "markersize", 3),
+            ("axes_2.lines_41", "color", "#184eb2"),
+            ("axes_2.lines_23", "marker", "o"),
+            ("axes_2.lines_54", "marker", "*"),
+            ("axes_2.lines_60", "marker", "+"),
+            ("axes_2.lines_60", "markersize", 4),
+        )
+    )
+    hot = _render(client, chart, patches, file=asset)
+    check(hot, True)
+    saved = post_origin_copy(client, asset, page, chart=chart, patches=patches, render=hot)
+    assert saved.status_code == 201, saved.get_json()
+    receipt = saved.get_json()
+    new_asset, cold = upload("Reopened", read_origin_copy(receipt))
+    assert cold["chart"]["model"]["dataset"] == chart["model"]["dataset"]
+    check(_render(client, cold["chart"], cold["overrides"], file=new_asset), True)
+
+
+@pytest.mark.parametrize("archive", ["early-pairs", "shared-endpoints", "independent-scatters"])
+def test_archived_pair_marker_edits_survive_the_verified_preview(project, monkeypatch, archive):
+
+    client, _ = project
+    fixture = Path(__file__).parent / "fixtures/origin/originlab/BeAfBar.opju"
+    original = fixture.read_bytes()
+    read = originchart.import_selected_page
+
+    def prior(*args, **kwargs):
+        source, chart, edits, omissions = read(*args, **kwargs)
+        for sr in chart["model"]["series"]:
+            if archive != "independent-scatters" and sr.pop("marker_geometry", None):
+                del sr["style"]["markeredgewidth"]
+            group = sr.get("row_groups", {})
+            group.pop("zorder", None)
+            symbols = group.get("symbols")
+            if symbols and archive == "early-pairs":
+                symbols.update(markers=originrowgroups.filled_markers(), fixed_shape="s")
+                sr["style_sources"].pop("marker", None)
+        return source, chart, edits, omissions
+
+    with monkeypatch.context() as mp:
+        mp.setattr(originchart, "import_selected_page", prior)
+        uploaded = client.post("/api/assets/import?name=archived.opju", data=original)
+    assert uploaded.status_code == 201, uploaded.get_json()
+    asset = uploaded.get_json()
+    page = asset["imported_chart"]
+    chart = page["chart"]
+    edits = [*page["overrides"], dict(gid="fig.texts_21", prop="text", value="Retained score")]
+    if archive != "early-pairs":
+        edits.append(dict(gid="axes_2.lines_45", prop="marker", value="*"))
+
+    def save():
+        rendered = _render(client, chart, edits, file=asset["id"])
+        return post_origin_copy(
+            client, asset["id"], page, chart=chart, patches=edits, render=rendered
+        )
+
+    reply = save()
+    assert reply.status_code == 409, reply.get_json()
+    body = reply.get_json()
+    assert body["code"] == "origin_copy_symbol_layout", body
+    updates = body["params"]["symbols"]
+    assert len(updates) == (2 if archive == "independent-scatters" else 4)
+    for sr in chart["model"]["series"]:
+        sr.update(updates.get(sr["id"], {}))
+    saved = save()
+    assert saved.status_code == 201, saved.get_json()
+    receipt = saved.get_json()
+    raw = read_origin_copy(receipt)
+    result = client.post("/api/assets/import?name=saved.opju", data=raw).get_json()
+    reopened = result["imported_chart"]
+    cold = _render(client, reopened["chart"], reopened["overrides"], file=result["id"])
+    assert _values(_element(cold, "fig.texts_21"))["text"] == "Retained score"
+    assert _values(_element(cold, "axes_2.lines_25"))["marker"] == (
+        "s" if archive == "early-pairs" else "*"
+    )
+    assert fixture.read_bytes() == original
+
+
+def test_paired_observations_keep_each_ordinate_through_native_copy(project):
+
+    client, _ = project
+    original = (Path(__file__).parent / "fixtures/origin/originlab/BeAf2Ys.opju").read_bytes()
+
+    def upload(name, raw):
+        return import_origin_page(client, f"{name}.opju", raw)
+
+    def check_third_row(render, expected, ink):
+        svg = ET.fromstring(render["svg"])
+        rows = [svg.find(f".//*[@id='axes_0.lines_{i}']") for i in range(7)]
+        assert all(row is not None and len(list(row.iter(NS + "use"))) == 2 for row in rows)
+        path = rows[2].find(NS + "path")
+        assert "stroke: " + ink in path.get("style").lower()
+        xy = [float(v) for v in path.get("d").split() if v not in ("M", "L")]
+        # Independent coordinates measured from the free Viewer's vector page, in points.
+        assert xy == pytest.approx(expected, abs=0.065)
+
+    asset, page = upload("BeforeAfter", original)
+    chart = page["chart"]
+    model = chart["model"]
+    (series,) = model["series"]
+    assert series["row_groups"]["profile_axes"] == ["axis", "right"]
+    assert series["row_groups"]["profile_columns"] == ["Book1_A", "Book1_B"]
+    assert "column" not in series["row_groups"]
+    assert [a["ylim"] for a in model["axes"]] == [[-3, 9], [0, pytest.approx(0.6)]]
+    check_third_row(
+        _render(client, chart, page["overrides"], file=asset),
+        [269.88, 110.28, 533.04, 455.76],
+        "#666699",
+    )
+    for owners in (["axis"], ["axis", "unknown"]):
+        invalid = copy.deepcopy(model)
+        invalid["series"][0]["row_groups"]["profile_axes"] = owners
+        with pytest.raises(chartmodel.ChartModelError, match="unresolved profile ordinate"):
+            chartmodel.validate_model(invalid)
+
+    columns = model["dataset"]["columns"]
+    before, after = (columns[k].copy() for k in ("Book1_A", "Book1_B"))
+    before[2], after[2] = 4.25, 0.625
+    text = "\n".join(
+        ["Book1_A\tBook1_B", *(f"{x}\t{y}" for x, y in zip(before, after, strict=True))]
+    )
+    bound = post_origin_binding(client, asset, chart, dataset_text=text)
+    assert bound.status_code == 200, bound.get_json()
+    chart = bound.get_json()
+    patches = [
+        *page["overrides"],
+        dict(gid="axes_0", prop="ylim", value=[-5, 10]),
+        dict(gid="axes_1", prop="ylim", value=[0, 1]),
+        dict(gid="axes_0.lines_2", prop="color", value="#a81959"),
+    ]
+    hot = _render(client, chart, patches, file=asset)
+    expected = [269.88, 231.24, 533.04, 227.64]
+    check_third_row(hot, expected, "#a81959")
+    saved = post_origin_copy(client, asset, page, chart=chart, patches=patches, render=hot)
+    assert saved.status_code == 201, saved.get_json()
+    receipt = saved.get_json()
+    fresh, cold = upload("Reopened", read_origin_copy(receipt))
+    assert cold["chart"]["model"]["dataset"]["columns"] == chart["model"]["dataset"]["columns"]
+    check_third_row(
+        _render(client, cold["chart"], cold["overrides"], file=fresh), expected, "#a81959"
+    )
+
+
+def test_measurement_profiles_bind_rows_and_roundtrip_native_pens(project):
+
+    client, _ = project
+    raw = (Path(__file__).parent / "fixtures/origin/originlab/Schoeller.opju").read_bytes()
+
+    def upload(name, blob):
+        return import_origin_page(client, f"{name}.opju", blob)
+
+    asset, page = upload("Schoeller", raw)
+    chart = page["chart"]
+    model = chart["model"]
+    (series,) = model["series"]
+    group = series["row_groups"]
+    names = group["profile_columns"]
+    assert names == [f"Book1_{key}" for key in "BCDEFGH"]
+    assert model["axes"][0]["yscale"] == "log"
+    assert model["axes"][0]["ylabel"] == "Ca (meq/L)"
+    assert [e["member"] for e in chart["binding"]["legend"][0]["entries"]] == list(range(9))
+    table = {k: model["dataset"]["columns"][k].copy() for k in [group["column"], *names]}
+    table["Book1_A"][4] = "P-05α"
+    table["Book1_D"][4] = 3.21
+    rows = [
+        "\t".join(table),
+        *("\t".join(map(str, row)) for row in zip(*table.values(), strict=True)),
+    ]
+    response = post_origin_binding(client, asset, chart, dataset_text="\n".join(rows))
+    assert response.status_code == 200, response.get_json()
+    chart = response.get_json()
+    edits = [
+        *page["overrides"],
+        dict(gid="axes_0.lines_4", prop="color", value="#167070"),
+        dict(gid="axes_0.lines_3", prop="marker", value="o"),
+        dict(gid="axes_0.lines_2", prop="markersize", value=11),
+        dict(gid="axes_0.lines_1", prop="linewidth", value=3.5),
+    ]
+    hot = _render(client, chart, edits, file=asset)
+    response = post_origin_copy(client, asset, page, chart=chart, patches=edits, render=hot)
+    assert response.status_code == 201, response.get_json()
+    receipt = response.get_json()
+    fresh, cold = upload("Reopen", read_origin_copy(receipt))
+    reopened = cold["chart"]["model"]
+    (series,) = reopened["series"]
+    group = series["row_groups"]
+    for key, values in table.items():
+        assert reopened["dataset"]["columns"][key] == values
+    assert group["symbols"]["fixed_shape"] == "o"
+    assert group["colors"][4].lower() == "#167070"
+    assert series["style"] == {"linewidth": 3.5, "markersize": 11}
+    xs, ys = chartmodel.series_coordinates(series, reopened["dataset"]["columns"])
+    assert xs == list(range(1, 8)) * 9
+    assert ys == [v for row in zip(*(table[k] for k in names), strict=True) for v in row]
+    replay = _render(client, cold["chart"], cold["overrides"], file=fresh)
+    assert _values(_element(replay, "axes_0.legend.texts_4"))["text"] == "P-05α"
+    for i in range(9):
+        gid = f"axes_0.lines_{i}"
+        assert _values(_element(hot, gid)) == _values(_element(replay, gid))
+
+
+def test_repeated_well_name_has_two_disconnected_profiles_and_one_legend_key(project):
+    from tavotto.engine import origincategories, originchart, originwrite
+
+    raw = (Path(__file__).parent / "fixtures/origin/originlab/Schoeller.opju").read_bytes()
+    _, _, records, _ = originchart.select_page(raw, None)
+    changed = originwrite._assemble(
+        raw, origincategories.rewrite(raw, records["Book1_A"], {4: "TBA-30"})
+    )
+    client, _ = project
+    response = client.post("/api/assets/import?name=Shared.opju", data=changed)
+    assert response.status_code == 201, response.get_json()
+    asset = response.get_json()
+    page = asset["imported_chart"]
+    replay = _render(client, page["chart"], page["overrides"], file=asset["id"])
+    group = ET.fromstring(replay["svg"]).find(".//*[@id='axes_0.lines_0']")
+    assert group is not None
+    path = group.find(NS + "path").get("d").split()
+    assert path.count("M") == 2 and path.count("L") == 12
+    assert len(list(group.iter(NS + "use"))) == 14
+    assert [_values(_element(replay, f"axes_0.legend.texts_{i}"))["text"] for i in (0, 4, 8)] == [
+        "TBA-30",
+        "TBA-11",
+        "@@@",
+    ]
 
 
 def test_origin_prediction_ellipses_follow_their_scatter_through_native_copy(project):

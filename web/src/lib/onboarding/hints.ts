@@ -494,6 +494,8 @@ export function startHintEngine(): () => void {
     issues.some((i) => i.objectRef.objectId !== null)
   const unsubValidation = useValidationStore.subscribe((s, prev) => {
     if (s.ready && locatable(s.issues) && !locatable(prev.issues)) showHint('problem_found')
+    // 问题已经没了（自动修好 / 用户改掉）：这句话不再成立，收起
+    else if (s.ready && !locatable(s.issues) && useHintStore.getState().current === 'problem_found') useHintStore.getState().dismiss()
   })
   // 锚点跟着走：右栏收起 / 被抽屉互斥收掉时，锚在它上面的提示一并收起（不留悬浮孤岛）
   const unsubUi = useUiStore.subscribe(() => {

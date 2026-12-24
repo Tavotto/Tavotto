@@ -190,6 +190,7 @@ def validate_rebound_edit_ownership(previous: object, current: dict, overrides: 
                 or axis.get("identity_line")
                 or axis.get("power_guides")
                 or axis.get("bound_guides")
+                or axis.get("mean_markers")
                 # Page-drawing arrows (those with a coordinate space) are
                 # appended after every series; data arrows precede them.
                 or any("space" in arrow for arrow in axis.get("direction_arrows", ()))
@@ -209,7 +210,22 @@ def validate_rebound_edit_ownership(previous: object, current: dict, overrides: 
             bar_rows = None
             if item["kind"] == "bar":
                 columns = model["dataset"]["columns"]
-                bar_rows = len(columns[item["y"]])
+                if histogram := item.get("sample_histogram"):
+                    # A bar represents a bin, not a worksheet row. Only individual
+                    # rectangle edits can be reassigned when the bin grid moves.
+                    bar_rows = ("histogram", item["x"], histogram["step"])
+                    if any(
+                        e["gid"].startswith(f"axes_{axis_index}.barseries_") and ".bar_" in e["gid"]
+                        for e in overrides
+                    ):
+                        centres, _ = chartmodel.series_coordinates(item, columns)
+                        bar_rows += (
+                            (tuple(centres),)
+                            if histogram.get("normalization") == "count"
+                            else (centres[0], len(centres))
+                        )
+                else:
+                    bar_rows = len(columns[item["y"]])
             topology = (
                 bool(item.get("yerr")),
                 bar_rows,

@@ -64,7 +64,7 @@
     "spacingV": "垂直间距",
     "spacingVTitle": "垂直间距，第一个对象不动",
     "title": "对齐到画布",
-    "titleMulti_other": "排列 · 已选 {{count}} 个",
+    "titleMulti": "排列",
     "ungroup": "取消成组",
     "ungroupTip": "解散选区里的组",
     "uniform": "统一",
@@ -153,19 +153,15 @@
     "presetGroup": "页面预设",
     "presets": {
       "double": {
-        "hint": "{{w}} mm，按当前出版规范的双栏宽",
         "label": "双栏"
       },
       "full": {
-        "hint": "180×240 mm，整页版心",
         "label": "整页"
       },
       "single": {
-        "hint": "{{w}} mm，按当前出版规范的单栏宽",
         "label": "单栏"
       },
       "square": {
-        "hint": "100×100 mm",
         "label": "方形"
       }
     },
@@ -186,8 +182,9 @@
     "transparent": "透明",
     "transparentBg": "透明背景",
     "viewAids": "辅助显示",
-    "singleEdit": "单图编辑",
-    "singleNote": "按原图尺寸，不缩放",
+    "viewMode": "显示方式",
+    "viewFigure": "单图",
+    "viewPage": "页面",
     "sizeMeta": "{{w}} × {{h}} mm",
     "preset": "预设",
     "presetCustom": "自定义",
@@ -227,7 +224,6 @@
     },
     "hatchPattern": "纹理 {{value}}",
     "scriptOriginal": "脚本原始值",
-    "legendCustomHint": "图例在自定义位置；选任一预设即可复位。",
     "switchOff": "{{label}}：关（点击开启）",
     "switchOn": "{{label}}：开（点击关闭）",
     "tickSpineDiagram": "刻度与边框状态图",
@@ -248,7 +244,6 @@
     "legendAnchorLabel": "锚点",
     "legendAnchorX": "锚点 x（容器分数）",
     "legendAnchorY": "锚点 y（容器分数）",
-    "legendOutsideOverflowHint": "放到外面可能超出图幅，检查会提示。",
     "legendOutside": {
       "rightTop": "右侧上",
       "rightCenter": "右侧中",
@@ -480,6 +475,12 @@
     "legendTitleNamed": "图例标题 “{{value}}”",
     "line": "曲线 {{value}}",
     "lineNamed": "曲线 “{{value}}”",
+    "summaryLine": "汇总线",
+    "summaryLineNamed": "汇总线 “{{value}}”",
+    "fitLine": "拟合线",
+    "fitLineNamed": "拟合线 “{{value}}”",
+    "identityLine": "y = x 参考线",
+    "identityLineNamed": "y = x 参考线 “{{value}}”",
     "scatterNamed": "散点 “{{value}}”",
     "scatterSeries": "散点系列 {{value}}",
     "shape": "形状 {{value}}",
@@ -911,7 +912,9 @@
     "color": "颜色",
     "columnspacing": "列间距",
     "direction": "刻度朝向",
+    "ecolor": "误差棒颜色",
     "edgecolor": "描边色",
+    "angular_axis_position": "内圈角轴位置",
     "elev": "俯仰角",
     "endpoints_frac": "位置",
     "entry_order": "条目顺序",
@@ -1152,9 +1155,9 @@
       "evenodd": "奇偶"
     }
   },
-  "summaryMarks_other": "{{count}} 标注",
+  "summaryMarks_other": "{{count}} 个标注",
   "summaryPanels_other": "{{count}} 张图",
-  "summaryTexts_other": "{{count}} 文字",
+  "summaryTexts_other": "{{count}} 段文字",
   "sync": {
     "back": "返回",
     "clampedNote_other": "{{count}} 项位置已按目标版面折算，可能需微调",
@@ -1192,7 +1195,6 @@
   "tabsLabel": "右侧面板模式",
   "text": {
     "addBackground": "添加背景",
-    "effectNone": "无",
     "addBorder": "添加描边",
     "align": "对齐",
     "alignCenter": "居中",
@@ -1292,6 +1294,7 @@
     "fontFromGeneric": "来自脚本里的「{{generic}}」字体设置",
     "fontNoMatch": "没有匹配的字体",
     "fontSearch": "搜索字体",
+    "fontMissingDrawn": "本机未安装此字体，图中实际使用 {{face}}。",
     "fontMissingHint": "这台电脑没装这个字体，图上用的是别的字体。",
     "fontMissingTag": "（未安装）",
     "size": "字号"
@@ -1420,11 +1423,11 @@
     "rerender": "重新渲染",
     "sizeMismatch": "写回后的页面尺寸和预期对不上。文件已替换，原件在上面的备份目录里。",
     "sourceChanged": "素材 {{file}} 已在外部改动。重新加载图库后再写回。",
-    "statusPlain": "已写回原始文件：{{files}}（备份在 {{dir}}）",
-    "statusWithAnnotations_other": "已写回原始文件：{{files}}（含 {{count}} 条标注，备份在 {{dir}}）",
+    "statusPlain": "已写回原始文件：{{files}}",
+    "statusBackup": "备份在 {{dir}}",
+    "statusWithAnnotations_other": "已写回原始文件：{{files}}（含 {{count}} 条标注）",
     "summaryMany_other": "把 {{count}} 项修改写回 {{panels}} 张图的原始文件",
     "summaryOne_other": "把 {{count}} 项修改写回「{{stem}}」的原始文件",
-    "targetsLabel": "将覆盖「{{dir}}」里的这些文件",
     "targetsLabelNoDir": "将覆盖这些文件",
     "title": "写回原始文件",
     "topBarReadOnly": "项目已关闭「允许写回原始文件」，可在项目设置里打开。",

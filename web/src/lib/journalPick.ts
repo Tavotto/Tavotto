@@ -148,11 +148,12 @@ export function pickJournal(
 
 /* -------------------------------- 出处卡文字 ------------------------------- */
 
-/** 单位认路径：`widths_mm.*` 全是 mm，其余看末段（`*_mm` / `*_pt` / 含 `dpi`）。 */
+/** 单位认路径：`widths_mm.*` 全是 mm，其余看末段（`*_mm` / `*_cm` / `*_pt` / `*_in` / 含 `dpi`）。 */
 function unitOf(path: string): string {
   if (path.startsWith('widths_mm.')) return 'mm'
   const last = path.split('.').at(-1) ?? ''
   if (/_mm$/.test(last)) return 'mm'
+  if (/_cm$/.test(last)) return 'cm'
   if (/_pt$/.test(last)) return 'pt'
   if (/_in$/.test(last)) return 'in'
   if (/dpi/.test(last)) return 'dpi'

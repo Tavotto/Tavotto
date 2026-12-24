@@ -1,5 +1,7 @@
 """Combine independently scaled Origin graph layers in one page coordinate system."""
 
+import math
+import re
 import xml.etree.ElementTree as ET
 from dataclasses import dataclass
 from functools import cache
@@ -66,7 +68,7 @@ def isolated_layer(raw, selected, number):
     return child, _caption_plots(raw, bounds, ids), span
 
 
-def apply_display(flags, exchanged, axes, notes, legends, patches):
+def apply_display(flags, exchanged, axes, notes, legends, tables, patches):
     """Apply the enclosing Cartesian layer's switches to the shared artist properties."""
     if not flags & 2:
         for axis in axes:
@@ -74,7 +76,9 @@ def apply_display(flags, exchanged, axes, notes, legends, patches):
     if flags & 0x1C == 0x1C:
         return
     axis = axes[0]
-    if len(axes) != 1 or "secondary_ticks" in axis:
+    if len(axes) != 1 or any(
+        key in axis for key in ("secondary_ticks", "depth_projection", "tick_label_table")
+    ):
         raise opju.OriginFormatError("Unsupported auxiliary axes in a masked Origin layer")
 
     hidden = {}
@@ -104,6 +108,8 @@ def apply_display(flags, exchanged, axes, notes, legends, patches):
             parent = "axes_0" if "series_end" in note else "fig"
             hide(f"{parent}.texts_{counts[parent]}")
             counts[parent] += 1
+        for i in range(len(tables)):
+            hide(f"axes_0.tables_{i}")
 
     patches[:] = [p for p in patches if (p["gid"], p["prop"]) not in hidden]
     patches.extend(hidden.values())
@@ -224,6 +230,42 @@ def _axis_link_values(raw, start, stop):
     return endpoints
 
 
+def _translated_range(formulas, axes, series):
+    if len(axes) != 2:
+        return None
+    sample_axis, density_axis = axes
+    # In exchanged distribution layers the stored X endpoints describe
+    # the vertical category seats. Each scale also owns its saved limits.
+    samples = {
+        s["y"]
+        for s in series
+        if s["axes"] == sample_axis["id"]
+        and s.get("quartile_box", {}).get("binning", {}).get("placement") == "sample"
+    }
+    densities = {
+        s["y"]
+        for s in series
+        if s["axes"] == density_axis["id"] and "sample_bandwidth_sd" in s.get("region", {})
+    }
+    if not samples or samples != densities:
+        return None
+    if not formulas or formulas.get(b"Y1") != b"*" or formulas.get(b"Y2") != b"*":
+        return None
+    offsets = []
+    for name in (b"X1", b"X2"):
+        match = re.fullmatch(
+            name + rb"([+-](?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+))", formulas.get(name, b"")
+        )
+        if not match:
+            return None
+        offsets.append(float(match[1]))
+    if offsets[0] != offsets[1] or not math.isfinite(offsets[0]):
+        return None
+    return dict(
+        parent=sample_axis["id"], child=density_axis["id"], dimension="y", offset=offsets[0]
+    )
+
+
 def layer_prefix(number):
     return f"layer{number}_"
 
@@ -239,11 +281,12 @@ def read_page(
 ):
     (page, header, anchors, stop), ids, records, properties = selected
     axes, series, entries, legends, edits, diagnostics, layers = [], [], [], [], [], set(), []
-    texts = []
+    texts, tables = [], []
     figure_text_count = 0
     columns, views, worksheet_views, column_metadata = {}, {}, {}, {}
     differences = {}
     root = None
+    color_axes = []
     secondary_axes = []
     default_patches = []
     links = []
@@ -254,7 +297,8 @@ def read_page(
     modes = [_layer_link(raw, start, end) for start, end in bounds]
     for index, (start, end) in enumerate(bounds):
         link = modes[index]
-        # A zero link mode with an assigned host can keep independent data limits.
+        # A zero link mode with an assigned host can keep independent data
+        # limits. Moving the child scale in a split violin moves only its half.
         independent = (
             index > 0
             and link == (0, 1)
@@ -281,15 +325,34 @@ def read_page(
             linked_pair=modes == [(0, 0), (6, 1)],
         )
         model, binding = state["model"], state["binding"]
-        if independent:
+        if independent and not any(
+            s.get("region", {}).get("shape") == "half_violin" for s in model["series"]
+        ):
             raise opju.OriginFormatError("Unresolved independent layer binding")
+        if model["dataset"].get("grids"):
+            raise opju.OriginFormatError("Multi-layer page contains matrix objects")
         prefix = layer_prefix(index + 1)
+        # Table rectangles use page coordinates, but visibility and table
+        # numbering belong to the axes of the original layer.
+        for table in model.get("tables", ()):
+            tables.append(
+                {
+                    **table,
+                    "id": prefix + table["id"],
+                    "node": prefix + table["node"],
+                    "axes": prefix + table.get("axes", model["axes"][0]["id"]),
+                }
+            )
         # The canvas creates all data axes (including paired ordinates) before
-        # child tick axes, which are registered after every figure axis.
+        # colorbars. Child tick axes are registered after every figure axis.
         count = len(model["axes"])
         owners = {f"axes_{n}": f"axes_{len(axes) + n}" for n in range(count)}
-        child_count = len(model["axes"][0].get("secondary_ticks", ()))
-        for n in range(count, count + child_count):
+        scales = sum("cbar_node" in sr for sr in model["series"])
+        color_axes.extend((owners, f"axes_{count + n}") for n in range(scales))
+        child_count = len(model["axes"][0].get("secondary_ticks", ())) + int(
+            "tick_label_table" in model["axes"][0]
+        )
+        for n in range(count + scales, count + scales + child_count):
             secondary_axes.append((owners, f"axes_{n}"))
         local_figure_texts = 0
         for note in model.get("texts", ()):
@@ -304,7 +367,7 @@ def read_page(
                 figure_text_count += 1
             if value := note.get("bar_value"):
                 item["bar_value"] = {**value, "series": prefix + value["series"]}
-            for field in ("data_anchor",):
+            for field in ("data_anchor", "base_tick_clearance", "font_cell_anchor"):
                 if anchor := note.get(field):
                     item[field] = {**anchor, "axes": prefix + anchor["axes"]}
             texts.append(item)
@@ -322,6 +385,13 @@ def read_page(
             axis = {**cfg, "id": prefix + cfg["id"]}
             if host := cfg.get("right_y_of"):
                 axis["right_y_of"] = prefix + host
+            if group := cfg.get("band_end_labels"):
+                axis["band_end_labels"] = {
+                    **group,
+                    "items": [
+                        {**t, "series_end": prefix + t["series_end"]} for t in group["items"]
+                    ],
+                }
             if inks := cfg.get("curve_inks"):
                 axis["curve_inks"] = {target: prefix + source for target, source in inks.items()}
             if sources := cfg.get("axis_label_sources"):
@@ -331,10 +401,24 @@ def read_page(
                 }
             if title := cfg.get("top_xlabel_layout"):
                 axis["top_xlabel_layout"] = {**title, "text": prefix + title["text"]}
+            if order := cfg.get("series_order"):
+                axis["series_order"] = [[prefix + key for key in group] for group in order]
+            if fills := cfg.get("spine_fill_links"):
+                axis["spine_fill_links"] = {
+                    side: {**link, "series": prefix + link["series"]}
+                    for side, link in fills.items()
+                }
             if guides := cfg.get("power_guides"):
                 axis["power_guides"] = [
                     {**g, "caption": prefix + g["caption"]} if "caption" in g else g for g in guides
                 ]
+            if guide := cfg.get("mean_markers"):
+                axis["mean_markers"] = {
+                    **guide,
+                    "samples": [
+                        {**s, "edge_series": prefix + s["edge_series"]} for s in guide["samples"]
+                    ],
+                }
             axes.append(axis)
         for sr in model["series"]:
             item = {
@@ -348,10 +432,23 @@ def read_page(
                     **sr["row_groups"],
                     "profile_axes": [prefix + k for k in owners_by_column],
                 }
-            if "center_series" in sr.get("region", {}):
+            if "cbar_node" in sr:
+                item["cbar_node"] = prefix + sr["cbar_node"]
+            if region := sr.get("region"):
                 item["region"] = {
-                    **sr["region"],
-                    "center_series": prefix + sr["region"]["center_series"],
+                    key: prefix + value if key in ("center_series", "source") else value
+                    for key, value in region.items()
+                }
+            for field in ("bar_plane", "bar_volume"):
+                if footprint := sr.get(field):
+                    item[field] = {
+                        key: prefix + value if key in ("width_source", "shape_source") else value
+                        for key, value in footprint.items()
+                    }
+            if network := sr.get("stroke_scale", {}).get("links"):
+                item["stroke_scale"] = {
+                    **sr["stroke_scale"],
+                    "links": {**network, "markers": prefix + network["markers"]},
                 }
             if "error_anchor" in sr:
                 anchor = sr["error_anchor"]
@@ -361,6 +458,8 @@ def read_page(
                     key: prefix + target if key in ("series", "marker_edge") else target
                     for key, target in sr["bar_anchor"].items()
                 }
+            if "interval_scale_source" in sr:
+                item["interval_scale_source"] = prefix + sr["interval_scale_source"]
             if "boundary_series" in sr:
                 item["boundary_series"] = [prefix + target for target in sr["boundary_series"]]
             if "style_sources" in sr:
@@ -416,8 +515,8 @@ def read_page(
                 "axis": model["axes"][0],
             }
         )
-    # The manifest numbers all figure axes before child tick axes.
-    for index, (owners, local_axis) in enumerate(secondary_axes, start=len(axes)):
+    # The manifest numbers all figure axes, including colour scales, before child tick axes.
+    for index, (owners, local_axis) in enumerate([*color_axes, *secondary_axes], start=len(axes)):
         owners[local_axis] = f"axes_{index}"
     for owners, patches in default_patches:
         edits.extend({**patch, "gid": _remap_gid(patch["gid"], owners)} for patch in patches)
@@ -425,27 +524,55 @@ def read_page(
         raise opju.OriginFormatError("Empty graph page")
     if layout is not None:
         layout.update(layers=layers, worksheet_views=worksheet_views)
-        layout["column_copy_outputs"] = {
-            key for layer in layers for key in layer["layout"].get("column_copy_outputs", ())
-        }
+        for name in ("violin_samples", "bubble_weights", "column_copy_outputs"):
+            layout[name] = {key for layer in layers for key in layer["layout"].get(name, ())}
         layout["nullable_columns"] = {
             record for item in layers for record in item["layout"].get("nullable_columns", ())
+        }
+        for name in (
+            "source_scale_layouts",
+            "previous_scale_layouts",
+            "ring_frames",
+            "single_rings",
+            "vector_heads",
+        ):
+            layout[name] = {
+                item["prefix"] + key: value
+                for item in layers
+                for key, value in item["layout"].get(name, {}).items()
+            }
+        layout["box_summaries"] = {
+            name: spec
+            for item in layers
+            for name, spec in item["layout"].get("box_summaries", {}).items()
         }
         for key in worksheet_views:
             consumers = [
                 item["layout"] for item in layers if key in item["layout"]["worksheet_views"]
             ]
-            for kind in ("xy_row_ranges",):
+            for kind in ("xy_row_ranges", "radar_row_ranges", "spoke_axes"):
                 if all(key in child.get(kind, {}) for child in consumers):
                     layout.setdefault(kind, {})[key] = [
                         entry for child in consumers for entry in child[kind][key]
                     ]
+        for item in layers:
+            for key, ranges in item["layout"].get("sample_ranges", {}).items():
+                layout.setdefault("sample_ranges", {}).setdefault(key, []).extend(ranges)
+        layout["group_histograms"] = [
+            owner for item in layers for owner in item["layout"].get("group_histograms", ())
+        ]
+        layout["box_histograms"] = [
+            entry for item in layers for entry in item["layout"].get("box_histograms", [])
+        ]
     if fields is not None:
         for item in layers:
             for (owner, prop), field in item["fields"].items():
                 if ":" in owner:
                     kind, name = owner.split(":")
-                    name = item["prefix"] + name
+                    if kind == "axes" and name.startswith("colorbar_"):
+                        name = "colorbar_" + item["prefix"] + name.removeprefix("colorbar_")
+                    else:
+                        name = item["prefix"] + name
                     owner = kind + ":" + name
                 else:
                     owner = _remap_gid(owner, item["owners"])
@@ -468,10 +595,12 @@ def read_page(
     if links and len(layers) != 2 and not paired_panels:
         raise opju.OriginFormatError("Linked graph layers require native axis-link semantics")
     view = originrangeview.read(raw, layers, series, texts) if links and not paired_panels else None
+    translated = None
     shared_x = False
     if links and view is None and not paired_panels:
         formulas = _axis_link_values(raw, layers[1]["start"], stop)
         endpoints = _axis_link_endpoints(formulas)
+        translated = _translated_range(formulas, axes, series)
         shared_x = _stored_x_link(raw, layers, endpoints, axes, series, records)
         # The child column-top layer has its own worksheet and native X scale.
         # In this group, the two wildcard endpoint objects are dormant. Editing
@@ -493,8 +622,46 @@ def read_page(
             and set(tops) == child_bars
             and len(child_series) == len(tops) + len(child_bars)
         )
+        grouped_rows = (
+            len(axes) == 2
+            and len(series) == 2
+            and all(s.get("grouped_intervals", {}).get("group_column") for s in series)
+            and series[0]["y"] == series[1]["y"]
+            and series[0]["grouped_intervals"]["group_column"]
+            == series[1]["grouped_intervals"]["group_column"]
+            and formulas == {b"X1": b"*", b"Y1": b"Y1", b"Y2": b"Y2"}
+        )
+        dial_overlay = (
+            endpoints == set()
+            and len(axes) == 2
+            and "angle_scale" in axes[1].get("polar", {})
+            and parent_bars
+            and all(s["kind"] == "pie" for s in parent_bars)
+        )
+        if dial_overlay and "radial_grid" in axes[1]["polar"]:
+            # Copy Page draws both axes before the sectors; the pointer stays above them.
+            owner = "axes:" + axes[1]["id"]
+            slot = next(entry["node"] for entry in entries if entry["object"] == owner)
+            frame = next(node for node in root if node.get("id") == slot)
+            sector_slots = {s["node"] for s in parent_bars}
+            root.remove(frame)
+            root.insert(
+                next(i for i, node in enumerate(root) if node.get("id") in sector_slots), frame
+            )
         if (
             not shared_x
+            and translated is None
+            and not grouped_rows
+            and not (
+                endpoints == set()
+                and child_series
+                and all(
+                    s.get("sample_histogram", {}).get("normalization") == "count"
+                    for s in child_series
+                )
+            )
+            and not (endpoints == set() and "depth_projection" in axes[0] and len(axes) == 2)
+            and not dial_overlay
             and not stacked_overlays
             and not (all("indexed_stack" in item for item in series) and endpoints == set())
         ):
@@ -512,10 +679,12 @@ def read_page(
         diagnostics,
         legends=legends,
         texts=texts,
+        tables=tables,
         column_views={k: v for k, v in views.items() if v["column"] in columns},
         column_differences=differences,
         column_metadata=column_metadata,
         range_views=[view] if view else None,
+        translated_range=translated,
         shared_x_ranges=[[ax["id"] for ax in axes]] if shared_x else None,
     )
 
@@ -552,6 +721,7 @@ def plan_edits(
     hot_manifest,
     original_manifest,
     hot_axes,
+    image_palettes=None,
     grouped_series_gids=None,
     text_data_positions=None,
     title_offsets=None,
@@ -582,6 +752,8 @@ def plan_edits(
 
         def local_role(role):
             kind, name = role.split(":")
+            if kind == "axes" and name.startswith("colorbar_" + prefix):
+                return "axes:colorbar_" + name.removeprefix("colorbar_" + prefix)
             return kind + ":" + name.removeprefix(prefix)
 
         roles = {
@@ -608,6 +780,8 @@ def plan_edits(
                 facts[key] = {dim: local(gid) for dim, gid in facts[key].items()}
         if "x_span_gids" in facts:
             facts["x_span_gids"] = [local(gid) for gid in facts["x_span_gids"]]
+        if "mean_marker_gids" in facts:
+            facts["mean_marker_gids"] = [local(gid) for gid in facts["mean_marker_gids"]]
         if "linked_frame_gid" in facts:
             facts["linked_frame_gid"] = local(facts["linked_frame_gid"])
         current = local_items(edits)
@@ -625,6 +799,11 @@ def plan_edits(
             local_items(baseline),
             current,
             columns=columns,
+            image_palettes={
+                name.removeprefix(prefix): spec
+                for name, spec in (image_palettes or {}).items()
+                if name.startswith(prefix)
+            },
             title_offsets=title_offsets,
             text_data_positions={
                 name.removeprefix(prefix): point

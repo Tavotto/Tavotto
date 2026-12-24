@@ -497,6 +497,32 @@ def test_writing_the_same_page_twice_gives_identical_bytes(written, provider, tm
     assert hashlib.sha256(out.read_bytes()).hexdigest() == written["facts"].sha256
 
 
+@pytest.mark.parametrize("alpha", (1.0, 0.5))
+@pytest.mark.parametrize("kind", ("linear", "radial"))
+def test_gradient_with_tiny_negative_numbers_keeps_the_text_attachment(
+    tmp_path, provider, kind, alpha
+):
+    """换算出来的 -1e-9 写成 `-0`、重开读成 `0`：页面指纹前后不同，带附件的整份 PDF 曾被判失败
+    （2026-12-24 真机走查：一张带渐变的机理图导不出 PDF）。"""
+    import pikepdf
+
+    from tavotto.rendercore import pdfsemantic, pdfwriter
+
+    tiny = -1e-9
+    stops = (ir.GradientStop(0, (1, 0, 0), alpha), ir.GradientStop(1, (0, 0, 1)))
+    g = (
+        ir.LinearGradient(stops, (tiny, tiny), (10, tiny))
+        if kind == "linear"
+        else ir.RadialGradient(stops, (tiny, tiny), 10)
+    )
+    box = ir.Path((("M", tiny, tiny), ("L", 10, tiny), ("L", 10, 10), ("Z",)), fill=g)
+    page = ir.Page(20, 20, (ir.Group((box,), transform=(1, tiny, tiny, 1, tiny, 0)),), {}, None)
+    out = tmp_path / "g.pdf"
+    pdfwriter.write_pdf(page, out, provider, annotation_text=("A",))
+    with pikepdf.Pdf.open(out) as pdf:
+        assert pdfsemantic.read_canvas_text(pdf) == ("A",)
+
+
 # ---------------------------------------------------------------- 能力表交叉核对（RC-011）
 
 

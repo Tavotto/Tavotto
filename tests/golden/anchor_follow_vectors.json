@@ -3474,6 +3474,746 @@
      "y": 77.5
     }
    }
+  },
+  {
+   "name": "里面的形状：目标两边加厚，居中的不动",
+   "before": [
+    {
+     "id": "M",
+     "type": "shape",
+     "shape": "rect",
+     "x": 10,
+     "y": 40,
+     "w": 80,
+     "h": 6,
+     "strokePt": 1,
+     "color": "#000000"
+    },
+    {
+     "id": "G",
+     "type": "shape",
+     "shape": "rect",
+     "x": 20,
+     "y": 38,
+     "w": 2,
+     "h": 10,
+     "strokePt": 1,
+     "color": "#000000",
+     "anchor": {
+      "v": 1,
+      "by": "agent",
+      "anchors": [
+       {
+        "role": "at",
+        "item": {
+         "name": "M",
+         "point": "nw",
+         "local_id": "M"
+        },
+        "offset_mm": [
+         11,
+         3
+        ]
+       }
+      ]
+     }
+    }
+   ],
+   "after": [
+    {
+     "id": "M",
+     "type": "shape",
+     "shape": "rect",
+     "x": 10,
+     "y": 38,
+     "w": 80,
+     "h": 10,
+     "strokePt": 1,
+     "color": "#000000"
+    },
+    {
+     "id": "G",
+     "type": "shape",
+     "shape": "rect",
+     "x": 20,
+     "y": 38,
+     "w": 2,
+     "h": 10,
+     "strokePt": 1,
+     "color": "#000000",
+     "anchor": {
+      "v": 1,
+      "by": "agent",
+      "anchors": [
+       {
+        "role": "at",
+        "item": {
+         "name": "M",
+         "point": "nw",
+         "local_id": "M"
+        },
+        "offset_mm": [
+         11,
+         3
+        ]
+       }
+      ]
+     }
+    }
+   ],
+   "expect": {}
+  },
+  {
+   "name": "里面的形状：目标只往下加厚，仍居中",
+   "before": [
+    {
+     "id": "M",
+     "type": "shape",
+     "shape": "rect",
+     "x": 10,
+     "y": 40,
+     "w": 80,
+     "h": 6,
+     "strokePt": 1,
+     "color": "#000000"
+    },
+    {
+     "id": "G",
+     "type": "shape",
+     "shape": "rect",
+     "x": 20,
+     "y": 38,
+     "w": 2,
+     "h": 10,
+     "strokePt": 1,
+     "color": "#000000",
+     "anchor": {
+      "v": 1,
+      "by": "agent",
+      "anchors": [
+       {
+        "role": "at",
+        "item": {
+         "name": "M",
+         "point": "nw",
+         "local_id": "M"
+        },
+        "offset_mm": [
+         11,
+         3
+        ]
+       }
+      ]
+     }
+    }
+   ],
+   "after": [
+    {
+     "id": "M",
+     "type": "shape",
+     "shape": "rect",
+     "x": 10,
+     "y": 40,
+     "w": 80,
+     "h": 10,
+     "strokePt": 1,
+     "color": "#000000"
+    },
+    {
+     "id": "G",
+     "type": "shape",
+     "shape": "rect",
+     "x": 20,
+     "y": 38,
+     "w": 2,
+     "h": 10,
+     "strokePt": 1,
+     "color": "#000000",
+     "anchor": {
+      "v": 1,
+      "by": "agent",
+      "anchors": [
+       {
+        "role": "at",
+        "item": {
+         "name": "M",
+         "point": "nw",
+         "local_id": "M"
+        },
+        "offset_mm": [
+         11,
+         3
+        ]
+       }
+      ]
+     }
+    }
+   ],
+   "expect": {
+    "G": {
+     "x": 20,
+     "y": 40
+    }
+   }
+  },
+  {
+   "name": "里面的形状：目标右边拉长，不居中的方向不动",
+   "before": [
+    {
+     "id": "M",
+     "type": "shape",
+     "shape": "rect",
+     "x": 10,
+     "y": 40,
+     "w": 80,
+     "h": 6,
+     "strokePt": 1,
+     "color": "#000000"
+    },
+    {
+     "id": "G",
+     "type": "shape",
+     "shape": "rect",
+     "x": 20,
+     "y": 38,
+     "w": 2,
+     "h": 10,
+     "strokePt": 1,
+     "color": "#000000",
+     "anchor": {
+      "v": 1,
+      "by": "agent",
+      "anchors": [
+       {
+        "role": "at",
+        "item": {
+         "name": "M",
+         "point": "nw",
+         "local_id": "M"
+        },
+        "offset_mm": [
+         11,
+         3
+        ]
+       }
+      ]
+     }
+    }
+   ],
+   "after": [
+    {
+     "id": "M",
+     "type": "shape",
+     "shape": "rect",
+     "x": 10,
+     "y": 40,
+     "w": 120,
+     "h": 6,
+     "strokePt": 1,
+     "color": "#000000"
+    },
+    {
+     "id": "G",
+     "type": "shape",
+     "shape": "rect",
+     "x": 20,
+     "y": 38,
+     "w": 2,
+     "h": 10,
+     "strokePt": 1,
+     "color": "#000000",
+     "anchor": {
+      "v": 1,
+      "by": "agent",
+      "anchors": [
+       {
+        "role": "at",
+        "item": {
+         "name": "M",
+         "point": "nw",
+         "local_id": "M"
+        },
+        "offset_mm": [
+         11,
+         3
+        ]
+       }
+      ]
+     }
+    }
+   ],
+   "expect": {}
+  },
+  {
+   "name": "里面的形状：目标整体移动照样跟",
+   "before": [
+    {
+     "id": "M",
+     "type": "shape",
+     "shape": "rect",
+     "x": 10,
+     "y": 40,
+     "w": 80,
+     "h": 6,
+     "strokePt": 1,
+     "color": "#000000"
+    },
+    {
+     "id": "G",
+     "type": "shape",
+     "shape": "rect",
+     "x": 20,
+     "y": 38,
+     "w": 2,
+     "h": 10,
+     "strokePt": 1,
+     "color": "#000000",
+     "anchor": {
+      "v": 1,
+      "by": "agent",
+      "anchors": [
+       {
+        "role": "at",
+        "item": {
+         "name": "M",
+         "point": "nw",
+         "local_id": "M"
+        },
+        "offset_mm": [
+         11,
+         3
+        ]
+       }
+      ]
+     }
+    }
+   ],
+   "after": [
+    {
+     "id": "M",
+     "type": "shape",
+     "shape": "rect",
+     "x": 15,
+     "y": 30,
+     "w": 80,
+     "h": 6,
+     "strokePt": 1,
+     "color": "#000000"
+    },
+    {
+     "id": "G",
+     "type": "shape",
+     "shape": "rect",
+     "x": 20,
+     "y": 38,
+     "w": 2,
+     "h": 10,
+     "strokePt": 1,
+     "color": "#000000",
+     "anchor": {
+      "v": 1,
+      "by": "agent",
+      "anchors": [
+       {
+        "role": "at",
+        "item": {
+         "name": "M",
+         "point": "nw",
+         "local_id": "M"
+        },
+        "offset_mm": [
+         11,
+         3
+        ]
+       }
+      ]
+     }
+    }
+   ],
+   "expect": {
+    "G": {
+     "x": 25,
+     "y": 28
+    }
+   }
+  },
+  {
+   "name": "里面的形状：边移动边变长，跟挪得少的那边",
+   "before": [
+    {
+     "id": "M",
+     "type": "shape",
+     "shape": "rect",
+     "x": 10,
+     "y": 40,
+     "w": 80,
+     "h": 6,
+     "strokePt": 1,
+     "color": "#000000"
+    },
+    {
+     "id": "G",
+     "type": "shape",
+     "shape": "rect",
+     "x": 20,
+     "y": 38,
+     "w": 2,
+     "h": 10,
+     "strokePt": 1,
+     "color": "#000000",
+     "anchor": {
+      "v": 1,
+      "by": "agent",
+      "anchors": [
+       {
+        "role": "at",
+        "item": {
+         "name": "M",
+         "point": "nw",
+         "local_id": "M"
+        },
+        "offset_mm": [
+         11,
+         3
+        ]
+       }
+      ]
+     }
+    }
+   ],
+   "after": [
+    {
+     "id": "M",
+     "type": "shape",
+     "shape": "rect",
+     "x": 15,
+     "y": 40,
+     "w": 90,
+     "h": 6,
+     "strokePt": 1,
+     "color": "#000000"
+    },
+    {
+     "id": "G",
+     "type": "shape",
+     "shape": "rect",
+     "x": 20,
+     "y": 38,
+     "w": 2,
+     "h": 10,
+     "strokePt": 1,
+     "color": "#000000",
+     "anchor": {
+      "v": 1,
+      "by": "agent",
+      "anchors": [
+       {
+        "role": "at",
+        "item": {
+         "name": "M",
+         "point": "nw",
+         "local_id": "M"
+        },
+        "offset_mm": [
+         11,
+         3
+        ]
+       }
+      ]
+     }
+    }
+   ],
+   "expect": {
+    "G": {
+     "x": 25,
+     "y": 38
+    }
+   }
+  },
+  {
+   "name": "顶在边上的形状：跟着那条边",
+   "before": [
+    {
+     "id": "M",
+     "type": "shape",
+     "shape": "rect",
+     "x": 10,
+     "y": 40,
+     "w": 80,
+     "h": 6,
+     "strokePt": 1,
+     "color": "#000000"
+    },
+    {
+     "id": "H",
+     "type": "shape",
+     "shape": "rect",
+     "x": 20,
+     "y": 34,
+     "w": 6,
+     "h": 6,
+     "strokePt": 1,
+     "color": "#000000",
+     "anchor": {
+      "v": 1,
+      "by": "agent",
+      "anchors": [
+       {
+        "role": "at",
+        "item": {
+         "name": "M",
+         "point": "n",
+         "local_id": "M"
+        },
+        "offset_mm": [
+         0,
+         0
+        ]
+       }
+      ]
+     }
+    }
+   ],
+   "after": [
+    {
+     "id": "M",
+     "type": "shape",
+     "shape": "rect",
+     "x": 10,
+     "y": 38,
+     "w": 80,
+     "h": 10,
+     "strokePt": 1,
+     "color": "#000000"
+    },
+    {
+     "id": "H",
+     "type": "shape",
+     "shape": "rect",
+     "x": 20,
+     "y": 34,
+     "w": 6,
+     "h": 6,
+     "strokePt": 1,
+     "color": "#000000",
+     "anchor": {
+      "v": 1,
+      "by": "agent",
+      "anchors": [
+       {
+        "role": "at",
+        "item": {
+         "name": "M",
+         "point": "n",
+         "local_id": "M"
+        },
+        "offset_mm": [
+         0,
+         0
+        ]
+       }
+      ]
+     }
+    }
+   ],
+   "expect": {
+    "H": {
+     "x": 20,
+     "y": 32
+    }
+   }
+  },
+  {
+   "name": "示意图框是容器：拖宽框，里面的东西不动",
+   "before": [
+    {
+     "id": "F",
+     "type": "shape",
+     "shape": "rect",
+     "x": 0,
+     "y": 0,
+     "w": 100,
+     "h": 60,
+     "strokePt": 1,
+     "color": "#000000",
+     "frameBox": true
+    },
+    {
+     "id": "S",
+     "type": "shape",
+     "shape": "rect",
+     "x": 45,
+     "y": 25,
+     "w": 10,
+     "h": 10,
+     "strokePt": 1,
+     "color": "#000000",
+     "anchor": {
+      "v": 1,
+      "by": "agent",
+      "anchors": [
+       {
+        "role": "at",
+        "item": {
+         "name": "F",
+         "point": "nw",
+         "local_id": "F"
+        },
+        "offset_mm": [
+         45,
+         25
+        ]
+       }
+      ]
+     }
+    }
+   ],
+   "after": [
+    {
+     "id": "F",
+     "type": "shape",
+     "shape": "rect",
+     "x": 0,
+     "y": 0,
+     "w": 140,
+     "h": 60,
+     "strokePt": 1,
+     "color": "#000000",
+     "frameBox": true
+    },
+    {
+     "id": "S",
+     "type": "shape",
+     "shape": "rect",
+     "x": 45,
+     "y": 25,
+     "w": 10,
+     "h": 10,
+     "strokePt": 1,
+     "color": "#000000",
+     "anchor": {
+      "v": 1,
+      "by": "agent",
+      "anchors": [
+       {
+        "role": "at",
+        "item": {
+         "name": "F",
+         "point": "nw",
+         "local_id": "F"
+        },
+        "offset_mm": [
+         45,
+         25
+        ]
+       }
+      ]
+     }
+    }
+   ],
+   "expect": {}
+  },
+  {
+   "name": "里面的形状手势里回到原位",
+   "before": [
+    {
+     "id": "M",
+     "type": "shape",
+     "shape": "rect",
+     "x": 10,
+     "y": 40,
+     "w": 80,
+     "h": 6,
+     "strokePt": 1,
+     "color": "#000000"
+    },
+    {
+     "id": "G",
+     "type": "shape",
+     "shape": "rect",
+     "x": 20,
+     "y": 38,
+     "w": 2,
+     "h": 10,
+     "strokePt": 1,
+     "color": "#000000",
+     "anchor": {
+      "v": 1,
+      "by": "agent",
+      "anchors": [
+       {
+        "role": "at",
+        "item": {
+         "name": "M",
+         "point": "nw",
+         "local_id": "M"
+        },
+        "offset_mm": [
+         11,
+         3
+        ]
+       }
+      ]
+     }
+    }
+   ],
+   "after": [
+    {
+     "id": "M",
+     "type": "shape",
+     "shape": "rect",
+     "x": 10,
+     "y": 40,
+     "w": 80,
+     "h": 6,
+     "strokePt": 1,
+     "color": "#000000"
+    },
+    {
+     "id": "G",
+     "type": "shape",
+     "shape": "rect",
+     "x": 20,
+     "y": 40,
+     "w": 2,
+     "h": 10,
+     "strokePt": 1,
+     "color": "#000000",
+     "anchor": {
+      "v": 1,
+      "by": "agent",
+      "anchors": [
+       {
+        "role": "at",
+        "item": {
+         "name": "M",
+         "point": "nw",
+         "local_id": "M"
+        },
+        "offset_mm": [
+         11,
+         3
+        ]
+       }
+      ]
+     }
+    }
+   ],
+   "restore": [
+    "G"
+   ],
+   "expect": {
+    "G": {
+     "x": 20,
+     "y": 38,
+     "w": 2,
+     "h": 10,
+     "rotationDeg": null,
+     "start": null,
+     "end": null,
+     "subpaths": null
+    }
+   }
   }
  ]
 }

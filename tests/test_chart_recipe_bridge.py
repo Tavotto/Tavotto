@@ -377,3 +377,24 @@ def test_bind_recipe_context_rejects_a_structural_mismatch(tmp_path):
         chartbind.build_model_and_binding(request, engine_identity=ENGINE)
     assert exc.value.code == "bind_evidence_invalid"
     assert "column_type_mismatch" in exc.value.detail
+
+
+@pytest.mark.parametrize("name", ["HeatmapGroup", "triHeatmap", "WaferMap"])
+def test_masked_cell_fingerprints_match_the_painted_grid_and_polygon(name):
+    from pathlib import Path
+
+    from tavotto.engine import originchart
+
+    origin = Path(__file__).parent / "fixtures/origin/originlab" / (name + ".opju")
+    _, chart, _, _ = originchart.import_page(origin.read_bytes(), ENGINE)
+    model = chart["model"]
+    image = model["series"][0]
+    values = model["dataset"]["grids"][image["grid"]]["values"]
+    values[0][0] = None
+    model["data_digest"] = chartmodel.digest_of(model["dataset"])
+    scaffold = render(model)
+    expected = chartrecipe.chart_fingerprints(model, scaffold["roles"])
+    checks = figureverify.data_matches_expected(scaffold["manifest"], expected)
+    assert checks and all(check.verdict == figureverify.VERIFIED for check in checks)
+    scalars = next(e["digest"] for e in expected if e["part"] == "array")
+    assert scalars["finite"] < scalars["shape"][0]

@@ -21,6 +21,7 @@
     "editabilityPending": "未連結",
     "emptyHint": "將 PDF 或 PNG 檔案放入專案資料夾，即會顯示在這裡。",
     "emptyTitle": "此專案中還沒有圖",
+    "emptyNotRun": "圖尚未產生",
     "emptyAllTitle": "此專案中還沒有圖或指令碼",
     "filterActiveAria_other": "篩選（已套用 {{count}} 項）",
     "filterAria": "篩選",
@@ -192,7 +193,6 @@
     "frameFigureStaysSize": "圖維持不動 · {{size}}",
     "layoutFitContent": "貼合內容",
     "layoutFitContentTip": "將四邊一次裁切至內容邊緣，移除周圍的留白",
-    "layoutFitContentNone": "這張圖尚無內容邊緣資訊（需要較新的繪圖服務），因此目前無法貼合內容",
     "layoutFollow_other": "{{count}} 個標註隨之縮放",
     "layoutFollowNone": "標註維持不動",
     "layoutResetCrop": "重設裁切",
@@ -324,10 +324,10 @@
     "unsupportedTip": "尚不支援{{title}}：{{reason}}",
     "count_other": "{{count}} 個元素",
     "deleteCopy": "刪除副本",
-    "noPanelTitle": "選取一張可編輯的圖，即可檢視其中的元素",
+    "noPanelTitle": "尚未選取可編輯的圖",
     "noEditableTitle": "畫布上還沒有可編輯的圖",
     "noEditableHint": "只有由指令碼產生的圖，才能編輯圖內物件",
-    "locateEditable": "選取可編輯的圖"
+    "locateEditable": "選取一張"
   },
   "fastEdit": {
     "added": "已將 {{name}} 加入畫布",
@@ -348,6 +348,7 @@
     "untitled": "未命名版面"
   },
   "history": {
+    "setPageView": "切換畫布顯示方式",
     "setFrameStyleTokens": "編輯示意圖框樣式變數",
     "setStyleTokens": "編輯樣式變數",
     "addArrow": "加入箭頭",
@@ -622,6 +623,7 @@
     "widthPrefix": "寬 "
   },
   "panelBadge": {
+    "tunePreview": "預覽，尚未套用",
     "approxPreview": "近似預覽",
     "approxPreviewHint": "目前顯示的是磁碟上的原圖，尚未反映您對圖所做的修改。",
     "error": "繪製失敗",
@@ -763,7 +765,7 @@
   },
   "runtimePanel": {
     "placeholder": "由指令碼產生的圖",
-    "placeholderHint": "按兩下即可編輯；這會執行 {{script}} 以重新產生圖"
+    "placeholderHint": "按兩下即可編輯"
   },
   "scan": {
     "line": {
@@ -813,7 +815,7 @@
     "projectFailed": "無法儲存專案中的 {{file}}：{{reason}}",
     "projectBindingUnavailable": "尚未確認與專案檔案的連結，因此這次未寫入具名檔案。您的變更仍保留在這部電腦上；請重試，或重新開啟此版面。",
     "projectBindingSuperseded": "已寫入 {{file}}，但尚未確認下次儲存的目標位置。之後選擇的目標位置會予以保留。請重新開啟此版面，再繼續儲存。",
-    "projectSkipped": "未寫入專案中的 {{file}}：您在按下「儲存」後切換了版面或專案。請返回該版面並再次儲存。",
+    "projectSkipped": "{{file}} 未儲存，請返回該版面重新儲存。",
     "reloadFailed": "無法讀取磁碟上的版本",
     "skippedSwitched": "您在按下「儲存」後切換了版面或專案，因此未寫入專案。請返回該版面並再次儲存。"
   },
@@ -855,7 +857,6 @@
     "scriptErrorAt": "{{error}}（第 {{line}} 行）",
     "syntaxError": "指令碼含有語法錯誤",
     "syntaxErrorAt": "指令碼含有語法錯誤",
-    "runtimeNamesNote": "輸出名稱要在執行後才會顯示。",
     "starting": "正在啟動繪圖環境…",
     "viewResults": "檢視擷取的圖",
     "groupInfraName": "工具與設定指令碼",
@@ -942,7 +943,7 @@
     "textPlaceholder": "輸入文字",
     "emptyFromData": "從資料製圖",
     "welcomeTitle_other": "此資料夾包含 {{count}} 張圖",
-    "welcomeNote_other": "將圖加入畫布後，即可排版與編輯。尚未產生的 {{count}} 張圖會在背景中繪製。",
+    "welcomeNote_other": "尚未產生的 {{count}} 張圖會在背景中繪製。",
     "welcomeAddAll": "全部加入畫布",
     "welcomeOpen": "開啟",
     "welcomeChoose": "選擇圖…",
@@ -1033,7 +1034,7 @@
     "journalMismatch": "可依據 {{journal}} 的記錄調整：{{count}} 項",
     "journalAdjust": "依記錄調整",
     "journalAnnotation": "畫布文字",
-    "journalAdjusted": "已參考 {{journal}} 的記錄調整樣式。您可以復原此動作。",
+    "journalAdjusted": "已參考 {{journal}} 的記錄調整。您可以復原此動作。",
     "journalRetry": "再試一次",
     "journalProp": {
       "fontsize": "字型大小",
@@ -1755,7 +1756,6 @@
     },
     "progress": "進行中",
     "convert": {
-      "taskTitle": "可編輯版本",
       "round": "第 {{n}} 輪",
       "steps": {
         "read": "讀取原始指令碼",
@@ -1922,6 +1922,8 @@
       }
     },
     "aiFix": {
+      "envClearTitle": "要清除此專案腳本的環境變數嗎？之後每次執行都會生效，可以復原。",
+      "envTitle": "要為此專案的腳本設定環境變數嗎？之後每次執行都會帶上，可以復原。",
       "taskTitle": "AI 修正",
       "round": "第 {{n}} 輪",
       "steps": {
@@ -2105,7 +2107,7 @@
     "selectAll": "全選",
     "rulers": "尺標",
     "grid": "格線",
-    "safeArea": "安全區域"
+    "safeArea": "安全留白"
   },
   "restore": {
     "autoAdopted": "已開啟在這部電腦上找到的版面「{{name}}」",
@@ -2239,7 +2241,6 @@
     "stepData": "貼上資料",
     "stepSeries": "選擇要重新計算的線條",
     "stepAxes": "對應原圖的座標軸",
-    "columnsFound_other": "{{count}} 列 · {{columns}}",
     "to": "至",
     "more": "更多設定",
     "tag": {
@@ -2251,14 +2252,10 @@
       "axis": "座標軸"
     },
     "pickColumn": "選擇欄",
-    "axesHint": "輸入原圖中各座標軸兩端的刻度值",
-    "axesRead": "已從原圖讀取，請再確認一次",
     "axesReadOne": "已從原圖讀取 {{read}} 軸；請填入 {{todo}} 軸的刻度值",
     "otherMarks": "其他圖形元素",
     "pasteFirst": "請先貼上資料",
-    "previewNeeds": "請先貼上資料，並選擇 X 欄與 Y 欄",
-    "previewHere": "填妥右側內容後，按一下「預覽」即可在此對照",
-    "previewReady": "按一下「預覽」即可在此對照"
+    "previewNeeds": "請先貼上資料，並選擇 X 欄與 Y 欄"
   },
   "dataDrawer": {
     "count_other": "{{count}} 個資料檔"
@@ -2296,7 +2293,7 @@
       "fit": "符合內容大小"
     },
     "previewTitle": "自動排版",
-    "previewBody": "自動排列各圖、對齊座標軸並統一字型大小。此功能需要 {{pro}}。",
+    "previewBody": "自動排列各圖、對齊座標軸並統一字型大小。",
     "learnPro": "瞭解 {{pro}}",
     "widthLockedTip": "保持畫布大小時，寬度會依畫布而定",
     "gutterTip": "拖移以調整比例"

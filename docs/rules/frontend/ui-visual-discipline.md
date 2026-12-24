@@ -22,8 +22,9 @@ Consolidation Session 1 定稿），值在 `src/index.css` 的 `@theme`，门禁
 （`data-work-panel`：画布标签 + 画布 + 属性栏）里；画布灰铺到面板边缘。左轨写短名（`rail.short.*`）。带字的按钮与分段控件是胶囊，
 次按钮灰底无边；链接是灰字；品牌蓝 #5A92E5 压深两档当 accent / sel。下面是此前的速记，与第二十五节冲突处以第二十五节为准。
 
-**2026-12-22 按钮拟物材质（宪法第五节「按钮材质」）**：primary / secondary / danger-tinted 是键帽（`.btn-primary` / `.btn-key` / `.btn-danger-key`），ghost / danger 按下出凹槽（`.btn-quiet`），分段是 `.seg-track` / `.seg-thumb`；
-都在 `index.css` 的 components 层（工具类盖得过），投影走 `--tw-shadow` / `--tw-inset-shadow` 槽位、三态层数逐层对应；材质 token `--btn-*` 浅深两套 + `[data-on-paper]` 写回浅色。改材质值跑 `tokenContrast.test`（字对渐变两端 ≥4.5:1）。
+**2026-12-23 按钮材质：哑光纸面（宪法第五节「按钮材质」，取代 12-22 的拟物键帽）**：全产品一副，没有渐变；primary 哑光墨色 / secondary 纸面 + 1px 细边 + 下沿一线纸厚 / danger-tinted 浅红 + 1px 红边
+（`.btn-primary` / `.btn-key` / `.btn-danger-key`），ghost / danger 按下出凹槽（`.btn-quiet`），分段是 `.seg-track` / `.seg-thumb`，可编辑框是 `.field-well`（微凹）。明暗过渡一律用内影、不用渐变；力度「不打扰但精致」，不要加重。都在 `index.css` 的 components 层（工具类盖得过），
+投影走 `--tw-shadow` / `--tw-inset-shadow` 槽位、三态层数逐层对应；材质 token `--btn-*` 浅深两套 + `[data-on-paper]` 写回浅色。改材质值跑 `tokenContrast.test`（三态字对 ≥4.5:1）。
 
 **2026-10-07 token 分层与暗色主题（宪法第二十八节）**——与下文冲突处以它为准：颜色只经语义 token——界面代码（components / canvas /
 playground / mcp / embedded / onboarding、App / main）不写 hex / `rgb()` / `hsl()`、不写 `bg-white` 这类颜色类、`color-mix()` 不调 ink（`foundation.test`
@@ -148,6 +149,7 @@ EmptyState、TaskChecklist（多步任务的进度：灰底块 + 列全的步骤
 项目锚点（项目接入状态胶囊）/ 文档状态芯片 / 时间线 ……撤销重做 / 导出 / 更多（空心环 = 未写进项目文件，实心 accent 点 = 有更新）；工作面板里**没有任何提示条**（2026-10-16：「构建版本不一致」也成了顶栏右侧的 `BuildMismatchChip`，`BannerStack` 已删）；
 快捷键只出自 `lib/keymap.ts`（`lib/keymap.test.tsx` 对拍 `useKeyboard`，按美式布局合成真浏览器给的事件：⇧ 改写后的 key，⇧⌘] 是 `}`）；命令面板 = `Dialog chrome="palette"`。
 
+顶栏状态胶囊不铺彩底：字 ink-2、`border-strong` 细环，语义色只在图标上，只有出错那一档字与环用危险色（2026-12-24）；
 工作台结构：顶栏 44px（左=首页胶囊/文档名/状态芯片/时间线，右=撤销重做/导出/更多）；
 画布工具（选择 / 文字 / 标注 ▾ / 序号 | 适应）在画布底部居中的**浮动工具条**
 （`CanvasToolbar`，`data-canvas-toolbar`，只在排版模式出现、快速编辑时整条不在），缩放菜单在画布
@@ -164,7 +166,7 @@ EmptyState、TaskChecklist（多步任务的进度：灰底块 + 列全的步骤
 互斥、<1024 覆盖式抽屉。底部无常驻状态栏：拖动中的几何读数贴在选区下方（`MeasureChip`；放不下翻到上方，最后整体夹进舞台，选区占满 / 出界时也不被裁掉；底部浮动工具条显示时那一条（`viewportStore.fitBottomClear` = `TOOLBAR_FIT_CLEARANCE`，与「适应」取景同一个值）不算舞台，翻转与夹取都让开它；图内编辑态的方向键微调贴在被推的图内元素下面——位置与 Δ 都取 `InFigureMove.preview` 发布的预览（`elementPreview` / `gidDrag`，与 `ElementBoxes` 同源），落到页面走画布画这张图的同一个变换 `lib/panelTransform`（先翻转再旋转，翻转面板上贴在镜像后的元素下、Δ 报看得见的方向，#832 评审），子图贴边被钳住时芯片跟着停、Δ 报真正挪了的量，权威缺席时不报，不拿面板的框顶替，Codex #833），左下 HUD 只有工具提示，
 通知只有一条轨（`NotificationRail`，底部居中、宽 ≤ 360、**最多三条**叠着、最新的最靠近底边；`StatusBar` 的 `RAIL_MAX`）：普通状态短暂即逝
 （成功类 4 秒收，`STATUS_AUTO_DISMISS_MS`；带动作的状态默认常驻，唯一例外是声明了 `dismissMs` 的导出成功胶囊——6 秒收，`EXPORT_DONE_DISMISS_MS`，悬停 / 聚焦暂停）、错误常驻可关（胶囊 + 复制详情）、操作提示可关、「已为编辑加入本文档」带撤销；入场
-`rise-in`（180ms，opacity + 4px 位移 + scale .98→1）、退场 `rise-out`（120ms ease-in）；保存状态是顶栏文档名旁的状态芯片。**两条以上叠成一叠**（`components/toastStack`，看护 `toastStack.test.tsx`）：悬停 / 键盘焦点 / 触屏点按展开，先后由 `stackOrder` 定（自己会走的 > 引擎退出 > 错误 > 其余）；位置只用 `translate` / `scale`，`transform` 留给进退场动画。**状态分两槽，后来的不顶掉要读的**（`uiStore.besideAfter`，看护 `components/statusSlots.test.tsx`）：错误与 `setStatus` 声明了 `sticky` 的提醒（「本次未写入」「没能确认已写入磁盘」）是常驻的，后来的普通提示另起一条、不覆盖它；错误到来时，带按钮（撤销、重试）的提示挪到旁边、入口不丢；同一 `owner` 的后续结果照样换掉自己那条；错误只留最新一条；每条的 × 只关自己（`dismissStatus`）。代码要收掉自己的提示走 `clearStatusOwnedBy` / `dismissStatus('main')`，不用 `setStatus(null)`（它两槽一起清）；判「我的按钮还在不在屏上」用 `statusActionShown`。**有模态对话框开着时**（`ui/Dialog` 经 `dialogLayerStore` 登记）整列通知移进 body 的 `z-toast` 层压在对话框上面（画布列里的那条会被遮罩盖暗），但**只压对话框自己动作的结果**（状态 / 引擎退出 / 环境与答案提示）；背景性的加入说明、操作提示、作者回信胶囊在模态期间不画（浮在遮罩上只会打岔，关掉后照常回来）；点它不算「点了对话框外面」（`Dialog` 的 `onInteractOutside` 认 `[data-notification-rail]`）。
+`rise-in`（180ms，opacity + 4px 位移 + scale .98→1）、退场 `rise-out`（120ms ease-in）；保存状态是顶栏文档名旁的状态芯片。**两条以上叠成一叠**（`components/toastStack`，看护 `toastStack.test.tsx`）：悬停 / 键盘焦点 / 触屏点按展开，先后由 `stackOrder` 定（自己会走的 > 引擎退出 > 错误 > 其余）；位置只用 `translate` / `scale`，`transform` 留给进退场动画。**状态分两槽，后来的不顶掉要读的**（`uiStore.besideAfter`，看护 `components/statusSlots.test.tsx`）：错误与 `setStatus` 声明了 `sticky` 的提醒（「本次未写入」「没能确认已写入磁盘」）是常驻的，后来的普通提示另起一条、不覆盖它；错误到来时，带按钮（撤销、重试）的提示挪到旁边、入口不丢；同一 `owner` 的后续结果照样换掉自己那条；错误只留最新一条；每条的 × 只关自己（`dismissStatus`）。代码要收掉自己的提示走 `clearStatusOwnedBy` / `dismissStatus('main')`，不用 `setStatus(null)`（它两槽一起清）；判「我的按钮还在不在屏上」用 `statusActionShown`。**有模态对话框开着时**（`ui/Dialog` 经 `dialogLayerStore` 登记）整列通知移进 body 的 `z-toast` 层压在对话框上面（画布列里的那条会被遮罩盖暗），但**只压对话框自己动作的结果**（状态 / 引擎退出 / 环境与答案提示）；背景性的加入说明、操作提示、作者回信胶囊在模态期间不画（浮在遮罩上只会打岔，关掉后照常回来）；留在遮罩下的那几条由 `useToastStack` 的 `under` 单独重排，不留淡掉内容的空壳；点它不算「点了对话框外面」（`Dialog` 的 `onInteractOutside` 认 `[data-notification-rail]`）。
 
 **浮层菜单**（看护 `components/ui/menuBounds.test.tsx`）：下拉、右键、子菜单按 Radix 的可用高度限高、超出在自己里面滚；一律从触发器那一角展开（`--radix-*-transform-origin`，不写死方位）。入场 `pop-in` 的 2px 位移由 `data-side` 定方向（始终从触发器一侧出来，不加回弹）；手写浮层照样标 `data-side` 与对应的 `origin-*`，不另开一套关键帧。
 
@@ -216,7 +218,7 @@ ink-3 半速、仍在动）、发出后到第一个字之间状态行前那一�
   - 一次性消息 → 通知轨（见上）。预留不了、必须就地展开的（左栏刷新失败、问题面板「保留上一轮结果」、属性栏 `capability-note` /
     `frame-note`）→ 包 `NoticeReveal`（`Reveal` 的 0fr → 1fr + 淡入，退场期间留着最后一份内容），它长出来时下面的内容是顺着滑下去的。
   - 失败不能只靠 toast：错误类 toast 常驻到用户关（`STATUS_AUTO_DISMISS_MS` 只管非错误）。
-- **同一原则的其它落点**（第二轮盘点）：`ui/StatusPill` 中性底、文字 ink，语义色只在字前 6px 圆点（门禁在 `foundation.test`）；素材页 runtime 卡 stale
+- **同一原则的其它落点**（第二轮盘点）：`ui/StatusPill` 带圆点时只是「6px 圆点 + 灰字」、不垫底色，不带圆点（版本号、选区）才是中性底胶囊；语义色只在圆点（门禁在 `foundationPrimitives.test`）；素材页 runtime 卡 stale
   行文字 ink-3、只有 14px 图标染 danger；素材首次读不出是一行 Notice（原文进详情，不再整屏空态里摆原始文本）；导出脚部状态区的失败条
   **同时最多一条**（拒绝 / 启动 / 取消 / 状态 / 在文件夹中显示五路，后来的替换前一条，`ExportDialog` 的 `useLatestFailure`），标题是一句人话
   （「导出没有完成」），裸的「HTTP 500」、过长或多行的原文连同稳定码进详情；接入状态对话框的过期 / 错误条包 `NoticeReveal`、多条只留第一条在行上、
@@ -283,5 +285,7 @@ ink-3 半速、仍在动）、发出后到第一个字之间状态行前那一�
 - 同类控件第二套先删
 
 **卡片减字与层级（2026-12-22 维护者：「每一张卡片都有非常多不必要的说明文字」）**：一张卡只留标题、内容、至多一句提醒和按钮。重复标题的话删掉；次要事实收进「详情」，排成「标签 + 值」（转换对照卡 `convertDetails`）；
-控件的补充说明进悬停。图内多选时身份头写「已选 N 个元素」（混选画布标注写「N 个对象」），分组标题只写「文字」「对齐」，不再列名单；分组名用 `type-section`，不用 `plainTitle`。算不出的只读值不占一行写「未知」。
+控件的补充说明进悬停。选项菜单一行只有名称（推理强度，2026-12-23 维护者：每行带说明「太丑太乱糟糟」）；浮动条里此刻做不了的动作不摆灰按钮；报错正文不露原始字典 / 字体清单，放「详情」。含长文本的 `fieldset` 要写 `min-w-0`（默认最小宽是内容宽，会撑出弹窗）。图内多选时身份头写「已选 N 个元素」（混选画布标注写「N 个对象」），分组标题只写「文字」「对齐」，不再列名单；分组名用 `type-section`，不用 `plainTitle`。算不出的只读值不占一行写「未知」。
 看护：`identityHeader.test.tsx`、`textStyleBatch.test.tsx`、`groupInspector.test.tsx`、`PreparationCard.test.tsx`。
+- **对话框页脚左侧的无底按钮**文字与正文左缘对齐（`ui/Dialog` 统一用 `-ml-3.5` 抵掉内边距，2026-12-24），各对话框不要自己再加。
+- **并排按钮在外语里放不下就换行**（`flex-wrap` + `grow basis-[calc(50%-3px)]`），不许用等分网格把字挤出按钮（2026-12-24，`PanelSection` 的「完整放入 / 填满框」）。

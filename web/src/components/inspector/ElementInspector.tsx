@@ -179,7 +179,7 @@ import {
 } from './tickAdapter'
 import { useElementWriter } from './elementWrite'
 import { TypographyControls } from './controls/TypographyControls'
-import { isTextLikeSelection } from './textStyleModel'
+import { fieldMixed, fieldOverride, isTextLikeSelection } from './textStyleModel'
 import { FIGURE_TEXT_BATCH_PROPS, useFigureTypography } from './typographyAdapter'
 import { fontFamilySelectModel } from './controls/fontFamilySelect'
 import { alignSelectedPanelElements } from '@/store/alignAction'
@@ -388,6 +388,7 @@ export function ElementInspector({ panel }: { panel: PanelObject }) {
               const f = element.editable.find((x) => x.prop === prop)
               return f ? currentValue(panel, element.gid, f) : undefined
             },
+            field: (prop) => element.editable.find((x) => x.prop === prop),
           },
         )
       : null
@@ -1141,6 +1142,7 @@ function FieldList({
       return f ? currentValue(panel, element.gid, f) : undefined
     },
     isOverridden: (prop) => panel.overrides.some((o) => o.gid === element.gid && o.prop === prop),
+    isMixed: (prop) => fieldMixed(panel, element, prop),
   }
 
   const rows = (fields: PresentedField[], heads?: Map<string, string>) => {
@@ -1915,7 +1917,8 @@ function BatchFieldRow({
     }
     return bound
   }
-  const mixed = values.some((v) => JSON.stringify(v) !== JSON.stringify(values[0]))
+  const mixed =
+    values.some((v) => JSON.stringify(v) !== JSON.stringify(values[0])) || elements.some((el) => fieldMixed(panel, el, field.prop))
   const first = lens.toPage(field.prop, values[0])
   const label = propLabel(field.prop, elements[0].role)
   const gesture = useFieldGesture(panel, el('batchEdit', { label }))
@@ -2250,7 +2253,7 @@ function isLogRange(prop: string, element: ManifestElement, panel: PanelObject):
 }
 
 function currentValue(panel: PanelObject, gid: string, field: EditableField): unknown {
-  const ov = readPanelOverride(panel, gid, field.prop)
+  const ov = fieldOverride(panel, gid, field.prop, field)
   return ov ? (field.prop === 'fontfamily' ? figurePrimaryValue(ov.value, field.value) : ov.value) : field.value
 }
 
@@ -2305,6 +2308,8 @@ function FieldRow({
   const lens = pagePtLens(panel)
   const pageField = lens.field(field)
   const value = lens.toPage(field.prop, displayValue(field, currentValue(panel, element.gid, field)))
+  /** 这个元素自己的成员取值就不一样（各点的颜色、各根柱的透明度）：控件写「多个值」 */
+  const mixed = fieldMixed(panel, element, field.prop)
   /** 同一个元素上另一条字段此刻的值（override 优先）：色条预览要看色图与方向 */
   const siblingValue = (prop: string) => {
     const other = element.editable.find((x) => x.prop === prop)
@@ -2500,7 +2505,8 @@ function FieldRow({
         <MarkerPicker
           value={enumValue}
           options={enumOptions}
-          current={field.marker_current}
+          // 刚换了取值、画面还没回来：引擎给的形状说的是上一个取值
+          current={field.prop.endsWith('marker') && enumValue !== String(field.value ?? '') ? undefined : field.marker_current}
           original={field.marker_original}
           onChange={writeOnce}
           ariaLabel={label}
@@ -2722,6 +2728,7 @@ function FieldRow({
       return wrap(
         <PercentField
           value={value}
+          mixed={mixed}
           min={field.min}
           max={field.max}
           step={field.step}
@@ -2778,6 +2785,7 @@ function FieldRow({
           <NumberField
             half
             value={Number(value ?? 0)}
+            mixed={mixed}
             min={pageField.min == null ? undefined : pageField.min * displayScale(field)}
             max={pageField.max == null ? undefined : pageField.max * displayScale(field)}
             step={field.step ?? 1}
@@ -2858,6 +2866,7 @@ function FieldRow({
           <ColorField
             ariaLabel={label}
             value={String(value ?? '#000000')}
+            mixed={mixed}
             onChange={(v) => write(v, true)}
             onGestureEnd={gesture.end}
             onPalette={paletteLink(element, field.prop)}
@@ -2868,7 +2877,7 @@ function FieldRow({
     case 'bool':
       return wrap(
         <>
-          <Toggle aria-label={label} checked={!!value} onChange={writeOnce} />
+          <Toggle aria-label={label} mixed={mixed} checked={!mixed && !!value} onChange={writeOnce} />
         </>
       )
 

@@ -464,6 +464,7 @@ def _group_slots_with_mode(
     solid_symbols=False,
     detailed=False,
     binned_fill=False,
+    waterfall=False,
     group_fill=False,
     spectrum_indices=None,
     line_styles=None,
@@ -640,17 +641,27 @@ def _group_slots_with_mode(
         if any(subgroups) or bytes(style[at:]) != bytes.fromhex("01000000 00"):
             raise OriginFormatError("Unsupported histogram palette grouping")
         subgroups = bytes(len(increments))
+    if waterfall:
+        name, tail = _block(style, at)
+        suffix = _selector_tail(8 if active == (1,) else 0)
+        if name != b"<auto>\0" or style[tail:] != suffix or any(subgroups):
+            raise OriginFormatError("Unsupported spatial waterfall group settings")
     if not active and len(subgroups) != len(increments):
         # Shared styles can omit the subgroup table when every increment is inert.
         name, tail = _block(style, at)
-        if any(increments) or subgroups or name != b"<auto>\0" or tail != len(style):
+        if (
+            any(increments)
+            or subgroups
+            or name != b"<auto>\0"
+            or (not waterfall and tail != len(style))
+        ):
             raise OriginFormatError("Unresolved shared Origin group settings")
         return {}, flags
     if (
         (not single_stack and len(subgroups) != len(increments))
         or (spectrum_indices is None and not patterned and any(subgroups))
         or any(
-            _word(increments, index * 4) != (3 if binned_fill else 1)
+            _word(increments, index * 4) != (3 if binned_fill or (waterfall and index == 0) else 1)
             for index in active
             if index not in slots_by_field
         )
@@ -723,7 +734,7 @@ def _group_slots_with_mode(
             )
             values = initial
         for i in range(len(curves)):
-            if binned_fill:
+            if binned_fill or (waterfall and index == 0):
                 # Binned increment samples the midpoint of each equal palette interval.
                 at = 4 * ((2 * i + 1) * (len(values) // 4) // (2 * len(curves)))
             else:
