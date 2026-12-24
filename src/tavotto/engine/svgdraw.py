@@ -9,6 +9,7 @@
 from __future__ import annotations
 
 import html
+import math
 import re
 
 from .. import richtext
@@ -19,6 +20,8 @@ PT = svgimport.MM_PER_PT
 #: 组最多几层、一条虚线最多几段（与 `profiles/agent_objects.json` 的预算同一个数，超出的收拢，不为它退回整张图）
 MAX_DEPTH = 4
 MAX_DASH = 12
+#: 两端直线距离超过这么多，才认它是一根线而不是自己画的箭头头的一笔
+HEAD_MM = 8.0
 MIN_STROKE_PT, MAX_STROKE_PT = 0.1, 20.0
 MIN_TEXT_PT, MAX_TEXT_PT = 3.0, 200.0
 #: 淡到这个程度的线当底纹，字压在上面不算毛病
@@ -416,14 +419,16 @@ def _landed(text: str, ids: dict[str, str], page: dict | None) -> list[dict]:
 
 
 def _arrows(objs: list[dict]) -> tuple[list[tuple], list[tuple], bool]:
-    """单向箭头的 `(尾, 尖)`；所有线的端点；最后一项：确实只有光秃秃的线（自己画的头没认出来时不敢说没有）。"""
+    """单向箭头的 `(尾, 尖)`；所有线的端点；最后一项：确实只有光秃秃的线。
+
+    自己画的头没认出来时不敢说没有：这一组里只要还有闭合的、填色的、很短的东西（空心三角、两笔的 V），就当量不准。"""
     out, tips, bare = [], [], bool(objs)
     for o in objs:
         if o.get("type") == "text":
             continue
         heads = [(o.get(f"head{w}") or "none") != "none" for w in ("Start", "End")]
-        bare = bare and not any(heads) and (o.get("type") == "arrow" or not o.get("fill"))
-        ends = drawclean.line_ends(o)
+        ends = drawclean.line_ends(o)  # 闭合的、填色的、几段拼的没有端点
+        bare = bare and not any(heads) and bool(ends) and math.dist(*ends) > HEAD_MM
         if ends:
             tips += ends
             if heads[0] != heads[1]:

@@ -82,6 +82,20 @@ def test_each_relation_is_checked_against_where_things_landed(listed, arrow, wan
     assert got is None if want is None else want in got
 
 
+@pytest.mark.parametrize(
+    "head",
+    [
+        "<path d='M94 48.3L98 50L94 51.7Z' fill='none' stroke='#c00' stroke-width='0.4'/>",
+        "<polygon points='94,48.3 98,50 94,51.7' fill='none' stroke='#c00' stroke-width='0.4'/>",
+        "<path d='M94 48.3L98 50L94 51.7' fill='none' stroke='#c00' stroke-width='0.4'/>",
+        "<path d='M94 48.3L98 50M94 51.7L98 50' fill='none' stroke='#c00' stroke-width='0.4'/>",
+    ],
+)
+def test_a_head_the_program_does_not_recognise_is_not_called_missing(head):
+    line = "<path d='M42 50H94' stroke='#c00' stroke-width='1' fill='none'/>"
+    assert _one(ONE, f"<g data-link='1'>{line}{head}</g>") is None
+
+
 def test_transforms_reused_parts_and_loose_lists_are_read():
     svg = (
         "<svg viewBox='0 0 360 240'><desc>\n关系：\n 2｜Li_ion => Anode | in; 坏的一行\n2 | 重复 -> 忽略 | x</desc>"
