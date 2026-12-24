@@ -276,3 +276,12 @@ def test_relations_survive_the_second_look(canvas, model):
     assert better["revision"]["links"] == listed
     (link,) = cp.revision_links(better["ops"], listed, canvas)
     assert link["issue"] is None and link["boxes"]
+
+
+def test_a_reminder_is_not_counted_as_undone(canvas, model):
+    said, answers = model
+    answers.append(
+        {"edits": [{"old": ">Tank<", "new": ">Vessel<"}], "notes": ["位置与常见结构不同", " ", 3]}
+    )
+    got = cp.ask_vector_edits("改名", canvas)
+    assert got["unhandled"] == [{"reason": "位置与常见结构不同", "done": True}]

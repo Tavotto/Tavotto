@@ -4270,7 +4270,10 @@ def _ask_edits(system: str, user: str, selection, images=None, images_sent=None)
             return {"fresh": True}
         if not isinstance(obj, dict) or not isinstance(obj.get("edits"), list):
             raise ValueError("revise shape")
-        rest = {k: obj[k] if isinstance(obj.get(k), list) else [] for k in ("unhandled", "links")}
+        rest = {
+            k: obj[k] if isinstance(obj.get(k), list) else []
+            for k in ("unhandled", "notes", "links")
+        }
         return {"edits": obj["edits"], **rest}
 
     return _structured(
@@ -4330,7 +4333,14 @@ def _revision(got: dict, canvas, instruction, locale, only, before: list | None 
     out = _validate_vector_ops(
         {"ops": ops, "unhandled": got["unhandled"]}, canvas, instruction, None, locale
     )
-    return {**out, "revision": {"links": got["links"]}}
+    # 照做了、只是提醒用户核对的一句：与「没做到」同列，带 `done`，界面不算进「没改」
+    notes = [
+        {"reason": n.strip(), "done": True}
+        for n in got["notes"][:3]
+        if isinstance(n, str) and n.strip()
+    ]
+    said = [*out["unhandled"], *(notes if out["ops"] else [])]
+    return {**out, "unhandled": said, "revision": {"links": got["links"]}}
 
 
 def _revised(canvas: dict, ops: list[dict]) -> dict:

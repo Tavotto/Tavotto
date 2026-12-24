@@ -6336,6 +6336,8 @@ export interface VectorEditUnhandled {
   /** `add` 的错误：需要确认 / 不收的那个条目名（卡上「按我说的加」点名它）与被丢掉的整条补丁（点了之后补进补丁再算） */
   field?: string
   op?: unknown
+  /** 已经照做，只是提醒用户核对的一句（一句话改整张图）：不算「没改」 */
+  done?: boolean
 }
 
 /** `/api/vector-edit/plan` 回的方案（`engine/vectorplan.plan` + 指令模式多出的 `ops` / `unhandled`）；全部是后端算好的，前端只翻译与落位 */
