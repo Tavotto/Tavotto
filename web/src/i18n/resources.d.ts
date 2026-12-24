@@ -5255,7 +5255,7 @@ export default interface Resources {
       "neverTitle": "绝不发送",
       "policy": "隐私政策",
       "reconsentDelta": "新增四项：AI 修复、数据出图、{{pro}} 功能与脚本运行的结果；只含类别、代码、数量与分档，AI 修复另含常见公开软件包的名称和版本号；不含文件名、路径、图中文字和数据。",
-      "reconsentDeltaOne": "比上次多了一项：记录批注重改与外部审阅这两项 {{pro}} 功能的使用次数、是否完成与耗时分档；不含批注、链接、文件名、图中文字和数据。",
+      "reconsentDeltaOne": "比上次多了一项：记录批注重改、绘制机理图与外部审阅这三项 {{pro}} 功能的使用次数、是否完成与耗时分档；不含批注、链接、文件名、图中文字和数据。",
       "sendsErrorSummary": "你主动反馈问题时附带的错误摘要（不含内容）",
       "sendsFeatures": "你使用了哪些功能",
       "sendsOutcome": "投稿前检查和导出的结果",
