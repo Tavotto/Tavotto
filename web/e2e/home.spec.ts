@@ -69,7 +69,7 @@ for (const { dataFigure, tag: modeTag, width } of HOME_MODES.flatMap((m) => [900
   })
 }
 
-test('老手版「使用示例脚本试试看」：打开示例项目，不弹引导，onboarding 仍是 completed', async ({ app, page }) => {
+test('老手版「打开示例项目」：打开示例项目，不弹引导，onboarding 仍是 completed', async ({ app, page }) => {
   test.setTimeout(120_000)
   await asReturningUser(page)
   await page.setViewportSize({ width: 1400, height: 900 })

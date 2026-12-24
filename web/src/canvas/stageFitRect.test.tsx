@@ -21,7 +21,7 @@ import { useAssetStore } from '@/store/assetStore'
 import { useDocumentStore } from '@/store/documentStore'
 import { useProjectStore } from '@/store/projectStore'
 import { useSelectionStore } from '@/store/selectionStore'
-import { mmToWorld, useViewportStore } from '@/store/viewportStore'
+import { CONTEXT_BAR_FIT_CLEARANCE, mmToWorld, useViewportStore } from '@/store/viewportStore'
 import { useWorkspaceStore } from '@/store/workspace'
 import { fitStage } from '@/store/zoomToSelection'
 import { emptyProject, type PanelObject } from '@/types/document'
@@ -81,6 +81,7 @@ const scramble = () =>
     const vp = useViewportStore.getState()
     vp.setViewRect({ left: 0, top: 0, width: VIEW_W, height: VIEW_H })
     vp.setFitBottomClear(0)
+    vp.setFitTopClear(0)
     vp.setView({ zoom: 0.5, panX: 3, panY: 7 })
   })
 
@@ -177,5 +178,21 @@ describe('stageFitFrame：单图编辑里图被隐藏', () => {
     expect(stageFitFrame([panel], page, 'p')).toMatchObject({ x: 20, y: 15, w: 80, h: 60, page: false })
     // 图本身不在了才退回页面
     expect(stageFitFrame([], page, 'p')).toMatchObject({ x: 0, y: 0, w: 150, h: 100, page: true })
+  })
+})
+
+describe('顶部浮条的让位', () => {
+  it('适应模式里让位变了就重算：图的上沿落在让位线之下，手动挪过视口则不动', () => {
+    const vp = () => useViewportStore.getState()
+    vp().setViewRect({ left: 0, top: 0, width: 1200, height: 400 })
+    vp().setFitBottomClear(0)
+    vp().setFitTopClear(0)
+    vp().fit(80, 60)
+    expect(vp().panY).toBeLessThan(CONTEXT_BAR_FIT_CLEARANCE)
+    vp().setFitTopClear(CONTEXT_BAR_FIT_CLEARANCE)
+    expect(vp().panY).toBeGreaterThanOrEqual(CONTEXT_BAR_FIT_CLEARANCE - 1e-6)
+    vp().setView({ zoom: 0.5, panX: 3, panY: 7 })
+    vp().setFitTopClear(0)
+    expect(vp().panY).toBe(7)
   })
 })

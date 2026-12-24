@@ -2085,7 +2085,7 @@
     "selectAll": "すべてを選択",
     "rulers": "定規",
     "grid": "グリッド",
-    "safeArea": "セーフエリア"
+    "safeArea": "セーフマージン"
   },
   "restore": {
     "autoAdopted": "このコンピューターで見つかったレイアウト“{{name}}”を開きました",

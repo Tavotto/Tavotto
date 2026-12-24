@@ -155,6 +155,8 @@ export function ProPage() {
   const shown = active || expired || perpetual
   const daysLeft = status.exp ? Math.max(0, Math.ceil((status.exp * 1000 - Date.now()) / DAY_MS)) : null
 
+  // 没有在用的授权：这一页是介绍，去官网的链接跟在功能表标题右侧
+  const intro = state === 'none' || state === 'revoked' || state === 'lapsed'
   // 自动续费开着：通行证那一句改说下次扣款日，「剩余天数」没有意义（会再续），不显示；本期没扣成（next_at 为 null）则照常显示有效期与剩余天数，按钮仍是管理（换卡）
   const autoRenew = shown ? account?.auto_renew : undefined
   const tierName = shown && account && TIER_KEYS.has(account.tier.key) ? ps(`tier.${account.tier.key}`) : undefined
@@ -208,19 +210,7 @@ export function ProPage() {
         nextChargeAt={autoRenew?.next_at}
         extra={rows.length ? rows : undefined}
       />
-      {state === 'none' || state === 'revoked' || state === 'lapsed' ? (
-        // 「Pro 包含内置 AI 与更多外部审阅额度」那句去掉：下面的功能表已经逐项说了；只留去官网的链接
-        <p className="type-caption" data-pro-learn>
-          <button
-            type="button"
-            onClick={() => window.open(premiumPageUrl(currentLocale()), '_blank', 'noopener,noreferrer')}
-            className="rounded-sm text-ink-2 underline decoration-current/35 underline-offset-[3px] hover:text-ink hover:decoration-current focus-visible:focus-ring outline-none"
-          >
-            {ps('learn.link', { pro: PRO_NAME })}
-            <ExternalLink size={ICON_SIZE.xs} className="ml-1 inline" aria-hidden />
-          </button>
-        </p>
-      ) : perpetual ? null : (
+      {intro || perpetual ? null : (
       <FormSection title={ps('usage.title')}>
         <FieldGroup>
           <SettingRow
@@ -269,7 +259,22 @@ export function ProPage() {
           还没激活 / 已过期时同一张表是介绍；买断过了在线期，在线的两项（内置 AI、审阅加量）由 `licenseHas` 判出不在，只淡下去、
           不再另说一遍「已到期」（那句只在通行证里说一次） */}
       {/* 逐项有没有只在「在用」的两态问（active / 买断）：已过期、吊销、没激活时列表是介绍，不把五行都写成「没有」 */}
-      <ProFeatures status={status} owned={active || perpetual} />
+      <ProFeatures
+        status={status}
+        owned={active || perpetual}
+        action={intro && (
+          <span className="type-caption" data-pro-learn>
+            <button
+              type="button"
+              onClick={() => window.open(premiumPageUrl(currentLocale()), '_blank', 'noopener,noreferrer')}
+              className="rounded-sm text-ink-2 underline decoration-current/35 underline-offset-[3px] hover:text-ink hover:decoration-current focus-visible:focus-ring outline-none"
+            >
+              {ps('learn.link', { pro: PRO_NAME })}
+              <ExternalLink size={ICON_SIZE.xs} className="ml-1 inline" aria-hidden />
+            </button>
+          </span>
+        )}
+      />
       {/* 到期日只在通行证那一块里说；这里不重复 */}
       {active && status.exp ? <span className="sr-only">{formatDate(status.exp * 1000)}</span> : null}
     </div>

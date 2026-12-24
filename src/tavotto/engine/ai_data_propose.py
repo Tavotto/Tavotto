@@ -1699,6 +1699,14 @@ def _with_other_reading(res, profile, chosen, values, confirmed, hint, picks, ru
     first = recipe_mod.first_as_result(values, ())
     if asked.get("wide") == "groups" and recipe_mod.wide_groups(values):
         found.append(("columns", {}, {}))
+    elif (
+        recipe_mod.named_groups(values)
+        and not any(k in asked for k in ("x", "y", "group"))
+        and top.stack
+    ):  # 列名说自己是一个组，推荐就是「每列是一组」：反过来给一张按列选的，要明写横轴与纵轴（空回答会回到推荐）
+        cols = list(values.columns)
+        by_col = {"x": cols[0], "y": cols[1:4]}
+        found.append(("columns", by_col, by_col))
     elif first is not None and asked.get("y") == first:
         if not any(k in asked for k in ("x", "group", "wide")):
             found.append(("columns", {}, {}))
@@ -2519,7 +2527,10 @@ def _propose(
     wide_opts = recipe_mod.wide_options(values) if merged is None and values.large is None else []
     if wide_opts and roles_out is not None:
         roles_out = {**roles_out, "wide_options": wide_opts}
-        if ans.get("wide") == "groups" and roles_out.get("stack"):
+        if roles_out.get("stack") and (
+            ans.get("wide") == "groups"
+            or (recipe_mod.named_groups(values) and not any(k in ans for k in ("x", "y", "group")))
+        ):
             roles_out["wide"] = "groups"
             # 每列是一组时没有横轴可换；横轴那一行仍要能换回按列选，所以给原表的数值列
             opts = dict(roles_out.get("options") or {})
