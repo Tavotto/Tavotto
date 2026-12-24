@@ -518,7 +518,7 @@ it('v3 包恢复（ADR 0240）：首次确认时导出时的呈现还给面板�
   expect(useDocumentStore.getState().past.length).toBe(history + 1)
 })
 
-it('工作表列信息是一张表：列名只写一次，属性只在表头写一次，没有的属性留空格', async () => {
+it('工作表列信息是一张表：列名只写一次，属性只在表头写一次，没有的属性是一道短横', async () => {
   await act(async () => useChartBindStore.getState().patchForm({ depthHeaders: { A: { label: 'Time', unit: 's' }, B: { label: 'Yield', comment: 'run 1' } } }))
   const table = document.querySelector('[data-chart-header-table]')!
   expect(table.textContent).toBe(['长名称', '单位', '注释', 'A', 'B', 'run 1'].join(''))
