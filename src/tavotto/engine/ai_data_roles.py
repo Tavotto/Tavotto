@@ -751,6 +751,26 @@ def _drops_own_measures(
     return bool(gone) and set(y) < set(res.ys) and all(roles.get(c) == "measure" for c in gone)
 
 
+def _compares_groups(
+    entry: adf.TableEntry, hint: str | None, loop: dict, valid: dict, roles: dict[str, str]
+) -> bool:
+    """模型把整张图说全了：没有横轴、按一个分组列比较一个测量列；而规则自己另找了一列当横轴，那一列模型判的不是时间 / 有序量。
+    三样要一起采纳：只取其中一两样，规则会拿剩下的数值列当横轴，画成散点或折线（ADR 0178 修订 2026-12-25）。用户已定了任何一样、或话里点了列名 = 不碰。"""
+    if any(k in loop for k in ("x", "y", "group")) or valid.get("x") != "none":
+        return False
+    if adf._mentioned(hint or "", entry.summary.columns):
+        return False  # 话里点了列名：听用户的，照旧逐项判断
+    y, group = valid.get("y"), valid.get("group")
+    if not isinstance(y, str) or roles.get(y) != "measure":
+        return False
+    if not isinstance(group, str) or group == "none" or roles.get(group) != "group":
+        return False
+    res = _rule_default(entry, hint, loop)
+    if not isinstance(res, recipe_mod.Roles) or res.x_ord is None:
+        return False
+    return roles.get(res.x_ord) not in ("time", "ordered_x")
+
+
 def _objective_layout(
     entry: adf.TableEntry,
     values: adf.DataSummary | None,
@@ -831,6 +851,8 @@ def suggest(
                 dropped += 1
             continue
         valid[key] = v
+    if valid.get("x") == "none" and "y" not in valid and valid.get("group", "none") == "none":
+        valid.pop("x")  # 一列都没选，只说「没有横轴」：照做只剩一张直方图，按规则默认
     loop: dict = dict(fixed or {})  # 喂给规则的（含占位的 unsure）
     emit: dict = {}
     y_pick = valid.get("y") if isinstance(valid.get("y"), list) else None
@@ -861,6 +883,9 @@ def suggest(
             loop["y"] = emit["y"] = y_stack
             if valid.get("x") == "none":
                 loop["x"] = emit["x"] = "none"
+    if _compares_groups(entry, hint, loop, valid, roles):
+        for key in ("x", "y", "group"):
+            loop[key] = emit[key] = valid[key]
     for _round in range(len(_QUESTION_KEY) + 3):
         res = recipe_mod.resolve_roles(entry, hint, loop)
         if isinstance(res, str):

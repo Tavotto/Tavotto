@@ -6293,10 +6293,15 @@ def _special_readings(values: adf.DataSummary | None) -> list[tuple[str, tuple]]
     )
 
 
+#: 首选是这几种时，表头或取值已经定下了每一列的用场：矩阵热图、平面场图、逐个个体的生存记录
+EVIDENCE_FIGURES = frozenset({"heatmap", "field_map", "km_curve"})
+
+
 def named_figure(
     entry: adf.TableEntry, values: adf.DataSummary | None, hint: str | None, picks: dict
 ) -> bool:
-    """这张表此刻的首选是不是「列名写明角色」才认出来的图（专业图、森林图、Bland-Altman、分峰、并排误差、合计误差、每列一个对象）。
+    """这张表此刻的首选是不是「列名写明角色」才认出来的图（专业图、森林图、Bland-Altman、分峰、并排误差、合计误差、每列一个对象，
+    以及 `EVIDENCE_FIGURES` 和配着现成误差列的图）。
     是 = 每一列派什么用场已经定了，「读懂数据」笼统的横轴 / 纵轴 / 分组不该把它换成普通图（ADR 0178 修订 2026-12-23）。
     只看认得出不够，还得真排在第一：用户选了别的列、话里点名了列、过不了校验时都是 False。"""
     if values is None or values.large is not None or getattr(entry, "merge", None) is not None:
@@ -6314,8 +6319,6 @@ def named_figure(
         want.append((f[0], tuple(f[1])))
     if values.layout == "wide" and conventions.subjects(tuple(values.columns[1:])):
         want.append((values.columns[0], tuple(values.columns[1:])))
-    if not want and not _special_readings(values):
-        return False
     if adf._mentioned(hint or "", values.columns):
         return False
     if any(picks.get(k) not in (None, "unsure") for k in ("x", "y", "group", "wide")):
@@ -6340,7 +6343,11 @@ def named_figure(
     if not isinstance(out, Candidates) or not out.items:
         return False
     top = out.items[0].recipe
-    return top.special is not None or any(top.x == x and set(ys) <= set(top.y) for x, ys in want)
+    if top.special is not None or out.items[0].code in EVIDENCE_FIGURES:
+        return True
+    if top.err is not None or top.convention == "survival":  # 配着现成的误差列；算好的生存率
+        return True
+    return any(top.x == x and set(ys) <= set(top.y) for x, ys in want)
 
 
 def _with_special(
