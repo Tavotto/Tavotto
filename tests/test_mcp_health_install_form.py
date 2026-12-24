@@ -93,7 +93,7 @@ def test_health_tells_how_to_recover_when_the_engine_is_older_than_the_plugin(mo
     check = res["structuredContent"]["checks"]["engine_current"]
     assert check["ok"] is False and check["engine"] == "0.18.0" and check["plugin"] == "1.0.0"
     assert (
-        "tavotto_review mode=share" in check["recovery"]
+        "tavotto_review_link mode=share" in check["recovery"]
         and "pipx upgrade tavotto" in check["recovery"]
     )
     assert "! " + check["recovery"] in res["content"][0]["text"]

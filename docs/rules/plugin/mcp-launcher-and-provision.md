@@ -95,7 +95,7 @@ order: 20
 - **发现到的旧引擎不许压过同机更新的桌面版（#2883）**：解析器选中的引擎来源是 `discovered`（PATH / CLI shebang）、
   且它的分发版本比插件旧时（`engine_behind_plugin`），先找同机**更新**且自带 `mcp` 的桌面版 `tavotto-cli`
   （`desktop_cli_candidates` 读安装清单与已知安装位置、不看 PATH；`newer_desktop_mcp_command`），有就交棒给它。
-  否则 PATH 上遗留的旧 pipx 引擎（0.18.0）能 import、却缺 `reviewshare` 等可选模块，`tavotto_review mode=share` 等工具被
+  否则 PATH 上遗留的旧 pipx 引擎（0.18.0）能 import、却缺 `reviewshare` 等可选模块，`tavotto_review_link mode=share` 等工具被
   `_optional_engine` 悄悄丢掉，而插件下限（`min_tavotto_version`）只量「桥能不能 import」。用户显式指的解释器
   （`mcp_env` / `worker_env` / `configured`）与自管环境不动。换不了时 `tavotto_health` 多一项
   `checks.engine_current`（`ok: false`、`recovery` 一句话：升级引擎或卸掉旧命令、新开会话），文字里带 `! `。
