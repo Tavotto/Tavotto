@@ -1381,6 +1381,102 @@ jobs:
           retention-days: 14
 
   # ────────────────────────────────────────────────────────────────
+  # 正式版与测试版并存（ADR 0234 第 2 期）：两版各打一个安装包，在同一台机器上按两种先后顺序
+  # 装、同时开、各自卸，看谁也没动到谁。判据全在 scripts/winlab/coexist-check.ps1（Windows Lab 的
+  # `coexist` 任务跑同一份）。这也是测试版 NSIS 安装包唯一会被真编译、真安装的地方。
+  #
+  # 走 build_desktop.py 整条链而不是复用上面 windows-install 的产物：要验的正是 `--channel` 这个开关
+  # 打出来的两个包，且一条腿红了不牵连另一条。
+  # ────────────────────────────────────────────────────────────────
+  beta-coexist:
+    name: Windows · 正式版与测试版并存
+    timeout-minutes: 60  # 上限是防挂死、不是性能预算
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.13" }
+      - uses: pnpm/action-setup@v4
+        with: { version: 11.27.1 }
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - uses: dtolnay/rust-toolchain@stable
+
+      - name: 装打包依赖
+        env:
+          PIP_DEFAULT_TIMEOUT: "30"
+          PIP_RETRIES: "5"
+        run: |
+          $ErrorActionPreference = "Stop"
+          python -m pip install --upgrade pip pyinstaller pytest
+          if ($LASTEXITCODE -ne 0) { throw "装打包工具失败（$LASTEXITCODE）" }
+          python -m pip install -r requirements.txt
+          if ($LASTEXITCODE -ne 0) { throw "装运行时依赖失败（$LASTEXITCODE）" }
+
+      - name: 打两个安装包（正式版在前，测试版复用同一份 runtime 与 Rust 依赖）
+        env:
+          PIP_DEFAULT_TIMEOUT: "30"
+          PIP_RETRIES: "5"
+          TAVOTTO_REQUIRE_RUNTIME: "1"
+          TAVOTTO_REQUIRE_PRIVATE_PYTHON: "1"
+        run: |
+          $ErrorActionPreference = "Stop"
+          foreach ($channel in "stable", "beta") {
+            python scripts/build_desktop.py --channel $channel
+            if ($LASTEXITCODE -ne 0) { throw "打包失败：$channel（$LASTEXITCODE）" }
+          }
+          $out = Join-Path $env:RUNNER_TEMP "coexist-setups"
+          New-Item -ItemType Directory -Force $out | Out-Null
+          foreach ($pair in @(@("Tavotto_*.exe", "Tavotto-Windows-Setup.exe"), @("Tavotto Beta_*.exe", "Tavotto-Beta-Windows-Setup.exe"))) {
+            $hit = @(Get-ChildItem src-tauri\target\release\bundle\nsis -Filter $pair[0])
+            if ($hit.Count -ne 1) { throw "$($pair[0]) 应恰好一个，实际 $($hit.Count) 个" }
+            Copy-Item $hit[0].FullName (Join-Path $out $pair[1])
+          }
+          Get-ChildItem $out | Get-FileHash -Algorithm SHA256 | Format-List Path, Hash
+
+      - name: 测试版的中间 NSIS 脚本与 sidecar（发行链对测试版跑的就是这两样）
+        run: |
+          $ErrorActionPreference = "Stop"
+          $gen = @(Get-ChildItem src-tauri\target\release\nsis -Recurse -Filter installer.nsi)
+          if ($gen.Count -ne 1) { throw "中间 NSIS 脚本应恰好一份，实际 $($gen.Count) 份" }
+          if (-not (Select-String -LiteralPath $gen[0].FullName -SimpleMatch 'com.tavotto.tavotto.beta' -Quiet)) { throw "这份中间脚本不是测试版的" }
+          $env:TAVOTTO_NSIS_GENERATED = $gen[0].FullName
+          python -m pytest -q tests/test_nsis_template.py
+          if ($LASTEXITCODE -ne 0) { throw "测试版的安装界面门禁不过（$LASTEXITCODE）" }
+          python scripts\smoke_app.py --exe "dist\Tavotto\Tavotto Beta.exe" `
+            --figures examples\runtime_check --expect-source bundled --expect-control-plane workerd
+          if ($LASTEXITCODE -ne 0) { throw "测试版 sidecar 冒烟失败（$LASTEXITCODE）" }
+
+      - name: 并存：装、同时开、各自卸，两种先后顺序
+        timeout-minutes: 20
+        run: |
+          $ErrorActionPreference = "Stop"
+          $out = Join-Path $env:RUNNER_TEMP "coexist-setups"
+          pwsh -NoProfile -NonInteractive -File scripts\winlab\coexist-check.ps1 `
+            -Stable (Join-Path $out "Tavotto-Windows-Setup.exe") -Beta (Join-Path $out "Tavotto-Beta-Windows-Setup.exe") `
+            -Evidence (Join-Path $env:RUNNER_TEMP "coexist-evidence")
+          if ($LASTEXITCODE -ne 0) { throw "并存检查没过：看上面 ok=false 的步骤" }
+
+      - name: 失败时留下壳的输出
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: nightly-beta-coexist-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/coexist-evidence
+          if-no-files-found: ignore
+          retention-days: 14
+
+      # 手动派发时留下两个安装包，供 Windows Lab 的 `coexist` 任务用；定时夜跑不传
+      - name: 上传两个安装包（仅手动派发）
+        if: github.event_name == 'workflow_dispatch'
+        uses: actions/upload-artifact@v4
+        with:
+          name: beta-coexist-setups-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/coexist-setups
+          if-no-files-found: error
+          retention-days: 7
+
+  # ────────────────────────────────────────────────────────────────
   # 统一实施包（docs/implementation/tavotto-foundation/）的 **observing** case
   #
   # 03_CI_POLICY §3：observing = 「实际跑候选、保留真实失败 / unknown，判据或 fixture 仍在
