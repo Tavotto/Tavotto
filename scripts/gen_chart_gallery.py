@@ -17,6 +17,11 @@ import sys
 import tempfile
 from pathlib import Path
 
+# 两条流都钉成 UTF-8：Windows 上被捕获/重定向时中文输出否则会丢（同 scripts/build_frontend.py）
+for _stream in (sys.stdout, sys.stderr):
+    if hasattr(_stream, "reconfigure"):
+        _stream.reconfigure(encoding="utf-8", errors="replace")
+
 ROOT = Path(__file__).resolve().parents[1]
 OUT = ROOT / "web/src/components/datastudio/chartGallery"
 WIDTH_PX = 720

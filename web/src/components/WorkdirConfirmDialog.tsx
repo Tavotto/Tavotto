@@ -129,7 +129,7 @@ export function WorkdirConfirmDialog() {
                 selected={selected}
                 data-workdir-option={opt.mode}
               >
-                <label className="flex items-start gap-2.5 px-3 py-2.5">
+                <label title={en(OPTION_HINT[opt.mode])} className="flex items-start gap-2.5 px-3 py-2.5">
                   <IconSlot>
                     <Radio
                       name="workdir-choice"
@@ -147,7 +147,6 @@ export function WorkdirConfirmDialog() {
                         </Badge>
                       )}
                     </span>
-                    <span className="text-sm text-ink-3">{en(OPTION_HINT[opt.mode])}</span>
                     {/* 找得到的文件是用户自己的数据名，不翻译 */}
                     <span className="break-all font-mono text-sm text-ink-2">
                       {opt.found.length

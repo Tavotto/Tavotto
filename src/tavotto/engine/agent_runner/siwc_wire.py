@@ -305,13 +305,14 @@ def fold(data: bytes) -> dict:
 
 # --------------------------------------------------------------------------- 协议
 def _pack_tools(tools: list[dict]) -> list[dict]:
-    """函数工具 → 一个 namespace（官方：「Group function/custom tools in namespaces」）。2026-11-24 真服务核对：被接受。"""
+    """函数工具 → 一个 namespace（官方：「Group function/custom tools in namespaces」）。2026-11-24 真服务核对：被接受。
+    `strict` 不带进来：namespace 里带它没有真服务核对过（可选参数被填成空值由工具自己容忍）。"""
     return [
         {
             "type": "namespace",
             "name": NAMESPACE,
             "description": "Tavotto figure-editing tools.",
-            "tools": tools,
+            "tools": [{k: v for k, v in t.items() if k != "strict"} for t in tools],
         }
     ]
 

@@ -111,7 +111,7 @@
     "annotations_need_pdf": "이 에셋에는 벡터 PDF가 없어 아직 주석을 원본에 반영할 수 없습니다.",
     "artifact_rejected": "내보낸 파일이 {{policy}} 검사를 통과하지 못해({{failed}}) 게시하지 않았습니다.",
     "backend_retired": "TAVOTTO_RENDER_BACKEND={{value}} 설정은 지원이 종료된 PyMuPDF 렌더러를 가리킵니다. 기본 렌더러를 사용하려면 이 변수를 제거하세요.",
-    "backend_unavailable": "렌더러를 사용할 수 없습니다(종속성 또는 글꼴 누락): {{reason}}. 다시 설치하여 복구하세요.",
+    "backend_unavailable": "렌더러를 사용할 수 없습니다(종속성 또는 글꼴 누락). 다시 설치하여 복구하세요.",
     "backend_unknown": "TAVOTTO_RENDER_BACKEND={{value}} 설정은 알 수 없는 렌더러입니다. 기본 렌더러를 사용하려면 이 변수를 제거하세요.",
     "bad_background": "알 수 없는 배경 설정: {{value}}.",
     "bad_filename": "이 파일 이름은 사용할 수 없습니다: {{reason}}. 다른 이름을 입력하세요.",

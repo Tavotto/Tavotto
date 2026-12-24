@@ -3326,11 +3326,13 @@ function legendPreviewEdits(params: LegendPreview | null, size: boolean): PanelO
 
 function originAxisFontDefault(p: PanelOverride) {
   const ticks = /^axes_\d+\.[xy]ticks$/.test(p.gid)
+  const bar = /^axes_\d+\.colorbar$/.test(p.gid)
   if (ticks && p.prop === 'fontfamily') return typeof p.value === 'string' && p.value.trim().length > 0
   if (ticks && p.prop === 'weight') return p.value === 'bold'
   if (ticks && p.prop === 'style') return p.value === 'italic'
+  if (bar && p.prop === 'tick_color') return typeof p.value === 'string' && /^#[0-9a-f]{6}$/i.test(p.value)
   if (typeof p.value !== 'number' || !Number.isFinite(p.value) || p.value <= 0 || p.value > 32767) return false
-  return (ticks || /^axes_\d+\.[xy]label$/.test(p.gid)) && p.prop === 'fontsize'
+  return bar ? p.prop === 'tick_fontsize' : (ticks || /^axes_\d+\.(?:zticks|[xy]label)$/.test(p.gid)) && p.prop === 'fontsize'
 }
 
 // Mirror svgchart._scaffold_legends. Only the first key on an axis receives
@@ -3431,8 +3433,8 @@ export function originSourceLayoutEdit(err: unknown, fileId: string, previous?: 
     // backend has checked the previous defaults against the displayed page.
     const ids = data?.reset_annotations
     const annotation = (gid: unknown) => typeof gid === 'string' &&
-      /^(?:fig\.texts_\d+|axes_\d+\.legend(?:\.texts_\d+)?)$/.test(gid)
-    if (err.status !== 409 || !chart.binding.legend?.length ||
+      /^(?:fig\.texts_\d+|axes_\d+\.(?:legend(?:\.texts_\d+)?|tables_\d+))$/.test(gid)
+    if (err.status !== 409 || (!chart.binding.legend?.length && !chart.model.tables?.length) ||
       !Array.isArray(ids) || !ids.every(annotation)) return null
     if (data?.reset_legend_anchors !== undefined) {
       if (!inherited.size || ids.length) return null
@@ -3453,6 +3455,9 @@ export function originSourceLayoutEdit(err: unknown, fileId: string, previous?: 
       }
       const axis = chart.model.axes[Number(p.gid.split('.')[0].slice(5))]
       if (!axis) return false
+      const table = /\.tables_(\d+)$/.exec(p.gid)
+      if (table) return p.prop === 'visible' && typeof p.value === 'boolean' &&
+        !!chart.model.tables?.filter(t => (t.axes ?? chart.model.axes[0].id) === axis.id)[Number(table[1])]
       const row = /\.texts_(\d+)$/.exec(p.gid)
       const key = legends.get(axis.id)
       if (!key || (row && !key.entries.some(e => e.index === Number(row[1])))) return false
@@ -3463,6 +3468,24 @@ export function originSourceLayoutEdit(err: unknown, fileId: string, previous?: 
   if (grid) {
     if (validOriginCaptions(patches, chart) && (chart.model.series.some(s => s.row_x_start !== undefined) ||
       chart.model.axes.some(ax => Object.values(ax.log_ticks ?? {}).some(t => t?.linear_region || t?.linear_break)))) return { chart, source, patches }
+    const [matrix] = chart.model.series
+    const frame = chart.model.axes[0]?.mirrored_axis_pens
+    const guide = matrix?.cbar_node && matrix.image_spec?.colorbar_style?.label_cell && !matrix.image_spec.horizontal_endcap_pt
+    if (chart.model.axes.length === 1 && chart.model.series.length === 1 && matrix.kind === 'image' && (guide || frame)) {
+      const linkedPen = (p: PanelOverride) => {
+        if (p.gid !== 'axes_0' || !frame) return false
+        const side = /^spine_(top|bottom|left|right)(?:_(color|linewidth))?$/.exec(p.prop)
+        if (!side) return false
+        const [near, far, pen] = side[1] === 'top' || side[1] === 'bottom'
+          ? ['bottom', 'top', frame.x] as const : ['left', 'right', frame.y] as const
+        if (!pen) return false
+        if (side[2] === 'color') return typeof p.value === 'string' && /^#[0-9a-f]{6}$/i.test(p.value)
+        if (side[2] === 'linewidth') return typeof p.value === 'number' && Number.isFinite(p.value) && p.value >= 0
+        return side[1] === (pen.source === 'near' ? far : near) && typeof p.value === 'boolean'
+      }
+      return patches.every(p => p && (linkedPen(p) || guide && (p.gid === 'axes_1.colorbar' || p.gid === 'axes_1.yticks') && originAxisFontDefault(p)))
+        ? { chart, source, patches } : null
+    }
     // Older Cartesian panels stored nominal widths beside the scaled text.
     // Only restore physical sizes for the axes present on this source page.
     // Child tick axes follow the data axes and colour bars in renderer order.
@@ -3472,6 +3495,7 @@ export function originSourceLayoutEdit(err: unknown, fileId: string, previous?: 
       for (const dim of ['x', 'y'] as const) {
         if (ax.secondary_ticks?.[dim]) rulers.set(`axes_${child++}.${dim}ticks`, ax)
       }
+      if (ax.tick_label_table) child++
     }
     const axisSizes = patches.filter(p => typeof p?.gid === 'string' && !p.gid.includes('.legend'))
     const legendSizes = patches.filter(p => typeof p?.gid === 'string' && p.gid.includes('.legend'))
@@ -3482,7 +3506,7 @@ export function originSourceLayoutEdit(err: unknown, fileId: string, previous?: 
       if (!match) return false
       const ruler = rulers.get(p.gid)
       const axis = ruler ?? chart.model.axes[Number(match[1])]
-      if (!axis?.tick_marks || !axis.gridlines) return false
+      if (!axis?.tick_marks || !axis.gridlines || axis.kind === 'ternary' || axis.polar) return false
       if (ruler) return p.prop === 'fontsize' ? p.value > 0 : /^(minor_)?(length|width)$/.test(p.prop)
       if (!match[2]) return /^spine_(top|bottom|left|right)_linewidth$/.test(p.prop)
       if (match[3] === 'ticks' && p.prop === 'minor_length') {
@@ -3493,17 +3517,38 @@ export function originSourceLayoutEdit(err: unknown, fileId: string, previous?: 
     })) {
       return withLegendSettings(new Set(chart.model.axes.filter(axis => axis.tick_marks).map(axis => axis.id)), legendSizes)
     }
+    const tickOwners = new Set(chart.model.axes.flatMap((ax, i) => ax.polar && 'radial_grid' in ax.polar ? [`axes_${i}.xticks`, `axes_${i}.yticks`] : []))
     const bottomText = new Set(chart.model.axes.flatMap((ax, i) =>
       ax.xlabel_tick_clearance?.offset_pt && !ax.xlabel_tick_clearance.alignment
         ? [`axes_${i}.xticks`, `axes_${i}.xlabel`] : []))
     const bottomFont = (p: PanelOverride) => p && bottomText.has(p.gid) &&
       p.prop === 'fontfamily' && typeof p.value === 'string' && p.value.length > 0
+    const componentOwners = new Set(chart.model.axes.flatMap((ax, i) => ax.kind === 'ternary'
+      ? Object.keys(ax.linear_ticks ?? {}).map(dim => `axes_${i}.${dim}ticks`) : []))
+    const componentDefault = (p: PanelOverride) => componentOwners.has(p.gid) && (
+      (p.prop === 'major_mode' && p.value === 'step') ||
+      (p.prop === 'minor_visible' && typeof p.value === 'boolean') ||
+      (p.prop === 'major_step' && typeof p.value === 'number' && Number.isFinite(p.value) && p.value > 0) ||
+      ((p.gid.endsWith('.yticks') || p.gid.endsWith('.zticks')) && (
+        (p.prop === 'fontsize' && typeof p.value === 'number' && Number.isFinite(p.value) && p.value > 0) ||
+        (p.prop === 'color' && typeof p.value === 'string' && /^#[0-9a-f]{6}$/i.test(p.value)) ||
+        (p.prop === 'fontfamily' && typeof p.value === 'string') ||
+        (p.prop === 'weight' && p.value === 'bold') || (p.prop === 'style' && p.value === 'italic') ||
+        (p.prop === 'format' && typeof p.value === 'string' && /^%\.[0-3]f$/.test(p.value))
+      ))
+    )
+    const vertexCells = chart.model.series.some(s => s.ternary) && chart.model.texts?.some(t => t.font_cell_edge)
     // A restored pen is part of the axis model. No override should
     // replace an edit the user already has on that tick group.
     const tickPens = chart.model.axes.some(ax => ax.tick_geometry !== undefined || ax.spine_fill_links !== undefined ||
       Object.values(ax.tick_marks ?? {}).some(mark => mark?.color !== undefined) ||
       Object.keys(ax.tick_label_spines ?? {}).length > 0)
-    if ((!(tickPens && !patches.length) && !patches.some(bottomFont)) || !patches.every(p => p && bottomFont(p))) return null
+    if ((!tickOwners.size && !componentOwners.size && !((vertexCells || tickPens) && !patches.length) && !patches.some(bottomFont)) || !patches.every(p => p && (bottomFont(p) || componentDefault(p) || tickOwners.has(p.gid) && (
+      (p.prop === 'major_mode' && ['auto', 'step'].includes(String(p.value))) ||
+      (['major_step', 'fontsize', 'length'].includes(p.prop) && typeof p.value === 'number' && Number.isFinite(p.value) && p.value >= 0) ||
+      ((p.prop === 'visible' || (p.prop === 'bbox_visible' && p.gid.endsWith('.xticks'))) && typeof p.value === 'boolean') ||
+      (['fontfamily', 'color', 'weight', 'style'].includes(p.prop) && typeof p.value === 'string')
+    )))) return null
   } else if (chart.model.axes.some(ax => ax.direction_arrows?.some(line => line.space)) ||
     (patches.some(p => p?.prop === 'text') && chart.model.axes.some(ax => ax.series_order))) {
     if (!validOriginCaptions(patches, chart)) return null
@@ -3541,6 +3586,16 @@ export function originLegendMetricEdit(err: unknown, chart: PanelChartState | un
   return validateChartBinding(binding, chart.model).ok ? { ...chart, binding } : null
 }
 
+export function originSectorSizeEdits(err: unknown): PanelOverride[] | null {
+  if (!(err instanceof ApiError) || err.body.code !== 'origin_copy_sector_size') return null
+  const patches = (err.body.params as { patches?: unknown } | null)?.patches
+  if (!Array.isArray(patches) || !patches.length) return null
+  return patches.every(p => p && typeof p.gid === 'string' &&
+    /^axes_0\.(?:sector|ring_[1-9]\d?)_label_\d{1,7}$/.test(p.gid) &&
+    p.prop === 'fontsize' && Number.isFinite(p.value) && p.value > 0 && p.value <= 1000)
+    ? patches.map(({ gid, prop, value }) => ({ gid, prop, value })) : null
+}
+
 export function originAxisStyleEdits(err: unknown, chart?: PanelChartState): PanelOverride[] | null {
   if (!(err instanceof ApiError)) return null
   if (err.body.code === 'origin_copy_column_styles') {
@@ -3573,16 +3628,36 @@ export function originAxisStyleEdits(err: unknown, chart?: PanelChartState): Pan
     const seen = new Set<string>()
     const edits: PanelOverride[] = []
     for (const p of patches) {
-      if (!p || typeof p.gid !== 'string' || !/^axes_\d+\.[xy]ticks$/.test(p.gid) || seen.has(p.gid) ||
+      if (!p || typeof p.gid !== 'string' || !/^axes_\d+\.(?:[xyz]|z2)ticks$/.test(p.gid) || seen.has(p.gid) ||
         p.prop !== 'minor_step' || !Number.isFinite(p.value) || p.value <= 0) return null
       seen.add(p.gid)
       edits.push({ gid: p.gid, prop: p.prop, value: p.value })
     }
     return edits
   }
+  if (err.body.code === 'origin_copy_scale_ticks') {
+    const patches = (err.body.params as { patches?: unknown } | null)?.patches
+    if (!Array.isArray(patches) || !patches.length || patches.length % 3) return null
+    const seen = new Set<string>()
+    const edits: PanelOverride[] = []
+    for (let i = 0; i < patches.length; i += 3) {
+      const [mode, step, ticks] = patches.slice(i, i + 3)
+      const gid = mode?.gid
+      if (typeof gid !== 'string' || !/^axes_\d+\.[xy]ticks$/.test(gid) || seen.has(gid) ||
+        mode.prop !== 'major_mode' || mode.value !== 'fixed' ||
+        step?.gid !== gid || step.prop !== 'major_step' || step.value !== 0 ||
+        ticks?.gid !== gid || ticks.prop !== 'major_values' ||
+        !Array.isArray(ticks.value) || !ticks.value.length || ticks.value.length > 1025 ||
+        !ticks.value.every((v: number, j: number) => Number.isFinite(v) && (!j || v > ticks.value[j - 1]))) return null
+      seen.add(gid)
+      edits.push(...[mode, step, ticks].map(({ prop, value }) => ({ gid, prop, value })))
+    }
+    return edits
+  }
   const font = err.body.code === 'origin_copy_axis_font'
+  const width = err.body.code === 'origin_copy_scale_tick_width'
   const points = err.body.code === 'origin_copy_axis_points'
-  if (!font && !points && err.body.code !== 'origin_copy_scale_tick_length') return null
+  if (!font && !width && !points && err.body.code !== 'origin_copy_scale_tick_length') return null
   const patches = (err.body.params as { patches?: unknown } | null)?.patches
   if (!Array.isArray(patches) || !patches.length) return null
   return patches.every(p => {
@@ -3601,7 +3676,8 @@ export function originAxisStyleEdits(err: unknown, chart?: PanelChartState): Pan
       (/^axes_\d+$/.test(p.gid) && /^(?:spine_(?:left|right|top|bottom)|grid)_linewidth$/.test(p.prop)) ||
       (/^axes_\d+\.lines_\d+$/.test(p.gid) && ['linewidth', 'markersize'].includes(p.prop)) ||
       (/^axes_\d+\.[xy]ticks$/.test(p.gid) && /^(minor_)?(length|width)$/.test(p.prop)))
-    return /^axes_\d+\.[xy]ticks$/.test(p.gid) && ['length', 'minor_length'].includes(p.prop) && p.value >= 0
+    if (width) return /^axes_\d+\.[xyz]ticks$/.test(p.gid) && ['axline_width', 'width', 'minor_width'].includes(p.prop) && p.value > 0
+    return /^axes_\d+\.[xyz]ticks$/.test(p.gid) && ['length', 'minor_length'].includes(p.prop) && p.value >= 0
   }) ? patches.map(({ gid, prop, value }) => ({ gid, prop, value })) : null
 }
 
@@ -3663,6 +3739,89 @@ export function originLayerCaptionEdits(err: unknown, chart: PanelChartState | u
     ? patches.map(({ gid, prop, value }) => ({ gid, prop, value })) : null
 }
 
+/** Preview native 3D scale edges and linked captions as a single undoable edit. */
+export function originSpatialLayoutEdit(err: unknown, chart: PanelChartState | undefined) {
+  if (!chart || !(err instanceof ApiError) || err.body.code !== 'origin_copy_axis_layout') return null
+  type Camera = NonNullable<NonNullable<ChartAxes['depth_projection']>['camera']>
+  type Entry = ChartLegendBinding['entries'][number]
+  type Delta = {
+    axes: Record<string, Pick<ChartAxes, 'spatial_titles' | 'band_end_labels' | 'spatial_major_grid'> & {
+      camera: Pick<Camera, 'floor_axes' | 'axis_edges' | 'spatial_ticks'>
+      secondary_minor_count?: number
+    }>
+    labels: Record<string, Pick<Entry, 'index' | 'label' | 'worksheet_label'>[]>
+    patches: PanelOverride[]
+  }
+  const delta = (err.body.params as { floor_layout?: Delta } | null)?.floor_layout
+  if (!delta?.axes || !delta.labels || !Array.isArray(delta.patches)) return null
+  const axes = [...chart.model.axes]
+  const entries = Object.entries(delta.axes)
+  if (!entries.length) return null
+  for (const [id, addition] of entries) {
+    const i = axes.findIndex(a => a.id === id)
+    const previous = axes[i]?.depth_projection
+    const next = addition?.camera
+    if (!previous?.camera || !next?.spatial_ticks || (next.floor_axes && next.axis_edges)) return null
+    const edges = next.floor_axes ? { floor_axes: next.floor_axes } : next.axis_edges ? { axis_edges: next.axis_edges } : {}
+    if (next.floor_axes || next.axis_edges) {
+      if (previous.camera.floor_axes || previous.camera.axis_edges) return null
+    } else {
+      const ticks = previous.camera.spatial_ticks
+      const restored = next.spatial_ticks
+      if ((!previous.camera.axis_edges && !previous.camera.floor_axes) || !ticks || ticks.minor || !restored.minor) return null
+      if (ticks.labels !== restored.labels && !(ticks.labels === 'numeric' && restored.labels === 'auto_numeric')) return null
+      const retained = ['length', 'inward', 'outward', 'labels_in_plane', 'marks_in_plane'] as const
+      if (retained.some(key => ticks[key] !== restored[key])) return null
+    }
+    const projection = { ...previous, camera: {
+      ...previous.camera, ...edges, spatial_ticks: next.spatial_ticks,
+    } }
+    if ('secondary_minor_count' in addition) {
+      if (!previous.secondary_z || 'minor_count' in previous.secondary_z) return null
+      projection.secondary_z = { ...previous.secondary_z, minor_count: addition.secondary_minor_count }
+    }
+    axes[i] = { ...axes[i], depth_projection: projection, ...(addition.spatial_titles && { spatial_titles: addition.spatial_titles }),
+    ...(addition.band_end_labels && { band_end_labels: addition.band_end_labels }),
+    ...(addition.spatial_major_grid && { spatial_major_grid: addition.spatial_major_grid }) }
+  }
+  const model = { ...chart.model, axes }
+  if (!validateChartModel(model).ok) return null
+  const legends = [...chart.binding.legend ?? []]
+  for (const [id, links] of Object.entries(delta.labels)) {
+    const i = legends.findIndex(l => l.id === id)
+    if (i < 0 || !Array.isArray(links)) return null
+    const items = [...legends[i].entries]
+    for (const link of links) {
+      const j = items.findIndex(e => e.index === link?.index)
+      if (j < 0 || items[j].worksheet_label || !link.worksheet_label) return null
+      items[j] = { ...items[j], label: link.label, worksheet_label: link.worksheet_label }
+    }
+    legends[i] = { ...legends[i], entries: items }
+  }
+  const binding = legends.length ? { ...chart.binding, legend: legends } : chart.binding
+  if (!validateChartBinding(binding, model).ok || !delta.patches.every(p => p && /^axes_\d+\.(?:[xyz]ticks|texts_\d+)$/.test(p.gid)
+    && ((p.prop === 'fontfamily' && typeof p.value === 'string') ||
+      (p.prop === 'fontsize' && typeof p.value === 'number' && Number.isFinite(p.value) && p.value > 0) ||
+      (p.gid.endsWith('ticks') && ((p.prop === 'axline_color' && typeof p.value === 'string' && /^#[0-9a-f]{6}$/i.test(p.value)) ||
+        (p.prop === 'axline_width' && typeof p.value === 'number' && Number.isFinite(p.value) && p.value > 0)))))) return null
+  return { chart: { ...chart, model, binding }, patches: delta.patches.map(({ gid, prop, value }) => ({ gid, prop, value })) }
+}
+
+export function originSectorLabelsEdit(err: unknown, chart: PanelChartState | undefined) {
+  if (!chart || !(err instanceof ApiError) || err.body.code !== 'origin_copy_sector_labels') return null
+  const changes = (err.body.params as { labels?: Record<string, unknown> } | null)?.labels
+  if (!changes || typeof changes !== 'object' || Array.isArray(changes) || !Object.keys(changes).length) return null
+  const series = [...chart.model.series]
+  for (const [id, labels] of Object.entries(changes)) {
+    const i = series.findIndex(s => s.id === id)
+    const pie = series[i]?.pie
+    if (!pie || pie.labels || !labels || typeof labels !== 'object' || Array.isArray(labels)) return null
+    series[i] = { ...series[i], pie: { ...pie, labels: labels as NonNullable<typeof pie.labels> } }
+  }
+  const model = { ...chart.model, series }
+  return validateChartModel(model).ok && validateChartBinding(chart.binding, model).ok ? { ...chart, model } : null
+}
+
 // Releasing a cached rotation is part of the same undoable axis upgrade.
 // Restrict it to captions just attached to a line, with the old angle intact.
 export function originGuideRotationResets(err: unknown, previous: PanelChartState | undefined, next: PanelChartState, overrides: PanelOverride[]) {
@@ -3688,9 +3847,10 @@ export function originAxesLayoutEdit(err: unknown, chart: PanelChartState | unde
   const titleOnly = err.body.code === 'origin_copy_title_layout'
   const markers = err.body.code === 'origin_copy_symbol_layout'
   if (!titleOnly && !markers && err.body.code !== 'origin_copy_axis_layout') return null
-  const params = err.body.params as { axes?: Record<string, unknown>; symbols?: Record<string, unknown> } | null
+  const params = err.body.params as { axes?: Record<string, unknown>; scales?: Record<string, unknown>; symbols?: Record<string, unknown> } | null
   const values = params?.axes
-  if (!values || typeof values !== 'object' || Array.isArray(values) || (!Object.keys(values).length && !markers)) return null
+  const scales = params?.scales
+  if (!values || typeof values !== 'object' || Array.isArray(values) || (!Object.keys(values).length && !scales && !markers)) return null
   const series = [...chart.model.series]
   if (markers) {
     const changes = params?.symbols
@@ -3729,6 +3889,70 @@ export function originAxesLayoutEdit(err: unknown, chart: PanelChartState | unde
         if (!group || typeof group !== 'object' || !('symbols' in group) || ('zorder' in group && typeof group.zorder !== 'number')) return null
         series[i] = { ...sr, style_sources: fields.style_sources as typeof sr.style_sources, row_groups: { ...sr.row_groups, ...('zorder' in group ? { zorder: group.zorder as number } : {}), symbols: group.symbols as typeof sr.row_groups.symbols } }
       } else return null
+    }
+  }
+  if (scales !== undefined) {
+    if (titleOnly || !scales || typeof scales !== 'object' || Array.isArray(scales) || !Object.keys(scales).length) return null
+    for (const [id, fields] of Object.entries(scales)) {
+      const index = series.findIndex(s => s.id === id)
+      if (index < 0 || !fields || typeof fields !== 'object' ||
+        !('colorbar_rect' in fields) || !('colorbar_style' in fields)) return null
+      // A fixed decimal count stands alone. Only a trimming formatter also
+      // supplies the flag. validateChartModel checks the reconstructed scale.
+      const trim = 'colorbar_trim_zeros' in fields && fields.colorbar_trim_zeros === true
+      const precision = 'colorbar_decimal_places' in fields && typeof fields.colorbar_decimal_places === 'number'
+        ? { colorbar_decimal_places: fields.colorbar_decimal_places, ...(trim && { colorbar_trim_zeros: true }) } : null
+      const cap = 'colorbar_extend' in fields ? fields.colorbar_extend : undefined
+      if (cap !== undefined && cap !== 'min' && cap !== 'max' && cap !== 'both') return null
+      if (Object.keys(fields).length !== 2 + (precision ? Object.keys(precision).length : 0) + (cap ? 1 : 0)) return null
+      const sr = series[index]
+      const key = sr.image_spec ? 'image_spec' : sr.contour_scale ? 'contour_scale' : sr.point_scale ? 'point_scale' : 'stroke_scale'
+      const spec = sr[key] ?? sr.square_cells?.scale ?? sr.pie?.scale
+      if (!spec?.colorbar_rect || (precision && spec.colorbar_decimal_places !== undefined)) return null
+      if (cap && spec.colorbar_extend !== 'neither') return null
+      const upgraded = fields.colorbar_style as typeof spec.colorbar_style
+      let style = upgraded
+      if (spec.colorbar_style) {
+        const rect = fields.colorbar_rect
+        if (!upgraded || !Array.isArray(rect)) return null
+        const moved = spec.colorbar_rect.some((v, i) => v !== rect[i])
+        const title = !spec.colorbar_style.title && upgraded.title
+        // The cached rectangle can be identical to the layer-relative one
+        // until the plot moves. Restore the relationship independently.
+        const anchor = !spec.colorbar_style.layer_anchor && upgraded.layer_anchor
+        const previousCell = spec.colorbar_style.label_cell
+        const edges = !spec.colorbar_style.edges && upgraded.edges
+        const inset = previousCell?.left_tick_scale === undefined ? upgraded.label_cell?.left_tick_scale : undefined
+        const restoredMetrics = edges && previousCell?.include_leading === undefined &&
+          upgraded.label_cell?.include_leading === false
+        const cell = !previousCell ? upgraded.label_cell :
+          inset !== undefined || restoredMetrics
+            ? {
+              ...previousCell,
+              ...(inset !== undefined && { left_tick_scale: inset }),
+              ...(restoredMetrics && { include_leading: false }),
+            } : undefined
+        const minus = spec.colorbar_style.minus_sign === undefined && upgraded.minus_sign === '−' &&
+          (spec.colorbar_decimal_places !== undefined || precision)
+        if (!title && !cell && !moved && !cap && !edges && !anchor && !precision && !minus) return null
+        style = {
+          ...spec.colorbar_style, ...(title && { title }), ...(cell && { label_cell: cell }), ...(edges && { edges }),
+          ...(anchor && { layer_anchor: anchor }),
+          ...(minus && { minus_sign: upgraded.minus_sign }),
+          ...(restoredMetrics && upgraded.label_pad !== undefined && { label_pad: upgraded.label_pad }),
+        }
+      }
+      const updates = {
+        colorbar_rect: fields.colorbar_rect as typeof spec.colorbar_rect, colorbar_style: style, ...precision,
+        ...(cap && { colorbar_extend: cap as 'min' | 'max' | 'both' }),
+      }
+      if (sr.square_cells?.scale) {
+        series[index] = { ...sr, square_cells: { ...sr.square_cells, scale: { ...sr.square_cells.scale, ...updates } } }
+      } else if (sr.pie?.scale) {
+        series[index] = { ...sr, pie: { ...sr.pie, scale: { ...sr.pie.scale, ...updates } } }
+      } else {
+        series[index] = { ...sr, [key]: { ...spec, ...updates } }
+      }
     }
   }
   const axes = [...chart.model.axes]
@@ -3790,7 +4014,7 @@ export function originAxesLayoutEdit(err: unknown, chart: PanelChartState | unde
         const label = (fields as Partial<ChartAxes>)[k]
         return typeof previous[k] === 'string' && typeof label === 'string' && label !== previous[k]
       }
-      return ['xlabel_tick_clearance', 'top_xlabel_layout', 'left_ylabel_layout', 'secondary_minor_tick_length_ratio', 'mean_lines', 'identity_line', 'power_guides', 'bound_guides', 'bar_frame', 'line_frame', 'tick_label_pad', 'date_tick_unit_pt', 'named_ticks'].includes(k) && !Object.hasOwn(previous, k)
+      return ['xlabel_tick_clearance', 'top_xlabel_layout', 'left_ylabel_layout', 'secondary_minor_tick_length_ratio', 'mean_lines', 'identity_line', 'power_guides', 'bound_guides', 'mean_markers', 'spatial_titles', 'band_end_labels', 'spatial_major_grid', 'bar_frame', 'line_frame', 'inner_angular_axis', 'tick_label_pad', 'date_tick_unit_pt', 'named_ticks'].includes(k) && !Object.hasOwn(previous, k)
     })) return null
     axes[index] = { ...axes[index], ...fields }
   }
@@ -3987,6 +4211,9 @@ export async function installProjectPackage(
 
 /* --------------------------- 参数化渲染引擎 -------------------------------- */
 
+/** 半填充标记（matplotlib `fillstyle='left'` 等）填的是哪一半，另一半只有轮廓 */
+export type MarkerHalf = 'left' | 'right' | 'top' | 'bottom'
+
 /**
  * 标记（marker）这一族 enum 字段上的**只读事实**：图上此刻画的是什么形状。
  *
@@ -4010,14 +4237,31 @@ export async function installProjectPackage(
  *   与 `none`（这个对象确实没有标记）是两个不同的答案。
  */
 export type MarkerShape =
-  | { kind: 'named'; name: string }
-  | { kind: 'path'; vertices: [number, number][]; codes: number[] | null }
+  | { kind: 'named'; name: string; half?: MarkerHalf }
+  | { kind: 'path'; vertices: [number, number][]; codes: number[] | null; half?: MarkerHalf }
   /** 一个 collection 里混着两种以上形状：说不出「那一个」是什么 */
   | { kind: 'multiple' }
   /** 这个对象此刻不画标记 */
   | { kind: 'none' }
   /** 有一个叫不出名字的形状，但顶点太多，几何不搬进 manifest */
   | { kind: 'too_complex' }
+
+/**
+ * 一个图元**画出来长什么样**（引擎 `manifest._glyph_fact`，只读、不是 override、不进文档）。
+ * 图例卡的色样与小样张照它画；缺席 = 引擎说不出（老引擎、复合示意），退回按字段值画。
+ * 颜色 `"none"` = 没有这一笔；`line` / `marker` / `patch` 缺席 = 图上没有这一样。
+ */
+export interface GlyphFact {
+  line?: { color: string; style: string; width: number }
+  marker?: {
+    shape: MarkerShape
+    /** 图上不同的 `[填充色, 边色]`，按出现次序（最多五种） */
+    paints: [face: string, edge: string][]
+  }
+  patch?: { face: string; edge: string }
+  /** 只在不为 1 时出现 */
+  alpha?: number
+}
 
 /** manifest 里一个可编辑字段；ElementInspector 完全由它驱动，前端不硬编码属性名 */
 export interface EditableField {
@@ -4041,6 +4285,18 @@ export interface EditableField {
     | 'number_list'
     | 'gradient'
   value: unknown
+  /**
+   * 这一个元素里有多个成员（散点的各个点、柱组的各根柱、一条轴的各个刻度文字），它们的取值并不相同。
+   * 此时 `value` 只是第一个成员（点大小是平均）的值，界面写「多个值」。缺席 = 全体一致；老引擎不发它。
+   */
+  mixed?: boolean
+  /** 这个颜色只管连线：标记的颜色另有取值，不画连线时改它没有效果 */
+  line_only?: boolean
+  /**
+   * 这个颜色没有单独设过、跟着同一元素的另一条属性走（标记颜色跟线条颜色、描边跟填充）。
+   * 改了那一条、画面还没回来时，界面据此显示新值。缺席 = 各是各的；老引擎不发它。
+   */
+  follows?: string
   /** Current layout units per stored data unit, e.g. columns sharing a category. */
   display_scale?: number
   min?: number
@@ -4282,6 +4538,8 @@ export interface ManifestElement {
   gid: string
   role: string
   label: string
+  /** 画出来的样子：只有曲线、散点与图例项有 */
+  glyph?: GlyphFact
   /**
    * 目标身份（ADR 0083）：脚本给这个对象显式起的 label 的摘要（`l1:` + 16 位十六进制），
    * 在 baseline 那一刻采、不随编辑变。没有显式 label 的元素缺席。产生者只有
@@ -5760,16 +6018,31 @@ export interface ChangePlanAnswerField {
   initial: string
 }
 
+/** 回答里的第几个方案（`plan_id` = 那份回答的方案 id） */
+export type ChangePlanOptionRef =
+  | { plan_id: string; index: number }
+  /** 可调数值点「确定」：按顺序带调好的数，改哪些元素取后端存档 */
+  | { plan_id: string; values: number[] }
+
+/** 方案 / 配色 / 色带的一项在这张图上的样子（方案缩略图，Desk c-9ae105af32）：后端画好的缩略图地址与这一项的改动，要么每项都有、要么都没有。
+ *  `box` = 改到的元素在改完那张图里的框（分数坐标、原点左上，缩略图上圈出来；整套换颜色不圈），`aspect` = 图的宽高比 */
+export interface AnswerPreview {
+  preview?: string
+  changes?: { gid: string; prop: string; value: unknown }[]
+  box?: [number, number, number, number]
+  aspect?: number
+}
+
 /** 提问回答的结构块（ADR 0245）：一句结论 + 至多一块主体 + 下一步 + 出处；可点的东西都只带「替用户说的那句话」 */
 export interface ChangePlanAnswer {
   lead: string
   main?:
     | { kind: 'checks'; items: { label: string; value: string; status?: 'ok' | 'warn' | 'fail'; hint?: string; gid?: string }[] }
     /** `look`（第三期）：方案左侧的小示意（`answerSketches.tsx` 的 `AnswerLook`）；要么每个方案都有、要么都没有 */
-    | { kind: 'options'; items: { title: string; detail: string; say: string; recommended?: boolean; gid?: string; look?: ChangePlanAnswerLook }[] }
-    | { kind: 'palettes'; series: number; items: { id: string; name: string; colors: string[]; why: string; recommended?: boolean }[] }
+    | { kind: 'options'; items: ({ title: string; detail: string; say: string; recommended?: boolean; gid?: string; look?: ChangePlanAnswerLook } & AnswerPreview)[] }
+    | { kind: 'palettes'; series: number; items: ({ id: string; name: string; colors: string[]; why: string; recommended?: boolean } & AnswerPreview)[] }
     /** 第二期色带（ADR 0245，单独开关）：只给色图名，色标前端从 cmap 白名单离线表取 */
-    | { kind: 'colormaps'; items: { id: string; family: 'sequential' | 'diverging'; why: string; recommended?: boolean }[] }
+    | { kind: 'colormaps'; items: ({ id: string; family: 'sequential' | 'diverging'; why: string; recommended?: boolean } & AnswerPreview)[] }
     | { kind: 'ask'; fields: ChangePlanAnswerField[]; say: string }
     /** 第二期可调数值：建议值可在步进框里再调，旁边是真实大小的样字 / 线 */
     | { kind: 'tune'; items: ChangePlanAnswerTune[]; say: string }
@@ -5778,6 +6051,7 @@ export interface ChangePlanAnswer {
     | ({ kind: 'vision' } & ChangePlanAnswerVision)
     | ({ kind: 'fit'; target: 'single' | 'double' } & ChangePlanAnswerFit)
     | ({ kind: 'journals' } & ChangePlanAnswerJournals)
+    | ({ kind: 'relations' } & ChangePlanAnswerRelations)
     | { kind: 'steps'; items: { text: string; done?: boolean }[] }
   next?: { label: string; say: string }[]
   note?: string
@@ -5822,12 +6096,45 @@ export interface ChangePlanAnswerJournals {
   rev: number
 }
 
+/** 对应关系核对的一端：按元素当前样式画的小示意 */
+export interface ChangePlanRelationSample {
+  shape: 'line' | 'mark' | 'bar' | 'err' | 'axis'
+  color?: string | null
+  ls?: '--' | ':' | '-.'
+  marker?: string
+  /** 名字画不出的标记：引擎量好的几何（`marker_current`） */
+  path?: MarkerShape
+}
+export interface ChangePlanRelationRow {
+  type: 'legend' | 'errorbar' | 'condition' | 'axis'
+  /** 所属数据的名字；`with` = 被误用了颜色的那一条 */
+  name: string
+  with?: string
+  props: ('color' | 'linestyle' | 'marker' | 'style')[]
+  /** 同名系列：[对不上的那个子图, 对照的那个子图] */
+  panels?: [number, number]
+  side?: 'left' | 'right' | 'top' | 'bottom'
+  gid: string
+  a: ChangePlanRelationSample
+  b: ChangePlanRelationSample
+}
+export interface ChangePlanAnswerRelations {
+  rows: ChangePlanRelationRow[]
+  /** 全部比过且一致的 */
+  ok: { type: 'legend' | 'errorbar' | 'colorbar'; count: number }[]
+  more?: number
+}
+
 export interface ChangePlanAnswerTune {
   label: string
   to: number
   from?: number
   unit: 'pt' | 'mm' | ''
   sample?: 'text' | 'line'
+  /** 这个数值管到的元素（后端核过）；有它才能在画布上预览、直接套用 */
+  targets?: { gid: string; prop: string }[]
+  min?: number
+  max?: number
 }
 
 export interface ChangePlan {
@@ -5921,6 +6228,8 @@ export interface CreateChangePlanBody {
   client_request_id?: string
   /** 助手来源（ADR 0245）：要提问回答的结构块；只有开关开着时桌面端才带，插件 / 其它调用方不带 */
   answer_blocks?: boolean
+  /** 点了带缩略图的方案（ADR 0245 方案缩略图）：改动取自这份回答的存档，不再问模型 */
+  from_option?: ChangePlanOptionRef
 }
 
 /** 助手来源方案请求里的出版标准（后端上限：名 ≤ 80、规则 ≤ 30 键、问题 ≤ 20 条 × ≤ 200 字） */
@@ -5950,6 +6259,21 @@ async function changePlanFetch(path: string, init?: RequestInit): Promise<Record
     )
   }
   return out
+}
+
+/** 回答卡跟着图走（ADR 0245）：按画布上此刻那一版的元素表在本机重算色觉 / 印刷尺寸 / 对应关系，不问模型；算不出来 = null */
+export async function refreshAnswerFacts(body: {
+  kind: 'vision' | 'fit' | 'relations'
+  elements: readonly unknown[]
+  relations?: FigureRelations
+  standard?: ChangePlanStandard
+}): Promise<ChangePlanAnswerVision | ChangePlanAnswerFit | ChangePlanAnswerRelations | null> {
+  const out = await changePlanFetch('/api/change-plans/answer-facts', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(body),
+  })
+  return out.data && typeof out.data === 'object' ? (out.data as ChangePlanAnswerVision | ChangePlanAnswerFit | ChangePlanAnswerRelations) : null
 }
 
 /** 生成一份修改方案：立刻回任务（202）；同一 `client_request_id` 回同一个任务。失败（native / 没连 AI / 同图忙…）抛带稳定 code 的 `EngineError`。 */
@@ -6020,7 +6344,7 @@ export async function fetchLayoutPreviewPng(
 export interface VectorEditUnhandled {
   reason: string
   code?: string
-  /** `too_many_steps`：没收下的步数与上限 */
+  /** `too_many_steps`：没收下的步数与上限；`selection_too_large`：选中但没处理的对象数 */
   count?: number
   max?: number
   /** `add` 的错误：需要确认 / 不收的那个条目名（卡上「按我说的加」点名它）与被丢掉的整条补丁（点了之后补进补丁再算） */
@@ -6267,7 +6591,7 @@ export async function getChangePlan(planId: string): Promise<ChangePlanView> {
 }
 
 /** 出方案的宿主（后端闭集；其它 / 缺省都当 `other`） */
-export type AgentHost = 'codex' | 'claude_code' | 'other'
+export type AgentHost = 'codex' | 'claude_code' | 'other' | 'builtin'
 
 /** 桌面发现的 Agent 建议（`GET /api/change-plans?agent=1` 的一行，最小字段） */
 export interface AgentPlanRef {
@@ -6889,6 +7213,8 @@ export interface AiCapabilities {
   data_feedback_available?: boolean
   /** 「改图助手 / 一键排版先出修改方案卡」的开关（`ai.change_plan.enabled`，默认开）；老后端没有 = 当开着（但方案路径本身要新后端，老后端会回 invalid_change_plan 落到旧路径） */
   change_plan_enabled?: boolean
+  /** 从零绘制机理图：`early_access` = Pro 超前体验，`open` = 人人可用；老后端没有 = 入口不出现 */
+  mechanism_draw?: 'early_access' | 'open'
   /** 提问回答用结构块（ADR 0245，`ai.answer_blocks.enabled`，默认关）；老后端没有这一键 */
   answer_blocks_enabled?: boolean
   /**
@@ -7186,7 +7512,7 @@ export interface AiFixCard {
   command?: string
   danger?: boolean
   /** `verify_candidate_environment` 的卡（ADR 0221 §四）：标题与按钮用界面文案，不显示后端那句英文 `summary` */
-  template?: 'adopt_candidate' | 'r_install' | 'r_runtime' | 'r_lock' | 'r_plan'
+  template?: 'adopt_candidate' | 'env_clear' | 'r_install' | 'r_runtime' | 'r_lock' | 'r_plan'
   reason?: string
   cwd?: 'scratch' | 'project'
   scripts?: number
@@ -7515,8 +7841,12 @@ export interface AiHistoryEntry {
   changed: boolean
   /** 这一轮写过排版文件（脚本可以没动）；老后端没有 */
   layout_written?: boolean
+  /** 脚本没动，但这一轮改了它的运行参数且没撤掉 */
+  run_settings_written?: boolean
   /** 这一轮导出过的文件；老后端没有 */
   exports?: AiExport[]
+  /** 经确认卡做成了的对外动作与写环境变量；没做成 / 老后端没有 */
+  outward?: AiOutward[]
   status: string
   error: string | null
   started_ms: number
@@ -7591,6 +7921,8 @@ export interface AiRunRequest {
   gid?: string | null
   label?: string | null
   overrides?: unknown[]
+  /** 发起时那张图的对象 id；内置助手的建议卡出给它 */
+  panel?: string
   model?: string | null
   effort?: string | null
   scope?: string
@@ -7610,6 +7942,37 @@ export interface AiRunRequest {
 
 /** 发送请求的等待上限：超时 = 「已发出、未收到确认」，不是失败（后端可能已经接受了） */
 export const AI_RUN_TIMEOUT_MS = 30_000
+
+/** 改图助手的确认卡（ADR 0248 §五）。`private`（变量值）只回给发起任务的页面 */
+export interface AiConfirmCard {
+  id: string
+  session: string
+  kind: 'share' | 'update' | 'reply' | 'env'
+  view: { title?: string; author?: string; body?: string; names?: string[] }
+  private?: Record<string, string>
+  figure?: { object_id: string; panel_id: string }
+  preview: boolean
+  needs_preview: boolean
+}
+
+const confirmPath = (sid: string, tail = '') => `/api/ai/confirm/${encodeURIComponent(sid)}${tail}`
+const confirmPost = (body: unknown): RequestInit => ({
+  method: 'POST',
+  headers: { 'Content-Type': 'application/json' },
+  body: JSON.stringify(body),
+})
+
+export const fetchAiConfirm = (sid: string, pj: string | null) =>
+  jsonFetch<{ card: AiConfirmCard | null }>(confirmPath(sid), undefined, pj)
+export const renderAiConfirm = (sid: string, pj: string | null, body: { card_id: string; render: unknown; line: string }) =>
+  jsonFetch<{ ok: boolean }>(confirmPath(sid, '/render'), confirmPost(body), pj)
+export const answerAiConfirm = (
+  sid: string,
+  pj: string | null,
+  body: { card_id: string; answer: 'yes' | 'no'; render?: unknown },
+) => jsonFetch<{ ok: boolean; outcome?: string }>(confirmPath(sid, '/answer'), confirmPost(body), pj)
+export const aiConfirmPreviewUrl = (sid: string, cardId: string, pj: string | null) =>
+  apiUrlFor(confirmPath(sid, `/preview?card=${encodeURIComponent(cardId)}`), pj)
 
 /**
  * `pj`：会话**所属**的项目（#589）。发起、撤销、中止都钉在它上面，不跟着「此刻认领的项目」走——
@@ -7736,6 +8099,8 @@ export const acceptAiPending = (rid: string, file: string, pj: string | null) =>
  * 是「脚本确实改了，但核对没通过」。前端只翻译这里的值，不判断检查本身。
  * 老后端 / `ai.taf.enabled` 关着时整个字段都没有（`undefined`），界面照旧逻辑。
  */
+export type AiOutward = 'review_shared' | 'review_updated' | 'reply_sent' | 'env_set'
+
 /** 改图助手一次整页导出的事实（后端给，不靠模型的回话） */
 export interface AiExport {
   dir: string
@@ -7765,8 +8130,12 @@ export interface AiTaskSummary {
   stage?: { step: 'read' | 'write' | 'verify'; round: number } | null
   /** 这一轮助手写过项目里的排版文件（脚本可以一行没动）；没有写过时没有这个键 */
   layout_written?: boolean
+  /** 脚本没动，但这一轮改了它的运行参数且没撤掉 */
+  run_settings_written?: boolean
   /** 这一轮导出过的文件；老后端没有 */
   exports?: AiExport[]
+  /** 经确认卡做成了的对外动作与写环境变量；没做成 / 老后端没有 */
+  outward?: AiOutward[]
   /** 收尾时：自动修正了几轮（0 = 一次就过了检查）；老后端没有 */
   corrections?: number
   /** 收尾时的跟进建议（后端闭集；老后端 / 没有可建议的时候没有这个字段）。只在改图任务成功时才可能有 */
@@ -7869,6 +8238,19 @@ export interface AiDataSheet {
   columns: number | null
   status: 'ok' | 'unreadable' | null
   code: string | null
+  /** 读不成是因为里面放着几块数据：有几块可挑；其余没有这一项 */
+  blocks?: number
+}
+
+/** 工作表里可挑的一块（后端 `ai_data_layout.data_blocks`） */
+export interface AiDataBlock {
+  region: string
+  title: string | null
+  rows: number
+  /** 列名（很多列时只有前几十个） */
+  columns: string[]
+  /** 实际列数 */
+  width: number
 }
 
 /** `GET /api/ai/data-files?formats=all` 的一项。`table: null` = 超出读取预算没读；`sheets: null` = 整本没读 / 读不开 */
@@ -7955,11 +8337,13 @@ export interface AiDataOverview {
   truncated: boolean
   lead_lines: { line: number; text: string }[]
   raw_lines: { line: number; text: string }[]
+  /** 整张工作表读不成、里面放着几块数据：可挑的几块；其余没有这一项 */
+  blocks?: AiDataBlock[]
 }
 
 /** 一个数据文件（或 XLSX 的一张表）的概览；读不了不是 HTTP 错误（200 + `status: "unreadable"`） */
 export const aiDataOverview = (
-  q: { path: string; sheet?: string | null; headerRow?: number | null },
+  q: { path: string; sheet?: string | null; headerRow?: number | null; region?: string | null },
   pj?: string | null,
   signal?: AbortSignal,
   requestId?: string,
@@ -7967,6 +8351,7 @@ export const aiDataOverview = (
   const qs = new URLSearchParams({ path: q.path })
   if (requestId) qs.set('request_id', requestId)
   if (q.sheet) qs.set('sheet', q.sheet)
+  if (q.region) qs.set('region', q.region)
   if (q.headerRow != null) qs.set('header_row', String(q.headerRow))
   return jsonFetch<AiDataOverview>(`/api/ai/data-overview?${qs}`, signal ? { signal } : undefined, pj)
 }
@@ -8274,6 +8659,8 @@ export interface AiDataProposeBody {
   prepared?: string
   table?: string
   sheet?: string
+  /** 只读这张工作表里的一块（`"D1:H80"`） */
+  region?: string
   /** 合画一张：≥ 2 份表（每份文件是一组），与 `table` / `sheet` 二选一；其余字段同单份。几份列名不一致回 400 `tables_columns_differ`，份数超上限（最多 8 份）回 400 `tables_limit_exceeded` */
   tables?: { path: string; sheet?: string }[]
   answers?: Record<string, unknown>
@@ -8300,6 +8687,12 @@ export const aiDataFigurePropose = (body: AiDataProposeBody, pj?: string | null,
 
 /** 缩略图是 `<img>` 要直接请求的地址：`<img>` 发不了项目请求头，项目标识走查询串（`apiUrlFor`），钉在发起那一刻 */
 export const aiDataThumbnailUrl = (thumbnailUrl: string, pj: string | null) => apiUrlFor(thumbnailUrl, pj)
+
+/** 把缩略图的字节整个取回来（`src` = `aiDataThumbnailUrl` 的结果）：之后会话放掉了图还在。画不出（422）/ 取不到 = null */
+export async function aiDataThumbnailBlob(src: string, signal?: AbortSignal): Promise<Blob | null> {
+  const res = await fetch(src, signal ? { signal } : {})
+  return res.ok ? res.blob() : null
+}
 
 /** 缩略图画好之后才有的事实：`glyphs_missing` = 图上还有字形画不出的文字（会显示成方框）。只读已登记的候选，不触发渲染 */
 export const aiDataThumbnailFacts = (thumbnailUrl: string, pj?: string | null) =>
@@ -8741,6 +9134,15 @@ export type ServerEvent =
   | ({ kind: 'preparation.session'; session_id: string; config_revision: number } & ProjectScoped)
   /** AI 修复会话状态变了（新卡片 / 步骤 / 结束）：只是「重读」提示，不带内容；状态以 `GET /api/ai/fix/<fix_id>` 为准 */
   | ({ kind: 'ai.fix'; fix_id: string } & ProjectScoped)
+  /** 改图助手的确认卡出现 / 收起（`outcome` 只在收起时带）；事实以 `GET /api/ai/confirm/<sid>` 为准 */
+  | ({ kind: 'ai.confirm'; session: string; outcome?: string; cardKind?: string } & ProjectScoped)
+  /** 改图助手起草了一条期刊线索：打开反馈窗填好草稿，发不发由用户在窗里决定 */
+  | ({
+      kind: 'ai.journal_tip'
+      session: string
+      journal: Record<string, unknown>
+      body: string
+    } & ProjectScoped)
   /** 素材（PDF/PNG/JPG）变了：`ids` = 三类的并集，够用时不必再看细分 */
   | ({
       kind: 'assets.changed'
@@ -8880,6 +9282,8 @@ const EVENT_KINDS = [
   'export.progress',
   'ai.delta',
   'ai.task',
+  'ai.confirm',
+  'ai.journal_tip',
   'ai.stage',
   'ai.stalled',
   'ai.done',

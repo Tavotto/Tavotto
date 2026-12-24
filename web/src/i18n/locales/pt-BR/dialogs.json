@@ -2152,7 +2152,7 @@
       "sourceUpgrade": "Para uma cópia do código-fonte, execute",
       "upgrading": "Atualizando…",
       "lastCheckedNoUpdate": "{{time}} · Nenhuma versão nova",
-      "lastCheckedUnknown": "Ainda não verificado; não se sabe qual é a versão mais recente",
+      "lastCheckedUnknown": "Ainda não verificado",
       "title": "Atualizações",
       "notesTitle": "Novidades",
       "autoDownload": "Baixar atualizações em segundo plano",
@@ -2216,6 +2216,7 @@
       "later": "Mais tarde",
       "more": "Mais IAs…",
       "other": "Outro serviço compatível…",
+      "otherRow": "Outro serviço compatível",
       "getKey": "Obter uma chave em {{name}} ↗",
       "keyLabel": "Chave de API",
       "keyPlaceholder": "Cole a sua chave de API",
@@ -2524,7 +2525,7 @@
     "neverTitle": "O que nunca é enviado",
     "policy": "Política de privacidade",
     "reconsentDelta": "Quatro itens novos desde a última vez que você concordou: como foi a correção com IA (com o nome e a versão do pacote, quando envolve um pacote público conhecido), os resultados da criação de figuras a partir de dados, os resultados dos recursos do {{pro}} e os resultados da execução de scripts. Eles contêm apenas categorias, códigos, contagens e faixas — nunca nomes de arquivo, caminhos, textos das figuras ou dados.",
-    "reconsentDeltaOne": "Um item novo desde a última vez que você concordou: quantas vezes três recursos do {{pro}} são usados (revisão a partir de anotações, diagramas de mecanismo e revisão externa), se foram concluídos e uma faixa de duração. Nunca anotações, links, nomes de arquivo, textos das figuras ou dados.",
+    "reconsentDeltaOne": "Um item novo desde a última vez que você concordou: quantas vezes dois recursos do {{pro}} são usados (revisão a partir de anotações e revisão externa), se foram concluídos e uma faixa de duração. Nunca anotações, links, nomes de arquivo, textos das figuras ou dados.",
     "sendsErrorSummary": "um resumo do erro (sem conteúdo) quando você mesmo envia um comentário",
     "sendsFeatures": "quais recursos você usa",
     "sendsOutcome": "o resultado da verificação pré-submissão e da exportação",
@@ -2755,9 +2756,7 @@
         "lead": "A legenda cobre as curvas de dados.",
         "rest": "Escolha uma posição que deixe os dados visíveis.",
         "opt0": "Canto inferior direito",
-        "opt0Hint": "O canto inferior direito vazio, dentro do subgráfico",
-        "opt1": "Inferior central",
-        "opt1Hint": "A área inferior central vazia, dentro do subgráfico"
+        "opt1": "Inferior central"
       },
       "assistant": {
         "lead": "Conecte sua própria IA.",
@@ -2892,7 +2891,6 @@
     "manageAria": "Revisar e alterar as entradas memorizadas de {{script}}",
     "manageTip": "Entradas memorizadas",
     "manageTitle": "Entradas memorizadas · {{script}}",
-    "manageIntro": "Edite as respostas ou marque-as para remoção e escolha “Salvar e executar novamente” — o script será executado novamente uma vez.",
     "manageWhere": "As respostas ficam armazenadas em {{path}}, na pasta do projeto, e acompanham a pasta; os pacotes de projeto não as incluem.",
     "manageEmpty": "Este script não tem entradas memorizadas.",
     "manageConfig": "Configuração de execução {{config}}",
@@ -3114,7 +3112,6 @@
     "remapRelink": "Alguns instantâneos de figuras foram feitos com o mapeamento de entradas de outro computador. Depois de abrir o projeto, vincule novamente essas figuras aos arquivos originais; os caminhos antigos não serão reutilizados.",
     "entry": "Instalar pacote de projeto em uma nova pasta…",
     "title": "Instalar pacote de gráficos computacionais",
-    "description": "Inspecione os recursos e instale-os em um novo projeto. Ao abri-lo, o layout atual será preservado.",
     "inspecting": "Inspecionando o pacote de projeto…",
     "installing": "Instalando os recursos. Se você fechar esta janela, o projeto não será aberto automaticamente, mas o resultado da instalação será mantido.",
     "opening": "Abrindo o projeto e salvando a cópia de trabalho…",
@@ -3131,7 +3128,6 @@
     "destination": "Nova pasta do projeto",
     "chooseDestination": "Escolher local…",
     "pickParent": "Escolha a pasta em que o novo projeto será criado",
-    "newDirectory": "Digite o caminho completo de uma pasta que ainda não existe.",
     "missing_one": "Falta {{count}} recurso no pacote. Adicione-o e exporte o pacote novamente.",
     "missing_many": "Faltam {{count}} recursos no pacote. Adicione-os e exporte o pacote novamente.",
     "missing_other": "Faltam {{count}} recursos no pacote. Adicione-os e exporte o pacote novamente.",
@@ -3247,6 +3243,7 @@
         "name": "Revisão por comentários",
         "line": "Comente na figura e ela será revisada"
       },
+      "diagram": { "name": "Desenho de esquemas", "line": "Um esquema completo do zero, acesso antecipado" },
       "submission": {
         "name": "Verificação pré-submissão",
         "line": "Item por item, conforme o periódico"

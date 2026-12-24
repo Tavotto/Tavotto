@@ -54,15 +54,6 @@
     "minutes": "{{m}} min {{s}} s",
     "seconds": "{{value}} s"
   },
-  "effortDesc": {
-    "high": "Cambios en varios pasos y composiciones que requieren reflexión",
-    "low": "Ajustes sencillos, listos en segundos",
-    "max": "El más minucioso; requiere bastante más tiempo y cuota",
-    "medium": "Equilibra velocidad y calidad",
-    "minimal": "Solo el cambio más directo; el más rápido",
-    "xhigh": "Profundiza más que Alto; más tiempo y cuota",
-    "ultra": "Va más allá de Muy alto; el que más tiempo y cuota requiere"
-  },
   "effortLabel": {
     "high": "Alto",
     "low": "Bajo",
@@ -100,8 +91,14 @@
     "snapshotAvailableShort": "Reversible",
     "snapshotClearedShort": "Eliminada",
     "state": {
+      "layoutRunSettingsChanged": "Composición y argumentos cambiados",
+      "runSettingsChangedExported": "Argumentos cambiados, archivos exportados",
       "changed": "Con cambios",
-      "unchanged": "Sin cambios"
+      "unchanged": "Sin cambios",
+      "reviewShared": "Enlace de revisión creado",
+      "reviewUpdated": "Enlace de revisión actualizado",
+      "replySent": "Respuesta enviada",
+      "envSet": "Variables de entorno definidas"
     },
     "title": "Historial de tareas",
     "unpin": "Dejar de fijar",
@@ -264,6 +261,7 @@
     "kindSubscription": "Suscripción"
   },
   "process": {
+    "notCompleted": "sin completar",
     "thought": "Razonó durante {{duration}}",
     "thoughtNoTime": "Razonó"
   },
@@ -273,6 +271,8 @@
     "figure": "Toda la figura"
   },
   "session": {
+    "doneLayoutRunSettings": "Listo; se cambiaron la composición y los argumentos de ejecución",
+    "doneRunSettingsExported": "Listo; se cambiaron los argumentos de ejecución y se exportaron archivos",
     "doneChanged": "Los cambios se escribieron en el script.",
     "doneNoChange": "Terminado; el script no cambió",
     "restoredNote": "Se volvió a conectar con una tarea que sigue en ejecución. No se muestra la salida anterior; el resultado aparecerá cuando termine.",
@@ -300,7 +300,22 @@
       "edit": "Modificar el script",
       "verify": "Renderizar y comprobar"
     },
-    "round": "Ronda {{n}}"
+    "round": "Ronda {{n}}",
+    "actionSep": ", ",
+    "doneWith": "Terminado; {{items}}",
+    "andDid": "{{head}}, {{items}}",
+    "did": {
+      "reviewShared": "enlace de revisión creado",
+      "reviewUpdated": "enlace de revisión actualizado",
+      "replySent": "respuesta enviada",
+      "envSet": "variables de entorno definidas"
+    },
+    "sentButFailed": {
+      "replySent": "La respuesta se envió, pero la tarea no se completó del todo. No hace falta enviarla de nuevo.",
+      "reviewShared": "El enlace de revisión se creó, pero la tarea no se completó del todo. No hace falta crearlo de nuevo.",
+      "reviewUpdated": "El enlace de revisión se actualizó, pero la tarea no se completó del todo. No hace falta actualizarlo de nuevo.",
+      "envSet": "Las variables de entorno se definieron, pero la tarea no se completó del todo. No hace falta definirlas de nuevo."
+    }
   },
   "status": {
     "aiAlreadyRan": "Esta solicitud ya se ejecutó (se eliminó su registro de tarea), por lo que no se volverá a enviar.",
@@ -326,6 +341,18 @@
     "timeout": "Tiempo agotado"
   },
   "tabLabel": "IA",
+  "draw": {
+    "entry": "Dibujar un esquema",
+    "entryEarly": "Dibujar un esquema · Acceso anticipado {{pro}}",
+    "title": "¿Qué quiere dibujar?",
+    "hint": "Describa el tema y los puntos clave. Se recomienda un modelo de alta capacidad.",
+    "placeholder": "Por ejemplo: el recorrido de iones y electrones al cargar y descargar una batería de iones de litio",
+    "ownAi": "{{agent}} aún no permite dibujar esquemas. Use su propia suscripción de IA.",
+    "useOther": "Usar {{name}}",
+    "cardTitle": "Esquema",
+    "cardSummary": "Cada parte se puede editar",
+    "cardApplied": "Colocado en el lienzo"
+  },
   "dataChat": {
     "cards": {
       "made": "Se creó y se abrió en el lienzo.",
@@ -620,6 +647,12 @@
       "skip_other": "No representar estas {{count}} filas",
       "extract": "Usar solo los números que contienen"
     },
+    "blocks": {
+      "lead_one": "{{count}} tabla de esta hoja se puede representar. Selecciónela para empezar.",
+      "lead_many": "{{count}} tablas de esta hoja se pueden representar. Seleccione una para empezar.",
+      "lead_other": "{{count}} tablas de esta hoja se pueden representar. Seleccione una para empezar.",
+      "row": "Tabla"
+    },
     "reading": {
       "groups": "Cada columna es un grupo",
       "first_result": "“{{column}}” como eje y",
@@ -890,6 +923,9 @@
       "sheets_one": "{{count}} hoja",
       "sheets_many": "{{count}} hojas",
       "sheets_other": "{{count}} hojas",
+      "blocks_one": "{{count}} tabla",
+      "blocks_many": "{{count}} tablas",
+      "blocks_other": "{{count}} tablas",
       "unsure": "Sin confirmar",
       "unreadable": "Ilegible",
       "unread": "Sin leer",
@@ -1243,10 +1279,63 @@
   },
   "changePlan": {
     "answer": {
+      "changed": {
+        "again": "Responder de nuevo",
+        "figure": "La figura ha cambiado. Esta respuesta describe la versión anterior.",
+        "figureData": "La figura ha cambiado. Los datos de abajo están actualizados; la conclusión describe la versión anterior.",
+        "standard": "La norma de publicación ha cambiado. Esta respuesta sigue la norma anterior.",
+        "standardData": "La norma de publicación ha cambiado. Los datos de abajo están actualizados; la conclusión sigue la norma anterior."
+      },
+      "relations": {
+        "axis": {
+          "fix": "usar el color de «{{name}}»",
+          "say": "{{side}}: cambia la etiqueta y las marcas al color de «{{name}}»",
+          "title": "{{side}}: usa el color de «{{with}}», pero sus datos son «{{name}}»"
+        },
+        "condition": {
+          "fix": "igualar al panel {{from}}",
+          "say": "En el panel {{to}}, iguala «{{name}}» al panel {{from}} ({{props}})",
+          "title": "«{{name}}» difiere entre los paneles {{from}} y {{to}}: {{props}}"
+        },
+        "dataSide": "Datos",
+        "errorbar": {
+          "fix": "usar el color de «{{name}}»",
+          "say": "Cambia las barras de error de «{{name}}» al color de «{{name}}»",
+          "title": "Las barras de error de «{{name}}» usan el color de «{{with}}»"
+        },
+        "errorbarSide": "Barra de error",
+        "legend": {
+          "fix": "igualar a los datos",
+          "say": "Haz que la entrada de leyenda «{{name}}» coincida con sus datos",
+          "title": "La leyenda «{{name}}» no coincide con sus datos: {{props}}"
+        },
+        "legendSide": "Leyenda",
+        "more": "{{n}} más",
+        "ok": {
+          "colorbar": "La barra de color cubre todos los datos",
+          "errorbar": "Las barras de error tienen el color de sus datos",
+          "legend": "La leyenda coincide con los datos"
+        },
+        "panel": "Panel {{n}}",
+        "props": {
+          "color": "color",
+          "linestyle": "estilo de línea",
+          "marker": "marcador",
+          "style": "estilo"
+        },
+        "seePlan": "Ver la propuesta: {{fix}}",
+        "side": {
+          "bottom": "Eje inferior",
+          "left": "Eje izquierdo",
+          "right": "Eje derecho",
+          "top": "Eje superior"
+        }
+      },
       "recommended": "Recomendada",
       "confirm": "Confirmar",
       "usePalette": "Cambiar los colores a {{name}} ({{colors}})",
       "useColormap": "Cambiar el mapa de color de la barra de color a {{name}}",
+      "tuneStop": "Detener vista previa",
       "tuneSample": "Aa",
       "tuneDown": "Disminuir",
       "tuneUp": "Aumentar",
@@ -1345,6 +1434,7 @@
       "on": "activado",
       "off": "desactivado",
       "lineOf": "{{subject}}: {{label}}",
+      "subjectMany": "{{first}} y otros ({{count}} en total)",
       "blocked": "Depende del paso anterior; se desmarcó junto con él",
       "group": "Agrupado",
       "ungroup": "Desagrupado",
@@ -1769,7 +1859,8 @@
         "bad_point": "La posición de esta anotación no es válida, por lo que no se modificó nada",
         "not_editable": "Este diagrama sería difícil de editar una vez dibujado (quedaría fragmentado o con nombres incoherentes), por lo que no se hizo ningún cambio.",
         "kernel_unavailable": "Falta un componente en este equipo, por lo que este tipo de cambio no se puede hacer aquí. No se modificó nada",
-        "too_many_steps": "Un plan admite como máximo {{max}} pasos; los otros {{count}} no se aplicaron"
+        "too_many_steps": "Un plan admite como máximo {{max}} pasos; los otros {{count}} no se aplicaron",
+        "selection_too_large": "{{count}} objetos sin procesar; seleccione menos"
       }
     },
     "draft": {
@@ -1809,5 +1900,77 @@
       },
       "many": "Estos {{count}} elementos"
     }
+  },
+  "toolName": {
+    "read_file": "Leer archivo",
+    "list_dir": "Ver carpeta",
+    "read_image": "Ver imagen",
+    "create_file": "Crear script",
+    "write_file": "Escribir script",
+    "append_file": "Continuar script",
+    "edit_file": "Editar script",
+    "check": "Comprobar resultado",
+    "run_python": "Ejecutar código",
+    "inspect_data": "Inspeccionar datos",
+    "sample_file": "Muestrear datos",
+    "look_table": "Ver tabla",
+    "propose_figures": "Proponer figuras",
+    "ask_user": "Hacer una pregunta",
+    "finish": "Finalizar",
+    "list_journals": "Ver revistas",
+    "get_journal_facts": "Consultar requisitos de la revista",
+    "layout_scene": "Leer composición",
+    "layout_story": "Resumir página",
+    "layout_render": "Previsualizar página",
+    "layout_preflight": "Revisar composición",
+    "layout_export": "Exportar composición",
+    "layout_edit_reference": "Consultar opciones de composición",
+    "mechanism_catalog": "Ver formas de mecanismo",
+    "layout_edit_plan": "Planificar cambios",
+    "layout_edit_apply": "Aplicar cambios",
+    "layout_annotate_plan": "Planificar anotaciones",
+    "layout_annotate_apply": "Añadir anotaciones",
+    "layout_annotate_undo": "Deshacer anotaciones",
+    "layout_arrange_plan": "Planificar disposición",
+    "layout_arrange_apply": "Aplicar disposición",
+    "reference_attach": "Cargar imagen de referencia",
+    "reference_outline": "Esquematizar referencia",
+    "reference_finish": "Comparar con la referencia",
+    "suggest_plan": "Proponer mejoras",
+    "suggest_status": "Ver sugerencias",
+    "run_settings_plan": "Planificar argumentos",
+    "run_settings_apply": "Aplicar argumentos",
+    "run_settings_undo": "Deshacer argumentos",
+    "share_review": "Crear enlace de revisión",
+    "review_feedback": "Leer comentarios de revisión",
+    "reply_review": "Responder a la revisión",
+    "resolve_review": "Marcar comentario como resuelto",
+    "report_journal_issue": "Abrir comentarios sobre la revista"
+  },
+  "confirm": {
+    "canvasChanged": "El lienzo cambió antes de confirmar, así que no se subió nada. Si aún lo necesita, vuelva a pedírselo al asistente.",
+    "previewFailed": "No se pudo generar la imagen que se iba a subir, así que no se subió nada. Vuelva a pedírselo al asistente para intentarlo otra vez.",
+    "openCanvas": "Esta figura no está en el lienzo actual. Abra primero su lienzo y después confirme.",
+    "shareTitle": "¿Crear un enlace de revisión para esta figura?",
+    "updateTitle": "¿Actualizar el enlace de revisión «{{title}}» con la imagen actual?",
+    "titleNote": "Título: {{title}}",
+    "uploadNote": "Solo se sube la imagen; los scripts y los datos se quedan en este equipo. Cualquiera con el enlace puede verla.",
+    "replyTitle": "¿Enviar esta respuesta a {{author}}?",
+    "replyNote": "Cualquiera con el enlace de revisión puede verla.",
+    "envTitle": "¿Definir variables de entorno para los scripts de este proyecto?",
+    "envNote": "Se aplican a todas las ejecuciones posteriores.",
+    "share": "Crear enlace",
+    "update": "Actualizar enlace",
+    "send": "Enviar",
+    "set": "Definir",
+    "notShare": "Ahora no",
+    "notUpdate": "Ahora no",
+    "notSend": "Ahora no",
+    "notSet": "Ahora no",
+    "waiting": "Esperando su confirmación",
+    "nothingSent": "No se confirmó en 10 minutos, así que se canceló automáticamente y no se envió nada. Si aún lo necesita, vuelva a pedírselo al asistente.",
+    "nothingChanged": "No se confirmó en 10 minutos, así que se canceló automáticamente y no se cambió nada. Si aún lo necesita, vuelva a pedírselo al asistente.",
+    "otherPage": "Esto se inició en otro navegador. Confírmelo allí o cancélelo aquí.",
+    "preview": "Imagen que se va a subir"
   }
 }

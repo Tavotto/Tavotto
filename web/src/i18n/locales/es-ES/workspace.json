@@ -668,6 +668,7 @@
     "widthPrefix": "Ancho "
   },
   "panelBadge": {
+    "tunePreview": "Vista previa, sin aplicar",
     "approxPreview": "Vista previa aproximada",
     "approxPreviewHint": "Por ahora se muestra el original del disco; los cambios en la figura aún no se reflejan.",
     "error": "Error de renderizado",
@@ -823,7 +824,7 @@
   },
   "runtimePanel": {
     "placeholder": "Figura generada por un script",
-    "placeholderHint": "Haga doble clic para editarla; se ejecutará {{script}} para volver a generarla"
+    "placeholderHint": "Haga doble clic para editarla"
   },
   "scan": {
     "line": {
@@ -927,7 +928,6 @@
     "scriptErrorAt": "{{error}} (línea {{line}})",
     "syntaxError": "El script contiene un error de sintaxis",
     "syntaxErrorAt": "El script contiene un error de sintaxis",
-    "runtimeNamesNote": "Los nombres de las salidas solo se conocen después de ejecutarlo.",
     "starting": "Iniciando el entorno de renderizado…",
     "viewResults": "Ver figuras capturadas",
     "groupInfraName": "Scripts de herramientas y configuración",
@@ -1016,9 +1016,9 @@
     "welcomeTitle_one": "Esta carpeta contiene {{count}} figura",
     "welcomeTitle_many": "Esta carpeta contiene {{count}} figuras",
     "welcomeTitle_other": "Esta carpeta contiene {{count}} figuras",
-    "welcomeNote_one": "Añádalas al lienzo para colocarlas en la página y editarlas. {{count}} figura aún no generada se dibujará en segundo plano.",
-    "welcomeNote_many": "Añádalas al lienzo para colocarlas en la página y editarlas. Las {{count}} figuras aún no generadas se dibujarán en segundo plano.",
-    "welcomeNote_other": "Añádalas al lienzo para colocarlas en la página y editarlas. Las {{count}} figuras aún no generadas se dibujarán en segundo plano.",
+    "welcomeNote_one": "{{count}} figura aún no generada se dibujará en segundo plano.",
+    "welcomeNote_many": "Las {{count}} figuras aún no generadas se dibujarán en segundo plano.",
+    "welcomeNote_other": "Las {{count}} figuras aún no generadas se dibujarán en segundo plano.",
     "welcomeAddAll": "Añadir todas al lienzo",
     "welcomeOpen": "Abrir",
     "welcomeChoose": "Elegir figuras…",
@@ -1104,7 +1104,7 @@
     "journalMismatch": "Ajustes posibles según el registro de {{journal}}: {{count}}",
     "journalAdjust": "Ajustar según el registro",
     "journalAnnotation": "Texto del lienzo",
-    "journalAdjusted": "Se ajustó el estilo según el registro de {{journal}}. Puede deshacer este cambio.",
+    "journalAdjusted": "Se ajustó según el registro de {{journal}}. Puede deshacer este cambio.",
     "journalRetry": "Volver a intentarlo",
     "journalProp": {
       "fontsize": "tamaño",
@@ -2086,6 +2086,8 @@
       }
     },
     "aiFix": {
+      "envClearTitle": "¿Borrar las variables de entorno de los scripts de este proyecto? Se aplica a todas las ejecuciones posteriores y se puede deshacer.",
+      "envTitle": "¿Definir variables de entorno para los scripts de este proyecto? Se aplican a todas las ejecuciones posteriores y se puede deshacer.",
       "taskTitle": "Corrección con IA",
       "round": "Ronda {{n}}",
       "steps": {
@@ -2403,9 +2405,6 @@
     "stepData": "Pegar los datos",
     "stepSeries": "Elegir las líneas que se recalcularán",
     "stepAxes": "Hacer coincidir los ejes originales",
-    "columnsFound_one": "{{count}} fila · {{columns}}",
-    "columnsFound_many": "{{count}} filas · {{columns}}",
-    "columnsFound_other": "{{count}} filas · {{columns}}",
     "to": "a",
     "more": "Más ajustes",
     "tag": {
@@ -2417,14 +2416,10 @@
       "axis": "Eje"
     },
     "pickColumn": "Elegir una columna",
-    "axesHint": "Escriba los valores de las marcas de ambos extremos de cada eje del original",
-    "axesRead": "Se leyeron del gráfico original; solo compruébelos",
     "axesReadOne": "Se leyó el eje {{read}} del original; complete los valores de las marcas del eje {{todo}}",
     "otherMarks": "Otros elementos gráficos",
     "pasteFirst": "Pegue primero los datos",
-    "previewNeeds": "Pegue primero los datos y elija las columnas X e Y",
-    "previewHere": "Complete el lado derecho y haga clic en Vista previa para compararlos aquí",
-    "previewReady": "Haga clic en Vista previa para compararlos aquí"
+    "previewNeeds": "Pegue primero los datos y elija las columnas X e Y"
   },
   "dataDrawer": {
     "count_one": "{{count}} archivo de datos",

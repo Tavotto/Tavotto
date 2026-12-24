@@ -45,7 +45,7 @@ description: 画 matplotlib 论文级图表，并用 Tavotto 继续微调（拖�
 | 用户撞上 Tavotto 的缺陷 | `references/issue-reporting.md` |
 | 用户要改的东西鼠标改不了、大图 / 多图打开、改过脚本之后刷新 | `references/compatibility.md`（能改 / 必须回代码改） |
 | 排版加标注、改箭头 / 文字 / 形状、排成一页 | `references/layout-annotate.md` |
-| 画机理示意图 | `references/mechanism-diagram.md` |
+| 画机理图 / 示意图 | `references/mechanism-diagram.md`（从零画整张是 Pro） |
 | 给了参考图、要照着画 | `references/reference-replicate.md` |
 | 「看看能改进什么」「按你的建议改」 | `references/suggest-todos.md`（`tavotto_suggest_plan`） |
 | 位图库 / R / MATLAB 图转换 | `references/convert-to-editable.md` |
@@ -85,9 +85,9 @@ python3 scripts/prefs.py --json
 4. **交付物是矢量 PDF**（`imshow` 的位图除外，≥300 dpi）。
 5. **可复现**：固定随机种子，不 `plt.show()`。
 6. **新脚本只用 Matplotlib 出图、不弹窗不等输入**：tkinter / Qt 对话框、`input()`、Pillow 直接画图
-   在 Tavotto 里跑不起来。用户已有的 Pillow / plotly / R / MATLAB 脚本**不改原文件**，旁边另写
+   在 Tavotto 里跑不起来。R ggplot2 脚本先请用户「用 R 运行」。已有的 Pillow / plotly / MATLAB 脚本**不改原文件**，旁边另写
    `<原名>_matplotlib.py`（见 `references/figure-contract.md` 第 6 节）。依赖：处处可用的只有 numpy / matplotlib / pillow；默认环境没有的包
-   （如 ROOT）与改用户已有脚本的做法，细则见 `references/figure-contract.md` 第 6 节。缺包不要 `pip install --target` / `sys.path.insert` 自建依赖文件夹，走 Tavotto 的依赖准备。
+   （如 ROOT）见同节。缺包不要 `pip install --target` / `sys.path.insert` 自建依赖文件夹，走 Tavotto 的依赖准备。
 
 ## 图画完之后：MCP 工具顺序
 

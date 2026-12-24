@@ -22,8 +22,9 @@ Consolidation Session 1 定稿），值在 `src/index.css` 的 `@theme`，门禁
 （`data-work-panel`：画布标签 + 画布 + 属性栏）里；画布灰铺到面板边缘。左轨写短名（`rail.short.*`）。带字的按钮与分段控件是胶囊，
 次按钮灰底无边；链接是灰字；品牌蓝 #5A92E5 压深两档当 accent / sel。下面是此前的速记，与第二十五节冲突处以第二十五节为准。
 
-**2026-12-22 按钮拟物材质（宪法第五节「按钮材质」）**：primary / secondary / danger-tinted 是键帽（`.btn-primary` / `.btn-key` / `.btn-danger-key`），ghost / danger 按下出凹槽（`.btn-quiet`），分段是 `.seg-track` / `.seg-thumb`；
-都在 `index.css` 的 components 层（工具类盖得过），投影走 `--tw-shadow` / `--tw-inset-shadow` 槽位、三态层数逐层对应；材质 token `--btn-*` 浅深两套 + `[data-on-paper]` 写回浅色。改材质值跑 `tokenContrast.test`（字对渐变两端 ≥4.5:1）。
+**2026-12-23 按钮材质：哑光纸面（宪法第五节「按钮材质」，取代 12-22 的拟物键帽）**：全产品一副，没有渐变；primary 哑光墨色 / secondary 纸面 + 1px 细边 + 下沿一线纸厚 / danger-tinted 浅红 + 1px 红边
+（`.btn-primary` / `.btn-key` / `.btn-danger-key`），ghost / danger 按下出凹槽（`.btn-quiet`），分段是 `.seg-track` / `.seg-thumb`，可编辑框是 `.field-well`（微凹）。明暗过渡一律用内影、不用渐变；力度「不打扰但精致」，不要加重。都在 `index.css` 的 components 层（工具类盖得过），
+投影走 `--tw-shadow` / `--tw-inset-shadow` 槽位、三态层数逐层对应；材质 token `--btn-*` 浅深两套 + `[data-on-paper]` 写回浅色。改材质值跑 `tokenContrast.test`（三态字对 ≥4.5:1）。
 
 **2026-10-07 token 分层与暗色主题（宪法第二十八节）**——与下文冲突处以它为准：颜色只经语义 token——界面代码（components / canvas /
 playground / mcp / embedded / onboarding、App / main）不写 hex / `rgb()` / `hsl()`、不写 `bg-white` 这类颜色类、`color-mix()` 不调 ink（`foundation.test`
@@ -216,7 +217,7 @@ ink-3 半速、仍在动）、发出后到第一个字之间状态行前那一�
   - 一次性消息 → 通知轨（见上）。预留不了、必须就地展开的（左栏刷新失败、问题面板「保留上一轮结果」、属性栏 `capability-note` /
     `frame-note`）→ 包 `NoticeReveal`（`Reveal` 的 0fr → 1fr + 淡入，退场期间留着最后一份内容），它长出来时下面的内容是顺着滑下去的。
   - 失败不能只靠 toast：错误类 toast 常驻到用户关（`STATUS_AUTO_DISMISS_MS` 只管非错误）。
-- **同一原则的其它落点**（第二轮盘点）：`ui/StatusPill` 中性底、文字 ink，语义色只在字前 6px 圆点（门禁在 `foundation.test`）；素材页 runtime 卡 stale
+- **同一原则的其它落点**（第二轮盘点）：`ui/StatusPill` 带圆点时只是「6px 圆点 + 灰字」、不垫底色，不带圆点（版本号、选区）才是中性底胶囊；语义色只在圆点（门禁在 `foundationPrimitives.test`）；素材页 runtime 卡 stale
   行文字 ink-3、只有 14px 图标染 danger；素材首次读不出是一行 Notice（原文进详情，不再整屏空态里摆原始文本）；导出脚部状态区的失败条
   **同时最多一条**（拒绝 / 启动 / 取消 / 状态 / 在文件夹中显示五路，后来的替换前一条，`ExportDialog` 的 `useLatestFailure`），标题是一句人话
   （「导出没有完成」），裸的「HTTP 500」、过长或多行的原文连同稳定码进详情；接入状态对话框的过期 / 错误条包 `NoticeReveal`、多条只留第一条在行上、
@@ -283,5 +284,5 @@ ink-3 半速、仍在动）、发出后到第一个字之间状态行前那一�
 - 同类控件第二套先删
 
 **卡片减字与层级（2026-12-22 维护者：「每一张卡片都有非常多不必要的说明文字」）**：一张卡只留标题、内容、至多一句提醒和按钮。重复标题的话删掉；次要事实收进「详情」，排成「标签 + 值」（转换对照卡 `convertDetails`）；
-控件的补充说明进悬停。图内多选时身份头写「已选 N 个元素」（混选画布标注写「N 个对象」），分组标题只写「文字」「对齐」，不再列名单；分组名用 `type-section`，不用 `plainTitle`。算不出的只读值不占一行写「未知」。
+控件的补充说明进悬停。选项菜单一行只有名称（推理强度，2026-12-23 维护者：每行带说明「太丑太乱糟糟」）；浮动条里此刻做不了的动作不摆灰按钮；报错正文不露原始字典 / 字体清单，放「详情」。含长文本的 `fieldset` 要写 `min-w-0`（默认最小宽是内容宽，会撑出弹窗）。图内多选时身份头写「已选 N 个元素」（混选画布标注写「N 个对象」），分组标题只写「文字」「对齐」，不再列名单；分组名用 `type-section`，不用 `plainTitle`。算不出的只读值不占一行写「未知」。
 看护：`identityHeader.test.tsx`、`textStyleBatch.test.tsx`、`groupInspector.test.tsx`、`PreparationCard.test.tsx`。

@@ -111,7 +111,7 @@
     "annotations_need_pdf": "Für dieses Material gibt es kein Vektor-PDF. Beschriftungen können noch nicht in das Original zurückgeschrieben werden.",
     "artifact_rejected": "Die exportierte Datei hat die Prüfung {{policy}} nicht bestanden ({{failed}}) und wurde nicht veröffentlicht.",
     "backend_retired": "TAVOTTO_RENDER_BACKEND={{value}} verweist auf den eingestellten PyMuPDF-Renderer. Entfernen Sie die Variable, um den Standard-Renderer zu verwenden.",
-    "backend_unavailable": "Der Renderer ist nicht verfügbar (fehlende Abhängigkeit oder Schriften): {{reason}}. Installieren Sie die App erneut, um das Problem zu beheben.",
+    "backend_unavailable": "Der Renderer ist nicht verfügbar (fehlende Abhängigkeit oder Schriften). Installieren Sie die App erneut, um das Problem zu beheben.",
     "backend_unknown": "TAVOTTO_RENDER_BACKEND={{value}} ist kein bekannter Renderer. Entfernen Sie die Variable, um den Standard-Renderer zu verwenden.",
     "bad_background": "Unbekannte Hintergrundeinstellung: {{value}}.",
     "bad_filename": "Dieser Dateiname kann nicht verwendet werden: {{reason}}. Wählen Sie einen anderen.",
