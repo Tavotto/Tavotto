@@ -113,6 +113,59 @@ def not_curves(x: str | None, ys: Sequence[str]) -> tuple[str, ...]:
     return out if len(out) < len(ys) else ()
 
 
+# --------------------------------------------------------------------------- 分峰拟合（原始数据、背景、包络线、各个峰都在表里）
+_PF_RAW = re.compile(
+    r"^(?:raw|measured|experimental|exp|observed|counts?|cps|intensity)(?![a-z])|^(?:原始|实测|实验)",
+    re.I,
+)
+_PF_BACKGROUND = re.compile(
+    r"^(?:background|bkgd?|bg|baseline|backgnd)(?![a-z])|^(?:背景|背底|基线)", re.I
+)
+_PF_ENVELOPE = re.compile(
+    r"envelope|^(?:cumulative|total|sum|overall)[\s_]*(?:fit|peak)|^fit(?:ted|ting)?(?:[\s_]*(?:sum|curve|counts|intensity))?$|包络|^(?:总)?拟合(?:曲线)?$",
+    re.I,
+)
+_PF_RESIDUAL = re.compile(r"^resid|残差", re.I)
+
+
+def peak_columns(cols: Sequence[str]) -> tuple[str, str, str, tuple[str, ...]] | None:
+    """`(原始, 背景, 包络线, (各个峰…))`；认不准 = None。原始、背景、包络线要各恰好一列，残差不算峰，其余的列都当峰（至少一个）。"""
+    rest = [c for c in cols if not _PF_RESIDUAL.search(c.strip())]
+    found = []
+    for pattern in (_PF_ENVELOPE, _PF_BACKGROUND, _PF_RAW):
+        mine = [c for c in rest if pattern.search(c.strip())]
+        if len(mine) != 1:
+            return None
+        found.append(mine[0])
+        rest.remove(mine[0])
+    return (found[2], found[1], found[0], tuple(rest)) if rest else None
+
+
+#: 包络线与「背景 + 各峰」对得上的容差，和两种读法的误差至少要差多少倍才分得清
+PEAK_FIT_TOL = 0.02
+PEAK_FIT_APART = 5.0
+
+
+def peak_relation(
+    background: Sequence[float], envelope: Sequence[float], peaks: Sequence[Sequence[float]]
+) -> str | None:
+    """各峰的列里含不含背景，由包络线来证：`relative` = 包络 ≈ 背景 + Σ峰；`absolute` = 包络 ≈ 背景 + Σ(峰 − 背景)；都对不上或分不清 = None。
+    误差取各点绝对差的中位数，相对包络线高出背景的最大高度。"""
+    height = max((e - b for e, b in zip(envelope, background)), default=0.0)
+    if height <= 0:
+        return None
+    rows = list(zip(background, envelope, *peaks))
+    near = [r for r in rows if r[1] - r[0] > 0.05 * height]  # 峰脚以外两种读法都接近背景，分不出来
+    if len(near) < 5:
+        return None
+    relative = statistics.median(abs(b + sum(p) - e) for b, e, *p in near) / height
+    absolute = statistics.median(abs(b + sum(v - b for v in p) - e) for b, e, *p in near) / height
+    best, other = sorted((relative, absolute))
+    if best > PEAK_FIT_TOL or other < PEAK_FIT_APART * max(best, 1e-9):
+        return None
+    return "relative" if relative < absolute else "absolute"
+
+
 # --------------------------------------------------------------------------- 森林图（估计值 + 现成的置信区间）
 _CI = re.compile(r"(?<![a-z])ci(?![a-z])|confidence|credible|(?<![a-z])[lu]cl(?![a-z])|置信", re.I)
 _LOW = re.compile(r"(?<![a-z])(?:low|lower|lo|lcl|ll|min)(?![a-z])|下限|下界", re.I)

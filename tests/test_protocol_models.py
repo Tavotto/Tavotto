@@ -44,7 +44,7 @@ def test_models_block_the_existing_invariants_job():
         "-I",
         "-B",
         (MODELS / "check.py").relative_to(ROOT).as_posix(),
-        "$jar",
+        "scripts/dev/startup_models/tla2tools-1.8.0.jar",
         "$RUNNER_TEMP/tavotto-models",
     ]
 
@@ -79,6 +79,16 @@ def test_jar_is_pinned_before_launch(checker, tmp_path, monkeypatch):
     monkeypatch.setattr(subprocess, "run", lambda *a, **k: pytest.fail("unexpected Java launch"))
     with pytest.raises(SystemExit, match="tla2tools"):
         checker.main()
+
+
+def test_ci_runs_the_bundled_jar(checker):
+    """上游会原地更换同名发行文件（2026-12-24）；CI 必须用仓库里核过指纹的那份。"""
+    jar = "scripts/dev/startup_models/tla2tools-1.8.0.jar"
+    assert hashlib.sha256((ROOT / jar).read_bytes()).hexdigest() == checker.JAR
+    for name in ("ci.yml", "post-merge-suite.yml"):
+        workflow = (ROOT / ".github/workflows" / name).read_text(encoding="utf-8")
+        assert jar in workflow, name
+        assert "tlaplus/releases/download" not in workflow, name
 
 
 @pytest.mark.parametrize(

@@ -2191,9 +2191,8 @@ def _handle_read(h, prop: str):
     raise KeyError(prop)
 
 
-def _line_set_color(h: Line2D, v) -> None:
-    """示意线改色：显式设过、且与此刻线色相同的标记填充 / 描边跟着改；本来就不同的（白芯、'none'、另一种色）不动。
-    以「此刻线色」为准所以撤销（新色 → 旧色）对称；'auto' 的本来就跟线走，不钉死。"""
+def markers_in_line_color(h: Line2D) -> list[str]:
+    """标记的填充 / 描边里，显式设过、且与此刻线色相同的那几条（`'auto'` / `'none'` 不算）。"""
     old = h.get_color()
     follow = []
     for name in ("markerfacecolor", "markeredgecolor"):
@@ -2205,6 +2204,13 @@ def _line_set_color(h: Line2D, v) -> None:
                 follow.append(name)
         except (ValueError, TypeError):
             continue
+    return follow
+
+
+def _line_set_color(h: Line2D, v) -> None:
+    """示意线改色：显式设过、且与此刻线色相同的标记填充 / 描边跟着改；本来就不同的（白芯、'none'、另一种色）不动。
+    以「此刻线色」为准所以撤销（新色 → 旧色）对称；'auto' 的本来就跟线走，不钉死。"""
+    follow = markers_in_line_color(h)
     h.set_color(v)
     for name in follow:
         getattr(h, f"set_{name}")(v)
