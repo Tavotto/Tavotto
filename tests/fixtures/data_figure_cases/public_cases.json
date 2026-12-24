@@ -2729,7 +2729,7 @@
    "task": "intervals",
    "expect": {
     "acceptable_top": [
-     "interval_errorbar",
+     "forest",
      "ranking_points"
     ]
    },

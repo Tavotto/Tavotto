@@ -257,6 +257,21 @@ def test_svg_writes_gradient_elements(provider, tmp_path):
 
 
 @needs_rc
+def test_svg_writes_one_definition_for_identical_gradients(provider, tmp_path):
+    from tavotto.rendercore import svgwriter
+
+    out = tmp_path / "same.svg"
+    balls = [
+        _obj(id=f"b{k}", y_mm=30 * k, fill_gradient=RADIAL, stroke=None, stroke_gradient=None)
+        for k in range(3)
+    ]
+    svgwriter.write_svg(_compiled(*balls), out, provider)
+    text = out.read_text(encoding="utf-8")
+    assert text.count("<radialGradient") == 1
+    assert len(re.findall(r'fill="url\(#tavotto-grad-\d+\)"', text)) == 3
+
+
+@needs_rc
 def test_eps_uses_shfill_and_refuses_translucent_stops_until_flattened(provider):
     from tavotto.engine import epsoverlay
     from tavotto.rendercore import epswriter

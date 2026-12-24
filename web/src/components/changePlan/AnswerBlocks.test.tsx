@@ -127,7 +127,7 @@ it('tune (phase 2): the suggested value is editable and confirm sends the tuned 
   const sample = requireOne(host, '[data-answer-tune-row] [aria-hidden] span') as HTMLElement
   expect(sample.style.fontSize).toBe('7pt')
   click(requireOne(host, '[data-answer-submit]'))
-  expect(onSay).toHaveBeenCalledWith('按这些数值改（刻度字号：7 pt）')
+  expect(onSay).toHaveBeenCalledWith('按这些数值改（刻度字号：7 pt）', undefined)
   expect(primaries()).toBe(1)
 })
 

@@ -331,6 +331,18 @@
     "timeout": "Zeitüberschreitung"
   },
   "tabLabel": "KI",
+  "draw": {
+    "entry": "Schema zeichnen",
+    "entryEarly": "Schema zeichnen · {{pro}} Vorabzugang",
+    "title": "Was möchten Sie zeichnen?",
+    "hint": "Beschreiben Sie Thema und Kernpunkte. Empfohlen wird ein besonders leistungsfähiges Modell.",
+    "placeholder": "Zum Beispiel: Wege von Ionen und Elektronen beim Laden und Entladen einer Lithium-Ionen-Batterie",
+    "ownAi": "{{agent}} unterstützt das Zeichnen von Schemata noch nicht. Bitte verwenden Sie Ihr eigenes KI-Abonnement.",
+    "useOther": "{{name}} verwenden",
+    "cardTitle": "Schema",
+    "cardSummary": "Jeder Teil bleibt bearbeitbar",
+    "cardApplied": "Auf der Leinwand platziert"
+  },
   "dataChat": {
     "cards": {
       "made": "Erstellt und auf der Zeichenfläche geöffnet.",
@@ -622,6 +634,11 @@
       "skip_other": "Diese {{count}} Zeilen nicht darstellen",
       "extract": "Nur die enthaltenen Zahlen verwenden"
     },
+    "blocks": {
+      "lead_one": "{{count}} Tabelle auf diesem Blatt kann dargestellt werden. Wählen Sie sie aus.",
+      "lead_other": "{{count}} Tabellen auf diesem Blatt können dargestellt werden. Wählen Sie eine aus.",
+      "row": "Tabelle"
+    },
     "reading": {
       "groups": "Jede Spalte ist eine Gruppe",
       "first_result": "„{{column}}“ als y-Achse",
@@ -734,6 +751,10 @@
         "title": "Heatmap",
         "why": "Zeilen und Spalten sind dieselben Elemente; die Farbe jeder Zelle zeigt den Wert zwischen ihnen."
       },
+      "forest": {
+        "title": "Forest-Plot",
+        "why": "Jede Zeile steht für ein Element; das Quadrat zeigt den Schätzwert, die Linie das in der Tabelle angegebene Konfidenzintervall."
+      },
       "hist": {
         "title": "Histogramm",
         "why": "Zeigt, wo sich die Werte häufen und wie weit sie streuen."
@@ -827,6 +848,8 @@
       "fileMeta": "{{rows}} Zeilen · {{columns}} Spalten",
       "sheets_one": "{{count}} Tabellenblatt",
       "sheets_other": "{{count}} Tabellenblätter",
+      "blocks_one": "{{count}} Tabelle",
+      "blocks_other": "{{count}} Tabellen",
       "unsure": "Unsicher",
       "unreadable": "Nicht lesbar",
       "unread": "Nicht gelesen",
@@ -1229,6 +1252,7 @@
       "confirm": "Bestätigen",
       "usePalette": "Farben auf {{name}} umstellen ({{colors}})",
       "useColormap": "Farbskala der Farbleiste auf {{name}} umstellen",
+      "tuneStop": "Vorschau beenden",
       "tuneSample": "Aa",
       "tuneDown": "Verringern",
       "tuneUp": "Erhöhen",

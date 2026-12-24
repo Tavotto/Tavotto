@@ -13,7 +13,7 @@ import { Menu, MenuItem } from '@/components/ui/Menu'
 import { Notice } from '@/components/ui/Notice'
 import { ProgressBar } from '@/components/ui/ProgressBar'
 import { backendErrorMsg, type AiDataOverview, type DataLinkStatus } from '@/lib/api'
-import { fileRows, sameTable, tableKey, type TableRef } from '@/lib/dataFigure'
+import { fileRows, sameTable, sheetRefOf, tableKey, type TableRef } from '@/lib/dataFigure'
 import '@/lib/dataFigureHost' // 注册宿主（开抽屉 / 刷新 / 打开并运行 / 项目可写性），见该文件头
 import { overviewKeyOf, useDataFigureStore } from '@/store/dataFigureStore'
 import { useUiStore } from '@/store/uiStore'
@@ -248,7 +248,7 @@ function DataDrawerBody({ floatInset }: { floatInset: 'icon' | 'pill' | false })
         floatInset={floatInset}
         rows={rows}
         // 多选态 / 手势选了几份时清单里只有「已选」这一种高亮；合画的临时标签开着时也不单独亮第一份（也让漫游 tabindex 回到第一行）
-        selected={pickMode || group || picked.length > 0 ? null : selected}
+        selected={pickMode || group || picked.length > 0 ? null : selected && sheetRefOf(selected)}
         overviews={listOverviews}
         multi={multi}
         onSelect={(ref, keep) => {
@@ -271,7 +271,7 @@ function DataDrawerBody({ floatInset }: { floatInset: 'icon' | 'pill' | false })
         onFocusRow={(ref) => {
           // 临时标签激活着：方向键走到哪个文件，标签就换成哪个（像访达的快速查看）；出图中不动
           const st = useDataFigureStore.getState()
-          if (st.draftActive && !st.drawingId && !sameTable(st.selected, ref)) st.select(ref)
+          if (st.draftActive && !st.drawingId && !sameTable(st.selected && sheetRefOf(st.selected), ref)) st.select(ref)
         }}
         onConfirm={() => {
           // Enter：焦点交给主图旁的「创建可编辑图」（再按 Enter 才创建；←→ 在切换排里换预览）；还没有候选就不处理

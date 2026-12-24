@@ -35,7 +35,13 @@ test('spine hover text paints above a later panel stacking context', { tag: '@fe
   await expect(page.locator('[data-authority="ready"]').first()).toBeVisible()
   await expect(page.locator('[data-world-transform][data-view-tweening]')).toHaveCount(0)
   const bottom = manifest.elements.find((e: { spines?: { bottom?: unknown } }) => e.spines?.bottom).spines.bottom
-  const svg = (await page.locator('[data-element-svg] svg').first().boundingBox())!
+  // Opening a panel renders twice; while the second preview replaces the SVG there is briefly no box to measure.
+  let svg = { x: 0, y: 0, width: 0, height: 0 }
+  await expect(async () => {
+    const box = await page.locator('[data-element-svg] svg').first().boundingBox({ timeout: 1000 })
+    expect(box).not.toBeNull()
+    svg = box!
+  }).toPass({ timeout: 10_000 })
   // The synthetic plot has no text or line at this exposed lower-left point.
   const x = svg.x + (bottom.from[0] * .75 + bottom.to[0] * .25) * svg.width
   const y = svg.y + bottom.from[1] * svg.height - 5

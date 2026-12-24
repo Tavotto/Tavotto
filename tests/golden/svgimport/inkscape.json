@@ -79,6 +79,7 @@
    "fill": null,
    "color": "#d62728",
    "strokePt": 1.417323,
+   "lineCap": "butt",
    "lineJoin": "miter",
    "miterLimit": 4.0
   },
@@ -263,6 +264,7 @@
    "fill": null,
    "color": "#2ca02c",
    "strokePt": 0.850394,
+   "lineCap": "butt",
    "lineJoin": "miter",
    "miterLimit": 4.0
   }

@@ -3162,6 +3162,7 @@
       "quickLayout": { "name": "一键排版", "line": "几张图，排成一版" },
       "annotate": { "name": "批注重改", "line": "在图上留批注，接着改" },
       "brush": { "name": "样式刷", "line": "一张图的样式，点一下套到其他图" },
+      "diagram": { "name": "机理图绘制", "line": "从零画一整张，超前体验" },
       "submission": { "name": "投稿核对", "line": "对照期刊规范逐项核对" },
       "review": { "name": "外部审阅", "line": "每天 20 个链接" }
     },
