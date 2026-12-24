@@ -201,7 +201,6 @@
     "frameFigureStaysSize": "Abbildung bleibt unverändert · {{size}}",
     "layoutFitContent": "An Inhalt anpassen",
     "layoutFitContentTip": "Alle vier Seiten bis zum Inhaltsrand zuschneiden und den umgebenden Leerraum entfernen",
-    "layoutFitContentNone": "Für diese Abbildung liegen noch keine Angaben zum Inhaltsrand vor (erfordert einen neueren Renderdienst), daher ist „An Inhalt anpassen“ nicht verfügbar",
     "layoutFollow_one": "{{count}} Beschriftung wird mitskaliert",
     "layoutFollow_other": "{{count}} Beschriftungen werden mitskaliert",
     "layoutFollowNone": "Beschriftungen bleiben unverändert",
@@ -337,10 +336,10 @@
     "count_one": "{{count}} Element",
     "count_other": "{{count}} Elemente",
     "deleteCopy": "Kopie löschen",
-    "noPanelTitle": "Wählen Sie eine bearbeitbare Abbildung aus, um ihre Elemente zu sehen",
+    "noPanelTitle": "Keine bearbeitbare Abbildung ausgewählt",
     "noEditableTitle": "Noch keine bearbeitbare Abbildung auf der Zeichenfläche",
     "noEditableHint": "Nur bei vom Skript erzeugten Abbildungen lassen sich die einzelnen Objekte bearbeiten",
-    "locateEditable": "Bearbeitbare Abbildung auswählen"
+    "locateEditable": "Auswählen"
   },
   "fastEdit": {
     "added": "{{name}} zur Zeichenfläche hinzugefügt",
@@ -361,6 +360,7 @@
     "untitled": "Unbenanntes Layout"
   },
   "history": {
+    "setPageView": "Leinwandansicht ändern",
     "setFrameStyleTokens": "Stilvariablen des Rahmens bearbeiten",
     "setStyleTokens": "Stilvariablen bearbeiten",
     "addArrow": "Pfeil hinzufügen",
@@ -645,6 +645,7 @@
     "widthPrefix": "B "
   },
   "panelBadge": {
+    "tunePreview": "Vorschau, nicht angewendet",
     "approxPreview": "Ungefähre Vorschau",
     "approxPreviewHint": "Vorerst wird das Original vom Datenträger angezeigt – Ihre Änderungen an der Abbildung sind darin noch nicht berücksichtigt.",
     "error": "Rendern fehlgeschlagen",
@@ -793,7 +794,7 @@
   },
   "runtimePanel": {
     "placeholder": "Vom Skript erzeugte Abbildung",
-    "placeholderHint": "Zum Bearbeiten doppelklicken – dabei wird {{script}} ausgeführt, um die Abbildung neu zu erzeugen"
+    "placeholderHint": "Zum Bearbeiten doppelklicken"
   },
   "scan": {
     "line": {
@@ -891,7 +892,6 @@
     "scriptErrorAt": "{{error}} (Zeile {{line}})",
     "syntaxError": "Das Skript enthält einen Syntaxfehler",
     "syntaxErrorAt": "Das Skript enthält einen Syntaxfehler",
-    "runtimeNamesNote": "Die Namen der Ausgaben stehen erst nach der Ausführung fest.",
     "starting": "Renderumgebung wird gestartet …",
     "viewResults": "Erfasste Abbildungen anzeigen",
     "groupInfraName": "Werkzeug- und Konfigurationsskripte",
@@ -979,8 +979,8 @@
     "emptyFromData": "Abbildung aus Daten erstellen",
     "welcomeTitle_one": "Dieser Ordner enthält {{count}} Abbildung",
     "welcomeTitle_other": "Dieser Ordner enthält {{count}} Abbildungen",
-    "welcomeNote_one": "Fügen Sie sie zur Zeichenfläche hinzu, um sie anzuordnen und zu bearbeiten. {{count}} noch nicht erzeugte Abbildung wird im Hintergrund gezeichnet.",
-    "welcomeNote_other": "Fügen Sie sie zur Zeichenfläche hinzu, um sie anzuordnen und zu bearbeiten. {{count}} noch nicht erzeugte Abbildungen werden im Hintergrund gezeichnet.",
+    "welcomeNote_one": "{{count}} noch nicht erzeugte Abbildung wird im Hintergrund gezeichnet.",
+    "welcomeNote_other": "{{count}} noch nicht erzeugte Abbildungen werden im Hintergrund gezeichnet.",
     "welcomeAddAll": "Alle zur Zeichenfläche hinzufügen",
     "welcomeOpen": "Öffnen",
     "welcomeChoose": "Abbildungen auswählen …",
@@ -1058,7 +1058,7 @@
     "journalMismatch": "Anpassungen anhand der Angaben für {{journal}}: {{count}}",
     "journalAdjust": "Anhand der Angaben anpassen",
     "journalAnnotation": "Text auf der Zeichenfläche",
-    "journalAdjusted": "Stil anhand der Angaben für {{journal}} angepasst. Dies lässt sich widerrufen.",
+    "journalAdjusted": "Anhand der Angaben für {{journal}} angepasst. Dies lässt sich widerrufen.",
     "journalRetry": "Erneut versuchen",
     "journalProp": {
       "fontsize": "Schriftgröße",
@@ -1993,6 +1993,8 @@
       }
     },
     "aiFix": {
+      "envClearTitle": "Umgebungsvariablen für die Skripte dieses Projekts löschen? Das gilt für jeden weiteren Lauf und lässt sich rückgängig machen.",
+      "envTitle": "Umgebungsvariablen für die Skripte dieses Projekts setzen? Sie gelten für jeden weiteren Lauf und lassen sich rückgängig machen.",
       "taskTitle": "KI-Korrektur",
       "round": "Durchgang {{n}}",
       "steps": {
@@ -2176,7 +2178,7 @@
     "selectAll": "Alles auswählen",
     "rulers": "Lineale",
     "grid": "Raster",
-    "safeArea": "Sicherheitsbereich"
+    "safeArea": "Sicherheitsabstand"
   },
   "restore": {
     "autoAdopted": "Das auf diesem Computer gefundene Layout „{{name}}“ wurde geöffnet",
@@ -2310,8 +2312,6 @@
     "stepData": "Daten einfügen",
     "stepSeries": "Neu zu berechnende Linien auswählen",
     "stepAxes": "Ursprüngliche Achsen abgleichen",
-    "columnsFound_one": "{{count}} Zeile · {{columns}}",
-    "columnsFound_other": "{{count}} Zeilen · {{columns}}",
     "to": "bis",
     "more": "Weitere Einstellungen",
     "tag": {
@@ -2323,14 +2323,10 @@
       "axis": "Achse"
     },
     "pickColumn": "Spalte auswählen",
-    "axesHint": "Geben Sie die Teilstrichwerte an beiden Enden jeder Achse des Originals ein",
-    "axesRead": "Aus dem Original gelesen – bitte nur noch prüfen",
     "axesReadOne": "Achse {{read}} wurde aus dem Original gelesen; geben Sie für Achse {{todo}} die Teilstrichwerte ein",
     "otherMarks": "Weitere Elemente",
     "pasteFirst": "Zuerst Daten einfügen",
-    "previewNeeds": "Fügen Sie zuerst Daten ein und wählen Sie die x- und y-Spalte aus",
-    "previewHere": "Füllen Sie die rechte Seite aus und wählen Sie dann „Vorschau“, um hier zu vergleichen",
-    "previewReady": "Wählen Sie „Vorschau“, um hier zu vergleichen"
+    "previewNeeds": "Fügen Sie zuerst Daten ein und wählen Sie die x- und y-Spalte aus"
   },
   "dataDrawer": {
     "count_one": "{{count}} Datendatei",
@@ -2369,7 +2365,7 @@
       "fit": "An Inhalt anpassen"
     },
     "previewTitle": "Automatisches Layout",
-    "previewBody": "Ordnet die Abbildungen an, richtet ihre Achsen aus und vereinheitlicht die Schriftgrößen. Verfügbar mit {{pro}}.",
+    "previewBody": "Ordnet die Abbildungen an, richtet ihre Achsen aus und vereinheitlicht die Schriftgrößen.",
     "learnPro": "Mehr über {{pro}}",
     "widthLockedTip": "Beim Beibehalten der Größe richtet sich die Breite nach der Zeichenfläche",
     "gutterTip": "Ziehen, um die Proportionen anzupassen"

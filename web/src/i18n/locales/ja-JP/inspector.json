@@ -64,7 +64,7 @@
     "spacingV": "垂直方向の間隔",
     "spacingVTitle": "垂直方向の間隔（最初のオブジェクトは固定）",
     "title": "キャンバスに整列",
-    "titleMulti_other": "整列 · {{count}} 個を選択中",
+    "titleMulti": "整列",
     "ungroup": "グループ解除",
     "ungroupTip": "選択項目内のグループを解除",
     "uniform": "揃える",
@@ -153,19 +153,15 @@
     "presetGroup": "ページのプリセット",
     "presets": {
       "double": {
-        "hint": "{{w}} mm（現在のジャーナル規定の 2 段幅）",
         "label": "2 段幅"
       },
       "full": {
-        "hint": "180×240 mm（1 ページ分の版面）",
         "label": "1 ページ"
       },
       "single": {
-        "hint": "{{w}} mm（現在のジャーナル規定の 1 段幅）",
         "label": "1 段幅"
       },
       "square": {
-        "hint": "100×100 mm",
         "label": "正方形"
       }
     },
@@ -186,8 +182,9 @@
     "transparent": "透明",
     "transparentBg": "透明な背景",
     "viewAids": "表示補助",
-    "singleEdit": "単一図の編集",
-    "singleNote": "元のサイズ（拡大・縮小なし）",
+    "viewMode": "表示",
+    "viewFigure": "図",
+    "viewPage": "ページ",
     "sizeMeta": "{{w}} × {{h}} mm",
     "preset": "プリセット",
     "presetCustom": "カスタム",
@@ -227,7 +224,6 @@
     },
     "hatchPattern": "ハッチング {{value}}",
     "scriptOriginal": "スクリプトの値",
-    "legendCustomHint": "凡例はカスタム位置にあります。いずれかのプリセットを選択するとリセットされます。",
     "switchOff": "{{label}}：オフ（クリックしてオン）",
     "switchOn": "{{label}}：オン（クリックしてオフ）",
     "tickSpineDiagram": "目盛りと枠線の図",
@@ -248,7 +244,6 @@
     "legendAnchorLabel": "アンカー",
     "legendAnchorX": "アンカー x（コンテナーに対する比率）",
     "legendAnchorY": "アンカー y（コンテナーに対する比率）",
-    "legendOutsideOverflowHint": "外側に配置すると、図からはみ出すことがあります。その場合はチェックで通知されます。",
     "legendOutside": {
       "rightTop": "右側（上）",
       "rightCenter": "右側（中央）",
@@ -428,6 +423,12 @@
     "legendTitleNamed": "凡例タイトル“{{value}}”",
     "line": "線 {{value}}",
     "lineNamed": "線“{{value}}”",
+    "summaryLine": "要約線",
+    "summaryLineNamed": "要約線“{{value}}”",
+    "fitLine": "近似線",
+    "fitLineNamed": "近似線“{{value}}”",
+    "identityLine": "y = x 線",
+    "identityLineNamed": "y = x 線“{{value}}”",
     "scatterNamed": "散布図“{{value}}”",
     "scatterSeries": "散布図系列 {{value}}",
     "shape": "図形 {{value}}",
@@ -766,8 +767,8 @@
     "loading": "読み込み中…",
     "lockAspect": "縦横比を固定",
     "morePanels_other": "ほか {{count}} 枚の図は表示されていません",
-    "native": "元のサイズ {{size}}",
-    "nativeMixed": "元のサイズが複数",
+    "native": "元 {{size}}",
+    "nativeMixed": "複数の値",
     "nativeSize": "元のサイズ",
     "nativeSizeTip": "素材本来の mm サイズに戻す",
     "nativeTip": "素材本来のサイズ：{{w}} × {{h}} cm",
@@ -850,6 +851,7 @@
     "color": "色",
     "columnspacing": "列の間隔",
     "direction": "目盛りの向き",
+    "ecolor": "エラーバーの色",
     "edgecolor": "輪郭線の色",
     "elev": "仰角",
     "endpoints_frac": "位置",
@@ -1125,7 +1127,6 @@
   "tabsLabel": "右パネルのモード",
   "text": {
     "addBackground": "背景を追加",
-    "effectNone": "なし",
     "addBorder": "線を追加",
     "align": "揃え",
     "alignCenter": "中央揃え",
@@ -1225,6 +1226,7 @@
     "fontFromGeneric": "スクリプトの“{{generic}}”フォント設定に基づいています",
     "fontNoMatch": "一致するフォントはありません",
     "fontSearch": "フォントを検索",
+    "fontMissingDrawn": "このフォントはインストールされていないため、図では {{face}} が使用されています。",
     "fontMissingHint": "このフォントはインストールされていないため、図では別のフォントが使用されています。",
     "fontMissingTag": "（未インストール）",
     "size": "サイズ"

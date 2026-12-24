@@ -17,15 +17,23 @@ export function useWantedChart() {
     const { clearWanted } = useChartGalleryStore.getState()
     if (!wanted.guard.still()) return clearWanted()
     if (phase !== 'ready' || group || candidates.length === 0) return
-    const hit = candidates.find((c) => wanted.codes.includes(c.title_code) && thumbs[c.id] !== 'failed')
-    if (!hit) {
-      if (session === wanted.before) return
-      clearWanted()
-      useUiStore.getState().setStatus(msg('ai:dataFigureV2.gallery.notFit', { name: wanted.title }))
+    const matches = candidates.filter((c) => wanted.codes.includes(c.title_code) && thumbs[c.id] !== 'failed')
+    const hit = matches.find((c) => !c.reading)
+    if (hit) {
+      if (thumbs[hit.id] !== 'ready') return
+      useDataFigureStore.getState().selectPreview(hit.id)
+      return clearWanted()
+    }
+    // 只有另一种理解里有：和切换排点它一样走 `takeReading` 重新出图（只换预览的话右栏列角色与依据对不上），出来后再选中
+    const other = wanted.switched ? undefined : matches.find((c) => c.reading)
+    if (other) {
+      if (thumbs[other.id] !== 'ready' || useDataFigureStore.getState().drawingId) return
+      useChartGalleryStore.setState({ wanted: { ...wanted, switched: true } })
+      useDataFigureStore.getState().takeReading(other.reading!)
       return
     }
-    if (thumbs[hit.id] !== 'ready') return
-    useDataFigureStore.getState().selectPreview(hit.id)
+    if (session === wanted.before && !wanted.switched) return
     clearWanted()
+    useUiStore.getState().setStatus(msg('ai:dataFigureV2.gallery.notFit', { name: wanted.title }), 'info')
   }, [wanted, phase, candidates, thumbs, group, session])
 }

@@ -342,7 +342,7 @@ def _c_tasks() -> list[dict]:
          final=[_rel("rec", "mem", axis=0), _rel("mem_core", "mem")],
          solution=[_set("mem", w=33.0), _set("mem_core", w=31.4), _move("rec", -16.5, 0)],
          counterexamples=[
-             _bad("只缩膜，受体没挪回正中", "linkage", [_set("mem", w=33.0), _set("mem_core", w=31.4)]),
+             _bad("缩了膜，受体钉在原处", "linkage", [_set("mem", w=33.0), _set("mem_core", w=31.4), _move("rec", 0, 0)]),
              _bad("顺手改了标签", "collateral", [_set("mem", w=33.0), _set("mem_core", w=31.4), _move("rec", -16.5, 0), _set("t_mem", text="膜")]),
          ])  # fmt: skip
 
@@ -409,10 +409,16 @@ def _c_tasks() -> list[dict]:
         for k in range(7, 11):
             items.remove(_item(items, f"act{k}"))
 
-    task("C-n03-shorter-actin", "n03-integrin-actin", "把肌动蛋白丝缩短到 6 颗珠子。",
-         [{"t": "count_prefix", "prefix": "act", "n": 6}], shorter, [f"act{k}" for k in range(7, 11)],
+    beads = [f"act{k}" for k in range(1, 11)]
+    task("C-n03-shorter-actin", "n03-integrin-actin", "把肌动蛋白丝缩短到 6 颗珠子，从哪一端去掉都可以。",
+         [{"t": "count_prefix", "prefix": "act", "n": 6}], shorter, beads,
+         final=[{"t": "run_kept", "names": beads}],
          solution=[_delete(f"act{k}") for k in range(7, 11)],
-         counterexamples=[_bad("只删了两颗", "param", [_delete(f"act{k}") for k in range(9, 11)])])  # fmt: skip
+         counterexamples=[
+             _bad("只删了两颗", "param", [_delete(f"act{k}") for k in range(9, 11)]),
+             _bad("从中间挖掉四颗", "param", [_delete(f"act{k}") for k in range(3, 7)]),
+             _bad("剩下的珠子挪了位置", "param", [*[_delete(f"act{k}") for k in range(7, 11)], _move("act6", 3, 0)]),
+         ])  # fmt: skip
 
     def thicker(items):
         _item(items, "mem")["size_mm"][1] = 7.8

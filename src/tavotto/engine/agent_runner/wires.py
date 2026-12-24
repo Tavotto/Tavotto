@@ -752,7 +752,7 @@ def _chat_text(content: Any) -> str:
 class OpenAIResponsesWire:
     """POST `{base}/responses`。
 
-    * `instructions` = 系统提示；`input` = 条目数组；`tools=[{"type": "function", name, description, parameters}]`
+    * `instructions` = 系统提示；`input` = 条目数组；`tools=[{"type": "function", name, description, parameters, strict: false}]`
       （Responses 的工具定义是扁平的，没有嵌套的 `function`）。
     * 回复 `output[]`：`message`（`content[].output_text`）、`function_call{call_id, name, arguments}`、`reasoning`；
       回填为 `{"type": "function_call_output", "call_id", "output"}`。回放 assistant 轮时把 `output` 条目原样带回。
@@ -840,6 +840,8 @@ class OpenAIResponsesWire:
                     "name": t.name,
                     "description": t.description,
                     "parameters": t.schema,
+                    # 不写时这个接口会尽量改成严格模式：可选参数全变必填，模型只好填空串 / 空表
+                    "strict": False,
                 }
                 for t in tools
             ]

@@ -17,18 +17,22 @@ SG06 绑定流程、SG11 持久化）。前端的同源镜像在 `web/src/types/
 
 from __future__ import annotations
 
+import base64
 import binascii
 import hashlib
 import json
 import math
 import re
 import struct
+import sys
 from collections.abc import Callable
-from decimal import Decimal
+from decimal import ROUND_HALF_UP, Decimal
 from io import BytesIO
 from typing import Any
 
-from . import chartfields
+from . import boxstats, chartfields
+from .chartfields import MAX_JSON_NODES
+from .patchspec import make_patch, with_patch_value
 
 #: 模型 schema 版本。次版本号向后兼容（新增可选字段），主版本号变化才拒读。
 MODEL_SCHEMA = "tavotto.chart-model/1"
@@ -45,10 +49,11 @@ SOURCE_KINDS = (SOURCE_FIGURE, SOURCE_DECLARATIVE)
 
 #: 轴尺度闭集（v1；扩尺度 = 升次版本并同步两侧镜像与 golden vectors）。
 SCALES = ("linear", "log")
-LINE_CONNECTIONS = ("modified_bezier", "bspline", "delaunay")
+LINE_CONNECTIONS = ("modified_bezier", "bspline", "delaunay", "akima")
+VOLUME_SHAPES = ("box", "cylinder", "pyramid", "partial_pyramid", "cone", "partial_cone")
 #: 轴维度闭集：numeric = 连续映射（线性/对数）；categorical = 类别位置（0..n-1），
 #: `categories` 列出类目——类别轴绝不套连续数值映射（计划 SG06 禁令）。
-AXIS_KINDS = ("numeric", "categorical")
+AXIS_KINDS = ("numeric", "categorical", "ternary", "polar")
 #: 系列种类闭集（v1；SG08/SG09 按同一条升版路径扩族）。
 SERIES_KINDS = (
     "line",
@@ -58,6 +63,9 @@ SERIES_KINDS = (
     "image",
     "band",
     "region",
+    "contour",
+    "pie",
+    "chord",
 )
 #: 系列样式可写键闭集（与既有 override 词汇对齐，语义见 engine/overrides.py）。
 SERIES_STYLE_KEYS = (
@@ -287,6 +295,62 @@ def device_font_em(fontsize, unit, scale=None):
     return math.floor(size + 0.5)
 
 
+def colorbar_font_metrics(layout, fontsize):
+    em = device_font_em(fontsize, layout["unit_pt"], layout.get("em_scale"))
+    return windows_font_metrics(em)
+
+
+def colorbar_cell_dimensions(layout, fontsize, *, measure=None):
+    """Return strip thickness, label clearance, endcap and upper inset in page points.
+
+    Each font metric is rounded in device units before applying percentages.
+    The importer and the live layout must use the same rounding at each step.
+    """
+    unit = layout["unit_pt"]
+    em = device_font_em(fontsize, unit, layout.get("em_scale"))
+    ascent, descent, leading = windows_font_metrics(em)
+    cell = measure(em) if measure else None
+    if cell is None:
+        cell = ascent + descent + (leading if layout.get("include_leading", True) else 0)
+
+    def length(key):
+        return unit * ((cell * layout[key] + 50) // 100)
+
+    strip = length("strip_percent")
+    # End labels centre their strip on the label line. Both half-heights
+    # are truncated separately, with a one-unit margin above the text.
+    inset = max(0, (ascent + descent) // 2 + 1 - round(strip / unit) // 2)
+    return (
+        strip,
+        length("pad_percent"),
+        unit * round(cell * 0.30),
+        unit * inset,
+    )
+
+
+def colorbar_left_inset(cell, edge, direction, length):
+    """Distance from a scale's attachment to its first swatch, in page points."""
+    if not edge["visible"] or edge["direction"] == "none" or direction not in ("out", "inout"):
+        return 0.0
+    arm = length / tick_mark_arms(direction)
+    unit = cell["unit_pt"]
+    return unit * round(arm * cell["left_tick_scale"] / unit)
+
+
+def component_tick_label_offset(side, arm, outside, size, *, base):
+    """Offset from an edge tick to its text anchor in page points, with Y down."""
+    gap = arm * (1.75 if outside else 1.125)
+    if base:
+        return side * gap / 2, gap * math.sqrt(3) / 2 + size * 0.785
+    return side * gap, size * 0.30
+
+
+def ternary_base_clearance(size, arm, outside, unit):
+    """Space from the base to the top of a vertex title's font cell in page points."""
+    ascent, descent, _ = windows_font_metrics(round(size / unit))
+    return arm * (math.sqrt(3) if outside else 1.125) + 1.2 * (ascent + descent) * unit
+
+
 def tick_mark_arms(direction):
     """An inout marker spans two arms, one on either side of the axis."""
     return 2 if direction == "inout" else 1
@@ -360,6 +424,9 @@ def worksheet_caption_parts(model):
         yield from (p for p in text.get("caption_parts", ()) if isinstance(p, dict))
     for axis in model["axes"]:
         yield from axis.get("axis_label_links", {}).values()
+        for title in axis.get("spatial_titles", ()):
+            if "worksheet_label" in title:
+                yield title["worksheet_label"]
         for rows in axis.get("row_tick_labels", {}).values():
             if isinstance(rows, list):
                 yield from (p for p in rows if isinstance(p, dict))
@@ -368,11 +435,26 @@ def worksheet_caption_parts(model):
 def depth_header_groups(model, binding=None):
     """Map each bound worksheet header to the plotted views sharing that header."""
     views = model.get("column_views", {})
+    axes = {ax["id"]: ax for ax in model["axes"]}
 
     def owner(column):
         return views.get(column, {}).get("column", column)
 
+    fields = {}
+    stack_columns = set()
+    for series in model["series"]:
+        if series.get("bar_volume", {}).get("stack_by") == "comment":
+            stack_columns.add(owner(series["y"]))
+        if (projection := series_projection(axes, series["axes"])) and "source" in projection:
+            fields.setdefault(owner(series["y"]), set()).add(projection["source"])
     metadata = model.get("column_metadata", {})
+    floor_columns = set()
+    # A depth tick can use the worksheet long name even while its stored
+    # header is empty. Sliced views share that header with the full column.
+    for axis in axes.values():
+        floor = axis.get("depth_projection", {}).get("camera", {}).get("floor_axes", {})
+        for entry in floor.get("headers", ()):
+            floor_columns.add(owner(entry["column"]))
     caption_fields = {}
     for part in worksheet_caption_parts(model):
         cells = caption_fields.setdefault(owner(part["column"]), set())
@@ -393,7 +475,12 @@ def depth_header_groups(model, binding=None):
     columns = model.get("dataset", {}).get("columns", metadata)
     for column in columns:
         key = owner(column)
-        bound = set(caption_fields.get(key, ()))
+        bound = fields.get(key, set()).intersection(metadata.get(column, {}))
+        bound.update(caption_fields.get(key, ()))
+        if key in stack_columns:
+            bound.add("comment")
+        if key in floor_columns:
+            bound.add("label")
         for field in bound:
             groups.setdefault((key, field), []).append(column)
     return groups
@@ -471,6 +558,22 @@ def resolve_tick_captions(model, patches):
     ]
 
 
+def series_projection(axes, owner):
+    return axes[axes[owner].get("right_y_of", owner)].get("depth_projection")
+
+
+def spatial_tick_dimensions(camera):
+    """Tick owners of projected scales, including a shared pair of depth edges."""
+    if "spatial_ticks" not in camera:
+        return ()
+    if edges := camera["spatial_ticks"].get("edges"):
+        return tuple(d for d, pair in zip("xyz", edges, strict=True) if pair[0] == "both")
+    if camera.get("base_xy_axes") or not camera.get("depth_labels", True):
+        return ("x", "y")
+    return ("x", "y", "z")
+
+
+MAX_DEPTH_INTERVALS = 1000
 MAX_MINOR_DIVISIONS = 256
 
 
@@ -488,11 +591,11 @@ def decade_subdivisions(count):
     return [1 + 9 * j / (count + 1) for j in range(1, count + 1)]
 
 
-def linear_interval_fields(step, count, *, major=True):
+def linear_interval_fields(step, count, *, major=True, retain_minor=False):
     """Editable linear tick defaults when a numeric axis changes scale."""
     values = dict(major_mode="step", major_step=step) if major else {}
     values["minor_visible"] = bool(count)
-    if count:
+    if count or retain_minor:
         values.update(minor_mode="step", minor_step=subdivision_step(step, count))
     return values
 
@@ -503,6 +606,67 @@ def subdivision_step(step, count):
     An axis with no stored subdivisions starts with a single mark on Show.
     """
     return step / (1 + (count or 1))
+
+
+def depth_tick_defaults(projection, *, secondary=False):
+    """One regular depth scale, with independent major and minor intervals.
+
+    Two different Z scales share typography but have separate positions.
+    For indexed axes, labels remain bound to integer worksheet positions.
+    """
+    camera = projection["camera"]
+    ticks = camera.get("spatial_ticks", {})
+    scale = projection.get("secondary_z") if secondary else projection
+    if not scale or "z" not in spatial_tick_dimensions(camera) or "minor" not in ticks:
+        return {}
+    count = scale.get("minor_count", ticks["minor"]["depth_count"])
+    step = scale["step"]
+    return dict(
+        major_mode="step",
+        major_step=step,
+        minor_visible=bool(count),
+        minor_mode="step",
+        minor_step=subdivision_step(step, count),
+    )
+
+
+def spatial_tick_properties(projection, dim):
+    """Projected arms drawn by a given TickSet, with a separate depth subdivision count."""
+    camera = projection["camera"]
+    ticks = camera["spatial_ticks"]
+    regular_depth = dim == "z" and bool(depth_tick_defaults(projection))
+    props = {"color", "fontsize", "rotation", "weight", "axline_color", "axline_width"}
+    if ticks["labels"] == "auto_numeric" or (regular_depth and "floor_axes" not in camera):
+        props.add("format")
+    if ticks["inward"] or ticks["outward"]:
+        props.update(("direction", "length", "mark_color", "width"))
+    if minor := ticks.get("minor"):
+        if (dim != "z" or regular_depth or minor["depth_count"]) and (
+            minor["inward"] or minor["outward"]
+        ):
+            props.update(("minor_length", "minor_mark_color", "minor_width"))
+    elif "back_planes" in camera and dim != "z" and "length" in props:
+        props.update(("minor_length", "minor_mark_color", "minor_width"))
+    return props
+
+
+def series_depth(projection, metadata, column):
+    """Resolve a plane from the worksheet header shared by its fill and stroke."""
+    label = metadata.get(column, {}).get(projection["source"])
+    if not isinstance(label, str) or not re.fullmatch(
+        r"[+-]?(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)(?:[eE][+-]?[0-9]+)?", label
+    ):
+        raise ChartModelError("chart_data_invalid", "depth requires a numeric worksheet header")
+    depth = float(label)
+    low, high = projection["limits"]
+    if not math.isfinite(depth):
+        raise ChartModelError("chart_data_invalid", "expected a finite worksheet depth")
+    if "camera" not in projection and not low <= depth <= high:
+        return None
+    level = (depth - low) / (high - low)
+    if not math.isfinite(level):
+        raise ChartModelError("chart_data_invalid", "worksheet depth exceeds the projection range")
+    return level
 
 
 def _is_rgb(value: Any) -> bool:
@@ -565,6 +729,52 @@ def tick_positions(binding, columns):
     return columns[binding["column"]]
 
 
+def floor_outline_segments(xs, ys, floor):
+    """The left sample colours each stroke; the final sample owns the closing edge."""
+    points = list(zip(xs, ys, strict=True))
+    for i, (left, right) in enumerate(zip(points, points[1:])):
+        yield [(xs[0], floor), left, right] if i == 0 else [left, right]
+    yield [points[-1], (xs[-1], floor)]
+
+
+def series_color_scale(series):
+    for field in ("image_spec", "stroke_scale", "point_scale", "contour_scale"):
+        if field in series:
+            return series[field]
+    return series.get("square_cells", {}).get("scale", {}) or series.get("pie", {}).get("scale", {})
+
+
+def evenly_spaced_ticks(levels, count):
+    """Include both end values exactly on a count-based colour scale."""
+    low, high = levels[0], levels[-1]
+    step = (high - low) / (count - 1)
+    return [low, *(low + i * step for i in range(1, count - 1)), high]
+
+
+def scaled_boundaries(levels, low, high):
+    """Move a numeric colour scale without changing the relative widths of its bins."""
+    width = levels[-1] - levels[0]
+    span = high - low
+    if not (0 < span < math.inf and 0 < width < math.inf):
+        raise ValueError("A colour scale needs finite increasing bounds")
+    if low == levels[0] and high == levels[-1]:
+        return list(levels)
+    # Uniform tables often carry the rounding error of repeated addition.
+    # Reconstruct their exact fractions so a sample on a break stays in the
+    # same bin after saving and opening the new endpoints.
+    n = len(levels) - 1
+    fractions = [(x - levels[0]) / width for x in levels[1:-1]]
+    # Allow a few round-off units for subtracting, dividing and comparing.
+    if all(abs(r - i / n) <= 4 * math.ulp(1.0) for i, r in enumerate(fractions, 1)):
+        inside = [low + (span * i) / n for i in range(1, n)]
+    else:
+        inside = [low + span * r for r in fractions]
+    result = [low, *inside, high]
+    if not all(a < b for a, b in zip(result, result[1:])):
+        raise ValueError("The colour scale cannot resolve every boundary")
+    return result
+
+
 def point_positions(values):
     if not isinstance(values[0], str):
         return values
@@ -621,6 +831,34 @@ def interval_coordinates(series, columns, axis):
     return positions, sample(edges[0]), sample(edges[1])
 
 
+def solid_bar_plane(series):
+    plane = series.get("bar_plane", {})
+    return (
+        plane if isinstance(plane, dict) and ("shape" in plane or "shape_source" in plane) else None
+    )
+
+
+def _solid_top_line(series):
+    anchor = series.get("bar_anchor")
+    return (
+        series.get("kind") == "line" and isinstance(anchor, dict) and anchor.get("color") == "face"
+    )
+
+
+def spoke_angles(count, *, offset=0):
+    """Clockwise worksheet spokes starting at the top of a circular radar chart."""
+    return [(math.pi / 2 - (i + offset) * math.tau / count) % math.tau for i in range(count)]
+
+
+def matrix_positions(grid, axis):
+    """Return row-major centres of a rectangular cell grid in its own coordinates."""
+    rows, cols = grid["shape"]
+    x0, x1, y0, y1 = grid["extent"]
+    if axis == "x":
+        return [x0 + (i + 0.5) * (x1 - x0) / cols for i in range(cols)] * rows
+    return [y0 + (j + 0.5) * (y1 - y0) / rows for j in range(rows) for _ in range(cols)]
+
+
 def closed_paths(xs, ys):
     """Return each closed data-space line once, with its closing vertex derived."""
     ring, paths = [], []
@@ -644,12 +882,146 @@ def closed_paths(xs, ys):
     return paths
 
 
+def rounded_polar_interval(hi, lo, intervals):
+    span = Decimal.from_float(hi) - Decimal.from_float(lo)
+    value = abs(span) / intervals
+    if not value:
+        return Decimal(1)
+    return value.quantize(Decimal(1).scaleb(value.adjusted() - 1), rounding=ROUND_HALF_UP)
+
+
+def linked_ruler_edits(edits, axis_gid, *, expand):
+    """Each polar scale and its marks use one pen, independently of the other scale."""
+    aliases = {}
+    for attr, mark in (("color", "mark_color"), ("linewidth", "width")):
+        for dim, side in (("x", "top"), ("y", "left")):
+            spine = axis_gid, f"spine_{side}_{attr}"
+            tick = axis_gid + "." + dim + "ticks", mark
+            aliases[spine] = aliases[tick] = (spine, tick)
+    global_pens, local_pens = {}, {}
+    for edit in edits:
+        key = edit["gid"], edit["prop"]
+        if key in aliases:
+            local_pens[aliases[key][0]] = edit
+        elif key[0] == axis_gid and key[1] in ("spine_color", "spine_linewidth"):
+            global_pens[key[1]] = edit
+        else:
+            yield edit
+    for prop, edit in global_pens.items():
+        # As in spinemodel, an individual edge takes priority over the
+        # global style. The panel has two pens and no third stored default.
+        for side in ("top", "left"):
+            spine = axis_gid, prop.replace("spine_", f"spine_{side}_")
+            effective = local_pens.setdefault(spine, edit)
+            if expand and side == "left":
+                # A fresh inspector reads the aggregate colour/width from the left edge.
+                yield with_patch_value(edit, effective["value"])
+    for key, edit in local_pens.items():
+        for gid, prop in aliases[key] if expand else (key,):
+            yield {**edit, "gid": gid, "prop": prop}
+
+
+def linked_arc_edits(edits, axis_gid, minor_ratio, *, expand):
+    """Consolidate edits to the pen and arm length shared by an arc and its marks."""
+    tick_gid = axis_gid + ".xticks"
+    widths = (
+        (axis_gid, "spine_top_linewidth"),
+        (tick_gid, "width"),
+        (tick_gid, "minor_width"),
+        (axis_gid, "spine_linewidth"),
+    )
+    colors = ((axis_gid, "spine_top_color"), (axis_gid, "spine_color"))
+    lengths = ((tick_gid, "length"), (tick_gid, "minor_length"))
+    for edit in edits:
+        key = (edit["gid"], edit["prop"])
+        value = edit["value"]
+        if key in widths:
+            targets = widths
+        elif key in colors:
+            targets = colors
+        elif key in lengths:
+            targets = lengths
+            if key == lengths[1]:
+                value /= minor_ratio
+        else:
+            yield edit
+            continue
+        for gid, prop in targets if expand else targets[:1]:
+            yield edit | make_patch(
+                gid, prop, value * minor_ratio if prop == "minor_length" else value
+            )
+
+
+def decimal_grid_interval(end):
+    """Automatic 2/5/10 increments for a calibrated decimal axis starting at zero."""
+    extent = Decimal(str(end))
+    decade = Decimal(1).scaleb(extent.adjusted())
+    fraction = extent / decade
+    if fraction < Decimal("2.1"):
+        step = decade / 5
+    elif fraction < Decimal("4.5"):
+        step = decade / 2
+    elif fraction < 9:
+        step = decade
+    else:
+        step = 2 * decade
+    return float(step) or end
+
+
+def radial_grid_interval(end, step, count=None):
+    """A counted radius uses the nearest 1/2/5 increment; manual intervals span up to ten divisions."""
+    if count is None and step > 0 and 1 <= end / step <= 10:
+        return step
+    if count is not None and count <= 2:
+        return end
+    if count is not None and count <= 10:
+        target = Decimal(str(end)) / (count - 1)
+        decade = Decimal(1).scaleb(target.adjusted())
+        # For an exact midpoint the saved scale uses the larger increment.
+        choices = (decade * i for i in (10, 5, 2, 1))
+        return float(min(choices, key=lambda v: abs(v - target))) or end
+    return decimal_grid_interval(end)
+
+
+def angular_interval(schedule):
+    """Return the displayed interval for a counted or stepped angular scale."""
+    count = schedule.get("count")
+    if count is None:
+        return schedule["step"]
+    if count == 2:
+        return schedule["end"]
+    if 2 < count <= schedule["max_intervals"]:
+        interval = float(rounded_polar_interval(schedule["end"], 0.0, count - 1))
+        if math.isfinite(interval) and interval > 0:
+            return interval
+    return schedule["automatic_step"]
+
+
+def calibrated_angles(values, scale):
+    sign = -1 if scale["clockwise"] else 1
+    start = math.radians(scale["zero_deg"])
+    return [start + sign * math.tau * ((v % scale["period"]) / scale["period"]) for v in values]
+
+
+def histogram_digest(values, groups, spec):
+    """The two input columns and bin grid jointly identify a count series."""
+    return digest_of(
+        [values, groups, spec["start"], spec["step"], spec["bins"], spec["group_index"]]
+    )
+
+
 def series_coordinates(series, columns, axes=None):
     """Draw and measure the same projected centres while retaining all worksheet components."""
     xs, ys = columns[series["x"]], columns[series["y"]]
     if "row_x_start" in series:
         first = series["row_x_start"]
         return list(range(first, first + len(xs))), ys
+    if grid := series.get("bar_volume", {}).get("cell_grid"):
+        return matrix_positions(grid, "x"), columns[series["y"]]
+    if (axes or {}).get("row_tick_labels", {}).get("x") == series["x"] and (
+        solid_bar_plane(series) or _solid_top_line(series)
+    ):
+        return list(range(1, len(xs) + 1)), ys
     if series.get("missing_rows") == "close":
         points = []
         for ring in closed_paths(xs, ys):
@@ -664,12 +1036,35 @@ def series_coordinates(series, columns, axes=None):
     if series.get("skip_missing") or "missing_rows" in series:
         points = [(x, y) for x, y in zip(xs, ys, strict=True) if x != "" and y != ""]
         return [x for x, _ in points], [y for _, y in points]
+    if "percentile_guide" in series:
+        x = boxstats.percentile(sorted(xs), series["percentile_guide"])
+        return [x, x], [0, 1]
+    if spec := series.get("histogram_normal"):
+        return boxstats.histogram_normal(xs, spec)
+    if spec := series.get("sample_histogram"):
+        groups = columns.get(spec.get("group_column"))
+        cache = spec.get("cache")
+        if cache and cache["digest"] == histogram_digest(xs, groups, spec):
+            return boxstats.count_coordinates(spec["start"], spec["step"], cache["counts"])
+        return boxstats.histogram(xs, spec, limit=MAX_JSON_NODES, groups=groups)
+    if "stored_box_summary" in series:
+        # Each measured observation occupies the same group position. Older
+        # panels stored one identical X cell per observation at import time.
+        return [xs[0]] * len(ys), ys
     span = series.get("event_span", {})
     if "end_column" in span and axes:
         other = "y" if span["axis"] == "x" else "x"
         if axes.get("row_tick_labels", {}).get(other) == series[other]:
             rows = list(range(1, len(ys) + 1))
             return (xs, rows) if other == "y" else (rows, ys)
+    if spec := series.get("radial_bars"):
+        from . import chartbars
+
+        seats = [i + 0.5 for i in range(len(xs))]
+        grouped = chartbars.grouped_category_positions(
+            seats, columns[spec["group_column"]], spec["gap_fraction"]
+        )
+        return [seat * math.tau / len(xs) for seat in grouped], ys
     if series.get("orientation") == "horizontal":
         if spec := series.get("grouped_intervals"):
             from . import chartbars
@@ -680,11 +1075,88 @@ def series_coordinates(series, columns, axes=None):
                 )
             return xs, chartbars.grouped_rows(ys, spec["gap_fraction"])[0]
         return xs, point_positions(ys)
+    if series.get("region", {}).get("shape") == "radar_polygon":
+        return spoke_angles(len(xs)), ys
+    if axes and axes.get("kind") == "polar":
+        if scale := axes["polar"].get("angle_scale"):
+            angles = calibrated_angles(xs, scale)
+            return [t + (math.pi if r < 0 else 0) for t, r in zip(angles, ys, strict=True)], [
+                abs(r) for r in ys
+            ]
+        if "angular_category" in axes["polar"]:
+            categories = category_positions(xs)
+            angles = spoke_angles(axes["polar"]["angular_period"])
+            return [angles[(categories[v] - 1) % len(angles)] for v in xs], point_positions(ys)
+        # PolarAxes clips negative radii. The source locates them on the
+        # opposite ray, while its colour scale still sees the signed value.
+        return [math.radians(t) + (math.pi if r < 0 else 0) for t, r in zip(xs, ys, strict=True)], [
+            abs(r) for r in ys
+        ]
+    if "point_scale" in series and "ternary" not in series:
+        return point_positions(xs), point_positions(ys)
     if names := series.get("row_groups", {}).get("profile_columns"):
         return xs * len(ys), [
             v for row in zip(*(columns[k] for k in names), strict=True) for v in row
         ]
-    return xs, ys
+    for field in ("quartile_box", "notched_box"):
+        if field in series:
+            spec = series[field]
+            if peers := spec.get("width_samples"):
+                spec = dict(
+                    spec, width=spec["width"] * len(ys) / max(len(columns[k]) for k in peers)
+                )
+            cache = spec.get("cache")
+            if cache and digest_of(ys) == cache["digest"]:
+                values = cache["values"]
+                part = spec["part"]
+                if part in ("body", "median"):
+                    half = spec["width"] / 2
+                    left, right = xs[0] - half, xs[0] + half
+                    if part == "body":
+                        slots = [left, right, right, left]
+                        values = [values[0], values[0], values[1], values[1]]
+                    else:
+                        slots, values = [left, right], values * 2
+                else:
+                    if part == "lower":
+                        values = values[::-1]
+                    slots = [xs[0]] * len(values)
+                    if part in ("lower", "upper") and values[0] == values[1]:
+                        slots, values = [], []
+            else:
+                bins = spec.get("binning", {}).get("cache")
+                if bins and digest_of(ys) != bins["digest"]:
+                    bins = None
+                slots, values = boxstats.box_coordinates(
+                    spec, xs[0], ys, notched=field == "notched_box", cached_bins=bins
+                )
+            return (
+                (values, slots)
+                if series[field].get("orientation") == "horizontal"
+                else (slots, values)
+            )
+    if "sample_means" in series:
+        import statistics
+
+        names = series["sample_means"]["columns"]
+        means = {k: statistics.mean(columns[k]) for k in set(names)}
+        return xs, [means[k] for k in names]
+    if "ternary" not in series:
+        return xs, ys
+    projection = series["ternary"]
+    zs = columns[projection["z"]]
+    left, right = (xs, zs) if projection["x_vertex"] == "left" else (zs, xs)
+    horizontal, vertical = [], []
+    for a, b, c in zip(left, ys, right, strict=True):
+        # Scaling first also handles finite weights whose sum would overflow.
+        peak = max(a, b, c)
+        if peak == 0:
+            continue  # The row stays in the worksheet but has no location in the triangle.
+        a, b, c = a / peak, b / peak, c / peak
+        total = a + b + c
+        horizontal.append((c + 0.5 * b) / total)
+        vertical.append(b / total)
+    return horizontal, vertical
 
 
 def opacity_level(alpha, steps):
@@ -716,8 +1188,16 @@ def _validate_dash_stroke(stroke, *, page_units=False):
         raise ChartModelError("chart_model_invalid", "invalid dash stroke")
 
 
-def _validate_gridlines(groups):
-    _keys(groups, chartfields.TICK_GROUP_KEYS, "axes.gridlines")
+def _validate_gridlines(groups, *, projected, base_ticks):
+    _keys(
+        groups,
+        chartfields.DEPTH_TICK_GROUP_KEYS
+        if base_ticks
+        else chartfields.PROJECTED_GRID_KEYS
+        if projected
+        else chartfields.TICK_GROUP_KEYS,
+        "axes.gridlines",
+    )
     for name, line in groups.items():
         _validate_grid_pen(line, f"axes.gridlines.{name}")
 
@@ -736,6 +1216,105 @@ def _validate_grid_pen(line, where):
         or _finite(line.get("linewidth"), where) < 0
     ):
         raise ChartModelError("chart_model_invalid", where)
+
+
+def _validate_band_end_labels(axis, sources):
+    where = "axes.band_end_labels"
+    group = axis["band_end_labels"]
+    _keys(group, chartfields.BAND_END_LABELS_KEYS, where)
+    offset = group.get("offset_em")
+    items = group.get("items")
+    if (
+        not axis.get("depth_projection", {}).get("camera")
+        or not isinstance(items, list)
+        or not items
+        or len(items) > len(sources)
+        or not 0 < _finite(group.get("fontsize"), where) <= 512
+        or not isinstance(offset, list)
+        or len(offset) != 2
+        or any(abs(_finite(v, where)) > 328 for v in offset)
+        or not _is_rgb(_str(group.get("color"), where))
+        or any(type(group.get(k)) is not bool for k in ("bold", "white_out"))
+    ):
+        raise ChartModelError("chart_model_invalid", where)
+    attached = set()
+    for item in items:
+        _keys(item, chartfields.BAND_END_LABEL_KEYS, where)
+        sid = _str(item.get("series_end"), where)
+        source = sources.get(sid)
+        if (
+            not source
+            or not source.get("to_axis_floor")
+            or source["axes"] != axis["id"]
+            or sid in attached
+            or type(item.get("visible")) is not bool
+            or not isinstance(item.get("text"), str)
+        ):
+            raise ChartModelError("chart_model_invalid", where)
+        attached.add(sid)
+
+
+def _validate_spatial_grid(grid, camera):
+    where = "axes.spatial_major_grid"
+    if not isinstance(grid, dict):
+        raise ChartModelError("chart_model_invalid", where)
+    _validate_grid_pen({k: v for k, v in grid.items() if k != "projection"}, where)
+    if "projection" not in grid:
+        return
+    placement = grid["projection"]
+    _keys(placement, chartfields.GRID_PROJECTION_KEYS, where)
+    if "dash_stroke" in placement:
+        _validate_dash_stroke(placement["dash_stroke"])
+    faces = placement.get("faces")
+    if (
+        any(
+            key in camera
+            for key in ("back_planes", "floor_plane", "base_xy_axes", "floor_axes", "z_grid_faces")
+        )
+        or not isinstance(faces, list)
+        or not faces
+        or any(f not in ("floor", "side", "opposite", "sections") for f in faces)
+        or len(set(faces)) != len(faces)
+        or ("sections" in faces) != bool(camera["planes"])
+        or type(placement.get("depth")) is not bool
+        or placement["depth"]
+        and faces == ["sections"]
+        or "depth_color" in placement
+        and (not placement["depth"] or not _is_rgb(placement["depth_color"]))
+    ):
+        raise ChartModelError("chart_model_invalid", where)
+
+
+def _validate_image_spec(spec):
+    _keys(spec, chartfields.IMAGE_SPEC_KEYS, "image_spec")
+    _validate_color_scale(spec)
+    if "colorbar_tick_count" in spec:
+        count = spec["colorbar_tick_count"]
+        if (
+            type(count) is not int
+            or not 2 <= count <= 1024
+            or "colorbar_ticks" in spec
+            or "colorbar_rect" not in spec
+        ):
+            raise ChartModelError("chart_model_invalid", "invalid numeric colour scale tick count")
+    if "masked_value" in spec:
+        _finite(spec["masked_value"], "masked image value")
+    if "cell_gaps" in spec:
+        gaps = spec["cell_gaps"]
+        if (
+            "cell_groups" in spec
+            or not isinstance(gaps, list)
+            or len(gaps) != 2
+            or any(not 0 <= _finite(v, "cell gap fraction") < 1 for v in gaps)
+        ):
+            raise ChartModelError("chart_model_invalid", "invalid matrix cell spacing")
+    extent = spec.get("extent")
+    if not isinstance(extent, list) or len(extent) != 4:
+        raise ChartModelError("chart_model_invalid", "image extent needs four numbers")
+    for v in extent:
+        _finite(v, "extent")
+    if extent[0] == extent[1] or extent[2] == extent[3]:
+        raise ChartModelError("chart_model_invalid", "degenerate image")
 
 
 def _validate_markers(markers, *, line=False):
@@ -785,12 +1364,409 @@ def _validate_markers(markers, *, line=False):
             raise ChartModelError("chart_model_invalid", "invalid plot marker")
 
 
+def _validate_chord(sr, columns, axis, *, projected, sole_series):
+    from . import chartchords
+
+    _keys(sr, chartfields.CHORD_SERIES_KEYS, "chord series")
+    spec = sr.get("chord")
+    _keys(spec, chartfields.CHORD_KEYS, "chord")
+    if (
+        sr["kind"] != "chord"
+        or axis.get("kind", "numeric") != "numeric"
+        or projected
+        or axis["xscale"] != "linear"
+        or axis["yscale"] != "linear"
+        or not sole_series
+        or not 0 < _finite(spec.get("radius"), "chord radius") <= 10
+        or not 0 < _finite(spec.get("thickness"), "chord thickness") < 1
+        or not 0 <= _finite(spec.get("start_angle"), "chord start") < 360
+        or not 0 <= _finite(spec.get("gap_angle"), "chord gap") < 360
+        or not 0 < _finite(spec.get("tick_step"), "chord step")
+        or any(not 0 < _finite(spec.get(k), k) <= 512 for k in ("label_fontsize", "tick_fontsize"))
+        or not 0 <= _finite(spec.get("edgewidth"), "chord outline") <= 512
+        or any(not 0 <= _finite(spec.get(k), k) <= 1 for k in ("link_alpha", "node_alpha"))
+    ):
+        raise ChartModelError("chart_model_invalid", "invalid chord sector or pen settings")
+    _str(spec.get("fontfamily"), "chord font")
+    inks = spec.get("colors")
+    if (
+        not isinstance(inks, list)
+        or not 1 <= len(inks) <= 1024
+        or not all(_is_rgb(c) for c in inks)
+    ):
+        raise ChartModelError("chart_model_invalid", "invalid chord node brushes")
+    scale = spec.get("scale")
+    _keys(scale, chartfields.PALETTE_KEYS, "chord colour scale")
+    _validate_palette(scale)
+    keys = [
+        _str(v, "chord worksheet column")
+        for v in (sr.get("x"), sr.get("y"), spec.get("weight"), spec.get("color_column"))
+    ]
+    if len(set(keys)) != 4 or any(k not in columns for k in keys):
+        raise ChartModelError("chart_data_invalid", "unresolved chord data columns")
+    xs, ys, weights, signed = (columns[k] for k in keys)
+    if (
+        not 1 <= len(xs) <= 16384
+        or len({len(xs), len(ys), len(weights), len(signed)}) != 1
+        or any(not isinstance(v, str) or not v for col in (xs, ys) for v in col)
+        or any(type(v) not in (float, int) for col in (weights, signed) for v in col)
+    ):
+        raise ChartModelError("chart_data_invalid", "unaligned chord endpoint rows")
+    try:
+        chartchords.layout(xs, ys, weights, 0, math.radians(spec["gap_angle"]))
+    except (ValueError, OverflowError) as exc:
+        raise ChartModelError("chart_data_invalid", str(exc)) from exc
+
+
+def _validate_square_cells(series, columns, axes):
+    cells = series["square_cells"]
+    _keys(cells, chartfields.SQUARE_CELLS_KEYS, "square cells")
+    if (
+        series["kind"] != "scatter"
+        or axes.get("kind", "numeric") != "numeric"
+        or axes["xscale"] != "linear"
+        or axes["yscale"] != "linear"
+        or series.keys() - chartfields.SQUARE_CELL_SERIES_KEYS
+        or not isinstance(series.get("style", {}), dict)
+        or series.get("style", {}).keys() - chartfields.ALPHA_STYLE_KEYS
+        or _finite(cells.get("width_x"), "square width") < 0
+        or not 0.001 <= _finite(cells.get("unit_pt"), "page unit") <= 72
+        or _finite(cells.get("edgewidth"), "square outline width") < 0
+        or cells.get("fill") not in ("none", "scale")
+    ):
+        raise ChartModelError("chart_model_invalid", "invalid square symbol layer")
+    if cells.get("edgecolor") != "none":
+        _validate_scale_pen(cells.get("edgecolor"))
+    label = cells.get("label")
+    _keys(label, chartfields.SQUARE_LABEL_KEYS, "square label")
+    if (
+        label.get("anchor") not in ("center", "right")
+        or not 0 < _finite(label.get("fontsize"), "label size") <= 512
+        or not _str(label.get("fontfamily"), "label typeface")
+        or label.get("fontweight") not in ("normal", "bold")
+        or not isinstance(label.get("offset_pt"), list)
+        or len(label["offset_pt"]) != 2
+    ):
+        raise ChartModelError("chart_model_invalid", "invalid square label")
+    for v in label["offset_pt"]:
+        _finite(v, "label offset")
+    if label.get("color") != "contrast":
+        _validate_scale_pen(label.get("color"))
+    if ("scale" in cells) != (cells["fill"] == "scale" or label["color"] == "contrast"):
+        raise ChartModelError("chart_model_invalid", "unresolved square symbol palette")
+    if any(not isinstance(series.get(k), str) or series[k] not in columns for k in ("x", "y")):
+        raise ChartModelError("chart_data_invalid", "missing square coordinates")
+    n = len(columns[series["x"]])
+    if not n or any(
+        len(columns[k]) != n or any(type(v) not in (int, float) for v in columns[k])
+        for k in (series["x"], series["y"])
+    ):
+        raise ChartModelError("chart_data_invalid", "invalid square coordinates")
+    if not 0 < len(columns.get(_str(label.get("column"), "label column"), [])) <= n:
+        raise ChartModelError("chart_data_invalid", "unaligned square labels")
+    if "scale" in cells:
+        scale = cells["scale"]
+        _keys(scale, chartfields.SQUARE_PALETTE_KEYS, "square palette")
+        _validate_color_scale(scale)
+        if "missing_color" not in scale:
+            raise ChartModelError("chart_model_invalid", "missing square fill")
+        values = columns.get(_str(scale.get("column"), "colour column"), [])
+        if not 0 < len(values) <= n or any(v != "" and type(v) not in (int, float) for v in values):
+            raise ChartModelError("chart_data_invalid", "unaligned square colours")
+    if "cbar_node" in series and "colorbar_rect" not in cells.get("scale", {}):
+        raise ChartModelError("chart_model_invalid", "unbound square colour scale")
+
+
+def _validate_scale_pen(color):
+    if not _is_rgb(_str(color, "colour scale pen")):
+        raise ChartModelError("chart_model_invalid", "invalid colour scale pen colour")
+
+
+def _validate_sector_rows(label, row_count):
+    sizes = [label.get("fontsize")]
+    rows = label.get("rows", {})
+    if not isinstance(rows, dict) or len(rows) > row_count:
+        raise ChartModelError("chart_model_invalid", "invalid sector labels")
+    for row, style in rows.items():
+        if (
+            not isinstance(row, str)
+            or not re.fullmatch(r"0|[1-9][0-9]{0,6}", row)
+            or int(row) >= row_count
+        ):
+            raise ChartModelError("chart_model_invalid", "invalid sector label row")
+        if style is None:
+            continue
+        _keys(style, chartfields.SECTOR_LABEL_STYLE_KEYS, "sector label override")
+        if any(key in style and type(style[key]) is not bool for key in ("bold", "italic")):
+            raise ChartModelError("chart_model_invalid", "invalid sector label font style")
+        if "fontfamily" in style:
+            _str(style["fontfamily"], "sector label font family")
+        if "fontsize" in style:
+            sizes.append(style["fontsize"])
+        if (
+            ("text" in style and (not isinstance(style["text"], str) or len(style["text"]) > 8192))
+            or ("color" in style and not _is_rgb(_str(style["color"], "sector label ink")))
+            or ("visible" in style and type(style["visible"]) is not bool)
+        ):
+            raise ChartModelError("chart_model_invalid", "invalid sector label style")
+    if any(not 0 < _finite(size, "sector label fontsize") <= 1000 for size in sizes):
+        raise ChartModelError("chart_model_invalid", "invalid sector label font size")
+
+
+def _validate_color_scale(spec):
+    _validate_palette(spec)
+    if "colorbar_title" in spec and not isinstance(spec["colorbar_title"], str):
+        raise ChartModelError("chart_model_invalid", "invalid colour scale title")
+    if ("colorbar_rect" in spec) != ("colorbar_title" in spec):
+        raise ChartModelError("chart_model_invalid", "incomplete image colour scale")
+    if "colorbar_style" in spec:
+        style = spec["colorbar_style"]
+        _keys(style, chartfields.COLOUR_SCALE_STYLE_KEYS, "colour scale style")
+        if not style or "colorbar_rect" not in spec:
+            raise ChartModelError("chart_model_invalid", "colour scale style needs a scale")
+        if "label_cell" in style:
+            cell = style["label_cell"]
+            _keys(cell, chartfields.COLOUR_SCALE_CELL_KEYS, "colour scale cell")
+            if (
+                not 1e-6 <= _finite(cell.get("unit_pt"), "cell unit") <= 1e4
+                or any(
+                    not 0 <= _finite(cell.get(key), key) <= 65535 or int(cell[key]) != cell[key]
+                    for key in ("strip_percent", "pad_percent")
+                )
+                or type(cell.get("include_leading", True)) is not bool
+                or (
+                    "center_end_labels" in cell
+                    and (
+                        type(cell["center_end_labels"]) is not bool
+                        or "horizontal_endcap_pt" not in spec
+                    )
+                )
+                or not cell["strip_percent"]
+                or not 0 < _finite(cell.get("em_scale", 1), "font grid scale") <= 100
+                or ("top_pt" in cell) != bool(spec.get("horizontal_endcap_pt"))
+                or (
+                    "left_tick_scale" in cell
+                    and (
+                        not isinstance(style.get("edges"), dict)
+                        or "left" not in style["edges"]
+                        or not 0 < _finite(cell["left_tick_scale"], "left tick scale") <= 100
+                    )
+                )
+            ):
+                raise ChartModelError("chart_model_invalid", "invalid colour scale cell")
+            if "top_pt" in cell:
+                _finite(cell["top_pt"], "colour scale top")
+        if "layer_anchor" in style:
+            anchor = style["layer_anchor"]
+            _keys(anchor, chartfields.COLOUR_SCALE_ATTACHMENT_KEYS, "colour scale attachment")
+            for key in ("x", "y", "height", "unit_pt"):
+                _finite(anchor.get(key), "colour scale attachment")
+            edges = style.get("edges")
+            horizontal = isinstance(edges, dict) and "top" in edges
+            if (
+                ("width" in anchor) != horizontal
+                or _finite(anchor.get("width", 1), "colour scale attachment") <= 0
+                or min(anchor["height"], anchor["unit_pt"]) <= 0
+                or "horizontal_endcap_pt" in spec
+            ):
+                raise ChartModelError("chart_model_invalid", "invalid colour scale attachment")
+        if "minus_sign" in style and (
+            ("colorbar_significant_digits" not in spec and "colorbar_decimal_places" not in spec)
+            or style["minus_sign"] not in ("-", "−")
+        ):
+            raise ChartModelError("chart_model_invalid", "invalid colour scale minus sign")
+        if "title" in style:
+            title = style["title"]
+            _keys(title, chartfields.COLOUR_SCALE_TITLE_KEYS, "colour scale title")
+            if "cell" in title:
+                cell = title["cell"]
+                _keys(cell, chartfields.COLOUR_SCALE_TITLE_CELL_KEYS, "colour scale title cell")
+                offset = cell.get("offset")
+                if (
+                    not 1e-6 <= _finite(cell.get("unit_pt"), "title unit") <= 1e4
+                    or not 0 < _finite(cell.get("em_scale", 1), "title grid scale") <= 100
+                    or not isinstance(offset, list)
+                    or len(offset) != 2
+                    or any(abs(_finite(n, "title offset")) > 100 for n in offset)
+                ):
+                    raise ChartModelError(
+                        "chart_model_invalid", "invalid colour scale title offset"
+                    )
+            if "side" in title and title["side"] != "bottom":
+                raise ChartModelError("chart_model_invalid", "invalid colour scale title side")
+            _str(title.get("fontfamily"), "colour scale title font")
+            _validate_scale_pen(title.get("color"))
+            if (
+                _finite(title.get("fontsize"), "title size") <= 0
+                or _finite(title.get("gap"), "title gap") < 0
+            ):
+                raise ChartModelError(
+                    "chart_model_invalid", "invalid colour scale title dimensions"
+                )
+        if "label_fontfamily" in style:
+            _str(style["label_fontfamily"], "colour scale label font")
+        if "outline_color" in style:
+            _validate_scale_pen(style["outline_color"])
+        if "outline_visible" in style and type(style["outline_visible"]) is not bool:
+            raise ChartModelError("chart_model_invalid", "invalid colour scale outline visibility")
+        for prop in ("outline_width", "label_pad"):
+            if prop in style and _finite(style[prop], prop) < 0:
+                raise ChartModelError("chart_model_invalid", "negative colour scale dimension")
+        if "edges" in style:
+            edges = style["edges"]
+            _keys(edges, chartfields.SIDES_KEYS, "colour scale edges")
+            if edges.keys() not in (
+                set(chartfields.VERTICAL_SIDES_KEYS),
+                set(chartfields.HORIZONTAL_SIDES_KEYS),
+            ):
+                raise ChartModelError("chart_model_invalid", "incomplete colour scale edges")
+            for edge in edges.values():
+                _keys(edge, chartfields.COLOUR_SCALE_EDGE_KEYS, "colour scale edge")
+                if (
+                    type(edge.get("visible")) is not bool
+                    or type(edge.get("labels")) is not bool
+                    or edge.get("direction") not in ("none", "in", "out", "inout")
+                ):
+                    raise ChartModelError("chart_model_invalid", "invalid colour scale edge")
+                _validate_scale_pen(edge.get("color"))
+                if any(_finite(edge.get(k), k) < 0 for k in ("width", "length")):
+                    raise ChartModelError(
+                        "chart_model_invalid", "negative colour scale tick dimension"
+                    )
+    if "colorbar_significant_digits" in spec:
+        digits = spec["colorbar_significant_digits"]
+        if "colorbar_rect" not in spec or type(digits) is not int or not 1 <= digits <= 15:
+            raise ChartModelError("chart_model_invalid", "invalid colour scale tick precision")
+    if "colorbar_decimal_places" in spec:
+        places = spec["colorbar_decimal_places"]
+        if (
+            "colorbar_rect" not in spec
+            or "colorbar_significant_digits" in spec
+            or type(places) is not int
+            or not 0 <= places <= 15
+        ):
+            raise ChartModelError("chart_model_invalid", "invalid fixed colour scale precision")
+    if "colorbar_trim_zeros" in spec and (
+        type(spec["colorbar_trim_zeros"]) is not bool or "colorbar_decimal_places" not in spec
+    ):
+        raise ChartModelError("chart_model_invalid", "trimming requires decimal places")
+    if "colorbar_ticks" in spec:
+        ticks = spec["colorbar_ticks"]
+        if not isinstance(ticks, list) or not ticks or "colorbar_rect" not in spec:
+            raise ChartModelError("chart_model_invalid", "invalid colour scale ticks")
+        levels = set(spec["levels"])
+        for i, tick in enumerate(ticks):
+            if _finite(tick, "colour scale tick") not in levels or (i and tick <= ticks[i - 1]):
+                raise ChartModelError("chart_model_invalid", "invalid colour scale tick boundary")
+    if "colorbar_extend" in spec and (
+        "colorbar_rect" not in spec
+        or spec["colorbar_extend"] not in ("neither", "min", "max", "both")
+    ):
+        raise ChartModelError("chart_model_invalid", "invalid colour scale extensions")
+    if "colorbar_rect" in spec:
+        rect = spec["colorbar_rect"]
+        if not isinstance(rect, list) or len(rect) != 4:
+            raise ChartModelError("chart_model_invalid", "colour scale needs four bounds")
+        for v in rect:
+            _finite(v, "colorbar_rect")
+        if min(rect[2:]) <= 0:
+            raise ChartModelError("chart_model_invalid", "degenerate colour scale")
+
+    if "horizontal_endcap_pt" in spec:
+        cap = _finite(spec["horizontal_endcap_pt"], "colour scale endcap")
+        rect = spec.get("colorbar_rect")
+        if (
+            rect is None
+            or not 0 <= cap < rect[2] / 2
+            or "colorbar_extend" not in spec
+            or spec.get("colorbar_ticks") != [spec["levels"][0], spec["levels"][-1]]
+            or "edges" in (spec.get("colorbar_style") or {})
+        ):
+            raise ChartModelError("chart_model_invalid", "invalid horizontal colour scale")
+
+
+def _validate_palette(spec):
+    for key in ("under", "over", "missing_color"):
+        value = spec.get(key, "none")
+        if value != "none" and not _is_rgb(value):
+            raise ChartModelError("chart_model_invalid", f"image_spec.{key} must be a fill colour")
+    if "palette" in spec:
+        _str(spec["palette"], "image_spec.palette")
+    levels, colors = spec.get("levels"), spec.get("colors")
+    if (
+        not isinstance(colors, list)
+        or not 1 <= len(colors) <= 1024
+        or not isinstance(levels, list)
+        or len(levels) != len(colors) + 1
+        or not all(_is_rgb(c) for c in colors)
+    ):
+        raise ChartModelError("chart_model_invalid", "invalid image colour intervals")
+    for v in levels:
+        _finite(v, "levels")
+    if any(b <= a for a, b in zip(levels, levels[1:])):
+        raise ChartModelError("chart_model_invalid", "unordered image colour intervals")
+
+
+_GRID_FORMAT = {"float32le": "f", "float64le": "d"}
+GRID_CELL_BYTES = {key: struct.calcsize("<" + fmt) for key, fmt in _GRID_FORMAT.items()}
+
+
+def float_grid_row(values, encoding="float32le"):
+    """Keep the source precision. A quiet NaN represents a missing cell."""
+    return base64.b64encode(
+        struct.pack(
+            f"<{len(values)}{_GRID_FORMAT[encoding]}",
+            *(math.nan if v is None else v for v in values),
+        )
+    ).decode("ascii")
+
+
+def decode_float_row(row, max_cells, encoding="float32le"):
+    width = GRID_CELL_BYTES[encoding]
+    if not isinstance(row, str) or len(row) > 4 * ((width * max_cells + 2) // 3):
+        raise ChartModelError("chart_data_invalid", "oversized packed matrix")
+    try:
+        data = base64.b64decode(row, validate=True)
+    except (ValueError, binascii.Error) as exc:
+        raise ChartModelError("chart_data_invalid", "invalid packed matrix row") from exc
+    if (
+        not data
+        or len(data) % width
+        or len(data) // width > max_cells
+        or base64.b64encode(data).decode("ascii") != row
+    ):
+        raise ChartModelError("chart_data_invalid", "invalid packed row length or encoding")
+    cells = []
+    for (value,) in struct.iter_unpack("<" + _GRID_FORMAT[encoding], data):
+        if math.isinf(value):
+            raise ChartModelError("chart_data_invalid", "infinite packed matrix cell")
+        cells.append(None if math.isnan(value) else value)
+    return cells
+
+
+def _decoded_rows(grid):
+    rows = grid.get("values")
+    encoding = grid["encoding"]
+    if (
+        not isinstance(encoding, str)
+        or encoding not in _GRID_FORMAT
+        or not isinstance(rows, list)
+        or not rows
+    ):
+        raise ChartModelError("chart_data_invalid", "invalid matrix encoding")
+    limit = MAX_JSON_NODES // len(rows)
+    return (decode_float_row(row, limit, encoding) for row in rows)
+
+
 def grid_values(grid):
-    return grid.get("values")
+    """Expose the same numeric matrix for dense JSON rows and packed binary rows."""
+    return list(_decoded_rows(grid)) if "encoding" in grid else grid.get("values")
 
 
-def _validate_grids(grids) -> dict[str, int]:
+def _validate_grids(grids) -> tuple[dict[str, int], set[str]]:
+    """Keep dimensions and missing-cell flags without decoding any row twice."""
     widths = {}
+    missing = set()
     for name, grid in grids.items():
         _str(name, "grid name")
         _keys(grid, chartfields.GRID_KEYS, f"grids[{name!r}]")
@@ -798,7 +1774,8 @@ def _validate_grids(grids) -> dict[str, int]:
         if not isinstance(values, list) or not values:
             raise ChartModelError("chart_data_invalid", f"grid {name!r} must be non-empty")
         width = None
-        for r, row in enumerate(values):
+        rows = _decoded_rows(grid) if "encoding" in grid else values
+        for r, row in enumerate(rows):
             if not isinstance(row, list) or not row:
                 raise ChartModelError(
                     "chart_data_invalid", f"grid {name!r} row {r} must be non-empty"
@@ -807,14 +1784,143 @@ def _validate_grids(grids) -> dict[str, int]:
                 width = len(row)
             elif len(row) != width:
                 raise ChartModelError("chart_data_invalid", f"grid {name!r} row {r} ragged")
+            if None in row:
+                missing.add(name)
+            if "encoding" in grid:
+                continue  # decode_float_row has already checked every binary cell.
+            where = f"grid {name!r}[{r}]"
             for c, v in enumerate(row):
-                _finite(v, f"grid {name!r}[{r}][{c}]")
+                if v is not None:
+                    _finite(v, where, c)
 
         widths[name] = width
-    return widths
+        if "labels" in grid:
+            labels = grid["labels"]
+            if (
+                not isinstance(labels, list)
+                or len(labels) != len(values)
+                or any(
+                    not isinstance(row, list)
+                    or len(row) != width
+                    or any(not isinstance(v, str) or any(c in v for c in "\t\r\n\0") for v in row)
+                    for row in labels
+                )
+            ):
+                raise ChartModelError(
+                    "chart_data_invalid", "cell labels must match the numeric grid"
+                )
+    return widths, missing
+
+
+def _validate_contour_axes(series, axis, grid, width):
+    spec = series["image_spec"]
+    coordinates = spec["contour_axes"]
+    if (
+        not isinstance(coordinates, list)
+        or len(coordinates) != 2
+        or axis.get("kind", "numeric") != "numeric"
+        or axis["xscale"] != "linear"
+        or "height_surface" in series
+        or {"masked_value", "cell_groups", "cell_gaps"}.intersection(spec)
+        or "labels" in grid
+    ):
+        raise ChartModelError("chart_model_invalid", "invalid contour grid geometry")
+    for i, count in enumerate((width, len(grid["values"]))):
+        samples = coordinates[i]
+        if (
+            not isinstance(samples, list)
+            or len(samples) != count
+            or count < 2
+            or [samples[0], samples[-1]] != spec["extent"][2 * i : 2 * i + 2]
+            or any(
+                _finite(a, "grid coordinate") >= _finite(b, "grid coordinate")
+                for a, b in zip(samples, samples[1:])
+            )
+        ):
+            raise ChartModelError("chart_model_invalid", "inconsistent contour coordinates")
+
+
+def _validate_cell_groups(spec, grid, columns, width):
+    height = len(grid["values"])
+    groups = spec["cell_groups"]
+    _keys(groups, chartfields.CELL_GROUPS_KEYS, "cell_groups")
+    if "triangle" in groups and (groups["triangle"] not in ("lower", "upper") or height != width):
+        raise ChartModelError("chart_model_invalid", "a triangular matrix requires a square grid")
+    if "value_label_decimals" in groups:
+        decimals = groups["value_label_decimals"]
+        if type(decimals) is not int or not 0 <= decimals <= 15 or "labels" in grid:
+            raise ChartModelError("chart_model_invalid", "invalid numeric cell labels")
+    if "label_columns" in groups:
+        _keys(groups["label_columns"], chartfields.XY_KEYS, "cell label columns")
+        if not groups["label_columns"]:
+            raise ChartModelError("chart_model_invalid", "empty cell label columns")
+    if not 0 <= _finite(groups.get("gap_fraction"), "gap fraction") < 1:
+        raise ChartModelError("chart_model_invalid", "invalid group gap fraction")
+    for axis, count in (("x", width), ("y", height)):
+        labels = groups.get(axis)
+        if isinstance(labels, str):
+            labels = columns.get(labels)
+        if not isinstance(labels, list) or len(labels) != count:
+            raise ChartModelError("chart_model_invalid", "group labels differ from grid size")
+        for label in labels:
+            if isinstance(label, str):
+                _str(label, "group label")
+            else:
+                _finite(label, "group label")
+        if axis in groups.get("label_columns", {}):
+            key = _str(groups["label_columns"][axis], "cell label column")
+            names = columns.get(key, [])
+            if len(names) != count or not all(isinstance(v, str) and v for v in names):
+                raise ChartModelError("chart_model_invalid", "cell labels differ from grid size")
 
 
 MAX_TABLE_CELLS = 4096
+
+
+def _validate_matrix_columns(sr, spec, columns):
+    grid = spec["cell_grid"]
+    _keys(grid, chartfields.MATRIX_COLUMN_GRID_KEYS, "matrix column grid")
+    shape = grid.get("shape")
+    extent = grid.get("extent")
+    if (
+        not isinstance(shape, list)
+        or len(shape) != 2
+        or any(type(n) is not int or n < 2 for n in shape)
+        or math.prod(shape) != len(columns[sr["y"]])
+        or not isinstance(extent, list)
+        or len(extent) != 4
+        or any(
+            type(v) not in (int, float) or not -sys.float_info.max <= v <= sys.float_info.max
+            for v in extent
+        )
+        or extent[0] == extent[1]
+        or extent[2] == extent[3]
+        or sr["x"] != sr["y"]
+        or spec["y_column"] != sr["y"]
+        or any(k in spec for k in ("height_colors", "stack_by", "width_source", "depth_axis"))
+        or "baseline_column" in sr
+    ):
+        raise ChartModelError("chart_data_invalid", "invalid matrix column coordinates")
+    _keys(grid.get("scale"), chartfields.PALETTE_KEYS, "matrix column palette")
+    _validate_palette(grid["scale"])
+    if not 0 < _finite(grid.get("depth_fraction", 1), "matrix bar depth") <= 1:
+        raise ChartModelError("chart_model_invalid", "invalid matrix bar depth")
+    if "manual_bins" in grid:
+        bins = grid["manual_bins"]
+        _keys(bins, chartfields.XY_KEYS, "manual bin sources")
+        for dim in "xy":
+            axis = bins.get(dim)
+            _keys(axis, chartfields.BINNING_AXIS_KEYS, "binning axis")
+            key = axis.get("column")
+            if not isinstance(key, str) or key == sr["y"] or key not in columns:
+                raise ChartModelError("chart_data_invalid", "Missing binning observations")
+            for value in columns[key]:
+                _finite(value, "binning observation")
+            _finite(axis.get("start"), "bin beginning")
+            if _finite(axis.get("step"), "bin width") <= 0:
+                raise ChartModelError("chart_model_invalid", "Invalid bin width")
+        if len(columns[bins["x"]["column"]]) != len(columns[bins["y"]["column"]]):
+            raise ChartModelError("chart_data_invalid", "Unpaired binning observations")
 
 
 def create_model(*, axes, series, dataset, scene_digest, engine, **sections) -> dict:
@@ -907,13 +2013,17 @@ def _validated_dataset(model: Any) -> dict:
         raise ChartModelError("chart_model_invalid", "Plot series and their dataset must agree")
 
     _validate_worksheet_links(model, columns)
-    columns_with_gaps = _validate_columns(columns, series)
+    columns_with_gaps = _validate_columns(columns, series, model.get("tables"))
     sources, members_by_axis = _index_series(series, axes_by_id)
     _validate_axis_columns(axes, columns, sources, available_titles)
     _validate_column_views(model, columns)
-    grid_widths = _validate_grids(grids)
+    grid_widths, grids_with_gaps = _validate_grids(grids)
+    _validate_tables(model, columns, axes_by_id)
+    _validate_projection_labels(axes, columns)
 
-    _validate_series(model, axes_by_id, sources, members_by_axis, columns_with_gaps, grid_widths)
+    _validate_series(
+        model, axes_by_id, sources, members_by_axis, columns_with_gaps, grid_widths, grids_with_gaps
+    )
     _validate_axis_titles(axes, sources, columns)
     _validate_text_sources(model.get("texts", ()), sources, columns)
     _str(model.get("scene_digest"), "model.scene_digest")
@@ -933,6 +2043,18 @@ def _validate_axes(model):
     axes = model.get("axes")
     if not isinstance(axes, list) or not axes:
         raise ChartModelError("chart_model_invalid", "model.axes must be a non-empty list")
+    series_list = model.get("series")
+    volume_axes = (
+        {
+            s["axes"]
+            for s in series_list
+            if isinstance(s, dict)
+            and ("bar_volume" in s or "height_surface" in s or solid_bar_plane(s))
+            and isinstance(s.get("axes"), str)
+        }
+        if isinstance(series_list, list)
+        else set()
+    )
     axes_by_id = {}
     paired_hosts = set()
     for i, ax in enumerate(axes):
@@ -945,6 +2067,7 @@ def _validate_axes(model):
             not -180 <= _finite(ax["rotation"], "axes rotation") <= 180
             or ax.get("kind", "numeric") != "numeric"
             or "right_y_of" in ax
+            or "depth_projection" in ax
         ):
             raise ChartModelError("chart_model_invalid", "invalid Cartesian axes rotation")
         ax_id = _str(ax.get("id"), f"axes[{i}].id")
@@ -952,6 +2075,10 @@ def _validate_axes(model):
             raise ChartModelError("chart_model_invalid", f"axes[{i}].id malformed")
         if ax_id in axes_by_id:
             raise ChartModelError("chart_duplicate_id", f"axes id {ax_id!r}")
+        if "spatial_titles" in ax:
+            _validate_spatial_titles(ax)
+        if "depth_projection" in ax:
+            _validate_depth_projection(ax, has_volume=ax_id in volume_axes)
         _validate_axis_frame(ax)
         if "y_axis_side" in ax and (ax["y_axis_side"] != "right" or "right_y_of" in ax):
             raise ChartModelError("chart_model_invalid", "invalid independent Y axis side")
@@ -971,6 +2098,8 @@ def _validate_axes(model):
                 host is None
                 or host_id in paired_hosts
                 or "right_y_of" in host
+                or "depth_projection" in host
+                and "camera" not in host["depth_projection"]
                 or host.get("kind", "numeric") not in ("numeric", "categorical")
                 or any(ax.get(k) != host.get(k) for k in geometry)
             ):
@@ -981,6 +2110,396 @@ def _validate_axes(model):
         _validate_tick_appearance(ax)
         _validate_axis_kind(ax, i)
     return axes_by_id
+
+
+def _validate_spatial_titles(ax):
+    titles = ax["spatial_titles"]
+    if (
+        not isinstance(titles, list)
+        or not 1 <= len(titles) <= 6
+        or not isinstance(ax.get("depth_projection"), dict)
+        or "camera" not in ax["depth_projection"]
+    ):
+        raise ChartModelError("chart_model_invalid", "spatial titles require a camera")
+    for title in titles:
+        _keys(title, chartfields.SPATIAL_TITLE_KEYS, "spatial title")
+        if (
+            title.get("axis") not in ("x", "y", "z")
+            or not isinstance(title.get("text"), str)
+            or type(title.get("visible")) is not bool
+            or not 0 < _finite(title.get("fontsize"), "spatial title size") <= 32767
+            or _finite(title.get("tick_gap"), "spatial tick clearance") < 0
+        ):
+            raise ChartModelError("chart_model_invalid", "invalid spatial title")
+        if (
+            "tick_fontsize" in title
+            and not 0 < _finite(title["tick_fontsize"], "spatial tick font size") <= 32767
+        ):
+            raise ChartModelError("chart_model_invalid", "invalid spatial tick font size")
+        _finite(title.get("rotation"), "spatial title rotation")
+        sides = title.get("sides")
+        offsets = title.get("offset_em")
+        if (
+            not isinstance(sides, list)
+            or len(sides) != 2
+            or not isinstance(offsets, list)
+            or len(offsets) != 2
+        ):
+            raise ChartModelError("chart_model_invalid", "invalid spatial title anchor")
+        if "orientation" in title:
+            cam = ax["depth_projection"].get("camera")
+            if not isinstance(cam, dict) or "spatial_ticks" not in cam:
+                raise ChartModelError("chart_model_invalid", "missing spatial title plane")
+            if "floor_axes" in cam:
+                anchored = (
+                    title["axis"] in ("x", "z")
+                    and all(type(v) in (int, float) and v in (0, 1) for v in sides)
+                    and sides[0 if title["axis"] == "x" else 1] == 0
+                )
+            else:
+                anchored = sides.count("front") == sides.count("back") == 1
+            if title["orientation"] not in ("axis_plane", "screen") or not anchored:
+                raise ChartModelError("chart_model_invalid", "invalid spatial title plane")
+        for side in sides:
+            if (
+                side not in ("front", "back")
+                and not 0 <= _finite(side, "spatial axis position") <= 1
+            ):
+                raise ChartModelError("chart_model_invalid", "invalid spatial axis position")
+        for offset in offsets:
+            _finite(offset, "spatial title offset")
+        if "worksheet_label" in title:
+            _validate_caption_part(title["worksheet_label"])
+            if "header" in title or "column" in title:
+                raise ChartModelError("chart_model_invalid", "ambiguous spatial title column")
+        if "header" in title or "column" in title:
+            _str(title.get("column"), "spatial title column")
+            if title.get("header") not in ("label", "unit", "comment", "parameter"):
+                raise ChartModelError("chart_model_invalid", "invalid spatial title header")
+
+
+def _validate_depth_projection(ax, *, has_volume):
+    projection = ax["depth_projection"]
+    _keys(projection, chartfields.DEPTH_PROJECTION_KEYS, "depth projection")
+    if "grid_planes" in projection:
+        planes = projection["grid_planes"]
+        if (
+            not isinstance(planes, list)
+            or any(p not in ("xy", "yz", "xz") for p in planes)
+            or len(set(planes)) != len(planes)
+        ):
+            raise ChartModelError("chart_model_invalid", "invalid depth grid planes")
+    if "camera" in projection:
+        _validate_camera(projection, has_volume)
+    for field in ("limits",) if "camera" in projection else ("limits", "offset"):
+        pair = projection.get(field)
+        if not isinstance(pair, list) or len(pair) != 2:
+            raise ChartModelError("chart_model_invalid", "expected two projection values")
+        for v in pair:
+            _finite(v, field)
+    if "secondary_z" in projection:
+        secondary = projection["secondary_z"]
+        _keys(secondary, chartfields.SECONDARY_DEPTH_AXIS_KEYS, "secondary depth axis")
+        limits = secondary.get("limits")
+        sides = secondary.get("sides")
+        if (
+            "axis_edges" not in projection.get("camera", {})
+            or (
+                "minor_count" in secondary
+                and (
+                    "minor" not in projection["camera"].get("spatial_ticks", {})
+                    or type(secondary["minor_count"]) is not int
+                    or not 0 <= secondary["minor_count"] < MAX_MINOR_DIVISIONS
+                )
+            )
+            or not isinstance(limits, list)
+            or len(limits) != 2
+            or not isinstance(sides, list)
+            or len(sides) != 2
+            or any(side not in ("back", "front") for side in sides)
+            or ("spatial_ticks" in projection["camera"] and sides.count("front") != 1)
+        ):
+            raise ChartModelError("chart_model_invalid", "invalid secondary depth axis")
+        lower, upper = (_finite(v, "secondary limit") for v in limits)
+        spacing = _finite(secondary.get("step"), "secondary step")
+        if (
+            lower >= upper
+            or spacing <= 0
+            or (upper - lower) / spacing > MAX_DEPTH_INTERVALS
+            or not all(math.isfinite(v / spacing) for v in limits)
+        ):
+            raise ChartModelError("chart_model_invalid", "invalid secondary depth ticks")
+    low, high = projection["limits"]
+    step = _finite(projection.get("step"), "depth step")
+    if (
+        low >= high
+        or not math.isfinite(high - low)
+        or step <= 0
+        or (high - low) / step > MAX_DEPTH_INTERVALS
+        or not math.isfinite(low / step)
+        or not math.isfinite(high / step)
+        or ("source" in projection or "camera" not in projection)
+        and projection.get("source") not in ("label", "unit", "comment", "parameter")
+        or ax.get("kind", "numeric") != "numeric"
+        and not (ax.get("kind") == "categorical" and "camera" in projection and has_volume)
+        or "y_stack" in ax
+        or "right_y_of" in ax
+    ):
+        raise ChartModelError("chart_model_invalid", "invalid depth projection")
+    if "edges" in projection:
+        edges = projection["edges"]
+        _keys(edges, chartfields.DEPTH_EDGES_KEYS, "depth edges")
+        for side in ("near", "far"):
+            edge = edges.get(side)
+            _keys(edge, chartfields.DEPTH_EDGE_KEYS, "depth edge")
+            if (
+                type(edge.get("visible")) is not bool
+                or any(not _is_rgb(_str(edge.get(k), k)) for k in ("color", "label_color"))
+                or any(_finite(edge.get(k), k) < 0 for k in ("linewidth", "length", "label_size"))
+            ):
+                raise ChartModelError("chart_model_invalid", "invalid depth edge style")
+
+
+def _validate_camera(projection, has_volume):
+    cam = projection["camera"]
+    _keys(cam, chartfields.ORTHOGRAPHIC_CAMERA_KEYS, "orthographic camera")
+    if "z_grid_faces" in cam:
+        faces = cam["z_grid_faces"]
+        if (
+            "axis_edges" not in cam
+            or not isinstance(faces, list)
+            or len(faces) > 2
+            or any(f not in ("xz", "yz") for f in faces)
+            or len(set(faces)) != len(faces)
+        ):
+            raise ChartModelError("chart_model_invalid", "invalid height grid faces")
+    if "floor_plane" in cam and cam["floor_plane"] != "xy":
+        raise ChartModelError("chart_model_invalid", "invalid floor plane")
+    if "back_planes" in cam:
+        faces = cam["back_planes"]
+        _keys(faces, chartfields.CAMERA_BACKPLANES_KEYS, "camera backplanes")
+        if (
+            not faces
+            or "axis_edges" not in cam
+            or any(
+                not isinstance(ink, str)
+                or ink != "none"
+                and not re.fullmatch(r"#[a-fA-F0-9]{8}", ink)
+                for ink in faces.values()
+            )
+        ):
+            raise ChartModelError("chart_model_invalid", "invalid camera backplanes")
+    if "light" in cam:
+        light = cam["light"]
+        _keys(light, chartfields.DIRECTIONAL_LIGHT_KEYS, "directional light")
+        for key, minimum in (("direction", -1), ("rgb", 0)):
+            vector = light.get(key)
+            if (
+                not isinstance(vector, list)
+                or len(vector) != 3
+                or any(not minimum <= _finite(v, key) <= 1 for v in vector)
+            ):
+                raise ChartModelError("chart_model_invalid", "invalid spatial light")
+        if not math.isclose(math.hypot(*light["direction"]), 1, abs_tol=1e-6):
+            raise ChartModelError("chart_model_invalid", "invalid light direction")
+    if "floor_axes" in cam:
+        floor = cam["floor_axes"]
+        _keys(floor, chartfields.FIXED_FLOOR_AXES_KEYS, "fixed floor axes")
+        if (
+            "axis_edges" in cam
+            or "spatial_ticks" not in cam
+            or "floor_plane" in cam
+            or floor.get("x_labels") not in ("numeric", "worksheet")
+            or any(
+                not isinstance(floor.get(d), list)
+                or len(floor[d]) != 2
+                or any(v not in ("none", "line", "labels", "both") for v in floor[d])
+                for d in "xz"
+            )
+            or not isinstance(floor.get("grid"), list)
+            or any(d not in ("x", "z") for d in floor["grid"])
+            or len(set(floor["grid"])) != len(floor["grid"])
+        ):
+            raise ChartModelError("chart_model_invalid", "invalid fixed floor axes")
+        if "headers" in floor:
+            headers = floor["headers"]
+            if not isinstance(headers, list) or not 0 < len(headers) <= 1000:
+                raise ChartModelError("chart_model_invalid", "invalid depth headers")
+            for entry in headers:
+                _keys(entry, chartfields.DEPTH_LABEL_KEYS, "depth label")
+                if not all(
+                    isinstance(entry.get(k), str) and entry[k] for k in ("column", "fallback")
+                ):
+                    raise ChartModelError("chart_model_invalid", "invalid depth label")
+    if "axis_edges" in cam:
+        edges = cam["axis_edges"]
+        ticks = cam.get("spatial_ticks")
+        pinned = isinstance(ticks, dict) and "edges" in ticks
+        if (
+            not isinstance(edges, list)
+            or len(edges) != 3
+            or any(
+                not isinstance(pair, list)
+                or len(pair) != 2
+                or pair[0] not in ("front", "back")
+                or (
+                    pair[1] not in ("front", "back")
+                    and not (pinned and type(pair[1]) in (float, int) and pair[1] in (0, 1))
+                )
+                for pair in edges
+            )
+        ):
+            raise ChartModelError("chart_model_invalid", "invalid spatial axis edges")
+    if "base_xy_axes" in cam and (
+        cam["base_xy_axes"] is not True
+        or "spatial_ticks" not in cam
+        or "floor_axes" in cam
+        or "axis_edges" in cam
+    ):
+        raise ChartModelError("chart_model_invalid", "invalid projected XY axes")
+    if "spatial_ticks" in cam:
+        _validate_spatial_ticks(cam, projection)
+    if "depth_labels" in cam and type(cam["depth_labels"]) is not bool:
+        raise ChartModelError("chart_model_invalid", "invalid depth label visibility")
+    if "clip_margin" in cam and (
+        "clip_volume" not in cam or _finite(cam["clip_margin"], "clip margin") < 0
+    ):
+        raise ChartModelError("chart_model_invalid", "invalid data clipping margin")
+    if "marker_scale" in cam and (
+        "clip_volume" not in cam or _finite(cam["marker_scale"], "marker scale") <= 0
+    ):
+        raise ChartModelError("chart_model_invalid", "invalid spatial marker scale")
+    if "clip_volume" in cam:
+        bounds = cam["clip_volume"]
+        if (
+            not isinstance(bounds, list)
+            or len(bounds) != 3
+            or not all(
+                isinstance(pair, list)
+                and len(pair) == 2
+                and _finite(pair[0], "clip minimum") < _finite(pair[1], "clip maximum")
+                for pair in bounds
+            )
+        ):
+            raise ChartModelError("chart_model_invalid", "invalid data clipping volume")
+    if "perspective" in cam:
+        lens = cam["perspective"]
+        _keys(lens, chartfields.PERSPECTIVE_CAMERA_KEYS, "perspective camera")
+        clip = lens.get("clip")
+        if (
+            _finite(lens.get("distance"), "camera distance") <= 0
+            or not isinstance(clip, list)
+            or len(clip) != 2
+            or not 0 < _finite(clip[0], "near clip") < _finite(clip[1], "far clip")
+        ):
+            raise ChartModelError("chart_model_invalid", "invalid perspective camera")
+    if "view" in cam:
+        view = cam["view"]
+        _keys(view, chartfields.ORTHOGRAPHIC_VIEW_KEYS, "orthographic view")
+        for key, limit in (("elev", 90), ("azim", 180), ("roll", 180)):
+            if abs(_finite(view.get(key), key)) > limit:
+                raise ChartModelError("chart_model_invalid", "invalid camera angle")
+    for field, rows, cols in (("basis", 3, 3), ("anchor", 1, 2), ("extent", 1, 2)):
+        vectors = cam.get(field) if rows == 3 else [cam.get(field)]
+        if not isinstance(vectors, list) or len(vectors) != rows:
+            raise ChartModelError("chart_model_invalid", "invalid camera vectors")
+        for vector in vectors:
+            if not isinstance(vector, list) or len(vector) != cols:
+                raise ChartModelError("chart_model_invalid", "invalid camera vector")
+            for value in vector:
+                if abs(_finite(value, field)) > 100 or field == "extent" and value < 0.0001:
+                    raise ChartModelError("chart_model_invalid", "invalid camera extent or basis")
+    if (
+        "clip_volume" in cam
+        or "axis_edges" in cam
+        or "floor_axes" in cam
+        or "base_xy_axes" in cam
+        or has_volume
+    ):
+        (a, b, c), (d, e, f), (g, h, k) = cam["basis"]
+        det = a * (e * k - f * h) - b * (d * k - f * g) + c * (d * h - e * g)
+        norms = math.prod(max(map(abs, row)) for row in cam["basis"])
+        if abs(det) <= 1e-12 * norms:
+            raise ChartModelError("chart_model_invalid", "singular clipping volume basis")
+    planes = cam.get("planes")
+    if not isinstance(planes, list) or len(planes) > 1000:
+        raise ChartModelError("chart_model_invalid", "invalid camera planes")
+    for plane in planes:
+        _keys(plane, chartfields.CAMERA_PLANE_KEYS, "camera plane")
+        if ("value" in plane) == ("fraction" in plane):
+            raise ChartModelError("chart_model_invalid", "plane requires one position")
+        _finite(plane.get("value", plane.get("fraction")), "plane depth")
+    palette = cam.get("palette", [])
+    if ("group_source" in cam or "palette" in cam) and (
+        cam.get("group_source") not in ("comment", "unit", "label")
+        or not isinstance(palette, list)
+        or not 0 < len(palette) <= 1024
+    ):
+        raise ChartModelError("chart_model_invalid", "invalid depth palette")
+    for color in [
+        *([] if cam.get("floor") == "none" else [cam.get("floor")]),
+        *palette,
+        *(p.get("color") for p in planes if p.get("color") != "none"),
+    ]:
+        if not _is_rgb(_str(color, "plane colour")):
+            raise ChartModelError("chart_model_invalid", "invalid plane colour")
+    if {"offset", "edges", "grid_planes"}.intersection(projection):
+        raise ChartModelError("chart_model_invalid", "conflicting depth projections")
+
+
+def _validate_spatial_ticks(cam, projection):
+    ticks = cam["spatial_ticks"]
+    _keys(ticks, chartfields.PROJECTED_TICKS_KEYS, "projected ticks")
+    if "edges" in ticks:
+        edges = ticks["edges"]
+        if (
+            "axis_edges" not in cam
+            or "secondary_z" in projection
+            or "z_grid_faces" in cam
+            or "back_planes" in cam
+            or "depth_labels" in cam
+            or "floor_plane" in cam
+            or not isinstance(edges, list)
+            or len(edges) != 3
+            or any(
+                not isinstance(pair, list)
+                or len(pair) != 2
+                or pair[0] not in ("both", "line")
+                or pair[1] not in ("none", "line")
+                for pair in edges
+            )
+            or not any(pair[0] == "both" for pair in edges)
+        ):
+            raise ChartModelError("chart_model_invalid", "invalid projected scale edges")
+    if "minor" in ticks:
+        minor = ticks["minor"]
+        _keys(minor, chartfields.MINOR_TICKS_KEYS, "minor ticks")
+        if (
+            not ("axis_edges" in cam or "floor_axes" in cam)
+            or not 0 <= _finite(minor.get("length"), "minor tick length") <= 6553.5
+            or type(minor.get("inward")) is not bool
+            or type(minor.get("outward")) is not bool
+            or type(minor.get("depth_count")) is not int
+            or not 0 <= minor["depth_count"] < MAX_MINOR_DIVISIONS
+        ):
+            raise ChartModelError("chart_model_invalid", "invalid projected minor ticks")
+    if (
+        not any(k in cam for k in ("base_xy_axes", "floor_axes", "axis_edges"))
+        or any(pair[0] == pair[1] for pair in cam.get("axis_edges", ()))
+        or not 0 <= _finite(ticks.get("length"), "tick length") <= 6553.5
+        or type(ticks.get("inward")) is not bool
+        or type(ticks.get("outward")) is not bool
+        or type(ticks.get("marks_in_plane")) is not bool
+        or type(ticks.get("labels_in_plane")) is not bool
+        or (ticks.get("labels") == "auto_numeric" and "axis_edges" not in cam)
+        or ticks.get("labels")
+        not in (
+            ("degrees_minutes", "numeric")
+            if cam.get("base_xy_axes")
+            else ("numeric", "worksheet", "auto_numeric")
+        )
+    ):
+        raise ChartModelError("chart_model_invalid", "invalid projected ticks")
 
 
 def _validate_axis_frame(ax):
@@ -1066,15 +2585,27 @@ def _validate_tick_spacing(ax):
         arrows = ax["direction_arrows"]
         if not isinstance(arrows, list) or not 1 <= len(arrows) <= 256:
             raise ChartModelError("chart_model_invalid", "invalid direction arrows")
+        linked_axes = set()
         for arrow in arrows:
             _keys(arrow, chartfields.DIRECTION_ARROW_KEYS, "direction arrow")
             if "space" in arrow and (
                 arrow["space"] not in ("data", "figure", "axes")
+                or "tick_axis" in arrow
                 or ax.get("kind", "numeric") != "numeric"
                 or ax.get("xscale") != "linear"
                 or ax.get("yscale") != "linear"
+                or "depth_projection" in ax
             ):
                 raise ChartModelError("chart_model_invalid", "invalid line coordinate space")
+            if "tick_axis" in arrow:
+                dim = arrow["tick_axis"]
+                if (
+                    ax.get("component_layout") != "cyclic"
+                    or dim not in ("x", "y", "z")
+                    or dim in linked_axes
+                ):
+                    raise ChartModelError("chart_model_invalid", "invalid component edge")
+                linked_axes.add(dim)
             _validate_grid_pen(arrow.get("pen"), "direction arrow pen")
             for key in ("start", "end", "head_pt"):
                 pair = arrow.get(key)
@@ -1100,18 +2631,25 @@ def _validate_tick_spacing(ax):
                 raise ChartModelError(
                     "chart_model_invalid", "direction arrow needs distinct endpoints"
                 )
+    if "component_layout" in ax and (
+        ax.get("kind") != "ternary"
+        or ax["component_layout"] != "cyclic"
+        or not isinstance(ax.get("linear_ticks"), dict)
+        or set(ax["linear_ticks"]) != {"x", "y", "z"}
+    ):
+        raise ChartModelError("chart_model_invalid", "cyclic labels need three component axes")
     if "linear_ticks" in ax:
         policies = ax["linear_ticks"]
         _keys(
             policies,
-            chartfields.XY_KEYS,
+            chartfields.XYZ_KEYS if ax.get("kind") == "ternary" else chartfields.XY_KEYS,
             "linear ticks",
         )
         for dim, policy in policies.items():
             _keys(policy, chartfields.LINEAR_INTERVAL_POLICY_KEYS, "linear interval policy")
             maximum, minor = policy.get("max_intervals"), policy.get("minor_count")
             if (
-                ax.get(dim + "scale") != "linear"
+                (dim != "z" and ax.get(dim + "scale") != "linear")
                 or type(maximum) is not int
                 or not 2 <= maximum <= 1000
                 or type(minor) is not int
@@ -1294,6 +2832,7 @@ def _validate_tick_appearance(ax):
             )
             or not ax.get("tick_marks")
             or ax.get("kind", "numeric") not in ("numeric", "categorical")
+            or "depth_projection" in ax
         ):
             raise ChartModelError("chart_model_invalid", "invalid planar tick geometry")
     if "date_tick_unit_pt" in ax and (
@@ -1361,9 +2900,19 @@ def _validate_tick_appearance(ax):
     if "tick_label_spines" in ax:
         inks = ax["tick_label_spines"]
         _keys(inks, chartfields.XY_KEYS, "axes.tick_label_spines")
-        if (
+        if ax.get("kind") == "polar":
+            policy = ax.get("polar")
+            if (
+                not isinstance(policy, dict)
+                or "rulers" not in policy
+                or not inks
+                or any(side != {"x": "top", "y": "left"}[dim] for dim, side in inks.items())
+            ):
+                raise ChartModelError("chart_model_invalid", "invalid polar label colour source")
+        elif (
             not inks
             or ax.get("kind", "numeric") not in ("numeric", "categorical")
+            or "depth_projection" in ax
             or any(
                 side not in (("bottom", "top") if dim == "x" else ("left", "right"))
                 for dim, side in inks.items()
@@ -1372,7 +2921,15 @@ def _validate_tick_appearance(ax):
             raise ChartModelError("chart_model_invalid", "invalid tick label colour source")
     if "tick_marks" in ax:
         groups = ax["tick_marks"]
-        _keys(groups, chartfields.TICK_GROUP_KEYS, "axes.tick_marks")
+        camera = ax.get("depth_projection", {}).get("camera", {})
+        depth_ticks = "z" in spatial_tick_dimensions(camera)
+        _keys(
+            groups,
+            chartfields.DEPTH_TICK_GROUP_KEYS
+            if depth_ticks or "z" in ax.get("linear_ticks", {})
+            else chartfields.TICK_GROUP_KEYS,
+            "axes.tick_marks",
+        )
         for name, marks in groups.items():
             _keys(marks, chartfields.TICK_MARKS_KEYS, "tick marks")
             if (
@@ -1386,8 +2943,11 @@ def _validate_tick_appearance(ax):
             if "color" in marks:
                 ink = _str(marks["color"], "tick mark color")
                 if ink == "spine":
-                    if ax.get("kind", "numeric") not in ("numeric", "categorical") or (
-                        marks.get("near") and marks.get("far")
+                    if (
+                        ax.get("kind", "numeric") not in ("numeric", "categorical")
+                        or "depth_projection" in ax
+                        or name.startswith("z_")
+                        or (marks.get("near") and marks.get("far"))
                     ):
                         raise ChartModelError(
                             "chart_model_invalid", "tick color needs a single source spine"
@@ -1398,7 +2958,8 @@ def _validate_tick_appearance(ax):
                 if prop in marks and _finite(marks[prop], "tick mark " + prop) < 0:
                     raise ChartModelError("chart_model_invalid", "invalid tick mark " + prop)
             if (
-                type(marks.get("near")) is not bool
+                (depth_ticks and name.startswith("z_") and marks.get("far"))
+                or type(marks.get("near")) is not bool
                 or type(marks.get("far")) is not bool
                 or marks.get("direction") not in ("in", "out", "inout")
             ):
@@ -1406,10 +2967,27 @@ def _validate_tick_appearance(ax):
 
 
 def _validate_axis_kind(ax, i):
+    if "spatial_major_grid" in ax:
+        if "camera" not in ax.get("depth_projection", {}) or "gridlines" in ax:
+            raise ChartModelError(
+                "chart_model_invalid", "spatial grid requires a camera and a single pen"
+            )
+        _validate_spatial_grid(ax["spatial_major_grid"], ax["depth_projection"]["camera"])
     if "gridlines" in ax:
-        _validate_gridlines(ax["gridlines"])
+        _validate_gridlines(
+            ax["gridlines"],
+            projected="depth_projection" in ax,
+            base_ticks="z" in ax.get("linear_ticks", {}),
+        )
     if "grid_dash_stroke" in ax:
-        if not ax.get("gridlines"):
+        if (
+            not ax.get("gridlines")
+            or "depth_projection" in ax
+            or (
+                "polar" in ax
+                and (not isinstance(ax["polar"], dict) or "radial_grid" not in ax["polar"])
+            )
+        ):
             raise ChartModelError("chart_model_invalid", "expected planar grid pens")
         _validate_dash_stroke(ax["grid_dash_stroke"], page_units=True)
     if "background" in ax:
@@ -1519,6 +3097,24 @@ def _validate_axis_kind(ax, i):
     kind = ax.get("kind", "numeric")
     if kind not in AXIS_KINDS:
         raise ChartModelError("chart_model_invalid", f"axes[{i}].kind must be one of {AXIS_KINDS}")
+    if (kind == "polar") != ("polar" in ax):
+        raise ChartModelError("chart_model_invalid", "polar axes require a projection policy")
+    if "inner_angular_axis" in ax:
+        pen = ax["inner_angular_axis"]
+        _keys(pen, chartfields.INNER_ANGULAR_AXIS_KEYS, "inner angular axis")
+        if (
+            kind != "polar"
+            or not isinstance(ax.get("polar"), dict)
+            or "bar_inner_ratio" not in ax["polar"]
+            or pen.get("units") not in ("percent", "radius")
+            or type(pen.get("visible")) is not bool
+            or not _is_rgb(_str(pen.get("color"), "angular axis colour"))
+            or _finite(pen.get("linewidth"), "angular axis width") < 0
+        ):
+            raise ChartModelError("chart_model_invalid", "invalid inner angular axis")
+        _finite(pen.get("position"), "angular axis position")
+    if kind == "polar":
+        _validate_polar_axis(ax)
     if "category_column" in ax:
         if (
             kind != "categorical"
@@ -1538,6 +3134,168 @@ def _validate_axis_kind(ax, i):
             raise ChartModelError(
                 "chart_model_invalid", f"axes[{i}].categories must be a non-empty string list"
             )
+
+
+def _validate_polar_axis(ax):
+    _keys(ax, chartfields.POLAR_AXES_KEYS, "polar axes")
+    spec = ax["polar"]
+    if not isinstance(spec, dict):
+        raise ChartModelError("chart_model_invalid", "invalid polar policy")
+    radar = "spoke_column" in spec
+    categories = "angular_category" in spec
+    matrix = "sector_column" in spec
+    bars = "bar_inner_ratio" in spec
+    if "angle_scale" in spec:
+        _keys(spec, chartfields.CALIBRATED_POLAR_AXES_KEYS, "calibrated polar axes")
+        if "radial_grid" in spec:
+            grid = spec["radial_grid"]
+            _keys(grid, chartfields.RADIAL_GRID_KEYS, "radial grid")
+            if (
+                "angular_ticks" not in spec
+                or not ax.get("gridlines")
+                or _finite(grid.get("step"), "radius increment") < 0
+                or (
+                    "count" in grid
+                    and (type(grid["count"]) is not int or not 0 <= grid["count"] <= 65535)
+                )
+                or type(grid.get("minor_count")) is not int
+                or not 0 <= grid["minor_count"] <= 255
+            ):
+                raise ChartModelError("chart_model_invalid", "invalid radial grid")
+        scale = spec["angle_scale"]
+        _keys(scale, chartfields.ANGULAR_SCALE_KEYS, "angular scale")
+        if (
+            _finite(scale.get("period"), "angular period") <= 0
+            or not 0 <= _finite(scale.get("zero_deg"), "angular zero") < 360
+            or type(scale.get("clockwise")) is not bool
+        ):
+            raise ChartModelError("chart_model_invalid", "invalid angular scale")
+        if "angular_ticks" in spec:
+            ticks = spec["angular_ticks"]
+            _keys(ticks, chartfields.ANGULAR_TICKS_KEYS, "angular ticks")
+            if "label_background" in ticks and (not _is_rgb(ticks["label_background"])):
+                raise ChartModelError("chart_model_invalid", "invalid angular label background")
+            if "rim" in ticks:
+                rim = ticks["rim"]
+                _keys(rim, chartfields.ANGULAR_RIM_KEYS, "angular rim")
+                if (
+                    type(rim.get("visible")) is not bool
+                    or not _is_rgb(rim.get("color"))
+                    or _finite(rim.get("linewidth"), "angular rim width") < 0
+                    or any(
+                        level not in rim or rim[level] not in (None, "in", "out", "inout")
+                        for level in ("major", "minor")
+                    )
+                    or not 0
+                    <= _finite(rim.get("outside_label_offset"), "angular outward label offset")
+                    <= 5
+                    or type(rim.get("minor_count")) is not int
+                    or not 0 <= rim["minor_count"] <= 255
+                    or not 0 < _finite(rim.get("length_scale"), "angular mark scale") <= 10
+                    or not 0 < _finite(rim.get("minor_ratio"), "angular minor mark ratio") <= 1
+                ):
+                    raise ChartModelError("chart_model_invalid", "invalid angular rim")
+            end = _finite(ticks.get("end"), "last angular value")
+            step = _finite(ticks.get("step"), "angular tick interval")
+            maximum = ticks.get("max_intervals")
+            automatic = _finite(ticks.get("automatic_step"), "automatic angular interval")
+            if (
+                not 0 < end < scale["period"]
+                or step <= 0
+                or (
+                    "count" in ticks
+                    and (type(ticks["count"]) is not int or not 0 <= ticks["count"] <= 65535)
+                )
+                or type(maximum) is not int
+                or not 1 <= maximum <= 256
+                or not 0 < automatic <= end
+                or end / automatic > maximum
+                or not 0 <= _finite(ticks.get("inset_em"), "angular label inset") <= 20
+                or not 0 <= _finite(ticks.get("mark_offset"), "angular mark offset") <= 5
+            ):
+                raise ChartModelError("chart_model_invalid", "invalid angular ticks")
+    elif bars:
+        _keys(spec, chartfields.RADIAL_BAR_AXES_KEYS, "radial bar axes")
+        if not 0 <= _finite(spec["bar_inner_ratio"], "radial origin") <= 1:
+            raise ChartModelError("chart_model_invalid", "invalid radial origin")
+    elif matrix:
+        _keys(spec, chartfields.MATRIX_POLAR_AXES_KEYS, "matrix polar axes")
+        _str(spec["sector_column"], "sector column")
+        if not _is_rgb(_str(spec.get("rim_color"), "polar rim colour")) or "width" not in ax.get(
+            "tick_marks", {}
+        ).get("x_major", {}):
+            raise ChartModelError("chart_model_invalid", "invalid matrix rim stroke")
+    elif categories:
+        _keys(spec, chartfields.CATEGORICAL_POLAR_KEYS, "axes.polar")
+        period = spec.get("angular_period")
+        if (
+            type(period) is not int
+            or not 2 <= period <= 360
+            or not 0 <= _finite(spec.get("inner_ratio"), "inner radius") <= 1
+            or _finite(spec.get("radial_step"), "radial step") < 1
+            or not float(spec["radial_step"]).is_integer()
+            or not math.isfinite(ax["ylim"][1] - ax["ylim"][0])
+        ):
+            raise ChartModelError("chart_model_invalid", "invalid categorical polar scale")
+        for key in ("angular_category", "radial_category"):
+            _str(spec.get(key), key)
+    elif radar:
+        _keys(spec, chartfields.RADAR_KEYS, "axes.polar")
+        if "rulers" in spec:
+            rulers = spec["rulers"]
+            _keys(rulers, chartfields.POLAR_RULERS_KEYS, "polar rulers")
+            marks = ax.get("tick_marks", {})
+            if (
+                spec.get("label_angle_deg") != 90
+                or not 0 < _finite(rulers.get("length_scale"), "arm scale") <= 10
+                or not 0.001 <= _finite(rulers.get("unit_pt"), "device unit") <= 72
+                or set(marks) != {"x_major", "y_major"}
+                or marks["x_major"]["near"]
+                or marks["y_major"]["far"]
+                or any(not {"width", "length", "color"} <= pen.keys() for pen in marks.values())
+            ):
+                raise ChartModelError("chart_model_invalid", "invalid polar ruler placement")
+            for direction in ("inward", "outward"):
+                if not 0 <= _finite(rulers.get(direction), "ruler clearance") <= 10:
+                    raise ChartModelError("chart_model_invalid", "invalid ruler clearance")
+            for dim in ("x", "y"):
+                offset = rulers.get(dim + "_offset_em")
+                if (
+                    not isinstance(offset, list)
+                    or len(offset) != 2
+                    or any(abs(_finite(v, "ruler label offset")) > 10 for v in offset)
+                ):
+                    raise ChartModelError("chart_model_invalid", "invalid ruler label offset")
+        _str(spec["spoke_column"], "spoke column")
+        step = _finite(spec.get("radial_step"), "radial step")
+        if (
+            step < 0
+            or (not step and "rulers" not in spec)
+            or not math.isfinite(ax["ylim"][1] - ax["ylim"][0])
+        ):
+            raise ChartModelError("chart_model_invalid", "invalid radial step")
+    else:
+        _keys(spec, chartfields.POLAR_INTERVALS_KEYS, "axes.polar")
+        step = _finite(spec.get("angular_step_deg"), "angular step")
+        intervals = spec.get("radial_intervals")
+        if not 1 <= step <= 360 or type(intervals) is not int or not 1 <= intervals <= 100:
+            raise ChartModelError("chart_model_invalid", "invalid polar intervals")
+    angle = (
+        0
+        if categories or matrix or bars or "angle_scale" in spec
+        else _finite(spec.get("label_angle_deg"), "label angle")
+    )
+    if (
+        not 0 <= angle < 360
+        or ax["xlim"] != [0, math.tau]
+        or (not (radar or categories or matrix) and ax["ylim"][0] != 0)
+        or ax["ylim"][1] <= ax["ylim"][0]
+        or ax["xscale"] != "linear"
+        or ax["yscale"] != "linear"
+        or ax["invert_x"]
+        or ax["invert_y"]
+    ):
+        raise ChartModelError("chart_model_invalid", "invalid full-circle polar axes")
 
 
 def _validate_texts(model, axes_by_id):
@@ -1561,6 +3319,37 @@ def _validate_texts(model, axes_by_id):
                 _validate_caption_part(part)
             if page_caption(parts, {}) != item.get("text"):
                 raise ChartModelError("chart_model_invalid", "worksheet caption fallback differs")
+        if "font_cell_anchor" in item:
+            anchor = item["font_cell_anchor"]
+            _keys(anchor, chartfields.FONT_CELL_ANCHOR_KEYS, "font cell anchor")
+            if (
+                "font_cell_edge" not in item
+                or _str(anchor.get("axes"), "font cell axes") not in axes_by_id
+            ):
+                raise ChartModelError("chart_model_invalid", "invalid font cell anchor")
+            for dim in ("x", "y"):
+                _finite(anchor.get(dim), "font cell coordinate")
+        if "base_tick_clearance" in item:
+            clear = item["base_tick_clearance"]
+            _keys(clear, chartfields.BASE_TICK_CLEARANCE_KEYS, "base tick clearance")
+            axis = axes_by_id.get(_str(clear.get("axes"), "tick clearance axes"))
+            if (
+                item.get("font_cell_edge") != "top"
+                or (
+                    "font_cell_anchor" in item
+                    and item["font_cell_anchor"]["axes"] != clear.get("axes")
+                )
+                or _finite(clear.get("unit_pt"), "device unit") <= 0
+                or not axis
+                or axis.get("kind") != "ternary"
+                or "z" not in axis.get("linear_ticks", {})
+            ):
+                raise ChartModelError("chart_model_invalid", "invalid base tick clearance")
+        if "font_cell_edge" in item and (
+            item["font_cell_edge"] not in ("top", "bottom")
+            or {"series_end", "data_anchor", "bar_value", "cell_value"}.intersection(item)
+        ):
+            raise ChartModelError("chart_model_invalid", "invalid page text font cell")
         if "end_at_right" in item and (
             item["end_at_right"] is not True or "series_end" not in item
         ):
@@ -1624,7 +3413,17 @@ def _validate_texts(model, axes_by_id):
                 or _str(anchor.get("axes"), "text axes") not in axes_by_id
             ):
                 raise ChartModelError("chart_model_invalid", "invalid text data anchor")
-            if "row" in anchor:
+            if "sample" in anchor:
+                _keys(anchor, chartfields.SAMPLE_PERCENTILE_LABEL_KEYS, "sample percentile label")
+                if "decimal_places" in anchor:
+                    _validate_number_format({"mode": "fixed", "digits": anchor["decimal_places"]})
+                _str(anchor["sample"], "sample column")
+                _finite(anchor.get("y"), "label position")
+                if (
+                    "axis_fraction" in anchor and anchor["axis_fraction"] is not True
+                ) or not 0 <= _finite(anchor.get("percentile"), "percentile") <= 100:
+                    raise ChartModelError("chart_model_invalid", "invalid sample percentile label")
+            elif "row" in anchor:
                 _keys(anchor, chartfields.WORKSHEET_TEXT_ANCHOR_KEYS, "worksheet text anchor")
                 if type(anchor["row"]) is not int or anchor["row"] < 0 or item.get("text") != "":
                     raise ChartModelError("chart_model_invalid", "invalid worksheet label row")
@@ -1677,6 +3476,25 @@ def _validate_texts(model, axes_by_id):
 
 
 def _validate_ranges(model, axes_by_id, text_ids):
+    if "translated_range" in model:
+        link = model["translated_range"]
+        _keys(link, chartfields.TRANSLATED_RANGE_KEYS, "translated range")
+        dim = link.get("dimension")
+        parent, child = (_str(link.get(k), k) for k in ("parent", "child"))
+        if (
+            dim not in ("x", "y")
+            or parent == child
+            or any(
+                k not in axes_by_id
+                or axes_by_id[k].get("kind", "numeric") != "numeric"
+                or axes_by_id[k][dim + "scale"] != "linear"
+                for k in (parent, child)
+            )
+            or "range_views" in model
+            or "shared_x_ranges" in model
+        ):
+            raise ChartModelError("chart_model_invalid", "invalid translated range")
+        _finite(link.get("offset"), "axis offset")
     if "shared_x_ranges" in model:
         groups = model["shared_x_ranges"]
         if not isinstance(groups, list) or not groups or "range_views" in model:
@@ -1742,6 +3560,10 @@ def _validate_ranges(model, axes_by_id, text_ids):
 
 
 def _validate_worksheet_links(model, columns):
+    for ax in model["axes"]:
+        floor = ax.get("depth_projection", {}).get("camera", {}).get("floor_axes", {})
+        if any(entry["column"] not in columns for entry in floor.get("headers", ())):
+            raise ChartModelError("chart_model_invalid", "unknown depth label column")
     if "column_differences" in model:
         differences = model["column_differences"]
         if (
@@ -1790,8 +3612,14 @@ def _validate_worksheet_links(model, columns):
                 _str(value, "column metadata text")
 
 
-def _validate_columns(columns, series):
+def _validate_columns(columns, series, tables):
     nullable_columns = set()
+    # A table can have intentionally blank cells. Plots sharing these
+    # columns still require an explicit missing-data policy.
+    if isinstance(tables, list):
+        for table in tables:
+            if isinstance(table, dict) and isinstance(table.get("columns"), list):
+                nullable_columns.update(k for k in table["columns"] if isinstance(k, str))
     for item in series:
         if not isinstance(item, dict):
             continue
@@ -1801,6 +3629,12 @@ def _validate_columns(columns, series):
             for key in ("x", "y", "y2"):
                 if isinstance(item.get(key), str):
                     nullable_columns.add(item[key])
+        cells = item.get("square_cells")
+        if isinstance(cells, dict):
+            for key in ("scale", "label"):
+                column = cells.get(key)
+                if isinstance(column, dict) and isinstance(column.get("column"), str):
+                    nullable_columns.add(column["column"])
     columns_with_gaps = set()
     for name, col in columns.items():
         _str(name, "dataset column name")
@@ -1823,10 +3657,57 @@ def _validate_columns(columns, series):
 
 def _validate_axis_columns(axes, columns, sources, available_titles):
     for ax in axes:
+        if "mean_markers" in ax:
+            spec = ax["mean_markers"]
+            _keys(spec, chartfields.MEAN_MARKERS_KEYS, "mean markers")
+            if (
+                ax.get("kind", "numeric") != "numeric"
+                or type(spec.get("visible")) is not bool
+                or spec.get("marker") not in ("s", "o", "^", "v", "D")
+                or _finite(spec.get("markersize"), "mean marker size") <= 0
+                or ("markeredgewidth" in spec) == ("edge_width_ratio" in spec)
+                or not 0
+                <= _finite(spec.get("edge_width_ratio", 0), "relative marker edge width")
+                <= 1
+                or _finite(spec.get("markeredgewidth", 0), "marker edge width") < 0
+                or not isinstance(spec.get("samples"), list)
+                or not spec["samples"]
+            ):
+                raise ChartModelError("chart_model_invalid", "invalid mean markers")
+            for prop, special in (("markeredgecolor", "auto"), ("markerfacecolor", "none")):
+                value = spec.get(prop)
+                if value != special and (not _is_rgb(value)):
+                    raise ChartModelError("chart_model_invalid", "invalid mean marker ink")
+            for sample in spec["samples"]:
+                _keys(sample, chartfields.MEAN_MARKER_KEYS, "mean marker")
+                _finite(sample.get("x"), "mean marker x")
+                owner = _str(sample.get("edge_series"), "mean marker edge source")
+                source = sources.get(owner)
+                if not source or source["kind"] != "band" or source["axes"] != ax["id"]:
+                    raise ChartModelError("chart_model_invalid", "invalid mean marker edge source")
+                column = _str(sample.get("column"), "mean marker column")
+                if not columns.get(column) or any(
+                    type(v) not in (int, float) for v in columns[column]
+                ):
+                    raise ChartModelError(
+                        "chart_data_invalid", "mean marker requires numeric observations"
+                    )
+                if "cache" in sample:
+                    cache = sample["cache"]
+                    _keys(cache, chartfields.CACHED_MEAN_KEYS, "cached mean")
+                    _finite(cache.get("value"), "cached mean")
+                    if not isinstance(cache.get("digest"), str) or not re.fullmatch(
+                        "[0-9a-f]{64}", cache["digest"]
+                    ):
+                        raise ChartModelError("chart_model_invalid", "invalid cached mean identity")
         if "bound_guides" in ax:
             bounds = ax["bound_guides"]
             _keys(bounds, chartfields.AXIS_BOUNDARY_GUIDES_KEYS, "axis boundary guides")
-            if not bounds or ax.get("kind", "numeric") not in ("numeric", "categorical"):
+            if (
+                not bounds
+                or ax.get("kind", "numeric") not in ("numeric", "categorical")
+                or "depth_projection" in ax
+            ):
                 raise ChartModelError("chart_model_invalid", "invalid axis boundary guides")
             for pen in bounds.values():
                 _validate_grid_pen(pen, "axis boundary guide pen")
@@ -1834,6 +3715,7 @@ def _validate_axis_columns(axes, columns, sources, available_titles):
             guides = ax["power_guides"]
             if (
                 ax.get("kind", "numeric") != "numeric"
+                or "depth_projection" in ax
                 or not isinstance(guides, list)
                 or not 1 <= len(guides) <= 256
             ):
@@ -1858,7 +3740,7 @@ def _validate_axis_columns(axes, columns, sources, available_titles):
         if "identity_line" in ax:
             guide = ax["identity_line"]
             _keys(guide, chartfields.IDENTITY_LINE_KEYS, "identity line")
-            if ax.get("kind", "numeric") != "numeric":
+            if ax.get("kind", "numeric") != "numeric" or "depth_projection" in ax:
                 raise ChartModelError(
                     "chart_model_invalid", "identity line requires Cartesian axes"
                 )
@@ -1892,6 +3774,16 @@ def _validate_axis_columns(axes, columns, sources, available_titles):
                 raise ChartModelError(
                     "chart_data_invalid", "categorical axis requires a text column"
                 )
+        if "angular_category" in ax.get("polar", {}):
+            policy = ax["polar"]
+            category_columns = [
+                columns.get(policy[k]) for k in ("angular_category", "radial_category")
+            ]
+            if any(
+                not col or not all(isinstance(v, str) and v for v in col) or len(set(col)) > 1024
+                for col in category_columns
+            ) or len(category_columns[0]) != len(category_columns[1]):
+                raise ChartModelError("chart_data_invalid", "invalid polar category rows")
         if "y_category_column" in ax:
             key = ax["y_category_column"]
             if ax["yscale"] != "linear" or not isinstance(key, str):
@@ -1901,6 +3793,26 @@ def _validate_axis_columns(axes, columns, sources, available_titles):
                 raise ChartModelError(
                     "chart_data_invalid", "categorical Y axis requires a text column"
                 )
+        if "tick_label_table" in ax:
+            table = ax["tick_label_table"]
+            _keys(table, chartfields.TICK_LABEL_TABLE_KEYS, "tick label table")
+            names, keys = table.get("labels"), table.get("columns")
+            content = table.keys() - {"labels", "columns", "padding_em"}
+            if (
+                not isinstance(names, list)
+                or not 0 < len(names) <= 1024
+                or not isinstance(keys, list)
+                or len(names) != len(keys)
+                or ax["xscale"] != "linear"
+                or ax.get("kind", "numeric") != "numeric"
+                or any(not isinstance(label, str) for label in names)
+                or _finite(table.get("padding_em", 0), "tick label table padding") < 0
+                or content not in ({"text"}, {"prefix", "suffix"})
+                or any(not isinstance(table[k], str) for k in content)
+            ):
+                raise ChartModelError("chart_model_invalid", "invalid tick label table")
+            if any(not isinstance(k, str) or k not in columns for k in keys):
+                raise ChartModelError("chart_data_invalid", "missing tick label table input")
         if "row_tick_labels" in ax:
             _keys(ax["row_tick_labels"], chartfields.XY_KEYS, "worksheet tick labels")
             for dim, key in ax["row_tick_labels"].items():
@@ -2001,13 +3913,106 @@ def _validate_column_views(model, columns):
             raise ChartModelError("chart_data_invalid", "column view differs from its source rows")
 
 
-def _validate_series(model, axes_by_id, sources, members_by_axis, columns_with_gaps, grid_widths):
+def _validate_tables(model, columns, axes_by_id):
+    tables = model.get("tables", [])
+    if not isinstance(tables, list):
+        raise ChartModelError("chart_model_invalid", "page tables must be a list")
+    table_ids = set()
+    cell_count = 0
+    for table in tables:
+        _keys(table, chartfields.PAGE_TABLE_KEYS, "page table")
+        key = _str(table.get("id"), "table id")
+        if not _ID_RE.fullmatch(key):
+            raise ChartModelError("chart_model_invalid", "invalid table id")
+        if key in table_ids:
+            raise ChartModelError("chart_duplicate_id", "duplicate table id")
+        table_ids.add(key)
+        _str(table.get("node"), "table node")
+        if "axes" in table and _str(table["axes"], "table axes") not in axes_by_id:
+            raise ChartModelError("chart_model_invalid", "unknown table axes")
+        if "number_format" in table and table["number_format"] != chartfields.PAGE_TABLE_FORMAT:
+            raise ChartModelError("chart_model_invalid", "unknown table number format")
+        rect = table.get("rect")
+        if not isinstance(rect, list) or len(rect) != 4:
+            raise ChartModelError("chart_model_invalid", "invalid table rectangle")
+        for v in rect:
+            _finite(v, "table rectangle")
+        if min(rect[2:]) <= 0:
+            raise ChartModelError("chart_model_invalid", "empty table rectangle")
+        keys = table.get("columns")
+        if (
+            not isinstance(keys, list)
+            or not keys
+            or not all(isinstance(k, str) and k in columns for k in keys)
+        ):
+            raise ChartModelError("chart_model_invalid", "unknown table data column")
+        if (
+            len(set(keys)) != len(keys)
+            or len({len(columns[k]) for k in keys}) != 1
+            or not columns[keys[0]]
+        ):
+            raise ChartModelError("chart_model_invalid", "invalid table columns")
+        cell_count += len(keys) * len(columns[keys[0]])
+        if cell_count > MAX_TABLE_CELLS:
+            raise ChartModelError("chart_model_invalid", "page table cell budget exceeded")
+        if "merged_rows" in table:
+            merged = table["merged_rows"]
+            rows = len(columns[keys[0]])
+            if (
+                len(keys) < 3
+                or not isinstance(merged, list)
+                or not 1 <= len(merged) <= rows
+                or any(type(r) is not int or not 0 <= r < rows for r in merged)
+                or merged != sorted(set(merged))
+                or any(columns[k][r] != "" for r in merged for k in keys[2:])
+            ):
+                raise ChartModelError("chart_model_invalid", "invalid table row spans")
+        widths = table.get("widths")
+        if (
+            not isinstance(widths, list)
+            or len(widths) != len(keys)
+            or not all(_finite(v, "table column width") > 0 for v in widths)
+        ):
+            raise ChartModelError("chart_model_invalid", "invalid table column widths")
+        if not math.isfinite(sum(widths)):
+            raise ChartModelError("chart_model_invalid", "unbounded table width")
+        if not _is_rgb(_str(table.get("facecolor"), "table facecolor")):
+            raise ChartModelError("chart_model_invalid", "invalid table facecolor")
+
+
+def _validate_projection_labels(axes, columns):
+    for ax in axes:
+        if "spoke_column" in ax.get("polar", {}):
+            labels = columns.get(ax["polar"]["spoke_column"])
+            if (
+                not labels
+                or not 3 <= len(labels) <= 360
+                or not all(isinstance(v, str) and v for v in labels)
+            ):
+                raise ChartModelError("chart_data_invalid", "radar requires worksheet spoke labels")
+    if any(
+        ("column" in t and t["column"] not in columns)
+        or ("worksheet_label" in t and t["worksheet_label"]["column"] not in columns)
+        for ax in axes
+        for t in ax.get("spatial_titles", ())
+    ):
+        raise ChartModelError("chart_data_invalid", "missing spatial title column")
+
+
+def _validate_series(
+    model, axes_by_id, sources, members_by_axis, columns_with_gaps, grid_widths, grids_with_gaps
+):
     """Validate references before dispatching to the plot-specific checks in draw order."""
     columns = model["dataset"]["columns"]
+    grids = model["dataset"].get("grids", {})
+    views = model.get("column_views", {})
     series = model["series"]
     styles = _StyleSources()
     bars = _BarSources()
     grouped_scatters = {}
+    summary_targets = set()
+    summary_inputs = set()
+    contour_budget = chartfields.MAX_CONTOUR_CELLS
     for i, sr in enumerate(series):
         s_id = sr["id"]
         axis = axes_by_id[sr["axes"]]
@@ -2029,11 +4034,13 @@ def _validate_series(model, axes_by_id, sources, members_by_axis, columns_with_g
                         "chart_data_invalid",
                         f"series[{i}].{key} {sr.get(key)!r} is not a dataset column",
                     )
+        projection = series_projection(axes_by_id, sr["axes"])
         if "row_x_start" in sr:
             if (
                 type(sr["row_x_start"]) is not int
                 or not 1 <= sr["row_x_start"] <= 2**31
                 or sr["kind"] not in ("bar", "line", "scatter")
+                or projection
                 or axis.get("kind", "numeric") != "numeric"
                 or axis["xscale"] != "linear"
                 or "x" not in axis.get("row_tick_labels", {})
@@ -2046,7 +4053,42 @@ def _validate_series(model, axes_by_id, sources, members_by_axis, columns_with_g
             ):
                 raise ChartModelError("chart_data_invalid", "unaligned worksheet rows")
         if "missing_rows" in sr or "skip_missing" in sr:
-            _validate_missing_rows(sr, axis, columns)
+            _validate_missing_rows(sr, axis, columns, projection)
+        if "bar_volume" in sr or "bar_plane" in sr:
+            _validate_solid_shape(sr)
+        if "bar_volume" in sr:
+            bars.volume(sr, axis, columns, style, projection)
+        elif "bar_plane" in sr:
+            bars.plane(sr, axis, columns, style, projection)
+        elif "height_surface" in sr:
+            _validate_height_surface(sr, axis, grids, projection, sole_series)
+        elif projection and _solid_top_line(sr):
+            _keys(sr, chartfields.COLUMN_TOP_SERIES_KEYS, "spatial column tops")
+            _keys(sr["bar_anchor"], chartfields.COLUMN_TOP_ANCHOR_KEYS, "spatial column anchor")
+        elif projection:
+            if "source" not in projection:
+                raise ChartModelError(
+                    "chart_model_invalid", "curve requires a worksheet depth source"
+                )
+            spatial = "camera" in projection
+            if sr["kind"] not in (
+                ("line", "errorbar", "band") if spatial else ("line", "band")
+            ) or not isinstance(sr.get("y"), str):
+                raise ChartModelError("chart_model_invalid", "depth planes require curves")
+            _keys(
+                sr,
+                chartfields.SPATIAL_CURVE_KEYS if spatial else chartfields.PROJECTED_CURVE_KEYS,
+                "projected curve",
+            )
+            series_depth(
+                projection,
+                model.get("column_metadata", {}),
+                sr["y"],
+            )
+        if "interval_scale_source" in sr or "stroke_scale" in sr:
+            _validate_interval_scale(sr, axis, sources, style)
+        if "square_cells" in sr:
+            _validate_square_cells(sr, columns, axis)
         if "marker_geometry" in sr or "connection" in sr:
             _validate_line_geometry(sr, axis, columns, style)
         if "event_span" in sr:
@@ -2073,25 +4115,72 @@ def _validate_series(model, axes_by_id, sources, members_by_axis, columns_with_g
             if sr["kind"] != "line":
                 raise ChartModelError("chart_model_invalid", "Y displacement requires a line")
             _finite(sr["y_offset"], f"series[{i}].y_offset")
-        _validate_series_coordinates(sr, axis, columns, columns_with_gaps)
+        if "raster_extent" in sr or "image_spec" in sr:
+            _validate_raster_style(sr, axis, style, projection, sole_series)
+            if "contour_axes" in sr.get("image_spec", {}):
+                grid = grids[sr["grid"]]
+                width = grid_widths[sr["grid"]]
+                contour_budget -= (
+                    width * len(grid["values"]) * (len(sr["image_spec"]["levels"]) + 1)
+                )
+                if contour_budget < 0:
+                    raise ChartModelError("chart_data_invalid", "contour grid budget exceeded")
+                _validate_contour_axes(sr, axis, grid, width)
+                if sr["grid"] in grids_with_gaps:
+                    raise ChartModelError(
+                        "chart_data_invalid", "contour grid needs dense finite samples"
+                    )
+        if sr["kind"] == "chord" or "chord" in sr:
+            _validate_chord(
+                sr,
+                columns,
+                axis,
+                projected=bool(projection),
+                sole_series=sole_series,
+            )
+        if sr["kind"] == "pie" or "pie" in sr:
+            _validate_pie(sr, axis, columns, style, sole_series)
+        _validate_series_coordinates(sr, axis, columns, columns_with_gaps, grids, grid_widths)
         bars.layout(sr, axis, columns)
+        region = sr.get("region")
+        radar = isinstance(region, dict) and region.get("shape") == "radar_polygon"
+        _validate_polar_series(sr, axis, columns, grids, grid_widths, radar)
+        _validate_ternary_series(sr, axis, columns)
+        if "sample_means" in sr or "percentile_guide" in sr:
+            _validate_sample_guides(sr, axis, columns)
+        if "sample_histogram" in sr or "histogram_normal" in sr:
+            _validate_histogram(sr, axis, columns)
+        if "notched_box" in sr or "quartile_box" in sr:
+            _validate_box_component(sr, axis, columns)
+        if "box_summary" in sr or "stored_box_summary" in sr:
+            _validate_box_summary(sr, columns, views, summary_inputs, summary_targets)
         if "row_groups" in sr:
             _validate_row_groups(sr, axis, axes_by_id, columns, style, grouped_scatters)
         if "bridge" in sr:
             _validate_bridge(sr, axis, columns, style, sole_series)
         if "signed_fill" in sr:
             _validate_signed_fill(sr, columns, style)
-        if "width_column" in sr:
+        contour = sr["kind"] == "contour"
+        if contour != ("contour_scale" in sr):
+            raise ChartModelError(
+                "chart_model_invalid", "a contour needs a scalar column and levels"
+            )
+        if "stroke_scale" in sr or "point_scale" in sr or contour:
+            _validate_mapped_scale(sr, axis, columns, style, sources, contour)
+        if "width_column" in sr or "fill_scale" in sr:
             _validate_bar_scale(sr, axis, columns, style)
-        styles.validate(sr, style)
+        styles.validate(sr, style, radar)
         if "dash_stroke" in sr:
-            if sr["kind"] != "line" or "row_groups" in sr:
+            if sr["kind"] != "line" or any(
+                key in sr for key in ("row_groups", "stroke_scale", "sample_means")
+            ):
                 raise ChartModelError("chart_model_invalid", "invalid dash stroke owner")
             _validate_dash_stroke(sr["dash_stroke"], page_units=True)
         if (
             sr["kind"] in ("scatter", "line")
             and not sr.keys() - chartfields.ERROR_SYMBOL_SERIES_KEYS
             and "marker_stride" not in style
+            and not projection
         ):
             styles.symbol_parents[s_id] = sr
         if "error_anchor" in sr:
@@ -2129,7 +4218,7 @@ def _validate_series(model, axes_by_id, sources, members_by_axis, columns_with_g
         if "bar_anchor" in sr:
             bars.anchor(sr, style)
         if "anchored_stack" in sr:
-            _validate_anchored_stack(sr, axis, columns, style)
+            _validate_anchored_stack(sr, axis, columns, style, projection)
         if "indexed_stack" in sr:
             bars.indexed_stack(sr, axis, columns, style)
         if sr["kind"] in ("bar", "errorbar") and "yerr" in sr:
@@ -2147,7 +4236,11 @@ def _validate_series(model, axes_by_id, sources, members_by_axis, columns_with_g
                     "chart_data_invalid",
                     f"series[{i}] error magnitudes must be aligned and nonnegative",
                 )
-        if sr["kind"] == "region" or "region" in sr:
+        if (
+            not radar
+            and (sr["kind"] == "region" or "region" in sr)
+            and not {"notched_box", "quartile_box"}.intersection(sr)
+        ):
             _validate_region_series(sr, axis, columns, style, grouped_scatters)
         _validate_band(sr, axis, columns, i)
         _validate_series_style(sr, axis, columns, style, i)
@@ -2159,17 +4252,23 @@ def _validate_series(model, axes_by_id, sources, members_by_axis, columns_with_g
             if (
                 not center
                 or center["kind"] != "scatter"
-                or {"bar_anchor", "y_offset"}.intersection(center)
+                or {"ternary", "bar_anchor", "y_offset"}.intersection(center)
                 or any(center[key] != sr[key] for key in ("axes", "x", "y"))
             ):
                 raise ChartModelError(
                     "chart_model_invalid", "region centre markers must share its coordinates"
                 )
 
+    differences = model.get("column_differences", {})
+    formula_columns = set(differences) | {k for pair in differences.values() for k in pair}
+    if (summary_inputs | formula_columns) & summary_targets or summary_targets & {
+        view["column"] for view in views.values()
+    }:
+        raise ChartModelError("chart_data_invalid", "box summary inputs must be observations")
     bars.verify_clearances()
 
 
-def _validate_missing_rows(sr, axis, columns):
+def _validate_missing_rows(sr, axis, columns, projection):
     if "missing_rows" in sr:
         if (
             sr["missing_rows"] not in ("break", "connect", "close")
@@ -2177,6 +4276,7 @@ def _validate_missing_rows(sr, axis, columns):
             and sr["kind"] != "line"
             or sr["kind"] not in ("line", "scatter", "band")
             or axis.get("kind", "numeric") != "numeric"
+            or projection
             or "connection" in sr
             and (sr["connection"] != "bspline" or sr["missing_rows"] == "close")
             or sr.keys() - chartfields.MISSING_ROWS_SERIES_KEYS
@@ -2185,9 +4285,17 @@ def _validate_missing_rows(sr, axis, columns):
                 "chart_model_invalid", "missing rows require an ordinary numeric curve"
             )
     if "skip_missing" in sr:
-        raise ChartModelError(
-            "chart_model_invalid", "missing-row selection requires a spatial curve"
-        )
+        if (
+            sr["skip_missing"] is not True
+            or not projection
+            or "camera" not in projection
+            or sr["kind"] not in ("line", "band")
+            or sr["kind"] == "band"
+            and sr.get("to_axis_floor") is not True
+        ):
+            raise ChartModelError(
+                "chart_model_invalid", "missing-row selection requires a spatial curve"
+            )
     xy = columns[sr["x"]], columns[sr["y"]]
     if (
         not xy[0]
@@ -2199,6 +4307,35 @@ def _validate_missing_rows(sr, axis, columns):
         closed_paths(*xy)
 
 
+def _validate_solid_shape(sr):
+    if "bar_volume" in sr:
+        _keys(sr["bar_volume"], chartfields.BAR_VOLUME_KEYS, "spatial interval footprint")
+    if spec := sr.get("bar_volume") or solid_bar_plane(sr):
+        if "shape_source" in spec and (
+            "shape" in spec
+            or "width_source" not in spec
+            or spec["shape_source"] != spec["width_source"]
+        ):
+            raise ChartModelError("chart_model_invalid", "unresolved spatial shape owner")
+        if "shape" in spec and spec["shape"] not in VOLUME_SHAPES:
+            raise ChartModelError("chart_model_invalid", "unknown spatial column shape")
+        if "face_shading" in spec:
+            shades = spec["face_shading"]
+            if (
+                not isinstance(shades, list)
+                or len(shades) != 3
+                or any(
+                    not isinstance(pair, list)
+                    or len(pair) != 2
+                    or any(not 0 <= _finite(value, "face intensity") <= 1 for value in pair)
+                    for pair in shades
+                )
+            ):
+                raise ChartModelError("chart_model_invalid", "invalid spatial face shading")
+        if "face_inset" in spec and not 0 <= _finite(spec["face_inset"], "face inset") <= 1:
+            raise ChartModelError("chart_model_invalid", "invalid spatial face inset")
+
+
 class _BarSources:
     """Earlier bars supply widths and coordinates. Error-bar clearances can point forward."""
 
@@ -2206,8 +4343,121 @@ class _BarSources:
         self.stack_axes = {}
         self.stack_owners = {}
         self.indexed_bars = {}
+        self.volume_widths = {}
+        self.plane_widths = {}
+        self.solid_planes = set()
         self.anchored_markers = {}
         self.clearances = []
+
+    def volume(self, sr, axis, columns, style, projection):
+        spec = sr["bar_volume"]
+        if "height_colors" in spec:
+            colors = spec["height_colors"]
+            if (
+                not isinstance(colors, list)
+                or not 2 <= len(colors) <= 256
+                or not all(_is_rgb(c) for c in colors)
+            ):
+                raise ChartModelError("chart_model_invalid", "invalid spatial colour ramp")
+        _keys(style, chartfields.BAR_VOLUME_STYLE_KEYS, "spatial interval style")
+        _keys(sr, chartfields.BAR_VOLUME_SERIES_KEYS, "spatial interval")
+        if (
+            not projection
+            or "camera" not in projection
+            or "source" in projection
+            or sr["kind"] != "bar"
+            or ("width_fraction" in spec) == ("width_source" in spec)
+            or "depth_axis" in spec
+            and (spec["depth_axis"] != "secondary" or "secondary_z" not in projection)
+            or axis.get("xscale") != "linear"
+            or axis.get("yscale") != "linear"
+            or "width_fraction" in spec
+            and not 0 < _finite(spec["width_fraction"], "bar footprint fraction") <= 1
+        ):
+            raise ChartModelError("chart_model_invalid", "invalid spatial interval")
+        xy = [
+            columns.get(_str(key, "spatial coordinate"))
+            for key in (sr.get("x"), spec.get("y_column"), sr.get("y"))
+        ]
+        if (
+            not all(xy)
+            or len({len(c) for c in xy}) != 1
+            or axis.get("y_category_column", spec["y_column"]) != spec["y_column"]
+            or any(isinstance(v, str) for v in xy[2])
+            or any(
+                any(isinstance(v, str) for v in cells) and name != axis.get(binding)
+                for cells, name, binding in (
+                    (xy[0], sr["x"], "category_column"),
+                    (xy[1], spec["y_column"], "y_category_column"),
+                )
+            )
+        ):
+            raise ChartModelError("chart_data_invalid", "unaligned spatial interval coordinates")
+        coordinates = (sr["axes"], sr["x"], spec["y_column"])
+        if "cell_grid" in spec:
+            _validate_matrix_columns(sr, spec, columns)
+        if "stack_by" in spec and (
+            spec["stack_by"] not in ("comment", "all")
+            or "baseline_column" in sr
+            or "depth_axis" in spec
+            or "height_colors" in spec
+        ):
+            raise ChartModelError("chart_model_invalid", "invalid spatial stack")
+        coordinates += (spec.get("stack_by"),)
+        if "width_fraction" in spec:
+            self.volume_widths[sr["id"]] = coordinates
+        elif self.volume_widths.get(_str(spec["width_source"], "bar width owner")) != coordinates:
+            raise ChartModelError("chart_model_invalid", "unresolved spatial footprint owner")
+
+    def plane(self, sr, axis, columns, style, projection):
+        plane = sr["bar_plane"]
+        _keys(plane, chartfields.BAR_PLANE_KEYS, "spatial bar plane")
+        _keys(sr, chartfields.BAR_PLANE_SERIES_KEYS, "spatial bar")
+        if (
+            not projection
+            or "camera" not in projection
+            or "source" in projection
+            or sr["kind"] != "bar"
+            or plane.get("axes") not in ("xy", "xz")
+            or axis.get("xscale") != "linear"
+            or axis.get("yscale") != "linear"
+            or ("width_fraction" in plane) == ("width_source" in plane)
+            or {"bar_width", "bar_width_fraction"} & style.keys()
+        ):
+            raise ChartModelError("chart_model_invalid", "invalid spatial bar plane")
+        _finite(plane.get("position"), "fixed plane coordinate")
+        coordinates = (sr["axes"], sr["x"])
+        if "width_fraction" in plane:
+            if not 0 <= _finite(plane["width_fraction"], "bar spacing fraction") <= 1:
+                raise ChartModelError("chart_model_invalid", "invalid spatial bar width")
+            self.plane_widths[sr["id"]] = coordinates
+        elif self.plane_widths.get(_str(plane["width_source"], "bar width owner")) != coordinates:
+            raise ChartModelError("chart_model_invalid", "unresolved shared spatial bar width")
+        solid = solid_bar_plane(sr)
+        if solid:
+            if plane["axes"] != "xy" or (
+                "shape_source" in plane and plane["shape_source"] not in self.solid_planes
+            ):
+                raise ChartModelError("chart_model_invalid", "invalid solid bar plane")
+            if "depth_width" in plane and _finite(plane["depth_width"], "bar footprint depth") < 0:
+                raise ChartModelError("chart_model_invalid", "negative bar footprint depth")
+            self.solid_planes.add(sr["id"])
+            self.indexed_bars[sr["id"]] = (sr["axes"], sr["x"], sr["y"])
+        elif any(key in plane for key in ("depth_width", "face_inset", "face_shading")):
+            raise ChartModelError("chart_model_invalid", "face geometry requires solid bars")
+        xs, ys = columns.get(sr["x"], []), columns.get(sr.get("y"), [])
+        if (
+            not xs
+            or len(xs) != len(ys)
+            or any(isinstance(v, str) for v in ys)
+            or (
+                not solid
+                or sr["x"]
+                not in (axis.get("row_tick_labels", {}).get("x"), axis.get("category_column"))
+            )
+            and any(isinstance(v, str) for v in xs)
+        ):
+            raise ChartModelError("chart_data_invalid", "unaligned spatial bar coordinates")
 
     def layout(self, sr, axis, columns):
         if "orientation" in sr:
@@ -2284,6 +4534,7 @@ class _BarSources:
             colors = sr["bar_gradient"]
             if (
                 sr.get("orientation") != "horizontal"
+                or "fill_scale" in sr
                 or not isinstance(colors, list)
                 or not 2 <= len(colors) <= 256
                 or not all(_is_rgb(c) for c in colors)
@@ -2330,7 +4581,15 @@ class _BarSources:
             or (
                 "color" in anchor
                 and (
-                    not (anchor["color"] == "edge" and sr["kind"] == "errorbar") or "color" in style
+                    not (
+                        (anchor["color"] == "edge" and sr["kind"] == "errorbar")
+                        or (
+                            anchor["color"] == "face"
+                            and sr["kind"] == "line"
+                            and anchor["series"] in self.solid_planes
+                        )
+                    )
+                    or "color" in style
                 )
             )
         ):
@@ -2392,6 +4651,66 @@ class _BarSources:
             raise ChartModelError("chart_model_invalid", "unknown error marker on this column")
 
 
+def _validate_height_surface(sr, axis, grids, projection, sole_series):
+    _keys(sr, chartfields.HEIGHT_SURFACE_SERIES_KEYS, "matrix height surface")
+    spec = sr.get("image_spec")
+    surface = sr["height_surface"]
+    _keys(surface, chartfields.HEIGHT_SURFACE_KEYS, "matrix height surface")
+    walls = surface.get("walls", [])
+    if (
+        (
+            "walls" in surface
+            and (
+                not isinstance(walls, list)
+                or len(walls) != 2
+                or not all(c == "none" or _is_rgb(c) for c in walls)
+            )
+        )
+        or sr["kind"] != "image"
+        or not sole_series
+        or "view" not in (projection or {}).get("camera", {})
+        or not isinstance(spec, dict)
+        or axis.get("kind", "numeric") != "numeric"
+        or axis["xscale"] != "linear"
+        or axis["yscale"] != "linear"
+        or "right_y_of" in axis
+        or {"cell_gaps", "cell_groups", "masked_value"}.intersection(spec)
+        or "labels" in grids[sr["grid"]]
+    ):
+        raise ChartModelError("chart_model_invalid", "invalid matrix height surface")
+
+
+def _validate_interval_scale(sr, axis, sources, style):
+    if "interval_scale_source" in sr:
+        source = _str(sr["interval_scale_source"], "interval colour scale")
+        owner = sources.get(source)
+        keys = (
+            chartfields.INTERVAL_BAND_KEYS
+            if sr["kind"] == "band"
+            else chartfields.INTERVAL_LINE_KEYS
+        )
+        if (
+            not owner
+            or "stroke_scale" not in owner
+            or owner["axes"] != sr["axes"]
+            or "depth_projection" not in axis
+            or sr["kind"] not in ("line", "band")
+            or (sr["kind"] == "band" and not sr.get("to_axis_floor"))
+            or sr.keys() - keys
+            or style.keys() - chartfields.LINE_ALPHA_STYLE_KEYS
+        ):
+            raise ChartModelError("chart_model_invalid", "unresolved interval colour scale")
+    if "stroke_scale" in sr and "depth_projection" in axis:
+        if (
+            not isinstance(sr["stroke_scale"], dict)
+            or sr["stroke_scale"].get("column") != sr["y"]
+            or "vectors" in sr["stroke_scale"]
+        ):
+            raise ChartModelError(
+                "chart_model_invalid", "projected colour scale requires its own ordinates"
+            )
+
+
 def _validate_line_geometry(sr, axis, columns, style):
     if "marker_geometry" in sr:
         _keys(
@@ -2417,6 +4736,18 @@ def _validate_line_geometry(sr, axis, columns, style):
         or axis.get("kind", "numeric") != "numeric"
     ):
         raise ChartModelError("chart_model_invalid", "invalid line connection")
+    if sr.get("connection") == "akima":
+        if not _solid_top_line(sr):
+            raise ChartModelError("chart_model_invalid", "Akima interpolation requires column tops")
+        column = columns.get(_str(sr.get("x"), "Akima coordinates"), [])
+        if axis.get("row_tick_labels", {}).get("x") != sr["x"] and not (
+            all(not isinstance(x, str) for x in column)
+            and (
+                all(b > a for a, b in zip(column, column[1:]))
+                or all(b < a for a, b in zip(column, column[1:]))
+            )
+        ):
+            raise ChartModelError("chart_data_invalid", "Akima coordinates must be ordered")
 
 
 def _validate_event_span(sr, axis, columns):
@@ -2425,7 +4756,14 @@ def _validate_event_span(sr, axis, columns):
     if (
         sr["kind"] != "line"
         or any(key in sr for key in ("connection", "y_offset", "bar_anchor"))
-        or axis.get("kind", "numeric") != "numeric"
+        or not (
+            axis.get("kind", "numeric") == "numeric"
+            or (
+                "angle_scale" in axis.get("polar", {})
+                and span.get("axis") == "y"
+                and "baseline" in span
+            )
+        )
         or span.get("axis") not in ("x", "y")
         or axis.get(span["axis"] + "scale", "linear") != "linear"
         or sum(k in span for k in ("length", "baseline", "end_column")) != 1
@@ -2467,31 +4805,655 @@ def _validate_event_span(sr, axis, columns):
             raise ChartModelError("chart_model_invalid", "invalid observation arrowhead")
 
 
-def _validate_series_coordinates(sr, axis, columns, columns_with_gaps):
-    # Image series read a grid, not x/y columns.
-    if sr.get("kind") == "image":
-        return
-    for key in ("x", "y"):
+def _validate_raster_style(sr, axis, style, projection, sole_series):
+    if "raster_extent" in sr:
+        extent = sr["raster_extent"]
         if (
-            sr[key] in columns_with_gaps
-            and not sr.get("skip_missing")
-            and "missing_rows" not in sr
-            and (key != "y" or "indexed_stack" not in sr)
+            sr["kind"] != "image"
+            or "image_spec" in sr
+            or "cbar_node" in sr
+            or projection
+            or axis.get("kind", "numeric") != "numeric"
+            or axis["xscale"] != "linear"
+            or axis["yscale"] != "linear"
+            or not sole_series
+            or not isinstance(extent, list)
+            or len(extent) != 4
+        ):
+            raise ChartModelError("chart_model_invalid", "invalid continuous image plane")
+        left, right, bottom, top = (_finite(v, "raster_extent") for v in extent)
+        if left >= right or bottom >= top:
+            raise ChartModelError("chart_model_invalid", "invalid continuous image extent")
+    if "image_spec" in sr:
+        if sr["kind"] != "image" or {"cmap", "vmin", "vmax"}.intersection(style):
+            raise ChartModelError("chart_model_invalid", "conflicting image colour specification")
+        _validate_image_spec(sr["image_spec"])
+        if "cbar_node" in sr and "colorbar_rect" not in sr["image_spec"]:
+            raise ChartModelError("chart_model_invalid", "image colour scale node has no rectangle")
+
+
+def _validate_pie(sr, axis, columns, style, sole_series):
+    spec = sr.get("pie")
+    _keys(spec, chartfields.PIE_SECTORS_KEYS, "pie sectors")
+    _keys(sr, chartfields.PIE_SERIES_KEYS, "pie series")
+    _keys(style, chartfields.SECTOR_PEN_KEYS, "sector pen")
+    scale = spec.get("scale")
+    if "scale" in spec:
+        _keys(scale, chartfields.COLOR_SCALE_KEYS, "sector scale")
+        _validate_color_scale(scale)
+    x_key = _str(sr.get("x"), "sector category")
+    weight_key = _str(sr.get("y"), "sector weight")
+    subcategories = spec.get("subcategories", [])
+    if (
+        ("scale" in spec or "sibling_lightness" in spec) != ("subcategories" in spec)
+        or ("sibling_lightness" in spec and "scale" in spec)
+        or (
+            "continue_final_ramp" in spec
+            and ("sibling_lightness" not in spec or type(spec["continue_final_ramp"]) is not bool)
+        )
+        or ("colors" in spec) == ("scale" in spec)
+        or ("cbar_node" in sr and (not scale or "colorbar_rect" not in scale))
+        or not isinstance(subcategories, list)
+        or ("subcategories" in spec and not 1 <= len(subcategories) <= 15)
+        or not all(isinstance(key, str) and key in columns for key in subcategories)
+        or (subcategories and len({x_key, weight_key, *subcategories}) != len(subcategories) + 2)
+        or ("labels" in spec and subcategories)
+    ):
+        raise ChartModelError("chart_model_invalid", "invalid hierarchical sector source")
+    colors = scale["colors"] if scale else spec.get("colors")
+    if (
+        sr["kind"] != "pie"
+        or not (
+            style.get("edgecolor", "none") == "none"
+            or _is_rgb(_str(style["edgecolor"], "sector outline"))
+        )
+        or _finite(style.get("linewidth", 0), "sector linewidth") < 0
+        or axis.get("kind", "numeric") != "numeric"
+        or any(axis[k] != "linear" for k in ("xscale", "yscale"))
+        or not sole_series
+        or not 0 < _finite(spec.get("radius"), "sector radius") <= 655.35
+        or not 0 < _finite(spec.get("sweep_angle", 360), "sector sweep") <= 360
+        or ("color_by_row" in spec and (spec["color_by_row"] is not True or subcategories or scale))
+        or not 0 <= _finite(spec.get("hole_fraction", 0), "sector hole") < 1
+        or ("min_label_percent" in spec and not subcategories)
+        or not 0 <= _finite(spec.get("min_label_percent", 0), "minimum label percentage") <= 100
+        or ("ring_gap" in spec and not subcategories)
+        or _finite(spec.get("ring_gap", 0), "sector ring spacing") < -1
+        or not 0 <= _finite(spec.get("start_angle"), "sector start") < 360
+        or type(spec.get("clockwise")) is not bool
+        or not isinstance(colors, list)
+        or not 1 <= len(colors) <= 1024
+        or not all(_is_rgb(c) for c in colors)
+    ):
+        raise ChartModelError("chart_model_invalid", "invalid pie frame or brush")
+    xs = columns.get(x_key, [])
+    ys = columns.get(weight_key, [])
+    if (
+        not xs
+        or len(xs) != len(ys)
+        or not all(isinstance(x, str) and x for x in xs)
+        or len(set(xs)) > 1024
+        or any(type(y) not in (int, float) or y < 0 for y in ys)
+        or max(ys) <= 0
+    ):
+        raise ChartModelError(
+            "chart_data_invalid", "expected aligned categories and nonnegative weights"
+        )
+    for key in subcategories:
+        values = columns[key]
+        if len(values) != len(xs) or not all(isinstance(v, str) and v for v in values):
+            raise ChartModelError("chart_data_invalid", "unaligned sector category rows")
+    if "sibling_lightness" in spec:
+        steps = spec["sibling_lightness"]
+        if (
+            not isinstance(steps, list)
+            or len(steps) != len(subcategories)
+            or any(type(step) is not int or abs(step) > 240 for step in steps)
+        ):
+            raise ChartModelError("chart_model_invalid", "invalid sibling lightness steps")
+    if "global_categories" in spec:
+        keys = spec["global_categories"]
+        if (
+            not isinstance(keys, list)
+            or not keys
+            or any(key not in (x_key, *subcategories) for key in keys)
+            or len(set(keys)) != len(keys)
+        ):
+            raise ChartModelError("chart_model_invalid", "invalid global category columns")
+    if "sector_order" in spec:
+        order = spec["sector_order"]
+        if (
+            not isinstance(order, dict)
+            or not order
+            or any(
+                key not in (x_key, *subcategories)
+                or not isinstance(rows, list)
+                or not 1 <= len(rows) <= 1024
+                or any(type(row) is not int or not 0 <= row < len(xs) for row in rows)
+                or len(set(rows)) != len(rows)
+                for key, rows in order.items()
+            )
+        ):
+            raise ChartModelError("chart_model_invalid", "invalid sector row order")
+    if subcategories:
+        # Each distinct prefix creates an independent patch and optional label.
+        # Bound the allocation before constructing the Matplotlib scene.
+        paths = set()
+        levels = [xs, *(columns[key] for key in subcategories)]
+        for values in zip(*levels, strict=True):
+            for depth in range(1, len(values) + 1):
+                paths.add(values[:depth])
+            if len(paths) > 1024:
+                raise ChartModelError("chart_data_invalid", "too many pie sectors")
+    if "labels" in spec:
+        label = spec["labels"]
+        centered = isinstance(label, dict) and "content" in label
+        _keys(
+            label,
+            chartfields.CENTERED_SECTOR_LABEL_KEYS if centered else chartfields.SECTOR_LABEL_KEYS,
+            "sector labels",
+        )
+        if "fontfamily" in label:
+            families = label["fontfamily"]
+            if not isinstance(families, list) or not 1 <= len(families) <= 16:
+                raise ChartModelError("chart_model_invalid", "invalid sector label font families")
+            for family in families:
+                _str(family, "sector label font family")
+        if "line_box" in label:
+            box = label["line_box"]
+            if (
+                not isinstance(box, list)
+                or len(box) != 3
+                or any(not 0 < _finite(n, "sector label font metrics") <= 10 for n in box)
+            ):
+                raise ChartModelError("chart_model_invalid", "invalid sector label line box")
+        if centered:
+            if (
+                label["content"] != "category"
+                or type(label.get("bold")) is not bool
+                or abs(_finite(label.get("radial_offset"), "sector label offset")) > 328
+            ):
+                raise ChartModelError("chart_model_invalid", "invalid centered sector labels")
+        elif (
+            not 0 <= _finite(label.get("distance"), "radial label distance") <= 10
+            or type(label.get("decimals")) is not int
+            or not 0 <= label["decimals"] <= 12
+        ):
+            raise ChartModelError("chart_model_invalid", "invalid sector labels")
+        _validate_sector_rows(label, len(xs))
+    if "ring_labels" in spec:
+        policies = spec["ring_labels"]
+        if (
+            not subcategories
+            or not isinstance(policies, list)
+            or len(policies) != len(subcategories) + 1
+        ):
+            raise ChartModelError("chart_model_invalid", "invalid ring label policies")
+        for policy in policies:
+            if policy is None:
+                continue
+            _keys(policy, chartfields.RING_LABELS_KEYS, "ring labels")
+            if (
+                policy.get("content") not in ("category", "category_value")
+                or type(policy.get("bold")) is not bool
+                or type(policy.get("decimals")) is not int
+                or not 0 <= policy["decimals"] <= 12
+                or not isinstance(policy.get("fontfamily"), str)
+                or not policy["fontfamily"]
+            ):
+                raise ChartModelError("chart_model_invalid", "invalid ring label format")
+            if abs(_finite(policy.get("radial_offset", 0), "ring label offset")) > 328:
+                raise ChartModelError("chart_model_invalid", "invalid radial label offset")
+            _validate_sector_rows(policy, len(xs))
+
+
+def _validate_series_coordinates(sr, axis, columns, columns_with_gaps, grids, grid_widths):
+    if sr.get("kind") == "image":
+        # 图像/网格系列：数据源是 grid，不是 x/y 列
+        if "cell_groups" in sr.get("image_spec", {}):
+            if axis.get("kind", "numeric") != "numeric" or (axis["xscale"], axis["yscale"]) != (
+                "linear",
+                "linear",
+            ):
+                raise ChartModelError(
+                    "chart_model_invalid", "grouped cells require linear coordinates"
+                )
+            _validate_cell_groups(
+                sr["image_spec"], grids[sr["grid"]], columns, grid_widths[sr["grid"]]
+            )
+    else:
+        for key in ("x", "y"):
+            if (
+                sr[key] in columns_with_gaps
+                and not sr.get("skip_missing")
+                and "missing_rows" not in sr
+                and (key != "y" or "indexed_stack" not in sr)
+            ):
+                raise ChartModelError(
+                    "chart_data_invalid", "missing values require stacked column heights"
+                )
+        category = axis.get("category_column")
+        y_category = axis.get("y_category_column")
+        if (
+            y_category
+            and "bar_volume" not in sr
+            and (
+                ("point_scale" not in sr and sr.get("orientation") != "horizontal")
+                or sr["y"] != y_category
+            )
+        ):
+            raise ChartModelError("chart_data_invalid", "series must follow the Y category column")
+        if category is not None and (
+            sr["x"] != category
+            or len(columns[category]) != len(columns[sr["y"]])
+            or not y_category
+            and any(isinstance(v, str) for v in columns[sr["y"]])
+        ):
+            raise ChartModelError("chart_data_invalid", "series must follow the category column")
+
+
+def _validate_polar_series(sr, axis, columns, grids, grid_widths, radar):
+    polar_spec = axis.get("polar", {})
+    if ("radial_bars" in sr) != ("bar_inner_ratio" in polar_spec):
+        raise ChartModelError("chart_model_invalid", "radial bars require a radial bar axis")
+    if radar != ("spoke_column" in polar_spec):
+        raise ChartModelError("chart_model_invalid", "radar polygons require a spoke axis")
+    if radar:
+        _keys(sr, chartfields.RADAR_SERIES_KEYS, "radar series")
+        _keys(sr["region"], chartfields.RADAR_POLYGON_KEYS, "radar polygon")
+        if sr["kind"] != "region" or sr["x"] != polar_spec["spoke_column"]:
+            raise ChartModelError("chart_model_invalid", "radar must bind the spoke column")
+        if len(columns[sr["x"]]) != len(columns[sr["y"]]) or any(
+            isinstance(v, str) for v in columns[sr["y"]]
+        ):
+            raise ChartModelError("chart_data_invalid", "radar radii must match spoke rows")
+    elif "radial_bars" in sr:
+        _keys(sr, chartfields.RADIAL_BAR_SERIES_KEYS, "radial bars")
+        spec = sr["radial_bars"]
+        _keys(spec, chartfields.RADIAL_BAR_GROUPS_KEYS, "radial bar groups")
+        groups = columns.get(_str(spec.get("group_column"), "bar group"))
+        palette = spec.get("colors")
+        if (
+            sr["kind"] != "bar"
+            or not isinstance(palette, list)
+            or not 1 <= len(palette) <= 1024
+            or not all(_is_rgb(color) for color in palette)
+            or not 0 <= _finite(spec.get("gap_fraction"), "group gap") < 1
+        ):
+            raise ChartModelError("chart_model_invalid", "invalid grouped radial bars")
+        xs, ys = columns[sr["x"]], columns[sr["y"]]
+        if (
+            not groups
+            or not 2 <= len(xs) <= 360
+            or not len(xs) == len(ys) == len(groups)
+            or not all(isinstance(v, str) and v for v in (*xs, *groups))
+            or any(isinstance(v, str) or v < 0 for v in ys)
         ):
             raise ChartModelError(
-                "chart_data_invalid", "missing values require stacked column heights"
+                "chart_data_invalid", "unaligned radial bar categories or heights"
             )
-    category = axis.get("category_column")
-    y_category = axis.get("y_category_column")
-    if y_category and ((sr.get("orientation") != "horizontal") or sr["y"] != y_category):
-        raise ChartModelError("chart_data_invalid", "series must follow the Y category column")
-    if category is not None and (
-        sr["x"] != category
-        or len(columns[category]) != len(columns[sr["y"]])
-        or not y_category
-        and any(isinstance(v, str) for v in columns[sr["y"]])
+    elif "sector_column" in polar_spec:
+        spec = sr.get("image_spec", {})
+        ticks = columns.get(polar_spec["sector_column"])
+        if (
+            sr["kind"] != "image"
+            or "extent" not in spec
+            or {"cell_groups", "cell_gaps"}.intersection(spec)
+            or "labels" in grids[sr["grid"]]
+            or not ticks
+            or not all(isinstance(v, str) for v in ticks)
+            or not 2 <= len(ticks) <= 360
+            or grid_widths[sr["grid"]] != len(ticks)
+            or spec["extent"][:2] != [0.5, len(ticks) + 0.5]
+            or not 0 <= spec["extent"][2] < spec["extent"][3]
+            or axis["ylim"][0] < 0
+        ):
+            raise ChartModelError(
+                "chart_model_invalid", "polar matrix needs one angular tick per grid column"
+            )
+    elif "angular_category" in polar_spec:
+        if (
+            sr["kind"] != "scatter"
+            or not isinstance(sr.get("point_scale"), dict)
+            or sr["point_scale"].get("category_color") is not True
+            or sr["x"] != polar_spec["angular_category"]
+            or sr["y"] != polar_spec["radial_category"]
+        ):
+            raise ChartModelError(
+                "chart_model_invalid", "categorical polar points must bind both axis columns"
+            )
+    elif polar_spec:
+        _keys(
+            sr,
+            chartfields.CALIBRATED_POLAR_SERIES_KEYS
+            if "angle_scale" in polar_spec
+            else chartfields.POLAR_SERIES_KEYS,
+            "polar series",
+        )
+        if sr["kind"] not in ("line", "scatter"):
+            raise ChartModelError("chart_model_invalid", "invalid polar series")
+        xs, ys = columns[sr["x"]], columns[sr["y"]]
+        if len(xs) != len(ys) or any(isinstance(v, str) for values in (xs, ys) for v in values):
+            raise ChartModelError(
+                "chart_data_invalid", "polar angles and radii require aligned numeric columns"
+            )
+
+
+def _validate_ternary_series(sr, axis, columns):
+    if (axis.get("kind") == "ternary") != ("ternary" in sr):
+        raise ChartModelError("chart_model_invalid", "ternary axes require three components")
+    if "ternary" in sr:
+        spec = sr["ternary"]
+        _keys(spec, chartfields.TERNARY_SCATTER_KEYS, "ternary scatter")
+        if (
+            sr["kind"] != "scatter"
+            or spec.get("x_vertex") not in ("left", "right")
+            or axis["xscale"] != "linear"
+            or axis["yscale"] != "linear"
+            or any(key in sr for key in ("y_offset", "yerr", "bar_anchor"))
+        ):
+            raise ChartModelError("chart_model_invalid", "invalid ternary scatter projection")
+        names = (sr["x"], sr["y"], spec.get("z"))
+        if any(not isinstance(key, str) or key not in columns for key in names):
+            raise ChartModelError("chart_data_invalid", "unresolved ternary component")
+        components = [columns[key] for key in names]
+        if (
+            not components[0]
+            or len({len(values) for values in components}) != 1
+            or any(isinstance(value, str) or value < 0 for values in components for value in values)
+        ):
+            raise ChartModelError("chart_data_invalid", "expected aligned nonnegative compositions")
+
+
+def _validate_sample_guides(sr, axis, columns):
+    if "sample_means" in sr:
+        spec = sr["sample_means"]
+        _keys(spec, chartfields.SAMPLE_MEANS_KEYS, "sample means")
+        names = spec.get("columns")
+        if (
+            sr["kind"] != "line"
+            or axis.get("kind", "numeric") != "numeric"
+            or sr.keys() - chartfields.SAMPLE_MEANS_SERIES_KEYS
+            or not isinstance(names, list)
+            or not names
+            or not all(isinstance(k, str) for k in names)
+            or names[0] != sr["y"]
+            or not 0 <= _finite(spec.get("marker_gap", 0), "marker gap") <= 2
+        ):
+            raise ChartModelError("chart_model_invalid", "invalid sample mean series")
+        if (
+            len(columns[sr["x"]]) != len(names)
+            or any(isinstance(v, str) for v in columns[sr["x"]])
+            or any(
+                not columns.get(k) or any(isinstance(v, str) for v in columns[k])
+                for k in set(names)
+            )
+        ):
+            raise ChartModelError("chart_data_invalid", "expected numeric samples and positions")
+    if "percentile_guide" in sr:
+        if (
+            sr["kind"] != "line"
+            or sr["x"] != sr["y"]
+            or not 0 <= _finite(sr["percentile_guide"], "reference percentile") <= 100
+            or sr.keys() - chartfields.PERCENTILE_GUIDE_SERIES_KEYS
+        ):
+            raise ChartModelError("chart_model_invalid", "invalid percentile reference")
+        sample = columns.get(sr["x"])
+        if not sample or any(type(v) not in (int, float) for v in sample):
+            raise ChartModelError("chart_data_invalid", "missing reference observations")
+
+
+def _validate_histogram(sr, axis, columns):
+    normal = "histogram_normal" in sr
+    field = "histogram_normal" if normal else "sample_histogram"
+    recipe = sr[field]
+    grouped = not normal and isinstance(recipe, dict) and recipe.get("normalization") == "count"
+    _keys(
+        recipe,
+        chartfields.HISTOGRAM_NORMAL_KEYS
+        if normal
+        else chartfields.GROUPED_HISTOGRAM_KEYS
+        if grouped
+        else chartfields.SAMPLE_HISTOGRAM_KEYS,
+        field,
+    )
+    if grouped:
+        labels = columns.get(_str(recipe.get("group_column"), "histogram group column"))
+        if (
+            not labels
+            or type(recipe.get("group_index")) is not int
+            or type(recipe.get("group_count")) is not int
+            or recipe["group_count"] * len(labels) > MAX_JSON_NODES
+            or len(labels) != len(columns.get(sr["x"], []))
+            or not all(isinstance(v, str) and v for v in labels)
+            or not 0 <= recipe["group_index"] < recipe["group_count"] == len(set(labels))
+        ):
+            raise ChartModelError("chart_data_invalid", "unresolved histogram group")
+    if (
+        sr["kind"] not in (("line", "band") if normal else ("bar",))
+        or (normal and axis.get("kind", "numeric") != "numeric")
+        or sr["x"] != sr["y"]
+        or sr.keys() - (*chartfields.LINKED_SERIES_KEYS, field)
+        or (
+            not normal
+            and (type(recipe.get("bins")) is not int or not 1 <= recipe["bins"] <= MAX_JSON_NODES)
+        )
+        or _finite(recipe.get("step"), "bin width") <= 0
+        or (not normal and not grouped and _finite(recipe.get("height"), "histogram height") <= 0)
     ):
-        raise ChartModelError("chart_data_invalid", "series must follow the category column")
+        raise ChartModelError("chart_model_invalid", "invalid sample histogram")
+    if not normal:
+        _finite(recipe.get("baseline"), "histogram baseline")
+    _finite(recipe.get("start"), "first bin edge")
+    sample = columns.get(sr["x"])
+    if not sample or any(type(v) not in (float, int) for v in sample):
+        raise ChartModelError("chart_data_invalid", "histogram requires numeric observations")
+    if grouped and "cache" in recipe:
+        cache = recipe["cache"]
+        _keys(cache, chartfields.STORED_GROUP_COUNTS_KEYS, "stored group counts")
+        counts = cache.get("counts")
+        if (
+            not isinstance(cache.get("digest"), str)
+            or not re.fullmatch("[0-9a-f]{64}", cache["digest"])
+            or not isinstance(counts, list)
+            or len(counts) != recipe["bins"]
+            or any(type(n) is not int or n < 0 for n in counts)
+            or not 1 <= sum(counts) <= MAX_JSON_NODES
+        ):
+            raise ChartModelError("chart_model_invalid", "invalid stored histogram counts")
+        if cache["digest"] == histogram_digest(sample, labels, recipe):
+            level = list(dict.fromkeys(labels))[recipe["group_index"]]
+            if sum(counts) != labels.count(level):
+                raise ChartModelError("chart_data_invalid", "stored histogram group size changed")
+    try:
+        budget = MAX_JSON_NODES // recipe["group_count"] if grouped else MAX_JSON_NODES
+        boxstats.histogram_extent(sample, recipe, budget)
+        if normal and (len(sample) < 2 or min(sample) == max(sample)):
+            raise ValueError("A normal curve needs two distinct observations")
+    except (OverflowError, ValueError) as exc:
+        raise ChartModelError("chart_data_invalid", "invalid histogram intervals") from exc
+
+
+def _validate_box_component(sr, axis, columns):
+    field = "notched_box" if "notched_box" in sr else "quartile_box"
+    spec = sr[field]
+    _keys(spec, chartfields.BOX_COMPONENT_KEYS, "box component")
+    part = spec.get("part")
+    kinds = {
+        "body": "region",
+        "outliers": "scatter",
+        **dict.fromkeys(("median", "lower", "upper", "low_cap", "high_cap"), "line"),
+    }
+    if field == "quartile_box":
+        kinds.update(percentile_interval="line", sd_interval="line", binned_points="scatter")
+        kinds.update(dict.fromkeys(("mean", "inner_outliers", "extreme_outliers"), "scatter"))
+    if "cache" in spec:
+        cache = spec["cache"]
+        _keys(cache, chartfields.STORED_BOX_COMPONENT_KEYS, "stored box component")
+        stored = cache.get("values")
+        if (
+            field != "quartile_box"
+            or part
+            not in (
+                "mean",
+                "percentile_interval",
+                "sd_interval",
+                "body",
+                "median",
+                "lower",
+                "upper",
+            )
+            or not isinstance(cache.get("digest"), str)
+            or not re.fullmatch("[0-9a-f]{64}", cache["digest"])
+            or not isinstance(stored, list)
+            or len(stored) != (1 if part in ("mean", "median") else 2)
+        ):
+            raise ChartModelError("chart_model_invalid", "invalid stored box component")
+        for v in stored:
+            _finite(v, "stored box value")
+        if stored[0] > stored[-1]:
+            raise ChartModelError("chart_model_invalid", "inverted stored range")
+    if "markers" in spec:
+        markers = spec["markers"]
+        _validate_markers(markers)
+        if (
+            field != "quartile_box"
+            or part not in ("mean", "inner_outliers", "extreme_outliers", "binned_points")
+            or len({m["shape"] for m in markers}) != len(markers)
+        ):
+            raise ChartModelError("chart_model_invalid", "invalid box symbol choices")
+    if ("binning" in spec) != (part == "binned_points"):
+        raise ChartModelError("chart_model_invalid", "expected a binned scatter specification")
+    if "binning" in spec:
+        bins = spec["binning"]
+        _keys(bins, chartfields.DOT_BINS_KEYS, "dot bins")
+        if "placement" in bins and bins["placement"] != "sample":
+            raise ChartModelError("chart_model_invalid", "unknown binned dot placement")
+        if "cache" in bins:
+            cache = bins["cache"]
+            _keys(cache, chartfields.STORED_DOT_BINS_KEYS, "stored dot bins")
+            occupied = cache.get("occupied")
+            if (
+                not isinstance(cache.get("digest"), str)
+                or not re.fullmatch("[0-9a-f]{64}", cache["digest"])
+                or type(cache.get("peak")) is not int
+                or not 1 <= cache["peak"] <= MAX_JSON_NODES
+                or not isinstance(occupied, list)
+                or not occupied
+                or any(type(i) is not int or abs(i) > 2 * MAX_JSON_NODES for i in occupied)
+                or occupied != sorted(set(occupied))
+            ):
+                raise ChartModelError("chart_model_invalid", "invalid stored dot bins")
+        _finite(bins.get("start"), "first dot bin")
+        if (
+            _finite(bins.get("step"), "dot bin width") <= 0
+            or _finite(bins.get("height"), "dot stack height") <= 0
+        ):
+            raise ChartModelError("chart_model_invalid", "invalid dot bin geometry")
+    if "whiskers" in spec and (field != "quartile_box" or spec["whiskers"] != "min_max"):
+        raise ChartModelError("chart_model_invalid", "unknown whisker rule")
+    width = part in ("body", "median", "low_cap", "high_cap")
+    if "width_samples" in spec:
+        peers = spec["width_samples"]
+        if (
+            field != "quartile_box"
+            or not width
+            or not isinstance(peers, list)
+            or sr["y"] not in peers
+            or any(not isinstance(k, str) or k not in columns for k in peers)
+            or len(set(peers)) != len(peers)
+        ):
+            raise ChartModelError("chart_model_invalid", "invalid box width samples")
+    if (
+        not isinstance(part, str)
+        or (
+            "orientation" in spec
+            and (field != "quartile_box" or spec["orientation"] != "horizontal")
+        )
+        or kinds.get(part) != sr["kind"]
+        or axis.get("kind", "numeric") != "numeric"
+        or sr.keys() - (*chartfields.LINKED_SERIES_KEYS, field)
+        or (
+            "edge_width_ratio" in spec
+            and (
+                part != "mean"
+                or not 0 <= _finite(spec["edge_width_ratio"], "marker edge ratio") <= 1
+            )
+        )
+        or ("width" in spec) != width
+        or (width and not _finite(spec["width"], "box width") > 0)
+        or ("neck_fraction" in spec) != (part == "body" and field == "notched_box")
+        or ("neck_fraction" in spec and not 0 < _finite(spec["neck_fraction"], "notch width") <= 1)
+    ):
+        raise ChartModelError("chart_model_invalid", "invalid notched box component")
+    if (
+        len(columns[sr["x"]]) != 1
+        or len(columns[sr["y"]]) < 2
+        or any(isinstance(v, str) for k in ("x", "y") for v in columns[sr[k]])
+    ):
+        raise ChartModelError(
+            "chart_data_invalid", "expected a box position and numeric observations"
+        )
+    if "binning" in spec:
+        try:
+            boxstats.histogram_extent(columns[sr["y"]], spec["binning"], MAX_JSON_NODES)
+        except (OverflowError, ValueError) as exc:
+            raise ChartModelError("chart_data_invalid", "invalid dot bins") from exc
+
+
+def _validate_box_summary(sr, columns, views, summary_inputs, summary_targets):
+    if sr["kind"] != "scatter" or ("box_summary" in sr and "stored_box_summary" in sr):
+        raise ChartModelError("chart_model_invalid", "invalid box summary")
+    if "box_summary" in sr:
+        spec = sr["box_summary"]
+        sizes = chartfields.BOX_SUMMARY_SIZES.copy()
+        _keys(spec, chartfields.BOX_SUMMARY_KEYS, "box summary")
+        if (
+            spec.get("quantile_method") != "averaged_inverted_cdf"
+            or not 0 <= _finite(spec.get("whisker_iqr"), "whisker IQR") <= 100
+        ):
+            raise ChartModelError("chart_model_invalid", "invalid box summary")
+        if "median" in spec:
+            sizes["median"] = 2
+    else:
+        spec = sr["stored_box_summary"]
+        sizes = chartfields.STORED_BOX_SUMMARY_SIZES
+        _keys(spec, chartfields.STORED_BOX_SUMMARY_KEYS, "stored box summary")
+        if "calculation" in spec and spec["calculation"] != chartfields.BOX_CALCULATION:
+            raise ChartModelError("chart_model_invalid", "unknown box percentile calculation")
+        positions = spec.get("positions")
+        if not isinstance(positions, list) or not 1 <= len(positions) <= 4:
+            raise ChartModelError("chart_model_invalid", "invalid box position columns")
+        if not isinstance(sr.get("x"), str) or sr["x"] not in positions:
+            raise ChartModelError("chart_data_invalid", "missing box observation positions")
+        x = columns.get(sr["x"], [])
+        for name in positions:
+            target = _str(name, "box position column")
+            values = columns.get(target)
+            if (
+                not x
+                or not values
+                or target in summary_targets
+                or target in views
+                or any(type(v) not in (float, int) or v != x[0] for v in values)
+            ):
+                raise ChartModelError("chart_data_invalid", "invalid box sample positions")
+            summary_targets.add(target)
+    source = _str(sr.get("y"), "box observations")
+    if not columns.get(source) or any(type(v) not in (int, float) for v in columns[source]):
+        raise ChartModelError("chart_data_invalid", "invalid box observations")
+    summary_inputs.add(source)
+    for key, size in sizes.items():
+        target = _str(spec.get(key), "box summary column")
+        if (
+            target in summary_targets
+            or target in views
+            or target not in columns
+            or len(columns[target]) != size
+            or any(type(v) not in (float, int) for v in columns[target])
+        ):
+            raise ChartModelError("chart_data_invalid", "invalid box summary output")
+        summary_targets.add(target)
 
 
 def _validate_row_groups(sr, axis, axes_by_id, columns, style, grouped_scatters):
@@ -2724,6 +5686,7 @@ def _validate_signed_fill(sr, columns, style):
     if (
         sr["kind"] != "bar"
         or "indexed_stack" in sr
+        or "fill_scale" in sr
         or {"color", "facecolor", "face_tint", "fill_opacity"}.intersection(style)
         or any(
             not _is_rgb(_str(inks.get(k), "signed fill colour")) for k in ("positive", "negative")
@@ -2741,6 +5704,203 @@ def _validate_signed_fill(sr, columns, style):
         )
 
 
+def _validate_mapped_scale(sr, axis, columns, style, sources, contour):
+    polar_spec = axis.get("polar", {})
+    points = "point_scale" in sr
+    field = "contour_scale" if contour else "point_scale" if points else "stroke_scale"
+    spec = sr[field]
+    _keys(
+        spec,
+        chartfields.POINT_SCALE_KEYS
+        if points
+        else chartfields.CONTOUR_SCALE_KEYS
+        if contour
+        else chartfields.STROKE_SCALE_KEYS,
+        "series colour scale",
+    )
+    _validate_color_scale(spec)
+    density = points and "density" in spec
+    if "diameter_step" in spec and (
+        not density or not 1e-9 <= _finite(spec["diameter_step"], "symbol diameter step") <= 1
+    ):
+        raise ChartModelError("chart_model_invalid", "invalid symbol diameter step")
+    if density and (
+        spec["density"] != "simplex_kde"
+        or "ternary" not in sr
+        or set(spec)
+        & {"column", "size_column", "size_key", "float32_diameter_unit", "category_color"}
+        or not math.isfinite(spec["levels"][-1] - spec["levels"][0])
+    ):
+        raise ChartModelError("chart_model_invalid", "invalid derived point scale")
+    series_keys = chartfields.DENSITY_SERIES_KEYS if density else chartfields.MAPPED_SERIES_KEYS
+    style_keys = (
+        chartfields.ALPHA_STYLE_KEYS if points or contour else chartfields.LINE_ALPHA_STYLE_KEYS
+    )
+    if (
+        sr["kind"] != ("contour" if contour else "scatter" if points else "line")
+        or not points
+        and axis.get("kind", "numeric") not in ("numeric", "polar")
+        or style.keys() - style_keys
+        or sr.keys() - (*series_keys, field)
+        or ("cbar_node" in sr and "colorbar_rect" not in spec)
+    ):
+        raise ChartModelError("chart_model_invalid", "conflicting mapped series properties")
+    category_color = points and "category_color" in spec
+    if category_color:
+        if (
+            spec["category_color"] is not True
+            or spec.get("column") != sr["y"]
+            or "angular_category" not in polar_spec
+            or spec["levels"] != [i + 0.5 for i in range(len(spec["colors"]) + 1)]
+            or not _is_rgb(_str(spec.get("edgecolor"), "bubble outline"))
+            or not 0 <= _finite(spec.get("edgewidth"), "bubble outline width") <= 100
+        ):
+            raise ChartModelError("chart_model_invalid", "invalid categorical bubble scale")
+    elif "edgecolor" in spec or "edgewidth" in spec:
+        raise ChartModelError("chart_model_invalid", "unresolved mapped bubble outline")
+    if points:
+        factor = _finite(spec.get("diameter_factor"), "diameter scale")
+        if (
+            "float32_diameter_unit" in spec
+            and _finite(spec["float32_diameter_unit"], "stored diameter unit") <= 0
+        ):
+            raise ChartModelError("chart_model_invalid", "invalid stored diameter unit")
+        if factor <= 0 or density and not math.isfinite(factor * factor):
+            raise ChartModelError("chart_model_invalid", "invalid bubble diameter scale")
+        if "size_key" in spec:
+            guide = spec["size_key"]
+            _keys(guide, chartfields.BUBBLE_SIZE_GUIDE_KEYS, "bubble size guide")
+            rect, values = guide.get("rect"), guide.get("values")
+            if "range_count" in guide:
+                count = guide["range_count"]
+                if "values" in guide or type(count) is not int or not 2 <= count <= 32:
+                    raise ChartModelError("chart_model_invalid", "invalid automatic size guide")
+            elif (
+                not isinstance(values, list)
+                or not 1 <= len(values) <= 256
+                or any(
+                    _finite(v, "guide value") < 0 or not math.isfinite((v * factor) * (v * factor))
+                    for v in values
+                )
+            ):
+                raise ChartModelError("chart_model_invalid", "invalid bubble size guide values")
+            if (
+                not isinstance(rect, list)
+                or len(rect) != 4
+                or not all(math.isfinite(_finite(v, "guide bounds")) for v in rect)
+                or min(rect[2:]) <= 0
+                or "fontfamily" in guide
+                and not (isinstance(guide["fontfamily"], str) and guide["fontfamily"])
+                or not 0 < _finite(guide.get("fontsize"), "guide font") <= 256
+                or type(guide.get("visible")) is not bool
+            ):
+                raise ChartModelError("chart_model_invalid", "invalid bubble size guide")
+    keys = [] if category_color or density else [spec.get("column")]
+    if "links" in spec:
+        links = spec["links"]
+        _keys(links, chartfields.LINKS_KEYS, "links")
+        marker = sources.get(_str(links.get("markers"), "network marker source"))
+        if (
+            "vectors" in spec
+            or axis.get("kind", "numeric") != "numeric"
+            or "depth_projection" in axis
+            or (axis["xscale"], axis["yscale"]) != ("linear", "linear")
+            or not 0 <= _finite(links.get("curvature"), "link curvature") <= 0.5
+            or not isinstance(links.get("transparency_percent"), list)
+            or len(links["transparency_percent"]) != 2
+            or any(type(v) is not int or not 0 <= v <= 100 for v in links["transparency_percent"])
+            or not marker
+            or marker.get("kind") != "line"
+            or marker.keys() - chartfields.BASE_SERIES_KEYS
+            or any(marker.get(k) != sr[k] for k in ("axes", "x", "y"))
+            or not isinstance(marker.get("style"), dict)
+            or marker["style"].get("marker") != "o"
+            or marker["style"].get("linestyle") != "none"
+            or _finite(links.get("page_unit_pt"), "link page unit") <= 0
+        ):
+            raise ChartModelError("chart_model_invalid", "invalid linked network geometry")
+        refs = [links.get(k) for k in ("node_keys", "source", "target")] + [spec.get("column")]
+        if any(not isinstance(key, str) or key not in columns for key in refs):
+            raise ChartModelError("chart_data_invalid", "missing network worksheet column")
+        names, starts, ends, weights = (columns[key] for key in refs)
+        if (
+            len(names) != len(columns[sr["x"]])
+            or not all(isinstance(name, str) and name for name in names)
+            or len(set(names)) != len(names)
+            or not weights
+            or len(starts) != len(weights)
+            or len(ends) != len(weights)
+            or any(type(w) not in (int, float) or abs(w) > 1 for w in weights)
+        ):
+            raise ChartModelError("chart_data_invalid", "invalid network rows or strengths")
+        known = set(names)
+        if any(a not in known or b not in known for a, b in zip(starts, ends)):
+            raise ChartModelError("chart_data_invalid", "unresolved network endpoint")
+        keys = []  # Strengths align to edge rows. XY aligns to node rows.
+    if "vectors" in spec:
+        vectors = spec["vectors"]
+        _keys(vectors, chartfields.VECTORS_KEYS, "vectors")
+        if (
+            axis.get("kind", "numeric") != "numeric"
+            or axis["xscale"] != "linear"
+            or axis["yscale"] != "linear"
+            or _finite(vectors.get("factor"), "vector scale") <= 0
+            or (
+                "page_unit_pt" in vectors
+                and _finite(vectors["page_unit_pt"], "vector page unit") <= 0
+            )
+            or _finite(vectors.get("head_length_pt"), "arrowhead length") <= 0
+            or not 0 < _finite(vectors.get("head_angle"), "arrowhead angle") < 180
+        ):
+            raise ChartModelError("chart_model_invalid", "invalid vector geometry")
+        keys.extend((vectors.get("direction"), vectors.get("magnitude")))
+    if points and not density:
+        keys.append(spec.get("size_column"))
+    if not category_color and (not points or "category_column" not in axis):
+        keys.append(sr["x"])
+    if not category_color and (not points or "y_category_column" not in axis):
+        keys.append(sr["y"])
+    for key in keys:
+        if (
+            not isinstance(key, str)
+            or key not in columns
+            or not columns[key]
+            or len(columns[key]) != len(columns[sr["x"]])
+            or any(isinstance(v, str) for v in columns[key])
+        ):
+            raise ChartModelError(
+                "chart_data_invalid", "mapped series require aligned numeric columns"
+            )
+    if contour:
+        if (axis.get("kind", "numeric"), axis["xscale"], axis["yscale"]) != (
+            "numeric",
+            "linear",
+            "linear",
+        ):
+            raise ChartModelError("chart_model_invalid", "contours require linear XY axes")
+        pairs = list(zip(columns[sr["x"]], columns[sr["y"]], strict=True))
+        if len(pairs) < 3 or len(set(pairs)) != len(pairs):
+            raise ChartModelError("chart_data_invalid", "contours need distinct finite XY samples")
+        (x0, y0), (x1, y1) = pairs[:2]
+        if not any((x1 - x0) * (y - y0) != (y1 - y0) * (x - x0) for x, y in pairs[2:]):
+            raise ChartModelError("chart_data_invalid", "contour samples are collinear")
+    if "vectors" in spec and any(
+        v < 0 or not math.isfinite(v * vectors["factor"]) for v in columns[vectors["magnitude"]]
+    ):
+        raise ChartModelError("chart_data_invalid", "invalid vector length")
+    if (
+        points
+        and not density
+        and any(
+            v < 0 or not math.isfinite((v * factor) * (v * factor))
+            for v in columns[spec["size_column"]]
+        )
+    ):
+        raise ChartModelError(
+            "chart_data_invalid", "bubble diameters must yield finite nonnegative areas"
+        )
+
+
 def _validate_bar_scale(sr, axis, columns, style):
     if sr["kind"] != "bar" or "indexed_stack" in sr:
         raise ChartModelError("chart_model_invalid", "column binding requires independent bars")
@@ -2749,6 +5909,11 @@ def _validate_bar_scale(sr, axis, columns, style):
         if "bar_width" in style or "bar_width_fraction" in style or axis["xscale"] != "linear":
             raise ChartModelError("chart_model_invalid", "conflicting column widths")
         required.append(sr["width_column"])
+    if "fill_scale" in sr:
+        scale = sr["fill_scale"]
+        _keys(scale, chartfields.BAR_FILL_SCALE_KEYS, "bar fill scale")
+        _validate_palette(scale)
+        required.append(scale.get("column"))
     for key in required:
         if (
             not isinstance(key, str)
@@ -2773,7 +5938,7 @@ class _StyleSources:
         self.fixed_group_shapes = {}
         self.region_ids = set()
 
-    def validate(self, sr, style):
+    def validate(self, sr, style, radar):
         s_id = sr["id"]
         if "style_sources" in sr:
             links = sr["style_sources"]
@@ -2838,7 +6003,14 @@ class _StyleSources:
                             "linewidth",
                             "alpha",
                         )
-                        or prop not in self.bars.get(source, {}).get("style", {})
+                        or prop
+                        not in (
+                            self.line_styles.get(source, {})
+                            if "sample_histogram" in sr
+                            and source in self.region_ids
+                            and prop in ("facecolor", "edgecolor", "linewidth")
+                            else self.bars.get(source, {}).get("style", {})
+                        )
                         or prop in style
                     ):
                         raise ChartModelError("chart_model_invalid", "unresolved linked bar style")
@@ -2853,6 +6025,7 @@ class _StyleSources:
                     sr["kind"] not in ("region", "line", "scatter")
                     or prop in ("hatch", "hatch_linewidth", "hatchcolor")
                     or prop == "visible"
+                    and not _solid_top_line(sr)
                     or (
                         prop == "facecolor"
                         and (sr["kind"] != "region" or source not in self.region_ids)
@@ -2860,9 +6033,10 @@ class _StyleSources:
                     or (
                         sr["kind"] == "region"
                         and prop not in ("facecolor", "edgecolor", "linewidth", "alpha")
+                        and not (radar and prop == "linestyle")
                     )
                     or (prop == "edgecolor" and sr["kind"] != "region")
-                    or (prop == "linestyle" and sr["kind"] != "line")
+                    or (prop == "linestyle" and sr["kind"] != "line" and not radar)
                     or source_prop not in source_style
                     or (
                         "row_groups" in sr
@@ -2888,8 +6062,13 @@ class _StyleSources:
             self.line_styles[s_id] = {
                 k: v
                 for k, v in style.items()
-                if (sr["kind"] != "region" or k in ("facecolor", "edgecolor", "linewidth", "alpha"))
-                and (k != "linestyle" or sr["kind"] == "line")
+                if (
+                    sr["kind"] != "region"
+                    or k in ("facecolor", "edgecolor", "linewidth", "alpha")
+                    or radar
+                    and k == "linestyle"
+                )
+                and (k != "linestyle" or sr["kind"] == "line" or radar)
             }
         symbols = sr.get("row_groups", {}).get("symbols", {})
         if "fixed_shape" in symbols:
@@ -2897,7 +6076,7 @@ class _StyleSources:
             self.fixed_group_shapes[s_id] = {m["shape"] for m in symbols["markers"]}
 
 
-def _validate_anchored_stack(sr, axis, columns, style):
+def _validate_anchored_stack(sr, axis, columns, style, projection):
     spec = sr["anchored_stack"]
     _keys(sr, chartfields.ANCHORED_COLUMN_SERIES_KEYS, "anchored column")
     _keys(spec, chartfields.ANCHORED_STACK_KEYS, "anchored stack")
@@ -2905,6 +6084,7 @@ def _validate_anchored_stack(sr, axis, columns, style):
     if (
         sr["kind"] != "bar"
         or axis.get("kind", "numeric") != "numeric"
+        or projection is not None
         or axis["xscale"] != "linear"
         or axis["yscale"] != "linear"
         or not isinstance(spec.get("anchor_y"), str)
@@ -2935,10 +6115,13 @@ def _validate_region_series(sr, axis, columns, style, grouped_scatters):
         "polygon",
         "polygon_exterior",
     )
+    violin = isinstance(spec, dict) and spec.get("shape") == "half_violin"
     prediction = isinstance(spec, dict) and spec.get("shape") == "prediction_ellipses"
     _keys(
         spec,
-        chartfields.PREDICTION_ELLIPSES_KEYS
+        chartfields.VIOLIN_KEYS
+        if violin
+        else chartfields.PREDICTION_ELLIPSES_KEYS
         if prediction
         else chartfields.POLYGON_KEYS
         if polygon
@@ -2954,6 +6137,7 @@ def _validate_region_series(sr, axis, columns, style, grouped_scatters):
             "polygon",
             "polygon_exterior",
             "prediction_ellipses",
+            "half_violin",
         )
         or axis.get("kind", "numeric") != "numeric"
     ):
@@ -2972,6 +6156,24 @@ def _validate_region_series(sr, axis, columns, style, grouped_scatters):
             raise ChartModelError(
                 "chart_model_invalid", "invalid prediction ellipse source or style"
             )
+    elif violin:
+        position = _finite(spec.get("position"), "violin position")
+        width = _finite(spec.get("width"), "violin width")
+        if (
+            "sample_bandwidth_sd" in spec
+            and _finite(spec["sample_bandwidth_sd"], "violin bandwidth") <= 0
+        ):
+            raise ChartModelError("chart_model_invalid", "invalid violin bandwidth")
+        endpoint = position - width if spec.get("side") in ("left", "bottom") else position + width
+        if (
+            sr["x"] != sr["y"]
+            or spec.get("side") not in ("left", "right", "bottom", "top")
+            or width <= 0
+            or not math.isfinite(endpoint)
+        ):
+            raise ChartModelError("chart_model_invalid", "invalid half violin")
+        if len(columns[sr["y"]]) < 2:
+            raise ChartModelError("chart_data_invalid", "a violin needs two observations")
     elif not polygon:
         keys.extend([spec.get("radius_x"), spec.get("radius_y")])
     if any(not isinstance(k, str) or k not in columns for k in keys) or (
@@ -2985,8 +6187,16 @@ def _validate_region_series(sr, axis, columns, style, grouped_scatters):
 def _validate_band(sr, axis, columns, i):
     if "boundary_series" in sr and (sr["kind"] != "band" or "y_stack" not in axis):
         raise ChartModelError("chart_model_invalid", "Boundary traces require a stacked band")
+    floor = "to_axis_floor" in sr
+    if floor and (
+        sr["to_axis_floor"] is not True
+        or sr["kind"] != "band"
+        or "y2" in sr
+        or "boundary_series" in sr
+    ):
+        raise ChartModelError("chart_model_invalid", "band floor and sampled boundary conflict")
     if sr["kind"] == "band":
-        y2 = sr.get("y2")
+        y2 = sr["y"] if floor or "histogram_normal" in sr else sr.get("y2")
         if not isinstance(y2, str) or y2 not in columns:
             raise ChartModelError("chart_data_invalid", f"series[{i}].y2 must name a column")
         xs, ys, other = columns[sr["x"]], columns[sr["y"]], columns[y2]
@@ -3074,6 +6284,7 @@ def _validate_series_style(sr, axis, columns, style, i):
             if (
                 (sr["kind"] not in ("bar", "region"))
                 or not 0 <= _finite(v, k) <= limit
+                or "fill_scale" in sr
                 or (
                     k == "face_tint"
                     and (
@@ -3145,10 +6356,17 @@ def _validate_series_style(sr, axis, columns, style, i):
 
 def _validate_axis_series(axes_by_id, members_by_axis, sources, columns):
     for ax in axes_by_id.values():
+        if "band_end_labels" in ax:
+            _validate_band_end_labels(ax, sources)
         if "curve_inks" in ax:
             inks = ax["curve_inks"]
             _keys(inks, chartfields.CURVE_INK_KEYS, "axis curve pens")
-            if not inks or "right_y_of" in ax or "spine_fill_links" in ax:
+            if (
+                not inks
+                or "right_y_of" in ax
+                or "depth_projection" in ax
+                or "spine_fill_links" in ax
+            ):
                 raise ChartModelError("chart_model_invalid", "invalid axis curve pens")
             for sid in inks.values():
                 source = sources.get(_str(sid, "axis curve source"))
@@ -3163,7 +6381,7 @@ def _validate_axis_series(axes_by_id, members_by_axis, sources, columns):
         if "spine_fill_links" in ax:
             links = ax["spine_fill_links"]
             _keys(links, chartfields.SIDES_KEYS, "spine fill links")
-            if not links or "right_y_of" in ax:
+            if not links or "right_y_of" in ax or "depth_projection" in ax:
                 raise ChartModelError("chart_model_invalid", "invalid spine fill links")
             for link in links.values():
                 _keys(link, chartfields.SPINE_FILL_LINK_KEYS, "spine fill link")
@@ -3179,6 +6397,10 @@ def _validate_axis_series(axes_by_id, members_by_axis, sources, columns):
                     or shade != int(shade)
                 ):
                     raise ChartModelError("chart_model_invalid", "unresolved spine fill link")
+        if ax.get("kind") == "ternary" and "linear_ticks" in ax:
+            vertices = {sr["ternary"]["x_vertex"] for sr in members_by_axis[ax["id"]]}
+            if len(vertices) != 1:
+                raise ChartModelError("chart_model_invalid", "component grid needs one X vertex")
         if "y_stack" in ax:
             spec = ax["y_stack"]
             _keys(spec, chartfields.Y_STACK_KEYS, "y_stack")
@@ -3223,6 +6445,7 @@ def _validate_axis_series(axes_by_id, members_by_axis, sources, columns):
                             "y_offset",
                             "connection",
                             "bar_anchor",
+                            "ternary",
                             "row_groups",
                         )
                     )
@@ -3293,9 +6516,17 @@ def _validate_text_sources(texts, sources, columns):
                 "grouped_intervals", {}
             ):
                 raise ChartModelError("chart_model_invalid", "missing row label palette")
-            if bar.get("orientation") != "horizontal" or value["row"] >= len(columns[bar["x"]]):
+            if (
+                bar.get("orientation") != "horizontal"
+                and "radial_bars" not in bar
+                or value["row"] >= len(columns[bar["x"]])
+            ):
                 raise ChartModelError("chart_data_invalid", "unresolved bar value label")
         anchor = item.get("data_anchor", {})
+        if "sample" in anchor:
+            sample = columns.get(anchor["sample"])
+            if not sample or any(type(v) not in (float, int) for v in sample):
+                raise ChartModelError("chart_data_invalid", "missing label observations")
         if "row" in anchor:
             for field in ("x_column", "y_column", "text_column"):
                 cells = columns.get(anchor[field], [])
@@ -3482,10 +6713,14 @@ def validate_legend_spec(legend: Any, model: dict) -> list:
                         "chart_model_invalid",
                         f"{where}: an image series cannot be followed by a legend entry",
                     )
-            grouped = source is not None and ("row_groups" in source)
+            grouped = source is not None and (
+                "row_groups" in source
+                or "radial_bars" in source
+                or source.get("point_scale", {}).get("category_color")
+            )
             if grouped or "member" in entry or "group_label" in entry:
                 if (
-                    not grouped
+                    (not grouped and (source is None or source["kind"] != "pie"))
                     or type(entry.get("member")) is not int
                     or not 0 <= entry["member"] < 1024
                     or ("group_label" in entry and entry["group_label"] is not True)

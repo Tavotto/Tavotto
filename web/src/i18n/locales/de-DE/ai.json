@@ -53,15 +53,6 @@
     "minutes": "{{m}} min {{s}} s",
     "seconds": "{{value}} s"
   },
-  "effortDesc": {
-    "high": "Mehrstufige Änderungen und anspruchsvolle Layouts",
-    "low": "Einfache Anpassungen in wenigen Sekunden",
-    "max": "Am gründlichsten; deutlich mehr Zeit und Kontingent",
-    "medium": "Ausgewogen zwischen Geschwindigkeit und Qualität",
-    "minimal": "Nur die direkteste Änderung; am schnellsten",
-    "xhigh": "Gründlicher als „Hoch“; mehr Zeit und Kontingent",
-    "ultra": "Gründlicher als „Sehr hoch“; am meisten Zeit und Kontingent"
-  },
   "effortLabel": {
     "high": "Hoch",
     "low": "Niedrig",
@@ -98,8 +89,14 @@
     "snapshotAvailableShort": "Umkehrbar",
     "snapshotClearedShort": "Bereinigt",
     "state": {
+      "layoutRunSettingsChanged": "Layout und Laufzeitargumente geändert",
+      "runSettingsChangedExported": "Laufzeitargumente geändert, Dateien exportiert",
       "changed": "Geändert",
-      "unchanged": "Keine Änderung"
+      "unchanged": "Keine Änderung",
+      "reviewShared": "Prüflink erstellt",
+      "reviewUpdated": "Prüflink aktualisiert",
+      "replySent": "Antwort gesendet",
+      "envSet": "Umgebungsvariablen gesetzt"
     },
     "title": "Aufgabenverlauf",
     "unpin": "Lösen",
@@ -255,6 +252,7 @@
     "kindSubscription": "Tarif"
   },
   "process": {
+    "notCompleted": "nicht abgeschlossen",
     "thought": "Nachgedacht ({{duration}})",
     "thoughtNoTime": "Nachgedacht"
   },
@@ -264,6 +262,8 @@
     "figure": "Ganze Abbildung"
   },
   "session": {
+    "doneLayoutRunSettings": "Fertig; Layout und Laufzeitargumente geändert",
+    "doneRunSettingsExported": "Fertig; Laufzeitargumente geändert und Dateien exportiert",
     "doneChanged": "Änderungen in das Skript geschrieben.",
     "doneNoChange": "Fertig; das Skript ist unverändert",
     "restoredNote": "Verbindung zu einer noch laufenden Aufgabe wiederhergestellt. Frühere Ausgaben werden nicht angezeigt; das Ergebnis erscheint, sobald die Aufgabe abgeschlossen ist.",
@@ -290,7 +290,22 @@
       "edit": "Skript bearbeiten",
       "verify": "Rendern und prüfen"
     },
-    "round": "Runde {{n}}"
+    "round": "Runde {{n}}",
+    "actionSep": ", ",
+    "doneWith": "Fertig; {{items}}",
+    "andDid": "{{head}}, {{items}}",
+    "did": {
+      "reviewShared": "Prüflink erstellt",
+      "reviewUpdated": "Prüflink aktualisiert",
+      "replySent": "Antwort gesendet",
+      "envSet": "Umgebungsvariablen gesetzt"
+    },
+    "sentButFailed": {
+      "replySent": "Die Antwort wurde gesendet, aber die Aufgabe wurde nicht vollständig abgeschlossen. Sie müssen sie nicht erneut senden.",
+      "reviewShared": "Der Review-Link wurde erstellt, aber die Aufgabe wurde nicht vollständig abgeschlossen. Sie müssen ihn nicht erneut erstellen.",
+      "reviewUpdated": "Der Review-Link wurde aktualisiert, aber die Aufgabe wurde nicht vollständig abgeschlossen. Sie müssen ihn nicht erneut aktualisieren.",
+      "envSet": "Die Umgebungsvariablen wurden gesetzt, aber die Aufgabe wurde nicht vollständig abgeschlossen. Sie müssen sie nicht erneut setzen."
+    }
   },
   "status": {
     "aiAlreadyRan": "Diese Anweisung wurde bereits ausgeführt (ihr Aufgabeneintrag wurde gelöscht) und wird daher nicht erneut gesendet.",
@@ -316,6 +331,29 @@
     "timeout": "Zeitüberschreitung"
   },
   "tabLabel": "KI",
+  "draw": {
+    "entry": "Schema zeichnen",
+    "entryEarly": "Schema zeichnen · {{pro}} Vorabzugang",
+    "title": "Was möchten Sie zeichnen?",
+    "hint": "Beschreiben Sie Thema und Kernpunkte. Empfohlen wird ein besonders leistungsfähiges Modell.",
+    "placeholder": "Zum Beispiel: Wege von Ionen und Elektronen beim Laden und Entladen einer Lithium-Ionen-Batterie",
+    "ownAi": "{{agent}} unterstützt das Zeichnen von Schemata noch nicht. Bitte verwenden Sie Ihr eigenes KI-Abonnement.",
+    "useOther": "{{name}} verwenden",
+    "cardTitle": "Schema",
+    "cardSummary": "Jeder Teil bleibt bearbeitbar",
+    "cardApplied": "Auf der Leinwand platziert",
+    "links": {
+      "open": "Beziehungen prüfen",
+      "title": "Bitte prüfen Sie jede Beziehung in der Abbildung",
+      "outside": "Außerhalb",
+      "issue": {
+        "missing": "Kein passender Pfeil in der Abbildung gefunden",
+        "headless": "Die Pfeilrichtung ist unklar",
+        "reversed": "Der Pfeil zeigt möglicherweise in die falsche Richtung",
+        "far": "Der Pfeil erreicht sein Ziel möglicherweise nicht"
+      }
+    }
+  },
   "dataChat": {
     "cards": {
       "made": "Erstellt und auf der Zeichenfläche geöffnet.",
@@ -607,6 +645,11 @@
       "skip_other": "Diese {{count}} Zeilen nicht darstellen",
       "extract": "Nur die enthaltenen Zahlen verwenden"
     },
+    "blocks": {
+      "lead_one": "{{count}} Tabelle auf diesem Blatt kann dargestellt werden. Wählen Sie sie aus.",
+      "lead_other": "{{count}} Tabellen auf diesem Blatt können dargestellt werden. Wählen Sie eine aus.",
+      "row": "Tabelle"
+    },
     "reading": {
       "groups": "Jede Spalte ist eine Gruppe",
       "first_result": "„{{column}}“ als y-Achse",
@@ -892,6 +935,8 @@
       "fileMeta": "{{rows}} Zeilen · {{columns}} Spalten",
       "sheets_one": "{{count}} Tabellenblatt",
       "sheets_other": "{{count}} Tabellenblätter",
+      "blocks_one": "{{count}} Tabelle",
+      "blocks_other": "{{count}} Tabellen",
       "unsure": "Unsicher",
       "unreadable": "Nicht lesbar",
       "unread": "Nicht gelesen",
@@ -1238,10 +1283,64 @@
   },
   "changePlan": {
     "answer": {
+      "changed": {
+        "again": "Neu beantworten",
+        "figure": "Die Abbildung wurde geändert. Diese Antwort beschreibt die frühere Version.",
+        "figureChecks": "Die Abbildung wurde geändert. Die Liste wurde neu geprüft, außer Punkten mit grauem Symbol.",
+        "figureData": "Die Abbildung wurde geändert. Die Daten unten sind aktuell; das Fazit beschreibt die frühere Version.",
+        "standard": "Der Publikationsstandard wurde geändert. Diese Antwort folgt dem früheren Standard.",
+        "standardData": "Der Publikationsstandard wurde geändert. Die Daten unten sind aktuell; das Fazit folgt dem früheren Standard."
+      },
+      "relations": {
+        "axis": {
+          "fix": "Farbe von „{{name}}“ verwenden",
+          "say": "{{side}}: Ändere Beschriftung und Skalenwerte auf die Farbe von „{{name}}“",
+          "title": "{{side}} hat die Farbe von „{{with}}“, zeigt aber „{{name}}“"
+        },
+        "condition": {
+          "fix": "an Teilabbildung {{from}} anpassen",
+          "say": "Passe „{{name}}“ in Teilabbildung {{to}} an Teilabbildung {{from}} an ({{props}})",
+          "title": "„{{name}}“ unterscheidet sich zwischen Teilabbildung {{from}} und {{to}}: {{props}}"
+        },
+        "dataSide": "Daten",
+        "errorbar": {
+          "fix": "Farbe von „{{name}}“ verwenden",
+          "say": "Ändere die Fehlerbalken von „{{name}}“ auf die Farbe von „{{name}}“",
+          "title": "Die Fehlerbalken von „{{name}}“ haben die Farbe von „{{with}}“"
+        },
+        "errorbarSide": "Fehlerbalken",
+        "legend": {
+          "fix": "an die Daten anpassen",
+          "say": "Passe den Legendeneintrag „{{name}}“ an seine Daten an",
+          "title": "Legende „{{name}}“ weicht von den Daten ab: {{props}}"
+        },
+        "legendSide": "Legende",
+        "more": "{{n}} weitere",
+        "ok": {
+          "colorbar": "Die Farbskala deckt alle Daten ab",
+          "errorbar": "Fehlerbalken haben die Farbe ihrer Daten",
+          "legend": "Die Legende stimmt mit den Daten überein"
+        },
+        "panel": "Teilabbildung {{n}}",
+        "props": {
+          "color": "Farbe",
+          "linestyle": "Linienart",
+          "marker": "Markierung",
+          "style": "Stil"
+        },
+        "seePlan": "Vorschlag ansehen: {{fix}}",
+        "side": {
+          "bottom": "Untere Achse",
+          "left": "Linke Achse",
+          "right": "Rechte Achse",
+          "top": "Obere Achse"
+        }
+      },
       "recommended": "Empfohlen",
       "confirm": "Bestätigen",
       "usePalette": "Farben auf {{name}} umstellen ({{colors}})",
       "useColormap": "Farbskala der Farbleiste auf {{name}} umstellen",
+      "tuneStop": "Vorschau beenden",
       "tuneSample": "Aa",
       "tuneDown": "Verringern",
       "tuneUp": "Erhöhen",
@@ -1337,6 +1436,7 @@
       "on": "ein",
       "off": "aus",
       "lineOf": "{{subject}}: {{label}}",
+      "subjectMany": "{{first}} und weitere (insgesamt {{count}})",
       "blocked": "Hängt vom vorherigen Schritt ab und wurde mit ihm abgewählt",
       "group": "Gruppiert",
       "ungroup": "Gruppierung aufgehoben",
@@ -1730,7 +1830,8 @@
         "bad_point": "Die Position dieser Beschriftung ist ungültig, daher wurde nichts geändert",
         "not_editable": "Dieses Diagramm wäre nach dem Zeichnen nur schwer zu bearbeiten (in Einzelteile zerlegt oder uneinheitlich benannt), daher wurden keine Änderungen vorgenommen.",
         "kernel_unavailable": "Auf diesem Computer fehlt eine Komponente, daher ist diese Art von Änderung hier nicht möglich. Es wurde nichts geändert",
-        "too_many_steps": "Je Plan sind höchstens {{max}} Schritte möglich. Die übrigen {{count}} wurden nicht ausgeführt"
+        "too_many_steps": "Je Plan sind höchstens {{max}} Schritte möglich. Die übrigen {{count}} wurden nicht ausgeführt",
+        "selection_too_large": "{{count}} Objekte nicht bearbeitet; bitte weniger auswählen"
       }
     },
     "draft": {
@@ -1770,5 +1871,77 @@
       },
       "many": "Diese {{count}} Stellen"
     }
+  },
+  "toolName": {
+    "read_file": "Datei lesen",
+    "list_dir": "Ordner ansehen",
+    "read_image": "Bild ansehen",
+    "create_file": "Skript anlegen",
+    "write_file": "Skript schreiben",
+    "append_file": "Skript fortsetzen",
+    "edit_file": "Skript bearbeiten",
+    "check": "Ergebnis prüfen",
+    "run_python": "Code ausführen",
+    "inspect_data": "Datenstruktur ansehen",
+    "sample_file": "Datenstichprobe",
+    "look_table": "Tabelle ansehen",
+    "propose_figures": "Abbildungen vorschlagen",
+    "ask_user": "Frage stellen",
+    "finish": "Aufgabe abschließen",
+    "list_journals": "Zeitschriften auflisten",
+    "get_journal_facts": "Zeitschriftenvorgaben nachsehen",
+    "layout_scene": "Layout lesen",
+    "layout_story": "Seite zusammenfassen",
+    "layout_render": "Seite ansehen",
+    "layout_preflight": "Layout prüfen",
+    "layout_export": "Layout exportieren",
+    "layout_edit_reference": "Layout-Optionen nachschlagen",
+    "mechanism_catalog": "Mechanismus-Formen ansehen",
+    "layout_edit_plan": "Layoutänderungen planen",
+    "layout_edit_apply": "Layoutänderungen anwenden",
+    "layout_annotate_plan": "Anmerkungen planen",
+    "layout_annotate_apply": "Anmerkungen hinzufügen",
+    "layout_annotate_undo": "Anmerkungen rückgängig machen",
+    "layout_arrange_plan": "Anordnung planen",
+    "layout_arrange_apply": "Anordnung anwenden",
+    "reference_attach": "Referenzbild laden",
+    "reference_outline": "Referenz gliedern",
+    "reference_finish": "Mit Referenz vergleichen",
+    "suggest_plan": "Verbesserungen vorschlagen",
+    "suggest_status": "Vorschläge prüfen",
+    "run_settings_plan": "Laufzeitargumente planen",
+    "run_settings_apply": "Laufzeitargumente anwenden",
+    "run_settings_undo": "Laufzeitargumente rückgängig machen",
+    "share_review": "Review-Link erstellen",
+    "review_feedback": "Review-Kommentare lesen",
+    "reply_review": "Auf Review antworten",
+    "resolve_review": "Kommentar als erledigt markieren",
+    "report_journal_issue": "Zeitschriften-Feedback öffnen"
+  },
+  "confirm": {
+    "canvasChanged": "Die Zeichenfläche wurde vor der Bestätigung geändert, daher wurde nichts hochgeladen. Falls Sie es noch benötigen, bitten Sie den Assistenten erneut darum.",
+    "previewFailed": "Das Bild zum Hochladen konnte nicht erzeugt werden, daher wurde nichts hochgeladen. Bitten Sie den Assistenten erneut darum, um es noch einmal zu versuchen.",
+    "openCanvas": "Diese Abbildung ist nicht auf der aktuellen Zeichenfläche. Öffnen Sie zuerst ihre Zeichenfläche und bestätigen Sie dann.",
+    "shareTitle": "Review-Link für diese Abbildung erstellen?",
+    "updateTitle": "Review-Link „{{title}}“ mit dem aktuellen Bild aktualisieren?",
+    "titleNote": "Titel: {{title}}",
+    "uploadNote": "Nur das Bild wird hochgeladen; Skripte und Daten bleiben auf diesem Computer. Jede Person mit dem Link kann es sehen.",
+    "replyTitle": "Diese Antwort an {{author}} senden?",
+    "replyNote": "Jede Person mit dem Review-Link kann sie sehen.",
+    "envTitle": "Umgebungsvariablen für die Skripte dieses Projekts setzen?",
+    "envNote": "Sie gelten für jeden weiteren Lauf.",
+    "share": "Link erstellen",
+    "update": "Link aktualisieren",
+    "send": "Senden",
+    "set": "Setzen",
+    "notShare": "Jetzt nicht",
+    "notUpdate": "Jetzt nicht",
+    "notSend": "Jetzt nicht",
+    "notSet": "Jetzt nicht",
+    "waiting": "Wartet auf Ihre Bestätigung",
+    "nothingSent": "Innerhalb von 10 Minuten kam keine Bestätigung, daher wurde automatisch abgebrochen und nichts gesendet. Falls Sie es noch benötigen, bitten Sie den Assistenten erneut darum.",
+    "nothingChanged": "Innerhalb von 10 Minuten kam keine Bestätigung, daher wurde automatisch abgebrochen und nichts geändert. Falls Sie es noch benötigen, bitten Sie den Assistenten erneut darum.",
+    "otherPage": "Dies wurde in einem anderen Browser gestartet. Bitte bestätigen Sie es dort, oder brechen Sie es hier ab.",
+    "preview": "Bild, das hochgeladen wird"
   }
 }

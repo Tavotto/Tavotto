@@ -175,7 +175,7 @@ export function ShortcutHelp() {
                       className="flex min-h-8 flex-wrap items-center justify-between gap-x-3 gap-y-1 py-1"
                     >
                       {/* DOM 里键位在前（测试与读屏按「键 → 说明」读），视觉上靠右 */}
-                      <span data-shortcut-keys className="order-last shrink-0">
+                      <span data-shortcut-keys className="order-last ml-auto shrink-0">
                         <KeyCaps keys={keyText(r)} />
                       </span>
                       {/* 整句显示、可换行：说明是要读的字，截断掉的那半正是它的意思 */}

@@ -1,0 +1,989 @@
+{
+ "RelLegend": {
+  "elements": [
+   {
+    "gid": "axes_0",
+    "role": "axes",
+    "label": "子图 1",
+    "editable": [
+     {
+      "prop": "visible",
+      "value": true
+     }
+    ]
+   },
+   {
+    "gid": "axes_0.xlabel",
+    "role": "axis_label",
+    "label": "X 轴 “Time (d)”",
+    "editable": [
+     {
+      "prop": "text",
+      "value": "Time (d)"
+     },
+     {
+      "prop": "color",
+      "value": "#000000"
+     },
+     {
+      "prop": "visible",
+      "value": true
+     }
+    ]
+   },
+   {
+    "gid": "axes_0.ylabel",
+    "role": "axis_label",
+    "label": "Y 轴 “Relative expressi…”",
+    "editable": [
+     {
+      "prop": "text",
+      "value": "Relative expression"
+     },
+     {
+      "prop": "color",
+      "value": "#000000"
+     },
+     {
+      "prop": "visible",
+      "value": true
+     }
+    ]
+   },
+   {
+    "gid": "axes_0.errorbar_0",
+    "role": "errorbar",
+    "label": "误差棒 1",
+    "editable": [
+     {
+      "prop": "color",
+      "value": "#ff7f0e"
+     },
+     {
+      "prop": "visible",
+      "value": true
+     }
+    ]
+   },
+   {
+    "gid": "axes_0.lines_0",
+    "role": "line",
+    "label": "曲线 “Control”",
+    "editable": [
+     {
+      "prop": "label",
+      "value": "Control"
+     },
+     {
+      "prop": "color",
+      "value": "#d62728"
+     },
+     {
+      "prop": "linestyle",
+      "value": "-"
+     },
+     {
+      "prop": "visible",
+      "value": true
+     },
+     {
+      "prop": "marker",
+      "value": "o",
+      "marker_current": {
+       "kind": "named",
+       "name": "o"
+      }
+     }
+    ]
+   },
+   {
+    "gid": "axes_0.lines_4",
+    "role": "line",
+    "label": "曲线 “High dose”",
+    "editable": [
+     {
+      "prop": "label",
+      "value": "High dose"
+     },
+     {
+      "prop": "color",
+      "value": "#2ca02c"
+     },
+     {
+      "prop": "linestyle",
+      "value": "-"
+     },
+     {
+      "prop": "visible",
+      "value": true
+     },
+     {
+      "prop": "marker",
+      "value": "^",
+      "marker_current": {
+       "kind": "named",
+       "name": "^"
+      }
+     }
+    ]
+   },
+   {
+    "gid": "axes_0.legend.texts_0",
+    "role": "legend_text",
+    "label": "图例项 “Control”",
+    "legend_style_mismatch": [
+     {
+      "prop": "color",
+      "legend": "#1f77b4",
+      "source": "#d62728",
+      "fix": {
+       "prop": "binding",
+       "value": "follow_source"
+      }
+     },
+     {
+      "prop": "markerfacecolor",
+      "legend": "#1f77b4",
+      "source": "#d62728",
+      "fix": {
+       "prop": "binding",
+       "value": "follow_source"
+      }
+     },
+     {
+      "prop": "markeredgecolor",
+      "legend": "#1f77b4",
+      "source": "#d62728",
+      "fix": {
+       "prop": "binding",
+       "value": "follow_source"
+      }
+     }
+    ],
+    "legend_style_source": "axes_0.lines_0",
+    "editable": [
+     {
+      "prop": "text",
+      "value": "Control"
+     },
+     {
+      "prop": "color",
+      "value": "#000000"
+     },
+     {
+      "prop": "handle_marker",
+      "value": "o",
+      "marker_current": {
+       "kind": "named",
+       "name": "o"
+      }
+     },
+     {
+      "prop": "visible",
+      "value": true
+     }
+    ]
+   },
+   {
+    "gid": "axes_0.legend.texts_1",
+    "role": "legend_text",
+    "label": "图例项 “High dose”",
+    "editable": [
+     {
+      "prop": "text",
+      "value": "High dose"
+     },
+     {
+      "prop": "color",
+      "value": "#000000"
+     },
+     {
+      "prop": "handle_marker",
+      "value": "^",
+      "marker_current": {
+       "kind": "named",
+       "name": "^"
+      }
+     },
+     {
+      "prop": "visible",
+      "value": true
+     }
+    ]
+   },
+   {
+    "gid": "axes_0.legend.texts_2",
+    "role": "legend_text",
+    "label": "图例项 “Low dose”",
+    "editable": [
+     {
+      "prop": "text",
+      "value": "Low dose"
+     },
+     {
+      "prop": "color",
+      "value": "#000000"
+     },
+     {
+      "prop": "visible",
+      "value": true
+     }
+    ]
+   }
+  ],
+  "relations": {
+   "version": 1,
+   "status": "ok",
+   "entities": [
+    {
+     "gid": "axes_0.errorbar_0",
+     "kind": "errorbar"
+    },
+    {
+     "gid": "axes_0.legend.texts_0",
+     "kind": "legend_entry"
+    },
+    {
+     "gid": "axes_0.legend.texts_1",
+     "kind": "legend_entry"
+    },
+    {
+     "gid": "axes_0.legend.texts_2",
+     "kind": "legend_entry"
+    },
+    {
+     "gid": "axes_0.lines_0",
+     "kind": "line"
+    },
+    {
+     "gid": "axes_0.lines_4",
+     "kind": "line"
+    }
+   ],
+   "relations": [
+    {
+     "type": "errorbar->series",
+     "from": "axes_0.errorbar_0",
+     "to": "axes_0.errorbar_0",
+     "confidence": "certain",
+     "basis": "container",
+     "check": "mismatch_other_series"
+    },
+    {
+     "type": "legend_entry->series",
+     "from": "axes_0.legend.texts_0",
+     "to": "axes_0.lines_0",
+     "confidence": "certain",
+     "basis": "captured",
+     "check": "mismatch"
+    },
+    {
+     "type": "legend_entry->series",
+     "from": "axes_0.legend.texts_1",
+     "to": "axes_0.lines_4",
+     "confidence": "certain",
+     "basis": "captured",
+     "check": "consistent"
+    },
+    {
+     "type": "legend_entry->series",
+     "from": "axes_0.legend.texts_2",
+     "to": "axes_0.errorbar_0",
+     "confidence": "certain",
+     "basis": "captured",
+     "check": "unchecked"
+    }
+   ],
+   "findings": [
+    {
+     "check": "errorbar-color-mismatch",
+     "confidence": "certain",
+     "subject": "axes_0.errorbar_0",
+     "other": "axes_0.lines_4",
+     "axes": "axes_0",
+     "detail": {
+      "series": "axes_0.errorbar_0",
+      "values": {
+       "errorbar": "#2ca02c",
+       "series": "#ff7f0e",
+       "other": "#2ca02c"
+      }
+     }
+    },
+    {
+     "check": "errorbar-meaning",
+     "confidence": "inferred",
+     "subject": "axes_0.errorbar_0",
+     "axes": "axes_0",
+     "detail": {
+      "count": 1,
+      "stated": []
+     }
+    }
+   ]
+  }
+ },
+ "RelPanels": {
+  "elements": [
+   {
+    "gid": "axes_0",
+    "role": "axes",
+    "label": "子图 1",
+    "editable": [
+     {
+      "prop": "visible",
+      "value": true
+     }
+    ]
+   },
+   {
+    "gid": "axes_0.xlabel",
+    "role": "axis_label",
+    "label": "X 轴 “Time (h)”",
+    "editable": [
+     {
+      "prop": "text",
+      "value": "Time (h)"
+     },
+     {
+      "prop": "color",
+      "value": "#000000"
+     },
+     {
+      "prop": "visible",
+      "value": true
+     }
+    ]
+   },
+   {
+    "gid": "axes_0.ylabel",
+    "role": "axis_label",
+    "label": "Y 轴 “OD600”",
+    "editable": [
+     {
+      "prop": "text",
+      "value": "OD600"
+     },
+     {
+      "prop": "color",
+      "value": "#000000"
+     },
+     {
+      "prop": "visible",
+      "value": true
+     }
+    ]
+   },
+   {
+    "gid": "axes_0.lines_0",
+    "role": "line",
+    "label": "曲线 “WT”",
+    "editable": [
+     {
+      "prop": "label",
+      "value": "WT"
+     },
+     {
+      "prop": "color",
+      "value": "#0072b2"
+     },
+     {
+      "prop": "linestyle",
+      "value": "-"
+     },
+     {
+      "prop": "visible",
+      "value": true
+     },
+     {
+      "prop": "marker",
+      "value": "s",
+      "marker_current": {
+       "kind": "named",
+       "name": "s"
+      }
+     }
+    ]
+   },
+   {
+    "gid": "axes_0.lines_1",
+    "role": "line",
+    "label": "曲线 “KO”",
+    "editable": [
+     {
+      "prop": "label",
+      "value": "KO"
+     },
+     {
+      "prop": "color",
+      "value": "#cc79a7"
+     },
+     {
+      "prop": "linestyle",
+      "value": "-"
+     },
+     {
+      "prop": "visible",
+      "value": true
+     },
+     {
+      "prop": "marker",
+      "value": "o",
+      "marker_current": {
+       "kind": "named",
+       "name": "o"
+      }
+     }
+    ]
+   },
+   {
+    "gid": "axes_0.legend.texts_0",
+    "role": "legend_text",
+    "label": "图例项 “WT”",
+    "editable": [
+     {
+      "prop": "text",
+      "value": "WT"
+     },
+     {
+      "prop": "color",
+      "value": "#000000"
+     },
+     {
+      "prop": "handle_marker",
+      "value": "s",
+      "marker_current": {
+       "kind": "named",
+       "name": "s"
+      }
+     },
+     {
+      "prop": "visible",
+      "value": true
+     }
+    ]
+   },
+   {
+    "gid": "axes_0.legend.texts_1",
+    "role": "legend_text",
+    "label": "图例项 “KO”",
+    "editable": [
+     {
+      "prop": "text",
+      "value": "KO"
+     },
+     {
+      "prop": "color",
+      "value": "#000000"
+     },
+     {
+      "prop": "handle_marker",
+      "value": "o",
+      "marker_current": {
+       "kind": "named",
+       "name": "o"
+      }
+     },
+     {
+      "prop": "visible",
+      "value": true
+     }
+    ]
+   },
+   {
+    "gid": "axes_1",
+    "role": "axes",
+    "label": "子图 2",
+    "editable": [
+     {
+      "prop": "visible",
+      "value": true
+     }
+    ]
+   },
+   {
+    "gid": "axes_1.xlabel",
+    "role": "axis_label",
+    "label": "X 轴 “Time (h)”",
+    "editable": [
+     {
+      "prop": "text",
+      "value": "Time (h)"
+     },
+     {
+      "prop": "color",
+      "value": "#000000"
+     },
+     {
+      "prop": "visible",
+      "value": true
+     }
+    ]
+   },
+   {
+    "gid": "axes_1.ylabel",
+    "role": "axis_label",
+    "label": "Y 轴 “OD600”",
+    "editable": [
+     {
+      "prop": "text",
+      "value": "OD600"
+     },
+     {
+      "prop": "color",
+      "value": "#000000"
+     },
+     {
+      "prop": "visible",
+      "value": true
+     }
+    ]
+   },
+   {
+    "gid": "axes_1.lines_0",
+    "role": "line",
+    "label": "曲线 “WT”",
+    "editable": [
+     {
+      "prop": "label",
+      "value": "WT"
+     },
+     {
+      "prop": "color",
+      "value": "#009e73"
+     },
+     {
+      "prop": "linestyle",
+      "value": "-"
+     },
+     {
+      "prop": "visible",
+      "value": true
+     },
+     {
+      "prop": "marker",
+      "value": "s",
+      "marker_current": {
+       "kind": "named",
+       "name": "s"
+      }
+     }
+    ]
+   },
+   {
+    "gid": "axes_1.lines_1",
+    "role": "line",
+    "label": "曲线 “KO”",
+    "editable": [
+     {
+      "prop": "label",
+      "value": "KO"
+     },
+     {
+      "prop": "color",
+      "value": "#cc79a7"
+     },
+     {
+      "prop": "linestyle",
+      "value": "-"
+     },
+     {
+      "prop": "visible",
+      "value": true
+     },
+     {
+      "prop": "marker",
+      "value": "o",
+      "marker_current": {
+       "kind": "named",
+       "name": "o"
+      }
+     }
+    ]
+   },
+   {
+    "gid": "axes_1.legend.texts_0",
+    "role": "legend_text",
+    "label": "图例项 “WT”",
+    "editable": [
+     {
+      "prop": "text",
+      "value": "WT"
+     },
+     {
+      "prop": "color",
+      "value": "#000000"
+     },
+     {
+      "prop": "handle_marker",
+      "value": "s",
+      "marker_current": {
+       "kind": "named",
+       "name": "s"
+      }
+     },
+     {
+      "prop": "visible",
+      "value": true
+     }
+    ]
+   },
+   {
+    "gid": "axes_1.legend.texts_1",
+    "role": "legend_text",
+    "label": "图例项 “KO”",
+    "editable": [
+     {
+      "prop": "text",
+      "value": "KO"
+     },
+     {
+      "prop": "color",
+      "value": "#000000"
+     },
+     {
+      "prop": "handle_marker",
+      "value": "o",
+      "marker_current": {
+       "kind": "named",
+       "name": "o"
+      }
+     },
+     {
+      "prop": "visible",
+      "value": true
+     }
+    ]
+   }
+  ],
+  "relations": {
+   "version": 1,
+   "status": "ok",
+   "entities": [
+    {
+     "gid": "axes_0.legend.texts_0",
+     "kind": "legend_entry"
+    },
+    {
+     "gid": "axes_0.legend.texts_1",
+     "kind": "legend_entry"
+    },
+    {
+     "gid": "axes_0.lines_0",
+     "kind": "line"
+    },
+    {
+     "gid": "axes_0.lines_1",
+     "kind": "line"
+    },
+    {
+     "gid": "axes_1.legend.texts_0",
+     "kind": "legend_entry"
+    },
+    {
+     "gid": "axes_1.legend.texts_1",
+     "kind": "legend_entry"
+    },
+    {
+     "gid": "axes_1.lines_0",
+     "kind": "line"
+    },
+    {
+     "gid": "axes_1.lines_1",
+     "kind": "line"
+    }
+   ],
+   "relations": [
+    {
+     "type": "legend_entry->series",
+     "from": "axes_0.legend.texts_0",
+     "to": "axes_0.lines_0",
+     "confidence": "certain",
+     "basis": "captured",
+     "check": "consistent"
+    },
+    {
+     "type": "legend_entry->series",
+     "from": "axes_0.legend.texts_1",
+     "to": "axes_0.lines_1",
+     "confidence": "certain",
+     "basis": "captured",
+     "check": "consistent"
+    },
+    {
+     "type": "legend_entry->series",
+     "from": "axes_1.legend.texts_0",
+     "to": "axes_1.lines_0",
+     "confidence": "certain",
+     "basis": "captured",
+     "check": "consistent"
+    },
+    {
+     "type": "legend_entry->series",
+     "from": "axes_1.legend.texts_1",
+     "to": "axes_1.lines_1",
+     "confidence": "certain",
+     "basis": "captured",
+     "check": "consistent"
+    },
+    {
+     "type": "same_condition",
+     "from": "axes_1.lines_0",
+     "to": "axes_0.lines_0",
+     "confidence": "inferred",
+     "label": "WT"
+    },
+    {
+     "type": "same_condition",
+     "from": "axes_1.lines_1",
+     "to": "axes_0.lines_1",
+     "confidence": "inferred",
+     "label": "KO"
+    }
+   ],
+   "findings": [
+    {
+     "check": "condition-style-mismatch",
+     "confidence": "inferred",
+     "subject": "axes_1.lines_0",
+     "other": "axes_0.lines_0",
+     "axes": "axes_1",
+     "props": [
+      "color"
+     ],
+     "detail": {
+      "label": "WT",
+      "values": {
+       "color": [
+        "#009e73",
+        "#0072b2"
+       ]
+      }
+     }
+    },
+    {
+     "check": "axis-unit-missing",
+     "confidence": "inferred",
+     "subject": "axes_0.ylabel",
+     "axes": "axes_0",
+     "detail": {
+      "label": "OD600"
+     }
+    },
+    {
+     "check": "axis-unit-missing",
+     "confidence": "inferred",
+     "subject": "axes_1.ylabel",
+     "axes": "axes_1",
+     "detail": {
+      "label": "OD600"
+     }
+    }
+   ]
+  }
+ },
+ "RelTwin": {
+  "elements": [
+   {
+    "gid": "axes_0",
+    "role": "axes",
+    "label": "子图 1",
+    "editable": [
+     {
+      "prop": "visible",
+      "value": true
+     }
+    ]
+   },
+   {
+    "gid": "axes_0.xlabel",
+    "role": "axis_label",
+    "label": "X 轴 “Time (h)”",
+    "editable": [
+     {
+      "prop": "text",
+      "value": "Time (h)"
+     },
+     {
+      "prop": "color",
+      "value": "#000000"
+     },
+     {
+      "prop": "visible",
+      "value": true
+     }
+    ]
+   },
+   {
+    "gid": "axes_0.ylabel",
+    "role": "axis_label",
+    "label": "Y 轴 “Temperature (°C)”",
+    "editable": [
+     {
+      "prop": "text",
+      "value": "Temperature (°C)"
+     },
+     {
+      "prop": "color",
+      "value": "#d62728"
+     },
+     {
+      "prop": "visible",
+      "value": true
+     }
+    ]
+   },
+   {
+    "gid": "axes_0.lines_0",
+    "role": "line",
+    "label": "曲线 “Temperature”",
+    "editable": [
+     {
+      "prop": "label",
+      "value": "Temperature"
+     },
+     {
+      "prop": "color",
+      "value": "#d62728"
+     },
+     {
+      "prop": "linestyle",
+      "value": "-"
+     },
+     {
+      "prop": "visible",
+      "value": true
+     },
+     {
+      "prop": "marker",
+      "value": "None",
+      "marker_current": {
+       "kind": "none"
+      }
+     }
+    ]
+   },
+   {
+    "gid": "axes_1",
+    "role": "axes",
+    "label": "子图 1（右轴）",
+    "editable": [
+     {
+      "prop": "visible",
+      "value": true
+     }
+    ]
+   },
+   {
+    "gid": "axes_1.ylabel",
+    "role": "axis_label",
+    "label": "Y 轴 “Humidity (%)”",
+    "editable": [
+     {
+      "prop": "text",
+      "value": "Humidity (%)"
+     },
+     {
+      "prop": "color",
+      "value": "#d62728"
+     },
+     {
+      "prop": "visible",
+      "value": true
+     }
+    ]
+   },
+   {
+    "gid": "axes_1.lines_0",
+    "role": "line",
+    "label": "曲线 “Humidity”",
+    "editable": [
+     {
+      "prop": "label",
+      "value": "Humidity"
+     },
+     {
+      "prop": "color",
+      "value": "#1f77b4"
+     },
+     {
+      "prop": "linestyle",
+      "value": "-"
+     },
+     {
+      "prop": "visible",
+      "value": true
+     },
+     {
+      "prop": "marker",
+      "value": "None",
+      "marker_current": {
+       "kind": "none"
+      }
+     }
+    ]
+   }
+  ],
+  "relations": {
+   "version": 1,
+   "status": "ok",
+   "entities": [
+    {
+     "gid": "axes_0",
+     "kind": "axes"
+    },
+    {
+     "gid": "axes_0.lines_0",
+     "kind": "line"
+    },
+    {
+     "gid": "axes_1",
+     "kind": "axes"
+    },
+    {
+     "gid": "axes_1.lines_0",
+     "kind": "line"
+    }
+   ],
+   "relations": [
+    {
+     "type": "series->axis",
+     "from": "axes_0.lines_0",
+     "to": "axes_0",
+     "confidence": "certain",
+     "basis": "artist",
+     "side": "left"
+    },
+    {
+     "type": "series->axis",
+     "from": "axes_1.lines_0",
+     "to": "axes_1",
+     "confidence": "certain",
+     "basis": "artist",
+     "side": "right"
+    }
+   ],
+   "findings": [
+    {
+     "check": "twin-axis-color-mismatch",
+     "confidence": "certain",
+     "subject": "axes_1.ylabel",
+     "other": "axes_0.lines_0",
+     "axes": "axes_1",
+     "props": [
+      "label",
+      "ticks"
+     ],
+     "detail": {
+      "side": "right",
+      "values": {
+       "axis": "#d62728",
+       "series": "#1f77b4",
+       "other": "#d62728"
+      }
+     }
+    }
+   ]
+  }
+ }
+}

@@ -40,6 +40,21 @@ def test_every_series_is_drawn_with_its_own_errors(project, which):
     assert "STACK_ERRS = ['Reference_SD', 'Treated_SD']" in script and "YLABEL = ''" in script
 
 
+@pytest.mark.parametrize("units_row", [True, False])
+def test_units_stay_in_the_legend_when_the_axis_title_is_blank(project, units_row):
+    _m, client, figs, _s = project
+    header = HEADER if units_row else ["Condition", "A_mM", "A_mM_SD", "B_mM", "B_mM_SD"]
+    rows = [("", "mM", "mM", "mM", "mM"), *ROWS] if units_row else ROWS
+    out = ask(client, figs, header, rows)
+    done = commit(client, out["session"], out["items"][0]["id"]).get_json()
+    assert done["data_check"] == "verified", done
+    (path,) = (figs / "data" / "tavotto_figures").glob("*_figure*.py")
+    script = path.read_text("utf-8")
+    names = ("Reference", "Treated") if units_row else ("A", "B")
+    assert "label=GROUP_NAMES.get(name, name)" in script
+    assert all(f"'{n} (mM)'" in script for n in names)
+
+
 def test_each_error_stays_with_its_own_value():
     from tavotto.engine import ai_data_figure as adf
 

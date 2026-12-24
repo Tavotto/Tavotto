@@ -64,9 +64,7 @@
     "spacingV": "Espacement vertical",
     "spacingVTitle": "Espacement vertical ; le premier objet reste en place",
     "title": "Aligner sur le canevas",
-    "titleMulti_one": "Organiser · {{count}} sélectionné",
-    "titleMulti_many": "Organiser · {{count}} sélectionnés",
-    "titleMulti_other": "Organiser · {{count}} sélectionnés",
+    "titleMulti": "Organiser",
     "ungroup": "Dissocier",
     "ungroupTip": "Dissocier les groupes de la sélection",
     "uniform": "Uniformiser",
@@ -163,19 +161,15 @@
     "presetGroup": "Préréglages de page",
     "presets": {
       "double": {
-        "hint": "{{w}} mm — largeur deux colonnes du profil de revue actuel",
         "label": "Deux colonnes"
       },
       "full": {
-        "hint": "180 × 240 mm — zone de texte pleine page",
         "label": "Pleine page"
       },
       "single": {
-        "hint": "{{w}} mm — largeur une colonne du profil de revue actuel",
         "label": "Une colonne"
       },
       "square": {
-        "hint": "100 × 100 mm",
         "label": "Carré"
       }
     },
@@ -196,8 +190,9 @@
     "transparent": "Transparent",
     "transparentBg": "Arrière-plan transparent",
     "viewAids": "Aides à l’affichage",
-    "singleEdit": "Édition d’une seule figure",
-    "singleNote": "Taille d’origine, sans mise à l’échelle",
+    "viewMode": "Affichage",
+    "viewFigure": "Figure",
+    "viewPage": "Page",
     "sizeMeta": "{{w}} × {{h}} mm",
     "preset": "Préréglage",
     "presetCustom": "Personnalisé",
@@ -237,7 +232,6 @@
     },
     "hatchPattern": "Hachures {{value}}",
     "scriptOriginal": "valeur du script",
-    "legendCustomHint": "La légende se trouve à une position personnalisée ; choisissez un préréglage pour la réinitialiser.",
     "switchOff": "{{label}} : désactivé (cliquez pour activer)",
     "switchOn": "{{label}} : activé (cliquez pour désactiver)",
     "tickSpineDiagram": "Schéma des graduations et du cadre",
@@ -253,14 +247,13 @@
     "resetDiagram_other": "Rétablir les graduations et le cadre du script ({{count}} éléments)",
     "spinePerSide": "Régler chaque côté séparément",
     "spineSidesDiffer": "Côtés différents",
-    "legendPositionWithin": "Par rapport à {{label}}",
+    "legendPositionWithin": "Dans {{label}}",
     "viewAngle": "Vue : élévation {{elev}}°, azimut {{azim}}°, roulis {{roll}}°",
     "legendOutsideAria": "Position à l’extérieur",
     "legendPreviewAria": "Aperçu de la position : limites du conteneur et emplacement de la légende",
     "legendAnchorLabel": "Ancrage",
     "legendAnchorX": "Ancrage x (fraction du conteneur)",
     "legendAnchorY": "Ancrage y (fraction du conteneur)",
-    "legendOutsideOverflowHint": "Placée à l’extérieur, la légende peut dépasser de la figure ; les vérifications vous le signaleront.",
     "legendOutside": {
       "rightTop": "À droite, en haut",
       "rightCenter": "À droite, au milieu",
@@ -458,6 +451,12 @@
     "legendTitleNamed": "Titre de la légende « {{value}} »",
     "line": "Courbe {{value}}",
     "lineNamed": "Courbe « {{value}} »",
+    "summaryLine": "Ligne de synthèse",
+    "summaryLineNamed": "Ligne de synthèse « {{value}} »",
+    "fitLine": "Courbe d’ajustement",
+    "fitLineNamed": "Courbe d’ajustement « {{value}} »",
+    "identityLine": "Droite y = x",
+    "identityLineNamed": "Droite y = x « {{value}} »",
     "scatterNamed": "Nuage de points « {{value}} »",
     "scatterSeries": "Série de points {{value}}",
     "shape": "Forme {{value}}",
@@ -800,8 +799,8 @@
     "morePanels_one": "{{count}} autre figure non affichée",
     "morePanels_many": "{{count}} autres figures non affichées",
     "morePanels_other": "{{count}} autres figures non affichées",
-    "native": "Taille d’origine : {{size}}",
-    "nativeMixed": "Plusieurs tailles d’origine",
+    "native": "Orig. {{size}}",
+    "nativeMixed": "Multiple",
     "nativeSize": "Taille d’origine",
     "nativeSizeTip": "Revenir à la taille propre de la ressource, en mm",
     "nativeTip": "Taille propre de la ressource : {{w}} × {{h}} cm",
@@ -886,6 +885,7 @@
     "color": "Couleur",
     "columnspacing": "Espacement des colonnes",
     "direction": "Orientation des graduations",
+    "ecolor": "Couleur des barres d’erreur",
     "edgecolor": "Couleur du contour",
     "elev": "Élévation",
     "endpoints_frac": "Position",
@@ -1175,7 +1175,6 @@
   "tabsLabel": "Mode du volet droit",
   "text": {
     "addBackground": "Ajouter un arrière-plan",
-    "effectNone": "Aucun",
     "addBorder": "Ajouter un contour",
     "align": "Alignement",
     "alignCenter": "Centrer",
@@ -1275,6 +1274,7 @@
     "fontFromGeneric": "Issue du réglage de police « {{generic}} » du script",
     "fontNoMatch": "Aucune police correspondante",
     "fontSearch": "Rechercher une police",
+    "fontMissingDrawn": "Cette police n’est pas installée : la figure utilise {{face}}.",
     "fontMissingHint": "Cette police n’est pas installée : la figure en utilise une autre.",
     "fontMissingTag": " (non installée)",
     "size": "Taille"

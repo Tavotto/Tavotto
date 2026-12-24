@@ -148,6 +148,10 @@ test('只能自己更新：菜单末行置灰写怎么做，失败卡主按钮�
   // 怎么更新在「详情」里（正文只留一句）
   await card.locator('[data-notice-detail-toggle]').click()
   await expect(card.locator('[data-notice-detail]')).toContainText('@openai/codex')
+  // Codex 的原始报错只在「详情」里，正文不重复、也不露字典写法
+  await expect(card.locator('[data-notice-detail]')).toContainText('unexpected status 404')
+  await expect(page.locator('[data-inspector-panel]').getByText('unexpected status 404')).toHaveCount(1)
+  await expect(page.locator('[data-inspector-panel]')).not.toContainText("{'message'")
   for (const scheme of ['light', 'dark'] as const) {
     await page.emulateMedia({ colorScheme: scheme })
     await shoot(page, `card-manual-detail-${scheme}`, card)

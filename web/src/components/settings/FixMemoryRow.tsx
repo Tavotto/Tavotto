@@ -13,7 +13,6 @@ import {
 import { Button, IconButton } from '../ui/Button'
 import { Dialog } from '../ui/Dialog'
 import { Details, Summary } from '../ui/Details'
-import { EmptyLine } from '../ui/EmptyLine'
 import { FieldGroup } from '../ui/FormSection'
 import { Toggle } from '../ui/Toggle'
 import { rowMetaClass } from '../ui/listRow'
@@ -209,7 +208,7 @@ export function FixMemoryRow() {
       >
         <div ref={listRef} tabIndex={-1} className="outline-none">
           {count === 0 ? (
-            <EmptyLine data-fix-memory-empty>{fm('none')}</EmptyLine>
+            <p data-fix-memory-empty className="pb-2 text-sm text-ink-3">{fm('none')}</p>
           ) : (
             <ul className="flex flex-col divide-y divide-border" data-fix-memory-list>
               {state.entries.map((e) => (

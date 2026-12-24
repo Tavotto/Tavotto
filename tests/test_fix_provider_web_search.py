@@ -76,6 +76,7 @@ RESPONSES_OFF = {
             "name": "read_file",
             "description": "Read",
             "parameters": {"type": "object", "properties": {"path": {"type": "string"}}},
+            "strict": False,
         }
     ],
 }

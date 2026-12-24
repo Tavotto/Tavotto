@@ -2,6 +2,7 @@ import type { EditableField, ManifestElement } from '@/lib/api'
 import type { PanelObject } from '@/types/document'
 import { effectiveOverride } from '@/lib/effectiveOverride'
 import { figurePrimaryValue } from '@/lib/figureFontChoice'
+import { patchesBehindElement, useRenderStore } from '@/store/renderStore'
 
 /**
  * 一个控件当前该显示什么。**三态必须分开**：
@@ -118,9 +119,32 @@ export function commonTextFields(
 
 /** 当前值：用户改过的 override 优先于渲染时的初值（与 ElementWriter 同一口径） */
 export function currentOf(panel: PanelObject, el: ManifestElement, prop: string): unknown {
-  const ov = effectiveOverride(panel.overrides, el.gid, prop)
-  if (ov) return prop === 'fontfamily' ? figurePrimaryValue(ov.value, el.editable.find((f) => f.prop === prop)?.value) : ov.value
-  return el.editable.find((f) => f.prop === prop)?.value
+  const field = el.editable.find((f) => f.prop === prop)
+  const ov = fieldOverride(panel, el.gid, prop, field)
+  return ov ? (prop === 'fontfamily' ? figurePrimaryValue(ov.value, field?.value) : ov.value) : field?.value
+}
+
+/** 决定这条字段此刻取值的 override：自己的优先；没有、而它跟着另一条属性走（`field.follows`）就看那一条的 */
+export function fieldOverride(panel: Pick<PanelObject, 'overrides'>, gid: string, prop: string, field: Pick<EditableField, 'follows'> | undefined) {
+  return effectiveOverride(panel.overrides, gid, prop)
+    ?? (field?.follows ? effectiveOverride(panel.overrides, gid, field.follows) : undefined)
+}
+
+/**
+ * **一个**元素内部这条属性是不是「多个值」（引擎的只读事实 `field.mixed`）。
+ *
+ * 用户刚写了一个新值、渲染还没回来时，清单里的 `mixed` 说的是改之前：以 override 为准，算统一。
+ * 清单是否过期看它**带着哪条修改画出来的**，不比数值：组值写完后某个成员又单独改过，
+ * 清单的 `value` 是那个成员的值、不等于组上的 override，但它是新的、`mixed` 照实说。
+ */
+export function fieldMixed(panel: PanelObject, el: ManifestElement, prop: string): boolean {
+  const field = el.editable.find((f) => f.prop === prop)
+  if (!field?.mixed) return false
+  const ov = fieldOverride(panel, el.gid, prop, field)
+  if (!ov) return true
+  const drawn = patchesBehindElement(useRenderStore.getState(), el)
+  const was = drawn && fieldOverride({ overrides: drawn }, el.gid, prop, field)
+  return !!was && JSON.stringify(ov.value) === JSON.stringify(was.value)
 }
 
 /**
@@ -134,6 +158,7 @@ export function readAcross(
   fields: Map<string, EditableField>,
 ): ControlValue {
   if (!fields.has(prop) || !elements.length) return { kind: 'unavailable' }
+  if (elements.some((e) => fieldMixed(panel, e, prop))) return { kind: 'mixed' }
   const values = elements.map((e) => currentOf(panel, e, prop))
   const first = JSON.stringify(values[0] ?? null)
   if (values.some((v) => JSON.stringify(v ?? null) !== first)) return { kind: 'mixed' }

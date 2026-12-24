@@ -557,6 +557,8 @@ def test_origin_long_legend_annotation_and_axis_title_reopen_from_the_published_
     ("fixture", "prop", "expected", "archived"),
     [
         ("Gantt", "ylabel", "Schedule", False),
+        ("Notch", "xlabel", "% (?X)", False),
+        ("BoxStyle", "xlabel", "% (?X)", True),
     ],
 )
 def test_implicit_x_title_show_and_native_reopen(
@@ -1125,3 +1127,70 @@ def test_native_legend_tracks_the_caption_column_independently_of_its_swatch(pro
     reopened, cold = upload(contents)
     assert cold["chart"]["model"]["dataset"] == chart["model"]["dataset"]
     assert captions(_render(client, cold["chart"], cold["overrides"], file=reopened)) == expected
+
+
+def test_worksheet_report_saves_plotted_observations_and_keeps_graph_inside_workbook(project):
+    from tavotto.engine import opju, originchart, originembedded
+
+    client, _ = project
+    raw = (Path(__file__).parent / "fixtures/origin/originlab/BoxNWidth.opju").read_bytes()
+
+    upload = partial(import_origin_page, client, "BoxNWidth.opju")
+
+    asset, panel = upload(raw)
+    base = panel["chart"]
+    columns = copy.deepcopy(base["model"]["dataset"]["columns"])
+    columns["Book2_A@3"][5] = 3.8
+
+    def bind(values):
+        table = worksheet_tsv(values, pad=True)
+        response = post_origin_binding(client, asset, base, dataset_text=table)
+        assert response.status_code == 200, response.get_json()
+        return response.get_json()
+
+    shortened = {**columns, "Book2_A@3": columns["Book2_A@3"][:-1]}
+    rebound = _render(client, bind(shortened), panel["overrides"], file=asset)
+    assert _values(_element(rebound, "axes_0.xticklabels_0"))["text"] == "N=263"
+    columns["Book2_A@3"] = columns["Book2_A@3"][:120]
+    columns["Book2_B@3"] += [8.5] * 4
+    columns["Book2_C@3"] += [9.5] * 20
+    chart = bind(columns)
+    edits = [
+        *panel["overrides"],
+        dict(gid="axes_0.xticks", prop="fontsize", value=18),
+        dict(gid="axes_1.xticks", prop="fontsize", value=12.5),
+        dict(gid="axes_1.xticklabels_0", prop="text", value="Sample A"),
+        dict(gid="axes_0", prop="ylim", value=[0, 16]),
+        dict(gid="axes_0.fill_2", prop="facecolor", value="#10878A"),
+        # Linewidth and the resized first plot range live in the same native header.
+        dict(gid="axes_0.fill_0", prop="linewidth", value=2.5),
+    ]
+    hot = _render(client, chart, edits, file=asset)
+    res = post_origin_copy(client, asset, panel, chart=chart, patches=edits, render=hot)
+    assert res.status_code == 201, res.get_json()
+    result = res.get_json()
+    saved = read_origin_copy(result)
+    assert result["preview"] == "absent"
+    assert [w[2] for w in opju._windows(saved)] == ["Book2"]
+    assert list(originchart._project_pages(saved)) == ["[Book2]GBoxGraph1"]
+    (source,) = originembedded.sheet_graphs(raw)
+    (target,) = originembedded.sheet_graphs(saved)
+    assert source.graph != target.graph and source.name == target.name
+    second, panel = upload(saved)
+    model = panel["chart"]["model"]
+    assert model["dataset"]["columns"] == columns
+    assert model["axes"][0]["ylim"] == [0, 16]
+    assert next(s for s in model["series"] if s["id"] == "plot3")["style"]["facecolor"] == "#10878A"
+    replay = _render(client, panel["chart"], panel["overrides"], file=second)
+    assert _values(_element(replay, "axes_0.fill_2")) == _values(_element(hot, "axes_0.fill_2"))
+    for state in (hot, replay):
+        assert _values(_element(state, "axes_0.fill_0"))["linewidth"] == 2.5
+        for axis, size, texts in (
+            (0, 18, ["N=120", "N=128", "N=435", "N=283", "N=408"]),
+            (1, 12.5, ["Sample A", "Ham", "Bacon", "Sirloin", "Round Steak"]),
+        ):
+            assert _values(_element(state, f"axes_{axis}.xticks"))["fontsize"] == size
+            assert [
+                _values(_element(state, f"axes_{axis}.xticklabels_{i}"))["text"]
+                for i in range(len(texts))
+            ] == texts

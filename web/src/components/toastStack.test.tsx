@@ -2,6 +2,7 @@ import { act } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { literal } from '@/i18n'
+import { useDialogLayerStore } from '@/store/dialogLayerStore'
 import { statusDismissTimer, useUiStore } from '@/store/uiStore'
 import { NotificationRail } from './StatusBar'
 import { STACK_GAP, STACK_PEEK, stackOrder, stackPlaces } from './toastStack'
@@ -61,4 +62,14 @@ it('指针移上去展开并停表，离开后收拢、续表', () => {
   act(() => void vi.advanceTimersByTime(200))
   expect(toast('error').dataset.stack).toBe('back')
   expect(statusDismissTimer.running).toBe(true)
+})
+
+it('打开对话框后，留在遮罩下面的那条重新排回最前，不剩一枚空壳', () => {
+  say('已撤销')
+  // 之前垫在另一条后面：内容被 data-stack=back 淡掉
+  const left = toast('info')
+  left.dataset.stack = 'back'
+  act(() => useDialogLayerStore.setState((s) => ({ open: 1, epoch: s.epoch + 1 })))
+  expect(toast('info').dataset.stack).toBe('front')
+  act(() => useDialogLayerStore.setState({ open: 0 }))
 })
