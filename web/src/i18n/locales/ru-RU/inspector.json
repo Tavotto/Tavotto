@@ -197,7 +197,9 @@
     "transparent": "Прозрачный",
     "transparentBg": "Прозрачный фон",
     "viewAids": "Вспомогательные элементы",
-    "singleEdit": "Редактирование одного рисунка",
+    "viewMode": "Вид",
+    "viewFigure": "Рисунок",
+    "viewPage": "Страница",
     "sizeMeta": "{{w}} × {{h}} мм",
     "preset": "Шаблон",
     "presetCustom": "Другое",
@@ -1194,7 +1196,6 @@
   "tabsLabel": "Режим правой панели",
   "text": {
     "addBackground": "Добавить фон",
-    "effectNone": "Нет",
     "addBorder": "Добавить обводку",
     "align": "Выравнивание",
     "alignCenter": "По центру",

@@ -7,15 +7,15 @@
  * `store/actions` 或 `store/workspace`；工作流动作、持久化与对外 API 仍在 `store/workspace.ts`（它原样再导出本文件的
  * 公开名字，既有调用方不用改）。模式规则全文见 `store/workspace.ts` 文件头与 ADR 0028。
  *
- * **模式是画布上图数推出来的派生值**（`settleMode`）：激活画布上恰好 1 张看得见的图 = `fast_edit`（单图编辑），
- * 其余（0 张 / ≥2 张）= `layout`。`mode` / `activePanelId` 仍是存下来的字段（既有消费者都读它们），但**写它们的只有
+ * **模式是画布上图数推出来的派生值**（`settleMode`）：激活画布上恰好 1 张图、且没有标记「按页面显示」
+ * （`pageView`，ADR 0253）= `fast_edit`（单图编辑），其余 = `layout`。`mode` / `activePanelId` 仍是存下来的字段（既有消费者都读它们），但**写它们的只有
  * `settleMode`**（外加换文档的 `clear`）——入口不许各自去 `set`。
  */
 import { create } from 'zustand'
 import { cancelArtifactEntry } from '@/lib/artifactValidation'
 import { emitActivity } from '@/lib/activity'
 import { useDocumentStore } from '@/store/documentStore'
-import { figuresOf } from '@/lib/figuresOf'
+import { figuresOf, singleFigureOf } from '@/lib/figuresOf'
 
 // 判据本体在 `lib/figuresOf`（问题清单也要读，lib 不许依赖 store）；这里原样再导出，既有调用方不用改
 export { figuresOf }
@@ -103,8 +103,8 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
 }))
 
 /**
- * **模式的唯一写入点**：按激活画布上的图数把 `mode` / `activePanelId` 对到该有的值——恰好 1 张 = 单图编辑
- * （`fast_edit`，对着那一张），0 张或 ≥2 张 = 排版。幂等：已经对了就什么都不做，所以入口（`openFastEdit`…）
+ * **模式的唯一写入点**：按激活画布上的图数把 `mode` / `activePanelId` 对到该有的值——恰好 1 张且未标记 `pageView` = 单图编辑
+ * （`fast_edit`，对着那一张），其余 = 排版。幂等：已经对了就什么都不做，所以入口（`openFastEdit`…）
  * 与订阅（`workspace.startWorkspaceModeSync`）可以都调它而不会打架。多画布各自判：它读的是激活画布的 `doc.objects`。
  */
 /**
@@ -118,10 +118,10 @@ export function setModeSettleHold(hold: (() => boolean) | null): void {
 
 export function settleMode(): void {
   if (modeHold?.()) return
-  const figs = figuresOf(useDocumentStore.getState().doc.objects)
+  const fig = singleFigureOf(useDocumentStore.getState().doc)
   const ws = useWorkspaceStore.getState()
-  if (figs.length === 1) {
-    if (ws.mode !== 'fast_edit' || ws.activePanelId !== figs[0].id) ws.enterFastEdit(figs[0].id)
+  if (fig) {
+    if (ws.mode !== 'fast_edit' || ws.activePanelId !== fig.id) ws.enterFastEdit(fig.id)
   } else if (ws.mode === 'fast_edit') {
     ws.exitToLayout()
   }

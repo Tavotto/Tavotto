@@ -41,6 +41,7 @@ from . import (
     ai_attachments,
     ai_structured,
     answerblocks,
+    answerchecks,
     answerfacts,
     config,
     drawhost,
@@ -1637,6 +1638,15 @@ def validate_proposal(
                     answerblocks.answer_of(obj), gids=frozenset(by_gid), ctx=answer_ctx
                 )
                 if answer:
+                    # 带数字的检查项由程序认领，图改过之后能重新量、重新判（ADR 0245）
+                    try:
+                        answerchecks.bind(
+                            answer, manifest, answer_ctx.standard if answer_ctx else None
+                        )
+                    except (ArithmeticError, AttributeError, KeyError, TypeError, ValueError):
+                        LOG.warning(
+                            "answer checks not bound", exc_info=True
+                        )  # 只是辅助，回答照常出
                     option_changes(
                         answer,
                         manifest,
@@ -4015,6 +4025,7 @@ def ask_model(
             )
         except Exception:  # noqa: BLE001  只是辅助，算不出就不带
             LOG.warning("answerfacts failed", exc_info=True)
+        actx.standard = standard
         facts = [*facts, *actx.facts]
     try:
         summary = figure_summary(manifest)

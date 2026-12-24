@@ -210,7 +210,6 @@
     "frameFigureStaysSize": "a figura não se move · {{size}}",
     "layoutFitContent": "Ajustar ao conteúdo",
     "layoutFitContentTip": "Recortar os quatro lados até a borda do conteúdo e remover o espaço em branco ao redor",
-    "layoutFitContentNone": "Esta figura ainda não tem informações sobre a borda do conteúdo (requer um serviço de renderização mais recente), por isso “Ajustar ao conteúdo” não está disponível",
     "layoutFollow_one": "{{count}} anotação acompanha a escala",
     "layoutFollow_many": "{{count}} anotações acompanham a escala",
     "layoutFollow_other": "{{count}} anotações acompanham a escala",
@@ -374,6 +373,7 @@
     "untitled": "Layout sem título"
   },
   "history": {
+    "setPageView": "Alterar exibição da tela",
     "setFrameStyleTokens": "Editar variáveis de estilo do quadro",
     "setStyleTokens": "Editar variáveis de estilo",
     "addArrow": "Adicionar seta",

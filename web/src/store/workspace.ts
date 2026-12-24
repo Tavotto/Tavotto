@@ -2,8 +2,8 @@
  * 两条工作流：**单图编辑**（代码里叫 `fast_edit`）与 **多图排版**（Prompt 09，ADR 0028）。
  *
  * ```text
- * 单图编辑：画布上恰好 1 张图 → 修改 → 按原图规格导出
- * 多图排版：画布上 ≥2 张图 → 排列 → 按画布规格导出
+ * 单图编辑：画布上恰好 1 张图（没有 pageView）→ 修改 → 按原图规格导出
+ * 多图排版：画布上 ≥2 张图，或 1 张图带 pageView → 排列 → 按画布规格导出
  * ```
  *
  * ### 模式由图数推出，不是「怎么进来的」
@@ -12,6 +12,9 @@
  * 删除把第二张去掉的；第二张图进来（拖放、「加到画布」、撤销一次删除……）就是多图排版，取景「页面 ∪ 图」并给一次
  * 「已进入多图排版」的通知。0 张 = 空画布（排版）。多个画布各自判（切标签即重判）。页面尺寸 / 规范 / 序号这些
  * 排版设置留在文档里，删到一张只是不画页面，再加第二张原样回来。
+ *
+ * 例外只有画布上的 `pageView`（ADR 0253）：拖入 / 加到画布的第一张图、从多张删到一张、或用户在画布页切到「页面」时，
+ * 一张图也按页面显示。判据唯一出处 `lib/figuresOf.singleFigureOf`。
  *
  * **写模式的只有一处**：`workspaceStore.settleMode`（订阅 `startWorkspaceModeSync` 在每次文档变化后调它）。
  * 入口（`openFastEdit` / `addFigureToLayout`…）只改文档，不各自去 set 模式。排版里双击某张图进图内编辑仍是排版的
@@ -38,6 +41,7 @@
  */
 import { msg } from '@/i18n'
 import { emitActivity } from '@/lib/activity'
+import { singleFigureOf } from '@/lib/figuresOf'
 import { descriptorName, type CapturedFigureDescriptor, type PanelInfo } from '@/lib/api'
 import { pageUnion } from '@/lib/panelPlacement'
 import { autoFitAnnounced } from '@/lib/figureAutoFit'
@@ -119,7 +123,7 @@ export function addPanelToCanvas(info: PanelInfo, atX?: number, atY?: number, op
 
 /** 已过恢复门的内部版本（`createPanel` 在已经放行的入口里用它，不再排第二次队） */
 function placePanelToCanvas(info: PanelInfo, atX?: number, atY?: number, opts?: AddPanelOpts): PanelObject {
-  const panel = addPanel(info, atX, atY, opts)
+  const panel = addPanel(info, atX, atY, { page: true, ...opts })
   frameAddedPanel(panel, atX != null && atY != null)
   return panel
 }
@@ -134,7 +138,7 @@ export function addRuntimePanelToCanvas(
   if (
     deferUserEntry(() => {
       if (opts?.guard && !opts.guard()) return
-      void addRuntimePanelToCanvas(desc, atX, atY, { cell: opts?.cell, select: opts?.select })
+      void addRuntimePanelToCanvas(desc, atX, atY, { cell: opts?.cell, select: opts?.select, ...(opts?.page === undefined ? {} : { page: opts.page }) })
     }) !== 'run'
   )
     return null
@@ -147,7 +151,7 @@ function placeRuntimePanelToCanvas(
   atY?: number,
   opts?: AddPanelOpts,
 ): PanelObject {
-  const panel = addRuntimePanel(desc, atX, atY, opts)
+  const panel = addRuntimePanel(desc, atX, atY, { page: true, ...opts })
   frameAddedPanel(panel, atX != null && atY != null)
   return panel
 }
@@ -219,7 +223,7 @@ function ensurePanel(figureId: string, options?: FigureSourceOptions): { panel: 
   if (!src) return null
   // 只有「打开」会换画布。第一次打开时复用空画布，已有排版保持原样。
   if (useDocumentStore.getState().doc.objects.length > 0) createCanvasAndActivate(figureCanvasName(src))
-  const panel = src.kind === 'file' ? addPanel(src.info) : addRuntimePanel(src.desc)
+  const panel = src.kind === 'file' ? addPanel(src.info, undefined, undefined, { page: false }) : addRuntimePanel(src.desc, undefined, undefined, { page: false })
   return { panel, created: true }
 }
 
@@ -325,8 +329,7 @@ export function openFigureAlone(panelId: string): OpenAloneOutcome {
   const own = st.canvases.find(
     (c) =>
       c.id !== sourceCanvasId &&
-      figuresOf(c.objects).length === 1 &&
-      c.objects.some((o) => o.type === 'panel' && o.fileId === source.fileId),
+      singleFigureOf(c)?.fileId === source.fileId,
   )
   let panel: PanelObject | null
   let created = false
@@ -337,7 +340,7 @@ export function openFigureAlone(panelId: string): OpenAloneOutcome {
       null
   } else {
     createCanvasAndActivate(source.name ?? source.fileId)
-    panel = placeCarriedPanel({ panel: source, canvasId: sourceCanvasId })
+    panel = placeCarriedPanel({ panel: source, canvasId: sourceCanvasId }, undefined, { page: false })
     created = !!panel
     if (!panel) activateCanvas(sourceCanvasId) // 复制没成功：回到原画布，不留用户在一张空画布上
   }
@@ -373,7 +376,7 @@ function carrySourceFor(figureId: string): { panel: PanelObject; canvasId: strin
   const cands = st.canvases.flatMap((c) => {
     if (c.id === st.activeCanvasId) return []
     const panel = c.objects.find((o): o is PanelObject => o.type === 'panel' && o.fileId === figureId)
-    return panel ? [{ panel, canvasId: c.id, single: figuresOf(c.objects).length === 1 }] : []
+    return panel ? [{ panel, canvasId: c.id, single: singleFigureOf(c) !== null }] : []
   })
   return cands.find((c) => c.single) ?? cands[0] ?? null
 }
@@ -391,9 +394,9 @@ function panelOnActiveCanvas(figureId: string): PanelObject | null {
 function placeCarriedPanel(
   src: { panel: PanelObject; canvasId: string },
   at?: { x: number; y: number },
-  opts?: { allowRetile?: boolean },
+  opts?: { allowRetile?: boolean; page?: boolean },
 ): PanelObject | null {
-  const added = copyFigureToActiveCanvas(src.panel, src.canvasId, at, opts)
+  const added = copyFigureToActiveCanvas(src.panel, src.canvasId, at, { page: true, ...opts })
   if (!added) return null
   if (added.fileKind !== 'runtime') useAssetStore.getState().markUsed(added.fileId)
   frameAddedPanel(added, at != null)
@@ -556,7 +559,10 @@ export function settleModeAndFit(
     if (figuresOf(state.doc.objects).length >= 2) {
       onLeftSingle(wasPanel)
     } else {
-      useViewportStore.getState().fitAnimated(state.doc.page.w, state.doc.page.h)
+      // 切到「页面」时图可能伸出页面：取景「页面 ∪ 图」；画布空了就是页面本身
+      const figs = figuresOf(state.doc.objects)
+      if (figs.length) useViewportStore.getState().fitRectAnimated(pageUnion(state.doc.page, ...figs))
+      else useViewportStore.getState().fitAnimated(state.doc.page.w, state.doc.page.h)
     }
   } else if (now.mode === 'fast_edit' && (wasMode !== 'fast_edit' || wasPanel !== now.activePanelId)) {
     applyStageFit(stageFitFrame(state.doc.objects, state.doc.page, now.activePanelId, fastEditCanvasBox(state.doc, now.activePanelId)), true)
@@ -595,7 +601,7 @@ export function startWorkspaceModeSync(): () => void {
       state.documentId !== prev.documentId ||
       state.loadSeq !== prev.loadSeq ||
       state.activeCanvasId !== prev.activeCanvasId
-    if (!switched && state.doc.objects === prev.doc.objects) return
+    if (!switched && state.doc.objects === prev.doc.objects && state.doc.pageView === prev.doc.pageView) return
     settleModeAndFit(state, prev, switched)
   })
 }

@@ -187,7 +187,9 @@
     "transparent": "Transparent",
     "transparentBg": "Transparent background",
     "viewAids": "Display aids",
-    "singleEdit": "Single-figure editing",
+    "viewMode": "View",
+    "viewFigure": "Figure",
+    "viewPage": "Page",
     "sizeMeta": "{{w}} × {{h}} mm",
     "preset": "Preset",
     "presetCustom": "Custom",
@@ -1220,7 +1222,6 @@
   "tabsLabel": "Right panel mode",
   "text": {
     "addBackground": "Add background",
-    "effectNone": "None",
     "addBorder": "Add stroke",
     "align": "Align",
     "alignCenter": "Center",

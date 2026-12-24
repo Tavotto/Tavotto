@@ -210,7 +210,6 @@
     "frameFigureStaysSize": "la figura resta ferma · {{size}}",
     "layoutFitContent": "Adatta al contenuto",
     "layoutFitContentTip": "Ritaglia i quattro lati fino al bordo del contenuto e rimuovi lo spazio bianco circostante",
-    "layoutFitContentNone": "Questa figura non dispone ancora delle informazioni sui bordi del contenuto (serve un servizio di rendering più recente), quindi “Adatta al contenuto” non è disponibile",
     "layoutFollow_one": "{{count}} annotazione si ridimensiona con la figura",
     "layoutFollow_many": "{{count}} annotazioni si ridimensionano con la figura",
     "layoutFollow_other": "{{count}} annotazioni si ridimensionano con la figura",
@@ -374,6 +373,7 @@
     "untitled": "Layout senza titolo"
   },
   "history": {
+    "setPageView": "Cambia vista dell’area di lavoro",
     "setFrameStyleTokens": "Modifica variabili di stile del riquadro",
     "setStyleTokens": "Modifica variabili di stile",
     "addArrow": "Aggiungi freccia",

@@ -7,9 +7,12 @@ import { startAutosave, useDocumentStore } from './documentStore'
 import { useSelectionStore } from './selectionStore'
 import { useUiStore } from './uiStore'
 import { useViewportStore } from './viewportStore'
-import { beginCrop, duplicateSelected, enterElementEdit } from './actions'
+import { beginCrop, duplicateSelected, enterElementEdit, setPageView } from './actions'
+import { applyCanvasVersion } from './canvasVersionRecipe'
 import {
+  addFigureToCanvasAt,
   addFigureToLayout,
+  addPanelToCanvas,
   findFigurePanel,
   openFastEdit,
   openFigureAlone,
@@ -67,6 +70,9 @@ const reset = async () => {
   await s().switchDocument(oldProject(), 'd_test')
   stopSync = startWorkspaceModeSync()
 }
+
+const panelOnActive = (fileId: string): PanelObject =>
+  s().doc.objects.find((o): o is PanelObject => o.type === 'panel' && o.fileId === fileId)!
 
 const panelOf = (fileId: string): PanelObject => {
   const hit = findFigurePanel(fileId)
@@ -381,7 +387,7 @@ describe('模式由图数推出（单图 ⇄ 多图往返）', () => {
 
   it('0 张 = 空画布（排版）；1 张 = 单图编辑；2 张 = 多图排版', () => {
     expect(ws().mode).toBe('layout')
-    addFigureToLayout('a.pdf')
+    openFastEdit('a.pdf')
     expect(ws().mode).toBe('fast_edit')
     expect(ws().activePanelId).toBe(panelOf('a.pdf').id)
     addFigureToLayout('b.pdf')
@@ -390,7 +396,7 @@ describe('模式由图数推出（单图 ⇄ 多图往返）', () => {
   })
 
   it('撤销把第二张撤掉 → 回单图编辑；重做 → 又是多图排版', () => {
-    addFigureToLayout('a.pdf')
+    openFastEdit('a.pdf')
     addFigureToLayout('b.pdf')
     expect(ws().mode).toBe('layout')
     s().undo()
@@ -400,7 +406,7 @@ describe('模式由图数推出（单图 ⇄ 多图往返）', () => {
     expect(ws().mode).toBe('layout')
   })
 
-  it('删到只剩一张 → 回单图编辑，对着剩下的那一张；排版设置（页面尺寸）留在文档里', () => {
+  it('从多张删到只剩一张 → 页面保留，不跳进单图编辑；撤销原样回来', () => {
     s().commit(literal('页面'), (d) => {
       d.page = { w: 183, h: 120 }
     })
@@ -410,8 +416,8 @@ describe('模式由图数推出（单图 ⇄ 多图往返）', () => {
     s().commit(literal('删除'), (d) => {
       d.objects = d.objects.filter((o) => o.id !== panelOf('a.pdf').id)
     })
-    expect(ws().mode).toBe('fast_edit')
-    expect(ws().activePanelId).toBe(bId)
+    expect(ws().mode).toBe('layout')
+    expect(figs().map((o) => o.id)).toEqual([bId])
     expect(s().doc.page).toMatchObject({ w: 183, h: 120 })
     // 再加一张：原样回到多图排版，页面还是那个页面
     addFigureToLayout('a.pdf')
@@ -433,9 +439,10 @@ describe('模式由图数推出（单图 ⇄ 多图往返）', () => {
     expect(ws().mode).toBe('layout')
     expect(useUiStore.getState().status).toBeNull()
     // 单图 + 把它隐藏：仍是单图编辑
-    s().commit(literal('删一张'), (d) => {
-      d.objects = d.objects.filter((o) => o.id !== panelOf('a.pdf').id)
+    s().commit(literal('删光重来'), (d) => {
+      d.objects = []
     })
+    openFastEdit('a.pdf')
     expect(ws().mode).toBe('fast_edit')
     s().commit(literal('隐藏唯一一张'), (d) => {
       d.objects.find((o) => o.type === 'panel')!.hidden = true
@@ -449,7 +456,7 @@ describe('模式由图数推出（单图 ⇄ 多图往返）', () => {
   })
 
   it('标注 / 文字 / 形状不是图，不计数：一张图 + 一段文字仍是单图编辑', () => {
-    addFigureToLayout('a.pdf')
+    openFastEdit('a.pdf')
     s().commit(literal('文字'), (d) => {
       d.objects.push({
         id: 't1',
@@ -491,7 +498,7 @@ describe('模式由图数推出（单图 ⇄ 多图往返）', () => {
   })
 
   it('单图编辑里创建副本：副本是图 = 第二张 → 多图排版；副本是标注 → 留在单图编辑', () => {
-    addFigureToLayout('a.pdf')
+    openFastEdit('a.pdf')
     s().commit(literal('文字'), (d) => {
       d.objects.push({
         id: 't1', type: 'text', text: '图注', sizePt: 6, bold: false, color: '#000000', align: 'left', x: 5, y: 5, w: 20, h: 6,
@@ -508,7 +515,7 @@ describe('模式由图数推出（单图 ⇄ 多图往返）', () => {
   })
 
   it('单图 → 多图 → 单图：面板几何、对象 id、overrides、历史长度严格不变，不新增面板', () => {
-    addFigureToLayout('a.pdf')
+    openFastEdit('a.pdf')
     const snap = () => {
       const p = panelOf('a.pdf')
       return JSON.stringify({ id: p.id, x: p.x, y: p.y, w: p.w, h: p.h, o: p.overrides })
@@ -525,7 +532,7 @@ describe('模式由图数推出（单图 ⇄ 多图往返）', () => {
   })
 
   it('多画布各自判：一张画布单图、另一张多图，切标签即改判', () => {
-    addFigureToLayout('a.pdf') // 画布 1：一张
+    openFastEdit('a.pdf') // 画布 1：一张
     const first = s().activeCanvasId
     const second = createCanvasAndActivate()
     expect(ws().mode).toBe('layout') // 画布 2 是空的
@@ -542,7 +549,7 @@ describe('模式由图数推出（单图 ⇄ 多图往返）', () => {
 
   it('单图变多图给一次通知「已进入多图排版」；删光不给；1 → 1 的换图不给', () => {
     const notice = () => useUiStore.getState().status
-    addFigureToLayout('a.pdf')
+    openFastEdit('a.pdf')
     useUiStore.setState({ status: null })
     addFigureToLayout('b.pdf')
     expect(notice()?.key).toBe('fastEdit.enteredLayout')
@@ -561,7 +568,7 @@ describe('模式由图数推出（单图 ⇄ 多图往返）', () => {
   })
 
   it('会话恢复（载入一份只有一张图的文档）= 单图编辑，不需要存什么；两张图 = 排版', async () => {
-    addFigureToLayout('a.pdf')
+    openFastEdit('a.pdf')
     const snapshot = structuredClone(s().doc)
     await s().switchDocument(oldProject(), 'd_blank')
     expect(ws().mode).toBe('layout')
@@ -577,6 +584,96 @@ describe('模式由图数推出（单图 ⇄ 多图往返）', () => {
   it('模式不落本机：没有 tavotto.workspace.* 的键', () => {
     addFigureToLayout('a.pdf')
     expect(Object.keys(localStorage).filter((k) => k.startsWith('tavotto.workspace.'))).toEqual([])
+  })
+})
+
+describe('只有一张图也按页面显示（pageView，ADR 0253）', () => {
+  beforeEach(reset)
+
+  it('拖入 / 加到画布：第一张图放下页面还在；打开：单图编辑', () => {
+    addPanelToCanvas(info('a.pdf'), 10, 10)
+    expect(ws().mode).toBe('layout')
+    expect(s().doc.pageView).toBe(true)
+    createCanvasAndActivate()
+    addFigureToCanvasAt('b.pdf', { x: 10, y: 10 })
+    expect(ws().mode).toBe('layout')
+    createCanvasAndActivate()
+    useAssetStore.setState({ byId: { ...useAssetStore.getState().byId, 'c.pdf': info('c.pdf') } })
+    openFastEdit('c.pdf')
+    expect(ws().mode).toBe('fast_edit')
+    expect(s().doc.pageView).toBeUndefined()
+  })
+
+  it('标记与放图是同一条历史：撤销一起拿掉', () => {
+    addFigureToLayout('a.pdf')
+    expect(s().past).toHaveLength(1)
+    s().undo()
+    expect(s().doc.pageView).toBeUndefined()
+    s().redo()
+    expect(ws().mode).toBe('layout')
+  })
+
+  it('摆过图又删空的画布上打开一张图：照旧单图编辑', () => {
+    addFigureToLayout('a.pdf')
+    s().commit(literal('删光'), (d) => {
+      d.objects = []
+    })
+    openFastEdit('b.pdf')
+    expect(ws().mode).toBe('fast_edit')
+  })
+
+  it('没有标记的旧画布：两张删到一张也保留页面；一张的照旧单图编辑', () => {
+    openFastEdit('a.pdf')
+    s().commit(literal('旧排版的第二张'), (d) => {
+      d.objects.push({ ...structuredClone(panelOf('a.pdf')), id: 'p_old' })
+    })
+    expect(s().doc.pageView).toBeUndefined()
+    s().commit(literal('删一张'), (d) => {
+      d.objects = d.objects.filter((o) => o.id !== 'p_old')
+    })
+    expect(ws().mode).toBe('layout')
+    s().undo()
+    s().undo()
+    expect(ws().mode).toBe('fast_edit')
+  })
+
+  it('切换是一条可撤销的历史，几何不动；切画布 / 重开后还在', async () => {
+    openFastEdit('a.pdf')
+    const box = JSON.stringify(panelOf('a.pdf'))
+    setPageView(true)
+    expect(ws().mode).toBe('layout')
+    expect(JSON.stringify(panelOf('a.pdf'))).toBe(box)
+    const first = s().activeCanvasId
+    createCanvasAndActivate()
+    activateCanvas(first)
+    expect(ws().mode).toBe('layout')
+    const saved = JSON.parse(JSON.stringify(s().buildProject()))
+    await s().switchDocument(saved, 'd_reopen')
+    activateCanvas(first)
+    expect(ws().mode).toBe('layout')
+    setPageView(false)
+    expect(ws().mode).toBe('fast_edit')
+    s().undo()
+    expect(ws().mode).toBe('layout')
+  })
+
+  it('恢复的版本按存下的原样：没有标记就是单图编辑', () => {
+    openFastEdit('a.pdf')
+    const version = structuredClone(s().doc)
+    addFigureToLayout('b.pdf')
+    s().commit(literal('恢复'), (d) => applyCanvasVersion(d, version), { overrides: 'restored' })
+    expect(ws().mode).toBe('fast_edit')
+  })
+
+  it('「单独编辑」不把按页面显示的画布当成这张图自己的单图画布', () => {
+    addFigureToLayout('a.pdf') // 画布 1：页面上一张 a
+    const pageCanvas = s().activeCanvasId
+    createCanvasAndActivate()
+    addFigureToLayout('a.pdf')
+    addFigureToLayout('b.pdf')
+    openFigureAlone(panelOnActive('a.pdf').id)
+    expect(s().activeCanvasId).not.toBe(pageCanvas)
+    expect(ws().mode).toBe('fast_edit')
   })
 })
 
@@ -646,7 +743,7 @@ describe('跨画布', () => {
   beforeEach(reset)
 
   it('图在另一张画布上时，打开它会先切过去，不再复制一份', () => {
-    addFigureToLayout('a.pdf')
+    openFastEdit('a.pdf')
     const id = panelOf('a.pdf').id
     const first = s().activeCanvasId
     const second = s().addCanvas('版二')
@@ -823,19 +920,26 @@ describe('切模式的取景', () => {
     })
   })
 
-  it('删到只剩一张：取景剩下那张的矩形（不是页面）', () => {
+  it('切到「单图」取景那张图，切回「页面」取景「页面 ∪ 图」', () => {
     addFigureToLayout('a.pdf')
     addFigureToLayout('b.pdf')
     const keep = panelOf('b.pdf')
     s().commit(literal('删除'), (d) => {
       d.objects = d.objects.filter((o) => o.id === keep.id)
     })
+    expect(ws().mode).toBe('layout')
+    setPageView(false)
     expect(ws().mode).toBe('fast_edit')
     expect(vp().fitFrame()).toMatchObject({ x: keep.x, y: keep.y, w: keep.w, h: keep.h })
+    setPageView(true)
+    expect(ws().mode).toBe('layout')
+    expect(vp().fitted).toBe(true)
+    const page = s().doc.page
+    expect(vp().fitFrame()).toMatchObject({ x: 0, y: 0, w: page.w, h: page.h })
   })
 
   it('删光：回到按页面取景', () => {
-    addFigureToLayout('a.pdf')
+    openFastEdit('a.pdf')
     vp().setPan(-999, -999)
     s().commit(literal('删光'), (d) => {
       d.objects = []
@@ -846,7 +950,7 @@ describe('切模式的取景', () => {
   })
 
   it('载入 / 切换后的瞬时取景（fitStageNow）：单图编辑对着那张图的矩形，排版对着页面', () => {
-    addFigureToLayout('a.pdf')
+    openFastEdit('a.pdf')
     const only = panelOf('a.pdf')
     vp().setPan(-500, -500)
     fitStageNow()

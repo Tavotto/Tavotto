@@ -122,7 +122,7 @@ describe('单图编辑里加第二张', () => {
     useWorkspaceStore.getState().clear()
     await useDocumentStore.getState().switchDocument(emptyProject(), `d_${withSync}_${Math.random()}`)
     if (withSync) stop = startWorkspaceModeSync()
-    const a = addPanelToCanvas(info('a.pdf', 40, 30))!
+    const a = addPanelToCanvas(info('a.pdf', 40, 30), undefined, undefined, { page: false })!
     expect(useWorkspaceStore.getState().mode).toBe(withSync ? 'fast_edit' : 'layout')
     add()
     const panels = doc().objects.filter((o) => o.type === 'panel')

@@ -1253,6 +1253,7 @@
       "changed": {
         "again": "Rispondi di nuovo",
         "figure": "La figura è stata modificata. Questa risposta descrive la versione precedente.",
+        "figureChecks": "La figura è stata modificata. L’elenco è stato ricontrollato, tranne le voci con icona grigia.",
         "figureData": "La figura è stata modificata. I dati qui sotto sono aggiornati; la conclusione descrive la versione precedente.",
         "standard": "Lo standard di pubblicazione è cambiato. Questa risposta segue lo standard precedente.",
         "standardData": "Lo standard di pubblicazione è cambiato. I dati qui sotto sono aggiornati; la conclusione segue lo standard precedente."

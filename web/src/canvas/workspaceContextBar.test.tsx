@@ -344,6 +344,9 @@ describe('「单独编辑」入口（#3004）：拖边改图幅 / ⌥ 拖边改�
   const alone = () => host.querySelector('[data-edit-alone]') as HTMLButtonElement | null
 
   it('多图排版里的图内编辑：右端有「单独编辑」，且它不算出口（返回钮仍只有一颗）', async () => {
+    useDocumentStore.getState().commit(literal('第二张'), (d) => {
+      d.objects.push({ ...panel, id: 'p2', x: 100 } as CanvasObject)
+    })
     useUiStore.getState().setElementPanel('p1')
     await mount()
     expect(alone()?.textContent).toBe(t('stage.editAlone', { ns: 'workspace' }))

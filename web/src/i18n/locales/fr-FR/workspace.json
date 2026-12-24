@@ -210,7 +210,6 @@
     "frameFigureStaysSize": "la figure reste en place · {{size}}",
     "layoutFitContent": "Ajuster au contenu",
     "layoutFitContentTip": "Rogner les quatre côtés jusqu’au bord du contenu et supprimer les marges blanches",
-    "layoutFitContentNone": "Cette figure ne dispose pas encore des informations sur les bords du contenu (un service de rendu plus récent est nécessaire) ; « Ajuster au contenu » n’est donc pas disponible",
     "layoutFollow_one": "{{count}} annotation suit la mise à l’échelle",
     "layoutFollow_many": "{{count}} annotations suivent la mise à l’échelle",
     "layoutFollow_other": "{{count}} annotations suivent la mise à l’échelle",
@@ -374,6 +373,7 @@
     "untitled": "Mise en page sans titre"
   },
   "history": {
+    "setPageView": "Modifier l’affichage du canevas",
     "setFrameStyleTokens": "Modifier les variables de style du cadre",
     "setStyleTokens": "Modifier les variables de style",
     "addArrow": "Ajouter une flèche",

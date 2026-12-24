@@ -192,7 +192,9 @@
     "transparent": "Transparente",
     "transparentBg": "Fundo transparente",
     "viewAids": "Recursos de exibição",
-    "singleEdit": "Edição de figura única",
+    "viewMode": "Exibição",
+    "viewFigure": "Figura",
+    "viewPage": "Página",
     "sizeMeta": "{{w}} × {{h}} mm",
     "preset": "Predefinição",
     "presetCustom": "Personalizado",
@@ -1169,7 +1171,6 @@
   "tabsLabel": "Modo do painel direito",
   "text": {
     "addBackground": "Adicionar fundo",
-    "effectNone": "Nenhum",
     "addBorder": "Adicionar traçado",
     "align": "Alinhar",
     "alignCenter": "Centralizar",

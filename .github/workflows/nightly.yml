@@ -1600,7 +1600,7 @@ jobs:
   # ────────────────────────────────────────────────────────────────
   display-audit:
     name: 显示一致性排查（只报告）
-    timeout-minutes: 30
+    timeout-minutes: 80
     runs-on: ubuntu-24.04
     env:
       MPLBACKEND: Agg
@@ -1634,6 +1634,17 @@ jobs:
           cat "$RUNNER_TEMP/display-audit.txt"
           { echo '### 显示一致性排查'; echo '```'; cut -c1-300 "$RUNNER_TEMP/display-audit.txt"; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
           exit "$rc"
+      # 同一套比对，换成「改过之后」：一次改一个属性，看图上、图例、界面跟没跟上，撤销后是否逐像素复原
+      - name: 排查（改过之后）
+        if: ${{ !cancelled() }}
+        run: |
+          set -euo pipefail
+          rc=0
+          python scripts/dev/display_audit/run.py --python "$(command -v python)" \
+            --out "$RUNNER_TEMP/display-edits" --edits --jobs 4 > "$RUNNER_TEMP/display-edits.txt" 2>&1 || rc=$?
+          cat "$RUNNER_TEMP/display-edits.txt"
+          { echo '### 改过之后'; echo '```'; cut -c1-300 "$RUNNER_TEMP/display-edits.txt"; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+          exit "$rc"
       - name: 清单
         if: always()
         uses: actions/upload-artifact@v6
@@ -1643,5 +1654,8 @@ jobs:
             ${{ runner.temp }}/display-audit.txt
             ${{ runner.temp }}/display-audit/findings.json
             ${{ runner.temp }}/display-audit/logs/*.log
+            ${{ runner.temp }}/display-edits.txt
+            ${{ runner.temp }}/display-edits/findings.json
+            ${{ runner.temp }}/display-edits/logs/*.log
           retention-days: 14
           if-no-files-found: warn

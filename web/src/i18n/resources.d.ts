@@ -6,6 +6,7 @@ export default interface Resources {
         "changed": {
           "again": "重新回答",
           "figure": "图已修改，本回答基于修改前的图。",
+          "figureChecks": "图已修改：清单已重新核对，灰色图标的项未能核对。",
           "figureData": "图已修改：下方数据已更新，结论仍基于修改前的图。",
           "standard": "出版规范已更换，本回答基于原规范。",
           "standardData": "出版规范已更换：下方数据已更新，结论仍基于原规范。"
@@ -6992,7 +6993,6 @@ export default interface Resources {
       "safeAreaOff": "关闭",
       "safeAreaTip": "仅作参考，不影响导出",
       "show": "显示",
-      "singleEdit": "单图编辑",
       "size": "尺寸",
       "sizeMeta": "{{w}} × {{h}} mm",
       "snap": "自动对齐",
@@ -7042,7 +7042,10 @@ export default interface Resources {
       "swap": "横竖交换",
       "transparent": "透明",
       "transparentBg": "透明背景",
-      "viewAids": "辅助显示"
+      "viewAids": "辅助显示",
+      "viewFigure": "单图",
+      "viewMode": "显示方式",
+      "viewPage": "页面"
     },
     "closePanel": "关闭右侧面板",
     "control": {
@@ -8141,7 +8144,6 @@ export default interface Resources {
       "caseTitle": "每个词首字母大写",
       "caseUpper": "全部大写",
       "color": "颜色",
-      "effectNone": "无",
       "fontSize": "字号",
       "glyphFallback": "这些字符会用另一种字体画：{{chars}}",
       "glyphMissing": "这些字符无法绘制，导出后是方框：{{chars}}",
@@ -8991,7 +8993,6 @@ export default interface Resources {
       "layoutCropTight": "紧凑 · {{side}}贴合内容",
       "layoutCropTrim": "裁掉留白 · {{side}} {{mm}} mm",
       "layoutFitContent": "贴合内容",
-      "layoutFitContentNone": "这张图还没有内容边缘信息（需要更新的渲染服务），暂时不能贴合内容",
       "layoutFitContentTip": "把四边一次裁到内容边缘，去掉四周留白",
       "layoutFollowNone": "标注不动",
       "layoutFollow_other": "标注 {{count}} 个一起缩放",
@@ -9322,6 +9323,7 @@ export default interface Resources {
       "setJournal": "选择期刊",
       "setOpacity": "修改不透明度",
       "setPageSize": "修改画布尺寸",
+      "setPageView": "切换画布显示方式",
       "setProp": "修改{{prop}}",
       "setPublicationProfile": "设置出版规范",
       "setRasterKind": "修改图的种类",

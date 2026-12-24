@@ -7,9 +7,10 @@ import { onExportDefaultsHydrated, readExportDefaults } from '@/lib/exportDefaul
 import { hasRaster } from '@/lib/exportRequest'
 import { msg, t as translate, type UiMessage } from '@/i18n'
 import { cn, MOD } from '@/lib/utils'
-import { clearGuides, removeGuide, setPageSetup, setPageSize } from '@/store/actions'
+import { clearGuides, removeGuide, setPageSetup, setPageView, setPageSize } from '@/store/actions'
 import { useDocumentStore } from '@/store/documentStore'
 import { fastEditPanelOf, useWorkspaceStore } from '@/store/workspaceStore'
+import { figuresOf } from '@/lib/figuresOf'
 import { useOriginalSpec } from '@/hooks/useOriginalSpec'
 import type { PanelObject } from '@/types/document'
 import { useInspectorPrefs } from '@/store/inspectorPrefs'
@@ -86,6 +87,7 @@ export function CanvasPage() {
     return o?.type === 'panel' ? (o as PanelObject) : null
   })
   const single = !!singlePanel
+  const oneFigure = useDocumentStore((s) => figuresOf(s.doc.objects).length === 1)
   const exportSpec = useOriginalSpec(singlePanel?.fileId ?? null)
   const ui = useUiStore()
   useTranslation('inspector')
@@ -225,18 +227,8 @@ export function CanvasPage() {
   return (
     <>
       {/* 两行头：与属性页的身份头同一副骨架（路径 24 + 名字 32），右端是尺寸 meta */}
-      <header data-identity data-canvas-identity className={cn('mx-3 mb-1 flex shrink-0 flex-col', single ? 'pt-2' : 'pt-3')}>
-        {single ? (
-          <p className="flex h-6 min-w-0 items-center gap-1.5 type-caption">
-            <span className="min-w-0 flex-1 truncate">{cv('singleEdit')}</span>
-            {/* 单图编辑：右端是导出尺寸（原图图幅），不是页面尺寸；规格还没解析出来就不写 */}
-            {exportSpec && (
-              <span data-single-export-size className="type-meta shrink-0">
-                {cv('sizeMeta', { w: formatMm(exportSpec.widthMm), h: formatMm(exportSpec.heightMm) })}
-              </span>
-            )}
-          </p>
-        ) : (
+      <header data-identity data-canvas-identity className={cn('mx-3 flex shrink-0 flex-col pt-3', oneFigure ? 'mb-2' : 'mb-1')}>
+        {!oneFigure && (
           // 排版：上方页签已写着「画布」，名字上面再写一遍是空占一行（2026-12-17 维护者：浪费一行）；
           // 页面尺寸在下面「尺寸」行里，这里只留给读屏
           <span data-canvas-size-meta className="sr-only" role="img" aria-label={cv('sizeMeta', { w: formatMm(page.w), h: formatMm(page.h) })} />
@@ -249,7 +241,29 @@ export function CanvasPage() {
           <h2 title={single ? (singlePanel!.name ?? singlePanel!.fileId) : name} className="type-heading line-clamp-2 min-w-0 break-words py-1">
             {single ? (singlePanel!.name ?? singlePanel!.fileId) : name}
           </h2>
+          {/* 单图编辑：右端是导出尺寸（原图图幅），不是页面尺寸；规格还没解析出来就不写 */}
+          {single && exportSpec && (
+            <span data-single-export-size className="type-meta ml-auto shrink-0 self-center">
+              {cv('sizeMeta', { w: formatMm(exportSpec.widthMm), h: formatMm(exportSpec.heightMm) })}
+            </span>
+          )}
         </div>
+        {/* 只有一张图时：单图编辑 / 按页面显示（ADR 0253）。两张以上一定是页面，不出这一行 */}
+        {oneFigure && (
+          <Segmented
+            className="mt-1"
+            data-testid="canvas-view-mode"
+            ariaLabel={cv('viewMode')}
+            value={single ? 'figure' : 'page'}
+            onChange={(v) => {
+              if ((v === 'page') === single) setPageView(v === 'page')
+            }}
+            items={[
+              { value: 'figure', label: cv('viewFigure') },
+              { value: 'page', label: cv('viewPage') },
+            ]}
+          />
+        )}
       </header>
 
       {single ? (

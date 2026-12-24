@@ -192,7 +192,6 @@
     "frameFigureStaysSize": "圖維持不動 · {{size}}",
     "layoutFitContent": "貼合內容",
     "layoutFitContentTip": "將四邊一次裁切至內容邊緣，移除周圍的留白",
-    "layoutFitContentNone": "這張圖尚無內容邊緣資訊（需要較新的繪圖服務），因此目前無法貼合內容",
     "layoutFollow_other": "{{count}} 個標註隨之縮放",
     "layoutFollowNone": "標註維持不動",
     "layoutResetCrop": "重設裁切",
@@ -348,6 +347,7 @@
     "untitled": "未命名版面"
   },
   "history": {
+    "setPageView": "切換畫布顯示方式",
     "setFrameStyleTokens": "編輯示意圖框樣式變數",
     "setStyleTokens": "編輯樣式變數",
     "addArrow": "加入箭頭",

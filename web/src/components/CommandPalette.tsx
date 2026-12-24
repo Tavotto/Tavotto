@@ -4,7 +4,7 @@ import { useTranslation } from 'react-i18next'
 import { create } from 'zustand'
 import { msg, t as translate } from '@/i18n'
 import { canEditPanel } from '@/lib/panelEditability'
-import { AlignHorizontalDistributeCenter, AlignVerticalDistributeCenter, Bookmark, CircleQuestionMark, ClipboardList, Download, FolderOpen, FolderPlus, Fullscreen, Group, Images, Layers, Layers2, LayoutGrid, LayoutList, Lightbulb, ListChecks, Paintbrush, Play, Plus, RefreshCw, RotateCcw, RotateCcwClock, Ruler, Scaling, Search, SlidersHorizontal, SquareMousePointer, Tags, Type, Spline, ArrowLeftRight, Ban, Pipette, Ungroup, BookOpen } from '@/components/ui/icons'
+import { AlignHorizontalDistributeCenter, AlignVerticalDistributeCenter, Bookmark, CircleQuestionMark, ClipboardList, Download, FlipHorizontal2, FlipVertical2, FolderOpen, FolderPlus, Fullscreen, Group, Images, Layers, Layers2, LayoutGrid, LayoutList, Lightbulb, ListChecks, Paintbrush, Play, Plus, RefreshCw, RotateCcw, RotateCcwClock, Ruler, Scaling, Search, SlidersHorizontal, SquareMousePointer, Tags, Type, Spline, ArrowLeftRight, Ban, Pipette, Ungroup, BookOpen } from '@/components/ui/icons'
 import type { ComponentType } from 'react'
 import { ShortcutText } from '@/components/ui/Kbd'
 import { Dialog } from '@/components/ui/Dialog'
@@ -25,6 +25,7 @@ import { canCopyAsSvg, copySelectionAsSvg } from '@/store/svgCopyActions'
 import { TRANSFORM_COMMANDS } from '@/store/transformActions'
 import { addSubLabelsWhenReady } from '@/store/subLabelActions'
 import { PATH_COMMAND_ICONS } from './pathCommandIcons'
+import { PATHFINDER_COMMAND_ICONS } from './pathfinderCommandIcons'
 import { rankCommands, type PaletteSection } from '@/lib/commandRanking'
 import { ICON_SIZE } from '@/components/ui/Icon'
 import { cn } from '@/lib/utils'
@@ -302,6 +303,10 @@ const COMMAND_ICONS: Record<string, ComponentType<{ size?: number; className?: s
   ungroup: Ungroup,
   'convert-to-path': Spline,
   ...PATH_COMMAND_ICONS,
+  ...PATHFINDER_COMMAND_ICONS,
+  'transform-again': RefreshCw,
+  'reflect-horizontal': FlipHorizontal2,
+  'reflect-vertical': FlipVertical2,
   'default-appearance': RotateCcw,
   'swap-fill-stroke': ArrowLeftRight,
   'clear-fill': Ban,
