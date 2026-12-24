@@ -63,6 +63,17 @@ def _peaks():
     return rows
 
 
+def _volcano():
+    rnd = random.Random(12)
+    rows = []
+    for i in range(420):
+        fc = rnd.gauss(0, 1.1)
+        p = min(12, abs(fc) ** 1.7 * rnd.uniform(0.2, 1.9) + rnd.uniform(0, 0.5))
+        kind = "n.s." if p < 1.301 or abs(fc) < 1 else ("Up" if fc > 0 else "Down")
+        rows.append((f"G{i + 1}", round(fc, 3), round(p, 3), kind))
+    return rows
+
+
 def _agreement():
     rnd = random.Random(3)
     pairs = [(rnd.uniform(60, 140), rnd.gauss(1.2, 4)) for _ in range(48)]
@@ -71,6 +82,22 @@ def _agreement():
     sd = math.sqrt(sum((d - bias) ** 2 for d in diff) / (len(diff) - 1))
     fixed = tuple(round(v, 2) for v in (bias, bias + 1.96 * sd, bias - 1.96 * sd))
     return [(round(m, 1), d, *fixed) for (m, _), d in zip(pairs, diff)]
+
+
+def _patterns():
+    peaks = ((28.4, 1.0), (33.1, 0.45), (47.3, 0.7), (56.2, 0.5), (69.4, 0.2))
+    rows = []
+    for i in range(401):
+        x = 20 + 0.15 * i
+        row = []
+        for k, share in enumerate((1.0, 0.8, 0.55)):
+            y = 40 + 6 * math.sin(i * 1.7 + k)
+            y += sum(
+                900 * share * h * math.exp(-(((x - c - 0.25 * k) / 0.35) ** 2)) for c, h in peaks
+            )
+            row.append(round(y, 1))
+        rows.append((round(x, 2), *row))
+    return rows
 
 
 def _matrix():
@@ -210,8 +237,12 @@ ITEMS = [
     ("tauc", "trend", "tauc",
      ["Wavelength (nm)", "Absorbance (a.u.)", "Photon energy (eV)", "Tauc value", "Tauc fit", "Band gap (eV)"], _tauc()),
     ("signal_stack", "trend", "signal_stack", ["Time (s)", "Channel", "Amplitude (µV)"], _channels()),
+    ("offset_lines", "trend", "offset_lines",
+     ["2Theta (deg)", "Undoped Intensity (a.u.)", "2% Fe Intensity (a.u.)", "5% Fe Intensity (a.u.)"], _patterns()),
     ("curves_3d", "trend", "curves_3d", ["Zreal (Ω)", "Position (mm)", "-Zimag (Ω)", "Series"], _arcs()),
     ("scatter_fit", "relationship", "scatter_fit", ["Leaf area (cm²)", "Biomass (g)"], _scatter()),
+    ("volcano", "relationship", "volcano",
+     ["Gene", "Log2 FC", "-Log10 adj. P", "Significance"], _volcano()),
     ("bland_altman", "relationship", "scatter",
      ["Mean", "Difference", "Bias", "Upper LoA", "Lower LoA"], _agreement()),
     ("heatmap", "relationship", "heatmap", ["Gene", "S1", "S2", "S3", "S4", "S5", "S6"], _matrix()),

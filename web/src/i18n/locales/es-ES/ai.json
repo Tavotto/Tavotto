@@ -804,6 +804,14 @@
         "title": "Enjambre SHAP",
         "why": "Cada punto es una muestra situada según su contribución a la predicción; el color va de valores bajos a altos de la variable."
       },
+      "volcano": {
+        "title": "Gráfico de volcán",
+        "why": "Logaritmo del cambio frente a −log10 de la significación. Los colores siguen las clases de su tabla; no se añade ningún umbral."
+      },
+      "offset_lines": {
+        "title": "Espectros desplazados",
+        "why": "Los espectros se desplazan para que no se superpongan; no se reescalan y a la derecha se incluye una barra de escala."
+      },
       "signal_stack": {
         "title": "Señales apiladas",
         "why": "Cada línea es un canal, desplazado sin cambiar la escala, con una barra de escala a la derecha."

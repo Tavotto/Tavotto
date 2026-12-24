@@ -1706,12 +1706,13 @@ def _with_other_reading(res, profile, chosen, values, confirmed, hint, picks, ru
         and not any(k in asked for k in ("x", "y", "group"))
         and top.stack
     ):  # 列名说自己是一个组，推荐就是「每列是一组」：反过来给一张按列选的，要明写横轴与纵轴（空回答会回到推荐）
-        cols = list(values.columns)
+        cols = list(recipe_mod.named_groups(values) or ())  # 只在编号的列（`Mouse #`）不当横轴
         by_col = {"x": cols[0], "y": cols[1:4]}
         found.append(("columns", by_col, by_col))
     elif first is not None and asked.get("y") == first:
         if not any(k in asked for k in ("x", "group", "wide")):
-            found.append(("columns", {}, {}))
+            # 换回规则默认的那一张：列名说自己是组的表，默认就是「每列是一组」
+            found.append(("groups" if recipe_mod.named_groups(values) else "columns", {}, {}))
     elif not any(k in asked for k in ("x", "y", "group", "wide", "x_measure")) and not (
         # 规则其实有把握的两种：两列是同一个量的两次测量（已画 y = x 参照线）、纵轴配着现成的误差列
         top.err is not None or any(c.code == "scatter_identity" for c in res.items)

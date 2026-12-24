@@ -149,6 +149,27 @@ def stack_shapes(header, rows, cols, ridge=False):
     return {"shapes": shapes, "names": names, "step": step}
 
 
+def offset_shapes(header, rows, cols):
+    """几条谱线上下错开：每条减去自己的最小值再抬高同样的距离，第一列在最上面。只平移、不缩放；`bar` 是比例尺的长度。"""
+    xs, *ys = special_columns(header, rows, cols)
+    names = list(cols[1:])
+    step = 1.08 * max(max(y) - min(y) for y in ys)
+    shapes = []
+    for k, (n, y) in enumerate(zip(names, ys)):
+        base, low = (len(names) - 1 - k) * step, min(y)
+        shapes.append(
+            {
+                "k": "line",
+                "name": n,
+                "color": k,
+                "base": base,
+                "at": base - low + sorted(y)[len(y) // 2],  # 名字对着谱线平的那一段
+                "xy": [(a, b - low + base) for a, b in zip(xs, y)],
+            }
+        )
+    return {"shapes": shapes, "names": names, "bar": nice_step(0.3 * step)}
+
+
 def radar_shapes(header, rows, cols):
     """雷达：每个指标一个方向（从正上方起顺时针），每个系列一条闭合的线；所有指标共用同一个从 0 起的刻度，不各自归一化。"""
     metrics, *series = special_columns(header, rows, cols)
@@ -407,6 +428,43 @@ def shap_shapes(header, rows, cols):
     return {"shapes": shapes, "names": names, "groups": shares, "top": max(mean.values())}
 
 
+def volcano_shapes(header, rows, cols):
+    """火山图：`cols` = 对数差异倍数、分类列（可没有）、一列或几列显著性。显著性列名里没有 log 的是 P 值，取负对数；几列显著性
+    是按分类拆开的同一个量，每行只填一列。颜色只来自表里的分类，说「不显著」的那一类画灰色、垫在最下面。"""
+    fc, group, *ps = cols
+    xs, kinds = special_columns(header, rows, (fc, group))
+    at = [header.index(p) for p in ps]
+    shapes, names = {}, []
+    for i, r in enumerate(rows):
+        j = next(k for k, c in enumerate(at) if r[c].strip())
+        v = parse_cell(r[at[j]])[1]
+        y = v if "log" in ps[j].lower() else -math.log10(v)
+        name = ps[j].rpartition(" · ")[0] if len(ps) > 1 else (kinds[i] if group else "")
+        shapes.setdefault(name, []).append((xs[i], y))
+    quiet = ("ns", "n.s.", "none", "no", "no change", "unchanged", "stable", "non-significant")
+    quiet += (
+        "not significant",
+        "nonsignificant",
+        "not sig",
+        "notsig",
+        "不显著",
+        "无差异",
+        "无变化",
+    )
+
+    def dull(n):  # 「q > 0.01」也是不显著
+        t = n.strip().lower()
+        return t in quiet or (t[:1] in ("p", "q", "f") and (">" in t or "≥" in t) and "<" not in t)
+
+    names = sorted(shapes, key=lambda n: not dull(n))
+    out, k = [], 0
+    for n in names:
+        grey = dull(n)
+        out.append({"k": "points", "name": n, "color": None if grey else k, "xy": shapes[n]})
+        k += not grey
+    return {"shapes": out, "names": names}
+
+
 def tauc_shapes(header, rows, cols):
     """Tauc 图：光子能量对 Tauc 值，表里给了拟合线、带隙就一起画（都不替用户算）；有波长与吸光度时左边再画一格吸收光谱。空着的格子跳过。"""
     wave, absorb, energy, value, fit, gap = cols
@@ -435,6 +493,7 @@ SPECIAL_FUNCTIONS = (
     swarm_shapes,
     nice_step,
     stack_shapes,
+    offset_shapes,
     radar_shapes,
     flow_layers,
     sankey_shapes,
@@ -445,6 +504,7 @@ SPECIAL_FUNCTIONS = (
     ring_piece,
     shap_shapes,
     tauc_shapes,
+    volcano_shapes,
 )
 
 
@@ -493,6 +553,25 @@ _TAUC = re.compile(r"tauc|[(（]\s*[αa]\s*h\s*[νv]\s*[)）]", re.I)
 _FIT = re.compile(r"fit|linear|tangent|拟合|切线", re.I)
 _GAP = _named(r"(?:optical[\s_]*)?band[\s_]*gap|e[\s_]?g|(?:光学)?带隙|禁带宽度")
 
+#: 谱图的横轴：只有这样的名字才给「错开」（时间、剂量的几条曲线要比高低，错开反而比不了）
+_SPECTRUM = re.compile(
+    r"2[\s_\-]*(?:theta|θ)|diffraction[\s_]*angle|衍射角|wave[\s_]*(?:number|length)|波数|波长|raman[\s_]*shift|拉曼(?:位移|频移)"
+    r"|binding[\s_]*energ|结合能|chemical[\s_]*shift|化学位移",
+    re.I,
+)
+
+_LOG_FC = re.compile(
+    r"^(?:avg[\s_]*|mean[\s_]*)?log[\s_]*2?[\s_]*[(（]?[\s_]*(?:fold[\s_]*change|fc)\b", re.I
+)
+_LOG_P = re.compile(r"log[\s_]*(?:10)?[\s_(（]*(?:p|q|fdr|adj)(?![a-z]*(?:h|rotein|eptide))", re.I)
+_P_ADJ = _named(
+    r"p[\s_.\-]*(?:val(?:ue)?[\s_.\-]*)?adj(?:usted)?|adj(?:usted)?[\s_.\-]*p(?:[\s_.\-]*val(?:ue)?)?|fdr|q[\s_.\-]*val(?:ue)?|校正后?[\s_]*p[\s_]*值"
+)
+_P_RAW = _named(r"p[\s_.\-]*val(?:ue)?|p|p[\s_]*值")
+_DE_CLASS = _named(
+    r"sig(?:nificance|nificant)?|regulat(?:ion|ed)|(?:diff[\s_]*)?expressed|change|direction|status|class|group|显著性|上下调|调控|类别|分组"
+)
+
 SPECIALS = (
     "bubble",
     "event_raster",
@@ -507,16 +586,20 @@ SPECIALS = (
     "ridges_3d",
     "shap_dashboard",
     "tauc",
+    "offset_lines",
+    "volcano",
 )
 #: 只作备选、排在最后的：同一张表有更好比较的画法
-ALTERNATIVE_ONLY = frozenset({"pie"})
+ALTERNATIVE_ONLY = frozenset({"pie", "offset_lines"})
 #: 其余画法也讲得通、留在后面的
 KEEP_OTHERS = frozenset({"signal_stack"})
 
 
-def readings(s: adf.DataSummary | None, *, error_columns) -> list[tuple[str, tuple]]:
+def readings(
+    s: adf.DataSummary | None, *, error_columns, peak_fit_columns
+) -> list[tuple[str, tuple]]:
     """这张表能画成哪几种专业图 → `[(哪一种, 列…)]`，先认的在前；认不准 = 空。列名写明角色是必要条件，用到的列都不许缺格。
-    `error_columns` 由配方模块传进来（本模块不引用配方 / 模板：它们引用本模块，反过来引用就成环）。"""
+    `error_columns` 与 `peak_fit_columns` 由配方模块传进来（本模块不引用配方 / 模板：它们引用本模块，反过来引用就成环）。"""
     if s is None or s.large is not None or len(s.rows) < 2:
         return []
     kind = {c: s.per_column[c].kind for c in s.columns}
@@ -541,6 +624,11 @@ def readings(s: adf.DataSummary | None, *, error_columns) -> list[tuple[str, tup
         return set(used) - {None} == set(s.columns)
 
     out: list[tuple[str, tuple]] = []
+
+    # 火山图：别的列（基因名、平均表达量）用不上也照给
+    volcano = _volcano_columns(s, num, text, col)
+    if volcano:
+        return [("volcano", volcano)]
 
     # 桑基 / 网络
     a, b = one(_SOURCE, text), one(_TARGET, text)
@@ -669,12 +757,49 @@ def readings(s: adf.DataSummary | None, *, error_columns) -> list[tuple[str, tup
         if min(col(size)) > 0 and len(set(col(size))) > 1 and few and axes_ok:
             out.append(("bubble", (x, y, size, group)))
 
+    # 谱线错开：只作备选；第一列是谱图的横轴，其余 2–8 列是同一个量
+    if _is_spectra(s, num, error_columns=error_columns, peak_fit_columns=peak_fit_columns):
+        out.append(("offset_lines", tuple(s.columns)))
+
     # 饼：只作备选；几个部分、都为正
     if len(text) == 1 and len(num) == 1 and len(s.columns) == 2 and 2 <= n <= 6:
         vals = col(num[0])
         if min(vals) > 0 and len(set(col(text[0]))) == n and _is_whole(num[0], vals):
             out.append(("pie", (text[0], num[0])))
     return out
+
+
+def _volcano_columns(s, num, text, col) -> tuple | None:
+    """差异分析表 → `(对数差异倍数, 分类列 | None, 显著性列…)`；认不准 = None。差异倍数要有正有负；显著性优先用负对数，其次校正后的 P 值，
+    再次原始 P 值（都要在 (0, 1] 内，出现 0 就取不了对数）；同一个量按分类拆成几列时，每行恰好填一列。至少 20 行。"""
+    fcs = [c for c in num if _LOG_FC.match(c.strip())]
+    if len(fcs) != 1 or len(s.rows) < 20 or not min(col(fcs[0])) < 0 < max(col(fcs[0])):
+        return None
+    fc = fcs[0]
+    logs = [c for c in s.columns if c != fc and _LOG_P.search(c)]
+    told = [c for c in text if _DE_CLASS.match(c.strip()) and 2 <= len(set(col(c))) <= 5]
+    group = told[0] if len(told) == 1 else None
+    if len(logs) == 1:
+        good = logs[0] in num and min(col(logs[0])) >= 0 < max(col(logs[0]))
+        return (fc, group, logs[0]) if good else None
+    if 2 <= len(logs) <= 5:
+        parts = [adf.layer_of(c) for c in logs]
+        if None in parts or len({p[1] for p in parts}) != 1 or group:
+            return None
+        at = [s.columns.index(c) for c in logs]
+        if any(sum(bool(r[i].strip()) for i in at) != 1 for r in s.rows):
+            return None
+        vals = [_numbers_in(s, c) for c in logs]
+        if any(not v or min(v.values()) < 0 for v in vals):
+            return None
+        return (fc, None, *logs)
+    if logs:
+        return None
+    for pattern in (_P_ADJ, _P_RAW):
+        found = [c for c in num if pattern.match(c.strip())]
+        if len(found) == 1 and 0 < min(col(found[0])) and max(col(found[0])) <= 1:
+            return (fc, group, found[0])
+    return None
 
 
 def _signs_read(signs, weights) -> bool:
@@ -691,6 +816,30 @@ def _signs_read(signs, weights) -> bool:
         if positive and w < 0:
             return False
     return True
+
+
+def _is_spectra(s, num, *, error_columns, peak_fit_columns) -> bool:
+    """第一列是谱图的横轴、逐行单调，其余 2–8 列写着同一个量与单位。拟合、误差、分峰、Tauc 这些有自己画法的列都不算。"""
+    from . import ai_data_conventions as conventions  # noqa: PLC0415
+
+    x, *ys = s.columns
+    if not (2 <= len(ys) <= 8 and len(s.rows) >= 30 and num == list(s.columns)):
+        return False
+    if not _SPECTRUM.search(x) or conventions.shared_quantity(ys) is None:
+        return False
+    if (
+        len({adf.column_unit(c, s) for c in ys}) != 1
+    ):  # 单位行里写的单位也算：mV 和 V 不能放在同一把比例尺下
+        return False
+    if conventions.fit_pairs(ys) or conventions.not_curves(x, ys) or error_columns(s):
+        return False
+    if peak_fit_columns(s) is not None:
+        return False
+    xs, *cols = special_columns(s.columns, s.rows, tuple(s.columns))
+    if not (all(a < b for a, b in zip(xs, xs[1:])) or all(a > b for a, b in zip(xs, xs[1:]))):
+        return False
+    spans = [max(c) - min(c) for c in cols]
+    return min(spans) > 0.05 * max(spans)  # 错开后仍看得出起伏
 
 
 def _is_whole(name: str, vals: list[float]) -> bool:
@@ -789,6 +938,8 @@ _TITLES = {
     "ridges_3d": "立体山脊图",
     "shap_dashboard": "SHAP 组合图",
     "tauc": "Tauc 图",
+    "offset_lines": "谱线错开图",
+    "volcano": "火山图",
 }
 _CALLS = {
     "bubble": "bubble_shapes(header, rows, COLS)",
@@ -804,6 +955,8 @@ _CALLS = {
     "ridges_3d": "ridges3_shapes(header, rows, COLS)",
     "shap_dashboard": "shap_shapes(header, rows, COLS)",
     "tauc": "tauc_shapes(header, rows, COLS)",
+    "offset_lines": "offset_shapes(header, rows, COLS)",
+    "volcano": "volcano_shapes(header, rows, COLS)",
 }
 _NEEDS = {
     "event_raster": "LineCollection",
@@ -994,6 +1147,63 @@ def render(entry, recipe, data_rel, stem, style, *, tpl) -> str:
                 f"    ax.text(1.05, d['step'] / 2, f'{{d[\"step\"]:g}} ' + {unit!r}, transform=end,",
                 f"            va='center', fontsize={small!r})",
             ]
+    elif kind == "offset_lines":
+        from . import ai_data_conventions as conventions  # noqa: PLC0415
+
+        title, short = conventions.shared_quantity(cols[1:])
+        written = re.search(r"\(([^()]+)\)\s*$", title)  # 比例尺旁边写幅值的单位
+        unit = (
+            written[1] if written else adf.column_unit(cols[1], entry.summary) or ""
+        )  # 单位可能写在单位行里
+        order = conventions.ordered_series(cols[1:])  # 同一个条件的几个水平：由深到浅
+        shades = [conventions.ramp(len(order))[k] for k in order] if order else None
+        L += [
+            f"    w, h = {size}",
+            "    fig, ax = plt.subplots(figsize=(w, max(h, 0.6 + 0.42 * len(d['names']))))",
+            *([f"    shades = {shades!r}  # 按大小由深到浅"] if shades else []),
+            each[0],
+            "        color = shades[s['color']]" if shades else each[1],
+            f"        ax.plot(*zip(*s['xy']), color=color, linewidth={lw[min(1, len(lw) - 1)]!r}, label={label})",
+            "    ax.margins(x=0, y=0.07)",
+            *(
+                ["    ax.invert_xaxis()  # 这种谱图的横轴按惯例从大到小"]
+                if conventions.reversed_x(cols[0], cols[1:])
+                else []
+            ),
+            "    # 每条线各有自己的零点：纵轴不写数字，只写是哪一条；右侧的比例尺给出幅值",
+            "    ax.set_yticks([s['at'] for s in d['shapes']])",
+            f"    ax.set_yticklabels({short!r})",
+            "    ax.tick_params(axis='y', length=0)",
+            f"    ax.set_xlabel({axis(cols[0])!r})",
+            f"    ax.set_ylabel({re.sub(r' *[(][^()]*[)]$', '', title)!r})",
+            "    end = ax.get_yaxis_transform()",
+            f"    ax.plot([1.03, 1.03], [0, d['bar']], transform=end, color='black', linewidth={lw[-1]!r}, clip_on=False, label='_scale')",
+            f"    ax.text(1.05, d['bar'] / 2, (f'{{d[\"bar\"]:g}} ' + {unit!r}).strip(), transform=end,",
+            f"            va='center', fontsize={small!r})",
+        ]
+    elif kind == "volcano":
+        p = cols[2]
+        if len(cols) > 3:
+            p = adf.layer_of(p)[1]
+        y = axis(p) if "log" in p.lower() else f"−log10({p})"
+        L += [
+            *one,
+            "    size = 7 if sum(len(s['xy']) for s in d['shapes']) <= 500 else 4  # 点多时画小一些",
+            each[0],
+            "        color = '0.72' if s['color'] is None else PALETTE[s['color'] % len(PALETTE)]",
+            f"        ax.scatter(*zip(*s['xy']), color=color, s=size, alpha=0.65, linewidths=0, label={label})",
+            f"    ax.axvline(0, color='0.6', linewidth={lw[0]!r}, linestyle='--', zorder=0, label='_zero')",
+            "    top = max(y for s in d['shapes'] for _x, y in s['xy'])",
+            "    ax.set_ylim(-0.03 * top, 1.05 * top)  # 贴着 0 的点不被下框切掉",
+            f"    ax.set_xlabel({axis(cols[0])!r})",
+            f"    ax.set_ylabel({y!r})",
+            "    if len(d['names']) > 1:",
+            "        ax.legend(handles=[",
+            "            plt.Line2D([], [], linestyle='', marker='o', markersize=3, label=s['name'],",
+            "                       color='0.72' if s['color'] is None else PALETTE[s['color'] % len(PALETTE)])",
+            "            for s in d['shapes']",
+            "        ], loc='lower center', bbox_to_anchor=(0.5, 1.01), ncols=3, columnspacing=1.2, handletextpad=0.2)",
+        ]
     elif kind == "radar":
         L += [
             f"    w, h = {size}",

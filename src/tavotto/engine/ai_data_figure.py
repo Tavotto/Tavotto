@@ -181,6 +181,14 @@ class NumberCell(str):
         return self
 
 
+class UnscaledCell(str):
+    """列名写明是百分数、同列别的格子也设了百分比格式，唯独这一格是没设格式的普通数（`settle_percent_scale` 打的标记，内容仍是原文）：
+    0.36 是 36% 还是 0.36% 分不清，不猜——`parse_cell` 当文字，走「数值列混了文字」请用户定。**运行时类**（与 `parse_cell` 一起进公共模块）。"""
+
+    def strip(self, chars=None):
+        return self
+
+
 def parse_cell(s: str) -> tuple[str, float | None]:
     """`(类别, 值)`：`empty` / `nan`（缺失，值为 NaN）、`numeric`（有限浮点）、`text`（不是数，值为 None）。
 
@@ -195,6 +203,8 @@ def parse_cell(s: str) -> tuple[str, float | None]:
     **这是运行时函数**：父进程与生成的脚本共用同一份源码；v1 的摘要走 `legacy_parse_cell`（不认千分位，v1 逐字不变）。"""
     if isinstance(s, NumberCell):
         return "numeric", s.number
+    if isinstance(s, UnscaledCell):
+        return "text", None
     t = s.strip()
     if not t:
         return "empty", math.nan
@@ -288,6 +298,9 @@ class ColumnSummary:
     text_count: int = 0
     dates: int = 0
     percent_numeric: int = 0  # 整列百分号规则已识别的数值格；不进响应
+    unscaled: int = (
+        0  # `UnscaledCell` 的格数（计在 `text_count` 里，但它们是数、只差尺度）；不进响应
+    )
 
     @property
     def kind(self) -> str:
@@ -982,8 +995,20 @@ def percent_scale_mismatch(rows) -> bool:
     return bool(percent_mixed_columns(rows))
 
 
-def settle_percent_scale(rows):
+def percent_named(text) -> bool:
+    """列名 / 单位里写明这是百分数吗（`Coverage (%)`、`yield_pct`、`百分比`）；`95% CI`（数字后面的 %）、percentile、百分位不算。运行时函数。"""
+    return bool(
+        re.search(
+            r"(?<![0-9])(?<![0-9]\s)[%％]|percent(?!ile)|(?<![a-z])pct(?![a-z])|百分(?!位)",
+            text,
+            re.I,
+        )
+    )
+
+
+def settle_percent_scale(rows, names=()):
     """同一张表的百分比列允许普通零（两种尺度下都为零）；还有普通非零数则整列退回存储原值。
+    `names` 是各列的列名与单位：写明了是百分数的列不能退回（12% 会变成「0.12 %」），没设格式的那几格标成 `UnscaledCell`，由用户定。
     没有真正百分比格子的列不猜比例。就地改并返回 `rows`，父进程与导出脚本共用。"""
     from decimal import Decimal, DecimalException
 
@@ -1003,6 +1028,12 @@ def settle_percent_scale(rows):
                 continue
 
     for j in percent_mixed_columns(rows, percent_cols=percent_cols):
+        if j < len(names) and percent_named(names[j]):
+            for row in rows:
+                if j < len(row) and not isinstance(row[j], NumberCell):
+                    if parse_cell(row[j])[0] == "numeric":
+                        row[j] = UnscaledCell(row[j].strip())
+            continue
         for row in rows:
             if j < len(row) and isinstance(row[j], NumberCell) and row[j].rstrip().endswith("%"):
                 row[j] = getattr(row[j], "raw", row[j])
@@ -2918,7 +2949,7 @@ def _summarize_book(
         header, body = layered_table(rows, depth, names, drop)
         return replace(
             _summarize(
-                [header, *settle_percent_scale(body)],
+                [header, *settle_percent_scale(body, header)],
                 row_numbers=[nums[depth - 1], *nums[depth:]],
                 path_name=book.name,
                 sha256=book.raw_sha256,
@@ -2944,7 +2975,10 @@ def _summarize_book(
                 unit_cells = tuple(kept.pop(1)[1])
                 rows, nums = [r for _, r in kept], [n for n, _ in kept]
         if v2:
-            rows = [rows[0], *settle_percent_scale(rows[1:])] if rows else rows
+            if rows:
+                units = [*unit_cells, *[""] * (len(rows[0]) - len(unit_cells))]
+                named = [f"{h} {u}" for h, u in zip(rows[0], units)]
+                rows = [rows[0], *settle_percent_scale(rows[1:], named)]
         return replace(
             _summarize(
                 rows,
@@ -3212,6 +3246,7 @@ def _summarize(
                 s.text_count += 1
                 if date_of(cell) is not None:
                     s.dates += 1
+                s.unscaled += isinstance(cell, UnscaledCell)
                 if len(s.text) < TEXT_SAMPLES:
                     s.text.append(cell.strip())
                 lv = levels[h]
@@ -3430,7 +3465,12 @@ _CJK_GLUE = re.compile(r"[\s_\-—·、，,：:()（）\[\]【】的]+")
 _CJK_STAT_SUFFIX = re.compile(r"\s*(?:\(\s*([a-z0-9]+)\s*\)|（\s*([a-z0-9]+)\s*）)\s*$", re.I)
 
 
+#: 带点的缩写写法：`S.D`、`S.D.`、`S.E.M.`、`S.E.`（前后不挨着字母数字）
+_DOTTED_ERROR = re.compile(r"(?<![A-Za-z0-9])([Ss])\.\s?([DdEe])(?:\.\s?([Mm]))?\.?(?![A-Za-z0-9])")
+
+
 def _name_tokens(name: str) -> list[str]:
+    name = _DOTTED_ERROR.sub(lambda m: f" {''.join(g for g in m.groups() if g).upper()} ", name)
     return [t for t in re.split(r"[^a-z0-9]+", _CAMEL.sub(" ", name).lower()) if t]
 
 
@@ -3473,7 +3513,65 @@ def error_match(name: str, others: list[str]) -> tuple[str | None, list[str]]:
                     word_kind = word_kind or _ERROR_WORDS[t]
     if not partners:
         partners = _cjk_partners(name, others)
+    if kind is None and not partners:
+        word_kind, partners = _stem_error(name, tokens, others)
+    if kind is None and not partners:
+        kind, partners = _layer_error(name, others)
     return (kind or word_kind), partners
+
+
+def _stem_error(name: str, tokens: list[str], others: list[str]) -> tuple[str | None, list[str]]:
+    """`Log_total_X_SE` 配 `Log_total_X_ions`：误差词在最后，前面至少两个词，恰好只有一列以这几个词开头、后面再多一个词 → `(种类, [那一列])`；否则 `(None, [])`。
+    多于一列时不猜；那一列自己带着误差词的不算。`se` 只认大写的 `SE`：`soil_total_Se` 是硒，不是标准误。"""
+    if len(tokens) < 3 or tokens[-1] not in _ERROR_WORDS:
+        return None, []
+    if tokens[-1] == "se" and not name.rstrip().endswith("SE"):
+        return None, []
+    stem = tokens[:-1]
+    found = [
+        o
+        for o in others
+        if (ot := _name_tokens(o))[: len(stem)] == stem
+        and len(ot) == len(stem) + 1
+        and not _ERROR_WORDS.keys() & set(ot)
+    ]
+    return (_ERROR_WORDS[tokens[-1]], found) if len(found) == 1 else (None, [])
+
+
+#: 分层表头里同一组下「这是统计附带的数」的最后一层：样本量、P 值（不是测量值）
+_LAYER_STATS = frozenset({"n", "count", "p", "pvalue", "pval", "padj", "qvalue"})
+
+
+def layer_of(name: str) -> tuple[str, str] | None:
+    """分层表头拼出的列名 → `(前几层, 最后一层)`；没有分层 = None。"""
+    head, sep, leaf = name.rpartition(LAYER_SEP)
+    return (head, leaf.strip()) if sep and head and leaf.strip() else None
+
+
+def layer_stat_leaf(leaf: str) -> bool:
+    """最后一层是不是样本量 / P 值（`n`、`p-value`…）。"""
+    return re.sub(r"[\s_.\-]+", "", leaf.lower()) in _LAYER_STATS
+
+
+def _layer_error(name: str, others: list[str]) -> tuple[str | None, list[str]]:
+    """分层表头里最后一层**整个就是**误差词的列（「0-II · SE」）→ `(种类, 同一组里可能被它修饰的列)`；不是 = `(None, [])`。
+    `sem` / `se` / `std` / `ci` 有别的意思（扫描电镜、标准品），同一组里另有样本量 / P 值列才算；写成 `Se` 的是硒，不算。
+    搭档可能不止一个（「Class B」与「Plants」），由调用方看取值再定（`ai_data_recipe._owners`）。"""
+    here = layer_of(name)
+    if here is None:
+        return None, []
+    head, leaf = here
+    words = _name_tokens(leaf)
+    if leaf == "Se" or len(words) != 1 or words[0] not in _ERROR_WORDS:
+        return None, []
+    mates = [(o, at[1]) for o in others if (at := layer_of(o)) is not None and at[0] == head]
+    if words[0] not in _ERROR_ALONE and not any(layer_stat_leaf(x) for _o, x in mates):
+        return None, []
+    return _ERROR_WORDS[words[0]], [
+        o
+        for o, x in mates
+        if not layer_stat_leaf(x) and not (len(t := _name_tokens(x)) == 1 and t[0] in _ERROR_WORDS)
+    ]
 
 
 #: 列名末尾括号里的**单位 / 缩写**（`(kPa)`、`（%）`、`[mg/L]`、`(SD)`）：括号内没有汉字。它不是测量量的名字——
@@ -3934,7 +4032,8 @@ def apply_cells(header, rows, rules):
                     r"[-+]?(?:[1-9]\d{0,2}(?:,\d{3})+(?:\.\d+)?(?![\d,])|\d+\.?\d*|\.\d+)(?:[eE][-+]?\d+)?",
                     text,
                 )
-                if how == "extract"
+                # 分不清是 36% 还是 0.36% 的格子不取数（只能由用户在 map 里写明）
+                if how == "extract" and not isinstance(r[i], UnscaledCell)
                 else None
             )
             if m is not None:
@@ -4628,17 +4727,81 @@ def row_unit(column: str, summary: DataSummary | None) -> str | None:
     return summary.col_units.get(column)
 
 
-def column_unit(column: str, summary: DataSummary | None = None) -> str | None:
-    """「这两列是不是同一个单位」用的键：列名后缀（`unit_key`）优先；表有单位行时再看列名末尾括号里的单位（`Mass (g)`，括号里不是单位的不算），
-    最后是单位行里的；认不出 = None。没有单位行的表只看后缀（既有行为）。"""
-    key = unit_key(column)
-    if key or summary is None or not summary.col_units:
-        return key
+_SUPERSCRIPT = str.maketrans("⁰¹²³⁴⁵⁶⁷⁸⁹⁻−µμ", "0123456789--uu")
+_UNIT_PIECE = re.compile(r"([/·*.\s]*)([^/·*.\s\d^+\-][^/·*.\s\d^+\-]*)\^?([+-]?\d+)?")
+_SAME_UNIT = {
+    "℃": "°C",
+    "degC": "°C",
+    "℉": "°F",
+    "degF": "°F",
+    "\u212b": "Å",
+    "sec": "s",
+    "hr": "h",
+}
+
+
+def _unit_id(text: str) -> str:
+    """单位的规范写法，只用来比「是不是同一个」：`mg/L` = `mg L-1` = `mg·L⁻¹`、`µM` = `uM`。不换算（`V` 与 `mV` 仍不同）。"""
+    t = text.translate(_SUPERSCRIPT).strip()
+    if "%" in t or "％" in t:
+        return "%"
+    if re.sub(r"[.\s]", "", t).casefold() in ("au", "arbu", "arbunits"):
+        return "a.u."
+    t = "/" + t[2:] if t.startswith("1/") else t
+    parts: dict[str, int] = {}
+    for sep, name, power in _UNIT_PIECE.findall(t):
+        name = _SAME_UNIT.get(name, UNITS.get(name, name))
+        parts[name] = parts.get(name, 0) + int(power or 1) * (-1 if "/" in sep else 1)
+    if len(parts) == 1 and next(iter(parts.values())) == 1:
+        return next(iter(parts))
+    return " ".join(f"{k}{v if v != 1 else ''}" for k, v in sorted(parts.items(), key=str)) or t
+
+
+def _bracket_unit(column: str, columns=()) -> str | None:
+    """列名末尾括号里的单位（规范写法）；括号里不是单位 = None。同一个名字、括号里各是一个字母的几列（`Weight (M)`、`Weight (F)`）写的是组名，
+    不是单位——开尔文与摄氏（`K` / `C`）除外。"""
     m = _NAME_BRACKET.search(column)
     inner = m.group(1).strip() if m else ""
-    if _unit_cell(inner):
+    if not inner or not _unit_cell(inner):
+        return None
+    if len(inner) == 1:
+        stem = column[: m.start()].strip().casefold()
+        letters = {
+            o.group(1).strip()
+            for c in columns
+            if (o := _NAME_BRACKET.search(c)) and c[: o.start()].strip().casefold() == stem
+        }
+        if len(letters) > 1 and all(len(x) == 1 for x in letters) and letters != {"K", "C"}:
+            return None
+    return _unit_id(inner)
+
+
+def column_unit(column: str, summary: DataSummary | None = None) -> str | None:
+    """「这两列是不是同一个单位」用的键：列名后缀（`unit_key`）优先，再看列名末尾括号里的单位（`Mass (g)`，括号里不是单位的不算），
+    最后是单位行里的；认不出 = None。"""
+    key = unit_key(column)
+    if key:
+        return key
+    named = _bracket_unit(column, summary.columns if summary is not None else ())
+    if named or summary is None or not summary.col_units:
+        return named
+    unit = summary.col_units.get(column)
+    return _unit_id(unit) if unit else None
+
+
+def unit_shown(columns, summary: DataSummary | None) -> str:
+    """几列写的是同一个单位（认不出的不算）→ 照表里的写法给出来（色条标题用）；没有 / 不止一种 = 空串。`column_unit` 是比较用的规范写法，不拿来显示。"""
+    found = {u: c for c in reversed(list(columns)) if (u := column_unit(c, summary))}
+    if len(found) != 1:
+        return ""
+    ((unit, col),) = found.items()
+    if unit_key(col):
+        return unit
+    m = _NAME_BRACKET.search(col)
+    if m and _bracket_unit(col, summary.columns if summary is not None else ()):
+        inner = m.group(1).strip()
         return UNITS.get(inner, inner)
-    return summary.col_units.get(column)
+    return summary.col_units.get(col, unit) if summary is not None else unit
 
 
 def shared_row_unit(columns, summary: DataSummary | None) -> str | None:

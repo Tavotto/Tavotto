@@ -99,7 +99,22 @@ def ridges_at():
 RIDGES_AT = ["Visit", "Time (day)", "Score", "Solid density", "Dashed density", "Focal X"]
 
 
+def genes(n=60):
+    """`(基因, 平均表达量, 对数差异倍数, P 值, 校正后 P 值, 类别)`。"""
+    rows = []
+    for i in range(n):
+        fc = round(3 * math.sin(i * 1.3), 3)
+        p = round(10 ** (-1.4 * abs(fc)) * 0.9, 8)
+        kind = "NS" if abs(fc) < 1 else ("Up" if fc > 0 else "Down")
+        rows.append((f"G{i}", 100 + i * 3, fc, p, min(1, round(p * 1.1, 8)), kind))
+    return rows
+
+
+DESEQ = ["gene", "baseMean", "log2FoldChange", "pvalue", "padj", "Significance"]
+
+
 CASES = {
+    "volcano": (DESEQ, genes()),
     "bubble": (["Exposure", "Response", "Sample size"], BUBBLE),
     "event_raster": (["Time (s)", "Trial", "Condition"], raster()),
     "beeswarm": (["Feature", "SHAP value", "Feature value"], swarm()),
@@ -158,7 +173,86 @@ def test_tauc_draws_only_what_the_table_gives(project, drop):
 
 
 def test_every_special_figure_is_covered():
-    assert set(CASES) | {"pie"} | set(SECOND) == set(S.SPECIALS)
+    assert set(CASES) | {"pie", "offset_lines"} | set(SECOND) == set(S.SPECIALS)
+
+
+def spectra(n=3, points=60, down=False):
+    rows = []
+    for i in range(points):
+        x = 20 + i if not down else 4000 - 10 * i
+        rows.append((x, *(50 + k * 7 + 90 / (1 + (i - 20 - k) ** 2) for k in range(n))))
+    return rows
+
+
+XRD = ["2Theta (deg)", "A Intensity (a.u.)", "B Intensity (a.u.)", "C Intensity (a.u.)"]
+
+
+@pytest.mark.parametrize(
+    ("header", "rows", "inverted"),
+    [
+        (XRD, spectra(), False),
+        (["Raman shift (cm-1)", "A Intensity", "B Intensity"], spectra(2), False),
+        (
+            ["Wavenumber (cm-1)", *(f"{t} C Transmittance (%)" for t in range(30, 110, 10))],
+            spectra(8, down=True),
+            True,
+        ),
+    ],
+)
+def test_spectra_can_be_shifted_apart(project, header, rows, inverted):
+    _m, client, figs, _s = project
+    out = ask(client, figs, header, rows)
+    assert codes(out)[0] != "offset_lines" and codes(out)[-1] == "offset_lines"
+    done = commit(client, out["session"], out["items"][-1]["id"]).get_json()
+    assert done["data_check"] == "verified", done
+    script = (figs / done["script"]).read_text(encoding="utf-8")
+    assert ("invert_xaxis" in script) is inverted
+
+
+@pytest.mark.parametrize(
+    ("header", "rows"),
+    [
+        (["Time (h)", *XRD[1:]], spectra()),  # 要比高低的曲线
+        (["2Theta (deg)", "A Intensity (a.u.)", "Temperature (K)"], spectra(2)),  # 不是同一个量
+        (["2Theta (deg)", "A Intensity (a.u.)"], spectra(1)),
+        (XRD, spectra(points=20)),
+        (XRD, [(x, a, b, 50 + c / 1e4) for x, a, b, c in spectra()]),  # 有一条会被压平
+        (["2Theta (deg)", "A Intensity", "A Intensity Fit"], spectra(2)),  # 实测与拟合要叠着看
+    ],
+)
+def test_shifting_is_not_offered_otherwise(project, header, rows):
+    _m, client, figs, _s = project
+    assert "offset_lines" not in codes(ask(client, figs, header, rows))
+
+
+UNIT_ROW = ["Wavelength", "A Intensity", "B Intensity"]
+
+
+def test_units_row_must_match_before_shifting(project):
+    _m, client, figs, _s = project
+    out = ask(client, figs, UNIT_ROW, [("nm", "mV", "V"), *spectra(2)])
+    assert "offset_lines" not in codes(out)
+
+
+def test_units_row_unit_labels_the_scale_bar(project):
+    _m, client, figs, _s = project
+    out = ask(client, figs, UNIT_ROW, [("nm", "mV", "mV"), *spectra(2)])
+    assert codes(out)[-1] == "offset_lines"
+    done = commit(client, out["session"], out["items"][-1]["id"]).get_json()
+    assert done["data_check"] == "verified", done
+    script = (figs / done["script"]).read_text(encoding="utf-8")
+    assert "' + 'mV').strip()" in script
+
+
+def test_shifting_only_moves_the_lines():
+    header, rows = XRD, spectra()
+    out = S.offset_shapes(header, [[str(v) for v in r] for r in rows], tuple(header))
+    for k, sh in enumerate(out["shapes"], 1):
+        moved = {round(y - row[k], 9) for (_x, y), row in zip(sh["xy"], rows)}
+        assert len(moved) == 1
+    heights = [[y for _x, y in s["xy"]] for s in out["shapes"]]
+    tops = [(min(h), max(h)) for h in heights]
+    assert all(lower[1] < upper[0] for upper, lower in zip(tops, tops[1:]))  # 互不遮挡
 
 
 def test_pie_is_offered_last_and_only_for_a_whole(project):
@@ -360,3 +454,51 @@ def test_shap_dashboard_without_groups_has_no_ring(project):
     assert codes(out) == ["beeswarm", "shap_dashboard"]
     done = commit(client, out["session"], out["items"][1]["id"]).get_json()
     assert done["data_check"] == "verified", done
+
+
+def test_volcano_uses_the_adjusted_p_and_greys_the_unchanged_class():
+    out = S.volcano_shapes(
+        DESEQ, [[str(v) for v in r] for r in genes()], ("log2FoldChange", "Significance", "padj")
+    )
+    assert out["names"][0] == "NS" and [s["color"] for s in out["shapes"]] == [None, 0, 1]
+    first = next(r for r in genes() if r[5] == "NS")
+    assert out["shapes"][0]["xy"][0] == pytest.approx((first[2], -math.log10(first[4])))
+
+
+def split_by_class(rows):
+    """「−log10 P」按类别拆成三列、每行只填一列（两层表头拼出的列名）。"""
+    names = ["Shared", "q < 0.01", "q > 0.01"]
+    out = []
+    for i, r in enumerate(rows):
+        cells = [""] * 3
+        cells[i % 3] = round(-math.log10(r[3]), 4)
+        out.append((r[0], r[2], *cells))
+    return ["Gene", "Log2 FC", *(f"{n} · Neg Log10P" for n in names)], out
+
+
+def test_volcano_reads_significance_split_into_one_column_per_class(project):
+    _m, client, figs, _s = project
+    header, rows = split_by_class(genes())
+    out = ask(client, figs, header, rows)
+    assert codes(out)[0] == "volcano"
+    done = commit(client, out["session"], out["items"][0]["id"]).get_json()
+    assert done["data_check"] == "verified", done
+    rows[4] = (*rows[4][:2], 1.0, 2.0, "")  # 一行填了两列：不是拆开的同一个量
+    assert "volcano" not in codes(ask(client, figs, header, rows))
+
+
+@pytest.mark.parametrize(
+    ("col", "change"),
+    [
+        (2, abs),  # 差异倍数没有负值
+        (3, lambda p: p * 100),  # 不是 P 值
+        (3, lambda p: 0 if p < 1e-4 else p),  # 取不了对数
+    ],
+)
+def test_volcano_needs_signed_changes_and_real_p_values(project, col, change):
+    _m, client, figs, _s = project
+    rows = [[*r[:4]] for r in genes()]
+    for r in rows:
+        r[col] = change(r[col])
+    out = ask(client, figs, DESEQ[:4], rows)
+    assert "volcano" not in codes(out) if out.get("items") else True

@@ -50,6 +50,7 @@ def _isolated(tmp_path, monkeypatch):
     monkeypatch.setattr(config, "ai_settings", lambda: {"data_figure": {"enabled": True}})
     chat.SESSIONS.reset_for_tests()
     chat.SESSIONS.background = False
+    P.reset_for_tests()  # 同一进程里先跑的用例可能留下候选会话
     yield
     chat.SESSIONS.reset_for_tests()
     P.reset_for_tests()
