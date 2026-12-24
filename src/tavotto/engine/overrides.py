@@ -7911,13 +7911,20 @@ def _apply(state: FigState, patches: list[dict]) -> list[str]:
     # 矩形尺寸和位置是同一个几何模型。xlim / invert 与它们同档、顺序可能在后：
     # 在整轮落定后按当前轴重算一次，避免热态留着上一轮的宽高。布局引擎每次 draw
     # 仍走同一个 _place_patch，排版输入先放回脚本原样。
-    for artist, (pos, _native) in list(_text_pins(state.fig).items()):
+    pins = list(_text_pins(state.fig).items())
+    gid_by_artist: dict[int, str] | None = None
+    for artist, (pos, _native) in pins:
         if getattr(artist, "_mm_size_frac", None) is None:
             continue
         _place_patch(artist, pos)
         error = getattr(artist, "_mm_size_error", None)
         if error:
-            gid = next((g for g, a in state.index.items() if a is artist), "patch")
+            if gid_by_artist is None:
+                # 同一 artist 若在 index 中有多个别名，保留首次出现的 gid（与原线性扫描一致）
+                gid_by_artist = {}
+                for g, a in state.index.items():
+                    gid_by_artist.setdefault(id(a), g)
+            gid = gid_by_artist.get(id(artist), "patch")
             warnings.append(f"应用失败 {gid}.size_frac: {error}")
 
     return warnings

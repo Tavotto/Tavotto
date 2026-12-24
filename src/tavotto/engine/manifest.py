@@ -1663,6 +1663,96 @@ _FT_FONTS: dict[tuple, object] = {}
 _MATH_SPAN = re.compile(r"(?<!\\)\$.*?(?<!\\)\$", re.S)
 
 
+#: 单次 `_measure_manifest()` 期间的字体解析缓存（ContextVar：不跨渲染、不跨线程）。
+_MEASURE_FONT_CACHE: ContextVar["_MeasureFontCache | None"] = ContextVar(
+    "measure_font_cache", default=None
+)
+
+
+def _font_rc_signature() -> tuple:
+    """读取影响字体解析的全部 rcParams 与环境变量快照，用于判断单次测量缓存是否失效。"""
+    rc = mpl.rcParams
+    if type(rc) is mpl.RcParams:
+        g = dict.__getitem__
+        return (
+            os.environ.get("MPL_IGNORE_SYSTEM_FONTS"),
+            tuple(g(rc, "font.family")),
+            g(rc, "font.style"),
+            g(rc, "font.variant"),
+            g(rc, "font.weight"),
+            g(rc, "font.stretch"),
+            g(rc, "font.size"),
+            tuple(g(rc, "font.serif")),
+            tuple(g(rc, "font.sans-serif")),
+            tuple(g(rc, "font.cursive")),
+            tuple(g(rc, "font.fantasy")),
+            tuple(g(rc, "font.monospace")),
+        )
+    return (
+        os.environ.get("MPL_IGNORE_SYSTEM_FONTS"),
+        *(tuple(v) if isinstance(v, list) else v for v in (rc[k] for k in _FONT_RC_KEYS)),
+    )
+
+
+def _font_resolver_signature() -> tuple:
+    """捕捉 fontManager 解析方法是否被替换或覆写（含测试 monkeypatch）。"""
+    cls = font_manager.FontManager
+    fm = font_manager.fontManager
+    fm_vars = vars(fm)
+    return (
+        cls._find_fonts_by_props,
+        cls.findfont,
+        fm_vars.get("_find_fonts_by_props"),
+        fm_vars.get("findfont"),
+        font_manager.findfont,
+    )
+
+
+class _MeasureFontCache:
+    """单次 `_measure_manifest()` 期间复用的字体路径、FT2Font 与文件 sha256 缓存。
+
+    一次 manifest 测量会对每个文字元素（含全部刻度标签）连续调用
+    `font_faces` / `_glyph_scan` / `face_sources`，无缓存时会重复解析同一条族链并多次
+    `os.stat` 同一个字体文件。此缓存仅存活于本次测量上下文内，每次查表都校对字体注册表代次、
+    字体相关 rcParams 及解析方法，任一变化即清空，绝不跨渲染残留旧值。
+    """
+
+    __slots__ = ("gen", "rc_sig", "resolver_sig", "paths", "ft_fonts", "sha256", "stamps")
+
+    def __init__(self) -> None:
+        self.gen = sync_font_caches()
+        self.rc_sig = _font_rc_signature()
+        self.resolver_sig = _font_resolver_signature()
+        self.paths: dict[tuple, tuple[tuple[str, int], ...]] = {}
+        self.ft_fonts: dict[tuple[str, int], object] = {}
+        self.sha256: dict[tuple[str, int], str | None] = {}
+        self.stamps: dict[str, tuple] = {}
+
+    def sync(self) -> None:
+        fm = font_manager.fontManager
+        gen = (fm, len(fm.ttflist), len(fm.afmlist))
+        rc_sig = _font_rc_signature()
+        resolver_sig = _font_resolver_signature()
+        if gen != self.gen or rc_sig != self.rc_sig or resolver_sig != self.resolver_sig:
+            self.gen = sync_font_caches() if gen != self.gen else gen
+            self.rc_sig = rc_sig
+            self.resolver_sig = resolver_sig
+            self.paths.clear()
+            self.ft_fonts.clear()
+            self.sha256.clear()
+            self.stamps.clear()
+
+
+@contextmanager
+def _measure_font_cache():
+    """开启单次 manifest 测量内的字体解析缓存；退出即释放，绝不跨渲染保留。"""
+    token = _MEASURE_FONT_CACHE.set(_MeasureFontCache())
+    try:
+        yield
+    finally:
+        _MEASURE_FONT_CACHE.reset(token)
+
+
 def _ft_font(path: str, face_index: int = 0):
     """打开**这一张脸**，不是这个文件的第一张脸。
 
@@ -1674,7 +1764,18 @@ def _ft_font(path: str, face_index: int = 0):
     """
     # 键与打开的都是解析后的文件（`overrides.font_file_key`）：脚本的相对 fname 换了
     # cwd 就是另一个文件，按原串缓存会把上一个目录那张脸的字形事实报给这一个
-    key = font_file_key(path, face_index)
+    cache = _MEASURE_FONT_CACHE.get()
+    ft_key: tuple[str, int] | None = None
+    if cache is not None:
+        path_str = os.fspath(path)
+        if os.path.isabs(path_str):
+            ft_key = (path_str, int(face_index))
+            cached = cache.ft_fonts.get(ft_key)
+            if cached is not None:
+                return cached or None
+        key = font_file_key(path, face_index, stamps=cache.stamps)
+    else:
+        key = font_file_key(path, face_index)
     hit = _FT_FONTS.get(key)
     if hit is None:
         try:
@@ -1682,6 +1783,8 @@ def _ft_font(path: str, face_index: int = 0):
         except (OSError, RuntimeError):  # 坏字体文件不该带着整次渲染一起死
             hit = False
         _FT_FONTS[key] = hit
+    if cache is not None and ft_key is not None:
+        cache.ft_fonts[ft_key] = hit
     return hit or None
 
 
@@ -1714,10 +1817,39 @@ def _resolved_font_paths(families, file=None, props=None) -> list[tuple[str, int
     """
     if file is not None:
         return [(str(file), font_face_index(file))]
+    fam_seq = tuple(families) or ("sans-serif",) if props is None else None
+    cache = _MEASURE_FONT_CACHE.get()
+    cache_key: tuple | None = None
+    if cache is not None:
+        cache.sync()
+        if props is None:
+            candidate: tuple = ("fam", fam_seq)
+        elif type(props) is font_manager.FontProperties and props.get_file() is None:
+            candidate = (
+                "prop",
+                tuple(props.get_family()),
+                props.get_style(),
+                props.get_variant(),
+                props.get_weight(),
+                props.get_stretch(),
+                props.get_size(),
+                props.get_math_fontfamily(),
+            )
+        else:
+            candidate = ()
+        if candidate:
+            try:
+                cached = cache.paths.get(candidate)
+            except TypeError:
+                cached = None
+            else:
+                if cached is not None:
+                    return list(cached)
+                cache_key = candidate
     if props is not None:
         prop = props
     else:
-        prop = font_manager.FontProperties(family=list(families) or ["sans-serif"])
+        prop = font_manager.FontProperties(family=list(fam_seq or ("sans-serif",)))
     try:
         found = font_manager.fontManager._find_fonts_by_props(prop)
     except (AttributeError, TypeError, ValueError, RuntimeError):
@@ -1725,7 +1857,10 @@ def _resolved_font_paths(families, file=None, props=None) -> list[tuple[str, int
             found = [font_manager.findfont(prop)]
         except (ValueError, RuntimeError):
             return []
-    return [(str(f), font_face_index(f)) for f in found]
+    result = [(str(f), font_face_index(f)) for f in found]
+    if cache is not None and cache_key is not None:
+        cache.paths[cache_key] = tuple(result)
+    return result
 
 
 def _readable_faces(families, file=None, props=None):
@@ -1757,7 +1892,10 @@ def drawn_by_mathtext(t: Text) -> bool:
     parse_math = getattr(t, "get_parse_math", None)
     if parse_math is not None and not parse_math():
         return False
-    return any(math for _line, math in _math_lines(t.get_text()))
+    text = t.get_text()
+    if "$" not in text:
+        return False
+    return any(math for _line, math in _math_lines(text))
 
 
 def _math_lines(text: str) -> list[tuple[str, bool]]:
@@ -1804,7 +1942,9 @@ def _glyph_scan(
     cjk_faces: dict[str, None] = {}
     lines = _math_lines(text) if mathtext else [(text, False)]
     for ch, line_math in (
-        (ch, line_math) for line, line_math in lines for ch in _MATH_SPAN.sub("", line)
+        (ch, line_math)
+        for line, line_math in lines
+        for ch in (_MATH_SPAN.sub("", line) if "$" in line else line)
     ):
         if ch.isspace() or ch in gone or ch in subst:
             continue
@@ -1840,20 +1980,33 @@ FONT_SOURCE_MAX_BYTES = 192 * 1024 * 1024
 
 
 def _font_file_sha256(path: str, face_index: int) -> str | None:
-    key = font_file_key(path, face_index)
+    cache = _MEASURE_FONT_CACHE.get()
+    sha_key: tuple[str, int] | None = None
+    if cache is not None:
+        path_str = os.fspath(path)
+        if os.path.isabs(path_str):
+            sha_key = (path_str, int(face_index))
+            if sha_key in cache.sha256:
+                return cache.sha256[sha_key]
+        key = font_file_key(path, face_index, stamps=cache.stamps)
+    else:
+        key = font_file_key(path, face_index)
     if key in _FILE_SHA256:
-        return _FILE_SHA256[key]
-    digest: str | None = None
-    try:
-        if os.path.getsize(key[0]) <= FONT_SOURCE_MAX_BYTES:
-            h = hashlib.sha256()
-            with open(key[0], "rb") as fh:
-                for chunk in iter(lambda: fh.read(1 << 20), b""):
-                    h.update(chunk)
-            digest = h.hexdigest()
-    except OSError:
+        digest = _FILE_SHA256[key]
+    else:
         digest = None
-    _FILE_SHA256[key] = digest
+        try:
+            if os.path.getsize(key[0]) <= FONT_SOURCE_MAX_BYTES:
+                h = hashlib.sha256()
+                with open(key[0], "rb") as fh:
+                    for chunk in iter(lambda: fh.read(1 << 20), b""):
+                        h.update(chunk)
+                digest = h.hexdigest()
+        except OSError:
+            digest = None
+        _FILE_SHA256[key] = digest
+    if cache is not None and sha_key is not None:
+        cache.sha256[sha_key] = digest
     return digest
 
 
@@ -1901,7 +2054,7 @@ def face_sources(text: str, families, file=None, props=None, *, mathtext: bool =
         plain = "".join(
             line for line, math in (_math_lines(text) if mathtext else [(text, False)]) if not math
         )
-        for ch in _MATH_SPAN.sub("", plain):
+        for ch in _MATH_SPAN.sub("", plain) if "$" in plain else plain:
             if not _CJK_CHAR.match(ch) or primary.get_char_index(ord(ch)):
                 continue
             hit = next((r for r in resolved if r[2].get_char_index(ord(ch))), None)
@@ -2037,7 +2190,7 @@ def font_faces(text: str, families, math_family, file=None) -> dict:
     first = next(_readable_faces(families, file), None)
     if first is not None:
         out["face"] = str(first[2].family_name)
-    if isinstance(text, str) and _MATH_SPAN.search(text):
+    if isinstance(text, str) and "$" in text and _MATH_SPAN.search(text):
         rm = mathtext_roman_pattern(str(math_family))
         if rm is not None:
             roman = next(_readable_faces(_pattern_families(rm)), None)
@@ -6893,7 +7046,11 @@ def build_manifest(state: FigState, stem: str, *, timings: dict | None = None) -
     之后重测。两条路各开一次刻度记忆表，绝不把它跨过两次 draw。
     `timings` 为可选的诊断出参；未传时不增加时钟调用。
     """
-    with ticklabel_memo(), vector_text_metrics(pdf_text=state.pdf_text_metrics) as arm:
+    with (
+        ticklabel_memo(),
+        preview_font_paths(),
+        vector_text_metrics(pdf_text=state.pdf_text_metrics) as arm,
+    ):
         return _build_manifest(state, stem, arm, timings=timings)
 
 
@@ -7047,6 +7204,7 @@ def _text_data_coordinates(text, axes, width, height):
     return result
 
 
+@_measure_font_cache()
 def _measure_manifest(
     state: FigState, stem: str, arm, fig, renderer, min_hit=_MIN_HIT_PX, vector_metrics=True
 ) -> dict:
@@ -7108,11 +7266,13 @@ def _measure_manifest(
     #: 正确（从界面拿到的那张表反查），不是靠一条断言。改动这里的人别指望
     #: 测试会拦你。
     gid_by_artist_id: dict[int, str] = {}
+    element_by_gid: dict[str, dict] = {}
     for el in state.elements:
         gid_by_artist_id.setdefault(id(el["artist"]), el["gid"])
+        element_by_gid.setdefault(el["gid"], el)
     #: 别名解析用的反查表（含旧 gid 别名），按需建一次——绝大多数元素没有广播型 prop
     alias_rev: dict[int, str] | None = None
-    alias_registered = frozenset(e["gid"] for e in state.elements)
+    alias_registered = frozenset(element_by_gid)
     #: Figure 没被任何 override 动过时，这一轮读出的字段就是「脚本原样」：顺手记进
     #: `state.pristine_fields`，`overrides.apply` 之后采 `value_original` 从这里取（见那里的注释）。
     #: 读数本来就要读，记一份不多花一次 `_fields_for`。
@@ -7341,7 +7501,7 @@ def _measure_manifest(
             # 整张子图拖不动）。宿主落位不归 Tavotto 管（插图 / 寄生轴：
             # `position_locked`）时不宣称，与色条代理同一条判据。
             host_gid = gid_by_artist_id.get(id(getattr(artist, "axes", None)))
-            host = next((e for e in state.elements if e["gid"] == host_gid), None)
+            host = element_by_gid.get(host_gid)
             if host is not None and not host.get("position_locked", False):
                 entry["resizable"] = True
                 entry["geom_gid"] = host_gid
@@ -7505,7 +7665,7 @@ def _measure_manifest(
             # 既没有手柄也拖不动的伪元素——「色条改不了大小和长度」
             # （2026-09-13 用户反馈）。色条轴落位不归 Tavotto 管时（插图里的
             # 色条：`position_locked`）这里也不宣称，两处判据同源。
-            cbax = next((e for e in state.elements if e["gid"] == artist.cbax_gid), None)
+            cbax = element_by_gid.get(artist.cbax_gid)
             if cbax is not None and not cbax.get("position_locked", False):
                 entry["resizable"] = True
                 entry["geom_gid"] = artist.cbax_gid
@@ -7862,10 +8022,12 @@ def _measure_manifest(
             # 「真正由哪张脸画」：字体缺失时的静默替代只有这一格量得出。
             # fname 锁住的文字只由那个文件画（族列表不起作用），两格都按它量。
             font_file = live_text.get_fontproperties().get_file()
+            text_str = live_text.get_text()
+            families = live_text.get_fontfamily() or []
             entry.update(
                 font_faces(
-                    live_text.get_text(),
-                    live_text.get_fontfamily() or [],
+                    text_str,
+                    families,
                     live_text.get_math_fontfamily(),
                     font_file,
                 )
@@ -7874,8 +8036,8 @@ def _measure_manifest(
             # 判法与普通文字相同；没武装（脚本自己的保存）才是「整行 mathtext、只问正文脸」
             by_mathtext = drawn_by_mathtext(live_text) and not mixedtext.armed()
             gone, subst, cjk_faces = _glyph_scan(
-                live_text.get_text(),
-                live_text.get_fontfamily() or [],
+                text_str,
+                families,
                 font_file,
                 mathtext=by_mathtext,
             )
@@ -7893,8 +8055,8 @@ def _measure_manifest(
             try:
                 entry.update(
                     face_sources(
-                        live_text.get_text(),
-                        live_text.get_fontfamily() or [],
+                        text_str,
+                        families,
                         font_file,
                         live_text.get_fontproperties(),
                         mathtext=by_mathtext,

@@ -1,6 +1,119 @@
 """Worksheet-backed pie sectors in a circular frame shared by chart sources."""
 
 import math
+import os
+
+#: 径向文字字体度量缓存：`((fm, ttflist, len_ttf, len_afm, funcs), cached_size, entries)`。
+#: 整组打包为单个不可变元组引用，避免并发读写时状态与字典脱节；
+#: 字体注册表重载、addfont、ttflist 替换、cache_clear 或测试 monkeypatch 都会使缓存失效。
+_RADIAL_FONT_CACHE: tuple | None = None
+_RADIAL_FONT_CACHE_LIMIT = 256
+_RADIAL_FONT_RC_KEYS = (
+    "font.family",
+    "font.style",
+    "font.variant",
+    "font.weight",
+    "font.stretch",
+    "font.size",
+    "font.serif",
+    "font.sans-serif",
+    "font.cursive",
+    "font.fantasy",
+    "font.monospace",
+)
+
+
+def _radial_font_metrics(prop, font_manager, mpl) -> tuple[int, int, int]:
+    """按字体属性缓存 `(ascender, descender, units_per_EM)`，避免径向标签每次绘制重复查字体。"""
+    global _RADIAL_FONT_CACHE
+
+    # 锁定文件路径或自定义 FontProperties 子类直接走原始查找，不缓存
+    if type(prop) is not font_manager.FontProperties or prop.get_file() is not None:
+        font = font_manager.get_font(font_manager.findfont(prop))
+        return font.ascender, font.descender, font.units_per_EM
+
+    fm = font_manager.fontManager
+    ttflist = getattr(fm, "ttflist", ())
+    afmlist = getattr(fm, "afmlist", ())
+    fm_vars = vars(fm)
+    funcs = (
+        font_manager.findfont,
+        font_manager.get_font,
+        type(fm).findfont,
+        fm_vars.get("findfont"),
+    )
+    cached_fn = getattr(fm, "_findfont_cached", None)
+    cache_info = getattr(cached_fn, "cache_info", None)
+    cached_size = cache_info().currsize if callable(cache_info) else None
+
+    snap = _RADIAL_FONT_CACHE
+    if (
+        snap is not None
+        and snap[0] is fm
+        and snap[1] is ttflist
+        and snap[2] == len(ttflist)
+        and snap[3] == len(afmlist)
+        and snap[4] == funcs
+        and not (cached_size is not None and snap[5] is not None and cached_size < snap[5])
+    ):
+        entries = snap[6]
+    else:
+        entries = {}
+        _RADIAL_FONT_CACHE = (fm, ttflist, len(ttflist), len(afmlist), funcs, cached_size, entries)
+
+    rc = mpl.rcParams
+    if type(rc) is mpl.RcParams:
+        g = dict.__getitem__
+        key = (
+            tuple(prop.get_family()),
+            prop.get_style(),
+            prop.get_variant(),
+            prop.get_weight(),
+            prop.get_stretch(),
+            prop.get_size(),
+            os.environ.get("MPL_IGNORE_SYSTEM_FONTS"),
+            tuple(g(rc, "font.family")),
+            g(rc, "font.style"),
+            g(rc, "font.variant"),
+            g(rc, "font.weight"),
+            g(rc, "font.stretch"),
+            g(rc, "font.size"),
+            tuple(g(rc, "font.serif")),
+            tuple(g(rc, "font.sans-serif")),
+            tuple(g(rc, "font.cursive")),
+            tuple(g(rc, "font.fantasy")),
+            tuple(g(rc, "font.monospace")),
+        )
+    else:
+        key = (
+            tuple(prop.get_family()),
+            prop.get_style(),
+            prop.get_variant(),
+            prop.get_weight(),
+            prop.get_stretch(),
+            prop.get_size(),
+            os.environ.get("MPL_IGNORE_SYSTEM_FONTS"),
+            *(
+                tuple(v) if isinstance(v, list) else v
+                for v in (rc[k] for k in _RADIAL_FONT_RC_KEYS)
+            ),
+        )
+    try:
+        hit = entries.get(key)
+    except TypeError:
+        font = font_manager.get_font(font_manager.findfont(prop))
+        return font.ascender, font.descender, font.units_per_EM
+    if hit is not None:
+        return hit
+
+    font = font_manager.get_font(font_manager.findfont(prop))
+    metrics = (font.ascender, font.descender, font.units_per_EM)
+    new_size = cache_info().currsize if callable(cache_info) else None
+    if len(entries) >= _RADIAL_FONT_CACHE_LIMIT:
+        entries = {}
+    entries[key] = metrics
+    _RADIAL_FONT_CACHE = (fm, ttflist, len(ttflist), len(afmlist), funcs, new_size, entries)
+    return metrics
 
 
 def partition_rows(series, columns):
@@ -136,6 +249,7 @@ def inscribed_circle(box):
 
 
 def add(ax, series, columns, render_scale, mappable=None):
+    import matplotlib as mpl
     from matplotlib import font_manager
     from matplotlib.patches import Wedge
     from matplotlib.text import Text
@@ -167,9 +281,11 @@ def add(ax, series, columns, render_scale, mappable=None):
                 return bbox, lines, box
             # Center the font's ascent/descent cell on the radius. Matplotlib's
             # default line box uses the ink height of a reference glyph pair.
-            font = font_manager.get_font(font_manager.findfont(self.get_fontproperties()))
+            ascender, descender, units_per_em = _radial_font_metrics(
+                self.get_fontproperties(), font_manager, mpl
+            )
             em = renderer.points_to_pixels(self.get_fontsize())
-            baseline = -(font.ascender + font.descender) * em / (2 * font.units_per_EM)
+            baseline = -(ascender + descender) * em / (2 * units_per_em)
             angle = math.radians(self.get_rotation())
             nx, ny = -math.sin(angle), math.cos(angle)
             line = lines[0]
