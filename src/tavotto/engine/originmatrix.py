@@ -97,7 +97,7 @@ def _palette_name(body, tag, count, flags, end):
         return None, ()
     # Changing the string length also changes the two enclosing tagged object
     # lengths and both copies of the outer settings length.
-    child = opju.settings_child(body, tag, (0x54, 0x5C, 0x6D, 0x72, 0x74, 0x76))
+    child = opju.settings_child(body, tag, (0x54, 0x5C, 0x6D, 0x72, 0x74, 0x76, 0x7C))
     if child is None:
         return (begin, nul), ()
     _, lengths = child
@@ -399,6 +399,26 @@ def read_heatmap(
     )
 
 
+_CELLS_TAIL_10_4 = bytes.fromhex("000000010000000001000000000000000000000000010000000000")
+
+
+def _check_10_4_cells(body, tag):
+    """Accept the blocks Origin 2027 (10.4) added to a heatmap only as a default draws them.
+
+    Against style 0x74, relative to the colour level table:
+    -374, 16 bytes: two doubles, zero in a new graph and 0.025 in one converted from
+      an older project. Their meaning is unknown; both draw the same picture.
+    -46, 12 bytes: unknown; identical in new and converted graphs.
+    end, 27 bytes: the fixed closing block. Significance marks append after it.
+    """
+    if (
+        body[tag - 374 : tag - 358] not in (bytes(16), struct.pack("<2d", 0.025, 0.025))
+        or body[tag - 46 : tag - 34] != bytes.fromhex("00000000f401000101000000")
+        or body[-27:] != _CELLS_TAIL_10_4
+    ):
+        raise OriginFormatError("Unsupported Origin 10.4 heatmap settings")
+
+
 def read_matrix_cells(raw, plot, limit, records, grid_sources, coordinates, *, read_colorbar):
     header, _, end = plot
     if opju.uint16(header, 35) or header[17] != 0x81 or header[38] != 0x60:
@@ -417,12 +437,20 @@ def read_matrix_cells(raw, plot, limit, records, grid_sources, coordinates, *, r
     child = table.length_fields[3] + 4
     size = struct.unpack_from("<I", body, child + 8)[0]
     fmt = child + 12 + size
+    version = opju.plot_style_version(body, child)
+    if version == 0x7C:
+        _check_10_4_cells(body, table.first - _FIRST_INTERVAL)
+        # Both switches live in the plot record. A new 10.4 heatmap has neither.
+        if header[372] & 16:
+            raise OriginFormatError("Unsupported Origin 10.4 heatmap labels")
     if (
-        opju.plot_style_version(body, child) != 0x74
+        version not in (0x74, 0x7C)
         or size != 1
         or body[fmt - 1] != 0
         or body[fmt + 46 : fmt + 48] != b"\x08\x03"
-        or body[fmt + 52 : fmt + 57] != bytes.fromhex("0000612011")
+        # A graph created in 10.4 writes 01 00 where older ones wrote 61 20.
+        or body[fmt + 52 : fmt + 57]
+        not in [bytes.fromhex("0000612011")] + [bytes.fromhex("0000010011")] * (version == 0x7C)
     ):
         raise OriginFormatError("Unsupported matrix cell spacing or label mode")
     gaps = struct.unpack_from("<HH", body, fmt + 48)
@@ -430,6 +458,14 @@ def read_matrix_cells(raw, plot, limit, records, grid_sources, coordinates, *, r
         raise OriginFormatError("Invalid matrix cell spacing")
     scale.update(extent=extent, cell_gaps=[v / 100 for v in gaps])
     bar = read_colorbar(scale, table, coordinates)
+    settings = coordinates.pop("scale_settings", b"")
+    # 10.4 can show a heading above a scale whose layout mode carries none. Its
+    # placement is not decoded, so do not open the page without it.
+    if version == 0x7C and settings and not scale["colorbar_title"]:
+        if originscaleaxis.title_shown(settings):
+            raise OriginFormatError("Unsupported Origin 10.4 colour scale title")
+    if version == 0x7C and not header[491] & 64:
+        scale["cell_edges"] = False  # taken out again by the caller
     if grid_sources is not None:
         grid_sources.append((record, 0, range(record.used)))
     return values, scale, table, bar
@@ -874,6 +910,7 @@ def read_colorbar(
     if matrix_guide and not (vertical and layout == bytes.fromhex("200010")):
         return None
     coordinates["scale_style_span"] = (object_start, object_end)
+    coordinates["scale_settings"] = bytes(settings)
     horizontal = mode == 0 and layout == bytes.fromhex("280110")
     flat_horizontal = mode in (0, 0x10) and layout == bytes.fromhex("280010")
     horizontal_ticks = mode == 2 and layout == bytes.fromhex("200010")

@@ -4161,7 +4161,8 @@ def _read_layer(
         if grouped and reader.legacy_group_rows:
             spec["extent"][2:] = reversed(spec["extent"][2:])
         style = {}
-        if matrix_cells or grouped and not matrix_coordinates.get("plain_frame"):
+        cell_edges = spec.pop("cell_edges", True)
+        if matrix_cells and cell_edges or grouped and not matrix_coordinates.get("plain_frame"):
             native, at, end = plot
             style.update(
                 edgecolor=opju.color(native, 210), linewidth=opju.uint16(native, 208) / 500
@@ -6482,6 +6483,14 @@ def _read_layer(
     ):
         if layout is not None:
             layout["archived_annotations"] = True
+        legend_name = None
+    if (
+        legend_name is not None
+        and all(sr["kind"] == "image" for sr in series)
+        and opju.sparse(raw, text_locations[legend_name][1][0], 41)[40] & 16
+    ):
+        # A new 10.4 heatmap keeps a hidden key for its image. It draws nothing,
+        # and no legend row can follow an image, so there is nothing to bind.
         legend_name = None
     if legend_name is not None:
         text, box, size, border, _ = texts[legend_name]
