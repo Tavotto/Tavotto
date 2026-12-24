@@ -3827,6 +3827,7 @@ def _eb_caps(grp):
 # 这里**不往 Axes 里添对象**（那会挪动 `lines_N` 编号、参与 relim / 自动范围），而是记两个值在容器上，
 # 在最后一组误差竖线画完之后顺手画出线帽——绘制次序与 matplotlib 原生 `capsize=N` 相同，颜色 / 透明度 /
 # 可见性 / zorder 每次绘制时从竖线取，所以改色、撤销都不用同步。撤销 = 删掉那两个记号。
+# 记下的长度与脚本自带线帽同一口径：就是线帽的 `markersize`（= matplotlib `capsize=` 的两倍）。
 # 同源对：导出脚本的 `scriptadjust._drawn_caps` / `_hook_caps`。
 
 
@@ -3866,7 +3867,7 @@ def errorbar_drawn_caps(container) -> list[Line2D]:
                 [seg[end][1] for seg in segments],
                 linestyle="none",
                 marker="|" if along_x else "_",
-                markersize=2.0 * size,
+                markersize=size,
                 markeredgewidth=thickness,
                 color=colour,
                 markeredgecolor=colour,

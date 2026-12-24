@@ -47,7 +47,8 @@ def main():
     fig.savefig("Capless.pdf")
 """
 
-SIZE = [{"gid": EB, "prop": "capsize", "value": 6.0}]
+#: 「端帽长度」与脚本自带线帽同一口径（线帽 markersize），是 matplotlib `capsize=` 的两倍
+SIZE = [{"gid": EB, "prop": "capsize", "value": 12.0}]
 WIDTH = [{"gid": EB, "prop": "cap_thickness", "value": 3.0}]
 
 
@@ -97,7 +98,7 @@ def test_only_the_controls_that_do_something_are_offered(hot):
     before = _fields(hot, [])
     assert before["capsize"] == 0 and "cap_thickness" not in before
     after = _fields(hot, SIZE)
-    assert after["capsize"] == 6.0 and after["cap_thickness"] > 0
+    assert after["capsize"] == 12.0 and after["cap_thickness"] > 0
     assert _fields(hot, SIZE + WIDTH)["cap_thickness"] == 3.0
     hot.override(STEM, [])
 
@@ -117,7 +118,7 @@ def test_thickness_in_either_order(hot, tmp_path, patches):
 
 def test_drawn_caps_follow_colour(hot, tmp_path):
     patches = SIZE + [
-        {"gid": OTHER, "prop": "capsize", "value": 4.0},
+        {"gid": OTHER, "prop": "capsize", "value": 8.0},
         {"gid": OTHER, "prop": "color", "value": "#2ca02c"},
     ]
     _write(tmp_path, a=", capsize=6", b=", capsize=4")
@@ -140,6 +141,35 @@ def test_undo_is_pixel_identical_and_width_survives(hot, tmp_path):
     assert _png(hot, WIDTH, "u2") == original  # 没有线帽，只剩一个记着的线宽
     assert _png(hot, SIZE + WIDTH, "u3") == _native(tmp_path, a=", capsize=6, capthick=3")
     assert _png(hot, [], "u4") == original
+
+
+def test_same_value_means_same_length_with_or_without_script_caps(hot, tmp_path):
+    _write(tmp_path, a=", capsize=6")
+    w = _worker(tmp_path)
+    try:
+        assert _fields(w, [])["capsize"] == _fields(hot, SIZE)["capsize"] == 12.0
+    finally:
+        pool.discard(w)
+        hot.override(STEM, [])
+
+
+def test_drawn_caps_are_part_of_the_selection_shape(hot, tmp_path):
+    def shape(worker, patches):
+        els = worker.override(STEM, list(patches))["manifest"]["elements"]
+        el = next(e for e in els if e["gid"] == EB)
+        return {k: el.get(k) for k in ("bbox", "geometry", "clip")}
+
+    capless = shape(hot, [])
+    drawn = shape(hot, SIZE)
+    assert drawn != capless
+    _write(tmp_path, a=", capsize=6")
+    w = _worker(tmp_path)
+    try:
+        native = shape(w, [])
+    finally:
+        pool.discard(w)
+        hot.override(STEM, [])
+    assert drawn == native
 
 
 def test_edited_script_replays_like_the_canvas(tmp_path):

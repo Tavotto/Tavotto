@@ -1255,7 +1255,7 @@ def _drawn_caps(container):
                 [seg[end][1] for seg in segments],
                 linestyle="none",
                 marker="|" if along_x else "_",
-                markersize=2.0 * size,
+                markersize=size,
                 markeredgewidth=thickness,
                 color=colour,
                 markeredgecolor=colour,

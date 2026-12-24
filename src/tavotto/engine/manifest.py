@@ -3492,6 +3492,20 @@ def _first_color(color):
     return color
 
 
+def _series_parts(grp) -> list:
+    """系列在图上画出来的全部部分（选中框 / 命中几何 / 裁剪框的输入）。
+
+    补画的线帽只在绘制时存在、不在 `members()` 里（改样式与还原不经过它们），但它们看得见，就得点得中。
+    """
+    if grp.kind == "bar_series":
+        return grp.artists
+    if grp.kind == "errorbar" and not grp.artists["caps"] and grp.container is not None:
+        members = grp.members()
+        at = len(members) - len(grp.artists["bars"])  # 与 `members()` 同序：线、线帽、竖线
+        return members[:at] + errorbar_drawn_caps(grp.container) + members[at:]
+    return grp.members()
+
+
 def _errorbar_drawn_color(grp):
     """误差线画出来的颜色；没有误差线成员 = None。
 
@@ -3513,7 +3527,7 @@ def _errorbar_cap_field_list(grp) -> list[dict]:
     drawn = errorbar_drawn_caps(grp.container)
     if not drawn:
         return errorbar_cap_fields(0.0, None)
-    return errorbar_cap_fields(drawn[0].get_markersize() / 2.0, drawn[0].get_markeredgewidth())
+    return errorbar_cap_fields(drawn[0].get_markersize(), drawn[0].get_markeredgewidth())
 
 
 def _errorbar_fields(grp) -> list[dict]:
@@ -6047,7 +6061,7 @@ def _clip_bbox(artist, W: float, H: float):
     裁剪框把整幅图都包住时不发——那等于什么都没裁掉，发出去只是噪音。
     """
     if isinstance(artist, SeriesGroup):
-        members = artist.artists if artist.kind == "bar_series" else artist.members()
+        members = _series_parts(artist)
         rects = [_clip_extents(m) for m in members]
         if not rects or any(r is None for r in rects):
             # 有一个成员不被裁 = 这组整体有内容能画到框外，别声称它被裁住了
@@ -7466,7 +7480,7 @@ def _measure_manifest(
             # geometry 省略，前端正是拿这个并集矩形选中 / 命中。全部成员都在外时才退回
             # 数据位置的并集（与单元素「全在外不折」同一取舍：框不塌成点、系列仍可选）
             outside_boxes = []
-            members = artist.artists if artist.kind == "bar_series" else artist.members()
+            members = _series_parts(artist)
             for m in members:
                 try:
                     # 成员里混着 Collection（误差棒的横杠、茎叶的茎）——它们的
@@ -7680,7 +7694,7 @@ def _measure_manifest(
             # 误差棒 / 茎叶系列同样是伪元素：并集 bbox 把数据点、误差线、帽与其间的
             # 空白一起罩住，几组交错时还互相罩住、点这组选中那组（ADR 0086）。
             # 几何 = 各成员按自己那一族出的几何的并（`series_group_geometry`）。
-            geom = pathgeom.series_group_geometry(artist.members(), W, H, budget)
+            geom = pathgeom.series_group_geometry(_series_parts(artist), W, H, budget)
             if geom is not None:
                 entry["geometry"] = geom
         # 色阶组里的映射图元也发 `scale_gids`（组里的**其它**成员）：任一成员改 cmap 都是整组改
