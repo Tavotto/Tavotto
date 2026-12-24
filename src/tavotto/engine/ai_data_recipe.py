@@ -6165,8 +6165,8 @@ def _special_readings(values: adf.DataSummary | None) -> list[tuple[str, tuple]]
 def named_figure(
     entry: adf.TableEntry, values: adf.DataSummary | None, hint: str | None, picks: dict
 ) -> bool:
-    """这张表此刻的首选是不是「列名写明角色」才认出来的图（专业图、森林图、Bland-Altman、分峰、并排误差、合计误差、每列一个对象）。
-    是 = 每一列派什么用场已经定了，「读懂数据」笼统的横轴 / 纵轴 / 分组不该把它换成普通图（ADR 0178 修订 2026-12-23）。
+    """这张表此刻的首选是不是「列名写明角色」才认出来的图（专业图、森林图、Bland-Altman、分峰、并排误差、合计误差、每列一个对象、
+    两种生存表）。是 = 每一列派什么用场已经定了，「读懂数据」笼统的横轴 / 纵轴 / 分组不该把它换成普通图（ADR 0178 修订 2026-12-23）。
     只看认得出不够，还得真排在第一：用户选了别的列、话里点名了列、过不了校验时都是 False。"""
     if values is None or values.large is not None or getattr(entry, "merge", None) is not None:
         return False
@@ -6183,6 +6183,9 @@ def named_figure(
         want.append((f[0], tuple(f[1])))
     if values.layout == "wide" and conventions.subjects(tuple(values.columns[1:])):
         want.append((values.columns[0], tuple(values.columns[1:])))
+    for found in (survival_columns(values), event_table(values)):  # 生存表：算好的、逐个个体的
+        if found is not None:
+            want.append((found[0], tuple(found[1])))
     if not want and not _special_readings(values):
         return False
     if adf._mentioned(hint or "", values.columns):
