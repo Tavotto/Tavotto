@@ -378,7 +378,8 @@ export function NotificationRail({
     )
     useNoticeRailStore.getState().setTop(tops.length ? Math.min(...tops) : null)
   }
-  const { stackProps } = useToastStack(railRef)
+  const underRef = useRef<HTMLDivElement>(null)
+  const { stackProps } = useToastStack(railRef, underRef)
   useEffect(measureRailTop)
   // 顶边是窗口坐标：窗口变高 / 变矮时通知跟着 CSS 底边锚走，渲染却不一定重来——只在渲染后量会留下旧值，
   // 读它的浮动胶囊（工具提示、上下文栏、拖动读数、提示卡）就按旧位置避让、又叠上去。尺寸一变就重量
@@ -813,7 +814,7 @@ export function NotificationRail({
   )
   return (
     <div
-      ref={overModal ? undefined : railRef}
+      ref={overModal ? underRef : railRef}
       data-notification-rail
       {...stackProps}
       // 展开 / 收拢停稳后再量一次顶边（途中量到的是起点）

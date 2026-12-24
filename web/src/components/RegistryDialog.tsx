@@ -430,7 +430,7 @@ function SummaryStrip({ report }: { report: ReadinessReport }) {
     { key: 'layoutOnly', value: s.layout_only, tone: 'quiet' },
   ]
   return (
-    <div data-registry-summary className="flex min-w-0 flex-1 flex-wrap items-center gap-1.5">
+    <div data-registry-summary className="flex min-w-0 flex-1 flex-wrap items-center gap-x-4 gap-y-1">
       {cells
         .filter((c) => c.value > 0)
         .map((c) => (

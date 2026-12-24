@@ -514,8 +514,9 @@ ALTERNATIVE_ONLY = frozenset({"pie"})
 KEEP_OTHERS = frozenset({"signal_stack"})
 
 
-def readings(s: adf.DataSummary | None) -> list[tuple[str, tuple]]:
-    """这张表能画成哪几种专业图 → `[(哪一种, 列…)]`，先认的在前；认不准 = 空。列名写明角色是必要条件，用到的列都不许缺格。"""
+def readings(s: adf.DataSummary | None, *, error_columns) -> list[tuple[str, tuple]]:
+    """这张表能画成哪几种专业图 → `[(哪一种, 列…)]`，先认的在前；认不准 = 空。列名写明角色是必要条件，用到的列都不许缺格。
+    `error_columns` 由配方模块传进来（本模块不引用配方 / 模板：它们引用本模块，反过来引用就成环）。"""
     if s is None or s.large is not None or len(s.rows) < 2:
         return []
     kind = {c: s.per_column[c].kind for c in s.columns}
@@ -661,8 +662,6 @@ def readings(s: adf.DataSummary | None) -> list[tuple[str, tuple]]:
     # 气泡：两个数值轴之外的那一列叫「样本量 / 大小」
     size = one(_SIZE, num)
     if size and len(num) == 3 and len(text) <= 1 and whole(*num, *text) and 3 <= n <= 500:
-        from .ai_data_recipe import error_columns  # noqa: PLC0415 - 配方也引用本模块
-
         x, y = (c for c in num if c != size)
         axes_ok = not _ALONG.match(x.strip()) and not {x, y} & set(error_columns(s))
         group = text[0] if text else None
@@ -821,9 +820,8 @@ def shapes_of(kind: str, header, rows, cols) -> dict:
     return fn(header, rows, cols, **({"ridge": True} if "ridge=True" in tail else {}))
 
 
-def expected(values, recipe) -> list[dict]:
-    from . import ai_data_template as tpl  # noqa: PLC0415 - 模板也引用本模块
-
+def expected(values, recipe, *, tpl) -> list[dict]:
+    """`tpl`：模板模块自己（脚本的公共片段在那里），由它调用时传进来。"""
     out = []
     seen: dict[str, int] = {}
     found = shapes_of(recipe.special, values.columns, values.rows, recipe.special_cols)["shapes"]
@@ -850,9 +848,8 @@ def expected(values, recipe) -> list[dict]:
     return out
 
 
-def render(entry, recipe, data_rel, stem, style) -> str:
-    from . import ai_data_template as tpl  # noqa: PLC0415 - 模板也引用本模块
-
+def render(entry, recipe, data_rel, stem, style, *, tpl) -> str:
+    """`tpl` 同 `expected`。"""
     kind, cols = recipe.special, recipe.special_cols
     is_xlsx = tpl._is_xlsx(entry)
     lw = style["line_widths_pt"]

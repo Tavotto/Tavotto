@@ -210,7 +210,6 @@
     "frameFigureStaysSize": "la figure reste en place · {{size}}",
     "layoutFitContent": "Ajuster au contenu",
     "layoutFitContentTip": "Rogner les quatre côtés jusqu’au bord du contenu et supprimer les marges blanches",
-    "layoutFitContentNone": "Cette figure ne dispose pas encore des informations sur les bords du contenu (un service de rendu plus récent est nécessaire) ; « Ajuster au contenu » n’est donc pas disponible",
     "layoutFollow_one": "{{count}} annotation suit la mise à l’échelle",
     "layoutFollow_many": "{{count}} annotations suivent la mise à l’échelle",
     "layoutFollow_other": "{{count}} annotations suivent la mise à l’échelle",
@@ -374,6 +373,7 @@
     "untitled": "Mise en page sans titre"
   },
   "history": {
+    "setPageView": "Modifier l’affichage du canevas",
     "setFrameStyleTokens": "Modifier les variables de style du cadre",
     "setStyleTokens": "Modifier les variables de style",
     "addArrow": "Ajouter une flèche",
@@ -668,6 +668,7 @@
     "widthPrefix": "L "
   },
   "panelBadge": {
+    "tunePreview": "Aperçu, non appliqué",
     "approxPreview": "Aperçu approximatif",
     "approxPreviewHint": "Le canevas affiche pour l’instant l’original enregistré sur le disque — vos modifications de la figure n’y apparaissent pas encore.",
     "error": "Échec du rendu",
@@ -823,7 +824,7 @@
   },
   "runtimePanel": {
     "placeholder": "Figure générée par un script",
-    "placeholderHint": "Double-cliquez pour la modifier — {{script}} sera exécuté pour la régénérer"
+    "placeholderHint": "Double-cliquez pour la modifier"
   },
   "scan": {
     "line": {
@@ -927,7 +928,6 @@
     "scriptErrorAt": "{{error}} (ligne {{line}})",
     "syntaxError": "Le script contient une erreur de syntaxe",
     "syntaxErrorAt": "Le script contient une erreur de syntaxe",
-    "runtimeNamesNote": "Les noms des sorties ne sont connus qu’après l’exécution.",
     "starting": "Démarrage de l’environnement de rendu…",
     "viewResults": "Afficher les figures capturées",
     "groupInfraName": "Scripts d’outillage et de configuration",
@@ -1016,9 +1016,9 @@
     "welcomeTitle_one": "Ce dossier contient {{count}} figure",
     "welcomeTitle_many": "Ce dossier contient {{count}} figures",
     "welcomeTitle_other": "Ce dossier contient {{count}} figures",
-    "welcomeNote_one": "Ajoutez-les au canevas pour les mettre en page et les modifier. {{count}} figure pas encore générée sera tracée en arrière-plan.",
-    "welcomeNote_many": "Ajoutez-les au canevas pour les mettre en page et les modifier. Les {{count}} figures pas encore générées seront tracées en arrière-plan.",
-    "welcomeNote_other": "Ajoutez-les au canevas pour les mettre en page et les modifier. Les {{count}} figures pas encore générées seront tracées en arrière-plan.",
+    "welcomeNote_one": "{{count}} figure pas encore générée sera tracée en arrière-plan.",
+    "welcomeNote_many": "Les {{count}} figures pas encore générées seront tracées en arrière-plan.",
+    "welcomeNote_other": "Les {{count}} figures pas encore générées seront tracées en arrière-plan.",
     "welcomeAddAll": "Tout ajouter au canevas",
     "welcomeOpen": "Ouvrir",
     "welcomeChoose": "Choisir des figures…",
@@ -1104,7 +1104,7 @@
     "journalMismatch": "Ajustements possibles d’après les données de {{journal}} : {{count}}",
     "journalAdjust": "Ajuster d’après les données",
     "journalAnnotation": "Texte du canevas",
-    "journalAdjusted": "Style ajusté d’après les données de {{journal}}. Vous pouvez annuler cette opération.",
+    "journalAdjusted": "Ajustement effectué d’après les données de {{journal}}. Vous pouvez annuler cette opération.",
     "journalRetry": "Réessayer",
     "journalProp": {
       "fontsize": "taille",
@@ -2086,6 +2086,8 @@
       }
     },
     "aiFix": {
+      "envClearTitle": "Effacer les variables d’environnement des scripts de ce projet ? Cela s’applique à toutes les exécutions suivantes et vous pouvez annuler.",
+      "envTitle": "Définir des variables d’environnement pour les scripts de ce projet ? Elles s’appliquent à toutes les exécutions suivantes et vous pouvez annuler.",
       "taskTitle": "Correction par l’IA",
       "round": "Tour {{n}}",
       "steps": {
@@ -2403,9 +2405,6 @@
     "stepData": "Collez vos données",
     "stepSeries": "Choisissez les courbes à recalculer",
     "stepAxes": "Faites correspondre les axes d’origine",
-    "columnsFound_one": "{{count}} ligne · {{columns}}",
-    "columnsFound_many": "{{count}} lignes · {{columns}}",
-    "columnsFound_other": "{{count}} lignes · {{columns}}",
     "to": "à",
     "more": "Plus de réglages",
     "tag": {
@@ -2417,14 +2416,10 @@
       "axis": "Axe"
     },
     "pickColumn": "Choisissez une colonne",
-    "axesHint": "Saisissez les valeurs de graduation aux deux extrémités de chaque axe de l’original",
-    "axesRead": "Lu à partir du graphique d’origine — vérifiez simplement",
     "axesReadOne": "Axe {{read}} lu à partir de l’original ; saisissez les valeurs de graduation de l’axe {{todo}}",
     "otherMarks": "Autres éléments graphiques",
     "pasteFirst": "Collez d’abord des données",
-    "previewNeeds": "Collez d’abord des données et choisissez les colonnes X et Y",
-    "previewHere": "Remplissez les champs à droite, puis cliquez sur « Aperçu » pour comparer ici",
-    "previewReady": "Cliquez sur « Aperçu » pour comparer ici"
+    "previewNeeds": "Collez d’abord des données et choisissez les colonnes X et Y"
   },
   "dataDrawer": {
     "count_one": "{{count}} fichier de données",
@@ -2464,7 +2459,7 @@
       "fit": "Ajuster au contenu"
     },
     "previewTitle": "Mise en page auto",
-    "previewBody": "Dispose les figures, aligne leurs axes et harmonise les tailles de police. Disponible avec {{pro}}.",
+    "previewBody": "Dispose les figures, aligne leurs axes et harmonise les tailles de police.",
     "learnPro": "Découvrir {{pro}}",
     "widthLockedTip": "La largeur suit celle du canevas lorsque sa taille est conservée",
     "gutterTip": "Faites glisser pour ajuster les proportions"

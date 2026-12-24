@@ -234,12 +234,14 @@ def read(raw, start, stop, ids, record, *, symbols):
     return spec, frame, slot
 
 
-def legend_entry(row, columns, *, profile=False, indexed_symbols=()):
+def legend_entry(row, columns, *, profile=False, indexed_symbols=(), category_fill=False):
     match = _LEGEND.fullmatch(row)
     if not match:
         return None
     prefix, plot, ordinal, attrs, native = match.groups()
-    if attrs == "2" or (attrs == "1") != (profile or int(plot) in indexed_symbols):
+    if (attrs == "2") != category_fill or (attrs == "1") != (
+        profile or int(plot) in indexed_symbols
+    ):
         raise opju.OriginFormatError("Unsupported grouped legend sample")
     linked = native == f"%({plot},m{ordinal},{attrs.split()[0]})"
     if int(plot) not in columns or not 1 <= int(ordinal) <= 1024 or ("%(" in native and not linked):

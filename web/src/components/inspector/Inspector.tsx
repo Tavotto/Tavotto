@@ -14,6 +14,8 @@ import { cn } from '@/lib/utils'
 import { ResizeHandle } from '@/components/ui/ResizeHandle'
 import { tryRegisterPointerCancel } from '@/store/gestureCoordinator'
 import { useDocumentStore } from '@/store/documentStore'
+import { useOriginalSpec } from '@/hooks/useOriginalSpec'
+import { fastEditPanelOf, useWorkspaceStore } from '@/store/workspaceStore'
 import { RIGHT_DEFAULT, RIGHT_MAX, RIGHT_MIN, isRightPinned, useUiStore, type RightTab } from '@/store/uiStore'
 import type { ArrowObject, PanelObject, PathTextObject, TextObject } from '@/types/document'
 import { isFillStrokeMark } from '@/lib/markStyle'
@@ -352,9 +354,17 @@ const mmShort = (v: number) => formatMm(v).replace(/\.0$/, '')
  */
 function DocumentSummary() {
   const { t } = useTranslation('inspector')
-  const page = useDocumentStore((s) => s.doc.page)
+  const docPage = useDocumentStore((s) => s.doc.page)
   const objects = useDocumentStore((s) => s.doc.objects)
   const [open, setOpen] = useState(false)
+  // 单图编辑里没有页面：这张卡说的是那张图（名称 + 导出尺寸），与「画布」页同一口径
+  const singleId = useWorkspaceStore(fastEditPanelOf)
+  const single = singleId ? objects.find((o): o is PanelObject => o.type === 'panel' && o.id === singleId) : undefined
+  const singleSpec = useOriginalSpec(single?.fileId ?? null)
+  const page = single
+    ? { w: singleSpec?.widthMm ?? single.nativeW, h: singleSpec?.heightMm ?? single.nativeH }
+    : docPage
+  const title = single ? (single.name ?? single.fileId) : t('docSummary.title')
   const figures = objects.filter((o): o is PanelObject => o.type === 'panel')
   const changes = figures.reduce((n, p) => n + userEditCount(p.overrides), 0)
   const extra = [
@@ -365,7 +375,7 @@ function DocumentSummary() {
   ]
   const meta = [
     t('docSummary.size', { w: mmShort(page.w), h: mmShort(page.h) }),
-    t('summaryPanels', { count: figures.length }),
+    ...(single ? [] : [t('summaryPanels', { count: figures.length })]),
   ].join(' · ')
   const ratio = page.h > 0 && page.w > 0 ? page.w / page.h : 1.5
   // 纸宽：随栏宽（cqi，Inspector 内层是 @container）伸缩，封顶 164px；竖版页再按 120px 高封顶，不把栏撑高。
@@ -376,7 +386,7 @@ function DocumentSummary() {
     <div className="p-3">
       <section
         data-document-summary
-        aria-label={t('docSummary.title')}
+        aria-label={title}
         className="group/doc rounded-lg bg-surface"
       >
         <div data-document-summary-preview className="flex justify-center rounded-md bg-canvas pb-3 pt-4">
@@ -394,7 +404,12 @@ function DocumentSummary() {
               <i className="w-px flex-1 bg-border-strong" />
             </div>
             <div data-document-summary-page className="paper-sheet relative w-full" style={{ aspectRatio: `${page.w} / ${page.h}` }}>
-              {figures.length === 0 ? (
+              {single ? (
+                // 图铺满纸：内缩一圈，两层边框不叠在四角
+                <span className="absolute inset-1.5">
+                  <span data-document-summary-slot className="hatch-box hatch-box-paper block h-full w-full rounded-xs" />
+                </span>
+              ) : figures.length === 0 ? (
                 <span className="paper-slot-empty absolute inset-2 rounded-xs" />
               ) : (
                 figures
@@ -423,7 +438,7 @@ function DocumentSummary() {
           </div>
         </div>
         <div className="mt-3 flex items-baseline justify-between gap-2 px-0.5">
-          <h3 className="type-title min-w-0 truncate">{t('docSummary.title')}</h3>
+          <h3 title={title} className="type-title min-w-0 truncate">{title}</h3>
           <button
             type="button"
             data-document-summary-details

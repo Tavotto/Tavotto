@@ -163,19 +163,15 @@
     "presetGroup": "Predefinições de página",
     "presets": {
       "double": {
-        "hint": "{{w}} mm — largura de duas colunas do perfil de publicação atual",
         "label": "Duas colunas"
       },
       "full": {
-        "hint": "180×240 mm — mancha gráfica de página inteira",
         "label": "Página inteira"
       },
       "single": {
-        "hint": "{{w}} mm — largura de uma coluna do perfil de publicação atual",
         "label": "Uma coluna"
       },
       "square": {
-        "hint": "100×100 mm",
         "label": "Quadrado"
       }
     },
@@ -196,8 +192,9 @@
     "transparent": "Transparente",
     "transparentBg": "Fundo transparente",
     "viewAids": "Recursos de exibição",
-    "singleEdit": "Edição de figura única",
-    "singleNote": "Tamanho original, sem dimensionamento",
+    "viewMode": "Exibição",
+    "viewFigure": "Figura",
+    "viewPage": "Página",
     "sizeMeta": "{{w}} × {{h}} mm",
     "preset": "Predefinição",
     "presetCustom": "Personalizado",
@@ -237,7 +234,6 @@
     },
     "hatchPattern": "Hachura {{value}}",
     "scriptOriginal": "valor do script",
-    "legendCustomHint": "A legenda está em uma posição personalizada; escolha qualquer predefinição para redefini-la.",
     "switchOff": "{{label}}: desativado (clique para ativar)",
     "switchOn": "{{label}}: ativado (clique para desativar)",
     "tickSpineDiagram": "Diagrama das marcas de escala e das bordas",
@@ -260,7 +256,6 @@
     "legendAnchorLabel": "Âncora",
     "legendAnchorX": "Âncora x (fração do contêiner)",
     "legendAnchorY": "Âncora y (fração do contêiner)",
-    "legendOutsideOverflowHint": "Se ficar do lado de fora, a legenda pode ultrapassar a figura; as verificações avisarão.",
     "legendOutside": {
       "rightTop": "À direita, em cima",
       "rightCenter": "À direita, no meio",
@@ -886,6 +881,7 @@
     "color": "Cor",
     "columnspacing": "Espaçamento entre colunas",
     "direction": "Direção das marcas",
+    "ecolor": "Cor das barras de erro",
     "edgecolor": "Cor do traçado",
     "elev": "Elevação",
     "endpoints_frac": "Posição",
@@ -1175,7 +1171,6 @@
   "tabsLabel": "Modo do painel direito",
   "text": {
     "addBackground": "Adicionar fundo",
-    "effectNone": "Nenhum",
     "addBorder": "Adicionar traçado",
     "align": "Alinhar",
     "alignCenter": "Centralizar",
@@ -1275,6 +1270,7 @@
     "fontFromGeneric": "Da configuração de fonte “{{generic}}” do script",
     "fontNoMatch": "Nenhuma fonte correspondente",
     "fontSearch": "Buscar fontes",
+    "fontMissingDrawn": "Essa fonte não está instalada, por isso a figura usa {{face}}.",
     "fontMissingHint": "Essa fonte não está instalada, por isso a figura usa outra.",
     "fontMissingTag": " (não instalada)",
     "size": "Tamanho"

@@ -163,19 +163,15 @@
     "presetGroup": "Preimpostazioni pagina",
     "presets": {
       "double": {
-        "hint": "{{w}} mm: larghezza a doppia colonna secondo il profilo di pubblicazione attuale",
         "label": "Doppia"
       },
       "full": {
-        "hint": "180×240 mm: gabbia di testo a pagina intera",
         "label": "Pagina intera"
       },
       "single": {
-        "hint": "{{w}} mm: larghezza a colonna singola secondo il profilo di pubblicazione attuale",
         "label": "Singola"
       },
       "square": {
-        "hint": "100×100 mm",
         "label": "Quadrata"
       }
     },
@@ -196,8 +192,9 @@
     "transparent": "Trasparente",
     "transparentBg": "Sfondo trasparente",
     "viewAids": "Aiuti visivi",
-    "singleEdit": "Modifica di figura singola",
-    "singleNote": "Dimensioni originali, senza ridimensionamento",
+    "viewMode": "Vista",
+    "viewFigure": "Figura",
+    "viewPage": "Pagina",
     "sizeMeta": "{{w}} × {{h}} mm",
     "preset": "Preimpostazione",
     "presetCustom": "Personalizzata",
@@ -237,7 +234,6 @@
     },
     "hatchPattern": "Tratteggio {{value}}",
     "scriptOriginal": "valore dello script",
-    "legendCustomHint": "La legenda si trova in una posizione personalizzata; scegli una qualsiasi preimpostazione per ripristinarla.",
     "switchOff": "{{label}}: disattivato (fai clic per attivare)",
     "switchOn": "{{label}}: attivo (fai clic per disattivare)",
     "tickSpineDiagram": "Schema di tacche e bordi",
@@ -260,7 +256,6 @@
     "legendAnchorLabel": "Ancoraggio",
     "legendAnchorX": "Ancoraggio x (frazione del contenitore)",
     "legendAnchorY": "Ancoraggio y (frazione del contenitore)",
-    "legendOutsideOverflowHint": "All’esterno potrebbe superare i limiti della figura; le verifiche lo segnaleranno.",
     "legendOutside": {
       "rightTop": "A destra, in alto",
       "rightCenter": "A destra, al centro",
@@ -886,6 +881,7 @@
     "color": "Colore",
     "columnspacing": "Spaziatura colonne",
     "direction": "Direzione tacche",
+    "ecolor": "Colore barre di errore",
     "edgecolor": "Colore contorno",
     "elev": "Elevazione",
     "endpoints_frac": "Posizione",
@@ -1175,7 +1171,6 @@
   "tabsLabel": "Modalità del pannello destro",
   "text": {
     "addBackground": "Aggiungi sfondo",
-    "effectNone": "Nessuno",
     "addBorder": "Aggiungi contorno",
     "align": "Allineamento",
     "alignCenter": "Centra",
@@ -1275,6 +1270,7 @@
     "fontFromGeneric": "Dall’impostazione font “{{generic}}” dello script",
     "fontNoMatch": "Nessun font corrispondente",
     "fontSearch": "Cerca font",
+    "fontMissingDrawn": "Questo font non è installato, quindi la figura usa {{face}}.",
     "fontMissingHint": "Questo font non è installato, quindi la figura ne usa un altro.",
     "fontMissingTag": " (non installato)",
     "size": "Dimensione"

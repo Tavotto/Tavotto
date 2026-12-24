@@ -163,19 +163,15 @@
     "presetGroup": "Préréglages de page",
     "presets": {
       "double": {
-        "hint": "{{w}} mm — largeur deux colonnes du profil de revue actuel",
         "label": "Deux colonnes"
       },
       "full": {
-        "hint": "180 × 240 mm — zone de texte pleine page",
         "label": "Pleine page"
       },
       "single": {
-        "hint": "{{w}} mm — largeur une colonne du profil de revue actuel",
         "label": "Une colonne"
       },
       "square": {
-        "hint": "100 × 100 mm",
         "label": "Carré"
       }
     },
@@ -196,8 +192,9 @@
     "transparent": "Transparent",
     "transparentBg": "Arrière-plan transparent",
     "viewAids": "Aides à l’affichage",
-    "singleEdit": "Édition d’une seule figure",
-    "singleNote": "Taille d’origine, sans mise à l’échelle",
+    "viewMode": "Affichage",
+    "viewFigure": "Figure",
+    "viewPage": "Page",
     "sizeMeta": "{{w}} × {{h}} mm",
     "preset": "Préréglage",
     "presetCustom": "Personnalisé",
@@ -237,7 +234,6 @@
     },
     "hatchPattern": "Hachures {{value}}",
     "scriptOriginal": "valeur du script",
-    "legendCustomHint": "La légende se trouve à une position personnalisée ; choisissez un préréglage pour la réinitialiser.",
     "switchOff": "{{label}} : désactivé (cliquez pour activer)",
     "switchOn": "{{label}} : activé (cliquez pour désactiver)",
     "tickSpineDiagram": "Schéma des graduations et du cadre",
@@ -260,7 +256,6 @@
     "legendAnchorLabel": "Ancrage",
     "legendAnchorX": "Ancrage x (fraction du conteneur)",
     "legendAnchorY": "Ancrage y (fraction du conteneur)",
-    "legendOutsideOverflowHint": "Placée à l’extérieur, la légende peut dépasser de la figure ; les vérifications vous le signaleront.",
     "legendOutside": {
       "rightTop": "À droite, en haut",
       "rightCenter": "À droite, au milieu",
@@ -886,6 +881,7 @@
     "color": "Couleur",
     "columnspacing": "Espacement des colonnes",
     "direction": "Orientation des graduations",
+    "ecolor": "Couleur des barres d’erreur",
     "edgecolor": "Couleur du contour",
     "elev": "Élévation",
     "endpoints_frac": "Position",
@@ -1175,7 +1171,6 @@
   "tabsLabel": "Mode du volet droit",
   "text": {
     "addBackground": "Ajouter un arrière-plan",
-    "effectNone": "Aucun",
     "addBorder": "Ajouter un contour",
     "align": "Alignement",
     "alignCenter": "Centrer",
@@ -1275,6 +1270,7 @@
     "fontFromGeneric": "Issue du réglage de police « {{generic}} » du script",
     "fontNoMatch": "Aucune police correspondante",
     "fontSearch": "Rechercher une police",
+    "fontMissingDrawn": "Cette police n’est pas installée : la figure utilise {{face}}.",
     "fontMissingHint": "Cette police n’est pas installée : la figure en utilise une autre.",
     "fontMissingTag": " (non installée)",
     "size": "Taille"

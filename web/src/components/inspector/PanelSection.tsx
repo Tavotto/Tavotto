@@ -206,7 +206,11 @@ function GeometrySection({ objs }: { objs: PanelObject[] }) {
   const one = objs.length === 1 ? objs[0] : null
   const locked = objs.every(panelAspectLocked)
   // 原始大小是尺寸的锚点：W/H 是当前值，缩放 % 一律相对它，不相对上一次
-  const native = sharedPanel(objs, (o) => `${formatMm(o.nativeW)} × ${formatMm(o.nativeH)}`)
+  const native = sharedPanel(objs, (o) => {
+    // 上百毫米的图留到整数：这一格放不下「272.3 × 208.4」，精确值在悬停提示里
+    const mm = (v: number) => (Math.max(o.nativeW, o.nativeH) >= 100 ? String(Math.round(v)) : formatMm(v))
+    return `${mm(o.nativeW)} × ${mm(o.nativeH)}`
+  })
   const scale = sharedPanel(objs, (o) => Math.round((panelFullSize(o).w / o.nativeW) * 100))
   // 单图编辑：页面、网格与参考线都已让开（workflows-and-original-spec.md），X / Y 是这张图在隐藏页面上的坐标，
   // 对用户没有意义——只在选中的正是单图编辑中那张图时不显示；加入第二张图（回到排版）后原样恢复。只读模式判据，不改文档
@@ -342,9 +346,9 @@ function GeometrySection({ objs }: { objs: PanelObject[] }) {
         ghost 文字键、不撑满、同高同图标档——不是两个 CTA。
       */}
       <Row className="mt-1.5" label={pn('restore')} labelWidth={INSPECTOR_LABEL_W} align="start">
-        <div className="flex w-full min-w-0 flex-wrap gap-1.5">
+        <div className="-ml-2 flex min-w-0 flex-1 flex-wrap gap-1.5">
           <Tip label={pn('aspectTip')}>
-            <Button data-panel-restore="aspect" variant="ghost" size="sm" className="-ml-2" onClick={() => restorePanelAspect(ids)}>
+            <Button data-panel-restore="aspect" variant="ghost" size="sm" onClick={() => restorePanelAspect(ids)}>
               <Ratio size={ICON_SIZE.sm} className="text-ink-2" />
               {pn('aspect')}
             </Button>

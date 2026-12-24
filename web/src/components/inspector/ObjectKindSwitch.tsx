@@ -33,7 +33,8 @@ import { KIND_SWITCH_ICON } from './kindSwitchIcons'
  * 方向键漫游、首字母跳转、Esc 收回；单选项是 `role="menuitemradio"`，当前那个
  * 带勾——**选中态不只靠颜色**。
  */
-export function ObjectKindSwitch({ objs }: { objs: CanvasObject[] }) {
+/** `asTitle`：对象没有名字时，类型就是面板标题，按标题的字号与墨色画 */
+export function ObjectKindSwitch({ objs, asTitle = false }: { objs: CanvasObject[]; asTitle?: boolean }) {
   useTranslation('inspector')
   const targets = switchTargets(objs)
   const current = sharedSwitchKind(objs)
@@ -43,7 +44,7 @@ export function ObjectKindSwitch({ objs }: { objs: CanvasObject[] }) {
     const one = objs.length === 1 ? objs[0] : null
     if (!one) return null
     const kind = switchKindOf(one)
-    return <KindBadge>{kind ? switchKindLabel(kind) : objectTypeLabel(one.type)}</KindBadge>
+    return <KindBadge asTitle={asTitle}>{kind ? switchKindLabel(kind) : objectTypeLabel(one.type)}</KindBadge>
   }
 
   const currentLabel = current ? switchKindLabel(current) : translate('mixed', { ns: 'common' })
@@ -61,7 +62,8 @@ export function ObjectKindSwitch({ objs }: { objs: CanvasObject[] }) {
           aria-label={translate('kindSwitch.aria', { ns: 'inspector', name: currentLabel })}
           className={cn(
             // 身份块上面那行灰字里的一个词（2026-09-30 重设计）：不再是灰底小片，悬停才有底
-            'group -ml-1 flex shrink-0 items-center gap-0.5 rounded-sm py-px pl-1 pr-0.5 text-xs text-ink-3',
+            'group -ml-1 flex shrink-0 items-center gap-0.5 rounded-sm py-px pl-1 pr-0.5',
+            asTitle ? 'type-heading' : 'text-xs text-ink-3',
             'outline-none transition-colors hover:bg-surface-hover hover:text-ink focus-visible:focus-ring',
             'data-[state=open]:bg-selected data-[state=open]:text-ink',
           )}
@@ -100,9 +102,9 @@ export function ObjectKindSwitch({ objs }: { objs: CanvasObject[] }) {
 }
 
 /** 不可切换时的静态徽标：与可切换那颗同一套底色与字号，只是不点得动 */
-export function KindBadge({ children }: { children: React.ReactNode }) {
+export function KindBadge({ children, asTitle = false }: { children: React.ReactNode; asTitle?: boolean }) {
   return (
-    <span data-object-kind className="shrink-0 text-xs text-ink-3">
+    <span data-object-kind className={cn('shrink-0', asTitle ? 'type-heading' : 'text-xs text-ink-3')}>
       {children}
     </span>
   )

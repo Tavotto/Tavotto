@@ -287,7 +287,6 @@
       "unavailable": "Impossible de produire un EPS pour cette figure pour le moment."
     },
     "exported": "Exporté : {{files}}",
-    "signoffReady": "Exporté · {{formats}}",
     "filenameError": {
       "control_char": "Ce nom de fichier contient des caractères invisibles. Saisissez-le de nouveau.",
       "dot_only": "« . » et « .. » ne peuvent pas servir de nom de fichier.",
@@ -2152,7 +2151,7 @@
       "sourceUpgrade": "Pour une copie des sources, exécutez",
       "upgrading": "Mise à niveau…",
       "lastCheckedNoUpdate": "{{time}} · Aucune nouvelle version",
-      "lastCheckedUnknown": "Aucune recherche effectuée : la dernière version est inconnue",
+      "lastCheckedUnknown": "Aucune recherche effectuée",
       "title": "Mises à jour",
       "notesTitle": "Nouveautés",
       "autoDownload": "Télécharger les mises à jour en arrière-plan",
@@ -2216,6 +2215,7 @@
       "later": "Plus tard",
       "more": "Autres IA…",
       "other": "Autre point d’accès compatible…",
+      "otherRow": "Autre point d’accès compatible",
       "getKey": "Obtenir une clé sur {{name}} ↗",
       "keyLabel": "Clé API",
       "keyPlaceholder": "Collez votre clé API",
@@ -2524,7 +2524,7 @@
     "neverTitle": "Ce qui n’est jamais envoyé",
     "policy": "Politique de confidentialité",
     "reconsentDelta": "Quatre nouveaux éléments depuis votre dernier accord : le déroulement des réparations par l’IA (avec le nom et la version du paquet lorsqu’un paquet public courant est en cause), les résultats des figures à partir de données, les résultats des fonctionnalités {{pro}} et les résultats d’exécution des scripts. Ils ne contiennent que des catégories, des codes, des nombres et des plages, jamais de noms de fichiers, de chemins, de texte de figure ni de données.",
-    "reconsentDeltaOne": "Un nouvel élément depuis votre dernier accord : la fréquence d’utilisation de trois fonctionnalités {{pro}} (révision à partir d’annotations, schémas de mécanisme et relecture externe), si elles se sont terminées et une plage de durée. Jamais d’annotations, de liens, de noms de fichiers, de texte de figure ni de données.",
+    "reconsentDeltaOne": "Un nouvel élément depuis votre dernier accord : la fréquence d’utilisation de deux fonctionnalités {{pro}} (révision à partir d’annotations et relecture externe), si elles se sont terminées et une plage de durée. Jamais d’annotations, de liens, de noms de fichiers, de texte de figure ni de données.",
     "sendsErrorSummary": "un résumé d’erreur (sans contenu) lorsque vous signalez vous-même un problème",
     "sendsFeatures": "les fonctionnalités que vous utilisez",
     "sendsOutcome": "l’issue du contrôle avant soumission et de l’exportation",
@@ -2755,9 +2755,7 @@
         "lead": "La légende masque les courbes de données.",
         "rest": "Choisissez une position qui laisse les données visibles.",
         "opt0": "En bas à droite",
-        "opt0Hint": "Zone vide en bas à droite du sous-graphique",
-        "opt1": "En bas au centre",
-        "opt1Hint": "Zone vide en bas au centre du sous-graphique"
+        "opt1": "En bas au centre"
       },
       "assistant": {
         "lead": "Connectez votre propre IA.",
@@ -2892,7 +2890,6 @@
     "manageAria": "Consulter et modifier les réponses mémorisées pour {{script}}",
     "manageTip": "Réponses mémorisées",
     "manageTitle": "Réponses mémorisées · {{script}}",
-    "manageIntro": "Modifiez les réponses ou marquez-les pour suppression, puis choisissez « Enregistrer et réexécuter » — le script n’est réexécuté qu’une fois.",
     "manageWhere": "Les réponses sont stockées dans {{path}}, dans le dossier du projet, et le suivent lorsqu’il est copié ou partagé ; les archives de projet ne les incluent pas.",
     "manageEmpty": "Aucune réponse mémorisée pour ce script.",
     "manageConfig": "Configuration d’exécution {{config}}",
@@ -3114,7 +3111,6 @@
     "remapRelink": "Certains instantanés de figure ont été capturés avec la correspondance des entrées d’un autre ordinateur. Après l’ouverture du projet, reliez de nouveau ces figures à leurs fichiers d’origine ; les anciens chemins ne seront pas réutilisés.",
     "entry": "Installer une archive de projet dans un nouveau dossier…",
     "title": "Installer une archive de projet",
-    "description": "Examinez les ressources, puis installez-les dans un nouveau projet. Votre mise en page actuelle est conservée à l’ouverture.",
     "inspecting": "Examen de l’archive de projet…",
     "installing": "Installation des ressources. Si vous fermez cette fenêtre, le projet ne s’ouvrira pas automatiquement ; le résultat de l’installation sera toutefois conservé.",
     "opening": "Ouverture du projet et enregistrement de sa copie de travail…",
@@ -3131,7 +3127,6 @@
     "destination": "Nouveau dossier de projet",
     "chooseDestination": "Choisir l’emplacement…",
     "pickParent": "Choisissez le dossier parent du nouveau projet",
-    "newDirectory": "Saisissez le chemin complet d’un dossier qui n’existe pas encore.",
     "missing_one": "Il manque {{count}} ressource dans l’archive. Ajoutez-la, puis exportez de nouveau l’archive.",
     "missing_many": "Il manque {{count}} ressources dans l’archive. Ajoutez-les, puis exportez de nouveau l’archive.",
     "missing_other": "Il manque {{count}} ressources dans l’archive. Ajoutez-les, puis exportez de nouveau l’archive.",
@@ -3247,6 +3242,7 @@
         "name": "Annoter pour réviser",
         "line": "Annotez la figure : elle est révisée en conséquence"
       },
+      "diagram": { "name": "Dessin de schémas", "line": "Un schéma complet à partir de zéro, accès anticipé" },
       "submission": {
         "name": "Contrôle avant soumission",
         "line": "Contrôle point par point selon la revue"
@@ -3408,7 +3404,6 @@
       "journal_unknown": "Cette revue ne figure pas dans la bibliothèque de revues.",
       "nothing": "Aucune figure à contrôler."
     },
-    "journalHintPicked": "Contrôle selon les recommandations aux auteurs de {{journal}}",
     "back": "Retour",
     "close": "Fermer",
     "files": {
@@ -3424,7 +3419,6 @@
     "report": {
       "kicker": "Rapport de contrôle avant soumission",
       "open": "Afficher le rapport",
-      "desc": "Enregistré dans le dossier, avec les figures.",
       "meta_one": "{{date}} · {{count}} figure",
       "meta_many": "{{date}} · {{count}} figures",
       "meta_other": "{{date}} · {{count}} figures",
@@ -3451,7 +3445,6 @@
       "pendingTip": "Choisissez d’abord une largeur de colonne pour la figure {{n}}",
       "pickTitle": "Choisissez un dossier pour les fichiers de soumission",
       "title": "Enregistrement",
-      "desc": "Écriture des figures et du rapport dans le dossier choisi.",
       "running": "Enregistrement",
       "checklistTitle": "Enregistrement des fichiers de soumission",
       "step": {

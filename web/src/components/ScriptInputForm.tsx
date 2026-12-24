@@ -90,6 +90,9 @@ export function ScriptInputFields({
   }, [head?.id])
   if (!head) return null
   const secret = isSecret(head)
+  // 输出末尾那句就是脚本的提问：下面「脚本的提示」已单独写出，这里不再重复一遍
+  const tail = head.stdout_tail ?? ''
+  const output = head.prompt && tail.endsWith(head.prompt) ? tail.slice(0, -head.prompt.length).trimEnd() : tail
   const suggestion = !secret && head.suggestion ? head.suggestion : null
 
   return (
@@ -100,7 +103,7 @@ export function ScriptInputFields({
         answer.submit()
       }}
     >
-      {head.stdout_tail && (
+      {output && (
         <section className="flex flex-col gap-1.5">
           <h3 className="type-section">{si('outputLabel')}</h3>
           <pre
@@ -108,7 +111,7 @@ export function ScriptInputFields({
             data-script-input-output=""
             className="max-h-48 overflow-auto whitespace-pre-wrap break-words rounded-md bg-field px-3 py-2 font-mono text-sm leading-[1.5] text-ink"
           >
-            {head.stdout_tail}
+            {output}
           </pre>
         </section>
       )}
