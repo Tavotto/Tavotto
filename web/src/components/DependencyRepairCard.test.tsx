@@ -496,13 +496,13 @@ describe('一键修复（2026-09-29：面向不懂 Python 的用户）', () => {
       return { ...OFFER, targets: [{ ...OFFER.targets[1] }] }
     }
     for (const [requirements, sentence, details] of [
-      [['pandas', 'lmfit>=1.3'], '这个脚本还缺 pandas 和 lmfit，点一下自动装好。', '将安装：pandas 和 lmfit>=1.3'],
+      [['pandas', 'lmfit>=1.3'], '这个脚本缺少 pandas 和 lmfit，可一键安装。', '将安装：pandas 和 lmfit>=1.3'],
       [
         ['numpy', 'pandas', 'lmfit>=1.3'],
-        '这个脚本还缺 numpy 等 3 个包，点一下自动装好。',
+        '这个脚本缺少 numpy 等 3 个包，可一键安装。',
         '将安装：numpy、pandas 和 lmfit>=1.3',
       ],
-      [null, '这个脚本还缺 lmfit，点一下自动装好。', '将安装：lmfit>=1.3'],
+      [null, '这个脚本缺少 lmfit，可一键安装。', '将安装：lmfit>=1.3'],
     ] as const) {
       await act(async () => root?.unmount())
       host?.remove()

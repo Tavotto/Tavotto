@@ -849,6 +849,19 @@ describe('AI 修改之后（ADR 0041）', () => {
     useAiStore.setState({ sessions: [{ id: 's1', status: 'running', entries: [] } as never] })
   })
 
+  it('没做成：这一轮正显示在助手里就不再弹提示；不在屏幕上照旧提示', () => {
+    const failed = () => handleServerEvent(ev({ kind: 'ai.done', pj: 'p1', session: 's1', status: 'failed', changed: false, diff: '' }))
+    const turn = document.createElement('div')
+    turn.setAttribute('data-ai-session-id', 's1')
+    document.body.append(turn)
+    failed()
+    expect(statusKey()).toBeUndefined()
+    turn.remove()
+    useAiStore.setState({ sessions: [{ id: 's1', status: 'running', entries: [] } as never] })
+    failed()
+    expect(statusKey()).toBe('status.aiFailed')
+  })
+
   it('ai.done 不再自己 markStale：stale 只由 panel.file_changed（reason=ai）置一次', () => {
     seed([panelObj('p1', 'Fig1.pdf', { script: 'fig1.py' })])
     const markStale = vi.spyOn(useRenderStore.getState(), 'markStale')
