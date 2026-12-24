@@ -56,6 +56,9 @@ export function useSuperseded(entry: PlanEntry, status: string, current: readonl
   return status === 'stale' && supersededBy(entry, entries, order, current, source)
 }
 
+/** 卡片标题：从「绘制机理图」来的说「机理图」，其余一律「修改方案」 */
+export const planTitle = (e: { draw?: boolean }) => (e.draw ? translate('draw.cardTitle', { ns: 'ai' }) : cp('card.title'))
+
 /** 修改方案的文案助手：命名空间 + 前缀固定在这一处，调用点只写最后一段 */
 export const cp = (key: string, values?: Record<string, unknown>) => translate(`changePlan.${key}`, { ns: 'ai', ...(values ?? {}) })
 
@@ -387,7 +390,7 @@ export function noteResults(e: PlanEntry): { notes: PlanNote[]; rows: NoteResult
 }
 
 /** 后端 `vectoredit.ERROR_CODES` 的闭集：每个码一句人话（后端那句是写给模型 / Agent 看的，不上界面） */
-const VECTOR_CODES = ['bad_op', 'unknown_object', 'not_vector', 'bad_field', 'bad_value', 'out_of_range', 'duplicate_target', 'kernel_unavailable', 'too_many_steps', 'needs_measurement', 'label_no_room', 'needs_confirmation', 'provenance_data', 'bad_item', 'duplicate_name', 'unknown_ref', 'ambiguous_ref', 'anchor_unresolvable', 'panel_transformed', 'bad_point', 'not_editable'] as const
+const VECTOR_CODES = ['bad_op', 'unknown_object', 'not_vector', 'bad_field', 'bad_value', 'out_of_range', 'duplicate_target', 'kernel_unavailable', 'too_many_steps', 'selection_too_large', 'needs_measurement', 'label_no_room', 'needs_confirmation', 'provenance_data', 'bad_item', 'duplicate_name', 'unknown_ref', 'ambiguous_ref', 'anchor_unresolvable', 'panel_transformed', 'bad_point', 'not_editable'] as const
 
 /** 矢量编辑方案里没能照做的几条：带码的按码翻成人话，没码的是模型自己写的一句原因，照显示 */
 function vectorUnhandledViews(e: PlanEntry): UnhandledView[] {
@@ -580,6 +583,7 @@ export function summaryLine(e: PlanEntry): string {
     const fails = failedChecks(e.vector.result)
     const rest = e.vector.result.unhandled?.length ?? 0
     if (fails > 0) return cp('card.summaryVectorChecks', { count, fails })
+    if (e.draw && rest === 0) return translate('draw.cardSummary', { ns: 'ai' })
     return rest > 0 ? cp('card.summaryVectorRest', { count, rest }) : cp('card.summaryVector', { count })
   }
   if (e.from === 'assistant') {

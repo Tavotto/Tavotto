@@ -1798,6 +1798,20 @@ export function matchesRequestIdentity(panel: PanelObject, lastPatches: string |
   return lastPatches === renderRequestIdentity(panel.overrides, panel.chart, panel.chartSource, figureOriginFor(panel), panel.chartFrame?.renderProfile)
 }
 
+/**
+ * 清单里这个元素是带着哪些修改画出来的（按对象身份认出它所在的那条渲染记录，再读 `lastPatches`）。
+ * `null` = 认不出来，或那条记录已作废——调用方当作「清单可能过期」。
+ */
+export function patchesBehindElement(
+  state: Pick<RenderState, 'byKey'>,
+  element: Manifest['elements'][number],
+): PanelObject['overrides'] | null {
+  const record = Object.values(state.byKey).find((r) => r.manifest?.elements.includes(element))
+  if (!record?.lastPatches) return null
+  const identity = JSON.parse(record.lastPatches)
+  return Array.isArray(identity) ? identity : identity.patches
+}
+
 /** 几何权威的 manifest；拿不到就是「现在不许做几何写操作」 */
 export function exactPanelManifest(
   state: Pick<RenderState, 'byKey'>,

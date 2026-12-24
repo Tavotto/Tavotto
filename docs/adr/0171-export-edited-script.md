@@ -163,8 +163,9 @@ ADR 0094 设计过「写回原脚本」，但它改的是用户文件，所以�
 - **容器**：误差棒与茎叶是 `ax.containers[j]`（gid 的序号与柱系列同一个口径），成员取 `container.lines` / `markerline` / `stemlines`
   （公开属性），一条 override 落到成员上的写法与引擎 `SeriesGroup.members()` 同一批：误差棒改色连横杠的 marker 边色一起改，
   线宽只写数据线与竖线，横杠长度 / 粗细是 `markersize` / `markeredgewidth`；茎叶的线宽 / 线型只写茎、标记与大小只写标记，零线不动。
-- **图例里跟着源走的示意线**：引擎对 `follow_source` 的项是「从源重新派生」。柱系列与单根柱走 `_with_legend`；第一根柱是柱系列图例色块的
-  来源（`HandlerPatch` 取首个子 artist），所以单根柱的 0 号包一层 `_FirstBar`、把系列的 label 借给它，改它图例也跟着变。
+- **图例里跟着源走的示意线**：引擎对 `follow_source` 的项是「从源重新派生」。柱系列与单根柱走 `_with_legend`；图例色块说的是整组
+  （2026-12-23 修订）：同组还有没被逐根改过、样子相同的柱时，改第一根不带到图例；没有时才包一层 `_FirstBar`、把系列的 label 借给它。
+  与引擎的 `LegendEntries._bar_source` 同一条规则；「样子相同」按改动之前认，所以这一问排在生成语句的最前面。
   误差棒 / 茎叶一格画好几条、散点示意线的大小按 `markerscale` 与 `scatterpoints` 现算，公开 API 就地改不了：这几种改动追加一条
   `_legend_rebuild`（同一份整份重排，`_refresh`），这条源对象修改排在重排之前（0.5 档），重排从已改好的源重新派生。
   示意线已脱开跟随（custom）的源对象修改不进这一档、照普通属性排在重排之后：重排从脚本原样的源收集，脱开的那一格才停在原样

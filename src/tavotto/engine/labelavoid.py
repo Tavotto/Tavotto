@@ -70,8 +70,14 @@ class Obstacle:
     refs: frozenset = frozenset()  # 这个障碍物锚在哪些条目上（标签 `skip` 里有它们就放过）
     stroke_pt: float = 0.0  # 描边线宽（pt）：容器标签离轮廓的净空要算进它（`check_inset`）
     shape: str | None = (
-        None  # 形状对象的形状（`ellipse` / `rect`）：只有这两种能当「容器」，别的（路径 / 图元）一律当实心障碍
+        None  # 形状对象的形状（`ellipse` / `rect`），闭合填充的自由曲线写 `path`（配 `line`）：这几种能当「容器」，别的一律当实心障碍
     )
+    line: list | None = None  # 自由曲线 / 折线的真实走向（闭合的首尾重合）；有它就不看外接框
+    filled: bool = False  # `line` 围出来的里面也是实心的
+
+    def __post_init__(self) -> None:
+        if self.line and self.box is None and self.shape == "path":
+            self.box = _bounds_of(self.line)
 
 
 def valid_place(place: object) -> bool:
@@ -176,6 +182,63 @@ def in_interior(
     return False
 
 
+def _bounds_of(line: list) -> Box:
+    xs, ys = [p[0] for p in line], [p[1] for p in line]
+    return (min(xs), min(ys), max(xs) - min(xs), max(ys) - min(ys))
+
+
+def _inside_ring(p: tuple[float, float], ring: list) -> bool:
+    x, y = p
+    hit = False
+    for (ax, ay), (bx, by) in zip(ring, ring[1:]):
+        if (ay > y) != (by > y) and x < ax + (bx - ax) * (y - ay) / (by - ay):
+            hit = not hit
+    return hit
+
+
+def _near_line(box: Box, line: list, pad: float) -> bool:
+    """折线有没有进到（四边外扩 `pad` 的）框里：逐段裁剪，不取样。"""
+    lo = (box[0] - pad, box[1] - pad)
+    hi = (box[0] + box[2] + pad, box[1] + box[3] + pad)
+    if lo[0] >= hi[0] or lo[1] >= hi[1]:
+        return False
+    for a, b in zip(line, line[1:]):
+        t0, t1 = 0.0, 1.0
+        for k in (0, 1):
+            d = b[k] - a[k]
+            if abs(d) < 1e-12:
+                if not lo[k] < a[k] < hi[k]:
+                    t0 = 2.0
+                continue
+            u, v = sorted(((lo[k] - a[k]) / d, (hi[k] - a[k]) / d))
+            t0, t1 = max(t0, u), min(t1, v)
+        if t0 < t1:
+            return True
+    return False
+
+
+def in_ring(pts: list[tuple[float, float]], ring: list, inset: float) -> bool:
+    """点（矩形的四个角）围出来的框整个在闭合折线 `ring` 里面，离它至少 `inset`。`vectorcheck` 的容器标签核对与放置共用。"""
+    x, y, w, h = _bounds_of(pts)
+    return all(_inside_ring(p, ring) for p in pts) and not _near_line((x, y, w, h), ring, inset)
+
+
+def _in_container(box: Box, ob: Obstacle, inset: float) -> bool:
+    if ob.shape == "path":
+        x, y, w, h = box
+        return in_ring([(x, y), (x + w, y), (x, y + h), (x + w, y + h)], ob.line or [], inset)
+    return ob.box is not None and _in_interior(box, ob.box, ob.shape, inset)
+
+
+def _touches(box: Box, ob: Obstacle) -> bool:
+    """文字框碰没碰到这个（非线段）障碍物。"""
+    if ob.line is None:
+        return ob.box is not None and _inter(box, ob.box)
+    if _near_line(box, ob.line, ob.stroke_pt * _MM_PER_PT / 2 - _PAD):
+        return True
+    return ob.filled and _inside_ring((box[0] + box[2] / 2, box[1] + box[3] / 2), ob.line)
+
+
 def _in_interior(box: Box, outer: Box, shape: str | None, inset: float = INSET) -> bool:
     """文字框整个落在容器内部，离轮廓至少 `inset`（四个角都在内部）。"""
     x, y, w, h = box
@@ -189,6 +252,8 @@ def _encloses(ob: Obstacle, target: Box) -> bool:
         return False
     if ob.shape == "rect":
         return _contains(ob.box, target)
+    if ob.shape == "path":
+        return _in_container(target, ob, 0.0)
     return ob.shape == "ellipse" and _in_interior(target, ob.box, "ellipse", inset=0.0)
 
 
@@ -208,12 +273,12 @@ def blocker_of(
     for ob in obstacles:
         if ob.name == own or (ob.refs & skip):
             continue
-        if ob.box is not None and _inter(box, ob.box):
+        if _touches(box, ob):
             if (
                 lab is not None
-                and ob.shape in ("ellipse", "rect")
+                and ob.shape in ("ellipse", "rect", "path")
                 and (ob.name == lab.target_name or _encloses(ob, lab.target))
-                and _in_interior(box, ob.box, ob.shape, max(INSET, check_inset(ob.stroke_pt)))
+                and _in_container(box, ob, max(INSET, check_inset(ob.stroke_pt)))
             ):
                 continue
             return ob.name
@@ -228,7 +293,9 @@ def _container_of(lab: Label, obstacles: list[Obstacle]) -> Obstacle | None:
         (
             o
             for o in obstacles
-            if o.name == lab.target_name and o.box is not None and o.shape in ("ellipse", "rect")
+            if o.name == lab.target_name
+            and o.box is not None
+            and o.shape in ("ellipse", "rect", "path")
         ),
         None,
     )
@@ -269,7 +336,7 @@ def _inside_candidates(lab: Label, tob: Obstacle) -> list[Box]:
     for x, y in anchors.values():
         for _ in range(60):  # 沿到中心的方向每次推 0.5 mm，直到整个落进容器内部
             box = (x, y, w, h)
-            if _in_interior(box, tob.box, tob.shape, m):
+            if _in_container(box, tob, m):
                 out.append(box)
                 break
             dx, dy = (cx - w / 2) - x, (cy - h / 2) - y
@@ -396,7 +463,12 @@ def place(
                                 and (
                                     (
                                         o.box is not None
+                                        and o.line is None
                                         and _seg_hits(seg[0], seg[1], o.box, pad=-_PAD)
+                                    )
+                                    or any(
+                                        _segs_cross(seg, s)
+                                        for s in zip(o.line or [], (o.line or [])[1:])
                                     )
                                     or (o.seg is not None and _segs_cross(seg, o.seg))
                                 )

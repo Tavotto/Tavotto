@@ -33,14 +33,25 @@ order: 70
   `writeback-transaction.md`。看护：`tests/test_future_override_keys.py`。
 - **刻度组有 `fontfamily`、文字元素报真正画字的脸（2026-09-13，ADR 0051）**：
   `("ticks", "fontfamily")` 走 `tick_params(labelfontfamily=…)`（matplotlib ≥ 3.7）
-  + 已有标签逐条 `set_math_fontfamily("custom")`——刻度**数量增长**后新建的标签里的
+  + 已有标签逐条 `set_math_fontfamily`（指向该字体的公式字体集，见下一条）——刻度**数量增长**后新建的标签里的
   mathtext 仍在默认字体集，这是明示的边界。manifest 给每个带字的元素（含刻度组与
   单条刻度）加 `face`（正文族链解析到的第一张脸的族名）与 `math_face`（文字含
-  `$…$` 时：custom 集按 `mathtext.rm` 解析，内置集按 `_MATHTEXT_SET_FACES`），唯一
+  `$…$` 时：custom 类字体集按 `overrides.mathtext_roman_pattern` 解析，内置集按 `_MATHTEXT_SET_FACES`），唯一
   出处 `manifest.font_faces()`。**请求的族名 ≠ face 就是没装上、matplotlib 静默退了**
   ——白名单式的 `font-family-substituted` 只认名字，量不到这一维；保留式规范化的
-  `font_unavailable` 退出靠的就是它。`_apply_mathtext_custom_set` 是文字与刻度共用的
-  那一段 rcParams 写入。
+  `font_unavailable` 退出靠的就是它。
+- **公式字体按文字隔离，不写 rcParams（2026-12-24）**：改字体时公式字体经
+  `overrides._mathtext_font_set(fam)` 落地，文字与刻度共用——每个字体登记一个 matplotlib
+  认得的字体集名（`custom` 集，rm / it / bf / sf 固定指向它），只设在被改的 artist 上。
+  **绝不改写 `rcParams["mathtext.*"]`**：那是进程级的，会带动别处 custom 集的文字、撤销
+  还原不了，而 mathtext 解析缓存的键不含 rcParams，热态与重放就此分岔。字体集名在
+  `FontProperties` 的哈希里，缓存按文字分开；多个文字可以各用各的字体；撤销写回原字体集
+  即还原。登记项只在某个 artist 带它的名字时起作用，native 放行前的 `apply([])` 之后脚本
+  的 `savefig` 与原来一致。看护 `tests/test_math_font_per_text.py`。
+  登记要用 matplotlib 私有接口（`_mathtext.UnicodeFonts`、`MathTextParser._font_type_mapping`、
+  `rcsetup._validators`），一律函数内按需取用并排一次试算；任一缺失或形状不符就退回写进程级
+  `rcParams["mathtext.*"]`（最后一次赢），不报错。导出脚本的 `scriptadjust._math_custom` /
+  `_math_set` 是同源对，两边判据必须一致，否则导出验证报 `script_export_diverged`。
 - `fontfamily` 是字面族名，不是 Fontconfig 文件选择表达式。文字与刻度共用的
   `_mathtext_font_name` 经 `FontProperties(family=[...]).get_fontconfig_pattern()`
   生成模式，斜体/粗体各自设置属性后生成，不拼接未经转义的族名或重复属性。
@@ -147,7 +158,9 @@ order: 70
   test_frac_anchored_props_survive_geometry_moves 看护）。新增 figure 锚定
   prop 时记得加进 `_FRAC_ANCHORED`。aspect="equal" 的子图只有 draw 才
   apply_aspect，几何组应用完必须 `draw_without_rendering()` 刷新布局再应用
-  其余 prop（套 `image_pixels_skipped`：这次 draw 只为布局，图片不重采样）。事故期间保存的旧文档用 `scripts/recover_frac_positions.py`
+  其余 prop（套 `image_pixels_skipped`：这次 draw 只为布局，图片不重采样）。刻度两档（定位 / 文字）之前另有
+  一次 `_settle_aspects`：它们应用时就按轴长数自动刻度，冷重放里长宽比刚写下、轴框还没收窄，
+  会冻出更密的一套刻度（`tests/test_aspect_then_ticks.py`）。事故期间保存的旧文档用 `scripts/recover_frac_positions.py`
   修复（从写回 PDF 的文字层反推真实位置，输出另存 + POST 成布局版本）。
 - **持久 tight 布局下的子图位置（ADR 0042，issue #162）**：
   `layout="tight"` / `tight_layout=True` 会挂一个每次绘制都重算落位的

@@ -24,9 +24,12 @@ order: 60
 按项目、测试名称及预期状态对照移动的样例，其他用例连同原 ID 一起对照。源码版均为 888 条，打包版均为 870 条。
 这些数字用于说明本次调整。新增 spec 随 Playwright 自动收集，完整性以当前版本的清单为准。
 
+2026-12-24，Windows Chromium 从五片改为七片。第 4 片近期成功时用 34–43 分钟，#3403 的合并组里用满 45 分钟，90 条用例全部通过仍判红。
+用一次五片全绿的合并组（run 51413806807）的逐条耗时按文件重新分配估算：最长一片由约 34.5 分钟降到约 26 分钟；六片只降到约 30 分钟，八片不再明显缩短。
+
 | 环境 | 分片 | 步骤上限 | job 上限 |
 | --- | --- | --- | --- |
-| Windows 打包版 | 1–5 片各跑 `--project=chromium --shard=i/5`，第 6 片跑 webkit，第 7 片跑 chromium-en | 45 分钟 | 60 分钟 |
+| Windows 打包版 | 1–7 片各跑 `--project=chromium --shard=i/7`，第 8 片跑 webkit，第 9 片跑 chromium-en | 45 分钟 | 60 分钟 |
 | POSIX 源码版 | 7 片各跑 `--project=chromium --project=chromium-en --shard=i/7` | 35 分钟 | 65 分钟 |
 
 装依赖另有时限（见 `build-reuse-and-caches.md` 末条），不算在 Playwright 步骤里；POSIX 的任务时限因此是 65 分钟。

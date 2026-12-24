@@ -19,6 +19,8 @@ export interface FoldReader {
   fieldOf: (prop: string) => EditableField | undefined
   /** 这个字段被用户改过没有（可选；给了才有「n 项已修改」这一档） */
   isOverridden?: (prop: string) => boolean
+  /** 这个元素自己的成员取值不一样（引擎的 `field.mixed`）：摘要写「多个值」，不写第一个 */
+  isMixed?: (prop: string) => boolean
 }
 
 /** 一个字段此刻的值说成人话：枚举取显示名、布尔说显示 / 不显示、颜色大写十六进制 */
@@ -31,7 +33,8 @@ export function valueText(field: EditableField | undefined, value: unknown): str
   return String(value)
 }
 
-const lead = (r: FoldReader, prop: string) => valueText(r.fieldOf(prop), r.read(prop))
+const lead = (r: FoldReader, prop: string) =>
+  r.isMixed?.(prop) ? translate('mixed', { ns: 'common' }) : valueText(r.fieldOf(prop), r.read(prop))
 
 /** 子图的网格：两个方向都没开 = 「关」，否则写开着的方向（「X、Y 开」） */
 function gridValue(r: FoldReader): string {

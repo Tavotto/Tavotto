@@ -273,7 +273,7 @@ order: 210
   图内编辑 / 裁剪 / 非选择工具；输入框与对话框聚焦时（`inEditableTarget`）不抢。不要再往单图编辑里加「添加到画布」——
   `openFastEdit` 已把图放进文档。`App` 的画布标签行在单图编辑里隐藏，**但该文档还有别的画布时留着**（模式按画布各自判，
   隐藏了就切不走）。
-- **单图编辑时的右栏「画布」页（2026-10-31，UI 审计 B2）**：头部讲「单图编辑 + 导出尺寸」（`useOriginalSpec`）与一行「按原图尺寸，不缩放」，页面尺寸降成「多图排版页面」摘要行（点开仍能改）；预设清单在 `inspector/pagePreset.ts`。看护 `canvasPage.test.tsx`。画布上方没有状态条（用户验收后去掉，保留浮动的 `WorkspaceContextBar`）。
+- **单图编辑时的右栏「画布」页（2026-10-31，UI 审计 B2）**：头部讲「单图编辑 + 导出尺寸」（`useOriginalSpec`），页面尺寸降成「多图排版页面」摘要行（点开仍能改）；预设清单在 `inspector/pagePreset.ts`。看护 `canvasPage.test.tsx`。画布上方没有状态条（用户验收后去掉，保留浮动的 `WorkspaceContextBar`）。
 - **单图编辑与排版同一口径（2026-10-21，取代 Codex #833「快速编辑里只认正在编辑的那张图」整组不变量）**：单图编辑的舞台画这张画布上的
   全部对象（`CanvasLayers` 不再有 `only`），所以选区里的东西都看得见，不再有「看不见的版面对象被误删 / 误取景」的前提。
   **全选**只有 `store/actions.selectAll` → `selectAllIds` 一处（⌘A、命令面板 `select-all`、画布菜单「全选」同经它），收看得见且没锁的对象；
@@ -438,6 +438,7 @@ order: 210
   **拖 / 粘贴文件进画布（ADR 0176）**：舞台 `onDrop` 的系统文件由 `useCanvasScriptDrop` 分派（图片 → `importAndPlace` → `addPanelToCanvas`，不绕过加图分层链；`.py` 的「打开并运行、图放进这张画布」不变）。
   单图编辑里拖进来的图与素材卡拖入一样：不带点、按常规规则摆放并切到多图排版。细则见 `asset-library.md` 末条。
 - **引线跟随**（ADR 0208 §六，2026-12-22）：带 `anchor` 的箭头 / 连接线 / 标签跟着目标走，规则在 `lib/anchorFollow`（与 `engine/anchorfollow.py` 严格同源）。
+  画在目标里面的形状改尺寸时跟中心、不跟边；箭头、文字和顶在边上的形状跟边。
   只挂在 `documentStore.produceStamped` 一处，拖动、缩放、方向键、属性栏、对齐都经过它，动作里不要另写。手势里每一帧都**从手势起点**算
   （`followGesture`），不按上一帧累加：拖动是按起手快照写绝对位置的，累加会把选区里的引线改歪。
   `overrides: 'restored'` 与 `anchors: 'asWritten'` 的提交原样写（存储里的一整份 / 后端算好的方案）。`annotationsInside` 不带走锚在图外对象上的标注。

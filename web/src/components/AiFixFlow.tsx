@@ -464,6 +464,9 @@ function buildAiFixFlow(
       return {
         title: isSearch
           ? ft('searchTitle')
+          // 环境变量卡：固定一句（后端那句是英文兜底），逐条的名与值在「详情」里
+          : card.tool === 'set_run_environment'
+            ? ft(card.template === 'env_clear' ? 'envClearTitle' : 'envTitle')
           : isCommand
             ? card.danger
               ? ft('outsideTitle')

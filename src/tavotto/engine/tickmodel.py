@@ -350,6 +350,73 @@ _WEIGHT, _restore_weight = _tick_font_handlers(Text.get_fontweight, Text.set_fon
 _STYLE, _restore_style = _tick_font_handlers(Text.get_fontstyle, Text.set_fontstyle)
 
 
+def _tick_label_param(kw_key: str, get, set_value):
+    """经 `tick_params` 写的刻度文字属性（字号 / 颜色 / 旋转 / 字体）：`(采原样, 还原)`。
+
+    setter 一次写满主次两档的每一条，还要改轴上的 tick kw；脚本却可能给某一条单独设过
+    （`ax.get_xticklabels()[0].set_color("red")`）。只记第一条的值再 `tick_params` 写回去，
+    会把每一条都刷成它，热态 ≠ 全量重放。所以逐条、逐侧、连 kw 一起记（与 `_tick_mark_handlers`
+    同一条规矩）。快照之后才分配的刻度照 matplotlib 的规矩从第一条抄。"""
+
+    def levels(ts):
+        axis = _tick_axis(ts)
+        return (
+            (axis.majorTicks, axis._major_tick_kw),  # noqa: SLF001
+            (axis.minorTicks, axis._minor_tick_kw),  # noqa: SLF001
+        )
+
+    def snapshot(ts):
+        return tuple(
+            (
+                kw_key in kw,
+                kw.get(kw_key),
+                tuple(
+                    (get(t.label1), get(t.label2), t._labelrotation)  # noqa: SLF001
+                    for t in ticks
+                ),
+            )
+            for ticks, kw in levels(ts)
+        ), _tick_axis(ts).offsetText.get_color()
+
+    def restore(ts, original):
+        saved_levels, offset_color = original
+        for (ticks, kw), (had_kw, kw_value, saved) in zip(levels(ts), saved_levels, strict=True):
+            if had_kw:
+                kw[kw_key] = kw_value
+            else:
+                kw.pop(kw_key, None)
+            for index, tick in enumerate(ticks):
+                left, right, rotation = saved[index] if index < len(saved) else saved[0]
+                set_value(tick.label1, left)
+                set_value(tick.label2, right)
+                if kw_key == "labelrotation":
+                    tick._labelrotation = rotation  # noqa: SLF001 — 之后的 tick_params 从这里读模式
+        if kw_key == "labelcolor":  # `tick_params(labelcolor=)` 连「×10⁴」那条偏移文字一起染
+            _tick_axis(ts).offsetText.set_color(offset_color)
+
+    return snapshot, restore
+
+
+_label_size, _restore_label_size = _tick_label_param(
+    "labelsize", Text.get_fontsize, Text.set_fontsize
+)
+_label_color, _restore_label_color = _tick_label_param("labelcolor", Text.get_color, Text.set_color)
+_label_rotation, _restore_label_rotation = _tick_label_param(
+    "labelrotation", Text.get_rotation, Text.set_rotation
+)
+#: 色条的 `tick_fontsize` / `tick_color` 写的是同一批刻度（`cb.ax` 的两条轴），原样也照这一对记
+LABEL_ORIGINALS = {
+    "fontsize": (_label_size, _restore_label_size),
+    "color": (_label_color, _restore_label_color),
+}
+#: 字体的 setter 留在 overrides（字体族机制在那里），原样由这一对记
+label_family_snapshot, restore_label_family = _tick_label_param(
+    "labelfontfamily",
+    lambda t: (list(t.get_fontfamily() or []), t.get_math_fontfamily()),
+    lambda t, v: (t.set_fontfamily(v[0]), t.set_math_fontfamily(v[1])),
+)
+
+
 def _tick_mark_handlers(level: str):
     """刻度线颜色。撤销要的不是界面上那一个颜色，而是整档原样：脚本可能逐条、两侧
     各上各的色，之后新建的刻度还要照轴上的 `_major/_minor_tick_kw` 种初值。用那个
@@ -1144,6 +1211,18 @@ def _applied_tick_texts(ax: Axes, which: str, state: EditState) -> dict[int, str
     return edits
 
 
+def replay_tick_model(ax: Axes, which: str, state: EditState, locator: mticker.Locator) -> None:
+    """Rebase edited ticks after a scale redraw, including individual label edits."""
+    gid = f"{ax.get_gid()}.{which}ticks"
+    edits = _applied_tick_texts(ax, which, state)
+    if not edits and not any((gid, key) in state.applied for key in _TICK_MODEL_PROPS):
+        return
+    tick_cfg(ax, which)["orig_major_locator"] = locator
+    apply_tick_model(ax, which)
+    if edits:
+        _freeze_tick_texts(ax, which, edits)
+
+
 def _set_ticklabel_text(tl: "TickLabel", value, state: EditState) -> None:
     """改单条刻度文字：先回到模型态，再把该轴上**全部**仍在生效的编辑一起冻上。
 
@@ -1185,15 +1264,15 @@ HANDLERS_TEXT: dict[tuple[str, str], tuple] = {
         _set_ticklabel_text,
     ),
     ("ticks", "fontsize"): (
-        lambda a: float(a.font_value(Text.get_fontsize)),
+        _label_size,
         lambda a, v: a.tick_params(labelsize=float(v)),
     ),
     ("ticks", "color"): (
-        lambda a: a.font_value(Text.get_color),
+        _label_color,
         lambda a, v: a.tick_params(labelcolor=v),
     ),
     ("ticks", "rotation"): (
-        lambda a: float(a.rotation()),
+        _label_rotation,
         lambda a, v: a.tick_params(labelrotation=float(v)),
     ),
     # 按侧：色条 / twinx 的文字在右边，见 `_get_ticks_visible`
@@ -1258,6 +1337,9 @@ HANDLERS_MARKS: dict[tuple[str, str], tuple] = {
 RESTORE: dict[tuple[str, str], object] = {
     ("ticks", "weight"): _restore_weight,
     ("ticks", "style"): _restore_style,
+    ("ticks", "fontsize"): _restore_label_size,
+    ("ticks", "color"): _restore_label_color,
+    ("ticks", "rotation"): _restore_label_rotation,
     ("ticks", "mark_color"): _restore_mark_color,
     ("ticks", "minor_mark_color"): _restore_minor_mark_color,
     ("ticklabel", "text"): _restore_ticklabel_text,

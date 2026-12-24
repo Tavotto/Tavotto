@@ -43,6 +43,7 @@ from . import (
     answerblocks,
     answerfacts,
     config,
+    drawhost,
     figure_facts as facts_mod,
     figureverify,
     interference,
@@ -52,6 +53,8 @@ from . import (
     patchspec,
     projectroot,
     reviewinbox,
+    svgdraw,
+    vectoredit,
     vectormeasure,
     vectorplan,
 )
@@ -280,8 +283,13 @@ MODEL_MAX_OUTPUT_TOKENS = 4_000
 #: 批注重改「按期刊标准改字号」也撞过（2026-11-28）——思考 token 算在输出里，8 处改动的回答实测 500–1,100 token 里大半是思考
 MODEL_MAX_OUTPUT_TOKENS_ASSISTANT = 12_000
 MODEL_MAX_INPUT_CHARS = 48_000
-#: 矢量编辑补丁一条条列出来，比图内属性改动长：输出上限放宽一些
-VECTOR_MAX_OUTPUT_TOKENS = 6_000
+#: 矢量编辑：思考也算在输出里，从零画一张示意图时 6,000 还没写完就截断（真模型 2026-12-23，三道题各两次，六次全部
+#: `over_budget output`，用时 54–62 s）。上限放宽后按那时的速度（约 100 token/s）90 s 写不完，时限跟着放宽；小改动照旧写完就回
+#: 2026-12-23 再放宽：带「先写清讲什么」的清单 16,000 又有三分之二写到一半截断，等了两分钟全白费
+VECTOR_MAX_OUTPUT_TOKENS = 32_000
+VECTOR_TIMEOUT_S = 360.0
+#: 看图修正那一问断在半路时值得原样再问一次的原因
+DRAW_RETRY_CODES = frozenset({"change_plan_model_failed", "change_plan_model_timeout"})
 #: 框的最大条数（每个方案、每侧）
 MAX_BOXES = 200
 
@@ -292,6 +300,12 @@ PLAN_ID = re.compile(r"^[0-9a-f]{24}$")
 PROJECT_ID = re.compile(r"^[A-Za-z0-9_-]{1,64}$")
 REQUEST_ID = re.compile(r"^[A-Za-z0-9_-]{8,64}$")
 IMAGE_NAMES = ("before", "after")
+#: 结构块方案的缩略图（ADR 0245 方案缩略图）：`option-1` … 与回答里方案的顺序一致
+OPTION_IMAGE = re.compile(r"option-[1-4]")
+#: 缩略图宽（px）：卡片上约 64 px 宽、2× 屏再留一点余量
+OPTION_THUMB_WIDTH = 240
+#: 一份回答所有缩略图加起来的渲染时间上限：超了就一张都不画（版面要么都有要么都没有），回答照常出
+OPTION_THUMB_BUDGET_S = 1.5
 #: 基线核对没过（`change_plan_source_differs`）时随失败任务存的两张图：图文件、脚本此刻的输出
 DRIFT_IMAGE_NAMES = ("file", "script")
 
@@ -1426,7 +1440,7 @@ def validate_proposal(
         blocks
         and advice
         and isinstance(obj, dict)
-        and isinstance(obj.get("answer"), dict)
+        and isinstance(answerblocks.answer_of(obj), dict)
         and "groups" not in obj
         and obj.get("intent") in (None, "question")
     ):
@@ -1616,9 +1630,16 @@ def validate_proposal(
                 # ADR 0245：结构块合格就用它，`reply` 换成由它生成的 Markdown（插件 / 上一轮对话 / 退回显示都读 `reply`）；
                 # 不合格（没有结论也没有主体）就退回模型自己写的 `reply`
                 answer, md, dropped = answerblocks.clean(
-                    obj.get("answer"), gids=frozenset(by_gid), ctx=answer_ctx
+                    answerblocks.answer_of(obj), gids=frozenset(by_gid), ctx=answer_ctx
                 )
                 if answer:
+                    option_changes(
+                        answer,
+                        manifest,
+                        instruction=instruction,
+                        column_widths=column_widths,
+                        aspect_ratios=aspect_ratios,
+                    )
                     out["answer"] = answer
                     reply = md
                     if dropped:
@@ -1644,6 +1665,278 @@ def validate_proposal(
     if todos:
         out["todos"] = todos
     return out
+
+
+def preset_proposal(
+    changes: object,
+    manifest: object,
+    *,
+    comment_id: str = ASSISTANT_COMMENT_ID,
+    instruction: str | None = None,
+    column_widths: tuple[float, ...] = (),
+    aspect_ratios: tuple[float, ...] = (),
+) -> dict:
+    """一组现成的改动（结构块方案附的，ADR 0245 方案缩略图）→ 与模型给的修改同一份 `validate_proposal` 之后的提议（`intent: edit`）。
+    不问模型：用户点了带缩略图的方案，改动在回答时已定好；这里按**此刻**的元素表再核一遍（图可能已改过）。"""
+    return validate_proposal(
+        {"intent": "edit", "groups": [{"comment_id": comment_id, "changes": changes}]},
+        manifest,
+        comment_ids=frozenset({comment_id}),
+        max_per_group=MAX_ASSISTANT_CHANGES_PER_GROUP,
+        advice=True,
+        instruction=instruction,
+        column_widths=column_widths,
+        aspect_ratios=aspect_ratios,
+    )
+
+
+def adjust_proposal(proposal: dict, manifest: object) -> dict:
+    """提议落成候选之前统一过的三步（模型给的与方案附的同一份）：改成对数轴而下限 ≤ 0 的把下限一并改成正数（卡片再问用户要不要），
+    免得出一张坍掉的图；改一个系列的颜色 / 标记 / 线型时图例示意、误差线、同名系列作为联动行并进同一组（ADR 0219 §五）；图内覆盖改不全
+    这个系列（点层 / 代理图例没跟着改）的整条意见改走脚本，不交一张半截的方案（ADR 0219 修订 2026-12-14）。"""
+    proposal = require_log_lower_limits(proposal, manifest)
+    proposal = link_changes(proposal, manifest)
+    return route_partial_series(proposal, manifest)
+
+
+def _whole_preset(changes: list, manifest: object, **guard) -> dict | None:
+    """方案附的改动整组过得了守卫 → 提议；**一条不过整组不要**（None）。"""
+    try:
+        got = preset_proposal(changes, manifest, **guard)
+    except ValueError:
+        return None
+    kept = got["groups"][0]["changes"] if got["groups"] else []
+    return got if kept and not got["unhandled"] and len(kept) == len(changes) else None
+
+
+def option_changes(
+    answer: dict,
+    manifest: object,
+    *,
+    instruction: str | None = None,
+    column_widths: tuple[float, ...] = (),
+    aspect_ratios: tuple[float, ...] = (),
+) -> None:
+    """结构块方案附的改动（`answerblocks._option_changes` 只核了形状）逐条过改图方案同一份守卫：**一条不过整组不要**
+    （缩略图只画能整组做到的方案，免得画出来的与文字对不上）；就地改 `answer`。图幅的「用户提没提尺寸」按用户原话加这个方案自己的话判。"""
+    main = answer.get("main")
+    if isinstance(main, dict) and main.get("kind") == "tune":
+        _tune_targets(main, manifest, instruction)
+        return
+    if isinstance(main, dict) and main.get("kind") in SWAP_KINDS:
+        if answerblocks.sub_enabled("previews"):
+            _swap_changes(main, manifest)
+        return
+    if not isinstance(main, dict) or main.get("kind") != "options":
+        return
+    for row in main.get("items") or []:
+        changes = row.pop("changes", None)
+        if not changes:
+            continue
+        said = "\n".join(x for x in (instruction, row.get("title"), row.get("say")) if x)
+        got = _whole_preset(
+            changes,
+            manifest,
+            instruction=said,
+            column_widths=column_widths,
+            aspect_ratios=aspect_ratios,
+        )
+        if got is not None:
+            row["changes"] = got["groups"][0]["changes"]
+
+
+def option_render(
+    base: list,
+    changes: list,
+    manifest: object,
+    snapshot: Callable[[list], tuple[bytes, dict]],
+    check: Callable[[dict], bool] | None = None,
+    **guard,
+) -> tuple[bytes, dict] | None:
+    """点这个方案会得到的那张图（缩略图用）与要圈出的地方（`option_marks`，按最终那张图的 manifest 和实际画上的改动）：守卫 → `adjust_proposal` → 默认勾选的改动 → 腾边距，与点了之后出方案卡同一套；
+    整组做不到（守卫不过、要改走脚本、有改动渲染出来没生效）→ None。`guard` 与点击时 `preset_proposal` 收到的同一组。
+    `check(改完的 manifest)`：整套换颜色时代替「每条都要真的变了」——新配色里有一种恰好与原来同色是正常的，要核的是整套换没换上。"""
+    got = _whole_preset(changes, manifest, **guard)
+    if got is None:
+        return None
+    got = adjust_proposal(got, manifest)
+    if got["unhandled"]:
+        return None
+    # 按名字推断的联动行卡上默认不勾（`link.certain` 为假），缩略图不画它
+    got = {
+        **got,
+        "groups": [
+            {
+                **g,
+                "changes": [c for c in g["changes"] if (c.get("link") or {}).get("certain", True)],
+            }
+            for g in got["groups"]
+        ],
+    }
+    cand, got = candidate_patches(base, got, manifest)
+    png, after = snapshot(cand)
+    done = check(after) if check else not effective_changes(manifest, after, got)[1]
+    if not done:
+        return None
+    if not any(c["prop"] == "position" for g in got["groups"] for c in g["changes"]):
+        # 快照不回 warnings：腾边距只看出界有没有进步
+        room = make_room(manifest, after, cand, base, lambda p: snapshot(p)[1])
+        if room is not None:
+            png, after = snapshot(room.candidate)
+    return png, option_marks(after, [c for g in got["groups"] for c in g["changes"]])
+
+
+#: 点一项 = 整套换颜色的主体：改动由程序按这张图算，不要模型写（ADR 0245「配色在图上预览」）
+SWAP_KINDS = ("palettes", "colormaps")
+
+
+#: 能带缩略图、点了直接按存档改动出方案卡的主体
+PICK_KINDS = ("options", *SWAP_KINDS)
+
+
+def _swap_changes(main: dict, manifest: object) -> None:
+    """配色 / 色带每一项 → 这张图上要改的格子，附在 `changes`。
+
+    系列此刻有几种颜色就取配色的前几色，按出现顺序一一对应（同色的仍同色）。算不准的一项不附：点它照旧把那句话交给模型。
+    算不准 = 图里的系列认不全（`answerfacts.palette_slots`）、色数不够、改动过不了守卫、或只在图内改不全（`route_partial_series`）。"""
+    cmap = main["kind"] == "colormaps"
+    targets = answerfacts.colormap_targets(manifest) if cmap else None
+    slots = None if cmap else answerfacts.palette_slots(manifest)
+    for row in main.get("items") or []:
+        if cmap:
+            changes = [{"gid": g, "prop": p, "value": row["id"]} for g, p in targets or []]
+        else:
+            colors = answerblocks.palette_colors(row["id"], len(slots)) if slots else None
+            if colors is None:
+                continue
+            row["colors"] = colors  # 色块画的就是会用上的那几种，不按模型说的系列数
+            changes = [
+                {"gid": g, "prop": p, "value": c}
+                for (_, cells), c in zip(slots, colors, strict=True)
+                for g, p in cells
+            ]
+        if not changes:
+            continue
+        try:
+            got = preset_proposal(changes, manifest)
+        except ValueError:
+            continue
+        kept = got["groups"][0]["changes"] if got["groups"] else []
+        if got["unhandled"] or len(kept) != len(changes):
+            continue
+        whole = route_partial_series(link_changes(got, manifest), manifest)
+        if whole["groups"] and not whole["unhandled"]:
+            # 图例示意、误差线这些认定的联动行一并记下：画布上的预览与缩略图、方案卡是同一组改动
+            row["changes"] = [
+                {k: c[k] for k in ("gid", "prop", "value")}
+                for c in whole["groups"][0]["changes"]
+                if default_on(c)
+            ]
+    if not cmap and slots:
+        main["series"] = len(slots)
+
+
+def _tune_targets(main: dict, manifest: object, instruction: str | None) -> None:
+    """可调数值附的目标元素（`answerblocks._tune_targets` 只核了形状）：建议值要逐个过改图方案同一份守卫、属性要是数字，
+    且说的「现值」真是其中某个元素此刻的值（对错了属性就对不上）；不过就去掉这一项的目标。过了的带上这些属性共同的取值范围。"""
+    by_gid = _by_gid(manifest)
+    taken: set[tuple[str, str]] = set()
+    accepted: list[dict] = []
+    for row in main.get("items") or []:
+        targets = row.pop("targets", None)
+        # 两个数值管同一处：后一个不认（点「确定」时不能一处写两个值）
+        if not targets or any((t["gid"], t["prop"]) in taken for t in targets):
+            continue
+        fields = [_fields(by_gid.get(t["gid"]) or {}).get(t["prop"]) for t in targets]
+        now = [f.get("value") if isinstance(f, dict) else None for f in fields]
+        if not all(_finite(v) and not isinstance(v, bool) for v in now):
+            continue
+        if "from" in row and not any(abs(v - row["from"]) <= 0.05 for v in now):
+            continue
+        changes = [{"gid": t["gid"], "prop": t["prop"], "value": row["to"]} for t in targets]
+        try:
+            got = preset_proposal(changes, manifest, instruction=instruction)
+        except ValueError:
+            continue
+        kept = got["groups"][0]["changes"] if got["groups"] else []
+        if got["unhandled"] or kept != changes:
+            continue
+        row["targets"] = targets
+        taken.update((t["gid"], t["prop"]) for t in targets)
+        lows = [f["min"] for f in fields if _finite(f.get("min"))]
+        highs = [f["max"] for f in fields if _finite(f.get("max"))]
+        if lows:
+            row["min"] = max(lows)
+        if highs:
+            row["max"] = min(highs)
+        accepted += changes
+    if not accepted:
+        return
+    # 点「确定」是把几项并成一组过守卫：单项能过、合起来超条数上限时只会改一部分，与预览对不上 → 整张卡不给目标
+    try:
+        got = preset_proposal(accepted, manifest, instruction=instruction)
+    except ValueError:
+        got = {"groups": [], "unhandled": []}
+    if got["unhandled"] or not got["groups"] or got["groups"][0]["changes"] != accepted:
+        for row in main.get("items") or []:
+            for key in ("targets", "min", "max"):
+                row.pop(key, None)
+
+
+def tune_preset(plan: object, values: list) -> list[dict] | None:
+    """已存的「可调数值」回答 + 用户调好的数 → 改动（目标元素取后端存档，请求里只有数）；有一项没有目标 / 数目不对 → None（交给模型）。"""
+    main = ((plan.get("answer") if isinstance(plan, dict) else None) or {}).get("main")
+    items = main.get("items") if isinstance(main, dict) and main.get("kind") == "tune" else None
+    if not isinstance(items, list) or len(items) != len(values):
+        return None
+    if not all(isinstance(it, dict) and it.get("targets") for it in items):
+        return None
+    return [
+        {"gid": t["gid"], "prop": t["prop"], "value": v}
+        for it, v in zip(items, values, strict=True)
+        for t in it["targets"]
+    ]
+
+
+def option_preset(plan: object, index: object) -> list[dict] | None:
+    """已存的回答里第 `index` 个方案附的改动（点了带缩略图的方案、直接套用时取）；没有 / 不是方案 / 越界 → None。"""
+    if not isinstance(plan, dict) or isinstance(index, bool) or not isinstance(index, int):
+        return None
+    main = (plan.get("answer") or {}).get("main")
+    items = main.get("items") if isinstance(main, dict) and main.get("kind") in PICK_KINDS else None
+    if not isinstance(items, list) or not 0 <= index < len(items):
+        return None
+    changes = items[index].get("changes") if isinstance(items[index], dict) else None
+    return changes if isinstance(changes, list) and changes else None
+
+
+def option_marks(manifest: object, changes: list[dict]) -> dict:
+    """缩略图上要圈出的地方：这个方案改到的元素在**改完那张图**里的框（并起来；整张图的分数坐标，原点左上）+ 图的宽高比。
+    缩略图只有 240 px，图例这类小东西缩下去只剩几个像素，圈出来才看得出几个方案的区别（agy 评审 12-22）。算不出就不带。"""
+    out: dict = {}
+    size = manifest.get("size_mm") if isinstance(manifest, dict) else None
+    if isinstance(size, list) and len(size) == 2 and all(_finite(v) and v > 0 for v in size):
+        out["aspect"] = round(size[0] / size[1], 4)
+    by_gid = _by_gid(manifest)
+    boxes = [
+        b
+        for g in dict.fromkeys(c["gid"] for c in changes)
+        if (b := _box_of(by_gid.get(g))) is not None
+    ]
+    if boxes:
+        x0 = min(b[0] for b in boxes)
+        y0 = min(b[1] for b in boxes)
+        x1 = max(b[0] + b[2] for b in boxes)
+        y1 = max(b[1] + b[3] for b in boxes)
+        box = [max(0.0, x0), max(0.0, y0), min(1.0, x1) - max(0.0, x0), min(1.0, y1) - max(0.0, y0)]
+        # 整张图那么大的框圈了等于没圈（改的是图幅、坐标轴范围这类）
+        if box[2] > 0 and box[3] > 0 and box[2] * box[3] < 0.5:
+            out["box"] = [round(v, 4) for v in box]
+    return out
+
+
+def option_image(index: int) -> str:
+    return f"option-{index + 1}"
 
 
 def _advice_fields(obj: dict) -> tuple[str, list[dict]]:
@@ -1906,16 +2199,12 @@ def route_partial_series(proposal: dict, manifest: object) -> dict:
         if isinstance(el, dict) and isinstance(el.get("legend_proxy_source"), str):
             proxy_of.setdefault(el["legend_proxy_source"], []).append(str(el.get("gid")))
 
-    def _required(ch: dict) -> bool:
-        # 按名字推断的联动行（`link.certain` 为假）卡上默认不勾，不算「必须改」，也不算已覆盖
-        link = ch.get("link")
-        return not (isinstance(link, dict) and not link.get("certain"))
-
     # 不动点：拿掉一条意见会让它改的部件不再算「已覆盖」，别的意见可能因此变成半截，要重算到不再变化（M-02）
     live = list(proposal["groups"])
     partial: set[str] = set()
     while True:
-        touched = {(c["gid"], c["prop"]) for g in live for c in g["changes"] if _required(c)}
+        # 默认不勾的联动行不算「必须改」，也不算已覆盖
+        touched = {(c["gid"], c["prop"]) for g in live for c in g["changes"] if default_on(c)}
         newly: set[str] = set()
         for g in live:
             for ch in g["changes"]:
@@ -1923,7 +2212,7 @@ def route_partial_series(proposal: dict, manifest: object) -> dict:
                 el = by_gid.get(ch["gid"])
                 if spec is None or el is None or el.get("role") not in ("line", "scatter"):
                     continue
-                if not _required(ch):
+                if not default_on(ch):
                     continue
                 part_props, handle_prop = spec
                 siblings = [x for x in el.get("same_label_gids") or [] if isinstance(x, str)]
@@ -1946,6 +2235,12 @@ def route_partial_series(proposal: dict, manifest: object) -> dict:
         "groups": [g for g in proposal["groups"] if g["comment_id"] not in partial],
         "unhandled": unhandled,
     }
+
+
+def default_on(change: dict) -> bool:
+    """这一条改动默认会不会写：按名字推断的联动行（`link.certain` 为假）卡上默认不勾，其余都写。"""
+    link = change.get("link")
+    return not (isinstance(link, dict) and not link.get("certain"))
 
 
 def default_link_keys(groups: list[dict]) -> set[str]:
@@ -3393,6 +3688,15 @@ def agent_plan_settled(plan: dict) -> bool:
     return bool(plan.get("applied") or plan.get("agent_applied"))
 
 
+def recent_plans(project: str) -> list[dict]:
+    """这个项目里没过期的方案（不论谁出的）。"""
+    try:
+        children = [c for c in _project_dir(project).iterdir() if c.is_dir() and not c.is_symlink()]
+    except (OSError, ValueError):
+        return []
+    return [p for p in (load(project, c.name) for c in children if PLAN_ID.match(c.name)) if p]
+
+
 def list_agent_plans(project: str) -> list[dict]:
     """这个项目里桌面该出卡的 Agent 方案（ADR 0217 §五）：绑定会话出的（带 `agent.panel`）、没过期、没落定；最新的在前，最多 `MAX_PLANS_PER_PROJECT` 份。
     只给最小字段——卡片的内容再按 id 读完整方案。"""
@@ -3423,7 +3727,7 @@ def list_agent_plans(project: str) -> list[dict]:
                 "panel": agent["panel"],
                 "layout": agent.get("layout"),
                 "host": agent.get("host")
-                if agent.get("host") in ("codex", "claude_code")
+                if agent.get("host") in ("codex", "claude_code", "builtin")
                 else "other",
                 "created": agent.get("at") if isinstance(agent.get("at"), (int, float)) else 0,
                 "todos": len(todos) if isinstance(todos, list) else 0,
@@ -3515,12 +3819,13 @@ _PRECHECK: Callable[..., tuple[bool, str]] = _default_precheck
 
 
 def images_possible(selection: dict | None = None) -> bool:
-    """这次选的连接**可能**收图（只看已知：订阅登录走 CLI 发不了图、确定不收图的型号不发）；判不出按「可能」。
+    """这次选的连接**可能**收图（只看已知：有的订阅登录命令行发不了图、确定不收图的型号不发）；判不出按「可能」。
     真发不发在 `_structured` 里按解析出的连接再判一次，这里只是省一次白渲染。"""
     from . import ai_connections
 
     sel = selection or {}
-    if sel.get("connection") in ai_connections.SUBSCRIPTIONS:
+    sub = ai_connections.SUBSCRIPTIONS.get(sel.get("connection") or "")
+    if sub is not None and not ai_structured.cli_sees(sub[0]):
         return False
     return not ai_attachments.known_text_only(sel.get("model"))
 
@@ -3553,6 +3858,7 @@ def _structured(
     selection: dict | None,
     *,
     max_output_tokens: int = MODEL_MAX_OUTPUT_TOKENS,
+    timeout_s: float = MODEL_TIMEOUT_S,
     images: list | None = None,
     images_sent: list | None = None,
     images_unseen: list | None = None,
@@ -3560,7 +3866,7 @@ def _structured(
     """方案类调用共用的一次无工具结构化调用 → 已过 `validate` 的 dict；失败抛 `PlanFailure(稳定码)`。
     连接与型号用用户在输入框选的那条（没选 = 旧的挑法）。
 
-    `images`（ADR 0223 §3.6 的「看」）：随用户消息发给**用户自己连的模型**的图片，只在这次请求里。**订阅登录（CLI）连接与确定看不了图的型号**
+    `images`（ADR 0223 §3.6 的「看」）：随用户消息发给**用户自己连的模型**的图片，只在这次请求里。**带不了图的订阅登录命令行（`ai_structured.cli_sees`）与确定看不了图的型号**
     （`ai_attachments.known_text_only`）不发、照常无图调用；带图的请求被服务端明确拒了（`refused` / 4xx，不含限流与超时）就**静默无图重发一次**（超时、断网、5xx 不重发），不报错卡住用户。
     `images_sent` 是调用方给的空列表：**只有带图的那次请求真的回了合格结果**才往里放 `True`（上面几种退路一律不放）。
     `images_unseen`（可缺省的空列表）：图**没能**给到模型时放一个原因：`"unsupported"`（订阅登录 / 确定不收图的型号，根本没发）或 `"rejected"`（服务端拒了带图请求、已无图重发）。"""
@@ -3573,8 +3879,11 @@ def _structured(
         conn, reason, detail = _RESOLVE(MODEL_TIMEOUT_S)
     if conn is None:
         raise PlanFailure(MODEL_FAILURE_CODES.get(reason, "change_plan_model_failed"), detail)
+    if timeout_s > MODEL_TIMEOUT_S:
+        conn = {**conn, "long": True}
     cli = ai_structured.is_cli_conn(conn)
-    if images and (cli or ai_attachments.known_text_only(conn.get("model"))):
+    blind = cli and not ai_structured.cli_sees(conn.get("agent"))
+    if images and (blind or ai_attachments.known_text_only(conn.get("model"))):
         images = None
         if images_unseen is not None:
             images_unseen.append("unsupported")
@@ -3587,7 +3896,7 @@ def _structured(
             limits=ai_structured.Limits(
                 max_input_chars=MODEL_MAX_INPUT_CHARS,
                 max_output_tokens=max_output_tokens,
-                timeout_s=ai_structured.CLI_TIMEOUT_S if cli else MODEL_TIMEOUT_S,
+                timeout_s=max(ai_structured.CLI_TIMEOUT_S, timeout_s) if cli else timeout_s,
             ),
             conn=conn,
             kind="figure_edit",  # 内置 AI 的任务类型：按图改（上限与改图助手同档），不是 data_roles 那档（输出上限 2,000 会截断方案）
@@ -3697,6 +4006,7 @@ def ask_model(
                 vision_on=answerblocks.sub_enabled("vision"),
                 fit_on=answerblocks.sub_enabled("fit"),
                 journals_on=answerblocks.sub_enabled("journals"),
+                relations_on=answerblocks.sub_enabled("relations"),
             )
         except Exception:  # noqa: BLE001  只是辅助，算不出就不带
             LOG.warning("answerfacts failed", exc_info=True)
@@ -3760,9 +4070,18 @@ def _validate_vector_ops(
     measure,
     locale: str | None = None,
     reference: bool = False,
+    selected: list[str] | None = None,
+    unlisted: list[str] | None = None,
 ) -> dict:
     vectormeasure.new_pass(measure)  # 模型答题期间数据可能变了：干跑重新取输入状态，不沿用答题前的
-    return vectorplan.validate_ops(obj, canvas, instruction, measure, locale, reference)
+    return vectorplan.validate_ops(
+        obj, canvas, instruction, measure, locale, reference, selected, unlisted
+    )
+
+
+def whole_figure_allowed(selection) -> bool:
+    """从零画整张图是 Pro 功能，用用户自己连的模型（内置 AI 的额度不包含）；其余情形照旧用免费的 `add` 画。"""
+    return drawhost.licensed() and not uses_hosted(selection)
 
 
 def ask_vector_edits(
@@ -3778,6 +4097,8 @@ def ask_vector_edits(
     images_sent: list | None = None,
     images_unseen: list | None = None,
     reference: bool = False,
+    draw: bool = False,
+    stopped: Callable[[], bool] | None = None,
 ) -> dict:
     """改图助手改 / 加画布矢量对象（ADR 0212 第 6 期、0208 第 ③ 期）：问一次模型 → `{ops, unhandled, unmeasured, scene_fingerprint}`
     （ops 已逐条过 `apply_ops` 干跑，不合格的进 `unhandled`）；失败抛 `PlanFailure(稳定码)`。`canvas` 是前端给的内存画布，不读盘。
@@ -3785,46 +4106,118 @@ def ask_vector_edits(
     `review` / `images` / `images_sent`：画-看-改闭环的「看图修正」那一轮（`drawingreview`，ADR 0223 §3.6）：`review` 是接在用户内容后的一段
     （第一版补丁 + 核对事实）、`images` 是改后画布的截图；语义见 `_structured`。不给 = 与以前逐字相同。
     `reference`（ADR 0223 §四，参考图复刻）：这次附了参考图（`images` 里就是它；第二轮是「参考图 | 改后截图」对照图）——提示词多一段「先写结构清单 `outline`」的说明，
-    回包多 `outline` / `coverage`（形状核对过的；写得不对只丢掉那一项，不拖垮整个方案）。"""
+    回包多 `outline` / `coverage`（形状核对过的；写得不对只丢掉那一项，不拖垮整个方案）。
+    要从零画一整张图时（普通指令的第一轮），模型直接写一段 SVG（`svgdraw`，补丁里是一条 `draw_svg`），回包多 `drawing`（那段 SVG，`revise_drawing` 用）；
+    `draw`：用户点的就是「绘制机理图」，不用模型再判断；
+    `stopped`：用户取消了没有，几次请求之间看一眼，取消了就不再花用户的调用。"""
+    whole = review is None and not reference and not images and whole_figure_allowed(selection)
+    offer = svgdraw.offer_block(canvas.get("page"), sure=draw) if whole else ""
     if measured is None and measure is not None:
         measured = vectorplan.measure_scene(canvas, measure)
-    system, user = vectorplan.build_prompt(
+    system, user, unlisted = vectorplan.build_prompt(
         instruction,
         canvas,
         selected,
-        max_chars=MODEL_MAX_INPUT_CHARS,
+        max_chars=MODEL_MAX_INPUT_CHARS - len(offer),
         locale=locale,
         measured=measured,
+        whole=whole,
     )
+    # 选中的对象太多、提示已经写满时不再加这一段：那是改图，不是从零画
+    if whole and len(system) + len(user) + len(offer) < MODEL_MAX_INPUT_CHARS:
+        user = f"{user}\n{offer}"
     if reference and not review:
         user = f"{user}\n{vectorplan.reference_block()}"
     if review:
         user = f"{user}\n{review}"
 
     def validate(obj):
-        return _validate_vector_ops(obj, canvas, instruction, measure, locale, reference)
+        if whole and isinstance(obj, dict) and isinstance(obj.get("svg"), str):
+            obj = {**obj, "ops": [*(obj.get("ops") or []), {"op": "draw_svg", "svg": obj["svg"]}]}
+        return _validate_vector_ops(
+            obj, canvas, instruction, measure, locale, reference, selected, unlisted
+        )
 
-    out = _structured(
-        system,
-        user,
-        validate,
-        selection,
-        max_output_tokens=VECTOR_MAX_OUTPUT_TOKENS,
-        images=images,
-        images_sent=images_sent,
-        images_unseen=images_unseen,
+    def ask(said: str) -> dict:
+        return _structured(
+            system,
+            said,
+            validate,
+            selection,
+            max_output_tokens=VECTOR_MAX_OUTPUT_TOKENS,
+            timeout_s=VECTOR_TIMEOUT_S,
+            images=images,
+            images_sent=images_sent,
+            images_unseen=images_unseen,
+        )
+
+    try:
+        out = ask(user)
+    except PlanFailure as exc:
+        # 图画得太细没写完：请它画简短些再给一次；中途断线（回答长、等得久时常见）：原样再问一次。不让整张图落空
+        again = {
+            "change_plan_too_large": f"{user}\n{svgdraw.SHORTER}",
+            "change_plan_model_failed": user,
+        }
+        if exc.code not in again or not whole or "<whole_figure>" not in user:
+            raise
+        _stop_if(stopped)
+        try:
+            out = ask(again[exc.code])
+        except PlanFailure as second:
+            # 一次断线、一次写太长：或连着两次断线，再给最后一次、请它写短些；连着两次写太长就停
+            if second.code not in again or second.code == exc.code == "change_plan_too_large":
+                raise
+            _stop_if(stopped)
+            out = ask(f"{user}\n{svgdraw.SHORTER}")
+    if whole and svgdraw.built_from_items(out, vectoredit.MAX_ADD_ITEMS):
+        # 没写 SVG、用一大批条目去拼整张图：写法难、常整批作废，拼成了也粗糙。请它换成 SVG 重画；没换成就照用第一版
+        _stop_if(stopped)
+        try:
+            redrawn = ask(f"{user}\n{svgdraw.AS_SVG}")
+        except PlanFailure as exc:
+            LOG.info("改图助手换成 SVG 重画那次没有回来，用第一版: %s", exc.code)
+        else:
+            if _draw_op(redrawn) or not out.get("ops"):
+                out = redrawn
+    broken = next(
+        (
+            u
+            for u in out.get("unhandled") or []
+            if isinstance(u.get("op"), dict) and u["op"].get("op") == "draw_svg"
+        ),
+        None,
     )
+    if whole and broken is not None:
+        # 整段 SVG 读不进来（多半是一处标签没写好）：只请它改那一处，不整张重画
+        _stop_if(stopped)
+        svg = _edited_svg(
+            str(broken["op"].get("svg") or ""),
+            instruction,
+            canvas,
+            [str(broken.get("hint") or broken["reason"])],
+            selection,
+        )
+        out = validate({"ops": [*out["ops"], {"op": "draw_svg", "svg": svg}]})
+        if not out["ops"]:
+            raise PlanFailure("change_plan_model_failed", "drawing unreadable")
+    drawn = _draw_op(out)
+    if drawn is not None:
+        return {**out, "drawing": {"svg": drawn["svg"]}}
     # 补丁写错形状（字段名、值的写法、条目键、id）被丢掉的：把丢掉的原写法与原因发回去，请模型改正后重给一次（只在第一轮、
     # 不带图时；看图修正那轮与参考图复刻不再加问）。新的一版「改写法能过的错」更少、收下的操作不更少才换上；再问失败照用第一版
     rejected = vectorplan.repairable(out.get("unhandled") or [])
     if rejected and review is None and not images:
+        shown = vectorplan.collapse_selection(out.get("ops") or [], selected, canvas)
+        bad = vectorplan.collapse_selection([u["op"] for u in rejected], selected, canvas)
         try:
             again = _structured(
                 system,
-                f"{user}\n{vectorplan.repair_block(out.get('ops') or [], rejected)}",
+                f"{user}\n{vectorplan.repair_block(shown, [{**u, 'op': one} for u, one in zip(rejected, bad)])}",
                 validate,
                 selection,
                 max_output_tokens=VECTOR_MAX_OUTPUT_TOKENS,
+                timeout_s=VECTOR_TIMEOUT_S,
             )
         except PlanFailure as exc:
             LOG.info("改图助手改正写法那次没有回来，用第一版: %s", exc.code)
@@ -3835,6 +4228,81 @@ def ask_vector_edits(
             ):
                 out = again
     return out
+
+
+def _draw_op(proposal: dict) -> dict | None:
+    """回包里收下的那条 `draw_svg`；没有 = None。"""
+    return next((op for op in proposal.get("ops") or [] if op.get("op") == "draw_svg"), None)
+
+
+def _stop_if(stopped: Callable[[], bool] | None) -> None:
+    if stopped is not None and stopped():
+        raise PlanFailure("change_plan_failed", "cancelled")
+
+
+def _edited_svg(
+    svg: str,
+    instruction: str,
+    canvas: dict,
+    found: list[str],
+    selection: dict | None,
+    images: list | None = None,
+    images_sent: list | None = None,
+) -> str:
+    """请模型逐处修改它写的那段 SVG（`svgdraw.revise_system`）→ 改后的整段；没有要改的就是原样。"""
+
+    def validate(obj):
+        if not isinstance(obj, dict) or not isinstance(obj.get("edits", []), list):
+            raise ValueError("revise shape")
+        return {"edits": obj.get("edits", [])}
+
+    def ask() -> dict:
+        return _structured(
+            svgdraw.revise_system(canvas.get("page")),
+            svgdraw.revise_prompt(svg, instruction, found, bool(images)),
+            validate,
+            selection,
+            max_output_tokens=VECTOR_MAX_OUTPUT_TOKENS,
+            timeout_s=VECTOR_TIMEOUT_S,
+            images=images,
+            images_sent=images_sent,
+        )
+
+    try:
+        got = ask()
+    except PlanFailure as exc:
+        if exc.code not in DRAW_RETRY_CODES:
+            raise
+        got = ask()
+    return svgdraw.apply_edits(svg, got["edits"])
+
+
+def revise_drawing(
+    drawing: dict,
+    first: dict,
+    instruction: str,
+    canvas: dict,
+    selection: dict | None = None,
+    locale: str | None = None,
+    images: list | None = None,
+    images_sent: list | None = None,
+) -> dict:
+    """整张图的「看图修正」：模型看着落好的样子逐处改它写的 SVG，没点到的地方一个字不动。
+
+    `first` 是第一版回包；没有要改的、改坏了、或量得出的毛病反而更多，原样还回 `first`。失败抛 `PlanFailure`（调用方用第一版）。"""
+    page = canvas.get("page")
+    before = svgdraw.findings(svgdraw.to_objects(drawing["svg"], page), page)
+    svg = _edited_svg(drawing["svg"], instruction, canvas, before, selection, images, images_sent)
+    if svg == drawing["svg"]:
+        return first
+    ops = [{**op, "svg": svg} if op.get("op") == "draw_svg" else op for op in first["ops"]]
+    new = _validate_vector_ops({"ops": ops}, canvas, instruction, None, locale)
+    if len(new["ops"]) < len(ops):
+        return first
+    after = svgdraw.findings(svgdraw.to_objects(svg, page), page)
+    if len(after) > len(before):
+        return first
+    return {**new, "unhandled": first["unhandled"], "drawing": {"svg": svg}}
 
 
 def ask_layout_arrange(
@@ -3897,6 +4365,8 @@ class Task:
     budget: int | None = None
     spent_unknown: bool = False
     sid: str | None = None
+    #: 随方案一起落盘的缩略图（`option-1` … → PNG 字节）；结构块方案有缩略图时才有
+    extra_images: dict = field(default_factory=dict)
     #: 落定时回调一次（`finish`，锁外）：批注重改的匿名统计（`prousage`）。被替代时交给接手的那一代，放弃的不调
     on_finish: Callable[["Task"], None] | None = field(default=None, repr=False)
 
@@ -4078,6 +4548,7 @@ def save(
     after_png: bytes,
     script_bytes: bytes | None = None,
     manifest: dict | None = None,
+    extra_images: dict | None = None,
 ) -> None:
     """方案落盘：先写进同级临时目录再整体改名（读的人要么看到完整的一份，要么看不到）。
     `manifest`：脚本方案「修改后」那张图的元素表（批注点选用，`manifest_of` 读）；过大就不存。"""
@@ -4091,6 +4562,9 @@ def save(
     try:
         (tmp / "before.png").write_bytes(before_png)
         (tmp / "after.png").write_bytes(after_png)
+        for name, data in (extra_images or {}).items():
+            if OPTION_IMAGE.fullmatch(name) and len(data) <= MAX_PNG_BYTES:
+                (tmp / f"{name}.png").write_bytes(data)
         if script_bytes is not None:
             (tmp / CANDIDATE_FILE).write_bytes(script_bytes)  # 方案目录里的候选副本，不是用户脚本
         if isinstance(manifest, dict):
@@ -4122,7 +4596,10 @@ def publish(
         if task.cancelled or task.superseded:
             return False
         if script_bytes is None:
-            save(project, plan, before_png, after_png)
+            if task.extra_images:
+                save(project, plan, before_png, after_png, extra_images=task.extra_images)
+            else:
+                save(project, plan, before_png, after_png)
         elif manifest is None:
             save(project, plan, before_png, after_png, script_bytes)
         else:
@@ -4143,7 +4620,9 @@ def load(project: str, plan_id: str) -> dict | None:
 
 
 def image_path(project: str, plan_id: str, which: str) -> Path | None:
-    if which not in IMAGE_NAMES or load(project, plan_id) is None:
+    if (which not in IMAGE_NAMES and OPTION_IMAGE.fullmatch(which) is None) or load(
+        project, plan_id
+    ) is None:
         return None
     p = plan_dir(project, plan_id) / f"{which}.png"
     return p if p.is_file() and not p.is_symlink() else None

@@ -3,6 +3,13 @@ export default interface Resources {
   "ai": {
     "changePlan": {
       "answer": {
+        "changed": {
+          "again": "重新回答",
+          "figure": "图已修改，本回答基于修改前的图。",
+          "figureData": "图已修改：下方数据已更新，结论仍基于修改前的图。",
+          "standard": "出版规范已更换，本回答基于原规范。",
+          "standardData": "出版规范已更换：下方数据已更新，结论仍基于原规范。"
+        },
         "confirm": "确定",
         "fit": {
           "double": "双栏",
@@ -28,6 +35,51 @@ export default interface Resources {
           "unset": "未规定"
         },
         "recommended": "推荐",
+        "relations": {
+          "axis": {
+            "fix": "改成「{{name}}」的颜色",
+            "say": "把{{side}}的标签和刻度改成「{{name}}」的颜色",
+            "title": "{{side}}用了「{{with}}」的颜色，它的数据是「{{name}}」"
+          },
+          "condition": {
+            "fix": "统一成子图 {{from}} 的样式",
+            "say": "把子图 {{to}} 里「{{name}}」的{{props}}改成与子图 {{from}} 一致",
+            "title": "「{{name}}」在子图 {{from}} 与子图 {{to}} 里{{props}}不同"
+          },
+          "dataSide": "数据",
+          "errorbar": {
+            "fix": "改成「{{name}}」的颜色",
+            "say": "把「{{name}}」的误差棒改成「{{name}}」自己的颜色",
+            "title": "「{{name}}」的误差棒用了「{{with}}」的颜色"
+          },
+          "errorbarSide": "误差棒",
+          "legend": {
+            "fix": "改成与数据一致",
+            "say": "把图例「{{name}}」的样式改成与数据一致",
+            "title": "图例「{{name}}」与数据的{{props}}不同"
+          },
+          "legendSide": "图例",
+          "more": "另有 {{n}} 处",
+          "ok": {
+            "colorbar": "色条范围覆盖全部数据",
+            "errorbar": "误差棒都与所属数据同色",
+            "legend": "图例都与数据一致"
+          },
+          "panel": "子图 {{n}}",
+          "props": {
+            "color": "颜色",
+            "linestyle": "线型",
+            "marker": "标记",
+            "style": "样式"
+          },
+          "seePlan": "查看方案：{{fix}}",
+          "side": {
+            "bottom": "下轴",
+            "left": "左轴",
+            "right": "右轴",
+            "top": "上轴"
+          }
+        },
         "sketch": {
           "data": "原始数据",
           "errBand": "误差带",
@@ -41,6 +93,7 @@ export default interface Resources {
         },
         "tuneDown": "减小",
         "tuneSample": "字",
+        "tuneStop": "取消预览",
         "tuneUp": "增大",
         "useColormap": "把色条的色带换成 {{name}}",
         "usePalette": "把配色换成 {{name}}（{{colors}}）",
@@ -392,6 +445,7 @@ export default interface Resources {
           "out_of_range": "值超出范围，这次没动",
           "panel_transformed": "这张图旋转或翻转过，只能按外框放，这次没动",
           "provenance_data": "这条统计标注要有数据才能核，这里没有，这次没动",
+          "selection_too_large": "其余 {{count}} 个对象暂未修改，可分批选中",
           "too_many_steps": "一次最多改 {{max}} 步，其余 {{count}} 步这次没动",
           "unknown_object": "找不到对应的对象，这次没动",
           "unknown_ref": "标注指向的图或元素不存在，这次没动"
@@ -505,6 +559,7 @@ export default interface Resources {
         "screenshotSent": "截图会发给你连接的 AI，Tavotto 不保存。",
         "screenshotSentTitle": "画图时，每一轮画好后这一块画布的截图会发给你连接的 AI，它才能看图修改；截图只在这次会话里使用，Tavotto 不会另外保存或上传。",
         "style": "样式",
+        "subjectMany": "{{first}}等 {{count}} 个对象",
         "toPath": "转为路径",
         "ungroup": "取消编组",
         "unmeasured": "{{panels}}这次没量成，标注先按图框放",
@@ -553,6 +608,32 @@ export default interface Resources {
       "copied": "已复制",
       "copy": "复制代码",
       "plain": "代码"
+    },
+    "confirm": {
+      "canvasChanged": "确认之前画布有改动，所以没有上传。如仍需要，请重新告诉助手。",
+      "envNote": "之后每次运行都会带上。",
+      "envTitle": "为这个项目的脚本设置环境变量？",
+      "notSend": "暂不发送",
+      "notSet": "暂不设置",
+      "notShare": "暂不生成",
+      "notUpdate": "暂不更新",
+      "nothingChanged": "等待确认超过 10 分钟，已自动取消，没有做任何改动。如仍需要，请重新告诉助手。",
+      "nothingSent": "等待确认超过 10 分钟，已自动取消，没有发送任何内容。如仍需要，请重新告诉助手。",
+      "openCanvas": "这张图不在当前画布上。请先打开它所在的画布，再确认。",
+      "otherPage": "这次操作是在另一个浏览器里发起的。请回到那里确认，也可以在这里取消。",
+      "preview": "要上传的画面",
+      "previewFailed": "没能生成要上传的画面，所以没有上传。请重新告诉助手，再试一次。",
+      "replyNote": "拿到审阅链接的人都能看到。",
+      "replyTitle": "把这条回复发给{{author}}？",
+      "send": "发送",
+      "set": "设置",
+      "share": "生成链接",
+      "shareTitle": "为这张图生成审阅链接？",
+      "titleNote": "标题：{{title}}",
+      "update": "更新链接",
+      "updateTitle": "用当前画面更新审阅链接「{{title}}」？",
+      "uploadNote": "只上传画面，脚本和数据不出本机。拿到链接的人都能看到。",
+      "waiting": "等待你确认"
     },
     "dataChat": {
       "answerPlaceholder": "回答上面的问题；点「结束」回到改图",
@@ -708,6 +789,10 @@ export default interface Resources {
         "selected": "已选 {{count}} 个",
         "showDone": "查看素材",
         "stop": "停止"
+      },
+      "blocks": {
+        "lead_other": "这张工作表里有 {{count}} 块数据可以绘图，请选择一块。",
+        "row": "数据块"
       },
       "candidate": {
         "bar_err": {
@@ -944,6 +1029,7 @@ export default interface Resources {
         "reconnect": "重新连接"
       },
       "list": {
+        "blocks_other": "{{count}} 块数据",
         "connect": "连接数据文件夹",
         "empty": "项目里还没有数据文件",
         "fileMeta": "{{rows}} 行 · {{columns}} 列",
@@ -1178,18 +1264,21 @@ export default interface Resources {
       "unchanged_other": "未改动 {{count}} 行",
       "zoomTip": "放大查看完整 diff"
     },
+    "draw": {
+      "cardApplied": "已放入画布",
+      "cardSummary": "每个部分都可以继续修改",
+      "cardTitle": "机理图",
+      "entry": "绘制机理图",
+      "entryEarly": "绘制机理图 · {{pro}} 超前体验",
+      "hint": "写下主题与要点，推荐选用智能程度较高的模型。",
+      "ownAi": "{{agent}} 暂不支持绘制机理图，请使用你的 AI 订阅。",
+      "placeholder": "例如：锂离子电池充放电时，离子与电子的流向",
+      "title": "想画一张什么图？",
+      "useOther": "改用 {{name}}"
+    },
     "duration": {
       "minutes": "{{m}}m {{s}}s",
       "seconds": "{{value}}s"
-    },
-    "effortDesc": {
-      "high": "多步修改、需要推敲的布局",
-      "low": "简单调整，几秒出结果",
-      "max": "最仔细，耗时与额度明显更多",
-      "medium": "平衡速度与质量",
-      "minimal": "只做最直接的改动，最快",
-      "ultra": "比「极高」更进一步，耗时与额度最多",
-      "xhigh": "比「高」更深入，耗时与额度更多"
     },
     "effortLabel": {
       "high": "高",
@@ -1243,8 +1332,15 @@ export default interface Resources {
       "snapshotClearedShort": "已清理",
       "state": {
         "changed": "有改动",
+        "envSet": "设置了环境变量",
         "exported": "导出了文件",
         "layoutChanged": "修改了排版",
+        "layoutRunSettingsChanged": "修改了排版和运行参数",
+        "replySent": "发送了回复",
+        "reviewShared": "生成了审阅链接",
+        "reviewUpdated": "更新了审阅链接",
+        "runSettingsChanged": "修改了运行参数",
+        "runSettingsChangedExported": "修改了运行参数，导出了文件",
         "unchanged": "没有改动"
       },
       "title": "任务历史",
@@ -1386,6 +1482,7 @@ export default interface Resources {
       "vectorPlaceholder_other": "想怎么改选中的 {{count}} 个对象？"
     },
     "process": {
+      "notCompleted": "未完成",
       "thought": "已思考 {{duration}}",
       "thoughtNoTime": "已思考"
     },
@@ -1395,6 +1492,8 @@ export default interface Resources {
       "figure": "整张图"
     },
     "session": {
+      "actionSep": "，",
+      "andDid": "{{head}}，{{items}}",
       "answering": "正在回答…",
       "correcting": "上一版没通过写回前检查，正在自动修正…",
       "dataFigureDone": "已新建脚本 {{script}}",
@@ -1403,15 +1502,31 @@ export default interface Resources {
       "dataFigurePartial": "已新建脚本 {{script}}，部分行没有画出",
       "dataFigureRunning": "正在读取数据并出图…",
       "dataFigureUnconfirmed": "结果未确认",
+      "did": {
+        "envSet": "设置了环境变量",
+        "replySent": "发送了回复",
+        "reviewShared": "生成了审阅链接",
+        "reviewUpdated": "更新了审阅链接"
+      },
       "doneChanged": "改动已写入脚本",
       "doneExported": "已完成，导出了文件",
       "doneLayout": "已完成，修改了排版",
+      "doneLayoutRunSettings": "已完成，修改了排版和运行参数",
       "doneNoChange": "已完成，脚本没有变化",
+      "doneRunSettings": "已完成，修改了运行参数",
+      "doneRunSettingsExported": "已完成，修改了运行参数，导出了文件",
+      "doneWith": "已完成，{{items}}",
       "restoredNote": "已接回仍在运行的任务；此前的输出不再显示，结束后会更新结果。",
       "reverted": "已回滚，脚本已恢复到修改前。",
       "revertedStatus": "已回滚助手的修改，正在重建图…",
       "round": "第 {{n}} 轮",
       "running": "正在修改脚本…",
+      "sentButFailed": {
+        "envSet": "环境变量已经设置，但任务没有全部完成。无需重复设置。",
+        "replySent": "回复已经发出，但任务没有全部完成。无需重复发送。",
+        "reviewShared": "审阅链接已经生成，但任务没有全部完成。无需重复生成。",
+        "reviewUpdated": "审阅链接已经更新，但任务没有全部完成。无需重复更新。"
+      },
       "stalled": "AI 已经 {{seconds}} 秒没有动静",
       "steps": {
         "edit": "改脚本",
@@ -1447,6 +1562,7 @@ export default interface Resources {
       "aiFailed": "AI 任务失败",
       "aiLayoutChanged": "助手已完成，排版已修改",
       "aiNoChange": "助手已完成，脚本没有改动",
+      "aiRunSettingsChanged": "已完成，修改了运行参数",
       "aiSuperseded": "这条指令已被改写后的新指令取代，不会再执行。",
       "aiTaskFailedChanged": "助手已修改脚本，但核对没通过，可以回滚",
       "aiTaskPartial": "助手已修改脚本，部分检查没能完成",
@@ -1465,6 +1581,52 @@ export default interface Resources {
       "timeout": "超时"
     },
     "tabLabel": "助手",
+    "toolName": {
+      "append_file": "续写脚本",
+      "ask_user": "提出问题",
+      "check": "检查改动结果",
+      "create_file": "新建脚本",
+      "edit_file": "修改脚本",
+      "finish": "完成任务",
+      "get_journal_facts": "查期刊要求",
+      "inspect_data": "查看数据结构",
+      "layout_annotate_apply": "添加标注",
+      "layout_annotate_plan": "拟定标注",
+      "layout_annotate_undo": "撤销标注",
+      "layout_arrange_apply": "应用排列",
+      "layout_arrange_plan": "拟定排列",
+      "layout_edit_apply": "应用排版改动",
+      "layout_edit_plan": "拟定排版改动",
+      "layout_edit_reference": "查阅排版写法",
+      "layout_export": "导出排版",
+      "layout_preflight": "检查排版",
+      "layout_render": "查看版面画面",
+      "layout_scene": "读取排版",
+      "layout_story": "读取版面概况",
+      "list_dir": "查看文件夹",
+      "list_journals": "查看期刊列表",
+      "look_table": "查看表格",
+      "mechanism_catalog": "查看机理图素材",
+      "propose_figures": "提出出图方案",
+      "read_file": "读取文件",
+      "read_image": "查看图片",
+      "reference_attach": "载入参考图",
+      "reference_finish": "核对复现结果",
+      "reference_outline": "梳理参考图结构",
+      "reply_review": "回复审阅意见",
+      "report_journal_issue": "打开期刊反馈窗口",
+      "resolve_review": "标记意见已处理",
+      "review_feedback": "读取审阅意见",
+      "run_python": "运行代码",
+      "run_settings_apply": "应用运行参数",
+      "run_settings_plan": "拟定运行参数",
+      "run_settings_undo": "撤销运行参数",
+      "sample_file": "抽看数据内容",
+      "share_review": "生成审阅链接",
+      "suggest_plan": "列出改进建议",
+      "suggest_status": "查看建议处理情况",
+      "write_file": "写入脚本"
+    },
     "trace": {
       "agent": {
         "builtin": "内置执行器",
@@ -2528,9 +2690,7 @@ export default interface Resources {
         "legend": {
           "lead": "图例遮挡了数据曲线。",
           "opt0": "右下角",
-          "opt0Hint": "坐标区内右下方的空白处",
           "opt1": "下方居中",
-          "opt1Hint": "坐标区内下方中部的空白处",
           "rest": "请为图例选择一个不遮挡数据的位置。"
         },
         "live": {
@@ -2607,7 +2767,6 @@ export default interface Resources {
       "contents": "画布 {{canvases}} · 资源 {{resources}} · 图像归档 {{snapshots}}",
       "continueEditing": "继续编辑",
       "dependencies": "运行依赖尚未全部确认；安装不会自动运行包内脚本。",
-      "description": "先检视资源，再安装到新项目；打开时保留原来的排版。",
       "destination": "新项目目录",
       "documentPending": "排版正文的保存尚未确认。打开项目后将通过原保存流程写入工作副本。",
       "entry": "安装项目包到新目录…",
@@ -2618,7 +2777,6 @@ export default interface Resources {
       "installedAt": "资源已安装到",
       "installing": "正在安装资源。关闭窗口会停止后续打开，安装结果仍会保留。",
       "missing_other": "包中缺少 {{count}} 个资源，请补齐后重新导出。",
-      "newDirectory": "填写尚不存在的完整目录路径。",
       "openInstalled": "打开已安装项目",
       "opening": "正在打开项目并保存工作副本…",
       "pickParent": "选择新项目的上级目录",
@@ -3120,6 +3278,10 @@ export default interface Resources {
           "line": "一张图的样式，点一下套到其他图",
           "name": "样式刷"
         },
+        "diagram": {
+          "line": "从零画一整张，超前体验",
+          "name": "机理图绘制"
+        },
         "quickLayout": {
           "line": "几张图，排成一版",
           "name": "一键排版"
@@ -3570,7 +3732,6 @@ export default interface Resources {
       "manageForget": "删除",
       "manageForgetStaged": "保存时删除这个答案",
       "manageForgetUndo": "撤销",
-      "manageIntro": "改好答案或标记删除后点「保存并重新运行」，脚本只重新运行一次。",
       "manageNoPrompt": "第 {{index}} 个问题（读取标准输入）",
       "managePrompt": "第 {{index}} 个问题：{{prompt}}",
       "manageRerunFailed": "{{script}} 重新运行失败（{{configs}}）；其余配置已照常运行",
@@ -4058,6 +4219,7 @@ export default interface Resources {
         "needsAuth": "需要重新登录",
         "needsInstall": "需先安装",
         "other": "其他兼容接口…",
+        "otherRow": "其他兼容接口",
         "probe": {
           "no_model": "没有这个模型",
           "quota": "额度用完了",
@@ -4700,7 +4862,7 @@ export default interface Resources {
         },
         "lastChecked": "上次检查：{{time}}",
         "lastCheckedNoUpdate": "{{time}} · 没有新版本",
-        "lastCheckedUnknown": "尚未检查，无法判断是不是最新",
+        "lastCheckedUnknown": "尚未检查",
         "manualDownload": "连不上更新服务时，也可以从 Releases 手动下载",
         "methodSource": "源码检出。升级用 git pull。",
         "notesTitle": "更新内容",
@@ -5009,7 +5171,7 @@ export default interface Resources {
       "neverTitle": "绝不发送",
       "policy": "隐私政策",
       "reconsentDelta": "新增四项：AI 修复、数据出图、{{pro}} 功能与脚本运行的结果；只含类别、代码、数量与分档，AI 修复另含常见公开软件包的名称和版本号；不含文件名、路径、图中文字和数据。",
-      "reconsentDeltaOne": "比上次多了一项：记录批注重改、机理图与外部审阅这三项 {{pro}} 功能的使用次数、是否完成与耗时分档；不含批注、链接、文件名、图中文字和数据。",
+      "reconsentDeltaOne": "比上次多了一项：记录批注重改与外部审阅这两项 {{pro}} 功能的使用次数、是否完成与耗时分档；不含批注、链接、文件名、图中文字和数据。",
       "sendsErrorSummary": "你主动反馈问题时附带的错误摘要（不含内容）",
       "sendsFeatures": "你使用了哪些功能",
       "sendsOutcome": "投稿前检查和导出的结果",
@@ -5255,7 +5417,7 @@ export default interface Resources {
       "attachment_invalid": "这个文件附不上，换一个试试。",
       "attachment_too_large": "文件太大了，单个附件最多 25 MB。",
       "backend_retired": "环境变量 TAVOTTO_RENDER_BACKEND={{value}} 指向已退役的 PyMuPDF 渲染后端。去掉这个变量即用默认渲染后端。",
-      "backend_unavailable": "渲染后端不可用（依赖或字体缺失）：{{reason}}。请重新安装。",
+      "backend_unavailable": "渲染后端不可用（依赖或字体缺失），请重新安装。",
       "backend_unknown": "环境变量 TAVOTTO_RENDER_BACKEND={{value}} 不是可用的渲染后端。去掉这个变量即用默认渲染后端。",
       "bad_background": "无法识别背景设置：{{value}}。",
       "bad_filename": "文件名无法使用：{{reason}}。换一个再试。",
@@ -5577,12 +5739,16 @@ export default interface Resources {
       "origin_copy_page_failed": "图页 {{page}} 未能保存。",
       "origin_copy_page_unready": "图页 {{page}} 还在绘制，请稍后再保存。",
       "origin_copy_scale_tick_length": "有些设置 Origin 只能存为最接近的值，请先预览再保存。",
+      "origin_copy_scale_tick_width": "有些设置 Origin 只能存为最接近的值，请先预览再保存。",
+      "origin_copy_scale_ticks": "有些设置 Origin 只能存为最接近的值，请先预览再保存。",
+      "origin_copy_sector_labels": "有些设置 Origin 只能存为最接近的值，请先预览再保存。",
+      "origin_copy_sector_size": "有些设置 Origin 只能存为最接近的值，请先预览再保存。",
       "origin_copy_shared_conflict": "两张图对同一工程数据做了不同修改，请统一后再保存。",
       "origin_copy_symbol_layout": "有些设置 Origin 只能存为最接近的值，请先预览再保存。",
       "origin_copy_text_opacity": "有些设置 Origin 只能存为最接近的值，请先预览再保存。",
       "origin_copy_title_layout": "有些设置 Origin 只能存为最接近的值，请先预览再保存。",
       "origin_copy_title_position": "有些设置 Origin 只能存为最接近的值，请先预览再保存。",
-      "origin_copy_unavailable": "未能保存 Origin 副本。",
+      "origin_copy_unavailable": "未能保存 Origin 副本，编辑仍在，可先保存排版。",
       "origin_copy_viewport": "有些设置 Origin 只能存为最接近的值，请先预览再保存。",
       "origin_import_source_invalid": "这份 Origin 工程的原件引用无效。",
       "origin_import_source_unavailable": "当前工作区中找不到对应的 Origin 工程原件。",
@@ -6827,7 +6993,6 @@ export default interface Resources {
       "safeAreaTip": "仅作参考，不影响导出",
       "show": "显示",
       "singleEdit": "单图编辑",
-      "singleNote": "按原图尺寸，不缩放",
       "size": "尺寸",
       "sizeMeta": "{{w}} × {{h}} mm",
       "snap": "自动对齐",
@@ -6922,7 +7087,6 @@ export default interface Resources {
       "legendAnchorX": "锚点 x（容器分数）",
       "legendAnchorY": "锚点 y（容器分数）",
       "legendBestShort": "自动",
-      "legendCustomHint": "图例在自定义位置；选任一预设即可复位。",
       "legendOutside": {
         "bottomCenter": "下方居中",
         "leftCenter": "左侧中",
@@ -6932,7 +7096,6 @@ export default interface Resources {
         "topCenter": "上方居中"
       },
       "legendOutsideAria": "图外位置",
-      "legendOutsideOverflowHint": "放到外面可能超出图幅，检查会提示。",
       "legendPositionWithin": "相对{{label}}",
       "legendPreviewAria": "位置示意：容器边界与图例的落点",
       "resetDiagram_other": "恢复刻度与边框到脚本（{{count}} 项）",
@@ -7628,6 +7791,7 @@ export default interface Resources {
     "pinnedAria": "右栏常驻，点击改为自动收起",
     "prop": {
       "alpha": "不透明度",
+      "angular_axis_position": "内圈角轴位置",
       "arrow_color": "箭头颜色",
       "arrow_head": "箭头大小",
       "arrow_width": "箭头线宽",
@@ -7656,6 +7820,7 @@ export default interface Resources {
       "color": "颜色",
       "columnspacing": "列间距",
       "direction": "刻度朝向",
+      "ecolor": "误差棒颜色",
       "edgecolor": "描边色",
       "elev": "俯仰角",
       "endpoints_frac": "位置",
@@ -8059,6 +8224,7 @@ export default interface Resources {
       "color": "颜色",
       "font": "字体",
       "fontFromGeneric": "来自脚本里的「{{generic}}」字体设置",
+      "fontMissingDrawn": "本机未安装此字体，图中实际使用 {{face}}。",
       "fontMissingHint": "这台电脑没装这个字体，图上用的是别的字体。",
       "fontMissingTag": "（未安装）",
       "fontNoMatch": "没有匹配的字体",
@@ -8585,13 +8751,17 @@ export default interface Resources {
       "originBoxLayout": "{{names}} 保留了原始观测值和工程中的箱线统计值。散点的横向抖动和部分线条样式为近似显示。",
       "originCaptionDefaults": "「{{names}}」的部分自动标题按第一条曲线取列。若 Origin 页面为标题指定了另一条曲线，请核对这些文字。",
       "originCentroidSymbol": "{{names}} 已还原各组的散点和质心连线。独立的质心标记保存在 Origin 工程中，当前画布仅显示连线的交点。",
+      "originColorbarStyleDefaults": "{{names}} 的色条宽度、刻度样式和标题字体使用近似值。",
       "originDensityEstimate": "{{names}} 的点色根据三元数据重新估算。修改数据后会重新计算，颜色可能与 Origin 有差异。",
       "originDrawingOverlays": "{{names}} 中的部分绘图对象保留在 Origin 工程内，当前画布尚未显示这些对象。",
       "originEstimatedBarWidth": "{{names}} 的柱宽由柱子中心间距估算。",
       "originNumericDateAxes": "「{{names}}」含日期轴。当前画布使用工程中的天数绘图，日期标签和日历刻度间距尚未还原。",
       "originRangeControls": "「{{names}}」的选区可拖动和拉宽，细节图和日期说明会随之更新。播放、预设时段和自动切换刻度模式需要在 Origin 中操作。",
+      "originRasterDisplays": "{{names}} 已按工程灰度范围显示。",
       "originReferenceLines": "{{names}} 的参考线标签已导入，参考线本身仅保存在 Origin 工程中。",
       "originStackLabels": "{{names}} 的叠放曲线已按工程中的组间距放置。曲线末端标签可在 Origin 工程中查看。",
+      "originStoredBoxStatistics": "「{{names}}」的箱线沿用原统计值，改数据仅更新散点。",
+      "originStoredHistogramCounts": "「{{names}}」的直方图沿用工程保存的计数，改数据后按工作表重算。",
       "originSurfaceAppearances": "{{names}} 已读取工程中的高程矩阵、视角和配色。曲面明暗和投影刻度文字大小与 Origin 可能有差异。",
       "originTableAppearance": "「{{names}}」中的报表保留原结果，改数据不会重算。",
       "originTextAppearance": "请核对「{{names}}」的文字外观。部分文字使用了近似样式或保留了 Origin 格式代码。",
@@ -8650,22 +8820,21 @@ export default interface Resources {
     "chartBind": {
       "addSeries": "再加一条",
       "apply": "绑定计算图表",
-      "axesHint": "填原图坐标轴两端的刻度值",
       "axesNodes": "要替换的轴区域节点（每行一个）",
       "axesNodesHelp": "选择原图中的轴、刻度和标签区域；这些区域会按数据重算。未选择的注释与装饰保持原样。",
-      "axesRead": "已从原图读出，核对一下就行",
       "axesReadOne": "{{read}} 轴已从原图读出，{{todo}} 轴请填两端的刻度值",
       "axis": {
         "x": "X 轴校准（两个参考值）",
         "y": "Y 轴校准（两个参考值）"
       },
       "beforeUpgrade": "计算图表升级前（{{time}}）",
+      "binGridTitle": "分箱矩阵",
+      "binMatrixTitle": "分箱矩阵 · {{rows}} × {{cols}}",
       "cancel": "取消",
       "categorical": "类别轴",
       "categoriesCol": "类别数据列",
-      "colorbarNode": "色条区域节点",
+      "colorbarNode": "色条",
       "columnDifference": "{{result}} = {{left}} − {{right}}。修改任一输入列后，差值会自动更新。",
-      "columnsFound_other": "已读入 {{count}} 行 · {{columns}}",
       "computed": "重算预览",
       "confirm": "应用到图上",
       "confirmFailed": "这次没有写入计算图表：{{error}}",
@@ -8683,9 +8852,13 @@ export default interface Resources {
       "firstValue": "参考数值 1",
       "generating": "正在计算…",
       "gridData": "网格数据（每行一行数值）",
+      "gridLabels": "单元格标签（用制表符分列）",
+      "gridTitle": "数值矩阵",
+      "invalidCell": "请输入有效数值，或用 NA 表示缺测。",
       "kind": {
         "band": "区间带",
         "bar": "柱图",
+        "contour": "填色等值线",
         "errorbar": "误差棒",
         "image": "热图 / 网格",
         "line": "折线",
@@ -8709,22 +8882,26 @@ export default interface Resources {
         "removeEntry": "移除条目",
         "title": "图例区域（重算后的条目跟随各自的系列）"
       },
+      "manualBinning": "柱高对应下方矩阵数值，修改单元格即可调整。",
+      "matrixCells": "数值矩阵 · {{rows}} × {{cols}}",
+      "matrixColumn": "列",
+      "matrixRow": "行",
+      "matrixValue": "值",
+      "matrixValueHelp": "填 NA 表示缺测",
       "menu": "用数据重算这张图",
+      "minSectorLabelPercent": "标签下限",
+      "minSectorLabelPercentHelp": "占比低于此值的扇区不显示标签",
       "more": "更多设置",
       "nodesLabel": "节点数",
       "numeric": "数值轴",
       "original": "原图",
       "otherBoundary": "另一条 Y 边界",
       "otherMarks": "其他图元",
-      "panelBindings": "各面板使用的数据列",
-      "panelColumns": "面板 {{panel}} · {{columns}}",
-      "panelInspector": "在画布上选中坐标轴、曲线或图例即可编辑。",
+      "paletteSlot": "调色板第 {{index}} 色",
       "pasteFirst": "先粘贴数据",
       "pickColumn": "选一列",
       "preview": "预览效果",
-      "previewHere": "填好右边，点「预览效果」在这里对照",
       "previewNeeds": "先粘贴数据并选好 X、Y 列",
-      "previewReady": "点「预览效果」在这里对照",
       "rect": "绘图区（x y 宽 高）",
       "rectHeight": "绘图区高度",
       "rectWidth": "绘图区宽度",
@@ -8734,17 +8911,28 @@ export default interface Resources {
       "restoredHelp": "数据、坐标轴与系列已预填。检查对照预览，确认后应用到当前图。",
       "restoredTitle": "已从图里读出上次的数据，核对后即可应用",
       "retryScene": "重新读取原图",
+      "ringGap": "环间距",
+      "ringGapHelp": "占环厚的百分比",
+      "ringHole": "中心孔",
+      "ringHoleHelp": "占外半径的百分比",
+      "ringLayout": "绘图区 {{panel}} 的圆环",
+      "rootPalette": "一级分类配色",
+      "savedBoxStatistics": "部分组的箱线沿用原统计值，改数据仅更新散点。",
       "scale": "轴尺度",
       "scaleLinear": "线性",
       "scaleLog": "对数",
       "secondPosition": "参考位置 2（轴比例）",
       "secondValue": "参考数值 2",
+      "sectorRadius": "外半径",
+      "sectorRadiusHelp": "占绘图区内切圆的百分比",
+      "sectorSweep": "扇区总角度",
       "series": "系列（节点 / x 列 / y 列）",
       "seriesNode": "原图里的线",
       "seriesType": "系列类型",
       "stepAxes": "对上原图的坐标轴",
       "stepData": "粘贴数据",
       "stepSeries": "选要重算的线",
+      "tableSize": "{{rows}} 行 · {{cols}} 列",
       "tag": {
         "axis": "坐标轴",
         "group": "组合",
@@ -8760,7 +8948,8 @@ export default interface Resources {
       "worksheetHeaders": "工作表列信息",
       "xColumn": "X 列",
       "xKind": "X 轴类型",
-      "yColumn": "Y 列"
+      "yColumn": "Y 列",
+      "zColumn": "Z 列"
     },
     "confirm": {
       "docLossBody": "浏览器存储不可用或已满，切换后无法从「本机最近的排版」取回。仍要继续吗？",
@@ -9278,6 +9467,10 @@ export default interface Resources {
       "widthPrefix": "宽 "
     },
     "palettePanel": {
+      "copyAll": "复制全部",
+      "copyColor": "复制 {{color}}",
+      "copyColorHint": "{{color}} · 点击复制",
+      "copyPalette": "复制配色",
       "dropNeutral": "取消中性",
       "figures_other": "{{count}} 张图",
       "groupCount_other": "{{count}} 组",
@@ -9345,7 +9538,8 @@ export default interface Resources {
       "stale": "脚本已更新",
       "stop": "停止",
       "stopHint": "停止本次构建，之后可重新运行。",
-      "stopped": "已停止"
+      "stopped": "已停止",
+      "tunePreview": "预览，尚未应用"
     },
     "pathfinder": {
       "blockedEmbedded": "在这里用不了，请在 Tavotto 桌面版或浏览器里打开",
@@ -9408,6 +9602,8 @@ export default interface Resources {
         "confirm": "修复",
         "confirmOutside": "允许运行",
         "decline": "取消",
+        "envClearTitle": "要清除这个项目脚本的环境变量吗？之后每次运行都会生效，可以撤销。",
+        "envTitle": "为这个项目的脚本设置环境变量？之后每次运行都会带上，可以撤销。",
         "failed": {
           "auth": "AI 密钥无效，请在设置中检查",
           "budget": "AI 在限定的步数内没能修好",
@@ -10278,7 +10474,7 @@ export default interface Resources {
     },
     "runtimePanel": {
       "placeholder": "由脚本生成的图",
-      "placeholderHint": "双击即可编辑，会运行 {{script}} 重新生成。"
+      "placeholderHint": "双击即可编辑"
     },
     "save": {
       "conflict": "排版已在别处改过，这次没存上。",
@@ -10418,7 +10614,6 @@ export default interface Resources {
       "runAria": "运行 {{script}} 并发现图",
       "runShort": "运行",
       "running": "正在运行脚本…",
-      "runtimeNamesNote": "输出名称只能在运行后确定",
       "scriptErrorAt": "{{error}}（第 {{line}} 行）",
       "starting": "正在启动渲染环境…",
       "syntaxError": "脚本存在语法错误",
@@ -10491,7 +10686,7 @@ export default interface Resources {
       "welcomeChoose": "选择要添加的图…",
       "welcomeChooseTitle": "选择要添加的图",
       "welcomeMore_other": "以及另外 {{count}} 张",
-      "welcomeNote_other": "添加后即可排版与编辑。尚未生成的 {{count}} 张图将在后台绘制。",
+      "welcomeNote_other": "尚未生成的 {{count}} 张图将在后台绘制。",
       "welcomeOpen": "打开",
       "welcomePendingNote": "所选图将在添加后自动生成并放入画布",
       "welcomeTitle_other": "此文件夹包含 {{count}} 张图"
@@ -10676,7 +10871,7 @@ export default interface Resources {
       "groupText": "文字",
       "italicOf": "{{row}}倾斜",
       "journalAdjust": "参考记录调整",
-      "journalAdjusted": "已参考 {{journal}} 的记录调整样式，可撤销",
+      "journalAdjusted": "已参考 {{journal}} 的记录调整，可撤销",
       "journalAnnotation": "画布文字",
       "journalMismatch": "可根据 {{journal}} 的记录调整 {{count}} 项",
       "journalProp": {
@@ -10863,6 +11058,7 @@ export default interface Resources {
       "previewOriginColumns": "预览 Origin 效果",
       "previewOriginDrawings": "预览 Origin 效果",
       "previewOriginLegend": "预览 Origin 效果",
+      "previewOriginSectorLabels": "预览 Origin 效果",
       "previewOriginSolidText": "预览 Origin 效果",
       "previewOriginSymbols": "预览 Origin 效果",
       "projectDocuments": "项目里的排版",
