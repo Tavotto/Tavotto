@@ -159,8 +159,11 @@ export function useFailureCardCovers(panelId: string): boolean {
     // 没装这张卡的应用（试用版、MCP 内嵌画布）：属性栏是唯一说得出失败的地方
     if (!s.mounted) return false
     const top = visibleFailureGroups(s.groups, s.dismissed)[0]
-    if (!top || !top.panels.some((p) => p.panel.id === panelId)) return false
+    const own = top?.panels.find((p) => p.panel.id === panelId)
+    if (!top || !own) return false
     const r = top.lead.render
+    // 同组只看错误码与原因：脚本或调用栈不同的那张，卡上的「复制详情」与 AI 修复都不是它的
+    if (own.panel.script !== top.lead.panel.script || own.render.traceback !== r.traceback) return false
     if (r.workdirHint || (WORKDIR_CODES as readonly string[]).includes(r.code ?? '')) return false
     const { kind } = actionOf(top)
     return kind === 'ai' || kind === 'retry'
