@@ -1317,11 +1317,12 @@ def panel_columns(s: adf.DataSummary, ys: list[str] | tuple[str, ...]) -> tuple[
     units = [_unit_of(c, s) for c in ys]
     if conventions.decision_curve(ys):  # 各条都是净获益，同一格才能比
         return (0,) * len(ys)
-    if all(units):
+    listed = any(adf.unit_key(c) or s.col_units.get(c) for c in ys)  # 后缀 / 单位行里的单位
+    if all(units) and (listed or len(set(units)) > 1):
         keys: list = list(units)
-    elif any(units):
+    elif listed:
         return None
-    else:
+    else:  # 都没有单位，或只在括号里写了（个别列写了、写的都是同一个）：按取值范围判
         v = _Values(s)
         cols = [[x for x in v.nums(c) if x is not None] for c in ys]
         if any(not col for col in cols):
@@ -1988,13 +1989,25 @@ READINGS = ("groups", "columns", "first_result")
 MAX_XY_PAIRS = 6
 
 
+def _shared_tail(names) -> str:
+    """几个列名结尾相同的整词（按空格切）；相同的只有单位括号、不足 `SHARED_NAME_MIN` 个字符 = 空串。"""
+    words = [n.split() for n in names]
+    n = 0
+    while all(len(w) > n for w in words) and len({w[-1 - n] for w in words}) == 1:
+        n += 1
+    tail = " ".join(words[0][len(words[0]) - n :]).strip(" _-.·") if n else ""
+    bare = adf._NAME_BRACKET.sub("", tail).strip()
+    return tail if len(bare) >= adf.SHARED_NAME_MIN and not bare.isdigit() else ""
+
+
 def stack_x_name(xs) -> str:
-    """每两列是一组 x / y 转成长表后横轴列的名字：几个横轴列去掉重复序号后同名（`strain_1`、`strain_2` → `strain`）就用它，否则 `x`。"""
+    """每两列是一组 x / y 转成长表后横轴列的名字：几个横轴列去掉重复序号后同名（`strain_1`、`strain_2` → `strain`）就用它，结尾的几个词相同
+    （`WT · Time (s)`、`KO · Time (s)` → `Time (s)`）就用那几个词，否则 `x`。"""
     stems = set()
     for c in xs:
         m = _REP_SUFFIX.match(c)
         stems.add(m.group("name").strip(" _-.·") if m else c)
-    name = stems.pop() if len(stems) == 1 else ""
+    name = stems.pop() if len(stems) == 1 else _shared_tail(xs)
     return name if name and name not in (STACK_VALUE, STACK_CAT) else "x"
 
 
@@ -2081,6 +2094,27 @@ def xy_pairs(s: adf.DataSummary) -> tuple[tuple[str, str], ...] | None:
         if len({u for u in (_unit_of(c, s) for c in group) if u}) > 1:
             return None
     return tuple(zip(xs, ys))
+
+
+def pairs_default(
+    values: adf.DataSummary | None, hint: str | None, picks: dict
+) -> tuple[tuple[str, str], ...] | None:
+    """什么都没点时，该不该直接按「每两列是一组 x / y」画：形状成立（`xy_pairs`），而且单位证明了它——各组横轴列写的是同一个单位、纵轴列写的是同一个单位、
+    两者不同（`Time (s)`、`angle (°)` 交替）。每条线只对着自己的横轴画；单位没写全 = None，仍由用户点选。"""
+    if values is None or any(
+        picks.get(k) not in (None, "unsure") for k in ("x", "y", "group", "unit", "color")
+    ):
+        return None
+    if _hint_picks(values, hint, {}) or adf._mentioned(hint or "", values.columns):
+        return None
+    pairs = xy_pairs(values)
+    if pairs is None:
+        return None
+    # 只认括号 / 单位行里写明的：`before_A`、`before_B` 末尾的字母是组名，不能当单位作证
+    if any(adf.unit_key(c) for p in pairs for c in p):
+        return None
+    ux, uy = ({_unit_of(p[k], values) for p in pairs} for k in (0, 1))
+    return pairs if len(ux) == len(uy) == 1 and None not in ux | uy and ux != uy else None
 
 
 def wide_options(s: adf.DataSummary) -> list[str]:
@@ -5858,6 +5892,11 @@ def _default_candidates_core(
             picks = {**picks, "x": "none", "y": list(cols), "group": "none"}
         else:
             wide = None
+    if wide is None and not cells and getattr(entry, "merge", None) is None:
+        paired = pairs_default(values, hint, picks)
+        as_pairs = paired and _xy_pair_candidates(profile, entry, paired, confirmed, values, picks)
+        if as_pairs:
+            return as_pairs
     # 平面场（两个空间坐标 + 一个数值量）：形状成立就首推场图，不再走「空间坐标 对 量」的散点 + 拟合线
     field = field_pick(s, values, picks) if not cells and wide is None else None
     if field is not None:

@@ -53,6 +53,7 @@ from .ai_data_figure import (
     NumberCell,
     NumCat,
     SemicolonCell,
+    UnscaledCell,
     _percent_tagged_columns,
     _tagged,
     _tagged_table,
@@ -75,6 +76,7 @@ from .ai_data_figure import (
     parse_date,
     parse_when,
     percent_mixed_columns,
+    percent_named,
     percent_scale_mismatch,
     region_cells,
     resolve_header,
@@ -147,13 +149,14 @@ def read_xlsx(path, sheet, header_row=None, units_row=False, layers=None, region
     ]
     if layers is not None:
         header, body = layered_table(table, *layers)  # noqa: F821 - 公共模块里同源的那一份
-        return header, settle_percent_scale(body)
+        return header, settle_percent_scale(body, header)
+    named = [" ".join(c) for c in zip(*table[: 2 if units_row else 1])]
     if units_row:
         del table[1]
     header, body = _trim_tail(
         fill_header([h.strip() for h in table[0]]), ((0, r) for r in table[1:])
     )
-    return header, settle_percent_scale([r for _, r in body])
+    return header, settle_percent_scale([r for _, r in body], named)
 
 
 def group_key(label):
@@ -1980,6 +1983,7 @@ def fit_rank_rows(fig, max_height, wide_width=None):
 RUNTIME_FUNCTIONS = (
     SemicolonCell,
     NumberCell,
+    UnscaledCell,
     ColumnTagger,
     apply_tags,
     NumCat,
@@ -1988,6 +1992,7 @@ RUNTIME_FUNCTIONS = (
     parse_when,
     _percent_tagged_columns,
     percent_mixed_columns,
+    percent_named,
     percent_scale_mismatch,
     settle_percent_scale,
     date_number,
@@ -3602,11 +3607,10 @@ def _render_matrix(entry, recipe, data_rel, stem, style) -> str:
     if is_xlsx:
         L.append(f"SHEET = {recipe.sheet!r}")
     tag = _layer_tags(recipe)[0]
-    units = {u for u in (adf.column_unit(c, entry.summary) for c in recipe.y) if u}
     L += [
         f"X = {recipe.x!r}",
         f"COLS = {list(recipe.y)!r}",
-        f"CLABEL = {(next(iter(units)) if len(units) == 1 else '')!r}",
+        f"CLABEL = {adf.unit_shown(recipe.y, entry.summary)!r}",
         f"CMAP = {(FIELD_DIVERGING_CMAP if recipe.matrix_kind == 'corr' else FIELD_SEQUENTIAL_CMAP)!r}",
         f"RASTER_DPI = {FIELD_RASTER_DPI!r}",
     ]
