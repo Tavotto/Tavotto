@@ -1,6 +1,19 @@
 {
   "announcement": {
+    "badge": {
+      "pro": "{{pro}}",
+      "early": "{{pro}} early access"
+    },
+    "diagram": {
+      "title": "Draw a diagram from scratch",
+      "body": "Describe the topic, and your own AI subscription draws the whole figure as vectors you can keep editing.",
+      "action": "Draw a diagram",
+      "sample": "How a heat pipe moves heat"
+    },
     "dismiss": "Not now",
+    "learnPro": "About {{pro}}",
+    "next": "Next",
+    "page": "{{index}} of {{count}}",
     "styleBrush": {
       "title": "Reuse a figure style with one click",
       "body": "The style brush saves a figure’s colors, lines and fonts, then applies them to any other figure you click.",

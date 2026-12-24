@@ -1,15 +1,18 @@
 import { Suspense, lazy, useEffect, useState, type ComponentType } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useEffectiveTheme } from '@/lib/theme'
-import { markAnnouncementSeen, pendingAnnouncement, type Announcement, type AnnouncementId } from '@/lib/featureAnnouncement'
+import { PRO_NAME } from '@/lib/brand'
+import { markAnnouncementsSeen, pendingAnnouncements, type Announcement, type AnnouncementId } from '@/lib/featureAnnouncement'
 import { useDialogLayerStore } from '@/store/dialogLayerStore'
 import { useOnboardingStore } from '@/store/onboardingStore'
 import { useTelemetryStore } from '@/store/telemetryStore'
+import { useUiStore } from '@/store/uiStore'
 import { FeatureCard } from './FeatureCard'
 
 /** 示意动画连同 vendor/stageshow 按需加载：不出卡的会话一个字节都不下 */
 const SCENES: Record<AnnouncementId, ComponentType<{ theme: 'light' | 'dark' }>> = {
   styleBrush: lazy(() => import('../hints/StyleBrushScene')),
+  diagram: lazy(() => import('../hints/DiagramScene')),
 }
 
 /** 工作台先画稳再出卡 */
@@ -29,7 +32,8 @@ const blocked = () =>
 export function FeatureAnnouncementHost() {
   const { t } = useTranslation('dialogs')
   const theme = useEffectiveTheme()
-  const [shown, setShown] = useState<Announcement | null>(null)
+  const [shown, setShown] = useState<Announcement[]>([])
+  const [page, setPage] = useState(0)
   const [open, setOpen] = useState(false)
 
   useEffect(() => {
@@ -38,9 +42,9 @@ export function FeatureAnnouncementHost() {
     const stop = () => stops.splice(0).forEach((fn) => fn())
     const attempt = () => {
       if (!settled || blocked()) return
-      const next = pendingAnnouncement(useOnboardingStore.getState().activeDays)
+      const next = pendingAnnouncements(useOnboardingStore.getState().activeDays)
       stop()
-      if (!next || !markAnnouncementSeen(next.id)) return
+      if (!next.length || !markAnnouncementsSeen(next)) return
       // 自己出现的卡没有打开者：先把焦点落在画布上，关掉后还给它（否则落到顶栏第一颗按钮、弹出它的气泡）
       if (document.activeElement === document.body) {
         document.querySelector<HTMLElement>('[data-canvas-stage]')?.focus({ preventScroll: true })
@@ -68,23 +72,27 @@ export function FeatureAnnouncementHost() {
     return stop
   }, [])
 
-  if (!shown) return null
-  const Scene = SCENES[shown.id]
+  const item = shown[page]
+  if (!item) return null
+  const Scene = SCENES[item.id]
+  const usable = item.usable?.() ?? true
   return (
     <FeatureCard
       open={open}
       onClose={() => setOpen(false)}
-      pro={shown.pro}
-      title={t(`announcement.${shown.id}.title`)}
-      body={t(`announcement.${shown.id}.body`)}
-      action={t(`announcement.${shown.id}.action`)}
+      badge={item.badge && t(`announcement.badge.${item.badge}`, { pro: PRO_NAME })}
+      title={t(`announcement.${item.id}.title`)}
+      body={t(`announcement.${item.id}.body`)}
+      action={usable ? t(`announcement.${item.id}.action`) : t('announcement.learnPro', { pro: PRO_NAME })}
+      pages={{ index: page, count: shown.length, onSelect: setPage }}
       onAction={() => {
         setOpen(false)
-        shown.open()
+        if (usable) item.open()
+        else useUiStore.getState().setProOpen(true)
       }}
       scene={
         <Suspense fallback={null}>
-          <Scene theme={theme} />
+          <Scene key={item.id} theme={theme} />
         </Suspense>
       }
     />
