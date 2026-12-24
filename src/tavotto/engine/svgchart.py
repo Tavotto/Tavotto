@@ -3028,6 +3028,46 @@ def _grid_image(ax, series, rows, columns, style, render_scale, mapping, figure_
     return image
 
 
+# The strip Origin draws as the key of an image plot: eight equal blocks, sampled
+# evenly from the first to the last colour of the map, whatever the data range.
+_COLOR_KEY_BLOCKS = 8
+
+
+def _colormap_key(image):
+    """A legend handle that shows an image's colour map, and its handler."""
+    from matplotlib.legend_handler import HandlerBase
+    from matplotlib.patches import Patch, Rectangle
+
+    class Block(Rectangle):
+        """One block of the strip, coloured from the image's map when drawn."""
+
+        def __init__(self, *args, position, **kwargs):
+            super().__init__(*args, **kwargs)
+            self.position = position
+            self.set_facecolor(image.get_cmap()(position))
+
+        def draw(self, renderer):
+            self.set_facecolor(image.get_cmap()(self.position))
+            super().draw(renderer)
+
+    class ColorStrip(HandlerBase):
+        def create_artists(self, legend, orig, x0, y0, width, height, fontsize, trans):
+            step = width / _COLOR_KEY_BLOCKS
+            return [
+                Block(
+                    (x0 + k * step, y0),
+                    step,
+                    height,
+                    position=k / (_COLOR_KEY_BLOCKS - 1),
+                    linewidth=0,
+                    transform=trans,
+                )
+                for k in range(_COLOR_KEY_BLOCKS)
+            ]
+
+    return Patch(), ColorStrip()
+
+
 def _colorbar_edges(cax, edges):
     from .chartmanifest import apply_colorbar_edge_marks
 
@@ -3366,8 +3406,16 @@ def _scaffold_legends(
     for item in legend:
         entries = sorted(item["entries"], key=lambda e: e["index"])
         handles, labels, series_roles = [], [], []
+        ramps = {}
         for entry in entries:
             sid = entry.get("series")
+            if entry.get("sample") == "colormap":
+                handle, ramps_for_handle = _colormap_key(ownership[f"series:{sid}"])
+                ramps[handle] = ramps_for_handle
+                handles.append(handle)
+                labels.append(entry["label"])
+                series_roles.append(None)
+                continue
             if "member" in entry:
                 members = ownership[f"series:{sid}"]
                 ordinal = entry["member"]
@@ -3431,6 +3479,8 @@ def _scaffold_legends(
         use_axes = ax is not None and ax not in occupied
         occupied.add(ax)
         kwargs = {"fontsize": 10.0 / render_scale}
+        if ramps:
+            kwargs["handler_map"] = dict(ramps)
         if "handle_height" in item:
             kwargs["handleheight"] = item["handle_height"]
         if region_handles:
