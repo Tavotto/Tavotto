@@ -366,7 +366,10 @@ def linked_symbols(raw, curves, *, scatter_groups=False, layout=None, detailed=T
     if not sequential or any(
         r[76] != 202 or r[24] or r[302:310] != opju.AUTO_COLOR * 2 for r, *_ in curves
     ):
-        raise OriginFormatError("Unsupported Origin line and symbol colour binding")
+        raise OriginFormatError(
+            "Unsupported Origin line and symbol colour binding: symbol colours set apart "
+            "from the line colours cannot be restored yet"
+        )
     return _sequential_slots(raw, curves, ((0,), (0, 3)), solid_symbols=True)
 
 
