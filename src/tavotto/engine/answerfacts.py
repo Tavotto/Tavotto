@@ -67,17 +67,18 @@ def _name(el: dict) -> str:
     return str(el.get("label") or "")[:40]
 
 
-def _bar_group_sources(el: dict, groups: list, by_gid: dict) -> list[dict | None]:
-    """逐柱分了颜色的柱组：manifest 的 `palette_groups` 是**每根柱一个整数组号**（`[0, 1, 0]`），
-    第 k 根柱的 gid 是 `${el.gid}.bar_${k}`；每个组号取第一根在清单里的柱。同口径 `barColorGroups`（stylePresets.ts）。"""
-    first: dict[int, dict | None] = {}
-    for k, g in enumerate(groups):
-        if isinstance(g, bool) or not isinstance(g, int) or g < 0:
-            continue
-        bar = by_gid.get(f"{el.get('gid')}.bar_{k}")
-        if bar is not None and g not in first:
-            first[g] = bar
-    return [first[g] for g in sorted(first)]
+def _bar_groups(el: dict, by_gid: dict[str, dict]) -> list[list[str]] | None:
+    """逐柱分了颜色的柱组 → 每种颜色各是哪几根柱；整组同色 = None。`palette_groups` 是每根柱（`<gid>.bar_<k>`）的颜色序号，
+    `-1` = 空心柱不算。同前端 `stylePresets.barColorGroups`。"""
+    raw = el.get("palette_groups")
+    if el.get("role") != "bar_series" or not isinstance(raw, list):
+        return None
+    out: dict[int, list[str]] = {}
+    for k, g in enumerate(raw):
+        gid = f"{el['gid']}.bar_{k}"
+        if type(g) is int and g >= 0 and "facecolor" in _fields(by_gid.get(gid) or {}):
+            out.setdefault(g, []).append(gid)
+    return [out[g] for g in sorted(out)] or None
 
 
 def series_colors(manifest: object) -> list[dict]:
@@ -91,19 +92,114 @@ def series_colors(manifest: object) -> list[dict]:
         prop = PALETTE_PROP.get(str(el.get("role")))
         if not prop or el.get("palette_series") is False:
             continue
-        groups = el.get("palette_groups") if el.get("role") == "bar_series" else None
-        sources = (
-            _bar_group_sources(el, groups, by_gid) if isinstance(groups, list) and groups else [el]
-        )
-        for src in sources:
-            if src is None:
-                continue
+        groups = _bar_groups(el, by_gid)
+        for src in [by_gid[g[0]] for g in groups] if groups else [el]:
             c = _hex(_fields(src).get(prop, {}).get("value"))
             if c is None or c in seen:
                 continue
             seen.add(c)
             out.append({"name": _name(el) or f"{len(out) + 1}", "color": c})
     return out[:MAX_SERIES]
+
+
+def _achromatic(color: str) -> bool:
+    r, g, b = (int(color[i : i + 2], 16) for i in (1, 3, 5))
+    return max(r, g, b) - min(r, g, b) <= 16
+
+
+def _series_errorbars(manifest: dict) -> set[str]:
+    """自己就是一条系列的误差线（`errorbar()` 连线带误差线一起画的那种，关系表里它的系列就是它自己）。
+    柱上的、说不清归谁的都不算：前者跟着系列走，后者不动。"""
+    rel = manifest.get("relations")
+    rows = rel.get("relations") if isinstance(rel, dict) else None
+    return {
+        r["from"]
+        for r in rows or []
+        if isinstance(r, dict)
+        and r.get("type") == "errorbar->series"
+        and r.get("confidence") == "certain"
+        and isinstance(r.get("from"), str)
+        and r["from"] == r.get("to")
+    }
+
+
+def palette_slots(manifest: object) -> list[tuple[str, list[tuple[str, str]]]] | None:
+    """整套换配色时要改的格子：`[(此刻的颜色, [(gid, 属性), …]), …]`，按出现顺序，同色的归一格（换完仍同色）。
+
+    取法同 `series_colors`（不截断），再加两种：`errorbar()` 画的带误差线的线（整条是一个元素，不归哪条系列时自己算一条）、
+    与某条系列同色的填充带（置信带，跟着那条系列）。没有名字的灰 / 黑线（参考线）与灰 / 黑点（叠在柱上的原始数据点），图里还有别的系列时不动。
+    认不全就返回 None、交给模型：有箱线 / 小提琴这类主体（`palette_body`）、有对不上颜色的数据面（`palette_unclaimed`）、
+    某个系列的颜色不是一个色值。图例示意与柱上的误差线不在这里列，由 `changeplan.link_changes` 按关系带上。"""
+    if not isinstance(manifest, dict):
+        return None
+    els = _elements(manifest)
+    if any(e.get("palette_body") is True for e in els):
+        return None
+    by_gid = {e["gid"]: e for e in els}
+    alone = _series_errorbars(manifest)
+    slots: dict[str, list[tuple[str, str]]] = {}
+    plain: dict[str, list[tuple[str, str]]] = {}  # 没有名字的灰 / 黑线、点
+    for el in els:
+        role = str(el.get("role"))
+        prop = "color" if role == "errorbar" and el["gid"] in alone else PALETTE_PROP.get(role)
+        if not prop or el.get("palette_series") is False or _hidden(el):
+            continue
+        groups = _bar_groups(el, by_gid)
+        named = bool(str(_fields(el).get("label", {}).get("value") or "").strip("_ "))
+        for gid in [g for grp in groups for g in grp] if groups else [el["gid"]]:
+            color = _hex(_fields(by_gid[gid]).get(prop, {}).get("value"))
+            if color is None:
+                return None
+            ref = role in ("line", "scatter", "errorbar") and not named and _achromatic(color)
+            (plain if ref else slots).setdefault(color, []).append((gid, prop))
+    slots = slots or plain
+    bands = 0
+    for el in els:
+        if el.get("role") != "fill" or _hidden(el):
+            continue
+        cell = slots.get(_hex(_fields(el).get("facecolor", {}).get("value")) or "")
+        if cell is not None:
+            cell.append((el["gid"], "facecolor"))
+            bands += 1
+    if bands < (manifest.get("palette_unclaimed") or 0):
+        return None
+    return list(slots.items()) or None
+
+
+def colormap_targets(manifest: object) -> list[tuple[str, str]] | None:
+    """换色带时要改的格子：有色条就只改色条（同一份色阶的热图会跟着），没有色条就改每个按数值上色的元素；没有 = None。"""
+    has = [e for e in _elements(manifest) if "cmap" in _fields(e)]
+    bars = [e for e in has if e.get("role") == "colorbar"]
+    return [(e["gid"], "cmap") for e in bars or has] or None
+
+
+_COLOR_PROPS = ("color", "facecolor", "markerfacecolor", "markeredgecolor", "handle_color")
+
+
+def shows_palette(before: object, after: object, changes: list[dict]) -> bool:
+    """改完那张图里，参与配色的颜色 / 色带是不是真的都换成了要的：没有漏掉的系列 / 热图，也没有哪处（图例示意、标记）还留着旧颜色。"""
+    want = {c["value"].lower() for c in changes if isinstance(c.get("value"), str)}
+    if any(c["prop"] == "cmap" for c in changes):
+        now = {
+            str(f["cmap"].get("value")).lower()
+            for e in _elements(after)
+            if "cmap" in (f := _fields(e))
+        }
+        return now == want
+    slots, old = palette_slots(after), palette_slots(before)
+    if not slots or not old or {color for color, _ in slots} != want:
+        return False
+    stale = {color for color, _ in old if not _achromatic(color)} - want
+    # 柱图的 `yerr` 误差线：元素表里的颜色取自横帽线的 `color`，不是画出来的描边色，不能拿来判「还留着旧颜色」
+    bars = {str(e["gid"]).split(".")[0] for e in _elements(after) if e.get("role") == "bar_series"}
+    return not any(
+        _hex(f[p].get("value")) in stale
+        for e in _elements(after)
+        if not _hidden(e) and not (e.get("role") == "errorbar" and e["gid"].split(".")[0] in bars)
+        for f in (_fields(e),)
+        for p in _COLOR_PROPS
+        if p in f
+    )
 
 
 # --------------------------------------------------------------------------- 色觉模拟
@@ -693,6 +789,8 @@ class AnswerContext:
     journals: dict | None = None
     relations: dict | None = None
     facts: list[str] = field(default_factory=list)
+    #: 这一轮的出版规范：检查清单按它认领判据（`answerchecks.bind`）
+    standard: dict | None = None
 
 
 def build(

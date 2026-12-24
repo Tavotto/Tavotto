@@ -906,3 +906,83 @@ def test_http_transport_content_encoding(monkeypatch, mode, tmp_path):
         srv.shutdown()
         srv.server_close()
         thread.join()
+
+
+def _ext_index(raw, rev):
+    """普通索引的超集：多一本只有新客户端能打开的刊。"""
+    index = index_for(raw, rev)
+    index["journals"]["fx-http"] = {
+        "label": "Http only",
+        "publisher": "fx-pub",
+        "bundle": {"sha256": "a" * 64, "bytes": 10},
+    }
+    return index
+
+
+def _serve(monkeypatch, files):
+    """按文件名回包，没有的回 404；返回请求过的文件名（按次序）。"""
+    asked = []
+
+    def full(method, url, cap, headers):
+        name = url.rsplit("/", 1)[1]
+        asked.append(name)
+        if name not in files:
+            return 404, b'{"code":"not_found"}', {}
+        body = files[name]
+        etag = '"' + hashlib.sha256(body).hexdigest() + '"'
+        if headers.get("If-None-Match") == etag:
+            return 304, b"", {}
+        return 200, body, {"etag": etag}
+
+    monkeypatch.setattr(client, "_call_full", full)
+    return asked
+
+
+EXT, PLAIN = "ext-index.signed.json", "index.signed.json"
+
+
+def test_extended_index_is_preferred_and_missing_one_falls_back(isolated, monkeypatch):
+    key, _ = isolated
+    raw = json.dumps(fact_bundle()).encode()
+    plain, ext = signed(key, index_for(raw, 5)), signed(key, _ext_index(raw, 5))
+    asked = _serve(monkeypatch, {PLAIN: plain})
+    assert client.sync()["state"] == "updated" and asked == [EXT, PLAIN]
+    assert set(client.cached_index()["journals"]) == {"fx-journal"}
+
+    # 同一 rev 补上扩展索引：直接换成更全的那份，不是 index_conflict
+    asked = _serve(monkeypatch, {PLAIN: plain, EXT: ext})
+    result = client.sync(force=True)
+    assert result["state"] == "updated" and asked == [EXT]
+    assert "fx-http" in result["index"]["journals"]
+
+    # 另一站只有普通索引：保留更全的那份，回给调用方的也是它
+    _serve(monkeypatch, {PLAIN: plain})
+    result = client.sync(force=True)
+    assert result["state"] == "unchanged" and result["code"] is None
+    assert "fx-http" in result["index"]["journals"]
+    assert "fx-http" in client.cached_index()["journals"]
+
+    # 普通索引那次没有冲掉扩展索引自己的 ETag（冲掉了下次就要整份重下）
+    assert client._cached_with_meta()[1] == '"' + hashlib.sha256(ext).hexdigest() + '"'
+
+
+def test_bad_extended_index_is_rejected_without_falling_back(isolated, monkeypatch):
+    key, _ = isolated
+    raw = json.dumps(fact_bundle()).encode()
+    bad = bytearray(signed(key, _ext_index(raw, 6)))
+    bad[-8] ^= 1
+    asked = _serve(monkeypatch, {PLAIN: signed(key, index_for(raw, 6)), EXT: bytes(bad)})
+    assert client.sync()["state"] == "rejected" and asked == [EXT]
+    assert client.cached_index() is None
+
+
+def test_same_revision_still_conflicts_when_a_shared_entry_differs(isolated, monkeypatch):
+    key, _ = isolated
+    raw = json.dumps(fact_bundle()).encode()
+    _serve(monkeypatch, {PLAIN: signed(key, index_for(raw, 7))})
+    assert client.sync()["state"] == "updated"
+    altered = _ext_index(raw, 7)
+    altered["journals"]["fx-journal"]["label"] = "Changed"
+    _serve(monkeypatch, {EXT: signed(key, altered)})
+    assert client.sync(force=True)["code"] == "index_conflict"
+    assert set(client.cached_index()["journals"]) == {"fx-journal"}

@@ -167,6 +167,10 @@ INTERNAL: dict[str, tuple[str, list[str]]] = {
         "已撤掉的图元清单：只回给还在用旧插件的宿主（catalog_view），不上界面",
         ["retired"],
     ),
+    "engine/drawhost.py": (
+        "宿主插件「从零画整张机理图」（Pro）的结构化结果，只回给 Agent（`message` 与 `learn_more` 一并给出），桌面不经这里",
+        {"pro_required"},
+    ),
     "engine/layoutarrangeapply.py": (
         "一键排版应用的 Pro 门：前端转成授权灰态，不展示文案",
         ["pro_required"],

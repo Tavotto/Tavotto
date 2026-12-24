@@ -2969,10 +2969,13 @@
       "v2_color_mode": "Farbmodus",
       "v2_min_line_width_pt": "Linienstärke",
       "v2_width_mm": "Abbildungsbreite",
+      "v2_width_cm": "Abbildungsbreite",
       "v2_width_in": "Abbildungsbreite",
       "v2_figure_piece_width_mm": "Breite der Einzelabbildung",
+      "v2_figure_piece_width_cm": "Breite der Einzelabbildung",
       "v2_figure_piece_width_in": "Breite der Einzelabbildung",
       "v2_figure_size_max_mm": "Maximale Abbildungsgröße",
+      "v2_figure_size_max_cm": "Maximale Abbildungsgröße",
       "v2_figure_size_max_in": "Maximale Abbildungsgröße",
       "widths_mm_single": "Einspaltig",
       "widths_mm_double": "Zweispaltig",
@@ -3203,6 +3206,7 @@
         "name": "Per Kommentar überarbeiten",
         "line": "Abbildung kommentieren – sie wird überarbeitet"
       },
+      "diagram": { "name": "Schemazeichnung", "line": "Ein ganzes Schema von Grund auf, Vorabzugang" },
       "submission": {
         "name": "Einreichungsprüfung",
         "line": "Abgleich mit den Journalvorgaben"

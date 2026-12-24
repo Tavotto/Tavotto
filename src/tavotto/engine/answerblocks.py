@@ -52,12 +52,16 @@ SUB_DEFAULTS = {
     "previews": True,
     # 对应关系核对（12-22 Desk c-d3514b44f1 定样子）：评测后 12-22 默认开（c-331bfcea6e），只有显式 `False` 才关
     "relations": True,
+    # 可调数值的画布即时预览（12-22 Desk c-675aae202d 选 A）：每个数值附它管到的元素；评测后默认开（c-d96d2a1263）
+    "tune_live": True,
 }
 #: 每个方案至多附几条改动（超了整组不要：方案该是一处小改动，不是一整张方案卡）
 MAX_OPTION_CHANGES = 6
 #: 第三期里由程序算数的三种主体（`answerfacts`）：模型只写 `{"kind": …}`，数据取本轮算好的 `AnswerContext`
 VISION_KIND, FIT_KIND, JOURNALS_KIND = "vision", "fit", "journals"
 RELATIONS_KIND = "relations"
+#: 「程序算数」的主体：模型只挑种类，数据全由 `answerfacts` 给
+COMPUTED_KINDS = (VISION_KIND, FIT_KIND, JOURNALS_KIND, RELATIONS_KIND)
 FIT_TARGETS = ("single", "double")
 STEPS_KIND = "steps"
 MAX_STEPS = 6
@@ -79,6 +83,8 @@ LOOKS = (
     "err-points",
 )
 TUNE_KIND = "tune"
+#: 一个数值至多管到几个元素（超了整项不带目标：照旧点「确定」交给模型）
+MAX_TUNE_TARGETS = 16
 TUNE_UNITS = ("pt", "mm", "")
 TUNE_SAMPLES = ("text", "line")
 MAX_TUNE = 4
@@ -145,7 +151,32 @@ def _num(v: object) -> float | None:
     return round(f, 3) if f == f and abs(f) < 1e6 else None
 
 
-def _tune(raw: object) -> dict | None:
+def _tune_targets(raw: object, gids: frozenset[str] | None, dropped: list[str]) -> list[dict]:
+    """一个数值管到的元素 `[{gid, prop}]`：只核形状与 gid 在不在表里，**一个不对整项不要**（只画一半会骗人）；
+    属性与取值由 `changeplan.option_changes` 按这张图再核。"""
+    if not isinstance(raw, list) or not 0 < len(raw) <= MAX_TUNE_TARGETS:
+        return []
+    out: list[dict] = []
+    for t in raw:
+        if not (
+            isinstance(t, dict) and isinstance(t.get("gid"), str) and isinstance(t.get("prop"), str)
+        ):
+            return []
+        if gids is not None and t["gid"] not in gids:
+            dropped.append(_s("gid:" + t["gid"], 64))
+            return []
+        row = {"gid": t["gid"], "prop": t["prop"]}
+        if row not in out:
+            out.append(row)
+    return out
+
+
+def _tune(
+    raw: object,
+    live: bool = False,
+    gids: frozenset[str] | None = None,
+    dropped: list[str] | None = None,
+) -> dict | None:
     """可调数值：每项一个数（`to`，建议值）+ 可选现值 `from`；单位 / 样字只认已知的，不认识的去掉不丢行。"""
     if not isinstance(raw, dict):
         return None
@@ -169,6 +200,14 @@ def _tune(raw: object) -> dict | None:
             row["from"] = frm
         if it.get("sample") in TUNE_SAMPLES:
             row["sample"] = it["sample"]
+        if live:
+            got = it.get("targets")
+            # 只有一个数值时模型常把 targets 写到外面一层（评测 10/31），归属没有歧义，照样认；两个以上不猜
+            if got is None and len(_list(raw.get("items"))) == 1:
+                got = raw.get("targets")
+            targets = _tune_targets(got, gids, dropped if dropped is not None else [])
+            if targets:
+                row["targets"] = targets
         items.append(row)
     if not items:
         return None
@@ -237,10 +276,12 @@ def _checks(
 ) -> list[dict]:
     out = []
     for it in _list(raw)[:MAX_CHECKS]:
+        if isinstance(it, str):
+            it = {"label": it}
         if not isinstance(it, dict):
             continue
         label = _s(it.get("label"), MAX_LABEL)
-        value = _s(it.get("value"), MAX_VALUE)
+        value = _loose_line(it.get("value"))[:MAX_VALUE]  # 模型偶尔直接写数字：照样显示
         if not label and not value:
             continue
         row: dict = {"label": label, "value": value}
@@ -264,10 +305,14 @@ def _options(
 ) -> list[dict]:
     out = []
     for it in _list(raw)[:MAX_OPTIONS]:
+        if isinstance(it, str):
+            it = {"title": it}
         if not isinstance(it, dict):
             continue
         title = _s(it.get("title"), MAX_LABEL)
         detail = _s(it.get("detail"), MAX_HINT)
+        if not title:
+            title, detail = detail, ""  # 只写了说明没写名称：说明就是名称
         if not title:
             continue
         row: dict = {"title": title, "detail": detail, "say": _s(it.get("say"), MAX_SAY) or title}
@@ -325,6 +370,14 @@ def _steps(raw: object) -> list[dict]:
             row["done"] = True
         out.append(row)
     return out if len(out) >= 2 else []
+
+
+def palette_colors(pid: str, n: int) -> list[str] | None:
+    """目录里这套配色给 `n` 个系列用的颜色；色数不够 = None（不循环复用）。"""
+    pal = next((p for p in palettes_mod.catalog()["palettes"] if p["id"] == pid), None)
+    if pal is None or len(pal["colors"]) < n:
+        return None
+    return pal["colors"][:n] if pal.get("kind") == "categorical" else _sample(pal["colors"], n)
 
 
 def _palettes(raw: object, series: object, dropped: list[str]) -> tuple[list[dict], int]:
@@ -396,6 +449,58 @@ def _next(raw: object) -> list[dict]:
     return out
 
 
+#: 一项里哪些字段是给用户看的：前一组写成行首，后一组接在后面（gid / prop / say / id / 状态枚举都不是给人看的）
+_HEAD_KEYS = ("label", "title", "name")
+_TAIL_KEYS = ("value", "hint", "detail", "why", "text")
+#: 主体里装着各项的字段：认识的种类用前两个，后几个是模型自己编的种类常见的写法
+_ITEM_KEYS = ("items", "fields", "rows", "columns", "steps", "options")
+
+
+def _loose_line(it: object) -> str:
+    """一项 → 一行字；没有给人看的字就是空。"""
+    if isinstance(it, list):  # 表格的一行
+        return " | ".join(x for x in map(_loose_line, it) if x)
+    if isinstance(it, (int, float)) and not isinstance(it, bool):
+        return _fmt(it) if math.isfinite(it) else ""
+    if not isinstance(it, dict):
+        return _s(it, HARD_CAP)
+    head = next((x for k in _HEAD_KEYS if (x := _s(it.get(k), HARD_CAP))), "")
+    tail = [x for k in _TAIL_KEYS if (x := _loose_line(it.get(k)))]
+    unit = f" {it['unit']}" if it.get("unit") in ("pt", "mm") else ""
+    to = _loose_line(it.get("to"))
+    if to:
+        frm = _loose_line(it.get("from"))
+        tail.insert(0, (f"{frm}{unit} → " if frm else "") + to + unit)
+    opts = [x for o in _list(it.get("options")) if (x := _loose_line(o))]
+    if opts:
+        tail.append(" / ".join(opts))
+    body = "；".join(tail)
+    return f"**{head}**：{body}" if head and body else head or body
+
+
+def _loose_text(main: object) -> str:
+    """画不成卡片的主体 → 普通段落：把里面给用户看的字原样留下（ADR 0245 第三节「纠正而不丢字」）。没有字就是空。
+
+    两类不留：目录里没有的配色 / 色图（带着编造的 `id`，画不出也叫不出名字，已计 `dropped`）；
+    「程序算数」的主体只留解释文字，不留模型自己写的条目——那几种的数字只能由 `answerfacts` 给。"""
+    if isinstance(main, str):
+        return _text(main, MAX_TEXT)
+    if isinstance(main, list):
+        main = {"items": main}
+    if not isinstance(main, dict):
+        return ""
+    kind = main.get("kind")
+    parts = [_text(main.get("text"), MAX_TEXT)]
+    if kind not in COMPUTED_KINDS:
+        head = next((x for k in _HEAD_KEYS if (x := _s(main.get(k), HARD_CAP))), "")
+        parts.insert(0, head)
+        rows = [r for k in _ITEM_KEYS for r in _list(main.get(k))]
+        if kind in ("palettes", COLORMAPS_KIND):
+            rows = [r for r in rows if not (isinstance(r, dict) and isinstance(r.get("id"), str))]
+        parts.append("\n".join(f"- {x}" for r in rows if (x := _loose_line(r))))
+    return "\n\n".join(p for p in parts if p)[:MAX_TEXT]
+
+
 def clean(
     raw: object,
     colormaps: bool | None = None,
@@ -412,8 +517,10 @@ def clean(
     looks: bool | None = None,
     previews: bool | None = None,
     relations: bool | None = None,
+    tune_live: bool | None = None,
 ) -> tuple[dict | None, str, list[str]]:
     """模型的 `answer` → `(结构块或 None, 等价的 Markdown, 去掉的配色 / 色图 id 与编造的 gid)`。各开关缺省 = 现读配置；
+    主体画不成卡片时里面的字改按普通段落给（`_loose_text`），第三项里记一条 `main:<种类>`；
     `gids` = 当前元素表（指向元素只认这里面的；None = 不知道，一律不带 gid）。
 
     结构块至少要有一句结论或一块主体，否则 None（调用方退回模型的 `reply`）。结论缺了、主体在：用主体的第一句顶上，不编字。"""
@@ -437,6 +544,7 @@ def clean(
     looks = sub_enabled("looks") if looks is None else looks
     previews = sub_enabled("previews") if previews is None else previews
     relations = sub_enabled("relations") if relations is None else relations
+    tune_live = sub_enabled("tune_live") if tune_live is None else tune_live
     ctx = ctx or AnswerContext()
     mk = main.get("kind") if isinstance(main, dict) else None
     if mk == "sketch" and _s(main.get("text"), 1):
@@ -471,7 +579,7 @@ def clean(
             if items:
                 out["main"] = {"kind": STEPS_KIND, "items": items}
     elif tune and isinstance(main, dict) and main.get("kind") == TUNE_KIND:
-        t = _tune(main)
+        t = _tune(main, tune_live, gset, dropped)
         if t:
             out["main"] = {"kind": TUNE_KIND, **t}
     elif colormaps and isinstance(main, dict) and main.get("kind") == COLORMAPS_KIND:
@@ -500,8 +608,13 @@ def clean(
             text = _text(main.get("text"), MAX_TEXT)
             if text:
                 out["main"] = {"kind": kind, "text": text}
+    loose = "" if "main" in out else _loose_text(main)
+    if loose:
+        out["main"] = {"kind": "text", "text": loose}
+        dropped.append(_s(f"main:{mk if isinstance(mk, str) else type(main).__name__}", 64))
     lead = _s(raw.get("lead"), HARD_CAP)
-    if not lead and out.get("main", {}).get("kind") == "text":
+    # 兜底留下的清单不拆：第一行是清单的一项，不是结论
+    if not lead and out.get("main", {}).get("kind") == "text" and not loose.startswith("- "):
         lead, rest = _split_lead(out["main"]["text"])
         if rest:
             out["main"]["text"] = rest
@@ -562,7 +675,10 @@ def to_markdown(a: dict) -> str:
             tail = "；".join(
                 x for x in (_STATUS_WORD.get(c.get("status", ""), ""), c.get("hint", "")) if x
             )
-            lines.append(f"{i}. **{c['label']}**：{c['value']}" + (f"（{tail}）" if tail else ""))
+            lines.append(
+                f"{i}. **{c['label']}**：{c['value']}".rstrip("：")
+                + (f"（{tail}）" if tail else "")
+            )
     elif kind == "options":
         for i, o in enumerate(main["items"], 1):
             rec = "（推荐）" if o.get("recommended") else ""
@@ -716,6 +832,11 @@ PREVIEWS_RULE = (
 )
 
 
+TUNE_LIVE_RULE = (
+    "- "
+    + '可调数值对应的元素：`tune` 的一项能用 `<elements>` 里的属性直接做到时，加 `"targets": [{"gid": 元素gid, "prop": 属性}]`，列全这个数值管到的每一个元素（gid 与属性名逐字照抄，至多 16 个），用户调数时画布会照着重画，点「确定」直接套用；要改脚本的、对不上元素的不加。'
+    + "\n"
+)
 RELATIONS_RULE = (
     "- "
     + '对应关系：`<figure_facts>` 里有「对应关系核对」那一句、用户问图有什么问题、图例 / 误差棒 / 颜色对不对得上时，`main` 写 `{"kind": "relations"}`（只写这一个键），界面按那句事实一行一处列出来，两端的样式由界面画，用户点一行就让你出修正。`lead` 说有几处、最要紧的是哪一处；图里还有别的问题时用一句「另外，……」写进 `note`。逐项对照期刊或规范的检查仍用 `checks`；没有那句事实时不用这种。'
@@ -725,8 +846,13 @@ RELATIONS_RULE = (
 
 def answer_of(obj: dict) -> object:
     """模型输出里的回答对象。偶尔漏写外层 `answer`、把 `lead` / `main` 直接放在最外层（12-22 评测 1/40）：一样认。"""
-    if isinstance(obj.get("answer"), dict):
-        return obj["answer"]
+    ans = obj.get("answer")
+    if isinstance(ans, dict):
+        if not obj.get("reply") and not any(k in ans for k in ("lead", "main", "kind")):
+            return {"main": ans}  # 三个键一个都没有：里面若有给用户看的字，由 `clean` 留下
+        return ans
+    if ans and isinstance(ans, (str, list)) and not obj.get("reply"):
+        return {"main": ans}  # 回答直接写成一段话 / 一串条目：当主体，由 `clean` 按普通段落留下
     if isinstance(obj.get("lead"), str) and not obj.get("reply"):
         return {k: obj[k] for k in ("lead", "main", "next", "note", "sketch") if k in obj}
     return obj.get("answer")
@@ -759,8 +885,11 @@ def prompt_rules(colormaps: bool | None = None) -> str:
         ("looks", LOOKS_RULE),
         ("previews", PREVIEWS_RULE),
         ("relations", RELATIONS_RULE),
+        ("tune_live", TUNE_LIVE_RULE),
     ):
-        extra += rule if sub_enabled(name) else ""
+        # `tune_live` 只是给 `tune` 补一个字段：`tune` 关着时单独说它没有意义
+        on = sub_enabled(name) and (name != "tune_live" or sub_enabled("tune"))
+        extra += rule if on else ""
     head = PROMPT_RULES_HEAD
     # 对应关系的每一行本身就是可点的修正，不再另给按钮（12-22 Desk c-34186a8ba8）
     if sub_enabled("relations"):

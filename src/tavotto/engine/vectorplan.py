@@ -198,11 +198,18 @@ REASON_LANGUAGES = locales.REASON_LANGUAGES
 reason_language = locales.reason_language
 
 
-def system_prompt(locale: str | None = None) -> str:
+def system_prompt(locale: str | None = None, *, whole: bool = False) -> str:
+    """`whole`：这一问也接受从零画整张图（`svgdraw`）。那时 `add` 只用来添几样东西——两种画法都写着「画示意图」，模型会挑错。"""
+    figure = (
+        "- 从零画一整张示意图：**只回一条 `draw_svg`**，写法在用户内容末尾的 `<whole_figure>` 里；不要用 `frame` 加一批 `add` 条目去拼。\n"
+        "- 用 `add` 给画布添几样东西："
+        if whole
+        else "- 画示意图："
+    )
     return (
         "你在帮一个科研绘图工具的「改图助手」把用户的一条改图指令落成「画布上已有矢量对象的修改补丁」。"
         "你只能改 `<scene>` 里 `vector_objects` 列出的矢量对象（文字 / 箭头 / 形状 / 路径，含用户手画的）；"
-        "图里由脚本画出的数据元素（曲线、柱子、坐标轴、图例等）、数据、脚本都不在这里改。能**新增**的是标注（`add` 操作：箭头 / 文字 / 括号 / 外框 / 连线 / 形状）、自由曲线（`curve`：弯曲的膜、不规则的轮廓、波浪线、螺旋）、简单几何图形（星形、多边形、矩形、椭圆、三角形、菱形，如国旗、徽标，用 `shape` 条目逐个摆出来）和示意图框 `frame`。没有预制图元：细胞、分子、器件这类东西用曲线、形状、箭头、文字拼。位置写锚点、不写毫米。\n\n"
+        "图里由脚本画出的数据元素（曲线、柱子、坐标轴、图例等）、数据、脚本都不在这里改。能**新增**的是标注（`add` 操作：箭头 / 文字 / 括号 / 外框 / 连线 / 形状）、自由曲线（`curve`：不规则的轮廓、弯曲的层、波浪线、螺旋）、简单几何图形（星形、多边形、矩形、椭圆、三角形、菱形，如国旗、徽标，用 `shape` 条目逐个摆出来）和示意图框 `frame`。没有预制图元：装置、机件、材料结构、细胞、分子这类东西都用曲线、形状、箭头、文字拼。位置写锚点、不写毫米。\n\n"
         "## 输入\n"
         "- `<instruction>`：用户的原话。\n"
         "- `<scene>`：画布快照（JSON）：`page`（页面毫米尺寸）、`panels_by_ref`（子图短号 → 子图对象 id）、`panels`（子图短号 → 画布毫米外框 `box_mm`、`measured`；`measured: false` 的子图没量过〔`unmeasured` 是原因码〕，新增标注只能锚在它的外框上）、`scene`（量过的子图：`panels[].axes`〔gid、毫米框、xlim / ylim〕、`elements`〔gid、角色、标签、毫米墨迹框〕、`free` 空白区、`style`；没有这一项 = 一张都没量过）、"
@@ -220,8 +227,9 @@ def system_prompt(locale: str | None = None) -> str:
         "- 五星红旗（直接照这张表按比例放大，不要自己推算角度）：旗面宽 30、高 20（单位 u，实际毫米 = u × 缩放），底色块 `fill` #DE2910 无描边；"
         "大星中心 (5, 5)、外接框 6×6；四颗小星外接框都是 2×2、中心依次 (10, 2)、(12, 4)、(12, 7)、(10, 9)，`rotationDeg` 依次 −121、−98、−74、−51（各自一个角对着大星）；"
         "星 `fill` #FFDE00 无描边，坐标原点 (0, 0) 是旗面左上角，各部件锚在同一个子图方位点上、`offset_mm` = 旗面左上角偏移 + 表中坐标 × 缩放。\n"
-        "- 画示意图：生物膜、细胞、细胞器、纤维这类边界不规整的东西用 `curve` 给出经过的点，别全用椭圆和矩形顶替；"
-        "同样的小东西出现很多次（磷脂头、颗粒、离子、珠子、齿、阵列）写一条带 `repeat` 的条目，不要逐个列；"
+        f"{figure}按东西真实的样子选："
+        "边界规整的用 `shape` 或 `smooth: false` 的折线轮廓，边界不规整的用 `curve` 给出经过的点；"
+        "同样的小东西出现很多次（颗粒、齿、孔、晶格、阵列）写一条带 `repeat` 的条目，不要逐个列；"
         '绕开别的东西的箭头、反馈回路用 `route: "curve"` 的连线。\n'
         "- 不要自己算好坐标写进 `x` / `y`：挪位置用 `move`（`by_mm` 或 `to`），对齐 / 等距用 `align` / `distribute`，放大缩小用 `resize`；"
         "但字号、线宽、颜色、文字这类字段用 `set` 直接给目标值。\n"
@@ -295,10 +303,11 @@ def build_prompt(
     max_chars: int,
     locale: str | None = None,
     measured: dict | None = None,
+    whole: bool = False,
 ) -> tuple[str, str, list[str]]:
     """→ `(system, user, 没列出来的选中对象 id)`。快照太长时先丢没选中的，再把选中的换成精简表，最后才少列几行。
     `measured`（`measure_scene` 的结果，可缺省）给了就把量过的子图场景一并放进 `<scene>`。"""
-    system = system_prompt(locale)
+    system = system_prompt(locale, whole=whole)
     scene = snapshot(canvas, selection, measured)
     sel = set(scene["selection"])
     keep = [o for o in scene["vector_objects"] if o["id"] in sel]
