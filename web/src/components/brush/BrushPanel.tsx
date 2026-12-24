@@ -167,7 +167,7 @@ function BrushNote() {
     <div className="shrink-0 pt-2">
       <p role="status" className={map ? 'sr-only' : 'min-h-5 text-xs text-ink-2'} data-brush-note>{text}</p>
       {map && (
-        <div className="-mx-1 -mt-1 max-h-60 overflow-y-auto px-1 py-0.5"><BrushMap marks={map.marks} documentId={map.documentId} /></div>
+        <div className="-mx-1 -mt-1 max-h-60 overflow-y-auto px-1 py-0.5"><BrushMap marks={map.marks} documentId={map.documentId} label={text ?? ''} /></div>
       )}
       {scopes.length > 0 && !armed?.keep && (
         <div className="flex gap-2 pt-1">

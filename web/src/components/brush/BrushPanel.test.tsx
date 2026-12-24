@@ -67,6 +67,9 @@ it('批量的进度与结果画在缩略版面上：看得见的地方没有句�
     { canvas: 'c2', id: '已删除', state: 'done' as const },
   ]
   act(() => useBrushStore.setState({ armed: null, batch: { phase: 'read', done: 1, total: 4, marks, documentId, brush: 'b1' } }))
+  // 平时是一条分段的细线，点开才有能点的图
+  expect(document.querySelector('[data-brush-mark]')).toBeNull()
+  act(() => document.querySelector<HTMLElement>('[data-brush-map=small]')!.click())
   expect([...document.querySelectorAll<HTMLElement>('[data-brush-mark]')].map((x) => [x.dataset.brushMark, x.getAttribute('aria-label')])).toEqual([
     ['look', '未能读取「x0」，未作修改'], ['done', 'x1'], ['same', 'y0'],
   ])
@@ -74,5 +77,5 @@ it('批量的进度与结果画在缩略版面上：看得见的地方没有句�
   act(() => document.querySelector<HTMLElement>('[data-brush-stop]')!.click())
   expect(useBrushStore.getState().batch).toBeNull()
   act(() => useBrushStore.setState({ batch: { phase: 'read', done: 1, total: 4, marks, documentId: 'other', brush: 'b1' } }))
-  expect(document.querySelector('[data-brush-mark]')).toBeNull()
+  expect(document.querySelector('[data-brush-map]')).toBeNull()
 })
