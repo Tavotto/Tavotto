@@ -251,12 +251,8 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          jar="$RUNNER_TEMP/tla2tools.jar"
-          curl --proto '=https' --proto-redir '=https' --fail --silent --show-error --location \
-            --retry 3 --connect-timeout 10 --max-time 60 \
-            --output "$jar" https://github.com/tlaplus/tlaplus/releases/download/v1.8.0/tla2tools.jar
           PATH="$JAVA_HOME_21_X64/bin:$PATH" python -I -B scripts/dev/startup_models/check.py \
-            "$jar" "$RUNNER_TEMP/tavotto-models"
+            scripts/dev/startup_models/tla2tools-1.8.0.jar "$RUNNER_TEMP/tavotto-models"
       - name: 上传协议检查证据与反例
         if: always() && steps.protocol-models.outcome != 'skipped'
         continue-on-error: true
