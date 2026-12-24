@@ -1,3 +1,4 @@
+import { useEffect } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useDataFigureStore } from '@/store/dataFigureStore'
 import { ArrowLeft, FigureSolo } from '@/components/ui/icons'
@@ -18,6 +19,7 @@ import { useProjectReadinessStore } from '@/store/projectReadinessStore'
 import { usePanelDisplayManifest } from '@/store/renderStore'
 import { useSelectionStore } from '@/store/selectionStore'
 import { isRightOverlay, useUiStore } from '@/store/uiStore'
+import { CONTEXT_BAR_FIT_CLEARANCE, useViewportStore } from '@/store/viewportStore'
 import { openFigureAlone, useWorkspaceStore } from '@/store/workspace'
 import { ALT } from '@/lib/utils'
 import { useIsolationStore, validPath } from '@/store/isolationStore'
@@ -74,8 +76,14 @@ export function WorkspaceContextBar() {
   // 组有名字就写名字（没有照旧「组内编辑」）
   const isoName = isolating ? groupNameOf(objects, validPath(isoPath, objects).at(-1)!) : ''
   const editable = useCanEditPanel(panel)
-  if (dataDraftActive) return null
-  if (!panel && !isolating) return null
+  const shown = !dataDraftActive && (!!panel || isolating)
+  // 单图编辑的取景铺满舞台：给这条浮条让出顶边，否则矮窗口里它正压在图标题上
+  const topClear = shown && fastEdit ? CONTEXT_BAR_FIT_CLEARANCE : 0
+  useEffect(() => {
+    useViewportStore.getState().setFitTopClear(topClear)
+    return () => useViewportStore.getState().setFitTopClear(0)
+  }, [topClear])
+  if (!shown) return null
 
   const name = panel ? (panel.name ?? panel.fileId) : null
   const gid = editingHere ? selectedGids.at(-1) : undefined

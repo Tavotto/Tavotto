@@ -1,4 +1,4 @@
-import { Suspense, lazy, useRef, useState, type ComponentType } from 'react'
+import { Suspense, lazy, useRef, useState, type ComponentType, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { t as translate } from '@/i18n'
 import { PRODUCT_NAME, PRO_NAME } from '@/lib/brand'
@@ -39,10 +39,10 @@ const FEATURES: { key: string; id: string; Icon: typeof Sparkles; scene?: Scene 
 /** 悬停多久才浮出（划过列表时不闪） */
 const HOVER_OPEN_MS = 250
 
-export function ProFeatures({ status, owned }: { status: LicenseStatus; owned: boolean }) {
+export function ProFeatures({ status, owned, action }: { status: LicenseStatus; owned: boolean; action?: ReactNode }) {
   useTranslation('dialogs')
   return (
-    <FormSection title={ps('features.title', { pro: PRO_NAME })}>
+    <FormSection title={ps('features.title', { pro: PRO_NAME })} action={action || undefined}>
       <FieldGroup data-pro-features>
         {FEATURES.map((f) => (
           <FeatureRow key={f.key} feature={f} included={owned ? licenseHas(status, f.key) : null} />

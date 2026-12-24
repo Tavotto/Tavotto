@@ -2271,7 +2271,7 @@
     "selectAll": "Tout sélectionner",
     "rulers": "Règles",
     "grid": "Grille",
-    "safeArea": "Zone de sécurité"
+    "safeArea": "Marge de sécurité"
   },
   "restore": {
     "autoAdopted": "Mise en page « {{name}} » ouverte (trouvée sur cet ordinateur)",

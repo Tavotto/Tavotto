@@ -2183,7 +2183,7 @@
     "selectAll": "全选",
     "rulers": "标尺",
     "grid": "网格",
-    "safeArea": "安全区"
+    "safeArea": "安全边距"
   },
   "restore": {
     "autoAdopted": "已打开本机找到的排版“{{name}}”",
