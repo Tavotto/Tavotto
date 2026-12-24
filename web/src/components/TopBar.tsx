@@ -460,12 +460,12 @@ function issueLook(issue: DocIssue, restoreKind: string | null): { tone: StatusT
   return { tone: ISSUE_TONE[issue], Icon: ISSUE_ICON[issue] }
 }
 
-/** 锚点色胶囊（24 高）：底 / 字 / 环都从状态锚点派生，与 `ui/StatusPill` 同一份配色，但它是一颗按钮 */
+/** 顶栏状态胶囊（24 高）：不铺彩底，字用正文灰、细描边，语义色只留在图标上；出错那一档字与环仍是危险色 */
 const PILL_TONE: Record<StatusTone, string> = {
   neutral: 'bg-surface-active text-ink-2 hover:bg-surface-hover',
-  info: 'bg-info-surface text-info-content inset-ring inset-ring-info-border',
-  ok: 'bg-ok-surface text-ok-content inset-ring inset-ring-ok-border',
-  warn: 'bg-warn-surface text-warn-content inset-ring inset-ring-warn-border',
+  info: 'text-ink-2 inset-ring inset-ring-border-strong hover:bg-surface-hover [&>svg]:text-info-content',
+  ok: 'text-ink-2 inset-ring inset-ring-border-strong hover:bg-surface-hover [&>svg]:text-ok-content',
+  warn: 'text-ink-2 inset-ring inset-ring-border-strong hover:bg-surface-hover [&>svg]:text-warn-content',
   // 只描红框、不铺红底（2026-11-11 用户裁定：红色填充太重）
   danger: 'text-danger-content inset-ring inset-ring-danger-border hover:bg-surface-hover',
 }

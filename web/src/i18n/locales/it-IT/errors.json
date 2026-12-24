@@ -1044,7 +1044,8 @@
     "rewritePreviewTimeout": "La generazione dell’anteprima ha richiesto troppo tempo ed è stata interrotta. Lo script non è stato modificato; puoi riprovare.",
     "rewriteApply": "Modifica script",
     "scriptEditNotDurable": "Lo script {{script}} è stato riscritto, ma il disco non ha confermato la scrittura (un’interruzione di corrente potrebbe annullarla). Lo script è ora nella versione modificata; per sicurezza, conservane una copia.",
-    "rewriteDone": "Percorsi dei dati modificati in “{{script}}”; nuova esecuzione in corso. Puoi ripristinare l’originale in Impostazioni → “Aiuto e diagnostica”.",
+    "rewriteDone": "Percorsi dei dati modificati in “{{script}}”; nuova esecuzione in corso",
+    "rewriteDoneHint": "Ripristina l’originale in Impostazioni › Aiuto e diagnostica",
     "rewriteSkippedTitle": "Non modificati:",
     "rewriteSkip": {
       "fstring": "il percorso è composto con una f-string, che non viene riscritta automaticamente",

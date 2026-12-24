@@ -148,7 +148,7 @@ describe('右栏「已选 N 个」', () => {
     expect(panel()!.querySelector('h2')!.textContent).toBe('已选 2 个')
     const items = [...panel()!.querySelectorAll('[data-selection-item]')].map((e) => e.textContent)
     expect(items[0]).toContain('a.csv')
-    expect(items[0]).toContain('没认准')
+    expect(items[0]).toContain('待确认')
     expect(items[1]).toContain('b.csv')
     expect(items[1]).toContain('11 行')
     expect(panel()!.querySelectorAll('[data-selection-sketch] polyline')).toHaveLength(2)

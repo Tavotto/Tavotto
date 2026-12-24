@@ -2296,7 +2296,8 @@ describe('执行结束、捕获到图、首次编辑渲染是三件事', () => {
         )
       expect(steps()).toEqual(['read:active', 'write:pending', 'verify:pending'])
       expect(panel().querySelector('[data-prep-progress]')).toBeNull()
-      expect(panel().querySelector('[data-convert-steps] [data-task-title]')?.textContent).toBe('生成可编辑版本')
+      // 卡片标题已说「正在生成可编辑版本…」：清单不再重复标题行，也不留「生成可编辑版本」按钮
+      expect(panel().querySelector('[data-convert-steps] [data-task-title]')).toBeNull()
       await act(async () =>
         useConvertStore.setState((st) => ({
           entries: { ...st.entries, 'plot.py': { ...st.entries['plot.py']!, stage: { step: 'write', round: 2 } } },
