@@ -4289,14 +4289,16 @@ def apply_stack(
     「几列是同一个条件的重复测量」时多两项：`labels`（与 `cols` 等长，每列属于哪个条件；只有一个条件时结果里不出现类别列）、`x`（横轴列，原样带在每行最前面）；
     有横轴时，一个条件在某一行的几次重复全空，那一行在长表里留一条空值（缺失照旧是缺失，线在那里断开）。
     `errs`（与 `cols` 等长，每个系列自己的误差列）：每行一个 `[x, 值, 误差, 系列]`，误差列叫 `error`；值空着的格子不进长表。
-    `factors`（与 `cols` 等长，列名写成「条件 | 组别」时的条件）：每行一个 `[条件, 值, 组别]`，条件列叫 `x_name`。"""
+    `factors`（与 `cols` 等长，列名写成「条件 | 组别」时的条件）：每行一个 `[条件, 值, 组别]`，条件列叫 `x_name`；
+    这时 `x` 给了 = 组别不在列名里，取自表里的这一列（没写组别的行不进长表）。"""
     idx = {h: i for i, h in enumerate(header)}
     out = []
     if factors is not None:
         for col, factor, label in zip(cols, factors, labels):
             for r in rows:
-                if parse_cell(r[idx[col]])[0] == "numeric":
-                    out.append([factor, r[idx[col]].strip(), label])
+                own = label if x is None else r[idx[x]].strip()
+                if own and parse_cell(r[idx[col]])[0] == "numeric":
+                    out.append([factor, r[idx[col]].strip(), own])
         return [x_name, value_name, cat_name], out
     if errs is not None:
         for col, err, label in zip(cols, errs, labels):

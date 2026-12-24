@@ -3051,7 +3051,7 @@ def _render_comparison(entry, recipe, data_rel, stem, style) -> str:
             "            pos, centers, errs = comparison_error_points(d, p, g, gi, ng)",
             "            if pos:",
             "                ax.errorbar(",
-            f"                    pos, centers, yerr=errs, fmt='none', ecolor=color, elinewidth={mid!r}, capsize=2, capthick={mid!r}, label=make_label('errorbar', g, p)",
+            f"                    {'centers, pos, xerr' if horizontal else 'pos, centers, yerr'}=errs, fmt='none', ecolor=color, elinewidth={mid!r}, capsize=2, capthick={mid!r}, label=make_label('errorbar', g, p)",
             "                )",
         ]
     if recipe.convention == "zero_line":  # 有正有负：画出 0，正负一眼分得开
@@ -3960,6 +3960,11 @@ def _value_label(recipe, summary) -> str:
         return f"{stem} ({unit})" if unit else adf.axis_label(stem)
     if recipe.stack_err:  # 几个系列各带误差列：共同的量名写成轴标题；没有就留空，不写合成的 `value`
         return _shared_label(recipe.stack, summary)
+    if (
+        recipe.stack_factors and recipe.stack_x is not None
+    ):  # 同一个量的两个条件：量名就是两列共同的那一截
+        found = conventions.two_conditions(recipe.stack)
+        return adf.axis_label(found[1], None) if found and found[1] else ""
     if recipe.stack and adf.unit_key(recipe.y[0]) is None:
         unit = adf.shared_row_unit(recipe.stack, summary)
         if unit:

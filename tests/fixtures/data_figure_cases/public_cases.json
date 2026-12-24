@@ -3541,8 +3541,8 @@
      "bar_err"
     ]
    },
-   "status": "wrong",
-   "cause": "wrong_layout",
+   "status": "ok",
+   "cause": null,
    "structure": {
     "region": "A1:I49",
     "header_rows": [
@@ -3805,8 +3805,8 @@
      "bar_points"
     ]
    },
-   "status": "wrong",
-   "cause": "wrong_method",
+   "status": "ok",
+   "cause": null,
    "structure": {
     "region": "A1:D15",
     "header_rows": [

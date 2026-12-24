@@ -166,6 +166,56 @@ _NOT_A_GROUP = re.compile(
 )
 
 
+#: 同一个量在两个条件下各测一次时，列名里分开两列的那一对词（各自归到「先 / 后」）
+_FIRST_WORDS = frozenset(
+    "before pre baseline initial 前 之前 术前 治疗前 用药前 给药前 干预前 训练前".split()
+)
+_THEN_WORDS = frozenset(
+    "after post followup endpoint final 后 之后 术后 治疗后 用药后 给药后 干预后 训练后".split()
+)
+_DAY_WORD = re.compile(r"(day|week|month|visit|session|d|w)\s*\d+", re.I)
+_NAME_UNIT = re.compile(r"[)\]）】]\s*$")  # 以括号收尾：写着单位或说明
+
+
+def _condition_pair(a: str, b: str) -> bool:
+    x, y = a.casefold().replace("-", ""), b.casefold().replace("-", "")
+    if {x, y} & _FIRST_WORDS and {x, y} & _THEN_WORDS:
+        return True
+    p, q = _DAY_WORD.fullmatch(a), _DAY_WORD.fullmatch(b)
+    return p is not None and q is not None and p[1].lower() == q[1].lower()
+
+
+def two_conditions(cols: Sequence[str]) -> tuple[tuple[str, str], str] | None:
+    """两列是同一个量的两个条件吗 → `((条件一, 条件二), 量名)`；名字证明不了 = None。只认两种写法：
+    ① 两层表头，上一层是同一个带单位的量（`Movement (cm) · CD`、`Movement (cm) · TD`），下一层是条件名（不是数字、不是带单位的另一个量）；
+    ② 列名只差一个词，而且那一对词说的是先后（`score_pre` / `score_post`、`Day 1` / `Day 8`）。"""
+    if len(cols) != 2 or cols[0] == cols[1]:
+        return None
+    heads = [c.rpartition(" · ") for c in cols]
+    if heads[0][0] and heads[0][0] == heads[1][0]:
+        a, b = heads[0][2].strip(), heads[1][2].strip()
+        named = _NAME_UNIT.search(heads[0][0]) or _condition_pair(a, b)
+        plain = not any(_NOT_A_GROUP.search(t) or _NAME_UNIT.search(t) for t in (a, b))
+        return ((a, b), heads[0][0].strip()) if named and plain else None
+    if all(_DAY_WORD.fullmatch(c.strip()) for c in cols):
+        a, b = cols[0].strip(), cols[1].strip()
+        return ((a, b), "") if _condition_pair(a, b) else None
+    parts = [re.split(r"([\s_]+)", c.strip()) for c in cols]
+    if len(parts[0]) != len(parts[1]):
+        return None
+    differ = [i for i, (p, q) in enumerate(zip(*parts)) if p != q]
+    if len(differ) != 1:
+        return None
+    k = differ[0]
+    a, b = parts[0][k], parts[1][k]
+    if not _condition_pair(a, b):
+        return None
+    left = "".join(parts[0][:k]).rstrip(" _")
+    right = "".join(parts[0][k + 1 :]).lstrip(" _")
+    joint = parts[0][1] if len(parts[0]) > 1 else ""
+    return (a, b), f"{left}{joint}{right}" if left and right else left or right
+
+
 _SUBJECT = re.compile(
     r"^(?P<who>subject|subj|patient|participant|volunteer|animal|mouse|rat|donor|受试者|被试|患者|病人|志愿者|个体|动物|小鼠|大鼠|供体)[\s_\-#]*(?P<n>\d{1,4})$",
     re.I,

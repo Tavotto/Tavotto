@@ -1710,7 +1710,9 @@ def _with_other_reading(res, profile, chosen, values, confirmed, hint, picks, ru
             found.append(("groups" if recipe_mod.named_groups(values) else "columns", {}, {}))
     elif not any(k in asked for k in ("x", "y", "group", "wide", "x_measure")) and not (
         # 规则其实有把握的两种：两列是同一个量的两次测量（已画 y = x 参照线）、纵轴配着现成的误差列
-        top.err is not None or any(c.code == "scatter_identity" for c in res.items)
+        top.err is not None
+        or top.stack_factors  # 列名已经说清两列是同一个量的两个条件
+        or any(c.code == "scatter_identity" for c in res.items)
     ):
         if recipe_mod.groups_reading(values):
             found.append(("groups", {"wide": "groups"}, {"wide": "groups"}))
@@ -1813,6 +1815,7 @@ def _read_merged(
 
 def item_to_dict(sess: Session, item: Item, recommended: bool) -> dict:
     r = item.recipe
+    by = r.stack_x if r.stack_factors else None  # 两个条件 × 表里的分组列：那一列是组别，不是横轴
     return {
         "id": item.id,
         "title_code": item.code,
@@ -1822,16 +1825,16 @@ def item_to_dict(sess: Session, item: Item, recommended: bool) -> dict:
             "sheet": r.sheet,
             "family": r.family,
             # 把列当分组：`y` 是被当分组的那几列（与响应里 `roles.y` 一致），配方里转换后的值 / 类别列是内部的，不对外；多一项 `stack` 标明
-            "x": r.stack_x if r.stack else r.x,
+            "x": None if by else r.stack_x if r.stack else r.x,
             "y": list(r.stack or r.y),
-            "group": None if r.stack else r.group,
+            "group": by if r.stack else r.group,
             "facet": r.facet,
             "unit": r.unit,
             "layers": [layer.to_dict() for layer in r.layers],
             # 平面分布图：用颜色表示的数值列（`x` / `y[0]` 是两个坐标）；别的备选没有这一项
             **({"color": r.color} if r.color is not None else {}),
             **({"stack": list(r.stack)} if r.stack and not r.stack_labels else {}),
-            **({"replicates": True} if r.stack_labels and not r.stack_err else {}),
+            **({"replicates": True} if r.stack_labels and not r.stack_err and not by else {}),
             # 坐标刻度：线性是缺省，不写（别的响应逐字不变）
             **({"scale": r.scale} if r.scale != "linear" else {}),
             # 只画分组列的几个水平（列名在响应的 `group_levels.column`）：这张图画的水平，按缺省顺序；没用到子集的备选没有这一项

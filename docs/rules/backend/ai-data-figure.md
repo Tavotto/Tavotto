@@ -126,6 +126,7 @@ order: 249
 - **按证据换首选图（ADR 0178 修订 2026-12-23）**：名字是证据，形状只是必要条件：`named_groups`、`_plain_matrix`、`total_error_columns`、`conventions.subjects`、`conventions.two_factors` 缺一样证据就照旧、只作备选，别为多认一张表放宽。`condition`、`value` 是内部列名，不写到图上。看护 `tests/test_ai_data_more_charts.py`。
 - **首选图的三条证据（ADR 0178 修订 2026-12-23）**：`_unordered_x` 只重排、不删连线；`adf._stem_error` 的 `SE` 只认大写（`Se` 是硒）；`named_groups` 放行编号列靠 `_only_counts`，`Day`、`Cycle` 不在内。放宽任何一条前先跑 `tests/test_ai_data_first_choice.py` 的反例。
 - **每行一个名字的表（ADR 0178 修订 2026-12-24）**：`named_rows` 只在规则推荐了趋势 / 关系图、横轴没有顺序证据时改用 `picks` 重算，连线不留、散点留作备选；`groups_reading` 仍不许换掉推荐，换成按组比较要有 `crossed_names` 的名字证据。看护 `tests/test_ai_data_named_rows.py`。
+- **两个条件 × 分组、排序图误差线（ADR 0178 修订 2026-12-24）**：`condition_columns` 只凭名字证据（`conventions.two_conditions`）成立，量级相近本身不算；规则不替用户连配对线。横向排序图的误差线画不了就退回不带误差线的原图，不报错。看护 `tests/test_ai_data_conditions.py`。
 - **分峰拟合图（ADR 0178 修订 2026-12-23）**：`y` 的顺序固定为 原始、背景、包络线、各峰，模板按下标取；峰叠到背景上只走 `trend_data(..., base=)`，脚本与期望值同一份。画的值与表里不同时必须用 `peak_fit_raised` 的说明。看护 `tests/test_ai_data_peak_fit.py`。
 - **类别 × 系列 + 各自的误差列（ADR 0178 修订 2026-12-23）**：`stack_err` 与 `stack` 一一对应；长表里的 `error` 是内部列名，对外一律报 `error_columns` 的真实列名。误差种类不同或没写明的不并排画。看护 `tests/test_ai_data_grouped_error.py`。
 - **分组表头下的误差列（ADR 0178 修订 2026-12-23）**：「0-II · SE」这类列由 `ai_data_figure._layer_error` 认：`se` / `sem` / `std` / `ci` 要同组另有样本量或 P 值列才算（硒、扫描电镜）；同组的 n、P 值、整数编码列默认不当纵轴也不当分组，点名仍可用。几列都配着误差列时，模型点的多列纵轴不许摊开当分组。看护 `tests/test_ai_data_err_column.py`。
