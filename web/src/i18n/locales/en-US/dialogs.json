@@ -2504,7 +2504,7 @@
     "neverTitle": "What is never sent",
     "policy": "Privacy policy",
     "reconsentDelta": "Four new items since you last agreed: how AI repair went (with the package name and version when a well-known public package is involved), data-to-figure results, results of {{pro}} features, and script run results. They contain only categories, codes, counts and ranges, never file names, paths, figure text or data.",
-    "reconsentDeltaOne": "One new item since you last agreed: how often two {{pro}} features are used (revising from annotations and external review), whether each run finished and a duration range. Never annotations, links, file names, figure text or data.",
+    "reconsentDeltaOne": "One new item since you last agreed: how often three {{pro}} features are used (revising from annotations, mechanism diagrams and external review), whether each run finished and a duration range. Never annotations, links, file names, figure text or data.",
     "sendsErrorSummary": "an error summary (no content) when you send feedback yourself",
     "sendsFeatures": "which features you use",
     "sendsOutcome": "how the pre-submission check and export ended",

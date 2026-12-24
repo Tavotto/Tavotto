@@ -2524,7 +2524,7 @@
     "neverTitle": "O que nunca é enviado",
     "policy": "Política de privacidade",
     "reconsentDelta": "Quatro itens novos desde a última vez que você concordou: como foi a correção com IA (com o nome e a versão do pacote, quando envolve um pacote público conhecido), os resultados da criação de figuras a partir de dados, os resultados dos recursos do {{pro}} e os resultados da execução de scripts. Eles contêm apenas categorias, códigos, contagens e faixas — nunca nomes de arquivo, caminhos, textos das figuras ou dados.",
-    "reconsentDeltaOne": "Um item novo desde a última vez que você concordou: quantas vezes dois recursos do {{pro}} são usados (revisão a partir de anotações e revisão externa), se foram concluídos e uma faixa de duração. Nunca anotações, links, nomes de arquivo, textos das figuras ou dados.",
+    "reconsentDeltaOne": "Um item novo desde a última vez que você concordou: quantas vezes três recursos do {{pro}} são usados (revisão a partir de anotações, diagramas de mecanismo e revisão externa), se foram concluídos e uma faixa de duração. Nunca anotações, links, nomes de arquivo, textos das figuras ou dados.",
     "sendsErrorSummary": "um resumo do erro (sem conteúdo) quando você mesmo envia um comentário",
     "sendsFeatures": "quais recursos você usa",
     "sendsOutcome": "o resultado da verificação pré-submissão e da exportação",
