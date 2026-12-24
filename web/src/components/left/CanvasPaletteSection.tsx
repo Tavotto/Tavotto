@@ -1,10 +1,11 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { t as translate } from '@/i18n'
-import { paletteById, paletteSource, type CatalogPalette } from '@/lib/palette/catalog'
+import { PALETTES, paletteSource, type CatalogPalette } from '@/lib/palette/catalog'
 import { canvasSlots, type ColorGroup } from '@/lib/palette/colorKeys'
 import { contrastRatio, VISIONS, type Vision } from '@/lib/palette/cvd'
 import { colorForSlot, evaluate, rankPalettes, type RankedPalette } from '@/lib/palette/rank'
+import { schemeOfTable, userPalettesOf, userScheme } from '@/lib/palette/userPalettes'
 import { currentGroupColors, currentSeriesColors } from '@/lib/palette/currentColors'
 import { cn } from '@/lib/utils'
 import { useDocumentStore } from '@/store/documentStore'
@@ -16,6 +17,8 @@ import {
   setPaletteGroupNeutral,
   type PaletteApplyResult,
 } from '@/store/paletteActions'
+import { usePaletteLibrary } from '@/store/paletteLibraryStore'
+import { useProfileStore } from '@/store/profileStore'
 import { structuralPanelManifest, useRenderStore } from '@/store/renderStore'
 import {
   clearPalettePreview,
@@ -33,6 +36,7 @@ import { Section } from '../ui/Field'
 import { Select, type SelectOption } from '../ui/Select'
 import { SearchSelect } from '../ui/SearchSelect'
 import { displayLabel } from '../inspector/roles/mathtext'
+import { PaletteLibraryRows } from '../palette/PaletteLibraryRows'
 
 const pp = (key: string, values?: Record<string, unknown>) =>
   translate(`palettePanel.${key}`, { ns: 'workspace', ...(values ?? {}) })
@@ -222,14 +226,24 @@ export function CanvasPaletteSection() {
   const state = useMemo(() => canvasPaletteState(doc, { byKey, latest }), [doc, byKey, latest])
   // 色觉判定与排序看的槽：各组的槽，加上没有图例名的系列各图内分到的槽（它们与组同样要在同一张图里分得开）
   const slots = useMemo(() => canvasSlots(state.groups, state.unlabeled), [state.groups, state.unlabeled])
-  const ranked = useMemo(() => rankPalettes(slots), [slots])
+  const records = useProfileStore((s) => s.palettes)
+  const canCreate = useProfileStore((s) => s.palettesReady)
+  useEffect(() => {
+    if (!useProfileStore.getState().loaded) void useProfileStore.getState().load()
+  }, [])
+  const scheme = useMemo(() => schemeOfTable(state.table), [state.table])
+  // 自建的在前；文档带着快照、本机清单里没有的那一套（别人的文件、删掉了）也列着，否则当前方案在列表里找不到
+  const mine = useMemo(() => {
+    const own = userPalettesOf(records, 'categorical').map(userScheme)
+    return scheme && !scheme.source && !own.some((p) => p.id === scheme.id) ? [scheme, ...own] : own
+  }, [records, scheme])
+  const ranked = useMemo(() => [...mine.map((p) => evaluate(p, slots)), ...rankPalettes(slots, PALETTES)], [mine, slots])
   const [active, setActive] = useState<string | null>(null)
   const [last, setLast] = useState<PaletteApplyResult | null>(null)
   const [copyFeedback, setCopyFeedback] = useState<{ value: string } | null>(null)
   const copyScope = useRef(0)
   const copied = copyFeedback?.value ?? null
   const vision = useCvdPreviewStore((s) => s.vision)
-  const scheme = paletteById(state.table.scheme)
   const chosen = state.stored ? state.table.scheme : null
   const manifestOf = (panelId: string) => {
     const o = doc.objects.find((x) => x.id === panelId)
@@ -279,12 +293,13 @@ export function CanvasPaletteSection() {
     return {
       value: r.palette.id,
       label: <SchemeLabel palette={r.palette} withSource />,
-      group: fit ? pp('groupFits') : pp('groupMore'),
+      group: !r.palette.source ? pp('groupMine') : fit ? pp('groupFits') : pp('groupMore'),
       searchText: [r.palette.name, r.palette.styleOf, src?.name].filter(Boolean).join(' '),
     }
   })
   // 「适合」一组排前：rankPalettes 已经是过约束的在前，期刊风格从里面挪到「更多」
-  options.sort((a, b) => Number(b.group === pp('groupFits')) - Number(a.group === pp('groupFits')))
+  const order = [pp('groupMine'), pp('groupFits'), pp('groupMore')]
+  options.sort((a, b) => order.indexOf(a.group ?? '') - order.indexOf(b.group ?? ''))
 
   const pick = (id: string) => {
     // 同名不同写法的组默认分开上色、不先问（维护者 12-17 Desk 卡 c-a4f5b88434）：要并时点该组的「并入 X」，单独一步、可撤销
@@ -298,8 +313,17 @@ export function CanvasPaletteSection() {
 
   // 弹层底部只留键位提示：它不随高亮项变，弹层高度固定，↑↓ 时列表不会跳（预览只在画布上看）
   const footer = (
-    <div data-palette-footer className="mt-1 border-t border-border px-2 pt-1.5">
-      <p className="type-meta text-ink-3">{pp('keysHint')}</p>
+    <div data-palette-footer className="mt-1 border-t border-border pt-1">
+      {canCreate && (
+        <PaletteLibraryRows
+          use="categorical"
+          hasMine={userPalettesOf(records, 'categorical').length > 0}
+          onOpen={(view) =>
+            usePaletteLibrary.getState().open({ use: 'categorical', view, onCreated: (r) => pick(userScheme(r).id) })
+          }
+        />
+      )}
+      <p className="type-meta px-2 pt-0.5 text-ink-3">{pp('keysHint')}</p>
     </div>
   )
 

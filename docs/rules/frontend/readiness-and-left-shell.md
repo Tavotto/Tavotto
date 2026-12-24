@@ -275,6 +275,9 @@ order: 240
   - 来源用的是内置色系时，目标图多出的颜色从同一色系接着取（`fillFromScheme`）；移除的那一条、用户自选的颜色都不补。
   - 看护：`lib/styleBrush.test.ts`、`store/brushStore.test.ts`、`e2e/style-brush.spec.ts`、
     `scripts/dev/startup_models/StyleBrush.tla`、`styleops/src/proofs.rs`。
+- **自建配色（ADR 0210 修订 2026-12-24）**：`components/palette/`、`lib/palette/{parseColors,userPalettes}.ts`、`profileStore.palettes`。分类与数值两种用途共用一个对话框，各列各的，不互相冒充。
+  画布解析方案一律用 `schemeOfTable`（目录或 `colorKeys.custom` 快照），不直接 `paletteById(scheme)`；`palettesReady` 为假（没有后端）不摆「新建」。
+  看护：`lib/palette/parseColors.test.ts`、`components/palette/paletteLibraryDialog.test.tsx`、`canvasPalette.test.tsx`「自建配色」一组、`e2e/custom-palettes.spec.ts`。
 - **画布档的「配色」一节（ADR 0210 方向 A，入口 2026-11-30 起随 1.0 打开）**：`components/left/CanvasPaletteSection.tsx`，挂在
   `CanvasStyleLayer` 的行之后，只在 `lib/paletteUi.paletteUi()` 为真时渲染（总开关常量 `RECOMMENDED_PALETTE_UI = true`；
   开发键 `tavotto.dev.paletteUi = '1'` 保留，常量为 `false` 时才起作用）。方案下拉 = `ui/SearchSelect` 的 `grouped`

@@ -90,6 +90,8 @@ order: 90
   （`sharedCmapFacts`，与 `sharedMarkerShape` 同一条纪律）。色条的方向 / 延伸小色条
   预览同样吃 `cmap_current`（`cmapFacts`），不再对自定义色图退回灰阶。
   看护 `colorScalePanels.test.tsx` 的「脚本自定义的色图」一组。
+  **`cmap` 的取值可能是对象（自带色标的定义，ADR 0210 修订 2026-12-24）**：读它一律经 `lib/palette/colormapValue`（`cmapName` / `cmapFactsOf` / `isCmapDefinition`），不许 `String(value)`；
+  目录与自建配色只在引擎发 `accepts_definition` 时摆，写的是定义而不是名字。看护同文件「目录里的数值配色与自建配色」一组、`e2e/custom-palettes.spec.ts`。
 * **字体下拉并上本机字体族（2026-09-13）**：引擎按元素发的 `fontfamily.options` 只有
   首选项，本机的几百个族在 manifest **顶层** `font_families`（整份只发一次）。并表
   **只在 `lib/typography.withMachineFamilies` 一处**——`useFigureTypography` 的 `fieldOf`

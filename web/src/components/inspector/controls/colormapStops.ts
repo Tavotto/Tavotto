@@ -52,7 +52,9 @@ export function colormapGradient(
   if (facts?.name === name && facts.stops.length) {
     return gradientOfStops(facts.stops, facts.discrete, dir, facts.boundaries)
   }
-  const stops = COLORMAP_STOPS[name]
+  // matplotlib 的惯例：`<名字>_r` 是同一张反过来
+  const flipped = COLORMAP_STOPS[name.endsWith('_r') ? name.slice(0, -2) : `${name}_r`]
+  const stops = COLORMAP_STOPS[name] ?? (flipped && [...flipped].reverse())
   if (!stops) return null
   return gradientOfStops(stops, false, dir)
 }

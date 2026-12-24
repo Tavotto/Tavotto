@@ -2417,7 +2417,7 @@ export const deleteVersion = (docId: string, vid: string) =>
  * 409 + 磁盘现值，界面据此告诉用户「这条已经被改过」。**不传 = 放弃这条
  * 保证**，而放弃它的表现是「我改的东西不见了」且没有任何报错。
  */
-export type ProfileKind = 'style' | 'spec' | 'brush'
+export type ProfileKind = 'style' | 'spec' | 'brush' | 'palette'
 
 export interface ProfileRecord {
   id: string
@@ -4304,6 +4304,8 @@ export interface EditableField {
   step?: number
   unit?: string
   options?: string[]
+  /** `cmap` 字段专有：除了 `options` 里的名字，还收自带色标的定义。原生适配器与老引擎不发 */
+  accepts_definition?: boolean
   /** This renderer only accepts the listed values for this field. */
   strict_options?: boolean
   /** 接受本机已安装的具体字体名（原生 R 图的 fontfamily，ADR 0224 修订）：引擎核对，不在 options 里也可写 */
@@ -4471,6 +4473,8 @@ export interface ColormapFacts {
   discrete: boolean
   /** Normalized edges of discrete bins whose widths are given by the source guide. */
   boundaries?: number[]
+  /** 这张是写进去的定义（目录里的 / 用户自建的），不是脚本自定义的；老引擎不发 */
+  definition?: { name: string; stops: string[]; discrete: boolean }
 }
 
 /** manifest 里一张脸的文件级身份（`engine/manifest._face_source`） */

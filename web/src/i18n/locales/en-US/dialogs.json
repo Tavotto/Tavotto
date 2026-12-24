@@ -3436,5 +3436,33 @@
       "conflictTitle": "Files with these names already exist",
       "namesMore": "{{names}} and {{rest}} more files"
     }
+  },
+  "paletteLibrary": {
+    "new": "New palette…",
+    "manage": "Manage my palettes…",
+    "titleNew": "New palette",
+    "titleEdit": "Edit palette",
+    "titleManage": "My palettes",
+    "name": "Name",
+    "defaultName": "My palette",
+    "colors": "Colors",
+    "placeholder": "#1B9E77, #D95F02, #7570B3",
+    "fromFile": "Import from file…",
+    "preview": "Preview",
+    "transition": "Transition",
+    "smooth": "Smooth",
+    "stepped": "Stepped",
+    "reverse": "Reverse",
+    "hint": "Paste color codes, RGB values, or a color list from R or Python.",
+    "count_one": "{{count}} color found",
+    "count_other": "{{count}} colors found",
+    "tooFew": "Enter at least two colors.",
+    "unreadable": "No colors were recognized. Check the text and try again.",
+    "fileUnreadable": "No colors were found in “{{name}}”. Paste the color codes instead.",
+    "save": "Save",
+    "saveUse": "Save and use",
+    "edit": "Edit",
+    "delete": "Delete",
+    "empty": "No saved palettes yet."
   }
 }
