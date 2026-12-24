@@ -143,8 +143,8 @@ def test_a_failure_derived_from_an_intercepted_savefig_is_attributed_to_the_guar
     _assert_attributed_to_the_guard(e)
 
 
-#: 默认档里仍判偏差的：`tmp_replace` 没有读回写法，不写副本
-STILL_DEVIATED = {"tmp_replace"}
+#: 默认档里仍判偏差、照旧回退的：没有读内容的写法就不写副本；只探测存在与否要不要放开见 ADR 0239 D1 第 3 条（待定）
+STILL_DEVIATED = {"tmp_replace", "exists_then_exit"}
 
 
 @needs_worker
