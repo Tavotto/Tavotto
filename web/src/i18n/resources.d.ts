@@ -1260,15 +1260,6 @@ export default interface Resources {
       "minutes": "{{m}}m {{s}}s",
       "seconds": "{{value}}s"
     },
-    "effortDesc": {
-      "high": "多步修改、需要推敲的布局",
-      "low": "简单调整，几秒出结果",
-      "max": "最仔细，耗时与额度明显更多",
-      "medium": "平衡速度与质量",
-      "minimal": "只做最直接的改动，最快",
-      "ultra": "比「极高」更进一步，耗时与额度最多",
-      "xhigh": "比「高」更深入，耗时与额度更多"
-    },
     "effortLabel": {
       "high": "高",
       "low": "低",
@@ -2758,7 +2749,6 @@ export default interface Resources {
       "contents": "画布 {{canvases}} · 资源 {{resources}} · 图像归档 {{snapshots}}",
       "continueEditing": "继续编辑",
       "dependencies": "运行依赖尚未全部确认；安装不会自动运行包内脚本。",
-      "description": "先检视资源，再安装到新项目；打开时保留原来的排版。",
       "destination": "新项目目录",
       "documentPending": "排版正文的保存尚未确认。打开项目后将通过原保存流程写入工作副本。",
       "entry": "安装项目包到新目录…",
@@ -2769,7 +2759,6 @@ export default interface Resources {
       "installedAt": "资源已安装到",
       "installing": "正在安装资源。关闭窗口会停止后续打开，安装结果仍会保留。",
       "missing_other": "包中缺少 {{count}} 个资源，请补齐后重新导出。",
-      "newDirectory": "填写尚不存在的完整目录路径。",
       "openInstalled": "打开已安装项目",
       "opening": "正在打开项目并保存工作副本…",
       "pickParent": "选择新项目的上级目录",
@@ -4855,7 +4844,7 @@ export default interface Resources {
         },
         "lastChecked": "上次检查：{{time}}",
         "lastCheckedNoUpdate": "{{time}} · 没有新版本",
-        "lastCheckedUnknown": "尚未检查，无法判断是不是最新",
+        "lastCheckedUnknown": "尚未检查",
         "manualDownload": "连不上更新服务时，也可以从 Releases 手动下载",
         "methodSource": "源码检出。升级用 git pull。",
         "notesTitle": "更新内容",
@@ -5410,7 +5399,7 @@ export default interface Resources {
       "attachment_invalid": "这个文件附不上，换一个试试。",
       "attachment_too_large": "文件太大了，单个附件最多 25 MB。",
       "backend_retired": "环境变量 TAVOTTO_RENDER_BACKEND={{value}} 指向已退役的 PyMuPDF 渲染后端。去掉这个变量即用默认渲染后端。",
-      "backend_unavailable": "渲染后端不可用（依赖或字体缺失）：{{reason}}。请重新安装。",
+      "backend_unavailable": "渲染后端不可用（依赖或字体缺失），请重新安装。",
       "backend_unknown": "环境变量 TAVOTTO_RENDER_BACKEND={{value}} 不是可用的渲染后端。去掉这个变量即用默认渲染后端。",
       "bad_background": "无法识别背景设置：{{value}}。",
       "bad_filename": "文件名无法使用：{{reason}}。换一个再试。",
@@ -6986,7 +6975,6 @@ export default interface Resources {
       "safeAreaTip": "仅作参考，不影响导出",
       "show": "显示",
       "singleEdit": "单图编辑",
-      "singleNote": "按原图尺寸，不缩放",
       "size": "尺寸",
       "sizeMeta": "{{w}} × {{h}} mm",
       "snap": "自动对齐",
@@ -7081,7 +7069,6 @@ export default interface Resources {
       "legendAnchorX": "锚点 x（容器分数）",
       "legendAnchorY": "锚点 y（容器分数）",
       "legendBestShort": "自动",
-      "legendCustomHint": "图例在自定义位置；选任一预设即可复位。",
       "legendOutside": {
         "bottomCenter": "下方居中",
         "leftCenter": "左侧中",
@@ -7091,7 +7078,6 @@ export default interface Resources {
         "topCenter": "上方居中"
       },
       "legendOutsideAria": "图外位置",
-      "legendOutsideOverflowHint": "放到外面可能超出图幅，检查会提示。",
       "legendPositionWithin": "相对{{label}}",
       "legendPreviewAria": "位置示意：容器边界与图例的落点",
       "resetDiagram_other": "恢复刻度与边框到脚本（{{count}} 项）",
@@ -10470,7 +10456,7 @@ export default interface Resources {
     },
     "runtimePanel": {
       "placeholder": "由脚本生成的图",
-      "placeholderHint": "双击即可编辑，会运行 {{script}} 重新生成。"
+      "placeholderHint": "双击即可编辑"
     },
     "save": {
       "conflict": "排版已在别处改过，这次没存上。",
@@ -10610,7 +10596,6 @@ export default interface Resources {
       "runAria": "运行 {{script}} 并发现图",
       "runShort": "运行",
       "running": "正在运行脚本…",
-      "runtimeNamesNote": "输出名称只能在运行后确定",
       "scriptErrorAt": "{{error}}（第 {{line}} 行）",
       "starting": "正在启动渲染环境…",
       "syntaxError": "脚本存在语法错误",

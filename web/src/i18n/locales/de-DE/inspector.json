@@ -192,7 +192,6 @@
     "transparentBg": "Transparenter Hintergrund",
     "viewAids": "Anzeigehilfen",
     "singleEdit": "Einzelbearbeitung",
-    "singleNote": "Originalgröße, nicht skaliert",
     "sizeMeta": "{{w}} × {{h}} mm",
     "preset": "Vorgabe",
     "presetCustom": "Benutzerdefiniert",
@@ -232,7 +231,6 @@
     },
     "hatchPattern": "Schraffur {{value}}",
     "scriptOriginal": "Skriptwert",
-    "legendCustomHint": "Die Legende befindet sich an einer benutzerdefinierten Position. Wählen Sie eine beliebige Vorgabe, um sie zurückzusetzen.",
     "switchOff": "{{label}}: aus (zum Einschalten klicken)",
     "switchOn": "{{label}}: ein (zum Ausschalten klicken)",
     "tickSpineDiagram": "Übersicht über Teilstriche und Rahmen",
@@ -254,7 +252,6 @@
     "legendAnchorLabel": "Anker",
     "legendAnchorX": "Anker x (Anteil am Container)",
     "legendAnchorY": "Anker y (Anteil am Container)",
-    "legendOutsideOverflowHint": "Außerhalb platziert, kann sie über die Abbildung hinausragen; die Prüfung weist darauf hin.",
     "legendOutside": {
       "rightTop": "Rechts, oben",
       "rightCenter": "Rechts, Mitte",

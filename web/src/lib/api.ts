@@ -4290,6 +4290,11 @@ export interface EditableField {
    * 此时 `value` 只是第一个成员（点大小是平均）的值，界面写「多个值」。缺席 = 全体一致；老引擎不发它。
    */
   mixed?: boolean
+  /**
+   * 这个颜色没有单独设过、跟着同一元素的另一条属性走（标记颜色跟线条颜色、描边跟填充）。
+   * 改了那一条、画面还没回来时，界面据此显示新值。缺席 = 各是各的；老引擎不发它。
+   */
+  follows?: string
   /** Current layout units per stored data unit, e.g. columns sharing a category. */
   display_scale?: number
   min?: number

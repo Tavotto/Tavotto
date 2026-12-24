@@ -331,8 +331,6 @@ export function LegendPositionPicker({
   // 选中格子已经高亮，radio 的 aria-checked 也在说同一件事。锚点展开钮留下。
 
   const showRefine = anchorSupported && canPlace && value !== null && anchor !== null
-  // 只在锚点确实探到容器外时提一句「可能超出」；是否真溢出由预检说了算
-  const mayOverflow = anchorSupported && anchor !== null && anchor.some((v) => v < 0 || v > 1)
 
   return (
     <div className="flex w-full min-w-0 flex-col gap-1.5">
@@ -515,19 +513,6 @@ export function LegendPositionPicker({
         </div>
       )}
 
-      {mayOverflow && (
-        // 外侧图例很容易探出图幅，导出时那一块会被静默裁掉——预检
-        // `element-outside-figure` 会把它报出来，这里只先说一句「可能」
-        <p className="text-xs leading-snug text-ink-3">
-          {ins('control.legendOutsideOverflowHint')}
-        </p>
-      )}
-
-      {value === 'custom' && (
-        <p className="text-xs leading-snug text-ink-3">
-          {translate('control.legendCustomHint', { ns: 'inspector' })}
-        </p>
-      )}
     </div>
   )
 }

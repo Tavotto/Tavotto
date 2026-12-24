@@ -26,18 +26,6 @@
       "reason": "TODO(silent): 置灰条件 `has === false` 成立时，控件身边没有一句「为什么点不了、下一步做什么」；用 Button 的 disabledReason / 菜单项的 reason 补上（若旁边已有常驻小字，把它的 id 挂到 aria-describedby 并删掉本条）。"
     },
     {
-      "file": "canvas/context-bar/FrameQuick.tsx",
-      "key": "FrameQuick :: <Button disabled={!fittable}>",
-      "count": 1,
-      "reason": "TODO(silent): 置灰条件 `!fittable` 成立时，控件身边没有一句「为什么点不了、下一步做什么」；用 Button 的 disabledReason / 菜单项的 reason 补上（若旁边已有常驻小字，把它的 id 挂到 aria-describedby 并删掉本条）。"
-    },
-    {
-      "file": "canvas/context-bar/FrameQuick.tsx",
-      "key": "FrameQuick :: <Button disabled={!padded}>",
-      "count": 1,
-      "reason": "TODO(silent): 置灰条件 `!padded` 成立时，控件身边没有一句「为什么点不了、下一步做什么」；用 Button 的 disabledReason / 菜单项的 reason 补上（若旁边已有常驻小字，把它的 id 挂到 aria-describedby 并删掉本条）。"
-    },
-    {
       "file": "canvas/context-bar/SingleObjectBar.tsx",
       "key": "LayoutPanelActions :: <Button disabled={!obj.crop}>",
       "count": 1,

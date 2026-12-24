@@ -54,15 +54,6 @@
     "minutes": "{{m}} min {{s}} s",
     "seconds": "{{value}} s"
   },
-  "effortDesc": {
-    "high": "Cambios en varios pasos y composiciones que requieren reflexión",
-    "low": "Ajustes sencillos, listos en segundos",
-    "max": "El más minucioso; requiere bastante más tiempo y cuota",
-    "medium": "Equilibra velocidad y calidad",
-    "minimal": "Solo el cambio más directo; el más rápido",
-    "xhigh": "Profundiza más que Alto; más tiempo y cuota",
-    "ultra": "Va más allá de Muy alto; el que más tiempo y cuota requiere"
-  },
   "effortLabel": {
     "high": "Alto",
     "low": "Bajo",
