@@ -300,7 +300,7 @@ function CurrentProject({ project, pinned, hint }: { project: ProjectStatus; pin
             <TreeChevron expanded={open} />
             <FolderOpen size={ICON_SIZE.md} aria-hidden className="shrink-0 text-ink-2" />
             <span className="ml-1 min-w-0 flex-1">
-              <MiddleEllipsis text={project.name ?? ''} title={false} className="block text-base font-semibold text-ink" />
+              <MiddleEllipsis text={project.name ?? ''} title={false} className="block type-title" />
               <span className="flex min-w-0 type-meta">
                 {place && <MiddleEllipsis text={place} kind={hint ? 'path' : 'name'} title={false} className="min-w-0 shrink" />}
                 <span className="shrink-0 whitespace-pre">
