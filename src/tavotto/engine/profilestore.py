@@ -31,22 +31,29 @@ import time
 from pathlib import Path
 from typing import Any
 
-from . import atomicio, config, profiles as profiles_mod
+from . import atomicio, colorscale, config, profiles as profiles_mod
 
-#: 三种 profile。**枚举而不是布尔**：以后再加一种（比如 Export preset）时
+#: 几种 profile。**枚举而不是布尔**：以后再加一种（比如 Export preset）时
 #: 这里加一行，而布尔值会逼出 `is_spec` 这类只对两种取值成立的判断。
 KIND_STYLE = "style"
 KIND_SPEC = "spec"
 #: 样式刷（ADR 0250）：一套带得走的外观设置。没有内置条目
 KIND_BRUSH = "brush"
-KINDS = (KIND_STYLE, KIND_SPEC, KIND_BRUSH)
+#: 用户自建 / 导入的配色（ADR 0210 修订 2026-12-24）。没有内置条目：内置的在 `profiles/palettes*.json`
+KIND_PALETTE = "palette"
+KINDS = (KIND_STYLE, KIND_SPEC, KIND_BRUSH, KIND_PALETTE)
 
 #: 数据目录下的子目录名
 STORE_DIRNAME = "profiles"
 #: 坏文件与迁移前原件的收容处（相对 STORE_DIRNAME）
 BACKUP_DIRNAME = "backup"
 #: 每种 kind 一个文件
-FILENAMES = {KIND_STYLE: "styles.json", KIND_SPEC: "specs.json", KIND_BRUSH: "brushes.json"}
+FILENAMES = {
+    KIND_STYLE: "styles.json",
+    KIND_SPEC: "specs.json",
+    KIND_BRUSH: "brushes.json",
+    KIND_PALETTE: "palettes.json",
+}
 #: 本模块能读能写的清单格式版本。更高的版本一律不动（旧构建不懂新语义，
 #: 「尽力打开」等于用旧规则重写用户的新数据——与文档 schema 同一条纪律）。
 STORE_SCHEMA = 1
@@ -266,7 +273,7 @@ def _builtin_style_record() -> dict:
 
 def builtins(kind: str) -> list[dict]:
     _require_kind(kind)
-    if kind == KIND_BRUSH:
+    if kind in (KIND_BRUSH, KIND_PALETTE):
         return []
     return _builtin_spec_records() if kind == KIND_SPEC else [_builtin_style_record()]
 
@@ -514,7 +521,27 @@ def _validate_data(kind: str, data: object) -> dict:
         except profiles_mod.ProfileError as exc:
             raise ProfileStoreError("profile_bad_spec", str(exc)) from exc
         return cleaned
+    if kind == KIND_PALETTE:
+        return _validate_palette(data)
     return _validate_brush(data) if kind == KIND_BRUSH else _validate_style(data)
+
+
+#: 自建配色的两种用途：给数据组分色 / 给数值上色。两种不互相冒充（ADR 0210 修订 2026-12-24）
+PALETTE_USES = ("categorical", "colormap")
+
+
+def _validate_palette(data: dict) -> dict:
+    """自建配色 `{use, colors, discrete}`。颜色的判据与写进图里的定义是同一条（`colorscale.cmap_definition`）：
+    存得下的就一定用得上。一个颜色坏了整份拒绝，不悄悄丢色。"""
+    if data.get("use") not in PALETTE_USES:
+        raise ProfileStoreError("profile_bad_palette", "配色内容不完整: use")
+    try:
+        d = colorscale.cmap_definition(
+            {"name": "x", "stops": data.get("colors"), "discrete": data.get("discrete", False)}
+        )
+    except ValueError as exc:
+        raise ProfileStoreError("profile_bad_palette", f"配色内容不完整: {exc}") from exc
+    return {"use": data["use"], "colors": d["stops"], "discrete": d["discrete"]}
 
 
 #: 一支样式刷最多多少项、一项里最多多少种颜色（内核同一个上限：`styleops` 用 `u32` 编号，远够）

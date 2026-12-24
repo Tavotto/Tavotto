@@ -8,7 +8,7 @@ const CURSOR = `url("data:image/svg+xml,${encodeURIComponent(
 /** 拿着样式刷时：画布上点哪张图就刷哪张，不触发选中与拖动；Esc 放下 */
 export function BrushArm() {
   const armed = useBrushStore((s) => !!s.armed)
-  const waiting = useBrushStore((s) => s.waiting.length > 0)
+  const waiting = useBrushStore((s) => s.waiting.length > 0 || !!s.batch)
   useEffect(() => {
     if (!armed) return
     const target = (e: Event) => (e.target as HTMLElement).closest?.<HTMLElement>('[data-object-id]')
@@ -32,7 +32,7 @@ export function BrushArm() {
       }, 350)
     }
   }, [armed])
-  // 放下之后，点过的图可能还在读取：Esc 照样能停
+  // 放下之后，点过的图、批量套用的图可能还在读取：Esc 照样能停
   const holding = armed || waiting
   useEffect(() => {
     if (!holding) return
