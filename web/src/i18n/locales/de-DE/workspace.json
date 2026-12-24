@@ -22,6 +22,7 @@
     "editabilityPending": "Nicht verknüpft",
     "emptyHint": "Legen Sie PDF- oder PNG-Dateien im Projektordner ab, dann erscheinen sie hier.",
     "emptyTitle": "Noch keine Abbildungen in diesem Projekt",
+    "emptyNotRun": "Abbildungen noch nicht erzeugt",
     "emptyAllTitle": "Noch keine Abbildungen oder Skripte in diesem Projekt",
     "filterActiveAria_one": "Filter ({{count}} aktiv)",
     "filterActiveAria_other": "Filter ({{count}} aktiv)",
@@ -80,7 +81,7 @@
     "zoomAlt": "Große Vorschau von {{name}}"
   },
   "autosave": {
-    "diskFailed": "Auf dem Datenträger konnte nicht gespeichert werden.",
+    "diskFailed": "Speichern auf dem Datenträger fehlgeschlagen. Ihre Änderungen sind vorläufig gesichert.",
     "docConflict": "Dieses Layout ist bereits in einem anderen Fenster geöffnet. Wenn Sie es in beiden Fenstern bearbeiten, überschreiben sich die Änderungen gegenseitig.",
     "staleOtherWindow": "Ein anderes Fenster hat eine neuere Version gespeichert."
   },
@@ -321,7 +322,7 @@
     "lock": "Sperren (bei Klicks auf der Zeichenfläche übergangen)",
     "lockedState": "Gesperrt",
     "needRender": "Für die Elementliste von „{{name}}“ muss die Abbildung einmal gerendert werden.",
-    "needRenderBusy": "Für die Elementliste von „{{name}}“ muss die Abbildung einmal gerendert werden. {{progress}}",
+    "afterRender": "Sobald die Abbildung gerendert ist, erscheinen hier ihre Elemente.",
     "noMatch": "Kein passendes Element",
     "readonly": "Schreibgeschützt",
     "rowActions": "Aktionen für {{label}}",
@@ -846,7 +847,7 @@
     "projectFailed": "{{file}} konnte nicht im Projekt gespeichert werden: {{reason}}",
     "projectBindingUnavailable": "Die Verknüpfung mit der Projektdatei ist nicht bestätigt; diesmal wurde keine benannte Datei geschrieben. Ihre Änderungen bleiben auf diesem Computer erhalten. Versuchen Sie es erneut oder öffnen Sie das Layout erneut.",
     "projectBindingSuperseded": "{{file}} wurde geschrieben, das Ziel für das nächste Speichern ist jedoch nicht bestätigt. Ein später gewähltes Ziel bleibt erhalten. Öffnen Sie dieses Layout erneut, bevor Sie wieder speichern.",
-    "projectSkipped": "{{file}} im Projekt wurde nicht geschrieben, da Sie nach dem Speichern das Layout oder Projekt gewechselt haben. Kehren Sie zu jenem Layout zurück und speichern Sie erneut.",
+    "projectSkipped": "{{file}} nicht gespeichert. Kehren Sie zu jenem Layout zurück und speichern Sie erneut.",
     "reloadFailed": "Die Version auf dem Datenträger konnte nicht gelesen werden",
     "skippedSwitched": "Sie haben nach dem Klick auf „Speichern“ das Layout oder Projekt gewechselt, daher wurde nichts in das Projekt geschrieben. Kehren Sie zu jenem Layout zurück und speichern Sie erneut."
   },
@@ -1825,7 +1826,6 @@
     },
     "progress": "Wird ausgeführt",
     "convert": {
-      "taskTitle": "Bearbeitbare Version",
       "round": "Durchgang {{n}}",
       "steps": {
         "read": "Originalskript analysieren",

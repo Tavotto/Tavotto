@@ -96,7 +96,7 @@ HOST_TOOLS = (
     "tavotto_reference",  # 第 12 期合并
     "tavotto_refresh_project",
     "tavotto_report_journal_issue",
-    "tavotto_review",  # 第 12 期合并
+    "tavotto_review_link",  # 第 12 期合并
     "tavotto_run_settings",  # 第 12 期合并
     "tavotto_session_state",
     "tavotto_suggest",  # 第 12 期合并

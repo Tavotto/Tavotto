@@ -23,6 +23,7 @@
     "editabilityPending": "Da collegare",
     "emptyHint": "Inserisci file PDF o PNG nella cartella del progetto e compariranno qui.",
     "emptyTitle": "Nessuna figura nel progetto",
+    "emptyNotRun": "Figure non ancora generate",
     "emptyAllTitle": "Nessuna figura o script nel progetto",
     "filterActiveAria_one": "Filtri ({{count}} attivo)",
     "filterActiveAria_many": "Filtri ({{count}} attivi)",
@@ -83,7 +84,7 @@
     "zoomAlt": "Anteprima grande di {{name}}"
   },
   "autosave": {
-    "diskFailed": "Impossibile salvare sul disco.",
+    "diskFailed": "Impossibile salvare sul disco. Le modifiche sono conservate temporaneamente.",
     "docConflict": "Questo layout è aperto in un’altra finestra. Se lo modifichi in entrambe, una delle due versioni verrà sovrascritta.",
     "staleOtherWindow": "Un’altra finestra ha salvato una versione più recente."
   },
@@ -333,7 +334,7 @@
     "lock": "Blocca (ignorato dai clic sulla tela)",
     "lockedState": "Bloccato",
     "needRender": "L’elenco degli elementi di “{{name}}” richiede un ridisegno.",
-    "needRenderBusy": "L’elenco degli elementi di “{{name}}” richiede un ridisegno. {{progress}}",
+    "afterRender": "Gli elementi compariranno qui quando la figura sarà renderizzata.",
     "noMatch": "Nessun elemento corrispondente",
     "readonly": "Sola lettura",
     "rowActions": "Azioni per {{label}}",
@@ -878,7 +879,7 @@
     "projectFailed": "Impossibile salvare {{file}} nel progetto: {{reason}}",
     "projectBindingUnavailable": "Il collegamento al file del progetto non è confermato, quindi questa volta non è stato scritto alcun file con nome. Le modifiche restano su questo computer: riprova o riapri il layout.",
     "projectBindingSuperseded": "{{file}} è stato scritto, ma la destinazione del prossimo salvataggio non è confermata. Eventuali destinazioni scelte in seguito vengono mantenute. Riapri questo layout prima di salvare di nuovo.",
-    "projectSkipped": "{{file}} non è stato scritto nel progetto: dopo aver premuto Salva hai cambiato layout o progetto. Torna a quel layout e salva di nuovo.",
+    "projectSkipped": "{{file}} non salvato. Torna a quel layout e salva di nuovo.",
     "reloadFailed": "Impossibile leggere la versione su disco",
     "skippedSwitched": "Dopo aver premuto Salva hai cambiato layout o progetto, quindi non è stato scritto nulla nel progetto. Torna a quel layout e salva di nuovo."
   },
@@ -1917,7 +1918,6 @@
     },
     "progress": "In corso",
     "convert": {
-      "taskTitle": "Versione modificabile",
       "round": "Ciclo {{n}}",
       "steps": {
         "read": "Analisi dello script originale",

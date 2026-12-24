@@ -21,6 +21,7 @@
     "editabilityPending": "未連結",
     "emptyHint": "將 PDF 或 PNG 檔案放入專案資料夾，即會顯示在這裡。",
     "emptyTitle": "此專案中還沒有圖",
+    "emptyNotRun": "圖尚未產生",
     "emptyAllTitle": "此專案中還沒有圖或指令碼",
     "filterActiveAria_other": "篩選（已套用 {{count}} 項）",
     "filterAria": "篩選",
@@ -77,7 +78,7 @@
     "zoomAlt": "{{name}} 的大型預覽"
   },
   "autosave": {
-    "diskFailed": "無法儲存到磁碟。",
+    "diskFailed": "無法儲存到磁碟，變更已暫時保留。",
     "docConflict": "此版面已在另一個視窗中開啟。若同時在兩處編輯，其中一方的內容會遭覆寫。",
     "staleOtherWindow": "另一個視窗已儲存較新的版本。"
   },
@@ -309,7 +310,7 @@
     "lock": "鎖定（在畫布上按一下時會略過）",
     "lockedState": "已鎖定",
     "needRender": "「{{name}}」的元素列表需要先繪製一次。",
-    "needRenderBusy": "「{{name}}」的元素列表需要先繪製一次。{{progress}}",
+    "afterRender": "繪製成功後，這裡會顯示圖內元素。",
     "noMatch": "沒有相符的元素",
     "readonly": "唯讀",
     "rowActions": "{{label}} 的動作",
@@ -814,7 +815,7 @@
     "projectFailed": "無法儲存專案中的 {{file}}：{{reason}}",
     "projectBindingUnavailable": "尚未確認與專案檔案的連結，因此這次未寫入具名檔案。您的變更仍保留在這部電腦上；請重試，或重新開啟此版面。",
     "projectBindingSuperseded": "已寫入 {{file}}，但尚未確認下次儲存的目標位置。之後選擇的目標位置會予以保留。請重新開啟此版面，再繼續儲存。",
-    "projectSkipped": "未寫入專案中的 {{file}}：您在按下「儲存」後切換了版面或專案。請返回該版面並再次儲存。",
+    "projectSkipped": "{{file}} 未儲存，請返回該版面重新儲存。",
     "reloadFailed": "無法讀取磁碟上的版本",
     "skippedSwitched": "您在按下「儲存」後切換了版面或專案，因此未寫入專案。請返回該版面並再次儲存。"
   },
@@ -1755,7 +1756,6 @@
     },
     "progress": "進行中",
     "convert": {
-      "taskTitle": "可編輯版本",
       "round": "第 {{n}} 輪",
       "steps": {
         "read": "讀取原始指令碼",

@@ -280,7 +280,7 @@ def test_timeout_returns_in_progress_and_a_retry_does_not_send_twice(
     body = _body(res)
     assert not res.get("isError") and body["status"] == "in_progress"
     assert (body["next"]["tool"], body["next"]["args"]["mode"]) == (
-        "tavotto_review",
+        "tavotto_review_link",
         "share",
     ) and body["next"]["args"]["session_id"] == sid
     # 另一张图 / 别的参数在这期间调用：不并发发
@@ -315,7 +315,7 @@ def test_a_render_failure_is_reported_with_the_adr_failure_code(on, project, wor
     assert res["isError"] is True and body["code"] == "review_network"
     assert body["failure"] == "network" and body["retryable"] is True
     assert (body["next"]["tool"], body["next"]["args"]["mode"]) == (
-        "tavotto_review",
+        "tavotto_review_link",
         "share",
     ) and body["next"]["args"]["explicit_confirm"] is True
 

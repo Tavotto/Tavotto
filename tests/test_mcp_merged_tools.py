@@ -102,7 +102,7 @@ def test_the_merged_schema_covers_every_mode_and_requires_only_the_common_part(s
 def test_modes_behind_a_closed_switch_are_not_offered(monkeypatch):
     monkeypatch.setattr(bridge, "review_share_available", lambda: False)
     monkeypatch.setattr(bridge, "review_feedback_available", lambda: True)
-    tool = next(t for t in server._tools() if t["name"] == "tavotto_review")  # noqa: SLF001
+    tool = next(t for t in server._tools() if t["name"] == "tavotto_review_link")  # noqa: SLF001
     assert tool["inputSchema"]["properties"]["mode"]["enum"] == ["feedback", "reply", "resolve"]
     assert "mode=share" not in tool["description"].split("mode=feedback")[0]
 
@@ -115,7 +115,7 @@ def test_merging_does_not_widen_what_is_counted(seen, monkeypatch):
     srv._call_tool_counted("tavotto_journals", {"mode": "facts", "query": "x"})  # noqa: SLF001
     assert events == []
     srv._call_tool_counted("tavotto_journals", {"mode": "list"})  # noqa: SLF001
-    srv._call_tool_counted("tavotto_review", {"mode": "nope"})  # noqa: SLF001
+    srv._call_tool_counted("tavotto_review_link", {"mode": "nope"})  # noqa: SLF001
     assert [e["tool"] for e in events] == ["tavotto_list_journals", "other"]
     assert not set(merged.GROUPS) & set(usage.TOOLS)
 
@@ -141,3 +141,12 @@ def test_no_agent_facing_text_still_teaches_an_old_name(seen):
     skill = Path(__file__).resolve().parent.parent / "codex-plugin" / "skills"
     text += "".join(p.read_text(encoding="utf-8") for p in sorted(skill.rglob("*.md")))
     assert not [old for old in merged.OLD_NAMES if old in text]
+
+
+def test_the_opening_instructions_say_which_tool_sends_a_figure_to_someone():
+    """不少宿主先只给模型看工具名字；「发给导师看看」曾因此走了导出（2026-12-24 真模型评测 c08，两遍都错）。"""
+    text = server.Server(conn=object()).dispatch("initialize", {"protocolVersion": "2025-06-18"})[
+        "instructions"
+    ]
+    sentence = next(s for s in text.split("。") if "发给导师" in s)
+    assert "tavotto_review_link mode=share" in sentence and "用户同意才发" in sentence

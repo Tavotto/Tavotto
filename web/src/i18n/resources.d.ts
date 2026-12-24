@@ -804,6 +804,10 @@ export default interface Resources {
           "title": "柱 + 误差棒",
           "why": "各组均值一目了然，误差棒是{{error}}；个别点会藏在柱里。"
         },
+        "beeswarm": {
+          "title": "SHAP 蜂群图",
+          "why": "每个圆点为一个样本，横轴为对预测的贡献；颜色表示该特征取值由低到高。"
+        },
         "box_points": {
           "title": "箱线 + 原始点",
           "why": "看每组的中位数和分布范围，点保留了每个观测。"
@@ -811,6 +815,14 @@ export default interface Resources {
         "box_points_single": {
           "title": "箱线 + 原始点",
           "why": "看中位数和分布范围，点保留了每个观测。"
+        },
+        "bubble": {
+          "title": "气泡图",
+          "why": "每个圆点为一行数据，圆的面积与第三个量成正比。"
+        },
+        "curves_3d": {
+          "title": "三维曲线图",
+          "why": "每条曲线按其所在位置前后排开，便于观察随位置的变化。"
         },
         "density": {
           "title": "密度曲线",
@@ -823,6 +835,10 @@ export default interface Resources {
         "ecdf_groups": {
           "title": "累积分布",
           "why": "不分箱地比较各组的整体分布。"
+        },
+        "event_raster": {
+          "title": "事件栅格图",
+          "why": "每行为一次试验，每条短竖线为一个事件；同一条件的试验排在一起。"
         },
         "field_map": {
           "title": "平面分布图",
@@ -868,6 +884,10 @@ export default interface Resources {
           "title": "每个对象一条线",
           "why": "同一对象的重复测量连成线，看每个对象各自怎么变。"
         },
+        "network": {
+          "title": "环形网络图",
+          "why": "连线由来源指向目标，线宽表示权重大小，颜色区分正负。"
+        },
         "other": {
           "title": "这种画法",
           "why": "用这份数据画出来的一种样子。"
@@ -884,6 +904,10 @@ export default interface Resources {
           "title": "分峰拟合图",
           "why": "圆点为原始数据，曲线为表中给出的背景、包络线与各个峰；各峰已叠加背景后绘制。"
         },
+        "pie": {
+          "title": "饼图",
+          "why": "各部分合计为一个整体；部分较多或相差不大时，点图更便于比较。"
+        },
         "points_err": {
           "title": "点 + 误差棒",
           "why": "表里已经是各组的均值，直接画出来。"
@@ -891,6 +915,10 @@ export default interface Resources {
         "points_mean": {
           "title": "原始点 + 均值",
           "why": "每个点都画出来，再标出各组均值，能同时看到差别和离散程度。"
+        },
+        "radar": {
+          "title": "雷达图",
+          "why": "每个方向为一个指标，所有指标共用从 0 起的同一刻度。"
         },
         "ranking_bar": {
           "title": "排序柱图",
@@ -906,6 +934,18 @@ export default interface Resources {
           "why": "每个类别一个值，从高到低排好，看谁高谁低。",
           "why_multi": "每个类别的几个值并排在同一列，按第一列从高到低排好，看谁高谁低。"
         },
+        "ridgeline": {
+          "title": "山脊图",
+          "why": "每条曲线为一个条件下的分布，依次错开排列，便于比较形状与位置。"
+        },
+        "ridges_3d": {
+          "title": "立体山脊图",
+          "why": "每条曲线为一个条件下的分布，按各条件的实际位置前后排开。"
+        },
+        "sankey": {
+          "title": "桑基图",
+          "why": "流的宽度与数量成正比，从左到右依次经过各个阶段。"
+        },
         "scatter": {
           "title": "散点",
           "why": "每个点是一个观测，看两个量的关系。"
@@ -918,9 +958,21 @@ export default interface Resources {
           "title": "散点 + y = x 参考线",
           "why": "两列对应同一指标，两轴等比例显示；点离参考线越远，两者差异越大。"
         },
+        "shap_dashboard": {
+          "title": "SHAP 组合图",
+          "why": "左侧为各特征的平均绝对贡献，右侧为每个样本的贡献；有特征分组时，圆环表示各组占比。"
+        },
+        "signal_stack": {
+          "title": "信号堆叠图",
+          "why": "每条线为一个通道，依次错开排列；只平移、不缩放，右侧附比例尺。"
+        },
         "stacked_bar": {
           "title": "堆叠柱",
           "why": "每根柱表示一个整体，分段显示各组成部分所占的比例。"
+        },
+        "tauc": {
+          "title": "Tauc 图",
+          "why": "横轴为光子能量，纵轴为 Tauc 值；拟合线与带隙均取自表中，不另行计算。"
         },
         "trend_facets": {
           "title": "上下分格折线",
@@ -1045,9 +1097,9 @@ export default interface Resources {
         },
         "rows": "{{rows}} 行",
         "sheets_other": "{{count}} 张工作表",
-        "unread": "没读",
-        "unreadable": "读不了",
-        "unsure": "没认准",
+        "unread": "未读取",
+        "unreadable": "无法读取",
+        "unsure": "待确认",
         "unsureTitle": "表头位置尚未确认，点开后可以核对。"
       },
       "nothing": {
@@ -1941,7 +1993,20 @@ export default interface Resources {
   },
   "dialogs": {
     "announcement": {
+      "badge": {
+        "early": "{{pro}} 超前体验",
+        "pro": "{{pro}}"
+      },
+      "diagram": {
+        "action": "绘制机理图",
+        "body": "使用你的 AI 订阅绘制，画好后每个部分都可以继续修改。",
+        "sample": "热管如何传递热量",
+        "title": "写下主题，画出整张矢量机理图"
+      },
       "dismiss": "暂不",
+      "learnPro": "了解 {{pro}}",
+      "next": "下一项",
+      "page": "第 {{index}} 项，共 {{count}} 项",
       "styleBrush": {
         "action": "打开样式刷",
         "body": "样式刷可以保存一张图的颜色、线条与字体，再点一下，套用到其他图。",
@@ -2550,8 +2615,8 @@ export default interface Resources {
       "recoverKeepLooking": "这一批里还没有找到，可以继续往后找。",
       "recoverLoading": "正在查找…",
       "recoverMore": "加载更多",
-      "recoverOtherHint": "归属项目不确定；恢复会在本项目中新建副本。",
-      "recoverOtherTitle": "本机上其他排版（归属待确认）",
+      "recoverOtherHint": "无法确定属于哪个项目；恢复时会在本项目中新建副本。",
+      "recoverOtherTitle": "本机上的其他排版",
       "recoverProjectTitle": "这个项目的本机排版",
       "recoverReopened": "这份副本之前已经恢复过，已打开：{{name}}",
       "recoverRetry": "重试",
@@ -4394,7 +4459,6 @@ export default interface Resources {
             "upload_url_rejected": "诊断服务给出的上传地址不在允许范围内，没有上传任何内容。",
             "uploads_disabled": "诊断服务暂时关闭了接收。"
           },
-          "failureHint": "你也可以先保存诊断包，自行发给维护者。",
           "filesTitle": "包内文件（{{count}} 个）",
           "includedTitle": "将发送的内容",
           "kind": {
@@ -6154,12 +6218,12 @@ export default interface Resources {
       "noPythonLink": "Python 3.10 以上",
       "oneClickChecking": "正在检查这台电脑…",
       "oneClickRepair": "一键修复",
-      "oneClickSentence": "这个脚本还缺 {{packages}}，点一下自动装好。",
+      "oneClickSentence": "这个脚本缺少 {{packages}}，可一键安装。",
       "oneClickSentenceConfigured": "把 {{module}} 装到你为这个项目选的 Python 里",
-      "oneClickSentenceDownload": "这个脚本还缺 {{packages}}，点一下自动装好（需下载约 {{mb}} MB）。",
-      "oneClickSentenceEnv": "这个脚本需要先准备运行环境，点一下自动准备好。",
-      "oneClickSentenceEnvDownload": "这个脚本需要先准备运行环境，点一下自动准备好（需下载约 {{mb}} MB）。",
-      "oneClickSentenceSystem": "电脑上已有装好 {{module}} 的环境，点一下直接改用它。",
+      "oneClickSentenceDownload": "这个脚本缺少 {{packages}}，可一键安装（需下载约 {{mb}} MB）。",
+      "oneClickSentenceEnv": "运行这个脚本前需要准备环境，可一键完成。",
+      "oneClickSentenceEnvDownload": "运行这个脚本前需要准备环境，可一键完成（需下载约 {{mb}} MB）。",
+      "oneClickSentenceSystem": "电脑上已有包含 {{module}} 的环境，可直接改用。",
       "packagesMany": "{{first}} 等 {{count}} 个包",
       "pathAria": "渲染解释器路径",
       "pathPlaceholder": "/path/to/python",
@@ -6370,7 +6434,8 @@ export default interface Resources {
       "rewriteChecksums": "同一文件夹里的 {{files}} 记着这个脚本的校验值，改完会对不上。",
       "rewriteConfirm": "我已查看以上改动，知道这会修改我的脚本",
       "rewriteCount": "要改 {{n}} 处路径，只换这几个字符串，别的不动：",
-      "rewriteDone": "已改写「{{script}}」里的数据路径，正在重新运行。可以在 设置 →「帮助与诊断」里恢复原脚本。",
+      "rewriteDone": "已改写「{{script}}」的数据路径，正在重新运行",
+      "rewriteDoneHint": "可在「设置 › 帮助与诊断」中恢复原脚本",
       "rewriteGitClean": "这个脚本受 git 管理，也可以用 git 恢复。",
       "rewriteGitDirty": "这个脚本受 git 管理，且有未提交的修改。也可以用 git 恢复。",
       "rewriteGitUntracked": "这个脚本在 git 仓库里，但没有被 git 跟踪。",
@@ -8380,11 +8445,11 @@ export default interface Resources {
       "scriptChanged": "生成脚本 {{script}} 已改动，现在看到的还是旧图。",
       "sizeMismatch": "写回后的页面尺寸和预期对不上。文件已替换，原件在上面的备份目录里。",
       "sourceChanged": "素材 {{file}} 已在外部改动。重新加载图库后再写回。",
-      "statusPlain": "已写回原始文件：{{files}}（备份在 {{dir}}）",
-      "statusWithAnnotations_other": "已写回原始文件：{{files}}（含 {{count}} 条标注，备份在 {{dir}}）",
+      "statusBackup": "备份在 {{dir}}",
+      "statusPlain": "已写回原始文件：{{files}}",
+      "statusWithAnnotations_other": "已写回原始文件：{{files}}（含 {{count}} 条标注）",
       "summaryMany_other": "把 {{count}} 项修改写回 {{panels}} 张图的原始文件",
       "summaryOne_other": "把 {{count}} 项修改写回「{{stem}}」的原始文件",
-      "targetsLabel": "将覆盖「{{dir}}」里的这些文件",
       "targetsLabelNoDir": "将覆盖这些文件",
       "title": "写回原始文件",
       "topBarReadOnly": "项目已关闭「允许写回原始文件」，可在项目设置里打开。",
@@ -8675,6 +8740,7 @@ export default interface Resources {
       "editabilityPending": "待关联",
       "emptyAllTitle": "项目里还没有图和脚本",
       "emptyHint": "把 PDF/PNG 放进项目目录即可出现在这里。",
+      "emptyNotRun": "图尚未生成",
       "emptyTitle": "项目里还没有图",
       "filterActiveAria_other": "筛选（{{count}} 项生效）",
       "filterAria": "筛选",
@@ -8731,7 +8797,7 @@ export default interface Resources {
       "zoomAlt": "{{name}} 大图预览"
     },
     "autosave": {
-      "diskFailed": "没能保存到磁盘。",
+      "diskFailed": "没能保存到磁盘，改动已暂存。",
       "docConflict": "这份排版已在另一个窗口打开，同时编辑会互相覆盖。",
       "staleOtherWindow": "另一个窗口保存了更新的版本。"
     },
@@ -9098,6 +9164,7 @@ export default interface Resources {
       "unpin": "取消钉住侧栏"
     },
     "elementTree": {
+      "afterRender": "渲染成功后，这里会显示图内元素。",
       "building": "正在构建图…",
       "collapse": "折叠",
       "count_other": "{{count}} 个元素",
@@ -9121,7 +9188,6 @@ export default interface Resources {
       "modifiedAfterSave": "与存盘文件不同",
       "modifiedAfterSaveHint": "脚本保存这张图之后又改动了它。这里编辑的是脚本运行结束时的样子，可能与磁盘上的文件不一致。",
       "needRender": "「{{name}}」的元素清单需要渲染一次。",
-      "needRenderBusy": "「{{name}}」的元素清单需要渲染一次。{{progress}}",
       "noEditableHint": "由脚本生成的图才能改图内对象",
       "noEditableTitle": "画布上还没有可编辑的图",
       "noMatch": "没有匹配的元素",
@@ -9918,7 +9984,6 @@ export default interface Resources {
           "write": "写 Python 版本"
         },
         "stoppedLate": "转换已经完成，停止来得太晚。对照一下，要用就采用",
-        "taskTitle": "生成可编辑版本",
         "unverified": "未运行 R / MATLAB，请核对图、表格与日志",
         "writingLong": "正在生成较长的文件…",
         "writingLongElapsed": "正在生成较长的文件…（已用 {{minutes}} 分钟）"
@@ -10506,7 +10571,7 @@ export default interface Resources {
       "projectConflict": "项目里的 {{file}} 已在别处改过，这次没有写入。请在弹出的对话框里决定。",
       "projectConflictElsewhere": "项目里的 {{file}} 已在别处改过，这次没有写入。回到那份排版再保存，就能决定怎么处理。",
       "projectFailed": "没能存进项目里的 {{file}}：{{reason}}",
-      "projectSkipped": "没有写入项目里的 {{file}}：按下保存之后切换了排版或项目。回到那份排版再保存一次。",
+      "projectSkipped": "{{file}} 未保存，请回到该排版重新保存。",
       "reloadFailed": "没能读到磁盘上的那一版",
       "skippedSwitched": "按下保存之后切换了排版或项目，这次没有写进项目。回到那份排版再保存一次。"
     },
@@ -10689,7 +10754,7 @@ export default interface Resources {
       "emptyDataTitle": "从左侧选择一份数据，开始绘图",
       "emptyFromData": "用数据画一张",
       "emptyHint": "从素材库选一张图放到画布上。",
-      "emptyHintNoAssets": "把 PDF/PNG 或绘图脚本放进项目目录，就会出现在素材库。",
+      "emptyHintNoAssets": "把图片或绘图脚本放进项目文件夹即可。",
       "emptyTitle": "画布是空的",
       "exitElementEdit": "退出图内编辑",
       "exitTitle": "退出图内编辑，回到画布层（Esc）",

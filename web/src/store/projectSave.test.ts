@@ -480,7 +480,7 @@ describe('写回的并发与项目切换', () => {
     expect(ids).toEqual(['t1'])
     // 用户按过的那次 ⌘S 没写：要说出来，不能静默
     expect(useUiStore.getState().statusTone).toBe('error')
-    expect(statusText()).toContain('没有写入项目里的 tavottofile/排版一.json')
+    expect(statusText()).toContain('tavottofile/排版一.json 未保存')
   })
 
   it('冲突回来时已经切到别的排版：不弹对话框，这句话也不叫人去「对话框里决定」', async () => {
@@ -644,7 +644,7 @@ describe('⌘S 链上每个 await 点之后切走', () => {
       // 没写成的那一次要说出来
       expect(requests).toHaveLength(point === '排队' ? 1 : 0)
       expect(useUiStore.getState().statusTone).toBe('error')
-      expect(statusText()).toContain('没有写入项目里的 tavottofile/排版一.json')
+      expect(statusText()).toContain('tavottofile/排版一.json 未保存')
     }
   })
 

@@ -40,6 +40,10 @@
    Times New Roman / Arial 与 Liberation 度量兼容，但机器上落到别的脸（Linux 无 TNR、中文落到 PingFang / Songti、标点宽度不同）时预览会窄一点，
    刚好贴字的框会让导出折成两行。仓库里没有导出同源的前端字宽表，同步取 RenderCore 的宽度需要异步请求、打断旋转手势，所以用字号比例的余量兜底——
    宁可框略宽，绝不让导出折行。看护：`test_fit_to_text_box_never_wraps_in_export`（真排：含中文、粗斜体、无衬线、两组 60–80 字符的长文字；预览模拟窄 3 % 仍一行，无余量的同框会折行，长文字只有定额余量也会折行）。
+   **补充（2026-12-24）：贴着字的横排标注，框跟着字变。** 框宽就是「字宽 + 上面的余量」以内的单行标注（机理图、导入的 SVG、收过框的都是），
+   改字、改字号 / 粗斜 / 字体之后按 `align` 锚住原来那一边重新贴字，不折成两行压住旁边的字；就地编辑时边打边变宽。最宽到页面边缘，再长才折行。
+   框明显比字宽、或正在折行的，框宽是用户定的，不跟；拖柄与撤销改了框宽的那一次也不跟。写回并进触发它的那条历史（`writeMeasured`）。
+   实现 `textFit.measureLabel` + `TextView`，看护 `web/e2e/label-follows-text.spec.ts`（真浏览器排版，jsdom 量不出字宽）。
 5. **对齐 / 吸附 / 选区框一律用旋转后的轴对齐包围盒**（`visualBounds`）：`applyAlign` / `actions.alignIn`（经共用的
    `alignOneVisual`）、分布与精确间距、拖动吸附的移动盒与候选线（`snapCandidates`）、多选联合框与浮动栏锚点、`selectionBounds`。
    写回时只**平移** x / y，不改 w / h；未旋转对象的 `visualBounds` 就是自己，结果与以前逐位相同。

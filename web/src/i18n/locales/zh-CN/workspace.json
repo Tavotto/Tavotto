@@ -21,6 +21,7 @@
     "editabilityPending": "待关联",
     "emptyHint": "把 PDF/PNG 放进项目目录即可出现在这里。",
     "emptyTitle": "项目里还没有图",
+    "emptyNotRun": "图尚未生成",
     "emptyAllTitle": "项目里还没有图和脚本",
     "filterActiveAria_other": "筛选（{{count}} 项生效）",
     "filterAria": "筛选",
@@ -77,7 +78,7 @@
     "zoomAlt": "{{name}} 大图预览"
   },
   "autosave": {
-    "diskFailed": "没能保存到磁盘。",
+    "diskFailed": "没能保存到磁盘，改动已暂存。",
     "docConflict": "这份排版已在另一个窗口打开，同时编辑会互相覆盖。",
     "staleOtherWindow": "另一个窗口保存了更新的版本。"
   },
@@ -334,7 +335,7 @@
     "lock": "锁定（画布点击跳过）",
     "lockedState": "已锁定",
     "needRender": "「{{name}}」的元素清单需要渲染一次。",
-    "needRenderBusy": "「{{name}}」的元素清单需要渲染一次。{{progress}}",
+    "afterRender": "渲染成功后，这里会显示图内元素。",
     "noMatch": "没有匹配的元素",
     "readonly": "只读",
     "rowActions": "{{label}} 的操作",
@@ -838,7 +839,7 @@
     "projectFailed": "没能存进项目里的 {{file}}：{{reason}}",
     "projectBindingUnavailable": "项目文件关联尚未确认，本次还没有写入命名文件。改动仍在本机，请重试或重新打开排版。",
     "projectBindingSuperseded": "已写入 {{file}}，但下次保存目标尚未确认。较晚选择的目标会保留，请重新打开这份排版后继续保存。",
-    "projectSkipped": "没有写入项目里的 {{file}}：按下保存之后切换了排版或项目。回到那份排版再保存一次。",
+    "projectSkipped": "{{file}} 未保存，请回到该排版重新保存。",
     "reloadFailed": "没能读到磁盘上的那一版",
     "skippedSwitched": "按下保存之后切换了排版或项目，这次没有写进项目。回到那份排版再保存一次。"
   },
@@ -954,7 +955,7 @@
     "contextBarLabel": "工作区位置",
     "crumbsLabel": "当前对象",
     "emptyHint": "从素材库选一张图放到画布上。",
-    "emptyHintNoAssets": "把 PDF/PNG 或绘图脚本放进项目目录，就会出现在素材库。",
+    "emptyHintNoAssets": "把图片或绘图脚本放进项目文件夹即可。",
     "emptyTitle": "画布是空的",
     "pickLayoutOnly": "只能整体移动、缩放、裁剪",
     "pickNote": "点按一张图即可添加，也可以从左侧素材库拖入。",
@@ -1823,7 +1824,6 @@
     },
     "progress": "进行中",
     "convert": {
-      "taskTitle": "生成可编辑版本",
       "round": "第 {{n}} 轮",
       "steps": {
         "read": "读懂原脚本",

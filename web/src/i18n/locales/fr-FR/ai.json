@@ -792,6 +792,58 @@
         "title": "Graphique en forêt",
         "why": "Chaque ligne correspond à un élément ; le carré indique l’estimation et le trait l’intervalle de confiance fourni dans le tableau."
       },
+      "bubble": {
+        "title": "Graphique à bulles",
+        "why": "Chaque point est une ligne ; son aire est proportionnelle à la troisième grandeur."
+      },
+      "event_raster": {
+        "title": "Raster d’événements",
+        "why": "Chaque ligne est un essai et chaque trait un événement ; les essais d’une même condition sont regroupés."
+      },
+      "beeswarm": {
+        "title": "Essaim SHAP",
+        "why": "Chaque point est un échantillon placé selon sa contribution à la prédiction ; la couleur va des valeurs faibles aux valeurs élevées de la variable."
+      },
+      "signal_stack": {
+        "title": "Signaux empilés",
+        "why": "Chaque ligne est un canal, décalé sans changement d’échelle, avec une barre d’échelle à droite."
+      },
+      "ridgeline": {
+        "title": "Graphique en crêtes",
+        "why": "Chaque courbe est la distribution d’une condition, décalée pour comparer facilement formes et positions."
+      },
+      "radar": {
+        "title": "Graphique radar",
+        "why": "Chaque direction est un indicateur ; tous partagent la même échelle à partir de 0."
+      },
+      "sankey": {
+        "title": "Diagramme de Sankey",
+        "why": "La largeur de chaque flux est proportionnelle à sa quantité, d’étape en étape de gauche à droite."
+      },
+      "network": {
+        "title": "Réseau circulaire",
+        "why": "Les lignes vont de la source à la cible ; la largeur indique le poids et la couleur le signe."
+      },
+      "pie": {
+        "title": "Diagramme circulaire",
+        "why": "Les parts forment un tout. Si elles sont nombreuses ou proches, un graphique à points se compare plus facilement."
+      },
+      "curves_3d": {
+        "title": "Courbes 3D",
+        "why": "Les courbes sont disposées d’avant en arrière selon leur position, pour mieux voir l’évolution."
+      },
+      "ridges_3d": {
+        "title": "Crêtes en 3D",
+        "why": "Chaque courbe est la distribution d’une condition, placée en profondeur à sa position réelle."
+      },
+      "shap_dashboard": {
+        "title": "Tableau SHAP",
+        "why": "À gauche, la contribution absolue moyenne de chaque variable ; à droite, celle de chaque échantillon. Avec des groupes de variables, un anneau montre leur part."
+      },
+      "tauc": {
+        "title": "Diagramme de Tauc",
+        "why": "Énergie des photons et valeur de Tauc. La droite d’ajustement et la bande interdite viennent de votre tableau et ne sont pas calculées ici."
+      },
       "peak_fit": {
         "title": "Ajustement des pics",
         "why": "Les points sont les données brutes ; les courbes, le fond, l’enveloppe et les pics fournis dans le tableau."

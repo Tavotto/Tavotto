@@ -425,7 +425,11 @@ function useHeldFor(on: boolean, ms: number): boolean {
  */
 type DocIssue = 'conflict' | 'folder_missing' | 'save_error' | 'restore' | 'recovery' | 'last_doc' | 'too_new' | 'restore_meta'
 
-/** 会丢编辑、要用户裁决的两件：进入时说明块自动展开一次，读屏按 assertive 播报 */
+/**
+ * 会丢编辑、要用户裁决的几件：进入时说明块自动展开一次。
+ * 例外由 `announced` 说：本机写盘失败时底部那条提示已经说了同一句、带同一颗「重试保存」（`saveFailureActions`），
+ * 再展开就是两处说同一件事。写进项目文件失败没有那条提示，照旧展开。
+ */
 const URGENT_ISSUES: ReadonlySet<DocIssue> = new Set(['conflict', 'folder_missing', 'save_error'])
 
 const ISSUE_TONE: Record<DocIssue, StatusTone> = {
@@ -460,12 +464,12 @@ function issueLook(issue: DocIssue, restoreKind: string | null): { tone: StatusT
   return { tone: ISSUE_TONE[issue], Icon: ISSUE_ICON[issue] }
 }
 
-/** 锚点色胶囊（24 高）：底 / 字 / 环都从状态锚点派生，与 `ui/StatusPill` 同一份配色，但它是一颗按钮 */
+/** 顶栏状态胶囊（24 高）：不铺彩底，字用正文灰、细描边，语义色只留在图标上；出错那一档字与环仍是危险色 */
 const PILL_TONE: Record<StatusTone, string> = {
   neutral: 'bg-surface-active text-ink-2 hover:bg-surface-hover',
-  info: 'bg-info-surface text-info-content inset-ring inset-ring-info-border',
-  ok: 'bg-ok-surface text-ok-content inset-ring inset-ring-ok-border',
-  warn: 'bg-warn-surface text-warn-content inset-ring inset-ring-warn-border',
+  info: 'text-ink-2 inset-ring inset-ring-border-strong hover:bg-surface-hover [&>svg]:text-info-content',
+  ok: 'text-ink-2 inset-ring inset-ring-border-strong hover:bg-surface-hover [&>svg]:text-ok-content',
+  warn: 'text-ink-2 inset-ring inset-ring-border-strong hover:bg-surface-hover [&>svg]:text-warn-content',
   // 只描红框、不铺红底（2026-11-11 用户裁定：红色填充太重）
   danger: 'text-danger-content inset-ring inset-ring-danger-border hover:bg-surface-hover',
 }
@@ -665,6 +669,7 @@ export function SaveStateLabel() {
         <IssuePill
           issue={issue}
           restoreKind={restoreKind}
+          announced={issue === 'save_error' && saveState === 'save_error'}
           text={bad ? text : issueLabel(issue, restoreKind)}
           title={`${text} · ${title}`}
         />
@@ -816,12 +821,15 @@ const msgText = (key: string) => translate(key, { ns: 'workspace' })
 function IssuePill({
   issue,
   restoreKind = null,
+  announced = false,
   text,
   title,
 }: {
   issue: DocIssue
   /** `restore` 时恢复问题的种类：「选一份」（`choose`）不是故障，单独按中性档（见 `issueLook`） */
   restoreKind?: string | null
+  /** 底部提示已经说过这件事（带同一个出口）：只留胶囊，不自动展开 */
+  announced?: boolean
   text: string
   title: string
 }) {
@@ -833,12 +841,12 @@ function IssuePill({
   useEffect(() => {
     // 会丢编辑、要用户裁决的两件（冲突 / 保存失败）进入时自动展开一次（2026-10 设计审计第二轮）：
     // 工作面板里那条常驻提示条已删，事情不能只藏在一颗胶囊后面
-    if (URGENT_ISSUES.has(issue) && shownFor.current !== issue) {
+    if (URGENT_ISSUES.has(issue) && !announced && shownFor.current !== issue) {
       setAutoOpened(true)
       setOpen(true)
     }
     shownFor.current = issue
-  }, [issue])
+  }, [issue, announced])
   // 关掉的路有两条（Esc / 点外面走 onOpenChange，说明块里的出口走 close），都要清「自动展开」：
   // 否则手动再点开时仍当成自动展开、不把焦点搬进说明块（Codex #947）
   const changeOpen = (v: boolean) => {

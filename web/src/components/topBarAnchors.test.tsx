@@ -4,7 +4,7 @@
  *   - **项目锚点** `ProjectStatusPill`：接入状态贴在项目名后面。判据与此前的提示条同一份（`bannerReport`）：
  *     该说的时候说清楚（几张能编辑、几张待关联脚本、几张仅可排版），不该说的时候一个字不说
  *     （全部可编辑、空项目、报告还没到、这一版已经关过、接入中心开着）。
- *   - **文档锚点** `SaveStateLabel` 的说明块：会丢编辑的两件（冲突 / 保存失败）进入时自动展开一次、不搬焦点；
+ *   - **文档锚点** `SaveStateLabel` 的说明块：会丢编辑的几件（冲突 / 写不进项目文件）进入时自动展开一次、不搬焦点；底部提示说过的本机写盘失败只留胶囊；
  *     不打断编辑的几件不自动展开。
  *
  * 判据的主语：胶囊在不在 = `[data-project-status-pill]` / `[data-doc-status-pill]` 在不在 DOM 里；说明块开没开 =
@@ -19,6 +19,7 @@ import { useDocumentStore } from '@/store/documentStore'
 import { useProjectStore } from '@/store/projectStore'
 import { resetReadinessBookkeeping, useProjectReadinessStore } from '@/store/projectReadinessStore'
 import { useUiStore } from '@/store/uiStore'
+import { currentProjectId } from '@/lib/session'
 import { ProjectStatusPill, SaveStateLabel } from './TopBar'
 
 declare global {
@@ -240,9 +241,22 @@ describe('文档锚点：会丢编辑的两件自动展开一次', () => {
     expect(before!.textContent).not.toBe('')
   })
 
-  it('保存失败：同样自动展开', async () => {
+  it('本机写盘失败：底部提示已经带着「重试保存」，这里只留胶囊；点开照样有说明', async () => {
     await act(async () => useDocumentStore.setState({ saveState: 'save_error', saveIssue: null }))
+    const pill = host.querySelector<HTMLButtonElement>('[data-doc-status-pill="save_error"]')
+    expect(pill).not.toBeNull()
+    expect(popover('save_error')).toBeNull()
+    await act(async () => pill!.click())
     expect(popover('save_error')).not.toBeNull()
+  })
+
+  it('写进项目文件失败：没有底部提示，照旧自动展开', async () => {
+    const pj = currentProjectId()
+    await act(async () =>
+      useDocumentStore.setState({ projectWriteFailedDoc: { docId: useDocumentStore.getState().documentId, projectId: pj, file: null, base: '' } as never }),
+    )
+    expect(popover('save_error')).not.toBeNull()
+    await act(async () => useDocumentStore.setState({ projectWriteFailedDoc: null }))
   })
 
   it('自动展开后经说明块里的按钮关掉，再手动点开：照常把焦点搬进说明块', async () => {
