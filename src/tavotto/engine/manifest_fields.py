@@ -335,8 +335,9 @@ def errorbar_ecolor_field(color: str) -> dict:
     return {"prop": "ecolor", "type": "color", "value": color}
 
 
-def errorbar_cap_fields(length: float, width: float) -> list[dict]:
-    return [
+def errorbar_cap_fields(length: float, width: float | None) -> list[dict]:
+    """`width=None`：图上此刻没有线帽，「端帽线宽」点了不会有变化，不给。"""
+    fields = [
         {
             "prop": "capsize",
             "type": "number",
@@ -346,16 +347,20 @@ def errorbar_cap_fields(length: float, width: float) -> list[dict]:
             "step": 0.5,
             "unit": "pt",
         },
-        {
-            "prop": "cap_thickness",
-            "type": "number",
-            "value": round(float(width), 2),
-            "min": 0.1,
-            "max": 5,
-            "step": 0.1,
-            "unit": "pt",
-        },
     ]
+    if width is not None:
+        fields.append(
+            {
+                "prop": "cap_thickness",
+                "type": "number",
+                "value": round(float(width), 2),
+                "min": 0.1,
+                "max": 5,
+                "step": 0.1,
+                "unit": "pt",
+            }
+        )
+    return fields
 
 
 def bar_paint_fields(values: dict) -> list[dict]:

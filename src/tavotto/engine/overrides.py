@@ -3823,6 +3823,103 @@ def _eb_caps(grp):
     return grp.artists["caps"]
 
 
+# 脚本没画线帽（`capsize=0`）的误差棒：matplotlib 不建任何线帽对象，改「端帽长度」没有对象可写。
+# 这里**不往 Axes 里添对象**（那会挪动 `lines_N` 编号、参与 relim / 自动范围），而是记两个值在容器上，
+# 在最后一组误差竖线画完之后顺手画出线帽——绘制次序与 matplotlib 原生 `capsize=N` 相同，颜色 / 透明度 /
+# 可见性 / zorder 每次绘制时从竖线取，所以改色、撤销都不用同步。撤销 = 删掉那两个记号。
+# 同源对：导出脚本的 `scriptadjust._drawn_caps` / `_hook_caps`。
+
+
+def errorbar_can_draw_caps(grp) -> bool:
+    """脚本没画线帽、但可以由我们补画：直角坐标轴 + 误差线是线段集合（误差带是多边形，不算）。"""
+    bars = grp.artists["bars"]
+    return (
+        not grp.artists["caps"]
+        and grp.container is not None
+        and bool(bars)
+        and all(isinstance(b, LineCollection) and b.axes is not None for b in bars)
+        and bars[-1].axes.name == "rectilinear"
+    )
+
+
+def errorbar_drawn_caps(container) -> list[Line2D]:
+    """此刻该画的线帽，顺序与 matplotlib 一致（先 x 后 y，每维先下端后上端）。"""
+    size = getattr(container, "_tv_capsize", None)
+    if not size or size <= 0:
+        return []
+    thickness = getattr(container, "_tv_capthick", None)
+    if thickness is None:
+        thickness = mpl.rcParams["errorbar.capthick"]
+    if thickness is None:
+        thickness = mpl.rcParams["lines.markeredgewidth"]
+    bars = container.lines[2]
+    caps = []
+    for index, coll in enumerate(bars):
+        along_x = container.has_xerr and index == 0
+        segments = [seg for seg in coll.get_segments() if len(seg) == 2]
+        if not segments or not coll.get_visible():
+            continue
+        colour = tuple(coll.get_color()[0])
+        for end in (0, 1):
+            cap = Line2D(
+                [seg[end][0] for seg in segments],
+                [seg[end][1] for seg in segments],
+                linestyle="none",
+                marker="|" if along_x else "_",
+                markersize=2.0 * size,
+                markeredgewidth=thickness,
+                color=colour,
+                markeredgecolor=colour,
+                alpha=coll.get_alpha(),
+                zorder=coll.get_zorder(),
+            )
+            cap.set_figure(coll.figure)
+            cap.axes = coll.axes
+            cap.set_transform(coll.get_transform())
+            cap.set_clip_path(coll.axes.patch)
+            cap.set_clip_on(coll.get_clip_on())
+            cap.set_rasterized(coll.get_rasterized())
+            caps.append(cap)
+    return caps
+
+
+def _hook_drawn_caps(container) -> None:
+    last = container.lines[2][-1]
+    if not getattr(last, "_tv_caps_hooked", False):
+        draw_bars = last.draw
+
+        def draw(renderer):
+            draw_bars(renderer)
+            for cap in errorbar_drawn_caps(container):
+                cap.draw(renderer)
+
+        last.draw = draw
+        last._tv_caps_hooked = True  # noqa: SLF001
+    last.stale = True
+
+
+def _eb_cap_handler(recorded: str, getter_each, setter_each):
+    """脚本画了线帽：改线帽对象，按成员列表还原；没画：记到容器上，撤销即删记号。"""
+
+    def g(grp):
+        return [getter_each(c) for c in grp.artists["caps"]]
+
+    def s(grp, v):
+        if grp.artists["caps"]:
+            [setter_each(c, v) for c in grp.artists["caps"]]
+        elif errorbar_can_draw_caps(grp):
+            setattr(grp.container, recorded, float(v))
+            _hook_drawn_caps(grp.container)
+
+    def r(grp, orig):
+        if grp.artists["caps"]:
+            [setter_each(c, o) for c, o in zip(grp.artists["caps"], orig)]
+        elif grp.container is not None and grp.container.__dict__.pop(recorded, None) is not None:
+            grp.artists["bars"][-1].stale = True
+
+    return (g, s), r
+
+
 def _eb_color_handler():
     """误差棒整个系列改色。三类成员各按自己的颜色模型改，**不按此刻的颜色现判**：
 
@@ -6327,16 +6424,18 @@ for _prop, _pair in [
     ),
     (
         "capsize",
-        _eb_handler(
-            lambda a: float(a.get_markersize()), lambda a, v: a.set_markersize(float(v)), _eb_caps
+        _eb_cap_handler(
+            "_tv_capsize",
+            lambda a: float(a.get_markersize()),
+            lambda a, v: a.set_markersize(float(v)),
         ),
     ),
     (
         "cap_thickness",
-        _eb_handler(
+        _eb_cap_handler(
+            "_tv_capthick",
             lambda a: float(a.get_markeredgewidth()),
             lambda a, v: a.set_markeredgewidth(float(v)),
-            _eb_caps,
         ),
     ),
     (

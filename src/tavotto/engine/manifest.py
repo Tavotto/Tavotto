@@ -175,6 +175,8 @@ from overrides import (
     color_mapping_is_live,
     colorbar_mapping_is_live,
     entry_face_index,
+    errorbar_can_draw_caps,
+    errorbar_drawn_caps,
     errorbar_linewidth_members,
     fallback_tail,
     font_display_names,
@@ -3501,6 +3503,19 @@ def _errorbar_drawn_color(grp):
     return caps[0].get_markeredgecolor() if caps else None
 
 
+def _errorbar_cap_field_list(grp) -> list[dict]:
+    """端帽两项：脚本画了线帽读线帽；没画但能补画的给长度（补画出来后才给线宽）；画不了的一项都不给。"""
+    caps = grp.artists["caps"]
+    if caps:
+        return errorbar_cap_fields(caps[0].get_markersize(), caps[0].get_markeredgewidth())
+    if not errorbar_can_draw_caps(grp):
+        return []
+    drawn = errorbar_drawn_caps(grp.container)
+    if not drawn:
+        return errorbar_cap_fields(0.0, None)
+    return errorbar_cap_fields(drawn[0].get_markersize() / 2.0, drawn[0].get_markeredgewidth())
+
+
 def _errorbar_fields(grp) -> list[dict]:
     line = grp.artists.get("line")
     caps = grp.artists["caps"]
@@ -3513,7 +3528,6 @@ def _errorbar_fields(grp) -> list[dict]:
     color = (
         _first_color(line.get_color()) if line is not None else ("none" if drawn is None else drawn)
     )
-    cap0 = caps[0] if caps else None
     stroke = next(iter(errorbar_linewidth_members(grp)), probe)
     lw = stroke.get_linewidth()
     if hasattr(lw, "__len__"):
@@ -3524,10 +3538,7 @@ def _errorbar_fields(grp) -> list[dict]:
         # 带数据线的：`color` 是整条（报线色），误差线自己的颜色另给一条
         *([errorbar_ecolor_field(to_hex(drawn))] if line is not None and drawn is not None else []),
         *stroke_fields,
-        *errorbar_cap_fields(
-            cap0.get_markersize() if cap0 is not None else 0.0,
-            cap0.get_markeredgewidth() if cap0 is not None else 1.0,
-        ),
+        *_errorbar_cap_field_list(grp),
         opacity_field(1.0 if probe.get_alpha() is None else round(float(probe.get_alpha()), 2)),
         visibility_field(bool(probe.get_visible())),
     ]
