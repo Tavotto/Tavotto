@@ -1,5 +1,5 @@
 {
- "journal_id": "{{input.journal_id}}",
+ "journal_id": "science",
  "facts": [
   {
    "rule_key": "line.min_width",

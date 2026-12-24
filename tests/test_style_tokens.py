@@ -753,3 +753,9 @@ def test_a_renamed_frame_is_still_a_frame_by_its_persisted_identity():
 def test_new_frames_carry_the_persisted_frame_identity(tool, project):
     _apply(tool, [{"op": "add", "items": _roles_items()}])
     assert _frame_outline(project).get("frameBox") is True
+
+
+def test_neutral_colour_names_mean_the_same_as_the_stored_roles():
+    for name, role in st.SWATCHES.items():
+        for kind in ("shape", "text", "arrow"):
+            assert st.role_refs(name, kind) == st.role_refs(role, kind)

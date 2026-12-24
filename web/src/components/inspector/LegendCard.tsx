@@ -20,7 +20,8 @@ import { RowMenu } from '../ui/RowMenu'
 import { useRowMenu } from '../ui/useRowMenu'
 import { GroupHead } from './GroupHead'
 import { INSPECTOR_LABEL_W } from './layout'
-import { MarkerGlyph } from './controls/MarkerPicker'
+import { GLYPH_DASH, GlyphMark } from './GlyphMark'
+import { pendingLegendGlyph } from './pendingGlyph'
 import { TypographyControls } from './controls/TypographyControls'
 import { FIGURE_TEXT_BATCH_PROPS, useFigureTypography } from './typographyAdapter'
 import { useElementWriter } from './elementWrite'
@@ -367,34 +368,12 @@ export function BindingBadge({ binding }: { binding: LegendEntryView['binding'] 
   return <Badge tone={binding === 'custom' ? 'accent' : 'warn'}>{lg(`badge.${key}`)}</Badge>
 }
 
-const DASH: Record<string, string | undefined> = {
-  '-': undefined,
-  '--': '6 3',
-  ':': '1.5 2.5',
-  '-.': '6 2.5 1.5 2.5',
-}
-
 /**
- * 示意线的小预览：读 manifest 的 `handle_*` 字段（override 优先），画一条
- * 24×12 的线 + 一个标记。它是**读 manifest 的投影**，不是第二份样式判断——
- * 引擎给什么就画什么，没有 handle_linestyle 的项（柱 / 散点）只画一个色块。
+ * 示意线的小预览：24×12 的线 + 一个标记，照引擎说的图上样子画（`element.glyph`），不是第二份样式判断。
  */
 function HandleSwatch({ panel, entry }: { panel: PanelObject; entry: LegendEntryView }) {
   const el = entry.element
-  const read = (prop: string): unknown => {
-    const ov = effectiveOverride(panel.overrides, el.gid, prop)
-    if (ov) return ov.value
-    return el.editable.find((f) => f.prop === prop)?.value
-  }
-  const color = String(read('handle_color') ?? '#000000')
-  const ls = read('handle_linestyle')
-  const lw = Number(read('handle_linewidth') ?? 1.5)
-  const marker = String(read('handle_marker') ?? 'None')
-  // 没被改过时，图上那个标记的真实几何由引擎给：自定义 / 元组 / 路径标记名字画不出，照它画
-  const markerFact = effectiveOverride(panel.overrides, el.gid, 'handle_marker')
-    ? undefined
-    : el.editable.find((f) => f.prop === 'handle_marker')?.marker_current
-  const hasLine = el.editable.some((f) => f.prop === 'handle_linestyle')
+  const g = pendingLegendGlyph(panel, el)
   return (
     <svg
       width={24}
@@ -405,32 +384,27 @@ function HandleSwatch({ panel, entry }: { panel: PanelObject; entry: LegendEntry
       // 样张画的是印在白纸上的线：垫一小片压暗一档的纸色（浅色主题里看不出来，深色里不刺眼），深色主题下深蓝 / 黑线才看得见
       className={cn('box-content shrink-0 rounded-xs bg-paper/85 px-0.5', entry.hidden && 'opacity-40')}
     >
-      {hasLine ? (
-        <>
+      {/* 透明度只作用在图形上，不连纸色底一起淡掉 */}
+      <g opacity={g.alpha}>
+        {g.line && (
           <line
             x1={1}
             y1={6}
             x2={23}
             y2={6}
-            stroke={color}
-            strokeWidth={Math.max(0.75, Math.min(4, lw))}
-            strokeDasharray={DASH[String(ls)]}
+            stroke={g.line.color}
+            strokeWidth={Math.max(0.75, Math.min(4, g.line.width))}
+            strokeDasharray={GLYPH_DASH[g.line.style]}
           />
-          {/* 标记按它真实的形状画（与标记选择器同一份图形），不再一律画成圆点 */}
-          {marker !== 'None' && marker !== '' && (
-            <g transform="translate(6 0)" style={{ color }}>
-              <MarkerGlyph code={marker} fact={markerFact} />
-            </g>
-          )}
-        </>
-      ) : marker !== 'None' && marker !== '' ? (
-        // 散点那种只有标记、没有线的项：画它的标记，不画一块色条
-        <g transform="translate(6 0)" style={{ color }}>
-          <MarkerGlyph code={marker} fact={markerFact} fallback={<rect x={2} y={2} width={8} height={8} fill="currentColor" />} />
-        </g>
-      ) : (
-        <rect x={2} y={2} width={20} height={8} fill={color} stroke="none" />
-      )}
+        )}
+        {/* 点有几种颜色时画两颗，一颗说不出「不止一种颜色」 */}
+        {g.marker && (g.marker.paints.length > 1 ? [0, 12] : [6]).map((x, k) => (
+          <g key={x} transform={`translate(${x} 0)`}>
+            <GlyphMark marker={g.marker!} k={k} fallback={<rect x={2} y={2} width={8} height={8} fill={g.marker!.paints[k][0]} />} />
+          </g>
+        ))}
+        {g.patch && <rect x={2} y={2} width={20} height={8} fill={g.patch.face} stroke={g.patch.edge} />}
+      </g>
     </svg>
   )
 }

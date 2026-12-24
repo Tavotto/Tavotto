@@ -136,6 +136,23 @@ it('previews a heatmap with only its grid data', async () => {
   expect(chartBind).toHaveBeenCalledWith(expect.objectContaining({ grid_text: gridText, dataset_text: undefined }))
 })
 
+it('lets the optional colorbar binding be cleared again', async () => {
+  await fillMinimal()
+  await act(async () => useChartBindStore.getState().patchSeries(0, { kind: 'image', node: 'curve-a' }))
+  const trigger = () => document.querySelector<HTMLElement>('[data-chart-series-field="colorbar"] [data-select-trigger]')!
+  const choose = async (value: string) => {
+    await act(async () => { trigger().dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true })) })
+    await act(async () => { document.querySelector(`[data-select-option="${value}"]`)!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true })) })
+  }
+  await choose('curve-b')
+  expect(useChartBindStore.getState().form.series[0].cbarNode).toBe('curve-b')
+  await choose('__none__')
+  expect(useChartBindStore.getState().form.series[0].cbarNode).toBeUndefined()
+  await act(async () => useChartBindStore.getState().patchForm({ gridText: '1,2\n3,4' }))
+  await act(async () => button('preview').click())
+  expect(vi.mocked(chartBind).mock.calls[0][0]).toMatchObject({ series: [{ node: 'curve-a', cbar_node: undefined }] })
+})
+
 it('cancelling a recovered chart leaves its SVG panel unchanged', async () => {
   const history = useDocumentStore.getState().past.length
   vi.mocked(chartInspect).mockResolvedValue({ scene_digest: restoredChart.model.scene_digest,

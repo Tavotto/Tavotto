@@ -83,7 +83,10 @@ def test_tavotto_mcp_serves_the_plugin_tools_over_clean_stdio(tmp_path):
     assert all(m.get("jsonrpc") == "2.0" for m in out)
     assert by_id[1]["result"]["serverInfo"]["name"] == mcp_server.SERVER_NAME
     listed = {t["name"] for t in by_id[2]["result"]["tools"]}
-    assert listed == set(mcp_server.HANDLERS)  # 插件那一份，一个不多一个不少（不是降级 server）
+    public = set(mcp_server.HANDLERS) - set(mcp_server.merged.OLD_NAMES) | set(
+        mcp_server.merged.GROUPS
+    )
+    assert listed == public  # 插件那一份，一个不多一个不少（不是降级 server）
     health = by_id[10]["result"]
     assert not health.get("isError"), health
     text = json.dumps(health, ensure_ascii=False)
@@ -519,9 +522,11 @@ def test_installed_wheel_runs_tavotto_mcp_over_clean_stdio_without_the_source_tr
         feedback_on,
     )
     assert all(v in ("True", "False") for v in flags), flags
-    expected = set(mcp_server.HANDLERS) - (
-        set() if data_on == "True" else set(mcp_server.DATA_FIGURE_TOOLS)
+    # 对外名 = 没合并的 + 合并后的（ADR 0248 §二）；旧名字调得到、但不列出
+    public = set(mcp_server.HANDLERS) - set(mcp_server.merged.OLD_NAMES) | set(
+        mcp_server.merged.GROUPS
     )
+    expected = public - (set() if data_on == "True" else set(mcp_server.DATA_FIGURE_TOOLS))
     if fix_on != "True":
         expected.discard("tavotto_fix")
     if convert_on != "True":

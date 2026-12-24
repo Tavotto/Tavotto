@@ -84,10 +84,10 @@ def _plan(sid: str, todos=TODOS) -> dict:
 
 
 def test_tools_are_listed_only_when_the_engine_has_the_flow(monkeypatch):
-    names = {t["name"] for t in server._tools()}
+    names = {t["name"] for t in server._inner_tools()}
     assert {"tavotto_suggest_plan", "tavotto_suggest_apply", "tavotto_suggest_status"} <= names
     monkeypatch.setattr(bridge, "suggest_available", lambda: False)
-    names = {t["name"] for t in server._tools()}
+    names = {t["name"] for t in server._inner_tools()}
     assert not names & {"tavotto_suggest_plan", "tavotto_suggest_apply", "tavotto_suggest_status"}
 
 

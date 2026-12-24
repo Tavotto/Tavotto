@@ -341,6 +341,29 @@
     "timeout": "Délai expiré"
   },
   "tabLabel": "IA",
+  "draw": {
+    "entry": "Dessiner un schéma",
+    "entryEarly": "Dessiner un schéma · Accès anticipé {{pro}}",
+    "title": "Que souhaitez-vous dessiner ?",
+    "hint": "Décrivez le sujet et les points clés. Un modèle très performant est recommandé.",
+    "placeholder": "Par exemple : le trajet des ions et des électrons pendant la charge et la décharge d’une batterie lithium-ion",
+    "ownAi": "{{agent}} ne permet pas encore de dessiner des schémas. Utilisez votre propre abonnement IA.",
+    "useOther": "Utiliser {{name}}",
+    "cardTitle": "Schéma",
+    "cardSummary": "Chaque élément reste modifiable",
+    "cardApplied": "Placé sur le canevas",
+    "links": {
+      "open": "vérifier les relations",
+      "title": "Veuillez vérifier chaque relation de la figure",
+      "outside": "Extérieur",
+      "issue": {
+        "missing": "Aucune flèche correspondante dans la figure",
+        "headless": "Le sens de la flèche n’est pas clair",
+        "reversed": "La flèche pointe peut-être dans le mauvais sens",
+        "far": "La flèche n’atteint peut-être pas sa cible"
+      }
+    }
+  },
   "dataChat": {
     "cards": {
       "made": "Figure créée et ouverte sur le canevas.",
@@ -635,6 +658,12 @@
       "skip_other": "Ne pas tracer ces {{count}} lignes",
       "extract": "Utiliser uniquement les nombres qu’elles contiennent"
     },
+    "blocks": {
+      "lead_one": "{{count}} tableau de cette feuille peut être tracé. Sélectionnez-le pour commencer.",
+      "lead_many": "{{count}} tableaux de cette feuille peuvent être tracés. Sélectionnez-en un pour commencer.",
+      "lead_other": "{{count}} tableaux de cette feuille peuvent être tracés. Sélectionnez-en un pour commencer.",
+      "row": "Tableau"
+    },
     "reading": {
       "groups": "Chaque colonne est un groupe",
       "first_result": "« {{column}} » en ordonnée",
@@ -643,6 +672,18 @@
     "variant": {
       "split": "Groupé par fichier + « {{column}} »",
       "by_file": "Groupé par fichier uniquement"
+    },
+    "gallery": {
+      "browse": "Parcourir la galerie",
+      "title": "Galerie",
+      "useMine": "Utiliser mes données",
+      "back": "Retour",
+      "sample": "Données d’exemple",
+      "blandAltman": {
+        "title": "Graphique de Bland-Altman",
+        "why": "Chaque point est la différence d’une paire ; les lignes sont le biais et les limites d’agrément fournis dans le tableau."
+      },
+      "notFit": "Ce tableau ne convient pas à « {{name}} » ; la figure recommandée est affichée."
     },
     "candidate": {
       "points_mean": {
@@ -747,6 +788,70 @@
         "title": "Carte de chaleur",
         "why": "Les lignes et les colonnes correspondent aux mêmes éléments ; la couleur de chaque cellule indique la valeur qui les relie."
       },
+      "forest": {
+        "title": "Graphique en forêt",
+        "why": "Chaque ligne correspond à un élément ; le carré indique l’estimation et le trait l’intervalle de confiance fourni dans le tableau."
+      },
+      "bubble": {
+        "title": "Graphique à bulles",
+        "why": "Chaque point est une ligne ; son aire est proportionnelle à la troisième grandeur."
+      },
+      "event_raster": {
+        "title": "Raster d’événements",
+        "why": "Chaque ligne est un essai et chaque trait un événement ; les essais d’une même condition sont regroupés."
+      },
+      "beeswarm": {
+        "title": "Essaim SHAP",
+        "why": "Chaque point est un échantillon placé selon sa contribution à la prédiction ; la couleur va des valeurs faibles aux valeurs élevées de la variable."
+      },
+      "signal_stack": {
+        "title": "Signaux empilés",
+        "why": "Chaque ligne est un canal, décalé sans changement d’échelle, avec une barre d’échelle à droite."
+      },
+      "ridgeline": {
+        "title": "Graphique en crêtes",
+        "why": "Chaque courbe est la distribution d’une condition, décalée pour comparer facilement formes et positions."
+      },
+      "radar": {
+        "title": "Graphique radar",
+        "why": "Chaque direction est un indicateur ; tous partagent la même échelle à partir de 0."
+      },
+      "sankey": {
+        "title": "Diagramme de Sankey",
+        "why": "La largeur de chaque flux est proportionnelle à sa quantité, d’étape en étape de gauche à droite."
+      },
+      "network": {
+        "title": "Réseau circulaire",
+        "why": "Les lignes vont de la source à la cible ; la largeur indique le poids et la couleur le signe."
+      },
+      "pie": {
+        "title": "Diagramme circulaire",
+        "why": "Les parts forment un tout. Si elles sont nombreuses ou proches, un graphique à points se compare plus facilement."
+      },
+      "curves_3d": {
+        "title": "Courbes 3D",
+        "why": "Les courbes sont disposées d’avant en arrière selon leur position, pour mieux voir l’évolution."
+      },
+      "ridges_3d": {
+        "title": "Crêtes en 3D",
+        "why": "Chaque courbe est la distribution d’une condition, placée en profondeur à sa position réelle."
+      },
+      "shap_dashboard": {
+        "title": "Tableau SHAP",
+        "why": "À gauche, la contribution absolue moyenne de chaque variable ; à droite, celle de chaque échantillon. Avec des groupes de variables, un anneau montre leur part."
+      },
+      "tauc": {
+        "title": "Diagramme de Tauc",
+        "why": "Énergie des photons et valeur de Tauc. La droite d’ajustement et la bande interdite viennent de votre tableau et ne sont pas calculées ici."
+      },
+      "peak_fit": {
+        "title": "Ajustement des pics",
+        "why": "Les points sont les données brutes ; les courbes, le fond, l’enveloppe et les pics fournis dans le tableau."
+      },
+      "peak_fit_raised": {
+        "title": "Ajustement des pics",
+        "why": "Les points sont les données brutes ; les courbes, le fond, l’enveloppe et les pics fournis dans le tableau. Les pics sont tracés au-dessus du fond."
+      },
       "hist": {
         "title": "Histogramme",
         "why": "Montre où les valeurs se concentrent et dans quelle mesure elles sont dispersées."
@@ -841,6 +946,9 @@
       "sheets_one": "{{count}} feuille",
       "sheets_many": "{{count}} feuilles",
       "sheets_other": "{{count}} feuilles",
+      "blocks_one": "{{count}} tableau",
+      "blocks_many": "{{count}} tableaux",
+      "blocks_other": "{{count}} tableaux",
       "unsure": "Incertain",
       "unreadable": "Illisible",
       "unread": "Non lu",
@@ -1197,6 +1305,7 @@
       "changed": {
         "again": "Répondre à nouveau",
         "figure": "La figure a été modifiée. Cette réponse décrit la version précédente.",
+        "figureChecks": "La figure a été modifiée. La liste a été revérifiée, sauf les points à icône grise.",
         "figureData": "La figure a été modifiée. Les données ci-dessous sont à jour ; la conclusion décrit la version précédente.",
         "standard": "La norme de publication a changé. Cette réponse suit la norme précédente.",
         "standardData": "La norme de publication a changé. Les données ci-dessous sont à jour ; la conclusion suit la norme précédente."
@@ -1250,6 +1359,7 @@
       "confirm": "Confirmer",
       "usePalette": "Passer à la palette {{name}} ({{colors}})",
       "useColormap": "Passer la palette de la barre de couleurs à {{name}}",
+      "tuneStop": "Arrêter l’aperçu",
       "tuneSample": "Aa",
       "tuneDown": "Diminuer",
       "tuneUp": "Augmenter",

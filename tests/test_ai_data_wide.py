@@ -70,9 +70,14 @@ def test_xy_pairs_draw_one_line_per_pair_and_verify(project):
 
 
 def test_each_column_is_a_group(project):
-    out = run(project, GROUPS)
-    assert out["roles"]["wide_options"] == ["groups"]
-    assert codes(out)[0] != "points_mean" and "wide" not in out["roles"]  # 只多一张备选，不自动改
+    plain = run(project, GROUPS.replace("Vehicle", "Batch"))
+    assert plain["roles"]["wide_options"] == ["groups"]
+    assert (
+        codes(plain)[0] != "points_mean" and "wide" not in plain["roles"]
+    )  # 只多一张备选，不自动改
+    # 第一列的名字说的就是一个组（ADR 0178 修订 2026-12-23）：直接按「每列是一组」画，右栏照实显示
+    named = run(project, GROUPS)
+    assert codes(named)[0] == "points_mean" and named["roles"]["wide"] == "groups"
     picked = run(project, GROUPS, wide="groups")
     assert picked["roles"]["wide"] == "groups"
     assert picked["roles"]["stack"] is True

@@ -190,7 +190,9 @@
     "transparent": "Transparent",
     "transparentBg": "Arrière-plan transparent",
     "viewAids": "Aides à l’affichage",
-    "singleEdit": "Édition d’une seule figure",
+    "viewMode": "Affichage",
+    "viewFigure": "Figure",
+    "viewPage": "Page",
     "sizeMeta": "{{w}} × {{h}} mm",
     "preset": "Préréglage",
     "presetCustom": "Personnalisé",
@@ -1272,6 +1274,7 @@
     "fontFromGeneric": "Issue du réglage de police « {{generic}} » du script",
     "fontNoMatch": "Aucune police correspondante",
     "fontSearch": "Rechercher une police",
+    "fontMissingDrawn": "Cette police n’est pas installée : la figure utilise {{face}}.",
     "fontMissingHint": "Cette police n’est pas installée : la figure en utilise une autre.",
     "fontMissingTag": " (non installée)",
     "size": "Taille"

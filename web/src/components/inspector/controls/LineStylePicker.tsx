@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { t as translate } from '@/i18n'
 import { optionLabel } from '../roles/registry'
+import { hasStroke } from '../GlyphMark'
 import { Popover } from '../../ui/Popover'
 import { OptionGrid, type GridOption } from './OptionGrid'
 import { PickerTrigger } from './PickerTrigger'
@@ -26,11 +27,7 @@ const DASH: Record<string, string | undefined> = {
   dotted: '1.5 2.5',
 }
 
-/** Matplotlib 的 `None`（大小写都有）= 不画线；写回时仍用原值 */
-const dashKey = (o: string) => (o === 'None' ? 'none' : o)
-
-function LinePreview({ style: raw }: { style: string }) {
-  const style = dashKey(raw)
+function LinePreview({ style }: { style: string }) {
   const known = style in DASH
   return (
     <svg width="34" height="10" viewBox="0 0 34 10" aria-hidden className="shrink-0">
@@ -42,7 +39,7 @@ function LinePreview({ style: raw }: { style: string }) {
         stroke="currentColor"
         strokeWidth="1.5"
         strokeLinecap={style === ':' ? 'round' : 'butt'}
-        strokeDasharray={known ? DASH[style] : '4 2 1 2 1 2'}
+        strokeDasharray={!hasStroke(style) ? DASH.none : known ? DASH[style] : '4 2 1 2 1 2'}
       />
     </svg>
   )
@@ -68,8 +65,9 @@ export function LineStylePicker({
 }) {
   const nameOf = (o: string): string => {
     if (labelOf) return labelOf(o)
-    const known = optionLabel('linestyle', dashKey(o))
-    return dashKey(o) in DASH || known !== o
+    if (!hasStroke(o)) return optionLabel('linestyle', 'none')
+    const known = optionLabel('linestyle', o)
+    return o in DASH || known !== o
       ? known
       : o.startsWith('(')
         ? // 自定义虚线是一组内部数值（`(None, (…))`），样张已经画出来了，不写进名字
@@ -110,8 +108,8 @@ export function LineStylePicker({
         <PickerTrigger
           ariaLabel={ariaLabel}
           mixed={current === undefined}
-          // 不画线时没有样张可看，不留空位，「无」与上下几行左对齐
-          preview={current && dashKey(current.value) !== 'none' && <LinePreview style={current.value} />}
+          // 「无」没有样张可画：名字直接靠左，不留一段空白
+          preview={current && hasStroke(current.value) && <LinePreview style={current.value} />}
         >
           {current?.label}
         </PickerTrigger>

@@ -14,8 +14,11 @@ NUL」。一个字面 NUL 混进 .ts 里，编译器与测试全都照常绿灯�
 
 from __future__ import annotations
 
+import ast
+import json
 import re
 import subprocess
+import sys
 from pathlib import Path
 
 import pytest
@@ -146,8 +149,6 @@ def test_no_launcher_leaves_a_child_pipe_undrained():
     这四个脚本的诊断本来就走数据目录里的 `app.log`，所以一律落文件——比
     DEVNULL 还多留一份启动期 traceback（那些进不了 app.log）。
     """
-    import ast
-
     # 没有例外。U02 spike 的 render child 客户端曾是唯一的一个（行协议、专门读线程排空）；U07 把它收编进
     # `src/tavotto/rendercore/renderhost.py`（`src/` 不在本判据范围内，它的「真的在并发排空」由
     # `tests/test_rendercore_renderchild.py::test_reader_drains_more_than_a_pipe_buffer_while_the_child_runs`
@@ -212,8 +213,6 @@ def test_windows_bound_subprocesses_pin_their_decoding():
     冒烟脚本（windows-exe-smoke）。`scripts/ci/` 的实验室脚本只跑 Linux，
     那里 `text=True` 没有这个问题，硬要求它们也写等于给噪音加噪音。
     """
-    import ast
-
     scope = sorted(ROOT.joinpath("tests").rglob("*.py")) + [
         ROOT / "scripts" / "smoke_app.py",
         ROOT / "scripts" / "smoke_desktop.py",
@@ -500,3 +499,284 @@ def test_every_pnpm_pin_is_the_same_version():
     assert len(versions) == 1, f"仓库里同时存在多个 pnpm 版本: {sorted(versions)}\n" + "\n".join(
         f"  {wf}:{ln} → {ver}" for wf, ln, ver in _PNPM_USES
     )
+
+
+# ---------------------------------------------------------------------------
+# 文本方式读写文件必须写明 encoding（错题本 L-010，#2528）
+# ---------------------------------------------------------------------------
+# 不写就按系统默认编码走：macOS / Linux 是 UTF-8，永远绿；托管的 Windows runner 是
+# cp1252，读写中文当场抛 UnicodeDecodeError / UnicodeEncodeError，要到合并组才红。
+#
+# 不用 ruff 的 PLW1514：它是 preview 规则（开 `--preview` 会连带改变现有规则族的行为，
+# ruff 版本又是区间而非钉死），而且只认推得出类型的接收者，`x.path.read_text()`
+# 这类会放过。这里按方法名与实参形状判；判不出的（`**kwargs`、模式是变量）就不判。
+
+_ENCODING_SCOPE = ("src", "scripts", "tests")
+#: CompatBench 语料模拟用户自己的脚本，写法是题目内容（同 ruff 的排版豁免），不按我们的规矩要求。
+_ENCODING_USER_SCRIPTS = "tests/compat/cases/"
+
+#: 同一调用里写这个注释并给出理由，才能保留系统默认编码。
+_ENCODING_EXEMPT = re.compile(r"#\s*encoding-guard:\s*\S")
+
+#: 存量登记：文件 → 处数。只拦新增，旧写法不要求回头改。由本文件的 `--write` 生成，不手写。
+_ENCODING_BASELINE = ROOT / "tests" / "encoding_baseline.json"
+
+#: 名字 → (mode 的位置, encoding 的位置, 缺省模式是不是二进制)
+_OPENERS = {
+    "open": (1, 3, False),
+    "fdopen": (1, 3, False),
+    "NamedTemporaryFile": (0, 2, True),
+    "TemporaryFile": (0, 2, True),
+    "SpooledTemporaryFile": (1, 3, True),
+}
+#: 名字 → encoding 的位置。这些一定是文本。
+_ALWAYS_TEXT = {
+    "TextIOWrapper": 1,
+    "FileHandler": 2,
+    "RotatingFileHandler": 4,
+    "TimedRotatingFileHandler": 4,
+}
+#: `模块.open` 里语义等同内置 open 的；压缩模块缺省二进制。其余 `模块.open`
+#: （os / zipfile / webbrowser / Image …）靠「第一个实参不像模式串」排除。
+_BUILTIN_LIKE_MODULES = {"io", "builtins", "codecs"}
+_COMPRESSION_MODULES = {"gzip", "bz2", "lzma"}
+#: 这些 `模块.open` 第一个实参可以省（`pymupdf.open()` 是新建 PDF），不能当成 `Path.open()`。
+_NON_PATH_OPEN_MODULES = {"os", "zipfile", "webbrowser", "Image", "pymupdf", "fitz"}
+_PATH_OPEN_KEYWORDS = {"mode", "buffering", "encoding", "errors", "newline"}
+_MODE = re.compile(r"(?=.*[rwxa])[rwxabt+]{1,4}")
+
+
+def _text_call_missing_encoding(node: ast.Call) -> str | None:
+    """这次调用是「文本方式读写且没写 encoding」就返回它的名字，否则 None。"""
+    func = node.func
+    if isinstance(func, ast.Name):
+        name, owner = func.id, None
+    elif isinstance(func, ast.Attribute):
+        name = func.attr
+        owner = func.value.id if isinstance(func.value, ast.Name) else ""
+    else:
+        return None
+
+    args = node.args
+    kwargs = {k.arg: k.value for k in node.keywords}
+    if None in kwargs or any(isinstance(a, ast.Starred) for a in args):
+        return None
+    encoding = kwargs.get("encoding")
+
+    def missing(position: int) -> str | None:
+        value = encoding
+        if value is None and len(args) > position:
+            value = args[position]
+        if value is None or (isinstance(value, ast.Constant) and value.value is None):
+            return name
+        return None
+
+    def mode_at(position: int) -> ast.expr | None:
+        return args[position] if len(args) > position else kwargs.get("mode")
+
+    def is_text(mode: ast.expr | None, default_binary: bool) -> bool:
+        if mode is None:
+            return not default_binary
+        if not (isinstance(mode, ast.Constant) and isinstance(mode.value, str)):
+            return False  # 模式是变量或表达式：静态判不出
+        return "b" not in mode.value
+
+    if owner is not None and name in ("read_text", "write_text"):
+        position = 0 if name == "read_text" else 1
+        return missing(position + (owner == "Path"))  # `Path.read_text(p)` 多一个实参
+
+    if name in _ALWAYS_TEXT:
+        return missing(_ALWAYS_TEXT[name])
+
+    if name == "open" and owner is not None:
+        if owner in _COMPRESSION_MODULES:
+            mode = mode_at(1)
+            textual = isinstance(mode, ast.Constant) and "t" in str(mode.value)
+            return missing(3) if textual else None
+        if owner in _NON_PATH_OPEN_MODULES:
+            return None
+        if owner not in _BUILTIN_LIKE_MODULES:
+            # `Path.open(mode, buffering, encoding, ...)`
+            shift = 1 if owner == "Path" else 0
+            if set(kwargs) - _PATH_OPEN_KEYWORDS:
+                return None
+            mode = mode_at(shift)
+            if len(args) > shift and not (
+                isinstance(mode, ast.Constant)
+                and isinstance(mode.value, str)
+                and _MODE.fullmatch(mode.value)
+            ):
+                return None  # 第一个实参是路径 / 成员名 / URL，不是 `Path.open`
+            return missing(2 + shift) if is_text(mode, False) else None
+
+    if name in _OPENERS:
+        mode_position, encoding_position, default_binary = _OPENERS[name]
+        if is_text(mode_at(mode_position), default_binary):
+            return missing(encoding_position)
+    return None
+
+
+def _missing_encodings(source: str) -> list[tuple[int, str]]:
+    lines = source.split("\n")
+    tree = ast.parse(source)
+    # pymupdf 的 `TextWriter.write_text(page)` 与 `Path.write_text` 同名，往 PDF 页上排字、不碰文件
+    writers = {
+        target.id
+        for node in ast.walk(tree)
+        if isinstance(node, ast.Assign)
+        and isinstance(node.value, ast.Call)
+        and getattr(node.value.func, "attr", "") == "TextWriter"
+        for target in node.targets
+        if isinstance(target, ast.Name)
+    }
+    found = []
+    for node in ast.walk(tree):
+        if not isinstance(node, ast.Call):
+            continue
+        name = _text_call_missing_encoding(node)
+        if name is None:
+            continue
+        if name == "write_text" and getattr(node.func.value, "id", None) in writers:
+            continue
+        if _ENCODING_EXEMPT.search("\n".join(lines[node.lineno - 1 : node.end_lineno])):
+            continue
+        found.append((node.lineno, name))
+    return sorted(found)
+
+
+def _scan_encodings() -> dict[str, list[tuple[int, str]]]:
+    """范围内每个有违例的文件 → [(行号, 调用名)]。"""
+    scanned = 0
+    found = {}
+    for top in _ENCODING_SCOPE:
+        for path in sorted((ROOT / top).rglob("*.py")):
+            rel = path.relative_to(ROOT).as_posix()
+            if {"__pycache__", "node_modules"} & set(path.parts):
+                continue
+            if rel.startswith(_ENCODING_USER_SCRIPTS):
+                continue
+            scanned += 1
+            hits = _missing_encodings(path.read_text(encoding="utf-8-sig"))
+            if hits:
+                found[rel] = hits
+    assert scanned, "一个 .py 都没扫到——目录搬家了？"
+    return found
+
+
+def _over_baseline(found: dict[str, list[tuple[int, str]]], baseline: dict[str, int]) -> list[str]:
+    """处数超过登记数的文件，列出它的全部违例（静态分不出哪一处是新加的）。
+
+    只比「超过」：处数变少、文件删掉都不红，改这些文件的 PR 不必动登记文件。
+    """
+    return [
+        f"{rel}:{line} {name}(...)（本文件 {len(hits)} 处，登记 {baseline.get(rel, 0)} 处）"
+        for rel, hits in sorted(found.items())
+        if len(hits) > baseline.get(rel, 0)
+        for line, name in hits
+    ]
+
+
+def _write_encoding_baseline() -> None:
+    doc = {
+        "_comment": [
+            "tests/test_source_hygiene.py 读它（错题本 L-010）：每个 .py 里「文本方式读写但没写 encoding」的现存处数。",
+            "处数超过这里 = 红，不在这里的文件视为 0；处数变少不要求改这里。旧债，不是许可。",
+            "生成：python tests/test_source_hygiene.py --write（不手写）。",
+        ],
+        "files": {rel: len(hits) for rel, hits in sorted(_scan_encodings().items())},
+    }
+    _ENCODING_BASELINE.write_text(
+        json.dumps(doc, ensure_ascii=False, indent=1) + "\n", encoding="utf-8"
+    )
+
+
+def test_text_file_io_names_its_encoding():
+    baseline = json.loads(_ENCODING_BASELINE.read_text(encoding="utf-8"))["files"]
+    offenders = _over_baseline(_scan_encodings(), baseline)
+    assert not offenders, (
+        "这些文件里「按系统默认编码读写文本」的地方比登记的多，Windows（cp1252）上遇到中文会直接抛错。\n"
+        '改法：新写的调用加 `encoding="utf-8"`，或改用 `read_bytes` / `write_bytes` / 二进制模式。\n'
+        "确实要系统默认编码的，在调用处写 `# encoding-guard: <理由>`。改名 / 挪动的文件按新文件算。\n"
+        "下面是超出文件里的全部违例：\n  " + "\n  ".join(offenders)
+    )
+
+
+@pytest.mark.parametrize(
+    "hits,registered,red",
+    [(1, 0, True), (3, 2, True), (2, 2, False), (1, 2, False), (0, 2, False)],
+)
+def test_the_encoding_ratchet_only_stops_growth(hits, registered, red):
+    found = {"a.py": [(n + 1, "open") for n in range(hits)]} if hits else {}
+    baseline = {"a.py": registered} if registered else {}
+    assert len(_over_baseline(found, baseline)) == (hits if red else 0)
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        "p.read_text()",
+        "a.b.read_text(errors='replace')",
+        "(d / 'x').write_text('中')",
+        "p.write_text(data=s)",
+        "p.read_text(encoding=None)",
+        "Path.read_text(p)",
+        "open(p)",
+        "open(p, 'w')",
+        "open(p, mode='a+', newline='')",
+        "io.open(p, 'rt')",
+        "p.open()",
+        "p.open('w', newline='')",
+        "p.open(mode='r')",
+        "gzip.open(p, 'wt')",
+        "os.fdopen(fd, 'w')",
+        "tempfile.NamedTemporaryFile('w', delete=False)",
+        "NamedTemporaryFile(mode='w+')",
+        "io.TextIOWrapper(raw)",
+        "logging.FileHandler(p)",
+    ],
+)
+def test_the_encoding_guard_flags(source):
+    assert _missing_encodings(source), source
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        "p.read_text(encoding='utf-8')",
+        "p.read_text('utf-8')",
+        "p.write_text(s, 'utf-8')",
+        "p.read_bytes()",
+        "open(p, 'rb')",
+        "open(p, mode='wb')",
+        "open(p, 'w', encoding='utf-8')",
+        "open(p, 'r', -1, 'utf-8')",
+        "open(p, mode)",
+        "open(p, **options)",
+        "p.open('ab')",
+        "p.open(encoding=codec)",
+        "pymupdf.open()",
+        "tw = pymupdf.TextWriter(rect)\ntw.write_text(page)",
+        "p.read_text(encoding='locale')",
+        "zf.open(name)",
+        "zf.open('a.json', 'w')",
+        "zf.open(name, mode='w')",
+        "webbrowser.open(url)",
+        "Image.open(path)",
+        "os.open(path, os.O_RDONLY)",
+        "tarfile.open(fileobj=buf, mode='r')",
+        "gzip.open(p)",
+        "gzip.open(p, 'wb')",
+        "os.fdopen(fd, 'rb')",
+        "tempfile.NamedTemporaryFile(delete=False)",
+        "s = 'open(p).read_text()'",
+        "open(p)  # encoding-guard: 复现系统默认编码",
+    ],
+)
+def test_the_encoding_guard_leaves_alone(source):
+    assert _missing_encodings(source) == [], source
+
+
+if __name__ == "__main__":  # pragma: no cover
+    if sys.argv[1:] != ["--write"]:
+        sys.exit("用法：python tests/test_source_hygiene.py --write")
+    _write_encoding_baseline()

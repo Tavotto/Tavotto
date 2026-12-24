@@ -38,6 +38,7 @@ import hashlib
 import json
 import math
 import time
+from collections import Counter
 from pathlib import Path
 
 from . import (
@@ -53,6 +54,8 @@ from . import (
     prousage,
     scenecurves,
     styletokens,
+    svgdraw,
+    svgrevise,
     vecops,
     vectorcheck,
     vectorgeom,
@@ -120,7 +123,7 @@ ERROR_WORDS = {
     "not_editable": "这批机理图对象落地后不够好改（一个东西被拆成几条、该用原生形状却画成路径、分组或命名不合规矩）：按 field 里的核对项修改后重来",
     # 全局样式变量（ADR 0223 §五）
     "unknown_token": "引用的样式变量不存在（路径见 field；可用的有 roles.<角色>.fill|line|stroke、stroke.thin|normal|bold、text.*、arrow.*、container.*、canvas 等）",
-    "unknown_role": "`role` 不认识（形状用 membrane、membrane_protein、soluble、nucleic、organelle、accent；文字另有 text / text.muted；箭头另有 arrow / arrow_accent）",
+    "unknown_role": "`role` 不认识（形状用 color1 – color5、accent；文字另有 text / text.muted；箭头另有 arrow / arrow_accent）",
     "bad_ref": '样式引用的写法不对（只能写 {"ref": 路径}；fill / color 引用颜色类变量、strokePt 引用线宽类、sizePt 引用 text.size_pt；同一字段不能既写字面值又写引用）',
     "kernel_unavailable": "这台机器上的几何内核没装上：布尔 / 偏移 / 轮廓化 / 简化用不了，其余操作照常；告诉用户可在桌面里做这一步",
 }
@@ -211,7 +214,7 @@ OPS_DOC = (
     "convert_anchors {id, anchors, to?: smooth/corner}；cut_path {id, anchors}；"
     "join_paths {id, anchors: [端点, 端点]} 或 {ids: [甲, 乙]}（留最后一个）；reverse_path {id}；"
     "make_compound {ids}；release_compound {id}。"
-    "样式变量（全局样式，按角色而不是逐对象写死颜色）：条目写 role（形状：membrane、membrane_protein、soluble、nucleic、organelle、accent；文字另有 text / text.muted；箭头另有 arrow / arrow_accent）"
+    "样式变量（全局样式，按角色而不是逐对象写死颜色）：条目写 role（形状：color1 – color5、accent；文字另有 text / text.muted；箭头另有 arrow / arrow_accent）"
     "或 style: {fill | color | strokePt | sizePt: {ref: 变量路径}}，服务端解析成字面值并记下引用；直接写字面值永远压过 role；"
     "set 里字段值写 {ref: 路径} = 把它挂回样式变量，写字面值 = 断开。"
     "示意图框 frame 默认就是 container 角色（线色 container.line、线宽 container.stroke，不涂底；要涂底写 style: {fill: {ref: container.fill}}）；"
@@ -665,6 +668,10 @@ class _State:
         self.echo: list[str] = []
         self.budgets = agentobjects.table()["budgets"]
         self.minted: set[str] = set()
+        #: `draw_svg` 新增的对象 id：整张图自己的叠放与文字位置不按标注的规矩拦
+        self.drawn: set[str] = set()
+        #: `edit_drawing`：对象 id → 它画的是第几条关系（只给下一轮与核对用，不进对象）
+        self.links: dict[str, str] = {}
         #: 这次补丁拆掉的组 id（写入层按它清布局组约束，#2244）
         self.ungrouped: set[str] = set()
         self.reindex()
@@ -2380,6 +2387,169 @@ def _op_add(s: _State, i: int, op: dict) -> None:
         s.echo.append(f"统计标注「{st['item']}」按你的话加（来源：{st.get('provenance')}）")
 
 
+def _op_draw_svg(s: _State, i: int, op: dict) -> None:
+    """`{op, svg}`：一整张图（`svgdraw`）。位置、大小、前后顺序都照原样落，不解锚点、不挪标签。"""
+    if set(op) - {"op", "svg"}:
+        raise EditError("bad_op", i)
+    try:
+        objs = svgdraw.to_objects(op.get("svg"), s.page)
+    except svgdraw.SvgDrawError as exc:
+        raise EditError("bad_item", i, "svg", {"detail": exc.detail}) from None
+    taken = {o.get("id") for o in s.out if isinstance(o, dict)} | s.minted
+    for o in s.out:
+        if isinstance(o, dict):
+            taken |= set(_gid_path(o))
+    checked = agentobjects.validate_new_objects(objs, taken_ids=taken)
+    if not checked["ok"]:
+        raise _new_object_error(checked["errors"][0], objs, i)
+    # 组 id 也由内容定：方案与应用各算一遍，要逐位一致
+    gids = {g["id"]: _mint(s, 0, "draw_svg_group", g["path"], 0, "g") for g in checked["group_map"]}
+    for local, obj in zip((o["id"] for o in objs), checked["objects"]):
+        nid = _mint(s, 0, "draw_svg", [local], 0, _TYPE_PREFIX.get(obj["type"], "o"))
+        new = {**obj, "id": nid}
+        if obj.get("groupId"):
+            new["groupId"] = gids[obj["groupId"]]
+            new["groupNames"] = {gids[g]: n for g, n in obj["groupNames"].items()}
+            if obj.get("groupPath"):
+                new["groupPath"] = [gids[g] for g in obj["groupPath"]]
+        s.out.append(new)
+        s.touched.add(nid)
+        s.drawn.add(nid)
+        s.changes.append({"id": nid, "added": True})
+    s.reindex()
+    s.echo.append(f"新增一整张图：{len(objs)} 个对象")
+
+
+def _op_edit_drawing(s: _State, i: int, op: dict) -> None:
+    """`{op, passes: [[{old, new, all?}, …], …], ids?}`：把画布写成稿子、逐处替换、再读回来（`svgrevise`）。
+
+    `passes` 一轮接一轮：后一轮对着前一轮改完的样子写。`ids` = 用户选中的那些，别的原有对象不动。
+    没变的对象一项都不碰；位置照原样落，不解锚点。"""
+    passes, ids = op.get("passes"), op.get("ids")
+    if (
+        set(op) - {"op", "passes", "ids"}
+        or not isinstance(passes, list)
+        or not passes
+        or not (ids is None or (isinstance(ids, list) and all(isinstance(v, str) for v in ids)))
+    ):
+        raise EditError("bad_op", i)
+    old = {o["id"] for o in s.live()}
+    fixed = old - set(ids) if ids else set()
+    for k, edits in enumerate(passes):
+        live = s.live()
+        only = {o["id"] for o in live} - fixed if fixed else None
+        try:
+            draft = svgrevise.write(live, s.page, only, s.links)
+            new, missed = svgrevise.apply_edits(draft, edits)
+            if missed:
+                raise svgdraw.SvgDrawError(f"稿子里找不到要换的那一段：{missed[0][:80]}")
+            got = svgrevise.read(draft, new, live, s.page, only)
+        except svgdraw.SvgDrawError as exc:
+            raise EditError("bad_item", i, "edits", {"detail": exc.detail}) from None
+        _land_revision(s, i, k, live, got)
+    now = {o["id"] for o in s.live()}
+    n_new, n_gone = len(now - old), len(old - now)
+    n_changed = len(s.touched & now & old)
+    said = [(n_changed, "改动"), (n_new, "新增"), (n_gone, "删除")]
+    s.echo.append(
+        "修改这张图：" + ("、".join(f"{w} {n} 个对象" for n, w in said if n) or "没有变化")
+    )
+
+
+def _drop_lonely(order: list[dict], landed: list[dict]) -> None:
+    """新画的东西里只有一个成员的新组不留（与导入 SVG 同一条规矩）。"""
+    count = Counter(g for o in order for g in set(_gid_path(o)))
+    for o in landed:
+        path = [g for g in _gid_path(o) if count[g] > 1]
+        names = {g: n for g, n in (o.get("groupNames") or {}).items() if g in path}
+        for f in ("groupId", "groupPath", "groupNames"):
+            o.pop(f, None)
+        if path:
+            o["groupId"] = path[-1]
+            if len(path) > 1:
+                o["groupPath"] = path
+            if names:
+                o["groupNames"] = names
+
+
+def _land_revision(s: _State, i: int, k: int, live: list[dict], got: dict) -> None:
+    """`svgrevise.read` 的结果落进状态：改字段、收新对象（发 id、归组）、删除、排前后。"""
+    names = {g: n for o in live for g, n in (o.get("groupNames") or {}).items()}
+    taken = {o.get("id") for o in s.out if isinstance(o, dict)} | s.minted
+    for o in s.out:
+        if isinstance(o, dict):
+            taken |= set(_gid_path(o))
+    fresh = [{**o, "id": f"n{n}"} for n, o in enumerate(r for r in got["rows"] if "id" not in r)]
+    # 已有的组写成 `=组 id`；空的组链不写
+    fresh = [
+        o if o.get("groupPath") else {f: v for f, v in o.items() if f != "groupPath"} for o in fresh
+    ]
+    landed: list[dict] = []
+    if fresh:
+        checked = agentobjects.validate_new_objects(fresh, taken_ids=taken)
+        if not checked["ok"]:
+            raise _new_object_error(checked["errors"][0], fresh, i)
+        real: dict[str, str] = {}
+        for g in checked["group_map"]:
+            leaf = str(g["path"][-1])
+            known = leaf[1:] if leaf.startswith("=") else ""
+            real[g["id"]] = (
+                known if known in taken else _mint(s, i, f"revise_group{k}", g["path"], 0, "g")
+            )
+            names.setdefault(real[g["id"]], leaf)
+        for local, obj in zip((o["id"] for o in fresh), checked["objects"]):
+            nid = _mint(s, i, f"revise{k}", [local], 0, _TYPE_PREFIX.get(obj["type"], "o"))
+            path = [real[g] for g in _gid_path(obj)]
+            new = {f: v for f, v in obj.items() if f not in ("groupId", "groupPath", "groupNames")}
+            new["id"] = nid
+            if path:
+                new["groupId"] = path[-1]
+                if len(path) > 1:
+                    new["groupPath"] = path
+                if shown := {g: names[g] for g in path if g in names}:
+                    new["groupNames"] = shown
+            landed.append(new)
+    by_id = {o["id"]: o for o in live}
+    changed = set(got["changed"])
+    order: list[dict] = []
+    waiting = iter(landed)
+    for row in got["rows"]:
+        if "id" not in row:
+            new = next(waiting)
+            order.append(new)
+            s.touched.add(new["id"])
+            s.drawn.add(new["id"])
+            s.changes.append({"id": new["id"], "added": True})
+            continue
+        o = by_id[row["id"]]
+        order.append(o)
+        if o["id"] not in changed:
+            continue
+        s.drawn.add(o["id"])
+        for f in sorted(row.keys() | o.keys()):
+            v = row.get(f)
+            if o.get(f) == v:
+                continue
+            spec = _spec_for(o, f)
+            if v is not None and spec is not None:
+                err = agentobjects._check_value(spec, v, s.budgets)  # noqa: SLF001
+                if err is not None:
+                    raise EditError("out_of_range" if err == "out_of_range" else "bad_value", i, f)
+            refs = o.get("styleRefs")
+            if isinstance(refs, dict) and f in refs:  # 写了字面值 = 不再跟样式变量走
+                s.set_field(o, "styleRefs", {a: b for a, b in refs.items() if a != f} or None)
+            s.set_field(o, f, v)
+    s.links = {o["id"]: n for o, n in zip(order, got["links"]) if n}
+    kept = {o["id"] for o in order}
+    for o in live:
+        if o["id"] not in kept:
+            s.deleted.append(o["id"])
+            s.changes.append({"id": o["id"], "deleted": True})
+    _drop_lonely(order, landed)
+    s.out.extend(landed)
+    s.set_order(order)
+
+
 def _gid_path(o: dict) -> list[str]:
     path = o.get("groupPath")
     if isinstance(path, list) and path:
@@ -2627,6 +2797,8 @@ _ANCHOR_OPS = {
 
 _OPS = (
     "add",
+    "draw_svg",
+    "edit_drawing",
     "set",
     "set_tokens",
     "move",
@@ -2657,6 +2829,9 @@ _OPS = (
     "release_compound",
 )
 
+
+#: 普通补丁不收的操作：只由桌面改图助手与 `drawhost`（宿主的整张图工具）发出，说明在 `svgdraw`，不在 `OPS_DOC` 里
+WHOLE_FIGURE_OPS = ("draw_svg", "edit_drawing")
 
 #: 改到对象几何的字段：`set` 写了它们 = 调用方自己把这个对象放好了
 _PLACING_FIELDS = frozenset(anchorfollow.GEOMETRY)
@@ -2846,6 +3021,11 @@ def apply_ops(
             _op_add(s, i, op)
             since = [dict(o) for o in s.live()]
             continue
+        if op["op"] in WHOLE_FIGURE_OPS:
+            settle()
+            (_op_draw_svg if op["op"] == "draw_svg" else _op_edit_drawing)(s, i, op)
+            since = [dict(o) for o in s.live()]
+            continue
         if op["op"] == "set_tokens":
             _op_set_tokens(s, i, op)
             continue
@@ -2993,6 +3173,8 @@ def apply_ops(
         "order": order,
         "reordered": order != first,
         "ungrouped": sorted(s.ungrouped),
+        "drawn": s.drawn,
+        "links": s.links,
         #: 画布级样式变量：这批改过它（`set_tokens`）时给改后的整份（没有改动的值 = None，去掉字段），没改过不出现
         **(
             {"style_tokens": s.tokens or None, "tokens_kept": s.token_kept}
@@ -3178,7 +3360,14 @@ def _plan(
     context: dict | None = None,
     *,
     memory: bool = False,
+    whole: bool = False,
 ) -> dict:
+    if not (
+        memory or whole
+    ):  # 从零画整张图只走 `drawhost`（判权限、给写法、看图修正），普通补丁里不收
+        for k, op in enumerate(ops if isinstance(ops, list) else ()):
+            if isinstance(op, dict) and op.get("op") in WHOLE_FIGURE_OPS:
+                return {"ok": False, "errors": [EditError("bad_op", k).as_dict()], "unmeasured": {}}
     # 子图总要量：改后的对象要核「不遮数据」；锚点挪动另要数据点
     panels, _refs, unmeasured = la.measure_panels(
         canvas, _needs_panels(ops) + _anchor_requests(canvas), measure
@@ -3269,7 +3458,10 @@ def _plan(
             ]
             was = {_fact_key(f) for f in run(olds) if f["status"] == "fail"} if olds else set()
             for f in got:
-                if f["status"] == "fail" and _fact_key(f) in was:
+                if f["status"] == "fail" and f.get("item") in res["drawn"]:
+                    # 整张图里字写在底色块上、东西叠着画都是画法本身：不为一处压字退回整张图，看图修正那一轮再看（`svgdraw.findings`）
+                    f = {**f, "status": "waived"}
+                elif f["status"] == "fail" and _fact_key(f) in was:
                     f = {**f, "status": "preexisting"}
                 elif (
                     f["status"] == "fail"
@@ -3360,6 +3552,11 @@ def propose_memory(
     return _plan(canvas, ops, measure or unmeasured_panel, profile, context, memory=True)
 
 
+def propose_drawing(canvas: dict, ops: list, measure) -> dict:
+    """`drawhost` 的整张图：同一个 `_plan`，画布由调用方给（可能是还没有文件的空白页）。权限在 `drawhost` 判过。"""
+    return _plan(canvas, ops, measure, None, whole=True)
+
+
 def commit(
     project: str | Path,
     name: str,
@@ -3371,6 +3568,7 @@ def commit(
     canvas_id: str | None = None,
     profile: dict | None = None,
     before_write=None,
+    whole: bool = False,
 ) -> dict:
     """服务端重算、重核，摘要对得上才写；只换掉被点名的对象、删掉要删的，其余逐字节不动。"""
     t0 = time.monotonic()
@@ -3378,7 +3576,7 @@ def commit(
     if doclock.revision_conflict(base_revision, lay.revision):
         raise la.LayoutError("layout_changed", revision=lay.revision)
     canvas = la._canvas(lay.doc, canvas_id)  # noqa: SLF001
-    plan = _plan(canvas, ops, measure, profile)
+    plan = _plan(canvas, ops, measure, profile, whole=whole)
     if not plan["ok"]:
         return {"written": False, "plan": plan}
     if plan["echo_digest"] != echo_digest_seen:

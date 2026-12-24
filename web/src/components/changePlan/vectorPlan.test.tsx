@@ -48,7 +48,7 @@ vi.mock('@/store/connectAiStore', async (importOriginal) => ({
 // 助手探测到的能力：方案卡开关开着（默认）
 import { useAiStore } from '@/store/aiStore'
 import { runVectorEdit } from '@/store/vectorPlanActions'
-import { VECTOR_TYPES, baselineHolds, diffOf, snapshotOf, vectorSelectionOf } from '@/lib/vectorEdit'
+import { VECTOR_TYPES, baselineHolds, diffOf, landedHolds, snapshotOf, vectorSelectionOf } from '@/lib/vectorEdit'
 import { TooltipProvider } from '../ui/Tooltip'
 import { ChangePlanCard } from './ChangePlanCard'
 import { ChangePlanDialog } from './ChangePlanDialog'
@@ -1197,4 +1197,40 @@ it('选中的太多、有几个没处理：卡上按码说一句，带数量', (
   const [u] = unhandledViews({ kind: 'vector', vector: { result: { ...RESULT, unhandled: [{ code: 'selection_too_large', reason: 'x', count: 931 }] } } } as never)
   expect(u.text).toContain('931')
   expect(u.text).toContain('分批选中')
+})
+
+it('只新增、不改旧对象的方案：写进去之后不再算「待确认」（否则能再应用一次、画出两份）；删掉其中一个仍算已应用，全撤回才回到待确认', () => {
+  const snap = snapshotOf(doc().doc, 'c1')
+  const base = doc().doc.objects
+  const fresh = ['n1', 'n2'].map((id) => ({ ...base.find((o) => o.type !== 'panel')!, id }))
+  const added = { ...RESULT, objects: fresh, deleted: [], changes: [], reordered: false, order: undefined } as unknown as typeof RESULT
+  expect(baselineHolds(snap, added, base)).toBe(true)
+  expect(landedHolds(snap, added, base)).toBe(false)
+  for (const now of [[...base, ...fresh], [...base, fresh[0]]]) {
+    expect(baselineHolds(snap, added, now)).toBe(false)
+    expect(landedHolds(snap, added, now)).toBe(true)
+  }
+})
+
+it('一句话改整张机理图：预览画整页，提醒不算「没改」且整句显示，这次的关系可以核对', async () => {
+  const link = { n: 1, from: '泵', to: '储罐', what: '', issue: null, boxes: [[10, 10, 5, 1]] }
+  const note = '已按要求放在这里，但与常见结构不同，建议确认位置'
+  const key = await runToReady({ ...RESULT, ops: [{ op: 'edit_drawing', passes: [[]] }], unhandled: [{ reason: note, done: true }], links: [link] } as unknown as VectorEditResult)
+  const page = doc().doc.page
+  expect(previewPng).toHaveBeenCalledTimes(2)
+  for (const [seg] of previewPng.mock.calls) expect(seg).toMatchObject({ page_w_mm: page.w, page_h_mm: page.h })
+  render(
+    <>
+      <Live k={key} />
+      <ChangePlanDialog />
+    </>,
+  )
+  const card = q('[data-change-plan-card]')!
+  expect(card.textContent).toContain('改了 3 个对象')
+  expect(card.textContent).not.toContain('没改')
+  expect(q('[data-drawing-links-open]')).not.toBeNull()
+  act(() => useChangePlanStore.getState().openDialog(key))
+  const row = q('[data-change-plan-unhandled]')!
+  expect(row.textContent).toContain(note)
+  expect(row.querySelector('.truncate')).toBeNull()
 })

@@ -52,11 +52,11 @@ def test_unknown_session_without_a_path_uses_a_placeholder_not_an_invented_value
 def test_journal_unknown_lists_journals_with_the_query_from_the_call():
     step = _next("journal_unknown", tool="tavotto_get_journal_facts", args={"journal_id": "natur"})
     assert step == {
-        "tool": "tavotto_list_journals",
-        "args": {"query": "natur"},
+        "tool": "tavotto_journals",
+        "args": {"mode": "list", "query": "natur"},
         "why": step["why"],
     }
-    assert _next("journal_unknown", args={})["args"] == {}
+    assert _next("journal_unknown", args={})["args"] == {"mode": "list"}
 
 
 def test_an_ambiguous_journal_name_asks_the_user_to_pick_from_the_candidates():
@@ -83,7 +83,7 @@ def test_journal_unknown_with_close_candidates_asks_without_them_lists_journals(
     assert step["action"] == "ask_user"
     assert step["options"] == ["nature-communications（Nature Communications）"]
     assert _next("journal_unknown", args={"journal_id": "x"}, candidates=[])["tool"] == (
-        "tavotto_list_journals"
+        "tavotto_journals"
     )
 
 
@@ -146,8 +146,8 @@ def test_catalog_changed_restarts_from_page_one_without_the_stale_rev():
         tool="tavotto_get_journal_facts",
         args={"journal_id": "j", "offset": 20, "limit": 10, "expected_catalog_rev": 7},
     )
-    assert step["tool"] == "tavotto_get_journal_facts"
-    assert step["args"] == {"journal_id": "j", "limit": 10, "offset": 0}
+    assert step["tool"] == "tavotto_journals"
+    assert step["args"] == {"mode": "facts", "journal_id": "j", "limit": 10, "offset": 0}
 
 
 def test_page_too_large_keeps_offset_and_rev_and_halves_limit():
@@ -156,7 +156,13 @@ def test_page_too_large_keeps_offset_and_rev_and_halves_limit():
         tool="tavotto_get_journal_facts",
         args={"journal_id": "j", "offset": 20, "limit": 10, "expected_catalog_rev": 7},
     )
-    assert step["args"] == {"journal_id": "j", "offset": 20, "limit": 5, "expected_catalog_rev": 7}
+    assert step["args"] == {
+        "mode": "facts",
+        "journal_id": "j",
+        "offset": 20,
+        "limit": 5,
+        "expected_catalog_rev": 7,
+    }
 
 
 def test_next_never_copies_a_huge_argument_and_the_whole_reply_stays_in_budget(_env, monkeypatch):
@@ -448,8 +454,9 @@ def test_journal_unknown_chain_points_at_list_journals(_env, monkeypatch):
     res = server.call_tool("tavotto_get_journal_facts", {"journal_id": "natur"})
     body = res["structuredContent"]
     assert body["code"] == "journal_unknown"
-    assert body["next"]["tool"] == "tavotto_list_journals" and body["next"]["args"] == {
-        "query": "natur"
+    assert body["next"]["tool"] == "tavotto_journals" and body["next"]["args"] == {
+        "mode": "list",
+        "query": "natur",
     }
 
 
@@ -738,11 +745,11 @@ def test_script_needs_arguments_points_at_run_settings_not_a_substitute_script()
         {"script_path": "/abs/p/fig.py"},
         settings_target={"project_path": "/abs/p", "script": "fig.py"},
     )
-    assert step["tool"] == "tavotto_run_settings_plan"
+    assert (step["tool"], step["args"]["mode"]) == ("tavotto_run_settings", "plan")
     # 绝对的入参 script_path 不抄进 args：只用桥解析出的项目相对脚本
     assert step["args"]["project_path"] == "/abs/p" and step["args"]["script"] == "fig.py"
     assert "argv" in step["args"]
-    assert "tavotto_run_settings_apply" in step["why"] and "替身脚本" in step["why"]
+    assert "tavotto_run_settings mode=apply" in step["why"] and "替身脚本" in step["why"]
 
 
 def test_unresolvable_settings_target_gives_placeholders_never_the_artifact_or_absolute_path():
@@ -780,8 +787,11 @@ def test_script_needs_input_points_at_stdin_text_but_passwords_stay_with_the_use
         input={"reason": "no_interactive_client", "secret": False},
         settings_target={"project_path": "/p", "script": "fig.py"},
     )
-    assert step["tool"] == "tavotto_run_settings_plan" and "stdin_text" in step["args"]
-    assert "tavotto_run_settings_apply" in step["why"] and "替身脚本" in step["why"]
+    assert (step["tool"], step["args"]["mode"]) == (
+        "tavotto_run_settings",
+        "plan",
+    ) and "stdin_text" in step["args"]
+    assert "tavotto_run_settings mode=apply" in step["why"] and "替身脚本" in step["why"]
     secret = _next(
         "script_needs_input",
         "tavotto_open_figure",
@@ -799,7 +809,10 @@ def test_render_failed_on_missing_env_var_points_at_env_set_other_failures_uncha
         settings_target={"project_path": "/p", "script": "fig.py"},
         error="Traceback ... os.environ['DATA_DIR'] ... KeyError: 'DATA_DIR'",
     )
-    assert step["tool"] == "tavotto_run_settings_plan" and "env_set" in step["args"]
+    assert (step["tool"], step["args"]["mode"]) == (
+        "tavotto_run_settings",
+        "plan",
+    ) and "env_set" in step["args"]
     plain = _next("render_failed", "tavotto_open_figure", {}, error="ValueError: x")
     assert plain["action"] == "edit_script"
 
@@ -808,10 +821,10 @@ def test_open_figure_recovery_and_description_mention_run_settings():
     # open 的描述已贴着 1200 字上限（test_descriptions_stay_short），引导放在失败回包的 recovery / next 与
     # run_settings_plan 自己的描述里——agent 出错后读到的正是这两处
     tools = {t["name"]: t for t in server._tools()}
-    assert "替身脚本" in tools["tavotto_run_settings_plan"]["description"]
+    assert "替身脚本" in tools["tavotto_run_settings"]["description"]
     extra: dict = {}
     bridge._project_needs("script_needs_arguments", Exception(), extra, project=None, script=None)
-    assert "tavotto_run_settings_plan" in extra["recovery"]
+    assert "tavotto_run_settings mode=plan" in extra["recovery"]
     extra = {}
     bridge._project_needs("script_needs_input", Exception(), extra, project=None, script=None)
     assert "stdin_text" in extra["recovery"]
