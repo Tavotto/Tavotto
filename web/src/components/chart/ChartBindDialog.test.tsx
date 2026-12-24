@@ -517,3 +517,14 @@ it('v3 包恢复（ADR 0240）：首次确认时导出时的呈现还给面板�
   expect(p.h).toBeCloseTo(60 * MM, 6)
   expect(useDocumentStore.getState().past.length).toBe(history + 1)
 })
+
+it('工作表列信息是一张表：列名只写一次，属性只在表头写一次，没有的属性留空格', async () => {
+  await act(async () => useChartBindStore.getState().patchForm({ depthHeaders: { A: { label: 'Time', unit: 's' }, B: { label: 'Yield', comment: 'run 1' } } }))
+  const table = document.querySelector('[data-chart-header-table]')!
+  expect(table.textContent).toBe(['长名称', '单位', '注释', 'A', 'B', 'run 1'].join(''))
+  const input = (column: string, field: string) =>
+    table.querySelector<HTMLInputElement>(`[data-chart-depth="${column}"][data-header-field="${field}"]`)
+  expect(input('A', 'unit')!.getAttribute('aria-label')).toBe('A · 单位')
+  expect(input('A', 'comment')).toBeNull()
+  expect(input('B', 'comment')!.value).toBe('run 1')
+})

@@ -732,7 +732,7 @@ export function SaveStateLabel() {
       >
         <span aria-hidden className="flex size-4 shrink-0 items-center justify-center">
           {revealPending ? (
-            <span className={cn('size-1.5 rounded-full bg-ink-3', !compact && 'min-[900px]:hidden')} />
+            <span className="size-1.5 rounded-full bg-ink-3" />
           ) : (
             <SettledIcon size={ICON_SIZE.sm} />
           )}

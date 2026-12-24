@@ -2593,9 +2593,7 @@ function SessionDetails({ entry, view, draftRef }: {
                   {displayTraceback(traceback)}
                 </pre>
                 {error?.traceback_truncated && <p className="type-caption">{pt('detail.errorTruncated')}</p>}
-                <div>
-                  <CopyButton text={traceback} />
-                </div>
+                <CopyButton text={traceback} variant="secondary" className="self-start" />
               </>
             )}
             {/* 那一次的诊断（T04）与发送问题反馈：给排查用的，收在「技术信息」末尾；快照内容不变 */}
@@ -2745,17 +2743,16 @@ function SessionDetails({ entry, view, draftRef }: {
         </p>
       )}
       {recheck && (
-        <div className="flex gap-3.5 text-ink-3">
-          <button
-            type="button"
-            data-prep-secondary="recheck"
-            disabled={entry.pending !== null}
-            className="rounded-xs outline-none hover:text-ink-2 focus-visible:focus-ring disabled:opacity-40"
-            onClick={() => void store.act(entry.key, 'recheck')}
-          >
-            {pt('btn.recheck')}
-          </button>
-        </div>
+        <Button
+          variant="secondary"
+          size="sm"
+          data-prep-secondary="recheck"
+          disabled={entry.pending !== null}
+          className="self-start"
+          onClick={() => void store.act(entry.key, 'recheck')}
+        >
+          {pt('btn.recheck')}
+        </Button>
       )}
     </>
   )

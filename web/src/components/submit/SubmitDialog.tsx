@@ -108,7 +108,7 @@ function useDialogTarget(): JournalPickTarget {
 }
 
 function FieldLabel({ children }: { children: React.ReactNode }) {
-  return <span className="w-14 shrink-0 pt-1 text-sm text-ink-3">{children}</span>
+  return <span className="flex h-7 w-14 shrink-0 items-center text-sm text-ink-3">{children}</span>
 }
 
 /**
@@ -178,10 +178,10 @@ function FilesRow() {
   const first = outputName(bases[0], format)
   const label = bases.length > 1 ? `${first} … ${outputName(bases[bases.length - 1], format)}` : first
   return (
-    <div className="flex items-start gap-3">
+    <div className="flex items-start gap-3 [&>span]:h-8">
       <FieldLabel>{st('field.files')}</FieldLabel>
       <SummaryRow
-        className="min-w-0 flex-1"
+        className="mx-0 min-w-0 flex-1"
         label={<span className="truncate text-sm text-ink">{label}</span>}
         value={format === 'pdf' ? st('files.vector') : st('files.ppi', { ppi })}
         open={open}

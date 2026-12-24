@@ -1579,7 +1579,7 @@
       "hide": "已隐藏{{el}}",
       "frameOn": "已给{{el}}加上边框",
       "frameOff": "已去掉{{el}}的边框",
-      "move": "已把{{el}}挪到{{where}}",
+      "move": "已把{{el}}移到{{where}}",
       "moveOther": "已调整{{el}}的位置",
       "text": "已把{{el}}的文字改成「{{to}}」",
       "bold": "已把{{el}}加粗",
