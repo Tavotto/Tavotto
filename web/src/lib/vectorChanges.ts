@@ -134,8 +134,28 @@ export function unhandledSubjects(snap: VectorSnapshot, result: VectorEditResult
   return (result.unhandled ?? []).map((u) => {
     const op = u.op as { id?: unknown; ids?: unknown } | null | undefined
     const ids = [op?.id, ...(Array.isArray(op?.ids) ? op.ids : [])].filter((x): x is string => typeof x === 'string' && snap.byId.has(x))
-    return ids.length ? listJoin([...new Set(ids)].map(name)) : null
+    const named = [...new Set(ids)].map(name)
+    if (named.length > NAMED_MAX) return vt('subjectMany', { first: named[0], count: named.length })
+    return named.length ? listJoin(named) : null
   })
+}
+
+/** 一步里最多逐个点名几个对象，再多就写「第一个等 N 个对象」 */
+const NAMED_MAX = 3
+
+/** 许多对象的字段行按「改成什么」合成一行：改之前各不相同就只写结果（前后样子看预览）；没有覆盖全部对象的，行尾写有几处 */
+function mergeLines(groups: ChangeGroup[]): ChangeLine[] {
+  const same = new Map<string, { line: ChangeLine; count: number }>()
+  for (const line of groups.flatMap((g) => g.lines)) {
+    const key = JSON.stringify([line.label, line.after?.text])
+    const hit = same.get(key)
+    if (!hit) same.set(key, { line, count: 1 })
+    else {
+      hit.count += 1
+      if (hit.line.before?.text !== line.before?.text) hit.line = { ...hit.line, before: undefined }
+    }
+  }
+  return [...same.values()].map(({ line, count }) => (count < groups.length ? { ...line, extra: translate('changePlan.dialog.lineCount', { ns: 'ai', count }) } : line))
 }
 
 /** 按步骤（后端 `changes[].op`）分组的改动清单：一行 = 一步操作，行内按对象和字段；没有 `op`（老后端）时每个对象一行、不能勾选 */
@@ -149,6 +169,11 @@ export function changeGroups(snap: VectorSnapshot, result: VectorEditResult): Ch
   return ops.map((op) => {
     const per = objectGroups(name, changes.filter((c) => c.op === op), anchorOf)
     if (per.length === 1) return { ...per[0], key: `op${op}`, op }
+    // 一步动了很多对象（全选改颜色）：只点名第一个，改成一样的字段行合成一行
+    if (per.length > NAMED_MAX) {
+      const subject = vt('subjectMany', { first: per[0].subject, count: per.length })
+      return { key: `op${op}`, op, subject, lines: mergeLines(per) }
+    }
     // 一步动了好几个对象：一行写全部对象，字段行前面带上是谁的
     const lines = per.flatMap((g) => g.lines.map((l) => ({ ...l, label: vt('lineOf', { subject: g.subject, label: l.label }) })))
     return { key: `op${op}`, op, subject: listJoin(per.map((g) => g.subject)), lines }

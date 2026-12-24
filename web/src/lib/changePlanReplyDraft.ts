@@ -14,7 +14,7 @@ const dt = (key: string, values?: Record<string, unknown>) => translate(`changeP
 /** 一句里最多说几处；多出来的并成「（另有 N 处）」 */
 const MAX_SENTENCES = 2
 
-const COLOR_PROPS = new Set(['color', 'facecolor', 'edgecolor', 'spine_color', 'spine_left_color', 'handle_color'])
+const COLOR_PROPS = new Set(['color', 'ecolor', 'facecolor', 'edgecolor', 'spine_color', 'spine_left_color', 'handle_color'])
 const WIDTH_PROPS = new Set(['linewidth', 'lw', 'spine_linewidth', 'spine_left_linewidth', 'handle_linewidth', 'minor_width'])
 
 /** matplotlib 的 `loc` 数字码 */

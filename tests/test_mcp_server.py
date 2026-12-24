@@ -217,6 +217,8 @@ def test_tools_list_shape():
             "tavotto_layout_arrange_apply",
             "tavotto_layout_edit_plan",  # 改已有矢量对象（ADR 0212 第 5 期）
             "tavotto_layout_edit_apply",
+            "tavotto_layout_draw_plan",  # 从零画整张机理图（Pro，ADR 0223 修订 2026-12-24）
+            "tavotto_layout_draw_apply",
             "tavotto_layout_render",  # 渲染截图（ADR 0223 §3.2）：只读，同样缺省开
             "tavotto_layout_preflight",  # 整页排版的预检 / 导出（ADR 0248 第 1 期）
             "tavotto_layout_export",
@@ -239,6 +241,7 @@ def test_tools_list_shape():
             "tavotto_project_journal",  # 项目目标期刊（ADR 0248 第 6 期）：引擎带 projectjournal、期刊库开着就出现
             "tavotto_data_prepare",  # 整理数据开放给宿主（ADR 0248 第 7 期）：引擎带 preparehost 且两道开关都开就出现
             "tavotto_project",  # 项目概览（ADR 0248 第 9 期）：引擎带 projectoverview 就出现
+            "tavotto_feedback",  # 发给作者（ADR 0248 第 11 期）：引擎带 agentsend 就出现
             "tavotto_palette",  # 推荐配色（ADR 0248 第 5 期）：引擎带 palettehost 就出现
         ]
     )

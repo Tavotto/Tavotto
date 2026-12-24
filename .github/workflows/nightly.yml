@@ -1591,3 +1591,57 @@ jobs:
         run: |
           echo "lab-checks: $RESULT"
           [ "$RESULT" = "success" ]
+
+  # ────────────────────────────────────────────────────────────────
+  # 显示一致性排查（只报告）
+  #
+  # 同一张图三方对拍：图上画的（从 matplotlib 图元独立读出）、引擎说的（manifest）、界面显示的（真组件取样）。
+  # 查出不一致只写进运行摘要与 findings.json，不判失败；红 = 工具自己坏了（跑不起来，或校准漏检）。
+  # ────────────────────────────────────────────────────────────────
+  display-audit:
+    name: 显示一致性排查（只报告）
+    timeout-minutes: 30
+    runs-on: ubuntu-24.04
+    env:
+      MPLBACKEND: Agg
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v6
+        with: { python-version: "3.13" }
+      - uses: pnpm/action-setup@v6
+        with:
+          version: 11.27.1
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 22
+      - name: 环境
+        run: |
+          set -euo pipefail
+          python -m pip install -q -e ".[dev,ci]"
+          python scripts/fetch_fonts.py
+          PINS="$(python scripts/ci/runtime_pins.py --include-corpus)"
+          read -ra PIN_ARGS <<< "$(tr '\n' ' ' <<< "$PINS")"
+          python -m pip install -q "${PIN_ARGS[@]}"
+          pnpm --dir web install --frozen-lockfile
+      - name: 排查
+        run: |
+          set -euo pipefail
+          rc=0
+          python scripts/dev/display_audit/run.py --python "$(command -v python)" \
+            --out "$RUNNER_TEMP/display-audit" --corpus --jobs 4 > "$RUNNER_TEMP/display-audit.txt" 2>&1 || rc=$?
+          cat "$RUNNER_TEMP/display-audit.txt"
+          { echo '### 显示一致性排查'; echo '```'; cut -c1-300 "$RUNNER_TEMP/display-audit.txt"; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+          exit "$rc"
+      - name: 清单
+        if: always()
+        uses: actions/upload-artifact@v6
+        with:
+          name: display-audit-${{ github.run_id }}
+          path: |
+            ${{ runner.temp }}/display-audit.txt
+            ${{ runner.temp }}/display-audit/findings.json
+            ${{ runner.temp }}/display-audit/logs/*.log
+          retention-days: 14
+          if-no-files-found: warn

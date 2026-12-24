@@ -90,58 +90,6 @@ export const contrastCoveredByOurOwnRuler: IncompleteAllowance = {
 }
 
 /**
- * 键帽按钮（`.btn-primary` / `.btn-key` / `.btn-danger-key`）的底上叠着一层渐变光泽，axe 对
- * `background-image` 判不出背景色 → color-contrast 进 incomplete。自算判据只叠 `background-color`，
- * 也看不见渐变，所以这里自己做：节点必须落在键帽里，文字色对「键底色 + 渐变的每个色标」逐一算够 4.5:1。
- */
-export const contrastOverKeyGradient: IncompleteAllowance = {
-  rule: 'color-contrast',
-  why: '键帽的渐变光泽让 axe 算不出背景色；这里逐节点把每个色标叠到键底色上自己算对比度',
-  verify: async (page, nodes) => {
-    const found = await resolveScanned(page, nodes)
-    const unparseable = found.filter((f) => f.found === 'unparseable').map((f) => `${f.target}（选择器解析不了）`)
-    const bad = await page.evaluate((targets) => {
-      const canvas = document.createElement('canvas')
-      canvas.width = canvas.height = 1
-      const ctx = canvas.getContext('2d', { willReadFrequently: true })!
-      // 依次叠上各层颜色后读像素；浏览器解不出的颜色返回 null（`fillStyle` 认不出时静默不改值）
-      const paint = (layers: string[]): number[] | null => {
-        ctx.clearRect(0, 0, 1, 1)
-        for (const color of layers) {
-          ctx.fillStyle = '#010203'
-          ctx.fillStyle = color
-          if (ctx.fillStyle === '#010203') return null
-          ctx.fillRect(0, 0, 1, 1)
-        }
-        return [...ctx.getImageData(0, 0, 1, 1).data]
-      }
-      const lin = (c: number) => ((c /= 255) <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4)
-      const lum = (c: number[]) => 0.2126 * lin(c[0]) + 0.7152 * lin(c[1]) + 0.0722 * lin(c[2])
-      return targets.flatMap((target) => {
-        const el = document.querySelector(target)
-        const key = el?.closest('.btn-primary, .btn-key, .btn-danger-key')
-        if (!el || !key) return [`${target}（不在键帽按钮里）`]
-        const { backgroundColor, backgroundImage } = getComputedStyle(key)
-        const base = paint([backgroundColor])
-        if (!base || base[3] < 255) return [`${target}（键底色不是不透明的：${backgroundColor}）`]
-        const stops = backgroundImage.match(/(?:rgba?|color|oklab|oklch)\([^()]*\)/g)
-        if (!stops) return [`${target}（键上没有可读的渐变色标：${backgroundImage}）`]
-        const color = getComputedStyle(el).color
-        return stops.flatMap((stop) => {
-          const bg = paint([backgroundColor, stop])
-          const fg = paint([backgroundColor, stop, color])
-          if (!bg || !fg) return [`${target}（颜色解析不了：${stop} / ${color}）`]
-          const [hi, lo] = [lum(fg), lum(bg)].sort((a, b) => b - a)
-          const ratio = (hi + 0.05) / (lo + 0.05)
-          return ratio < 4.5 ? [`${target} 在色标 ${stop} 上只有 ${ratio.toFixed(2)}:1`] : []
-        })
-      })
-    }, found.filter((f) => f.found === 'same').map((f) => f.target))
-    expect([...unparseable, ...bad], '键帽渐变上的 color-contrast 没过自算核对').toEqual([])
-  },
-}
-
-/**
  * axe 判不了标题层级时（跨 landmark、`role="heading"` 的自定义标题）也会进
  * incomplete。同样不按 id 放行：这里**自己把那件事查一遍**——文档顺序上标题层级
  * 不许一次跳超过一级（`h2` 之后直接 `h4` 是屏幕阅读器用户真会迷路的那种）。

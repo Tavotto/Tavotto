@@ -111,7 +111,7 @@
     "annotations_need_pdf": "此素材沒有向量 PDF，目前無法將標註寫回原圖。",
     "artifact_rejected": "匯出的檔案未通過 {{policy}} 檢查（{{failed}}），因此未發布。",
     "backend_retired": "TAVOTTO_RENDER_BACKEND={{value}} 指向已停用的 PyMuPDF 繪圖後端。移除此變數即可使用預設繪圖後端。",
-    "backend_unavailable": "繪圖後端無法使用（缺少相依套件或字型）：{{reason}}。請重新安裝以修復。",
+    "backend_unavailable": "繪圖後端無法使用（缺少相依套件或字型）。請重新安裝以修復。",
     "backend_unknown": "TAVOTTO_RENDER_BACKEND={{value}} 不是可辨識的繪圖後端。移除此變數即可使用預設繪圖後端。",
     "bad_background": "無法辨識的背景設定：{{value}}。",
     "bad_filename": "無法使用此檔案名稱：{{reason}}。請改用其他名稱。",

@@ -366,7 +366,13 @@ class BrowserSession:
         for fig in self.capture.values():
             figcapture.pin_generic_font_families(fig)
         pathgeom.stabilize_captured_layouts(
-            self.capture, self.savefig_calls, self.passthrough_figures, ordered_axes=ordered_axes
+            self.capture,
+            self.savefig_calls,
+            self.passthrough_figures,
+            ordered_axes=ordered_axes,
+            defining_save=lambda stem: figcapture.defining_save_index(
+                self.savefig_calls.get(stem), None
+            ),
         )
         # 图幅（ADR 0098）：与桌面同一段逻辑（`pathgeom.establish_frame`）；虚拟 FS 里没有
         # 原件，定义图幅的是第一次调用。算不出就按 figsize，与以前一样。

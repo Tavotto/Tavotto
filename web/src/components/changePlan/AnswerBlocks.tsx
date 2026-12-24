@@ -8,7 +8,7 @@
  * 版式守设计宪法第十八节：回答是阅读面不装卡；正文 `type-reading`；整段至多一颗实心主按钮；状态只用图标颜色，不用底色块与左侧竖线。
  */
 import { colormapGradient } from '@/components/inspector/controls/colormapStops'
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useId, useRef, useState } from 'react'
 import { Markdown } from '@/components/ai/Markdown'
 import { Badge } from '@/components/ui/Badge'
 import { Button, IconButton } from '@/components/ui/Button'
@@ -18,11 +18,17 @@ import { Segmented } from '@/components/ui/Segmented'
 import { Select } from '@/components/ui/Select'
 import { Check as CheckIcon, ChevronRight, Minus, Plus, TriangleAlert, X } from '@/components/ui/icons'
 import { listRowClass } from '@/components/ui/listRow'
-import type { ChangePlanAnswer, ChangePlanAnswerField, ChangePlanAnswerFit, ChangePlanAnswerJournals, ChangePlanAnswerLook, ChangePlanAnswerTune, ChangePlanAnswerVision } from '@/lib/api'
+import type { ChangePlanAnswer, ChangePlanAnswerField, ChangePlanAnswerFit, ChangePlanAnswerJournals, ChangePlanAnswerLook, ChangePlanOptionRef, ChangePlanAnswerTune, ChangePlanAnswerVision } from '@/lib/api'
+import { FigureThumb } from './FigureThumb'
 import { useInteractionStore } from '@/store/interactionStore'
 import { useUiStore } from '@/store/uiStore'
 import { cn } from '@/lib/utils'
 import { AnswerLook, AnswerSketch } from './answerSketches'
+import { renderKeyOf } from '@/store/renderStore'
+import { useDocumentStore } from '@/store/documentStore'
+import { canTunePreview, useTunePreviewStore } from '@/store/tunePreviewStore'
+import { AnswerRelations } from './AnswerRelations'
+import type { AnswerChanged } from './useLiveAnswer'
 import { cp } from './changePlanModel'
 
 const STATUS = {
@@ -33,16 +39,19 @@ const STATUS = {
 } as const
 
 // 不是最新一轮（`onPick` 为空）：画成普通的行、不是按钮——旧回答只供回看，点它没有意义，也不画成置灰控件
-function OptionRow({ title, detail, recommended, colors, gradient, onPick, point, look }: { title: string; detail: string; recommended?: boolean; colors?: string[]; gradient?: string | null; onPick?: () => void; point?: PointProps; look?: ChangePlanAnswerLook }) {
+function OptionRow({ title, detail, recommended, colors, gradient, onPick, point, look, thumb }: { title: string; detail: string; recommended?: boolean; colors?: string[]; gradient?: string | null; onPick?: () => void; point?: PointProps; look?: ChangePlanAnswerLook; thumb?: { src: string; box?: [number, number, number, number]; aspect?: number } }) {
   const text = (
     <>
       <span className="flex items-center gap-2">
-        <span className="type-reading font-medium text-ink">{title}</span>
-        {recommended && (
-          <Badge tone="accent" data-answer-recommended>
-            {cp('answer.recommended')}
-          </Badge>
-        )}
+        {/* 窄栏里放不下时「推荐」落到下一行，不把标题挤成一字一行 */}
+        <span className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
+          <span className="type-reading font-medium text-ink">{title}</span>
+          {recommended && (
+            <Badge tone="accent" data-answer-recommended>
+              {cp('answer.recommended')}
+            </Badge>
+          )}
+        </span>
         <span className="ml-auto flex shrink-0 items-center gap-1.5">
           {gradient && <span className="h-3 w-16 rounded-xs inset-ring inset-ring-border" style={{ background: gradient }} aria-hidden />}
           {colors && colors.length > 0 && (
@@ -58,8 +67,25 @@ function OptionRow({ title, detail, recommended, colors, gradient, onPick, point
       {detail && <span className="type-caption">{detail}</span>}
     </>
   )
-  // 带示意（第三期）：示意在左、文字在右；没有示意照旧一列
-  const body = look ? (
+  // 带示意（第三期）/ 这张图改完的缩略图（方案缩略图，优先）：图在左、文字在右；都没有照旧一列
+  const body = thumb ? (
+    <span className="flex items-center gap-3">
+      {/* 与助手里别的图缩略图同一个画框（纸在两套主题里同值、图不反相）；改到的元素圈一圈，小图里也看得出几个方案差在哪 */}
+      <span className="w-[76px] shrink-0" data-answer-thumb>
+        <FigureThumb src={thumb.src} alt="" aspect={thumb.aspect ?? 4 / 3} className="rounded-md p-1">
+          {thumb.box && (
+            <span
+              className="absolute rounded-xs ring-1 ring-accent"
+              style={{ left: `${thumb.box[0] * 100}%`, top: `${thumb.box[1] * 100}%`, width: `${thumb.box[2] * 100}%`, height: `${thumb.box[3] * 100}%` }}
+              aria-hidden
+              data-answer-thumb-box
+            />
+          )}
+        </FigureThumb>
+      </span>
+      <span className="flex min-w-0 flex-1 flex-col gap-1">{text}</span>
+    </span>
+  ) : look ? (
     <span className="flex items-center gap-3">
       <AnswerLook id={look} />
       <span className="flex min-w-0 flex-1 flex-col gap-1">{text}</span>
@@ -160,11 +186,32 @@ const fmt = (v: number) => String(Math.round(v * 100) / 100)
 const stepOf = (t: ChangePlanAnswerTune) => (t.unit === 'mm' ? 1 : 0.5)
 
 // 可调数值（第二期）：建议值进步进框，可再调；右边是真实大小的样字 / 线；「确定」把调好的值接在那句话后面发回助手
-function Tune({ items, say, onSay }: { items: ChangePlanAnswerTune[]; say: string; onSay?: (t: string) => void }) {
+function Tune({ items, say, onSay, panelId, planId }: { items: ChangePlanAnswerTune[]; say: string; onSay?: (t: string, fromOption?: ChangePlanOptionRef) => void; panelId?: string; planId?: string }) {
   const [values, setValues] = useState<number[]>(() => items.map((t) => t.to))
+  // 每一项都对得上图里的元素：调数时画布照着重画，点「确定」按这些数直接出方案、不问模型。有一项对不上就都照旧（只画一半会骗人）
+  const direct = !!planId && items.every((t) => t.targets?.length)
+  const owner = useId()
+  const previewing = useTunePreviewStore((s) => s.active?.owner === owner)
+  const canPreview = direct && !!panelId && !!onSay
+  const tune = (i: number, next: (x: number) => number) => {
+    const clamp = (v: number) => Math.min(items[i].max ?? Infinity, Math.max(items[i].min ?? 0, v))
+    const now = values.map((x, j) => (j === i ? clamp(next(x)) : x))
+    setValues(now)
+    if (!canPreview) return
+    const panel = useDocumentStore.getState().doc.objects.find((o) => o.id === panelId)
+    if (panel?.type !== 'panel' || !canTunePreview(panel)) return
+    useTunePreviewStore.getState().show({
+      owner,
+      panelId,
+      docKey: renderKeyOf(panel),
+      changes: items.flatMap((t, j) => (t.targets ?? []).map((x) => ({ ...x, value: now[j] }))),
+    })
+  }
+  // 离开这条回答（发了下一句、换图、收起助手）：画布恢复原样
+  useEffect(() => () => useTunePreviewStore.getState().stop(owner), [owner, canPreview, panelId])
   const submit = () => {
     const picked = items.map((t, i) => `${t.label}：${fmt(values[i])}${t.unit ? ` ${t.unit}` : ''}`).join('；')
-    onSay?.(say ? `${say}（${picked}）` : picked)
+    onSay?.(say ? `${say}（${picked}）` : picked, direct ? { plan_id: planId, values } : undefined)
   }
   return (
     <div className="flex flex-col gap-1.5 py-1" role="group" data-answer-tune>
@@ -174,39 +221,51 @@ function Tune({ items, say, onSay }: { items: ChangePlanAnswerTune[]; say: strin
           <span className="type-meta w-14 shrink-0 text-right">{t.from !== undefined ? `${fmt(t.from)}${t.unit ? ` ${t.unit}` : ''} →` : ''}</span>
           {onSay ? (
             <span className="flex items-center gap-0.5">
-              <IconButton label={cp('answer.tuneDown')} iconSize="sm" variant="ghost" onClick={() => setValues((old) => old.map((x, j) => (j === i ? Math.max(0, x - stepOf(t)) : x)))} data-answer-tune-down>
+              <IconButton label={cp('answer.tuneDown')} iconSize="sm" variant="ghost" onClick={() => tune(i, (x) => x - stepOf(t))} data-answer-tune-down>
                 <Minus size={ICON_SIZE.sm} />
               </IconButton>
               <NumberField
                 value={values[i]}
-                onChange={(v) => setValues((old) => old.map((x, j) => (j === i ? v : x)))}
+                onChange={(v) => tune(i, () => v)}
                 step={stepOf(t)}
-                min={0}
-                max={t.unit === 'mm' ? 500 : 100}
+                min={t.min ?? 0}
+                max={t.max ?? (t.unit === 'mm' ? 500 : 100)}
                 precision={2}
                 unit={t.unit || undefined}
                 ariaLabel={t.label}
                 className="w-20"
               />
-              <IconButton label={cp('answer.tuneUp')} iconSize="sm" variant="ghost" onClick={() => setValues((old) => old.map((x, j) => (j === i ? x + stepOf(t) : x)))} data-answer-tune-up>
+              <IconButton label={cp('answer.tuneUp')} iconSize="sm" variant="ghost" onClick={() => tune(i, (x) => x + stepOf(t))} data-answer-tune-up>
                 <Plus size={ICON_SIZE.sm} />
               </IconButton>
             </span>
           ) : (
             <span className="type-number text-ink">{fmt(t.to)}{t.unit ? ` ${t.unit}` : ''}</span>
           )}
-          {/* 样字 / 样线紧挨着步进框：调数 → 旁边跟着变（agy 审后） */}
+          {/* 样字 / 样线紧挨着步进框：调数 → 旁边跟着变（agy 审后）；画布能照着重画时不再画 */}
           <span className="ml-3 flex h-7 min-w-10 shrink-0 items-center" aria-hidden>
-            {t.sample === 'text' && t.unit === 'pt' && <span className="leading-none text-ink" style={{ fontSize: `${values[i]}pt` }}>{cp('answer.tuneSample')}</span>}
-            {t.sample === 'line' && t.unit === 'pt' && <span className="w-10 rounded-full bg-ink" style={{ height: `${values[i]}pt` }} />}
+            {!canPreview && t.sample === 'text' && t.unit === 'pt' && <span className="leading-none text-ink" style={{ fontSize: `${values[i]}pt` }}>{cp('answer.tuneSample')}</span>}
+            {!canPreview && t.sample === 'line' && t.unit === 'pt' && <span className="w-10 rounded-full bg-ink" style={{ height: `${values[i]}pt` }} />}
           </span>
         </div>
       ))}
       {onSay && (
-        <div className="pt-1">
+        <div className="flex items-center gap-1 pt-1">
           <Button variant="primary" onClick={submit} data-answer-submit>
             {cp('answer.confirm')}
           </Button>
+          {previewing && (
+            <Button
+              variant="ghost"
+              onClick={() => {
+                setValues(items.map((t) => t.to))
+                useTunePreviewStore.getState().stop(owner)
+              }}
+              data-answer-tune-stop
+            >
+              {cp('answer.tuneStop')}
+            </Button>
+          )}
         </div>
       )}
     </div>
@@ -350,7 +409,27 @@ function Steps({ items }: { items: { text: string; done?: boolean }[] }) {
   )
 }
 
-export function AnswerBlocks({ answer, onSay, interactive, panelId }: { answer: ChangePlanAnswer; onSay?: (text: string) => void; interactive: boolean; panelId?: string }) {
+export function AnswerBlocks({
+  answer,
+  onSay,
+  interactive,
+  panelId,
+  planId,
+  imageSrc,
+  changed,
+  onAgain,
+}: {
+  answer: ChangePlanAnswer
+  /** 回答之后图（或出版规范）改过：结论下面一行灰字注明（`useLiveAnswer`） */
+  changed?: AnswerChanged
+  /** 把原来那句问题再问一次；不给 = 现在不能发送，只留那行说明 */
+  onAgain?: () => void
+  onSay?: (text: string, fromOption?: ChangePlanOptionRef) => void
+  interactive: boolean
+  panelId?: string
+  planId?: string
+  imageSrc?: (path: string) => string
+}) {
   const point = usePoint(panelId)
   const say = (t: string) => onSay?.(t)
   const off = !interactive || !onSay
@@ -358,7 +437,25 @@ export function AnswerBlocks({ answer, onSay, interactive, panelId }: { answer: 
   const hasPrimary = main?.kind === 'ask' || main?.kind === 'tune'
   return (
     <div className="flex w-full flex-col gap-2" data-answer-blocks={main?.kind ?? 'lead'}>
-      {answer.lead && <p className="type-reading font-medium text-ink">{answer.lead}</p>}
+      {answer.lead && (
+        // 图改过：旧结论变淡，不压过下面重算的数据（agy 审 2026-12-22）
+        <p className={cn('type-reading', changed ? 'text-ink-3' : 'font-medium text-ink')}>{answer.lead}</p>
+      )}
+      {changed && (
+        <p className="type-meta pb-1" role="status" data-answer-changed={changed}>
+          {cp(`answer.changed.${changed}`)}
+          {onAgain && (
+            <button
+              type="button"
+              className="ml-1.5 rounded-xs text-ink underline decoration-border-strong underline-offset-2 outline-none hover:decoration-current focus-visible:focus-ring"
+              onClick={onAgain}
+              data-answer-again
+            >
+              {cp('answer.changed.again')}
+            </button>
+          )}
+        </p>
+      )}
       {main?.kind === 'checks' && (
         <div className="divide-y divide-border border-y border-border">
           {main.items.map((c, i) => {
@@ -388,7 +485,17 @@ export function AnswerBlocks({ answer, onSay, interactive, panelId }: { answer: 
       {main?.kind === 'options' && (
         <div className="flex flex-col">
           {main.items.map((o, i) => (
-            <OptionRow key={i} title={o.title} detail={o.detail} recommended={o.recommended} onPick={off ? undefined : () => say(o.say)} point={point(o.gid)} look={o.look} />
+            <OptionRow
+              key={i}
+              title={o.title}
+              detail={o.detail}
+              recommended={o.recommended}
+              // 带改动的方案（缩略图）：点了照存档的改动出方案卡，不再问模型（Desk c-9ae105af32）
+              onPick={off ? undefined : () => (o.changes?.length && planId ? onSay?.(o.say, { plan_id: planId, index: i }) : say(o.say))}
+              point={point(o.gid)}
+              look={o.look}
+              thumb={o.preview && imageSrc ? { src: imageSrc(o.preview), box: o.box, aspect: o.aspect } : undefined}
+            />
           ))}
         </div>
       )}
@@ -409,10 +516,11 @@ export function AnswerBlocks({ answer, onSay, interactive, panelId }: { answer: 
         </div>
       )}
       {main?.kind === 'ask' && <AskForm fields={main.fields} say={main.say} onSay={off ? undefined : say} />}
-      {main?.kind === 'tune' && <Tune items={main.items} say={main.say} onSay={off ? undefined : say} />}
+      {main?.kind === 'tune' && <Tune items={main.items} say={main.say} onSay={off ? undefined : onSay} panelId={panelId} planId={planId} />}
       {main?.kind === 'vision' && <Vision data={main} />}
       {main?.kind === 'fit' && <Fit data={main} target={main.target} />}
       {main?.kind === 'journals' && <Journals data={main} />}
+      {main?.kind === 'relations' && <AnswerRelations data={main} onSay={off ? undefined : say} point={point} />}
       {main?.kind === 'steps' && <Steps items={main.items} />}
       {main?.kind === 'text' && (
         <div className="flex flex-col gap-2">

@@ -13,6 +13,7 @@
     逐图的单图调用走 `ok` 的假件；
   * `answer`（提问回答的结构块，ADR 0245）：问句（带「？」）回一份提问回答——系统提示里有结构块那一节（设置里开着）时写 `answer`
     （两行可点的方案，第一行替用户说「把线条加粗一点」），没有时只写 `reply`；不是问句的指令照 `ok` 出线宽方案；
+  * `draw`（绘制机理图，ADR 0223 修订 2026-12-24）：放行授权，整张图请求（提示里有「用户点的是「绘制机理图」」那句）回一段固定的 SVG，看图修正那轮回「不用改」；
   * `review`：审阅意见交给 Agent（ADR 0206 修订 2026-12-04）。进程内另起一个**回环假审阅服务**（`review_fakes.FakeReviewServer`，
     走 http + `TAVOTTO_DIAG_DEV_LOOPBACK`，绝不连线上），分享一建好就按上传的元素表放两条意见：一条整体意见，一条落在
     第一张图的图例上（单图分享落在图例上）。模型对每条意见各回一处改动：第 k 条意见把元素表里第 k 个带 `linewidth` 的元素线宽改成 4。
@@ -33,7 +34,7 @@ for _stream in (sys.stdout, sys.stderr):
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from tavotto.cli_entry import main  # noqa: E402
-from tavotto.engine import ai_structured, changeplan  # noqa: E402
+from tavotto.engine import ai_structured, changeplan, drawhost, svgdraw  # noqa: E402
 
 MODE = os.environ.get("TAVOTTO_E2E_PLAN_MODE", "ok")
 NEW_WIDTH = 4
@@ -119,6 +120,23 @@ def _fake_arrange_call(**kw):
         "edits": [{"ref": r, "instruction": "把线条加粗"} for r in refs[:2]],
         "unhandled": [],
     }
+    return ai_structured.StructuredResult(True, value=kw["validate"](obj))
+
+
+DRAW_SVG = (
+    "<svg viewBox='0 0 180 120' font-family='Arial'><g id='Pump'><rect x='30' y='40' width='40' height='30' "
+    "rx='3' fill='#dbe7f3' stroke='#2b5b8a'/><text x='50' y='57' font-size='5' text-anchor='middle'>Pump</text></g>"
+    "<g id='Tank'><rect x='110' y='40' width='40' height='30' rx='3' fill='#f3e6d6' stroke='#a4682a'/>"
+    "<text x='130' y='57' font-size='5' text-anchor='middle'>Tank</text></g></svg>"
+)
+
+
+def _fake_draw_call(**kw):
+    """`draw` 模式：点了「绘制机理图」才回整段 SVG；没带那个标记 = 不画（用例据此核标记真的到了提示词里）。"""
+    if svgdraw.SURE in kw["user"]:
+        obj = {"ops": [{"op": "draw_svg", "svg": DRAW_SVG}], "unhandled": []}
+    else:
+        obj = {"edits": [], "ops": [], "unhandled": []}
     return ai_structured.StructuredResult(True, value=kw["validate"](obj))
 
 
@@ -218,8 +236,12 @@ def apply() -> None:
         if MODE == "arrange"
         else _fake_answer_call
         if MODE == "answer"
+        else _fake_draw_call
+        if MODE == "draw"
         else _fake_call
     )
+    if MODE == "draw":
+        drawhost.licensed = lambda: True
     if MODE == "review":
         _start_fake_review()
 
