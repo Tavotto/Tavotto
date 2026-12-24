@@ -328,6 +328,7 @@ IEEE 原文是「彩色/灰度 >300 dpi」「线稿 >600 dpi」「One column wid
 引擎侧（常量出自 `check_catalog.yaml` 的 `engine_v2_binding`，判据改动）：
 - `prescriptive` 加 `unspecified`：原文没说必须 / 建议、但写成规定的，也按 §14 第 1 条折（无条件、方向相符）；按图类的下限（ADR 0227 §五）同样。示例 / 允许 / 通常照旧不折。全库只多 6 本 Wiley 刊的 `min_raster_dpi`（rev31 数据量）。
 - 新增 `foldable_by_column`：`width eq`、单位 mm / in（in × 25.4，保留 1 位）、`conditions` **只有**单值 `column`（single / double）、没有 `condition_text` → `widths_mm.single / .double`（exact，同 v1 栏宽）。1.5 栏、带别的条件、上限（`lte`）照旧进「需要你确认」。
+  **2026-12-24 补厘米**：换算表加 cm（× 10，保留 1 位），「需要你确认」的三项宽度也收 cm（按原文的厘米数列出，不换算）。数据照旧逐字存原文单位，换算只在折叠层做。影响：线上 rev32 没有刊变化；补缺候选 1,788 本里 164 本受益（53 本多出按栏宽度检查、126 本多列出宽度要求），没有原有规则消失或变值。
 - 新增 `foldable_font_interval`：`font_size interval pt`、无条件、含下界 → 下界折成 `min_effective_font_size_pt`，qualifier `recommended`——按 §3b 只生成建议性提示（`advisories` body_min），不是判据。
 - 前端：v2-only 刊选刊时按折出的栏宽跟页宽（同 v1 `pickJournal` 的最近一栏），没折出栏宽 = 页宽不动。
 
