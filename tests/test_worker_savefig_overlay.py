@@ -257,7 +257,7 @@ def test_probing_a_renamed_figure_is_still_blocked(world):
 def test_a_script_without_a_readback_does_not_render_twice(world):
     """没有读回写法：savefig 照旧只捕获、不渲染（否则每个脚本首图都要多等一遍存盘）。"""
     body = """\
-import pandas as pd, numpy as np
+import numpy as np
 np.loadtxt(here / "cache.csv"); json.load(open(OUT)) if OUT.exists() else None
 draws = []
 fig.canvas.mpl_connect("draw_event", lambda e: draws.append(1))
