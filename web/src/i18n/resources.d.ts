@@ -8607,13 +8607,13 @@ export default interface Resources {
     },
     "workspace": {
       "createFailed": "未成功新建「{{name}}」。",
-      "current": "当前",
       "currentActions": "当前项目的更多操作",
       "emptyRecent": "打开过的项目会出现在这里",
       "filter": "按名称或路径筛选",
       "filterLabel": "筛选项目",
       "hint": "项目是你的脚本文件夹；一个项目可以有多份排版。",
       "hintLabel": "关于项目与排版",
+      "layoutCount_other": "{{count}} 份排版",
       "listLabel": "{{section}}项目",
       "moveDown": "下移",
       "moveUp": "上移",
@@ -8623,7 +8623,6 @@ export default interface Resources {
       "openFolder": "打开文件夹…",
       "openInNewTab": "在新标签页打开",
       "openMissing": "无法找到「{{name}}」文件夹。",
-      "openedElsewhere": "已打开",
       "pin": "收藏",
       "pinLabel": "收藏 {{name}}",
       "pinned": "收藏",
@@ -8638,7 +8637,6 @@ export default interface Resources {
       "revealInFileManager": "在文件管理器中打开",
       "revealInFinder": "在 Finder 中打开",
       "rowActions": "{{name}} 的更多操作",
-      "scriptCount_other": "{{count}} 个已关联脚本",
       "unpin": "取消收藏",
       "unpinLabel": "取消收藏 {{name}}"
     }
