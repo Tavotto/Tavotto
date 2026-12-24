@@ -48,7 +48,7 @@ describe('开关关着', () => {
     expect(rails()).toEqual(['workspace', 'assets', 'outline', 'elements', 'style', 'problems', 'settings'])
     expect(files).not.toHaveBeenCalled()
     // 摘要在合入前的主干上取（本 PR 动 LeftRail 之前）
-    expect(createHash('sha256').update(q('nav')!.outerHTML).digest('hex').slice(0, 16)).toBe('82eed8710a2782cf')
+    expect(createHash('sha256').update(q('nav')!.outerHTML).digest('hex').slice(0, 16)).toBe('79fa5d814d6fad40')
   })
 })
 

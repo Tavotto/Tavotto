@@ -8356,7 +8356,7 @@ export interface AiDataOverview {
   truncated: boolean
   lead_lines: { line: number; text: string }[]
   raw_lines: { line: number; text: string }[]
-  /** 整张工作表读不成、里面放着几块数据：可挑的几块；其余没有这一项 */
+  /** 工作表里放着几块数据（整张读不成，或读得成、其实并排几张表）：可挑的几块；其余没有这一项 */
   blocks?: AiDataBlock[]
 }
 

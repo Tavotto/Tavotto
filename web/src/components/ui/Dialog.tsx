@@ -350,7 +350,9 @@ export function Dialog({
       // 底色在 index.css 的 [data-dialog-footer] 规则里（白底 ↔ 毛玻璃两态，含 reduced-transparency）
       className={cn(
         'flex shrink-0 items-center gap-2 px-5 pb-4',
-        hasStatus ? 'pt-2' : 'pt-3',
+        'pt-3',
+        // 左侧的无底按钮（「我的来信」「投稿核对…」）：文字与正文左缘对齐，悬停底色往外伸
+        '[&>[data-variant=ghost]:first-child]:-ml-3.5',
         floating && 'relative z-sticky',
         // 自己管布局的外壳（shell）：页脚上方一条贯通全宽的发丝线，与标题栏下那条对称
         shell && hasFooter && 'border-t border-border',
