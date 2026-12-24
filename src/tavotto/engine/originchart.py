@@ -4324,6 +4324,7 @@ def _read_layer(
     # A group can keep its common legend while the plots own their pens.
     independent_scatter = not spatial and origingroupstyle.independent_scatter_group(curves)
     local_pens = origingroupstyle.independent_pens(curves, curve_locations)
+    style_104 = opju.saved_with_104_styles(raw, curve_locations, stop)
     group_styles = (
         {}
         if spatial or (independent_scatter and not reader.archived_scatter_defaults)
@@ -6831,12 +6832,18 @@ def _read_layer(
             and not rotations.get(legend_name)
         )
         if legend_name in font_families:
-            # The application font is named like the axis text's, or the legend
-            # would fall back to the drawing library's own face.
-            family = font_families[legend_name] or origintext.INHERITED_FAMILY
+            family = display_family(font_families[legend_name])
+            # A 10.4 legend names the application font like the axis text does,
+            # or it would fall back to the drawing library's own face. Older
+            # projects keep their replayed result.
+            if (
+                style_104 or grouped_xyz or inline_columns or text_sample or boxed_keys
+            ) and family == "":
+                family = origintext.INHERITED_FAMILY
             for item in items:
                 gid = f"axes_0.legend.texts_{item['index']}"
-                patch(gid, "fontfamily", family)
+                if family:
+                    patch(gid, "fontfamily", family)
                 remember(gid, "fontfamily", legend_payload, 0, "legend_family")
         anchor = None if reader.legacy_captions else native_anchor
         if anchor and anchor[0] == 128:

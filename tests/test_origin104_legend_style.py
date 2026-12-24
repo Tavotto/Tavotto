@@ -28,3 +28,37 @@ def test_default_font_legend_matches_axis_text(project, page):
     }
     assert families["axes_0.xlabel"] == "Arial"
     assert families["axes_0.legend.texts_0"] == "Arial"
+
+
+def _legend(value):
+    if isinstance(value, dict):
+        if value.get("node") == "legend":
+            return value
+        value = list(value.values())
+    if isinstance(value, list):
+        for child in value:
+            if found := _legend(child):
+                return found
+    return None
+
+
+def test_single_column_key_has_the_column_sample(project):
+    # 10.4 draws the key of one column like the key of grouped columns:
+    # 2.2 em wide and about 1 em high in Arial, rows 1.23 em apart.
+    client, _ = project
+    response = client.post("/api/assets/import?name=a.opju&page=Plain", data=SAMPLE.read_bytes())
+    opened = response.get_json()["imported_chart"]
+    values = {(p["gid"], p["prop"]): p["value"] for p in opened["overrides"]}
+    assert values["axes_0.legend", "handlelength"] == 2.21
+    assert values["axes_0.legend", "labelspacing"] == 0.205
+    legend = _legend(opened["chart"])
+    assert legend["handle_height"] == pytest.approx((0.95 - 0.35 * 0.7) / 0.65)
+
+
+def test_older_project_keeps_its_default_font_legend(project):
+    # Only 10.4 legends name the application font; older pages replay as before.
+    client, _ = project
+    raw = (SAMPLE.parents[1] / "originlab/arrow.opju").read_bytes()
+    response = client.post("/api/assets/import?name=a.opju&page=Graph1", data=raw)
+    patched = {(p["gid"], p["prop"]) for p in response.get_json()["imported_chart"]["overrides"]}
+    assert ("axes_0.legend.texts_0", "fontfamily") not in patched
