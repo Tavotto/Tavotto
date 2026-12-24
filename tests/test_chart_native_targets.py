@@ -341,15 +341,28 @@ def test_native_order_only_rearranges_empty_adjacent_slots_on_one_axis():
     ]
 
 
-def test_applied_zorder_conflicting_with_source_slots_is_explicitly_unqualified():
-    source, model, binding, frame = setup_chart()
+@pytest.mark.parametrize("kind", [None, "interleaved"])
+def test_restacked_series_moves_among_the_source_slots(kind):
+    """同一个父节点里换序：只挪用户改过的那条，停在刚好满足顺序的位置，别的节点不动。"""
+    source, model, binding, frame = case(kind) if kind else setup_chart()
     scaffold = native(model, frame, [{"gid": "axes_0.lines_0", "prop": "zorder", "value": 5}])
     assert scaffold["unrestored"] == 0 and not scaffold["warnings"]
     assert scaffold["paint_order_overrides"] == ["axes_0.lines_0"]
     result = compose_native_scene(source, binding, scaffold, model)
+    assert result["composition"]["composed"] is True
+    assert result["composition"]["native_series_draw_order"] == ["series:s2", "series:s1"]
+    root, _ = assert_targets(result)
+    order = {node.get("id"): i for i, node in enumerate(root.iter())}
+    assert order["axes_0.lines_1"] < order["axes_0.lines_0"]
+
+
+def test_restacking_across_source_groups_is_explicitly_unqualified():
+    """两条曲线分在源图的两个组里（各自的裁剪与透明度）：挪不过去，照旧拒绝而不是假装生效。"""
+    source, model, binding, frame = case("split")
+    scaffold = native(model, frame, [{"gid": "axes_0.lines_0", "prop": "zorder", "value": 5}])
+    result = compose_native_scene(source, binding, scaffold, model)
     assert result["composition"]["composed"] is False
     assert result["composition"]["limitations"] == ["native_zorder_source_slots_conflict"]
-    assert result["composition"]["native_series_draw_order"] == ["series:s2", "series:s1"]
     assert_targets(result)
 
 
