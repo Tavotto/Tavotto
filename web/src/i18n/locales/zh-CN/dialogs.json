@@ -2,7 +2,8 @@
   "announcement": {
     "badge": {
       "pro": "{{pro}}",
-      "early": "{{pro}} 超前体验"
+      "early": "{{pro}} 超前体验",
+      "experimental": "实验性"
     },
     "diagram": {
       "title": "写下主题，画出整张矢量机理图",
@@ -11,9 +12,23 @@
       "sample": "热管如何传递热量"
     },
     "dismiss": "暂不",
+    "done": "完成",
+    "gallery": {
+      "title": "专业图表库上线，随心使用",
+      "body": "在图库里挑一张合适的图，换上自己的数据即可；本次新增十三种专业图。"
+    },
     "learnPro": "了解 {{pro}}",
     "next": "下一项",
+    "origin": {
+      "title": "打开 Origin 图，接着修改",
+      "body": "直接打开 .opju 工程，曲线与数据都可以修改，原文件保持不变。"
+    },
     "page": "第 {{index}} 项，共 {{count}} 项",
+    "preview": {
+      "title": "修改之前，先看到效果",
+      "body": "连接 AI 后，改图助手的方案会先画在你的图上，选定后再修改。",
+      "sample": "推荐几套配色"
+    },
     "styleBrush": {
       "title": "喜欢的样式，一点即可套用",
       "body": "样式刷可以保存一张图的颜色、线条与字体，点击即可套用到其他图。",

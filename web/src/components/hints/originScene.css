@@ -1,0 +1,23 @@
+/* 「新功能」卡 · 打开 Origin 图示意（ADR 0254）。纸与胶囊沿用 styleBrushScene.css */
+.or-edited {
+  opacity: 0;
+  transition: opacity var(--duration-base);
+}
+.or-edited[data-show] {
+  opacity: 1;
+}
+.or-handle {
+  position: absolute;
+  width: 6px;
+  height: 6px;
+  translate: -50% -50%;
+  border: 1.2px solid var(--color-accent);
+  background: var(--color-paper);
+}
+.or-curve {
+  position: absolute;
+  left: 55.0%;
+  top: 35.1%;
+  width: 4%;
+  height: 4%;
+}

@@ -1,0 +1,54 @@
+/* 「新功能」卡 · 图库示意（ADR 0254）。纸与胶囊沿用 styleBrushScene.css */
+.gl-grid {
+  position: absolute;
+  left: 24px;
+  top: 42px;
+  display: grid;
+  grid-template-columns: repeat(4, 96px);
+  gap: 16px;
+  transition: opacity var(--duration-base);
+}
+.gl-grid[data-away] {
+  opacity: 0;
+}
+.gl-cell {
+  position: relative;
+  width: 96px;
+  height: 84px;
+}
+.gl-cell img,
+.gl-big img {
+  object-fit: contain;
+  padding: 5px;
+  background: var(--color-paper);
+}
+.gl-big {
+  left: 112px;
+  top: 12px;
+  width: 256px;
+  height: 192px;
+  opacity: 0;
+  scale: 0.6;
+  transition:
+    opacity var(--duration-base),
+    scale 320ms var(--ease-snap);
+}
+.gl-big[data-show] {
+  opacity: 1;
+  scale: 1;
+}
+.gl-use {
+  opacity: 0;
+  transition: opacity var(--duration-base);
+}
+.gl-use[data-show] {
+  opacity: 1;
+}
+.gl-use span {
+  margin-right: 0;
+}
+@media (prefers-reduced-motion: reduce) {
+  .gl-big {
+    transition: none;
+  }
+}
