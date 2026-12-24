@@ -78,7 +78,7 @@ interface BrushState {
   /** 正在读取的图（点了但还没有精确元素表） */
   waiting: string[]
   /** 批量套用进行到哪里：读图（还没写）/ 写完后逐张核对文字是否出界 */
-  batch: { phase: 'read' | 'fit'; done: number; total: number; marks: BrushMark[]; documentId: string | null } | null
+  batch: { phase: 'read' | 'fit'; done: number; total: number; marks: BrushMark[]; documentId: string | null; brush: string } | null
   outcome: BrushOutcome | null
   /** 正在编辑的那一支 */
   editing: string | null
@@ -371,7 +371,7 @@ export async function applyBrushToAll(scope: BrushScope): Promise<void> {
         : reads.has(t) ? 'read' : 'wait'
       return { ...t, state, result }
     })
-  const show = (phase: 'read' | 'fit', done: number, total: number) => useBrushStore.setState({ batch: { phase, done, total, marks: marks(), documentId } })
+  const show = (phase: 'read' | 'fit', done: number, total: number) => useBrushStore.setState({ batch: { phase, done, total, marks: marks(), documentId, brush: brush.id } })
   let outcome: BatchOutcome | null = null
   show('read', 0, targets.length)
   try {

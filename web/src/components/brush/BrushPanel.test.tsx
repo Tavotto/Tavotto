@@ -53,7 +53,7 @@ it('没拿起、连续套用、已经在进行时都不出现', () => {
   expect(scopes()).toEqual([])
   act(() => useBrushStore.setState({ armed: { id: 'b1', keep: true } }))
   expect(scopes()).toEqual([])
-  act(() => useBrushStore.setState({ armed: { id: 'b1', keep: false }, batch: { phase: 'read', done: 0, total: 5, marks: [], documentId: null } }))
+  act(() => useBrushStore.setState({ armed: { id: 'b1', keep: false }, batch: { phase: 'read', done: 0, total: 5, marks: [], documentId: null, brush: 'b1' } }))
   expect(scopes()).toEqual([])
 })
 
@@ -66,13 +66,13 @@ it('批量的进度与结果画在缩略版面上：看得见的地方没有句�
     { canvas: 'c2', id: 'y0', state: 'same' as const },
     { canvas: 'c2', id: '已删除', state: 'done' as const },
   ]
-  act(() => useBrushStore.setState({ armed: null, batch: { phase: 'read', done: 1, total: 4, marks, documentId } }))
+  act(() => useBrushStore.setState({ armed: null, batch: { phase: 'read', done: 1, total: 4, marks, documentId, brush: 'b1' } }))
   expect([...document.querySelectorAll<HTMLElement>('[data-brush-mark]')].map((x) => [x.dataset.brushMark, x.getAttribute('aria-label')])).toEqual([
     ['look', '未能读取「x0」，未作修改'], ['done', 'x1'], ['same', 'y0'],
   ])
   expect(document.querySelector('[data-brush-note]')!.className).toBe('sr-only')
   act(() => document.querySelector<HTMLElement>('[data-brush-stop]')!.click())
   expect(useBrushStore.getState().batch).toBeNull()
-  act(() => useBrushStore.setState({ batch: { phase: 'read', done: 1, total: 4, marks, documentId: 'other' } }))
+  act(() => useBrushStore.setState({ batch: { phase: 'read', done: 1, total: 4, marks, documentId: 'other', brush: 'b1' } }))
   expect(document.querySelector('[data-brush-mark]')).toBeNull()
 })
