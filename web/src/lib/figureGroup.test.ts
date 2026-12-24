@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import type { PanelInfo } from '@/lib/api'
 import type { ReadinessReport } from '@/lib/api'
-import { figureMembers, inViewScope, isFigureCard, scopeReadiness, vectorPrimaryFor, visibleFigureCards } from './figureGroup'
+import { chartsEditable, figureMembers, inViewScope, isFigureCard, scopeReadiness, vectorPrimaryFor, visibleFigureCards } from './figureGroup'
 
 const p = (id: string, extra: Partial<PanelInfo> = {}): PanelInfo => ({
   id,
@@ -113,5 +113,26 @@ describe('视图范围（ADR 0184 §三）', () => {
     const plain = panels.map(({ figure_key: _k, primary: _p, formats: _f, ...rest }) => rest)
     const r = report()
     expect(scopeReadiness(r, plain, folder)).toBe(r)
+  })
+})
+
+describe('chartsEditable：已作为计算图表打开的 Origin 图不算「仅可排版」', () => {
+  const report = {
+    panels: [
+      { id: 'a.svg', status: 'layout_only' },
+      { id: 'b.svg', status: 'layout_only' },
+      { id: 'c.pdf', status: 'editable' },
+    ],
+    summary: { layout_only: 2, editable: 1 },
+  } as unknown as ReadinessReport
+
+  it('只挪走打开着的那几张，总数不变', () => {
+    const out = chartsEditable(report, new Set(['a.svg', 'c.pdf']))
+    expect(out.summary.layout_only).toBe(1)
+    expect(out.summary.editable).toBe(2)
+  })
+
+  it('一张都没有时原样返回', () => {
+    expect(chartsEditable(report, new Set())).toBe(report)
   })
 })

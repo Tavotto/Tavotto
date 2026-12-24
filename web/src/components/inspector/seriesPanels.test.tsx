@@ -557,6 +557,8 @@ describe('柱形：单位不折行，纹理图案与线宽可直接编辑（T19�
     // 能判的是规则本身：单位不收缩、不折行。
     expect(unit.className).toContain('whitespace-nowrap')
     expect(unit.className).toContain('shrink-0')
+    // 单位是一个词时半宽装不下数字：占满一列
+    expect(unit.parentElement!.parentElement!.className).toContain('w-full')
   })
 
   it('柱形系列的纹理在面板里直接改：没有「由脚本生成」的只读提示，也没有源对象入口', async () => {

@@ -409,6 +409,8 @@
     "colourbarTickLabels": "カラーバーの目盛りラベル“{{value}}”",
     "bar": "棒 {{value}}",
     "barSeries": "棒グラフ系列 {{value}}",
+    "frameEdges": "枠線 {{value}}",
+    "dataUnit": "データ単位",
     "barSeriesNamed": "棒グラフ系列“{{value}}”",
     "colorbar": "カラーバー",
     "colorbarAxes": "カラーバーの軸",

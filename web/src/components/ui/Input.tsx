@@ -445,7 +445,8 @@ export function NumberField({
       className={cn(
         'group flex h-7 items-center gap-1.5',
         fill && 'w-full min-w-0',
-        half && 'w-[calc((100%-0.375rem)/2)] min-w-0 shrink-0',
+        // 单位是一个词（「数据单位」）时半宽放不下数字，占满一列
+        half && (unitText.length > 3 ? 'w-full min-w-0' : 'w-[calc((100%-0.375rem)/2)] min-w-0 shrink-0'),
         // 不用 pointer-events-none（宪法第五节）：它会把 title 与 tooltip 一起吞掉；
         // 点击本来就被原生 disabled 挡住，拖动改数在 startScrub 里自己判 disabled
         disabled && 'cursor-not-allowed opacity-40',

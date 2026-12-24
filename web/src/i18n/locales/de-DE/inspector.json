@@ -423,6 +423,8 @@
     "colourbarTickLabels": "Teilstrichbeschriftungen des Farbbalkens „{{value}}“",
     "bar": "Säule {{value}}",
     "barSeries": "Säulenreihe {{value}}",
+    "frameEdges": "Rahmen {{value}}",
+    "dataUnit": "Dateneinheiten",
     "barSeriesNamed": "Säulenreihe „{{value}}“",
     "colorbar": "Farbbalken",
     "colorbarAxes": "Achse des Farbbalkens",

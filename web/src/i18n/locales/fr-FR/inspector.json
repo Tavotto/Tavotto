@@ -437,6 +437,8 @@
     "colourbarTickLabels": "Étiquettes de la barre de couleurs « {{value}} »",
     "bar": "Barre {{value}}",
     "barSeries": "Série de barres {{value}}",
+    "frameEdges": "Cadre {{value}}",
+    "dataUnit": "unités de données",
     "barSeriesNamed": "Série de barres « {{value}} »",
     "colorbar": "Barre de couleurs",
     "colorbarAxes": "Sous-graphique de la barre de couleurs",

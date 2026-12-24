@@ -15,7 +15,7 @@ import { i18n, setLocale } from '@/i18n'
 import enInspector from '@/i18n/locales/en-US/inspector.json'
 import zhInspector from '@/i18n/locales/zh-CN/inspector.json'
 import { GENERIC_FONT_FAMILIES } from '@/store/actions'
-import { engineLabel, groupLabel, groupRank, optionLabel, propLabel, roleName } from './registry'
+import { engineLabel, engineUnit, groupLabel, groupRank, optionLabel, propLabel, roleName } from './registry'
 
 /** 引擎会发出来的 prop → 它属于哪个角色（只列需要显示名的那些） */
 const ENGINE_PROPS: [string, string][] = [
@@ -168,6 +168,9 @@ describe.each(['zh-CN', 'en-US'] as const)('%s', (locale) => {
     await inLocale(locale, () => {
       expect(engineLabel('误差带 2')).toBe(locale === 'en-US' ? 'Error band 2' : '误差带 2')
       expect(engineLabel('误差棒 2')).toBe(locale === 'en-US' ? 'Error bar 2' : '误差棒 2')
+      expect(engineLabel('FrameEdges 1')).toBe(locale === 'en-US' ? 'Frame 1' : '图框 1')
+      expect(engineUnit('数据单位')).toBe(locale === 'en-US' ? 'data units' : '数据单位')
+      expect(engineUnit('pt')).toBe('pt')
     })
   })
 

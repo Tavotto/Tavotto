@@ -451,6 +451,8 @@
     "colourbarTickLabels": "Подписи делений цветовой шкалы «{{value}}»",
     "bar": "Столбец {{value}}",
     "barSeries": "Ряд столбцов {{value}}",
+    "frameEdges": "Рамка {{value}}",
+    "dataUnit": "ед. данных",
     "barSeriesNamed": "Ряд столбцов «{{value}}»",
     "colorbar": "Цветовая шкала",
     "colorbarAxes": "Оси цветовой шкалы",

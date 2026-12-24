@@ -251,6 +251,8 @@ const ENGINE_LABEL_PATTERNS: { re: RegExp; key: string }[] = [
   { re: /^填充区域 (\d+)$/, key: 'fillArea' },
   { re: /^形状 (\d+)$/, key: 'shape' },
   { re: /^箭头 (\d+)$/, key: 'arrow' },
+  // Origin 图页补画的绘图框（引擎 `svgchart.FrameEdges`），引擎按类名起名
+  { re: /^FrameEdges (\d+)$/, key: 'frameEdges' },
   { re: /^([XYZ]) 轴 “(.*)”$/s, key: 'axisLabelNamed' },
   { re: /^([XYZ]|Z2) 刻度文字$/, key: 'tickLabels' },
   { re: /^(左轴|右轴|上轴|下轴)刻度文字$/, key: 'axisSideTickLabels' },
@@ -274,6 +276,10 @@ export function engineLabel(label: string): string {
   // 上下文栏 / 图例项都从这一个出口取名字，不再各自露出 `$\mathrm{…}$`
   return displayLabel(engineLabelRaw(label))
 }
+
+/** 引擎给的单位：物理单位各语言通用，只有「数据单位」是一个词，按当前语言说 */
+export const engineUnit = (unit: string | undefined): string | undefined =>
+  unit === '数据单位' ? t('engineLabel.dataUnit', { ns: 'inspector' }) : unit
 
 /** 图内副本的登记名（ADR 0207，引擎 `COPY_LABEL_SUFFIX`）：`<源的名字> 的副本` */
 const COPY_LABEL = /^([\s\S]+) 的副本$/

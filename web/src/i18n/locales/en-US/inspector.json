@@ -482,6 +482,8 @@
     "colourbarTickLabels": "Colorbar tick labels “{{value}}”",
     "bar": "Bar {{value}}",
     "barSeries": "Bar series {{value}}",
+    "frameEdges": "Frame {{value}}",
+    "dataUnit": "data units",
     "barSeriesNamed": "Bar series “{{value}}”",
     "colorbar": "Colorbar",
     "colorbarAxes": "Colorbar axes",

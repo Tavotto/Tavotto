@@ -409,6 +409,8 @@
     "colourbarTickLabels": "컬러바 눈금 레이블 “{{value}}”",
     "bar": "막대 {{value}}",
     "barSeries": "막대 계열 {{value}}",
+    "frameEdges": "테두리 {{value}}",
+    "dataUnit": "데이터 단위",
     "barSeriesNamed": "막대 계열 “{{value}}”",
     "colorbar": "컬러바",
     "colorbarAxes": "컬러바 축",

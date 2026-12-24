@@ -437,6 +437,8 @@
     "colourbarTickLabels": "Rótulos da barra de cores “{{value}}”",
     "bar": "Barra {{value}}",
     "barSeries": "Série de barras {{value}}",
+    "frameEdges": "Moldura {{value}}",
+    "dataUnit": "unidades de dados",
     "barSeriesNamed": "Série de barras “{{value}}”",
     "colorbar": "Barra de cores",
     "colorbarAxes": "Eixo da barra de cores",

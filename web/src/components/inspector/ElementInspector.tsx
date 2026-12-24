@@ -105,6 +105,7 @@ import {
 import type { PanelObject } from '@/types/document'
 import {
   engineLabel,
+  engineUnit,
   groupLabel,
   groupRank,
   optionLabel,
@@ -973,7 +974,7 @@ function PairRow({
           max={w.fieldOf(field.prop)?.max ?? field.max}
           step={field.step ?? 1}
           precision={2}
-          unit={field.unit}
+          unit={engineUnit(field.unit)}
           onChange={(v) => w.write(field.prop, v)}
           onScrubStart={() => w.beginGesture()}
           onScrubEnd={w.endGesture}
@@ -1998,7 +1999,7 @@ function BatchFieldRow({
             max={bounds('max')}
             step={field.step ?? 1}
             precision={2}
-            unit={field.unit}
+            unit={engineUnit(field.unit)}
             onChange={(v) => write(v)}
             onScrubStart={gesture.start}
             onScrubEnd={gesture.end}
@@ -2791,12 +2792,12 @@ function FieldRow({
             max={pageField.max == null ? undefined : pageField.max * displayScale(field)}
             step={field.step ?? 1}
             precision={2}
-            unit={field.unit}
+            unit={engineUnit(field.unit)}
             // 可达名：标签只是**旁边的一段文字**，没有任何东西把它和这个输入框
             // 连起来——走查的 AX 树里这些框读出来就是「编辑框 1.1」，用户听不出
             // 改的是线宽还是端帽长度（axe 的 label 规则按 critical 报）。带单位，
             // 与成对数值框的写法一致（`axisAriaLabel`）。
-            ariaLabel={field.unit ? `${label} (${field.unit})` : label}
+            ariaLabel={field.unit ? `${label} (${engineUnit(field.unit)})` : label}
             // 短提示同时挂在输入框上：标签那个气泡只有鼠标够得着，`title`
             // 是这个控件的**描述**，键盘与读屏都拿得到
             title={hint}

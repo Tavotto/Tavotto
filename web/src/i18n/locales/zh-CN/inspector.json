@@ -460,6 +460,8 @@
     "colourbarTickLabels": "色条刻度 “{{value}}”",
     "bar": "柱 {{value}}",
     "barSeries": "柱形系列 {{value}}",
+    "frameEdges": "图框 {{value}}",
+    "dataUnit": "数据单位",
     "barSeriesNamed": "柱形系列 “{{value}}”",
     "colorbar": "色条",
     "colorbarAxes": "色条轴",

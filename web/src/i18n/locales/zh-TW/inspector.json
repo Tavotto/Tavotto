@@ -409,6 +409,8 @@
     "colourbarTickLabels": "色條刻度標籤「{{value}}」",
     "bar": "長條 {{value}}",
     "barSeries": "長條數列 {{value}}",
+    "frameEdges": "圖框 {{value}}",
+    "dataUnit": "資料單位",
     "barSeriesNamed": "長條數列「{{value}}」",
     "colorbar": "色條",
     "colorbarAxes": "色條軸",
