@@ -6495,6 +6495,7 @@ def _read_layer(
     # The automatic key of a 10.4 image plot: a strip of its colour map and the
     # matrix object's name (or a typed caption), on one line.
     image_key = None
+    image_key_under = False
     # ``default_titles`` is set by the matrix reader for a 10.4 image only.
     if (
         legend_name is not None
@@ -6511,18 +6512,25 @@ def _read_layer(
         if image_key:
             _, box, size, _, _ = texts[legend_name]
             title = matrix_captions.get("object_title", "").rstrip("\r\n\0")
-            shown = (title or "") if image_key[1] == "%(1)" else image_key[1]
-            if image_key[1] == "%(1)" and ("\r" in title or "\n" in title):
+            auto = image_key[1] == "%(1)"
+            # An unnamed matrix is written as its own range.
+            shown = (
+                title or f"[{matrix_captions['%(1@W, @PN)']}]{matrix_captions['%(1@W, @SN)']}!1"
+                if auto
+                else image_key[1]
+            )
+            if auto and ("\r" in title or "\n" in title):
                 unreadable = "Unsupported Origin image legend caption"
-            # Two lines is the name wrapped under the strip; more is unread.
             elif size <= 0 or (box[3] - box[1]) * unit > size * 2.5:
                 unreadable = "Unsupported Origin image legend layout"
-            # In a box this narrow Viewer wraps beside the strip, not the whole
-            # name under it: between words, and between any two CJK characters.
-            elif (box[3] - box[1]) * unit > size * 1.4 and any(
-                c.isspace() or c >= "\u2e80" for c in shown
-            ):
-                unreadable = "Unsupported Origin image legend layout"
+            else:
+                # The saved box decides the layout; more than one line of name
+                # cannot be drawn here.
+                laid = originlegend.key_layout(shown, size, (box[2] - box[0]) * unit, auto=auto)
+                if laid is None or len(laid[1]) > 1:
+                    unreadable = "Unsupported Origin image legend layout"
+                else:
+                    image_key_under = laid[0]
         if hidden and (unreadable or not image_key):
             # A hidden key this reader cannot bind draws nothing: leave it be.
             legend_name = image_key = None
@@ -6950,9 +6958,7 @@ def _read_layer(
             # stands it on the baseline, a quarter of the font size higher.
             inset = [0.0, 0.25, 0.0, 0.0]
             placement["row_padding"] = dict(clear=inset, painted=inset)
-            if (box[3] - box[1]) * unit > size * 1.4:
-                # A new graph's box is this narrow: the name is written under
-                # the strip.
+            if image_key_under:
                 placement["column_layout"] = "stacked"
         if any(item.get("series") in visibility_plots for item in items):
             placement["follow_visibility"] = True

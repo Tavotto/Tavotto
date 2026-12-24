@@ -214,3 +214,50 @@ def set_heading(data: bytes, *, title, size, body) -> bytes:
             raise OriginFormatError("Ambiguous native legend heading")
         lines.insert(0, text + "\r\n")
     return "".join(lines).encode()
+
+
+# The strip and the gap after it, in em.
+_KEY_INDENT = 2.55
+
+
+def key_layout(name, size, width, *, auto):
+    """Where Origin writes a 10.4 image key's ``name`` in a box ``width`` pt wide.
+
+    Returns ``(under, lines)``: whether the name starts under the colour strip,
+    and the text of each line. ``auto`` is the matrix's own name (``%(1)``),
+    laid out as a column: beside the strip with a hanging indent when every
+    word fits there, else under it across the box. A typed caption is one
+    paragraph: it starts after the strip and continues at the left edge.
+
+    Words break at spaces, CJK text between any two characters; an ASCII
+    character is 0.5 em and a CJK character 1 em of the install's default
+    font. Other characters may be either; ``None`` when that decides it.
+    """
+    narrow, wide = (_key_layout(name, size, width, auto, other) for other in (0.5, 1.0))
+    return narrow if narrow == wide else None
+
+
+def _key_layout(name, size, width, auto, other):
+    words = re.findall(r" +|[\u2e80-\uffff]|[^ \u2e80-\uffff]+", name)
+
+    def measure(text):
+        return size * sum(0.5 if c.isascii() else 1.0 if c >= "\u2e80" else other for c in text)
+
+    room = width + 1  # the stored box is in whole page units
+    column = room - _KEY_INDENT * size
+    if auto:
+        under = any(measure(word) > column for word in words if word.strip())
+        first = rest = room if under else column
+    else:
+        under = bool(words) and measure(words[0]) > column
+        first, rest = room if under else column, room
+    lines, line, gap = [], "", ""
+    for word in words:
+        if not word.strip():
+            gap = word
+        elif line and measure(line + gap + word) > (rest if lines else first):
+            lines.append(line)
+            line, gap = word, ""
+        else:
+            line, gap = line + gap + word, ""
+    return under, [*lines, line]
