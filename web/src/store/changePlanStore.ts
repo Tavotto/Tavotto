@@ -309,6 +309,8 @@ export interface PlanEntry {
   appliedPartial?: boolean
   /** 脚本方案卡接在哪张卡之后（「改脚本做剩下的」）：同一条指令只画一次用户气泡，这张卡挂在那一轮下面 */
   followsKey?: string
+  /** 从「绘制机理图」来的（ADR 0223 修订 2026-12-24）：卡片说「画好了一张图」，不说「改了几百个对象」 */
+  draw?: boolean
   /** 脚本修改方案：应用 / 撤销在途（防连点） */
   scriptBusy?: boolean
   /** 一次动作没成时卡片上的一句灰字（下一次动作会清掉） */

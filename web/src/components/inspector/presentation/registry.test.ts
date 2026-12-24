@@ -43,6 +43,28 @@ describe('presentFields：角色模板分桶', () => {
     expect(orphan.primary.map((x) => x.field.prop)).toEqual(['marker', 'markersize'])
   })
 
+  it('没有连线：线宽收起；颜色带不动标记（line_only）才收起；改过的照样在；图例项同一条规则', () => {
+    const fields = (only: boolean, k = '') => [
+      { ...f(`${k}color`, 'color'), ...(only ? { line_only: true } : {}) },
+      f(`${k}linewidth`), f(`${k}linestyle`, 'enum'), f(`${k}marker`, 'enum'),
+    ]
+    const shown = (role: string, only: boolean, style: string, k = '', touched: string[] = []) => {
+      const list = fields(only, k)
+      return presentFields(role, list, {
+        ...opts(touched, { [`${k}linestyle`]: style, [`${k}marker`]: 's' }),
+        field: (p) => list.find((x) => x.prop === p),
+      }).primary.map((x) => x.field.prop.replace(k, ''))
+    }
+    for (const [role, k] of [['line', ''], ['legend_text', 'handle_']]) {
+      for (const none of ['None', 'none', '', ' ']) {
+        expect(shown(role, true, none, k), role).toEqual(['linestyle', 'marker'])
+        expect(shown(role, false, none, k), role).toEqual(['color', 'linestyle', 'marker'])
+      }
+      expect(shown(role, true, '-', k)).toHaveLength(4)
+      expect(shown(role, true, 'None', k, [`${k}color`])).toContain('color')
+    }
+  })
+
   it('manifest 没有的属性绝不发明：模板点名而字段缺席的不出现', () => {
     const b = presentFields('line', [f('color', 'color')], opts())
     expect(b.primary.map((x) => x.field.prop)).toEqual(['color'])

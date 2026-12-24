@@ -923,8 +923,8 @@ def preview(
             (
                 int(region[0] * k),
                 int(region[1] * k),
-                int(region[2] * k + 0.999),
-                int(region[3] * k + 0.999),
+                min(img.width, int(region[2] * k + 0.999)),
+                min(img.height, int(region[3] * k + 0.999)),  # 越过图边的那一行会被补成黑线
             )
         )
         import io

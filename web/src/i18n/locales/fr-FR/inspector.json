@@ -1272,6 +1272,7 @@
     "fontFromGeneric": "Issue du réglage de police « {{generic}} » du script",
     "fontNoMatch": "Aucune police correspondante",
     "fontSearch": "Rechercher une police",
+    "fontMissingDrawn": "Cette police n’est pas installée : la figure utilise {{face}}.",
     "fontMissingHint": "Cette police n’est pas installée : la figure en utilise une autre.",
     "fontMissingTag": " (non installée)",
     "size": "Taille"

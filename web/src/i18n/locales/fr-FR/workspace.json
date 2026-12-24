@@ -667,6 +667,7 @@
     "widthPrefix": "L "
   },
   "panelBadge": {
+    "tunePreview": "Aperçu, non appliqué",
     "approxPreview": "Aperçu approximatif",
     "approxPreviewHint": "Le canevas affiche pour l’instant l’original enregistré sur le disque — vos modifications de la figure n’y apparaissent pas encore.",
     "error": "Échec du rendu",
@@ -2403,9 +2404,6 @@
     "stepData": "Collez vos données",
     "stepSeries": "Choisissez les courbes à recalculer",
     "stepAxes": "Faites correspondre les axes d’origine",
-    "columnsFound_one": "{{count}} ligne · {{columns}}",
-    "columnsFound_many": "{{count}} lignes · {{columns}}",
-    "columnsFound_other": "{{count}} lignes · {{columns}}",
     "to": "à",
     "more": "Plus de réglages",
     "tag": {
@@ -2417,14 +2415,10 @@
       "axis": "Axe"
     },
     "pickColumn": "Choisissez une colonne",
-    "axesHint": "Saisissez les valeurs de graduation aux deux extrémités de chaque axe de l’original",
-    "axesRead": "Lu à partir du graphique d’origine — vérifiez simplement",
     "axesReadOne": "Axe {{read}} lu à partir de l’original ; saisissez les valeurs de graduation de l’axe {{todo}}",
     "otherMarks": "Autres éléments graphiques",
     "pasteFirst": "Collez d’abord des données",
-    "previewNeeds": "Collez d’abord des données et choisissez les colonnes X et Y",
-    "previewHere": "Remplissez les champs à droite, puis cliquez sur « Aperçu » pour comparer ici",
-    "previewReady": "Cliquez sur « Aperçu » pour comparer ici"
+    "previewNeeds": "Collez d’abord des données et choisissez les colonnes X et Y"
   },
   "dataDrawer": {
     "count_one": "{{count}} fichier de données",

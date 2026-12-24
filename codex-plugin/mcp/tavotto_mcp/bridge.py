@@ -177,6 +177,7 @@ OPTIONAL_ENGINE_MODULES = (
     "contactsend",
     "converthost",
     "diagreport",
+    "drawhost",
     "drawingsession",
     "envadvice",
     "envlease",
@@ -8520,6 +8521,113 @@ def layout_edit_commit(
         _note_touched(ds, dkey, out)
     out["drawing"] = _drawing_status(ds, dkey)
     _attach_reference(out, ds, dkey)
+    return out
+
+
+def layout_draw_available() -> bool:
+    """引擎里有「从零画整张机理图」（旧引擎没有就不出这两个工具）。"""
+    dh = _optional_engine("drawhost")
+    return layout_edit_available() and dh is not None and hasattr(dh, "propose")
+
+
+def _require_layout_draw():
+    if not layout_draw_available():
+        raise BridgeError(
+            "这个 Tavotto 版本还不能从零绘制机理图；升级 Tavotto 后新开会话再试。",
+            code="layout_draw_unavailable",
+        )
+    return require_layout_annotate(), _optional_engine("drawhost")
+
+
+def layout_draw_propose(
+    target: str,
+    layout: str,
+    *,
+    svg: object = None,
+    edits: object = None,
+    canvas_id: str | None = None,
+    page_mm: object = None,
+) -> dict:
+    """从零画整张图，只算不写。权限在引擎 `drawhost.licensed` 判；没有授权时不记轮数、不碰排版。"""
+    la, dh = _require_layout_draw()
+    project, registry = _layout_project(target)
+    if not dh.licensed():
+        return dh.pro_required_result()
+    ds, dkey = _drawing_key(project, layout, canvas_id)
+    drawing = svg is not None or edits is not None
+    if drawing:
+        _drawing_refuse(ds, dkey, "rounds")
+    opened: list = []
+    pdfs: dict = {}
+    try:
+        out = dh.propose(
+            project,
+            layout,
+            _layout_measure(project, registry, la, opened, pdfs),
+            svg=svg,
+            edits=edits,
+            canvas_id=canvas_id,
+            page_mm=page_mm,
+            preview_pdfs=pdfs,
+        )
+    except la.LayoutError as exc:
+        raise BridgeError(str(exc.code), code=exc.code, **exc.detail) from exc
+    except dh.DrawError as exc:
+        raise BridgeError(exc.message, code=exc.code, **exc.detail) from exc
+    if ds is not None and drawing:
+        ds.charge(dkey, "rounds")
+    out["opened_sessions"] = opened
+    out["drawing"] = _drawing_status(ds, dkey)
+    pv = out.pop("preview", None)
+    if pv is not None:
+        out["preview"] = {
+            "png_base64": base64.b64encode(pv["png"]).decode("ascii"),
+            "region_mm": pv["region_mm"],
+            "missing_panels": pv["missing_panels"],
+        }
+    return out
+
+
+def layout_draw_commit(
+    target: str,
+    layout: str,
+    *,
+    base_revision: str,
+    echo_digest: str,
+    canvas_id: str | None = None,
+) -> dict:
+    la, dh = _require_layout_draw()
+    project, registry = _layout_project(target)
+    if not dh.licensed():
+        return dh.pro_required_result()
+    ds, dkey = _drawing_key(project, layout, canvas_id)
+    _drawing_refuse(ds, dkey, "writes")
+    opened: list = []
+    try:
+        out = dh.commit(
+            project,
+            layout,
+            _layout_measure(project, registry, la, opened, {}),
+            base_revision=base_revision,
+            echo_digest=echo_digest,
+            canvas_id=canvas_id,
+        )
+    except la.LayoutError as exc:
+        raise BridgeError(str(exc.code), code=exc.code, **exc.detail) from exc
+    except dh.DrawError as exc:
+        raise BridgeError(exc.message, code=exc.code, **exc.detail) from exc
+    if ds is not None and out.get("undo_token"):
+        # 新建的排版这时才有画布 id：之后的编辑按它记账
+        ds, dkey = _drawing_key(project, out["layout"], canvas_id)
+        ds.charge(dkey, "writes")
+        ds.record_write(dkey, out["undo_token"], out.get("revision"), base_revision)
+        _note_touched(ds, dkey, out)
+    if (
+        "changed" in out
+    ):  # 整张图几百个对象：编号不回给模型，要改哪样再用 tavotto_layout_scene 按名字找
+        out["objects_added"] = len(out.pop("changed"))
+    out["opened_sessions"] = opened
+    out["drawing"] = _drawing_status(ds, dkey)
     return out
 
 

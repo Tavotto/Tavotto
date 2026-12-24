@@ -816,6 +816,8 @@ def _tools() -> list[dict]:
             tools.extend(_layout_arrange_tools())
     if bridge.layout_edit_available():
         tools.extend(_layout_edit_tools())
+    if bridge.layout_draw_available():
+        tools.extend(_layout_draw_tools())
     if bridge.layout_render_available():
         tools.append(_layout_render_tool())
     if bridge.layout_export_available():
@@ -2003,6 +2005,92 @@ def _layout_edit_tools() -> list[dict]:
                     ),
                 ),
                 "required": ["project_path", "layout", "ops", "base_revision", "echo_digest"],
+                "additionalProperties": False,
+            },
+        },
+    ]
+
+
+def _layout_draw_tools() -> list[dict]:
+    """从零画整张机理图（ADR 0223 修订 2026-12-24，Pro）：宿主的模型写 SVG，落成排版上可编辑的对象。权限在引擎判。"""
+    return [
+        {
+            "name": "tavotto_layout_draw_plan",
+            "title": "画机理图：出方案（不写入，Pro）",
+            "description": (
+                "用户要**从零画一整张**机理图、流程图、装置或结构示意图时用（Pro 超前体验；没有授权会回 pro_required）。"
+                "先只传 project_path 与 layout 调一次，拿写法说明、页面大小与已占的位置；再由你把整张图写成一段 SVG 传 svg。"
+                "回预览图、量出的毛病与 links（「谁作用于谁」逐条对照）：**自己看图**，逐条核对 links，有漏画、压字、错位、箭头指错就用 edits 逐处改，满意再写入。"
+                "layout 可以是还没有的名字，写入时新建。只加几个标注用 tavotto_layout_annotate_plan；数据图不用这个画。"
+            ),
+            "inputSchema": {
+                "type": "object",
+                "properties": _layout_props(
+                    (
+                        "svg",
+                        {
+                            "type": "string",
+                            "description": "整张图的 SVG，1 个单位 = 页面上 1 毫米。",
+                        },
+                    ),
+                    (
+                        "edits",
+                        {
+                            "type": "array",
+                            "description": "改上一版：old 从上一版 SVG 逐字抄、全文只出现一次，new 是换成的内容（空串 = 删掉）。",
+                            "items": {
+                                "type": "object",
+                                "properties": {
+                                    "old": {"type": "string"},
+                                    "new": {"type": "string"},
+                                },
+                                "required": ["old", "new"],
+                                "additionalProperties": False,
+                            },
+                        },
+                    ),
+                    (
+                        "page_mm",
+                        {
+                            "type": "array",
+                            "items": {"type": "number"},
+                            "minItems": 2,
+                            "maxItems": 2,
+                            "description": "新建排版时的页面 [宽, 高]，缺省 [180, 120]；已有的排版用它自己的页面。",
+                        },
+                    ),
+                ),
+                "required": ["project_path", "layout"],
+                "additionalProperties": False,
+            },
+        },
+        {
+            "name": "tavotto_layout_draw_apply",
+            "title": "画机理图：写入（Pro）",
+            "description": (
+                "把看过、满意的那一版写进排版（没有就新建），每样东西都是可单独改的对象。带回方案的 base_revision 与 echo_digest，"
+                "不用再传 SVG。写完告诉用户画了什么、存在哪份排版，并给出 undo_token（用 tavotto_layout_annotate_undo 一步撤销）。"
+                "之后的小改动用 tavotto_layout_edit_plan；导出用 tavotto_layout_export。"
+            ),
+            "inputSchema": {
+                "type": "object",
+                "properties": _layout_props(
+                    (
+                        "base_revision",
+                        {
+                            "type": "string",
+                            "description": "tavotto_layout_draw_plan 回的 base_revision。",
+                        },
+                    ),
+                    (
+                        "echo_digest",
+                        {
+                            "type": "string",
+                            "description": "tavotto_layout_draw_plan 回的 echo_digest。",
+                        },
+                    ),
+                ),
+                "required": ["project_path", "layout", "base_revision", "echo_digest"],
                 "additionalProperties": False,
             },
         },
@@ -3831,6 +3919,84 @@ def _call_layout_edit_apply(args: dict) -> dict:
             + "、".join(f"{f['check']}·{f.get('item')}" for f in plan["unverified"])
         )
     return {"content": _text(*lines), "structuredContent": out}
+
+
+def _call_layout_draw_plan(args: dict) -> dict:
+    project, layout, canvas_id = _layout_args(args)
+    out = bridge.layout_draw_propose(
+        project,
+        layout,
+        svg=args.get("svg"),
+        edits=args.get("edits"),
+        canvas_id=canvas_id,
+        page_mm=args.get("page_mm"),
+    )
+    needs_pro = _pro_required(out)
+    if needs_pro:
+        return needs_pro
+    where = f"「{out['layout']}」" + ("（还没有这份排版，写入时新建）" if out["new_layout"] else "")
+    rules = out.get("guide")
+    if rules is not None:
+        w, h = rules["page_mm"]
+        lines = [
+            f"排版{where}，页面 {w:g} × {h:g} mm。照下面的写法把整张图写成一段 SVG，再用 svg 传进来。",
+            rules["writing_rules"],
+        ]
+        if rules["occupied_total"]:
+            lines.append(
+                f"页面上已有 {rules['occupied_total']} 个对象（structuredContent.guide.occupied），不用重画，也不要压在上面。"
+            )
+        return {"content": _text(*lines), "structuredContent": out}
+    lines = []
+    if not out["ok"]:
+        why = out.get("why")
+        lines = [f"没画出来，什么都没写：{why}" if why else "没画出来，什么都没写："]
+        lines += [] if why else _edit_error_lines(out["errors"])
+        lines.append("只差一处时用 edits 改那一处，不用整段重写。")
+        return {"content": _text(*lines), "structuredContent": out}
+    lines.append(
+        f"排版{where}：这一版有 {out['objects_added']} 个对象，还没写入。先看预览图逐处检查。"
+    )
+    if out["findings"]:
+        lines += ["量出来的问题：", *[f"- {f}" for f in out["findings"]]]
+    if out["edits_missed"]:
+        lines.append(
+            "这几条 edits 没对上原文、没有改："
+            + "、".join(f"第 {n + 1} 条" for n in out["edits_missed"])
+        )
+    content = _text(*lines)
+    pv = out.pop("preview", None)
+    if pv is not None:
+        content.append({"type": "image", "data": pv["png_base64"], "mimeType": "image/png"})
+        out["preview"] = {k: v for k, v in pv.items() if k != "png_base64"}
+    return {"content": content, "structuredContent": out}
+
+
+def _call_layout_draw_apply(args: dict) -> dict:
+    project, layout, canvas_id = _layout_args(args)
+    out = bridge.layout_draw_commit(
+        project,
+        layout,
+        base_revision=_base_revision(args),
+        echo_digest=str(args.get("echo_digest") or ""),
+        canvas_id=canvas_id,
+    )
+    needs_pro = _pro_required(out)
+    if needs_pro:
+        return needs_pro
+    plan = out.pop("plan", None) or {}
+    if not out.get("written"):
+        return {
+            "content": _text("没有写入：", *_edit_error_lines(plan.get("errors") or [])),
+            "structuredContent": out,
+        }
+    return {
+        "content": _text(
+            f"已画进排版「{out['layout']}」：{out['objects_added']} 个对象，"
+            "每样东西都能单独选中、修改（可用 undo_token 一步撤销）。画面与最后那张预览相同，不必再截图。"
+        ),
+        "structuredContent": out,
+    }
 
 
 def _drawing_line(st: object) -> str | None:
@@ -5887,6 +6053,8 @@ HANDLERS = {
     "tavotto_layout_annotate_undo": _with_drawing(_call_layout_undo),
     "tavotto_layout_edit_plan": _with_drawing(_call_layout_edit_plan),
     "tavotto_layout_edit_apply": _with_drawing(_call_layout_edit_apply),
+    "tavotto_layout_draw_plan": _with_drawing(_call_layout_draw_plan),
+    "tavotto_layout_draw_apply": _with_drawing(_call_layout_draw_apply),
     "tavotto_layout_render": _with_drawing(_call_layout_render),
     # 整页排版的预检与导出（ADR 0248 第 1 期）：引擎没有 `layoutexport` 时不出现、调用回 `layout_export_unavailable`；
     # 同样**不进** `usage.TOOLS`（走 `other` 桶，不升同意版本）

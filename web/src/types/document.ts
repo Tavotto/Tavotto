@@ -234,7 +234,7 @@ export interface RuntimePanelSource {
 export interface PanelDataOrigin {
   version: 1
   script: string
-  file: { path: string; sheet: string | null }
+  file: { path: string; sheet: string | null; /** 一张工作表里挑中的那一块（如 `D1:E9`）；整张表没有这个键 */ region?: string }
   headerRow: number | null
   answers: Record<string, unknown>
   spec: Record<string, unknown> | null

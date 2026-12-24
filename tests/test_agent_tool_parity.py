@@ -41,6 +41,7 @@ _HOST_GATE_FUNCS = {
     "layout_story": "layout_story_available",
     "layout_arrange": "layout_arrange_available",
     "layout_edit": "layout_edit_available",
+    "layout_draw": "layout_draw_available",
     "layout_render": "layout_render_available",
     "layout_export": "layout_export_available",
     "reference": "reference_available",
@@ -81,6 +82,8 @@ HOST_TOOLS = (
     "tavotto_layout_annotate_undo",
     "tavotto_layout_arrange_apply",
     "tavotto_layout_arrange_plan",
+    "tavotto_layout_draw_apply",
+    "tavotto_layout_draw_plan",
     "tavotto_layout_edit_apply",
     "tavotto_layout_edit_plan",
     "tavotto_layout_export",  # 第 1 期
@@ -305,6 +308,9 @@ def test_excluded_has_exactly_the_four_adr_items_each_with_a_reason():
         "builtin:fix:propose_fix",
         # 第 13 期 C：应用建议由用户点卡完成
         "host:tavotto_suggest_apply",
+        # 从零画整张机理图（Pro）：用用户自己连的模型，内置 AI 的额度不包含（ADR 0223 修订 2026-12-24）
+        "host:tavotto_layout_draw_plan",
+        "host:tavotto_layout_draw_apply",
     }
     assert all(len(r) >= 8 for r in C.EXCLUDED.values())
 
