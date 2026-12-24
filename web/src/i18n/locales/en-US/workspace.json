@@ -81,7 +81,7 @@
     "zoomAlt": "Large preview of {{name}}"
   },
   "autosave": {
-    "diskFailed": "Couldn’t save to disk.",
+    "diskFailed": "Couldn’t save to disk. Your changes are kept for now.",
     "docConflict": "This layout is open in another window. Editing in both overwrites one of them.",
     "staleOtherWindow": "Another window saved a newer version."
   },
@@ -345,7 +345,7 @@
     "lock": "Lock (canvas clicks skip it)",
     "lockedState": "Locked",
     "needRender": "The element list for “{{name}}” needs one render.",
-    "needRenderBusy": "The element list for “{{name}}” needs one render. {{progress}}",
+    "afterRender": "Elements appear here once the figure renders.",
     "noMatch": "No matching element",
     "readonly": "Read-only",
     "rowActions": "Actions for {{label}}",

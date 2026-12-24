@@ -1,6 +1,19 @@
 {
   "announcement": {
+    "badge": {
+      "pro": "{{pro}}",
+      "early": "{{pro}} early access"
+    },
+    "diagram": {
+      "title": "Draw a diagram from scratch",
+      "body": "Describe the topic, and your own AI subscription draws the whole figure as vectors you can keep editing.",
+      "action": "Draw a diagram",
+      "sample": "How a heat pipe moves heat"
+    },
     "dismiss": "Not now",
+    "learnPro": "About {{pro}}",
+    "next": "Next",
+    "page": "{{index}} of {{count}}",
     "styleBrush": {
       "title": "Reuse a figure style with one click",
       "body": "The style brush saves a figure’s colors, lines and fonts, then applies them to any other figure you click.",
@@ -447,7 +460,7 @@
     "recoverLoading": "Looking…",
     "recoverMore": "Show more",
     "recoverOtherHint": "Project ownership is uncertain; restoring creates a copy in this project.",
-    "recoverOtherTitle": "Other layouts on this computer (owner not confirmed)",
+    "recoverOtherTitle": "Other layouts on this computer",
     "recoverProjectTitle": "This project’s layouts on this computer",
     "recoverReopened": "This copy was restored before and is now open: {{name}}",
     "recoverRetry": "Retry",
@@ -1790,7 +1803,6 @@
         "retryInMinutes_other": "Please try again in about {{count}} minutes.",
         "retryInHours_one": "Please try again in about {{count}} hour.",
         "retryInHours_other": "Please try again in about {{count}} hours.",
-        "failureHint": "You can also save the bundle and send it to the maintainers yourself.",
         "failure": {
           "network": "Could not reach the diagnostics service. Check your network and try again.",
           "timeout": "The diagnostics service did not respond in time. Try again later.",
