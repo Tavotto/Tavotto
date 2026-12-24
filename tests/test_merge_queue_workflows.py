@@ -841,7 +841,7 @@ class TestPullRequestEventTypes:
         """同一 head SHA 上的任意两个 PR 事件（推后补标签、opened + labeled、连打两个标签）
         同一个组、cancel-in-progress 恒为 false：先起的 run 跑完，后来的排队。
         反例（旧写法：按 PR 号分组 + cancel-in-progress=true）会让后者取消前者，
-        前者的 Gate 以 FAILURE / CANCELLED 留在该 SHA 上，PR 永久 BLOCKED
+        前者的 Gate 以 FAILURE / CANCELLED 留在该 SHA 上，看着像真失败
         （#1664 #1714 #1745 #1748 #1751）。不同 SHA 必须不同组：新 push 不排在旧 SHA 后面。"""
         m = re.search(
             r"(?m)^concurrency:\n(?:\s*#.*\n)*\s+group: (.+)\n(?:\s*#.*\n)*\s+cancel-in-progress: (.+)$",

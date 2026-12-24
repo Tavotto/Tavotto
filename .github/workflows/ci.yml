@@ -105,10 +105,10 @@ on:
 # 旧写法按 PR 号分组、PR 事件 cancel-in-progress=true：同一 SHA 上出现第二个 PR 事件
 # （推提交后补打 `full-ci`；`gh pr create --label a --label b` 的 opened + labeled；连打两个
 # 标签）就把已经起了 job 的第一个 run 整套取消。被取消的 run 里 `CI fast gate` /
-# `CI integration gate`（`if: always()`）会以 FAILURE / CANCELLED 留在这个 SHA 上，之后第二个
-# run 全绿，required rollup 仍是 FAILURE + SUCCESS → PR 一直 BLOCKED，重跑翻不绿，只能推空
-# 提交换 head（实证：#1664 #1714 #1745 #1748 #1751；#1745 在 72b52b2c9 上 run 41840570035 被
-# 41840677929 取消，29 job cancelled、gate FAILURE）。曾试过在 Gate 侧修（#1666，已关）：
+# `CI integration gate`（`if: always()`）会以 FAILURE / CANCELLED 留在这个 SHA 上，看着像真
+# 失败，引出误判与无谓的空提交（#1664 #1714 #1745 #1748 #1751）。必过检查其实只认最新一轮：
+# 它全绿，旧的红不挡合入（2026-12-24 实证 #3409）；它被取消，旧的全绿也没用（#3408）。所以
+# 同 SHA 多余的 run 只取消较旧的、保留最新的（docs/rules/ci/ci-lanes.md「白跑的 run」）。曾试过在 Gate 侧修（#1666，已关）：
 # 被取消 run 里的 Gate 被 GitHub 记为 CANCELLED 而非 skipped，rollup 照样失败，此路不通。
 #
 # 现在 group 带 head SHA、cancel-in-progress 恒为 false：同 SHA 的事件进同一个组，正在跑的
