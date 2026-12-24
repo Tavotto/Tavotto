@@ -28,7 +28,6 @@ import { Tab, TabList, TabPanel } from '../ui/Tabs'
 import { ReviewPanel } from '../review/ReviewPanel'
 import { reviewTabVisible } from '@/lib/reviewPlacement'
 import { useReviewStore } from '@/store/reviewStore'
-import { Tip } from '../ui/Tooltip'
 import { ArrangeSection } from './ArrangeSection'
 import { CanvasPage } from './CanvasPage'
 import { useRichColorHost } from './documentColors'
@@ -169,7 +168,7 @@ export function Inspector({
             贴右缘的 -mr-1.5 放在簇上而不是关闭钮上：负外边距落在簇内会让簇自己 scrollWidth 多 6px，
             那把尺子照样红（同上面 header 注释里说的那 4px）。 */}
         <span data-inspector-header-actions="" className="-mr-1.5 ml-auto flex shrink-0 items-center gap-1">
-          {layout !== 'narrow' ? (
+          {layout !== 'narrow' && (
             /* 只留图钉，不写「常驻 / 自动收起」：即便右栏最窄 320px，两个标签页 +
                助手入口 + 带词的开关 + 关闭按钮在英文下也排不下（e2e/i18n.spec.ts
                量横向溢出）。状态靠**图形**说，不靠底色（打磨 S3，用户拍板）：默认就是钉住的，
@@ -188,10 +187,6 @@ export function Inspector({
             >
               <Pin size={ICON_SIZE.sm} filled={pinned} className={pinned ? 'text-ink' : 'text-ink-3'} />
             </IconButton>
-          ) : (
-            <Tip label={t('overlayTip')} side="bottom">
-              <span className="text-xs text-ink-3">{t('overlay')}</span>
-            </Tip>
           )}
           <IconButton
             label={t('closePanel')}

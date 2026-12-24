@@ -1432,6 +1432,8 @@
   },
   "render": {
     "failed": "Não foi possível renderizar a figura (HTTP {{status}})",
+    "mathSymbol": "{{symbol}} não é reconhecido na fórmula. Verifique a escrita.",
+    "unreachable": "Não foi possível acessar o serviço local. Tente novamente em instantes.",
     "previewPngFailed": "Não foi possível obter o bitmap de pré-visualização (HTTP {{status}})",
     "projectEnvSwitched": "Agora usando o ambiente Python deste projeto ({{path}})",
     "timeout": "Sem resposta após {{minutes}} minutos, por isso a espera foi interrompida. Tente novamente mais tarde."

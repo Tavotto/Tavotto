@@ -386,6 +386,8 @@ describe('选图卡的版面', () => {
     expect(pickColumns(400, 3)).toBe(2)
     expect(pickColumns(200, 4)).toBe(1)
     expect(pickRows(317)).toBe(1)
+    // 窄窗口缩到一行都放不下：不摆卡片，只留标题与按钮
+    expect(pickRows(190)).toBe(0)
     expect(pickRows(600)).toBe(2)
   })
 

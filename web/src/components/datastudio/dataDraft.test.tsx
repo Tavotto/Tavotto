@@ -332,7 +332,7 @@ describe('临时标签 DataDraft + 右栏 DataPanel + 胶囊 RedrawPill（接 st
     await thumb(0, false)
     // 只剩一张：没有切换排，图由主图自己取
     await act(async () => q('[data-candidate-image] img')!.dispatchEvent(new Event('error')))
-    expect(q('[data-studio-problem]')!.textContent).toContain('这次没画出来，数据没问题。')
+    expect(q('[data-studio-problem]')!.textContent).toContain('出图失败，数据没有问题。')
   })
 
   it('右栏：横轴 / 纵轴 / 分组三个下拉来自 roles；没有可选列的角色不显示；换一项重新出候选', async () => {
@@ -372,8 +372,8 @@ describe('临时标签 DataDraft + 右栏 DataPanel + 胶囊 RedrawPill（接 st
     await start()
     await open(0)
     expect(propose).not.toHaveBeenCalled()
-    expect(q('[data-studio-pickrow]')!.textContent).toBe('点一下每列名字所在的那一行。')
-    expect(q('[data-data-strip-info]')!.textContent).toBe('点一下每列名字所在的那一行。')
+    expect(q('[data-studio-pickrow]')!.textContent).toBe('点击每列名字所在的那一行。')
+    expect(q('[data-data-strip-info]')!.textContent).toBe('点击每列名字所在的那一行。')
     expect(qa('label[data-checked]')).toHaveLength(0)
     expect(qa('[data-candidate-switch] [data-value]')).toHaveLength(0)
   })
@@ -445,7 +445,7 @@ describe('临时标签 DataDraft + 右栏 DataPanel + 胶囊 RedrawPill（接 st
     expect(q('[data-redraw-pill]')).toBeNull()
   })
 
-  it('没画出来：「这次没画出来，数据没问题。」+「再试一次」；点了复用同一个请求号', async () => {
+  it('没画出来：「出图失败，数据没有问题。」+「再试一次」；点了复用同一个请求号', async () => {
     propose.mockResolvedValue(cands())
     commit.mockRejectedValueOnce(new Error('network')).mockResolvedValueOnce({ task: { outcome: 'completed' }, script: 's.py', stem: 's', data_check: 'verified' })
     await start()
@@ -453,7 +453,7 @@ describe('临时标签 DataDraft + 右栏 DataPanel + 胶囊 RedrawPill（接 st
     await allThumbs()
     await click(q('[data-candidate-create]'))
     await flush()
-    expect(q('[data-studio-problem]')!.textContent).toContain('这次没画出来，数据没问题。')
+    expect(q('[data-studio-problem]')!.textContent).toContain('出图失败，数据没有问题。')
     expect(q('[data-studio-problem] svg')).toBeNull()
     const rid = commit.mock.calls[0]![0].client_request_id
     await click(q('[data-studio-retry]'))
@@ -487,7 +487,7 @@ describe('临时标签 DataDraft + 右栏 DataPanel + 胶囊 RedrawPill（接 st
     await flush()
     await flush()
     expect(useDataFigureStore.getState()).toMatchObject({ draftOpen: true, draftActive: true })
-    expect(q('[data-studio-problem]')!.textContent).toContain('这次没画出来')
+    expect(q('[data-studio-problem]')!.textContent).toContain('出图失败')
   })
 
   it('切换排里方向键移动并只换预览（不创建）；Esc 关临时标签；切到别的画布，临时标签留着但不激活', async () => {

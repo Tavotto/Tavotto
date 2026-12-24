@@ -342,13 +342,13 @@ describe('属性页字体合成一行（英文 | 中文）', () => {
     const el = withFallback(titleEl, { options: ['Gone Sans', ...PREFERRED], options_unavailable: ['Gone Sans'] })
     selected = [el]
     await mount(fontManifest(el))
-    expect(host.textContent).not.toContain('没装这个字体')
+    expect(host.textContent).not.toContain('已用其他字体代替')
     // 直接塞 override：中文写成一个本机没有的名字（写入口只认选项）
     useDocumentStore.getState().commit(literal('塞'), (d) => {
       const p = d.objects.find((o) => o.id === 'p1') as PanelObject
       p.overrides = [{ gid: el.gid, prop: 'fontfamily', value: { primary: 'Gone Sans', fallback: 'Ghost Han' } }] as PanelObject['overrides']
     })
     await act(async () => root.render(<Harness />))
-    expect(host.textContent!.split('这台电脑没装这个字体').length - 1).toBe(2)
+    expect(host.textContent!.split('已用其他字体代替').length - 1).toBe(2)
   })
 })

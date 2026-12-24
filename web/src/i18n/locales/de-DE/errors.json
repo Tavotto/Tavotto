@@ -1410,6 +1410,8 @@
   },
   "render": {
     "failed": "Rendern fehlgeschlagen (HTTP {{status}})",
+    "mathSymbol": "{{symbol}} in der Formel wird nicht erkannt. Prüfen Sie die Schreibweise.",
+    "unreachable": "Der lokale Dienst ist nicht erreichbar. Versuchen Sie es in Kürze erneut.",
     "previewPngFailed": "Das Vorschaubild konnte nicht geladen werden (HTTP {{status}})",
     "projectEnvSwitched": "Die Python-Umgebung dieses Projekts wird jetzt verwendet ({{path}})",
     "timeout": "Nach {{minutes}} Minuten lag noch keine Antwort vor, daher wurde das Warten beendet. Sie können es später erneut versuchen."
