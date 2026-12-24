@@ -1941,7 +1941,20 @@ export default interface Resources {
   },
   "dialogs": {
     "announcement": {
+      "badge": {
+        "early": "{{pro}} 超前体验",
+        "pro": "{{pro}}"
+      },
+      "diagram": {
+        "action": "绘制机理图",
+        "body": "使用你的 AI 订阅绘制，画好后每个部分都可以继续修改。",
+        "sample": "热管如何传递热量",
+        "title": "写下主题，画出整张矢量机理图"
+      },
       "dismiss": "暂不",
+      "learnPro": "了解 {{pro}}",
+      "next": "下一项",
+      "page": "第 {{index}} 项，共 {{count}} 项",
       "styleBrush": {
         "action": "打开样式刷",
         "body": "样式刷可以保存一张图的颜色、线条与字体，再点一下，套用到其他图。",

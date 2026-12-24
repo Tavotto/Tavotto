@@ -1,0 +1,51 @@
+/* 「新功能」卡 · 机理图示意（ADR 0254）。纸、胶囊与从左往右的显现沿用 styleBrushScene.css */
+.dg-over {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+/* 正片叠底：只给箭头上色，字留在上面 */
+.dg-tint {
+  fill: #f0c27b;
+  opacity: 0;
+  mix-blend-mode: multiply;
+  transition: opacity var(--duration-fast);
+}
+.dg-tint[data-show] {
+  opacity: 1;
+}
+.dg-frame rect {
+  fill: none;
+  stroke: var(--color-accent);
+  stroke-width: 6;
+}
+.dg-frame rect[data-handle] {
+  fill: var(--color-paper);
+}
+.dg-arrow {
+  position: absolute;
+  left: 45%;
+  top: 37%;
+  width: 10%;
+  height: 5%;
+}
+.dg-prompt {
+  width: 288px;
+  padding: 0 7px 0 16px;
+  justify-content: space-between;
+}
+.dg-prompt b {
+  width: 26px;
+  height: 26px;
+  align-items: center;
+  justify-content: center;
+  border-radius: 50%;
+  background: var(--color-ink);
+  color: var(--color-surface);
+  opacity: 0.35;
+  transition: opacity var(--duration-fast);
+}
+.dg-prompt b[data-ready] {
+  opacity: 1;
+}
