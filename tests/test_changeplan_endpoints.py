@@ -846,6 +846,22 @@ def test_layout_preview_bad_bodies_are_a_stable_400(env, body):
     assert resp.status_code == 400 and resp.get_json()["code"] == "invalid_change_plan"
 
 
+def test_layout_preview_takes_as_many_objects_as_a_drawing_may_have(env, monkeypatch):
+    """从零画的一张图常有几百个对象（实测 408–628）：预览的上限低于绘图的预算，方案就永远出不来。"""
+    from tavotto.engine import agentobjects
+
+    m, client, *_ = env
+    monkeypatch.setattr(m, "_export_png_bytes", lambda *_a: (PNG, None))
+    budget = agentobjects.table()["budgets"]["max_objects"]
+
+    def post(n):
+        canvas = _canvas(objects=[{"type": "shape"}] * n)
+        return client.post("/api/change-plans/layout-preview", json={"canvas": canvas}).status_code
+
+    assert post(budget) == 200
+    assert post(budget + 1) == 400
+
+
 def test_layout_preview_render_failure_is_a_stable_code_not_a_500(env, monkeypatch):
     m, client, *_ = env
 
