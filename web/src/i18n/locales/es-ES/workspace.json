@@ -373,6 +373,7 @@
     "untitled": "Composición sin título"
   },
   "history": {
+    "setPageView": "Cambiar vista del lienzo",
     "setFrameStyleTokens": "Editar variables de estilo del marco",
     "setStyleTokens": "Editar variables de estilo",
     "addArrow": "Añadir flecha",
