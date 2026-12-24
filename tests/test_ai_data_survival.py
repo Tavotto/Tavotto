@@ -11,6 +11,7 @@ from tavotto.engine import (
     ai_data_figure as adf,
     ai_data_propose as propose_mod,
     ai_data_recipe as recipe_mod,
+    ai_data_roles as roles_mod,
     ai_data_template as template_mod,
     ai_history,
 )
@@ -233,3 +234,37 @@ def test_repeated_header_rows_are_reported_and_the_figure_lands(project):  # noq
     text = "".join(p.read_text(encoding="utf-8") for p in script if "tavotto_plot" not in p.name)
     assert "km_curves(header, rows, X, YS)" in text and "Survival probability" in text
     assert ai_history.get(done["task"]["task_id"])
+
+
+#: 逐个个体的事件记录：每行一个个体，1 = 事件、0 = 删失
+RECORDS = [
+    ["Days elapsed", "WT", "KO"],
+    *[
+        [str(3 + 2 * i), *(("1", "") if i % 2 else ("", "0" if i % 6 == 0 else "1"))]
+        for i in range(24)
+    ],
+]
+
+
+@pytest.mark.parametrize(("rows", "code"), [(SPARSE, "step_line"), (RECORDS, "km_curve")])
+def test_a_suggestion_from_the_model_does_not_replace_the_survival_figure(tmp_path, rows, code):
+    """「读懂数据」说「首列是时间、其余是测量值」没有错，但照它套用就只剩把 0 / 1 连起来的折线；建议套用之后再出候选，首选仍是生存图。"""
+    res, values = _candidates(tmp_path, rows)
+    assert res.items[0].code == code
+    entry = adf.profile_folder(tmp_path).tables[0]
+    head = rows[0]
+    cols = [{"name": c, "role": "measure" if k else "time"} for k, c in enumerate(head)]
+    shape = roles_mod.validate_roles_shape(
+        {"columns": cols, "picks": {"x": head[0], "y": head[1:], "group": "none"}, "cells": []}
+    )
+    got = roles_mod.derive(entry, values, roles_mod.Judgement(shape), None)
+    assert got.picks == {}
+    again, _ = _candidates(tmp_path, rows, picks=got.picks)
+    assert again.items[0].code == code
+
+
+def test_a_column_the_user_picked_still_replaces_it(tmp_path):
+    values = _values(tmp_path, RECORDS)
+    entry = adf.profile_folder(tmp_path).tables[0]
+    assert recipe_mod.named_figure(entry, values, None, {})
+    assert not recipe_mod.named_figure(entry, values, None, {"y": "WT"})

@@ -2431,6 +2431,11 @@ def _sorted_column(s: adf.DataSummary, c: str) -> bool:
     return all(a <= b for a, b in pairs) or all(a >= b for a, b in pairs)
 
 
+def _one_unit_each(s: adf.DataSummary, pairs) -> bool:
+    """各对的横轴列之间、纵轴列之间，认得出的单位都至多一种（含单位行）：几对画在同一根轴上不换算，`s` 与 `min` 不能合画。"""
+    return all(len({u for p in pairs if (u := _unit_of(p[k], s))}) <= 1 for k in (0, 1))
+
+
 def xy_pairs(s: adf.DataSummary) -> tuple[tuple[str, str], ...] | None:
     """「每两列是一组 x / y」可选吗：带行数据的小表，列数是偶数（2–`MAX_XY_PAIRS` 对）、每一列都是纯数值列（不是编号样的列）、
     横轴那几列与纵轴那几列各自认得出的单位至多一种 → `((x1, y1), (x2, y2), …)`；否则 None。只看形状、不看列名，也不看单调——它只在用户点选后才用。"""
@@ -2438,7 +2443,9 @@ def xy_pairs(s: adf.DataSummary) -> tuple[tuple[str, str], ...] | None:
     found = conventions.named_segments(cols) if s.rows and s.large is None else None
     if found is not None and len(found) <= REPLICATE_MAX_COLUMNS:  # 几个条件各带一列横轴
         plain = all(s.per_column[c].kind == "numeric" and c not in s.id_like for c in cols)
-        return tuple((x, y) for x, y, _name in found) if plain else None
+        return (
+            tuple((x, y) for x, y, _name in found) if plain and _one_unit_each(s, found) else None
+        )
     if (
         not s.rows
         or s.large is not None
@@ -2451,10 +2458,7 @@ def xy_pairs(s: adf.DataSummary) -> tuple[tuple[str, str], ...] | None:
         if col is None or col.kind != "numeric" or c in s.id_like or col.numeric < 2:
             return None
     xs, ys = cols[0::2], cols[1::2]
-    for group in (xs, ys):
-        if len({u for u in (_unit_of(c, s) for c in group) if u}) > 1:
-            return None
-    return tuple(zip(xs, ys))
+    return tuple(zip(xs, ys)) if _one_unit_each(s, list(zip(xs, ys))) else None
 
 
 def pairs_default(
@@ -6341,15 +6345,15 @@ def _special_readings(values: adf.DataSummary | None) -> list[tuple[str, tuple]]
     )
 
 
-#: 首选是这几种时，表头或取值已经定下了每一列的用场：矩阵热图、平面场图、逐个个体的生存记录
-EVIDENCE_FIGURES = frozenset({"heatmap", "field_map", "km_curve"})
+#: 首选是这几种时，表头或取值已经定下了每一列的用场：矩阵热图、平面场图
+EVIDENCE_FIGURES = frozenset({"heatmap", "field_map"})
 
 
 def named_figure(
     entry: adf.TableEntry, values: adf.DataSummary | None, hint: str | None, picks: dict
 ) -> bool:
-    """这张表此刻的首选是不是「列名写明角色」才认出来的图（专业图、森林图、Bland-Altman、分峰、并排误差、合计误差、每列一个对象，
-    以及 `EVIDENCE_FIGURES` 和配着现成误差列的图）。
+    """这张表此刻的首选是不是「列名写明角色」才认出来的图（专业图、森林图、Bland-Altman、分峰、并排误差、合计误差、每列一个对象、
+    两种生存表，以及 `EVIDENCE_FIGURES` 和配着现成误差列的图）。
     是 = 每一列派什么用场已经定了，「读懂数据」笼统的横轴 / 纵轴 / 分组不该把它换成普通图（ADR 0178 修订 2026-12-23）。
     只看认得出不够，还得真排在第一：用户选了别的列、话里点名了列、过不了校验时都是 False。"""
     if values is None or values.large is not None or getattr(entry, "merge", None) is not None:
@@ -6367,6 +6371,9 @@ def named_figure(
         want.append((f[0], tuple(f[1])))
     if values.layout == "wide" and conventions.subjects(tuple(values.columns[1:])):
         want.append((values.columns[0], tuple(values.columns[1:])))
+    for found in (survival_columns(values), event_table(values)):  # 生存表：算好的、逐个个体的
+        if found is not None:
+            want.append((found[0], tuple(found[1])))
     if adf._mentioned(hint or "", values.columns):
         return False
     if any(picks.get(k) not in (None, "unsure") for k in ("x", "y", "group", "wide")):
@@ -6393,7 +6400,7 @@ def named_figure(
     top = out.items[0].recipe
     if top.special is not None or out.items[0].code in EVIDENCE_FIGURES:
         return True
-    if top.err is not None or top.convention == "survival":  # 配着现成的误差列；算好的生存率
+    if top.err is not None:  # 配着现成的误差列
         return True
     return any(top.x == x and set(ys) <= set(top.y) for x, ys in want)
 
