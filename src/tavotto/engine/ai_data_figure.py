@@ -1361,14 +1361,22 @@ def _rejoin(boxes, rows):
 
 #: 写在数值列里的「没测到 / 低于检出限」：重复出现也不是列名
 _VALUE_MARKS = frozenset({"nd", "n.d.", "n/d", "bdl", "lod", "-", "—", "–", "/"})
+#: 带单位的列名（`时间（min)`、`Depth (µm)`）：字母 / 汉字开头、以括号收尾
+_WITH_UNIT = re.compile(r"^[^\W\d_][^（(\[【]*[（(\[【][^）)\]】]*[）)\]】]$")
 
 
 def _label_layers(table, numbers, merges, start: int, depth: int) -> bool:
-    """表头第 2 层起是不是真的列名（而不是第一条观测：`Control | <0.1`）。每一层要有一样证据：上一层有横向合并的组名、上一层空着而这一层有字，
-    或这一层有重复的名字（`Depth (µm) | Depth (µm)`）。只凭「它下面才开始有数」不算。"""
+    """表头第 2 层起是不是真的列名（而不是第一条观测：`Control | <0.1`）。每一层要有一样证据：上一层有横向合并的组名、上一层空着而这一层有字、
+    这一层有重复的名字（`Depth (µm) | Depth (µm)`），或下面是数的某一列在这一层写着带单位的名字。只凭「它下面才开始有数」不算。"""
     head = [(n, r) for n, r in zip(numbers, table) if n >= start and any(c.strip() for c in r)][
         :depth
     ]
+    body = [r for n, r in zip(numbers, table) if n > head[-1][0] and any(c.strip() for c in r)]
+
+    def over_numbers(j):
+        vals = [v for r in body if j < len(r) and (v := r[j].strip())]
+        return bool(vals) and sum(map(_numlike, vals)) >= BLOCK_NUMBER_SHARE * len(vals)
+
     for (above_n, above), (_n, row) in zip(head, head[1:]):
         if any(n == above_n and c2 > c1 for n, c1, c2 in merges):
             continue
@@ -1379,7 +1387,13 @@ def _label_layers(table, numbers, merges, start: int, depth: int) -> bool:
             for c in row
             if (v := c.strip()) and v[0] not in "<>≤≥~" and v.casefold() not in _VALUE_MARKS
         ]
-        if len(set(names)) == len(names):
+        unit = any(
+            _WITH_UNIT.match(v := c.strip())
+            and v.casefold() not in _VALUE_MARKS
+            and over_numbers(j)
+            for j, c in enumerate(row)
+        )
+        if len(set(names)) == len(names) and not unit:
             return False
     return True
 

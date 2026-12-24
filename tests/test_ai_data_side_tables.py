@@ -212,3 +212,10 @@ def test_a_first_observation_without_a_number_is_not_a_second_header(tmp_path, m
     p = book(tmp_path, {"A1": rows, **OTHER})
     s = read(p, region="A1:C5")
     assert list(s.columns) == ["sample", "value", "other"] and len(s.rows) == 4
+
+
+def test_names_with_units_under_a_row_of_conditions_are_a_second_header(tmp_path):
+    rows = [["V=150mL", "T=20℃"], ["时间（min)", "峰面积"], *xy(8)]
+    p = book(tmp_path, {"A1": rows, **OTHER})
+    s = read(p, region="A1:B10")
+    assert list(s.columns) == ["V=150mL · 时间（min)", "T=20℃ · 峰面积"] and len(s.rows) == 8
