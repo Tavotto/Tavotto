@@ -456,7 +456,9 @@ export function Dialog({
             'outline-none',
             // 退场靠 Radix 的 Presence 保活（它会等 animationend）——**不要**改成条件
             // 渲染，那样只有进场、没有退场，浮层会「淡入之后瞬间消失」
-            'data-[state=open]:animate-pop-in data-[state=closed]:animate-pop-out',
+            // 命令面板是高频的，沿用浮层那一档；普通对话框用自己的一档
+            palette ? 'data-[state=open]:animate-pop-in' : 'data-[state=open]:animate-dialog-in',
+            'data-[state=closed]:animate-pop-out',
             covered && 'invisible',
           )}
         >

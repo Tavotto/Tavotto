@@ -302,11 +302,13 @@ describe('吸底保存条（2026-10-07 设计审计 §9.1 P0）', () => {
 })
 
 describe('规范页「正在使用」组：四栏关键数 + 跟随更新（2026-10-07 设计审计 §9.1）', () => {
-  it('四个关键数是一条四栏的统计条，数字 17 / 600', async () => {
+  it('没按期刊选：规范没写的两格栏宽不显示，剩下两格各占一半，数字 17 / 600', async () => {
     await mount('spec')
     const rules = document.body.querySelector('[data-spec-key-rules]')!
-    expect(rules.className).toMatch(/\bgrid-cols-4\b/)
-    expect(rules.querySelectorAll('dd')).toHaveLength(4)
+    expect(rules.className).toMatch(/\bgrid-cols-2\b/)
+    expect(rules.className).not.toMatch(/\bgrid-cols-4\b/)
+    expect(rules.querySelectorAll('dd')).toHaveLength(2)
+    expect(rules.textContent).not.toContain('未规定')
     for (const dd of rules.querySelectorAll('dd')) expect(dd.className).toMatch(/\btype-heading\b/)
     // 统计条在「正在使用」组里，不在库那一组里
     expect(rules.closest('[data-spec-binding]')).toBeTruthy()

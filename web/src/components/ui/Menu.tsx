@@ -14,8 +14,8 @@ const CONTENT_CLASS = cn(
   'max-h-[var(--radix-dropdown-menu-content-available-height)] overflow-y-auto overflow-x-hidden',
   // 从触发器那个角展开，而不是从自己中心——菜单与按钮的因果关系才看得出来（右键菜单、子菜单同一条）
   'origin-[var(--radix-dropdown-menu-content-transform-origin)]',
-  // 入场位移的方向由 `data-side` 定（index.css 的 pop-in）
-  'data-[state=open]:animate-pop-in data-[state=closed]:animate-pop-out',
+  // 打开直接到位（右键后立刻往下滑的手不用等动画），只有关闭淡出
+  'data-[state=closed]:animate-menu-out',
 )
 
 /** 一条菜单项的样式：`MenuItem` 与子菜单的触发项共用 */
