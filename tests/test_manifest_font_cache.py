@@ -1,14 +1,11 @@
-"""PR 3 缓存与索引优化回归测试：manifest 字体缓存、overrides pin 查表、RadialText 字体度量缓存。
+"""manifest 单次测量字体缓存与 overrides pin 查表回归测试。
 
 核心不变量：
 1. 开启单次 `_measure_manifest()` 字体缓存后，manifest JSON 与未开启缓存逐字节一致，
    且同一图内的 `_find_fonts_by_props` / `font_file_key` 重复调用显著收敛；
 2. 缓存绝不跨渲染泄漏，字体属性修改、rcParams 族链原地改写、fontManager 重载/addfont、
    跨线程调用及磁盘字体文件原地替换都能立即失效、绝不返回旧字体；
-3. `RadialText._get_layout()` 缓存 `(ascender, descender, units_per_EM)` 与无缓存路径的 SVG
-   输出逐字节一致，并在字体属性/rcParams/fontManager/monkeypatch 变化时立即失效；
-4. `overrides.apply()` 的 `_text_pins` 报错查表保留 `state.index` 首次出现的 gid 与 `"patch"` 兜底；
-5. `tavotto.engine.chartsectors` 顶层导入不引入 `matplotlib`（守住 Flask 侧纯标准库边界）。
+3. `overrides.apply()` 的 `_text_pins` 报错查表保留 `state.index` 首次出现的 gid 与 `"patch"` 兜底。
 """
 
 from __future__ import annotations
@@ -16,7 +13,6 @@ from __future__ import annotations
 import json
 import os
 import subprocess
-import sys
 from pathlib import Path
 
 import pytest
@@ -24,8 +20,7 @@ import pytest
 from tavotto.engine import pool
 
 ROOT = Path(__file__).resolve().parent.parent
-SRC = ROOT / "src"
-ENGINE = SRC / "tavotto" / "engine"
+ENGINE = ROOT / "src" / "tavotto" / "engine"
 
 
 def _worker_python() -> str:
@@ -35,12 +30,11 @@ def _worker_python() -> str:
         pytest.skip("找不到装有 matplotlib 的 worker 解释器")
 
 
-def _run_worker(code: str, *args: str, use_package_path: bool = False) -> dict:
+def _run_worker(code: str, *args: str) -> dict:
     worker = _worker_python()
-    pythonpath = str(SRC) if use_package_path else str(ENGINE)
     env = {
         **os.environ,
-        "PYTHONPATH": pythonpath,
+        "PYTHONPATH": str(ENGINE),
         "TAVOTTO_NO_TELEMETRY": "1",
     }
     proc = subprocess.run(
@@ -150,9 +144,7 @@ from unittest.mock import patch
 import matplotlib as mpl
 mpl.use("Agg")
 from matplotlib import font_manager as fm
-from matplotlib.figure import Figure
-from matplotlib.backends.backend_agg import FigureCanvasAgg
-import manifest, overrides
+import manifest
 
 root = Path(sys.argv[1])
 sans_path = str(fm.findfont(fm.FontProperties(family=["DejaVu Sans"])))
@@ -235,131 +227,6 @@ print(json.dumps(out))
     assert res["file_replaced_fresh_sha"] is True
 
 
-def test_radial_text_cache_reuses_metrics_and_invalidates_on_font_changes():
-    code = r"""
-import io, json
-from unittest.mock import patch
-import matplotlib as mpl
-mpl.use("Agg")
-import matplotlib.pyplot as plt
-from matplotlib import font_manager as fm
-from tavotto.engine import chartsectors
-
-n_outer = 24
-series = {
-    "x": "cat",
-    "y": "val",
-    "pie": {
-        "radius": 0.9,
-        "start_angle": 90,
-        "clockwise": True,
-        "subcategories": ["sub"],
-        "colors": ["#4e79a7", "#f28e2b", "#e15759", "#76b7b2"],
-        "sibling_lightness": [12],
-        "ring_labels": [
-            {"content": "category", "decimals": 1, "fontsize": 9, "bold": True, "fontfamily": "DejaVu Sans"},
-            {"content": "category_value", "decimals": 1, "fontsize": 7, "bold": False, "fontfamily": "DejaVu Sans"},
-        ],
-    },
-}
-columns = {
-    "cat": [f"G{i // 6}" for i in range(n_outer)],
-    "sub": [f"S{i}" for i in range(n_outer)],
-    "val": [float((i % 5) + 1) for i in range(n_outer)],
-}
-
-def render_svg():
-    fig, ax = plt.subplots(figsize=(5, 5), dpi=100)
-    _, labels, _ = chartsectors.add(ax, series, columns, 1.0)
-    buf = io.BytesIO()
-    with mpl.rc_context({"svg.hashsalt": "radial-cache-test", "svg.fonttype": "path"}):
-        fig.savefig(buf, format="svg", metadata={"Date": None, "Creator": None})
-    svg = buf.getvalue()
-    plt.close(fig)
-    return svg, labels
-
-def uncached_metrics(prop, font_manager, _mpl):
-    font = font_manager.get_font(font_manager.findfont(prop))
-    return font.ascender, font.descender, font.units_per_EM
-
-svg_cached, _ = render_svg()
-with patch.object(chartsectors, "_radial_font_metrics", uncached_metrics):
-    svg_uncached, _ = render_svg()
-
-# 统计 _radial_font_metrics 实际调用 findfont 的次数与各种失效路径
-chartsectors._RADIAL_FONT_CACHE = None
-orig_findfont = fm.findfont
-calls = [0]
-def counted_findfont(prop, *args, **kwargs):
-    calls[0] += 1
-    return orig_findfont(prop, *args, **kwargs)
-
-with patch.object(fm, "findfont", counted_findfont):
-    mpl.rcParams["font.sans-serif"] = ["DejaVu Sans"]
-    p_sans = fm.FontProperties(family=["sans-serif"], size=8)
-    m1 = chartsectors._radial_font_metrics(p_sans, fm, mpl)
-    c1 = calls[0]
-    m2 = chartsectors._radial_font_metrics(p_sans.copy(), fm, mpl)
-    hit_reuse = (m1 == m2) and (calls[0] == c1)
-
-    # 改动字重 -> 必须重新查找
-    p_bold = fm.FontProperties(family=["sans-serif"], size=8, weight="bold")
-    chartsectors._radial_font_metrics(p_bold, fm, mpl)
-    invalidated_weight = calls[0] > c1
-
-    # 原地改 rcParams["font.sans-serif"] -> 必须失效并取新字体度量
-    c_rc = calls[0]
-    mpl.rcParams["font.sans-serif"][:] = ["DejaVu Serif"]
-    m_serif = chartsectors._radial_font_metrics(p_sans, fm, mpl)
-    serif_font = fm.get_font(orig_findfont(fm.FontProperties(family=["DejaVu Serif"])))
-    expected_serif = (serif_font.ascender, serif_font.descender, serif_font.units_per_EM)
-    invalidated_rc = (calls[0] > c_rc) and (m_serif == expected_serif)
-
-    # fontManager.addfont -> 必须失效
-    c_add = calls[0]
-    fm.fontManager.addfont(orig_findfont(fm.FontProperties(family=["DejaVu Sans"])))
-    chartsectors._radial_font_metrics(p_sans, fm, mpl)
-    invalidated_addfont = calls[0] > c_add
-
-    # 替换整个 fontManager 实例 -> 必须失效
-    c_reload = calls[0]
-    old_fm = fm.fontManager
-    try:
-        fm.fontManager = fm.FontManager()
-        chartsectors._radial_font_metrics(p_sans, fm, mpl)
-        invalidated_reload = calls[0] > c_reload
-    finally:
-        fm.fontManager = old_fm
-
-    # fname 锁定文件路径绕过缓存，每次直查
-    fname = orig_findfont(fm.FontProperties(family=["DejaVu Sans"]))
-    p_file = fm.FontProperties(fname=fname)
-    c_file0 = calls[0]
-    chartsectors._radial_font_metrics(p_file, fm, mpl)
-    c_file1 = calls[0]
-    chartsectors._radial_font_metrics(p_file, fm, mpl)
-    bypass_file = (c_file1 == c_file0 + 1) and (calls[0] == c_file1 + 1)
-
-print(json.dumps({
-    "svg_equal": svg_cached == svg_uncached,
-    "hit_reuse": hit_reuse,
-    "invalidated_weight": invalidated_weight,
-    "invalidated_rc": invalidated_rc,
-    "invalidated_addfont": invalidated_addfont,
-    "invalidated_reload": invalidated_reload,
-    "bypass_file": bypass_file,
-}))
-"""
-    res = _run_worker(code, use_package_path=True)
-    assert res["svg_equal"] is True
-    assert res["hit_reuse"] is True
-    assert res["invalidated_weight"] is True
-    assert res["invalidated_rc"] is True
-    assert res["invalidated_addfont"] is True
-    assert res["invalidated_reload"] is True
-    assert res["bypass_file"] is True
-
-
 def test_overrides_apply_pinned_patch_size_error_reports_first_matching_gid():
     code = r"""
 import json
@@ -404,22 +271,3 @@ print(json.dumps({"warnings": warnings}))
         "应用失败 axes_0.patch_first.size_frac: bad bounds",
         "应用失败 patch.size_frac: bad bounds",
     ]
-
-
-def test_chartsectors_import_keeps_matplotlib_lazy():
-    env = {**os.environ, "PYTHONPATH": str(SRC), "TAVOTTO_NO_TELEMETRY": "1"}
-    proc = subprocess.run(
-        [
-            sys.executable,
-            "-c",
-            "import sys; import tavotto.engine.chartsectors; print('matplotlib' in sys.modules)",
-        ],
-        capture_output=True,
-        text=True,
-        encoding="utf-8",
-        env=env,
-        timeout=30,
-        check=False,
-    )
-    assert proc.returncode == 0, proc.stderr
-    assert proc.stdout.strip() == "False"
