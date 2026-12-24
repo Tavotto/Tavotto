@@ -37,7 +37,7 @@ from collections import Counter
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 
-from . import ai_data_progress as progress, xlsxread
+from . import ai_data_candidates as candidates_mod, ai_data_progress as progress, xlsxread
 
 #: 「小表」的界线（ADR 0178 修订·大表）：不超过它就走原来的整份读进内存的路径（脚本、指纹、摘要逐字不变）；
 #: v1（CSV 同目录路径）、XLSX、合画永远只认小表。超过它的文本表格是「大表」，走流式读 + 缩减（`read_large_table` / 模板的 `*_reduced`）。
@@ -1834,6 +1834,28 @@ def xlsx_layers(table, numbers, merges=(), *, start=None, col0=0):
     return head[0][0], len(head), tuple(out), drop
 
 
+def xlsx_candidate(table, numbers, merges=(), *, start=None):
+    """其余读法全都不成时，列出几种表头读法、打分挑一种（`ai_data_candidates`）→ 与 `xlsx_layers` 同一个形状；说不准 = None，照旧报原来的错。
+    `start`：拿记下的表头行号重读，只看从那一行起的读法。"""
+    recs = [(n, r) for n, r in zip(numbers, table) if any(c.strip() for c in r)]
+    at = {n: i for i, (n, _r) in enumerate(recs)}
+    if start is not None and start not in at:
+        return None
+    spans: dict[int, list[tuple[int, int]]] = {}
+    for row, c1, c2 in merges:
+        if row in at:
+            spans.setdefault(at[row], []).append((c1, c2))
+    found = candidates_mod.candidates(
+        [r for _n, r in recs],
+        spans,
+        _numlike,
+        LAYER_SEP,
+        start=None if start is None else at[start],
+    )
+    got = candidates_mod.best(found)
+    return None if got is None else (recs[got.start][0], got.depth, got.names, got.drop)
+
+
 def _units_below(rows: list[list[str]]) -> bool:
     """XLSX：`rows`（第一条就是列名行、没有全空行）的第二条是不是单位行。判据与文本表同一套（`_name_like` / `_is_units_row`）：列名行像名字、
     第二条整行都是裸写的单位（空着的格子不算）、写着单位的那几列、第三条里得是数（空着不算，至少一格是数）。
@@ -3195,6 +3217,7 @@ def _summarize_book(
                 # 记下的表头行是几层表头的第一层（出图 / 提交拿 `header_line` 重读）：同一套判读，从这一行起
                 found = (
                     xlsx_layers(tbl, nums_all, mg, start=nums[0], col0=col0)
+                    or xlsx_candidate(tbl, nums_all, mg, start=nums[0])
                     if exc.code == "data_header_invalid"
                     else None
                 )
@@ -3219,7 +3242,11 @@ def _summarize_book(
                     pass
             found = xlsx_layers(tbl, nums_all, mg, col0=col0)
             if found is None:
-                raise exc from None
+                # 整张表读不成时先按块看（`region_of_failing_sheet`）；候选读法只用在已经定下的一块上
+                found = xlsx_candidate(tbl, nums_all, mg) if region is not None else None
+                if found is None:
+                    raise exc from None
+                return layered(tbl, nums_all, found, region)
             # 与「拿记下的行号重读」同一个先后（上面 `header_row` 那一支）：从第一层起照原来的读法读得成就用它，读不成才拼几层表头
             rows, nums = skip(tbl, nums_all, found[0])
             try:

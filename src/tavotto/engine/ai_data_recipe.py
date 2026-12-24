@@ -2119,15 +2119,22 @@ def stack_x_name(xs) -> str:
 
 
 def named_groups(s: adf.DataSummary | None) -> tuple[str, ...] | None:
-    """宽表里「每列是一组」有**名字证据**（ADR 0178 修订 2026-12-23）→ 那几列；否则 None。`groups_reading` 成立、至少三列（两列也可能是同一批样品的两种测法），
-    而且第一列的名字说的是一个组（对照、基线、参照……，它就不是横轴），或各列名是从 0 开始的剂量 / 时间点（`0 ng/mL Dox`），或每个列名都写成「条件 | 组别」。没有这份证据的照旧只作备选。
+    """宽表里「每列是一组」有**名字证据**（ADR 0178 修订 2026-12-23）→ 那几列；否则 None。`groups_reading` 成立、至少三列（两列也可能是同一批样品的两种测法，
+    要更硬的证据：同一个写了单位的量下面的两组、第一列明说是对照、或每行写着 `n = 1`…），而且第一列的名字说的是一个组（对照、基线、参照……，它就不是横轴），或各列名是从 0 开始的剂量 / 时间点（`0 ng/mL Dox`），或每个列名都写成「条件 | 组别」。没有这份证据的照旧只作备选。
     每个列名都在说处理条件（`conventions.all_conditions`）时一列横轴都没有，不再要求各列像同一种量（计数表里没处理的几组可以全是 0，几行的小表也常碰巧有序）。"""
     if s is None or s.large is not None or not s.rows:
         return None
+    cols = wide_groups(s)
+    if cols is None or error_columns(s):
+        return None
+    # 每行写着 `n = 1`…：没有横轴，数值碰巧有序也不是。另外两种只凭列名，仍要各列像同一种量
+    if any(_nth_rows(s, c) for c in s.columns) and conventions.sampled_groups(cols):
+        return cols
+    if (conventions.headed_groups(cols) or conventions.compared_pair(cols)) and groups_reading(s):
+        return cols
     if s.layout != "wide" and not any(_blank_column(s, c) for c in s.columns):
         return None
-    cols = wide_groups(s)
-    if cols is None or len(cols) < 3 or error_columns(s):
+    if len(cols) < 3:
         return None
     if conventions.all_conditions(cols):
         return cols
@@ -2195,8 +2202,35 @@ def _time_name(c: str) -> bool:
     return bool(re.match(r"(?:time|时间)(?![a-z])", c.strip(), re.I))
 
 
+def _nth_rows(s: adf.DataSummary, c: str) -> bool:
+    """这一列每格写着第几个样本（`n = 1`、`axon = 2`）。"""
+    j = s.columns.index(c)
+    return bool(s.rows) and conventions.nth_rows([r[j] for r in s.rows])
+
+
+def _unnamed_serials(s: adf.DataSummary, c: str) -> bool:
+    """没有列名的标签列，写的是编号（`sub01`、`sub02`…）：是个体，不是一组数。"""
+    j = s.columns.index(c)
+    names = [r[j].strip() for r in s.rows]
+    return (
+        bool(re.fullmatch(r"col\d+", c))
+        and s.per_column[c].kind == "text"
+        and len(names) >= 2
+        and all(names)
+        and len(set(names)) == len(names)
+        and adf.serial_like(names)
+    )
+
+
 def _only_counts(s: adf.DataSummary, c: str) -> bool:
-    return c in s.id_like or c in s.row_index or adf._row_index_name(c) or _counter_col(s, c)
+    return (
+        c in s.id_like
+        or c in s.row_index
+        or adf._row_index_name(c)
+        or _counter_col(s, c)
+        or _nth_rows(s, c)
+        or _unnamed_serials(s, c)
+    )
 
 
 #: 「每列是一组」要各列像同一种量：各列绝对值的中位数，最大与最小之比的上限

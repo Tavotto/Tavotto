@@ -280,6 +280,74 @@ def one_quantity_groups(cols: Sequence[str]) -> bool:
     return not any(re.search(r"^\W*[\d.]+\W*$", h) for h in heads)
 
 
+_NTH_ROW = re.compile(r"^(?P<word>[^\W\d][\w .\-]*?)\s*=\s*(?P<n>\d+)$")
+_COMPARED_TO = re.compile(
+    r"^\W*(?:wt|wild[\s\-]?type|controls?|ctrl|ctl|sham|vehicle|placebo|untreated|mock|对照组?|野生型|假手术组?|安慰剂组?)(?![a-z])",
+    re.I,
+)
+
+
+def nth_rows(cells: Sequence[str]) -> bool:
+    """这一列每格都写着第几个样本（`n = 1`、`n = 2`…，`axon = 1`…，从 1 起连着编号，至少两行）：行只是样本，不是横轴。"""
+    found = [_NTH_ROW.match(c.strip()) for c in cells]
+    return (
+        len(found) >= 2
+        and all(found)
+        and len({m["word"].casefold() for m in found}) == 1
+        and [int(m["n"]) for m in found] == list(range(1, len(found) + 1))
+    )
+
+
+def _bare(names: Sequence[str]) -> bool:
+    """都是光秃秃的名字：没写单位、不是编号 / 统计量 / 坐标，也不重复。"""
+    return len(set(names)) == len(names) and not any(
+        _NAME_UNIT.search(n) or _NOT_A_GROUP.search(n) for n in names
+    )
+
+
+def one_heading(cols: Sequence[str]) -> tuple[str, tuple[str, ...]] | None:
+    """至少两列，上层是同一个量、下层各是一个组名（`Axons (%) · WT`、`Axons (%) · KO`）→ `(量, 组名)`；下层自己带单位（各是一个量）= None。"""
+    parts = [c.rsplit(" · ", 1) for c in cols]
+    if len(parts) < 2 or any(len(p) != 2 for p in parts) or len({p[0] for p in parts}) != 1:
+        return None
+    names = tuple(p[1].strip() for p in parts)
+    return (parts[0][0], names) if _bare(names) else None
+
+
+def headed_groups(cols: Sequence[str]) -> bool:
+    """`one_heading`，而且上层写了单位：它说的是量，不是样品名（`Sample A · Stress`、`Sample A · Strain` 不算）。"""
+    found = one_heading(cols)
+    return found is not None and bool(_NAME_UNIT.search(found[0]))
+
+
+_STAT_LEAF = re.compile(
+    r"^\W*(?:[\d.]+$|(?:[xyz]|n|p|time|mean|average|avg|median|sd|sem|se|std|s\.d|s\.e|min|max|ci)(?![a-z]))"
+    r"|^(?:时间|均值|平均|标准|中位|最大|最小)",
+    re.I,
+)
+
+
+def sampled_groups(cols: Sequence[str]) -> bool:
+    """各行已知只是第几个样本时，各列是不是几组：不重复、没写单位的名字（同一个量下面的组名也行，`pH6.8` 这样以数字结尾的也算），没有一列是统计量或坐标。"""
+    parts = [c.rsplit(" · ", 1) for c in cols]
+    heads = {p[0] for p in parts if len(p) == 2}
+    if len(cols) < 2 or len({len(p) for p in parts}) != 1 or len(heads) > 1:
+        return False
+    names = [p[-1].strip() for p in parts]
+    return len(set(names)) == len(names) and not any(
+        _NAME_UNIT.search(n) or _STAT_LEAF.search(n) for n in names
+    )
+
+
+def compared_pair(cols: Sequence[str]) -> bool:
+    """只有两列，第一列明说是对照（`WT | KO`、`Control | Drug`），两列都没写单位：两组观测，不是一列随另一列变。"""
+    return (
+        len(cols) == 2
+        and bool(_COMPARED_TO.match(cols[0].strip()))
+        and _bare([c.strip() for c in cols])
+    )
+
+
 _COUNT_OR_P = re.compile(r"^(?:n\s*\(.*\)|p[\s_.\-]*val(?:ue)?s?\W*|p[\s_.\-]*adj)$", re.I)
 
 
