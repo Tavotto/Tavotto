@@ -62,7 +62,7 @@ def _root(project):
 
 
 def test_tools_listed_with_schemas():
-    tools = {t["name"]: t for t in server._tools()}
+    tools = {t["name"]: t for t in server._inner_tools()}
     for name in (
         "tavotto_run_settings_plan",
         "tavotto_run_settings_apply",
@@ -384,7 +384,7 @@ def test_stdin_write_failure_rolls_back_argv_and_env(project, monkeypatch):
 
 
 def test_plan_text_shows_stdin_and_tool_schema_has_it(project):
-    tools = {t["name"]: t for t in server._tools()}
+    tools = {t["name"]: t for t in server._inner_tools()}
     prop = tools["tavotto_run_settings_plan"]["inputSchema"]["properties"]["stdin_text"]
     assert prop["maxLength"] == 4096
     res = _plan(project, stdin_text="1\n")

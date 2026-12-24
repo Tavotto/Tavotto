@@ -41,6 +41,7 @@
    "fill": "#e64b35",
    "color": "#000000",
    "strokePt": 1.5,
+   "lineCap": "butt",
    "lineJoin": "miter",
    "groupId": "sg1"
   },
@@ -117,6 +118,7 @@
    "fill": "#e64b35",
    "color": "#000000",
    "strokePt": 1.5,
+   "lineCap": "butt",
    "lineJoin": "miter",
    "groupId": "sg1"
   },
@@ -238,9 +240,9 @@
    "id": "s5",
    "type": "text",
    "x": 31.75,
-   "y": 15.980833,
+   "y": 15.425208,
    "w": 10.9775,
-   "h": 3.81,
+   "h": 3.96875,
    "text": "Cell A",
    "sizePt": 9.0,
    "bold": true,

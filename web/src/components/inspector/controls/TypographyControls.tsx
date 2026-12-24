@@ -156,6 +156,7 @@ export function TypographyControls({
             mixed={familyVal.kind === 'mixed'}
             options={family.options ?? []}
             unavailable={adapter.unavailableOptions('fontFamily')}
+            drawnFace={adapter.drawnFace}
             onChange={(v) => adapter.writeOnce('fontFamily', v)}
             optionLabels={family.option_labels}
             optionLabelOf={(o) => fontFamilyOptionLabel(o, family.option_labels, family.options ?? [])}

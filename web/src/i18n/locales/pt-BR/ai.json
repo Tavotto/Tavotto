@@ -341,6 +341,29 @@
     "timeout": "Tempo esgotado"
   },
   "tabLabel": "IA",
+  "draw": {
+    "entry": "Desenhar um esquema",
+    "entryEarly": "Desenhar um esquema · Acesso antecipado {{pro}}",
+    "title": "O que você quer desenhar?",
+    "hint": "Descreva o tema e os pontos principais. Recomenda-se um modelo de alta capacidade.",
+    "placeholder": "Por exemplo: o caminho de íons e elétrons na carga e descarga de uma bateria de íon-lítio",
+    "ownAi": "{{agent}} ainda não permite desenhar esquemas. Use a sua própria assinatura de IA.",
+    "useOther": "Usar {{name}}",
+    "cardTitle": "Esquema",
+    "cardSummary": "Cada parte continua editável",
+    "cardApplied": "Colocado na tela",
+    "links": {
+      "open": "conferir relações",
+      "title": "Confira cada relação da figura",
+      "outside": "Exterior",
+      "issue": {
+        "missing": "Nenhuma seta correspondente encontrada na figura",
+        "headless": "A direção da seta não está clara",
+        "reversed": "A seta pode estar apontando no sentido errado",
+        "far": "A seta pode não alcançar o destino"
+      }
+    }
+  },
   "dataChat": {
     "cards": {
       "made": "Criada e aberta na prancheta.",
@@ -635,6 +658,12 @@
       "skip_other": "Não desenhar estas {{count}} linhas",
       "extract": "Usar apenas os números contidos"
     },
+    "blocks": {
+      "lead_one": "{{count}} tabela desta planilha pode ser representada. Selecione-a para começar.",
+      "lead_many": "{{count}} tabelas desta planilha podem ser representadas. Selecione uma para começar.",
+      "lead_other": "{{count}} tabelas desta planilha podem ser representadas. Selecione uma para começar.",
+      "row": "Tabela"
+    },
     "reading": {
       "groups": "Cada coluna é um grupo",
       "first_result": "“{{column}}” como eixo y",
@@ -643,6 +672,18 @@
     "variant": {
       "split": "Agrupado por arquivo + “{{column}}”",
       "by_file": "Agrupado apenas por arquivo"
+    },
+    "gallery": {
+      "browse": "Ver galeria",
+      "title": "Galeria",
+      "useMine": "Usar meus dados",
+      "back": "Voltar",
+      "sample": "Dados de exemplo",
+      "blandAltman": {
+        "title": "Gráfico de Bland-Altman",
+        "why": "Cada ponto é a diferença de um par; as linhas são o viés e os limites de concordância informados na tabela."
+      },
+      "notFit": "Esta tabela não é adequada para “{{name}}”; a figura recomendada foi exibida."
     },
     "candidate": {
       "points_mean": {
@@ -747,6 +788,58 @@
         "title": "Mapa de calor",
         "why": "Linhas e colunas são os mesmos itens; a cor de cada célula indica o valor entre eles."
       },
+      "forest": {
+        "title": "Gráfico de floresta",
+        "why": "Cada linha é um item; o quadrado indica a estimativa e o traço, o intervalo de confiança informado na tabela."
+      },
+      "bubble": {
+        "title": "Gráfico de bolhas",
+        "why": "Cada ponto é uma linha e sua área é proporcional à terceira grandeza."
+      },
+      "event_raster": {
+        "title": "Raster de eventos",
+        "why": "Cada linha é um ensaio e cada traço, um evento; os ensaios da mesma condição ficam juntos."
+      },
+      "beeswarm": {
+        "title": "Enxame SHAP",
+        "why": "Cada ponto é uma amostra posicionada pela contribuição para a previsão; a cor vai de valores baixos a altos da variável."
+      },
+      "signal_stack": {
+        "title": "Sinais empilhados",
+        "why": "Cada linha é um canal, deslocado sem mudar a escala, com uma barra de escala à direita."
+      },
+      "ridgeline": {
+        "title": "Gráfico de cristas",
+        "why": "Cada curva é a distribuição de uma condição, deslocada para facilitar a comparação de formas e posições."
+      },
+      "radar": {
+        "title": "Gráfico de radar",
+        "why": "Cada direção é uma métrica e todas compartilham a mesma escala a partir de 0."
+      },
+      "sankey": {
+        "title": "Diagrama de Sankey",
+        "why": "A largura de cada fluxo é proporcional à quantidade e percorre as etapas da esquerda para a direita."
+      },
+      "network": {
+        "title": "Rede circular",
+        "why": "As linhas vão da origem ao destino; a largura mostra o peso e a cor, o sinal."
+      },
+      "pie": {
+        "title": "Gráfico de pizza",
+        "why": "As partes somam um todo. Quando são muitas ou parecidas, um gráfico de pontos facilita a comparação."
+      },
+      "curves_3d": {
+        "title": "Curvas 3D",
+        "why": "As curvas são dispostas da frente para trás conforme a posição, para facilitar a observação das mudanças."
+      },
+      "peak_fit": {
+        "title": "Ajuste de picos",
+        "why": "Os pontos são os dados brutos; as linhas mostram o fundo, a envoltória e os picos informados na tabela."
+      },
+      "peak_fit_raised": {
+        "title": "Ajuste de picos",
+        "why": "Os pontos são os dados brutos; as linhas mostram o fundo, a envoltória e os picos informados na tabela. Os picos são desenhados sobre o fundo."
+      },
       "hist": {
         "title": "Histograma",
         "why": "Mostra onde os valores se concentram e quão dispersos estão."
@@ -841,6 +934,9 @@
       "sheets_one": "{{count}} planilha",
       "sheets_many": "{{count}} planilhas",
       "sheets_other": "{{count}} planilhas",
+      "blocks_one": "{{count}} tabela",
+      "blocks_many": "{{count}} tabelas",
+      "blocks_other": "{{count}} tabelas",
       "unsure": "Não confirmado",
       "unreadable": "Ilegível",
       "unread": "Não lido",
@@ -1197,6 +1293,7 @@
       "changed": {
         "again": "Responder novamente",
         "figure": "A figura foi alterada. Esta resposta descreve a versão anterior.",
+        "figureChecks": "A figura foi alterada. A lista foi verificada novamente, exceto os itens com ícone cinza.",
         "figureData": "A figura foi alterada. Os dados abaixo estão atualizados; a conclusão descreve a versão anterior.",
         "standard": "A norma de publicação foi alterada. Esta resposta segue a norma anterior.",
         "standardData": "A norma de publicação foi alterada. Os dados abaixo estão atualizados; a conclusão segue a norma anterior."
@@ -1250,6 +1347,7 @@
       "confirm": "Confirmar",
       "usePalette": "Trocar as cores para {{name}} ({{colors}})",
       "useColormap": "Mudar o mapa de cores da barra de cores para {{name}}",
+      "tuneStop": "Parar prévia",
       "tuneSample": "Aa",
       "tuneDown": "Diminuir",
       "tuneUp": "Aumentar",

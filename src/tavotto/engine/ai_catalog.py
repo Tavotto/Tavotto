@@ -173,6 +173,37 @@ def verified_efforts(agent: str, base_url: str, model: str | None = None) -> lis
     return shown
 
 
+def thinks_lightly(base_url: str, wire: str, model: str) -> bool:
+    """这个型号缺省想得很久、而实测认得 `effort: low`（`long_effort` 登记的行）：写得长的回答用低档，不然时间全花在想上。"""
+    return _measured("long_effort", base_url, wire, model)
+
+
+def _measured(section: str, base_url: str, wire: str, model: str) -> bool:
+    try:
+        raw = json.loads(CATALOG_PATH.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return False
+    return any(
+        row.get("wire") == wire
+        and _norm_url(row.get("origin", "")) == _norm_url(base_url)
+        and bool(row.get("prefix"))
+        and str(model or "").lower().startswith(row["prefix"])
+        for row in (raw.get(section) if isinstance(raw, dict) else None) or []
+    )
+
+
+def needs_stream(base_url: str, wire: str) -> bool:
+    """这个端点上写得久的回答要边写边收，不然等着等着就断线（`long_stream` 登记的行）。没登记 = 照旧整份收。"""
+    try:
+        raw = json.loads(CATALOG_PATH.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return False
+    return any(
+        row.get("wire") == wire and _norm_url(row.get("origin", "")) == _norm_url(base_url)
+        for row in (raw.get("long_stream") if isinstance(raw, dict) else None) or []
+    )
+
+
 def structured_small(base_url: str, wire: str) -> dict | None:
     """一问一答的结构化调用（`ai_structured`）在这个官方端点 + 协议上用的「小型号 + 最低档」→ `{"model", "effort"}`；没登记 = None。
 

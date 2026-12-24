@@ -68,6 +68,7 @@ import {
   type ProjectMeta,
 } from '@/types/document'
 import { anchorFollow, applyFollow, remapAnchors, selfMoved } from '@/lib/anchorFollow'
+import { keepPageOnShrink } from '@/lib/figuresOf'
 import { remapLineIds } from '@/lib/pathText'
 import { pruneLiveCorners } from '@/lib/liveCornerRecord'
 import { captureProjectEpoch } from '@/lib/projectEpoch'
@@ -239,6 +240,7 @@ function produceStamped(
     // 项目默认的文字居中（ADR 0241 §二）：先于身份抄写与来源清理，让它们看到的是落定后的 overrides
     syncProjectCentering(d, centering, bakedFactsOf)
     if (opts?.overrides !== 'restored' && opts?.anchors !== 'asWritten') followAnchors(d, base, next, gesture)
+    if (opts?.overrides !== 'restored') keepPageOnShrink(d, base, next)
     stamp?.(d, base, next)
     clearChangedDocumentSources(d, base, opts?.pairedFigureSnapshots)
     // 路径实时圆角的记录：几何改过、对不上就删（集中在这一处，ADR 0185 M7 方案 B）
@@ -1409,6 +1411,7 @@ export const useDocumentStore = create<DocumentState>((set, get) => ({
       objects,
       guides: structuredClone(synced.guides),
       ...(layoutGroups?.length ? { layoutGroups } : {}),
+      ...(synced.pageView ? { pageView: true as const } : {}),
       // 插件配色的登记跟着图走（面板 id 换新，这里一起换）
       ...(synced.paletteOwned?.length
         ? {

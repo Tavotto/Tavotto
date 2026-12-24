@@ -53,11 +53,14 @@ def test_a_scene_item_is_still_refused_but_the_reply_points_at_edit_plan_add(too
     assert out.get("isError") is True and sc["code"] == "scene_needs_edit_plan"
     assert sc["kinds"] == [item["kind"]]
     step = sc["next"]
-    assert step["tool"] == "tavotto_layout_edit_plan"  # 下一步：整幅示意图走 edit_plan 的 add
+    assert (step["tool"], step["args"]["mode"]) == (
+        "tavotto_layout_edit",
+        "plan",
+    )  # 下一步：整幅示意图走 edit_plan 的 add
     assert step["args"]["ops"][0]["op"] == "add" and step["args"]["layout"] == "组图"
     text = out["content"][0]["text"]
-    assert "tavotto_layout_edit_plan" in text and "add" in text
-    assert "Use tavotto_layout_edit_plan" in text  # 中英文各一句（书面语）
+    assert "tavotto_layout_edit mode=plan" in text and "add" in text
+    assert "Use tavotto_layout_edit mode=plan" in text  # 中英文各一句（书面语）
 
 
 def test_the_whole_batch_is_refused_when_a_scene_item_is_mixed_with_valid_annotations(tool):
@@ -93,21 +96,19 @@ def test_the_code_is_registered_with_a_next_step_builder():
         {"project_path": "/p", "layout": "组图", "canvas_id": "c1"},
         {"code": "scene_needs_edit_plan", "kinds": ["frame"]},
     )
-    assert step["tool"] == "tavotto_layout_edit_plan"
+    assert (step["tool"], step["args"]["mode"]) == ("tavotto_layout_edit", "plan")
     assert step["args"]["project_path"] == "/p" and step["args"]["canvas_id"] == "c1"
     assert step["why"] and "add" in step["why"]
 
 
 def _descriptions():
-    return {t["name"]: t["description"] for t in server._tools()}  # noqa: SLF001
+    return {t["name"]: t["description"] for t in server._inner_tools()}  # noqa: SLF001
 
 
 def test_each_plan_tool_says_who_does_what():
     d = _descriptions()
     ann, edit = d["tavotto_layout_annotate_plan"], d["tavotto_layout_edit_plan"]
+    assert "tavotto_layout_edit 的 add" in ann and "整幅示意图" in ann  # 整幅示意图别走这里
     assert (
-        "tavotto_layout_edit_plan" in ann and "add" in ann and "示意图框" in ann
-    )  # 整幅示意图别走这里
-    assert (
-        "add" in edit and "frame" in edit and "tavotto_layout_annotate_plan" in edit
+        "add" in edit and "frame" in edit and "tavotto_layout_annotate" in edit
     )  # 新增整幅示意图走这里；标注走 annotate_plan
