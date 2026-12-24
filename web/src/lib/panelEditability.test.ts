@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { canEditPanel } from './panelEditability'
+import { canEditPanel, chartOpening } from './panelEditability'
 import { engineRender, type Manifest } from './api'
 import { exactPanelManifest, useRenderStore } from '@/store/renderStore'
 import chartVectors from '../../../tests/golden/chart_model_vectors.json'
@@ -42,5 +42,23 @@ describe('图内编辑入口资格', () => {
     await useRenderStore.getState().render(p.fileId, p.overrides, undefined, undefined, undefined, undefined, 'foreground', p.chart)
     useRenderStore.getState().markStale([p.fileId])
     expect(canEditPanel(p)).toBe(false)
+  })
+
+  it('图表第一次打开、画面还在路上才算「打开中」；打开完成或失败都不算，普通静态图从不算', async () => {
+    const p = panel()
+    expect(chartOpening(p)).toBe(false)
+    let done!: (v: Awaited<ReturnType<typeof engineRender>>) => void
+    vi.mocked(engineRender).mockReturnValueOnce(new Promise(r => { done = r }))
+    const run = () => useRenderStore.getState().render(p.fileId, p.overrides, undefined, undefined, undefined, undefined, 'foreground', p.chart)
+    const first = run()
+    await vi.waitFor(() => expect(chartOpening(p)).toBe(true))
+    expect(chartOpening({ ...p, chart: undefined })).toBe(false)
+    done({ rev: 1, manifest, svg: '<svg/>', chart_revision: 'paired' } as never)
+    await first
+    expect(chartOpening(p)).toBe(false)
+    useRenderStore.getState().clear()
+    vi.mocked(engineRender).mockRejectedValueOnce(new Error('x'))
+    await run()
+    expect(chartOpening(p)).toBe(false)
   })
 })

@@ -32,9 +32,11 @@ const pk = (key: string, values?: Record<string, unknown>) =>
 const CARD_H = 144
 const CHROME_H = 176
 
-/** 纸面放得下几行（至少一行） */
+/** 纸面放得下几行；一行都放不下（窄窗口 / 缩得很小）就是 0：只留标题与按钮，不让卡片撑出纸面 */
 export function pickRows(paperH: number): number {
-  return Math.max(1, Math.floor((paperH - CHROME_H + GAP) / (CARD_H + GAP)))
+  const rows = Math.floor((paperH - CHROME_H + GAP) / (CARD_H + GAP))
+  // 一行：外圈留白可以让出来，内容本身仍在纸面内
+  return rows >= 1 ? rows : paperH >= CHROME_H + CARD_H - PAD * 2 ? 1 : 0
 }
 
 /** 纸面放得下几列：先尽量一排放下；一排放不下才折行，折行时每行张数均衡（4→2+2；3 张纸面只容两列时 2+1，末行居中） */
@@ -79,7 +81,7 @@ export function EmptyPickCards({ items, paperW, paperH }: { items: readonly Welc
           {layoutOnlyHover ? pk('pickLayoutOnly') : pk('welcomeNote', { count: pending })}
         </p>
       )}
-      <div className="flex flex-wrap justify-center" style={{ width: cols * CARD_W + (cols - 1) * GAP, gap: GAP }}>
+      {shown.length > 0 && <div className="flex flex-wrap justify-center" style={{ width: cols * CARD_W + (cols - 1) * GAP, gap: GAP }}>
         {shown.map((it, i) =>
           it.kind === 'figure' ? (
             <PickCard
@@ -97,8 +99,8 @@ export function EmptyPickCards({ items, paperW, paperH }: { items: readonly Welc
             <PendingCard key={welcomeItemKey(it)} script={it.script} index={i} />
           ),
         )}
-      </div>
-      {rest > 0 && (
+      </div>}
+      {shown.length > 0 && rest > 0 && (
         <p className="type-caption" data-welcome-more={rest}>
           {pk('welcomeMore', { count: rest })}
         </p>

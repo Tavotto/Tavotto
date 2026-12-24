@@ -196,7 +196,7 @@ const commit = (label: UiMessage, recipe: (d: FigureDocument) => void, opts?: Co
   useDocumentStore.getState().commit(label, recipe, opts)
 const select = (ids: string[]) => useSelectionStore.getState().set(ids)
 /** 语气必填（Codex #821 P1）：可选会让包装层把 undefined 透传下去，静默落回 info */
-const status = (message: UiMessage, tone: StatusTone, opts?: { owner?: string; action?: StatusAction; dismissMs?: number }) =>
+const status = (message: UiMessage, tone: StatusTone, opts?: { owner?: string; action?: StatusAction; dismissMs?: number; background?: boolean }) =>
   useUiStore.getState().setStatus(message, tone, opts)
 
 /** 失败提示上「再试一次」的次数（按动作 + 对象记）：重放途中又失败时，下一条提示据此换成「发给我们看看」；重放一结束就忘 */
@@ -3239,6 +3239,7 @@ export function redrawPdfOriginalsWithScript(
     const sourceDoc = at.documentId
     const entry = at.past.at(-1)
     status(msg('artifact.redrawnAuto', undefined, 'errors'), 'done', {
+      background: true,
       action: {
         label: msg('artifact.undoRedraw', undefined, 'errors'),
         run: () => {

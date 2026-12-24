@@ -200,7 +200,7 @@ describe('找回入口的可发现性与只读', () => {
     degradeProjectCandidates = true
     await mount()
     expect(rows('project')).toHaveLength(0)
-    expect(dialog().textContent).toContain('本机排版暂时读不出来')
+    expect(dialog().textContent).toContain('本机排版暂时无法读取')
     degradeProjectCandidates = false
     await act(async () => byText('重试')!.click())
     await flush()
@@ -272,7 +272,7 @@ describe('找回入口的可发现性与只读', () => {
     await expandOther()
     const [bad, tooNew, big, ok] = rows('unknown')
     expect(bad.disabled).toBe(true)
-    expect(bad.textContent).toContain('读不了')
+    expect(bad.textContent).toContain('无法读取')
     expect(tooNew.disabled).toBe(true)
     expect(tooNew.textContent).toContain('更新版本')
     expect(big.disabled).toBe(true)
@@ -297,7 +297,7 @@ describe('找回入口的可发现性与只读', () => {
     backend.state.candidates.push({ doc_id: 'd_mine', scope: 'project', name: '我的排版' })
     backend.state.failOnce.candidates = 500
     await mount()
-    expect(dialog().textContent).toContain('暂时读不出来')
+    expect(dialog().textContent).toContain('暂时无法读取')
     await act(async () => byText('重试')!.click())
     await flush()
     expect(rows('project')).toHaveLength(1)

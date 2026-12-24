@@ -425,7 +425,7 @@ describe('写回成功的回执', () => {
     stubFetch(200, { ...OK_BODY, post_check: 'size_mismatch' })
     render()
     await confirm()
-    expect(text()).toContain('页面尺寸和预期对不上')
+    expect(text()).toContain('页面尺寸与预期不符')
     expect(text()).toContain('备份')
     expect(text()).not.toContain('开发者')
   })
