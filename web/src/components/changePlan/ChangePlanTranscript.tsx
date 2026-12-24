@@ -15,6 +15,7 @@ import { AssistantNoteBubble } from './AssistantNoteBubble'
 import { BatchGroup } from './BatchGroup'
 import { ChangePlanCard } from './ChangePlanCard'
 import { AnswerBlocks } from './AnswerBlocks'
+import { AnswerBoundary } from './AnswerBoundary'
 import { useLiveAnswer } from './useLiveAnswer'
 import { cp, effectiveStatus, planUndecided, todoScriptCardShown } from './changePlanModel'
 import { ReviewNoteCard } from './ReviewNoteCard'
@@ -68,7 +69,7 @@ export function ChangePlanTurn({
 }: {
   entry: PlanEntry
   latest: boolean
-  /** 对话的最后一项：回答卡跟着图走（`useLiveAnswer`）；更早的回答是当时的记录，不改也不注明 */
+  /** 对话的最后一项、或这张图最近一份可核对的检查清单（`liveChecklistKeys`）：回答卡跟着图走（`useLiveAnswer`）；更早的回答是当时的记录，不改也不注明 */
   live?: boolean
   /** 结构块里可点的东西（ADR 0245）：把一句话当作用户的下一句发出去；不给 = 结构块只显示不可点（调用方只给对话最后一项、且能发送时） */
   onSay?: (text: string, fromOption?: ChangePlanOptionRef) => void
@@ -116,7 +117,22 @@ export function ChangePlanTurn({
         reply ? (
           <div className="animate-settle-in flex flex-col items-start gap-1" data-change-plan-reply>
             {/* 提问回答的结构块（ADR 0245）：后端只在开关开着时给；给了 `onSay` 才可点，否则照样显示、不可点 */}
-            {answer ? <AnswerBlocks answer={answer} changed={changed} onAgain={onSay && asked ? () => onSay(asked) : undefined} onSay={onSay} interactive={!!onSay} panelId={panelOf(entry)?.id} planId={entry.planId} imageSrc={(p) => apiUrlFor(p, entry.pj)} /> : <Markdown text={reply} />}
+            {answer ? (
+              // 卡片画不出来：只有这张卡退回等价的文字；图改过的那句说明照样带上（文字是回答那一刻的，不说「数据已更新」）
+              <AnswerBoundary
+                resetKey={`${entry.planId}:${changed ?? ''}`}
+                fallback={
+                  <>
+                    <Markdown text={reply} />
+                    {changed && <p className="type-meta">{cp(`answer.changed.${changed.startsWith('figure') ? 'figure' : 'standard'}`)}</p>}
+                  </>
+                }
+              >
+                <AnswerBlocks answer={answer} changed={changed} onAgain={onSay && asked ? () => onSay(asked) : undefined} onSay={onSay} interactive={!!onSay} panelId={panelOf(entry)?.id} planId={entry.planId} imageSrc={(p) => apiUrlFor(p, entry.pj)} />
+              </AnswerBoundary>
+            ) : (
+              <Markdown text={reply} />
+            )}
             {/* 两个下一步同一排：写成待办 / 选期刊（agy 审后的同一款安静按钮），都没有就不占行 */}
             {(!entry.todosKey || (noJournal && journalCatalogUi() && JOURNAL_ASK.test(entry.instruction ?? ''))) && (
               <div className="-ml-2.5 flex flex-wrap items-center gap-1" data-change-plan-reply-actions>

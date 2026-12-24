@@ -258,6 +258,7 @@ def test_colormaps_only_with_its_own_switch_and_only_whitelisted_names(monkeypat
                         "steps",
                         "previews",
                         "relations",
+                        "tune_live",
                     )
                 }
             }
@@ -391,8 +392,10 @@ def test_tune_keeps_numbers_and_says_them_in_markdown():
         "say": "按这些数值改",
     }
     assert "**刻度字号**：6 pt → 7 pt" in md and "**线宽**：1.25" in md
-    off, _, _ = ab.clean(raw, tune=False)
-    assert "main" not in off
+    # 开关关着：不出这种卡片，字照样留下
+    off, md, dropped = ab.clean(raw, tune=False)
+    assert off["main"]["kind"] == "text" and "**刻度字号**：6 pt → 7 pt" in md
+    assert dropped == ["main:tune"]
 
 
 def test_sketch_only_known_ids_only_with_text():
@@ -440,3 +443,135 @@ def test_sketch_written_inside_main_is_still_used():
         sketch=True,
     )
     assert out["sketch"] == "sd-sem" and "sketch" not in out["main"]
+
+
+def test_tune_targets_are_all_or_nothing_and_need_their_switch(monkeypatch):
+    good = [{"gid": "a", "prop": "fontsize"}, {"gid": "b", "prop": "fontsize"}]
+
+    def one(targets, live=True):
+        main = {"kind": "tune", "items": [{"label": "字号", "to": 8, "targets": targets}]}
+        out, _, dropped = ab.clean(
+            {"lead": "x", "main": main}, gids=frozenset("ab"), tune=True, tune_live=live
+        )
+        return out["main"]["items"][0].get("targets"), dropped
+
+    assert one([*good, good[0]]) == (good, [])
+    assert one(good, live=False) == (None, [])
+    assert one([good[0], {"gid": "zz", "prop": "fontsize"}]) == (None, ["gid:zz"])
+    assert one(good * 9)[0] is None and one("a")[0] is None and one([{"gid": "a"}])[0] is None
+    monkeypatch.setattr(ab.config, "load", lambda: {})
+    assert ab.TUNE_LIVE_RULE in ab.prompt_rules(), "评测后默认开"
+    monkeypatch.setattr(ab.config, "load", lambda: {"ai": {"answer_blocks": {"tune_live": False}}})
+    assert ab.TUNE_LIVE_RULE not in ab.prompt_rules()
+
+
+def test_tune_targets_one_level_up_count_only_for_a_single_value():
+    row, tg = {"label": "字号", "to": 8}, [{"gid": "a", "prop": "fontsize"}]
+    for n, want in ((1, tg), (2, None)):
+        main = {"kind": "tune", "items": [dict(row) for _ in range(n)], "targets": tg}
+        out, _, _ = ab.clean(
+            {"lead": "x", "main": main}, gids=frozenset("a"), tune=True, tune_live=True
+        )
+        assert [it.get("targets") for it in out["main"]["items"]] == [want] * n
+
+
+# --------------------------------------------------------------------------- 主体画不成卡片：字留下、记一条
+@pytest.mark.parametrize(
+    ("main", "texts", "mark"),
+    [
+        (
+            {"kind": "table", "items": [{"label": "字号", "value": "5 pt"}]},
+            ["字号", "5 pt"],
+            "main:table",
+        ),
+        (
+            {"kind": "table", "rows": [["字号", 5], ["线宽", "0.5 pt"]]},
+            ["字号 | 5", "线宽 | 0.5 pt"],
+            "main:table",
+        ),
+        ({"kind": "explain", "text": "很长的解释"}, ["很长的解释"], "main:explain"),
+        ({"text": "漏写了种类"}, ["漏写了种类"], "main:dict"),
+        ("直接写成一段话", ["直接写成一段话"], "main:str"),
+        ([{"label": "字号", "value": "5 pt"}, "线太细"], ["字号", "5 pt", "线太细"], "main:list"),
+        (
+            {"kind": "tune", "items": [{"label": "字号", "to": "七号"}]},
+            ["字号", "七号"],
+            "main:tune",
+        ),
+        (
+            {"kind": "ask", "fields": [{"label": "栏宽", "options": "单栏或双栏"}]},
+            ["栏宽"],
+            "main:ask",
+        ),
+        (
+            {"kind": "palettes", "items": [{"name": "蓝橙", "why": "分得清"}]},
+            ["蓝橙", "分得清"],
+            "main:palettes",
+        ),
+        ({"kind": "steps", "items": ["只有一步"]}, ["只有一步"], "main:steps"),
+    ],
+)
+def test_a_body_that_cannot_be_a_card_keeps_its_words(main, texts, mark):
+    a, md, dropped = ab.clean({"lead": "结论。", "main": main})
+    assert a["lead"] == "结论。" and a["main"]["kind"] == "text"
+    for s in texts:
+        assert s in a["main"]["text"].replace("**", "") and s in md.replace("**", "")
+    assert dropped == [mark]
+
+
+def test_loose_body_never_shows_machine_fields_or_invented_items():
+    main = {
+        "kind": "table",
+        "items": [{"label": "字号", "gid": "ax0.t", "prop": "fontsize", "say": "改字号"}],
+    }
+    _, md, _ = ab.clean({"lead": "x", "main": main})
+    assert "字号" in md and not any(s in md for s in ("ax0.t", "fontsize", "改字号"))
+    # 编造的配色画不出也叫不出名字：照旧整项去掉；「程序算数」的主体不收模型自己写的数字
+    for bad in (
+        {"kind": "palettes", "items": [{"id": "nope", "why": "色盲安全"}]},
+        {"kind": "vision"},
+        {"kind": "fit", "items": [{"label": "单栏", "value": "4.5 pt"}]},
+    ):
+        a, md, dropped = ab.clean({"lead": "x", "main": bad})
+        assert a == {"lead": "x"} and md == "x" and not any(d.startswith("main:") for d in dropped)
+
+
+def test_plain_string_items_and_numeric_values_stay_on_the_card():
+    a, md, dropped = ab.clean(
+        {
+            "lead": "x",
+            "main": {"kind": "checks", "items": ["线太细", {"label": "字号", "value": 5}]},
+        }
+    )
+    assert a["main"]["items"] == [{"label": "线太细", "value": ""}, {"label": "字号", "value": "5"}]
+    assert "1. **线太细**\n2. **字号**：5" in md and not dropped
+    a, _, _ = ab.clean(
+        {"lead": "x", "main": {"kind": "options", "items": ["移到图外", {"detail": "移到左上角"}]}}
+    )
+    assert [o["title"] for o in a["main"]["items"]] == ["移到图外", "移到左上角"]
+
+
+def test_loose_body_without_a_lead_is_not_split_into_a_conclusion():
+    a, _, _ = ab.clean({"main": ["字号太小", "线太细"]})
+    assert a == {"lead": "", "main": {"kind": "text", "text": "- 字号太小\n- 线太细"}}
+
+
+@pytest.mark.parametrize("answer", ["直接写成一段话。", ["一条"], {"text": "漏了外层"}])
+def test_an_answer_without_its_wrapper_reaches_the_user_unless_there_is_a_reply(answer):
+    word = (
+        answer
+        if isinstance(answer, str)
+        else (answer[0] if isinstance(answer, list) else "漏了外层")
+    )
+    p = cp.validate_proposal(
+        {"answer": answer}, _manifest(), comment_ids={"a1"}, advice=True, blocks=True
+    )
+    assert word in p["reply"] and p["unhandled"] == []
+    p = cp.validate_proposal(
+        {"intent": "question", "answer": answer, "reply": "模型写的整段"},
+        _manifest(),
+        comment_ids={"a1"},
+        advice=True,
+        blocks=True,
+    )
+    assert p["reply"] == "模型写的整段" and "answer" not in p

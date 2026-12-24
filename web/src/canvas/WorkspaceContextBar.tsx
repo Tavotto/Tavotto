@@ -13,6 +13,7 @@ import { engineLabel, roleName } from '@/components/inspector/roles/registry'
 import { reasonText, statusLabel } from '@/lib/readinessText'
 import { useCanEditPanel, useChartOpening } from '@/lib/panelEditability'
 import { useAssetStore } from '@/store/assetStore'
+import { figuresOf } from '@/lib/figuresOf'
 import { useDocumentStore } from '@/store/documentStore'
 import { useProjectReadinessStore } from '@/store/projectReadinessStore'
 import { usePanelDisplayManifest } from '@/store/renderStore'
@@ -235,7 +236,7 @@ export function WorkspaceContextBar() {
           )}
           {/* 多图排版里的图内编辑：拖边改图幅 / ⌥ 拖边改导出留白只在单图编辑里有（ADR 0161），这里给一个去处（#3004）。
               不是出口（出口仍只有左端那一颗），所以是次要的 ghost 钮，右端、不进面包屑 */}
-          {editingHere && !fastEdit && !isolating && panel && (
+          {editingHere && !fastEdit && !isolating && panel && figuresOf(objects).length >= 2 && (
             <>
               <Sep />
               <Button

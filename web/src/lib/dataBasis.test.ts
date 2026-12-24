@@ -18,6 +18,16 @@ describe('basisOf：主句', () => {
     expect(basisOf({ title_code: 'grouped_bar', values, facts: facts({ rows: 5, drawn: 5 }) })!.main).toEqual([{ key: 'rowsBars', values: { n: 5, k: 3 } }])
   })
 
+  it('几个系列各带误差列：每行 K 个点 / K 根柱，误差来源写表里真有的列名；只有一个系列照旧', () => {
+    const values = { y: ['A', 'B'] }
+    const error_columns = [{ column: 'A_SD' }, { column: 'B_SD' }]
+    const pts = basisOf({ title_code: 'points_err', values, error_columns, facts: facts({ rows: 5, drawn: 5 }) })!
+    expect(pts.main).toEqual([{ key: 'rowsMulti', values: { n: 5, k: 2 } }])
+    expect(pts.errColumn).toEqual({ key: 'errColumns', values: { columns: ['A_SD', 'B_SD'] } })
+    expect(basisOf({ title_code: 'bar_err', values, error_columns, facts: facts({ rows: 5, drawn: 5 }) })!.main).toEqual([{ key: 'rowsBars', values: { n: 5, k: 2 } }])
+    expect(basisOf({ title_code: 'points_err', values: { y: ['A'] }, error_column: 'A_SD', facts: facts({ rows: 5, drawn: 5 }) })!.main).toEqual([{ key: 'rowsErr', values: { drawn: 5 } }])
+  })
+
   it('热图：不给依据行', () => {
     expect(basisOf({ title_code: 'heatmap', values: { y: ['s1', 's2', 's3', 's4'] }, facts: facts({ rows: 7, drawn: 7 }) })).toBeNull()
     for (const code of ['heatmap_corr', 'heatmap_square']) expect(basisOf({ title_code: code, values: { y: ['a', 'b', 'c'] }, facts: facts({ rows: 3, drawn: 3 }) })).toBeNull()

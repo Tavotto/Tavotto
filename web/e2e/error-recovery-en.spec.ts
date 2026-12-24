@@ -152,6 +152,13 @@ test('render 失败（脚本抛异常）：英文报错 + 重试按钮，画布�
   await placeAndEdit(page)
 
   const panel = page.getByLabel('Right panel', { exact: true })
+  // 右下角的卡说全了原因时，属性栏不再重复；关掉卡，属性栏照旧显示
+  const card = page.locator('[data-render-failure-card]')
+  await expect(card).toHaveCount(1, { timeout: 120_000 })
+  await expect(card.locator('[data-render-failure-body]')).toContainText(/RuntimeError|boom from e2e/)
+  await expect(card.getByRole('button', { name: /Retry|Try again/i })).toHaveCount(1)
+  await expectNoCjk(card, 'render-crash 卡片')
+  await card.locator('[data-render-failure-close]').click()
   // ErrorBlock：错误 + 可展开的 traceback + 重试
   await expect(panel.getByText(/RuntimeError|boom from e2e|failed/i).first()).toBeVisible({
     timeout: 120_000,
