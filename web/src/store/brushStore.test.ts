@@ -17,7 +17,7 @@ import { useLicenseStore } from './licenseStore'
 import { useProfileStore } from './profileStore'
 import { useRenderStore } from './renderStore'
 
-type Reply = { rev: number; manifest: Manifest; svg: string }
+type Reply = { rev: number; manifest: Manifest; svg?: string; preview?: { mode: 'raster'; reason: string } }
 const calls: { file: string; overrides: PanelOverride[]; ok: (r: Reply) => void; no: (e: Error) => void }[] = []
 const patch = vi.fn()
 const specfix = vi.fn()
@@ -37,10 +37,10 @@ const record = (items: BrushItem[], revision = 1): ProfileRecord =>
   ({ id: 'b1', kind: 'brush', revision, display_name: '投稿', data: { items } }) as unknown as ProfileRecord
 
 /** 引擎按这次的 override 画完 */
-async function reply(n = 0, x = 0) {
+async function reply(n = 0, x = 0, raster = false) {
   const c = calls.splice(n, 1)[0]
   const value = (c.overrides.find((o) => o.prop === 'linewidth')?.value ?? 1) as number
-  c.ok({ rev: 1, svg: '<svg/>', manifest: { stem: c.file, size_mm: [40, 30], elements: [{ gid: 'l', role: 'line', label: '曲线', bbox: [x, 0, 1, 1], draggable: false, editable: [{ prop: 'linewidth', type: 'number', value }, { prop: 'alpha', type: 'number', value: 1 }] }] } as unknown as Manifest })
+  c.ok({ rev: 1, ...(raster ? { preview: { mode: 'raster' as const, reason: 'complexity' } } : { svg: '<svg/>' }), manifest: { stem: c.file, size_mm: [40, 30], elements: [{ gid: 'l', role: 'line', label: '曲线', bbox: [x, 0, 1, 1], draggable: false, editable: [{ prop: 'linewidth', type: 'number', value }, { prop: 'alpha', type: 'number', value: 1 }] }] } as unknown as Manifest })
   await settle()
 }
 const settle = async () => {
@@ -415,6 +415,14 @@ describe('套用到整张画布 / 整份排版', () => {
     }
     expect(outcomeText(s().outcome!)).toBe('未能读取「a」、「b」，未作修改')
     expect(past()).toBe(0)
+  })
+
+  it('别的画布上的栅格预览图（没挂位图）：按这一版自己的元素表写，不等超时', async () => {
+    const other = second()
+    await start('layout')
+    while (calls.length) await reply(0, 0, true)
+    expect(away(other)).toMatchObject([{ gid: 'l', prop: 'linewidth', value: 2 }])
+    expect(outcomeText(s().outcome!)).toBe('已应用于 3 张图，共 3 处')
   })
 
   it('读过的图又被改了：重读那一张再写，用户的改动还在', async () => {

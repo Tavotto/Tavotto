@@ -24,6 +24,7 @@ import { useDocumentStore } from './documentStore'
 import { finishActiveGesture, hasActivePointerGesture, subscribeGestureCoordinator } from './gestureCoordinator'
 import { isNativePanel } from './issueFixActions'
 import { licenseHas, useLicenseStore } from './licenseStore'
+import { useMountedPngStore } from './mountedPngStore'
 import { useProfileStore } from './profileStore'
 import { requestRender } from './renderScheduler'
 import { exactPanelManifest, exactPanelRender, renderKeyOf, useRenderStore } from './renderStore'
@@ -156,6 +157,17 @@ function aliveNow(): () => boolean {
   }
 }
 
+/**
+ * 这张图此刻版本的元素表。挂着同一版位图的图认位图那一份（`exactPanelManifest`）；
+ * 没挂着的（别的画布、没在画的图）认精确渲染自己那份——栅格预览与矢量图被内存预算清掉的图
+ * 在 `exactPanelManifest` 里要有挂载的位图才给，画布外永远等不到。
+ */
+function manifestOf(panel: PanelObject): Manifest | null {
+  const render = useRenderStore.getState()
+  if (useMountedPngStore.getState().byPanel[panel.id]?.key === renderKeyOf(panel)) return exactPanelManifest(render, panel)
+  return exactPanelRender(render, panel)?.manifest ?? null
+}
+
 /** 等到这张图此刻的样子有精确元素表。等待期间它又变了（撤销、改字）就按新的样子再请求一次 */
 function untilReadable(target: Target, alive: () => boolean): Promise<boolean> {
   return new Promise((resolve) => {
@@ -174,7 +186,7 @@ function untilReadable(target: Target, alive: () => boolean): Promise<boolean> {
         const panel = alive() ? panelOf(target) : null
         if (!panel) return finish(false)
         const render = useRenderStore.getState()
-        if (exactPanelManifest(render, panel)) return finish(true)
+        if (manifestOf(panel)) return finish(true)
         const key = renderKeyOf(panel)
         if (key !== asked) {
           asked = key
@@ -185,7 +197,7 @@ function untilReadable(target: Target, alive: () => boolean): Promise<boolean> {
       }
     }
     const timer = setTimeout(() => finish(false), READ_MS)
-    const unsubs = [useRenderStore.subscribe(check), useDocumentStore.subscribe(check), useBrushStore.subscribe(check)]
+    const unsubs = [useRenderStore.subscribe(check), useMountedPngStore.subscribe(check), useDocumentStore.subscribe(check), useBrushStore.subscribe(check)]
     check()
   })
 }
@@ -231,7 +243,7 @@ async function readFigure(target: Target, alive: () => boolean): Promise<Reading
     await settleGestures(alive)
     if (!alive()) return null
     const panel = panelOf(target)
-    const manifest = panel && exactPanelManifest(useRenderStore.getState(), panel)
+    const manifest = panel && manifestOf(panel)
     if (panel && manifest && panel === before) return { panel, manifest, source: sourceOf(panel) }
   }
   return null
