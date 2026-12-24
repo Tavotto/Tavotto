@@ -339,6 +339,18 @@
     "timeout": "超时"
   },
   "tabLabel": "助手",
+  "draw": {
+    "entry": "绘制机理图",
+    "entryEarly": "绘制机理图 · {{pro}} 超前体验",
+    "title": "想画一张什么图？",
+    "hint": "写下主题与要点，推荐选用智能程度较高的模型。",
+    "placeholder": "例如：锂离子电池充放电时，离子与电子的流向",
+    "ownAi": "{{agent}} 暂不支持绘制机理图，请使用你的 AI 订阅。",
+    "useOther": "改用 {{name}}",
+    "cardTitle": "机理图",
+    "cardSummary": "每个部分都可以继续修改",
+    "cardApplied": "已放入画布"
+  },
   "dataChat": {
     "cards": {
       "made": "已新建，并已在画布上打开。",
@@ -627,6 +639,10 @@
       "skip_other": "不画这 {{count}} 行",
       "extract": "只用里面的数字"
     },
+    "blocks": {
+      "lead_other": "这张工作表里有 {{count}} 块数据可以绘图，请选择一块。",
+      "row": "数据块"
+    },
     "reading": {
       "groups": "每列是一组",
       "first_result": "以「{{column}}」为纵轴",
@@ -739,6 +755,10 @@
         "title": "热图",
         "why": "行与列是同一组对象，每格以颜色表示两者之间的数值。"
       },
+      "forest": {
+        "title": "森林图",
+        "why": "每行表示一个对象，方块为估计值，横线为表中给出的置信区间。"
+      },
       "hist": {
         "title": "直方图",
         "why": "看这个量集中在哪、散得多开。"
@@ -831,6 +851,7 @@
       "heading": "数据",
       "fileMeta": "{{rows}} 行 · {{columns}} 列",
       "sheets_other": "{{count}} 张工作表",
+      "blocks_other": "{{count}} 块数据",
       "unsure": "没认准",
       "unreadable": "读不了",
       "unread": "没读",
@@ -1227,6 +1248,7 @@
       "confirm": "确定",
       "usePalette": "把配色换成 {{name}}（{{colors}}）",
       "useColormap": "把色条的色带换成 {{name}}",
+      "tuneStop": "取消预览",
       "tuneSample": "字",
       "tuneDown": "减小",
       "tuneUp": "增大",

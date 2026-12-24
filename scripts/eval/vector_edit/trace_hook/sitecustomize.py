@@ -50,6 +50,15 @@ def _write(row: dict) -> None:
 def _wrap(orig):
     def traced(*args, **kwargs):
         t0 = time.time()
+        said = []  # 模型原样写的（校验、改写之前）：查「没有画」「写法不对」时要看它
+        check = kwargs.get("validate")
+        if callable(check):
+
+            def keep(obj):
+                said.append(json.loads(json.dumps(obj, ensure_ascii=False, default=str)))
+                return check(obj)
+
+            kwargs["validate"] = keep
         res = orig(*args, **kwargs)
         try:
             limits = kwargs.get("limits")
@@ -63,6 +72,7 @@ def _wrap(orig):
                 "system": kwargs.get("system"),
                 "user": kwargs.get("user"),
             }
+            row["said"] = said
             row["result"] = {k: getattr(res, k, None) for k in _RESULT_FIELDS}
             _write(row)
         except Exception:  # noqa: BLE001

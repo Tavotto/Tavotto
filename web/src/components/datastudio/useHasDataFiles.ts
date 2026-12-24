@@ -27,7 +27,7 @@ export function useHasDataFiles(): boolean {
 
 /** 这一份有没有可能点开出图：文本表读不了、工作簿每张表都读不了的不算；没读到结论的（超出读取预算 / 旧后端）算 */
 const mayOpen = (e: AiDataFileEntry): boolean =>
-  e.sheets?.length ? e.sheets.some((s) => s.status !== 'unreadable') : e.table?.status !== 'unreadable'
+  e.sheets?.length ? e.sheets.some((s) => s.status !== 'unreadable' || !!s.blocks) : e.table?.status !== 'unreadable'
 
 /**
  * 「先停在数据页签、画布改说数据」的判据：有数据文件，且至少一份可能点开出图。清单按后缀收文件，只有依赖清单

@@ -184,6 +184,44 @@ def test_first_worker_svg_preserves_first_native_svg_and_repeated_renders(tmp_pa
     assert {path: path.read_bytes() for path in untouched} == untouched
 
 
+@pytest.mark.parametrize("order", [("pdf", "png"), ("png", "pdf"), ("svg", "pdf", "png")])
+def test_several_saves_keep_the_margins_of_the_defining_file(tmp_path, order):
+    """`for ext in ("pdf", "png"): fig.savefig(...)`: the canvas is the file it is compared with.
+
+    Every save the script made ran one more layout pass, so its files differ from each
+    other. The defining file (same format as the original on disk) decides the count.
+    """
+    record = "".join(
+        f"fig.savefig('{STEM}.{ext}')\nseen.append(('{ext}', list(ax.get_position().bounds)))\n"
+        for ext in order
+    )
+    source = CREATE + "seen = []\n" + record
+    (tmp_path / SCRIPT_NAME).write_text(source, encoding="utf-8")
+    seen = json.loads(
+        _run(
+            "import json, runpy\n"
+            "print(json.dumps(runpy.run_path('figure.py', run_name='__main__')['seen']))\n",
+            tmp_path,
+        )
+        .strip()
+        .splitlines()[-1]
+    )
+    lefts = [bounds[0] * 360 for _, bounds in seen]
+    assert max(lefts) - min(lefts) > 1, "Fixture must show the extra layout passes"
+    with _worker(tmp_path) as worker:
+        x0, y0, x1, y1 = _axes_box(_svg(worker))
+        _svg(worker, [{"gid": "axes_0.ylabel", "prop": "fontsize", "value": 22}])
+        assert _axes_box(_svg(worker, [])) == pytest.approx((x0, y0, x1, y1), abs=TOL_PT)
+    left, bottom, width, height = dict(seen)["pdf"]
+    expected = (
+        left * 360,
+        (1 - bottom - height) * 230.4,
+        (left + width) * 360,
+        (1 - bottom) * 230.4,
+    )
+    assert (x0, y0, x1, y1) == pytest.approx(expected, abs=0.1)
+
+
 EDITS = [
     pytest.param([{"gid": "axes_0.ylabel", "prop": "fontsize", "value": 22}], id="fontsize"),
     pytest.param(
@@ -297,9 +335,9 @@ plt.close(fig)
 original_stabilize = pathgeom.stabilize_captured_layouts
 original_engine = fig.get_layout_engine()
 original_execute = original_engine.execute
-def checked_stabilize(capture, calls, passthrough=(), *, ordered_axes):
+def checked_stabilize(capture, calls, passthrough=(), **options):
     assert id(fig) in passthrough, 'The actual file-object save was not recorded'
-    result = original_stabilize(capture, calls, passthrough, ordered_axes=ordered_axes)
+    result = original_stabilize(capture, calls, passthrough, **options)
     assert fig.get_layout_engine() is original_engine
     assert original_engine.execute == original_execute
     return result

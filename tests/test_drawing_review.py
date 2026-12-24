@@ -332,8 +332,9 @@ def test_structured_never_sends_to_cli_or_text_only_models(monkeypatch):
 def test_images_possible_knows_subscriptions_and_text_only_models():
     from tavotto.engine import ai_connections
 
-    sub = next(iter(ai_connections.SUBSCRIPTIONS))
-    assert cp.images_possible({"connection": sub}) is False
+    assert set(ai_connections.SUBSCRIPTIONS) == {"sub:codex", "sub:claude"}
+    assert cp.images_possible({"connection": "sub:codex"}) is False
+    assert cp.images_possible({"connection": "sub:claude"}) is True
     assert cp.images_possible({"connection": "k1", "model": "deepseek-chat"}) is False
     assert cp.images_possible({"connection": "k1", "model": "gpt-5"}) is True
     assert cp.images_possible(None) is True
@@ -728,3 +729,40 @@ def test_an_object_that_cannot_convert_blocks_the_screenshot_instead_of_vanishin
         out["review"]["render"] == "unfaithful:unconvertible_object"
         and out["screenshots_sent"] is False
     )
+
+
+def test_claude_login_gets_the_picture_through_stdin():
+    """Claude 订阅登录：图与文字从 stdin 一起送（不进 argv、不落盘），回来的是一行一个事件。"""
+    import json
+
+    from tavotto.engine import ai_agents
+    from tavotto.engine.agent_runner import media
+
+    agent = ai_agents.get_agent("claude")
+    img = media.Image("image/png", "QUJD", "改后画布")
+    ctx = dict(
+        argv=["claude"], system="s", user="看图", model="claude-opus-5-6", cwd="w", aux_dir="a"
+    )
+    spec = agent.build_structured_command(ai_agents.StructuredRunContext(**ctx, images=(img,)))
+    assert "QUJD" not in " ".join(spec.argv) and not spec.files
+    said = json.loads(spec.stdin)["message"]["content"]
+    assert said[0]["source"]["data"] == "QUJD" and said[1] == {"type": "text", "text": "看图"}
+    lines = [{"type": "system"}, {"type": "assistant"}, {"type": "result", "result": '{"a": 1}'}]
+    out = "\n".join(json.dumps(x) for x in lines)
+    assert agent.parse_structured_output(out, None, 0).text == '{"a": 1}'
+    plain = agent.build_structured_command(ai_agents.StructuredRunContext(**ctx))
+    assert plain.stdin == "看图" and "stream-json" not in plain.argv
+
+
+def test_the_draw_entry_does_not_accept_the_built_in_ai(env, monkeypatch):  # noqa: F811
+    """「绘制机理图」不支持内置 AI：直接请用户换连接，不退回免费画法凑一张；普通改图照旧能用内置 AI。"""
+    m, client, _proj, _model, _tmp = env
+    seq = SeqModel()
+    monkeypatch.setattr(cp, "_CALL", seq)
+    monkeypatch.setattr(m.engine_drawhost, "licensed", lambda: True)
+    monkeypatch.setattr(m.engine_changeplan, "uses_hosted", lambda selection: True)
+    body = {"canvas": _canvas(), "instruction": "画一张泵的示意图"}
+    r = client.post("/api/vector-edit/plan", json={**body, "draw": True})
+    assert (r.status_code, r.get_json()["code"]) == (409, "change_plan_unsupported_connection")
+    assert seq.calls == []
+    assert client.post("/api/vector-edit/plan", json=body).status_code == 202
