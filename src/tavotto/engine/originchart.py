@@ -6483,6 +6483,13 @@ def _read_layer(
         if layout is not None:
             layout["archived_annotations"] = True
         legend_name = None
+    if legend_name and rotations.get(legend_name):
+        # Origin turns the whole key, samples included; it is not drawn here.
+        if not opju.sparse(raw, text_locations[legend_name][1][0], 41)[40] & 16:
+            raise OriginFormatError("Unsupported rotated Origin legend")
+        # Offering a hidden one for re-display would draw it upright.
+        texts = {key: value for key, value in texts.items() if key != legend_name}
+        legend_name = None
     if legend_name is not None:
         text, box, size, border, _ = texts[legend_name]
         legend_payload, legend_header = text_locations[legend_name]
@@ -6706,9 +6713,6 @@ def _read_layer(
         remember("axes_0.legend", "visible", legend_header, 40, "object_visible")
         if opju.sparse(raw, legend_header[0], 41)[40] & 16:
             patch("axes_0.legend", "visible", False)
-        elif rotations.get(legend_name):
-            # Origin turns the whole key, samples included; it is not drawn here.
-            raise OriginFormatError("Unsupported rotated Origin legend")
         # Projected scatter, grouped scatter and line/symbol keys share the native text box.
         native_anchor = anchors_by_name.get(legend_name)
         plot_types = {curve[0][76] for curve in curves}

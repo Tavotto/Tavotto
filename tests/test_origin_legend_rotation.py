@@ -59,6 +59,31 @@ def test_a_legend_rotated_in_an_older_project_is_refused(name):
         _import(turned)
 
 
+@pytest.mark.parametrize("name", ["fmri", "iris", "penguins_density", "tips"])
+def test_a_hidden_rotated_legend_opens_without_offering_it_again(project, name):
+    client, _ = project
+    raw = (FIXTURES / f"{name}.opju").read_bytes()
+    aid, page = import_origin_page(client, f"{name}.opju", raw)
+    hide = dict(gid="axes_0.legend", prop="visible", value=False)
+    patches = [*page["overrides"], hide]
+    hot = _render(client, page["chart"], patches, file=aid)
+    res = post_origin_copy(client, aid, page, chart=page["chart"], patches=patches, render=hot)
+    assert res.status_code == 201, res.get_json()
+    copied = read_origin_copy(res.get_json())
+    fields = _import(copied)
+    assert ("axes_0.legend", "visible") in fields
+
+    turned = _turned(copied, fields["axes_0.legend.texts_0", "text"][0])
+    assert not [key for key in _import(turned) if key[0].startswith("axes_0.legend")]
+    tid, cold = import_origin_page(client, f"{name}.opju", turned, statuses=(200, 201))
+    # Its native text must not surface as a figure note either.
+    before = import_origin_page(client, f"{name}.opju", copied, statuses=(200, 201))[1]
+    notes = [len(p["chart"]["model"].get("annotations", [])) for p in (before, cold)]
+    assert notes[0] == notes[1]
+    svg = _render(client, cold["chart"], cold["overrides"], file=tid)["svg"]
+    assert 'id="axes_0.legend"' not in svg
+
+
 def test_a_hidden_sector_legend_stays_hidden_and_can_be_shown_again(project):
     client, _ = project
     raw = (FIXTURES / "originlab/gcirbar.opju").read_bytes()
