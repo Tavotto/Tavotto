@@ -82,7 +82,7 @@ function ExactPatchSizeControls({ panel, element }: { panel: PanelObject; elemen
   const modified = !!effectiveOverride(panel.overrides, element.gid, 'size_frac')
 
   return (
-    <div data-patch-size-block className="flex flex-col gap-1.5">
+    <div data-patch-size-block title={t('element.patchSizeHint')} className="flex flex-col gap-1.5">
       <GroupHead meta={modified ? (
         <span data-patch-size-reset>
           <ResetChip label={t('element.patchSizeHead')} onReset={() => clearOverride(panel.id, element.gid, 'size_frac')} />
@@ -106,7 +106,6 @@ function ExactPatchSizeControls({ panel, element }: { panel: PanelObject; elemen
           onScrubStart={begin} onScrubEnd={() => finish(false)} onScrubCancel={() => finish(true)}
         />
       </Grid2>
-      <p className="text-xs leading-relaxed text-ink-3">{t('element.patchSizeHint')}</p>
     </div>
   )
 }
