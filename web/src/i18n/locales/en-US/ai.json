@@ -666,6 +666,18 @@
       "split": "Grouped by file + “{{column}}”",
       "by_file": "Grouped by file only"
     },
+    "gallery": {
+      "browse": "Browse gallery",
+      "title": "Gallery",
+      "useMine": "Use my data",
+      "back": "Back",
+      "sample": "Sample data",
+      "blandAltman": {
+        "title": "Bland-Altman plot",
+        "why": "Each dot is the difference within one pair; lines are the bias and limits of agreement given in your table."
+      },
+      "notFit": "This table does not suit “{{name}}”, so the recommended figure is shown."
+    },
     "candidate": {
       "points_mean": {
         "title": "Points + mean",

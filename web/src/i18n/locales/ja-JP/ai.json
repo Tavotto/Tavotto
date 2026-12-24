@@ -634,6 +634,18 @@
       "split": "ファイルと“{{column}}”でグループ分け",
       "by_file": "ファイルのみでグループ分け"
     },
+    "gallery": {
+      "browse": "ギャラリーを見る",
+      "title": "ギャラリー",
+      "useMine": "自分のデータを使う",
+      "back": "戻る",
+      "sample": "サンプルデータ",
+      "blandAltman": {
+        "title": "Bland-Altman プロット",
+        "why": "点は各ペアの差、横線は表にあるバイアスと一致限界を示します。"
+      },
+      "notFit": "この表は「{{name}}」に適していないため、おすすめの図を表示しています。"
+    },
     "candidate": {
       "points_mean": {
         "title": "データ点 + 平均値",

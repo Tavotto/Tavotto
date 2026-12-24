@@ -983,6 +983,18 @@ export default interface Resources {
       "feedback": {
         "entry": "反馈绘图问题"
       },
+      "gallery": {
+        "back": "返回",
+        "blandAltman": {
+          "title": "Bland-Altman 图",
+          "why": "圆点为每对测量的差值，横线为表中给出的偏倚与一致性界限。"
+        },
+        "browse": "浏览图库",
+        "notFit": "这张表不适合画成「{{name}}」，已显示推荐的画法。",
+        "sample": "示例数据",
+        "title": "图库",
+        "useMine": "使用我的数据"
+      },
       "glyphGap": "图中部分文字缺少可用字体，将显示为方框。",
       "groupLevels": {
         "filter": "筛选",
