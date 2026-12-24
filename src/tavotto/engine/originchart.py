@@ -211,15 +211,9 @@ def _sector_legend(raw, notes, series, columns, *, unit, page, frame_rect, scale
     location = notes.locations["Legend"]
     anchor = notes.anchors.get("Legend")
     font = notes.families.get("Legend")
-    rotation = notes.rotations.get("Legend")
-    if (
-        not anchor
-        or anchor[0] not in (0, 2, 8)
-        or rotation
-        or border != 128
-        or font is None
-        or size <= 0
-    ):
+    if notes.rotations.get("Legend") and not opju.sparse(raw, location[1][0], 41)[40] & 16:
+        raise OriginFormatError("Unsupported rotated Origin legend")
+    if not anchor or anchor[0] not in (0, 2, 8) or border != 128 or font is None or size <= 0:
         return None
     word, header = location
     brush = _title_style(raw, word)
@@ -6706,6 +6700,9 @@ def _read_layer(
         remember("axes_0.legend", "visible", legend_header, 40, "object_visible")
         if opju.sparse(raw, legend_header[0], 41)[40] & 16:
             patch("axes_0.legend", "visible", False)
+        elif rotations.get(legend_name):
+            # Origin turns the whole key, samples included; it is not drawn here.
+            raise OriginFormatError("Unsupported rotated Origin legend")
         # Projected scatter, grouped scatter and line/symbol keys share the native text box.
         native_anchor = anchors_by_name.get(legend_name)
         plot_types = {curve[0][76] for curve in curves}
