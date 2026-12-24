@@ -336,10 +336,10 @@
     "count_one": "{{count}} Element",
     "count_other": "{{count}} Elemente",
     "deleteCopy": "Kopie löschen",
-    "noPanelTitle": "Wählen Sie eine bearbeitbare Abbildung aus, um ihre Elemente zu sehen",
+    "noPanelTitle": "Keine bearbeitbare Abbildung ausgewählt",
     "noEditableTitle": "Noch keine bearbeitbare Abbildung auf der Zeichenfläche",
     "noEditableHint": "Nur bei vom Skript erzeugten Abbildungen lassen sich die einzelnen Objekte bearbeiten",
-    "locateEditable": "Bearbeitbare Abbildung auswählen"
+    "locateEditable": "Auswählen"
   },
   "fastEdit": {
     "added": "{{name}} zur Zeichenfläche hinzugefügt",
@@ -2178,7 +2178,7 @@
     "selectAll": "Alles auswählen",
     "rulers": "Lineale",
     "grid": "Raster",
-    "safeArea": "Sicherheitsbereich"
+    "safeArea": "Sicherheitsabstand"
   },
   "restore": {
     "autoAdopted": "Das auf diesem Computer gefundene Layout „{{name}}“ wurde geöffnet",

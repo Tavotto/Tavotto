@@ -349,10 +349,10 @@
     "count_many": "{{count}} elementos",
     "count_other": "{{count}} elementos",
     "deleteCopy": "Excluir cópia",
-    "noPanelTitle": "Selecione uma figura editável para ver seus elementos",
+    "noPanelTitle": "Nenhuma figura editável selecionada",
     "noEditableTitle": "Ainda não há figuras editáveis na prancheta",
     "noEditableHint": "Somente figuras geradas por script permitem editar seus objetos",
-    "locateEditable": "Selecionar uma figura editável"
+    "locateEditable": "Selecionar uma"
   },
   "fastEdit": {
     "added": "Adicionado à prancheta: {{name}}",
@@ -2271,7 +2271,7 @@
     "selectAll": "Selecionar tudo",
     "rulers": "Réguas",
     "grid": "Grade",
-    "safeArea": "Área de segurança"
+    "safeArea": "Margem de segurança"
   },
   "restore": {
     "autoAdopted": "Layout “{{name}}” encontrado neste computador e aberto",

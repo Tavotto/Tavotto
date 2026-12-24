@@ -323,10 +323,10 @@
     "unsupportedTip": "{{title}}はまだサポートされていません：{{reason}}",
     "count_other": "{{count}} 個の要素",
     "deleteCopy": "コピーを削除",
-    "noPanelTitle": "編集可能な図を選択すると、その要素が表示されます",
+    "noPanelTitle": "編集可能な図が選択されていません",
     "noEditableTitle": "キャンバスに編集可能な図はまだありません",
     "noEditableHint": "スクリプトで生成された図のみ、図内のオブジェクトを編集できます",
-    "locateEditable": "編集可能な図を選択"
+    "locateEditable": "図を選択"
   },
   "fastEdit": {
     "added": "{{name}} をキャンバスに追加しました",
@@ -713,12 +713,12 @@
     "settings": "設定",
     "short": {
       "elements": "要素",
-      "outline": "アウトライン",
+      "outline": "構成",
       "assets": "素材",
       "problems": "問題",
       "settings": "設定",
       "style": "スタイル",
-      "workspace": "プロジェクト",
+      "workspace": "フォルダ",
       "data": "データ",
       "pro": "{{pro}}"
     },
@@ -2085,7 +2085,7 @@
     "selectAll": "すべてを選択",
     "rulers": "定規",
     "grid": "グリッド",
-    "safeArea": "セーフエリア"
+    "safeArea": "セーフマージン"
   },
   "restore": {
     "autoAdopted": "このコンピューターで見つかったレイアウト“{{name}}”を開きました",

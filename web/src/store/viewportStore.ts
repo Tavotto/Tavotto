@@ -60,6 +60,9 @@ interface ViewportState {
   zoomBy: (factor: number) => void
   /** 适应取景要给底部浮动工具条让出的高度（px；0 = 不让）。取景算法只有 `fitTarget` 一处，各入口都走它 */
   setFitBottomClear: (px: number) => void
+  /** 顶部浮条（`WorkspaceContextBar`）占着时，适应取景的上边距不小于它 */
+  setFitTopClear: (px: number) => void
+  fitTopClear: number
   /** 此刻的让位高度 */
   fitBottomClear: number
   /** 瞬时 fit：初始化、切画布、载入文档这类「不是用户在看着的一步」 */
@@ -230,7 +233,7 @@ function fitInstant(set: Setter, get: Getter, frame: NonNullable<typeof lastFit>
     return
   }
   const { x, y, pageW, pageH, padding } = frame
-  const target = fitTarget(viewW, viewH, pageW, pageH, padding, x, y, get().fitBottomClear)
+  const target = fitTarget(viewW, viewH, pageW, pageH, padding, x, y, get().fitBottomClear, get().fitTopClear)
   set({ ...target, fitted: true, readoutZoom: target.zoom, readoutRolls: false })
 }
 
@@ -244,7 +247,7 @@ function fitTweened(set: Setter, get: Getter, frame: NonNullable<typeof lastFit>
   }
   set({ fitted: true })
   const { x, y, pageW, pageH, padding } = frame
-  animateTo(set, get, fitTarget(s.viewW, s.viewH, pageW, pageH, padding, x, y, s.fitBottomClear))
+  animateTo(set, get, fitTarget(s.viewW, s.viewH, pageW, pageH, padding, x, y, s.fitBottomClear, s.fitTopClear))
 }
 
 /**
@@ -261,7 +264,10 @@ export const TOOLBAR_FIT_CLEARANCE = 60
  */
 export const NOTICE_FIT_ROOM = 46
 
-/** 按取景框算落点；调用方保证视口已量到尺寸。`bottomClear`：底部要让出的高度（px），只抬高下边距 */
+/** 单图编辑顶部浮条（「退出图内编辑」那条）的底边离舞台顶边 46px，再留 8px 的缝：取景不压在它下面，图标题看得见、点得中 */
+export const CONTEXT_BAR_FIT_CLEARANCE = 54
+
+/** 按取景框算落点；调用方保证视口已量到尺寸。`bottomClear`：底部要让出的高度（px），只抬高下边距；`topClear` 同理管上边距 */
 function fitTarget(
   viewW: number,
   viewH: number,
@@ -271,10 +277,11 @@ function fitTarget(
   x = 0,
   y = 0,
   bottomClear = 0,
+  topClear = 0,
 ): ViewTarget {
   const wPx = mmToWorld(pageW)
   const hPx = mmToWorld(pageH)
-  const top = padding / 2
+  const top = Math.max(padding / 2, topClear)
   const bottom = Math.max(padding / 2, bottomClear)
   const zoom = clamp(Math.min((viewW - padding) / wPx, (viewH - top - bottom) / hPx), MIN_ZOOM, MAX_ZOOM)
   return {
@@ -282,6 +289,16 @@ function fitTarget(
     panX: (viewW - wPx * zoom) / 2 - mmToWorld(x) * zoom,
     panY: top + (viewH - top - bottom - hPx * zoom) / 2 - mmToWorld(y) * zoom,
   }
+}
+
+/** 适应模式里让位高度变了（浮条出现 / 消失）：按同一个取景框重算 */
+function refit(set: Setter, get: Getter) {
+  const { fitted, viewW, viewH, fitBottomClear, fitTopClear } = get()
+  if (!fitted || !lastFit || !viewW || !viewH) return
+  const { x, y, pageW, pageH, padding } = lastFit
+  const target = fitTarget(viewW, viewH, pageW, pageH, padding, x, y, fitBottomClear, fitTopClear)
+  stopAnim()
+  set({ ...target, readoutZoom: target.zoom, readoutRolls: false })
 }
 
 export const useViewportStore = create<ViewportState>((set, get) => ({
@@ -295,6 +312,7 @@ export const useViewportStore = create<ViewportState>((set, get) => ({
   spaceDown: false,
   fitted: false,
   fitBottomClear: 0,
+  fitTopClear: 0,
   readoutZoom: 1,
   readoutRolls: false,
   tweening: false,
@@ -312,7 +330,7 @@ export const useViewportStore = create<ViewportState>((set, get) => ({
     // 模式里，这里一个字不碰。
     if (resized && s.fitted && lastFit && width && height) {
       const { x, y, pageW, pageH, padding } = lastFit
-      const target = fitTarget(width, height, pageW, pageH, padding, x, y, s.fitBottomClear)
+      const target = fitTarget(width, height, pageW, pageH, padding, x, y, s.fitBottomClear, s.fitTopClear)
       stopAnim()
       set({ ...target, readoutZoom: target.zoom, readoutRolls: false })
     }
@@ -320,14 +338,12 @@ export const useViewportStore = create<ViewportState>((set, get) => ({
   setFitBottomClear: (px) => {
     if (get().fitBottomClear === px) return
     set({ fitBottomClear: px })
-    // 适应模式里：让位高度变了（工具条出现 / 消失）就按同一个取景框重算
-    const { fitted, viewW, viewH } = get()
-    if (fitted && lastFit && viewW && viewH) {
-      const { x, y, pageW, pageH, padding } = lastFit
-      const target = fitTarget(viewW, viewH, pageW, pageH, padding, x, y, px)
-      stopAnim()
-      set({ ...target, readoutZoom: target.zoom, readoutRolls: false })
-    }
+    refit(set, get)
+  },
+  setFitTopClear: (px) => {
+    if (get().fitTopClear === px) return
+    set({ fitTopClear: px })
+    refit(set, get)
   },
   setSpaceDown: (v) => set((s) => (s.spaceDown === v ? s : { spaceDown: v })),
   // 直接操纵一律先掐断在飞的补间，并退出适应模式

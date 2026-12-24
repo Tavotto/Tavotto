@@ -222,3 +222,19 @@ describe('NumberField 拖数字的提交与作废', () => {
     expect(c.onScrubCancel).not.toHaveBeenCalled()
   })
 })
+
+describe('NumberField 多个值', () => {
+  it('只有占位「多个值」时不跟单位；开始输入单位就回来', async () => {
+    await act(async () => {
+      root.render(<NumberField value={0} mixed unit="mm" onChange={() => {}} ariaLabel="x" />)
+    })
+    expect(host.textContent).not.toContain('mm')
+    const input = host.querySelector('input')!
+    await act(async () => {
+      input.focus()
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(input, '5')
+      input.dispatchEvent(new Event('input', { bubbles: true }))
+    })
+    expect(host.textContent).toContain('mm')
+  })
+})

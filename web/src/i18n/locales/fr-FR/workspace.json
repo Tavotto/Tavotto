@@ -349,10 +349,10 @@
     "count_many": "{{count}} éléments",
     "count_other": "{{count}} éléments",
     "deleteCopy": "Supprimer la copie",
-    "noPanelTitle": "Sélectionnez une figure modifiable pour afficher ses éléments",
+    "noPanelTitle": "Aucune figure modifiable sélectionnée",
     "noEditableTitle": "Aucune figure modifiable sur le canevas pour le moment",
     "noEditableHint": "Seules les figures générées par un script permettent de modifier leurs objets",
-    "locateEditable": "Sélectionner une figure modifiable"
+    "locateEditable": "En sélectionner une"
   },
   "fastEdit": {
     "added": "Ajouté au canevas : {{name}}",
@@ -2271,7 +2271,7 @@
     "selectAll": "Tout sélectionner",
     "rulers": "Règles",
     "grid": "Grille",
-    "safeArea": "Zone de sécurité"
+    "safeArea": "Marge de sécurité"
   },
   "restore": {
     "autoAdopted": "Mise en page « {{name}} » ouverte (trouvée sur cet ordinateur)",
