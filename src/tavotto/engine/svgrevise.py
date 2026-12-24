@@ -264,6 +264,9 @@ def _g_attrs(g: ET.Element) -> str:
 
 
 def _parse(svg: str) -> tuple[ET.Element, list[_Leaf], dict[str, str]]:
+    # 稿子是模型写的：先拒绝一切 DTD / 实体声明，再交给解析器（与 `svgcheck.parse_svg` 同一条，实体展开因此到不了）
+    if re.search(r"<!\s*(?:DOCTYPE|ENTITY)\b", svg, re.I):
+        raise svgdraw.SvgDrawError("不能写 DOCTYPE 或实体声明，直接写字")
     try:
         root = ET.fromstring(svgdraw._entities(svg))  # noqa: SLF001
     except ET.ParseError:

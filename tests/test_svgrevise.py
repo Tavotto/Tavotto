@@ -285,3 +285,23 @@ def test_a_reminder_is_not_counted_as_undone(canvas, model):
     )
     got = cp.ask_vector_edits("改名", canvas)
     assert got["unhandled"] == [{"reason": "位置与常见结构不同", "done": True}]
+
+
+@pytest.mark.parametrize(
+    "dtd",
+    [
+        '<!DOCTYPE svg [<!ENTITY a "aaaa"><!ENTITY b "&a;&a;">]>',
+        "<!doctype svg SYSTEM 'file:///etc/hosts'>",
+        "<! DOCTYPE svg>",
+    ],
+)
+def test_a_draft_with_a_dtd_is_refused_before_parsing(canvas, monkeypatch, dtd):
+    """改过的稿子是模型写的：声明了 DTD / 实体就不解析（CodeQL py/xml-bomb）。"""
+    draft = sr.write(canvas["objects"], PAGE, None)
+    sr.read(draft, draft, canvas["objects"], PAGE)  # 没有 DTD 的同一份照常读
+    parsed = []
+    real = sr.ET.fromstring
+    monkeypatch.setattr(sr.ET, "fromstring", lambda text, *a: parsed.append(text) or real(text, *a))
+    with pytest.raises(svgdraw.SvgDrawError, match="DOCTYPE"):
+        sr.read(draft, dtd + draft, canvas["objects"], PAGE)
+    assert not any("<!" in text for text in parsed)
