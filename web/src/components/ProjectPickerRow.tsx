@@ -5,13 +5,14 @@ import { ArrowDown, ArrowUp, Bookmark, ExternalLink, Folder, TriangleAlert, X } 
 import { ICON_SIZE } from '@/components/ui/Icon'
 import { dropLineClass, listRowClass, rowMetaClass } from '@/components/ui/listRow'
 import type { RecentProject } from '@/lib/api'
+import { projectPlace } from '@/lib/recentProjects'
 import { canRevealInFileManager, fileManagerKind, isDesktop, revealProjectFolder, type FileManagerKind } from '@/lib/desktop'
 import { ALT, cn, combo } from '@/lib/utils'
 import { useUiStore } from '@/store/uiStore'
-import { PathText } from './DirBrowser'
 import { openInNewTab } from './left/projectActions'
 import { IconButton } from './ui/Button'
 import { MenuItem, MenuSeparator } from './ui/Menu'
+import { MiddleEllipsis } from './ui/MiddleEllipsis'
 import { RowMenu } from './ui/RowMenu'
 import { useRowMenu } from './ui/useRowMenu'
 
@@ -66,7 +67,8 @@ export interface ProjectRowOrder {
  * 一个项目的一行——**左栏「项目」抽屉与 Project Picker「全部项目」共用这一份**（2026-10-07 设计审计 §10.3：
  * 此前两处各一种行、各一种菜单、各一种移除写法）。
  *
- * 抽屉里的行：44px（listRowClass md），名字 + 一行路径 / 辨认后缀，行上有收藏开关。
+ * 抽屉里的行：32px 单行（2026-12-24）——文件夹图标 · 名字 · 右端所在文件夹（`projectPlace`），完整路径在悬停提示里；
+ * 收藏开关与 ⋯ 悬停 / 聚焦时出现在右端，盖住所在文件夹。
  * 「全部项目」页不再用它（手帐索引页，2026-10-28 redesign-3 A3）：那一屏的行是下面的 `ProjectIndexRow`。
  *
  * 菜单只有一份清单、三个入口（⋯ / 右键 / ⇧F10，`ui/RowMenu`）；收藏区的行可拖（落点 `dropLineClass`）、
@@ -214,8 +216,8 @@ export function ProjectRow({
       }}
       className={cn(
         // 失效行不整行压淡：那句红字要过 4.5:1，压到 45% 就过不了；只把名字降一档
-        listRowClass({ size: 'md', selected: current }),
-        'gap-2 pl-2 pr-1',
+        listRowClass({ selected: current }),
+        'h-8 pl-2 pr-1',
       )}
     >
       <span aria-hidden className={dropLineClass(drop)} />
@@ -234,31 +236,40 @@ export function ProjectRow({
         title={entry.tutorial ? undefined : entry.path}
         className="min-w-0 flex-1 self-stretch text-left outline-none focus-visible:focus-ring disabled:cursor-default aria-disabled:cursor-default"
       >
-        <span className="block min-w-0">
-        <span className="flex items-center gap-1.5">
-          <span className={cn('truncate', entry.exists ? 'text-ink' : 'text-ink-3')}>{entry.name}</span>
-          {!entry.exists && (
-            <span className="flex shrink-0 items-center gap-1 text-xs font-normal text-danger-content">
+        <span className="flex min-w-0 items-center gap-1.5">
+          <Folder size={ICON_SIZE.sm} aria-hidden className="shrink-0 text-ink-3" />
+          <MiddleEllipsis text={entry.name} title={false} className={cn('min-w-0 flex-1', entry.exists ? 'text-ink' : 'text-ink-3')} />
+          {/* 右端一小段：平时是所在文件夹；失效 / 正在打开时换成那句状态。悬停时让位给收藏与 ⋯ */}
+          {!entry.exists ? (
+            <span className="mr-7 flex shrink-0 items-center gap-1 text-xs font-normal text-danger-content">
               <TriangleAlert size={ICON_SIZE.xs} aria-hidden />
               {translate('picker.missingDir', { ns: 'project' })}
             </span>
+          ) : (
+            <span
+              data-project-place
+              className={cn(
+                'flex max-w-[45%] shrink-0 justify-end pl-2 pr-1 transition-opacity',
+                !busy && 'group-hover:opacity-0 group-focus-within:opacity-0',
+                meta,
+              )}
+            >
+              {busy ? (
+                translate('picker.opening', { ns: 'project' })
+              ) : (
+                // 教程副本躺在数据目录里：显示「教程项目」而不是那条路径（T-104）
+                <MiddleEllipsis
+                  text={entry.tutorial ? translate('picker.tutorialBadge', { ns: 'project' }) : projectPlace(entry.path, hint)}
+                  kind={hint ? 'path' : 'name'}
+                  title={false}
+                />
+              )}
+            </span>
           )}
-          {entry.opened && !current && <span className={cn('shrink-0', meta)}>{ws('openedElsewhere')}</span>}
-          {busy && (
-            <span className={cn('shrink-0', meta)}>{translate('picker.opening', { ns: 'project' })}</span>
-          )}
-        </span>
-        {/* 教程副本躺在数据目录里：显示「教程项目」而不是那条路径（T-104） */}
-        {entry.tutorial ? (
-          <span className={cn('block', meta)}>{translate('picker.tutorialBadge', { ns: 'project' })}</span>
-        ) : hint ? (
-          <span className={cn('block truncate font-mono', meta)}>{hint}</span>
-        ) : (
-          <PathText path={entry.path} className={cn('font-normal', current ? 'text-ink-2' : 'text-ink-3')} />
-        )}
         </span>
       </button>
       {/* 收藏开关就在行上：这是这个抽屉最常做的整理动作，不该藏进菜单第二层 */}
+      <span className="absolute inset-y-0 right-1 flex items-center">
       {onTogglePin && (
         <IconButton
           iconSize="sm"
@@ -268,10 +279,7 @@ export function ProjectRow({
           data-workspace-pin
           tabIndex={menu.focusWithin ? 0 : -1}
           onClick={onTogglePin}
-          className={cn(
-            'transition-opacity focus-visible:opacity-100 group-hover:opacity-100 group-focus-within:opacity-100',
-            pinned ? 'opacity-100' : 'opacity-0',
-          )}
+          className="opacity-0 transition-opacity focus-visible:opacity-100 group-hover:opacity-100 group-focus-within:opacity-100"
         >
           <Bookmark size={ICON_SIZE.sm} filled={pinned} className={pinned ? 'text-ink-2' : 'text-ink-3'} />
         </IconButton>
@@ -286,6 +294,7 @@ export function ProjectRow({
       >
         {items}
       </RowMenu>
+      </span>
     </li>
   )
 }

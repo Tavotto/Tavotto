@@ -1388,6 +1388,8 @@
   },
   "render": {
     "failed": "描画できませんでした（HTTP {{status}}）",
+    "mathSymbol": "数式の {{symbol}} を認識できません。記述を確認してください。",
+    "unreachable": "ローカルサービスに接続できません。しばらくしてからもう一度お試しください。",
     "previewPngFailed": "プレビュー画像を取得できませんでした（HTTP {{status}}）",
     "projectEnvSwitched": "このプロジェクトの Python 環境（{{path}}）を使用しています",
     "timeout": "{{minutes}} 分以上応答がないため、待機を中止しました。しばらくしてからもう一度お試しください。"

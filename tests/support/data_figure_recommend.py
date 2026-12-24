@@ -200,6 +200,9 @@ METHODS: dict[str, tuple[str, str, str]] = {
     "network": ("coded", "special", "环形网络图"),
     "pie": ("coded", "special", "饼图（只作备选）"),
     "curves_3d": ("coded", "special", "三维曲线"),
+    "ridges_3d": ("coded", "special", "立体山脊图"),
+    "shap_dashboard": ("coded", "special", "SHAP 组合图"),
+    "tauc": ("coded", "special", "Tauc 图"),
     "trajectories": ("no_template", "trajectories", "逐个体轨迹 + 汇总线"),
     # missing：规则与模板都没有
     "scatter_identity": ("coded", "relationship", "等比例坐标轴 + y = x 参考线的散点（G-026）"),

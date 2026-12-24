@@ -334,14 +334,14 @@ function ElementTreeBody({ chrome }: { chrome: 'drawer' | 'bare' }) {
   // 「需要渲染一次」是列表顶部的状态，不是整屏的空：一行灰字 + 一个文字动作（`EmptyLine`，UI 2.0 第二轮 09）。
   // 渲染中把动作换成一句现状
   if (!manifest) {
-    return <UnbuiltTree panel={panel} rendering={rendering} />
+    return <UnbuiltTree panel={panel} rendering={rendering} failed={render?.status === 'error'} />
   }
 
   return <TreeView key={panel.id} panel={panel} manifest={manifest} chrome={chrome} />
 }
 
 /** 计时只更新空态叶子；已经有元素的树不订阅进度或每秒重画。 */
-function UnbuiltTree({ panel, rendering }: { panel: PanelObject; rendering: boolean }) {
+function UnbuiltTree({ panel, rendering, failed }: { panel: PanelObject; rendering: boolean; failed: boolean }) {
   const progress = useRenderProgress(panel.fileId, rendering, et('building'))
   // 这张 PNG 本次会话已被后端明确拒绝采用：说同一句话、给同一条出路，不再跑一次脚本（ADR 0139 PR1）
   const byFile = usePngAdmissionMemory((s) => s.byFile)
@@ -365,13 +365,15 @@ function UnbuiltTree({ panel, rendering }: { panel: PanelObject; rendering: bool
   }
   // 首次构建的进度由抽屉顶部的「正在准备图」说（`BuildProgressList`），这里不再重复长句
   if (progress.active && progress.first) return null
+  // 刚失败过：原因与重试在失败卡 / 属性栏里，这里不再说「需要渲染一次」，也不给第二颗重跑的按钮
+  if (failed && !progress.active) return <EmptyLine data-element-tree-failed>{et('afterRender')}</EmptyLine>
   return (
     <EmptyLine
       data-render-progress={progress.active ? progress.phase : undefined}
       action={progress.active ? undefined : { label: et('load'), onClick: () => enterElementEdit(panel.id) }}
     >
       {progress.active
-        ? et('needRenderBusy', { name: panel.name ?? panel.fileId, progress: progress.text })
+        ? progress.text
         : et('needRender', { name: panel.name ?? panel.fileId })}
     </EmptyLine>
   )
@@ -397,15 +399,36 @@ function TreeView({
   const [open, setOpen] = useState<Record<string, boolean>>({})
   const listRef = useRef<HTMLUListElement>(null)
 
+  // 行上的「隐藏 / 锁定」按 gid 查这两张表。override 未渲染回来前也要即时反馈，
+  // 所以隐藏同时认 visible=false 的 override 与 manifest 自己报的不可见
+  const hiddenGids = useMemo(
+    () =>
+      new Set(
+        panel.overrides
+          // 认生效的那条（重复的旧条目被后面的 visible=true 遮住时不算隐藏）
+          .filter(
+            (o, i) =>
+              o.prop === 'visible' && o.value === false && isEffectiveOverrideAt(panel.overrides, i),
+          )
+          .map((o) => o.gid),
+      ),
+    [panel.overrides],
+  )
+
   const tree = useMemo(() => buildTree(manifest), [manifest])
+  /** 顶层里没有上级、又已隐藏的文字（Origin 图页自带的 $(v) 一类占位）排到最后，不占着树的开头 */
+  const rootsShown = useMemo(() => {
+    const gone = (n: TreeNode) => !!n.el && !n.children.length && (hiddenGids.has(n.el.gid) || isElementHidden(n.el))
+    return tree.some(gone) ? [...tree.filter((n) => !gone(n)), ...tree.filter(gone)] : tree
+  }, [tree, hiddenGids])
   const q = query.trim().toLowerCase()
 
   const shown = useMemo(() => {
-    let nodes = tree
+    let nodes = rootsShown
     if (isolated) nodes = isolateTree(nodes, isolated)
     if (q) nodes = filterTree(nodes, q, manifest)
     return nodes
-  }, [tree, isolated, q, manifest])
+  }, [rootsShown, isolated, q, manifest])
 
   const isOpen = (n: TreeNode, key: string) => {
     // 搜索 / 只看分支时全部展开，否则命不中匹配项
@@ -509,21 +532,6 @@ function TreeView({
     [panelId],
   )
 
-  // 行上的「隐藏 / 锁定」按 gid 查这两张表。override 未渲染回来前也要即时反馈，
-  // 所以隐藏同时认 visible=false 的 override 与 manifest 自己报的不可见
-  const hiddenGids = useMemo(
-    () =>
-      new Set(
-        panel.overrides
-          // 认生效的那条（重复的旧条目被后面的 visible=true 遮住时不算隐藏）
-          .filter(
-            (o, i) =>
-              o.prop === 'visible' && o.value === false && isEffectiveOverrideAt(panel.overrides, i),
-          )
-          .map((o) => o.gid),
-      ),
-    [panel.overrides],
-  )
   const lockedGids = useMemo(() => new Set(panel.lockedGids ?? []), [panel.lockedGids])
 
   // 文案在 memo 里成文：换语言要重算（依赖里带上当前语言，Codex #832）

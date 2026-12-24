@@ -200,6 +200,7 @@
     "customColormap": "自訂色彩映射（{{value}}）",
     "customColormapName": "自訂",
     "customLineStyle": "自訂線條樣式（{{value}}）",
+    "customLineStylePlain": "自訂線條樣式",
     "hatch": {
       "back": "反斜線",
       "backDense": "密集反斜線",
@@ -320,9 +321,10 @@
     "foldTickMinor": "次刻度",
     "foldTickPlacement": "刻度位置",
     "groupFrame": "邊框",
+    "spineAllSides": "四邊",
     "groupTicksGrid": "刻度與格線",
     "hatchFollowEdge": "跟隨邊緣",
-    "hiddenElements_other": "已隱藏的元素（{{count}}）",
+    "hiddenElements": "已隱藏的元素",
     "hint": {
       "scatterSize": "數值為面積（pt²），加倍時點徑約增為 1.4 倍。"
     },
@@ -411,6 +413,8 @@
     "colourbarTickLabels": "色條刻度標籤「{{value}}」",
     "bar": "長條 {{value}}",
     "barSeries": "長條數列 {{value}}",
+    "frameEdges": "圖框 {{value}}",
+    "dataUnit": "資料單位",
     "barSeriesNamed": "長條數列「{{value}}」",
     "colorbar": "色條",
     "colorbarAxes": "色條軸",
@@ -729,8 +733,6 @@
     "membersTitle": "成員"
   },
   "objectActions": "物件動作",
-  "overlay": "覆蓋顯示",
-  "overlayTip": "視窗較窄，右側面板會覆蓋在畫布上",
   "panel": {
     "appearance": "外觀",
     "aspect": "原始比例",
@@ -1426,6 +1428,7 @@
     "modeShort": "TeX",
     "formatBar": "文字格式",
     "preview": "公式預覽",
+    "previewUnknown": "無法辨識 {{symbol}}",
     "previewNoRuntime": "沒有可用的排版環境"
   },
   "gradientStops": {

@@ -185,10 +185,10 @@ describe('收集', () => {
     seed(panel('p1'))
     quickLayoutPlan.mockResolvedValue({ ok: false, code: 'pro_outdated' })
     expect(await runQuickLayout('double', 3)).toBe('failed')
-    expect(statusText()).toBe('先更新一下 Pro')
+    expect(statusText()).toBe('请先更新 Pro')
     quickLayoutPlan.mockResolvedValue({ ok: false, code: 'figure_obstacle' })
     expect(await runQuickLayout('double', 3)).toBe('failed')
-    expect(statusText()).toBe('有元素放不下，这次没排')
+    expect(statusText()).toBe('有元素放不下，未排版')
   })
 })
 

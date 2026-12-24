@@ -1,0 +1,62 @@
+/* 「新功能」卡 · 机理图示意（ADR 0254）。纸、胶囊与从左往右的显现沿用 styleBrushScene.css */
+/* 箭头轮廓按原图 1500 × 1000 的坐标折成百分比；正片叠底只给箭头上色，字留在上面 */
+.dg-tint {
+  position: absolute;
+  inset: 0;
+  clip-path: polygon(36.6% 36.3%, 59.47% 36.3%, 59.47% 33.7%, 63.4% 39.2%, 59.47% 44.6%, 59.47% 42%, 36.6% 42%);
+  background: #f0c27b;
+  opacity: 0;
+  mix-blend-mode: multiply;
+  transition: opacity var(--duration-fast);
+}
+.dg-tint[data-show] {
+  opacity: 1;
+}
+.dg-frame {
+  position: absolute;
+  left: 35.73%;
+  top: 32.4%;
+  width: 28.53%;
+  height: 13.5%;
+  outline: 1.2px solid var(--color-accent);
+}
+.dg-frame i {
+  position: absolute;
+  width: 6px;
+  height: 6px;
+  translate: -50% -50%;
+  border: 1.2px solid var(--color-accent);
+  background: var(--color-paper);
+}
+.dg-frame i:nth-child(2n) {
+  left: 100%;
+}
+.dg-frame i:nth-child(n + 3) {
+  top: 100%;
+}
+.dg-arrow {
+  position: absolute;
+  left: 45%;
+  top: 37%;
+  width: 10%;
+  height: 5%;
+}
+.dg-prompt {
+  width: 288px;
+  padding: 0 7px 0 16px;
+  justify-content: space-between;
+}
+.dg-prompt b {
+  width: 26px;
+  height: 26px;
+  align-items: center;
+  justify-content: center;
+  border-radius: 50%;
+  background: var(--color-ink);
+  color: var(--color-surface);
+  opacity: 0.35;
+  transition: opacity var(--duration-fast);
+}
+.dg-prompt b[data-ready] {
+  opacity: 1;
+}

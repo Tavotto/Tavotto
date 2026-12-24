@@ -1,4 +1,5 @@
 import { PRODUCT_NAME } from './brand'
+import { unknownMathSymbol } from './mathError'
 import { effectiveOverride } from './effectiveOverride'
 import type { ChartSourceReceipt } from './chartSourceReceipts'
 import { figureSnapshotPreviewIdentity, sameFigureSnapshotReference } from './figureSnapshotPreview'
@@ -336,6 +337,13 @@ export function backendTextKey(code: string, params?: Record<string, unknown>): 
 }
 
 export function engineErrorMsg(err: unknown): UiMessage {
+  // 请求没到本机服务（浏览器各写各的英文原文：Failed to fetch / Load failed / NetworkError…）
+  if (err instanceof TypeError && /failed to fetch|load failed|networkerror/i.test(err.message)) {
+    return msg('render.unreachable', {}, 'errors')
+  }
+  // matplotlib 公式解析：末行是 pyparsing 的英文长句，点名那个认不出的命令就够；原文仍在详情里
+  const symbol = err instanceof EngineError ? unknownMathSymbol(err.traceback) : undefined
+  if (symbol) return msg('render.mathSymbol', { symbol }, 'errors')
   if (err instanceof ArtifactValidationError || (err instanceof EngineError && err.code === 'artifact_source_unavailable')) {
     return artifactErrorMsg(err)
   }
@@ -6361,6 +6369,8 @@ export interface VectorEditUnhandled {
   /** `add` 的错误：需要确认 / 不收的那个条目名（卡上「按我说的加」点名它）与被丢掉的整条补丁（点了之后补进补丁再算） */
   field?: string
   op?: unknown
+  /** 已经照做，只是提醒用户核对的一句（一句话改整张图）：不算「没改」 */
+  done?: boolean
 }
 
 /** `/api/vector-edit/plan` 回的方案（`engine/vectorplan.plan` + 指令模式多出的 `ops` / `unhandled`）；全部是后端算好的，前端只翻译与落位 */

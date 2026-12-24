@@ -363,7 +363,7 @@
     "unsupported_script_type": "Can’t run {{script}}: not a .py script",
     "versions_unreadable": "Couldn’t read the version history, so this checkpoint wasn’t saved. The history on disk is untouched.",
     "version_name_too_long": "Point names can be at most {{max}} characters, so this wasn’t saved.",
-    "named_budget_exceeded": "Named points already use {{used}} MB, over the timeline’s {{limit}} MB limit, so this one wasn’t named. Delete a few named points you no longer need first.",
+    "named_budget_exceeded": "Named versions already use {{used}} MB, over the timeline’s {{limit}} MB limit, so this one wasn’t named. Delete a few named versions you no longer need first.",
     "version_moment_invalid": "Unknown key moment: {{moment}}",
     "version_thumb_invalid": "The point’s thumbnail was the wrong format or too large, so it wasn’t saved.",
     "version_thumb_write_failed": "The point’s thumbnail couldn’t be saved; a sketch is shown instead.",
@@ -1454,6 +1454,8 @@
   },
   "render": {
     "failed": "Render failed (HTTP {{status}})",
+    "mathSymbol": "{{symbol}} in the formula isn’t recognized. Check how it’s written.",
+    "unreachable": "Couldn’t reach the local service. Try again in a moment.",
     "previewPngFailed": "Couldn’t fetch the preview bitmap (HTTP {{status}})",
     "projectEnvSwitched": "Now using this project’s Python environment ({{path}})",
     "timeout": "Still no response after {{minutes}} minutes, so waiting stopped. You can try again later."

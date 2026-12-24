@@ -141,6 +141,12 @@ export function ChartBindDialog() {
     const { label, unit } = { ...info, ...s.form.depthHeaders?.[owner] }
     columnNames.set(key, [label, unit && `[${unit}]`].filter(Boolean).join(' '))
   }
+  // 上面的表头里已经能看到并修改长名称与单位的列，不在「工作表列名与单位」里再列一遍
+  const headerShown = (key: string) => {
+    const fields = s.form.depthHeaders?.[page?.column_views?.[key]?.column ?? key]
+    return !!fields && 'label' in fields && 'unit' in fields
+  }
+  const byColumn = ([a]: [string, unknown], [b]: [string, unknown]) => columns.indexOf(a) - columns.indexOf(b)
   const columnOptions = (current: string) => [...new Set([...columns, ...(current ? [current] : [])])]
     .map(key => ({ value: key, label: columnNames.has(key) ? `${key} · ${columnNames.get(key)}` : key }))
   const boundLayout = page && hasBoundLayout(page)
@@ -230,10 +236,10 @@ export function ChartBindDialog() {
               {page?.series.some(series => series.stored_box_summary && !series.stored_box_summary.calculation) && <p data-saved-box-statistics className="text-xs text-ink-2">
                 {t('chartBind.savedBoxStatistics')}
               </p>}
-              {s.form.depthHeaders && <fieldset className="min-w-0 space-y-2">
-                <legend className="type-title">{t(worksheetCaptions ? 'chartBind.worksheetHeaders' : page?.axes.some(a => a.depth_projection?.camera?.floor_axes?.headers) ? 'chartBind.worksheetColumns' : 'chartBind.worksheetDepth')}</legend>
+              {s.form.depthHeaders && <fieldset className="min-w-0 !mt-4">
+                <legend className="type-title pb-1">{t(worksheetCaptions ? 'chartBind.worksheetHeaders' : page?.axes.some(a => a.depth_projection?.camera?.floor_axes?.headers) ? 'chartBind.worksheetColumns' : 'chartBind.worksheetDepth')}</legend>
                 <div className="grid grid-cols-2 gap-2">
-                  {Object.entries(s.form.depthHeaders).flatMap(([column, fields]) =>
+                  {Object.entries(s.form.depthHeaders).sort(byColumn).flatMap(([column, fields]) =>
                     Object.entries(fields).map(([field, value]) => {
                       const Input = field === 'comment' ? TextArea : TextInput
                       const name = t(field === 'parameter' ? 'chartBind.depthFromParameter' : field === 'comment' ? 'chartBind.depthFromComment' : field === 'unit' ? 'chartBind.depthFromUnit' : 'chartBind.depthFromLabel', { column })
@@ -246,7 +252,7 @@ export function ChartBindDialog() {
                     }))}
                 </div>
               </fieldset>}
-              {columns.some(key => columnNames.has(key)) && <Details>
+              {columns.some(key => columnNames.has(key) && !headerShown(key)) && <Details>
                 <Summary className="cursor-default text-xs text-ink-2">{t('chartBind.worksheetColumns')}</Summary>
                 <dl data-chart-column-names className="mt-1.5 grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-1 text-xs">
                   {columns.filter(key => columnNames.has(key)).map(key => <div key={key} className="contents">

@@ -105,7 +105,7 @@ class OwnedLaunch:
     * `spec`：解释器 / 入口（脚本或 `-m`）/ argv（经运行配置引用）/ 显式 cwd / env 增量及来源 /
       stdin 通道——全在 `execspec.desktop_native_spec` 的产物里；
     * `launch_id`：回执与会话的关联键（公开，不含任何参数值）；
-    * 会话产物目录不在身份里：恒为 `data_dir()/cache/native/<会话 id>`，由所有者独占（会话 id 含每次启动唯一的后缀）。
+    * 会话产物目录不在身份里：恒为 `data_dir()/cache/native/<会话 id 末尾的随机段>`，由所有者独占、每次启动唯一。
     """
 
     spec: execspec.ExecutionSpec
@@ -692,11 +692,14 @@ def start(
         )
     # 租约键 = 会话 id：每次启动唯一（launch_id + 随机后缀），不同所有者之间互相删不掉对方的租约
     # 完整 128 位随机（不截断）：同一 launch_id 反复复用时也不会生日碰撞回到旧目录 / 旧回执身份
-    session_id = f"native-owned-{launch.launch_id}-{uuid.uuid4().hex}"
+    unique = uuid.uuid4().hex
+    session_id = f"native-owned-{launch.launch_id}-{unique}"
     # 输出目录由所有者独占、每次启动唯一，不接受调用方指定（共用目录会互相争用、读到别的启动的旧
     # `.preview-ledger` 与产物；相对路径在 sidecar 和子进程里还会解析到不同位置）
     cache_root = Path(config.data_path("cache", "native")).resolve()
-    out_dir = str((cache_root / session_id).resolve())
+    # 目录名只用随机段、不带整个会话 id（83 字符）：数据目录较深时预览占位文件会超过 Windows 默认的 260 字符上限，
+    # native 子进程建不出文件，出图失败（Windows Lab 2026-12-24）
+    out_dir = str((cache_root / unique).resolve())
     if Path(out_dir).parent != cache_root:  # 白名单之外的最后一道：必须就在缓存根下一层
         raise RunError(runcodes.DESKTOP_RUN_LAUNCH_INVALID, reason="会话目录不在缓存根内")
     cache_root.mkdir(parents=True, exist_ok=True)

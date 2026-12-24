@@ -63,6 +63,9 @@ describe('CanvasHud：只有工具提示', () => {
     const hud = container.querySelector<HTMLElement>('[data-canvas-hud]')!
     expect(hud.getAttribute('aria-hidden')).toBe('true')
     expect(hud.querySelector('p')!.className).toContain('rounded-full')
+    // 与底部工具条、通知轨同一条中线
+    expect(hud.className).toContain('items-center')
+    expect(hud.className).toContain('inset-x-3')
   })
 
   it('拖动中：不说工具提示，也没有读数盒（读数在选区旁边）', () => {
@@ -92,7 +95,7 @@ describe('hudLift：底部通知轨有通知时，工具提示抬到通知上方
   })
 
   it('通知顶边在容器底边之下（量的时机错开）：不给负数', () => {
-    expect(hudLift(900, 892)).toBe(0)
+    expect(hudLift(920, 892)).toBe(0)
   })
 })
 

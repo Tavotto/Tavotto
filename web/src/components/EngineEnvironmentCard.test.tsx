@@ -258,13 +258,13 @@ describe('环境建议：覆盖度 detail 的人话（Import Origin PR6）', () 
     const rows = [...details.querySelectorAll('[data-origin-coverage-code]')]
     expect(rows.map((r) => r.getAttribute('data-origin-coverage-code'))).toEqual(['module_not_found_in_user_environment', 'environment_unusable'])
     expect(rows[0].textContent).toBe('lab_tools · 你的这套 Python 里找不到它。')
-    expect(rows[1].textContent).toBe('这套 Python 本身跑不起来。')
+    expect(rows[1].textContent).toBe('这套 Python 本身无法运行。')
     // 默认可见区：问的那句 + 「使用它」「用 Tavotto 内置环境」+ 折叠标题；detail 的句子不外露，句子数与按钮数和没有 coverage 时一样
     const advice = document.querySelector('[data-env-advice]') as HTMLElement
     const sentences = visibleSentenceCount(advice)
     const blocks = visibleBlocks(advice).map((b) => b.text)
     expect(visiblePrimaryButtons(advice)).toBe(1)
-    expect(blocks).not.toContain('这套 Python 本身跑不起来。')
+    expect(blocks).not.toContain('这套 Python 本身无法运行。')
     expect(blocks).toContain(en('repairDetails'))
     await act(async () => root.unmount())
     host.remove()

@@ -587,6 +587,22 @@
         {
           "spec": "golden-paths.spec.ts",
           "title": "打开项目 → 发现图片 → 渲染 → 修改 → 撤销 → 重启恢复"
+        },
+        {
+          "spec": "label-follows-text.spec.ts",
+          "title": "贴字的标注：改长不折行、改短收回，锚点不动，撤销一次还原（escape）"
+        },
+        {
+          "spec": "label-follows-text.spec.ts",
+          "title": "贴字的标注：改长不折行、改短收回，锚点不动，撤销一次还原（click-away）"
+        },
+        {
+          "spec": "label-follows-text.spec.ts",
+          "title": "贴字的标注：在属性页改大字号也不折行（转过的一样）"
+        },
+        {
+          "spec": "label-follows-text.spec.ts",
+          "title": "用户拉宽的文字框照旧折行；贴字的标注长到页边为止再折行"
         }
       ]
     },

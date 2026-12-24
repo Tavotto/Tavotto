@@ -204,6 +204,7 @@
     "customColormap": "Benutzerdefinierte Colormap ({{value}})",
     "customColormapName": "Eigene",
     "customLineStyle": "Benutzerdefinierter Linienstil ({{value}})",
+    "customLineStylePlain": "Benutzerdefinierter Linienstil",
     "hatch": {
       "back": "Schräg fallend",
       "backDense": "Schräg fallend, dicht",
@@ -328,10 +329,10 @@
     "foldTickMinor": "Nebenteilstriche",
     "foldTickPlacement": "Position der Teilstriche",
     "groupFrame": "Rahmen",
+    "spineAllSides": "Alle Seiten",
     "groupTicksGrid": "Teilstriche und Gitternetz",
     "hatchFollowEdge": "Wie Kontur",
-    "hiddenElements_one": "Ausgeblendete Elemente ({{count}})",
-    "hiddenElements_other": "Ausgeblendete Elemente ({{count}})",
+    "hiddenElements": "Ausgeblendete Elemente",
     "hint": {
       "scatterSize": "Der Wert ist eine Fläche (pt²); bei Verdopplung werden die Punkte etwa 1,4-mal so breit."
     },
@@ -425,6 +426,8 @@
     "colourbarTickLabels": "Teilstrichbeschriftungen des Farbbalkens „{{value}}“",
     "bar": "Säule {{value}}",
     "barSeries": "Säulenreihe {{value}}",
+    "frameEdges": "Rahmen {{value}}",
+    "dataUnit": "Dateneinheiten",
     "barSeriesNamed": "Säulenreihe „{{value}}“",
     "colorbar": "Farbbalken",
     "colorbarAxes": "Achse des Farbbalkens",
@@ -744,8 +747,6 @@
     "membersTitle": "Mitglieder"
   },
   "objectActions": "Objektaktionen",
-  "overlay": "Überlagerung",
-  "overlayTip": "Das Fenster ist schmal, daher überlagert die rechte Seitenleiste die Zeichenfläche",
   "panel": {
     "appearance": "Darstellung",
     "aspect": "Originalverhältnis",
@@ -1459,6 +1460,7 @@
     "modeShort": "TeX",
     "formatBar": "Textformatierung",
     "preview": "Formelvorschau",
+    "previewUnknown": "{{symbol}} nicht erkannt",
     "previewNoRuntime": "Keine Satzumgebung verfügbar"
   },
   "gradientStops": {
