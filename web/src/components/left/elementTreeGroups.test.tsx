@@ -288,3 +288,22 @@ describe('行名的弯引号', () => {
     expect(copy!.textContent).not.toMatch(/[“”]/)
   })
 })
+
+describe('没有上级的隐藏文字（Origin 图页自带的占位）', () => {
+  it('排到树的最后；看得见的保持原来的次序', async () => {
+    const hidden = { editable: [{ prop: 'visible', type: 'bool', value: false }] }
+    const m = {
+      stem: 'Fig1', size_mm: [80, 60],
+      elements: [
+        el('texts_0', 'text', '$(v)', hidden),
+        el('texts_1', 'text', '说明'),
+        el('axes_0', 'axes', '子图 1'),
+        el('axes_0.title', 'title', '标题'),
+      ],
+    } as unknown as Manifest
+    await mount(m)
+    const gids = rowGids()
+    expect(gids.at(-1)).toBe('texts_0')
+    expect(gids.indexOf('texts_1')).toBeLessThan(gids.indexOf('axes_0'))
+  })
+})

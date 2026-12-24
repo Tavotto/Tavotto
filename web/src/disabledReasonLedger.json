@@ -699,9 +699,9 @@
     },
     {
       "file": "components/inspector/UpdateSourceButton.tsx",
-      "key": "WriteBackDialog :: <Button disabled={editCount === 0 || readOnly}>",
+      "key": "WriteBackDialog :: <Button disabled={editCount === 0 || readOnly || error?.api?.body?.code === 'write_back_future_props'}>",
       "count": 1,
-      "reason": "TODO(silent): 置灰条件 `editCount === 0 || readOnly` 成立时，控件身边没有一句「为什么点不了、下一步做什么」；用 Button 的 disabledReason / 菜单项的 reason 补上（若旁边已有常驻小字，把它的 id 挂到 aria-describedby 并删掉本条）。"
+      "reason": "`write_back_future_props` 时窗口里已有一行常驻说明与出口（data-write-back-future）。TODO(silent): 置灰条件 `editCount === 0 || readOnly` 成立时，控件身边没有一句「为什么点不了、下一步做什么」；用 Button 的 disabledReason / 菜单项的 reason 补上（若旁边已有常驻小字，把它的 id 挂到 aria-describedby 并删掉本条）。"
     },
     {
       "file": "components/inspector/WriteBackRecords.tsx",

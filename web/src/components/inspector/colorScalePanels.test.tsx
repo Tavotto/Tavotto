@@ -273,7 +273,7 @@ describe('色阶共用关系（审计 T22 / T23）', () => {
     const cb = { ...colorbarEl({ mappable }), owner_status: 'undeclared' as const }
     await mount(cb.gid, { manifest: manifestOf(cb) })
     const note = host.querySelector('[data-colorbar-ownership]')
-    expect(note?.textContent).toContain('归属未确定')
+    expect(note?.textContent).toContain('未确定所属子图')
     expect(note?.textContent).toContain('fig.colorbar(mappable, cax=cax, ax=ax)')
     expect(note?.textContent).toContain('fig.colorbar(mappable, cax=cax, ax=[b, c])')
     expect(Boolean(host.querySelector('[data-color-scale-link]'))).toBe(mappable)

@@ -111,10 +111,12 @@ def judged(tmp_path, rows, roles: dict[str, str], picks=None):
 
 
 # =========================================================================== 规则臂：不变
-def test_the_rules_cannot_tell_a_measure_axis_from_an_ordered_one_so_they_stay_as_before(tmp_path):
-    """同样两列数值：规则给折线类排第一，不论它们其实是什么——客观数据事实分不出来，所以不硬加启发式（宁可少做，不把时间序列改成散点）。"""
+def test_the_rules_only_reorder_when_the_rows_are_unordered_and_never_drop_the_line(tmp_path):
+    """修订 2026-12-23：按行忽大忽小的横轴，规则把散点排第一，但折线照留——是不是测量值只有模型说了才算，说了才拿掉折线。
+    排好序的（时间序列）照旧折线第一。"""
     res, *_ = cands(tmp_path, MEASURES)
-    assert codes(res)[0] in ("line_points", "line_band")
+    assert codes(res)[0] == "scatter_fit"
+    assert {"line_points", "line_band"} & set(codes(res))
     assert [d for d in res.dropped if d.problems[0].detail == "x_is_measure"] == []
     res2, *_ = cands(tmp_path, SERIES)
     assert codes(res2)[0] == "line_points"
@@ -171,9 +173,9 @@ def test_the_fact_is_bound_to_the_column_a_user_who_changes_the_axis_gets_lines_
         tmp_path, rows, picks={"y": "yield_MPa", "x": "grain_size_um", "x_measure": "grain_size_um"}
     )
     assert codes(dropped)[0] == "scatter_fit"
-    # 用户带了 x、没带这个键 = 与从前相同（折线照常）
+    # 用户带了 x、没带这个键：折线还在，只是横轴没有顺序时排在散点后面
     plain, *_ = cands(tmp_path, rows, picks={"y": "yield_MPa", "x": "grain_size_um"})
-    assert codes(plain)[0].startswith("line_")
+    assert any(c.startswith("line_") for c in codes(plain))
 
 
 def test_a_date_or_missing_relationship_keeps_the_old_result_and_never_goes_empty(tmp_path):
@@ -261,7 +263,7 @@ def test_propose_lazy_with_the_fact_returns_scatter_first_and_reports_the_drop(p
     _m, client, figs, _state = project
     put(figs, "data/t.csv", MEASURES)
     plain = propose(client, render="lazy").get_json()
-    assert plain["items"][0]["title_code"].startswith("line_")
+    assert any(i["title_code"].startswith("line_") for i in plain["items"])
     got = propose(client, render="lazy", answers={"x_measure": "grain_size_um"}).get_json()
     assert [i["title_code"] for i in got["items"]] == ["scatter_fit", "scatter"]
     assert got["items"][0]["recommended"] is True
@@ -300,7 +302,9 @@ def test_end_to_end_through_the_fake_model_the_understanding_carries_the_fact(tm
     folder = DR.materialize(case, tmp_path / "proj")
     ROLES.set_overrides(conn=D.fake_conn(), sync=True, post=DR.scripted(case))
     first = P.propose(tmp_path / "proj", project="p", folder=folder, render="lazy")
-    assert first["items"][0]["title_code"].startswith("line_")  # 先出的是规则的结果
+    assert any(
+        i["title_code"].startswith("line_") for i in first["items"]
+    )  # 先出的是规则的结果：折线还在
     und = first["understanding"]
     assert und["state"] == "ready" and und["answers"]["x_measure"] == "grain_size_um"
     # 前端把建议并回再出一次：请求带了模型的建议，不会再起模型任务

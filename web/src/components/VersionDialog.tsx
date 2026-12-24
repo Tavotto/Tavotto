@@ -531,7 +531,7 @@ export function TimelinePanel() {
                 <span className="truncate">{vd('nameNow')}</span>
               </Button>
             </Tip>
-            {!scopeKind && (
+            {!scopeKind && (scoped.length > 0 || filter === 'named') && (
               <Button
                 variant="ghost"
                 size="sm"
@@ -571,17 +571,20 @@ export function TimelinePanel() {
             </Menu>
           )}
           <span className="flex-1" />
-          <Button
-            variant="ghost"
-            size="sm"
-            active={filter === 'named'}
-            aria-pressed={filter === 'named'}
-            data-timeline-filter={filter}
-            onClick={() => setFilter((f) => (f === 'named' ? 'all' : 'named'))}
-          >
-            <Bookmark size={ICON_SIZE.sm} filled={filter === 'named'} />
-            {vd('filterNamed')}
-          </Button>
+          {/* 当前范围里一个版本都没有时没什么可筛的：不出现 */}
+          {(scoped.length > 0 || filter === 'named') && (
+            <Button
+              variant="ghost"
+              size="sm"
+              active={filter === 'named'}
+              aria-pressed={filter === 'named'}
+              data-timeline-filter={filter}
+              onClick={() => setFilter((f) => (f === 'named' ? 'all' : 'named'))}
+            >
+              <Bookmark size={ICON_SIZE.sm} filled={filter === 'named'} />
+              {vd('filterNamed')}
+            </Button>
+          )}
         </div>
       )}
       {loaded && strip.length > 1 && (
@@ -1516,6 +1519,8 @@ function NodeDiff({ versionDoc, currentDoc }: { versionDoc: FigureDocument; curr
   const diff = useMemo(() => diffDocs(versionDoc, currentDoc), [versionDoc, currentDoc])
   if (diff.length === 0) return <p className="type-caption">{vd('noDiff')}</p>
   return (
+    <>
+    <h3 className="type-section pb-1.5">{vd('diffTitle')}</h3>
     <ul data-timeline-diff>
       {diff.map((d, i) => (
         <li key={i} className="flex items-start gap-1.5 py-0.5 text-sm text-ink-2">
@@ -1532,6 +1537,7 @@ function NodeDiff({ versionDoc, currentDoc }: { versionDoc: FigureDocument; curr
         </li>
       ))}
     </ul>
+    </>
   )
 }
 
@@ -1739,7 +1745,6 @@ function PreviewBody({
           )}
         </div>
         <aside className="w-64 shrink-0 overflow-y-auto border-l border-border px-3 py-2">
-          <h3 className="type-section pb-1.5">{vd('diffTitle')}</h3>
           {momentDoc ? <NodeDiff versionDoc={momentDoc} currentDoc={currentDoc} /> : null}
         </aside>
       </div>

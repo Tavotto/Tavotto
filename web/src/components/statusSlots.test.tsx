@@ -6,6 +6,7 @@ import { act } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
+import { HomeButton } from '@/components/ProjectSwitcher'
 import { NotificationRail } from '@/components/StatusBar'
 import { FIX_PARTIAL_DISMISS_MS, reportFix } from '@/components/left/IssueFixButton'
 import { TooltipProvider } from '@/components/ui/Tooltip'
@@ -143,5 +144,24 @@ describe('「另有 N 项没改」停留 10 秒', () => {
     act(() => vi.advanceTimersByTime(1))
     expect(main()).toBeNull()
     expect(FIX_PARTIAL_DISMISS_MS).toBe(10_000)
+  })
+})
+
+describe('回到项目列表', () => {
+  const goHome = () => {
+    act(() => root.render(<TooltipProvider><HomeButton /></TooltipProvider>))
+    act(() => container.querySelector<HTMLButtonElement>('[data-home-button]')!.click())
+  }
+  it('画布上「已……」一类的提示收掉；报错留着', () => {
+    say(literal('保存失败'), 'error')
+    say(literal('已进入多图排版'))
+    goHome()
+    expect(main()).toBeNull()
+    expect(beside()).toBe('保存失败')
+  })
+  it('进行中的留着', () => {
+    say(literal('正在导出'), 'progress')
+    goHome()
+    expect(main()).toBe('正在导出')
   })
 })

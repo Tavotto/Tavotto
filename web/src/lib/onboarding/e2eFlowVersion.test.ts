@@ -59,10 +59,10 @@ describe('e2e 默认把动画卡提示记成学会了（ADR 0177）', () => {
 })
 
 describe('e2e 默认把「新功能」卡记成看过（ADR 0254）', () => {
-  it('fixtures.ts 的 CURRENT_ANNOUNCEMENT 等于这一版介绍的那一项——换介绍要同步，否则它会盖住老用户用例的画布', () => {
+  it('fixtures.ts 的 CURRENT_ANNOUNCEMENTS 等于这一版介绍的那几项——换介绍要同步，否则它会盖住老用户用例的画布', () => {
     const src = readFileSync(path.join(E2E_DIR, 'fixtures.ts'), 'utf-8')
-    const m = /export const CURRENT_ANNOUNCEMENT: string \| null = (?:'([^']+)'|null)/.exec(src)
-    expect(m, 'fixtures.ts 缺 CURRENT_ANNOUNCEMENT').not.toBeNull()
-    expect(m![1] ?? null).toBe(CURRENT?.id ?? null)
+    const m = /export const CURRENT_ANNOUNCEMENTS = \[([^\]]*)\] as const/.exec(src)
+    expect(m, 'fixtures.ts 缺 CURRENT_ANNOUNCEMENTS').not.toBeNull()
+    expect([...m![1].matchAll(/'([^']+)'/g)].map((x) => x[1])).toEqual(CURRENT.map((a) => a.id))
   })
 })

@@ -78,3 +78,13 @@ export function scopeReadiness(
   for (const r of rows) summary[r.status] = (summary[r.status] ?? 0) + 1
   return { ...report, summary, panels: rows }
 }
+
+/** 已作为计算图表打开的文件（`chartFiles.ts`）按可编辑计数：后端按「有没有源脚本」分档，不知道这件事 */
+export function chartsEditable(report: ReadinessReport, chartFiles: ReadonlySet<string>): ReadinessReport {
+  const n = report.panels.filter((r) => r.status === 'layout_only' && chartFiles.has(r.id)).length
+  if (!n) return report
+  return {
+    ...report,
+    summary: { ...report.summary, layout_only: report.summary.layout_only - n, editable: report.summary.editable + n },
+  }
+}
