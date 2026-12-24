@@ -83,6 +83,7 @@ CANVAS_VERSION_KEYS = (
     "colorKeys",
     "paletteOwned",
     "styleTokens",
+    "pageView",
 )
 
 #: 错误码闭集（工具层照抄给 Agent；`BridgeError.code` 同名）。版本时间线自己的码（`named_budget_exceeded`、

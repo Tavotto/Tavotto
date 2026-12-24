@@ -27,6 +27,8 @@ def adaptive(monkeypatch):
     """取消 conftest 钉住的 3，让 `max_alive()` 真走环境变量 / 自适应。"""
     monkeypatch.setattr(pool, "MAX_ALIVE", None)
     monkeypatch.setattr(pool, "_cap_cache", None)
+    # 上限按「可用内存 + 池里活着的会话」算：同进程里别的用例留下的活会话会把它抬高。
+    monkeypatch.setattr(pool, "_workers", {})
     monkeypatch.delenv(pool.MAX_ALIVE_ENV, raising=False)
 
 

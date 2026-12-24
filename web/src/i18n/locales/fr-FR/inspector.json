@@ -64,9 +64,7 @@
     "spacingV": "Espacement vertical",
     "spacingVTitle": "Espacement vertical ; le premier objet reste en place",
     "title": "Aligner sur le canevas",
-    "titleMulti_one": "Organiser · {{count}} sélectionné",
-    "titleMulti_many": "Organiser · {{count}} sélectionnés",
-    "titleMulti_other": "Organiser · {{count}} sélectionnés",
+    "titleMulti": "Organiser",
     "ungroup": "Dissocier",
     "ungroupTip": "Dissocier les groupes de la sélection",
     "uniform": "Uniformiser",
@@ -163,19 +161,15 @@
     "presetGroup": "Préréglages de page",
     "presets": {
       "double": {
-        "hint": "{{w}} mm — largeur deux colonnes du profil de revue actuel",
         "label": "Deux colonnes"
       },
       "full": {
-        "hint": "180 × 240 mm — zone de texte pleine page",
         "label": "Pleine page"
       },
       "single": {
-        "hint": "{{w}} mm — largeur une colonne du profil de revue actuel",
         "label": "Une colonne"
       },
       "square": {
-        "hint": "100 × 100 mm",
         "label": "Carré"
       }
     },
@@ -196,7 +190,9 @@
     "transparent": "Transparent",
     "transparentBg": "Arrière-plan transparent",
     "viewAids": "Aides à l’affichage",
-    "singleEdit": "Édition d’une seule figure",
+    "viewMode": "Affichage",
+    "viewFigure": "Figure",
+    "viewPage": "Page",
     "sizeMeta": "{{w}} × {{h}} mm",
     "preset": "Préréglage",
     "presetCustom": "Personnalisé",
@@ -797,7 +793,7 @@
     "morePanels_one": "{{count}} autre figure non affichée",
     "morePanels_many": "{{count}} autres figures non affichées",
     "morePanels_other": "{{count}} autres figures non affichées",
-    "native": "Taille d’origine : {{size}}",
+    "native": "Orig. {{size}}",
     "nativeMixed": "Plusieurs tailles d’origine",
     "nativeSize": "Taille d’origine",
     "nativeSizeTip": "Revenir à la taille propre de la ressource, en mm",
@@ -1173,7 +1169,6 @@
   "tabsLabel": "Mode du volet droit",
   "text": {
     "addBackground": "Ajouter un arrière-plan",
-    "effectNone": "Aucun",
     "addBorder": "Ajouter un contour",
     "align": "Alignement",
     "alignCenter": "Centrer",

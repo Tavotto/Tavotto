@@ -5,6 +5,7 @@
     python scripts/dev/display_audit/run.py --python <科学栈解释器> --out <目录> [--corpus] [脚本::入口 ...]
 
 不带 `--corpus` 只跑校准图、正常对照和组合图；带上则再扫 tests/compat 的语料与不变式夹具。
+带 `--edits` 改查「改过之后」：对代表图一次改一个属性，见 `edits.py`。
 """
 
 from __future__ import annotations
@@ -57,6 +58,7 @@ def main() -> int:
     ap.add_argument("--python", default=os.environ.get("TAVOTTO_WORKER_PYTHON", sys.executable))
     ap.add_argument("--out", required=True, type=Path)
     ap.add_argument("--corpus", action="store_true")
+    ap.add_argument("--edits", action="store_true")
     ap.add_argument("--jobs", type=int, default=3)
     ap.add_argument("scripts", nargs="*")
     a = ap.parse_args()
@@ -68,7 +70,8 @@ def main() -> int:
         ap.error(f"{out} 非空，且不是本工具的旧输出")
     logs = out / "logs"
     logs.mkdir()
-    specs = a.scripts or [f"{HERE / 'figs' / n}.py::main" for n in ("cal_bad", "cal_good", "combo")]
+    names = ("cal_bad", "cal_good", "combo", *(["edits"] if a.edits else []))
+    specs = a.scripts or [f"{HERE / 'figs' / n}.py::main" for n in names]
     if a.corpus:
         lib = logs / "invariants.py"
         sys.path.insert(0, str(REPO / "tests"))
@@ -81,9 +84,14 @@ def main() -> int:
         **os.environ,
         "TAVOTTO_NO_TELEMETRY": "1",
     }
-    codes = parallel(
-        [([a.python, str(HERE / "collect.py"), str(out), *c], {"env": env}) for c in chunks], logs
+    edits = [a.python, str(HERE / "edits.py")]
+    take = (
+        [[*edits, f"{i}/{a.jobs}", str(out), *specs] for i in range(a.jobs)]
+        + [[*edits, "calibrate"]]
+        if a.edits
+        else [[a.python, str(HERE / "collect.py"), str(out), *c] for c in chunks]
     )
+    codes = parallel([(cmd, {"env": env}) for cmd in take], logs)
     if any(codes):
         print(f"取证进程异常退出 {codes}，见 {logs}", file=sys.stderr)
         return 1
@@ -115,7 +123,8 @@ def main() -> int:
     if missing:
         print(f"界面取样缺 {len(missing)} 份 {missing[:5]}，见 {logs}", file=sys.stderr)
         return 1
-    return subprocess.run([a.python, str(HERE / "compare.py"), str(out)]).returncode
+    judge = [*edits, "report"] if a.edits else [a.python, str(HERE / "compare.py")]
+    return subprocess.run([*judge, str(out)]).returncode
 
 
 if __name__ == "__main__":

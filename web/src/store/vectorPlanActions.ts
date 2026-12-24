@@ -383,7 +383,7 @@ async function present(key: string, ctx: Ctx, snap: VectorSnapshot, result: Vect
   }
   pub.afterSrc = afterSrc
   pub.afterSrc = afterSrc
-  patch(key, { status: 'ready', failure: undefined, phase: undefined, unchecked: carry ?? {}, plan: synthPlan(key, result, groups, beforeSrc, afterSrc), beforeSrc, afterSrc, vector: make({ recompute: (force) => void recompute(force) }) })
+  patch(key, { status: 'ready', failure: undefined, phase: undefined, unchecked: carry ?? {}, plan: synthPlan(key, result, groups, beforeSrc, afterSrc), beforeSrc, afterSrc, vector: make({ view: frame ?? { x: 0, y: 0, w: pageW, h: pageH }, recompute: (force) => void recompute(force) }) })
   if (carry && Object.keys(carry).length) void recompute(true) // 确认之前已经取消的步，仍然取消
 }
 

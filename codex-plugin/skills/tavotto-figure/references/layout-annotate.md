@@ -8,10 +8,10 @@
 
 1. `tavotto_layout_scene`：读场景。回每张子图（短号 `P1`、`P2`…）、坐标轴（`gid`、毫米框、范围）、元素（`gid`、角色、显示名）、
    空白区（`free`）、图里的字体 / 字号 / 线宽，以及 `base_revision` 与 `scene.fingerprint`。`unmeasured` 里的子图只有外框。
-2. `tavotto_layout_annotate_plan`：用**描述**（不是坐标）说要加什么，回核对结果、**复述**（`echo`）和一张局部图。不写盘。
+2. `tavotto_layout_annotate mode=plan`：用**描述**（不是坐标）说要加什么，回核对结果、**复述**（`echo`）和一张局部图。不写盘。
 3. 拿复述逐条对照用户的原话。对不上就改描述，回到第 2 步。
-4. `tavotto_layout_annotate_apply`：`items` 与第 2 步**一字不差**，带回 `echo_digest`。写完把复述原话告诉用户，并说明可以撤销。
-   用户要撤销：`tavotto_layout_annotate_undo`（带 `undo_token`）。
+4. `tavotto_layout_annotate mode=apply`：`items` 与第 2 步**一字不差**，带回 `echo_digest`。写完把复述原话告诉用户，并说明可以撤销。
+   用户要撤销：`tavotto_layout_annotate mode=undo`（带 `undo_token`）。
 
 ### 矢量对象很多时分页读
 
@@ -77,11 +77,11 @@
 | `layout_annotate_unavailable` | 这个 Tavotto 版本没有这项能力：请用户升级后新开会话 |
 | `bad_select` | `tavotto_layout_scene` 的 `select` 写错了（`detail.field` 指出哪一项）：改了重读 |
 
-## 改已有的（`tavotto_layout_edit_plan` → `tavotto_layout_edit_apply`）
+## 改已有的（`tavotto_layout_edit mode=plan` → `tavotto_layout_edit mode=apply`）
 
 同样三步：`tavotto_layout_scene` 读场景（`vector_objects` 列出能改的对象：id、类型、名字、文字、毫米框、是不是 Agent 加的、
-锁定 / 隐藏、所在组；`select` 筛，如 `{"types": ["arrow"], "anchored_to": "P1"}`）→ `tavotto_layout_edit_plan` 出方案 →
-对照复述 → `tavotto_layout_edit_apply`（`ops` 一字不差 + `echo_digest`）。撤销同样用 `tavotto_layout_annotate_undo`。
+锁定 / 隐藏、所在组；`select` 筛，如 `{"types": ["arrow"], "anchored_to": "P1"}`）→ `tavotto_layout_edit mode=plan` 出方案 →
+对照复述 → `tavotto_layout_edit mode=apply`（`ops` 一字不差 + `echo_digest`）。撤销同样用 `tavotto_layout_annotate mode=undo`。
 
 `ops` 是一列操作，按顺序执行、整批成或整批不动。服务端重算，**不要自己算坐标**：
 
@@ -149,7 +149,7 @@
 - **方案轮数用完、还没写入过**时，拒绝回包里多一个 `best_version`：引擎在这幅图的每一轮里留着核过的方案，按「核对全过 > 相似度 > 轮次靠后」选出最好的一版；
   把它的 `ops`（标注那条路是 `items`）、`base_revision`、`echo_digest` **原样**交给回包里 `apply_tool` 指的那个现有写入工具即可（仍算一次写入、仍会重算重核；排版在这期间被改过就不会给）。
   写完把 `note_draft` 那句话告诉用户，并补上具体哪一处还不对。一份核过的都没有时，引擎把最近一次有内容的输入削成「示意图框 + 文字 + 箭头」的简化版重新核过再给（用掉的就是上面那唯一一次退路名额）；削不出 / 核不过就不给，名额还在就照上面那条自己出一次退路方案，名额也没了就什么都不要写，如实告诉用户。
-- **回到开始**：`tavotto_layout_annotate_undo` 加 `session: true`，由新到旧把这次绘图会话里自己写入的几步全部撤掉；撤到某一步发现排版被用户 / 桌面改过就停在那里，回包写明撤了几步、停在哪，**不要硬退**，把情况告诉用户；某一步的撤销备份被清理 / 读不到时（`stopped.code = undo_backup_unavailable`）也是停下、不当作退完（只有能证明文档已回到那次写入之前才算），让用户在编辑器里手动撤销或说『把 X 改成 Y』。
+- **回到开始**：`tavotto_layout_annotate mode=undo` 加 `session: true`，由新到旧把这次绘图会话里自己写入的几步全部撤掉；撤到某一步发现排版被用户 / 桌面改过就停在那里，回包写明撤了几步、停在哪，**不要硬退**，把情况告诉用户；某一步的撤销备份被清理 / 读不到时（`stopped.code = undo_backup_unavailable`）也是停下、不当作退完（只有能证明文档已回到那次写入之前才算），让用户在编辑器里手动撤销或说『把 X 改成 Y』。
 - 这幅图接收过参考图（`references/reference-replicate.md`）时，本工具缺省回**对照图**（左参考、右此刻的画布，同样大的框，仍只占一张截图额度）；`with_reference: false` 只要截图。plan / apply / render 回包的 `reference.outline` 是你写的结构清单，每一轮照它对照。
 - 看不了图的宿主 / 模型：用 `facts`（对象名、毫米框、交叠的对）代替图，照样能判断「标签压没压住、有没有出框」。
 
@@ -166,16 +166,16 @@
 - 改变量：`edit_plan` / `edit_apply` 的补丁 `{"op": "set_tokens", "tokens": {路径: 值}, "preset"?: "color" | "gray", "reset"?: [路径]}`（`gray` = 灰阶预设；`reset` 回缺省）。引用它的对象一起重写，**一次写入、一个 undo_token**；用户手改过的对象保留原值、不再跟变量走，复述里会写「N 处因为被手动改过而保留」——照实告诉用户。
 - `set` 一个引用着变量的字段：写字面值 = 断开，写 `{"ref": 路径}` = 重新挂回。缺省配色是白底、无暖调的配色 C；用户要黑白就 `preset: "gray"`，不要逐个改色。
 - **示意图框与框级覆盖**：示意图框默认是 `container` 角色（线色 `container.line`、线宽 `container.stroke`，不涂底；要涂底写 `style: {fill: {"ref": "container.fill"}}`），直接写 `color` / `strokePt` 字面值压过它；形状也可以写 `role: "container"`。框条目可带 `tokens: {"preset"?: "gray", "values"?: {路径: 值}}`——只对这个框和框里的条目生效（叠在画布级之上，存在外框线上）；对已有的框改它，用补丁 `{"op": "set_tokens", "frame": "示意图框 · 名字", "tokens": {…}}`（`reset` 回到画布级的值）。这样「这一幅按期刊 A 的样式、那一幅按海报样式」不用逐个改色。
-- **整幅示意图 vs 标注**：`tavotto_layout_annotate_plan / apply` 只收箭头 / 文字等标注条目，条目里带 `frame` 会被拒（稳定码 `scene_needs_edit_plan`，回包 `next` 指向 `tavotto_layout_edit_plan` 的 `add`，条目原样搬过去；这是用法错误，不占方案轮数）。画整幅示意图一律走 `edit_plan` 的 `add`。
+- **整幅示意图 vs 标注**：`tavotto_layout_annotate mode=plan / apply` 只收箭头 / 文字等标注条目，条目里带 `frame` 会被拒（稳定码 `scene_needs_edit_plan`，回包 `next` 指向 `tavotto_layout_edit mode=plan` 的 `add`，条目原样搬过去；这是用法错误，不占方案轮数）。画整幅示意图一律走 `edit_plan` 的 `add`。
 
 ## 想清楚「几张图怎么排」：`tavotto_layout_story`
 
 用户说「帮我把这几张图排成一个故事」时，先 `tavotto_layout_story`（只读、免费）读摘要：每张图的短号、毫米框、图型、轴标题与范围、系列名、有无图例与色条、与上一张是否一致；`measured: false` 的图只有外框，别替它编内容。
 然后用文字回答：先讲哪张、哪几张放一起比较、哪张是主结果，**以及为什么**。只给意图，不要编毫米坐标；目的不明（看不出要比较什么、哪张是主结果）就先问用户，别猜。真正排版与写入在 Tavotto 里的排版助手完成。
 
-## 直接排：`tavotto_layout_arrange_plan` / `tavotto_layout_arrange_apply`（高级版）
+## 直接排：`tavotto_layout_arrange mode=plan` / `tavotto_layout_arrange mode=apply`（高级版）
 
-想清楚意图之后（见上一节），要真排：用 `tavotto_layout_story` 回的 `base_revision` 与短号，调 `tavotto_layout_arrange_plan`，`intent` 给 `order`（每张图恰好一次）、`compare`（要比较的几组）、`emphasis`（主图）与必填的 `rationale`；用户说了主图占几行几列、放哪一侧时，再给 `span: [行数, 列数]` 与 `placement`（left / top / right / bottom；「其余放右边」= 主图在左），没说就省略、按自动规则排。它**只算不写**，回复述 `echo` 与 `echo_digest`：对照用户的话核一遍，再带同一份 `intent`、`base_revision` 与 `echo_digest` 调 `tavotto_layout_arrange_apply`。写入回 `undo_token`，撤销用 `tavotto_layout_annotate_undo`。
+想清楚意图之后（见上一节），要真排：用 `tavotto_layout_story` 回的 `base_revision` 与短号，调 `tavotto_layout_arrange mode=plan`，`intent` 给 `order`（每张图恰好一次）、`compare`（要比较的几组）、`emphasis`（主图）与必填的 `rationale`；用户说了主图占几行几列、放哪一侧时，再给 `span: [行数, 列数]` 与 `placement`（left / top / right / bottom；「其余放右边」= 主图在左），没说就省略、按自动规则排。它**只算不写**，回复述 `echo` 与 `echo_digest`：对照用户的话核一遍，再带同一份 `intent`、`base_revision` 与 `echo_digest` 调 `tavotto_layout_arrange mode=apply`。写入回 `undo_token`，撤销用 `tavotto_layout_annotate mode=undo`。
 - 没有高级版授权：回结构化 `pro_required`（不是错误，一个字没写），把那句话转给用户即可，不必重试。
 - 意图没排成（`intent.applied=false`）：方案是按图的位置排的，写不写问用户。
 - 向用户说版面只转述 `echo` 里「实际版面」那一行（按求解结果算的），不要按意图或自己的推断说位置；主图超过 2×2 或整版三分之二时排不成，照实说。

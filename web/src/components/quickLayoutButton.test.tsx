@@ -134,7 +134,8 @@ describe('一键排版按钮', () => {
       expect(sketch()).toBeTruthy()
       expect(document.querySelectorAll('[data-quick-layout-preview] [role="radio"]')).toHaveLength(0)
       const text = document.querySelector('[data-quick-layout-preview]')!.textContent!
-      expect(text).toContain('此功能属于 Pro。')
+      // 右上角与按钮已经写了 Pro，正文不再说一遍
+      expect(text).not.toContain('此功能属于')
       expect(text).not.toContain('示意图')
       expect(document.querySelector('[data-quick-layout-need-two]')).toBeNull()
       expect(calls.filter((u) => /\/api\/pro(\/|\?|$)|\/v1\/trial|trial/i.test(u))).toEqual([]) // 没有试用入口，也不请求试用接口

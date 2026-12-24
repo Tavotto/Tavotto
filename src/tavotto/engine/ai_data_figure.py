@@ -1237,6 +1237,23 @@ def _apart(spans) -> bool:
     return any(w > 1 for w, _e in spans) and len({e for _w, e in spans}) > 1
 
 
+def _loose_samples(body, cols) -> bool:
+    """挨着的几列是不是各自独立的样本（每列一组、长短不一）：全是数、止于不同的行、没有一列是排好序的（那可能是横轴，整段就是一张有行对应的表）。
+    是 = 每列各算一段，与隔着空列的单列组同样对待。"""
+    vals = [[(i, v) for i, (_n, r) in enumerate(body) if (v := r[j].strip())] for j in cols]
+    if len(cols) < 2 or any(len(c) < BLOCK_MIN_NUMBERS for c in vals):
+        return False
+    if len({c[-1][0] for c in vals}) < 2 or not all(_numlike(v) for c in vals for _i, v in c):
+        return False
+    for c in vals:
+        nums = [parse_cell(v)[1] for _i, v in c]
+        if any(not isinstance(x, (int, float)) for x in nums):
+            return False
+        if nums in (sorted(nums), sorted(nums, reverse=True)):
+            return False
+    return True
+
+
 def _side_by_side(body, width, drop) -> bool:
     """分隔列两边是不是**并排的几张表**（ADR 0246 第 3 条，跟进再做）：分隔列把列切成几段，有一段不止一列、且各段的数据止于不同的行。
     这时删掉分隔列会把不相干的几块拼成一张表——不读（仍报原来的错）。只有一列的段长短不一是各组样本数不同（`WT |（空）| KO`），照读。"""
@@ -1250,6 +1267,7 @@ def _side_by_side(body, width, drop) -> bool:
     segs = [g for g in segs if g]
     if len(segs) < 2:
         return False
+    segs = [one for g in segs for one in ([[j] for j in g] if _loose_samples(body, g) else [g])]
     return _apart(
         [
             (
@@ -1267,6 +1285,117 @@ def _side_by_side(body, width, drop) -> bool:
 #: 一块算「数据」：有一列至少这么多个数、且数占这一列有字格子的这么多（标题、统计结论、说明块不算）
 BLOCK_MIN_NUMBERS = 3
 BLOCK_NUMBER_SHARE = 0.6
+
+
+#: 没有自己列名的一段至少这么多行，才接回上面那张表（没标名的均值 / SD / SEM / n 最多四行，不能并进数据）
+REJOIN_MIN_ROWS = 5
+
+
+def _rejoin(boxes, rows):
+    """空行切开的一段接回它上面那张表（ADR 0247 修订 2026-12-24）：这一段第一行就有数（没有自己的列名）、列都落在上面那块之内、两块之间没有别的块，并且
+    上面那块是紧挨着空一行的列名（最后一行在这一段的每一列都有字、没有数），或同一列上下都是数、这一段够长（`REJOIN_MIN_ROWS`），而且
+    只隔一行空行、各列都有（或起点就在上面那块的行范围里：各组样本长短不一）。这一段第一行像另一张表的列名（`_own_header`）的也不接。别的一律不接。"""
+
+    def cell(n, j):
+        r = rows.get(n)
+        return r[j].strip() if r is not None and j < len(r) else ""
+
+    def column(b, j):
+        return [v for n in range(b[0], b[2] + 1) if (v := cell(n, j))]
+
+    def numeric(vals):
+        return bool(vals) and sum(1 for v in vals if _numlike(v)) >= BLOCK_NUMBER_SHARE * len(vals)
+
+    def headless(b):
+        return any(_numlike(cell(b[0], j)) for j in range(b[1], b[3] + 1))
+
+    def own_header(up, b):
+        # 列名里也可以有数（`sample | 0.5 | 2.5`）：这一行有上面数据里没出现过的字（或文字列空着），或与上面的列名行一模一样 = 另一张表的列名
+        cols = range(up[1], up[3] + 1)
+        first = [cell(b[0], j) for j in cols]
+        if first == [cell(up[0], j) for j in cols]:
+            return True
+        for j, v in zip(cols, first):
+            if _numlike(v):
+                continue
+            seen = column([up[0] + 1, up[1], up[2], up[3]], j)
+            if (v and v not in seen) or (not v and seen and not numeric(seen)):
+                return True
+        return False
+
+    def continues(up, b):
+        cols = [j for j in range(b[1], b[3] + 1) if column(b, j)]
+        if b[0] - up[2] == 2 and all((v := cell(up[2], j)) and not _numlike(v) for j in cols):
+            return True
+        if b[2] - b[0] + 1 < REJOIN_MIN_ROWS or own_header(up, b):
+            return False
+        # 起点还在上面那块的行范围里（各组样本长短不一），或只隔一行空行、上面有数的每一列它都有；隔得远、只占其中几列的是另一份数据
+        if b[0] > up[2] and (
+            b[0] - up[2] != 2
+            or any(column(up, j) and j not in cols for j in range(up[1], up[3] + 1))
+        ):
+            return False
+        pairs = [(numeric(column(up, j)), numeric(column(b, j))) for j in cols if column(up, j)]
+        return (
+            len(pairs) == len(cols) and any(x for x, _y in pairs) and all(x == y for x, y in pairs)
+        )
+
+    out: list[list[int]] = []
+    tops: list[list[int]] = []  # 每块原来的样子：接过之后，列名仍看原来那块的最后一行
+    for b in boxes:
+        if headless(b):
+            over = [
+                i for i, up in enumerate(out) if up[0] < b[0] and up[1] <= b[3] and b[1] <= up[3]
+            ]
+            near = max(over, key=lambda i: out[i][0], default=None)
+            if near is not None:
+                up, top = out[near], tops[near]
+                inside = up[1] <= b[1] and b[3] <= up[3]
+                if inside and (continues(top, b) or continues(up, b)):
+                    up[2] = max(up[2], b[2])
+                    continue
+        out.append(list(b))
+        tops.append(list(b))
+    return out
+
+
+#: 写在数值列里的「没测到 / 低于检出限」：重复出现也不是列名
+_VALUE_MARKS = frozenset({"nd", "n.d.", "n/d", "bdl", "lod", "-", "—", "–", "/"})
+#: 带单位的列名（`时间（min)`、`Depth (µm)`）：字母 / 汉字开头、以括号收尾
+_WITH_UNIT = re.compile(r"^[^\W\d_][^（(\[【]*[（(\[【][^）)\]】]*[）)\]】]$")
+
+
+def _label_layers(table, numbers, merges, start: int, depth: int) -> bool:
+    """表头第 2 层起是不是真的列名（而不是第一条观测：`Control | <0.1`）。每一层要有一样证据：上一层有横向合并的组名、上一层空着而这一层有字、
+    这一层有重复的名字（`Depth (µm) | Depth (µm)`），或下面是数的某一列在这一层写着带单位的名字。只凭「它下面才开始有数」不算。"""
+    head = [(n, r) for n, r in zip(numbers, table) if n >= start and any(c.strip() for c in r)][
+        :depth
+    ]
+    body = [r for n, r in zip(numbers, table) if n > head[-1][0] and any(c.strip() for c in r)]
+
+    def over_numbers(j):
+        vals = [v for r in body if j < len(r) and (v := r[j].strip())]
+        return bool(vals) and sum(map(_numlike, vals)) >= BLOCK_NUMBER_SHARE * len(vals)
+
+    for (above_n, above), (_n, row) in zip(head, head[1:]):
+        if any(n == above_n and c2 > c1 for n, c1, c2 in merges):
+            continue
+        if any(c.strip() and (j >= len(above) or not above[j].strip()) for j, c in enumerate(row)):
+            continue
+        names = [
+            v
+            for c in row
+            if (v := c.strip()) and v[0] not in "<>≤≥~" and v.casefold() not in _VALUE_MARKS
+        ]
+        unit = any(
+            _WITH_UNIT.match(v := c.strip())
+            and v.casefold() not in _VALUE_MARKS
+            and over_numbers(j)
+            for j, c in enumerate(row)
+        )
+        if len(set(names)) == len(names) and not unit:
+            return False
+    return True
 
 
 def xlsx_blocks(table, numbers, merges=()):
@@ -1331,6 +1460,7 @@ def xlsx_blocks(table, numbers, merges=()):
         else:
             merged.append(list(b))
     rows = dict(zip(numbers, table))
+    merged = _rejoin(merged, rows)
     out = []
     for r0, c0, r1, c1 in merged:
         data = False
@@ -1528,7 +1658,12 @@ def xlsx_layers(table, numbers, merges=(), *, start=None, col0=0):
         seen: dict[str, int] = {}
         for nm in out:
             seen[nm] = seen.get(nm, 0) + 1
-        if any(seen[nm] > 1 and not written[j] for nm, j in zip(out, kept)):
+        # 最下一层空着、但名字是这一列自己在上一层写的（`x (time)` 竖着合并两行）：也是写出来的重名
+        own = [
+            next((r[j].strip() for _n, r in reversed(head) if r[j].strip()), "")
+            for j in range(width)
+        ]
+        if any(seen[nm] > 1 and not own[j] for nm, j in zip(out, kept)):
             return (
                 None  # 重名来自铺开的组名（组名只有一层、下面直接是数据：每行一组的表），不在本期
             )
@@ -2834,7 +2969,24 @@ def _summarize_book(
         pairs = [(n, r) for n, r in zip(nums_all, tbl) if n >= first]
         return [r for _, r in pairs], [n for n, _ in pairs]
 
+    def second_layer(tbl, nums_all, mg, region, col0, hrow):
+        # 只读一块时：列名下面还有一层列名（`Animal1 | Animal2` 下面是 `Depth (µm) | Depth (µm)`）。上一层名字各不相同就读得成，
+        # 但会把下一层当成一行数据——先认几层表头。单位行（`min | a.u.`）照旧由 `one` 切掉
+        if not v2 or region is None or len(nums_all) != len(tbl):
+            return None
+        found = xlsx_layers(tbl, nums_all, mg, start=hrow, col0=col0)
+        if found is None or found[1] < 2 or not _label_layers(tbl, nums_all, mg, *found[:2]):
+            return None
+        rows, _nums = skip(tbl, nums_all, found[0])
+        return None if _units_below([r for r in rows if any(c.strip() for c in r)]) else found
+
     def read(tbl, nums_all, mg, region=None, col0=0, hrow=header_row):
+        found = second_layer(tbl, nums_all, mg, region, col0, hrow)
+        if found is not None:
+            try:
+                return layered(tbl, nums_all, found, region)
+            except DataSourceError:
+                pass
         if v2 and hrow is not None and len(nums_all) == len(tbl):
             rows, nums = skip(tbl, nums_all, hrow)
             if not rows:
@@ -2881,6 +3033,8 @@ def _summarize_book(
                 return one(rows, nums, nums[0], region)
             except DataSourceError:
                 pass
+            if region is None and notes_below():
+                raise exc from None  # 改读那一块（下面 `xlsx_region` 那一支）：表下面的拟合参数、说明不是观测
             try:
                 return layered(tbl, nums_all, found, region)
             except DataSourceError:
@@ -2894,6 +3048,28 @@ def _summarize_book(
         return one([r for _, r in kept], [n for n, _ in kept], kept[0][0], region)
 
     merges = getattr(book, "merges", ())
+
+    def cut(region):
+        kept = [
+            (n, r)
+            for n, r in zip(*region_cells(numbers, table, region))
+            if any(c.strip() for c in r)
+        ]
+        return [r for _, r in kept], [n for n, _ in kept], clip_merges(merges, region)
+
+    def notes_below():
+        # 几层表头的表，下面空一行之后还有以字为主的一块（拟合参数、统计结论），而且只读数据那一块读得成
+        region = xlsx_region(table, numbers, merges)
+        if region is None:
+            return False
+        c0, _r0, _c1, last = region_bounds(region)
+        if not any(b[0] > last and not b[4] for b in xlsx_blocks(table, numbers, merges)):
+            return False
+        try:
+            read(*cut(region), region, c0)
+        except DataSourceError:
+            return False
+        return True
 
     def region_of_failing_sheet():
         # 整张表（不指定表头行）读不成、且只有一块是数据：那一块的范围；否则 None。第一次读与拿记下的行号重读都按它定，所以两次读的是同一块（Codex #3096）
@@ -4204,16 +4380,32 @@ def apply_numcat(header, rows, cols):
 
 
 def apply_stack(
-    header, rows, cols, value_name, cat_name, x=None, labels=None, x_name=None, errs=None
+    header,
+    rows,
+    cols,
+    value_name,
+    cat_name,
+    x=None,
+    labels=None,
+    x_name=None,
+    errs=None,
+    factors=None,
 ):
     """「把这几列当分组」读表后的转换（宽表 → 长表，只在内存里的副本上做，不碰文件）：返回 `([value_name, cat_name], 行)`——一列「值」、一列「类别」（= 原来的列名原文）。
     **按列逐列**取（先 `cols[0]` 的全部、再 `cols[1]` 的……），所以类别的首次出现顺序恒等于 `cols` 的顺序，与哪一行先有值无关；只取数值格（空格子 / `nan` 不是观测，
     那一格不产生行），值保留去首尾空白的原文（之后与别的路径一样由 `parse_cell` 解析）。其余列不进结果。**这是运行时函数**：父进程算期望值与生成的脚本调用同一份源码。
     「几列是同一个条件的重复测量」时多两项：`labels`（与 `cols` 等长，每列属于哪个条件；只有一个条件时结果里不出现类别列）、`x`（横轴列，原样带在每行最前面）；
     有横轴时，一个条件在某一行的几次重复全空，那一行在长表里留一条空值（缺失照旧是缺失，线在那里断开）。
-    `errs`（与 `cols` 等长，每个系列自己的误差列）：每行一个 `[x, 值, 误差, 系列]`，误差列叫 `error`；值空着的格子不进长表。"""
+    `errs`（与 `cols` 等长，每个系列自己的误差列）：每行一个 `[x, 值, 误差, 系列]`，误差列叫 `error`；值空着的格子不进长表。
+    `factors`（与 `cols` 等长，列名写成「条件 | 组别」时的条件）：每行一个 `[条件, 值, 组别]`，条件列叫 `x_name`。"""
     idx = {h: i for i, h in enumerate(header)}
     out = []
+    if factors is not None:
+        for col, factor, label in zip(cols, factors, labels):
+            for r in rows:
+                if parse_cell(r[idx[col]])[0] == "numeric":
+                    out.append([factor, r[idx[col]].strip(), label])
+        return [x_name, value_name, cat_name], out
     if errs is not None:
         for col, err, label in zip(cols, errs, labels):
             for r in rows:

@@ -210,7 +210,6 @@
     "frameFigureStaysSize": "la figura no se mueve · {{size}}",
     "layoutFitContent": "Ajustar al contenido",
     "layoutFitContentTip": "Recortar los cuatro lados hasta el borde del contenido y quitar el espacio en blanco que lo rodea",
-    "layoutFitContentNone": "Esta figura aún no tiene información sobre el borde del contenido (se necesita un servicio de renderizado más reciente), por lo que no se puede ajustar al contenido",
     "layoutFollow_one": "{{count}} anotación se escala con ella",
     "layoutFollow_many": "{{count}} anotaciones se escalan con ella",
     "layoutFollow_other": "{{count}} anotaciones se escalan con ella",
@@ -374,6 +373,7 @@
     "untitled": "Composición sin título"
   },
   "history": {
+    "setPageView": "Cambiar vista del lienzo",
     "setFrameStyleTokens": "Editar variables de estilo del marco",
     "setStyleTokens": "Editar variables de estilo",
     "addArrow": "Añadir flecha",
@@ -2271,7 +2271,7 @@
     "selectAll": "Seleccionar todo",
     "rulers": "Reglas",
     "grid": "Cuadrícula",
-    "safeArea": "Área segura"
+    "safeArea": "Margen de seguridad"
   },
   "restore": {
     "autoAdopted": "Se abrió la composición “{{name}}”, encontrada en este equipo",
@@ -2459,7 +2459,7 @@
       "fit": "Ajustar al contenido"
     },
     "previewTitle": "Disposición automática",
-    "previewBody": "Coloca las figuras, alinea sus ejes y unifica los tamaños de fuente. Disponible con {{pro}}.",
+    "previewBody": "Coloca las figuras, alinea sus ejes y unifica los tamaños de fuente.",
     "learnPro": "Más información sobre {{pro}}",
     "widthLockedTip": "Al mantener el tamaño del lienzo, el ancho es el del lienzo",
     "gutterTip": "Arrastrar para ajustar las proporciones"

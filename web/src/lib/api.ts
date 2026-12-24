@@ -6037,7 +6037,8 @@ export interface AnswerPreview {
 export interface ChangePlanAnswer {
   lead: string
   main?:
-    | { kind: 'checks'; items: { label: string; value: string; status?: 'ok' | 'warn' | 'fail'; hint?: string; gid?: string }[] }
+    /** `live`：程序认领的行（后端 `answerchecks.bind`），图改过之后原样带回去重新量、重新判；界面不解读它 */
+    | { kind: 'checks'; items: { label: string; value: string; status?: 'ok' | 'warn' | 'fail'; hint?: string; gid?: string; live?: unknown }[] }
     /** `look`（第三期）：方案左侧的小示意（`answerSketches.tsx` 的 `AnswerLook`）；要么每个方案都有、要么都没有 */
     | { kind: 'options'; items: ({ title: string; detail: string; say: string; recommended?: boolean; gid?: string; look?: ChangePlanAnswerLook } & AnswerPreview)[] }
     | { kind: 'palettes'; series: number; items: ({ id: string; name: string; colors: string[]; why: string; recommended?: boolean } & AnswerPreview)[] }
@@ -6123,6 +6124,11 @@ export interface ChangePlanAnswerRelations {
   /** 全部比过且一致的 */
   ok: { type: 'legend' | 'errorbar' | 'colorbar'; count: number }[]
   more?: number
+}
+
+/** 检查清单重新量过的结果，逐行对应：`{}` = 与原来一样；`ok` 缺席 = 没有判据，只有新数值；null = 这一行没认领或已量不出来 */
+export interface ChangePlanAnswerCheckRows {
+  rows: ({ value?: string; ok?: boolean } | null)[]
 }
 
 export interface ChangePlanAnswerTune {
@@ -6263,17 +6269,18 @@ async function changePlanFetch(path: string, init?: RequestInit): Promise<Record
 
 /** 回答卡跟着图走（ADR 0245）：按画布上此刻那一版的元素表在本机重算色觉 / 印刷尺寸 / 对应关系，不问模型；算不出来 = null */
 export async function refreshAnswerFacts(body: {
-  kind: 'vision' | 'fit' | 'relations'
+  kind: 'vision' | 'fit' | 'relations' | 'checks'
   elements: readonly unknown[]
   relations?: FigureRelations
   standard?: ChangePlanStandard
-}): Promise<ChangePlanAnswerVision | ChangePlanAnswerFit | ChangePlanAnswerRelations | null> {
+  rows?: readonly { live?: unknown; value: string; status?: string }[]
+}): Promise<ChangePlanAnswerVision | ChangePlanAnswerFit | ChangePlanAnswerRelations | ChangePlanAnswerCheckRows | null> {
   const out = await changePlanFetch('/api/change-plans/answer-facts', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(body),
   })
-  return out.data && typeof out.data === 'object' ? (out.data as ChangePlanAnswerVision | ChangePlanAnswerFit | ChangePlanAnswerRelations) : null
+  return out.data && typeof out.data === 'object' ? (out.data as ChangePlanAnswerVision | ChangePlanAnswerFit | ChangePlanAnswerRelations | ChangePlanAnswerCheckRows) : null
 }
 
 /** 生成一份修改方案：立刻回任务（202）；同一 `client_request_id` 回同一个任务。失败（native / 没连 AI / 同图忙…）抛带稳定 code 的 `EngineError`。 */
@@ -6375,6 +6382,18 @@ export interface VectorEditResult {
   reference_sent?: boolean
   /** 参考图没能给到模型（后端只在附了图而没发成时给）：unsupported = 订阅登录 / 不收图的型号，rejected = 带图请求被拒后无图重发，too_large / unreadable = 图没接收下来；方案照常出，卡上说一句 */
   reference_unseen?: 'unsupported' | 'rejected' | 'too_large' | 'unreadable'
+  /** 从零画的整张图：图中的关系（模型列、后端量），卡上「查看关系」逐条核对；没有清单 = 不给 */
+  links?: DrawingLink[]
+}
+
+/** 图中的一条关系：`from` / `to` 空串 = 图外；`issue` 是后端量出的疑点；`boxes` 是箭头占的地方（页面毫米 `[x, y, w, h]`） */
+export interface DrawingLink {
+  n: number
+  from: string
+  to: string
+  what: string
+  issue: 'missing' | 'headless' | 'reversed' | 'far' | null
+  boxes: [number, number, number, number][]
 }
 
 export interface VectorEditBody {
@@ -8337,7 +8356,7 @@ export interface AiDataOverview {
   truncated: boolean
   lead_lines: { line: number; text: string }[]
   raw_lines: { line: number; text: string }[]
-  /** 整张工作表读不成、里面放着几块数据：可挑的几块；其余没有这一项 */
+  /** 工作表里放着几块数据（整张读不成，或读得成、其实并排几张表）：可挑的几块；其余没有这一项 */
   blocks?: AiDataBlock[]
 }
 

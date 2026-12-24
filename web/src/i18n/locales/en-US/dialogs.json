@@ -1,4 +1,13 @@
 {
+  "announcement": {
+    "dismiss": "Not now",
+    "styleBrush": {
+      "title": "Reuse a figure style with one click",
+      "body": "The style brush saves a figure’s colors, lines and fonts, then applies them to any other figure you click.",
+      "action": "Open style brush",
+      "sample": "Paper style"
+    }
+  },
   "closeGuard": {
     "body": "Save before closing? If you don’t, the local draft is kept and can be restored next time.",
     "discard": "Don’t save",
@@ -245,7 +254,7 @@
     "cancelledNote": "Canceled — no files were written.",
     "canvasObjects_one": "{{count}} object",
     "canvasObjects_other": "{{count}} objects",
-    "checkLabel": "Checks",
+    "checkLabel": "Result",
     "chipError_one": "to fix",
     "chipError_other": "to fix",
     "chipNotVerifiable_one": "not verifiable",
@@ -273,7 +282,6 @@
       "unavailable": "EPS can’t be produced for this figure right now."
     },
     "exported": "Exported: {{files}}",
-    "signoffReady": "Exported · {{formats}}",
     "filenameError": {
       "control_char": "That file name contains invisible characters. Type it again.",
       "dot_only": "“.” and “..” can’t be used as a file name.",
@@ -286,7 +294,7 @@
     },
     "filenameLabel": "File name",
     "filenamePlaceholder": "Figure 1",
-    "formatLabel": "Format",
+    "formatLabel": "File types",
     "jobLost": "This export was interrupted. Some files may already be saved — check the export folder or export again.",
     "mmSize": "{{w}} × {{h}} mm",
     "canvasScaleNote": "Scaled to {{percent}}% on the canvas; exported at original size",
@@ -2557,14 +2565,14 @@
     },
     "drawerLabel": "Layout timeline",
     "duplicate": "Duplicate point",
-    "emptyTitle": "No points yet",
+    "emptyTitle": "No versions yet",
     "fromCanvas": "From canvas “{{name}}”",
     "fromUnknownCanvas": "Older point — canvas unknown",
     "listLabel": "Timeline points",
     "loadingSnapshot": "Loading the layout at this moment…",
-    "namePlaceholder": "Name this moment, e.g. “Before submission”",
+    "namePlaceholder": "Version name, e.g. “Before submission”",
     "nameHint": "Once named, it won’t be cleaned up automatically.",
-    "nameNow": "Name this moment…",
+    "nameNow": "Name this version…",
     "noDiff": "No differences from the current canvas",
     "enlarge": "View larger",
     "previewApproximate": "Figure-edit preview unavailable. Panels show the original files on disk.",
@@ -3352,7 +3360,6 @@
       "journal_unknown": "This journal isn't in the journal library.",
       "nothing": "There are no figures to check."
     },
-    "journalHintPicked": "Checked against the {{journal}} author guidelines",
     "back": "Back",
     "close": "Close",
     "files": {
@@ -3368,7 +3375,6 @@
     "report": {
       "kicker": "Submission check report",
       "open": "View report",
-      "desc": "Saved into the folder with the figures.",
       "meta_one": "{{date}} · {{count}} figure",
       "meta_other": "{{date}} · {{count}} figures",
       "colFile": "File",
@@ -3394,7 +3400,6 @@
       "pendingTip": "Pick a column width for Figure {{n}} first",
       "pickTitle": "Choose a folder for the submission files",
       "title": "Saving",
-      "desc": "Writing the figures and the report into the folder you picked.",
       "running": "Saving",
       "checklistTitle": "Saving submission files",
       "step": {

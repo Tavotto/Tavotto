@@ -69,7 +69,7 @@ export function ChangePlanTurn({
 }: {
   entry: PlanEntry
   latest: boolean
-  /** 对话的最后一项：回答卡跟着图走（`useLiveAnswer`）；更早的回答是当时的记录，不改也不注明 */
+  /** 对话的最后一项、或这张图最近一份可核对的检查清单（`liveChecklistKeys`）：回答卡跟着图走（`useLiveAnswer`）；更早的回答是当时的记录，不改也不注明 */
   live?: boolean
   /** 结构块里可点的东西（ADR 0245）：把一句话当作用户的下一句发出去；不给 = 结构块只显示不可点（调用方只给对话最后一项、且能发送时） */
   onSay?: (text: string, fromOption?: ChangePlanOptionRef) => void
@@ -124,7 +124,7 @@ export function ChangePlanTurn({
                 fallback={
                   <>
                     <Markdown text={reply} />
-                    {changed && <p className="type-meta">{cp(`answer.changed.${changed === 'figure' || changed === 'figureData' ? 'figure' : 'standard'}`)}</p>}
+                    {changed && <p className="type-meta">{cp(`answer.changed.${changed.startsWith('figure') ? 'figure' : 'standard'}`)}</p>}
                   </>
                 }
               >

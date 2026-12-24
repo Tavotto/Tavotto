@@ -26,7 +26,7 @@ from tavotto.engine.agent_runner import (
     tools as rt,  # noqa: E402
 )
 from tavotto.engine.agenttools import catalog as C  # noqa: E402
-from tavotto_mcp import bridge, server  # noqa: E402
+from tavotto_mcp import bridge, merged, server  # noqa: E402
 
 # --------------------------------------------------------------------------- 真实产出
 #: 目录里的条件组 → `bridge` 里决定它出不出现的开关函数。测试进程里有几个（审阅、报期刊线索）被 conftest 硬关，
@@ -74,24 +74,18 @@ HOST_TOOLS = (
     "tavotto_feedback",  # 第 11 期
     "tavotto_fix",  # 第 2 期
     "tavotto_fix_to_journal",
-    "tavotto_get_journal_facts",
     "tavotto_guide",
     "tavotto_health",
-    "tavotto_layout_annotate_apply",
-    "tavotto_layout_annotate_plan",
-    "tavotto_layout_annotate_undo",
-    "tavotto_layout_arrange_apply",
-    "tavotto_layout_arrange_plan",
-    "tavotto_layout_draw_apply",
-    "tavotto_layout_draw_plan",
-    "tavotto_layout_edit_apply",
-    "tavotto_layout_edit_plan",
+    "tavotto_journals",  # 第 12 期合并
+    "tavotto_layout_annotate",  # 第 12 期合并
+    "tavotto_layout_arrange",  # 第 12 期合并
+    "tavotto_layout_draw",  # 第 12 期合并
+    "tavotto_layout_edit",  # 第 12 期合并
     "tavotto_layout_export",  # 第 1 期
     "tavotto_layout_preflight",  # 第 1 期
     "tavotto_layout_render",
     "tavotto_layout_scene",
     "tavotto_layout_story",
-    "tavotto_list_journals",
     "tavotto_make_journal_ready",
     "tavotto_normalize_figure",
     "tavotto_open_figure",
@@ -99,22 +93,13 @@ HOST_TOOLS = (
     "tavotto_preflight",
     "tavotto_project",  # 第 9 期
     "tavotto_project_journal",  # 第 6 期
-    "tavotto_reference_attach",
-    "tavotto_reference_finish",
-    "tavotto_reference_outline",
+    "tavotto_reference",  # 第 12 期合并
     "tavotto_refresh_project",
-    "tavotto_reply_review",
     "tavotto_report_journal_issue",
-    "tavotto_resolve_review",
-    "tavotto_review_feedback",
-    "tavotto_run_settings_apply",
-    "tavotto_run_settings_plan",
-    "tavotto_run_settings_undo",
+    "tavotto_review",  # 第 12 期合并
+    "tavotto_run_settings",  # 第 12 期合并
     "tavotto_session_state",
-    "tavotto_share_review",
-    "tavotto_suggest_apply",
-    "tavotto_suggest_plan",
-    "tavotto_suggest_status",
+    "tavotto_suggest",  # 第 12 期合并
     "tavotto_verify_replay",
     "tavotto_versions",  # 第 4 期
 )
@@ -162,7 +147,9 @@ def _runner_names(tmp_path: Path) -> dict[str, list[str]]:
 
 def _catalog_names(route: str, task: str | None = None) -> list[str]:
     # 默认工具组：「按需取」的条目不在任务一开始发给模型的清单里（`tests/test_agent_ondemand.py` 盯它们）
-    return [s.wire_name for s in C.specs(route, task) if not s.on_demand]
+    # 宿主合并成组的工具一个 `mode` 一条、共用对外名：按对外名去重（重名由 `test_host_merge_table_...` 盯）
+    names = [s.wire_name for s in C.specs(route, task) if not s.on_demand]
+    return list(dict.fromkeys(names)) if route == C.HOST else names
 
 
 def _assert_same(label: str, catalog: list[str], actual: list[str]) -> None:
@@ -190,10 +177,32 @@ def test_host_gates_in_the_catalog_are_the_real_switches(monkeypatch):
     for gate in sorted({s.gate for s in host} - {""}):
         _set_gates(monkeypatch, True)
         _set_gates(monkeypatch, False, only=gate)
-        gone = {s.wire_name for s in host if s.gate == gate}
-        assert not gone & set(_host_names()), (
-            f"关掉 {gate} 之后这些工具还在: {gone & set(_host_names())}"
-        )
+        # 按合并前的名字比：同一个工具的几个 mode 可以由不同的开关管（审阅的 share 与其余三个）
+        gone = {f"{C.HOST_PREFIX}{s.name}" for s in host if s.gate == gate}
+        left = gone & {t["name"] for t in server._inner_tools()}  # noqa: SLF001
+        assert not left, f"关掉 {gate} 之后这些还在: {left}"
+        listed = {(t["name"], m) for t in server._tools() for m in _modes(t)}  # noqa: SLF001
+        assert not {(s.wire_name, s.mode) for s in host if s.gate == gate} & listed
+
+
+def _modes(tool: dict) -> list[str]:
+    """合并工具的 `mode` 取值；没合并的工具（含自带 `mode` 的第 2–11 期工具）按空串算。"""
+    if tool["name"] not in merged.GROUPS:
+        return [""]
+    return tool["inputSchema"]["properties"]["mode"]["enum"]
+
+
+def test_host_merge_table_in_the_catalog_matches_the_plugin(monkeypatch):
+    """目录与插件各有一份合并表（插件要能配更早的引擎，不能从目录取）：两份逐条相等，且全开时每个 mode 都列得出来。"""
+    plugin = {
+        old.removeprefix(C.HOST_PREFIX): (wire.removeprefix(C.HOST_PREFIX), mode)
+        for old, (wire, mode) in merged.OLD_NAMES.items()
+    }
+    assert plugin == C.HOST_MERGED
+    _set_gates(monkeypatch, True)
+    listed = {t["name"]: t for t in server._tools()}  # noqa: SLF001
+    for wire, (_title, _head, modes) in merged.GROUPS.items():
+        assert _modes(listed[wire]) == list(modes)
 
 
 @pytest.mark.parametrize(
@@ -221,7 +230,7 @@ def test_fix_convert_mode_tool_matches_the_catalog():
 def test_catalog_inventory_is_the_documented_one():
     """宿主工具逐名写死；内置各任务只记个数（逐名对拍见上面的 `_assert_same`）。加工具 = 按字母序插一行。"""
     assert list(HOST_TOOLS) == sorted(set(HOST_TOOLS)), "HOST_TOOLS 要按字母序、不重名"
-    _assert_same("宿主清单", list(HOST_TOOLS), [s.wire_name for s in C.specs(C.HOST)])
+    _assert_same("宿主清单", list(HOST_TOOLS), _catalog_names(C.HOST))
     by_task = {t: len(C.specs(C.BUILTIN, t)) for t in C.TASKS}
     assert by_task == {
         "figure_edit": 34,
@@ -244,8 +253,9 @@ def test_catalog_entries_are_well_formed():
         assert s.gate in C.GATES, f"{s.key}: 未知条件组 {s.gate}"
         assert s.impl, s.key
         if s.route == C.HOST:
-            assert s.task == "" and s.wire_name == C.HOST_PREFIX + s.name, s.key
-            assert s.key == f"host:{s.wire_name}"
+            public, mode = C.HOST_MERGED.get(s.name, (s.name, ""))
+            assert s.task == "" and s.wire_name == C.HOST_PREFIX + public and s.mode == mode, s.key
+            assert s.key == f"host:{C.HOST_PREFIX}{s.name}"
         else:
             assert s.task in C.TASKS and s.wire_name == s.name, s.key
             assert s.key == f"builtin:{s.task}:{s.name}"

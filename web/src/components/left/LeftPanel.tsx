@@ -94,7 +94,7 @@ export function LeftPanel({
           <IconButton
             side="bottom"
             label={pinned ? t('drawer.unpin') : t('drawer.pin')}
-            active={pinned}
+            // 钉住靠实心图钉说，不垫底色（与属性栏那颗同一种）
             aria-pressed={pinned}
             onClick={() => useUiStore.getState().setLeftPinned(!pinned)}
           >

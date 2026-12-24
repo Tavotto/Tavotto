@@ -10,7 +10,6 @@
 import { colormapGradient } from '@/components/inspector/controls/colormapStops'
 import { useCallback, useEffect, useId, useRef, useState } from 'react'
 import { Markdown } from '@/components/ai/Markdown'
-import { Badge } from '@/components/ui/Badge'
 import { Button, IconButton } from '@/components/ui/Button'
 import { NumberField } from '@/components/ui/Input'
 import { ICON_SIZE, IconSlot } from '@/components/ui/Icon'
@@ -28,7 +27,7 @@ import { renderKeyOf } from '@/store/renderStore'
 import { useDocumentStore } from '@/store/documentStore'
 import { canTunePreview, useTunePreviewStore } from '@/store/tunePreviewStore'
 import { AnswerRelations } from './AnswerRelations'
-import type { AnswerChanged } from './useLiveAnswer'
+import type { AnswerChanged, LiveCheck } from './useLiveAnswer'
 import { cp } from './changePlanModel'
 
 const STATUS = {
@@ -47,9 +46,9 @@ function OptionRow({ title, detail, recommended, colors, gradient, onPick, point
         <span className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
           <span className="type-reading font-medium text-ink">{title}</span>
           {recommended && (
-            <Badge tone="accent" data-answer-recommended>
+            <span className="type-meta text-ink-2" data-answer-recommended>
               {cp('answer.recommended')}
-            </Badge>
+            </span>
           )}
         </span>
         <span className="ml-auto flex shrink-0 items-center gap-1.5">
@@ -496,14 +495,14 @@ export function AnswerBlocks({
       )}
       {main?.kind === 'checks' && (
         <div className="divide-y divide-border border-y border-border">
-          {main.items.map((c, i) => {
+          {main.items.map((c: LiveCheck, i) => {
             const st = c.status ? STATUS[c.status] : undefined
             const pt = point(c.gid)
             return (
-              <div key={i} className={cn('flex items-start gap-2 py-1.5', pt && 'rounded-sm outline-none focus-visible:focus-ring')} data-answer-check={c.status ?? 'none'} tabIndex={pt ? 0 : undefined} {...pt}>
+              <div key={i} className={cn('flex items-start gap-2 py-1.5', pt && 'rounded-sm outline-none focus-visible:focus-ring')} data-answer-check={c.status ?? 'none'} data-answer-check-stale={c.stale || undefined} tabIndex={pt ? 0 : undefined} {...pt}>
                 {st ? (
                   <IconSlot className="text-sm">
-                    <st.Icon size={ICON_SIZE.sm} className={st.cls} />
+                    <st.Icon size={ICON_SIZE.sm} className={c.stale ? 'text-ink-faint' : st.cls} />
                   </IconSlot>
                 ) : (
                   <span className="size-4 shrink-0" />

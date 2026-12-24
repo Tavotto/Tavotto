@@ -192,6 +192,12 @@ test('绘制机理图：点输入框里的图标 → 写主题 → 方案卡 →
   await page.locator('[data-ai-send="send"]').click()
   const card = page.locator('[data-change-plan-card]')
   await expect(card).toHaveAttribute('data-change-plan-card', 'ready', { timeout: 60_000 })
+  // 图中的关系：点开逐条核对，指到哪条缩略图上就框出它的箭头
+  await page.locator('[data-drawing-links-open]').click()
+  await expect(page.locator('[data-drawing-link]')).toHaveCount(1)
+  await page.locator('[data-drawing-link="1"]').hover()
+  await expect(page.locator('[data-drawing-link-mark="1"]')).toBeVisible()
+  await page.keyboard.press('Escape')
   await page.locator('[data-change-plan-view]').click()
   await page.locator('[data-change-plan-confirm]').click()
   await expect(card).toHaveAttribute('data-change-plan-card', 'applied')

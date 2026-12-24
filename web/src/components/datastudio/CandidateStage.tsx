@@ -1,6 +1,5 @@
 import { useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { Badge } from '@/components/ui/Badge'
 import { Button } from '@/components/ui/Button'
 import { ICON_SIZE } from '@/components/ui/Icon'
 import { Check, ChevronRight, Sparkles } from '@/components/ui/icons'
@@ -252,7 +251,7 @@ export function CandidateStage({
       <div>
         <div className="flex items-center gap-2">
           <span data-candidate-title className="min-w-0 text-base font-medium text-ink">{title(sel.title_code)}</span>
-          {sel.id === items[0]?.id && <Badge>{t('dataFigureV2.pick.recommended')}</Badge>}
+          {sel.id === items[0]?.id && <span className="type-meta text-ink-2">{t('dataFigureV2.pick.recommended')}</span>}
           <span className="flex-1" />
           {red && (
             <span data-candidate-reduced className="shrink-0 whitespace-nowrap text-xs tabular-nums text-ink-3" title={red.hint}>
