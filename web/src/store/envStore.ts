@@ -553,7 +553,7 @@ export const useEnvStore = create<EnvState>((set, get) => ({
           // 改写做成了打 ✓；没确认落盘的那句是提醒，留 ⓘ
           res.durable === false ? 'info' : 'done',
           // 「没确认落盘」不许几秒后自己消失
-          { sticky: res.durable === false },
+          res.durable === false ? { sticky: true } : { subline: msg('engine.rewriteDoneHint', undefined, 'errors') },
         )
       return null
     } catch (e) {

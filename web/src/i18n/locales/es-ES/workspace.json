@@ -23,6 +23,7 @@
     "editabilityPending": "Sin vincular",
     "emptyHint": "Coloque archivos PDF o PNG en la carpeta del proyecto y aparecerán aquí.",
     "emptyTitle": "Este proyecto aún no tiene figuras",
+    "emptyNotRun": "Figuras aún sin generar",
     "emptyAllTitle": "Este proyecto aún no tiene figuras ni scripts",
     "filterActiveAria_one": "Filtrar ({{count}} filtro activo)",
     "filterActiveAria_many": "Filtrar ({{count}} filtros activos)",
@@ -876,7 +877,7 @@
     "projectFailed": "No se pudo guardar {{file}} en el proyecto: {{reason}}",
     "projectBindingUnavailable": "No se confirmó el vínculo con el archivo del proyecto, por lo que esta vez no se escribió ningún archivo con nombre. Los cambios se conservan en este equipo; vuelva a intentarlo o vuelva a abrir la composición.",
     "projectBindingSuperseded": "Se escribió {{file}}, pero no se confirmó el destino del próximo guardado. Se conservará cualquier destino elegido después. Vuelva a abrir esta composición antes de guardar de nuevo.",
-    "projectSkipped": "No se escribió {{file}} en el proyecto porque se cambió de composición o de proyecto después de elegir Guardar. Vuelva a esa composición y guárdela de nuevo.",
+    "projectSkipped": "{{file}} no se guardó. Vuelva a esa composición y guárdela de nuevo.",
     "reloadFailed": "No se pudo leer la versión del disco",
     "skippedSwitched": "Se cambió de composición o de proyecto después de elegir Guardar, por lo que no se escribió nada en el proyecto. Vuelva a esa composición y guárdela de nuevo."
   },
@@ -1915,7 +1916,6 @@
     },
     "progress": "En curso",
     "convert": {
-      "taskTitle": "Versión editable",
       "round": "Ronda {{n}}",
       "steps": {
         "read": "Leer el script original",
