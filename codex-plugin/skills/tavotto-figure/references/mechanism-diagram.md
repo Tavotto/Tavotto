@@ -13,8 +13,9 @@
 1. `tavotto_layout_draw_plan` 只传 `project_path`、`layout`（没有现成排版就起个新名字，可加 `page_mm`）→ 拿到写法说明、页面大小、已占的位置。
 2. 照说明把整张图写成一段 SVG，传 `svg`。先想清楚：讲的是什么关系、读者从哪看起、每样东西叫什么；风格按题目选，用户说了照用户的。
 3. **看回来的预览图**，对照量出的问题逐处查：有没有漏、箭头指得对不对、字有没有压住或出界、每样东西认不认得出、比例和朝向对不对。
+   `links` 是你写在 `<desc>` 里的「谁作用于谁」：逐条想关系本身对不对，再看图上的箭头是不是从那里到那里；`problem` 不为空的一定要改，漏了的补上。
 4. 要改就传 `edits`（`old` 从上一版逐字抄，全文只出现一次），不用整段重写。通常改一到两轮就够；`edits_missed` 里的几条没有改到。
-5. 满意后 `tavotto_layout_draw_apply` 带回 `base_revision` 与 `echo_digest`，不用再传 SVG。告诉用户画了什么、存在哪份排版、可以一步撤销。
+5. 满意后 `tavotto_layout_draw_apply` 带回 `base_revision` 与 `echo_digest`，不用再传 SVG。告诉用户画了什么、存在哪份排版、可以一步撤销，并把 `links` 里的关系逐条列给用户核对。
 
 科学内容拿不准的地方照实告诉用户，不要编造数值或机制。写入后的小改动用 `tavotto_layout_edit_plan`，导出用 `tavotto_layout_export`，都免费。
 
