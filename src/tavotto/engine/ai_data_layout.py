@@ -117,7 +117,7 @@ def _call(s, path: Path, module: str) -> str | None:
         return None
     entry = SimpleNamespace(summary=s, path=str(path))
     if s.kind == "xlsx":
-        expr = f"{module}.{ai_data_template._xlsx_reader_expr(entry, 'path', repr(s.sheet))}"
+        expr = ai_data_template._xlsx_reader_expr(entry, "path", repr(s.sheet), f"{module}.")
     else:  # 脚本里的 `path` 是字符串，读字节要先打开；嵌套的运行时函数也得带模块名
         expr = ai_data_template._reader_expr(
             entry, False, "path", prefix=f"{module}.", raw="open(path, 'rb').read()"

@@ -428,6 +428,8 @@ class DataSummary:
     #: 读法的一部分（XLSX，ADR 0246）：表头有两三层、或夹着整列为空的分隔列时 `(层数, 列名, 删掉的列下标)`——从 `header_row` 起的
     #: `层数` 行是表头，列名是父进程拼好的（`<组> · <下层>`）。脚本照抄（`read_xlsx(…, layers=…)`）；None = 读法不变。不进 `to_dict`
     header_layers: tuple | None = None
+    #: 组名只写在每组第一行、下面空着（合并单元格也是这样）时要往下补的列下标（`_groups_once`）；读法的一部分，脚本多包一层 `fill_groups(…)`。空 = 读法不变
+    fill_down: tuple[int, ...] = ()
     #: 读的是工作表里的哪一块（ADR 0247 P1，`"B5:F11"`）：整张表读不成、表里只有这一块是数据时才有；其余（常态）None，脚本逐字不变
     region: str | None = None
     #: 这张表是按哪种读法读出来的：`"xlsx"` = 工作簿（含「后缀不是 .xlsx、内容是工作簿」的文件）；文本表是 None。生成的脚本据它挑读表那一句
@@ -730,6 +732,18 @@ def layered_table(rows, depth, names, drop):
     keep = [j for j in range(width) if j not in drop]
     body = [[r[j] if j < len(r) else "" for j in keep] for r in rows[depth:]]
     return list(names), body
+
+
+def fill_groups(table, cols):
+    """`(表头, 数据行)` → 同样的一对：`cols` 这几列的空格子接上面那一格（组名只写在每组第一行）。**运行时函数**：该不该补只在父进程判一次
+    （`_groups_once`），脚本照抄结果。只改读进来的表，不碰用户的文件。"""
+    header, rows = table[:2]
+    out = [list(r) for r in rows]
+    for j in cols:
+        last = ""
+        for r in out:
+            last = r[j] = r[j] if r[j].strip() else last
+    return header, out
 
 
 def text_grid(text, delimiter):
@@ -1523,9 +1537,42 @@ def _unique_names(names, cols, col0=0):
     return out if len(set(out)) == len(out) else None
 
 
+#: 组名只写在每组第一行的表，最多几组
+GROUPS_ONCE_MAX = 12
+
+
+def _groups_once(body) -> bool:
+    """是不是「第一列的组名只写在每组第一行、第二列是组里的时间 / 编号」（`WT | 0`、`（空） | 1`…，ADR 0247 修订 2026-12-24 第三版）。
+    证据缺一样就不是：第一行就有组名；2–`GROUPS_ONCE_MAX` 组、名字各不相同、不是数；每组至少两行；第二列每行都有、同一组里不重复
+    （整张表只有「组名 + 数值」两列时，第二列就是数值：全是数即可，可以重复）；组里没有均值 / SD 这类统计行。补错组名 = 数据归错组，比不补更糟。"""
+    if not body or len(body[0]) < 2:
+        return False
+    pair = len(body[0]) == 2
+    starts = [i for i, r in enumerate(body) if r[0].strip()]
+    names = [body[i][0].strip() for i in starts]
+    if not 2 <= len(names) <= GROUPS_ONCE_MAX or starts[0] != 0 or len(set(names)) < len(names):
+        return False
+
+    def summary(v):  # 均值 / SD / SEM / n 这类统计行混在组里：不是观测
+        return _stat_name(v) or v in _MEAN_CJK or set(_name_tokens(v)) & _MEAN_WORDS
+
+    if any(_numlike(v) or summary(v) for v in names):
+        return False
+    for a, b in zip(starts, [*starts[1:], len(body)]):
+        inner = [r[1].strip() for r in body[a:b]]
+        if len(inner) < 2 or not all(inner):
+            return False
+        if not all(map(_numlike, inner)) if pair else len(set(inner)) < len(inner):
+            return False
+        if any(summary(v) for v in inner):
+            return False
+    return True
+
+
 def xlsx_layers(table, numbers, merges=(), *, start=None, col0=0):
     """XLSX 的表头读不成（`data_header_invalid`）时才问（ADR 0246）：是不是「两三层表头」或「夹着整列为空的分隔列」。
-    → `(第一层的工作表行号, 层数, 列名, 删掉的列下标)`；不是 = None，调用方照旧报原来的错。
+    → `(第一层的工作表行号, 层数, 列名, 删掉的列下标)`；不是 = None，调用方照旧报原来的错。最前面两列都没有列名、
+    组名只写在每组第一行（`_groups_once`）时，第二列叫 `col2`（组名由 `_summarize` 补）。
 
     * 表头层：第一条数据行（数值列里有数，`_header_end`）之前的记录。`start` 没给时先去掉开头只有一格有字的标题行（`Figure 4B`）；
       给了 = 表头从这一行起（出图 / 提交拿记下的行号重读时）。最多 `LAYERS_MAX` 层。
@@ -1564,7 +1611,14 @@ def xlsx_layers(table, numbers, merges=(), *, start=None, col0=0):
         for row, c1, c2 in merges
         if row == head[0][0]
     )
-    if len(head) == 1 and not drop and not spread_one:
+    once = (
+        width > 2
+        and 0 not in drop
+        and 1 not in drop
+        and not any(r[j].strip() for _, r in head for j in (0, 1))
+        and _groups_once([r for _, r in recs[k:]])
+    )
+    if len(head) == 1 and not drop and not spread_one and not once:
         cells = [c.strip() for c in head[0][1] if c.strip()]
         if len(set(cells)) == len(cells):
             return None  # 一层、没有分隔列、也没有写出来的重名：那是原来的读法管的事
@@ -1608,6 +1662,8 @@ def xlsx_layers(table, numbers, merges=(), *, start=None, col0=0):
         names.append(LAYER_SEP.join(parts))
     if names and not names[0]:
         names[0] = "col1"
+    if once:
+        names[1] = "col2"
     if not all(names):
         return None
     kept_cols = [j for j in range(width) if j not in drop]
@@ -2971,7 +3027,7 @@ def _as_sheet(p: Path, *, header_row: int | None, keep_rows: bool) -> TextTable 
         return None
     try:
         s = _summarize_text_book(book, header_row=header_row, keep_rows=keep_rows)
-        if s.region is None and (s.header_layers is None or s.header_layers[0] < 2):
+        if s.region is None and not (s.header_layers and (s.header_layers[0] > 1 or s.fill_down)):
             return None  # 只有一层列名、整张读：原来的读法管（列名重复、中间空着一列照旧不收）
         if header_row is None:
             if _read_small_text_table(p, header_row=s.header_line, keep_rows=False).summary:
@@ -3309,6 +3365,9 @@ def _summarize(
     for r in rows:
         if len(r) != len(header):
             raise DataSourceError("data_ragged")
+    fill = (0,) if v2 and _groups_once(rows) else ()
+    if fill:
+        header, rows = fill_groups((header, rows), fill)
     per = {h: ColumnSummary(h) for h in header}
     # 取值集合只为「分组列」判定：超过 `MAX_GROUP_LEVELS` 个就不再收（长度 > 上限即「太多」）
     levels: dict[str, set[str]] = {h: set() for h in header}
@@ -3364,6 +3423,7 @@ def _summarize(
         units_row=units_row,
         col_units=unit_row_map(header, unit_cells),
         no_header=no_header,
+        fill_down=fill,
     )
 
 
