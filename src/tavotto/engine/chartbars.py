@@ -647,8 +647,10 @@ def _error_band(strokes, anchor):
     strokes.set_edgecolors(["none"] + [ink[:3]] * len(edges))
 
 
-def follow_series_anchors(anchors, ownership, explicit_colors):
-    """Follow the rendered parent after edits to symbol size, colour or column positions."""
+def follow_series_anchors(anchors, ownership, explicit_colors, placed=frozenset()):
+    """Follow the rendered parent after edits to symbol size, colour or column positions.
+
+    ``placed``: series whose points the user positioned one by one; their geometry stays."""
     from matplotlib.container import ErrorbarContainer
 
     for series, anchor in anchors.items():
@@ -673,7 +675,8 @@ def follow_series_anchors(anchors, ownership, explicit_colors):
         role = "series:" + series
         artists = ownership[role]
         if not isinstance(artists, ErrorbarContainer):
-            artists[0].set_data(xs, ys)
+            if role not in placed:
+                artists[0].set_data(xs, ys)
             continue
         line, caps, collections = artists.lines
         if line is not None:

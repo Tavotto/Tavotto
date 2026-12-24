@@ -309,7 +309,8 @@ def draw_endpoint_heads(
         def extent(renderer=None):
             from matplotlib.transforms import Bbox
 
-            renderer = renderer or line.get_figure().canvas.get_renderer()
+            # Chart figures carry no Agg canvas, so ask the figure, not its canvas.
+            renderer = renderer or line.get_figure()._get_renderer()  # noqa: SLF001
             path = line.get_transform().transform_path(line.get_path())
             heads = head_paths(path.vertices.reshape(-1, 2, 2), renderer)
             return Bbox.union([path.get_extents(), heads.get_extents()]).padded(
