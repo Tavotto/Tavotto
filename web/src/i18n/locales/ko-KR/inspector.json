@@ -64,7 +64,7 @@
     "spacingV": "세로 간격",
     "spacingVTitle": "세로 간격(첫 번째 객체는 고정)",
     "title": "캔버스에 정렬",
-    "titleMulti_other": "배열 · {{count}}개 선택됨",
+    "titleMulti": "배열",
     "ungroup": "그룹 해제",
     "ungroupTip": "선택 항목의 그룹 해제",
     "uniform": "맞추기",

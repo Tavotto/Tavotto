@@ -2269,7 +2269,7 @@
     "selectAll": "Selecionar tudo",
     "rulers": "Réguas",
     "grid": "Grade",
-    "safeArea": "Área de segurança"
+    "safeArea": "Margem de segurança"
   },
   "restore": {
     "autoAdopted": "Layout “{{name}}” encontrado neste computador e aberto",

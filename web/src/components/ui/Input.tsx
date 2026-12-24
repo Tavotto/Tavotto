@@ -324,6 +324,9 @@ export function NumberField({
       ? String(Number(value.toFixed(precision)))
       : ''
 
+  /** 框里只有占位的「多个值」：后面不跟单位；开始输入就回来 */
+  const blankMixed = !!mixed && !text
+
   useEffect(() => {
     if (!focused) setText(display)
   }, [display, focused])
@@ -550,8 +553,8 @@ export function NumberField({
         />
         {unit != null && (
           /* 单位列至少 2 个字符宽：pt / mm / px / ° / % 的框在同一列里才一样宽、右缘对齐 */
-          <span className="type-number min-w-[2ch] shrink-0 select-none whitespace-nowrap pr-2 text-right text-ink-3">
-            {unit}
+          <span className={cn('type-number shrink-0 select-none whitespace-nowrap pr-2 text-right text-ink-3', !blankMixed && 'min-w-[2ch]')}>
+            {!blankMixed && unit}
           </span>
         )}
       </div>

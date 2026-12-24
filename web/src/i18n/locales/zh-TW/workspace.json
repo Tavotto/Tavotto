@@ -2105,7 +2105,7 @@
     "selectAll": "全選",
     "rulers": "尺標",
     "grid": "格線",
-    "safeArea": "安全區域"
+    "safeArea": "安全留白"
   },
   "restore": {
     "autoAdopted": "已開啟在這部電腦上找到的版面「{{name}}」",

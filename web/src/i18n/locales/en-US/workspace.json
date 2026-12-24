@@ -2281,7 +2281,7 @@
     "selectAll": "Select all",
     "rulers": "Rulers",
     "grid": "Grid",
-    "safeArea": "Safe area"
+    "safeArea": "Safe margin"
   },
   "restore": {
     "autoAdopted": "Opened the layout “{{name}}” found on this computer",

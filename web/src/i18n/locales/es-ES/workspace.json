@@ -2269,7 +2269,7 @@
     "selectAll": "Seleccionar todo",
     "rulers": "Reglas",
     "grid": "Cuadrícula",
-    "safeArea": "Área segura"
+    "safeArea": "Margen de seguridad"
   },
   "restore": {
     "autoAdopted": "Se abrió la composición “{{name}}”, encontrada en este equipo",

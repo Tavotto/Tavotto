@@ -2083,7 +2083,7 @@
     "selectAll": "모두 선택",
     "rulers": "눈금자",
     "grid": "격자",
-    "safeArea": "안전 영역"
+    "safeArea": "안전 여백"
   },
   "restore": {
     "autoAdopted": "이 컴퓨터에서 찾은 “{{name}}” 레이아웃을 열었습니다",

@@ -64,7 +64,7 @@
     "spacingV": "垂直間距",
     "spacingVTitle": "垂直間距；第一個物件位置不變",
     "title": "對齊至畫布",
-    "titleMulti_other": "排列 · 已選取 {{count}} 個",
+    "titleMulti": "排列",
     "ungroup": "取消群組",
     "ungroupTip": "取消所選項目中的群組",
     "uniform": "統一",

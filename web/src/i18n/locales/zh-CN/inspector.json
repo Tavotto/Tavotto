@@ -64,7 +64,7 @@
     "spacingV": "垂直间距",
     "spacingVTitle": "垂直间距，第一个对象不动",
     "title": "对齐到画布",
-    "titleMulti_other": "排列 · 已选 {{count}} 个",
+    "titleMulti": "排列",
     "ungroup": "取消成组",
     "ungroupTip": "解散选区里的组",
     "uniform": "统一",
@@ -1147,9 +1147,9 @@
       "evenodd": "奇偶"
     }
   },
-  "summaryMarks_other": "{{count}} 标注",
+  "summaryMarks_other": "{{count}} 个标注",
   "summaryPanels_other": "{{count}} 张图",
-  "summaryTexts_other": "{{count}} 文字",
+  "summaryTexts_other": "{{count}} 段文字",
   "sync": {
     "back": "返回",
     "clampedNote_other": "{{count}} 项位置已按目标版面折算，可能需微调",

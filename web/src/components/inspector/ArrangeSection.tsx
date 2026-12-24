@@ -251,7 +251,7 @@ export function ArrangeSection({
   return (
     <>
       <Section
-        title={ar('titleMulti', { count })}
+        title={ar('titleMulti')}
         className="scroll-mt-2"
         data-arrange-section=""
       >

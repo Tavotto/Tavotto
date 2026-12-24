@@ -2072,7 +2072,7 @@ export default interface Resources {
       "canvasObjects_other": "{{count}} 个对象",
       "canvasScaleNote": "画布上已缩放至 {{percent}}%，导出仍保持原始尺寸",
       "changeLocationExport": "换个位置导出",
-      "checkLabel": "检查",
+      "checkLabel": "结果",
       "checkScopeCanvasNamed": "查整个画布「{{name}}」",
       "checkScopeFigureNamed": "仅查原图「{{name}}」",
       "checkScopeOffCanvas": "这张图不在画布上，未检查",
@@ -2116,7 +2116,7 @@ export default interface Resources {
       "filenamePlaceholder": "图 1",
       "findMissingSource": "重新找到这张图",
       "finish": "完成",
-      "formatLabel": "格式",
+      "formatLabel": "文件类型",
       "groupChecks": "检查",
       "groupFormat": "格式",
       "groupOutput": "输出",
@@ -4536,7 +4536,7 @@ export default interface Resources {
           "aria": "{{pro}} 功能，了解 {{pro}}",
           "tip": "{{pro}} 功能，点一下了解"
         },
-        "none": "还没激活",
+        "none": "未激活",
         "open": "{{pro}} 与激活",
         "plate": {
           "defaultName": "早期同行者",
@@ -5185,7 +5185,7 @@ export default interface Resources {
       "diffTitle": "与当前画布相比",
       "drawerLabel": "排版时间线",
       "duplicate": "复制节点",
-      "emptyTitle": "还没有节点",
+      "emptyTitle": "暂无版本",
       "enlarge": "放大查看",
       "filterAll": "全部",
       "filterLabel": "显示哪些节点",
@@ -5212,14 +5212,14 @@ export default interface Resources {
       "more": "节点操作",
       "name": "命名…",
       "nameHint": "命名后不会被自动清理。",
-      "nameNow": "给现在存个名字…",
-      "namePlaceholder": "给现在起个名字，如「投稿前」",
+      "nameNow": "命名当前版本…",
+      "namePlaceholder": "版本名，如「投稿前」",
       "noDiff": "与当前画布没有差异",
       "noNamed": "还没有命名节点。给任意节点起个名字，它就不会被自动清理。",
-      "noneHere": "这张画布还没有节点",
-      "noneHereFigure": "这张图还没有节点",
+      "noneHere": "这张画布暂无版本",
+      "noneHereFigure": "这张图暂无版本",
       "noneHereHint": "项目里另有 {{n}} 个节点（来自其他画布或来源未知），切到「全部画布」可以看到。",
-      "noneHereLayout": "这个排版还没有节点",
+      "noneHereLayout": "这个排版暂无版本",
       "overlayHint": "底图 = 那一刻；描边 = 当前画布",
       "previewApproximate": "图内修改预览不可用，面板显示的是磁盘上的原图。",
       "previewCanvasMissing": "这个节点记录的画布不在它的排版里，无法预览或恢复。",
@@ -6833,7 +6833,7 @@ export default interface Resources {
       "spacingV": "垂直间距",
       "spacingVTitle": "垂直间距，第一个对象不动",
       "title": "对齐到画布",
-      "titleMulti_other": "排列 · 已选 {{count}} 个",
+      "titleMulti": "排列",
       "ungroup": "取消成组",
       "ungroupTip": "解散选区里的组",
       "uniform": "统一",
@@ -8034,9 +8034,9 @@ export default interface Resources {
       "strokeColor": "描边",
       "strokeOpacity": "描边不透明度"
     },
-    "summaryMarks_other": "{{count}} 标注",
+    "summaryMarks_other": "{{count}} 个标注",
     "summaryPanels_other": "{{count}} 张图",
-    "summaryTexts_other": "{{count}} 文字",
+    "summaryTexts_other": "{{count}} 段文字",
     "sync": {
       "back": "返回",
       "clampedNote_other": "{{count}} 项位置已按目标版面折算，可能需微调",
@@ -8411,7 +8411,7 @@ export default interface Resources {
         "dropHintPicker": "拖入 .py 后选择所在文件夹",
         "dropRelease": "松开即可导入",
         "dropTitle": "拖入脚本或项目文件夹",
-        "sample": "使用示例脚本试试看"
+        "sample": "打开示例项目"
       }
     },
     "picker": {
@@ -8745,7 +8745,7 @@ export default interface Resources {
       "grid": "网格",
       "paste": "粘贴",
       "rulers": "标尺",
-      "safeArea": "安全区",
+      "safeArea": "安全边距",
       "selectAll": "全选"
     },
     "canvasTools": {

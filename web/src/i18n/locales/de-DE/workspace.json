@@ -2176,7 +2176,7 @@
     "selectAll": "Alles auswählen",
     "rulers": "Lineale",
     "grid": "Raster",
-    "safeArea": "Sicherheitsbereich"
+    "safeArea": "Sicherheitsabstand"
   },
   "restore": {
     "autoAdopted": "Das auf diesem Computer gefundene Layout „{{name}}“ wurde geöffnet",
