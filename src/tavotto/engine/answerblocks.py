@@ -372,6 +372,14 @@ def _steps(raw: object) -> list[dict]:
     return out if len(out) >= 2 else []
 
 
+def palette_colors(pid: str, n: int) -> list[str] | None:
+    """目录里这套配色给 `n` 个系列用的颜色；色数不够 = None（不循环复用）。"""
+    pal = next((p for p in palettes_mod.catalog()["palettes"] if p["id"] == pid), None)
+    if pal is None or len(pal["colors"]) < n:
+        return None
+    return pal["colors"][:n] if pal.get("kind") == "categorical" else _sample(pal["colors"], n)
+
+
 def _palettes(raw: object, series: object, dropped: list[str]) -> tuple[list[dict], int]:
     by_id = {p["id"]: p for p in palettes_mod.catalog()["palettes"]}
     n = series if isinstance(series, int) and not isinstance(series, bool) else 4
