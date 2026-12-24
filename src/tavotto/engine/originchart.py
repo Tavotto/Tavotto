@@ -6526,11 +6526,11 @@ def _read_layer(
             else:
                 # The saved box decides the layout; more than one line of name
                 # cannot be drawn here.
-                laid = originlegend.key_layout(shown, size, (box[2] - box[0]) * unit, auto=auto)
-                if laid is None or len(laid[1]) > 1:
+                under = originlegend.key_position(shown, size, (box[2] - box[0]) * unit, auto=auto)
+                if under is None:
                     unreadable = "Unsupported Origin image legend layout"
                 else:
-                    image_key_under = laid[0]
+                    image_key_under = under
         if hidden and (unreadable or not image_key):
             # A hidden key this reader cannot bind draws nothing: leave it be.
             legend_name = image_key = None
@@ -6956,7 +6956,9 @@ def _read_layer(
             placement["handle_height"] = (0.9 - 0.35 * 0.7) / 0.65
             # Viewer centres the strip in the text line; the shared legend
             # stands it on the baseline, a quarter of the font size higher.
-            inset = [0.0, 0.25, 0.0, 0.0]
+            # Beside the strip the renderer also lets the strip down to
+            # Viewer's baseline, which takes less inset to stay in place.
+            inset = [0.0, 0.25 if image_key_under else 0.08, 0.0, 0.0]
             placement["row_padding"] = dict(clear=inset, painted=inset)
             if image_key_under:
                 placement["column_layout"] = "stacked"

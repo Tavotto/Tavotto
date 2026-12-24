@@ -88,6 +88,18 @@ def test_a_character_of_unknown_width_is_only_refused_when_it_decides():
     assert originlegend.key_layout("μμμμμμμ", 14, 108.24, auto=True) is None
 
 
+@pytest.mark.parametrize("auto", [True, False])
+def test_a_name_the_two_default_fonts_place_differently_is_refused(auto):
+    """Capitals fit beside the strip in SimSun but not in Arial."""
+    assert originlegend.key_layout("TEMPERATUR", 14, 108.24, auto=auto)[0] is False
+    assert originlegend.key_position("TEMPERATUR", 14, 108.24, auto=auto) is None
+    assert originlegend.key_position("Intensity", 14, 108.24, auto=auto) is False
+
+
+def test_a_box_fitted_to_the_name_in_simsun_settles_the_font():
+    assert originlegend.key_position("ABCDEFGHIJ", 14, 106.2, auto=False) is False
+
+
 def _open(client, path, page):
     return client.post(f"/api/assets/import?name={page}.opju&page={page}", data=path.read_bytes())
 

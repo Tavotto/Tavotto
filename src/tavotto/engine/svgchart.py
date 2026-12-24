@@ -3033,7 +3033,7 @@ def _grid_image(ax, series, rows, columns, style, render_scale, mapping, figure_
 _COLOR_KEY_BLOCKS = 8
 
 
-def _colormap_key(image):
+def _colormap_key(image, drop):
     """A legend handle that shows an image's colour map, and its handler."""
     from matplotlib.legend_handler import HandlerBase
     from matplotlib.patches import Patch, Rectangle
@@ -3055,7 +3055,7 @@ def _colormap_key(image):
             step = width / _COLOR_KEY_BLOCKS
             return [
                 Block(
-                    (x0 + k * step, y0),
+                    (x0 + k * step, y0 - drop * fontsize),
                     step,
                     height,
                     position=k / (_COLOR_KEY_BLOCKS - 1),
@@ -3410,7 +3410,9 @@ def _scaffold_legends(
         for entry in entries:
             sid = entry.get("series")
             if entry.get("sample") == "colormap":
-                handle, ramps_for_handle = _colormap_key(ownership[f"series:{sid}"])
+                # Beside its name the strip reaches 0.09 em under the baseline.
+                drop = 0 if item.get("column_layout") == "stacked" else 0.21
+                handle, ramps_for_handle = _colormap_key(ownership[f"series:{sid}"], drop)
                 ramps[handle] = ramps_for_handle
                 handles.append(handle)
                 labels.append(entry["label"])

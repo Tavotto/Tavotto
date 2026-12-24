@@ -218,9 +218,48 @@ def set_heading(data: bytes, *, title, size, body) -> bytes:
 
 # The strip and the gap after it, in em.
 _KEY_INDENT = 2.55
+# Arial advance widths of ASCII 32-126, in 2048ths of an em.
+_ARIAL = (
+    569, 569, 727, 1139, 1139, 1821, 1366, 391, 682, 682, 797, 1196, 569, 682, 569, 569,
+    1139, 1139, 1139, 1139, 1139, 1139, 1139, 1139, 1139, 1139, 569, 569, 1196, 1196, 1196,
+    1139, 2079, 1366, 1366, 1479, 1479, 1366, 1251, 1593, 1479, 569, 1024, 1366, 1139, 1706,
+    1479, 1593, 1366, 1593, 1479, 1366, 1251, 1479, 1366, 1933, 1366, 1366, 1251, 569, 569,
+    569, 961, 1139, 682, 1139, 1139, 1024, 1139, 1139, 569, 1139, 1139, 455, 455, 1024, 455,
+    1706, 1139, 1139, 1139, 1139, 682, 1024, 569, 1139, 1024, 1479, 1024, 1024, 1024, 684,
+    532, 684, 1196,
+)  # fmt: skip
 
 
-def key_layout(name, size, width, *, auto):
+def _simsun(char):
+    return 0.5
+
+
+def _arial(char):
+    return _ARIAL[ord(char) - 32] / 2048 if " " <= char <= "~" else 0.5
+
+
+def key_position(name, size, width, *, auto):
+    """Whether a one-line ``name`` goes under the strip, or ``None`` if unsure.
+
+    The project does not state the font: it is the Windows install's default,
+    SimSun on Chinese systems and Arial elsewhere. A box Origin fitted to the
+    name in SimSun settles it; otherwise both fonts must agree.
+    """
+    fitted = key_layout(name, size, 10**6, auto=auto)
+    if fitted is not None and len(fitted[1]) == 1:
+        one_line = size * (_KEY_INDENT + sum(1.0 if c >= "\u2e80" else 0.5 for c in name))
+        if name.isprintable() and abs(width - one_line) <= 0.5 + 0.01 * width:
+            return False
+    found = set()
+    for latin in (_simsun, _arial):
+        laid = key_layout(name, size, width, auto=auto, latin=latin)
+        if laid is None or len(laid[1]) > 1:
+            return None
+        found.add(laid[0])
+    return found.pop() if len(found) == 1 else None
+
+
+def key_layout(name, size, width, *, auto, latin=_simsun):
     """Where Origin writes a 10.4 image key's ``name`` in a box ``width`` pt wide.
 
     Returns ``(under, lines)``: whether the name starts under the colour strip,
@@ -229,19 +268,22 @@ def key_layout(name, size, width, *, auto):
     word fits there, else under it across the box. A typed caption is one
     paragraph: it starts after the strip and continues at the left edge.
 
-    Words break at spaces, CJK text between any two characters; an ASCII
-    character is 0.5 em and a CJK character 1 em of the install's default
-    font. Other characters may be either; ``None`` when that decides it.
+    Words break at spaces, CJK text between any two characters. ``latin`` is
+    the em width of an ASCII character (0.5 in SimSun); a CJK character is
+    1 em. Other characters may be anything up to that; ``None`` when that
+    decides it.
     """
-    narrow, wide = (_key_layout(name, size, width, auto, other) for other in (0.5, 1.0))
+    narrow, wide = (_key_layout(name, size, width, auto, latin, other) for other in (0.25, 1.0))
     return narrow if narrow == wide else None
 
 
-def _key_layout(name, size, width, auto, other):
+def _key_layout(name, size, width, auto, latin, other):
     words = re.findall(r" +|[\u2e80-\uffff]|[^ \u2e80-\uffff]+", name)
 
     def measure(text):
-        return size * sum(0.5 if c.isascii() else 1.0 if c >= "\u2e80" else other for c in text)
+        return size * sum(
+            latin(c) if c.isascii() else 1.0 if c >= "\u2e80" else other for c in text
+        )
 
     room = width + 1  # the stored box is in whole page units
     column = room - _KEY_INDENT * size
