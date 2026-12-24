@@ -7,7 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import vectors from '../../../tests/golden/journal_vectors.json'
 import foldVectors from '../../../tests/golden/journal_v2_fold_vectors.json'
 import { setLocale } from '@/i18n'
-import { journalOverride, listJournals, loadCatalog, type JournalCatalog } from './journals'
+import { journalOverride, listJournals, loadCatalog, SCHEMA, validateCatalog, type JournalCatalog } from './journals'
 import { fieldLabel, pickJournal, valueText } from './journalPick'
 import { V1_STAGES, V2_CONFIRM_LISTS, V2_CONFIRM_UNITS } from './checkCatalog'
 import {
@@ -142,11 +142,37 @@ describe('fetchJournalV2：取不到、被拒、不合法都是 null（预检照
     vi.spyOn(globalThis, 'fetch').mockRejectedValue(new TypeError('offline'))
     expect(await fetchJournalV2('fx-beta')).toBeNull()
   })
-  it('规则过不了 v1 校验（值类型不对 / 来源不是 https）：整份丢掉', async () => {
+  it('规则过不了 v1 校验（值类型不对）：整份丢掉', async () => {
     answer(200, patch({ rules: { min_raster_dpi: { value: 'lots', src: 'v2:s1:journal', quote: 'q', qualifier: 'min' } } }))
     expect(await fetchJournalV2('fx-beta')).toBeNull()
-    answer(200, patch({ sources: { 'v2:s1:journal': { ...V2_SRC, url: 'http://example.invalid/x' } } }))
-    expect(await fetchJournalV2('fx-beta')).toBeNull()
+  })
+  it('规则的来源是 http 网页或 Word：整刊照收，出处链接就是原网址', async () => {
+    for (const src of [
+      { ...V2_SRC, url: 'http://example.invalid/x' },
+      { ...V2_SRC, url: 'http://example.invalid/guide.doc', kind: 'doc' as const },
+    ]) {
+      answer(200, patch({ sources: { 'v2:s1:journal': src } }))
+      const got = await fetchJournalV2('fx-beta')
+      expect(got?.rules.min_raster_dpi).toBeDefined()
+      expect(got?.sources['v2:s1:journal']).toEqual(src)
+      // 取到之后还要能套到项目上：选中这本刊，出处就是原网址
+      const { binding } = pickV2OnlyJournal({ id: 'zz', label: 'ZZ' }, got!, { pageW: 180 })
+      expect(binding.journalSources?.min_raster_dpi).toMatchObject({ url: src.url, link: src.url, kind: src.kind })
+    }
+  })
+  it('来源仍要是网页地址、已知类型：别的协议、带 #、未知类型整份丢掉；v1 目录照旧只收 https 的网页与 PDF', async () => {
+    for (const over of [{ url: 'javascript:alert(1)' }, { url: 'ftp://example.invalid/x' }, { url: 'http://example.invalid/x#a' }, { kind: 'xls' }, { archive_url: 'http://example.invalid/a' }]) {
+      answer(200, patch({ sources: { 'v2:s1:journal': { ...V2_SRC, ...over } as never } }))
+      expect(await fetchJournalV2('fx-beta'), JSON.stringify(over)).toBeNull()
+    }
+    for (const over of [{ url: 'http://example.invalid/x' }, { kind: 'doc' }]) {
+      const doc = {
+        schema: SCHEMA, catalog_rev: 1, publishers: { p: { label: 'P' } },
+        journals: { j: { label: 'J', publisher: 'p', sources: { s: { ...V2_SRC, coverage: undefined, ...over } } } },
+      }
+      delete (doc.journals.j.sources.s as { coverage?: unknown }).coverage
+      expect(() => validateCatalog(doc), JSON.stringify(over)).toThrow(expect.objectContaining({ code: 'journal_source_invalid' }))
+    }
   })
   it('形状不对的响应', async () => {
     answer(200, { rules: 1 })
