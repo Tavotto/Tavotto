@@ -21,6 +21,7 @@ import { useProjectStore } from '@/store/projectStore'
 import { useDiagSendStore } from '@/store/diagSendStore'
 import { useUiStore } from '@/store/uiStore'
 import { WorkspaceList } from './WorkspaceList'
+import { requireOne } from '@/test/requireOne'
 
 /** 桌面能力由 `lib/desktop` 决定；这里按用例切「桌面 / 浏览器」，并记下 reveal 了哪条路径 */
 const desktop = vi.hoisted(() => ({ can: false, is: false, ok: true, revealed: [] as string[] }))
@@ -587,7 +588,7 @@ describe('键位契约与拖放落点（2026-10-07 设计审计 §10.3）', () =
       expect(host.querySelectorAll('[data-project-layout-current][aria-current="true"]')).toHaveLength(1)
       await act(async () => rows()[1]!.click())
       expect(asked.some((u) => u.includes('/api/layouts/Fig%201'))).toBe(true)
-      act(() => host.querySelector<HTMLButtonElement>('[data-project-layouts-toggle]')!.click())
+      act(() => requireOne<HTMLButtonElement>(host, '[data-project-layouts-toggle]').click())
       expect(rows()).toHaveLength(0)
     } finally {
       globalThis.fetch = real
