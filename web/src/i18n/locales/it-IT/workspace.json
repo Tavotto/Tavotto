@@ -84,7 +84,7 @@
     "zoomAlt": "Anteprima grande di {{name}}"
   },
   "autosave": {
-    "diskFailed": "Impossibile salvare sul disco.",
+    "diskFailed": "Impossibile salvare sul disco. Le modifiche sono conservate temporaneamente.",
     "docConflict": "Questo layout è aperto in un’altra finestra. Se lo modifichi in entrambe, una delle due versioni verrà sovrascritta.",
     "staleOtherWindow": "Un’altra finestra ha salvato una versione più recente."
   },
@@ -334,7 +334,7 @@
     "lock": "Blocca (ignorato dai clic sulla tela)",
     "lockedState": "Bloccato",
     "needRender": "L’elenco degli elementi di “{{name}}” richiede un ridisegno.",
-    "needRenderBusy": "L’elenco degli elementi di “{{name}}” richiede un ridisegno. {{progress}}",
+    "afterRender": "Gli elementi compariranno qui quando la figura sarà renderizzata.",
     "noMatch": "Nessun elemento corrispondente",
     "readonly": "Sola lettura",
     "rowActions": "Azioni per {{label}}",

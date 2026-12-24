@@ -1,37 +1,64 @@
 /**
- * 「新功能」卡（ADR 0254）：升级后第一次进工作台时介绍一项新功能。**这一版介绍什么、该不该出**只在这里判，
+ * 「新功能」卡（ADR 0254）：升级后第一次进工作台时介绍新功能。**这一版介绍什么、该不该出、主按钮去哪里**只在这里判，
  * 外观在 `components/announce/FeatureCard`，挂载与时机在 `components/announce/FeatureAnnouncementHost`。
  *
- *   * 一版至多介绍一项：`CURRENT` 只有一个位置，换介绍就换它，没有要介绍的写 null；
- *   * 每项只出一次，画出来那一刻就记账（本机 localStorage，不出网）；
- *   * 新用户不出：对他们来说没有「新」功能，记成看过，以后也不补。
+ *   * 一版至多介绍两项，同一张卡里各占一页：`CURRENT` 按页序排，换介绍就换它，没有要介绍的写空数组；
+ *   * 每项只出一次，卡片打开那一刻整张一起记账（本机 localStorage，不出网）——只看了第一页就关掉的，第二页也不再单独冒出来；
+ *   * 新用户不出：对他们来说没有「新」功能，记成看过，以后也不补；
+ *   * 有没有 Pro 都出：没有 Pro 的人用不了的功能，主按钮改为去看 Pro 介绍。
  */
 import { useStyleScopeStore } from '@/components/left/styleScope'
-import { licenseVisible, useLicenseStore } from '@/store/licenseStore'
+import { changePlanEnabled } from '@/lib/changePlanSwitch'
+import { useAiStore } from '@/store/aiStore'
+import { licenseHas, licenseVisible, useLicenseStore } from '@/store/licenseStore'
+import { MECHANISM_FEATURE, mechanismAccess, openMechanismDraw } from '@/store/mechanismDrawStore'
 import { useUiStore } from '@/store/uiStore'
 
-export type AnnouncementId = 'styleBrush'
+export type AnnouncementId = 'styleBrush' | 'diagram'
 
 export interface Announcement {
   /** 记账用的身份，也是文案键 `dialogs:announcement.<id>.*`；发布后不改名 */
   id: AnnouncementId
-  /** 右上角标 Pro */
-  pro?: boolean
+  /** 标题旁的小标：Pro 功能 / Pro 超前体验 */
+  badge?: 'pro' | 'early'
   /** 入口此刻在不在界面上；不在就不介绍（也不记账） */
   available: () => boolean
+  /** 这个人此刻能不能直接用；不能 = 主按钮改为「了解 Pro」。缺省 = 能（功能自己的界面里会说明） */
+  usable?: () => boolean
   /** 主按钮：把用户带到功能那里，不替用户改任何东西 */
   open: () => void
 }
 
-export const CURRENT: Announcement | null = {
-  id: 'styleBrush',
-  pro: true,
-  available: () => licenseVisible(useLicenseStore.getState().status),
-  open: () => {
-    useStyleScopeStore.getState().setScope('brush')
-    useUiStore.getState().setLeftTab('style')
-  },
+const license = () => useLicenseStore.getState().status
+
+/** 能力还没探测完（刚启动）时按授权和本机记着的修改方案卡开关判：开着的话入口随后就会出现，不因此少介绍一页 */
+const canDraw = () => {
+  const caps = useAiStore.getState().caps
+  return caps ? mechanismAccess(caps, license()) !== 'hidden' : changePlanEnabled(null) && licenseHas(license(), MECHANISM_FEATURE)
 }
+
+export const CURRENT: readonly Announcement[] = [
+  {
+    id: 'styleBrush',
+    badge: 'pro',
+    available: () => licenseVisible(license()),
+    open: () => {
+      useStyleScopeStore.getState().setScope('brush')
+      useUiStore.getState().setLeftTab('style')
+    },
+  },
+  {
+    id: 'diagram',
+    badge: 'early',
+    // 有 Pro 却没有入口（修改方案卡被关掉）时不介绍：主按钮没有地方可去
+    available: () => licenseVisible(license()) && (canDraw() || !licenseHas(license(), MECHANISM_FEATURE)),
+    usable: canDraw,
+    open: () => {
+      openMechanismDraw()
+      useUiStore.getState().setRightTab('assistant')
+    },
+  },
+]
 
 const KEY = 'tavotto.announcement.seen'
 
@@ -45,21 +72,21 @@ function readSeen(): string[] {
 }
 
 /** 记成看过。存不下回 false：调用方据此不出卡，否则每次启动都会再出一遍 */
-export function markAnnouncementSeen(id: string): boolean {
+export function markAnnouncementsSeen(items: readonly Announcement[]): boolean {
   try {
-    localStorage.setItem(KEY, JSON.stringify([...new Set([...readSeen(), id])]))
+    localStorage.setItem(KEY, JSON.stringify([...new Set([...readSeen(), ...items.map((a) => a.id)])]))
     return true
   } catch {
     return false
   }
 }
 
-/** 这次启动该介绍的那一项；`activeDays` = 用过工作台的天数（含今天），第一天算新用户 */
-export function pendingAnnouncement(activeDays: number, current: Announcement | null = CURRENT): Announcement | null {
-  if (!current || readSeen().includes(current.id)) return null
+/** 这次启动该介绍的几页，空 = 不出；`activeDays` = 用过工作台的天数（含今天），第一天算新用户 */
+export function pendingAnnouncements(activeDays: number, current: readonly Announcement[] = CURRENT): Announcement[] {
   if (activeDays <= 1) {
-    markAnnouncementSeen(current.id)
-    return null
+    markAnnouncementsSeen(current)
+    return []
   }
-  return current.available() ? current : null
+  const seen = readSeen()
+  return current.filter((a) => !seen.includes(a.id) && a.available())
 }

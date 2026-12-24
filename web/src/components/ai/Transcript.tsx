@@ -325,7 +325,7 @@ export function Turn({
   const statusInNotice = errorNotice && !rejected && !fixedByConnection(agentError)
   return (
     // 新的一轮落位：淡入 + 4px 上浮 + 0.985 缩放，弹簧收尾（settle-in，宪法第十八节）
-    <div data-ai-session={session.status} className="flex animate-settle-in flex-col gap-(--item-gap)">
+    <div data-ai-session={session.status} data-ai-session-id={session.id} className="flex animate-settle-in flex-col gap-(--item-gap)">
       <UserBubble session={session} onResend={onResend} canResend={canResend} />
 
       {steps && (
