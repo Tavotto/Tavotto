@@ -181,6 +181,26 @@ def _retry_windows_sharing(operation: Callable[[], object]) -> None:
             time.sleep(0.05)
 
 
+#: 只给 `read_bytes_during_replace` 判平台；测试改它，不去改全局的 `os.name`。
+_WINDOWS = os.name == "nt"
+
+
+def read_bytes_during_replace(path: str | Path) -> bytes:
+    """读整份文件；Windows 上撞见 `os.replace` 正在换它的那一瞬，短暂重试（合计至多 200 ms）。
+
+    `open()` 在那一瞬抛的 `PermissionError` 只有 errno 13、没有 winerror，和「真的没有权限」
+    分不开，所以重试用完仍原样抛出，由调用方照旧处理。POSIX 上替换对读者是原子的，不重试。
+    """
+    for _attempt in range(4):
+        try:
+            return Path(path).read_bytes()
+        except PermissionError:
+            if not _WINDOWS:
+                raise
+            time.sleep(0.05)
+    return Path(path).read_bytes()
+
+
 def _next_tmp(path: Path) -> Path:
     global _seq
     with _SEQ_LOCK:
