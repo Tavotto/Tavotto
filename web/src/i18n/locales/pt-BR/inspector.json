@@ -163,19 +163,15 @@
     "presetGroup": "Predefinições de página",
     "presets": {
       "double": {
-        "hint": "{{w}} mm — largura de duas colunas do perfil de publicação atual",
         "label": "Duas colunas"
       },
       "full": {
-        "hint": "180×240 mm — mancha gráfica de página inteira",
         "label": "Página inteira"
       },
       "single": {
-        "hint": "{{w}} mm — largura de uma coluna do perfil de publicação atual",
         "label": "Uma coluna"
       },
       "square": {
-        "hint": "100×100 mm",
         "label": "Quadrado"
       }
     },

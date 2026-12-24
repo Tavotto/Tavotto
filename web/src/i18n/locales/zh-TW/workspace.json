@@ -2293,7 +2293,7 @@
       "fit": "符合內容大小"
     },
     "previewTitle": "自動排版",
-    "previewBody": "自動排列各圖、對齊座標軸並統一字型大小。此功能需要 {{pro}}。",
+    "previewBody": "自動排列各圖、對齊座標軸並統一字型大小。",
     "learnPro": "瞭解 {{pro}}",
     "widthLockedTip": "保持畫布大小時，寬度會依畫布而定",
     "gutterTip": "拖移以調整比例"

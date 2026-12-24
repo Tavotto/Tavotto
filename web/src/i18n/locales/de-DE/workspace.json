@@ -2365,7 +2365,7 @@
       "fit": "An Inhalt anpassen"
     },
     "previewTitle": "Automatisches Layout",
-    "previewBody": "Ordnet die Abbildungen an, richtet ihre Achsen aus und vereinheitlicht die Schriftgrößen. Verfügbar mit {{pro}}.",
+    "previewBody": "Ordnet die Abbildungen an, richtet ihre Achsen aus und vereinheitlicht die Schriftgrößen.",
     "learnPro": "Mehr über {{pro}}",
     "widthLockedTip": "Beim Beibehalten der Größe richtet sich die Breite nach der Zeichenfläche",
     "gutterTip": "Ziehen, um die Proportionen anzupassen"

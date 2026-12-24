@@ -163,19 +163,15 @@
     "presetGroup": "Préréglages de page",
     "presets": {
       "double": {
-        "hint": "{{w}} mm — largeur deux colonnes du profil de revue actuel",
         "label": "Deux colonnes"
       },
       "full": {
-        "hint": "180 × 240 mm — zone de texte pleine page",
         "label": "Pleine page"
       },
       "single": {
-        "hint": "{{w}} mm — largeur une colonne du profil de revue actuel",
         "label": "Une colonne"
       },
       "square": {
-        "hint": "100 × 100 mm",
         "label": "Carré"
       }
     },
