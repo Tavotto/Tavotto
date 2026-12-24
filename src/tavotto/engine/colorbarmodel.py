@@ -3,7 +3,7 @@
 
 2026-09-18 审计任务书 PR D 第二步的第三刀（`docs/architecture/figstate-dependencies.md` 的顺序：
 spine → tick → **colorbar** → legend），从 `overrides.py` 按 artist family 切出来。只依赖标准库 +
-matplotlib + 基座 `pathgeom`（图幅换算，ADR 0098）+ 更早切出的族（`axestraversal` / `tickmodel`）：不 import `overrides`，也不 import
+matplotlib + 基座 `pathgeom`（图幅换算，ADR 0098）与 `colorscale`（色图取值）+ 更早切出的族（`axestraversal` / `tickmodel`）：不 import `overrides`，也不 import
 `manifest`——`overrides.HANDLERS` 只登记这里导出的 getter / setter（`HANDLERS` 按原位置展开进去，
 顺序一个字节不变），撤销登记走 `RESTORE`，`manifest` 直接从这里取只读判据与随行表。正文逐字未改。
 
