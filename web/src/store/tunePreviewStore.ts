@@ -5,7 +5,7 @@ import { figureOriginFor } from '@/lib/figureSnapshot'
 import type { PanelObject } from '@/types/document'
 
 /**
- * 可调数值的画布预览（ADR 0245，Desk c-675aae202d）：在回答卡里调数时，画布上那张图按新数值重画给人看。
+ * 回答卡的画布预览（ADR 0245，Desk c-675aae202d）：调数时、停在某套配色 / 色带上时，画布上那张图按它重画给人看。
  *
  * 只改显示：不写文档、不进历史、不进导出（同 `cvdPreviewStore`）。同一时刻只有一份；`docKey` 是开始时那张图的变体键，
  * 图一改（别处编辑、撤销、换源）键就对不上，画布不再挂它。
@@ -15,7 +15,7 @@ export interface TunePreview {
   owner: string
   panelId: string
   docKey: string
-  changes: { gid: string; prop: string; value: number }[]
+  changes: { gid: string; prop: string; value: unknown }[]
 }
 
 interface TunePreviewState {
