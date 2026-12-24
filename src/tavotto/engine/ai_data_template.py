@@ -455,14 +455,27 @@ def category_labels(d, p, with_n):
 
 # ---- 变化趋势（trend）
 def trend_data(
-    header, rows, x, ys, group, facet, unit, x_is_date, err=None, by_row=False, negate=False
+    header,
+    rows,
+    x,
+    ys,
+    group,
+    facet,
+    unit,
+    x_is_date,
+    err=None,
+    by_row=False,
+    negate=False,
+    base=None,
 ):
     """每个（分面, 分组, y 列, 个体）一条序列 `(xs, vals)`，按 x 稳定排序（同 x 保持行序）。x 不是值（日期格式不对 / 非数）、
     分组 / 分面 / 个体为空的行不画；y 不是数 → NaN（折线在这里断开，不插值不填 0）。
     `err`（误差列名，配方的 `err`：单个 y 是一个列名，多个 y 是与 `ys` 等长的列名数组，每个 y 配各自的）：另给 `d["errs"]`——每个（分面, 分组, y 列）一条 `(xs, ys, 误差)`，只含 x 与 y 都有值的行，按 x 稳定排序；
     误差格是空 / NaN / 文字 / 负数 = NaN（这个点没有误差线）。不给 `err` 时返回的字典里没有 `errs`。
-    `by_row`：横轴来回扫描的曲线，序列按行的先后、不按 x 排序。`negate`：每个 y 取负（阻抗谱按惯例画 −Z″，轴标题写明负号）。"""
+    `by_row`：横轴来回扫描的曲线，序列按行的先后、不按 x 排序。`negate`：每个 y 取负（阻抗谱按惯例画 −Z″，轴标题写明负号）。
+    `base`（`(背景列, 从第几个 y 起)`）：分峰图里峰列不含背景时，把这几个 y 逐行加上背景列的值；背景缺的那一点不画。"""
     xi = header.index(x)
+    bi = header.index(base[0]) if base else None
     yis = [header.index(y) for y in ys]
     gi = header.index(group) if group else None
     fi = header.index(facet) if facet else None
@@ -494,6 +507,9 @@ def trend_data(
             kind, v = parse_cell(r[yi])
             if negate and kind == "numeric":
                 v = 0.0 - v
+            if bi is not None and k >= base[1] and kind == "numeric":
+                bkind, bv = parse_cell(r[bi])
+                kind, v = (kind, v + bv) if bkind == "numeric" else ("missing", None)
             series.setdefault((p, g, y, u), []).append((xv, v if kind == "numeric" else math.nan))
             if eis is not None and kind == "numeric":
                 ek, ev = parse_cell(r[eis[k]])
@@ -3218,6 +3234,8 @@ def _series_draw(recipe) -> list[str] | None:
         or {(ly.mark, ly.summary) for ly in recipe.layers} != {("points", "none"), ("line", "none")}
     ):
         return None
+    if recipe.peak_fit:  # 分峰图：只有原始数据画点
+        return ["points", *["line"] * (len(recipe.y) - 1)]
     pairs = conventions.fit_pairs(recipe.y)
     if not pairs:
         return None
@@ -3233,6 +3251,8 @@ def _series_palette(recipe) -> list[str]:
     base = list(PALETTE)
     if recipe.group is not None or recipe.panels or len(recipe.y) < 2:
         return base
+    if recipe.peak_fit:  # 原始数据与背景用灰、包络线用黑，颜色留给各个峰
+        return ["0.55", "0.55", "#000000", *(base[i % len(base)] for i in range(len(recipe.y) - 3))]
     if _series_draw(recipe):
         pairs = conventions.fit_pairs(recipe.y)
         slot: dict[int, str] = {}
@@ -3303,6 +3323,10 @@ def _render_trend(entry, recipe, data_rel, stem, style) -> str:
         L.append(
             "# DRAW：每条曲线怎么画——实测画点（points），表里给的拟合值画线（line），成对的同色"
         )
+    if recipe.peak_fit == "relative":
+        L.append(
+            "# 表里各个峰的数值不含背景：画的时候逐点加上背景（trend_data 的 base），峰才落在谱图上"
+        )
     if recipe.panels:
         groups_of = recipe_mod._panel_groups(recipe)
         L += [
@@ -3331,7 +3355,8 @@ def _render_trend(entry, recipe, data_rel, stem, style) -> str:
         "    d = trend_data(header, rows, X, YS, GROUP, FACET, UNIT, X_IS_DATE"
         + (", ERR" if recipe.err is not None else "")
         + (", by_row=True" if recipe.order == "by_row" else "")
-        + (", negate=True)" if negated else ")"),
+        + (", negate=True" if negated else "")
+        + (", base=(YS[1], 3))" if recipe.peak_fit == "relative" else ")"),
         "    groups, panels = d['groups'], d['panels']",
     ]
     L += _rc_lines(style, True)
@@ -3375,6 +3400,12 @@ def _render_trend(entry, recipe, data_rel, stem, style) -> str:
             L.append(f"                if DRAW[yi] != {other!r}:")
         for line in _trend_layer_lines(layer, tag, lw, logs, with_line and not draw, with_points):
             L.append(("                    " if draw else "                ") + line)
+    if recipe.peak_fit in ("relative", "absolute"):  # 各个峰填充到背景线
+        L += [
+            "                if yi >= 3:",
+            "                    bx, bv = trend_pool(d, p, g, YS[1])",
+            "                    ax.fill_between(bx, bv, pool[1], color=color, alpha=0.25, linewidth=0, zorder=0, label='_peak')",
+        ]
     if recipe.err is not None:  # 误差线取自现成的误差列（`FigureRecipe.err`，只配单个 y）
         mid = lw[min(1, len(lw) - 1)]
         L += [
@@ -4831,6 +4862,7 @@ def _expected_trend(values, recipe, fits: list | None = None) -> list[dict]:
         x_is_date,
         by_row=recipe.order == "by_row",
         negate=recipe.convention == "nyquist_negated",
+        base=(recipe.y[1], 3) if recipe.peak_fit == "relative" else None,
     )
     draw = _series_draw(recipe)
     tags = _layer_tags(recipe)

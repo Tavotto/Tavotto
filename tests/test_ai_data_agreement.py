@@ -71,6 +71,13 @@ def test_picking_another_column_brings_the_usual_figures_back(project):
     assert out["roles"]["y"] == ["Bias"]
 
 
+def test_no_horizontal_axis_is_not_overridden(project):
+    _m, client, figs, _s = project
+    out = ask(client, figs, NAMES, ROWS, answers={"x": "none", "y": "unsure"})
+    assert not any((i.get("values") or {}).get("ref_lines") for i in out.get("items") or [])
+    assert (out["roles"] or {}).get("x") != "Mean"
+
+
 @pytest.mark.parametrize("answers", [{"wide": "groups"}, {"x": "none", "y": "Difference"}])
 def test_an_explicit_layout_or_no_x_axis_is_not_replaced(project, answers):
     _m, client, figs, _s = project

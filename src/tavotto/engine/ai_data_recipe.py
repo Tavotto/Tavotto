@@ -832,6 +832,9 @@ class FigureRecipe:
     matrix_kind: str | None = None
     #: 散点图上的水平参考线：表里整列同一个数的几列（`agreement_columns`：偏倚与一致性界限）。只有规则写；空 = 与从前逐字相同
     ref_lines: tuple[str, ...] = ()
+    #: 分峰拟合图（`peak_fit_columns`；`PEAK_FITS`）：`y` 依次是 原始、背景、包络线、各个峰。`relative` = 峰列不含背景，画的时候叠到背景上；`absolute` = 峰列已含背景；
+    #: `as_given` = 说不清，按原值画线、不填充。只有规则写；空 = 与从前逐字相同
+    peak_fit: str | None = None
     #: 趋势类按领域惯例的画法（`ai_data_conventions.CONVENTIONS`：横轴反向、阻抗谱、0–1 对角线、决策曲线）。只有规则写（`_with_conventions`），不改数据角色；空 = 与从前逐字相同
     convention: str | None = None
 
@@ -959,6 +962,7 @@ class FigureRecipe:
             **({"one_whole": True} if self.one_whole else {}),
             **({"matrix_kind": self.matrix_kind} if self.matrix_kind is not None else {}),
             **({"ref_lines": list(self.ref_lines)} if self.ref_lines else {}),
+            **({"peak_fit": self.peak_fit} if self.peak_fit is not None else {}),
             **({"convention": self.convention} if self.convention is not None else {}),
         }
 
@@ -1517,6 +1521,43 @@ def agreement_columns(
     if not all(math.isfinite(a) for a in (bias, lower, upper)) or not lower <= bias <= upper:
         return None
     return found[0], found[1], (found[2], found[3], found[4])
+
+
+#: `FigureRecipe.peak_fit` 的闭集
+PEAK_FITS = ("relative", "absolute", "as_given")
+
+
+def peak_fit_columns(
+    values: adf.DataSummary | None,
+) -> tuple[str, tuple[str, ...], str] | None:
+    """分峰拟合的表 → `(横轴, (原始, 背景, 包络线, 各个峰…), PEAK_FITS)`；认不准 = None。名字判据见 `conventions.peak_columns`；第一列是横轴、严格单调，
+    其余列全是数值，至多 `MULTI_Y_MAX` 条。峰列含不含背景由数据判（`conventions.peak_relation`）。"""
+    s = values
+    if s is None or s.large is not None or len(s.rows) < 10 or len(s.columns) < 5:
+        return None
+    if any(s.per_column[c].kind != "numeric" for c in s.columns):
+        return None
+    x, rest = s.columns[0], s.columns[1:]
+    found = conventions.peak_columns(rest)
+    if found is None or 3 + len(found[3]) > MULTI_Y_MAX:
+        return None
+    raw, background, envelope, peaks = found
+    v = _Values(s)
+    xs = [a for a in v.nums(x) if a is not None]
+    steps = [b - a for a, b in zip(xs, xs[1:])]
+    if not (all(d > 0 for d in steps) or all(d < 0 for d in steps)):
+        return None
+    full = [
+        r
+        for r in zip(*(v.nums(c) for c in (background, envelope, *peaks)))
+        if all(a is not None and math.isfinite(a) for a in r)
+    ]
+    relation = conventions.peak_relation(
+        [r[0] for r in full],
+        [r[1] for r in full],
+        [[r[k] for r in full] for k in range(2, 2 + len(peaks))],
+    )
+    return x, (raw, background, envelope, *peaks), relation or "as_given"
 
 
 #: 类别 × 系列的误差图：至多几个系列、几个类别（再多并排的点就挤在一起了）
@@ -3085,6 +3126,22 @@ def validate_recipe(
         or (values is not None and recipe.convention != convention_of(recipe, values))
     ):
         P.append(Problem("roles_invalid", "convention"))
+    elif recipe.peak_fit is not None and (
+        spec.key != "trend"
+        or recipe.group
+        or recipe.facet
+        or recipe.unit
+        or recipe.stack
+        or recipe.panels
+        or recipe.err is not None
+        or recipe.scale != "linear"
+        or recipe.peak_fit not in PEAK_FITS
+        or (
+            values is not None and peak_fit_columns(values) != (recipe.x, recipe.y, recipe.peak_fit)
+        )
+    ):
+        P.append(Problem("roles_invalid", "peak_fit"))
+        cols_ok = False
     elif recipe.ref_lines and (
         spec.key != "relationship"
         or recipe.group
@@ -3681,6 +3738,8 @@ CANDIDATE_CODES = (
     "heatmap",
     "heatmap_corr",  # 方阵热图（ADR 0178 修订 2026-12-17）：相关系数矩阵
     "heatmap_square",  # 其他方阵
+    "peak_fit",  # 原始、背景、包络线、各个峰都在表里（`peak_fit_columns`）：排最前
+    "peak_fit_raised",  # 同上，峰列不含背景、画的时候叠到背景上
     "forest",  # 每行一个估计值 + 现成的置信区间（`interval_columns`）：森林图，排最前
 )
 #: 备选为空时的原因码（`Candidates.reasons`；备选被护栏剔除的原因另在 `dropped` 里，用 `REJECTIONS` 的码）
@@ -5438,6 +5497,7 @@ def default_candidates(
             out = _with_forest(profile, out, confirmed, hint, values, dict(picks or {}))
             out = _with_agreement(profile, out, confirmed, values, dict(picks or {}))
             out = _with_grouped_error(profile, out, confirmed, values, dict(picks or {}))
+            out = _with_peak_fit(profile, out, confirmed, values, dict(picks or {}))
         out = _with_conventions(out, values)
     if isinstance(out, Candidates) and out.items and not cells:
         return _with_heatmap(profile, out, confirmed, hint, values, dict(picks or {}))
@@ -5536,7 +5596,8 @@ def _with_agreement(
     x, y, refs = found
     if picks.get("y") == y:
         picks = {**picks, "y": None}
-    if not _heatmap_picks_ok(picks, x, (y,)):
+    # 横轴是数值轴：右栏明确「不要横轴」就不抢排第一（热图那类名字列作横轴的不受限）
+    if picks.get("x") == "none" or not _heatmap_picks_ok(picks, x, (y,)):
         return cands
     entry = next(
         (
@@ -5610,6 +5671,47 @@ def _with_grouped_error(
         return cands
     roles = cands.roles and {**cands.roles, "x": x, "y": list(ys), "group": None}
     return replace(cands, items=tuple(items), roles=roles)
+
+
+def _with_peak_fit(
+    profile: adf.FolderProfile,
+    cands: Candidates,
+    confirmed: Confirmed,
+    values: adf.DataSummary | None,
+    picks: dict,
+) -> Candidates:
+    """分峰拟合的表（`peak_fit_columns`）：分峰图排第一，其余照旧在后。右栏选了别的列、或过不了校验 = 原样返回。"""
+    found = peak_fit_columns(values)
+    if found is None or confirmed.design in ("paired", "repeated"):
+        return cands
+    x, ys, how = found
+    # 同 `_with_agreement`：明确「不要横轴」不许被分峰图改回第一列
+    if picks.get("x") == "none" or not _heatmap_picks_ok(picks, x, ys):
+        return cands
+    entry = next(
+        (
+            t
+            for t in profile.tables
+            if t.path == cands.table
+            and t.sheet == cands.sheet
+            and getattr(t, "merge", None) is None
+        ),
+        None,
+    )
+    if entry is None:
+        return cands
+    code = "peak_fit_raised" if how == "relative" else "peak_fit"
+    layers = [("points", "none", "main"), ("line", "none", "overlay")]
+    rec = _recipe(entry, code, "trend", layers, list(ys), x=x, peak_fit=how)
+    if validate_recipe(
+        profile,
+        replace(rec, convention=convention_of(rec, values)),
+        confirmed=confirmed,
+        values=values,
+    ):
+        return cands
+    roles = cands.roles and {**cands.roles, "x": x, "y": list(ys), "group": None}
+    return replace(cands, items=(Candidate(code, rec), *cands.items)[:MAX_CANDIDATES], roles=roles)
 
 
 def _square_heatmap(
