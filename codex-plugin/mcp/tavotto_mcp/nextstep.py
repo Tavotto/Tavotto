@@ -752,6 +752,7 @@ NO_NEXT: dict[str, str] = {
     # 排版标注（ADR 0208 第 2 期）
     "bad_item": "排版标注描述写法不对，error 指出了是哪一项哪个字段，照 layout-annotate 说明改。",
     "layout_annotate_unavailable": "装着的 Tavotto 还没有排版标注能力，要用户升级后新开会话。",
+    "layout_draw_unavailable": "装着的 Tavotto 还没有整图绘制能力，要用户升级后新开会话。",
     "layout_story_unavailable": "装着的 Tavotto 还没有多图排版摘要，要用户升级后新开会话。",
     "layout_arrange_unavailable": "装着的 Tavotto 还不能直接排多图版面，要用户升级后新开会话。",
     # 参数 / 协议形状：error 文案已指出哪项不对，没有一个固定的正确值可抄
@@ -817,6 +818,11 @@ NO_NEXT: dict[str, str] = {
     "project_overview_unavailable": "装着的 Tavotto 还没有项目概览，要用户升级后新开会话。",
     # 项目包（ADR 0248 第 10 期）
     "project_package_unavailable": "装着的 Tavotto 还不能在宿主里导出项目包，要用户升级后新开会话。",
+    # 发给作者（ADR 0248 第 11 期）
+    "feedback_unavailable": "装着的 Tavotto 还不能在宿主里发反馈，只能由用户在应用里发。",
+    # 诊断信息（ADR 0248 第 11 期）
+    "diagnostics_export_unavailable": "装着的 Tavotto 还不能在宿主里出诊断信息，要用户升级后新开会话。",
+    "diagnostics_write_failed": "诊断包写不进数据目录（磁盘或权限），原因在本机，没有可代调的下一步。",
     "package_failed": "装不出项目包，原因在 error 与 reason，各因各办，没有统一下一步。",
     # 转成可编辑开放给宿主（ADR 0248 第 3 期）
     # 整理数据开放给宿主（ADR 0248 第 7 期）

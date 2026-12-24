@@ -622,6 +622,7 @@
     "widthPrefix": "너비 "
   },
   "panelBadge": {
+    "tunePreview": "미리보기, 적용 전",
     "approxPreview": "근사 미리 보기",
     "approxPreviewHint": "현재 디스크의 원본을 표시하고 있으며, 그림 편집 내용은 아직 반영되지 않았습니다.",
     "error": "렌더링 실패",
@@ -763,7 +764,7 @@
   },
   "runtimePanel": {
     "placeholder": "스크립트로 생성한 그림",
-    "placeholderHint": "두 번 클릭하여 편집하면 {{script}} 스크립트를 실행하여 다시 생성합니다"
+    "placeholderHint": "두 번 클릭하여 편집"
   },
   "scan": {
     "line": {
@@ -855,7 +856,6 @@
     "scriptErrorAt": "{{error}}({{line}}행)",
     "syntaxError": "스크립트에 구문 오류가 있습니다",
     "syntaxErrorAt": "스크립트에 구문 오류가 있습니다",
-    "runtimeNamesNote": "출력 이름은 실행한 후에만 표시됩니다.",
     "starting": "렌더링 환경 시작 중…",
     "viewResults": "캡처한 그림 보기",
     "groupInfraName": "도구 및 구성 스크립트",
@@ -1900,6 +1900,8 @@
       }
     },
     "aiFix": {
+      "envClearTitle": "이 프로젝트 스크립트의 환경 변수를 지울까요? 이후 모든 실행에 적용되며, 되돌릴 수 있습니다.",
+      "envTitle": "이 프로젝트의 스크립트에 환경 변수를 설정할까요? 이후 모든 실행에 적용되며, 되돌릴 수 있습니다.",
       "taskTitle": "AI 수정",
       "round": "{{n}}차",
       "steps": {
@@ -2217,7 +2219,6 @@
     "stepData": "데이터 붙여넣기",
     "stepSeries": "다시 계산할 선 선택",
     "stepAxes": "원본 축 맞추기",
-    "columnsFound_other": "{{count}}행 · {{columns}}",
     "to": "~",
     "more": "기타 설정",
     "tag": {
@@ -2229,14 +2230,10 @@
       "axis": "축"
     },
     "pickColumn": "열 선택",
-    "axesHint": "원본 각 축 양 끝의 눈금 값을 입력하세요",
-    "axesRead": "원본 차트에서 읽어 왔습니다. 확인만 하세요",
     "axesReadOne": "{{read}}축은 원본에서 읽어 왔습니다. {{todo}}축의 눈금 값을 입력하세요",
     "otherMarks": "기타 요소",
     "pasteFirst": "먼저 데이터를 붙여넣으세요",
-    "previewNeeds": "먼저 데이터를 붙여넣고 X 열과 Y 열을 선택하세요",
-    "previewHere": "오른쪽을 채운 후 ‘미리 보기’를 클릭하면 여기에서 비교할 수 있습니다",
-    "previewReady": "‘미리 보기’를 클릭하면 여기에서 비교할 수 있습니다"
+    "previewNeeds": "먼저 데이터를 붙여넣고 X 열과 Y 열을 선택하세요"
   },
   "dataDrawer": {
     "count_other": "데이터 파일 {{count}}개"

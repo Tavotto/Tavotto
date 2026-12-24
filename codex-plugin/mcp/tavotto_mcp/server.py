@@ -182,6 +182,118 @@ CANVAS_TOOLS = (
 )
 
 
+def _add_diagnostics_params(health: dict) -> None:
+    """`tavotto_health` 的诊断参数（ADR 0248 第 11 期）：旧引擎没有组装服务时不加，原有功能照常。"""
+    health["description"] += "用户要排障或反馈时带 diagnostics：脱敏，只在本机，不发送。"
+    health["inputSchema"]["properties"].update(
+        diagnostics={
+            "type": "string",
+            "enum": list(bridge.DIAGNOSTICS_MODES),
+            "description": "summary 回可粘贴的文字；bundle 存诊断包 zip",
+        },
+        project_path={"type": "string", "description": "诊断哪个项目（目录）"},
+    )
+
+
+def _feedback_tool() -> dict:
+    """发给作者（ADR 0248 第 11 期）。参数里没有「确认」：确认只来自服务端弹的框。"""
+    return {
+        "name": "tavotto_feedback",
+        "title": "给作者发反馈",
+        "description": (
+            "用户要向 Tavotto 作者提意见或发诊断包时用。调用后弹框请用户本人过目，同意才发送，"
+            "否则回草稿或本机包位置。诊断包只发严格脱敏的。body 写用户的意思，不要抄用户的数据、脚本或文件内容。"
+        ),
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "kind": {
+                    "type": "string",
+                    "enum": ["message", "diagnostics"],
+                    "description": "默认 message 文字反馈；diagnostics 发诊断包",
+                },
+                "body": {
+                    "type": "string",
+                    "description": "正文（至多 2000 字）或诊断包附言（至多 1000 字），原样展示并发送",
+                },
+                "subject": {"type": "string"},
+                "reply_email": {"type": "string", "description": "用户自己给的回复邮箱，别猜"},
+                "category": {
+                    "type": "string",
+                    "enum": list(bridge.DIAGNOSTICS_CATEGORIES),
+                    "description": "诊断包的问题类别",
+                },
+                "project_path": {"type": "string", "description": "诊断哪个项目（目录）"},
+            },
+        },
+    }
+
+
+#: 没发送时给 Agent 的一句话（键 = `structuredContent.feedback.reason`）
+_FEEDBACK_REASONS = {
+    "not_confirmed": "还没有用户本人的确认。",
+    "no_confirmation_box": "这个宿主弹不出确认框。",
+    "declined": "用户没有同意。不要换个说法再弹一次。",
+    "cancelled": "确认框被关掉了。",
+    "unchecked": "用户没有勾选发送。",
+    "timeout": "确认框没有得到回应。",
+    "host_error": "宿主没能显示确认框。",
+    "auto_answered": "是宿主替用户作的答，不算用户同意。",
+    "disabled": "这台机器上关掉了这项发送功能。",
+    "too_large": "诊断包超过了可发送的大小。",
+    "not_strict": "包里出现了严格脱敏名单之外的内容。",
+    "bundle_changed": "本机的包和刚建好时不一样了。",
+    "send_in_progress": "上一份诊断包还在发送中。",
+}
+
+
+def _feedback_lines(out: dict) -> list[str]:
+    bundle = out["kind"] == "diagnostics"
+    if out["sent"]:
+        ident = f"，编号 {out['id']}" if out.get("id") else ""
+        if bundle:
+            return [f"诊断包已发送{ident}。本机副本：{out['path']}"]
+        if out.get("inbox_saved", True):
+            return [f"已发送{ident}。回复会出现在 Tavotto 应用的「我的来信」。"]
+        # 送达了但回信记录没存下：不能再说「我的来信」（句子同应用里「联系作者」的发完页）
+        tail = (
+            "回信将发到您的邮箱。"
+            if out.get("has_reply_email")
+            else "这台电脑存不下回信；想收到回复，请留邮箱再发一次。"
+        )
+        return [f"已发送{ident}。{tail}"]
+    if out["reason"] == "sending":
+        return ["已确认，还在发送中；不要再发一次。"]
+    if out["reason"] == "unknown":
+        return ["可能已经送达，但没收到回应；不要再发一次。"]
+    if out["reason"] == "send_failed":
+        head = f"发送没有成功（{out.get('code')}）。"
+    else:
+        head = "没有发送：" + _FEEDBACK_REASONS.get(out["reason"], out["reason"])
+    if bundle:
+        return [
+            head,
+            f"本机诊断包：{out['path']}（{out['size']} 字节，sha256 {out['sha256']}）。"
+            "需要的话请用户在 Tavotto 应用里发。",
+        ]
+    lines = [head, "需要的话请用户在 Tavotto 应用的「联系作者」里发。草稿："]
+    if out.get("subject"):
+        lines.append(f"主题：{out['subject']}")
+    lines.append(out.get("body", ""))
+    return lines
+
+
+def _feedback_result(out: dict) -> dict:
+    return {
+        "content": _text(*_feedback_lines(out)),
+        "structuredContent": {"ok": True, "feedback": out},
+    }
+
+
+def _call_feedback(args: dict) -> dict:
+    return _feedback_result(bridge.feedback_prepare(args))
+
+
 def _tools() -> list[dict]:
     ui = widget.available()
     tools = [
@@ -704,6 +816,8 @@ def _tools() -> list[dict]:
             tools.extend(_layout_arrange_tools())
     if bridge.layout_edit_available():
         tools.extend(_layout_edit_tools())
+    if bridge.layout_draw_available():
+        tools.extend(_layout_draw_tools())
     if bridge.layout_render_available():
         tools.append(_layout_render_tool())
     if bridge.layout_export_available():
@@ -733,6 +847,10 @@ def _tools() -> list[dict]:
         tools.append(_data_prepare_tool())
     if bridge.project_overview_available():
         tools.append(_project_tool())
+    if bridge.diagnostics_export_available():
+        _add_diagnostics_params(tools[0])
+    if bridge.feedback_available():
+        tools.append(_feedback_tool())
     if bridge.palette_available():
         tools.append(_palette_tool())
     return tools
@@ -753,13 +871,21 @@ _LAYOUT_TARGET = {
 _LAYOUT_ITEMS = {
     "type": "array",
     "description": (
-        "要加的元素（场景描述，不是坐标）。每项 {kind, name, …}：kind ∈ arrow / text / shape / bracket / connector / box；"
+        "要加的元素（场景描述，不是坐标）。每项 {kind, name, …}：kind ∈ arrow / text / shape / curve / bracket / connector / box；"
         "位置一律写锚点 {anchor: {data|element|panel|item: …}, offset_mm?}——"
         "data = {panel, axes, x, y}（数据坐标，引擎从这次导出实测）、element = {panel, gid, point}（场景里的元素）、"
         "panel = {id, point}（子图框的方位点 nw/n/ne/w/center/e/sw/s/se）、item = {name, point}（本批里另一个元素）。"
         "box 例：{kind: box, name: frame, fit: [{panel: {id: P1}}], padding_mm: 1.5}（fit 是目标列表，每个目标是单键对象）。"
         'shape 例：{kind: shape, name: star1, shape: star, at: {anchor: {panel: {id: P1, point: nw}}, offset_mm: [8, 8]}, size_mm: [6, 6], fill: "#FFDE00", stroke: false, rotationDeg: 20}'
         "（shape 取 rect / ellipse / triangle / diamond / polygon / star；polygon、star 的 sides 3–12，star 的 starRatio 0.05–0.95，rotationDeg −360–360）。"
+        "curve 自由曲线：{kind: curve, name: mem, points: [[0, 6], [15, 0], [30, 6], [45, 12], [60, 6]], at: {anchor: …}}——points 是曲线依次经过的点（毫米，y 向下，只管形状；整条的外接框按 attach 贴到 at），"
+        "自动连成平滑线，点取在峰、谷和转弯处即可（一般 5–12 个），尖角写 [x, y, corner]，smooth: false = 全是直线段；closed: true 首尾相接成轮廓，才能写 fill / fillOpacity；"
+        "size_mm 可省（写了就把曲线缩放到这个大小，points 用任意单位）；另有 stroke、dash、headStart / headEnd（不闭合时）、rotationDeg、color、strokePt。"
+        "connector 的 route: curve 是弯的连线，bend = 拱高 / 两端距离（−1–1，缺省 0.25；正数往行进方向左侧弯）。"
+        "shape / curve 可带 repeat，一条画出很多个（各自独立可选、合成一组，只算一条）："
+        "成片 repeat: {cols, rows, gap_mm: 1 或 [横, 纵], stagger?: true 错行, jitter_mm?: 随机抖动}，at / attach 说的是整片；"
+        "沿线 repeat: {along: 本批先声明的曲线 / 形状名或画布对象名, count 或 gap_mm, side_mm?: 往左侧（闭合的往外侧）离开多远, turn?: true 随线转向}，不写 at。"
+        "锚在它的 name 上 = 整批，锚在「name 3」上 = 第 3 个。"
         "显著性星号 / n.s. / p 值 / n 必须写 provenance: user（用户说的）或 data（数据里算出来的），否则整批要用户确认。"
         "全文见 tavotto_guide section=layout-annotate。"
     ),
@@ -1879,6 +2005,92 @@ def _layout_edit_tools() -> list[dict]:
                     ),
                 ),
                 "required": ["project_path", "layout", "ops", "base_revision", "echo_digest"],
+                "additionalProperties": False,
+            },
+        },
+    ]
+
+
+def _layout_draw_tools() -> list[dict]:
+    """从零画整张机理图（ADR 0223 修订 2026-12-24，Pro）：宿主的模型写 SVG，落成排版上可编辑的对象。权限在引擎判。"""
+    return [
+        {
+            "name": "tavotto_layout_draw_plan",
+            "title": "画机理图：出方案（不写入，Pro）",
+            "description": (
+                "用户要**从零画一整张**机理图、流程图、装置或结构示意图时用（Pro 超前体验；没有授权会回 pro_required）。"
+                "先只传 project_path 与 layout 调一次，拿写法说明、页面大小与已占的位置；再由你把整张图写成一段 SVG 传 svg。"
+                "回预览图与量出的毛病：**自己看图**，有漏画、压字、错位、箭头指错就用 edits 逐处改，满意再写入。"
+                "layout 可以是还没有的名字，写入时新建。只加几个标注用 tavotto_layout_annotate_plan；数据图不用这个画。"
+            ),
+            "inputSchema": {
+                "type": "object",
+                "properties": _layout_props(
+                    (
+                        "svg",
+                        {
+                            "type": "string",
+                            "description": "整张图的 SVG，1 个单位 = 页面上 1 毫米。",
+                        },
+                    ),
+                    (
+                        "edits",
+                        {
+                            "type": "array",
+                            "description": "改上一版：old 从上一版 SVG 逐字抄、全文只出现一次，new 是换成的内容（空串 = 删掉）。",
+                            "items": {
+                                "type": "object",
+                                "properties": {
+                                    "old": {"type": "string"},
+                                    "new": {"type": "string"},
+                                },
+                                "required": ["old", "new"],
+                                "additionalProperties": False,
+                            },
+                        },
+                    ),
+                    (
+                        "page_mm",
+                        {
+                            "type": "array",
+                            "items": {"type": "number"},
+                            "minItems": 2,
+                            "maxItems": 2,
+                            "description": "新建排版时的页面 [宽, 高]，缺省 [180, 120]；已有的排版用它自己的页面。",
+                        },
+                    ),
+                ),
+                "required": ["project_path", "layout"],
+                "additionalProperties": False,
+            },
+        },
+        {
+            "name": "tavotto_layout_draw_apply",
+            "title": "画机理图：写入（Pro）",
+            "description": (
+                "把看过、满意的那一版写进排版（没有就新建），每样东西都是可单独改的对象。带回方案的 base_revision 与 echo_digest，"
+                "不用再传 SVG。写完告诉用户画了什么、存在哪份排版，并给出 undo_token（用 tavotto_layout_annotate_undo 一步撤销）。"
+                "之后的小改动用 tavotto_layout_edit_plan；导出用 tavotto_layout_export。"
+            ),
+            "inputSchema": {
+                "type": "object",
+                "properties": _layout_props(
+                    (
+                        "base_revision",
+                        {
+                            "type": "string",
+                            "description": "tavotto_layout_draw_plan 回的 base_revision。",
+                        },
+                    ),
+                    (
+                        "echo_digest",
+                        {
+                            "type": "string",
+                            "description": "tavotto_layout_draw_plan 回的 echo_digest。",
+                        },
+                    ),
+                ),
+                "required": ["project_path", "layout", "base_revision", "echo_digest"],
                 "additionalProperties": False,
             },
         },
@@ -3707,6 +3919,84 @@ def _call_layout_edit_apply(args: dict) -> dict:
             + "、".join(f"{f['check']}·{f.get('item')}" for f in plan["unverified"])
         )
     return {"content": _text(*lines), "structuredContent": out}
+
+
+def _call_layout_draw_plan(args: dict) -> dict:
+    project, layout, canvas_id = _layout_args(args)
+    out = bridge.layout_draw_propose(
+        project,
+        layout,
+        svg=args.get("svg"),
+        edits=args.get("edits"),
+        canvas_id=canvas_id,
+        page_mm=args.get("page_mm"),
+    )
+    needs_pro = _pro_required(out)
+    if needs_pro:
+        return needs_pro
+    where = f"「{out['layout']}」" + ("（还没有这份排版，写入时新建）" if out["new_layout"] else "")
+    rules = out.get("guide")
+    if rules is not None:
+        w, h = rules["page_mm"]
+        lines = [
+            f"排版{where}，页面 {w:g} × {h:g} mm。照下面的写法把整张图写成一段 SVG，再用 svg 传进来。",
+            rules["writing_rules"],
+        ]
+        if rules["occupied_total"]:
+            lines.append(
+                f"页面上已有 {rules['occupied_total']} 个对象（structuredContent.guide.occupied），不用重画，也不要压在上面。"
+            )
+        return {"content": _text(*lines), "structuredContent": out}
+    lines = []
+    if not out["ok"]:
+        why = out.get("why")
+        lines = [f"没画出来，什么都没写：{why}" if why else "没画出来，什么都没写："]
+        lines += [] if why else _edit_error_lines(out["errors"])
+        lines.append("只差一处时用 edits 改那一处，不用整段重写。")
+        return {"content": _text(*lines), "structuredContent": out}
+    lines.append(
+        f"排版{where}：这一版有 {out['objects_added']} 个对象，还没写入。先看预览图逐处检查。"
+    )
+    if out["findings"]:
+        lines += ["量出来的问题：", *[f"- {f}" for f in out["findings"]]]
+    if out["edits_missed"]:
+        lines.append(
+            "这几条 edits 没对上原文、没有改："
+            + "、".join(f"第 {n + 1} 条" for n in out["edits_missed"])
+        )
+    content = _text(*lines)
+    pv = out.pop("preview", None)
+    if pv is not None:
+        content.append({"type": "image", "data": pv["png_base64"], "mimeType": "image/png"})
+        out["preview"] = {k: v for k, v in pv.items() if k != "png_base64"}
+    return {"content": content, "structuredContent": out}
+
+
+def _call_layout_draw_apply(args: dict) -> dict:
+    project, layout, canvas_id = _layout_args(args)
+    out = bridge.layout_draw_commit(
+        project,
+        layout,
+        base_revision=_base_revision(args),
+        echo_digest=str(args.get("echo_digest") or ""),
+        canvas_id=canvas_id,
+    )
+    needs_pro = _pro_required(out)
+    if needs_pro:
+        return needs_pro
+    plan = out.pop("plan", None) or {}
+    if not out.get("written"):
+        return {
+            "content": _text("没有写入：", *_edit_error_lines(plan.get("errors") or [])),
+            "structuredContent": out,
+        }
+    return {
+        "content": _text(
+            f"已画进排版「{out['layout']}」：{out['objects_added']} 个对象，"
+            "每样东西都能单独选中、修改（可用 undo_token 一步撤销）。画面与最后那张预览相同，不必再截图。"
+        ),
+        "structuredContent": out,
+    }
 
 
 def _drawing_line(st: object) -> str | None:
@@ -5575,8 +5865,34 @@ def _engine_behind_plugin_check(
     }
 
 
+def _diagnostics_lines(out: dict) -> list[str]:
+    if out["mode"] == "summary":
+        tail = (
+            ["（摘要太长，后面的部分在诊断包里：diagnostics=bundle）"] if out["truncated"] else []
+        )
+        return ["诊断摘要（已脱敏，没有发送）：", out["text"], *tail]
+    names = "、".join(f"{e['name']}（{e['bytes']} 字节）" for e in out["entries"])
+    how = "请用户在 Tavotto 应用的「联系作者」里自己附上这个文件。"
+    if bridge.feedback_available():
+        how = (
+            "可以用 tavotto_feedback（kind=diagnostics：重新建一份包，弹框经用户同意后发），"
+            "或" + how
+        )
+    return [
+        f"诊断包存在本机：{out['path']}",
+        f"{out['size']} 字节，sha256 {out['sha256']}。包内：{names}。",
+        "没有发送。要发给作者，" + how,
+    ]
+
+
 def _call_health(args: dict) -> dict:
     """能力自检：引擎 / 画布 / 项目根，一次说清。**先体检再出图**（便宜）。"""
+    if args.get("diagnostics") is not None:
+        diag = bridge.diagnostics_export(args["diagnostics"], args.get("project_path"))
+        return {
+            "content": _text(*_diagnostics_lines(diag)),
+            "structuredContent": {"ok": True, "diagnostics": diag},
+        }
     import time as _time
 
     t0 = _time.monotonic()
@@ -5696,6 +6012,7 @@ def _package_identity() -> dict:
 
 HANDLERS = {
     "tavotto_health": _call_health,
+    "tavotto_feedback": _call_feedback,
     "tavotto_open_figure": _call_open,
     "tavotto_apply_overrides": _call_apply,
     "tavotto_normalize_figure": _call_normalize,
@@ -5736,6 +6053,8 @@ HANDLERS = {
     "tavotto_layout_annotate_undo": _with_drawing(_call_layout_undo),
     "tavotto_layout_edit_plan": _with_drawing(_call_layout_edit_plan),
     "tavotto_layout_edit_apply": _with_drawing(_call_layout_edit_apply),
+    "tavotto_layout_draw_plan": _with_drawing(_call_layout_draw_plan),
+    "tavotto_layout_draw_apply": _with_drawing(_call_layout_draw_apply),
     "tavotto_layout_render": _with_drawing(_call_layout_render),
     # 整页排版的预检与导出（ADR 0248 第 1 期）：引擎没有 `layoutexport` 时不出现、调用回 `layout_export_unavailable`；
     # 同样**不进** `usage.TOOLS`（走 `other` 桶，不升同意版本）
@@ -6187,6 +6506,8 @@ class Server:
             result = self.dispatch(method, params)
             if method == "tools/call" and params.get("name") == "tavotto_data_propose":
                 result = self._ask_data_questions(params, result)
+            if method == "tools/call" and params.get("name") == "tavotto_feedback":
+                result = self._confirm_outbound(result)
             call_args = params.get("arguments")
             if (
                 method == "tools/call"
@@ -6266,6 +6587,74 @@ class Server:
                 # 用户在确认框里给的全部回答（累计）：Agent 之后重出备选时原样放进 answers
                 sc["user_answers"] = answers
         return result
+
+    def _confirm_outbound(self, result: dict) -> dict:
+        """发给作者之前问用户本人（ADR 0248 第 11 期）。**这是发送函数唯一的调用处。**
+
+        发的就是框里那一份（`take_pending_outbound` 取到的冻结对象）。弹不出框、超时、
+        取消、拒绝、没勾选、宿主代答：一律不发，原样回草稿。
+        """
+        pending = bridge.take_pending_outbound()
+        if pending is None:
+            return result
+        out = dict(result["structuredContent"]["feedback"])
+        refusal = self._ask_outbound(pending)
+        if refusal is not None:
+            out["reason"] = refusal
+            return _feedback_result(out)
+        outcome = bridge.outbound_send(pending)
+        out["sent"] = outcome["state"] == "sent"
+        out["reason"] = {"sent": None, "failed": "send_failed", "unknown": "unknown"}.get(
+            outcome["state"], "sending"
+        )
+        for key in ("id", "code"):
+            if outcome.get(key):
+                out[key] = outcome[key]
+        if outcome.get("inbox_saved") is False:
+            out["inbox_saved"] = False
+            out["has_reply_email"] = bool(pending.reply_email)
+        return _feedback_result(out)
+
+    def _ask_outbound(self, pending) -> str | None:
+        """弹框。用户本人同意 → None；否则回不发送的原因。"""
+        if not bridge.client_supports_elicitation():
+            return "no_confirmation_box"
+        asked_at = _confirmation_clock()
+        response, transport_error = self._client_request(
+            "elicitation",
+            "elicitation/create",
+            {
+                "message": bridge.outbound_confirmation_text(pending),
+                "requestedSchema": {
+                    "type": "object",
+                    "properties": {
+                        "send": {
+                            "type": "boolean",
+                            "title": "我已核对，同意发送",
+                            "default": False,
+                        },
+                    },
+                    "required": ["send"],
+                },
+            },
+            ELICITATION_REQUEST_TIMEOUT_S,
+        )
+        if transport_error:
+            return "timeout"
+        assert response is not None
+        body = response.get("result")
+        if self._response_error(response) or not isinstance(body, dict):
+            return "host_error"
+        # 同意也要过这一条：自动审查替用户点的「accept」不是用户同意
+        if _answered_without_a_person(body, _confirmation_clock() - asked_at):
+            return "auto_answered"
+        action = body.get("action")
+        if action != "accept":
+            return "declined" if action == "decline" else "cancelled"
+        content = body.get("content")
+        if not isinstance(content, dict) or content.get("send") is not True:
+            return "unchecked"
+        return None
 
     def _handle_notification(self, method: str) -> None:
         if method == "notifications/initialized":

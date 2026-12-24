@@ -522,6 +522,27 @@ describe('self-contained SVG recovery draft', () => {
     expect(s.form.datasetText).toContain('1\t50\t0.1')
   })
 
+  it('keeps the existing report and plot binding when editing one observation', async () => {
+    const restored = restorableChart()
+    restored.model.tables = [{ id: 'stats', node: 'report', rect: [0, 0, 100, 60], widths: [1, 1],
+      columns: ['label', 'fit'], facecolor: '#ffffff' }]
+    restored.binding.entries.push({ object: 'table:stats', node: 'report' })
+    Object.assign(restored.model.dataset.columns, { label: ['Peak', 'R2'], fit: ['1.2 ± 0.3', 0.99] })
+    vi.mocked(chartInspect).mockResolvedValue({ ...SCENE, restored_chart: restored })
+    vi.mocked(chartBind).mockResolvedValue(restored)
+    vi.mocked(chartCompute).mockResolvedValue(computed())
+    const store = useChartBindStore
+    store.getState().openFor(panel())
+    await Promise.resolve()
+    const next = store.getState().form.datasetText.replace('1\t2\t', '1\t8\t')
+    expect(next).toContain('1\t8\t')
+    store.getState().patchForm({ datasetText: next })
+    await store.getState().confirmBinding()
+    expect(chartBind).toHaveBeenCalledWith(expect.objectContaining({
+      existing_chart: restored, dataset_text: next,
+    }))
+  })
+
   it('previews a recovered model intact and edits the selected grid by its existing identity', async () => {
     const restored = restorableChart()
     const imageSpec = { extent: [0, 2, 0, 2] as [number, number, number, number],
@@ -728,11 +749,13 @@ describe('N4 legend contract draft', () => {
     expect(f.axesNodes).not.toContain('legendbox')
   })
 
-  it('combines tick and legend references into one editable worksheet header', () => {
+  it('combines projected titles, ticks and legend references into one editable worksheet header', () => {
     const chart = legendChart()
     const link = { column: 'y', fallback: 'B', include_unit: true, prefer_comment: false }
     const axis = chart.model.axes[0]
-    axis.row_tick_labels = { x: ['literal', link, { ...link, column: 'x', include_unit: false }] }
+    axis.spatial_titles = [{ axis: 'y', sides: [0, 1], text: 'B', fontsize: 12, rotation: 90, visible: false,
+      offset_em: [0, 0], tick_gap: 5, worksheet_label: link }]
+    axis.row_tick_labels = { x: ['literal', { ...link, include_unit: false }, { ...link, column: 'x', include_unit: false }] }
     chart.binding.legend![0].entries[0].worksheet_label = { column: 'y', include_unit: false, prefer_comment: true }
     chart.model.column_metadata = { y: { label: 'Mass', unit: 'kg' } }
     expect(formFor(chart).depthHeaders).toEqual({ x: { label: '' }, y: { label: 'Mass', unit: 'kg', comment: '' } })

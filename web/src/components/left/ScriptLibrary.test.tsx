@@ -210,9 +210,9 @@ describe('脚本区列表', () => {
     expect(text).toContain('dyn.py')
     expect(text).toContain('linked.py')
     expect(text).toContain('conftest.py')
-    // 分组文案：尚未运行 vs 输出名称只能在运行后确定 vs 已关联数
+    // 分组文案：尚未运行 vs 运行后才知道输出 vs 已关联数
     expect(text).toContain('尚未运行')
-    expect(text).toContain('输出名称只能在运行后确定')
+    expect(text).toContain('运行后才知道输出')
     expect(text).toContain('2 张图')
   })
 

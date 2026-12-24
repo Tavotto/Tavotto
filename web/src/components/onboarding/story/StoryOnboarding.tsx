@@ -807,7 +807,7 @@ function Route({ stations, station, finished, results }: { stations: readonly St
                   data-story-station-result=""
                   data-i={i}
                   aria-hidden={!resultsFit || undefined}
-                  className={cn('absolute top-full left-0 mt-0.5 w-max animate-fade-in text-xs leading-4 whitespace-nowrap text-ink-3', !resultsFit && 'invisible')}
+                  className={cn('absolute top-full left-0 mt-1.5 w-max animate-fade-in text-xs leading-4 whitespace-nowrap text-ink-3', !resultsFit && 'invisible')}
                   title={result}
                 >
                   {result}

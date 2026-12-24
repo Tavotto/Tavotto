@@ -50,12 +50,14 @@ GATES = frozenset(
         "journals",
         "fix_to_journal",
         "journal_report",
+        "feedback",
         "review_share",
         "review_feedback",
         "layout_annotate",
         "layout_story",
         "layout_arrange",
         "layout_edit",
+        "layout_draw",
         "layout_render",
         "layout_export",
         "reference",
@@ -146,6 +148,7 @@ def _h(
 _T = "_tools"
 _HOST: tuple[ToolSpec, ...] = (
     _h("health", "project", "observe", _T),
+    _h("feedback", "project", "outward", "_feedback_tool", "feedback"),
     _h("open_figure", "figure", "observe", _T),
     _h("apply_overrides", "figure", "tavotto", _T),
     _h("normalize_figure", "figure", "tavotto", _T),
@@ -176,13 +179,46 @@ _HOST: tuple[ToolSpec, ...] = (
         pair=f"{BUILTIN}:figure_edit:get_journal_facts",
     ),
     _h(
-        "report_journal_issue", "journal", "outward", "_report_journal_issue_tool", "journal_report"
+        "report_journal_issue",
+        "journal",
+        "outward",
+        "_report_journal_issue_tool",
+        "journal_report",
+        pair=f"{BUILTIN}:figure_edit:report_journal_issue",
     ),
     # 审阅
-    _h("share_review", "review", "outward", "_share_review_tool", "review_share"),
-    _h("review_feedback", "review", "outward", "_review_feedback_tools", "review_feedback"),
-    _h("reply_review", "review", "outward", "_review_feedback_tools", "review_feedback"),
-    _h("resolve_review", "review", "outward", "_review_feedback_tools", "review_feedback"),
+    _h(
+        "share_review",
+        "review",
+        "outward",
+        "_share_review_tool",
+        "review_share",
+        pair=f"{BUILTIN}:figure_edit:share_review",
+    ),
+    _h(
+        "review_feedback",
+        "review",
+        "outward",
+        "_review_feedback_tools",
+        "review_feedback",
+        pair=f"{BUILTIN}:figure_edit:review_feedback",
+    ),
+    _h(
+        "reply_review",
+        "review",
+        "outward",
+        "_review_feedback_tools",
+        "review_feedback",
+        pair=f"{BUILTIN}:figure_edit:reply_review",
+    ),
+    _h(
+        "resolve_review",
+        "review",
+        "outward",
+        "_review_feedback_tools",
+        "review_feedback",
+        pair=f"{BUILTIN}:figure_edit:resolve_review",
+    ),
     # 排版
     _h(
         "layout_scene",
@@ -281,6 +317,9 @@ _HOST: tuple[ToolSpec, ...] = (
         "layout_export",
         pair=f"{BUILTIN}:figure_edit:layout_export",
     ),
+    # 从零画整张机理图（Pro）；内置不给，见 EXCLUDED
+    _h("layout_draw_plan", "layout", "observe", "_layout_draw_tools", "layout_draw"),
+    _h("layout_draw_apply", "layout", "tavotto", "_layout_draw_tools", "layout_draw"),
     # 参考图复刻
     _h(
         "reference_attach",
@@ -556,6 +595,35 @@ _BUILTIN_RUNNER: tuple[ToolSpec, ...] = (
         on_demand=True,
         note="排版补丁完整词汇的只读取回；宿主侧同一份词汇直接写在 tavotto_layout_edit_plan 的说明里",
     ),
+    # 期刊线索与外部审阅（第 13 期 D）：线索只打开填好的反馈窗、由用户提交，故记 tavotto（ADR 0248 §五 修订）
+    _b(
+        "figure_edit",
+        "report_journal_issue",
+        "journal",
+        "tavotto",
+        _JN,
+        "journal_report",
+        pair=f"{HOST}:{HOST_PREFIX}report_journal_issue",
+        on_demand=True,
+    ),
+    *(
+        _b(
+            "figure_edit",
+            name,
+            "review",
+            tier,
+            "src/tavotto/engine/agenttools/reviewtools.py::register_all",
+            gate,
+            pair=f"{HOST}:{HOST_PREFIX}{name}",
+            on_demand=True,
+        )
+        for name, tier, gate in (
+            ("share_review", "outward", "review_share"),
+            ("review_feedback", "observe", "review_feedback"),
+            ("reply_review", "outward", "review_feedback"),
+            ("resolve_review", "tavotto", "review_feedback"),
+        )
+    ),
     # 建议两件与运行参数三件（第 13 期 C）；宿主的 suggest_apply 见 EXCLUDED
     *(
         _b(
@@ -772,6 +840,8 @@ def specs(route: str | None = None, task: str | None = None) -> list[ToolSpec]:
 #: ADR 0248 §五：明确不对齐的项（key → 原因）。
 EXCLUDED: dict[str, str] = {
     "host:tavotto_suggest_apply": "内置不给：应用建议由用户在窗口里的待办卡上点「改这 N 项」完成，不让模型替用户勾选。",
+    "host:tavotto_layout_draw_plan": "内置不给：从零画整张图要用用户自己连的模型（Pro），内置 AI 的额度不包含；桌面改图助手连自己的模型时直接回 draw_svg。",
+    "host:tavotto_layout_draw_apply": "内置不给：同 tavotto_layout_draw_plan。",
     "host:tavotto_health": "内置不给：引擎就在本进程里，没有「插件连不上引擎」这回事；说明写进提示词。",
     "host:tavotto_guide": "内置不给：引擎就在本进程里；使用说明写进内置提示词，不再经工具取回。",
     "host:tavotto_refresh_project": "内置不给：界面自己会刷新。",
@@ -856,7 +926,7 @@ GAP_MISSING_ROUTE: dict[str, str] = {k: v[1] for k, v in _GAPS.items()}
 PARTIAL_GAPS: dict[str, tuple[str, str]] = {
     "builtin:figure_edit:run_settings_apply": (
         _P13,
-        "环境变量只出对照、不写（回 confirmation_required）：改用户脚本的运行环境要确认卡，卡接上后补写入。",
+        "环境变量能设置（确认卡）、不能删除：卡上还没有删除变量的写法。",
     ),
 }
 

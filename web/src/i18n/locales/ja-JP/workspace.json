@@ -622,6 +622,7 @@
     "widthPrefix": "幅 "
   },
   "panelBadge": {
+    "tunePreview": "プレビュー（未適用）",
     "approxPreview": "簡易プレビュー",
     "approxPreviewHint": "現在はディスク上の元の図を表示しています。図内の変更はまだ反映されていません。",
     "error": "描画失敗",
@@ -763,7 +764,7 @@
   },
   "runtimePanel": {
     "placeholder": "スクリプトで生成された図",
-    "placeholderHint": "ダブルクリックすると編集できます。{{script}} を実行して図を再生成します"
+    "placeholderHint": "ダブルクリックすると編集できます"
   },
   "scan": {
     "line": {
@@ -855,7 +856,6 @@
     "scriptErrorAt": "{{error}}（{{line}} 行目）",
     "syntaxError": "スクリプトに構文エラーがあります",
     "syntaxErrorAt": "スクリプトに構文エラーがあります",
-    "runtimeNamesNote": "出力名は実行後に表示されます。",
     "starting": "描画環境を起動中…",
     "viewResults": "取り込まれた図を表示",
     "groupInfraName": "ツールと設定のスクリプト",
@@ -1900,6 +1900,8 @@
       }
     },
     "aiFix": {
+      "envClearTitle": "このプロジェクトのスクリプトの環境変数を消去しますか？以降の実行すべてに適用され、元に戻せます。",
+      "envTitle": "このプロジェクトのスクリプトに環境変数を設定しますか？以降の実行すべてに適用され、元に戻せます。",
       "taskTitle": "AI による修正",
       "round": "{{n}} 回目",
       "steps": {
@@ -2217,7 +2219,6 @@
     "stepData": "データをペースト",
     "stepSeries": "再計算する線を選択",
     "stepAxes": "元の座標軸に合わせる",
-    "columnsFound_other": "{{count}} 行 · {{columns}}",
     "to": "〜",
     "more": "その他の設定",
     "tag": {
@@ -2229,14 +2230,10 @@
       "axis": "座標軸"
     },
     "pickColumn": "列を選択",
-    "axesHint": "元の図の各軸について、両端の目盛り値を入力してください",
-    "axesRead": "元のグラフから読み取りました。念のため確認してください",
     "axesReadOne": "{{read}} 軸は元の図から読み取りました。{{todo}} 軸の目盛り値を入力してください",
     "otherMarks": "その他の要素",
     "pasteFirst": "先にデータをペーストしてください",
-    "previewNeeds": "先にデータをペーストし、X 列と Y 列を選択してください",
-    "previewHere": "右側を入力し、「プレビュー」を選択すると、ここで比較できます",
-    "previewReady": "「プレビュー」を選択すると、ここで比較できます"
+    "previewNeeds": "先にデータをペーストし、X 列と Y 列を選択してください"
   },
   "dataDrawer": {
     "count_other": "{{count}} 個のデータファイル"

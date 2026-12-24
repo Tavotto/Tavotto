@@ -22,8 +22,9 @@ not mean that every feature is offline.
 Tavotto does not upload figure files, source scripts, project files, layouts,
 exports, or the contents of a user's scientific data to the Tavotto project or to
 any service operated by the maintainers, with one exception: the Tavotto Agent
-relay (see [Tavotto Agent](#tavotto-agent)), which paid-edition users reach either by choosing it or, for "Understand data" and "Prepare data with AI" left on "Automatic", by default. The one thing a user can choose to send
-is a redacted diagnostics bundle, which contains none of those (except, if you used AI
+relay (see [Tavotto Agent](#tavotto-agent)), which paid-edition users reach either by choosing it or, for "Understand data" and "Prepare data with AI" left on "Automatic", by default. A user can choose to send a
+diagnostics bundle, a letter and content for external review; what each one
+contains is described below. The redacted diagnostics bundle contains none of those (except, if you used AI
 repair, the parts of your script the repair assistant read — see below) and is never sent
 automatically — see [Diagnostics bundle](#diagnostics-bundle).
 
@@ -463,6 +464,11 @@ Whether telemetry is on or off is included — that is useful for troubleshootin
 and is not sensitive. Redaction is automatic and is not a guarantee that nothing
 identifying remains; inspect the file before sharing it publicly.
 
+You can ask the assistant in your AI editor to create redacted diagnostic information on
+this computer. What the assistant reads goes to the AI you use in the editor.
+
+You can ask the assistant in your AI editor to send written feedback or a redacted diagnostic package to the Tavotto author. It is sent only after you agree in a confirmation box. Feedback is kept for 365 days and diagnostic packages for 30 days.
+
 **Send problem report (offered by default, sends only when you confirm).** The
 same page, and the failure cards that suggest it, offer *Send problem report*,
 which uploads a diagnostics bundle to a service operated by the Tavotto
@@ -688,7 +694,8 @@ cancelled, closed or failed send is never resumed on its own.
   (365 days). A tip is not linked to the device token the journal catalog uses
   (replies come back through the letter's own reply token), so the catalog's
   read records and your tips cannot be joined. The links do not appear with
-  `TAVOTTO_NO_CONTACT=1` or `TAVOTTO_NO_JOURNAL_SYNC=1`.
+  `TAVOTTO_NO_CONTACT=1` or `TAVOTTO_NO_JOURNAL_SYNC=1`. The figure assistant can
+  also draft a report, which you check and submit yourself in the window.
 * **Crediting a tip.** On a wrong-entry or missing-journal tip you can tick
   *Credit my name on the cited entry* (unticked by default; not offered for editor
   wording, and agents cannot set it). If you do, the name you typed (1–32
@@ -716,7 +723,8 @@ without installing Tavotto or signing in. It uploads **only when you press
 cancelled or failed upload is never resumed on its own. An agent in the Tavotto
 plugin (Codex, Claude Code…) can also start the same upload, but only after it has
 asked you and you have said yes; without your approval it only shows a preview and
-sends nothing.
+sends nothing. The figure assistant can also start the same upload or reply to a
+reviewer, but nothing is sent until you click the confirmation button.
 
 * **What is uploaded.** A rendered picture of the current figure or layout (PNG,
   at most 3000 px on the long side), a list of the elements on that picture —

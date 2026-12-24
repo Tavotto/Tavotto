@@ -668,6 +668,7 @@
     "widthPrefix": "L "
   },
   "panelBadge": {
+    "tunePreview": "Prévia, não aplicada",
     "approxPreview": "Pré-visualização aproximada",
     "approxPreviewHint": "Por enquanto, é exibida a figura original do disco — as alterações na figura ainda não aparecem.",
     "error": "Falha na renderização",
@@ -823,7 +824,7 @@
   },
   "runtimePanel": {
     "placeholder": "Figura gerada por um script",
-    "placeholderHint": "Clique duas vezes para editar — isso executa {{script}} para gerá-la novamente"
+    "placeholderHint": "Clique duas vezes para editar"
   },
   "scan": {
     "line": {
@@ -927,7 +928,6 @@
     "scriptErrorAt": "{{error}} (linha {{line}})",
     "syntaxError": "O script contém um erro de sintaxe",
     "syntaxErrorAt": "O script contém um erro de sintaxe",
-    "runtimeNamesNote": "Os nomes das saídas só aparecem após a execução.",
     "starting": "Iniciando o ambiente de renderização…",
     "viewResults": "Ver figuras capturadas",
     "groupInfraName": "Scripts de ferramentas e configuração",
@@ -2086,6 +2086,8 @@
       }
     },
     "aiFix": {
+      "envClearTitle": "Limpar as variáveis de ambiente dos scripts deste projeto? Vale para todas as próximas execuções e é possível desfazer.",
+      "envTitle": "Definir variáveis de ambiente para os scripts deste projeto? Valem para todas as próximas execuções e é possível desfazer.",
       "taskTitle": "Correção com IA",
       "round": "Rodada {{n}}",
       "steps": {
@@ -2403,9 +2405,6 @@
     "stepData": "Colar os dados",
     "stepSeries": "Escolher as linhas a recalcular",
     "stepAxes": "Corresponder aos eixos originais",
-    "columnsFound_one": "{{count}} linha · {{columns}}",
-    "columnsFound_many": "{{count}} linhas · {{columns}}",
-    "columnsFound_other": "{{count}} linhas · {{columns}}",
     "to": "a",
     "more": "Mais configurações",
     "tag": {
@@ -2417,14 +2416,10 @@
       "axis": "Eixo"
     },
     "pickColumn": "Escolha uma coluna",
-    "axesHint": "Digite os valores de escala nas duas extremidades de cada eixo do original",
-    "axesRead": "Lido do gráfico original — basta conferir",
     "axesReadOne": "Eixo {{read}} lido do original; preencha os valores de escala do eixo {{todo}}",
     "otherMarks": "Outras marcas",
     "pasteFirst": "Cole os dados primeiro",
-    "previewNeeds": "Cole os dados e escolha as colunas X e Y primeiro",
-    "previewHere": "Preencha o lado direito e clique em “Pré-visualizar” para comparar aqui",
-    "previewReady": "Clique em “Pré-visualizar” para comparar aqui"
+    "previewNeeds": "Cole os dados e escolha as colunas X e Y primeiro"
   },
   "dataDrawer": {
     "count_one": "{{count}} arquivo de dados",

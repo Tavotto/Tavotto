@@ -62,4 +62,15 @@ describe('小样张', () => {
     expect(host.querySelectorAll('[data-glyph-marker] path')).toHaveLength(3)
     expect(host.querySelectorAll('path')).toHaveLength(3)
   })
+
+  it('按取值画时 `x` / `+` 带得出描边', () => {
+    for (const role of ['line', 'scatter']) {
+      for (const marker of ['x', '+']) {
+        const v = (p: string) => ({ marker, color: '#336699', facecolor: '#336699', linestyle: 'None' })[p]
+        const paths = [...dom(<ElementSample role={role} v={v} />).querySelectorAll('[data-glyph-marker] path')]
+        expect(paths.length).toBeGreaterThan(0)
+        expect(paths.every((el) => el.getAttribute('stroke') === '#336699')).toBe(true)
+      }
+    }
+  })
 })

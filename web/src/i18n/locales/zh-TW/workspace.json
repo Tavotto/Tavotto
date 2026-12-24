@@ -622,6 +622,7 @@
     "widthPrefix": "寬 "
   },
   "panelBadge": {
+    "tunePreview": "預覽，尚未套用",
     "approxPreview": "近似預覽",
     "approxPreviewHint": "目前顯示的是磁碟上的原圖，尚未反映您對圖所做的修改。",
     "error": "繪製失敗",
@@ -763,7 +764,7 @@
   },
   "runtimePanel": {
     "placeholder": "由指令碼產生的圖",
-    "placeholderHint": "按兩下即可編輯；這會執行 {{script}} 以重新產生圖"
+    "placeholderHint": "按兩下即可編輯"
   },
   "scan": {
     "line": {
@@ -855,7 +856,6 @@
     "scriptErrorAt": "{{error}}（第 {{line}} 行）",
     "syntaxError": "指令碼含有語法錯誤",
     "syntaxErrorAt": "指令碼含有語法錯誤",
-    "runtimeNamesNote": "輸出名稱要在執行後才會顯示。",
     "starting": "正在啟動繪圖環境…",
     "viewResults": "檢視擷取的圖",
     "groupInfraName": "工具與設定指令碼",
@@ -1922,6 +1922,8 @@
       }
     },
     "aiFix": {
+      "envClearTitle": "要清除此專案腳本的環境變數嗎？之後每次執行都會生效，可以復原。",
+      "envTitle": "要為此專案的腳本設定環境變數嗎？之後每次執行都會帶上，可以復原。",
       "taskTitle": "AI 修正",
       "round": "第 {{n}} 輪",
       "steps": {
@@ -2239,7 +2241,6 @@
     "stepData": "貼上資料",
     "stepSeries": "選擇要重新計算的線條",
     "stepAxes": "對應原圖的座標軸",
-    "columnsFound_other": "{{count}} 列 · {{columns}}",
     "to": "至",
     "more": "更多設定",
     "tag": {
@@ -2251,14 +2252,10 @@
       "axis": "座標軸"
     },
     "pickColumn": "選擇欄",
-    "axesHint": "輸入原圖中各座標軸兩端的刻度值",
-    "axesRead": "已從原圖讀取，請再確認一次",
     "axesReadOne": "已從原圖讀取 {{read}} 軸；請填入 {{todo}} 軸的刻度值",
     "otherMarks": "其他圖形元素",
     "pasteFirst": "請先貼上資料",
-    "previewNeeds": "請先貼上資料，並選擇 X 欄與 Y 欄",
-    "previewHere": "填妥右側內容後，按一下「預覽」即可在此對照",
-    "previewReady": "按一下「預覽」即可在此對照"
+    "previewNeeds": "請先貼上資料，並選擇 X 欄與 Y 欄"
   },
   "dataDrawer": {
     "count_other": "{{count}} 個資料檔"

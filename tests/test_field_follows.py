@@ -23,6 +23,7 @@ def main():
     ax.plot([0, 1], [1, 2], marker="o", mfc="white", mec="red")
     ax.scatter([0, 1], [2, 3], c=["red", "blue"])
     ax.scatter([0, 1], [3, 4], color="green", edgecolors="black")
+    ax.plot([0, 1], [4, 5], marker="o", fillstyle="none")
     fig.savefig("F.pdf")
 """
 
@@ -48,6 +49,35 @@ def test_only_inherited_colours_say_what_they_follow(worker):
         assert "follows" not in _fields(man, "axes_0.lines_1")[prop]
     assert _fields(man, "axes_0.scatter_0")["edgecolor"]["follows"] == "facecolor"
     assert "follows" not in _fields(man, "axes_0.scatter_1")["edgecolor"]
+    # 空心标记：面色与曲线颜色无关，描边照旧跟随
+    hollow = _fields(man, "axes_0.lines_2")
+    assert "follows" not in hollow["markerfacecolor"]
+    assert hollow["markeredgecolor"]["follows"] == "color"
+
+
+CLASSIC_SCRIPT = """\
+import matplotlib.pyplot as plt
+
+
+def main():
+    plt.style.use("classic")
+    fig, ax = plt.subplots()
+    ax.plot([0, 1], [0, 1], marker="o")
+    ax.plot([0, 1], [1, 2], marker="+")
+    fig.savefig("F.pdf")
+"""
+
+
+def test_classic_style_edges_that_are_hard_wired_black_follow_nothing(tmp_path):
+    (tmp_path / "fig_classic.py").write_text(CLASSIC_SCRIPT, encoding="utf-8")
+    w = pool.one_shot("fig_classic.py", str(tmp_path), "main")
+    try:
+        w.ensure_built()
+        man = w.override("F", [])["manifest"]
+    finally:
+        pool.discard(w)
+    assert "follows" not in _fields(man, "axes_0.lines_0")["markeredgecolor"]
+    assert _fields(man, "axes_0.lines_1")["markeredgecolor"]["follows"] == "color"
 
 
 @pytest.mark.parametrize(

@@ -42,9 +42,9 @@ for _stream in (sys.stdout, sys.stderr):
 HERE = Path(__file__).resolve().parent
 FOUR = ("checks", "palettes", "ask", "options")
 #: 第三期的题类（ADR 0245 第七节）与它们对应的开关
-PHASE3 = ("vision", "fit", "journals", "steps", "looks")
+PHASE3 = ("vision", "fit", "journals", "steps", "looks", "relations")
 #: 由程序算数的主体：别的题里出现 = 用错（`answerfacts` 只在有数据时才让它们出卡，这里量的是模型挑错）
-COMPUTED = ("vision", "fit", "journals")
+COMPUTED = ("vision", "fit", "journals", "relations")
 #: 不怪结构块的失败（`call_structured` 的结局码）：连不上、超时、额度、认证
 INFRA_REASONS = ("transport", "timeout", "quota", "auth", "no_connection")
 #: 一周里这类失败超过这个比例 = 没跑完整，不判超线
@@ -427,6 +427,13 @@ def report(args: argparse.Namespace) -> None:
             s["preview_coverage"] = f"{len(full)}/{len(pq)}"
             if pq:
                 ok["20 能落成改动的方案题每个方案都带改动 ≥ 70%"] = len(full) >= 0.70 * len(pq)
+        if "tune_live" in (args.features or "").split(","):
+            # 可调数值的画布预览（Desk c-675aae202d）：每个数值都对上了图里元素的回答占多少（对不上就照旧交给模型，不出错只是少了预览）
+            tq = [r for r in rs if _kind(r) == "tune"]
+            bound = [r for r in tq if all(it.get("targets") for it in r["answer"]["main"]["items"])]
+            s["tune_bound"] = f"{len(bound)}/{len(tq)}"
+            if tq:
+                ok["21 可调数值每项都对上图里的元素 ≥ 80%"] = len(bound) >= 0.80 * len(tq)
         s["pass"] = ok
         res["splits"][split] = s
     text = json.dumps(res, ensure_ascii=False, indent=1)

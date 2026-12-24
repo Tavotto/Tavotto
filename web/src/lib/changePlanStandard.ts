@@ -118,3 +118,7 @@ export function currentStandard(panelId: string | null | undefined): ChangePlanS
   const scoped = panelId ? issuesInScope(all, 'figure', panelId) : []
   return buildStandard(ds.doc.profile, toCatalog(useProfileStore.getState().specs), scoped)
 }
+
+/** 规范本身（名称 + 数值）规范化成一个串，判「回答之后是不是换了规范」；问题清单不算——改图本来就会让它变 */
+export const standardKeyOf = (s: ChangePlanStandard): string =>
+  JSON.stringify([s.name, Object.entries(s.rules).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))])

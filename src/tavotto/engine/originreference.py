@@ -297,6 +297,19 @@ def _bound_pen(row, i, linestyles):
     return flags, pen, values
 
 
+def dormant_bounds(packet, pos, linestyles):
+    """Only count a full, disabled Begin/End pair. Inherited ink is idle here."""
+    try:
+        rows, _ = _bound_records(packet, pos)
+        for i, (_, start, end) in enumerate(rows):
+            decoded = _bound_pen(packet[start:end], i, linestyles)
+            if decoded is None or decoded[0]:
+                return 0
+        return len(rows)
+    except opju.OriginFormatError:
+        return 0
+
+
 def _panel_bounds(cartesian, dim, linestyles):
     packet = cartesian.scale_record(dim)
     group = cartesian.scale_spans[dim]

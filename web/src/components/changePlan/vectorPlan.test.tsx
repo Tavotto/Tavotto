@@ -48,7 +48,7 @@ vi.mock('@/store/connectAiStore', async (importOriginal) => ({
 // 助手探测到的能力：方案卡开关开着（默认）
 import { useAiStore } from '@/store/aiStore'
 import { runVectorEdit } from '@/store/vectorPlanActions'
-import { VECTOR_TYPES, baselineHolds, diffOf, snapshotOf, vectorSelectionOf } from '@/lib/vectorEdit'
+import { VECTOR_TYPES, baselineHolds, diffOf, landedHolds, snapshotOf, vectorSelectionOf } from '@/lib/vectorEdit'
 import { TooltipProvider } from '../ui/Tooltip'
 import { ChangePlanCard } from './ChangePlanCard'
 import { ChangePlanDialog } from './ChangePlanDialog'
@@ -144,6 +144,20 @@ afterEach(() => {
   act(() => root.unmount())
   host.remove()
   vi.useRealTimers()
+})
+
+it('后端还在跑就一直等：画一张图要连问几次模型，十几分钟后回来的方案照样出卡', async () => {
+  getPlan.mockResolvedValue({ plan_id: 'vp1', state: 'running', phase: 'model' })
+  const key = runVectorEdit('画一幅示意图', ['t1'])!
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(13 * 60 * 1000)
+  })
+  expect(useChangePlanStore.getState().entries[key]?.status).toBe('generating')
+  getPlan.mockResolvedValue({ plan_id: 'vp1', state: 'ready', plan: RESULT })
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(1500)
+  })
+  expect(useChangePlanStore.getState().entries[key]?.status).toBe('ready')
 })
 
 it('选区判据：只认文字 / 箭头 / 形状 / 路径，子图与别的类型不算', () => {
@@ -1180,4 +1194,17 @@ it('选中的太多、有几个没处理：卡上按码说一句，带数量', (
   const [u] = unhandledViews({ kind: 'vector', vector: { result: { ...RESULT, unhandled: [{ code: 'selection_too_large', reason: 'x', count: 931 }] } } } as never)
   expect(u.text).toContain('931')
   expect(u.text).toContain('分批选中')
+})
+
+it('只新增、不改旧对象的方案：写进去之后不再算「待确认」（否则能再应用一次、画出两份）；删掉其中一个仍算已应用，全撤回才回到待确认', () => {
+  const snap = snapshotOf(doc().doc, 'c1')
+  const base = doc().doc.objects
+  const fresh = ['n1', 'n2'].map((id) => ({ ...base.find((o) => o.type !== 'panel')!, id }))
+  const added = { ...RESULT, objects: fresh, deleted: [], changes: [], reordered: false, order: undefined } as unknown as typeof RESULT
+  expect(baselineHolds(snap, added, base)).toBe(true)
+  expect(landedHolds(snap, added, base)).toBe(false)
+  for (const now of [[...base, ...fresh], [...base, fresh[0]]]) {
+    expect(baselineHolds(snap, added, now)).toBe(false)
+    expect(landedHolds(snap, added, now)).toBe(true)
+  }
 })

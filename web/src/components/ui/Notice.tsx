@@ -174,7 +174,7 @@ function NoticeDetail({ children }: { children: ReactNode }) {
   return (
     <div data-notice-detail className="px-2.5 pb-2">
       <div className="flex items-start justify-between gap-2 rounded-sm bg-surface-2 py-1.5 pl-2 pr-1">
-        <div ref={body} className="min-w-0 flex-1 select-text whitespace-pre-wrap break-all font-mono text-xs text-ink-3">
+        <div ref={body} className="min-w-0 flex-1 select-text whitespace-pre-wrap [overflow-wrap:anywhere] font-mono text-xs text-ink-3">
           {children}
         </div>
         <Button

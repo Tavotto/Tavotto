@@ -10,6 +10,7 @@
 from __future__ import annotations
 
 import base64
+import copy
 import json
 import threading
 import time
@@ -1826,6 +1827,95 @@ def test_previews_off_keeps_options_without_changes(env, monkeypatch):
     )
 
 
+def _tune(*items):
+    main = {"kind": "tune", "items": list(items), "say": "按这些数值改"}
+    return {"intent": "question", "answer": {"lead": "可以粗一点。", "main": main}}
+
+
+def _tune_on(monkeypatch):
+    from tavotto.engine import answerblocks
+
+    real = answerblocks.sub_enabled
+    monkeypatch.setattr(answerblocks, "sub_enabled", lambda k: k == "tune_live" or real(k))
+
+
+def _width(target="ax0.line0", prop="linewidth", **kw):
+    row = {"label": "线宽", "unit": "pt", "to": 2, "targets": [{"gid": target, "prop": prop}]}
+    return {**row, **kw}
+
+
+def test_tuned_values_are_applied_to_the_stored_targets_without_the_model(env, monkeypatch):
+    _tune_on(monkeypatch)
+    _m, client, _figs, _worker, model, _retired = env
+    model.result = _tune(_width())
+    plan = run_assistant(client, instruction="线宽多少合适？", answer_blocks=True)["plan"]
+    assert plan["answer"]["main"]["items"][0]["targets"] == [
+        {"gid": "ax0.line0", "prop": "linewidth"}
+    ]
+    calls = model.calls
+    ref = {"plan_id": plan["id"], "values": [3.5]}
+    out = run_assistant(client, instruction="按这些数值改（线宽：3.5 pt）", from_option=ref)
+    assert model.calls == calls, "看到什么就改成什么，不再问模型"
+    (group,) = out["plan"]["groups"]
+    assert [(c["target_gid"], c["after"]) for c in group["changes"]] == [("ax0.line0", 3.5)]
+
+
+def test_two_tuned_values_never_share_one_target(env, monkeypatch):
+    _tune_on(monkeypatch)
+    _m, client, _figs, _worker, model, _retired = env
+    model.result = _tune(_width(), _width(label="粗细"))
+    plan = run_assistant(client, instruction="线宽多少合适？", answer_blocks=True)["plan"]
+    assert ["targets" in it for it in plan["answer"]["main"]["items"]] == [True, False]
+
+
+@pytest.mark.parametrize(("per_item", "kept"), [(15, True), (16, False)])
+def test_tune_targets_over_the_combined_change_limit_drop_for_the_whole_card(per_item, kept):
+    """单项都过、合起来超过一组的条数上限：点「确定」只会改一部分，整张卡不给目标。"""
+    from tavotto.engine import changeplan
+
+    field = {"prop": "linewidth", "type": "number", "value": 1.0, "min": 0.0, "max": 20.0}
+    gids = [f"ax0.line{i}" for i in range(4 * per_item)]
+    manifest = {"elements": [{"gid": g, "role": "line", "editable": [dict(field)]} for g in gids]}
+    items = [
+        {
+            "label": str(n),
+            "to": 2,
+            "targets": [{"gid": g, "prop": "linewidth"} for g in gids[n::4]],
+        }
+        for n in range(4)
+    ]
+    answer = {"main": {"kind": "tune", "items": items}}
+    changeplan.option_changes(answer, manifest)
+    assert all(("targets" in it) == kept and ("max" in it) == kept for it in items)
+    assert (changeplan.tune_preset({"answer": answer}, [3, 3, 3, 3]) is not None) == kept
+
+
+@pytest.mark.parametrize(
+    "row",
+    [
+        _width("ax0.nope"),
+        _width(prop="nope"),
+        _width(prop="color"),
+        _width(**{"from": 77}),  # 说的现值不是这个属性此刻的值：多半对错了属性
+    ],
+)
+def test_tune_targets_that_do_not_fit_the_figure_are_dropped(env, monkeypatch, row):
+    _tune_on(monkeypatch)
+    _m, client, _figs, _worker, model, _retired = env
+    model.result = _tune(row)
+    plan = run_assistant(client, instruction="线宽多少合适？", answer_blocks=True)["plan"]
+    assert "targets" not in plan["answer"]["main"]["items"][0]
+    # 没有目标：点「确定」照旧交给模型
+    calls = model.calls
+    model.result = {
+        "groups": [{"comment_id": "a1", "changes": [ch("ax0.line0", "linewidth", 3)]}],
+        "unhandled": [],
+    }
+    ref = {"plan_id": plan["id"], "values": [3]}
+    run_assistant(client, instruction="线宽改为 3 pt", from_option=ref)
+    assert model.calls == calls + 1
+
+
 @pytest.mark.parametrize(
     "ref",
     [
@@ -1833,6 +1923,11 @@ def test_previews_off_keeps_options_without_changes(env, monkeypatch):
         {"plan_id": "../x", "index": 0},
         "p",
         {"plan_id": "a" * 32, "index": 0, "x": 1},
+        {"plan_id": "a" * 32, "index": 0, "values": [1]},
+        {"plan_id": "a" * 32, "values": []},
+        {"plan_id": "a" * 32, "values": [True]},
+        {"plan_id": "a" * 32, "values": ["1"]},
+        {"plan_id": "a" * 32, "values": [1, 2, 3, 4, 5]},
     ],
 )
 def test_from_option_shape_is_checked(env, ref):
@@ -1845,3 +1940,46 @@ def test_from_option_is_refused_for_review_plans(env):
     _m, client, *_ = env
     resp = post(client, from_option={"plan_id": "a" * 32, "index": 0})
     assert resp.status_code == 400
+
+
+def _facts_el(gid, role, **fields):
+    return {
+        "gid": gid,
+        "role": role,
+        "label": gid,
+        "editable": [{"prop": k, "value": v} for k, v in fields.items()],
+    }
+
+
+def test_answer_facts_recompute_without_the_model_or_the_worker(env):
+    """回答跟着图走（ADR 0245）：只按请求里的元素表算，不渲染、不问模型。"""
+    _m, client, _figs, worker, model, _retired = env
+    before = (copy.deepcopy(worker.calls), copy.deepcopy(model.calls))
+    els = [_facts_el("fig", "figure", size_mm=[178, 90]), _facts_el("t", "title", fontsize=10)]
+    std = {"name": "N", "chosen": True, "rules": {"single_column_width_mm": 89}, "issues": []}
+    resp = client.post(
+        "/api/change-plans/answer-facts", json={"kind": "fit", "elements": els, "standard": std}
+    )
+    assert resp.status_code == 200 and resp.headers["Cache-Control"] == "no-store"
+    data = resp.get_json()["data"]
+    assert data["width_mm"] == 178 and data["columns"][0]["font_pt"] == 5
+    # 算不出来 = null，不是错误：界面留着原来的数据
+    one = client.post("/api/change-plans/answer-facts", json={"kind": "vision", "elements": els})
+    assert one.status_code == 200 and one.get_json() == {"data": None}
+    assert (worker.calls, model.calls) == before
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        [],
+        {"kind": "journals", "elements": []},
+        {"kind": ["fit"], "elements": []},
+        {"kind": "fit"},
+        {"kind": "fit", "elements": {}},
+        {"kind": "fit", "elements": [], "standard": {"name": 1}},
+        {"kind": "fit", "elements": [], "id": "x"},
+    ],
+)
+def test_answer_facts_refuse_other_shapes(env, body):
+    assert env[1].post("/api/change-plans/answer-facts", json=body).status_code == 400

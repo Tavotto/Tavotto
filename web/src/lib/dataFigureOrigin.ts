@@ -66,13 +66,16 @@ export function isProjectRelativePosix(p: unknown): p is string {
 
 const SHA256 = /^[0-9a-f]{64}$/
 
+/** 来历里的那张表：三处（登记 / 落盘 / 读回）共用。`region` = 一张工作表里的某一块，丢了它换类型时就成了读整张表 */
+const copyFileRef = (f: TableRef): TableRef => ({ path: f.path, sheet: f.sheet, ...(f.region ? { region: f.region } : {}) })
+
 /** 登记的来历 + 面板的来源指纹 → 要写进 `PanelObject.dataOrigin` 的那份；路径不是项目相对 / 缺摘要 = null（不落盘） */
 export function toPanelOrigin(o: FigureOrigin, fingerprint: string): PanelDataOrigin | null {
   if (!isProjectRelativePosix(o.file.path) || !isProjectRelativePosix(o.script) || !SHA256.test(o.dataSha256) || !fingerprint) return null
   return {
     version: 1,
     script: o.script,
-    file: { path: o.file.path, sheet: o.file.sheet },
+    file: copyFileRef(o.file),
     headerRow: o.headerRow,
     answers: structuredClone(o.answers),
     spec: o.spec ? structuredClone(o.spec) : null,
@@ -96,6 +99,7 @@ export function readPanelOrigin(panel: Pick<PanelObject, 'dataOrigin'>): FigureO
   if (
     !isProjectRelativePosix(d.script) ||
     !file || typeof file !== 'object' || !isProjectRelativePosix(file.path) || !(file.sheet === null || typeof file.sheet === 'string') ||
+    !(file.region === undefined || (typeof file.region === 'string' && file.region !== '' && file.region.length <= 64)) ||
     !(d.headerRow === null || (typeof d.headerRow === 'number' && Number.isInteger(d.headerRow))) ||
     !d.answers || typeof d.answers !== 'object' || Array.isArray(d.answers) ||
     !(d.spec === null || (typeof d.spec === 'object' && !Array.isArray(d.spec))) ||
@@ -106,7 +110,7 @@ export function readPanelOrigin(panel: Pick<PanelObject, 'dataOrigin'>): FigureO
     return null
   return {
     script: d.script,
-    file: { path: file.path, sheet: file.sheet },
+    file: copyFileRef(file),
     headerRow: d.headerRow,
     answers: d.answers as Record<string, unknown>,
     spec: d.spec as Record<string, unknown> | null,
@@ -151,7 +155,7 @@ export function makeOrigin(args: {
   if (!kind) return null
   return {
     script: normScript(args.script),
-    file: { path: args.file.path, sheet: args.file.sheet },
+    file: copyFileRef(args.file),
     headerRow: args.headerRow,
     answers: structuredClone(args.answers),
     spec: args.spec ? structuredClone(args.spec) : null,

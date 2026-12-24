@@ -22,6 +22,9 @@ _TABLE = Path(__file__).resolve().parent.parent / "profiles" / "style_tokens.jso
 
 PRESETS = ("color", "gray")
 ROLES = ("membrane", "membrane_protein", "soluble", "nucleic", "organelle", "accent")
+#: 给模型 / Agent 看的颜色名 → 上面的角色。角色的键是历史名字（文档里已经存着，不改），只在内部用：
+#: 说明里只讲颜色 1–5 与强调色，不带任何学科的意思（2026-12-23 维护者：通用绘图，不偏某一领域）
+SWATCHES = {**{f"color{i + 1}": r for i, r in enumerate(ROLES[:5])}, "accent": "accent"}
 #: 条目的 `role` 简写除了上面的角色，还认这几个中性槽（只给文字 / 箭头用）
 NEUTRAL_ROLES = ("text", "text.muted", "arrow", "arrow_accent", "container")
 
@@ -157,6 +160,8 @@ def bind(field: str, path: object, eff: dict) -> tuple[Any, dict]:
     want = FIELD_KINDS.get(field)
     if want is None:
         raise TokenError("bad_ref", field)
+    if isinstance(path, str) and path not in eff and f"roles.{path}" in eff:
+        path = f"roles.{path}"  # `membrane.fill` = `roles.membrane.fill`
     value = resolve(path, eff)
     if kind_of(path) != want:  # type: ignore[arg-type]
         raise TokenError("bad_ref", f"{field}:{path}")
@@ -166,6 +171,7 @@ def bind(field: str, path: object, eff: dict) -> tuple[Any, dict]:
 def role_refs(role: object, item_kind: str) -> dict[str, str]:
     """`role` 简写 → {字段: token 路径}。形状用「填充 + 线色 + 线宽」，文字只管颜色，箭头 / 连线管线色 + 线宽。
     `container`（容器：示意图框外框、细胞外壳这类包住别的东西的框）：示意图框只管线色 + 线宽（填充缺省不涂，要涂另写引用）；形状三项都管。"""
+    role = SWATCHES.get(role, role) if isinstance(role, str) else role
     if role == "container":
         if item_kind == "frame":
             return {"color": "container.line", "strokePt": "container.stroke"}
@@ -201,7 +207,7 @@ def role_refs(role: object, item_kind: str) -> dict[str, str]:
     raise TokenError("unknown_role", str(role))
 
 
-EXPAND_KINDS = ("shape", "text", "arrow", "connector", "bracket", "frame")
+EXPAND_KINDS = ("shape", "curve", "text", "arrow", "connector", "bracket", "frame")
 
 
 def expand(item: dict, eff: dict, *, default_role: str | None = None) -> tuple[dict, dict]:
@@ -213,6 +219,16 @@ def expand(item: dict, eff: dict, *, default_role: str | None = None) -> tuple[d
     if kind not in EXPAND_KINDS:
         return item, {}
     it = copy.deepcopy(item)
+    # 自由曲线：闭合的与形状同一套（填充 + 线色 + 线宽），不闭合的只有线
+    open_curve = kind == "curve" and not (it.get("closed") is True or it.get("fill"))
+    kind = "connector" if open_curve else "shape" if kind == "curve" else kind
+    # 引用直接写在字段上（`fill: {ref: …}`）与写在 `style` 里同一个意思
+    loose = {
+        k: it[k] for k in FIELD_KINDS if is_ref(it.get(k)) and k not in (it.get("style") or {})
+    }
+    if loose and isinstance(it.get("style", {}), dict):
+        it = {k: v for k, v in it.items() if k not in loose}
+        it["style"] = {**(it.get("style") or {}), **loose}
     style = it.get("style") if isinstance(it.get("style"), dict) else {}
     if "style" in it and not isinstance(it["style"], dict):
         raise TokenError("bad_ref", "style")

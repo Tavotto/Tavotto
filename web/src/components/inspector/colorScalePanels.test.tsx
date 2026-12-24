@@ -564,7 +564,7 @@ describe('颜色条（审计 T23）', () => {
     expect(host.querySelector('[data-color-scale-link]')?.getAttribute('data-color-scale-link')).toBe(
       'axes_0.images_0',
     )
-    expect(host.querySelector('[data-color-scale-link]')?.textContent).toContain('与图像 1共用色阶')
+    expect(host.querySelector('[data-color-scale-link]')?.textContent).toContain('与图像 1 共用色阶')
     expect(host.querySelector('[data-pair-row="vmin|vmax"]')).not.toBeNull()
     await click(byAria('选中图像 1'))
     expect(useUiStore.getState().selectedGids).toEqual(['axes_0.images_0'])

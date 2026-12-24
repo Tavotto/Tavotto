@@ -463,7 +463,6 @@ describe('单图编辑时的画布页', () => {
     act(() => useWorkspaceStore.getState().enterFastEdit('p1'))
     remount()
     expect(container.querySelector('[data-single-export-size]')?.textContent?.replace(/\s/g, ' ')).toContain('73.5 × 57.8 mm')
-    expect(container.querySelector('[data-single-export-note]')).not.toBeNull()
     expect(container.querySelector('[data-page-size-row]'), '单图没有页面宽高').toBeNull()
     expect(container.querySelector('[data-page-preset-select]'), '单图没有页面预设').toBeNull()
     expect(container.querySelector('[data-fold="canvas-page"]'), '单图没有多图排版页面摘要行').toBeNull()
@@ -484,7 +483,7 @@ describe('单图编辑时的画布页', () => {
   })
 
   it('排版里照旧：页面尺寸是主角，没有摘要行', () => {
-    expect(container.querySelector('[data-single-export-note]')).toBeNull()
+    expect(container.querySelector('[data-single-export-size]')).toBeNull()
     expect(container.querySelector('[data-page-size-row]')).not.toBeNull()
     expect(container.querySelector('[data-fold="canvas-page"]')).toBeNull()
   })

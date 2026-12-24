@@ -94,6 +94,49 @@ def test_axes_only_layer_keeps_other_layers_worksheet_views():
     assert set(layout["worksheet_views"]) == {"Book1_B", "Book1_C", "Book1_D"}
 
 
+def test_report_tables_stay_with_their_own_axes_on_a_complete_page(project, monkeypatch):
+    from support.origin_http import import_origin_page
+    from tavotto.engine import originreports
+
+    client, _ = project
+    source = (Path(__file__).parent / "fixtures/origin/originlab/XXXYPlanels.opju").read_bytes()
+    (_, _, starts, _), *_ = originchart.select_page(source, "Graph1")
+
+    def reports(raw, start, stop, records, **kwargs):
+        layer = starts.index(start) + 1
+        if layer == 1:
+            return [], False
+        # Both local tables are table1. Only the last layer has a hidden table.
+        return [
+            originreports.ReportTable(
+                name="Fit",
+                anchor=(0.1, 0.2),
+                size=(600, 240),
+                header=(start, stop),
+                visible=layer == 2,
+                columns={"Name": ["Slope"], f"Fit{layer}": [float(layer)]},
+                widths=[30, 40],
+                facecolor=None,
+                merged_rows=[],
+            )
+        ], False
+
+    monkeypatch.setattr(originreports, "read_tables", reports)
+    asset, page = import_origin_page(client, "tables.opju", source)
+    chart = page["chart"]
+    tables = chart["model"]["tables"]
+    assert [(t["id"], t["axes"]) for t in tables] == [
+        ("layer2_table1", "layer2_axis"),
+        ("layer3_table1", "layer3_axis"),
+    ]
+    assert [t["columns"] for t in tables] == [["Name", "Fit2"], ["Name", "Fit3"]]
+    assert [
+        p["gid"] for p in page["overrides"] if ".tables_" in p["gid"] and p["value"] is False
+    ] == ["axes_2.tables_0"]
+    rendered = _render(client, chart, page["overrides"], file=asset)
+    assert any(e["gid"] == "axes_1.tables_0" for e in rendered["manifest"]["elements"])
+
+
 def test_only_individually_budgeted_layers_can_be_offered(project, monkeypatch):
     from tavotto import chartbundle
 

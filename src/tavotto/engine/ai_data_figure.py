@@ -33,6 +33,7 @@ import stat
 import struct
 import threading
 import unicodedata
+from collections import Counter
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 
@@ -392,6 +393,8 @@ class DataSummary:
     #: 大表与合画是空的。
     labels: dict[str, int] = field(default_factory=dict)
     id_like: list[str] = field(default_factory=list)
+    #: `id_like` 里也能当类别横轴的文字列（`id_axis_columns`）：只有被点名当横轴时才用；不进 `to_dict`。大表 / 合画是空的。
+    id_axis: list[str] = field(default_factory=list)
     #: 数值列取值结构的「像条件 / 顺序」线索（`design_kinds`）：列名 → `block`（连续块内按行不减、块间重置：重复测量里的时间）/ `monotone_levels`（少量取值且按行排好序）/
     #: `levels`（2–`DESIGN_MAX_LEVELS` 个取值、每个都重复出现：剂量）。没有的列是「像测量」。只看小表 v2 的行数据；大表 / 合画 / v1 是空（保持现有行为）；不进 `to_dict`。
     design: dict[str, str] = field(default_factory=dict)
@@ -2788,6 +2791,7 @@ def _summarize_book(
                 sheet=info.name,
                 keep_rows=keep_rows,
                 parse=parse,
+                max_columns=book.max_columns,
                 header_row=first,
                 header_line=first,
             ),
@@ -2816,6 +2820,7 @@ def _summarize_book(
                 sheet=info.name,
                 keep_rows=keep_rows,
                 parse=parse,
+                max_columns=book.max_columns,
                 header_row=hrow,
                 header_line=hrow,
                 units_row=bool(unit_cells),
@@ -2982,6 +2987,7 @@ def _summarize(
     units_row: bool = False,
     unit_cells: tuple[str, ...] = (),
     no_header: bool = False,
+    max_columns: int | None = None,
 ) -> DataSummary:
     #: 单元格规则：默认 v1 的（不认千分位）；v2 传 `parse_cell`
     v2 = parse is not None
@@ -3007,7 +3013,7 @@ def _summarize(
             rows = [r for _, r in body]
         except NamelessTailData:
             raise DataSourceError("data_header_invalid") from None
-    if len(header) > MAX_COLUMNS:
+    if len(header) > (max_columns or MAX_COLUMNS):
         raise DataSourceError("data_too_wide", str(len(header)))
     if any(not h for h in header) or len(set(header)) != len(header):
         raise DataSourceError("data_header_invalid")
@@ -3059,6 +3065,7 @@ def _summarize(
         many=many_levels(header, rows, per, levels) if parse is parse_cell else {},
         labels=label_levels(header, rows, per) if parse is parse_cell else {},
         id_like=id_like,
+        id_axis=id_axis_columns(header, rows, groups, id_like),
         row_index=row_index,
         constant=constant_columns(header, rows, per, parse, date_of),
         design=design_kinds(header, rows, per, id_like, row_index) if parse is parse_cell else {},
@@ -3964,6 +3971,23 @@ def apply_group_keep(header, rows, col, keep):
     return [r for r in rows if r[i].strip() in wanted]
 
 
+#: 名字像编号的文字列当类别横轴：每个取值至少这么多行。2 行多半是配对（同一个体两个条件各一次），仍按编号处理。
+ID_AXIS_MIN_ROWS = 3
+
+
+def id_axis_columns(header, rows, groups, id_like) -> list[str]:
+    """名字像编号（`Sample`）、其实装着分组名的文字列：是分组列（`groups`：2–`MAX_GROUP_LEVELS` 个取值），且每个取值都出现至少
+    `ID_AXIS_MIN_ROWS` 行。只说明「被点名时可以当类别横轴」，规则自己从不拿它当横轴或分组。"""
+    out = []
+    for h in id_like:
+        if h in groups:
+            j = header.index(h)
+            seen = Counter(v for r in rows if (v := r[j].strip()))
+            if min(seen.values(), default=0) >= ID_AXIS_MIN_ROWS:
+                out.append(h)
+    return out
+
+
 # --------------------------------------------------------------------------- 整数编码的类别列
 def numcat_levels(header, rows, per, id_like) -> dict[str, int]:
     """整数编码、可当类别用的列 → 不同取值个数（**客观条件的唯一实现**：摘要、配方校验、列角色挑选、模型采纳都读 `DataSummary.numcat`）。
@@ -4179,14 +4203,23 @@ def apply_numcat(header, rows, cols):
     return out
 
 
-def apply_stack(header, rows, cols, value_name, cat_name, x=None, labels=None, x_name=None):
+def apply_stack(
+    header, rows, cols, value_name, cat_name, x=None, labels=None, x_name=None, errs=None
+):
     """「把这几列当分组」读表后的转换（宽表 → 长表，只在内存里的副本上做，不碰文件）：返回 `([value_name, cat_name], 行)`——一列「值」、一列「类别」（= 原来的列名原文）。
     **按列逐列**取（先 `cols[0]` 的全部、再 `cols[1]` 的……），所以类别的首次出现顺序恒等于 `cols` 的顺序，与哪一行先有值无关；只取数值格（空格子 / `nan` 不是观测，
     那一格不产生行），值保留去首尾空白的原文（之后与别的路径一样由 `parse_cell` 解析）。其余列不进结果。**这是运行时函数**：父进程算期望值与生成的脚本调用同一份源码。
     「几列是同一个条件的重复测量」时多两项：`labels`（与 `cols` 等长，每列属于哪个条件；只有一个条件时结果里不出现类别列）、`x`（横轴列，原样带在每行最前面）；
-    有横轴时，一个条件在某一行的几次重复全空，那一行在长表里留一条空值（缺失照旧是缺失，线在那里断开）。"""
+    有横轴时，一个条件在某一行的几次重复全空，那一行在长表里留一条空值（缺失照旧是缺失，线在那里断开）。
+    `errs`（与 `cols` 等长，每个系列自己的误差列）：每行一个 `[x, 值, 误差, 系列]`，误差列叫 `error`；值空着的格子不进长表。"""
     idx = {h: i for i, h in enumerate(header)}
     out = []
+    if errs is not None:
+        for col, err, label in zip(cols, errs, labels):
+            for r in rows:
+                if parse_cell(r[idx[col]])[0] == "numeric":
+                    out.append([r[idx[x]].strip(), r[idx[col]].strip(), r[idx[err]].strip(), label])
+        return [x, value_name, "error", cat_name], out
     if isinstance(x, (list, tuple)):
         # 每两列是一组 x / y（ADR 0178 修订 2026-12-13）：每个被转的列带自己的横轴列（`x[i]` 配 `cols[i]`），长表的横轴列叫 `x_name`。
         # 横轴那一格不是数的行不进长表（那个点画不到坐标里）；横轴有数、纵轴空着的留一行空值（线在那里断开）

@@ -22,6 +22,7 @@ def main():
     ax.plot([0, 1], [0, 1], ls="None", marker="o", color="#224488", label="follows")
     ax.plot([0, 1], [1, 2], ls="None", marker="s", mfc="none", mec="red", label="hollow")
     ax.plot([0, 1], [2, 3], ls="None", marker="s", mfc="white", mec="red", color="red", label="same")
+    ax.plot([0, 1], [3, 4], ls="None", marker="s", fillstyle="none", mec="red", label="outline")
     ax.legend()
     fig.savefig("F.pdf")
 """
@@ -43,6 +44,7 @@ def worker(tmp_path_factory):
         ("axes_0.lines_0", "color", False),
         ("axes_0.lines_1", "color", True),
         ("axes_0.lines_2", "color", True),
+        ("axes_0.lines_3", "color", True),  # 空心标记：面色虽是 'auto'，并不画出来
         ("axes_0.legend.texts_0", "handle_color", False),
         ("axes_0.legend.texts_1", "handle_color", True),
         ("axes_0.legend.texts_2", "handle_color", False),  # 图例项里，与线同色的标记一起改
