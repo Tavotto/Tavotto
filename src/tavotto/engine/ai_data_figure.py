@@ -3865,9 +3865,10 @@ def _cjk_partners(name: str, others: list[str]) -> list[str]:
             ok = mean_core is not None or bool(_MEAN_WORDS & set(_name_tokens(other)))
         if ok and other not in out:
             out.append(other)
-    # 光秃秃的「标准差」：表里恰好有一列就叫「均值」时就是它，「平均相对差分」这类只是名字里带着「平均」
+    # 光秃秃的「标准差」：表里恰好有一列就叫「均值」、其余都是另算的量（「平均相对差分」）时就是它；「产量均值」也可能是，仍算说不准
     exact = [o for o in out if _drop_unit_suffix(o).strip() in _MEAN_CJK]
-    return exact if not rest and len(exact) == 1 else out
+    derived = [o for o in out if re.search(r"差分|差值|偏差|变异|系数|比率", o)]
+    return exact if not rest and len(exact) == 1 and len(derived) == len(out) - 1 else out
 
 
 def summary_name(name: str) -> bool:

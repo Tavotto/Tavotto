@@ -2015,6 +2015,8 @@ def row_groups_columns(s: adf.DataSummary | None) -> tuple[str, tuple[tuple[str,
         return None
     v = _Values(s)
     names = [n.strip() for n in v.cells(label)]
+    if repeats and adf._id_name(label):
+        return None  # 这一列叫 `sample` / `Mouse`：行是一个个样品，不是一组一组的
     if any(not n for n in names) or len(set(names)) != len(names):
         return None
     grid = [v.nums(c) for c in rest]
