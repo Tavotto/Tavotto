@@ -2063,7 +2063,7 @@ describe('产物核验（ADR 0068）：未核验不显示绿', () => {
       fontFacts = { readable: true, type3: true }
       await withScript()
       await until(() => redrawRow() !== null)
-      expect(redrawRow()?.textContent).toBe('导出前用脚本重画 1 张位图或字体不规范的原件')
+      expect(redrawRow()?.textContent).toBe('导出前重新生成 1 张清晰度或字体不合规范的图')
       await click(button('开始导出')!)
       await until(() => exportBodies.length >= 1)
       expect(vi.mocked(engineRender)).toHaveBeenCalledWith('Fig1.pdf', [REDRAW_FRAME_OVERRIDE])

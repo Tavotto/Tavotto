@@ -54,7 +54,7 @@ it('late cancellation offers continue without a second install authorization', a
   vi.mocked(resumeAiEditDependencies).mockResolvedValue({ session: 'resumed' })
   vi.mocked(fetchAiSession).mockResolvedValue({ final: true, status: 'done', changed: true, diff: 'diff', transcript: [], task: { task_type: 'figure_edit', outcome: 'partial' } })
   await act(async () => root.render(<EditDependencyNotice session={session} card={late} />))
-  expect(node.textContent).toMatch(/依赖已经装好|dependencies are already installed/i)
+  expect(node.textContent).toMatch(/依赖已安装完成|dependencies are already installed/i)
   const button = [...node.querySelectorAll('button')].find((el) => /继续|Continue/.test(el.textContent ?? ''))!
   await act(async () => { button.click(); await new Promise((resolve) => setTimeout(resolve, 0)) })
   expect(resumeAiEditDependencies).toHaveBeenCalledWith('old', 'pj', 'replan', undefined)

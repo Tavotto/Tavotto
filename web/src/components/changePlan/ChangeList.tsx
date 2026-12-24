@@ -57,6 +57,27 @@ export function ChangeList({
   // 逐条结果之外还有按批注改的组（对不上的老条目）：照旧列在这块的末尾
   const restNoteGroups = groups.filter((g) => g.fromNote && !resultKeys.has(g.key))
   const rest = unhandled.filter((u) => !resultIds.has(u.id))
+  // 「没改」由小标题说一次，行里只写原因；其实照做了、只是换了地方的几条列在标题前面
+  const elsewhere = rest.filter((u) => u.elsewhere)
+  const untouched = rest.filter((u) => !u.elsewhere)
+  const restRow = (u: UnhandledView) => (
+    <li key={u.id} data-change-plan-unhandled={u.id} title={u.reason || u.text} className="-mx-2 flex items-start gap-2.5 rounded-lg px-2 py-2">
+      <IconSlot aria-hidden className="w-[15px] text-sm">
+        <span className="h-px w-2 bg-ink-faint" />
+      </IconSlot>
+      <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+        <span className={u.action || u.note ? 'text-sm text-ink-3' : 'truncate text-sm text-ink-3'}>
+          {u.text}
+        </span>
+        {(u.reviewer || u.reason) && <span className="type-meta text-pretty">{[u.reviewer, u.reason].filter(Boolean).join(' · ')}</span>}
+        {u.action && onAction && (
+          <Button variant="secondary" size="sm" className="mt-1 w-fit rounded-full" onClick={() => onAction(u)} data-change-plan-confirm-item>
+            {cp('vector.confirmButton')}
+          </Button>
+        )}
+      </div>
+    </li>
+  )
   return (
     <div className="flex min-h-0 flex-1 flex-col" data-change-plan-list>
       <p className={cn('shrink-0 px-4 pb-1.5 pt-4 type-meta transition-opacity duration-fast', muted && 'opacity-50')}>{heading ?? cp('dialog.changes', { count: total })}</p>
@@ -98,24 +119,9 @@ export function ChangeList({
         </ul>
         {rest.length > 0 && (
           <ul className="mt-2 flex flex-col gap-0.5 border-t border-border pt-2">
-            {rest.map((u) => (
-              <li key={u.id} data-change-plan-unhandled={u.id} title={u.reason || u.text} className="-mx-2 flex items-start gap-2.5 rounded-lg px-2 py-2">
-                <IconSlot aria-hidden className="w-[15px] text-sm">
-                  <span className="h-px w-2 bg-ink-faint" />
-                </IconSlot>
-                <div className="flex min-w-0 flex-1 flex-col gap-0.5">
-                  <span className={u.action || u.note ? 'text-sm text-ink-3' : 'truncate text-sm text-ink-3'}>
-                    {u.text}
-                  </span>
-                  {(u.reviewer || u.reason) && <span className="type-meta text-pretty">{[u.reviewer, u.reason].filter(Boolean).join(' · ')}</span>}
-                  {u.action && onAction && (
-                    <Button variant="secondary" size="sm" className="mt-1 w-fit rounded-full" onClick={() => onAction(u)} data-change-plan-confirm-item>
-                      {cp('vector.confirmButton')}
-                    </Button>
-                  )}
-                </div>
-              </li>
-            ))}
+            {elsewhere.map(restRow)}
+            {untouched.length > 0 && <li className="type-meta pb-0.5" data-change-plan-untouched>{cp('dialog.untouched')}</li>}
+            {untouched.map(restRow)}
           </ul>
         )}
       </div>

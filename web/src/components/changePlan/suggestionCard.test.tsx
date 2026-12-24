@@ -329,7 +329,7 @@ it('「＋ 再加一条…」：点开是一行输入框，回车提交，Esc �
   put(entry('a'))
   act(() => useChangePlanStore.setState({ addTodo: add as never }))
   await render()
-  expect(q('[data-suggestion-add]')?.getAttribute('title')).toContain('再加一条')
+  expect(q('[data-suggestion-add]')?.getAttribute('title')).toContain('添加一条')
   await act(async () => q('[data-suggestion-add]')!.click())
   const input = q('[data-suggestion-add-input]') as HTMLInputElement
   expect(input.placeholder).toBe('比如：图例去掉边框')

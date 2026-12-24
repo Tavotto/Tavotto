@@ -354,7 +354,7 @@ describe('NativeSessionCards 缺 R 包', () => {
     render()
     await click('安装这些包')
     // 卡片一行放短句，完整原因在 title
-    expect(document.body.textContent).toContain('ggplot2、svglite 没装上')
+    expect(document.body.textContent).toContain('ggplot2、svglite 安装失败')
     const failedLine = document.body.querySelector('[data-native-setup="failed"]') as HTMLElement
     expect(failedLine.title).toContain('这些 R 包没装上：ggplot2, svglite')
     expect(has('重试')).toBe(true)
@@ -406,7 +406,7 @@ describe('NativeSessionCards 缺 R 包', () => {
     const card = document.body.querySelector('[data-native-session-cards] section') as HTMLElement
     expect(card.querySelector('header')!.className).toContain('h-6')
     expect(card.querySelector('[data-native-setup]')!.parentElement!.className).toContain('h-7')
-    expect(card.textContent).toContain('没连上 R 包镜像')
+    expect(card.textContent).toContain('无法连接 R 包镜像')
     expect((card.querySelector('[data-native-setup="failed"]') as HTMLElement).title).toContain('检查网络后点「重试」')
     expect(card.querySelectorAll('button[aria-label="关闭"]')).toHaveLength(1)
     expect(Array.from(card.querySelectorAll('button')).find((b) => b.textContent === '重试')!.className).toContain('whitespace-nowrap')

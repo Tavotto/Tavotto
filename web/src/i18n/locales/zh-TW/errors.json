@@ -1388,6 +1388,8 @@
   },
   "render": {
     "failed": "無法繪製圖（HTTP {{status}}）",
+    "mathSymbol": "無法辨識公式中的 {{symbol}}，請檢查寫法。",
+    "unreachable": "無法連線至本機服務，請稍後再試。",
     "previewPngFailed": "無法取得預覽點陣圖（HTTP {{status}}）",
     "projectEnvSwitched": "已改用此專案的 Python 環境（{{path}}）",
     "timeout": "超過 {{minutes}} 分鐘仍無回應，已停止等候。請稍後再試。"

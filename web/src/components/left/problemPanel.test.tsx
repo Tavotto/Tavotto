@@ -785,7 +785,7 @@ describe('这一轮查砸了、上一轮的结果还留着', () => {
     await openCard()
 
     // 失败要说出来——那句话本身就承诺了「下面列的是上一次的结果」
-    expect(text()).toContain('下面是上次的结果')
+    expect(text()).toContain('以下为上次结果')
     // ……那就真的得列出来。它们仍算在计数条与导出摘要里，
     // 藏起来就成了「看得见数字、找不到东西」
     expect(list(), '整屏被换成错误空态，留下来的问题在唯一一份清单里翻不到').toBeTruthy()
@@ -2195,8 +2195,8 @@ describe('Nanophotonics 历史来源提示', () => {
     await mount(<ProblemPanel />)
     const notice = () => container.querySelector('[data-nanophotonics-problem-notice]')
     expect(notice()?.textContent).toContain('历史画布')
-    expect(notice()?.textContent).toContain('实际生效设置')
-    expect(notice()?.textContent).toContain('不归因具体问题')
+    expect(notice()?.textContent).toContain('以最新指南为准')
+    expect(notice()?.textContent).toContain('不针对具体问题')
     expect(notice()?.querySelector('a')?.getAttribute('href')).toBe('https://onlinelibrary.wiley.com/page/journal/21928614/homepage/author-guidelines')
     expect(useDocumentStore.getState().doc).toEqual(before)
     await act(async () => useUiStore.setState({ problemScope: 'canvas' }))
@@ -2261,7 +2261,7 @@ describe('Nanophotonics 来源未知提示', () => {
     const unknown = container.querySelector('[data-nanophotonics-problem-notice="unknown"]')
     const legacy = container.querySelector('[data-nanophotonics-problem-notice="legacy"]')
     expect(unknown?.textContent).toContain('未记来源')
-    expect(unknown?.textContent).toContain('未记录或无法识别')
+    expect(unknown?.textContent).toContain('缺少可识别的出处')
     expect(unknown?.textContent).not.toContain('De Gruyter')
     expect(legacy?.textContent).toContain('旧来源')
     expect(legacy?.textContent).toContain('可能已过时')

@@ -381,27 +381,30 @@ function HandleSwatch({ panel, entry }: { panel: PanelObject; entry: LegendEntry
       viewBox="0 0 24 12"
       aria-hidden
       data-legend-swatch={el.gid}
-      opacity={g.alpha}
-      className={cn('shrink-0', entry.hidden && 'opacity-40')}
+      // 样张画的是印在白纸上的线：垫一小片压暗一档的纸色（浅色主题里看不出来，深色里不刺眼），深色主题下深蓝 / 黑线才看得见
+      className={cn('box-content shrink-0 rounded-xs bg-paper/85 px-0.5', entry.hidden && 'opacity-40')}
     >
-      {g.line && (
-        <line
-          x1={1}
-          y1={6}
-          x2={23}
-          y2={6}
-          stroke={g.line.color}
-          strokeWidth={Math.max(0.75, Math.min(4, g.line.width))}
-          strokeDasharray={GLYPH_DASH[g.line.style]}
-        />
-      )}
-      {/* 点有几种颜色时画两颗，一颗说不出「不止一种颜色」 */}
-      {g.marker && (g.marker.paints.length > 1 ? [0, 12] : [6]).map((x, k) => (
-        <g key={x} transform={`translate(${x} 0)`}>
-          <GlyphMark marker={g.marker!} k={k} fallback={<rect x={2} y={2} width={8} height={8} fill={g.marker!.paints[k][0]} />} />
-        </g>
-      ))}
-      {g.patch && <rect x={2} y={2} width={20} height={8} fill={g.patch.face} stroke={g.patch.edge} />}
+      {/* 透明度只作用在图形上，不连纸色底一起淡掉 */}
+      <g opacity={g.alpha}>
+        {g.line && (
+          <line
+            x1={1}
+            y1={6}
+            x2={23}
+            y2={6}
+            stroke={g.line.color}
+            strokeWidth={Math.max(0.75, Math.min(4, g.line.width))}
+            strokeDasharray={GLYPH_DASH[g.line.style]}
+          />
+        )}
+        {/* 点有几种颜色时画两颗，一颗说不出「不止一种颜色」 */}
+        {g.marker && (g.marker.paints.length > 1 ? [0, 12] : [6]).map((x, k) => (
+          <g key={x} transform={`translate(${x} 0)`}>
+            <GlyphMark marker={g.marker!} k={k} fallback={<rect x={2} y={2} width={8} height={8} fill={g.marker!.paints[k][0]} />} />
+          </g>
+        ))}
+        {g.patch && <rect x={2} y={2} width={20} height={8} fill={g.patch.face} stroke={g.patch.edge} />}
+      </g>
     </svg>
   )
 }

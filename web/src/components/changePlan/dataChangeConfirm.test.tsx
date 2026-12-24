@@ -126,7 +126,7 @@ it('「先不改」：这张脚本卡整张不应用，落成一句灰字，脚�
   click('[data-change-plan-confirm-data="no"]')
   const card = q('[data-change-plan-card="failed"]')!
   expect(card.getAttribute('data-change-plan-code')).toBe('change_plan_script_data_declined')
-  expect(card.textContent).toContain('数据没改，这次脚本也没有动。')
+  expect(card.textContent).toContain('数据与脚本均未改动。')
   expect(q('[data-change-plan-confirm-data]')).toBeNull()
   expect(q('[data-change-plan-run-script]')).toBeNull()
   expect(applyChangePlanScript).not.toHaveBeenCalled()

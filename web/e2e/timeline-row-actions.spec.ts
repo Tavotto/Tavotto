@@ -74,7 +74,7 @@ test('复制失败后立即打开对比卡片，菜单的延迟焦点归还不�
   })
   const trigger = await only(node.locator('[data-timeline-more]'))
   await trigger.click()
-  const duplicate = await only(page.getByRole('menuitem', { name: '复制节点', exact: true }))
+  const duplicate = await only(page.getByRole('menuitem', { name: '复制版本', exact: true }))
   await page.clock.pauseAt(start + 120_000)
   try {
     await duplicate.click()

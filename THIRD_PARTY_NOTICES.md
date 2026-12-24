@@ -149,7 +149,7 @@ colorblind people*，<https://jfly.uni-koeln.de/color/>。八个色值是公开�
 ### Paul Tol 配色（tol-colors 2.2.0，BSD-3-Clause）
 
 方案出自 Paul Tol 的 SRON 技术说明 *Colour Schemes*（SRON/EPS/TN/09-002），<https://personal.sron.nl/~pault/>；
-色值取自 Python 包 tol-colors 2.2.0。
+色值取自 Python 包 tol-colors 2.2.0；分类方案之外还收数值配色 YlOrBr、iridescent、sunset、BuRd（存为等距色标）。
 
 ```
 BSD 3-Clause License
@@ -184,7 +184,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 ### ColorBrewer（Apache-2.0）
 
-Set1、Set2、Dark2、Paired 四套分类色板，<https://colorbrewer2.org/>，色值与 matplotlib 内置的同名色图一致。
+Set1、Set2、Dark2、Paired 四套分类色板，以及 Blues、Greens、YlGnBu、YlOrRd、RdYlBu、PuOr、BrBG 七套数值配色，<https://colorbrewer2.org/>，色值与 matplotlib 内置的同名色图一致。
 按 Apache License 2.0 的要求附致谢句（不以其名义为本产品背书）：
 
 This product includes color specifications and designs developed by Cynthia Brewer (http://colorbrewer.org/).
@@ -194,7 +194,7 @@ This product includes color specifications and designs developed by Cynthia Brew
 ### Crameri 科学色图（MIT）
 
 Scientific colour maps，<https://www.fabiocrameri.ch/colourmaps/>，数据版本 8（随 Python 包 cmcrameri 1.10 发布）。
-目录里只收分类 S 系列中对白底对比度不低于 3:1 的颜色。作者请求使用者引用：Crameri F (2018). *Scientific colour maps*,
+目录里收分类 S 系列中对白底对比度不低于 3:1 的颜色，以及若干连续、发散、循环色图（存为等距色标，插值后与原表逐通道相差约 1/255）。作者请求使用者引用：Crameri F (2018). *Scientific colour maps*,
 Zenodo, doi:10.5281/zenodo.1243862；Crameri F, Shephard GE, Heron PJ (2020). *The misuse of colour in science
 communication*. Nature Communications 11, 5444。
 
