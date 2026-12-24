@@ -192,7 +192,6 @@
     "frameFigureStaysSize": "図はそのまま · {{size}}",
     "layoutFitContent": "内容に合わせる",
     "layoutFitContentTip": "四辺を内容の端までトリミングし、周囲の余白を取り除きます",
-    "layoutFitContentNone": "この図にはまだ内容の端の情報がないため（新しい描画サービスが必要です）、「内容に合わせる」は使用できません",
     "layoutFollow_other": "{{count}} 件の注釈も一緒に拡大・縮小",
     "layoutFollowNone": "注釈はそのまま",
     "layoutResetCrop": "トリミングを解除",
@@ -348,6 +347,7 @@
     "untitled": "名称未設定のレイアウト"
   },
   "history": {
+    "setPageView": "キャンバスの表示を変更",
     "setFrameStyleTokens": "枠のスタイル変数を編集",
     "setStyleTokens": "スタイル変数を編集",
     "addArrow": "矢印を追加",
@@ -2271,7 +2271,7 @@
       "fit": "内容に合わせる"
     },
     "previewTitle": "自動レイアウト",
-    "previewBody": "図を配置し、座標軸を揃えて、フォントサイズを統一します。{{pro}} で利用できます。",
+    "previewBody": "図を配置し、座標軸を揃えて、フォントサイズを統一します。",
     "learnPro": "{{pro}} の詳細を見る",
     "widthLockedTip": "キャンバスのサイズを保持する場合、幅はキャンバスに合わせられます",
     "gutterTip": "ドラッグして比率を調整"

@@ -153,19 +153,15 @@
     "presetGroup": "页面预设",
     "presets": {
       "double": {
-        "hint": "{{w}} mm，按当前出版规范的双栏宽",
         "label": "双栏"
       },
       "full": {
-        "hint": "180×240 mm，整页版心",
         "label": "整页"
       },
       "single": {
-        "hint": "{{w}} mm，按当前出版规范的单栏宽",
         "label": "单栏"
       },
       "square": {
-        "hint": "100×100 mm",
         "label": "方形"
       }
     },
@@ -186,7 +182,9 @@
     "transparent": "透明",
     "transparentBg": "透明背景",
     "viewAids": "辅助显示",
-    "singleEdit": "单图编辑",
+    "viewMode": "显示方式",
+    "viewFigure": "单图",
+    "viewPage": "页面",
     "sizeMeta": "{{w}} × {{h}} mm",
     "preset": "预设",
     "presetCustom": "自定义",
@@ -1191,7 +1189,6 @@
   "tabsLabel": "右侧面板模式",
   "text": {
     "addBackground": "添加背景",
-    "effectNone": "无",
     "addBorder": "添加描边",
     "align": "对齐",
     "alignCenter": "居中",

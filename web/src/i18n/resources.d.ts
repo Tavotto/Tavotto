@@ -6,6 +6,7 @@ export default interface Resources {
         "changed": {
           "again": "重新回答",
           "figure": "图已修改，本回答基于修改前的图。",
+          "figureChecks": "图已修改：清单已重新核对，灰色图标的项未能核对。",
           "figureData": "图已修改：下方数据已更新，结论仍基于修改前的图。",
           "standard": "出版规范已更换，本回答基于原规范。",
           "standardData": "出版规范已更换：下方数据已更新，结论仍基于原规范。"
@@ -1311,6 +1312,17 @@ export default interface Resources {
       "entry": "绘制机理图",
       "entryEarly": "绘制机理图 · {{pro}} 超前体验",
       "hint": "写下主题与要点，推荐选用智能程度较高的模型。",
+      "links": {
+        "issue": {
+          "far": "箭头可能未指到位",
+          "headless": "箭头方向不明确",
+          "missing": "图上未找到对应的箭头",
+          "reversed": "箭头方向可能相反"
+        },
+        "open": "查看关系",
+        "outside": "图外",
+        "title": "请逐条核对图中的关系"
+      },
       "ownAi": "{{agent}} 暂不支持绘制机理图，请使用你的 AI 订阅。",
       "placeholder": "例如：锂离子电池充放电时，离子与电子的流向",
       "title": "想画一张什么图？",
@@ -2325,7 +2337,6 @@ export default interface Resources {
         "no_script": "这张图没有脚本"
       },
       "showInFolder": "在文件夹中显示",
-      "signoffReady": "已导出 · {{formats}}",
       "sizeDiskDiffers": "磁盘上的原文件为 {{dw}} × {{dh}} mm（脚本保存时已裁边），将按图幅 {{w}} × {{h}} mm 导出。",
       "sizeUnknownShort": "尺寸未知",
       "sourceStyle": {
@@ -5070,7 +5081,6 @@ export default interface Resources {
       "handleAll": "全部处理",
       "handleAllTip": "能改的 {{count}} 条照原文改，其余记为看过了",
       "journalHint": "选一本期刊，按它的作者指南检查",
-      "journalHintPicked": "按 {{journal}} 的作者指南检查",
       "lockTip": "投稿核对是{{pro}}功能。\n了解{{pro}} ›",
       "name": {
         "font_family": "字体",
@@ -5087,7 +5097,6 @@ export default interface Resources {
         "colFile": "文件",
         "colSize": "尺寸",
         "colVerify": "核验",
-        "desc": "保存时和图一起放进文件夹。",
         "exportFailed": "导出出错",
         "fileName": "投稿核对报告",
         "folio": "{page} / {pages}",
@@ -5122,7 +5131,6 @@ export default interface Resources {
         "checklistTitle": "保存投稿文件",
         "conflictTitle": "文件夹里已经有同名文件",
         "conflict_other": "{{names}} 已经在这个文件夹里了，替换还是换个文件夹？",
-        "desc": "图和核对报告写进你选的文件夹。",
         "doneDesc": "核对报告单独一份，和图放在一起。",
         "doneDescPartial": "没导出的图在核对报告里写明了原因。",
         "doneTitle": "投稿文件都在这个文件夹里了",
@@ -6459,13 +6467,10 @@ export default interface Resources {
       "userEnvUnchecked": "还没检查：点「检查并使用」时会先检查，装齐了才改用",
       "userEnvUse": "改用这个环境",
       "userEnvVersion": "Python {{version}}",
-      "workdirChooseAmbiguous": "{{script}} 读的数据文件在脚本目录和项目根目录各有一份，内容不同。选一个运行目录，这个项目只问这一次。",
       "workdirChooseButton": "选择运行目录…",
       "workdirChooseConfirm": "用这个目录",
       "workdirChooseConflicts": "两处内容不同的文件：{{files}}",
       "workdirChooseLater": "稍后",
-      "workdirChooseRootEvidence": "{{script}} 读的数据只有在项目根目录下才找得到。选一个运行目录，这个项目只问这一次。",
-      "workdirChooseScriptDirEvidence": "{{script}} 要在当前目录里找数据文件，沙盒里找不到，需要在它自己的目录里运行。选一个运行目录，这个项目只问这一次。",
       "workdirChooseSuggest": "这张图还没决定在哪个目录里运行。",
       "workdirChooseTitle": "脚本在哪个目录里运行？",
       "workdirChooseWrites": "在真实目录里运行时，脚本用相对路径写出的文件会落进项目目录，并改写同名文件；脚本里的 savefig 不会写出图片文件，项目里的文件被删除、改名和移动会被拦下。",
@@ -7011,19 +7016,15 @@ export default interface Resources {
       "presetGroup": "页面预设",
       "presets": {
         "double": {
-          "hint": "{{w}} mm，按当前出版规范的双栏宽",
           "label": "双栏"
         },
         "full": {
-          "hint": "180×240 mm，整页版心",
           "label": "整页"
         },
         "single": {
-          "hint": "{{w}} mm，按当前出版规范的单栏宽",
           "label": "单栏"
         },
         "square": {
-          "hint": "100×100 mm",
           "label": "方形"
         }
       },
@@ -7032,7 +7033,6 @@ export default interface Resources {
       "safeAreaOff": "关闭",
       "safeAreaTip": "仅作参考，不影响导出",
       "show": "显示",
-      "singleEdit": "单图编辑",
       "size": "尺寸",
       "sizeMeta": "{{w}} × {{h}} mm",
       "snap": "自动对齐",
@@ -7082,7 +7082,10 @@ export default interface Resources {
       "swap": "横竖交换",
       "transparent": "透明",
       "transparentBg": "透明背景",
-      "viewAids": "辅助显示"
+      "viewAids": "辅助显示",
+      "viewFigure": "单图",
+      "viewMode": "显示方式",
+      "viewPage": "页面"
     },
     "closePanel": "关闭右侧面板",
     "control": {
@@ -8181,7 +8184,6 @@ export default interface Resources {
       "caseTitle": "每个词首字母大写",
       "caseUpper": "全部大写",
       "color": "颜色",
-      "effectNone": "无",
       "fontSize": "字号",
       "glyphFallback": "这些字符会用另一种字体画：{{chars}}",
       "glyphMissing": "这些字符无法绘制，导出后是方框：{{chars}}",
@@ -9031,7 +9033,6 @@ export default interface Resources {
       "layoutCropTight": "紧凑 · {{side}}贴合内容",
       "layoutCropTrim": "裁掉留白 · {{side}} {{mm}} mm",
       "layoutFitContent": "贴合内容",
-      "layoutFitContentNone": "这张图还没有内容边缘信息（需要更新的渲染服务），暂时不能贴合内容",
       "layoutFitContentTip": "把四边一次裁到内容边缘，去掉四周留白",
       "layoutFollowNone": "标注不动",
       "layoutFollow_other": "标注 {{count}} 个一起缩放",
@@ -9362,6 +9363,7 @@ export default interface Resources {
       "setJournal": "选择期刊",
       "setOpacity": "修改不透明度",
       "setPageSize": "修改画布尺寸",
+      "setPageView": "切换画布显示方式",
       "setProp": "修改{{prop}}",
       "setPublicationProfile": "设置出版规范",
       "setRasterKind": "修改图的种类",
@@ -10391,7 +10393,7 @@ export default interface Resources {
       "gapLabel": "图间距",
       "gutterTip": "拖动调整比例",
       "learnPro": "了解 {{pro}}",
-      "previewBody": "自动排列各图、对齐坐标轴并统一字号。此功能属于 {{pro}}。",
+      "previewBody": "自动排列各图、对齐坐标轴并统一字号。",
       "previewTitle": "一键排版",
       "target": {
         "double": "双栏",

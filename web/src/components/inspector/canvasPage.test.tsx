@@ -23,6 +23,7 @@ import journalVectors from '../../../../tests/golden/journal_vectors.json'
 import { loadCatalog } from '@/lib/journals'
 import { selectJournal } from '@/store/actions'
 import { useJournalCatalogStore } from '@/store/journalCatalogStore'
+import { startWorkspaceModeSync } from '@/store/workspace'
 import { useWorkspaceStore } from '@/store/workspaceStore'
 import type { CanvasObject, PanelObject } from '@/types/document'
 
@@ -306,7 +307,7 @@ describe('CanvasPage 页面预设宽度读当前出版规范', () => {
     bind({ ...d, widths_mm: { ...d.widths_mm, single: 90 } })
     const opts = await openOptions()
     const single = opts.find((x) => x.querySelector('[data-page-preset="single"]'))!
-    expect(single.textContent).toContain('90 mm')
+    expect(single.textContent).toBe('单栏90 mm')
     await act(async () => single.click())
     expect(useDocumentStore.getState().doc.page.w).toBe(90)
   })
@@ -383,9 +384,9 @@ describe('CanvasPage 页面预设跟着所选期刊（ADR 0155）', () => {
     const opts = await openOptions()
     const text = opts.map((o) => o.textContent).join('|')
     expect(text).toContain('1 栏')
-    expect(text).toContain('57 mm')
+    expect(text).toContain('57 mm')
     expect(text).toContain('2 栏')
-    expect(text).toContain('121 mm')
+    expect(text).toContain('121 mm')
     expect(text).not.toContain('单栏')
   })
 
@@ -467,6 +468,31 @@ describe('单图编辑时的画布页', () => {
     expect(container.querySelector('[data-page-preset-select]'), '单图没有页面预设').toBeNull()
     expect(container.querySelector('[data-fold="canvas-page"]'), '单图没有多图排版页面摘要行').toBeNull()
     expect(container.querySelector('[data-fold="canvas-bg"]'), '背景照旧').not.toBeNull()
+  })
+
+  it('只有一张图：「单图 / 页面」切换写回画布；两张图时没有这一行（ADR 0253）', () => {
+    const stop = startWorkspaceModeSync()
+    act(() =>
+      useDocumentStore.getState().commit(literal('图'), (d) => {
+        d.objects = [panel as CanvasObject]
+      }),
+    )
+    const radios = () => [...container.querySelectorAll<HTMLButtonElement>('[data-testid="canvas-view-mode"] [role="radio"]')]
+    expect(radios().map((r) => r.getAttribute('aria-checked'))).toEqual(['true', 'false'])
+    act(() => radios()[1]!.click())
+    expect(useDocumentStore.getState().doc.pageView).toBe(true)
+    expect(useWorkspaceStore.getState().mode).toBe('layout')
+    expect(container.querySelector('[data-page-size-row]'), '切到页面：页面尺寸回来').not.toBeNull()
+    act(() => radios()[0]!.click())
+    expect(useDocumentStore.getState().doc.pageView).toBeUndefined()
+    expect(useWorkspaceStore.getState().mode).toBe('fast_edit')
+    act(() =>
+      useDocumentStore.getState().commit(literal('第二张'), (d) => {
+        d.objects.push({ ...panel, id: 'p2' } as CanvasObject)
+      }),
+    )
+    expect(radios()).toHaveLength(0)
+    stop()
   })
 
   it('按期刊选的项目：排版里的预设下拉显示该期刊的栏名（只看宽度）', () => {

@@ -341,7 +341,18 @@
     "useOther": "{{name}} verwenden",
     "cardTitle": "Schema",
     "cardSummary": "Jeder Teil bleibt bearbeitbar",
-    "cardApplied": "Auf der Leinwand platziert"
+    "cardApplied": "Auf der Leinwand platziert",
+    "links": {
+      "open": "Beziehungen prüfen",
+      "title": "Bitte prüfen Sie jede Beziehung in der Abbildung",
+      "outside": "Außerhalb",
+      "issue": {
+        "missing": "Kein passender Pfeil in der Abbildung gefunden",
+        "headless": "Die Pfeilrichtung ist unklar",
+        "reversed": "Der Pfeil zeigt möglicherweise in die falsche Richtung",
+        "far": "Der Pfeil erreicht sein Ziel möglicherweise nicht"
+      }
+    }
   },
   "dataChat": {
     "cards": {
@@ -1259,6 +1270,7 @@
       "changed": {
         "again": "Neu beantworten",
         "figure": "Die Abbildung wurde geändert. Diese Antwort beschreibt die frühere Version.",
+        "figureChecks": "Die Abbildung wurde geändert. Die Liste wurde neu geprüft, außer Punkten mit grauem Symbol.",
         "figureData": "Die Abbildung wurde geändert. Die Daten unten sind aktuell; das Fazit beschreibt die frühere Version.",
         "standard": "Der Publikationsstandard wurde geändert. Diese Antwort folgt dem früheren Standard.",
         "standardData": "Der Publikationsstandard wurde geändert. Die Daten unten sind aktuell; das Fazit folgt dem früheren Standard."

@@ -153,19 +153,15 @@
     "presetGroup": "ページのプリセット",
     "presets": {
       "double": {
-        "hint": "{{w}} mm（現在のジャーナル規定の 2 段幅）",
         "label": "2 段幅"
       },
       "full": {
-        "hint": "180×240 mm（1 ページ分の版面）",
         "label": "1 ページ"
       },
       "single": {
-        "hint": "{{w}} mm（現在のジャーナル規定の 1 段幅）",
         "label": "1 段幅"
       },
       "square": {
-        "hint": "100×100 mm",
         "label": "正方形"
       }
     },
@@ -186,7 +182,9 @@
     "transparent": "透明",
     "transparentBg": "透明な背景",
     "viewAids": "表示補助",
-    "singleEdit": "単一図の編集",
+    "viewMode": "表示",
+    "viewFigure": "図",
+    "viewPage": "ページ",
     "sizeMeta": "{{w}} × {{h}} mm",
     "preset": "プリセット",
     "presetCustom": "カスタム",
@@ -1123,7 +1121,6 @@
   "tabsLabel": "右パネルのモード",
   "text": {
     "addBackground": "背景を追加",
-    "effectNone": "なし",
     "addBorder": "線を追加",
     "align": "揃え",
     "alignCenter": "中央揃え",

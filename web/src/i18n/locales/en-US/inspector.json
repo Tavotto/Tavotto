@@ -158,19 +158,15 @@
     "presetGroup": "Page presets",
     "presets": {
       "double": {
-        "hint": "{{w}} mm — double-column width of the current publication spec",
         "label": "Double"
       },
       "full": {
-        "hint": "180×240 mm — full-page text block",
         "label": "Full page"
       },
       "single": {
-        "hint": "{{w}} mm — single-column width of the current publication spec",
         "label": "Single"
       },
       "square": {
-        "hint": "100×100 mm",
         "label": "Square"
       }
     },
@@ -191,7 +187,9 @@
     "transparent": "Transparent",
     "transparentBg": "Transparent background",
     "viewAids": "Display aids",
-    "singleEdit": "Single-figure editing",
+    "viewMode": "View",
+    "viewFigure": "Figure",
+    "viewPage": "Page",
     "sizeMeta": "{{w}} × {{h}} mm",
     "preset": "Preset",
     "presetCustom": "Custom",
@@ -1224,7 +1222,6 @@
   "tabsLabel": "Right panel mode",
   "text": {
     "addBackground": "Add background",
-    "effectNone": "None",
     "addBorder": "Add stroke",
     "align": "Align",
     "alignCenter": "Center",

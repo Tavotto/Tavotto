@@ -163,19 +163,15 @@
     "presetGroup": "Préréglages de page",
     "presets": {
       "double": {
-        "hint": "{{w}} mm — largeur deux colonnes du profil de revue actuel",
         "label": "Deux colonnes"
       },
       "full": {
-        "hint": "180 × 240 mm — zone de texte pleine page",
         "label": "Pleine page"
       },
       "single": {
-        "hint": "{{w}} mm — largeur une colonne du profil de revue actuel",
         "label": "Une colonne"
       },
       "square": {
-        "hint": "100 × 100 mm",
         "label": "Carré"
       }
     },
@@ -196,7 +192,9 @@
     "transparent": "Transparent",
     "transparentBg": "Arrière-plan transparent",
     "viewAids": "Aides à l’affichage",
-    "singleEdit": "Édition d’une seule figure",
+    "viewMode": "Affichage",
+    "viewFigure": "Figure",
+    "viewPage": "Page",
     "sizeMeta": "{{w}} × {{h}} mm",
     "preset": "Préréglage",
     "presetCustom": "Personnalisé",
@@ -1173,7 +1171,6 @@
   "tabsLabel": "Mode du volet droit",
   "text": {
     "addBackground": "Ajouter un arrière-plan",
-    "effectNone": "Aucun",
     "addBorder": "Ajouter un contour",
     "align": "Alignement",
     "alignCenter": "Centrer",

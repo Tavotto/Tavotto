@@ -351,7 +351,18 @@
     "useOther": "Usa {{name}}",
     "cardTitle": "Schema",
     "cardSummary": "Ogni parte resta modificabile",
-    "cardApplied": "Inserito nell’area di lavoro"
+    "cardApplied": "Inserito nell’area di lavoro",
+    "links": {
+      "open": "verifica le relazioni",
+      "title": "Verifica ogni relazione nella figura",
+      "outside": "Esterno",
+      "issue": {
+        "missing": "Nessuna freccia corrispondente nella figura",
+        "headless": "La direzione della freccia non è chiara",
+        "reversed": "La freccia potrebbe puntare nel verso sbagliato",
+        "far": "La freccia potrebbe non raggiungere la destinazione"
+      }
+    }
   },
   "dataChat": {
     "cards": {
@@ -1282,6 +1293,7 @@
       "changed": {
         "again": "Rispondi di nuovo",
         "figure": "La figura è stata modificata. Questa risposta descrive la versione precedente.",
+        "figureChecks": "La figura è stata modificata. L’elenco è stato ricontrollato, tranne le voci con icona grigia.",
         "figureData": "La figura è stata modificata. I dati qui sotto sono aggiornati; la conclusione descrive la versione precedente.",
         "standard": "Lo standard di pubblicazione è cambiato. Questa risposta segue lo standard precedente.",
         "standardData": "Lo standard di pubblicazione è cambiato. I dati qui sotto sono aggiornati; la conclusione segue lo standard precedente."

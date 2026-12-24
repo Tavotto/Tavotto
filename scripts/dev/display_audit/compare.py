@@ -492,7 +492,10 @@ def compare_glyph(rep: Report, where, surface, svg, t, *, legend: bool):
             where,
             surface,
             "markercolor",
-            None if len(set(solid)) > 1 else f"图上有 {len(faces)} 种颜色，只画了 {solid[:1]}",
+            # × 与 + 这类只有线条，颜色在描边上
+            None
+            if len(set(solid or [s["stroke"] for s in glyph])) > 1
+            else f"图上有 {len(faces)} 种颜色，只画了 {solid[:1]}",
         )
     if t["alpha"] != [1.0]:
         rep.check(

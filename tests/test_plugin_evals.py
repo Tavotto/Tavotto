@@ -103,7 +103,9 @@ def test_regen_gate_list_covers_every_gate_in_tools():
     regen = _load_regen()
     tree = ast.parse(SERVER_PY.read_text(encoding="utf-8"))
     fns = {n.name: n for n in ast.walk(tree) if isinstance(n, ast.FunctionDef)}
-    used = _bridge_gate_calls(fns["_tools"]) | _bridge_gate_calls(fns["_add_journal_catalog_tools"])
+    used = _bridge_gate_calls(fns["_inner_tools"]) | _bridge_gate_calls(
+        fns["_add_journal_catalog_tools"]
+    )
     assert used, "没解析到任何开关：_tools() 的写法变了，这条看护要跟着改"
     missing = sorted(used - set(regen.GATE_FUNCS))
     assert not missing, f"regen_tools.GATE_FUNCS 漏了这些开关: {missing}"

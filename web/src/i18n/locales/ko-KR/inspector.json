@@ -153,19 +153,15 @@
     "presetGroup": "페이지 사전 설정",
     "presets": {
       "double": {
-        "hint": "{{w}} mm, 현재 출판 규격의 2단 너비",
         "label": "2단"
       },
       "full": {
-        "hint": "180×240 mm, 전체 페이지 본문 영역",
         "label": "전체 페이지"
       },
       "single": {
-        "hint": "{{w}} mm, 현재 출판 규격의 1단 너비",
         "label": "1단"
       },
       "square": {
-        "hint": "100×100 mm",
         "label": "정사각형"
       }
     },
@@ -186,7 +182,9 @@
     "transparent": "투명",
     "transparentBg": "투명 배경",
     "viewAids": "보조 표시",
-    "singleEdit": "단일 그림 편집",
+    "viewMode": "보기",
+    "viewFigure": "그림",
+    "viewPage": "페이지",
     "sizeMeta": "{{w}} × {{h}} mm",
     "preset": "사전 설정",
     "presetCustom": "사용자 지정",
@@ -1123,7 +1121,6 @@
   "tabsLabel": "오른쪽 패널 모드",
   "text": {
     "addBackground": "배경 추가",
-    "effectNone": "없음",
     "addBorder": "윤곽선 추가",
     "align": "정렬",
     "alignCenter": "가운데 정렬",

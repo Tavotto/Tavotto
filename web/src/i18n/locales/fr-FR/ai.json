@@ -351,7 +351,18 @@
     "useOther": "Utiliser {{name}}",
     "cardTitle": "Schéma",
     "cardSummary": "Chaque élément reste modifiable",
-    "cardApplied": "Placé sur le canevas"
+    "cardApplied": "Placé sur le canevas",
+    "links": {
+      "open": "vérifier les relations",
+      "title": "Veuillez vérifier chaque relation de la figure",
+      "outside": "Extérieur",
+      "issue": {
+        "missing": "Aucune flèche correspondante dans la figure",
+        "headless": "Le sens de la flèche n’est pas clair",
+        "reversed": "La flèche pointe peut-être dans le mauvais sens",
+        "far": "La flèche n’atteint peut-être pas sa cible"
+      }
+    }
   },
   "dataChat": {
     "cards": {
@@ -1282,6 +1293,7 @@
       "changed": {
         "again": "Répondre à nouveau",
         "figure": "La figure a été modifiée. Cette réponse décrit la version précédente.",
+        "figureChecks": "La figure a été modifiée. La liste a été revérifiée, sauf les points à icône grise.",
         "figureData": "La figure a été modifiée. Les données ci-dessous sont à jour ; la conclusion décrit la version précédente.",
         "standard": "La norme de publication a changé. Cette réponse suit la norme précédente.",
         "standardData": "La norme de publication a changé. Les données ci-dessous sont à jour ; la conclusion suit la norme précédente."

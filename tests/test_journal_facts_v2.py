@@ -593,3 +593,61 @@ def test_preference_and_nonexclusive_permission_preserve_scope_and_review():
     obj["facts"][1]["strength"] = "not-a-strength"
     with pytest.raises(FactValidationError):
         validate_bundle(obj)
+
+
+@pytest.mark.parametrize(
+    ("change", "extended"),
+    [
+        ({}, False),
+        ({"kind": "pdf"}, False),
+        ({"url": "http://example.invalid/authors"}, True),
+        ({"kind": "doc"}, True),
+        ({"url": "http://example.invalid/guide.doc", "kind": "doc"}, True),
+    ],
+)
+def test_http_and_word_sources_are_valid_but_only_for_the_extended_index(change, extended):
+    from tavotto.engine import journalfacts_contract as contract
+
+    b = bundle()
+    b["sources"]["guide"].update(change)
+    assert contract.validate_bundle(b) is b
+    assert contract.needs_extended_index(b) is extended
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        {"url": "ftp://example.invalid/a"},
+        {"url": "javascript:alert(1)"},
+        {"url": "file:///etc/passwd"},
+        {"url": "http://user:pass@example.invalid/"},
+        {"url": "http://example.invalid/#/guide"},
+        {"url": "http:///guide"},
+        {"archive_url": "http://archive.invalid/a"},
+        {"kind": "docx"},
+        {"kind": "doc", "page": 2},
+    ],
+)
+def test_wider_sources_do_not_loosen_the_other_url_rules(change):
+    b = bundle()
+    b["sources"]["guide"].update(change)
+    with pytest.raises(FactValidationError):
+        validate_bundle(b)
+
+
+def test_extended_index_route_exists_only_under_v2_and_is_optional(tmp_path):
+    data = tmp_path / "data"
+    (data / "v2").mkdir(parents=True)
+    (data / "ext-index.signed.json").write_bytes(b"never served")
+    (data / "v2" / "index.signed.json").write_bytes(b"plain")
+    service = Service(
+        Config(data, tmp_path / "db.sqlite", b"fixture-ip-secret"), clock=lambda: 1800000000
+    )
+    app = make_application(service)
+    route = "/v2/journal-catalog/ext-index.signed.json"
+    assert request(app, route)["status"] == 404  # 没发布过：客户端据此改取普通索引
+    (data / "v2" / "ext-index.signed.json").write_bytes(b"extended")
+    r = request(app, route)
+    assert r["status"] == 200 and r["body"] == b"extended" and r["headers"]["ETag"]
+    assert request(app, "/v2/journal-catalog/index.signed.json")["body"] == b"plain"
+    assert request(app, "/v1/journal-catalog/ext-index.signed.json")["status"] == 404

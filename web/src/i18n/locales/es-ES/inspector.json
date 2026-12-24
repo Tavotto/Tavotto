@@ -163,19 +163,15 @@
     "presetGroup": "Preajustes de página",
     "presets": {
       "double": {
-        "hint": "{{w}} mm: ancho a dos columnas del perfil de publicación actual",
         "label": "Dos columnas"
       },
       "full": {
-        "hint": "180 × 240 mm: caja de texto de página completa",
         "label": "Página completa"
       },
       "single": {
-        "hint": "{{w}} mm: ancho a una columna del perfil de publicación actual",
         "label": "Una columna"
       },
       "square": {
-        "hint": "100 × 100 mm",
         "label": "Cuadrada"
       }
     },
@@ -196,7 +192,9 @@
     "transparent": "Transparente",
     "transparentBg": "Fondo transparente",
     "viewAids": "Ayudas visuales",
-    "singleEdit": "Edición de figura única",
+    "viewMode": "Vista",
+    "viewFigure": "Figura",
+    "viewPage": "Página",
     "sizeMeta": "{{w}} × {{h}} mm",
     "preset": "Preajuste",
     "presetCustom": "Personalizado",
@@ -1173,7 +1171,6 @@
   "tabsLabel": "Modo del panel derecho",
   "text": {
     "addBackground": "Añadir fondo",
-    "effectNone": "Ninguno",
     "addBorder": "Añadir trazo",
     "align": "Alinear",
     "alignCenter": "Centrar",
