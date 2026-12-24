@@ -47,7 +47,13 @@ from pathlib import Path, PurePosixPath
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "src"))
-from tavotto.engine import privatepython, privatepython_bundle, runtime  # noqa: E402
+from tavotto.engine import (  # noqa: E402
+    brand,
+    buildchannel,
+    privatepython,
+    privatepython_bundle,
+    runtime,
+)
 
 # Windows 上 stdout 一旦不是真控制台（被 CI 捕获 / 管道 / 重定向）就退回系统区域
 # 编码（cp1252/cp936），第一句中文或 ✓ 的输出就 UnicodeEncodeError——脚本明明
@@ -438,6 +444,19 @@ def _unpack_private(archive: Path, destination: Path, source) -> list[tarfile.Ta
     return members
 
 
+def _sidecar_executable(folder: Path) -> Path:
+    """签名锚点 = 带着这份归档的 sidecar 主程序。目录名两个通道相同，可执行文件名跟着应用名（ADR 0234）。"""
+    directory = folder.parent.parent
+    found = [
+        directory / name
+        for name in map(brand.display_name, buildchannel.PRODUCT_CHANNELS)
+        if (directory / name).is_file()
+    ]
+    if len(found) != 1:
+        raise SignError(f"private Python signing anchor not found (or ambiguous) in {directory}")
+    return found[0]
+
+
 def _private_requirement(sidecar: Path) -> str:
     rc, out = _codesign(
         ["--verify", "--strict", "-R", privatepython_bundle.DEVELOPER_ID_REQUIREMENT, str(sidecar)]
@@ -543,7 +562,7 @@ def sign_private_python(app: Path, identity: str, entitlements: Path | None) -> 
             checked = work / "checked"
             checked.mkdir()
             _unpack_private(packed, checked, source)
-            sidecar = folder.parent.parent / folder.parent.parent.name
+            sidecar = _sidecar_executable(folder)
             count += _verify_private(app, checked, source, _private_requirement(sidecar))
             manifest = folder.parent.joinpath(*privatepython_bundle.MANIFEST_PARTS)
             manifest.resolve().relative_to(app.resolve(strict=True))
@@ -582,7 +601,7 @@ def verify_private_python(app: Path, *, allow_unsigned: bool = False) -> None:
             raise SignError("private Python signed manifest mismatch")
         with tempfile.TemporaryDirectory(prefix="tavotto-private-verify-") as work:
             _unpack_private(archive, Path(work), source)
-            sidecar = folder.parent.parent / folder.parent.parent.name
+            sidecar = _sidecar_executable(folder)
             count = _verify_private(app, Path(work), source, _private_requirement(sidecar))
         print(f"✓ signed private Python archive: {count} Mach-O verified")
 

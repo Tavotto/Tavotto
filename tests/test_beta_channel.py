@@ -299,6 +299,25 @@ def test_beta_never_runs_the_codex_installer(beta, monkeypatch, capsys, action):
     assert json.loads(capsys.readouterr().out)["error_code"] == "beta_channel"
 
 
+@pytest.mark.parametrize("system", ["darwin", "win32"])
+def test_bundled_cli_finds_its_own_shell_and_outside_discovery_stays_stable(beta, system):
+    mac = system == "darwin"
+    root = "/Applications/Tavotto Beta.app" if mac else "C:\\Apps\\Tavotto Beta"
+    sep = "/" if mac else "\\"
+    resources = sep.join([root, "Contents", "Resources"]) if mac else root
+    shell = locate.desktop_exe_for(root, system=system, name="Tavotto Beta")
+    cli = sep.join([resources, "sidecar", "Tavotto", "tavotto-cli" + ("" if mac else ".exe")])
+    me = locate.describe_self(
+        executable=cli,
+        frozen=True,
+        system=system,
+        version="1",
+        isfile={shell, cli}.__contains__,
+    )
+    assert (me["desktop"], me["install_dir"]) == (shell, root)
+    assert "Beta" not in locate.desktop_exe_for("x", system=system)
+
+
 # ---------------------------------------------------------------------------
 # 更新与应用名
 # ---------------------------------------------------------------------------

@@ -142,12 +142,15 @@ def install_roots(
     return out
 
 
-def desktop_exe_for(root: str, *, system: str | None = None) -> str:
-    """安装根 → 桌面 App 可执行文件（GUI，只能用 argv 交接，不能当 CLI）。"""
+def desktop_exe_for(root: str, *, system: str | None = None, name: str = brand.PRODUCT_NAME) -> str:
+    """安装根 → 桌面 App 可执行文件（GUI，只能用 argv 交接，不能当 CLI）。
+
+    `name` 默认是正式版：外部发现恒指正式版。只有冻结产物认自己旁边的壳时传本通道的应用名（ADR 0234）。
+    """
     system = _sys(system)
     if system == "darwin":
-        return _join(system, root, "Contents", "MacOS", "Tavotto")
-    return _join(system, root, _exe_name("Tavotto", system))
+        return _join(system, root, "Contents", "MacOS", name)
+    return _join(system, root, _exe_name(name, system))
 
 
 def resource_dir_for(root: str, *, system: str | None = None) -> str:
@@ -380,7 +383,7 @@ def describe_self(
         for root in (resources, _dirname(_dirname(resources, system), system)):
             if not root:
                 continue
-            desktop = desktop_exe_for(root, system=system)
+            desktop = desktop_exe_for(root, system=system, name=brand.display_name())
             if isfile(desktop):
                 out["desktop"] = desktop
                 out["install_dir"] = root
