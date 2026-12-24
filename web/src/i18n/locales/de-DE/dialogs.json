@@ -438,7 +438,7 @@
     "recoverLoading": "Wird gesucht …",
     "recoverMore": "Mehr anzeigen",
     "recoverOtherHint": "Die Projektzugehörigkeit ist unklar; beim Wiederherstellen entsteht eine Kopie in diesem Projekt.",
-    "recoverOtherTitle": "Weitere Layouts auf diesem Computer (Zugehörigkeit nicht bestätigt)",
+    "recoverOtherTitle": "Weitere Layouts auf diesem Computer",
     "recoverProjectTitle": "Layouts dieses Projekts auf diesem Computer",
     "recoverReopened": "Diese Kopie wurde bereits wiederhergestellt und ist jetzt geöffnet: {{name}}",
     "recoverRetry": "Erneut versuchen",
@@ -1779,7 +1779,6 @@
         "retryInMinutes_other": "Versuchen Sie es bitte in etwa {{count}} Minuten erneut.",
         "retryInHours_one": "Versuchen Sie es bitte in etwa {{count}} Stunde erneut.",
         "retryInHours_other": "Versuchen Sie es bitte in etwa {{count}} Stunden erneut.",
-        "failureHint": "Sie können das Paket auch speichern und selbst an die Entwickler senden.",
         "failure": {
           "network": "Der Diagnosedienst ist nicht erreichbar. Prüfen Sie Ihre Netzwerkverbindung, und versuchen Sie es erneut.",
           "timeout": "Der Diagnosedienst hat nicht rechtzeitig geantwortet. Versuchen Sie es später erneut.",

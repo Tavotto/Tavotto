@@ -452,7 +452,7 @@
     "recoverLoading": "Recherche…",
     "recoverMore": "Afficher plus",
     "recoverOtherHint": "Le projet d’appartenance est incertain ; la restauration crée une copie dans ce projet.",
-    "recoverOtherTitle": "Autres mises en page sur cet ordinateur (projet non confirmé)",
+    "recoverOtherTitle": "Autres mises en page sur cet ordinateur",
     "recoverProjectTitle": "Mises en page de ce projet sur cet ordinateur",
     "recoverReopened": "Cette copie avait déjà été restaurée ; elle est maintenant ouverte : {{name}}",
     "recoverRetry": "Réessayer",
@@ -1810,7 +1810,6 @@
         "retryInHours_one": "Réessayez dans {{count}} heure environ.",
         "retryInHours_many": "Réessayez dans {{count}} heures environ.",
         "retryInHours_other": "Réessayez dans {{count}} heures environ.",
-        "failureHint": "Vous pouvez aussi enregistrer l’archive et l’envoyer vous-même aux responsables du projet.",
         "failure": {
           "network": "Impossible de joindre le service de diagnostic. Vérifiez votre connexion réseau, puis réessayez.",
           "timeout": "Le service de diagnostic n’a pas répondu à temps. Réessayez plus tard.",

@@ -438,7 +438,7 @@
     "recoverLoading": "Looking…",
     "recoverMore": "Show more",
     "recoverOtherHint": "Project ownership is uncertain; restoring creates a copy in this project.",
-    "recoverOtherTitle": "Other layouts on this computer (owner not confirmed)",
+    "recoverOtherTitle": "Other layouts on this computer",
     "recoverProjectTitle": "This project’s layouts on this computer",
     "recoverReopened": "This copy was restored before and is now open: {{name}}",
     "recoverRetry": "Retry",
@@ -1781,7 +1781,6 @@
         "retryInMinutes_other": "Please try again in about {{count}} minutes.",
         "retryInHours_one": "Please try again in about {{count}} hour.",
         "retryInHours_other": "Please try again in about {{count}} hours.",
-        "failureHint": "You can also save the bundle and send it to the maintainers yourself.",
         "failure": {
           "network": "Could not reach the diagnostics service. Check your network and try again.",
           "timeout": "The diagnostics service did not respond in time. Try again later.",

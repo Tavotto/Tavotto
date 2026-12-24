@@ -84,7 +84,7 @@
     "zoomAlt": "Pré-visualização ampliada de {{name}}"
   },
   "autosave": {
-    "diskFailed": "Não foi possível salvar no disco.",
+    "diskFailed": "Não foi possível salvar no disco. Suas alterações foram mantidas por enquanto.",
     "docConflict": "Este layout está aberto em outra janela. Se você editar nas duas, uma das versões será substituída.",
     "staleOtherWindow": "Outra janela salvou uma versão mais recente."
   },
@@ -334,7 +334,7 @@
     "lock": "Bloquear (cliques na prancheta o ignoram)",
     "lockedState": "Bloqueado",
     "needRender": "A lista de elementos de “{{name}}” requer uma renderização.",
-    "needRenderBusy": "A lista de elementos de “{{name}}” requer uma renderização. {{progress}}",
+    "afterRender": "Os elementos aparecerão aqui quando a figura for renderizada.",
     "noMatch": "Nenhum elemento correspondente",
     "readonly": "Somente leitura",
     "rowActions": "Ações para {{label}}",

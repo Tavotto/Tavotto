@@ -84,7 +84,7 @@
     "zoomAlt": "Vista ampliada de {{name}}"
   },
   "autosave": {
-    "diskFailed": "No se pudo guardar en el disco.",
+    "diskFailed": "No se pudo guardar en el disco. Los cambios se conservan por ahora.",
     "docConflict": "Esta composición está abierta en otra ventana. Si se edita en ambas, una sobrescribirá a la otra.",
     "staleOtherWindow": "Otra ventana guardó una versión más reciente."
   },
@@ -334,7 +334,7 @@
     "lock": "Bloquear (los clics en el lienzo lo omiten)",
     "lockedState": "Bloqueado",
     "needRender": "Es necesario renderizar “{{name}}” una vez para obtener su lista de elementos.",
-    "needRenderBusy": "Es necesario renderizar “{{name}}” una vez para obtener su lista de elementos. {{progress}}",
+    "afterRender": "Los elementos aparecerán aquí cuando la figura se renderice.",
     "noMatch": "Ningún elemento coincide",
     "readonly": "Solo lectura",
     "rowActions": "Acciones de {{label}}",

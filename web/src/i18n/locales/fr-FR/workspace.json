@@ -84,7 +84,7 @@
     "zoomAlt": "Aperçu agrandi de {{name}}"
   },
   "autosave": {
-    "diskFailed": "Impossible d’enregistrer sur le disque.",
+    "diskFailed": "Impossible d’enregistrer sur le disque. Vos modifications sont conservées pour l’instant.",
     "docConflict": "Cette mise en page est ouverte dans une autre fenêtre. Si vous la modifiez dans les deux, l’une des versions écrasera l’autre.",
     "staleOtherWindow": "Une autre fenêtre a enregistré une version plus récente."
   },
@@ -334,7 +334,7 @@
     "lock": "Verrouiller (ignoré lors des clics sur le canevas)",
     "lockedState": "Verrouillé",
     "needRender": "La liste des éléments de « {{name}} » nécessite un rendu.",
-    "needRenderBusy": "La liste des éléments de « {{name}} » nécessite un rendu. {{progress}}",
+    "afterRender": "Les éléments s’afficheront ici une fois la figure rendue.",
     "noMatch": "Aucun élément correspondant",
     "readonly": "Lecture seule",
     "rowActions": "Actions pour {{label}}",

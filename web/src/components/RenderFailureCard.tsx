@@ -10,7 +10,7 @@ import { useFormatMessage } from '@/i18n/react'
 import { focusObject } from '@/lib/issueFocus'
 import { DURATION, usePresence } from '@/lib/motion'
 import { failureName, type FailureGroup } from '@/lib/renderFailureCard'
-import { ENVIRONMENT_CODES, WORKDIR_CONFIRMATION_CODE } from '@/lib/api'
+import { ENVIRONMENT_CODES, WORKDIR_CODES, WORKDIR_CONFIRMATION_CODE } from '@/lib/api'
 import { currentProjectId } from '@/lib/session'
 import { startFailureAiFix } from '@/store/failureAiFix'
 import { useDialogLayerStore } from '@/store/dialogLayerStore'
@@ -146,6 +146,24 @@ function reasonText(fmt: (m: FailureGroup['error']) => string, g: FailureGroup):
   return g.code === 'missing_dependency' && g.module
     ? translate('engine.missingModuleTitle', { ns: 'errors', module: g.module })
     : fmt(g.error)
+}
+
+/**
+ * 这张图的失败此刻是不是已经由右下角的卡说全了：卡在场、说的就是它，而且卡上的按钮（交给 AI 修复 / 重试渲染）与复制详情
+ * 覆盖了属性栏错误块的全部出口。是的话属性栏不再把同一句原因写第二遍；卡被关掉、被反馈卡顶掉，或错误块另有出口
+ * （换运行目录、接回脚本、补数据……）时属性栏照旧显示。
+ */
+export function useFailureCardCovers(panelId: string): boolean {
+  const cornerBusy = useFeedbackCornerBusy()
+  const covers = useRenderFailureCardStore((s) => {
+    const top = visibleFailureGroups(s.groups, s.dismissed)[0]
+    if (!top || !top.panels.some((p) => p.panel.id === panelId)) return false
+    const r = top.lead.render
+    if (r.workdirHint || (WORKDIR_CODES as readonly string[]).includes(r.code ?? '')) return false
+    const { kind } = actionOf(top)
+    return kind === 'ai' || kind === 'retry'
+  })
+  return covers && !cornerBusy
 }
 
 export function RenderFailureCard() {

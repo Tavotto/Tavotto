@@ -209,6 +209,7 @@ import { patchBoundsOf } from '@/lib/patchResize'
 import { PatchSizeControls } from './PatchSizeControls'
 import { useRenderProgress } from '@/hooks/useRenderProgress'
 import { MiddleEllipsis } from '../ui/MiddleEllipsis'
+import { useFailureCardCovers } from '../RenderFailureCard'
 
 /** 本文件的文案都在 inspector:element.* 下 */
 const el = (key: string, values?: Record<string, unknown>) =>
@@ -249,6 +250,7 @@ export function ElementInspector({ panel }: { panel: PanelObject }) {
   const selectedGids = useUiStore((s) => s.selectedGids)
   // 显示用：列元素、认 role、画角标。可能来自上一版（画布也正显示那一版）
   const manifest = usePanelInspectorManifest(panel) ?? undefined
+  const failureCardCovers = useFailureCardCovers(panel.id)
   /**
    * 几何权威：只有它能喂给对齐、成组缩放、孤儿判定这些**写几何**的地方。
    * null = 这一版还没画出来（改完字号的那 600ms、脚本刚变过），此时那些
@@ -417,7 +419,7 @@ export function ElementInspector({ panel }: { panel: PanelObject }) {
           <EngineEnvironmentCard compact />
         </Section>
       ) : (
-        render?.error && (
+        render?.error && !failureCardCovers && (
           <ErrorBlock
             error={render.error}
             traceback={render.traceback}
@@ -464,7 +466,8 @@ export function ElementInspector({ panel }: { panel: PanelObject }) {
         {manifest && element && <ColorScaleLink manifest={manifest} element={element} />}
         {!manifest ? (
           // 正在构建是「进行中的字」：text-shimmer（宪法第七节的加载方言之一），等待态是静止的 ink-3
-          <ElementBuildMessage fileId={panel.fileId} rendering={render?.status === 'rendering'} />
+          // 已经失败时不说「等待」：失败由右下角的卡或上面的错误块说
+          render?.status !== 'error' && <ElementBuildMessage fileId={panel.fileId} rendering={render?.status === 'rendering'} />
         ) : !element?.editable.length || !buckets ? (
           <>
             <p className="text-xs text-ink-3">{el('clickToEdit')}</p>

@@ -27,7 +27,7 @@ vi.mock('@/lib/api', async (importOriginal) => ({
 }))
 
 import { createDependencyPlan, fetchEngineEnvironment, installDependencyPlan, type DependencyRepairOffer, type DependencyRepairPlan } from '@/lib/api'
-import { RenderFailureCard } from '@/components/RenderFailureCard'
+import { RenderFailureCard, useFailureCardCovers } from '@/components/RenderFailureCard'
 import { RepairEnvironmentDialog } from '@/components/RepairEnvironmentDialog'
 import { i18n, literal, msg, t } from '@/i18n'
 import { __resetDepRepairParkingForTests, useDepRepairStore } from '@/store/depRepairStore'
@@ -411,6 +411,32 @@ describe('不同原因 / 其他失败类型', () => {
     })
     expect(q('[data-render-failure-body]')!.textContent).toContain('openpyxl')
     expect(q('[data-render-failure-more]')).toBeNull()
+  })
+
+  it('属性栏让位：卡说全了才让；卡关掉、错误块另有出口时照旧显示', async () => {
+    const seen: Record<string, boolean> = {}
+    const Probe = ({ id }: { id: string }) => {
+      seen[id] = useFailureCardCovers(id)
+      return null
+    }
+    const b = panel('pb', 'Fig_b.pdf')
+    seed(b)
+    const probeHost = document.createElement('div')
+    const probeRoot = createRoot(probeHost)
+    await act(async () => probeRoot.render(<><Probe id="pb" /><Probe id="other" /></>))
+    expect(seen).toEqual({ pb: false, other: false })
+    fail(b, { code: 'script_error', module: '', dependencyRepair: null, error: literal('出错') })
+    await act(async () => {})
+    expect(seen).toEqual({ pb: true, other: false })
+    await click(q('[data-render-failure-close]'))
+    expect(seen.pb, '卡关掉了').toBe(false)
+    fail(b, { code: 'no_figures_captured', module: '', dependencyRepair: null, error: literal('没出图') })
+    await act(async () => {})
+    expect(seen.pb, '错误块里有换运行目录的出口').toBe(false)
+    fail(b, { code: 'no_worker_python', module: '', dependencyRepair: null, error: literal('出错') })
+    await act(async () => {})
+    expect(seen.pb, '环境类的出口在属性栏').toBe(false)
+    await act(async () => probeRoot.unmount())
   })
 
   it('「查看详情」选中那张图（右侧属性栏的入口）：环境类失败它是主按钮', async () => {

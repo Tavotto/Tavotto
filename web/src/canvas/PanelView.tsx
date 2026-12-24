@@ -1716,12 +1716,13 @@ function RenderStatusBadge({ obj, owner, runtimeState, approx = false, framePend
         {...(compact ? { 'data-badge-compact': '', title: [shown.text, shown.redraw ? badge('redraw') : '', shown.hint].filter(Boolean).join(' · ') } : {})}
         className={cn(
           // 角标是 chip：胶囊（圆角族 full）。三种语气三种颜色（2026-10-07 设计审计 §10.1：此前「过期」与
-          // 「构建中」同为 ink 底，看不出哪个要处理）：构建中 = 墨 + 转圈；过期 = warn 锚点；出错 = danger 锚点
+          // 「构建中」同为 ink 底，看不出哪个要处理）：构建中 = 墨 + 转圈；过期 = warn 字与描边；出错 = danger 字与描边。
+          // 后两档与顶栏胶囊同一做法：底是界面 surface，不铺彩色底
           'relative flex max-w-full items-center gap-1 overflow-hidden whitespace-nowrap rounded-full px-1.5 py-0.5 text-xs',
           shown.tone === 'error'
-            ? 'bg-danger-surface font-medium text-danger-content inset-ring inset-ring-danger-border'
+            ? 'bg-surface font-medium text-danger-content inset-ring inset-ring-danger-border'
             : shown.tone === 'stale'
-              ? 'bg-warn-surface font-medium text-warn-content inset-ring inset-ring-warn-border'
+              ? 'bg-surface font-medium text-warn-content inset-ring inset-ring-warn-border'
               : shown.tone === 'info'
                 ? 'bg-ink/70 text-surface'
                 // 进行中不是选中：ink 底状态角标（蓝色不做任何大块背景，accent 只剩焦点 / 链接 / AI）

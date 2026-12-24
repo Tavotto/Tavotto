@@ -59,7 +59,7 @@ export function EmptyState({
         {figure ?? <Sketch name={art} className="block" />}
       </span>
       <p className="type-title">{title}</p>
-      {hint && <p className="type-caption max-w-[42ch]">{hint}</p>}
+      {hint && <p className="type-caption max-w-[42ch] text-balance">{hint}</p>}
       {action && !actionAlt && (
         <Button {...action.data} variant={action.variant ?? 'secondary'} size="lg" className="mt-3" onClick={action.onClick}>
           {action.label}

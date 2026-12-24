@@ -424,7 +424,7 @@
     "recoverLoading": "찾는 중…",
     "recoverMore": "더 보기",
     "recoverOtherHint": "소속 프로젝트가 불확실하며, 복원하면 이 프로젝트에 사본이 만들어집니다.",
-    "recoverOtherTitle": "이 컴퓨터의 다른 레이아웃(소속 미확인)",
+    "recoverOtherTitle": "이 컴퓨터의 다른 레이아웃",
     "recoverProjectTitle": "이 컴퓨터에 있는 이 프로젝트의 레이아웃",
     "recoverReopened": "이전에 복원한 사본을 열었습니다: {{name}}",
     "recoverRetry": "다시 시도",
@@ -1748,7 +1748,6 @@
         "done": "완료",
         "retryInMinutes_other": "약 {{count}}분 후에 다시 시도하세요.",
         "retryInHours_other": "약 {{count}}시간 후에 다시 시도하세요.",
-        "failureHint": "번들을 저장한 후 개발자에게 직접 보낼 수도 있습니다.",
         "failure": {
           "network": "진단 서비스에 연결할 수 없습니다. 네트워크를 확인한 후 다시 시도하세요.",
           "timeout": "진단 서비스가 제시간에 응답하지 않았습니다. 나중에 다시 시도하세요.",
