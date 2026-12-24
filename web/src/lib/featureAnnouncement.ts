@@ -8,6 +8,7 @@
  *   * 有没有 Pro 都出：没有 Pro 的人用不了的功能，主按钮改为去看 Pro 介绍。
  */
 import { useStyleScopeStore } from '@/components/left/styleScope'
+import { changePlanEnabled } from '@/lib/changePlanSwitch'
 import { useAiStore } from '@/store/aiStore'
 import { licenseHas, licenseVisible, useLicenseStore } from '@/store/licenseStore'
 import { MECHANISM_FEATURE, mechanismAccess, openMechanismDraw } from '@/store/mechanismDrawStore'
@@ -30,10 +31,10 @@ export interface Announcement {
 
 const license = () => useLicenseStore.getState().status
 
-/** 能力还没探测完（刚启动）时先按授权判：入口随后就会出现，不因此少介绍一页 */
+/** 能力还没探测完（刚启动）时按授权和本机记着的修改方案卡开关判：开着的话入口随后就会出现，不因此少介绍一页 */
 const canDraw = () => {
   const caps = useAiStore.getState().caps
-  return caps ? mechanismAccess(caps, license()) !== 'hidden' : licenseHas(license(), MECHANISM_FEATURE)
+  return caps ? mechanismAccess(caps, license()) !== 'hidden' : changePlanEnabled(null) && licenseHas(license(), MECHANISM_FEATURE)
 }
 
 export const CURRENT: readonly Announcement[] = [

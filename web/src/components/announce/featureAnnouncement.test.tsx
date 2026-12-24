@@ -3,6 +3,7 @@ import { act } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { useStyleScopeStore } from '@/components/left/styleScope'
+import { writeChangePlanCache } from '@/lib/changePlanSwitch'
 import { useAiStore } from '@/store/aiStore'
 import { useDialogLayerStore } from '@/store/dialogLayerStore'
 import { useLicenseStore } from '@/store/licenseStore'
@@ -180,5 +181,14 @@ describe('「新功能」卡', () => {
     expect(card()).not.toBeNull()
     expect(document.querySelector('[data-feature-card-page]')).toBeNull()
     expect(document.querySelector('[data-feature-card-dismiss]')).not.toBeNull()
+  })
+
+  it('能力还没探测完、本机记着开关已关：有 Pro 也不介绍机理图', async () => {
+    pro()
+    writeChangePlanCache(false)
+    mount()
+    await settle()
+    expect(card()).not.toBeNull()
+    expect(document.querySelector('[data-feature-card-page]')).toBeNull()
   })
 })
