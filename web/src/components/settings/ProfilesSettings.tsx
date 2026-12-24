@@ -225,7 +225,7 @@ function KeyRules({
   const ownColumns = journal && Array.isArray(profile.page_columns) && profile.page_columns.length > 0 && cols.length > 0
   const keys = ownColumns ? (['minFont', 'columns', 'minDpi'] as const) : KEY_RULES
   return (
-    <dl data-spec-key-rules className="grid grid-cols-4 gap-x-4 gap-y-2">
+    <dl data-spec-key-rules className="grid grid-cols-4 gap-x-4 gap-y-2 @max-[424px]:grid-cols-2 @max-[424px]:gap-y-3">
       {keys.map((key) => {
         if (key === 'columns') {
           return (
@@ -707,12 +707,13 @@ export function ProfilesSettings({
                 className="w-65 min-w-0 shrink"
                 options={[
                   ...(journalRef
-                    ? [{ value: JOURNAL_ENTRY, label: `${st('journalEntry', { name: journalRef.label })} · ${st('inUse')}` }]
+                    ? [{ value: JOURNAL_ENTRY, label: st('journalEntry', { name: journalRef.label }), hint: st('inUse') }]
                     : []),
                   ...records.map((r) => ({
                   value: r.id,
-                  label: [
-                    profileName(r),
+                  label: profileName(r),
+                  // 「内置 / 本项目在用」只在展开的列表里写；收起时下面那一行已经说了
+                  hint: [
                     r.built_in ? st('builtin') : null,
                     kind === 'spec' && inUseId === r.id ? st('inUse') : null,
                   ]

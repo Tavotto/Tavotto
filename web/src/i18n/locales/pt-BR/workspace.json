@@ -23,6 +23,7 @@
     "editabilityPending": "Não vinculadas",
     "emptyHint": "Coloque arquivos PDF ou PNG na pasta do projeto para que apareçam aqui.",
     "emptyTitle": "Ainda não há figuras neste projeto",
+    "emptyNotRun": "Figuras ainda não geradas",
     "emptyAllTitle": "Ainda não há figuras nem scripts neste projeto",
     "filterActiveAria_one": "Filtro ({{count}} ativo)",
     "filterActiveAria_many": "Filtro ({{count}} ativos)",
@@ -210,7 +211,6 @@
     "frameFigureStaysSize": "a figura não se move · {{size}}",
     "layoutFitContent": "Ajustar ao conteúdo",
     "layoutFitContentTip": "Recortar os quatro lados até a borda do conteúdo e remover o espaço em branco ao redor",
-    "layoutFitContentNone": "Esta figura ainda não tem informações sobre a borda do conteúdo (requer um serviço de renderização mais recente), por isso “Ajustar ao conteúdo” não está disponível",
     "layoutFollow_one": "{{count}} anotação acompanha a escala",
     "layoutFollow_many": "{{count}} anotações acompanham a escala",
     "layoutFollow_other": "{{count}} anotações acompanham a escala",
@@ -350,10 +350,10 @@
     "count_many": "{{count}} elementos",
     "count_other": "{{count}} elementos",
     "deleteCopy": "Excluir cópia",
-    "noPanelTitle": "Selecione uma figura editável para ver seus elementos",
+    "noPanelTitle": "Nenhuma figura editável selecionada",
     "noEditableTitle": "Ainda não há figuras editáveis na prancheta",
     "noEditableHint": "Somente figuras geradas por script permitem editar seus objetos",
-    "locateEditable": "Selecionar uma figura editável"
+    "locateEditable": "Selecionar uma"
   },
   "fastEdit": {
     "added": "Adicionado à prancheta: {{name}}",
@@ -374,6 +374,7 @@
     "untitled": "Layout sem título"
   },
   "history": {
+    "setPageView": "Alterar exibição da tela",
     "setFrameStyleTokens": "Editar variáveis de estilo do quadro",
     "setStyleTokens": "Editar variáveis de estilo",
     "addArrow": "Adicionar seta",
@@ -668,6 +669,7 @@
     "widthPrefix": "L "
   },
   "panelBadge": {
+    "tunePreview": "Prévia, não aplicada",
     "approxPreview": "Pré-visualização aproximada",
     "approxPreviewHint": "Por enquanto, é exibida a figura original do disco — as alterações na figura ainda não aparecem.",
     "error": "Falha na renderização",
@@ -823,7 +825,7 @@
   },
   "runtimePanel": {
     "placeholder": "Figura gerada por um script",
-    "placeholderHint": "Clique duas vezes para editar — isso executa {{script}} para gerá-la novamente"
+    "placeholderHint": "Clique duas vezes para editar"
   },
   "scan": {
     "line": {
@@ -877,7 +879,7 @@
     "projectFailed": "Não foi possível salvar {{file}} no projeto: {{reason}}",
     "projectBindingUnavailable": "O vínculo com o arquivo do projeto não foi confirmado, por isso nenhum arquivo nomeado foi gravado desta vez. Suas alterações continuam neste computador; tente novamente ou reabra o layout.",
     "projectBindingSuperseded": "{{file}} foi gravado, mas o destino do próximo salvamento não foi confirmado. Qualquer destino escolhido depois será mantido. Reabra este layout antes de salvar novamente.",
-    "projectSkipped": "{{file}} não foi gravado no projeto: você trocou de layout ou de projeto depois de clicar em “Salvar”. Volte a esse layout e salve novamente.",
+    "projectSkipped": "{{file}} não foi salvo. Volte a esse layout e salve novamente.",
     "reloadFailed": "Não foi possível ler a versão do disco",
     "skippedSwitched": "Você trocou de layout ou de projeto depois de clicar em “Salvar”, por isso nada foi gravado no projeto. Volte a esse layout e salve novamente."
   },
@@ -927,7 +929,6 @@
     "scriptErrorAt": "{{error}} (linha {{line}})",
     "syntaxError": "O script contém um erro de sintaxe",
     "syntaxErrorAt": "O script contém um erro de sintaxe",
-    "runtimeNamesNote": "Os nomes das saídas só aparecem após a execução.",
     "starting": "Iniciando o ambiente de renderização…",
     "viewResults": "Ver figuras capturadas",
     "groupInfraName": "Scripts de ferramentas e configuração",
@@ -1016,9 +1017,9 @@
     "welcomeTitle_one": "Esta pasta contém {{count}} figura",
     "welcomeTitle_many": "Esta pasta contém {{count}} figuras",
     "welcomeTitle_other": "Esta pasta contém {{count}} figuras",
-    "welcomeNote_one": "Adicione-as à prancheta para organizá-las e editá-las. {{count}} figura ainda não gerada será desenhada em segundo plano.",
-    "welcomeNote_many": "Adicione-as à prancheta para organizá-las e editá-las. {{count}} figuras ainda não geradas serão desenhadas em segundo plano.",
-    "welcomeNote_other": "Adicione-as à prancheta para organizá-las e editá-las. {{count}} figuras ainda não geradas serão desenhadas em segundo plano.",
+    "welcomeNote_one": "{{count}} figura ainda não gerada será desenhada em segundo plano.",
+    "welcomeNote_many": "{{count}} figuras ainda não geradas serão desenhadas em segundo plano.",
+    "welcomeNote_other": "{{count}} figuras ainda não geradas serão desenhadas em segundo plano.",
     "welcomeAddAll": "Adicionar todas à prancheta",
     "welcomeOpen": "Abrir",
     "welcomeChoose": "Escolher figuras…",
@@ -1104,7 +1105,7 @@
     "journalMismatch": "Ajustes com base no registro de {{journal}}: {{count}}",
     "journalAdjust": "Ajustar com base no registro",
     "journalAnnotation": "Texto da prancheta",
-    "journalAdjusted": "Estilo ajustado com base no registro de {{journal}}. É possível desfazer.",
+    "journalAdjusted": "Ajustado com base no registro de {{journal}}. É possível desfazer.",
     "journalRetry": "Tentar novamente",
     "journalProp": {
       "fontsize": "tamanho",
@@ -1917,7 +1918,6 @@
     },
     "progress": "Em andamento",
     "convert": {
-      "taskTitle": "Versão editável",
       "round": "Rodada {{n}}",
       "steps": {
         "read": "Ler o script original",
@@ -2086,6 +2086,8 @@
       }
     },
     "aiFix": {
+      "envClearTitle": "Limpar as variáveis de ambiente dos scripts deste projeto? Vale para todas as próximas execuções e é possível desfazer.",
+      "envTitle": "Definir variáveis de ambiente para os scripts deste projeto? Valem para todas as próximas execuções e é possível desfazer.",
       "taskTitle": "Correção com IA",
       "round": "Rodada {{n}}",
       "steps": {
@@ -2269,7 +2271,7 @@
     "selectAll": "Selecionar tudo",
     "rulers": "Réguas",
     "grid": "Grade",
-    "safeArea": "Área de segurança"
+    "safeArea": "Margem de segurança"
   },
   "restore": {
     "autoAdopted": "Layout “{{name}}” encontrado neste computador e aberto",
@@ -2403,9 +2405,6 @@
     "stepData": "Colar os dados",
     "stepSeries": "Escolher as linhas a recalcular",
     "stepAxes": "Corresponder aos eixos originais",
-    "columnsFound_one": "{{count}} linha · {{columns}}",
-    "columnsFound_many": "{{count}} linhas · {{columns}}",
-    "columnsFound_other": "{{count}} linhas · {{columns}}",
     "to": "a",
     "more": "Mais configurações",
     "tag": {
@@ -2417,14 +2416,10 @@
       "axis": "Eixo"
     },
     "pickColumn": "Escolha uma coluna",
-    "axesHint": "Digite os valores de escala nas duas extremidades de cada eixo do original",
-    "axesRead": "Lido do gráfico original — basta conferir",
     "axesReadOne": "Eixo {{read}} lido do original; preencha os valores de escala do eixo {{todo}}",
     "otherMarks": "Outras marcas",
     "pasteFirst": "Cole os dados primeiro",
-    "previewNeeds": "Cole os dados e escolha as colunas X e Y primeiro",
-    "previewHere": "Preencha o lado direito e clique em “Pré-visualizar” para comparar aqui",
-    "previewReady": "Clique em “Pré-visualizar” para comparar aqui"
+    "previewNeeds": "Cole os dados e escolha as colunas X e Y primeiro"
   },
   "dataDrawer": {
     "count_one": "{{count}} arquivo de dados",
@@ -2464,7 +2459,7 @@
       "fit": "Ajustar ao conteúdo"
     },
     "previewTitle": "Layout automático",
-    "previewBody": "Organiza as figuras, alinha os eixos e uniformiza os tamanhos de fonte. Disponível no {{pro}}.",
+    "previewBody": "Organiza as figuras, alinha os eixos e uniformiza os tamanhos de fonte.",
     "learnPro": "Saiba mais sobre o {{pro}}",
     "widthLockedTip": "Ao manter o tamanho da prancheta, a largura acompanha a prancheta",
     "gutterTip": "Arraste para ajustar as proporções"

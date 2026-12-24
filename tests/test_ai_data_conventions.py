@@ -8,6 +8,7 @@ import math
 import pytest
 
 from tavotto.engine import ai_data_conventions as C
+from tests.test_ai_data_err_column import candidates, codes as picked
 from tests.test_ai_data_propose import commit, project, propose  # noqa: F401
 
 
@@ -262,3 +263,28 @@ def test_a_temperature_series_is_coloured_in_order(project):
         "YLABEL = 'Intensity (a.u.)'" in script
         and "YLABELS = ['150 C', '175 C', '200 C']" in script
     )
+
+
+def test_an_impedance_table_judged_as_two_measurements_still_gets_a_scatter(tmp_path):
+    """横轴判为测量值（`x_measure`）时折线拿掉；回归直线本来就不配阻抗谱——仍要留一张散点，不能零备选。"""
+    arc = [(12 - 10 * math.cos(a / 10), 10 * math.sin(a / 10)) for a in range(1, 31)]
+    rows = [["Zreal", "Zimag"], *([round(a, 3), round(b, 3)] for a, b in arc)]
+    res = candidates(tmp_path, rows, picks={"y": "Zimag", "x_measure": "Zreal"})
+    assert picked(res) == ["scatter"]
+
+
+@pytest.mark.parametrize(
+    "units, ylabel, names",
+    [
+        ("s,mA,mA", "Current (mA)", ["A", "B"]),
+        ("s,mA,", "Current", ["A (mA)", "B"]),
+    ],
+)
+def test_short_legend_names_keep_the_units_row(project, units, ylabel, names):
+    _m, client, figs, _s = project
+    (figs / "data").mkdir(exist_ok=True)
+    lines = ["Time,A Current,B Current", units, *(f"{t},{t + 1},{2 * t + 3}" for t in range(12))]
+    (figs / "data" / "t.csv").write_text("\n".join(lines) + "\n", encoding="utf-8")
+    _codes, _y, script = drawn(client, figs)
+    assert f"YLABEL = {ylabel!r}" in script
+    assert f"YLABELS = {names!r}" in script

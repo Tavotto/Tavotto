@@ -50,13 +50,15 @@ export function stackPlaces(sizes: { w: number; h: number }[], expanded: boolean
 
 const TIMERS = [statusDismissTimer, hintDismissTimer, adoptedDismissTimer, autofillDismissTimer]
 
-export function useToastStack(rail: RefObject<HTMLElement | null>) {
+/** `under`：对话框开着时留在遮罩下面的那条画布轨。上面的一叠搬走了，它要自己重排，否则还按「垫在后面」淡着内容，只剩一枚空壳 */
+export function useToastStack(rail: RefObject<HTMLElement | null>, under?: RefObject<HTMLElement | null>) {
   const [expanded, setExpanded] = useState(false)
   const inside = useRef(false)
   const leaving = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
 
   const place = useCallback(() => {
-    const open = [...(rail.current?.querySelectorAll<HTMLElement>('[data-toast-layout][data-state="open"]') ?? [])].sort(
+    const arrange = (box: HTMLElement | null | undefined, expanded: boolean) => {
+    const open = [...(box?.querySelectorAll<HTMLElement>('[data-toast-layout][data-state="open"]') ?? [])].sort(
       (a, b) => Number(b.style.order) - Number(a.style.order),
     )
     const places = stackPlaces(open.map((el) => ({ w: el.offsetWidth, h: el.offsetHeight })), expanded)
@@ -69,7 +71,10 @@ export function useToastStack(rail: RefObject<HTMLElement | null>) {
       el.dataset.stack = expanded || depth === 0 ? 'front' : 'back'
     })
     return open.length
-  }, [rail, expanded])
+    }
+    arrange(under?.current, false)
+    return arrange(rail.current, expanded)
+  }, [rail, under, expanded])
 
   // 每次渲染后重排：条数、文案、先后都可能变了
   useLayoutEffect(() => {

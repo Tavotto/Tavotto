@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { cn } from '@/lib/utils'
 import { useTranslation } from 'react-i18next'
 import { useEnvStore } from '@/store/envStore'
 import { useDepRepairStore } from '@/store/depRepairStore'
@@ -175,7 +176,7 @@ export function EngineEnvironmentCard({ compact }: { compact?: boolean }) {
       <InterpreterRow />
       {/* 项目里有自己的 Python 环境、用户还没决定时的一句话 + 一个主按钮（ADR 0114，T05） */}
       <div className="empty:hidden">
-        <EnvironmentAdviceRow />
+        <EnvironmentAdviceRow grouped />
       </div>
       {env.ok && env.project?.open && env.project.source === 'managed_project_env' && <ManagedEnvironmentRow />}
       {env.ok && <WorkdirRow />}
@@ -346,17 +347,20 @@ function InterpreterRow() {
  * （`recommended_id`）、谁锁着（`decision.locked_by`）。这里**不自写「能不能跑」的判据**——点「使用它」时后端
  * 现场检查所选的环境，环境起不来 / 在这期间被重建会带着稳定 code 回来，原样翻成一句话。
  */
-function EnvironmentAdviceRow() {
+function EnvironmentAdviceRow({ grouped = false }: { grouped?: boolean }) {
   useTranslation('errors')
   const { env, adoptCandidate, setProjectPython } = useEnvStore()
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const rec = env?.project?.recommendation
   if (!rec) return null
+  // 在设置组里：分隔线与内边距由组给，问句与按钮同一行；在卡片里仍是正文下面、用一条线隔开的一段
+  const box = grouped ? 'flex min-h-7 flex-wrap items-center gap-x-6 gap-y-1.5' : 'mt-1.5 flex flex-col gap-1.5 border-t border-border pt-1.5'
+  const question = grouped ? 'min-w-48 flex-1 text-base leading-5 text-ink' : 'text-xs text-ink-2'
   const hasProjectEnv = rec.candidates.some((c) => c.scope === 'project')
   if (rec.decision.locked_by && hasProjectEnv) {
     return (
-      <p className="mt-1.5 border-t border-border pt-1.5 text-xs leading-relaxed text-ink-3" data-env-advice-locked>
+      <p className={cn('text-xs leading-relaxed text-ink-3', !grouped && 'mt-1.5 border-t border-border pt-1.5')} data-env-advice-locked>
         {en('envAdviceLocked')}
       </p>
     )
@@ -375,8 +379,8 @@ function EnvironmentAdviceRow() {
       confirming && rec.decision.consent === 'legacy_auto' ? rec.candidates.find((c) => c.current) : undefined
     if (!current) return null
     return (
-      <div className="mt-1.5 flex flex-col gap-1.5 border-t border-border pt-1.5" data-env-advice-legacy>
-        <span className="text-xs text-ink-2">
+      <div className={box} data-env-advice-legacy>
+        <span className={question}>
           {en('envAdviceLegacy', { name: current.python_relative || current.name || current.id })}
         </span>
         <div className="flex flex-wrap items-center gap-1.5">
@@ -384,15 +388,15 @@ function EnvironmentAdviceRow() {
             {en('envAdviceConfirm')}
           </Button>
         </div>
-        {error && <p className="text-xs text-danger">{error}</p>}
+        {error && <p className="basis-full text-xs text-danger">{error}</p>}
       </div>
     )
   }
   const pick = rec.candidates.find((c) => c.id === rec.recommended_id)
   if (!pick) return null
   return (
-    <div className="mt-1.5 flex flex-col gap-1.5 border-t border-border pt-1.5" data-env-advice>
-      <span className="text-xs text-ink-2">
+    <div className={box} data-env-advice>
+      <span className={question}>
         {/* 项目内的环境给项目相对路径；没有就用线索里的名字 */}
         {en('envAdviceAsk', { name: pick.python_relative || pick.name || pick.id })}
       </span>
@@ -406,14 +410,14 @@ function EnvironmentAdviceRow() {
       </div>
       {/* 这个环境对脚本要的库的覆盖度（后端 `candidate.coverage.detail`，只有检查过才有）：每个 detail 码一句人话，默认收起 */}
       {(pick.coverage?.detail?.length ?? 0) > 0 && (
-        <Details className="text-xs text-ink-3" data-env-advice-coverage>
+        <Details className="basis-full text-xs text-ink-3" data-env-advice-coverage>
           <Summary className="text-ink-2">{en('repairDetails')}</Summary>
           <div className="mt-1">
             <CoverageDetailList detail={pick.coverage?.detail} />
           </div>
         </Details>
       )}
-      {error && <p className="text-xs text-danger">{error}</p>}
+      {error && <p className="basis-full text-xs text-danger">{error}</p>}
     </div>
   )
 }

@@ -7,7 +7,7 @@ import pytest
 
 from support.origin_http import post_origin_binding, worksheet_tsv
 from tavotto import app
-from tavotto.engine import opju, originchart, originplotorder, originwrite
+from tavotto.engine import opju, originchart, originplotorder, originreports, originwrite
 from test_chart_native_api import _element, _values, project as _native_project
 from test_origin_chart import ENGINE
 from test_origin_plot_visibility import IRIS, _open, _save, _view
@@ -41,6 +41,26 @@ def _ranks(view):
         name: _values(_element(view, "axes_0." + name))["zorder"]
         for name in [*(f"lines_{i}" for i in range(6)), "fill_0"]
     }
+
+
+def test_ranked_curves_keep_the_fit_table_below_the_legend(project, monkeypatch):
+    client, _ = project
+    table = originreports.ReportTable(
+        "Stats",
+        (0.12, 0.2),
+        (860, 220),
+        (0, 1),
+        True,
+        {"Stats_A": ["R2"], "Stats_B": [0.97]},
+        [1, 1],
+        None,
+        [],
+    )
+    monkeypatch.setattr(originreports, "read_tables", lambda *a, **kw: ([table], False))
+    panel = _open(client, IRIS.read_bytes(), "fit")
+    _, view, _ = _edit(client, panel, ("lines_5", "zorder", 1))
+    ids = [el.get("id") for el in ET.fromstring(view["svg"]).iter()]
+    assert ids.index("axes_0.lines_5") < ids.index("axes_0.tables_0") < ids.index("axes_0.legend")
 
 
 def test_fit_goes_behind_the_points_and_returns_with_original_ids(project):

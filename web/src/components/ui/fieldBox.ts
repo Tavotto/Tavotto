@@ -11,13 +11,14 @@ import { cn } from '@/lib/utils'
  * 「框」是一块比面板深一级的底（`field`，对白 1.14:1），静态无边线（2026-09-15 参考 Codex 设置页的
  * 输入框，用户拍板「普通输入框稍微换一个颜色就可以了」）；hover 底再深一档；**聚焦 / 打开才是不透明
  * accent 边**——3:1 由它承担。边线常驻透明 1px，聚焦不改盒子尺寸。同一天先试过再加一层内阴影的
- * 「凹面」，用户看过对比后取消，只留颜色。TextInput / TextArea / NumberField / Select / SearchInput /
+ * 「凹面」，用户看过对比后取消，只留颜色；2026-12-23 随按钮材质改回一线极淡的微凹（`field-well`，用户看过前后对比后批准），
+ * 力度只在 index.css 的 `--field-well`。TextInput / TextArea / NumberField / Select / SearchInput /
  * PickerTrigger 都从这里取，不各写一遍；改图助手的输入框是浮在对话流上的玻璃，另一副（AiPanel）。
  */
 export const FIELD_BOX = cn(
   // 框里的值是「要读的字」：12px（正文档），标签 / caption / meta 留 11px（2026-09-14 审计分歧 1，用户拍板试 12）。
   // 圆角默认 sm（6px，28px 高输入框的精密仪器比例，避免半胶囊发泡感）；坐在胶囊（单行浮动条，祖先带 `data-capsule`）里换成全圆
-  'rounded-sm in-data-capsule:rounded-full border border-border/65 bg-field text-sm text-ink transition-colors duration-fast',
+  'rounded-sm in-data-capsule:rounded-full border border-border/65 bg-field field-well text-sm text-ink transition-colors duration-fast',
   'hover:border-border hover:bg-field-hover',
 )
 /**

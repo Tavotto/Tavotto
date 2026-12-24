@@ -70,3 +70,8 @@ order: 120
 - 刻度与边框都是「写进 cfg 再整体重建」，没表态 = 脚本原样
 - 单条刻度文字冻结整条轴、序号越界抛异常
 - spines 端点取 `Spine.get_path()` 不用 `get_window_extent`
+- **刻度文字的原样逐条记（2026-12-23）**：`tick_params` 一次写满主次两档的每一条，脚本却可能给某一条单独设过样式。
+  颜色 / 字号 / 旋转 / 字体的原样由 `tickmodel._tick_label_param` 逐条、逐侧、连 tick kw 一起记，还原走 `RESTORE`，不许拿
+  第一条的值再 `tick_params` 写回去。色条的 `tick_color` / `tick_fontsize` 写的是同一批刻度，共用这一份；刻度组若已先被改过，
+  色条借它采下的原样（`_tick_aligned`）。这几条 getter 给的是原样、不是当前值，manifest 显示当前值另有读法。
+  看护 `tests/test_undo_tick_labels_and_arrow_paint.py` 的 `one-*` 序列。

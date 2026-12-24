@@ -1,3 +1,4 @@
+import { fieldVisible } from './presentation/registry'
 import { useCallback, useEffect, useRef } from 'react'
 import { beginElementPreview, commitElementPreview } from '@/canvas/elementPreview'
 import { flushRender } from '@/store/renderScheduler'
@@ -116,6 +117,8 @@ export interface ElementWriter {
   /** manifest 里有没有这条属性——没有就不该画出对应控件 */
   fieldOf: (prop: string) => EditableField | undefined
   has: (prop: string) => boolean
+  /** 有这个字段，且此刻改了起作用（展示注册表的 `visibleWhen`） */
+  shown: (prop: string) => boolean
   /** 连续型写入（数字 scrub、取色）：整轮压成一条历史 + 一次定稿渲染 */
   write: (prop: string, value: unknown, immediate?: boolean) => void
   /** 离散动作（开关、下拉、点一下的按钮）：当场收尾 */
@@ -174,6 +177,13 @@ export function useElementWriter(panel: PanelObject, element: ManifestElement): 
     readScript,
     fieldOf,
     has: (prop) => !!rawField(prop),
+    shown: (prop) =>
+      !!rawField(prop) &&
+      fieldVisible(role, prop, {
+        read,
+        isOverridden: (p) => !!readPanelOverride(panel, gid, p),
+        field: rawField,
+      }),
     write,
     writeOnce,
     endGesture: gesture.end,

@@ -43,8 +43,8 @@ it('圆点是唯一的颜色：danger / warn 的圆点染色，quiet 灰；字�
   ])
   for (const c of chips) {
     expect(c.className).not.toMatch(/text-(danger|warn)|bg-(danger|warn)/)
-    expect(c.className).toContain('rounded-full')
-    expect(c.className).toContain('h-6.5')
+    // 点不了的只是状态：不垫底色
+    expect(c.className).not.toMatch(/\bbg-|rounded-full/)
     expect(c.querySelector('.tabular-nums')!.textContent).toMatch(/^\d+$/)
   }
   // 没有 onClick = 只读，不是按钮
@@ -60,6 +60,7 @@ it('有 onClick 是按钮；pressed 给 aria-pressed；hideLabel 把文字留给
   )
   const b = host.querySelector<HTMLButtonElement>('button[data-count-chip]')!
   expect(b.getAttribute('aria-pressed')).toBe('true')
+  expect(b.className).toContain('rounded-full')
   expect(b.querySelector('[data-lead]')).not.toBeNull()
   expect(b.querySelector('.sr-only')!.textContent).toBe('警告')
   act(() => b.click())

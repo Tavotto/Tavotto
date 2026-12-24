@@ -30,10 +30,10 @@ _FRAME_KEYS = {"kind", "name", "title", "at_mm", "size_mm", "fill", "color", "st
 #: 调用回结构化 `pro_required`。位置用画布毫米（`at_mm`，框内条目也是画布毫米，没有「局部坐标」概念）。
 ITEMS_DOC = (
     "示意图框：frame {name, title?, at_mm: [x, y], size_mm: [w, h], fill?}（一个带名字的组 + 一个外框形状；一个 add 最多一个）；"
-    "示意图里的东西（细胞、分子、器件、仪器……）用 shape、arrow、text、connector 这些原生条目拼，没有预制图元。"
+    "示意图里的东西（细胞、分子、器件、仪器……）用 curve、shape、arrow、text、connector 这些原生条目拼，没有预制图元。"
     "同一个 add 里的箭头 / 文字 / 形状可以用 `item` 锚点贴到示意图框或别的条目上（{anchor: {item: {name: 条目的 name, point: nw|n|ne|w|center|e|sw|s|se}}, offset_mm?}）；"
     "文字不能压在别的对象上，要贴着放；含示意图框的 add 最多 80 条（其余 12 条）。"
-    "箭头 / 文字 / 形状 / 括号 / 外框可带 frame（框的 name）/ block（框下的结构块名）进同一个示意图框；位置全锚在框或框内条目上的，frame 可省，自动归入（frame: null = 不归）。"
+    "箭头 / 文字 / 形状 / 曲线 / 括号 / 外框可带 frame（框的 name）/ block（框下的结构块名）进同一个示意图框；位置全锚在框或框内条目上的，frame 可省，自动归入（frame: null = 不归）。"
     "名字由引擎按「角色 + 身份」生成并固化，同批重名自动加序号；落地后过可编辑性核对，不过整批不落地（not_editable）。"
 )
 
@@ -128,6 +128,12 @@ def _opted_out(it: dict) -> bool:
     return "frame" in it and it["frame"] is None and "block" not in it
 
 
+def _base_name(name: str, repeats: set[str]) -> str:
+    """`颗粒 3`（批量重复里的第 3 个）→ `颗粒`；别的名字原样。"""
+    head, _, k = name.rpartition(" ")
+    return head if head in repeats and k.isdigit() else name
+
+
 def _item_refs(it: dict) -> list[tuple] | None:
     """条目所有位置锚点（`at` / `from` / `to` / `between`，`box` 的 `fit`）指到的 `(item 名, 方位点, 偏移)`，按出现顺序（`fit` 没有方位点 / 偏移，给 None）；
     有任何一个位置不是 `item` 锚点（子图 / 图内元素 / 数据点 / 写坏了）或根本没有位置 = None（这样的条目不自动归框）。"""
@@ -154,6 +160,9 @@ def _item_refs(it: dict) -> list[tuple] | None:
         anchor = pos.get("anchor") if isinstance(pos, dict) else None
         if not one(anchor, pos):
             return None
+    rep = it.get("repeat")
+    if isinstance(rep, dict) and isinstance(rep.get("along"), str):  # 沿着谁排，就跟着谁归框
+        refs.append((rep["along"], None, None))
     if "fit" in it:
         if not isinstance(it["fit"], list):
             return None
@@ -194,15 +203,22 @@ def _canvas_frame_title(outline: dict) -> str:
     return gname or str(outline.get("name") or "")
 
 
-def canvas_group_fields(outline: dict) -> dict:
-    """进了画布上已有的框，新对象带的组字段：沿用外框线自己的组链与组名（不新铸组）。"""
+def canvas_group_fields(outline: dict, own: dict | None = None) -> dict:
+    """进了画布上已有的框，新对象带的组字段：沿用外框线自己的组链与组名（不新铸组）。
+    `own` = 新对象：它自己已经在一个组里（批量重复）时，那个组接在外框线的组下面。"""
+    chain = [g for g in agentobjects._group_path_of(outline)]  # noqa: SLF001
+    names = copy.deepcopy(outline.get("groupNames") or {})
+    if own and own.get("groupId"):
+        chain.append(own["groupId"])
+        names.update(own.get("groupNames") or {})
+        return {"groupId": chain[-1], "groupPath": chain, "groupNames": names}
     out: dict = {}
     if outline.get("groupId"):
         out["groupId"] = outline["groupId"]
     if outline.get("groupPath"):
         out["groupPath"] = list(outline["groupPath"])
-    if outline.get("groupNames"):
-        out["groupNames"] = copy.deepcopy(outline["groupNames"])
+    if names:
+        out["groupNames"] = names
     return out
 
 
@@ -236,6 +252,9 @@ def infer_membership(
     where: dict[str, dict] = {}  # 跨批：已归入某个画布框的本批条目名 → 外框线
     declared: set[str] = set()  # 已声明的本批条目名（同名时本批优先于画布）
     out = list(items)
+    repeats = {
+        str(it.get("name")) for it in items if isinstance(it, dict) and it.get("repeat") is not None
+    }
     for n, it in enumerate(items):
         if not isinstance(it, dict):
             continue
@@ -249,6 +268,7 @@ def infer_membership(
                 name
             )  # 显式归框的免费条目也是成员：锚在它上面的条目跟着归（几何以显式归属为准）
         refs = None if ("frame" in it or "block" in it) else _item_refs(it)
+        refs = [(_base_name(r[0], repeats), *r[1:]) for r in refs] if refs else refs
         if isinstance(name, str) and refs:
             if frames:
                 if all(
@@ -437,6 +457,15 @@ def anchor_boxes(prep: Prepared) -> dict:
     return out
 
 
+def spread_repeats(prep: Prepared, member_of: dict[str, str]) -> None:
+    """批量重复的条目落成很多个对象：每个成员跟着条目进同一个框 / 块（条目自己没有对象）。"""
+    for local, name in member_of.items():
+        if name in prep.free_groups:
+            prep.free_groups[local] = list(prep.free_groups[name])
+        if name in prep.canvas_members:
+            prep.canvas_members[local] = prep.canvas_members[name]
+
+
 def place_free_groups(prep: Prepared, free_objects: list[dict], locale: str = "zh") -> list[dict]:
     """免费条目求解出来的对象按条目名进框 / 块（名字链形态的 `groupPath`，之后和框线一起交给 `agentobjects` 铸 id）；
     进了框而没有名字的，按「角色 + 身份」补名字（文字用它的内容，其余用条目名；同批重名加序号）。"""
@@ -447,9 +476,11 @@ def place_free_groups(prep: Prepared, free_objects: list[dict], locale: str = "z
         if not chain and o.get("id") not in prep.canvas_members:
             out.append(o)
             continue
-        new = (
-            {**o, "groupPath": list(chain)} if chain else dict(o)
-        )  # 画布上的框：组沿用，铸 id 之后再挂
+        new = dict(o)  # 画布上的框：组沿用，铸 id 之后再挂
+        # 批量重复自带一个组：接在框 / 块下面，组名照对象的命名规矩
+        own = [mechgroup.name_for(str(o.get("type")), g, loc) for g in o.get("groupPath") or []]
+        if chain or own:
+            new["groupPath"] = [*(chain or []), *(g for g in own if g not in (chain or []))]
         if not (isinstance(o.get("name"), str) and o["name"].strip()):
             ident = (
                 str(o.get("text"))[:24]

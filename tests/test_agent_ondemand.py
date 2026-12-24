@@ -56,7 +56,7 @@ class Engine:
     def __init__(self):
         self.calls: list[tuple[str, dict]] = []
 
-    def tool(self, spec: C.ToolSpec, *, big: int = 0) -> od.OnDemandTool:
+    def tool(self, spec: C.ToolSpec, *, big: int = 0, card: bool = False) -> od.OnDemandTool:
         def run(args: dict):
             self.calls.append((spec.name, args))
             return True, f"ran {spec.name}", ""
@@ -70,6 +70,7 @@ class Engine:
                 "required": ["q"],
             },
             run,
+            card=(lambda args, _ctx: od.Confirm(dict(args), lambda c: run(c))) if card else None,
         )
 
 
@@ -152,19 +153,27 @@ class TestParent:
         """ADR §五：对外动作每次都问，没有「本会话不再问」。判据 = 引擎侧 run 被调的次数。"""
         s = od.Session("figure_edit")
         od.handle(s, _req("more_tools", "load", {"group": "review"}))
-        reply, _ = od.handle(s, _req("send_note", "call", {"q": "hi"}))
-        assert reply["code"] == "confirmation_required" and engine.calls == []
-        asked: list[str] = []
+        asked: list[dict] = []
 
-        def confirm(spec, args):
-            asked.append(spec.name)
-            return len(asked) == 1  # 第一次点头，第二次拒绝
+        def confirm(card):
+            asked.append(card.card)
+            if len(asked) == 1:  # 第一次点头，第二次拒绝
+                return card.execute(card.card)
+            return False, "declined", "declined"
+
+        # 给不出卡的对外工具：有没有确认回调都不执行
+        for confirm_ in (None, confirm):
+            reply, _ = od.handle(s, _req("send_note", "call", {"q": "hi"}), confirm=confirm_)
+            assert reply["code"] == "confirmation_required" and engine.calls == []
+        od.register(engine.tool(engine.specs["send_note"], card=True))
+        reply, _ = od.handle(s, _req("send_note", "call", {"q": "hi"}))
+        assert reply["code"] == "confirmation_required" and engine.calls == [] and not asked
 
         r1, f1 = od.handle(s, _req("send_note", "call", {"q": "a"}, "r5"), confirm=confirm)
         r2, _ = od.handle(s, _req("send_note", "call", {"q": "b"}, "r6"), confirm=confirm)
         assert r1["ok"] and f1["outcome"] == "ok"
-        assert r2["code"] == "confirmation_required"
-        assert asked == ["send_note", "send_note"], "同一个动作第二次仍要问"
+        assert r2["code"] == "declined"
+        assert asked == [{"q": "a"}, {"q": "b"}], "同一个动作第二次仍要问"
         assert engine.calls == [("send_note", {"q": "a"})]
 
     def test_an_engine_crash_becomes_a_stable_code(self, engine, monkeypatch):

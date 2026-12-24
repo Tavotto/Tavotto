@@ -565,3 +565,12 @@ Codex / Claude Code 等经插件工具 `tavotto_data_prepare` 整理数据。与
 * 订阅 CLI 此前丢弃全部输出，现在在内存里留最后一段话（`AgentDefinition.prepare_said`），与内置循环一样作为文字事件进对话记录；仍不当结论、不入日志。助手的「从数据出图」不取。
 
 看护 `tests/test_ai_data_prepare_cli.py`、`tests/test_ai_data_prepare_dialogue.py`。
+
+## 修订（2026-12-23）：「发送给 AI 的内容」一律默认收起
+
+维护者看真页面后定：浮层自己打开会盖住下面的选项，「这里不要默认展开」。取代 2026-12-04 的「第一次自动展开」与 2026-12-08 的「外发说明保持可见」：
+
+* 第一次看到、自动启动的整理、手动发送，都只留输入框下那一行入口（锁 + 「发送给 AI 的内容」），点了才展开。已批的三句原文一字未动。
+* 「看过没有」的本机记忆（`prepareNoticeStore`）没有用处了，删掉；旧机器上留下的 `tavotto.data-prepare-notice` 键不再读，无害。
+
+看护 `prepareNotice.test.tsx`、`prepareAutoStart.test.tsx`。

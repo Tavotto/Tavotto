@@ -733,3 +733,20 @@ class TestFallbackSpecParsing:
             ("openai-responses", "https://api.example.test/v1"),
             ("anthropic", "https://api.example.test"),
         ]
+
+
+@pytest.mark.parametrize(
+    "error",
+    [
+        {"message": "Unknown parameter: 'tools[0].strict'.", "param": "tools[0].strict"},
+        {"message": "Unrecognized field", "loc": ["body", "tools", 0, "strict"]},
+    ],
+)
+def test_a_gateway_that_refuses_strict_gets_the_tools_without_it(error):
+    sent = {"model": "m", "tools": [{"name": "a", "strict": False}, {"type": "web_search"}]}
+    adj = fallback.FieldAdjuster("openai-responses")
+    assert adj.consider(400, json.dumps({"error": error}).encode(), sent)
+    assert adj.apply(dict(sent))["tools"] == [{"name": "a"}, {"type": "web_search"}]
+    assert not adj.consider(400, json.dumps({"error": error}).encode(), sent)  # 只试一次
+    other = fallback.FieldAdjuster("openai-responses")
+    assert not other.consider(400, b'{"error": {"message": "be more strict about input"}}', sent)

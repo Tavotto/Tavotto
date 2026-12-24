@@ -49,6 +49,7 @@ import {
 import { useScriptLibraryStore } from '@/store/scriptLibraryStore'
 import { useProjectStore } from '@/store/projectStore'
 import { useAiStore } from '@/store/aiStore'
+import { useAgentConfirmStore } from '@/store/agentConfirmStore'
 import { useEnvStore } from '@/store/envStore'
 import { useRenderStore } from '@/store/renderStore'
 import { useRuntimeAssetStore } from '@/store/runtimeAssetStore'
@@ -869,6 +870,16 @@ describe('AI 修改之后（ADR 0041）', () => {
     markStale.mockRestore()
   })
 
+  it('做成过对外动作：完成提示与状态行同一句', () => {
+    handleServerEvent(
+      ev({
+        kind: 'ai.done', pj: 'p1', session: 's1', status: 'done', changed: false, diff: '',
+        script: 'fig1.py', task: { outward: ['reply_sent'] },
+      }),
+    )
+    expect(useUiStore.getState().status).toMatchObject({ values: { text: '已完成，发送了回复' } })
+  })
+
   it('watcher 发的 panel.file_changed（没有 reason）照旧提示「脚本已更新」', () => {
     seed([panelObj('p1', 'Fig1.pdf', { script: 'fig1.py' })])
     handleServerEvent(ev({ kind: 'panel.file_changed', pj: 'p1', scripts: ['fig1.py'], stems: ['Fig1'] }))
@@ -1188,6 +1199,35 @@ describe('useServerEvents 的 SSE 重连回调', () => {
     act(() => onEvent(ev({ kind: 'project.error', pj: 'p1', code: '', recovered: true, seq: 1 })))
     expect(useUiStore.getState().status).toBeNull()
     await act(async () => { root.unmount() })
+  })
+})
+
+describe('改图助手的确认卡与 SSE 重连', () => {
+  it('重连后重读正在等的那张卡（断线期间收卡的事件收不到）', async () => {
+    ;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
+    mockPanels.mockResolvedValue({ figures_dir: '/f', panels: [] } as never)
+    const sub = vi.mocked(subscribeEvents)
+    sub.mockClear()
+    const Probe = () => {
+      useServerEvents()
+      return null
+    }
+    const root = createRoot(document.createElement('div'))
+    await act(async () => { root.render(createElement(Probe)) })
+    const onOpen = sub.mock.calls.at(-1)![1]!
+    const refresh = vi.fn(async () => {})
+    const real = useAgentConfirmStore.getState().refresh
+    useAgentConfirmStore.setState({
+      refresh,
+      cards: { s1: { card: { id: 'cf_1' } as never, project: 'p1', busy: false } },
+    })
+    try {
+      await act(async () => { onOpen() })
+      expect(refresh).toHaveBeenCalledWith('s1', 'p1')
+    } finally {
+      useAgentConfirmStore.setState({ refresh: real, cards: {} })
+      await act(async () => { root.unmount() })
+    }
   })
 })
 

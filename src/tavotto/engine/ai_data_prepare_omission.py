@@ -1,12 +1,14 @@
 """整理出来的表有没有漏掉原表的数（ADR 0249 修订 2026-12-23）：脚本数错列号时整列的数会不见，而脚本自报的行数照样对得上。
 
 做法：原工作簿每一块里的数，与输出表里的数按出现次数比（忽略顺序，6 位有效数字）。只看**留下来最多的那一块**，并且它的数至少一半都在输出表里——
-求过均值、拟合、换过单位、取整过的表留不下几个数，不算；只取一块时别的块不算。脚本申报过丢掉的整行、连续编号列、同一个数的百分比写法也不算。
+求过均值、拟合、换过单位、取整过的表留不下几个数，不算；只取一块时别的块不算。脚本申报过丢掉的整行、连续编号列也不算。
+百分比的两种写法（`29%` / `0.29`）是同一个数，但要有依据才这样认（`_pay_percent`）：单凭差 100 倍不算，否则 0.29 nm 写成 29 nm 会没有提醒。
 只看事实、只报坐标与个数，不回显数据；判断不了一律回 None，绝不因为这一项让检查出错。只认 XLSX。
 """
 
 from __future__ import annotations
 
+import bisect
 import csv
 import math
 import re
@@ -43,9 +45,48 @@ def _key(cell: str) -> str | None:
     return f"{float(value) + 0.0:.6g}"
 
 
-def _scaled(key: str) -> tuple[str, str]:
+def _times(key: str, factor: float) -> str:
     v = float(key)
-    return f"{v * 100 + 0.0:.6g}", f"{v / 100 + 0.0:.6g}"
+    return f"{(v * factor if factor >= 1 else v / round(1 / factor)) + 0.0:.6g}"
+
+
+#: 列名里说「这一列是百分数」/「是 0–1 的比例」的写法。`95% CI`（数字后面的 %）、percentile、百分位数不是单位
+_PERCENT_NAME = re.compile(
+    r"(?<![0-9])(?<![0-9]\s)[%％]|percent(?!ile)|(?<![a-z])pct(?![a-z])|百分(?!位)", re.I
+)
+_FRACTION_NAME = re.compile(r"(?<![a-z])(?:fraction|proportion)(?!al)|比例|占比", re.I)
+_TRAILING_UNIT = re.compile(r"[\[(（【]([^\[\](（）)【】]+)[\])）】]\s*$|[/／]\s*([^/／\s]+)\s*$")
+_PERCENT_TEXT = re.compile(r"([-+]?[0-9]+(?:\.[0-9]+)?)\s*[%％]")
+
+
+def _says(text: str) -> str | None:
+    """这段列名 / 单位说的是什么：`percent`、`fraction`、`unit`（写明了别的单位），没说 = None。"""
+    t = text.strip()
+    m = _TRAILING_UNIT.search(t)
+    unit = (m.group(1) or m.group(2)).strip() if m else t
+    if _PERCENT_NAME.search(unit):
+        return "percent"
+    suffix = adf.unit_suffix(t)
+    # 整格只有一个字母时分不清是单位还是组名（`A`、`K`），不当单位
+    bare = m is None and len(unit) == 1
+    if (not bare and adf._unit_cell(unit)) or (
+        suffix is not None and adf.UNITS[suffix.group("unit")] != "%"
+    ):
+        return "unit"
+    if _PERCENT_NAME.search(t):
+        return "percent"
+    return "fraction" if _FRACTION_NAME.search(t) else None
+
+
+def _column_says(rows, numbers, merges, top: int, first: int, c: int) -> str | None:
+    """一列第一个数上方的字（列名、单位行、合并的组名），离数最近的先算。"""
+    for i in range(bisect.bisect_left(numbers, first) - 1, -1, -1):
+        if numbers[i] < top:
+            break
+        at = next((a for m, a, b in merges if m == numbers[i] and a <= c <= b), c)
+        if at < len(rows[i]) and (said := _says(rows[i][at])):
+            return said
+    return None
 
 
 def _counts(cells) -> bool:
@@ -66,11 +107,13 @@ def _heading_rows(book, index: int, region: str, filled: list[int]) -> set[int]:
 
 
 def _blocks(path: str):
-    """→ `[(工作表名, 首列, 首行, 末列, 末行, {(行号, 列): 键}), …]`"""
+    """→ `[(工作表名, 首列, 首行, 末列, 末行, {(行号, 列): 键}, {(行号, 列): 依据}), …]`；依据 = `format`（百分比格式的格子）
+    或 `_says` 的结果，没有的不列。"""
     out = []
     with xlsxread.XlsxBook(path) as book:
         for info in book.sheets:
-            rows = book.read(info.index)
+            shown = book.read(info.index, percent_cell=adf.NumberCell)
+            rows = [[getattr(x, "raw", x) for x in r] for r in shown]
             numbers = list(book.row_numbers)
             for r0, c0, r1, c1, _data in adf.xlsx_blocks(rows, numbers, book.merges):
                 filled = [
@@ -81,6 +124,7 @@ def _blocks(path: str):
                 region = f"{_ref((r0, c0))}:{_ref((r1, c1))}"
                 heading = _heading_rows(book, info.index, region, filled)
                 cells: dict[tuple[int, int], str] = {}
+                basis: dict[tuple[int, int], str] = {}
                 for c in range(c0, c1 + 1):
                     col = [
                         (n, k)
@@ -90,10 +134,21 @@ def _blocks(path: str):
                         and c < len(r)
                         and (k := _key(r[c])) is not None
                     ]
-                    if not _counts(col):
-                        cells.update({(n, c): k for n, k in col})
+                    if not col or _counts(col):
+                        continue
+                    cells.update({(n, c): k for n, k in col})
+                    said = _column_says(rows, numbers, book.merges, r0, col[0][0], c)
+                    if said:
+                        basis.update({(n, c): said for n, _k in col})
+                    basis.update(
+                        {
+                            (n, c): "format"
+                            for n, r in zip(numbers, shown)
+                            if (n, c) in cells and isinstance(r[c], adf.NumberCell)
+                        }
+                    )
                 if cells:
-                    out.append((info.name, c0, r0, c1, r1, cells))
+                    out.append((info.name, c0, r0, c1, r1, cells, basis))
     return out
 
 
@@ -101,7 +156,31 @@ def _ref(cell: tuple[int, int]) -> str:
     return f"{adf.col_letter(cell[1])}{cell[0]}"
 
 
-def _find(blocks, got: Counter, dropped: int) -> Missing | None:
+def _pay_percent(short: Counter, spare: Counter, cells, basis, out_says) -> None:
+    """换过百分比写法的数从 `short` 里划掉。原表的格子自己有依据就够：百分比格式、列名说是比例的只认 ×100，列名说是百分数的只认 ÷100；
+    原表没说时看输出那一列的名字；原表写明了别的单位（nm、mg…）就不认。"""
+    kinds: dict[str, Counter] = {}
+    for cell, k in cells.items():
+        if k in short:
+            kinds.setdefault(k, Counter())[basis.get(cell)] += 1
+    for k in list(short):
+        have = kinds.get(k, Counter())
+        up, down = _times(k, 100), _times(k, 0.01)
+        for n, other, said in (
+            (have["format"] + have["fraction"], up, None),
+            (have["percent"], down, None),
+            (have[None], up, "percent"),
+            (have[None], down, "fraction"),
+        ):
+            n = min(short[k], n, spare[other])
+            if said:
+                n = min(n, out_says[said][other])
+                out_says[said][other] -= n
+            short[k] -= n
+            spare[other] -= n
+
+
+def _find(blocks, got: Counter, dropped: int, out_says) -> Missing | None:
     total = sum(got.values())
     best = None
     for b in blocks:
@@ -111,17 +190,11 @@ def _find(blocks, got: Counter, dropped: int) -> Missing | None:
             best = (kept, b, src)
     if best is None:
         return None
-    kept, (sheet, c0, r0, c1, r1, cells), src = best
+    kept, (sheet, c0, r0, c1, r1, cells, basis), src = best
     if kept < KEPT_MIN or kept < KEPT_SHARE * sum(src.values()) or kept < OUT_SHARE * total:
         return None
     short = src - got
-    # 百分比两种写法（`29%` / `0.29`）是同一个数
-    spare = got - src
-    for k in list(short):
-        for other in _scaled(k):
-            n = min(short[k], spare[other])
-            short[k] -= n
-            spare[other] -= n
+    _pay_percent(short, got - src, cells, basis, out_says)
     short = +short
     if not short:
         return None
@@ -218,12 +291,25 @@ class Watch:
             if not self._blocks:
                 return None
             got: Counter = Counter()
+            out_says = {"percent": Counter(), "fraction": Counter()}
             with open(out_path, encoding="utf-8-sig", newline="") as fh:
                 rows = csv.reader(fh)
-                next(rows, None)
+                heads = [_says(h) for h in next(rows, None) or []]
                 for row in rows:
-                    got.update(k for cell in row if (k := _key(cell)) is not None)
-            return _find(self._blocks, got, sum(d["count"] for d in report["dropped"]))
+                    # 长表的单位写在旁边一列
+                    unit = "percent" if any(x.strip() in ("%", "％") for x in row) else None
+                    for j, cell in enumerate(row):
+                        said = (heads[j] if j < len(heads) else None) or unit
+                        # 读表模块给的百分比格子写进 CSV 是 `29%`：值是 29，写法自己就是依据
+                        if m := _PERCENT_TEXT.fullmatch(cell.strip()):
+                            cell, said = m.group(1), "percent"
+                        if (k := _key(cell)) is None:
+                            continue
+                        got[k] += 1
+                        if said in out_says:
+                            out_says[said][k] += 1
+            dropped = sum(d["count"] for d in report["dropped"])
+            return _find(self._blocks, got, dropped, out_says)
         except (OSError, ValueError, KeyError, csv.Error, MemoryError):
             self._blocks = self._blocks or []
             return None

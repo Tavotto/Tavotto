@@ -25,6 +25,10 @@ _STRENGTH = frozenset(
 _STAGE = frozenset({"any", "submission", "revision", "accepted", "production", "unknown"})
 _RELATIONS = frozenset({"eq", "gt", "gte", "lt", "lte", "interval", "in", "not_in", "text"})
 _NUMERIC = frozenset({"eq", "gt", "gte", "lt", "lte"})
+#: Source kinds. ``doc`` is a word-processor file (.doc / .docx).
+SOURCE_KINDS = ("html", "pdf", "doc")
+#: What clients released before the extended index accept. See `needs_extended_index`.
+_BASE_SOURCE_KINDS = ("html", "pdf")
 
 
 class FactValidationError(ValueError):
@@ -79,28 +83,30 @@ def _date(value: object, where: str) -> None:
         raise FactValidationError(f"{where}: invalid date") from exc
 
 
-def _url(value: object, where: str) -> None:
+def _url(value: object, where: str, schemes: tuple[str, ...] = ("https",)) -> None:
     value = _str(value, where, 4096)
     try:
         parsed = urlsplit(value)
-        # No fragment or embedded credentials; links are external https only.
+        # No fragment or embedded credentials; links are external only.
         if (
-            parsed.scheme != "https"
+            parsed.scheme not in schemes
             or not parsed.hostname
             or parsed.username
             or parsed.password
             or parsed.fragment
             or any(ord(c) <= 32 or ord(c) == 127 for c in value)
         ):
-            _fail(where, "invalid https URL")
+            _fail(where, "invalid URL")
     except ValueError as exc:
-        raise FactValidationError(f"{where}: invalid https URL") from exc
+        raise FactValidationError(f"{where}: invalid URL") from exc
 
 
 def _source(source: object, where: str) -> None:
     s = _object(source, {"url", "kind", "retrieved"}, {"page", "archive_url"}, where)
-    _url(s["url"], where + ".url")
-    if s["kind"] not in ("html", "pdf"):
+    # The page is only ever opened in the user's browser, never fetched by Tavotto, and many
+    # journal sites have no working https: a plain http page is still the real source.
+    _url(s["url"], where + ".url", ("https", "http"))
+    if s["kind"] not in SOURCE_KINDS:
         _fail(where, "invalid source kind")
     _date(s["retrieved"], where + ".retrieved")
     if "page" in s and (type(s["page"]) is not int or s["page"] <= 0 or s["kind"] != "pdf"):
@@ -320,6 +326,18 @@ def validate_bundle(bundle: object, *, require_verified: bool = False) -> dict:
     if require_verified and not facts and not coverage:
         _fail("bundle", "empty facts require verified scoped coverage")
     return b
+
+
+def needs_extended_index(bundle: dict) -> bool:
+    """Whether clients released before http / word-processor sources would reject this bundle.
+
+    Such a journal is listed only in the extended index (``ext-index.signed.json``), so an
+    old client never lists a journal that it cannot open.
+    """
+    return any(
+        urlsplit(s["url"]).scheme != "https" or s["kind"] not in _BASE_SOURCE_KINDS
+        for s in bundle["sources"].values()
+    )
 
 
 def decode_bundle(raw: bytes, *, require_verified: bool = False) -> dict:

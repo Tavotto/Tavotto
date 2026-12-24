@@ -202,7 +202,6 @@ function AnswersManager({ script, open }: { script: string; open: boolean }) {
       anchor="script-answers"
       size="lg"
       title={si('manageTitle', { script })}
-      description={si('manageIntro')}
       footer={{
         // 有没提交的改动时这颗是「取消」（放弃这次决定），没有时是「关闭」（无待决）——跨对话框规则
         secondary: (
