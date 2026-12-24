@@ -42,6 +42,9 @@ fig, ax = plt.subplots(figsize=(3, 2))
 ax.plot([0, 1], [0, 1])
 tidy(ax)
 """
+#: 回退用例跑在覆盖层关掉的那一档：默认档里存图再读回在 safe 里就成功（ADR 0239 D1-1）
+NO_OVERLAY = {**ENV, "TAVOTTO_SAFE_OVERLAY": "0"}
+
 #: safe 的守卫拦下 `savefig` 之后的 `os.stat` 读回（见 test_execution_fallback_e2e.REPLACE_SCRIPT）：同一会话回退 native
 BLOCKED_FIG = """\
 import os
@@ -126,7 +129,7 @@ def test_a_package_script_with_relative_imports_runs_and_keeps_its_identity(tmp_
 def test_a_blocked_safe_run_falls_back_to_native_and_also_runs_as_a_module(tmp_path):
     proj, log = _package_project(tmp_path, BLOCKED_FIG)
     before = _snapshot(proj)
-    with sidecar_app(proj, tmp_path / "work", env_overrides=ENV) as app:
+    with sidecar_app(proj, tmp_path / "work", env_overrides=NO_OVERLAY) as app:
         first = _create(app, "plots/fig.py")
         sid = _run(app, first)
         final = _settled(app, sid)
@@ -189,7 +192,7 @@ def test_a_project_folder_that_is_itself_a_package(tmp_path, blocked):
     proj, log = _package_project(tmp_path, BLOCKED_FIG if blocked else FIG)
     (proj / "__init__.py").write_text("", encoding="utf-8")
     before = _snapshot(proj)
-    with sidecar_app(proj, tmp_path / "work", env_overrides=ENV) as app:
+    with sidecar_app(proj, tmp_path / "work", env_overrides=NO_OVERLAY if blocked else ENV) as app:
         final = _settled(app, _run(app, _create(app, "plots/fig.py")))
         assert final["phase"] == "completed", final
         assert final["facts"]["figure_captured"] is True
