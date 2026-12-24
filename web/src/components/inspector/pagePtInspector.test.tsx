@@ -527,7 +527,7 @@ describe('画布上的两个快捷入口也按页面值进出', () => {
     }))
   const popover = () => document.querySelector<HTMLElement>('[role="dialog"][aria-label]')
 
-  it('右键快捷编辑弹层有退场：关闭后先带 data-state=closed 挂满 exit 一档（不接键盘），再卸载', async () => {
+  it('右键快捷编辑弹层有退场：关闭后先带 data-state=closed 挂满 fast 一档（不接键盘），再卸载', async () => {
     reduceMotion(false)
     await seed(0.6, manifest({ legend: true }))
     await mountAlone(<QuickEdit />)
@@ -535,7 +535,7 @@ describe('画布上的两个快捷入口也按页面值进出', () => {
       useQuickEdit.getState().open({ kind: 'element', panelId: 'p1', gid: 'axes_0.legend' }, 120, 80)
     })
     expect(popover()?.dataset.state).toBe('open')
-    expect(popover()?.className).toContain('data-[state=closed]:animate-pop-out')
+    expect(popover()?.className).toContain('data-[state=closed]:animate-menu-out')
     await act(async () => useQuickEdit.getState().close())
     // 退场中：还在 DOM，已切到 closed，不再吃点击 / 读屏看不到
     expect(popover()?.dataset.state).toBe('closed')
@@ -545,13 +545,13 @@ describe('画布上的两个快捷入口也按页面值进出', () => {
     window.dispatchEvent(esc)
     expect(esc.defaultPrevented).toBe(false)
     await act(async () => {
-      await new Promise((r) => setTimeout(r, 160))
+      await new Promise((r) => setTimeout(r, 240))
     })
     expect(popover()).toBeNull()
     vi.unstubAllGlobals()
   })
 
-  it('退场保活的 90ms 里键盘 inert：根带 inert、焦点还给打开者、键入 / 点击都不写 override（Codex #1101 P2）', async () => {
+  it('退场保活的 120ms 里键盘 inert：根带 inert、焦点还给打开者、键入 / 点击都不写 override（Codex #1101 P2）', async () => {
     reduceMotion(false)
     await seed(0.6, manifest({ legend: true }))
     await mountAlone(
@@ -591,7 +591,7 @@ describe('画布上的两个快捷入口也按页面值进出', () => {
     window.removeEventListener('keydown', onKey)
     expect(reached).toBe(true)
     await act(async () => {
-      await new Promise((r) => setTimeout(r, 160))
+      await new Promise((r) => setTimeout(r, 240))
     })
     expect(popover()).toBeNull()
     vi.unstubAllGlobals()

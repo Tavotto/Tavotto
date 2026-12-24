@@ -63,6 +63,7 @@ import {
 import { StyleSamplePreview } from './StyleSamplePreview'
 import { StyleProfileFields } from './StyleProfileFields'
 import { derivePageColumns, type PageColumnSpec } from '@/lib/profile'
+import { cn } from '@/lib/utils'
 import { clearPath, rawValueText, readPath, writePath } from './profilePath'
 
 const st = (key: string, values?: Record<string, unknown>) =>
@@ -223,9 +224,19 @@ function KeyRules({
   // 期刊有自己的栏位表（Science 的 1 / 2 / 3 栏……）：单栏宽 + 双栏宽两格并成一格「栏宽」，列出它自己的全部栏位
   const cols = derivePageColumns(profile as never)
   const ownColumns = journal && Array.isArray(profile.page_columns) && profile.page_columns.length > 0 && cols.length > 0
-  const keys = ownColumns ? (['minFont', 'columns', 'minDpi'] as const) : KEY_RULES
+  // 没按期刊选时，规范没写的那几格不占位置（一排大字「未规定」没有信息）；按期刊选过就照旧说清期刊写没写
+  const keys = ownColumns
+    ? (['minFont', 'columns', 'minDpi'] as const)
+    : journal
+      ? KEY_RULES
+      : KEY_RULES.filter((k) => readPath(profile, SPEC_FIELDS.find((x) => x.labelKey === k)!.path) != null)
+  if (keys.length === 0) return null
   return (
-    <dl data-spec-key-rules className="grid grid-cols-4 gap-x-4 gap-y-2 @max-[424px]:grid-cols-2 @max-[424px]:gap-y-3">
+    <dl
+      data-spec-key-rules
+      // 只剩两格时各占一半，不在右边留空洞
+      className={cn('grid gap-x-4 gap-y-2', keys.length === 2 ? 'grid-cols-2' : 'grid-cols-4 @max-[424px]:grid-cols-2 @max-[424px]:gap-y-3')}
+    >
       {keys.map((key) => {
         if (key === 'columns') {
           return (
