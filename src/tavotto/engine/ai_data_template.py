@@ -153,7 +153,7 @@ def read_xlsx(path, sheet, header_row=None, units_row=False, layers=None, region
     ]
     if layers is not None:
         header, body = layered_table(table, *layers)  # noqa: F821 - 公共模块里同源的那一份
-        return split_interval_cells(header, settle_percent_scale(body, header))  # noqa: F821
+        return split_interval_cells(header, body)  # noqa: F821
     named = [" ".join(c) for c in zip(*table[: 2 if units_row else 1])]
     if units_row:
         del table[1]
