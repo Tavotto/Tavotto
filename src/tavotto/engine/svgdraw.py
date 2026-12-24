@@ -467,7 +467,8 @@ def _why(text: str, code: str) -> str:
     try:
         expat.ParserCreate().Parse(text, True)
     except expat.ExpatError as exc:
-        line = text.splitlines()[exc.lineno - 1] if exc.lineno else ""
+        # 没写完的，出错的位置在最后一行之后
+        line = (text.splitlines() or [""])[min(max(exc.lineno, 1), len(text.splitlines()) or 1) - 1]
         near = line[max(0, exc.offset - 60) : exc.offset + 20]
         return f"XML 写法不对（{expat.errors.messages.get(exc.code, exc.code)}），在「{near}」附近"
     return f"读不进来（{code}）"

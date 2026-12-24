@@ -55,6 +55,7 @@ from . import (
     projectroot,
     reviewinbox,
     svgdraw,
+    svgrevise,
     vectoredit,
     vectormeasure,
     vectorplan,
@@ -289,6 +290,8 @@ MODEL_MAX_INPUT_CHARS = 48_000
 #: 2026-12-23 再放宽：带「先写清讲什么」的清单 16,000 又有三分之二写到一半截断，等了两分钟全白费
 VECTOR_MAX_OUTPUT_TOKENS = 32_000
 VECTOR_TIMEOUT_S = 360.0
+#: 「一句话继续改」把整张图写成稿子给模型（`svgrevise`）：真图 3–9 万字符，最密的一张 17.5 万；只用用户自己连的模型
+REVISE_MAX_INPUT_CHARS = 220_000
 #: 看图修正那一问断在半路时值得原样再问一次的原因
 DRAW_RETRY_CODES = frozenset({"change_plan_model_failed", "change_plan_model_timeout"})
 #: 框的最大条数（每个方案、每侧）
@@ -3800,6 +3803,7 @@ def _structured(
     selection: dict | None,
     *,
     max_output_tokens: int = MODEL_MAX_OUTPUT_TOKENS,
+    max_input_chars: int = MODEL_MAX_INPUT_CHARS,
     timeout_s: float = MODEL_TIMEOUT_S,
     images: list | None = None,
     images_sent: list | None = None,
@@ -3836,7 +3840,7 @@ def _structured(
             user=user,
             validate=validate,
             limits=ai_structured.Limits(
-                max_input_chars=MODEL_MAX_INPUT_CHARS,
+                max_input_chars=max_input_chars,
                 max_output_tokens=max_output_tokens,
                 timeout_s=max(ai_structured.CLI_TIMEOUT_S, timeout_s) if cli else timeout_s,
             ),
@@ -4053,6 +4057,11 @@ def ask_vector_edits(
     `draw`：用户点的就是「绘制机理图」，不用模型再判断；
     `stopped`：用户取消了没有，几次请求之间看一眼，取消了就不再花用户的调用。"""
     whole = review is None and not reference and not images and whole_figure_allowed(selection)
+    if whole and revisable(canvas, selected, draw):
+        got = ask_revision(instruction, canvas, selected, selection, locale, draw, stopped)
+        if got is not None:
+            return got
+        _stop_if(stopped)  # 用户要的是另画一张：照旧从零画
     offer = svgdraw.offer_block(canvas.get("page"), sure=draw) if whole else ""
     if measured is None and measure is not None:
         measured = vectorplan.measure_scene(canvas, measure)
@@ -4229,6 +4238,160 @@ def _edited_svg(
             raise
         got = ask()
     return svgdraw.apply_edits(svg, got["edits"])
+
+
+#: 画布上的矢量对象到这么多，逐个对象列给模型就列不全了（真图 250–740 个）：改走整份稿子
+REVISE_FROM = 40
+#: 正开着「绘制机理图」时不用那么多；只有零星几个标注的仍当作从零画
+REVISE_FROM_DRAWN = 5
+
+
+def _vectors(canvas: dict) -> list[dict]:
+    return [
+        o
+        for o in canvas.get("objects") or []
+        if isinstance(o, dict) and o.get("type") in svgrevise.EDITABLE and not o.get("hidden")
+    ]
+
+
+def revisable(canvas: dict, selected: list[str] | None, draw: bool = False) -> bool:
+    """这句话是不是在改一张已经画好的图：选中了很多，或没选而画布上就是一张画好的图。只选了几个的照旧逐个改。"""
+    n = (
+        len({*(selected or ())} & {o["id"] for o in _vectors(canvas)})
+        if selected
+        else len(_vectors(canvas))
+    )
+    return n >= (REVISE_FROM_DRAWN if draw and not selected else REVISE_FROM)
+
+
+def _ask_edits(system: str, user: str, selection, images=None, images_sent=None) -> dict:
+    def validate(obj):
+        if isinstance(obj, dict) and obj.get("fresh") is True:
+            return {"fresh": True}
+        if not isinstance(obj, dict) or not isinstance(obj.get("edits"), list):
+            raise ValueError("revise shape")
+        rest = {k: obj[k] if isinstance(obj.get(k), list) else [] for k in ("unhandled", "links")}
+        return {"edits": obj["edits"], **rest}
+
+    return _structured(
+        system,
+        user,
+        validate,
+        selection,
+        max_output_tokens=VECTOR_MAX_OUTPUT_TOKENS,
+        max_input_chars=REVISE_MAX_INPUT_CHARS,
+        timeout_s=VECTOR_TIMEOUT_S,
+        images=images,
+        images_sent=images_sent,
+    )
+
+
+def ask_revision(
+    instruction: str,
+    canvas: dict,
+    selected: list[str] | None,
+    selection: dict | None,
+    locale: str | None = None,
+    draw: bool = False,
+    stopped: Callable[[], bool] | None = None,
+) -> dict | None:
+    """「画完后一句话继续改」：整张图写成稿子（`svgrevise`）给模型，它回逐处替换。→ 与 `ask_vector_edits` 同形状、多一项 `revision`；
+    None = 用户要的是另画一张（只在 `draw` 时会问）。替换对不上或读不回来的，把原因告诉模型、再给一次。"""
+    page = canvas.get("page")
+    picked = set(selected or ()) & {o["id"] for o in _vectors(canvas)}
+    only = picked if picked and len(picked) < len(_vectors(canvas)) else None
+    draft = svgrevise.write(canvas["objects"], page, only)
+    system = svgrevise.system(page)
+    user = svgrevise.prompt(draft, instruction, picked=bool(only), fresh=draw)
+    got = _ask_edits(system, user, selection)
+    if got.get("fresh"):
+        return None if draw else {"ops": [], "unhandled": [], "unmeasured": {}}
+    out = _revision(got, canvas, instruction, locale, only)
+    if got["edits"] and not out["ops"]:
+        _stop_if(stopped)
+        why = next((u.get("hint") or u["reason"] for u in out["unhandled"] if u.get("op")), "")
+        again = _ask_edits(
+            system,
+            f"{user}\n<repair>\n上一次的 `edits` 用不了：{why}\n请重新给一份完整的。\n</repair>",
+            selection,
+        )
+        if not again.get("fresh"):
+            out = _revision(again, canvas, instruction, locale, only)
+        if not out["ops"] and (again.get("edits") or again.get("fresh")):
+            raise PlanFailure("change_plan_model_failed", "revision unreadable")
+    return out
+
+
+def _revision(got: dict, canvas, instruction, locale, only, before: list | None = None) -> dict:
+    op = {"op": "edit_drawing", "passes": [*(before or []), got["edits"]]}
+    if only:
+        op["ids"] = sorted(only)
+    ops = [op] if got["edits"] else []
+    out = _validate_vector_ops(
+        {"ops": ops, "unhandled": got["unhandled"]}, canvas, instruction, None, locale
+    )
+    return {**out, "revision": {"links": got["links"]}}
+
+
+def _revised(canvas: dict, ops: list[dict]) -> dict:
+    page = vectorplan.la._page(canvas)  # noqa: SLF001
+    return vectoredit.apply_ops(canvas["objects"], ops, None, page, memory=True)
+
+
+def revised_canvas(canvas: dict, ops: list[dict]) -> list[dict]:
+    """方案落下去之后的全部对象。"""
+    return _revised(canvas, ops)["objects"]
+
+
+def look_again(
+    first: dict,
+    instruction: str,
+    canvas: dict,
+    selection: dict | None = None,
+    locale: str | None = None,
+    images: list | None = None,
+    images_sent: list | None = None,
+) -> dict:
+    """改完以后看着画面再检查一次；没有要改的、改坏了、或量得出的毛病更多，原样还回 `first`。"""
+    page = canvas.get("page")
+    op = first["ops"][0]
+    done = _revised(canvas, first["ops"])
+    now, listed = done["objects"], first["revision"]["links"]
+    found = svgdraw.findings(now, page)
+    only = set(op["ids"]) if op.get("ids") else None
+    old = {o["id"] for o in canvas["objects"]}
+    free = {o["id"] for o in now if o["id"] not in old or o["id"] in only} if only else None
+    user = svgrevise.prompt(
+        svgrevise.write(now, page, free, done["links"]),
+        instruction,
+        picked=bool(only),
+        look=True,
+        with_image=bool(images),
+        found=found,
+        listed=listed,
+    )
+    got = _ask_edits(svgrevise.system(page), user, selection, images, images_sent)
+    if not got.get("edits"):
+        return first
+    out = _revision(got, canvas, instruction, locale, only, op["passes"])
+    if not out["ops"] or len(svgdraw.findings(revised_canvas(canvas, out["ops"]), page)) > len(
+        found
+    ):
+        return first
+    links = got["links"] or listed
+    return {**out, "unhandled": first["unhandled"], "revision": {"links": links}}
+
+
+def revision_links(ops: list[dict], listed: list, canvas: dict) -> list[dict]:
+    """这次新画、改了去向的箭头（给界面「查看关系」）。`data-link` 只在稿子里，不进画布对象。"""
+    try:
+        done = _revised(canvas, ops)
+        page = canvas.get("page")
+        draft = svgrevise.write(done["objects"], page, None, done["links"])
+        return svgrevise.shown_links(draft, listed, page)
+    except Exception:  # noqa: BLE001 - 只是多给用户核对的东西
+        LOG.warning("改动的关系没有量出来", exc_info=True)
+        return []
 
 
 def _links_worse(old: str, new: str, page: dict | None) -> bool:
